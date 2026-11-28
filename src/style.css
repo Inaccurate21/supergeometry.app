@@ -1016,6 +1016,28 @@ body.panel-open .tool.active::before,
   background: var(--accent-soft);
   color: #b9d4ff;
 }
+/* One that is on and matters (a section cutting the model, bodies isolated, Measure at work): a ring grows and
+   fades round it, as round a tool whose window is open. (They were marked to pulse, and nothing drew it.) */
+.right-btn.pulse {
+  position: relative;
+  color: #fff;
+}
+.right-btn.pulse::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 2px solid var(--accent);
+  pointer-events: none;
+  opacity: 0;
+  animation: tool-pulse 1.4s ease-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .right-btn.pulse::before {
+    animation: none;
+    opacity: 1;
+  }
+}
 /* (Lit while its window is open, as the three at the left edge are while they are on.) */
 .right-btn.pop-open .right-label {
   color: #b9d4ff;
@@ -1967,6 +1989,89 @@ body.tut-on #hint .hint-x {
 .history-head .icon-btn {
   background: none;
 }
+/* The title gives way first: Play, Record, Select and Close always fit, whatever the panel's width and the
+   device's letters (on a 13 inch tablet Close stood half out of the panel). */
+.history-head > span {
+  margin-right: auto;
+}
+#history .history-head {
+  gap: 2px;
+  padding-right: 4px;
+}
+#history .history-head > span {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#history .history-head .icon-btn {
+  width: 32px;
+  flex: none;
+}
+#history .history-head .text-btn {
+  flex: none;
+  white-space: nowrap;
+  padding: 0 7px;
+}
+#history-play {
+  margin: 0;
+}
+#history-play.on {
+  color: var(--accent);
+}
+#history-record {
+  margin: 0;
+}
+#history-record.recording {
+  color: #ff5a52;
+  animation: recording-blink 1.2s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes recording-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+/* While playing: the step on show lit, the ones still to come dimmed. */
+.history-item.play-now {
+  background: var(--accent-soft);
+}
+.history-item.play-now .history-name {
+  color: var(--accent);
+}
+.history-item.play-later {
+  opacity: 0.38;
+}
+.play-caption {
+  position: fixed;
+  left: 50%;
+  bottom: 96px;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 8px 16px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  font-size: 15px;
+  font-weight: 600;
+  pointer-events: none;
+  max-width: calc(100vw - 32px);
+  white-space: nowrap;
+}
+.play-caption .play-count {
+  color: var(--muted);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.play-caption .play-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 #history-list {
   list-style: none;
   margin: 0;
@@ -2209,13 +2314,78 @@ body.items-open #bottom-left {
   right: calc(74px + var(--safe-r));
   bottom: calc(10px + var(--safe-b));
   width: 300px;
-  max-height: 62vh;
-  overflow-y: auto;
+  /* (As tall as what is picked needs; only the pinned list scrolls.) */
+  max-height: calc(100dvh - 20px);
+  display: flex;
+  flex-direction: column;
   background: var(--chrome-solid);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 8px;
   z-index: 15;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+/* Its top bar: the window is moved by it. */
+.measure-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -4px -4px 4px;
+  padding: 2px 2px 2px 6px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.measure-bar:active {
+  cursor: grabbing;
+}
+.measure-bar .panel-title {
+  margin-right: auto;
+}
+.measure-bar .icon-btn {
+  background: none;
+  width: 30px;
+  height: 30px;
+}
+.measure-pins-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 6px;
+  padding: 6px 6px 2px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.measure-pins-head .text-btn {
+  padding: 2px 8px;
+  font-size: 11.5px;
+}
+/* The pinned ones: three lines of them in view, the rest a scroll away. */
+.measure-pins {
+  flex: 0 1 auto;
+  min-height: 34px;
+  max-height: 104px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.measure-pin {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 2px 2px 2px 6px;
+  border-radius: 6px;
+}
+.measure-pin:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.measure-pin .icon-btn {
+  background: none;
+  width: 28px;
+  height: 28px;
+  flex: none;
 }
 .measure-toggle {
   display: flex;
@@ -2584,16 +2754,21 @@ form.dialog {
 }
 /* The name: a link to the project's page, looking like the name (underlined under the pointer). */
 .about-body h1 a {
-  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent);
   text-decoration: none;
+}
+.about-github {
+  display: inline-grid;
+}
+.about-github svg {
+  width: 20px;
+  height: 20px;
 }
 .about-body h1 a:hover {
   text-decoration: underline;
-}
-.about-body h1 a::after {
-  content: " ↗";
-  font-size: 14px;
-  color: var(--muted);
 }
 .about-body h2 {
   font-size: 18px;
@@ -4604,12 +4779,6 @@ html[data-screen="phone"] #panel.folded .panel-grip {
 .cglyph.sel:not(.dim) { color: #ffd34d !important; text-decoration: underline; }
 
 /* History groups: a folder row, its steps indented under it. */
-#history .history-head {
-  gap: 6px;
-}
-#history .history-head > span {
-  flex: 1;
-}
 .history-group .history-name {
   display: flex;
   align-items: center;
@@ -7457,6 +7626,22 @@ html[data-screen="phone"] body.sentence-ui #toast {
   overflow-y: auto;
   touch-action: pan-y;
 }
+/* A computer's screen: all of them in view at once - four across as everywhere, as tall as it takes (it ran to a scroll). */
+@media (pointer: fine) and (min-width: 900px) and (min-height: 640px) {
+  .quick-rest {
+    max-height: calc(100vh - 150px);
+  }
+}
+/* A tool used a lot (quickActions.ts counts): its rim and ground a little towards blue, the most used the most. */
+.quick-rest .quick-action.used {
+  border-color: color-mix(in srgb, rgba(120, 165, 255, 0.85) calc(var(--used, 0) * 100%), rgba(255, 255, 255, 0.18));
+  background: color-mix(in srgb, rgba(52, 92, 168, 0.55) calc(var(--used, 0) * 100%), rgba(31, 33, 37, 0.95));
+}
+.quick-rest .quick-action.used:hover,
+.quick-rest .quick-action.used:active {
+  background: #2a57a3;
+  border-color: #8fbcff;
+}
 .quick-rest[hidden] {
   display: none;
 }
@@ -8757,4 +8942,15 @@ html.android-app body.items-open #topbar {
   font-size: 12.5px;
   line-height: 1.4;
   color: var(--muted);
+}
+/* A grey line across a menu: what is below it is another kind of thing. */
+.pop-rule {
+  height: 1px;
+  margin: 8px 4px;
+  background: var(--line);
+}
+
+/* A switch shown as an icon, off (a feature mirror unlinked, in History). */
+.icon-btn.off {
+  opacity: 0.5;
 }

@@ -8,6 +8,7 @@ import { isTouchDevice } from "../device";
 import { peekSegs } from "./ghost";
 import { settings } from "../settings";
 import { BODY_COLORS, BODY_OPACITY, DEFAULT_BODY_COLOR, bodyColor } from "../doc/types";
+import { featureFamily } from "../doc/featureFamily";
 import type { DeleteGeomFeature, Feature, EdgeLink, FaceFreeformFeature, FreeformFeature, EdgeRef, ExtrudeSource, FaceRef, ImageFeature, PlaneDef, PlaneFeature, SketchFeature, Vec3 } from "../doc/types";
 import { sayRounds } from "../io/insert";
 import { editedStep } from "../doc/freeformEdits";
@@ -874,6 +875,15 @@ export class SelectTool implements Tool {
       const wall = app.view.body(s.body)?.faces.findIndex((g) => g.step === info.step && !!g.round?.hole) ?? -1;
       return wall >= 0 ? (faceRefOf(app, { body: s.body, face: wall }) ?? undefined) : undefined;
     })();
+    // Faces a later step made on the body (a boss, a pocket, a rib - not the step that made the body itself): a
+    // feature. Mirror and the patterns repeat it in its body, with every step built on it (featureFamily).
+    const feature = ((): string[] | undefined => {
+      const mesh = app.view.body(s.body);
+      const made = [...new Set(sel.flatMap((x) => (x.kind === "face" && x.body === s.body ? [mesh?.faces[x.face]?.step] : [])))];
+      if (!made.length || made.some((id) => !id || id === s.body || s.body.startsWith(`${id}:`))) return undefined;
+      const family = featureFamily(app.store.features, made as string[]);
+      return family.length ? family : undefined;
+    })();
     // A round face: its axis (from its mesh).
     const axis = info?.round && one ? roundAxis(app, s.body, s.face) : null;
     // A face a Freeform Face step made: that step opens again to reshape it.
@@ -895,6 +905,9 @@ export class SelectTool implements Tool {
       // Scales just this face, within its plane; the sides tilt to follow.
       { id: "scale", label: "Scale Face", icon: "scale", ...needFlat, run: () => ref && info?.plane && app.setTool(new ScaleFaceOp(app, ref, info.plane)) },
       { id: "hole", label: "Hole", icon: "hole", ...needFlat, run: () => app.startHole() },
+      { id: "lip", label: "Lip", icon: "lip", row: "Enclosure", ...freeFaces, run: () => app.startLip() },
+      { id: "boss", label: "Boss", icon: "boss", row: "Enclosure", ...needFlat, run: () => app.startBoss() },
+      { id: "snap", label: "Snap Fit", icon: "snap", row: "Enclosure", ...needFlat, run: () => app.startSnap() },
       { id: "thread", label: "Thread", icon: "thread", disabled: !one || !info?.round, why: "Needs one round face (a shank or a hole)", run: () => app.startThread() },
       // Two faces, one on each of two bodies: the joint between the two (Assemblies opens with it made).
       (() => {
@@ -925,11 +938,12 @@ export class SelectTool implements Tool {
       // The face's body moved, copied round or mirrored, without picking the body first.
       // (A hole's round wall: the pattern repeats the hole in its body - it copied the whole body, and there was no
       // way to repeat a hole.)
-      { id: "patl", label: "Pattern – Linear", icon: "patternLinear", ...(holeRef ? { sub: "repeats this hole" } : {}), run: () => app.setTool(new TransformOp(app, "linear", holeRef ? [s.body] : bodies, undefined, undefined, false, holeRef, holeRef ? info?.round?.r : undefined)) },
-      { id: "patc", label: "Pattern – Circular", icon: "patternCircular", ...(holeRef ? { sub: "repeats this hole" } : {}), run: () => app.setTool(new TransformOp(app, "circular", holeRef ? [s.body] : bodies, undefined, undefined, false, holeRef)) },
+      { id: "patl", label: "Pattern – Linear", icon: "patternLinear", ...(holeRef ? { sub: "repeats this hole" } : feature ? { sub: "repeats this feature" } : {}), run: () => app.setTool(new TransformOp(app, "linear", holeRef || feature ? [s.body] : bodies, undefined, undefined, false, holeRef, holeRef ? info?.round?.r : feature && info ? Math.sqrt(info.area) / 2 : undefined, holeRef ? undefined : feature)) },
+      { id: "patc", label: "Pattern – Circular", icon: "patternCircular", ...(holeRef ? { sub: "repeats this hole" } : feature ? { sub: "repeats this feature" } : {}), run: () => app.setTool(new TransformOp(app, "circular", holeRef || feature ? [s.body] : bodies, undefined, undefined, false, holeRef, undefined, holeRef ? undefined : feature)) },
       { id: "translate", label: "Translate", icon: "translate", shortcut: "N", run: () => app.setTool(new TransformOp(app, "translate", bodies)) },
       { id: "rotate", label: "Rotate Around Axis", icon: "rotateAxis", run: () => app.setTool(new TransformOp(app, "rotate", bodies)) },
-      { id: "mirror", label: "Mirror", icon: "mirror", run: () => app.setTool(new TransformOp(app, "mirror", bodies)) },
+      // (Faces of a feature - a boss, a pocket, a rib: the feature is mirrored in its body, with all that was built on it.)
+      { id: "mirror", label: "Mirror", icon: "mirror", ...(feature ? { sub: "mirrors this feature" } : {}), run: () => app.setTool(new TransformOp(app, "mirror", feature ? [s.body] : bodies, undefined, undefined, false, undefined, undefined, feature)) },
       { id: "replace", label: "Replace Face", icon: "replaceFace", ...needFlat, run: () => ref && app.setTool(new ReplaceFaceOp(app, ref)) },
       { id: "projs", label: "Project as Sketch", icon: "project", ...needFlat, run: () => this.projectFace("select") },
       // The neighbours extend to close the gap (fillets, chamfers, holes).
@@ -989,7 +1003,7 @@ export class SelectTool implements Tool {
           if (ax) app.setTool(new AxisOp(app, ax.origin, ax.dir, undefined, info.type === "CIRCLE" ? "round" : "edge"));
         },
       },
-      { id: "planePerp", label: "Plane – Perp. to Edge", icon: "plane", run: () => info && app.setTool(new PlaneOp(app, { origin: info.mid, normal: info.dir, xDir: perpTo(info.dir) }, undefined)) },
+      { id: "planePerp", label: "Plane – Perp. to Edge", icon: "plane", run: () => info && app.setTool(new PlaneOp(app, { origin: info.mid, normal: info.dir, xDir: perpTo(info.dir) }, undefined, undefined, { at: info.mid, size: info.length })) },
       { id: "translate", label: "Translate", icon: "translate", shortcut: "N", run: () => app.setTool(new TransformOp(app, "translate", bodies)) },
       { id: "rotate", label: "Rotate Around Axis", icon: "rotateAxis", run: () => app.setTool(new TransformOp(app, "rotate", bodies)) },
       // Through a straight edge, turned about it from a face by an angle.
@@ -1635,7 +1649,7 @@ function cap(s: string): string {
 const GROUP: Record<string, string> = {
   deselect: "pick", editFreeform: "pick", connect: "pick", fillHole: "pick", thicken: "pick", wholePattern: "pick",
   move: "move", moveVertex: "move", moveBody: "move", scale: "move", translate: "move", rotate: "move", mirror: "move", patl: "move", patc: "move", copySketch: "move", align: "move",
-  sketch: "make", extrude: "make", revolve: "make", sweep: "make", loft: "make", shell: "make", split: "make", fillet: "make", chamfer: "make", thread: "make", hole: "make", meshFaces: "make", offsetFace: "make", offsetEdge: "make", offset: "make", replace: "make", fill: "make", fillToPlane: "make", text: "make", wrap: "make", proje: "make", projs: "make", total: "make",
+  sketch: "make", extrude: "make", revolve: "make", sweep: "make", loft: "make", shell: "make", split: "make", fillet: "make", chamfer: "make", thread: "make", hole: "make", lip: "make", boss: "make", snap: "make", rib: "make", meshFaces: "make", offsetFace: "make", offsetEdge: "make", offset: "make", replace: "make", fill: "make", fillToPlane: "make", text: "make", wrap: "make", proje: "make", projs: "make", total: "make",
   union: "combine", subtract: "combine", intersect: "combine",
   axis: "construct", plane: "construct", planePerp: "construct",
   color: "look", opacity: "look",

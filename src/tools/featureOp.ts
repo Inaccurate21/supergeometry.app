@@ -207,8 +207,13 @@ export abstract class FeatureOp<F extends Feature> implements Tool {
 
   /** A step with a point to pick: its OSNAP mode, in its window (the same choice as Hole's). */
   private osnapItems(): PanelItem[] {
-    if (!this.slots.some((sl) => sl.snapAt)) return [];
-    return [{ type: "choice", label: "OSNAP", options: [{ id: "smart", label: "Smart" }, { id: "own", label: "As in the sketch" }, { id: "off", label: "Off" }], value: settings.value.modelOsnap === "all" ? "smart" : (settings.value.modelOsnap ?? "smart"), onChange: (id) => (settings.set("modelOsnap", id as "smart"), this.render()) }];
+    if (!this.wantsOsnap()) return [];
+    return [{ type: "choice", label: "OSNAP", options: [{ id: "smart", label: "Smart" }, { id: "all", label: "All" }, { id: "own", label: "As in the sketch" }, { id: "off", label: "Off" }], value: settings.value.modelOsnap ?? "smart", onChange: (id) => (settings.set("modelOsnap", id as "smart"), this.render()) }];
+  }
+
+  /** A step that puts a point on the model (a point slot, or a dot placed on a face: Hole, Boss, Snap Fit). */
+  protected wantsOsnap(): boolean {
+    return this.slots.some((sl) => sl.snapAt);
   }
 
   /** The OSNAP mark by the pointer (a point slot waiting): a small square on the point, its name beside. */
@@ -656,6 +661,8 @@ export function sketchesUsed(f: Feature): string[] {
       return f.sections.flatMap(of);
     case "fill":
       return [...f.boundary, ...(f.guides ?? [])].flatMap((p) => (p.kind === "sketch" ? [p.sketch] : []));
+    case "rib":
+      return f.path.kind === "sketch" && f.path.sketch ? [f.path.sketch] : [];
     default:
       return [];
   }

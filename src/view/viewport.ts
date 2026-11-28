@@ -1,6 +1,7 @@
 import { uniqueEnds } from "./corners";
 import { isHeadset } from "../device";
 import {
+  GreaterDepth,
   CanvasTexture,
   AmbientLight,
   BackSide,
@@ -266,6 +267,10 @@ export class Viewport {
   private capPlaneGeo = new PlaneGeometry(1, 1);
   private edgeMat: LineBasicMaterial;
   private hiddenMat: LineDashedMaterial;
+  /** Hidden edges on a dark body: light, where the dark ones could not be seen. */
+  private hiddenLightMat: LineDashedMaterial;
+  /** The zoom the hidden edges' dashes were last sized for (they keep their size on screen). */
+  private hiddenWpp = 0;
 
   constructor(readonly canvas: HTMLCanvasElement) {
     // (The drawing buffer isn't kept between frames: the browser shows each one the
@@ -302,7 +307,12 @@ export class Viewport {
         }),
     );
     this.edgeMat = new LineBasicMaterial({ color: COLORS.edge });
-    this.hiddenMat = new LineDashedMaterial({ color: 0x6b7280, dashSize: 2, gapSize: 2, depthTest: false, transparent: true, opacity: 0.7 });
+    // Hidden edges: dashed, and only where an edge really is behind something (drawn where the depth already
+    // there is nearer). They were drawn over every edge, the ones in plain sight too, in a grey close to the
+    // body's own - on a lit face they could not be seen, and the edges in front looked broken.
+    const hiddenOf = (color: number) => new LineDashedMaterial({ color, dashSize: 2, gapSize: 2, depthTest: true, depthFunc: GreaterDepth, depthWrite: false, transparent: true, opacity: 0.85 });
+    this.hiddenMat = hiddenOf(0x14161a);
+    this.hiddenLightMat = hiddenOf(0xf2f4f8);
 
     this.axesGroup = makeAxes();
     this.scene.add(this.grid.mesh, this.axesGroup, this.imageGroup, this.bodiesGroup, this.capGroup, this.constructionGroup, this.sketchGroup, this.highlightGroup, this.overlay);
@@ -352,17 +362,43 @@ export class Viewport {
     this.light.target.position.copy(this.cam.target);
     this.grid.update(this.cam.worldPerPixel(this.height), this.cam.target, this.cam.distance, this.cam.camera.position);
     this.layoutOriginPlanes();
+    // Hidden edges' dashes keep their size on screen (they were 2 mm whatever the zoom: dots far out, bars close up).
+    if (settings.value.showHiddenEdges) {
+      const wpp = this.cam.worldPerPixel(this.height);
+      if (Math.abs(wpp - this.hiddenWpp) > this.hiddenWpp * 0.03) {
+        this.hiddenWpp = wpp;
+        for (const m of [this.hiddenMat, this.hiddenLightMat]) {
+          m.dashSize = wpp * 6;
+          m.gapSize = wpp * 4;
+        }
+      }
+    }
     if (this.anaMat && settings.value.analysis !== "none") {
       this.anaMat.uniforms.uOrtho.value = this.cam.ortho;
       this.anaMat.uniforms.uViewDir.value.copy(this.cam.viewDir());
     }
     this.frameHooks.forEach((f) => f());
     this.renderer.render(this.scene, cam);
+    this.afterDraw?.();
+  }
+
+  /** Called right after each frame is drawn, while the picture is still there to copy (a recording). */
+  afterDraw: (() => void) | null = null;
+
+  /**
+   * No grid for now (a recording: scaled to the video's size, its fine lines turn to a shimmer that the video's
+   * compression then smears - on a big screen the whole picture crawled).
+   */
+  private plain = false;
+  plainGround(on: boolean): void {
+    this.plain = on;
+    this.applySettings();
+    this.dirty = true;
   }
 
   private applySettings(): void {
     const s = settings.value;
-    this.grid.mesh.visible = s.showGrid;
+    this.grid.mesh.visible = s.showGrid && !this.plain;
     this.grid.locked = s.gridLocked;
     this.grid.lockedStep = s.gridStep;
     this.axesGroup.visible = s.showAxes;
@@ -421,8 +457,9 @@ export class Viewport {
 
   private applyAnalysis(): void {
     const s = settings.value;
-    // A 2D section's lines are light (on the dark background), a 3D model's dark (on its grey faces).
-    this.edgeMat.color.set(this.sectionStyle === "flat" && this.clip ? 0xd8dbe2 : COLORS.edge);
+    // A 2D section's lines are light (on the dark background), a 3D model's dark (on its grey faces). Wireframe
+    // has no faces: its lines are light too (dark on the dark background, only the dashes over them showed).
+    this.edgeMat.color.set((this.sectionStyle === "flat" && this.clip) || s.shader === "wireframe" ? 0xd8dbe2 : COLORS.edge);
     if (this.sectionStyle === "flat" && this.clip) {
       const m = (this.flatMat ??= new MeshBasicMaterial({ color: (this.scene.background as Color).clone(), polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
       m.clippingPlanes = [this.clip];
@@ -436,7 +473,17 @@ export class Viewport {
       return;
     }
     const m = (this.anaMat ??= analysisMaterial());
-    m.uniforms.uKind.value = s.analysis === "zebra" ? 0 : 1;
+    m.uniforms.uKind.value = s.analysis === "zebra" ? 0 : s.analysis === "overhang" ? 2 : 1;
+    if (s.analysis === "overhang") {
+      // Printed upwards from the floor: the lowest point of what is on show is on the bed.
+      let bed = Infinity;
+      for (const b of this.visibleBodies()) {
+        const p = b.data.positions;
+        for (let i = 2; i < p.length; i += 3) if (p[i] < bed) bed = p[i];
+      }
+      m.uniforms.uLean.value = Math.sin((Math.max(1, Math.min(89, s.overhangAngle)) * Math.PI) / 180);
+      m.uniforms.uBed.value = Number.isFinite(bed) ? bed : 0;
+    }
     m.uniforms.uStripes.value = s.zebraStripes;
     m.uniforms.uHorizontal.value = s.zebraDirection === "horizontal" ? 1 : 0;
     m.uniforms.uScale.value = 1 / Math.max(s.curvatureRadius, 1e-3);
@@ -458,6 +505,14 @@ export class Viewport {
   private colorMats = new Map<string, { body: MeshStandardMaterial; cap: MeshBasicMaterial }>();
   private bodyColors: Record<string, string> = {};
   private bodyOpacity: Record<string, number> = {};
+
+  /** The hidden-edge lines for a body: dark on a light body, light on a dark one. */
+  private hiddenFor(id: string): LineDashedMaterial {
+    const hex = bodyColor(this.bodyColors[id]);
+    if (!hex) return this.hiddenMat;
+    const c = new Color(hex);
+    return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b < 0.18 ? this.hiddenLightMat : this.hiddenMat;
+  }
 
   private matsFor(id: string): { body: MeshStandardMaterial; cap: MeshBasicMaterial } {
     const hex = bodyColor(this.bodyColors[id]);
@@ -499,6 +554,7 @@ export class Viewport {
       const m = this.matsFor(id);
       b.mesh.material = m.body;
       b.cap.material = m.cap;
+      b.hidden.material = this.hiddenFor(id);
     }
     this.applyClip();
     this.applySettings();
@@ -557,7 +613,7 @@ export class Viewport {
       const eg = new BufferGeometry();
       eg.setAttribute("position", new BufferAttribute(data.edgePositions, 3));
       const edges = new LineSegments(eg, this.edgeMat);
-      const hidden = new LineSegments(eg, this.hiddenMat);
+      const hidden = new LineSegments(eg, this.hiddenFor(data.id));
       hidden.computeLineDistances();
       hidden.renderOrder = 5;
       this.bodiesGroup.add(mesh, edges, hidden);
@@ -649,7 +705,8 @@ export class Viewport {
       for (const sm of b.capStencil) sm.visible = b.cap.visible;
       if (b.outline) b.outline.visible = vis && !!this.clip;
       b.edges.visible = vis && !only && (settings.value.showEdges || settings.value.shader === "wireframe" || this.sectionStyle === "flat");
-      b.hidden.visible = vis && !only && (settings.value.showHiddenEdges || settings.value.shader === "wireframe");
+      // (Wireframe: every edge is in plain sight, drawn whole; dashes over the same lines only broke them up.)
+      b.hidden.visible = vis && !only && settings.value.showHiddenEdges && settings.value.shader !== "wireframe";
     }
     this.dirty = true;
   }
@@ -821,7 +878,7 @@ export class Viewport {
   private applyClip(): void {
     const planes = this.clip ? [this.clip] : [];
     // (The caps lie on the cut itself: never clipped.)
-    for (const m of [this.bodyMat, this.edgeMat, this.hiddenMat, ...this.stencilMats, ...[...this.colorMats.values()].map((c) => c.body)]) {
+    for (const m of [this.bodyMat, this.edgeMat, this.hiddenMat, this.hiddenLightMat, ...this.stencilMats, ...[...this.colorMats.values()].map((c) => c.body)]) {
       m.clippingPlanes = planes;
       m.needsUpdate = true;
     }
@@ -1072,6 +1129,8 @@ export class Viewport {
 
   private planeSizes = new Map<string, number>();
   private planeCentres = new Map<string, Vec3>();
+  /** Planes moved by hand: drawn where they were put, not where what they were made from says. */
+  private planePlaced = new Set<string>();
 
   /** History hover: what a step works on, as dashed lines seen through everything. */
   private stepGroup = new Group();
@@ -1131,14 +1190,22 @@ export class Viewport {
       // A construction plane keeps the size it was first shown at: it doesn't
       // grow and shrink while the model is edited.
       // Origin planes: big enough to hit easily (fingers, headsets), even with a body in front.
-      let size = m.userData.origin ? wpp * 120 : this.planeSizes.get(id);
-      let mid = m.userData.origin ? undefined : this.planeCentres.get(id);
+      // What it was made from says where its square is and how big (a face: in front of it, half as big again);
+      // one moved by hand is where it was put.
+      const info = m.userData.origin ? undefined : this.construction.planes.find((c) => c.id === id);
+      let size = m.userData.origin ? wpp * 120 : (info?.size ?? this.planeSizes.get(id));
+      let mid = m.userData.origin ? undefined : this.planePlaced.has(id) ? this.planeCentres.get(id) : (info?.at ?? this.planeCentres.get(id));
       if (size === undefined || (!m.userData.origin && mid === undefined)) {
+        // (Nothing says: by the model as it is now - and kept so.)
         const box = this.bounds();
-        size = Math.max(wpp * 160, box.getSize(new Vector3()).length() * 0.6);
-        this.planeSizes.set(id, size);
-        mid = box.isEmpty() ? p.origin : (box.getCenter(new Vector3()).toArray() as Vec3);
-        this.planeCentres.set(id, mid);
+        if (size === undefined) {
+          size = box.isEmpty() ? wpp * 160 : box.getSize(new Vector3()).length() * 0.6;
+          this.planeSizes.set(id, size);
+        }
+        if (mid === undefined) {
+          mid = box.isEmpty() ? p.origin : (box.getCenter(new Vector3()).toArray() as Vec3);
+          this.planeCentres.set(id, mid);
+        }
       }
       // Centred where the middle of the model (as it was) falls on the plane - a
       // plane 92 mm across through a lamp shade 150 mm up was drawn around the
@@ -1165,7 +1232,7 @@ export class Viewport {
   planeShownAt(id: string): Vec3 | undefined {
     const p = this.planeOf(id);
     if (!p) return undefined;
-    const mid = this.planeCentres.get(id);
+    const mid = this.planePlaced.has(id) ? this.planeCentres.get(id) : (this.construction.planes.find((c) => c.id === id)?.at ?? this.planeCentres.get(id));
     if (!mid || ORIGIN_PLANES[id]) return p.origin;
     const n = new Vector3(...p.normal).normalize();
     const c = new Vector3(...mid);
@@ -1175,9 +1242,15 @@ export class Viewport {
   /** A moved (or copied) plane's square goes with it - the size of the one it came from. */
   showPlaneAt(id: string, at: Vec3, like = id): void {
     this.planeCentres.set(id, at);
-    const s = this.planeSizes.get(like);
+    this.planePlaced.add(id);
+    const s = this.planeShownSize(like);
     if (s !== undefined) this.planeSizes.set(id, s);
     this.requestRender();
+  }
+
+  /** How big a construction plane's square is drawn. */
+  planeShownSize(id: string): number | undefined {
+    return this.construction.planes.find((c) => c.id === id)?.size ?? this.planeSizes.get(id);
   }
 
   axisOf(id: string): ConstructionInfo | undefined {

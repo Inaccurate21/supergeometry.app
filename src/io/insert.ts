@@ -1,7 +1,8 @@
 // Insert menu: files (STEP/STL/OBJ/DXF/projects), images, variables.
 
 import { newId, parseProject } from "../doc/store";
-import type { Feature, ImageFeature, PlaneDef, SketchEntity, SketchFeature } from "../doc/types";
+import { insertProjectInto, type Inserted } from "../doc/insertProject";
+import type { ImageFeature, PlaneDef, ProjectDoc, SketchEntity, SketchFeature } from "../doc/types";
 import { GROUND } from "../geom";
 import { uid } from "../sketch/edit";
 import type { AppContext } from "../tools/tool";
@@ -11,6 +12,7 @@ import { nameProblem, renameVariable } from "../doc/renameVariable";
 import { DIALOG_ACTION } from "../ui/dialogAction";
 import { read3mf } from "./formats";
 import { parseSVG } from "./svg";
+import { stepColours } from "./stepColours";
 
 /**
  * What a file picker is told to offer. On an iPad or iPhone, nothing: told a list of endings (".stl,.step,.super"),
@@ -41,7 +43,7 @@ export function pickFile(accept: string): Promise<File | null> {
  */
 export const MESH_MAX = 250000;
 /** (A mesh as text is some 250 bytes a triangle; a STEP or 3MF file that large is far more than the engine reads.) */
-const FILE_MAX: Record<string, number> = { stl: 100, obj: 100, step: 40, stp: 40, "3mf": 40 };
+const FILE_MAX: Record<string, number> = { stl: 100, obj: 100, step: 40, stp: 40, "3mf": 40, brep: 40, brp: 40, fcstd: 60, glb: 100, gltf: 100, ifc: 60 };
 
 /** How many triangles an STL has: said in a binary one, counted in a text one. */
 export function stlTriangleCount(bytes: Uint8Array): number {
@@ -102,7 +104,7 @@ export function sayRounds(app: AppContext, id: string, name: string, before = -1
 }
 
 export async function insertFile(app: AppContext): Promise<void> {
-  const file = await pickFile(".step,.stp,.stl,.obj,.3mf,.dxf,.svg,.dwg,.super,.tessel");
+  const file = await pickFile(".step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.ifc,.dxf,.svg,.dwg,.super,.tessel");
   if (!file) return;
   const ext = file.name.split(".").pop()!.toLowerCase();
   try {
@@ -131,18 +133,59 @@ export async function insertFile(app: AppContext): Promise<void> {
     }
     if (ext === "super" || ext === "tessel") {
       // (Not a mesh in it far over what can be brought in: see MESH_MAX.)
-      const parts = parseProject(await file.text()).features;
+      const theirs = parseProject(await file.text());
+      const parts = theirs.features;
       const big = parts.filter((f) => f.type === "import" && f.format === "stl" && (f.data.length * 0.75) / 50 > MESH_MAX * 1.5);
       if (big.length) app.ui.toast(`Left out of ${file.name}: ${big.map((f) => (f.type === "import" && f.fileName) || f.name).join(", ")} has more triangles than can be brought in (up to ${many(MESH_MAX)})`, "error");
-      insertProject(app, parts.filter((f) => !big.includes(f)), file.name);
+      insertProject(app, { ...theirs, features: parts.filter((f) => !big.includes(f)) }, file.name);
+      return;
+    }
+    // A shape in the geometry kernel's own form, and a FreeCAD document's shapes (kept in it in that form): the
+    // exact solids, each a body. (The readers of these, of glTF and of IFC are fetched when such a file is picked.)
+    if (ext === "brep" || ext === "brp") {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (!/CASCADE Topology/.test(new TextDecoder().decode(bytes.subarray(0, 400)))) return app.ui.toast(`Could not insert ${file.name}: it isn't a BRep file`, "error");
+      app.store.add({ ...app.store.newIdentity("import"), type: "import" as const, format: "brep" as const, fileName: file.name, data: toBase64(bytes), apart: true });
+      return;
+    }
+    if (ext === "fcstd") {
+      app.ui.setStatus(`Reading ${file.name}…`);
+      const { readFcstd } = await import("./moreFormats");
+      const shapes = await readFcstd(new Uint8Array(await file.arrayBuffer()));
+      app.ui.setStatus(null);
+      const title = file.name.replace(/\.fcstd$/i, "");
+      const steps = shapes.map((s) => ({ ...app.store.newIdentity("import"), name: s.name, type: "import" as const, format: "brep" as const, fileName: `${s.name} (${file.name})`, data: toBase64(s.brep), apart: true }));
+      // One object: a step. Several: together, as one group in History and one folder in Items, named after the file.
+      const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      app.store.commit((d) => {
+        d.features.push(...steps);
+        for (const s of steps) d.names = { ...d.names, [s.id]: s.name };
+        if (steps.length < 2) return;
+        const ids = steps.map((s) => s.id);
+        d.historyGroups = [...(d.historyGroups ?? []), { id: `hgroup-${stamp}`, name: title, steps: ids }];
+        d.folders = [...(d.folders ?? []), { id: `folder-${stamp}`, name: title, items: [...ids], fresh: ids }];
+      });
+      app.ui.toast(`Inserted ${steps.length} ${steps.length === 1 ? "shape" : "shapes"} from ${file.name}: the exact solids, as FreeCAD last built them (without their history)`);
       return;
     }
     // (Any file can be picked on an iPad: see acceptFor.)
-    if (!["step", "stp", "stl", "obj", "3mf"].includes(ext)) return app.ui.toast(`Could not insert ${file.name}: it is not a kind of file the app reads (STEP, STL, OBJ, 3MF, DXF, SVG or a project)`, "error");
+    if (!["step", "stp", "stl", "obj", "3mf", "glb", "gltf", "ifc"].includes(ext))
+      return app.ui.toast(`Could not insert ${file.name}: it is not a kind of file the app reads (STEP, STL, OBJ, 3MF, glTF, BRep, FreeCAD, IFC, DXF, SVG or a project)`, "error");
     let bytes: Uint8Array = new Uint8Array(await file.arrayBuffer());
     let format: "step" | "stl" = ext === "stl" ? "stl" : "step";
     if (ext === "obj") {
       bytes = objToStl(new TextDecoder().decode(bytes));
+      format = "stl";
+    }
+    // glTF and IFC: their meshes, as one mesh in millimetres.
+    if (ext === "glb" || ext === "gltf" || ext === "ifc") {
+      app.ui.setStatus(`Reading ${file.name}…`);
+      const more = await import("./moreFormats");
+      const tris = ext === "ifc" ? await (await import("./ifc")).ifcTriangles(bytes, MESH_MAX) : more.gltfTriangles(bytes);
+      app.ui.setStatus(null);
+      if (tris.length > MESH_MAX)
+        return app.ui.toast(`Could not insert ${file.name}: it has ${many(tris.length)} triangles, more than can be brought in (up to ${many(MESH_MAX)}).`, "error");
+      bytes = more.stlOfTriangles(tris);
       format = "stl";
     }
     // 3MF: the exact model packed in it (ours), else its meshes.
@@ -158,7 +201,15 @@ export async function insertFile(app: AppContext): Promise<void> {
     app.ui.setStatus(`Importing ${file.name}…`);
     // (A mesh: its flat faces made whole and its round parts round - see kernel/meshRound.ts.)
     const step = { ...app.store.newIdentity("import"), type: "import" as const, format, fileName: file.name, data: toBase64(bytes), apart: true, ...(format === "stl" ? { round: true } : {}) };
-    app.store.add(step);
+    // A STEP file's own colours go to the bodies it makes (the first has the step's id, the others "<id>:1", "<id>:2"…).
+    const colours = format === "step" ? stepColours(new TextDecoder().decode(bytes)) : [];
+    if (colours.some((c) => c)) {
+      app.store.commit((d) => {
+        d.features.push(step);
+        d.colors = { ...d.colors };
+        colours.forEach((c, i) => c && (d.colors![i ? `${step.id}:${i}` : step.id] = c));
+      });
+    } else app.store.add(step);
     if (format === "stl") sayRounds(app, step.id, file.name);
     app.ui.setStatus(null);
   } catch (err) {
@@ -167,14 +218,21 @@ export async function insertFile(app: AppContext): Promise<void> {
   }
 }
 
-/** Append another project's history (ids are renamed so nothing collides). */
-function insertProject(app: AppContext, features: Feature[], name: string): void {
-  const map = new Map(features.map((f) => [f.id, newId(f.type)]));
-  let json = JSON.stringify(features);
-  for (const [from, to] of map) json = json.split(`"${from}"`).join(`"${to}"`);
-  const renamed = JSON.parse(json) as Feature[];
-  app.store.commit((d) => d.features.push(...renamed));
-  app.ui.toast(`Inserted ${renamed.length} steps from ${name}`);
+/**
+ * Another project's steps, after this one's (under new ids): one group in History and one folder in Items, both
+ * named after the file - see doc/insertProject.ts.
+ */
+function insertProject(app: AppContext, theirs: ProjectDoc, name: string): void {
+  if (!theirs.features.length) return app.ui.toast(`${name} has no steps to insert`);
+  let done: Inserted | null = null;
+  app.store.commit((d) => (done = insertProjectInto(d, theirs, name, newId)));
+  const made = done as Inserted | null;
+  if (!made) return;
+  const title = name.replace(/\.(super|tessel)$/i, "");
+  app.ui.toast(
+    `Inserted ${made.steps.length} step${made.steps.length === 1 ? "" : "s"} from ${name}: one group in History and one folder in Items, both named ${title}` +
+      (made.clashes.length ? `. This project's own value is used for ${made.clashes.join(", ")}` : ""),
+  );
 }
 
 export async function insertImage(app: AppContext, plane: PlaneDef = GROUND): Promise<ImageFeature | null> {

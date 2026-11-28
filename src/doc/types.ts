@@ -192,7 +192,7 @@ export interface SketchFeature extends FeatureBase {
   links?: EdgeLink[];
 
   /** What was done in the sketch, in order (shown under it in History); repeats are counted. */
-  log?: { op: string; n: number; ids?: string[] }[];
+  log?: { op: string; n: number; ids?: string[]; redo?: SketchRedo }[];
   /**
    * Fill patterns: closed shapes of the sketch filled with lines or small shapes (see sketch/fill.ts). Each one's
    * curves are among `entities`, named "fp-<fill id>-<n>", and are made again when the sketch's curves change.
@@ -442,6 +442,16 @@ export interface TransformFeature extends FeatureBase {
    * is in - the body itself is not copied. `bodies` is that one body.
    */
   hole?: FaceRef;
+  /**
+   * A mirror or a pattern of features (faces of theirs picked): what each of these steps added to the body, or cut
+   * from it, is added or cut again at each place - the body itself is not copied. `bodies` is that one body.
+   */
+  steps?: string[];
+  /**
+   * Of a mirror or a pattern of features: its sides no longer kept alike. (Linked, a later step on the feature
+   * or on a copy is done on the others too; unlinked, each side is worked on by itself from here on.)
+   */
+  unlinked?: boolean;
   op:
     | { kind: "move"; translate: Vec3; rotate?: { origin: Vec3; axis: Vec3; angle: number } }
     /** `ref`: scaled by reference - the two points picked (center is the first), the distance typed between them. */
@@ -475,6 +485,16 @@ export interface PlaneFeature extends FeatureBase {
   face?: FaceRef;
   offset: number;
   kind?: PlaneKind;
+  /**
+   * The faces it was made from, beside `face` (a midplane's two, the face a parallel plane copies): its square is
+   * drawn by them - half as big again as they are, in front of them.
+   */
+  near?: FaceRef[];
+  /**
+   * Where its square is drawn and how big, when no face says (three points: round them; across an edge: on it).
+   * `at` alone: there, at the size its faces give. Missing altogether: by the model, as planes were drawn before.
+   */
+  shown?: { at?: Vec3; size?: number };
 }
 
 export interface AxisFeature extends FeatureBase {
@@ -490,7 +510,8 @@ export type AxisKind = "face" | "edge" | "round" | "2pt" | "planes";
 /** A body imported from a file. The file content travels inside the project. */
 export interface ImportFeature extends FeatureBase {
   type: "import";
-  format: "step" | "stl";
+  /** "brep": the geometry kernel's own text form of a shape (a .brep file, a FreeCAD document's shapes). */
+  format: "step" | "stl" | "brep";
   fileName: string;
   /** Base64 of the file. */
   data: string;
@@ -505,6 +526,26 @@ export interface ImportFeature extends FeatureBase {
    * (files put in before): as they were - what was built on their strips stays.
    */
   round?: boolean;
+}
+
+/**
+ * What it takes to open a step of a sketch again with its options (its Move, Rotate, Scale, Mirror and patterns):
+ * the tool and its values as they were, what was picked, and what the step did - so that it can be taken back
+ * and done again with other values.
+ */
+export interface SketchRedo {
+  kind: string;
+  values: Record<string, unknown>;
+  /** The curves that were picked. */
+  src: string[];
+  /** The curves it made, and those it changed or took away - as they were before it. */
+  made: string[];
+  was: SketchEntity[];
+  /** The constraints it added, and those it took away - as they were. */
+  consMade: string[];
+  consWas: SketchConstraint[];
+  /** A pattern that follows a count: which of the sketch's `repeats` it is. */
+  repeat?: string;
 }
 
 /** A reference image placed on a plane (for tracing). */
@@ -668,6 +709,89 @@ export interface HoleFeature extends FeatureBase {
   tipAngle?: number;
 }
 
+/** Where a step stands on a flat face: put down and held the way a hole is. */
+export interface OnFace {
+  face: FaceRef;
+  at: Vec3;
+  around?: EdgeRef;
+  centered?: boolean;
+  from?: [HoleFrom, HoleFrom];
+}
+
+/**
+ * A boss: a post standing on a flat face for a screw to go into, a hole down its middle and ribs round its foot.
+ * The sizes come from the screw chosen (bossSizes.ts) and can each be typed over.
+ */
+export interface BossFeature extends FeatureBase, OnFace {
+  type: "boss";
+  /** The screw the sizes are for ("M3"); missing: none chosen (Other). */
+  size?: string;
+  /** What goes into the hole: a screw that cuts its own thread, or a brass insert pressed in hot. */
+  fit: "screw" | "insert";
+  /** Across the post. */
+  diameter: number;
+  height: number;
+  /** Across the hole (0: none), and how deep from the top. */
+  hole: number;
+  holeDepth: number;
+  /** Ribs round its foot: how many (0: none), how thick, how far out from the post. */
+  ribs: number;
+  ribThickness: number;
+  ribReach: number;
+  /** Which way the first rib points, in degrees round the post. */
+  ribAngle?: number;
+}
+
+/**
+ * A snap fit: a springy arm standing on a flat face with a hook at its end - or the slot in a wall that the hook
+ * springs into (the hook's size, a clearance all round).
+ */
+export interface SnapFeature extends FeatureBase, OnFace {
+  type: "snap";
+  kind: "hook" | "slot";
+  /** The arm: how long to the hook's underside, how wide, how thick. */
+  length: number;
+  width: number;
+  thickness: number;
+  /** The hook: how far it sticks out past the arm, how tall. */
+  overhang: number;
+  hookHeight: number;
+  /** Which way the hook faces (a slot: which way its long side runs), in degrees round the face. */
+  angle: number;
+  /** A slot: the gap left round the hook. */
+  clearance: number;
+  /** A slot: right through the wall. */
+  through?: boolean;
+}
+
+/**
+ * A lip along a rim (the flat face on top of a wall) - or the groove the other half's lip sits in: a band of the
+ * rim's shape on the side of the opening or the outside, raised (a lip) or cut in a clearance bigger (a groove).
+ */
+export interface LipFeature extends FeatureBase {
+  type: "lip";
+  faces: FaceRef[];
+  kind: "lip" | "groove";
+  side: "inside" | "outside";
+  width: number;
+  height: number;
+  clearance: number;
+}
+
+/**
+ * A rib: lines of a sketch made a thin wall. Drawn on a face of the body it rises by `height`; drawn above the
+ * body it goes down to it. Straight ends run on to the wall they point at.
+ */
+export interface RibFeature extends FeatureBase {
+  type: "rib";
+  path: PathRef;
+  thickness: number;
+  height: number;
+  extend: boolean;
+  /** The body it is joined to (missing: the one the lines are on or over). */
+  target?: string;
+}
+
 /**
  * Repair bodies: gaps sewn, missing flat faces filled, hair-thin faces
  * removed, faces fixed and merged, inside-out solids turned - the shape
@@ -771,6 +895,10 @@ export type Feature =
   | FillToPlaneFeature
   | ThreadFeature
   | HoleFeature
+  | BossFeature
+  | SnapFeature
+  | LipFeature
+  | RibFeature
   | RepairFeature
   | ScaleFaceFeature
   | ReplaceFaceFeature
@@ -1148,6 +1276,11 @@ export interface ItemFolder {
   items: string[];
   /** A subfolder: the folder it sits in (missing: at the top). */
   parent?: string;
+  /**
+   * Steps (of a project just inserted) whose bodies belong here: those not built yet when the folder was made -
+   * a step's second body, a pattern's copies - are put in when they first appear, and this goes.
+   */
+  fresh?: string[];
 }
 
 export function emptyDoc(): ProjectDoc {

@@ -22,6 +22,7 @@ import { arrangement, drawnRegions, regionRef } from "../sketch/regions";
 import { DimWidget } from "./annotate";
 import { Ghost, ringGhost, rowGhost } from "./ghost";
 import { Gimbal, GIMBAL_AXES, IN_PLANE, SCALE_PARTS, type GimbalPart } from "./gimbal";
+import type { PickHit } from "../view/viewport";
 import { DragTyping, type DragTypingTarget } from "./dragTyping";
 import { isTouchDevice } from "../device";
 import { CopyToggle, copyMode, linkMode } from "./copyToggle";
@@ -1717,6 +1718,8 @@ export class TransformOp extends FeatureOp<TransformFeature> {
     hole?: FaceRef,
     /** That hole's radius: the first spacing is three of them (the body's own length would put the next hole off it). */
     holeR?: number,
+    /** A mirror or a pattern of features (faces of theirs picked): these steps' work is repeated in the body, not the body. */
+    steps?: string[],
   ) {
     const center = pivot ?? bodyCenter(app, bodies);
     const op: TransformFeature["op"] =
@@ -1725,12 +1728,13 @@ export class TransformOp extends FeatureOp<TransformFeature> {
         : kind === "mirror"
           ? { kind: "mirror", plane: { origin: [0, 0, 0], xDir: [0, 1, 0], normal: [1, 0, 0] } }
           : kind === "linear"
-            ? { kind: "linear", dir: [1, 0, 0], spacing: hole && holeR ? Math.max(1, Math.round(holeR * 3 * 100) / 100) : patternSpacing(bodyExtent(app, bodies, [1, 0, 0]), 20), count: 3 }
+            ? { kind: "linear", dir: [1, 0, 0], spacing: (hole || steps?.length) && holeR ? Math.max(1, Math.round(holeR * 3 * 100) / 100) : patternSpacing(bodyExtent(app, bodies, [1, 0, 0]), 20), count: 3 }
             : kind === "circular"
               ? { kind: "circular", axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, count: 6, angle: 360 }
               : { kind: "move", translate: [0, 0, 0], rotate: { origin: center, axis: [0, 0, 1], angle: 0 } };
     const label = kind === "linear" || kind === "circular" ? "Pattern" : TITLES[kind].split(" ")[0].replace("/Rotate", "");
-    super(app, { ...app.store.newIdentity("transform", copy ? "Copy" : hole ? "Hole Pattern" : label), type: "transform", bodies, copy: kind === "mirror" || copy, op, ...(hole && (kind === "linear" || kind === "circular") ? { hole } : {}) }, existing);
+    const repeats = !hole && !!steps?.length && (kind === "mirror" || kind === "linear" || kind === "circular");
+    super(app, { ...app.store.newIdentity("transform", copy ? "Copy" : hole ? "Hole Pattern" : repeats ? `Feature ${label}` : label), type: "transform", bodies, copy: kind === "mirror" || copy, op, ...(hole && (kind === "linear" || kind === "circular") ? { hole } : {}), ...(repeats ? { steps } : {}) }, existing);
     const o = this.feature.op;
     if (existing) {
       if (o.kind === "mirror") this.plane = o.plane;
@@ -1755,8 +1759,7 @@ export class TransformOp extends FeatureOp<TransformFeature> {
     if ((kind === "linear" || kind === "circular") && !existing && linkMode.on) this.feature.link = true;
     if (kind === "move") {
       this.gimbal = new Gimbal(app.view);
-      const g = this.gimbal;
-      this.copyToggle = new CopyToggle(app.view, () => g.origin, (on) => ((this.feature.copy = on), (this.feature.link = on && linkMode.on ? true : undefined), this.render(), this.update()));
+      this.copyToggle = new CopyToggle(app.view, () => this.gimbal!.origin, (on) => ((this.feature.copy = on), (this.feature.link = on && linkMode.on ? true : undefined), this.render(), this.update()));
     }
   }
 
@@ -1831,7 +1834,10 @@ export class TransformOp extends FeatureOp<TransformFeature> {
       case "move":
         return "Drag an arrow to move it or an arc to turn it, or type. The middle dot is the point it turns about.";
       case "mirror":
-        return "The body is flipped across the plane. A copy is made unless you turn Copy off.";
+        if (this.mirrorDraw) return this.mirrorDraw.from ? "Now tap where the mirror line ends. The mirror stands upright on it." : "Tap where the mirror line starts, on the floor. It catches on the grid, and on corners and edge ends.";
+        return this.feature.steps?.length
+          ? "Tap the plane to mirror across: the feature is built again on the other side, with everything made on it. It follows the original when that changes."
+          : "The body is flipped across the plane. A copy is made unless you turn Copy off.";
       case "translate":
         return "Tap a point on the body, then the point it should move to.";
       default:
@@ -1872,7 +1878,9 @@ export class TransformOp extends FeatureOp<TransformFeature> {
         this.render();
       },
     };
-    const copy: PanelItem[] = this.feature.copy && !this.existing ? [copyToggle, link] : [copyToggle];
+    // (A feature mirrored or patterned in its body: nothing is copied, so no Copy and no Link to set.)
+    const inBody = !!this.feature.steps?.length;
+    const copy: PanelItem[] = inBody ? [] : this.feature.copy && !this.existing ? [copyToggle, link] : [copyToggle];
     // A pattern's Link: its copies and what they were made from change together afterwards - a hole cut in one is
     // cut in all. Off, each is a body of its own.
     const patternLink: PanelItem = {
@@ -1917,18 +1925,36 @@ export class TransformOp extends FeatureOp<TransformFeature> {
       case "scale":
         return [this.num("Factor", "op.factor", "number", { min: 0.0001 }), ...copy];
       case "mirror":
-        return [...copy];
+        return [
+          // No plane or face where the mirror should be: its line drawn on the floor, with two taps. The mirror
+          // stands upright on that line.
+          {
+            type: "slot",
+            label: "Draw mirror line",
+            value: this.mirrorDraw ? (this.mirrorDraw.from ? "Tap its end" : "Tap its start") : "Two taps on the floor",
+            active: !!this.mirrorDraw,
+            filled: false,
+            onClick: () => {
+              this.mirrorDraw = this.mirrorDraw ? null : { from: null };
+              this.mirrorGhost?.dispose();
+              this.mirrorGhost = null;
+              this.render();
+              this.setHint();
+            },
+          },
+          ...copy,
+        ];
       case "linear":
         return [
           this.num("Count", "op.count", "int", { min: 2 }),
           this.num("Spacing", "op.spacing", "length"),
-          patternLink,
+          ...(inBody ? [] : [patternLink]),
         ];
       case "circular":
         return [
           this.num("Count", "op.count", "int", { min: 2 }),
           this.num("Angle", "op.angle", "angle"),
-          patternLink,
+          ...(inBody ? [] : [patternLink]),
         ];
     }
   }
@@ -1946,7 +1972,78 @@ export class TransformOp extends FeatureOp<TransformFeature> {
     this.dropPatternGrip();
     this.patGhost?.dispose();
     this.patGhost = null;
+    this.mirrorGhost?.dispose();
+    this.mirrorGhost = null;
     super.exit();
+  }
+
+  // ------------------------------------------------------------ mirror: its line drawn on the floor
+
+  /** Mirror, its line being drawn: the first of its two points once that is tapped. */
+  private mirrorDraw: { from: Vec3 | null } | null = null;
+  private mirrorGhost: Ghost | null = null;
+
+  /**
+   * Where a tap is on the floor (the XY plane), for the mirror's line: a corner of a body, or the end or middle of
+   * an edge, where the tap is on one (that point, straight down onto the floor); anywhere else, the grid.
+   */
+  private floorPoint(p: ToolPointer): Vec3 | null {
+    const view = this.app.view;
+    const hit = view.pick(p.x, p.y, { edgeTolPx: Math.max(10, p.tol), profiles: false, planes: false, axes: false });
+    let at: Vec3 | null = null;
+    if (hit?.kind === "vertex") at = view.vertexOf(hit.body, hit.vertex) ?? hit.point;
+    else if (hit?.kind === "edge") {
+      const e = view.body(hit.body)?.edges[hit.edge];
+      const near = (q: Vec3) => {
+        const s = view.toScreen(q);
+        return !!s && Math.hypot(s[0] - p.x, s[1] - p.y) < 16;
+      };
+      at = (e && [e.start, e.end, e.mid].find(near)) ?? hit.point;
+    }
+    if (at) return [at[0], at[1], 0];
+    const g = view.rayToPlane(p.x, p.y, { origin: [0, 0, 0], normal: [0, 0, 1], xDir: [1, 0, 0] });
+    if (!g) return null;
+    const step = view.grid.step || 1;
+    return [Math.round(g[0] / step) * step, Math.round(g[1] / step) * step, 0];
+  }
+
+  /** (While its line is being drawn, the guide says how - not that a plane is still to be picked.) */
+  protected setHint(): void {
+    if (this.mirrorDraw) return void this.app.ui.setHint(this.hint());
+    super.setHint();
+  }
+
+  /** The line so far, dashed, from its first point to `to`. */
+  private showMirrorLine(to: Vec3 | null): void {
+    this.mirrorGhost?.dispose();
+    this.mirrorGhost = null;
+    const from = this.mirrorDraw?.from;
+    if (from && to && len(sub(to, from)) > 1e-9) this.mirrorGhost = new Ghost(this.app.view, [...from, ...to]);
+  }
+
+  tap(p: ToolPointer): void {
+    const dr = this.mirrorDraw;
+    const o = this.feature.op;
+    if (!dr || o.kind !== "mirror") return super.tap(p);
+    const q = this.floorPoint(p);
+    if (!q) return void this.app.ui.toast("Tap where the floor is in view");
+    if (!dr.from) {
+      dr.from = q;
+      this.render();
+      this.setHint();
+      return;
+    }
+    if (len(sub(q, dr.from)) < 1e-9) return void this.app.ui.toast("Tap a point away from the first one");
+    // Upright on the line: the line runs in it, and so does straight up.
+    const along = norm(sub(q, dr.from));
+    const plane: PlaneDef = { origin: dr.from, xDir: along, normal: norm(cross(along, [0, 0, 1])) };
+    this.plane = plane;
+    o.plane = plane;
+    this.mirrorDraw = null;
+    this.showMirrorLine(null);
+    this.render();
+    this.update();
+    this.setHint();
   }
 
   // A pattern's size is dragged where the copies are: an arrow on the first copy of a row (how far apart), a dot on
@@ -2051,6 +2148,10 @@ export class TransformOp extends FeatureOp<TransformFeature> {
   }
 
   hover(p: ToolPointer | null): void {
+    if (this.mirrorDraw) {
+      this.app.setHover(null);
+      return this.showMirrorLine(p ? this.floorPoint(p) : null);
+    }
     this.lookAhead(p);
     if (this.patHandle) {
       const on = !!p && (!!this.patDrag || this.patHandle.hit(p));
@@ -2059,6 +2160,28 @@ export class TransformOp extends FeatureOp<TransformFeature> {
     }
     if (this.gimbal) this.gimbal.setHot(p && !this.dragging ? this.gimbal.hit(p) : this.dragging?.part ?? null);
     else super.hover(p);
+  }
+
+  /**
+   * The ways its gimbal points: X, Y, Z - or, once its middle dot has been put on an edge, a corner or a flat face
+   * of a body that does not stand square to them, that part's own ways (along the edge, square to the face).
+   */
+  private axes: Vec3[] = GIMBAL_AXES;
+  /** What the middle dot is over while it is dragged (it turns the gimbal when let go). */
+  private pivotOn: PickHit | null = null;
+
+  /** The gimbal turned to what its middle dot was put on (left as it is where that has no ways of its own). */
+  private turnTo(hit: PickHit | null, at: Vec3): void {
+    const frame = hit ? frameAt(this.app, hit, at) : null;
+    if (!frame || !this.gimbal) return;
+    const same = frame.every((a, i) => dot(a, this.axes[i]) > 1 - 1e-9);
+    if (same) return;
+    this.axes = frame;
+    const c = this.gimbal.origin;
+    this.gimbal.dispose();
+    this.gimbal = new Gimbal(this.app.view, { axes: frame });
+    this.gimbal.setCenter(c);
+    this.app.ui.toast(frame === GIMBAL_AXES ? "The arrows point along X, Y and Z again" : "The arrows now point the way that part does");
   }
 
   /** Started by dragging the body itself: the press that opened this slides it over the floor (seen from the side: across the screen). */
@@ -2090,7 +2213,7 @@ export class TransformOp extends FeatureOp<TransformFeature> {
       return true;
     }
     // A different rotation axis than the one already used: start from the current angle 0 on that axis.
-    if (part.kind === "ring" && o.rotate && o.rotate.angle && axisIndex(o.rotate.axis) !== part.i) {
+    if (part.kind === "ring" && o.rotate && o.rotate.angle && !(Math.abs(dot(norm(o.rotate.axis), this.axes[part.i])) > 1 - 1e-9)) {
       this.app.ui.toast("One rotation axis per move - press Done, then rotate around the next axis");
       return true;
     }
@@ -2138,6 +2261,7 @@ export class TransformOp extends FeatureOp<TransformFeature> {
         hit?.kind === "vertex" ? (view.vertexOf(hit.body, hit.vertex) ?? hit.point) : hit?.kind === "edge" || hit?.kind === "face" ? hit.point : view.rayToPlane(p.x, p.y, { origin: now, normal: n, xDir: xDirFor(n) });
       if (!at) return;
       this.app.setHover(hit?.kind === "vertex" ? { kind: "vertex", body: hit.body, vertex: hit.vertex } : hit?.kind === "edge" ? { kind: "edge", body: hit.body, edge: hit.edge } : null);
+      this.pivotOn = hit && (hit.kind === "vertex" || hit.kind === "edge" || hit.kind === "face") ? hit : null;
       // (Where the dot is shown is the centre moved with the body so far.)
       this.center = sub(at, o.translate);
       if (o.rotate) o.rotate.origin = this.center;
@@ -2155,22 +2279,23 @@ export class TransformOp extends FeatureOp<TransformFeature> {
     const snap = (v: number) => (p.shift ? v : Math.round(v / step) * step);
     const part = dr.part;
     if (part.kind === "axis") {
-      const dir = GIMBAL_AXES[part.i];
+      const dir = this.axes[part.i];
       const d = snap(axisDrag(view, dr.center, dir, dr.from, p));
       o.translate = add(dr.t0, scale(dir, d));
       this.boxAt(p, fmtLen(d));
     } else if (part.kind === "plane" || part.kind === "center") {
       // Move in the plane of the square (or the screen plane for the centre).
-      const n: Vec3 = part.kind === "plane" ? GIMBAL_AXES[part.i] : (view.cam.viewDir().toArray() as Vec3);
+      const n: Vec3 = part.kind === "plane" ? this.axes[part.i] : (view.cam.viewDir().toArray() as Vec3);
       const plane = { origin: dr.center, normal: n, xDir: xDirFor(n) };
       const a = view.rayToPlane(dr.from.x, dr.from.y, plane);
       const b = view.rayToPlane(p.x, p.y, plane);
       if (!a || !b) return;
       const d = sub(b, a);
-      o.translate = add(dr.t0, [snap(d[0]), snap(d[1]), snap(d[2])]);
+      // (In steps along the gimbal's own ways: along X, Y and Z when it points along them.)
+      o.translate = this.axes.reduce((t, ax) => add(t, scale(ax, snap(dot(d, ax)))), [...dr.t0] as Vec3);
       this.boxAt(p, fmtLen(len(sub(o.translate, dr.t0))));
     } else {
-      const axis = GIMBAL_AXES[part.i];
+      const axis = this.axes[part.i];
       const c = view.toScreen(dr.center);
       if (!c) return;
       const ang = (q: { x: number; y: number }) => Math.atan2(q.y - c[1], q.x - c[0]);
@@ -2199,6 +2324,9 @@ export class TransformOp extends FeatureOp<TransformFeature> {
       this.app.setHover(null);
       this.app.ui.setLabel(0, 0, null);
       this.gimbal?.setHot(null);
+      // Put on an edge, a corner or a flat face: the arrows turn to point its way.
+      if (this.gimbal) this.turnTo(this.pivotOn, this.gimbal.origin);
+      this.pivotOn = null;
       return;
     }
     const dragged = !!this.dragging;
@@ -2230,8 +2358,8 @@ export class TransformOp extends FeatureOp<TransformFeature> {
     return {
       kind: part.kind === "ring" ? "angle" : "length",
       apply: (v) => {
-        if (part.kind === "ring") o.rotate = { origin: this.center, axis: GIMBAL_AXES[part.i], angle: dr.a0 + v };
-        else if (part.kind === "axis") o.translate = add(dr.t0, scale(GIMBAL_AXES[part.i], v));
+        if (part.kind === "ring") o.rotate = { origin: this.center, axis: this.axes[part.i], angle: dr.a0 + v };
+        else if (part.kind === "axis") o.translate = add(dr.t0, scale(this.axes[part.i], v));
         else if (len(dragDir) > 0.5) o.translate = add(dr.t0, scale(dragDir, v));
         refresh();
       },
@@ -2855,8 +2983,78 @@ function axisIndex(a: Vec3): number {
   return a.findIndex((v) => Math.abs(v) > 0.99);
 }
 
+/** "X", "Y" or "Z" - or nothing for a line that is none of them (a gimbal turned to a tilted part). */
 function axisName(a?: Vec3): string {
-  return ["X", "Y", "Z"][a ? Math.max(0, axisIndex(a)) : 2];
+  if (!a) return "Z";
+  const i = axisIndex(norm(a));
+  return i < 0 ? "" : ["X", "Y", "Z"][i];
+}
+
+/**
+ * The ways a part of a body points, as three lines square to one another for a gimbal put on it:
+ *  - a flat face: across it both ways, and square to it;
+ *  - a straight edge: along it, and by a flat face it lies on;
+ *  - a corner: along two straight edges that meet there (else by a flat face it is on).
+ * X, Y and Z themselves when the part stands square to them (so nothing changes for a body built on them); null
+ * when the part has no ways of its own (a curved edge on no flat face).
+ */
+function frameAt(app: AppContext, hit: PickHit, at: Vec3): Vec3[] | null {
+  if (hit.kind !== "face" && hit.kind !== "edge" && hit.kind !== "vertex") return null;
+  const body = app.view.body(hit.body);
+  if (!body) return null;
+  const size = Math.max(1e-9, ...body.edges.map((e) => e.length));
+  const tol = size * 1e-5;
+  const flatOn = (p: Vec3, along?: Vec3) => body.faces.filter((f) => f.plane && Math.abs(dot(sub(p, f.plane.origin), norm(f.plane.normal))) < tol && (!along || Math.abs(dot(norm(f.plane.normal), along)) < 1e-6));
+  let x: Vec3 | null = null;
+  let z: Vec3 | null = null;
+  if (hit.kind === "face") {
+    const pl = body.faces[hit.face]?.plane;
+    if (!pl) return null;
+    x = norm(pl.xDir);
+    z = norm(pl.normal);
+    // (Along its longest straight edge, where it has one: a face's own "across" is the kernel's choice.)
+    const own = body.edges.filter((e) => e.type === "LINE" && e.length > tol && Math.abs(dot(norm(e.dir), z!)) < 1e-6 && Math.abs(dot(sub(e.mid, pl.origin), z!)) < tol).sort((a, b) => b.length - a.length)[0];
+    if (own) x = norm(own.dir);
+  } else if (hit.kind === "edge") {
+    const e = body.edges[hit.edge];
+    if (!e) return null;
+    if (e.type === "LINE" && e.length > tol) {
+      x = norm(sub(e.end, e.start));
+      const f = flatOn(e.mid, x)[0];
+      z = f?.plane ? norm(f.plane.normal) : norm(cross(x, xDirFor(x)));
+    } else {
+      const f = flatOn(e.start).find((g) => Math.abs(dot(sub(e.mid, g.plane!.origin), norm(g.plane!.normal))) < tol);
+      if (!f?.plane) return null;
+      x = norm(f.plane.xDir);
+      z = norm(f.plane.normal);
+    }
+  } else {
+    const v = app.view.vertexOf(hit.body, hit.vertex) ?? at;
+    const from = body.edges.filter((e) => e.type === "LINE" && e.length > tol && (len(sub(e.start, v)) < tol || len(sub(e.end, v)) < tol)).map((e) => norm(sub(e.end, e.start)));
+    const second = from.find((d) => len(cross(from[0], d)) > 1e-3);
+    if (from[0] && second) {
+      x = from[0];
+      z = norm(cross(x, second));
+    } else {
+      const f = flatOn(v)[0];
+      if (!f?.plane) return null;
+      z = norm(f.plane.normal);
+      x = from[0] && Math.abs(dot(from[0], z)) < 1e-6 ? from[0] : norm(f.plane.xDir);
+    }
+  }
+  if (!x || !z || !(len(x) > 0.5) || !(len(z) > 0.5)) return null;
+  // Each arrow keeps the colour of the way it is nearest to: the one that points most upward is the blue one (Z),
+  // of the other two the one most along X the red one - a part tilted a little has its arrows where they were.
+  const three = [x, norm(cross(z, x)), z];
+  const up = three.reduce((m, a) => (Math.abs(a[2]) > Math.abs(m[2]) + 1e-9 ? a : m));
+  const zz = up[2] < 0 ? scale(up, -1) : up;
+  const rest = three.filter((a) => a !== up);
+  const along = Math.abs(rest[0][0]) >= Math.abs(rest[1][0]) - 1e-9 ? rest[0] : rest[1];
+  const xx = along[0] < 0 ? scale(along, -1) : along;
+  const frame = [xx, norm(cross(zz, xx)), zz];
+  // (Square to X, Y and Z, whichever way round: theirs, as it was.)
+  const world = frame.every((a) => a.some((c) => Math.abs(Math.abs(c) - 1) < 1e-9));
+  return world ? GIMBAL_AXES : frame;
 }
 
 /** How far the bodies reach along a direction (their size that way). */
@@ -3055,8 +3253,12 @@ export class PlaneMoveOp extends FeatureOp<PlaneFeature> {
       f.offset = o.offset + this.moved[2];
     } else {
       f.face = undefined;
+      f.near = undefined;
       f.offset = 0;
       f.plane = { origin: add(add(this.pivot, rot(sub(b.origin, this.pivot))), d), xDir: norm(rot(b.xDir)), normal: norm(rot(b.normal)) };
+      // (On its own now: its square where it is put, as big as it was.)
+      const size = this.app.view.planeShownSize(o.id);
+      f.shown = { at: add(this.pivot, d), ...(size ? { size } : {}) };
     }
     if (f.exprs?.offset) {
       delete f.exprs.offset;
@@ -3476,6 +3678,15 @@ export class ThreadOp extends FeatureOp<ThreadFeature> {
 
 // ------------------------------------------------------------ construction
 
+/** The square of the construction plane this one is taken from (a plane offset from a plane is drawn like it); none: an origin plane. */
+function squareOf(app: AppContext, base: PlaneDef): PlaneFeature["shown"] {
+  const from = app.view.construction.planes.find((c) => Math.abs(dot(sub(c.plane.origin, base.origin), norm(base.normal))) < 1e-6 && Math.abs(dot(norm(c.plane.normal), norm(base.normal))) > 1 - 1e-9);
+  if (!from) return undefined;
+  const at = app.view.planeShownAt(from.id);
+  const size = app.view.planeShownSize(from.id);
+  return at && size ? { at, size } : undefined;
+}
+
 /** What a plane is made from, by name: "XZ plane", "Plane 02", "Face of Body 1". */
 function baseName(app: AppContext, f: PlaneFeature): string | undefined {
   if (f.face) return faceOfName(app, f.face.body);
@@ -3492,8 +3703,9 @@ export class PlaneOp extends FeatureOp<PlaneFeature> {
   readonly id = "plane";
   private base: PlaneDef | null = null;
 
-  constructor(app: AppContext, base: PlaneDef | null, face: FaceRef | undefined, existing?: PlaneFeature) {
+  constructor(app: AppContext, base: PlaneDef | null, face: FaceRef | undefined, existing?: PlaneFeature, shown?: PlaneFeature["shown"]) {
     super(app, { ...app.store.newIdentity("plane"), type: "plane", kind: "offset", plane: base ?? { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, face, offset: 10 }, existing);
+    if (!existing && !face) this.feature.shown = shown ?? (base ? squareOf(app, base) : undefined);
     this.base = existing ? existing.plane : base;
     this.ownOffset = !existing;
     if (!existing) this.feature.offset = this.startOffset(face);
@@ -3504,7 +3716,7 @@ export class PlaneOp extends FeatureOp<PlaneFeature> {
       const k = app.store.doc.features.findIndex((x) => x.id === id);
       return at >= 0 && k >= at;
     };
-    this.slots = [planeSlot(app, "From", () => this.base, (p, f) => ((this.base = p), (this.feature.plane = p), (this.feature.face = f), this.ownOffset && (this.feature.offset = this.startOffset(f))), { named: existing ? baseName(app, existing) : undefined, skip })];
+    this.slots = [planeSlot(app, "From", () => this.base, (p, f) => ((this.base = p), (this.feature.plane = p), (this.feature.face = f), (this.feature.shown = f ? undefined : squareOf(app, p)), this.ownOffset && (this.feature.offset = this.startOffset(f))), { named: existing ? baseName(app, existing) : undefined, skip })];
   }
 
   /** The distance is still the one the tool chose (not typed or dragged yet). */
@@ -3625,14 +3837,18 @@ export class MidplaneOp extends FeatureOp<PlaneFeature> {
 
   constructor(app: AppContext) {
     super(app, { ...app.store.newIdentity("plane", "Midplane"), type: "plane", kind: "mid", plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, offset: 0 });
+    const faces: (FaceRef | undefined)[] = [undefined, undefined];
     const apply = () => {
       const m = this.a && this.b ? midplane(this.a, this.b) : null;
+      // (Drawn between the two faces, by their size.)
+      const near = faces.filter((x): x is FaceRef => !!x);
+      this.feature.near = near.length ? near : undefined;
       if (m) this.feature.plane = m;
       else if (this.a && this.b) this.app.ui.toast("The two planes must be parallel");
     };
     this.slots = [
-      planeSlot(app, "First", () => this.a, (p) => ((this.a = p), apply())),
-      planeSlot(app, "Second", () => this.b, (p) => ((this.b = p), apply())),
+      planeSlot(app, "First", () => this.a, (p, f) => ((this.a = p), (faces[0] = f), apply())),
+      planeSlot(app, "Second", () => this.b, (p, f) => ((this.b = p), (faces[1] = f), apply())),
     ];
   }
 

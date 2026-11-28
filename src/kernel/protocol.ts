@@ -70,6 +70,9 @@ export interface ConstructionInfo {
   plane: PlaneDef;
   /** A construction plane: how it was made (offset, midplane, 3 points…). */
   kind?: string;
+  /** A construction plane: where its square is drawn (a point; put onto the plane) and how big, from what it was made from. */
+  at?: Vec3;
+  size?: number;
 }
 
 export interface FeatureError {
@@ -179,7 +182,7 @@ export type ExportFormat = "stl" | "step" | "mesh";
 export type Request =
   | { type: "init" }
   | { type: "regenerate"; features: Feature[]; saved?: boolean }
-  | { type: "export"; features: Feature[]; format: ExportFormat; bodies?: string[] }
+  | { type: "export"; features: Feature[]; format: ExportFormat; bodies?: string[]; colors?: Record<string, string> }
   | { type: "properties"; features: Feature[] }
   | { type: "health"; features: Feature[] }
   | { type: "drawing"; features: Feature[]; views: ViewSpec[]; bodies?: string[] }

@@ -131,16 +131,19 @@
           <button id="m-open">Open…</button>
           <button id="m-save">Save project <kbd>Ctrl S</kbd></button>
           <hr />
-          <button id="m-import" title="Bring a STEP, STL, OBJ, 3MF, DXF or SVG file into this project">Import file…</button>
+          <button id="m-import" title="Bring a STEP, STL, OBJ, 3MF, glTF, FreeCAD, BRep, IFC, DXF or SVG file into this project">Import file…</button>
           <hr />
           <button id="m-stl">Export STL</button>
           <button id="m-step">Export STEP</button>
           <button id="m-3mf">Export 3MF</button>
           <button id="m-glb">Export GLB</button>
+          <button id="m-usdz" title="For AR on an iPhone or iPad, and for 3D viewers">Export USDZ</button>
           <button id="m-each">Export each body separately…</button>
           <hr />
           <button id="m-dxf">Export DXF (sketch)</button>
           <button id="m-svg">Export SVG (sketch)</button>
+          <hr />
+          <button id="m-timelapse" title="History played from the first step to the last, saved as a video">Export MP4 timelapse</button>
         </div>
       </div>
       <button id="items-btn" class="text-btn" title="Browser (settings, views, origin, bodies, sketches)">Browser</button>
@@ -167,6 +170,7 @@
           <button id="m-donate">Support <span class="menu-soon" id="m-donate-arrow">▸</span></button>
           <div id="m-donate-list" class="menu-sub" hidden>
             <button id="m-support-makerworld">MakerWorld - Boost <span class="menu-soon">↗</span></button>
+            <button id="m-support-kofi">Ko-fi - Buy me a coffee <span class="menu-soon">↗</span></button>
           </div>
           <hr />
           <button class="menu-note" id="m-version" title="What is new"></button>
@@ -214,6 +218,8 @@
     <aside id="history">
       <div class="history-head">
         <span>History</span>
+        <button id="history-play" class="icon-btn" title="Play: watch the model being built, step by step"></button>
+        <button id="history-record" class="icon-btn" title="Record: play it and save it as a video"></button>
         <button id="history-pick" class="text-btn small" title="Tick steps to put them in a group (or Ctrl+click them)">Select</button>
         <button id="history-close" class="icon-btn" title="Close"></button>
       </div>

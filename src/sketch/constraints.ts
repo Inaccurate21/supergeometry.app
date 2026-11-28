@@ -1129,6 +1129,25 @@ export function applicable(type: ConstraintType, pts: PointRef[], curves: Sketch
  * together. A new constraint that contradicts existing ones is refused
  * (nothing already there is taken away).
  */
+/**
+ * A line given a new length, one end of it tied to something (the end of another line, a lock) and the other
+ * free: the tied end stays where it is and the free one takes all of the change. Left to the solver, both ends
+ * moved half each, and the line on the tied end was dragged along. The entities to solve from, the free end
+ * already where it goes. (Both ends tied, or neither: as they are - the solver shares it out.)
+ */
+export function lengthFromHeldEnd(entities: SketchEntity[], constraints: SketchConstraint[], id: string, v: number): SketchEntity[] {
+  const e = entities.find((x) => x.id === id);
+  if (!e || e.kind !== "line" || !(v > 0)) return entities;
+  const held = (p: "a" | "b") => constraints.some((c) => c.type !== "dim" && !!c.pts?.some((q) => q.e === id && q.p === p));
+  const [ha, hb] = [held("a"), held("b")];
+  if (ha === hb) return entities;
+  const [fix, free] = ha ? [e.a, e.b] : [e.b, e.a];
+  const l = Math.hypot(free[0] - fix[0], free[1] - fix[1]);
+  if (l < 1e-12) return entities;
+  const moved: [number, number] = [fix[0] + ((free[0] - fix[0]) / l) * v, fix[1] + ((free[1] - fix[1]) / l) * v];
+  return entities.map((x) => (x.id === id ? ({ ...x, ...(ha ? { b: moved } : { a: moved }) } as SketchEntity) : x));
+}
+
 export function addStrict(
   entities: SketchEntity[],
   existing: SketchConstraint[],
@@ -1177,11 +1196,119 @@ export function solveFine(entities: SketchEntity[], constraints: SketchConstrain
 }
 
 /** A dimension's new value, strictly: refused (null) if the sketch can't take it. */
+/**
+ * The curves a size's change has no need to move: all but the ones it is of and the ones tied straight to those.
+ * A sketch nothing holds in place (no lock) can meet a new size in endless ways, and the solver's - the least
+ * change summed over every point - moved the whole shape a little: a corner's round made 10 for 5 shifted the two
+ * 100 mm sides it has nothing to do with. Solved first with these held still (sizeStrict), only the round and
+ * the two lines it joins change.
+ */
+export function farFrom(entities: SketchEntity[], constraints: SketchConstraint[], ids: string[]): Set<string> {
+  const near = new Set(ids);
+  for (const c of constraints) {
+    const refs = refsOf(c);
+    if (refs.some((id) => ids.includes(id))) for (const id of refs) near.add(id);
+  }
+  return new Set(entities.map((e) => e.id).filter((id) => !near.has(id)));
+}
+
+/**
+ * A corner's round (an arc joined to two lines at its ends, tangent to both) given a new radius: the entities to
+ * solve from, with the round already where that radius puts it - each line still on its own line and its far end
+ * where it was, only the ends at the round moved along the lines. Left to the solver, the new radius was met by
+ * moving all three a little: two lines that nothing told to move slid sideways. Not such a round, or a radius the
+ * corner has no room for: the entities as they are.
+ */
+export function roundAtCorner(entities: SketchEntity[], constraints: SketchConstraint[], arcId: string, r: number): SketchEntity[] {
+  const arc = entities.find((e) => e.id === arcId);
+  if (!arc || arc.kind !== "arc" || !(r > 0)) return entities;
+  type End = { line: Extract<SketchEntity, { kind: "line" }>; at: "a" | "b"; arcEnd: "a" | "b" };
+  const ends: End[] = [];
+  for (const c of constraints) {
+    if (c.type !== "coincident" || c.pts?.length !== 2) continue;
+    const mine = c.pts.find((q) => q.e === arcId && (q.p === "a" || q.p === "b"));
+    const other = c.pts.find((q) => q.e !== arcId);
+    if (!mine || !other || (other.p !== "a" && other.p !== "b")) continue;
+    const line = entities.find((e) => e.id === other.e);
+    if (line?.kind !== "line") continue;
+    // (Tangent to it too: a line that only ends at the arc is not one the round runs into.)
+    if (!constraints.some((t) => t.type === "tangent" && t.curves?.includes(arcId) && t.curves.includes(line.id))) continue;
+    ends.push({ line, at: other.p, arcEnd: mine.p as "a" | "b" });
+  }
+  if (ends.length !== 2 || ends[0].arcEnd === ends[1].arcEnd || ends[0].line.id === ends[1].line.id) return entities;
+  const far = ends.map((e) => (e.at === "a" ? e.line.b : e.line.a));
+  const near = ends.map((e) => (e.at === "a" ? e.line.a : e.line.b));
+  // Each line's direction, from its far end to the round.
+  const dir = ends.map((_, i) => {
+    const d = [near[i][0] - far[i][0], near[i][1] - far[i][1]];
+    const l = Math.hypot(d[0], d[1]);
+    return l > 1e-12 ? [d[0] / l, d[1] / l] : null;
+  });
+  if (!dir[0] || !dir[1]) return entities;
+  // The corner: where the two lines, carried on, meet.
+  const det = dir[0][0] * dir[1][1] - dir[0][1] * dir[1][0];
+  if (Math.abs(det) < 1e-9) return entities;
+  const dx = far[1][0] - far[0][0];
+  const dy = far[1][1] - far[0][1];
+  const t0 = (dx * dir[1][1] - dy * dir[1][0]) / det;
+  const corner = [far[0][0] + dir[0][0] * t0, far[0][1] + dir[0][1] * t0];
+  // From the corner back along each line, and the angle between them.
+  const back = far.map((f) => {
+    const d = [f[0] - corner[0], f[1] - corner[1]];
+    const l = Math.hypot(d[0], d[1]);
+    return { v: [d[0] / l, d[1] / l], len: l };
+  });
+  if (!(back[0].len > 1e-9) || !(back[1].len > 1e-9)) return entities;
+  const cos = Math.max(-1, Math.min(1, back[0].v[0] * back[1].v[0] + back[0].v[1] * back[1].v[1]));
+  const phi = Math.acos(cos);
+  if (phi < 1e-6 || phi > Math.PI - 1e-6) return entities;
+  // Only a round that is one now: its ends as far from the corner as each other, its middle on the corner's
+  // bisector where a round of that size has it. (An arc that bulges the other way, or one the sketch has left
+  // askew, is the solver's to deal with: put straight here, it would jump.)
+  const bisNow = [back[0].v[0] + back[1].v[0], back[0].v[1] + back[1].v[1]];
+  const bisLen = Math.hypot(bisNow[0], bisNow[1]);
+  const d0 = Math.hypot(near[0][0] - corner[0], near[0][1] - corner[1]);
+  const d1 = Math.hypot(near[1][0] - corner[0], near[1][1] - corner[1]);
+  // (As near as a solved sketch is: its sizes are met to about a ten-thousandth, not exactly - a round of 20 that
+  // the solver left 19.9992 from the corner on one line and 19.9993 on the other is a round all the same.)
+  const slack = Math.max(d0, d1, 1e-9) * 2e-3;
+  const r0 = d0 * Math.tan(phi / 2);
+  const reach0 = r0 / Math.sin(phi / 2) - r0;
+  const mid0 = [corner[0] + (bisNow[0] / bisLen) * reach0, corner[1] + (bisNow[1] / bisLen) * reach0];
+  const onLine = (i: number) => Math.abs((near[i][0] - corner[0]) * back[i].v[0] + (near[i][1] - corner[1]) * back[i].v[1] - (i ? d1 : d0)) < slack;
+  if (Math.abs(d0 - d1) > slack || !onLine(0) || !onLine(1) || Math.hypot(arc.m[0] - mid0[0], arc.m[1] - mid0[1]) > slack) return entities;
+  const d = r / Math.tan(phi / 2);
+  // (No room on a line for a round that big: left to the solver, which says so.)
+  if (d >= back[0].len - 1e-9 || d >= back[1].len - 1e-9) return entities;
+  const touch = back.map((b) => [corner[0] + b.v[0] * d, corner[1] + b.v[1] * d] as [number, number]);
+  const bis = [back[0].v[0] + back[1].v[0], back[0].v[1] + back[1].v[1]];
+  const bl = Math.hypot(bis[0], bis[1]);
+  const reach = r / Math.sin(phi / 2) - r;
+  const mid: [number, number] = [corner[0] + (bis[0] / bl) * reach, corner[1] + (bis[1] / bl) * reach];
+  return entities.map((e) => {
+    if (e.id === arcId) return { ...e, [ends[0].arcEnd]: touch[0], [ends[1].arcEnd]: touch[1], m: mid } as SketchEntity;
+    const i = ends.findIndex((x) => x.line.id === e.id);
+    return i < 0 ? e : ({ ...e, [ends[i].at]: touch[i] } as SketchEntity);
+  });
+}
+
+/** addStrict for a size of `ids`: what is far from them held still if that can be (see farFrom), else free to move. */
+export function sizeStrict(entities: SketchEntity[], existing: SketchConstraint[], added: SketchConstraint[], ids: string[], opts: SolveOptions = {}): ReturnType<typeof addStrict> {
+  // A corner's round given a radius: put where that radius has it first, so the lines it joins stay on their lines.
+  for (const c of added) if (c.type === "dim" && c.prop === "radius" && c.curves?.length === 1 && typeof c.value === "number") entities = roundAtCorner(entities, [...existing, ...added], c.curves[0], c.value);
+  const far = farFrom(entities, [...existing, ...added], ids);
+  if (far.size) {
+    const held = addStrict(entities, existing, added, { ...opts, fixed: new Set([...(opts.fixed ?? []), ...far]) });
+    if (held.ok) return held;
+  }
+  return addStrict(entities, existing, added, opts);
+}
+
 export function setValueStrict(entities: SketchEntity[], constraints: SketchConstraint[], id: string, value: number, expr?: string): { constraints: SketchConstraint[]; result: SolveResult } | null {
   const c = constraints.find((x) => x.id === id);
   if (!c) return null;
   const next = { ...c, value, expr };
-  const r = addStrict(entities, constraints.filter((x) => x !== c), [next]);
+  const r = sizeStrict(entities, constraints.filter((x) => x !== c), [next], refsOf(next));
   if (!r.ok) return null;
   // Keep the constraint where it was in the list.
   return { constraints: constraints.map((x) => (x === c ? next : x)), result: r.result };
@@ -1255,7 +1382,12 @@ export function addForUser(
   const refs = new Set(added.flatMap(refsOf));
   const all = [...existing, ...added];
   const holdFirst = !!first && refs.has(first) && [...refs].some((r) => r !== first) && !added.every((c) => c.type === "fix");
-  const tries: SolveOptions[] = holdFirst ? [{ fixed: new Set([first!]) }, {}] : [{}];
+  // What was not picked stays where it is, if the constraint can be met that way: only the picked curves change.
+  // (Left to the solver, a line that had nothing to do with it moved: a line and an arc made tangent, and the
+  // line at the arc's other end slid along.) Then the first-picked alone held, then nothing.
+  const others = entities.map((e) => e.id).filter((id) => !refs.has(id));
+  const apart: SolveOptions[] = others.length && others.length < entities.length ? [...(holdFirst ? [{ fixed: new Set([...others, first!]) }] : []), { fixed: new Set(others) }] : [];
+  const tries: SolveOptions[] = [...apart, ...(holdFirst ? [{ fixed: new Set([first!]) }, {}] : [{}])];
   // No curve may all but vanish for it (a line squashed to a speck "is" any
   // direction): unless the new constraint sizes that very curve, each keeps
   // a good part of its size.

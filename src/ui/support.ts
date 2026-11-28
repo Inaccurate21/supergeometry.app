@@ -35,9 +35,23 @@ export const SUPPORT: SupportWay[] = [
     },
     mark: svg('<path d="M12 3 4 7.5v9L12 21l8-4.5v-9z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/>'),
   },
+  {
+    id: "kofi",
+    name: "Ko-fi",
+    sub: "Buy me a coffee",
+    url: "https://ko-fi.com/supergeometry",
+    logo: "",
+    // (A cup with a heart on it.)
+    mark: svg('<path d="M4 8h12v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z"/><path d="M16 9.5h1.5a2.5 2.5 0 0 1 0 5H16"/><path d="M10 15.2 7.9 13a1.4 1.4 0 0 1 2.1-1.9A1.4 1.4 0 0 1 12.1 13z" fill="currentColor"/>'),
+  },
 ];
 
 /** Opens in a new tab, with no way back into this page. */
 export function openSupport(url: string): void {
   window.open(url, "_blank", "noopener");
+}
+
+/** A way to support, opened: its page in a new tab. */
+export function showSupport(w: SupportWay): void {
+  openSupport(w.url);
 }

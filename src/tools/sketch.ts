@@ -3,13 +3,17 @@ import { QuickActions } from "./quickActions";
 import { isTouchDevice } from "../device";
 import { simplifyStroke } from "../sketch/freehand";
 import { Box3, BufferGeometry, DoubleSide, Line, LineBasicMaterial, LineDashedMaterial, Mesh, MeshBasicMaterial, Points, PointsMaterial, ShapeUtils, Vector2, Vector3 } from "three";
-import type { EdgeLink, ExtrudeSource, FaceRef, OutlineOffset, PlaneDef, PointRef, SketchConstraint, SketchEntity, SketchFeature, SketchFill, SketchRef, SketchRepeat, Vec2, Vec3 } from "../doc/types";
+import type { EdgeLink, ExtrudeSource, FaceRef, OutlineOffset, PlaneDef, PointRef, SketchConstraint, SketchEntity, SketchFeature, SketchFill, SketchRedo, SketchRef, SketchRepeat, Vec2, Vec3 } from "../doc/types";
 import { add as add3, dot, GROUND, niceStep as niceStepOf, originOnPlane, patternSpacing, planeY, roundSig, scale as scale3, startSize, sub as sub3, toPlane } from "../geom";
-import { addForUser, addStrict, constraintError, constraintName, copiedConstraints, LINKED, pointOf, pointsOf, refsOf, setValueStrict, sizeOf as sizeOfFn, solve, touchingEnds } from "../sketch/constraints";
+import { addForUser, addStrict, constraintError, constraintName, copiedConstraints, LINKED, pointOf, pointsOf, refsOf, lengthFromHeldEnd, setValueStrict, sizeStrict, sizeOf as sizeOfFn, solve, touchingEnds } from "../sketch/constraints";
 import { el, isExpression } from "../ui/ui";
 import { caretToEnd, selectAll, textField, type TextField } from "../ui/textField";
 import { nearestSnap } from "../sketch/snapPick";
-import { arrangement, type Region } from "../sketch/regions";
+import { arrangement, closestOnEntity, type Region } from "../sketch/regions";
+import { overlaps, type Overlap } from "../sketch/overlaps";
+import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
+import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
+import type { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { Gimbal, IN_PLANE, type GimbalPart } from "./gimbal";
 import { curvesNear } from "./selectOther";
 import { tr } from "../i18n";
@@ -114,7 +118,7 @@ const CENTRE_HINT = {
 };
 
 const HINTS: Record<Kind, string> = {
-  select: "Tap a line to set its size. Tap a second to tie them together. Double-tap picks a whole shape.",
+  select: "Tap a line to set its size: type it in the box beside the line. Tap a second to tie them together. Double-tap picks a whole shape.",
   line: "Tap to place points. Closing a shape ends the line; a double tap ends it sooner.",
   arc: isCoarse ? "Drag from one end of the arc to the other, then drag to bend it." : "Click where the arc starts and ends, then a third point to bend it.",
   spline: "Tap points for the curve to pass through. Tap the first point to close it, or double-tap to stop.",
@@ -271,12 +275,14 @@ interface Snap {
   dir?: { type: "parallel" | "perpendicular"; curve: string };
   /** A point of the model (a corner, a round end's centre): drawing there stays there. */
   model?: boolean;
+  /** The arc being bent runs smoothly on from these lines (kept tangent to them). */
+  tan?: string[];
 }
 
 /** Something the cursor can slide along: a line (through p, along d) or a circle. */
 type Locus =
   | { kind: "line"; p: Vec2; d: Vec2; label: string; guide?: Vec2; seg?: [Vec2, Vec2]; on?: string; dir?: Snap["dir"]; show?: [Vec2, Vec2]; axis?: 0 | 1 }
-  | { kind: "circle"; c: Vec2; r: number; label: string; on?: string };
+  | { kind: "circle"; c: Vec2; r: number; label: string; on?: string; tan?: { curve: string; ok(q: Vec2): boolean }; show?: [Vec2, Vec2] };
 
 function nearestOnLocus(L: Locus, q: Vec2): Vec2 {
   if (L.kind === "circle") {
@@ -368,7 +374,9 @@ export class SketchTool implements Tool {
   private edit: {
     pivot?: Vec2;
     mirrorLine?: [Vec2, Vec2];
-    picking?: "pivot" | "mirror" | "refA" | "refB" | "moveFrom" | "moveTo";
+    picking?: "pivot" | "mirror" | "mirrorDraw" | "refA" | "refB" | "moveFrom" | "moveTo";
+    /** Mirror, its line being drawn: the first of its two points. */
+    mirrorFrom?: Vec2;
     /**
      * Move/Rotate point to point (as Fusion's): the point of the curves that is taken - any snap point of them, a
      * circle's edge as well as its centre - and the point it goes to. The gimbal sits on the first, and a drag of it
@@ -649,7 +657,11 @@ export class SketchTool implements Tool {
     this.moveDlg = null;
     // The bodies as they were outside the sketch.
     this.app.view.setSketchView("normal", false);
+    this.gone = true;
+    if (this.overlapMat) this.app.view.releaseLineMaterial(this.overlapMat);
+    this.overlapMat = null;
     this.clearQuick();
+    this.closePickBox();
     this.dropOffsetGrip();
     this.regionArrow?.handle.dispose();
     this.regionArrow = null;
@@ -664,6 +676,8 @@ export class SketchTool implements Tool {
     this.scaleGimbal = null;
     this.patGimbal?.dispose();
     this.patGimbal = null;
+    this.patGimbalBack?.dispose();
+    this.patGimbalBack = null;
     this.patBox?.dispose();
     this.patBox = null;
     this.sizeDim?.dispose();
@@ -1180,11 +1194,17 @@ export class SketchTool implements Tool {
 
   private pendingExpr: string | null = null;
 
+  private lengthFromHeldEnd(id: string, v: number): SketchEntity[] {
+    return lengthFromHeldEnd(this.entities, this.constraints, id, v);
+  }
+
   private setConstraintValue(id: string, v: number): void {
     const expr = this.pendingExpr;
     this.pendingExpr = null;
+    const c = this.constraints.find((x) => x.id === id);
+    const from = c?.type === "dim" && c.prop === "length" && c.curves?.length === 1 ? this.lengthFromHeldEnd(c.curves[0], v) : this.entities;
     // Strict, like a new constraint: a value the sketch can't take isn't taken.
-    const res = setValueStrict(this.entities, this.constraints, id, v, expr ?? undefined);
+    const res = setValueStrict(from, this.constraints, id, v, expr ?? undefined);
     if (!res) return this.refused();
     this.commit(res.result.entities, res.constraints);
   }
@@ -1442,6 +1462,8 @@ export class SketchTool implements Tool {
     this.finishFillet();
     this.clearPreviewJoin();
     this.edit.mirrorLine = undefined;
+    this.edit.mirrorFrom = undefined;
+    if (this.edit.picking === "mirrorDraw") this.edit.picking = undefined;
     this.edit.refA = this.edit.refB = undefined;
     if (this.edit.picking === "refA" || this.edit.picking === "refB") this.edit.picking = undefined;
     this.refreshRefDim();
@@ -1461,6 +1483,12 @@ export class SketchTool implements Tool {
     this.showSelection();
     this.updateMenu();
     this.updatePanel();
+    // A linear pattern of what is picked already: its arrows, its copies and its value box are there at once (they
+    // came with the next move of the pointer - on a touch screen, with a second tap on the line).
+    if (kind === "patternLinear" && this.selected.size && this.phase === "draw" && this.plane) {
+      this.refreshPreview();
+      this.showPatternBox();
+    }
     this.setHint(kind === "project" && this.projectOut.length ? "Now tap a flat face or plane, parallel to this sketch, to copy them onto (or tap more lines)" : this.wantsCentre ? CENTRE_HINT[kind as "rotate" | "patternCircular"] : alignHint);
     if (kind === "align" && this.edit.alignFrom) this.app.setSelection([{ kind: "curve", sketch: this.sketchId ?? "", entity: this.edit.alignFrom }]);
   }
@@ -1519,8 +1547,69 @@ export class SketchTool implements Tool {
 
   // ---------------------------------------------------------------- panel
 
+  /**
+   * A line picked that has no length set: its length in a box beside it, to type right there (the Length field is
+   * down on the tool's line, a long way from the line on a big screen). Typed and entered, it becomes the line's
+   * length - a driving dimension, shown on the sketch from then on (and typed into there). A line that has its
+   * length already shows that dimension, which takes typing the same way.
+   */
+  private pickBox: { id: string; widget: DimWidget; typed: { v: number; text: string } | null } | null = null;
+  private closePickBox(): void {
+    this.pickBox?.widget.dispose();
+    this.pickBox = null;
+  }
+  private refreshPickBox(): void {
+    const id = this.kind === "select" && this.phase === "draw" && this.plane && this.selected.size === 1 && !this.selPts.length ? [...this.selected][0] : null;
+    const l = id && !id.startsWith(LINKED) ? this.entities.find((e) => e.id === id) : null;
+    if (!id || l?.kind !== "line" || dimOf(this.constraints, id, "length")) return this.closePickBox();
+    const len = Math.hypot(l.b[0] - l.a[0], l.b[1] - l.a[1]);
+    if (len < 1e-9) return this.closePickBox();
+    if (this.pickBox?.id !== id) {
+      this.closePickBox();
+      const box: NonNullable<SketchTool["pickBox"]> = {
+        id,
+        typed: null,
+        widget: new DimWidget(this.app.view, {
+          value: len,
+          boxAt: "side",
+          noLine: true,
+          onInput: (v, text) => {
+            if (v > 0) box.typed = { v, text };
+          },
+          onCommit: () => this.applyPickBox(),
+        }),
+      };
+      this.pickBox = box;
+    }
+    const w = (q: Vec2) => sketchToWorld(this.plane!, q, 0.02).toArray() as Vec3;
+    // Beside the line a quarter of the way along it: its middle is where the arrows to move it are.
+    this.pickBox.widget.set(w(l.a), w([(l.a[0] + l.b[0]) / 2, (l.a[1] + l.b[1]) / 2]));
+    if (!this.pickBox.typed) this.pickBox.widget.setValue(len);
+  }
+  private applyPickBox(): void {
+    const b = this.pickBox;
+    if (!b?.typed) return;
+    const { v, text } = b.typed;
+    b.typed = null;
+    const base = this.constraints;
+    const next = setDim(base, b.id, "length", v, isExpression(text) ? text.trim() : null);
+    const added = next.filter((c) => !base.includes(c));
+    // (As the Length field does it: the end joined to another line stays, and what the line has nothing to do with.)
+    const from = this.lengthFromHeldEnd(b.id, v);
+    const res = sizeStrict(from, next.filter((c) => base.includes(c)), added, [b.id]);
+    if (!res.ok) {
+      this.refreshPickBox();
+      return this.refused();
+    }
+    this.opLabel = "Line length";
+    this.commit(res.result.entities, res.constraints);
+    // (It has its length now: the box goes, the dimension on the sketch is there in its place.)
+    this.refreshPickBox();
+  }
+
   private updatePanel(): void {
     this.renderMoveDialog();
+    this.refreshPickBox();
     const ui = this.app.ui;
     this.sizeDim?.dispose();
     this.sizeDim = null;
@@ -1753,7 +1842,24 @@ export class SketchTool implements Tool {
         break;
       case "mirror":
         items.push(
-          { type: "slot", label: "Mirror line", value: this.edit.mirrorLine ? "Line" : "Tap a line or axis", active: this.edit.picking === "mirror", filled: !!this.edit.mirrorLine, onClick: () => ((this.edit.picking = "mirror"), this.updatePanel()) },
+          { type: "slot", label: "Mirror line", value: this.edit.mirrorLine ? "Line" : "Tap a line or axis", active: this.edit.picking === "mirror", filled: !!this.edit.mirrorLine, onClick: () => ((this.edit.picking = "mirror"), (this.edit.mirrorFrom = undefined), this.updatePanel()) },
+          // No line to mirror over yet: drawn here, with two taps (each snaps as a drawn point does). It is the
+          // mirror's own line, not a curve of the sketch.
+          {
+            type: "slot",
+            label: "Draw mirror line",
+            value: this.edit.picking === "mirrorDraw" ? (this.edit.mirrorFrom ? "Tap its end" : "Tap its start") : "Two taps",
+            active: this.edit.picking === "mirrorDraw",
+            filled: false,
+            onClick: () => {
+              this.edit.picking = "mirrorDraw";
+              this.edit.mirrorFrom = undefined;
+              this.edit.mirrorLine = undefined;
+              this.updatePanel();
+              this.refreshPreview();
+              this.setHint("Tap where the mirror line starts, then where it ends. Each tap snaps to the grid and to points.");
+            },
+          },
           { type: "toggle", label: "Copy", value: this.edit.mirrorCopy, onChange: (v) => ((this.edit.mirrorCopy = v), this.updatePanel()) },
           apply(`Apply (${selCount})`, () => this.applyTransform()),
         );
@@ -1967,10 +2073,12 @@ export class SketchTool implements Tool {
     if (!p && this.phase === "draw") this.app.ui.clearPointerLabel();
     if (!p && this.fillHot) ((this.fillHot = null), this.refreshPreview());
     if (!p || this.phase !== "draw" || this.dragging || this.sdrag) return;
+    // Drawing: the plain arrow, whatever Select's arrows left (a hand).
+    if (this.kind !== "select" && this.app.view.canvas.style.cursor) this.app.view.canvas.style.cursor = "";
     if (this.kind === "patternLinear" && this.patGimbal) {
-      const g = this.patGimbal.hit(p);
-      this.patGimbal.setHot(g ?? (this.patDrag ? ({ kind: "axis", i: this.patDrag.axis as 0 | 1 }) : null));
-      if (g) return this.app.setHover(null);
+      const k = this.patArrowAt(p);
+      this.lightPatArrow(k ?? (this.patDrag ? this.patDrag.axis : null));
+      if (k !== null) return this.app.setHover(null);
     }
     if (this.kind === "select") {
       const onArrow = !!this.regionArrow?.handle.hit(p);
@@ -3026,6 +3134,12 @@ export class SketchTool implements Tool {
       if (this.kind === "select") this.setKind("move");
       return;
     }
+    // A linear pattern's arrow, tapped: the copies run that way. (No drag needed - and tapped again on another
+    // arrow, they run that way instead: the tap used to apply the pattern as it stood.)
+    if (this.kind === "patternLinear" && this.selected.size) {
+      const k = this.patArrowAt(p);
+      if (k !== null) return this.pointPattern(k);
+    }
     // A tap on empty space finishes what's waiting for Apply (like elsewhere).
     // (Not while a turn still needs its centre: that tap is the centre.)
     const needsCentre = (this.kind === "rotate" || this.kind === "patternCircular") && !this.edit.pivot;
@@ -3435,6 +3549,8 @@ export class SketchTool implements Tool {
       }
     }
     if (s.guidePoints && (o.nearest || o.extension)) loci.push(...this.curveLoci(ents));
+    // An arc's bend being placed, an end of it on a line's end: the bend that runs smoothly on from that line.
+    for (const t of this.arcTangents()) loci.push({ kind: "circle", c: t.c, r: t.r, label: "Tangent", tan: { curve: t.curve, ok: t.ok }, show: t.show });
     // A line being drawn: parallel or square to another line.
     const from = this.kind === "line" && this.pts.length ? this.pts[this.pts.length - 1] : null;
     if (from && s.guideLines) {
@@ -3445,7 +3561,9 @@ export class SketchTool implements Tool {
         // Level and upright are already there (straight across from the last point).
         if (Math.abs(d[0]) < 1e-6 || Math.abs(d[1]) < 1e-6) continue;
         const curve = own.has(e.id) ? e.id : "";
-        if (o.parallel) loci.push({ kind: "line", p: from, d, label: "Parallel", guide: from, show: [e.a, e.b], dir: curve ? { type: "parallel", curve } : undefined });
+        // (Started from that line's own end: carrying straight on from it.)
+        const joined = Math.hypot(e.a[0] - from[0], e.a[1] - from[1]) < 1e-9 || Math.hypot(e.b[0] - from[0], e.b[1] - from[1]) < 1e-9;
+        if (o.parallel || (joined && o.extension)) loci.push({ kind: "line", p: from, d, label: joined ? "In line" : "Parallel", guide: from, show: [e.a, e.b], dir: curve ? { type: "parallel", curve } : undefined });
         if (o.perpendicular) loci.push({ kind: "line", p: from, d: [-d[1], d[0]], label: "Perpendicular", guide: from, show: [e.a, e.b], dir: curve ? { type: "perpendicular", curve } : undefined });
       }
     }
@@ -3453,12 +3571,27 @@ export class SketchTool implements Tool {
     // "on line", past its ends as "extension" (not too far out).
     const lt = touch ? p.tol * 0.6 : p.tol;
     const near: { L: Locus; q: Vec2; d: number; label: string; ext?: Vec2 }[] = [];
+    // A line begun on the end of another line and drawn along it - straight on, or back over it: plainly meant to
+    // lie on it, so that way catches from twice as far. (A little off, it missed, and the point fell on the grid
+    // beside the line: a second line half a millimetre from the first.)
+    const along: Vec2[] = [];
+    if (from) {
+      for (const e of [...this.entities, ...this.boundary]) {
+        if (e.kind !== "line") continue;
+        const joined = Math.hypot(e.a[0] - from[0], e.a[1] - from[1]) < 1e-9 || Math.hypot(e.b[0] - from[0], e.b[1] - from[1]) < 1e-9;
+        if (joined) along.push(unit2([e.b[0] - e.a[0], e.b[1] - e.a[1]]));
+      }
+    }
+    const meant = (L: Locus): boolean =>
+      !!from && L.kind === "line" && Math.abs((from[0] - L.p[0]) * -L.d[1] + (from[1] - L.p[1]) * L.d[0]) < 1e-9 && along.some((d) => Math.abs(d[0] * L.d[1] - d[1] * L.d[0]) < 1e-9);
     for (const L of loci) {
       const q = nearestOnLocus(L, raw);
       const d = Math.hypot(q[0] - raw[0], q[1] - raw[1]) / wpp;
-      if (d >= lt) continue;
+      if (d >= (meant(L) ? lt * 2 : lt)) continue;
       // On (or past the end of) a line the new line runs alongside: not a place to land.
       if (L.kind === "line" && L.seg && alongside(L.seg[0], L.seg[1], q)) continue;
+      // (The other half of a tangent circle is the arc doubling back along its line.)
+      if (L.kind === "circle" && L.tan && !L.tan.ok(q)) continue;
       let label = L.label;
       let ext: Vec2 | undefined;
       if (L.kind === "line" && L.seg) {
@@ -3470,6 +3603,9 @@ export class SketchTool implements Tool {
           if (L.label !== "On line") continue;
           const end = t < 0 ? a : b;
           if (Math.hypot(q[0] - end[0], q[1] - end[1]) / wpp > 400) continue;
+          // (The line being drawn starts on that very end: it is "In line" with it - the guide from the point,
+          // which also keeps the two lines running the same way afterwards.)
+          if (from && s.guideLines && Math.hypot(end[0] - from[0], end[1] - from[1]) < 1e-9 && Math.abs(L.d[0]) > 1e-6 && Math.abs(L.d[1]) > 1e-6) continue;
           label = "Extension";
           ext = end;
         }
@@ -3481,7 +3617,7 @@ export class SketchTool implements Tool {
       near.push({ L, q, d, label, ext });
     }
     // Curves and extensions win a tie over the straight-across guides (they're what you aimed at).
-    const rank = (n: (typeof near)[number]) => n.d - (n.L.kind === "circle" || (n.L.kind === "line" && n.L.seg) ? 2 : 0);
+    const rank = (n: (typeof near)[number]) => n.d - (n.L.kind === "circle" && n.L.tan ? 4 : n.L.kind === "circle" || (n.L.kind === "line" && n.L.seg) ? 2 : 0);
     near.sort((a, b) => rank(a) - rank(b));
 
     const out: Snap = { uv: raw, guides: [] };
@@ -3497,13 +3633,21 @@ export class SketchTool implements Tool {
         const x = crossLoci(A.L, n.L, raw);
         if (!x) continue;
         const d = Math.hypot(x[0] - raw[0], x[1] - raw[1]) / wpp;
-        if (d < lt * 1.3 && (!bestX || d < bestX.d)) bestX = { n, x, d };
+        if (d < lt * (meant(n.L) || meant(A.L) ? 2.6 : 1.3) && (!bestX || d < bestX.d)) bestX = { n, x, d };
       }
       if (bestX) {
         used.push(bestX.n);
         out.uv = bestX.x;
       }
     }
+    // Landed on a tangent bend that is the other line's tangent bend too (both ends as far from the corner: a
+    // true round): tangent to both.
+    if (used.some((n) => n.L.kind === "circle" && n.L.tan))
+      for (const n of near) {
+        const L = n.L;
+        if (used.includes(n) || L.kind !== "circle" || !L.tan) continue;
+        if (Math.abs(Math.hypot(out.uv[0] - L.c[0], out.uv[1] - L.c[1]) - L.r) < L.r * 1e-6 && L.tan.ok(out.uv)) used.push(n);
+      }
     // Grid along a straight-across guide (and everywhere when there's none).
     if (s.grid && used.length < 2) {
       // The grid's own squares, as they are drawn (the smallest at least a fingertip's 8 px wide): what is seen is
@@ -3525,6 +3669,63 @@ export class SketchTool implements Tool {
       if (n.ext) out.guides!.push([n.ext, out.uv]);
       if (L.kind === "line" && L.show) out.guides!.push(L.show);
       if (L.kind === "line" && L.dir) out.dir = L.dir;
+      if (L.kind === "circle" && L.show) out.guides!.push(L.show);
+      if (L.kind === "circle" && L.tan) out.tan = [...(out.tan ?? []), L.tan.curve];
+    }
+    return out;
+  }
+
+  /**
+   * A three-point arc with both ends placed, an end of it on the end of a line: the one bend that runs smoothly on
+   * from that line (the circle through both ends that touches the line there). Its centre and radius, the middle
+   * of the arc, a stretch of the line carried on (to show what it is tangent to), and whether a point of the
+   * circle is on the arc's side of it (the other side would double back along the line).
+   */
+  private arcTangents(): { curve: string; c: Vec2; r: number; m: Vec2; show: [Vec2, Vec2]; ok(q: Vec2): boolean }[] {
+    if (this.kind !== "arc" || memory.arc !== "3pt" || this.pts.length !== 2) return [];
+    const out: ReturnType<SketchTool["arcTangents"]> = [];
+    const ends: [PointRef | null, Vec2, Vec2][] = [
+      [this.startRef, this.pts[0], this.pts[1]],
+      [this.secondRef, this.pts[1], this.pts[0]],
+    ];
+    for (const [ref, P, Q] of ends) {
+      if (!ref || (ref.p !== "a" && ref.p !== "b")) continue;
+      const line = this.entities.find((e) => e.id === ref.e);
+      if (line?.kind !== "line") continue;
+      const far = ref.p === "a" ? line.b : line.a;
+      const len = Math.hypot(P[0] - far[0], P[1] - far[1]);
+      if (len < 1e-9) continue;
+      // The line's direction, on through its end.
+      const d: Vec2 = [(P[0] - far[0]) / len, (P[1] - far[1]) / len];
+      const n: Vec2 = [-d[1], d[0]];
+      const w: Vec2 = [Q[0] - P[0], Q[1] - P[1]];
+      const chord = Math.hypot(w[0], w[1]);
+      const across = w[0] * n[0] + w[1] * n[1];
+      // (The other end straight ahead on the line: no arc, a straight line.)
+      if (chord < 1e-9 || Math.abs(across) < chord * 1e-6) continue;
+      const t = (chord * chord) / (2 * across);
+      const c: Vec2 = [P[0] + n[0] * t, P[1] + n[1] * t];
+      const r = Math.abs(t);
+      // Which way round the arc goes: leaving P along the line's direction.
+      const turn = Math.sign((P[0] - c[0]) * d[1] - (P[1] - c[1]) * d[0]) || 1;
+      const aP = Math.atan2(P[1] - c[1], P[0] - c[0]);
+      const swept = (q: Vec2) => {
+        const a = (Math.atan2(q[1] - c[1], q[0] - c[0]) - aP) * turn;
+        return ((a % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+      };
+      const whole = swept(Q);
+      const am = aP + (turn * whole) / 2;
+      out.push({
+        curve: line.id,
+        c,
+        r,
+        m: [c[0] + r * Math.cos(am), c[1] + r * Math.sin(am)],
+        show: [P, [P[0] + d[0] * chord * 0.6, P[1] + d[1] * chord * 0.6]],
+        ok: (q) => {
+          const a = swept(q);
+          return a > whole * 0.02 && a < whole * 0.98;
+        },
+      });
     }
     return out;
   }
@@ -3941,6 +4142,8 @@ export class SketchTool implements Tool {
           if (e.kind === "arc" && memory.arc === "3pt" && settings.value.autoConstrain) {
             if (this.startRef) cs.push({ id: uid(), type: "coincident", pts: [{ e: e.id, p: "a" }, this.startRef] });
             if (this.secondRef) cs.push({ id: uid(), type: "coincident", pts: [{ e: e.id, p: "b" }, this.secondRef] });
+            // Bent to run smoothly on from a line (the Tangent snap): it stays that way.
+            for (const curve of new Set(this.cursor?.tan ?? [])) cs.push({ id: uid(), type: "tangent", curves: [curve, e.id] });
           }
           this.secondRef = null;
         }
@@ -4198,7 +4401,7 @@ export class SketchTool implements Tool {
 
   /** Arrows showing which way a linear pattern runs: drag one to set direction and spacing. */
   private patGimbal: Gimbal | null = null;
-  private patDrag: { axis: number; from: ToolPointer; center: Vec2 } | null = null;
+  private patDrag: { axis: number; from: ToolPointer; center: Vec2; moved?: boolean } | null = null;
   private patBox: PatternBox | null = null;
   private patMeasure: "between" | "total" = "between";
 
@@ -4212,31 +4415,72 @@ export class SketchTool implements Tool {
     if (!c) {
       this.patGimbal?.dispose();
       this.patGimbal = null;
+      this.patGimbalBack?.dispose();
+      this.patGimbalBack = null;
       this.patBox?.dispose();
       this.patBox = null;
       return;
     }
     const plane = this.plane!;
-    // Turned so its first arrow points the way the pattern runs.
-    const ang = Math.hypot(this.edit.dx, this.edit.dy) > 1e-12 ? Math.atan2(this.edit.dy, this.edit.dx) : 0;
+    // Four arrows - right, up, left, down - and the pattern runs the way of the one tapped (or dragged, for the
+    // spacing too). They stand still while the pattern runs along one of them: only a way typed at an angle
+    // turns them, so that one of them points along it.
+    const way = Math.hypot(this.edit.dx, this.edit.dy) > 1e-12 ? Math.atan2(this.edit.dy, this.edit.dx) : this.patAng;
+    const quarter = (way - this.patAng) / (Math.PI / 2);
+    const ang = Math.abs(quarter - Math.round(quarter)) < 1e-9 ? this.patAng : way;
     const u = sketchToWorld({ ...plane, origin: [0, 0, 0] }, [Math.cos(ang), Math.sin(ang)]).toArray() as Vec3;
     const v = sketchToWorld({ ...plane, origin: [0, 0, 0] }, [-Math.sin(ang), Math.cos(ang)]).toArray() as Vec3;
-    if (!this.patGimbal || this.patAng !== ang) {
+    if (!this.patGimbal || !this.patGimbalBack || this.patAng !== ang) {
       this.patGimbal?.dispose();
-      this.patGimbal = new Gimbal(this.app.view, { axes: [u, v, plane.normal], parts: (q) => q.kind === "axis" && q.i < 2 });
+      this.patGimbalBack?.dispose();
+      const parts = (q: GimbalPart) => q.kind === "axis" && q.i < 2;
+      this.patGimbal = new Gimbal(this.app.view, { axes: [u, v, plane.normal], parts });
+      this.patGimbalBack = new Gimbal(this.app.view, { axes: [scale3(u, -1), scale3(v, -1), plane.normal], parts });
       this.patAng = ang;
     }
-    this.patGimbal.setCenter(sketchToWorld(plane, c).toArray() as Vec3);
+    const at = sketchToWorld(plane, c).toArray() as Vec3;
+    this.patGimbal.setCenter(at);
+    this.patGimbalBack.setCenter(at);
+  }
+  private patGimbalBack: Gimbal | null = null;
+
+  /** Which of the pattern's four arrows is under the pointer: 0 right, 1 up, 2 left, 3 down (as they stand); null: none. */
+  private patArrowAt(p: ToolPointer): number | null {
+    const a = this.patGimbal?.hit(p);
+    if (a?.kind === "axis" && a.i < 2) return a.i;
+    const b = this.patGimbalBack?.hit(p);
+    return b?.kind === "axis" && b.i < 2 ? b.i + 2 : null;
+  }
+
+  private lightPatArrow(k: number | null): void {
+    this.patGimbal?.setHot(k !== null && k < 2 ? { kind: "axis", i: k as 0 | 1 } : null);
+    this.patGimbalBack?.setHot(k !== null && k >= 2 ? { kind: "axis", i: (k - 2) as 0 | 1 } : null);
+  }
+
+  /** An arrow tapped: the pattern runs that way, as far apart as it was (or just clear of what is picked, while that was never set). */
+  private pointPattern(k: number): void {
+    const a = this.patAng + (k * Math.PI) / 2;
+    const L = Math.hypot(this.edit.dx, this.edit.dy);
+    const auto = this.patAuto !== null && Math.abs(L - this.patAuto) < 1e-9;
+    const keep = L > 1e-12 ? L : 10;
+    this.edit.dx = Math.cos(a) * keep;
+    this.edit.dy = Math.sin(a) * keep;
+    if (auto || !(L > 1e-12)) this.autoPatternSpacing();
+    this.patDirDeg = null;
+    this.refreshPreview();
+    this.updatePanel();
+    this.showPatternBox();
+    this.setHint("The copies run that way. Tap another arrow to change it, drag one to space them, or type the count and the spacing.");
   }
   private patAng = 0;
   /** The pattern direction typed (kept while the spacing is 0). */
   private patDirDeg: number | null = null;
 
   private startPatternDrag(p: ToolPointer): boolean {
-    const part = this.patGimbal?.hit(p);
+    const k = this.patArrowAt(p);
     const c = this.selectionCentre();
-    if (!part || part.kind !== "axis" || !c) return false;
-    this.patDrag = { axis: part.i, from: p, center: c };
+    if (k === null || !c) return false;
+    this.patDrag = { axis: k, from: p, center: c };
     this.patBox?.dispose();
     this.patBox = null;
     return true;
@@ -4245,8 +4489,11 @@ export class SketchTool implements Tool {
   private dragPattern(p: ToolPointer): void {
     const dr = this.patDrag!;
     const plane = this.plane!;
+    // (A press that has not moved is a tap on the arrow: which way, not how far.)
+    if (!dr.moved && Math.hypot(p.x - dr.from.x, p.y - dr.from.y) < 5) return;
+    dr.moved = true;
     // The arrow's direction in the sketch.
-    const a = this.patAng + (dr.axis === 1 ? Math.PI / 2 : 0);
+    const a = this.patAng + (dr.axis * Math.PI) / 2;
     const dir2: Vec2 = [Math.cos(a), Math.sin(a)];
     const dirW = sketchToWorld({ ...plane, origin: [0, 0, 0] }, dir2).toArray() as Vec3;
     const view = this.app.view;
@@ -4264,9 +4511,16 @@ export class SketchTool implements Tool {
   }
 
   private endPatternDrag(): void {
+    // An arrow pressed and let go where it was: the copies run that way (a press on an arrow starts as a drag).
+    const tapped = this.patDrag && !this.patDrag.moved ? this.patDrag.axis : null;
     this.patDrag = null;
+    if (tapped !== null) {
+      this.app.ui.setLabel(0, 0, null);
+      this.lightPatArrow(null);
+      return this.pointPattern(tapped);
+    }
     this.app.ui.setLabel(0, 0, null);
-    this.patGimbal?.setHot(null);
+    this.lightPatArrow(null);
     this.refreshPatternGimbal();
     this.updatePanel();
     this.showPatternBox();
@@ -4313,12 +4567,21 @@ export class SketchTool implements Tool {
     let label: string | null = null;
     const c = this.lockedCursor();
     this.updateLiveValues(c);
+    // A line begun on the end of another line: where that line would carry on, dashed - the way to aim to run
+    // straight on from it (the pointer snaps onto it, as onto the other guide lines).
+    if (this.kind === "line" && this.pts.length && settings.value.snap.guideLines) this.drawGhosts(this.carriedOn(this.pts[this.pts.length - 1]), 0xffc23d, true);
     // A length box on the first side of a 3-point shape (or an arc's radius) stays up.
     let keepLineDim = false;
     if (["line", "arc", "rect", "circle", "polygon", "ellipse", "spline"].includes(this.kind) && this.pts.length && c) {
       const pts = this.kind === "line" ? [this.pts[this.pts.length - 1], c] : [...this.pts, c];
       const e = this.buildShape(pts);
       const yellow = 0xffc23d;
+      // Arc, both ends placed: the bends that run smoothly on from the lines it ends on, dashed - where to aim.
+      if (this.kind === "arc" && this.pts.length === 2) {
+        const [a, b] = this.pts;
+        const tangents = this.arcTangents().map((t, i): SketchEntity => ({ id: `arc-tangent-${i}`, kind: "arc", a, m: t.m, b }));
+        if (tangents.length) this.drawGhosts(tangents, yellow, true);
+      }
       // Arc by its centre: the centre shows from the first tap on.
       if (this.kind === "arc" && memory.arc === "center") this.drawCentreMark(this.pts[0]);
       // Arc, both ends placed and nothing to aim with (touch, or being bent): the bend so far.
@@ -4400,11 +4663,51 @@ export class SketchTool implements Tool {
         ], 0x9fb4d6, true);
       }
     }
+    // A circular pattern (or a turn) still waiting for its centre: an arrow from the nearest point of what is picked
+    // to where the centre would go, and how far that is - how far out the copies will stand.
+    let note: string | null = null;
+    if (this.wantsCentre && this.cursor && p) {
+      const at = this.cursor.uv;
+      let best: { d: number; pt: Vec2 } | null = null;
+      for (const e of this.entities) {
+        if (!this.selected.has(e.id)) continue;
+        const near = closestOnEntity(e, at);
+        if (!best || near.d < best.d) best = { d: near.d, pt: near.pt };
+      }
+      const wpp = this.app.view.cam.worldPerPixel(this.app.view.height);
+      if (best && best.d > wpp * 6) {
+        const from = best.pt;
+        const L = best.d;
+        const u: Vec2 = [(at[0] - from[0]) / L, (at[1] - from[1]) / L];
+        const h = Math.min(L * 0.4, wpp * 12);
+        const wing = (s: number): Vec2 => [at[0] - u[0] * h - s * u[1] * h * 0.45, at[1] - u[1] * h + s * u[0] * h * 0.45];
+        this.drawGhosts(
+          [
+            { id: "centre-arrow", kind: "line", a: from, b: at },
+            { id: "centre-arrow-l", kind: "line", a: at, b: wing(1) },
+            { id: "centre-arrow-r", kind: "line", a: at, b: wing(-1) },
+          ],
+          0x4fd18b,
+        );
+        this.drawCentreMark(from);
+        note = `${fmtLen(L)} from the centre`;
+      }
+    }
     this.drawGhosts(ghosts);
     // Mirror: the axis (picked, or the line under the pointer) with a mirror mark on it.
     if (this.kind === "mirror" && this.selected.size) {
       let axis = this.edit.mirrorLine ?? null;
-      if (!axis && p) {
+      // Its line being drawn: from the first tap to the pointer, with what that would make.
+      const from = this.edit.picking === "mirrorDraw" ? this.edit.mirrorFrom : undefined;
+      if (!axis && from) {
+        this.drawCentreMark(from);
+        const to = this.cursor?.uv;
+        if (to && Math.hypot(to[0] - from[0], to[1] - from[1]) > 1e-9) {
+          axis = [from, to];
+          this.drawGhosts(this.entities.filter((y) => this.selected.has(y.id)).map((x: SketchEntity) => transformEntity(x, mirrorXf(from, to), false)));
+        }
+      }
+      if (!axis && p && this.edit.picking !== "mirrorDraw") {
         const c = this.curveAt(p);
         const e = c && [...this.entities, ...this.boundary].find((x) => x.id === c.id);
         if (e?.kind === "line") {
@@ -4446,7 +4749,7 @@ export class SketchTool implements Tool {
     if (p) {
       const hint = settings.value.showSnapHints && this.cursor?.label ? this.cursor.label : null;
       // While a shape is being drawn its size can be typed.
-      const text = [label, hint].filter(Boolean).join("  ·  ");
+      const text = [label, note, hint].filter(Boolean).join("  ·  ");
       this.app.ui.setLabel(p.x, p.y, text ? (label ? `${text}  · type a value` : text) : null);
     }
     this.app.view.requestRender();
@@ -4678,6 +4981,38 @@ export class SketchTool implements Tool {
   }
 
   /** A point marker (an arc's centre while it's drawn). */
+  /** The lines that end at `from`, each carried on past that end (a stretch of it, to show the way). */
+  private carriedOn(from: Vec2): SketchEntity[] {
+    const wpp = this.app.view.cam.worldPerPixel(this.app.view.height);
+    const out: SketchEntity[] = [];
+    for (const e of [...this.entities, ...this.boundary]) {
+      if (e.kind !== "line") continue;
+      const atA = Math.hypot(e.a[0] - from[0], e.a[1] - from[1]) < 1e-9;
+      const atB = Math.hypot(e.b[0] - from[0], e.b[1] - from[1]) < 1e-9;
+      if (atA === atB) continue;
+      const other = atA ? e.b : e.a;
+      const L = Math.hypot(from[0] - other[0], from[1] - other[1]);
+      if (L < 1e-9) continue;
+      const far = Math.max(L, wpp * 260);
+      out.push({ id: `carried-${e.id}`, kind: "line", a: from, b: [from[0] + ((from[0] - other[0]) / L) * far, from[1] + ((from[1] - other[1]) / L) * far] });
+    }
+    return out;
+  }
+
+  /** Where the sketch's curves lie on one another, found again only when the curves change (it is asked for at every move of the pointer). */
+  private overlapsFor: { of: SketchEntity[]; id: string | null; list: Overlap[] } | null = null;
+  private overlapsNow(): Overlap[] {
+    const es = this.entities;
+    if (!es.length) return [];
+    const was = this.overlapsFor;
+    if (was && was.of === es) return was.list;
+    const list = overlaps(es);
+    // (One more than there was, in the sketch being worked on: said once, as it happens.)
+    if (was && was.id === this.sketchId && list.length > was.list.length) this.app.ui.toast("That lies on another line: where they overlap is dashed in orange");
+    this.overlapsFor = { of: es, id: this.sketchId ?? null, list };
+    return list;
+  }
+
   private drawCentreMark(q: Vec2): void {
     const m = new Points(new BufferGeometry().setFromPoints([sketchToWorld(this.plane!, q, 0.02)]), dotMaterial({ color: 0xffc23d, size: 9 }));
     m.renderOrder = 10;
@@ -4689,6 +5024,54 @@ export class SketchTool implements Tool {
     this.app.view.overlay.add(o);
   }
 
+  /**
+   * Curves lying on one another - two lines one over the other look like one: that stretch is dashed in orange,
+   * right on the line (orange and the line's own colour by turns), so that the second one can be seen to be
+   * there. (Not beside it: thin lines either side read as a second line placed a little way off.) Drawn again
+   * whenever the sketch's own helper lines are, whatever tool is on.
+   */
+  private overlapRails(): void {
+    const marks: SketchEntity[] = this.overlapsNow().map((o, i) =>
+      o.kind === "circle" ? { id: `over-${i}`, kind: "circle", center: o.center, radius: o.radius } : { id: `over-${i}`, kind: "line", a: o.a, b: o.b },
+    );
+    if (!marks.length || !this.plane) return;
+    // Thick dashes over the line (the sketch's own lines are thick: a thin dashed one on top of them does not show).
+    const wpp = this.app.view.cam.worldPerPixel(this.app.view.height);
+    const [dash, gap] = [wpp * 9, wpp * 8];
+    const at: number[] = [];
+    for (const e of marks) {
+      for (const poly of entityPolylines(e)) {
+        // Along the curve: a dash, a gap, a dash...
+        let left = dash;
+        let drawing = true;
+        for (let i = 0; i + 1 < poly.length; i++) {
+          let a = poly[i];
+          const b = poly[i + 1];
+          let L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          while (L > 1e-12) {
+            const step = Math.min(left, L);
+            const q: Vec2 = [a[0] + ((b[0] - a[0]) / L) * step, a[1] + ((b[1] - a[1]) / L) * step];
+            if (drawing) at.push(...sketchToWorld(this.plane, a, 0.03).toArray(), ...sketchToWorld(this.plane, q, 0.03).toArray());
+            a = q;
+            L -= step;
+            left -= step;
+            if (left <= 1e-12) {
+              drawing = !drawing;
+              left = drawing ? dash : gap;
+            }
+          }
+        }
+      }
+    }
+    if (!at.length) return;
+    this.overlapMat ??= this.app.view.lineMaterial(0xff8a3d, 3.4);
+    const line = new LineSegments2(new LineSegmentsGeometry().setPositions(at), this.overlapMat);
+    line.renderOrder = 9;
+    this.addOverlay(line);
+    this.app.view.requestRender();
+  }
+  private overlapMat: LineMaterial | null = null;
+
   private clearOverlays(): void {
     for (const o of this.overlays) {
       this.app.view.overlay.remove(o);
@@ -4696,7 +5079,10 @@ export class SketchTool implements Tool {
     }
     this.overlays = [];
     this.app.view.requestRender();
+    if (!this.gone && this.phase === "draw" && this.plane && this.sketchId) this.overlapRails();
   }
+  /** The tool has been put down: nothing more is drawn for it. */
+  private gone = false;
 
   private screenDist(a: Vec2, b: Vec2): number {
     const sa = this.app.view.toScreen(sketchToWorld(this.plane!, a));
@@ -4810,7 +5196,41 @@ export class SketchTool implements Tool {
     const had = new Set(this.constraints.map((c) => c.id));
     for (const c of cs) if (!had.has(c.id)) touched.push(...refsOf(c));
     const keep = (ids: string[]) => [...new Set(ids)].filter((id) => entities.some((e) => e.id === id)).slice(-80);
-    if (last?.op === op) {
+    // (A step that can be opened again is a line of its own, with what it takes to take it back: see SketchRedo.)
+    const redoing = this.pendingRedo;
+    this.pendingRedo = null;
+    if (redoing) {
+      const now = new Map(entities.map((e) => [e.id, e]));
+      const nowCons = new Set(cs.map((c) => c.id));
+      const hadRepeats = new Set((this.sketch?.repeats ?? []).map((r) => r.id));
+      const repeat = (repeats ?? []).find((r) => !hadRepeats.has(r.id))?.id;
+      const redo: SketchRedo = {
+        ...redoing,
+        made,
+        was: this.entities.filter((e) => !now.has(e.id) || JSON.stringify(now.get(e.id)) !== JSON.stringify(e)),
+        consMade: cs.filter((c) => !had.has(c.id)).map((c) => c.id),
+        consWas: this.constraints.filter((c) => !nowCons.has(c.id)),
+        ...(repeat ? { repeat } : {}),
+      };
+      const entry = { op, n: 1, ids: keep(touched), redo };
+      // A pattern stands for what it was made from: the lines that only drew or changed those curves (Circle,
+      // Line length...) go from the list, and the pattern's line is the one for them - opened again, it has them
+      // picked. (A line that is also about other curves stays.)
+      if (redoing.kind === "patternLinear" || redoing.kind === "patternCircular") {
+        const src = new Set(redoing.src);
+        for (let k = log.length - 1; k >= 0; k--) {
+          const ids = log[k].ids;
+          if (!ids?.length || !ids.every((id) => src.has(id))) continue;
+          log.splice(k, 1);
+          if (this.reopenedAt !== null && k < this.reopenedAt) this.reopenedAt--;
+        }
+      }
+      // (Opened again from History and applied: back in its place in the list.)
+      if (this.reopenedAt !== null && this.reopenedAt <= log.length) log.splice(this.reopenedAt, 0, entry);
+      else log.push(entry);
+      this.reopenedAt = null;
+      this.lastMade = made;
+    } else if (last?.op === op && !last.redo) {
       log[log.length - 1] = { op, n: last.n + 1, ids: keep([...(last.ids ?? []), ...touched]) };
       this.lastMade = [...this.lastMade, ...made];
     } else {
@@ -5764,7 +6184,22 @@ export class SketchTool implements Tool {
       this.refreshPreview();
       return;
     }
-    if (this.edit.picking === "pivot") {
+    if (this.edit.picking === "mirrorDraw") {
+      const s = this.snap(p);
+      if (!s) return;
+      const from = this.edit.mirrorFrom;
+      if (!from) {
+        this.edit.mirrorFrom = s.uv;
+        this.setHint("Now tap where the mirror line ends.");
+        this.updatePanel();
+        this.refreshPreview(p);
+        return;
+      }
+      if (Math.hypot(s.uv[0] - from[0], s.uv[1] - from[1]) < 1e-9) return this.app.ui.toast("Tap a point away from the first one");
+      this.edit.mirrorLine = [from, s.uv];
+      this.edit.mirrorFrom = undefined;
+      this.setHint("Apply mirrors what is picked over that line.");
+    } else if (this.edit.picking === "pivot") {
       const s = this.snap(p);
       if (s) this.edit.pivot = s.uv;
     } else if (this.edit.picking === "mirror") {
@@ -5837,10 +6272,73 @@ export class SketchTool implements Tool {
     });
   }
 
+  /** The step being applied, as History will open it again: its tool, its values, what was picked (see SketchRedo). */
+  private pendingRedo: { kind: string; values: Record<string, unknown>; src: string[] } | null = null;
+  /** A step opened again from History: where its line was in the sketch's list (its new one goes there). */
+  private reopenedAt: number | null = null;
+
+  /**
+   * A step of the sketch opened again from History - a move, a turn, a scale, a mirror, a pattern: what it did is
+   * taken back, and its tool is on with the same curves picked and its values as they were, to change and apply.
+   * False: not such a step, or something done since rests on it (then the sketch opens with its curves picked).
+   */
+  reopenStep(i: number): boolean {
+    const sk = this.sketch;
+    const s = sk?.log?.[i];
+    const r = s?.redo;
+    if (!sk || !r || !this.sketchId || !this.plane) return false;
+    const mine = new Set([...r.made, ...r.was.map((e) => e.id)]);
+    const have = new Set(this.entities.map((e) => e.id));
+    const since = sk.log!.slice(i + 1).some((x) => (x.ids ?? []).some((id) => mine.has(id)) || (x.redo?.src ?? []).some((id) => mine.has(id)));
+    if (since || !r.made.every((id) => have.has(id))) {
+      this.app.ui.toast("Something done since rests on that step: its curves are picked instead");
+      return false;
+    }
+    // As it was before the step.
+    const made = new Set(r.made);
+    const was = new Map(r.was.map((e) => [e.id, e]));
+    const entities = this.entities.filter((e) => !made.has(e.id)).map((e) => was.get(e.id) ?? e);
+    for (const e of r.was) if (!entities.some((x) => x.id === e.id)) entities.push(e);
+    const added = new Set(r.consMade);
+    const constraints = [...this.constraints.filter((c) => !added.has(c.id)), ...r.consWas.filter((c) => !this.constraints.some((x) => x.id === c.id))];
+    const repeats = (sk.repeats ?? []).filter((x) => x.id !== r.repeat);
+    const log = sk.log!.filter((_, k) => k !== i);
+    const src = r.src.filter((id) => entities.some((e) => e.id === id));
+    if (!src.length) return false;
+    this.app.store.update(this.sketchId, { entities: refill(entities, sk.fills), constraints: constraints.length ? constraints : undefined, log, repeats: repeats.length ? repeats : undefined });
+    this.stopDrawing();
+    this.selected = new Set(src);
+    this.selPts = [];
+    this.setKind(r.kind as Kind);
+    // (After the tool is on: starting it sets some of them afresh - a pattern's spacing, a turn's centre.)
+    Object.assign(this.edit, r.values);
+    this.reopenedAt = i;
+    this.showSelection();
+    this.updatePanel();
+    this.refreshPreview();
+    if (this.kind === "patternLinear") this.showPatternBox();
+    this.app.ui.toast(`${s!.op} is open again: change it, then Apply. Undo puts it back as it was.`);
+    return true;
+  }
+
   private applyTransform(): void {
     if (!this.selected.size) return this.app.ui.toast("Select curves first");
     if (this.kind === "patternCircular" && !this.edit.pivot) return this.app.ui.toast("Tap the centre of the pattern first");
     if (this.kind === "mirror" && !this.edit.mirrorLine) return this.app.ui.toast("Pick the mirror line");
+    const e0 = this.edit;
+    this.pendingRedo = {
+      kind: this.kind,
+      values: structuredClone({ dx: e0.dx, dy: e0.dy, moveRot: e0.moveRot, angle: e0.angle, patAngle: e0.patAngle, count: e0.count, countExpr: e0.countExpr, factor: e0.factor, copy: e0.copy, mirrorCopy: e0.mirrorCopy, pivot: e0.pivot, mirrorLine: e0.mirrorLine, refA: e0.refA, refB: e0.refB }),
+      src: [...this.selected],
+    };
+    try {
+      this.applyTransformNow();
+    } finally {
+      this.pendingRedo = null;
+    }
+  }
+
+  private applyTransformNow(): void {
     let results = this.transformed(false);
     // (Each curve picked and what was made of it, in that order: a copy takes its original's constraints.)
     const from = this.entities.filter((e) => this.selected.has(e.id));
@@ -6823,9 +7321,11 @@ export class SketchTool implements Tool {
             if (ra.removed.length) this.app.ui.toast(`Replaced ${[...new Set(ra.removed.map(constraintName))].join(", ")}`);
             return;
           }
-          const res = addStrict(this.entities, next.filter((c) => base.includes(c)), added);
+          const from = prop === "length" ? this.lengthFromHeldEnd(id, v) : this.entities;
+          // (What the size has nothing to do with stays where it is, if the sketch can take it that way.)
+          const res = sizeStrict(from, next.filter((c) => base.includes(c)), added, [id]);
           if (!res.ok) return this.refused();
-          this.commit(this.entities, res.constraints);
+          this.commit(res.result.entities, res.constraints);
           if (this.app.store.problems.length) this.app.ui.toast(this.app.store.problems[0], "error");
         },
       };

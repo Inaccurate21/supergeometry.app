@@ -49,7 +49,9 @@ export interface Settings {
   ortho: boolean;
   shader: "shaded" | "wireframe" | "xray";
   /** Surface analysis on the bodies (Display modes): zebra stripes or a curvature map. */
-  analysis: "none" | "zebra" | "curvature";
+  analysis: "none" | "zebra" | "curvature" | "overhang";
+  /** Overhang check: how far a face may lean out from upright (degrees) before it needs support to print. */
+  overhangAngle: number;
   zebraStripes: number;
   zebraDirection: "vertical" | "horizontal";
   /** Curvature map: a curve this tight (radius, mm) shows fully red (domed) or blue (hollow). */
@@ -283,6 +285,7 @@ const DEFAULTS: Settings = {
   ortho: true,
   shader: "shaded",
   analysis: "none",
+  overhangAngle: 45,
   zebraStripes: 16,
   zebraDirection: "vertical",
   curvatureRadius: 10,
@@ -325,6 +328,9 @@ class SettingsStore {
       // Unavailable storage just means defaults.
     }
     this.value = { ...DEFAULTS, ...saved, snap: { ...DEFAULTS.snap, ...(saved.snap ?? {}) }, osnap: { ...OSNAP_DEFAULT, ...(saved.osnap ?? {}) }, selFilter: { ...SELFILTER_DEFAULT, ...(saved.selFilter ?? {}) } };
+    // The overhang check is a look at the model before printing, not a way of working: off each time the app is
+    // opened, whatever it was left as. (Left on, the next visit began with every model in red and grey.)
+    if (this.value.analysis === "overhang") this.value.analysis = "none";
     // v2: orthographic view and the sketch constraint column are on by default -
     // also for anyone whose saved preferences still hold the old defaults.
     if ((saved.version ?? 1) < 2) this.value = { ...this.value, ortho: true, showConstraints: true, version: 2 };

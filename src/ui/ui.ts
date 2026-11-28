@@ -44,6 +44,8 @@ export interface ToolItem {
   glyph?: string;
   /** Its kinds stand in its parent's list on the bottom bar, not one tap further in, while that list stays short (Transform: Move/Rotate, Translate, Rotate Around Axis). */
   spread?: boolean;
+  /** In a row of its own under its group's first, with this name over it (Create's enclosure tools). */
+  row?: string;
   /** Small icons after the label (e.g. ⟲ + what a toggle switches to). */
   trailing?: IconName[];
   /**
@@ -153,13 +155,15 @@ export interface ValuePanel {
 }
 
 export interface HistoryHandlers {
-  edit(id: string, pick?: string[]): void;
+  edit(id: string, pick?: string[], step?: number): void;
   /** Pointer over a step (null: left it): show what it works on. */
   hover?(id: string | null): void;
   toggle(id: string): void;
   /** Shown in the view, or hidden (a sketch, plane or axis: its eye hides it, never switches it off). */
   isHidden?(id: string): boolean;
   toggleHidden?(id: string): void;
+  /** A mirror or a pattern of features: its sides kept alike from here on, or not (see TransformFeature.unlinked). */
+  relink?(id: string): void;
   remove(id: string): void;
   /** History groups (runs of steps under one name), and changing them. */
   groups: HistoryGroup[];
@@ -352,6 +356,55 @@ export class UI {
     );
     // The long press shouldn't open the browser's own menu.
     document.addEventListener("contextmenu", (e) => (e.target as HTMLElement).closest?.(".tool, button") && e.preventDefault());
+  }
+
+  /** History's Play button: what it does next (Play, Pause while playing, Reset while paused). */
+  playButton(state: "idle" | "playing" | "paused", press?: () => void): void {
+    const b = $<HTMLButtonElement>("#history-play");
+    if (press) b.addEventListener("click", press);
+    b.innerHTML = icons[state === "idle" ? "play" : state === "playing" ? "pause" : "reset"];
+    b.title = state === "idle" ? "Play: watch the model being built, step by step" : state === "playing" ? "Pause" : "Reset: back to the model as it is";
+    b.classList.toggle("on", state !== "idle");
+    document.body.classList.toggle("playing-history", state !== "idle");
+  }
+
+  /** History's Record button (beside Play); `on`: a recording is under way. */
+  recordButton(on: boolean, press?: () => void): void {
+    const b = $<HTMLButtonElement>("#history-record");
+    // Two taps, like the bins: the first lights it, the second records (a slip of the finger beside Play records nothing).
+    if (press)
+      twoTap(b, "history-record", press, "Tap again to start recording", {
+        on: () => this.passingHint("Tap again to start recording. The model is built again from its first step and saved as a video."),
+        off: () => this.passingHint(null),
+      });
+    b.innerHTML = icons.record;
+    b.title = on ? "Recording - Pause, then Reset, throws it away" : "Record: play it and save it as a video (two taps)";
+    b.classList.toggle("recording", on);
+  }
+
+  /** The step Play is showing: its row lit, the ones after it dimmed, and its name over the view. */
+  private playCaption: HTMLElement | null = null;
+  playStep(at: { id: string; index: number; of: number; name: string } | null): void {
+    let seen = !at;
+    for (const li of this.historyList.querySelectorAll<HTMLElement>("li[data-step]")) {
+      const now = !!at && li.dataset.step === at.id;
+      li.classList.toggle("play-now", now);
+      li.classList.toggle("play-later", !!at && seen && !now);
+      if (now) {
+        seen = true;
+        li.scrollIntoView({ block: "nearest" });
+      }
+    }
+    if (!at) {
+      this.playCaption?.remove();
+      this.playCaption = null;
+      return;
+    }
+    if (!this.playCaption) {
+      this.playCaption = el("div", "play-caption");
+      document.body.append(this.playCaption);
+    }
+    this.playCaption.replaceChildren(el("span", "play-count", `${at.index + 1} / ${at.of}`), el("span", "play-name", at.name));
   }
 
   toggleHistory(open?: boolean): void {
@@ -688,7 +741,31 @@ export class UI {
 
   // ------------------------------------------------------- hint/status/toast
 
+  /**
+   * Guide text for a while, over whatever is there: a button waiting for its second tap, History playing. Null
+   * puts back what was there (or what a tool has said since).
+   */
+  private hintUnder: string | null | undefined;
+  passingHint(text: string | null): void {
+    if (text) {
+      if (this.hintUnder === undefined) this.hintUnder = this.hintText;
+      const under = this.hintUnder;
+      this.hintUnder = undefined;
+      this.setHint(text);
+      this.hintUnder = under;
+    } else if (this.hintUnder !== undefined) {
+      const under = this.hintUnder;
+      this.hintUnder = undefined;
+      this.setHint(under);
+    }
+  }
+
   setHint(text: string | null): void {
+    // (Something passing is on show: this is kept for when it goes.)
+    if (this.hintUnder !== undefined) {
+      this.hintUnder = text;
+      return;
+    }
     // The words, and a small × to put the guide text away for good (More → Guide text brings it back).
     // The switch in More was not found. (Only the × takes a tap: the words let
     // taps through to the model under them.)
@@ -1767,6 +1844,7 @@ export class UI {
       }
       if (g && this.closedGroups.has(g.id)) continue;
       const li = el("li", `history-item${g ? " in-group" : ""}${this.historyChecked.has(f.id) ? " checked" : ""}`);
+      li.dataset.step = f.id;
       if (this.historyPicking) {
         const box = document.createElement("input");
         box.type = "checkbox";
@@ -1829,7 +1907,14 @@ export class UI {
         });
         li.append(caret);
       }
-      li.append(name, eye, del);
+      // A mirror or a pattern of features: whether its sides are kept alike. Linked, what is made on one of them
+      // afterwards is made on the others; a tap unlinks it (and links it again).
+      const sides = f.type === "transform" && !!f.steps?.length && !!h.relink;
+      const chain = sides
+        ? iconButton(f.type === "transform" && f.unlinked ? "unlink" : "link", f.type === "transform" && f.unlinked ? "Unlinked: each side is changed by itself. Tap to link them again" : "Linked: a change to one side is made on the others too. Tap to unlink", () => h.relink!(f.id))
+        : null;
+      if (chain && f.type === "transform" && f.unlinked) chain.classList.add("off");
+      li.append(name, ...(chain ? [chain] : []), eye, del);
       // Right-click (or a long press where the browser gives one): the step's commands.
       li.addEventListener("contextmenu", (e) => {
         e.preventDefault();
@@ -1857,8 +1942,14 @@ export class UI {
           // (What the step made or changed that is still in the sketch: picked when its line is tapped.)
           const still = (s.ids ?? []).filter((id) => f.entities.some((e) => e.id === id));
           const row = el("button", "history-step", `${s.op}${s.n > 1 ? ` ×${s.n}` : ""}`);
-          row.title = still.length ? `Open the sketch with ${still.length === 1 ? "this curve" : `these ${still.length} curves`} picked, to change ${still.length === 1 ? "it" : "them"}` : "Open the sketch";
-          row.addEventListener("click", () => h.edit(f.id, still));
+          row.title = s.redo
+            ? "Open this step again, with its values as they were, to change it"
+            : still.length
+              ? `Open the sketch with ${still.length === 1 ? "this curve" : `these ${still.length} curves`} picked, to change ${still.length === 1 ? "it" : "them"}`
+              : "Open the sketch";
+          // (Which of the sketch's steps it is: one that can be opened again is, with its tool and its values.)
+          const index = steps.indexOf(s);
+          row.addEventListener("click", () => h.edit(f.id, still, index));
           sub.append(row);
         }
         this.historyList.append(sub);
@@ -2039,18 +2130,22 @@ const ARM_MS = 3000;
 function disarm(): void {
   clearTimeout(armTimer);
   armed = null;
+  armedOff?.();
+  armedOff = null;
   for (const b of document.querySelectorAll<HTMLElement>(".armed[data-arm-key]")) {
     b.classList.remove("armed");
     if (b.dataset.armTitle !== undefined) b.title = b.dataset.armTitle;
   }
 }
-export function twoTap(b: HTMLElement, key: string, run: () => void): void {
+/** What to do when the armed button is let go of or used (its guide text put away). */
+let armedOff: (() => void) | null = null;
+export function twoTap(b: HTMLElement, key: string, run: () => void, again = "Tap again to delete", arm?: { on(): void; off(): void }): void {
   b.dataset.armKey = key;
   const isArmed = () => !!armed && armed.key === key && Date.now() < armed.until;
   const show = () => {
     b.classList.add("armed");
     if (b.dataset.armTitle === undefined) b.dataset.armTitle = b.title;
-    b.title = "Tap again to delete";
+    b.title = again;
   };
   if (isArmed()) show();
   b.addEventListener("click", (e) => {
@@ -2063,6 +2158,7 @@ export function twoTap(b: HTMLElement, key: string, run: () => void): void {
     disarm();
     armed = { key, until: Date.now() + ARM_MS };
     show();
+    if (arm) (arm.on(), (armedOff = arm.off));
     armTimer = window.setTimeout(disarm, ARM_MS);
   });
 }

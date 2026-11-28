@@ -4,7 +4,7 @@ import { CurvePointPlaneOp, EdgeAnglePlaneOp, FacePointPlaneOp, ThreePointPlaneO
 import { PlanesAxisOp, TwoPointAxisOp, surfaceAxis } from "./tools/axisOps";
 import { ImprintOp, WrapOp } from "./tools/wrapOps";
 import { DocStore, parseProject } from "./doc/store";
-import { SUPPORT, openSupport } from "./ui/support";
+import { SUPPORT, openSupport, showSupport } from "./ui/support";
 import { currentProjectId, forgetProject, keepProject, libraryEntries, newProjectId, projectText, renameProject, setCurrentProject } from "./doc/library";
 import { showLibrary } from "./ui/library";
 import { showAbout } from "./ui/about";
@@ -35,6 +35,7 @@ import { ItemsPanel } from "./ui/items";
 import { OffsetEdgeOp } from "./tools/offsetEdge";
 import { faceFreeformTool } from "./tools/faceFreeform";
 import { HoleOp } from "./tools/holeOp";
+import { BossOp, LipOp, RibOp, SnapOp } from "./tools/enclosureOps";
 import { bodyCenter, AxisOp, ConnectOp, EdgeOp, ExtrudeOp, FillOp, FillToPlaneOp, ThreadOp, ImageOp, LoftOp, MidplaneOp, MoveFaceOp, PlaneOp, ReplaceFaceOp, ScaleFaceOp, ScaleOp, ScaleRefOp, scaleWay, RevolveOp, ShellOp, SplitOp, SweepOp, TransformOp } from "./tools/ops";
 import { add, dist, scale, xDirFor } from "./geom";
 import { entityWorldPolylines } from "./sketch/curves";
@@ -53,6 +54,8 @@ import { bodiesOf, edgeRefOf, edgesOfFace, faceRefOf, sameSel, sourceFrame, sour
 import { openAppSettings, setupRightColumn } from "./ui/panels";
 import type { ToolItem } from "./ui/ui";
 import { el, UI } from "./ui/ui";
+import { Timelapse } from "./ui/timelapse";
+import { fileFreshBodies } from "./doc/insertProject";
 import { Sentence } from "./ui/sentence";
 import { Ghost } from "./tools/ghost";
 import { arrangement, drawnRegions, materialRegions } from "./sketch/regions";
@@ -253,12 +256,21 @@ export class App implements AppContext {
       vrBtn.addEventListener("click", () => (document.getElementById("more-menu")!.hidden = true));
       document.getElementById("more-menu")!.prepend(vrBtn);
     }
-    const checkVR = () => void vrSupported(handheld).then((ok) => (vrBtn.hidden = !isHeadset && !(handheld && ok)));
+    // An iPhone or iPad: no AR in the page there, but the system's own AR viewer opens a USDZ file (quickLookAR).
+    const appleAR = handheld && (() => {
+      try {
+        return document.createElement("a").relList.supports("ar");
+      } catch {
+        return false;
+      }
+    })();
+    const checkVR = () => void vrSupported(handheld).then((ok) => (vrBtn.hidden = !isHeadset && !(handheld && (ok || appleAR))));
     if (isTouchDevice) {
       checkVR();
       (navigator as Navigator & { xr?: EventTarget }).xr?.addEventListener("devicechange", checkVR);
     } else vrBtn.remove();
     vrBtn.addEventListener("click", async () => {
+      if (appleAR && !(await vrSupported(handheld))) return void this.quickLookAR();
       if (!(await vrSupported(handheld))) return this.ui.toast(handheld ? "This browser can't show AR - try Chrome" : "This browser can't open VR here - open superGeometry.app in the headset's own browser");
       vr.enter().catch((e: unknown) => this.ui.toast(`${handheld ? "AR" : "VR"} didn't start: ${e instanceof Error ? e.message : e}`));
     });
@@ -344,7 +356,13 @@ export class App implements AppContext {
     // Items is the panel open at the start, on every screen (History is a tap away) - asked for.
     this.items.toggle(true);
 
-    this.store.onChange(() => this.docChanged());
+    this.store.onChange(() => (this.timelapse.exit(), this.docChanged()));
+    this.ui.playButton("idle", () => {
+      if (this.timelapse.state === "idle") this.setTool(null);
+      this.timelapse.press();
+    });
+    this.ui.recordButton(false, () => void this.recordTimelapse());
+    window.addEventListener("keydown", (e) => e.key === "Escape" && this.timelapse.exit());
     window.addEventListener("keydown", (e) => this.onKey(e));
     this.view.canvas.addEventListener("pointermove", (e) => {
       const r = this.view.canvas.getBoundingClientRect();
@@ -541,10 +559,15 @@ export class App implements AppContext {
     const leavingOp = this.tool !== this.selectTool;
     // A sketch left right after a shape was closed in it: that shape is what comes next (see below).
     const closed = next === this.selectTool && this.tool instanceof SketchTool ? this.tool.justClosed : null;
+    // A tool picked while History is playing: the playing ends (the project is shown again as it is).
+    if (tool) this.timelapse.exit();
     this.tool.exit?.();
     this.tool = next;
     this.input.handler = next;
     log("info", `tool: ${(next as { id?: string }).id ?? next.constructor.name}`);
+    // The pointer's shape was the last tool's (a hand over a picked body that can be dragged): it stayed a hand
+    // all through a sketch started on that body's face, hiding where the next point would go.
+    this.view.canvas.style.cursor = "";
     this.showPose();
     this.hover = null;
     this.ui.closeFlyout();
@@ -654,15 +677,43 @@ export class App implements AppContext {
 
   /** Hole: a screw's hole in the flat face picked, where it was tapped (its middle when the tap is not known). */
   startHole(): void {
+    this.startOnFace("hole");
+  }
+
+  startBoss(): void {
+    this.startOnFace("boss");
+  }
+
+  startSnap(): void {
+    this.startOnFace("snap");
+  }
+
+  /** A hole, a boss or a snap fit: on the flat face picked, where it was tapped. */
+  private startOnFace(what: "hole" | "boss" | "snap"): void {
     const s = this.selection[0];
     const info = s?.kind === "face" ? this.view.body(s.body)?.faces[s.face] : undefined;
     const ref = s?.kind === "face" ? faceRefOf(this, s) : null;
-    if (s?.kind !== "face" || !info?.plane || !ref) return void this.ui.toast("Holes go into flat faces: tap one where the screw goes");
+    if (s?.kind !== "face" || !info?.plane || !ref) {
+      return void this.ui.toast(what === "hole" ? "Holes go into flat faces: tap one where the screw goes" : what === "boss" ? "A boss stands on a flat face: tap one where the screw goes" : "A snap fit goes on a flat face: tap one where it stands");
+    }
     const tap = this.selectTool.tapPoint;
     const hit = tap ? this.view.pick(tap.x, tap.y, { edgeTolPx: 0 }) : null;
     const at = hit?.kind === "face" && hit.body === s.body && hit.face === s.face ? hit.point : info.center;
     this.setSelection([s]);
-    this.setTool(new HoleOp(this, ref, at, tap?.tol));
+    this.setTool(what === "hole" ? new HoleOp(this, ref, at, tap?.tol) : what === "boss" ? new BossOp(this, ref, at, tap?.tol) : new SnapOp(this, ref, at, tap?.tol));
+  }
+
+  /** A lip (or its groove) along the flat faces picked: a rim. */
+  startLip(): void {
+    const faces = this.selection.flatMap((x) => (x.kind === "face" && this.view.body(x.body)?.faces[x.face]?.plane ? [faceRefOf(this, x)!] : [])).filter(Boolean);
+    this.setTool(new LipOp(this, faces.filter((f) => f.body === faces[0]?.body)));
+  }
+
+  /** A rib from the sketch lines picked (none: it asks for them). */
+  startRib(): void {
+    const curves = this.selection.flatMap((x) => (x.kind === "curve" ? [x] : []));
+    const mine = curves.filter((c) => c.sketch === curves[0]?.sketch);
+    this.setTool(new RibOp(this, mine.length ? { kind: "sketch", sketch: mine[0].sketch, entities: mine.map((c) => c.entity) } : null));
   }
 
   setSection(s: SectionState | null): void {
@@ -849,6 +900,71 @@ export class App implements AppContext {
     void this.regenerate();
   }
 
+  /** History's Play: the model built again step by step (ui/timelapse.ts). The sketch it is showing, hidden or not. */
+  private playSketch: string | null = null;
+  readonly timelapse: Timelapse = new Timelapse({
+    view: () => this.view,
+    steps: () => this.store.doc.features,
+    build: (fs) => this.kernel.regenerate(fs),
+    waiting: (on) => this.recording?.hold("build", on),
+    show: (r, fs, sketch) => {
+      this.playSketch = sketch;
+      this.apply(r, fs);
+      this.recording?.start();
+    },
+    restore: () => {
+      this.playSketch = null;
+      this.madeFor = "";
+      void this.regenerate();
+    },
+    state: (s) => {
+      this.ui.playButton(s);
+      this.recording?.hold("paused", s === "paused");
+      const rec = !!this.recording;
+      this.ui.passingHint(
+        s === "idle"
+          ? null
+          : s === "playing"
+            ? rec
+              ? "Recording: keep the app on screen until it ends, then the video is saved. Pause, then Reset, stops it and saves nothing."
+              : "Playing how the model was built. Pause (in History) holds it; Esc brings the model back as it is."
+            : rec
+              ? "Recording paused. Reset (in History) stops it and saves nothing."
+              : "Paused. Reset (in History) brings the model back as it is.",
+      );
+    },
+    mark: (at) => {
+      this.ui.playStep(at);
+      this.recording?.caption(at);
+    },
+  });
+
+  /** History's Play being recorded (ui/timelapseVideo.ts, loaded when first asked for). */
+  private recording: import("./ui/timelapseVideo").TimelapseVideo | null = null;
+
+  /** History played from the first step to the last and saved as a video: MP4, or WebM where the browser records no MP4. */
+  private async recordTimelapse(): Promise<void> {
+    if (this.timelapse.state !== "idle" || this.recording) return;
+    if (!this.store.doc.features.some((f) => !f.suppressed && !f.rolledBack)) return this.ui.toast("Nothing to play yet: the project has no steps");
+    const { TimelapseVideo } = await import("./ui/timelapseVideo");
+    if (!TimelapseVideo.supported()) return this.ui.toast("This browser can't record video", "error");
+    this.setTool(null);
+    const rec = (this.recording = new TimelapseVideo(this.view));
+    this.ui.recordButton(true);
+    let blob: Blob | null = null;
+    try {
+      const whole = await this.timelapse.play(() => rec.insets());
+      blob = await rec.finish(whole);
+      if (!whole) this.ui.toast("Recording stopped - nothing was saved");
+    } finally {
+      this.recording = null;
+      this.ui.recordButton(false);
+    }
+    if (!blob) return;
+    if (rec.ext !== "mp4") this.ui.toast("This browser records WebM, not MP4: saved as .webm");
+    await this.deliver(blob, `${this.store.doc.name} timelapse.${rec.ext}`, "download");
+  }
+
   /** The steps (and variables) the model on the screen was asked for, as text; and how many askings are under way. */
   private madeFor = "";
   private made: RegenResult | null = null;
@@ -909,6 +1025,9 @@ export class App implements AppContext {
     } finally {
       this.regenerating--;
     }
+    // (Asked for before History's Play began, answered during it: not shown over the stage on show. Play ends by
+    // asking again.)
+    if (r && this.timelapse.state !== "idle") r = null;
     if (r) {
       this.made = r;
       this.apply(r, features);
@@ -995,6 +1114,12 @@ export class App implements AppContext {
         });
         features = this.store.doc.features;
       }
+    }
+    // Bodies of a project just inserted that its folder was waiting for (see doc/insertProject.ts): in they go.
+    if (features === this.store.doc.features && this.store.doc.folders?.some((f) => f.fresh?.length)) {
+      const built = r.bodies.map((b) => b.id);
+      this.store.adopt((d) => void fileFreshBodies(d, built));
+      features = this.store.doc.features;
     }
     // Which patterns a step used whole, as it was made: kept with it (they stay whole when a count changes).
     if (r.whole && features === this.store.doc.features) {
@@ -1090,7 +1215,7 @@ export class App implements AppContext {
     this.wasHidden = hidden;
     const iso = this.isolatedWithSketches();
     const sketches = features
-      .filter((f): f is SketchFeature => f.type === "sketch" && !f.suppressed && !f.rolledBack && ((!hidden.has(f.id) && (!iso || iso.includes(f.id))) || f.id === this.tool.activeSketch))
+      .filter((f): f is SketchFeature => f.type === "sketch" && !f.suppressed && !f.rolledBack && ((!hidden.has(f.id) && (!iso || iso.includes(f.id))) || f.id === this.tool.activeSketch || f.id === this.playSketch))
       .map((s) => ({ ...s, entities: this.solved.get(s) ?? s.entities, plane: this.result?.sketchPlanes[s.id] ?? s.plane, boundary: this.result?.sketchBoundaries[s.id] }))
       .map((s) => (s.id === this.tool.activeSketch ? { ...s, defined: this.definedOf(s) } : s));
     // Drawn but not made into anything yet: shown through bodies, and a tap on it finds it there
@@ -1132,7 +1257,7 @@ export class App implements AppContext {
     // preview rebuilt the whole list - 5 ms for 200 steps, far more on a phone).
     const doc = this.store.doc;
     const shown = JSON.stringify([
-      doc.features.map((f) => [f.id, f.name, f.type, f.suppressed ? 1 : 0, f.rolledBack ? 1 : 0, f.type === "sketch" ? (f.log ?? 0) : 0]),
+      doc.features.map((f) => [f.id, f.name, f.type, f.suppressed ? 1 : 0, f.rolledBack ? 1 : 0, f.type === "sketch" ? (f.log ?? 0) : 0, f.type === "transform" && f.steps?.length ? (f.unlinked ? 2 : 1) : 0]),
       this.result?.errors ?? [],
       this.tool.editingId ?? this.tool.activeSketch ?? null,
       [...warnings],
@@ -1144,11 +1269,17 @@ export class App implements AppContext {
     // The rows are rebuilt: a hover on an old row is over.
     this.view.setStepHover(null);
     this.ui.renderHistory(this.store.doc.features, this.result?.errors ?? [], this.tool.editingId ?? this.tool.activeSketch ?? null, {
-      edit: (id, pick) => this.editFeature(id, pick),
+      edit: (id, pick, step) => this.editFeature(id, pick, step),
       hover: (id) => this.view.setStepHover(id ? this.stepTargets(id) : null),
       toggle: (id) => {
         const f = this.store.find(id);
         if (f) this.store.update(id, { suppressed: !f.suppressed });
+      },
+      relink: (id) => {
+        const f = this.store.find(id);
+        if (f?.type !== "transform") return;
+        this.store.update(id, { unlinked: f.unlinked ? undefined : true });
+        this.ui.toast(f.unlinked ? "Linked: what is made on one side from now on is made on the others too" : "Unlinked: each side is changed by itself from now on");
       },
       isHidden: (id) => this.store.doc.hidden.includes(id),
       toggleHidden: (id) => this.store.commit((d) => (d.hidden = d.hidden.includes(id) ? d.hidden.filter((x) => x !== id) : [...d.hidden, id])),
@@ -1209,7 +1340,7 @@ export class App implements AppContext {
     const made: Feature[] = [];
     const renamed = new Map<string, string>();
     for (const b of bodies) {
-      const blob = await this.kernel.export(features, "step", [b.id]);
+      const blob = await this.kernel.export(features, "step", [b.id], this.store.doc.colors);
       const bytes = new Uint8Array(await blob.arrayBuffer());
       let bin = "";
       for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -1292,7 +1423,7 @@ export class App implements AppContext {
     this.editFeature(id);
   }
 
-  private editFeature(id: string, pick?: string[]): void {
+  private editFeature(id: string, pick?: string[], step?: number): void {
     const f = this.store.find(id);
     if (!f) return;
     this.setSelection([]);
@@ -1311,6 +1442,8 @@ export class App implements AppContext {
         // (From one of its steps in History: open with what that step made picked, ready to change.)
         const tool = new SketchTool(this, { sketchId: f.id });
         this.setTool(tool);
+        // (A step that can be opened again - a move, a mirror, a pattern: its tool, with its values as they were.)
+        if (step !== undefined && tool.reopenStep(step)) return;
         if (pick?.length) {
           tool.stopDrawing();
           tool.preselect(pick);
@@ -1344,6 +1477,14 @@ export class App implements AppContext {
         return this.setTool(new ThreadOp(this, f.face, f.round ?? { r: 5, hole: false }, f));
       case "hole":
         return this.setTool(new HoleOp(this, f.face, f.at, undefined, f));
+      case "boss":
+        return this.setTool(new BossOp(this, f.face, f.at, undefined, f));
+      case "snap":
+        return this.setTool(new SnapOp(this, f.face, f.at, undefined, f));
+      case "lip":
+        return this.setTool(new LipOp(this, f.faces, f));
+      case "rib":
+        return this.setTool(new RibOp(this, f.path, f));
       case "plane":
         return this.setTool(new PlaneOp(this, f.plane, f.face, f as PlaneFeature));
       case "transform": {
@@ -1479,6 +1620,11 @@ export class App implements AppContext {
           }) },
           { id: "filletC", label: "Fillet", icon: "fillet", run: wait("Fillet", ["edge", "face"], () => this.setTool(new EdgeOp(this, "fillet", this.pickedEdges()))) },
           { id: "chamferC", label: "Chamfer", icon: "chamfer", run: wait("Chamfer", ["edge", "face"], () => this.setTool(new EdgeOp(this, "chamfer", this.pickedEdges()))) },
+          // What a printed case needs beyond its walls: in a row of their own under the first.
+          { id: "lip", label: "Lip", icon: "lip", row: "Enclosure", run: wait("Lip (tap the rim: the flat face on top of the wall)", ["face"], () => this.startLip()) },
+          { id: "boss", label: "Boss", icon: "boss", row: "Enclosure", run: wait("Boss (tap a flat face where the screw goes)", ["face"], () => this.startBoss()) },
+          { id: "snap", label: "Snap Fit", icon: "snap", row: "Enclosure", run: wait("Snap Fit (tap a flat face where the hook stands)", ["face"], () => this.startSnap()) },
+          { id: "rib", label: "Rib", icon: "rib", row: "Enclosure", run: () => this.startRib() },
         ],
       },
       {
@@ -1675,7 +1821,7 @@ export class App implements AppContext {
             icon: "insert",
             children: [
               { id: "image", label: "Image on plane", icon: "image", run: () => void insertImage(this).then((f) => f && this.setTool(new ImageOp(this, f))) },
-              { id: "file", label: "File", icon: "file", sub: "STEP, STL, OBJ, 3MF, DXF, SVG", run: () => void insertFile(this) },
+              { id: "file", label: "File", icon: "file", sub: "STEP, STL, OBJ, 3MF, glTF, FreeCAD, BRep, IFC, DXF, SVG", run: () => void insertFile(this) },
               { id: "project", label: "Project", icon: "file", sub: ".super", run: () => void insertFile(this) },
               { id: "refImage", label: "Reference Image", icon: "refImage", sub: "a picture in its own window, over the model", run: () => void this.refImages.open() },
               // A web page or a video in a window over the model (open already: brought up again).
@@ -1703,14 +1849,16 @@ export class App implements AppContext {
   bottomTools(): ToolItem[] {
     return [
       // The one whose card is open pulses (as a tool does while its window is open).
-      { id: "section", label: "Section View", icon: "section", sub: this.section ? "On" : this.lastSection ? "Off · tap to show" : "Off", active: !!this.section, pulse: this.tool instanceof SectionTool, run: () => this.toggleSection() },
+      // (And so do Section View and Isolate for as long as they are on: the model is not shown whole, and the
+      // button that brings it back draws the eye.)
+      { id: "section", label: "Section View", icon: "section", sub: this.section ? "On" : this.lastSection ? "Off · tap to show" : "Off", active: !!this.section, pulse: !!this.section || this.tool instanceof SectionTool, run: () => this.toggleSection() },
       { id: "measure", label: "Measure", icon: "measure", active: this.tool instanceof MeasureTool, pulse: this.tool instanceof MeasureTool, run: () => (this.tool instanceof SketchTool ? this.toggleMeasureOver() : this.setTool(this.tool instanceof MeasureTool ? null : new MeasureTool(this))) },
       { id: "selFilter", label: "Filter", icon: "filter", active: filtering() || filterWindowOpen(), run: () => toggleFilterWindow(() => document.querySelector('[data-left="selFilter"]')?.classList.toggle("on", filtering() || filterWindowOpen())) },
       { id: "calculator", label: "Calculator", icon: "calculator", active: calculatorOpen(), run: () => (toggleCalculator(), document.querySelector('[data-left="calculator"]')?.classList.toggle("on", calculatorOpen())) },
       // On: a tag per variable in the view (tap one to change it), and their card. Off again.
       { id: "variables", label: "Variables", icon: "variable", sub: this.varsOn ? "On" : this.store.doc.variables.length ? `Off · ${this.store.doc.variables.length}` : "Off", active: this.varsOn, pulse: this.tool instanceof VariablesTool, run: () => this.toggleVariables() },
       this.isolated
-        ? { id: "isolate", label: "Isolate", icon: "isolate", sub: "On - tap to show all", active: true, run: () => this.isolate(null) }
+        ? { id: "isolate", label: "Isolate", icon: "isolate", sub: "On - tap to show all", active: true, pulse: true, run: () => this.isolate(null) }
         : {
             id: "isolate",
             label: "Isolate",
@@ -2121,14 +2269,15 @@ export class App implements AppContext {
       donateList.hidden = !donateList.hidden;
       document.getElementById("m-donate-arrow")!.textContent = donateList.hidden ? "▸" : "▾";
     });
-    for (const { id, url } of SUPPORT) {
+    for (const way of SUPPORT) {
+      const { id, url } = way;
       const b = document.getElementById(`m-support-${id}`);
       if (!b) continue;
       if (!url) {
         b.querySelector(".menu-soon")!.textContent = "soon";
         b.classList.add("disabled");
       }
-      moreItem(`m-support-${id}`, () => (url ? openSupport(url) : this.ui.toast("Coming soon")));
+      moreItem(`m-support-${id}`, () => (url ? showSupport(way) : this.ui.toast("Coming soon")));
     }
     document.addEventListener("pointerdown", (e) => {
       if (!(e.target as HTMLElement).closest("#file-menu, #file-btn")) menu.hidden = true;
@@ -2148,6 +2297,7 @@ export class App implements AppContext {
     item("m-step", () => void this.export("step"));
     item("m-3mf", () => void this.export3mf());
     item("m-glb", () => void this.exportGLB());
+    item("m-usdz", () => void this.exportUSDZ());
     item("m-each", () => {
       // Which format each body is saved in: a menu where the File menu was.
       const r = document.getElementById("file-btn")!.getBoundingClientRect();
@@ -2156,6 +2306,7 @@ export class App implements AppContext {
     });
     item("m-dxf", () => this.exportDXF());
     item("m-svg", () => this.exportDXF("download", "svg"));
+    item("m-timelapse", () => void this.recordTimelapse());
     // A share button at the right of each export (and Save): straight to the share sheet.
     // Only for the file types this browser will really share (Chrome on Android,
     // for one, refuses 3D and CAD files: a button there would only download).
@@ -2166,6 +2317,7 @@ export class App implements AppContext {
         ["m-step", "step", () => void this.export("step", "share")],
         ["m-3mf", "3mf", () => void this.export3mf("share")],
         ["m-glb", "glb", () => void this.exportGLB("share")],
+        ["m-usdz", "usdz", () => void this.exportUSDZ("share")],
         ["m-dxf", "dxf", () => this.exportDXF("share")],
         ["m-svg", "svg", () => this.exportDXF("share", "svg")],
       ];
@@ -2628,6 +2780,55 @@ export class App implements AppContext {
     });
   }
 
+  /** The bodies as a USDZ file (io/usdz.ts, fetched when first asked for); null: nothing to show. */
+  private async usdzFile(): Promise<Blob | null> {
+    const ids = chosenBodies(this);
+    const bodies = (this.result?.bodies ?? []).filter((b) => (ids.length ? ids.includes(b.id) : !this.view.isHidden(b.id)));
+    if (!bodies.length) return null;
+    const { usdz } = await import("./io/usdz");
+    const out = await usdz(await this.fineMeshes(bodies.map((b) => b.id)));
+    return new Blob([out as BlobPart], { type: "model/vnd.usdz+zip" });
+  }
+
+  /** USDZ: for AR on an iPhone or iPad (it opens there at a tap), and for 3D viewers. */
+  private async exportUSDZ(how: Delivery = "download"): Promise<void> {
+    try {
+      this.ui.setStatus("Exporting USDZ…");
+      const blob = await this.usdzFile();
+      if (!blob) return this.ui.toast("Nothing to export");
+      await this.deliver(blob, `${this.store.doc.name}.usdz`, how);
+    } catch (err) {
+      this.ui.toast(`Export failed: ${(err as Error).message}`, "error");
+    } finally {
+      this.ui.setStatus(null);
+    }
+  }
+
+  /**
+   * AR on an iPhone or iPad: Safari there has no AR of its own in a page, but opens a USDZ file in the room at a
+   * tap on a link marked for it (AR Quick Look). The model is made such a file and that link is tapped for them.
+   */
+  private async quickLookAR(): Promise<void> {
+    try {
+      this.ui.setStatus("Getting the model ready for AR…");
+      const blob = await this.usdzFile();
+      if (!blob) return this.ui.toast("Nothing to show: the project has no bodies on show");
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.rel = "ar";
+      a.href = url;
+      a.download = `${this.store.doc.name}.usdz`;
+      // (The viewer opens only for a link that holds a picture.)
+      a.append(document.createElement("img"));
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 120_000);
+    } catch (err) {
+      this.ui.toast(`AR didn't start: ${(err as Error).message}`, "error");
+    } finally {
+      this.ui.setStatus(null);
+    }
+  }
+
   /** GLB (one-file glTF): for the web, AR and renderers - the bodies' meshes and colours. */
   private async exportGLB(how: Delivery = "download"): Promise<void> {
     const ids = chosenBodies(this);
@@ -2666,8 +2867,8 @@ export class App implements AppContext {
         if (format === "glb") blob = new Blob([glb(await this.fineMeshes([b.id]), names[b.id] ?? b.name) as BlobPart]);
         else if (format === "3mf") {
           const [m] = await this.fineMeshes([b.id]);
-          blob = await exportThreeMF([m], m.name, await this.kernel.export(this.store.doc.features, "step", [b.id]));
-        } else blob = await this.kernel.export(this.store.doc.features, format, [b.id]);
+          blob = await exportThreeMF([m], m.name, await this.kernel.export(this.store.doc.features, "step", [b.id], this.store.doc.colors));
+        } else blob = await this.kernel.export(this.store.doc.features, format, [b.id], this.store.doc.colors);
         files.push({ name: fileName(b.id, b.name), data: new Uint8Array(await blob.arrayBuffer()) });
       }
       const out = await zip(files);
@@ -2687,7 +2888,7 @@ export class App implements AppContext {
     if (!bodies.length) return this.ui.toast("Nothing to export");
     try {
       this.ui.setStatus("Exporting 3MF…");
-      const step = await this.kernel.export(this.store.doc.features, "step", bodies.map((b) => b.id));
+      const step = await this.kernel.export(this.store.doc.features, "step", bodies.map((b) => b.id), this.store.doc.colors);
       // A fine mesh, as for STL (the view's is coarse: round faces came out faceted in the slicer).
       const fine = JSON.parse(await (await this.kernel.export(this.store.doc.features, "mesh", bodies.map((b) => b.id))).text()) as { id: string; positions: number[]; indices: number[] }[];
       const names = this.store.doc.names ?? {};
@@ -2713,7 +2914,7 @@ export class App implements AppContext {
     const bodies = picked.length ? picked : (this.isolated ?? []).filter((id) => this.result?.bodies.some((b) => b.id === id));
     try {
       this.ui.setStatus(`Exporting ${bodies.length ? `${bodies.length} bod${bodies.length > 1 ? "ies" : "y"} as ` : ""}${format.toUpperCase()}…`);
-      const blob = await this.kernel.export(this.store.doc.features, format, bodies.length ? bodies : undefined);
+      const blob = await this.kernel.export(this.store.doc.features, format, bodies.length ? bodies : undefined, this.store.doc.colors);
       await this.deliver(blob, `${this.store.doc.name}.${format === "step" ? "step" : "stl"}`, how);
     } catch (err) {
       this.ui.toast(`Export failed: ${(err as Error).message}`, "error");
@@ -2737,6 +2938,7 @@ const MIME: Record<string, string> = {
   step: "model/step",
   "3mf": "model/3mf",
   glb: "model/gltf-binary",
+  usdz: "model/vnd.usdz+zip",
   dxf: "image/vnd.dxf",
   svg: "image/svg+xml",
   super: "application/json",
