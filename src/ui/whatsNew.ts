@@ -21,6 +21,13 @@ interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-11-28",
+    version: "0.10.6.0",
+    added: [
+      "Split Body as Fusion's: first the body to split, then the splitting tool - one list that takes planes, faces of any body (flat or round), sketch lines and whole bodies. Split with keeps taps to one kind (Planes, Faces, Sketch lines, Bodies), so a tap on a face doesn't take its body or a plane behind it. Extend splitting tool (on) carries a face's surface and a line's loose ends on, so they cut right through: a short rod's side cuts a round plug out, a line drawn beside the body cuts it all the way across, an L of lines takes the corner off. The tool opens at once, without asking to tap the model first; a face of another body picked before it is its tool already.",
+    ],
+  },
+  {
+    date: "2026-11-28",
     version: "0.10.5.0",
     added: [
       "Changes from the original app (to 28 November, version 0.7.3): Create's Enclosure row (Lip and Groove, Boss, Snap Fit, Rib), the overhang check for printing, History's replay and its timelapse video, AR on an iPhone and USDZ export, FreeCAD, BRep, glTF and IFC import, STEP colours, the length box beside a picked line in a sketch, and the solver's fixes. Our dimensions, Move window, OSNAP (now in Boss and Snap Fit too), selection filter and Measure stay as they were.",

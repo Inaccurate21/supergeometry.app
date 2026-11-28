@@ -1788,10 +1788,28 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const body = need(bodies, f.body);
       // Several planes, or bodies, at once: every piece they cut it into. The
       // biggest stays the body; the others are new ones.
-      if (f.planes?.length || f.tools?.length || f.noPlane) {
+      if (f.planes?.length || f.tools?.length || f.noPlane || f.faces?.length || f.curves?.length) {
         const planes = [...(f.noPlane ? [] : [f.plane]), ...(f.planes ?? [])];
-        const tools = (f.tools ?? []).filter((t) => t !== f.body).map((t) => need(bodies, t));
-        if (!planes.length && !tools.length) throw new Error("Pick a plane or a body to split it with");
+        const tools: AnyShape[] = (f.tools ?? []).filter((t) => t !== f.body).map((t) => need(bodies, t));
+        const extend = f.extend !== false;
+        const bb = body.boundingBox;
+        const far = Math.hypot(bb.width, bb.height, bb.depth) * 2 + 10;
+        for (const r of f.faces ?? []) {
+          const face = resolveFace(need(bodies, r.body), r);
+          // A flat face carried on: its whole plane.
+          if (extend && face.geomType === "PLANE") {
+            const at = face.center.toTuple() as Vec3;
+            const normal = norm(face.normalAt(face.center).toTuple() as Vec3);
+            planes.push({ origin: at, normal, xDir: xDirFor(normal) });
+          } else tools.push(extend ? carriedOn(face, far + dist(bb.center as Vec3, face.center.toTuple() as Vec3)) : (face as unknown as AnyShape));
+        }
+        for (const path of f.curves ?? []) {
+          if (path.kind !== "sketch") continue;
+          const sketch = ctx.sketches.get(path.sketch);
+          if (!sketch) throw new Error("The sketch it's split along was deleted");
+          tools.push(...curveWalls(entitiesWire(sketch.entities, path.entities, sketch.plane).edges, sketch.plane.normal, body, extend));
+        }
+        if (!planes.length && !tools.length) throw new Error("Pick a plane, a face, a sketch line or a body to split it with");
         const pieces = splitAll(body, planes, tools);
         if (pieces.length < 2) throw new Error("Nothing it's split with cuts through the body");
         bodies.set(f.body, pieces[0]);
@@ -4818,7 +4836,75 @@ function transform(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void {
 
 /** Solid filling the positive side of a plane, big enough to contain `body`. */
 /** A body cut by planes and other bodies' surfaces at once (OpenCascade's Splitter): the pieces, biggest first. */
-function splitAll(body: Shape3D, planes: PlaneDef[], tools: Shape3D[]): Shape3D[] {
+/**
+ * A face's surface carried on past its edges, so that it cuts right through a body: round all the way where it closes
+ * round (a cylinder, a cone, a ball, a ring), and `far` on along its straight way (a cylinder's, an extrusion's). A
+ * free-form face stays as it is (its surface ends where it ends).
+ */
+function carriedOn(face: Face, far: number): AnyShape {
+  const oc = getOC();
+  const ad = new oc.BRepAdaptor_Surface(face.wrapped, false);
+  try {
+    const uv = oc.BRepTools.UVBounds(face.wrapped);
+    let [u0, u1, v0, v1] = [uv.UMin, uv.UMax, uv.VMin, uv.VMax];
+    const T = oc.GeomAbs_SurfaceType;
+    const type = ad.GetType();
+    if (ad.IsUPeriodic()) u1 = u0 + ad.UPeriod();
+    if (ad.IsVPeriodic()) v1 = v0 + ad.VPeriod();
+    if (type === T.GeomAbs_Cylinder || type === T.GeomAbs_SurfaceOfExtrusion) [v0, v1] = [v0 - far, v1 + far];
+    else if (type === T.GeomAbs_Cone) {
+      // (Not past its point: beyond it the cone turns inside out.)
+      const cone = ad.Cone() as unknown as { RefRadius(): number; SemiAngle(): number; delete(): void };
+      const apex = -cone.RefRadius() / Math.sin(cone.SemiAngle());
+      [v0, v1] = [Math.max(v0 - far, apex + (v1 - v0) * 1e-3), v1 + far];
+      cone.delete();
+    } else if (type === T.GeomAbs_Sphere) [v0, v1] = [-Math.PI / 2, Math.PI / 2];
+    else if (type !== T.GeomAbs_Torus && type !== T.GeomAbs_SurfaceOfRevolution) return face as unknown as AnyShape;
+    const mk = new oc.BRepBuilderAPI_MakeFace(oc.BRep_Tool.Surface(face.wrapped), u0, u1, v0, v1, 1e-7);
+    try {
+      return mk.IsDone() ? (cast(mk.Face()) as AnyShape) : (face as unknown as AnyShape);
+    } finally {
+      mk.delete();
+    }
+  } finally {
+    ad.delete();
+  }
+}
+
+/** Sketch curves as walls through a body, square to their sketch (a straight one carried on past its ends too). */
+function curveWalls(edges: Edge[], normal: Vec3, body: Shape3D, extend: boolean): AnyShape[] {
+  const oc = getOC();
+  const bb = body.boundingBox;
+  const mid = bb.center as Vec3;
+  const D = Math.hypot(bb.width, bb.height, bb.depth) + 10;
+  const n = norm(normal);
+  // Only a loose end is carried on: lines joined end to end (an L, a zigzag) stay joined where they meet.
+  const ends = edges.flatMap((e) => [tup3(e.startPoint), tup3(e.endPoint)]);
+  const tol = Math.max(1e-6, D * 1e-7);
+  const loose = (q: Vec3) => ends.filter((x) => dist(x, q) < tol).length < 2;
+  return edges.map((e0) => {
+    let e = e0;
+    const a = e.startPoint.toTuple() as Vec3;
+    const b = e.endPoint.toTuple() as Vec3;
+    const far = D + dist(tup3(e.pointAt(0.5)), mid);
+    if (extend && e.geomType === "LINE" && dist(a, b) > 1e-9) {
+      const d = norm(sub(b, a));
+      e = makeLine(loose(a) ? sub(a, scale(d, far)) : a, loose(b) ? add(b, scale(d, far)) : b);
+    }
+    const v = new oc.gp_Vec(n[0] * 2 * far, n[1] * 2 * far, n[2] * 2 * far);
+    const pr = new oc.BRepPrimAPI_MakePrism(e.clone().translate(scale(n, -far)).wrapped, v, false, true);
+    try {
+      return cast(pr.Shape()) as AnyShape;
+    } finally {
+      pr.delete();
+      v.delete();
+    }
+  });
+}
+
+const tup3 = (p: { toTuple(): number[] }): Vec3 => p.toTuple() as Vec3;
+
+function splitAll(body: Shape3D, planes: PlaneDef[], tools: AnyShape[]): Shape3D[] {
   const oc = getOC();
   const sp = new oc.BRepAlgoAPI_Splitter();
   const args = new oc.NCollection_List_TopoDS_Shape();

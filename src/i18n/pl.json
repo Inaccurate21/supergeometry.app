@@ -3041,5 +3041,21 @@
  "{0} from the centre": "{0} od środka",
  "{0} is open again: change it, then Apply. Undo puts it back as it was.": "{0} jest otwarty ponownie: zmień go, potem Zastosuj. Cofnij przywraca go takim, jaki był.",
  "{0} edges, offset together. Tap another to add it, one of them again to let it go; then the tick.": "Krawędzie: {0}, odsunięte razem. Dotknij innej, by ją dodać, jednej z nich ponownie, by ją puścić; potem ptaszek.",
- "{0} Tap Share (the square with the arrow), then “Add to Home Screen”.": "{0} Dotknij Udostępnij (kwadrat ze strzałką), potem „Do ekranu początkowego”."
+ "{0} Tap Share (the square with the arrow), then “Add to Home Screen”.": "{0} Dotknij Udostępnij (kwadrat ze strzałką), potem „Do ekranu początkowego”.",
+ "Body to split": "Bryła do podziału",
+ "Tap the body to split": "Kliknij bryłę do podziału",
+ "Splitting tool": "Narzędzie podziału",
+ "Tap a plane, a face, a sketch line or a body": "Kliknij płaszczyznę, ścianę, linię szkicu lub bryłę",
+ "Tap a face (flat or round)": "Kliknij ścianę (płaską lub okrągłą)",
+ "Tap sketch lines": "Kliknij linie szkicu",
+ "Tap a plane, a face, a sketch line or another body (or change Split with)": "Kliknij płaszczyznę, ścianę, linię szkicu lub inną bryłę (albo zmień Podziel przez)",
+ "Tap the body to split.": "Kliknij bryłę do podziału.",
+ "The body is cut where the tools cross it, as they are: a face or line has to go right through.": "Bryła jest cięta tam, gdzie przecinają ją narzędzia, takie jakie są: ściana lub linia musi przejść na wylot.",
+ "Faces and sketch lines are carried on past their ends, so they cut right through. Tools stay as they are.": "Ściany i linie szkicu są przedłużane poza swoje końce, więc tną na wylot. Narzędzia zostają bez zmian.",
+ "Anything": "Cokolwiek",
+ "Planes": "Płaszczyzny",
+ "Extend splitting tool": "Przedłuż narzędzie podziału",
+ "Sketch lines": "Linie szkicu",
+ "Cut a body in pieces: pick the body, then what cuts it - a plane, a face (flat or round, carried on past its edges), sketch lines or another body. Each piece is a body of its own.": "Tnie bryłę na części: wybierz bryłę, potem to, co ją tnie – płaszczyznę, ścianę (płaską lub okrągłą, przedłużoną poza krawędzie), linie szkicu lub inną bryłę. Każda część to osobna bryła.",
+ "Split Body as Fusion's: first the body to split, then the splitting tool - one list that takes planes, faces of any body (flat or round), sketch lines and whole bodies. Split with keeps taps to one kind (Planes, Faces, Sketch lines, Bodies), so a tap on a face doesn't take its body or a plane behind it. Extend splitting tool (on) carries a face's surface and a line's loose ends on, so they cut right through: a short rod's side cuts a round plug out, a line drawn beside the body cuts it all the way across, an L of lines takes the corner off. The tool opens at once, without asking to tap the model first; a face of another body picked before it is its tool already.": "Podziel bryłę jak we Fusionie: najpierw bryła do podziału, potem narzędzie podziału – jedna lista, która przyjmuje płaszczyzny, ściany dowolnej bryły (płaskie i okrągłe), linie szkicu i całe bryły. Podziel przez ogranicza kliknięcia do jednego rodzaju (Płaszczyzny, Ściany, Linie szkicu, Bryły), więc kliknięcie ściany nie bierze jej bryły ani płaszczyzny za nią. Przedłuż narzędzie podziału (włączone) przedłuża powierzchnię ściany i wolne końce linii, by cięły na wylot: bok krótkiego wałka wycina okrągły czop, linia narysowana obok bryły przecina ją w poprzek, linie w kształcie L odcinają narożnik. Narzędzie otwiera się od razu, bez proszenia o kliknięcie modelu; ściana innej bryły zaznaczona wcześniej od razu jest narzędziem."
 }

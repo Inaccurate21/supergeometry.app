@@ -473,6 +473,14 @@ export interface SplitFeature extends FeatureBase {
   tools?: string[];
   /** Cut only with the tools: `plane` isn't one. */
   noPlane?: boolean;
+  /** Faces it's cut along (of any body, this one's too): their surfaces, carried on past the face unless `extend` is false. */
+  faces?: FaceRef[];
+  /** Sketch curves it's cut along: each a wall through the body, square to its sketch (a straight line carried on past its ends). */
+  curves?: PathRef[];
+  /** Carry the faces and lines on past their ends, so that they cut right through (as Fusion's Extend splitting tool). Default on. */
+  extend?: boolean;
+  /** What the tool's taps were kept to (the window's choice; nothing for the kernel). */
+  by?: "auto" | "planes" | "faces" | "bodies" | "sketch";
 }
 
 /** Construction plane. Optionally follows a face (offset along its normal). */

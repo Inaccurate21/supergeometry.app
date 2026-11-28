@@ -1607,7 +1607,7 @@ export class App implements AppContext {
             const b = bodies();
             this.setTool(new BooleanOp(this, "union", b[0] ?? "", b.slice(1), undefined, true));
           } },
-          { id: "splitBodyC", label: "Split Body", icon: "split", run: wait("Split Body", ["body", "face"], () => this.setTool(new SplitOp(this, bodiesOf(this.selection)[0]))) },
+          { id: "splitBodyC", label: "Split Body", icon: "split", run: () => this.setTool(new SplitOp(this, bodiesOf(this.selection)[0] ?? "")) },
           { id: "splitFace", label: "Split Face", icon: "projectEdge", sub: "by a sketch's shape on it, or by edges", run: wait("Split Face (tap a sketch's shape drawn on the face, or edges)", ["profile", "edge"], () => {
             const s = this.selection[0];
             if (s?.kind === "edge") this.setTool(new ImprintOp(this, { edges: this.pickedEdges() }));
@@ -1684,7 +1684,7 @@ export class App implements AppContext {
           { id: "union", label: "Union", icon: "union", run: wait("Union (double-tap bodies)", ["body"], () => this.selectTool.refresh()) },
           { id: "subtract", label: "Subtract", icon: "subtract", run: () => this.setTool(new BooleanOp(this, "subtract")) },
           { id: "intersect", label: "Intersect", icon: "intersect", run: () => this.setTool(new BooleanOp(this, "intersect")) },
-          { id: "split", label: "Split Body", icon: "split", run: wait("Split Body", ["body", "face"], () => this.setTool(new SplitOp(this, bodiesOf(this.selection)[0]))) },
+          { id: "split", label: "Split Body", icon: "split", run: () => this.setTool(new SplitOp(this, bodiesOf(this.selection)[0] ?? "")) },
         ],
       },
       {

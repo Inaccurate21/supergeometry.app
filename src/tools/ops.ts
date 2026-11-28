@@ -5,7 +5,7 @@ import type { ThreadFeature } from "../doc/types";
 import { fillEdgeKey } from "../doc/types";
 import { defaultPitch, threadLabel } from "../kernel/threads";
 import type { AxisFeature, AxisKind, AxisRef, ConnectFeature, EdgeFeature, EdgeRef, ExtrudeFeature, ExtrudeSource, FaceRef, FillFeature, FillToPlaneFeature, ImageFeature, LoftFeature, MoveFaceFeature, PathRef, PlaneDef, PlaneFeature, ReplaceFaceFeature, RevolveFeature, ScaleFaceFeature, ShellFeature, SketchFeature, SplitFeature, SweepFeature, TransformFeature, Vec3 } from "../doc/types";
-import { FRONT, GROUND, RIGHT, add, cross, dot, len, norm, niceStep, patternSpacing, roundSig, scale, startSize, sub, xDirFor } from "../geom";
+import { FRONT, GROUND, RIGHT, add, cross, dist, dot, len, norm, niceStep, patternSpacing, roundSig, scale, startSize, sub, xDirFor } from "../geom";
 import type { PanelItem, ToolItem } from "../ui/ui";
 import { QuickActions } from "./quickActions";
 import { evaluate, fmtLen } from "../units";
@@ -3413,54 +3413,172 @@ export function planeAxes(p: PlaneDef): Vec3[] {
 
 export class SplitOp extends FeatureOp<SplitFeature> {
   readonly id = "split";
-  private plane: PlaneDef | null = null;
+  /** What each tool tapped was, for its light on the model (in the order picked). */
+  private shown: Sel[] = [];
 
+  /**
+   * As Fusion's Split Body: the body to split, then the splitting tool - one list that takes planes (the origin's, a
+   * construction plane, a sketched shape's), faces of any body (flat or round; carried on past their edges, so that
+   * they cut right through), sketch lines (a wall through the body, square to the sketch) and whole bodies. "Split
+   * with" keeps taps to one kind, so that a finger on a face doesn't take its body, or a plane behind it.
+   */
   constructor(app: AppContext, body: string, existing?: SplitFeature, plane?: PlaneDef) {
-    super(app, { ...app.store.newIdentity("split"), type: "split", body, plane: plane ?? { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] } }, existing);
-    this.plane = existing && !existing.noPlane ? existing.plane : (plane ?? null);
+    super(app, { ...app.store.newIdentity("split"), type: "split", body, plane: plane ?? { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, noPlane: !plane || undefined, by: "auto" }, existing);
     const f = this.feature;
-    const first = planeSlot(app, "Split with", () => this.plane, (p) => ((this.plane = p), (f.plane = p), (f.noPlane = undefined)));
-    // More planes at once (a body cut in slices).
-    const more = planeSlot(app, "More planes", () => f.planes?.at(-1) ?? null, (p) => (f.planes = [...(f.planes ?? []), p]));
+    // (An older step: its first plane among the others, the list being the tool.)
+    if (existing && !existing.noPlane) ((f.planes = [existing.plane, ...(existing.planes ?? [])]), (f.noPlane = true));
+    else if (!existing && plane) ((f.planes = [plane]), (f.noPlane = true));
+    // The selection it started with: a face of another body, or a plane, is the tool already.
+    if (!existing)
+      for (const s of app.selection) {
+        if (s.kind === "face" && s.body !== body) {
+          const ref = faceRefOf(app, s);
+          if (ref) ((f.faces = [...(f.faces ?? []), ref]), this.shown.push(s));
+        } else if (s.kind === "plane") {
+          const p = app.view.planeOf(s.id);
+          if (p) ((f.planes = [...(f.planes ?? []), p]), this.shown.push(s));
+        }
+      }
     const own = (b: string) => b === f.id || b.startsWith(`${f.id}:`);
-    const tools: Slot = {
-      label: "Split with bodies",
-      multi: true,
-      describe: () => (f.tools?.length ? `${f.tools.length} bod${f.tools.length > 1 ? "ies" : "y"}` : "Optional - tap bodies to cut along"),
-      filled: () => true,
-      pick: { profiles: false, planes: false, axes: false },
-      shows: () => (f.tools ?? []).map((b) => ({ kind: "body" as const, body: b })),
-      rejectHint: "Tap another body",
+    const by = () => f.by ?? "auto";
+    const target: Slot = {
+      label: "Body to split",
+      describe: () => (f.body ? faceOfName(app, f.body).replace(/^Face of /, "") || "1 body" : "Tap a body"),
+      filled: () => !!f.body,
+      pick: { profiles: false, planes: false, axes: false, curves: false },
+      shows: () => (f.body ? [{ kind: "body", body: f.body } as Sel] : []),
+      rejectHint: "Tap the body to split",
       accept: (hit) => {
-        const b = hit.kind === "face" || hit.kind === "edge" || hit.kind === "vertex" ? hit.body : null;
-        if (!b || b === f.body || own(b)) return false;
-        const t = f.tools ?? [];
-        f.tools = t.includes(b) ? t.filter((x) => x !== b) : [...t, b];
-        if (!f.tools.length) f.tools = undefined;
-        f.noPlane = !this.plane || undefined;
+        const b = "body" in hit ? (hit.body as string | undefined) : undefined;
+        if (!b || own(b)) return false;
+        f.body = b;
+        // (It can't be cut with itself as a whole.)
+        if (f.tools?.includes(b)) f.tools = f.tools.filter((t) => t !== b);
         return true;
       },
     };
-    // (Bodies to cut along: only when there is another body to cut along.)
-    const others = !!f.tools?.length || app.view.bodyList.some((b) => b.id !== body && !own(b.id));
-    this.slots = [
-      first,
-      { ...more, multi: true, describe: () => (f.planes?.length ? `${f.planes.length} more` : "Optional - tap more planes or flat faces"), filled: () => true },
-      ...(others ? [tools] : []),
-    ];
+    const count = () => (f.planes?.length ?? 0) + (f.faces?.length ?? 0) + (f.tools?.length ?? 0) + (f.curves ?? []).reduce((n, p) => n + (p.kind === "sketch" ? p.entities.length : 0), 0);
+    const toggle = <T>(list: T[] | undefined, x: T, same: (a: T, b: T) => boolean): T[] | undefined => {
+      const l = list ?? [];
+      const next = l.some((y) => same(y, x)) ? l.filter((y) => !same(y, x)) : [...l, x];
+      return next.length ? next : undefined;
+    };
+    const light = (s: Sel) => {
+      const k = JSON.stringify(s);
+      const i = this.shown.findIndex((x) => JSON.stringify(x) === k);
+      if (i >= 0) this.shown.splice(i, 1);
+      else this.shown.push(s);
+    };
+    const clearLights = () => (this.shown = []);
+    const near = (a: PlaneDef, b: PlaneDef) => Math.abs(dot(a.normal, b.normal)) > 1 - 1e-9 && Math.abs(dot(sub(a.origin, b.origin), a.normal)) < 1e-6;
+    const tool: Slot = {
+      label: "Splitting tool",
+      multi: true,
+      originPlanes: true,
+      describe: () => {
+        const n = count();
+        if (n) return `${n} picked`;
+        return { auto: "Tap a plane, a face, a sketch line or a body", planes: "Tap a plane or a sketched shape", faces: "Tap a face (flat or round)", bodies: "Tap a body", sketch: "Tap sketch lines" }[by()];
+      },
+      filled: () => count() > 0,
+      get pick() {
+        const k = by();
+        return { profiles: k === "auto" || k === "planes", planes: k === "auto" || k === "planes", axes: false, curves: k === "auto" || k === "sketch", edges: false, vertices: false, bodies: k !== "planes" && k !== "sketch" };
+      },
+      get presets() {
+        return [
+          ...["XY", "XZ", "YZ"].map((id) => ({ label: id, apply: () => ((f.planes = toggle(f.planes, app.view.planeOf(id)!, near)), light({ kind: "plane", id } as Sel)) })),
+          ...app.view.construction.planes.map((c) => ({ label: c.name, apply: () => ((f.planes = toggle(f.planes, c.plane, near)), light({ kind: "plane", id: c.id } as Sel)) })),
+          ...(count() ? [{ label: "Clear", apply: () => ((f.planes = f.faces = f.tools = f.curves = undefined), clearLights()) }] : []),
+        ];
+      },
+      shows: () => this.shown,
+      rejectHint: "Tap a plane, a face, a sketch line or another body (or change Split with)",
+      accept: (hit) => {
+        const k = by();
+        if (hit.kind === "plane" && (k === "auto" || k === "planes")) {
+          const p = app.view.planeOf(hit.id);
+          if (!p) return false;
+          f.planes = toggle(f.planes, p, near);
+          light({ kind: "plane", id: hit.id } as Sel);
+          return true;
+        }
+        if (hit.kind === "profile" && (k === "auto" || k === "planes")) {
+          const pl = app.sketchPlane(hit.sketch);
+          if (!pl) return false;
+          f.planes = toggle(f.planes, pl, near);
+          light({ kind: "profile", sketch: hit.sketch, region: hit.region } as Sel);
+          return true;
+        }
+        if (hit.kind === "curve" && (k === "auto" || k === "sketch")) {
+          const paths = f.curves ?? [];
+          const i = paths.findIndex((p) => p.kind === "sketch" && p.sketch === hit.sketch);
+          if (i < 0) f.curves = [...paths, { kind: "sketch", sketch: hit.sketch, entities: [hit.entity] }];
+          else {
+            const p = paths[i] as Extract<PathRef, { kind: "sketch" }>;
+            const entities = p.entities.includes(hit.entity) ? p.entities.filter((e) => e !== hit.entity) : [...p.entities, hit.entity];
+            const next = entities.length ? paths.map((x, j) => (j === i ? { ...p, entities } : x)) : paths.filter((_, j) => j !== i);
+            f.curves = next.length ? next : undefined;
+          }
+          light({ kind: "curve", sketch: hit.sketch, entity: hit.entity } as Sel);
+          return true;
+        }
+        const b = "body" in hit ? (hit.body as string | undefined) : undefined;
+        if (!b || own(b)) return false;
+        // A whole body: with Bodies, or a body picked in the Browser.
+        if (k === "bodies" || (hit as { kind: string }).kind === "body") {
+          if (b === f.body) return false;
+          f.tools = toggle(f.tools, b, (x, y) => x === y);
+          light({ kind: "body", body: b } as Sel);
+          return true;
+        }
+        if (hit.kind === "face" && (k === "auto" || k === "faces")) {
+          const ref = faceRefOf(app, hit);
+          if (!ref) return false;
+          const same = (x: FaceRef, y: FaceRef) => x.body === y.body && dist(x.center, y.center) < 1e-6 && Math.abs(x.area - y.area) < 1e-6;
+          f.faces = toggle(f.faces, ref, same);
+          light({ kind: "face", body: hit.body, face: hit.face });
+          return true;
+        }
+        return false;
+      },
+    };
+    this.slots = [target, tool];
+    if (existing || f.body) this.active = 1;
   }
 
-  /** A plane, or a body to cut along, is enough. */
+  /** Something to split it with is enough. */
   protected ready(): boolean {
-    return !!this.plane || !!this.feature.tools?.length;
+    const f = this.feature;
+    return !!f.body && !!(f.planes?.length || f.faces?.length || f.tools?.length || f.curves?.length);
   }
 
   protected hint(): string {
-    return "The body is cut where the planes and the picked bodies' surfaces cross it. Those bodies stay.";
+    const f = this.feature;
+    if (!f.body) return "Tap the body to split.";
+    return f.extend === false
+      ? "The body is cut where the tools cross it, as they are: a face or line has to go right through."
+      : "Faces and sketch lines are carried on past their ends, so they cut right through. Tools stay as they are.";
   }
 
   protected items(): PanelItem[] {
-    return [];
+    const f = this.feature;
+    return [
+      {
+        type: "choice",
+        label: "Split with",
+        options: [
+          { id: "auto", label: "Anything" },
+          { id: "planes", label: "Planes" },
+          { id: "faces", label: "Faces" },
+          { id: "sketch", label: "Sketch lines" },
+          { id: "bodies", label: "Bodies" },
+        ],
+        value: f.by ?? "auto",
+        onChange: (v) => ((f.by = v as SplitFeature["by"]), (this.active = 1), this.render()),
+      },
+      { type: "toggle", label: "Extend splitting tool", value: f.extend !== false, onChange: (v) => ((f.extend = v ? undefined : false), this.render(), this.update()) },
+    ];
   }
 }
 
