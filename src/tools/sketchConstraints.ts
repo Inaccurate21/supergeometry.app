@@ -155,6 +155,16 @@ export function dimOf(list: SketchConstraint[], entity: string, prop: string): S
   return list.find((c) => c.type === "dim" && c.curves?.[0] === entity && c.curves.length === 1 && c.prop === prop);
 }
 
+/** What the sketch says of the variables a dimension's size can be (none: sizes are numbers or formulas only). */
+export interface DimVars {
+  /** The variable a dimension's size is (its name, and its value as typed) - null where it is a number or a sum. */
+  variable?(id: string): { name: string; value: string } | null;
+  isVariable?(name: string): boolean;
+  /** What is wrong with the new name, or null: renamed, everywhere it is used. */
+  renameVar?(from: string, to: string): string | null;
+  setVar?(name: string, text: string): boolean;
+}
+
 /** Badges + dimension labels for the constraints of the sketch being edited. */
 export class ConstraintGlyphs {
   private host = el("div", "cglyphs");
@@ -174,6 +184,8 @@ export class ConstraintGlyphs {
     private onPlace: (id: string, place: Vec2) => void = () => undefined,
     /** A dimension clicked and a new size typed on it (a number or a formula): true when the sketch took it. */
     private onEdit: (id: string, text: string) => boolean = () => false,
+    /** A size that is a variable: its name and value, and renaming it or setting its value (as typed at the dimension). */
+    private vars: DimVars = {},
   ) {
     this.svg.classList.add("cdims");
     this.host.append(this.svg);
@@ -359,23 +371,71 @@ export class ConstraintGlyphs {
     document.body.append(input);
     this.editing = input;
     chip.classList.add("editing");
+    // A size that is a variable: the box has its name first (another name typed over it renames the variable, or -
+    // the name of another variable - puts that one in its place); Tab (or the button over the box, for a screen
+    // with no Tab key) goes on to the variable's value, and back.
+    let variable = this.vars.variable?.(id) ?? null;
+    let part: "name" | "value" = "name";
+    let was = input.value;
+    let hint: HTMLButtonElement | null = null;
+    /** What is typed, taken: true if it was (or nothing changed). */
+    const take = (): boolean => {
+      const text = input.value.trim();
+      if (!text || text === was.trim()) return true;
+      let ok: boolean;
+      if (variable && part === "value") ok = !!this.vars.setVar?.(variable.name, text);
+      else if (variable && /^[a-z_]\w*$/i.test(text) && !this.vars.isVariable?.(text)) ok = this.vars.renameVar?.(variable.name, text) === null;
+      else ok = this.onEdit(id, text);
+      if (ok) was = input.value;
+      else input.classList.add("invalid");
+      return ok;
+    };
     let done = false;
     let away: ((ev: PointerEvent) => void) | null = null;
-    const end = (take: boolean) => {
+    const end = (keep: boolean) => {
       if (done) return;
       done = true;
       if (away) document.removeEventListener("pointerdown", away, true);
       closeNumpadOn(input);
-      const text = input.value.trim();
       chip.classList.remove("editing");
       input.remove();
+      hint?.remove();
       if (this.editing === input) this.editing = null;
-      if (take && text && text !== (c.expr ?? shown)) this.onEdit(id, text);
+      if (keep) take();
     };
+    const flip = () => {
+      if (!variable || !take()) return;
+      variable = this.vars.variable?.(id) ?? null;
+      if (!variable) return end(false);
+      part = part === "name" ? "value" : "name";
+      input.value = was = part === "name" ? variable.name : variable.value;
+      input.title = part === "name" ? "The variable's name. Tab: its value." : `${variable.name}'s value. Tab: its name.`;
+      input.classList.toggle("of-value", part === "value");
+      if (hint) hint.lastChild!.textContent = part === "name" ? "value" : "name";
+      input.focus();
+      input.select();
+    };
+    if (variable) {
+      input.inputMode = "text";
+      input.title = "The variable's name. Tab: its value.";
+      hint = document.createElement("button");
+      hint.type = "button";
+      hint.className = "cglyph-tab";
+      hint.title = "Switch between the variable's name and its value";
+      const key = document.createElement("kbd");
+      key.textContent = "⇥ Tab";
+      hint.append(key, document.createTextNode("value"));
+      Object.assign(hint.style, { position: "fixed", left: `${r.left + r.width / 2}px`, top: `${r.top - 30}px`, transform: "translateX(-50%)", zIndex: "61" });
+      // (The press must not take the box's focus: left, the box takes what is typed and closes.)
+      hint.addEventListener("pointerdown", (e) => (e.preventDefault(), e.stopPropagation()));
+      hint.addEventListener("click", (e) => (e.stopPropagation(), flip()));
+      document.body.append(hint);
+    }
     input.addEventListener("keydown", (e) => {
       e.stopPropagation();
       if (e.key === "Enter") end(true);
       if (e.key === "Escape") end(false);
+      if (e.key === "Tab" && variable) (e.preventDefault(), flip());
     });
     input.addEventListener("pointerdown", (e) => e.stopPropagation());
     input.addEventListener("click", (e) => e.stopPropagation());
@@ -385,7 +445,7 @@ export class ConstraintGlyphs {
     numpadInput(input);
     // A tap elsewhere ends it too.
     away = (ev: PointerEvent) => {
-      if (chip.contains(ev.target as Node) || ev.target === input || (ev.target as HTMLElement).closest?.(".numpad")) return;
+      if (chip.contains(ev.target as Node) || ev.target === input || (hint && hint.contains(ev.target as Node)) || (ev.target as HTMLElement).closest?.(".numpad")) return;
       end(true);
     };
     document.addEventListener("pointerdown", away, true);

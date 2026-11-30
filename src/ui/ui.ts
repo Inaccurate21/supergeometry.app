@@ -5,6 +5,8 @@ import { screenClass, watchScreenClass } from "../device";
 import type { FeatureError } from "../kernel/protocol";
 import { evaluate, toDisplay, trim, UNIT_LABEL, units } from "../units";
 import { icons, type IconName } from "./icons";
+import { shownKey } from "./keymap";
+import { flatten, score, type Listed } from "./commands";
 import { DIALOG_ACTION } from "./dialogAction";
 import { numpadInput, typingInto } from "./numpad";
 import { selectAll, textField } from "./textField";
@@ -77,6 +79,11 @@ export interface MenuRow {
   checked?: boolean;
   disabled?: boolean;
   run(): void;
+  /**
+   * A group: its rows are folded away under its name, and shown when it is tapped - one group open at a time (a
+   * second one tapped closes the first).
+   */
+  kids?: MenuRow[];
 }
 
 export type PanelItem =
@@ -624,8 +631,9 @@ export class UI {
       this.popover.hidden = false;
       this.popoverAt = { button: b, cube: !!place };
       this.placePopover();
-      document.querySelectorAll(".pop-open").forEach((x) => x.classList.remove("pop-open"));
-      b.classList.add("pop-open");
+      document.querySelectorAll(".pop-open").forEach((x) => x.classList.remove("pop-open", "pulse"));
+      // (Lit and pulsing while its window is open, as the buttons at the left edge are while they are on.)
+      b.classList.add("pop-open", "pulse");
       // Things placed beside the right column (the constraint column) move over.
       window.dispatchEvent(new Event("resize"));
     });
@@ -657,8 +665,13 @@ export class UI {
     const r = at.button.getBoundingClientRect();
     const col = this.rightCol.getBoundingClientRect();
     pop.style.maxHeight = "";
+    pop.style.right = "";
     // Sideways: beside the column (the stylesheet's place), or under the cube with its right edge at the button.
-    pop.style.right = at.cube ? `${Math.max(W - r.right, col.width ? W - col.left + 8 : 8)}px` : "";
+    // (Beside the column where the column really is. The stylesheet put it a History's width in from the edge
+    // whenever History was open - though a short History leaves the column at the edge, and the window then
+    // opened far from its button.)
+    const phone = document.documentElement.dataset.screen === "phone";
+    pop.style.right = at.cube ? `${Math.max(W - r.right, col.width ? W - col.left + 8 : 8)}px` : col.width && !phone ? `${Math.round(W - col.left + 8)}px` : "";
     let box = pop.getBoundingClientRect();
     const seen = (sel: string): DOMRect | null => {
       const e = document.querySelector<HTMLElement>(sel);
@@ -725,11 +738,12 @@ export class UI {
     this.popoverOwner = null;
     if (this.popover.hidden) return;
     this.popover.style.left = "";
+    this.popover.style.right = "";
     this.popover.style.maxHeight = "";
     this.popover.hidden = true;
     this.popoverFill = null;
     this.popoverAt = null;
-    document.querySelectorAll(".pop-open").forEach((x) => x.classList.remove("pop-open"));
+    document.querySelectorAll(".pop-open").forEach((x) => x.classList.remove("pop-open", "pulse"));
     window.dispatchEvent(new Event("resize"));
   }
 
@@ -823,33 +837,118 @@ export class UI {
    * key hint, a tick for on/off ones), "-" for a dim line. Closes on a pick,
    * Esc, or a press anywhere else. Kept on screen (phones, a corner click).
    */
-  menu(x: number, y: number, rows: (MenuRow | "-")[]): void {
+  menu(x: number, y: number, rows: (MenuRow | "-")[], search = false): void {
     this.closeMenu();
     const m = el("div", "ctx-menu");
     m.id = "ctx-menu";
     m.setAttribute("role", "menu");
-    for (const r of rows) {
-      if (r === "-") {
-        m.append(el("div", "ctx-sep"));
-        continue;
-      }
-      const b = el("button", "ctx-row");
-      b.setAttribute("role", r.checked === undefined ? "menuitem" : "menuitemcheckbox");
-      if (r.checked !== undefined) b.setAttribute("aria-checked", String(r.checked));
-      b.disabled = !!r.disabled;
-      b.append(el("span", "ctx-tick", r.checked ? "✓" : ""), el("span", "ctx-label", r.label), el("span", "ctx-key", r.shortcut ?? ""));
-      b.addEventListener("click", (e) => {
-        e.stopPropagation();
-        this.closeMenu();
-        r.run();
+    const list = el("div", "ctx-rows");
+    /** The group that is open (its name; none to begin with). */
+    let open: string | null = null;
+    const place = () => {
+      m.style.left = `${Math.max(8, Math.min(x, innerWidth - m.offsetWidth - 8))}px`;
+      m.style.top = `${Math.max(8, Math.min(y, innerHeight - m.offsetHeight - 8))}px`;
+    };
+    const fill = (rows: (MenuRow | "-")[], lit = -1) => {
+      list.replaceChildren();
+      const row = (r: MenuRow, on: boolean, inner: boolean) => {
+        const b = el("button", `ctx-row${on ? " on" : ""}${inner ? " ctx-inner" : ""}`);
+        b.setAttribute("role", r.checked === undefined ? "menuitem" : "menuitemcheckbox");
+        if (r.checked !== undefined) b.setAttribute("aria-checked", String(r.checked));
+        b.disabled = !!r.disabled;
+        b.append(el("span", "ctx-tick", r.checked ? "✓" : ""), el("span", "ctx-label", r.label), el("span", "ctx-key", r.shortcut ?? ""));
+        b.addEventListener("click", (e) => {
+          e.stopPropagation();
+          this.closeMenu();
+          r.run();
+        });
+        return b;
+      };
+      rows.forEach((r, i) => {
+        if (r === "-") return void list.append(el("div", "ctx-sep"));
+        if (!r.kids) return void list.append(row(r, i === lit, false));
+        // A group: its name, and under it - while it is the open one - its rows.
+        const isOpen = open === r.label;
+        const g = el("button", `ctx-row ctx-group${isOpen ? " open" : ""}`);
+        g.setAttribute("aria-expanded", String(isOpen));
+        g.append(el("span", "ctx-tick", ""), el("span", "ctx-label", r.label), el("span", "ctx-key", isOpen ? "⌄" : `${r.kids.length}  ›`));
+        g.addEventListener("click", (e) => {
+          e.stopPropagation();
+          open = isOpen ? null : r.label;
+          fill(rows, lit);
+          place();
+          (list.querySelector(".ctx-group.open") as HTMLElement | null)?.focus({ preventScroll: true });
+        });
+        list.append(g);
+        if (isOpen) for (const k of r.kids) list.append(row(k, false, true));
       });
-      m.append(b);
+    };
+    fill(rows);
+    // Search, first in the menu: type the start of a tool's name - its name is filled in for you, the tools that
+    // fit are listed under it, and Enter takes the one that is lit (the arrows move to another).
+    let find: HTMLInputElement | null = null;
+    if (search && this.menuTools) {
+      const all = () => {
+        const seen = new Set<string>();
+        return flatten(this.menuTools!()).filter((c) => c.item.run && !c.item.disabled && !seen.has(c.label) && !!seen.add(c.label));
+      };
+      const input = (find = document.createElement("input"));
+      input.className = "ctx-find";
+      input.type = "text";
+      input.placeholder = "Search tools";
+      input.autocomplete = "off";
+      input.spellcheck = false;
+      input.setAttribute("aria-label", "Search tools");
+      let found: Listed[] = [];
+      let at = 0;
+      const show = () =>
+        fill(
+          found.map((c) => ({ label: c.label, shortcut: c.path.includes(" › ") ? c.path.split(" › ").slice(0, -1).join(" › ") : (c.item.shortcut ?? ""), run: () => c.item.run!() })),
+          at,
+        );
+      input.addEventListener("input", (e) => {
+        const typed = input.value.slice(0, input.selectionStart ?? input.value.length);
+        if (!typed.trim()) return fill(rows);
+        // Names that start with what is typed come first, then the rest that fit, best first.
+        const q = typed.trim().toLowerCase();
+        found = all()
+          .map((c) => ({ c, s: (c.label.toLowerCase().startsWith(q) ? 100 : 0) + (score(q, c.label) ?? -1e9) }))
+          .filter((x) => x.s > -1e8)
+          .sort((a, b) => b.s - a.s)
+          .slice(0, 8)
+          .map((x) => x.c);
+        at = 0;
+        // (The rest of the first name, picked out: the next letter typed goes over it. Not while letters are being
+        // taken away - it would come straight back.)
+        const first = found[0]?.label;
+        if (first && first.toLowerCase().startsWith(typed.toLowerCase()) && !(e as InputEvent).inputType?.startsWith("delete")) {
+          input.value = first;
+          input.setSelectionRange(typed.length, first.length);
+        }
+        if (found.length) show();
+        else list.replaceChildren(el("div", "ctx-none", "No tool of that name"));
+      });
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") return;
+        e.stopPropagation();
+        if (!found.length || !input.value.trim()) return;
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          at = (at + (e.key === "ArrowDown" ? 1 : found.length - 1)) % found.length;
+          input.value = found[at].label;
+          show();
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          const c = found[at];
+          this.closeMenu();
+          c.item.run!();
+        }
+      });
+      m.append(input);
     }
+    m.append(list);
     document.body.append(m);
-    const w = m.offsetWidth;
-    const h = m.offsetHeight;
-    m.style.left = `${Math.max(8, Math.min(x, innerWidth - w - 8))}px`;
-    m.style.top = `${Math.max(8, Math.min(y, innerHeight - h - 8))}px`;
+    place();
     const away = (e: Event) => {
       if (e.type === "keydown" && (e as KeyboardEvent).key !== "Escape") return;
       if (e.type === "pointerdown" && m.contains(e.target as Node)) return;
@@ -868,8 +967,12 @@ export class UI {
         removeEventListener("wheel", away, true);
       };
     });
-    (m.querySelector("button:not(:disabled)") as HTMLButtonElement | null)?.focus({ preventScroll: true });
+    if (find) find.focus({ preventScroll: true });
+    else (m.querySelector("button:not(:disabled)") as HTMLButtonElement | null)?.focus({ preventScroll: true });
   }
+
+  /** Every tool there is to search among from the right-click menu (the app says). */
+  menuTools: (() => ToolItem[]) | null = null;
 
   private menuOff: (() => void) | null = null;
 
@@ -1042,12 +1145,14 @@ export class UI {
   }
 
   /** A question with a few answers (buttons); resolves with the chosen id, or null (Esc / Cancel). */
-  ask(title: string, note: string, choices: { id: string; label: string; primary?: boolean; /** Runs inside the tap itself (for things a browser only allows on a tap, like sharing). */ run?: () => void }[]): Promise<string | null> {
+  ask(title: string, note: string, choices: { id: string; label: string; primary?: boolean; /** Runs inside the tap itself (for things a browser only allows on a tap, like sharing). */ run?: () => void }[], more?: HTMLElement): Promise<string | null> {
     return new Promise((resolve) => {
       const back = el("div", "dialog-back");
       const box = el("div", "dialog");
       box.append(el("div", "panel-title", title));
       if (note) box.append(el("div", "dialog-note", note));
+      // (Something more to read under the note: what an update brings.)
+      if (more) box.append(more);
       const row = el("div", "panel-buttons");
       const close = (v: string | null) => {
         back.remove();
@@ -2105,7 +2210,8 @@ function toolButton(item: ToolItem, withLabel: boolean): HTMLButtonElement {
     const l = el("span", "tool-label");
     const top = el("span", "tool-name", item.label);
     if (item.beta) top.append(betaTag());
-    if (item.shortcut) top.append(el("kbd", "", item.shortcut));
+    const key = shownKey(item.label, item.shortcut, document.body.classList.contains("sketching"));
+    if (key) top.append(el("kbd", "", key));
     l.append(top);
     if (item.sub) l.append(el("span", "tool-sub", item.sub));
     b.append(l);

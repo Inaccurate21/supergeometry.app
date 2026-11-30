@@ -754,12 +754,18 @@ function findFace(body: Shape3D, ok: (f: Face) => boolean, center: Vec3, area: n
 }
 
 function replacePlaneDirect(body: Shape3D, F: Face, to: PlaneDef): Shape3D {
-  const L = sizeOf(body) * 4;
+  const old = planeOf(F);
+  const nn = norm(to.normal);
+  // The new plane's origin brought over the face (the same plane): the spaces cut with are centred on it, and an
+  // origin far off (another body's face, the ground plane's middle) left them nowhere near the body - nothing done,
+  // nothing said. And long enough to reach the plane, however far off it is.
+  const gap = dot(sub(old.origin, to.origin), nn);
+  const origin = sub(old.origin, scale(nn, gap));
+  const L = sizeOf(body) * 4 + 2 * Math.abs(gap);
   const E = faceColumn(body, F, L);
   const behind = (pl: PlaneDef) => halfSpace({ ...pl, normal: scale(pl.normal, -1), xDir: xDirFor(scale(pl.normal, -1)) }, L);
   const front = (pl: PlaneDef) => halfSpace(pl, L);
-  const old = planeOf(F);
-  const neu: PlaneDef = { ...to, normal: norm(to.normal), xDir: xDirFor(norm(to.normal)) };
+  const neu: PlaneDef = { ...to, origin, normal: nn, xDir: xDirFor(nn) };
   let out = body;
   const grow = E.intersect(front(old)).intersect(behind(neu));
   if (!isEmpty(grow)) out = out.fuse(grow);
@@ -1118,7 +1124,58 @@ function offsetByContinuation(body: Shape3D, F: Face, d: number): Shape3D {
 }
 
 /** Offset a face along its normal: flat faces move, cylinders change radius. */
+/**
+ * A flat face whose every neighbour stands upright on it (flat walls square to it, round walls with their axis
+ * along its normal - the top of a plate with its holes and rounded corners): moved along its normal it is the face
+ * itself pushed out as one piece and joined on, or pushed in and cut away. One cut, where carrying on each
+ * neighbour's surface in turn is a cut per neighbour: the top of an imported plate with dozens of holes took a
+ * minute to move 1 mm, and the tick seemed dead. Null where it is not that case (the old ways then): a neighbour
+ * that leans or bends, a move in deeper than the shortest wall, a result that is not exactly the face's area times
+ * the distance (something else stood in the way), or one with more faces than the body had.
+ */
+function offsetUpright(body: Shape3D, F: Face, d: number): Shape3D | null {
+  try {
+    if (F.geomType !== "PLANE" || !(Math.abs(d) > 1e-9)) return null;
+    const { origin, normal: n } = planeOf(F);
+    const tol = sizeOf(body) * 1e-7;
+    let depth = Infinity;
+    for (const g of neighbours(body, F)) {
+      if (g.geomType === "PLANE") {
+        if (Math.abs(dot(planeOf(g).normal, n)) > 1e-9) return null;
+      } else if (g.geomType === "CYLINDRE") {
+        const cy = cylinderOf(g);
+        if (!cy || Math.abs(Math.abs(dot(norm(cy.a), n)) - 1) > 1e-9) return null;
+      } else return null;
+      if (d < 0) {
+        // How far down the wall goes whole: to the nearest of its corners that is not on the face.
+        let top = Infinity;
+        for (const e of g.edges)
+          for (const p of [tup(e.startPoint), tup(e.endPoint)]) {
+            const h = -dot(sub(p, origin), n);
+            if (h > tol) top = Math.min(top, h);
+          }
+        depth = Math.min(depth, top);
+      }
+    }
+    if (d < 0 && !(-d < depth * (1 - 1e-6))) return null;
+    const slab = basicFaceExtrusion(F.clone(), new Vector(scale(n, d))) as Shape3D;
+    const out = sanity(body, d > 0 ? (body.fuse(slab) as Shape3D) : (body.cut(slab) as Shape3D));
+    const want = measureArea(F) * d;
+    const got = measureVolume(out) - measureVolume(body);
+    if (!(Math.abs(got - want) <= Math.abs(want) * 1e-6 + tol)) return null;
+    if (subShapes(out, "SOLID").length !== subShapes(body, "SOLID").length) return null;
+    // (Every wall one face with what was added to it: a wall left in two - a round whose outline on the face is
+    // not a true arc - is the old ways' to do.)
+    if (out.faces.length > body.faces.length) return null;
+    return out;
+  } catch {
+    return null;
+  }
+}
+
 export function offsetFace(body: Shape3D, F: Face, d: number): Shape3D {
+  const direct = offsetUpright(body, F, d);
+  if (direct) return direct;
   // Curved neighbours, or a face with inward corners (a zigzag, an L): the
   // half-space trick would clip it to its convex part, so each edge carries on
   // along its own neighbour instead.
@@ -1207,7 +1264,13 @@ export function deleteFace(body: Shape3D, F: Face): Shape3D {
     // A fillet put on several edges at once meets itself at mitred corners
     // (no smooth run): all its pieces of the same radius go together.
     const group = filletGroup(body, F);
-    if (group.length > chain.length) return deleteFaces(body, group);
+    // (Where that fails too, what was said of the face itself: why it can't go - not what the group's attempt hit.)
+    if (group.length > chain.length)
+      try {
+        return deleteFaces(body, group);
+      } catch {
+        // said below
+      }
     throw err;
   }
 }
@@ -1577,7 +1640,13 @@ export function deleteFaces(body: Shape3D, S: Face[]): Shape3D {
     if (!(change > v0 * 1e-9)) continue;
     if (!best || change < best.change) best = { out, change };
   }
-  if (!best) throw new Error(S.length > 1 ? "This fillet can't be removed - the faces around it don't meet up when carried on" : "This face can't be removed - its neighbours don't close the gap");
+  if (!best) {
+    // (A face beside it that is freeform - a rim round where a freeform body meets a plate - can't be carried on
+    // past its edge: said as that, with the way that works.)
+    if (N.some((g) => !["PLANE", "CYLINDRE", "SPHERE"].includes(g.geomType)))
+      throw new Error(`${S.length > 1 ? "These faces can't" : "This face can't"} be removed: a face beside ${S.length > 1 ? "them" : "it"} is freeform (or another curved kind), and only flat, cylinder and ball faces can be carried on to close the gap - if it is a fillet or chamfer made here, delete or change that step instead`);
+    throw new Error(S.length > 1 ? "This fillet can't be removed - the faces around it don't meet up when carried on" : "This face can't be removed - its neighbours don't close the gap");
+  }
   return sanity(body, best.out);
 }
 

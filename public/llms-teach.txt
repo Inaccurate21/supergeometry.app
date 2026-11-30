@@ -186,7 +186,7 @@ If they ask why the pole's height was not made a variable: a sketch on a face fo
 Needs: the lamp.
 
 1. Tap empty space. **More**, **Print / Share**: it says whether the model is fit to print ("Ready to print: all 3 bodies are closed and solid") and its size, and saves it as 3MF, STL or STEP. 3MF keeps sizes and colours; STEP is for other CAD programs.
-2. A lamp prints in parts. With a body picked, only that body is exported: pick the shade (a double tap), then **File** (top bar), **Export 3MF**. The same for the bulb and for the base with its pole.
+2. A lamp prints in parts. With a body picked, only that body is exported: pick the shade (a double tap), then **File** (top bar), **Export**, **3MF**. The same for the bulb and for the base with its pole.
 3. For printing the shade lying flat, set `tilt` to `0` first; set it back after.
 4. **File**, **Save project** downloads a `.super` file: the whole model with its history, to keep as a backup or open on another device with **File**, **Open…**.
 5. The project also saves itself in this browser. Clearing the browser's data for this site deletes it, so the saved file is the safe copy.
@@ -202,7 +202,7 @@ Needs: a block. Teaches: a sketch on a face, exact sizes, constraints, and cutti
 A block to work on, if there is none: a new project, **Draw**, **Rectangle**, two corners about 40 by 30 apart, **Exit**, type `20`, Enter.
 
 1. Tap the top face, then **Sketch** (the round button beside it, or on the line). The view turns to face it.
-2. **Draw**, **Circle**: click a centre on the face, move out, type `8` and Enter.
+2. **Draw**, **Circle**: click a centre on the face, move out, type `8` and Enter. Tap the tick to put the tool down, then tap the circle: two boxes show how far its centre is from the face's edges, along X and along Y. Type `10` in one and Enter: the circle moves to 10 from that edge, and stays there if the block is made bigger later.
 3. **Draw**, **Line**: draw a few lines; each click is a point, and clicking the first point again closes the shape and ends the line. To stop early, tap the tick: it ends the line and puts the tool down.
 4. Tap one of the lines. The line now shows its size on the line at the bottom: tap **Length**, type a number, Enter. That size is now a dimension: it is drawn on the sketch with arrows, and it holds. Click a dimension on the drawing to change it.
 5. Pick two lines (Shift + click the second), then **Constraints** on the line: its list has the ones that fit, such as Parallel, Perpendicular and Equal. Tap one. A small mark appears on both lines; point at a mark to see what it ties together.

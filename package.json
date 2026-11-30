@@ -1,14 +1,14 @@
 {
   "name": "supergeometry",
   "private": true,
-  "version": "0.7.3",
-  "appVersion": "0.10.6.0",
+  "version": "0.7.5",
+  "appVersion": "0.10.7.0",
   "description": "Free, browser-based solid modeler for every device.",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "scripts": {
     "dev": "vite --host",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && tsx scripts/whatsnew.ts",
     "package": "npm run build && tsx scripts/package.ts",
     "preview": "vite preview --host",
     "typecheck": "tsc --noEmit",

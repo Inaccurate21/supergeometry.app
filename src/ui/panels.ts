@@ -5,6 +5,7 @@
 // button at the top. (Their lists are still kept by id: other parts of the
 // app open them.)
 
+import { customCount, showKeys } from "./keysWindow";
 import type { SavedView, Units, Vec3 } from "../doc/types";
 import type { DocStore } from "../doc/store";
 import { MOUSE_PRESETS, mousePreset, settings, type Settings } from "../settings";
@@ -123,17 +124,27 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
   // to it. Only where there is a mouse.
   lists.mouse = (host) => {
     const s = settings.value;
-    const now = mousePreset(s.mouse);
-    host.append(heading("Mouse like in"));
-    for (const m of MOUSE_PRESETS) {
-      const row = choiceRow(m.apps, now.id === m.id, () => (settings.set("mouse", m.id), refresh()));
-      row.title = m.text;
-      host.append(row);
+    // (The mouse's part only where there is a mouse; the keyboard's everywhere - a tablet may have one.)
+    if (matchMedia("(any-pointer: fine)").matches) {
+      const now = mousePreset(s.mouse);
+      host.append(heading("Mouse like in"));
+      for (const m of MOUSE_PRESETS) {
+        const row = choiceRow(m.apps, now.id === m.id, () => (settings.set("mouse", m.id), ui.refreshPopover()));
+        row.title = m.text;
+        host.append(row);
+      }
+      host.append(el("div", "pop-note", now.text));
+      host.append(heading("Wheel"));
+      host.append(toggleRow("Forward zooms out", s.wheelReverse, (v) => settings.set("wheelReverse", v)));
+      host.append(el("div", "pop-note", "Always: the wheel zooms where the pointer is, a plain right drag turns the view, Alt + left drag turns it too (a trackpad), and a left drag on empty space draws a box to select with."));
     }
-    host.append(el("div", "pop-note", now.text));
-    host.append(heading("Wheel"));
-    host.append(toggleRow("Forward zooms out", s.wheelReverse, (v) => settings.set("wheelReverse", v)));
-    host.append(el("div", "pop-note", "Always: the wheel zooms where the pointer is, a plain right drag turns the view, Alt + left drag turns it too (a trackpad), and a left drag on empty space draws a box to select with."));
+    // Shortcuts of one's own: a window with every command and its keys.
+    host.append(heading("Keyboard shortcuts"));
+    const custom = el("button", "pop-row pop-nav");
+    const n = customCount();
+    custom.append(el("span", "", "Custom"), el("span", "pop-value", n ? `${n} changed` : "All default"), el("span", "pop-chev", "›"));
+    custom.addEventListener("click", () => (ui.closePopover(), showKeys()));
+    host.append(custom);
   };
 
   // Views (standard and saved): the button at the view cube's bottom right.

@@ -1,3 +1,5 @@
+import { exportName } from "./doc/exportName";
+import { nameProblem, renameVariable } from "./doc/renameVariable";
 import { isTouchDevice } from "./device";
 import { circleAxis } from "./tools/slots";
 import { CurvePointPlaneOp, EdgeAnglePlaneOp, FacePointPlaneOp, ThreePointPlaneOp } from "./tools/planeOps";
@@ -8,10 +10,12 @@ import { SUPPORT, openSupport, showSupport } from "./ui/support";
 import { currentProjectId, forgetProject, keepProject, libraryEntries, newProjectId, projectText, renameProject, setCurrentProject } from "./doc/library";
 import { showLibrary } from "./ui/library";
 import { showAbout } from "./ui/about";
-import { showWhatsNew } from "./ui/whatsNew";
+import { day, showWhatsNew } from "./ui/whatsNew";
 import { initAssistant } from "./ui/assistant";
-import { findAction, openCommandSearch, showShortcuts } from "./ui/commands";
-import type { EdgeFeature, EdgeRef, ExtrudeFeature, ExtrudeSource, Feature, FillToPlaneFeature, ImageFeature, LoftFeature, PathRef, PinDef, PlaneDef, PlaneFeature, ProjectDoc, RevolveFeature, ShellFeature, SketchEntity, SketchFeature, SplitFeature, SweepFeature, TransformFeature, Units, Vec3 } from "./doc/types";
+import { findAction, flatten, openCommandSearch, showShortcuts } from "./ui/commands";
+import { customKeys, KeyRunner, strokeOf, type KeyCommand } from "./ui/keymap";
+import { setKeySource, showKeys } from "./ui/keysWindow";
+import type { EdgeFeature, EdgeRef, ExtrudeFeature, ExtrudeSource, Feature, FillToPlaneFeature, ImageFeature, LoftFeature, PathRef, PinDef, PinOf, PlaneDef, PlaneFeature, ProjectDoc, RevolveFeature, ShellFeature, SketchEntity, SketchFeature, SplitFeature, SweepFeature, TransformFeature, Units, Vec3 } from "./doc/types";
 import { emptyDoc } from "./doc/types";
 import { editedStep } from "./doc/freeformEdits";
 import { createVariable, insertFile, insertImage, acceptFor, MESH_MAX } from "./io/insert";
@@ -26,8 +30,8 @@ import { freeformBodies } from "./doc/freeformCopies";
 import { KernelClient } from "./kernel/client";
 import type { ExportFormat, RegenResult } from "./kernel/protocol";
 import { settings } from "./settings";
-import { PinLayer } from "./tools/annotate";
-import { MeasureTool } from "./tools/measure";
+import { dimVariables, PinLayer } from "./tools/annotate";
+import { MeasureTool, remeasured } from "./tools/measure";
 import { BimTool } from "./bim/bimTool";
 import { openSheet } from "./bim/sheet";
 import { openDrawing } from "./bim/drawing";
@@ -41,7 +45,7 @@ import { add, dist, scale, xDirFor } from "./geom";
 import { entityWorldPolylines } from "./sketch/curves";
 import { FreeformTool } from "./tools/freeform";
 import { sectionPlane, SectionTool, type SectionState } from "./tools/section";
-import { SelectTool } from "./tools/select";
+import { groupCentre, SelectTool } from "./tools/select";
 import { BooleanOp } from "./tools/booleanOp";
 import { FeatureOp, sketchesUsed } from "./tools/featureOp";
 import { Vector3 } from "three";
@@ -66,7 +70,7 @@ import { ViewCube } from "./view/viewcube";
 import { PivotButton } from "./ui/pivot";
 import { HelpPanel } from "./ui/help";
 import { icons } from "./ui/icons";
-import { Updates } from "./ui/update";
+import { comingUpdate, Updates } from "./ui/update";
 import { Offline } from "./ui/offline";
 import { Install, isInstalled, isIOS, notice } from "./ui/install";
 import { onShortPage } from "./ui/steady";
@@ -216,6 +220,10 @@ export class App implements AppContext {
         return b ? [this.store.doc.names?.[id] ?? b.name ?? "Body"] : [];
       });
     setupRightColumn(this.ui, this.view, this.store, (u) => this.setUnits(u), isolatedNames);
+    // Under them, only while the variables' tags are shown: a button that puts them away again.
+    this.varsButton = this.ui.addRight("variables-off", "variable", "Variables are shown: tap to hide them", () => this.variablesOff(), () => "Vars");
+    this.varsButton.classList.add("on", "vars-off");
+    this.markVars();
     // VR only in a headset's own browser (never on a computer, headset connected or not). A viewer: the model as a real thing in your room.
     // On a phone or tablet it's AR: the model in the room through the camera.
     const handheld = isTouchDevice && !isHeadset;
@@ -282,6 +290,8 @@ export class App implements AppContext {
     );
     this.varTags = new VariableTags(this.view, {
       variables: () => this.store.doc.variables,
+      toast: (text) => this.ui.toast(text),
+      rename: (from, to) => this.renameVar(from, to),
       check: (name, expr, kind) => {
         const list = this.store.doc.variables;
         setVariables(list.map((v) => (v.name === name ? { name, expr } : v)));
@@ -291,21 +301,13 @@ export class App implements AppContext {
           setVariables(list);
         }
       },
-      setVariable: (name, expr) => {
-        const list = this.store.doc.variables;
-        const next = list.map((v) => (v.name === name ? { name, expr } : v));
-        setVariables(next);
-        const bad = next.some((v) => evaluate(v.expr) === null);
-        setVariables(list);
-        if (bad) return false;
-        if (list.find((v) => v.name === name)?.expr !== expr) this.store.commit((d) => (d.variables = next));
-        return true;
-      },
+      setVariable: (name, expr) => this.setVar(name, expr),
     });
     // ƒx buttons on number fields create named variables.
     this.ui.variableFactory = (current) => createVariable(this, current);
     this.ui.variableNames = () => this.store.doc.variables.map((v) => v.name);
     numpadVariables({ names: () => this.store.doc.variables.map((v) => v.name), create: (value) => createVariable(this, value) });
+    dimVariables((value) => createVariable(this, value));
     settings.onChange(() => this.showPins());
     // Quick buttons switched on or off (Settings): the tool in use shows its own, or takes them away, at once.
     let quick = settings.value.quickButtons;
@@ -724,9 +726,45 @@ export class App implements AppContext {
     this.view.setSectionStyle(s?.flat ? "flat" : s?.only ? "only" : "normal");
   }
 
+  /**
+   * The pinned measurements, as they are on the model now: each measured again from what it was pinned on (the
+   * project keeps what it was when pinned). They stayed at the size they were pinned at when the model was changed.
+   */
   get pins(): PinDef[] {
-    return this.store.doc.pins;
+    const src = this.store.doc.pins;
+    const c = this.pinsNow;
+    if (c && c.src === src && c.result === this.result && c.units === this.store.doc.units) return c.out;
+    // (Each from where its faces and edges were found last - through a drag, step by step - not from where they
+    // were when the project last kept them.)
+    const out = src.map((p) => {
+      const last = this.pinTrack.get(p);
+      const now = remeasured(this.view, last ? { ...p, of: last } : p);
+      if (now?.of) this.pinTrack.set(p, now.of);
+      return now ?? p;
+    });
+    this.pinsNow = { src, result: this.result, units: this.store.doc.units, out };
+    return out;
   }
+  /** Where each pin's faces and edges were found last. */
+  private pinTrack = new WeakMap<PinDef, PinOf[]>();
+  private pinKeep = 0;
+
+  /**
+   * The project keeps where its pins' faces and edges are now (a moment after the model has settled): opened again,
+   * or a step undone, they are looked for from there. Not a step of its own to undo.
+   */
+  private keepPinTrack(): void {
+    window.clearTimeout(this.pinKeep);
+    this.pinKeep = window.setTimeout(() => {
+      if (this.kernel.busy || this.tool !== this.selectTool) return;
+      const live = this.pins;
+      const kept = this.store.doc.pins;
+      if (live.length !== kept.length || !live.some((p, i) => p.of && JSON.stringify(p.of) !== JSON.stringify(kept[i].of))) return;
+      this.store.adopt((d) => (d.pins = d.pins.map((p, i) => (live[i]?.of ? { ...p, of: live[i].of } : p))));
+    }, 800);
+  }
+  private pinsNow: { src: PinDef[]; result: RegenResult | null; units: Units; out: PinDef[] } | null = null;
+  private pinsShown = "";
 
   setPins(p: PinDef[]): void {
     this.store.commit((d) => (d.pins = p));
@@ -741,7 +779,47 @@ export class App implements AppContext {
     this.ui.toast(`Pinned ${pin.text}`);
   }
 
+  /** The pinned measurement whose label is at that place on the page (null: none). */
+  pinAt(clientX: number, clientY: number): number | null {
+    return this.pinLayer.hit(clientX, clientY);
+  }
+
+  /** Give a variable another name, everywhere it is used. What is wrong with the name, or null: done. */
+  renameVar(from: string, to: string): string | null {
+    // (Tried on a copy: the name is taken everywhere it is used, or not at all.)
+    const trial = structuredClone(this.store.doc);
+    const problem = nameProblem(trial, from, to);
+    if (problem) return problem;
+    renameVariable(trial, from, to);
+    this.store.commit((d) => {
+      d.variables = trial.variables;
+      d.features = trial.features;
+    });
+    return null;
+  }
+
+  /** Set a variable's formula; false when it isn't a valid value (nothing changes). */
+  setVar(name: string, expr: string): boolean {
+    const list = this.store.doc.variables;
+    const next = list.map((v) => (v.name === name ? { name, expr } : v));
+    setVariables(next);
+    const bad = next.some((v) => evaluate(v.expr) === null);
+    setVariables(list);
+    if (bad) return false;
+    if (list.find((v) => v.name === name)?.expr !== expr) this.store.commit((d) => (d.variables = next));
+    return true;
+  }
+
+  /** A pinned measurement pointed at in Measure's list (null: none): shown lit on the model. */
+  lightPin(i: number | null): void {
+    this.pinLayer.light(i);
+  }
+
   private showPins(): void {
+    // (Only when they changed: this runs with every model made, a drag's previews too.)
+    const key = JSON.stringify([this.pins, settings.value.showPinned]);
+    if (key === this.pinsShown) return;
+    this.pinsShown = key;
     this.pinLayer.set(this.pins, settings.value.showPinned);
   }
 
@@ -976,9 +1054,16 @@ export class App implements AppContext {
   }
 
   /** The Variables button: on (tags and their card), or off. */
+  private varsButton: HTMLElement | null = null;
+  /** The right column's Variables button is there only while they are shown. */
+  private markVars(): void {
+    if (this.varsButton) this.varsButton.style.display = this.varsOn ? "" : "none";
+  }
+
   private toggleVariables(): void {
     if (this.varsOn) return this.variablesOff();
     this.varsOn = true;
+    this.markVars();
     this.showVariableTags();
     this.varTags.setVisible(true);
     this.setTool(new VariablesTool(this));
@@ -987,6 +1072,7 @@ export class App implements AppContext {
   /** The tags on or off, the card staying (its On switch). */
   showVariables(on: boolean): void {
     this.varsOn = on;
+    this.markVars();
     if (on) this.showVariableTags();
     this.varTags.setVisible(on);
     this.refreshTools();
@@ -994,6 +1080,7 @@ export class App implements AppContext {
 
   variablesOff(): void {
     this.varsOn = false;
+    this.markVars();
     this.varTags.setVisible(false);
     if (this.tool instanceof VariablesTool) this.setTool(null);
     this.refreshTools();
@@ -1138,6 +1225,8 @@ export class App implements AppContext {
     }
     this.known = now;
     this.view.setBodies(r.bodies);
+    this.showPins();
+    if (features === this.store.doc.features && this.store.doc.pins.length) this.keepPinTrack();
     this.applyVisibility();
     this.refreshConstruction(features);
     this.refreshSketches(features);
@@ -1516,7 +1605,8 @@ export class App implements AppContext {
       case "faceFreeform":
         return this.setTool(faceFreeformTool(this, null, f, { inPlace: true }));
       case "moveFace": {
-        const target = f.face ? { face: f.face, plane: { origin: f.face.center, normal: f.face.normal, xDir: xDirFor(f.face.normal) } } : f.edge ? { edge: f.edge } : f.vertex ? { vertex: f.vertex } : null;
+        const group = f.faces?.length ? { faces: f.faces, axis: f.axis ?? ([0, 0, 1] as Vec3), center: groupCentre(f.faces) } : null;
+        const target = group ?? (f.face ? { face: f.face, plane: { origin: f.face.center, normal: f.face.normal, xDir: xDirFor(f.face.normal) } } : f.edge ? { edge: f.edge } : f.vertex ? { vertex: f.vertex } : null);
         if (target) return this.setTool(new MoveFaceOp(this, target, f));
         break;
       }
@@ -1884,6 +1974,13 @@ export class App implements AppContext {
     }
     const target = e.target as HTMLElement;
     if (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable) return;
+    // Shortcuts set by hand (Settings > Controls > Custom) come first: one runs its command, the start of a longer
+    // one waits for the rest, and the app's own key of a command that was given another does nothing.
+    const stroke = this.input.dragging ? null : strokeOf(e);
+    if (stroke && this.keyRunner.press(stroke)) {
+      e.preventDefault();
+      return;
+    }
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
     if (mod && k === "z") {
@@ -1933,8 +2030,11 @@ export class App implements AppContext {
     }
     if (this.tool !== this.selectTool) return;
     // The booleans: Ctrl+U / B / I.
+    // (A key that several commands share - E is Extrude's and Offset Face's - is still the others' when one of them
+    // has been given a shortcut of its own: only that one is left out.)
+    const kept = (labels: string[]) => labels.filter((l) => !this.reboundTool(l));
     if (mod && !e.shiftKey && (k === "u" || k === "b" || k === "i")) {
-      if (this.runCommand([{ u: "Union", b: "Subtract", i: "Intersect" }[k]])) e.preventDefault();
+      if (this.runCommand(kept([{ u: "Union", b: "Subtract", i: "Intersect" }[k]]))) e.preventDefault();
       return;
     }
     const none = !this.selection.length;
@@ -1955,8 +2055,8 @@ export class App implements AppContext {
     for (const id of actionsOn(combo)) {
       if (id === "fit" && none) return void (e.preventDefault(), this.fit());
       if (id === "sketch") return void (e.preventDefault(), this.setTool(new SketchTool(this)));
-      if (draw[id] && none) return void (e.preventDefault(), this.setTool(new SketchTool(this, { kind: draw[id] })));
-      if (tools[id] && this.runCommand(tools[id])) return void e.preventDefault();
+      if (draw[id] && none && !this.reboundTool("Sketch")) return void (e.preventDefault(), this.setTool(new SketchTool(this, { kind: draw[id] })));
+      if (tools[id] && this.runCommand(kept(tools[id]))) return void e.preventDefault();
     }
   }
 
@@ -1997,8 +2097,70 @@ export class App implements AppContext {
     return false;
   }
 
+  /** Has this tool of the menus been given a shortcut of its own (or none)? Its own key is then not its any more. */
+  private reboundTool(label: string): boolean {
+    return Object.keys(customKeys.all).some((id) => id.startsWith("tool:") && (id === `tool:${label}` || id.endsWith(` › ${label}`)));
+  }
+
   /** Where the pointer was last over the view (Space zooms to the face there). */
   private pointerAt: [number, number] | null = null;
+
+  private keyRunner = new KeyRunner(
+    () => this.keyCommands(),
+    () => (this.tool instanceof SketchTool ? "sketch" : this.tool === this.selectTool ? "model" : "other"),
+  );
+
+  /**
+   * Every command a shortcut can be given to (Settings > Controls > Custom), with the shortcut the app gives it:
+   * the app's own (undo, save, search...), every tool of the menus, and a sketch's tools.
+   */
+  keyCommands(): KeyCommand[] {
+    const out: KeyCommand[] = [];
+    const app = (id: string, label: string, def: string | undefined, run: () => unknown) => out.push({ id: `app:${id}`, label, group: "General", def, run: () => (run(), true) });
+    app("undo", "Undo", "Ctrl+Z", () => this.undo());
+    app("redo", "Redo", "Ctrl+Shift+Z", () => this.redo());
+    app("save", "Save project", "Ctrl+S", () => this.save());
+    app("search", "Search commands", "Ctrl+F", () => this.searchCommands());
+    app("all", "Select all", "Ctrl+A", () => this.tool.selectAll?.());
+    app("through", "Select Through", "Ctrl+Shift+S", () => this.view.setSelectThrough(!this.view.selectThrough));
+    app("fit", "Fit the view", "F", () => this.fit());
+    app("list", "Keyboard shortcuts (the list)", "?", () => showShortcuts());
+    app("custom", "Custom shortcuts (this window)", undefined, () => showKeys());
+    ["Default view", "Front view", "Back view", "Top view", "Bottom view", "Right view", "Left view"].forEach((label, i) => app(`view${i + 1}`, label, `Ctrl+${i + 1}`, () => this.viewByNumber(i + 1)));
+    // The tools of the menus, each once, by where it is. (The letters the app gives some of them.)
+    const DEF: Record<string, string> = { Sketch: "S", Extrude: "E", "Offset Face": "E", Fillet: "F", Shell: "H", "Move/Rotate": "M", Translate: "N", Scale: "S", Revolve: "V", Sweep: "W", "Offset Edge": "O", Union: "Ctrl+U", Subtract: "Ctrl+B", Intersect: "Ctrl+I" };
+    const seen = new Set<string>();
+    for (const x of flatten(this.mainTools())) {
+      if (!x.item.run || seen.has(x.path)) continue;
+      seen.add(x.path);
+      const top = x.path.split(" › ")[0];
+      out.push({ id: `tool:${x.path}`, label: x.label, where: x.path, group: top === x.label ? "Tools" : top, def: DEF[x.label] ?? (x.item.shortcut && x.item.shortcut.length <= 2 ? x.item.shortcut.toUpperCase() : undefined), run: () => this.tool === this.selectTool && this.runCommand([x.label]) });
+    }
+    // A sketch's tools: in a sketch, as its buttons run them; from the model, those that draw begin a sketch.
+    const SKETCH: [string, string?, ("line" | "arc" | "circle" | "rect" | "polygon" | "spline" | "offset" | "trim")?][] = [
+      ["Select", "V"], ["Line", "L", "line"], ["Arc", "A", "arc"], ["Spline", "I", "spline"], ["Rectangle", "R", "rect"], ["Circle", "C", "circle"], ["Ellipse"], ["Polygon", "G", "polygon"], ["Text"], ["Project", "P"], ["Offset Edge", "O", "offset"], ["Fill Pattern"],
+      ["Fillet"], ["Chamfer"], ["Mirror"], ["Trim", "T", "trim"], ["Align"], ["Extend", "E"], ["Split"], ["Move/Rotate", "M"], ["Rotate About"], ["Scale", "S"], ["Pattern"], ["Construction"],
+    ];
+    for (const [label, def, kind] of SKETCH)
+      out.push({
+        id: `sketch:${label}`,
+        label,
+        group: "Sketch",
+        def,
+        anywhere: !!kind,
+        run: () => {
+          if (this.tool instanceof SketchTool) {
+            const hit = flatten(this.ui.offered()).find((a) => a.label.trim().toLowerCase() === label.toLowerCase() && a.item.run && !a.item.disabled);
+            hit?.item.run!();
+            return !!hit;
+          }
+          if (!kind || this.tool !== this.selectTool || this.selection.length) return false;
+          this.setTool(new SketchTool(this, { kind }));
+          return true;
+        },
+      });
+    return out;
+  }
 
   /** The picked sketch curves and edges, as paths (one per sketch, one per body): what Fill starts with. */
   private pickedCurves(): PathRef[] {
@@ -2129,6 +2291,11 @@ export class App implements AppContext {
     // Help and Tutorial: placeholders for now.
     // A newer build out? More pulses and its Update item says NEW.
     this.updates = new Updates(() => this.store.flush());
+    // Shortcuts set by hand: the window that sets them reads the commands from here, and the buttons that show
+    // a key beside their name are drawn again when one changes.
+    setKeySource(() => this.keyCommands());
+    this.ui.menuTools = () => [...this.ui.offered(), ...this.mainTools()];
+    customKeys.onChange(() => this.ui.setBottom(this.bottomTools()));
     moreItem("m-update", () => void this.confirmReset());
     // Phones and tablets: an offer to add the app to the home screen (More → Install app too).
     const install = new Install((t) => this.ui.toast(t));
@@ -2288,6 +2455,24 @@ export class App implements AppContext {
         menu.hidden = true;
         fn();
       });
+    // Export and Export sketch: each a group. Tapped, the menu shows that group alone - its name at the top as the
+    // way back, its kinds under it (a page of its own, as Settings' are: no long list to scroll on a phone). The
+    // menu opened again starts at its first page.
+    const groups = ["m-export", "m-exportsk"];
+    const fold = (id: string, open: boolean) => {
+      const head = document.getElementById(id)!;
+      (document.getElementById(`${id}-list`) as HTMLElement).hidden = !open;
+      head.classList.toggle("group-open", open);
+      head.setAttribute("aria-expanded", String(open));
+      head.title = open ? "Back to the File menu" : "";
+      menu.classList.toggle("in-group", groups.some((g) => document.getElementById(g)!.classList.contains("group-open")));
+    };
+    for (const id of groups)
+      on(id, () => {
+        const open = !!(document.getElementById(`${id}-list`) as HTMLElement).hidden;
+        for (const g of groups) fold(g, g === id && open);
+      });
+    on("file-btn", () => groups.forEach((g) => fold(g, false)));
     item("m-new", () => void this.newProject());
     item("m-open", () => void this.showProjects());
     item("m-save", () => this.save());
@@ -2460,13 +2645,37 @@ export class App implements AppContext {
 
   /** More → Update: asked first (it reloads the app), with the option to save a copy. */
   private async confirmReset(): Promise<void> {
+    // What the update brings, asked of the site first (a moment's wait at most): this page only knows the list it
+    // was built with.
+    const coming = await comingUpdate();
+    const news = coming?.days.length ? el("div", "update-news") : undefined;
+    if (news && coming) {
+      // (Laid out as What's new is: the day, then what is new and what was put right on it.)
+      for (const u of coming.days) {
+        news.append(el("h3", "", day(u.date)));
+        for (const [title, lines] of [["New", u.added], ["Fixed", u.fixed]] as const) {
+          if (!lines?.length) continue;
+          news.append(el("div", "whats-new-kind", title));
+          const ul = el("ul", "");
+          for (const line of lines) ul.append(el("li", "", line));
+          news.append(ul);
+        }
+      }
+    }
+    const keeps = "Your project stays on this device.";
     const choice = await this.ui.ask(
-      "Update?",
-      "The app reloads with its newest version. Your project stays on this device - you can also save a copy to a file first.",
+      news && coming ? `Update to version ${coming.version}?` : "Update?",
+      news
+        ? `This update brings what is listed below. The app reloads with it. ${keeps}`
+        : coming
+          ? `You already have the newest version (${coming.version}): there is nothing new to bring in. Updating only loads the app's files afresh. ${keeps}`
+          : `The app reloads with its newest version. ${keeps}`,
+      // (The plain yes last, and the one Enter takes: a copy saved first is the extra.)
       [
-        { id: "reset", label: "Yes, update" },
-        { id: "save", label: "Save a copy & update", primary: true },
+        { id: "save", label: "Save a copy & update" },
+        { id: "reset", label: "Yes, update", primary: true },
       ],
+      news,
     );
     if (!choice) return;
     if (choice === "save") {
@@ -2757,7 +2966,7 @@ export class App implements AppContext {
     const id = this.tool.activeSketch ?? fromSel;
     const sk = id ? this.store.find<SketchFeature>(id) : undefined;
     if (!sk || sk.type !== "sketch") {
-      this.ui.toast(`Select a sketch first: open Items, tap the sketch, then File → Export ${as.toUpperCase()}.`);
+      this.ui.toast(`Select a sketch first: open Items, tap the sketch, then File → Export sketch → ${as.toUpperCase()}.`);
       if (!document.getElementById("items")?.classList.contains("open")) this.items.toggle(true);
       return;
     }
@@ -2781,6 +2990,22 @@ export class App implements AppContext {
   }
 
   /** The bodies as a USDZ file (io/usdz.ts, fetched when first asked for); null: nothing to show. */
+  /**
+   * What an exported file is called (without its ending), from the bodies in it (none named: all of them). One body:
+   * its own name - by itself in a project that has no name yet, after the project's name otherwise (left out where
+   * it is the project's only body and was never named). Several: the project's name. Every export was the project's
+   * name alone: a body picked and exported for printing came out "Untitled" each time.
+   */
+  private exportName(ids: string[] = []): string {
+    return exportName(this.store.doc.name, (this.result?.bodies ?? []).map((b) => ({ id: b.id, name: b.name })), this.store.doc.names ?? {}, ids);
+  }
+
+  /** The bodies an export of the meshes takes: those picked or isolated, else those in view. */
+  private exportIds(): string[] {
+    const ids = chosenBodies(this);
+    return (this.result?.bodies ?? []).filter((b) => (ids.length ? ids.includes(b.id) : !this.view.isHidden(b.id))).map((b) => b.id);
+  }
+
   private async usdzFile(): Promise<Blob | null> {
     const ids = chosenBodies(this);
     const bodies = (this.result?.bodies ?? []).filter((b) => (ids.length ? ids.includes(b.id) : !this.view.isHidden(b.id)));
@@ -2796,7 +3021,7 @@ export class App implements AppContext {
       this.ui.setStatus("Exporting USDZ…");
       const blob = await this.usdzFile();
       if (!blob) return this.ui.toast("Nothing to export");
-      await this.deliver(blob, `${this.store.doc.name}.usdz`, how);
+      await this.deliver(blob, `${this.exportName(this.exportIds())}.usdz`, how);
     } catch (err) {
       this.ui.toast(`Export failed: ${(err as Error).message}`, "error");
     } finally {
@@ -2817,7 +3042,7 @@ export class App implements AppContext {
       const a = document.createElement("a");
       a.rel = "ar";
       a.href = url;
-      a.download = `${this.store.doc.name}.usdz`;
+      a.download = `${this.exportName(this.exportIds())}.usdz`;
       // (The viewer opens only for a link that holds a picture.)
       a.append(document.createElement("img"));
       a.click();
@@ -2837,7 +3062,7 @@ export class App implements AppContext {
     try {
       this.ui.setStatus("Exporting GLB…");
       const out = glb(await this.fineMeshes(bodies.map((b) => b.id)), this.store.doc.name);
-      await this.deliver(new Blob([out as BlobPart], { type: "model/gltf-binary" }), `${this.store.doc.name}.glb`, how);
+      await this.deliver(new Blob([out as BlobPart], { type: "model/gltf-binary" }), `${this.exportName(bodies.map((b) => b.id))}.glb`, how);
     } catch (err) {
       this.ui.toast(`Export failed: ${(err as Error).message}`, "error");
     } finally {
@@ -2900,7 +3125,7 @@ export class App implements AppContext {
         this.store.doc.name,
         step,
       );
-      await this.deliver(blob, `${this.store.doc.name}.3mf`, how);
+      await this.deliver(blob, `${this.exportName(bodies.map((b) => b.id))}.3mf`, how);
     } catch (err) {
       this.ui.toast(`Export failed: ${(err as Error).message}`, "error");
     } finally {
@@ -2915,7 +3140,7 @@ export class App implements AppContext {
     try {
       this.ui.setStatus(`Exporting ${bodies.length ? `${bodies.length} bod${bodies.length > 1 ? "ies" : "y"} as ` : ""}${format.toUpperCase()}…`);
       const blob = await this.kernel.export(this.store.doc.features, format, bodies.length ? bodies : undefined, this.store.doc.colors);
-      await this.deliver(blob, `${this.store.doc.name}.${format === "step" ? "step" : "stl"}`, how);
+      await this.deliver(blob, `${this.exportName(bodies)}.${format === "step" ? "step" : "stl"}`, how);
     } catch (err) {
       this.ui.toast(`Export failed: ${(err as Error).message}`, "error");
     } finally {

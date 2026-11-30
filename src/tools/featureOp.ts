@@ -551,6 +551,48 @@ export abstract class FeatureOp<F extends Feature> implements Tool {
     f.exprs = Object.keys(exprs).length ? exprs : undefined;
   }
 
+  /**
+   * A move typed in a value box (`way` times the value, from `t0`): typed with a variable, the parts of the point at
+   * `path` that it moves follow the formula from now on ("t0 + value along the way"); a plain number, they are numbers.
+   */
+  protected typedMove(path: string, t0: Vec3, way: Vec3, text: string | undefined): void {
+    const f = this.feature as Feature;
+    const exprs = { ...(f.exprs ?? {}) };
+    const e = text?.trim() ?? "";
+    const linked = isExpression(e);
+    const num = (x: number) => String(Math.round(x * 1e6) / 1e6);
+    const v = /^[a-z_][a-z0-9_]*$/i.test(e) ? e : `(${e})`;
+    for (let i = 0; i < 3; i++) {
+      if (Math.abs(way[i]) < 1e-9) continue;
+      const k = `${path}.${i}`;
+      if (!linked) {
+        delete exprs[k];
+        continue;
+      }
+      const u = way[i];
+      const part = Math.abs(u - 1) < 1e-9 ? v : Math.abs(u + 1) < 1e-9 ? `-${v}` : `${v} * ${num(u)}`;
+      exprs[k] = Math.abs(t0[i]) < 1e-9 ? part : `${num(t0[i])}mm + ${part}`;
+    }
+    f.exprs = Object.keys(exprs).length ? exprs : undefined;
+  }
+
+  /** A turn typed in a value box (`a0` plus the value): with a variable it follows it, else it is a number. */
+  protected typedTurn(path: string, a0: number, text: string | undefined): void {
+    const e = text?.trim() ?? "";
+    const v = /^[a-z_][a-z0-9_]*$/i.test(e) ? e : `(${e})`;
+    this.typedInto(path, e, () => (Math.abs(a0) < 1e-9 ? e : `${Math.round(a0 * 1e6) / 1e6} + ${v}`));
+  }
+
+  /** Dragged: what the drag changed of a move is a number again (a formula left on it would put it back). */
+  protected unlinkMoved(path: string, t0: Vec3, t: Vec3, anglePath: string, a0: number, a: number | undefined): void {
+    const f = this.feature as Feature;
+    if (!f.exprs) return;
+    const exprs = { ...f.exprs };
+    for (let i = 0; i < 3; i++) if (Math.abs(t[i] - t0[i]) > 1e-9) delete exprs[`${path}.${i}`];
+    if (a !== undefined && Math.abs(a - a0) > 1e-9) delete exprs[anglePath];
+    f.exprs = Object.keys(exprs).length ? exprs : undefined;
+  }
+
   protected typedInto(path: string, text: string, wrap: (t: string) => string = (t) => t): void {
     const f = this.feature as Feature;
     const exprs = { ...(f.exprs ?? {}) };
@@ -566,7 +608,11 @@ export abstract class FeatureOp<F extends Feature> implements Tool {
     return list;
   }
 
+  /** Done has put the step in (it does so once: called again - a variable's window answered after the tool had closed - it does nothing). */
+  private finished = false;
+
   protected done(): void {
+    if (this.finished) return;
     if (!this.ready()) {
       const missing = this.slots.find((s) => !s.filled());
       // Nothing left to pick means nothing changed: just close the tool.
@@ -574,6 +620,7 @@ export abstract class FeatureOp<F extends Feature> implements Tool {
       this.app.ui.toast("Finish picking first: " + missing.label);
       return;
     }
+    this.finished = true;
     if (this.existing) this.app.store.update(this.feature.id, this.feature);
     else {
       // A new solid from sketches: the sketches step out of the way (the eye in Items brings them back).
@@ -583,7 +630,10 @@ export abstract class FeatureOp<F extends Feature> implements Tool {
       // one drawn with several parts stays in view until the last is made.
       const used = sketchesUsed(f).filter((id) => f.type === "extrude" || allRegionsUsed(this.app, id, [...this.app.store.doc.features, f]));
       this.app.store.commit((d) => {
-        d.features.push(f);
+        // (There already, by its id: that step, not a second one of it.)
+        const at = d.features.findIndex((x) => x.id === f.id);
+        if (at >= 0) d.features[at] = f;
+        else d.features.push(f);
         if (used.length) d.hidden = [...new Set([...d.hidden, ...used])];
       });
     }

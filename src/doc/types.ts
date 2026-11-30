@@ -147,6 +147,11 @@ export interface SketchConstraint {
   prop?: string;
   value?: number;
   expr?: string;
+  /**
+   * dim, the angle between two lines: which of the two is measured from its b end to its a end (the angle is
+   * between the two ways out from where the lines meet, and a line may have been drawn towards that place).
+   */
+  rev?: [boolean, boolean];
   /** fix: where the point is held. pattern: the copy's offset (move), or the centre it turns round (turn). */
   at?: Vec2;
   /** fix: X / Y of `at` typed with a variable ("Ws/2 - S/2"): the point follows it. */
@@ -589,6 +594,13 @@ export interface MoveFaceFeature extends FeatureBase {
   edge?: EdgeRef;
   /** One corner moves; the flat faces meeting there turn about their far edge to follow. */
   vertex?: { body: string; at: Vec3 };
+  /**
+   * A group of faces moved as one piece: a pocket's walls and floor, a hole's wall, a boss's sides and top. Taken out
+   * of the body (as Delete would), and what they made - the material they took away or added - put back moved.
+   */
+  faces?: FaceRef[];
+  /** The group's main direction (out of the face it stands in): its gimbal's third axis, the one it turns about. */
+  axis?: Vec3;
   translate: Vec3;
   rotate?: { origin: Vec3; axis: Vec3; angle: number };
 }
@@ -949,7 +961,35 @@ export interface SavedView {
 export type Units = "mm" | "cm" | "m" | "in" | "ft";
 
 /** A measurement pinned in 3D: a label, optionally with a dimension line a→b. */
+/** A thing a pinned measurement is of: a body, or a face, an edge or a corner of one (by its number on the body). */
+export interface PinOf {
+  kind: "body" | "face" | "edge" | "vertex";
+  body: string;
+  face?: number;
+  edge?: number;
+  vertex?: number;
+  /**
+   * A face or an edge as it was when last found: where its middle is, which way it faces or runs, and how big it
+   * is. A change to the model can number a body's faces and edges anew: it is found again by these, not by its
+   * number.
+   */
+  at?: Vec3;
+  dir?: Vec3;
+  size?: number;
+}
+
 export interface PinDef {
+  /** What it measures ("Minimum distance"): said with it in the list of pinned measurements. */
+  name?: string;
+  /**
+   * What was picked when it was pinned, and which of the measurements of that name it is (0: the first). With these
+   * it is measured again whenever the model changes: `text`, `at`, `a` and `b` are then what it was when pinned,
+   * shown only while what it measured cannot be found.
+   */
+  of?: PinOf[];
+  nth?: number;
+  /** A line through these points drawn with it, where a straight one from `a` to `b` will not do: an angle's arc. */
+  path?: Vec3[];
   text: string;
   at: Vec3;
   a?: Vec3;

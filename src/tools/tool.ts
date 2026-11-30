@@ -75,6 +75,10 @@ export interface AppContext {
   /** A sketch's curves plus the outline of the face it sits on (what regions are made of). */
   sketchCurves(id: string): SketchEntity[];
   mainTools(): ToolItem[];
+  /** Give a variable another name, everywhere it is used. What is wrong with the name, or null: done. */
+  renameVar(from: string, to: string): string | null;
+  /** Set a variable's formula; false when it isn't a valid value (nothing changes). */
+  setVar(name: string, expr: string): boolean;
   /** The first model on its way: a shape drawn, nothing solid yet - Extrude is the next step (it pulses). */
   firstShape(): boolean;
   bottomTools(): ToolItem[];
@@ -324,18 +328,18 @@ export function bodiesOf(sel: Sel[]): string[] {
  * Cancel, a selection's tools), then the view's: Zoom to Fit and the
  * on/off view switches. (x, y): the pointer, in the canvas's pixels.
  */
-export function viewMenu(app: AppContext, x: number, y: number, head: (MenuRow | "-")[]): void {
+export function viewMenu(app: AppContext, x: number, y: number, head: (MenuRow | "-")[], search = false): void {
   const r = app.view.canvas.getBoundingClientRect();
   const s = settings.value;
   const flip = (k: "showGrid" | "showAxes" | "showEdges" | "showHiddenEdges", label: string): MenuRow => ({ label, checked: s[k], run: () => settings.set(k, !settings.value[k]) });
-  app.ui.menu(r.left + x, r.top + y, [
-    ...head,
-    ...(head.length ? (["-"] as const) : []),
+  const view: MenuRow[] = [
     { label: "Zoom to Fit", shortcut: "F", run: () => app.view.fitAll() },
     { label: "Select Through", shortcut: "Ctrl+Shift+S", checked: app.view.selectThrough, run: () => app.view.setSelectThrough(!app.view.selectThrough) },
     flip("showGrid", "Show Grid"),
     flip("showAxes", "Show World Axes"),
     flip("showEdges", "Show Edges"),
     flip("showHiddenEdges", "Show Hidden Edges"),
-  ]);
+  ];
+  // (Under a pick's tools the view's switches are one more group, folded away: the list was long enough.)
+  app.ui.menu(r.left + x, r.top + y, [...head, ...(head.length ? (["-", { label: "View", kids: view, run: () => {} }] as const) : view)], search);
 }

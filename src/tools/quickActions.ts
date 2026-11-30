@@ -34,8 +34,7 @@ export const QUICK = {
   axis: ["delete"],
   image: ["scale", "delete"],
   // In a sketch: its picked curves and points (the sketch tool's own buttons).
-  // (Constraints between them: its button opens the ones that fit what is picked; Move opens Move / Copy.)
-  curve: ["construction", "constraints", "move", "delete"],
+  curve: ["construction", "constraints", "move", "variable", "delete"],
   point: ["delete"],
 } satisfies Record<string, string[]>;
 

@@ -1,6 +1,7 @@
 import type { PickOptions } from "../view/viewport";
 import { filterHit, filterOptions, wholeBodyFor } from "./selFilter";
 import { choicesAt, showChoices } from "./selectOther";
+import { shownKey } from "../ui/keymap";
 import { AssemblyTool } from "../assembly/assemblyTool";
 import { QuickActions, type QuickKind, type QuickPlace } from "./quickActions";
 import { circleAxis } from "./slots";
@@ -15,6 +16,7 @@ import { editedStep } from "../doc/freeformEdits";
 import { arrangement } from "../sketch/regions";
 import { projectPolyline, uid } from "../sketch/edit";
 import type { MenuRow, ToolItem } from "../ui/ui";
+import { ALIAS, GROUP_OF } from "../ui/toolGroups";
 import type { ToolPointer } from "../view/input";
 import { add, cross, dot, len, norm, originOnPlane, planeY, scale, sub } from "../geom";
 import { evaluate, fmtLen } from "../units";
@@ -491,22 +493,49 @@ export class SelectTool implements Tool {
     }
     const rows: (MenuRow | "-")[] = [];
     if (this.app.selection.length) {
-      for (const it of this.actions()) {
-        if (it.id.startsWith("---")) {
-          if (rows.length && rows[rows.length - 1] !== "-") rows.push("-");
-          continue;
+      // Its tools by group, as the line at the bottom has them (Create, Modify, Transform...): each group folded
+      // away under its name, opened by a tap - every tool in one list ran off the screen for a face.
+      const main = this.app.mainTools();
+      const where = new Map<string, string>();
+      const walk = (its: ToolItem[], g: string) => {
+        for (const it of its) {
+          if (!where.has(it.id)) where.set(it.id, g);
+          walk(it.children ?? [], g);
         }
+      };
+      for (const g of main) walk([g], g.id);
+      const groups = new Map<string, MenuRow[]>();
+      for (const it of this.actions()) {
+        if (it.id.startsWith("---")) continue;
         // A tool with variants (Fillet with variables): its first one.
         const run = it.run ?? it.children?.find((c) => c.run && !c.disabled)?.run;
         if (!run) continue;
-        rows.push({ label: it.label, shortcut: it.shortcut, disabled: it.disabled, run: () => run() });
+        const row: MenuRow = { label: it.label, shortcut: it.shortcut, disabled: it.disabled, run: () => run() };
+        // (Deselect All stays in plain sight, first.)
+        if (it.id === "deselect") {
+          rows.push(row);
+          continue;
+        }
+        let g = GROUP_OF[it.id] ?? where.get(ALIAS[it.id] ?? it.id) ?? "more";
+        if (g === "own") g = "more";
+        groups.set(g, [...(groups.get(g) ?? []), row]);
       }
-      if (rows[rows.length - 1] === "-") rows.pop();
+      const named = new Map(main.map((g) => [g.id, g.label]));
+      for (const id of [...main.map((g) => g.id).filter((id) => id !== "more"), "more"]) {
+        const list = groups.get(id);
+        if (!list?.length) continue;
+        // (A group of one is that tool itself.)
+        if (list.length === 1) rows.push(list[0]);
+        else rows.push({ label: named.get(id) ?? "More", kids: list, run: () => {} });
+        groups.delete(id);
+      }
+      for (const list of groups.values()) rows.push(...list);
       // Where it is in the Items list.
       const ids = this.pickedIds();
       if (ids.length) rows.push("-", { label: "Reveal in Items", run: () => this.app.revealInItems(ids) });
     }
-    viewMenu(this.app, p.x, p.y, rows);
+    // (The menu starts with a search for any tool - with something picked, its own tools are found first.)
+    viewMenu(this.app, p.x, p.y, rows, true);
   }
 
   key(e: KeyboardEvent): boolean {
@@ -548,7 +577,8 @@ export class SelectTool implements Tool {
     }
     if (e.ctrlKey || e.metaKey) return false;
     const want = k === "delete" || k === "backspace" ? "DEL" : k.toUpperCase();
-    const action = flatten(this.actions()).find((a) => a.shortcut?.toUpperCase() === want && !a.disabled && a.run);
+    // (Its key as it is now: a tool given a shortcut of its own in Settings is not run by its old letter.)
+    const action = flatten(this.actions()).find((a) => shownKey(a.label, a.shortcut, false)?.toUpperCase() === want && !a.disabled && a.run);
     if (action) {
       action.run!();
       return true;
@@ -886,6 +916,12 @@ export class SelectTool implements Tool {
     })();
     // A round face: its axis (from its mesh).
     const axis = info?.round && one ? roundAxis(app, s.body, s.face) : null;
+    // Faces to move as one piece: several of one body, or one round face (a hole's wall, a pin).
+    const group = (() => {
+      const fs = sel.filter((x): x is Extract<Sel, { kind: "face" }> => x.kind === "face");
+      if (fs.length !== sel.length || fs.some((x) => x.body !== s.body) || (one && (flat || !wallDir(app, s.body, s.face)))) return null;
+      return faceGroup(app, fs);
+    })();
     // A face a Freeform Face step made: that step opens again to reshape it.
     const shaped = info?.step ? app.store.find(info.step) : undefined;
     const editFree: ToolItem[] = shaped?.type === "faceFreeform" && one ? [{ id: "editFreeform", label: "Edit Freeform", icon: "editFreeform", active: true, beta: true, run: () => {
@@ -900,8 +936,11 @@ export class SelectTool implements Tool {
     return [
       ...editFree,
       { id: "sketch", label: "Sketch", icon: "sketch", shortcut: "S", ...needFlat, run: () => this.sketchOnFace() },
-      // Moves just this face; the rest of the body stretches to follow.
-      { id: "move", label: "Move/Rotate Face", icon: "moveFace", shortcut: "M", ...needFlat, run: () => ref && info?.plane && app.setTool(new MoveFaceOp(app, { face: ref, plane: info.plane })) },
+      // One flat face: moves just it; the rest of the body stretches to follow. Several faces of one body (a pocket's
+      // walls and floor, a boss's sides and top), or a hole's round wall: moved as one piece, the old place closed up.
+      group
+        ? { id: "move", label: "Move/Rotate Faces", icon: "moveFace", shortcut: "M", run: () => app.setTool(new MoveFaceOp(app, group)) }
+        : { id: "move", label: "Move/Rotate Face", icon: "moveFace", shortcut: "M", ...needFlat, run: () => ref && info?.plane && app.setTool(new MoveFaceOp(app, { face: ref, plane: info.plane })) },
       // Scales just this face, within its plane; the sides tilt to follow.
       { id: "scale", label: "Scale Face", icon: "scale", ...needFlat, run: () => ref && info?.plane && app.setTool(new ScaleFaceOp(app, ref, info.plane)) },
       { id: "hole", label: "Hole", icon: "hole", ...needFlat, run: () => app.startHole() },
@@ -947,8 +986,8 @@ export class SelectTool implements Tool {
       { id: "replace", label: "Replace Face", icon: "replaceFace", ...needFlat, run: () => ref && app.setTool(new ReplaceFaceOp(app, ref)) },
       { id: "projs", label: "Project as Sketch", icon: "project", ...needFlat, run: () => this.projectFace("select") },
       // The neighbours extend to close the gap (fillets, chamfers, holes).
-      { id: "delete", label: "Delete Face", icon: "trash", shortcut: "Del", run: () => this.deleteGeom(s.body, { faces: faceRefs.filter((f) => f.body === s.body) }) },
-    ].filter((t) => flat || !flatOnly.has(t.id)) as ToolItem[];
+      { id: "delete", label: one ? "Delete Face" : "Delete Faces", icon: "trash", shortcut: "Del", run: () => this.deleteGeom(s.body, { faces: faceRefs.filter((f) => f.body === s.body) }) },
+    ].filter((t) => flat || !flatOnly.has(t.id) || (t.id === "move" && group)) as ToolItem[];
   }
 
   private edgeActions(): ToolItem[] {
@@ -1669,6 +1708,100 @@ function withGroups(items: ToolItem[]): ToolItem[] {
 }
 
 /** A round face's axis, from its mesh: square to every normal on it, its radius in from its surface (out of a hole). */
+/**
+ * Faces of one body to move as one piece, and the way it stands: the direction most of them run along (a pocket's or
+ * a boss's walls run along it, its floor or top faces it; a hole's wall runs round it) - its gimbal's main axis.
+ */
+export function faceGroup(app: AppContext, fs: Extract<Sel, { kind: "face" }>[]): { faces: FaceRef[]; center: Vec3; axis: Vec3 } | null {
+  const b = app.view.body(fs[0]?.body ?? "");
+  const faces = fs.flatMap((x) => faceRefOf(app, x) ?? []);
+  if (!b || faces.length !== fs.length) return null;
+  const dirs = fs.flatMap((x): { d: Vec3; flat: boolean }[] => {
+    const info = b.faces[x.face];
+    if (info?.plane) return [{ d: norm(info.plane.normal), flat: true }];
+    const d = wallDir(app, x.body, x.face);
+    return d ? [{ d, flat: false }] : [];
+  });
+  // The faces' areas added up as arrows (each triangle of their mesh, out of the body): a pocket's, a boss's or a
+  // blind hole's faces leave open only the mouth where it stands in its face, so they add up to an arrow square to
+  // that face, out of it - drafted, tilted or curved walls too. Square to X, Y or Z: that way exactly.
+  const sum: Vec3 = [0, 0, 0];
+  let area = 0;
+  for (const x of fs) {
+    const g = b.faceGroups.find((q) => q.face === x.face);
+    if (!g) continue;
+    const P = b.positions;
+    const N = b.normals;
+    const I = b.indices;
+    const at = (i: number): Vec3 => [P[3 * i], P[3 * i + 1], P[3 * i + 2]];
+    for (let k = g.start; k + 2 < g.start + g.count; k += 3) {
+      const p0 = at(I[k]);
+      let c = scale(cross(sub(at(I[k + 1]), p0), sub(at(I[k + 2]), p0)), 0.5);
+      const n: Vec3 = [N[3 * I[k]], N[3 * I[k] + 1], N[3 * I[k] + 2]];
+      if (dot(c, n) < 0) c = scale(c, -1);
+      for (let j = 0; j < 3; j++) sum[j] += c[j];
+      area += len(c);
+    }
+  }
+  if (area > 0 && len(sum) > area * 0.02) {
+    const d = norm(sum);
+    const w = d.findIndex((v) => Math.abs(v) > 1 - 1e-4);
+    const axis: Vec3 = w >= 0 ? ([0, 1, 2].map((j) => (j === w ? Math.sign(d[w]) : 0)) as Vec3) : d;
+    return { faces, center: groupCentre(faces), axis };
+  }
+  // (Nothing left open but its ends - a hole through: the way its walls run.)
+  // Each way: how many faces run along it (flat faces square to it, round ones round it), then how many face it.
+  let best: Vec3 = [0, 0, 1];
+  let most = -1;
+  // (A flat face's way first: out of the floor or the top, where a curved wall's could point either way along it.)
+  for (const { d } of [...dirs.filter((o) => o.flat), ...dirs.filter((o) => !o.flat)]) {
+    const along = dirs.filter((o) => (o.flat ? Math.abs(dot(o.d, d)) < 1e-3 : Math.abs(dot(o.d, d)) > 0.999)).length;
+    const facing = dirs.filter((o) => o.flat && Math.abs(dot(o.d, d)) > 0.999).length;
+    const score = along * 10 + facing;
+    if (score > most) (most = score), (best = d);
+  }
+  return { faces, center: groupCentre(faces), axis: best };
+}
+
+/**
+ * The way a curved wall runs, from its mesh: a wall swept straight along one way (a circle's, an ellipse's, a spline's
+ * or an arc's side, pulled up or cut down) has every normal square to it. Null for a face that is not such a wall (a
+ * ball, a round on an edge).
+ */
+function wallDir(app: AppContext, body: string, face: number): Vec3 | null {
+  const b = app.view.body(body);
+  const info = b?.faces[face];
+  const g = b?.faceGroups.find((x) => x.face === face);
+  if (!b || !info || info.plane || !g || g.count < 3) return null;
+  const N = b.normals;
+  const I = b.indices;
+  const nAt = (i: number): Vec3 => norm([N[3 * i], N[3 * i + 1], N[3 * i + 2]]);
+  const n0 = nAt(I[g.start]);
+  let best: Vec3 | null = null;
+  let most = 0;
+  for (let k = g.start; k < g.start + g.count; k++) {
+    const c = cross(n0, nAt(I[k]));
+    const l = len(c);
+    if (l > most) (most = l), (best = c);
+  }
+  if (!best || most < 1e-2) return null;
+  const d = norm(best);
+  for (let k = g.start; k < g.start + g.count; k++) if (Math.abs(dot(nAt(I[k]), d)) > 0.02) return null;
+  return d;
+}
+
+/** The middle of some faces, by their areas. */
+export function groupCentre(faces: FaceRef[]): Vec3 {
+  let a = 0;
+  const c: Vec3 = [0, 0, 0];
+  for (const f of faces) {
+    const w = f.area || 1;
+    a += w;
+    for (let k = 0; k < 3; k++) c[k] += f.center[k] * w;
+  }
+  return a ? (c.map((v) => v / a) as Vec3) : c;
+}
+
 export function roundAxis(app: AppContext, body: string, face: number): { origin: Vec3; dir: Vec3 } | null {
   const b = app.view.body(body);
   const info = b?.faces[face];

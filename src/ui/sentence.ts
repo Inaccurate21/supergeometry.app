@@ -21,6 +21,7 @@
 // the sentence by itself. Always on (the setting is kept for the code that
 // asks): it is the only way to the tools.
 
+import { shownKey } from "./keymap";
 import { AI_BUTTON_ROOM } from "./assistant";
 import { settings } from "../settings";
 import type { Vec3 } from "../doc/types";
@@ -442,7 +443,7 @@ export class Sentence {
       swatch: it.swatch,
       on: it.active,
       pulse: it.pulse,
-      kbd: it.shortcut,
+      kbd: shownKey(it.label, it.shortcut, document.body.classList.contains("sketching")),
       row: it.row,
       run: it.run && !it.soon ? () => it.run!() : undefined,
       kids: kids.length ? kids : undefined,
@@ -748,7 +749,10 @@ export class Sentence {
 
   private render(): void {
     const b = (this.built = this.build());
-    this.root.style.display = b.bare ? "none" : "";
+    // (Out of sight, but still in its place: undo and redo stand by it, and with the line gone altogether they
+    // dropped off the bottom of the screen.)
+    this.root.style.visibility = b.bare ? "hidden" : "";
+    this.root.style.pointerEvents = b.bare ? "none" : "";
     const fresh = b.about !== this.about;
     this.about = b.about;
     // The pick, then its tool: the sentence goes on from the word it started with.

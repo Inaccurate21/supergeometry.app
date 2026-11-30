@@ -341,6 +341,12 @@ function residuals(c: SketchConstraint, get: Lookup): number[] {
         const l = E(0);
         return p && l?.kind === "line" ? [distPointLine(p, l.a, l.b) - c.value] : [];
       }
+      // A closed shape from a line (a face's edge it is held from): the gap between them, square across.
+      if (!c.pts?.length && c.curves?.length === 2 && E(0)?.kind === "line" && E(1) && E(1)!.kind !== "line") {
+        const l = E(0) as SketchEntity & { kind: "line" };
+        const g = gapToLine(E(1)!, l.a, l.b);
+        return g ? [g.d - c.value] : [];
+      }
       // Line to line: they run the same way, that far apart (the second's middle from the first).
       if (!c.pts?.length && c.curves?.length === 2) {
         const [l, m] = [E(0), E(1)];
@@ -352,6 +358,13 @@ function residuals(c: SketchConstraint, get: Lookup): number[] {
         // (The turn as a length - the second line's end off the first's way - so it weighs as the distance does.)
         return [distPointLine(mid, l.a, l.b) - c.value, (d1[0] * d2[1] - d1[1] * d2[0]) * len];
       }
+      // Along X or along Y only: a shape's centre (the last point) from a side of the shape round it (its two ends),
+      // the side kept square to that axis (else the shape round it would turn a little to meet it).
+      if ((c.prop === "x" || c.prop === "y") && c.pts?.length === 3) {
+        const [s0, s1, m] = c.pts.map(P);
+        const k = c.prop === "x" ? 0 : 1;
+        return s0 && s1 && m ? [Math.abs(m[k] - s0[k]) - c.value, s1[k] - s0[k]] : [];
+      }
       const [a, b] = (c.pts ?? []).map(P);
       return a && b ? [Math.hypot(a[0] - b[0], a[1] - b[1]) - c.value] : [];
     }
@@ -359,9 +372,11 @@ function residuals(c: SketchConstraint, get: Lookup): number[] {
       const e = E(0);
       if (!e || !c.prop || c.value === undefined) return [];
       if (c.prop === "angle" && c.curves?.length === 2) {
-        const d1 = dirOf(e);
-        const d2 = E(1) && dirOf(E(1)!);
-        if (!d1 || !d2) return [];
+        const r1 = dirOf(e);
+        const r2 = E(1) && dirOf(E(1)!);
+        if (!r1 || !r2) return [];
+        const d1 = c.rev?.[0] ? [-r1[0], -r1[1]] : r1;
+        const d2 = c.rev?.[1] ? [-r2[0], -r2[1]] : r2;
         const ang = Math.atan2(d1[0] * d2[1] - d1[1] * d2[0], d1[0] * d2[0] + d1[1] * d2[1]);
         return [wrap(Math.abs(ang) - (c.value * Math.PI) / 180)];
       }
@@ -385,6 +400,38 @@ function centreOf(e: SketchEntity): Vec2 | null {
 
 function distPointLine(p: Vec2, a: Vec2, b: Vec2): number {
   return Math.abs(distPointLineSigned(p, a, b));
+}
+
+/**
+ * How far a closed shape is from a line's way, square across, on the side its middle is on: from the line to the
+ * shape's nearest point (`at`). A shape held from a face's edge by a distance (see edgeGaps.ts). Null: not a shape
+ * this is worked out for.
+ */
+export function gapToLine(e: SketchEntity, a: Vec2, b: Vec2): { d: number; at: Vec2 } | null {
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (!(L > 1e-12)) return null;
+  const n: Vec2 = [-(b[1] - a[1]) / L, (b[0] - a[0]) / L];
+  const sd = (p: Vec2) => (p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1];
+  const pts: Vec2[] =
+    e.kind === "rect" || e.kind === "polygon" ? entityCorners(e) : e.kind === "polyline" ? e.points : e.kind === "spline" ? entityPolylines(e).flat() : [];
+  const mid: Vec2 | null = centreOf(e) ?? (pts.length ? [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length] : null);
+  if (!mid) return null;
+  const s = sd(mid) < 0 ? -1 : 1;
+  if (e.kind === "circle") return { d: s * sd(e.center) - e.radius, at: [e.center[0] - s * n[0] * e.radius, e.center[1] - s * n[1] * e.radius] };
+  if (e.kind === "ellipse") {
+    if (e.sweep !== undefined) return null;
+    const u: Vec2 = [Math.cos(e.rotation), Math.sin(e.rotation)];
+    const v: Vec2 = [-u[1], u[0]];
+    // Its furthest point towards the line.
+    const w: Vec2 = [-s * n[0], -s * n[1]];
+    const t = Math.atan2(e.ry * (w[0] * v[0] + w[1] * v[1]), e.rx * (w[0] * u[0] + w[1] * u[1]));
+    const at: Vec2 = [e.center[0] + e.rx * Math.cos(t) * u[0] + e.ry * Math.sin(t) * v[0], e.center[1] + e.rx * Math.cos(t) * u[1] + e.ry * Math.sin(t) * v[1]];
+    return { d: s * sd(at), at };
+  }
+  if (!pts.length) return null;
+  let best = pts[0];
+  for (const p of pts) if (s * sd(p) < s * sd(best)) best = p;
+  return { d: s * sd(best), at: best };
 }
 
 function distPointLineSigned(p: Vec2, a: Vec2, b: Vec2): number {
@@ -1447,9 +1494,39 @@ export function addForUser(
   return { ok: false, constraints: existing, removed: [], result: last! };
 }
 
+/**
+ * The constraints, after the lines `swapped` had their two ends exchanged (a becomes b): what names an end names the
+ * other one, and an angle that is measured along a line's direction follows - the angle between two lines is measured
+ * the other way along the one that was turned (it stays the number that was typed), a line's own angle is half a turn
+ * on. `keep`: a constraint left as it is (the one being set anew).
+ *
+ * Without this an angle already on a line came to mean its opposite when the line was turned end for end for a
+ * second angle, and the solver swung the other line over to the far side to make it true.
+ */
+export function swapLineEnds(constraints: SketchConstraint[], swapped: string[], keep: (c: SketchConstraint) => boolean = () => false): SketchConstraint[] {
+  if (!swapped.length) return constraints;
+  const sw = new Set(swapped);
+  const other = (p: string) => (p === "a" ? "b" : p === "b" ? "a" : p);
+  return constraints.map((c) => {
+    if (keep(c)) return c;
+    let out = c;
+    if (c.pts?.some((q) => sw.has(q.e))) out = { ...out, pts: c.pts.map((q) => (sw.has(q.e) ? { ...q, p: other(q.p) } : q)) };
+    if (c.type === "dim" && c.prop === "angle" && c.value !== undefined && c.curves?.length) {
+      const n = c.curves.filter((id) => sw.has(id)).length;
+      if (c.curves.length === 2 && n) out = { ...out, rev: [!!c.rev?.[0] !== sw.has(c.curves[0]), !!c.rev?.[1] !== sw.has(c.curves[1])] };
+      else if (c.curves.length === 1 && n === 1) {
+        const v = c.value > 0 ? c.value - 180 : c.value + 180;
+        out = { ...out, value: v, ...(c.expr ? { expr: `(${c.expr})${c.value > 0 ? "-" : "+"}180` } : {}) };
+      }
+    }
+    return out;
+  });
+}
+
 /** Short name of a constraint for messages ("angle dimension", "parallel"). */
 export function constraintName(c: SketchConstraint): string {
   if (c.type === "dim") return `${c.prop === "angle" ? "angle" : (c.prop ?? "size")} dimension`;
+  if (c.type === "distance" && (c.prop === "x" || c.prop === "y")) return `${c.prop.toUpperCase()} distance`;
   if (c.type === "fix") return "lock";
   if (c.type === "pattern") return "pattern link";
   if (c.type === "follow") return c.how?.mirror ? "mirror link" : "offset link";
@@ -1494,6 +1571,11 @@ export function copiedConstraints(constraints: SketchConstraint[], ids: Map<stri
       return p ? distPointLine(p, l.a, l.b) : null;
     }
     if (!c.pts?.length && l?.kind === "line" && k?.kind === "line") return distPointLine([(k.a[0] + k.b[0]) / 2, (k.a[1] + k.b[1]) / 2], l.a, l.b);
+    if (!c.pts?.length && l?.kind === "line" && k) return gapToLine(k, l.a, l.b)?.d ?? null;
+    if ((c.prop === "x" || c.prop === "y") && c.pts?.length === 3) {
+      const [s0, m] = [P(c.pts[0]), P(c.pts[2])];
+      return s0 && m ? Math.abs(m[c.prop === "x" ? 0 : 1] - s0[c.prop === "x" ? 0 : 1]) : null;
+    }
     const [a, b] = (c.pts ?? []).map(P);
     return a && b ? Math.hypot(a[0] - b[0], a[1] - b[1]) : null;
   };

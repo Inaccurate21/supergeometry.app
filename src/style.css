@@ -452,6 +452,34 @@ button.menu-note {
   max-height: min(80vh, calc(100vh - 24px - var(--safe-t) - var(--safe-bh, var(--safe-b))));
   padding: 14px;
 }
+/* A window beside the drawing, not over it: moved by its top bar. */
+.dialog.constraint-list.floating {
+  position: fixed;
+  right: calc(60px + var(--safe-r));
+  bottom: calc(76px + var(--safe-b));
+  width: min(340px, calc(100vw - 24px));
+  max-height: min(46vh, 420px);
+  padding: 10px;
+  gap: 6px;
+  z-index: 15;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+@media (max-width: 480px) {
+  .dialog.constraint-list.floating {
+    right: 12px;
+  }
+}
+.constraint-list.floating .library-head {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  margin: -4px -10px 0;
+  padding: 0 6px 4px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.constraint-list.floating .library-head:active {
+  cursor: grabbing;
+}
 .constraint-rows {
   overflow: auto;
   min-height: 0;
@@ -523,6 +551,35 @@ button.menu-note {
 .dialog.constraint-list > .text-btn.danger {
   align-self: flex-start;
   color: #ff8a8a;
+}
+/* What an update brings, in the window that asks whether to take it. */
+/* (A box of its own that scrolls: a long list does not push the buttons off a phone's screen. Tall enough to
+   read a good few lines at once - never under 200px, never over half the screen.) */
+.update-news {
+  max-height: clamp(200px, 46vh, 400px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.update-news h3 {
+  margin: 8px 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.update-news h3:first-child {
+  margin-top: 0;
+}
+.update-news ul {
+  margin: 4px 0 8px;
+  padding-left: 18px;
+}
+.update-news li {
+  margin: 4px 0;
 }
 .dialog.whats-new {
   width: min(560px, calc(100vw - 24px));
@@ -805,6 +862,44 @@ body.items-open #left-col {
   font-size: 13px;
   text-align: left;
   cursor: pointer;
+}
+.ctx-rows {
+  display: flex;
+  flex-direction: column;
+}
+/* Search, first in the menu. */
+.ctx-find {
+  margin: 2px 2px 4px;
+  padding: 7px 9px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  outline: 0;
+}
+.ctx-find:focus {
+  border-color: rgba(61, 139, 255, 0.85);
+}
+.ctx-none {
+  padding: 8px 10px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+/* A group of rows, folded away under its name; the open one's rows set in a little under it. */
+.ctx-row.ctx-group .ctx-key {
+  color: var(--muted);
+}
+.ctx-row.ctx-group.open {
+  background: rgba(255, 255, 255, 0.05);
+  font-weight: 600;
+}
+.ctx-row.ctx-inner {
+  padding-left: 14px;
+}
+.ctx-row.on {
+  background: var(--accent-soft);
 }
 .ctx-row:hover:not(:disabled),
 .ctx-row:focus-visible {
@@ -1507,6 +1602,11 @@ body.tut-on #hint .hint-x {
   width: auto;
   min-width: 64px;
 }
+.vtag-box input.vtag-name {
+  min-width: 0;
+  font: 600 12px ui-monospace, monospace;
+  color: #cfe3ff;
+}
 .vtag-box-name {
   font: 600 12px ui-monospace, monospace;
   color: #cfe3ff;
@@ -1720,6 +1820,63 @@ body.tut-on #hint .hint-x {
   outline: 0;
   box-shadow: 0 0 0 3px rgba(61, 139, 255, 0.25);
 }
+/* Over the box of a size that is a variable: the Tab key, and what it goes to. */
+.cglyph-tab {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px 2px 3px;
+  border-radius: 6px;
+  background: rgba(24, 26, 30, 0.95);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.cglyph-tab:hover {
+  border-color: rgba(61, 139, 255, 0.85);
+  color: var(--text);
+}
+/* (A finger: a button big enough to hit, and no key to name - there is none.) */
+@media (pointer: coarse) {
+  .cglyph-tab {
+    padding: 7px 12px;
+    font-size: 12.5px;
+    color: var(--text);
+  }
+  .cglyph-tab kbd {
+    display: none;
+  }
+  .cglyph-tab::before {
+    content: "Edit";
+  }
+}
+.cglyph-tab kbd,
+kbd.vtag-tab {
+  font: 600 10.5px ui-monospace, monospace;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 0 5px;
+  background: rgba(255, 255, 255, 0.06);
+  white-space: nowrap;
+}
+kbd.vtag-tab {
+  margin: 0 4px 0 2px;
+  color: var(--muted);
+}
+/* (The variable's value in the box, not its name.) */
+.cglyph-edit.of-value {
+  border-color: #ffc23d;
+  box-shadow: 0 0 0 3px rgba(255, 194, 61, 0.22);
+}
 .cglyph-edit.invalid {
   border-color: #ff6b6b;
   box-shadow: 0 0 0 3px rgba(255, 107, 107, 0.25);
@@ -1797,6 +1954,25 @@ body.tut-on #hint .hint-x {
   padding: 3px 7px;
   font: 12px ui-monospace, monospace;
   white-space: nowrap;
+}
+/* The one pointed at in Measure's list: plain to see among the others. */
+.pin.lit {
+  background: #ffd23a;
+  border-color: #fff;
+  color: #1f2125;
+  font-weight: 600;
+  z-index: 2;
+  box-shadow: 0 0 0 3px rgba(255, 210, 58, 0.35);
+}
+.measure-pin .measure-name {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.measure-pin > div:first-child {
+  min-width: 0;
+}
+.measure-pin.lit {
+  background: rgba(255, 210, 58, 0.14);
 }
 
 /* ---------------------------------------------------------- value panel */
@@ -2314,8 +2490,9 @@ body.items-open #bottom-left {
   right: calc(74px + var(--safe-r));
   bottom: calc(10px + var(--safe-b));
   width: 300px;
-  /* (As tall as what is picked needs; only the pinned list scrolls.) */
-  max-height: calc(100dvh - 20px);
+  /* (As tall as what is picked needs, under the bar at the top; past that it scrolls.) */
+  max-height: calc(100dvh - 76px - var(--safe-b));
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   background: var(--chrome-solid);
@@ -2330,11 +2507,17 @@ body.items-open #bottom-left {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: -4px -4px 4px;
-  padding: 2px 2px 2px 6px;
+  /* (A line under it from edge to edge, as History and Items have under theirs.) */
+  margin: -4px -8px 6px;
+  padding: 2px 6px 4px 10px;
+  border-bottom: 1px solid var(--line);
   cursor: grab;
   touch-action: none;
   user-select: none;
+}
+/* The arrow that folds the two switches away, on every screen. */
+.measure-card.folded .measure-toggle {
+  display: none;
 }
 .measure-bar:active {
   cursor: grabbing;
@@ -2357,6 +2540,24 @@ body.items-open #bottom-left {
   color: var(--muted);
   font-size: 11.5px;
 }
+.measure-pins-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.measure-pins-tools .icon-btn {
+  background: none;
+  width: 26px;
+  height: 26px;
+}
+.measure-pins-tools .icon-btn svg {
+  width: 15px;
+  height: 15px;
+}
+.measure-pins-tools button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
 .measure-pins-head .text-btn {
   padding: 2px 8px;
   font-size: 11.5px;
@@ -2368,7 +2569,7 @@ body.items-open #bottom-left {
   max-height: 104px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
+  /* (No bar of its own: the app draws one beside the window while it scrolls, and there were two.) */
 }
 .measure-pin {
   display: flex;
@@ -3312,7 +3513,9 @@ body.items-open #left-col {
   }
   .measure-card {
     left: calc(8px + var(--safe-l));
-    width: auto;
+    /* (Narrower than the screen, with room still for its longest line, "Show pinned measurements".) */
+    right: auto;
+    width: 252px;
     bottom: calc(120px + var(--safe-b));
   }
 }
@@ -3771,6 +3974,14 @@ body.items-open #left-col {
 }
 
 /* ƒx: pick a variable for a value box. */
+button.dim-fx {
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1.2;
+}
+button.dim-fx:hover {
+  border-color: rgba(61, 139, 255, 0.85);
+}
 .dim-var {
   margin-left: 4px;
   background: #2b2e34;
@@ -4295,6 +4506,31 @@ html[data-screen="tablet"] #more-menu {
   }
 }
 
+/* File: a group of exports opened - the menu is that group alone, its name the way back. */
+/* (Over the rules that lay the menu's buttons out, here and on phones: they are more exact than this one.) */
+.menu.in-group > :not(.group-open):not(.menu-sub) {
+  display: none !important;
+}
+.menu.in-group > .menu-sub {
+  padding-left: 0;
+}
+.menu button.group-open {
+  justify-content: flex-start;
+  color: var(--muted);
+  font-weight: 600;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  margin-bottom: 4px;
+}
+.menu button.group-open::before {
+  content: "‹";
+  margin-right: 10px;
+  font-size: 16px;
+  line-height: 1;
+}
+.menu button.group-open .menu-soon {
+  display: none;
+}
 /* More → Boost / Donate / Support: the ways, indented under it. */
 .menu-sub {
   display: flex;
@@ -6163,6 +6399,110 @@ html[data-screen="phone"] .bim-props {
 .dialog.shortcuts {
   width: min(560px, calc(100vw - 24px));
   max-height: calc(100vh - 48px);
+}
+/* Shortcuts of one's own: every command, its key a button. */
+.dialog.shortcuts.keys {
+  width: min(520px, calc(100vw - 24px));
+  max-height: min(680px, calc(100dvh - 32px - var(--safe-t) - var(--safe-b)));
+}
+.keys-find {
+  width: 100%;
+  box-sizing: border-box;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  outline: 0;
+}
+.keys-find:focus {
+  border-color: rgba(61, 139, 255, 0.85);
+}
+.keys-note {
+  min-height: 2.6em;
+}
+.keys-note.bad {
+  color: #ff8a8a;
+}
+.keys-body {
+  min-height: 0;
+  gap: 2px;
+  padding-right: 2px;
+}
+.keys-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0 3px 6px;
+  border-radius: 8px;
+  font-size: 13.5px;
+}
+.keys-row:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+.keys-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.keys-name small {
+  color: var(--muted);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.keys-key {
+  flex: none;
+  min-width: 92px;
+  max-width: 190px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  font: 600 12px ui-monospace, monospace;
+  text-align: center;
+}
+.keys-key:hover {
+  border-color: rgba(61, 139, 255, 0.6);
+}
+.keys-key.none {
+  color: var(--muted);
+  font-weight: 400;
+}
+.keys-key.changed {
+  border-color: rgba(61, 139, 255, 0.85);
+  color: #8fbcff;
+}
+.keys-key.recording {
+  border-color: #ffc23d;
+  color: #ffc23d;
+  background: rgba(255, 194, 61, 0.1);
+}
+.keys-reset {
+  flex: none;
+  background: none;
+  width: 30px;
+  height: 30px;
+}
+.keys-reset svg {
+  width: 15px;
+  height: 15px;
+}
+.keys-foot {
+  display: flex;
+  justify-content: flex-end;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.keys-foot button:disabled {
+  opacity: 0.4;
 }
 .shortcuts-body {
   overflow-y: auto;

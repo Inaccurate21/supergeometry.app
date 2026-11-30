@@ -166,6 +166,17 @@ export function entitiesWire(entities: SketchEntity[], ids: string[], plane: Pla
         edges.push(makeBSplineApproximation(pts, { tolerance: Math.max(1e-6, run * 1e-6), degMax: 5, degMin: 3 }));
         continue;
       }
+      // (A spline of two points: a straight line through space - it fell through to the flat curve, heights lost.)
+      if (pts.length === 2 && run > 1e-9) {
+        edges.push(makeLine(pts[0], pts[1]));
+        continue;
+      }
+    }
+    // A curve whose points are all in one place has no length: a spline like that sent the kernel round for ever.
+    {
+      let run = 0;
+      for (const pl of entityPolylines(e)) for (let i = 1; i < pl.length; i++) run += Math.hypot(pl[i][0] - pl[i - 1][0], pl[i][1] - pl[i - 1][1]);
+      if (!(run > 1e-7)) throw new Error("A path curve has no length (its points are all in one place) - move one of its points");
     }
     for (const p of entityPrims(e)) {
       if (p.t === "line") edges.push(makeLine(toWorld(plane, p.a), toWorld(plane, p.b)));

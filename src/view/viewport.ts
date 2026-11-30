@@ -181,7 +181,8 @@ const COLORS = {
   linked: 0xc79bff,
   profile: 0x4d8dff,
   plane: 0x8fb4ff,
-  cap: 0xff8fb8,
+  // (A dusty rose: still the pink that says "cut", without the glare the bright one had with a detail filling the screen.)
+  cap: 0xbd8496,
 };
 
 interface BodyView {
@@ -1320,6 +1321,7 @@ export class Viewport {
     this.lastSelKey = selKey;
     this.lineMaterials = this.lineMaterials.filter((m) => m.userData.keep);
     let width = 4;
+    let cased = false;
     const fatLines = (pts: number[], color: number) => {
       const geo = new LineSegmentsGeometry().setPositions(pts);
       const mat = new LineMaterial({ color, linewidth: width, depthTest: false });
@@ -1344,7 +1346,18 @@ export class Viewport {
         for (const c of this.curveLines.filter((c) => c.sketch === h.sketch && c.entity === h.entity)) {
           for (let i = 0; i < c.pts.length - 1; i++) pts.push(...c.pts[i].toArray(), ...c.pts[i + 1].toArray());
         }
-        if (pts.length) fatLines(pts, color);
+        if (!pts.length) return;
+        // A picked curve: dark edges to it, and wider. In the same blue as the fill of the shape it bounds, and
+        // no wider than the others, it could hardly be told from them.
+        if (cased) {
+          const w = width;
+          width = 10;
+          fatLines(pts, 0x05080e);
+          (this.highlightGroup.children[this.highlightGroup.children.length - 1] as LineSegments2).renderOrder = 3.5;
+          width = 5;
+          fatLines(pts, 0x5aa2ff);
+          width = w;
+        } else fatLines(pts, color);
         return;
       }
       if (h.kind === "point") {
@@ -1402,6 +1415,9 @@ export class Viewport {
         this.highlightGroup.add(dot);
         return;
       }
+      // (A face the body shown has not got: a pick a rebuild behind - Cancel puts back what was picked before a tool
+      // while its draft is still shown. The rebuild that follows drops or keeps it.)
+      if (h.kind === "face" && !b.data.faces[h.face]) return;
       if (h.kind === "body" || h.kind === "face") {
         const groups = h.kind === "body" ? b.data.faceGroups : b.data.faceGroups.filter((g) => g.face === h.face);
         const idx: number[] = [];
@@ -1444,7 +1460,9 @@ export class Viewport {
     if (hover) add(hover, COLORS.hover, 0.3);
     width = 4;
     const firstSel = this.highlightGroup.children.length;
+    cased = true;
     for (const s of selected) add(s, COLORS.select, 0.42);
+    cased = false;
     // A newly selected thing flashes briefly, so it's obvious what was picked.
     if (fresh) {
       const mats: { m: MeshBasicMaterial | LineMaterial | PointsMaterial; base: number }[] = [];

@@ -20,7 +20,7 @@ import { faceBeforeShell } from "./shellFace";
 import { entityPolylines } from "../sketch/curves";
 import { arrangement, drawnRegions, regionRef } from "../sketch/regions";
 import { DimWidget } from "./annotate";
-import { Ghost, ringGhost, rowGhost } from "./ghost";
+import { faceOutline, Ghost, ringGhost, rowGhost } from "./ghost";
 import { Gimbal, GIMBAL_AXES, IN_PLANE, SCALE_PARTS, type GimbalPart } from "./gimbal";
 import type { PickHit } from "../view/viewport";
 import { DragTyping, type DragTypingTarget } from "./dragTyping";
@@ -2307,6 +2307,7 @@ export class TransformOp extends FeatureOp<TransformFeature> {
       o.rotate = { origin: this.center, axis, angle: total };
       this.boxAt(p, `${Math.round(total * 10) / 10}°`);
     }
+    this.unlinkMoved("op.translate", dr.t0, o.translate, "op.rotate.angle", dr.a0, o.rotate?.angle);
     this.app.ui.updatePanelValues([o.translate[0], o.translate[1], o.translate[2], o.rotate?.angle ?? 0]);
     this.update();
   }
@@ -2357,10 +2358,11 @@ export class TransformOp extends FeatureOp<TransformFeature> {
     const dragDir = norm(sub(o.translate, dr.t0));
     return {
       kind: part.kind === "ring" ? "angle" : "length",
-      apply: (v) => {
-        if (part.kind === "ring") o.rotate = { origin: this.center, axis: this.axes[part.i], angle: dr.a0 + v };
-        else if (part.kind === "axis") o.translate = add(dr.t0, scale(this.axes[part.i], v));
-        else if (len(dragDir) > 0.5) o.translate = add(dr.t0, scale(dragDir, v));
+      vars: true,
+      apply: (v, text) => {
+        if (part.kind === "ring") (o.rotate = { origin: this.center, axis: this.axes[part.i], angle: dr.a0 + v }), this.typedTurn("op.rotate.angle", dr.a0, text);
+        else if (part.kind === "axis") (o.translate = add(dr.t0, scale(this.axes[part.i], v))), this.typedMove("op.translate", dr.t0, this.axes[part.i], text);
+        else if (len(dragDir) > 0.5) (o.translate = add(dr.t0, scale(dragDir, v))), this.typedMove("op.translate", dr.t0, dragDir, text);
         refresh();
       },
       commit: () => ((this.dragging = null), this.gimbal?.setHot(null), this.done()),
@@ -2400,20 +2402,36 @@ export class MoveFaceOp extends FeatureOp<MoveFaceFeature> {
   private center: Vec3;
   private dragging: { from: ToolPointer; part: GimbalPart; t0: Vec3; a0: number; center: Vec3 } | null = null;
 
-  constructor(app: AppContext, target: { face: FaceRef; plane: PlaneDef } | { edge: EdgeRef } | { vertex: { body: string; at: Vec3 } }, existing?: MoveFaceFeature) {
+  constructor(
+    app: AppContext,
+    target: { face: FaceRef; plane: PlaneDef } | { edge: EdgeRef } | { vertex: { body: string; at: Vec3 } } | { faces: FaceRef[]; center: Vec3; axis: Vec3 },
+    existing?: MoveFaceFeature,
+  ) {
     const isFace = "face" in target;
     const isVertex = "vertex" in target;
-    const center = isFace ? target.face.center : isVertex ? target.vertex.at : target.edge.mid;
+    const isGroup = "faces" in target;
+    const center = isGroup ? target.center : isFace ? target.face.center : isVertex ? target.vertex.at : target.edge.mid;
     super(
       app,
       {
-        ...app.store.newIdentity("moveFace", isFace ? "Move Face" : isVertex ? "Move Vertex" : "Move Edge"),
+        ...app.store.newIdentity("moveFace", isGroup ? "Move Faces" : isFace ? "Move Face" : isVertex ? "Move Vertex" : "Move Edge"),
         type: "moveFace",
-        ...(isFace ? { face: target.face } : isVertex ? { vertex: target.vertex } : { edge: target.edge }),
+        ...(isGroup ? { faces: target.faces, axis: target.axis } : isFace ? { face: target.face } : isVertex ? { vertex: target.vertex } : { edge: target.edge }),
         translate: [0, 0, 0],
       },
       existing,
     );
+    if (isGroup) {
+      // A pocket, a hole, a boss moved as one piece: along any way, turned about its own direction (tilted it would
+      // no longer stand in its face). Standing square to X, Y or Z: the arrows are X, Y and Z.
+      const n = norm(target.axis);
+      const x = xDirFor(n);
+      const own = [x, cross(n, x), n];
+      this.axes = own.every((a) => a.some((c) => Math.abs(Math.abs(c) - 1) < 1e-9)) ? GIMBAL_AXES : own;
+      this.gimbal = this.groupGimbal();
+      this.center = this.feature.rotate?.origin ?? center;
+      return;
+    }
     if (isVertex) {
       // A point just moves (turning it about itself would do nothing).
       this.axes = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
@@ -2446,6 +2464,7 @@ export class MoveFaceOp extends FeatureOp<MoveFaceFeature> {
   }
 
   protected hint(): string {
+    if (this.feature.faces) return "Drag an arrow to move the faces as one piece, or the ring to turn them. Drag the middle dot to a corner, edge or face to put the gimbal there and point it that part's way. You can type a value while dragging.";
     return "Drag an arrow to move the face, or an arc to tilt it. You can type a value while dragging.";
   }
 
@@ -2454,6 +2473,11 @@ export class MoveFaceOp extends FeatureOp<MoveFaceFeature> {
     // ΔX ΔY ΔZ only when changing a step opened from History.
     const xyz = this.existing ? (["X", "Y", "Z"] as const).map((l, i): PanelItem => this.num(`Δ${l}`, `translate.${i}`, "length")) : [];
     if (f.vertex) return xyz;
+    if (f.faces)
+      return [
+        ...xyz,
+        f.rotate ? this.num("Turn", "rotate.angle", "angle") : { type: "number", label: "Turn", value: 0, kind: "angle", onExpr: (e) => this.setExpr("rotate.angle", e), onInput: (v) => ((f.rotate = { origin: this.center, axis: norm(f.axis ?? this.axes[2]), angle: v }), this.update()) },
+      ];
     return [
       ...xyz,
       f.rotate ? this.num("Tilt", "rotate.angle", "angle") : { type: "number", label: "Tilt", value: 0, kind: "angle", onExpr: (e) => this.setExpr("rotate.angle", e), onInput: (v) => ((f.rotate = { origin: this.center, axis: this.axes[0], angle: v }), this.update()) },
@@ -2464,34 +2488,232 @@ export class MoveFaceOp extends FeatureOp<MoveFaceFeature> {
     return len(this.feature.translate) > 1e-9 || Math.abs(this.feature.rotate?.angle ?? 0) > 1e-9;
   }
 
+  enter(): void {
+    super.enter();
+    this.showMoved();
+  }
+
+  /** A step opened from History shows how far it moved, until the gimbal is dragged (the drag's own box then). */
+  private movedBox = true;
+
+  /**
+   * A step opened from History: how far it moved, in a box by the gimbal - typed, the move made that long the same
+   * way (turned only: the angle it turned). It follows ΔX ΔY ΔZ typed in the bar.
+   */
+  private showMoved(): void {
+    const f = this.feature;
+    if (!this.existing || !this.movedBox || this.dragging) return;
+    // (Being typed into: left where it is.)
+    if ((document.activeElement as HTMLElement | null)?.closest?.(".float-value")) return;
+    const d = len(f.translate);
+    const turned = d < 1e-9 && Math.abs(f.rotate?.angle ?? 0) > 1e-9;
+    if (d < 1e-9 && !turned) return;
+    const at = this.app.view.toScreen(add(this.center, f.translate));
+    if (!at) return;
+    const way = d > 1e-9 ? scale(f.translate, 1 / d) : ([0, 0, 0] as Vec3);
+    const refresh = () => {
+      this.app.ui.updatePanelValues([f.translate[0], f.translate[1], f.translate[2], f.rotate?.angle ?? 0]);
+      this.update();
+    };
+    const target: DragTypingTarget = turned
+      ? { kind: "angle", vars: true, apply: (v, text) => (f.rotate && (f.rotate.angle = v), this.typedTurn("rotate.angle", 0, text), refresh()), commit: () => this.done() }
+      : {
+          kind: "length",
+          vars: true,
+          apply: (v, text) => {
+            const now = len(f.translate);
+            const dir = now > 1e-9 ? scale(f.translate, 1 / now) : way;
+            f.translate = scale(dir, v);
+            this.typedMove("translate", [0, 0, 0], dir, text);
+            refresh();
+          },
+          commit: () => this.done(),
+        };
+    this.typing.box({ x: at[0], y: at[1] } as ToolPointer, this.movedFormula(way, turned) ?? (turned ? `${Math.round(f.rotate!.angle * 100) / 100}°` : fmtLen(d)), target);
+  }
+
+  /** The formula the move follows, where it was typed into the box with one (each part "formula * how much that way"). */
+  private movedFormula(way: Vec3, turned: boolean): string | null {
+    const ex = this.feature.exprs;
+    if (!ex) return null;
+    if (turned) return ex["rotate.angle"] ?? null;
+    const leads = new Set<string>();
+    for (let i = 0; i < 3; i++) {
+      if (Math.abs(way[i]) < 1e-9) continue;
+      const e = ex[`translate.${i}`];
+      if (!e) return null;
+      const m = /^-?(.+?)(?: \* -?[\d.e-]+)?$/.exec(e);
+      if (!m || e.includes("mm + ")) return null;
+      leads.add(m[1].replace(/^\((.*)\)$/, "$1"));
+    }
+    return leads.size === 1 ? [...leads][0] : null;
+  }
+
   exit(): void {
     this.gimbal.dispose();
+    this.trail?.dispose();
+    this.trail = null;
     super.exit();
   }
 
   protected onDraftChanged(): void {
     this.gimbal.setCenter(add(this.center, this.feature.translate));
+    this.showMoved();
+    const f = this.feature;
+    if (!f.faces) return;
+    this.trail?.place(f.translate, f.rotate);
+    const m = { t: [...f.translate] as Vec3, r: f.rotate ? { ...f.rotate } : undefined };
+    const last = this.recent[this.recent.length - 1];
+    if (last && JSON.stringify(last) === JSON.stringify(m)) return;
+    this.recent.push(m);
+    if (this.recent.length > 8) this.recent.shift();
+  }
+
+  /**
+   * The picked faces' outline, drawn where the drag has them now - at once, while the body is made again (a step or
+   * two behind on a big body). Shown only while dragging.
+   */
+  private trail: Ghost | null = null;
+
+  /** The trail, from the faces lit in the body shown, put back where they were before the move they were found for. */
+  private makeTrail(faces: number[], m: { t: Vec3; r?: MoveFaceFeature["rotate"] }): void {
+    const refs = this.feature.faces;
+    if (this.trail || !faces.length || !refs?.length) return;
+    const segs = faces.flatMap((i) => faceOutline(this.app, refs[0].body, i));
+    if (!segs.length) return;
+    // (Back by the move: turned the other way about its origin, after the move undone.)
+    const r = m.r && Math.abs(m.r.angle) > 1e-9 ? m.r : null;
+    const k = r ? norm(r.axis) : ([0, 0, 1] as Vec3);
+    const th = r ? (-r.angle * Math.PI) / 180 : 0;
+    const back = (v: Vec3): Vec3 => add(add(scale(v, Math.cos(th)), scale(cross(k, v), Math.sin(th))), scale(k, dot(k, v) * (1 - Math.cos(th))));
+    for (let i = 0; i < segs.length; i += 3) {
+      let p: Vec3 = sub([segs[i], segs[i + 1], segs[i + 2]], m.t);
+      if (r) p = add(r.origin, back(sub(p, r.origin)));
+      segs[i] = p[0];
+      segs[i + 1] = p[1];
+      segs[i + 2] = p[2];
+    }
+    this.trail = new Ghost(this.app.view, segs);
+    this.trail.show(!!this.dragging);
+    this.trail.place(this.feature.translate, this.feature.rotate);
+  }
+
+  /** A group's last few moves while it is dragged (newest last): the body shown may be from one a little behind. */
+  private recent: { t: Vec3; r?: MoveFaceFeature["rotate"] }[] = [];
+
+  protected render(): void {
+    super.render();
+    this.showGroup();
+  }
+
+  /** (A rebuild shown: the faces moved are lit again where they are now.) */
+  refresh(): void {
+    this.showGroup();
+  }
+
+  /**
+   * The faces being moved stay picked while they are dragged, so it shows what is moved: found in the body shown
+   * where the picked ones went - moved and turned as the step moves them, a wall stretched along the group's way as
+   * far as it was moved along it (its foot stays in its face).
+   */
+  private showGroup(): void {
+    const f = this.feature;
+    const refs = f.faces;
+    const b = refs?.length ? this.app.view.body(refs[0].body) : undefined;
+    if (!refs?.length || !b) return;
+    const a = norm(f.axis ?? this.axes[2]);
+    const steps = new Set([f.id, ...refs.flatMap((r) => (r.step ? [r.step] : []))]);
+    const byStep = refs.every((r) => r.step);
+    let best: number[] = [];
+    let bestFor: { t: Vec3; r?: MoveFaceFeature["rotate"] } = { t: f.translate, r: f.rotate };
+    for (const m of [...this.recent].reverse().concat([{ t: f.translate, r: f.rotate }])) {
+      const r = m.r && Math.abs(m.r.angle) > 1e-9 ? m.r : null;
+      const k = r ? norm(r.axis) : a;
+      const th = r ? (r.angle * Math.PI) / 180 : 0;
+      // (Rodrigues: v turned by th about k.)
+      const turn = (v: Vec3): Vec3 => (r ? add(add(scale(v, Math.cos(th)), scale(cross(k, v), Math.sin(th))), scale(k, dot(k, v) * (1 - Math.cos(th)))) : v);
+      const at = (q: Vec3): Vec3 => add(r ? add(r.origin, turn(sub(q, r.origin))) : q, m.t);
+      const stretch = Math.abs(dot(m.t, a)) / 2;
+      const hit: number[] = [];
+      b.faces.forEach((g, i) => {
+        if (byStep && !(g.step && steps.has(g.step))) return;
+        const near = refs.some((ref) => {
+          const d = sub(g.center, at(ref.center));
+          // A flat face: in the plane the picked one was moved to, no farther off than it went along the group's
+          // way (a drafted wall made longer or shorter moves its middle sideways too).
+          if (g.plane) {
+            const n = norm(turn(ref.normal));
+            return dot(norm(g.normal), n) > 0.999 && Math.abs(dot(d, n)) < 1e-3 && len(d) <= 2 * stretch + 1e-3;
+          }
+          const along = dot(d, a);
+          return len(sub(d, scale(a, along))) <= 1e-3 && Math.abs(along) <= stretch + 1e-3;
+        });
+        if (near) hit.push(i);
+      });
+      if (hit.length > best.length) (best = hit), (bestFor = m);
+      if (best.length >= refs.length) break;
+    }
+    this.app.setSelection(best.map((face) => ({ kind: "face" as const, body: refs[0].body, face })));
+    // (All of them found, and none of their walls stretched: the outline to drag.)
+    if (best.length >= refs.length && Math.abs(dot(bestFor.t, a)) < 1e-9) this.makeTrail(best, bestFor);
   }
 
   hover(p: ToolPointer | null): void {
     this.gimbal.setHot(p && !this.dragging ? this.gimbal.hit(p) : (this.dragging?.part ?? null));
   }
 
+  /** A group's gimbal: its ring only about the group's own way (an arrow along it), where it has one. */
+  private groupGimbal(): Gimbal {
+    const n = norm(this.feature.axis ?? [0, 0, 1]);
+    return new Gimbal(this.app.view, { axes: this.axes, parts: (p) => p.kind !== "ring" || Math.abs(dot(this.axes[p.i], n)) > 1 - 1e-6 });
+  }
+
+  /** A group's middle dot is being moved (where the gimbal stands, the point it turns about), not the faces. */
+  private pivotDrag = false;
+  /** What the middle dot is over while it is dragged (the gimbal points that part's way when it is let go). */
+  private pivotOn: PickHit | null = null;
+
   down(p: ToolPointer): boolean {
     const part = this.gimbal.hit(p);
     if (!part) return false;
+    // A group's middle dot: moved to a corner, onto an edge or a face (it snaps there), or anywhere - the faces stay.
+    if (this.feature.faces && part.kind === "center") {
+      this.pivotDrag = true;
+      this.gimbal.setHot(part);
+      return true;
+    }
     const r = this.feature.rotate;
-    if (part.kind === "ring" && r && r.angle && dot(r.axis, this.axes[part.i]) < 0.999) {
+    if (part.kind === "ring" && r && r.angle && !this.feature.faces && dot(r.axis, this.axes[part.i]) < 0.999) {
       this.app.ui.toast("One tilt axis per move - press Done, then tilt around the next axis");
       return true;
     }
     this.dragging = { from: p, part, t0: [...this.feature.translate] as Vec3, a0: r?.angle ?? 0, center: add(this.center, this.feature.translate) };
+    this.movedBox = false;
     this.gimbal.setHot(part);
+    this.trail?.show(true);
     return true;
   }
 
   drag(p: ToolPointer): void {
     const f = this.feature;
+    if (this.pivotDrag) {
+      const view = this.app.view;
+      const hit = view.pick(p.x, p.y, { profiles: false, planes: false, axes: false, edgeTolPx: Math.max(10, p.tol) });
+      const now = add(this.center, f.translate);
+      const n = view.cam.viewDir().toArray() as Vec3;
+      const at: Vec3 | null =
+        hit?.kind === "vertex" ? (view.vertexOf(hit.body, hit.vertex) ?? hit.point) : hit?.kind === "edge" || hit?.kind === "face" ? hit.point : view.rayToPlane(p.x, p.y, { origin: now, normal: n, xDir: xDirFor(n) });
+      if (!at) return;
+      this.app.setHover(hit?.kind === "vertex" ? { kind: "vertex", body: hit.body, vertex: hit.vertex } : hit?.kind === "edge" ? { kind: "edge", body: hit.body, edge: hit.edge } : null);
+      this.pivotOn = hit && (hit.kind === "vertex" || hit.kind === "edge" || hit.kind === "face") ? hit : null;
+      // (Where the dot is shown is the centre moved with the faces so far.)
+      this.center = sub(at, f.translate);
+      if (f.rotate) f.rotate.origin = this.center;
+      this.gimbal.setCenter(at);
+      this.app.ui.setLabel(p.x, p.y, hit?.kind === "vertex" ? "Centre: on the corner" : hit?.kind === "edge" ? "Centre: on the edge" : hit?.kind === "face" ? "Centre: on the face" : "Centre");
+      if (f.rotate?.angle) this.update();
+      return;
+    }
     const dr = this.dragging;
     if (!dr) return;
     this.typing.track(p);
@@ -2524,7 +2746,8 @@ export class MoveFaceOp extends FeatureOp<MoveFaceFeature> {
       f.translate = add(dr.t0, [snap(d[0]), snap(d[1]), snap(d[2])]);
       this.boxAt(p, `${fmtLen(len(sub(f.translate, dr.t0)))}`);
     } else if (part.kind === "ring") {
-      const axis = this.axes[part.i];
+      // (A group turns about its own way, whichever way round the arrow along it points.)
+      const axis = f.faces && f.axis ? norm(f.axis) : this.axes[part.i];
       const c = view.toScreen(dr.center);
       if (!c) return;
       const ang = (q: { x: number; y: number }) => Math.atan2(q.y - c[1], q.x - c[0]);
@@ -2535,12 +2758,32 @@ export class MoveFaceOp extends FeatureOp<MoveFaceFeature> {
       f.rotate = { origin: this.center, axis, angle: total };
       this.boxAt(p, `${Math.round(total * 10) / 10}°`);
     }
+    this.unlinkMoved("translate", dr.t0, f.translate, "rotate.angle", dr.a0, f.rotate?.angle);
     this.app.ui.updatePanelValues([f.translate[0], f.translate[1], f.translate[2], f.rotate?.angle ?? 0]);
     this.update();
   }
 
   up(): void {
+    if (this.pivotDrag) {
+      this.pivotDrag = false;
+      this.app.setHover(null);
+      this.app.ui.setLabel(0, 0, null);
+      this.gimbal.setHot(null);
+      // Put on an edge, a corner or a flat face: the arrows turn to point its way.
+      const frame = this.pivotOn ? frameAt(this.app, this.pivotOn, this.gimbal.origin) : null;
+      this.pivotOn = null;
+      if (frame && !frame.every((a, i) => dot(a, this.axes[i]) > 1 - 1e-9)) {
+        this.axes = frame;
+        const c = this.gimbal.origin;
+        this.gimbal.dispose();
+        this.gimbal = this.groupGimbal();
+        this.gimbal.setCenter(c);
+        this.app.ui.toast(frame === GIMBAL_AXES ? "The arrows point along X, Y and Z again" : "The arrows now point the way that part does");
+      }
+      return;
+    }
     this.dragging = null;
+    this.trail?.show(false);
     this.typing.reset();
     this.app.ui.setLabel(0, 0, null);
     this.gimbal.setHot(null);
@@ -2562,10 +2805,11 @@ export class MoveFaceOp extends FeatureOp<MoveFaceFeature> {
     const dragDir = norm(sub(f.translate, dr.t0));
     return {
       kind: part.kind === "ring" ? "angle" : "length",
-      apply: (v) => {
-        if (part.kind === "ring") f.rotate = { origin: this.center, axis: this.axes[part.i], angle: dr.a0 + v };
-        else if (part.kind === "axis") f.translate = add(dr.t0, scale(this.axes[part.i], v));
-        else if (len(dragDir) > 0.5) f.translate = add(dr.t0, scale(dragDir, v));
+      vars: true,
+      apply: (v, text) => {
+        if (part.kind === "ring") (f.rotate = { origin: this.center, axis: f.faces && f.axis ? norm(f.axis) : this.axes[part.i], angle: dr.a0 + v }), this.typedTurn("rotate.angle", dr.a0, text);
+        else if (part.kind === "axis") (f.translate = add(dr.t0, scale(this.axes[part.i], v))), this.typedMove("translate", dr.t0, this.axes[part.i], text);
+        else if (len(dragDir) > 0.5) (f.translate = add(dr.t0, scale(dragDir, v))), this.typedMove("translate", dr.t0, dragDir, text);
         refresh();
       },
       commit: () => ((this.dragging = null), this.gimbal.setHot(null), this.done()),

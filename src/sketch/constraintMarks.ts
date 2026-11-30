@@ -5,7 +5,7 @@
 // at a place: constraints of one kind that meet at one spot share it.
 
 import type { SketchConstraint, SketchEntity, Vec2 } from "../doc/types";
-import { pointOf } from "./constraints";
+import { gapToLine, pointOf } from "./constraints";
 import { arcFrom3 } from "./curves";
 
 /** How a dimension is drawn: between two points (its line set off to one side), on a round, or between two ways. */
@@ -180,10 +180,20 @@ function dimShape(c: SketchConstraint, get: (id: string) => SketchEntity | undef
       a = pts[0];
       b = a && foot(a, l0.a, l0.b);
       along = unit([l0.b[0] - l0.a[0], l0.b[1] - l0.a[1]]);
+    } else if (!pts.length && l0?.kind === "line" && l1 && l1.kind !== "line") {
+      // A shape from a line (a face's edge): from its nearest point square across to the line.
+      a = gapToLine(l1, l0.a, l0.b)?.at ?? null;
+      b = a && foot(a, l0.a, l0.b);
+      along = unit([l0.b[0] - l0.a[0], l0.b[1] - l0.a[1]]);
     } else if (!pts.length && l0?.kind === "line" && l1?.kind === "line") {
       a = [(l1.a[0] + l1.b[0]) / 2, (l1.a[1] + l1.b[1]) / 2];
       b = foot(a, l0.a, l0.b);
       along = unit([l0.b[0] - l0.a[0], l0.b[1] - l0.a[1]]);
+    } else if (pts.length === 3 && (c.prop === "x" || c.prop === "y") && pts[0] && pts[2]) {
+      // Along X or Y only: from the last point (a shape's centre) square across to the side the first two end.
+      a = pts[2];
+      b = c.prop === "x" ? [pts[0][0], pts[2][1]] : [pts[2][0], pts[0][1]];
+      along = c.prop === "x" ? [0, 1] : [1, 0];
     } else if (pts.length === 2) {
       [a, b] = pts;
       const u = a && b && unit([b[0] - a[0], b[1] - a[1]]);

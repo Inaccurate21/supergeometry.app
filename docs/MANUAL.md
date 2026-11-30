@@ -235,6 +235,23 @@ and Draw, Modify, Transform, Delete and Exit are on the line again.
 shape. Drag points or curves, or use the gimbal. Tap an arc or circle to type
 its radius. The panel's **Select last** picks what your last step made.
 
+In a sketch on a face, tap a closed shape (a rectangle, circle, polygon,
+ellipse or closed outline) and two boxes show how far it is from the face's
+edges: along the sketch's X and along its Y, to the nearest edge each way, as
+a hole shows its sizes from the edges. A rectangle, circle, polygon or ellipse
+is measured from its centre; a closed outline of lines or curves, from its
+nearest side. They follow the shape as you drag it. Type a value in one and
+press Enter: the shape moves to that distance from that edge and stays there.
+The face made bigger or smaller later, it keeps that distance from that edge
+(a straight edge square to the axis; from a round edge it is only moved). The
+box then gives way to a dimension on the sketch, which you tap to change like
+any other.
+
+In a sketch on a plane (XY, XZ, YZ or one of your own), a closed shape drawn
+inside a bigger one shows the same boxes, measured to the bigger shape's sides:
+the smallest closed shape round it, or a loop of lines. Typed, it stays that far
+from that side when the bigger shape changes size.
+
 A line begun on the end of another line shows, dashed in yellow, where that
 line would carry on: aim along it and the pointer snaps onto it (**In line**),
 and the two lines stay running the same way.
@@ -303,6 +320,20 @@ sketch. A sketch stays in view until every region of it is used.
   another face's plane) or **Delete** a face, fillet or chamfer: the
   neighbours carry on along their own surfaces until they meet, as if it was
   never there.
+- **A pocket, hole or boss as one piece** - pick all its faces (a pocket's
+  walls and floor, a boss's sides and top, a hole's round wall) and choose
+  **Move/Rotate Faces**: the gimbal moves it every way and its ring turns it
+  about its own direction. Drag the gimbal's middle dot to a corner, an edge or
+  a face to put the gimbal there: the arrows turn to point that part's way and
+  the faces stay where they are. The place it left becomes plain face again; it keeps
+  its size where it goes. Moved straight into or out of its face, it stays
+  standing in that face: a pocket goes deeper or shallower, a boss taller or
+  shorter. Moved part off the body, what is off it is gone (a pocket becomes a
+  notch). **Delete Faces** with the same faces picked takes it away and leaves
+  the plain face, as if it was never made.
+  Opened again from History, a move shows how far it went in a box by the
+  gimbal: type a new distance to move it that far the same way, Enter keeps it
+  (a step that only turned shows its angle). ΔX, ΔY and ΔZ are in the bar.
 - **Edges and corners** - a straight edge picked shows its Move/Rotate
   gimbal; the faces around it tilt to follow (Fillet / Chamfer are in the
   list). Every edit is checked: one that would tear the body open stops with a
@@ -451,6 +482,12 @@ sketch. A sketch stays in view until every region of it is used.
   Type them into any field (`wall * 2`) or pick them from the **ƒx** menu
   next to a value. Change the variable later and everything using it updates.
   A size that follows a variable says so on the line (`od / 2 = 60 mm`).
+  A move or a turn takes them too: typed into the value box by the gimbal
+  (Move/Rotate of faces, an edge, a corner or a body), or picked or made new
+  with the box's **ƒx**, the move follows the variable along the way it was going, and a step opened again shows it in
+  the box. Dragging the gimbal again makes what it changes a plain number.
+  With Variables on, its tag sits on what it moved, and the move is drawn
+  from where it was to where it went.
   Formulas take `+ - * / ^`, brackets, units (`2 in + 5 mm`) and `sqrt`,
   `abs`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `floor`, `ceil`,
   `round`, `min`, `max` - `floor(length / pitch)` is how many fit. Changing
@@ -522,16 +559,16 @@ records, the guide text says what the buttons do.
   file is downloaded as before.
 - **File → Import file…** brings a STEP, STL, OBJ, 3MF, glTF, FreeCAD, BRep, IFC, DXF or SVG file into the project that is
   open (the same as More → Insert → File).
-- **File → Export STL** or **Export 3MF** for 3D printing (3MF keeps body
-  names and colours), **Export STEP** for other CAD programs (colours go
+- **File → Export → STL** or **3MF** for 3D printing (3MF keeps body
+  names and colours), **STEP** for other CAD programs (colours go
   with it, and a STEP file's own colours come in with its bodies),
   **Export USDZ** for AR on an iPhone or iPad and for 3D viewers. With bodies
   selected (or isolated), only those are exported. On phones and tablets the
   **share mark** next to each export (and Save) sends the file straight to
   another app - mail, messages, a slicer…
-- **File → Export DXF (sketch)** saves a sketch's curves as a 2D drawing for
+- **File → Export sketch → DXF** saves a sketch's curves as a 2D drawing for
   laser cutters, CNC and drawing programs: open **Items**, tap the sketch, then
-  File → Export DXF. Construction lines go on their own layer.
+  File → Export sketch → DXF. Construction lines go on their own layer.
 - **File → Export MP4 timelapse** plays History from the first step to the last
   and saves it as a video (see [History](#history-change-anything-later)).
 - **File → New project** starts an empty one; the open project stays in the
@@ -691,6 +728,13 @@ three.js view. Units are millimetres internally; the display unit is a setting.
   `polygon {center,radius,sides,angle}`, `spline {points,closed,mode}`,
   `polyline {points,closed}`; `construction: true` marks helper geometry.
   Sketch coordinates are 2D in the sketch plane (`xDir`, and `normal × xDir`).
+- A distance constraint (`type: "distance"`, `value`) ties: two points
+  (`pts`, each `{e, p}`: a curve's id and `a`, `b`, `c` for a centre, `k0`,
+  `k1`... for corners); a point and a line (`pts` one, `curves` the line); two
+  lines; a line and a closed shape (`curves: [line, shape]`, the gap square
+  across); or, with `prop: "x"` or `"y"`, a shape's centre from a side of the
+  shape round it (`pts`: the side's two ends, then the centre), measured along
+  X or Y only, the side kept square to that axis.
 - A region reference `{c, a}` is the region's centroid and area in sketch
   coordinates (it survives small edits).
 - Feature types: `sketch`, `extrude`, `revolve` (`axis`, `angle`, `travel`),
