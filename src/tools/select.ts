@@ -532,7 +532,14 @@ export class SelectTool implements Tool {
       for (const list of groups.values()) rows.push(...list);
       // Where it is in the Items list.
       const ids = this.pickedIds();
-      if (ids.length) rows.push("-", { label: "Reveal in Items", run: () => this.app.revealInItems(ids) });
+      rows.push("-");
+      if (ids.length) rows.push({ label: "Reveal in Items", run: () => this.app.revealInItems(ids) });
+      // Kept under a name, to pick again from the Browser in one tap (as Fusion's Create Selection Set).
+      if (this.app.saveSelectionSet) rows.push({ label: "Create Selection Set", run: () => void this.app.saveSelectionSet!() });
+      // A body picked: its file, straight from here (a hold on a phone).
+      const bodies = bodiesOf(this.app.selection);
+      if (bodies.length && this.app.exportPicked)
+        rows.push({ label: bodies.length > 1 ? `Export ${bodies.length} bodies` : "Export", kids: [{ label: "STEP", run: () => this.app.exportPicked!("step") }, { label: "STL", run: () => this.app.exportPicked!("stl") }], run: () => {} });
     }
     // (The menu starts with a search for any tool - with something picked, its own tools are found first.)
     viewMenu(this.app, p.x, p.y, rows, true);

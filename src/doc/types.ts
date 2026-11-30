@@ -962,6 +962,18 @@ export type Units = "mm" | "cm" | "m" | "in" | "ft";
 
 /** A measurement pinned in 3D: a label, optionally with a dimension line a→b. */
 /** A thing a pinned measurement is of: a body, or a face, an edge or a corner of one (by its number on the body). */
+/**
+ * A selection set, as Fusion's: what was picked, kept under a name in the project and picked again in one tap from
+ * the Browser. A face or an edge is kept with what it looks like (as a pin's are), so that it is found again after
+ * the model changes and its number with it; a sketch's curves, planes and the rest by their ids.
+ */
+export interface SelectionSet {
+  id: string;
+  name: string;
+  /** Faces, edges, bodies and corners (found again by look), or anything else picked as it was. */
+  items: ({ of: PinOf } | { sel: Record<string, unknown> & { kind: string } })[];
+}
+
 export interface PinOf {
   kind: "body" | "face" | "edge" | "vertex";
   body: string;
@@ -1009,6 +1021,8 @@ export interface ProjectDoc {
   /** Ids of bodies / sketches / planes hidden from the Items panel. */
   hidden: string[];
   pins: PinDef[];
+  /** Selection sets (the Browser's): picks kept under a name, picked again in one tap. */
+  selectionSets?: SelectionSet[];
   /** Custom names for bodies (by body id), set from Items. */
   names: Record<string, string>;
   /** Items folders: any bodies / sketches / planes / images, grouped. */

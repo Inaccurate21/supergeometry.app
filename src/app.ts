@@ -15,7 +15,7 @@ import { initAssistant } from "./ui/assistant";
 import { findAction, flatten, openCommandSearch, showShortcuts } from "./ui/commands";
 import { customKeys, KeyRunner, strokeOf, type KeyCommand } from "./ui/keymap";
 import { setKeySource, showKeys } from "./ui/keysWindow";
-import type { EdgeFeature, EdgeRef, ExtrudeFeature, ExtrudeSource, Feature, FillToPlaneFeature, ImageFeature, LoftFeature, PathRef, PinDef, PinOf, PlaneDef, PlaneFeature, ProjectDoc, RevolveFeature, ShellFeature, SketchEntity, SketchFeature, SplitFeature, SweepFeature, TransformFeature, Units, Vec3 } from "./doc/types";
+import type { EdgeFeature, EdgeRef, ExtrudeFeature, ExtrudeSource, Feature, FillToPlaneFeature, ImageFeature, LoftFeature, PathRef, PinDef, PinOf, PlaneDef, PlaneFeature, ProjectDoc, SelectionSet, RevolveFeature, ShellFeature, SketchEntity, SketchFeature, SplitFeature, SweepFeature, TransformFeature, Units, Vec3 } from "./doc/types";
 import { emptyDoc } from "./doc/types";
 import { editedStep } from "./doc/freeformEdits";
 import { createVariable, insertFile, insertImage, acceptFor, MESH_MAX } from "./io/insert";
@@ -31,7 +31,7 @@ import { KernelClient } from "./kernel/client";
 import type { ExportFormat, RegenResult } from "./kernel/protocol";
 import { settings } from "./settings";
 import { dimVariables, PinLayer } from "./tools/annotate";
-import { MeasureTool, remeasured } from "./tools/measure";
+import { found, marked, MeasureTool, remeasured } from "./tools/measure";
 import { BimTool } from "./bim/bimTool";
 import { openSheet } from "./bim/sheet";
 import { openDrawing } from "./bim/drawing";
@@ -338,6 +338,10 @@ export class App implements AppContext {
         this.store.commit((d) => d.views.push(sv));
       },
       openJoints: () => this.setTool(new AssemblyTool(this)),
+      saveSelectionSet: () => void this.saveSelectionSet(),
+      applySelectionSet: (id) => this.applySelectionSet(id),
+      updateSelectionSet: (id) => this.updateSelectionSet(id),
+      renameSelectionSet: (id) => void this.renameSelectionSet(id),
       selectPlane: (id) => this.togglePick({ kind: "plane", id }),
       deleteBody: (id) => this.store.add({ ...this.store.newIdentity("delete"), type: "delete", bodies: [id] }),
       deleteFeature: (id) => this.store.remove(id),
@@ -777,6 +781,76 @@ export class App implements AppContext {
   addPin(pin: PinDef): void {
     this.setPins([...this.pins, pin]);
     this.ui.toast(`Pinned ${pin.text}`);
+  }
+
+  // ------------------------------------------------------------ selection sets
+
+  /** What is picked, as a selection set keeps it: faces, edges, bodies and corners with what they look like. */
+  private setItems(): SelectionSet["items"] {
+    return this.selection.map((s) =>
+      s.kind === "body" || s.kind === "face" || s.kind === "edge" || s.kind === "vertex"
+        ? { of: marked(this.view, structuredClone(s) as PinOf) }
+        : { sel: structuredClone(s) as unknown as Record<string, unknown> & { kind: string } },
+    );
+  }
+
+  /** What is picked now, kept under a name in the Browser's Selection sets (as Fusion's). */
+  async saveSelectionSet(): Promise<void> {
+    if (!this.selection.length) return void this.ui.toast("Pick faces, edges, bodies or sketch curves first, then save them as a set");
+    const items = this.setItems();
+    const n = (this.store.doc.selectionSets ?? []).length + 1;
+    const v = await this.ui.dialog("Selection set", [{ key: "name", label: "Name", value: `Selection set ${n}` }]);
+    const name = v?.name.trim();
+    if (!name) return;
+    this.store.commit((d) => (d.selectionSets = [...(d.selectionSets ?? []), { id: `set-${Date.now().toString(36)}`, name, items }]));
+    this.items.render(this.result);
+    this.ui.toast(`${name}: ${items.length} kept`);
+  }
+
+  /** A selection set picked again: what is still there (a face found by its look), the rest said. */
+  applySelectionSet(id: string): void {
+    const set = this.store.doc.selectionSets?.find((x) => x.id === id);
+    if (!set) return;
+    const sels: Sel[] = [];
+    for (const it of set.items) {
+      if ("of" in it) {
+        const o = found(this.view, it.of);
+        // (As a pick is: what it is and where, without the look it was found by.)
+        if (o) sels.push({ kind: o.kind, body: o.body, ...(o.face !== undefined ? { face: o.face } : {}), ...(o.edge !== undefined ? { edge: o.edge } : {}), ...(o.vertex !== undefined ? { vertex: o.vertex } : {}) } as unknown as Sel);
+      } else {
+        const s = it.sel as unknown as Sel;
+        const sk = "sketch" in s ? (s as { sketch: string }).sketch : null;
+        if (!sk || this.store.find(sk)) sels.push(s);
+      }
+    }
+    this.setTool(null);
+    this.setSelection(sels);
+    const gone = set.items.length - sels.length;
+    this.ui.toast(gone ? `${set.name}: ${sels.length} picked, ${gone} no longer there` : `${set.name}: ${sels.length} picked`);
+  }
+
+  /** A selection set kept anew from what is picked now. */
+  updateSelectionSet(id: string): void {
+    if (!this.selection.length) return void this.ui.toast("Pick what the set should hold first");
+    const items = this.setItems();
+    this.store.commit((d) => (d.selectionSets = (d.selectionSets ?? []).map((x) => (x.id === id ? { ...x, items } : x))));
+    this.items.render(this.result);
+    this.ui.toast(`${this.store.doc.selectionSets?.find((x) => x.id === id)?.name}: ${items.length} kept`);
+  }
+
+  async renameSelectionSet(id: string): Promise<void> {
+    const set = this.store.doc.selectionSets?.find((x) => x.id === id);
+    if (!set) return;
+    const v = await this.ui.dialog("Rename", [{ key: "name", label: "Name", value: set.name }]);
+    const name = v?.name.trim();
+    if (!name) return;
+    this.store.commit((d) => (d.selectionSets = (d.selectionSets ?? []).map((x) => (x.id === id ? { ...x, name } : x))));
+    this.items.render(this.result);
+  }
+
+  /** The picked bodies exported (right-click or hold on a body): STEP or STL. */
+  exportPicked(format: "step" | "stl"): void {
+    void this.export(format);
   }
 
   /** The pinned measurement whose label is at that place on the page (null: none). */

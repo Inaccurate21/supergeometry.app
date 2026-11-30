@@ -30,6 +30,12 @@ export interface ItemsHandlers {
   saveView(): void;
   /** Assemblies (a joint tapped). */
   openJoints(): void;
+  /** Selection sets: what is picked now kept under a name; one picked again; kept anew from what is picked; renamed. */
+  saveSelectionSet(): void;
+  applySelectionSet(id: string): void;
+  updateSelectionSet(id: string): void;
+  renameSelectionSet(id: string): void;
+
   /** Nothing selected any more (the selected items went into a folder). */
   deselect(): void;
 }
@@ -107,7 +113,7 @@ export class ItemsPanel {
     // click that's in progress would swallow that click).
     const d = this.store.doc;
     const sig = JSON.stringify([
-      d.hidden, d.names, d.folders, this.h.isolated(), d.units, d.views, d.joints?.map((j) => [j.id, j.name]), settings.value.showAxes, settings.value.showOriginPlanes, settings.value.originPlanes, [...this.checked], this.picking, this.moving, [...this.collapsed], [...this.selectedIds], this.used,
+      d.hidden, d.names, d.folders, this.h.isolated(), d.units, d.views, d.selectionSets?.map((x) => [x.id, x.name, x.items.length]), d.joints?.map((j) => [j.id, j.name]), settings.value.showAxes, settings.value.showOriginPlanes, settings.value.originPlanes, [...this.checked], this.picking, this.moving, [...this.collapsed], [...this.selectedIds], this.used,
       result?.bodies.map((b) => [b.id, b.name]),
       d.features.filter((f) => ["sketch", "plane", "axis", "image"].includes(f.type)).map((f) => [f.id, f.name, f.type]),
     ]);
@@ -170,6 +176,27 @@ export class ItemsPanel {
         li.append(del);
       }
       this.simpleRow("plus", "Save current view", () => this.h.saveView(), "browser-add");
+    }
+    // Selection sets (as Fusion's): a tap picks one again; ↻ keeps what is picked now in it; the pencil renames it.
+    const sets = d.selectionSets ?? [];
+    if (category("Selection sets", sets.length)) {
+      for (const set of sets) {
+        const li = this.simpleRow("filter", `${set.name} (${set.items.length})`, () => this.h.applySelectionSet(set.id));
+        li.title = "Tap to pick these again";
+        const btn = (icon: IconName | null, glyph: string, title: string, run: () => void) => {
+          const b = el("button", "icon-btn");
+          b.title = title;
+          if (icon) b.innerHTML = icons[icon];
+          else b.textContent = glyph;
+          b.addEventListener("click", (e) => (e.stopPropagation(), run()));
+          li.append(b);
+        };
+        btn(null, "↻", "Keep what is picked now in this set", () => this.h.updateSelectionSet(set.id));
+        btn("rename", "", "Rename", () => this.h.renameSelectionSet(set.id));
+        btn("trash", "", "Delete the set (what is in it stays)", () => (this.store.commit((x) => (x.selectionSets = (x.selectionSets ?? []).filter((y) => y.id !== set.id))), this.render(this.last)));
+      }
+      const add = this.simpleRow("plus", "Save current selection", () => this.h.saveSelectionSet(), "browser-add");
+      add.title = "Pick faces, edges, bodies or sketch curves first";
     }
     if (category("Origin", -1)) {
       const st = settings.value;

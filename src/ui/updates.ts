@@ -19,6 +19,15 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-01",
+    version: "0.10.7.0",
+    added: [
+      "Selection sets, as Fusion's: pick faces, edges, bodies or sketch curves, then right-click (or hold) and Create Selection Set, or Save current selection in the Browser's Selection sets. The set is kept in the project under its name: a tap on it picks them all again, ↻ keeps what is picked now in it, the pencil renames it and the bin deletes it. Faces and edges are found again by what they look like, so a set still holds after the model changes.",
+      "Export from the right-click menu (a hold on a touch screen): with bodies picked, Export > STEP or STL saves just them, named after the body.",
+      "Changes from the original app (to 30 November, version 0.7.5): variables in value boxes (ƒx), at the move handle and in a sketch's dimensions (the variable's name, then Tab for its value), a search at the top of the right-click menu (S stays as it was), shortcuts of your own in Settings > Controls, the section turned with curved arrows, pocket, hole and boss faces moved as one piece, distance-from-edge boxes in a sketch on a face, and many stress-tested fixes. Measure keeps our window, and now its pins are measured again when the model changes, an angle is pinned with its arc, many faces or edges add up to a total, and the pinned list has its own undo and redo.",
+    ],
+  },
+  {
     date: "2026-11-28",
     version: "0.10.6.0",
     added: [
@@ -233,11 +242,9 @@ export const UPDATES: Update[] = [
       "Shortcuts of your own. Settings > Controls (it was Mouse) has Custom under Keyboard shortcuts: a window with every command and tool, each with its key. Tap a key and press the new one: a single press, or two or three in a row, with or without Ctrl, Alt and Shift. Backspace takes a shortcut away, the small arrow puts the app's own back, and Reset all restores everything. They are kept on this device.",
       "More > Update says what the update brings. Before you take it, the window lists the new things and the fixes of the newer version, with its number. When you already have the newest version it says so, and the Update line in More reads Latest version. With no connection it asks as before.",
       "Measure: the pinned list has its own undo and redo, left of Clear all. They take back and bring back pinning, unpinning and Clear all, and leave the steps of the model alone.",
-      "Measure: the window is narrower on phones, and a whole body lists its Volume first, then Surface area, then Size.",
       "Section View: the cut can be turned. Two curved double arrows sit in front of the yellow arrow: drag one to tip the cut up and down, the other to swing it left and right. It turns about a line through the foot of the arrow, a whole degree at a time, and the angle is shown as you drag.",
       "Section View: the cut face is a calmer, dusty pink. It is still the hatched pink that marks a cut, without the glare it had when a zoomed-in detail filled the screen with it.",
       "A pinned angle between two edges or two flat faces is drawn with its arc, dashed with an arrow at each end like the lines of the other pins, and bright when pointed at. Edges that meet have it at their corner; edges that do not touch have it where their lines cross when run on. Two faces have it on the line where they meet, and their angle is the one between the faces there (90 degrees at a box's edge, 120 between a hexagon's sides). Pinned labels that would sit on top of each other (a distance and an angle of the same two edges) are placed one under the other.",
-      "Measure: an arrow beside the X folds the two options away (Include X, Y, Z deltas, Show pinned measurements) to leave more room for the values, and brings them back.",
       "Measure: pointing at a pinned measurement on the model lights it up in the Measure window too, and the pinned list scrolls to it when it is out of view. On a touch screen, tap the label.",
       "Measure starts with what is already picked: select the faces, edges or bodies first, then tap Measure, and their sizes are listed at once. With two straight edges picked the list has their Angle, ready to pin. Where the two edges meet at a corner it is the angle between them at that corner (120 degrees on a hexagon, not 60), and the pin sits on the corner.",
       "Pinned measurements follow the model. Change a size, drag a face or an edge, scale the body or undo a step, and every pinned value is measured again and moves with what it measures. Measurements pinned before this update stay as they were: pin them again to have them follow.",
@@ -265,7 +272,6 @@ export const UPDATES: Update[] = [
       "Import and export: a mirrored part of a glTF file comes in the right way out and deep trees are read; a cut-short BRep file is refused instead of hanging the page; damaged zip files (FreeCAD and others) are said plainly; a USDZ export is not spoiled by one bad point.",
       "Fillet or chamfer on several edges that meet could leave a dark slit beside the round and stray marks on it. The corner where the rounds met was built with a gap. When that happens the edges are now rounded one after another, which comes out clean, and the step says so in a note.",
       "A pinned measurement stays on the faces and edges it was pinned on. Moving or turning a face could renumber the faces of its body, and a pin then measured a different face. Pins now find their faces and edges by where they are, which way they face and how big they are.",
-      "The Measure window (and the sketch constraints window) can no longer be dragged up under the bar at the top of the page. On a phone its top ended up behind the project name and the File, Items and More buttons, and every try to drag it back pressed one of them.",
       "Sketch: with two lines picked, tapping the angle box and pressing Enter keeps that angle as a constraint, shown on the drawing as an angle dimension. Before, the angle was only kept when a different number was typed over it.",
       "Sketch: a second angle set on a line that already had one no longer throws the shape about. The first angle came to mean its opposite, and the line at its other side swung over to make it true. Each angle now stays the number it was given.",
     ],
@@ -407,9 +413,7 @@ export const UPDATES: Update[] = [
       "Hole catches on more: tap near the point where an axis passes through the face, or near a sketch drawn on the face (the end of a line, where lines meet or cross, the centre of a circle), and the hole sits exactly there.",
       "A mesh you can edit: an STL, OBJ or 3MF mesh now comes in with real faces where it can. Flat sides are one face each, and plain holes, bosses, pins and rounded upright corners are truly round, so Hole, Thread, Fillet and push/pull work on them. It helps simple parts most: chamfered holes, rounded edges and sculpted shapes come in as before. A mesh already in a project: tap its body, then Make Faces.",
       "A mesh file that holds several separate parts comes in as one body for each part.",
-      "Dimensions in a sketch are drawn as dimensions: lines out from what is measured, a line with arrows and the size on it. Click a size and type a new one right there.",
       "Pick a line, click Length and press Enter: that length is now a dimension, without retyping it.",
-      "Constraints show what they tie together: a mark on every line involved, and pointing at a mark (or tapping it) lights up everything it ties. Pick a line and the lines it is tied to show faintly.",
       "Extrude, Revolve and Sweep say when only one part of a cut-up shape is picked, and that tapping its other parts adds them.",
       "In a sketch, Constraints (n) on a picked line or shape opens the list of its constraints: delete one, type a new size, or delete them all.",
       "More → About: the app's name at the top opens the project's page on GitHub.",
@@ -419,7 +423,6 @@ export const UPDATES: Update[] = [
     ],
     fixed: [
       "Every change to a body with very many faces is quicker.",
-      "In a sketch, constraint marks and dimension boxes no longer sit on top of each other.",
       "A shell's rim can be rounded on both edges by half the wall (two 0.5 mm fillets on a 1 mm wall), for a fully round rim.",
       "Two edges in one line with different walls beside them, rounded together, come out as two clean rounds.",
       "In a sketch, a line that ends on a circle closes the shape it should: the area between them fills and can be extruded.",
