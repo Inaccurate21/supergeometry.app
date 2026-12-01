@@ -286,7 +286,7 @@ export class SelectTool implements Tool {
     // outline too: one tap takes the shape under it (to extrude); a double
     // tap opens the sketch to edit. (A mouse can aim for one or the other.)
     // (Also while a tool waits for a shape: Loft took no taps on a thin blade tip.)
-    if (hit?.kind === "curve" && count < 2 && isTouchDevice && (!this.pending || this.pending.accepts.includes("profile"))) {
+    if (hit?.kind === "curve" && count < 2 && isTouchDevice && !settings.value.shapesAsLines && (!this.pending || this.pending.accepts.includes("profile"))) {
       const under = this.app.view.pick(p.x, p.y, { edgeTolPx: 0, curves: false, profiles: true, edges: false, vertices: false });
       // A shape of another sketch under the finger wins too: a path drawn from
       // the middle of the circle to sweep along opened its sketch instead.
@@ -304,7 +304,7 @@ export class SelectTool implements Tool {
       const tool = new SketchTool(this.app, { sketchId: hit.sketch });
       this.app.setSelection([]);
       this.app.setTool(tool);
-      if (hit.kind === "curve") tool.preselect([hit.entity]);
+      if (hit.kind === "curve") tool.preselect([hit.entity], [], "point" in hit ? (hit as { point?: Vec3 }).point : undefined);
       else tool.preselect([], [{ e: hit.entity, p: hit.p }]);
       return true;
     }
@@ -336,7 +336,10 @@ export class SelectTool implements Tool {
       // lets that one go; a tap on nothing lets them all go.
       // (A tap had picked that thing alone, with a + on the line - or Shift - to add.)
       const i = sel.findIndex((x) => sameSel(x, s!));
-      this.app.setSelection(i >= 0 ? sel.filter((_, j) => j !== i) : [...sel, s]);
+      // As Fusion's, with a mouse or a pen: a click picks this alone (again: lets it go); Shift or Ctrl adds or lets go.
+      // (A finger always adds: there is no Shift on a touch screen.)
+      if (p.type !== "touch" && settings.value.clickReplaces && !p.add && !p.shift) this.app.setSelection(i >= 0 && sel.length === 1 ? [] : [s]);
+      else this.app.setSelection(i >= 0 ? sel.filter((_, j) => j !== i) : [...sel, s]);
     }
     // Waiting for a body, and a corner of one was tapped (an STL's faces meet
     // in corners everywhere): that body is the pick.
@@ -511,8 +514,8 @@ export class SelectTool implements Tool {
         const run = it.run ?? it.children?.find((c) => c.run && !c.disabled)?.run;
         if (!run) continue;
         const row: MenuRow = { label: it.label, shortcut: it.shortcut, disabled: it.disabled, run: () => run() };
-        // (Deselect All stays in plain sight, first.)
-        if (it.id === "deselect") {
+        // (Deselect All stays in plain sight, first - and Edit Sketch after it.)
+        if (it.id === "deselect" || it.id.startsWith("editSketch")) {
           rows.push(row);
           continue;
         }
@@ -807,6 +810,8 @@ export class SelectTool implements Tool {
         { id: "deleteBody", label: "Delete Body", icon: "trash", run: () => (app.store.add({ ...app.store.newIdentity("delete"), type: "delete", bodies }), app.setSelection([])) },
       ];
     }
+    // The sketch (or sketches) the pick was made from: open it to change it (as Fusion's Edit Sketch).
+    head.push(...this.editSketchItems(sel));
     switch (sel[0].kind) {
       case "profile":
         return [...head, ...this.profileActions()];
@@ -847,6 +852,51 @@ export class SelectTool implements Tool {
       default:
         return head;
     }
+  }
+
+  /**
+   * The sketches a pick was made from: a shape's own sketch; a face's - the sketch of the step that made it (an
+   * Extrude of a rectangle: its sketch); an edge's - those of the steps of the faces either side. Each opens with
+   * Edit Sketch, as Fusion's does from the face of a body built of several sketches.
+   */
+  sketchesOf(sel: Sel[]): string[] {
+    const doc = this.app.store.doc;
+    const sketchIds = new Set(doc.features.filter((f) => f.type === "sketch").map((f) => f.id));
+    const ofStep = (step: string | undefined): string[] => {
+      if (!step) return [];
+      if (sketchIds.has(step)) return [step];
+      const f = doc.features.find((x) => x.id === step);
+      if (!f) return [];
+      // (Any sketch the step names: its profile's, its path's, its axis' - the first ones it was made from.)
+      const text = JSON.stringify(f);
+      return [...sketchIds].filter((id) => text.includes(`"${id}"`));
+    };
+    const out: string[] = [];
+    for (const x of sel) {
+      if (x.kind === "profile" || x.kind === "curve" || x.kind === "point") out.push(x.sketch);
+      else if (x.kind === "face") {
+        const fi = this.app.view.body(x.body)?.faces[x.face];
+        out.push(...ofStep(fi?.step), ...ofStep(fi?.was));
+      } else if (x.kind === "edge") {
+        const ei = this.app.view.body(x.body)?.edges[x.edge];
+        for (const st of [...(ei?.steps ?? []), ...(ei?.was ?? [])]) out.push(...ofStep(st));
+      }
+    }
+    return [...new Set(out)];
+  }
+
+  private editSketchItems(sel: Sel[]): ToolItem[] {
+    const ids = this.sketchesOf(sel);
+    const name = (id: string) => this.app.store.find(id)?.name ?? "Sketch";
+    return ids.slice(0, 4).map((id, i) => ({
+      id: i ? `editSketch${i}` : "editSketch",
+      label: ids.length > 1 ? `Edit Sketch: ${name(id)}` : "Edit Sketch",
+      icon: "sketch" as const,
+      run: () => {
+        this.app.setSelection([]);
+        this.app.setTool(new SketchTool(this.app, { sketchId: id }));
+      },
+    }));
   }
 
   private profileActions(): ToolItem[] {

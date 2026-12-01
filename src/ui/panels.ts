@@ -541,6 +541,10 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
             ...(matchMedia("(any-pointer: fine)").matches ? [go("Mouse", mousePreset(settings.value.mouse).apps.split(",")[0], "mouse")] : []),
             go("S Pen", "", "pen"),
             keys,
+            // Picking as in Fusion: a click picks one thing, Shift or Ctrl adds (a finger always adds).
+            toggleRow("Click picks one, Shift adds", settings.value.clickReplaces, (v) => settings.set("clickReplaces", v)),
+            // A rectangle or polygon drawn as its sides (lines joined at the corners): one side can be picked alone.
+            toggleRow("Rectangles and polygons as lines", settings.value.shapesAsLines, (v) => settings.set("shapesAsLines", v)),
           ];
         },
       },

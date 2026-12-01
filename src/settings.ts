@@ -35,6 +35,10 @@ export interface Settings {
   sketchModelPick: boolean;
   /** In a sketch, a tap inside a closed shape picks its area (blue, with Extrude by it). */
   sketchRegionPick: boolean;
+  /** As Fusion's, with a mouse or a pen: a click picks that one thing alone; Shift (or Ctrl) adds it or lets it go. Off: every click adds. (A finger always adds: there is no Shift.) */
+  clickReplaces: boolean;
+  /** A rectangle or a polygon drawn is its sides, lines joined at the corners (as Fusion's): one side can be picked, sized or deleted alone. */
+  shapesAsLines: boolean;
   showGuidePoints: boolean;
   showSnapHints: boolean;
   gridLocked: boolean;
@@ -273,6 +277,8 @@ const DEFAULTS: Settings = {
   sketchBodies: "normal",
   sketchModelPick: true,
   sketchRegionPick: true,
+  clickReplaces: true,
+  shapesAsLines: true,
   showGuidePoints: true,
   showSnapHints: true,
   gridLocked: false,

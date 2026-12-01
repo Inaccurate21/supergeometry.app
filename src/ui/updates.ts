@@ -20,6 +20,18 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-01",
+    version: "0.10.8.0",
+    added: [
+      "Picking as in Fusion. With a mouse or a pen a click picks that one thing alone, and Shift (or Ctrl) adds it or lets it go - on the model and in a sketch, for faces, edges, bodies, lines, points and shapes. A finger still adds with every tap. Settings > Controls: Click picks one, Shift adds.",
+      "A rectangle or polygon drawn is its sides, lines joined at the corners (a rectangle's stay square), as in Fusion: a click on one side picks that side alone, to size it, constrain it or delete it; a click inside picks the whole shape. A rectangle from before is taken apart the same way when one of its sides is clicked. Settings > Controls: Rectangles and polygons as lines.",
+      "Edit Sketch from the model: right-click (or hold) on a face or an edge of a body, or on a sketch's shape, and Edit Sketch opens the sketch it was made from - each of them by name where it was made from several. It is first under More too.",
+      "Browser: right-click (or hold) on a row for its menu - a body's Export (STEP, STL), Isolate and Create Selection Set, a sketch's Edit Sketch, and Rename, Hide or Show, Delete. Drag a row up or down (a finger: hold it first) to put the bodies and sketches in your own order; it is kept with the project and does not change History.",
+      "OSNAP in Move/Rotate of a body: dragging an arrow, a square or the middle of the gimbal catches on another body's corners, edge ends and middles, round edges' centres and flat faces' middles - the body moves exactly as far as lines the gimbal up with that point - and the middle dot put somewhere lands on such a point. Its OSNAP choice is in the window (Smart, All, As in the sketch, Off); Shift while dragging leaves it out. And the Rotate box no longer shows the distance dragged along X.",
+      "Changes from the original app (to 1 December, version 0.7.6): Edit Freeform's Scale, up to three mirrors, box picking of points, edges and faces, Fill to a plane, a rounded edge for a thickness and its list of changes in History to open again; Offset Edge's Single and Chain; the sketch view from the side the model isn't on; Feedback to GitHub with the project attached; and fixes. The quick buttons beside a pick stay as they were here.",
+    ],
+  },
+  {
+    date: "2026-12-01",
     version: "0.10.7.0",
     added: [
       "Selection sets, as Fusion's: pick faces, edges, bodies or sketch curves, then right-click (or hold) and Create Selection Set, or Save current selection in the Browser's Selection sets. The set is kept in the project under its name: a tap on it picks them all again, ↻ keeps what is picked now in it, the pencil renames it and the bin deletes it. Faces and edges are found again by what they look like, so a set still holds after the model changes.",

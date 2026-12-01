@@ -11,6 +11,9 @@ import { QuickActions } from "./quickActions";
 import { evaluate, fmtLen } from "../units";
 import type { ToolPointer } from "../view/input";
 import { FeatureOp, type Slot } from "./featureOp";
+import { modelSnapAt } from "./modelSnap";
+import { settings } from "../settings";
+import { tr } from "../i18n";
 import { axisDrag, Handle } from "./handles";
 import { axisSlot, chainThrough, curvesSlot, directionSlot, faceOfName, facesSlot, pathSlot, planeSlot, pointSlot, sectionsSlot } from "./slots";
 import { edgeRefOf, edgesOfFace, faceIndexOf, faceRefOf, goneRefs, oppositeFace, sourceFrame, targetOf, type AppContext, type Sel } from "./tool";
@@ -1762,6 +1765,38 @@ export class TransformOp extends FeatureOp<TransformFeature> {
     }
   }
 
+  /**
+   * The numbers in the window, in its order: ΔX, ΔY, ΔZ (only where they are shown - a step opened again, a touch
+   * screen) and the angle. (Always all four, the X a drag moved went into the angle's box with a mouse.)
+   */
+  private panelValues(): number[] {
+    const o = this.feature.op;
+    if (o.kind !== "move") return [];
+    const shown = !!this.existing || isTouchDevice;
+    return shown ? [o.translate[0], o.translate[1], o.translate[2], o.rotate?.angle ?? 0] : [o.rotate?.angle ?? 0];
+  }
+
+  /** Move/Rotate's gimbal snaps too (OSNAP): its choice in the window, as the steps with a point to pick have it. */
+  protected wantsOsnap(): boolean {
+    return this.kind === "move" || super.wantsOsnap();
+  }
+
+  /**
+   * OSNAP while the gimbal is dragged: a corner, an edge's end or middle, a round edge's centre or a flat face's
+   * middle of another body (or of a sketch) near the pointer - as the mode in the window says. Not on what is being
+   * moved itself.
+   */
+  private osnapAt(p: ToolPointer): { at: Vec3; what: string } | null {
+    if ((settings.value.modelOsnap ?? "smart") === "off" || p.shift) return null;
+    const mine = new Set(this.feature.bodies);
+    const own = (b: string) => mine.has(b) || b === this.feature.id || b.startsWith(`${this.feature.id}:`);
+    const view = this.app.view;
+    let hit = view.pick(p.x, p.y, { profiles: false, planes: false, axes: false, edgeTolPx: Math.max(10, p.tol) });
+    // (The body moved lies over what it is moved onto: what is under it.)
+    if (hit && "body" in hit && own(hit.body)) hit = view.facesAt(p.x, p.y).find((h) => h.kind === "face" && !own(h.body)) ?? null;
+    return modelSnapAt(this.app, hit, p.x, p.y, Math.max(12, p.tol));
+  }
+
   /** A body tapped in Items: added to what's moved / patterned, or (there already) taken out - never the last (that tap does nothing). */
   toggleBody(id: string): boolean {
     const bs = this.feature.bodies;
@@ -2256,16 +2291,19 @@ export class TransformOp extends FeatureOp<TransformFeature> {
       const hit = view.pick(p.x, p.y, { profiles: false, planes: false, axes: false, edgeTolPx: Math.max(10, p.tol) });
       const now = add(this.center, o.translate);
       const n = view.cam.viewDir().toArray() as Vec3;
+      // (OSNAP: a corner, an edge's end or middle, a round edge's or a flat face's centre near the pointer.)
+      const os = (settings.value.modelOsnap ?? "smart") !== "off" && !p.shift ? modelSnapAt(this.app, hit, p.x, p.y, Math.max(12, p.tol)) : null;
       const at: Vec3 | null =
-        hit?.kind === "vertex" ? (view.vertexOf(hit.body, hit.vertex) ?? hit.point) : hit?.kind === "edge" || hit?.kind === "face" ? hit.point : view.rayToPlane(p.x, p.y, { origin: now, normal: n, xDir: xDirFor(n) });
+        os?.at ?? (hit?.kind === "vertex" ? (view.vertexOf(hit.body, hit.vertex) ?? hit.point) : hit?.kind === "edge" || hit?.kind === "face" ? hit.point : view.rayToPlane(p.x, p.y, { origin: now, normal: n, xDir: xDirFor(n) }));
       if (!at) return;
+      this.showSnap(os);
       this.app.setHover(hit?.kind === "vertex" ? { kind: "vertex", body: hit.body, vertex: hit.vertex } : hit?.kind === "edge" ? { kind: "edge", body: hit.body, edge: hit.edge } : null);
       this.pivotOn = hit && (hit.kind === "vertex" || hit.kind === "edge" || hit.kind === "face") ? hit : null;
       // (Where the dot is shown is the centre moved with the body so far.)
       this.center = sub(at, o.translate);
       if (o.rotate) o.rotate.origin = this.center;
       this.gimbal?.setCenter(at);
-      this.app.ui.setLabel(p.x, p.y, hit?.kind === "vertex" ? "Centre: on the corner" : hit?.kind === "edge" ? "Centre: on the edge" : hit?.kind === "face" ? "Centre: on the face" : "Centre");
+      if (!os) this.app.ui.setLabel(p.x, p.y, hit?.kind === "vertex" ? "Centre: on the corner" : hit?.kind === "edge" ? "Centre: on the edge" : hit?.kind === "face" ? "Centre: on the face" : "Centre");
       if (o.rotate?.angle) this.update();
       return;
     }
@@ -2277,7 +2315,20 @@ export class TransformOp extends FeatureOp<TransformFeature> {
     const step = niceStep(view.cam.worldPerPixel(view.height) * 4);
     const snap = (v: number) => (p.shift ? v : Math.round(v / step) * step);
     const part = dr.part;
-    if (part.kind === "axis") {
+    // OSNAP: a point of another body near the pointer - the move goes as far as lines the gimbal up with it.
+    const os = part.kind !== "ring" ? this.osnapAt(p) : null;
+    this.showSnap(os);
+    if (os && part.kind === "axis") {
+      const dir = this.axes[part.i];
+      const d = dot(sub(os.at, dr.center), dir);
+      o.translate = add(dr.t0, scale(dir, d));
+      this.boxAt(p, `${fmtLen(d)} · ${tr(os.what)}`);
+    } else if (os && (part.kind === "plane" || part.kind === "center")) {
+      const w = sub(os.at, dr.center);
+      const n = part.kind === "plane" ? this.axes[part.i] : null;
+      o.translate = add(dr.t0, n ? sub(w, scale(n, dot(w, n))) : w);
+      this.boxAt(p, `${fmtLen(len(sub(o.translate, dr.t0)))} · ${tr(os.what)}`);
+    } else if (part.kind === "axis") {
       const dir = this.axes[part.i];
       const d = snap(axisDrag(view, dr.center, dir, dr.from, p));
       o.translate = add(dr.t0, scale(dir, d));
@@ -2307,11 +2358,12 @@ export class TransformOp extends FeatureOp<TransformFeature> {
       this.boxAt(p, `${Math.round(total * 10) / 10}°`);
     }
     this.unlinkMoved("op.translate", dr.t0, o.translate, "op.rotate.angle", dr.a0, o.rotate?.angle);
-    this.app.ui.updatePanelValues([o.translate[0], o.translate[1], o.translate[2], o.rotate?.angle ?? 0]);
+    this.app.ui.updatePanelValues(this.panelValues());
     this.update();
   }
 
   up(): void {
+    this.showSnap(null);
     if (this.patDrag) {
       this.patDrag = null;
       this.typing.reset();
@@ -2350,7 +2402,7 @@ export class TransformOp extends FeatureOp<TransformFeature> {
     if (!dr || o.kind !== "move") return null;
     const part = dr.part;
     const refresh = () => {
-      this.app.ui.updatePanelValues([o.translate[0], o.translate[1], o.translate[2], o.rotate?.angle ?? 0]);
+      this.app.ui.updatePanelValues(this.panelValues());
       this.update();
     };
     // Squares/centre: along the direction dragged so far.

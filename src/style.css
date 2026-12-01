@@ -9326,3 +9326,28 @@ html.android-app body.items-open #topbar {
 .icon-btn.off {
   opacity: 0.5;
 }
+
+/* The Browser: a row dragged to a new place - the row itself faded, a line where it would go, its name by the pointer. */
+.items-row.dragging {
+  opacity: 0.45;
+}
+.items-row.drop-before {
+  box-shadow: inset 0 2px 0 var(--accent, #3d8bff);
+}
+.items-row.drop-after {
+  box-shadow: inset 0 -2px 0 var(--accent, #3d8bff);
+}
+.items-drag-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 80;
+  pointer-events: none;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--chrome-solid);
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-size: 13px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+}

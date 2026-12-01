@@ -81,6 +81,7 @@ export interface QuickPlace {
  * rounding and bevelling. Color and Fade always last, after the tools named here and those not (see `LAST`).
  */
 const MORE_ORDER: string[][] = [
+  ["editSketch", "editSketch1", "editSketch2", "editSketch3"],
   ["thread"],
   ["move", "moveVertex"],
   ["extrude"],

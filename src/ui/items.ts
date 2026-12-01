@@ -32,6 +32,8 @@ export interface ItemsHandlers {
   openJoints(): void;
   /** Selection sets: what is picked now kept under a name; one picked again; kept anew from what is picked; renamed. */
   saveSelectionSet(): void;
+  /** A row's own menu (right-click, or a hold on a touch screen): Export, Edit Sketch, Rename, Hide, Isolate, Delete… */
+  rowMenu(row: { id: string; name: string; isBody: boolean; isSketch: boolean; hidden: boolean }, x: number, y: number): void;
   applySelectionSet(id: string): void;
   updateSelectionSet(id: string): void;
   renameSelectionSet(id: string): void;
@@ -113,7 +115,7 @@ export class ItemsPanel {
     // click that's in progress would swallow that click).
     const d = this.store.doc;
     const sig = JSON.stringify([
-      d.hidden, d.names, d.folders, this.h.isolated(), d.units, d.views, d.selectionSets?.map((x) => [x.id, x.name, x.items.length]), d.joints?.map((j) => [j.id, j.name]), settings.value.showAxes, settings.value.showOriginPlanes, settings.value.originPlanes, [...this.checked], this.picking, this.moving, [...this.collapsed], [...this.selectedIds], this.used,
+      d.hidden, d.names, d.folders, d.browserOrder, this.h.isolated(), d.units, d.views, d.selectionSets?.map((x) => [x.id, x.name, x.items.length]), d.joints?.map((j) => [j.id, j.name]), settings.value.showAxes, settings.value.showOriginPlanes, settings.value.originPlanes, [...this.checked], this.picking, this.moving, [...this.collapsed], [...this.selectedIds], this.used,
       result?.bodies.map((b) => [b.id, b.name]),
       d.features.filter((f) => ["sketch", "plane", "axis", "image"].includes(f.type)).map((f) => [f.id, f.name, f.type]),
     ]);
@@ -222,7 +224,17 @@ export class ItemsPanel {
     }
 
     for (const [title, list] of Object.entries(rows)) {
-      const loose = list.filter((r) => !inFolder.has(r.id));
+      const order = d.browserOrder ?? [];
+      const rank = (id: string) => {
+        const i = order.indexOf(id);
+        return i < 0 ? order.length : i;
+      };
+      // (In the order rows were dragged to; the rest after them, as they come.)
+      const loose = list
+        .filter((r) => !inFolder.has(r.id))
+        .map((r, i) => ({ r, i }))
+        .sort((a, b) => rank(a.r.id) - rank(b.r.id) || a.i - b.i)
+        .map((x) => x.r);
       if (title !== "Bodies" && !loose.length) continue;
       if (!category(title, loose.length)) continue;
       if (!loose.length) this.list.append(el("li", "items-empty", bodies.length ? "All in folders" : "No bodies yet"));
@@ -347,9 +359,125 @@ export class ItemsPanel {
     twoTap(del, `items:${r.id}`, () => r.remove());
     li.append(eye, label, ren, del);
     li.dataset.id = r.id;
+    this.rowGestures(li, label, r, hidden.has(r.id));
     li.classList.toggle("selected", this.selectedIds.has(r.id));
     li.classList.toggle("flash", this.revealed.has(r.id));
     this.list.append(li);
+  }
+
+  /**
+   * A row's gestures: right-click (or a hold that does not move, on a touch screen) opens its menu; a press dragged
+   * up or down (a mouse at once, a finger after a hold) moves the row among its own kind - the order is kept with
+   * the project, for the Browser only (History's order of steps is not changed).
+   */
+  private rowGestures(li: HTMLElement, label: HTMLElement, r: Row, hidden: boolean): void {
+    const info = { id: r.id, name: r.name, isBody: !!r.isBody, isSketch: r.icon === "sketch", hidden };
+    li.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.h.rowMenu(info, e.clientX, e.clientY);
+    });
+    let press: { id: number; x: number; y: number; t: number; touch: boolean; held: boolean; dragging: boolean; timer: number } | null = null;
+    let ghost: HTMLElement | null = null;
+    let swallow = false;
+    label.addEventListener("click", (e) => {
+      if (swallow) ((swallow = false), e.stopImmediatePropagation(), e.preventDefault());
+    }, true);
+    const end = () => {
+      if (press) clearTimeout(press.timer);
+      press = null;
+      ghost?.remove();
+      ghost = null;
+      for (const x of this.list.querySelectorAll(".drop-before, .drop-after, .dragging")) x.classList.remove("drop-before", "drop-after", "dragging");
+    };
+    li.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || (e.target as HTMLElement).closest(".icon-btn, .items-check")) return;
+      const touch = e.pointerType !== "mouse";
+      const pr = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), touch, held: false, dragging: false, timer: 0 };
+      // A finger held still: the row is held - moved now, it is dragged; let go, its menu.
+      pr.timer = window.setTimeout(() => {
+        if (press !== pr || pr.dragging) return;
+        pr.held = true;
+        li.classList.add("dragging");
+        navigator.vibrate?.(15);
+      }, 450);
+      press = pr;
+    });
+    li.addEventListener("pointermove", (e) => {
+      const pr = press;
+      if (!pr || e.pointerId !== pr.id) return;
+      const moved = Math.hypot(e.clientX - pr.x, e.clientY - pr.y);
+      if (!pr.dragging) {
+        // (A finger that moves before the hold is a scroll of the list.)
+        if (pr.touch && !pr.held) {
+          if (moved > 8) end();
+          return;
+        }
+        if (moved < 6) return;
+        pr.dragging = true;
+        try {
+          li.setPointerCapture(e.pointerId);
+        } catch {
+          // (a synthetic pointer)
+        }
+        li.classList.add("dragging");
+        ghost = el("div", "items-drag-ghost", r.name);
+        document.body.append(ghost);
+      }
+      e.preventDefault();
+      if (ghost) ghost.style.transform = `translate(${e.clientX + 12}px, ${e.clientY - 10}px)`;
+      for (const x of this.list.querySelectorAll(".drop-before, .drop-after")) x.classList.remove("drop-before", "drop-after");
+      const over = this.rowAt(e.clientY, li);
+      if (over) over.li.classList.add(over.after ? "drop-after" : "drop-before");
+    });
+    const up = (e: PointerEvent) => {
+      const pr = press;
+      if (!pr || e.pointerId !== pr.id) return;
+      if (pr.dragging) {
+        swallow = true;
+        setTimeout(() => (swallow = false), 0);
+        const over = this.rowAt(e.clientY, li);
+        if (over) this.reorder(r.id, over.li.dataset.id!, over.after);
+      } else if (pr.held && e.type === "pointerup") {
+        // Held and let go where it was: its menu.
+        swallow = true;
+        setTimeout(() => (swallow = false), 0);
+        this.h.rowMenu(info, e.clientX, e.clientY);
+      }
+      end();
+    };
+    li.addEventListener("pointerup", up);
+    li.addEventListener("pointercancel", up);
+  }
+
+  /** The row of the same kind as `from` under that height of the page, and whether the drop goes after it. */
+  private rowAt(clientY: number, from: HTMLElement): { li: HTMLElement; after: boolean } | null {
+    // (Rows of its own heading: from it to the next heading.)
+    const all = [...this.list.children] as HTMLElement[];
+    const start = all.indexOf(from);
+    let a = start;
+    while (a > 0 && !all[a - 1].classList.contains("items-heading")) a--;
+    let b = start;
+    while (b < all.length - 1 && !all[b + 1].classList.contains("items-heading")) b++;
+    const rows = all.slice(a, b + 1).filter((x) => x.dataset.id && x !== from && !x.classList.contains("in-folder"));
+    let best: { li: HTMLElement; after: boolean } | null = null;
+    for (const li of rows) {
+      const rr = li.getBoundingClientRect();
+      if (clientY >= rr.top - 4 && clientY <= rr.bottom + 4) best = { li, after: clientY > rr.top + rr.height / 2 };
+    }
+    return best;
+  }
+
+  /** A row dragged before or after another: the Browser's order, kept with the project. */
+  private reorder(id: string, target: string, after: boolean): void {
+    if (id === target) return;
+    const shown = ([...this.list.querySelectorAll<HTMLElement>("li[data-id]")].map((x) => x.dataset.id!) as string[]).filter((x) => x !== id);
+    const at = shown.indexOf(target);
+    if (at < 0) return;
+    shown.splice(at + (after ? 1 : 0), 0, id);
+    const rest = (this.store.doc.browserOrder ?? []).filter((x) => !shown.includes(x));
+    this.store.commit((d) => (d.browserOrder = [...shown, ...rest]));
+    this.render(this.last);
   }
 
   /**

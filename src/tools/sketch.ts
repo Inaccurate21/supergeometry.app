@@ -1456,8 +1456,14 @@ export class SketchTool implements Tool {
   }
 
   /** Preselect curves (e.g. a profile's boundary when opening Move from a profile). */
-  preselect(ids: Iterable<string>, pts: PointRef[] = []): void {
-    this.selected = new Set(ids);
+  preselect(ids: Iterable<string>, pts: PointRef[] = [], at?: Vec3): void {
+    // (Tapped on the model at a side of a rectangle or polygon: that side alone.)
+    const list = [...ids];
+    if (at && list.length === 1 && settings.value.shapesAsLines && this.plane) {
+      const side = this.sideOf(list[0], toPlane(this.plane, at));
+      if (side) list[0] = side;
+    }
+    this.selected = new Set(list);
     this.selPts = [...pts];
     this.showSelection();
     this.updatePanel();
@@ -5567,7 +5573,33 @@ export class SketchTool implements Tool {
   }
 
   private commitAdd(es: SketchEntity[], cs: SketchConstraint[] = []): void {
-    this.commit([...this.entities, ...es.map((e) => (this.construction ? { ...e, construction: true } : e))], [...this.constraints, ...cs]);
+    let all = [...this.constraints, ...cs];
+    // A rectangle or polygon just drawn: its sides, lines joined at the corners (as Fusion's) - one side can then be
+    // picked, sized or deleted alone. (Settings: Rectangles and polygons as lines.)
+    if (settings.value.shapesAsLines && (this.kind === "rect" || this.kind === "polygon")) {
+      es = es.flatMap((e) => {
+        const out = (e.kind === "rect" || e.kind === "polygon") && explodeJoined(e, all, uid);
+        if (!out) return [e];
+        all = out.constraints;
+        return out.lines;
+      });
+    }
+    this.commit([...this.entities, ...es.map((e) => (this.construction ? { ...e, construction: true } : e))], all);
+  }
+
+  /**
+   * A side of a rectangle or polygon picked: the shape becomes its sides (lines joined at the corners, as a drag of
+   * its corner makes them) and that side is the pick - as in Fusion, where a rectangle is four lines. Null: not one.
+   */
+  private sideOf(id: string, uv: Vec2): string | null {
+    const e = this.entities.find((x) => x.id === id);
+    if (!e || (e.kind !== "rect" && e.kind !== "polygon")) return null;
+    const out = explodeJoined(e, this.constraints, uid);
+    if (!out) return null;
+    const near = out.lines.reduce((m, x) => (closestOnPrim(entityPrims(x)[0], uv).d < closestOnPrim(entityPrims(m)[0], uv).d ? x : m));
+    this.commit(this.entities.flatMap((x) => (x.id === id ? out.lines : [x])), out.constraints);
+    this.selected.delete(id);
+    return near.id;
   }
 
   private async commitText(): Promise<void> {
@@ -5985,6 +6017,8 @@ export class SketchTool implements Tool {
       const ptOk = !flt || (hit?.kind === "point" && (hit.p === "c" ? flt.centres || flt.sketchPoints : flt.sketchPoints));
       if (hit?.kind === "point" && hit.sketch === this.sketchId && onPoint && ptOk) {
         const r = { e: hit.entity, p: hit.p };
+        // (A click with a mouse, no Shift: this point alone, as Fusion's.)
+        if (p.type !== "touch" && settings.value.clickReplaces && !p.shift && !p.add && !(this.selPts.length === 1 && refKey(this.selPts[0]) === refKey(r) && !this.selected.size)) ((this.selPts = []), this.selected.clear());
         const i = this.selPts.findIndex((x) => refKey(x) === refKey(r));
         if (i >= 0) this.selPts.splice(i, 1);
         else (this.selPts.push(r), this.pickSeq.set(refKey(r), ++this.seq));
@@ -6034,8 +6068,17 @@ export class SketchTool implements Tool {
       else if (this.kind !== "select") this.setKind("select");
       return;
     }
-    if (this.selected.has(c.id)) this.selected.delete(c.id);
-    else (this.selected.add(c.id), this.pickSeq.set(c.id, ++this.seq));
+    // A side of a rectangle or polygon: that side alone (the shape taken apart into its joined sides).
+    const id = (this.kind === "select" && settings.value.shapesAsLines && this.sideOf(c.id, c.uv)) || c.id;
+    // As Fusion's, with a mouse or a pen: a click picks this alone; Shift or Ctrl adds it (or lets it go).
+    const alone = p.type !== "touch" && settings.value.clickReplaces && !p.shift && !p.add && this.kind === "select";
+    if (alone) {
+      const only = this.selected.size === 1 && this.selected.has(id) && !this.selPts.length;
+      this.selected.clear();
+      this.selPts = [];
+      if (!only) (this.selected.add(id), this.pickSeq.set(id, ++this.seq));
+    } else if (this.selected.has(id)) this.selected.delete(id);
+    else (this.selected.add(id), this.pickSeq.set(id, ++this.seq));
     this.selectionChanged();
   }
 
@@ -6053,7 +6096,9 @@ export class SketchTool implements Tool {
     const had = this.regionArrow?.sel ?? [];
     const same = had.some((x) => x.kind === "profile" && x.region === s.region);
     if (this.selected.size || this.selPts.length) this.clearSelection();
-    const next = same ? had.filter((x) => !(x.kind === "profile" && x.region === s.region)) : [...had, s];
+    // (A click with a mouse, no Shift: this shape alone, as Fusion's; Shift adds.)
+    const alone = p.type !== "touch" && settings.value.clickReplaces && !p.shift && !p.add;
+    const next = alone ? (same && had.length === 1 ? [] : [s]) : same ? had.filter((x) => !(x.kind === "profile" && x.region === s.region)) : [...had, s];
     if (!next.length) {
       this.hideRegionArrow();
       return true;

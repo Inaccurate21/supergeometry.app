@@ -57,7 +57,7 @@ import { definedCurves } from "./sketch/constraints";
 import { keepSizes } from "./doc/unitChange";
 import { bodiesOf, edgeRefOf, edgesOfFace, faceRefOf, sameSel, sourceFrame, sourcesOf, type AppContext, type Sel, type Tool } from "./tools/tool";
 import { openAppSettings, setupRightColumn } from "./ui/panels";
-import type { ToolItem } from "./ui/ui";
+import type { MenuRow, ToolItem } from "./ui/ui";
 import { el, isExpression, UI } from "./ui/ui";
 import { Timelapse } from "./ui/timelapse";
 import { fileFreshBodies } from "./doc/insertProject";
@@ -338,6 +338,7 @@ export class App implements AppContext {
       },
       openJoints: () => this.setTool(new AssemblyTool(this)),
       saveSelectionSet: () => void this.saveSelectionSet(),
+      rowMenu: (row, x, y) => this.browserRowMenu(row, x, y),
       applySelectionSet: (id) => this.applySelectionSet(id),
       updateSelectionSet: (id) => this.updateSelectionSet(id),
       renameSelectionSet: (id) => void this.renameSelectionSet(id),
@@ -846,6 +847,38 @@ export class App implements AppContext {
     if (!name) return;
     this.store.commit((d) => (d.selectionSets = (d.selectionSets ?? []).map((x) => (x.id === id ? { ...x, name } : x))));
     this.items.render(this.result);
+  }
+
+  /**
+   * A Browser row's own menu (right-click on it, or a hold on a touch screen): a body's Export (STEP, STL), a
+   * sketch's Edit Sketch, and Rename, Hide or Show, Isolate, Create Selection Set, Delete.
+   */
+  private browserRowMenu(row: { id: string; name: string; isBody: boolean; isSketch: boolean; hidden: boolean }, x: number, y: number): void {
+    const pickBody = () => this.setSelection([{ kind: "body", body: row.id }]);
+    const rows: (MenuRow | "-")[] = [];
+    if (row.isBody)
+      rows.push(
+        { label: "Export", kids: [{ label: "STEP", run: () => (pickBody(), void this.export("step")) }, { label: "STL", run: () => (pickBody(), void this.export("stl")) }], run: () => {} },
+        { label: "Isolate", run: () => this.isolate([row.id]) },
+        { label: "Create Selection Set", run: () => (pickBody(), void this.saveSelectionSet()) },
+      );
+    if (row.isSketch) rows.push({ label: "Edit Sketch", run: () => this.setTool(new SketchTool(this, { sketchId: row.id })) });
+    rows.push(
+      "-",
+      {
+        label: "Rename",
+        run: async () => {
+          const v = await this.ui.dialog("Rename", [{ key: "name", label: "Name", value: row.name }]);
+          const name = v?.name.trim();
+          if (!name) return;
+          if (row.isBody) this.store.commit((d) => (d.names = { ...(d.names ?? {}), [row.id]: name }));
+          else this.store.update(row.id, { name });
+        },
+      },
+      { label: row.hidden ? "Show" : "Hide", run: () => this.store.commit((d) => (d.hidden = row.hidden ? d.hidden.filter((h) => h !== row.id) : [...d.hidden, row.id])) },
+      { label: "Delete", run: () => (row.isBody ? this.store.add({ ...this.store.newIdentity("delete"), type: "delete", bodies: [row.id] }) : this.store.remove(row.id)) },
+    );
+    this.ui.menu(x, y, rows);
   }
 
   /** The picked bodies exported (right-click or hold on a body): STEP or STL. */

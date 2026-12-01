@@ -1096,6 +1096,8 @@ export interface ProjectDoc {
   names: Record<string, string>;
   /** Items folders: any bodies / sketches / planes / images, grouped. */
   folders?: ItemFolder[];
+  /** The Browser's own order of its rows (dragged there): ids, those not named after them as they come. */
+  browserOrder?: string[];
   /** History groups: runs of steps next to each other, shown folded under one name. */
   historyGroups?: HistoryGroup[];
   /** Body colours (by body id), "#rrggbb"; missing = the default grey. */
