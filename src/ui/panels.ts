@@ -26,7 +26,7 @@ import { loadPackage, packageInUse, packagesSupported, removePackage, type Packa
 /** More → App settings (set up with the right column). */
 export let openAppSettings: () => void = () => undefined;
 
-export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnits: (u: Units) => void, isolatedNames: () => string[] = () => []): void {
+export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnits: (u: Units) => void, isolatedNames: () => string[] = () => [], vars?: { on: () => boolean; set: (on: boolean) => void }): void {
   ui.addRight("fit", "fit", "Zoom to fit (F)", () => view.fitAll(), () => "Fit");
   // (Kept by id, with no button in the column: opened from Settings.)
   const stash = { host: el("div", ""), className: "right-btn" };
@@ -526,6 +526,8 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
           toggleRow("Number pad on screen", settings.value.numpad, (v) => settings.set("numpad", v)),
           // The round buttons beside what is picked (off: everything from the line at the bottom).
           toggleRow("Quick buttons", settings.value.quickButtons, (v) => settings.set("quickButtons", v)),
+          // The variables' tags on the model, on or off (More > Variables opens their list).
+          ...(vars ? [toggleRow("Show variables", vars.on(), (v) => (vars.set(v), draw()))] : []),
         ],
       },
       {

@@ -15,9 +15,10 @@ import { initAssistant } from "./ui/assistant";
 import { findAction, flatten, openCommandSearch, showShortcuts } from "./ui/commands";
 import { customKeys, KeyRunner, strokeOf, type KeyCommand } from "./ui/keymap";
 import { setKeySource, showKeys } from "./ui/keysWindow";
-import type { EdgeFeature, EdgeRef, ExtrudeFeature, ExtrudeSource, Feature, FillToPlaneFeature, ImageFeature, LoftFeature, PathRef, PinDef, PinOf, PlaneDef, PlaneFeature, ProjectDoc, SelectionSet, RevolveFeature, ShellFeature, SketchEntity, SketchFeature, SplitFeature, SweepFeature, TransformFeature, Units, Vec3 } from "./doc/types";
+import type { EdgeFeature, EdgeRef, ExtrudeFeature, ExtrudeSource, Feature, FillToPlaneFeature, FreeformEditFeature, FreeformFeature, ImageFeature, LoftFeature, PathRef, PinDef, PinOf, PlaneDef, PlaneFeature, ProjectDoc, SelectionSet, RevolveFeature, ShellFeature, SketchEntity, SketchFeature, SplitFeature, SweepFeature, TransformFeature, Units, Vec3 } from "./doc/types";
 import { emptyDoc } from "./doc/types";
-import { editedStep } from "./doc/freeformEdits";
+import { editedStep, reopenWhyNot, retypeMove } from "./doc/freeformEdits";
+import { DragTyping } from "./tools/dragTyping";
 import { createVariable, insertFile, insertImage, acceptFor, MESH_MAX } from "./io/insert";
 import { saveFile } from "./io/save";
 import { RefImages } from "./ui/refImages";
@@ -57,13 +58,13 @@ import { keepSizes } from "./doc/unitChange";
 import { bodiesOf, edgeRefOf, edgesOfFace, faceRefOf, sameSel, sourceFrame, sourcesOf, type AppContext, type Sel, type Tool } from "./tools/tool";
 import { openAppSettings, setupRightColumn } from "./ui/panels";
 import type { ToolItem } from "./ui/ui";
-import { el, UI } from "./ui/ui";
+import { el, isExpression, UI } from "./ui/ui";
 import { Timelapse } from "./ui/timelapse";
 import { fileFreshBodies } from "./doc/insertProject";
 import { Sentence } from "./ui/sentence";
 import { Ghost } from "./tools/ghost";
 import { arrangement, drawnRegions, materialRegions } from "./sketch/regions";
-import { evaluate, setUnits, setVariables, fmtLen } from "./units";
+import { evaluate, setUnits, setVariables, fmtLen, toDisplay, trim } from "./units";
 import { InputRouter } from "./view/input";
 import { pickTolerance } from "./device";
 import { ViewCube } from "./view/viewcube";
@@ -219,11 +220,9 @@ export class App implements AppContext {
         const b = this.view.bodyList.find((x) => x.id === id);
         return b ? [this.store.doc.names?.[id] ?? b.name ?? "Body"] : [];
       });
-    setupRightColumn(this.ui, this.view, this.store, (u) => this.setUnits(u), isolatedNames);
-    // Under them, only while the variables' tags are shown: a button that puts them away again.
-    this.varsButton = this.ui.addRight("variables-off", "variable", "Variables are shown: tap to hide them", () => this.variablesOff(), () => "Vars");
-    this.varsButton.classList.add("on", "vars-off");
-    this.markVars();
+    // (Settings ends with Show variables: the tags on the model on or off. The Vars button that stood under Settings
+    // while they were shown is gone; More > Variables opens their list.)
+    setupRightColumn(this.ui, this.view, this.store, (u) => this.setUnits(u), isolatedNames, { on: () => this.varsOn, set: (on) => this.showVariables(on) });
     // VR only in a headset's own browser (never on a computer, headset connected or not). A viewer: the model as a real thing in your room.
     // On a phone or tablet it's AR: the model in the room through the camera.
     const handheld = isTouchDevice && !isHeadset;
@@ -568,6 +567,7 @@ export class App implements AppContext {
     // A tool picked while History is playing: the playing ends (the project is shown again as it is).
     if (tool) this.timelapse.exit();
     this.tool.exit?.();
+    this.light(null);
     this.tool = next;
     this.input.handler = next;
     log("info", `tool: ${(next as { id?: string }).id ?? next.constructor.name}`);
@@ -1127,17 +1127,9 @@ export class App implements AppContext {
     if (this.varsOn && this.result) this.varTags.set(variableTags(this.store.doc.variables, this.store.doc.features, this.result));
   }
 
-  /** The Variables button: on (tags and their card), or off. */
-  private varsButton: HTMLElement | null = null;
-  /** The right column's Variables button is there only while they are shown. */
-  private markVars(): void {
-    if (this.varsButton) this.varsButton.style.display = this.varsOn ? "" : "none";
-  }
-
   private toggleVariables(): void {
     if (this.varsOn) return this.variablesOff();
     this.varsOn = true;
-    this.markVars();
     this.showVariableTags();
     this.varTags.setVisible(true);
     this.setTool(new VariablesTool(this));
@@ -1146,7 +1138,6 @@ export class App implements AppContext {
   /** The tags on or off, the card staying (its On switch). */
   showVariables(on: boolean): void {
     this.varsOn = on;
-    this.markVars();
     if (on) this.showVariableTags();
     this.varTags.setVisible(on);
     this.refreshTools();
@@ -1154,7 +1145,6 @@ export class App implements AppContext {
 
   variablesOff(): void {
     this.varsOn = false;
-    this.markVars();
     this.varTags.setVisible(false);
     if (this.tool instanceof VariablesTool) this.setTool(null);
     this.refreshTools();
@@ -1390,7 +1380,16 @@ export class App implements AppContext {
   }
 
   private refreshHighlights(): void {
-    this.view.setHighlights(this.selection, this.hover);
+    this.view.setHighlights(this.selection, this.lit.length ? [...(this.hover ? [this.hover] : []), ...this.lit] : this.hover);
+  }
+
+  /** Lit as the pointer is on the model is: a word of the bottom line the pointer is over (XY: its plane). */
+  private lit: Sel[] = [];
+
+  light(sels: Sel[] | null): void {
+    if (!sels?.length && !this.lit.length) return;
+    this.lit = sels ?? [];
+    this.refreshHighlights();
   }
 
   // ------------------------------------------------------------ history
@@ -1420,7 +1419,7 @@ export class App implements AppContext {
     // preview rebuilt the whole list - 5 ms for 200 steps, far more on a phone).
     const doc = this.store.doc;
     const shown = JSON.stringify([
-      doc.features.map((f) => [f.id, f.name, f.type, f.suppressed ? 1 : 0, f.rolledBack ? 1 : 0, f.type === "sketch" ? (f.log ?? 0) : 0, f.type === "transform" && f.steps?.length ? (f.unlinked ? 2 : 1) : 0]),
+      doc.features.map((f) => [f.id, f.name, f.type, f.suppressed ? 1 : 0, f.rolledBack ? 1 : 0, f.type === "sketch" || f.type === "freeform" || f.type === "freeformEdit" ? (f.log ?? 0) : 0, f.type === "transform" && f.steps?.length ? (f.unlinked ? 2 : 1) : 0]),
       this.result?.errors ?? [],
       this.tool.editingId ?? this.tool.activeSketch ?? null,
       [...warnings],
@@ -1458,8 +1457,66 @@ export class App implements AppContext {
         }),
       askName: async (title, current) => (await this.ui.dialog(title, [{ key: "name", label: "Name", value: current }]))?.name.trim() || null,
       breakAfter: (id) => this.breakAfter(id),
+      retype: (id, index, at) => this.retypeMove(id, index, at),
+      reopen: (id, index) => this.reopenAction(id, index),
       merge: () => void this.mergeHistory(),
     }, warnings);
+  }
+
+  /**
+   * A gimbal action in a freeform's list, or an Edit Freeform's, opened again: Edit Freeform with the shape as it was
+   * just after it, what it picked picked and its values to change - kept, the changes after it are done again on top
+   * and later edits get the same change. Refused in words where something after it changed the cage's points.
+   */
+  private reopenAction(id: string, index: number): void {
+    const why = reopenWhyNot(this.store.features, id, index);
+    if (why) return void this.ui.toast(why, "error");
+    const f = this.store.find(id);
+    if (f?.type === "freeformEdit") {
+      const t = editedStep(this.store.features, f.target, f.id);
+      if (t?.type === "freeform") return this.setTool(new FreeformTool(this, { feature: t, keep: { edit: f.id, at: index } }));
+    } else if (f?.type === "freeform") return this.setTool(new FreeformTool(this, { feature: f, keep: { inPlace: true, at: index } }));
+    this.ui.toast("The freeform this edits is gone", "error");
+  }
+
+  /** The value box a move in a freeform edit's list is typed again in (one at a time). */
+  private retyping: DragTyping | null = null;
+
+  /**
+   * A move in a freeform edit's list (History) typed again: its value box by that line, with ƒx - a number, or a
+   * variable or formula for it to follow from now on, as the gimbal's box takes. Its points move by the difference in
+   * that step and the edits after it (retypeMove); refused in words where a later change to the cage's points stands
+   * in the way.
+   */
+  private retypeMove(id: string, index: number, at: DOMRect): void {
+    const step = this.store.find<FreeformFeature | FreeformEditFeature>(id);
+    const entry = step?.log?.[index];
+    if (!entry || entry.d === undefined) return;
+    this.retyping?.hideBox();
+    const typing = (this.retyping = new DragTyping(this));
+    const r = this.view.canvas.getBoundingClientRect();
+    // (To the left of the History list, level with the line.)
+    const p = { x: at.left - r.left - 190, y: at.top - r.top - 8, tol: 8, type: "mouse" as const, shift: false, add: false };
+    typing.box(p, entry.expr ?? trim(toDisplay(entry.d)), {
+      kind: "length",
+      vars: true,
+      apply: (v, text) => {
+        const t = text?.trim() ?? "";
+        const expr = isExpression(t) ? t : undefined;
+        // (Tried on a copy first: refused, nothing is changed and nothing goes on Undo.)
+        const why = retypeMove(structuredClone(this.store.doc.features), id, index, v, expr);
+        if (why) return void this.ui.toast(why, "error");
+        this.store.commit((d) => void retypeMove(d.features, id, index, v, expr));
+      },
+      commit: () => (typing.hideBox(), (this.retyping = null)),
+    });
+    // (A press in the workspace - empty space or the model: the box goes, as after Enter. It stayed on the screen.)
+    const away = () => {
+      if (this.retyping !== typing) return;
+      typing.hideBox();
+      this.retyping = null;
+    };
+    this.view.canvas.addEventListener("pointerdown", away, { once: true });
   }
 
   /**
@@ -2501,9 +2558,17 @@ export class App implements AppContext {
     moreItem("m-about", () => showAbout());
     // GitHub: the project's page (code, issues, README), in a new tab.
     moreItem("m-github", () => openSupport("https://github.com/superGeometry/supergeometry.app"));
-    // Feedback: a bug report, suggestion or discussion, posted on r/supergeometry (Reddit's page, in a new tab).
-    // (Loaded on the first tap: most visits never open it.)
-    moreItem("m-feedback", () => void import("./ui/feedback").then(({ showFeedback }) => showFeedback()));
+    // Feedback: a bug report, suggestion or discussion, posted on GitHub's issues or r/supergeometry (the site's page,
+    // in a new tab) - with the project, zipped, to drag into GitHub's page if they tick it. (Loaded on the first tap:
+    // most visits never open it.)
+    moreItem("m-feedback", () =>
+      void import("./ui/feedback").then(({ showFeedback }) =>
+        showFeedback({
+          project: () => (this.store.doc.features.length ? { name: this.store.doc.name, text: JSON.stringify(this.store.doc) } : null),
+          say: (t) => this.ui.toast(t),
+        }),
+      ),
+    );
     // Support: a short list of ways (each opens in a new tab). One without a link yet says so.
     const donateList = document.getElementById("m-donate-list")!;
     on("m-donate", () => {

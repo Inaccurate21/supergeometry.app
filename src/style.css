@@ -2921,6 +2921,21 @@ form.dialog {
 .feedback-out {
   opacity: 0.85;
 }
+/* Feedback's switches, as Settings has them; what attaching means, a line under its switch. */
+.feedback-toggle {
+  padding: 0 2px;
+  color: var(--text);
+}
+/* (A row's own display put it back on the screen when it was hidden: a suggestion still showed Attach this project.) */
+.feedback-toggle[hidden],
+.feedback-note[hidden] {
+  display: none;
+}
+.feedback-note {
+  margin: -8px 2px 0;
+  font-size: 12px;
+  line-height: 1.4;
+}
 /* A phone on its side: a shorter description box, so the buttons stay in sight. */
 @media (orientation: landscape) and (max-height: 500px) {
   .dialog.feedback {
@@ -7377,8 +7392,25 @@ html[data-screen="phone"] #sentence {
   html[data-screen="phone"] body.sentence-ui.hint-shown #warn {
     bottom: calc(var(--sn-line, 48px) + var(--sn-sheet, 0px) + 70px + var(--hint-h, 40px) + 8px + var(--safe-b));
   }
+  /* (A tool's line on a phone held upright: every row of it in view, the bar as tall as it takes - up to 40% of the
+     screen. Two rows at most, the rest had to be slid to: Edit Freeform with faces picked takes four.) */
   html[data-screen="phone"] .sn-row.sn-wrap {
-    max-height: 94px;
+    max-height: 40vh;
+  }
+  /* (Exit and the tick in the last row's corner, the rows running the whole width over them - a space as wide as they
+     are kept at the end of the last row. They stood in a column of their own, empty above them.) */
+  html[data-screen="phone"] .sn-line:has(.sn-wrap) {
+    position: relative;
+  }
+  html[data-screen="phone"] .sn-line:has(.sn-wrap) .sn-end {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+  }
+  html[data-screen="phone"] .sn-row.sn-wrap::after {
+    display: block;
+    flex: 0 0 var(--sn-end-w, 88px);
+    height: 38px;
   }
 }
 html[data-screen="phone"] .sn-sheet {

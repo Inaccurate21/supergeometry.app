@@ -618,8 +618,75 @@ export interface FreeformFeature extends FeatureBase {
   thickness?: number;
   /** Which way the thickness goes from the surface (its normal side is "up"). */
   thickSide?: "up" | "down" | "both";
+  /** The edge of a thickened open shape rounded over (as Edit Freeform draws it), not cut square. */
+  thickRound?: boolean;
   /** Edited with symmetry across this plane (kept for the next edit, and shown). */
   symmetry?: { origin: Vec3; normal: Vec3 };
+  /** More mirror planes with it (up to two more): moves mirrored across each, and across them together. */
+  symmetryMore?: { origin: Vec3; normal: Vec3 }[];
+  /** Cage points moved by a variable typed into Edit Freeform's value box: moved again when it changes. */
+  follow?: FreeformFollow[];
+  /** What was done to it when it was made (Move face, Add detail…): shown under it in History, as a sketch's steps. */
+  log?: FreeformLog;
+}
+
+/**
+ * What one Edit Freeform did, in order: each change, and how many times running. A move along one way keeps how far
+ * (`d`, mm), the points it moved by how much for one unit of it (`moves`: [point, x, y, z], as `follow`'s), the cage it
+ * was made on (`key`), and a variable or formula it follows (`expr`, with the `follow` entry `fid`): typed again from
+ * History, its points move by the difference.
+ */
+export type FreeformLog = {
+  op: string;
+  n: number;
+  d?: number;
+  moves?: [number, number, number, number][];
+  key?: string;
+  expr?: string;
+  fid?: string;
+  /** A gimbal action: how it was done, to do it again with other values (opened again from History). */
+  g?: FreeformAction;
+  /** Where the points it moved were just before it ([point, x, y, z]): the shape is taken back past it from these. */
+  pre?: [number, number, number, number][];
+}[];
+
+/**
+ * A gimbal action as it was done in Edit Freeform (Move, Push, Turn, Scale): what to do it again with, in the
+ * coordinates the cage is kept in - the points it acted on, the gimbal's ways and middle, how far or how much, the
+ * mirrors it was mirrored across.
+ */
+export interface FreeformAction {
+  kind: "move" | "push" | "turn" | "scale";
+  /** Scale: every way alike (Uniform), or only the handle's way (X Y Z). */
+  uniform?: boolean;
+  /** The gimbal's part dragged: an arrow, a plane or a ring (its way 0, 1, 2), or the middle. */
+  part: { kind: "axis" | "plane" | "ring"; i: 0 | 1 | 2 } | { kind: "center" };
+  /** What was picked (its points are what it moved). */
+  picks: ({ kind: "vert"; i: number } | { kind: "edge"; e: [number, number] } | { kind: "face"; f: number })[];
+  axes: [Vec3, Vec3, Vec3];
+  center: Vec3;
+  /** The gimbal put somewhere (its middle dot dragged): its middle stays there when it is done again. */
+  pivot?: boolean;
+  d: Vec3;
+  ang: number;
+  k: Vec3;
+  along?: Vec3;
+  syms?: { origin: Vec3; normal: Vec3 }[];
+}
+
+/**
+ * Cage points that follow a variable (`exprs` "follow.N.distance" on the freeform, "patch.follow.N.distance" on an
+ * Edit Freeform step): each point moved by its own vector times `distance - at` (`at`: the distance the cage was kept
+ * with). `key`: the cage it was made for (its points and faces counted) - one changed since (an edge loop added) is
+ * left alone.
+ */
+export interface FreeformFollow {
+  moves: [number, number, number, number][];
+  distance: number;
+  at: number;
+  key: string;
+  /** Which move in an edit's list it is (that move typed again from History changes it). */
+  id?: string;
 }
 
 /**
@@ -632,7 +699,9 @@ export interface FreeformEditFeature extends FeatureBase {
   type: "freeformEdit";
   /** The freeform / Freeform Face step it edits. */
   target: string;
-  patch: Partial<Pick<FreeformFeature, "cage" | "surface" | "thickness" | "thickSide" | "symmetry">> & { grid?: number; more?: FaceRef[] };
+  patch: Partial<Pick<FreeformFeature, "cage" | "surface" | "thickness" | "thickSide" | "thickRound" | "symmetry" | "symmetryMore" | "follow">> & { grid?: number; more?: FaceRef[] };
+  /** What this edit did (Move face, Turn 2 faces, Add detail…): shown under it in History. */
+  log?: FreeformLog;
 }
 
 /**

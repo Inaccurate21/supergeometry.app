@@ -66,6 +66,8 @@ interface Word {
   key: string;
   /** What it would do to the pick, as dashed lines on the model, shown while the pointer is over it. */
   peek?: () => number[];
+  /** The pointer over it and off it (the tool's own `hover`). */
+  hover?: (on: boolean) => void;
   /** A group with something picked: its other tools - not for this pick as it is, each asks for its own as it starts - under the pick's own in its list. */
   rest?: Word[];
   /** In a row of its own in the list it is in, under the first, with this name over it. */
@@ -449,6 +451,7 @@ export class Sentence {
       kids: kids.length ? kids : undefined,
       soon: it.soon,
       peek: it.peek,
+      hover: it.hover,
       first: !!it.variantsWhenActive && !!it.run,
       value: v ? { now: Number(v.now) || 0, text: v.now, kind: v.int ? "int" : "number", put: (n) => v.put(n), min: v.min, max: v.max } : undefined,
     };
@@ -695,8 +698,9 @@ export class Sentence {
         if (!it.options.length) continue;
         const now = it.options.find((o) => o.id === it.value);
         const kids = it.options.map((o): Word => ({ key: `${key}-${o.id}`, kind: "verb", label: o.label, on: o.id === it.value, run: () => it.onChange(o.id) }));
-        // (One thing to do and no name - a slot's Clear: a tap.)
-        if (it.options.length === 1 && !it.label) out.push({ key, kind: "button", label: it.options[0].label, run: kids[0].run });
+        // (One thing to do and no name - a slot's Clear: a tap. Not a menu: it keeps its name with one thing in it.)
+        if (it.options.length === 1 && !it.label && !it.menu) out.push({ key, kind: "button", label: it.options[0].label, run: kids[0].run });
+        else if (it.menu) out.push({ key, kind: "choice", label: it.menu, kids });
         else out.push({ key, kind: "choice", cap: it.label, label: now?.label ?? it.options.map((o) => o.label).slice(0, 3).join(" · "), kids, ...(it.lead ? { lead: true } : {}) });
       } else if (it.type === "toggle") out.push({ key, kind: "toggle", label: it.label, icon: it.icon, on: it.value, run: () => it.onChange(!it.value) });
       else if (it.type === "number" || it.type === "slider") {
@@ -721,7 +725,7 @@ export class Sentence {
         const putExpr = it.type === "number" && it.onExpr ? (e: string | null) => (it.onExpr!(e), (it.expr = e ?? undefined)) : undefined;
         const says = expr ? `${expr.length > 16 ? `${expr.slice(0, 15)}…` : expr} = ${text}` : text;
         out.push({ key, kind: "value", cap: it.label, label: says, value: { now: it.value, text, kind, put, min: it.type === "slider" ? it.min : it.min, max: it.type === "slider" ? it.max : undefined, step: it.type === "slider" ? it.step : undefined, expr, putExpr } });
-      } else if (it.type === "button") out.push({ key, kind: "button", label: it.label, icon: it.icon ?? iconNameFor(it.label), pulse: it.primary, run: () => it.onClick() });
+      } else if (it.type === "button") out.push({ key, kind: "button", label: it.label, icon: it.icon ?? iconNameFor(it.label), pulse: it.primary, run: () => it.onClick(), hover: it.hover && ((on) => it.hover!(on)) });
       else if (it.type === "chips") {
         if (!it.chips.length) continue;
         const kids = it.chips.map((c, i): Word => ({ key: `${key}-${i}`, kind: c.used && !c.on ? "button" : "toggle", label: c.label, glyph: c.glyph, icon: c.used && !c.on ? "constraints" : undefined, on: !!c.on, run: () => c.onClick() }));
@@ -758,7 +762,9 @@ export class Sentence {
     // The pick, then its tool: the sentence goes on from the word it started with.
     if (b.about.startsWith("pick:")) this.lastPick = b.subject.label;
     else if (!b.about.startsWith("tool:")) this.lastPick = "";
-    const lead: Word[] = b.about.startsWith("tool:") && this.lastPick ? [{ key: "s-was", kind: "subject", label: this.lastPick, quiet: true }] : [];
+    // (Not before Edit Freeform: it picks for itself, and says how many points in its own name - "1 edge" there was
+    // the pick it was opened from, read as all it had picked.)
+    const lead: Word[] = b.about.startsWith("tool:") && this.lastPick && !b.about.startsWith("tool:Freeform") ? [{ key: "s-was", kind: "subject", label: this.lastPick, quiet: true }] : [];
     // (Another sentence: whatever was open belonged to the last one.)
     if (fresh && this.open && !(this.open.kind === "kids" && this.open.key === this.stays)) {
       this.typing?.end(false);
@@ -880,7 +886,12 @@ export class Sentence {
   }
 
   private barTall = "";
+  private endWide = "";
   private measure(): void {
+    // (How wide the end of the line is - Exit, the tick: on a phone held upright it stands in the last row's corner,
+    // and the rows keep that much of their last line clear for it. Less the row's own edge, which it covers too.)
+    const endW = `${Math.max(0, this.end.offsetWidth - 8)}px`;
+    if (endW !== this.endWide) this.line.style.setProperty("--sn-end-w", (this.endWide = endW));
     // (A phone held upright has the tag at the line's far end, beside undo: only the line's own height counts there.)
     const beside = document.documentElement.dataset.screen === "phone" && matchMedia("(max-width: 720px) and (orientation: portrait)").matches;
     const tag = this.tag.hidden || beside ? 0 : this.tag.offsetHeight;
@@ -976,10 +987,15 @@ export class Sentence {
       if (e.pointerType === "touch") return;
       const segs = word().peek?.();
       this.host.peek(segs?.length ? segs : null);
+      word().hover?.(true);
     });
-    d.addEventListener("pointerleave", () => this.host.peek(null));
+    d.addEventListener("pointerleave", () => {
+      this.host.peek(null);
+      word().hover?.(false);
+    });
     d.addEventListener("pointerdown", (e) => {
       this.host.peek(null);
+      word().hover?.(false);
       const now = word();
       down = { x: e.clientX, y: e.clientY, t: performance.now(), v: now.value?.now ?? 0, scrub: false, id: e.pointerId };
       clearTimeout(held);

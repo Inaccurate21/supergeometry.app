@@ -324,18 +324,17 @@ export class ExtrudeOp extends FeatureOp<ExtrudeFeature> {
       this.setHint();
       this.render();
     };
-    const items: ToolItem[] = (
-      out
-        ? [
-            { id: "join", label: "Add", icon: "union" },
-            { id: "new", label: "New body", icon: "newBody" },
-          ]
-        : [
-            { id: "cut", label: "Cut", icon: "subtract" },
-            { id: "intersect", label: "Intersect", icon: "intersect" },
-            { id: "new", label: "New body", icon: "newBody" },
-          ]
-    ).map((it) => ({ ...it, icon: it.icon as ToolItem["icon"], active: it.id === now, run: pick(it.id as Mode) }));
+    const all: Record<string, { id: string; label: string; icon: string }> = {
+      join: { id: "join", label: "Add", icon: "union" },
+      cut: { id: "cut", label: "Cut", icon: "subtract" },
+      intersect: { id: "intersect", label: "Intersect", icon: "intersect" },
+      new: { id: "new", label: "New body", icon: "newBody" },
+    };
+    const offered = out ? [all.join, all.new] : [all.cut, all.intersect, all.new];
+    // The one chosen is always there, lit - Add chosen on the line with it pulled back showed Cut, Intersect and New
+    // only, as if it would cut.
+    if (all[now] && !offered.includes(all[now])) offered.unshift(all[now]);
+    const items: ToolItem[] = offered.map((it) => ({ ...it, icon: it.icon as ToolItem["icon"], active: it.id === now, run: pick(it.id as Mode) }));
     const n = this.frame.normal;
     this.ops = QuickActions.of(this.app.view, items, this.frame.base, { facing: out ? n : [-n[0], -n[1], -n[2]], hideBack: false });
   }
@@ -3287,8 +3286,16 @@ function frameAt(app: AppContext, hit: PickHit, at: Vec3): Vec3[] | null {
     }
   }
   if (!x || !z || !(len(x) > 0.5) || !(len(z) > 0.5)) return null;
-  // Each arrow keeps the colour of the way it is nearest to: the one that points most upward is the blue one (Z),
-  // of the other two the one most along X the red one - a part tilted a little has its arrows where they were.
+  return gimbalFrame(x, z);
+}
+
+/**
+ * Three ways square to one another, from one along a part (x) and one square to it (z), as a gimbal's arrows. Each
+ * arrow keeps the colour of the way it is nearest to: the one that points most upward is the blue one (Z), of the
+ * other two the one most along X the red one - a part tilted a little has its arrows where they were. X, Y and Z
+ * themselves when the part stands square to them.
+ */
+export function gimbalFrame(x: Vec3, z: Vec3): Vec3[] {
   const three = [x, norm(cross(z, x)), z];
   const up = three.reduce((m, a) => (Math.abs(a[2]) > Math.abs(m[2]) + 1e-9 ? a : m));
   const zz = up[2] < 0 ? scale(up, -1) : up;

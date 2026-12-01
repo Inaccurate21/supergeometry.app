@@ -19,10 +19,34 @@ import { icons } from "../ui/icons";
 import type { ToolItem } from "../ui/ui";
 import type { Viewport } from "../view/viewport";
 import { clampToFree } from "./annotate";
+import { isCoarse } from "../device";
+
+/**
+ * Where the last press on the page was (not one on these buttons), and when: the press that made the pick. The buttons
+ * stand beside the middle of what was picked - a face's, an edge's, a body's - which can be right where it was clicked:
+ * the second click of a double click (the whole body) or the next pick then landed on a button.
+ */
+let lastPress: { x: number; y: number; t: number } | null = null;
+if (typeof window !== "undefined")
+  window.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (!(e.target instanceof Element && e.target.closest(".quick-actions"))) lastPress = { x: e.clientX, y: e.clientY, t: performance.now() };
+    },
+    true,
+  );
+/**
+ * How far the buttons keep from that press, on every side: well out of the way of the cursor still resting there (a
+ * double click's second click, the next pick, a small slip), a finger's width and more on a touch screen. (44 px was
+ * still felt as right under the cursor.)
+ */
+const CLEAR_OF_PRESS = isCoarse ? 72 : 100;
 
 /** By kind of pick: the tools to offer, best first (the first two there are and can be used now). */
 export const QUICK = {
   // (A freeform surface's face: Edit Freeform first - shaping it again is what it is for.)
+  // (One of them in the row - a flat face's Sketch; Move/Rotate Face first under More. A round face's Thread is not in
+  // the row but first under More, the row then only More and Delete.)
   face: ["editFreeform", "thread", "sketch", "move", "fillet", "thicken"],
   // (Fillet first, before Chamfer. Its dot is on the edge to drag as well.)
   edge: ["fillet", "chamfer", "move", "thread", "connect"],
@@ -50,19 +74,24 @@ export interface QuickPlace {
 }
 
 /**
- * Under More: the tools used most, each always in the same place whatever is picked - in this order, most used
- * first. One the pick has no use for is left out and those after it move up; what is not named here comes after,
- * as the pick lists it. (Each line: the ids one name goes by on a face, an edge, a body.)
+ * Under More: one order for every pick - a face, an edge, a point, a body, a freeform's - in this order. One the pick
+ * has no use for is left out and those after it move up; what is not named here comes after, as the pick lists it.
+ * (Each line: the ids one name goes by on a face, an edge, a body.) Thread, Move, Extrude, Fillet and Chamfer first: a
+ * round face's Thread, a face's, an edge's, a body's or a point's Move, a flat face's Extrude right after it, then
+ * rounding and bevelling. Color and Fade always last, after the tools named here and those not (see `LAST`).
  */
 const MORE_ORDER: string[][] = [
+  ["thread"],
+  ["move", "moveVertex"],
   ["extrude"],
+  ["moveBody"],
+  ["fillet"],
+  ["chamfer"],
   ["offsetFace", "offsetEdge", "offsetFromEdge", "offset"],
   ["plane", "planePerp", "planeEdge"],
   ["split"],
   ["shell"],
   ["scale"],
-  ["fillet"],
-  ["chamfer"],
   ["loft"],
   ["revolve"],
   ["sweep"],
@@ -77,8 +106,13 @@ const MORE_ORDER: string[][] = [
   ["lip"],
   ["boss"],
   ["snap"],
+  ["axis"],
+  ["connect"],
 ];
 const MORE_PLACE = new Map(MORE_ORDER.flatMap((ids, i) => ids.map((id) => [id, i] as const)));
+/** The very last under More, in this order: how a body looks, after all that changes it. (Named in the order above,
+ * a tool it did not name came after them.) */
+const LAST = ["color", "opacity"];
 
 /**
  * How often each tool has been started from these buttons, kept on this device only: the ones used most are
@@ -149,6 +183,19 @@ export class QuickActions {
     walk(items);
     const picked = (QUICK[kind] as readonly string[]).map((id) => byId.get(id)).filter((it): it is ToolItem => !!it && !it.disabled && (!!it.run || !!it.children?.length) && (!it.beta || it.id === "editFreeform")).slice(0, MOST_OF[kind] ?? MOST);
     if (!all) return picked.length ? new QuickActions(view, picked, at, place) : null;
+    // An edge or a body: only More, then Delete - their tools all under More (an edge's Fillet, Chamfer and Move first
+    // there, a body's Move, Fillet and Chamfer). A face: its one tool (a flat face's Sketch), then More, then Delete -
+    // More always right before Delete, where it was.
+    // A face, edge or point of a freeform: Edit Freeform, More, Delete - the rest (a point's Move too) under More.
+    const freeIt = kind === "face" || kind === "edge" || kind === "vertex" ? byId.get("editFreeform") : undefined;
+    const free = freeIt && !freeIt.disabled && !!freeIt.run ? freeIt : undefined;
+    const moreByDelete = kind === "edge" || kind === "body" || kind === "face" || !!free;
+    // (A face keeps only a flat one's Sketch or a freeform one's Edit Freeform in the row: a round face's Thread, a
+    // curved side's Fillet go under More, the row then only More and Delete.)
+    // (A freeform's point: Edit Freeform alone - it is moved there, and Delete removed nothing.)
+    if (free && kind === "vertex") return new QuickActions(view, [free], at, place);
+    // (This app keeps its own row: the likeliest tools beside the pick, as before - not only More and Delete.)
+    if (free) picked.splice(0, picked.length, free);
     // On the model: Delete beside them, and a last button that opens every other tool the pick has. The few most likely
     // stay the row; the rest come up under it only when asked for, so nothing is crowded.
     const usable = (it: ToolItem | undefined): it is ToolItem => !!it && !it.disabled && !!it.run;
@@ -177,15 +224,16 @@ export class QuickActions {
       rest.splice(rest.indexOf(pats[1]), 1);
     }
     // Each in its place (a sort that keeps the order of those it has no place for).
-    const rankOf = (it: ToolItem) => MORE_PLACE.get(it.id === "patl" || it.id === "patc" ? "pattern" : it.id) ?? MORE_ORDER.length;
+    const rankOf = (it: ToolItem) => (LAST.includes(it.id) ? MORE_ORDER.length + 1 + LAST.indexOf(it.id) : (MORE_PLACE.get(it.id === "patl" || it.id === "patc" ? "pattern" : it.id) ?? MORE_ORDER.length));
     const sorted = rest.map((it, i) => ({ it, i })).sort((a, b) => rankOf(a.it) - rankOf(b.it) || a.i - b.i).map((x) => x.it);
     rest.splice(0, rest.length, ...sorted);
-    // (Just one more: it is a button of the row, before Delete - a More that opens a single button is a tap wasted.)
-    if (rest.length === 1 && rest[0].run) {
+    // (Just one more: it is a button of the row, before Delete - a More that opens a single button is a tap wasted. Not
+    // beside a freeform's point, edge or face: its row is always Edit Freeform, More, Delete.)
+    if (rest.length === 1 && rest[0].run && !free) {
       const one = rest.pop()!;
       row.splice(del && row.includes(del) ? row.indexOf(del) : row.length, 0, one);
     }
-    return row.length || rest.length ? new QuickActions(view, row, at, place, rest) : null;
+    return row.length || rest.length ? new QuickActions(view, row, at, place, rest, moreByDelete) : null;
   }
 
   /** These very buttons (a tool's own choices, the one in use lit), beside `at`. None with Quick buttons switched off. */
@@ -194,6 +242,7 @@ export class QuickActions {
   }
 
   private readonly facing?: Vec3;
+  private press?: [number, number];
   private more?: HTMLButtonElement;
 
   private constructor(
@@ -202,8 +251,11 @@ export class QuickActions {
     private readonly at: Vec3,
     private readonly place: QuickPlace,
     rest: ToolItem[] = [],
+    moreByDelete = false,
   ) {
     this.facing = place.facing;
+    // (The press that made this pick: a second ago or less. Kept as it was - the buttons never run from the cursor.)
+    if (lastPress && performance.now() - lastPress.t < 1000) this.press = [lastPress.x, lastPress.y];
     this.box.className = "quick-actions";
     const button = (it: ToolItem) => {
       const b = document.createElement("button");
@@ -301,7 +353,10 @@ export class QuickActions {
         fitNames(grid);
         this.layout();
       });
-      row.append(more);
+      // (Right before Delete: a pick's one tool, More, Delete - or More and Delete alone. Else last, after Delete.)
+      const del = moreByDelete ? items.findIndex((it) => it.id === "delete" || it.id === "deleteBody") : -1;
+      if (del >= 0) row.insertBefore(more, row.children[del]);
+      else row.append(more);
       this.more = more;
     }
     this.box.append(grid);
@@ -317,6 +372,9 @@ export class QuickActions {
     document.body.append(this.box);
     view.frameHooks.add(this.hook);
     window.addEventListener("resize", this.refit);
+    // A value box put up after them (a flat face's thickness, shown a moment after the pick), or taken away: placed
+    // again at once, off it. (Placed only when the view was drawn again, they could stay on top of it.)
+    this.boxWatch.observe(document.body, { childList: true });
     fitNames(this.box);
     this.layout();
   }
@@ -347,29 +405,62 @@ export class QuickActions {
       }
     }
     const g = this.place.gap ?? 46;
-    const spots: [number, number][] = [
-      ...first,
-      [s[0], s[1] + g + hh],
-      [s[0], s[1] - g - hh],
-      [s[0] - g - hw, s[1]],
-      [s[0] + g + hw, s[1]],
-    ].map((p) => clampToFree(p as [number, number], hw, hh));
-    // (Nor under a value box on the model - an extrude's distance, beside its arrow.)
+    // (Nor on or against a value box on the model - an extrude's distance beside its arrow, a face's thickness: 18 px
+    // apart at least. 6 px apart, they read as one on the other.)
     const boxes = [...document.querySelectorAll<HTMLElement>(".dim-widget")].map((b) => b.getBoundingClientRect()).filter((r) => r.width > 0);
-    const clear = ([x, y]: [number, number]) => !boxes.some((r) => x + hw + 6 > r.left && x - hw - 6 < r.right && y + hh + 6 > r.top && y - hh - 6 < r.bottom);
-    const [x, y] = spots.find(clear) ?? spots[0];
+    const M = 18;
+    const clear = ([x, y]: [number, number]) => !boxes.some((r) => x + hw + M > r.left && x - hw - M < r.right && y + hh + M > r.top && y - hh - M < r.bottom);
+    // Nor near where it was clicked: the next click there is on the model, not on a button.
+    const p = this.press;
+    const offPress = ([x, y]: [number, number]) => !p || Math.abs(p[0] - x) > hw + CLEAR_OF_PRESS || Math.abs(p[1] - y) > hh + CLEAR_OF_PRESS;
+    // Each way out from the pick's middle (the way away from its arrow first, then below, above, left, right): as near
+    // as it may stand, then further out that way only as far as it takes to be clear of the press. The way that has to
+    // go least further wins - the side away from where it was clicked; the first of them when it is a tie.
+    // (They jumped to a ring far out on every side when the near one was over the click.)
+    const ways: { u: [number, number]; d0: number }[] = [
+      ...first.map((q) => {
+        const dx = q[0] - s[0], dy = q[1] - s[1];
+        const l = Math.hypot(dx, dy) || 1;
+        return { u: [dx / l, dy / l] as [number, number], d0: l };
+      }),
+      ...([[0, 1], [0, -1], [-1, 0], [1, 0]] as [number, number][]).map((u) => ({ u, d0: Math.abs(u[0]) * hw + Math.abs(u[1]) * hh + g })),
+    ];
+    let best: { q: [number, number]; more: number } | null = null;
+    for (const { u, d0 } of ways)
+      for (let more = 0; more < 900 && (!best || more < best.more); more += 6) {
+        const q = clampToFree([s[0] + u[0] * (d0 + more), s[1] + u[1] * (d0 + more)], hw, hh);
+        if (clear(q) && offPress(q)) {
+          best = { q, more };
+          break;
+        }
+      }
+    const [x, y] = best?.q ?? clampToFree([s[0], s[1] + g + hh], hw, hh);
     this.box.style.transform = `translate(${Math.round(x - hw)}px, ${Math.round(y - hh)}px)`;
   }
 
+  private readonly boxWatch = new MutationObserver((ms) => {
+    const box = (n: Node) => n instanceof HTMLElement && n.classList.contains("dim-widget");
+    if (ms.some((m) => [...m.addedNodes].some(box) || [...m.removedNodes].some(box))) requestAnimationFrame(() => this.box.isConnected && this.layout());
+  });
+
   dispose(): void {
+    this.boxWatch.disconnect();
     this.view.frameHooks.delete(this.hook);
     window.removeEventListener("resize", this.refit);
     this.box.remove();
   }
 }
 
-/** A short name under the icon ("Move/Rotate Edge" → "Move"). */
+/**
+ * The quick buttons' own names, where the first word alone isn't the one wanted: an edge's Move/Rotate is Edge. (Only
+ * on the round buttons - its line at the bottom, the menus and the button's tip keep the tool's whole name.)
+ */
+const QUICK_NAMES: Record<string, string> = { "Move/Rotate Edge": "Edge" };
+
+/** A short name under the icon ("Move/Rotate Face" → "Move"). */
 function shortName(label: string): string {
+  const own = QUICK_NAMES[label];
+  if (own) return own;
   const s = label.replace(/…$/, "").split(/[/ –]/)[0];
   return s.length > 14 ? s.slice(0, 13) + "…" : s;
 }

@@ -1,5 +1,6 @@
 import { BETA_TYPES, mergingCommits } from "../doc/store";
 import { ungroupedSteps } from "../doc/historyGroups";
+import { editSummary } from "../doc/freeformEdits";
 import type { Feature, HistoryGroup } from "../doc/types";
 import { screenClass, watchScreenClass } from "../device";
 import type { FeatureError } from "../kernel/protocol";
@@ -62,6 +63,8 @@ export interface ToolItem {
    * of points, flat) drawn dashed on the model while the pointer is over it.
    */
   peek?: () => number[];
+  /** The pointer over it (true) and off it: what it is for lit on the model (XY: its plane). */
+  hover?(on: boolean): void;
   /** On the wheel, a tap opens a box by it to type a number into (`run` is what a column or menu does instead). */
   value?: { now: string; put(v: number): void; /** Whole numbers only (a drag steps by 1). */ int?: boolean; /** The least and most it can be. */ min?: number; max?: number };
   /** Its kinds go round the wheel in the order listed (Solid, 25%, 50%, 75%), not most used first. */
@@ -120,6 +123,8 @@ export type PanelItem =
       list?: boolean;
       /** Which tool this is (Scale: Uniform, X / Y / Z, By reference): on the line itself on a phone too, not behind Options. */
       lead?: boolean;
+      /** A menu: this name on the line whatever is chosen, its options in it (the chosen one lit; a menu of things to do has none chosen). */
+      menu?: string;
     }
   | { type: "toggle"; label: string; value: boolean; /** Its picture on the bottom bar (a switch had none: Construction stood higher than the buttons beside it). */ icon?: IconName; onChange(v: boolean): void }
   /**
@@ -127,7 +132,7 @@ export type PanelItem =
    * arches… The value shows beside it (`show` formats it).
    */
   | { type: "slider"; label: string; value: number; min: number; max: number; step?: number; show?(v: number): string; onInput(v: number): void }
-  | { type: "button"; label: string; icon?: IconName; onClick(): void; /** Blue: the step to take next (Apply). */ primary?: boolean }
+  | { type: "button"; label: string; icon?: IconName; onClick(): void; /** Blue: the step to take next (Apply). */ primary?: boolean; /** The pointer over it (true) and off it: what it is for lit on the model. */ hover?(on: boolean): void }
   /** A row of one-tap chips (e.g. the constraints that fit a selection); `on` ones are lit. */
   | { type: "chips"; label?: string; chips: { label: string; glyph?: string; on?: boolean; title?: string; /** In the first row with those that are on, though not lit itself (Constraints' list of them all). */ used?: boolean; onClick(): void }[]; empty?: string; /** One word on the line, its list in two rows: those on (and `used`) first, under `split[0]`; the rest under `split[1]`. */ split?: [string, string] };
 
@@ -180,6 +185,10 @@ export interface HistoryHandlers {
   askName(title: string, current: string): Promise<string | null>;
   /** The breakpoint after this step (the later ones off), or none (null). */
   breakAfter?(id: string | null): void;
+  /** A move in a freeform edit's list typed again: its value box, by that line of History. */
+  retype?(id: string, index: number, at: DOMRect): void;
+  /** A gimbal action in a freeform edit's list opened again: Edit Freeform at that moment, its values to change. */
+  reopen?(id: string, index: number): void;
   /** Flatten the history into the bodies as they are. */
   merge?(): void;
 }
@@ -1366,6 +1375,12 @@ export class UI {
         if (it.icon) b.innerHTML = icons[it.icon];
         b.append(it.label);
         b.addEventListener("click", it.onClick);
+        if (it.hover) {
+          const hover = it.hover;
+          b.addEventListener("pointerenter", (e) => e.pointerType !== "touch" && hover(true));
+          b.addEventListener("pointerleave", () => hover(false));
+          b.addEventListener("pointerdown", () => hover(false));
+        }
         row.append(b);
       }
     }
@@ -1998,12 +2013,16 @@ export class UI {
       // button, and one stray tap deleted a whole extrude.
       const del = iconButton("trash", "Delete", () => undefined);
       twoTap(del, `history:${f.id}`, () => h.remove(f.id));
-      // A sketch's own steps fold out under it (closed by default).
-      const steps = f.type === "sketch" ? (f.log ?? []) : [];
+      // A sketch's own steps fold out under it (closed by default) - and what a freeform, or an Edit Freeform, did.
+      // (An Edit Freeform made before edits kept their list: one worked out from how it left the cage.)
+      const worked = f.type === "freeformEdit" && !f.log;
+      const ffLog = f.type === "freeform" ? (f.log ?? []) : f.type === "freeformEdit" ? (f.log ?? editSummary(features, f.id)) : [];
+      const steps = f.type === "sketch" ? (f.log ?? []) : ffLog;
       if (steps.length) {
         const open = this.openSteps.has(f.id);
         const caret = el("button", "history-caret", open ? "▾" : "▸");
-        caret.title = open ? "Hide the steps in this sketch" : `Show the ${steps.length} step${steps.length > 1 ? "s" : ""} in this sketch`;
+        const what = f.type === "sketch" ? "in this sketch" : "this edit made";
+        caret.title = open ? `Hide the steps ${what}` : `Show the ${steps.length} step${steps.length > 1 ? "s" : ""} ${what}`;
         caret.addEventListener("click", (e) => {
           e.stopPropagation();
           if (this.openSteps.has(f.id)) this.openSteps.delete(f.id);
@@ -2055,6 +2074,34 @@ export class UI {
           // (Which of the sketch's steps it is: one that can be opened again is, with its tool and its values.)
           const index = steps.indexOf(s);
           row.addEventListener("click", () => h.edit(f.id, still, index));
+          sub.append(row);
+        }
+        this.historyList.append(sub);
+      }
+      // What a freeform's edit did, change by change (Move face, Turn 2 faces, Add detail…): a tap opens the edit.
+      if (ffLog.length && this.openSteps.has(f.id)) {
+        const shownSteps = ffLog.length > 12 ? ffLog.slice(-12) : ffLog;
+        const sub = el("li", "history-steps");
+        if (ffLog.length > shownSteps.length) sub.append(el("div", "history-step more", `… ${ffLog.length - shownSteps.length} earlier`));
+        for (const s of shownSteps) {
+          // (A move: how far, or the variable it follows - tapped, its value box to type it again.)
+          const value = s.d !== undefined && s.moves ? ` ${s.expr ? `= ${s.expr}` : `${trim(toDisplay(s.d))} ${UNIT_LABEL[units()]}`}` : "";
+          // (A turn: its angle; a scale: its factor - X, Y or Z when it was only that way.)
+          const g = s.g;
+          const how = value || !g ? "" : g.kind === "turn" ? ` ${+g.ang.toFixed(2)}°` : g.kind === "scale" ? ` ×${+(g.part.kind === "axis" && !g.uniform ? g.k[g.part.i] : g.k[0]).toFixed(3)}${g.part.kind === "axis" && !g.uniform ? ` ${"XYZ"[g.part.i]}` : ""}` : "";
+          const row = el("button", "history-step", `${s.op}${value}${how}${s.n > 1 ? ` ×${s.n}` : ""}`);
+          const index = ffLog.indexOf(s);
+          // A gimbal action that kept how it was done: Edit Freeform opened at it, its values to change.
+          if (g && h.reopen) {
+            row.title = "Open Edit Freeform at this change, with its values, to change them - the changes after it are done again on top";
+            row.addEventListener("click", () => h.reopen!(f.id, index));
+          } else if (value && h.retype) {
+            row.title = "Type how far it moved again (or a variable, with ƒx): its points move by the difference";
+            row.addEventListener("click", () => h.retype!(f.id, index, row.getBoundingClientRect()));
+          } else {
+            row.title = worked ? "Worked out from how this edit left the shape (it was made before edits kept their steps). Tap to open it again" : "Open this edit again";
+            row.addEventListener("click", () => h.edit(f.id));
+          }
           sub.append(row);
         }
         this.historyList.append(sub);

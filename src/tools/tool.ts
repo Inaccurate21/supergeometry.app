@@ -68,6 +68,8 @@ export interface AppContext {
   editStep(id: string): void;
   setSelection(sel: Sel[]): void;
   setHover(h: Sel | null): void;
+  /** Light these up as the pointer over them would (a word on the bottom line hovered), or none. */
+  light(sels: Sel[] | null): void;
   /** null returns to the selection tool. */
   setTool(tool: Tool | null): void;
   /** The tool's own undo steps changed: refresh the Undo/Redo buttons. */
@@ -305,8 +307,9 @@ export function sourceFrame(app: AppContext, src: ExtrudeSource): { base: Vec3; 
 /** Body that a source "sits on" (joins/cuts default to it). */
 export function targetOf(app: AppContext, src: ExtrudeSource): string | undefined {
   if (src.kind === "face") return src.face.body;
+  // (Drawn on a face of a body a later step used up - a Subtract: not that one, it is gone; as if drawn on its own.)
   const on = app.store.find<SketchFeature>(src.sketch)?.attachedTo?.body;
-  if (on) return on;
+  if (on && app.view.body(on)) return on;
   // Drawn on its own, but a body was made from the same region of it (a cookie
   // cutter's wall, 2 high with its flange, then taken on up to 15): that body.
   // Auto otherwise cut the region out of it, and what went past wasn't added.

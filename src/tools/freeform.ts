@@ -1,5 +1,5 @@
 // Freeform: shape a smooth body by pulling its control cage. Tap cage points,
-// edges or faces (Shift adds; on a touch screen every tap adds), then drag the
+// edges or faces (each tap adds, as on a body; a second tap drops it), then drag the
 // gimbal - or type a value while dragging, or exact Move / Turn / Scale values
 // in the card. The smooth surface updates live; Done turns it into a body.
 // Undo/Redo step through the cage changes made here.
@@ -11,23 +11,30 @@
 import { Box3, BufferAttribute, BufferGeometry, DoubleSide, Sprite, LineBasicMaterial, LineSegments, type Material, Mesh, MeshBasicMaterial, MeshStandardMaterial, Points, Raycaster, Vector2, Vector3 } from "three";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
-import type { FaceFreeformFeature, Feature, FreeformEditFeature, FreeformFeature, PlaneDef, TransformFeature, Vec3 } from "../doc/types";
+import type { FaceFreeformFeature, Feature, FreeformEditFeature, FreeformFeature, FreeformFollow, FreeformLog, PlaneDef, TransformFeature, Vec3 } from "../doc/types";
+import { cageKey, carryChange, pointsAfter } from "../doc/freeformEdits";
+import { isExpression } from "../ui/ui";
 import { faceCage, facesNormal, liftOnto, onCorners, toFaces } from "../freeform/faceGrid";
 import { carryCreases, edgeLoopOf, removeEdgeLoop, withCreases } from "../freeform/cage";
-import { applyPlan, archBridge, planeCage, borderChains, cachedPlan, planIndices, smoothNormals, type SubdivPlan, bridgeChains, bridgeFaces, moveTurnScale, shapeCage, sweepFace, type Chain, boundaryEdges, bridgeLoops, cageEdgeKey, extendBorder, cageEdges, deleteFaces, extrudeFaces, fillHole, holeLoops, insertEdgeLoop, insetFaces, isClosed, primitiveCage, refineCage, selfCrossings, subdivide, type Cage, type CagePrimitive } from "../freeform/cage";
+import { mirrorGroup, mirrorMove, mirrorPerms, twinsAcross, type Affine, type Mirror } from "../freeform/mirror";
+import { applyPlan, archBridge, planeCage, roundWallCage, borderChains, cachedPlan, planIndices, smoothNormals, type SubdivPlan, bridgeChains, bridgeFaces, shapeCage, sweepFace, type Chain, boundaryEdges, bridgeLoops, cageEdgeKey, extendBorder, cageEdges, deleteFaces, extrudeFaces, fillHole, holeLoops, insertEdgeLoop, insetFaces, isClosed, primitiveCage, refineCage, selfCrossings, subdivide, type Cage, type CagePrimitive } from "../freeform/cage";
 import { add, cross, dot, len, niceStep, norm, scale, sub, xDirFor } from "../geom";
 import type { PanelItem } from "../ui/ui";
 import { fmtLen } from "../units";
 import type { ToolPointer } from "../view/input";
 import { dotMaterial, planeMarkMaterial, PLANE_MARK_SIZE } from "../view/viewport";
-import { isCoarse, screenClass } from "../device";
+import { isCoarse } from "../device";
 import { DragTyping, type DragTypingTarget } from "./dragTyping";
 import { Gimbal, GIMBAL_AXES, SCALE_PARTS, type GimbalPart } from "./gimbal";
 import { axisDrag } from "./handles";
-import { FillToPlaneOp } from "./ops";
+import { gimbalFrame } from "./ops";
 import type { AppContext, Sel, Tool } from "./tool";
 
 type Pick = { kind: "vert"; i: number } | { kind: "edge"; e: [number, number] } | { kind: "face"; f: number };
+/** A drag of the gimbal (or of picked faces) under way: where it began, and how far it has gone. */
+type Drag = { part: GimbalPart; from: ToolPointer; base: Vec3[]; center: Vec3; d: Vec3; ang: number; k: Vec3; r0: number; along?: Vec3; soft?: Map<number, number>; pivot0?: Vec3 | null };
+/** A move that follows a variable (kept with the shape), the drag that made it, and the variable or formula. */
+type Follow = { fo: FreeformFollow; expr: string; drag?: Drag };
 
 /**
  * The step just taken, still being adjusted with sliders in the card (no
@@ -64,7 +71,8 @@ export interface FaceShaping {
  * History (`edit`: its id), or into the step itself (`inPlace`: the step
  * opened from History).
  */
-export type EditKeep = { edit?: string; inPlace?: boolean };
+/** `at`: opened at that change of its list (History) - the shape as it was just after it, that change's values to change. */
+export type EditKeep = { edit?: string; inPlace?: boolean; at?: number };
 
 /**
  * A cage `n` across over a face's triangles (relative to `center`) - or, if
@@ -86,7 +94,7 @@ export function faceStepNormal(f: FaceFreeformFeature): Vec3 {
   return f.more?.length ? facesNormal([f.face.normal, ...f.more.map((m) => m.normal)]) : norm(f.face.normal);
 }
 
-/** "Pick in a box" (a finger draws the box): on until switched off. */
+/** "Drag to select" (a finger draws the box): on until switched off. */
 let boxByFinger = false;
 /** Soft: how far round the picked points a move reaches (0: not at all). Kept for the next shape. */
 let softRadius = 0;
@@ -98,12 +106,29 @@ export class FreeformTool implements Tool {
   private picks: Pick[] = [];
   private hovered: Pick | null = null;
   private gimbal: Gimbal | null = null;
-  private dragging: { part: GimbalPart; from: ToolPointer; base: Vec3[]; center: Vec3; d: Vec3; ang: number; k: Vec3; r0: number; along?: Vec3; soft?: Map<number, number> } | null = null;
+  private dragging: Drag | null = null;
+  /**
+   * Where the gimbal's middle dot was put (on a cage point, edge or face, or anywhere): the gimbal stands there and
+   * turns the points about it, and goes along with what they are moved by. Null: in the middle of what is picked.
+   */
+  private pivot: Vec3 | null = null;
+  /** The middle dot is being dragged (to put the gimbal somewhere), and what it is over. */
+  private pivotDrag = false;
+  private pivotOn: Pick | null = null;
+  /** The drag let go last: its value box stays where it was, and a value typed there does that drag again, to it. */
+  private after: Drag | null = null;
+  /** Where the drag's value box was put last, and what it said. */
+  private boxP: ToolPointer | null = null;
+  private boxText = "";
+  /** Moves of the cage's points that follow a variable typed into the value box: kept with the shape. */
+  private follows: Follow[] = [];
   /** What the gimbal up now is for (Move, Turn or Scale: its handles are that one's). */
   private gimbalFor = "";
   private typing: DragTyping;
-  /** The card's exact values: what they act on (Move, Turn, Scale), and the points as they were before typing. */
+  /** What the gimbal does to the picked points: Move, Turn or Scale ("place" is no longer offered). */
   private xform: "move" | "turn" | "scale" | "place" = "move";
+  /** Scale: Uniform - every handle (and the middle) scales all three ways alike; X Y Z - each handle its own way. */
+  private scaleUniform = true;
   /**
    * A finger drawing a box picks the points inside it (seen through: the
    * ones behind too) - a whole slice of a shape in one go from a side view.
@@ -112,20 +137,106 @@ export class FreeformTool implements Tool {
   get boxByFinger(): boolean {
     return boxByFinger;
   }
-  private fieldBase: Map<number, Vec3> | null = null;
-  private fieldVals = [0, 0, 0, 1];
   private live: Live | null = null;
   private primKind: CagePrimitive | null = null;
   /** The last tap that picked a face (tap there again: the face behind it). */
   private lastFaceTap: { x: number; y: number; t: number; f: number } | null = null;
   /** Cage changes made in this edit, for Undo/Redo. */
-  private past: { cage: Cage; picks: Pick[] }[] = [];
-  private future: { cage: Cage; picks: Pick[] }[] = [];
+  private past: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog }[] = [];
+  private future: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog }[] = [];
+  /** What this edit has done so far, for History (as a sketch's steps): Move face, Turn 2 faces, Add detail… */
+  private log: FreeformLog = [];
+
+  /** A change made: on the list (the same as the last one, running: counted with it). `again`: not counted again - a value changed further. */
+  private note(op: string, again = true): void {
+    const last = this.log[this.log.length - 1];
+    if (last?.op === op) {
+      if (again) last.n++;
+    } else this.log.push({ op, n: 1 });
+  }
+
+  /** Which line of the list each drag made (a value typed after it changes that line). */
+  private logOf = new Map<Drag, number>();
+
+  /** The way a move drag goes (an arrow's, the faces' own, the way it was dragged), or null: a turn or a scale. */
+  private moveWay(dr: Drag): Vec3 | null {
+    if (dr.part.kind === "ring" || (this.xform === "scale" && (dr.part.kind === "axis" || dr.part.kind === "center"))) return null;
+    return dr.along ?? (dr.part.kind === "axis" ? this.axes[dr.part.i] : len(dr.d) > 1e-9 ? norm(dr.d) : null);
+  }
+
+  /**
+   * A drag let go, on the list. A move keeps how far along its way (mm) and what each point did for one unit of it -
+   * the same as a variable's moves (soft points their share, mirrored ones mirrored) - so it can be typed again from
+   * History; each is a line of its own (not counted with the one before).
+   */
+  private noteDrag(dr: Drag): void {
+    const u = this.moveWay(dr);
+    if (this.face) return this.note(this.dragLabel(dr));
+    // (Each its own line, a turn and a scale too - with how it was done, to open it again from History. Two scales one
+    // after the other were one line, ×2.)
+    const entry: FreeformLog[number] = { op: this.dragLabel(dr), n: 1, key: cageKey(this.cage) };
+    if (u) {
+      entry.d = dot(dr.d, u);
+      entry.moves = this.unitMoves(dr, u, entry.d);
+    }
+    this.log.push(entry);
+    this.logOf.set(dr, this.log.length - 1);
+    this.syncLog(dr);
+    this.syncG(dr);
+  }
+
+  /** A drag's line after its value or its variable changed (typed in its box). */
+  private syncLog(dr: Drag): void {
+    const i = this.logOf.get(dr);
+    const entry = i !== undefined ? this.log[i] : undefined;
+    const u = this.moveWay(dr);
+    if (!entry || !u) return;
+    entry.d = dot(dr.d, u);
+    const f = this.follows.find((x) => x.drag === dr);
+    if (f) ((entry.expr = f.expr), (entry.fid = f.fo.id));
+    else (delete entry.expr, delete entry.fid);
+  }
+
+  /**
+   * What each point does for one unit of move `u` of drag `dr` (in the coordinates the cage is kept in), worked out by
+   * moving it one unit that way and putting it back at `back` along it.
+   */
+  private unitMoves(dr: Drag, u: Vec3, back: number): [number, number, number, number][] {
+    const was = this.dragging;
+    this.dragging = dr;
+    const moves: [number, number, number, number][] = [];
+    try {
+      this.apply(u, 0);
+      const inv = this.place.inv;
+      this.cage.verts.forEach((q, i) => {
+        const b = dr.base[i];
+        if (!b || len(sub(q, b)) < 1e-12) return;
+        const m = sub(inv(q), inv(b));
+        moves.push([i, m[0], m[1], m[2]]);
+      });
+      this.apply(scale(u, back), 0);
+    } finally {
+      this.dragging = was;
+    }
+    return moves;
+  }
+
+  /** What a drag did, in words: Move, Push (faces by themselves), Turn or Scale, and what was picked. */
+  private dragLabel(dr: Drag): string {
+    const verb = dr.along ? "Push" : dr.part.kind === "ring" ? "Turn" : this.xform === "scale" && (dr.part.kind === "axis" || dr.part.kind === "center") ? "Scale" : "Move";
+    const count = (k: Pick["kind"]) => this.picks.filter((p) => p.kind === k).length;
+    const kinds = ([[count("face"), "face"], [count("edge"), "edge"], [count("vert"), "point"]] as [number, string][]).filter(([c]) => c > 0);
+    const name = ([c, w]: [number, string]) => (c === 1 ? w : `${c} ${w}s`);
+    const what = kinds.length === 1 ? name(kinds[0]) : kinds.map(([c, w]) => `${c} ${w}${c > 1 ? "s" : ""}`).join(", ");
+    return what ? `${verb} ${what}` : verb;
+  }
   /** Moves applied to the body later in History: the cage is shown (and edited) where the body is. */
   private place: Placement = { fwd: (v) => v, inv: (v) => v };
   private surfaceSheet = false;
   private thickness = 0;
   private thickSide: "up" | "down" | "both" = "up";
+  /** The thickened edge rounded over, as drawn (on for a new thickness; one made before keeps its square edge). */
+  private thickRound = true;
   /** A new shape that spawned inside another body: first moved into place as a whole. */
   private placing = false;
   /** A new surface waiting for the plane it goes on. */
@@ -143,6 +254,15 @@ export class FreeformTool implements Tool {
 
   // Scene objects.
   private surface = new Mesh(new BufferGeometry(), new MeshStandardMaterial({ color: 0xb9c6dc, roughness: 0.5, metalness: 0.05, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+  /**
+   * An open shape given a Thickness: the solid it makes, drawn while it is shaped - the surface and the same moved
+   * the thickness along its normals (up, down, or half each way, as the body is made), their rims joined. (It showed
+   * only once Done made the body, and Done ends the edit.)
+   */
+  private thick = new Mesh(new BufferGeometry(), new MeshStandardMaterial({ color: 0xb9c6dc, roughness: 0.5, metalness: 0.05, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+  /** The smooth surface's rim (its edges on one triangle only), for the plan it was worked out for. */
+  private rimFor: SubdivPlan | null = null;
+  private rim: [number, number][] = [];
   /**
    * Where one face meets the next, drawn on the smooth surface itself:
    * without them the faces of a smooth shape all ran together, hard to tell
@@ -171,17 +291,27 @@ export class FreeformTool implements Tool {
   private markDots = new Points(new BufferGeometry(), dotMaterial({ color: SEL, size: isCoarse ? 20 : 15 }));
   private hoverMarks: LineSegments2;
   private hoverDots = new Points(new BufferGeometry(), dotMaterial({ color: HOVER, size: isCoarse ? 18 : 14 }));
+  /** Counts each change of the shape; what the soft dots were last worked out for. */
+  private shapeVersion = 0;
+  private softShown = "";
+  /** The points Soft takes along with a move of the picked ones: smaller, paler dots (Soft at 0: none). */
+  private softDots = new Points(new BufferGeometry(), dotMaterial({ color: 0xffd9a0, size: isCoarse ? 13 : 10, opacity: 0.9 }));
   /**
-   * Symmetry: every point moved moves its mirror image too (across this plane);
-   * points on the plane stay on it. `symPicking`: waiting for X / Y / Z or a
-   * tapped cage edge (the plane across its middle).
+   * Symmetry: every point moved moves its mirror images too - across each of these planes, and across them one after
+   * another (two square planes: four copies of every point); points on a plane stay on it. `symPicking`: waiting for
+   * a face and then its mirror image across the shape (the plane midway between them), or X / Y / Z - the first
+   * plane, or one more; `symFirst`, the face tapped first (lit meanwhile).
    */
-  private sym: { origin: Vec3; normal: Vec3 } | null = null;
+  private syms: Mirror[] = [];
   private symPicking = false;
-  private symPairs: Map<number, number> | null = null;
-  private symMark = new Sprite(planeMarkMaterial("symmetry"));
+  private symFirst: number | null = null;
+  /** The moves the planes make together, and where each sends each point (from where they were before a change). */
+  private symCache: { group: Affine[]; perms: Map<number, number>[] } | null = null;
+  private symMarks = [0, 1, 2].map(() => new Sprite(planeMarkMaterial("symmetry")));
   private symPlane = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: 0xb36bff, transparent: true, opacity: 0.1, depthTest: false, side: DoubleSide, depthWrite: false }));
   private markFill = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: SEL, transparent: true, opacity: 0.35, depthTest: false, side: DoubleSide }));
+  /** The face under the pointer, filled as a picked one is but paler: it is what a tap there picks. */
+  private hoverFill = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: HOVER, transparent: true, opacity: 0.22, depthTest: false, side: DoubleSide }));
 
   constructor(
     private app: AppContext,
@@ -201,14 +331,21 @@ export class FreeformTool implements Tool {
       this.place = placementOf(app.store.features, from.feature.id);
       const c = structuredClone(from.feature.cage);
       this.cage = { faces: c.faces, verts: c.verts.map(this.place.fwd), ...(c.creases ? { creases: c.creases } : {}) };
+      // Its moves that follow a variable (those made for this very cage), each with its variable or formula.
+      const key = cageKey(c);
+      this.follows = (from.feature.follow ?? []).flatMap((fo, k) => {
+        const expr = from.feature.exprs?.[`follow.${k}.distance`];
+        return expr && fo.key === key ? [{ fo: structuredClone(fo), expr }] : [];
+      });
       this.surfaceSheet = !!from.feature.surface;
       this.thickness = from.feature.thickness ?? 0;
       this.thickSide = from.feature.thickSide ?? "up";
-      // The symmetry plane set last time: still there (and shown).
-      const sy = from.feature.symmetry;
-      if (sy) {
+      this.thickRound = from.feature.thickRound ?? !from.feature.thickness;
+      // The symmetry planes set last time: still there (and shown).
+      for (const sy of [from.feature.symmetry, ...(from.feature.symmetryMore ?? [])]) {
+        if (!sy) continue;
         const o = this.place.fwd(sy.origin);
-        this.sym = { origin: o, normal: norm(sub(this.place.fwd(add(sy.origin, sy.normal)), o)) };
+        this.syms.push({ origin: o, normal: norm(sub(this.place.fwd(add(sy.origin, sy.normal)), o)) });
       }
     } else {
       this.cage = primitiveCage(from.primitive);
@@ -225,6 +362,7 @@ export class FreeformTool implements Tool {
     this.creaseLines.renderOrder = 12;
     this.creaseLines.visible = false;
     this.markFill.renderOrder = 67;
+    this.hoverFill.renderOrder = 66.9;
     // Zoom to fit frames the cage being shaped (its points: the smooth shape lies inside them).
     this.dots.userData.fit = true;
     // The cage on top of everything (planes, other bodies, the gimbal).
@@ -234,20 +372,233 @@ export class FreeformTool implements Tool {
     this.backDots.renderOrder = 66.5;
     for (const o of [this.marks, this.hoverMarks]) o.renderOrder = 69;
     for (const o of [this.markDots, this.hoverDots]) o.renderOrder = 71;
+    this.softDots.renderOrder = 70.5;
+    this.log = this.logFrom();
+    if (this.keep.at !== undefined && !this.face) this.openAt(this.keep.at);
   }
 
   private keep: EditKeep;
+
+  /**
+   * Opened at one of its changes (a gimbal action, from History): the shape taken back to just after it, what it picked
+   * picked, the gimbal as it was, and its value in the box - the drag it was, let go a moment ago. `before`: the cage as
+   * kept (its points), for the later edits to get the same change; `syms`: the step's own mirrors, kept with it.
+   */
+  private reopen: { index: number; dr: Drag; before: Vec3[]; syms: Mirror[] } | null = null;
+
+  private openAt(index: number): void {
+    const e = this.log[index];
+    const g = e?.g;
+    if (!g || !e.pre) return;
+    const fwd = this.place.fwd;
+    const o = fwd([0, 0, 0]);
+    const vec = (v: Vec3) => sub(fwd(v), o);
+    const before = this.cage.verts.map(this.place.inv);
+    this.cage = { ...this.cage, verts: pointsAfter(before, this.log, index).map(fwd) };
+    const base = this.cage.verts.map((v) => [...v] as Vec3);
+    for (const [i, x, y, z] of e.pre) if (base[i]) base[i] = fwd([x, y, z]);
+    this.picks = structuredClone(g.picks) as Pick[];
+    this.axes = g.axes.map(vec) as [Vec3, Vec3, Vec3];
+    this.xform = g.kind === "turn" ? "turn" : g.kind === "scale" ? "scale" : "move";
+    if (g.uniform !== undefined) this.scaleUniform = g.uniform;
+    const syms = this.syms;
+    // (Mirrored as it was then: its own mirrors, the step's put back when it is kept.)
+    this.syms = (g.syms ?? []).map((s) => ({ origin: fwd(s.origin), normal: norm(vec(s.normal)) }));
+    this.symCache = null;
+    const dr: Drag = { part: structuredClone(g.part), from: { x: 0, y: 0, tol: 8 } as ToolPointer, base, center: fwd(g.center), d: vec(g.d), ang: g.ang, k: [...g.k] as Vec3, r0: 60, ...(g.along ? { along: vec(g.along) } : {}), pivot0: g.pivot ? fwd(g.center) : null };
+    if (g.pivot) this.pivot = fwd(g.center);
+    this.logOf.set(dr, index);
+    this.reopen = { index, dr, before, syms };
+  }
+
+  /** What a drag came to, as its value box shows it. */
+  private valueText(dr: Drag): string {
+    if (this.xform === "scale" && (dr.part.kind === "axis" || dr.part.kind === "center")) return `×${(dr.part.kind === "axis" && !this.scaleUniform ? dr.k[dr.part.i] : dr.k[0]).toFixed(2)}`;
+    if (dr.part.kind === "ring") return `${+dr.ang.toFixed(2)}°`;
+    const u = this.moveWay(dr);
+    return fmtLen(u ? dot(dr.d, u) : len(dr.d));
+  }
+
+  /** Opened at a change: the gimbal on what it picked, its value in the box beside it. */
+  private showReopen(): void {
+    const r = this.reopen;
+    if (!r) return;
+    this.drawMarks();
+    this.placeGimbal();
+    this.panel();
+    this.hint();
+    const s = this.gimbal ? this.app.view.toScreen(this.gimbal.origin) : null;
+    this.boxP = { x: (s?.[0] ?? 240) + 70, y: (s?.[1] ?? 240) - 60, tol: 8 } as ToolPointer;
+    this.boxText = this.valueText(r.dr);
+    this.after = r.dr;
+    this.typing.box(this.boxP, this.boxText, this.targetFor(r.dr, true));
+  }
+
+  /** The line opened at a change: what it is, its options (Scale: Uniform or X Y Z), the tick to keep it. */
+  private reopenPanel(): void {
+    const r = this.reopen!;
+    const e = this.log[r.index];
+    const items: PanelItem[] = [];
+    if (e.g?.kind === "scale")
+      items.push({
+        type: "choice",
+        label: "Scale",
+        options: [
+          { id: "u", label: "Uniform" },
+          { id: "xyz", label: "X Y Z" },
+        ],
+        value: this.scaleUniform ? "u" : "xyz",
+        onChange: (v) => {
+          this.scaleUniform = v === "u";
+          // (Done again with the factor it has, the new way.)
+          const dr = r.dr;
+          const f = dr.part.kind === "axis" ? dr.k[dr.part.i] : dr.k[0];
+          this.targetFor(dr, true).apply(f, undefined);
+          this.boxText = this.valueText(dr);
+          if (this.boxP) this.typing.box(this.boxP, this.boxText, this.targetFor(dr, true));
+          this.panel();
+        },
+      });
+    this.app.ui.showPanel({ title: `Freeform · ${e.op}`, items, actions: [], onDone: () => this.finishReopen(), enterApplies: true });
+  }
+
+  /**
+   * Kept: the changes after it done again on top, in order (each with its own values, on the points as they now are),
+   * the step's cage and list kept, and every later edit of the freeform given the same change. One step to undo.
+   */
+  private finishReopen(): void {
+    const r = this.reopen;
+    if (!r) return;
+    this.typing.hideBox();
+    this.after = null;
+    for (let k = r.index + 1; k < this.log.length; k++) if (this.log[k].g) this.redoAction(this.log[k]);
+    this.syms = r.syms;
+    this.symCache = null;
+    this.picks = [];
+    const inv = this.place.inv;
+    const after = this.cage.verts.map(inv);
+    const cage = { faces: structuredClone(this.cage.faces), verts: after, ...(this.cage.creases?.length ? { creases: structuredClone(this.cage.creases) } : {}) };
+    const id = this.keep.edit ?? this.existing?.id;
+    const log = structuredClone(this.log);
+    if (id)
+      this.app.store.commit((d) => {
+        const f = d.features.find((x) => x.id === id);
+        // (The points as kept now have its variables' moves in them: they start from here.)
+        if (f?.type === "freeformEdit") {
+          f.patch = { ...f.patch, cage, ...(f.patch.follow ? { follow: f.patch.follow.map((fo) => ({ ...fo, at: fo.distance })) } : {}) };
+          f.log = log;
+        } else if (f?.type === "freeform") {
+          f.cage = cage;
+          if (f.follow) f.follow = f.follow.map((fo) => ({ ...fo, at: fo.distance }));
+          f.log = log;
+        }
+        carryChange(d.features, id, r.before, after);
+      });
+    this.reopen = null;
+    this.app.setTool(null);
+  }
+
+  /** A gimbal action done again, with its own values, on the points as they are now; where they were before it, anew. */
+  private redoAction(e: FreeformLog[number]): void {
+    const g = e.g!;
+    const fwd = this.place.fwd;
+    const o = fwd([0, 0, 0]);
+    const vec = (v: Vec3) => sub(fwd(v), o);
+    this.picks = structuredClone(g.picks) as Pick[];
+    this.axes = g.axes.map(vec) as [Vec3, Vec3, Vec3];
+    this.syms = (g.syms ?? []).map((s) => ({ origin: fwd(s.origin), normal: norm(vec(s.normal)) }));
+    this.symCache = null;
+    const ids = this.selectedVerts();
+    // (Its middle: where the gimbal was put, or the middle of its points as they are now - a turn of one point, the shape's.)
+    const center = g.pivot ? fwd(g.center) : g.kind === "turn" && ids.length === 1 ? this.centroid(this.cage.verts.map((_, i) => i)) : this.centroid(ids);
+    const base = this.cage.verts.map((v) => [...v] as Vec3);
+    const dr: Drag = { part: structuredClone(g.part), from: { x: 0, y: 0, tol: 8 } as ToolPointer, base, center, d: vec(g.d), ang: g.ang, k: [...g.k] as Vec3, r0: 60, ...(g.along ? { along: vec(g.along) } : {}), pivot0: null };
+    const was = this.dragging;
+    this.dragging = dr;
+    try {
+      if (g.kind === "scale") this.scaleBy(dr.k);
+      else this.apply(dr.d, dr.ang);
+    } finally {
+      this.dragging = was;
+    }
+    const inv = this.place.inv;
+    e.pre = [];
+    base.forEach((b, i) => {
+      const q = this.cage.verts[i];
+      if (q && Math.hypot(q[0] - b[0], q[1] - b[1], q[2] - b[2]) > 1e-12) {
+        const l = inv(b);
+        e.pre!.push([i, l[0], l[1], l[2]]);
+      }
+    });
+    g.center = inv(center);
+  }
+
+  /**
+   * A gimbal action's line kept up to date: how it was done (to do it again, opened from History) and where the points
+   * it moved were before it. A scale or a turn that follows a variable says which, as a move does.
+   */
+  private syncG(dr: Drag): void {
+    const i = this.logOf.get(dr);
+    const entry = i !== undefined ? this.log[i] : undefined;
+    if (!entry || this.face) return;
+    const inv = this.place.inv;
+    const o = inv([0, 0, 0]);
+    const vec = (v: Vec3) => sub(inv(v), o);
+    const kind = dr.along ? "push" : dr.part.kind === "ring" ? "turn" : this.xform === "scale" && (dr.part.kind === "axis" || dr.part.kind === "center") ? "scale" : "move";
+    entry.g = {
+      kind,
+      ...(kind === "scale" ? { uniform: this.scaleUniform } : {}),
+      part: structuredClone(dr.part),
+      picks: structuredClone(this.picks),
+      axes: this.axes.map(vec) as [Vec3, Vec3, Vec3],
+      center: inv(dr.center),
+      ...(dr.pivot0 ? { pivot: true } : {}),
+      d: vec(dr.d),
+      ang: dr.ang,
+      k: [...dr.k] as Vec3,
+      ...(dr.along ? { along: vec(dr.along) } : {}),
+      ...(this.syms.length ? { syms: this.syms.map((s) => ({ origin: inv(s.origin), normal: vec(s.normal) })) } : {}),
+    };
+    const pre: [number, number, number, number][] = [];
+    dr.base.forEach((b, j) => {
+      const q = this.cage.verts[j];
+      if (q && Math.hypot(q[0] - b[0], q[1] - b[1], q[2] - b[2]) > 1e-12) {
+        const l = inv(b);
+        pre.push([j, l[0], l[1], l[2]]);
+      }
+    });
+    entry.pre = pre;
+    if (kind === "scale" || kind === "turn") {
+      const f = this.follows.find((x) => x.drag === dr);
+      if (f) ((entry.expr = f.expr), (entry.fid = f.fo.id));
+      else (delete entry.expr, delete entry.fid);
+    }
+  }
+  /** (The list an edit step opened again already has: it goes on from there.) */
+  private logFrom(): FreeformLog {
+    const step = this.keep.edit ? this.app.store.find<FreeformEditFeature>(this.keep.edit) : this.keep.inPlace && this.existing ? this.existing : undefined;
+    return structuredClone(step?.log ?? []);
+  }
 
   get editingId(): string | undefined {
     return this.keep.edit ?? this.existing?.id ?? (this.face?.existing ? this.face.feature.id : undefined);
   }
 
   /** The edit of a step made earlier, kept as `keep` says. */
-  private saveEdit(target: string, patch: FreeformEditFeature["patch"]): void {
+  /** `exprs`: the variables its moves follow ("follow.N.distance"), kept where the cage is kept. */
+  private saveEdit(target: string, patch: FreeformEditFeature["patch"], exprs?: Record<string, string>): void {
     const store = this.app.store;
-    if (this.keep.edit) store.update(this.keep.edit, { patch } as Partial<FreeformEditFeature>);
-    else if (this.keep.inPlace) store.update(target, patch as Partial<FreeformFeature>);
-    else store.add({ ...store.newIdentity("freeformEdit"), type: "freeformEdit", target, patch });
+    const own = (was: Record<string, string> | undefined, pre: string) => {
+      if (!exprs) return was;
+      const out = Object.fromEntries(Object.entries(was ?? {}).filter(([k]) => !k.startsWith(`${pre}follow.`)));
+      for (const [k, v] of Object.entries(exprs)) out[pre + k] = v;
+      return Object.keys(out).length ? out : undefined;
+    };
+    // (What it did, for History: with the step.)
+    const log = this.log.length ? { log: structuredClone(this.log) } : {};
+    if (this.keep.edit) store.update(this.keep.edit, { patch, ...log, ...(exprs ? { exprs: own(store.find(this.keep.edit)?.exprs, "patch.") } : {}) } as Partial<FreeformEditFeature>);
+    else if (this.keep.inPlace) store.update(target, { ...patch, ...log, ...(exprs ? { exprs: own(store.find(target)?.exprs, "") } : {}) } as Partial<FreeformFeature>);
+    else store.add({ ...store.newIdentity("freeformEdit"), type: "freeformEdit", target, patch, ...log, ...(exprs && Object.keys(exprs).length ? { exprs: own(undefined, "patch.") } : {}) });
   }
 
   /** The steps as they would be with this edit kept (for a preview). */
@@ -275,18 +626,18 @@ export class FreeformTool implements Tool {
 
   enter(): void {
     const view = this.app.view;
-    if (this.sym) queueMicrotask(() => this.drawSymPlane());
-    this.symMark.renderOrder = 72;
-    this.symMark.visible = false;
+    if (this.syms.length) queueMicrotask(() => this.drawSymPlane());
+    for (const m of this.symMarks) ((m.renderOrder = 72), (m.visible = false));
     view.overlay.add(this.creaseLines);
-    view.overlay.add(this.symPlane, this.symMark, this.surface, this.faceEdges, this.backLines, this.backDots, this.lines, this.dots, this.markFill, this.marks, this.markDots, this.hoverMarks, this.hoverDots);
+    view.overlay.add(this.symPlane, ...this.symMarks, this.surface, this.faceEdges, this.backLines, this.backDots, this.lines, this.dots, this.hoverFill, this.markFill, this.marks, this.markDots, this.hoverMarks, this.hoverDots, this.softDots, this.thick);
     // Editing an existing freeform: hide its finished body while the cage is out.
     if (this.existing) view.setHidden(new Set([...this.app.store.doc.hidden, this.existing.id]));
     // A face: the body itself shows the shape (previewed), not a surface of the cage's own on top of it.
     if (this.face) this.surface.visible = false;
     this.app.setSelection([]);
-    // Cancel is in the card (on a phone the card is one row without it: there it's in the column).
-    this.app.ui.setTools(screenClass() === "phone" ? [{ id: "cancel", label: "Cancel", icon: "close", shortcut: "Esc", run: () => this.cancel() }] : []);
+    // No Cancel: the tick ends the edit, keeping it, and Cancel did the same. (On a phone it stood in the column, and
+    // the line showed it as an X beside the tick. Choosing a plane for a new surface has its own Cancel on its line.)
+    this.app.ui.setTools([]);
     this.app.ui.setBottom([]);
     if (this.choosingPlane) {
       // Nothing shown yet: the origin planes (and flat faces) to put it on.
@@ -334,6 +685,7 @@ export class FreeformTool implements Tool {
     }
     this.panel();
     this.hint();
+    if (this.reopen) this.showReopen();
     // A new shape: framed, clear of the card (it used to appear tiny, half under it on a phone).
     if (!this.existing && !this.face) {
       const box = new Box3().setFromPoints(this.cage.verts.map((v) => new Vector3(...v)));
@@ -366,12 +718,12 @@ export class FreeformTool implements Tool {
     const view = this.app.view;
     view.setOriginPlanesVisible(false);
     // (A sprite's geometry is shared by every sprite: only taken off, not disposed.)
-    view.overlay.remove(this.symMark);
+    view.overlay.remove(...this.symMarks);
     view.overlay.remove(this.faceEdges);
     view.overlay.remove(this.creaseLines);
     // (They share the front pass's points and lines: disposed with those.)
     view.overlay.remove(this.backLines, this.backDots);
-    for (const o of [this.symPlane, this.surface, this.lines, this.dots, this.markFill, this.marks, this.markDots, this.hoverMarks, this.hoverDots]) {
+    for (const o of [this.symPlane, this.surface, this.lines, this.dots, this.hoverFill, this.markFill, this.marks, this.markDots, this.hoverMarks, this.hoverDots, this.softDots, this.thick]) {
       view.overlay.remove(o);
       o.geometry.dispose();
     }
@@ -390,8 +742,9 @@ export class FreeformTool implements Tool {
   }
 
   private hint(): void {
+    if (this.reopen) return this.app.ui.setHint("Opened at this change: type its new value in the box, then the tick (or Enter). The changes after it are done again on top. Esc leaves it as it was.");
     if (this.face) {
-      const more = isCoarse ? "tap more to add" : "Shift+tap adds";
+      const more = isCoarse ? "tap more to add" : "click more to add";
       return this.app.ui.setHint(
         this.error
           ? `⚠ ${this.error}`
@@ -402,120 +755,127 @@ export class FreeformTool implements Tool {
               : "Tap the frame's points, edges or faces to pick them, then drag. Its border stays on the face's edge.",
       );
     }
+    if (this.fillLoop) return this.app.ui.setHint("Tap a plane or a flat face: walls go straight down to it from the hole's edge, with a flat bottom there. Esc to let go.");
+    if (this.fillFaces) return this.app.ui.setHint("Tap a plane or a flat face: the picked faces go straight down to it - walls from their outline, with a flat bottom there. Esc to let go.");
+    if (this.symPicking)
+      return this.app.ui.setHint(
+        this.symFirst === null
+          ? `${this.syms.length ? "Another mirror" : "Symmetry"}: tap a face, then its mirror image on the other side of the shape - the mirror goes midway between them. (Or Mirror across X, Y or Z.)`
+          : `${this.syms.length ? "Another mirror" : "Symmetry"}: now tap the face's mirror image on the other side of the shape - the mirror goes midway between them. Esc to stop.`,
+      );
     if (this.placing) return this.app.ui.setHint("First drag the arrows to put it in place. Then tap its points, edges or faces to shape it.");
-    // A phone has no Shift: there every tap adds, a second tap drops it.
     if (this.live && this.live.kind !== "shape" && this.live.kind !== "sheet") return this.app.ui.setHint("Shape it with its values on the line at the bottom. Tap the model to keep it.");
     if (this.live) return this.app.ui.setHint("Set the size and rows on the line at the bottom, then tap faces to shape it.");
-    const more = isCoarse ? "Tap more to add; tap a face again for the one behind it" : "Shift+tap adds; click a face again for the one behind it";
+    const more = isCoarse ? "Tap more to add; tap a face again for the one behind it" : "Click more to add; click a face again for the one behind it";
     this.app.ui.setHint(
       this.picks.length
-        ? `Drag the arrows, or type exact values. ${more}. Tap empty space to let go.`
+        ? `Drag the arrows (their value box takes an exact value); drag the middle dot onto a cage point, edge or face to put the gimbal there, pointing its way. ${more}. Tap empty space to let go.`
         : `Tap the frame's points, edges or faces to pick them, then drag. Done makes it a body.`,
     );
   }
 
   private panel(): void {
+    if (this.reopen) return this.reopenPanel();
     const n = this.selectedVerts().length;
     const items: PanelItem[] = this.liveItems();
     if (n && (!this.live || this.live.kind === "shape" || this.live.kind === "sheet")) {
-      // Exact values (a phone can't type while dragging), from where the points are now.
-      this.fieldBase = null;
-      // Nothing moved yet: no offset, no turn - and every scale factor 1 (0 flattened the points).
-      this.fieldVals = this.xform === "scale" ? [1, 1, 1, 1] : [0, 0, 0, 1];
-      items.push({ type: "choice", options: [{ id: "move", label: "Move" }, { id: "turn", label: "Turn" }, { id: "scale", label: "Scale" }, { id: "place", label: "Place at" }], value: this.xform, onChange: (v) => ((this.xform = v as typeof this.xform), this.panel(), this.placeGimbal()) });
-      if (this.xform === "place") {
-        // Where the picked points are (their middle), to type where they should be: X, Y and Z from the origin.
-        const at = this.centroid(this.selectedVerts());
-        for (const [k, a] of ["X", "Y", "Z"].entries()) items.push({ type: "number", label: a, value: Math.round(at[k] * 1000) / 1000, kind: "length", onInput: (v) => this.placeAt(k, v) });
-      } else if (this.xform === "scale") {
-        items.push({ type: "number", label: "All", value: 1, kind: "number", min: 0.01, onInput: (v) => this.setField(3, v) });
-        for (const [k, a] of ["X", "Y", "Z"].entries()) items.push({ type: "number", label: a, value: 1, kind: "number", min: 0.01, onInput: (v) => this.setField(k, v) });
-      } else {
-        const turn = this.xform === "turn";
-        for (const [k, a] of ["X", "Y", "Z"].entries()) items.push({ type: "number", label: turn ? `${a}°` : `Δ${a}`, value: 0, kind: turn ? "angle" : "length", onInput: (v) => this.setField(k, v) });
-      }
+      // What the gimbal does: Move, Turn or Scale - nothing more on the line. (Its value box, which stays after letting
+      // go, takes the exact value, a phone's too: the X, Y, Z boxes of each, Soft and Place at are gone.)
+      if (this.xform === "place") this.xform = "move";
+      softRadius = 0;
+      // (One cage point alone: Move and Turn only - Scale has nothing to scale on one point. Set to Scale, it is Move.
+      // Several, or with edges and faces - a box, Select's Points or All: Scale too. It went whenever any point was
+      // among what was picked, and the box picks points.)
+      const one = n === 1;
+      if (one && this.xform === "scale") ((this.xform = "move"), queueMicrotask(() => this.placeGimbal()));
+      // (Scale asks which as it is chosen: Uniform or X Y Z - it was only X Y Z by its handles, the middle ball's
+      // uniform scale unsaid.)
+      items.push({
+        type: "choice",
+        options: [{ id: "move", label: "Move" }, { id: "turn", label: "Turn" }, ...(one ? [] : [{ id: "scaleU", label: "Scale: Uniform" }, { id: "scaleXYZ", label: "Scale: X Y Z" }])],
+        value: this.xform === "scale" ? (this.scaleUniform ? "scaleU" : "scaleXYZ") : this.xform,
+        onChange: (v) => {
+          if (v === "scaleU" || v === "scaleXYZ") ((this.xform = "scale"), (this.scaleUniform = v === "scaleU"));
+          else this.xform = v as typeof this.xform;
+          this.panel();
+          this.placeGimbal();
+        },
+      });
     }
-    // Soft: the points round the picked ones go along with a move, less the further off they are - a bump raised
-    // by one point, not a spike. (0: only what is picked moves.)
-    if (n && !this.face && (!this.live || this.live.kind === "shape" || this.live.kind === "sheet") && (this.xform === "move" || this.xform === "place"))
-      items.push({ type: "number", label: "Soft", value: softRadius, kind: "length", min: 0, onInput: (v) => (softRadius = Math.max(0, v)) });
     // A phone has no mouse to draw a box round the points: a finger draws it while this is on.
     if (isCoarse && !this.placing && (!this.live || this.live.kind === "shape" || this.live.kind === "sheet"))
       items.push({
         type: "toggle",
-        label: "Pick in a box",
+        label: "Drag to select",
         value: this.boxByFinger,
         onChange: (on) => {
           boxByFinger = on;
           // (Its switch on the line shows how it is now: it was read once, and stayed as it was however it was set.)
           this.panel();
-          this.app.ui.setHint(on ? "Draw a box round the points to pick (those behind too). Two fingers still move the view." : "A finger turns the view again.");
+          this.app.ui.setHint(on ? "Draw a box: to the right it picks what is wholly inside it, to the left all it touches - points, edges and faces, those behind too. Select then keeps only one kind. Two fingers still move the view." : "A finger turns the view again.");
         },
       });
     if (this.face) return this.facePanel(items);
-    if (!this.live && !this.placing) {
-      items.push({
-        type: "toggle",
-        label: "Symmetry",
-        value: !!this.sym || this.symPicking,
-        onChange: (on) => {
-          // Two facing (parallel) faces picked: the mirror goes midway between them.
-          const fs = this.picks.filter((p): p is Extract<Pick, { kind: "face" }> => p.kind === "face");
-          if (on && fs.length === 2) {
-            const mid = (f: number) => this.centroid([...this.cage.faces[f]]);
-            const nrm = (f: number) => {
-              const [a, b, c, d] = this.cage.faces[f].map((i) => this.cage.verts[i]);
-              return norm(cross(sub(c, a), sub(d, b)));
-            };
-            const [n0, n1] = [nrm(fs[0].f), nrm(fs[1].f)];
-            if (Math.abs(dot(n0, n1)) > 0.995) return this.setSymmetry(scale(add(mid(fs[0].f), mid(fs[1].f)), 0.5), n0);
-          }
-          this.sym = null;
-          this.symPairs = null;
-          this.symPicking = on;
-          this.drawSymPlane();
-          if (on) this.app.ui.setHint("Symmetry: tap X, Y or Z, or a cage edge to mirror across its middle. (Or pick two facing faces first.)");
-          this.panel();
-        },
-      });
-      if (this.symPicking) {
-        // (The middle of its size, not of its points: more detail on one side - an inset face - pulled the mirror
-        // towards it, and nothing on the two sides matched.)
-        const vs = this.cage.verts;
-        const mid = [0, 1, 2].map((k) => (Math.min(...vs.map((v) => v[k])) + Math.max(...vs.map((v) => v[k]))) / 2) as Vec3;
-        items.push({ type: "choice", label: "Mirror across", options: [{ id: "x", label: "X" }, { id: "y", label: "Y" }, { id: "z", label: "Z" }], value: "", onChange: (k) => this.setSymmetry(mid, k === "x" ? [1, 0, 0] : k === "y" ? [0, 1, 0] : [0, 0, 1]) });
-      }
-    }
+    // Edges picked (only edges): Move / Turn / Scale, Edges (all they can have done to them, one menu), Fill to a
+    // plane and Select - nothing more on the line.
+    if (!this.live && !this.placing && this.picks.length && this.picks.every((x) => x.kind === "edge")) return this.edgePanel(items, n);
+    // Symmetry: with nothing picked, only faces (the first side, or both), or everything (Select all) - not with
+    // some of the points or edges.
+    if (!this.live && !this.placing && (this.picks.every((x) => x.kind === "face") || this.allPicked())) this.symItems(items);
     // Points on an open border picked (two or more along it): new faces beyond them.
     const pickedVerts = this.picks.filter((p): p is Extract<Pick, { kind: "vert" }> => p.kind === "vert").map((p) => p.i);
-    if (pickedVerts.length >= 2 && !this.placing && !this.live && extendBorder(this.cage, pickedVerts)) {
+    // (Not with everything picked - Select all: the line is as on a shape with no hole.)
+    const everything = this.allPicked();
+    if (pickedVerts.length >= 2 && !this.placing && !this.live && !everything && extendBorder(this.cage, pickedVerts)) {
       items.push({
         type: "button",
         label: "Extend surface",
         icon: "extrude",
         onClick: () => {
           const r = extendBorder(this.cage, pickedVerts);
-          if (r) this.changeCage(r.cage, r.verts.map((i) => ({ kind: "vert" as const, i })));
+          if (r) this.changeCage(r.cage, r.verts.map((i) => ({ kind: "vert" as const, i })), "Extend surface");
         },
       });
     }
     const faces = this.picks.filter((p) => p.kind === "face").length;
+    // (No Add detail with faces picked: it makes the whole cage finer, not what is picked.)
+    const facesPicked = !!faces && !this.placing;
     if (faces && !this.placing) {
       items.push(
         { type: "button", label: `Extrude face${faces > 1 ? "s" : ""}`, icon: "extrude", onClick: () => this.extrudeSelected() },
         { type: "button", label: "Inset", icon: "offset", onClick: () => this.insetSelected() },
+        // The picked faces straight down to a plane tapped next: walls from their outline, a flat bottom there - on
+        // any shape, open or closed.
+        {
+          type: "button",
+          label: "Fill to a plane…",
+          icon: "fill",
+          onClick: () => {
+            this.fillLoop = null;
+            this.fillFaces = this.picks.flatMap((x) => (x.kind === "face" ? [x.f] : []));
+            this.app.view.setOriginPlanesVisible(true);
+            this.hint();
+          },
+        },
       );
     }
     if (faces) items.push({ type: "button", label: `Delete face${faces > 1 ? "s" : ""}`, icon: "trash", onClick: () => this.deleteSelectedFaces() });
-    // Two faces: a tube between them (a handle, a tunnel) - both open up and join.
-    if (faces === 2 && !this.placing) items.push({ type: "button", label: "Bridge faces", icon: "loft", onClick: () => this.bridgeSelectedFaces() });
+    // Two faces: a tube between them (a handle, a tunnel) - both open up and join. (Only two apart: two that touch -
+    // side by side, or at a corner - can't be bridged, and the button only said so when tapped.)
+    const two = faces === 2 ? this.pickedFaces() : [];
+    const apart = two.length === 2 && !this.cage.faces[two[0]].some((v) => this.cage.faces[two[1]].includes(v));
+    if (apart && !this.placing) items.push({ type: "button", label: "Bridge faces", icon: "loft", onClick: () => this.bridgeSelectedFaces() });
     // One edge picked: a new loop of points across the faces it runs through.
     const edges = this.picks.filter((p) => p.kind === "edge");
     // Edges picked: made sharp - the surface keeps a crease along them instead of rounding over - or smooth again.
-    if (edges.length && !faces && !this.placing && !this.face) {
+    // (Not an open edge - a hole's rim, a sheet's outline: the surface ends sharp there already, and Sharp edge did
+    // nothing to see.)
+    const open = new Set(boundaryEdges(this.cage).map(([a, b]) => cageEdgeKey(a, b)));
+    const inner = edges.filter((p) => !open.has(cageEdgeKey((p as Extract<Pick, { kind: "edge" }>).e[0], (p as Extract<Pick, { kind: "edge" }>).e[1])));
+    if (inner.length && !faces && !this.placing && !this.face) {
       const key = (e: [number, number]) => cageEdgeKey(e[0], e[1]);
       const sharp = new Set((this.cage.creases ?? []).map(key));
-      const picked = edges.map((p) => (p as Extract<Pick, { kind: "edge" }>).e);
+      const picked = inner.map((p) => (p as Extract<Pick, { kind: "edge" }>).e);
       const allSharp = picked.every((e) => sharp.has(key(e)));
       const many = picked.length > 1;
       items.push({
@@ -524,7 +884,7 @@ export class FreeformTool implements Tool {
         icon: "chamfer",
         onClick: () => {
           const drop = new Set(picked.map(key));
-          this.setCreases(allSharp ? (this.cage.creases ?? []).filter((e) => !drop.has(key(e))) : [...(this.cage.creases ?? []), ...picked]);
+          this.setCreases(allSharp ? (this.cage.creases ?? []).filter((e) => !drop.has(key(e))) : [...(this.cage.creases ?? []), ...picked], allSharp ? (many ? "Smooth edges" : "Smooth edge") : many ? "Sharp edges" : "Sharp edge");
           this.app.ui.toast(allSharp ? "Smooth again" : "Sharp: the surface keeps a crease along it (shown orange)");
         },
       });
@@ -539,7 +899,7 @@ export class FreeformTool implements Tool {
             icon: "chamfer",
             onClick: () => {
               const drop = new Set(loop.map(key));
-              this.setCreases(loopSharp ? (this.cage.creases ?? []).filter((e) => !drop.has(key(e))) : [...(this.cage.creases ?? []), ...loop]);
+              this.setCreases(loopSharp ? (this.cage.creases ?? []).filter((e) => !drop.has(key(e))) : [...(this.cage.creases ?? []), ...loop], loopSharp ? "Smooth loop" : "Sharp loop");
               this.app.ui.toast(loopSharp ? "Smooth again" : `Sharp all the way along (${loop.length} edges)`);
             },
           });
@@ -557,56 +917,181 @@ export class FreeformTool implements Tool {
           onClick: () => {
             const r = removeEdgeLoop(this.cage, edges[0].e[0], edges[0].e[1]);
             if (!r) return this.app.ui.toast("That loop cannot be taken out");
-            this.changeCage(r, []);
+            this.changeCage(r, [], "Remove edge loop");
             this.app.ui.toast("Edge loop removed - the faces either side of it are one");
           },
         });
     }
     // Rim edges of holes picked: one hole → Fill, two facing holes → Bridge.
-    // (Not while the whole shape is being placed: then every point is picked.)
-    const loops = this.placing ? [] : this.pickedLoops();
+    // (Not while the whole shape is being placed: then every point is picked. Nor with faces picked - a face beside a
+    // hole is shaped as on a shape with no hole - or everything.)
+    const loops = this.placing || faces || everything ? [] : this.pickedLoops();
     if (loops.length === 1) items.push({ type: "button", label: "Fill hole", icon: "fill", onClick: () => this.fillHoles(loops) });
+    // A hole's rim picked: walls straight down from it to a plane tapped next, and a flat bottom there - only from
+    // these edges.
+    // (Neither Fill to a plane with a cage point picked: shaping a point, it is not what is asked about.)
+    const pointPicked = this.picks.some((x) => x.kind === "vert");
+    if (loops.length === 1 && !this.face && !pointPicked)
+      items.push({
+        type: "button",
+        label: "Fill to a plane…",
+        icon: "fill",
+        onClick: () => {
+          this.fillLoop = loops[0];
+          this.app.view.setOriginPlanesVisible(true);
+          this.hint();
+        },
+      });
     if (loops.length === 2) items.push({ type: "button", label: "Bridge holes", icon: "loft", onClick: () => this.fillHoles(loops) });
     // Two runs of border edges (two edges, two rows): a strip of faces between them.
     {
-      const runs = this.placing ? [] : this.pickedRuns();
+      const runs = this.placing || faces || everything ? [] : this.pickedRuns();
       if (runs.length === 2 && !runs.every((r) => r.closed)) items.push({ type: "button", label: "Connect edges", icon: "loft", onClick: () => this.connectRuns(runs) });
     }
-    // An open shape can be given a thickness to become a solid.
-    if (!isClosed(this.cage)) {
+    // An open shape can be given a thickness to become a solid - with nothing picked. (With a point, an edge, a face or
+    // everything picked, the line is as on a shape with no hole: its Thickness, the way it goes and Round edge were
+    // there with a face picked, which is not what is asked about. Fill to a plane is for what is picked - faces, or a
+    // hole's rim - not on this line: the whole surface's, which ended the edit, is gone from it.)
+    if (!isClosed(this.cage) && !this.picks.length) {
       items.push(
-        { type: "number", label: "Thickness", value: this.thickness, kind: "length", min: 0, onInput: (v) => ((this.thickness = Math.max(0, v)), this.panelHint()) },
-        { type: "choice", options: [{ id: "up", label: "Up" }, { id: "down", label: "Down" }, { id: "both", label: "Symmetric" }], value: this.thickSide, onChange: (v) => {
+        { type: "number", label: "Thickness", value: this.thickness, kind: "length", min: 0, onInput: (v) => ((this.thickness = Math.max(0, v)), this.note("Thickness", false), this.drawThick(), this.panelHint()) },
+        // (Named for what it sets - Direction, small over the way chosen: "Up" alone on the line didn't say what went
+        // up, and the name alone didn't say which way.)
+        { type: "choice", label: "Direction", options: [{ id: "up", label: "Up" }, { id: "down", label: "Down" }, { id: "both", label: "Symmetric" }], value: this.thickSide, onChange: (v) => {
             this.thickSide = v as typeof this.thickSide;
             // A side picked with no thickness yet makes it solid (2 thick), not nothing.
             if (!(this.thickness > 0)) this.thickness = 2;
+            this.drawThick();
             this.panel();
           },
         },
-        // Or solid down to a plane (no thickness): finish the surface, then pick the plane.
-        {
-          type: "button",
-          label: "Fill to a plane…",
-          icon: "fill",
-          onClick: () => {
-            this.thickness = 0;
-            const id = this.done();
-            if (id) this.app.setTool(new FillToPlaneOp(this.app, id));
+        // Its edge rounded over (as drawn), or cut square.
+        ...[{
+          type: "toggle",
+          label: "Round edge",
+          value: this.thickRound,
+          onChange: (on: boolean) => {
+            this.thickRound = on;
+            this.note(on ? "Round edge" : "Square edge", false);
+            this.drawThick();
           },
-        },
+        } as PanelItem],
       );
     }
+    items.push(this.selectItem());
     const liveTitle = { shape: "New shape", sheet: "New surface", sweep: "Pulled out", inset: "Inset", bridge: "Bridge" };
     this.app.ui.showPanel({
       title: this.live ? `Freeform · ${liveTitle[this.live.kind]}` : `Freeform${n ? ` · ${n} point${n > 1 ? "s" : ""}` : ""}`,
       items,
       actions: [
-        { id: "all", label: "Select all", icon: "pointer", run: () => ((this.picks = this.cage.verts.map((_, i) => ({ kind: "vert" as const, i }))), this.selectionChanged()) },
-        // Twice as many cage points everywhere, same shape (for finer shaping).
-        { id: "refine", label: "Add detail", icon: "patternLinear", run: () => this.addDetail() },
+        // Twice as many cage points everywhere, same shape (for finer shaping). (Not with a face or a cage point picked.)
+        ...(facesPicked || pointPicked ? [] : [{ id: "refine", label: "Add detail", icon: "patternLinear" as const, run: () => this.addDetail() }]),
       ],
       onDone: () => this.done(),
-      onCancel: () => this.cancel(),
+      // (No Cancel, its X: it closed the edit keeping what was done, as the tick does - the same button twice.)
+      enterApplies: true,
+    });
+  }
+
+  /**
+   * The line with edges picked: what the gimbal does, then Edges - a menu of all that can be done to them (Sharp or
+   * Smooth edge, Sharp or Smooth loop, Add or Remove edge loop, Fill hole, Bridge holes, Connect edges, and Round edge
+   * for a thickened open shape) - Fill to a plane (a hole's rim picked: from it; else the whole surface's) and Select
+   * all, which picks every edge. No Thickness, no Symmetry, no Add detail.
+   */
+  private edgePanel(items: PanelItem[], n: number): void {
+    const edges = this.picks.flatMap((x) => (x.kind === "edge" ? [x.e] : []));
+    const key = (e: [number, number]) => cageEdgeKey(e[0], e[1]);
+    const open = new Set(boundaryEdges(this.cage).map(([a, b]) => key([a, b])));
+    const inner = edges.filter((e) => !open.has(key(e)));
+    const sharp = new Set((this.cage.creases ?? []).map(key));
+    const acts: { id: string; label: string; run: () => void }[] = [];
+    if (inner.length) {
+      const all = inner.every((e) => sharp.has(key(e)));
+      const many = inner.length > 1;
+      const label = all ? (many ? "Smooth edges" : "Smooth edge") : many ? "Sharp edges" : "Sharp edge";
+      acts.push({
+        id: "sharp",
+        label,
+        run: () => {
+          const drop = new Set(inner.map(key));
+          this.setCreases(all ? (this.cage.creases ?? []).filter((e) => !drop.has(key(e))) : [...(this.cage.creases ?? []), ...inner], label);
+          this.app.ui.toast(all ? "Smooth again" : "Sharp: the surface keeps a crease along it (shown orange)");
+        },
+      });
+      if (!many) {
+        const loop = edgeLoopOf(this.cage, inner[0][0], inner[0][1], true) ?? [];
+        if (loop.length > 1) {
+          const loopSharp = loop.every((e) => sharp.has(key(e)));
+          acts.push({
+            id: "loop",
+            label: loopSharp ? "Smooth loop" : "Sharp loop",
+            run: () => {
+              const drop = new Set(loop.map(key));
+              this.setCreases(loopSharp ? (this.cage.creases ?? []).filter((e) => !drop.has(key(e))) : [...(this.cage.creases ?? []), ...loop], loopSharp ? "Smooth loop" : "Sharp loop");
+              this.app.ui.toast(loopSharp ? "Smooth again" : `Sharp all the way along (${loop.length} edges)`);
+            },
+          });
+        }
+      }
+    }
+    // (Every edge picked - Select all: as on a shape with no hole, none of a hole's tools.)
+    const everything = this.allPicked();
+    const rimPicked = !everything && edges.some((e) => open.has(key(e)));
+    if (edges.length === 1) {
+      const e = edges[0];
+      acts.push({ id: "addloop", label: "Add edge loop", run: () => this.addEdgeLoop(e) });
+      if (removeEdgeLoop(this.cage, e[0], e[1]))
+        acts.push({
+          id: "rmloop",
+          label: "Remove edge loop",
+          run: () => {
+            const r = removeEdgeLoop(this.cage, e[0], e[1]);
+            if (!r) return this.app.ui.toast("That loop cannot be taken out");
+            this.changeCage(r, [], "Remove edge loop");
+            this.app.ui.toast("Edge loop removed - the faces either side of it are one");
+          },
+        });
+    }
+    const loops = everything ? [] : this.pickedLoops();
+    if (loops.length === 1) acts.push({ id: "fill", label: "Fill hole", run: () => this.fillHoles(loops) });
+    if (loops.length === 2) acts.push({ id: "bridge", label: "Bridge holes", run: () => this.fillHoles(loops) });
+    const runs = everything ? [] : this.pickedRuns();
+    if (runs.length === 2 && !runs.every((r) => r.closed)) acts.push({ id: "connect", label: "Connect edges", run: () => this.connectRuns(runs) });
+    // Round edge: the thickened wall's open edge - a rim edge picked. (An edge inside the shape: as on a shape with no hole.)
+    if (rimPicked && this.thickness > 0)
+      acts.push({
+        id: "round",
+        label: this.thickRound ? "Round edge ✓" : "Round edge",
+        run: () => {
+          this.thickRound = !this.thickRound;
+          this.note(this.thickRound ? "Round edge" : "Square edge", false);
+          this.drawThick();
+          this.panel();
+        },
+      });
+    if (acts.length) items.push({ type: "choice", menu: "Edges", options: acts.map(({ id, label }) => ({ id, label })), value: "", onChange: (id) => acts.find((a) => a.id === id)?.run() });
+    // Fill to a plane: from a hole's rim picked. (Edges inside the shape: as on a shape with no hole - the whole
+    // surface's Fill to a plane is on the line with nothing picked.)
+    if (loops.length === 1)
+      items.push({
+        type: "button",
+        label: "Fill to a plane…",
+        icon: "fill",
+        onClick: () => {
+          this.fillFaces = null;
+          this.fillLoop = loops[0];
+          this.app.view.setOriginPlanesVisible(true);
+          this.hint();
+        },
+      });
+    if (this.allPicked()) this.symItems(items);
+    items.push(this.selectItem());
+    this.app.ui.showPanel({
+      title: `Freeform${n ? ` · ${n} point${n > 1 ? "s" : ""}` : ""}`,
+      items,
+      onDone: () => this.done(),
+      // (No Cancel, its X: it closed the edit keeping what was done, as the tick does - the same button twice.)
       enterApplies: true,
     });
   }
@@ -625,7 +1110,7 @@ export class FreeformTool implements Tool {
           if (!laid) return this.app.ui.toast("This face's outline won't take a grid that fine");
           const moved = !this.flat();
           f.feature.grid = laid.n;
-          this.changeCage({ faces: laid.cage.faces, verts: laid.cage.verts.map((p) => add(f.feature.face.center, p)) }, []);
+          this.changeCage({ faces: laid.cage.faces, verts: laid.cage.verts.map((p) => add(f.feature.face.center, p)) }, [], `Grid ${laid.n} across`);
           if (laid.n !== Number(v)) this.app.ui.toast(`This face's outline takes ${laid.n} across at most`);
           else if (moved) this.app.ui.toast("A new grid: the face starts flat again (Undo brings the last one back)");
         },
@@ -642,7 +1127,7 @@ export class FreeformTool implements Tool {
         { id: "refine", label: "Add detail", icon: "patternLinear", run: () => this.addDetail() },
       ],
       onDone: () => this.done(),
-      onCancel: () => this.cancel(),
+      // (No Cancel, its X: it closed the edit keeping what was done, as the tick does - the same button twice.)
       enterApplies: true,
     });
   }
@@ -716,6 +1201,7 @@ export class FreeformTool implements Tool {
     const next = bridgeChains(this.cage, runs[0], runs[1]);
     if (!next) return this.app.ui.toast("These edges can't be connected (they touch each other)");
     this.remember();
+    this.note("Connect edges");
     this.cage = carryCreases(this.cage, next);
     this.picks = [];
     this.rebuild();
@@ -723,9 +1209,10 @@ export class FreeformTool implements Tool {
     this.panelHint();
   }
 
-  /** A cage change: the new cage, what's picked after it, and a fresh preview. */
-  private changeCage(next: Cage, picks: Pick[]): void {
+  /** A cage change: the new cage, what's picked after it, and a fresh preview (`op`: what it is, for History). */
+  private changeCage(next: Cage, picks: Pick[], op?: string): void {
     this.remember();
+    if (op) this.note(op);
     this.cage = carryCreases(this.cage, next);
     this.picks = picks;
     this.rebuild();
@@ -757,7 +1244,7 @@ export class FreeformTool implements Tool {
     }
     const out = extrudeFaces(this.cage, this.pickedFaces(), this.edgeSize() * 0.4);
     if (!out) return;
-    this.changeCage(out.cage, out.faces.map((f) => ({ kind: "face" as const, f })));
+    this.changeCage(out.cage, out.faces.map((f) => ({ kind: "face" as const, f })), `Extrude ${out.faces.length} faces`);
     this.app.ui.toast("Extruded - drag the gimbal to pull the faces further (or push them in)");
   }
 
@@ -771,14 +1258,14 @@ export class FreeformTool implements Tool {
     const before = this.cage.verts.length;
     const next = insertEdgeLoop(this.cage, e[0], e[1]);
     if (!next) return this.app.ui.toast("No clean loop runs through this edge (its ring of faces crosses itself) - try a neighbouring edge");
-    this.changeCage(next, next.verts.slice(before).map((_, k) => ({ kind: "vert" as const, i: before + k })));
+    this.changeCage(next, next.verts.slice(before).map((_, k) => ({ kind: "vert" as const, i: before + k })), "Add edge loop");
     this.app.ui.toast("Edge loop added - its new points are picked (drag or scale them)");
   }
 
   /** The whole cage twice as fine: the shape doesn't change, there's just more to pull. */
   private addDetail(): void {
     if (this.cage.faces.length > 600) return this.app.ui.toast("The cage is fine enough already (it would get slow)");
-    this.changeCage(refineCage(this.cage), []);
+    this.changeCage(refineCage(this.cage), [], "Add detail");
   }
 
   private bridgeSelectedFaces(): void {
@@ -810,6 +1297,8 @@ export class FreeformTool implements Tool {
       this.app.refreshUndo();
       return;
     }
+    const op = l.kind === "sweep" ? "Extrude face" : l.kind === "inset" ? (l.faces.length > 1 ? `Inset ${l.faces.length} faces` : "Inset face") : l.kind === "bridge" ? "Bridge faces" : "";
+    if (op) this.note(op);
     this.panel();
     this.hint();
   }
@@ -924,6 +1413,7 @@ export class FreeformTool implements Tool {
     if (!faces.length) return;
     if (faces.length >= this.cage.faces.length) return this.app.ui.toast("At least one face has to stay");
     this.remember();
+    this.note(faces.length > 1 ? `Delete ${faces.length} faces` : "Delete face");
     this.cage = deleteFaces(this.cage, faces);
     this.picks = [];
     this.hovered = null;
@@ -963,6 +1453,7 @@ export class FreeformTool implements Tool {
     }
     if (!next) return this.app.ui.toast(loops.length === 2 ? "Bridging needs two holes with the same number of edges" : "That hole can't be filled");
     this.remember();
+    this.note(loops.length === 2 ? "Bridge holes" : "Fill hole");
     this.cage = carryCreases(this.cage, next);
     this.picks = [];
     this.rebuild();
@@ -984,19 +1475,39 @@ export class FreeformTool implements Tool {
 
   /** How far along the pointer's ray the smooth surface is (∞ if missed). */
   private surfaceDepth(p: ToolPointer): number {
+    return this.surfaceHit(p).d;
+  }
+
+  /**
+   * The smooth surface under the pointer: how far along its ray, and which cage face that part of it is made from
+   * (each cage face is one grid of the surface, in order) - null where that can't be told (off it; a Freeform Face).
+   */
+  private surfaceHit(p: ToolPointer): { d: number; face: number | null } {
     const view = this.app.view;
     const r = view.canvas.getBoundingClientRect();
     this.ray.setFromCamera(new Vector2((p.x / r.width) * 2 - 1, -(p.y / r.height) * 2 + 1), view.cam.camera);
-    return this.ray.intersectObject(this.surface, false)[0]?.distance ?? Infinity;
+    const hit = this.ray.intersectObject(this.surface, false)[0];
+    if (!hit) return { d: Infinity, face: null };
+    const plan = this.shownPlan;
+    const per = plan ? 2 * plan.n * plan.n : 0;
+    const face = !this.face && plan && per && plan.grids.length === this.cage.faces.length && hit.faceIndex != null ? Math.floor(hit.faceIndex / per) : null;
+    return { d: hit.distance, face: face !== null && face < this.cage.faces.length ? face : null };
   }
   private ray = new Raycaster();
 
-  /** Is a cage point well behind the smooth surface, seen from the eye? */
-  private hiddenPoint(q: Vec3, eye: Vec3): boolean {
-    const d = sub(q, eye);
-    const L = len(d);
-    if (L < 1e-9) return false;
-    this.ray.set(new Vector3(...eye), new Vector3(d[0] / L, d[1] / L, d[2] / L));
+  /**
+   * Is a cage point well behind the smooth surface, seen from the eye - along the ray of its own pixel? (Cast from the
+   * camera's one position to it, as it was, is the eye's way only in a perspective view: in the flat view each pixel's
+   * ray starts at its own place, and points away from the middle of the screen were judged wrongly, on the far side
+   * picked and on the near side not.)
+   */
+  private hiddenPoint(q: Vec3): boolean {
+    const view = this.app.view;
+    const s = view.toScreen(q);
+    if (!s) return false;
+    const r = view.canvas.getBoundingClientRect();
+    this.ray.setFromCamera(new Vector2((s[0] / r.width) * 2 - 1, -(s[1] / r.height) * 2 + 1), view.cam.camera);
+    const L = this.ray.ray.origin.distanceTo(new Vector3(...q));
     const hit = this.ray.intersectObject(this.surface, false)[0]?.distance ?? Infinity;
     const g = this.surface.geometry.boundingSphere;
     const margin = (g?.radius ?? 10) * 0.15;
@@ -1014,20 +1525,29 @@ export class FreeformTool implements Tool {
     // generous reach, and one hidden behind the surface still counts (a point
     // in plain view nearby wins over it).
     const tol = Math.max(16, p.tol * 1.8);
-    const eye = view.cam.camera.position.toArray() as Vec3;
-    const wall = this.surfaceDepth(p);
+    const under = this.surfaceHit(p);
+    const wall = under.d;
+    // (Over a face of the shape, a point's reach is less: the face in plain view is what is meant there, not a point
+    // of the cage beside it.)
+    const reachPt = under.face !== null ? Math.max(12, p.tol * 1.2) : tol;
+    // How far along the pointer's own ray (where it starts and which way it goes, as the surface's depth was found):
+    // measured from the camera's one position instead, in the flat view an edge away from the middle of the screen
+    // was taken for behind the surface, and the face under it won - edges couldn't be picked.
+    const o = this.ray.ray.origin.toArray() as Vec3;
+    const dir = this.ray.ray.direction.toArray() as Vec3;
+    const along = (q: Vec3) => dot(sub(q, o), dir);
     // In front of the smooth surface along the tap's ray, give or take a little:
     // a cage edge can lie just millimetres outside the surface (a cylinder's
     // sides), and where along it the tap falls is only estimated - with no
     // allowance, half the edges of a tall cylinder couldn't be picked.
     const reach = (this.surface.geometry.boundingSphere?.radius ?? 10) * 0.08;
-    const visible = (q: Vec3) => len(sub(q, eye)) < wall + reach;
+    const visible = (q: Vec3) => along(q) < wall + reach;
     let best: { d: number; i: number } | null = null;
     scr.forEach((s, i) => {
       if (!s) return;
       const d = Math.hypot(s[0] - p.x, s[1] - p.y);
-      if (d >= tol) return;
-      const hidden = this.hiddenPoint(this.cage.verts[i], eye);
+      if (d >= reachPt) return;
+      const hidden = this.hiddenPoint(this.cage.verts[i]);
       // Behind the shape while the tap lands on it: that's a tap on the near
       // side - the spout's points showing through the can took taps meant for
       // the face in front of them.
@@ -1042,15 +1562,24 @@ export class FreeformTool implements Tool {
       if (!a || !b) continue;
       const { d, t } = segDist(p.x, p.y, a, b);
       const at = add(this.cage.verts[e[0]], scale(sub(this.cage.verts[e[1]], this.cage.verts[e[0]]), t));
-      if (d < p.tol && visible(at) && (!bestE || d < bestE.d)) bestE = { d, e };
+      // (A line a few pixels wide: a mouse's own reach was too little to land on it. Over a face of the shape, only
+      // right on it: the cage stands off the surface, and where it curves away its side edges lie over the faces
+      // beside them on the screen - with a wider reach they took the pointer off the face in plain view.)
+      if (d < (under.face !== null ? Math.max(6, p.tol * 0.6) : Math.max(10, p.tol)) && visible(at) && (!bestE || d < bestE.d)) bestE = { d, e };
     }
-    // Faces: inside the projected quad; nearest to the camera wins.
+    // Faces: the one the smooth surface under the pointer is made from - the face in plain view. Off the surface (a
+    // cage face standing out past it), inside the projected quad, the nearest to the camera. (Projected quads overlap
+    // where the cage curves away: the nearest of them was often a face beside the one under the pointer.)
     let bestF: { d: number; f: number; mid: number } | null = null;
-    this.cage.faces.forEach((f, fi) => {
+    if (under.face !== null) {
+      const f = this.cage.faces[under.face];
+      const m = view.toScreen(scale(f.reduce((s, i) => add(s, this.cage.verts[i]), [0, 0, 0] as Vec3), 0.25));
+      bestF = { d: wall, f: under.face, mid: m ? Math.hypot(m[0] - p.x, m[1] - p.y) : Infinity };
+    } else this.cage.faces.forEach((f, fi) => {
       const q = f.map((i) => scr[i]);
       if (q.some((s) => !s) || !inPoly(p.x, p.y, q as [number, number][])) return;
       const c = scale(f.reduce((s, i) => add(s, this.cage.verts[i]), [0, 0, 0] as Vec3), 0.25);
-      const d = len(sub(c, eye));
+      const d = along(c);
       const m = view.toScreen(c);
       if (!bestF || d < bestF.d) bestF = { d, f: fi, mid: m ? Math.hypot(m[0] - p.x, m[1] - p.y) : Infinity };
     });
@@ -1076,15 +1605,107 @@ export class FreeformTool implements Tool {
   private facesUnder(p: ToolPointer): number[] {
     const view = this.app.view;
     const scr = this.cage.verts.map((v) => view.toScreen(v));
-    const eye = view.cam.camera.position.toArray() as Vec3;
+    this.surfaceDepth(p);
+    const o = this.ray.ray.origin.toArray() as Vec3;
+    const dir = this.ray.ray.direction.toArray() as Vec3;
     const out: { f: number; d: number }[] = [];
     this.cage.faces.forEach((f, fi) => {
       const q = f.map((i) => scr[i]);
       if (q.some((s) => !s) || !inPoly(p.x, p.y, q as [number, number][])) return;
       const c = scale(f.reduce((s, i) => add(s, this.cage.verts[i]), [0, 0, 0] as Vec3), 0.25);
-      out.push({ f: fi, d: len(sub(c, eye)) });
+      out.push({ f: fi, d: dot(sub(c, o), dir) });
     });
     return out.sort((a, b) => a.d - b.d).map((x) => x.f);
+  }
+
+  /** A hole's rim waiting for the plane its walls go down to (Fill to a plane), or null. */
+  private fillLoop: number[] | null = null;
+  /** Picked faces waiting for the plane they go down to (Fill to a plane), or null. */
+  private fillFaces: number[] | null = null;
+
+  /** Fill to a plane chosen, or let go: the planes hidden again. */
+  private endFillPick(): void {
+    this.fillLoop = null;
+    this.fillFaces = null;
+    this.app.setHover(null);
+    this.app.view.setOriginPlanesVisible(false);
+    this.hint();
+  }
+
+  /**
+   * A hole's rim taken straight down to a plane: a point on the plane under each of its points (along the plane's
+   * normal), a wall face between each rim edge and the one under it, the edges on the plane made sharp, and the hole
+   * there closed - flat, as its points all lie on the plane. A cage still: it rounds off where the rim was, and is
+   * shaped on as any other.
+   */
+  private fillRimToPlane(loop: number[], plane: PlaneDef, from: Cage = this.cage, what = "The hole's edge"): void {
+    const n = norm(plane.normal);
+    const V = from.verts;
+    const ds = loop.map((i) => dot(sub(V[i], plane.origin), n));
+    const tol = this.edgeSize() * 1e-3;
+    if (ds.some((d) => Math.abs(d) < tol) || !(ds.every((d) => d > 0) || ds.every((d) => d < 0)))
+      return this.app.ui.toast(`${what} has to be all on one side of the plane, clear of it - pick a plane under it`);
+    const base = V.length;
+    const m = loop.length;
+    const q = loop.map((_, k) => base + k);
+    // (The rim's order runs against its faces' edges: a wall face along it the other way round, as its neighbour.)
+    const walls = loop.map((a, k) => [a, loop[(k + 1) % m], q[(k + 1) % m], q[k]] as [number, number, number, number]);
+    const next: Cage = withCreases(
+      { faces: [...from.faces, ...walls], verts: [...V, ...loop.map((i, k) => sub(V[i], scale(n, ds[k])))] },
+      [...(from.creases ?? []), ...q.map((a, k) => [a, q[(k + 1) % m]] as [number, number])],
+    );
+    const filled = fillHole(next, q);
+    if (!filled) return this.app.ui.toast("That hole can't be filled down to the plane");
+    this.endFillPick();
+    this.changeCage(carryCreases(next, filled.cage), [], "Fill to a plane");
+    if (filled.refined) this.app.ui.toast("The cage got twice as fine so the bottom could be closed - the shape stays the same");
+  }
+
+  /**
+   * Picked faces taken straight down to a plane (Fill to a plane with faces picked): they go, and from their outline
+   * walls run down to the plane, with a flat bottom there - as a hole's rim is filled down to it, so the shape stays
+   * one cage to shape on. One patch of faces touching each other (one outline); else it says so.
+   */
+  private fillFacesToPlane(faces: number[], plane: PlaneDef): void {
+    const drop = new Set(faces);
+    // Their outline: the edges that are edges of just one of them.
+    const count = new Map<string, number>();
+    for (const f of faces)
+      for (let k = 0; k < 4; k++) {
+        const e = cageEdgeKey(this.cage.faces[f][k], this.cage.faces[f][(k + 1) % 4]);
+        count.set(e, (count.get(e) ?? 0) + 1);
+      }
+    const rest = deleteFaces(this.cage, faces);
+    // (Its points numbered as deleteFaces numbers them: those still used, in order.)
+    const used = [...new Set(this.cage.faces.filter((_, i) => !drop.has(i)).flat())].sort((a, b) => a - b);
+    const to = new Map(used.map((v, i) => [v, i]));
+    // (Not an edge on a hole's rim already: with the face gone it is no edge at all - the hole and theirs are one.)
+    const wasOpen = new Set(boundaryEdges(this.cage).map(([a, b]) => cageEdgeKey(a, b)));
+    const outline = new Set<string>();
+    for (const f of faces)
+      for (let k = 0; k < 4; k++) {
+        const a = this.cage.faces[f][k];
+        const b = this.cage.faces[f][(k + 1) % 4];
+        if (count.get(cageEdgeKey(a, b)) === 1 && !wasOpen.has(cageEdgeKey(a, b)) && to.has(a) && to.has(b)) outline.add(cageEdgeKey(to.get(a)!, to.get(b)!));
+      }
+    // One patch: each face reached from the first across edges they share. (Two meeting only at a corner are not: their
+    // outline runs through that corner twice, a figure eight, and was taken for one loop.)
+    const seen = new Set([faces[0]]);
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const f of faces)
+        if (!seen.has(f) && [...seen].some((g) => this.cage.faces[f].some((a, k) => {
+          const b = this.cage.faces[f][(k + 1) % 4];
+          return this.cage.faces[g].some((c, j) => cageEdgeKey(a, b) === cageEdgeKey(c, this.cage.faces[g][(j + 1) % 4]));
+        })))
+          ((grew = true), seen.add(f));
+    }
+    const rim = boundaryEdges(rest);
+    const loops = holeLoops(rest, new Set(rim.map(([a, b]) => cageEdgeKey(a, b)))).filter((l) => l.some((a, k) => outline.has(cageEdgeKey(a, l[(k + 1) % l.length]))));
+    // (The loop takes in their whole outline: a patch round a hole - a ring of faces - has two.)
+    const whole = loops.length === 1 && [...outline].every((e) => loops[0].some((a, k) => cageEdgeKey(a, loops[0][(k + 1) % loops[0].length]) === e));
+    if (!rest.faces.length || !outline.size || seen.size !== faces.length || !whole) return this.app.ui.toast("Fill to a plane takes faces that touch each other along their edges, all in one patch - pick one patch");
+    this.fillRimToPlane(loops[0], plane, rest, "The picked faces' outline");
   }
 
   /** Which plane / flat face is under the pointer (choosing where a new surface goes). */
@@ -1103,11 +1724,18 @@ export class FreeformTool implements Tool {
   }
 
   hover(p: ToolPointer | null): void {
-    if (this.choosingPlane) {
+    if (this.choosingPlane || this.fillLoop || this.fillFaces) {
       this.app.setHover(p ? (this.planeAt(p)?.sel ?? null) : null);
       return;
     }
     if (this.dragging) return;
+    // Symmetry waiting for faces: only a face lights under the pointer.
+    if (this.symPicking) {
+      const f = p ? this.faceAt(p) : null;
+      this.hovered = f === null ? null : { kind: "face", f };
+      this.drawMarks();
+      return;
+    }
     const g = p && this.gimbal?.hit(p);
     this.gimbal?.setHot(g ?? null);
     this.hovered = p && !g ? this.pickAt(p) : null;
@@ -1116,14 +1744,27 @@ export class FreeformTool implements Tool {
   }
 
   tap(p: ToolPointer, count = 1): void {
+    // (Opened at a change: only its value and options - what it picked stays picked.)
+    if (this.reopen) return;
     if (this.symPicking && !this.choosingPlane) {
-      const hit = this.pickAt(p);
-      if (hit?.kind === "edge") {
-        const [a, b] = hit.e.map((i) => this.cage.verts[i]);
-        this.setSymmetry(scale(add(a, b), 0.5), sub(b, a));
-        return;
+      // A face, then its mirror image: the mirror midway between them.
+      const f = this.faceAt(p);
+      if (f === null) return this.app.ui.toast(this.symFirst === null ? "Tap a face of the shape, then its mirror image on the other side" : "Tap the lit face's mirror image on the other side of the shape");
+      if (this.symFirst === null) {
+        this.symFirst = f;
+        this.drawMarks();
+        return this.hint();
       }
-      return this.app.ui.toast("Tap a cage edge (the mirror goes across its middle), or pick X / Y / Z under Symmetry on the line at the bottom");
+      if (f === this.symFirst) return this.app.ui.toast("That is the first face - tap its mirror image on the other side");
+      // (Not its mirror image: it said so, and the first face stays lit for another try.)
+      this.symFromFaces(this.symFirst, f);
+      return;
+    }
+    if (this.fillLoop || this.fillFaces) {
+      const at = this.planeAt(p);
+      if (!at) return this.app.ui.toast("Tap a plane or a flat face for the walls to go down to");
+      if (this.fillFaces) return this.fillFacesToPlane(this.fillFaces, at.plane);
+      return this.fillRimToPlane(this.fillLoop!, at.plane);
     }
     if (this.choosingPlane) {
       const at = this.planeAt(p);
@@ -1169,21 +1810,20 @@ export class FreeformTool implements Tool {
       this.selectionChanged();
       return;
     }
-    // Double-tap on empty space: finish and select the whole body (e.g. to move
-    // or colour it). On a point, edge or face it's just quick tapping: keep it picked.
+    // Double-tap on empty space: finish, nothing left picked - its points, edges and faces are there to hover and pick
+    // straight away (the whole body was left picked, and a tap on it only let it go). On a point, edge or face it's just
+    // quick tapping: keep it picked.
     if (count >= 2) {
       const again = this.pickAt(p);
       if (again) {
         if (!this.picks.some((x) => JSON.stringify(x) === JSON.stringify(again))) {
           this.live = null;
-          if (p.shift || p.add || p.type === "touch") this.picks.push(again);
-          else this.picks = [again];
+          this.picks.push(again);
           this.selectionChanged();
         }
         return;
       }
-      const id = this.done();
-      if (id) this.app.setSelection([{ kind: "body", body: id }]);
+      this.done();
       return;
     }
     this.lastFaceTap = null;
@@ -1204,16 +1844,19 @@ export class FreeformTool implements Tool {
     }
     const key = JSON.stringify(hit);
     const i = this.picks.findIndex((x) => JSON.stringify(x) === key);
-    // A touch screen has no Shift: there every tap adds, and a second tap drops it.
-    if (p.shift || p.add || p.type === "touch") {
-      if (i >= 0) this.picks.splice(i, 1);
-      else this.picks.push(hit);
-    } else this.picks = i >= 0 && this.picks.length === 1 ? [] : [hit];
+    // Each tap adds, as on a body (a mouse too: a point, then an edge, then a face, moved together by the gimbal); a
+    // second tap drops it; a tap on empty space lets them all go. (A click had picked that one alone, Shift to add.)
+    if (i >= 0) this.picks.splice(i, 1);
+    else this.picks.push(hit);
     if (hit.kind === "face" && this.picks.some((x) => x.kind === "face" && x.f === hit.f)) this.lastFaceTap = { x: p.x, y: p.y, t: performance.now(), f: hit.f };
     this.selectionChanged();
   }
 
   private selectionChanged(): void {
+    // (Something else picked: the last drag's value box is over, and the gimbal goes to the middle of the new picks -
+    // turned as it was.)
+    if (this.after) this.closeBox();
+    this.pivot = null;
     this.drawMarks();
     this.placeGimbal();
     this.panel();
@@ -1236,31 +1879,101 @@ export class FreeformTool implements Tool {
     this.gimbalFor = this.xform;
     const parts = this.xform === "turn" ? (q: GimbalPart) => q.kind === "ring" : this.xform === "scale" ? SCALE_PARTS : (q: GimbalPart) => q.kind !== "ring";
     this.gimbal ??= new Gimbal(this.app.view, { axes: this.axes, parts, cubes: this.xform === "scale" });
-    this.gimbal.setCenter(this.centroid(ids));
+    this.gimbal.setCenter(this.gimbalAt(ids));
+  }
+
+  /** Where the gimbal's middle dot is: put somewhere (and moved along by a move since), else the picked points' middle. */
+  private pivotNow(): Vec3 | null {
+    const dr = this.dragging ?? this.after;
+    return dr ? this.pivotOf(dr) : this.pivot;
+  }
+
+  /** Where drag `dr` leaves the gimbal put somewhere: moved along by a move, where it was by a turn or a scale. */
+  private pivotOf(dr: Drag): Vec3 | null {
+    if (!dr.pivot0) return null;
+    return dr.part.kind === "ring" || (this.xform === "scale" && (dr.part.kind === "axis" || dr.part.kind === "center")) ? dr.pivot0 : add(dr.pivot0, dr.d);
+  }
+
+  private gimbalAt(ids: number[]): Vec3 {
+    return this.pivotNow() ?? this.centroid(ids);
+  }
+
+  /**
+   * The ways a cage part points, for the gimbal put on it: an edge along it (and square to its faces), a face square
+   * to it (and along its longest side), a point square to its faces (and along one of its edges).
+   */
+  private cageFrame(hit: Pick): Vec3[] | null {
+    const V = this.cage.verts;
+    const withAll = (ids: number[]) => this.cage.faces.flatMap((f, i) => (ids.every((v) => f.includes(v)) ? [i] : []));
+    const normalOf = (fs: number[]) => norm(fs.reduce((s, i) => add(s, this.faceNormalOf(i)), [0, 0, 0] as Vec3));
+    let x: Vec3;
+    let z: Vec3;
+    if (hit.kind === "face") {
+      const f = this.cage.faces[hit.f];
+      if (!f) return null;
+      z = this.faceNormalOf(hit.f);
+      x = [0, 1, 2, 3].map((k) => sub(V[f[(k + 1) % 4]], V[f[k]])).reduce((m, e) => (len(e) > len(m) ? e : m));
+    } else if (hit.kind === "edge") {
+      x = sub(V[hit.e[1]], V[hit.e[0]]);
+      z = normalOf(withAll(hit.e));
+    } else {
+      z = normalOf(withAll([hit.i]));
+      const e = cageEdges(this.cage).find((q) => q.includes(hit.i));
+      x = e ? sub(V[e[0] === hit.i ? e[1] : e[0]], V[hit.i]) : xDirFor(z);
+    }
+    if (!(len(z) > 0.5) || !(len(x) > 1e-9)) return null;
+    z = norm(z);
+    x = norm(x);
+    // An edge: its arrow right along it, the one square to its faces made square to that. A face or a point: square
+    // to it right, the arrow along its side made square to that.
+    if (hit.kind === "edge") {
+      z = sub(z, scale(x, dot(z, x)));
+      z = len(z) > 1e-9 ? norm(z) : xDirFor(x);
+    } else {
+      x = sub(x, scale(z, dot(x, z)));
+      x = len(x) > 1e-9 ? norm(x) : xDirFor(z);
+    }
+    return gimbalFrame(x, z);
   }
 
   // ------------------------------------------------------------ dragging
 
   /**
-   * A mouse drag from empty space: the blue box - the cage points inside it
-   * are picked (with Shift / Ctrl added to what's picked).
+   * A drag from empty space: the box - everything of the cage under it is picked, points, edges and faces (those
+   * behind too), with Shift / Ctrl added to what's picked. Dragged to the right (blue): what is wholly inside it;
+   * to the left (green): all it touches - as on bodies. Select then keeps only the points, edges or faces of it.
+   * (It picked points only.)
    */
   box(a: { x: number; y: number }, b: { x: number; y: number }, final: boolean, add: boolean): void {
-    if (!final || this.choosingPlane || this.dragging) return;
+    if (!final || this.choosingPlane || this.dragging || this.reopen) return;
     const [x0, x1] = [Math.min(a.x, b.x), Math.max(a.x, b.x)];
     const [y0, y1] = [Math.min(a.y, b.y), Math.max(a.y, b.y)];
     if (x1 - x0 < 3 && y1 - y0 < 3) return;
-    const inside = this.cage.verts.flatMap((v, i) => {
-      const q = this.app.view.toScreen(v);
-      return q && q[0] >= x0 && q[0] <= x1 && q[1] >= y0 && q[1] <= y1 ? [i] : [];
+    const touching = b.x < a.x;
+    const scr = this.cage.verts.map((v) => this.app.view.toScreen(v));
+    const inside = (q: [number, number] | null | undefined) => !!q && q[0] >= x0 && q[0] <= x1 && q[1] >= y0 && q[1] <= y1;
+    const pts = scr.flatMap((q, i) => (inside(q) ? [i] : []));
+    const ptIn = new Set(pts);
+    const crosses = (i: number, j: number) => !!scr[i] && !!scr[j] && segInRect(scr[i]!, scr[j]!, x0, y0, x1, y1);
+    const edges = cageEdges(this.cage).filter(([i, j]) => (touching ? crosses(i, j) : ptIn.has(i) && ptIn.has(j)));
+    const faces = this.cage.faces.flatMap((f, k) => {
+      if (!touching) return f.every((i) => ptIn.has(i)) ? [k] : [];
+      const q = f.map((i) => scr[i]);
+      if (q.some((s) => !s)) return [];
+      // (A corner inside, a side across it, or the box all inside the face.)
+      const hit = f.some((i, m) => crosses(i, f[(m + 1) % 4])) || inPoly(x0, y0, q as [number, number][]);
+      return hit ? [k] : [];
     });
-    const keep = add ? this.picks.filter((p) => p.kind === "vert" && !inside.includes(p.i)) : [];
-    this.picks = [...keep, ...inside.map((i) => ({ kind: "vert" as const, i }))];
+    const got: Pick[] = [...pts.map((i) => ({ kind: "vert" as const, i })), ...edges.map((e) => ({ kind: "edge" as const, e })), ...faces.map((f) => ({ kind: "face" as const, f }))];
+    if (add) {
+      const had = new Set(this.picks.map((p) => JSON.stringify(p)));
+      this.picks = [...this.picks, ...got.filter((p) => !had.has(JSON.stringify(p)))];
+    } else this.picks = got;
     this.selectionChanged();
   }
 
   down(p: ToolPointer): boolean {
-    if (this.choosingPlane) return false;
+    if (this.choosingPlane || this.reopen) return false;
     const part = this.gimbal?.hit(p);
     if (!part || !this.gimbal) return false;
     // Another cage point right under the pointer: that's a tap on it, not a drag
@@ -1273,15 +1986,26 @@ export class FreeformTool implements Tool {
         if (s && Math.hypot(s[0] - p.x, s[1] - p.y) < Math.max(10, p.tol)) return false;
       }
     }
-    // One point turned about itself wouldn't move: it turns about the shape's centre instead.
+    // Move: the middle dot dragged puts the gimbal somewhere - on a cage point, an edge or a face it snaps there, and
+    // let go it points that part's way (as Move/Rotate Faces' does). The points stay; move them by the arrows.
+    if (part.kind === "center" && this.xform === "move") {
+      if (this.after) this.closeBox();
+      this.pivotDrag = true;
+      this.pivotOn = null;
+      this.gimbal.setHot(part);
+      return true;
+    }
+    // One point turned about itself wouldn't move: it turns about the shape's centre instead (unless the gimbal was
+    // put somewhere: then about that).
     const ids = this.selectedVerts();
-    const center = part.kind === "ring" && ids.length === 1 ? this.centroid(this.cage.verts.map((_, i) => i)) : this.gimbal.origin;
+    const center = part.kind === "ring" && ids.length === 1 && !this.pivotNow() ? this.centroid(this.cage.verts.map((_, i) => i)) : this.gimbal.origin;
     this.remember();
-    this.fieldBase = null;
     // (Scale: the press's distance from the middle on screen is "as it is" for this drag.)
     const c = this.app.view.toScreen(this.gimbal.origin);
     const r0 = c ? Math.max(24, Math.hypot(p.x - c[0], p.y - c[1])) : 60;
-    this.dragging = { part, from: p, base: this.cage.verts.map((v) => [...v] as Vec3), center, d: [0, 0, 0], ang: 0, k: [1, 1, 1], r0, soft: this.softWeights(ids, this.cage.verts) };
+    const pivot0 = this.pivotNow();
+    this.dragging = { part, from: p, base: this.cage.verts.map((v) => [...v] as Vec3), center, d: [0, 0, 0], ang: 0, k: [1, 1, 1], r0, soft: this.softWeights(ids, this.cage.verts), pivot0 };
+    this.after = null;
     this.gimbal.setHot(part);
     return true;
   }
@@ -1292,7 +2016,7 @@ export class FreeformTool implements Tool {
    * (As everywhere else on the model: the thing picked is dragged.)
    */
   dragStart(p: ToolPointer): boolean {
-    if (this.dragging || this.choosingPlane || this.symPicking || this.placing || (this.live && this.live.kind !== "shape" && this.live.kind !== "sheet")) return false;
+    if (this.dragging || this.reopen || this.choosingPlane || this.symPicking || this.placing || (this.live && this.live.kind !== "shape" && this.live.kind !== "sheet")) return false;
     const hit = this.pickAt(p);
     const faces = this.picks.filter((x): x is Extract<Pick, { kind: "face" }> => x.kind === "face");
     if (hit?.kind !== "face" || !faces.some((x) => x.f === hit.f)) return false;
@@ -1300,12 +2024,14 @@ export class FreeformTool implements Tool {
     if (len(n) < 0.5) return false;
     const ids = this.selectedVerts();
     this.remember();
-    this.fieldBase = null;
-    this.dragging = { part: { kind: "axis", i: 2 }, from: p, base: this.cage.verts.map((v) => [...v] as Vec3), center: this.centroid(ids), d: [0, 0, 0], ang: 0, k: [1, 1, 1], r0: 60, along: n, soft: this.softWeights(ids, this.cage.verts) };
+    const pivot0 = this.pivotNow();
+    this.dragging = { part: { kind: "axis", i: 2 }, from: p, base: this.cage.verts.map((v) => [...v] as Vec3), center: this.centroid(ids), d: [0, 0, 0], ang: 0, k: [1, 1, 1], r0: 60, along: n, soft: this.softWeights(ids, this.cage.verts), pivot0 };
+    this.after = null;
     return true;
   }
 
   drag(p: ToolPointer): void {
+    if (this.pivotDrag) return this.dragPivot(p);
     const dr = this.dragging;
     if (!dr) return;
     this.typing.track(p);
@@ -1325,7 +2051,7 @@ export class FreeformTool implements Tool {
       if (!c) return;
       let f = part.kind === "axis" ? (dr.r0 + axisDrag(view, dr.center, this.axes[part.i], dr.from, p) / view.cam.worldPerPixel(view.height)) / dr.r0 : Math.hypot(p.x - c[0], p.y - c[1]) / dr.r0;
       f = Math.max(0.01, p.shift ? f : Math.round(f * 100) / 100);
-      this.scaleBy(part.kind === "axis" ? ([0, 1, 2].map((i) => (i === part.i ? f : 1)) as Vec3) : [f, f, f]);
+      this.scaleBy(part.kind === "axis" && !this.scaleUniform ? ([0, 1, 2].map((i) => (i === part.i ? f : 1)) as Vec3) : [f, f, f]);
       this.boxAt(p, `×${f.toFixed(2)}`);
       return;
     }
@@ -1357,6 +2083,39 @@ export class FreeformTool implements Tool {
     }
   }
 
+  /** The middle dot dragged: onto the cage point, edge or face under the pointer (snapped), or across the screen. */
+  private dragPivot(p: ToolPointer): void {
+    const view = this.app.view;
+    const g = this.gimbal;
+    if (!g) return;
+    const hit = this.pickAt(p);
+    const V = this.cage.verts;
+    let at: Vec3 | null = null;
+    if (hit?.kind === "vert") at = V[hit.i];
+    else if (hit?.kind === "edge") {
+      const a = view.toScreen(V[hit.e[0]]);
+      const b = view.toScreen(V[hit.e[1]]);
+      const t = a && b ? segDist(p.x, p.y, a, b).t : 0.5;
+      at = add(V[hit.e[0]], scale(sub(V[hit.e[1]], V[hit.e[0]]), t));
+    } else if (hit?.kind === "face") {
+      const f = this.cage.faces[hit.f];
+      const c = scale(f.reduce((s, i) => add(s, V[i]), [0, 0, 0] as Vec3), 0.25);
+      const n = this.faceNormalOf(hit.f);
+      at = view.rayToPlane(p.x, p.y, { origin: c, normal: n, xDir: xDirFor(n) }) ?? c;
+    }
+    if (!at) {
+      const n = view.cam.viewDir().toArray() as Vec3;
+      at = view.rayToPlane(p.x, p.y, { origin: g.origin, normal: n, xDir: xDirFor(n) });
+    }
+    if (!at) return;
+    this.pivotOn = hit;
+    this.pivot = [...at] as Vec3;
+    g.setCenter(at);
+    this.hovered = hit;
+    this.drawMarks();
+    this.app.ui.setLabel(p.x, p.y, hit?.kind === "vert" ? "Centre: on the point" : hit?.kind === "edge" ? "Centre: on the edge" : hit?.kind === "face" ? "Centre: on the face" : "Centre");
+  }
+
   /** Scale the selected points from where the drag began, about the gimbal's middle, by k along its three axes. */
   private scaleBy(k: Vec3): void {
     const dr = this.dragging;
@@ -1368,7 +2127,7 @@ export class FreeformTool implements Tool {
       this.cage.verts[i] = this.axes.reduce((q, a, j) => add(q, scale(a, dot(v, a) * k[j])), dr.center);
     }
     this.mirrorMoved(ids);
-    this.gimbal?.setCenter(this.centroid(ids));
+    this.gimbal?.setCenter(this.gimbalAt(ids));
     this.rebuild();
   }
 
@@ -1394,93 +2153,290 @@ export class FreeformTool implements Tool {
     // (The points round them go along with a move, by their share - not with a turn.)
     const soft = dr.soft?.size && !deg ? this.softened(dr.soft, d, dr.base) : [];
     this.mirrorMoved([...ids, ...soft]);
-    this.gimbal?.setCenter(this.centroid(ids));
+    this.gimbal?.setCenter(this.gimbalAt(ids));
     this.rebuild();
   }
 
   // ----------------------------------------------------------- symmetry
 
-  /** Mirror a point across the symmetry plane. */
-  private mirrored(q: Vec3): Vec3 {
-    const { origin, normal } = this.sym!;
-    return sub(q, scale(normal, 2 * dot(sub(q, origin), normal)));
+  /** The cage's size (its box's diagonal): how near two points must be to be one. */
+  private cageSize(verts: Vec3[] = this.cage.verts): number {
+    return new Box3().setFromPoints(verts.map((v) => new Vector3(...v))).getSize(new Vector3()).length();
   }
 
-  private setSymmetry(origin: Vec3, normal: Vec3): void {
+  /**
+   * Symmetry across this plane - if the shape is the same on both sides of it. Most points without a mirror image
+   * across it (more than half): refused, saying so, and false. Some (a detail on one side only): on, and it says how
+   * many move alone.
+   */
+  private setSymmetry(origin: Vec3, normal: Vec3): boolean {
     const n = norm(normal);
-    if (len(n) < 0.5) return;
-    this.sym = { origin, normal: n };
+    if (len(n) < 0.5) return false;
+    const pl: Mirror = { origin, normal: n };
+    const size = this.cageSize();
+    const tol = Math.max(1e-6, size * 1e-4);
+    // (One more: not one that is there already, either way round.)
+    if (this.syms.some((s) => Math.abs(Math.abs(dot(s.normal, n)) - 1) < 1e-6 && Math.abs(dot(sub(origin, s.origin), s.normal)) < tol)) {
+      this.app.ui.toast("That mirror is there already - tap two other faces, or X, Y or Z", "error");
+      return false;
+    }
+    // (Which point mirrors which across it, from where they are now: on the plane, a point is its own.)
+    const { twins, alone } = twinsAcross(pl, this.cage.verts, tol);
+    // (X / Y / Z across the middle of the shape's size, on a shape pulled out of true on one side: the mirror stood
+    // off the middle, and was put on with nearly every point alone.)
+    if (!twins || alone * 2 > this.cage.verts.length) {
+      this.app.ui.toast(`The shape is not the same on both sides of that plane - ${alone} of its ${this.cage.verts.length} points have no mirror image across it`, "error");
+      return false;
+    }
+    // (With the ones there: at an angle that never brings a point back where it was, mirrored over and over.)
+    const all = [...this.syms, pl];
+    if (!mirrorGroup(all, size)) {
+      this.app.ui.toast("At that angle to the mirror there the images would repeat without end - pick a plane square to it (or at 45 or 60 degrees)", "error");
+      return false;
+    }
+    this.syms = all;
+    this.symCache = null;
+    this.note("Symmetry", false);
     this.symPicking = false;
-    this.symPairs = null;
+    this.symFirst = null;
     this.drawSymPlane();
-    this.panel();
-    this.app.ui.toast("Symmetry on: what you move on one side moves on the other");
+    this.picks = [];
+    this.hovered = null;
+    this.selectionChanged();
+    const what = all.length > 1 ? `${all.length} mirrors` : "Symmetry on";
+    this.app.ui.toast(
+      alone
+        ? `${what}. ${alone} of the ${this.cage.verts.length} points have no mirror image across the new one and move alone`
+        : all.length > 1
+          ? `${what}: what you move is mirrored across each of them`
+          : "Symmetry on: what you move on one side moves on the other",
+    );
+    return true;
   }
 
-  /** Which point mirrors which (worked out from where the points are before a change). */
-  private pairs(base: Vec3[]): Map<number, number> {
-    if (this.symPairs && this.symPairs.size === base.length) return this.symPairs;
-    const box = new Box3().setFromPoints(base.map((v) => new Vector3(...v)));
-    const tol = Math.max(1e-6, box.getSize(new Vector3()).length() * 1e-4);
-    const m = new Map<number, number>();
-    base.forEach((v, i) => {
-      const w = this.mirrored(v);
-      let best = -1;
-      let bd = tol;
-      base.forEach((u, j) => {
-        const dd = Math.hypot(u[0] - w[0], u[1] - w[1], u[2] - w[2]);
-        if (dd <= bd) ((bd = dd), (best = j));
+  /**
+   * Symmetry midway between cage faces `a` and `b`, each the other's mirror image: square to the line between their
+   * middles, halfway along it - a face and the one across from it, or two side by side. Each corner of one has to land
+   * on a corner of the other (the shape symmetric there): else refused, saying so.
+   */
+  private symFromFaces(a: number, b: number): boolean {
+    const fa = this.cage.faces[a];
+    const fb = this.cage.faces[b];
+    if (!fa || !fb || a === b) return false;
+    const ca = this.centroid([...fa]);
+    const cb = this.centroid([...fb]);
+    const box = new Box3().setFromPoints(this.cage.verts.map((v) => new Vector3(...v)));
+    const size = box.getSize(new Vector3()).length();
+    const d = sub(cb, ca);
+    const n = norm(d);
+    const o = scale(add(ca, cb), 0.5);
+    // (The same reach as which point mirrors which.)
+    const tol = Math.max(1e-6, size * 1e-4);
+    const mir = (q: Vec3) => sub(q, scale(n, 2 * dot(sub(q, o), n)));
+    const twin =
+      len(d) > tol &&
+      fa.length === fb.length &&
+      fa.every((i) => {
+        const w = mir(this.cage.verts[i]);
+        return fb.some((j) => {
+          const u = this.cage.verts[j];
+          return Math.hypot(u[0] - w[0], u[1] - w[1], u[2] - w[2]) <= tol;
+        });
       });
-      if (best >= 0) m.set(i, best);
-    });
-    this.symPairs = m;
-    return m;
+    if (!twin) {
+      this.app.ui.toast("Those two faces are not mirror images of each other - Symmetry needs a face and its twin on the other side", "error");
+      return false;
+    }
+    return this.setSymmetry(o, n);
   }
 
-  /** After points moved: their mirror images follow; points on the plane stay on it. */
+  /** Symmetry's switch on the line, and while it waits for its faces, Mirror across X / Y / Z. */
+  private symItems(items: PanelItem[]): void {
+    items.push({
+      type: "toggle",
+      label: "Symmetry",
+      value: this.syms.length > 0 || this.symPicking,
+      onChange: (on) => (on ? this.startSymPick() : this.symOff()),
+    });
+    // One more plane (up to three), once one is there: picked as the first was.
+    if (this.syms.length && this.syms.length < 3 && !this.symPicking) items.push({ type: "button", label: "Add mirror", icon: "mirror", onClick: () => this.startSymPick() });
+    if (this.symPicking) {
+      // (The middle of its size, not of its points: more detail on one side - an inset face - pulled the mirror
+      // towards it, and nothing on the two sides matched.)
+      const vs = this.cage.verts;
+      const mid = [0, 1, 2].map((k) => (Math.min(...vs.map((v) => v[k])) + Math.max(...vs.map((v) => v[k]))) / 2) as Vec3;
+      items.push({ type: "choice", label: "Mirror across", options: [{ id: "x", label: "X" }, { id: "y", label: "Y" }, { id: "z", label: "Z" }], value: "", onChange: (k) => this.setSymmetry(mid, k === "x" ? [1, 0, 0] : k === "y" ? [0, 1, 0] : [0, 0, 1]) });
+    }
+  }
+
+  /**
+   * Select, a menu at the end of the line. Nothing picked: every cage point, every edge or every face. Something
+   * picked: only that kind of it is kept - a filter (a box picks all three). All: everything. (It was Select all,
+   * which picked every point - or every edge, with edges picked.) The one kind picked is lit.
+   */
+  private selectItem(): PanelItem {
+    const allEdges = cageEdges(this.cage);
+    const pts = new Set(this.picks.flatMap((p) => (p.kind === "vert" ? [p.i] : [])));
+    const eds = new Set(this.picks.flatMap((p) => (p.kind === "edge" ? [cageEdgeKey(p.e[0], p.e[1])] : [])));
+    const fcs = new Set(this.picks.flatMap((p) => (p.kind === "face" ? [p.f] : [])));
+    const wholeP = pts.size > 0 && pts.size === this.cage.verts.length;
+    const wholeE = eds.size > 0 && eds.size === allEdges.length;
+    const wholeF = fcs.size > 0 && fcs.size === this.cage.faces.length;
+    const kinds = new Set(this.picks.map((p) => p.kind));
+    // (Lit: the one kind picked - kept by it, or picked whole.)
+    const value = wholeP && wholeE && wholeF ? "all" : kinds.size !== 1 ? "" : kinds.has("vert") ? "points" : kinds.has("edge") ? "edges" : "faces";
+    const points = () => this.cage.verts.map((_, i) => ({ kind: "vert" as const, i }));
+    const edges = () => cageEdges(this.cage).map((e) => ({ kind: "edge" as const, e }));
+    const faces = () => this.cage.faces.map((_, f) => ({ kind: "face" as const, f }));
+    return {
+      type: "choice",
+      menu: "Select",
+      options: [
+        { id: "points", label: "Points" },
+        { id: "edges", label: "Edges" },
+        { id: "faces", label: "Faces" },
+        { id: "all", label: "All" },
+      ],
+      value,
+      onChange: (id) => {
+        if (id === "all") this.picks = [...points(), ...edges(), ...faces()];
+        else if (!this.picks.length) this.picks = id === "points" ? points() : id === "edges" ? edges() : faces();
+        else {
+          // Something picked (a box over part of the shape): only that kind of it is kept - a filter. None of that kind
+          // among it: those its points make (faces picked, then Points: their corners).
+          const kind = id === "points" ? "vert" : id === "edges" ? "edge" : "face";
+          let kept = this.picks.filter((p) => p.kind === kind);
+          if (!kept.length) {
+            const on = new Set(this.selectedVerts());
+            kept = id === "points" ? [...on].map((i) => ({ kind: "vert" as const, i })) : id === "edges" ? edges().filter((p) => on.has(p.e[0]) && on.has(p.e[1])) : faces().filter((p) => this.cage.faces[p.f].every((i) => on.has(i)));
+          }
+          if (!kept.length) return this.app.ui.toast(`No ${id} among what is picked`);
+          this.picks = kept;
+        }
+        this.selectionChanged();
+      },
+    };
+  }
+
+  /** Everything picked (Select): every cage point, or every cage edge. */
+  private allPicked(): boolean {
+    const pts = new Set(this.picks.flatMap((p) => (p.kind === "vert" ? [p.i] : [])));
+    if (this.cage.verts.length && pts.size === this.cage.verts.length) return true;
+    const edges = cageEdges(this.cage);
+    const picked = new Set(this.picks.flatMap((p) => (p.kind === "edge" ? [cageEdgeKey(p.e[0], p.e[1])] : [])));
+    return edges.length > 0 && picked.size === edges.length;
+  }
+
+  /**
+   * Waiting for a mirror's faces (the first plane, or one more). A face picked first: that is the first side - its
+   * mirror image is tapped next. Two: the mirror goes midway between them (if they are each other's mirror image;
+   * else the first one waits for its own).
+   */
+  private startSymPick(): void {
+    const fs = this.picks.flatMap((p) => (p.kind === "face" ? [p.f] : []));
+    if (fs.length === 2 && this.symFromFaces(fs[0], fs[1])) return;
+    this.symPicking = true;
+    this.symFirst = fs.length ? fs[0] : null;
+    // (Nothing picked meanwhile: no gimbal over what is being tapped.)
+    this.picks = [];
+    this.hovered = null;
+    this.selectionChanged();
+  }
+
+  /** No longer waiting for a mirror's faces (Esc, a right-click): the planes there stay. */
+  private stopSymPick(): void {
+    this.symPicking = false;
+    this.symFirst = null;
+    this.hovered = null;
+    this.drawMarks();
+    this.panel();
+    this.hint();
+  }
+
+  /** Symmetry off: every plane gone. */
+  private symOff(): void {
+    this.syms = [];
+    this.symCache = null;
+    this.drawSymPlane();
+    this.stopSymPick();
+  }
+
+  /** The cage face under the pointer: the one the smooth surface there is made from, else the one picking finds. */
+  private faceAt(p: ToolPointer): number | null {
+    const f = this.surfaceHit(p).face;
+    if (f !== null) return f;
+    const h = this.pickAt(p);
+    return h?.kind === "face" ? h.f : null;
+  }
+
+  /**
+   * After points moved: their mirror images follow - across each plane, and across them together; a point on a plane
+   * stays on it (on two, on their line). Which point is which one's image: from where they were before the change
+   * (worked out once a change, then kept for its drag).
+   */
   private mirrorMoved(ids: number[]): void {
-    if (!this.sym || !ids.length) return;
+    if (!this.syms.length || !ids.length) return;
     const base = this.dragging?.base ?? this.past[this.past.length - 1]?.cage.verts ?? this.cage.verts;
     if (base.length !== this.cage.verts.length) return;
-    const pair = this.pairs(base);
-    const moved = new Set(ids);
-    const { origin, normal } = this.sym;
-    for (const i of ids) {
-      const j = pair.get(i);
-      if (j === undefined) continue;
-      if (j === i) {
-        const v = this.cage.verts[i];
-        this.cage.verts[i] = sub(v, scale(normal, dot(sub(v, origin), normal)));
-      } else if (!moved.has(j) || i < j) this.cage.verts[j] = this.mirrored(this.cage.verts[i]);
+    if (!this.symCache || this.symCache.perms[0]?.size !== base.length) {
+      const size = this.cageSize(base);
+      const group = mirrorGroup(this.syms, size);
+      if (!group) return;
+      this.symCache = { group, perms: mirrorPerms(group, base, Math.max(1e-6, size * 1e-4)) };
     }
+    mirrorMove(this.symCache.group, this.symCache.perms, this.cage.verts, ids);
   }
 
-  /** The symmetry plane, a see-through square round the shape. */
+  /** The symmetry planes, each a see-through square round the shape with its mark. */
   private drawSymPlane(): void {
     const g = this.symPlane.geometry;
-    this.symMark.visible = !!this.sym;
-    if (!this.sym) {
+    this.symMarks.forEach((m, k) => (m.visible = k < this.syms.length));
+    if (!this.syms.length) {
       g.setAttribute("position", new BufferAttribute(new Float32Array(0), 3));
+      this.app.view.requestRender();
       return;
     }
-    const box = new Box3().setFromPoints(this.cage.verts.map((v) => new Vector3(...v)));
-    const r = box.getSize(new Vector3()).length() * 0.6 + 1;
-    const n = this.sym.normal;
-    const u = xDirFor(n);
-    const w = cross(n, u);
-    const c = sub(this.sym.origin, scale(n, 0));
-    const P = (a: number, b: number) => add(c, add(scale(u, a * r), scale(w, b * r)));
-    const q = [P(-1, -1), P(1, -1), P(1, 1), P(-1, -1), P(1, 1), P(-1, 1)].flat();
+    const r = this.cageSize() * 0.6 + 1;
+    const q: number[] = [];
+    this.syms.forEach((s, k) => {
+      const n = s.normal;
+      const u = xDirFor(n);
+      const w = cross(n, u);
+      const P = (a: number, b: number) => add(s.origin, add(scale(u, a * r), scale(w, b * r)));
+      q.push(...[P(-1, -1), P(1, -1), P(1, 1), P(-1, -1), P(1, 1), P(-1, 1)].flat());
+      // Its mark at a corner (the symmetry symbol), so it reads as a mirror, not a plane of the model.
+      const m = this.symMarks[k];
+      if (!m) return;
+      m.position.set(...P(-0.97, 0.97));
+      m.scale.set(2 * r * PLANE_MARK_SIZE, 2 * r * PLANE_MARK_SIZE, 1);
+    });
     g.setAttribute("position", new BufferAttribute(new Float32Array(q), 3));
     g.computeBoundingSphere();
     this.symPlane.renderOrder = 66;
-    // Its mark at a corner (the symmetry symbol), so it reads as the mirror, not a plane of the model.
-    this.symMark.position.set(...P(-0.97, 0.97));
-    this.symMark.scale.set(2 * r * PLANE_MARK_SIZE, 2 * r * PLANE_MARK_SIZE, 1);
     this.app.view.requestRender();
   }
 
-  up(): void {
+  /** `keep`: the value box stays (let go of the drag); Enter typed into it finishes it, box and all. */
+  up(_p?: ToolPointer, keep = true): void {
+    if (this.pivotDrag) {
+      this.pivotDrag = false;
+      this.app.ui.setLabel(0, 0, null);
+      this.hovered = null;
+      this.drawMarks();
+      // Put on a cage point, edge or face: the arrows turn to point its way (nothing: they stay as they are).
+      const frame = this.pivotOn ? this.cageFrame(this.pivotOn) : null;
+      this.pivotOn = null;
+      if (frame && !frame.every((a, i) => dot(a, this.axes[i]) > 1 - 1e-9)) {
+        this.axes = frame;
+        this.gimbal?.dispose();
+        this.gimbal = null;
+        // (Made again with the new ways, where the dot was put: the pivot.)
+        this.placeGimbal();
+        this.app.ui.toast(frame === GIMBAL_AXES ? "The arrows point along X, Y and Z again" : "The arrows now point the way that part does");
+      } else this.gimbal?.setHot(null);
+      return;
+    }
+    const dr = this.dragging;
     const moved = !!this.dragging && (len(this.dragging.d) > 0 || this.dragging.ang !== 0 || this.dragging.k.some((x) => x !== 1));
     const from = this.dragging?.from;
     // A press on the gimbal that moved nothing isn't a step to undo…
@@ -1497,9 +2453,17 @@ export class FreeformTool implements Tool {
       this.tap(from);
       return;
     }
+    // (A move carries the gimbal, put somewhere, along with the points.)
+    if (moved && dr?.pivot0) this.pivot = this.pivotOf(dr);
+    if (moved && dr && !this.placing) this.noteDrag(dr);
     this.typing.reset();
     this.app.ui.setLabel(0, 0, null);
-    this.typing.hideBox();
+    // Let go after moving: the value box stays where it was, to type the exact value (or a variable) after all - it
+    // does the same drag again, to that. (It went with the drag.)
+    if (keep && moved && dr && this.boxP && !this.placing) {
+      this.after = dr;
+      this.typing.box(this.boxP, this.boxText, this.targetFor(dr, true));
+    } else this.typing.hideBox();
     this.gimbal?.setHot(null);
     if (this.placing && moved) {
       // In place: on to editing points, edges and faces.
@@ -1509,33 +2473,122 @@ export class FreeformTool implements Tool {
       return;
     }
     this.placeGimbal();
-    // The card's exact values start again from where the drag left the points.
+    // (The line drawn again for where the drag left the points.)
     if (moved) this.panel();
   }
 
   /** What a typed value does to the drag under way. */
   private dragTarget(): DragTypingTarget | null {
-    const dr = this.dragging;
-    if (!dr) return null;
+    return this.dragging ? this.targetFor(this.dragging, false) : null;
+  }
+
+  /**
+   * What a value typed for drag `dr` does: the drag done again from where it began, to that value - while it is under
+   * way, or (`after`) in the box it left once let go. A move along one way (an arrow, picked faces pushed) keeps a
+   * variable or formula typed there: the points it moves follow it.
+   */
+  private targetFor(dr: Drag, after: boolean): DragTypingTarget {
     const part = dr.part;
-    const dragDir = norm(dr.d);
-    if (this.xform === "scale" && (part.kind === "axis" || part.kind === "center"))
+    const run = (f: () => void) => {
+      if (this.dragging === dr) return f();
+      const was = this.dragging;
+      this.dragging = dr;
+      try {
+        f();
+      } finally {
+        this.dragging = was;
+      }
+      this.placeGimbal();
+    };
+    const commit = this.reopen ? () => this.finishReopen() : after ? () => this.closeBox() : () => this.up(undefined, false);
+    // (Opened at a change from History: its value only - a variable is typed where it was made.)
+    const vars = !this.face && !this.reopen;
+    if (this.xform === "scale" && (part.kind === "axis" || part.kind === "center")) {
+      const ks = (v: number): Vec3 => (part.kind === "axis" && !this.scaleUniform ? ([0, 1, 2].map((i) => (i === part.i ? v : 1)) as Vec3) : [v, v, v]);
+      // (ƒx as a move's box has: a variable or formula typed, the points follow it. It had none.)
       return {
         kind: "number",
-        apply: (v) => v > 0 && this.scaleBy(part.kind === "axis" ? ([0, 1, 2].map((i) => (i === part.i ? v : 1)) as Vec3) : [v, v, v]),
-        commit: () => this.up(),
-        cancel: () => this.scaleBy([1, 1, 1]),
+        vars,
+        apply: (v, text) => {
+          if (!(v > 0)) return;
+          run(() => this.scaleBy(ks(v)));
+          if (!this.reopen) this.linkScale(dr, ks, v, text);
+          this.syncG(dr);
+        },
+        commit,
+        cancel: () => run(() => this.scaleBy([1, 1, 1])),
       };
+    }
+    if (part.kind === "ring") return { kind: "angle", apply: (v) => (run(() => this.apply([0, 0, 0], v)), this.syncG(dr)), commit, cancel: () => run(() => this.apply([0, 0, 0], 0)) };
+    // (Faces pushed by themselves go along their normal - typed, they went along the gimbal's third arrow instead.)
+    const u = dr.along ?? (part.kind === "axis" ? this.axes[part.i] : len(dr.d) > 1e-9 ? norm(dr.d) : null);
     return {
-      kind: part.kind === "ring" ? "angle" : "length",
-      apply: (v) => {
-        if (part.kind === "ring") this.apply([0, 0, 0], v);
-        else if (part.kind === "axis") this.apply(scale(this.axes[part.i], v), 0);
-        else if (len(dr.d) > 1e-9) this.apply(scale(dragDir, v), 0);
+      kind: "length",
+      vars: !!u && vars,
+      apply: (v, text) => {
+        if (!u) return;
+        run(() => this.apply(scale(u, v), 0));
+        if (!this.reopen) this.linkMove(dr, u, v, text);
+        this.syncLog(dr);
+        this.syncG(dr);
       },
-      commit: () => this.up(),
-      cancel: () => this.apply([0, 0, 0], 0),
+      commit,
+      cancel: () => run(() => this.apply([0, 0, 0], 0)),
     };
+  }
+
+  /** The value box left by a drag let go: away (picked again, a new drag, Enter in it). */
+  private closeBox(): void {
+    this.typing.hideBox();
+    if (this.after?.pivot0) this.pivot = this.pivotOf(this.after);
+    this.after = null;
+  }
+
+  /**
+   * A move typed with a variable or formula (`text`): the points it moves (soft ones their share, mirrored ones
+   * mirrored) follow it from now on - each one's move for one unit of it kept with the shape. A plain number: they
+   * don't (a variable typed before for this drag is let go).
+   */
+  private linkMove(dr: Drag, u: Vec3, v: number, text: string | undefined): void {
+    this.follows = this.follows.filter((x) => x.drag !== dr);
+    const e = text?.trim() ?? "";
+    if (this.face || !isExpression(e)) return;
+    // (Moved one unit that way and back to the value: what each point did is its share.)
+    const moves = this.unitMoves(dr, u, v);
+    const id = `m${Date.now().toString(36)}${Math.round(Math.random() * 1e6).toString(36)}`;
+    if (moves.length) this.follows.push({ fo: { moves, distance: v, at: v, key: cageKey(this.cage), id }, expr: e, drag: dr });
+  }
+
+  /**
+   * A scale typed with a variable or formula (`text`): the points it moves follow it from now on, as a move's do. A
+   * scale moves each point by its distance from the middle times the factor less one - so for each one more of the
+   * factor, by that distance: what each point does for one more is kept with the shape (mirrored ones mirrored). A plain
+   * number: they don't (a variable typed before for this drag is let go).
+   */
+  private linkScale(dr: Drag, ks: (v: number) => Vec3, v: number, text: string | undefined): void {
+    this.follows = this.follows.filter((x) => x.drag !== dr);
+    const e = text?.trim() ?? "";
+    if (this.face || !isExpression(e)) return;
+    const was = this.dragging;
+    this.dragging = dr;
+    const moves: [number, number, number, number][] = [];
+    try {
+      // (Scaled one more and back to the value: what each point did is its share.)
+      this.scaleBy(ks(v + 1));
+      const up = this.cage.verts.map((q) => [...q] as Vec3);
+      this.scaleBy(ks(v));
+      const inv = this.place.inv;
+      up.forEach((q, i) => {
+        const b = this.cage.verts[i];
+        if (!b || len(sub(q, b)) < 1e-12) return;
+        const m = sub(inv(q), inv(b));
+        moves.push([i, m[0], m[1], m[2]]);
+      });
+    } finally {
+      this.dragging = was;
+    }
+    const id = `s${Date.now().toString(36)}${Math.round(Math.random() * 1e6).toString(36)}`;
+    if (moves.length) this.follows.push({ fo: { moves, distance: v, at: v, key: cageKey(this.cage), id }, expr: e, drag: dr });
   }
 
   dragKey(e: KeyboardEvent): boolean {
@@ -1546,45 +2599,19 @@ export class FreeformTool implements Tool {
   /** The drag's value in a box by the pointer (type into it while dragging). */
   private boxAt(p: ToolPointer, text: string): void {
     const t = this.dragTarget();
+    this.boxP = p;
+    this.boxText = text;
     if (t) this.typing.box(p, text, t);
   }
 
-  /**
-   * A typed Move, Turn or Scale of the picked points (see moveTurnScale),
-   * always from where they were when typing began.
-   */
-  private setField(k: number, v: number): void {
-    if (this.xform === "scale" && !(v > 0)) return;
-    const ids = this.selectedVerts();
-    if (!ids.length) return;
-    if (!this.fieldBase) {
-      this.remember();
-      this.fieldBase = new Map(ids.map((i) => [i, [...this.cage.verts[i]] as Vec3]));
-      this.fieldSoft = this.softWeights(ids, this.cage.verts);
-      this.fieldSoftBase = this.cage.verts.map((p) => [...p] as Vec3);
-    }
-    this.fieldVals[k] = v;
-    if (this.xform === "place") return;
-    const base = [...this.fieldBase];
-    const moved = moveTurnScale(base.map(([, p]) => p), this.xform, this.fieldVals as [number, number, number, number]);
-    base.forEach(([i], n) => (this.cage.verts[i] = moved[n]));
-    const soft = this.xform === "move" ? this.softened(this.fieldSoft, [this.fieldVals[0], this.fieldVals[1], this.fieldVals[2]]) : [];
-    this.mirrorMoved([...base.map(([i]) => i), ...soft]);
-    this.rebuild();
-    this.placeGimbal();
-  }
-
   /** The cage's sharp edges set to these (a step to undo). */
-  private setCreases(list: [number, number][]): void {
+  private setCreases(list: [number, number][], op?: string): void {
     this.remember();
+    if (op) this.note(op);
     this.cage = withCreases(this.cage, list);
     this.rebuild();
     this.panel();
   }
-
-  /** The points round the picked ones that go along with a move, each with how much of it (see Soft). */
-  private fieldSoft = new Map<number, number>();
-  private fieldSoftBase: Vec3[] = [];
 
   /** How much of a move each unpicked point within the Soft distance of a picked one takes: 1 beside it, 0 at that distance. */
   private softWeights(ids: number[], verts: Vec3[]): Map<number, number> {
@@ -1603,27 +2630,9 @@ export class FreeformTool implements Tool {
   }
 
   /** Move the soft points by their share of `d` from where they were; those moved. */
-  private softened(weights: Map<number, number>, d: Vec3, base: Vec3[] = this.fieldSoftBase): number[] {
+  private softened(weights: Map<number, number>, d: Vec3, base: Vec3[]): number[] {
     for (const [j, w] of weights) if (base[j]) this.cage.verts[j] = add(base[j], scale(d, w));
     return [...weights.keys()];
-  }
-
-  /** The picked points put where their middle is at `v` on axis `k` (X, Y or Z from the origin). */
-  private placeAt(k: number, v: number): void {
-    const ids = this.selectedVerts();
-    if (!ids.length || !Number.isFinite(v)) return;
-    if (!this.fieldBase) {
-      this.remember();
-      this.fieldBase = new Map(ids.map((i) => [i, [...this.cage.verts[i]] as Vec3]));
-    }
-    const d: Vec3 = [0, 0, 0];
-    d[k] = v - this.centroid(ids)[k];
-    for (const i of ids) this.cage.verts[i] = add(this.cage.verts[i], d);
-    const soft = this.softWeights(ids, this.cage.verts);
-    for (const [j, w] of soft) this.cage.verts[j] = add(this.cage.verts[j], scale(d, w));
-    this.mirrorMoved([...ids, ...soft.keys()]);
-    this.rebuild();
-    this.placeGimbal();
   }
 
   // ---------------------------------------------------------------- undo
@@ -1631,7 +2640,8 @@ export class FreeformTool implements Tool {
   /** Keep the cage as it is now, before a change (Undo goes back to it). */
   private remember(): void {
     this.live = null;
-    this.past.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks) });
+    this.symCache = null;
+    this.past.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log) });
     if (this.past.length > 100) this.past.shift();
     this.future = [];
     this.app.refreshUndo();
@@ -1646,7 +2656,7 @@ export class FreeformTool implements Tool {
     const prev = !this.dragging && this.past.pop();
     if (!prev) return false;
     this.live = null;
-    this.future.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks) });
+    this.future.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log) });
     this.restore(prev);
     return true;
   }
@@ -1654,13 +2664,15 @@ export class FreeformTool implements Tool {
     const next = !this.dragging && this.future.pop();
     if (!next) return false;
     this.live = null;
-    this.past.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks) });
+    this.past.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log) });
     this.restore(next);
     return true;
   }
-  private restore(st: { cage: Cage; picks: Pick[] }): void {
+  private restore(st: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog }): void {
     this.cage = st.cage;
     this.picks = st.picks;
+    if (st.follows) this.follows = st.follows;
+    if (st.log) this.log = st.log;
     this.rebuild();
     this.selectionChanged();
     this.panelHint();
@@ -1694,6 +2706,7 @@ export class FreeformTool implements Tool {
   }
 
   private rebuild(): void {
+    this.shapeVersion++;
     this.checkCrossing();
     // The same smooth surface the body will have (points on the limit surface),
     // from weights kept per layout: while points are dragged or a slider moves,
@@ -1720,17 +2733,109 @@ export class FreeformTool implements Tool {
     }
     g.computeBoundingSphere();
     this.pull.value = (g.boundingSphere?.radius || 10) * 0.1;
-    const sp = g.getAttribute("position").array as Float32Array;
+    this.sheetLines();
+    const edges = cageEdges(this.cage).flatMap(([a, b]) => [...this.cage.verts[a], ...this.cage.verts[b]]);
+    setPositions(this.lines, edges);
+    setPositions(this.dots, this.cage.verts.flat());
+    this.drawThick();
+    this.drawMarks();
+    if (this.face) this.previewFace();
+  }
+
+  /** The cage faces' outlines on the smooth surface (each face's grid border). */
+  private sheetLines(): void {
+    const sp = this.surface.geometry.getAttribute("position")?.array as Float32Array | undefined;
+    if (!sp) return;
     const fe: number[] = new Array(this.faceEdgeIdx.length * 3);
     this.faceEdgeIdx.forEach((v, k) => ((fe[k * 3] = sp[v * 3]), (fe[k * 3 + 1] = sp[v * 3 + 1]), (fe[k * 3 + 2] = sp[v * 3 + 2])));
     setLines(this.faceEdges, fe);
     // (While a new surface's plane is still being chosen: not shown yet.)
     this.faceEdges.visible = this.surface.visible && fe.length > 0;
-    const edges = cageEdges(this.cage).flatMap(([a, b]) => [...this.cage.verts[a], ...this.cage.verts[b]]);
-    setPositions(this.lines, edges);
-    setPositions(this.dots, this.cage.verts.flat());
-    this.drawMarks();
-    if (this.face) this.previewFace();
+  }
+
+  /** The thickness on an open shape, drawn (nothing for a closed one, a Freeform Face, or no thickness). */
+  private drawThick(): void {
+    const t = this.thickness;
+    const g = this.surface.geometry;
+    const pa = g.getAttribute("position") as BufferAttribute | undefined;
+    const na = g.getAttribute("normal") as BufferAttribute | undefined;
+    const idx = g.getIndex();
+    const on = !this.face && t > 0 && !!pa && !!na && !!idx && !isClosed(this.cage) && this.surface.visible;
+    this.thick.visible = on;
+    // (The thin surface in it hidden while the wall shows - its edge stood out of a rolled one. Still there to pick by.)
+    (this.surface.material as MeshStandardMaterial).visible = !on;
+    // (The faces' outlines go where the wall is: on the thin surface they were inside it, or showed through it in
+    // dashes where they met its side.)
+    if (!on) return (this.sheetLines(), this.app.view.requestRender());
+    // Rolled over: the closed cage the body is built from, smoothed - what Done makes, exactly.
+    if (this.thickRound) {
+      const sc = roundWallCage(this.cage, t, this.thickSide);
+      const plan = cachedPlan(sc, 3);
+      const pos = applyPlan(plan, sc.verts);
+      const tri = planIndices(plan);
+      const tg = this.thick.geometry;
+      tg.setAttribute("position", new BufferAttribute(pos, 3));
+      tg.setAttribute("normal", new BufferAttribute(smoothNormals(pos, tri), 3));
+      tg.setIndex(new BufferAttribute(tri, 1));
+      tg.computeBoundingSphere();
+      // The faces' outlines on it: both sides of the wall and round its edge (each face of the closed cage's grid border).
+      const fb = faceBorders(plan);
+      const fe: number[] = new Array(fb.length * 3);
+      fb.forEach((v, k) => ((fe[k * 3] = pos[v * 3]), (fe[k * 3 + 1] = pos[v * 3 + 1]), (fe[k * 3 + 2] = pos[v * 3 + 2])));
+      setLines(this.faceEdges, fe);
+      return this.app.view.requestRender();
+    }
+    const P = pa!.array as Float32Array;
+    const N = na!.array as Float32Array;
+    const I = idx!.array as ArrayLike<number>;
+    const n = P.length / 3;
+    if (this.rimFor !== this.shownPlan) {
+      this.rimFor = this.shownPlan;
+      const count = new Map<string, [number, number, number]>();
+      for (let k = 0; k < I.length; k += 3)
+        for (let j = 0; j < 3; j++) {
+          const a = I[k + j];
+          const b = I[k + ((j + 1) % 3)];
+          const key = a < b ? `${a},${b}` : `${b},${a}`;
+          const was = count.get(key);
+          if (was) was[2]++;
+          else count.set(key, [a, b, 1]);
+        }
+      this.rim = [...count.values()].filter((e) => e[2] === 1).map(([a, b]) => [a, b] as [number, number]);
+    }
+    // (As the body is made: along the normals up, against them down, half each way both.)
+    const s0 = this.thickSide === "up" ? 0 : this.thickSide === "down" ? -t : -t / 2;
+    const pos = new Float32Array(n * 6);
+    for (let i = 0; i < n; i++)
+      for (let c = 0; c < 3; c++) {
+        pos[3 * i + c] = P[3 * i + c] + N[3 * i + c] * s0;
+        pos[3 * (n + i) + c] = P[3 * i + c] + N[3 * i + c] * (s0 + t);
+      }
+    const tri: number[] = [];
+    let all: Float32Array;
+    for (let k = 0; k < I.length; k += 3) tri.push(I[k], I[k + 2], I[k + 1], n + I[k], n + I[k + 1], n + I[k + 2]);
+    // Square (rolled is drawn above): the rim with points of its own, so it turns a sharp corner at each skin.
+    {
+      all = new Float32Array(pos.length + this.rim.length * 12);
+      all.set(pos);
+      let m = 2 * n;
+      for (const [a, b] of this.rim) {
+        for (const i of [a, b, n + b, n + a]) all.set(pos.subarray(3 * i, 3 * i + 3), 3 * (m++));
+        tri.push(m - 4, m - 3, m - 2, m - 4, m - 2, m - 1);
+      }
+    }
+    const tg = this.thick.geometry;
+    tg.deleteAttribute("normal");
+    tg.setAttribute("position", new BufferAttribute(all, 3));
+    tg.setIndex(tri);
+    tg.computeVertexNormals();
+    tg.computeBoundingSphere();
+    // The faces' outlines on both sides of the wall.
+    const fe: number[] = [];
+    for (const k of [s0, s0 + t])
+      for (const v of this.faceEdgeIdx) fe.push(P[3 * v] + N[3 * v] * k, P[3 * v + 1] + N[3 * v + 1] * k, P[3 * v + 2] + N[3 * v + 2] * k);
+    setLines(this.faceEdges, fe);
+    this.app.view.requestRender();
   }
 
   private drawMarks(): void {
@@ -1748,13 +2853,23 @@ export class FreeformTool implements Tool {
       });
     const pts = (ps: Pick[]) => ps.flatMap((p) => (p.kind === "vert" && this.cage.verts[p.i] ? [...this.cage.verts[p.i]] : []));
     setLines(this.creaseLines, (this.cage.creases ?? []).flatMap(([a, b]) => (this.cage.verts[a] && this.cage.verts[b] ? [...this.cage.verts[a], ...this.cage.verts[b]] : [])));
-    setLines(this.marks, seg(this.picks));
+    // (Symmetry's first face, lit as picked while its mirror image is tapped.)
+    const lit: Pick[] = this.symPicking && this.symFirst !== null && this.cage.faces[this.symFirst] ? [...this.picks, { kind: "face", f: this.symFirst }] : this.picks;
+    setLines(this.marks, seg(lit));
     setPositions(this.markDots, pts(this.picks));
+    // The points a move takes along by Soft, shown before it is made (changing Soft showed nothing).
+    // (Worked out again only when the shape, the picks, Soft or the way changed: this runs on every hover move.)
+    const key = `${this.shapeVersion}|${softRadius}|${this.xform}|${!!this.dragging}|${JSON.stringify(this.picks)}`;
+    if (key !== this.softShown) {
+      this.softShown = key;
+      const soft = !this.dragging && (this.xform === "move" || this.xform === "place") ? [...this.softWeights(this.selectedVerts(), this.cage.verts).keys()] : [];
+      setPositions(this.softDots, soft.flatMap((j) => [...this.cage.verts[j]]));
+    }
     const h = this.hovered ? [this.hovered] : [];
     setLines(this.hoverMarks, seg(h));
     setPositions(this.hoverDots, pts(h));
     // Picked faces filled (two triangles each).
-    const fill = this.picks.flatMap((p) => {
+    const fill = lit.flatMap((p) => {
       if (p.kind !== "face" || !this.cage.faces[p.f]) return [];
       const [a, b, c, d] = this.cage.faces[p.f].map((i) => this.cage.verts[i]);
       return [...a, ...b, ...c, ...a, ...c, ...d];
@@ -1762,6 +2877,12 @@ export class FreeformTool implements Tool {
     const fg = this.markFill.geometry;
     fg.setAttribute("position", new BufferAttribute(new Float32Array(fill), 3));
     fg.computeBoundingSphere();
+    // The face under the pointer, pale (not one already picked: that one is lit already).
+    const hv = this.hovered;
+    const hf = hv?.kind === "face" && this.cage.faces[hv.f] && !lit.some((x) => x.kind === "face" && x.f === hv.f) ? this.cage.faces[hv.f].map((i) => this.cage.verts[i]) : null;
+    const hg = this.hoverFill.geometry;
+    hg.setAttribute("position", new BufferAttribute(new Float32Array(hf ? [...hf[0], ...hf[1], ...hf[2], ...hf[0], ...hf[2], ...hf[3]] : []), 3));
+    hg.computeBoundingSphere();
     this.app.view.requestRender();
   }
 
@@ -1770,13 +2891,18 @@ export class FreeformTool implements Tool {
   /** Right-click: let go of the picked points/edges/faces; then finish (keeping the shape). */
   context(): void {
     if (this.dragging) return;
+    if (this.symPicking) return this.stopSymPick();
     if (this.picks.length) return ((this.picks = []), this.selectionChanged());
     if (this.choosingPlane) return this.cancel();
     this.done();
   }
 
   key(e: KeyboardEvent): boolean {
+    if (this.reopen && e.key === "Escape") return (this.cancel(), true);
+    if (this.reopen && e.key === "Enter") return (this.finishReopen(), true);
     if (e.key === "Escape") {
+      if (this.fillLoop || this.fillFaces) return (this.endFillPick(), true);
+      if (this.symPicking) return (this.stopSymPick(), true);
       if (this.picks.length) ((this.picks = []), this.selectionChanged());
       else this.cancel();
       return true;
@@ -1815,17 +2941,26 @@ export class FreeformTool implements Tool {
     // Stored where it was made: later move steps in History still apply on top.
     const cage = { faces: structuredClone(this.cage.faces), verts: this.cage.verts.map(this.place.inv), ...(this.cage.creases?.length ? { creases: structuredClone(this.cage.creases) } : {}) };
     const open = !isClosed(cage);
-    const symmetry = this.sym ? (() => {
-      const o = this.place.inv(this.sym!.origin);
-      return { origin: o, normal: norm(sub(this.place.inv(add(this.sym!.origin, this.sym!.normal)), o)) };
-    })() : undefined;
-    const extra = { surface: this.surfaceSheet || undefined, thickness: open && this.thickness > 0 ? this.thickness : undefined, thickSide: open && this.thickness > 0 ? this.thickSide : undefined, symmetry };
+    const local = (s: Mirror) => {
+      const o = this.place.inv(s.origin);
+      return { origin: o, normal: norm(sub(this.place.inv(add(s.origin, s.normal)), o)) };
+    };
+    const symmetry = this.syms[0] ? local(this.syms[0]) : undefined;
+    const symmetryMore = this.syms.length > 1 ? this.syms.slice(1).map(local) : undefined;
+    // Its moves that follow a variable (made for this cage: an edge loop added since, they are dropped) - kept also
+    // when there are none left, so those of an edit before are not put back.
+    const key = cageKey(cage);
+    const kept = this.follows.filter((x) => x.fo.key === key);
+    const follow = kept.length || this.existing?.follow?.length ? kept.map((x) => x.fo) : undefined;
+    const followExprs = follow ? Object.fromEntries(kept.map((x, k) => [`follow.${k}.distance`, x.expr])) : undefined;
+    const extra = { surface: this.surfaceSheet || undefined, thickness: open && this.thickness > 0 ? this.thickness : undefined, thickSide: open && this.thickness > 0 ? this.thickSide : undefined, thickRound: open && this.thickness > 0 ? this.thickRound : undefined, symmetry, symmetryMore, follow };
     let id: string;
     if (this.existing) {
       id = this.existing.id;
-      this.saveEdit(id, { cage, ...extra });
+      // Opened and closed with nothing changed (from Edit Freeform beside a pick, say): no step for it in History.
+      if (!sameFreeform(this.existing, { cage, ...extra })) this.saveEdit(id, { cage, ...extra }, followExprs);
     } else {
-      const f: FreeformFeature = { ...this.app.store.newIdentity("freeform", isClosed(cage) ? "Freeform" : "Freeform surface"), type: "freeform", cage, ...extra };
+      const f: FreeformFeature = { ...this.app.store.newIdentity("freeform", isClosed(cage) ? "Freeform" : "Freeform surface"), type: "freeform", cage, ...extra, ...(this.log.length ? { log: structuredClone(this.log) } : {}), ...(followExprs && Object.keys(followExprs).length ? { exprs: followExprs } : {}) };
       this.app.store.add(f);
       id = f.id;
     }
@@ -1874,6 +3009,7 @@ export class FreeformTool implements Tool {
     }
     if (!doomed.size) return;
     if (doomed.size >= this.cage.faces.length) return this.app.ui.toast("At least one face has to stay");
+    this.note(doomed.size > 1 ? `Delete ${doomed.size} faces` : "Delete face");
     this.cage = deleteFaces(this.cage, [...doomed]);
     this.picks = [];
     this.hovered = null;
@@ -1888,6 +3024,71 @@ export class FreeformTool implements Tool {
     if (!hit) return;
     this.picks = [hit];
     this.selectionChanged();
+  }
+
+  /**
+   * Faces, edges and points of the finished shape picked before Edit Freeform opened: the cage's own, every one (only
+   * the one tapped last was). A face by the patch of the smooth surface nearest its middle (each cage face is one
+   * patch); a point by the cage point whose place on the surface it is (a corner of its faces' patches); an edge by the
+   * cage edge between the points at its two ends. False when none could be told.
+   */
+  selectFrom(q: { faces: Vec3[]; edges: [Vec3, Vec3][]; verts: Vec3[] }): boolean {
+    const plan = this.shownPlan;
+    if (this.face || !plan || plan.grids.length !== this.cage.faces.length) return false;
+    const pos = this.surface.geometry.getAttribute("position").array as ArrayLike<number>;
+    const P = (k: number): Vec3 => [pos[3 * k], pos[3 * k + 1], pos[3 * k + 2]];
+    const n = plan.n;
+    const r = this.surface.geometry.boundingSphere?.radius ?? 10;
+    // Where each cage point lies on the surface: the patch corner that it weighs most in. (The corner nearest to it
+    // was taken first: where the cage stands well off the surface that was often a neighbour's.)
+    const { ptr, idx, w } = plan.rows;
+    const limit = new Map<number, Vec3>();
+    for (const g of plan.grids)
+      for (const k of [g[0][0], g[0][n], g[n][0], g[n][n]]) {
+        let top = -1;
+        let tw = -Infinity;
+        for (let j = ptr[k]; j < ptr[k + 1]; j++) if (w[j] > tw) ((tw = w[j]), (top = idx[j]));
+        if (top >= 0 && !limit.has(top)) limit.set(top, P(k));
+      }
+    const pointAt = (x: Vec3): number => {
+      let best = -1;
+      let bd = r * 0.2;
+      for (const [i, p] of limit) {
+        const d = len(sub(p, x));
+        if (d < bd) ((bd = d), (best = i));
+      }
+      return best;
+    };
+    const picks: Pick[] = [];
+    const add = (p: Pick) => {
+      if (!picks.some((x) => JSON.stringify(x) === JSON.stringify(p))) picks.push(p);
+    };
+    for (const c of q.faces) {
+      let best = -1;
+      let bd = r * 0.5;
+      plan.grids.forEach((g, fi) => {
+        const d = len(sub(P(g[n >> 1][n >> 1]), c));
+        if (d < bd) ((bd = d), (best = fi));
+      });
+      if (best >= 0) add({ kind: "face", f: best });
+    }
+    for (const v of q.verts) {
+      const i = pointAt(v);
+      if (i >= 0) add({ kind: "vert", i });
+    }
+    if (q.edges.length) {
+      const byKey = new Map(cageEdges(this.cage).map((e) => [[...e].sort((a, b) => a - b).join(","), e] as const));
+      for (const [a, b] of q.edges) {
+        const i = pointAt(a);
+        const j = pointAt(b);
+        const e = i >= 0 && j >= 0 && i !== j ? byKey.get([i, j].sort((x, y) => x - y).join(",")) : undefined;
+        if (e) add({ kind: "edge", e });
+      }
+    }
+    if (!picks.length) return false;
+    this.picks = picks;
+    this.selectionChanged();
+    return true;
   }
 }
 
@@ -1914,6 +3115,9 @@ function setLines(o: LineSegments2, xyz: number[]): void {
   const g = o.geometry as LineSegmentsGeometry;
   // (No segments: an empty instanced line draws nothing.)
   g.setPositions(xyz.length ? xyz : [0, 0, 0, 0, 0, 0]);
+  // (three.js keeps how many segments a line had the first time it was drawn, till the line is thrown away: those
+  // added later were not drawn - a fifth edge picked had no highlight, nor did more sharp edges than there first were.)
+  delete (g as unknown as { _maxInstanceCount?: number })._maxInstanceCount;
   o.visible = xyz.length > 0;
 }
 
@@ -1931,6 +3135,26 @@ function segDist(x: number, y: number, a: [number, number], b: [number, number])
   const l2 = dx * dx + dy * dy || 1;
   const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2));
   return { d: Math.hypot(x - (a[0] + dx * t), y - (a[1] + dy * t)), t };
+}
+
+/** Does the segment p-q lie in or cross the rectangle x0..x1, y0..y1 (on the screen)? */
+function segInRect(p: [number, number], q: [number, number], x0: number, y0: number, x1: number, y1: number): boolean {
+  // (Clipped against each side in turn: what is left of it, if anything, is inside.)
+  let t0 = 0;
+  let t1 = 1;
+  const dx = q[0] - p[0];
+  const dy = q[1] - p[1];
+  for (const [a, b] of [[-dx, p[0] - x0], [dx, x1 - p[0]], [-dy, p[1] - y0], [dy, y1 - p[1]]] as [number, number][]) {
+    if (a === 0) {
+      if (b < 0) return false;
+      continue;
+    }
+    const t = b / a;
+    if (a < 0) t0 = Math.max(t0, t);
+    else t1 = Math.min(t1, t);
+    if (t0 > t1) return false;
+  }
+  return true;
 }
 
 function inPoly(x: number, y: number, q: [number, number][]): boolean {
@@ -2003,4 +3227,22 @@ function faceBorders(plan: SubdivPlan): Uint32Array {
       seg(g[n][k], g[n][k + 1]);
     }
   return Uint32Array.from(out);
+}
+
+/** The freeform as it was, and as it is about to be kept: the same cage (to a hair), surface, thickness and symmetry. */
+function sameFreeform(was: FreeformFeature, now: { cage: FreeformFeature["cage"]; surface?: FreeformFeature["surface"]; thickness?: number; thickSide?: FreeformFeature["thickSide"]; thickRound?: boolean; symmetry?: FreeformFeature["symmetry"]; symmetryMore?: FreeformFeature["symmetryMore"]; follow?: FreeformFollow[] }): boolean {
+  if ((now.thickness ?? 0) > 0 && !!was.thickRound !== !!now.thickRound) return false;
+  if (JSON.stringify(was.follow ?? []) !== JSON.stringify(now.follow ?? [])) return false;
+  const near = (a: Vec3, b: Vec3) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) < 1e-7;
+  const c0 = was.cage, c1 = now.cage;
+  if (c0.verts.length !== c1.verts.length || JSON.stringify(c0.faces) !== JSON.stringify(c1.faces)) return false;
+  if (JSON.stringify(c0.creases ?? []) !== JSON.stringify(c1.creases ?? [])) return false;
+  if (!c0.verts.every((v, i) => near(v, c1.verts[i]))) return false;
+  if (!!was.surface !== !!now.surface || (was.thickness ?? 0) !== (now.thickness ?? 0)) return false;
+  if ((was.thickness ?? 0) > 0 && (was.thickSide ?? "up") !== (now.thickSide ?? "up")) return false;
+  const m0 = was.symmetryMore ?? [], m1 = now.symmetryMore ?? [];
+  if (m0.length !== m1.length || m0.some((s, i) => !near(s.origin, m1[i].origin) || !near(s.normal, m1[i].normal))) return false;
+  const s0 = was.symmetry, s1 = now.symmetry;
+  if (!s0 !== !s1) return false;
+  return !s0 || !s1 || (near(s0.origin, s1.origin) && near(s0.normal, s1.normal));
 }

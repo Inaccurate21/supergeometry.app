@@ -150,12 +150,16 @@ do in dashed yellow on the model before anything starts: a face's outline
 lifted (Extrude, Offset Face) or sunk (Shell), the lines a Fillet or Chamfer
 runs between, a row or a ring of copies for a pattern.
 
-**Quick buttons** - round buttons beside a pick with its next two likeliest
-tools (a flat face Sketch and Move, a round face Thread and Fillet, an edge
-Chamfer and Move, a body Fillet and Mirror), then **Delete**, then **More**,
-which opens every other tool that pick has. Under More the tools keep the
-same order whatever is picked (Extrude, Offset, Plane, Split, Shell, Scale,
-Fillet, Chamfer and so on; one the pick cannot use is left out), the two
+**Quick buttons** - round buttons beside a pick, **More** always right
+before **Delete**. A flat face has Sketch, then **More**, then **Delete**.
+A round face, the side of an ellipse, an edge and a whole body have only
+**More** and **Delete**. An edge or face of a freeform has **Edit
+Freeform**, then **More**, then **Delete**; a point of one only **Edit
+Freeform** (its points are moved there). More opens
+every other tool that pick has, in one order whatever is picked: Thread,
+Move, Fillet, Chamfer, Extrude, Offset, Plane, Split, Shell, Scale and so on
+(one the pick cannot use is left out and the next moves up - a round face
+starts with Thread, a flat face, an edge or a body with Move), the two
 patterns are one **Pattern** button, and the tools you start most from these
 buttons are lit a little (counted on this device only). On a computer the
 list shows everything without scrolling. In a sketch: Construction and
@@ -300,6 +304,11 @@ sketch. A sketch stays in view until every region of it is used.
   profiles.
 - **Shell** - hollow a body; tapped faces become openings (Clear empties the
   list).
+- **Offset Edge** (an edge picked), or **Offset from Edge** (a flat face picked) - lines on a flat face at a
+  distance from its edges, made as a sketch on the face (they split it into shapes to extrude or cut).
+  **Single**: tap one straight edge or several - a line alongside each, right across the face, all at the
+  distance (drag the double arrow or type). **Chain**: no edge to tap - the face's whole outline brought
+  in (a negative distance takes it out), made again from the face whenever the face changes.
 - **Starting sizes** - a tool starts at a size taken from what it is used on, so the change shows on a
   small part and on one a metre across: a fillet or chamfer at a tenth of the shortest edge picked, a
   shell at a twentieth of the body, an offset plane at a quarter of its face. If that size cannot be
@@ -313,7 +322,10 @@ sketch. A sketch stays in view until every region of it is used.
   and pull, in one touch. Lifted without pulling, the press brings the list of
   what can be done with it, as a right-click does.
 - **Faces** - drag the arrow to push/pull a face: its neighbours follow,
-  curved ones included; fillets next to it are kept. **Move/Rotate Face**
+  curved ones included; fillets next to it are kept. The side of an ellipse
+  or a closed spline pulled straight (a boss, a pocket, a prism) has the
+  arrow too: it moves square to itself, the shape grown or shrunk all round
+  by that much, as long as its ends are flat. **Move/Rotate Face**
   (a gimbal on the face) moves it every way and turns it about its normal. A
   picked face lists only what works on the face; body tools (patterns,
   mirror, translate, move body) come with a picked body. Scale, Replace (onto
@@ -408,24 +420,61 @@ sketch. A sketch stays in view until every region of it is used.
   the gap down (or up, or across) to a plane.
 - **Freeform** - organic shapes: start from a box, sphere, cylinder or plane
   (its size and rows on the line) and pull its cage points, edges and faces.
-  Tap picks the closest point, edge or face (tap a face again for the one
-  behind it); press on empty space and drag a box to pick the points inside
-  (on a touch screen: switch on **Pick in a box** on the line, and a finger
-  draws the box - the points behind are picked too, a whole slice from a side view).
-  Move / Turn / Scale take exact X, Y, Z values on the line. Cage tools:
+  Tap picks the closest point, edge or face, and each tap adds to what is
+  picked, as on a body - a point, then an edge, then a face, moved together
+  by the gimbal; tap a picked one to let it go (tap a face again where you
+  just did for the one behind it), empty space for all; press on empty space and drag a box to pick the points, edges and faces
+  under it (to the right: what is wholly inside; to the left: all it touches;
+  those behind too - a whole slice from a side view). On a touch screen, switch
+  on **Drag to select** on the line, and a finger draws the box.
+  The line chooses what the gimbal does: **Move**, **Turn** or **Scale**
+  (an exact value goes in the gimbal's value box). With Move, drag
+  the gimbal's middle dot onto a cage point, edge or face: it snaps there,
+  and let go its arrows point that part's way (along an edge, square to a
+  face or to the faces round a point); Turn then turns about it, and a move
+  takes it along. Let go of the
+  gimbal and its value box stays where it was: type the exact value there
+  after all (the same drag again, to that value), or a variable or formula
+  (or pick one with **ƒx**): points moved along an arrow, or faces pushed,
+  then follow it, and move again when it changes. Cage tools:
   **Extrude faces** (Length, Bend, Taper and Steps sliders - a spout in one
   go), **Bridge faces** (two faces become a tube; two looking the same way
   arch into a handle, with Arch and Segments), **Inset**, **Add edge loop**,
-  **Add detail**. **Symmetry** mirrors every move across X / Y / Z, across a
-  tapped cage edge, or midway between two facing faces picked first; the
-  plane is kept with the shape and shown with its mark. Points picked on an
+  **Add detail**. **Symmetry** mirrors every move across a plane: tap a face,
+  then its mirror image on the other side of the shape (or pick one or both
+  first), and the mirror goes midway between them - or choose X / Y / Z
+  (it is on the line with nothing, only faces, or everything picked). It
+  needs a shape that is the same on both sides: two faces that are not each
+  other's mirror image are refused, and points with no mirror image move alone.
+  The plane is kept with the shape and shown with its mark. With one there,
+  **Add mirror** adds a second (and a third) the same way: moves are mirrored
+  across each, and across them together (two square planes: four copies of
+  each point). Points picked on an
   open border → **Extend surface** adds a face beyond each border edge
   between them. Undo / Redo step through the cage changes. A shape that
-  passes through itself shows red and is refused. Delete faces to open it up; tap
-  an edge of a hole → **Fill hole** to close it again, or **Thickness…** to
-  turn the open shape into a solid wall. A hole with an odd number of edges
+  passes through itself shows red and is refused. With edges picked the line
+  has Move / Turn / Scale, **Edges** - one menu of what can be done to them
+  (Sharp or Smooth edge, Sharp or Smooth loop, Add or Remove edge loop, Fill
+  hole, Bridge holes, Connect edges, Round edge) - **Fill to a plane…** (an
+  edge of a hole's rim) and **Select**. A box dragged from empty space picks
+  points, edges and faces under it (to the right: what is wholly inside; to
+  the left: all it touches). **Select**, at the end of the line, then keeps
+  only **Points**, **Edges** or **Faces** of what is picked; with nothing
+  picked it picks every one of that kind, and **All** picks everything. Delete faces to open it up; tap
+  an edge of a hole → **Edges** › **Fill hole** to close it again, or **Fill
+  to a plane…** (then tap a plane or a flat face: walls go straight down from
+  the hole's edge to it, with a flat bottom there - a stand under a shape).
+  Faces picked → **Fill to a plane…** (on any shape): tap a plane or a flat
+  face and the picked faces go straight down to it - walls from their outline,
+  a flat bottom there. With anything picked, an open shape's line is the same
+  as a closed one's (a hole's own tools only for its rim edges or border
+  points). With nothing picked, **Thickness…** turns the open shape into a solid wall -
+  drawn on the shape as you set it, Up, Down or Symmetric, and with **Round
+  edge** on (as it is for a new thickness) its open edge rolled over as drawn,
+  or cut square with it off. **Sharp edge** is for edges inside the shape (an
+  open edge ends sharp already). A hole with an odd number of edges
   is closed by making the cage twice as fine first (the shape doesn't change).
-  **Connect**: pick border edges (Shift adds) on one surface or on two - two
+  **Connect**: pick border edges (each tap adds) on one surface or on two - two
   edges get a face between them, two rows a strip, two hole rims a tube; two
   surfaces become one, ready for a Thickness. Both sides need the same number
   of edges.
@@ -516,7 +565,21 @@ the same curves picked and the same values, to change and apply (Undo puts it
 back as it was); any other step opens the sketch with its curves picked. A
 pattern's step stands for what it was made from: the steps that only drew
 or changed that element leave the list when it is patterned. A
-step that something done later rests on opens that second way too. Select several steps (Ctrl/Shift+click)
+step that something done later rests on opens that second way too. An Edit
+Freeform step (and a freeform when it is made) has its own list behind its ▸
+too: what it did, in order - Move face, Turn 2 faces, Push faces, Scale 3
+points, Extrude face, Add detail, Sharp edge, Delete face - the same done
+again running counted (Move face ×3); tap one to open the edit again. A Move,
+Push, Turn or Scale has a line of its own with how far, its angle or its factor
+(Move face 5 mm, Scale 4 faces ×1.5): tapped, Edit Freeform opens at that
+moment - the shape as it was just after it, the same things picked, its value
+in the box (a Scale's **Uniform** or **X Y Z** on the line). Type another and
+tick: the changes after it are done again on top, and the edits after it get
+the same change. Not once something after it changed the cage's points (Add
+detail, Extrude, an edge loop, faces deleted), nor for one that follows a
+variable (change the variable): it says so. A move made before this, still
+tapped, opens its value box by the line - another distance, or a variable or
+formula with **ƒx** for it to follow. Select several steps (Ctrl/Shift+click)
 to **group** them: fold, rename, switch all off or on, ungroup. Tick steps in
 a group and **Ungroup** (beside Group) takes just them out, in their own place
 in the timeline - a group they were in the middle of splits around them. If a step
@@ -744,7 +807,9 @@ three.js view. Units are millimetres internally; the display unit is a setting.
   `split`, `plane` (`kind`: `offset`, `mid`, `3pt`, `curve`, `perp`, `angle`,
   `parallel`), `axis`, `moveFace` (face / edge / vertex), `scaleFace`,
   `replaceFace`, `deleteGeom`, `freeform` (`cage`, `surface`, `thickness`,
-  `symmetry {origin, normal}`), `thread`, `repair`, `import`, `image`.
+  `symmetry {origin, normal}`, `follow`: points that follow a variable, each
+  `{moves: [[point, x, y, z]], distance, at, key}` with `exprs`
+  `follow.N.distance`), `thread`, `repair`, `import`, `image`.
 - Beside `features`, the project holds `joints` (`type`: `fixed`, `hinge`,
   `slide`, `screw`; the two bodies `a` and `b`; the joint's line `origin`,
   `axis`; `min`, `max`; a screw's `pitch`; `drive {joint, ratio}`), `ground`

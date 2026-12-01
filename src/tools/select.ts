@@ -642,8 +642,8 @@ export class SelectTool implements Tool {
       this.copyToggle = new CopyToggle(this.app.view, () => g.origin);
     } else if (first.kind === "vertex" && sel.length === 1) {
       const v = this.app.view.vertexOf(first.body, first.vertex);
-      // (A freeform left as an open surface: its points are moved in Edit Freeform, so no gimbal here.)
-      if (v && !this.sheetFreeform(first.body)) {
+      // (A freeform's: its points are moved in Edit Freeform, so no gimbal here - dragged, it moved nothing.)
+      if (v && !this.freeformOf(first.body)) {
         this.gimbal = new Gimbal(this.app.view);
         this.gimbal.setCenter(v);
       }
@@ -764,7 +764,7 @@ export class SelectTool implements Tool {
     const ff = ffBody ? this.freeformOf(ffBody) : undefined;
     // Editing a copy: it becomes its own freeform first (unless it is linked).
     const own = () => this.ownFreeform(ffBody) ?? ff!;
-    if (ff?.type === "freeform") head.push({ id: "editFreeform", label: "Edit Freeform", icon: "editFreeform", shortcut: "F2", run: () => this.editFreeform(own()) });
+    if (ff?.type === "freeform") head.push({ id: "editFreeform", label: "Edit Freeform", icon: "editFreeform", shortcut: "F2", run: () => this.editFreeform(own(), ffBody, this.app.selection) });
     // Border edges of open freeforms (one surface or two): connect them with new faces.
     const edgeSel = sel.filter((x): x is Extract<Sel, { kind: "edge" }> => x.kind === "edge");
     if (edgeSel.length >= 2 && edgeSel.length === sel.length) {
@@ -961,7 +961,7 @@ export class SelectTool implements Tool {
         const pair = this.picks.length === 2 && fs.length === 2 && fs[0].body !== fs[1].body;
         return { id: "joint", label: "Joint", icon: "assembly", disabled: !pair, why: "Needs a face on each of two parts", run: () => pair && app.setTool(new AssemblyTool(app, { a: fs[0], b: fs[1] })) } as ToolItem;
       })(),
-      { id: "offsetFace", label: "Offset Face", icon: "offsetFace", shortcut: "E", active: !editFree.length, disabled: !one || !offsettable(info?.type), why: "Needs one flat or round face", run: () => src && app.setTool(new ExtrudeOp(app, src)) },
+      { id: "offsetFace", label: "Offset Face", icon: "offsetFace", shortcut: "E", active: !editFree.length, disabled: !one || !offsettable(info?.type), why: "Needs one flat or round face, or the side of a shape pulled straight", run: () => src && app.setTool(new ExtrudeOp(app, src)) },
       // A line on this face, parallel to an edge (tapped next): Offset Edge started from the face.
       { id: "offsetFromEdge", label: "Offset from Edge", icon: "offsetEdge", ...needFlat, run: () => app.setTool(new OffsetEdgeOp(app, undefined, { body: s.body, face: s.face })) },
       { id: "fillet", label: "Fillet", icon: "fillet", shortcut: "F", run: () => this.edgesOfFaces("fillet") },
@@ -1312,7 +1312,6 @@ export class SelectTool implements Tool {
     this.gimbal = null;
     this.copyToggle?.dispose();
     this.copyToggle = null;
-    clearTimeout(this.dimTimer);
     this.dim?.dispose();
     this.dim = null;
   }
@@ -1327,9 +1326,11 @@ export class SelectTool implements Tool {
     if (!opp) return;
     const start = (measure: "total" | "offset", distance: number, typed?: string) =>
       this.app.setTool(new ExtrudeOp(this.app, src, undefined, "auto", { measure, distance, typed }));
-    // Shown a moment later, beside the face - never under the pointer while you double-click for the body.
-    this.dimTimer = window.setTimeout(() => {
+    // Beside the face, up with the quick buttons (they keep off it) - but a double-click for the body goes through it
+    // to the body for a moment, should it have come up under the pointer.
+    {
       this.dim = new DimWidget(this.app.view, {
+        tapsAfter: 400,
         value: opp.distance,
         // Past the tip of the extrude arrow, which starts at the face.
         boxAt: "beyond",
@@ -1350,10 +1351,8 @@ export class SelectTool implements Tool {
         },
       });
       this.dim.set(opp.point, f.center);
-    }, 400);
+    }
   }
-
-  private dimTimer = 0;
 
   /**
    * Two faces: their distance as a dimension with a pin. Parallel flat faces:
@@ -1619,10 +1618,21 @@ export class SelectTool implements Tool {
     return this.app.store.find<FreeformFeature>(id);
   }
 
-  private editFreeform(ff: FreeformFeature): void {
+  private editFreeform(ff: FreeformFeature, body?: string, sel: Sel[] = []): void {
     const at = this.lastTap;
+    const view = this.app.view;
     const tool = new FreeformTool(this.app, { feature: ff });
     this.app.setTool(tool);
+    // Faces, edges and points of it picked: their cage faces, edges and points are picked in it, every one (only the
+    // one tapped last was). (Where they are: a copy made its own freeform first has another id.)
+    const mine = body ? sel.filter((s) => (s.kind === "face" || s.kind === "edge" || s.kind === "vertex") && s.body === body) : [];
+    const faces = mine.flatMap((s) => (s.kind === "face" ? [view.body(s.body)?.faces[s.face]?.center].filter((c): c is Vec3 => !!c) : []));
+    const edges = mine.flatMap((s): [Vec3, Vec3][] => {
+      const e = s.kind === "edge" ? view.body(s.body)?.edges[s.edge] : undefined;
+      return e ? [[e.start, e.end]] : [];
+    });
+    const verts = mine.flatMap((s) => (s.kind === "vertex" ? [view.vertexOf(s.body, s.vertex)].filter((v): v is Vec3 => !!v) : []));
+    if (mine.length && tool.selectFrom({ faces, edges, verts })) return;
     if (at) tool.selectAt(at);
   }
 
@@ -1662,7 +1672,9 @@ export function splitRegions(s: ExtrudeSource): ExtrudeSource[] {
 
 /** Faces Offset Face can push: flat ones and round (cylindrical) ones. */
 function offsettable(type: string | undefined): boolean {
-  return type === "PLANE" || type === "CYLINDRE";
+  // (And the side of a shape pulled straight - an ellipse's, a spline's, and such a side once moved: moved square to itself where its ends are flat
+  // and square to it, refused in words elsewhere.)
+  return type === "PLANE" || type === "CYLINDRE" || type === "EXTRUSION_SURFACE" || type === "OFFSET_SURFACE";
 }
 
 function flatten(items: ToolItem[]): ToolItem[] {

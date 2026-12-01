@@ -326,6 +326,11 @@ const FAULT_TEXT = "This step made the geometry engine run out of memory or brea
 /** Steps (by key) that broke the engine: not tried again. */
 const crashed = new Map<string, string>();
 /**
+ * Steps (by id) the page says broke an engine down before - one since thrown away, which had them in `crashed`:
+ * refused the same way, on a new engine too. (A new engine knew nothing of them, tried again, and broke down again.)
+ */
+let refusedIds = new Set<string>();
+/**
  * Steps the engine broke down on once. The first time may be the engine's
  * memory having filled up over a long session (it never gives any back), so
  * the step gets a second go on the fresh engine; only if that breaks too is it the step.
@@ -341,6 +346,10 @@ function blame(key: string): void {
 /** Is this the engine breaking down (not a step that merely can't be done)? */
 export function isFault(err: unknown): boolean {
   if (err instanceof KernelFault) return true;
+  // (A step refused for breaking the engine down before: its words say "out of memory", and were taken for the engine
+  // breaking down again - the refusal itself blamed, the engine loaded afresh and the rebuild run again, till it gave
+  // up and every body was gone from the screen.)
+  if (err instanceof Error && err.message === FAULT_TEXT) return false;
   if (typeof WebAssembly !== "undefined" && err instanceof WebAssembly.RuntimeError) return true;
   const text = err instanceof Error ? `${err.name} ${err.message}` : typeof err === "string" ? err : "";
   return /memory access out of bounds|out of memory|unreachable|table index is out of bounds|null function or function signature mismatch|Aborted\(|Maximum call stack|Expected null or instance of|Cannot pass deleted object|BindingError/i.test(text);
@@ -985,8 +994,9 @@ const PRINT_ANGLE = 0.05;
 /** The most triangles a body's print mesh has, where a coarser one will do (what the app takes back in: 250 000). */
 const PRINT_MOST = 240000;
 
-export async function regenerate(features: Feature[], saved = false): Promise<RegenResult> {
+export async function regenerate(features: Feature[], saved = false, refuse: string[] = []): Promise<RegenResult> {
   const t0 = performance.now();
+  refusedIds = new Set(refuse);
   const { ctx, errors, numbers, notes, whole } = await run(features, saved);
   const names = bodyNames(features, [...ctx.bodies.keys()], numbers);
   const meshes: BodyMesh[] = [];
@@ -1067,14 +1077,16 @@ async function run(features: Feature[], saved = false) {
     const text = JSON.stringify((f.type === "boolean" || f.type === "delete") && f.whole ? { ...f, whole: undefined } : f, shortBig);
     const json = `${hash53(text, 3)}.${text.length}`;
     key = chainKey(key, text);
-    const cached: CacheEntry | undefined = !hit ? undefined : cache[i]?.key === key ? cache[i] : savedCache[i]?.key === key ? savedCache[i] : alsoCache[i]?.key === key ? alsoCache[i] : partCache[i]?.key === key ? partCache[i] : undefined;
+    let cached: CacheEntry | undefined = !hit || refusedIds.has(f.id) ? undefined : cache[i]?.key === key ? cache[i] : savedCache[i]?.key === key ? savedCache[i] : alsoCache[i]?.key === key ? alsoCache[i] : partCache[i]?.key === key ? partCache[i] : undefined;
+    // (Refused before, by the page's word, and not now: built, not its refusal kept.)
+    if (cached?.error === FAULT_TEXT && !crashed.has(key)) cached = undefined;
     hit = !!cached;
     let entry: CacheEntry;
     const was = before.get(f.id);
     if (cached) {
       entry = cached;
       rebuildStats.kept++;
-    } else if (was && !f.suppressed && !crashed.has(key) && unchangedFor(was, json, ctx, off)) {
+    } else if (was && !f.suppressed && !crashed.has(key) && !refusedIds.has(f.id) && was.error !== FAULT_TEXT && unchangedFor(was, json, ctx, off)) {
       // Something before it changed, but nothing it read: its result as it was, on the model as it is now.
       const out = fork(ctx);
       for (const [kind, k, v, there] of was.delta!) {
@@ -1112,6 +1124,7 @@ async function run(features: Feature[], saved = false) {
           editNotes.length = 0;
           sameSizesAgain();
           if (crashed.has(key)) throw new Error(crashed.get(key));
+          if (refusedIds.has(f.id)) throw new Error(FAULT_TEXT);
           if (damaged(f)) throw new Error(DAMAGED_TEXT);
           reading = reads;
           const touched = touchedBodies(f, ctx);
@@ -2987,7 +3000,7 @@ function shellFreeform(ff: { feature: Extract<Feature, { type: "freeform" }>; m:
 function freeformShape(f: Extract<Feature, { type: "freeform" }>, m: Affine): Shape3D {
   const cage = { ...f.cage, verts: f.cage.verts.map((v) => applyAffine(m, v)) };
   const det = Math.abs(m[0] * (m[5] * m[10] - m[6] * m[9]) - m[1] * (m[4] * m[10] - m[6] * m[8]) + m[2] * (m[4] * m[9] - m[5] * m[8]));
-  const thicken = f.thickness ? { thickness: f.thickness * Math.cbrt(det || 1), side: f.thickSide ?? "up" } : undefined;
+  const thicken = f.thickness ? { thickness: f.thickness * Math.cbrt(det || 1), side: f.thickSide ?? "up", round: !!f.thickRound } : undefined;
   return checkedFreeform(cage, thicken);
 }
 
@@ -2996,7 +3009,7 @@ function freeformShape(f: Extract<Feature, { type: "freeform" }>, m: Affine): Sh
  * itself (a cage point pulled through the body) or collapses (points on top
  * of each other) would make a solid every later edit trips over.
  */
-function checkedFreeform(cage: { verts: Vec3[]; faces: [number, number, number, number][] }, thicken?: { thickness: number; side: "up" | "down" | "both" }): Shape3D {
+function checkedFreeform(cage: { verts: Vec3[]; faces: [number, number, number, number][] }, thicken?: { thickness: number; side: "up" | "down" | "both"; round?: boolean }): Shape3D {
   // A damaged cage (a damaged file): said before the surfaces are worked out - a face naming a point that is not
   // there broke them with no word of what was wrong, and a face given twice made a body that was not sound.
   const nv = cage.verts?.length ?? 0;
@@ -3012,7 +3025,7 @@ function checkedFreeform(cage: { verts: Vec3[]; faces: [number, number, number, 
   if (selfCrossings(cage, 2, 1).length) throw new Error("This freeform passes through itself (a cage point pulled through the body, or faces folded over) - pull it back; it shows red while you edit it");
   let shape: Shape3D;
   try {
-    shape = cageToShape(cage, 3, thicken);
+    shape = cageToShape(cage, 3, thicken, undefined, editNotes);
   } catch (e) {
     if (thicken) throw new Error("That thickness doesn't fit this surface (it folds into itself) - try a thinner one, or the other side");
     throw e;
@@ -4643,6 +4656,7 @@ const PINCHED_CUT = "This cut only just reaches the body's side: the body is lef
 /** Auto, drawn inside a body and reaching out of it: cut, not added. */
 export const AUTO_CUT_INSIDE = "Auto cut this out of the body it starts inside - what reaches past that body isn't added. To add it (a branch, a boss), pick Add.";
 const MISSED_CUT = "This cut doesn't reach the body, so nothing was cut - check which way it goes (Flip), or make it longer.";
+const TARGET_GONE = "The body it was made for is gone (a later step used it up), so it went on the body it meets instead.";
 
 /**
  * The solids of a new body that stand apart, each by itself, in the order of the shapes they were made from
@@ -4663,6 +4677,13 @@ function combine(id: string, mode: string, target: string | undefined, solid: Sh
   // (A mode that isn't one - a damaged file: the body was left as it was, and nothing said so.)
   if (typeof mode === "string" && !["auto", "new", "join", "cut", "intersect"].includes(mode)) throw new Error(DAMAGED_TEXT);
   const m = mode === "auto" ? (target ? (negative ? "cut" : "join") : "new") : mode;
+  // The body it was made for is gone - used up by a step after the sketch was drawn on it (a Subtract), or never
+  // made: it acts on what it runs into, as when none is named, and says so. (It was refused - "A body it uses no
+  // longer exists" - with the body it stands on right there: an Add of rings onto a bracelet's bar.)
+  if (target && !ctx.bodies.has(target) && m !== "new") {
+    editNotes.push(TARGET_GONE);
+    target = undefined;
+  }
   // Add or Cut picked, with no body named (drawn on the floor, not on a face):
   // it acts on what it runs into - Add on the body it touches, Cut on every
   // body it overlaps. (It used to make a separate body: a nave "added" to its
