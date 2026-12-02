@@ -6873,12 +6873,15 @@ export class SketchTool implements Tool {
       r.left + p.x,
       r.top + p.y,
       near.map(({ e }, i) => ({
-        label: `${i + 1}. ${tr(names[e.kind] ?? e.kind)}${e.construction ? ` (${tr("construction")})` : ""}${this.selected.has(e.id) ? " ✓" : ""}`,
+        // (With its size: two lines on one another are told apart by their lengths.)
+        label: `${i + 1}. ${tr(names[e.kind] ?? e.kind)}${e.kind === "line" ? ` · ${fmtLen(Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]))}` : e.kind === "circle" ? ` · Ø ${fmtLen(2 * e.radius)}` : ""}${e.construction ? ` (${tr("construction")})` : ""}${this.selected.has(e.id) ? " ✓" : ""}`,
         run: () => {
           if (!p.add) this.selected.clear();
           this.selected.add(e.id);
           this.selectionChanged();
         },
+        // (Which one it is: lit in the drawing while its row is pointed at.)
+        peek: (on: boolean) => this.peekCurve(on ? e.id : null),
       })),
     );
     return true;
@@ -6901,6 +6904,11 @@ export class SketchTool implements Tool {
     this.selected.clear();
     this.selPts = [];
     this.selectionChanged();
+  }
+
+  /** A curve of Select Other's list pointed at: lit (hover's yellow) in the drawing; null: put out. */
+  private peekCurve(id: string | null): void {
+    this.app.setHover(id && this.sketchId ? { kind: "curve", sketch: this.sketchId, entity: id } : null);
   }
 
   private showSelection(): void {

@@ -40,6 +40,11 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
       toggleRow(label, s.snap[key], (v) => settings.set("snap", { ...settings.value.snap, [key]: v }));
     host.append(snapRow("grid", "Grid"), snapRow("guideLines", "Sketch guide lines"), snapRow("guidePoints", "Sketch guide points"), snapRow("points3d", "3D guide points"), snapRow("distantEdges", "Distant edges"));
     host.append(el("div", "pop-note", "Object snaps one by one (OSNAP, as in AutoCAD): in a sketch, OSNAP on the line at the bottom."));
+    // OSNAP on bodies: when picking (no tool on), in Move/Rotate and in the steps that put a point on the model.
+    host.append(heading("OSNAP on bodies"));
+    for (const [id, label] of [["smart", "Smart"], ["all", "All"], ["own", "As in the sketch"], ["off", "Off"]] as const) host.append(choiceRow(label, (s.modelOsnap ?? "smart") === id, () => (settings.set("modelOsnap", id), refresh())));
+    host.append(toggleRow("Snap points when picking", s.pickOsnap, (v) => settings.set("pickOsnap", v)));
+    host.append(el("div", "pop-note", "With the pointer over a body, the nearest corner, edge end or middle, round edge's centre or flat face's middle is marked; a click picks what it is on (the corner, the edge, the face). Shift while moving leaves it out."));
     host.append(heading("Show"));
     host.append(toggleRow("Guide points", s.showGuidePoints, (v) => settings.set("showGuidePoints", v)), toggleRow("Snapping hints", s.showSnapHints, (v) => settings.set("showSnapHints", v)));
     host.append(el("div", "pop-note", "Hold Shift while drawing to place a point without snapping."));

@@ -41,6 +41,8 @@ export interface Settings {
   penRadial: boolean;
   /** The app's name and a turning cube for a moment as it starts. */
   startupSplash: boolean;
+  /** OSNAP when picking on bodies (no tool on): the nearest corner, edge end or middle, round edge's or face's centre is shown, and a click takes what it is on. */
+  pickOsnap: boolean;
   /** A rectangle or a polygon drawn is its sides, lines joined at the corners (as Fusion's): one side can be picked, sized or deleted alone. */
   shapesAsLines: boolean;
   showGuidePoints: boolean;
@@ -284,6 +286,7 @@ const DEFAULTS: Settings = {
   clickReplaces: true,
   penRadial: true,
   startupSplash: true,
+  pickOsnap: true,
   shapesAsLines: true,
   showGuidePoints: true,
   showSnapHints: true,

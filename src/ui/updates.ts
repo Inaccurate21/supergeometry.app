@@ -20,8 +20,10 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-02",
-    version: "0.10.9.0",
+    version: "0.10.9.1",
     added: [
+      "OSNAP when picking on a body, no tool on: with the pointer near a corner, an edge's end or middle, a round edge's centre or a flat face's middle, a mark shows on it with its name, and a click picks what it is on - the corner, the edge, the face. Edges no longer have to be hit within a few pixels. Settings → Snapping: OSNAP on bodies (Smart, All, As in the sketch, Off) and Snap points when picking; Shift leaves it out.",
+      "Select Other (held still on things lying one on another): the row pointed at - or touched - lights its line, edge or face on the model or in the drawing, and a line's row says how long it is, so lines lying on one another are told apart.",
       "A list of the variables, as Fusion's Parameters: the Variables button at the left, over the calculator, there once the project has a variable. Each has its name and its value or formula to type into right in the row (a new name is taken everywhere it is used), what it works out to, how often it is used, and a bin; New Variable at the bottom, and its tags on the model on or off.",
       "More → Update has it all in one window: what the new version brings, the version running, your own update package (load one, or go back to the site's) and the Android app. Settings → App → Updates opens it.",
       "S Pen: the side button held as the pen touches the screen opens a radial menu round the pen - the tools of what is picked, or the groups of the line at the bottom (a group opens its own ring), with Undo and Fit. Settings → S Pen: Radial menu, off for the right-click menu as before. (An idea from the Inpw Pro fork.)",

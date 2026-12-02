@@ -1,5 +1,7 @@
 import type { PickOptions } from "../view/viewport";
 import { filterHit, filterOptions, wholeBodyFor } from "./selFilter";
+import { modelSnapAt } from "./modelSnap";
+import { tr } from "../i18n";
 import { choicesAt, showChoices } from "./selectOther";
 import { shownKey } from "../ui/keymap";
 import { AssemblyTool } from "../assembly/assemblyTool";
@@ -77,6 +79,8 @@ export class SelectTool implements Tool {
   exit(): void {
     // Another tool started: a tool that was waiting for a pick (Plane's Offset Plane) waits no more.
     this.pending = null;
+    this.snapHot = null;
+    this.showSnapMark(null, "");
     this.clearHandle();
     this.app.ui.setHint(null);
     this.app.setHover(null);
@@ -101,10 +105,63 @@ export class SelectTool implements Tool {
     }
     const hit = this.pickAt(p);
     this.lastHover = { x: p.x, y: p.y, hit };
+    // OSNAP on a body (no tool waiting): the nearest corner, edge end or middle, centre - marked, and what it is on lit.
+    const os = this.osnapAt(p, hit);
+    this.snapHot = os ? { x: p.x, y: p.y, hit: os } : null;
+    this.showSnapMark(os ? os.at : null, os?.what ?? "");
+    if (os) return this.app.setHover(hitToSel(os.hit));
     const whole = this.pending ? null : wholeBodyFor(hit, this.app.view);
     this.app.setHover(whole ? { kind: "body", body: whole } : hitToSel(hit));
     // Direct touch: over what is picked and can be dragged by itself, the pointer says so.
     if ((this.handleAction || (this.gimbal && this.app.selection[0]?.kind === "body")) && this.onPick(p, hit)) this.app.view.canvas.style.cursor = "grab";
+  }
+
+  /** The OSNAP point the pointer was last caught on, and what of the body it stands for. */
+  private snapHot: { x: number; y: number; hit: { at: Vec3; what: string; hit: NonNullable<ReturnType<SelectTool["pickAt"]>> } } | null = null;
+  private snapMark: HTMLElement | null = null;
+
+  /**
+   * OSNAP when picking (Settings → Snapping): what the pointer is over on a body, caught on its nearest corner, edge
+   * end or middle, round edge's centre or flat face's middle - and the thing that point is on, to pick: a corner (an
+   * edge's end is the corner there), the edge, the face. None with Shift held, a tool waiting, or it switched off.
+   */
+  private osnapAt(p: ToolPointer, hit: ReturnType<SelectTool["pickAt"]>): { at: Vec3; what: string; hit: NonNullable<ReturnType<SelectTool["pickAt"]>> } | null {
+    if (!settings.value.pickOsnap || (settings.value.modelOsnap ?? "smart") === "off" || p.shift || this.pending || !hit) return null;
+    if (hit.kind !== "face" && hit.kind !== "edge" && hit.kind !== "vertex") return null;
+    const s = modelSnapAt(this.app, hit, p.x, p.y, p.tol);
+    if (!s) return null;
+    const view = this.app.view;
+    const body = hit.body;
+    // A corner or an edge's end: the corner there.
+    if (/corner|end/i.test(s.what)) {
+      for (let i = 0; ; i++) {
+        const v = view.vertexOf(body, i);
+        if (!v) break;
+        if (Math.hypot(v[0] - s.at[0], v[1] - s.at[1], v[2] - s.at[2]) < 1e-6 * (1 + Math.hypot(...s.at))) return { at: s.at, what: s.what, hit: { kind: "vertex", body, vertex: i, point: s.at } as NonNullable<ReturnType<SelectTool["pickAt"]>> };
+      }
+    }
+    if (s.of?.edge !== undefined) return { at: s.at, what: s.what, hit: { kind: "edge", body: s.of.body, edge: s.of.edge, point: s.at } as NonNullable<ReturnType<SelectTool["pickAt"]>> };
+    if (s.of?.face !== undefined) return { at: s.at, what: s.what, hit: { kind: "face", body: s.of.body, face: s.of.face, point: s.at } as NonNullable<ReturnType<SelectTool["pickAt"]>> };
+    return null;
+  }
+
+  private showSnapMark(at: Vec3 | null, what: string): void {
+    const q = at && this.app.view.toScreen(at);
+    if (!q) {
+      if (this.snapMark) this.snapMark.hidden = true;
+      return;
+    }
+    if (!this.snapMark) {
+      this.snapMark = document.createElement("div");
+      this.snapMark.className = "measure-snap";
+      document.body.append(this.snapMark);
+    }
+    const r = this.app.view.canvas.getBoundingClientRect();
+    this.snapMark.hidden = false;
+    this.snapMark.style.left = `${r.left + q[0]}px`;
+    this.snapMark.style.top = `${r.top + q[1]}px`;
+    this.snapMark.title = tr(what);
+    this.snapMark.dataset.what = tr(what);
   }
 
   /** What the last hover highlighted, and where: tapping there selects exactly that. */
@@ -245,6 +302,10 @@ export class SelectTool implements Tool {
 
   /** A tap on the model. False when it only put up the list of overlapping faces (the tap comes again from there). */
   private pick(p: ToolPointer, count: number): boolean {
+    // OSNAP caught a point where it was clicked: what it is on is the pick (a finger: worked out at the tap).
+    const sh = this.snapHot && Math.hypot(this.snapHot.x - p.x, this.snapHot.y - p.y) < 6 ? this.snapHot.hit : p.type === "touch" && count < 2 ? this.osnapAt(p, this.pickAt(p)) : null;
+    if (sh && count < 2 && !this.chosenHit) this.chosenHit = sh.hit;
+    this.showSnapMark(null, "");
     const forced = this.chosenHit;
     this.chosenHit = null;
     let hit = forced ?? this.tapHit(p);

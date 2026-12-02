@@ -13,6 +13,8 @@ import type { AppContext } from "./tool";
 export interface ModelSnap {
   at: Vec3;
   what: string;
+  /** What of the model the point belongs to (an edge's end or middle: the edge; a face's middle: the face). */
+  of?: { body: string; edge?: number; face?: number };
 }
 
 /** What each mode catches. */
@@ -47,9 +49,11 @@ export function modelSnapAt(app: AppContext, hit: PickHit | null, x: number, y: 
   if (!hit) return null;
   const os = modelOsnap();
   const c: ModelSnap[] = [];
-  const add = (at: Vec3 | null | undefined, what: string, on: boolean) => on && at && c.push({ at, what });
+  let of: ModelSnap["of"];
+  const add = (at: Vec3 | null | undefined, what: string, on: boolean) => on && at && c.push({ at, what, ...(of ? { of } : {}) });
   if (hit.kind === "vertex") add(app.view.vertexOf(hit.body, hit.vertex), "On a corner", true);
   else if (hit.kind === "edge") {
+    of = { body: hit.body, edge: hit.edge };
     const e = app.view.body(hit.body)?.edges[hit.edge];
     if (e) {
       add(e.start, "On an edge's end", os.corner);
@@ -60,6 +64,7 @@ export function modelSnapAt(app: AppContext, hit: PickHit | null, x: number, y: 
   } else if (hit.kind === "face") {
     const body = app.view.body(hit.body);
     const f = body?.faces[hit.face];
+    of = { body: hit.body, face: hit.face };
     if (f?.plane) add(f.center, "In the middle of the face", os.centre);
     // On a face near its edges: their ends, middles and centres too (the pointer on the face beside an edge) - only
     // ones in front (not round the back of the body, seen through it).
@@ -68,7 +73,8 @@ export function modelSnapAt(app: AppContext, hit: PickHit | null, x: number, y: 
       const far = (q: Vec3) => Math.hypot(q[0] - eye.x, q[1] - eye.y, q[2] - eye.z);
       const limit = far(hit.point) + app.view.cam.worldPerPixel(app.view.height) * 20;
       const front = (q: Vec3 | null | undefined) => (q && far(q) <= limit ? q : null);
-      for (const e of body.edges) {
+      for (const [i, e] of body.edges.entries()) {
+        of = { body: hit.body, edge: i };
         add(front(e.start), "On an edge's end", os.corner);
         add(front(e.end), "On an edge's end", os.corner);
         add(front(e.mid), "On the middle of an edge", os.mid);
@@ -76,6 +82,7 @@ export function modelSnapAt(app: AppContext, hit: PickHit | null, x: number, y: 
       }
     }
   } else if (hit.kind === "curve" || hit.kind === "point") {
+    of = undefined;
     const plane = app.sketchPlane(hit.sketch);
     const e = app.store.find<SketchFeature>(hit.sketch)?.entities.find((q) => q.id === hit.entity);
     if (plane && e && os.sketch) {

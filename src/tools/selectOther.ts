@@ -8,7 +8,7 @@ import { entityPolylines } from "../sketch/curves";
 import type { ToolPointer } from "../view/input";
 import { sketchToWorld, type PickHit, type Viewport } from "../view/viewport";
 import { filterHit } from "./selFilter";
-import type { AppContext } from "./tool";
+import { hitToSel, type AppContext } from "./tool";
 import { tr } from "../i18n";
 
 export interface Choice {
@@ -110,6 +110,8 @@ export function showChoices(app: AppContext, p: ToolPointer, choices: Choice[], 
     choices.map((c) => ({
       label: c.label,
       run: () => choose(c.hit),
+      // (Which one it is, lit on the model as its row is pointed at.)
+      peek: (on: boolean) => app.setHover(on ? hitToSel(c.hit) : null),
     })),
   );
   app.setHover(null);

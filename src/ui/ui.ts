@@ -81,6 +81,8 @@ export interface MenuRow {
   checked?: boolean;
   disabled?: boolean;
   run(): void;
+  /** The row pointed at (or focused): what it stands for lit on the model; let go of, put out (Select Other's list). */
+  peek?(on: boolean): void;
   /**
    * A group: its rows are folded away under its name, and shown when it is tapped - one group open at a time (a
    * second one tapped closes the first).
@@ -881,6 +883,22 @@ export class UI {
           this.closeMenu();
           r.run();
         });
+        // Pointed at, focused, or pressed by a finger: what the row stands for lit - which of the lines one on another it is.
+        if (r.peek) {
+          const on = () => {
+            if (this.peeking && this.peeking !== r.peek) this.peeking(false);
+            this.peeking = r.peek!;
+            r.peek!(true);
+          };
+          const off = () => {
+            if (this.peeking === r.peek) ((this.peeking = null), r.peek!(false));
+          };
+          b.addEventListener("pointerenter", on);
+          b.addEventListener("pointerdown", on);
+          b.addEventListener("focus", on);
+          b.addEventListener("pointerleave", (e) => e.pointerType === "mouse" && off());
+          b.addEventListener("blur", off);
+        }
         return b;
       };
       rows.forEach((r, i) => {
@@ -1010,7 +1028,12 @@ export class UI {
     this.panel.querySelector(".panel-title")?.classList.toggle("warned", !!text);
   }
 
+  /** The row of a menu whose thing is lit now (put out as the menu goes). */
+  private peeking: ((on: boolean) => void) | null = null;
+
   closeMenu(): void {
+    this.peeking?.(false);
+    this.peeking = null;
     this.menuOff?.();
     this.menuOff = null;
     document.getElementById("ctx-menu")?.remove();
