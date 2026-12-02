@@ -59,6 +59,8 @@ import { bodiesOf, edgeRefOf, edgesOfFace, faceRefOf, sameSel, sourceFrame, sour
 import { isLoop, loopParent } from "./sketch/loopPlanes";
 import { builtFor, builtKey, keepBuilt } from "./doc/built";
 import { openAppSettings, setupRightColumn } from "./ui/panels";
+import { packageSection, readPackageState } from "./ui/updatePackage";
+import { refreshVariablesWindow, toggleVariablesWindow, variablesWindowOpen } from "./ui/variablesWindow";
 import type { MenuRow, ToolItem } from "./ui/ui";
 import { el, isExpression, UI } from "./ui/ui";
 import { Timelapse } from "./ui/timelapse";
@@ -1201,6 +1203,11 @@ export class App implements AppContext {
   }
 
   /** The tags on or off, the card staying (its On switch). */
+  /** New Variable, from the list of variables. */
+  newVariable(): Promise<unknown> {
+    return createVariable(this);
+  }
+
   showVariables(on: boolean): void {
     this.varsOn = on;
     if (on) this.showVariableTags();
@@ -2247,6 +2254,8 @@ export class App implements AppContext {
       { id: "section", label: "Section View", icon: "section", sub: this.section ? "On" : this.lastSection ? "Off · tap to show" : "Off", active: !!this.section, pulse: !!this.section || this.tool instanceof SectionTool, run: () => this.toggleSection() },
       { id: "measure", label: "Measure", icon: "measure", active: this.tool instanceof MeasureTool, pulse: this.tool instanceof MeasureTool, run: () => (this.tool instanceof SketchTool ? this.toggleMeasureOver() : this.setTool(this.tool instanceof MeasureTool ? null : new MeasureTool(this))) },
       { id: "selFilter", label: "Filter", icon: "filter", active: filtering() || filterWindowOpen(), run: () => toggleFilterWindow(() => document.querySelector('[data-left="selFilter"]')?.classList.toggle("on", filtering() || filterWindowOpen())) },
+      // The list of variables (as Fusion's Parameters), at the left over the calculator - there once the project has one.
+      ...(this.store.doc.variables.length ? [{ id: "varList", label: "Variables", icon: "variable" as const, sub: `${this.store.doc.variables.length}`, active: variablesWindowOpen(), run: () => toggleVariablesWindow(this) }] : []),
       { id: "calculator", label: "Calculator", icon: "calculator", active: calculatorOpen(), run: () => (toggleCalculator(), document.querySelector('[data-left="calculator"]')?.classList.toggle("on", calculatorOpen())) },
       // On: a tag per variable in the view (tap one to change it), and their card. Off again.
       { id: "variables", label: "Variables", icon: "variable", sub: this.varsOn ? "On" : this.store.doc.variables.length ? `Off · ${this.store.doc.variables.length}` : "Off", active: this.varsOn, pulse: this.tool instanceof VariablesTool, run: () => this.toggleVariables() },
@@ -2600,6 +2609,8 @@ export class App implements AppContext {
     this.ui.menuTools = () => [...this.ui.offered(), ...this.mainTools()];
     customKeys.onChange(() => this.ui.setBottom(this.bottomTools()));
     moreItem("m-update", () => void this.confirmReset());
+    // (Settings → App → Updates has a way here: the package and the Android app are in this window.)
+    window.addEventListener("sg-open-update", () => void this.confirmReset());
     // Phones and tablets: an offer to add the app to the home screen (More → Install app too).
     const install = new Install((t) => this.ui.toast(t));
     // An iPhone's Home Screen app laid out short of its screen (ui/steady.ts): said once on the device, so that the
@@ -2843,6 +2854,13 @@ export class App implements AppContext {
     on("undo-btn", () => this.undo());
     on("redo-btn", () => this.redo());
     this.store.onChange(() => this.updateUndo());
+    // The Variables button at the left comes once there is a variable (and goes with the last); its list follows.
+    let varCount = this.store.doc.variables.length;
+    this.store.onChange(() => {
+      refreshVariablesWindow();
+      if ((this.store.doc.variables.length > 0) !== (varCount > 0) && this.tool === this.selectTool) this.ui.setBottom(this.bottomTools());
+      varCount = this.store.doc.variables.length;
+    });
     this.updateUndo();
 
     // Project name: click and type; Enter or leaving the field renames.
@@ -2978,6 +2996,15 @@ export class App implements AppContext {
         }
       }
     }
+    // Under it: the version running, an own update package to load or take away, and the Android app (they were in
+    // Settings → App → Updates: in the window that updates now).
+    await readPackageState();
+    const more = el("div", "update-more");
+    if (news) more.append(news);
+    const pk = el("div", "update-pkg");
+    const drawPkg = () => (pk.replaceChildren(), packageSection(pk, this.ui, this.store, drawPkg));
+    drawPkg();
+    more.append(pk);
     const keeps = "Your project stays on this device.";
     const choice = await this.ui.ask(
       news && coming ? `Update to version ${coming.version}?` : "Update?",
@@ -2991,7 +3018,7 @@ export class App implements AppContext {
         { id: "save", label: "Save a copy & update" },
         { id: "reset", label: "Yes, update", primary: true },
       ],
-      news,
+      more,
     );
     if (!choice) return;
     if (choice === "save") {

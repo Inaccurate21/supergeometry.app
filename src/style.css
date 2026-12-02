@@ -9465,3 +9465,63 @@ html.android-app body.items-open #topbar {
   font-size: 13px;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
 }
+
+/* The update window's own part: the package in use, loading one, the Android app - under what the update brings. */
+.update-more {
+  max-height: min(60vh, 520px);
+  overflow-y: auto;
+}
+.update-pkg {
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.update-sub {
+  font-weight: 600;
+  font-size: 13px;
+  margin: 2px 0 6px;
+  color: var(--text);
+}
+.update-pkg .pop-row {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 8px 2px;
+}
+
+/* The list of variables (the Variables button at the left): a row each - its name and value to type into, a bin,
+   and under them what it works out to and how often it is used. */
+.var-list {
+  width: 290px;
+}
+.var-row {
+  display: grid;
+  grid-template-columns: 1fr 1.3fr auto;
+  gap: 4px;
+  align-items: center;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line);
+}
+.var-row input {
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg, #15171b);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+.var-name {
+  font-weight: 600;
+}
+.var-info {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  color: var(--muted);
+}
+.var-empty {
+  font-size: 12.5px;
+  color: var(--muted);
+  padding: 6px 0;
+}

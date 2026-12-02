@@ -16,12 +16,11 @@ import { el } from "./ui";
 import { textField } from "./textField";
 import { penTestOn, setPenTest } from "./penTest";
 import { PEN_DRAGS, PEN_TAPS, penButtonSettings, setPenButton } from "../penButton";
-import { androidInfo, buildReport, clearLog, logLines, sendReport } from "../diagnostics";
+import { buildReport, clearLog, logLines, sendReport } from "../diagnostics";
 import { setUiScale, uiScale, uiScaleWorks, UI_SCALE_MAX, UI_SCALE_MIN } from "../uiScale";
 import { lang, LANGS, saveLang, type Lang } from "../i18n";
 import { saveTheme, theme, THEMES, type Theme } from "../theme";
 import { prefsSnapshot, restorePrefs } from "../prefsBackup";
-import { loadPackage, packageInUse, packagesSupported, removePackage, type PackageInfo } from "./package";
 
 /** More → App settings (set up with the right column). */
 export let openAppSettings: () => void = () => undefined;
@@ -267,62 +266,13 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
     location.reload();
   };
 
-  // Update: the version running, and an own update package (src/ui/package.ts) to load in its place.
-  let pkg: PackageInfo | null = null;
-  let apkLatest: { versionCode: number; versionName: string } | null = null;
-  void fetch("./apk.json", { cache: "no-store" })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((j) => (apkLatest = j))
-    .catch(() => undefined);
-  let pkgBusy = "";
-  void packageInUse().then((p) => ((pkg = p), ui.refreshRight()));
+  // Update: in the window More → Update opens (./updatePackage.ts) - here, a way there.
   kept("update", (host) => {
     host.append(heading("Updates"));
-    host.append(el("div", "pop-note", pkg ? `Running your own update package: ${pkg.name}, loaded ${new Date(pkg.loaded).toLocaleString()}.` : `Running the site's version ${__APP_VERSION__}.`));
-    if (pkg?.version) host.append(el("div", "pop-note", `Version in the package: ${pkg.version}`));
-    const pick = el("button", "pop-row", pkgBusy ? `Loading the package… ${pkgBusy}` : "Load your own update package (.zip)…");
-    pick.disabled = !!pkgBusy;
-    pick.addEventListener("click", () => {
-      if (!packagesSupported()) return ui.toast("This browser can't run an update package here (it needs the built app, over https or on localhost).", "error");
-      const input = document.createElement("input");
-      input.type = "file";
-      input.accept = ".zip,application/zip";
-      input.addEventListener("change", async () => {
-        const file = input.files?.[0];
-        if (!file) return;
-        pkgBusy = "0%";
-        refresh();
-        try {
-          await loadPackage(file, (t) => ((pkgBusy = t), refresh()));
-          ui.toast("Update package loaded: the app restarts in it.");
-          await store.flush();
-          setTimeout(() => location.reload(), 600);
-        } catch (e) {
-          pkgBusy = "";
-          refresh();
-          ui.toast(e instanceof Error ? e.message : String(e), "error");
-        }
-      });
-      input.click();
-    });
-    host.append(pick);
-    if (pkg) {
-      const back = el("button", "pop-row", "Remove the package (back to the site's version)");
-      back.addEventListener("click", async () => {
-        await removePackage(settings.value.offline);
-        await store.flush();
-        location.reload();
-      });
-      host.append(back);
-    }
-    // The Android app: its download, and in it whether a newer one is out.
-    const native = androidInfo();
-    const apk = el("a", "pop-row", native ? `Android app ${String(native.versionName ?? "")} - download again` : "Android app (APK) - download") as HTMLAnchorElement;
-    apk.href = "./supergeometry.apk";
-    apk.setAttribute("download", "supergeometry.apk");
-    host.append(apk);
-    if (apkLatest) host.append(el("div", "pop-note", native && Number(native.versionCode) < apkLatest.versionCode ? `A newer Android app is out: ${apkLatest.versionName}. Download it above and install it over this one (projects stay).` : `Android app on the site: ${apkLatest.versionName}`));
-    host.append(el("div", "pop-note", "A package is the app's built folder (dist) in a .zip - npm run package makes one. It replaces the version from the site on this device, in the installed app too, until it is removed (More → Update also goes back to the site's)."));
+    host.append(el("div", "pop-note", `Version ${__APP_VERSION__}. Your own update package, the Android app and what a new version brings are in the update window.`));
+    const open = el("button", "pop-row", "Open the update window…");
+    open.addEventListener("click", () => (ui.closePopover(), window.dispatchEvent(new CustomEvent("sg-open-update"))));
+    host.append(open);
   });
 
   // Diagnostics: the log, and a report of it to copy, save, share or send.
