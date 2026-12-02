@@ -20,6 +20,18 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-02",
+    version: "0.10.9.0",
+    added: [
+      "A list of the variables, as Fusion's Parameters: the Variables button at the left, over the calculator, there once the project has a variable. Each has its name and its value or formula to type into right in the row (a new name is taken everywhere it is used), what it works out to, how often it is used, and a bin; New Variable at the bottom, and its tags on the model on or off.",
+      "More → Update has it all in one window: what the new version brings, the version running, your own update package (load one, or go back to the site's) and the Android app. Settings → App → Updates opens it.",
+      "S Pen: the side button held as the pen touches the screen opens a radial menu round the pen - the tools of what is picked, or the groups of the line at the bottom (a group opens its own ring), with Undo and Fit. Settings → S Pen: Radial menu, off for the right-click menu as before. (An idea from the Inpw Pro fork.)",
+      "File → Open (the projects): Import model brings a STEP, STL or other model file in as a project of its own, the open one left as it is. A project tapped that is not the open one asks: open it, or insert it into the open one. And the app starts with a moment of its name and a turning cube (Settings → Screen: Animated start). (Ideas from the Inpw Pro fork.)",
+      "The video guide (from the original app) takes the place of this app's tool tips: rest the pointer on a tool and a small window acts out what it does. Tools with no film of their own - Dimension, the selection filter, the calculator and the like - still show their card with a picture and words.",
+      "Changes from the original app (to 2 December, version 0.7.7): the video guide, 3D Sketch with Generate Geometry, Thicken, Scale Edge, a step's additions outlined in green and what it takes away in red, picks shown in a soft yellow, a project opening at once with instant Undo and Redo, value boxes typed over at the first tap, the tools under More in groups, and many Fillet, Chamfer and Freeform fixes. The round buttons beside a pick stay as they were here.",
+    ],
+  },
+  {
+    date: "2026-12-02",
     added: [
       "Video guide: rest the pointer on any tool - on the line at the bottom, in its lists, on the round buttons beside a pick, on the buttons at the sides of the screen - and a small window acts out what it does on a tiny part: a pointer taps and drags what you would, the steps in words under it, each staying long enough to read. Worked by finger - a phone, a tablet without a pen - a tool just started shows the same at the top of the screen until you press the workspace, and so does any button tapped. Every tool of a sketch, its constraints, and every button of Edit Freeform has its own. It takes the place of the guide text and is on for everyone to begin with; More > Video guide switches it off.",
       "Thicken (Modify, or a face picked): on the faces of a solid a slab of the thickness typed is added, its sides square to the face - a negative thickness cuts it into the body, New body leaves the slab a part of its own. While it is open, and when it is opened again from History, dashed lines show what it adds.",
