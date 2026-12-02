@@ -37,6 +37,8 @@ export interface Settings {
   sketchRegionPick: boolean;
   /** As Fusion's, with a mouse or a pen: a click picks that one thing alone; Shift (or Ctrl) adds it or lets it go. Off: every click adds. (A finger always adds: there is no Shift.) */
   clickReplaces: boolean;
+  /** The S Pen's side button, the pen on the screen: a radial menu of tools round it (off: the right-click menu). */
+  penRadial: boolean;
   /** A rectangle or a polygon drawn is its sides, lines joined at the corners (as Fusion's): one side can be picked, sized or deleted alone. */
   shapesAsLines: boolean;
   showGuidePoints: boolean;
@@ -278,6 +280,7 @@ const DEFAULTS: Settings = {
   sketchModelPick: true,
   sketchRegionPick: true,
   clickReplaces: true,
+  penRadial: true,
   shapesAsLines: true,
   showGuidePoints: true,
   showSnapHints: true,

@@ -7,7 +7,7 @@
 // - Pressing the button while the pen hovers: a "hover" action (by default Undo).
 // Done the way a mouse or a keyboard would do it, so every tool takes it.
 
-export type PenTap = "context" | "undo" | "redo" | "escape" | "done" | "fit" | "none";
+export type PenTap = "radial" | "context" | "undo" | "redo" | "escape" | "done" | "fit" | "none";
 export type PenDrag = "orbit" | "pan" | "none";
 export interface PenButtonSettings {
   tap: PenTap;
@@ -23,8 +23,10 @@ export interface PenButtonSettings {
   waveSpeed: number;
 }
 
+import { settings } from "./settings";
+
 const KEY = "supergeometry.penButton";
-const DEFAULTS: PenButtonSettings = { tap: "context", drag: "orbit", hover: "undo", click1: "undo", click2: "redo", click3: "fit", hold: "escape", wave: "orbit", waveSpeed: 1 };
+const DEFAULTS: PenButtonSettings = { tap: "radial", drag: "orbit", hover: "undo", click1: "undo", click2: "redo", click3: "fit", hold: "escape", wave: "orbit", waveSpeed: 1 };
 
 export function penButtonSettings(): PenButtonSettings {
   try {
@@ -43,6 +45,7 @@ export function setPenButton(patch: Partial<PenButtonSettings>): void {
 }
 
 export const PEN_TAPS: [PenTap, string][] = [
+  ["radial", "Radial menu (tools round the pen)"],
   ["context", "Menu (as a right-click)"],
   ["undo", "Undo"],
   ["redo", "Redo"],
@@ -70,7 +73,12 @@ function key(k: string): void {
 }
 
 function act(a: PenTap, x: number, y: number): void {
+  // The radial menu switched off (Settings → S Pen): the menu a right-click opens, in its place.
+  if (a === "radial" && !settings.value.penRadial) a = "context";
   switch (a) {
+    case "radial":
+      window.dispatchEvent(new CustomEvent("sg-radial", { detail: { x, y } }));
+      return;
     case "context":
       mouse("pointerdown", x, y, 2, 2);
       mouse("pointerup", x, y, 2, 0);

@@ -738,6 +738,11 @@ export class SelectTool implements Tool {
   // --------------------------------------------------------------- menus
 
   /** The list for what's picked, its groups apart with a dim line. */
+  /** The tools of what is picked, grouped as the line at the bottom has them (the S Pen's radial menu). */
+  radialItems(): ToolItem[] {
+    return this.actions().filter((it) => it.id !== "deselect");
+  }
+
   private actions(): ToolItem[] {
     // Each tool that has a telling picture of what it would do to the pick shows it while the pointer is over it.
     const sel = this.picks;

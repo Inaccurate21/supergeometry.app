@@ -374,10 +374,12 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
     const p = penButtonSettings();
     if (penPage === null) {
       host.append(heading("S Pen"));
-      if (!("SGAndroid" in window)) host.append(el("div", "pop-note", "The side button works in the Android app (Settings → Updates → Android app): a browser doesn't pass it on."));
+      if (!("SGAndroid" in window)) host.append(el("div", "pop-note", "The side button works in the Android app (More → Update → Android app): a browser doesn't pass it on."));
       host.append(
         penNav("At the screen", actionName("tap"), "screen"),
         penNav("From afar (Air actions)", actionName("click1"), "afar"),
+        // The wheel of tools round the pen (the side button held as the pen touches); off: the right-click menu.
+        toggleRow("Radial menu", settings.value.penRadial, (v) => (settings.set("penRadial", v), refresh())),
       );
       host.append(el("div", "pop-note", "At the screen: the side button while the pen touches or hovers. From afar: over Bluetooth, the pen away from the screen, while the app is open."));
       return;

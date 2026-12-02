@@ -9525,3 +9525,74 @@ html.android-app body.items-open #topbar {
   color: var(--muted);
   padding: 6px 0;
 }
+
+/* The radial menu (the S Pen's side button): a wheel of tools round the pen, a group a ring of its own. */
+.radial-back {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  touch-action: none;
+}
+.radial-wheel {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--chrome-solid) 92%, transparent);
+  border: 1px solid var(--line);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+  animation: radial-in 120ms ease-out;
+}
+@keyframes radial-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.85);
+  }
+}
+.radial-item {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 76px;
+  height: 70px;
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--chrome-solid);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.15;
+  text-align: center;
+}
+.radial-item:hover,
+.radial-item:active {
+  border-color: var(--accent, #3d8bff);
+  background: rgba(61, 139, 255, 0.16);
+}
+.radial-icon svg {
+  width: 24px;
+  height: 24px;
+}
+.radial-kids {
+  position: absolute;
+  right: 6px;
+  top: 4px;
+  color: var(--muted);
+}
+.radial-center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--chrome-solid);
+  color: var(--text);
+  font-size: 24px;
+}

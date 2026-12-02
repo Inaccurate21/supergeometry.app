@@ -437,6 +437,11 @@ export class UI {
 
   // ------------------------------------------------------------- left column
 
+  /** The tool column's buttons as they are now (a sketch's tools, a tool's Done...): the S Pen's radial menu. */
+  currentTools(): ToolItem[] {
+    return this.toolItems;
+  }
+
   setTools(items: ToolItem[]): void {
     this.closeFlyout();
     this.toolItems = items;

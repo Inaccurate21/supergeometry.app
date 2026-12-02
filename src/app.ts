@@ -60,6 +60,7 @@ import { isLoop, loopParent } from "./sketch/loopPlanes";
 import { builtFor, builtKey, keepBuilt } from "./doc/built";
 import { openAppSettings, setupRightColumn } from "./ui/panels";
 import { packageSection, readPackageState } from "./ui/updatePackage";
+import { openRadial } from "./ui/radial";
 import { refreshVariablesWindow, toggleVariablesWindow, variablesWindowOpen } from "./ui/variablesWindow";
 import type { MenuRow, ToolItem } from "./ui/ui";
 import { el, isExpression, UI } from "./ui/ui";
@@ -2611,6 +2612,18 @@ export class App implements AppContext {
     moreItem("m-update", () => void this.confirmReset());
     // (Settings → App → Updates has a way here: the package and the Android app are in this window.)
     window.addEventListener("sg-open-update", () => void this.confirmReset());
+    // The S Pen's side button, the pen on the screen: the radial menu there - the tools of what is picked, or the
+    // groups of the line at the bottom.
+    window.addEventListener("sg-radial", (e) => {
+      const { x, y } = (e as CustomEvent<{ x: number; y: number }>).detail;
+      const picked = this.tool === this.selectTool && this.selection.length ? this.selectTool.radialItems() : [];
+      const items: ToolItem[] = picked.length ? picked : this.tool === this.selectTool ? this.mainTools() : (this.ui.currentTools().length ? this.ui.currentTools() : this.mainTools());
+      openRadial(x, y, [
+        ...items,
+        { id: "r-undo", label: "Undo", icon: "undo", run: () => this.undo() },
+        { id: "r-fit", label: "Fit", icon: "fit", run: () => this.fit() },
+      ]);
+    });
     // Phones and tablets: an offer to add the app to the home screen (More → Install app too).
     const install = new Install((t) => this.ui.toast(t));
     // An iPhone's Home Screen app laid out short of its screen (ui/steady.ts): said once on the device, so that the
