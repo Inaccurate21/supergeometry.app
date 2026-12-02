@@ -170,11 +170,15 @@ line at the bottom alone: every one of those tools is on it too.
 **Right edge** - **Fit**, **Display** (shaded, wireframe, X-ray; zebra
 stripes, a curvature map and, for printing, an **Overhang check** that turns
 the faces needing support red) and
+**Video guide**: rest the pointer on a tool - on the line at the bottom, in its lists, on the round buttons beside a pick, or on the buttons at the sides of the screen - and a small window acts out what it does on a tiny part: a pointer taps and drags what you would, the steps in words under it (green: added, red: taken away, yellow: picked). Worked by finger (a phone, a tablet without a pen), a tool just started shows the same at the top of the screen until you press the workspace; on a phone it is a small strip at the top, to the left of the view cube, and any button tapped that has a picture shows it there. The X in its corner switches the video guide off. Each line of words stays long enough to read. A sketch's tools and constraints and Edit Freeform's buttons each have their own. It takes the place of the guide text; More > Video guide switches it off.
+
+**What a step changes** is drawn on the model in dashed lines, in every tool and when a step is opened again from History: green for what is added, red for what is taken away (a face turned shows both; Scale keeps the shape as it was in white). What is picked is shown in a soft yellow with a dashed outline.
+
 **Settings**: one sheet with Units & grid, Snapping, Appearance and (with a
 mouse) Mouse, each row saying how it is set now, then the two switches:
 Number pad on screen and Quick buttons.
 
-**Bottom left** - Undo / Redo.
+**Bottom left** - Undo / Redo (the last few steps back are put on screen at once, not built again).
 
 **A tool's settings** - the values for whatever you're doing (sizes, counts,
 options) are the words on the line while the tool is open, with Cancel and
@@ -187,7 +191,9 @@ tap it to type.
 
 Tap **Sketch** and pick where to draw: an origin plane (tap it, or the
 **XY** floor / **XZ** front / **YZ** side buttons), a flat face of a part, or
-one of your construction planes (listed by name on the line). In a
+one of your construction planes (all of them under **Plane** on the line) -
+or **3D Sketch**, to draw lines between points on parts. The floor,
+front and side planes are seen from above, the front and the side. In a
 straight-on view (Front, Top…) Sketch goes on the face you're looking at.
 Sketches on a face measure X / Y from the model's origin.
 
@@ -195,7 +201,13 @@ Sketches on a face measure X / Y from the model's origin.
 to close, which ends the line), Arc (two ends, then the bend - or by centre; an end placed on a line's end shows, dashed, the bend that runs smoothly on from that line, and the third point snaps to it), Spline (smooth curve through points;
 *Fit* or *Control* points, or *Draw*: press and drag freehand like a pencil - the stroke
 is cleaned up into a few lines, arcs and smooth curves, corners kept, so an extrusion
-gets a handful of faces, not hundreds; end where you began to close it), Rectangle (diagonal / centre / 3 points), Circle
+gets a handful of faces, not hundreds; end where you began to close it), **3D Sketch** (also offered when a sketch starts,
+beside XY, XZ and YZ: straight lines between points on bodies, like a wireframe. Tap points on a body - a line can go
+on to another body. Points snap to corners and to lines already drawn, lit yellow. Tap the first point again (or
+**Close**) to close a shape; a right-click or a double tap ends the line, and the next tap starts another. Closed
+shapes that lie flat extrude like any sketch's - a **New** body to begin with. **Generate Geometry**, beside **Draw**,
+turns all the shapes into faces, and makes a solid where they close all round; it follows the lines when they change),
+Rectangle (diagonal / centre / 3 points), Circle
 (centre, 2 points or 3 points), Ellipse (with an Angle), Polygon, Text (pick a font - Sans, Serif, Mono, Narrow, Bold caps,
 Script - or **Import font…** a .ttf / .otf / .woff of your own; each letter keeps the font's curves as
 a few lines, arcs and smooth curves, so extruded text has a face per side, not hundreds), Project
@@ -416,6 +428,13 @@ sketch. A sketch stays in view until every region of it is used.
   M10 × 1.5); left-hand as an option; free ends get a 45° lead-in.
 - **Repair Body** - fixes an imported or broken body (gaps, bad faces,
   slivers, inside-out) without changing its shape or size.
+- **Thicken** (Modify, or a face or an open surface picked) - a surface given a
+  thickness. An open surface (a Fill, a 3D Sketch's surface) becomes a solid: one
+  way, the other way with a negative thickness, or **Both sides** (half each
+  way). On the faces of a solid, a slab that thick is added on them, its sides
+  square to the face (Offset Face moves the face and its neighbours follow); a
+  negative thickness cuts it into the body; **New body** leaves the slab a part
+  of its own - a gasket, a plate, a liner.
 - **Fill to Plane** - an open freeform surface becomes a solid by filling
   the gap down (or up, or across) to a plane.
 - **Freeform** - organic shapes: start from a box, sphere, cylinder or plane
@@ -518,7 +537,8 @@ sketch. A sketch stays in view until every region of it is used.
 ## Exact sizes, variables and the numpad
 
 - Every drag shows a **value box** by the pointer that stays when you let go:
-  tap it to type. While dragging or drawing, **just type a number** - it goes
+  tap it to type. A box just opened is typed over at once (a minus stays);
+  tap it again to add to what it holds. While dragging or drawing, **just type a number** - it goes
   into that box. Enter confirms. **Press on any value box and drag left or
   right** to turn the value down or up like a wheel. Units come from **Units & grid** (mm, cm, m, in, ft);
   you can also type units (`2in`, `5cm`) and maths (`40/3 + 2`).
@@ -608,6 +628,8 @@ records, the guide text says what the buttons do.
 
 - Your project **saves itself** in this browser as you work, and every project
   you've worked on is **kept on this device**.
+- A project you open again **shows at once**, as it was last built on this device, while it is built
+  again behind (that is needed to edit it). The first time after an update of the app it is built as usual.
 - **File → Open** shows them as a gallery of pictures, newest first (it also
   greets you each time the app opens): tap one to carry on with it, start a
   **New project**, or **Open file…** for any `.super` file (it joins the
@@ -717,7 +739,7 @@ records, the guide text says what the buttons do.
   back in **History**, to build again when you remove the breakpoint.
 - **A change you expected isn't there yet**: when a newer version is out,
   **More** pulses and its **Update** item says NEW. **More → Update** loads the newest
-  version right away (your project is kept).
+  version right away (your project is kept). The app never updates by itself.
 
 ---
 

@@ -6,6 +6,8 @@
 import { tr } from "../i18n";
 import { icons, type IconName } from "./icons";
 import { el } from "./ui";
+import { hasDemo } from "./toolDemo";
+import { settings } from "../settings";
 
 interface Tip {
   text: string;
@@ -112,7 +114,9 @@ function toolOf(e: Element): { id: string; label: string; key?: string; icon?: s
 
 function show(e: Element, t: { id: string; label: string; key?: string; icon?: string }): void {
   const tip = TIPS[t.id];
-  if (!tip) return;
+  // (A tool with a moving picture of what it does has that - the video guide; this card, a still picture and its
+  // words, is for the tools that have none: Dimension, the selection filter, the calculator and the like.)
+  if (!tip || hasDemo(e) || !settings.value.showHints) return;
   hide();
   over = e;
   const c = el("div", "tooltip-card");

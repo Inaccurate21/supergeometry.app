@@ -19,6 +19,43 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-02",
+    added: [
+      "Video guide: rest the pointer on any tool - on the line at the bottom, in its lists, on the round buttons beside a pick, on the buttons at the sides of the screen - and a small window acts out what it does on a tiny part: a pointer taps and drags what you would, the steps in words under it, each staying long enough to read. Worked by finger - a phone, a tablet without a pen - a tool just started shows the same at the top of the screen until you press the workspace, and so does any button tapped. Every tool of a sketch, its constraints, and every button of Edit Freeform has its own. It takes the place of the guide text and is on for everyone to begin with; More > Video guide switches it off.",
+      "Thicken (Modify, or a face picked): on the faces of a solid a slab of the thickness typed is added, its sides square to the face - a negative thickness cuts it into the body, New body leaves the slab a part of its own. While it is open, and when it is opened again from History, dashed lines show what it adds.",
+      "What a step changes is drawn on the model in dashed lines, in every tool and when a step is opened again from History: green for what is added, red for what is taken away. A face turned shows both, either side of the line it turns about; Scale keeps the shape as it was in white.",
+      "What is picked - a face, an edge, a point - is shown in a soft yellow with a dashed outline, on round faces too.",
+      "Value boxes: a box just opened is typed over at once, without clearing it first; tap the box again to add to what it holds. A minus stays when you type over a negative value.",
+      "Sketch: a circle just drawn - from its centre, through two points or through three - shows its diameter in a box beside it, to type the size right away. It goes when something else is pressed.",
+      "Scale Edge (a straight edge picked: under More beside it, in the last row; or Transform > Scale Edge, then tap the edge): the edge made longer or shorter about its middle, along its own line only - drag the handle on it, or type a scale or a length. The faces at its ends turn to follow. On bodies of flat, straight-edged faces.",
+      "A straight edge picked: Move/Rotate Edge is the first round button beside it, then More, then Delete (it was under More).",
+      "Quick buttons, More: the tools are in groups with a line between them, in the same order whatever is picked. The two patterns under Pattern are named Linear and Circular. Offset from Edge has a plainer icon.",
+      "Sketch, where to draw: the pointer over XY, XZ, YZ, Plane or 3D Sketch on the bottom line lights it in the view (the plane, your planes, the bodies). A plane the pointer is over, there or in the view, shows in its own colour with a yellow frame round it.",
+      "3D Sketch (when a sketch starts, beside XY, XZ, YZ - or under Draw): straight lines between points on bodies, like a wireframe, from one body to another too, snapping to corners. Closed flat shapes extrude like any sketch's; Generate Geometry, beside Draw, turns them into faces - and a solid where they close all round.",
+    ],
+    fixed: [
+      "Video guide on a phone: a small strip at the top, to the left of the view cube (it stood over the cube and its buttons). Any button tapped that has a picture shows it there; words too long for the strip are shown a page at a time; it steps aside while File, Items, History or More is open. The X in its corner switches the video guide off; More > Video guide brings it back.",
+      "Sketch: a regular line picked is yellow and whole; only a construction line picked is dashed (both were dashed, and could not be told apart when picked together).",
+      "Sketch: two lines picked that meet - the angle box stands just outside the corner, not on the point where they join (it covered the point, which could not be picked or dragged).",
+      "Quick buttons, More, on a tablet: the card is as tall as its tools, all in view at once (it was a short card to scroll, as on a phone).",
+      "Video guide on a phone: it goes when it should - at its X, when the workspace is pressed, when the tool ends. (It stayed on screen, stopped on its last picture: the X seemed to do nothing, and the picture of a tool used before stood over the next one.)",
+      "A project opens at once after an update too: the model kept from last time is kept for the geometry engine that built it, and an update that changes only buttons, guides or colours leaves it as it was. (Each new version built every project again from nothing the first time it was opened.) This one update builds them once more.",
+      "A tap with a pen or a finger that slips a little while pressing still picks what is under it (it turned the view instead, and nothing was picked).",
+      "Freeform: a new shape put in place with its arrows keeps them when you let go, to move it again (they went after the first move). Tap the shape to go on to its points, edges and faces.",
+      "A new project no longer updates the app by itself when a newer version is out (the page reloaded a moment into the project): More > Update is marked NEW, as at any other time.",
+      "A project opens at once, as it was last built on this device - to look at, turn and pick from - while it is built again behind (needed to edit it). A phone took as long to show a part it had shown before as to build it the first time.",
+      "Undo and Redo put back the model as it was built a moment ago, at once - not built again from the step the change was on (an early step's change undone rebuilt everything after it).",
+      "The bottom line shows the BETA tag on tools still being tried out - Freeform Face, Connect, Wrap & Emboss, Project as Edge, More > BIM > Assemblies - as their menus and History already did.",
+      "A Fillet or Chamfer the geometry engine never finishes (a thin curved rim rounded almost its whole width could go on for many minutes, the project never opening) is given up on after a minute: the rest of the model is built and the step says so, to change or delete.",
+      "Freeform: Shell on an open shape that has a Thickness shells the thick body (it shelled the bare sheet). A mirrored shape with a Thickness keeps its wall on the right side when it is stretched afterwards, and the wall keeps its thickness.",
+      "Edit Freeform: Thickness or Symmetry turned off in an edit stays off after the project is saved and opened again. Fill Hole keeps the sharp edges. Deleting a face is a step Undo takes back.",
+      "Freeform: two faces touching only at a corner are no longer extruded together, and the last edge loop of a ring two faces wide is no longer removed (both left a broken shape without saying so).",
+      "Fillet and Chamfer work in many more places on parts past a plain block. An edge that ends where a round face starts and ends (a boss standing half over a plate's side, a shaft's flat) could not be rounded or bevelled at any size: it now can.",
+      "Fillet and Chamfer: a face's whole outline with inside and outside corners in it (a boss's foot with the plate's own edges) is done, the inside ones and the outside ones one after the other. Edges of the outline that are smooth already (they run into a round made before) are left as they are, and the rest done - it was all refused as too big.",
+      "Fillet and Chamfer: a size exactly a wall's thickness on its rim is made (two sides of a tray were refused, and the other two stopped the geometry engine). A bevel on an edge that ends at a round made before is made. An outline the engine can do edge by edge but not at once is done edge after edge.",
+    ],
+  },
+  {
     date: "2026-12-01",
     version: "0.10.8.0",
     added: [
@@ -224,7 +261,6 @@ export const UPDATES: Update[] = [
   {
     date: "2026-12-01",
     added: [
-      "Sketch on: the pointer over XY, XZ, YZ or one of your planes lights that plane in the view. A plane the pointer is over, there or in the view, shows in its own colour with a yellow frame round it.",
       "Offset from Edge (a face picked) and Offset Edge have Single and Chain. Single: tap one edge or several, a line beside each, all at the distance. Chain: no edge to tap - the face's whole outline is brought in (out with a negative distance), and follows the face when it changes.",
       "More > Feedback posts a bug report on GitHub's issues (a suggestion or a discussion still goes to Reddit). Attach this project downloads it as a zip to drag into your post, so the problem can be seen and fixed on your own model. Like the post, the file is public: it says so.",
     ],

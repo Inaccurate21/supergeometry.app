@@ -25,6 +25,10 @@ export const icons = {
   line: svg('<path d="M5 19L19 5"/><circle cx="5" cy="19" r="1.6"/><circle cx="19" cy="5" r="1.6"/>'),
   arc: svg('<path d="M4 18a10 10 0 0 1 16 0"/><circle cx="4" cy="18" r="1.4"/><circle cx="20" cy="18" r="1.4"/>'),
   spline: svg('<path d="M3 17c4-10 7 2 10-4s5-6 8-6"/>'),
+  // A block made of its wireframe: one face filled.
+  generate: svg('<path d="M3.5 8L12 4l8.5 4v8.5L12 20.5l-8.5-4z"/><path d="M3.5 8l8.5 4 8.5-4M12 12v8.5" stroke-width="1.2"/><path d="M12 12l8.5-4v8.5L12 20.5z" fill="currentColor" fill-opacity=".45" stroke="none"/>'),
+  // A block, straight lines between three of its corners.
+  bodyDraw: svg('<path d="M3.5 8L12 4l8.5 4v8.5L12 20.5l-8.5-4z"/><path d="M3.5 8l8.5 4 8.5-4M12 12v8.5" stroke-width="1.2"/><path d="M3.5 8L12 20.5 20.5 8z" stroke-width="2.2"/><circle cx="3.5" cy="8" r="1.5" fill="currentColor"/><circle cx="12" cy="20.5" r="1.5" fill="currentColor"/><circle cx="20.5" cy="8" r="1.5" fill="currentColor"/>'),
   rect: svg('<rect x="4" y="6" width="16" height="12" rx="0.5"/>'),
   circle: svg('<circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="0.8" fill="currentColor"/>'),
   ellipse: svg('<ellipse cx="12" cy="12" rx="9" ry="5.5"/>'),
@@ -70,6 +74,7 @@ export const icons = {
   sweep: svg('<circle cx="5" cy="17" r="2.5"/><path d="M7 15c4-8 8-10 13-9"/>'),
   loft: svg('<rect x="3" y="16" width="10" height="5"/><circle cx="16" cy="6" r="3.5"/><path d="M3 16l9.5-11M13 16l6-8"/>'),
   shell: svg('<path d="M4 8v12h16V8"/><path d="M7 8v9h10V8"/>'),
+  thicken: svg('<path d="M4 17h16"/><path d="M4 17v-5h16v5" fill="currentColor" fill-opacity=".3"/><path d="M12 9V3M9.5 5.5L12 3l2.5 2.5"/>'),
   split: svg('<rect x="4" y="5" width="16" height="14"/><path d="M12 2v20" stroke-dasharray="2 2"/>'),
   fill: svg('<path d="M4 18L12 4l8 14z" fill="currentColor" fill-opacity=".3"/>'),
   // Fill Pattern: a closed shape with lines across it, edge to edge.
@@ -99,6 +104,9 @@ export const icons = {
   fillet: svg('<path d="M4 20V10a6 6 0 0 1 6-6h10"/><path d="M4 20h16V4" stroke-dasharray="2 2.5"/>'),
   chamfer: svg('<path d="M4 20V10l6-6h10"/><path d="M4 20h16V4" stroke-dasharray="2 2.5"/>'),
   offsetEdge: svg('<path d="M4 18L20 6"/><path d="M4 12.5L14.5 4.6" stroke-dasharray="2.5 2"/><path d="M9 15.5l-2.2-3M15 11l-2.2-3"/>'),
+  // (Offset from Edge: the edge - a heavy line - an arrow away from it, and the dashed line it makes. Three things;
+  // with the face's outline round them and an arrow both ways it was too much to read on a button.)
+  offsetFromEdge: svg('<path d="M4 18.5h16" stroke-width="3"/><path d="M4 6h16" stroke-dasharray="3 2.4"/><path d="M12 14.5V9.6M9.7 11.9L12 9.6l2.3 2.3"/>'),
   offsetFace: svg('<path d="M4 14l8 4 8-4M4 10l8 4 8-4-8-4z"/>'),
   union: svg('<circle cx="9" cy="12" r="5.5"/><circle cx="15" cy="12" r="5.5"/>'),
   subtract: svg('<circle cx="9" cy="12" r="5.5"/><circle cx="15" cy="12" r="5.5" stroke-dasharray="2 2"/>'),

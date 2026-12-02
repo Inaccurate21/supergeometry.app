@@ -11,7 +11,6 @@ import { flatten, score, type Listed } from "./commands";
 import { DIALOG_ACTION } from "./dialogAction";
 import { numpadInput, typingInto } from "./numpad";
 import { selectAll, textField } from "./textField";
-import { settings } from "../settings";
 import { says } from "../i18n";
 import { log } from "../diagnostics";
 
@@ -63,7 +62,7 @@ export interface ToolItem {
    * of points, flat) drawn dashed on the model while the pointer is over it.
    */
   peek?: () => number[];
-  /** The pointer over it (true) and off it: what it is for lit on the model (XY: its plane). */
+  /** The pointer over it (true) and off it: what it is for lit on the model (XY's plane, 3D Sketch's bodies). */
   hover?(on: boolean): void;
   /** On the wheel, a tap opens a box by it to type a number into (`run` is what a column or menu does instead). */
   value?: { now: string; put(v: number): void; /** Whole numbers only (a drag steps by 1). */ int?: boolean; /** The least and most it can be. */ min?: number; max?: number };
@@ -769,16 +768,19 @@ export class UI {
    * puts back what was there (or what a tool has said since).
    */
   private hintUnder: string | null | undefined;
+  private passing = false;
   passingHint(text: string | null): void {
     if (text) {
       if (this.hintUnder === undefined) this.hintUnder = this.hintText;
       const under = this.hintUnder;
       this.hintUnder = undefined;
+      this.passing = true;
       this.setHint(text);
       this.hintUnder = under;
     } else if (this.hintUnder !== undefined) {
       const under = this.hintUnder;
       this.hintUnder = undefined;
+      this.passing = false;
       this.setHint(under);
     }
   }
@@ -798,20 +800,23 @@ export class UI {
       x.type = "button";
       x.className = "hint-x";
       x.textContent = "×";
-      x.title = "Hide guide text (More → Guide text shows it again)";
-      x.setAttribute("aria-label", "Hide guide text");
+      x.title = "Hide this";
+      x.setAttribute("aria-label", "Hide this");
       x.addEventListener("pointerdown", (e) => e.stopPropagation());
       x.addEventListener("click", (e) => {
         e.stopPropagation();
-        settings.set("showHints", false);
-        this.refreshHint();
-        this.toast("Guide text is off. More → Guide text turns it on again.");
+        // (Put away: this warning only. More > Video guide is the switch for the guide.)
+        this.hint.hidden = true;
+        document.body.classList.remove("hint-shown");
       });
       this.hint.replaceChildren(this.hintWords, x);
     }
     this.hintWords.textContent = text ?? "";
     this.hintText = text;
-    this.hint.hidden = !text || !settings.value.showHints;
+    // What a tool says to do is shown by the video guide now (ui/toolDemo.ts: the same words, acted out). Only a
+    // warning is still said here - "the three points are on one line" - since no picture says that.
+    // (And what is going on for a while - History playing, a video being recorded: that is news, not a guide.)
+    this.hint.hidden = !text || !(this.passing || text.startsWith("⚠"));
     // (Shown or not: the warning line stands over it, or in its place.)
     document.body.classList.toggle("hint-shown", !this.hint.hidden);
     // How tall it is (a long hint wraps to more lines): the sketch tools column keeps clear of it.
@@ -1200,14 +1205,14 @@ export class UI {
   onPanel: (() => void) | null = null;
 
   /** What the tool's window holds now: its parts in order, Done and Cancel, its own actions. */
-  panelContent(): { title: string; items: PanelItem[]; actions: ToolItem[]; done?: () => void; cancel?: () => void } | null {
+  panelContent(): { title: string; beta?: boolean; items: PanelItem[]; actions: ToolItem[]; done?: () => void; cancel?: () => void } | null {
     const spec = this.panelSpec;
     if (!spec) return null;
     const items: PanelItem[] = [
       ...(spec.fields ?? []).map((f): PanelItem => ({ type: "number", label: f.label, value: f.value, kind: f.kind ?? (f.integer ? "int" : f.unit ? "length" : "number"), min: f.min, onInput: f.onInput })),
       ...(spec.items ?? []),
     ];
-    return { title: spec.title, items, actions: spec.actions ?? [], done: spec.onDone, cancel: spec.onCancel };
+    return { title: spec.title, beta: spec.beta, items, actions: spec.actions ?? [], done: spec.onDone, cancel: spec.onCancel };
   }
 
   /**
@@ -2230,7 +2235,7 @@ function renderTools(host: HTMLElement, all: ToolItem[], onFlyout: (item: ToolIt
 }
 
 /** The small BETA tag on a tool still being tried out. */
-function betaTag(): HTMLElement {
+export function betaTag(): HTMLElement {
   const t = el("span", "beta-tag", "BETA");
   t.title = "New and still being tried out: it may change, or not work on every shape";
   return t;

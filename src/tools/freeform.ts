@@ -2465,13 +2465,8 @@ export class FreeformTool implements Tool {
       this.typing.box(this.boxP, this.boxText, this.targetFor(dr, true));
     } else this.typing.hideBox();
     this.gimbal?.setHot(null);
-    if (this.placing && moved) {
-      // In place: on to editing points, edges and faces.
-      this.placing = false;
-      this.picks = [];
-      this.selectionChanged();
-      return;
-    }
+    // (Let go while putting the new shape in place: the arrows stay, to move it again. A tap on the shape is what
+    // goes on to its points, edges and faces - the arrows went at the first move, and it could not be moved twice.)
     this.placeGimbal();
     // (The line drawn again for where the drag left the points.)
     if (moved) this.panel();
@@ -2953,7 +2948,10 @@ export class FreeformTool implements Tool {
     const kept = this.follows.filter((x) => x.fo.key === key);
     const follow = kept.length || this.existing?.follow?.length ? kept.map((x) => x.fo) : undefined;
     const followExprs = follow ? Object.fromEntries(kept.map((x, k) => [`follow.${k}.distance`, x.expr])) : undefined;
-    const extra = { surface: this.surfaceSheet || undefined, thickness: open && this.thickness > 0 ? this.thickness : undefined, thickSide: open && this.thickness > 0 ? this.thickSide : undefined, thickRound: open && this.thickness > 0 ? this.thickRound : undefined, symmetry, symmetryMore, follow };
+    const state = { surface: this.surfaceSheet || undefined, thickness: open && this.thickness > 0 ? this.thickness : undefined, thickSide: open && this.thickness > 0 ? this.thickSide : undefined, thickRound: open && this.thickness > 0 ? this.thickRound : undefined, symmetry, symmetryMore, follow };
+    // (An edit names what it turns off - see FreeformEditFeature.patch.unset.)
+    const unset = this.existing ? Object.entries(state).filter(([k, v]) => v === undefined && k !== "follow").map(([k]) => k) : [];
+    const extra = { ...state, ...(unset.length ? { unset } : {}) };
     let id: string;
     if (this.existing) {
       id = this.existing.id;
@@ -3009,6 +3007,7 @@ export class FreeformTool implements Tool {
     }
     if (!doomed.size) return;
     if (doomed.size >= this.cage.faces.length) return this.app.ui.toast("At least one face has to stay");
+    this.remember();
     this.note(doomed.size > 1 ? `Delete ${doomed.size} faces` : "Delete face");
     this.cage = deleteFaces(this.cage, [...doomed]);
     this.picks = [];

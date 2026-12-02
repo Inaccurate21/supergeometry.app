@@ -80,40 +80,37 @@ export interface QuickPlace {
  * round face's Thread, a face's, an edge's, a body's or a point's Move, a flat face's Extrude right after it, then
  * rounding and bevelling. Color and Fade always last, after the tools named here and those not (see `LAST`).
  */
-const MORE_ORDER: string[][] = [
-  ["editSketch", "editSketch1", "editSketch2", "editSketch3"],
-  ["thread"],
-  ["move", "moveVertex"],
-  ["extrude"],
-  ["moveBody"],
-  ["fillet"],
-  ["chamfer"],
-  ["offsetFace", "offsetEdge", "offsetFromEdge", "offset"],
-  ["plane", "planePerp", "planeEdge"],
-  ["split"],
-  ["shell"],
-  ["scale"],
-  ["loft"],
-  ["revolve"],
-  ["sweep"],
-  ["faceFreeform", "editFreeform", "freeform"],
-  ["pattern"],
-  ["mirror"],
-  ["rotate"],
-  ["translate"],
-  ["replace"],
-  ["projs", "proje"],
-  ["hole"],
-  ["lip"],
-  ["boss"],
-  ["snap"],
-  ["axis"],
-  ["connect"],
+const MORE_GROUPS: string[][][] = [
+  // What changes the thing picked itself: where it is, its shape, its size.
+  [["editSketch"], ["editSketch1"], ["editSketch2"], ["editSketch3"], ["thread"], ["move", "moveVertex"], ["extrude"], ["moveBody"], ["fillet"], ["chamfer"], ["offsetFace", "offsetEdge", "offsetFromEdge", "offset"], ["scale"]],
+  // What is cut from the body or built on it.
+  [["split"], ["shell"], ["thick"], ["replace"]],
+  // What is made from the pick: a plane first (a face picked, it is the one wanted most), a body or a surface
+  // (Freeform and Connect together), an axis, lines.
+  [["plane", "planePerp", "planeEdge"], ["loft"], ["revolve"], ["sweep"], ["faceFreeform", "editFreeform", "freeform"], ["connect"], ["axis"], ["projs", "proje"]],
+  // A part's own features, a row of their own: second to last.
+  [["hole"], ["lip"], ["boss"], ["snap"]],
+  // Copies of it, and where it stands (and whatever is not named here).
+  [["pattern"], ["mirror"], ["rotate"], ["translate"], ["scaleEdge"]],
 ];
+const MORE_ORDER: string[][] = MORE_GROUPS.flat();
 const MORE_PLACE = new Map(MORE_ORDER.flatMap((ids, i) => ids.map((id) => [id, i] as const)));
+/** Which group a place in the order is in (the groups stand apart under More, a grey line between them). */
+const GROUP_OF_PLACE: number[] = MORE_GROUPS.flatMap((g, gi) => g.map(() => gi));
 /** The very last under More, in this order: how a body looks, after all that changes it. (Named in the order above,
  * a tool it did not name came after them.) */
 const LAST = ["color", "opacity"];
+
+/** A tool's place under More: by the order above; one it does not name, after them all; Color and Fade last. */
+function placeUnderMore(it: ToolItem): number {
+  if (LAST.includes(it.id)) return MORE_ORDER.length + 1 + LAST.indexOf(it.id);
+  return MORE_PLACE.get(it.id === "patl" || it.id === "patc" ? "pattern" : it.id) ?? MORE_ORDER.length;
+}
+/** ... and its group: those of the order, the last of them for a tool not named, and one more for Color and Fade. */
+function groupUnderMore(it: ToolItem): number {
+  const place = placeUnderMore(it);
+  return place > MORE_ORDER.length ? MORE_GROUPS.length : (GROUP_OF_PLACE[place] ?? MORE_GROUPS.length - 1);
+}
 
 /**
  * How often each tool has been started from these buttons, kept on this device only: the ones used most are
@@ -200,6 +197,9 @@ export class QuickActions {
     // On the model: Delete beside them, and a last button that opens every other tool the pick has. The few most likely
     // stay the row; the rest come up under it only when asked for, so nothing is crowded.
     const usable = (it: ToolItem | undefined): it is ToolItem => !!it && !it.disabled && !!it.run;
+    // An edge: Move/Rotate Edge in the row, first - then More, then Delete. (A curved edge, or several picked: it
+    // cannot be moved so, and the row is More and Delete.) Scale Edge is under More, in its last row.
+    // (This app's row keeps the edge's likeliest tools - Fillet, Chamfer, Move - already.)
     const del = [byId.get("delete"), byId.get("deleteBody")].find(usable);
     const row = del && !picked.includes(del) ? [...picked, del] : picked;
     const rest: ToolItem[] = [];
@@ -221,11 +221,13 @@ export class QuickActions {
     // The two patterns are one button, Pattern: its two kinds open in the card (one place in the list, not two).
     const pats = rest.filter((r) => r.id === "patl" || r.id === "patc");
     if (pats.length === 2) {
-      rest.splice(rest.indexOf(pats[0]), 1, { id: "pattern", label: "Pattern", icon: pats[0].icon, children: pats });
+      // (Its two kinds by their own names - both were "Pattern" once the button's name was shortened.)
+      const named = pats.map((p) => ({ ...p, label: p.id === "patl" ? "Linear" : "Circular" }));
+      rest.splice(rest.indexOf(pats[0]), 1, { id: "pattern", label: "Pattern", icon: pats[0].icon, children: named });
       rest.splice(rest.indexOf(pats[1]), 1);
     }
     // Each in its place (a sort that keeps the order of those it has no place for).
-    const rankOf = (it: ToolItem) => (LAST.includes(it.id) ? MORE_ORDER.length + 1 + LAST.indexOf(it.id) : (MORE_PLACE.get(it.id === "patl" || it.id === "patc" ? "pattern" : it.id) ?? MORE_ORDER.length));
+    const rankOf = placeUnderMore;
     const sorted = rest.map((it, i) => ({ it, i })).sort((a, b) => rankOf(a.it) - rankOf(b.it) || a.i - b.i).map((x) => x.it);
     rest.splice(0, rest.length, ...sorted);
     // (Just one more: it is a button of the row, before Delete - a More that opens a single button is a tap wasted. Not
@@ -263,6 +265,8 @@ export class QuickActions {
       b.className = `quick-action${it.active ? " on" : ""}${it.id === "delete" || it.id === "deleteBody" ? " danger" : ""}`;
       b.title = it.shortcut ? `${it.label} (${it.shortcut})` : it.label;
       b.setAttribute("aria-label", it.label);
+      // (Which tool it is, for the picture of what it does: ui/toolDemo.ts.)
+      b.dataset.tool = it.id;
       const icon = icons[it.icon as keyof typeof icons];
       const glyph = document.createElement("i");
       glyph.className = "quick-glyph";
@@ -295,7 +299,8 @@ export class QuickActions {
     let chosen: string | null = null;
     const close = () => {
       chosen = null;
-      if (rest.length) grid.replaceChildren(...rest.map(restButton));
+      // (Back from a tool's kinds: the tools again as More shows them - in their groups.)
+      if (rest.length) grid.replaceChildren(...grouped());
       else grid.hidden = true;
       fitNames(grid);
       this.layout();
@@ -327,6 +332,23 @@ export class QuickActions {
       fitNames(grid);
       this.layout();
     };
+    // The tools under More, group by group: a grey line across between one group and the next, each group starting
+    // a row of its own.
+    const grouped = (): HTMLElement[] => {
+      const out: HTMLElement[] = [];
+      let last = -1;
+      for (const it of rest) {
+        const g = groupUnderMore(it);
+        if (last >= 0 && g !== last) {
+          const line = document.createElement("div");
+          line.className = "quick-sep";
+          out.push(line);
+        }
+        last = g;
+        out.push(restButton(it));
+      }
+      return out;
+    };
     const grid = document.createElement("div");
     grid.className = "quick-rest";
     grid.hidden = true;
@@ -341,13 +363,13 @@ export class QuickActions {
       more.title = "Every other tool for this";
       more.setAttribute("aria-label", "More tools for this");
       more.innerHTML = `${icons.more ?? ""}<span>More</span>`;
-      for (const it of rest) grid.append(restButton(it));
+      grid.append(...grouped());
       more.addEventListener("click", (e) => {
         e.stopPropagation();
         // (Opened again after a list of choices was up in it - Color's: the tools again, as More says.)
         if (grid.hidden && chosen) {
           chosen = null;
-          grid.replaceChildren(...rest.map(restButton));
+          grid.replaceChildren(...grouped());
         }
         grid.hidden = !grid.hidden;
         more.classList.toggle("on", !grid.hidden);

@@ -7998,11 +7998,10 @@ html[data-screen="phone"] body.sentence-ui #toast {
   overflow-y: auto;
   touch-action: pan-y;
 }
-/* A computer's screen: all of them in view at once - four across as everywhere, as tall as it takes (it ran to a scroll). */
-@media (pointer: fine) and (min-width: 900px) and (min-height: 640px) {
-  .quick-rest {
-    max-height: calc(100vh - 150px);
-  }
+/* Any screen bigger than a phone's - a tablet's too, worked by finger: all of them in view at once, as tall as it
+   takes (it was a short card to scroll, on a tablet with room for the whole of it). */
+html:not([data-screen="phone"]) .quick-rest {
+  max-height: calc(100vh - 150px);
 }
 /* A tool used a lot (quickActions.ts counts): its rim and ground a little towards blue, the most used the most. */
 .quick-rest .quick-action.used {
@@ -8016,6 +8015,121 @@ html[data-screen="phone"] body.sentence-ui #toast {
 }
 .quick-rest[hidden] {
   display: none;
+}
+/* What a tool does, shown while the pointer rests on it (ui/toolDemo.ts): a small dark card, the picture and the
+   tool's name under it. Never in the pointer's way. */
+.tool-demo {
+  position: fixed;
+  z-index: 1200;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 6px 7px;
+  border-radius: 14px;
+  background: rgba(24, 26, 30, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+  color: #e9ebef;
+  font: 600 12px system-ui, sans-serif;
+}
+/* (Whatever its layout: a phone's strip is a grid, set further down - and that rule, as strong as this one and
+   later, kept the strip on screen after it was put away: the X did nothing, a tool ended and its guide stayed.) */
+.tool-demo[hidden] {
+  display: none !important;
+}
+.tool-demo canvas {
+  display: block;
+  border-radius: 9px;
+  background: #1c1e23;
+}
+/* The guide's words for the step being shown: two lines' room, so the window does not jump as they change. */
+.tool-demo-step {
+  margin: 1px 0 0;
+  width: 208px;
+  min-height: 2.5em;
+  font: 500 11px/1.25 system-ui, sans-serif;
+  color: #b9bfca;
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* The X of a tool's guide: switches the video guide off. (Not on the picture a pointer over a button brings up.) */
+.tool-demo-x {
+  display: none;
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(24, 26, 30, 0.82);
+  color: #b9bfca;
+  font: 500 17px/1 system-ui, sans-serif;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.tool-demo-x:hover {
+  color: #fff;
+}
+.tool-demo.guided .tool-demo-x {
+  display: block;
+}
+/* A phone's guide: the picture small at the left, the tool's name and the words beside it - a low strip. */
+.tool-demo.side {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto 1fr;
+  column-gap: 9px;
+  row-gap: 2px;
+  align-items: start;
+  padding: 5px 9px 5px 5px;
+  border-radius: 12px;
+}
+.tool-demo.side canvas {
+  grid-row: 1 / span 2;
+  border-radius: 8px;
+}
+.tool-demo.side > span {
+  margin-top: 4px;
+  padding-right: 18px;
+}
+/* (Little room beside Undo and Redo - a list is open, the buttons at the right edge are level with it: the words
+   under the picture.) */
+.tool-demo.side.tight {
+  display: flex;
+  padding: 5px 6px 6px;
+}
+.tool-demo.side.tight > span {
+  display: none;
+}
+.tool-demo.side.tight .tool-demo-step {
+  height: calc(3 * 1.28em);
+  text-align: center;
+}
+.tool-demo.side .tool-demo-step {
+  width: auto;
+  min-height: 0;
+  margin: 0;
+  text-align: left;
+  font-size: 11px;
+  line-height: 1.28;
+  /* (Four lines' room, always: longer words are shown a page at a time, and the strip keeps its height.) */
+  height: calc(4 * 1.28em);
+  overflow: hidden;
+  text-wrap: wrap;
+}
+
+/* Between two groups of tools under More: a grey line right across, the next group on a row of its own. */
+.quick-sep {
+  grid-column: 1 / -1;
+  height: 1px;
+  margin: 1px 4px;
+  background: rgba(255, 255, 255, 0.16);
 }
 .quick-rest .quick-action {
   border-color: rgba(255, 255, 255, 0.18);
