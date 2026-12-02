@@ -2,7 +2,8 @@
 
 import { newId, parseProject } from "../doc/store";
 import { insertProjectInto, type Inserted } from "../doc/insertProject";
-import type { ImageFeature, PlaneDef, ProjectDoc, SketchEntity, SketchFeature } from "../doc/types";
+import type { Feature, ImageFeature, PlaneDef, ProjectDoc, SketchEntity, SketchFeature } from "../doc/types";
+import { emptyDoc } from "../doc/types";
 import { GROUND } from "../geom";
 import { uid } from "../sketch/edit";
 import type { AppContext } from "../tools/tool";
@@ -103,8 +104,8 @@ export function sayRounds(app: AppContext, id: string, name: string, before = -1
   setTimeout(look, 400);
 }
 
-export async function insertFile(app: AppContext): Promise<void> {
-  const file = await pickFile(".step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.ifc,.dxf,.svg,.dwg,.super,.tessel");
+export async function insertFile(app: AppContext, chosen?: File): Promise<void> {
+  const file = chosen ?? await pickFile(".step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.ifc,.dxf,.svg,.dwg,.super,.tessel");
   if (!file) return;
   const ext = file.name.split(".").pop()!.toLowerCase();
   try {
@@ -222,7 +223,7 @@ export async function insertFile(app: AppContext): Promise<void> {
  * Another project's steps, after this one's (under new ids): one group in History and one folder in Items, both
  * named after the file - see doc/insertProject.ts.
  */
-function insertProject(app: AppContext, theirs: ProjectDoc, name: string): void {
+export function insertProject(app: AppContext, theirs: ProjectDoc, name: string): void {
   if (!theirs.features.length) return app.ui.toast(`${name} has no steps to insert`);
   let done: Inserted | null = null;
   app.store.commit((d) => (done = insertProjectInto(d, theirs, name, newId)));
@@ -571,4 +572,36 @@ function toBase64(bytes: Uint8Array): string {
   let s = "";
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(s);
+}
+
+
+/**
+ * A model brought into the project list (File → Open → Import model) as a project of its own, the one open left as
+ * it is: the file read into a new, empty document (as Insert file reads it into this one). Null: nothing came in.
+ * After the Inpw Pro fork's (1npw/supergeometry.app) import into the project library.
+ */
+export async function importAsProject(app: AppContext): Promise<ProjectDoc | null> {
+  const file = await pickFile(".step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.ifc,.dxf,.svg,.super,.tessel");
+  if (!file) return null;
+  const name = file.name.replace(/\.[^.]+$/, "");
+  const ext = file.name.split(".").pop()?.toLowerCase();
+  if (ext === "super" || ext === "tessel") return { ...parseProject(await file.text()), name };
+  const doc = emptyDoc();
+  doc.name = name;
+  // (A store of its own, the open project's untouched: what Insert file needs of one.)
+  const store = {
+    doc,
+    get features() {
+      return doc.features;
+    },
+    newIdentity: (type: Feature["type"], label?: string) => ({ id: newId(type), name: label || name }),
+    add: (f: Feature) => void doc.features.push(f),
+    commit: (fn: (d: ProjectDoc) => void) => fn(doc),
+  };
+  let failed = false;
+  // (The app's own UI, its toasts of what was inserted into the open project left out - errors still said.)
+  const ui = Object.create(app.ui) as AppContext["ui"];
+  ui.toast = ((t: string, kind?: "error") => ((failed ||= kind === "error"), kind === "error" ? app.ui.toast(t, kind) : undefined)) as AppContext["ui"]["toast"];
+  await insertFile({ store, ui } as unknown as AppContext, file);
+  return !failed && doc.features.length ? doc : null;
 }

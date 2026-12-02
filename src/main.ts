@@ -8,6 +8,8 @@ import "./android";
 import "./penButton";
 import "./style.css";
 import { App } from "./app";
+import { showSplash } from "./ui/splash";
+showSplash();
 import { outerScrollbars } from "./ui/scrollbars";
 import { setupTooltips } from "./ui/tooltips";
 import { installDebug } from "./debug";

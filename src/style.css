@@ -9596,3 +9596,75 @@ html.android-app body.items-open #topbar {
   color: var(--text);
   font-size: 24px;
 }
+
+/* The start: the app's name and a turning cube, fading into the app. */
+#sg-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 20000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 26px;
+  background: radial-gradient(circle at 50% 40%, #20242c, #0d0f12 70%);
+  transition: opacity 0.42s ease;
+}
+#sg-splash.out {
+  opacity: 0;
+  pointer-events: none;
+}
+.sg-splash-cube {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  transform-style: preserve-3d;
+  animation: sg-spin 2.4s cubic-bezier(0.6, 0.05, 0.3, 0.95) infinite;
+}
+.sg-splash-cube i {
+  position: absolute;
+  inset: 0;
+  border: 2px solid #4d94ff;
+  background: rgba(77, 148, 255, 0.12);
+  box-shadow: 0 0 18px rgba(77, 148, 255, 0.35) inset;
+}
+.sg-splash-cube i:nth-child(1) { transform: translateZ(32px); }
+.sg-splash-cube i:nth-child(2) { transform: rotateY(180deg) translateZ(32px); }
+.sg-splash-cube i:nth-child(3) { transform: rotateY(90deg) translateZ(32px); }
+.sg-splash-cube i:nth-child(4) { transform: rotateY(-90deg) translateZ(32px); }
+.sg-splash-cube i:nth-child(5) { transform: rotateX(90deg) translateZ(32px); border-color: #f2cc5c; }
+.sg-splash-cube i:nth-child(6) { transform: rotateX(-90deg) translateZ(32px); }
+@keyframes sg-spin {
+  from { transform: rotateX(-24deg) rotateY(0deg); }
+  to { transform: rotateX(-24deg) rotateY(360deg); }
+}
+.sg-splash-name {
+  font: 600 30px system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: #e9edf3;
+  letter-spacing: 0.2px;
+  animation: sg-rise 0.7s ease-out both 0.15s;
+}
+.sg-splash-name span {
+  color: #4d94ff;
+}
+@keyframes sg-rise {
+  from { opacity: 0; transform: translateY(10px); }
+}
+.sg-splash-bar {
+  width: 160px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.sg-splash-bar b {
+  display: block;
+  width: 40%;
+  height: 100%;
+  background: #4d94ff;
+  animation: sg-load 1.1s ease-in-out infinite;
+}
+@keyframes sg-load {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}

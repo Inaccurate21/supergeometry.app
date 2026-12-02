@@ -14,6 +14,10 @@ export interface LibraryActions {
   tutorial?(): void;
   newProject(): void;
   openFile(): void;
+  /** A model file brought into this list as a project of its own (the open one left as it is). */
+  importModel?(): void;
+  /** A kept project put into the open one (Insert › Project, from the list). */
+  insertKept?(id: string): void;
   download(id: string): void;
   /** Resolves with the new name (null: kept as it was). */
   rename(id: string, name: string): Promise<string | null>;
@@ -146,7 +150,16 @@ export function showLibrary(entries: LibraryEntry[], currentId: string | null, a
     if (!entries.length) newBtn.className = "text-btn";
     head.append(tutBtn);
   }
-  head.append(newBtn, fileBtn, closeBtn);
+  head.append(newBtn, fileBtn);
+  // Import model: a STEP, STL… file kept here as a project of its own - the one open stays as it is.
+  if (act.importModel) {
+    const imp = el("button", "text-btn", "Import model");
+    imp.type = "button";
+    imp.title = "Bring a model file into this list as a project of its own, without leaving the one open";
+    imp.addEventListener("click", () => (close(), act.importModel!()));
+    head.append(imp);
+  }
+  head.append(closeBtn);
   box.append(head);
   if (opts.welcome) {
     box.append(
@@ -202,8 +215,27 @@ export function showLibrary(entries: LibraryEntry[], currentId: string | null, a
     } else pic.innerHTML = icons.body;
     if (isOpen) pic.append(el("span", "library-badge", "Open now"));
     pic.addEventListener("click", () => {
-      close();
-      if (!isOpen) act.open(e.id);
+      if (isOpen || !act.insertKept) {
+        close();
+        if (!isOpen) act.open(e.id);
+        return;
+      }
+      // Another project: opened, or put into the open one (as the Inpw Pro fork's project manager asks).
+      const over = el("div", "dialog-back");
+      const box2 = el("div", "dialog");
+      const go = el("button", "text-btn primary", "Open it");
+      const put = el("button", "text-btn", "Insert into the open project");
+      const no = el("button", "text-btn", "Cancel");
+      const done = () => over.remove();
+      go.addEventListener("click", () => (done(), close(), act.open(e.id)));
+      put.addEventListener("click", () => (done(), close(), act.insertKept!(e.id)));
+      no.addEventListener("click", done);
+      over.addEventListener("click", (ev) => ev.target === over && done());
+      const btns = el("div", "panel-buttons");
+      btns.append(no, put, go);
+      box2.append(el("div", "panel-title", e.name), el("div", "dialog-note", "Open this project, or put a copy of it into the one open now (one group in History, one folder in the Browser)?"), btns);
+      over.append(box2);
+      document.body.append(over);
     });
     const info = el("div", "library-info");
     const text = el("div", "library-text");

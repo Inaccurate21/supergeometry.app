@@ -19,7 +19,7 @@ import type { EdgeFeature, EdgeRef, ExtrudeFeature, ExtrudeSource, Feature, Fill
 import { emptyDoc } from "./doc/types";
 import { editedStep, reopenWhyNot, retypeMove } from "./doc/freeformEdits";
 import { DragTyping } from "./tools/dragTyping";
-import { createVariable, insertFile, insertImage, acceptFor, MESH_MAX } from "./io/insert";
+import { createVariable, importAsProject, insertFile, insertProject, insertImage, acceptFor, MESH_MAX } from "./io/insert";
 import { saveFile } from "./io/save";
 import { RefImages } from "./ui/refImages";
 import { WebWindow } from "./ui/webWindow";
@@ -397,7 +397,7 @@ export class App implements AppContext {
       .then(() => this.attachLibrary());
     // Every visit starts at the projects, with a welcome: shown as soon as the
     // projects are read, while the geometry kernel is still loading behind it.
-    void loaded.then(() => this.showProjects(true, true));
+    void loaded.then(() => (this.showProjects(true, true), window.dispatchEvent(new Event("sg-ready"))));
     Promise.all([this.kernel.ready, loaded])
       .then(async () => {
         this.ui.setStatus(null);
@@ -3175,6 +3175,8 @@ export class App implements AppContext {
       ...(someoneNew ? { tutorial: () => (this.tutorialAsked(), this.startTutorial()) } : {}),
       newProject: () => void this.newProject(),
       openFile: () => this.open(),
+      importModel: () => void this.importToLibrary(),
+      insertKept: (id) => void this.insertKeptProject(id),
       download: (id) => void this.downloadKept(id),
       remove: (id) => forgetProject(id),
       rename: async (id, current) => {
@@ -3186,6 +3188,29 @@ export class App implements AppContext {
         return name;
       },
     }, { welcome, fullscreen: this.fullscreen, onClose: welcome ? () => this.offerTutorial() : undefined });
+  }
+
+  /** File → Open → Import model: the file kept in the list as a project of its own; the open one is not touched. */
+  private async importToLibrary(): Promise<void> {
+    try {
+      const doc = await importAsProject(this);
+      if (doc) {
+        await keepProject(newProjectId(), doc.name, JSON.stringify(doc));
+        this.ui.toast(`“${doc.name}” is in your projects now (the open one is as it was)`);
+      }
+    } catch (err) {
+      this.ui.toast(`Could not import: ${(err as Error).message}`, "error");
+    }
+    await this.showProjects();
+  }
+
+  /** A kept project put into the open one: its steps as one group, its bodies in one folder. */
+  private async insertKeptProject(id: string): Promise<void> {
+    if (id === this.projectId) return this.ui.toast("A project can't be put into itself", "error");
+    const text = await projectText(id);
+    if (!text) return this.ui.toast("That project could not be read", "error");
+    const doc = parseProject(text);
+    insertProject(this, doc, doc.name || "Project");
   }
 
   /** The tutorial has been offered on this device (or begun): it isn't offered again. */
