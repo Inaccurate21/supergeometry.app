@@ -201,8 +201,8 @@ Sketches on a face measure X / Y from the model's origin.
 to close, which ends the line), Arc (two ends, then the bend - or by centre; an end placed on a line's end shows, dashed, the bend that runs smoothly on from that line, and the third point snaps to it), Spline (smooth curve through points;
 *Fit* or *Control* points, or *Draw*: press and drag freehand like a pencil - the stroke
 is cleaned up into a few lines, arcs and smooth curves, corners kept, so an extrusion
-gets a handful of faces, not hundreds; end where you began to close it), **3D Sketch** (also offered when a sketch starts,
-beside XY, XZ and YZ: straight lines between points on bodies, like a wireframe. Tap points on a body - a line can go
+gets a handful of faces, not hundreds; end where you began to close it), **3D Sketch** (offered when a sketch starts,
+beside XY, XZ and YZ, and under Draw only in a 3D Sketch - a sketch on a plane leaves it out: straight lines between points on bodies, like a wireframe. Tap points on a body - a line can go
 on to another body. Points snap to corners and to lines already drawn, lit yellow. Tap the first point again (or
 **Close**) to close a shape; a right-click, Esc or a double tap ends the line, and the next tap starts another. 3D Sketch
 stays on until the tick: a right-click or Esc just after a shape closes does not put it down. Closed

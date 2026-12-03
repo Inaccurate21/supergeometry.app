@@ -1413,7 +1413,9 @@ export class SketchTool implements Tool {
       // Lines between points on a body, not on the sketch's plane: straight from each to the next, through space - a
       // wireframe; the body is left as it is. (Points, the shortest way over the faces, and freehand were tried, cutting
       // the faces along the line: put away.) Last of the drawing tools.
-      t("bodyDraw", "3D Sketch", "bodyDraw", undefined, { beta: true }),
+      // (Only in a 3D Sketch - begun with it, or with its lines: back to it after Select. A sketch on a plane is drawn
+      // on the plane, and 3D Sketch is offered when a sketch starts, beside XY, XZ and YZ.)
+      ...(this.kind === "bodyDraw" || this.entities.some((e) => e.kind === "spline" && !!e.on) ? [t("bodyDraw", "3D Sketch", "bodyDraw", undefined, { beta: true })] : []),
       // Modify tools.
       t("fillet", memory.corner === "chamfer" ? "Chamfer" : "Fillet", "sketchFillet", undefined, { sub: memory.corner === "chamfer" ? "Straight" : "Round", children: variant("fillet", "corner", [["round", "Fillet (round)"], ["chamfer", "Chamfer (straight)"]]) }),
       t("mirror", "Mirror", "mirror"),
