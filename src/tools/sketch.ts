@@ -6067,7 +6067,36 @@ export class SketchTool implements Tool {
     // A point (end, centre…) stands for its curve here - small shapes are mostly points when zoomed out.
     if ((hit?.kind !== "curve" && hit?.kind !== "point") || hit.sketch !== this.sketchId) return null;
     const w = this.app.view.rayToPlane(p.x, p.y, this.plane!);
-    return { id: hit.entity, uv: w ? toPlane(this.plane!, w) : [0, 0] };
+    const uv: Vec2 = w ? toPlane(this.plane!, w) : [0, 0];
+    // A rectangle or polygon taken apart a moment ago, still drawn whole (the second tap of a double tap): the side
+    // under the pointer, of the lines it became.
+    const was = this.sidesOf;
+    if (was && was.from === hit.entity && !this.entities.some((e) => e.id === hit.entity)) {
+      const near = nearestLine(this.entities.filter((e) => was.lines.includes(e.id)), uv);
+      if (near) return { id: near, uv };
+    }
+    return { id: hit.entity, uv };
+  }
+
+  /** The rectangle or polygon last taken apart by a tap on its side, and the lines it became. */
+  private sidesOf: { from: string; lines: string[] } | null = null;
+
+  /**
+   * A tap on one side of a rectangle or polygon (Select): the shape becomes its sides, joined at the corners (a
+   * rectangle's kept square - as a corner dragged makes it), and the side tapped is picked alone. (A double tap picks
+   * them all again: the whole outline.) Null: not a side of one.
+   */
+  private pickSide(id: string, uv: Vec2): string | null {
+    const e = this.entities.find((x) => x.id === id);
+    if (!e || (e.kind !== "rect" && e.kind !== "polygon")) return null;
+    const out = explodeJoined(e, this.constraints, uid);
+    if (!out) return null;
+    const side = nearestLine(out.lines, uv);
+    if (!side) return null;
+    this.opLabel = e.kind === "rect" ? "Rectangle to lines" : "Polygon to lines";
+    this.commit(this.entities.flatMap((x) => (x.id === id ? out.lines : [x])), out.constraints);
+    this.sidesOf = { from: id, lines: out.lines.map((l) => l.id) };
+    return side;
   }
 
   /**
@@ -6353,8 +6382,10 @@ export class SketchTool implements Tool {
       else if (this.kind !== "select") this.setKind("select");
       return;
     }
-    if (this.selected.has(c.id)) this.selected.delete(c.id);
-    else (this.selected.add(c.id), this.pickSeq.set(c.id, ++this.seq));
+    // One side of a rectangle or polygon: that side alone (see pickSide).
+    const id = this.kind === "select" && !this.selected.has(c.id) ? (this.pickSide(c.id, c.uv) ?? c.id) : c.id;
+    if (this.selected.has(id)) this.selected.delete(id);
+    else (this.selected.add(id), this.pickSeq.set(id, ++this.seq));
     this.selectionChanged();
   }
 
@@ -7982,4 +8013,19 @@ function dimLabel(e: SketchEntity | null, pts: Vec2[]): string | null {
     default:
       return pts.length ? `${pts.length} points` : null;
   }
+}
+
+/** The line of these nearest the point (its distance to the segment). */
+function nearestLine(es: SketchEntity[], q: Vec2): string | null {
+  let best: string | null = null;
+  let bd = Infinity;
+  for (const e of es) {
+    if (e.kind !== "line") continue;
+    const dx = e.b[0] - e.a[0];
+    const dy = e.b[1] - e.a[1];
+    const t = Math.max(0, Math.min(1, ((q[0] - e.a[0]) * dx + (q[1] - e.a[1]) * dy) / (dx * dx + dy * dy || 1)));
+    const d = Math.hypot(e.a[0] + dx * t - q[0], e.a[1] + dy * t - q[1]);
+    if (d < bd) (bd = d), (best = e.id);
+  }
+  return best;
 }

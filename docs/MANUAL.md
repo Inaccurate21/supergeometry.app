@@ -249,7 +249,10 @@ buttons, Sketch view and the tick. The tick finishes what the tool has set up an
 and Draw, Modify, Transform, Delete and Exit are on the line again.
 
 **Select** (in a sketch): tap curves to select them, double-tap for a whole
-shape. Drag points or curves, or use the gimbal. Tap an arc or circle to type
+shape - every line joined to it round the outline. A tap on one side of a Rectangle or a Polygon
+picks that side alone: the shape becomes its lines, joined at the corners (a rectangle's kept
+square, as when a corner is dragged; a polygon's corners then move freely), and a double tap
+picks the whole outline again. Drag points or curves, or use the gimbal. Tap an arc or circle to type
 its radius. The panel's **Select last** picks what your last step made.
 
 In a sketch on a face, tap a closed shape (a rectangle, circle, polygon,
