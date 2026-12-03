@@ -567,11 +567,16 @@ function describe(view: Viewport, s: Sel, deltas: boolean): Described | null {
       if (!e) return null;
       const pts = edgePoints(b, s.edge);
       const rows: Row[] = [{ name: `Length · ${niceType(e.type)}`, value: fmtLen(e.length), at: e.mid, ...(e.type === "LINE" ? { a: e.start, b: e.end } : {}) }];
+      let anchor = e.mid;
       if (e.type === "CIRCLE" && pts.length >= 3) {
-        const r = circumradius(pts[0], pts[Math.floor(pts.length / 3)], pts[Math.floor((2 * pts.length) / 3)]);
+        const three: [Vec3, Vec3, Vec3] = [pts[0], pts[Math.floor(pts.length / 3)], pts[Math.floor((2 * pts.length) / 3)]];
+        const r = circumradius(...three);
         if (r) rows.push({ name: "Diameter", value: fmtLen(2 * r), at: e.mid }, { name: "Radius", value: fmtLen(r), at: e.mid });
+        // (A whole circle is measured from its centre - two pins' top circles 30 apart are 30 apart, not rim to rim.)
+        const c = circumcentre(...three);
+        if (c && dist(e.start, e.end) < 1e-6 * (1 + e.length)) anchor = c;
       }
-      return { rows, anchor: e.mid, points: pts, pieces: inTwos(pts), dir: e.type === "LINE" ? e.dir : undefined };
+      return { rows, anchor, points: pts, pieces: inTwos(pts), dir: e.type === "LINE" ? e.dir : undefined };
     }
     const pts: Vec3[] = [];
     for (let i = 0; i < b.positions.length; i += 3) pts.push([b.positions[i], b.positions[i + 1], b.positions[i + 2]]);
@@ -802,6 +807,16 @@ function closestPair(a: Vec3[], b: Vec3[]): { d: number; p: Vec3; q: Vec3 } {
     }
   }
   return best;
+}
+
+function circumcentre(a: Vec3, b: Vec3, c: Vec3): Vec3 | null {
+  const [ab, ac] = [sub(b, a), sub(c, a)];
+  const n = cross(ab, ac);
+  const n2 = dot(n, n);
+  if (n2 < 1e-18) return null;
+  const [u, v] = [cross(n, ab), cross(ac, n)];
+  const [k1, k2] = [dot(ac, ac) / (2 * n2), dot(ab, ab) / (2 * n2)];
+  return [0, 1, 2].map((i) => a[i] + u[i] * k1 + v[i] * k2) as Vec3;
 }
 
 function circumradius(a: Vec3, b: Vec3, c: Vec3): number | null {

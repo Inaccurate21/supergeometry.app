@@ -1,7 +1,7 @@
 // Run: npx tsx tests/measure.test.ts
 // Measure on real meshes: the nearest distance between two faces or two edges was only from corner to corner of
 // their meshes (a plate's top and a cube's bottom 5 apart, over it: 63.8); an edge with a face gave the angle to the
-// face's normal (an upright edge on a top face: 0 degrees).
+// face's normal (an upright edge on a top face: 0 degrees); two circle edges' "centers" were points on their rims.
 import { check, done, block, cylinder } from "./kit";
 import { regenerate } from "../src/kernel/engine";
 
@@ -40,7 +40,10 @@ const near = (a: number, b: number, tol = 1e-3) => Math.abs(a - b) < tol;
 {
   // Two pins, r 5 and r 3, their axes 30 apart.
   const { by, view } = await viewOf([...cylinder("p1", 5, 10, 0, 0), ...cylinder("p2", 3, 10, 30, 0)]);
+  const ring = (id: string) => by.get(id).edges.findIndex((e: any) => e.type === "CIRCLE" && Math.abs(e.mid[2] - 10) < 1e-6);
   const side = (id: string) => by.get(id).faces.findIndex((f: any) => !f.plane);
+  const rows = measureRows(view, [{ kind: "edge", body: "p1", edge: ring("p1") } as any, { kind: "edge", body: "p2", edge: ring("p2") } as any], false);
+  check("two pins' top circles: their centres 30 apart", near(value(rows, /^Distance \(centers\)/), 30), rows.map((r) => `${r.name} ${r.value}`));
   const rows2 = measureRows(view, [{ kind: "face", body: "p1", face: side("p1") } as any, { kind: "face", body: "p2", face: side("p2") } as any], false);
   check("two pins' sides: 22 apart at their nearest (to the mesh's fineness)", near(value(rows2, /^Minimum distance/), 22, 0.1), rows2.map((r) => `${r.name} ${r.value}`));
 }
