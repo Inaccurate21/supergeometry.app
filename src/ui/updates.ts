@@ -19,6 +19,7 @@ export const UPDATES: Update[] = [
   {
     date: "2026-12-03",
     fixed: [
+      "In a sketch, a closed shape lights up when the pointer (a mouse, or a pen held over the screen) is inside it: that is the shape a tap picks, with its arrow to pull it up.",
       "More > Update lists everything that has come since the version you have, however many versions behind it is (further back than eight days of updates, the older ones were left out), and says which version you have.",
       "A corner picked has 3D Sketch between Move and Delete: the line starts at that corner. With three or more corners picked that lie on one plane, 3D Sketch draws the closed outline through them at once.",
       "With Offline mode on, More lights up as soon as a new version is out (it waited for the new version to be downloaded first, and often stayed dark until More was opened).",

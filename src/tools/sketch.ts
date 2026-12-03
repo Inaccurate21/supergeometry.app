@@ -2450,7 +2450,11 @@ export class SketchTool implements Tool {
       const hit = this.app.view.pick(p.x, p.y, { curves: this.sketchId ?? true, profiles: false, bodies: false, planes: false, axes: false, images: false, edgeTolPx: p.tol });
       if (hit?.kind === "point" && hit.sketch === this.sketchId) this.app.setHover({ kind: "point", sketch: hit.sketch, entity: hit.entity, p: hit.p });
       else if (hit?.kind === "curve" && hit.sketch === this.sketchId) this.app.setHover({ kind: "curve", sketch: hit.sketch, entity: hit.entity });
-      else this.app.setHover(null);
+      else {
+        // Inside a closed shape: the shape lights up - a tap picks it (tapRegion), with its arrow.
+        const shape = this.sketchId ? this.app.view.pick(p.x, p.y, { curves: false, profiles: true, bodies: false, planes: false, axes: false, images: false, edges: false, vertices: false, edgeTolPx: 0 }) : null;
+        this.app.setHover(shape?.kind === "profile" && shape.sketch === this.sketchId ? hitToSel(shape) : null);
+      }
       return;
     }
     if (["trim", "delete", "extend", "offset", "split", "fillet", "align"].includes(this.kind) || this.isSelectionTool()) {
