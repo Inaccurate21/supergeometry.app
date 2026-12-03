@@ -303,7 +303,17 @@ export class DocStore {
     return this.redoStack.length > 0;
   }
 
+  /** A live edit under way when undo or redo comes: dropped, the document as it was before it (its start must not
+   * stay the state before the undo - its commit would put the undone step back). */
+  private dropLive(): void {
+    if (this.transientBase === null) return;
+    this.doc = unpack(this.transientBase);
+    this.transientBase = null;
+  }
+
   undo(): void {
+    if (!this.undoStack.length) return;
+    this.dropLive();
     const prev = this.undoStack.pop();
     if (!prev) return;
     this.untouched = false;
@@ -316,6 +326,8 @@ export class DocStore {
   }
 
   redo(): void {
+    if (!this.redoStack.length) return;
+    this.dropLive();
     const next = this.redoStack.pop();
     if (!next) return;
     this.untouched = false;

@@ -5,6 +5,8 @@
 //   the new one.
 // - The warnings line (store.problems) stayed as it was on undo and redo: a warning whose cause was undone stayed, a
 //   state with one came back without it.
+// - Undo while a live edit was under way (a colour being picked): the edit's start was the state before the undo, so
+//   its commit put the undone step back.
 import { check, done } from "./kit";
 import type { Feature } from "../src/doc/types";
 
@@ -88,5 +90,17 @@ const { DocStore } = await import("../src/doc/store.ts?page=3");
   const undone = s.problems.length;
   s.redo();
   check("the warnings follow undo and redo: gone with their cause undone, back with it redone", broken > 0 && undone === 0 && s.problems.length === broken, { broken, undone, redone: s.problems });
+}
+{
+  const s = new DocStore();
+  s.add(ext("e1", 10));
+  s.update("e1", { distance: 20 } as Partial<Feature>);
+  s.commit((d) => (d.colors = { e1: "#ff0000" }));
+  s.transient((d) => (d.colors = { e1: "#00ff00" }));
+  s.undo();
+  s.commit((d) => (d.colors = { e1: "#0000ff" }));
+  s.undo();
+  const after = { colors: s.doc.colors, distance: (s.doc.features[0] as { distance: number }).distance };
+  check("undo during a live edit, then the edit done: undoing it goes back to the undone state, not the step undone", !after.colors?.e1 && after.distance === 20, after);
 }
 done();
