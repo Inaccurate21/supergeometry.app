@@ -152,6 +152,9 @@ export function existingConstraints(type: ConstraintType | "hv", constraints: Sk
     const cp = c.pts ?? [];
     if (!cv.length && !cp.length) return false;
     if (type === "fix") return cp.every(ptIn);
+    // A distance is the selection's when it is between just what is picked: two lines picked are not the two ends
+    // of theirs a distance was put between (it showed for the gap, and setting the gap deleted it).
+    if (type === "distance") return cv.length === ids.size && cp.length === pts.length && cv.every((id) => ids.has(id)) && cp.every((p) => ptKeys.has(`${p.e}:${p.p}`));
     // Every curve and point it involves is in the selection.
     return cv.every((id) => ids.has(id)) && cp.every(ptIn) && (cv.length + cp.length > 1 || ids.size + pts.length === 1);
   });

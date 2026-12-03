@@ -37,4 +37,15 @@ const len = (e?: SketchEntity) => (e?.kind === "line" ? Math.hypot(e.b[0] - e.a[
   const un = S.existingConstraints("fix", lock, [], [E]);
   check("unlocked: all its lock goes", un.length === lock.length, { un: un.length, lock: lock.length });
 }
+{
+  // Two parallel lines 5 apart picked, with a distance already between an end of each: Distance is the gap's, and
+  // the one between the ends is not theirs (it showed 11.18 for the gap, and setting the gap deleted it).
+  const A = L("A", [0, 0], [10, 0]);
+  const B = L("B", [0, 5], [10, 5]);
+  const ends: SketchConstraint = { id: "pp", type: "distance", pts: [{ e: "A", p: "a" }, { e: "B", p: "b" }], value: Math.hypot(10, 5) };
+  const gap: SketchConstraint = { id: "ll", type: "distance", pts: [], curves: ["A", "B"], value: 5 };
+  check("two lines picked: the distance between their ends is not theirs", !S.existingConstraints("distance", [ends], [], [A, B]).length);
+  check("...the gap between them is", S.existingConstraints("distance", [ends, gap], [], [A, B]).map((c) => c.id).join() === "ll");
+  check("the two ends picked: the distance between them is theirs", S.existingConstraints("distance", [ends, gap], ends.pts!, []).map((c) => c.id).join() === "pp");
+}
 done();
