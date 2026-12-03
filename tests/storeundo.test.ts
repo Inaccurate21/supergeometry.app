@@ -3,6 +3,8 @@
 // - After a reload, a new import's data took the number of an older one still in the history (numbers were how many
 //   there were, and the history brought back only the ones it still used): the older import in the project became
 //   the new one.
+// - The warnings line (store.problems) stayed as it was on undo and redo: a warning whose cause was undone stayed, a
+//   state with one came back without it.
 import { check, done } from "./kit";
 import type { Feature } from "../src/doc/types";
 
@@ -74,5 +76,17 @@ const imports = (s: { doc: { features: Feature[] } }) => s.doc.features.filter((
   s.undo();
   s.undo();
   check("after a reload, a new import leaves the older one as it was (in the project and in its undo steps)", now === "B=b,C=c" && imports(s) === "B=b", { now, undone: imports(s) });
+}
+const { DocStore } = await import("../src/doc/store.ts?page=3");
+{
+  const s = new DocStore();
+  s.commit((d) => (d.variables = [{ name: "w", expr: "10" }]));
+  s.add(ext("e1", 0, "w*2"));
+  s.commit((d) => (d.variables = [{ name: "w", expr: "w2" }]));
+  const broken = s.problems.length;
+  s.undo();
+  const undone = s.problems.length;
+  s.redo();
+  check("the warnings follow undo and redo: gone with their cause undone, back with it redone", broken > 0 && undone === 0 && s.problems.length === broken, { broken, undone, redone: s.problems });
 }
 done();

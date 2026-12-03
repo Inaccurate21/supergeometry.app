@@ -310,6 +310,8 @@ export class DocStore {
     this.lastMerge = null;
     this.redoStack.push(pack(this.doc));
     this.doc = unpack(prev);
+    // (The warnings are the state's own: gone with their cause undone.)
+    this.problems = resolveDoc(this.doc);
     this.changed();
   }
 
@@ -320,6 +322,7 @@ export class DocStore {
     this.lastMerge = null;
     this.undoStack.push(pack(this.doc));
     this.doc = unpack(next);
+    this.problems = resolveDoc(this.doc);
     this.changed();
   }
 
