@@ -7,7 +7,7 @@ import { shownKey } from "../ui/keymap";
 import { AssemblyTool } from "../assembly/assemblyTool";
 import { QuickActions, type QuickKind, type QuickPlace } from "./quickActions";
 import { circleAxis } from "./slots";
-import { isTouchDevice } from "../device";
+import { hoverReach, isTouchDevice } from "../device";
 import { peekSegs } from "./ghost";
 import { settings } from "../settings";
 import { BODY_COLORS, BODY_OPACITY, DEFAULT_BODY_COLOR, bodyColor } from "../doc/types";
@@ -87,13 +87,18 @@ export class SelectTool implements Tool {
   }
 
   hover(p: ToolPointer | null): void {
-    if (!p) return this.app.setHover(null);
+    // (Gone from over the model: nothing is lit, and a tap takes what is under it.)
+    if (!p) {
+      this.lastHover = null;
+      return this.app.setHover(null);
+    }
     const g = this.gimbal?.hit(p) ?? null;
     this.gimbal?.setHot(g);
     const onHandle = !!this.handle?.hit(p);
     this.handle?.setHot(onHandle);
     if (g || onHandle) {
       this.app.view.canvas.style.cursor = "grab";
+      this.lastHover = null;
       return this.app.setHover(null);
     }
     this.app.view.canvas.style.cursor = "";
@@ -169,7 +174,7 @@ export class SelectTool implements Tool {
 
   private tapHit(p: ToolPointer) {
     const h = this.lastHover;
-    if (h?.hit && Math.hypot(h.x - p.x, h.y - p.y) < 6) return h.hit;
+    if (h?.hit && Math.hypot(h.x - p.x, h.y - p.y) < hoverReach(p.type)) return h.hit;
     return this.pickAt(p);
   }
 
@@ -441,6 +446,14 @@ export class SelectTool implements Tool {
    * Box selection. Dragged left to right it takes what's wholly inside; right
    * to left, whatever it touches. Bodies, faces or edges (Tab while dragging).
    */
+  /** The box begun ended with none (a tap that slipped, a cancelled drag): its hint gone, the keys B, F, E, A, Tab free. */
+  boxCancel(): void {
+    if (!this.boxing) return;
+    this.boxing = false;
+    this.boxKind = "all";
+    this.app.ui.setHint(null);
+  }
+
   box(a: { x: number; y: number }, b: { x: number; y: number }, final: boolean, add: boolean): void {
     if (!final) {
       if (!this.boxing) ((this.boxing = true), this.boxHint());
@@ -902,6 +915,22 @@ export class SelectTool implements Tool {
         return [
           ...head,
           ...(isFreeform ? [] : [{ id: "moveVertex", label: "Move Vertex", icon: "point" as const, shortcut: "M", active: true, disabled: !pivot, run: () => pivot && this.app.setTool(new MoveFaceOp(this.app, { vertex: { body: s.body, at: pivot } })) }]),
+          // 3D Sketch from the corners picked: the line starts at one; three or more on one plane are the outline
+          // through them at once (SketchTool.throughCorners).
+          {
+            id: "sketch3d",
+            label: "3D Sketch",
+            icon: "bodyDraw",
+            beta: true,
+            run: () => {
+              const through = sel.flatMap((x) => {
+                const p = x.kind === "vertex" ? this.app.view.vertexOf(x.body, x.vertex) : undefined;
+                return x.kind === "vertex" && p ? [{ p, body: x.body }] : [];
+              });
+              this.app.setSelection([]);
+              this.app.setTool(new SketchTool(this.app, { through }));
+            },
+          },
           { id: "move", label: "Move/Rotate Body", icon: "move", run: () => this.app.setTool(new TransformOp(this.app, "move", bodies, undefined, pivot)) },
           { id: "delete", label: "Delete Vertex", icon: "trash", shortcut: "Del", run: () => this.deleteGeom(s.body, { vertices: at }) },
         ];
@@ -1411,6 +1440,7 @@ export class SelectTool implements Tool {
     const s = sel[sel.length - 1];
     const show = (kind: QuickKind, at: Vec3 | undefined, place?: QuickPlace) => {
       if (at) this.quick = QuickActions.show(view, kind, items, at, place, true);
+      this.quick?.hold(this.dim);
     };
     if (s.kind === "face") {
       const f = view.body(s.body)?.faces[s.face];
@@ -1478,6 +1508,7 @@ export class SelectTool implements Tool {
         },
       });
       this.dim.set(opp.point, f.center);
+      this.quick?.hold(this.dim);
     }
   }
 
@@ -1500,6 +1531,7 @@ export class SelectTool implements Tool {
       onPin: () => this.app.addPin({ text: fmtLen(d), a: p0, b: p1, at: scale(add(p0, p1), 0.5) }),
     });
     this.dim.set(p0, p1);
+    this.quick?.hold(this.dim);
     this.app.ui.setHint(`${parallel ? "Distance between the faces" : "Centre to centre"}: ${fmtLen(d)}`);
   }
 

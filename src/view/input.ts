@@ -47,20 +47,26 @@ export interface PointerHandler {
   selectOther?(p: ToolPointer): boolean;
   /** Box (window) selection with mouse/pen; `final` on release. */
   box?(a: { x: number; y: number }, b: { x: number; y: number }, final: boolean, add: boolean): void;
+  /** The box begun (`box` with `final` false) ends with none: a tap that slipped, a cancelled drag, a second finger. */
+  boxCancel?(): void;
   /** A finger's drag on empty space draws the box too (instead of orbiting): a phone has no mouse to draw one. */
   boxByFinger?: boolean;
 }
 
 // (A pencil's tip slides on the glass as it lands, as a finger rolls: it has a finger's room - it had 6.)
-const TAP_SLOP = { mouse: 4, pen: 10, touch: 10 };
+// (A pencil has more again, 14: its hard tip slides further on glass than a finger's pad rolls, and a tap made in
+// passing - the hand already on its way - was still taken for a drag now and then.)
+const TAP_SLOP = { mouse: 4, pen: 14, touch: 10 };
 /**
  * A tap that slipped: a pencil or a finger down and up again this quickly (ms), never further than this (px) from
  * where it landed, is a tap all the same - though it went past the room above and began to turn the view or draw a
  * box. The view is put back as it was and the tap is taken where it landed. (A tap with a pencil, its tip sliding a
  * little as it touched, turned the view a hair and picked nothing.)
  */
-const SLIP_MS = 300;
-const SLIP_REACH = { mouse: 0, pen: 22, touch: 22 };
+// (A pencil: twice the time and twice the reach of a finger. 300 ms and 22 px still lost taps made with the hand
+// moving; a turn of the view meant as one is longer than 45 px or slower than 0.6 s.)
+const SLIP_MS = { mouse: 0, pen: 600, touch: 300 };
+const SLIP_REACH = { mouse: 0, pen: 45, touch: 22 };
 /** Press and hold this long (ms), still, for the right-click menu. */
 const HOLD_MS = 550;
 const DOUBLE_TAP_MS = 350;
@@ -187,6 +193,7 @@ export class InputRouter {
         if (this.handler.breakOff) this.handler.breakOff();
         else this.handler.up?.(this.tp(t));
       }
+      if (this.mode === "box") this.boxOff();
       this.mode = "pinch";
       this.lastPinch = this.pinchState();
       const first = [...this.pointers.values()][0];
@@ -424,14 +431,14 @@ export class InputRouter {
     let mode = this.mode;
     this.mode = "idle";
     // A tap that slipped (see SLIP_MS): the view back as it was, no box, and the tap where it landed.
-    if ((mode === "orbit" || mode === "box") && t.button === 0 && e.timeStamp - t.at < SLIP_MS && t.far < SLIP_REACH[t.type]) {
+    if ((mode === "orbit" || mode === "box") && t.button === 0 && e.timeStamp - t.at < SLIP_MS[t.type] && t.far < SLIP_REACH[t.type]) {
       if (mode === "orbit" && this.slipFrom) {
         this.view.cam.animate = false;
         this.view.cam.back(this.slipFrom);
         this.view.cam.animate = true;
         this.view.requestRender();
       }
-      this.marquee.hidden = true;
+      if (mode === "box") this.boxOff();
       t.x = t.x0;
       t.y = t.y0;
       mode = "pending";
@@ -464,11 +471,22 @@ export class InputRouter {
     if (e.pointerType === "pen") this.penDown = false;
     const t = this.pointers.get(e.pointerId);
     this.pointers.delete(e.pointerId);
+    // (A finger of a pinch taken away is no tap of two fingers when the other lifts: that would be Undo.)
+    if (t && this.many) this.many.moved = true;
     if (this.pointers.size === 0) {
       if (this.mode === "captured" && t) this.handler.up?.(this.tp(t));
+      if (this.mode === "box") this.boxOff();
       this.mode = "idle";
       this.many = null;
+      this.slipFrom = null;
+      this.held = false;
     }
+  }
+
+  /** The box begun is called off: its frame hidden, the tool told. */
+  private boxOff(): void {
+    this.marquee.hidden = true;
+    this.handler.boxCancel?.();
   }
 
   /** What the press that began this drag of the view does by itself (see the chord above). */

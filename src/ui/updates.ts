@@ -19,6 +19,34 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-03",
+    fixed: [
+      "More > Update lists everything that has come since the version you have, however many versions behind it is (further back than eight days of updates, the older ones were left out), and says which version you have.",
+      "A corner picked has 3D Sketch between Move and Delete: the line starts at that corner. With three or more corners picked that lie on one plane, 3D Sketch draws the closed outline through them at once.",
+      "With Offline mode on, More lights up as soon as a new version is out (it waited for the new version to be downloaded first, and often stayed dark until More was opened).",
+      "The window beside a picked face keeps a finger's width clear of the yellow arrow's head: with the face seen nearly straight on it stood against the arrow, which was hard to take hold of.",
+      "What is lit under the pointer is what a tap takes: a pencil that lands a little beside the edge or corner it lit selects that one, not the face behind it. An edge and a corner are also easier to hit with a pencil.",
+      "A pencil's tap whose tip slides a little as it lands is a tap more surely: it has more room before it counts as a drag, and a short quick stroke that began to turn the view or draw a box is put back and taken as the tap it was.",
+      "Materials: with many bodies the list of them no longer takes the whole window. It is a few rows to scroll, one line a body, under a heading that folds it away (folded on a phone), and the materials always have their room. A body picked: Materials is under More beside it, after Color and Fade.",
+      "One window for what is picked, on every screen: its value at the top (a face's thickness, the distance between two faces, a sketch line's length, a circle's diameter, the angle of two lines), its round buttons in a row under it, in the middle however many they are, and More opening downward from there. Typing a thickness carries on in the same window as Extrude takes over, its Add, Cut and New body under the value.",
+      "On a touch screen, More's card of the round buttons opens in front of the pick's value box (the box lay over its tools, and a finger meant for one of them landed in the box).",
+      "Import: a 3MF saved by a slicer (the mesh kept in a file of its own inside it) opens - it said there were no triangles in it.",
+      "Import: an SVG whose paths are written tightly (an arc's two flags run together, as minifiers write them) comes in right; a STEP file's colours written as 1.E+000 are read right.",
+      "Insert > Project from a project in another unit keeps its sizes: an inch project's 2 was read as 2 mm.",
+      "Changing the units keeps a sketch pattern's count a count (a variable used only there was turned into a length).",
+      "Formulas: -2^2 is -4, as in mathematics (it gave 4). A number written 2e-3 or 1e5 is a number, not a variable named e.",
+      "Enter on a value left as it was shown keeps the size itself, not the four decimals it was shown to (10.123456 became 10.1235).",
+      "A box selection that is called off - a pen's tap that slipped, a cancelled drag, a second finger - no longer leaves its frame and its guide behind. A pinch with one finger taken away by the system is no longer an Undo.",
+      "Video guide with a mouse: the window never covers the bar at the top.",
+      "A Fillet or Chamfer on the far-end edge of an extrusion stays on that edge when an earlier step changes the sketch's proportions or cuts across the end (it moved to the near end's edge, with no word).",
+      "A shape extruded from a sketch stays whole when a new outline later cuts it in pieces: a boss on a face stayed a boss, not a tube, after a hole was put in the face under it.",
+      "Sketch, Mirror: what was tied to a corner of a mirrored rectangle or polygon stays on that corner (the solver pulled them apart).",
+      "Sketch, Trim: a trimmed ellipse is a part of the same ellipse, and a trimmed spline keeps its shape (a wavy one strayed).",
+      "Sketch: two upright lines lying on each other, each leaning a hair a different way, are shown as overlapping.",
+      "A phone held upright: the File and More lists open a little in from the left edge - they came down over Isolate, Section and Measure.",
+    ],
+  },
+  {
     date: "2026-12-02",
     version: "0.10.9.1",
     added: [
@@ -54,6 +82,7 @@ export const UPDATES: Update[] = [
       "Quick buttons, More, on a tablet: the card is as tall as its tools, all in view at once (it was a short card to scroll, as on a phone).",
       "Video guide on a phone: it goes when it should - at its X, when the workspace is pressed, when the tool ends. (It stayed on screen, stopped on its last picture: the X seemed to do nothing, and the picture of a tool used before stood over the next one.)",
       "A project opens at once after an update too: the model kept from last time is kept for the geometry engine that built it, and an update that changes only buttons, guides or colours leaves it as it was. (Each new version built every project again from nothing the first time it was opened.) This one update builds them once more.",
+      "On a phone, the lists that open from the line at the bottom are lower: four buttons across and each lower, every tool of a list in view without a scroll - most lists are half as tall as they were. With the phone on its side they are up to six across.",
       "A tap with a pen or a finger that slips a little while pressing still picks what is under it (it turned the view instead, and nothing was picked).",
       "Freeform: a new shape put in place with its arrows keeps them when you let go, to move it again (they went after the first move). Tap the shape to go on to its points, edges and faces.",
       "A new project no longer updates the app by itself when a newer version is out (the page reloaded a moment into the project): More > Update is marked NEW, as at any other time.",

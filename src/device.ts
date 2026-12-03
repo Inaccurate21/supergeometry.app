@@ -18,6 +18,17 @@ export function pickTolerance(type: string): number {
 }
 
 /**
+ * How far from where something was last lit under the pointer a tap still takes exactly that (px): what is lit is
+ * what a tap gives. A pencil held over the screen lights what is under it, then lands a little to the side - and the
+ * light is drawn once a frame, so a quick hand is already past it: the tap took the face behind the edge that was
+ * lit. (It was 6 for all.)
+ */
+export function hoverReach(type: string): number {
+  // (This app keeps the reach it had - 6 px for all: its picking by mouse, finger and pen was found right as it was.)
+  return type === "touch" ? 0 : 6;
+}
+
+/**
  * Phones, tablets and headsets (not computers, touchscreen laptops included):
  * a touch-first device by its own description. iPads say "Macintosh" but have
  * touch points; one with a trackpad still counts.
