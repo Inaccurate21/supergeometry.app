@@ -20,12 +20,21 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-03",
+    version: "0.10.10.0",
+    added: [
+      "Updates from GitHub: More → Update asks GitHub for the newest version, says what it brings, and Download and install takes it - in a browser and in the Android app alike - and the app restarts in it. A newer version is said at the start too (More lit, NEW on Update). Each version is also a Release on GitHub, with its package and the Android app.",
+      "Materials: a body of a plastic one prints from (PLA, PETG, ABS, ASA, TPU…) shows its 3D print - about how much it weighs printed and how many metres of 1.75 mm filament it takes, at the infill and walls set right there (15% and 1.2 mm to begin with) - beside what it would weigh solid.",
+      "The radial menu is yours: hold a tool on the wheel (or tap ✎ in its middle) to edit it - drag a tool onto another to swap them, × takes one off, + adds a tool or a group. With something picked, its own tools come first (Settings → Controls). Undo, Fit and Search are always on it. And S with the mouse opens the wheel right under the pointer (Search on it opens the favourite tools' box as S did).",
+      "Changes from the original app (to 3 December, version 0.7.8): one window for a pick, its value on top and its round buttons under it; Materials with a folding list of bodies; 3D Sketch from picked corners; More → Update listing everything since your version; and fixes - rounds staying on their edge, Trim keeping an ellipse or spline's shape, formulas, 3MF, SVG and STEP colours, Insert › Project between units. The pick's reach and the round buttons' row stay as they were here.",
+    ],
+  },
+  {
+    date: "2026-12-03",
     fixed: [
       "More > Update lists everything that has come since the version you have, however many versions behind it is (further back than eight days of updates, the older ones were left out), and says which version you have.",
       "A corner picked has 3D Sketch between Move and Delete: the line starts at that corner. With three or more corners picked that lie on one plane, 3D Sketch draws the closed outline through them at once.",
       "With Offline mode on, More lights up as soon as a new version is out (it waited for the new version to be downloaded first, and often stayed dark until More was opened).",
       "The window beside a picked face keeps a finger's width clear of the yellow arrow's head: with the face seen nearly straight on it stood against the arrow, which was hard to take hold of.",
-      "What is lit under the pointer is what a tap takes: a pencil that lands a little beside the edge or corner it lit selects that one, not the face behind it. An edge and a corner are also easier to hit with a pencil.",
       "A pencil's tap whose tip slides a little as it lands is a tap more surely: it has more room before it counts as a drag, and a short quick stroke that began to turn the view or draw a box is put back and taken as the tap it was.",
       "Materials: with many bodies the list of them no longer takes the whole window. It is a few rows to scroll, one line a body, under a heading that folds it away (folded on a phone), and the materials always have their room. A body picked: Materials is under More beside it, after Color and Fade.",
       "One window for what is picked, on every screen: its value at the top (a face's thickness, the distance between two faces, a sketch line's length, a circle's diameter, the angle of two lines), its round buttons in a row under it, in the middle however many they are, and More opening downward from there. Typing a thickness carries on in the same window as Extrude takes over, its Add, Cut and New body under the value.",
