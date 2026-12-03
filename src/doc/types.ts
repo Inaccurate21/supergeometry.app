@@ -161,6 +161,11 @@ export interface SketchConstraint {
   /** dim: put on by Lock (a locked circle keeps its size) - Unlock takes it off with the lock. */
   held?: boolean;
   /**
+   * tangent, two circles or arcs: they touch from inside (true) or from outside (false), as they lay when Tangent
+   * was put on. Absent (saved before, or put on by the sketch itself): whichever of the two is nearer.
+   */
+  inner?: boolean;
+  /**
    * follow: how the second curve is made from the first - its offset by so much, or its mirror image across a line.
    * The copy stays that as the original changes. `loose`: a piece of an offset outline, trimmed to meet its
    * neighbours - it stays on the original's offset, its ends where its neighbours put them.

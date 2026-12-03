@@ -5,7 +5,7 @@ import { simplifyStroke } from "../sketch/freehand";
 import { Box3, BufferGeometry, DoubleSide, Line, LineBasicMaterial, LineDashedMaterial, Mesh, MeshBasicMaterial, Points, PointsMaterial, ShapeUtils, Vector2, Vector3 } from "three";
 import type { EdgeLink, EdgeRef, ExtrudeSource, FaceRef, Feature, OutlineOffset, PlaneDef, PointRef, SketchConstraint, SketchEntity, SketchFeature, SketchFill, SketchRedo, SketchRef, SketchRepeat, Vec2, Vec3 } from "../doc/types";
 import { add as add3, dot, GROUND, niceStep as niceStepOf, originOnPlane, patternSpacing, planeY, roundSig, scale as scale3, startSize, sub as sub3, toPlane, toWorld } from "../geom";
-import { addForUser, addStrict, constraintError, constraintName, copiedConstraints, cornersRenamed, LINKED, pointOf, pointsOf, refsOf, lengthFromHeldEnd, setValueStrict, sizeStrict, sizeOf as sizeOfFn, solve, swapLineEnds, touchingEnds } from "../sketch/constraints";
+import { addForUser, addStrict, constraintError, constraintName, copiedConstraints, cornersRenamed, LINKED, lockedCentres, pointOf, pointsOf, refsOf, lengthFromHeldEnd, setValueStrict, sizeStrict, sizeOf as sizeOfFn, solve, swapLineEnds, touchingEnds } from "../sketch/constraints";
 import { isExpression } from "../ui/ui";
 import { caretToEnd, selectAll, textField, type TextField } from "../ui/textField";
 import { nearestSnap } from "../sketch/snapPick";
@@ -16,7 +16,7 @@ import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import type { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { Gimbal, IN_PLANE, type GimbalPart } from "./gimbal";
-import { buildConstraints, CONSTRAINT_BUTTONS, constraintGlyph, ConstraintGlyphs, dimOf, distanceOf, equalKept, existingConstraints, setDim } from "./sketchConstraints";
+import { buildConstraints, CONSTRAINT_BUTTONS, constraintGlyph, ConstraintGlyphs, dimOf, distanceOf, equalKept, existingConstraints, letGoOfMoved, setDim, takenOff } from "./sketchConstraints";
 import { settings } from "../settings";
 import { isCoarse, screenClass } from "../device";
 import { arcFrom3, closestOnPrim, entityPolylines, entityPrims, evalPrim, splineHeights } from "../sketch/curves";
@@ -993,8 +993,10 @@ export class SketchTool implements Tool {
   private typeConstraintValue(id: string, text: string): boolean {
     const c = this.constraints.find((x) => x.id === id);
     if (!c) return false;
-    const v = evaluate(text, c.prop === "angle" ? "angle" : "length");
-    if (v === null || (c.prop !== "angle" && !(v > 0))) return false;
+    // (An ellipse's turn is an angle too: shown once its lock is gone.)
+    const angle = c.prop === "angle" || c.prop === "turn";
+    const v = evaluate(text, angle ? "angle" : "length");
+    if (v === null || (!angle && !(v > 0))) return false;
     const before = this.constraints;
     this.pendingExpr = isExpression(text) ? text.trim() : null;
     this.setConstraintValue(id, v);
@@ -1016,9 +1018,11 @@ export class SketchTool implements Tool {
     const KINDS: Record<string, string> = { line: "a line", circle: "a circle", arc: "an arc", rect: "a rectangle", polygon: "a polygon", ellipse: "an ellipse", spline: "a curve", polyline: "a shape", point: "a point", text: "text" };
     const others = [...new Set(refsOf(c))].filter((id) => !this.selected.has(id)).map((id) => this.entities.find((e) => e.id === id));
     const kinds = [...new Set(others.map((e) => (e ? (KINDS[e.kind] ?? "a curve") : "something deleted")))];
-    const note = c.type === "dim" && c.held ? "kept by Lock" : kinds.length ? `with ${kinds.join(" and ")}` : c.type === "fix" ? "held where it is" : "";
-    const sized = (c.type === "dim" || c.type === "distance") && c.value !== undefined && !c.held;
-    const angle = c.prop === "angle";
+    // (Kept by Lock while the lock on its curve's centre is there: with that gone, a size like any other.)
+    const byLock = c.type === "dim" && !!c.held && lockedCentres(this.constraints).has(c.curves?.[0] ?? "");
+    const note = byLock ? "kept by Lock" : kinds.length ? `with ${kinds.join(" and ")}` : c.type === "fix" ? "held where it is" : "";
+    const sized = (c.type === "dim" || c.type === "distance") && c.value !== undefined && !byLock;
+    const angle = c.prop === "angle" || c.prop === "turn";
     return {
       id: c.id,
       glyph: constraintGlyph(c),
@@ -1029,8 +1033,8 @@ export class SketchTool implements Tool {
   }
 
   private removeConstraints(list: SketchConstraint[]): void {
-    const ids = new Set(list.map((c) => c.id));
-    this.commit(this.entities, this.constraints.filter((c) => !ids.has(c.id)));
+    // (A lock on a centre takes the sizes it held with it: see takenOff.)
+    this.commit(this.entities, takenOff(this.constraints, new Set(list.map((c) => c.id))));
     this.refreshConstraintUI();
     this.updatePanel();
   }
@@ -1189,7 +1193,7 @@ export class SketchTool implements Tool {
     if (!c) return;
     const del = { id: "delete", label: "Delete", icon: "trash" as const, run: () => this.deleteConstraint(id) };
     if (c.type === "dim" || c.type === "distance") {
-      const kind = c.prop === "angle" ? "angle" : "length";
+      const kind = c.prop === "angle" || c.prop === "turn" ? "angle" : "length";
       this.app.ui.showPanel({
         title: titled(c.type === "distance" && (c.prop === "x" || c.prop === "y") ? `${c.prop.toUpperCase()} distance` : `${c.prop ?? "distance"} dimension`),
         items: [
@@ -1231,7 +1235,8 @@ export class SketchTool implements Tool {
   }
 
   private deleteConstraint(id: string): void {
-    this.commit(this.entities, this.constraints.filter((c) => c.id !== id));
+    // (A lock mark deleted on a locked circle's or ellipse's centre: the sizes and the turn its Lock held go too.)
+    this.commit(this.entities, takenOff(this.constraints, new Set([id])));
     this.deselectConstraint();
   }
 
@@ -6856,22 +6861,15 @@ export class SketchTool implements Tool {
       links.push(...copiedConstraints(this.constraints, ids, [...base, ...results], uid));
     }
     // Moved (not copied): ties between what moves and what stays let go, and
-    // so do pins holding the moved curves in place - an arch's circle snapped
-    // to its window's corner dragged the window along when moved to the middle.
+    // so do pins holding the moved curves in place (see letGoOfMoved).
     let cons = this.constraints;
     if (!keepOriginals) {
-      const moved = new Set(results.map((e) => e.id));
-      cons = cons.filter((c) => {
-        const ids = [...(c.curves ?? []), ...(c.pts ?? []).map((q) => q.e)];
-        const inMoved = ids.some((i) => moved.has(i));
-        if (c.type === "fix") return !inMoved;
-        return !(inMoved && ids.some((i) => !moved.has(i)));
-      });
+      cons = letGoOfMoved(cons, new Set(results.map((e) => e.id)));
       // Mirrored: a rectangle's or polygon's corners are named round the other way - what is tied to one stays on it.
       if (this.kind === "mirror" && ml) cons = cornersRenamed(cons, from, results, mirrorXf(...ml));
     }
-    // Scaled: the sizes held by dimensions scale with it (angles stay) - or
-    // the dimensions would pull the curves back to their old size.
+    // Scaled: the sizes held by dimensions scale with it (angles stay, and an
+    // ellipse's turn) - or the dimensions would pull the curves back to their old size.
     if (this.kind === "scale") {
       const k = this.edit.factor;
       const out = new Set(results.map((e) => e.id));
@@ -6883,7 +6881,7 @@ export class SketchTool implements Tool {
         cons = cons.map((x) => {
           const on = ids(x);
           if (!on.length || !on.every((i) => out.has(i))) return x;
-          if ((x.type === "dim" && x.prop !== "angle") || x.type === "distance") return { ...x, value: (x.value ?? 0) * k, expr: undefined };
+          if ((x.type === "dim" && x.prop !== "angle" && x.prop !== "turn") || x.type === "distance") return { ...x, value: (x.value ?? 0) * k, expr: undefined };
           if (x.type === "fix" && x.at) return { ...x, at: xf(x.at) };
           return x;
         });

@@ -5,7 +5,7 @@
 // at a place: constraints of one kind that meet at one spot share it.
 
 import type { SketchConstraint, SketchEntity, Vec2 } from "../doc/types";
-import { gapToLine, pointOf } from "./constraints";
+import { gapToLine, lockedCentres, pointOf } from "./constraints";
 import { arcFrom3 } from "./curves";
 
 /** How a dimension is drawn: between two points (its line set off to one side), on a round, or between two ways. */
@@ -112,12 +112,14 @@ export function placeMarks(entities: SketchEntity[], constraints: SketchConstrai
     if (!isDim) there.push(mark);
     marks.push(mark);
   };
+  const locked = lockedCentres(constraints);
   for (const c of constraints) {
     // (A pattern's copies have no badge each: there'd be one on every copy.)
     if (c.type === "pattern" || c.type === "follow") continue;
     // (A locked ellipse's turn: held by its Lock, not an angle that was set - its lock mark says so. Drawn, it read
-    // as a 90° constraint by an ellipse drawn upright.)
-    if (c.type === "dim" && c.held && c.prop === "turn") continue;
+    // as a 90° constraint by an ellipse drawn upright. With its lock gone and the turn still held, it is drawn: held
+    // with no mark at all, an Angle typed for the ellipse was undone with no word.)
+    if (c.type === "dim" && c.held && c.prop === "turn" && locked.has(c.curves?.[0] ?? "")) continue;
     // A mark only while everything it ties together is still drawn.
     if (![...(c.pts ?? []).map((p) => p.e), ...(c.curves ?? [])].every((id) => get(id))) continue;
     if (c.type === "dim" || c.type === "distance") {
