@@ -45,6 +45,10 @@ export interface Settings {
   pickOsnap: boolean;
   /** A printed part (Materials): its infill (0 to 1) and its walls' thickness (mm), for its printed mass. */
   printInfill: number;
+  /** The radial menu: your own tools on it (paths, "create/extrude"; none: the groups), a pick's own tools first, and S opening it at the pointer (off: the favourite tools' box). */
+  radialTools: string[];
+  radialPicked: boolean;
+  sOpensRadial: boolean;
   printWalls: number;
   /** A rectangle or a polygon drawn is its sides, lines joined at the corners (as Fusion's): one side can be picked, sized or deleted alone. */
   shapesAsLines: boolean;
@@ -291,6 +295,9 @@ const DEFAULTS: Settings = {
   startupSplash: true,
   pickOsnap: true,
   printInfill: 0.15,
+  radialTools: [],
+  radialPicked: true,
+  sOpensRadial: true,
   printWalls: 1.2,
   shapesAsLines: true,
   showGuidePoints: true,

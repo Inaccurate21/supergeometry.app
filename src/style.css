@@ -9910,3 +9910,48 @@ html.android-app body.items-open #topbar {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+
+/* The radial menu being edited: tools wobble a little, each with its ×; + to add; a line of help under it. */
+.radial-wheel.editing .radial-item {
+  animation: radial-wobble 0.6s ease-in-out infinite alternate;
+  touch-action: none;
+}
+@keyframes radial-wobble {
+  from { transform: translate(-50%, -50%) rotate(-2deg); }
+  to { transform: translate(-50%, -50%) rotate(2deg); }
+}
+.radial-item.dragging {
+  animation: none;
+  z-index: 2;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+  border-color: var(--accent, #3d8bff);
+}
+.radial-x {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #e5484d;
+  color: #fff;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: center;
+}
+.radial-add {
+  border-style: dashed;
+}
+.radial-done {
+  background: var(--accent, #3d8bff);
+  color: #fff;
+}
+.radial-tip {
+  position: absolute;
+  left: 50%;
+  bottom: -30px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--muted);
+}

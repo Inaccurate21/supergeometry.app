@@ -83,6 +83,8 @@ export const icons = {
   replaceFace: svg('<rect x="4" y="9" width="12" height="11"/><path d="M8 9l4-5h8l-4 5M20 4v11l-4 5"/>'),
   projectEdge: svg('<rect x="4" y="12" width="16" height="8"/><path d="M8 4h8l-2 8h-4z" stroke-dasharray="2 2"/>'),
   plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  // Search (the radial menu's way to the favourite tools' box): a magnifying glass.
+  search: svg('<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>'),
   plane: svg('<path d="M3 15l6-6h12l-6 6z"/>'),
   // Each kind of plane: what makes it big (the mark it has in the view), the plane small.
   planeOffset: planeWith('<path d="M15 18V3M10 8l5-5 5 5"/>'),

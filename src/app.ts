@@ -60,7 +60,7 @@ import { isLoop, loopParent } from "./sketch/loopPlanes";
 import { builtFor, builtKey, keepBuilt } from "./doc/built";
 import { openAppSettings, setupRightColumn } from "./ui/panels";
 import { packageSection, readPackageState, watchGithub } from "./ui/updatePackage";
-import { openRadial } from "./ui/radial";
+import { editRadial, openRadial } from "./ui/radial";
 import { refreshVariablesWindow, toggleVariablesWindow, variablesWindowOpen } from "./ui/variablesWindow";
 import type { MenuRow, ToolItem } from "./ui/ui";
 import { el, isExpression, UI } from "./ui/ui";
@@ -100,6 +100,10 @@ import { log } from "./diagnostics";
 /** The page's own title, from index.html (it names the app for search results). */
 const PAGE_TITLE = document.title;
 
+
+/** Where the mouse was last on the page (S opens the radial menu there, the pointer over the model or not). */
+let lastMouse: [number, number] | null = null;
+if (typeof window !== "undefined") window.addEventListener("pointermove", (e) => e.pointerType === "mouse" && (lastMouse = [e.clientX, e.clientY]), true);
 
 export class App implements AppContext {
   readonly store = new DocStore();
@@ -898,6 +902,31 @@ export class App implements AppContext {
       { label: "Delete", run: () => (row.isBody ? this.store.add({ ...this.store.newIdentity("delete"), type: "delete", bodies: [row.id] }) : this.store.remove(row.id)) },
     );
     this.ui.menu(x, y, rows);
+  }
+
+  /**
+   * The radial menu at (x, y) of the page (the S Pen's side button, or S with the mouse): a pick's own tools (Settings:
+   * a pick's tools first), else your own tools - held, or ✎, to edit them - or the groups of the line at the bottom;
+   * in a tool, its own buttons. Undo, Fit and Search always on it.
+   */
+  openRadialAt(x: number, y: number): void {
+    const extra: ToolItem[] = [
+      { id: "r-undo", label: "Undo", icon: "undo", run: () => this.undo() },
+      { id: "r-fit", label: "Fit", icon: "fit", run: () => this.fit() },
+      { id: "r-search", label: "Search", icon: "search", run: () => this.searchCommands(true) },
+    ];
+    const inSelect = this.tool === this.selectTool;
+    const picked = inSelect && settings.value.radialPicked && this.selection.length ? this.selectTool.radialItems() : [];
+    if (picked.length) return openRadial(x, y, picked, undefined, extra);
+    if (!inSelect) return openRadial(x, y, this.ui.currentTools().length ? this.ui.currentTools() : this.mainTools(), undefined, extra);
+    const all = this.mainTools();
+    openRadial(x, y, all, { paths: settings.value.radialTools, all, save: (p) => settings.set("radialTools", p) }, extra);
+  }
+
+  /** Settings → Controls: the radial menu's own tools, edited on the wheel itself. */
+  editRadialTools(): void {
+    const all = this.mainTools();
+    editRadial({ paths: settings.value.radialTools, all, save: (p) => settings.set("radialTools", p) });
   }
 
   /** The picked bodies exported (right-click or hold on a body): STEP or STL. */
@@ -2376,9 +2405,14 @@ export class App implements AppContext {
   /** A key that works whatever tool is on (Measure, the S box, full screen...): true if it was one. */
   private globalKey(id: string): boolean {
     switch (id) {
-      case "toolbox":
-        this.searchCommands(true);
+      case "toolbox": {
+        // S with the mouse over the model: the radial menu there (Settings → Controls); else the favourite tools' box.
+        const r = this.view.canvas.getBoundingClientRect();
+        const at = this.pointerAt ? [r.left + this.pointerAt[0], r.top + this.pointerAt[1]] : lastMouse;
+        if (settings.value.sOpensRadial && at) this.openRadialAt(at[0], at[1]);
+        else this.searchCommands(true);
         return true;
+      }
       case "search":
         if (this.tool instanceof SketchTool) return false;
         this.searchCommands();
@@ -2612,19 +2646,14 @@ export class App implements AppContext {
     moreItem("m-update", () => void this.confirmReset());
     // (Settings → App → Updates has a way here: the package and the Android app are in this window.)
     window.addEventListener("sg-open-update", () => void this.confirmReset());
+    window.addEventListener("sg-edit-radial", () => this.editRadialTools());
     // A newer version published on GitHub (the updates branch): said, and More → Update installs it.
     watchGithub(this.ui);
     // The S Pen's side button, the pen on the screen: the radial menu there - the tools of what is picked, or the
     // groups of the line at the bottom.
     window.addEventListener("sg-radial", (e) => {
       const { x, y } = (e as CustomEvent<{ x: number; y: number }>).detail;
-      const picked = this.tool === this.selectTool && this.selection.length ? this.selectTool.radialItems() : [];
-      const items: ToolItem[] = picked.length ? picked : this.tool === this.selectTool ? this.mainTools() : (this.ui.currentTools().length ? this.ui.currentTools() : this.mainTools());
-      openRadial(x, y, [
-        ...items,
-        { id: "r-undo", label: "Undo", icon: "undo", run: () => this.undo() },
-        { id: "r-fit", label: "Fit", icon: "fit", run: () => this.fit() },
-      ]);
+      this.openRadialAt(x, y);
     });
     // Phones and tablets: an offer to add the app to the home screen (More → Install app too).
     const install = new Install((t) => this.ui.toast(t));

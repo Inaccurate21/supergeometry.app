@@ -499,6 +499,22 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
             ...(matchMedia("(any-pointer: fine)").matches ? [go("Mouse", mousePreset(settings.value.mouse).apps.split(",")[0], "mouse")] : []),
             go("S Pen", "", "pen"),
             keys,
+            // The radial menu (the S Pen's side button, S with a mouse): your own tools on it, edited on the wheel.
+            heading("Radial menu"),
+            toggleRow("S opens the radial menu at the pointer", settings.value.sOpensRadial, (v) => settings.set("sOpensRadial", v)),
+            toggleRow("A pick's own tools first", settings.value.radialPicked, (v) => settings.set("radialPicked", v)),
+            (() => {
+              const b = el("button", "pop-row", `Edit my tools on the wheel… (${settings.value.radialTools.length || "groups"})`);
+              b.addEventListener("click", () => (ui.closePopover(), window.dispatchEvent(new CustomEvent("sg-edit-radial"))));
+              return b;
+            })(),
+            (() => {
+              const b = el("button", "pop-row", "Back to the groups (no tools of my own)");
+              b.disabled = !settings.value.radialTools.length;
+              b.addEventListener("click", () => (settings.set("radialTools", []), draw()));
+              return b;
+            })(),
+            el("div", "pop-note", "Hold a tool on the wheel (or tap ✎ in its middle) to edit it: drag a tool onto another to swap them, × takes one off, + adds one."),
             // Picking as in Fusion: a click picks one thing, Shift or Ctrl adds (a finger always adds).
             toggleRow("Click picks one, Shift adds", settings.value.clickReplaces, (v) => settings.set("clickReplaces", v)),
             // A rectangle or polygon drawn as its sides (lines joined at the corners): one side can be picked alone.
