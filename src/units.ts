@@ -165,8 +165,9 @@ class Parser {
   private term(): number {
     const start = this.i;
     let v = this.power();
-    // (A plain number on the left, as in 3/8in.)
-    let plain = /^\s*(\d+\.?\d*|\.\d+)\s*$/.test(this.s.slice(start, this.i));
+    // (A plain number on the left, as in 3/8in, with its sign if it has one: the number pad's minus key puts one before
+    // the whole value, and -3/8in was 3 mm over 8 inches, a speck.)
+    let plain = /^[\s+-]*(\d+\.?\d*|\.\d+)\s*$/.test(this.s.slice(start, this.i));
     for (;;) {
       this.ws();
       const c = this.s[this.i];

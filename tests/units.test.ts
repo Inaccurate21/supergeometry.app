@@ -1,5 +1,5 @@
 // Run: npx tsx tests/units.test.ts - what a size field accepts.
-import { evaluate, setUnits, setVariables } from "../src/units";
+import { evaluate, setUnits, setVariables, UNIT_MM } from "../src/units";
 
 let failed = 0;
 const near = (a: number | null, b: number) => a !== null && Math.abs(a - b) < 1e-9;
@@ -101,6 +101,34 @@ setUnits("in");
 check("1/2mm", "length", 0.5);
 check("1/2in", "length", 12.7);
 check("1/2", "length", 12.7);
+setUnits("mm");
+// With a sign before it too: the number pad's minus key puts one before the whole value, and -3/8in was 3 mm over 8
+// inches (-0.0148 mm, and -14764 mm in a metre project).
+setVariables([{ name: "x", expr: "-3/8in" }]);
+for (const u of ["mm", "cm", "m", "in", "ft"] as const) {
+  setUnits(u);
+  const k = UNIT_MM[u];
+  check("-3/8in", "length", -9.525);
+  check("- 3/8in", "length", -9.525);
+  check("+3/8in", "length", 9.525);
+  check("--3/8in", "length", 9.525);
+  check('-3/8"', "length", -9.525);
+  check("-3/8in+1", "length", -9.525 + k);
+  check("-3/8in*2", "length", -19.05);
+  check("-3/8 in + 1/2 in", "length", 3.175);
+  check("5--3/8in", "length", 5 * k + 9.525);
+  check("-x", "length", 9.525);
+  check("0-3/8in", "length", -9.525);
+  check("-(3/8in)", "length", -9.525);
+  check("1-3/8in", "length", k - 9.525);
+  check("-1/2ft", "length", -152.4);
+  check("-3/4cm", "length", -7.5);
+  check("-1/2mm", "length", -0.5);
+  check("-3/8", "length", -0.375 * k); // no unit after it: the project's
+  check("-30/2", "angle", -15);
+  check("-30/2", "number", -15);
+  check("-1/2in", "number", -1 / 2 / 25.4); // a plain number: a length in it is in mm, as before
+}
 setUnits("mm");
 
 process.exit(failed ? 1 : 0);

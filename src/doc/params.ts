@@ -19,6 +19,8 @@ export function kindOfPath(path: string): "length" | "angle" | "number" {
   if (/angle|rot|draft/i.test(last) && !/origin|translate|center/i.test(last)) return "angle";
   // (A scale is a multiple: Scale Edge's, a sweep's size at its end.)
   if (/count|factor|sides|opacity|taper|starts|scale/i.test(last)) return "number";
+  // A boss's ribs are how many (its ribThickness and ribReach are lengths): "n" = 4 in an inch project was 101.6 ribs.
+  if (last === "ribs") return "number";
   return "length";
 }
 
