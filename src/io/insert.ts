@@ -478,8 +478,23 @@ export function parseDXF(text: string): SketchEntity[] {
       // clockwise seen from below).
       const [s0, s1] = [num(codes, 41, 0), num(codes, 42, 2 * Math.PI)];
       let sweep = s1 - s0;
-      while (sweep <= 0 && Number.isFinite(sweep)) sweep += 2 * Math.PI;
-      const part = sweep < 2 * Math.PI - 1e-9 ? { a0: num(codes, 230, 1) < 0 ? -s1 : s0, sweep } : {};
+      // (Whole turns added in one go: with a damaged file's start of 1e17 they were added one at a time, and -1e17
+      // plus 2 pi is -1e17 still, so it never ended.)
+      if (sweep <= 0 && Number.isFinite(sweep)) sweep = (sweep % (2 * Math.PI)) + 2 * Math.PI;
+      // Its ends a whole turn apart, or at the same place, as far as the file's figures go: the whole ellipse. A
+      // figure is good to half a unit of its last decimal (6.283185 and 6.283185e+00 to 5e-7, 10.2832 to 5e-5); one
+      // with no decimals (0, 4) is exact; a 0 is as good as the other figure (Java and Python write 0.0 beside
+      // 6.248278722139388). Many programs write 6 decimals (0.000000 to 6.283185), some 4 or fewer, and a whole one
+      // came in as a part that only nearly closed (a side of the solid approximated) or did not close at all
+      // (nothing to build).
+      const good = (c: number) => {
+        const m = /^[+-]?\d*\.(\d*)(?:[eE]([+-]?\d+))?$/.exec(codes.find((x) => x[0] === c)?.[1] ?? "");
+        return m ? 0.5 * 10 ** (Number(m[2] ?? 0) - m[1].length) : 0;
+      };
+      const [g0, g1] = [good(41), good(42)];
+      const near = (s0 === 0 ? g1 : g0) + (s1 === 0 ? g0 : g1) + 1e-9;
+      const whole = !(sweep > near && sweep < 2 * Math.PI - near);
+      const part = whole ? {} : { a0: num(codes, 230, 1) < 0 ? -s1 : s0, sweep };
       out.push({ id: uid(), kind: "ellipse", center: [num(codes, 10), num(codes, 20)], rx, ry: rx * num(codes, 40, 1), rotation: Math.atan2(my, mx), ...part });
     } else if (type === "LWPOLYLINE") {
       // (Each vertex: its 10 and 20, and the bulge of the side from it to the next.)
@@ -518,7 +533,12 @@ export function parseDXF(text: string): SketchEntity[] {
   }
   // Only curves that make sense: real numbers, some size (a damaged file
   // mustn't put NaN or a dot into the sketch).
-  return out.filter(usableCurve);
+  const kept = out.filter(usableCurve);
+  // Every one on a layer called Construction (another program's drawing, all on a layer it named so): plain curves
+  // after all - a sketch of nothing but construction builds nothing. Beside plain ones (this app's own export read
+  // back), construction they stay.
+  if (kept.every((e) => e.construction)) for (const e of kept) delete e.construction;
+  return kept;
 }
 
 /**

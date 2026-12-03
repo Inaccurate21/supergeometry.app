@@ -3,11 +3,14 @@
 // - A polyline's rounded corners and slot ends (bulges): came in as straight corners.
 // - Arcs, circles and polylines mirrored in AutoCAD (written seen from below: extrusion 0, 0, -1): came in mirrored
 //   back, in the wrong place.
-// - A part of an ellipse (start and end given): came in whole.
-// - Construction curves, which export puts on a CONSTRUCTION layer: came back in as curves of the outline.
+// - A part of an ellipse (start and end given): came in whole. And then a whole one written to 6 decimals
+//   (0.000000 to 6.283185) came in as a part that only nearly closed, and one written to 4 or fewer (0.0000 to
+//   6.2831) as a part that did not close at all.
+// - Construction curves, which export puts on a CONSTRUCTION layer: came back in as curves of the outline. And then
+//   another program's drawing all on a layer named Construction came in as construction only, nothing to build.
 import { check, done } from "./kit";
 import type { SketchEntity } from "../src/doc/types";
-import { entityPrims, samplePrim } from "../src/sketch/curves";
+import { entityPrims, isClosedPrim, samplePrim } from "../src/sketch/curves";
 
 (globalThis as { window?: unknown }).window ??= globalThis;
 const { parseDXF } = await import("../src/io/insert");
@@ -63,6 +66,38 @@ const same = (a: number[][], b: number[][], tol = 0.01) => a.every((p, i) => p.e
   check("...the half of one seen from below: the other half", same(box(under), [[-10, -5], [10, 0]]), box(under));
   const whole = parseDXF(file(["0", "ELLIPSE", "8", "0", "10", 0, "20", 0, "30", 0, "11", 10, "21", 0, "31", 0, "40", 0.5, "41", 0, "42", 2 * Math.PI]));
   check("...a whole one stays whole", whole[0]?.kind === "ellipse" && (whole[0] as { sweep?: number }).sweep === undefined, whole);
+  // A whole one with its ends written to 6 or 7 decimals (as "%f" writes them): whole still, its outline closed (it
+  // came in as a part short by 3e-7, and its side was an approximation, not the ellipse). And to as many decimals as
+  // the file writes: 4 after 10 (6 figures, C++'s default), 4 cut off rather than rounded, 3, 2, or as 6.283185e+00
+  // (those came in open, and extruding them built nothing).
+  const ell = (s0: string | number, s1: string | number) => parseDXF(file(["0", "ELLIPSE", "8", "0", "10", 0, "20", 0, "30", 0, "11", 20, "21", 0, "31", 0, "40", 0.5, "41", s0, "42", s1]));
+  for (const [s0, s1] of [
+    ["0.000000", "6.283185"], [0, "6.2831853"], [0, "6.28319"], [0, 2 * Math.PI], ["1.570796", "7.853982"], ["3.141592", "3.141593"], ["6.283185", "0.000000"],
+    ["4.00004", "10.2832"], ["0.0000", "6.2831"], ["0.000", "6.283"], ["0.00", "6.28"], ["0.000000e+00", "6.283185e+00"], ["3.92699", "10.2102"],
+  ]) {
+    const e = ell(s0, s1);
+    const w = e[0] as { kind: string; a0?: number; sweep?: number } | undefined;
+    check(`...a whole one from ${s0} to ${s1} is whole`, e.length === 1 && w?.kind === "ellipse" && w.sweep === undefined && w.a0 === undefined && entityPrims(e[0]).every(isClosedPrim), e);
+  }
+  // A real part stays that part: half, and one just short of a whole turn, by more than its figures could be off.
+  const half = ell("0.000000", "3.141593");
+  check("...half of one, written to 6 decimals, stays half", Math.abs(((half[0] as { sweep?: number }).sweep ?? 0) - Math.PI) < 1e-5 && same(box(half), [[-20, 0], [20, 10]]), half);
+  const part = (s0: string | number, s1: string | number, sweep: number, what: string) => {
+    const e = ell(s0, s1);
+    const w = e[0] as { kind: string; sweep?: number } | undefined;
+    check(`...${what} stays a part`, e.length === 1 && w?.kind === "ellipse" && Math.abs((w.sweep ?? 0) - sweep) < 1e-9 && !entityPrims(e[0]).some(isClosedPrim), e);
+  };
+  part("0.000000", "6.280000", 6.28, "one open by 0.003 (6 decimals)");
+  // A 0 with no decimals is exactly 0 (as JavaScript writes it), not 0 give or take a half; nor is Java's and
+  // Python's 0.0 give or take 0.05 beside an end to 15 decimals (358 degrees came in whole).
+  part(0, "5.8", 5.8, "0 to 5.8");
+  part("0.0", (358 * Math.PI) / 180, (358 * Math.PI) / 180, "0.0 to 358 degrees");
+  // A sliver the file gives to 12 decimals: 8e-6 is not nothing there.
+  part("1.234567891234", "1.234575891234", 8e-6, "a sliver of 8e-6 written to 12 decimals");
+  // A damaged start of 1e17: read at once (taking a turn off at a time, it never ended).
+  const t = Date.now();
+  const far = ell("1e17", "0");
+  check("...a start of 1e17 does not hang", Date.now() - t < 1000 && far.length <= 1, far);
 }
 {
   const { sketchToDXF } = await import("../src/io/dxf");
@@ -71,5 +106,12 @@ const same = (a: number[][], b: number[][], tol = 0.01) => a.every((p, i) => p.e
     { id: "c", kind: "line", a: [-5, 5], b: [15, 5], construction: true },
   ]));
   check("exported and read back in, a construction line is construction still", back.length > 1 && back.filter((e) => e.construction).length === 1 && back.find((e) => e.construction)?.kind === "line", back.map((e) => `${e.kind}${e.construction ? " (construction)" : ""}`));
+  // Another program's drawing, all of it on a layer it called Construction: plain curves (it came in as nothing but
+  // construction, and extruding it said there was nothing to build).
+  const theirs = parseDXF(file(["0", "CIRCLE", "8", "Construction", "10", 0, "20", 0, "30", 0, "40", 5], ["0", "LINE", "8", "construction", "10", -10, "20", 0, "30", 0, "11", 10, "21", 0, "31", 0]));
+  check("...a drawing all on a layer called Construction comes in as plain curves", theirs.length === 2 && theirs.every((e) => !e.construction && !("construction" in e)), theirs);
+  // One plain curve beside them: the layer still says construction.
+  const mixed = parseDXF(file(["0", "CIRCLE", "8", "Construction", "10", 0, "20", 0, "30", 0, "40", 5], ["0", "CIRCLE", "8", "0", "10", 20, "20", 0, "30", 0, "40", 5]));
+  check("...with one plain curve beside them, construction they stay", mixed.length === 2 && mixed[0].construction === true && !mixed[1].construction, mixed);
 }
 done();
