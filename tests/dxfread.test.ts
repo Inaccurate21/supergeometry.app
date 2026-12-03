@@ -1,6 +1,8 @@
 // Run: npx tsx tests/dxfread.test.ts
 // DXF files as CAD programs write them, read in as drawn:
 // - A polyline's rounded corners and slot ends (bulges): came in as straight corners.
+// - Arcs, circles and polylines mirrored in AutoCAD (written seen from below: extrusion 0, 0, -1): came in mirrored
+//   back, in the wrong place.
 import { check, done } from "./kit";
 import type { SketchEntity } from "../src/doc/types";
 import { entityPrims, samplePrim } from "../src/sketch/curves";
@@ -35,5 +37,16 @@ const same = (a: number[][], b: number[][], tol = 0.01) => a.every((p, i) => p.e
   check("an old-style POLYLINE: its quarter circle comes in, through its middle", !!q && Math.hypot(q.m[0] - mid[0], q.m[1] - mid[1]) < 1e-9, { kinds: old.map((e) => e.kind), m: q?.m });
   const plain = parseDXF(file(["0", "LWPOLYLINE", "8", "0", "90", 3, "70", 0, "10", 0, "20", 0, "10", 10, "20", 0, "10", 10, "20", 5]));
   check("a polyline with no bulges stays one polyline", plain.length === 1 && plain[0].kind === "polyline");
+}
+{
+  // An arc, centre (10, 0) r 5, 0 to 90 degrees seen from below: from above, centre (-10, 0), from 90 to 180.
+  const arc = parseDXF(file(["0", "ARC", "8", "0", "10", 10, "20", 0, "30", 0, "40", 5, "210", 0, "220", 0, "230", -1, "50", 0, "51", 90]));
+  check("an arc seen from below: where it is from above", same(box(arc), [[-15, 0], [-10, 5]]), box(arc));
+  const circle = parseDXF(file(["0", "CIRCLE", "8", "0", "10", 10, "20", 3, "30", 0, "40", 2, "210", 0, "220", 0, "230", -1]));
+  check("...a circle", circle[0]?.kind === "circle" && same([circle[0].center], [[-10, 3]]), circle);
+  const poly = parseDXF(file(["0", "LWPOLYLINE", "8", "0", "90", 2, "70", 0, "210", 0, "220", 0, "230", -1, "10", 0, "20", 0, "42", 1, "10", 10, "20", 0]));
+  check("...a polyline with a bulge (its half circle under, from above)", same(box(poly), [[-10, -5], [0, 0]]), box(poly));
+  const line = parseDXF(file(["0", "LINE", "8", "0", "10", 1, "20", 2, "11", 3, "21", 4, "210", 0, "220", 0, "230", -1]));
+  check("...a line is where it says (its ends are not seen from below)", line[0]?.kind === "line" && same([line[0].a, line[0].b], [[1, 2], [3, 4]]), line);
 }
 done();

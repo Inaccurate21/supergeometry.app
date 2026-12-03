@@ -456,6 +456,10 @@ export function parseDXF(text: string): SketchEntity[] {
     const codes: [number, string][] = [];
     i++;
     while (i < pairs.length && pairs[i][0] !== 0) codes.push(pairs[i++]);
+    // Circles, arcs and polylines are written in their own plane: seen from below (extrusion 0, 0, -1 - what
+    // AutoCAD writes for one mirrored), their x runs the other way.
+    const from = out.length;
+    const below = ["CIRCLE", "ARC", "LWPOLYLINE", "POLYLINE"].includes(type) && num(codes, 230, 1) < 0;
     if (type === "LINE") out.push({ id: uid(), kind: "line", a: [num(codes, 10), num(codes, 20)], b: [num(codes, 11), num(codes, 21)] });
     else if (type === "CIRCLE") out.push({ id: uid(), kind: "circle", center: [num(codes, 10), num(codes, 20)], radius: num(codes, 40) });
     else if (type === "ARC") {
@@ -502,6 +506,7 @@ export function parseDXF(text: string): SketchEntity[] {
       }
       out.push(...polylineOf(pts, bulges, closed));
     }
+    if (below) for (let k = from; k < out.length; k++) out[k] = mirrorX(out[k]);
   }
   // Only curves that make sense: real numbers, some size (a damaged file
   // mustn't put NaN or a dot into the sketch).
@@ -531,6 +536,23 @@ function polylineOf(pts: [number, number][], bulges: number[], closed: boolean):
     out.push({ id: uid(), kind: "arc", a, m: [(a[0] + b[0]) / 2 + s * dy, (a[1] + b[1]) / 2 - s * dx], b });
   }
   return out;
+}
+
+/** A curve with its x the other way (seen from below). */
+function mirrorX(e: SketchEntity): SketchEntity {
+  const X = (p: [number, number]): [number, number] => [-p[0], p[1]];
+  switch (e.kind) {
+    case "line":
+      return { ...e, a: X(e.a), b: X(e.b) };
+    case "arc":
+      return { ...e, a: X(e.a), m: X(e.m), b: X(e.b) };
+    case "circle":
+      return { ...e, center: X(e.center) };
+    case "polyline":
+      return { ...e, points: e.points.map(X) };
+    default:
+      return e;
+  }
 }
 
 function usableCurve(e: SketchEntity): boolean {
