@@ -22,6 +22,7 @@ export const UPDATES: Update[] = [
       "In a sketch, a tap on the end of a line that is picked picks that end alone (the line was kept picked with it, and Lock locked the whole line): Lock holds just that end. The same for the centre of a circle, a rectangle, a polygon or an ellipse - picked with a line's end, Coincident puts the end on the centre.",
       "In a sketch, Construction is a switch on the bottom line right after Draw (it was inside Draw's list): lit blue, the lines drawn next are construction lines; tapped again, regular lines.",
       "In a sketch, with lines picked, Delete is last on the bottom line.",
+      "In a sketch, a point slid along a level or upright line's yellow Extension (past the line's end) steps along the grid, as it does along the guide straight across from a point: on the first stretch past the end it slid freely.",
       "In a sketch, a tap on one side of a rectangle or a polygon picks that side alone (it picked the whole shape): the shape becomes its lines, joined at the corners, a rectangle's kept square. A double tap picks every line of the closed shape.",
       "A sketch on a plane no longer has 3D Sketch under Draw: it is offered when a sketch starts, beside XY, XZ and YZ, and stays under Draw in a 3D Sketch.",
       "In a sketch, a point picked - a line's end, a centre - has the round Constraints button beside it as well as Delete (it had Delete alone): Lock, and with two points Coincident or Horizontal/Vertical, a tap away.",

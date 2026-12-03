@@ -4461,8 +4461,11 @@ export class SketchTool implements Tool {
       const g = (v: number) => Math.round(v / step) * step;
       const only = used[0]?.L;
       if (!only) out.uv = [g(out.uv[0]), g(out.uv[1])];
-      else if (only.kind === "line" && only.axis === 0) out.uv = [out.uv[0], g(out.uv[1])];
-      else if (only.kind === "line" && only.axis === 1) out.uv = [g(out.uv[0]), out.uv[1]];
+      // (Along a level or upright line - a guide straight across from a point, a line itself, its extension - the
+      // grid's steps along it. The extension of a level line had none: it wins over the guide from the line's end for
+      // 400 px, and the point slid freely along that first stretch.)
+      else if (only.kind === "line" && (only.axis === 0 || Math.abs(only.d[0]) < 1e-9)) out.uv = [out.uv[0], g(out.uv[1])];
+      else if (only.kind === "line" && (only.axis === 1 || Math.abs(only.d[1]) < 1e-9)) out.uv = [g(out.uv[0]), out.uv[1]];
     }
     if (!used.length) return out;
     const labels = used.map((n) => n.label);
