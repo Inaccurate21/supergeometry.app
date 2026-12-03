@@ -206,10 +206,13 @@ export function solve(joints: Joint[], bodies: string[], values: Record<string, 
     const m = motion(joint, joint.b === body ? v[joint.id] : -v[joint.id]);
     out.set(body, mul(out.get(parent) ?? IDENTITY, m));
     if (!explode || !(explode.factor > 0)) continue;
-    const cp = explode.centers[parent];
-    const cc = explode.centers[body];
+    // (Where the two are now, and the joint's line as it now stands: moved with the body it hangs from - a lid
+    // turned up pushes its knob out along the knob's slide as it is, not as it was modelled.)
+    const pose = out.get(parent) ?? IDENTITY;
+    const cp = explode.centers[parent] && apply(pose, explode.centers[parent]);
+    const cc = explode.centers[body] && apply(out.get(body)!, explode.centers[body]);
     const between: Vec3 = cp && cc ? [cc[0] - cp[0], cc[1] - cp[1], cc[2] - cp[2]] : [0, 0, 0];
-    let dir = unit(joint.axis);
+    let dir = unit(turn(pose, joint.axis));
     const side = dir[0] * between[0] + dir[1] * between[1] + dir[2] * between[2];
     if (joint.type === "fixed" && Math.hypot(...between) > 1e-9) dir = unit(between);
     else if (side < 0) dir = [-dir[0], -dir[1], -dir[2]];

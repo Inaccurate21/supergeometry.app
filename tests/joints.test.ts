@@ -160,5 +160,18 @@ const J = (id: string, type: Joint["type"], a: string, b: string, origin: Vec3, 
   check("a quarter turn: right-hand up 0.5, left-hand down 0.5, both turned the same way", near(pr, [0, 5, 0.5], 1e-9) && near(pl, [0, 5, -0.5], 1e-9), { pr, pl });
 }
 
+// ---- exploded with a joint turned: a part is pushed along its joint's line as it is now, not as it was modelled
+{
+  const hinge = J("h", "hinge", "box", "lid", [0, 0, 10], [1, 0, 0]);
+  const slide = J("s", "slide", "lid", "knob", [0, 5, 10], [0, 0, 1]);
+  const centers: Record<string, Vec3> = { box: [0, 0, 5], lid: [0, 5, 10], knob: [0, 5, 12] };
+  const sizes = { box: 10, lid: 10, knob: 2 };
+  const posed = solve([hinge, slide], ["box", "lid", "knob"], { h: 90 });
+  const apart = solve([hinge, slide], ["box", "lid", "knob"], { h: 90 }, undefined, { factor: 1, centers, sizes });
+  const [k0, k1] = [apply(posed.get("knob")!, centers.knob), apply(apart.get("knob")!, centers.knob)];
+  const moved: Vec3 = [k1[0] - k0[0], k1[1] - k0[1], k1[2] - k0[2]];
+  check("the lid turned up a quarter: the knob pushed out along its slide as it now stands (with the lid's push)", near(moved, [20, -12, 0], 1e-9), moved);
+}
+
 console.log(failed ? `${failed} FAILED` : "all passed");
 process.exit(failed ? 1 : 0);
