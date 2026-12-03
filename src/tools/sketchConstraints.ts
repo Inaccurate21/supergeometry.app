@@ -43,7 +43,7 @@ const GLYPH: Partial<Record<ConstraintType, string>> = {
 
 /** The small sign a constraint goes by (a size: its arrow). */
 export function constraintGlyph(c: SketchConstraint): string {
-  if (c.type === "dim" || c.type === "distance") return c.prop === "angle" ? "∠" : "↔";
+  if (c.type === "dim" || c.type === "distance") return c.prop === "angle" || c.prop === "turn" ? "∠" : "↔";
   if (c.type === "pattern" || c.type === "follow") return "⛓";
   return GLYPH[c.type] ?? "•";
 }

@@ -115,6 +115,9 @@ export function placeMarks(entities: SketchEntity[], constraints: SketchConstrai
   for (const c of constraints) {
     // (A pattern's copies have no badge each: there'd be one on every copy.)
     if (c.type === "pattern" || c.type === "follow") continue;
+    // (A locked ellipse's turn: held by its Lock, not an angle that was set - its lock mark says so. Drawn, it read
+    // as a 90° constraint by an ellipse drawn upright.)
+    if (c.type === "dim" && c.held && c.prop === "turn") continue;
     // A mark only while everything it ties together is still drawn.
     if (![...(c.pts ?? []).map((p) => p.e), ...(c.curves ?? [])].every((id) => get(id))) continue;
     if (c.type === "dim" || c.type === "distance") {
