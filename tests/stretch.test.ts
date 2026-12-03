@@ -28,6 +28,10 @@ const cases: [string, () => any, [number, number, number]?][] = [
   ["box", () => makeBaseBox(20, 10, 6)],
   ["cylinder", () => makeCylinder(5, 12)],
   ["cylinder lying down", () => makeCylinder(5, 12, [0, 0, 0], [1, 0, 0])],
+  // (Made wider across its seam - the seam then on the ellipse's narrow end: "its faces didn't close up".)
+  ["cylinder made wider along Y", () => makeCylinder(8, 20), [1, 2, 1]],
+  ["cylinder made narrower along X", () => makeCylinder(8, 20), [0.5, 1, 1]],
+  ["cylinder made a tenth as wide along X", () => makeCylinder(8, 20), [0.1, 1, 1]],
   ["filleted box", () => makeBaseBox(20, 10, 6).fillet(2)],
   ["box with a hole", () => makeBaseBox(20, 10, 6).cut(makeCylinder(2, 20, [0, 0, -5]))],
   ["sphere", () => makeSphere(5)],
