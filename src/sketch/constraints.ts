@@ -267,7 +267,10 @@ function residuals(c: SketchConstraint, get: Lookup): number[] {
         // sizes has a kink right at the answer, and the last of the way there was crept.)
         const out = d - (r1.r + r2.r);
         const ins = d - Math.abs(r1.r - r2.r);
-        return [Math.abs(out) < Math.abs(ins) ? out : ins];
+        // (Two of about a size touch from outside: one inside the other would be on top of it - two the same size
+        // overlapping, put one on the other.)
+        const alike = Math.abs(r1.r - r2.r) < 0.1 * Math.min(r1.r, r2.r);
+        return [!alike && Math.abs(ins) < Math.abs(out) ? ins : out];
       }
       // A line and an ellipse: the line is as far from the centre as the ellipse reaches that way.
       const ell = e1.kind === "ellipse" ? e1 : e2.kind === "ellipse" ? e2 : null;

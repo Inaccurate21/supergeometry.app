@@ -48,4 +48,20 @@ const len = (e?: SketchEntity) => (e?.kind === "line" ? Math.hypot(e.b[0] - e.a[
   check("...the gap between them is", S.existingConstraints("distance", [ends, gap], [], [A, B]).map((c) => c.id).join() === "ll");
   check("the two ends picked: the distance between them is theirs", S.existingConstraints("distance", [ends, gap], ends.pts!, []).map((c) => c.id).join() === "pp");
 }
+{
+  // Tangent on two circles of a size that overlap: they touch from outside - not one on top of the other (with
+  // Equal, centres 8 apart became 0 apart), nor one grown round the other.
+  const circ = (id: string, x: number, r: number): SketchEntity => ({ id, kind: "circle", center: [x, 0], radius: r }) as SketchEntity;
+  for (const eq of [true, false]) {
+    const r = C.addForUser([circ("a", 0, 10), circ("b", 8, 10)], eq ? [{ id: "eq", type: "equal", curves: ["a", "b"] }] : [], [{ id: "t", type: "tangent", curves: ["a", "b"] }], "a");
+    const [A, B] = r.result.entities as Extract<SketchEntity, { kind: "circle" }>[];
+    const d = Math.hypot(A.center[0] - B.center[0], A.center[1] - B.center[1]);
+    check(`two circles r 10, 8 apart${eq ? ", Equal" : ""}: Tangent has them touch from outside`, r.ok && Math.abs(d - (A.radius + B.radius)) < 1e-6, { d, ra: A.radius, rb: B.radius });
+  }
+  // A small one mostly inside a big one: it touches it from inside, as before.
+  const r = C.addForUser([circ("a", 0, 10), circ("b", 8, 3)], [], [{ id: "t", type: "tangent", curves: ["a", "b"] }], "a");
+  const [A, B] = r.result.entities as Extract<SketchEntity, { kind: "circle" }>[];
+  const d = Math.hypot(A.center[0] - B.center[0], A.center[1] - B.center[1]);
+  check("a small circle poking out of a big one: touches it from inside", r.ok && Math.abs(d - Math.abs(A.radius - B.radius)) < 1e-6, { d, ra: A.radius, rb: B.radius });
+}
 done();
