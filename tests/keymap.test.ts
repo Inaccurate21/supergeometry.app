@@ -53,7 +53,10 @@ reset();
   customKeys.set("tool:Modify › Fillet", "G L");
   check("the same keys for another model tool: a clash", clash("G L", "tool:Modify › Shell", cmds)?.how === "same");
   check("keys that begin another's: a clash", clash("G", "tool:Modify › Shell", cmds)?.how === "start" && clash("G L M", "tool:Modify › Shell", cmds)?.how === "start");
-  check("the same keys for a sketch's tool: no clash (they are never on together)", clash("G L", "sketch:Line", cmds) === null);
+  check("the same keys for a sketch's tool: no clash (they are never on together)", clash("G L", "sketch:Extend", cmds) === null);
+  // (Line also starts from the model - L there begins a sketch with it: in the model they are on together.)
+  check("...but for one that also starts from the model: a clash", clash("G L", "sketch:Line", cmds)?.how === "same");
+  check("L for Shell: Line, which starts from the model by L, has it", sharesDefault("L", "tool:Modify › Shell", cmds).map((c) => c.label).join() === "Line");
   check("...for Undo, which works everywhere: a clash", clash("G L", "app:undo", cmds)?.how === "same");
   check("its own keys again: no clash", clash("G L", "tool:Modify › Fillet", cmds) === null);
   check("E for Shell: Extrude and Offset Face have it by default (Extend, a sketch's, does not count)", sharesDefault("E", "tool:Modify › Shell", cmds).map((c) => c.label).join() === "Extrude,Offset Face");

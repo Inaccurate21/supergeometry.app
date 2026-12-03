@@ -88,6 +88,14 @@ export const customKeys = {
 const scopeOf = (id: string) => id.split(":")[0];
 /** Can the two be on at the same time (so one key cannot be both)? A sketch's tools and the model's are not. */
 const together = (a: string, b: string) => scopeOf(a) === "app" || scopeOf(b) === "app" || scopeOf(a) === scopeOf(b);
+/** As `together`, knowing the commands: a sketch's tool that also starts from the model (Line by L) is on with the
+ * model's tools there. */
+const meet = (a: KeyCommand, b: string, cmds: KeyCommand[]): boolean => {
+  if (together(a.id, b)) return true;
+  const other = cmds.find((c) => c.id === b);
+  const fromModel = (c: KeyCommand | undefined) => !!c && scopeOf(c.id) === "sketch" && !!c.anywhere;
+  return (fromModel(a) && scopeOf(b) === "tool") || (fromModel(other) && scopeOf(a.id) === "tool");
+};
 
 /** The shortcut a command has now: its own by hand, or the app's (undefined: none). */
 export function keyOf(c: KeyCommand, set: Readonly<Record<string, string>> = custom): string | undefined {
@@ -101,7 +109,7 @@ export function keyOf(c: KeyCommand, set: Readonly<Record<string, string>> = cus
 export function clash(combo: string, id: string, cmds: KeyCommand[], set: Readonly<Record<string, string>> = custom): { with: KeyCommand; how: "same" | "start" } | null {
   for (const c of cmds) {
     const have = set[c.id];
-    if (c.id === id || !have || !together(c.id, id)) continue;
+    if (c.id === id || !have || !meet(c, id, cmds)) continue;
     if (have === combo) return { with: c, how: "same" };
     if (have.startsWith(`${combo} `) || combo.startsWith(`${have} `)) return { with: c, how: "start" };
   }
@@ -110,7 +118,7 @@ export function clash(combo: string, id: string, cmds: KeyCommand[], set: Readon
 
 /** The commands whose own (the app's) shortcut is `combo` and still is, among those that work in a scope with `id`. */
 export function sharesDefault(combo: string, id: string, cmds: KeyCommand[], set: Readonly<Record<string, string>> = custom): KeyCommand[] {
-  return cmds.filter((c) => c.id !== id && c.def === combo && !(c.id in set) && together(c.id, id));
+  return cmds.filter((c) => c.id !== id && c.def === combo && !(c.id in set) && meet(c, id, cmds));
 }
 
 const inScope = (c: KeyCommand, scope: Scope) => {
