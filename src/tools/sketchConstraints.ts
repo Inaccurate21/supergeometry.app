@@ -80,9 +80,13 @@ export function buildConstraints(type: ConstraintType | "hv", pts: PointRef[], c
       return v === null ? [] : [{ id: uid(), type, pts, curves: ids.length ? ids : undefined, value: v }];
     }
     case "fix": {
-      // Locking a curve holds all of its points (and a circle's size).
+      // Locking a curve holds all of its points (and a circle's size; an ellipse's sizes and its turn - its only
+      // point was its centre, and it could still be made any size).
       const all = [...pts, ...curves.flatMap((e) => pointsOf(e).map((q) => ({ e: e.id, p: q.p })))];
-      const sizes = curves.flatMap((e): SketchConstraint[] => (e.kind === "circle" ? [{ id: uid(), type: "dim", curves: [e.id], prop: "diameter", value: 2 * e.radius, held: true }] : []));
+      const held = (e: SketchEntity, prop: string, value: number): SketchConstraint => ({ id: uid(), type: "dim", curves: [e.id], prop, value, held: true });
+      const sizes = curves.flatMap((e): SketchConstraint[] =>
+        e.kind === "circle" ? [held(e, "diameter", 2 * e.radius)] : e.kind === "ellipse" ? [held(e, "rx", e.rx), held(e, "ry", e.ry), held(e, "turn", (e.rotation * 180) / Math.PI)] : [],
+      );
       return [...all.map((p) => ({ id: uid(), type, pts: [p] })), ...sizes];
     }
     default:
@@ -648,7 +652,7 @@ function label(c: SketchConstraint, get: (id: string) => SketchEntity | undefine
     const e = c.curves?.[0] ? get(c.curves[0]) : undefined;
     const v = c.value ?? (e && c.prop ? sizeOf(e, c.prop) : 0) ?? 0;
     const name = c.expr && /[a-z_]/i.test(c.expr) ? `${c.expr} = ` : "";
-    if (c.prop === "angle") return `${name}${trim(v, 2)}°`;
+    if (c.prop === "angle" || c.prop === "turn") return `${name}${trim(v, 2)}°`;
     if (c.prop === "radius") return `${name}R ${fmtLen(v)}`;
     if (c.prop === "diameter") return `${name}⌀ ${fmtLen(v)}`;
     return `${name}${fmtLen(v)}`;

@@ -721,7 +721,7 @@ export class SketchTool implements Tool {
       text: (id) => {
         const c = this.constraints.find((x) => x.id === id);
         if (!c || c.value === undefined) return "";
-        return c.expr ?? (c.prop === "angle" ? trimNum(c.value, 2) : trimNum(toDisplay(c.value), 3));
+        return c.expr ?? (c.prop === "angle" || c.prop === "turn" ? trimNum(c.value, 2) : trimNum(toDisplay(c.value), 3));
       },
       edit: (id, text) => this.typeConstraintValue(id, text),
       variable: (id) => {

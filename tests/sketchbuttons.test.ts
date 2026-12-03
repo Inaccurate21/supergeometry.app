@@ -27,4 +27,14 @@ const len = (e?: SketchEntity) => (e?.kind === "line" ? Math.hypot(e.b[0] - e.a[
     check(`Equal, ${anchor} staying put: both ${want} long`, res.ok && Math.abs(len(out.get("A")) - want) < 1e-6 && Math.abs(len(out.get("B")) - want) < 1e-6, { A: len(out.get("A")), B: len(out.get("B")) });
   }
 }
+{
+  // A whole ellipse locked: held as it is - its size and its turn too, as a locked circle's size is.
+  const E: SketchEntity = { id: "E", kind: "ellipse", center: [0, 0], rx: 10, ry: 5, rotation: 0.3 } as SketchEntity;
+  const lock = S.buildConstraints("fix", [], [E], [E]).map((c) => (c.type === "fix" ? { ...c, at: C.pointOf(E, c.pts![0].p)! } : c));
+  const wider = C.addStrict([E], lock, [{ id: "rx", type: "dim", curves: ["E"], prop: "rx", value: 30 }]);
+  const held = C.definedCurves([E], lock)?.defined.has("E");
+  check("a locked ellipse: its size can't be changed, it shows as held", !wider.ok && held === true, { wider: wider.ok && (wider.result.entities[0] as { rx: number }).rx, held });
+  const un = S.existingConstraints("fix", lock, [], [E]);
+  check("unlocked: all its lock goes", un.length === lock.length, { un: un.length, lock: lock.length });
+}
 done();

@@ -181,6 +181,9 @@ export function sizeOf(e: SketchEntity, prop: string): number | null {
       return e.kind === "ellipse" ? 2 * e.ry : null;
     case "angle":
       return e.kind === "line" ? (Math.atan2(e.b[1] - e.a[1], e.b[0] - e.a[0]) * 180) / Math.PI : null;
+    // An ellipse's turn, in degrees: what its Lock holds (not a size offered to type).
+    case "turn":
+      return e.kind === "ellipse" ? (e.rotation * 180) / Math.PI : null;
   }
   return null;
 }
@@ -402,7 +405,7 @@ function residuals(c: SketchConstraint, get: Lookup): number[] {
       }
       const s = sizeOf(e, c.prop);
       if (s === null) return [];
-      return c.prop === "angle" ? [wrap(((s - c.value) * Math.PI) / 180)] : [s - c.value];
+      return c.prop === "angle" || c.prop === "turn" ? [wrap(((s - c.value) * Math.PI) / 180)] : [s - c.value];
     }
   }
 }
