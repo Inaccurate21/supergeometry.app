@@ -213,3 +213,19 @@ export function assignMaterial(d: ProjectDoc, bodies: string[], m: MaterialDef |
   d.colors = colors;
   d.opacity = opacity;
 }
+
+/**
+ * A part printed (FDM), not solid: walls round its skin and the inside filled to a share. Its skin's area times the
+ * walls' thickness (no more than the whole part), and the rest of it times the infill - then that plastic's mass and
+ * how much filament (1.75 mm) it takes. An estimate, as a slicer's first figure is: top and bottom layers count as walls.
+ */
+export function printEstimate(m: MaterialDef, volumeMM3: number, areaMM2: number, infill: number, wallMM: number, filamentMM = 1.75): { kg: number; metres: number; solidKg: number } {
+  const shell = Math.min(volumeMM3, areaMM2 * wallMM);
+  const plastic = shell + Math.max(0, volumeMM3 - shell) * Math.max(0, Math.min(1, infill));
+  const kg = massOf(m, plastic);
+  const r = filamentMM / 2;
+  return { kg, metres: plastic / (Math.PI * r * r) / 1000, solidKg: massOf(m, volumeMM3) };
+}
+
+/** A plastic one prints from a reel (FDM): its printed mass is worth showing. */
+export const printable = (m: MaterialDef | undefined): boolean => !!m && m.category === "Plastic" && !/resin|rubber|silicone|epoxy|ptfe|hdpe|ldpe|pvc/i.test(`${m.id} ${m.name}`);

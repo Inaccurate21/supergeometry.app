@@ -59,7 +59,7 @@ import { bodiesOf, edgeRefOf, edgesOfFace, faceRefOf, sameSel, sourceFrame, sour
 import { isLoop, loopParent } from "./sketch/loopPlanes";
 import { builtFor, builtKey, keepBuilt } from "./doc/built";
 import { openAppSettings, setupRightColumn } from "./ui/panels";
-import { packageSection, readPackageState } from "./ui/updatePackage";
+import { packageSection, readPackageState, watchGithub } from "./ui/updatePackage";
 import { openRadial } from "./ui/radial";
 import { refreshVariablesWindow, toggleVariablesWindow, variablesWindowOpen } from "./ui/variablesWindow";
 import type { MenuRow, ToolItem } from "./ui/ui";
@@ -2612,6 +2612,8 @@ export class App implements AppContext {
     moreItem("m-update", () => void this.confirmReset());
     // (Settings → App → Updates has a way here: the package and the Android app are in this window.)
     window.addEventListener("sg-open-update", () => void this.confirmReset());
+    // A newer version published on GitHub (the updates branch): said, and More → Update installs it.
+    watchGithub(this.ui);
     // The S Pen's side button, the pen on the screen: the radial menu there - the tools of what is picked, or the
     // groups of the line at the bottom.
     window.addEventListener("sg-radial", (e) => {

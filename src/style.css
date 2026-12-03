@@ -9868,3 +9868,45 @@ html.android-app body.items-open #topbar {
   from { transform: translateX(-100%); }
   to { transform: translateX(250%); }
 }
+
+/* The update window: what the version on GitHub brings, and its Download and install. */
+.update-gh-notes {
+  margin: 4px 0 6px;
+  padding-left: 18px;
+  font-size: 12.5px;
+  color: var(--text);
+}
+.update-gh-notes li {
+  margin: 3px 0;
+}
+.update-pkg .primary-row {
+  color: #fff;
+  background: var(--accent, #3d8bff);
+  border-radius: 8px;
+  text-align: center;
+  margin: 4px 0;
+}
+
+/* Materials: a printed part's mass and filament, with its infill and walls. */
+.bim-print {
+  margin: 6px 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 12.5px;
+}
+.bim-print-head {
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+.bim-print-row {
+  display: grid;
+  grid-template-columns: 52px 1fr 54px;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+.bim-print-val {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

@@ -12,7 +12,8 @@ import { caretToEnd, textField } from "../ui/textField";
 import { icons } from "../ui/icons";
 import type { ToolPointer } from "../view/input";
 import { hitToSel, type AppContext, type Sel, type Tool } from "../tools/tool";
-import { allMaterials, assignMaterial, fmtMass, fmtVolume, massOf, MATERIAL_CLASSES, materialOf, materialRows } from "./materials";
+import { allMaterials, assignMaterial, fmtMass, fmtVolume, massOf, MATERIAL_CLASSES, materialOf, materialRows, printable, printEstimate } from "./materials";
+import { settings } from "../settings";
 
 export { fmtArea, fmtMass, fmtVolume } from "./materials";
 import { openSheet } from "./sheet";
@@ -280,6 +281,44 @@ export class BimTool implements Tool {
       }
     }
     left.append(info);
+    // ---- Printed (FDM): with a plastic one prints from (PLA, PETG, ABS…), its printed mass and filament at the
+    // infill and walls set here - a part is not printed solid.
+    const printed = sel.filter((id) => printable(materialOf(doc, id)) && this.props.get(id));
+    if (printed.length) {
+      const pr = el("div", "bim-print");
+      const s0 = settings.value;
+      let kg = 0;
+      let metres = 0;
+      let solid = 0;
+      for (const id of printed) {
+        const p = this.props.get(id)!;
+        const e = printEstimate(materialOf(doc, id)!, p.volume, p.area, s0.printInfill, s0.printWalls);
+        kg += e.kg;
+        metres += e.metres;
+        solid += e.solidKg;
+      }
+      pr.append(el("div", "bim-print-head", `3D print: ≈ ${fmtMass(kg)} · ${metres.toFixed(metres < 10 ? 2 : 1)} m of 1.75 mm filament`), el("div", "bim-sub", `Solid it would be ${fmtMass(solid)}.`));
+      const slider = (label: string, value: number, min: number, max: number, step: number, show: (v: number) => string, set: (v: number) => void) => {
+        const row = el("label", "bim-print-row");
+        const name = el("span", "", label);
+        const input = document.createElement("input");
+        input.type = "range";
+        input.min = String(min);
+        input.max = String(max);
+        input.step = String(step);
+        input.value = String(value);
+        const out = el("span", "bim-print-val", show(value));
+        input.addEventListener("input", () => (out.textContent = show(Number(input.value))));
+        input.addEventListener("change", () => (set(Number(input.value)), this.render()));
+        row.append(name, input, out);
+        return row;
+      };
+      pr.append(
+        slider("Infill", s0.printInfill, 0, 1, 0.05, (v) => `${Math.round(v * 100)}%`, (v) => settings.set("printInfill", v)),
+        slider("Walls", s0.printWalls, 0.4, 4, 0.4, (v) => `${v.toFixed(1)} mm`, (v) => settings.set("printWalls", v)),
+      );
+      left.append(pr);
+    }
 
     // ---- The library, by class; search to narrow it.
     const find = textField("bim-search");
