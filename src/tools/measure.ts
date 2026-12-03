@@ -499,7 +499,7 @@ export function measureRows(view: Viewport, items: Sel[], deltas: boolean, stric
     const edgePair = items.length === 2 && items.every((s) => s.kind === "edge");
     if (info.length === 2) {
       const [a, b] = info;
-      const m = closestPair(a.points, b.points);
+      const m = nearest(a.pieces, b.pieces);
       // (Two points: one distance, not the same one twice under two names.)
       if (!items.every((s) => s.kind === "vertex")) out.push({ name: "Minimum distance", value: fmtLen(m.d), at: mid(m.p, m.q), a: m.p, b: m.q });
       out.push({ name: "Distance (centers)", value: fmtLen(dist(a.anchor, b.anchor)), at: mid(a.anchor, b.anchor), a: a.anchor, b: b.anchor });
@@ -543,7 +543,7 @@ function describe(view: Viewport, s: Sel, deltas: boolean): Described | null {
       // (A point has no size of its own: it is picked to measure from. Its X, Y, Z are listed only with the X, Y, Z
       // deltas asked for.)
       const u = UNIT_MM[units()];
-      return { rows: deltas ? [{ name: "Point (X, Y, Z)", value: v.map((c) => trim(c / u, 3)).join(", "), at: v }] : [], anchor: v, points: [v] };
+      return { rows: deltas ? [{ name: "Point (X, Y, Z)", value: v.map((c) => trim(c / u, 3)).join(", "), at: v }] : [], anchor: v, points: [v], pieces: [[v]] };
     }
     if (s.kind === "face") {
       const f = b.faces[s.face];
@@ -557,7 +557,7 @@ function describe(view: Viewport, s: Sel, deltas: boolean): Described | null {
         rows.push({ name: f.round.hole ? "Diameter · hole" : "Diameter", value: `Ø ${fmtLen(2 * r)}`, at: across?.mid ?? f.center, ...(across ? { a: across.a, b: across.b } : {}) });
         rows.push({ name: "Radius", value: `R ${fmtLen(r)}`, at: across?.b ?? f.center, ...(across ? { a: across.mid, b: across.b } : {}) });
       }
-      return { rows, anchor: f.center, points: pts, dir: f.plane ? f.normal : undefined };
+      return { rows, anchor: f.center, points: pts, pieces: inThrees(pts), dir: f.plane ? f.normal : undefined };
     }
     if (s.kind === "edge") {
       const e = b.edges[s.edge];
@@ -568,7 +568,7 @@ function describe(view: Viewport, s: Sel, deltas: boolean): Described | null {
         const r = circumradius(pts[0], pts[Math.floor(pts.length / 3)], pts[Math.floor((2 * pts.length) / 3)]);
         if (r) rows.push({ name: "Diameter", value: fmtLen(2 * r), at: e.mid }, { name: "Radius", value: fmtLen(r), at: e.mid });
       }
-      return { rows, anchor: e.mid, points: pts, dir: e.type === "LINE" ? e.dir : undefined };
+      return { rows, anchor: e.mid, points: pts, pieces: inTwos(pts), dir: e.type === "LINE" ? e.dir : undefined };
     }
     const pts: Vec3[] = [];
     for (let i = 0; i < b.positions.length; i += 3) pts.push([b.positions[i], b.positions[i + 1], b.positions[i + 2]]);
@@ -585,6 +585,7 @@ function describe(view: Viewport, s: Sel, deltas: boolean): Described | null {
       ],
       anchor: center,
       points: pts,
+      pieces: inThrees(Array.from(b.indices, (i) => pts[i])),
     };
   }
 }
@@ -593,6 +594,9 @@ interface Described {
   rows: Row[];
   anchor: Vec3;
   points: Vec3[];
+  /** What it is made of, to measure how near it comes: its mesh's triangles (a face, a body), its line's pieces (an
+   * edge), or one point. */
+  pieces: Vec3[][];
   dir?: Vec3;
 }
 
@@ -651,6 +655,138 @@ function acrossCylinder(b: BodyMesh, face: number, r: number, hole: boolean, cen
   if (ul < 1e-9) return null;
   const u: Vec3 = [u0[0] / ul, u0[1] / ul, u0[2] / ul];
   return { a: [mid[0] - u[0] * r, mid[1] - u[1] * r, mid[2] - u[2] * r], b: [mid[0] + u[0] * r, mid[1] + u[1] * r, mid[2] + u[2] * r], mid };
+}
+
+const inThrees = (ps: Vec3[]): Vec3[][] => Array.from({ length: Math.floor(ps.length / 3) }, (_, i) => ps.slice(3 * i, 3 * i + 3));
+const inTwos = (ps: Vec3[]): Vec3[][] => Array.from({ length: Math.floor(ps.length / 2) }, (_, i) => ps.slice(2 * i, 2 * i + 2));
+const along = (p: Vec3, d: Vec3, t: number): Vec3 => [p[0] + d[0] * t, p[1] + d[1] * t, p[2] + d[2] * t];
+const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
+
+/**
+ * How near two things come: the nearest points of their pieces (triangles, line pieces, points) - not only of their
+ * meshes' corners, which a flat face has four of (a plate and a cube 5 over it measured 63.8 between corners).
+ * Pairs that cannot come nearer than the best so far are passed over.
+ */
+function nearest(a: Vec3[][], b: Vec3[][]): { d: number; p: Vec3; q: Vec3 } {
+  let best = closestPair(a.flat(), b.flat());
+  if (!a.length || !b.length) return best;
+  // (A very big pair - two whole fine bodies - is looked at in part, as the corners were.)
+  const k = Math.max(1, Math.ceil(Math.sqrt((a.length * b.length) / 4e6)));
+  const ball = (ps: Vec3[][]) =>
+    ps.map((t) => {
+      const c: Vec3 = [0, 1, 2].map((i) => t.reduce((s, p) => s + p[i], 0) / t.length) as Vec3;
+      return { c, r: Math.max(...t.map((p) => dist(p, c))) };
+    });
+  const [ba, bb] = [ball(a), ball(b)];
+  for (let i = 0; i < a.length; i += k)
+    for (let j = 0; j < b.length; j += k) {
+      if (dist(ba[i].c, bb[j].c) - ba[i].r - bb[j].r >= best.d) continue;
+      const m = piecesNearest(a[i], b[j]);
+      if (m.d < best.d) best = m;
+    }
+  return best;
+}
+
+function piecesNearest(a: Vec3[], b: Vec3[]): { d: number; p: Vec3; q: Vec3 } {
+  const flat = (t: Vec3[]) => t.length === 3 && len(cross(sub(t[1], t[0]), sub(t[2], t[0]))) < 1e-12;
+  // (A triangle with no area is its three sides.)
+  if (flat(a)) return [[a[0], a[1]], [a[1], a[2]], [a[2], a[0]]].map((s) => piecesNearest(s, b)).reduce((x, y) => (y.d < x.d ? y : x));
+  if (flat(b)) return [[b[0], b[1]], [b[1], b[2]], [b[2], b[0]]].map((s) => piecesNearest(a, s)).reduce((x, y) => (y.d < x.d ? y : x));
+  if (a.length < 3 && b.length < 3) {
+    const [p, q] = segSeg(a[0], a[1] ?? a[0], b[0], b[1] ?? b[0]);
+    return { d: dist(p, q), p, q };
+  }
+  if (a.length < 3) return segTri(a[0], a[1] ?? a[0], b);
+  if (b.length < 3) {
+    const m = segTri(b[0], b[1] ?? b[0], a);
+    return { d: m.d, p: m.q, q: m.p };
+  }
+  let best = segTri(a[0], a[1], b);
+  for (const [s, t] of [[a[1], a[2]], [a[2], a[0]]]) {
+    const m = segTri(s, t, b);
+    if (m.d < best.d) best = m;
+  }
+  for (const [s, t] of [[b[0], b[1]], [b[1], b[2]], [b[2], b[0]]]) {
+    const m = segTri(s, t, a);
+    if (m.d < best.d) best = { d: m.d, p: m.q, q: m.p };
+  }
+  return best;
+}
+
+/** The nearest points of a line piece (or a point: both ends the same) and a triangle. */
+function segTri(s: Vec3, t: Vec3, tri: Vec3[]): { d: number; p: Vec3; q: Vec3 } {
+  const hit = segThroughTri(s, t, tri);
+  if (hit) return { d: 0, p: hit, q: hit };
+  const qs = ptTri(s, tri);
+  let best = { d: dist(s, qs), p: s, q: qs };
+  const qt = ptTri(t, tri);
+  if (dist(t, qt) < best.d) best = { d: dist(t, qt), p: t, q: qt };
+  for (const [u, v] of [[tri[0], tri[1]], [tri[1], tri[2]], [tri[2], tri[0]]]) {
+    const [p, q] = segSeg(s, t, u, v);
+    if (dist(p, q) < best.d) best = { d: dist(p, q), p, q };
+  }
+  return best;
+}
+
+/** The nearest points of two line pieces (either may be a point). */
+function segSeg(p1: Vec3, q1: Vec3, p2: Vec3, q2: Vec3): [Vec3, Vec3] {
+  const [d1, d2, r] = [sub(q1, p1), sub(q2, p2), sub(p1, p2)];
+  const [a, e, f] = [dot(d1, d1), dot(d2, d2), dot(d2, r)];
+  const eps = 1e-18;
+  let s = 0;
+  let t = 0;
+  if (a <= eps && e <= eps) return [p1, p2];
+  if (a <= eps) t = clamp01(f / e);
+  else {
+    const c = dot(d1, r);
+    if (e <= eps) s = clamp01(-c / a);
+    else {
+      const b = dot(d1, d2);
+      const den = a * e - b * b;
+      s = den > eps ? clamp01((b * f - c * e) / den) : 0;
+      t = (b * s + f) / e;
+      if (t < 0) [t, s] = [0, clamp01(-c / a)];
+      else if (t > 1) [t, s] = [1, clamp01((b - c) / a)];
+    }
+  }
+  return [along(p1, d1, s), along(p2, d2, t)];
+}
+
+/** The point of a triangle nearest a point. */
+function ptTri(p: Vec3, [a, b, c]: Vec3[]): Vec3 {
+  const [ab, ac, ap] = [sub(b, a), sub(c, a), sub(p, a)];
+  const [d1, d2] = [dot(ab, ap), dot(ac, ap)];
+  if (d1 <= 0 && d2 <= 0) return a;
+  const bp = sub(p, b);
+  const [d3, d4] = [dot(ab, bp), dot(ac, bp)];
+  if (d3 >= 0 && d4 <= d3) return b;
+  const vc = d1 * d4 - d3 * d2;
+  if (vc <= 0 && d1 >= 0 && d3 <= 0) return along(a, ab, d1 / (d1 - d3));
+  const cp = sub(p, c);
+  const [d5, d6] = [dot(ab, cp), dot(ac, cp)];
+  if (d6 >= 0 && d5 <= d6) return c;
+  const vb = d5 * d2 - d1 * d6;
+  if (vb <= 0 && d2 >= 0 && d6 <= 0) return along(a, ac, d2 / (d2 - d6));
+  const va = d3 * d6 - d5 * d4;
+  if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) return along(b, sub(c, b), (d4 - d3) / (d4 - d3 + (d5 - d6)));
+  const den = 1 / (va + vb + vc);
+  return along(along(a, ab, vb * den), ac, vc * den);
+}
+
+/** Where a line piece goes through a triangle (null where it does not). */
+function segThroughTri(p: Vec3, q: Vec3, [a, b, c]: Vec3[]): Vec3 | null {
+  const [e1, e2, d] = [sub(b, a), sub(c, a), sub(q, p)];
+  const h = cross(d, e2);
+  const det = dot(e1, h);
+  if (Math.abs(det) < 1e-12) return null;
+  const s = sub(p, a);
+  const u = dot(s, h) / det;
+  if (u < 0 || u > 1) return null;
+  const w = cross(s, e1);
+  const v = dot(d, w) / det;
+  if (v < 0 || u + v > 1) return null;
+  const t = dot(e2, w) / det;
+  return t < 0 || t > 1 ? null : along(p, d, t);
 }
 
 function closestPair(a: Vec3[], b: Vec3[]): { d: number; p: Vec3; q: Vec3 } {
