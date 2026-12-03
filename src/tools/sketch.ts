@@ -6303,9 +6303,11 @@ export class SketchTool implements Tool {
         const i = this.selPts.findIndex((x) => refKey(x) === refKey(r));
         if (i >= 0) this.selPts.splice(i, 1);
         else (this.selPts.push(r), this.pickSeq.set(refKey(r), ++this.seq));
-        // A point of a spline that is itself picked (it was picked to show its points): the pick is now that point,
-        // not the whole curve with it - the gimbal moves the point (and can take it off the plane), not the curve.
-        if (i < 0 && !p.shift && this.selected.has(r.e) && this.entities.find((x) => x.id === r.e)?.kind === "spline") this.selected.delete(r.e);
+        // A point of a curve that is itself picked (a line's end, a circle's or a rectangle's centre, a spline's point
+        // shown when it was picked): the pick is now that point, not the whole curve with it - Lock holds that end
+        // alone (with the line still picked it locked the whole line), Coincident ties that point, the gimbal moves
+        // it (a spline's off the plane too). (Shift adds the point to the pick, the curve kept.)
+        if (i < 0 && !p.shift && this.selected.has(r.e)) this.selected.delete(r.e);
         return this.selectionChanged();
       }
     }

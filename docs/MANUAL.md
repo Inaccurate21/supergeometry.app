@@ -278,13 +278,17 @@ is dashed in orange, right on the line (the same circle drawn twice is
 dashed too), so a second line hidden under the first can be seen and deleted.
 
 **Construction lines** are helpers: they guide the drawing but don't make
-regions. The Construction / Regular button switches the selection (or new
-lines).
+regions. **Construction**, right after **Draw** on the bottom line, is a switch: lit blue, the
+lines drawn next are construction lines; tapped again, regular lines. With lines picked, their own
+**Construction** switches them.
 
 **Constraints** keep a drawing in shape: horizontal, vertical, parallel,
 perpendicular, tangent, equal, coincident, lock, distance, angle and size
 dimensions. Select one or two things, then tap a constraint (the first thing
-picked stays put, the others adapt to it). Constraints are strict: one that
+picked stays put, the others adapt to it). A point can be picked on its own: a line's end,
+or the centre of a circle, a rectangle, a polygon or an ellipse - tap it (on a line that is
+picked already, the tap picks its end instead of the line). **Lock** then holds that point
+alone, and two points picked can be made **Coincident** (a line's end on a circle's centre). Constraints are strict: one that
 contradicts those already there isn't added - remove the old one first, or
 switch **Auto constrain** off; a typed value that can't be met is refused
 rather than bending the sketch. Their marks are small and faint, a colour per
