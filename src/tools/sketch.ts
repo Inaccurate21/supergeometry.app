@@ -1492,6 +1492,7 @@ export class SketchTool implements Tool {
   setKind(kind: Kind): void {
     // (3D Sketch put down: its line under way is done - kept as it is.)
     if (this.kind === "bodyDraw" && kind !== "bodyDraw") this.endBodyLine();
+    this.bdClosed = false;
     // The video guide for the tool picked up (none for Select, which every tool goes back to).
     if (kind !== this.kind) showGuide(kind === "select" ? null : kind, GUIDE_NAMES[kind] ?? kind[0].toUpperCase() + kind.slice(1));
     // Phones: once a tool is picked the column shows just icons (names are back on the next sketch).
@@ -2804,6 +2805,7 @@ export class SketchTool implements Tool {
     if (!bd) {
       this.planeFromFirst(here, hit && hit.body === spot.body ? hit.tri : -1, this.app.view.body(spot.body));
       this.bd = { pts: [here], bodies: [spot.body], ids: [], near: false };
+      this.bdClosed = false;
       this.endLit = null;
       this.snapLit = null;
       this.drawBodyLine();
@@ -3009,7 +3011,11 @@ export class SketchTool implements Tool {
     });
   }
 
-  /** The line closed: straight back to its start, and done (the next tap starts another). */
+  /**
+   * The line closed: straight back to its start, and done - 3D Sketch stays on, the next tap starts another. (A
+   * right-click or Esc just after is taken as ending the line, as the hint says they do: it put 3D Sketch down, the
+   * line being ended already.)
+   */
   private closeBodyLine(): void {
     const bd = this.bd;
     if (!bd) return;
@@ -3017,9 +3023,13 @@ export class SketchTool implements Tool {
     bd.pts.push(bd.pts[0]);
     this.commitBodyLine();
     this.bd = null;
+    this.bdClosed = true;
     this.clearBodyLine();
     this.updatePanel();
+    this.setHint("Closed. Tap a point for the next shape - the tick puts 3D Sketch down.");
   }
+  /** A line closed, and no other begun since (see closeBodyLine). */
+  private bdClosed = false;
 
   /** The line as the sketch's curves: a straight spline through space from each point to the next, on the body. */
   private commitBodyLine(): void {
@@ -3787,9 +3797,11 @@ export class SketchTool implements Tool {
   /** Right-click: end the current chain/shape (and keep what's drawn). */
   context(p?: ToolPointer): void {
     // 3D Sketch: the line under way ends there - the tool stays on, the next tap starts another.
-    if (this.kind === "bodyDraw" && this.bd) {
+    if (this.kind === "bodyDraw" && (this.bd || this.bdClosed)) {
+      this.bdClosed = false;
       this.endBodyLine();
-      return this.updatePanel();
+      this.updatePanel();
+      return this.setHint();
     }
     if (this.kind === "spline" && this.pts.length >= 2) return this.finishSpline(false);
     if (this.pts.length) return this.resetDrawing();
@@ -4056,7 +4068,9 @@ export class SketchTool implements Tool {
     }
     if (k === "escape") {
       // Step out one level: the shape being drawn → the selection → the drawing tool (to Select) → the sketch.
-      if (this.pts.length || this.edit.picking || this.edit.offsetOf || this.edit.extendFrom || this.edit.alignFrom || this.edit.filletFrom || this.filletEdit) this.resetDrawing();
+      // (3D Sketch: a line under way, or one just closed, is the shape - ended, the tool stays on. See context.)
+      if (this.kind === "bodyDraw" && (this.bd || this.bdClosed)) this.context();
+      else if (this.pts.length || this.edit.picking || this.edit.offsetOf || this.edit.extendFrom || this.edit.alignFrom || this.edit.filletFrom || this.filletEdit) this.resetDrawing();
       else if (this.selected.size || this.selPts.length) this.clearSelection();
       else if (this.kind !== "select" && this.phase === "draw" && this.sketchId) this.setKind("select");
       else this.app.setTool(null);

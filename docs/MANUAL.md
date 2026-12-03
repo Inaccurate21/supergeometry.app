@@ -204,7 +204,8 @@ is cleaned up into a few lines, arcs and smooth curves, corners kept, so an extr
 gets a handful of faces, not hundreds; end where you began to close it), **3D Sketch** (also offered when a sketch starts,
 beside XY, XZ and YZ: straight lines between points on bodies, like a wireframe. Tap points on a body - a line can go
 on to another body. Points snap to corners and to lines already drawn, lit yellow. Tap the first point again (or
-**Close**) to close a shape; a right-click or a double tap ends the line, and the next tap starts another. Closed
+**Close**) to close a shape; a right-click, Esc or a double tap ends the line, and the next tap starts another. 3D Sketch
+stays on until the tick: a right-click or Esc just after a shape closes does not put it down. Closed
 shapes that lie flat extrude like any sketch's - a **New** body to begin with. **Generate Geometry**, beside **Draw**,
 turns all the shapes into faces, and makes a solid where they close all round; it follows the lines when they change),
 Rectangle (diagonal / centre / 3 points), Circle
