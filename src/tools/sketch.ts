@@ -2168,11 +2168,29 @@ export class SketchTool implements Tool {
           this.edit.dy = Math.sin(a) * sp;
           this.refreshPreview();
         };
+        // (Where Count is among the panel's numbers: Spacing and Total after it are told each other's new value.)
+        const at = items.filter((it) => it.type === "number").length;
+        const nowDeg = () => (Math.hypot(this.edit.dx, this.edit.dy) > 1e-12 ? (Math.atan2(this.edit.dy, this.edit.dx) * 180) / Math.PI : (this.patDirDeg ?? dirDeg));
+        const tell = () => {
+          const sp = Math.hypot(this.edit.dx, this.edit.dy);
+          const vals: number[] = [];
+          vals[at + 1] = sp;
+          vals[at + 2] = sp * (this.edit.count - 1);
+          this.app.ui.updatePanelValues(vals);
+        };
+        // From the first copy to the last: the spacing shares it out (kept while the count changes).
+        const total = (v: number) => {
+          if (!(Math.abs(v) > 1e-9)) return;
+          this.patTotal = v;
+          setPolar(v / Math.max(1, this.edit.count - 1), nowDeg());
+          tell();
+        };
         items.push(
-          { type: "number", label: "Count", value: this.edit.count, kind: "int", min: 2, expr: this.edit.countExpr, onExpr: (e) => (this.edit.countExpr = e ?? undefined), onInput: (v) => ((this.edit.count = v), this.refreshPreview()) },
+          { type: "number", label: "Count", value: this.edit.count, kind: "int", min: 2, expr: this.edit.countExpr, onExpr: (e) => (this.edit.countExpr = e ?? undefined), onInput: (v) => ((this.edit.count = v), this.patTotal ? total(this.patTotal) : (this.refreshPreview(), tell())) },
           // Each from the values as they are now (not as when the panel opened:
           // a spacing typed after the direction used to put the old direction back).
-          { type: "number", label: "Spacing", value: spacing, kind: "length", onInput: (v) => setPolar(v, Math.hypot(this.edit.dx, this.edit.dy) > 1e-12 ? (Math.atan2(this.edit.dy, this.edit.dx) * 180) / Math.PI : (this.patDirDeg ?? dirDeg)) },
+          { type: "number", label: "Spacing", value: spacing, kind: "length", onInput: (v) => ((this.patTotal = 0), setPolar(v, nowDeg()), tell()) },
+          { type: "number", label: "Total", value: spacing * (this.edit.count - 1), kind: "length", onInput: total },
           { type: "number", label: "Direction", value: dirDeg, kind: "angle", onInput: (v) => ((this.patDirDeg = v), setPolar(Math.hypot(this.edit.dx, this.edit.dy), v)) },
           apply(`Apply (${selCount})`, () => this.applyTransform()),
         );
@@ -5227,6 +5245,7 @@ export class SketchTool implements Tool {
     const c = this.selectionCentre();
     if (k === null || !c) return false;
     this.patDrag = { axis: k, from: p, center: c };
+    this.patTotal = 0;
     this.patBox?.dispose();
     this.patBox = null;
     return true;
@@ -6843,6 +6862,8 @@ export class SketchTool implements Tool {
   /** New curves the offset would add (one curve, or the whole chain in Chain mode). */
   /** Fill Pattern: a point in the shape tapped, and the fill being set there (a new one, or the shape's own). */
   private fillAt: Vec2 | null = null;
+  /** Linear Pattern: the Total typed (first copy to last), kept while the count changes; 0, the spacing is. */
+  private patTotal = 0;
   private fillId: string | null = null;
 
   /** The fill as its values are now, and the curves that makes (null: no closed shape there any more). */

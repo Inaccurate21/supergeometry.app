@@ -1965,12 +1965,18 @@ export class TransformOp extends FeatureOp<TransformFeature> {
           },
           ...copy,
         ];
-      case "linear":
+      case "linear": {
+        const o = this.feature.op;
         return [
-          this.num("Count", "op.count", "int", { min: 2 }),
-          this.num("Spacing", "op.spacing", "length"),
+          // (Total typed last: more or fewer copies share the same length out. Else the spacing stays, and the Total
+          // shown follows.)
+          this.num("Count", "op.count", "int", { min: 2, onInput: () => (o.kind !== "linear" ? this.update() : this.keepTotal ? this.setTotal(this.keepTotal) : this.setSpacing(o.spacing)) }),
+          this.num("Spacing", "op.spacing", "length", { onInput: (v) => ((this.keepTotal = 0), this.setSpacing(v)) }),
+          // From the first to the last: the spacing is that over the gaps between them.
+          { type: "number" as const, label: "Total", value: o.kind === "linear" ? o.spacing * (o.count - 1) : 0, kind: "length" as const, onInput: (v: number) => this.setTotal(v) },
           ...(inBody ? [] : [patternLink]),
         ];
+      }
       case "circular":
         return [
           this.num("Count", "op.count", "int", { min: 2 }),
@@ -2096,9 +2102,21 @@ export class TransformOp extends FeatureOp<TransformFeature> {
     const o = this.feature.op;
     if (o.kind !== "linear" || !(Math.abs(v) > 1e-9)) return;
     o.spacing = v;
-    this.app.ui.updatePanelValues([o.count, v]);
+    this.app.ui.updatePanelValues([o.count, v, v * (o.count - 1)]);
     this.patDim?.setValue(v);
     this.update();
+  }
+
+  /** The Total typed (from the first copy to the last), kept while the count changes; 0: the spacing is. */
+  private keepTotal = 0;
+
+  /** A row as long as this from the first to the last: the spacing shares it out (its formula, if it had one, let go). */
+  private setTotal(v: number): void {
+    const o = this.feature.op;
+    if (o.kind !== "linear" || !(Math.abs(v) > 1e-9)) return;
+    this.keepTotal = v;
+    this.setExpr("op.spacing", null);
+    this.setSpacing(v / Math.max(1, o.count - 1));
   }
 
   private setSpread(v: number): void {
@@ -2117,7 +2135,7 @@ export class TransformOp extends FeatureOp<TransformFeature> {
       const d = this.dir;
       if (!this.patHandle) {
         this.patHandle = new Handle(this.app.view, "arrow");
-        this.patDim = new DimWidget(this.app.view, { boxAt: "beyond", boxGap: 96, dir: d, value: o.spacing, onInput: (v, text) => (this.typedInto("op.spacing", text), this.setSpacing(v)), onCommit: () => this.done() });
+        this.patDim = new DimWidget(this.app.view, { boxAt: "beyond", boxGap: 96, dir: d, value: o.spacing, onInput: (v, text) => ((this.keepTotal = 0), this.typedInto("op.spacing", text), this.setSpacing(v)), onCommit: () => this.done() });
       }
       const first = add(this.center, scale(d, o.spacing));
       this.patHandle.set(first, o.spacing < 0 ? scale(d, -1) : d);
@@ -2218,6 +2236,7 @@ export class TransformOp extends FeatureOp<TransformFeature> {
     const o = this.feature.op;
     if (this.patHandle?.hit(p) && (o.kind === "linear" || o.kind === "circular")) {
       this.patDrag = { from: p, v0: o.kind === "linear" ? o.spacing : o.angle };
+      this.keepTotal = 0;
       this.patHandle.setHot(true);
       return true;
     }

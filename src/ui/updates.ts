@@ -19,6 +19,7 @@ export const UPDATES: Update[] = [
   {
     date: "2026-12-03",
     fixed: [
+      "Patterns in a row (of bodies, or in a sketch) have a Total beside Spacing: how far from the first copy to the last. Type it and the copies share it out evenly; change the Count and they still fill that length.",
       "Offset Edge takes round edges too: a hole's rim, a disc's rim, a rounded corner or a curve. Pick it, then the flat face: the same curve that far from it, on the face (the circle round a hole, the circle inside a disc). A negative distance is the other side.",
       "Extrude: a new Taper end % shows on the shape at once, not only after the tick.",
       "In a sketch, a closed shape lights up when the pointer (a mouse, or a pen held over the screen) is inside it: that is the shape a tap picks, with its arrow to pull it up.",
