@@ -465,10 +465,13 @@ export function parseProject(text: string): ProjectDoc {
  */
 function cleanLooks(doc: ProjectDoc): void {
   const hex = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+  // (As #rrggbb, what everything reads them as: "#f80" and "#ff880080" went into a GLB as null and a 3MF as
+  // "#F80FF". How see-through a body is, is its opacity.)
+  const six = (c: string) => (c.length === 4 ? `#${[...c.slice(1)].map((x) => x + x).join("")}` : c.slice(0, 7));
   const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-  if (doc.colors !== undefined) doc.colors = record(doc.colors) ? Object.fromEntries(Object.entries(doc.colors).filter((e): e is [string, string] => typeof e[1] === "string" && hex.test(e[1]))) : undefined;
+  if (doc.colors !== undefined) doc.colors = record(doc.colors) ? Object.fromEntries(Object.entries(doc.colors).filter((e): e is [string, string] => typeof e[1] === "string" && hex.test(e[1])).map(([k, c]) => [k, six(c)])) : undefined;
   if (doc.opacity !== undefined) doc.opacity = record(doc.opacity) ? Object.fromEntries(Object.entries(doc.opacity).filter((e): e is [string, number] => typeof e[1] === "number" && Number.isFinite(e[1]))) : undefined;
-  if (Array.isArray(doc.customMaterials)) for (const m of doc.customMaterials) if (typeof m.color !== "string" || !hex.test(m.color)) m.color = "#9aa3ad";
+  if (Array.isArray(doc.customMaterials)) for (const m of doc.customMaterials) m.color = typeof m.color === "string" && hex.test(m.color) ? six(m.color) : "#9aa3ad";
 }
 
 export function migrate(raw: unknown): ProjectDoc {
