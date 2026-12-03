@@ -478,7 +478,10 @@ export function measureRows(view: Viewport, items: Sel[], deltas: boolean, stric
         }
       }
       const cos = corner ? dot(corner.u, corner.v) / (len(corner.u) * len(corner.v) || 1) : Math.abs(dot(a.dir!, b.dir!));
-      const ang = (Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI;
+      // (A flat face's way is its normal: an edge with a face makes the angle to the face, not to its normal - an
+      // upright edge on a top face is at 90 degrees to it.)
+      const toNormal = !corner && (items[0].kind === "face") !== (items[1].kind === "face");
+      const ang = (toNormal ? 90 : 0) + ((toNormal ? -1 : 1) * Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI;
       angle = { name: "Angle", value: `${trim(ang, 2)}°`, at: corner?.at ?? mid(a.anchor, b.anchor) };
       // At a corner: the arc from one edge round to the other, a third of the way along the shorter one, and the
       // angle said at the middle of it.

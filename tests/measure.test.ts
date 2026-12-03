@@ -1,6 +1,7 @@
 // Run: npx tsx tests/measure.test.ts
 // Measure on real meshes: the nearest distance between two faces or two edges was only from corner to corner of
-// their meshes (a plate's top and a cube's bottom 5 apart, over it: 63.8).
+// their meshes (a plate's top and a cube's bottom 5 apart, over it: 63.8); an edge with a face gave the angle to the
+// face's normal (an upright edge on a top face: 0 degrees).
 import { check, done, block, cylinder } from "./kit";
 import { regenerate } from "../src/kernel/engine";
 
@@ -29,6 +30,12 @@ const near = (a: number, b: number, tol = 1e-3) => Math.abs(a - b) < tol;
   const cubeEdge = cube.edges.findIndex((e: any) => e.type === "LINE" && Math.abs(Math.abs(e.dir[2]) - 1) < 1e-6 && Math.abs(e.mid[0] - 45) < 1e-6 && Math.abs(e.mid[1] - 45) < 1e-6);
   const rows2 = measureRows(view, [{ kind: "edge", body: "plate", edge: plateEdge } as any, { kind: "edge", body: "cube", edge: cubeEdge } as any], false);
   check("two edges crossing at a slant, apart: their nearest points' distance", near(value(rows2, /^Minimum distance/), Math.hypot(45, 5)), rows2.map((r) => `${r.name} ${r.value}`));
+  const top = face(cube, 17);
+  const upright = cube.edges.findIndex((e: any) => e.type === "LINE" && Math.abs(Math.abs(e.dir[2]) - 1) < 1e-6);
+  const flat = cube.edges.findIndex((e: any) => e.type === "LINE" && Math.abs(e.dir[2]) < 1e-6 && Math.abs(e.mid[2] - 17) < 1e-6);
+  const a1 = value(measureRows(view, [{ kind: "edge", body: "cube", edge: upright } as any, { kind: "face", body: "cube", face: top } as any], false), /^Angle/);
+  const a2 = value(measureRows(view, [{ kind: "edge", body: "cube", edge: flat } as any, { kind: "face", body: "cube", face: top } as any], false), /^Angle/);
+  check("an upright edge with the top face: 90 degrees; an edge lying in it: 0", near(a1, 90) && near(a2, 0), { a1, a2 });
 }
 {
   // Two pins, r 5 and r 3, their axes 30 apart.
