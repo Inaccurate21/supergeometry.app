@@ -163,14 +163,26 @@ class Parser {
   }
 
   private term(): number {
+    const start = this.i;
     let v = this.power();
+    // (A plain number on the left, as in 3/8in.)
+    let plain = /^\s*(\d+\.?\d*|\.\d+)\s*$/.test(this.s.slice(start, this.i));
     for (;;) {
       this.ws();
       const c = this.s[this.i];
       // Multiplying/dividing two lengths would square units; treat the right side as a plain number.
       if (c === "*") (this.i++, (v *= this.power() / (this.lengths ? this.defaultScale : 1)));
-      else if (c === "/") (this.i++, (v /= this.power() / (this.lengths ? this.defaultScale : 1)));
-      else return v;
+      else if (c === "/") {
+        this.i++;
+        const at = this.i;
+        const r = this.power();
+        // A fraction with a unit after it is that much of the unit: 3/8in is three eighths of an inch (the unit
+        // was the 8's alone: 3 mm over 3/8 of an inch, a speck).
+        const frac = this.lengths && plain ? /^\s*(\d+\.?\d*|\.\d+)\s*(mm|cm|m|in|ft|"|')\s*$/i.exec(this.s.slice(at, this.i)) : null;
+        const q = frac ? parseFloat(frac[1]) : 0;
+        v = q ? (v / this.defaultScale / q) * (r / q) : v / (r / (this.lengths ? this.defaultScale : 1));
+      } else return v;
+      plain = false;
     }
   }
 
