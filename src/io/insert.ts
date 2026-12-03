@@ -474,7 +474,13 @@ export function parseDXF(text: string): SketchEntity[] {
       const mx = num(codes, 11);
       const my = num(codes, 21);
       const rx = Math.hypot(mx, my);
-      out.push({ id: uid(), kind: "ellipse", center: [num(codes, 10), num(codes, 20)], rx, ry: rx * num(codes, 40, 1), rotation: Math.atan2(my, mx) });
+      // A part of one: from its start to its end (on the ellipse, 0 at the end of its long axis, anticlockwise -
+      // clockwise seen from below).
+      const [s0, s1] = [num(codes, 41, 0), num(codes, 42, 2 * Math.PI)];
+      let sweep = s1 - s0;
+      while (sweep <= 0 && Number.isFinite(sweep)) sweep += 2 * Math.PI;
+      const part = sweep < 2 * Math.PI - 1e-9 ? { a0: num(codes, 230, 1) < 0 ? -s1 : s0, sweep } : {};
+      out.push({ id: uid(), kind: "ellipse", center: [num(codes, 10), num(codes, 20)], rx, ry: rx * num(codes, 40, 1), rotation: Math.atan2(my, mx), ...part });
     } else if (type === "LWPOLYLINE") {
       // (Each vertex: its 10 and 20, and the bulge of the side from it to the next.)
       const pts: [number, number][] = [];

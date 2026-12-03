@@ -3,6 +3,7 @@
 // - A polyline's rounded corners and slot ends (bulges): came in as straight corners.
 // - Arcs, circles and polylines mirrored in AutoCAD (written seen from below: extrusion 0, 0, -1): came in mirrored
 //   back, in the wrong place.
+// - A part of an ellipse (start and end given): came in whole.
 import { check, done } from "./kit";
 import type { SketchEntity } from "../src/doc/types";
 import { entityPrims, samplePrim } from "../src/sketch/curves";
@@ -48,5 +49,18 @@ const same = (a: number[][], b: number[][], tol = 0.01) => a.every((p, i) => p.e
   check("...a polyline with a bulge (its half circle under, from above)", same(box(poly), [[-10, -5], [0, 0]]), box(poly));
   const line = parseDXF(file(["0", "LINE", "8", "0", "10", 1, "20", 2, "11", 3, "21", 4, "210", 0, "220", 0, "230", -1]));
   check("...a line is where it says (its ends are not seen from below)", line[0]?.kind === "line" && same([line[0].a, line[0].b], [[1, 2], [3, 4]]), line);
+}
+{
+  // Half an ellipse, rx 10, ry 5: from 0 to pi, the top half.
+  const top = parseDXF(file(["0", "ELLIPSE", "8", "0", "10", 0, "20", 0, "30", 0, "11", 10, "21", 0, "31", 0, "40", 0.5, "41", 0, "42", Math.PI]));
+  check("half an ellipse comes in as that half", top[0]?.kind === "ellipse" && same(box(top), [[-10, 0], [10, 5]]), box(top));
+  // Its major axis up, a quarter from -pi/2 to 0: from (5, 0) round to (0, 10).
+  const q = parseDXF(file(["0", "ELLIPSE", "8", "0", "10", 0, "20", 0, "30", 0, "11", 0, "21", 10, "31", 0, "40", 0.5, "41", -Math.PI / 2, "42", 0]));
+  check("...a quarter of one turned upright", same(box(q), [[0, 0], [5, 10]]), box(q));
+  // Seen from below (written for one mirrored): the same half is the bottom half.
+  const under = parseDXF(file(["0", "ELLIPSE", "8", "0", "10", 0, "20", 0, "30", 0, "11", 10, "21", 0, "31", 0, "210", 0, "220", 0, "230", -1, "40", 0.5, "41", 0, "42", Math.PI]));
+  check("...the half of one seen from below: the other half", same(box(under), [[-10, -5], [10, 0]]), box(under));
+  const whole = parseDXF(file(["0", "ELLIPSE", "8", "0", "10", 0, "20", 0, "30", 0, "11", 10, "21", 0, "31", 0, "40", 0.5, "41", 0, "42", 2 * Math.PI]));
+  check("...a whole one stays whole", whole[0]?.kind === "ellipse" && (whole[0] as { sweep?: number }).sweep === undefined, whole);
 }
 done();
