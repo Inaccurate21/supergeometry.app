@@ -1,6 +1,6 @@
 // Run: npx tsx tests/keymap.test.ts
 // Shortcuts set by hand: how a press is written, which are refused, which clash, and what a press runs.
-import { clash, customKeys, keyOf, KeyRunner, refused, sharesDefault, shownKey, startsDefault, strokeOf, type KeyCommand, type Scope } from "../src/ui/keymap";
+import { clash, customKeys, keyOf, KeyRunner, named, ownKeyScopes, refused, sharesDefault, shownKey, startsDefault, startsNote, stopsIn, strokeOf, takenFrom, type KeyCommand, type Scope } from "../src/ui/keymap";
 import { check, done } from "./kit";
 
 const ran: string[] = [];
@@ -62,6 +62,108 @@ reset();
   check("...for Undo, which works everywhere: a clash", clash("G L", "app:undo", cmds)?.how === "same");
   check("its own keys again: no clash", clash("G L", "tool:Modify › Fillet", cmds) === null);
   check("E for Shell: Extrude and Offset Face have it by default (Extend, a sketch's, does not count)", sharesDefault("E", "tool:Modify › Shell", cmds).map((c) => c.label).join() === "Extrude,Offset Face");
+}
+reset();
+{
+  // Where another's own key really stops, as app.ts has them: Fit's F only in the model (a tool open has the plain
+  // keys), Circle's C in the model (a sketch begun with it) and in a sketch, Construction only in a sketch.
+  const wide = [...cmds, cmd("app:fit", "Fit the view", "F"), cmd("tool:Modify › Chamfer", "Chamfer"), { ...cmd("sketch:Circle", "Circle", "C"), anywhere: true }, cmd("sketch:Construction", "Construction"), cmd("tool:Modify › Move/Rotate", "Move/Rotate", "M"), cmd("sketch:Move/Rotate", "Move/Rotate", "M"), cmd("tool:Sketch", "Sketch", "S"), cmd("tool:Transform › Scale", "Scale", "S"), cmd("sketch:Scale", "Scale", "S")];
+  const at = (s: Scope) => new KeyRunner(() => wide, () => s);
+  const circle = wide.find((c) => c.id === "sketch:Circle")!;
+  const fit = wide.find((c) => c.id === "app:fit")!;
+  check("own keys run: Fit's F in the model only, Undo's Ctrl+Z everywhere, Circle's C in the model and a sketch", ownKeyScopes(fit).join() === "model" && ownKeyScopes(cmds[0]).join() === "model,sketch,other" && ownKeyScopes(circle).join() === "model,sketch");
+  // (Chamfer given C H: in the model C waits for the H, in a sketch C still draws a circle.)
+  check("C H for Chamfer: Circle's C stops in the model only", stopsIn(circle, "tool:Modify › Chamfer", wide).join() === "model" && startsNote("C H", "tool:Modify › Chamfer", wide) === "Circle's own C begins the same way: it runs no more in the model");
+  customKeys.set("tool:Modify › Chamfer", "C H");
+  check("...as the keys do: C waits in the model, and is the sketch's own in a sketch", at("model").press("C", 1000) === "wait" && at("sketch").press("C", 1000) === null);
+  reset();
+  check("C X for Construction: Circle's C stops in a sketch only", startsNote("C X", "sketch:Construction", wide) === "Circle's own C begins the same way: it runs no more in a sketch");
+  // (Construction given F X: F still fits in the model, and in a sketch it never did anything - nothing to say.)
+  check("F X for Construction: nothing stops (Fit's F was the model's, Fillet's a model tool's)", !stopsIn(fit, "sketch:Construction", wide).length && !startsDefault("F X", "sketch:Construction", wide).length && startsNote("F X", "sketch:Construction", wide) === null);
+  customKeys.set("sketch:Construction", "F X");
+  check("...as the keys do: F in the model means what it did", at("model").press("F", 1000) === null);
+  reset();
+  check("E X for Shell: everywhere Extrude's and Offset Face's E ran, so no place is named", startsNote("E X", "tool:Modify › Shell", wide) === "Extrude's own E and Offset Face's own E begins the same way: it runs no more");
+  check("M X for Undo: Move/Rotate's M of the model and of a sketch is said once, with no place", startsNote("M X", "app:undo", wide) === "Move/Rotate's own M begins the same way: it runs no more");
+  check("Ctrl+Z X for Line: Undo's Ctrl+Z stops in the model and in a sketch, not with another tool open", startsNote("Ctrl+Z X", "sketch:Line", wide) === "Undo's own Ctrl+Z begins the same way: it runs no more in the model and in a sketch");
+  customKeys.set("sketch:Line", "Ctrl+Z X");
+  check("...as the keys do", at("model").press("Ctrl+Z", 1000) === "wait" && at("sketch").press("Ctrl+Z", 1000) === "wait" && at("other").press("Ctrl+Z", 1000) === null);
+  reset();
+  // (A name of the model and of a sketch: where its key stops, against where any of its rows ran it - the row whose
+  // key does not stop counts too.)
+  check("M X for Chamfer: Move/Rotate's M stops in the model only", startsNote("M X", "tool:Modify › Chamfer", wide) === "Move/Rotate's own M begins the same way: it runs no more in the model");
+  customKeys.set("tool:Modify › Chamfer", "M X");
+  check("...as the keys do: M waits in the model, and still moves in a sketch", at("model").press("M", 1000) === "wait" && at("sketch").press("M", 1000) === null);
+  reset();
+  check("M X for Construction: Move/Rotate's M stops in a sketch only", startsNote("M X", "sketch:Construction", wide) === "Move/Rotate's own M begins the same way: it runs no more in a sketch");
+  customKeys.set("sketch:Construction", "M X");
+  check("...as the keys do: M is the model's Move/Rotate's yet, and waits in a sketch", at("model").press("M", 1000) === null && at("sketch").press("M", 1000) === "wait");
+  reset();
+  check("S X for Chamfer: the Sketch tool's S stops everywhere it ran, Scale's in the model only", startsNote("S X", "tool:Modify › Chamfer", wide) === "Sketch's own S begins the same way: it runs no more; Scale's own S begins the same way: it runs no more in the model");
+}
+reset();
+{
+  // The model's Offset Edge and a sketch's (which also starts from the model): one action in two places. As app.ts
+  // runs them: the tool whenever no other tool is open (with nothing picked it waits for an edge), the sketch's in a
+  // sketch, or from the model with nothing picked.
+  let picked = false;
+  const oe: KeyCommand[] = [
+    cmd("app:undo", "Undo", "Ctrl+Z"),
+    cmd("tool:Modify › Fillet", "Fillet", "F"),
+    { id: "tool:Modify › Offset Edge", label: "Offset Edge", group: "x", def: "O", run: () => scope === "model" && (ran.push("tool"), true) },
+    { ...cmd("sketch:Line", "Line", "L"), anywhere: true },
+    { id: "sketch:Offset Edge", label: "Offset Edge", group: "x", def: "O", anywhere: true, run: () => (scope === "sketch" || (scope === "model" && !picked)) && (ran.push(scope === "sketch" ? "sketch" : "sketch from the model"), true) },
+    cmd("sketch:Fillet", "Fillet"),
+  ];
+  const r = new KeyRunner(() => oe, () => scope);
+  customKeys.set("tool:Modify › Offset Edge", "Shift+O");
+  check("Offset Edge's tool and its sketch row: the same keys are no clash, either way round", clash("Shift+O", "sketch:Offset Edge", oe) === null);
+  customKeys.replace({ "sketch:Offset Edge": "Shift+O" });
+  check("...set the other way first", clash("Shift+O", "tool:Modify › Offset Edge", oe) === null);
+  customKeys.replace({ "tool:Modify › Offset Edge": "Shift+O", "sketch:Offset Edge": "Shift+O" });
+  picked = true;
+  ran.length = 0;
+  check("both Shift+O: in the model with an edge picked, the tool runs", r.press("Shift+O", 1000) === "run" && ran.join() === "tool");
+  picked = false;
+  ran.length = 0;
+  check("...with nothing picked, the tool too (it waits for an edge), as before", r.press("Shift+O", 5000) === "run" && ran.join() === "tool");
+  scope = "sketch";
+  ran.length = 0;
+  check("...and in a sketch, the sketch's", r.press("Shift+O", 9000) === "run" && ran.join() === "sketch");
+  scope = "model";
+  check("...and O, both rows' own, runs nothing now", r.press("O", 13000) === "off");
+  // (Only the one action: another sketch row that starts from the model, or another model tool, still clashes.)
+  check("a sketch row of another name still clashes with the tool's keys", clash("Shift+O", "sketch:Line", oe)?.how === "same" && clash("Shift+O", "tool:Modify › Fillet", oe)?.how === "same");
+  customKeys.replace({ "tool:Modify › Offset Edge": "Shift+O" });
+  check("...and keys that begin the other's still clash (the longer could never be reached in the model)", clash("Shift+O X", "sketch:Offset Edge", oe)?.how === "start");
+  check("...and the twin takes nothing from the tool", !takenFrom("Shift+O", "sketch:Offset Edge", oe).length);
+  // (Both rows on the same keys, then a third command given them: it takes them from each row it is on with, as the
+  // window does. From one only, the other would keep keys that never run it.)
+  const give = (id: string, combo: string) => (takenFrom(combo, id, oe).forEach((x) => customKeys.set(x.id, null)), customKeys.set(id, combo));
+  const both = { "tool:Modify › Offset Edge": "Shift+O", "sketch:Offset Edge": "Shift+O" };
+  customKeys.replace({ ...both });
+  const fromBoth = takenFrom("Shift+O", "sketch:Line", oe);
+  check("both rows on Shift+O, then Line given it: taken from both", fromBoth.map((c) => c.id).join() === "tool:Modify › Offset Edge,sketch:Offset Edge" && named(fromBoth, oe) === "Offset Edge and the sketch's Offset Edge");
+  give("sketch:Line", "Shift+O");
+  scope = "sketch";
+  ran.length = 0;
+  check("...in a sketch Shift+O runs Line, and O is the sketch's Offset Edge's again", JSON.stringify(customKeys.all) === '{"sketch:Line":"Shift+O"}' && r.press("Shift+O", 20000) === "run" && ran.join() === "sketch:Line" && r.press("O", 25000) === null);
+  scope = "model";
+  customKeys.replace({ ...both });
+  give("app:undo", "Shift+O");
+  picked = true;
+  ran.length = 0;
+  check("...Undo given it: taken from both, and Shift+O undoes", JSON.stringify(customKeys.all) === '{"app:undo":"Shift+O"}' && r.press("Shift+O", 30000) === "run" && ran.join() === "app:undo");
+  customKeys.replace({ ...both });
+  check("...a model tool given it: taken from both (the sketch's starts from the model too)", takenFrom("Shift+O", "tool:Modify › Fillet", oe).length === 2);
+  // (A sketch's tool that never starts from the model is not on with the model's Offset Edge: the tool keeps its keys.)
+  check("...a sketch's Fillet given it: taken from the sketch's Offset Edge only, and said so", named(takenFrom("Shift+O", "sketch:Fillet", oe), oe) === "the sketch's Offset Edge");
+  give("sketch:Fillet", "Shift+O");
+  ran.length = 0;
+  const toolRuns = r.press("Shift+O", 35000) === "run" && ran.join() === "tool";
+  scope = "sketch";
+  ran.length = 0;
+  check("...the tool still runs with an edge picked, and the sketch's Fillet in a sketch", toolRuns && r.press("Shift+O", 40000) === "run" && ran.join() === "sketch:Fillet");
 }
 reset();
 {

@@ -5,7 +5,7 @@
 // away, Esc leaves it as it was. The small arrow beside a changed one puts the app's own back.
 
 import { icons } from "./icons";
-import { clash, customKeys, keyOf, refused, sharesDefault, startsDefault, strokeOf, type KeyCommand } from "./keymap";
+import { clash, customKeys, keyOf, named, refused, sharesDefault, startsNote, strokeOf, takenFrom, type KeyCommand } from "./keymap";
 import { el } from "./ui";
 
 let source: (() => KeyCommand[]) | null = null;
@@ -118,12 +118,15 @@ export function showKeys(): void {
     else if (hit?.how === "start") say(`${combo} cannot be ${c.label}'s: ${hit.with.label} has ${customKeys.all[hit.with.id]}, which begins the same way.`, true);
     else {
       const also: string[] = [];
-      // (The same keys set for another command: they are this one's now, and that one has its own again.)
-      if (hit) (customKeys.set(hit.with.id, null), also.push(`taken from ${hit.with.label}`));
+      // (The same keys set for others: they are this one's now, and those have their own again. Both Offset Edge
+      // rows, where they shared them.)
+      const from = takenFrom(combo, c.id, cmds);
+      if (from.length) (from.forEach((x) => customKeys.set(x.id, null)), also.push(`taken from ${named(from, cmds)}`));
       const shared = sharesDefault(combo, c.id, cmds);
       if (shared.length) also.push(`it is ${shared.map((x) => x.label).join(" and ")}'s own key too: this runs first`);
-      const begun = startsDefault(combo, c.id, cmds);
-      if (begun.length) also.push(`${begun.map((x) => `${x.label}'s own ${x.def}`).join(" and ")} begins the same way: it runs no more`);
+      // (Only where the other key really stops: Chamfer given "C H" leaves C drawing a circle in a sketch.)
+      const begun = startsNote(combo, c.id, cmds);
+      if (begun) also.push(begun);
       customKeys.set(c.id, combo === c.def ? null : combo);
       say(`${c.label}: ${combo}${also.length ? ` (${also.join("; ")})` : ""}.`);
     }
