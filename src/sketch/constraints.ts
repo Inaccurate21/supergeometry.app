@@ -181,6 +181,9 @@ export function sizeOf(e: SketchEntity, prop: string): number | null {
       return e.kind === "ellipse" ? 2 * e.ry : null;
     case "angle":
       return e.kind === "line" ? (Math.atan2(e.b[1] - e.a[1], e.b[0] - e.a[0]) * 180) / Math.PI : null;
+    // An ellipse's turn, in degrees: what its Lock holds (not a size offered to type).
+    case "turn":
+      return e.kind === "ellipse" ? (e.rotation * 180) / Math.PI : null;
   }
   return null;
 }
@@ -264,7 +267,10 @@ function residuals(c: SketchConstraint, get: Lookup): number[] {
         // sizes has a kink right at the answer, and the last of the way there was crept.)
         const out = d - (r1.r + r2.r);
         const ins = d - Math.abs(r1.r - r2.r);
-        return [Math.abs(out) < Math.abs(ins) ? out : ins];
+        // (Two of about a size touch from outside: one inside the other would be on top of it - two the same size
+        // overlapping, put one on the other.)
+        const alike = Math.abs(r1.r - r2.r) < 0.1 * Math.min(r1.r, r2.r);
+        return [!alike && Math.abs(ins) < Math.abs(out) ? ins : out];
       }
       // A line and an ellipse: the line is as far from the centre as the ellipse reaches that way.
       const ell = e1.kind === "ellipse" ? e1 : e2.kind === "ellipse" ? e2 : null;
@@ -402,7 +408,7 @@ function residuals(c: SketchConstraint, get: Lookup): number[] {
       }
       const s = sizeOf(e, c.prop);
       if (s === null) return [];
-      return c.prop === "angle" ? [wrap(((s - c.value) * Math.PI) / 180)] : [s - c.value];
+      return c.prop === "angle" || c.prop === "turn" ? [wrap(((s - c.value) * Math.PI) / 180)] : [s - c.value];
     }
   }
 }

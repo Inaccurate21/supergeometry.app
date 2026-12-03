@@ -80,14 +80,28 @@ export function buildConstraints(type: ConstraintType | "hv", pts: PointRef[], c
       return v === null ? [] : [{ id: uid(), type, pts, curves: ids.length ? ids : undefined, value: v }];
     }
     case "fix": {
-      // Locking a curve holds all of its points (and a circle's size).
+      // Locking a curve holds all of its points (and a circle's size; an ellipse's sizes and its turn - its only
+      // point was its centre, and it could still be made any size).
       const all = [...pts, ...curves.flatMap((e) => pointsOf(e).map((q) => ({ e: e.id, p: q.p })))];
-      const sizes = curves.flatMap((e): SketchConstraint[] => (e.kind === "circle" ? [{ id: uid(), type: "dim", curves: [e.id], prop: "diameter", value: 2 * e.radius, held: true }] : []));
+      const held = (e: SketchEntity, prop: string, value: number): SketchConstraint => ({ id: uid(), type: "dim", curves: [e.id], prop, value, held: true });
+      const sizes = curves.flatMap((e): SketchConstraint[] =>
+        e.kind === "circle" ? [held(e, "diameter", 2 * e.radius)] : e.kind === "ellipse" ? [held(e, "rx", e.rx), held(e, "ry", e.ry), held(e, "turn", (e.rotation * 180) / Math.PI)] : [],
+      );
       return [...all.map((p) => ({ id: uid(), type, pts: [p] })), ...sizes];
     }
     default:
       return [{ id: uid(), type, curves: ids }];
   }
+}
+
+/**
+ * Equal: the size dimensions that would fight it - those on the curves picked other than the one that stays put
+ * (the setting's first or last picked; it was always the first, so with "last picked" the last one shrank to the first).
+ */
+export function equalKept(constraints: SketchConstraint[], curves: SketchEntity[], anchor: string | undefined): SketchConstraint[] {
+  const stays = anchor && curves.some((e) => e.id === anchor) ? anchor : curves[0]?.id;
+  const others = new Set(curves.filter((e) => e.id !== stays).map((e) => e.id));
+  return constraints.filter((c) => !(c.type === "dim" && c.curves?.length === 1 && others.has(c.curves[0]) && ["length", "radius", "diameter"].includes(c.prop ?? "")));
 }
 
 /** Current distance between two points, or a point and a line. */
@@ -138,6 +152,9 @@ export function existingConstraints(type: ConstraintType | "hv", constraints: Sk
     const cp = c.pts ?? [];
     if (!cv.length && !cp.length) return false;
     if (type === "fix") return cp.every(ptIn);
+    // A distance is the selection's when it is between just what is picked: two lines picked are not the two ends
+    // of theirs a distance was put between (it showed for the gap, and setting the gap deleted it).
+    if (type === "distance") return cv.length === ids.size && cp.length === pts.length && cv.every((id) => ids.has(id)) && cp.every((p) => ptKeys.has(`${p.e}:${p.p}`));
     // Every curve and point it involves is in the selection.
     return cv.every((id) => ids.has(id)) && cp.every(ptIn) && (cv.length + cp.length > 1 || ids.size + pts.length === 1);
   });
@@ -638,7 +655,7 @@ function label(c: SketchConstraint, get: (id: string) => SketchEntity | undefine
     const e = c.curves?.[0] ? get(c.curves[0]) : undefined;
     const v = c.value ?? (e && c.prop ? sizeOf(e, c.prop) : 0) ?? 0;
     const name = c.expr && /[a-z_]/i.test(c.expr) ? `${c.expr} = ` : "";
-    if (c.prop === "angle") return `${name}${trim(v, 2)}°`;
+    if (c.prop === "angle" || c.prop === "turn") return `${name}${trim(v, 2)}°`;
     if (c.prop === "radius") return `${name}R ${fmtLen(v)}`;
     if (c.prop === "diameter") return `${name}⌀ ${fmtLen(v)}`;
     return `${name}${fmtLen(v)}`;

@@ -181,12 +181,13 @@ export function stretchShape(shape: Shape3D, center: Vec3, k: Vec3): Shape3D {
             for (let j = 0; j < nv; j++) grid.SetValue(i + 1, j + 1, map(s.Value(u0 + ((u1 - u0) * i) / (nu - 1), uv.VMin + ((uv.VMax - uv.VMin) * j) / (nv - 1))));
           return keep(new oc.GeomAPI_PointsToBSplineSurface(grid, 3, 8, oc.GeomAbs_Shape.GeomAbs_C2, fitTol)).Surface();
         };
-        // The face covers its whole parameter rectangle (a cylinder's side, a
-        // fillet): the new surface as it is. Otherwise cut to its stretched edges.
+        // The face covers its whole parameter rectangle (a sphere, in two halves): the new surface as it is.
+        // Otherwise - a cylinder's side too - cut to its stretched edges: a whole round side fitted on its own did
+        // not meet its stretched rims where its seam fell on the ellipse's narrow end ("its faces didn't close up").
         const whole = keep(new oc.BRepBuilderAPI_MakeFace(oc.BRep_Tool.Surface(face), uv.UMin, uv.UMax, uv.VMin, uv.VMax, 1e-7)).Face();
         const a0 = measureArea(cast(face) as never);
         const a1 = measureArea(cast(whole) as never);
-        if (Math.abs(a0 - a1) <= Math.max(a0, a1) * 1e-6) {
+        if (split && Math.abs(a0 - a1) <= Math.max(a0, a1) * 1e-6) {
           if (split) {
             // In two halves (a sphere: one face, closed round and pinched at
             // its poles, didn't sew into a closed skin on its own).

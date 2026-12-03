@@ -6,6 +6,7 @@
 // (moved) cage - edits on it stay on it.
 
 import type { Feature, FreeformFeature, ProjectDoc, TransformFeature, Vec3 } from "./types";
+import { applyFreeformEdits } from "./freeformEdits";
 
 /** x' = A x + t as rows [a00 a01 a02 t0, …]. */
 export type Affine = number[];
@@ -85,7 +86,8 @@ export function freeformBodies(features: readonly Feature[], upto = features.len
     }
     // An Edit Freeform step: the freeform (and its copies) with the new cage.
     if (f.type === "freeformEdit") {
-      for (const [id, ff] of out) if (ff.feature.id === f.target) out.set(id, { ...ff, feature: { ...ff.feature, ...f.patch } });
+      // (As the engine puts it in: what it turned off is off - Thickness, Symmetry - not still there from before.)
+      for (const [id, ff] of out) if (ff.feature.id === f.target) out.set(id, { ...ff, feature: applyFreeformEdits([ff.feature, f])[0] as FreeformFeature });
       continue;
     }
     if (f.type === "transform") {

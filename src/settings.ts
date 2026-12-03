@@ -231,6 +231,8 @@ class SettingsStore {
     } catch {
       // Unavailable storage just means defaults.
     }
+    // (Saved as something other than settings - null in a damaged store: the usual ones. Null stopped the app.)
+    if (!saved || typeof saved !== "object" || Array.isArray(saved)) saved = {};
     this.value = { ...DEFAULTS, ...saved, snap: { ...DEFAULTS.snap, ...(saved.snap ?? {}) } };
     // The overhang check is a look at the model before printing, not a way of working: off each time the app is
     // opened, whatever it was left as. (Left on, the next visit began with every model in red and grey.)

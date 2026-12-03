@@ -456,6 +456,10 @@ export function parseDXF(text: string): SketchEntity[] {
     const codes: [number, string][] = [];
     i++;
     while (i < pairs.length && pairs[i][0] !== 0) codes.push(pairs[i++]);
+    // Circles, arcs and polylines are written in their own plane: seen from below (extrusion 0, 0, -1 - what
+    // AutoCAD writes for one mirrored), their x runs the other way.
+    const from = out.length;
+    const below = ["CIRCLE", "ARC", "LWPOLYLINE", "POLYLINE"].includes(type) && num(codes, 230, 1) < 0;
     if (type === "LINE") out.push({ id: uid(), kind: "line", a: [num(codes, 10), num(codes, 20)], b: [num(codes, 11), num(codes, 21)] });
     else if (type === "CIRCLE") out.push({ id: uid(), kind: "circle", center: [num(codes, 10), num(codes, 20)], radius: num(codes, 40) });
     else if (type === "ARC") {
@@ -470,13 +474,23 @@ export function parseDXF(text: string): SketchEntity[] {
       const mx = num(codes, 11);
       const my = num(codes, 21);
       const rx = Math.hypot(mx, my);
-      out.push({ id: uid(), kind: "ellipse", center: [num(codes, 10), num(codes, 20)], rx, ry: rx * num(codes, 40, 1), rotation: Math.atan2(my, mx) });
+      // A part of one: from its start to its end (on the ellipse, 0 at the end of its long axis, anticlockwise -
+      // clockwise seen from below).
+      const [s0, s1] = [num(codes, 41, 0), num(codes, 42, 2 * Math.PI)];
+      let sweep = s1 - s0;
+      while (sweep <= 0 && Number.isFinite(sweep)) sweep += 2 * Math.PI;
+      const part = sweep < 2 * Math.PI - 1e-9 ? { a0: num(codes, 230, 1) < 0 ? -s1 : s0, sweep } : {};
+      out.push({ id: uid(), kind: "ellipse", center: [num(codes, 10), num(codes, 20)], rx, ry: rx * num(codes, 40, 1), rotation: Math.atan2(my, mx), ...part });
     } else if (type === "LWPOLYLINE") {
-      const xs = codes.filter((c) => c[0] === 10).map((c) => Number(c[1]));
-      const ys = codes.filter((c) => c[0] === 20).map((c) => Number(c[1]));
-      const closed = (num(codes, 70) & 1) === 1;
-      const pts = xs.map((x, k) => [x, ys[k]] as [number, number]);
-      if (pts.length >= 2) out.push({ id: uid(), kind: "polyline", points: pts, closed });
+      // (Each vertex: its 10 and 20, and the bulge of the side from it to the next.)
+      const pts: [number, number][] = [];
+      const bulges: number[] = [];
+      for (const [k, v] of codes) {
+        if (k === 10) pts.push([Number(v), 0]), bulges.push(0);
+        else if (k === 20 && pts.length) pts[pts.length - 1][1] = Number(v);
+        else if (k === 42 && pts.length) bulges[bulges.length - 1] = Number(v);
+      }
+      out.push(...polylineOf(pts, bulges, (num(codes, 70) & 1) === 1));
     } else if (type === "SPLINE") {
       const fx = codes.filter((c) => c[0] === 11).map((c) => Number(c[1]));
       const fy = codes.filter((c) => c[0] === 21).map((c) => Number(c[1]));
@@ -488,18 +502,65 @@ export function parseDXF(text: string): SketchEntity[] {
     } else if (type === "POLYLINE") {
       const closed = (num(codes, 70) & 1) === 1;
       const pts: [number, number][] = [];
+      const bulges: number[] = [];
       while (i < pairs.length && pairs[i][1] === "VERTEX") {
         i++;
         const v: [number, string][] = [];
         while (i < pairs.length && pairs[i][0] !== 0) v.push(pairs[i++]);
         pts.push([num(v, 10), num(v, 20)]);
+        bulges.push(num(v, 42));
       }
-      if (pts.length >= 2) out.push({ id: uid(), kind: "polyline", points: pts, closed });
+      out.push(...polylineOf(pts, bulges, closed));
     }
+    if (below) for (let k = from; k < out.length; k++) out[k] = mirrorX(out[k]);
+    // (On the layer export puts construction curves on: construction again.)
+    if (codes.some((c) => c[0] === 8 && c[1].toUpperCase() === "CONSTRUCTION")) for (let k = from; k < out.length; k++) out[k] = { ...out[k], construction: true };
   }
   // Only curves that make sense: real numbers, some size (a damaged file
   // mustn't put NaN or a dot into the sketch).
   return out.filter(usableCurve);
+}
+
+/**
+ * A polyline as drawn: one polyline where every side is straight; where sides bulge (a rounded corner, a slot's
+ * end - the bulge is the tangent of a quarter of the arc's angle, + anticlockwise), its lines and arcs.
+ */
+function polylineOf(pts: [number, number][], bulges: number[], closed: boolean): SketchEntity[] {
+  if (pts.length < 2) return [];
+  if (!bulges.some((b) => Number.isFinite(b) && Math.abs(b) > 1e-9)) return [{ id: uid(), kind: "polyline", points: pts, closed }];
+  const out: SketchEntity[] = [];
+  const sides = closed ? pts.length : pts.length - 1;
+  for (let k = 0; k < sides; k++) {
+    const a = pts[k];
+    const b = pts[(k + 1) % pts.length];
+    const g = bulges[k] ?? 0;
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    if (!(Math.abs(g) > 1e-9) || !Number.isFinite(g)) {
+      out.push({ id: uid(), kind: "line", a, b });
+      continue;
+    }
+    // The arc's middle: off the side's middle by its sagitta, to the right going round anticlockwise.
+    const s = g / 2;
+    out.push({ id: uid(), kind: "arc", a, m: [(a[0] + b[0]) / 2 + s * dy, (a[1] + b[1]) / 2 - s * dx], b });
+  }
+  return out;
+}
+
+/** A curve with its x the other way (seen from below). */
+function mirrorX(e: SketchEntity): SketchEntity {
+  const X = (p: [number, number]): [number, number] => [-p[0], p[1]];
+  switch (e.kind) {
+    case "line":
+      return { ...e, a: X(e.a), b: X(e.b) };
+    case "arc":
+      return { ...e, a: X(e.a), m: X(e.m), b: X(e.b) };
+    case "circle":
+      return { ...e, center: X(e.center) };
+    case "polyline":
+      return { ...e, points: e.points.map(X) };
+    default:
+      return e;
+  }
 }
 
 function usableCurve(e: SketchEntity): boolean {

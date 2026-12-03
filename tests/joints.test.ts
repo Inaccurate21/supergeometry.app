@@ -139,5 +139,39 @@ const J = (id: string, type: Joint["type"], a: string, b: string, origin: Vec3, 
   check("a cylinder's wall: its own axis", !!c && Math.abs(c.dir[2]) > 1 - 1e-9 && Math.hypot(c.origin[0], c.origin[1]) < 1e-6, c);
 }
 
+// ---- a joint that follows another keeps to its own limits: the one it follows stops where it would pass them
+{
+  const A = J("A", "hinge", "base", "g1", [0, 0, 0], [0, 0, 1]);
+  const B = J("B", "hinge", "base", "g2", [20, 0, 0], [0, 0, 1], { min: -90, max: 0, drive: { joint: "A", ratio: -2 } });
+  const C = J("C", "slide", "base", "g3", [0, 0, 0], [1, 0, 0], { min: -5, max: 30, drive: { joint: "B", ratio: 0.5 } });
+  const e = effective([A, B], { A: 100 });
+  check("a gear following at -2, held to -90..0: the one it follows stops at 45, the gear at -90", e.A === 45 && e.B === -90, e);
+  const f = effective([A, B], { A: -10 });
+  check("the other way: stops where the gear would pass 0", f.A === 0 && f.B === 0, f);
+  const g = effective([A, { ...B, min: undefined, max: undefined }, C], { A: 100 });
+  check("a joint two along (-5..30, at 0.5 of the gear): it stops the first at 5", g.A === 5 && g.B === -10 && g.C === -5, g);
+}
+
+// ---- a screw on a left-hand thread: a turn the way a right-hand one goes in brings it out
+{
+  const r = J("s", "screw", "bolt", "nut", [0, 0, 0], [0, 0, 1], { pitch: 2 });
+  const l = { ...r, left: true };
+  const [pr, pl] = [apply(solve([r], ["bolt", "nut"], { s: 90 }).get("nut")!, [5, 0, 0]), apply(solve([l], ["bolt", "nut"], { s: 90 }).get("nut")!, [5, 0, 0])];
+  check("a quarter turn: right-hand up 0.5, left-hand down 0.5, both turned the same way", near(pr, [0, 5, 0.5], 1e-9) && near(pl, [0, 5, -0.5], 1e-9), { pr, pl });
+}
+
+// ---- exploded with a joint turned: a part is pushed along its joint's line as it is now, not as it was modelled
+{
+  const hinge = J("h", "hinge", "box", "lid", [0, 0, 10], [1, 0, 0]);
+  const slide = J("s", "slide", "lid", "knob", [0, 5, 10], [0, 0, 1]);
+  const centers: Record<string, Vec3> = { box: [0, 0, 5], lid: [0, 5, 10], knob: [0, 5, 12] };
+  const sizes = { box: 10, lid: 10, knob: 2 };
+  const posed = solve([hinge, slide], ["box", "lid", "knob"], { h: 90 });
+  const apart = solve([hinge, slide], ["box", "lid", "knob"], { h: 90 }, undefined, { factor: 1, centers, sizes });
+  const [k0, k1] = [apply(posed.get("knob")!, centers.knob), apply(apart.get("knob")!, centers.knob)];
+  const moved: Vec3 = [k1[0] - k0[0], k1[1] - k0[1], k1[2] - k0[2]];
+  check("the lid turned up a quarter: the knob pushed out along its slide as it now stands (with the lid's push)", near(moved, [20, -12, 0], 1e-9), moved);
+}
+
 console.log(failed ? `${failed} FAILED` : "all passed");
 process.exit(failed ? 1 : 0);

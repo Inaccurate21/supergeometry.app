@@ -26,6 +26,8 @@ export interface Joint {
   max?: number;
   /** A screw's: mm along the axis for each full turn. */
   pitch?: number;
+  /** A screw's thread is left-handed: a turn one way moves it the other way along its axis from a right-hand one. */
+  left?: boolean;
   /** It follows another joint: its value is that one's, times `ratio` (a gear: minus the teeth's ratio). */
   drive?: { joint: string; ratio: number };
   /** The faces it was picked by, so its line follows them when the model changes. */
@@ -81,7 +83,7 @@ export function motion(j: Joint, value: number): Mat4 {
   if (!(Math.hypot(...j.axis) > 1e-12) || !Number.isFinite(value)) return IDENTITY;
   if (j.type === "hinge") return about(j.origin, j.axis, value);
   if (j.type === "slide") return about(j.origin, j.axis, 0, value);
-  if (j.type === "screw") return about(j.origin, j.axis, value, ((j.pitch ?? 1) * value) / 360);
+  if (j.type === "screw") return about(j.origin, j.axis, value, ((j.left ? -1 : 1) * (j.pitch ?? 1) * value) / 360);
   return IDENTITY;
 }
 
@@ -94,16 +96,35 @@ const clamp = (j: Joint, v: number): number => {
   return Math.min(hi, Math.max(lo, v));
 };
 
-/** Each joint's value as it is: its own, kept in its limits - or what the joint it follows gives it. */
+/**
+ * Each joint's value as it is: its own, kept in its limits - or what the joint it follows gives it. A joint that
+ * others follow stops where one of them would pass its own limits (a gear held to a quarter turn stops the one
+ * that turns it), so all of them stop together.
+ */
 export function effective(joints: Joint[], values: Record<string, number>): Record<string, number> {
   const by = new Map(joints.map((j) => [j.id, j]));
   const out: Record<string, number> = {};
+  const range = new Map<string, [number, number]>();
+  for (const j of joints) {
+    if (j.type === "fixed" || !(Number.isFinite(j.min) || Number.isFinite(j.max))) continue;
+    const d = driverOf(joints, j.id);
+    if (!d || d.joint.id === j.id || !d.ratio) continue;
+    let [lo, hi] = [Number.isFinite(j.min) ? j.min! : -Infinity, Number.isFinite(j.max) ? j.max! : Infinity];
+    if (lo > hi) [lo, hi] = [hi, lo];
+    let [a, b] = [lo / d.ratio, hi / d.ratio];
+    if (a > b) [a, b] = [b, a];
+    const was = range.get(d.joint.id) ?? [-Infinity, Infinity];
+    range.set(d.joint.id, [Math.max(was[0], a), Math.min(was[1], b)]);
+  }
   const of = (j: Joint, depth: number): number => {
     if (j.id in out) return out[j.id];
     // (A ratio that is not a number follows nothing: the joint's own value.)
     const d = j.drive && depth < 32 && Number.isFinite(j.drive.ratio) ? by.get(j.drive.joint) : undefined;
-    const v = j.type === "fixed" ? 0 : d && d.id !== j.id ? of(d, depth + 1) * j.drive!.ratio : clamp(j, values[j.id] ?? 0);
-    return (out[j.id] = v);
+    let v = j.type === "fixed" ? 0 : d && d.id !== j.id ? clamp(j, of(d, depth + 1) * j.drive!.ratio) : clamp(j, values[j.id] ?? 0);
+    const r = range.get(j.id);
+    // (Limits that leave no room between them: each joint kept to its own.)
+    if (r && r[0] <= r[1] && j.type !== "fixed" && !(d && d.id !== j.id)) v = Math.min(r[1], Math.max(r[0], v));
+    return (out[j.id] = v === 0 ? 0 : v);
   };
   for (const j of joints) of(j, 0);
   return out;
@@ -185,10 +206,13 @@ export function solve(joints: Joint[], bodies: string[], values: Record<string, 
     const m = motion(joint, joint.b === body ? v[joint.id] : -v[joint.id]);
     out.set(body, mul(out.get(parent) ?? IDENTITY, m));
     if (!explode || !(explode.factor > 0)) continue;
-    const cp = explode.centers[parent];
-    const cc = explode.centers[body];
+    // (Where the two are now, and the joint's line as it now stands: moved with the body it hangs from - a lid
+    // turned up pushes its knob out along the knob's slide as it is, not as it was modelled.)
+    const pose = out.get(parent) ?? IDENTITY;
+    const cp = explode.centers[parent] && apply(pose, explode.centers[parent]);
+    const cc = explode.centers[body] && apply(out.get(body)!, explode.centers[body]);
     const between: Vec3 = cp && cc ? [cc[0] - cp[0], cc[1] - cp[1], cc[2] - cp[2]] : [0, 0, 0];
-    let dir = unit(joint.axis);
+    let dir = unit(turn(pose, joint.axis));
     const side = dir[0] * between[0] + dir[1] * between[1] + dir[2] * between[2];
     if (joint.type === "fixed" && Math.hypot(...between) > 1e-9) dir = unit(between);
     else if (side < 0) dir = [-dir[0], -dir[1], -dir[2]];

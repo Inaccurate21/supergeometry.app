@@ -1,6 +1,6 @@
 // Run: npx tsx tests/keymap.test.ts
 // Shortcuts set by hand: how a press is written, which are refused, which clash, and what a press runs.
-import { clash, customKeys, keyOf, KeyRunner, refused, sharesDefault, shownKey, strokeOf, type KeyCommand, type Scope } from "../src/ui/keymap";
+import { clash, customKeys, keyOf, KeyRunner, refused, sharesDefault, shownKey, startsDefault, strokeOf, type KeyCommand, type Scope } from "../src/ui/keymap";
 import { check, done } from "./kit";
 
 const ran: string[] = [];
@@ -53,7 +53,12 @@ reset();
   customKeys.set("tool:Modify › Fillet", "G L");
   check("the same keys for another model tool: a clash", clash("G L", "tool:Modify › Shell", cmds)?.how === "same");
   check("keys that begin another's: a clash", clash("G", "tool:Modify › Shell", cmds)?.how === "start" && clash("G L M", "tool:Modify › Shell", cmds)?.how === "start");
-  check("the same keys for a sketch's tool: no clash (they are never on together)", clash("G L", "sketch:Line", cmds) === null);
+  check("the same keys for a sketch's tool: no clash (they are never on together)", clash("G L", "sketch:Extend", cmds) === null);
+  // (Line also starts from the model - L there begins a sketch with it: in the model they are on together.)
+  check("...but for one that also starts from the model: a clash", clash("G L", "sketch:Line", cmds)?.how === "same");
+  check("L for Shell: Line, which starts from the model by L, has it", sharesDefault("L", "tool:Modify › Shell", cmds).map((c) => c.label).join() === "Line");
+  // (E X for Shell: E would wait for the X - Extrude's and Offset Face's own E would run no more, with no word.)
+  check("E X for Shell: it begins with Extrude's and Offset Face's own E", startsDefault("E X", "tool:Modify › Shell", cmds).map((c) => c.label).join() === "Extrude,Offset Face" && !startsDefault("Q X", "tool:Modify › Shell", cmds).length);
   check("...for Undo, which works everywhere: a clash", clash("G L", "app:undo", cmds)?.how === "same");
   check("its own keys again: no clash", clash("G L", "tool:Modify › Fillet", cmds) === null);
   check("E for Shell: Extrude and Offset Face have it by default (Extend, a sketch's, does not count)", sharesDefault("E", "tool:Modify › Shell", cmds).map((c) => c.label).join() === "Extrude,Offset Face");

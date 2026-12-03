@@ -90,5 +90,17 @@ check("sqrt(16)", "length", 4 * 25.4);
 check("max(1, 2)", "length", 2 * 25.4);
 setUnits("mm");
 check("len", "length", 3); // read again for the unit now in use
+// A fraction with a unit after it is that much of the unit: 3/8in is three eighths of an inch (it was 3 mm over
+// 3/8 of an inch, 0.0148 mm).
+check("1/2in", "length", 12.7);
+check("3/8in", "length", 9.525);
+check('3/8"', "length", 9.525);
+check("1/2 in", "length", 12.7);
+check("10mm/2", "length", 5);
+setUnits("in");
+check("1/2mm", "length", 0.5);
+check("1/2in", "length", 12.7);
+check("1/2", "length", 12.7);
+setUnits("mm");
 
 process.exit(failed ? 1 : 0);

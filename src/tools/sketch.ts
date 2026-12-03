@@ -16,7 +16,7 @@ import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import type { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { Gimbal, IN_PLANE, type GimbalPart } from "./gimbal";
-import { buildConstraints, CONSTRAINT_BUTTONS, constraintGlyph, ConstraintGlyphs, dimOf, distanceOf, existingConstraints, setDim } from "./sketchConstraints";
+import { buildConstraints, CONSTRAINT_BUTTONS, constraintGlyph, ConstraintGlyphs, dimOf, distanceOf, equalKept, existingConstraints, setDim } from "./sketchConstraints";
 import { settings } from "../settings";
 import { isCoarse, screenClass } from "../device";
 import { arcFrom3, closestOnPrim, entityPolylines, entityPrims, evalPrim, splineHeights } from "../sketch/curves";
@@ -778,7 +778,7 @@ export class SketchTool implements Tool {
       text: (id) => {
         const c = this.constraints.find((x) => x.id === id);
         if (!c || c.value === undefined) return "";
-        return c.expr ?? (c.prop === "angle" ? trimNum(c.value, 2) : trimNum(toDisplay(c.value), 3));
+        return c.expr ?? (c.prop === "angle" || c.prop === "turn" ? trimNum(c.value, 2) : trimNum(toDisplay(c.value), 3));
       },
       edit: (id, text) => this.typeConstraintValue(id, text),
       variable: (id) => {
@@ -1165,9 +1165,8 @@ export class SketchTool implements Tool {
     if (!cs.length) return this.app.ui.toast("That constraint doesn't fit the selection");
     // The anchored thing (first picked, or last - the setting) is the reference: it stays, the others adapt to it.
     const first = this.anchorPicked();
-    // Equal: a size dimension on the curves picked after the first would fight it - drop those.
-    const others = new Set(curves.slice(1).map((e) => e.id));
-    const kept = type === "equal" ? this.constraints.filter((c) => !(c.type === "dim" && c.curves?.length === 1 && others.has(c.curves[0]) && ["length", "radius", "diameter"].includes(c.prop ?? ""))) : this.constraints;
+    // Equal: a size dimension on the curves picked other than the one that stays would fight it - drop those.
+    const kept = type === "equal" ? equalKept(this.constraints, curves, first) : this.constraints;
     // It goes in: the existing constraints in its way (an angle, a parallel...) give way and are named.
     const res = addForUser(this.entities, kept, cs, first);
     // (Said as it is: locks in the way, or - with none - the shape itself.)

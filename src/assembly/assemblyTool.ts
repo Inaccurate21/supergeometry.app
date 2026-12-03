@@ -379,8 +379,12 @@ export class AssemblyTool implements Tool {
 
   /** The pitch of a thread on either body (mm for each full turn), when one of them is threaded. */
   private threadOn(a: string, b: string): number | undefined {
-    const t = this.app.store.doc.features.find((f): f is ThreadFeature => f.type === "thread" && !f.suppressed && (f.face.body === a || f.face.body === b));
+    const t = this.threadOf(a, b);
     return t ? t.pitch * (t.starts ?? 1) : undefined;
+  }
+
+  private threadOf(a: string, b: string): ThreadFeature | undefined {
+    return this.app.store.doc.features.find((f): f is ThreadFeature => f.type === "thread" && !f.suppressed && (f.face.body === a || f.face.body === b));
   }
 
   private make(a: Pick, b: Pick): void {
@@ -388,7 +392,9 @@ export class AssemblyTool implements Tool {
     const n = this.joints.length + 1;
     const refA = faceRefOf(this.app, a.line ? a : b) ?? undefined;
     const refB = faceRefOf(this.app, a.line ? b : a) ?? undefined;
-    const joint: Joint = { id: uid(), name: `Joint ${n}`, type: p.type, a: a.body, b: b.body, origin: p.origin, axis: p.axis, ...(p.pitch ? { pitch: p.pitch } : {}), ...(refA ? { refA } : {}), ...(refB ? { refB } : {}) };
+    // (A screw on a left-hand thread: its hand too.)
+    const left = p.type === "screw" && this.threadOf(a.body, b.body)?.left;
+    const joint: Joint = { id: uid(), name: `Joint ${n}`, type: p.type, a: a.body, b: b.body, origin: p.origin, axis: p.axis, ...(p.pitch ? { pitch: p.pitch } : {}), ...(left ? { left } : {}), ...(refA ? { refA } : {}), ...(refB ? { refB } : {}) };
     this.change((js) => js.push(joint));
     this.first = null;
     this.app.setSelection([]);
@@ -424,8 +430,9 @@ export class AssemblyTool implements Tool {
   private setType(j: Joint, type: JointType): void {
     delete this.values[j.id];
     const pitch = type === "screw" ? (j.pitch ?? this.threadOn(j.a, j.b) ?? 1.5) : undefined;
+    const left = type === "screw" ? (j.left ?? (this.threadOf(j.a, j.b)?.left || undefined)) : undefined;
     // (Limits are in the joint's own measure - degrees or mm: another kind of joint starts without them.)
-    this.patch(j.id, { type, pitch, min: undefined, max: undefined, ...(type === "fixed" ? { drive: undefined } : {}) });
+    this.patch(j.id, { type, pitch, left, min: undefined, max: undefined, ...(type === "fixed" ? { drive: undefined } : {}) });
   }
 
   private setValue(j: Joint, v: number): void {
@@ -580,7 +587,10 @@ export class AssemblyTool implements Tool {
       const items: PanelItem[] = [{ type: "choice", label: "Type", list: true, options: (Object.keys(JOINT_NAMES) as JointType[]).map((id) => ({ id, label: JOINT_NAMES[id] })), value: j.type, onChange: (id) => this.setType(j, id as JointType) }];
       if (j.type !== "fixed") {
         items.push({ type: "number", label: turns ? "Angle" : "Distance", value: now, kind: turns ? "angle" : "length", onInput: (v) => (this.setValue(j, v), this.save(), this.render()) });
-        if (j.type === "screw") items.push({ type: "number", label: "Pitch", value: j.pitch ?? 1.5, kind: "length", min: 0.01, onInput: (v) => v > 0 && this.patch(j.id, { pitch: v }) });
+        if (j.type === "screw") {
+          items.push({ type: "number", label: "Pitch", value: j.pitch ?? 1.5, kind: "length", min: 0.01, onInput: (v) => v > 0 && this.patch(j.id, { pitch: v }) });
+          items.push({ type: "toggle", label: "Left-hand", value: !!j.left, onChange: (on) => this.patch(j.id, { left: on || undefined }) });
+        }
         items.push({ type: "toggle", label: "Limits", value: limited, onChange: (on) => this.patch(j.id, on ? { min: turns ? 0 : 0, max: turns ? 90 : 20 } : { min: undefined, max: undefined }) });
         if (limited) {
           items.push({ type: "number", label: "From", value: j.min ?? 0, kind: turns ? "angle" : "length", onInput: (v) => this.patch(j.id, { min: Math.min(v, j.max ?? v) }) });

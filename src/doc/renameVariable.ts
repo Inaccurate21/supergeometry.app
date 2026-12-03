@@ -35,6 +35,9 @@ export function renameVariable(doc: ProjectDoc, from: string, to: string): numbe
   for (const x of doc.variables) x.expr = re(x.expr);
   for (const f of doc.features) {
     if (f.exprs) for (const k of Object.keys(f.exprs)) f.exprs[k] = re(f.exprs[k]);
+    // (A freeform move's own record of its formula, which History and its retype box show: the same formula as in
+    // exprs, not counted again.)
+    if (f.type === "freeform" || f.type === "freeformEdit") for (const l of f.log ?? []) if (l.expr) l.expr = renameIn(l.expr, from, to);
     if (f.type !== "sketch") continue;
     for (const r of f.repeats ?? []) r.countExpr = re(r.countExpr);
     for (const c of f.constraints ?? []) {
