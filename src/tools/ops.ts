@@ -283,7 +283,8 @@ export class ExtrudeOp extends FeatureOp<ExtrudeFeature> {
           // Up to 10 times as big (a lamp shade from a narrow neck flares more than 3 times).
           const t = Math.min(1000, v) / 100;
           this.feature.taper = Math.abs(t - 1) < 1e-9 ? undefined : t;
-          this.onDraftChanged();
+          // (The shape made again at once: it changed only when the tick was pressed.)
+          this.update();
         },
       },
     ];
