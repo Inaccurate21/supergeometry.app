@@ -513,6 +513,8 @@ export function parseDXF(text: string): SketchEntity[] {
       out.push(...polylineOf(pts, bulges, closed));
     }
     if (below) for (let k = from; k < out.length; k++) out[k] = mirrorX(out[k]);
+    // (On the layer export puts construction curves on: construction again.)
+    if (codes.some((c) => c[0] === 8 && c[1].toUpperCase() === "CONSTRUCTION")) for (let k = from; k < out.length; k++) out[k] = { ...out[k], construction: true };
   }
   // Only curves that make sense: real numbers, some size (a damaged file
   // mustn't put NaN or a dot into the sketch).

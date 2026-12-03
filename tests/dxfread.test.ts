@@ -4,6 +4,7 @@
 // - Arcs, circles and polylines mirrored in AutoCAD (written seen from below: extrusion 0, 0, -1): came in mirrored
 //   back, in the wrong place.
 // - A part of an ellipse (start and end given): came in whole.
+// - Construction curves, which export puts on a CONSTRUCTION layer: came back in as curves of the outline.
 import { check, done } from "./kit";
 import type { SketchEntity } from "../src/doc/types";
 import { entityPrims, samplePrim } from "../src/sketch/curves";
@@ -62,5 +63,13 @@ const same = (a: number[][], b: number[][], tol = 0.01) => a.every((p, i) => p.e
   check("...the half of one seen from below: the other half", same(box(under), [[-10, -5], [10, 0]]), box(under));
   const whole = parseDXF(file(["0", "ELLIPSE", "8", "0", "10", 0, "20", 0, "30", 0, "11", 10, "21", 0, "31", 0, "40", 0.5, "41", 0, "42", 2 * Math.PI]));
   check("...a whole one stays whole", whole[0]?.kind === "ellipse" && (whole[0] as { sweep?: number }).sweep === undefined, whole);
+}
+{
+  const { sketchToDXF } = await import("../src/io/dxf");
+  const back = parseDXF(sketchToDXF([
+    { id: "r", kind: "polyline", points: [[0, 0], [10, 0], [10, 10], [0, 10]], closed: true },
+    { id: "c", kind: "line", a: [-5, 5], b: [15, 5], construction: true },
+  ]));
+  check("exported and read back in, a construction line is construction still", back.length > 1 && back.filter((e) => e.construction).length === 1 && back.find((e) => e.construction)?.kind === "line", back.map((e) => `${e.kind}${e.construction ? " (construction)" : ""}`));
 }
 done();
