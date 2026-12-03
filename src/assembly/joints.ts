@@ -94,16 +94,35 @@ const clamp = (j: Joint, v: number): number => {
   return Math.min(hi, Math.max(lo, v));
 };
 
-/** Each joint's value as it is: its own, kept in its limits - or what the joint it follows gives it. */
+/**
+ * Each joint's value as it is: its own, kept in its limits - or what the joint it follows gives it. A joint that
+ * others follow stops where one of them would pass its own limits (a gear held to a quarter turn stops the one
+ * that turns it), so all of them stop together.
+ */
 export function effective(joints: Joint[], values: Record<string, number>): Record<string, number> {
   const by = new Map(joints.map((j) => [j.id, j]));
   const out: Record<string, number> = {};
+  const range = new Map<string, [number, number]>();
+  for (const j of joints) {
+    if (j.type === "fixed" || !(Number.isFinite(j.min) || Number.isFinite(j.max))) continue;
+    const d = driverOf(joints, j.id);
+    if (!d || d.joint.id === j.id || !d.ratio) continue;
+    let [lo, hi] = [Number.isFinite(j.min) ? j.min! : -Infinity, Number.isFinite(j.max) ? j.max! : Infinity];
+    if (lo > hi) [lo, hi] = [hi, lo];
+    let [a, b] = [lo / d.ratio, hi / d.ratio];
+    if (a > b) [a, b] = [b, a];
+    const was = range.get(d.joint.id) ?? [-Infinity, Infinity];
+    range.set(d.joint.id, [Math.max(was[0], a), Math.min(was[1], b)]);
+  }
   const of = (j: Joint, depth: number): number => {
     if (j.id in out) return out[j.id];
     // (A ratio that is not a number follows nothing: the joint's own value.)
     const d = j.drive && depth < 32 && Number.isFinite(j.drive.ratio) ? by.get(j.drive.joint) : undefined;
-    const v = j.type === "fixed" ? 0 : d && d.id !== j.id ? of(d, depth + 1) * j.drive!.ratio : clamp(j, values[j.id] ?? 0);
-    return (out[j.id] = v);
+    let v = j.type === "fixed" ? 0 : d && d.id !== j.id ? clamp(j, of(d, depth + 1) * j.drive!.ratio) : clamp(j, values[j.id] ?? 0);
+    const r = range.get(j.id);
+    // (Limits that leave no room between them: each joint kept to its own.)
+    if (r && r[0] <= r[1] && j.type !== "fixed" && !(d && d.id !== j.id)) v = Math.min(r[1], Math.max(r[0], v));
+    return (out[j.id] = v === 0 ? 0 : v);
   };
   for (const j of joints) of(j, 0);
   return out;

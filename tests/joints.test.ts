@@ -139,5 +139,18 @@ const J = (id: string, type: Joint["type"], a: string, b: string, origin: Vec3, 
   check("a cylinder's wall: its own axis", !!c && Math.abs(c.dir[2]) > 1 - 1e-9 && Math.hypot(c.origin[0], c.origin[1]) < 1e-6, c);
 }
 
+// ---- a joint that follows another keeps to its own limits: the one it follows stops where it would pass them
+{
+  const A = J("A", "hinge", "base", "g1", [0, 0, 0], [0, 0, 1]);
+  const B = J("B", "hinge", "base", "g2", [20, 0, 0], [0, 0, 1], { min: -90, max: 0, drive: { joint: "A", ratio: -2 } });
+  const C = J("C", "slide", "base", "g3", [0, 0, 0], [1, 0, 0], { min: -5, max: 30, drive: { joint: "B", ratio: 0.5 } });
+  const e = effective([A, B], { A: 100 });
+  check("a gear following at -2, held to -90..0: the one it follows stops at 45, the gear at -90", e.A === 45 && e.B === -90, e);
+  const f = effective([A, B], { A: -10 });
+  check("the other way: stops where the gear would pass 0", f.A === 0 && f.B === 0, f);
+  const g = effective([A, { ...B, min: undefined, max: undefined }, C], { A: 100 });
+  check("a joint two along (-5..30, at 0.5 of the gear): it stops the first at 5", g.A === 5 && g.B === -10 && g.C === -5, g);
+}
+
 console.log(failed ? `${failed} FAILED` : "all passed");
 process.exit(failed ? 1 : 0);
