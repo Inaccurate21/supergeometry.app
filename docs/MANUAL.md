@@ -288,7 +288,8 @@ dimensions. Select one or two things, then tap a constraint (the first thing
 picked stays put, the others adapt to it). A point can be picked on its own: a line's end,
 or the centre of a circle, a rectangle, a polygon or an ellipse - tap it (on a line that is
 picked already, the tap picks its end instead of the line). **Lock** then holds that point
-alone, and two points picked can be made **Coincident** (a line's end on a circle's centre). Constraints are strict: one that
+alone, and two points picked can be made **Coincident** (a line's end on a circle's centre) - from the
+bottom line, or the round **Constraints** button beside the points. Constraints are strict: one that
 contradicts those already there isn't added - remove the old one first, or
 switch **Auto constrain** off; a typed value that can't be met is refused
 rather than bending the sketch. Their marks are small and faint, a colour per
