@@ -121,6 +121,14 @@ export function sharesDefault(combo: string, id: string, cmds: KeyCommand[], set
   return cmds.filter((c) => c.id !== id && c.def === combo && !(c.id in set) && meet(c, id, cmds));
 }
 
+/**
+ * The commands whose own (the app's) shortcut begins `combo`, or is begun by it, among those on with `id`: given
+ * "E X", Extrude's own E waits for the X and runs no more.
+ */
+export function startsDefault(combo: string, id: string, cmds: KeyCommand[], set: Readonly<Record<string, string>> = custom): KeyCommand[] {
+  return cmds.filter((c) => c.id !== id && !!c.def && !(c.id in set) && (combo.startsWith(`${c.def} `) || c.def.startsWith(`${combo} `)) && meet(c, id, cmds));
+}
+
 const inScope = (c: KeyCommand, scope: Scope) => {
   const s = scopeOf(c.id);
   return s === "app" || (scope === "model" && (s === "tool" || (s === "sketch" && !!c.anywhere))) || (scope === "sketch" && s === "sketch");

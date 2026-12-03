@@ -5,7 +5,7 @@
 // away, Esc leaves it as it was. The small arrow beside a changed one puts the app's own back.
 
 import { icons } from "./icons";
-import { clash, customKeys, keyOf, refused, sharesDefault, strokeOf, type KeyCommand } from "./keymap";
+import { clash, customKeys, keyOf, refused, sharesDefault, startsDefault, strokeOf, type KeyCommand } from "./keymap";
 import { el } from "./ui";
 
 let source: (() => KeyCommand[]) | null = null;
@@ -122,6 +122,8 @@ export function showKeys(): void {
       if (hit) (customKeys.set(hit.with.id, null), also.push(`taken from ${hit.with.label}`));
       const shared = sharesDefault(combo, c.id, cmds);
       if (shared.length) also.push(`it is ${shared.map((x) => x.label).join(" and ")}'s own key too: this runs first`);
+      const begun = startsDefault(combo, c.id, cmds);
+      if (begun.length) also.push(`${begun.map((x) => `${x.label}'s own ${x.def}`).join(" and ")} begins the same way: it runs no more`);
       customKeys.set(c.id, combo === c.def ? null : combo);
       say(`${c.label}: ${combo}${also.length ? ` (${also.join("; ")})` : ""}.`);
     }
