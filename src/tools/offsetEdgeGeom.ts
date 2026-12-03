@@ -5,9 +5,11 @@
 // is inside it, the body's edges where its outline is), so it needs no kernel
 // call. Pure: tests/offsetedge.test.ts.
 
-import type { PlaneDef, Vec2, Vec3 } from "../doc/types";
+import type { PlaneDef, SketchEntity, Vec2, Vec3 } from "../doc/types";
 import { dot, len, norm, scale, sub, toPlane, toWorld } from "../geom";
 import type { BodyMesh } from "../kernel/protocol";
+import { entityPolylines } from "../sketch/curves";
+import { offsetEntity, projectPolyline } from "../sketch/edit";
 
 export interface OffsetLine {
   /** Ends of the line, in the world. */
@@ -84,6 +86,53 @@ export function offsetLineOnFace(body: BodyMesh, face: number, plane: PlaneDef, 
   const a2 = add2(p0, scale2(u, best[0]));
   const b2 = add2(p0, scale2(u, best[1]));
   return { a: toWorld(plane, a2), b: toWorld(plane, b2), a2, b2 };
+}
+
+/** The points an edge is drawn through, in the world. */
+export function edgePoints(body: BodyMesh, edge: number): Vec3[] {
+  const g = body.edgeGroups.find((x) => x.edge === edge);
+  if (!g) return [];
+  const out: Vec3[] = [];
+  for (let i = g.start; i < g.start + g.count; i++) if ((i - g.start) % 2 === 0 || i === g.start + g.count - 1) out.push([body.edgePositions[i * 3], body.edgePositions[i * 3 + 1], body.edgePositions[i * 3 + 2]]);
+  return out;
+}
+
+export interface OffsetCurve {
+  /** The curve, in the face's plane (sketch coordinates): a circle, an arc, a spline... */
+  entity: SketchEntity;
+  /** On the edge, and on the curve beside it (where the double arrow sits), in the world. */
+  foot: Vec3;
+  mid: Vec3;
+}
+
+/**
+ * Offset Edge from a round edge (a circle, an arc, a curve) - one that runs along the face: the same curve `d` from
+ * it, on the face's plane (towards the face when d > 0: a hole's rim, the circle round it on the face; a disc's rim,
+ * the circle inside it). Whole, as the sketch's Offset makes it, not cut at the face's outline. A string says why
+ * there is none.
+ */
+export function offsetCurveOnFace(body: BodyMesh, face: number, plane: PlaneDef, pts3: Vec3[], type: string, mid3: Vec3, d: number): OffsetCurve | string {
+  if (pts3.length < 2) return "That edge has no length";
+  const n = norm(plane.normal);
+  const size = Math.max(1e-6, ...pts3.map((p) => len(sub(p, pts3[0]))));
+  const h = pts3.map((p) => dot(sub(p, plane.origin), n));
+  if (Math.max(...h) - Math.min(...h) > size * 1e-4) return "The edge has to run along the face (parallel to it)";
+  const e = projectPolyline(pts3, plane, type, true);
+  if (!e) return "That edge has no length";
+  const tris = faceTriangles(body, face, plane);
+  if (!tris.length) return "That face has no surface to draw on";
+  const span = Math.max(...tris.flat().map((p) => Math.hypot(p[0] - tris[0][0][0], p[1] - tris[0][0][1])), 1e-6);
+  // Which way is onto the face: the side where more of the curve lands on it.
+  const on = (x: SketchEntity | null) => (x ? entityPolylines(x).flat().filter((p) => inside(tris, p, span * 1e-6)).length : -1);
+  const k = Math.abs(d) || 1;
+  const into = on(offsetEntity(e, k)) >= on(offsetEntity(e, -k)) ? 1 : -1;
+  const made = d ? offsetEntity(e, into * d) : e;
+  if (!made) return "At that distance the curve closes up: make it smaller";
+  // The double arrow: on the curve, beside the edge's middle.
+  const foot2 = toPlane(plane, mid3);
+  const pts = entityPolylines(made).flat();
+  const near = pts.reduce((m, p) => (Math.hypot(p[0] - foot2[0], p[1] - foot2[1]) < Math.hypot(m[0] - foot2[0], m[1] - foot2[1]) ? p : m), pts[0]);
+  return { entity: { ...made, id: e.id }, foot: toWorld(plane, foot2), mid: toWorld(plane, near) };
 }
 
 /** The face's triangles, in its plane. */

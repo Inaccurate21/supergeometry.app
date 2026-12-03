@@ -1030,7 +1030,8 @@ export class SelectTool implements Tool {
       { id: "fillet", label: "Fillet", icon: "fillet", shortcut: "F", active: true, run: () => app.setTool(new EdgeOp(app, "fillet", refs())), ...sized("fillet") },
       { id: "chamfer", label: "Chamfer", icon: "chamfer", shortcut: "C", run: () => app.setTool(new EdgeOp(app, "chamfer", refs())), ...sized("chamfer") },
       // A line on a face, parallel to this edge (the face is tapped next).
-      { id: "offsetEdge", label: "Offset Edge", icon: "offsetEdge", disabled: !straight || sel.length !== 1, why: "Needs one straight edge", run: () => app.setTool(new OffsetEdgeOp(app, s)) },
+      // (Round too: the same curve beside it.)
+      { id: "offsetEdge", label: "Offset Edge", icon: "offsetEdge", disabled: sel.length !== 1 || !!info?.seam, why: "Needs one edge", run: () => app.setTool(new OffsetEdgeOp(app, s)) },
       // Moves just this edge: the faces on it tilt to follow.
       { id: "move", label: "Move/Rotate Edge", icon: "moveEdge", shortcut: "M", disabled: !straight || sel.length !== 1, why: "Needs one straight edge", run: () => ref && app.setTool(new MoveFaceOp(app, { edge: ref })) },
       // Longer or shorter about its middle: the faces at its ends turn to follow.

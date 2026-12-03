@@ -318,8 +318,9 @@ sketch. A sketch stays in view until every region of it is used.
   list).
 - **Offset Edge** (an edge picked), or **Offset from Edge** (a flat face picked) - lines on a flat face at a
   distance from its edges, made as a sketch on the face (they split it into shapes to extrude or cut).
-  **Single**: tap one straight edge or several - a line alongside each, right across the face, all at the
-  distance (drag the double arrow or type). **Chain**: no edge to tap - the face's whole outline brought
+  **Single**: tap one edge or several - a line alongside each straight one, right across the face, all at the
+  distance (drag the double arrow or type); beside a round one (a hole's rim, a rounded corner, a curve) the same
+  curve that far from it, whole: the circle round a hole, or inside a disc's rim. **Chain**: no edge to tap - the face's whole outline brought
   in (a negative distance takes it out), made again from the face whenever the face changes.
 - **Starting sizes** - a tool starts at a size taken from what it is used on, so the change shows on a
   small part and on one a metre across: a fillet or chamfer at a tenth of the shortest edge picked, a

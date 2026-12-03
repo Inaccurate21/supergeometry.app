@@ -1,9 +1,11 @@
-// Offset Edge: a straight edge picked, then a flat face: a line on that face,
+// Offset Edge: an edge picked, then a flat face: a line on that face,
 // parallel to the edge at the distance typed, from one side of the face's
 // outline to the other (cut back where it would run past the face, carried on
 // where it would stop short). It's made as a sketch on the face, so it splits
 // the face into regions to extrude, cut or offset. The line itself is worked
-// out in offsetEdgeGeom.ts. Single: as many edges as are tapped, a line for
+// out in offsetEdgeGeom.ts. A round edge (a hole's rim, a rounded corner, a curve)
+// along the face: the same curve that far from it, whole (offsetCurveOnFace).
+// Single: as many edges as are tapped, a line for
 // each. Chain: no edge - the face's whole outline, brought in (a lid's lip),
 // made again from the face as it is whenever the face changes.
 
@@ -17,13 +19,17 @@ import { DimWidget } from "./annotate";
 import { DragTyping } from "./dragTyping";
 import { FeatureOp, type Slot } from "./featureOp";
 import { axisDrag, Handle } from "./handles";
-import { faceOutlinePoint, offsetLineOnFace } from "./offsetEdgeGeom";
+import { edgePoints, faceOutlinePoint, offsetCurveOnFace, offsetLineOnFace } from "./offsetEdgeGeom";
 import { faceRefOf, type AppContext, type Sel } from "./tool";
 
 interface EdgePick {
   start: Vec3;
   end: Vec3;
   sel: Sel;
+  /** LINE, CIRCLE, BSPLINE_CURVE... (not a line: its points, and its middle). */
+  type: string;
+  pts: Vec3[];
+  mid: Vec3;
 }
 
 interface FacePick {
@@ -57,6 +63,8 @@ export class OffsetEdgeOp extends FeatureOp<SketchFeature> {
   private problem: string | null = null;
   /** The line as it is now, in the world (the arrow sits on its middle). */
   private line: { a: Vec3; b: Vec3 } | null = null;
+  /** The first edge a round one: on it and on its curve beside it, where the arrow sits (the line's middle for a line). */
+  private grip: { foot: Vec3; mid: Vec3 } | null = null;
   /** A double arrow on the line, dragged to set how far from the edge it runs; the distance in a box beside it. */
   private arrows: [Handle, Handle] | null = null;
   private dim: DimWidget | null = null;
@@ -95,13 +103,16 @@ export class OffsetEdgeOp extends FeatureOp<SketchFeature> {
 
   /** A tap on an edge: added (a line alongside it too), or - tapped again - taken off. */
   private takeEdge(body: string, edge: number): boolean {
-    const info = this.app.view.body(body)?.edges[edge];
-    if (!info || info.type !== "LINE") return false;
+    const b = this.app.view.body(body);
+    const info = b?.edges[edge];
+    // (Not where a round face meets itself: nothing there to draw beside.)
+    if (!b || !info || info.seam) return false;
     const at = this.edges.findIndex((e) => e.sel.kind === "edge" && e.sel.body === body && e.sel.edge === edge);
     if (at >= 0) this.edges.splice(at, 1);
-    else this.edges.push({ start: info.start, end: info.end, sel: { kind: "edge", body, edge } });
-    // A tenth of the first edge to start with (5 mm was lost on a big part), until one is typed.
-    if (!this.typed && this.edges.length === 1) this.distance = roundSig(len(sub(info.end, info.start)) * 0.1) || this.distance;
+    else this.edges.push({ start: info.start, end: info.end, sel: { kind: "edge", body, edge }, type: info.type, pts: info.type === "LINE" ? [] : edgePoints(b, edge), mid: info.mid });
+    // A tenth of the first edge to start with (5 mm was lost on a big part), until one is typed. (A round one: a
+    // twentieth of the way round - a fifth of a hole's radius, about.)
+    if (!this.typed && this.edges.length === 1) this.distance = roundSig(info.type === "LINE" ? len(sub(info.end, info.start)) * 0.1 : info.length * 0.035) || this.distance;
     this.sync();
     return true;
   }
@@ -110,10 +121,10 @@ export class OffsetEdgeOp extends FeatureOp<SketchFeature> {
     return {
       label: "Edges",
       multi: true,
-      describe: () => (this.edges.length > 1 ? `${this.edges.length} edges` : this.edges.length ? "Straight edge" : "Tap straight edges"),
+      describe: () => (this.edges.length > 1 ? `${this.edges.length} edges` : this.edges.length ? (this.edges[0].type === "LINE" ? "Straight edge" : "Round edge") : "Tap edges"),
       filled: () => this.edges.length > 0,
       pick: { profiles: false, planes: false, edges: true, vertices: false, curves: false },
-      rejectHint: "Tap a straight edge of a body",
+      rejectHint: "Tap an edge of a body",
       shows: () => this.edges.map((e) => e.sel),
       accept: (hit) => hit.kind === "edge" && this.takeEdge(hit.body, hit.edge),
     };
@@ -149,6 +160,7 @@ export class OffsetEdgeOp extends FeatureOp<SketchFeature> {
   private sync(): void {
     this.problem = null;
     this.line = null;
+    this.grip = null;
     this.feature.entities = [];
     delete this.feature.outlineOffsets;
     if (!this.face) return;
@@ -165,11 +177,19 @@ export class OffsetEdgeOp extends FeatureOp<SketchFeature> {
     if (!this.edges.length) return;
     const why: string[] = [];
     this.edges.forEach((e, k) => {
+      const id = `offset${k ? `-${k}` : ""}`;
+      if (e.type !== "LINE") {
+        const c = offsetCurveOnFace(this.face!.body, this.face!.face, this.face!.plane, e.pts, e.type, e.mid, this.distance);
+        if (typeof c === "string") return void why.push(c);
+        this.feature.entities.push({ ...c.entity, id });
+        if (!this.line && !this.grip) this.grip = { foot: c.foot, mid: c.mid };
+        return;
+      }
       const l = offsetLineOnFace(this.face!.body, this.face!.face, this.face!.plane, e.start, e.end, this.distance);
       if (typeof l === "string") return void why.push(l);
-      this.feature.entities.push({ id: `offset${k ? `-${k}` : ""}`, kind: "line", a: l.a2, b: l.b2 });
+      this.feature.entities.push({ id, kind: "line", a: l.a2, b: l.b2 });
       // (The double arrow sits on the first one's middle.)
-      this.line ??= { a: l.a, b: l.b };
+      if (!this.line && !this.grip) this.line = { a: l.a, b: l.b };
     });
     if (!this.feature.entities.length) this.problem = why[0] ?? "No line could be drawn";
     else if (why.length) this.problem = null;
@@ -180,6 +200,11 @@ export class OffsetEdgeOp extends FeatureOp<SketchFeature> {
    * bigger distance goes (across the face, away from the edge).
    */
   private frame(): { foot: Vec3; out: Vec3 } | null {
+    // (A round edge: from the edge's middle to the curve beside it.)
+    if (this.grip && this.face) {
+      const w = sub(this.grip.mid, this.grip.foot);
+      return len(w) < 1e-9 || !this.distance ? null : { foot: this.grip.foot, out: scale(norm(w), Math.sign(this.distance)) };
+    }
     const edge = this.edges[0];
     if (!edge || !this.face || !this.line) return null;
     const n = norm(this.face.plane.normal);
@@ -205,7 +230,8 @@ export class OffsetEdgeOp extends FeatureOp<SketchFeature> {
   /** The double arrow and the value box come up once there is a line. */
   protected onDraftChanged(): void {
     const fr = this.dragging ?? this.frame();
-    if (!fr || !this.line) {
+    const mid = this.grip ? this.grip.mid : this.line ? scale(add(this.line.a, this.line.b), 0.5) : null;
+    if (!fr || !mid) {
       // (Dragged off the face: they stay where they were, to drag back.)
       if (!this.dragging) this.dropGrip();
       return;
@@ -214,7 +240,6 @@ export class OffsetEdgeOp extends FeatureOp<SketchFeature> {
       this.arrows = [new Handle(this.app.view, "arrow", 34), new Handle(this.app.view, "arrow", 34)];
       this.dim = new DimWidget(this.app.view, { boxAt: "beyond", boxGap: 96, dir: fr.out, value: this.distance, onInput: (v) => this.setDistance(v), onCommit: () => this.done() });
     }
-    const mid = scale(add(this.line.a, this.line.b), 0.5);
     this.arrows[0].set(mid, fr.out);
     this.arrows[1].set(mid, scale(fr.out, -1));
     this.dim!.set(fr.foot, mid);
@@ -304,7 +329,7 @@ export class OffsetEdgeOp extends FeatureOp<SketchFeature> {
   protected hint(): string {
     if (this.problem) return `⚠ ${this.problem}`;
     if (this.way === "chain") return this.face ? "The face's whole outline, brought in by the distance (negative: out). It follows the face when the face changes." : "Tap the flat face: its whole outline is brought in.";
-    if (!this.edges.length) return this.face ? "Tap straight edges (one or several): a line on this face runs alongside each." : "Tap straight edges: a line runs alongside each.";
+    if (!this.edges.length) return this.face ? "Tap edges (one or several): a line on this face runs alongside each - beside a round one, the same curve." : "Tap edges: a line runs alongside each - beside a round one, the same curve.";
     if (!this.face) return "Tap the flat face to draw the lines on.";
     return this.edges.length > 1 ? "Drag the double arrow, or type, to set how far from the edges - they all move. Tap another edge to add it, or one again to take it off." : "Drag the double arrow, or type, to set how far from the edge. Negative: the other side. Tap more edges to add them.";
   }

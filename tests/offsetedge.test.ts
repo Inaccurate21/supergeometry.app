@@ -6,7 +6,7 @@ import opencascade from "replicad-opencascadejs";
 import { setOC } from "replicad";
 import { regenerate } from "../src/kernel/engine";
 import type { BodyMesh } from "../src/kernel/protocol";
-import { offsetLineOnFace, type OffsetLine } from "../src/tools/offsetEdgeGeom";
+import { edgePoints, offsetCurveOnFace, offsetLineOnFace, type OffsetCurve, type OffsetLine } from "../src/tools/offsetEdgeGeom";
 import { dot, len, sub } from "../src/geom";
 import type { Vec3 } from "../src/doc/types";
 
@@ -67,6 +67,56 @@ const edgeBy = (b: BodyMesh, test: (e: BodyMesh["edges"][number]) => boolean) =>
   // At y = 18 the hole (centre 30, 20, r 4) spans x = 30 ± √12. The edge's middle (x = 20) is left of it.
   const xs = typeof l === "string" ? [] : [l.a[0], l.b[0]].sort((p, q) => p - q);
   check("across a hole: from the left side to the hole's rim, exactly on the circle", xs.length === 2 && near(xs[0], 0) && near(xs[1], 30 - Math.sqrt(12), 1e-6), typeof l === "string" ? l : `x ${xs.map((x) => x.toFixed(6)).join(" → ")}`);
+}
+
+// Round edges: a hole's rim, offset on the top face, is the circle round it; a disc's rim, the circle inside it.
+{
+  const hole = [
+    { id: "sk2", name: "Sketch 02", type: "sketch", plane: { origin: [0, 0, 20], xDir: [1, 0, 0], normal: [0, 0, 1] }, entities: [{ id: "c", kind: "circle", center: [20, 15], radius: 5 }] },
+    { id: "cut", name: "Extrude 02", type: "extrude", source: { kind: "profile", sketch: "sk2", regions: [{ c: [20, 15], a: Math.PI * 25 }] }, distance: -20, mode: "auto", target: "body" },
+  ];
+  const r = await regenerate(box(hole) as any);
+  const b = r.bodies[0];
+  const top = faceBy(b, [0, 0, 1]);
+  const pl = b.faces[top].plane!;
+  const k = b.edges.findIndex((x) => x.type === "CIRCLE" && near(x.mid[2], 20));
+  const rim = b.edges[k];
+  const c = offsetCurveOnFace(b, top, pl, edgePoints(b, k), rim.type, rim.mid, 3) as OffsetCurve;
+  const e = typeof c === "string" ? null : (c.entity as any);
+  check("a hole's rim (r 5), 3 on the top face: the circle round it, r 8", !!e && e.kind === "circle" && near(e.radius, 8, 1e-4), typeof c === "string" ? c : JSON.stringify(e));
+  const back = offsetCurveOnFace(b, top, pl, edgePoints(b, k), rim.type, rim.mid, -3) as OffsetCurve;
+  const eb = typeof back === "string" ? null : (back.entity as any);
+  check("...-3: the other side, r 2", !!eb && eb.kind === "circle" && near(eb.radius, 2, 1e-4), typeof back === "string" ? back : JSON.stringify(eb));
+  check("...the arrow from the rim to the curve, 3 apart", typeof c !== "string" && near(len(sub(c.mid, c.foot)), 3, 0.05), typeof c === "string" ? c : `${f3(c.foot)} → ${f3(c.mid)}`);
+  const closes = offsetCurveOnFace(b, top, pl, edgePoints(b, k), rim.type, rim.mid, -6);
+  check("...-6 (past its middle): says so", typeof closes === "string", String(closes));
+  const upright = b.edges.findIndex((x) => x.type === "LINE" && Math.abs(x.dir[2]) > 0.99);
+  check("an upright edge as a curve: refused", typeof offsetCurveOnFace(b, top, pl, [b.edges[upright].start, b.edges[upright].end], "BSPLINE_CURVE", b.edges[upright].mid, 3) === "string");
+}
+{
+  // A disc, r 10, 5 high: its top rim, 2 on its top face - inside it.
+  const disc = [
+    { id: "sd", name: "Sketch 01", type: "sketch", plane: XY, entities: [{ id: "c", kind: "circle", center: [0, 0], radius: 10 }] },
+    { id: "d", name: "Extrude 01", type: "extrude", source: { kind: "profile", sketch: "sd", regions: [{ c: [0, 0], a: Math.PI * 100 }] }, distance: 5, mode: "auto" },
+  ];
+  const r = await regenerate(disc as any);
+  const b = r.bodies[0];
+  const top = faceBy(b, [0, 0, 1]);
+  const k = b.edges.findIndex((x) => x.type === "CIRCLE" && near(x.mid[2], 5));
+  const c = offsetCurveOnFace(b, top, b.faces[top].plane!, edgePoints(b, k), "CIRCLE", b.edges[k].mid, 2);
+  const e = typeof c === "string" ? null : (c.entity as any);
+  check("a disc's top rim (r 10), 2 on its top: the circle inside it, r 8", !!e && e.kind === "circle" && near(e.radius, 8, 1e-4), typeof c === "string" ? c : JSON.stringify(e));
+}
+{
+  // A rounded corner: a 40 x 30 plate, its front right upright edge rounded r 6; the arc on the top face, 2 in.
+  const plate = box([{ id: "fl", name: "Fillet 01", type: "fillet", edges: [{ body: "body", mid: [40, 0, 10], dir: [0, 0, 1] }], radius: 6 }]);
+  const r = await regenerate(plate as any);
+  const b = r.bodies[0];
+  const top = faceBy(b, [0, 0, 1]);
+  const k = b.edges.findIndex((x) => x.type === "CIRCLE" && near(x.mid[2], 20));
+  const c = k < 0 ? "no arc" : offsetCurveOnFace(b, top, b.faces[top].plane!, edgePoints(b, k), "CIRCLE", b.edges[k].mid, 2);
+  const e = typeof c === "string" ? null : (c.entity as any);
+  check("a rounded corner's arc (r 6) on the top, 2 in: an arc", !!e && e.kind === "arc", typeof c === "string" ? c : JSON.stringify(e));
 }
 
 // The made sketch splits the face: two regions to extrude.
