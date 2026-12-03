@@ -19,6 +19,7 @@ export const UPDATES: Update[] = [
   {
     date: "2026-12-03",
     fixed: [
+      "The geometry engine lets go of the memory a step used once it is done: a long session no longer fills up and has the engine start over and build everything again, and big models open on far less memory (a valve 100 MB, it was 257). Each project builds once afresh the first time it is opened after this update.",
       "Measure: the nearest distance between faces or edges is between their nearest points (a plate 5 under a cube measured 63.8); an edge with a face gives the angle to the face (an upright edge on a top face said 0 degrees); Distance (centers) of two circle edges is from their centres.",
       "After a reload, a new import no longer takes the place of an older one in the project.",
       "Undo and redo: the warnings line follows them, and an undo while a colour is being picked no longer brings the undone step back.",
