@@ -90,6 +90,16 @@ export function buildConstraints(type: ConstraintType | "hv", pts: PointRef[], c
   }
 }
 
+/**
+ * Equal: the size dimensions that would fight it - those on the curves picked other than the one that stays put
+ * (the setting's first or last picked; it was always the first, so with "last picked" the last one shrank to the first).
+ */
+export function equalKept(constraints: SketchConstraint[], curves: SketchEntity[], anchor: string | undefined): SketchConstraint[] {
+  const stays = anchor && curves.some((e) => e.id === anchor) ? anchor : curves[0]?.id;
+  const others = new Set(curves.filter((e) => e.id !== stays).map((e) => e.id));
+  return constraints.filter((c) => !(c.type === "dim" && c.curves?.length === 1 && others.has(c.curves[0]) && ["length", "radius", "diameter"].includes(c.prop ?? "")));
+}
+
 /** Current distance between two points, or a point and a line. */
 export function distanceOf(pts: PointRef[], curves: SketchEntity[], all: SketchEntity[] = curves): number | null {
   const P = (r: PointRef) => {
