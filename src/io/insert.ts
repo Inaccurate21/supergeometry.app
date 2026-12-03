@@ -472,11 +472,15 @@ export function parseDXF(text: string): SketchEntity[] {
       const rx = Math.hypot(mx, my);
       out.push({ id: uid(), kind: "ellipse", center: [num(codes, 10), num(codes, 20)], rx, ry: rx * num(codes, 40, 1), rotation: Math.atan2(my, mx) });
     } else if (type === "LWPOLYLINE") {
-      const xs = codes.filter((c) => c[0] === 10).map((c) => Number(c[1]));
-      const ys = codes.filter((c) => c[0] === 20).map((c) => Number(c[1]));
-      const closed = (num(codes, 70) & 1) === 1;
-      const pts = xs.map((x, k) => [x, ys[k]] as [number, number]);
-      if (pts.length >= 2) out.push({ id: uid(), kind: "polyline", points: pts, closed });
+      // (Each vertex: its 10 and 20, and the bulge of the side from it to the next.)
+      const pts: [number, number][] = [];
+      const bulges: number[] = [];
+      for (const [k, v] of codes) {
+        if (k === 10) pts.push([Number(v), 0]), bulges.push(0);
+        else if (k === 20 && pts.length) pts[pts.length - 1][1] = Number(v);
+        else if (k === 42 && pts.length) bulges[bulges.length - 1] = Number(v);
+      }
+      out.push(...polylineOf(pts, bulges, (num(codes, 70) & 1) === 1));
     } else if (type === "SPLINE") {
       const fx = codes.filter((c) => c[0] === 11).map((c) => Number(c[1]));
       const fy = codes.filter((c) => c[0] === 21).map((c) => Number(c[1]));
@@ -488,18 +492,45 @@ export function parseDXF(text: string): SketchEntity[] {
     } else if (type === "POLYLINE") {
       const closed = (num(codes, 70) & 1) === 1;
       const pts: [number, number][] = [];
+      const bulges: number[] = [];
       while (i < pairs.length && pairs[i][1] === "VERTEX") {
         i++;
         const v: [number, string][] = [];
         while (i < pairs.length && pairs[i][0] !== 0) v.push(pairs[i++]);
         pts.push([num(v, 10), num(v, 20)]);
+        bulges.push(num(v, 42));
       }
-      if (pts.length >= 2) out.push({ id: uid(), kind: "polyline", points: pts, closed });
+      out.push(...polylineOf(pts, bulges, closed));
     }
   }
   // Only curves that make sense: real numbers, some size (a damaged file
   // mustn't put NaN or a dot into the sketch).
   return out.filter(usableCurve);
+}
+
+/**
+ * A polyline as drawn: one polyline where every side is straight; where sides bulge (a rounded corner, a slot's
+ * end - the bulge is the tangent of a quarter of the arc's angle, + anticlockwise), its lines and arcs.
+ */
+function polylineOf(pts: [number, number][], bulges: number[], closed: boolean): SketchEntity[] {
+  if (pts.length < 2) return [];
+  if (!bulges.some((b) => Number.isFinite(b) && Math.abs(b) > 1e-9)) return [{ id: uid(), kind: "polyline", points: pts, closed }];
+  const out: SketchEntity[] = [];
+  const sides = closed ? pts.length : pts.length - 1;
+  for (let k = 0; k < sides; k++) {
+    const a = pts[k];
+    const b = pts[(k + 1) % pts.length];
+    const g = bulges[k] ?? 0;
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    if (!(Math.abs(g) > 1e-9) || !Number.isFinite(g)) {
+      out.push({ id: uid(), kind: "line", a, b });
+      continue;
+    }
+    // The arc's middle: off the side's middle by its sagitta, to the right going round anticlockwise.
+    const s = g / 2;
+    out.push({ id: uid(), kind: "arc", a, m: [(a[0] + b[0]) / 2 + s * dy, (a[1] + b[1]) / 2 - s * dx], b });
+  }
+  return out;
 }
 
 function usableCurve(e: SketchEntity): boolean {
