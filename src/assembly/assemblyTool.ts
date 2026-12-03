@@ -6,7 +6,7 @@
 // every body where it was modelled again.
 
 import { BufferGeometry, Line, LineBasicMaterial, Vector3 } from "three";
-import type { ThreadFeature, Vec3 } from "../doc/types";
+import type { FaceRef, ThreadFeature, Vec3 } from "../doc/types";
 import { add, cross, dot, len, norm, scale, sub } from "../geom";
 import { fmtLen } from "../units";
 import type { PanelItem } from "../ui/ui";
@@ -15,7 +15,7 @@ import { axisDrag } from "../tools/handles";
 import { roundAxis } from "../tools/select";
 import { faceIndexOf, faceRefOf, type AppContext, type Tool } from "../tools/tool";
 import { inverse, penetrates, Solid } from "./contact";
-import { apply, driverOf, effective, JOINT_NAMES, propose, solve, tree, mul, turn, turnAxis, type Joint, type JointType, type Mat4, type PickLine } from "./joints";
+import { apply, driverOf, effective, JOINT_NAMES, present, propose, solve, threadFor, tree, mul, turn, turnAxis, type Joint, type JointType, type Mat4, type PickLine } from "./joints";
 
 interface Pick {
   body: string;
@@ -156,8 +156,13 @@ export class AssemblyTool implements Tool {
     return { ...j, origin: line.origin, axis: flipped ? scale(norm(line.dir), -1) : norm(line.dir) };
   }
 
+  /**
+   * The joints that hold two bodies there now, with their lines where their faces are. One whose body was deleted
+   * or combined into another moves nothing, and neither holds back the joint it follows nor drives one that
+   * follows it: a part dragged, or its value typed, is set the way the parts shown are moved.
+   */
   private liveJoints(): Joint[] {
-    return this.joints.map((j) => this.live(j));
+    return present(this.joints, this.bodies).map((j) => this.live(j));
   }
 
   private measure(body: string): { center: Vec3; size: number } | null {
@@ -377,23 +382,32 @@ export class AssemblyTool implements Tool {
     this.render();
   }
 
-  /** The pitch of a thread on either body (mm for each full turn), when one of them is threaded. */
-  private threadOn(a: string, b: string): number | undefined {
-    const t = this.threadOf(a, b);
-    return t ? t.pitch * (t.starts ?? 1) : undefined;
-  }
-
-  private threadOf(a: string, b: string): ThreadFeature | undefined {
-    return this.app.store.doc.features.find((f): f is ThreadFeature => f.type === "thread" && !f.suppressed && (f.face.body === a || f.face.body === b));
+  /**
+   * The thread a joint between two bodies runs on, when one of them is threaded (see `threadFor`): its pitch (mm
+   * for each full turn) and its hand. By the faces the joint was picked by, and its line.
+   */
+  private threadOf(a: string, b: string, faces: { body: string; face: number }[], line: { origin: Vec3; axis: Vec3 } | null): { pitch?: number; left: boolean } {
+    const threads = this.app.store.doc.features.filter((f): f is ThreadFeature => f.type === "thread" && !f.suppressed && !f.rolledBack && (f.face.body === a || f.face.body === b));
+    if (!threads.length) return { left: false };
+    // (The step that made each picked face: a thread's own faces are its flanks and its root.)
+    const steps = faces.flatMap((s) => {
+      const f = this.app.view.body(s.body)?.faces[s.face];
+      return [f?.step, f?.was];
+    });
+    const t = threadFor(threads, steps, line);
+    return { pitch: t.thread ? t.thread.pitch * (t.thread.starts ?? 1) : undefined, left: t.left };
   }
 
   private make(a: Pick, b: Pick): void {
-    const p = propose(a.line, b.line, this.threadOn(a.body, b.body));
+    // (The joint's line is the same whatever its pitch: the thread is found by it.)
+    const at = propose(a.line, b.line);
+    const thread = this.threadOf(a.body, b.body, [a, b], a.line || b.line ? { origin: at.origin, axis: at.axis } : null);
+    const p = propose(a.line, b.line, thread.pitch);
     const n = this.joints.length + 1;
     const refA = faceRefOf(this.app, a.line ? a : b) ?? undefined;
     const refB = faceRefOf(this.app, a.line ? b : a) ?? undefined;
     // (A screw on a left-hand thread: its hand too.)
-    const left = p.type === "screw" && this.threadOf(a.body, b.body)?.left;
+    const left = p.type === "screw" && thread.left;
     const joint: Joint = { id: uid(), name: `Joint ${n}`, type: p.type, a: a.body, b: b.body, origin: p.origin, axis: p.axis, ...(p.pitch ? { pitch: p.pitch } : {}), ...(left ? { left } : {}), ...(refA ? { refA } : {}), ...(refB ? { refB } : {}) };
     this.change((js) => js.push(joint));
     this.first = null;
@@ -429,8 +443,14 @@ export class AssemblyTool implements Tool {
 
   private setType(j: Joint, type: JointType): void {
     delete this.values[j.id];
-    const pitch = type === "screw" ? (j.pitch ?? this.threadOn(j.a, j.b) ?? 1.5) : undefined;
-    const left = type === "screw" ? (j.left ?? (this.threadOf(j.a, j.b)?.left || undefined)) : undefined;
+    // (Its thread by the faces it was picked by, as they are now, and its line there.)
+    const picked = (r: FaceRef | undefined) => {
+      const i = r ? faceIndexOf(this.app, r) : null;
+      return r && i !== null ? [{ body: r.body, face: i }] : [];
+    };
+    const thread = type === "screw" ? this.threadOf(j.a, j.b, [...picked(j.refA), ...picked(j.refB)], this.live(j)) : undefined;
+    const pitch = type === "screw" ? (j.pitch ?? thread?.pitch ?? 1.5) : undefined;
+    const left = type === "screw" ? (j.left ?? (thread?.left || undefined)) : undefined;
     // (Limits are in the joint's own measure - degrees or mm: another kind of joint starts without them.)
     this.patch(j.id, { type, pitch, left, min: undefined, max: undefined, ...(type === "fixed" ? { drive: undefined } : {}) });
   }

@@ -87,21 +87,34 @@ export function motion(j: Joint, value: number): Mat4 {
   return IDENTITY;
 }
 
-/** Kept in its limits (a value that is not a number: home; limits that are not numbers: none; the wrong way round: put right). */
+/** A joint's limits, the low one first (limits that are not numbers: none; the wrong way round: put right). */
+const limits = (j: Joint): [number, number] => {
+  const lo = Number.isFinite(j.min) ? j.min! : -Infinity;
+  const hi = Number.isFinite(j.max) ? j.max! : Infinity;
+  return lo > hi ? [hi, lo] : [lo, hi];
+};
+
+/** Kept in its limits (a value that is not a number: home). */
 const clamp = (j: Joint, v: number): number => {
   if (!Number.isFinite(v)) return 0;
-  let lo = Number.isFinite(j.min) ? j.min! : -Infinity;
-  let hi = Number.isFinite(j.max) ? j.max! : Infinity;
-  if (lo > hi) [lo, hi] = [hi, lo];
+  const [lo, hi] = limits(j);
   return Math.min(hi, Math.max(lo, v));
 };
+
+/** The joints whose two bodies are there: one whose body was deleted, or combined into another, holds nothing. */
+export function present(joints: Joint[], bodies: string[]): Joint[] {
+  const have = new Set(bodies);
+  return joints.filter((j) => have.has(j.a) && have.has(j.b) && j.a !== j.b);
+}
 
 /**
  * Each joint's value as it is: its own, kept in its limits - or what the joint it follows gives it. A joint that
  * others follow stops where one of them would pass its own limits (a gear held to a quarter turn stops the one
- * that turns it), so all of them stop together.
+ * that turns it), so all of them stop together. With the bodies there given, a joint whose body is gone takes no
+ * part: it neither holds back the joint it follows nor drives one that follows it.
  */
-export function effective(joints: Joint[], values: Record<string, number>): Record<string, number> {
+export function effective(joints: Joint[], values: Record<string, number>, bodies?: string[]): Record<string, number> {
+  if (bodies) joints = present(joints, bodies);
   const by = new Map(joints.map((j) => [j.id, j]));
   const out: Record<string, number> = {};
   const range = new Map<string, [number, number]>();
@@ -109,8 +122,7 @@ export function effective(joints: Joint[], values: Record<string, number>): Reco
     if (j.type === "fixed" || !(Number.isFinite(j.min) || Number.isFinite(j.max))) continue;
     const d = driverOf(joints, j.id);
     if (!d || d.joint.id === j.id || !d.ratio) continue;
-    let [lo, hi] = [Number.isFinite(j.min) ? j.min! : -Infinity, Number.isFinite(j.max) ? j.max! : Infinity];
-    if (lo > hi) [lo, hi] = [hi, lo];
+    const [lo, hi] = limits(j);
     let [a, b] = [lo / d.ratio, hi / d.ratio];
     if (a > b) [a, b] = [b, a];
     const was = range.get(d.joint.id) ?? [-Infinity, Infinity];
@@ -122,8 +134,13 @@ export function effective(joints: Joint[], values: Record<string, number>): Reco
     const d = j.drive && depth < 32 && Number.isFinite(j.drive.ratio) ? by.get(j.drive.joint) : undefined;
     let v = j.type === "fixed" ? 0 : d && d.id !== j.id ? clamp(j, of(d, depth + 1) * j.drive!.ratio) : clamp(j, values[j.id] ?? 0);
     const r = range.get(j.id);
-    // (Limits that leave no room between them: each joint kept to its own.)
-    if (r && r[0] <= r[1] && j.type !== "fixed" && !(d && d.id !== j.id)) v = Math.min(r[1], Math.max(r[0], v));
+    if (r && j.type !== "fixed" && !(d && d.id !== j.id)) {
+      // (Where its followers let it go, within its own limits too. Limits that leave no room between them: each
+      // joint kept to its own.)
+      const [lo, hi] = limits(j);
+      const [a, b] = [Math.max(r[0], lo), Math.min(r[1], hi)];
+      if (a <= b) v = Math.min(b, Math.max(a, v));
+    }
     return (out[j.id] = v === 0 ? 0 : v);
   };
   for (const j of joints) of(j, 0);
@@ -157,7 +174,7 @@ export interface Tree {
  */
 export function tree(joints: Joint[], bodies: string[], ground?: string): Tree {
   const have = new Set(bodies);
-  const live = joints.filter((j) => have.has(j.a) && have.has(j.b) && j.a !== j.b);
+  const live = present(joints, bodies);
   const up: Tree["up"] = new Map();
   const seen = new Set<string>();
   const roots: string[] = [];
@@ -196,7 +213,7 @@ export interface Explode {
  */
 export function solve(joints: Joint[], bodies: string[], values: Record<string, number>, ground?: string, explode?: Explode): Map<string, Mat4> {
   const t = tree(joints, bodies, ground);
-  const v = effective(joints, values);
+  const v = effective(joints, values, bodies);
   const out = new Map<string, Mat4>();
   const push = new Map<string, Vec3>();
   for (const r of t.roots) out.set(r, IDENTITY);
@@ -206,12 +223,14 @@ export function solve(joints: Joint[], bodies: string[], values: Record<string, 
     const m = motion(joint, joint.b === body ? v[joint.id] : -v[joint.id]);
     out.set(body, mul(out.get(parent) ?? IDENTITY, m));
     if (!explode || !(explode.factor > 0)) continue;
-    // (Where the two are now, and the joint's line as it now stands: moved with the body it hangs from - a lid
-    // turned up pushes its knob out along the knob's slide as it is, not as it was modelled.)
+    // (The joint's line as it now stands: moved with the body it hangs from - a lid turned up pushes its knob out
+    // along the knob's slide as it is, not as it was modelled. The side to push to is from where the two were
+    // modelled, turned the same way: the joint's own move along its line - a nut run up its bolt past the bolt's
+    // middle, a drawer slid in past the cabinet's - does not throw the part out the other way.)
     const pose = out.get(parent) ?? IDENTITY;
-    const cp = explode.centers[parent] && apply(pose, explode.centers[parent]);
-    const cc = explode.centers[body] && apply(out.get(body)!, explode.centers[body]);
-    const between: Vec3 = cp && cc ? [cc[0] - cp[0], cc[1] - cp[1], cc[2] - cp[2]] : [0, 0, 0];
+    const cp = explode.centers[parent];
+    const cc = explode.centers[body];
+    const between: Vec3 = cp && cc ? turn(pose, [cc[0] - cp[0], cc[1] - cp[1], cc[2] - cp[2]]) : [0, 0, 0];
     let dir = unit(turn(pose, joint.axis));
     const side = dir[0] * between[0] + dir[1] * between[1] + dir[2] * between[2];
     if (joint.type === "fixed" && Math.hypot(...between) > 1e-9) dir = unit(between);
@@ -256,6 +275,47 @@ export function propose(a: PickLine | null, b: PickLine | null, pitch?: number):
   // (To a hundredth of a millimetre and a thousandth of how far apart they are: faces are found by their drawn points.)
   if (off < 1e-3 * size + (a.rough || b.rough ? 0.15 : 1e-2)) return pitch ? { type: "screw", ...base, pitch } : { type: "hinge", ...base };
   return a.round || b.round ? { type: "fixed", ...base } : { type: "slide", ...base };
+}
+
+/** What `threadFor` needs of a thread step: the round face it was cut on (as picked, and on which body) and its hand. */
+export interface ThreadOn {
+  id: string;
+  left?: boolean;
+  face: { body: string; center: Vec3; normal: Vec3 };
+  round?: { r: number };
+}
+
+/**
+ * The thread a screw joint runs on, of the threads on its two bodies: one whose step made a picked face (its
+ * flank, its root), else one round the joint's line, else any. A screw's two threads are of one hand, so where
+ * one body's threads it could be are all one way and the other's are not, it is that body's: a turnbuckle's
+ * barrel, left-hand at one end and right-hand at the other, says nothing of the rod screwed into it, but the
+ * rod's own thread does. Where neither body tells, its hand is left only where every thread it could be is
+ * left-handed (the rest is set by the joint's Left-hand switch).
+ */
+export function threadFor<T extends ThreadOn>(threads: T[], steps: (string | undefined)[], line?: { origin: Vec3; axis: Vec3 } | null): { thread?: T; left: boolean } {
+  const of = (list: T[]) => {
+    const bodies = [...new Set(list.map((t) => t.face.body))];
+    const sure = bodies.map((b) => list.filter((t) => t.face.body === b)).filter((on) => on.every((t) => !!t.left === !!on[0].left));
+    const hands = new Set(sure.map((on) => !!on[0].left));
+    if (hands.size === 1) return { thread: sure[0][0], left: !!sure[0][0].left };
+    return { thread: list[0], left: list.every((t) => !!t.left) };
+  };
+  const made = threads.filter((t) => steps.includes(t.id));
+  if (made.length) return of(made);
+  if (line && Math.hypot(...line.axis) > 1e-12) {
+    const ax = unit(line.axis);
+    // (A round face's middle is on its axis, and it faces square off it, where the face was picked for the thread.)
+    const round = threads.filter((t) => {
+      const w: Vec3 = [t.face.center[0] - line.origin[0], t.face.center[1] - line.origin[1], t.face.center[2] - line.origin[2]];
+      const along = w[0] * ax[0] + w[1] * ax[1] + w[2] * ax[2];
+      const off = Math.hypot(w[0] - ax[0] * along, w[1] - ax[1] * along, w[2] - ax[2] * along);
+      const n = unit(t.face.normal);
+      return Math.abs(n[0] * ax[0] + n[1] * ax[1] + n[2] * ax[2]) < 0.05 && off < 0.2 + 0.25 * (t.round?.r ?? 2);
+    });
+    if (round.length) return of(round);
+  }
+  return threads.length ? of(threads) : { left: false };
 }
 
 /**
