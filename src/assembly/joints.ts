@@ -26,6 +26,8 @@ export interface Joint {
   max?: number;
   /** A screw's: mm along the axis for each full turn. */
   pitch?: number;
+  /** A screw's thread is left-handed: a turn one way moves it the other way along its axis from a right-hand one. */
+  left?: boolean;
   /** It follows another joint: its value is that one's, times `ratio` (a gear: minus the teeth's ratio). */
   drive?: { joint: string; ratio: number };
   /** The faces it was picked by, so its line follows them when the model changes. */
@@ -81,7 +83,7 @@ export function motion(j: Joint, value: number): Mat4 {
   if (!(Math.hypot(...j.axis) > 1e-12) || !Number.isFinite(value)) return IDENTITY;
   if (j.type === "hinge") return about(j.origin, j.axis, value);
   if (j.type === "slide") return about(j.origin, j.axis, 0, value);
-  if (j.type === "screw") return about(j.origin, j.axis, value, ((j.pitch ?? 1) * value) / 360);
+  if (j.type === "screw") return about(j.origin, j.axis, value, ((j.left ? -1 : 1) * (j.pitch ?? 1) * value) / 360);
   return IDENTITY;
 }
 

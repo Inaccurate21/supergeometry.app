@@ -152,5 +152,13 @@ const J = (id: string, type: Joint["type"], a: string, b: string, origin: Vec3, 
   check("a joint two along (-5..30, at 0.5 of the gear): it stops the first at 5", g.A === 5 && g.B === -10 && g.C === -5, g);
 }
 
+// ---- a screw on a left-hand thread: a turn the way a right-hand one goes in brings it out
+{
+  const r = J("s", "screw", "bolt", "nut", [0, 0, 0], [0, 0, 1], { pitch: 2 });
+  const l = { ...r, left: true };
+  const [pr, pl] = [apply(solve([r], ["bolt", "nut"], { s: 90 }).get("nut")!, [5, 0, 0]), apply(solve([l], ["bolt", "nut"], { s: 90 }).get("nut")!, [5, 0, 0])];
+  check("a quarter turn: right-hand up 0.5, left-hand down 0.5, both turned the same way", near(pr, [0, 5, 0.5], 1e-9) && near(pl, [0, 5, -0.5], 1e-9), { pr, pl });
+}
+
 console.log(failed ? `${failed} FAILED` : "all passed");
 process.exit(failed ? 1 : 0);
