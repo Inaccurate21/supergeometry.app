@@ -86,13 +86,16 @@ const BIG = 50_000;
 const bigById = new Map<string, string>();
 const idOfBig = new Map<string, string>();
 const REF = "\u0000sg-big:";
+/** The next big value's number: never one already given (after a reload the history brings back only the numbers
+ * it still uses - counting them gave a new import the number of an older one, which it then took the place of). */
+let nextBig = 0;
 
 function pack(doc: ProjectDoc): string {
   return JSON.stringify(doc, (_k, v) => {
     if (typeof v !== "string" || v.length < BIG) return v;
     let id = idOfBig.get(v);
     if (!id) {
-      id = `${REF}${idOfBig.size}`;
+      id = `${REF}${nextBig++}`;
       idOfBig.set(v, id);
       bigById.set(id, v);
     }
@@ -151,6 +154,8 @@ export class DocStore {
     for (const [id, v] of h.big ?? []) {
       bigById.set(id, v);
       idOfBig.set(v, id);
+      const n = Number(id.slice(REF.length));
+      if (Number.isFinite(n)) nextBig = Math.max(nextBig, n + 1);
     }
     this.undoStack = h.undo;
     this.redoStack = h.redo;
