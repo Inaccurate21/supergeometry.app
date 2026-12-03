@@ -19,6 +19,7 @@ export const UPDATES: Update[] = [
   {
     date: "2026-12-03",
     fixed: [
+      "Move/Rotate (a body, faces or a plane): dragging one arrow, the value box says how far it is from where it started along that arrow, all drags together - it went back to 0 at each new drag. A value typed there is that distance from the start too.",
       "Patterns in a row (of bodies, or in a sketch) have a Total beside Spacing: how far from the first copy to the last. Type it and the copies share it out evenly; change the Count and they still fill that length.",
       "Offset Edge takes round edges too: a hole's rim, a disc's rim, a rounded corner or a curve. Pick it, then the flat face: the same curve that far from it, on the face (the circle round a hole, the circle inside a disc). A negative distance is the other side.",
       "Extrude: a new Taper end % shows on the shape at once, not only after the tick.",

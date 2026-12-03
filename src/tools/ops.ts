@@ -2319,10 +2319,13 @@ export class TransformOp extends FeatureOp<TransformFeature> {
     const snap = (v: number) => (p.shift ? v : Math.round(v / step) * step);
     const part = dr.part;
     if (part.kind === "axis") {
+      // Along one arrow: the box says how far from where it started, all drags together (it said this drag's alone,
+      // back to 0 at each new one), in steps of that.
       const dir = this.axes[part.i];
-      const d = snap(axisDrag(view, dr.center, dir, dr.from, p));
-      o.translate = add(dr.t0, scale(dir, d));
-      this.boxAt(p, fmtLen(d));
+      const was = dot(dr.t0, dir);
+      const total = snap(was + axisDrag(view, dr.center, dir, dr.from, p));
+      o.translate = add(offAxis(dr.t0, dir), scale(dir, total));
+      this.boxAt(p, fmtLen(total));
     } else if (part.kind === "plane" || part.kind === "center") {
       // Move in the plane of the square (or the screen plane for the centre).
       const n: Vec3 = part.kind === "plane" ? this.axes[part.i] : (view.cam.viewDir().toArray() as Vec3);
@@ -2401,7 +2404,8 @@ export class TransformOp extends FeatureOp<TransformFeature> {
       vars: true,
       apply: (v, text) => {
         if (part.kind === "ring") (o.rotate = { origin: this.center, axis: this.axes[part.i], angle: dr.a0 + v }), this.typedTurn("op.rotate.angle", dr.a0, text);
-        else if (part.kind === "axis") (o.translate = add(dr.t0, scale(this.axes[part.i], v))), this.typedMove("op.translate", dr.t0, this.axes[part.i], text);
+        // (Along an arrow: how far from where it started, as the box says.)
+        else if (part.kind === "axis") (o.translate = add(offAxis(dr.t0, this.axes[part.i]), scale(this.axes[part.i], v))), this.typedMove("op.translate", offAxis(dr.t0, this.axes[part.i]), this.axes[part.i], text);
         else if (len(dragDir) > 0.5) (o.translate = add(dr.t0, scale(dragDir, v))), this.typedMove("op.translate", dr.t0, dragDir, text);
         refresh();
       },
@@ -2763,10 +2767,11 @@ export class MoveFaceOp extends FeatureOp<MoveFaceFeature> {
     const snap = (v: number) => (p.shift ? v : Math.round(v / step) * step);
     const part = dr.part;
     if (part.kind === "axis") {
+      // (How far from where it started, as a body's: see TransformOp.)
       const dir = this.axes[part.i];
-      const d = snap(axisDrag(view, dr.center, dir, dr.from, p));
-      f.translate = add(dr.t0, scale(dir, d));
-      this.boxAt(p, `${fmtLen(d)}`);
+      const total = snap(dot(dr.t0, dir) + axisDrag(view, dr.center, dir, dr.from, p));
+      f.translate = add(offAxis(dr.t0, dir), scale(dir, total));
+      this.boxAt(p, fmtLen(total));
     } else if (part.kind === "center") {
       // Free move in the screen plane.
       const n = view.cam.viewDir().toArray() as Vec3;
@@ -2848,7 +2853,7 @@ export class MoveFaceOp extends FeatureOp<MoveFaceFeature> {
       vars: true,
       apply: (v, text) => {
         if (part.kind === "ring") (f.rotate = { origin: this.center, axis: f.faces && f.axis ? norm(f.axis) : this.axes[part.i], angle: dr.a0 + v }), this.typedTurn("rotate.angle", dr.a0, text);
-        else if (part.kind === "axis") (f.translate = add(dr.t0, scale(this.axes[part.i], v))), this.typedMove("translate", dr.t0, this.axes[part.i], text);
+        else if (part.kind === "axis") (f.translate = add(offAxis(dr.t0, this.axes[part.i]), scale(this.axes[part.i], v))), this.typedMove("translate", offAxis(dr.t0, this.axes[part.i]), this.axes[part.i], text);
         else if (len(dragDir) > 0.5) (f.translate = add(dr.t0, scale(dragDir, v))), this.typedMove("translate", dr.t0, dragDir, text);
         refresh();
       },
@@ -3757,10 +3762,10 @@ export class PlaneMoveOp extends FeatureOp<PlaneFeature> {
     const ax = this.gimbal.axes;
     const at = add(this.pivot, add(add(scale(ax[0], dr.t0[0]), scale(ax[1], dr.t0[1])), scale(ax[2], dr.t0[2])));
     if (part.kind === "axis") {
-      const d = snap(axisDrag(view, at, ax[part.i], dr.from, p));
+      // (How far from where it started, as a body's: see TransformOp.)
       this.moved = [...dr.t0] as Vec3;
-      this.moved[part.i] += d;
-      this.boxAt(p, fmtLen(d));
+      this.moved[part.i] = snap(dr.t0[part.i] + axisDrag(view, at, ax[part.i], dr.from, p));
+      this.boxAt(p, fmtLen(this.moved[part.i]));
     } else if (part.kind === "plane" || part.kind === "center") {
       // In the square's plane (the screen's for the centre).
       const n: Vec3 = part.kind === "plane" ? ax[part.i] : (view.cam.viewDir().toArray() as Vec3);
@@ -3807,7 +3812,7 @@ export class PlaneMoveOp extends FeatureOp<PlaneFeature> {
         if (part.kind === "ring") this.turned = { axis: this.gimbal.axes[part.i], angle: (dr.turned?.angle ?? 0) + v };
         else if (part.kind === "axis") {
           this.moved = [...dr.t0] as Vec3;
-          this.moved[part.i] += v;
+          this.moved[part.i] = v;
         } else if (len(dragDir) > 0.5) this.moved = add(dr.t0, scale(dragDir, v));
         this.update();
       },
@@ -3825,6 +3830,11 @@ export class PlaneMoveOp extends FeatureOp<PlaneFeature> {
     const t = this.dragTarget();
     return !!t && this.typing.key(e, t);
   }
+}
+
+/** A move with its part along `dir` (a unit way) taken out: what the other arrows have done. */
+function offAxis(t: Vec3, dir: Vec3): Vec3 {
+  return sub(t, scale(dir, dot(t, dir)));
 }
 
 /** A plane's own gimbal axes: its x, its y and its normal. */
