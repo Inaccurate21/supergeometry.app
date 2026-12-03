@@ -1,0 +1,21 @@
+{
+ "version": "0.10.10.0",
+ "date": "2026-12-03",
+ "notes": {
+  "pl": [
+   "Aktualizacje z GitHuba: Więcej → Aktualizuj pyta GitHuba o najnowszą wersję, pokazuje, co przynosi, a Pobierz i zainstaluj ją wgrywa – w przeglądarce i w aplikacji Android – i aplikacja uruchamia się w niej ponownie. O nowszej wersji aplikacja mówi też przy starcie (Więcej podświetlone, NOWE przy Aktualizuj). Każda wersja jest też Wydaniem na GitHubie, z paczką i aplikacją Android.",
+   "Materiały: bryła z tworzywa do druku (PLA, PETG, ABS, ASA, TPU…) pokazuje Wydruk 3D – ile mniej więcej waży wydrukowana i ile metrów filamentu 1,75 mm zużyje, przy wypełnieniu i ściankach ustawianych od razu tam (na start 15% i 1,2 mm) – obok tego, ile ważyłaby pełna.",
+   "Menu radialne jest Twoje: przytrzymaj narzędzie na kole (albo dotknij ✎ w środku), by je edytować – przeciągnij narzędzie na inne, by zamienić je miejscami, × usuwa, + dodaje narzędzie lub grupę. Przy zaznaczeniu najpierw są jego narzędzia (Ustawienia → Sterowanie). Cofnij, Dopasuj i Szukaj są zawsze na kole. A S z myszką otwiera koło tuż pod kursorem (Szukaj na nim otwiera okno ulubionych narzędzi, jak S wcześniej).",
+   "Zmiany z oryginalnej aplikacji (do 3 grudnia, wersja 0.7.8): jedno okno dla zaznaczenia, wartość u góry i okrągłe przyciski pod nią; Materiały ze zwijaną listą brył; Szkic 3D z zaznaczonych narożników; Więcej → Aktualizuj z wszystkim od Twojej wersji; oraz poprawki – zaokrąglenia zostają na swojej krawędzi, Przytnij zachowuje kształt elipsy i splajnu, wzory, 3MF, SVG i kolory STEP, Wstaw › Projekt między jednostkami. Zasięg zaznaczania i rząd okrągłych przycisków zostają nasze."
+  ],
+  "en": [
+   "Updates from GitHub: More → Update asks GitHub for the newest version, says what it brings, and Download and install takes it - in a browser and in the Android app alike - and the app restarts in it. A newer version is said at the start too (More lit, NEW on Update). Each version is also a Release on GitHub, with its package and the Android app.",
+   "Materials: a body of a plastic one prints from (PLA, PETG, ABS, ASA, TPU…) shows its 3D print - about how much it weighs printed and how many metres of 1.75 mm filament it takes, at the infill and walls set right there (15% and 1.2 mm to begin with) - beside what it would weigh solid.",
+   "The radial menu is yours: hold a tool on the wheel (or tap ✎ in its middle) to edit it - drag a tool onto another to swap them, × takes one off, + adds a tool or a group. With something picked, its own tools come first (Settings → Controls). Undo, Fit and Search are always on it. And S with the mouse opens the wheel right under the pointer (Search on it opens the favourite tools' box as S did).",
+   "Changes from the original app (to 3 December, version 0.7.8): one window for a pick, its value on top and its round buttons under it; Materials with a folding list of bodies; 3D Sketch from picked corners; More → Update listing everything since your version; and fixes - rounds staying on their edge, Trim keeping an ellipse or spline's shape, formulas, 3MF, SVG and STEP colours, Insert › Project between units. The pick's reach and the round buttons' row stay as they were here."
+  ]
+ },
+ "zip": "supergeometry-update-0.10.10.0.zip",
+ "apk": "supergeometry.apk",
+ "apkVersion": "0.10.10.0"
+}
