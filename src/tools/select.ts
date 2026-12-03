@@ -215,7 +215,8 @@ export class SelectTool implements Tool {
     // The cut face of a section: its arrow to move the cut, and its buttons (Add Plane, Flip...).
     if (!p.add && this.onCut(p)) {
       this.app.setSelection([]);
-      return this.app.setTool(new SectionTool(this.app as AppContext & SectionHost));
+      // (Its arrows where the cut was tapped, as the view's turning centre goes where it is tapped.)
+      return this.app.setTool(new SectionTool(this.app as AppContext & SectionHost, this.app.view.cutAt(p.x, p.y) ?? undefined));
     }
     this.pick(p, count);
   }
