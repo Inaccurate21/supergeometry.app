@@ -2057,17 +2057,6 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           // (Nor is it held to be tighter than the body it is made on: a body loose already stays that loose.)
           const base = looseness(body);
           const tight = (than: number) => Math.max(base * 1.05, Math.min(than / 10, Math.max(slack * 5, 0.05)));
-          if (was > Math.max(slack, base * 1.05) && edges.length > 1) {
-            try {
-              const each = oneAfterAnother(body, edges.map((e) => [e]), one);
-              if (each && sane(each) && looseness(each) < tight(was)) {
-                result = each;
-                editNotes.push(`The edges were ${f.type === "fillet" ? "rounded" : "bevelled"} one after another: all at once, the corner where they meet came out with a gap.`);
-              }
-            } catch (err) {
-              if (isFault(err)) throw err;
-            }
-          }
           // Outside corners and inside ones together (two bodies joined, every edge picked - the groove where they
           // meet, with the edges that run into it): where the two kinds meet at a point, the kernel's corner comes
           // out with gaps. The outside ones, then the inside ones on the body those left (or the other way round):
@@ -2088,12 +2077,42 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
                 const both = one(first, rest);
                 if (shapeValid(both) && subShapes(both, "SOLID").length === lumps && looseness(both) < tight(was)) {
                   result = both;
+                  // Where an inside edge and outside ones end in one point, the two rounds are left meeting in a
+                  // pointed crease: that corner cut out and closed with one smooth patch. (Kept only where every
+                  // such corner takes its patch: a body with some corners patched and some not reads as broken.)
+                  try {
+                    const P3 = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
+                    const tolC = sizeOf(body) * 1e-6;
+                    const endsOf = (list: Edge[]) => list.flatMap((e) => [P3(e.startPoint), P3(e.endPoint)]);
+                    const [outer, inner] = [endsOf(groups[0]), endsOf(groups[1])];
+                    const mixed: Vec3[] = [];
+                    for (const p of inner) if (!mixed.some((c) => dist(c, p) < tolC) && outer.some((q) => dist(q, p) < tolC)) mixed.push(p);
+                    // (The ball: half as big again as the round - it reaches past where the rounds run into each other.)
+                    const K = 1.5;
+                    let patched = both;
+                    for (const c of mixed) patched = patchedCorner(patched, c, f.radius * K, tolC);
+                    if (mixed.length && shapeValid(patched) && subShapes(patched, "SOLID").length === lumps && looseness(patched) < Math.max(tight(was), slack)) result = patched;
+                  } catch (err) {
+                    if (isFault(err)) throw err;
+                  }
                   editNotes.push(`The inside corners and the outside ones were ${f.type === "fillet" ? "rounded" : "bevelled"} one after the other: together, the corner where they meet came out with a gap.`);
                   break;
                 }
               } catch (err) {
                 if (isFault(err)) throw err;
               }
+            }
+          }
+          // (Not where the two kinds in turn came out tight already: on many edges, each alone takes minutes.)
+          if (looseness(result) > Math.max(slack, base * 1.05) && edges.length > 1) {
+            try {
+              const each = oneAfterAnother(body, edges.map((e) => [e]), one);
+              if (each && sane(each) && looseness(each) < tight(was)) {
+                result = each;
+                editNotes.push(`The edges were ${f.type === "fillet" ? "rounded" : "bevelled"} one after another: all at once, the corner where they meet came out with a gap.`);
+              }
+            } catch (err) {
+              if (isFault(err)) throw err;
             }
           }
           if (f.type === "fillet" && looseness(result) > Math.max(slack, base * 1.05)) {
@@ -9765,7 +9784,6 @@ function heldByRound(tool: Shape3D, flat: [Face, Vec3], round: Face, axis: { c: 
  * cutting a ball of radius s out of the rounded corner and filling the hole.
  */
 function setbackCorners(body: Shape3D, edges: Edge[], s: number, r: number): Shape3D {
-  const oc = getOC();
   const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
   // The corners: points where three or more of the edges end.
   const ends = edges.flatMap((e) => [P(e.startPoint), P(e.endPoint)]);
@@ -9779,34 +9797,53 @@ function setbackCorners(body: Shape3D, edges: Edge[], s: number, r: number): Sha
     if (at && len(sub(P(e.endPoint), P(e.startPoint))) < s * at * 1.05) throw new Error("The setback is longer than an edge it runs along - make it smaller");
   }
   let out = body;
-  for (const c of corners) {
-    const ball = makeSphere(s).translate(c);
-    const cut = out.cut(ball) as Shape3D;
-    const near = (fc: Face) => fc.geomType === "SPHERE" && Math.abs(len(sub(P(fc.center), c)) - s) < s * 0.5 + tol;
-    const hole = cut.faces.filter(near);
-    const keep = cut.faces.filter((fc) => !near(fc));
-    if (!hole.length) throw new Error("The setback missed the corner");
-    // The hole's rim, edge after edge, each held smooth to the face beside it.
-    const rim = hole.flatMap((fc) => fc.edges).filter((e) => e.geomType !== "LINE" || len(sub(P(e.startPoint), P(e.endPoint))) > tol);
-    const fill = new oc.BRepOffsetAPI_MakeFilling(3, 15, 2, false, 1e-5, 1e-4, 0.01, 0.1, 8, 9);
-    try {
-      for (const e of rim) {
-        const beside = keep.find((fc) => fc.edges.some((x) => x.isSame(e)));
-        if (beside) fill.Add(e.wrapped, beside.wrapped, oc.GeomAbs_Shape.GeomAbs_G1, true);
-        else fill.Add(e.wrapped, oc.GeomAbs_Shape.GeomAbs_C0, true);
-      }
-      fill.Build(new oc.Message_ProgressRange());
-      if (!fill.IsDone()) throw new Error("no patch");
-      const patch = cast(fill.Shape()) as AnyShape;
-      const patchFaces = "faces" in patch ? (patch as unknown as { faces: Face[] }).faces : [patch as unknown as Face];
-      const made = makeSolid([...keep, ...patchFaces]);
-      if (openEdges(made).length > 0 || !shapeValid(made)) throw new Error("leaky");
-      out = made;
-    } catch {
-      throw new Error("The corner patch didn't fit - try a different setback");
-    } finally {
-      fill.delete();
-    }
-  }
+  for (const c of corners) out = patchedCorner(out, c, s, tol);
   return out;
+}
+
+/** A ball of radius `s` cut out of the body at `c`, and the hole filled with one patch that meets every face round it smoothly. */
+function patchedCorner(body: Shape3D, c: Vec3, s: number, tol: number): Shape3D {
+  const oc = getOC();
+  const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
+  const ball = makeSphere(s).translate(c);
+  const cut = body.cut(ball) as Shape3D;
+  // (The ball's own faces: on its surface. By a point of the face itself - at an inside corner the hole is most of the
+  // ball, and its middle is nowhere near the ball's surface.)
+  const near = (fc: Face) => {
+    if (fc.geomType !== "SPHERE") return false;
+    try {
+      return Math.abs(len(sub(P(fc.pointOnSurface(0.5, 0.5)), c)) - s) < s * 0.05 + tol;
+    } catch {
+      return Math.abs(len(sub(P(fc.center), c)) - s) < s * 0.5 + tol;
+    }
+  };
+  const hole = cut.faces.filter(near);
+  const keep = cut.faces.filter((fc) => !near(fc));
+  if (!hole.length) throw new Error("The setback missed the corner");
+  // The hole's rim, edge after edge, each held smooth to the face beside it.
+  // (Not the ball's own seam, which is an edge of the hole's face too and of no face beside it - at an inside corner
+  // the hole is big enough to have it.)
+  const rim = hole
+    .flatMap((fc) => fc.edges)
+    .filter((e) => e.geomType !== "LINE" || len(sub(P(e.startPoint), P(e.endPoint))) > tol)
+    .filter((e) => keep.some((fc) => fc.edges.some((x) => x.isSame(e))));
+  const fill = new oc.BRepOffsetAPI_MakeFilling(3, 15, 2, false, 1e-5, 1e-4, 0.01, 0.1, 8, 9);
+  try {
+    for (const e of rim) {
+      const beside = keep.find((fc) => fc.edges.some((x) => x.isSame(e)));
+      if (beside) fill.Add(e.wrapped, beside.wrapped, oc.GeomAbs_Shape.GeomAbs_G1, true);
+      else fill.Add(e.wrapped, oc.GeomAbs_Shape.GeomAbs_C0, true);
+    }
+    fill.Build(new oc.Message_ProgressRange());
+    if (!fill.IsDone()) throw new Error("no patch");
+    const patch = cast(fill.Shape()) as AnyShape;
+    const patchFaces = "faces" in patch ? (patch as unknown as { faces: Face[] }).faces : [patch as unknown as Face];
+    const made = makeSolid([...keep, ...patchFaces]);
+    if (openEdges(made).length > 0 || !shapeValid(made)) throw new Error("leaky");
+    return made;
+  } catch {
+    throw new Error("The corner patch didn't fit - try a different setback");
+  } finally {
+    fill.delete();
+  }
 }

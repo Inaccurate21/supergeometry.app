@@ -39,12 +39,15 @@ const edges = joined.body!.edges.map((e) => {
 });
 const seam = edges.filter((e) => Math.abs(e.mid[0]) < 1e-6).length;
 check("the groove between them: four edges", seam === 4, `${seam} of ${edges.length}`);
-for (const r of [48]) {
+for (const r of [48, 120]) {
   const res = await after([...base, { id: "F", name: "F", type: "fillet", edges, radius: r } as unknown as Feature], "a");
   const s = bodies().get("a")!;
   const notes = (res.r.warnings ?? []).map((w) => w.message);
   const small = s.faces.filter((f) => { const b = f.boundingBox.bounds; return Math.max(b[1][0] - b[0][0], b[1][1] - b[0][1], b[1][2] - b[0][2]) < r * 0.2; }).length;
   check(`every edge rounded ${r}: a sound body, less than before`, !res.errors.length && health(s).healthy && volume(s) < volume(joined.body), res.errors);
+  // One smooth patch at each of the groove's four corners, where its round runs into the outer ones.
+  const patches = s.faces.filter((f) => !["PLANE", "CYLINDRE", "SPHERE", "TORUS", "CONE"].includes(f.geomType) && Math.abs(f.center.toTuple()[0]) < r * 2).length;
+  check(`every edge rounded ${r}: a smooth patch at each corner of the groove`, patches === 4, { patches, faces: s.faces.length });
   check(`every edge rounded ${r}: no flat steps at the groove's corners`, small === 0 && !notes.some((n) => /exactly by the app/.test(n)), { small, faces: s.faces.length, notes });
 }
 done();
