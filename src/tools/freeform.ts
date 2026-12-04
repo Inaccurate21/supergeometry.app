@@ -3205,7 +3205,8 @@ export class FreeformTool implements Tool {
     const kept = this.follows.filter((x) => x.fo.key === key);
     const follow = kept.length || this.existing?.follow?.length ? kept.map((x) => x.fo) : undefined;
     const followExprs = follow ? Object.fromEntries(kept.map((x, k) => [`follow.${k}.distance`, x.expr])) : undefined;
-    const state = { surface: this.surfaceSheet || undefined, thickness: open && this.thickness > 0 ? this.thickness : undefined, thickSide: open && this.thickness > 0 ? this.thickSide : undefined, thickRound: open && this.thickness > 0 ? this.thickRound : undefined, symmetry, symmetryMore, follow };
+    // (A surface closed up - its edges connected, its holes filled - is a surface no more: a solid, a freeform body.)
+    const state = { surface: (this.surfaceSheet && open) || undefined, thickness: open && this.thickness > 0 ? this.thickness : undefined, thickSide: open && this.thickness > 0 ? this.thickSide : undefined, thickRound: open && this.thickness > 0 ? this.thickRound : undefined, symmetry, symmetryMore, follow };
     // (An edit names what it turns off - see FreeformEditFeature.patch.unset.)
     const unset = this.existing ? Object.entries(state).filter(([k, v]) => v === undefined && k !== "follow").map(([k]) => k) : [];
     const extra = { ...state, ...(unset.length ? { unset } : {}) };
