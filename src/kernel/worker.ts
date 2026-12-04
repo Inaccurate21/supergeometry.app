@@ -6,6 +6,7 @@ import wasmUrl from "replicad-opencascadejs/wasm?url";
 import { setOC } from "replicad";
 import { askStop, bodyHealth, bodyProperties, projectViews, errorText, exportBodies, KernelFault, rebuildBegins, rebuildEnds, regenerate, resetKernel, setOnStep, Stopped, withFreshKernel } from "./engine";
 import type { BodyMesh, Envelope, Request, Response } from "./protocol";
+import { kernelStackTakenKB } from "./kernelErrors";
 
 /**
  * The meshes the page has (it keeps the last answer's): those go back as their
@@ -74,7 +75,7 @@ async function handle(e: MessageEvent<Envelope<Request>>): Promise<void> {
         const first = builds++ === 0;
         const bodies = result.bodies.map((b) => (sent.has(b.key) ? ({ id: b.id, name: b.name, key: b.key, same: true } as unknown as BodyMesh) : b));
         sent = new Set(result.bodies.map((b) => b.key));
-        reply({ type: "regenerated", result: { ...result, bodies, ...(fromNothing && first ? { fromNothing: true } : {}), memoryMB: (oc.wasmMemory?.buffer.byteLength ?? 0) / 2 ** 20 } });
+        reply({ type: "regenerated", result: { ...result, bodies, ...(fromNothing && first ? { fromNothing: true } : {}), memoryMB: (oc.wasmMemory?.buffer.byteLength ?? 0) / 2 ** 20, kernelStackKB: kernelStackTakenKB() } });
         break;
       }
       case "export":

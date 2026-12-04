@@ -14,6 +14,7 @@ import { shapeValid, subShapes, validNow } from "./health";
 import { faceTriangles } from "./meshing";
 import { borderPieces, borderThrough, boundaryEdges, limitPoints, subdivide, type Cage } from "../freeform/cage";
 import { cageToShape } from "./freeform";
+import { letGo } from "./kernelErrors";
 
 interface Cyl {
   c: Vec3;
@@ -1819,8 +1820,10 @@ export function unify(body: Shape3D, size?: number, loose?: { linear: number; an
     // round either side of its seam came out a face that "didn't meet up".)
     if (out.faces.length !== body.faces.length && !shapeValid(out) && shapeValid(body)) return body;
     return out;
-  } catch {
+  } catch (err) {
     // Merging is tidying only: if OpenCascade can't (a fillet ending on a face split in two), keep the pieces.
+    // (Its error took 864 bytes of the kernel's stack: see kernelErrors.ts.)
+    letGo(err, 864);
     return body;
   } finally {
     u.delete();

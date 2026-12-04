@@ -78,6 +78,7 @@ import { railLoft } from "./loftRails";
 import { edgeOrigins, edgeSteps, faceAliases, faceOrigins, faceSteps, inheritTags, movedTags, oldEdgeSteps, sameSteps, seamEdges, setOrigins, tagBody, type OriginOf } from "./provenance";
 import { arrangement, closestOnEntity, onPlane, regionRef } from "../sketch/regions";
 import { isLoop, LOOP, loopKeyLines, loopParent, loopPlanes } from "../sketch/loopPlanes";
+import { isKernelError, kernelRefusal, letGo, seen } from "./kernelErrors";
 
 import { coneOf, cylinderOf, deleteFace,
  deleteFaces as deleteBodyFaces, editNotes, freeformFace, sameSizesAgain, sheetFace, sheetFaces, hasBlends, inFlatFace, looseBox, offsetFace, onFace as pointOnFace, planeOf, replaceFacePlane, SIDES_MEET, sizeOf, unify } from "./faceEdit";
@@ -347,21 +348,33 @@ let stuckIds = new Set<string>();
 const STUCK_TEXT = "This step did not finish: the geometry engine kept working on it with no end. Try another size, or fewer edges at once - or delete it";
 const isRefusal = (text: string | undefined): boolean => text === FAULT_TEXT || text === STUCK_TEXT;
 /**
- * Steps the engine broke down on once. The first time may be the engine's
- * memory having filled up over a long session (it never gives any back), so
- * the step gets a second go on the fresh engine; only if that breaks too is it the step.
+ * Steps the engine broke down on once, in an engine that had done other work before. That may be what it did
+ * before, not the step: an engine that has caught a few hundred thousand of the kernel's errors breaks down on
+ * anything (see kernelErrors.ts), and a shape let go too early is only found by a step that reads it again from
+ * the kept steps. So the step gets a second go on a fresh engine; only if that breaks too is it the step.
+ * (A breakdown on a fresh engine's first rebuild from nothing is the step's own - it does the same on every
+ * fresh engine - and is refused at once: one restart, not two, with every step built again each time.)
  */
 const suspects = new Set<string>();
 function blame(key: string): void {
   if (crashed.size > 200) crashed.clear();
   if (suspects.size > 200) suspects.clear();
-  if (suspects.has(key)) crashed.set(key, FAULT_TEXT);
+  if (firstBuild || suspects.has(key)) crashed.set(key, FAULT_TEXT);
   else suspects.add(key);
 }
+/** The engines (each OpenCascade as loaded) that have built anything yet. */
+const usedEngines = new WeakSet<object>();
+/** The rebuild under way is a fresh engine's first, every step built from nothing (see blame). */
+let firstBuild = false;
 
 /** Is this the engine breaking down (not a step that merely can't be done)? */
 export function isFault(err: unknown): boolean {
   if (err instanceof KernelFault) return true;
+  // (The kernel's own error, for a step it could not do: counted, once - not let go here, see kernelErrors.ts.)
+  if (isKernelError(err)) {
+    seen(err);
+    return false;
+  }
   // (A step refused for breaking the engine down before: its words say "out of memory", and were taken for the engine
   // breaking down again - the refusal itself blamed, the engine loaded afresh and the rebuild run again, till it gave
   // up and every body was gone from the screen.)
@@ -1031,6 +1044,7 @@ export async function regenerate(features: Feature[], saved = false, refuse: str
         throw new KernelFault(features[k]?.id ?? baseId(id));
       }
       errors.push({ featureId: baseId(id), message: `Could not display body: ${errorText(err)}` });
+      letGo(err);
     }
   }
   const sketchPlanes: Record<string, PlaneDef> = {};
@@ -1061,6 +1075,11 @@ export function debugBodies(): Map<string, Shape3D> {
 
 async function run(features: Feature[], saved = false) {
   stepsNow = new Set(features.map((f) => f.id));
+  {
+    const oc = getOC();
+    firstBuild = !usedEngines.has(oc) && !cache.length && !savedCache.length && !alsoCache.length && !partCache.length && !pastCaches.length;
+    usedEngines.add(oc);
+  }
   useSafeBooleans();
   useReleases();
   // Steps after the History's breakpoint: off, like suppressed ones.
@@ -1263,7 +1282,9 @@ async function run(features: Feature[], saved = false) {
             console.error(err);
             throw new KernelFault(f.id);
           }
-          entry.error = errorText(err);
+          // (The kernel's own error: what it says chooses the words, where they tell more; then it is let go.)
+          entry.error = kernelRefusal(f.type, err) ?? errorText(err);
+          letGo(err);
           const sketches = f.type === "sketch" ? new Noted("sketches", ctx.sketches) : ctx.sketches;
           if (f.type === "sketch") Map.prototype.set.call(sketches, f.id, { ...f, boundary: [] });
           entry.ctx = { ...ctx, sketches };
@@ -1913,6 +1934,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
               last = new Error("not sound");
               break;
             } catch (err) {
+              // (The engine breaking down: not tried again on it, a hair smaller.)
+              if (isFault(err)) throw err;
+              letGo(err);
               last = err;
             }
           }
@@ -1953,6 +1977,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           result = (runs && oneAfterAnother(body, runs, (b, list) => (f.type === "fillet" ? b.fillet(f.radius, (finder) => finder.inList(list)) : b.chamfer(f.radius, (finder) => finder.inList(list))) as Shape3D)) ?? edge(f.radius);
         } catch (err) {
           if (err instanceof Error && !/WebAssembly|kernel/i.test(err.message)) throw err;
+          letGo(err);
           // Exactly the size that uses up a face (4 mm on both edges of an
           // 8 mm block: a full round): the two roundings meet with nothing
           // between, and that exact case fails where 3.999 works. A hair
@@ -1964,8 +1989,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             try {
               result = edge(f.radius * k);
               break;
-            } catch {
-              // a bit less again
+            } catch (err) {
+              // a bit less again (not on an engine that broke down)
+              if (isFault(err)) throw err;
+              letGo(err);
             }
           }
         }

@@ -102,6 +102,8 @@ export interface RegenResult {
   fromNothing?: boolean;
   /** The engine's memory after it (MB): it never shrinks, so the page starts a fresh engine when it's big. */
   memoryMB?: number;
+  /** About how much of the kernel's stack the errors it caught have taken for good (KB): past a lot, the page starts a fresh engine (see kernelErrors.ts). */
+  kernelStackKB?: number;
 }
 
 /** A body's physical properties, measured on the solid itself (mm, mm², mm³). */
