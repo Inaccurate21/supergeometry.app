@@ -2448,7 +2448,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           if (!g) {
             // (A threaded body: the same thread cut on the body grown. The kernel can't grow a thread's own faces.)
             // (One it can't grow: said at once - see grownThreaded.)
-            const t = grownThreaded(s, by, toolIds[tools.indexOf(s)] ?? (s === target ? f.target : ""));
+            const t = grownThreaded(s, by, toolIds[tools.indexOf(s)] ?? (s === target ? f.target : ""), ctx.made);
             if (typeof t === "string") throw new Error(t);
             g = t ?? grownBy(s, by) ?? undefined;
             if (!g) throw new Error(NOT_CLEAR.replace("@", String(+by.toFixed(4))));
@@ -2889,8 +2889,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         const ts: number[] = [];
         for (const e of face.edges) for (const k of [0, 0.25, 0.5, 0.75, 1]) ts.push(dot(sub(e.pointAt(k).toTuple() as Vec3, cy.c), a));
         const used: { phase?: number } = {};
+        // (`whole`: the face goes all the way round, all along - see beforeThreads.)
+        const whole = trueArea(face) > 2 * Math.PI * cy.r * (Math.max(...ts) - Math.min(...ts)) * (1 - 1e-4);
         const made = threadFace(body, face, f.pitch, !!f.left, undefined, used, threadStarts(f.starts));
-        threadsCut.set(f.id, { body: f.face.body, c: cy.c, a, r: cy.r, inside: cy.s < 0, pitch: f.pitch, left: !!f.left, t0: Math.min(...ts), t1: Math.max(...ts), phase: used.phase, starts: threadStarts(f.starts) });
+        threadsCut.set(f.id, { body: f.face.body, c: cy.c, a, r: cy.r, inside: cy.s < 0, pitch: f.pitch, left: !!f.left, t0: Math.min(...ts), t1: Math.max(...ts), phase: used.phase, starts: threadStarts(f.starts), step: f.id, whole });
         bodies.set(f.face.body, made);
         return;
       }
@@ -4258,6 +4260,33 @@ function threadEndChamfer(body: Shape3D, c: Vec3, a: Vec3, side: Vec3, r: number
   }
 }
 
+/**
+ * A groove's pieces, each ending on the flat face the next starts on, as one solid: those faces left out and the
+ * rest joined along their edges. Null when that doesn't give one closed solid holding what they hold together.
+ */
+function grooveJoined(pieces: Shape3D[], a: Vec3, volume: number): Shape3D | null {
+  try {
+    const faces: Face[] = [];
+    pieces.forEach((p, i) => {
+      const all = p.faces;
+      const along = (f: Face) => dot(f.center.toTuple() as Vec3, a);
+      const flat = all.filter((f) => f.geomType === "PLANE").sort((x, y) => along(x) - along(y));
+      if (flat.length !== 2) throw new Error("not a plain piece");
+      for (const f of all) {
+        if (i > 0 && f === flat[0]) continue;
+        if (i < pieces.length - 1 && f === flat[1]) continue;
+        faces.push(f);
+      }
+    });
+    const solid = makeSolid(faces) as unknown as Shape3D;
+    if (subShapes(solid, "SOLID").length !== 1) return null;
+    return Math.abs(measureVolume(solid) - volume) < volume * 0.005 ? solid : null;
+  } catch (err) {
+    if (isFault(err)) throw err;
+    return null;
+  }
+}
+
 /** threadFace's groove, stopped just short of both ends; null when it can't be made right. */
 function threadCut(
   body: Shape3D,
@@ -4328,7 +4357,7 @@ function threadCut(
     try {
      const grooves: Shape3D[] = [];
      for (let s = 0; s < starts; s++) {
-      const pieces: Shape3D[] = [];
+      const lengths: Shape3D[] = [];
       for (let k = 0; k * per < turns; k++) {
         const n = Math.min(per, turns - k * per);
         // (The next start's groove: the same, one pitch along.)
@@ -4338,8 +4367,19 @@ function threadCut(
         const ur = norm(sub(r0, scale(a, dot(r0, a))));
         const at = (rr: number, t: number): Vec3 => add(add(base, scale(a, t)), scale(ur, rr));
         const profile = makePolygon([at(mouth, -hm), at(tip, 0), at(mouth, hm)]).outerWire();
-        pieces.push(pipeAlong(profile, helix, a).intersect(slab));
+        lengths.push(pipeAlong(profile, helix, a));
       }
+      // The pieces joined by their faces into one groove: each ends on the very face the next starts on, so those
+      // two faces go and the rest close up. (Fused, the kernel worked out where each piece met the next: near half
+      // of a long thread's whole time.)
+      // (What they hold together: the V's area, turned round the axis at its centre's distance.)
+      const held = Math.abs(mouth - tip) * hm * ((2 * mouth + tip) / 3) * 2 * Math.PI * turns;
+      const joined = lengths.length > 1 ? grooveJoined(lengths, a, held) : null;
+      if (joined) {
+        grooves.push(joined.intersect(slab));
+        continue;
+      }
+      const pieces = lengths.map((w) => w.intersect(slab));
       // Fused into one groove where it can be: cut as pieces, a little flat
       // triangle stayed where each piece met the next (a stray face on the
       // thread, all of them in a line down one side).
@@ -4961,7 +5001,7 @@ function grownBy(s: Shape3D, by: number): Shape3D[] | null {
  * A thread as its step cut it: on which body, the round face's axis, size and reach, the pitch. `shift`: how much
  * further along the axis its turns start than a thread cut along that axis would start them (one moved since).
  */
-type ThreadCut = { body: string; c: Vec3; a: Vec3; r: number; inside: boolean; pitch: number; left: boolean; t0: number; t1: number; phase?: number; starts?: number; shift?: number };
+type ThreadCut = { body: string; c: Vec3; a: Vec3; r: number; inside: boolean; pitch: number; left: boolean; t0: number; t1: number; phase?: number; starts?: number; shift?: number; step?: string; whole?: boolean };
 /** The threads cut in this project, by their step. */
 const threadsCut = new Map<string, ThreadCut>();
 /**
@@ -5218,6 +5258,31 @@ function eigenSym(A: number[][]): { value: number; vector: number[] }[] {
 }
 
 /**
+ * A body as it was before its threads were cut (a copy) - when it is the very body their steps left, nothing done to
+ * it since (not moved, copied, joined or cut): what each of those steps was given is kept with the project. Null
+ * otherwise - and for a thread on a face that didn't go all the way round (a shank with a flat along it): its
+ * grooves filled in make a whole ring there, and the hole cut round it is one a nut turns in.
+ */
+function beforeThreads(s: Shape3D, cuts: ThreadCut[], made: Ctx["made"]): Shape3D | null {
+  try {
+    const first = copiedFrom.get(s) ?? s;
+    let now = first;
+    const left = [...cuts];
+    while (left.length) {
+      let did: { before: Shape3D; after: Shape3D } | undefined;
+      const i = left.findIndex((t) => !!t.step && !!t.whole && !!(did = made.get(t.step)?.find((d) => d.after === now)));
+      if (i < 0 || !did) return null;
+      now = did.before;
+      left.splice(i, 1);
+    }
+    return now === first ? null : deepCopy(now);
+  } catch (err) {
+    if (isFault(err)) throw err;
+    return null;
+  }
+}
+
+/**
  * A threaded body grown by `by` (the clearance a Subtract keeps round it). The kernel's own offset of a thread's
  * helical faces fails every time.
  * So: its grooves filled back in (a cylinder over the thread's reach - what it was before the thread), that
@@ -5227,7 +5292,7 @@ function eigenSym(A: number[][]): { value: number; vector: number[] }[] {
  * sides on it that this can't grow: why, said at once (the kernel's own offset of them took from 15 s to over 15
  * minutes to fail, or broke the engine down).
  */
-function grownThreaded(s: Shape3D, by: number, bodyId: string): Shape3D[] | string | null {
+function grownThreaded(s: Shape3D, by: number, bodyId: string, made?: Ctx["made"]): Shape3D[] | string | null {
   const { cuts: cut, flanks, scaled } = threadsOn(s, bodyId);
   // (Its thread's sides told by their shape where no step says so: cut into since - see screwFaces.)
   const threaded = flanks || screwFaces(s);
@@ -5239,9 +5304,11 @@ function grownThreaded(s: Shape3D, by: number, bodyId: string): Shape3D[] | stri
   if (cut.some((t) => !threadWhole(s, t))) return no(THREAD_SHORT);
   try {
     // Its grooves filled in.
-    let plain = s;
     const v0 = Math.abs(measureVolume(s));
-    for (const t of cut) {
+    // (The very body its thread steps left: the one they were given, as the project has it. Filling the grooves of
+    // a bolt back in was a third of the time its nut took to cut.)
+    let plain = (made && beforeThreads(s, cut, made)) ?? s;
+    for (const t of plain === s ? cut : []) {
       // The whole band the thread is in - from under its roots to its round face - taken out and put back as one
       // clean ring. (A cylinder simply added over the grooves left their edges in the body: grown, that body broke
       // the engine.)

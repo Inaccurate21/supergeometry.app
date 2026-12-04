@@ -20,6 +20,7 @@ export const UPDATES: Update[] = [
     date: "2026-12-04",
     added: [
       "Undo and Redo go back up to twenty steps at once, without building the model again (fewer on a very big project or on a phone): an undo on a crankshaft took about 3 seconds, now it is instant.",
+      "Threads are cut quicker, and long or fine ones much quicker: the guide's M10 bolt in two thirds of the time, a 60 mm thread in less than half, a fine 0.5 mm one in about a third. Cutting a nut round a threaded bolt with a clearance takes about half the time, a third on a long bolt.",
       "Quicker: dragging a Shell's thickness on a freeform body (a guitar body about 11 seconds a frame, now about 4 and a half); dragging the size of a round or bevel on many edges (a guitar's 40 frets three times quicker, a gear's tooth bevels about 14 % quicker); a round's preview (a guitar's back edge 1.2 seconds a frame, now 0.8); and Measure asked again about the same part, about 25 times quicker, so it keeps up while you drag.",
       "A long session uses far less memory: it grows a tenth to a half as fast as before, so the engine has to start over (a pause, and the quick Undo steps lost) far less often. Sketches with many lines and arcs leave almost nothing behind.",
       "When a step can't be made, its message says what to try, such as a smaller size or a thinner wall, and a round or bevel that can't be made is turned down sooner.",

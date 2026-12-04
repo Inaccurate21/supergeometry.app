@@ -183,4 +183,18 @@ for (const from of ["tools", "all"] as const) {
   refused("the other half", await clear([...blockF, ...bolt, thread, along], "sp"), /changed/);
   refused("a clearance more than the thread is deep", await clear([...blockF, ...bolt, thread], "bolt", 1), /more than the thread is deep/);
 }
+// A bolt with a flat along it, threaded: the hole cut round it with a clearance is the round threaded one a nut
+// turns in - the same hole as round the bolt without its flat.
+{
+  const fs = sketch("flat-s", XY(-6), [{ id: "flat-e", kind: "polyline", points: [[18.8, 9], [22, 9], [22, 21], [18.8, 21]], closed: true } as SketchEntity]);
+  const flat = [...blockF, ...bolt, fs, extrude("flat", fs, 24, "cut", { target: "bolt" })];
+  const f1 = await after(flat);
+  const round = f1.r.bodies.find((b) => b.id === "bolt")!.faces.find((f) => f.type === "CYLINDRE")!;
+  const th = { ...thread, face: { body: "bolt", center: round.center, normal: round.normal, area: round.area } } as Feature;
+  r = await after([...blockF, ...bolt, thread, cut({ clearance: 0.2 })]);
+  const vRound = volume(B("blk"));
+  r = await after([...flat, th, cut({ clearance: 0.2 })]);
+  const v = B("blk") ? volume(B("blk")) : 0;
+  check("a bolt with a flat along its thread: the hole round it is the round one", !r.errors.length && !f1.errors.length && health(B("blk")).healthy && near(v, vRound, vRound * 1e-4), `${r.errors.join("; ")} ${v.toFixed(1)} against ${vRound.toFixed(1)}`);
+}
 done();
