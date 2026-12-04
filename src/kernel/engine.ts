@@ -10,6 +10,7 @@ import {
   exportSTEP,
   getOC,
   genericSweep,
+  HASH_CODE_MAX,
   importSTEP,
   deserializeShape,
   loft,
@@ -91,6 +92,7 @@ import { holeFromLines } from "../doc/holeSizes";
 import { anchorOf, freeformFaces, meshViews, viewEdge } from "./viewLines";
 import { entitiesWire, pathOf, regionFaces, regionHoleWires, regionWire, withFittedSplines } from "./sketchGeom";
 import { stretchShape } from "./stretch";
+import { clearOf, facesNear, farFrom, meshMade } from "./nearFaces";
 import { imprint, onFace as linesOnFace, seenFrom, wrapOnto } from "./wrap";
 import { featureLinks } from "../doc/featureFamily";
 import type { BodyHealth, BodyMesh, BodyProps, ProjectedView, ViewBody, ViewEdge, ViewSpec, ConstructionInfo, EdgeInfo, ExportFormat, FaceInfo, FeatureError, RegenResult } from "./protocol";
@@ -4374,9 +4376,10 @@ function wallsStand(body: Shape3D, shell: Shape3D, kept: Face[], t: number): boo
       }
     }
     if (!at.length) return true;
-    const inBody = insideAlong(body, at, past, true);
+    const seen = keptCrossings();
+    const inBody = insideAlong(body, at, past, true, t, seen);
     const keep = at.map((_, k) => k).filter((k) => inBody[k]);
-    const inShell = insideAlong(shell, keep.map((k) => at[k]), keep.map((k) => past[k]));
+    const inShell = insideAlong(shell, keep.map((k) => at[k]), keep.map((k) => past[k]), false, t, seen);
     return inShell.every(Boolean);
   } catch {
     // Can't tell: the usual checks speak for it.
@@ -4392,10 +4395,10 @@ function wallsStand(body: Shape3D, shell: Shape3D, kept: Face[], t: number): boo
  * looks at the faces near each one - where measuring each point's distance to
  * the whole solid (insideOf) took 50 s for a guitar's shelled body. A segment
  * the section can't tell about (it runs along a face, or a crossing lands on
- * one of its ends) is asked the slow way.
+ * one of its ends) is asked the slow way. `fine`: the wall thickness the points
+ * are about; `kept`: crossings found with faces before (see crossingsOf).
  */
-function insideAlong(s: Shape3D, from: Vec3[], to: Vec3[], sound = false): boolean[] {
-  const oc = getOC();
+function insideAlong(s: Shape3D, from: Vec3[], to: Vec3[], sound = false, fine = 0, kept?: KeptCrossings): boolean[] {
   const out: (boolean | undefined)[] = from.map(() => undefined);
   const size = sizeOf(s);
   const tol = Math.max(1e-6, size * 1e-6);
@@ -4427,99 +4430,303 @@ function insideAlong(s: Shape3D, from: Vec3[], to: Vec3[], sound = false): boole
   const ends = sound ? to : [...to, ...back];
   const segs = (sound ? from : [...from, ...from]).map((a, i) => ({ a, b: ends[i], d: sub(ends[i], a), l: Math.hypot(...sub(ends[i], a)) }));
   const usable = segs.map((g) => g.l > 10 * tol);
-  if (usable.some((u) => u)) {
-    const sec = new oc.BRepAlgoAPI_Section();
-    const progress = new oc.Message_ProgressRange();
-    const args = new oc.NCollection_List_TopoDS_Shape();
-    const tools = new oc.NCollection_List_TopoDS_Shape();
-    // The segments as one group of edges, made here: each maker, point and handle deleted (replicad's makeLine
-    // and makeCompound keep theirs - hundreds of edges on every shell of a plate full of holes).
-    const builder = new oc.TopoDS_Builder();
-    const comp = new oc.TopoDS_Compound();
-    try {
-      builder.MakeCompound(comp);
-      segs.forEach((g, i) => {
-        if (!usable[i]) return;
-        const [p, q] = [new oc.gp_Pnt(g.a[0], g.a[1], g.a[2]), new oc.gp_Pnt(g.b[0], g.b[1], g.b[2])];
-        const mk = new oc.BRepBuilderAPI_MakeEdge(p, q);
-        const edge = mk.Edge();
-        builder.Add(comp, edge);
-        edge.delete();
-        mk.delete();
-        p.delete();
-        q.delete();
+  // (With the wall thickness, a solid with a freeform face is cut into fine triangles: see crossingsOf. Not a loose
+  // one - a corner of it allowed further off than its triangles are from its faces: it is cut whole, as before. The
+  // kernel takes a segment that near an edge or a corner to touch it, and which crossings near there it then takes
+  // as one depends on which faces it is cut with: a mouse hollowed in one step, its corners 1.7 mm loose, gave 56 of
+  // 700 odd points another answer face by face, and a missing wall was taken to be there.)
+  const faces = fine > 0 ? s.faces : [];
+  const kinds = faces.map((g) => g.geomType);
+  const plain = kinds.map((k) => PLAIN_FACES.has(k));
+  const deflection = finenessFor(size, fine);
+  const loose = plain.some((p) => !p) ? looseness(s) : Infinity;
+  const mesh: Meshed | null = loose <= deflection ? { faces, plain, deflection, of: cutAs(s, kinds), loose } : null;
+  // Each segment's crossings (where along it: 0 at the point, 1 outside), and whether counting them can't tell.
+  const count = (gs: { a: Vec3; b: Vec3; d: Vec3; l: number }[], use: boolean[]): { hits: number[][]; bad: boolean[] } | null => {
+    const found = crossingsOf(s, gs, use, mesh, tol, kept);
+    if (!found) return null;
+    const hits: number[][] = gs.map(() => []);
+    const bad = gs.map(() => false);
+    const onto = (p: Vec3): number[] => {
+      const at: number[] = [];
+      gs.forEach((g, i) => {
+        if (!use[i]) return;
+        const u = dot(sub(p, g.a), g.d) / (g.l * g.l);
+        if (u < -1e-9 || u > 1 + 1e-9) return;
+        const off = sub(p, add(g.a, scale(g.d, u)));
+        if (Math.hypot(...off) < tol * 10) at.push(i, u);
       });
-      args.Append(comp);
-      tools.Append(s.wrapped);
-      sec.SetArguments(args);
-      sec.SetTools(tools);
-      sec.SetNonDestructive(true);
-      sec.Build(progress);
-      if (sec.IsDone()) {
-        const made = castOwn(sec.Shape());
-        // Where each segment crosses: its parameter along it (0 at the point, 1 outside).
-        const hits: number[][] = segs.map(() => []);
-        const bad = segs.map(() => false);
-        const onto = (p: Vec3): number[] => {
-          const at: number[] = [];
-          segs.forEach((g, i) => {
-            if (!usable[i]) return;
-            const u = dot(sub(p, g.a), g.d) / (g.l * g.l);
-            if (u < -1e-9 || u > 1 + 1e-9) return;
-            const off = sub(p, add(g.a, scale(g.d, u)));
-            if (Math.hypot(...off) < tol * 10) at.push(i, u);
+      return at;
+    };
+    // (A segment lying along a face comes back as an edge: that one can't be told by counting.)
+    for (const m of found.mids) {
+      const at = onto(m);
+      for (let k = 0; k < at.length; k += 2) bad[at[k]] = true;
+    }
+    for (const p of found.pts) {
+      const at = onto(p);
+      for (let k = 0; k < at.length; k += 2) {
+        const [i, u] = [at[k], at[k + 1]];
+        // On an end: the point itself on the boundary, or the outside point not outside.
+        if (u * gs[i].l < tol * 10 || (1 - u) * gs[i].l < tol * 10) bad[i] = true;
+        // (The same crossing twice: two faces meeting there.)
+        else if (!hits[i].some((w) => Math.abs(w - u) * gs[i].l < tol * 10)) hits[i].push(u);
+      }
+    }
+    return { hits, bad };
+  };
+  let first: { hits: number[][]; bad: boolean[] } | null = null;
+  if (usable.some((u) => u))
+    try {
+      first = count(segs, usable);
+    } catch {
+      // (Asked the slow way below.)
+    }
+  if (first)
+    for (let i = 0; i < n; i++) {
+      const j = sound ? i : i + n;
+      if (usable[i] && usable[j] && !first.bad[i] && !first.bad[j] && first.hits[i].length % 2 === first.hits[j].length % 2) out[i] = first.hits[i].length % 2 === 1;
+    }
+  // A short way that ends on a face - its point outside no more than a hair from the face: the triangles points are
+  // spread from sag inside a curved face, and a fiftieth of a wall past one can land on the face itself (a dozen of
+  // a guitar's two hundred) - is tried again a little longer, beside the way out to the box (see back): where both
+  // tell, and agree, that is the point's answer, as a sound solid's must be. (Asked the slow way, they took a
+  // twentieth of a second each, three seconds in a guitar's shell.) Only points well clear of every face, though:
+  // the slow way takes a point near one (a thousandth, or its tolerance) to be on it, not inside.
+  if (first && mesh && meshMade(mesh.of, mesh.deflection))
+    try {
+      const again = from
+        .map((_, i) => i)
+        .filter((i) => out[i] === undefined && usable[i] && first!.bad[i] && (sound || (usable[i + n] && !first!.bad[i + n])));
+      const clear = again.length ? clearOf(mesh.of, mesh.deflection, again.map((i) => from[i]), mesh.deflection * 4 + tol * 10 + Math.max(0.01, 2 * mesh.loose)) : null;
+      const which = clear ? again.filter((_, k) => clear[k]) : [];
+      if (which.length) {
+        const seg = (a: Vec3, b: Vec3) => ({ a, b, d: sub(b, a), l: Math.hypot(...sub(b, a)) });
+        const longer = (i: number) => seg(from[i], add(to[i], scale(segs[i].d, (tol * 40) / segs[i].l)));
+        const more = which.flatMap((i) => (sound ? [longer(i), seg(from[i], back[i])] : [longer(i)]));
+        const r = count(more, more.map(() => true));
+        if (r)
+          which.forEach((i, k) => {
+            const [a, b] = sound ? [2 * k, 2 * k + 1] : [k, -1];
+            const out1 = r.hits[a].length % 2;
+            const out2 = sound ? r.hits[b].length % 2 : first!.hits[i + n].length % 2;
+            if (!r.bad[a] && (!sound || !r.bad[b]) && out1 === out2) out[i] = out1 === 1;
           });
-          return at;
-        };
-        // (A segment lying along a face comes back as an edge: that one can't be told by counting.)
-        for (const e of "edges" in made ? made.edges : []) {
-          const at = onto(e.pointAt(0.5).toTuple() as Vec3);
-          for (let k = 0; k < at.length; k += 2) bad[at[k]] = true;
-        }
-        const ex = new oc.TopExp_Explorer(made.wrapped, oc.TopAbs_ShapeEnum.TopAbs_VERTEX, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
-        const pts: Vec3[] = [];
-        for (; ex.More(); ex.Next()) {
-          const item = ex.Current();
-          const v = oc.TopoDS.Vertex(item);
-          const q = oc.BRep_Tool.Pnt(v);
-          pts.push([q.X(), q.Y(), q.Z()]);
-          q.delete();
-          v.delete();
-          item.delete();
-        }
-        ex.delete();
-        for (const p of pts) {
-          const at = onto(p);
-          for (let k = 0; k < at.length; k += 2) {
-            const [i, u] = [at[k], at[k + 1]];
-            // On an end: the point itself on the boundary, or the outside point not outside.
-            if (u * segs[i].l < tol * 10 || (1 - u) * segs[i].l < tol * 10) bad[i] = true;
-            // (The same crossing twice: two faces meeting there.)
-            else if (!hits[i].some((w) => Math.abs(w - u) * segs[i].l < tol * 10)) hits[i].push(u);
-          }
-        }
-        for (let i = 0; i < n; i++) {
-          const j = sound ? i : i + n;
-          if (usable[i] && usable[j] && !bad[i] && !bad[j] && hits[i].length % 2 === hits[j].length % 2) out[i] = hits[i].length % 2 === 1;
-        }
       }
     } catch {
       // (Asked the slow way below.)
-    } finally {
-      sec.delete();
-      progress.delete();
-      args.delete();
-      tools.delete();
-      comp.delete();
-      builder.delete();
     }
-  }
   const left = from.map((_, i) => i).filter((i) => out[i] === undefined);
   if (left.length) {
     const slow = insideOf(s, left.map((i) => from[i]));
     left.forEach((i, k) => (out[i] = slow[k]));
   }
   return out as boolean[];
+}
+
+/** How fine a solid of this size is cut into triangles for checks about walls this thick (see Meshed). */
+const finenessFor = (size: number, wall: number) => 2 ** Math.floor(Math.log2(Math.max(wall / 20, size * 1e-4)));
+
+/**
+ * The shape a solid's triangles are cut from: a step's working copy is cut as the body it was copied from (the
+ * same faces, in the same order: checked by their kinds), so the next frame of a drag, working on a new copy,
+ * finds them cut. `kinds`: its faces' kinds, in order.
+ */
+const faceKinds = new WeakMap<Shape3D, string>();
+function cutAs(s: Shape3D, kinds: string[]): Shape3D {
+  const from = copiedFrom.get(s);
+  if (!from) return s;
+  let theirs = faceKinds.get(from);
+  if (theirs === undefined) faceKinds.set(from, (theirs = from.faces.map((g) => g.geomType).join()));
+  return theirs === kinds.join() ? from : s;
+}
+
+/** Kinds of face the kernel crosses a segment with quickly (worked out, not searched for). */
+const PLAIN_FACES = new Set(["PLANE", "CYLINDRE", "CONE", "SPHERE", "TORUS"]);
+
+/**
+ * A solid's faces, which of them are plain, how fine its triangles are (within a twentieth of a wall of their
+ * faces - a power of two, so the next frame of a drag finds the same ones made - or a ten-thousandth of its size),
+ * and the shape they are cut from (the solid, or the body a step's copy of it was made from). `loose`: how far off
+ * the solid's loosest corner may be (see looseness) - no further than its triangles are from its faces (a looser
+ * solid is cut whole: see insideAlong).
+ */
+type Meshed = { faces: Face[]; plain: boolean[]; deflection: number; of: Shape3D; loose: number };
+
+/**
+ * Where the segments cross the solid: the points of a section of them with it, and the middles of the pieces of
+ * them lying along a face of it. Null: the kernel couldn't make the section.
+ *
+ * With `mesh` (the solid has a freeform face, and the wall thickness the segments are about is known), each
+ * segment is cut only with the faces it comes near (see facesNear): freeform ones one at a time, plain ones together.
+ * The kernel tries every segment against every face whose box its box overlaps, and the boxes of a freeform body's
+ * big faces (a guitar's sides, and their walls inside) are round the whole body - a shelled guitar's checks spent
+ * 7 s on faces the segments came nowhere near, 1.4 s cut like this. Each crossing is still the kernel's own (a
+ * crossing where two faces meet comes once from each, taken as one, as the whole solid's section gave it twice
+ * too). If a piece of it can't be made, the whole solid at once. With `kept`, what a freeform face's section gave for
+ * each segment is kept, and a segment cut with that very face again (a shell keeps the body's own faces outside, and
+ * its walls are checked along the same short ways as the body's) takes it from there.
+ *
+ * (Cutting a solid into fine triangles takes a tenth to half a second - a jet's cowl, a fan's hub - where its own
+ * section of a few segments can take a hundredth: a solid not cut yet is asked about the first few of them in one
+ * section, timed, and where the rest would take less than the cutting that way, they are asked so too.)
+ */
+function crossingsOf(s: Shape3D, segs: { a: Vec3; b: Vec3 }[], usable: boolean[], mesh: Meshed | null, tol: number, kept?: KeptCrossings): { pts: Vec3[]; mids: Vec3[] } | null {
+  const idx = segs.map((_, i) => i).filter((i) => usable[i]);
+  const whole = (list: number[]) => sectionOf(s.wrapped, list.map((i) => segs[i]));
+  const all = () => whole(idx);
+  if (!mesh) return all();
+  const { faces, plain, deflection, of } = mesh;
+  const pts: Vec3[] = [];
+  const mids: Vec3[] = [];
+  let rest = idx;
+  if (!meshMade(of, deflection)) {
+    if (idx.length <= SECTION_FIRST) return all();
+    const few = idx.slice(0, SECTION_FIRST);
+    rest = idx.slice(SECTION_FIRST);
+    const t0 = performance.now();
+    const r = whole(few);
+    if (!r) return all();
+    pts.push(...r.pts);
+    mids.push(...r.mids);
+    if (((performance.now() - t0) / few.length) * rest.length < WORTH_CUTTING_MS) {
+      const more = whole(rest);
+      return more ? { pts: [...pts, ...more.pts], mids: [...mids, ...more.mids] } : all();
+    }
+  }
+  // A face out of a segment's way when its triangles are all more than four times their distance from it, and twice
+  // the solid's looseness: the kernel has a segment touch a face's edge or corner anywhere within its tolerance.
+  const near = facesNear(of, faces.length, rest.map((i) => segs[i]), deflection, deflection * 4 + tol * 10 + 2 * mesh.loose);
+  if (!near) return all();
+  // The segments (their places in `rest`) by the face they are cut with; -1: the plain faces, together.
+  const groups = new Map<number, number[]>();
+  near.forEach((fs, k) => {
+    for (const key of new Set(fs.map((f) => (plain[f] ? -1 : f)))) {
+      const list = groups.get(key);
+      if (list) list.push(k);
+      else groups.set(key, [k]);
+    }
+  });
+  const oc = getOC();
+  for (const [key, which] of groups) {
+    let r: { pts: Vec3[]; mids: Vec3[] } | null = null;
+    if (key >= 0) {
+      const list = which.map((k) => segs[rest[k]]);
+      const by = kept ? keptFor(kept, faces[key]) : null;
+      const fresh = by ? list.filter((g) => !by.has(segKey(g))) : list;
+      try {
+        r = fresh.length ? sectionOf(faces[key].wrapped, fresh) : { pts: [], mids: [] };
+      } catch {
+        r = null;
+      }
+      if (r && by) {
+        const on = (p: Vec3, g: { a: Vec3; b: Vec3 }) => {
+          const d = sub(g.b, g.a);
+          const l2 = dot(d, d);
+          const u = dot(sub(p, g.a), d) / l2;
+          return u >= -1e-9 && u <= 1 + 1e-9 && Math.hypot(...sub(p, add(g.a, scale(d, u)))) < tol * 10;
+        };
+        const asked = new Set(fresh);
+        for (const g of fresh) by.set(segKey(g), { pts: r.pts.filter((p) => on(p, g)), mids: r.mids.filter((p) => on(p, g)) });
+        for (const g of list) {
+          if (asked.has(g)) continue;
+          const had = by.get(segKey(g))!;
+          pts.push(...had.pts);
+          mids.push(...had.mids);
+        }
+      }
+    } else {
+      const flat = new Set(which.flatMap((k) => near[k]).filter((f) => plain[f]));
+      const builder = new oc.TopoDS_Builder();
+      const comp = new oc.TopoDS_Compound();
+      try {
+        builder.MakeCompound(comp);
+        for (const f of flat) builder.Add(comp, faces[f].wrapped);
+        r = sectionOf(comp, which.map((k) => segs[rest[k]]));
+      } catch {
+        r = null;
+      } finally {
+        comp.delete();
+        builder.delete();
+      }
+    }
+    if (!r) return all();
+    pts.push(...r.pts);
+    mids.push(...r.mids);
+  }
+  return { pts, mids };
+}
+/** (How many segments a solid not cut into triangles is first asked about, and what the rest may take so: see crossingsOf.) */
+const SECTION_FIRST = 8;
+const WORTH_CUTTING_MS = 300;
+
+/** What freeform faces' sections gave, segment by segment (see crossingsOf): by the face's hash, each face's own. */
+type KeptCrossings = Map<number, { face: Face; by: Map<string, { pts: Vec3[]; mids: Vec3[] }> }[]>;
+const keptCrossings = (): KeptCrossings => new Map();
+/** What is kept for this face (the very same face, not a copy of it). */
+function keptFor(kept: KeptCrossings, face: Face): Map<string, { pts: Vec3[]; mids: Vec3[] }> {
+  const h = getOC().ReplicadShapeHasher.HashCode(face.wrapped, HASH_CODE_MAX);
+  let list = kept.get(h);
+  if (!list) kept.set(h, (list = []));
+  let mine = list.find((e) => e.face.wrapped.IsSame(face.wrapped));
+  if (!mine) list.push((mine = { face, by: new Map() }));
+  return mine.by;
+}
+const segKey = (g: { a: Vec3; b: Vec3 }) => `${g.a.join()};${g.b.join()}`;
+
+/** The points where segments cross a shape, and the middles of the pieces of them lying along it: one section of them all with it. Null: not made. */
+function sectionOf(tool: any, segs: { a: Vec3; b: Vec3 }[]): { pts: Vec3[]; mids: Vec3[] } | null {
+  const oc = getOC();
+  const sec = new oc.BRepAlgoAPI_Section();
+  const progress = new oc.Message_ProgressRange();
+  const args = new oc.NCollection_List_TopoDS_Shape();
+  const tools = new oc.NCollection_List_TopoDS_Shape();
+  // The segments as one group of edges, made here: each maker, point and handle deleted (replicad's makeLine
+  // and makeCompound keep theirs - hundreds of edges on every shell of a plate full of holes).
+  const builder = new oc.TopoDS_Builder();
+  const comp = new oc.TopoDS_Compound();
+  try {
+    builder.MakeCompound(comp);
+    for (const g of segs) {
+      const [p, q] = [new oc.gp_Pnt(g.a[0], g.a[1], g.a[2]), new oc.gp_Pnt(g.b[0], g.b[1], g.b[2])];
+      const mk = new oc.BRepBuilderAPI_MakeEdge(p, q);
+      const edge = mk.Edge();
+      builder.Add(comp, edge);
+      edge.delete();
+      mk.delete();
+      p.delete();
+      q.delete();
+    }
+    args.Append(comp);
+    tools.Append(tool);
+    sec.SetArguments(args);
+    sec.SetTools(tools);
+    sec.SetNonDestructive(true);
+    sec.Build(progress);
+    if (!sec.IsDone()) return null;
+    const made = castOwn(sec.Shape());
+    const mids = ("edges" in made ? made.edges : []).map((e) => e.pointAt(0.5).toTuple() as Vec3);
+    const ex = new oc.TopExp_Explorer(made.wrapped, oc.TopAbs_ShapeEnum.TopAbs_VERTEX, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
+    const pts: Vec3[] = [];
+    for (; ex.More(); ex.Next()) {
+      const item = ex.Current();
+      const v = oc.TopoDS.Vertex(item);
+      const q = oc.BRep_Tool.Pnt(v);
+      pts.push([q.X(), q.Y(), q.Z()]);
+      q.delete();
+      v.delete();
+      item.delete();
+    }
+    ex.delete();
+    return { pts, mids };
+  } finally {
+    sec.delete();
+    progress.delete();
+    args.delete();
+    tools.delete();
+    comp.delete();
+    builder.delete();
+  }
 }
 
 /**
@@ -4617,27 +4824,40 @@ function hollowInside(body: Shape3D, shell: Shape3D, kept: Face[], t: number): b
     const every = Math.ceil(kept.length / 40);
     const at: Vec3[] = [];
     const past: Vec3[] = [];
+    const spots = kept.flatMap((g, i) => (i % every ? [] : [pointOnFace(body, g)]));
+    const deep = spots.map(({ p, n }) => sub(p, scale(n, 3 * t)));
+    // (Told by the body's triangles, where the wall checks cut it into them, for a spot clearly nearer or further
+    // than that from them all: see farFrom. Clearly: by four times their distance from the faces, and twice the
+    // body's looseness - where its edges are loose, the faces' own edges can be that far from the triangles'.)
+    const size = sizeOf(body);
+    const fineness = finenessFor(size, t);
+    const of = cutAs(body, body.faces.map((g) => g.geomType));
+    const told = meshMade(of, fineness) ? farFrom(of, fineness, deep, 2.1 * t, fineness * 4 + Math.max(1e-6, size * 1e-6) * 10 + 2 * looseness(body)) : null;
     // (One measurer for each skin, asked about every spot: one made for each
     // spot worked out the whole skin again, every time.)
     const oc = getOC();
-    const far = skin.map((sk) => {
-      const d = new oc.BRepExtrema_DistShapeShape();
-      d.LoadS1(sk);
-      return d;
-    });
+    const far = told?.every((x) => x !== null)
+      ? []
+      : skin.map((sk) => {
+          const d = new oc.BRepExtrema_DistShapeShape();
+          d.LoadS1(sk);
+          return d;
+        });
     try {
-      for (const [i, g] of kept.entries()) {
-        if (i % every) continue;
-        const { p, n } = pointOnFace(body, g);
-        const q = sub(p, scale(n, 3 * t));
-        const point = makeVertex(q);
-        let near = Infinity;
-        for (const d of far) {
-          d.LoadS2(point.wrapped);
-          d.Perform();
-          near = Math.min(near, d.Value());
+      for (const [k, { p, n }] of spots.entries()) {
+        const q = deep[k];
+        let clear = told?.[k] ?? null;
+        if (clear === null) {
+          const point = makeVertex(q);
+          let near = Infinity;
+          for (const d of far) {
+            d.LoadS2(point.wrapped);
+            d.Perform();
+            near = Math.min(near, d.Value());
+          }
+          clear = !(near < 2.1 * t);
         }
-        if (near < 2.1 * t) continue;
+        if (!clear) continue;
         at.push(q);
         past.push(add(p, scale(n, t / 50)));
       }
@@ -4645,13 +4865,19 @@ function hollowInside(body: Shape3D, shell: Shape3D, kept: Face[], t: number): b
       for (const d of far) d.delete();
     }
     if (!at.length) return true;
-    const inBody = insideAlong(body, at, past, true);
+    const seen = keptCrossings();
+    const inBody = insideAlong(body, at, past, true, t, seen);
     const keep = at.map((_, k) => k).filter((k) => inBody[k]);
-    return !insideAlong(shell, keep.map((k) => at[k]), keep.map((k) => past[k])).some(Boolean);
+    return !insideAlong(shell, keep.map((k) => at[k]), keep.map((k) => past[k]), false, t, seen).some(Boolean);
   } catch {
     // Can't tell: the usual checks speak for it.
     return true;
   }
+}
+
+/** A shell's own checks, as the Shell step asks them of each way it tries (for tests): a wall behind every face kept, and hollow inside. */
+export function shellChecks(body: Shape3D, shell: Shape3D, kept: Face[], t: number): { walls: boolean; hollow: boolean } {
+  return { walls: wallsStand(body, shell, kept, t), hollow: hollowInside(body, shell, kept, t) };
 }
 
 /**
