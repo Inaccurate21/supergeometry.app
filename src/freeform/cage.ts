@@ -1246,6 +1246,17 @@ export function facePieces(cage: Cage): number[] | null {
   return of.some((r) => r !== of[0]) ? of : null;
 }
 
+/** Which piece (see cageParts) each point of a cage is of. */
+export function vertPieces(cage: Cage): number[] {
+  const root = cage.verts.map((_, i) => i);
+  const find = (i: number): number => {
+    while (root[i] !== i) i = root[i] = root[root[i]];
+    return i;
+  };
+  for (const f of cage.faces) for (let k = 1; k < 4; k++) root[find(f[k])] = find(f[0]);
+  return root.map((_, i) => find(i));
+}
+
 /** Cage `b` put into cage `a` as a piece of its own (sharp edges of both kept): the cage, and b's points in it. */
 export function addCage(a: Cage, b: Cage): { cage: Cage; verts: number[] } {
   const o = a.verts.length;

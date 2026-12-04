@@ -483,7 +483,9 @@ sketch. A sketch stays in view until every region of it is used.
   is there (a surface asks for its plane): set its size, drag the arrows to
   put it in place, then shape it with the rest, bridge faces to it or connect
   edges to it. Pieces that run into each other are made one solid; pieces
-  apart stay one body in several pieces. Points picked on an
+  apart stay one body in several pieces. With open edges picked on two of
+  the pieces (the same number on each), **Connect** is a button on the line:
+  faces between them, which makes the two one piece. Points picked on an
   open border → **Extend surface** adds a face beyond each border edge
   between them; with edges of an open border picked (one or several - a
   surface's outer edge, or the edge of a hole left by deleted faces)

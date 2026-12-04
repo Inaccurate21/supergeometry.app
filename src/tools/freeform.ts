@@ -17,7 +17,7 @@ import { isExpression } from "../ui/ui";
 import { faceCage, facesNormal, liftOnto, onCorners, toFaces } from "../freeform/faceGrid";
 import { carryCreases, edgeLoopOf, removeEdgeLoop, withCreases } from "../freeform/cage";
 import { mirrorGroup, mirrorMove, mirrorPerms, twinsAcross, type Affine, type Mirror } from "../freeform/mirror";
-import { applyPlan, archBridge, planeCage, roundWallCage, borderChains, cachedPlan, planIndices, smoothNormals, type SubdivPlan, bridgeChains, bridgeFaces, shapeCage, sweepFace, type Chain, boundaryEdges, bridgeLoops, cageEdgeKey, extendBorder, addCage, cageEdges, deleteFaces, extrudeFaces, fillHole, holeLoops, insertEdgeLoop, insetFaces, isClosed, primitiveCage, refineCage, selfCrossings, subdivide, type Cage, type CagePrimitive } from "../freeform/cage";
+import { applyPlan, archBridge, planeCage, roundWallCage, borderChains, cachedPlan, planIndices, smoothNormals, type SubdivPlan, bridgeChains, bridgeFaces, shapeCage, sweepFace, type Chain, boundaryEdges, bridgeLoops, cageEdgeKey, extendBorder, addCage, vertPieces, cageEdges, deleteFaces, extrudeFaces, fillHole, holeLoops, insertEdgeLoop, insetFaces, isClosed, primitiveCage, refineCage, selfCrossings, subdivide, type Cage, type CagePrimitive } from "../freeform/cage";
 import { add, cross, dot, len, niceStep, norm, scale, sub, xDirFor } from "../geom";
 import type { PanelItem } from "../ui/ui";
 import { fmtLen } from "../units";
@@ -1161,7 +1161,11 @@ export class FreeformTool implements Tool {
     if (loops.length === 1) acts.push({ id: "fill", label: "Fill hole", run: () => this.fillHoles(loops) });
     if (loops.length === 2) acts.push({ id: "bridge", label: "Bridge holes", run: () => this.fillHoles(loops) });
     const runs = everything ? [] : this.pickedRuns();
-    if (runs.length === 2 && !runs.every((r) => r.closed)) acts.push({ id: "connect", label: "Connect edges", run: () => this.connectRuns(runs) });
+    // Open edges picked on two pieces of the freeform (a shape or surface added beside another): Connect, a button
+    // of its own on the line - faces between the two, which makes them one piece. (On one piece: in Edges.)
+    const piece = runs.length === 2 ? vertPieces(this.cage) : [];
+    const across = runs.length === 2 && piece[runs[0].verts[0]] !== piece[runs[1].verts[0]];
+    if (runs.length === 2 && !across && !runs.every((r) => r.closed)) acts.push({ id: "connect", label: "Connect edges", run: () => this.connectRuns(runs) });
     // Round edge: the thickened wall's open edge - a rim edge picked. (An edge inside the shape: as on a shape with no hole.)
     if (rimPicked && this.thickness > 0)
       acts.push({
@@ -1176,6 +1180,7 @@ export class FreeformTool implements Tool {
       });
     if (acts.length) items.push({ type: "choice", menu: "Edges", options: acts.map(({ id, label }) => ({ id, label })), value: "", onChange: (id) => acts.find((a) => a.id === id)?.run() });
     if (extend) items.push({ type: "button", label: "Extend surface", icon: "extrude", onClick: extend });
+    if (across) items.push({ type: "button", label: "Connect", icon: "loft", onClick: () => this.connectRuns(runs) });
     // Fill to a plane: from a hole's rim picked. (Edges inside the shape: as on a shape with no hole - the whole
     // surface's Fill to a plane is on the line with nothing picked.)
     if (loops.length === 1)
