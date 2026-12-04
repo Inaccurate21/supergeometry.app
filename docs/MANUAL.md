@@ -489,8 +489,10 @@ sketch. A sketch stays in view until every region of it is used.
   surface's outer edge, or the edge of a hole left by deleted faces)
   **Extend surface** is a button on the line: a new face beyond each, its
   outer edge picked to drag further out - on a surface with a thickness too.
-  A hole's whole edge picked goes straight out of the hole, every point the
-  same way, as Extrude pulls a face.
+  A hole's edges picked, all or some, go straight out of the hole, every
+  point the same way, as Extrude pulls a face. An edge extended beside one
+  extended before joins it; with the earlier outer edge still picked, only
+  the newly picked edge is extended.
   A new shape's sizes stay on the line after it is moved by its arrows, to
   be changed where it now is; they go once it is tapped to shape it. In
   Items a freeform body is Freeform Body 1, 2… Undo / Redo step through the cage changes. A shape that

@@ -94,4 +94,36 @@ const vBall = volume((await after(ff("B", ball), "B")).body);
   const outer = extendBorder(sheet, [], boundaryEdges(sheet))!;
   check("a surface's whole outer edge extended: wider, still flat (not a wall)", outer.verts.every((i) => Math.abs(outer.cage.verts[i][2]) < 1e-9 && Math.max(Math.abs(outer.cage.verts[i][0]), Math.abs(outer.cage.verts[i][1])) > 31));
 }
+{
+  // Some of a hole's edges, and one edge after another.
+  const sheet = planeCage([60, 60], 4);
+  const up = (c: Cage) => { const [a, b, , d] = c.faces[0].map((i) => c.verts[i]); return Math.sign((b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0])); };
+  const holed = deleteFaces(sheet, [5]);
+  const hole = boundaryEdges(holed).filter(([a, b]) => [a, b].every((i) => Math.abs(holed.verts[i][0]) < 29 && Math.abs(holed.verts[i][1]) < 29));
+  const three = extendBorder(holed, [], hole.slice(0, 3))!;
+  const rise = three.verts.map((i) => three.cage.verts[i][2] * up(sheet));
+  check("three of a hole's four edges extended: three walls straight up out of it, on four points, not through each other", three.cage.faces.length === holed.faces.length + 3 && three.verts.length === 4 && rise.every((z) => Math.abs(z - rise[0]) < 1e-6 && z > 1) && selfCrossings(three.cage, 2, 1).length === 0, rise);
+  const built = await after(ff("H3", three.cage, { surface: true, thickness: 1, thickSide: "up", thickRound: false }), "H3");
+  check("... and it builds with a thickness", !built.err && volume(built.body) > 0, built.err);
+  for (let n = 1; n <= 2; n++) {
+    const r = extendBorder(holed, [], hole.slice(0, n))!;
+    const z = r.verts.map((i) => r.cage.verts[i][2] * up(sheet));
+    check(`${n} of its edges: up out of the hole too`, z.every((v) => v > 1 && Math.abs(v - z[0]) < 1e-6) && selfCrossings(r.cage, 2, 1).length === 0, z);
+  }
+  // One edge, then the one next to it: the second face ends on the first one's side.
+  const first = extendBorder(holed, [], [hole[0]])!;
+  const nextTo = hole.find((e) => e !== hole[0] && e.some((v) => hole[0].includes(v)))!;
+  const second = extendBorder(first.cage, [], [nextTo])!;
+  check("a hole's edge extended, then the one next to it: one new point, the two walls share a side", second.cage.verts.length === first.cage.verts.length + 1 && second.cage.faces.length === first.cage.faces.length + 1 && second.verts.some((i) => first.verts.includes(i)), { was: first.cage.verts.length, now: second.cage.verts.length });
+  const last2 = hole.filter((e) => e !== hole[0] && e !== nextTo);
+  const third = extendBorder(second.cage, [], [last2[0]])!;
+  const fourth = extendBorder(third.cage, [], [last2[1]])!;
+  check("... and round the hole one at a time: a closed tube on four new points, no open edge left between the walls", fourth.cage.verts.length === holed.verts.length + 4 && fourth.cage.faces.length === holed.faces.length + 4 && boundaryEdges(fourth.cage).length === boundaryEdges(holed).length, { verts: fourth.cage.verts.length - holed.verts.length, open: boundaryEdges(fourth.cage).length });
+  // Along a surface's straight outer edge, one after another: joined too. Round its corner: two flaps (a gap).
+  const side = boundaryEdges(sheet).filter(([a, b]) => [a, b].every((i) => Math.abs(sheet.verts[i][1] + 30) < 1e-9));
+  const s1 = extendBorder(sheet, [], [side[0]])!;
+  const beside = side.find((e) => e !== side[0] && e.some((v) => side[0].includes(v)))!;
+  const s2 = extendBorder(s1.cage, [], [beside])!;
+  check("a surface's outer edge extended, then the next along it: joined, one new point", s2.cage.verts.length === s1.cage.verts.length + 1 && s2.verts.every((i) => Math.abs(s2.cage.verts[i][2]) < 1e-9));
+}
 done();

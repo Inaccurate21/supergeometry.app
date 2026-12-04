@@ -1775,6 +1775,32 @@ export function extendBorder(cage: Cage, picked: number[], only?: [number, numbe
   // Outward, in the surface (away from the face, square to the edge), summed per point.
   const out = new Map<number, Vec3>();
   let total = 0;
+  const all = boundaryEdges(cage);
+  // (The open edges at each point, by their other ends; and which ring of open edges each point is on.)
+  const beside = new Map<number, number[]>();
+  const group = new Map<number, number>();
+  const find = (i: number): number => {
+    let r = group.get(i) ?? i;
+    if (r !== i) group.set(i, (r = find(r)));
+    return r;
+  };
+  for (const [p, q] of all) {
+    (beside.get(p) ?? beside.set(p, []).get(p)!).push(q);
+    (beside.get(q) ?? beside.set(q, []).get(q)!).push(p);
+    group.set(find(p), find(q));
+  }
+  const ringMid = new Map<number, [Vec3, number]>();
+  for (const v of beside.keys()) {
+    const m = ringMid.get(find(v)) ?? ringMid.set(find(v), [[0, 0, 0], 0]).get(find(v))!;
+    m[0] = add3(m[0], cage.verts[v]);
+    m[1]++;
+  }
+  const unit = (v: Vec3): Vec3 => mul3(v, 1 / (Math.hypot(...v) || 1));
+  // A hole's edges - the surface beside them leans in over the hole: pulled straight out of the hole, every point
+  // the same way, as Extrude pulls a face (a tube from a hole in a flat surface, a neck from one in a ball) - all
+  // of them or some. In the surface's own way they ran into the hole, onto each other: three sides of a hole made
+  // three faces through one another, and a point between two edges that pull against each other stayed put.
+  const inwards = new Map<number, { n: Vec3; pts: Set<number> }>();
   for (const [a, b] of border) {
     const f = faceOf(a, b);
     if (!f) continue;
@@ -1786,57 +1812,31 @@ export function extendBorder(cage: Cage, picked: number[], only?: [number, numbe
     const mid = mul3(add3(A, B), 0.5);
     let d = sub3(mid, centroid(f));
     d = sub3(d, mul3(e, dot3(d, e) / (el * el)));
-    const dl = Math.hypot(...d) || 1;
-    d = mul3(d, 1 / dl);
+    d = unit(d);
     for (const v of [a, b]) out.set(v, add3(out.get(v) ?? [0, 0, 0], d));
+    // Leaning in: the middle of its ring of open edges lies the way this one would go (a hole's side) - or beside
+    // it, where the open edge turns that way at one of this one's ends (two holes that meet at a corner). (Turning
+    // that way alone is not it: so does the side of a face extended before, next along a surface's outer edge.)
+    const turns = [[a, b], [b, a]].some(([v, other]) => (beside.get(v) ?? []).some((x) => x !== other && dot3(d, unit(sub3(cage.verts[x], cage.verts[v]))) > 0.2));
+    const m = ringMid.get(find(a));
+    const toMid = m ? sub3(mul3(m[0], 1 / m[1]), mid) : ([0, 0, 0] as Vec3);
+    const lean = Math.hypot(...toMid) > 1e-9 ? dot3(d, unit(toMid)) : 0;
+    if (!(lean > 0.3 || (turns && lean > -0.1))) continue;
+    const [p, q] = [sub3(cage.verts[f[2]], cage.verts[f[0]]), sub3(cage.verts[f[3]], cage.verts[f[1]])];
+    const g = inwards.get(find(a)) ?? inwards.set(find(a), { n: [0, 0, 0], pts: new Set() }).get(find(a))!;
+    g.n = add3(g.n, unit([p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]]));
+    g.pts.add(a).add(b);
   }
   const len = total / border.length;
-  // A hole's whole edge (the edges picked run all the way round, and the surface beside them leans in over the
-  // hole): pulled straight out of the hole, every point the same way, as Extrude pulls a face - a tube from a hole
-  // in a flat surface, a neck from one in a ball. In the surface's own way they all ran into the hole, onto each
-  // other, and a point between two edges that pull against each other stayed where it was.
-  // (Edges that hang together, each of their points left as often as it is come to: one or more whole rings.)
-  const group = new Map<number, number>();
-  const find = (i: number): number => {
-    let r = group.get(i) ?? i;
-    if (r !== i) group.set(i, (r = find(r)));
-    return r;
-  };
-  for (const [a, b] of border) group.set(find(a), find(b));
-  const rings = new Map<number, [number, number][]>();
-  for (const e of border) (rings.get(find(e[0])) ?? rings.set(find(e[0]), []).get(find(e[0]))!).push(e);
-  for (const ring of rings.values()) {
-    const turn = new Map<number, number>();
-    for (const [a, b] of ring) (turn.set(a, (turn.get(a) ?? 0) + 1), turn.set(b, (turn.get(b) ?? 0) - 1));
-    if (ring.length < 3 || [...turn.values()].some((t) => t !== 0)) continue;
-    const pts = [...turn.keys()];
-    const mid = mul3(pts.reduce((q, i) => add3(q, cage.verts[i]), [0, 0, 0] as Vec3), 1 / pts.length);
-    let n: Vec3 = [0, 0, 0];
-    for (const [a, b] of ring) {
-      const [A, B] = [sub3(cage.verts[a], mid), sub3(cage.verts[b], mid)];
-      n = add3(n, [A[1] * B[2] - A[2] * B[1], A[2] * B[0] - A[0] * B[2], A[0] * B[1] - A[1] * B[0]]);
-    }
-    let leans = 0;
-    for (const i of pts) {
-      const A = sub3(cage.verts[i], mid);
-      const d = out.get(i);
-      const dl = d ? Math.hypot(...d) : 0;
-      const al = Math.hypot(...A);
-      if (d && dl > 1e-9 && al > 1e-9) leans += dot3(d, A) / (dl * al);
-    }
-    const nl = Math.hypot(...n);
-    // (Not leaning in - a box's open top, a sheet's outer edge: on in the surface's own way, as before.)
-    if (nl < 1e-12 || leans / pts.length > -0.2) continue;
-    // (The edges run round a hole against the surface's own turn: out of it is against the ring's turn.)
-    const way = mul3(n, -1 / nl);
-    for (const i of pts) out.set(i, way);
-  }
+  // (Out of the hole: the way the faces beside those edges look, taken together.)
+  for (const g of inwards.values()) if (Math.hypot(...g.n) > 1e-9) for (const i of g.pts) out.set(i, unit(g.n));
   const verts = [...cage.verts];
   const copy = new Map<number, number>();
+  const onBorder = new Set(border.flat());
   for (const [v, d0] of out) {
     let d = d0;
-    // (A point whose edges pull against each other - two holes that meet at it: out of the surface there, the way
-    // its faces look, so it does not stay where it was.)
+    // (A point whose edges pull against each other: out of the surface there, the way its faces look, so it does
+    // not stay where it was.)
     if (Math.hypot(...d) < 0.3) {
       let n: Vec3 = [0, 0, 0];
       for (const f of cage.faces) {
@@ -1846,9 +1846,17 @@ export function extendBorder(cage: Cage, picked: number[], only?: [number, numbe
       }
       if (Math.hypot(...n) > 1e-12) d = n;
     }
-    const l = Math.hypot(...d) || 1;
+    d = unit(d);
+    // Beside an edge extended before: its side is an open edge from this point, going the same way - the new face
+    // ends on that side's far point, so the two are one surface. (It got a point of its own on top of it, or past
+    // it: two flaps side by side, not joined.)
+    const side = (beside.get(v) ?? []).filter((x) => !onBorder.has(x) && dot3(d, unit(sub3(cage.verts[x], cage.verts[v]))) > 0.8);
+    if (side.length === 1) {
+      copy.set(v, side[0]);
+      continue;
+    }
     copy.set(v, verts.length);
-    verts.push(add3(cage.verts[v], mul3(d, len / l)));
+    verts.push(add3(cage.verts[v], mul3(d, len)));
   }
   // Each new face runs the border edge the other way (so it faces like its neighbour).
   const faces = [...cage.faces];

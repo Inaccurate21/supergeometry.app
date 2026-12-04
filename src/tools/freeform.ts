@@ -243,6 +243,8 @@ export class FreeformTool implements Tool {
   private placing = false;
   /** A new surface waiting for the plane it goes on. */
   private choosingPlane = false;
+  /** The outer edges Extend surface last made (by their keys), and the cage's size then: while it has that many points and faces, they are those edges. */
+  private extended: { verts: number; faces: number; keys: Set<string> } | null = null;
   /** Add, Surface: the cage it is added to, while its plane is chosen. */
   private addBase: Cage | null = null;
   /** Shaping a face of a body (Freeform Face), not a body of its own. */
@@ -1117,9 +1119,20 @@ export class FreeformTool implements Tool {
     // (A button of its own on the line, after Edges: it is what an open edge is picked for.)
     const extend = rimPicked
       ? () => {
-          const r = extendBorder(this.cage, [], edges.filter((e) => open.has(key(e))));
+          const rim = edges.filter((e) => open.has(key(e)));
+          // An edge extended a moment ago is still picked (to be dragged), and a tap on one more adds to it: only
+          // the new one is extended - beside the first, joined to it - and both outer edges are picked after. (The
+          // first went out once more, the second a step behind it.) Only those from before picked: out again.
+          const was = this.extended && this.extended.verts === this.cage.verts.length && this.extended.faces === this.cage.faces.length ? this.extended.keys : null;
+          const fresh = was ? rim.filter((e) => !was.has(key(e))) : rim;
+          const use = fresh.length && fresh.length < rim.length ? fresh : rim;
+          const r = extendBorder(this.cage, [], use);
           if (!r) return;
-          this.changeCage(r.cage, r.edges.map((e) => ({ kind: "edge" as const, e })), "Extend surface");
+          const still = new Set(boundaryEdges(r.cage).map(([a, b]) => key([a, b])));
+          const seen = new Set<string>();
+          const picked = [...(use === rim ? [] : rim.filter((e) => was!.has(key(e)))), ...r.edges].filter((e) => still.has(key(e)) && !seen.has(key(e)) && !!seen.add(key(e)));
+          this.changeCage(r.cage, picked.map((e) => ({ kind: "edge" as const, e })), "Extend surface");
+          this.extended = { verts: r.cage.verts.length, faces: r.cage.faces.length, keys: new Set(picked.map(key)) };
           this.app.ui.toast("Extended: drag the arrows to pull the new edge further out");
         }
       : null;
