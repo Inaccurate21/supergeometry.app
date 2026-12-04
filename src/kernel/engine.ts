@@ -2012,13 +2012,12 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           // (A little more than a hair where a face beside it is not exact: a shelled bowl's inner rim is a curve
           // fitted to a circle, its wall a 1 mm that is not 1 everywhere, and both rim edges rounded 0.5 - a full
           // round rim - failed at 0.49995 too and worked at 0.499. Three thousandths less at most: 0.0015 mm of that rim.
-          // Only where the round comes to within a hundredth of a face's whole width, as there: the surveys of rounds
-          // and bevels (6062 tries) asked it 669 times, it made none, and on a loft one such try took 13 seconds.)
+          // Only where the round comes to within a hundredth of a face's whole width, as there: anywhere else it
+          // made nothing, and on a loft one such try took 13 seconds.)
           // (None of it where the kernel found no edge there to round at all - the faces beside it meet smoothly: no
-          // size makes those, and each smaller one was asked for nothing, 460 times in the surveys.)
-          // (Each of the smaller sizes makes rounds that none of the others makes: in the surveys a millionth less
-          // made 43, a hundred-thousandth less 14, a ten-thousandth less 5, a thousandth less 6 - so all of them are
-          // asked, in that order, the likeliest first.)
+          // size makes those.)
+          // (Each of the smaller sizes makes rounds that none of the others makes, so all of them are asked, in that
+          // order, the likeliest first.)
           for (const k of noEdgesToRound(err) ? [] : [1 - 1e-6, 1 - 1e-5, 1 - 1e-4, 1 - 1e-3, 1 - 3e-3]) {
             if (k === 1 - 3e-3 && plainKind && !takesWholeFace(body, edges, f.radius, f.type === "chamfer", 1e-2)) break;
             try {
@@ -2283,7 +2282,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           // take a face's whole width, as takesWholeFace), and only where it comes out clean (as kernelClean) and
           // takes material from the side the picked edges do. Where nothing runs on smoothly from the picked edges
           // a refusal costs only a look at the edges that meet them. (A second try a hair less, as the kernel's
-          // round above, made none of the 15 the surveys made by this way and cost a kernel's try in 56 others.)
+          // round above, made nothing more this way, and cost a kernel's try each time.)
           // (Not where the picked edges have no corner at all: what runs on from those is other edges altogether.)
           // (Nor with a setback: the round carried on is made without one, and the setback's own refusal - its
           // corners not all picked, or too small - is what has to be said.)
@@ -4461,8 +4460,8 @@ function insideAlong(s: Shape3D, from: Vec3[], to: Vec3[], sound = false, fine =
   // (With the wall thickness, a solid with a freeform face is cut into fine triangles: see crossingsOf. Not a loose
   // one - a corner of it allowed further off than its triangles are from its faces: it is cut whole, as before. The
   // kernel takes a segment that near an edge or a corner to touch it, and which crossings near there it then takes
-  // as one depends on which faces it is cut with: a mouse hollowed in one step, its corners 1.7 mm loose, gave 56 of
-  // 700 odd points another answer face by face, and a missing wall was taken to be there.)
+  // as one depends on which faces it is cut with: a mouse hollowed in one step, its corners 1.7 mm loose, gave other
+  // answers face by face, and a missing wall was taken to be there.)
   const faces = fine > 0 ? s.faces : [];
   const kinds = faces.map((g) => g.geomType);
   const plain = kinds.map((k) => PLAIN_FACES.has(k));
