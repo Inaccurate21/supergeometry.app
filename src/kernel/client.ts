@@ -27,17 +27,20 @@ export class KernelClient {
   private meshes = new Map<number, BodyMesh>();
 
   /**
-   * The engine (OpenCascade) never hands memory back, and some of its
-   * operations leak (a union with a freeform body: ~10 MB each time). Past
-   * this much a spare engine is started, brought up to date in the
-   * background, and swapped in while nothing is running - a phone would
-   * otherwise run out after a while of editing.
+   * The engine's memory never shrinks: what a step frees is used again by
+   * the next ones, but the most it ever took stays taken. Most of what a
+   * rebuild uses is freed as it ends; a little is still kept each time, and
+   * a big project can still grow over a long session. Past this much a spare
+   * engine is started, brought up to date in the background, and swapped in
+   * while nothing is running - a phone would otherwise run out after a while
+   * of editing. (Not sooner: the spare builds the whole project over again,
+   * and the two engines' memory is taken at once until the swap.)
    */
   static RECYCLE_MB = 500;
   private last: { features: Feature[]; saved: Feature[] | null } = { features: [], saved: null };
   /**
-   * Some steps cost the engine tens of MB each time they are rebuilt (memory
-   * it never gets back): dragging one of their sizes, a rebuild per move,
+   * Some steps cost the engine tens of MB each time they are rebuilt (taken
+   * faster than it is freed): dragging one of their sizes, a rebuild per move,
    * would fill it in seconds. After a rebuild seen to cost a lot, the next
    * previews wait a moment - fewer of them, the drag's last one always shown.
    */

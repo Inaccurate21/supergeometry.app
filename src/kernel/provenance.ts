@@ -77,11 +77,15 @@ const r4 = (v: number) => {
 function surfaceKey(face: Face): string | null {
   const oc = getOC();
   const s = new oc.BRepAdaptor_Surface(face.wrapped, true);
+  // (The kernel's planes, axes, points read here: each one deleted once read.)
+  const read: { delete(): void }[] = [];
+  const own = <T extends { delete(): void }>(x: T): T => (read.push(x), x);
   try {
     const T = oc.GeomAbs_SurfaceType;
     const type = s.GetType();
     // A direction either way round (a face's orientation can flip in an edit).
-    const dir = (d: { X(): number; Y(): number; Z(): number }) => {
+    const dir = (d: { X(): number; Y(): number; Z(): number; delete(): void }) => {
+      own(d);
       let v = [d.X(), d.Y(), d.Z()];
       const k = v.findIndex((x) => Math.abs(x) > 1e-9);
       if (k >= 0 && v[k] < 0) v = v.map((x) => -x);
@@ -92,36 +96,37 @@ function surfaceKey(face: Face): string | null {
       const t = p[0] * d[0] + p[1] * d[1] + p[2] * d[2];
       return [p[0] - t * d[0], p[1] - t * d[1], p[2] - t * d[2]];
     };
-    const pt = (p: { X(): number; Y(): number; Z(): number }) => [p.X(), p.Y(), p.Z()];
+    const pt = (p: { X(): number; Y(): number; Z(): number; delete(): void }) => (own(p), [p.X(), p.Y(), p.Z()]);
     if (type === T.GeomAbs_Plane) {
-      const pl = s.Plane();
-      const n = dir(pl.Axis().Direction());
+      const pl = own(s.Plane());
+      const n = dir(own(pl.Axis()).Direction());
       const p = pt(pl.Location());
       return `P ${n.map(r4)} ${r4(n[0] * p[0] + n[1] * p[1] + n[2] * p[2])}`;
     }
     if (type === T.GeomAbs_Cylinder) {
-      const cy = s.Cylinder();
-      const d = dir(cy.Axis().Direction());
+      const cy = own(s.Cylinder());
+      const d = dir(own(cy.Axis()).Direction());
       return `C ${d.map(r4)} ${foot(pt(cy.Location()), d).map(r4)} ${r4(cy.Radius())}`;
     }
     if (type === T.GeomAbs_Sphere) {
-      const sp = s.Sphere();
+      const sp = own(s.Sphere());
       return `S ${pt(sp.Location()).map(r4)} ${r4(sp.Radius())}`;
     }
     if (type === T.GeomAbs_Cone) {
-      const co = s.Cone() as any;
-      const d = dir(co.Axis().Direction());
+      const co = own(s.Cone() as any);
+      const d = dir(own(co.Axis()).Direction());
       return `K ${d.map(r4)} ${pt(co.Apex()).map(r4)} ${r4(Math.abs(co.SemiAngle()))}`;
     }
     if (type === T.GeomAbs_Torus) {
-      const to = s.Torus() as any;
-      const d = dir(to.Axis().Direction());
+      const to = own(s.Torus() as any);
+      const d = dir(own(to.Axis()).Direction());
       return `T ${d.map(r4)} ${pt(to.Location()).map(r4)} ${r4(to.MajorRadius())} ${r4(to.MinorRadius())}`;
     }
     return null;
   } catch {
     return null;
   } finally {
+    for (const x of read) x.delete();
     s.delete();
   }
 }

@@ -1,8 +1,9 @@
 // A face's point and normal at a place on its surface, read straight off it.
 //
 // face.normalAt(point) finds where the point is on the surface first (a point
-// projection), and on a detailed spline surface each projection keeps about
-// half a megabyte of the engine's memory for good, freed or not. Tidying a
+// projection), and on a detailed spline surface each projection kept about
+// half a megabyte of the engine's memory for good (on the engine of the
+// time, whose delete freed nothing; not measured again since). Tidying a
 // gear's outline swept with a twist (362 spline faces, 25 places each) ran
 // the engine out of memory (0.2 GB to 3.8 GB) and broke it. Where the place
 // on the surface is known, ask there.

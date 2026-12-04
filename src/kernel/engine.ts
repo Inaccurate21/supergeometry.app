@@ -15,7 +15,6 @@ import {
   loft,
   makeCompound,
   makeBox,
-  iterTopo,
   makeBSplineApproximation,
   makeBezierCurve,
   makeThreePointArc,
@@ -65,7 +64,7 @@ import { carried } from "../sketch/follow";
 
 import { cageToShape, thickenSheet } from "./freeform";
 import { arcSpine, carriedFrames, evenly, gentle, guideCurve, oriented, plainSpine, slideAxis, slidingSpine, smoothed } from "../freeform/connect";
-import { deepCopy, hairThin, meshVolume, openEdges, pinchedEdges, shapeValid, subShapes } from "./health";
+import { castOwn, deepCopy, distinctCount, hairThin, meshVolume, openEdges, pinchedEdges, shapeValid, solidCount, subShapes } from "./health";
 import { healthOf, isHealthy, repairShape } from "./repair";
 export { shapeValid } from "./health";
 import { applyPlan, boundaryEdges, cachedPlan, deleteFaces, isClosed, selfCrossings, subdivide } from "../freeform/cage";
@@ -988,8 +987,8 @@ function printMesh(s: Shape3D): FaceMesh {
     // (A thin wire wound many times - a spring - came out at 700 000 triangles, 35 MB, more than the app itself
     // takes back in: meshed again a little coarser until it is under that, still well within what a printer draws.)
     // Told first from a coarse mesh (quick, and small): each finer setting gives about 2.5 times the triangles,
-    // and the finest is made only when it will be under that - made to find out, the spring's took a gigabyte the
-    // kernel never gives back. (One copy, its triangles taken off again between meshes.)
+    // and the finest is made only when it will be under that - made to find out, the spring's took a gigabyte, and
+    // the engine's memory never shrinks. (One copy, its triangles taken off again between meshes.)
     const copy = deepCopy(s);
     const coarse = meshFaces(copy, 0.04, 0.12);
     meshOff(copy);
@@ -2322,7 +2321,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
     case "boolean": {
       let target = need(bodies, f.target);
       const toolIds = bodyList(f.tools, bodies, "tools", f.whole);
-      const solidsIn = (x: Shape3D) => [...iterTopo(x.wrapped, "solid")].length;
+      const solidsIn = (x: Shape3D) => distinctCount(x.wrapped, "SOLID");
       // Subtract: every tool at once (see cutAway), each kept the clearance
       // away if one is set, cut from the body, the tools or all of them.
       if (f.op === "subtract" && toolIds.length) {
@@ -2390,7 +2389,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       let open: number | undefined;
       for (const t of toolIds) {
         const tool = need(bodies, t);
-        const solids = (x: Shape3D) => [...iterTopo(x.wrapped, "solid")].length;
+        const solids = (x: Shape3D) => distinctCount(x.wrapped, "SOLID");
         // An open freeform (a surface with a hole) isn't a solid: nothing to join into.
         if (!solids(target) || !solids(tool))
           throw new Error("One of these is an open surface (e.g. a freeform with a hole), not a solid. Close it first: tap an edge of the hole → Fill hole, or give it a Thickness - then Union.");
@@ -4338,22 +4337,36 @@ function insideAlong(s: Shape3D, from: Vec3[], to: Vec3[], sound = false): boole
   const ends = sound ? to : [...to, ...back];
   const segs = (sound ? from : [...from, ...from]).map((a, i) => ({ a, b: ends[i], d: sub(ends[i], a), l: Math.hypot(...sub(ends[i], a)) }));
   const usable = segs.map((g) => g.l > 10 * tol);
-  const lines = segs.filter((_, i) => usable[i]).map((g) => makeLine(g.a, g.b));
-  if (lines.length) {
+  if (usable.some((u) => u)) {
     const sec = new oc.BRepAlgoAPI_Section();
     const progress = new oc.Message_ProgressRange();
     const args = new oc.NCollection_List_TopoDS_Shape();
     const tools = new oc.NCollection_List_TopoDS_Shape();
-    const comp = makeCompound(lines) as unknown as Shape3D;
+    // The segments as one group of edges, made here: each maker, point and handle deleted (replicad's makeLine
+    // and makeCompound keep theirs - hundreds of edges on every shell of a plate full of holes).
+    const builder = new oc.TopoDS_Builder();
+    const comp = new oc.TopoDS_Compound();
     try {
-      args.Append(comp.wrapped);
+      builder.MakeCompound(comp);
+      segs.forEach((g, i) => {
+        if (!usable[i]) return;
+        const [p, q] = [new oc.gp_Pnt(g.a[0], g.a[1], g.a[2]), new oc.gp_Pnt(g.b[0], g.b[1], g.b[2])];
+        const mk = new oc.BRepBuilderAPI_MakeEdge(p, q);
+        const edge = mk.Edge();
+        builder.Add(comp, edge);
+        edge.delete();
+        mk.delete();
+        p.delete();
+        q.delete();
+      });
+      args.Append(comp);
       tools.Append(s.wrapped);
       sec.SetArguments(args);
       sec.SetTools(tools);
       sec.SetNonDestructive(true);
       sec.Build(progress);
       if (sec.IsDone()) {
-        const made = cast(sec.Shape());
+        const made = castOwn(sec.Shape());
         // Where each segment crosses: its parameter along it (0 at the point, 1 outside).
         const hits: number[][] = segs.map(() => []);
         const bad = segs.map(() => false);
@@ -4377,9 +4390,11 @@ function insideAlong(s: Shape3D, from: Vec3[], to: Vec3[], sound = false): boole
         const pts: Vec3[] = [];
         for (; ex.More(); ex.Next()) {
           const item = ex.Current();
-          const q = oc.BRep_Tool.Pnt(oc.TopoDS.Vertex(item));
+          const v = oc.TopoDS.Vertex(item);
+          const q = oc.BRep_Tool.Pnt(v);
           pts.push([q.X(), q.Y(), q.Z()]);
           q.delete();
+          v.delete();
           item.delete();
         }
         ex.delete();
@@ -4405,6 +4420,8 @@ function insideAlong(s: Shape3D, from: Vec3[], to: Vec3[], sound = false): boole
       progress.delete();
       args.delete();
       tools.delete();
+      comp.delete();
+      builder.delete();
     }
   }
   const left = from.map((_, i) => i).filter((i) => out[i] === undefined);
@@ -4511,7 +4528,7 @@ function hollowInside(body: Shape3D, shell: Shape3D, kept: Face[], t: number): b
     const at: Vec3[] = [];
     const past: Vec3[] = [];
     // (One measurer for each skin, asked about every spot: one made for each
-    // spot kept what it worked out about the whole skin, for good - release.ts.)
+    // spot worked out the whole skin again, every time.)
     const oc = getOC();
     const far = skin.map((sk) => {
       const d = new oc.BRepExtrema_DistShapeShape();
@@ -5165,7 +5182,7 @@ function checkedBoolean(op: "fuse" | "cut", t: Shape3D, solid: Shape3D): Shape3D
  * it with no solid after the sixth, and the message blamed an "open surface".
  */
 function cutAway(target: Shape3D, tools: Shape3D[]): Shape3D {
-  const solidsIn = (x: Shape3D) => [...iterTopo(x.wrapped, "solid")].length;
+  const solidsIn = (x: Shape3D) => distinctCount(x.wrapped, "SOLID");
   const all = fuseAll(tools);
   let out = fuzzyBoolean("cut", target, all);
   if (!solidsIn(out) || !booleanVolumeOk("cut", target, all, out)) {
@@ -5285,7 +5302,7 @@ function fuzzyBoolean(op: "cut" | "fuse" | "common", a: Shape3D, b: Shape3D): Sh
     algo.SetNonDestructive(true);
     algo.Build(progress);
     if (!algo.IsDone()) throw new Error("boolean failed");
-    // (The kernel's handle to what it made is given back once the body has its own: release.ts.)
+    // (The kernel's handle to what it made is deleted once the body has its own.)
     const made = algo.Shape();
     let out: Shape3D;
     try {
@@ -6443,7 +6460,7 @@ function sweepBridge(a: BridgeEnd, b: BridgeEnd, along: (t: number) => Vec3, how
         let out = s;
         for (const e of [a, b]) if (e.depth > 0) out = out.fuse(plug(e));
         if (quickVolume(out) < 0) out = cast(out.wrapped.Reversed()) as Shape3D;
-        if (shapeValid(out) && [...iterTopo(out.wrapped, "solid")].length === 1 && measureVolume(out) > measureVolume(s)) return { shape: out, exact: true };
+        if (shapeValid(out) && distinctCount(out.wrapped, "SOLID") === 1 && measureVolume(out) > measureVolume(s)) return { shape: out, exact: true };
       } catch {
         /* (a curved face, or a plug that won't join) the way below */
       }
@@ -7229,7 +7246,13 @@ function looseness(s: Shape3D): number {
   const ex = new oc.TopExp_Explorer(s.wrapped, oc.TopAbs_ShapeEnum.TopAbs_VERTEX, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
   let most = 0;
   try {
-    for (; ex.More(); ex.Next()) most = Math.max(most, oc.BRep_Tool.Tolerance(oc.TopoDS.Vertex(ex.Current())));
+    for (; ex.More(); ex.Next()) {
+      const item = ex.Current();
+      const v = oc.TopoDS.Vertex(item);
+      most = Math.max(most, oc.BRep_Tool.Tolerance(v));
+      v.delete();
+      item.delete();
+    }
   } finally {
     ex.delete();
   }
@@ -7298,32 +7321,45 @@ const NO_SPLIT = new Set<string>(["fillet", "chamfer", "shell", "moveFace", "sca
 const EDGES_CLASH = "That size is too big here: the @ run into each other or past a face (a wall thinner than two of them?) - try a smaller one";
 
 function guardEdit(before: Shape3D | undefined, after: Shape3D, mayPart: boolean, mendTears = true): Shape3D | null {
+  // (The kernel's handles to the solids looked at, each holding its solid: let go of once done.)
+  const held: { delete(): void }[] = [];
+  try {
+    return guardEditHeld(held, before, after, mayPart, mendTears);
+  } finally {
+    for (const h of held) h.delete();
+  }
+}
+function guardEditHeld(held: { delete(): void }[], before: Shape3D | undefined, after: Shape3D, mayPart: boolean, mendTears: boolean): Shape3D | null {
   const oc = getOC();
+  const hold = <T extends { delete(): void }>(list: T[]): T[] => {
+    held.push(...list);
+    return list;
+  };
   // A new body (made by this edit): held to being a good solid, like an edited one.
-  const was = before ? subShapes(before, "SOLID").length : Math.max(1, subShapes(after, "SOLID").length);
+  const was = before ? solidCount(before) : Math.max(1, solidCount(after));
   // Not a solid before (an imported mesh, a sheet): nothing to hold it to.
   if (!was) return after;
   // (Volumes here to a thousandth: they tell dust from a body and inside out from right way out. To a millionth
   // they took seconds on a curved body - on every step that changed it.)
   const about = (s: Shape3D) => volumes.get(s) ?? quickVolume(s);
   const v0 = before ? Math.abs(about(before)) : 0;
-  let solids = subShapes(after, "SOLID");
+  let solids = hold(subShapes(after, "SOLID"));
   if (!solids.length) {
     // A hollow (outer skin + inner skin) left as loose skins: one solid with a void.
-    const shells = subShapes(after, "SHELL");
+    const shells = hold(subShapes(after, "SHELL"));
     if (!shells.length) throw new Error("That edit would leave nothing solid");
     const mk = new oc.BRepBuilderAPI_MakeSolid();
     for (const sh of shells) mk.Add(sh);
     const solid = mk.Solid();
     oc.BRepLib.OrientClosedSolid(solid);
     mk.delete();
-    solids = [solid];
+    solids = hold([solid]);
     after = cast(solid) as Shape3D;
   }
   // A lump inside out among the others: the cut went wrong.
   // (One solid: the body itself - its volume, worked out once.)
   // (Or a group holding that one solid and nothing else, as a cut gives back: the same volume, likely known already.)
-  const one = solids.length === 1 && (after instanceof Solid || [...iterTopo(after.wrapped, "face")].length === [...iterTopo(solids[0], "face")].length);
+  const one = solids.length === 1 && (after instanceof Solid || distinctCount(after.wrapped, "FACE") === distinctCount(solids[0], "FACE"));
   const signed = one ? [about(after)] : solids.map((x) => quickVolume(cast(x) as Shape3D));
   if (solids.length > 1 && signed.some((v) => v < 0) && signed.some((v) => v > 0)) throw new Error("That edit would damage the body - try a different value");
   // Crumbs: lumps far smaller than the rest (left between coincident faces).
@@ -7343,7 +7379,7 @@ function guardEdit(before: Shape3D | undefined, after: Shape3D, mayPart: boolean
   // shared with earlier steps' results, which must never change).
   if (about(after) < 0) {
     after = deepCopy(after);
-    solids = subShapes(after, "SOLID");
+    solids = hold(subShapes(after, "SOLID"));
     for (const x of solids) oc.BRepLib.OrientClosedSolid(x);
     if (quickVolume(after) < 0) throw new Error("That edit would turn the body inside out");
   }

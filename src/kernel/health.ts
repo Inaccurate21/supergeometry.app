@@ -1,6 +1,6 @@
 // Health checks for solids, shared by the engine's edit guard and the repair tool.
 
-import { cast, getOC, measureArea, type Edge, type Shape3D } from "replicad";
+import { HASH_CODE_MAX, cast, getOC, measureArea, type AnyShape, type Edge, type Shape3D } from "replicad";
 import { meshFaces, meshOff } from "./meshing";
 
 /** OpenCascade's own check (self-crossing faces, bad edges…). */
@@ -23,12 +23,9 @@ function checkValid(shape: Shape3D): boolean {
 
 /**
  * OpenCascade's check of a shape, made now (nothing remembered). Its checker
- * keeps what it found on every face, edge and corner, and deleting it doesn't
- * give that back: each check of an everyday body left over half a megabyte
- * behind for good. A plate of 35 faces checked 3 000 times took the engine
- * from 100 MB to 1.9 GB - and every edit checks its result, so a long session
- * ran the engine out of memory. Pointed at nothing before it goes, the checker
- * lets go of it all.
+ * keeps what it found on every face, edge and corner (over half a megabyte
+ * for an everyday body) until it is deleted - and every edit checks its
+ * result: deleted at once, however the check ends.
  */
 export function validNow(wrapped: unknown): boolean {
   const oc = getOC();
@@ -36,16 +33,6 @@ export function validNow(wrapped: unknown): boolean {
   try {
     return (check as unknown as { IsValid(): boolean }).IsValid();
   } finally {
-    const builder = new oc.TopoDS_Builder();
-    const nothing = new oc.TopoDS_Compound();
-    try {
-      builder.MakeCompound(nothing);
-      check.Init(nothing, false);
-    } catch {
-      // As it is: the check itself is done.
-    }
-    builder.delete();
-    nothing.delete();
     check.delete();
   }
 }
@@ -131,12 +118,13 @@ export function edgeFaces(shape: Shape3D): EdgeFaces {
 /**
  * A real copy: its own topology and its own curves and surfaces (replicad's
  * clone() only wraps the same shape again), its faces and edges in the same
- * order. Written out and read back. The kernel's own copier ("moving" it
- * nowhere with copying on) keeps every piece of the shape and of the copy,
- * and can't be made to let go of them (release.ts): each edit of a step that
- * works on a copy - a fillet's size dragged - lost a whole body for good.
- * What is read from a file is held by its handle alone. (The mesh goes out
- * and in with it, and is taken off: a copy has none.)
+ * order. Written out and read back. (The kernel's own copier - the shape
+ * "moved" nowhere, with copying on - is up to seven times as quick, and lets
+ * go of it all when deleted now; but a freeform mouse copied that way and
+ * then bevelled came out with an edge that had no outline on its face, and
+ * measuring that face broke the engine down. Copied through a file, it
+ * doesn't.) The mesh goes out and in with it, and is taken off: a copy has
+ * none.
  */
 let copies = 0;
 export function deepCopy(s: Shape3D): Shape3D {
@@ -161,15 +149,79 @@ export function deepCopy(s: Shape3D): Shape3D {
     progress.delete();
     read.delete();
   }
-  // The old way, if it can't be written.
+  // The kernel's copier, if it can't be written.
   const t = new oc.gp_Trsf();
   const mk = new oc.BRepBuilderAPI_Transform(s.wrapped, t, true, false);
   try {
-    return cast(mk.ModifiedShape(s.wrapped)) as Shape3D;
+    return castOwn(mk.ModifiedShape(s.wrapped)) as Shape3D;
   } finally {
     mk.delete();
     t.delete();
   }
+}
+
+/**
+ * A shape the kernel made for us (a tool's result, an explorer's item, one of a body's solids) as replicad's: cast
+ * makes a handle of its own and leaves the one it was given as it was, and a handle left undeleted keeps all it
+ * holds (a whole body, for a tool's result) for as long as the engine runs. That one is deleted here.
+ */
+export function castOwn(made: unknown): AnyShape {
+  try {
+    return cast(made as never);
+  } finally {
+    (made as { delete(): void }).delete();
+  }
+}
+
+/** How many solids (or shells) a shape holds: subShapes(...).length, without keeping any of them. */
+export function solidCount(s: Shape3D | { wrapped: unknown }): number {
+  return countOf(s.wrapped, "SOLID");
+}
+export function shellCount(s: Shape3D | { wrapped: unknown }): number {
+  return countOf(s.wrapped, "SHELL");
+}
+function countOf(wrapped: unknown, kind: "SOLID" | "SHELL"): number {
+  const oc = getOC();
+  const ex = new oc.TopExp_Explorer(wrapped as never, kind === "SOLID" ? oc.TopAbs_ShapeEnum.TopAbs_SOLID : oc.TopAbs_ShapeEnum.TopAbs_SHELL, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
+  let n = 0;
+  try {
+    for (; ex.More(); ex.Next()) {
+      ex.Current().delete();
+      n++;
+    }
+  } finally {
+    ex.delete();
+  }
+  return n;
+}
+
+/**
+ * How many different faces (or solids) a shape holds, each once, as replicad's iterTopo finds them - without
+ * keeping them (iterTopo keeps a handle to every one it found, each holding its face or solid for good).
+ */
+export function distinctCount(wrapped: unknown, kind: "FACE" | "SOLID"): number {
+  const oc = getOC();
+  const ex = new oc.TopExp_Explorer(wrapped as never, kind === "FACE" ? oc.TopAbs_ShapeEnum.TopAbs_FACE : oc.TopAbs_ShapeEnum.TopAbs_SOLID, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
+  const buckets = new Map<number, any[]>();
+  let n = 0;
+  try {
+    for (; ex.More(); ex.Next()) {
+      const item = ex.Current();
+      const h = oc.ReplicadShapeHasher.HashCode(item, HASH_CODE_MAX);
+      const b = buckets.get(h);
+      if (b?.some((x) => x.IsSame(item))) {
+        item.delete();
+        continue;
+      }
+      if (b) b.push(item);
+      else buckets.set(h, [item]);
+      n++;
+    }
+  } finally {
+    for (const b of buckets.values()) for (const item of b) item.delete();
+    ex.delete();
+  }
+  return n;
 }
 
 export function subShapes(s: Shape3D, kind: "SOLID" | "SHELL"): any[] {

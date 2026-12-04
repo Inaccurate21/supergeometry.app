@@ -22,7 +22,7 @@ export interface EdgeLines {
  * Faces meshed in one go. OpenCascade's mesher keeps its working notes on every
  * face and edge of what it is given until all of it is done, tens of kilobytes
  * each: a body of 4 500 faces took the engine's memory from 100 MB to 1.3 GB
- * (and memory once taken is never given back), one of 40 000 - a scanned part
+ * (and the engine's memory never shrinks once taken), one of 40 000 - a scanned part
  * sewn into a solid - to the 4 GB a browser allows, where the engine breaks.
  * The same faces a few hundred at a time are the same triangles in the same
  * order, a little sooner, and the memory doesn't move.
@@ -45,7 +45,7 @@ const meshedAt = new WeakMap<object, string>();
 /** The edge lines of a body some of whose faces were cut into triangles here: worked out with them. */
 const linesReady = new WeakMap<object, { key: string; lines: EdgeLines }>();
 
-/** One explorer for each kernel, pointed at shape after shape (each one made stays in the kernel for good: release.ts). */
+/** One explorer for each kernel, pointed at shape after shape (made once, not once for every face). */
 const explorers = new WeakMap<object, { ex: any; nothing: any }>();
 function explorer(): { ex: any; nothing: any } {
   const oc = getOC() as any;
@@ -541,9 +541,9 @@ export function meshEdgeLines(shape: Shape3D, tolerance: number, angularToleranc
 
 /**
  * A body's triangles taken off it again, once whoever asked for them has
- * them. Left on, they stay for as long as the kernel holds the body - and the
- * tool that made a body holds it for good (release.ts): every shape ever
- * shown kept its mesh. Nothing reads them later: each edit works on a copy
+ * them. Left on, they stay for as long as the body is kept - and each step's
+ * body is kept, to rebuild the steps after it from: every shape ever shown
+ * would keep its mesh. Nothing reads them later: each edit works on a copy
  * of the body, which has none, and a face that wants its own asks for them.
  */
 export function meshOff(shape: Shape3D): void {
@@ -561,9 +561,9 @@ export function meshOff(shape: Shape3D): void {
  * each) and which three make each triangle. Made for that face alone when it
  * has none yet (`size`: its body's, which says how fine) - the whole body used
  * to be meshed for the one face, seconds on a big body - and read out in one
- * go: asked for corner by corner, each corner cost four small things in the
- * kernel that are never given back (release.ts), a megabyte and more with
- * each check of a shell's walls.
+ * go: asked for corner by corner, each corner cost four small things made in
+ * the kernel and left there, a megabyte and more with each check of a
+ * shell's walls.
  */
 export function faceTriangles(face: Face, size: number): { vertices: Float32Array; trianglesIndexes: Uint32Array } | null {
   // (A flat face of very many holes: cut into triangles here, between points along its own edges - see LOOPS.)

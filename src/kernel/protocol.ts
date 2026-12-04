@@ -100,7 +100,7 @@ export interface RegenResult {
   ms: number;
   /** Every step built from nothing (none kept from before): the engine's memory then is about what the project itself takes. */
   fromNothing?: boolean;
-  /** The engine's memory after it (MB): it never gives any back, so the page starts a fresh engine when it's big. */
+  /** The engine's memory after it (MB): it never shrinks, so the page starts a fresh engine when it's big. */
   memoryMB?: number;
 }
 

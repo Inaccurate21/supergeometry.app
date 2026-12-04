@@ -51,8 +51,9 @@ async function handle(e: MessageEvent<Envelope<Request>>): Promise<void> {
         reply({ type: "ready" });
         break;
       case "regenerate": {
-        // The engine's memory only grows (and some steps leak tens of MB a
-        // rebuild: a long drag of a fillet's size). The page swaps in a spare
+        // The engine's memory never shrinks (what is freed is used again, but
+        // its most stays taken, and a big project still grows a little each
+        // rebuild). The page swaps in a spare
         // engine when it can; if it didn't get to, a fresh one here, before
         // this one runs out mid-step.
         if ((oc.wasmMemory?.buffer.byteLength ?? 0) / 2 ** 20 > FRESH_ENGINE_MB) {
