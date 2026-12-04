@@ -7134,9 +7134,46 @@ function edgeTable(body: Shape3D): { edges: Edge[]; infoOf(i: number): EdgeInfo 
   return { edges: table.edges, infoOf: (i) => (table.info[i] ??= edgeInfo(table.edges[i])) };
 }
 
+/**
+ * A body's faces and each face's edges, listed once, with which faces have an edge of each hash. The checks before
+ * a round or a bevel ask, for every picked edge and several times over, which faces it lies between: each asking went
+ * through every face's edges again. Rounding a guitar's 40 frets spent most of each drag step there (the round itself
+ * a tenth of it); bevelling a gear's 180 tooth edges, seconds. The lists handed out are only read, never changed.
+ */
+const besideTables = new WeakMap<Shape3D, { wrapped: unknown; faces: Face[]; edges: Edge[][]; byHash: Map<number, number[]> }>();
+function besideTable(body: Shape3D): { faces: Face[]; edges: Edge[][]; byHash: Map<number, number[]> } {
+  let t = besideTables.get(body);
+  if (!t || t.wrapped !== body.wrapped) {
+    const faces = body.faces;
+    const edges = faces.map((fc) => fc.edges);
+    const byHash = new Map<number, number[]>();
+    edges.forEach((list, k) => {
+      for (const x of list) {
+        const h = x.hashCode;
+        const at = byHash.get(h);
+        if (!at) byHash.set(h, [k]);
+        else if (at[at.length - 1] !== k) at.push(k);
+      }
+    });
+    t = { wrapped: body.wrapped, faces, edges, byHash };
+    besideTables.set(body, t);
+  }
+  return t;
+}
+
+/**
+ * The faces of the body an edge lies on, in the body's own order: just what `body.faces.filter((fc) =>
+ * fc.edges.some((x) => x.isSame(edge)))` gives (the same edge has the same hash), found by the edge's hash.
+ */
+function facesBeside(body: Shape3D, edge: Edge): Face[] {
+  const t = besideTable(body);
+  const at = t.byHash.get(edge.hashCode);
+  return at ? at.filter((k) => t.edges[k].some((x) => x.isSame(edge))).map((k) => t.faces[k]) : [];
+}
+
 /** No corner along it: the two faces beside the edge look the same way at its middle (to about 3°). */
 function smoothEdge(body: Shape3D, edge: Edge): boolean {
-  const two = body.faces.filter((fc) => fc.edges.some((x) => x.isSame(edge)));
+  const two = facesBeside(body, edge);
   if (two.length !== 2) return false;
   try {
     const mid = edge.pointAt(0.5);
@@ -7458,7 +7495,7 @@ function edgesApart(body: Shape3D, edges: Edge[]): Edge[][] | null {
   const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
   const size = sizeOf(body);
   const tol = size * 1e-6;
-  const info = edges.map((e) => ({ e, a: P(e.startPoint), b: P(e.endPoint), faces: body.faces.filter((fc) => fc.edges.some((x) => x.isSame(e))) }));
+  const info = edges.map((e) => ({ e, a: P(e.startPoint), b: P(e.endPoint), faces: facesBeside(body, e) }));
   // Which run each is in: together to begin with, apart where two of them meet as said above.
   const apart: [number, number][] = [];
   for (let i = 0; i < info.length; i++)
@@ -8991,7 +9028,7 @@ function heldByBoth(tool: Shape3D, a: [Face, Vec3], b: [Face, Vec3], d: number):
 function edgeTurn(body: Shape3D, e: Edge): number {
   try {
     const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
-    const two = body.faces.filter((fc) => fc.edges.some((x) => x.isSame(e)));
+    const two = facesBeside(body, e);
     if (two.length !== 2) return 0;
     const at = P(e.pointAt(0.5));
     const t = norm(sub(P(e.pointAt(0.51)), P(e.pointAt(0.49))));
@@ -9020,7 +9057,7 @@ function roundsCollide(body: Shape3D, edges: Edge[], r: number, bevel: boolean):
   try {
     const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
     const takes = (e: Edge): number => {
-      const two = body.faces.filter((fc) => fc.edges.some((x) => x.isSame(e)));
+      const two = facesBeside(body, e);
       if (two.length !== 2) return 0;
       if (bevel) return r;
       const at = P(e.pointAt(0.5));
@@ -9032,9 +9069,10 @@ function roundsCollide(body: Shape3D, edges: Edge[], r: number, bevel: boolean):
     const meet = (a: Edge, b: Edge) => ends(a).some((p) => ends(b).some((q) => dist(p, q) < 1e-6 * Math.max(1, a.length)));
     const take = new Map<Edge, number>();
     const of = (e: Edge) => take.get(e) ?? (take.set(e, takes(e)), take.get(e)!);
-    for (const fc of body.faces) {
+    const table = besideTable(body);
+    for (const [k, fc] of table.faces.entries()) {
       if (fc.geomType !== "PLANE") continue;
-      const on = edges.filter((e) => fc.edges.some((x) => x.isSame(e)));
+      const on = edges.filter((e) => table.edges[k].some((x) => x.isSame(e)));
       for (let i = 0; i < on.length; i++)
         for (let j = i + 1; j < on.length; j++) {
           const [a, b] = [on[i], on[j]];
@@ -9065,7 +9103,7 @@ function takesWholeFace(body: Shape3D, edges: Edge[], r: number, bevel: boolean)
   try {
     const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
     const takes = (e: Edge): number => {
-      const two = body.faces.filter((fc) => fc.edges.some((x) => x.isSame(e)));
+      const two = facesBeside(body, e);
       if (two.length !== 2) return 0;
       if (bevel) return r;
       const at = P(e.pointAt(0.5));
@@ -9075,9 +9113,10 @@ function takesWholeFace(body: Shape3D, edges: Edge[], r: number, bevel: boolean)
     };
     const ends = (e: Edge) => [P(e.startPoint), P(e.endPoint)];
     const meet = (a: Edge, b: Edge) => ends(a).some((p) => ends(b).some((q) => dist(p, q) < 1e-6 * Math.max(1, a.length)));
-    for (const fc of body.faces) {
+    const table = besideTable(body);
+    for (const [k, fc] of table.faces.entries()) {
       if (fc.geomType !== "PLANE") continue;
-      const all = fc.edges;
+      const all = table.edges[k];
       for (const a of edges) {
         if (!all.some((x) => x.isSame(a))) continue;
         const mine = takes(a);
