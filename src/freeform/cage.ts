@@ -1852,6 +1852,14 @@ export function extendBorder(cage: Cage, picked: number[], only?: [number, numbe
   // of them or some. In the surface's own way they ran into the hole, onto each other: three sides of a hole made
   // three faces through one another, and a point between two edges that pull against each other stayed put.
   const inwards = new Map<number, { n: Vec3; pts: Set<number> }>();
+  // (The way an open edge would go: out of its face, in the surface, square to the edge.)
+  const wayOut = (a: number, b: number): Vec3 | null => {
+    const f = faceOf(a, b) ?? faceOf(b, a);
+    if (!f) return null;
+    const e = sub3(cage.verts[b], cage.verts[a]);
+    const d = sub3(mul3(add3(cage.verts[a], cage.verts[b]), 0.5), centroid(f));
+    return unit(sub3(d, mul3(e, dot3(d, e) / (dot3(e, e) || 1))));
+  };
   for (const [a, b] of border) {
     const f = faceOf(a, b);
     if (!f) continue;
@@ -1877,7 +1885,16 @@ export function extendBorder(cage: Cage, picked: number[], only?: [number, numbe
     // hole's edge extended before. This one goes up beside it, however far that wall has been pulled out (the last
     // side of a hole went into the hole, sideways, once the other three were tall).
     const look = unit([p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]]);
-    const walled = [[a, b], [b, a]].some(([v, other]) => (beside.get(v) ?? []).some((x) => x !== other && dot3(look, unit(sub3(cage.verts[x], cage.verts[v]))) > 0.8));
+    // (Not the next edge round the open end of a tube with corners - a channel closed over, a box with two faces
+    // out: that one runs the way this face looks too, but it goes the same way out as this one, along the tube. Its
+    // end ran inwards, taken for a hole's.)
+    const walled = [[a, b], [b, a]].some(([v, other]) =>
+      (beside.get(v) ?? []).some((x) => {
+        if (x === other || !(dot3(look, unit(sub3(cage.verts[x], cage.verts[v]))) > 0.8)) return false;
+        const w = wayOut(v, x);
+        return !w || dot3(w, d) < 0.5;
+      }),
+    );
     if (!(walled || lean > 0.3 || (turns && lean > -0.1))) continue;
     const g = inwards.get(find(a)) ?? inwards.set(find(a), { n: [0, 0, 0], pts: new Set() }).get(find(a))!;
     g.n = add3(g.n, unit([p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]]));

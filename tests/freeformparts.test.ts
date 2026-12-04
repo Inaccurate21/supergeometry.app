@@ -1,7 +1,7 @@
 // Run: npx tsx tests/freeformparts.test.ts - a freeform of several pieces (shapes added in one edit), and a surface
 // extended from border edges.
 import type { Feature, Vec3 } from "../src/doc/types";
-import { addCage, archBridge, boundaryEdges, boxCage, bridgeFaces, cageParts, deleteFaces, extendBorder, isClosed, planeCage, roundWallCage, selfCrossings, shapeCage, windingAgrees, type Cage } from "../src/freeform/cage";
+import { addCage, archBridge, borderChains, boundaryEdges, boxCage, bridgeChains, bridgeFaces, cageEdgeKey, cageParts, deleteFaces, extendBorder, isClosed, planeCage, roundWallCage, selfCrossings, shapeCage, windingAgrees, type Cage } from "../src/freeform/cage";
 import { subShapes } from "../src/kernel/health";
 import { after, check, done, near, volume } from "./kit";
 
@@ -155,5 +155,25 @@ const vBall = volume((await after(ff("B", ball), "B")).body);
   const vh = volume((await after(ff("G1", handle), "G1")).body);
   const rh = both && (await after(ff("G2", both), "G2"));
   check("... a sound solid, more than one handle's", !!rh && !rh.err && !!rh.body && subShapes(rh.body, "SOLID").length === 1 && volume(rh.body) > vh * 1.01, rh ? (rh.err ?? { v: volume(rh.body), vh }) : "");
+}
+{
+  // A surface bent into a channel and closed over with Connect: a tube with corners. Its open end extended goes on
+  // along the tube, not in over the opening.
+  const flat = planeCage([60, 60], 4);
+  const xz: [number, number][] = [[-30, 35], [-15, 0], [0, 0], [15, 0], [30, 35]];
+  const channel: Cage = { ...flat, verts: flat.verts.map((v, i) => [xz[i % 5][0], v[1], xz[i % 5][1]] as Vec3) };
+  const sides = borderChains(channel, new Set(boundaryEdges(channel).filter(([a, b]) => a % 5 === b % 5).map(([a, b]) => cageEdgeKey(a, b))));
+  const tube = bridgeChains(channel, sides[0], sides[1])!;
+  const end = boundaryEdges(tube).filter(([a, b]) => tube.verts[a][1] > 29 && tube.verts[b][1] > 29);
+  let cur = tube;
+  let edges = end;
+  let ok = end.length === 5;
+  for (let k = 0; k < 2 && ok; k++) {
+    const r = extendBorder(cur, [], edges)!;
+    ok = !!r && r.verts.length === 5 && r.verts.every((i) => r.cage.verts[i][1] > 30 + 10 * (k + 1) && xz.some(([x, z]) => Math.abs(r.cage.verts[i][0] - x) < 1e-6 && Math.abs(r.cage.verts[i][2] - z) < 1e-6)) && !selfCrossings(r.cage).length;
+    cur = r.cage;
+    edges = r.edges;
+  }
+  check("a channel closed into a tube: its open end extended twice goes straight on along it", ok, cur.verts.slice(tube.verts.length).map((v) => v.map((x) => +x.toFixed(1)).join(" ")));
 }
 done();
