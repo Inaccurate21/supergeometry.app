@@ -126,4 +126,17 @@ const vBall = volume((await after(ff("B", ball), "B")).body);
   const s2 = extendBorder(s1.cage, [], [beside])!;
   check("a surface's outer edge extended, then the next along it: joined, one new point", s2.cage.verts.length === s1.cage.verts.length + 1 && s2.verts.every((i) => Math.abs(s2.cage.verts[i][2]) < 1e-9));
 }
+{
+  // Three sides of a hole made walls and pulled far out, then the last side: up beside them, closing the tube.
+  const sheet = planeCage([60, 60], 4);
+  const holed = deleteFaces(sheet, [5]);
+  const hole = boundaryEdges(holed).filter(([a, b]) => [a, b].every((i) => Math.abs(holed.verts[i][0]) < 29 && Math.abs(holed.verts[i][1]) < 29));
+  const three = extendBorder(holed, [], hole.slice(0, 3))!;
+  const sign = Math.sign(three.cage.verts[three.verts[0]][2]);
+  for (const tall of [1, 4, 12]) {
+    const pulled: Cage = { ...three.cage, verts: three.cage.verts.map((v, i) => (three.verts.includes(i) ? ([v[0], v[1], v[2] * tall] as Vec3) : v)) };
+    const last = extendBorder(pulled, [], [hole[3]])!;
+    check(`three walls of a hole ${15 * tall} tall, then its last edge: the fourth wall, on the others' points - a closed tube`, last.cage.verts.length === pulled.verts.length && last.cage.faces.length === pulled.faces.length + 1 && boundaryEdges(last.cage).length === boundaryEdges(holed).length && selfCrossings(last.cage, 2, 1).length === 0 && sign !== 0, { newPoints: last.cage.verts.length - pulled.verts.length, open: boundaryEdges(last.cage).length });
+  }
+}
 done();

@@ -1821,8 +1821,13 @@ export function extendBorder(cage: Cage, picked: number[], only?: [number, numbe
     const m = ringMid.get(find(a));
     const toMid = m ? sub3(mul3(m[0], 1 / m[1]), mid) : ([0, 0, 0] as Vec3);
     const lean = Math.hypot(...toMid) > 1e-9 ? dot3(d, unit(toMid)) : 0;
-    if (!(lean > 0.3 || (turns && lean > -0.1))) continue;
     const [p, q] = [sub3(cage.verts[f[2]], cage.verts[f[0]]), sub3(cage.verts[f[3]], cage.verts[f[1]])];
+    // Or a wall stands at one of its ends already - an open edge going the way its face looks: the side of a
+    // hole's edge extended before. This one goes up beside it, however far that wall has been pulled out (the last
+    // side of a hole went into the hole, sideways, once the other three were tall).
+    const look = unit([p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]]);
+    const walled = [[a, b], [b, a]].some(([v, other]) => (beside.get(v) ?? []).some((x) => x !== other && dot3(look, unit(sub3(cage.verts[x], cage.verts[v]))) > 0.8));
+    if (!(walled || lean > 0.3 || (turns && lean > -0.1))) continue;
     const g = inwards.get(find(a)) ?? inwards.set(find(a), { n: [0, 0, 0], pts: new Set() }).get(find(a))!;
     g.n = add3(g.n, unit([p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]]));
     g.pts.add(a).add(b);

@@ -752,7 +752,7 @@ records, the guide text says what the buttons do.
   reliably (two bodies only just touching) is refused instead of giving a
   wrong shape - move them so they overlap a little more.
 - **An imported body won't edit**: try **Tools → Repair Body** first.
-- **"Not closed" warning**: a body has a gap (open edges shown in orange). A
+- **"Not closed" warning**: a body has a gap (open edges shown in red). A
   freeform surface without thickness is open on purpose.
 - **Can't find a tool**: tools only show when they can be used - select the
   right kind of thing first (a face, an edge, a body, a region).

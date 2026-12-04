@@ -168,6 +168,9 @@ interface BodyView {
   vertices: Vector3[];
 }
 
+/** The colour of an open edge: where a body or a surface is not closed. */
+export const OPEN_EDGE = 0xff4040;
+
 export class Viewport {
   readonly renderer: WebGLRenderer;
   readonly scene = new Scene();
@@ -465,6 +468,7 @@ export class Viewport {
   // ---------------------------------------------------------------- bodies
 
   private openMats: LineMaterial[] = [];
+  private openLines: { body: string; line: LineSegments2 }[] = [];
 
   /** Body colour → its surface and section-cap materials (copies of the shared ones). */
   private colorMats = new Map<string, { body: MeshStandardMaterial; cap: MeshBasicMaterial }>();
@@ -541,6 +545,7 @@ export class Viewport {
     }
     this.openMats.forEach((m) => this.releaseLineMaterial(m));
     this.openMats = [];
+    this.openLines = [];
     this.bodies.clear();
     this.bodiesGroup.clear();
     this.capGroup.clear();
@@ -633,7 +638,7 @@ export class Viewport {
     }
   }
 
-  /** Open (non-watertight) edges stand out in orange. */
+  /** Open (non-watertight) edges stand out in red (orange was what is picked, too: a hole's edge picked could not be told from one not). */
   private addOpenEdges(data: BodyMesh): void {
     if (!data.openEdges?.length) return;
     const seg: number[] = [];
@@ -642,10 +647,13 @@ export class Viewport {
       if (g) seg.push(...Array.from(data.edgePositions.slice(g.start * 3, (g.start + g.count) * 3)));
     }
     if (!seg.length) return;
-    const mat = this.lineMaterial(0xff9a3d, 3, true);
+    const mat = this.lineMaterial(OPEN_EDGE, 3, true);
     this.openMats.push(mat);
     const l = new LineSegments2(new LineSegmentsGeometry().setPositions(seg), mat);
     l.renderOrder = 3;
+    // (Hidden with its body: it stayed on screen over a freeform being edited, as the body was before the edit.)
+    l.visible = !this.hiddenIds.has(data.id);
+    this.openLines.push({ body: data.id, line: l });
     this.bodiesGroup.add(l);
   }
 
@@ -676,6 +684,7 @@ export class Viewport {
       // (Wireframe: every edge is in plain sight, drawn whole; dashes over the same lines only broke them up.)
       b.hidden.visible = vis && !only && settings.value.showHiddenEdges && settings.value.shader !== "wireframe";
     }
+    for (const o of this.openLines) o.line.visible = !this.hiddenIds.has(o.body);
     this.dirty = true;
   }
 

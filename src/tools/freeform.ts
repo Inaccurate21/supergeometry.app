@@ -52,6 +52,7 @@ type Live =
   | { kind: "inset"; base: Cage; faces: number[]; amount: number }
   | { kind: "bridge"; base: Cage; fa: number; fb: number; arch: number; segments: number; span: number };
 
+import { OPEN_EDGE } from "../view/viewport";
 const SEL = 0xffa31a;
 const HOVER = 0xffd27a;
 /** Freeform Face's cage presets: this many cells across the face's longer way. */
@@ -277,6 +278,8 @@ export class FreeformTool implements Tool {
   private faceEdges: LineSegments2;
   /** The cage's sharp edges, drawn over its lines. */
   private creaseLines: LineSegments2;
+  /** The shape's open edges (a hole's, a surface's outline) on the smooth surface, in red: what is picked is orange. */
+  private openLines: LineSegments2;
   /** Which surface points the face outlines join (pairs), for the layout shown. */
   private faceEdgeIdx: Uint32Array = new Uint32Array(0);
   /**
@@ -365,6 +368,9 @@ export class FreeformTool implements Tool {
     this.hoverMarks = new LineSegments2(new LineSegmentsGeometry(), app.view.lineMaterial(HOVER, 2.5, false));
     this.faceEdges = new LineSegments2(new LineSegmentsGeometry(), app.view.lineMaterial(0x2f3b52, 1.6, true));
     this.creaseLines = new LineSegments2(new LineSegmentsGeometry(), app.view.lineMaterial(0xff8a3d, 3.2, true));
+    this.openLines = new LineSegments2(new LineSegmentsGeometry(), app.view.lineMaterial(OPEN_EDGE, 3, true));
+    this.openLines.renderOrder = 11;
+    this.openLines.visible = false;
     this.creaseLines.renderOrder = 12;
     this.creaseLines.visible = false;
     this.markFill.renderOrder = 67;
@@ -634,7 +640,7 @@ export class FreeformTool implements Tool {
     const view = this.app.view;
     if (this.syms.length) queueMicrotask(() => this.drawSymPlane());
     for (const m of this.symMarks) ((m.renderOrder = 72), (m.visible = false));
-    view.overlay.add(this.creaseLines);
+    view.overlay.add(this.creaseLines, this.openLines);
     view.overlay.add(this.symPlane, ...this.symMarks, this.surface, this.faceEdges, this.backLines, this.backDots, this.lines, this.dots, this.hoverFill, this.markFill, this.marks, this.markDots, this.hoverMarks, this.hoverDots, this.softDots, this.thick);
     // Editing an existing freeform: hide its finished body while the cage is out.
     if (this.existing) view.setHidden(new Set([...this.app.store.doc.hidden, this.existing.id]));
@@ -726,7 +732,7 @@ export class FreeformTool implements Tool {
     // (A sprite's geometry is shared by every sprite: only taken off, not disposed.)
     view.overlay.remove(...this.symMarks);
     view.overlay.remove(this.faceEdges);
-    view.overlay.remove(this.creaseLines);
+    view.overlay.remove(this.creaseLines, this.openLines);
     // (They share the front pass's points and lines: disposed with those.)
     view.overlay.remove(this.backLines, this.backDots);
     for (const o of [this.symPlane, this.surface, this.lines, this.dots, this.hoverFill, this.markFill, this.marks, this.markDots, this.hoverMarks, this.hoverDots, this.softDots, this.thick]) {
@@ -740,7 +746,7 @@ export class FreeformTool implements Tool {
     this.app.ui.setHint(null);
     this.app.ui.setLabel(0, 0, null);
     this.typing.hideBox();
-    for (const o of [this.marks, this.hoverMarks, this.faceEdges, this.creaseLines]) {
+    for (const o of [this.marks, this.hoverMarks, this.faceEdges, this.creaseLines, this.openLines]) {
       o.geometry.dispose();
       view.releaseLineMaterial(o.material);
     }
@@ -2918,6 +2924,33 @@ export class FreeformTool implements Tool {
     setLines(this.faceEdges, fe);
     // (While a new surface's plane is still being chosen: not shown yet.)
     this.faceEdges.visible = this.surface.visible && fe.length > 0;
+    // Its open edges, where the surface ends. (Not a face being shaped: that one ends on the body's own edges.)
+    const oe: number[] = [];
+    if (!this.face) for (const [a, b] of this.rimEdges()) oe.push(sp[a * 3], sp[a * 3 + 1], sp[a * 3 + 2], sp[b * 3], sp[b * 3 + 1], sp[b * 3 + 2]);
+    setLines(this.openLines, oe);
+    this.openLines.visible = this.surface.visible && oe.length > 0;
+  }
+
+  /** The surface's triangle edges that only one triangle has: its open edges (found once for each layout). */
+  private rimEdges(): [number, number][] {
+    const idx = this.surface.geometry.getIndex();
+    if (!idx) return [];
+    if (this.rimFor !== this.shownPlan) {
+      this.rimFor = this.shownPlan;
+      const I = idx.array as ArrayLike<number>;
+      const count = new Map<string, [number, number, number]>();
+      for (let k = 0; k < I.length; k += 3)
+        for (let j = 0; j < 3; j++) {
+          const a = I[k + j];
+          const b = I[k + ((j + 1) % 3)];
+          const key = a < b ? `${a},${b}` : `${b},${a}`;
+          const was = count.get(key);
+          if (was) was[2]++;
+          else count.set(key, [a, b, 1]);
+        }
+      this.rim = [...count.values()].filter((e) => e[2] === 1).map(([a, b]) => [a, b] as [number, number]);
+    }
+    return this.rim;
   }
 
   /** The thickness on an open shape, drawn (nothing for a closed one, a Freeform Face, or no thickness). */
@@ -2929,6 +2962,8 @@ export class FreeformTool implements Tool {
     const idx = g.getIndex();
     const on = !this.face && t > 0 && !!pa && !!na && !!idx && !isClosed(this.cage) && this.surface.visible;
     this.thick.visible = on;
+    // (With the wall shown, the thin surface's edge is inside it.)
+    if (on) this.openLines.visible = false;
     // (The thin surface in it hidden while the wall shows - its edge stood out of a rolled one. Still there to pick by.)
     (this.surface.material as MeshStandardMaterial).visible = !on;
     // (The faces' outlines go where the wall is: on the thin surface they were inside it, or showed through it in
@@ -2956,20 +2991,7 @@ export class FreeformTool implements Tool {
     const N = na!.array as Float32Array;
     const I = idx!.array as ArrayLike<number>;
     const n = P.length / 3;
-    if (this.rimFor !== this.shownPlan) {
-      this.rimFor = this.shownPlan;
-      const count = new Map<string, [number, number, number]>();
-      for (let k = 0; k < I.length; k += 3)
-        for (let j = 0; j < 3; j++) {
-          const a = I[k + j];
-          const b = I[k + ((j + 1) % 3)];
-          const key = a < b ? `${a},${b}` : `${b},${a}`;
-          const was = count.get(key);
-          if (was) was[2]++;
-          else count.set(key, [a, b, 1]);
-        }
-      this.rim = [...count.values()].filter((e) => e[2] === 1).map(([a, b]) => [a, b] as [number, number]);
-    }
+    this.rimEdges();
     // (As the body is made: along the normals up, against them down, half each way both.)
     const s0 = this.thickSide === "up" ? 0 : this.thickSide === "down" ? -t : -t / 2;
     const pos = new Float32Array(n * 6);

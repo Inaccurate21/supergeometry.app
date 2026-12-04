@@ -29,6 +29,7 @@ export const UPDATES: Update[] = [
       "When a step can't be made, its message says what to try, such as a smaller size or a thinner wall, and a round or bevel that can't be made is turned down sooner.",
     ],
     fixed: [
+      "Open edges, where a body or a freeform is not closed, are red: they were orange, as what is picked is, so a hole's edge picked could not be told from one that was not. In a freeform edit they follow the shape as it is.",
       "Freeform: Round edge on the line switches both ways. Tapped a second time it did nothing until the edit was closed and opened again.",
       "The mouse wheel moves Your projects sideways on the welcome window, a card for each notch, over the row and over its title.",
       "The screen no longer stands still when a tool's preview arrives. With Thread open (and other tools on a detailed body), the view could not be turned for seconds while the coloured outline of the change was worked out, longer on a phone: that now takes a small fraction of a second. A thread's preview is shown without that outline: the thread itself shows what changes. So is a step that changes about the whole body (a new body, a copy, two bodies joined): the dashed lines covered the shape there and marked nothing.",
