@@ -243,16 +243,34 @@ export function showLibrary(entries: LibraryEntry[], currentId: string | null, a
     grid.append(card);
   }
   empty();
-  // A mouse wheel turned up and down moves the row side to side.
-  grid.addEventListener(
-    "wheel",
-    (ev) => {
-      if (Math.abs(ev.deltaX) >= Math.abs(ev.deltaY) || grid.scrollWidth <= grid.clientWidth) return;
-      ev.preventDefault();
-      grid.scrollLeft += ev.deltaY;
-    },
-    { passive: false },
-  );
+  // A mouse wheel turned up and down moves the row side to side - over the row, and over its title. A notch of the
+  // wheel is one card on. (The row catches on its cards: a notch was under half a card, and each was pulled straight
+  // back to where it began.)
+  let settle = 0;
+  let aim: number | null = null;
+  const onWheel = (ev: WheelEvent) => {
+    if (Math.abs(ev.deltaX) >= Math.abs(ev.deltaY) || grid.scrollWidth <= grid.clientWidth) return;
+    ev.preventDefault();
+    const first = grid.children[0] as HTMLElement | undefined;
+    const pitch = grid.children.length > 1 && first ? (grid.children[1] as HTMLElement).offsetLeft - first.offsetLeft : 0;
+    const px = ev.deltaMode === 1 ? ev.deltaY * 40 : ev.deltaMode === 2 ? ev.deltaY * grid.clientWidth : ev.deltaY;
+    clearTimeout(settle);
+    if (pitch > 0 && Math.abs(px) >= 50) {
+      // (Notches one after another add up, from where the row is heading.)
+      const last = Math.ceil((grid.scrollWidth - grid.clientWidth) / pitch);
+      aim = Math.max(0, Math.min(last, (aim ?? Math.round(grid.scrollLeft / pitch)) + Math.sign(px)));
+      grid.scrollTo({ left: aim * pitch, behavior: "smooth" });
+      settle = window.setTimeout(() => (aim = null), 600);
+      return;
+    }
+    // A wheel or pad that scrolls finely: as far as it says, the cards' catch off while it turns.
+    aim = null;
+    grid.style.scrollSnapType = "none";
+    grid.scrollLeft += px;
+    settle = window.setTimeout(() => (grid.style.scrollSnapType = ""), 250);
+  };
+  grid.addEventListener("wheel", onWheel, { passive: false });
+  box.querySelector(".library-section")?.addEventListener("wheel", onWheel as EventListener, { passive: false });
   grid.dataset.ownBar = "";
   box.append(grid);
   box.append(supportBox());
