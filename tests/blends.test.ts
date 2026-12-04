@@ -200,6 +200,18 @@ async function part(name: string, more: Feature[] = []) {
   const back4 = await b.blend("fillet", [top], 1, { setback: 4 });
   check("a rounded block's top front edge rounded 1: made as before, with no note", plain.ok && plain.note === "", plain.err ?? plain.note);
   check("... the same with setback 4: still refused with the setback's own words, not made without it", !!back4.err && /Setback joins corners/.test(back4.err) && !back4.note, back4.err ?? back4.note);
+  // A loft from a star to a circle: its top rim is 69 arcs, a run longer than the 64 edges the thin-wall check looks
+  // at. A few arcs side by side picked: the round is carried on round the whole rim, as the kernel makes it - also
+  // where the picked arcs alone were refused as a thin wall's two rims (two arcs apart on the top, within the
+  // round's width of each other).
+  const st = await part("starloft");
+  const turn = (e: E) => (Math.atan2(e.mid[1], e.mid[0]) + 2 * Math.PI) % (2 * Math.PI);
+  const arcs = st.edges.filter((e) => near(e.mid[2], 30, 1e-6)).sort((x, y) => turn(x) - turn(y));
+  const before45 = arcs.filter((e) => turn(e) < Math.PI / 4);
+  const five = await st.blend("fillet", before45.slice(-5), 0.3);
+  check("a star loft's top rim, five arcs rounded 0.3: made, carried on round the whole rim", arcs.length === 69 && five.ok && near(five.dv, -0.918737, 1e-4) && /carried on along 64 more edges/.test(five.note), { got: five.err ?? five.dv, note: five.note });
+  const six = await st.blend("fillet", before45.slice(-6), 1);
+  check("... six arcs rounded 1 (too wide for the picked arcs alone): made, carried on round the whole rim", six.ok && near(six.dv, -10.086515, 1e-4) && /carried on along 63 more edges/.test(six.note), { got: six.err ?? six.dv, note: six.note });
 }
 
 // ---------------------------------------------------------------- the survey

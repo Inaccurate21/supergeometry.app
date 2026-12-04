@@ -281,12 +281,27 @@ export function smoothRun(body: Shape3D, picked: Edge[], cornered: (e: Edge) => 
     // (Each edge's ends looked up once, the faces only once an edge is found to run on: most refusals have none.)
     const ends = all.map((x) => [P(x.startPoint), P(x.endPoint)] as const);
     let faceEdges: Edge[][] | null = null;
+    // (Which faces an edge is on: found by the edge's hash - the same edge has the same hash - and then checked edge by
+    // edge, the same faces in the same order as going through every face's edges. Going through them all took 5 of
+    // the 13 ms of a look along a 16-sided tray's two rims, 64 edges.)
+    let byHash: Map<number, number[]> | null = null;
     const facesOf = new Map<Edge, number[]>();
     const sides = (e: Edge) => {
       let got = facesOf.get(e);
       if (!got) {
         const fe = (faceEdges ??= body.faces.map((f) => f.edges));
-        facesOf.set(e, (got = fe.flatMap((es, i) => (es.some((x) => x.isSame(e)) ? [i] : []))));
+        if (!byHash) {
+          const index = (byHash = new Map<number, number[]>());
+          fe.forEach((es, i) => {
+            for (const x of es) {
+              const h = x.hashCode;
+              const at = index.get(h);
+              if (!at) index.set(h, [i]);
+              else if (at[at.length - 1] !== i) at.push(i);
+            }
+          });
+        }
+        facesOf.set(e, (got = (byHash.get(e.hashCode) ?? []).filter((i) => fe[i].some((x) => x.isSame(e)))));
       }
       return got;
     };

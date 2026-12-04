@@ -80,7 +80,7 @@ import { railLoft } from "./loftRails";
 import { edgeOrigins, edgeSteps, faceAliases, faceMoves, faceOrigins, faceSteps, inheritTags, movedTags, oldEdgeSteps, sameSteps, seamEdges, setOrigins, tagBody, type OriginOf } from "./provenance";
 import { arrangement, closestOnEntity, onPlane, regionRef } from "../sketch/regions";
 import { isLoop, LOOP, loopKeyLines, loopParent, loopPlanes } from "../sketch/loopPlanes";
-import { isKernelError, kernelRefusal, letGo, seen } from "./kernelErrors";
+import { isKernelError, kernelRefusal, kernelWords, letGo, seen } from "./kernelErrors";
 
 import { coneOf, cylinderOf, deleteFace,
  deleteFaces as deleteBodyFaces, editNotes, freeformFace, sameSizesAgain, sheetFace, sheetFaces, hasBlends, inFlatFace, looseBox, offsetFace, onFace as pointOnFace, planeOf, replaceFacePlane, SIDES_MEET, sizeOf, unify } from "./faceEdit";
@@ -1898,12 +1898,16 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // its two faces (Flip: the other one), the second along the other.
         const d2 = f.type === "chamfer" && f.distance2 !== undefined && f.distance2 > 0 ? f.distance2 : null;
         const sideOf = (e: Edge): Face => {
-          const two = body.faces.filter((fc) => fc.edges.some((x) => x.isSame(e)));
+          const two = facesBeside(body, e);
           if (!two.length) throw new Error("That edge has no face beside it to measure the chamfer along");
           return two[f.flip && two.length > 1 ? 1 : 0];
         };
-        const twoDistance = (r: number) =>
-          body.chamfer((e: Edge) => (edges.some((x) => x.isSame(e)) ? { distances: [r, (d2! * r) / f.radius] as [number, number], selectedFace: (finder) => finder.inList([sideOf(e)]) } : null));
+        const twoDistance = (r: number) => {
+          // (The body's faces listed before the kernel's bevel is asked for, never first inside it: what is listed there
+          // is let go as the bevel ends - see release.ts.)
+          besideTable(body);
+          return body.chamfer((e: Edge) => (edges.some((x) => x.isSame(e)) ? { distances: [r, (d2! * r) / f.radius] as [number, number], selectedFace: (finder) => finder.inList([sideOf(e)]) } : null));
+        };
         // Variable fillet: the radius runs evenly from one end of each edge to the other.
         const r2 = f.type === "fillet" && f.radius2 !== undefined && f.radius2 > 0 && Math.abs(f.radius2 - f.radius) > 1e-9 ? f.radius2 : null;
         const variable = (r: number) =>
@@ -1926,6 +1930,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         const allIn = turns.length > 0 && turns.every((k) => k === -1);
         const lumps = subShapes(body, "SOLID").length;
         const rightWay = (s: Shape3D, on: Shape3D = body): boolean => {
+          // (Outside corners and inside ones picked together, or one next to flat: no side to hold it to, and nothing
+          // to measure. The round faces' volume is most of what a preview frame of a guitar's back edge took.)
+          if (!allOut && !allIn) return true;
           const [v0, v1] = [Math.abs(volumeOf(on)), Math.abs(volumeOf(s))];
           return !(allOut && v1 > v0 * (1 + 1e-7)) && !(allIn && v1 < v0 * (1 - 1e-7));
         };
@@ -1951,10 +1958,12 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
               last = new Error("not sound");
               break;
             } catch (err) {
-              // (The engine breaking down: not tried again on it, a hair smaller.)
+              // (The engine breaking down: not tried again on it, a hair smaller. Nor where the kernel found no edge
+              // there to round at all: no size makes those.)
               if (isFault(err)) throw err;
               letGo(err);
               last = err;
+              if (noEdgesToRound(err)) break;
             }
           }
           if (f.type === "fillet") return flatSplinesPlain(blendFillet(b, list, f.radius, false));
@@ -1971,7 +1980,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         /** What a bevel of these edges takes, about: a wedge along each, half the distance squared by the sine of its corner. */
         const wedgeTaken = () =>
           edges.reduce((sum, e) => {
-            const two = body.faces.filter((fc) => fc.edges.some((x) => x.isSame(e)));
+            const two = facesBeside(body, e);
             if (two.length !== 2) return sum;
             const [n1, n2] = two.map((fc) => norm(fc.normalAt(e.pointAt(0.5)).toTuple() as Vec3));
             return sum + 0.5 * f.radius * f.radius * len(cross(n1, n2)) * e.length;
@@ -2001,8 +2010,16 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           // less gives the same shape, to a millionth of a millimetre.
           // (A little more than a hair where a face beside it is not exact: a shelled bowl's inner rim is a curve
           // fitted to a circle, its wall a 1 mm that is not 1 everywhere, and both rim edges rounded 0.5 - a full
-          // round rim - failed at 0.49995 too and worked at 0.499. Three thousandths less at most: 0.0015 mm of that rim.)
-          for (const k of [1 - 1e-6, 1 - 1e-5, 1 - 1e-4, 1 - 1e-3, 1 - 3e-3]) {
+          // round rim - failed at 0.49995 too and worked at 0.499. Three thousandths less at most: 0.0015 mm of that rim.
+          // Only where the round comes to within a hundredth of a face's whole width, as there: the surveys of rounds
+          // and bevels (6062 tries) asked it 669 times, it made none, and on a loft one such try took 13 seconds.)
+          // (None of it where the kernel found no edge there to round at all - the faces beside it meet smoothly: no
+          // size makes those, and each smaller one was asked for nothing, 460 times in the surveys.)
+          // (Each of the smaller sizes makes rounds that none of the others makes: in the surveys a millionth less
+          // made 43, a hundred-thousandth less 14, a ten-thousandth less 5, a thousandth less 6 - so all of them are
+          // asked, in that order, the likeliest first.)
+          for (const k of noEdgesToRound(err) ? [] : [1 - 1e-6, 1 - 1e-5, 1 - 1e-4, 1 - 1e-3, 1 - 3e-3]) {
+            if (k === 1 - 3e-3 && plainKind && !takesWholeFace(body, edges, f.radius, f.type === "chamfer", 1e-2)) break;
             try {
               result = edge(f.radius * k);
               break;
@@ -2010,6 +2027,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
               // a bit less again (not on an engine that broke down)
               if (isFault(err)) throw err;
               letGo(err);
+              if (noEdgesToRound(err)) break;
             }
           }
         }
@@ -2268,6 +2286,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           // (Not where the picked edges have no corner at all: what runs on from those is other edges altogether.)
           // (Nor with a setback: the round carried on is made without one, and the setback's own refusal - its
           // corners not all picked, or too small - is what has to be said.)
+          // (Looked for too where the picked edges were refused as a thin wall's two rims: a run of more than 64
+          // edges is past what that check looks at, and the kernel may make it - a star loft's top rim of 69 arcs,
+          // six of them picked and rounded 1.)
           const setback = f.type === "fillet" && (f.setback ?? 0) > 0;
           const run = plainAsked && !setback && (why || lastResort) ? smoothRun(body, edges, (e) => !smoothEdge(body, e)) : null;
           const bevel = f.type === "chamfer";
@@ -3489,7 +3510,7 @@ function scaleFace(body: Shape3D, face: Face, u0: Vec3, [su, sv]: [number, numbe
   };
   const targets = face.edges.map((edge) => {
     if (edge.geomType !== "LINE") throw new Error("Scale Face needs straight edges (round edges can't taper yet)");
-    const g = body.faces.find((x) => !x.isSame(face) && x.edges.some((e) => e.isSame(edge)));
+    const g = facesBeside(body, edge).find((x) => !x.isSame(face));
     if (!g) throw new Error("A neighbouring face is missing");
     if (g.geomType !== "PLANE") throw new Error("Scale Face works when the faces around it are flat");
     const a = edge.startPoint.toTuple() as Vec3;
@@ -6073,7 +6094,7 @@ function touching(solid: Shape3D, ctx: Ctx): string[] {
     const apart = [0, 1, 2].some((k) => bb[1][k] < sb[0][k] - tol || bb[0][k] > sb[1][k] + tol);
     if (apart) continue;
     try {
-      if (measureDistanceBetween(body, solid) <= tol) near.push(id);
+      if (distanceBetween(body, solid) <= tol) near.push(id);
     } catch {
       // can't tell: not counted
     }
@@ -6544,7 +6565,7 @@ function trimmedTo(solid: Shape3D, to: { shape: Shape3D; point: Vec3; plane?: Pl
     if (pieces.length < 2) throw new Error("It doesn't run all the way across that face - pick a face it passes through whole, or a plane");
     // The piece the shape starts from: the one nearest it.
     const at = makeVertex(from) as unknown as Shape3D;
-    const d = pieces.map((p) => measureDistanceBetween(p, at));
+    const d = pieces.map((p) => distanceBetween(p, at));
     const best = Math.min(...d);
     return fuseAll(pieces.filter((_, i) => d[i] <= best + 1e-6));
   } finally {
@@ -7352,12 +7373,30 @@ function pushedTwin(faces: Face[], ref: FaceRef, size: number, only?: (f: Face) 
 const FACE_GONE = "The face it was built on is gone (something before it changed). Tap this step and pick the face again.";
 const EDGE_GONE = "An edge it was built on is gone (something before it changed). Tap this step and pick the edges again.";
 
+/**
+ * How far apart two shapes are, as replicad's measureDistanceBetween has it - the same tool of the kernel's, asked the
+ * same way - but the tool deleted as soon as it has answered. replicad's was left for JS to delete when it got round to
+ * it, each holding both shapes till then: thousands of them on a gear's bevel (each of its 180 edges looked at from
+ * both sides, and found again on the body).
+ */
+function distanceBetween(a: AnyShape, b: AnyShape): number {
+  const tool = new (getOC() as any).BRepExtrema_DistShapeShape();
+  try {
+    tool.LoadS1(a.wrapped);
+    tool.LoadS2(b.wrapped);
+    tool.Perform();
+    return tool.Value();
+  } finally {
+    tool.delete();
+  }
+}
+
 /** `rounding`: for a fillet or chamfer - a seam (nothing to round) is never it. */
 /** How far a point is from an edge (its curve, between its ends). */
 function pointToEdge(p: Vec3, edge: Edge): number {
   const v = makeVertex(p);
   try {
-    return measureDistanceBetween(edge, v);
+    return distanceBetween(edge, v);
   } catch {
     return Infinity;
   } finally {
@@ -7813,7 +7852,7 @@ function planeChamfer(body: Shape3D, edges: Edge[], d: number, past = 1): Shape3
   const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
   let out = body;
   for (const e of edges) {
-    const two = body.faces.filter((fc) => fc.edges.some((x) => x.isSame(e)));
+    const two = facesBeside(body, e);
     if (e.geomType !== "LINE" || two.length !== 2 || two.some((fc) => fc.geomType !== "PLANE")) throw new Error("not a straight edge between flat faces");
     const [a, b] = [P(e.startPoint), P(e.endPoint)];
     const t = norm(sub(b, a));
@@ -8875,7 +8914,7 @@ function chordFillet(body: Shape3D, edges: Edge[], c1: number, c2: number, flip:
   const builder = new oc.BRepFilletAPI_MakeFillet(body.wrapped, oc.ChFi3d_FilletShape.ChFi3d_Rational);
   try {
     for (const e of edges) {
-      const two = body.faces.filter((fc) => fc.edges.some((x) => x.isSame(e)));
+      const two = facesBeside(body, e);
       if (two.length < 2) throw new Error("That edge has a face on one side only: there's nothing to round across");
       const N = 9;
       const radii: number[] = [];
@@ -9181,7 +9220,7 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean): 
   const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
   const made: { tool: Shape3D; convex: boolean; along: Vec3 | null }[] = [];
   for (const e of edges) {
-    const two = body.faces.filter((fc) => fc.edges.some((x) => x.isSame(e)));
+    const two = facesBeside(body, e);
     if (two.length < 2) throw new Error("That edge has a face on one side only: there's nothing to round across");
     const [fa, fb] = two;
     const kinds = [fa.geomType, fb.geomType];
@@ -9215,7 +9254,7 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean): 
       const nrm = norm(P(face.normalAt(from)));
       let u = norm(cross(nrm, t));
       const q = makeVertex(add(from, scale(u, probe)));
-      if (measureDistanceBetween(face, q) > probe * 0.5) u = scale(u, -1);
+      if (distanceBetween(face, q) > probe * 0.5) u = scale(u, -1);
       q.delete();
       return u;
     };
@@ -9297,6 +9336,15 @@ function heldByBoth(tool: Shape3D, a: [Face, Vec3], b: [Face, Vec3], d: number):
   return out;
 }
 
+/**
+ * The kernel's refusal of a round or a bevel because it found no edge there to work on at all (the faces beside it
+ * meet smoothly): a refusal no other size changes.
+ */
+function noEdgesToRound(err: unknown): boolean {
+  const said = kernelWords(err);
+  return !!said && said.kind === "Standard_Failure" && /no suitable edges/i.test(said.words);
+}
+
 /** Which way a body turns at an edge: 1 an outside corner, -1 an inside one, 0 next to flat (to about 8 degrees) or not to be told. */
 function edgeTurn(body: Shape3D, e: Edge): number {
   try {
@@ -9309,13 +9357,40 @@ function edgeTurn(body: Shape3D, e: Edge): number {
     const probe = Math.max(1e-4, e.length * 1e-3);
     let u2 = norm(cross(n2, t));
     const q = makeVertex(add(at, scale(u2, probe)));
-    if (measureDistanceBetween(two[1], q) > probe * 0.5) u2 = scale(u2, -1);
+    if (distanceBetween(two[1], q) > probe * 0.5) u2 = scale(u2, -1);
     q.delete();
     const s = dot(n1, u2);
     return Math.abs(s) < 0.14 ? 0 : s < 0 ? 1 : -1;
   } catch {
     return 0;
   }
+}
+
+/** Each edge's two ends, read once (by edge: the same edge object asked again). */
+function edgeEnds(): (e: Edge) => Vec3[] {
+  const got = new Map<Edge, Vec3[]>();
+  return (e) => {
+    let two = got.get(e);
+    if (!two) got.set(e, (two = [e.startPoint.toTuple() as Vec3, e.endPoint.toTuple() as Vec3]));
+    return two;
+  };
+}
+
+/**
+ * How far apart two edges' boxes are (0 where they overlap). Each box holds its whole edge, so no point of one edge
+ * is nearer the other than this: a pair of edges whose boxes are already farther apart than what is looked for is
+ * passed over without measuring point after point along them. (Both rims of a 16-sided tray rounded at once, 64
+ * edges: the checks before the round measured thousands of pairs of them point by point, nearly all far apart - the
+ * whole step took 2.2 s, now 0.7 s.)
+ */
+function edgesApartBy(a: Edge, b: Edge): number {
+  const [p, q] = [looseBox(a as unknown as Shape3D), looseBox(b as unknown as Shape3D)];
+  let s = 0;
+  for (let k = 0; k < 3; k++) {
+    const d = Math.max(0, p[0][k] - q[1][k], q[0][k] - p[1][k]);
+    s += d * d;
+  }
+  return Math.sqrt(s);
 }
 
 /**
@@ -9338,7 +9413,7 @@ function roundsCollide(body: Shape3D, edges: Edge[], r: number, bevel: boolean):
       const turn = Math.acos(Math.max(-1, Math.min(1, dot(n1, n2))));
       return r * Math.tan(Math.min(turn, Math.PI * 0.9) / 2);
     };
-    const ends = (e: Edge) => [P(e.startPoint), P(e.endPoint)];
+    const ends = edgeEnds();
     const meet = (a: Edge, b: Edge) => ends(a).some((p) => ends(b).some((q) => dist(p, q) < 1e-6 * Math.max(1, a.length)));
     const take = new Map<Edge, number>();
     const of = (e: Edge) => take.get(e) ?? (take.set(e, takes(e)), take.get(e)!);
@@ -9352,6 +9427,8 @@ function roundsCollide(body: Shape3D, edges: Edge[], r: number, bevel: boolean):
           if (meet(a, b)) continue;
           const need = of(a) + of(b);
           if (!(need > 0)) continue;
+          // (Their boxes that far apart: no point of one is nearer the other than that - see edgesApartBy.)
+          if (edgesApartBy(a, b) >= need * (1 - 1e-4)) continue;
           let close = 0;
           const N = 9;
           for (let k = 0; k < N; k++) if (pointToEdge(P(a.pointAt((k + 0.5) / N)), b) < need * (1 - 1e-4)) close++;
@@ -9369,9 +9446,9 @@ function roundsCollide(body: Shape3D, edges: Edge[], r: number, bevel: boolean):
  * them take exactly all of it: 2 on the rim of a wall 2 thick, 4 on both edges of a block 8 wide. The kernel, asked
  * for exactly that, at best refuses and at worst breaks down altogether (a tray's rim rounded its wall's thickness:
  * two of its four sides were refused, the other two brought the engine down). A hair less is the same shape to a
- * millionth of a millimetre, and is what is asked for instead.
+ * millionth of a millimetre, and is what is asked for instead. (`near`: how close to exactly, as a part of the width.)
  */
-function takesWholeFace(body: Shape3D, edges: Edge[], r: number, bevel: boolean): boolean {
+function takesWholeFace(body: Shape3D, edges: Edge[], r: number, bevel: boolean, near = 1e-5): boolean {
   if (edges.length > 64) return false;
   try {
     const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
@@ -9384,7 +9461,7 @@ function takesWholeFace(body: Shape3D, edges: Edge[], r: number, bevel: boolean)
       const turn = Math.acos(Math.max(-1, Math.min(1, dot(n1, n2))));
       return r * Math.tan(Math.min(turn, Math.PI * 0.9) / 2);
     };
-    const ends = (e: Edge) => [P(e.startPoint), P(e.endPoint)];
+    const ends = edgeEnds();
     const meet = (a: Edge, b: Edge) => ends(a).some((p) => ends(b).some((q) => dist(p, q) < 1e-6 * Math.max(1, a.length)));
     const table = besideTable(body);
     for (const [k, fc] of table.faces.entries()) {
@@ -9397,9 +9474,10 @@ function takesWholeFace(body: Shape3D, edges: Edge[], r: number, bevel: boolean)
         for (const b of all) {
           if (b.isSame(a) || meet(a, b)) continue;
           const need = mine + (edges.some((x) => x.isSame(b)) ? takes(b) : 0);
+          if (edgesApartBy(a, b) > need + near * Math.max(1, need)) continue;
           let exact = 0;
           const N = 5;
-          for (let k = 0; k < N; k++) if (Math.abs(pointToEdge(P(a.pointAt((k + 0.5) / N)), b) - need) < 1e-5 * Math.max(1, need)) exact++;
+          for (let k = 0; k < N; k++) if (Math.abs(pointToEdge(P(a.pointAt((k + 0.5) / N)), b) - need) < near * Math.max(1, need)) exact++;
           if (exact > N / 2) return true;
         }
       }
@@ -9416,7 +9494,7 @@ function flatNext(body: Shape3D, face: Face, but: Edge, not: Face): Face[] {
   try {
     for (const c of face.edges) {
       if (c.isSame(but)) continue;
-      const g = body.faces.find((x) => !x.isSame(face) && x.edges.some((y) => y.isSame(c)));
+      const g = facesBeside(body, c).find((x) => !x.isSame(face));
       if (!g || g.isSame(not) || g.geomType !== "PLANE" || out.some((x) => x.isSame(g))) continue;
       if (edgeTurn(body, c) === 0) out.push(g);
     }
@@ -9481,7 +9559,7 @@ function cornerCut(
       let w = norm(cross(n, norm(sub(b, a))));
       const probe = Math.max(1e-4, dist(a, b) * 1e-3);
       const q = makeVertex(add(mid, scale(w, probe)));
-      if (measureDistanceBetween(face, q) < probe * 0.5) w = scale(w, -1);
+      if (distanceBetween(face, q) < probe * 0.5) w = scale(w, -1);
       q.delete();
       const far = 4 * g.d + g.ext;
       const quad = makePolygon([a, b, add(b, scale(w, far)), add(a, scale(w, far))].map((p) => sub(p, scale(carry, 1.5 * g.d))));
@@ -9503,7 +9581,7 @@ function cornerCut(
     if (goesOn[k]) return spare(there);
     for (const lump of subShapes(there, "SOLID")) {
       const piece = cast(lump) as Shape3D;
-      if (measureDistanceBetween(piece, section) > size * 1e-6) spare(piece);
+      if (distanceBetween(piece, section) > size * 1e-6) spare(piece);
     }
   });
   return cutter;
