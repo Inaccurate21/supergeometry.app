@@ -50,13 +50,12 @@ for (const r of [48, 120]) {
   check(`every edge rounded ${r}: a smooth patch at each corner of the groove`, patches === 4, { patches, faces: s.faces.length });
   check(`every edge rounded ${r}: no flat steps at the groove's corners`, small === 0 && !notes.some((n) => /exactly by the app/.test(n)), { small, faces: s.faces.length, notes });
 }
-// The same edges with a Smooth round: the groove's fills are joined to each other where the groove turns a corner,
-// then to the body; the outside edges are cut after. It came back as "the shapes only just overlap".
+// The same edges with a Smooth round: refused, saying why, and the body left as it was. (Built, its groove's
+// corners came out as blocks and crumbs.)
 {
   const res = await after([...base, { id: "F", name: "F", type: "fillet", edges, radius: 24, g2: true } as unknown as Feature], "a");
   const s = bodies().get("a")!;
-  check("every edge rounded 24, Smooth: a sound body in one piece", !res.errors.length && health(s).healthy && health(s).solids === 1, res.errors.length ? res.errors : health(s));
-  const v = [volume(joined.body!), volume(s)];
-  check("every edge rounded 24, Smooth: it takes a little, and no more", v[1] < v[0] && v[1] > v[0] * 0.995, v);
+  check("every edge rounded 24, Smooth: refused, saying the groove turns a corner", res.errors.some((e) => /groove that turns a corner/.test(String(e))), res.errors);
+  check("every edge rounded 24, Smooth: the body is left whole", health(s).healthy && Math.abs(volume(s) - volume(joined.body!)) < 1e-6 * volume(s), health(s));
 }
 done();

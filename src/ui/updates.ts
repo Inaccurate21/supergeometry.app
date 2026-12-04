@@ -20,7 +20,7 @@ export const UPDATES: Update[] = [
     date: "2026-12-05",
     fixed: [
       "Rounds on a faceted body (flat faces only, corners where four, five or six edges meet, some folds going inwards) with every edge picked: the whole body is rounded as a ball rolling over it leaves it, every corner whole. The rounds ran past each other at the corners as fins, or the step was refused.",
-      "Smooth rounds on joined bodies with every edge picked are built: the fills in the groove between the bodies are joined where the groove turns a corner. The step was refused, or never finished. A Smooth round on very many edges takes its time (176 edges: under a minute) and is no longer stopped as one with no end.",
+      "A Smooth round on very many edges (over a hundred) takes its time and is no longer stopped as one with no end. A Smooth round of a groove that turns a corner (two joined bodies with every edge picked) is refused at once with a message that says so, and what to do instead: it was refused with an unclear one, or never finished.",
       "Rounds on two joined bodies with every edge picked: each corner of the groove where they meet is closed with one smooth patch, where the groove's round runs into the outer ones. They came out as small flat steps with a spike. A big round on such a body also builds in seconds, not minutes.",
     ],
   },

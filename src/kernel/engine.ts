@@ -9412,6 +9412,14 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean): 
   // The straight inside edges picked, with their ends: where two of them meet end to end (a groove turning a
   // corner), their fills are mitred into each other there - see below.
   const inside = edges.filter((e) => e.geomType === "LINE" && edgeTurn(body, e) === -1).map((e) => ({ e, ends: [P(e.startPoint), P(e.endPoint)] as [Vec3, Vec3] }));
+  // A Smooth round of a groove that turns a corner (two joined bodies, every edge picked): refused, saying so. Its
+  // fills joined at the corner stood out past the faces there, and the outer rounds cut that into blocks and
+  // crumbs; kept to the faces, they meet along a line only, which the kernel will not join.
+  if (smooth) {
+    const tolV = Math.max(1e-7, sizeOf(body) * 1e-9);
+    if (inside.some((a, i) => inside.some((b, j) => j > i && a.ends.some((p) => b.ends.some((q) => dist(p, q) < tolV)))))
+      throw new Error("Smooth can't round a groove that turns a corner yet - set Blend to Round, or leave the groove's edges out");
+  }
   for (const e of edges) {
     stillAtIt();
     const two = facesBeside(body, e);
