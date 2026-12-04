@@ -54,7 +54,8 @@ type Live =
 
 import { OPEN_EDGE } from "../view/viewport";
 const SEL = 0xffa31a;
-const HOVER = 0xffd27a;
+// (Light blue: what is under the pointer has to be told from what is picked, which is orange.)
+const HOVER = 0x45d4ff;
 /** Freeform Face's cage presets: this many cells across the face's longer way. */
 export const FACE_GRIDS = [3, 5, 7, 9];
 
@@ -299,7 +300,7 @@ export class FreeformTool implements Tool {
   private marks: LineSegments2;
   private markDots = new Points(new BufferGeometry(), dotMaterial({ color: SEL, size: isCoarse ? 20 : 15 }));
   private hoverMarks: LineSegments2;
-  private hoverDots = new Points(new BufferGeometry(), dotMaterial({ color: HOVER, size: isCoarse ? 18 : 14 }));
+  private hoverDots = new Points(new BufferGeometry(), dotMaterial({ color: HOVER, size: isCoarse ? 22 : 17 }));
   /** Counts each change of the shape; what the soft dots were last worked out for. */
   private shapeVersion = 0;
   private softShown = "";
@@ -320,7 +321,7 @@ export class FreeformTool implements Tool {
   private symPlane = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: 0xb36bff, transparent: true, opacity: 0.1, depthTest: false, side: DoubleSide, depthWrite: false }));
   private markFill = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: SEL, transparent: true, opacity: 0.35, depthTest: false, side: DoubleSide }));
   /** The face under the pointer, filled as a picked one is but paler: it is what a tap there picks. */
-  private hoverFill = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: HOVER, transparent: true, opacity: 0.22, depthTest: false, side: DoubleSide }));
+  private hoverFill = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: HOVER, transparent: true, opacity: 0.4, depthTest: false, side: DoubleSide }));
 
   constructor(
     private app: AppContext,
@@ -365,7 +366,7 @@ export class FreeformTool implements Tool {
     }
     this.typing = new DragTyping(app);
     this.marks = new LineSegments2(new LineSegmentsGeometry(), app.view.lineMaterial(SEL, 4, false));
-    this.hoverMarks = new LineSegments2(new LineSegmentsGeometry(), app.view.lineMaterial(HOVER, 2.5, false));
+    this.hoverMarks = new LineSegments2(new LineSegmentsGeometry(), app.view.lineMaterial(HOVER, 4.5, false));
     this.faceEdges = new LineSegments2(new LineSegmentsGeometry(), app.view.lineMaterial(0x2f3b52, 1.6, true));
     this.creaseLines = new LineSegments2(new LineSegmentsGeometry(), app.view.lineMaterial(0xff8a3d, 3.2, true));
     this.openLines = new LineSegments2(new LineSegmentsGeometry(), app.view.lineMaterial(OPEN_EDGE, 3, true));
