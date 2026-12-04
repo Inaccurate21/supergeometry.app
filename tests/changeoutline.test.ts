@@ -75,4 +75,17 @@ check("a block's volume from its triangles", near(meshVolume(b0), 12000, 1e-3), 
   const half = bodyChange(b0, await mesh(block("E", 20, 15, 5)));
   check("a block made half the size: its new lines removed, its old ones kept apart", !!half && !half.added.length && total(half.removed) > 0 && total(half.old.removed) + total(half.old.added) > 0, half && { removed: total(half.removed), old: total(half.old.removed) + total(half.old.added) });
 }
+// A thread's outline, some two thousand lines on a body of thousands of triangles: found without holding the page
+// still (it took seconds, each time the thread's preview came, and the view could not be turned meanwhile).
+{
+  const rs = sketch("rs", XY(0), [circle("rc", 0, 0, 5)]);
+  const rod = [rs, extrude("R", rs, 20)];
+  const plain = await mesh(rod);
+  const wall = plain.faces.find((f) => f.type === "CYLINDRE")!;
+  const threaded = await mesh([...rod, { id: "T", name: "Thread", type: "thread", face: { body: "R", center: wall.center, normal: wall.normal, area: wall.area }, pitch: 1.5 } as Feature]);
+  const t0 = performance.now();
+  const cut = bodyChange(plain, threaded);
+  const ms = performance.now() - t0;
+  check("a thread's outline: its lines found, in well under half a second", !!cut && total(cut.removed) > 2 * Math.PI * 5 * 10 && ms < 500, `${ms.toFixed(0)} ms, ${cut ? total(cut.removed).toFixed(0) : "-"} mm of lines`);
+}
 done();

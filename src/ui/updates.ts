@@ -26,6 +26,7 @@ export const UPDATES: Update[] = [
       "When a step can't be made, its message says what to try, such as a smaller size or a thinner wall, and a round or bevel that can't be made is turned down sooner.",
     ],
     fixed: [
+      "The screen no longer stands still when a tool's preview arrives. With Thread open (and other tools on a detailed body), the view could not be turned for seconds while the coloured outline of the change was worked out, longer on a phone: that now takes a small fraction of a second.",
       "A threaded bolt moved, copied, mirrored or patterned cuts a clean threaded hole with a clearance in a few seconds (it could freeze or crash the app). A mirrored bolt gets a left-hand thread, and a bolt that was scaled or split is turned down at once, saying why.",
       "A freeform body with a round on it can be moved, turned, mirrored or patterned and then rounded or bevelled again (the copy could not even be shown), and a tap on one of its edges picks that edge.",
       "Rounding one curved edge along the top of a loft works: the round is carried on along the edges that run on smoothly from it, and a note says so.",
