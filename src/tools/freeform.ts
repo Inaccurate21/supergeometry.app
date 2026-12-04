@@ -1162,11 +1162,11 @@ export class FreeformTool implements Tool {
     if (loops.length === 1) acts.push({ id: "fill", label: "Fill hole", run: () => this.fillHoles(loops) });
     if (loops.length === 2) acts.push({ id: "bridge", label: "Bridge holes", run: () => this.fillHoles(loops) });
     const runs = everything ? [] : this.pickedRuns();
-    // Open edges picked on two pieces of the freeform (a shape or surface added beside another): Connect, a button
-    // of its own on the line - faces between the two, which makes them one piece. (On one piece: in Edges.)
+    // Two rows of open edges picked: Connect, a button of its own on the line - faces between the two. On two pieces
+    // of the freeform (a shape or surface added beside another) it makes them one piece; on one surface it closes it
+    // into a loop (a bent strip's two ends: a band). (It was in Edges for one piece, where it was not found.)
     const piece = runs.length === 2 ? vertPieces(this.cage) : [];
-    const across = runs.length === 2 && piece[runs[0].verts[0]] !== piece[runs[1].verts[0]];
-    if (runs.length === 2 && !across && !runs.every((r) => r.closed)) acts.push({ id: "connect", label: "Connect edges", run: () => this.connectRuns(runs) });
+    const across = runs.length === 2 && (piece[runs[0].verts[0]] !== piece[runs[1].verts[0]] || !runs.every((r) => r.closed));
     // Round edge: the thickened wall's open edge - a rim edge picked. (An edge inside the shape: as on a shape with no hole.)
     if (rimPicked && this.thickness > 0)
       acts.push({

@@ -486,7 +486,9 @@ sketch. A sketch stays in view until every region of it is used.
   edges to it. Pieces that run into each other are made one solid; pieces
   apart stay one body in several pieces. With open edges picked on two of
   the pieces (the same number on each), **Connect** is a button on the line:
-  faces between them, which makes the two one piece. Points picked on an
+  faces between them, which makes the two one piece. The same button joins
+  two rows of open edges of one surface: the two ends of a strip bent round
+  become a closed band. Points picked on an
   open border → **Extend surface** adds a face beyond each border edge
   between them; with edges of an open border picked (one or several - a
   surface's outer edge, or the edge of a hole left by deleted faces)
@@ -502,7 +504,7 @@ sketch. A sketch stays in view until every region of it is used.
   passes through itself shows red and is refused. With edges picked the line
   has Move / Turn / Scale, **Edges** - one menu of what can be done to them
   (Sharp or Smooth edge, Sharp or Smooth loop, Add or Remove edge loop, Fill
-  hole, Bridge holes, Connect edges, Round edge) - **Fill to a plane…** (an
+  hole, Bridge holes, Round edge) - **Fill to a plane…** (an
   edge of a hole's rim) and **Select**. A box dragged from empty space picks
   points, edges and faces under it (to the right: what is wholly inside; to
   the left: all it touches). **Select**, at the end of the line, then keeps
