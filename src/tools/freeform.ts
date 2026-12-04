@@ -1045,6 +1045,9 @@ export class FreeformTool implements Tool {
             this.thickRound = on;
             this.note(on ? "Round edge" : "Square edge", false);
             this.drawThick();
+            // (The line made again: its switch is told how it stands once, as the line is made - tapped a second
+            // time it said "on" again, and the edge stayed round until the edit was closed and opened.)
+            this.panel();
           },
         } as PanelItem],
       );
