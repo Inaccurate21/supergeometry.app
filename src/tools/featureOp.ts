@@ -9,7 +9,7 @@ import type { PickHit, PickOptions } from "../view/viewport";
 import { hitToSel, sourcesOf, viewMenu, type AppContext, type Sel, type Tool } from "./tool";
 import { DragTyping } from "./dragTyping";
 import { Ghost } from "./ghost";
-import { ADDED, BEFORE, REMOVED, bodyChange } from "./changeOutline";
+import { ADDED, BEFORE, REMOVED, bodyChange, coversAll } from "./changeOutline";
 import type { BodyMesh } from "../kernel/protocol";
 import { hoverReach, screenClass } from "../device";
 import { smallerSize } from "../geom";
@@ -140,7 +140,7 @@ export abstract class FeatureOp<F extends Feature> implements Tool {
       const was = this.before.get(m.id);
       if (was && was.key === m.key) continue;
       const c = bodyChange(was, m);
-      if (!c) continue;
+      if (!c || (!apart && coversAll(c, m))) continue;
       added.push(...c.added, ...(apart ? [] : c.old.added));
       removed.push(...c.removed, ...(apart ? [] : c.old.removed));
       if (apart) before.push(...c.old.added, ...c.old.removed);

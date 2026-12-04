@@ -356,5 +356,18 @@ export function bodyChange(was: BodyMesh | undefined, now: BodyMesh): { added: n
   return added.length || removed.length || oldAdded.length || oldRemoved.length ? { added, removed, old: { added: oldAdded, removed: oldRemoved } } : null;
 }
 
+/**
+ * An outline that runs along about all of the body's own lines (a body that is new, moved, copied, or joined to one
+ * as big): it marks no place on it, and only hides the shape under its dashes - a tool leaves it undrawn.
+ */
+export function coversAll(c: { added: number[]; removed: number[]; old: { added: number[]; removed: number[] } }, now: BodyMesh): boolean {
+  const long = (s: ArrayLike<number>) => {
+    let L = 0;
+    for (let k = 0; k + 5 < s.length; k += 6) L += Math.hypot(s[k + 3] - s[k], s[k + 4] - s[k + 1], s[k + 5] - s[k + 2]);
+    return L;
+  };
+  return long(c.added) + long(c.removed) + long(c.old.added) + long(c.old.removed) >= 0.8 * long(now.edgePositions);
+}
+
 /** The colour a tool draws the shape as it was in, where it tells it apart from what is added and taken away. */
 export const BEFORE = 0xf2f4f8;

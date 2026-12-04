@@ -4,7 +4,7 @@
 import { regenerate } from "../src/kernel/engine";
 import type { Feature, FaceRef } from "../src/doc/types";
 import type { BodyMesh } from "../src/kernel/protocol";
-import { bodyChange, meshVolume } from "../src/tools/changeOutline";
+import { bodyChange, coversAll, meshVolume } from "../src/tools/changeOutline";
 import { block, check, circle, done, extrude, near, sketch, XY } from "./kit";
 
 const mesh = async (fs: Feature[]): Promise<BodyMesh> => ((await regenerate(fs)) as any).bodies[0];
@@ -65,7 +65,7 @@ check("a block's volume from its triangles", near(meshVolume(b0), 12000, 1e-3), 
   const c = bodyChange(undefined, b0);
   check("a body made by the step: added, every edge of it", !!c && !c.removed.length && near(total(c.added), 4 * (40 + 30 + 10), 1e-3), c && total(c.added));
   check("a body as it was: nothing", bodyChange(b0, b0) === null);
-  const moved = await mesh(block("E", 40, 30, 10, [100, 0, 0]));
+  const moved = await mesh(block("M", 40, 30, 10, [100, 0, 0]));
   check("a body moved whole: nothing", bodyChange(b0, moved) === null);
   // A boss on its top: its foot lies on the block's skin, and is added all the same (the boss's wall is beside it).
   const bs = sketch("bs", XY(10), [circle("c", 20, 15, 6)]);
@@ -87,5 +87,13 @@ check("a block's volume from its triangles", near(meshVolume(b0), 12000, 1e-3), 
   const cut = bodyChange(plain, threaded);
   const ms = performance.now() - t0;
   check("a thread's outline: its lines found, in well under half a second", !!cut && total(cut.removed) > 2 * Math.PI * 5 * 10 && ms < 500, `${ms.toFixed(0)} ms, ${cut ? total(cut.removed).toFixed(0) : "-"} mm of lines`);
+}
+// An outline along about all of the body's lines marks nothing: a new body's. A hole's is drawn.
+{
+  const fresh = bodyChange(undefined, b0)!;
+  check("a new body: its outline is all of its lines, left undrawn", coversAll(fresh, b0));
+  const h = sketch("h2", XY(10), [circle("c2", 20, 15, 5)]);
+  const holed = await mesh([...base, h, extrude("H2", h, -10, "cut", { target: "E" })]);
+  check("a hole through it: its outline is drawn", !coversAll(bodyChange(b0, holed)!, holed));
 }
 done();
