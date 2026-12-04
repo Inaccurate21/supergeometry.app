@@ -5,7 +5,8 @@
 // before they were deleted, when the kernel's build left them whole on delete.
 // The kernel now frees what is deleted itself.)
 
-import { _1DShape, _3DShape, BoundingBox, Curve, Face, getOC, Solid, Vector } from "replicad";
+import { _1DShape, _3DShape, BoundingBox, Curve, Face, getOC, Solid, Transformation, Vector } from "replicad";
+import { mendFlatFaces } from "./health";
 import { boxByFaces } from "./ocFree";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -49,15 +50,40 @@ function useBoxes(): void {
 
 export function useReleases(): void {
   useBoxes();
-  // (Each of these only frees sooner what would otherwise stay: one that cannot be put in place, on some other
-  // kernel build, leaves the engine working as it did without it.)
-  for (const use of [listsKeepNothing, forgottenShapesFreed, pointsKeepNothing]) {
+  // (Each of these frees sooner what would otherwise stay, or mends what the kernel's copier leaves out: one that
+  // cannot be put in place, on some other kernel build, leaves the engine working as it did without it.)
+  for (const use of [listsKeepNothing, forgottenShapesFreed, pointsKeepNothing, copiesMended]) {
     try {
       use();
     } catch {
       // left as the kernel has it
     }
   }
+}
+
+/**
+ * replicad's moves, turns, mirrors and scales - every Move, Mirror, Scale and pattern step, and many tools - copy the
+ * shape through the kernel's copier: each result mended where the copier left a round's point-like edge with no curve
+ * at all (see mendFlatFaces). A freeform mouse moved after its rim was rounded could not be shown, and measuring it
+ * broke the engine down.
+ */
+let mendsDone = false;
+function copiesMended(): void {
+  if (mendsDone) return;
+  const T = Transformation.prototype as any;
+  const plain = own(T, "transform");
+  if (typeof plain !== "function") return;
+  mendsDone = true;
+  T.transform = function (this: unknown, shape: unknown) {
+    const made = plain.call(this, shape);
+    try {
+      mendFlatFaces(made);
+    } catch (err) {
+      // (Left as the copier made it; the engine itself breaking down is not.)
+      if (typeof WebAssembly !== "undefined" && err instanceof WebAssembly.RuntimeError) throw err;
+    }
+    return made;
+  };
 }
 
 /** A function a class or object has as its own plain value (never through a getter: some throw when read). */

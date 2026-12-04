@@ -3,15 +3,12 @@
 import {
   addHolesInFace,
   assembleWire,
-  cast,
+  Edge,
   getOC,
   makeBSplineApproximation,
   makeCircle,
   makeEllipse,
   makeFace,
-  makeLine,
-  makeThreePointArc,
-  type Edge,
   type Face,
   type Wire,
 } from "replicad";
@@ -169,7 +166,7 @@ export function entitiesWire(entities: SketchEntity[], ids: string[], plane: Pla
       }
       // (A spline of two points: a straight line through space - it fell through to the flat curve, heights lost.)
       if (pts.length === 2 && run > 1e-9) {
-        edges.push(makeLine(pts[0], pts[1]));
+        edges.push(lineEdge(pts[0], pts[1]));
         continue;
       }
     }
@@ -180,9 +177,9 @@ export function entitiesWire(entities: SketchEntity[], ids: string[], plane: Pla
       if (!(run > 1e-7)) throw new Error("A path curve has no length (its points are all in one place) - move one of its points");
     }
     for (const p of entityPrims(e)) {
-      if (p.t === "line") edges.push(makeLine(toWorld(plane, p.a), toWorld(plane, p.b)));
+      if (p.t === "line") edges.push(lineEdge(toWorld(plane, p.a), toWorld(plane, p.b)));
       else if (p.t === "circle" && isClosedPrim(p)) edges.push(makeCircle(p.r, toWorld(plane, p.c), plane.normal));
-      else if (p.t === "circle") edges.push(makeThreePointArc(w(plane, evalPrim(p, 0)), w(plane, evalPrim(p, 0.5)), w(plane, evalPrim(p, 1))));
+      else if (p.t === "circle") edges.push(arcEdge(w(plane, evalPrim(p, 0)), w(plane, evalPrim(p, 0.5)), w(plane, evalPrim(p, 1))));
       else edges.push(exactSpline(p, 0, 1, plane) ?? bspline(Array.from({ length: 65 }, (_, i) => evalPrim(p, i / 64)), plane));
     }
   }
@@ -248,7 +245,7 @@ function loopWire(arr: Arrangement, loop: Loop, plane: PlaneDef): Wire {
       run.length === 1
         ? pieceEdge(arr, arr.pieces[run[0].piece], plane)
         : arr.prims[arr.pieces[run[0].piece].prim].t === "line"
-          ? makeLine(w(plane, ends(arr, run[0])[0]), w(plane, ends(arr, run[run.length - 1])[1]))
+          ? lineEdge(w(plane, ends(arr, run[0])[0]), w(plane, ends(arr, run[run.length - 1])[1]))
           : circleOf(arr, run[0])
             ? arcThrough(arr, run, plane)
             : splineThrough(arr, run, plane),
@@ -351,7 +348,7 @@ function arcThrough(arr: Arrangement, run: LoopRef[], plane: PlaneDef): Edge {
   // Onto the circle (the polyline's chord sags inside it).
   const d = Math.hypot(q[0] - c.c[0], q[1] - c.c[1]) || 1;
   const m: Vec2 = [c.c[0] + ((q[0] - c.c[0]) * c.r) / d, c.c[1] + ((q[1] - c.c[1]) * c.r) / d];
-  return makeThreePointArc(w(plane, a), w(plane, m), w(plane, b));
+  return arcEdge(w(plane, a), w(plane, m), w(plane, b));
 }
 
 function pieceEdge(arr: Arrangement, pc: Piece, plane: PlaneDef): Edge {
@@ -360,10 +357,10 @@ function pieceEdge(arr: Arrangement, pc: Piece, plane: PlaneDef): Edge {
   const b = pc.poly[pc.poly.length - 1];
   switch (p.t) {
     case "line":
-      return makeLine(w(plane, a), w(plane, b));
+      return lineEdge(w(plane, a), w(plane, b));
     case "circle":
       // Through the (shared) end nodes, so neighbouring pieces meet exactly.
-      return makeThreePointArc(w(plane, a), w(plane, evalPrim(p, (pc.t0 + pc.t1) / 2)), w(plane, b));
+      return arcEdge(w(plane, a), w(plane, evalPrim(p, (pc.t0 + pc.t1) / 2)), w(plane, b));
     default:
       return exactSpline(p, pc.t0, pc.t1, plane, a, b) ?? bspline(pc.poly, plane);
   }
@@ -459,9 +456,12 @@ function exactSpline(p: Prim, t0: number, t1: number, plane: PlaneDef, a?: Vec2,
       }
     }
     const mk = new oc.BRepBuilderAPI_MakeEdge(curve);
-    const edge = cast(mk.Edge()) as Edge;
-    mk.delete();
-    return edge;
+    try {
+      return new Edge(mk.Edge());
+    } finally {
+      mk.delete();
+      curve.delete();
+    }
   } catch {
     return null;
   } finally {
@@ -487,8 +487,52 @@ function bspline(pts: Vec2[], plane: PlaneDef): Edge {
   // Thin out dense samples; the approximation is smooth anyway.
   const step = Math.max(1, Math.floor(pts.length / 48));
   const kept = pts.filter((_, i) => i % step === 0 || i === pts.length - 1);
-  if (kept.length < 3) return makeLine(w(plane, kept[0]), w(plane, kept[kept.length - 1]));
+  if (kept.length < 3) return lineEdge(w(plane, kept[0]), w(plane, kept[kept.length - 1]));
   return makeBSplineApproximation(kept.map((q) => w(plane, q)), { tolerance: 1e-4, degMax: 5, degMin: 2 });
 }
 
 const w = (plane: PlaneDef, q: Vec2) => toWorld(plane, q);
+
+/**
+ * A straight edge from a to b. (replicad's own kept the kernel's edge maker and both points for as long as the
+ * engine ran: a sketch of a gear's teeth left hundreds of them behind at every rebuild. Here they go once the
+ * edge is made; the edge is the same.)
+ */
+function lineEdge(a: Vec3, b: Vec3): Edge {
+  const oc = getOC();
+  const p = new oc.gp_Pnt(a[0], a[1], a[2]);
+  const q = new oc.gp_Pnt(b[0], b[1], b[2]);
+  const mk = new oc.BRepBuilderAPI_MakeEdge(p, q);
+  try {
+    return new Edge(mk.Edge());
+  } finally {
+    mk.delete();
+    p.delete();
+    q.delete();
+  }
+}
+
+/** An arc from a through m to b, what it was made with deleted once it is made (as for lineEdge). */
+function arcEdge(a: Vec3, m: Vec3, b: Vec3): Edge {
+  const oc = getOC();
+  const p = new oc.gp_Pnt(a[0], a[1], a[2]);
+  const q = new oc.gp_Pnt(m[0], m[1], m[2]);
+  const r = new oc.gp_Pnt(b[0], b[1], b[2]);
+  const arc = new oc.GC_MakeArcOfCircle(p, q, r);
+  let curve: { delete(): void } | null = null;
+  let mk: { delete(): void } | null = null;
+  try {
+    const c = arc.Value();
+    curve = c;
+    const made = new oc.BRepBuilderAPI_MakeEdge(c);
+    mk = made;
+    return new Edge(made.Edge());
+  } finally {
+    mk?.delete();
+    curve?.delete();
+    arc.delete();
+    p.delete();
+    q.delete();
+    r.delete();
+  }
+}

@@ -10,6 +10,7 @@
 import { cast, getOC, measureArea, type Shape3D } from "replicad";
 import type { Vec3 } from "../doc/types";
 import { healthOf, isHealthy, repairShape } from "./repair";
+import { hasCurveOn } from "./health";
 import { cubicKnots, interpolateGrid } from "../freeform/bspline";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -215,6 +216,8 @@ export function stretchShape(shape: Shape3D, center: Vec3, k: Vec3): Shape3D {
             for (; ex.More(); ex.Next()) {
               const e = oc.TopoDS.Edge(ex.Current());
               if (oc.BRep_Tool.Degenerated(e)) continue;
+              // (No curve on the face: read anyway, the kernel reads nothing as a curve and breaks down.)
+              if (!hasCurveOn(e, face)) throw new Error("outline edge");
               // Its outline on this face, in (u, v) (each side of a seam its own).
               const pc = keep(new oc.BRepAdaptor_Curve2d(e, face));
               const mk = keep(new oc.BRepBuilderAPI_MakeEdge(pc.Curve(), surf, pc.FirstParameter(), pc.LastParameter()));

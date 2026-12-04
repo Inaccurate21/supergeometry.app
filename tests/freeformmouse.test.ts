@@ -14,11 +14,16 @@
 // - exact steps exactly: the battery hole takes 18 x 40 x 3 out of the plate;
 // - an edit of the cage (the top point up 6) rebuilds every step after it, sound; taken back, the model is to the
 //   digit what it was, and none of it is built again (the engine keeps the version);
-// - built twice from nothing, the same volumes.
+// - built twice from nothing, the same volumes;
+// - moved, copied and turned, mirrored or patterned after the rim round, then the hole's mouth chamfered: shown,
+//   sound, and the same volume as the mouse chamfered where it was (the kernel's slow measure); the rim round shown
+//   first, as in the app, and each line the moved body is drawn with passing through the middle of the edge a tap
+//   on it picks (the line's own edge, not the next one); the same for a linked copy the rim round is carried to.
 import { after, bodies, check, circle, done, extrude, health, near, rect, sketch, XY } from "./kit";
 import { getOC, makeBox, measureArea, type Shape3D } from "replicad";
 import { measureVolume } from "../src/kernel/ocFree";
 import { rebuildStats, regenerate, resetKernel } from "../src/kernel/engine";
+import { meshFaceAreas } from "../src/kernel/nearFaces";
 import { boxCage, cageEdges, extrudeFaces, type Cage } from "../src/freeform/cage";
 import type { EdgeRef, FaceRef, Feature, Vec3 } from "../src/doc/types";
 
@@ -140,11 +145,20 @@ const rimEdge = edgesOf(a.r, "M", (e) => near(e.mid[2], 0, 1e-3) && near(e.mid[1
 fs.push({ id: "Fp", name: "Fp", type: "fillet", edges: rimEdge, radius: 1 } as Feature);
 a = await step("Fp", "the rim rounded 1 where the body meets the plate (one edge picked, the smooth rim follows)");
 check("  a little added along the rim", rimEdge.length === 1 && V.Fp > V.Fn && V.Fp - V.Fn < 150, { added: V.Fp - V.Fn });
+{
+  // The triangles a Shell's wall checks cut it into (from a copy of it): each face's the face's own area. The plate's
+  // top, where the round runs out to a point, came out as the plate's whole outline, over the body's footprint too.
+  const tri = meshFaceAreas(a.body, 0.1);
+  const real = a.body.faces.map((f) => measureArea(f));
+  const off = tri ? real.map((r, i) => ({ i, real: r, tri: tri[i], off: Math.abs(tri[i] - r) / Math.max(r, 1) })).sort((x, y) => y.off - x.off)[0] : null;
+  check("  the rim-rounded body cut into triangles for a Shell's checks: every face its own area (within 10 %: triangles cut a curved face a little short)", !!tri && tri.length === real.length && !!off && off.off < 0.1, off);
+}
 const mouth = edgesOf(a.r, "M", (e) => e.type === "LINE" && near(e.mid[2], -3, 1e-3) && (near(Math.abs(e.mid[0]), 9, 1e-3) || near(e.mid[1], -30, 1e-3) || near(e.mid[1], 10, 1e-3)));
 fs.push({ id: "Ch", name: "Ch", type: "chamfer", edges: mouth, radius: 0.8 } as Feature);
 a = await step("Ch", "the battery hole's mouth chamfered 0.8");
 // (A wedge 0.8 x 0.8 / 2 round the hole's 116 of outline, the corners a little more.)
 check("  about the wedge round the hole taken off (37 to 39)", mouth.length === 4 && V.Fp - V.Ch > 37 && V.Fp - V.Ch < 39, { taken: V.Fp - V.Ch });
+const slowCh = slowVolume(a.body);
 
 // ------------------------------------------------------------------ an edit, and back
 const copy = (x: Feature[]) => JSON.parse(JSON.stringify(x)) as Feature[];
@@ -170,4 +184,68 @@ resetKernel();
 const again = await built(fs);
 check("built again from nothing: the same volume to a billionth", !again.errors.length && rel(again.v, was.v) < 1e-9 && again.ran === fs.length, { ...again, was: was.v });
 console.log(`  (the whole build from nothing: ${again.ms} ms)`);
+
+// ------------------------------------------------------------------ moved, turned, mirrored, then bevelled
+// (Every move copies the body with the kernel's copier, which left the rim round's point-like end on the floor
+// with no outline there: the mouse could not even be shown once moved, and measuring it broke the engine down.)
+// (A moved body is drawn with its body's mesh, moved. A copy mended as it was made has an edge fewer than its
+// body: drawn with the body's lines, a tap on each line after that edge picked the next edge, and bevelled it.)
+/** Lines drawn that don't pass through the middle of the edge a tap on them picks (lines drawn as nothing left out). */
+function strayLines(mesh: any): { lines: number; edges: number; stray: number } {
+  const P = mesh.edgePositions as Float32Array;
+  const at = (k: number) => [P[k * 3], P[k * 3 + 1], P[k * 3 + 2]];
+  let stray = 0;
+  for (const g of mesh.edgeGroups) {
+    const e = mesh.edges[g.edge];
+    if (!e) { stray++; continue; }
+    const pts = Array.from({ length: g.count }, (_, k) => at(g.start + k));
+    if (pts.every((q) => q.every((x, c) => x === pts[0][c]))) continue;
+    let best = Infinity;
+    for (let k = 0; k + 1 < pts.length; k++) {
+      const [A, B] = [pts[k], pts[k + 1]];
+      const d = [0, 1, 2].map((c) => B[c] - A[c]);
+      const L2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+      const t = L2 > 0 ? Math.max(0, Math.min(1, [0, 1, 2].reduce((s, c) => s + (e.mid[c] - A[c]) * d[c], 0) / L2)) : 0;
+      best = Math.min(best, Math.hypot(...[0, 1, 2].map((c) => e.mid[c] - (A[c] + d[c] * t))));
+    }
+    // (The mouse is drawn to 0.1: a line is that close to its curve.)
+    if (best > 0.15) stray++;
+  }
+  return { lines: mesh.edgeGroups.length, edges: mesh.edges.length, stray };
+}
+const fits = (x: { lines: number; edges: number; stray: number } | null) => !!x && x.lines === x.edges && x.stray === 0;
+const upToRim = fs.filter((f) => f.id !== "Ch");
+{
+  const shownHere = await after(copy(upToRim), "M");
+  const lines = strayLines(bi(shownHere.r, "M"));
+  check("the rim-rounded mouse shown (as before a move, in the app): each line drawn through its own edge", !shownHere.errors.length && fits(lines), lines);
+}
+const moves: [string, boolean, object][] = [
+  ["moved", false, { kind: "move", translate: [5, 3, 0] }],
+  ["copied and turned", true, { kind: "move", translate: [90, 0, 0], rotate: { origin: [0, 0, 0], axis: [0, 0, 1], angle: 30 } }],
+  ["mirrored", false, { kind: "mirror", plane: { origin: [0, 0, 0], xDir: [0, 1, 0], normal: [1, 0, 0] } }],
+  ["patterned", true, { kind: "linear", dir: [1, 0, 0], spacing: 80, count: 2 }],
+];
+for (const [what, copied, op] of moves) {
+  const id = copied ? "T:M:0" : "M";
+  const moved = [...copy(upToRim), { id: "T", name: "T", type: "transform", bodies: ["M"], copy: copied, op } as Feature];
+  const m = await after(moved, id);
+  const shown = !!bi(m.r, id);
+  const lines = shown ? strayLines(bi(m.r, id)) : null;
+  check(`the rim-rounded mouse ${what}: each line drawn through its own edge`, fits(lines), lines);
+  const mouthHere = shown ? edgesOf(m.r, id, (e) => e.type === "LINE" && near(e.mid[2], -3, 1e-3) && (near(e.length, 18, 1e-3) || near(e.length, 40, 1e-3))) : [];
+  const b = await after([...moved, { id: "Ch", name: "Ch", type: "chamfer", edges: mouthHere, radius: 0.8 } as Feature], id);
+  const h = b.body && health(b.body, id);
+  const v = b.body ? slowVolume(b.body) : NaN;
+  check(`the rim-rounded mouse ${what}, then its hole's mouth chamfered: shown, sound, and the same volume as unmoved`, shown && mouthHere.length === 4 && !m.errors.length && !b.errors.length && !!h && h.healthy && rel(v, slowCh) < 1e-5, { errors: [...m.errors, ...b.errors], mouth: mouthHere.length, healthy: h && h.healthy, volume: v, unmoved: slowCh });
+}
+{
+  // A linked copy made before the rim round: the round is carried to it, moved (through the same copier).
+  const upToNose = fs.filter((f) => f.id !== "Ch" && f.id !== "Fp");
+  const linked = [...copy(upToNose), { id: "T", name: "T", type: "transform", bodies: ["M"], copy: true, link: true, op: { kind: "move", translate: [90, 0, 0] } } as Feature, ...copy(fs.filter((f) => f.id === "Fp"))];
+  const l = await after(linked, "T:M:0");
+  const lines = bi(l.r, "T:M:0") ? strayLines(bi(l.r, "T:M:0")) : null;
+  const h = l.body && health(l.body, "T:M:0");
+  check("a linked copy the rim round is carried to: shown, sound, each line drawn through its own edge", !l.errors.length && !!h && h.healthy && fits(lines), { errors: l.errors, healthy: h && h.healthy, lines });
+}
 done();

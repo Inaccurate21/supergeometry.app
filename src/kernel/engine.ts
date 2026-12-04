@@ -75,6 +75,7 @@ import { keepVersions } from "./pastVersions";
 import { areaProperties, measureArea as trueArea, measureVolume, normalOnEdge, quickVolume, roughVolume, surfaceAt, volumeProperties } from "./ocFree";
 import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceMesh } from "./meshing";
 import { loftInLine } from "./loftAlign";
+import { hasCurveOn, hasPointEdgeIn, mendFlatFaces, plainCopies, shapesMended } from "./health";
 import { edgesAlong, seamsAway, smoothRun } from "./seam";
 import { railLoft } from "./loftRails";
 import { edgeOrigins, edgeSteps, faceAliases, faceMoves, faceOrigins, faceSteps, inheritTags, movedTags, oldEdgeSteps, sameSteps, seamEdges, setOrigins, tagBody, type OriginOf } from "./provenance";
@@ -3311,7 +3312,11 @@ function shapeThrough(s: Shape3D, m: Affine): Shape3D {
   t.SetValues(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11]);
   const mk = new oc.BRepBuilderAPI_Transform(s.wrapped, t, true, false);
   try {
-    return cast(mk.Shape()) as Shape3D;
+    // (Mended where the copier left a round's point-like edge with no curve: see mendFlatFaces. A body with no
+    // point-like edge at all has none in its copy: see plainCopies.)
+    const made = mk.Shape();
+    if (hasPointEdgeIn(s)) mendFlatFaces(made);
+    return castOwn(made) as Shape3D;
   } finally {
     mk.delete();
     t.delete();
@@ -3344,9 +3349,11 @@ function followLinks(step: string, before: Ctx, out: Ctx): void {
       // (Gone, or changed by this very step itself - a join of two of the group: left as the step left it.)
       if (!was || was !== rawGet(before.bodies, other)) continue;
       const rel = affineThen(back, ol.m);
+      const mended = shapesMended();
       const s = shapeThrough(now, rel);
       const det = affineDet(rel);
-      movedFrom.set(s, { from: new WeakRef(now), m: rel, flip: det < 0 });
+      // (Mended as it was copied - see mendFlatFaces: not its body's edges in its body's order, and meshed for itself.)
+      if (shapesMended() === mended) movedFrom.set(s, { from: new WeakRef(now), m: rel, flip: det < 0 });
       movedTags(now, s, step, rel);
       const v = volumes.get(now);
       if (v !== undefined) volumes.set(s, v * Math.abs(det));
@@ -5315,6 +5322,8 @@ function tightenEdges(s: Shape3D): Shape3D {
       const owners = faces.map((f, i) => [f, i] as const).filter(([f]) => f.edges.some((g) => g.wrapped.IsSame(e.wrapped)));
       // (A seam - one face on both sides - or an edge of three faces: left as it is.)
       if (owners.length !== 2) continue;
+      // (No curve on a face to build from: read anyway, the kernel reads nothing as a curve and breaks down.)
+      if (owners.some(([f]) => !hasCurveOn(e.wrapped, f.wrapped))) continue;
       const made = owners.map(([f]) => {
         const c2 = keep(new oc.BRepAdaptor_Curve2d(e.wrapped, f.wrapped));
         const mk = keep(new oc.BRepBuilderAPI_MakeEdge(c2.Curve(), oc.BRep_Tool.Surface(f.wrapped), c2.FirstParameter(), c2.LastParameter()));
@@ -6366,6 +6375,9 @@ function transform(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void {
   for (const id of f.bodies) {
     const body = need(ctx.bodies, id);
     const results: Shape3D[] = [];
+    const mended = shapesMended();
+    // (Each copy here is of this body, but for a stretch's or a freeform's: see plainCopies.)
+    const make = () => {
     switch (op.kind) {
       case "move": {
         let s = body.clone();
@@ -6407,6 +6419,9 @@ function transform(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void {
         break;
       }
     }
+    };
+    if (op.kind === "scaleXYZ") make();
+    else plainCopies(body, make);
     // Moved without changing shape: its mesh can be this body's, moved.
     const rigid = (k: number): Affine | null => {
       if (op.kind === "move" || op.kind === "mirror") return opAffine(op);
@@ -6419,10 +6434,13 @@ function transform(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void {
       }
       return null;
     };
+    // (Copies mended as they were made - see mendFlatFaces - are not this body's edges in its order: each is meshed
+    // for itself.)
+    const sameEdges = shapesMended() === mended;
     results.forEach((s, k) => {
       const m = rigid(k);
       if (!m) return;
-      movedFrom.set(s, { from: new WeakRef(body), m, flip: op.kind === "mirror" });
+      if (sameEdges) movedFrom.set(s, { from: new WeakRef(body), m, flip: op.kind === "mirror" });
       // (Its faces are still the steps' that made them: see movedTags.)
       movedTags(body, s, f.id, m);
     });
@@ -7620,7 +7638,10 @@ function resolveEdge(body: Shape3D, ref: EdgeRef, rounding = false): Edge {
  * Bodies that are another body moved, turned or mirrored (a Move step, a
  * pattern's copies): their mesh is that body's, moved the same way - meshed
  * again, a fan's rotated casing took 3 s, and a pattern meshed every copy.
- * (The faces and edges come in the same order: the shape is the same.)
+ * (The faces and edges come in the same order: the shape is the same. Not
+ * so for a copy mended as it was made - see mendFlatFaces: a step that moved
+ * one leaves it out of movedFrom, and a moved mesh that doesn't fit the
+ * shape's faces and edges is never used - see fitsShape.)
  */
 // (The body it was moved from held weakly: a chain of moves mustn't keep every earlier body alive.)
 const movedFrom = new WeakMap<Shape3D, { from: WeakRef<Shape3D>; m: Affine; flip: boolean }>();
@@ -7650,9 +7671,9 @@ function movedMesh(shape: Shape3D) {
   };
 }
 
-function meshLines(shape: Shape3D) {
-  const moved = movedMesh(shape);
-  if (moved) return moved;
+function meshLines(shape: Shape3D, fresh = false): { m: ReturnType<typeof meshFaces>; e: ReturnType<typeof meshEdgeLines>; moved?: true } {
+  const moved = fresh ? null : movedMesh(shape);
+  if (moved) return { ...moved, moved: true };
   // (About its size is enough for how fine to draw it: the exact box of a curved body takes up to a second.)
   const diag = sizeOf(shape);
   // (Never finer than 1/50 000 of its size: a 100 m arc at 0.1 mm is millions of triangles.)
@@ -7675,6 +7696,15 @@ function meshLines(shape: Shape3D) {
 }
 
 /**
+ * A mesh for a shape, as its faces and edges are: one moved from another body that has a line or a face more or
+ * fewer than the shape (each line would be picked as the next edge, or a face as the next face) is made again.
+ */
+function fitsShape(made: ReturnType<typeof meshLines>, shape: Shape3D, faces: number, edges: number): ReturnType<typeof meshLines> {
+  if (!made.moved || (made.m.faceGroups.length === faces && made.e.edgeGroups.length === edges)) return made;
+  return meshLines(shape, true);
+}
+
+/**
  * For a drawing: the mesh with only what the drawing reads (the faces' and
  * edges' kinds) - the view's own when it has it. The model drawn without its
  * threads is bodies the view never showed: its full mesh took seconds more.
@@ -7683,7 +7713,9 @@ const drawMeshes = new WeakMap<Shape3D, BodyMesh>();
 function drawingMesh(id: string, shape: Shape3D): BodyMesh {
   const have = meshCache.get(shape) ?? drawMeshes.get(shape);
   if (have) return { ...have, id, name: id };
-  const { m, e } = meshLines(shape);
+  const faceList = shape.faces;
+  const edgeList = shape.edges;
+  const { m, e } = fitsShape(meshLines(shape), shape, faceList.length, edgeList.length);
   const mesh: BodyMesh = {
     id,
     name: id,
@@ -7694,8 +7726,8 @@ function drawingMesh(id: string, shape: Shape3D): BodyMesh {
     faceGroups: m.faceGroups.map((g, i) => ({ start: g.start, count: g.count, face: i })),
     edgePositions: new Float32Array(e.lines),
     edgeGroups: e.edgeGroups.map((g, i) => ({ start: g.start, count: g.count, edge: i })),
-    faces: shape.faces.map((f) => ({ type: f.geomType }) as FaceInfo),
-    edges: shape.edges.map((x) => ({ type: x.geomType }) as EdgeInfo),
+    faces: faceList.map((f) => ({ type: f.geomType }) as FaceInfo),
+    edges: edgeList.map((x) => ({ type: x.geomType }) as EdgeInfo),
     openEdges: [],
   };
   drawMeshes.set(shape, mesh);
@@ -7705,7 +7737,9 @@ function drawingMesh(id: string, shape: Shape3D): BodyMesh {
 function meshBody(id: string, name: string, shape: Shape3D): BodyMesh {
   const cached = meshCache.get(shape);
   if (cached) return { ...cached, id, name };
-  const { m, e } = meshLines(shape);
+  const faceList = shape.faces;
+  const edgeList = shape.edges;
+  const { m, e } = fitsShape(meshLines(shape), shape, faceList.length, edgeList.length);
   // Group order matches shape.faces / shape.edges order (verified); ids are hashes.
   const mesh: BodyMesh = {
     id,
@@ -7717,8 +7751,8 @@ function meshBody(id: string, name: string, shape: Shape3D): BodyMesh {
     faceGroups: m.faceGroups.map((g, i) => ({ start: g.start, count: g.count, face: i })),
     edgePositions: new Float32Array(e.lines),
     edgeGroups: e.edgeGroups.map((g, i) => ({ start: g.start, count: g.count, edge: i })),
-    faces: shape.faces.map((f, i) => ({ ...faceInfoKept(f), step: faceSteps(shape)?.[i], curve: faceOrigins(shape)?.[i], ...(faceAliases(shape)?.[i] ? { was: faceAliases(shape)![i] } : {}) })),
-    edges: shape.edges.map((e, i) => ({ ...edgeInfo(e), steps: edgeSteps(shape)?.[i], curves: edgeOrigins(shape)?.[i], ...(oldEdgeSteps(shape) ? { was: oldEdgeSteps(shape)![i] } : {}), ...(seamEdges(shape)[i] ? { seam: true } : {}) })),
+    faces: faceList.map((f, i) => ({ ...faceInfoKept(f), step: faceSteps(shape)?.[i], curve: faceOrigins(shape)?.[i], ...(faceAliases(shape)?.[i] ? { was: faceAliases(shape)![i] } : {}) })),
+    edges: edgeList.map((e, i) => ({ ...edgeInfo(e), steps: edgeSteps(shape)?.[i], curves: edgeOrigins(shape)?.[i], ...(oldEdgeSteps(shape) ? { was: oldEdgeSteps(shape)![i] } : {}), ...(seamEdges(shape)[i] ? { seam: true } : {}) })),
 
     openEdges: openEdges(shape),
   };

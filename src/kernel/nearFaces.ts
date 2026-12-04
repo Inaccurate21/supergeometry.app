@@ -13,6 +13,7 @@
 // segment.
 import { getOC, HASH_CODE_MAX, type Shape3D } from "replicad";
 import type { Vec3 } from "../doc/types";
+import { hasPointEdgeIn, mendFlatFaces } from "./health";
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -37,6 +38,10 @@ function meshOf(s: Shape3D, deflection: number): Mesh | null {
   try {
     mk = new oc.BRepBuilderAPI_Transform(s.wrapped, trsf, true, false);
     copy = mk.Shape();
+    // (Mended as every copy the kernel's copier makes is - see mendFlatFaces: a flat face whose outline a round's
+    // point-like edge closes was cut as if that outline weren't there, the plate under a rim-rounded freeform as its
+    // whole outline, over the body's footprint too. Its faces stay as they were, in the same order.)
+    if (hasPointEdgeIn(s)) mendFlatFaces(copy);
     raw = oc.ReplicadMeshExtractor.extract(copy, deflection, 0.5, true);
     // (Views of the engine's memory made after the call: when it grows, its buffer is a new one.)
     const buffer = oc.wasmMemory.buffer;
@@ -289,6 +294,19 @@ export function facesNear(s: Shape3D, faceCount: number, segs: { a: Vec3; b: Vec
     out[n] = [...found].sort((x, y) => x - y);
   });
   return out;
+}
+
+/** Each face's area by its triangles, the body cut `deflection` fine as the checks cut it (for the tests). Null: it couldn't be. */
+export function meshFaceAreas(s: Shape3D, deflection: number): number[] | null {
+  const m = meshOf(s, deflection);
+  if (!m) return null;
+  const areas = new Array<number>(m.faces).fill(0);
+  for (let t = 0; t < m.tris.length / 3; t++) {
+    const [a, b, c] = [0, 1, 2].map((k) => corner(m, t, k));
+    const [u, v] = [sub(b, a), sub(c, a)];
+    areas[m.faceOf[t]] += Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2;
+  }
+  return areas;
 }
 
 /** Has the body been cut into triangles this fine already (or tried, and couldn't be)? */
