@@ -70,6 +70,7 @@ export { shapeValid } from "./health";
 import { applyPlan, boundaryEdges, cachedPlan, deleteFaces, isClosed, selfCrossings, subdivide } from "../freeform/cage";
 import { useSafeBooleans, withoutInternals } from "./safeBooleans";
 import { useReleases } from "./release";
+import { keepVersions } from "./pastVersions";
 import { areaProperties, measureArea as trueArea, measureVolume, normalOnEdge, quickVolume, roughVolume, surfaceAt, volumeProperties } from "./ocFree";
 import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceMesh } from "./meshing";
 import { loftInLine } from "./loftAlign";
@@ -265,10 +266,16 @@ let partCache: CacheEntry[] = [];
 /**
  * The project's last few versions as built (before `cache`'s): Undo and Redo go back to one of them, and its steps
  * are found here as they were - not built again from the step that was changed on (an early step's change undone
- * rebuilt every step after it). A few only: each holds the bodies its steps made.
+ * rebuilt every step after it). As many as there is room for (see pastVersions.ts): each holds the bodies its steps
+ * made. The last one used first.
  */
 let pastCaches: CacheEntry[][] = [];
-const PAST_VERSIONS = 4;
+/** The kept versions, what each holds (MB, roughly) and how long working that out took the last time (ms): for the tests. */
+export function keptVersions(): { count: number; mb: number[]; ms: number } {
+  return { count: pastCaches.length, mb: pastCosts.slice(0, pastCaches.length), ms: pastMs };
+}
+let pastCosts: number[] = [];
+let pastMs = 0;
 
 /**
  * Stop asked for (the page's Stop), for the rebuild with this id: it ends before its next step, keeping what it
@@ -1310,11 +1317,17 @@ async function run(features: Feature[], saved = false) {
   }
   // (The project's own versions only - not a tool's previews; another project's let go, their bodies with them.)
   // (And not the same version again - asked for twice at the start, after Play: it would take another's place.)
-  if (saved && savedCache.length && savedCache !== next && !(savedCache.length === next.length && savedCache[savedCache.length - 1].key === next[next.length - 1]?.key)) {
+  const sameVersion = (p: CacheEntry[]) => p.length === next.length && p[p.length - 1]?.key === next[next.length - 1]?.key;
+  if (saved && savedCache.length && savedCache !== next && !sameVersion(savedCache)) {
     const same = savedCache.some((e) => !!e.id && stepsNow.has(e.id));
-    // (Fewer when the engine's memory is already high - a phone's, on a big project: one version back still undone at once.)
-    const mb = (((getOC() as unknown as { wasmMemory?: { buffer: ArrayBuffer } }).wasmMemory?.buffer.byteLength ?? 0) / 2 ** 20);
-    pastCaches = same ? [savedCache, ...pastCaches.filter((p) => p !== savedCache)].slice(0, mb > 900 ? 1 : PAST_VERSIONS) : [];
+    // As many as there is room for, the last used first. (Not the version undone or redone to: it is the project now
+    // - kept twice over, it took the place of one still to come, and Undo pressed again and again went back two
+    // versions at once at most.)
+    const t = performance.now();
+    const keep = same ? keepVersions([savedCache, ...pastCaches.filter((p) => p !== savedCache && !sameVersion(p))], next, (s) => meshCache.get(s)) : { kept: [], costs: [] };
+    pastCaches = keep.kept;
+    pastCosts = keep.costs;
+    pastMs = performance.now() - t;
   }
   cache = next;
   if (saved) savedCache = next;

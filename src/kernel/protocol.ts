@@ -187,7 +187,9 @@ export type Request =
   | { type: "init" }
   // (`refuse`: steps that broke an engine down before, as they are now - refused with words, not tried again.)
   // (`stuck`: those of them refused for never coming back - see the engine's STUCK_TEXT.)
-  | { type: "regenerate"; features: Feature[]; saved?: boolean; refuse?: string[]; stuck?: string[] }
+  // (`keep`: the room the engine's kept versions have - see the engine's pastVersions.ts: where the page puts a
+  // fresh engine in its place (MB), and the most they may hold, a phone's less.)
+  | { type: "regenerate"; features: Feature[]; saved?: boolean; refuse?: string[]; stuck?: string[]; keep?: { swapMB: number; capMB: number } }
   | { type: "export"; features: Feature[]; format: ExportFormat; bodies?: string[]; colors?: Record<string, string> }
   | { type: "properties"; features: Feature[] }
   | { type: "health"; features: Feature[] }

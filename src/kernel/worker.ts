@@ -5,6 +5,7 @@ import opencascade from "replicad-opencascadejs";
 import wasmUrl from "replicad-opencascadejs/wasm?url";
 import { setOC } from "replicad";
 import { askStop, bodyHealth, bodyProperties, projectViews, errorText, exportBodies, KernelFault, rebuildBegins, rebuildEnds, regenerate, resetKernel, setOnStep, Stopped, withFreshKernel } from "./engine";
+import { keepVersionsWithin } from "./pastVersions";
 import type { BodyMesh, Envelope, Request, Response } from "./protocol";
 import { kernelStackTakenKB } from "./kernelErrors";
 
@@ -61,6 +62,8 @@ async function handle(e: MessageEvent<Envelope<Request>>): Promise<void> {
           await load();
           resetKernel();
         }
+        // (Kept versions of the project fit below where it would be put aside - by the page, or here.)
+        if (msg.keep) keepVersionsWithin(Math.min(msg.keep.swapMB, FRESH_ENGINE_MB), msg.keep.capMB);
         rebuildBegins(id);
         let built: Awaited<ReturnType<typeof regenerate>>;
         try {

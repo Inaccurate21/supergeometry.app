@@ -1,5 +1,6 @@
 import type { Feature } from "../doc/types";
 import type { BodyHealth, BodyMesh, BodyProps, ProjectedView, ViewSpec, Envelope, ExportFormat, RegenResult, Request, Response } from "./protocol";
+import { isTouchDevice } from "../device";
 
 /**
  * The steps as the engine needs them: a reference image without its picture
@@ -45,6 +46,13 @@ export class KernelClient {
   static KERNEL_STACK_SPARE_KB = 3072;
   /** How much of it the project's own build took on a fresh engine (a spare starts with that much gone). */
   private freshStackKB = 0;
+  /**
+   * The most the engine's kept versions of the project may hold of its memory (MB): Undo and Redo to one of them are
+   * instant, the others build again from the step that changed. They fit below where a spare engine takes over
+   * (which keeps none of them) all the same. A phone's or a tablet's tab has less to give: about what the four kept
+   * before held on a big project (a guitar's are reckoned at 22 MB each), and twenty of a mid-size one's.
+   */
+  static KEEP_MB = isTouchDevice ? 96 : 200;
   private last: { features: Feature[]; saved: Feature[] | null } = { features: [], saved: null };
   /**
    * Some steps cost the engine tens of MB each time they are rebuilt (taken
@@ -342,7 +350,8 @@ export class KernelClient {
       this.freshWorker();
     }, 2000);
     const refuse = this.refuseFor(features);
-    const r = await this.call({ type: "regenerate", features: lean(features), saved, refuse, stuck: refuse?.filter((id) => this.stuck.has(id)) });
+    const keep = { swapMB: KernelClient.RECYCLE_MB + this.freshMB, capMB: KernelClient.KEEP_MB };
+    const r = await this.call({ type: "regenerate", features: lean(features), saved, refuse, stuck: refuse?.filter((id) => this.stuck.has(id)), keep });
     clearInterval(watch);
     // (Built again on the new engine, that step refused.)
     if (gaveUp) return this.runRegen(features, saved, resolve);

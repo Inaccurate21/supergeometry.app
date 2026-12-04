@@ -178,7 +178,7 @@ the faces needing support red) and
 mouse) Mouse, each row saying how it is set now, then the two switches:
 Number pad on screen and Quick buttons.
 
-**Bottom left** - Undo / Redo (the last few steps back are put on screen at once, not built again).
+**Bottom left** - Undo / Redo (up to twenty steps back are put on screen at once, not built again: fewer on a big project, or on a phone).
 
 **A tool's settings** - the values for whatever you're doing (sizes, counts,
 options) are the words on the line while the tool is open, with Cancel and
