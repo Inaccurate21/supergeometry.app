@@ -1,0 +1,21 @@
+{
+ "version": "0.10.11.0",
+ "date": "2026-12-04",
+ "notes": {
+  "pl": [
+   "Co robi opcja: przytrzymaj wskaźnik nad opcją narzędzia (na dolnej linii lub w jego oknie) – albo stuknij ją palcem – a karta powie, do czego służy, wiele z ruchomym rysunkiem: w Otworze Łeb (pogłębienie walcowe, stożkowe), Fazowanie wejścia, Na wylot, Dno i Stożek wiertła; w Wyciągnięciu Operacja, Strony, Koniec i Zwężenie; Rodzaj zaokrąglenia, Typ fazy, Skok i Luz gwintu, szyki, Podział, Przeciągnięcie i Loft.",
+   "Menu radialne: narzędzia oznaczone gwiazdką ★ jako ulubione (w okienku S) trafiają na Twoje koło, a odznaczone z niego znikają. Cofnij, Dopasuj i Szukaj są narzędziami koła jak pozostałe: podczas edycji można je przestawić albo usunąć ×, i widać do edycji wszystkie narzędzia koła (żadne nie chowa się pod Więcej).",
+   "Zmiany z oryginalnej aplikacji (do 4 grudnia, wersja 0.7.9): Cofnij i Ponów do dwudziestu kroków od razu, dużo mniej pamięci w długiej sesji, szybsze Powłoka, zaokrąglenia, gwinty i Pomiar; nowsze jądro geometrii; stuknięty punkt zaznaczonej krzywej zaznacza tylko ten punkt (Zablokuj, Zbieżne), z okrągłym przyciskiem Więzów obok; Odsuń krawędź na okrągłych krawędziach; Razem obok Odstępu w szykach; pole przesunięcia podaje odległość od startu; import DXF łuków w polilinii, odbitych okręgów i fragmentów elips; wiele poprawek.",
+   "Pomiar: najmniejsza odległość jest mierzona między samymi ścianami i krawędziami (ich trójkątami i odcinkami), nie tylko między narożnikami – dokładnie i szybciej; przypięty pomiar liczy się ponownie tylko dla tego, co pokazuje."
+  ],
+  "en": [
+   "What an option does: hold the pointer over an option of a tool (on the line at the bottom or in its window) - or tap it with a finger - and a card says what it is for, many with a moving drawing: Hole's Head (counterbore, countersink), Mouth chamfer, Through, Bottom and Drill point; Extrude's Operation, Sides, Ends and Taper; Fillet's Blend, Chamfer's Type, Thread's Pitch and Clearance, patterns, Split, Sweep and Loft.",
+   "The radial menu: tools starred ★ as favourites (in the S box) come onto your wheel, and one unstarred goes off it. Undo, Fit and Search are tools of the wheel like the rest: in its editing they are there to move or take off with ×, and every tool of the wheel is shown to edit (none hidden under More).",
+   "Changes from the original app (to 4 December, version 0.7.9): Undo and Redo up to twenty steps at once, far less memory in a long session, quicker Shell, rounds, threads and Measure; a newer geometry kernel; a tapped point of a picked curve picks that point alone (Lock, Coincident), with the round Constraints button by it; Offset Edge on round edges; Total beside Spacing in patterns; a move's box says the distance from the start; DXF import of arcs in polylines, mirrored circles and parts of ellipses; many fixes.",
+   "Measure: the shortest distance is measured between the faces and edges themselves (their triangles and line pieces), not only between their corners - exact, and quicker; a pin is measured again only for what it shows."
+  ]
+ },
+ "zip": "supergeometry-update-0.10.11.0.zip",
+ "apk": "supergeometry.apk",
+ "apkVersion": "0.10.11.0"
+}
