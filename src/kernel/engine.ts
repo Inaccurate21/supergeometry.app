@@ -2045,6 +2045,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // (One edge too: a round or a bevel big for the faces beside it can come out the same way - on one model a
         // single round was "good to within 37 mm", a lump where the corner had been, and every later step on the
         // body failed. The app's own exact round is tried in its place; a result still that loose is refused.)
+        const plainFaces = () => {
+          const PLAIN = new Set(["PLANE", "CYLINDRE", "CONE", "SPHERE", "TORUS"]);
+          return body.faces.every((fc) => PLAIN.has(fc.geomType) || !fc.edges.some((x) => edges.some((e) => e.isSame(x))));
+        };
         if (result && ((f.type === "fillet" && !f.g2 && !r2 && !f.chord) || (f.type === "chamfer" && !d2))) {
           const slack = sizeOf(body) * 1e-4;
           const was = looseness(result);
@@ -2062,6 +2066,34 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
               }
             } catch (err) {
               if (isFault(err)) throw err;
+            }
+          }
+          // Outside corners and inside ones together (two bodies joined, every edge picked - the groove where they
+          // meet, with the edges that run into it): where the two kinds meet at a point, the kernel's corner comes
+          // out with gaps. The outside ones, then the inside ones on the body those left (or the other way round):
+          // each kind alone is a corner the kernel builds whole. (Before the app's own round, whose corner there
+          // came out as small flat steps and a spike.)
+          if (looseness(result) > Math.max(slack, base * 1.05) && turns.includes(1) && turns.includes(-1) && plainFaces()) {
+            const groups = [edges.filter((_, i) => turns[i] !== -1), edges.filter((_, i) => turns[i] === -1)];
+            const tolAlong = sizeOf(body) * 1e-5;
+            for (const order of [groups, [groups[1], groups[0]]]) {
+              try {
+                const first = one(body, order[0]);
+                if (!sane(first)) continue;
+                // (What is left of each edge: its longest piece. The first kind's rounds can cut an edge of the other
+                // kind in three at its ends - the short end pieces rounded too stopped the round there, in a step;
+                // from the long piece the kernel carries it on to the corner itself.)
+                const rest = order[1].flatMap((old) => edgesAlong(first, [old], tolAlong).sort((p, q) => q.length - p.length).slice(0, 1));
+                if (rest.length < order[1].length) continue;
+                const both = one(first, rest);
+                if (shapeValid(both) && subShapes(both, "SOLID").length === lumps && looseness(both) < tight(was)) {
+                  result = both;
+                  editNotes.push(`The inside corners and the outside ones were ${f.type === "fillet" ? "rounded" : "bevelled"} one after the other: together, the corner where they meet came out with a gap.`);
+                  break;
+                }
+              } catch (err) {
+                if (isFault(err)) throw err;
+              }
             }
           }
           if (f.type === "fillet" && looseness(result) > Math.max(slack, base * 1.05)) {
@@ -2165,10 +2197,6 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // the first ran into them (or the other way round, where that is what comes out sound).
         // (Both only between plain faces - flat, round, cone, ball: on a loft's free-form sides, a second bevel
         // on the body the first left brought the kernel down.)
-        const plainFaces = () => {
-          const PLAIN = new Set(["PLANE", "CYLINDRE", "CONE", "SPHERE", "TORUS"]);
-          return body.faces.every((fc) => PLAIN.has(fc.geomType) || !fc.edges.some((x) => edges.some((e) => e.isSame(x))));
-        };
         if (!result && plainKind && turns.includes(1) && turns.includes(-1) && plainFaces()) {
           const groups = [edges.filter((_, i) => turns[i] === -1), edges.filter((_, i) => turns[i] !== -1)];
           const tolAlong = sizeOf(body) * 1e-5;
