@@ -49,9 +49,22 @@ function useBoxes(): void {
 
 export function useReleases(): void {
   useBoxes();
-  listsKeepNothing();
-  forgottenShapesFreed();
-  pointsKeepNothing();
+  // (Each of these only frees sooner what would otherwise stay: one that cannot be put in place, on some other
+  // kernel build, leaves the engine working as it did without it.)
+  for (const use of [listsKeepNothing, forgottenShapesFreed, pointsKeepNothing]) {
+    try {
+      use();
+    } catch {
+      // left as the kernel has it
+    }
+  }
+}
+
+/** A function a class or object has as its own plain value (never through a getter: some throw when read). */
+function own(holder: any, name: string): any {
+  if (!holder) return undefined;
+  const d = Object.getOwnPropertyDescriptor(holder, name);
+  return d && "value" in d ? d.value : undefined;
 }
 
 /**
@@ -221,7 +234,7 @@ function forgottenShapesFreed(): void {
   const Explorer = oc.TopExp_Explorer;
   if (!Shape || !Explorer || Explorer.prototype.Current?.watched) return;
   const wrap = (holder: any, name: string, after: (h: any) => void) => {
-    const f = holder?.[name];
+    const f = own(holder, name);
     if (typeof f !== "function" || f.watched) return;
     const w = function (this: unknown, ...args: unknown[]) {
       const h = f.apply(this, args);
@@ -236,7 +249,7 @@ function forgottenShapesFreed(): void {
     if (h instanceof Shape) forgotten.register(h, Object.create(Object.getPrototypeOf(h), Object.getOwnPropertyDescriptors(h)));
   };
   for (const k of Object.getOwnPropertyNames(oc)) {
-    const C = oc[k];
+    const C = own(oc, k);
     const proto = C?.prototype;
     if (typeof C !== "function" || !proto || typeof proto.delete !== "function") continue;
     for (const m of Object.getOwnPropertyNames(proto)) if (GIVES.has(m)) wrap(proto, m, watch);
@@ -272,8 +285,8 @@ function forgottenShapesFreed(): void {
  */
 function listsKeepNothing(): void {
   const proto = (getOC() as any).NCollection_List_TopoDS_Shape?.prototype;
-  if (!proto || typeof proto.Append !== "function" || proto.Append.keepsNothing) return;
-  const append = proto.Append;
+  const append = own(proto, "Append");
+  if (typeof append !== "function" || append.keepsNothing) return;
   const plain = function (this: unknown, ...args: unknown[]): void {
     const got = append.apply(this, args);
     if (got && typeof got.delete === "function") got.delete();
