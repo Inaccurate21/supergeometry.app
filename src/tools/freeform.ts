@@ -1575,14 +1575,40 @@ export class FreeformTool implements Tool {
     ];
   }
 
+  /**
+   * These faces taken out of the cage; back come the edges of the hole they leave, to be picked: what is done next
+   * to a hole is most often to its edges (Extend surface, Fill, Connect), and they took a tap each.
+   */
+  private deleteAndPickHole(faces: number[]): Pick[] {
+    const was = this.cage;
+    const next = deleteFaces(was, faces);
+    // (The points left are numbered again in their old order.)
+    const left = [...new Set(was.faces.filter((_, i) => !faces.includes(i)).flat())].sort((a, b) => a - b);
+    const now = new Map(left.map((v, i) => [v, i]));
+    const open = new Set(boundaryEdges(next).map(([a, b]) => cageEdgeKey(a, b)));
+    const seen = new Set<string>();
+    const picks: Pick[] = [];
+    for (const f of faces)
+      for (let k = 0; k < 4; k++) {
+        const a = now.get(was.faces[f][k]);
+        const b = now.get(was.faces[f][(k + 1) % 4]);
+        if (a === undefined || b === undefined) continue;
+        const key = cageEdgeKey(a, b);
+        if (!open.has(key) || seen.has(key)) continue;
+        seen.add(key);
+        picks.push({ kind: "edge", e: [a, b] });
+      }
+    this.cage = next;
+    return picks;
+  }
+
   private deleteSelectedFaces(): void {
     const faces = this.picks.flatMap((p) => (p.kind === "face" ? [p.f] : []));
     if (!faces.length) return;
     if (faces.length >= this.cage.faces.length) return this.app.ui.toast("At least one face has to stay");
     this.remember();
     this.note(faces.length > 1 ? `Delete ${faces.length} faces` : "Delete face");
-    this.cage = deleteFaces(this.cage, faces);
-    this.picks = [];
+    this.picks = this.deleteAndPickHole(faces);
     this.hovered = null;
     this.rebuild();
     this.selectionChanged();
@@ -3211,8 +3237,7 @@ export class FreeformTool implements Tool {
     if (doomed.size >= this.cage.faces.length) return this.app.ui.toast("At least one face has to stay");
     this.remember();
     this.note(doomed.size > 1 ? `Delete ${doomed.size} faces` : "Delete face");
-    this.cage = deleteFaces(this.cage, [...doomed]);
-    this.picks = [];
+    this.picks = this.deleteAndPickHole([...doomed]);
     this.hovered = null;
     this.rebuild();
     this.selectionChanged();

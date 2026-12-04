@@ -506,7 +506,7 @@ sketch. A sketch stays in view until every region of it is used.
   points, edges and faces under it (to the right: what is wholly inside; to
   the left: all it touches). **Select**, at the end of the line, then keeps
   only **Points**, **Edges** or **Faces** of what is picked; with nothing
-  picked it picks every one of that kind, and **All** picks everything. Delete faces to open it up; tap
+  picked it picks every one of that kind, and **All** picks everything. Delete faces to open it up (the hole's edges are then picked, ready for **Extend surface**); tap
   an edge of a hole → **Edges** › **Fill hole** to close it again, or **Fill
   to a plane…** (then tap a plane or a flat face: walls go straight down from
   the hole's edge to it, with a flat bottom there - a stand under a shape).
