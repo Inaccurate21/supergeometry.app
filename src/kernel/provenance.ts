@@ -223,6 +223,14 @@ export function faceSteps(shape: Shape3D): string[] | undefined {
   return tags.get(shape)?.steps;
 }
 
+/**
+ * Where each face of a body is now, against where its step made it: a 3 x 4 matrix, row by row (undefined: where
+ * it was made). Undefined for the whole body: none of its faces moved since, or it is not tagged.
+ */
+export function faceMoves(shape: Shape3D): readonly (readonly number[] | undefined)[] | undefined {
+  return tags.get(shape)?.moves;
+}
+
 /** Edge steps as projects saved before faces were told apart from other bodies' name them (undefined: the same as edgeSteps). */
 export function oldEdgeSteps(shape: Shape3D): string[][] | undefined {
   const known = oldEdgeTags.get(shape);

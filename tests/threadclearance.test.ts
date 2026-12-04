@@ -1,9 +1,9 @@
 // Run: npx tsx tests/threadclearance.test.ts
 // A threaded bolt subtracted from a block with a clearance: a threaded hole a little bigger than the bolt all
 // round, so the printed bolt turns in it. (It failed every time: "Couldn't keep 0.2 mm clear ...".)
-import { after, bodies, block, check, cylinder, done, health, near, volume } from "./kit";
+import { after, bodies, block, check, circle, cylinder, done, extrude, health, near, sketch, volume, XY, YZ } from "./kit";
 import { getOC, type Shape3D } from "replicad";
-import type { Feature } from "../src/doc/types";
+import type { Feature, SketchEntity } from "../src/doc/types";
 
 const oc = getOC();
 const gap = (a: Shape3D, b: Shape3D) => {
@@ -84,5 +84,103 @@ for (const from of ["tools", "all"] as const) {
   r = await after([...blockF, ...bolt, thread, cut({ clearance: 0.2, cutFrom: from })]);
   const okk = !r.errors.length && !!B("blk") && !!B("bolt");
   check(`clearance 0.2 taken from ${from === "tools" ? "the bolt" : "both"}: made and 0.2 apart, or said why in plain words`, okk ? gap(B("blk"), B("bolt")) > 0.15 && gap(B("blk"), B("bolt")) < 0.25 : /clear|smaller|thread/i.test(r.errors.join()), `${r.errors.join("; ")} gap ${okk ? gap(B("blk"), B("bolt")).toFixed(4) : "-"}`);
+}
+
+// The bolt moved, copied, mirrored, patterned or joined into another body after its thread was cut: the clearance
+// cut as round the original. (A copy broke the engine down, was refused after 13 to 40 s, or gave no answer in 15
+// minutes; one turned in place got a hole 0.07 off it, not 0.2.) One scaled, cut short or split: refused at once,
+// in plain words.
+{
+  const at = (x: number, y = 15) => cylinder("bolt", 5, 24, x, y, -6);
+  const threaded = async (fs: Feature[]): Promise<Feature> => {
+    const face = (await after(fs)).r.bodies.find((b) => b.id === "bolt")!.faces.find((f) => f.type === "CYLINDRE")!;
+    return { id: "thr", name: "Thread", type: "thread", face: { body: "bolt", center: face.center, normal: face.normal, area: face.area }, pitch: 1.5 } as Feature;
+  };
+  const move = (op: object, copy: boolean): Feature => ({ id: "mv", name: "Move", type: "transform", bodies: ["bolt"], copy, op }) as Feature;
+  // (The steps before the cut built first: only the cut is timed.)
+  const clear = async (base: Feature[], tool: string, c = 0.2) => {
+    await after(base);
+    const t0 = performance.now();
+    const rr = await after([...base, { id: "cut", name: "Subtract", type: "boolean", op: "subtract", target: "blk", tools: [tool], keepTools: true, clearance: c } as Feature]);
+    const s = (performance.now() - t0) / 1000;
+    const ok = !rr.errors.length && !!B("blk") && !!B(tool);
+    return { ok, s, why: rr.errors.join("; "), g: ok ? gap(B("blk"), B(tool)) : -1 };
+  };
+  type Cut = Awaited<ReturnType<typeof clear>>;
+  const made = (name: string, x: Cut, c = 0.2) =>
+    check(`${name}: cut, sound, ${c} off the bolt at its nearest as round the original, in a sane time`, x.ok && health(B("blk")).healthy && x.g > c * 0.97 && x.g < c * 1.03 && x.s < 40, `${x.why} gap ${x.g.toFixed(4)} in ${x.s.toFixed(1)} s`);
+  const refused = (name: string, x: Cut, words: RegExp) => check(`${name}: refused at once, in plain words`, !x.ok && words.test(x.why) && x.s < 10, `${x.why} in ${x.s.toFixed(1)} s`);
+
+  let b = at(60);
+  let th = await threaded(b);
+  made("a copy moved into place", await clear([...blockF, ...b, th, move({ kind: "move", translate: [-45, 0, 0] }, true)], "mv:bolt:0"));
+  made("the bolt itself moved into place", await clear([...blockF, ...b, th, move({ kind: "move", translate: [-45, 0, 0] }, false)], "bolt"));
+  made("a copy moved into place, clearance 0.1", await clear([...blockF, ...b, th, move({ kind: "move", translate: [-45, 0, 0] }, true)], "mv:bolt:0", 0.1), 0.1);
+
+  // Mirrored: a left-hand thread now. The hole fits it - and not the original right-hand bolt in the same place.
+  b = at(45);
+  th = await threaded(b);
+  made("a mirrored copy", await clear([...blockF, ...b, th, move({ kind: "mirror", plane: { origin: [30, 0, 0], normal: [1, 0, 0], xDir: [0, 1, 0] } }, true)], "mv:bolt:0"));
+  const leftHole = B("blk").clone();
+  made("a copy turned half round an axis (a circular pattern)", await clear([...blockF, ...b, th, move({ kind: "circular", axis: { origin: [30, 15, 0], dir: [0, 0, 1] }, count: 2, angle: 360 }, true)], "mv:bolt:0"));
+  await after([...blockF, ...bolt, thread]);
+  const clash = gap(leftHole, B("bolt"));
+  check("the mirrored copy's hole is left-handed: the original right-hand bolt does not fit it", clash >= 0 && clash < 0.05, `gap to the right-hand bolt ${clash.toFixed(4)}`);
+
+  b = at(-25);
+  th = await threaded(b);
+  made("a copy of a linear pattern", await clear([...blockF, ...b, th, move({ kind: "linear", dir: [1, 0, 0], spacing: 40, count: 2 }, true)], "mv:bolt:0"));
+
+  // Turned in place about its own axis: where its turns start round the axis has moved with it.
+  made("the bolt turned 37 degrees about its axis", await clear([...blockF, ...bolt, thread, move({ kind: "move", translate: [0, 0, 0], rotate: { origin: [15, 15, 0], axis: [0, 0, 1], angle: 37 } }, false)], "bolt"));
+  // Made lying along x, then stood up through the block.
+  {
+    const s = sketch("bolt-s", YZ(-20), [circle("bolt-c", 15, 6, 5)]);
+    const lying = [s, extrude("bolt", s, 24)];
+    const t = await threaded(lying);
+    made("a bolt made lying down, threaded, then stood up", await clear([...blockF, ...lying, t, move({ kind: "move", translate: [11, 0, -12], rotate: { origin: [4, 15, 6], axis: [0, 1, 0], angle: 90 } }, false)], "bolt"));
+  }
+  // Joined into a head after its thread was cut: the body is the head's now.
+  {
+    const head = cylinder("head", 9, 6, 15, 15, 18);
+    made("a threaded bolt joined into a head", await clear([...blockF, ...bolt, thread, ...head, { id: "j", name: "Union", type: "boolean", op: "union", target: "head", tools: ["bolt"] } as Feature], "head"));
+    // The bolt and a copy of it 40 along, joined under a round plate: two threads on one body, one of them moved.
+    const plate = cylinder("plate", 30, 3, 35, 15, 18);
+    const join: Feature = { id: "j2", name: "Union", type: "boolean", op: "union", target: "plate", tools: ["bolt", "mv:bolt:0"] } as Feature;
+    made("two threads on one body (the bolt and its copy, joined)", await clear([...block("blk", 70, 30, 12), ...bolt, thread, move({ kind: "linear", dir: [1, 0, 0], spacing: 40, count: 2 }, true), ...plate, join], "plate"));
+  }
+
+  // A stud sunk 3 into a round plate under it and joined: the joint takes in the thread's lower end (and the edges
+  // there). Made as round the original, whichever body keeps the name. (Refused as cut short, told by its edges.)
+  // Cut across after, it is short: refused.
+  {
+    const plate = cylinder("plate", 12, 5, 15, 15, -8);
+    const join = (target: string, tool: string): Feature => ({ id: "j", name: "Union", type: "boolean", op: "union", target, tools: [tool] }) as Feature;
+    made("a threaded stud sunk into a plate and joined to it", await clear([...blockF, ...bolt, thread, ...plate, join("bolt", "plate")], "bolt"));
+    made("the same, joined into the plate", await clear([...blockF, ...bolt, thread, ...plate, join("plate", "bolt")], "plate"));
+    const across: Feature = { id: "sp", name: "Split", type: "split", body: "bolt", plane: { origin: [0, 0, 6], normal: [0, 0, 1], xDir: [1, 0, 0] } } as Feature;
+    refused("the stud in the plate, split across", await clear([...blockF, ...bolt, thread, ...plate, join("bolt", "plate"), across], "bolt"), /cut off or split/);
+  }
+
+  refused("a threaded bolt scaled after", await clear([...blockF, ...bolt, thread, move({ kind: "scale", factor: 1.2, center: [15, 15, -6] }, false)], "bolt"), /scaled/);
+  refused("a threaded bolt stretched sideways after", await clear([...blockF, ...bolt, thread, move({ kind: "scaleXYZ", factors: [1.1, 1, 1], center: [15, 15, 0] }, false)], "bolt"), /scaled/);
+  made("a threaded bolt scaled by 1 (left at its size)", await clear([...blockF, ...bolt, thread, move({ kind: "scale", factor: 1, center: [15, 15, 0] }, false)], "bolt"));
+  // A plain rod scaled in one step with a threaded bolt (far off): it has no thread, and is cut as any body is.
+  // (Refused as a scaled thread: every face that step made was taken for one.)
+  {
+    const rs = sketch("rod-s", XY(-4), [{ id: "rod-e", kind: "ellipse", center: [15, 15], rx: 5, ry: 3.5, rotation: 0 } as SketchEntity]);
+    const far = at(80);
+    const t = await threaded([...blockF, ...far]);
+    const both: Feature = { id: "mv", name: "Scale", type: "transform", bodies: ["bolt", "rod"], copy: false, op: { kind: "scale", factor: 1.05, center: [15, 15, 0] } } as Feature;
+    const x = await clear([...blockF, ...far, t, rs, extrude("rod", rs, 20), both], "rod");
+    check("a plain rod scaled in one step with a threaded bolt: cut, sound, 0.2 off the rod", x.ok && health(B("blk")).healthy && near(x.g, 0.2, 0.005) && x.s < 10, `${x.why} gap ${x.g.toFixed(4)} in ${x.s.toFixed(1)} s`);
+  }
+  const across: Feature = { id: "sp", name: "Split", type: "split", body: "bolt", plane: { origin: [0, 0, 3], normal: [0, 0, 1], xDir: [1, 0, 0] } } as Feature;
+  refused("the lower piece of a threaded bolt split across", await clear([...blockF, ...bolt, thread, across], "bolt"), /cut off or split/);
+  refused("the upper piece of it", await clear([...blockF, ...bolt, thread, across], "sp"), /cut off or split/);
+  const along: Feature = { id: "sp", name: "Split", type: "split", body: "bolt", plane: { origin: [15, 0, 0], normal: [1, 0, 0], xDir: [0, 1, 0] } } as Feature;
+  refused("half of a threaded bolt split along its length", await clear([...blockF, ...bolt, thread, along], "bolt"), /cut off or split/);
+  refused("the other half", await clear([...blockF, ...bolt, thread, along], "sp"), /changed/);
+  refused("a clearance more than the thread is deep", await clear([...blockF, ...bolt, thread], "bolt", 1), /more than the thread is deep/);
 }
 done();

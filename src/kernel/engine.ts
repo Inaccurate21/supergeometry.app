@@ -76,7 +76,7 @@ import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceM
 import { loftInLine } from "./loftAlign";
 import { edgesAlong, seamsAway } from "./seam";
 import { railLoft } from "./loftRails";
-import { edgeOrigins, edgeSteps, faceAliases, faceOrigins, faceSteps, inheritTags, movedTags, oldEdgeSteps, sameSteps, seamEdges, setOrigins, tagBody, type OriginOf } from "./provenance";
+import { edgeOrigins, edgeSteps, faceAliases, faceMoves, faceOrigins, faceSteps, inheritTags, movedTags, oldEdgeSteps, sameSteps, seamEdges, setOrigins, tagBody, type OriginOf } from "./provenance";
 import { arrangement, closestOnEntity, onPlane, regionRef } from "../sketch/regions";
 import { isLoop, LOOP, loopKeyLines, loopParent, loopPlanes } from "../sketch/loopPlanes";
 import { isKernelError, kernelRefusal, letGo, seen } from "./kernelErrors";
@@ -2377,8 +2377,11 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           let g = grown.get(s)?.get(by);
           if (!g) {
             // (A threaded body: the same thread cut on the body grown. The kernel can't grow a thread's own faces.)
-            g = grownThreaded(s, by, toolIds[tools.indexOf(s)] ?? (s === target ? f.target : "")) ?? grownBy(s, by) ?? undefined;
-            if (!g) throw new Error(`Couldn't keep ${+by.toFixed(4)} mm clear round one of the bodies - try a smaller clearance`);
+            // (One it can't grow: said at once - see grownThreaded.)
+            const t = grownThreaded(s, by, toolIds[tools.indexOf(s)] ?? (s === target ? f.target : ""));
+            if (typeof t === "string") throw new Error(t);
+            g = t ?? grownBy(s, by) ?? undefined;
+            if (!g) throw new Error(NOT_CLEAR.replace("@", String(+by.toFixed(4))));
             grown.set(s, (grown.get(s) ?? new Map()).set(by, g));
           }
           return g.map((x) => x.clone());
@@ -4654,10 +4657,265 @@ function grownBy(s: Shape3D, by: number): Shape3D[] | null {
   }
 }
 
-/** The threads cut in this project, by their step: on which body, the round face's axis, size and reach, the pitch. */
-const threadsCut = new Map<string, { body: string; c: Vec3; a: Vec3; r: number; inside: boolean; pitch: number; left: boolean; t0: number; t1: number; phase?: number; starts?: number }>();
+/**
+ * A thread as its step cut it: on which body, the round face's axis, size and reach, the pitch. `shift`: how much
+ * further along the axis its turns start than a thread cut along that axis would start them (one moved since).
+ */
+type ThreadCut = { body: string; c: Vec3; a: Vec3; r: number; inside: boolean; pitch: number; left: boolean; t0: number; t1: number; phase?: number; starts?: number; shift?: number };
+/** The threads cut in this project, by their step. */
+const threadsCut = new Map<string, ThreadCut>();
+/**
+ * Scale steps that scaled a threaded body, with the threaded bodies they made. The thread's faces are theirs then
+ * (a face scaled is a new one), and no thread's record fits them: a thread scaled is not the one cut.
+ */
+const threadsScaled = new Map<string, Set<string>>();
 /** The steps of the project being built (a thread's record is only good while its step is there). */
 let stepsNow = new Set<string>();
+
+/** Surfaces a thread's own sloping sides never are (a thread step's round or flat faces: its end chamfers...). */
+const PLAIN_SURFACES = new Set(["PLANE", "CYLINDRE", "CONE", "SPHERE", "TORUS"]);
+
+/**
+ * The sloping sides of the threads on a body: the faces a thread step made, or a scale step made of them. A scale
+ * step's faces are those of every body it scaled: of one that was not threaded then (`bodyId`: this body's name),
+ * only those still a screw's - a thread's sides scaled evenly are. (All its faces taken, a plain rod scaled in one
+ * step with a threaded bolt was refused as a scaled thread: an ellipse drawn out, a loft, a fillet's blend.)
+ */
+function threadFlanks(s: Shape3D, bodyId = ""): { i: number; step: string }[] {
+  const steps = faceSteps(s);
+  const threadMade = (step: string) => stepsNow.has(step) && (threadsCut.has(step) || threadsScaled.has(step));
+  if (!steps?.some(threadMade)) return [];
+  const faces = s.faces;
+  return steps.flatMap((step, i) => {
+    if (!threadMade(step) || PLAIN_SURFACES.has(faces[i].geomType)) return [];
+    if (threadsCut.has(step) || threadsScaled.get(step)!.has(bodyId)) return [{ i, step }];
+    return (screwLead(faces[i]) ?? 0) > 0 ? [{ i, step }] : [];
+  });
+}
+
+/** Which way from its axis a thread's turns start: where the kernel's helix round that axis starts. */
+function helixStart(a: Vec3, left: boolean): Vec3 {
+  const h = makeHelix(1, 1, 1, [0, 0, 0], a, left);
+  try {
+    const p = h.startPoint.toTuple() as Vec3;
+    return norm(sub(p, scale(a, dot(p, a))));
+  } finally {
+    h.delete();
+  }
+}
+
+/**
+ * A thread's record moved, turned or mirrored with its body (`m`: a 3 x 4 matrix, row by row): its axis where the
+ * thread is now, and where along it the turns start. A mirror turns a right-hand thread into a left-hand one. Null
+ * when the body was made bigger or smaller: that is another thread.
+ */
+function threadMoved(t: ThreadCut, m: Affine): ThreadCut | null {
+  const det = affineDet(m);
+  if (!affineIsSimilar(m) || Math.abs(Math.abs(det) - 1) > 1e-6) return null;
+  const turned = (v: Vec3): Vec3 => [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[4] * v[0] + m[5] * v[1] + m[6] * v[2], m[8] * v[0] + m[9] * v[1] + m[10] * v[2]];
+  const a = norm(turned(t.a));
+  const left = det < 0 ? !t.left : t.left;
+  // Where the first thread's turns started round its axis, now - and where a thread cut along the new axis would
+  // start them: the angle between, as a way along. (Cut from the kernel's own start, a bolt turned 37 degrees got a
+  // hole whose turns stood 0.07 mm off it, not the clearance's 0.2.)
+  const was = norm(turned(helixStart(t.a, t.left)));
+  // (The axis exactly as threadFace takes it, made a unit again.)
+  const now = helixStart(norm(a), left);
+  const angle = Math.atan2(dot(cross(was, now), a), dot(was, now));
+  const lead = t.pitch * threadStarts(t.starts);
+  let shift = ((((left ? -1 : 1) * angle) / (2 * Math.PI)) * lead) % lead;
+  // (A lead or less back: the turns then start before the stretch, as they always do.)
+  if (shift > 0) shift -= lead;
+  return { ...t, c: applyAffine(m, t.c), a, left, shift };
+}
+
+/**
+ * The threads on a body now: each thread whose sloping sides it has, where those sides are now - moved, turned or
+ * mirrored with them since its step (a body moved, a copy, a pattern's or a mirror's, a body it was joined into).
+ * A thread none of whose sides are left as it cut them (all cut into since), on the body it was cut on: as it was.
+ * `flanks`: it has threads' sides; `scaled`: some of them no record fits.
+ */
+function threadsOn(s: Shape3D, bodyId: string): { cuts: ThreadCut[]; flanks: boolean; scaled: boolean } {
+  const flanks = threadFlanks(s, bodyId);
+  const moves = flanks.length ? faceMoves(s) : undefined;
+  const cuts: ThreadCut[] = [];
+  const seen: { step: string; m?: readonly number[] }[] = [];
+  const same = (m?: readonly number[], n?: readonly number[]) => (!m || !n ? m === n : m.every((x, k) => Math.abs(x - n[k]) <= 1e-6 * (1 + Math.abs(x))));
+  let scaled = false;
+  for (const { i, step } of flanks) {
+    const m = moves?.[i];
+    if (seen.some((x) => x.step === step && same(x.m, m))) continue;
+    seen.push({ step, m });
+    const t = threadsCut.get(step);
+    const now = t && (m ? threadMoved(t, [...m]) : t);
+    if (now) cuts.push(now);
+    else scaled = true;
+  }
+  for (const [step, t] of threadsCut) if (t.body === bodyId && stepsNow.has(step) && !seen.some((x) => x.step === step)) cuts.push(t);
+  return { cuts, flanks: flanks.length > 0, scaled };
+}
+
+/** A clearance that can't be kept round a body, or round a thread (`@`: the clearance). */
+const NOT_CLEAR = "Couldn't keep @ mm clear round one of the bodies - try a smaller clearance";
+const THREAD_SCALED = "Couldn't keep @ mm clear round the thread on one of the bodies: it was scaled after the thread was cut. Scale it first, then cut the thread";
+const THREAD_SHALLOW = "Couldn't keep @ mm clear round the thread on one of the bodies: that is more than the thread is deep - try a smaller clearance";
+const THREAD_SHORT = "Couldn't keep @ mm clear round the thread on one of the bodies: part of it was cut off or split away after the thread was cut. Do that first, then cut the thread";
+const THREAD_CHANGED = "Couldn't keep @ mm clear round a thread on one of the bodies: it was changed after it was cut. Cut the thread last, then subtract";
+
+/**
+ * The body is still there all along its thread and all round it: not cut shorter, or split along it, since the
+ * thread was cut. (Filled back in for a clearance, the grooves of a half would come back with a whole ring.) Told
+ * from the body's edges in the band the thread is in - and, along a stretch at an end with none of them, from what
+ * is under the thread's roots there: an end taken into a body joined to it (a stud sunk into a plate, a head put on
+ * over the thread's top) is still all there, one cut off is not.
+ */
+function threadWhole(s: Shape3D, t: ThreadCut): boolean {
+  const depth = threadDepth(t.pitch, t.inside) * 1.05 + 0.25 * t.pitch;
+  const [inner, outer] = t.inside ? [t.r, t.r + depth] : [0, t.r];
+  const eps = 1e-3 * Math.max(1, t.r);
+  const u = norm(cross(t.a, Math.abs(t.a[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]));
+  const v = cross(t.a, u);
+  let lo = Infinity;
+  let hi = -Infinity;
+  const angles: number[] = [];
+  for (const e of s.edges)
+    for (const k of [0, 0.25, 0.5, 0.75, 1]) {
+      const d = sub(e.pointAt(k).toTuple() as Vec3, t.c);
+      const along = dot(d, t.a);
+      const off = sub(d, scale(t.a, along));
+      const rr = len(off);
+      if (rr < inner - eps || rr > outer + eps) continue;
+      lo = Math.min(lo, along);
+      hi = Math.max(hi, along);
+      if (rr > eps && along > t.t0 - eps && along < t.t1 + eps) angles.push(Math.atan2(dot(off, v), dot(off, u)));
+    }
+  if (angles.length < 3) return false;
+  // (All round: no wide gap between the ways its edges lie from the axis.)
+  angles.sort((x, y) => x - y);
+  let gap = angles[0] + 2 * Math.PI - angles[angles.length - 1];
+  for (let k = 1; k < angles.length; k++) gap = Math.max(gap, angles[k] - angles[k - 1]);
+  if (!(gap < (2 * Math.PI) / 3)) return false;
+  // All along: its edges reach both ends - or the stretch past them is still the body under the thread's roots
+  // (a little further in than they go), all round, at least once a turn. (Told by its edges alone, a stud sunk into
+  // the plate it was joined to was refused as cut short: the joint takes away the edges at that end.)
+  const tol = 0.05 * t.pitch;
+  const open: [number, number][] = [];
+  if (!(lo <= t.t0 + tol)) open.push([t.t0, Math.min(lo, t.t1)]);
+  if (!(hi >= t.t1 - tol)) open.push([Math.max(hi, t.t0), t.t1]);
+  if (!open.length) return true;
+  const under = t.r + (t.inside ? 1 : -1) * (threadDepth(t.pitch, t.inside) + 0.1 * t.pitch);
+  const at: Vec3[] = [];
+  for (const [a0, a1] of open) {
+    const n = Math.max(1, Math.ceil((a1 - a0) / t.pitch));
+    for (let k = 0; k < n; k++) {
+      const along = add(t.c, scale(t.a, a0 + ((k + 0.5) * (a1 - a0)) / n));
+      for (let j = 0; j < 8; j++) at.push(add(along, add(scale(u, under * Math.cos((j * Math.PI) / 4)), scale(v, under * Math.sin((j * Math.PI) / 4)))));
+    }
+  }
+  // (One at a time: a stretch cut off is told by its first point.)
+  return at.every((q) => insideOf(s, [q], true)[0]);
+}
+
+/**
+ * A thread's sloping sides on the body, told by their shape: a screw's surface (the same when turned about an axis
+ * and moved along it together) that goes as far along in a turn as a thread of this project does. A thread step's
+ * faces are known by their step - but a side cut into since (a bolt split along its length) is the cut's face then,
+ * and handed to the kernel's own offset it broke the engine down, or took minutes.
+ */
+function screwFaces(s: Shape3D): boolean {
+  const leads = [...threadsCut].filter(([step]) => stepsNow.has(step)).map(([, t]) => t.pitch * threadStarts(t.starts));
+  if (!leads.length) return false;
+  for (const face of s.faces) {
+    if (PLAIN_SURFACES.has(face.geomType)) continue;
+    const lead = screwLead(face);
+    if (lead !== null && leads.some((l) => Math.abs(lead - l) < 0.03 * l)) return true;
+  }
+  return false;
+}
+
+/**
+ * How far along a face's surface goes in a turn round its axis, if it is a screw's (null: it is not one). Its
+ * normals, sampled, must all be square to one motion that turns about an axis while it moves along it: the
+ * smallest of six numbers (a matrix's eigenvalues) near nought, the next well clear of it (a round face has two
+ * such motions, turning and sliding along).
+ */
+function screwLead(face: Face): number | null {
+  const oc = getOC();
+  const g = new oc.BRepGProp_Face(face.wrapped, false);
+  const p = new oc.gp_Pnt();
+  const n = new oc.gp_Vec();
+  try {
+    const { uMin, uMax, vMin, vMax } = face.UVBounds;
+    const at: Vec3[] = [];
+    const dirs: Vec3[] = [];
+    for (let i = 0; i < 5; i++)
+      for (let j = 0; j < 5; j++) {
+        g.Normal(uMin + ((uMax - uMin) * (i + 0.5)) / 5, vMin + ((vMax - vMin) * (j + 0.5)) / 5, p, n);
+        const l = Math.hypot(n.X(), n.Y(), n.Z());
+        if (!(l > 0)) continue;
+        at.push([p.X(), p.Y(), p.Z()]);
+        dirs.push([n.X() / l, n.Y() / l, n.Z() / l]);
+      }
+    if (at.length < 12) return null;
+    const mid = scale(at.reduce((x, y) => add(x, y), [0, 0, 0] as Vec3), 1 / at.length);
+    const size = Math.sqrt(at.reduce((m, q) => m + dot(sub(q, mid), sub(q, mid)), 0) / at.length);
+    if (!(size > 0)) return null;
+    // (Measured from the samples' middle, in their own spread: the six numbers alike in size.)
+    const M = Array.from({ length: 6 }, () => new Array<number>(6).fill(0));
+    for (let k = 0; k < at.length; k++) {
+      const row = [...cross(scale(sub(at[k], mid), 1 / size), dirs[k]), ...dirs[k]];
+      for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) M[i][j] += row[i] * row[j];
+    }
+    const [e0, e1] = eigenSym(M);
+    if (!(e0.value < 1e-8 * at.length && e1.value > 100 * Math.max(e0.value, 1e-14 * at.length))) return null;
+    // The motion: turning about `a` while moving `u` (along it, as much as it goes in a turn over 2 pi).
+    const a = e0.vector.slice(0, 3) as Vec3;
+    const u = e0.vector.slice(3) as Vec3;
+    const aa = dot(a, a);
+    if (!(aa > 1e-6)) return null;
+    return Math.abs((2 * Math.PI * dot(u, a)) / aa) * size;
+  } catch {
+    return null;
+  } finally {
+    g.delete();
+    p.delete();
+    n.delete();
+  }
+}
+
+/** A symmetric matrix's eigenvalues, smallest first, each with its unit vector (Jacobi's turns). */
+function eigenSym(A: number[][]): { value: number; vector: number[] }[] {
+  const n = A.length;
+  const a = A.map((r) => [...r]);
+  const v = a.map((_, i) => a.map((__, j) => (i === j ? 1 : 0)));
+  const turn = (m: number[][], k: number, p: number, q: number, c: number, s: number, rows: boolean) => {
+    const x = rows ? m[p][k] : m[k][p];
+    const y = rows ? m[q][k] : m[k][q];
+    if (rows) [m[p][k], m[q][k]] = [c * x - s * y, s * x + c * y];
+    else [m[k][p], m[k][q]] = [c * x - s * y, s * x + c * y];
+  };
+  for (let sweep = 0; sweep < 50; sweep++) {
+    let off = 0;
+    let diag = 0;
+    for (let p = 0; p < n; p++) {
+      diag += a[p][p] * a[p][p];
+      for (let q = p + 1; q < n; q++) off += a[p][q] * a[p][q];
+    }
+    if (!(off > 1e-26 * diag)) break;
+    for (let p = 0; p < n; p++)
+      for (let q = p + 1; q < n; q++) {
+        if (a[p][q] === 0) continue;
+        const theta = (a[q][q] - a[p][p]) / (2 * a[p][q]);
+        const t = (theta >= 0 ? 1 : -1) / (Math.abs(theta) + Math.sqrt(theta * theta + 1));
+        const c = 1 / Math.sqrt(t * t + 1);
+        const s = t * c;
+        for (let k = 0; k < n; k++) turn(a, k, p, q, c, s, false);
+        for (let k = 0; k < n; k++) turn(a, k, p, q, c, s, true);
+        for (let k = 0; k < n; k++) turn(v, k, p, q, c, s, false);
+      }
+  }
+  return a.map((_, i) => ({ value: a[i][i], vector: v.map((r) => r[i]) })).sort((x, y) => x.value - y.value);
+}
 
 /**
  * A threaded body grown by `by` (the clearance a Subtract keeps round it). The kernel's own offset of a thread's
@@ -4665,11 +4923,20 @@ let stepsNow = new Set<string>();
  * So: its grooves filled back in (a cylinder over the thread's reach - what it was before the thread), that
  * grown, and the same thread cut on its round face - a thread that much bigger all round (in a hole: that much
  * smaller), which is what a nut cut with it needs to turn on the bolt with that gap.
- * Null when the body has no thread of its own any more, or it doesn't work out (the plain way is tried then).
+ * Null when the body has no thread of its own any more (the plain way is tried then). A body with a thread's sloping
+ * sides on it that this can't grow: why, said at once (the kernel's own offset of them took from 15 s to over 15
+ * minutes to fail, or broke the engine down).
  */
-function grownThreaded(s: Shape3D, by: number, bodyId: string): Shape3D[] | null {
-  const cut = [...threadsCut].filter(([step, t]) => t.body === bodyId && stepsNow.has(step)).map(([, t]) => t);
-  if (!cut.length) return null;
+function grownThreaded(s: Shape3D, by: number, bodyId: string): Shape3D[] | string | null {
+  const { cuts: cut, flanks, scaled } = threadsOn(s, bodyId);
+  // (Its thread's sides told by their shape where no step says so: cut into since - see screwFaces.)
+  const threaded = flanks || screwFaces(s);
+  const no = (why = NOT_CLEAR) => (threaded ? why.replace("@", String(+by.toFixed(4))) : null);
+  if (scaled) return no(THREAD_SCALED);
+  if (!cut.length) return no(THREAD_CHANGED);
+  // (No groove left to cut at that clearance: threadFace's "more than the thread is deep".)
+  if (cut.some((t) => !(threadDepth(t.pitch, t.inside) - by > 0))) return no(THREAD_SHALLOW);
+  if (cut.some((t) => !threadWhole(s, t))) return no(THREAD_SHORT);
   try {
     // Its grooves filled in.
     let plain = s;
@@ -4686,13 +4953,15 @@ function grownThreaded(s: Shape3D, by: number, bodyId: string): Shape3D[] | null
       plain = unify((plain.cut(ring.clone()) as Shape3D).fuse(ring) as Shape3D);
     }
     // (Nothing filled: there is no thread on it now - something else was done to it since.)
-    if (!(Math.abs(measureVolume(plain)) > v0 * (1 + 1e-9))) return null;
+    if (!(Math.abs(measureVolume(plain)) > v0 * (1 + 1e-9))) return no();
+    // (A thread's sides still there: one no record is known for - a thread repeated as a feature, say.)
+    if (screwFaces(plain)) return no(THREAD_CHANGED);
     const grown = grownBy(plain, by);
-    if (!grown || grown.length !== 1) return null;
+    if (!grown || grown.length !== 1) return no();
     let out = grown[0];
     for (const t of cut) {
       const want = t.r + (t.inside ? -by : by);
-      if (!(want > 0)) return null;
+      if (!(want > 0)) return no(THREAD_SHALLOW);
       const face = out.faces.find((g) => {
         if (g.geomType !== "CYLINDRE") return false;
         const cy = cylinderOf(g);
@@ -4702,7 +4971,7 @@ function grownThreaded(s: Shape3D, by: number, bodyId: string): Shape3D[] | null
         const d = sub(cy.c, t.c);
         return len(sub(d, scale(t.a, dot(d, t.a)))) < 1e-4 * Math.max(1, want);
       });
-      if (!face) return null;
+      if (!face) return no();
       // Along the first thread's own stretch - but not into what has grown towards it: an end that stops at a
       // shoulder (under a bolt's head) stops the clearance short of where it did, the shoulder having come that
       // much nearer. (Run on to the old end, the groove cut into the grown head, and the hole had a ridge there.)
@@ -4710,12 +4979,12 @@ function grownThreaded(s: Shape3D, by: number, bodyId: string): Shape3D[] | null
       for (const e of face.edges) for (const k of [0, 0.25, 0.5, 0.75, 1]) along.push(dot(sub(e.pointAt(k).toTuple() as Vec3, t.c), t.a));
       const g0 = Math.min(...along);
       const g1 = Math.max(...along);
-      out = threadFace(out, face, t.pitch, t.left, { t0: Math.max(t.t0, g0), t1: Math.min(t.t1, g1), anchor: t.t0, phase: t.phase, shallow: by, c: t.c, a: t.a }, undefined, t.starts ?? 1);
+      out = threadFace(out, face, t.pitch, t.left, { t0: Math.max(t.t0, g0), t1: Math.min(t.t1, g1), anchor: t.t0 + (t.shift ?? 0), phase: t.phase, shallow: by, c: t.c, a: t.a }, undefined, t.starts ?? 1);
     }
-    return Math.abs(quickVolume(out)) > 0 ? [out] : null;
+    return Math.abs(quickVolume(out)) > 0 ? [out] : no();
   } catch (err) {
     if (isFault(err)) throw err;
-    return null;
+    return no();
   }
 }
 
@@ -5790,6 +6059,15 @@ function transform(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void {
   const op = f.op;
   if (f.hole) return holePattern(f, ctx);
   if (f.steps?.length) return featureRepeat(f, ctx);
+  // A threaded body scaled: its thread's sides are this step's faces now (see threadsScaled). (Left at its size,
+  // its thread is the one cut.)
+  if (op.kind === "scale" || op.kind === "scaleXYZ") {
+    const same = (op.kind === "scale" ? [op.factor] : op.factors).every((k) => Math.abs(k - 1) < 1e-12);
+    const threaded = same ? [] : f.bodies.filter((id) => !!ctx.bodies.get(id) && threadFlanks(ctx.bodies.get(id)!, id).length > 0);
+    // (A copy's name too: `${f.id}:${id}:0`.)
+    if (threaded.length) threadsScaled.set(f.id, new Set(threaded.flatMap((id) => [id, `${f.id}:${id}:0`])));
+    else threadsScaled.delete(f.id);
+  }
   const copies: [string, Shape3D][] = [];
   for (const id of f.bodies) {
     const body = need(ctx.bodies, id);
