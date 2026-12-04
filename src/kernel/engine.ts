@@ -68,7 +68,7 @@ import { arcSpine, carriedFrames, evenly, gentle, guideCurve, oriented, plainSpi
 import { castOwn, deepCopy, distinctCount, hairThin, meshVolume, openEdges, pinchedEdges, shapeValid, solidCount, subShapes } from "./health";
 import { healthOf, isHealthy, repairShape } from "./repair";
 export { shapeValid } from "./health";
-import { applyPlan, boundaryEdges, cachedPlan, deleteFaces, isClosed, selfCrossings, subdivide } from "../freeform/cage";
+import { applyPlan, boundaryEdges, cachedPlan, cageParts, deleteFaces, isClosed, selfCrossings, subdivide } from "../freeform/cage";
 import { useSafeBooleans, withoutInternals } from "./safeBooleans";
 import { useReleases } from "./release";
 import { keepVersions } from "./pastVersions";
@@ -3489,15 +3489,18 @@ function checkedFreeform(cage: { verts: Vec3[]; faces: [number, number, number, 
     if (thicken) throw new Error("That thickness doesn't fit this surface (it folds into itself) - try a thinner one, or the other side");
     throw e;
   }
-  const closed = isClosed(cage) || !!thicken;
+  // (Several pieces: all closed, or the open ones given a wall - solids, as many at most as there are pieces.)
+  const parts = cageParts(cage);
+  const closed = !!thicken || parts.every((p) => isClosed(p));
   const degenerate = "This freeform has collapsed somewhere (cage points on top of each other, or a face squashed flat) - move those points apart";
   if (!shapeValid(shape)) {
-    const r = repairShape(shape, { maxSolids: 1 });
+    const r = repairShape(shape, { maxSolids: parts.length });
     if (!r) throw new Error(thicken ? "That thickness doesn't fit this surface (it folds into itself) - try a thinner one, or the other side" : degenerate);
     editNotes.push(`Repaired automatically: ${r.fixes.join(", ")}.`);
     shape = r.shape;
   }
-  if (closed && (subShapes(shape, "SOLID").length !== 1 || !(quickVolume(shape) > 0))) throw new Error(degenerate);
+  const solids = closed ? subShapes(shape, "SOLID").length : 1;
+  if (closed && (solids < 1 || solids > parts.length || !(quickVolume(shape) > 0))) throw new Error(degenerate);
   return shape;
 }
 

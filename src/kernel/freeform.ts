@@ -6,7 +6,8 @@ import { cast, getOC, type Shape3D } from "replicad";
 import { quickVolume } from "./ocFree";
 import { subShapes } from "./health";
 import { cubicKnots, interpolateGrid } from "../freeform/bspline";
-import { isClosed, limitPoints, roundWallCage, subdivide, type Cage, type Subdivided } from "../freeform/cage";
+import { cageParts, isClosed, limitPoints, roundWallCage, subdivide, type Cage, type Subdivided } from "../freeform/cage";
+import { makeCompound } from "replicad";
 
 export interface Thicken {
   thickness: number;
@@ -18,6 +19,22 @@ export interface Thicken {
 /** `ready`: the cage already subdivided, its points on the smooth surface (else done here). `notes`: what to say. */
 export function cageToShape(cage: Cage, levels = 3, thicken?: Thicken, ready?: Subdivided, notes?: string[]): Shape3D {
   if (!cage.faces.length) throw new Error("The freeform has no faces");
+  // Several pieces (shapes added beside each other in one freeform): each made by itself - a closed one a solid, an
+  // open one a surface or, with a thickness, a wall - and the solids joined: one where they run into each other.
+  const parts = ready ? [cage] : cageParts(cage);
+  if (parts.length > 1) {
+    const solids: Shape3D[] = [];
+    const sheets: Shape3D[] = [];
+    for (const p of parts) {
+      const open = !isClosed(p);
+      const made = cageToShape(p, levels, open ? thicken : undefined, undefined, notes);
+      (open && !(thicken && thicken.thickness > 0) ? sheets : solids).push(made);
+    }
+    let all: Shape3D | null = null;
+    for (const s of solids) all = all ? (all.fuse(s) as Shape3D) : s;
+    if (!sheets.length) return all!;
+    return makeCompound([...(all ? [all] : []), ...sheets] as never) as unknown as Shape3D;
+  }
   // Its edge rolled over: the cage made a closed one the thickness thick, and smoothed as such (see solidifyCage).
   // (Rounds put on the thickened sheet's edge would not build on its moved surfaces.)
   if (thicken?.round && thicken.thickness > 0 && !isClosed(cage) && !ready) return cageToShape(roundWallCage(cage, thicken.thickness, thicken.side), levels, undefined, undefined, notes);

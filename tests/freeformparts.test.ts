@@ -1,0 +1,59 @@
+// Run: npx tsx tests/freeformparts.test.ts - a freeform of several pieces (shapes added in one edit), and a surface
+// extended from border edges.
+import type { Feature, Vec3 } from "../src/doc/types";
+import { addCage, boundaryEdges, cageParts, extendBorder, isClosed, planeCage, roundWallCage, selfCrossings, shapeCage, type Cage } from "../src/freeform/cage";
+import { subShapes } from "../src/kernel/health";
+import { after, check, done, near, volume } from "./kit";
+
+const moved = (c: Cage, d: Vec3): Cage => ({ ...c, verts: c.verts.map((v) => [v[0] + d[0], v[1] + d[1], v[2] + d[2]] as Vec3) });
+const ff = (id: string, cage: Cage, extra: object = {}) => [{ id, name: id, type: "freeform", cage, ...extra } as unknown as Feature];
+const box = shapeCage("box", [40, 40, 40], 2);
+const ball = shapeCage("sphere", [40, 40, 40], 2);
+const one = await after(ff("A", box), "A");
+const vBox = volume(one.body);
+const vBall = volume((await after(ff("B", ball), "B")).body);
+
+{
+  const two = addCage(box, moved(ball, [100, 0, 0])).cage;
+  const parts = cageParts(two);
+  check("two shapes in one cage: two pieces, each closed, the same points and faces between them", parts.length === 2 && parts.every(isClosed) && parts[0].verts.length + parts[1].verts.length === two.verts.length && parts[0].faces.length === box.faces.length, parts.map((p) => p.faces.length));
+  const r = await after(ff("T", two), "T");
+  check("... apart: one body of two solids, as much as both", !r.err && !!r.body && subShapes(r.body, "SOLID").length === 2 && near(volume(r.body), vBox + vBall, 1e-3 * (vBox + vBall)), r.err ?? { v: volume(r.body), both: vBox + vBall });
+}
+{
+  const two = addCage(box, moved(ball, [25, 0, 0])).cage;
+  check("two shapes run into each other: not taken for a shape passing through itself", selfCrossings(two, 2, 1).length === 0);
+  const r = await after(ff("J", two), "J");
+  const v = volume(r.body);
+  check("... made one solid: more than either, less than both", !r.err && !!r.body && subShapes(r.body, "SOLID").length === 1 && v > Math.max(vBox, vBall) * 1.02 && v < (vBox + vBall) * 0.98, r.err ?? { v, vBox, vBall });
+}
+{
+  const sheet = moved(planeCage([60, 60], 2), [120, 0, 0]);
+  const mix = addCage(box, sheet).cage;
+  check("a box and a surface in one cage: the wall cage keeps the box, and makes the surface a closed wall", cageParts(roundWallCage(mix, 2, "up")).every(isClosed));
+  for (const round of [true, false]) {
+    const r = await after(ff(`M${+round}`, mix, { thickness: 2, thickSide: "up", thickRound: round }), `M${+round}`);
+    const v = volume(r.body);
+    check(`... with a thickness of 2 (${round ? "edge rolled" : "edge square"}): two solids, the box and a plate of about 60 x 60 x 2`, !r.err && !!r.body && subShapes(r.body, "SOLID").length === 2 && v - vBox > 60 * 60 * 2 * 0.6 && v - vBox < 60 * 60 * 2 * 1.2, r.err ?? { plate: v - vBox });
+  }
+  const bare = await after(ff("S", mix), "S");
+  check("... with no thickness: built all the same (a solid and a surface)", !bare.err && !!bare.body && subShapes(bare.body, "SOLID").length === 1, bare.err);
+}
+{
+  // One face, 60 x 60: its four edges are all border.
+  const flat = planeCage([60, 60], 1);
+  const edges = boundaryEdges(flat);
+  const e0 = edges[0];
+  const opposite = edges.find(([a, b]) => a !== e0[0] && a !== e0[1] && b !== e0[0] && b !== e0[1])!;
+  const r1 = extendBorder(flat, [], [e0]);
+  check("a surface extended from one border edge: one face more, the new outer edge given", !!r1 && r1.cage.faces.length === 2 && r1.edges.length === 1 && r1.verts.length === 2, r1 && r1.cage.faces.length);
+  const r2 = extendBorder(flat, [], [e0, opposite]);
+  check("... from two opposite edges: a face beyond each, none beyond the other two", !!r2 && r2.cage.faces.length === 3 && r2.edges.length === 2, r2 && r2.cage.faces.length);
+  const far = r1 ? Math.max(...r1.verts.map((i) => Math.hypot(...(r1.cage.verts[i] as number[])))) : 0;
+  check("... outwards: the new points further from the middle than any there was", far > Math.hypot(30, 30) + 1, far);
+  const sharp = extendBorder({ ...flat, creases: [[e0[0], e0[1]]] }, [], [opposite]);
+  check("... a sharp edge on it is still sharp", sharp?.cage.creases?.length === 1);
+  const built = await after(ff("X", r2!.cage, { thickness: 2, thickSide: "up", thickRound: false }), "X");
+  check("... and it builds: a plate three faces long", !built.err && volume(built.body) > 60 * 60 * 2 * 2, built.err ?? volume(built.body));
+}
+done();

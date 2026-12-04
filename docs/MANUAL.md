@@ -478,9 +478,16 @@ sketch. A sketch stays in view until every region of it is used.
   The plane is kept with the shape and shown with its mark. With one there,
   **Add mirror** adds a second (and a third) the same way: moves are mirrored
   across each, and across them together (two square planes: four copies of
-  each point). Points picked on an
+  each point). **Add**, on the line before Symmetry, puts one more box,
+  cylinder, sphere, torus or surface in the shape being edited, beside what
+  is there (a surface asks for its plane): set its size, drag the arrows to
+  put it in place, then shape it with the rest, bridge faces to it or connect
+  edges to it. Pieces that run into each other are made one solid; pieces
+  apart stay one body in several pieces. Points picked on an
   open border → **Extend surface** adds a face beyond each border edge
-  between them. Undo / Redo step through the cage changes. A shape that
+  between them; edges of the border picked (one or several) have it in
+  **Edges**: a new face beyond each, its outer edge picked to drag further
+  out - on a surface with a thickness too. Undo / Redo step through the cage changes. A shape that
   passes through itself shows red and is refused. With edges picked the line
   has Move / Turn / Scale, **Edges** - one menu of what can be done to them
   (Sharp or Smooth edge, Sharp or Smooth loop, Add or Remove edge loop, Fill

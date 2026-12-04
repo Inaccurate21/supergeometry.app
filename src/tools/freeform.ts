@@ -17,7 +17,7 @@ import { isExpression } from "../ui/ui";
 import { faceCage, facesNormal, liftOnto, onCorners, toFaces } from "../freeform/faceGrid";
 import { carryCreases, edgeLoopOf, removeEdgeLoop, withCreases } from "../freeform/cage";
 import { mirrorGroup, mirrorMove, mirrorPerms, twinsAcross, type Affine, type Mirror } from "../freeform/mirror";
-import { applyPlan, archBridge, planeCage, roundWallCage, borderChains, cachedPlan, planIndices, smoothNormals, type SubdivPlan, bridgeChains, bridgeFaces, shapeCage, sweepFace, type Chain, boundaryEdges, bridgeLoops, cageEdgeKey, extendBorder, cageEdges, deleteFaces, extrudeFaces, fillHole, holeLoops, insertEdgeLoop, insetFaces, isClosed, primitiveCage, refineCage, selfCrossings, subdivide, type Cage, type CagePrimitive } from "../freeform/cage";
+import { applyPlan, archBridge, planeCage, roundWallCage, borderChains, cachedPlan, planIndices, smoothNormals, type SubdivPlan, bridgeChains, bridgeFaces, shapeCage, sweepFace, type Chain, boundaryEdges, bridgeLoops, cageEdgeKey, extendBorder, addCage, cageEdges, deleteFaces, extrudeFaces, fillHole, holeLoops, insertEdgeLoop, insetFaces, isClosed, primitiveCage, refineCage, selfCrossings, subdivide, type Cage, type CagePrimitive } from "../freeform/cage";
 import { add, cross, dot, len, niceStep, norm, scale, sub, xDirFor } from "../geom";
 import type { PanelItem } from "../ui/ui";
 import { fmtLen } from "../units";
@@ -43,9 +43,10 @@ type Follow = { fo: FreeformFollow; expr: string; drag?: Drag };
  * Re-made from `base` on every slider move; the next tap or step keeps it.
  */
 type Live =
-  | { kind: "shape"; prim: "box" | "cylinder" | "sphere" | "torus"; size: Vec3; rows: number }
+  /** (`base`: a shape added to a freeform being edited - the cage it is added to, the shape beside it.) */
+  | { kind: "shape"; prim: "box" | "cylinder" | "sphere" | "torus"; size: Vec3; rows: number; base?: Cage }
   /** A new flat surface on the plane picked: its width, depth and faces in the card. */
-  | { kind: "sheet"; size: [number, number]; rows: number; at: Vec3; x: Vec3; y: Vec3; n: Vec3 }
+  | { kind: "sheet"; size: [number, number]; rows: number; at: Vec3; x: Vec3; y: Vec3; n: Vec3; base?: Cage }
   | { kind: "sweep"; base: Cage; face: number; steps: number; length: number; bend: number; taper: number; size: number }
   | { kind: "inset"; base: Cage; faces: number[]; amount: number }
   | { kind: "bridge"; base: Cage; fa: number; fb: number; arch: number; segments: number; span: number };
@@ -241,6 +242,8 @@ export class FreeformTool implements Tool {
   private placing = false;
   /** A new surface waiting for the plane it goes on. */
   private choosingPlane = false;
+  /** Add, Surface: the cage it is added to, while its plane is chosen. */
+  private addBase: Cage | null = null;
   /** Shaping a face of a body (Freeform Face), not a body of its own. */
   private face: FaceShaping | null = null;
   /** The gimbal's (and the drag's) axes: the world's, or along the face and out of it. */
@@ -774,8 +777,64 @@ export class FreeformTool implements Tool {
     );
   }
 
+  /** About half as big as what is there, as a round number (40 on nothing). */
+  private addSize(): number {
+    const d = Math.max(0, ...[0, 1, 2].map((k) => Math.max(...this.cage.verts.map((v) => v[k])) - Math.min(...this.cage.verts.map((v) => v[k]))));
+    if (!(d > 0)) return 40;
+    const p = 10 ** Math.floor(Math.log10(d / 2));
+    const m = d / 2 / p;
+    return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p;
+  }
+
+  /** Add on the line: a box, cylinder, sphere, torus or surface more, in this freeform. */
+  private addShape(prim: CagePrimitive): void {
+    const s = this.addSize();
+    if (prim === "plane") {
+      // A surface: the plane (or flat face) it lies on first, as a new one.
+      this.addBase = structuredClone(this.cage);
+      this.choosingPlane = true;
+      this.picks = [];
+      this.drawMarks();
+      this.gimbal?.dispose();
+      this.gimbal = null;
+      const view = this.app.view;
+      view.setOriginPlanesVisible(true);
+      this.app.ui.setHint("Tap a plane or a flat face to put the new surface on.");
+      const on = (id: string) => () => {
+        const plane = view.planeOf(id);
+        if (plane && this.choosingPlane) this.placeOn({ plane, at: plane.origin });
+      };
+      this.app.ui.showPanel({
+        title: "Add surface",
+        items: [
+          { type: "button", label: "XY (floor)", onClick: on("XY") },
+          { type: "button", label: "XZ (front)", onClick: on("XZ") },
+          { type: "button", label: "YZ (side)", onClick: on("YZ") },
+          ...view.construction.planes.map((c) => ({ type: "button" as const, label: c.name, onClick: on(c.id) })),
+        ],
+        onCancel: () => this.stopAddPlane(),
+      });
+      return;
+    }
+    this.placing = true;
+    this.startLive({ kind: "shape", prim, size: prim === "torus" ? [s, s, s * 0.3] : [s, s, s], rows: 2, base: structuredClone(this.cage) });
+    this.note(`Add ${prim}`, false);
+    this.app.ui.toast("Added beside the shape: set its size, drag the arrows to put it in place, then tap it to shape it");
+  }
+
+  /** Add, Surface given up before its plane was tapped: back to the shape as it was. */
+  private stopAddPlane(): void {
+    this.addBase = null;
+    this.choosingPlane = false;
+    this.app.setHover(null);
+    this.app.view.setOriginPlanesVisible(false);
+    this.panel();
+    this.hint();
+  }
+
   private panel(): void {
     if (this.reopen) return this.reopenPanel();
+    if (this.addBase) return;
     const n = this.selectedVerts().length;
     const items: PanelItem[] = this.liveItems();
     if (n && (!this.live || this.live.kind === "shape" || this.live.kind === "sheet")) {
@@ -821,7 +880,18 @@ export class FreeformTool implements Tool {
     if (!this.live && !this.placing && this.picks.length && this.picks.every((x) => x.kind === "edge")) return this.edgePanel(items, n);
     // Symmetry: with nothing picked, only faces (the first side, or both), or everything (Select all) - not with
     // some of the points or edges.
-    if (!this.live && !this.placing && (this.picks.every((x) => x.kind === "face") || this.allPicked())) this.symItems(items);
+    if (!this.live && !this.placing && (this.picks.every((x) => x.kind === "face") || this.allPicked())) {
+      // Add: one more shape or surface in this freeform, beside what is there - to shape with it, bridge to it or
+      // connect to it. (Before Symmetry.)
+      items.push({
+        type: "choice",
+        menu: "Add",
+        options: [{ id: "box", label: "Box" }, { id: "cylinder", label: "Cylinder" }, { id: "sphere", label: "Sphere" }, { id: "torus", label: "Torus" }, { id: "plane", label: "Surface" }],
+        value: "",
+        onChange: (id) => this.addShape(id as CagePrimitive),
+      });
+      this.symItems(items);
+    }
     // Points on an open border picked (two or more along it): new faces beyond them.
     const pickedVerts = this.picks.filter((p): p is Extract<Pick, { kind: "vert" }> => p.kind === "vert").map((p) => p.i);
     // (Not with everything picked - Select all: the line is as on a shape with no hole.)
@@ -1038,6 +1108,19 @@ export class FreeformTool implements Tool {
     // (Every edge picked - Select all: as on a shape with no hole, none of a hole's tools.)
     const everything = this.allPicked();
     const rimPicked = !everything && edges.some((e) => open.has(key(e)));
+    // Edges of the open border picked (one or several): the surface goes on beyond them, a new face from each, and
+    // the new outer edges are picked - to drag further out.
+    if (rimPicked)
+      acts.push({
+        id: "extend",
+        label: "Extend surface",
+        run: () => {
+          const r = extendBorder(this.cage, [], edges.filter((e) => open.has(key(e))));
+          if (!r) return;
+          this.changeCage(r.cage, r.edges.map((e) => ({ kind: "edge" as const, e })), "Extend surface");
+          this.app.ui.toast("Extended: drag the arrows to pull the new edge further out");
+        },
+      });
     if (edges.length === 1) {
       const e = edges[0];
       acts.push({ id: "addloop", label: "Add edge loop", run: () => this.addEdgeLoop(e) });
@@ -1311,11 +1394,20 @@ export class FreeformTool implements Tool {
     let picks: Pick[] = [];
     if (l.kind === "shape") {
       next = shapeCage(l.prim, l.size, l.rows);
-      if (this.placing) picks = next.verts.map((_, i) => ({ kind: "vert" as const, i }));
+      if (l.base) {
+        // Added: beside the shape there is (clear of it, on the same floor), all of it picked to be moved into place.
+        const r = addCage(l.base, besideCage(l.base, next));
+        next = r.cage;
+        picks = r.verts.map((i) => ({ kind: "vert" as const, i }));
+      } else if (this.placing) picks = next.verts.map((_, i) => ({ kind: "vert" as const, i }));
     } else if (l.kind === "sheet") {
       const flat = planeCage(l.size, Math.max(1, Math.round(l.rows)));
       next = { faces: flat.faces, verts: flat.verts.map((v) => add(l.at, add(add(scale(l.x, v[0]), scale(l.y, v[1])), scale(l.n, v[2])))) };
-      if (this.placing) picks = next.verts.map((_, i) => ({ kind: "vert" as const, i }));
+      if (l.base) {
+        const r = addCage(l.base, next);
+        next = r.cage;
+        picks = r.verts.map((i) => ({ kind: "vert" as const, i }));
+      } else if (this.placing) picks = next.verts.map((_, i) => ({ kind: "vert" as const, i }));
     } else if (l.kind === "sweep") {
       const r = sweepFace(l.base, l.face, l);
       if (r) ((next = r.cage), (picks = [{ kind: "face", f: r.face }]));
@@ -1328,7 +1420,7 @@ export class FreeformTool implements Tool {
     }
     if (!next) return false;
     // (A live step is made again from the cage it began on: that one's sharp edges, each time.)
-    this.cage = "base" in l ? carryCreases(l.base, next) : next;
+    this.cage = "base" in l && l.base ? carryCreases(l.base, next) : next;
     this.picks = picks;
     this.rebuild();
     this.placeGimbal();
@@ -1783,6 +1875,19 @@ export class FreeformTool implements Tool {
     const x = norm(at.plane.xDir);
     const n = norm(at.plane.normal);
     const y = cross(n, x);
+    // Added to a freeform being edited: a piece more of its cage, all of it picked to be moved into place.
+    if (this.addBase) {
+      const base = this.addBase;
+      const s = this.addSize();
+      this.addBase = null;
+      this.choosingPlane = false;
+      this.app.setHover(null);
+      this.app.view.setOriginPlanesVisible(false);
+      this.placing = true;
+      this.startLive({ kind: "sheet", size: [s, s], rows: 4, at: at.at, x, y, n, base });
+      this.note("Add surface", false);
+      return;
+    }
     this.cage = { faces: this.cage.faces, verts: this.cage.verts.map((v) => add(at.at, add(add(scale(x, v[0]), scale(y, v[1])), scale(n, v[2])))) };
     // Its size and faces in the card, like a new box (a 50 × 30 pad was a
     // 60 × 60 sheet to be scaled by 0.83 and 0.5).
@@ -2887,6 +2992,7 @@ export class FreeformTool implements Tool {
   context(): void {
     if (this.dragging) return;
     if (this.symPicking) return this.stopSymPick();
+    if (this.addBase) return this.stopAddPlane();
     if (this.picks.length) return ((this.picks = []), this.selectionChanged());
     if (this.choosingPlane) return this.cancel();
     this.done();
@@ -2896,6 +3002,7 @@ export class FreeformTool implements Tool {
     if (this.reopen && e.key === "Escape") return (this.cancel(), true);
     if (this.reopen && e.key === "Enter") return (this.finishReopen(), true);
     if (e.key === "Escape") {
+      if (this.addBase) return (this.stopAddPlane(), true);
       if (this.fillLoop || this.fillFaces) return (this.endFillPick(), true);
       if (this.symPicking) return (this.stopSymPick(), true);
       if (this.picks.length) ((this.picks = []), this.selectionChanged());
@@ -3244,4 +3351,12 @@ function sameFreeform(was: FreeformFeature, now: { cage: FreeformFeature["cage"]
   const s0 = was.symmetry, s1 = now.symmetry;
   if (!s0 !== !s1) return false;
   return !s0 || !s1 || (near(s0.origin, s1.origin) && near(s0.normal, s1.normal));
+}
+
+/** A new shape's cage moved beside the cage there is: clear of it along X, in line with its middle, on its floor. */
+function besideCage(base: Cage, made: Cage): Cage {
+  const box = (c: Cage, k: number) => [Math.min(...c.verts.map((v) => v[k])), Math.max(...c.verts.map((v) => v[k]))];
+  const [b, m] = [[0, 1, 2].map((k) => box(base, k)), [0, 1, 2].map((k) => box(made, k))];
+  const d: Vec3 = [b[0][1] - m[0][0] + (m[0][1] - m[0][0]) * 0.25, (b[1][0] + b[1][1]) / 2 - (m[1][0] + m[1][1]) / 2, b[2][0] - m[2][0]];
+  return { ...made, verts: made.verts.map((v) => [v[0] + d[0], v[1] + d[1], v[2] + d[2]] as Vec3) };
 }

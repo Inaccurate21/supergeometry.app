@@ -845,6 +845,9 @@ export function solidifyCage(cage: Cage, t: number, side: "up" | "down" | "both"
  * curves (the wall of a cup of twelve faces came out about 70% as thick on it as it is, 93% so).
  */
 export function roundWallCage(cage: Cage, t: number, side: "up" | "down" | "both"): Cage {
+  // (Several pieces: each open one made a wall; a closed one is a solid as it is.)
+  const parts = cageParts(cage);
+  if (parts.length > 1) return parts.map((p) => (isClosed(p) ? p : roundWallCage(p, t, side))).reduce((a, b) => addCage(a, b).cage);
   return solidifyCage(cage.faces.length < 100 ? refineCage(cage) : cage, t, side);
 }
 
@@ -1198,6 +1201,60 @@ export function borderChains(cage: Cage, chosen: Set<string>): Chain[] {
 }
 
 /** Two cages as one (the second's points renumbered after the first's). */
+/**
+ * The pieces of a cage that share no point (a shape added beside another in one freeform), each a cage of its own
+ * with its sharp edges. One piece: the cage itself.
+ */
+export function cageParts(cage: Cage): Cage[] {
+  const root = cage.verts.map((_, i) => i);
+  const find = (i: number): number => {
+    while (root[i] !== i) i = root[i] = root[root[i]];
+    return i;
+  };
+  for (const f of cage.faces) for (let k = 1; k < 4; k++) root[find(f[k])] = find(f[0]);
+  const groups = new Map<number, number[]>();
+  cage.faces.forEach((f, i) => {
+    const r = find(f[0]);
+    const g = groups.get(r);
+    if (g) g.push(i);
+    else groups.set(r, [i]);
+  });
+  if (groups.size <= 1) return [cage];
+  return [...groups.values()].map((fs) => {
+    const idx = new Map<number, number>();
+    const verts: Vec3[] = [];
+    const at = (v: number) => {
+      let n = idx.get(v);
+      if (n === undefined) (idx.set(v, (n = verts.length)), verts.push(cage.verts[v]));
+      return n;
+    };
+    const faces = fs.map((i) => cage.faces[i].map(at) as Quad);
+    const creases = (cage.creases ?? []).flatMap(([a, b]) => (idx.has(a) && idx.has(b) ? [[idx.get(a)!, idx.get(b)!] as [number, number]] : []));
+    return creases.length ? { verts, faces, creases } : { verts, faces };
+  });
+}
+
+/** Which piece (see cageParts) each face of a cage is of; null when it is all one piece. */
+export function facePieces(cage: Cage): number[] | null {
+  const root = cage.verts.map((_, i) => i);
+  const find = (i: number): number => {
+    while (root[i] !== i) i = root[i] = root[root[i]];
+    return i;
+  };
+  for (const f of cage.faces) for (let k = 1; k < 4; k++) root[find(f[k])] = find(f[0]);
+  const of = cage.faces.map((f) => find(f[0]));
+  return of.some((r) => r !== of[0]) ? of : null;
+}
+
+/** Cage `b` put into cage `a` as a piece of its own (sharp edges of both kept): the cage, and b's points in it. */
+export function addCage(a: Cage, b: Cage): { cage: Cage; verts: number[] } {
+  const o = a.verts.length;
+  const creases = [...(a.creases ?? []), ...(b.creases ?? []).map(([p, q]) => [p + o, q + o] as [number, number])];
+  const cage: Cage = { verts: [...a.verts, ...b.verts], faces: [...a.faces, ...b.faces.map((f) => f.map((v) => v + o) as Quad)] };
+  if (creases.length) cage.creases = creases;
+  return { cage, verts: b.verts.map((_, i) => i + o) };
+}
+
 export function joinCages(a: Cage, b: Cage): { cage: Cage; offset: number } {
   const o = a.verts.length;
   return { cage: { verts: [...a.verts, ...b.verts], faces: [...a.faces, ...b.faces.map((f) => f.map((v) => v + o) as Cage["faces"][number])] }, offset: o };
@@ -1349,8 +1406,12 @@ export function selfCrossings(cage: Cage, levels = 2, most = 24): Vec3[] {
   }
   const tested = new Set<number>();
   const out: Vec3[] = [];
+  // (Two pieces of one freeform may run into each other: they are made one body there. Each is told by itself.)
+  const piece = facePieces(cage);
+  const per = 2 * plan.n * plan.n;
   const pair = (i: number, j: number) => {
     if (i === j) return;
+    if (piece && piece[Math.floor(i / per)] !== piece[Math.floor(j / per)]) return;
     const k = i < j ? i * T + j : j * T + i;
     if (tested.has(k)) return;
     tested.add(k);
@@ -1702,9 +1763,11 @@ export function insetFaces(cage: Cage, faces: number[], f = 0.3): { cage: Cage; 
  * direction there, as long as the edges are. Returns the new outer points
  * (picked next, to drag on), or null when no border edge has both ends picked.
  */
-export function extendBorder(cage: Cage, picked: number[]): { cage: Cage; verts: number[] } | null {
+export function extendBorder(cage: Cage, picked: number[], only?: [number, number][]): { cage: Cage; verts: number[]; edges: [number, number][] } | null {
   const sel = new Set(picked);
-  const border = boundaryEdges(cage).filter(([a, b]) => sel.has(a) && sel.has(b));
+  // (Edges picked: those very edges - two opposite edges of one face have all four of its points between them.)
+  const these = only && new Set(only.map(([a, b]) => ekey(a, b)));
+  const border = boundaryEdges(cage).filter(([a, b]) => (these ? these.has(ekey(a, b)) : sel.has(a) && sel.has(b)));
   if (!border.length) return null;
   // The face each border edge belongs to (it runs a→b in that face).
   const faceOf = (a: number, b: number) => cage.faces.find((f) => f.some((v, k) => v === a && f[(k + 1) % 4] === b));
@@ -1738,5 +1801,5 @@ export function extendBorder(cage: Cage, picked: number[]): { cage: Cage; verts:
   // Each new face runs the border edge the other way (so it faces like its neighbour).
   const faces = [...cage.faces];
   for (const [a, b] of border) faces.push([b, a, copy.get(a)!, copy.get(b)!]);
-  return { cage: { verts, faces }, verts: [...copy.values()] };
+  return { cage: { ...cage, verts, faces }, verts: [...copy.values()], edges: border.map(([a, b]) => [copy.get(a)!, copy.get(b)!] as [number, number]) };
 }
