@@ -138,6 +138,12 @@ export const PARTS: Record<string, () => Feature[]> = {
     const b = [circle("c", 0, 0, 10)];
     return [sketch("a", XY(), a), sketch("b", XY(30), b), { id: "E", name: "E", type: "loft", sections: [profile("a", a), profile("b", b)], ruled: false, mode: "new" } as Feature];
   },
+  starloft: () => {
+    // A loft from a 68-pointed star to a circle: its top rim is 69 arcs, running smoothly one into the next.
+    const a = [poly("p", Array.from({ length: 68 }, (_, i) => { const t = ((i + 0.25) * 2 * Math.PI) / 68, r = i % 2 ? 12 : 15; return [r * Math.cos(t), r * Math.sin(t)] as [number, number]; }))];
+    const b = [circle("c", 0, 0, 10)];
+    return [sketch("a", XY(), a), sketch("b", XY(30), b), { id: "E", name: "E", type: "loft", sections: [profile("a", a), profile("b", b)], ruled: false, mode: "new" } as Feature];
+  },
   taper: () => {
     const s = sketch("s", XY(), [poly("h", [0, 1, 2, 3, 4, 5].map((k) => [20 * Math.cos((k * Math.PI) / 3), 20 * Math.sin((k * Math.PI) / 3)] as [number, number]))]);
     const h = sketch("h", XY(25), [circle("h", 0, 0, 5)]);

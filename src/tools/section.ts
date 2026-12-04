@@ -49,6 +49,11 @@ export function turnSection(s: SectionState, about: "x" | "y", angle: number): S
   return { ...rest, plane: { origin: sub(at, scale(normal, s.offset)), normal, xDir } };
 }
 
+/** The section with its arrow moved to `at`, a point on the cut: the cut where it was, turned about there from now on. */
+export function sectionAt(s: SectionState, at: Vec3): SectionState {
+  return { ...s, plane: { ...s.plane, origin: sub(at, scale(s.plane.normal, s.offset)) } };
+}
+
 /**
  * Section view: pick a plane or flat face, then drag the cut along its normal - or turn it, by the two curved
  * double arrows in front of that arrow: one tips the cut up and down, the other swings it left and right, each
@@ -61,9 +66,14 @@ export class SectionTool implements Tool {
   private dragging: { from: ToolPointer; o0: number } | null = null;
   private turning: { about: "x" | "y"; from: ToolPointer; s0: SectionState; per: [number, number] } | null = null;
 
-  constructor(private app: SectionHost) {}
+  /** `at`: started by a tap on the cut face - the arrows go there. */
+  constructor(
+    private app: SectionHost,
+    private at?: Vec3,
+  ) {}
 
   enter(): void {
+    if (this.at && this.app.section) this.app.setSection(sectionAt(this.app.section, this.at));
     this.app.ui.setTools([{ id: "exit", label: "Exit Section", icon: "exit", shortcut: "Esc", run: () => this.app.setTool(null) }]);
     // The view tools stay, this one lit and pulsing (tap it again to close it).
     this.app.ui.setBottom(this.app.bottomTools());
@@ -118,7 +128,17 @@ export class SectionTool implements Tool {
 
   tap(p: ToolPointer): void {
     // With a section set, tapping empty space leaves the tool (the section stays on).
-    if (this.app.section) {
+    const s = this.app.section;
+    if (s) {
+      // A tap on the cut face: the arrow and the turning arrows go there (as the view's turning centre goes where it is
+      // tapped) - the cut stays, and it turns about that point from now on.
+      const at = this.app.view.cutAt(p.x, p.y);
+      if (at) {
+        this.app.setSection(sectionAt(s, at));
+        this.placeHandle();
+        this.app.ui.setHint("The arrows are where you tapped: drag one to move or turn the cut about that point.");
+        return;
+      }
       if (!this.app.view.pick(p.x, p.y, { profiles: false })) this.app.setTool(null);
       return;
     }
@@ -140,7 +160,7 @@ export class SectionTool implements Tool {
     this.handle ??= new Handle(this.app.view, "arrow");
     this.turns ??= { x: new TurnHandle(this.app.view), y: new TurnHandle(this.app.view) };
     this.placeHandle();
-    this.app.ui.setHint("Drag the arrow to move the cut, or one of the curved arrows in front of it to turn the cut. It stays until you delete it in History.");
+    this.app.ui.setHint("Drag the arrow to move the cut, or one of the curved arrows in front of it to turn the cut. Tap the cut face to put them there. It stays until you delete it in History.");
     this.app.ui.showPanel({
       title: "Section View",
       items: [

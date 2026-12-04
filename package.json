@@ -1,8 +1,8 @@
 {
   "name": "supergeometry",
   "private": true,
-  "version": "0.7.8",
-  "appVersion": "0.10.10.0",
+  "version": "0.7.9",
+  "appVersion": "0.10.11.0",
   "description": "Free, browser-based solid modeler for every device.",
   "license": "AGPL-3.0-or-later",
   "type": "module",
@@ -25,8 +25,8 @@
     "@fontsource/roboto-slab": "^5.3.0",
     "fflate": "^0.8.3",
     "opentype.js": "^2.0.0",
-    "replicad": "^1.2.0",
-    "replicad-opencascadejs": "^1.1.0",
+    "replicad": "^1.2.1",
+    "replicad-opencascadejs": "^1.2.1",
     "three": "^0.187.0",
     "web-ifc": "0.0.81"
   },

@@ -80,7 +80,7 @@ function remember(path: string): void {
 
 /** Favourite commands (the star in the list), first in the S box. */
 const FAV = "sg.favCommands";
-function favs(): string[] {
+export function favs(): string[] {
   try {
     return JSON.parse(localStorage.getItem(FAV) ?? "[]") as string[];
   } catch {

@@ -14,6 +14,7 @@ import { shapeValid, subShapes, validNow } from "./health";
 import { faceTriangles } from "./meshing";
 import { borderPieces, borderThrough, boundaryEdges, limitPoints, subdivide, type Cage } from "../freeform/cage";
 import { cageToShape } from "./freeform";
+import { letGo } from "./kernelErrors";
 
 interface Cyl {
   c: Vec3;
@@ -1606,7 +1607,7 @@ export function deleteFaces(body: Shape3D, S: Face[]): Shape3D {
   const airOfS = () => (single ? meet([inFront(single, L) ?? nearS, chord()]) : nearS);
   const matOfS = () => (single ? meet([behind(single, L) ?? nearS, chord()]) : nearS);
   // What each way would add to the body or take from it: a small piece. The body itself is joined or cut only once
-  // per different piece (a body of 400 faces: two seconds and tens of MB, never given back, each time).
+  // per different piece (a body of 400 faces: two seconds and tens of MB, each time).
   type Piece = { op: "fuse" | "cut"; piece: Shape3D | null };
   const fill = (e: Shape3D | null, bound: Shape3D | null): Piece | null => (e && bound ? { op: "fuse", piece: meet([e, bound]) } : null);
   const cut = (e: Shape3D | null, bound: Shape3D | null): Piece | null => (e && bound ? { op: "cut", piece: meet([e, bound]) } : null);
@@ -1680,8 +1681,8 @@ export function deleteFaces(body: Shape3D, S: Face[]): Shape3D {
     const outFaces = out.faces.map((g) => ({ g, t: g.geomType, pts: samples(g), box: g.boundingBox.bounds as number[][] }));
     // Does a result face lie on a kept face's surface? Those of its kind whose boxes meet its own are looked at first
     // - an untouched face is found at once - and the rest only if none of them has it. (Every result face was tried
-    // on every kept one: each try a projection onto the surface, whose memory the engine never gives back. A body
-    // with a name in text on it - 290 faces - took 3.4 GB to delete one fillet face, and broke the engine down.)
+    // on every kept one: each try a projection onto the surface, whose memory the engine of the time kept for good.
+    // A body with a name in text on it - 290 faces - took 3.4 GB to delete one fillet face, and broke it down.)
     const onKept = (h: (typeof outFaces)[number]) => {
       const on = (k: (typeof keptInfo)[number]) => h.pts.every((q) => offSurface(k.f, q) < tol);
       const near = keptInfo.filter((k) => k.t === h.t && boxesMeet(h.box, k.box, tol));
@@ -1806,7 +1807,7 @@ export function unify(body: Shape3D, size?: number, loose?: { linear: number; an
     u.SetLinearTolerance(loose?.linear ?? (size ?? sizeOf(body)) * 1e-6);
     u.SetAngularTolerance(loose?.angular ?? 1e-6);
     u.Build();
-    // (The kernel's handle to the result is given back once the body has its own: release.ts.)
+    // (The kernel's handle to the result is deleted once the body has its own.)
     const made = u.Shape();
     let out: Shape3D;
     try {
@@ -1819,8 +1820,10 @@ export function unify(body: Shape3D, size?: number, loose?: { linear: number; an
     // round either side of its seam came out a face that "didn't meet up".)
     if (out.faces.length !== body.faces.length && !shapeValid(out) && shapeValid(body)) return body;
     return out;
-  } catch {
+  } catch (err) {
     // Merging is tidying only: if OpenCascade can't (a fillet ending on a face split in two), keep the pieces.
+    // (Its error took 864 bytes of the kernel's stack: see kernelErrors.ts.)
+    letGo(err, 864);
     return body;
   } finally {
     u.delete();

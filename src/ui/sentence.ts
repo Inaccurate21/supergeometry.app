@@ -628,6 +628,10 @@ export class Sentence {
         // (A 3D Sketch's Generate Geometry goes beside Draw.)
         const gen = g.id === "draw" ? tools.find((it) => it.id === "generate" && offered(it)) : undefined;
         if (gen) placed.add(gen);
+        // Construction right after Draw, a switch on the line: lit while the lines drawn next are construction lines,
+        // a tap turns it on or off. (It was in Draw's list, as if it were a shape to draw.)
+        const cons = g.id === "draw" ? below.find((it) => it.id === "construction" && offered(it)) : undefined;
+        if (cons) placed.add(cons);
         const w = its.map(retapped);
         const word = this.group(g.id, g.label, g.icon, w, "Pick a line or a shape of the sketch first.");
         // Draw opened with no tool on: Line is on, its list open as ever - a tap on the grid draws at once, a tap
@@ -639,6 +643,7 @@ export class Sentence {
         // (A tool that is on: none of them - but a shape being drawn keeps Draw, another shape a tap away.)
         if (drawing && !(shaping && g.id === "draw") && g.id !== "osnap" && g.id !== "skview") continue;
         words.push(word);
+        if (cons) words.push(this.verb(cons));
         if (gen) words.push(this.verb(gen));
         if (w.length) groups.push({ cap: g.label, words: w });
       }
@@ -647,6 +652,9 @@ export class Sentence {
       if (del && offered(del) && !drawing) words.push(this.verb(del));
       if (del) placed.add(del);
       const rest = [...tools.filter((it) => !placed.has(it) && offered(it)), ...below.filter((it) => !placed.has(it))].map((it) => this.verb(it));
+      // Curves picked: their Delete last on the line, after what can be done with them - not among their values.
+      const del2 = words.findIndex((w) => w.label === "Delete");
+      if (del2 >= 0 && del2 < words.length - 1) words.push(...words.splice(del2, 1));
       // (Not a word on the line: the button at its end is where More is.)
       if (rest.length) groups.push({ cap: "More", words: rest });
     }

@@ -86,8 +86,30 @@ export const customKeys = {
 };
 
 const scopeOf = (id: string) => id.split(":")[0];
+const SCOPES: Scope[] = ["model", "sketch", "other"];
 /** Can the two be on at the same time (so one key cannot be both)? A sketch's tools and the model's are not. */
 const together = (a: string, b: string) => scopeOf(a) === "app" || scopeOf(b) === "app" || scopeOf(a) === scopeOf(b);
+/** A sketch's tool that can be started from the model too (Line: a sketch is begun with it). */
+const fromModel = (c: KeyCommand | undefined) => !!c && scopeOf(c.id) === "sketch" && !!c.anywhere;
+/** As `together`, knowing the commands: a sketch's tool that also starts from the model (Line by L) is on with the
+ * model's tools there. */
+const meet = (a: KeyCommand, b: string, cmds: KeyCommand[]): boolean => {
+  if (together(a.id, b)) return true;
+  const other = cmds.find((c) => c.id === b);
+  return (fromModel(a) && scopeOf(b) === "tool") || (fromModel(other) && scopeOf(a.id) === "tool");
+};
+/**
+ * A model's tool and a sketch's that also starts from the model, of the same name (Offset Edge, O for both): one action
+ * in two places, each run where it belongs (the tool with an edge picked, the sketch's in a sketch). They may have the
+ * same keys: neither takes them from the other.
+ */
+const oneAction = (a: KeyCommand, b: KeyCommand | undefined): boolean =>
+  !!b && a.label === b.label && ((scopeOf(a.id) === "tool" && fromModel(b)) || (scopeOf(b.id) === "tool" && fromModel(a)));
+/** Is the command on (its shortcut set by hand run) in this scope? */
+const inScope = (c: { id: string; anywhere?: boolean }, scope: Scope) => {
+  const s = scopeOf(c.id);
+  return s === "app" || (scope === "model" && (s === "tool" || (s === "sketch" && !!c.anywhere))) || (scope === "sketch" && s === "sketch");
+};
 
 /** The shortcut a command has now: its own by hand, or the app's (undefined: none). */
 export function keyOf(c: KeyCommand, set: Readonly<Record<string, string>> = custom): string | undefined {
@@ -99,24 +121,95 @@ export function keyOf(c: KeyCommand, set: Readonly<Record<string, string>> = cus
  * keys that begin the same way ("G" and "G L" cannot both be: the first would always run before the second).
  */
 export function clash(combo: string, id: string, cmds: KeyCommand[], set: Readonly<Record<string, string>> = custom): { with: KeyCommand; how: "same" | "start" } | null {
+  const me = cmds.find((c) => c.id === id);
   for (const c of cmds) {
     const have = set[c.id];
-    if (c.id === id || !have || !together(c.id, id)) continue;
-    if (have === combo) return { with: c, how: "same" };
+    if (c.id === id || !have || !meet(c, id, cmds)) continue;
+    // (The model's Offset Edge and a sketch's can both be the same keys: in the model with an edge picked the tool
+    // runs, in a sketch the sketch's. Keys that begin the other's still clash: the longer could never be reached.)
+    if (have === combo && !oneAction(c, me)) return { with: c, how: "same" };
     if (have.startsWith(`${combo} `) || combo.startsWith(`${have} `)) return { with: c, how: "start" };
   }
   return null;
 }
 
-/** The commands whose own (the app's) shortcut is `combo` and still is, among those that work in a scope with `id`. */
-export function sharesDefault(combo: string, id: string, cmds: KeyCommand[], set: Readonly<Record<string, string>> = custom): KeyCommand[] {
-  return cmds.filter((c) => c.id !== id && c.def === combo && !(c.id in set) && together(c.id, id));
+/**
+ * Every command that gives up `combo` when `id` is given it: each one set by hand to the same keys that is on with
+ * `id` (a 'same' clash). Where both Offset Edge rows have the keys, a command on with both takes them from both: from
+ * one only, the other would keep keys that never run it (in a sketch Line's would run first).
+ */
+export function takenFrom(combo: string, id: string, cmds: KeyCommand[], set: Readonly<Record<string, string>> = custom): KeyCommand[] {
+  const me = cmds.find((c) => c.id === id);
+  return cmds.filter((c) => c.id !== id && set[c.id] === combo && meet(c, id, cmds) && !oneAction(c, me));
 }
 
-const inScope = (c: KeyCommand, scope: Scope) => {
-  const s = scopeOf(c.id);
-  return s === "app" || (scope === "model" && (s === "tool" || (s === "sketch" && !!c.anywhere))) || (scope === "sketch" && s === "sketch");
-};
+/**
+ * Commands by name, for a note: "Fillet and Extend". A sketch's that has a model tool's name among `cmds` is "the
+ * sketch's Offset Edge": "taken from Offset Edge" would not say which of the two lost its keys.
+ */
+export function named(xs: KeyCommand[], cmds: KeyCommand[] = xs): string {
+  return xs.map((x) => (scopeOf(x.id) === "sketch" && cmds.some((y) => y.id !== x.id && y.label === x.label) ? `the sketch's ${x.label}` : x.label)).join(" and ");
+}
+
+/** The commands whose own (the app's) shortcut is `combo` and still is, among those that work in a scope with `id`. */
+export function sharesDefault(combo: string, id: string, cmds: KeyCommand[], set: Readonly<Record<string, string>> = custom): KeyCommand[] {
+  return cmds.filter((c) => c.id !== id && c.def === combo && !(c.id in set) && meet(c, id, cmds));
+}
+
+/**
+ * Where a command's own (the app's) key runs it: where the command is on. But a key of the app's own without Ctrl
+ * (F fits the view, ? lists the keys) only in the model: with a sketch or another tool open, the plain keys are the
+ * tool's, and the app reads them only with no tool open.
+ */
+export function ownKeyScopes(c: KeyCommand): Scope[] {
+  const plain = scopeOf(c.id) === "app" && !c.def?.startsWith("Ctrl+");
+  return SCOPES.filter((s) => inScope(c, s) && (!plain || s === "model"));
+}
+
+/**
+ * Where command `c`'s own key runs it no more once `id` has keys that begin with that key: where `id` is on (its first
+ * key waits there for the rest) and the key ran `c`. None where the two never meet: a sketch's Construction given
+ * "F X" leaves Fit's F as it was (F fits the view only in the model, and Construction is on only in a sketch).
+ */
+export function stopsIn(c: KeyCommand, id: string, cmds: KeyCommand[]): Scope[] {
+  const me = cmds.find((x) => x.id === id) ?? { id };
+  return ownKeyScopes(c).filter((s) => inScope(me, s));
+}
+
+/**
+ * The commands whose own (the app's) shortcut begins `combo`, or is begun by it, and runs them no more somewhere
+ * (see stopsIn): given "E X", Extrude's own E waits for the X and runs no more.
+ */
+export function startsDefault(combo: string, id: string, cmds: KeyCommand[], set: Readonly<Record<string, string>> = custom): KeyCommand[] {
+  return cmds.filter((c) => c.id !== id && !!c.def && !(c.id in set) && (combo.startsWith(`${c.def} `) || c.def.startsWith(`${combo} `)) && stopsIn(c, id, cmds).length > 0);
+}
+
+const PLACE: Record<Scope, string> = { model: "in the model", sketch: "in a sketch", other: "with another tool open" };
+
+/**
+ * What to say of `startsDefault`: "Circle's own C begins the same way: it runs no more in the model", with where it
+ * stops when that is not everywhere the key ran it (Chamfer given "C H": in a sketch C still draws a circle). A name
+ * with the same key in the model and in a sketch (Move/Rotate's M) is said once, and where it ran is where any of
+ * its rows ran (Chamfer given "M X": in a sketch M still moves). Null: nothing to say.
+ */
+export function startsNote(combo: string, id: string, cmds: KeyCommand[], set: Readonly<Record<string, string>> = custom): string | null {
+  const by = new Map<string, { stops: Set<Scope>; ran: Set<Scope> }>();
+  for (const c of startsDefault(combo, id, cmds, set)) {
+    const name = `${c.label}'s own ${c.def}`;
+    const e = by.get(name) ?? { stops: new Set<Scope>(), ran: new Set<Scope>() };
+    stopsIn(c, id, cmds).forEach((s) => e.stops.add(s));
+    // (Its rows whose key does not stop count too: the sketch's Move/Rotate, for a model tool given "M X".)
+    for (const x of cmds) if (x.id !== id && x.label === c.label && x.def === c.def && !(x.id in set)) ownKeyScopes(x).forEach((s) => e.ran.add(s));
+    by.set(name, e);
+  }
+  // (Those that stop in the same places are said together.)
+  const at = new Map<string, string[]>();
+  for (const [name, e] of by) {
+    const where = e.stops.size === e.ran.size ? "" : ` ${SCOPES.filter((s) => e.stops.has(s)).map((s) => PLACE[s]).join(" and ")}`;
+    at.set(where, [...(at.get(where) ?? []), name]);
+  }
+  return [...at].map(([where, names]) => `${names.join(" and ")} begins the same way: it runs no more${where}`).join("; ") || null;
+}
 
 /**
  * Keys as they are pressed, matched against the shortcuts set by hand. `press` says what became of one: "run" (a

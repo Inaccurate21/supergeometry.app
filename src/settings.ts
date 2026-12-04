@@ -49,6 +49,10 @@ export interface Settings {
   radialTools: string[];
   radialPicked: boolean;
   sOpensRadial: boolean;
+  /** Favourites (★ in the S box) already put on the radial menu: one taken off it there stays off. */
+  radialFavs: string[];
+  /** Undo, Fit and Search are tools of your wheel like the rest (an older wheel of your own gets them once). */
+  radialExtras: boolean;
   printWalls: number;
   /** A rectangle or a polygon drawn is its sides, lines joined at the corners (as Fusion's): one side can be picked, sized or deleted alone. */
   shapesAsLines: boolean;
@@ -298,6 +302,8 @@ const DEFAULTS: Settings = {
   radialTools: [],
   radialPicked: true,
   sOpensRadial: true,
+  radialFavs: [],
+  radialExtras: false,
   printWalls: 1.2,
   shapesAsLines: true,
   showGuidePoints: true,
@@ -354,6 +360,8 @@ class SettingsStore {
     } catch {
       // Unavailable storage just means defaults.
     }
+    // (Saved as something other than settings - null in a damaged store: the usual ones. Null stopped the app.)
+    if (!saved || typeof saved !== "object" || Array.isArray(saved)) saved = {};
     this.value = { ...DEFAULTS, ...saved, snap: { ...DEFAULTS.snap, ...(saved.snap ?? {}) }, osnap: { ...OSNAP_DEFAULT, ...(saved.osnap ?? {}) }, selFilter: { ...SELFILTER_DEFAULT, ...(saved.selFilter ?? {}) } };
     // The overhang check is a look at the model before printing, not a way of working: off each time the app is
     // opened, whatever it was left as. (Left on, the next visit began with every model in red and grey.)

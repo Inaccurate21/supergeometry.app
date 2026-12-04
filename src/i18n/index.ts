@@ -252,4 +252,4 @@ function start(): void {
   else document.addEventListener("DOMContentLoaded", go, { once: true });
 }
 
-if (lang !== "en" && typeof document !== "undefined") start();
+if (lang !== "en" && typeof document !== "undefined" && typeof MutationObserver !== "undefined") start();

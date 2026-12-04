@@ -25,7 +25,7 @@ function run(kind: "fuse" | "cut" | "common", a: { wrapped: unknown }, b: { wrap
     if (opts.optimisation === "sameFace") algo.SetGlue(oc.BOPAlgo_GlueEnum.BOPAlgo_GlueFull);
     algo.Build(progress);
     if (opts.simplify !== false) algo.SimplifyResult(true, true, 0.001);
-    // (The kernel's handle to what it made is given back once the body has its own: release.ts.)
+    // (The kernel's handle to what it made is deleted once the body has its own.)
     const made = algo.Shape();
     try {
       const out = cast(withoutInternals(made));
@@ -109,7 +109,7 @@ export function useSafeBooleans(): void {
  * The sub-shapes of one kind, each once (the same one met again from another
  * face is skipped), as `wrap` makes them. (The explorer's own handles are
  * deleted here, each of them: left to lie, every one kept its face or edge
- * alive for good - see release.ts.)
+ * alive for as long as the engine ran.)
  */
 function unique<T>(shape: unknown, kind: unknown, wrap: (item: unknown) => T): T[] {
   const oc = getOC();

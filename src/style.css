@@ -9955,3 +9955,133 @@ html.android-app body.items-open #topbar {
   font-size: 12px;
   color: var(--muted);
 }
+
+/* What a tool's option does (src/ui/optionHelp.ts): the tip card, with a small moving drawing of it. */
+.opt-help .opt-art svg.opt-pic {
+  width: 160px;
+  height: 96px;
+  filter: none;
+  overflow: visible;
+}
+.opt-pic .op-solid {
+  fill: #7d8796;
+  stroke: #c9d1dc;
+  stroke-width: 1;
+}
+.opt-pic .op-hole {
+  fill: var(--chrome-solid, #1d2229);
+  stroke: #c9d1dc;
+  stroke-width: 1;
+}
+.opt-pic .op-new {
+  fill: rgba(61, 139, 255, 0.55);
+  stroke: #3d8bff;
+  stroke-width: 1.5;
+}
+.opt-pic .op-other {
+  fill: rgba(255, 170, 60, 0.55);
+  stroke: #ffaa3c;
+  stroke-width: 1.5;
+}
+.opt-pic .op-ghost {
+  fill: rgba(200, 210, 225, 0.15);
+  stroke: #9aa6b5;
+  stroke-dasharray: 4 3;
+}
+.opt-pic .op-sketch {
+  fill: rgba(255, 220, 80, 0.5);
+  stroke: #ffd84f;
+}
+.opt-pic .op-head,
+.opt-pic .op-shank {
+  fill: #e7c35a;
+  stroke: #8a6d1d;
+  stroke-width: 1;
+}
+.opt-pic .op-mark {
+  fill: none;
+  stroke: #ff5d5d;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  animation: op-blink 1.6s ease-in-out infinite;
+}
+.opt-pic .op-dim,
+.opt-pic .op-arrow {
+  fill: none;
+  stroke: #3d8bff;
+  stroke-width: 2;
+  marker-end: none;
+  stroke-dasharray: 5 3;
+  animation: op-dash 1.2s linear infinite;
+}
+.opt-pic .op-t {
+  fill: #3d8bff;
+  font-size: 16px;
+}
+/* The screw goes into its hole, again and again. */
+.opt-pic .op-screw {
+  animation: op-screw 2.4s ease-in-out infinite;
+}
+.opt-pic .op-grow,
+.opt-pic .op-grow2 {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: op-grow 2.2s ease-in-out infinite;
+}
+.opt-pic .op-grow2 {
+  transform-origin: 50% 50%;
+}
+.opt-pic .op-slide {
+  animation: op-slide 2.2s ease-in-out infinite;
+}
+@keyframes op-screw {
+  0%,
+  10% {
+    transform: translateY(-18px);
+    opacity: 0.2;
+  }
+  55%,
+  85% {
+    transform: translateY(22px);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(22px);
+    opacity: 0;
+  }
+}
+@keyframes op-grow {
+  0% {
+    transform: scaleY(0.05);
+  }
+  60%,
+  100% {
+    transform: scaleY(1);
+  }
+}
+@keyframes op-slide {
+  0% {
+    transform: translateX(-72px);
+    opacity: 0.3;
+  }
+  60%,
+  100% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+@keyframes op-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes op-dash {
+  to {
+    stroke-dashoffset: -16;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .opt-pic * {
+    animation: none !important;
+  }
+}

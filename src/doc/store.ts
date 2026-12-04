@@ -86,13 +86,16 @@ const BIG = 50_000;
 const bigById = new Map<string, string>();
 const idOfBig = new Map<string, string>();
 const REF = "\u0000sg-big:";
+/** The next big value's number: never one already given (after a reload the history brings back only the numbers
+ * it still uses - counting them gave a new import the number of an older one, which it then took the place of). */
+let nextBig = 0;
 
 function pack(doc: ProjectDoc): string {
   return JSON.stringify(doc, (_k, v) => {
     if (typeof v !== "string" || v.length < BIG) return v;
     let id = idOfBig.get(v);
     if (!id) {
-      id = `${REF}${idOfBig.size}`;
+      id = `${REF}${nextBig++}`;
       idOfBig.set(v, id);
       bigById.set(id, v);
     }
@@ -151,6 +154,8 @@ export class DocStore {
     for (const [id, v] of h.big ?? []) {
       bigById.set(id, v);
       idOfBig.set(v, id);
+      const n = Number(id.slice(REF.length));
+      if (Number.isFinite(n)) nextBig = Math.max(nextBig, n + 1);
     }
     this.undoStack = h.undo;
     this.redoStack = h.redo;
@@ -298,23 +303,38 @@ export class DocStore {
     return this.redoStack.length > 0;
   }
 
+  /** A live edit under way when undo or redo comes: dropped, the document as it was before it (its start must not
+   * stay the state before the undo - its commit would put the undone step back). */
+  private dropLive(): void {
+    if (this.transientBase === null) return;
+    this.doc = unpack(this.transientBase);
+    this.transientBase = null;
+  }
+
   undo(): void {
+    if (!this.undoStack.length) return;
+    this.dropLive();
     const prev = this.undoStack.pop();
     if (!prev) return;
     this.untouched = false;
     this.lastMerge = null;
     this.redoStack.push(pack(this.doc));
     this.doc = unpack(prev);
+    // (The warnings are the state's own: gone with their cause undone.)
+    this.problems = resolveDoc(this.doc);
     this.changed();
   }
 
   redo(): void {
+    if (!this.redoStack.length) return;
+    this.dropLive();
     const next = this.redoStack.pop();
     if (!next) return;
     this.untouched = false;
     this.lastMerge = null;
     this.undoStack.push(pack(this.doc));
     this.doc = unpack(next);
+    this.problems = resolveDoc(this.doc);
     this.changed();
   }
 
@@ -445,10 +465,13 @@ export function parseProject(text: string): ProjectDoc {
  */
 function cleanLooks(doc: ProjectDoc): void {
   const hex = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+  // (As #rrggbb, what everything reads them as: "#f80" and "#ff880080" went into a GLB as null and a 3MF as
+  // "#F80FF". How see-through a body is, is its opacity.)
+  const six = (c: string) => (c.length === 4 ? `#${[...c.slice(1)].map((x) => x + x).join("")}` : c.slice(0, 7));
   const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-  if (doc.colors !== undefined) doc.colors = record(doc.colors) ? Object.fromEntries(Object.entries(doc.colors).filter((e): e is [string, string] => typeof e[1] === "string" && hex.test(e[1]))) : undefined;
+  if (doc.colors !== undefined) doc.colors = record(doc.colors) ? Object.fromEntries(Object.entries(doc.colors).filter((e): e is [string, string] => typeof e[1] === "string" && hex.test(e[1])).map(([k, c]) => [k, six(c)])) : undefined;
   if (doc.opacity !== undefined) doc.opacity = record(doc.opacity) ? Object.fromEntries(Object.entries(doc.opacity).filter((e): e is [string, number] => typeof e[1] === "number" && Number.isFinite(e[1]))) : undefined;
-  if (Array.isArray(doc.customMaterials)) for (const m of doc.customMaterials) if (typeof m.color !== "string" || !hex.test(m.color)) m.color = "#9aa3ad";
+  if (Array.isArray(doc.customMaterials)) for (const m of doc.customMaterials) m.color = typeof m.color === "string" && hex.test(m.color) ? six(m.color) : "#9aa3ad";
 }
 
 export function migrate(raw: unknown): ProjectDoc {

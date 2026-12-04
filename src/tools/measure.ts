@@ -181,7 +181,7 @@ export class MeasureTool implements Tool {
       const b = this.app.view.body(hit.body);
       const e = b?.edges[hit.edge];
       if (b && e) {
-        const pts = edgePoints(b, hit.edge);
+        const pts = edgePts(b, hit.edge);
         if (pts.length) (add(pts[0], "Edge end"), add(pts[pts.length - 1], "Edge end"));
         add(e.mid, "Edge middle");
         if (e.type === "CIRCLE" && pts.length >= 3) add(circumcentre(pts[0], pts[Math.floor(pts.length / 3)], pts[Math.floor((2 * pts.length) / 3)]), "Centre");
@@ -416,6 +416,8 @@ export class Measurer {
   constructor(
     private ctx: MeasureCtx,
     public deltas = false,
+    /** With how near two things come (false: a pin of something else, measured again - the nearest is the costly one). */
+    public nearestToo = true,
   ) {}
 
   /**
@@ -449,9 +451,13 @@ export class Measurer {
   between(a: Described, b: Described, sa?: Sel, sb?: Sel): Row[] {
     const out: Row[] = [];
     const mid = (p: Vec3, q: Vec3): Vec3 => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2];
-    const m = closestPair(a.points, b.points);
-    out.push({ name: "Distance", value: fmtLen(m.d), at: mid(m.p, m.q), a: m.p, b: m.q });
-    if (dist(a.anchor, b.anchor) - m.d > 1e-6) out.push({ name: "Distance (centres)", value: fmtLen(dist(a.anchor, b.anchor)), at: mid(a.anchor, b.anchor), a: a.anchor, b: b.anchor });
+    // (How near they come, from their triangles and line pieces where they have them - exact, not only between
+    // their corners - and worked out only where it is asked for: the costly one, on every preview of a drag.)
+    const m0 = this.nearestToo ? ((a.pieces && b.pieces ? nearest(a.pieces(), b.pieces()) : null) ?? closestPair(a.points(), b.points())) : null;
+    // (A face with no triangles, a curve with no points: no nearest distance, only their centres'.)
+    const m = m0 && Number.isFinite(m0.d) && m0.p && m0.q ? m0 : null;
+    if (m) out.push({ name: "Distance", value: fmtLen(m.d), at: mid(m.p, m.q), a: m.p, b: m.q });
+    if (!m || dist(a.anchor, b.anchor) - m.d > 1e-6) out.push({ name: "Distance (centres)", value: fmtLen(dist(a.anchor, b.anchor)), at: mid(a.anchor, b.anchor), a: a.anchor, b: b.anchor });
     if (a.dir && b.dir) out.push(angleRow(this.ctx.view, a, b, sa, sb));
     if (this.deltas) {
       const d = sub(b.anchor, a.anchor);
@@ -479,7 +485,7 @@ export class Measurer {
   }
 
   describe(x: Pick): Described | null {
-    if ("pt" in x) return { what: `${x.what} picked`, rows: this.placeRows(x.pt), anchor: x.pt, points: [x.pt] };
+    if ("pt" in x) return { what: `${x.what} picked`, rows: this.placeRows(x.pt), anchor: x.pt, points: () => [x.pt], pieces: () => prepare({ k: 1, c: Float64Array.from(x.pt) }) };
     return this.describeSel(x.sel);
   }
 
@@ -495,7 +501,7 @@ export class Measurer {
       const q = s.kind === "point" ? pointOf(e, s.p) : pointOf(e, "c");
       if (!q) return null;
       const v = w(q);
-      return { what: "Sketch point picked", rows: [{ name: "In the sketch (X, Y)", value: `${trim(q[0] / u, 3)}, ${trim(q[1] / u, 3)}`, at: v }, ...this.placeRows(v)], anchor: v, points: [v] };
+      return { what: "Sketch point picked", rows: [{ name: "In the sketch (X, Y)", value: `${trim(q[0] / u, 3)}, ${trim(q[1] / u, 3)}`, at: v }, ...this.placeRows(v)], anchor: v, points: () => [v], pieces: () => prepare({ k: 1, c: Float64Array.from(v) }) };
     }
     const polys = entityPolylines(e);
     // (Straight runs filled in: the nearest distance to a line is then to its middle too, not just its ends.)
@@ -543,7 +549,12 @@ export class Measurer {
       rows.push({ name: "Area", value: fmtArea(e.w * e.h), at: anchor });
       rows.push(...this.placeRows(anchor, "Centre"));
     } else rows.push({ name: "Length", value: fmtLen(length), at: mid });
-    return { what: "Sketch curve picked", rows, anchor, points: pts, dir };
+    const segs = (): Pieces => {
+      const c: number[] = [];
+      for (const pl of polys) for (let i = 1; i < pl.length; i++) c.push(...w(pl[i - 1]), ...w(pl[i]));
+      return { k: 2, c: Float64Array.from(c) };
+    };
+    return { what: "Sketch curve picked", rows, anchor, points: () => pts, pieces: () => prepare(segs()), dir };
   }
 
   describeSel(s: Sel): Described | null {
@@ -554,11 +565,11 @@ export class Measurer {
     if (s.kind === "vertex") {
       const v = this.ctx.view.vertexOf(s.body, s.vertex);
       if (!v) return null;
-      return { what: "Vertex picked", rows: this.placeRows(v), anchor: v, points: [v] };
+      return { what: "Vertex picked", rows: this.placeRows(v), anchor: v, points: () => [v], pieces: () => prepare({ k: 1, c: Float64Array.from(v) }) };
     }
     if (s.kind === "face") {
       const f = b.faces[s.face];
-      const pts = facePoints(b, s.face);
+      const g = b.faceGroups.find((x) => x.face === s.face);
       const rows: Row[] = [{ name: "Area", value: fmtArea(f.area), at: f.center }];
       // A round face (a shaft, a hole): its diameter, pinned as a line straight across it.
       if (f.round) {
@@ -568,11 +579,12 @@ export class Measurer {
         rows.push({ name: "Radius", value: `R ${fmtLen(r)}`, at: across?.b ?? f.center, ...(across ? { a: across.mid, b: across.b } : {}) });
       }
       rows.push(...this.placeRows(f.center, "Centre"));
-      return { what: `Face picked · ${niceType(f.type)}`, rows, anchor: f.center, points: pts, dir: f.plane ? f.normal : undefined };
+      return { what: `Face picked · ${niceType(f.type)}`, rows, anchor: f.center, points: () => facePoints(b, s.face), pieces: () => trianglesOf(b, g?.start ?? 0, g?.count ?? 0), dir: f.plane ? f.normal : undefined };
     }
     if (s.kind === "edge") {
       const e = b.edges[s.edge];
-      const pts = edgePoints(b, s.edge);
+      const g = b.edgeGroups.find((x) => x.edge === s.edge);
+      const pts = edgePoints(b, g);
       const rows: Row[] = [{ name: "Length", value: fmtLen(e.length), at: e.mid, ...(e.type === "LINE" ? { a: e.start, b: e.end } : {}) }];
       let centre: Vec3 | null = null;
       if (e.type === "CIRCLE" && pts.length >= 3) {
@@ -582,12 +594,15 @@ export class Measurer {
         if (r) rows.push({ name: "Radius", value: `R ${fmtLen(r)}`, at: e.mid }, { name: "Diameter", value: `Ø ${fmtLen(2 * r)}`, at: e.mid });
       }
       rows.push(...this.placeRows(centre ?? e.mid, centre ? "Centre" : "Middle"));
-      return { what: `Edge picked · ${niceType(e.type)}`, rows, anchor: centre ?? e.mid, points: pts, dir: e.type === "LINE" ? e.dir : undefined };
+      return { what: `Edge picked · ${niceType(e.type)}`, rows, anchor: centre ?? e.mid, points: () => pts, pieces: () => (g ? kept(b.edgePositions, b.edgePositions, `e${g.start}:${g.count}`, () => linePieces(b.edgePositions, g.start, g.count)) : prepare({ k: 2, c: new Float64Array(0) })), dir: e.type === "LINE" ? e.dir : undefined };
     }
-    const pts: Vec3[] = [];
-    for (let i = 0; i < b.positions.length; i += 3) pts.push([b.positions[i], b.positions[i + 1], b.positions[i + 2]]);
-    const min = [0, 1, 2].map((k) => Math.min(...pts.map((p) => p[k])));
-    const max = [0, 1, 2].map((k) => Math.max(...pts.map((p) => p[k])));
+    // (Its box and its volume from its mesh as it is, worked out once for that mesh.)
+    const { min, max, volume } = bodySizes(b);
+    const pts = (): Vec3[] => {
+      const out: Vec3[] = [];
+      for (let i = 0; i < b.positions.length; i += 3) out.push([b.positions[i], b.positions[i + 1], b.positions[i + 2]]);
+      return out;
+    };
     const center: Vec3 = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
     const area = b.faces.reduce((s2, f) => s2 + f.area, 0);
     return {
@@ -595,11 +610,12 @@ export class Measurer {
       rows: [
         { name: "Size (X × Y × Z)", value: `${trim((max[0] - min[0]) / UNIT_MM[units()], 3)} × ${trim((max[1] - min[1]) / UNIT_MM[units()], 3)} × ${fmtLen(max[2] - min[2])}`, at: center },
         { name: "Surface area", value: fmtArea(area), at: center },
-        { name: "Volume", value: fmtVolume(volume(b)), at: center },
+        { name: "Volume", value: fmtVolume(volume), at: center },
         ...this.placeRows(center, "Centre"),
       ],
       anchor: center,
       points: pts,
+      pieces: () => trianglesOf(b, 0, b.indices.length),
     };
   }
 }
@@ -675,7 +691,10 @@ function angleRow(view: Viewport, a: Described, b: Described, sa?: Sel, sb?: Sel
         }
       }
       const cos = corner ? dot(corner.u, corner.v) / (len(corner.u) * len(corner.v) || 1) : Math.abs(dot(a.dir!, b.dir!));
-      const ang = (Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI;
+      // (A flat face's way is its normal: an edge with a face makes the angle to the face, not to its normal - an
+      // upright edge on a top face is at 90 degrees to it.)
+      const toNormal = !corner && (sa?.kind === "face") !== (sb?.kind === "face");
+      const ang = (toNormal ? 90 : 0) + ((toNormal ? -1 : 1) * Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI;
       angle = { name: "Angle", value: `${trim(ang, 2)}°`, at: corner?.at ?? mid(a.anchor, b.anchor) };
       // At a corner: the arc from one edge round to the other, a third of the way along the shorter one, and the
       // angle said at the middle of it.
@@ -704,17 +723,28 @@ export function remeasured(view: Viewport, pin: PinDef): PinDef | null {
   if (!pin.of?.length || !pin.name) return null;
   const of = pin.of.map((o) => found(view, o));
   if (of.some((o) => !o)) return null;
-  const rows = new Measurer({ view }).flat(of.map((o) => ({ sel: o as Sel })), /^Δ/.test(pin.name), true).filter((r) => baseName(r.name) === pin.name);
+  const rows = new Measurer({ view }, false, pin.name === "Distance").flat(of.map((o) => ({ sel: o as Sel })), /^Δ/.test(pin.name), true).filter((r) => baseName(r.name) === pin.name);
   const r = rows[pin.nth ?? 0];
   if (!r) return null;
   const { a: _a, b: _b, path: _p, ...rest } = pin;
   return { ...rest, of: of as PinOf[], text: r.value, at: r.at, ...(r.a && r.b ? { a: r.a, b: r.b } : {}), ...(r.path ? { path: r.path } : {}) };
 }
 
-/** How big a body is (the diagonal of its box): what "near" and "far" are measured against on it. */
+/**
+ * What can be measured about the things picked (and between two of them), as one list - the window's. `strict`:
+ * nothing unless every one is there. `nearestToo`: with how near two things come (false: without it).
+ */
+export function measureRows(view: Viewport, items: Sel[], deltas: boolean, strict = false, nearestToo = true): Row[] {
+  return new Measurer({ view }, deltas, nearestToo).flat(items.map((sel) => ({ sel })), deltas, strict);
+}
+
+/**
+ * How big a body is (the diagonal of its box): what "near" and "far" are measured against on it. Kept by its mesh's
+ * corners: a body a step did not change keeps them, even as another object under another name.
+ */
 const spans = new WeakMap<object, number>();
 function span(b: BodyMesh): number {
-  let d = spans.get(b);
+  let d = spans.get(b.positions);
   if (d === undefined) {
     const lo = [Infinity, Infinity, Infinity];
     const hi = [-Infinity, -Infinity, -Infinity];
@@ -723,7 +753,7 @@ function span(b: BodyMesh): number {
       hi[i % 3] = Math.max(hi[i % 3], b.positions[i]);
     }
     d = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) || 1;
-    spans.set(b, d);
+    spans.set(b.positions, d);
   }
   return d;
 }
@@ -777,22 +807,11 @@ interface Described {
   what: string;
   rows: Row[];
   anchor: Vec3;
-  points: Vec3[];
+  /** Its points (a sketch's curve, a point), for the nearest distance where it has no pieces. Made only when asked. */
+  points: () => Vec3[];
+  /** What it is made of, to measure how near it comes - made only when that is asked (a body's are many). */
+  pieces?: () => Prepared;
   dir?: Vec3;
-}
-
-/** The centre of the circle through three points. */
-function circumcentre(a: Vec3, b: Vec3, c: Vec3): Vec3 | null {
-  const ab = sub(b, a);
-  const ac = sub(c, a);
-  const n = cross(ab, ac);
-  const nn = dot(n, n);
-  if (nn < 1e-18) return null;
-  const t1 = cross(n, ab);
-  const t2 = cross(ac, n);
-  const k1 = dot(ac, ac) / (2 * nn);
-  const k2 = dot(ab, ab) / (2 * nn);
-  return [a[0] + t1[0] * k1 + t2[0] * k2, a[1] + t1[1] * k1 + t2[1] * k2, a[2] + t1[2] * k1 + t2[2] * k2];
 }
 
 function facePoints(b: BodyMesh, face: number): Vec3[] {
@@ -806,8 +825,155 @@ function facePoints(b: BodyMesh, face: number): Vec3[] {
   return out;
 }
 
-function edgePoints(b: BodyMesh, edge: number): Vec3[] {
-  const g = b.edgeGroups.find((x) => x.edge === edge);
+/**
+ * A thing's pieces: its mesh's triangles (a face, a body), its line's pieces (an edge), or one point. Each has `k`
+ * corners, and `c` is their x, y, z one after another, piece after piece.
+ */
+interface Pieces {
+  k: number;
+  c: Float32Array | Float64Array;
+}
+
+/** The nearest two of two lots of points (a sketch's curves): every so many of each where there are many. */
+function closestPair(a: Vec3[], b: Vec3[]): { d: number; p: Vec3; q: Vec3 } {
+  let best = { d: Infinity, p: a[0], q: b[0] };
+  const step = (n: number) => Math.max(1, Math.floor(n / 600));
+  for (let i = 0; i < a.length; i += step(a.length)) {
+    for (let j = 0; j < b.length; j += step(b.length)) {
+      const d = dist(a[i], b[j]);
+      if (d < best.d) best = { d, p: a[i], q: b[j] };
+    }
+  }
+  return best;
+}
+
+/** An edge's points, by its number. */
+const edgePts = (b: BodyMesh, edge: number): Vec3[] => edgePoints(b, b.edgeGroups.find((x) => x.edge === edge));
+
+/** Pieces with their tree of boxes (null: there are none), ready to be measured how near they come to others. */
+interface Prepared {
+  pieces: Pieces;
+  tree: BoxTree | null;
+}
+
+const prepare = (pieces: Pieces): Prepared => ({ pieces, tree: boxTree(pieces) });
+
+/**
+ * What was worked out from a mesh to measure it, kept with that mesh: its pieces and their trees (a face's, the whole
+ * body's, an edge's), and the body's box and volume. Measure is asked about the same things again and again - the
+ * window on every model made, a pin of the nearest distance on every preview of a drag - and the trees of two bodies'
+ * triangles were most of that (10 ms for two of 30,000 triangles each, every time).
+ *
+ * Kept by the mesh's own arrays, weakly (they go, it goes): a body a step did not change keeps the very same arrays,
+ * and one changed or moved comes with new ones - it is never measured from what was made for the old ones. (Nothing
+ * writes into a mesh's arrays once it is made.)
+ */
+interface MeshWork {
+  parts: Map<string, Prepared>;
+  sizes?: { min: number[]; max: number[]; volume: number };
+}
+const work = new WeakMap<object, WeakMap<object, MeshWork>>();
+function workOf(a: object, b: object): MeshWork {
+  let inner = work.get(a);
+  if (!inner) work.set(a, (inner = new WeakMap()));
+  let w = inner.get(b);
+  if (!w) inner.set(b, (w = { parts: new Map() }));
+  return w;
+}
+
+/**
+ * The trees kept, the longest unused first, each with how many pieces it has: past MOST_KEPT pieces in all, the
+ * longest unused are let go (a tree takes about 150 bytes a triangle, and a phone has only so much); one with more
+ * than that on its own is never kept. Held weakly here too: one whose mesh is gone is gone, and only its count is
+ * left to let go.
+ */
+interface Kept {
+  p: WeakRef<Prepared>;
+  parts: WeakRef<Map<string, Prepared>>;
+  key: string;
+  n: number;
+}
+const recent = new Set<Kept>();
+const keptAs = new WeakMap<Prepared, Kept>();
+let keptPieces = 0;
+const MOST_KEPT = 200_000;
+/** How many trees were made (for the tests: the same things measured again are not made again). */
+let made = 0;
+export const treesMade = (): number => made;
+
+/** A mesh's pieces (and their tree) by `key`, as made before for these arrays - or made now, and kept. */
+function kept(a: object, b: object, key: string, make: () => Pieces): Prepared {
+  const parts = workOf(a, b).parts;
+  let p = parts.get(key);
+  if (p) {
+    const k = keptAs.get(p);
+    if (k) recent.delete(k), recent.add(k);
+    return p;
+  }
+  p = prepare(make());
+  made++;
+  const n = p.pieces.c.length / (3 * p.pieces.k);
+  // (One past MOST_KEPT on its own is used for this call and not kept: nor is anything kept let go for it. Kept, it
+  // stayed as long as its mesh did, and a body of 300,000 triangles measured second held 46 MB.)
+  if (n > MOST_KEPT) return p;
+  parts.set(key, p);
+  const k: Kept = { p: new WeakRef(p), parts: new WeakRef(parts), key, n };
+  keptAs.set(p, k);
+  recent.add(k);
+  keptPieces += k.n;
+  for (const o of recent) {
+    if (keptPieces <= MOST_KEPT && recent.size <= 1000) break;
+    if (o === k) continue;
+    recent.delete(o);
+    keptPieces -= o.n;
+    const q = o.p.deref();
+    const m = o.parts.deref();
+    if (q && m?.get(o.key) === q) m.delete(o.key);
+  }
+  return p;
+}
+
+/** The triangles of a mesh's index range, with their tree: a face's, or the whole body's. */
+function trianglesOf(b: BodyMesh, start: number, count: number): Prepared {
+  return kept(b.positions, b.indices, `t${start}:${count}`, () => triangles(b.positions, b.indices, start, count));
+}
+
+function triangles(positions: Float32Array, indices: Uint32Array, start: number, count: number): Pieces {
+  const n = count - (count % 3);
+  const c = new Float32Array(3 * n);
+  for (let i = 0; i < n; i++) {
+    const v = indices[start + i] * 3;
+    c[3 * i] = positions[v];
+    c[3 * i + 1] = positions[v + 1];
+    c[3 * i + 2] = positions[v + 2];
+  }
+  return { k: 3, c };
+}
+
+/** An edge's line pieces: its group's points two by two (an odd one at the end left out). */
+function linePieces(edgePositions: Float32Array, start: number, count: number): Pieces {
+  const n = count - (count % 2);
+  const c = new Float32Array(3 * n);
+  for (let i = 0; i < 3 * n; i++) c[i] = edgePositions[3 * start + i];
+  return { k: 2, c };
+}
+
+/** A body's box and volume, worked out once for its mesh. */
+function bodySizes(b: BodyMesh): { min: number[]; max: number[]; volume: number } {
+  const w = workOf(b.positions, b.indices);
+  if (w.sizes) return w.sizes;
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  const P = b.positions;
+  for (let i = 0; i < P.length; i++) {
+    const v = P[i];
+    if (v < min[i % 3]) min[i % 3] = v;
+    if (v > max[i % 3]) max[i % 3] = v;
+  }
+  return (w.sizes = { min, max, volume: volume(P, b.indices) });
+}
+
+function edgePoints(b: BodyMesh, g: { start: number; count: number } | undefined): Vec3[] {
   if (!g) return [];
   const out: Vec3[] = [];
   for (let i = g.start; i < g.start + g.count; i++) out.push([b.edgePositions[i * 3], b.edgePositions[i * 3 + 1], b.edgePositions[i * 3 + 2]]);
@@ -852,16 +1018,396 @@ function acrossCylinder(b: BodyMesh, face: number, r: number, hole: boolean, cen
   return { a: [mid[0] - u[0] * r, mid[1] - u[1] * r, mid[2] - u[2] * r], b: [mid[0] + u[0] * r, mid[1] + u[1] * r, mid[2] + u[2] * r], mid };
 }
 
-function closestPair(a: Vec3[], b: Vec3[]): { d: number; p: Vec3; q: Vec3 } {
-  let best = { d: Infinity, p: a[0], q: b[0] };
-  const step = (n: number) => Math.max(1, Math.floor(n / 600));
-  for (let i = 0; i < a.length; i += step(a.length)) {
-    for (let j = 0; j < b.length; j += step(b.length)) {
-      const d = dist(a[i], b[j]);
-      if (d < best.d) best = { d, p: a[i], q: b[j] };
+const along = (p: Vec3, d: Vec3, t: number): Vec3 => [p[0] + d[0] * t, p[1] + d[1] * t, p[2] + d[2] * t];
+const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
+
+/**
+ * The most pairs of pieces measured exactly for one nearest distance, and the most whose boxes are looked at: past
+ * either, the nearest found so far is it (a fraction of a second at most, on a mesh made to be slow to measure).
+ */
+const MOST_TESTS = 200_000;
+const MOST_LOOKS = 20_000_000;
+
+/**
+ * How near two things come: the nearest points of their pieces (triangles, line pieces, points) - not only of their
+ * meshes' corners, which a flat face has four of (a plate and a cube 5 over it measured 63.8 between corners). Null
+ * where one of them has no pieces.
+ *
+ * Each one's pieces are in a tree of boxes, and two parts of the trees are looked into only where their boxes come
+ * nearer than the best so far, the nearest first: most pairs are never looked at. (All pairs were, each passed over
+ * only where a ball round each piece was too far - and a long thin triangle's ball is big: two plates with many
+ * holes took most of a second, again on every preview of a drag with a pin on them.)
+ */
+function nearest({ pieces: a, tree: ta }: Prepared, { pieces: b, tree: tb }: Prepared): { d: number; p: Vec3; q: Vec3 } | null {
+  if (!ta || !tb) return null;
+  let best = { d: Infinity, p: [0, 0, 0] as Vec3, q: [0, 0, 0] as Vec3 };
+  // (Boxes this far apart, squared, or farther are passed over: no nearer than the best, to a billionth of it.)
+  let far = Infinity;
+  let tests = 0;
+  let looks = 0;
+  const visit = (i: number, j: number, gap: number): void => {
+    if (gap >= far || tests >= MOST_TESTS || looks >= MOST_LOOKS) return;
+    const leafA = ta.right[i] < 0;
+    const leafB = tb.right[j] < 0;
+    if (leafA && leafB) {
+      for (let x = ta.left[i], xe = x - ta.right[i]; x < xe; x++)
+        for (let y = tb.left[j], ye = y - tb.right[j]; y < ye; y++) {
+          const pa = ta.order[x];
+          const pb = tb.order[y];
+          looks++;
+          if (gap2(ta.box, pa, tb.box, pb) >= far) continue;
+          // (Their boxes near, but one wholly to one side of the other's plane, farther than the best: no nearer.
+          // A shaft in a hole: each piece of its side has a few of the hole's boxes about it.)
+          const side = Math.max(aside(ta, pa, b, pb), aside(tb, pb, a, pa));
+          if (side * side >= far) continue;
+          const across = apart(ta, a, pa, tb, b, pb);
+          if (across * across >= far) continue;
+          tests++;
+          const m = piecesNearest(piece(a, pa), piece(b, pb));
+          if (m.d < best.d) {
+            best = m;
+            far = m.d * m.d * (1 - 2e-9);
+            // (Touching: nothing comes nearer.)
+            if (m.d === 0) return;
+          }
+        }
+      return;
     }
+    // The bigger of the two is looked into: its two halves, the nearer first.
+    if (leafB || (!leafA && reach(ta.node, i) >= reach(tb.node, j))) {
+      const l = ta.left[i];
+      const r = ta.right[i];
+      const gl = gap2(ta.node, l, tb.node, j);
+      const gr = gap2(ta.node, r, tb.node, j);
+      if (gl <= gr) {
+        visit(l, j, gl);
+        visit(r, j, gr);
+      } else {
+        visit(r, j, gr);
+        visit(l, j, gl);
+      }
+    } else {
+      const l = tb.left[j];
+      const r = tb.right[j];
+      const gl = gap2(ta.node, i, tb.node, l);
+      const gr = gap2(ta.node, i, tb.node, r);
+      if (gl <= gr) {
+        visit(i, l, gl);
+        visit(i, r, gr);
+      } else {
+        visit(i, r, gr);
+        visit(i, l, gl);
+      }
+    }
+  };
+  visit(0, 0, gap2(ta.node, 0, tb.node, 0));
+  return best;
+}
+
+/** One of the pieces, as its corners. */
+function piece({ k, c }: Pieces, i: number): Vec3[] {
+  const out: Vec3[] = [];
+  for (let t = 0, o = 3 * k * i; t < k; t++, o += 3) out.push([c[o], c[o + 1], c[o + 2]]);
+  return out;
+}
+
+/** How far apart two boxes are, squared (0: they meet). Each is six numbers from `i`, `j` six times on: lowest x, y, z, then highest. */
+function gap2(A: Float64Array, i: number, B: Float64Array, j: number): number {
+  let s = 0;
+  for (let x = 0; x < 3; x++) {
+    const g = Math.max(A[6 * i + x] - B[6 * j + 3 + x], B[6 * j + x] - A[6 * i + 3 + x]);
+    if (g > 0) s += g * g;
+  }
+  return s;
+}
+
+/**
+ * How far another piece's corners all are to one side of a triangle's plane, at the least (0: on both sides of it,
+ * or a piece with no plane): no point of the two comes nearer than that.
+ */
+function aside(t: BoxTree, i: number, { k, c }: Pieces, j: number): number {
+  const nx = t.plane[4 * i];
+  const ny = t.plane[4 * i + 1];
+  const nz = t.plane[4 * i + 2];
+  const h = t.plane[4 * i + 3];
+  if (!nx && !ny && !nz) return 0;
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let s = 0, o = 3 * k * j; s < k; s++, o += 3) {
+    const v = nx * c[o] + ny * c[o + 1] + nz * c[o + 2] - h;
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  return lo > 0 ? lo : hi < 0 ? -hi : 0;
+}
+
+/**
+ * How far apart two pieces are along the way from the middle of one's box to the middle of the other's, at the least
+ * (0: they overlap that way): two long thin slanted triangles side by side have boxes that overlap, and are far apart.
+ */
+function apart(ta: BoxTree, a: Pieces, i: number, tb: BoxTree, b: Pieces, j: number): number {
+  const ux = tb.box[6 * j] + tb.box[6 * j + 3] - ta.box[6 * i] - ta.box[6 * i + 3];
+  const uy = tb.box[6 * j + 1] + tb.box[6 * j + 4] - ta.box[6 * i + 1] - ta.box[6 * i + 4];
+  const uz = tb.box[6 * j + 2] + tb.box[6 * j + 5] - ta.box[6 * i + 2] - ta.box[6 * i + 5];
+  const l = Math.sqrt(ux * ux + uy * uy + uz * uz);
+  if (!(l > 0)) return 0;
+  let hi = -Infinity;
+  for (let s = 0, o = 3 * a.k * i; s < a.k; s++, o += 3) hi = Math.max(hi, ux * a.c[o] + uy * a.c[o + 1] + uz * a.c[o + 2]);
+  let lo = Infinity;
+  for (let s = 0, o = 3 * b.k * j; s < b.k; s++, o += 3) lo = Math.min(lo, ux * b.c[o] + uy * b.c[o + 1] + uz * b.c[o + 2]);
+  return Math.max(0, (lo - hi) / l);
+}
+
+/** How big a box is: the sum of its sides. */
+const reach = (A: Float64Array, i: number) => A[6 * i + 3] - A[6 * i] + A[6 * i + 4] - A[6 * i + 1] + A[6 * i + 5] - A[6 * i + 2];
+
+/**
+ * Pieces in a tree of boxes: each node's box holds its pieces, and a node of more than a few is split in two across
+ * the way their middles spread most, at the middle of that spread.
+ */
+interface BoxTree {
+  /** Each piece's box (six numbers: lowest x, y, z, then highest). */
+  box: Float64Array;
+  /** Each node's box. Node 0 holds them all. */
+  node: Float64Array;
+  /** A node's two halves; for one not split, where its pieces start in `order`, and minus how many there are. */
+  left: Int32Array;
+  right: Int32Array;
+  /** The pieces' numbers, a node's together. */
+  order: Int32Array;
+  /**
+   * Each triangle's plane: the way it faces (of length 1), then how far along that way it is. All 0 for a piece with
+   * no plane: a line piece, a point, or a triangle too thin to tell its way well.
+   */
+  plane: Float64Array;
+}
+
+function boxTree({ k, c }: Pieces): BoxTree | null {
+  const n = Math.floor(c.length / (3 * k));
+  if (!n) return null;
+  const box = new Float64Array(6 * n);
+  const middle = new Float64Array(3 * n);
+  for (let i = 0; i < n; i++)
+    for (let x = 0; x < 3; x++) {
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (let t = 0, o = 3 * k * i + x; t < k; t++, o += 3) {
+        if (c[o] < lo) lo = c[o];
+        if (c[o] > hi) hi = c[o];
+      }
+      box[6 * i + x] = lo;
+      box[6 * i + 3 + x] = hi;
+      middle[3 * i + x] = (lo + hi) / 2;
+    }
+  const plane = new Float64Array(4 * n);
+  if (k === 3)
+    for (let i = 0, o = 0; i < n; i++, o += 9) {
+      const ux = c[o + 3] - c[o];
+      const uy = c[o + 4] - c[o + 1];
+      const uz = c[o + 5] - c[o + 2];
+      const vx = c[o + 6] - c[o];
+      const vy = c[o + 7] - c[o + 1];
+      const vz = c[o + 8] - c[o + 2];
+      const nx = uy * vz - uz * vy;
+      const ny = uz * vx - ux * vz;
+      const nz = ux * vy - uy * vx;
+      const l = Math.sqrt(nx * nx + ny * ny + nz * nz);
+      // (A sliver's way is not told well from its sides: its plane is not used.)
+      if (!(l > 1e-4 * Math.max(ux * ux + uy * uy + uz * uz, vx * vx + vy * vy + vz * vz))) continue;
+      plane[4 * i] = nx / l;
+      plane[4 * i + 1] = ny / l;
+      plane[4 * i + 2] = nz / l;
+      plane[4 * i + 3] = (nx * c[o] + ny * c[o + 1] + nz * c[o + 2]) / l;
+    }
+  const order = new Int32Array(n);
+  for (let i = 0; i < n; i++) order[i] = i;
+  const node = new Float64Array(12 * n);
+  const left = new Int32Array(2 * n);
+  const right = new Int32Array(2 * n);
+  let nodes = 0;
+  // (Nothing made anew for each node - no lists of six or of two - as a body's tree is made on every preview of a
+  // drag that moves it, with a pin on it.)
+  const build = (s: number, e: number, depth: number): number => {
+    const id = nodes++;
+    const at = 6 * id;
+    if (e - s <= 4) {
+      left[id] = s;
+      right[id] = s - e;
+      // A node not split: its pieces' boxes together.
+      for (let x = 0; x < 3; x++) {
+        let lo = Infinity;
+        let hi = -Infinity;
+        for (let i = s; i < e; i++) {
+          const p = 6 * order[i] + x;
+          if (box[p] < lo) lo = box[p];
+          if (box[p + 3] > hi) hi = box[p + 3];
+        }
+        node[at + x] = lo;
+        node[at + 3 + x] = hi;
+      }
+      return id;
+    }
+    // Across the way the pieces' middles spread most, at the middle of that spread.
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let z0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    let z1 = -Infinity;
+    for (let i = s; i < e; i++) {
+      const p = 3 * order[i];
+      if (middle[p] < x0) x0 = middle[p];
+      if (middle[p] > x1) x1 = middle[p];
+      if (middle[p + 1] < y0) y0 = middle[p + 1];
+      if (middle[p + 1] > y1) y1 = middle[p + 1];
+      if (middle[p + 2] < z0) z0 = middle[p + 2];
+      if (middle[p + 2] > z1) z1 = middle[p + 2];
+    }
+    const axis = x1 - x0 >= y1 - y0 && x1 - x0 >= z1 - z0 ? 0 : y1 - y0 >= z1 - z0 ? 1 : 2;
+    const cut = axis === 0 ? (x0 + x1) / 2 : axis === 1 ? (y0 + y1) / 2 : (z0 + z1) / 2;
+    const spread = axis === 0 ? x1 - x0 : axis === 1 ? y1 - y0 : z1 - z0;
+    let m = s;
+    if (spread > 0 && depth < 60)
+      for (let i = s; i < e; i++)
+        if (middle[3 * order[i] + axis] < cut) {
+          const t = order[i];
+          order[i] = order[m];
+          order[m++] = t;
+        }
+    // (All on one side - or a tree grown too deep - halves by count.)
+    if (m === s || m === e) m = (s + e) >> 1;
+    const l = build(s, m, depth + 1);
+    const r = build(m, e, depth + 1);
+    left[id] = l;
+    right[id] = r;
+    // A node split: its two halves' boxes together.
+    for (let x = 0; x < 3; x++) {
+      let lo = Infinity;
+      let hi = -Infinity;
+      if (node[6 * l + x] < lo) lo = node[6 * l + x];
+      if (node[6 * l + 3 + x] > hi) hi = node[6 * l + 3 + x];
+      if (node[6 * r + x] < lo) lo = node[6 * r + x];
+      if (node[6 * r + 3 + x] > hi) hi = node[6 * r + 3 + x];
+      node[at + x] = lo;
+      node[at + 3 + x] = hi;
+    }
+    return id;
+  };
+  build(0, n, 0);
+  // (Kept for as long as its mesh is: without the room made for more nodes than there are.)
+  return { box, node: node.slice(0, 6 * nodes), left: left.slice(0, nodes), right: right.slice(0, nodes), order, plane };
+}
+
+function piecesNearest(a: Vec3[], b: Vec3[]): { d: number; p: Vec3; q: Vec3 } {
+  const flat = (t: Vec3[]) => t.length === 3 && len(cross(sub(t[1], t[0]), sub(t[2], t[0]))) < 1e-12;
+  // (A triangle with no area is its three sides.)
+  if (flat(a)) return [[a[0], a[1]], [a[1], a[2]], [a[2], a[0]]].map((s) => piecesNearest(s, b)).reduce((x, y) => (y.d < x.d ? y : x));
+  if (flat(b)) return [[b[0], b[1]], [b[1], b[2]], [b[2], b[0]]].map((s) => piecesNearest(a, s)).reduce((x, y) => (y.d < x.d ? y : x));
+  if (a.length < 3 && b.length < 3) {
+    const [p, q] = segSeg(a[0], a[1] ?? a[0], b[0], b[1] ?? b[0]);
+    return { d: dist(p, q), p, q };
+  }
+  if (a.length < 3) return segTri(a[0], a[1] ?? a[0], b);
+  if (b.length < 3) {
+    const m = segTri(b[0], b[1] ?? b[0], a);
+    return { d: m.d, p: m.q, q: m.p };
+  }
+  let best = segTri(a[0], a[1], b);
+  for (const [s, t] of [[a[1], a[2]], [a[2], a[0]]]) {
+    const m = segTri(s, t, b);
+    if (m.d < best.d) best = m;
+  }
+  for (const [s, t] of [[b[0], b[1]], [b[1], b[2]], [b[2], b[0]]]) {
+    const m = segTri(s, t, a);
+    if (m.d < best.d) best = { d: m.d, p: m.q, q: m.p };
   }
   return best;
+}
+
+/** The nearest points of a line piece (or a point: both ends the same) and a triangle. */
+function segTri(s: Vec3, t: Vec3, tri: Vec3[]): { d: number; p: Vec3; q: Vec3 } {
+  const hit = segThroughTri(s, t, tri);
+  if (hit) return { d: 0, p: hit, q: hit };
+  const qs = ptTri(s, tri);
+  let best = { d: dist(s, qs), p: s, q: qs };
+  const qt = ptTri(t, tri);
+  if (dist(t, qt) < best.d) best = { d: dist(t, qt), p: t, q: qt };
+  for (const [u, v] of [[tri[0], tri[1]], [tri[1], tri[2]], [tri[2], tri[0]]]) {
+    const [p, q] = segSeg(s, t, u, v);
+    if (dist(p, q) < best.d) best = { d: dist(p, q), p, q };
+  }
+  return best;
+}
+
+/** The nearest points of two line pieces (either may be a point). */
+function segSeg(p1: Vec3, q1: Vec3, p2: Vec3, q2: Vec3): [Vec3, Vec3] {
+  const [d1, d2, r] = [sub(q1, p1), sub(q2, p2), sub(p1, p2)];
+  const [a, e, f] = [dot(d1, d1), dot(d2, d2), dot(d2, r)];
+  const eps = 1e-18;
+  let s = 0;
+  let t = 0;
+  if (a <= eps && e <= eps) return [p1, p2];
+  if (a <= eps) t = clamp01(f / e);
+  else {
+    const c = dot(d1, r);
+    if (e <= eps) s = clamp01(-c / a);
+    else {
+      const b = dot(d1, d2);
+      const den = a * e - b * b;
+      s = den > eps ? clamp01((b * f - c * e) / den) : 0;
+      t = (b * s + f) / e;
+      if (t < 0) [t, s] = [0, clamp01(-c / a)];
+      else if (t > 1) [t, s] = [1, clamp01((b - c) / a)];
+    }
+  }
+  return [along(p1, d1, s), along(p2, d2, t)];
+}
+
+/** The point of a triangle nearest a point. */
+function ptTri(p: Vec3, [a, b, c]: Vec3[]): Vec3 {
+  const [ab, ac, ap] = [sub(b, a), sub(c, a), sub(p, a)];
+  const [d1, d2] = [dot(ab, ap), dot(ac, ap)];
+  if (d1 <= 0 && d2 <= 0) return a;
+  const bp = sub(p, b);
+  const [d3, d4] = [dot(ab, bp), dot(ac, bp)];
+  if (d3 >= 0 && d4 <= d3) return b;
+  const vc = d1 * d4 - d3 * d2;
+  if (vc <= 0 && d1 >= 0 && d3 <= 0) return along(a, ab, d1 / (d1 - d3));
+  const cp = sub(p, c);
+  const [d5, d6] = [dot(ab, cp), dot(ac, cp)];
+  if (d6 >= 0 && d5 <= d6) return c;
+  const vb = d5 * d2 - d1 * d6;
+  if (vb <= 0 && d2 >= 0 && d6 <= 0) return along(a, ac, d2 / (d2 - d6));
+  const va = d3 * d6 - d5 * d4;
+  if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) return along(b, sub(c, b), (d4 - d3) / (d4 - d3 + (d5 - d6)));
+  const den = 1 / (va + vb + vc);
+  return along(along(a, ab, vb * den), ac, vc * den);
+}
+
+/** Where a line piece goes through a triangle (null where it does not). */
+function segThroughTri(p: Vec3, q: Vec3, [a, b, c]: Vec3[]): Vec3 | null {
+  const [e1, e2, d] = [sub(b, a), sub(c, a), sub(q, p)];
+  const h = cross(d, e2);
+  const det = dot(e1, h);
+  if (Math.abs(det) < 1e-12) return null;
+  const s = sub(p, a);
+  const u = dot(s, h) / det;
+  if (u < 0 || u > 1) return null;
+  const w = cross(s, e1);
+  const v = dot(d, w) / det;
+  if (v < 0 || u + v > 1) return null;
+  const t = dot(e2, w) / det;
+  return t < 0 || t > 1 ? null : along(p, d, t);
+}
+
+function circumcentre(a: Vec3, b: Vec3, c: Vec3): Vec3 | null {
+  const [ab, ac] = [sub(b, a), sub(c, a)];
+  const n = cross(ab, ac);
+  const n2 = dot(n, n);
+  if (n2 < 1e-18) return null;
+  const [u, v] = [cross(n, ab), cross(ac, n)];
+  const [k1, k2] = [dot(ac, ac) / (2 * n2), dot(ab, ab) / (2 * n2)];
+  return [0, 1, 2].map((i) => a[i] + u[i] * k1 + v[i] * k2) as Vec3;
 }
 
 function circumradius(a: Vec3, b: Vec3, c: Vec3): number | null {
@@ -873,13 +1419,12 @@ function circumradius(a: Vec3, b: Vec3, c: Vec3): number | null {
 }
 
 /** Signed-tetrahedron volume of the (closed) mesh. */
-function volume(b: BodyMesh): number {
+function volume(p: Float32Array, indices: Uint32Array): number {
   let v = 0;
-  const p = b.positions;
-  for (let i = 0; i < b.indices.length; i += 3) {
-    const a = b.indices[i] * 3;
-    const c = b.indices[i + 1] * 3;
-    const d = b.indices[i + 2] * 3;
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = indices[i] * 3;
+    const c = indices[i + 1] * 3;
+    const d = indices[i + 2] * 3;
     v += (p[a] * (p[c + 1] * p[d + 2] - p[c + 2] * p[d + 1]) - p[a + 1] * (p[c] * p[d + 2] - p[c + 2] * p[d]) + p[a + 2] * (p[c] * p[d + 1] - p[c + 1] * p[d])) / 6;
   }
   return Math.abs(v);

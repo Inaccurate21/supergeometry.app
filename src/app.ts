@@ -12,7 +12,7 @@ import { showLibrary } from "./ui/library";
 import { showAbout } from "./ui/about";
 import { day, showWhatsNew } from "./ui/whatsNew";
 import { initAssistant } from "./ui/assistant";
-import { findAction, flatten, openCommandSearch, showShortcuts } from "./ui/commands";
+import { favs, findAction, flatten, openCommandSearch, showShortcuts } from "./ui/commands";
 import { customKeys, KeyRunner, strokeOf, type KeyCommand } from "./ui/keymap";
 import { setKeySource, showKeys } from "./ui/keysWindow";
 import type { EdgeFeature, EdgeRef, ExtrudeFeature, ExtrudeSource, Feature, FillToPlaneFeature, ThickenFeature, FreeformEditFeature, FreeformFeature, ImageFeature, LoftFeature, PathRef, PinDef, PinOf, PlaneDef, PlaneFeature, ProjectDoc, SelectionSet, RevolveFeature, ShellFeature, SketchEntity, SketchFeature, SplitFeature, SweepFeature, TransformFeature, Units, Vec3 } from "./doc/types";
@@ -60,7 +60,7 @@ import { isLoop, loopParent } from "./sketch/loopPlanes";
 import { builtFor, builtKey, keepBuilt } from "./doc/built";
 import { openAppSettings, setupRightColumn } from "./ui/panels";
 import { packageSection, readPackageState, watchGithub } from "./ui/updatePackage";
-import { editRadial, openRadial } from "./ui/radial";
+import { editRadial, openRadial, toolPaths, usableIds, type RadialOwn } from "./ui/radial";
 import { refreshVariablesWindow, toggleVariablesWindow, variablesWindowOpen } from "./ui/variablesWindow";
 import type { MenuRow, ToolItem } from "./ui/ui";
 import { el, isExpression, UI } from "./ui/ui";
@@ -907,26 +907,66 @@ export class App implements AppContext {
   /**
    * The radial menu at (x, y) of the page (the S Pen's side button, or S with the mouse): a pick's own tools (Settings:
    * a pick's tools first), else your own tools - held, or ✎, to edit them - or the groups of the line at the bottom;
-   * in a tool, its own buttons. Undo, Fit and Search always on it.
+   * in a tool, its own buttons. Undo, Fit and Search on it too - on your own wheel they are tools like the rest (taken
+   * off or moved), and the favourites (★ in the S box) come onto it.
    */
   openRadialAt(x: number, y: number): void {
-    const extra: ToolItem[] = [
-      { id: "r-undo", label: "Undo", icon: "undo", run: () => this.undo() },
-      { id: "r-fit", label: "Fit", icon: "fit", run: () => this.fit() },
-      { id: "r-search", label: "Search", icon: "search", run: () => this.searchCommands(true) },
-    ];
+    const extra = this.radialExtras();
     const inSelect = this.tool === this.selectTool;
     const picked = inSelect && settings.value.radialPicked && this.selection.length ? this.selectTool.radialItems() : [];
     if (picked.length) return openRadial(x, y, picked, undefined, extra);
     if (!inSelect) return openRadial(x, y, this.ui.currentTools().length ? this.ui.currentTools() : this.mainTools(), undefined, extra);
-    const all = this.mainTools();
-    openRadial(x, y, all, { paths: settings.value.radialTools, all, save: (p) => settings.set("radialTools", p) }, extra);
+    openRadial(x, y, [], this.radialOwn());
+  }
+
+  /** The buttons the wheel has besides the tools: Undo, Fit, Search. */
+  private radialExtras(): ToolItem[] {
+    return [
+      { id: "r-undo", label: "Undo", icon: "undo", run: () => this.undo() },
+      { id: "r-fit", label: "Fit", icon: "fit", run: () => this.fit() },
+      { id: "r-search", label: "Search", icon: "search", run: () => this.searchCommands(true) },
+    ];
+  }
+
+  /**
+   * Your own wheel: its tools (none set: the groups, Undo, Fit, Search), with the favourites starred since it was last
+   * opened put on it (and an unstarred one taken off). A favourite taken off the wheel stays off.
+   */
+  private radialOwn(): RadialOwn {
+    const extra = this.radialExtras();
+    const all = [...this.mainTools(), ...extra];
+    const byId = toolPaths(all);
+    const defaults = () => [...usableIds(all)];
+    let paths = [...settings.value.radialTools];
+    // (A wheel of your own from before: Undo, Fit and Search were always on it - now they are its own, once.)
+    if (!settings.value.radialExtras) {
+      if (paths.length) paths.push(...extra.map((e) => e.id).filter((id) => !paths.includes(id)));
+      settings.set("radialExtras", true);
+    }
+    // Favourites by where they are ("Create › Extrude") to the wheel's paths ("create/extrude").
+    const idOf = new Map<ToolItem, string>([...byId].map(([k, v]) => [v, k]));
+    const favPath = new Map<string, string>();
+    for (const x of flatten(all)) {
+      const id = idOf.get(x.item);
+      if (id && x.item.run) favPath.set(x.path, id);
+    }
+    const favNow = favs().filter((f) => favPath.has(f));
+    const seen = settings.value.radialFavs;
+    const added = favNow.filter((f) => !seen.includes(f));
+    const gone = seen.filter((f) => !favs().includes(f));
+    if (added.length || gone.length) {
+      if (!paths.length && added.length) paths = defaults();
+      for (const f of gone) paths = paths.filter((p) => p !== favPath.get(f));
+      for (const f of added) if (!paths.includes(favPath.get(f)!)) paths.push(favPath.get(f)!);
+      settings.set("radialFavs", [...seen.filter((f) => !gone.includes(f)), ...added]);
+    }
+    if (paths.join() !== settings.value.radialTools.join()) settings.set("radialTools", paths);
+    return { paths, all, defaults, save: (p) => settings.set("radialTools", p) };
   }
 
   /** Settings → Controls: the radial menu's own tools, edited on the wheel itself. */
   editRadialTools(): void {
-    const all = this.mainTools();
-    editRadial({ paths: settings.value.radialTools, all, save: (p) => settings.set("radialTools", p) });
+    editRadial(this.radialOwn());
   }
 
   /** The picked bodies exported (right-click or hold on a body): STEP or STL. */

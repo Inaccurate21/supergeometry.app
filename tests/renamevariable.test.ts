@@ -39,4 +39,20 @@ check("no such variable: nothing done", renameVariable(doc, "nothere", "x") === 
 check("a name taken is refused", /already/.test(nameProblem(doc, "count", "outer") ?? "") && /capitals/.test(nameProblem(doc, "count", "Outer") ?? ""));
 check("a unit, a function or a bad name is refused", !!nameProblem(doc, "count", "mm") && !!nameProblem(doc, "count", "sin") && !!nameProblem(doc, "count", "2x") && !!nameProblem(doc, "count", "a b"));
 check("its own name in other capitals is allowed", nameProblem(doc, "count", "Count") === null && nameProblem(doc, "count", "holes") === null);
+{
+  // A freeform point moved by a variable: its History line and its retype box say the formula from the step's own
+  // record of the move - that kept the old name ("Move point = w", and w offered to retype, no longer there).
+  const cage = { verts: [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], faces: [[0, 1, 2, 3]] };
+  const move = { op: "Move point", n: 1, d: 5, moves: [[0, 0, 0, 1]], key: "k", expr: "w", fid: "m1" };
+  const d = {
+    variables: [{ name: "w", expr: "5" }],
+    features: [
+      { id: "f1", name: "Freeform 01", type: "freeform", cage, follow: [{ moves: [[0, 0, 0, 1]], distance: 5, at: 5, key: "k", id: "m1" }], exprs: { "follow.0.distance": "w" }, log: [move] },
+      { id: "e1", name: "Edit Freeform 01", type: "freeformEdit", target: "f1", patch: {}, exprs: { "patch.follow.0.distance": "w + 1" }, log: [{ ...move, expr: "w + 1" }] },
+    ],
+  } as unknown as ProjectDoc;
+  renameVariable(d, "w", "width");
+  const logs = d.features.map((f) => (f as unknown as { log: { expr: string }[] }).log[0].expr);
+  check("a freeform move's own record of its formula says the new name", logs.join() === "width,width + 1", logs);
+}
 done();

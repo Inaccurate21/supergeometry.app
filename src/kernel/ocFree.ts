@@ -1,8 +1,9 @@
 // A face's point and normal at a place on its surface, read straight off it.
 //
 // face.normalAt(point) finds where the point is on the surface first (a point
-// projection), and on a detailed spline surface each projection keeps about
-// half a megabyte of the engine's memory for good, freed or not. Tidying a
+// projection), and on a detailed spline surface each projection kept about
+// half a megabyte of the engine's memory for good (on the engine of the
+// time, whose delete freed nothing; not measured again since). Tidying a
 // gear's outline swept with a twist (362 spline faces, 25 places each) ran
 // the engine out of memory (0.2 GB to 3.8 GB) and broke it. Where the place
 // on the surface is known, ask there.
@@ -42,6 +43,10 @@ export function normalOnEdge(face: Face, edge: Edge, s: number): Tuple | null {
   const g = new oc.BRepGProp_Face(face.wrapped, false);
   try {
     c = new oc.BRepAdaptor_Curve2d(edge.wrapped, face.wrapped);
+    // (No curve there: read anyway, the kernel reads nothing as a curve and breaks down.)
+    const own = c.Curve();
+    if (own == null) return null;
+    own.delete();
     const t0 = c.FirstParameter();
     uv = c.Value(t0 + (c.LastParameter() - t0) * s);
     g.Normal(uv!.X(), uv!.Y(), p, n);
@@ -237,6 +242,8 @@ function pieces(a: number, b: number, joints: number[], k: number): number[] {
   return a <= b ? out : out.reverse();
 }
 
+const NO_CURVE = "An edge of this body has no shape the engine can read, so the body can't be measured";
+
 /** A face's sums: area, ∫ X dA, its share of the volume (taken from R) and of ∫ (X - R) dV. */
 type Sums = { area: number; m: Vec3; vol: number; mv: Vec3 };
 
@@ -290,8 +297,19 @@ function faceSums(f: Face, R: Vec3, size: number): Sums {
       const e = oc.TopoDS.Edge(cur);
       const sign = e.Orientation() === oc.TopAbs_Orientation.TopAbs_REVERSED ? -1 : 1;
       const c = new oc.BRepAdaptor_Curve2d(e, f.wrapped);
+      const point = oc.BRep_Tool.Degenerated(e);
       e.delete();
       cur.delete();
+      // An edge with no curve on this face (a point-like edge the kernel's copier left bare: see mendFlatFaces):
+      // read anyway, the kernel reads nothing as a curve and breaks down. A point-like edge closes no more than a
+      // hair's breadth of the outline (0.00001 mm on a mouse's floor), and is left out; any other can't be.
+      const own = c.Curve();
+      if (own == null) {
+        c.delete();
+        if (point) continue;
+        throw new Error(NO_CURVE);
+      }
+      own.delete();
       const tJoints = intervals(c.NbIntervals(S), (a) => c.Intervals(a, S));
       edges.push({ c, sign, t0: c.FirstParameter(), t1: c.LastParameter(), joints: tJoints });
       if (!across.length) continue;

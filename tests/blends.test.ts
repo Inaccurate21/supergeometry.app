@@ -12,6 +12,9 @@
 //   smaller than the round): edge after edge.
 // - A bevel on an edge that ends at a round made before: the kernel's own comes out with a gap; the app's exact cut
 //   was not taken either (its check of which side is inside sat within the rounded body's slack).
+// - One arc of a loft's top rim (the arcs run on smoothly, the sides below them meet in corners that close up to
+//   nothing at the rim): refused at every size, where the whole rim at once is made. The round is carried on along
+//   the edges that run on smoothly from the picked ones.
 // And the survey itself, on a dozen of the parts: every edge and every outline at 1 mm, round and bevel - nothing
 // refused but what is smooth already, nothing unsound.
 import { regenerate } from "../src/kernel/engine";
@@ -45,8 +48,8 @@ async function part(name: string, more: Feature[] = []) {
       }
       return es;
     });
-  const blend = async (type: "fillet" | "chamfer", es: E[], radius: number) => {
-    const r: any = await regenerate([...base, { id: "X", name: "X", type, edges: es.map(ref), radius } as Feature]);
+  const blend = async (type: "fillet" | "chamfer", es: E[], radius: number, more: Record<string, unknown> = {}) => {
+    const r: any = await regenerate([...base, { id: "X", name: "X", type, edges: es.map(ref), radius, ...more } as Feature]);
     const err: string | undefined = r.errors.find((e: any) => e.featureId === "X")?.message;
     const s = bodies().get(id) as Shape3D | undefined;
     const h = !err && s ? health(s) : null;
@@ -159,6 +162,56 @@ async function part(name: string, more: Feature[] = []) {
       const [x, y] = [await a.blend(type, [ea], r), await b.blend(type, [eb], r)];
       check(`a plate's top edge ending at a round of 1 beside the boss, ${type} ${r}: done, the same either side`, !!ea && !!eb && x.ok && y.ok && Math.abs(x.dv - y.dv) < 0.02 * Math.abs(y.dv) + 1e-3, { seam: x.err ?? x.dv, twin: y.err ?? y.dv, note: x.note.slice(0, 50) });
     }
+}
+
+// ---------------------------------------------------------------- an edge that runs on smoothly into others
+{
+  // A loft from a square to a circle: its top rim is five arcs running smoothly one into the next, but the sides
+  // below them meet in corners that close up to nothing at the rim. One arc beside the side split in two was refused
+  // at every size (the kernel will not stop a round there); the whole rim at once is made. So the round is carried on
+  // round the rim, and said.
+  const p = await part("loft");
+  const rim = p.edges.filter((e) => e.type === "CIRCLE" && near(e.mid[2], 30, 1e-6));
+  const whole = await p.blend("fillet", rim, 1);
+  for (const [what, at] of [["front", [0, -10, 30]], ["back", [0, 10, 30]]] as const) {
+    const one = await p.blend("fillet", [p.at(at)], 1);
+    check(`a loft's top rim, the ${what} arc alone rounded 1: the whole rim rounded, and said`, rim.length === 5 && whole.ok && one.ok && near(one.dv, whole.dv, 1e-6) && /carried on along 4 more edges/.test(one.note), { one: one.err ?? one.dv, whole: whole.err ?? whole.dv, note: one.note });
+  }
+  // The back side's whole outline (its foot, its two corners up the sides, its arc of the rim): refused as damaging
+  // the body - the kernel's own came out broken. With the rest of the rim it is made, and sound.
+  const back = p.outlines()[p.faces.findIndex((f) => f.normal[1] > 0.9)];
+  const a = await p.blend("fillet", back, 1);
+  check("... the back side's whole outline rounded 1: made, the rim's other arcs with it", back.length === 4 && a.ok && a.dv < whole.dv && /carried on along 4 more edges/.test(a.note), a.err ?? a.note);
+  const c = await p.blend("chamfer", p.outlines()[p.faces.findIndex((f) => f.normal[1] < -0.9)], 0.5);
+  check("... the front side's whole outline bevelled 0.5: made, the rim's other arcs with it", c.ok && c.dv < 0 && /carried on along 4 more edges/.test(c.note), c.err ?? c.note);
+  // A turned shaft whose flat's foot was rounded 1.5 first, then the whole outline of the round face the flat is cut
+  // into rounded 0.5: the earlier round's own edges are in that outline and run on smoothly into more of its edges.
+  // Refused before; made now, with those taken too (the shoulder's inside corner filled, so the body gains).
+  const flatFoot = { id: "X0", name: "X0", type: "fillet", edges: [{ body: "E", mid: [5.19615242270663, -3, 33], dir: [0.5, 0.8660254037844384, 0], length: 6.283185307179591 }], radius: 1.5 } as Feature;
+  const s = await part("shaft", [flatFoot]);
+  const outline = [[5.196152422706632, 3, 31.5], [-6, 0, 30], [3, 5.196152422706632, 32.25], [3, 5.196152422706632, 39], [5.196152422706632, -3, 31.5], [-6, 0, 45], [3, -5.196152422706632, 32.25], [3, -5.196152422706632, 39]].map((m) => s.at(m));
+  const t = await s.blend("fillet", outline, 0.5);
+  check("a shaft's round face beside an earlier round, its whole outline rounded 0.5: made, that round's edges with it", outline.every((e) => e) && t.ok && t.dv > 0 && /carried on along 3 more edges/.test(t.note), t.err ?? t.note);
+  // Not with a setback: a block with its upright edges rounded, its top front edge rounded 1 with setback 4. The
+  // round carried on round the top would be made without the setback, so the setback's own refusal stands.
+  const b = await part("prefillet");
+  const top = b.at([20, 0, 20]);
+  const plain = await b.blend("fillet", [top], 1);
+  const back4 = await b.blend("fillet", [top], 1, { setback: 4 });
+  check("a rounded block's top front edge rounded 1: made as before, with no note", plain.ok && plain.note === "", plain.err ?? plain.note);
+  check("... the same with setback 4: still refused with the setback's own words, not made without it", !!back4.err && /Setback joins corners/.test(back4.err) && !back4.note, back4.err ?? back4.note);
+  // A loft from a star to a circle: its top rim is 69 arcs, a run longer than the 64 edges the thin-wall check looks
+  // at. A few arcs side by side picked: the round is carried on round the whole rim, as the kernel makes it - also
+  // where the picked arcs alone were refused as a thin wall's two rims (two arcs apart on the top, within the
+  // round's width of each other).
+  const st = await part("starloft");
+  const turn = (e: E) => (Math.atan2(e.mid[1], e.mid[0]) + 2 * Math.PI) % (2 * Math.PI);
+  const arcs = st.edges.filter((e) => near(e.mid[2], 30, 1e-6)).sort((x, y) => turn(x) - turn(y));
+  const before45 = arcs.filter((e) => turn(e) < Math.PI / 4);
+  const five = await st.blend("fillet", before45.slice(-5), 0.3);
+  check("a star loft's top rim, five arcs rounded 0.3: made, carried on round the whole rim", arcs.length === 69 && five.ok && near(five.dv, -0.918737, 1e-4) && /carried on along 64 more edges/.test(five.note), { got: five.err ?? five.dv, note: five.note });
+  const six = await st.blend("fillet", before45.slice(-6), 1);
+  check("... six arcs rounded 1 (too wide for the picked arcs alone): made, carried on round the whole rim", six.ok && near(six.dv, -10.086515, 1e-4) && /carried on along 63 more edges/.test(six.note), { got: six.err ?? six.dv, note: six.note });
 }
 
 // ---------------------------------------------------------------- the survey

@@ -59,8 +59,10 @@ export const QUICK = {
   axis: ["delete"],
   image: ["scale", "delete"],
   // In a sketch: its picked curves and points (the sketch tool's own buttons).
+  // (Constraints between them: its button opens the ones that fit what is picked.)
   curve: ["construction", "constraints", "move", "variable", "delete"],
-  point: ["delete"],
+  // (A line's end, a circle's or a rectangle's centre: Lock it, or tie it to another point picked - Coincident.)
+  point: ["constraints", "delete"],
 } satisfies Record<string, string[]>;
 
 export type QuickKind = keyof typeof QUICK;

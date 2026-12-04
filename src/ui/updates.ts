@@ -19,6 +19,34 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-04",
+    version: "0.10.11.0",
+    added: [
+      "What an option does: hold the pointer over an option of a tool (on the line at the bottom or in its window) - or tap it with a finger - and a card says what it is for, many with a moving drawing: Hole's Head (counterbore, countersink), Mouth chamfer, Through, Bottom and Drill point; Extrude's Operation, Sides, Ends and Taper; Fillet's Blend, Chamfer's Type, Thread's Pitch and Clearance, patterns, Split, Sweep and Loft.",
+      "The radial menu: tools starred ★ as favourites (in the S box) come onto your wheel, and one unstarred goes off it. Undo, Fit and Search are tools of the wheel like the rest: in its editing they are there to move or take off with ×, and every tool of the wheel is shown to edit (none hidden under More).",
+      "Changes from the original app (to 4 December, version 0.7.9): Undo and Redo up to twenty steps at once, far less memory in a long session, quicker Shell, rounds, threads and Measure; a newer geometry kernel; a tapped point of a picked curve picks that point alone (Lock, Coincident), with the round Constraints button by it; Offset Edge on round edges; Total beside Spacing in patterns; a move's box says the distance from the start; DXF import of arcs in polylines, mirrored circles and parts of ellipses; many fixes.",
+    ],
+    fixed: [
+      "Measure: the shortest distance is measured between the faces and edges themselves (their triangles and line pieces), not only between their corners - exact, and quicker; a pin is measured again only for what it shows.",
+    ],
+  },
+  {
+    date: "2026-12-04",
+    added: [
+      "Undo and Redo go back up to twenty steps at once, without building the model again (fewer on a very big project or on a phone): an undo on a crankshaft took about 3 seconds, now it is instant.",
+      "Threads are cut quicker, and long or fine ones much quicker: the guide's M10 bolt in two thirds of the time, a 60 mm thread in less than half, a fine 0.5 mm one in about a third. Cutting a nut round a threaded bolt with a clearance takes about half the time, a third on a long bolt.",
+      "Quicker: dragging a Shell's thickness on a freeform body (a guitar body about 11 seconds a frame, now about 4 and a half); dragging the size of a round or bevel on many edges (a guitar's 40 frets three times quicker, a gear's tooth bevels about 14 % quicker); a round's preview (a guitar's back edge 1.2 seconds a frame, now 0.8); and Measure asked again about the same part, about 25 times quicker, so it keeps up while you drag.",
+      "A long session uses far less memory: it grows a tenth to a half as fast as before, so the engine has to start over (a pause, and the quick Undo steps lost) far less often. Sketches with many lines and arcs leave almost nothing behind.",
+      "When a step can't be made, its message says what to try, such as a smaller size or a thinner wall, and a round or bevel that can't be made is turned down sooner.",
+    ],
+    fixed: [
+      "A threaded bolt moved, copied, mirrored or patterned cuts a clean threaded hole with a clearance in a few seconds (it could freeze or crash the app). A mirrored bolt gets a left-hand thread, and a bolt that was scaled or split is turned down at once, saying why.",
+      "A freeform body with a round on it can be moved, turned, mirrored or patterned and then rounded or bevelled again (the copy could not even be shown), and a tap on one of its edges picks that edge.",
+      "Rounding one curved edge along the top of a loft works: the round is carried on along the edges that run on smoothly from it, and a note says so.",
+      "A project with a step that crashes the engine as it opens sets that step aside after one restart instead of two, so it opens sooner.",
+    ],
+  },
+  {
     date: "2026-12-03",
     version: "0.10.10.0",
     added: [
@@ -30,7 +58,38 @@ export const UPDATES: Update[] = [
   },
   {
     date: "2026-12-03",
+    added: [
+      "A newer geometry kernel, which lets go of the memory a step used once it is done: a long session no longer fills up and has the engine start over and build everything again, and big models open on far less memory (a valve 100 MB, it was 257). Each project builds once afresh the first time it is opened after this update.",
+    ],
     fixed: [
+      "Measure: the nearest distance between faces or edges is between their nearest points (a plate 5 under a cube measured 63.8); an edge with a face gives the angle to the face (an upright edge on a top face said 0 degrees); Distance (centers) of two circle edges is from their centres.",
+      "After a reload, a new import no longer takes the place of an older one in the project.",
+      "Undo and redo: the warnings line follows them, and an undo while a colour is being picked no longer brings the undone step back.",
+      "A formula in an extrude's Draft is an angle and in a Scale a multiple: in an inch project 3 was a 76.2 degree draft.",
+      "A fraction with a unit is that much of the unit: 3/8in in a mm project is 9.525 mm (it was 0.0148 mm), and -3/8in is -9.525 mm.",
+      "A Boss's Ribs given by a variable is that many ribs in an inch, cm or m project (it was read as a length, and came out as eight).",
+      "Assemblies: a joint that follows another keeps to its own limits; a screw joint can be left-handed (taken from a left-hand thread, and a Left-hand switch); Explode pushes a part along its joint as it now stands.",
+      "Sketch: Equal with Stays put: last picked keeps the last picked's size; Lock on an ellipse holds its sizes and turn too; Distance with two lines picked is the gap between them; Tangent keeps two rounds touching on the side they were on when it was put on (two circles of about a size from outside) and moves circles rather than resizing them; a lock taken off, or a locked circle or ellipse moved, turned or copied, lets go of the sizes and turn it held.",
+      "Custom shortcuts: a sketch tool's keys clash with a model tool given the same keys, and keys that begin with another command's key say so.",
+      "DXF import: a polyline's rounded corners come in as arcs, circles and arcs written mirrored come in where they are, a part of an ellipse comes in as that part, and construction curves come back as construction.",
+      "GLB and 3MF export: a colour written short (#f80) or see-through makes a valid file.",
+      "Scale X/Y/Z of a cylinder works whichever way it is stretched (1/2/1 was refused).",
+      "Freeform copies follow an Edit Freeform that turned Thickness or Symmetry off, and renaming a variable renames it in a freeform move's History line.",
+      "Damaged saved settings no longer stop the app from starting.",
+      "In a sketch, a tap on the end of a line that is picked picks that end alone (the line was kept picked with it, and Lock locked the whole line): Lock holds just that end. The same for the centre of a circle, a rectangle, a polygon or an ellipse - picked with a line's end, Coincident puts the end on the centre.",
+      "In a sketch, Construction is a switch on the bottom line right after Draw (it was inside Draw's list): lit blue, the lines drawn next are construction lines; tapped again, regular lines.",
+      "In a sketch, with lines picked, Delete is last on the bottom line.",
+      "In a sketch, a point slid along a level or upright line's yellow Extension (past the line's end) steps along the grid, as it does along the guide straight across from a point: on the first stretch past the end it slid freely.",
+      "In a sketch, a tap on one side of a rectangle or a polygon picks that side alone (it picked the whole shape): the shape becomes its lines, joined at the corners, a rectangle's kept square. A double tap picks every line of the closed shape.",
+      "A sketch on a plane no longer has 3D Sketch under Draw: it is offered when a sketch starts, beside XY, XZ and YZ, and stays under Draw in a 3D Sketch.",
+      "In a sketch, a point picked - a line's end, a centre - has the round Constraints button beside it as well as Delete (it had Delete alone): Lock, and with two points Coincident or Horizontal/Vertical, a tap away.",
+      "3D Sketch stays on when a shape closes, ready for the next one's first point: a right-click or Esc just after the close put it down, and Esc in the middle of a line did too - now they end the line, and the tick puts 3D Sketch down.",
+      "Section view: the arrows that move and turn the cut come up where you tap the cut face, and go to wherever you tap it next - the cut turns about that point, as the view turns about the point you tap for it.",
+      "Move/Rotate (a body, faces or a plane): dragging one arrow, the value box says how far it is from where it started along that arrow, all drags together - it went back to 0 at each new drag. A value typed there is that distance from the start too.",
+      "Patterns in a row (of bodies, or in a sketch) have a Total beside Spacing: how far from the first copy to the last. Type it and the copies share it out evenly; change the Count and they still fill that length.",
+      "Offset Edge takes round edges too: a hole's rim, a disc's rim, a rounded corner or a curve. Pick it, then the flat face: the same curve that far from it, on the face (the circle round a hole, the circle inside a disc). A negative distance is the other side.",
+      "Extrude: a new Taper end % shows on the shape at once, not only after the tick.",
+      "In a sketch, a closed shape lights up when the pointer (a mouse, or a pen held over the screen) is inside it: that is the shape a tap picks, with its arrow to pull it up.",
       "More > Update lists everything that has come since the version you have, however many versions behind it is (further back than eight days of updates, the older ones were left out), and says which version you have.",
       "A corner picked has 3D Sketch between Move and Delete: the line starts at that corner. With three or more corners picked that lie on one plane, 3D Sketch draws the closed outline through them at once.",
       "With Offline mode on, More lights up as soon as a new version is out (it waited for the new version to be downloaded first, and often stayed dark until More was opened).",

@@ -286,7 +286,8 @@ export class ExtrudeOp extends FeatureOp<ExtrudeFeature> {
           // Up to 10 times as big (a lamp shade from a narrow neck flares more than 3 times).
           const t = Math.min(1000, v) / 100;
           this.feature.taper = Math.abs(t - 1) < 1e-9 ? undefined : t;
-          this.onDraftChanged();
+          // (The shape made again at once: it changed only when the tick was pressed.)
+          this.update();
         },
       },
     ];
@@ -1999,12 +2000,18 @@ export class TransformOp extends FeatureOp<TransformFeature> {
           },
           ...copy,
         ];
-      case "linear":
+      case "linear": {
+        const o = this.feature.op;
         return [
-          this.num("Count", "op.count", "int", { min: 2 }),
-          this.num("Spacing", "op.spacing", "length"),
+          // (Total typed last: more or fewer copies share the same length out. Else the spacing stays, and the Total
+          // shown follows.)
+          this.num("Count", "op.count", "int", { min: 2, onInput: () => (o.kind !== "linear" ? this.update() : this.keepTotal ? this.setTotal(this.keepTotal) : this.setSpacing(o.spacing)) }),
+          this.num("Spacing", "op.spacing", "length", { onInput: (v) => ((this.keepTotal = 0), this.setSpacing(v)) }),
+          // From the first to the last: the spacing is that over the gaps between them.
+          { type: "number" as const, label: "Total", value: o.kind === "linear" ? o.spacing * (o.count - 1) : 0, kind: "length" as const, onInput: (v: number) => this.setTotal(v) },
           ...(inBody ? [] : [patternLink]),
         ];
+      }
       case "circular":
         return [
           this.num("Count", "op.count", "int", { min: 2 }),
@@ -2130,9 +2137,21 @@ export class TransformOp extends FeatureOp<TransformFeature> {
     const o = this.feature.op;
     if (o.kind !== "linear" || !(Math.abs(v) > 1e-9)) return;
     o.spacing = v;
-    this.app.ui.updatePanelValues([o.count, v]);
+    this.app.ui.updatePanelValues([o.count, v, v * (o.count - 1)]);
     this.patDim?.setValue(v);
     this.update();
+  }
+
+  /** The Total typed (from the first copy to the last), kept while the count changes; 0: the spacing is. */
+  private keepTotal = 0;
+
+  /** A row as long as this from the first to the last: the spacing shares it out (its formula, if it had one, let go). */
+  private setTotal(v: number): void {
+    const o = this.feature.op;
+    if (o.kind !== "linear" || !(Math.abs(v) > 1e-9)) return;
+    this.keepTotal = v;
+    this.setExpr("op.spacing", null);
+    this.setSpacing(v / Math.max(1, o.count - 1));
   }
 
   private setSpread(v: number): void {
@@ -2151,7 +2170,7 @@ export class TransformOp extends FeatureOp<TransformFeature> {
       const d = this.dir;
       if (!this.patHandle) {
         this.patHandle = new Handle(this.app.view, "arrow");
-        this.patDim = new DimWidget(this.app.view, { boxAt: "beyond", boxGap: 96, dir: d, value: o.spacing, onInput: (v, text) => (this.typedInto("op.spacing", text), this.setSpacing(v)), onCommit: () => this.done() });
+        this.patDim = new DimWidget(this.app.view, { boxAt: "beyond", boxGap: 96, dir: d, value: o.spacing, onInput: (v, text) => ((this.keepTotal = 0), this.typedInto("op.spacing", text), this.setSpacing(v)), onCommit: () => this.done() });
       }
       const first = add(this.center, scale(d, o.spacing));
       this.patHandle.set(first, o.spacing < 0 ? scale(d, -1) : d);
@@ -2252,6 +2271,7 @@ export class TransformOp extends FeatureOp<TransformFeature> {
     const o = this.feature.op;
     if (this.patHandle?.hit(p) && (o.kind === "linear" || o.kind === "circular")) {
       this.patDrag = { from: p, v0: o.kind === "linear" ? o.spacing : o.angle };
+      this.keepTotal = 0;
       this.patHandle.setHot(true);
       return true;
     }
@@ -2343,17 +2363,20 @@ export class TransformOp extends FeatureOp<TransformFeature> {
       const dir = this.axes[part.i];
       const d = dot(sub(os.at, dr.center), dir);
       o.translate = add(dr.t0, scale(dir, d));
-      this.boxAt(p, `${fmtLen(d)} · ${tr(os.what)}`);
+      this.boxAt(p, `${fmtLen(dot(o.translate, dir))} · ${tr(os.what)}`);
     } else if (os && (part.kind === "plane" || part.kind === "center")) {
       const w = sub(os.at, dr.center);
       const n = part.kind === "plane" ? this.axes[part.i] : null;
       o.translate = add(dr.t0, n ? sub(w, scale(n, dot(w, n))) : w);
       this.boxAt(p, `${fmtLen(len(sub(o.translate, dr.t0)))} · ${tr(os.what)}`);
     } else if (part.kind === "axis") {
+      // Along one arrow: the box says how far from where it started, all drags together (it said this drag's alone,
+      // back to 0 at each new one), in steps of that.
       const dir = this.axes[part.i];
-      const d = snap(axisDrag(view, dr.center, dir, dr.from, p));
-      o.translate = add(dr.t0, scale(dir, d));
-      this.boxAt(p, fmtLen(d));
+      const was = dot(dr.t0, dir);
+      const total = snap(was + axisDrag(view, dr.center, dir, dr.from, p));
+      o.translate = add(offAxis(dr.t0, dir), scale(dir, total));
+      this.boxAt(p, fmtLen(total));
     } else if (part.kind === "plane" || part.kind === "center") {
       // Move in the plane of the square (or the screen plane for the centre).
       const n: Vec3 = part.kind === "plane" ? this.axes[part.i] : (view.cam.viewDir().toArray() as Vec3);
@@ -2433,7 +2456,8 @@ export class TransformOp extends FeatureOp<TransformFeature> {
       vars: true,
       apply: (v, text) => {
         if (part.kind === "ring") (o.rotate = { origin: this.center, axis: this.axes[part.i], angle: dr.a0 + v }), this.typedTurn("op.rotate.angle", dr.a0, text);
-        else if (part.kind === "axis") (o.translate = add(dr.t0, scale(this.axes[part.i], v))), this.typedMove("op.translate", dr.t0, this.axes[part.i], text);
+        // (Along an arrow: how far from where it started, as the box says.)
+        else if (part.kind === "axis") (o.translate = add(offAxis(dr.t0, this.axes[part.i]), scale(this.axes[part.i], v))), this.typedMove("op.translate", offAxis(dr.t0, this.axes[part.i]), this.axes[part.i], text);
         else if (len(dragDir) > 0.5) (o.translate = add(dr.t0, scale(dragDir, v))), this.typedMove("op.translate", dr.t0, dragDir, text);
         refresh();
       },
@@ -2795,10 +2819,11 @@ export class MoveFaceOp extends FeatureOp<MoveFaceFeature> {
     const snap = (v: number) => (p.shift ? v : Math.round(v / step) * step);
     const part = dr.part;
     if (part.kind === "axis") {
+      // (How far from where it started, as a body's: see TransformOp.)
       const dir = this.axes[part.i];
-      const d = snap(axisDrag(view, dr.center, dir, dr.from, p));
-      f.translate = add(dr.t0, scale(dir, d));
-      this.boxAt(p, `${fmtLen(d)}`);
+      const total = snap(dot(dr.t0, dir) + axisDrag(view, dr.center, dir, dr.from, p));
+      f.translate = add(offAxis(dr.t0, dir), scale(dir, total));
+      this.boxAt(p, fmtLen(total));
     } else if (part.kind === "center") {
       // Free move in the screen plane.
       const n = view.cam.viewDir().toArray() as Vec3;
@@ -2880,7 +2905,7 @@ export class MoveFaceOp extends FeatureOp<MoveFaceFeature> {
       vars: true,
       apply: (v, text) => {
         if (part.kind === "ring") (f.rotate = { origin: this.center, axis: f.faces && f.axis ? norm(f.axis) : this.axes[part.i], angle: dr.a0 + v }), this.typedTurn("rotate.angle", dr.a0, text);
-        else if (part.kind === "axis") (f.translate = add(dr.t0, scale(this.axes[part.i], v))), this.typedMove("translate", dr.t0, this.axes[part.i], text);
+        else if (part.kind === "axis") (f.translate = add(offAxis(dr.t0, this.axes[part.i]), scale(this.axes[part.i], v))), this.typedMove("translate", offAxis(dr.t0, this.axes[part.i]), this.axes[part.i], text);
         else if (len(dragDir) > 0.5) (f.translate = add(dr.t0, scale(dragDir, v))), this.typedMove("translate", dr.t0, dragDir, text);
         refresh();
       },
@@ -3789,10 +3814,10 @@ export class PlaneMoveOp extends FeatureOp<PlaneFeature> {
     const ax = this.gimbal.axes;
     const at = add(this.pivot, add(add(scale(ax[0], dr.t0[0]), scale(ax[1], dr.t0[1])), scale(ax[2], dr.t0[2])));
     if (part.kind === "axis") {
-      const d = snap(axisDrag(view, at, ax[part.i], dr.from, p));
+      // (How far from where it started, as a body's: see TransformOp.)
       this.moved = [...dr.t0] as Vec3;
-      this.moved[part.i] += d;
-      this.boxAt(p, fmtLen(d));
+      this.moved[part.i] = snap(dr.t0[part.i] + axisDrag(view, at, ax[part.i], dr.from, p));
+      this.boxAt(p, fmtLen(this.moved[part.i]));
     } else if (part.kind === "plane" || part.kind === "center") {
       // In the square's plane (the screen's for the centre).
       const n: Vec3 = part.kind === "plane" ? ax[part.i] : (view.cam.viewDir().toArray() as Vec3);
@@ -3839,7 +3864,7 @@ export class PlaneMoveOp extends FeatureOp<PlaneFeature> {
         if (part.kind === "ring") this.turned = { axis: this.gimbal.axes[part.i], angle: (dr.turned?.angle ?? 0) + v };
         else if (part.kind === "axis") {
           this.moved = [...dr.t0] as Vec3;
-          this.moved[part.i] += v;
+          this.moved[part.i] = v;
         } else if (len(dragDir) > 0.5) this.moved = add(dr.t0, scale(dragDir, v));
         this.update();
       },
@@ -3857,6 +3882,11 @@ export class PlaneMoveOp extends FeatureOp<PlaneFeature> {
     const t = this.dragTarget();
     return !!t && this.typing.key(e, t);
   }
+}
+
+/** A move with its part along `dir` (a unit way) taken out: what the other arrows have done. */
+function offAxis(t: Vec3, dir: Vec3): Vec3 {
+  return sub(t, scale(dir, dot(t, dir)));
 }
 
 /** A plane's own gimbal axes: its x, its y and its normal. */

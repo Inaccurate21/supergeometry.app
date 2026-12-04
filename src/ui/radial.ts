@@ -38,12 +38,19 @@ export function toolPaths(items: ToolItem[], at = ""): Map<string, ToolItem> {
   return out;
 }
 
+/** The paths of a tree's top tools and groups as the wheel shows them (your wheel before it is set). */
+export function usableIds(items: ToolItem[]): string[] {
+  return usable(items).map((it) => it.id);
+}
+
 export interface RadialOwn {
   /** Your tools, by path - [] for the groups as they are. */
   paths: string[];
   /** Every tool there is (the groups of the line at the bottom): what + adds from, and what a path names. */
   all: ToolItem[];
   save(paths: string[]): void;
+  /** What the wheel has before it is set: every one of these is on it to edit (Undo, Fit, Search too). */
+  defaults?(): string[];
 }
 
 /**
@@ -84,6 +91,8 @@ export function openRadial(x: number, y: number, items: ToolItem[], own?: Radial
     if (it.children?.length && !it.run) b.append(el("span", "radial-kids", "›"));
     return b;
   };
+  /** The wheel's tools as paths, to edit: every one shown on it (those under More too - Undo, Fit, Search with them). */
+  const seed = (ring: ToolItem[]): string[] => own?.defaults?.() ?? ring.flatMap((s) => [...byPath].filter(([, v]) => v === s).map(([k]) => k).slice(0, 1));
   const ringOf = (n: number, i: number) => (i * Math.PI * 2) / Math.max(1, n) - Math.PI / 2;
 
   const draw = (entries: ToolItem[]) => {
@@ -95,8 +104,10 @@ export function openRadial(x: number, y: number, items: ToolItem[], own?: Radial
     if (editing && !adding) {
       const list = paths.map((p) => byPath.get(p)).filter((it): it is ToolItem => !!it);
       const shown = [...list, { id: "radial-add", label: "Add", icon: "plus" as IconName }];
+      // (Many: an outer ring and an inner one, so every tool is there to move or take off - none under More.)
+      const outer = shown.length > 12 ? Math.ceil(shown.length * 0.6) : shown.length;
       shown.forEach((it, i) => {
-        const b = button(it, ringOf(shown.length, i), r);
+        const b = i < outer ? button(it, ringOf(outer, i), r) : button(it, ringOf(shown.length - outer, i - outer) + 0.3, r * 0.6);
         if (it.id === "radial-add") {
           b.classList.add("radial-add");
           b.addEventListener("click", (e) => (e.stopPropagation(), (adding = true), draw(usable(own!.all))));
@@ -112,14 +123,14 @@ export function openRadial(x: number, y: number, items: ToolItem[], own?: Radial
       });
       const done = el("button", "radial-center radial-done", "✓");
       done.title = "Done";
-      done.addEventListener("click", (e) => (e.stopPropagation(), own!.save([...paths]), (own!.paths = [...paths]), (editing = false), draw(mine().length ? mine() : usable(own!.all))));
+      done.addEventListener("click", (e) => (e.stopPropagation(), own!.save([...paths]), (own!.paths = [...paths]), (editing = false), draw(mine().length ? mine() : [])));
       wheel.append(done);
       wheel.append(el("div", "radial-tip", paths.length ? "Drag a tool onto another to swap them" : "Add your tools with +"));
       return;
     }
     // ---- A ring of tools (or groups); in Add, a tool tapped goes onto the wheel.
     const usableEntries = usable(entries);
-    const ring = adding || levels.length ? usableEntries : [...usableEntries, ...extra];
+    const ring = adding || levels.length || own ? usableEntries : [...usableEntries, ...extra];
     const shown: ToolItem[] = ring.length > 12 ? [...ring.slice(0, 11), { id: "radial-more", label: "More", icon: "more" as IconName, children: ring.slice(11) }] : ring;
     shown.forEach((it, i) => {
       const b = button(it, ringOf(shown.length, i), r);
@@ -131,7 +142,7 @@ export function openRadial(x: number, y: number, items: ToolItem[], own?: Radial
           wasHeld = false;
           held = window.setTimeout(() => {
             wasHeld = true;
-            if (!paths.length) paths = shown.flatMap((s) => [...byPath].filter(([, v]) => v === s).map(([k]) => k).slice(0, 1));
+            if (!paths.length) paths = seed(ring);
             editing = true;
             navigator.vibrate?.(15);
             draw([]);
@@ -168,7 +179,7 @@ export function openRadial(x: number, y: number, items: ToolItem[], own?: Radial
       if (prev) return draw(prev);
       if (adding) return ((adding = false), draw([]));
       if (own) {
-        if (!paths.length) paths = shown.flatMap((s) => [...byPath].filter(([, v]) => v === s).map(([k]) => k).slice(0, 1));
+        if (!paths.length) paths = seed(ring);
         editing = true;
         return draw([]);
       }
@@ -217,7 +228,7 @@ export function openRadial(x: number, y: number, items: ToolItem[], own?: Radial
     });
   };
 
-  draw(own && mine().length ? mine() : items);
+  draw(own ? (own.paths.length ? mine() : usable(own.all)) : items);
 }
 
 /** The wheel opened straight into editing (Settings → Edit the radial menu). */

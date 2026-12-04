@@ -1,4 +1,5 @@
 // First: the language (the page's texts are translated as they appear).
+import { setupOptionHelp } from "./ui/optionHelp";
 import { backupPrefs, restoreFromCache } from "./prefsBackup";
 import "./diagnostics";
 import "./i18n";
@@ -58,3 +59,5 @@ document.addEventListener("visibilitychange", () => document.hidden && backupPre
 
 // Tool tips with a picture, as Fusion's (a mouse or a pen held over a tool).
 setupTooltips();
+// What a tool's option does (Hole's Head, Mouth chamfer...): held over it, or tapped by finger.
+setupOptionHelp();

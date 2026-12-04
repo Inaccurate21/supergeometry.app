@@ -328,6 +328,8 @@ const FIXES: Fix[] = [
 function tidy(s: Shape3D, h: Health, o: RepairOptions, fixes: string[]): Shape3D {
   try {
     const u = unify(s);
+    // (Nothing merged: kept as it is, without measuring it all again - a bevelled gear's every face, a second.)
+    if (!(u.faces.length < h.faces)) return s;
     const hu = healthOf(u);
     if (isHealthy(hu, o) && hu.faces < h.faces && Math.abs(hu.volume - h.volume) <= h.volume * 1e-6) {
       fixes.push("merged faces split on one surface");

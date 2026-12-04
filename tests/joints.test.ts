@@ -2,7 +2,7 @@
 // Assemblies: where bodies are when their joints move. A joint's value is how far it is from where the bodies were
 // modelled; all at 0 is the model as built.
 import type { Vec3 } from "../src/doc/types";
-import { apply, driverOf, effective, propose, solve, tree, turnAxis, type Joint } from "../src/assembly/joints";
+import { apply, driverOf, effective, present, propose, solve, threadFor, tree, turnAxis, type Joint } from "../src/assembly/joints";
 
 let failed = 0;
 const check = (name: string, ok: boolean, info: unknown = "") => {
@@ -137,6 +137,126 @@ const J = (id: string, type: Joint["type"], a: string, b: string, origin: Vec3, 
   const cyl = Array.from({ length: 40 }, (_, i): { p: Vec3; n: Vec3 } => ({ p: [5 * Math.cos(i * 0.4), 5 * Math.sin(i * 0.4), i % 4], n: [Math.cos(i * 0.4), Math.sin(i * 0.4), 0] }));
   const c = turnAxis(cyl.map((q) => q.p), cyl.map((q) => q.n));
   check("a cylinder's wall: its own axis", !!c && Math.abs(c.dir[2]) > 1 - 1e-9 && Math.hypot(c.origin[0], c.origin[1]) < 1e-6, c);
+}
+
+// ---- a joint that follows another keeps to its own limits: the one it follows stops where it would pass them
+{
+  const A = J("A", "hinge", "base", "g1", [0, 0, 0], [0, 0, 1]);
+  const B = J("B", "hinge", "base", "g2", [20, 0, 0], [0, 0, 1], { min: -90, max: 0, drive: { joint: "A", ratio: -2 } });
+  const C = J("C", "slide", "base", "g3", [0, 0, 0], [1, 0, 0], { min: -5, max: 30, drive: { joint: "B", ratio: 0.5 } });
+  const e = effective([A, B], { A: 100 });
+  check("a gear following at -2, held to -90..0: the one it follows stops at 45, the gear at -90", e.A === 45 && e.B === -90, e);
+  const f = effective([A, B], { A: -10 });
+  check("the other way: stops where the gear would pass 0", f.A === 0 && f.B === 0, f);
+  const g = effective([A, { ...B, min: undefined, max: undefined }, C], { A: 100 });
+  check("a joint two along (-5..30, at 0.5 of the gear): it stops the first at 5", g.A === 5 && g.B === -10 && g.C === -5, g);
+}
+
+// ---- a screw on a left-hand thread: a turn the way a right-hand one goes in brings it out
+{
+  const r = J("s", "screw", "bolt", "nut", [0, 0, 0], [0, 0, 1], { pitch: 2 });
+  const l = { ...r, left: true };
+  const [pr, pl] = [apply(solve([r], ["bolt", "nut"], { s: 90 }).get("nut")!, [5, 0, 0]), apply(solve([l], ["bolt", "nut"], { s: 90 }).get("nut")!, [5, 0, 0])];
+  check("a quarter turn: right-hand up 0.5, left-hand down 0.5, both turned the same way", near(pr, [0, 5, 0.5], 1e-9) && near(pl, [0, 5, -0.5], 1e-9), { pr, pl });
+}
+
+// ---- exploded with a joint turned: a part is pushed along its joint's line as it is now, not as it was modelled
+{
+  const hinge = J("h", "hinge", "box", "lid", [0, 0, 10], [1, 0, 0]);
+  const slide = J("s", "slide", "lid", "knob", [0, 5, 10], [0, 0, 1]);
+  const centers: Record<string, Vec3> = { box: [0, 0, 5], lid: [0, 5, 10], knob: [0, 5, 12] };
+  const sizes = { box: 10, lid: 10, knob: 2 };
+  const posed = solve([hinge, slide], ["box", "lid", "knob"], { h: 90 });
+  const apart = solve([hinge, slide], ["box", "lid", "knob"], { h: 90 }, undefined, { factor: 1, centers, sizes });
+  const [k0, k1] = [apply(posed.get("knob")!, centers.knob), apply(apart.get("knob")!, centers.knob)];
+  const moved: Vec3 = [k1[0] - k0[0], k1[1] - k0[1], k1[2] - k0[2]];
+  check("the lid turned up a quarter: the knob pushed out along its slide as it now stands (with the lid's push)", near(moved, [20, -12, 0], 1e-9), moved);
+}
+
+// ---- exploded with a screw or slide moved along its line: pushed to the side it was modelled on
+{
+  const push = (j: Joint, bodies: [string, string], centers: Record<string, Vec3>, sizes: Record<string, number>, value: number): Vec3 => {
+    const at = apply(solve([j], bodies, { [j.id]: value }).get(bodies[1])!, centers[bodies[1]]);
+    const out = apply(solve([j], bodies, { [j.id]: value }, undefined, { factor: 0.5, centers, sizes }).get(bodies[1])!, centers[bodies[1]]);
+    return [out[0] - at[0], out[1] - at[1], out[2] - at[2]];
+  };
+  // A nut modelled 5 below the bolt's middle, run five turns (10 mm) up the thread: past the middle.
+  const screw = J("s", "screw", "bolt", "nut", [0, 0, 0], [0, 0, 1], { pitch: 2 });
+  const sc = { bolt: [0, 0, 0] as Vec3, nut: [0, 0, -5] as Vec3 };
+  const ss = { bolt: 20, nut: 5 };
+  const [p0, p5] = [push(screw, ["bolt", "nut"], sc, ss, 0), push(screw, ["bolt", "nut"], sc, ss, 1800)];
+  check("a nut run up its bolt past the bolt's middle: still pushed off the end it went on by, not out through the head", near(p0, [0, 0, -12.5], 1e-9) && near(p5, [0, 0, -12.5], 1e-9), { p0, p5 });
+  // A drawer modelled a tenth in front of the cabinet's middle, slid in 0.2.
+  const slide = J("d", "slide", "cabinet", "drawer", [0, 0, 0], [0, 1, 0]);
+  const dc = { cabinet: [0, 0, 0] as Vec3, drawer: [0, 0.1, 0] as Vec3 };
+  const ds = { cabinet: 20, drawer: 10 };
+  const [q0, q1] = [push(slide, ["cabinet", "drawer"], dc, ds, 0), push(slide, ["cabinet", "drawer"], dc, ds, -0.2)];
+  check("a drawer slid in past the cabinet's middle: pushed out the front still, not 30 mm to the back", near(q0, [0, 15, 0], 1e-9) && near(q1, [0, 15, 0], 1e-9), { q0, q1 });
+  const hinge = J("h", "hinge", "a", "b", [0, 0, 0], [0, 0, 1]);
+  const hc = { a: [0, 0, 0] as Vec3, b: [3, 0, 2] as Vec3 };
+  check("a hinge turned: pushed along its line the side it was modelled on", [0, 90, 180].every((v) => near(push(hinge, ["a", "b"], hc, { a: 5, b: 5 }, v), [0, 0, 5], 1e-9)));
+}
+
+// ---- a joint others follow stays in its own limits too
+{
+  const A = J("A", "hinge", "base", "g1", [0, 0, 0], [0, 0, 1], { min: 10, max: 90 });
+  const B = J("B", "hinge", "base", "g2", [20, 0, 0], [0, 0, 1], { min: -90, max: 0, drive: { joint: "A", ratio: -2 } });
+  const [lo, hi] = [effective([A, B], { A: 0 }), effective([A, B], { A: 60 })];
+  check("held to 10..90, its gear (at -2) to -90..0: it stops at its own 10 and the gear's 45", lo.A === 10 && lo.B === -20 && hi.A === 45 && hi.B === -90, { lo, hi });
+  const C = { ...B, min: 0, max: 90 };
+  const [c0, c30] = [effective([A, C], { A: 0 }), effective([A, C], { A: 30 })];
+  check("limits that leave the two no room together: each kept to its own (not the driver to 0, below its From)", c0.A === 10 && c0.B === 0 && c30.A === 30 && c30.B === 0, { c0, c30 });
+}
+
+// ---- a joint whose body is gone (deleted, or combined into another) neither holds back nor drives another
+{
+  const A = J("A", "hinge", "base", "g1", [0, 0, 0], [0, 0, 1]);
+  const B = J("B", "hinge", "base", "g2", [20, 0, 0], [0, 0, 1], { min: 0, max: 10, drive: { joint: "A", ratio: 1 } });
+  const gone = solve([A, B], ["base", "g1"], { A: 90 });
+  check("the gear that followed it gone: the first turns its full quarter, not 10 degrees", near(apply(gone.get("g1")!, [10, 0, 0]), [0, 10, 0], 1e-9) && effective([A, B], { A: 90 }, ["base", "g1"]).A === 90, apply(gone.get("g1")!, [10, 0, 0]));
+  check("... and with it there, stopped at its limit as before", effective([A, B], { A: 90 }, ["base", "g1", "g2"]).A === 10 && effective([A, B], { A: 90 }).A === 10);
+  const A2 = { ...A, min: 0, max: 10 };
+  const B2 = { ...B, min: undefined, max: undefined };
+  const bodies = ["base", "g2"];
+  const e = effective([A2, B2], { A: 5, B: 30 }, bodies);
+  check("the gear it drove, with it gone: at its own value, dragged by itself", e.B === 30 && driverOf(present([A2, B2], bodies), "B")?.joint.id === "B", e);
+  check("a joint on one body twice holds nothing", present([J("x", "hinge", "base", "base", [0, 0, 0], [0, 0, 1])], ["base"]).length === 0);
+}
+
+// ---- which thread a screw joint runs on: its hand
+{
+  const T = (id: string, left: boolean, center: Vec3, body = id, r = 3) => ({ id, pitch: 1.5, ...(left ? { left } : {}), face: { body, center, normal: [1, 0, 0] as Vec3 }, round: { r } });
+  const z = { origin: [0, 0, 0] as Vec3, axis: [0, 0, 1] as Vec3 };
+  // A turnbuckle along z: the barrel's left-hand thread (made first) at one end, a right-hand one at the other, and the rods'.
+  const [lh, rh, rodR, rodL] = [T("lh", true, [0, 0, 5], "bar"), T("rh", false, [0, 0, 35], "bar"), T("rodR", false, [0, 0, 45], "rodR"), T("rodL", true, [0, 0, -5], "rodL")];
+  const r1 = threadFor([lh, rh, rodR], ["rodR", "extrude"], z);
+  check("the right-hand rod picked by its thread's flank: right-hand, not the barrel's first thread", r1.thread?.id === "rodR" && !r1.left, [r1.thread?.id, r1.left]);
+  const r2 = threadFor([lh, rh, rodR], ["extrude", undefined, "rh"], z);
+  check("... or by the barrel's right-hand thread", r2.thread?.id === "rh" && !r2.left, [r2.thread?.id, r2.left]);
+  check("the left-hand rod by its own: left-hand", threadFor([lh, rh, rodL], ["rodL"], z).left);
+  check("no thread's own face picked, and threads both ways round the line: right-hand (for the Left-hand switch)", !threadFor([lh, rh, rodR], ["extrude", "shank"], z).left);
+  // A plate with two threaded holes side by side, the left-hand one made first.
+  const [h1, h2] = [T("h1", true, [0, 0, 0], "plate"), T("h2", false, [20, 0, 0], "plate")];
+  const at2 = threadFor([h1, h2], [], { origin: [20, 0, 4], axis: [0, 0, -1] });
+  const at1 = threadFor([h1, h2], [], { origin: [0, 0, 4], axis: [0, 0, 1] });
+  check("two holes side by side: the one on the joint's line", at2.thread?.id === "h2" && !at2.left && at1.thread?.id === "h1" && at1.left, [at1.thread?.id, at1.left, at2.thread?.id, at2.left]);
+  check("a left-hand bolt, its plain faces picked: left-hand, as before", threadFor([T("b", true, [0, 0, -15])], ["shank", "nut"], z).left);
+  check("none on the line, every one left-hand: left", threadFor([h1, { ...h2, left: true }], [], { origin: [50, 0, 0], axis: [0, 0, 1] }).left);
+  check("none on the line, both ways: right", !threadFor([h1, h2], [], { origin: [50, 0, 0], axis: [0, 0, 1] }).left && !threadFor([], [], z).left && !threadFor([], [], z).thread);
+  // The rod tapped on a crest or its flat end, and the barrel on its end face: no thread's own face picked. The barrel
+  // is both ways round the line, but the rod's only thread tells the hand.
+  const c1 = threadFor([lh, rh, rodL], ["rodBody", undefined, "bar", undefined], z);
+  check("the left-hand rod by a crest and the barrel's end: left-hand, the rod's thread", c1.left && c1.thread?.id === "rodL", [c1.thread?.id, c1.left]);
+  const c2 = threadFor([lh, rh, rodR], ["rodBody", "bar"], z);
+  check("... the right-hand rod so: right-hand, the rod's thread", !c2.left && c2.thread?.id === "rodR", [c2.thread?.id, c2.left]);
+  check("the barrel alone, both ways round the line: right-hand (for the Left-hand switch)", !threadFor([lh, rh], ["bar", "shank"], z).left);
+  // A stud, left-hand at one end and right-hand at the other, in a left-hand nut; and in a right-hand one.
+  const [sl, sr] = [T("sl", true, [0, 0, -10], "stud"), T("sr", false, [0, 0, 10], "stud")];
+  const n1 = threadFor([sl, sr, T("nl", true, [0, 0, -10], "nut")], ["stud", "nut"], z);
+  const n2 = threadFor([sl, sr, T("nr", false, [0, 0, -10], "nut")], ["stud", "nut"], z);
+  check("a two-way stud in a left-hand nut: left-hand; in a right-hand nut: right-hand", n1.left && n1.thread?.id === "nl" && !n2.left && n2.thread?.id === "nr", [n1.thread?.id, n1.left, n2.thread?.id, n2.left]);
+  check("a left-hand bolt in a right-hand nut (each sure, not the same): right-hand (for the switch)", !threadFor([T("b", true, [0, 0, -15], "bolt"), T("n", false, [0, 0, -15], "nut")], ["shank", "nut"], z).left);
+  check("a left-hand bolt in a left-hand nut: left-hand, the first's pitch", threadFor([T("b", true, [0, 0, -15], "bolt"), T("n", true, [0, 0, -15], "nut")], ["shank", "nut"], z).thread?.id === "b");
 }
 
 console.log(failed ? `${failed} FAILED` : "all passed");

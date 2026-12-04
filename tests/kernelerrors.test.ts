@@ -1,0 +1,170 @@
+// Run: npx tsx tests/kernelerrors.test.ts
+// The kernel's own errors, and the engine breaking down. What the kernel says of a step it could not do is read
+// once and let go once (a second time would free memory in use), and the refusal says what to try where the kind
+// of error tells; what such errors take of the kernel's stack is added up. A step that breaks down a fresh engine
+// on its first rebuild is refused after one restart, not two; one that breaks down an engine that had done other
+// work first gets a second go on a fresh engine - and is built there, if that is where it works.
+import opencascade from "replicad-opencascadejs";
+import { getOC, makeBox, setOC, Solid } from "replicad";
+import { after, block, check, circle, done, poly, profile, sketch, XY } from "./kit";
+import { debugBodies, isFault, regenerate, resetKernel, withFreshKernel } from "../src/kernel/engine";
+import { isKernelError, kernelRefusal, kernelStackTakenKB, kernelWords, letGo } from "../src/kernel/kernelErrors";
+import type { Feature, PlaneDef, SketchEntity } from "../src/doc/types";
+
+// ---------------------------------------------------------------- the kernel's words
+{
+  let caught: unknown;
+  try {
+    makeBox([0, 0, 0], [10, 10, 10]).fillet(20);
+  } catch (err) {
+    caught = err;
+  }
+  const before = kernelStackTakenKB();
+  check("a round too big for a box: the kernel's own error, not an Error", isKernelError(caught) && !(caught instanceof Error));
+  check("...not taken for the engine breaking down", !isFault(caught));
+  check("...its kind read", kernelWords(caught)?.kind === "StdFail_NotDone", kernelWords(caught));
+  letGo(caught);
+  letGo(caught);
+  check("asked of twice and let go twice: counted once, the 32 bytes of stack such an error takes", Math.abs((kernelStackTakenKB() - before) * 1024 - 32) < 1e-9, (kernelStackTakenKB() - before) * 1024);
+  check("...its kind still known after", kernelWords(caught)?.kind === "StdFail_NotDone");
+  check("the words for a round: what to try", /^The kernel could not finish this round here - try a smaller radius/.test(kernelRefusal("fillet", caught) ?? ""), kernelRefusal("fillet", caught));
+  check("...none of the engine's own words in them", !/StdFail|BRep|Standard_|exception|memory|stack|—/.test(kernelRefusal("fillet", caught)!));
+  check("a kind of step with no words of its own: the general ones (null here)", kernelRefusal("revolve", caught) === null);
+  check("not the kernel's error: no words", kernelWords(new Error("x")) === null && kernelRefusal("fillet", new Error("x")) === null);
+  let zero: unknown;
+  try {
+    new (getOC() as any).gp_Dir(0, 0, 0);
+  } catch (err) {
+    zero = err;
+  }
+  check("a direction of no length: said as something of no size", kernelWords(zero)?.kind === "Standard_ConstructionError" && /something of no size/.test(kernelRefusal("extrude", zero) ?? ""), kernelWords(zero));
+  letGo(zero);
+  // Many let go: the engine still works, and they are added up.
+  const n0 = kernelStackTakenKB();
+  for (let i = 0; i < 2000; i++)
+    try {
+      makeBox([0, 0, 0], [10, 10, 10]).fillet(20);
+    } catch (err) {
+      letGo(err);
+    }
+  check("2000 let go: 62.5 KB of stack added up", Math.abs(kernelStackTakenKB() - n0 - 62.5) < 1e-9, kernelStackTakenKB() - n0);
+  const r = await regenerate(block("A", 10, 10, 10));
+  check("...and the engine still builds", r.bodies.length === 1 && !r.errors.length);
+}
+
+// ---------------------------------------------------------------- a step's refusal in those words
+{
+  const disc = sketch("d", { origin: [0, 0, 0], xDir: [0, 1, 0], normal: [1, 0, 0] } as PlaneDef, [circle("dc", 0, 0, 2)]);
+  const back = sketch("p", XY(), [poly("e", [[0, 0], [30, 0], [0, 0.5]], false)] as SketchEntity[]);
+  const W = { id: "W", name: "W", type: "sweep", source: profile("d", (disc as any).entities), path: { kind: "sketch", sketch: "p", entities: ["e"] }, mode: "new" } as Feature;
+  const a = await after([disc, back, W], "W");
+  check("a sweep along a path that turns straight back: refused, saying what to try", a.err === "The kernel could not sweep the shape along this path - try a smaller shape, or gentler bends in the path", a.err);
+}
+
+// ---------------------------------------------------------------- the engine breaking down
+// A round of 7.77 (or 6.66) breaks the engine down, as a kernel crash does: on every engine (or only on the
+// first, standing for one an earlier session broke).
+let trapAt: (r: number) => boolean = () => false;
+const own = Solid.prototype.fillet;
+(Solid.prototype as any).fillet = function (this: Solid, r: unknown, ...rest: unknown[]) {
+  if (typeof r === "number" && trapAt(r)) throw new WebAssembly.RuntimeError("table index is out of bounds");
+  return (own as any).call(this, r, ...rest);
+};
+const round = (id: string, radius: number) => ({ id, name: id, type: "fillet", edges: [{ body: "B", mid: [0, 0, 10], dir: [0, 0, 1], length: 20 }], radius }) as Feature;
+const project = (more: Feature[] = []) => [...block("B", 20, 20, 20), ...more];
+const load = async () => setOC(await (opencascade as unknown as () => Promise<any>)());
+const errorOf = (r: any, id: string) => r.errors.find((e: any) => e.featureId === id)?.message ?? "";
+{
+  // A fresh engine's first rebuild (a project opened, a spare engine): refused after one restart.
+  await load();
+  resetKernel();
+  trapAt = (r) => Math.abs(r - 7.77) < 0.01;
+  let loads = 0;
+  let tries = 0;
+  const r: any = await withFreshKernel(
+    async () => (loads++, await load()),
+    () => (tries++, regenerate(project([round("R1", 7.77)]))),
+  );
+  check("broke down on a fresh engine's first rebuild: refused after one restart", loads === 1 && tries === 2, `${loads} restarts, ${tries} rebuilds`);
+  check("...in words", /break down/.test(errorOf(r, "R1")), errorOf(r, "R1"));
+  check("...the body before it there", debugBodies().has("B") && r.bodies.length === 1);
+
+  // An engine that had built the project before: a second go on a fresh one (two restarts, as before).
+  await regenerate(project());
+  loads = tries = 0;
+  const u: any = await withFreshKernel(
+    async () => (loads++, await load()),
+    () => (tries++, regenerate(project([round("R2", 7.77)]))),
+  );
+  check("broke down on an engine with work behind it: a second go on a fresh one, then refused", loads === 2 && tries === 3 && /break down/.test(errorOf(u, "R2")), `${loads} restarts, ${tries} rebuilds: ${errorOf(u, "R2")}`);
+
+  // ...and a step that broke down only the engine with work behind it (what it did before, not the step) is
+  // built on the fresh one, not refused.
+  await regenerate(project());
+  let once = true;
+  trapAt = (r) => Math.abs(r - 6.66) < 0.01 && once && !(once = false);
+  loads = tries = 0;
+  const h: any = await withFreshKernel(
+    async () => (loads++, await load()),
+    () => (tries++, regenerate(project([round("R3", 6.66)]))),
+  );
+  check("broke down once, on an engine with work behind it: built on the fresh one", loads === 1 && tries === 2 && !errorOf(h, "R3") && h.bodies.length === 1, `${loads} restarts, ${tries} rebuilds: ${errorOf(h, "R3")}`);
+  trapAt = () => false;
+  const back = await regenerate(project([round("R4", 2)]));
+  check("...and the engine builds a round after it all", !back.errors.length && back.bodies.length === 1, back.errors);
+}
+(Solid.prototype as any).fillet = own;
+
+// ---------------------------------------------------------------- the page: a fresh engine in its place
+// Engines that answer at once, saying how much of the kernel's stack their errors have taken: past
+// KERNEL_STACK_SPARE_KB more than the project's own build took, a spare is got ready and swapped in.
+{
+  class FakeEngine {
+    static made: FakeEngine[] = [];
+    onmessage: ((e: { data: unknown }) => void) | null = null;
+    onerror: unknown = null;
+    stackKB = 5;
+    builds = 0;
+    gone = false;
+    constructor() {
+      FakeEngine.made.push(this);
+    }
+    postMessage(data: { id: number; msg: { type: string } }) {
+      setTimeout(() => {
+        if (this.gone) return;
+        const { id, msg } = data;
+        if (msg.type === "init") this.onmessage?.({ data: { id, msg: { type: "ready" } } });
+        else if (msg.type === "regenerate") {
+          // (The first build of an engine is from nothing: what the project itself takes.)
+          const result = { bodies: [], sketchPlanes: {}, sketchBoundaries: {}, planes: [], axes: [], errors: [], ms: 0, memoryMB: 50, kernelStackKB: this.stackKB, ...(this.builds++ === 0 ? { fromNothing: true } : {}) };
+          this.onmessage?.({ data: { id, msg: { type: "regenerated", result } } });
+        }
+      }, 0);
+    }
+    terminate() {
+      this.gone = true;
+    }
+  }
+  (globalThis as any).Worker = FakeEngine;
+  const { KernelClient } = await import("../src/kernel/client");
+  const client = new KernelClient();
+  await client.ready;
+  const fs = project();
+  const first = FakeEngine.made[0];
+  first.stackKB = 10;
+  await client.regenerate(fs, true);
+  first.stackKB = 10 + KernelClient.KERNEL_STACK_SPARE_KB - 1;
+  await client.regenerate(fs, true);
+  await new Promise((done) => setTimeout(done, 50));
+  check("an engine whose errors took a little less than that: kept", FakeEngine.made.length === 1 && (client as any).worker === first, FakeEngine.made.length);
+  first.stackKB = 10 + KernelClient.KERNEL_STACK_SPARE_KB + 1;
+  await client.regenerate(fs, true);
+  await new Promise((done) => setTimeout(done, 50));
+  const spare = FakeEngine.made[1];
+  check("...a little more: a spare got ready and swapped in while nothing runs", FakeEngine.made.length === 2 && (client as any).worker === spare && first.gone, FakeEngine.made.length);
+  spare.stackKB = 5 + KernelClient.KERNEL_STACK_SPARE_KB - 1;
+  await client.regenerate(fs, true);
+  await new Promise((done) => setTimeout(done, 50));
+  check("...the spare counted from what the project's own build took on it", FakeEngine.made.length === 2 && (client as any).worker === spare, FakeEngine.made.length);
+}
+done();

@@ -265,3 +265,78 @@ export function seamsAway(body: Shape3D, picked: Edge[]): { body: Shape3D; edges
     return null;
   }
 }
+
+/**
+ * The picked edges and every edge that runs on smoothly from them: joined end to end with no turn between them (to
+ * about 3 degrees), on a face the one before it is on, with a corner of its own (`cornered`). The kernel carries a
+ * round or a bevel on along such edges itself only where the faces beside them meet smoothly as well; where they do
+ * not, a round on one piece of the run has to stop at a corner that comes to nothing (a loft's top rim, where each
+ * side meets the next in a corner that closes up at the top): it was refused at any size, or came out broken, where
+ * the whole rim at once is made. Null: nothing runs on from them, or more than `most` edges would.
+ */
+export function smoothRun(body: Shape3D, picked: Edge[], cornered: (e: Edge) => boolean, most = 64): Edge[] | null {
+  try {
+    const tol = Math.max(1, sizeOf(body)) * 1e-6;
+    const all = body.edges;
+    // (Each edge's ends looked up once, the faces only once an edge is found to run on: most refusals have none.)
+    const ends = all.map((x) => [P(x.startPoint), P(x.endPoint)] as const);
+    let faceEdges: Edge[][] | null = null;
+    // (Which faces an edge is on: found by the edge's hash - the same edge has the same hash - and then checked edge by
+    // edge, the same faces in the same order as going through every face's edges. Going through them all took 5 of
+    // the 13 ms of a look along a 16-sided tray's two rims, 64 edges.)
+    let byHash: Map<number, number[]> | null = null;
+    const facesOf = new Map<Edge, number[]>();
+    const sides = (e: Edge) => {
+      let got = facesOf.get(e);
+      if (!got) {
+        const fe = (faceEdges ??= body.faces.map((f) => f.edges));
+        if (!byHash) {
+          const index = (byHash = new Map<number, number[]>());
+          fe.forEach((es, i) => {
+            for (const x of es) {
+              const h = x.hashCode;
+              const at = index.get(h);
+              if (!at) index.set(h, [i]);
+              else if (at[at.length - 1] !== i) at.push(i);
+            }
+          });
+        }
+        facesOf.set(e, (got = (byHash.get(e.hashCode) ?? []).filter((i) => fe[i].some((x) => x.isSame(e)))));
+      }
+      return got;
+    };
+    const dir = (e: Edge, at: 0 | 1): Vec3 => {
+      const t = P(e.tangentAt(at));
+      const l = len(t);
+      return l > 0 ? mul(t, 1 / l) : [0, 0, 0];
+    };
+    const run: number[] = [];
+    all.forEach((e, i) => {
+      if (picked.some((p) => p.isSame(e))) run.push(i);
+    });
+    if (run.length !== picked.length) return null;
+    const inRun = new Set(run);
+    let added = 0;
+    for (let k = 0; k < run.length; k++) {
+      const e = all[run[k]];
+      for (const at of [0, 1] as const) {
+        const p = ends[run[k]][at];
+        let t: Vec3 | null = null;
+        for (let j = 0; j < all.length; j++) {
+          if (inRun.has(j)) continue;
+          const end = len(sub(ends[j][0], p)) <= tol ? 0 : len(sub(ends[j][1], p)) <= tol ? 1 : -1;
+          if (end < 0) continue;
+          const x = all[j];
+          if (x.length <= tol * 100 || Math.abs(dot((t ??= dir(e, at)), dir(x, end ? 1 : 0))) < 0.9986) continue;
+          if (!sides(x).some((i) => sides(e).includes(i)) || !cornered(x)) continue;
+          run.push(j);
+          inRun.add(j);
+          if (++added > most) return null;
+        }
+      }
+    }
+    return added ? run.map((i) => all[i]) : null;
+  } catch {
+    return null;
+  }
+}

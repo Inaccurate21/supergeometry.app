@@ -187,6 +187,9 @@ export function sizeOf(e: SketchEntity, prop: string): number | null {
       return e.kind === "ellipse" ? 2 * e.ry : null;
     case "angle":
       return e.kind === "line" ? (Math.atan2(e.b[1] - e.a[1], e.b[0] - e.a[0]) * 180) / Math.PI : null;
+    // An ellipse's turn, in degrees: what its Lock holds (not a size offered to type).
+    case "turn":
+      return e.kind === "ellipse" ? (e.rotation * 180) / Math.PI : null;
   }
   return null;
 }
@@ -205,6 +208,38 @@ function roundOf(e: SketchEntity): { c: Vec2; r: number } | null {
     return a ? { c: a.c, r: a.r } : null;
   }
   return null;
+}
+
+/**
+ * Two rounds given Tangent: whether they touch from inside - settled once, from how they lie as it is put on, and kept
+ * with it (`inner`). From inside when that is nearer than outside; for two of about a size, only when they touch so
+ * already, or nearly (a hole touching the inside of its rim) - and not the same size: two of one size touching from
+ * inside are one circle. Else from outside: two of about a size overlapping, one inside the other is one on top of
+ * it - two the same size were put one on the other, or one grown round the other. Two arcs with an end on one spot
+ * (joined, or joined as the Tangent goes on) touch there: from inside when both their centres are on one side of it
+ * (a bend going on, kinked or not), from outside when not (an S). Null: not two rounds.
+ */
+export function tangentInside(e1: SketchEntity, e2: SketchEntity): boolean | null {
+  const r1 = roundOf(e1);
+  const r2 = roundOf(e2);
+  if (!r1 || !r2) return null;
+  // (By their sizes alone, R50 running into R46 with a kink of 10 degrees or more was met from outside: the join was
+  // taken off, and the second arc thrown far away.)
+  if (e1.kind === "arc" && e2.kind === "arc") {
+    let size = 1;
+    for (const q of [e1.a, e1.b, e2.a, e2.b]) size = Math.max(size, Math.abs(q[0]), Math.abs(q[1]));
+    for (const p of [e1.a, e1.b])
+      for (const q of [e2.a, e2.b])
+        if (Math.hypot(p[0] - q[0], p[1] - q[1]) <= 1e-6 * size) return (r1.c[0] - p[0]) * (r2.c[0] - p[0]) + (r1.c[1] - p[1]) * (r2.c[1] - p[1]) > 0;
+  }
+  const d = Math.hypot(r1.c[0] - r2.c[0], r1.c[1] - r2.c[1]);
+  const gap = Math.abs(r1.r - r2.r);
+  const out = d - (r1.r + r2.r);
+  const ins = d - gap;
+  // ("About a size", and "nearly": within a tenth of the smaller one. "The same size": within a thousandth - a copy
+  // dropped on its original, or nudged, was put exactly on top of it.)
+  const small = Math.min(r1.r, r2.r);
+  return Math.abs(ins) < Math.abs(out) && (gap >= 0.1 * small || (gap > 1e-3 * small && Math.abs(ins) < 0.1 * small));
 }
 
 // --------------------------------------------------------------- residuals
@@ -266,10 +301,13 @@ function residuals(c: SketchConstraint, get: Lookup): number[] {
       if (line && round) return [distPointLine(round.c, line.a, line.b) - round.r];
       if (r1 && r2) {
         const d = Math.hypot(r1.c[0] - r2.c[0], r1.c[1] - r2.c[1]);
-        // Touching from outside, or one inside the other: whichever is nearer. (With its sign: the smaller of the two
-        // sizes has a kink right at the answer, and the last of the way there was crept.)
+        // Touching from outside, or one inside the other: the way round it was put on with (see tangentInside). Decided
+        // again from the sizes at every step, an eccentric's 19 mm hole touching the inside of its 20 mm rim was pulled
+        // out beside it on open. None kept (saved before, or put on by the sketch itself): whichever is nearer. (With
+        // its sign: the smaller of the two sizes has a kink right at the answer, and the last of the way there was crept.)
         const out = d - (r1.r + r2.r);
         const ins = d - Math.abs(r1.r - r2.r);
+        if (c.inner !== undefined) return [c.inner ? ins : out];
         return [Math.abs(out) < Math.abs(ins) ? out : ins];
       }
       // A line and an ellipse: the line is as far from the centre as the ellipse reaches that way.
@@ -408,7 +446,7 @@ function residuals(c: SketchConstraint, get: Lookup): number[] {
       }
       const s = sizeOf(e, c.prop);
       if (s === null) return [];
-      return c.prop === "angle" ? [wrap(((s - c.value) * Math.PI) / 180)] : [s - c.value];
+      return c.prop === "angle" || c.prop === "turn" ? [wrap(((s - c.value) * Math.PI) / 180)] : [s - c.value];
     }
   }
 }
@@ -1467,8 +1505,20 @@ export function addForUser(
   const sized = new Set(added.filter((c) => c.type === "dim" || c.type === "equal").flatMap(refsOf));
   const before = new Map(entities.map((e) => [e.id, curveSize(e)]));
   const sane = (r: SolveResult) => r.ok && r.entities.every((e) => sized.has(e.id) || curveSize(e) >= 0.2 * (before.get(e.id) ?? 0));
+  // Tangent on two circles: met by moving them, each keeping its size, where that can be (each way of holding things
+  // still is tried so first). The least change summed over the two shrank one of two alike circles 8 apart from 10 to
+  // 4 as it went out to touch the other.
+  const keep: SketchConstraint[] = [];
+  for (const c of added) {
+    const two = c.type === "tangent" ? (c.curves ?? []).map((id) => entities.find((e) => e.id === id)) : [];
+    if (two.length === 2) for (const e of two) if (e?.kind === "circle" && two.every((x) => x?.kind === "circle")) keep.push({ id: `kept-${e.id}`, type: "dim", curves: [e.id], prop: "radius", value: e.radius });
+  }
   let last: SolveResult | null = null;
   for (const o of tries) {
+    if (keep.length) {
+      const k = solveFine(entities, [...all, ...keep], o);
+      if (sane(k)) return { ok: true, constraints: all, removed: [], result: k };
+    }
     const r = solveFine(entities, all, o);
     if (sane(r)) return { ok: true, constraints: all, removed: [], result: r };
     last = r;
@@ -1483,8 +1533,11 @@ export function addForUser(
       .map((c, i) => ({ c, i }))
       .sort((a, b) => yieldRank(a.c) - yieldRank(b.c) || b.i - a.i)
       .map((x) => x.c);
-  // Locks stay: the user set them to hold things where they are.
-  const cands = [...order(ring1), ...order(ring2)].filter((c) => c.type !== "fix");
+  // Locks stay: the user set them to hold things where they are. (With the sizes a Lock holds: they are part of it
+  // while it is there. One whose lock is gone - a copy of a locked circle had its size, a locked circle moved kept it -
+  // is a size like any other, as it is listed and drawn.)
+  const locked = lockedCentres(existing);
+  const cands = [...order(ring1), ...order(ring2)].filter((c) => c.type !== "fix" && !(c.type === "dim" && c.held && locked.has(c.curves?.[0] ?? "")));
   const attempt = (cs: SketchConstraint[]) => {
     for (const o of tries) {
       const r = solveFine(entities, cs, o);
@@ -1549,6 +1602,16 @@ export function swapLineEnds(constraints: SketchConstraint[], swapped: string[],
   });
 }
 
+/**
+ * The curves a lock holds by their centre. A whole circle or ellipse locked: the sizes its Lock holds with it (an
+ * ellipse's turn too, `held`) are part of that lock while it is there, and go when it goes.
+ */
+export function lockedCentres(constraints: SketchConstraint[]): Set<string> {
+  const out = new Set<string>();
+  for (const c of constraints) if (c.type === "fix") for (const q of c.pts ?? []) if (q.p === "c") out.add(q.e);
+  return out;
+}
+
 /** Short name of a constraint for messages ("angle dimension", "parallel"). */
 export function constraintName(c: SketchConstraint): string {
   if (c.type === "dim") return `${c.prop === "angle" ? "angle" : (c.prop ?? "size")} dimension`;
@@ -1568,8 +1631,9 @@ export function constraintName(c: SketchConstraint): string {
  * - Each as it holds for the copy where it stands. A line that was horizontal, turned a quarter round, is
  *   vertical; turned by another angle it is neither. A size or a distance that no longer fits - the copy was
  *   scaled - is the copy's own, and follows no variable any more.
- * - Not a lock: it would hold the copy where the original is held. Nor what ties a curve to the one it was
- *   patterned, mirrored or offset from.
+ * - Not a lock: it would hold the copy where the original is held - nor the sizes and the turn a Lock holds with it
+ *   (a copy of a locked ellipse had them, held by no lock: its chip read Unlock, and it could not be turned). Nor
+ *   what ties a curve to the one it was patterned, mirrored or offset from.
  */
 export function copiedConstraints(constraints: SketchConstraint[], ids: Map<string, string>, entities: SketchEntity[], newId: () => string): SketchConstraint[] {
   if (!ids.size) return [];
@@ -1607,7 +1671,7 @@ export function copiedConstraints(constraints: SketchConstraint[], ids: Map<stri
   };
   const out: SketchConstraint[] = [];
   for (const c of constraints) {
-    if (c.type === "fix" || c.type === "pattern" || c.type === "follow") continue;
+    if (c.type === "fix" || (c.type === "dim" && c.held) || c.type === "pattern" || c.type === "follow") continue;
     const on = refsOf(c);
     if (!on.length || !on.every((id) => ids.has(id))) continue;
     const copy: SketchConstraint = {

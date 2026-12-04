@@ -1,6 +1,6 @@
 // Health checks for solids, shared by the engine's edit guard and the repair tool.
 
-import { cast, getOC, measureArea, type Edge, type Shape3D } from "replicad";
+import { HASH_CODE_MAX, cast, getOC, measureArea, type AnyShape, type Edge, type Shape3D } from "replicad";
 import { meshFaces, meshOff } from "./meshing";
 
 /** OpenCascade's own check (self-crossing faces, bad edges…). */
@@ -23,12 +23,9 @@ function checkValid(shape: Shape3D): boolean {
 
 /**
  * OpenCascade's check of a shape, made now (nothing remembered). Its checker
- * keeps what it found on every face, edge and corner, and deleting it doesn't
- * give that back: each check of an everyday body left over half a megabyte
- * behind for good. A plate of 35 faces checked 3 000 times took the engine
- * from 100 MB to 1.9 GB - and every edit checks its result, so a long session
- * ran the engine out of memory. Pointed at nothing before it goes, the checker
- * lets go of it all.
+ * keeps what it found on every face, edge and corner (over half a megabyte
+ * for an everyday body) until it is deleted - and every edit checks its
+ * result: deleted at once, however the check ends.
  */
 export function validNow(wrapped: unknown): boolean {
   const oc = getOC();
@@ -36,16 +33,6 @@ export function validNow(wrapped: unknown): boolean {
   try {
     return (check as unknown as { IsValid(): boolean }).IsValid();
   } finally {
-    const builder = new oc.TopoDS_Builder();
-    const nothing = new oc.TopoDS_Compound();
-    try {
-      builder.MakeCompound(nothing);
-      check.Init(nothing, false);
-    } catch {
-      // As it is: the check itself is done.
-    }
-    builder.delete();
-    nothing.delete();
     check.delete();
   }
 }
@@ -131,12 +118,18 @@ export function edgeFaces(shape: Shape3D): EdgeFaces {
 /**
  * A real copy: its own topology and its own curves and surfaces (replicad's
  * clone() only wraps the same shape again), its faces and edges in the same
- * order. Written out and read back. The kernel's own copier ("moving" it
- * nowhere with copying on) keeps every piece of the shape and of the copy,
- * and can't be made to let go of them (release.ts): each edit of a step that
- * works on a copy - a fillet's size dragged - lost a whole body for good.
- * What is read from a file is held by its handle alone. (The mesh goes out
- * and in with it, and is taken off: a copy has none.)
+ * order. Written out and read back: the same shape, each face's area and
+ * centre and each edge's length the same to fourteen digits. (The kernel's own
+ * copier - the shape "moved" nowhere, with copying on - is two to six times
+ * as quick: a guitar's box 4.4 ms, 0.7 by the copier. Mended by
+ * mendFlatFaces, none of its copies breaks the engine down any more. But it
+ * is not the same shape: it leaves out every 2D curve an edge keeps on a flat
+ * face and works it out again from the edge's 3D curve, and where the two
+ * differ a little, so does the face. Of the 194 bodies in the test fixtures,
+ * 15 came out changed within those fourteen digits, a guitar top's face by
+ * 0.0004 mm², a drill's barrel by 0.00000005: face references and volumes
+ * would move with them.) The mesh goes out and in with it, and is taken off:
+ * a copy has none.
  */
 let copies = 0;
 export function deepCopy(s: Shape3D): Shape3D {
@@ -161,15 +154,300 @@ export function deepCopy(s: Shape3D): Shape3D {
     progress.delete();
     read.delete();
   }
-  // The old way, if it can't be written.
+  // The kernel's copier, if it can't be written.
   const t = new oc.gp_Trsf();
   const mk = new oc.BRepBuilderAPI_Transform(s.wrapped, t, true, false);
   try {
-    return cast(mk.ModifiedShape(s.wrapped)) as Shape3D;
+    const made = mk.ModifiedShape(s.wrapped);
+    mendFlatFaces(made);
+    return castOwn(made) as Shape3D;
   } finally {
     mk.delete();
     t.delete();
   }
+}
+
+/**
+ * How many copies mendFlatFaces has changed so far. A step that moves a body and would draw the copy with its
+ * body's mesh (its lines in its body's edge order) tells by this whether a copy still has its body's faces and
+ * edges in the same order: one mended doesn't, and is meshed for itself.
+ */
+let mends = 0;
+export const shapesMended = (): number => mends;
+
+/**
+ * Whether a body has a point-like edge on a flat face, the only kind mendFlatFaces ever takes out: looked for once per
+ * body (a body's shape is never changed in place). A move, turn, mirror or even scale keeps every edge point-like or
+ * not and every flat face flat, so a copy has one only where its body has. (A dome's or a cone's point-like edges, on
+ * curved faces, are never mended: such a body is no longer looked through again for every copy.)
+ */
+const pointEdged = new WeakMap<object, boolean>();
+export function hasPointEdgeIn(body: { wrapped: unknown }): boolean {
+  let has = pointEdged.get(body);
+  if (has === undefined) pointEdged.set(body, (has = hasPointEdge(body.wrapped) && hasPointEdgeOnFlat(body.wrapped)));
+  return has;
+}
+
+/** Whether a shape has a point-like (degenerated) edge in the outline of a flat face. */
+function hasPointEdgeOnFlat(shape: unknown): boolean {
+  const oc = getOC() as any;
+  const TA = oc.TopAbs_ShapeEnum;
+  const faces = new oc.TopExp_Explorer(shape, TA.TopAbs_FACE, TA.TopAbs_SHAPE);
+  try {
+    for (; faces.More(); faces.Next()) {
+      const fc = faces.Current();
+      const f = oc.TopoDS.Face(fc);
+      fc.delete();
+      try {
+        if (!isFlat(f)) continue;
+        const edges = new oc.TopExp_Explorer(f, TA.TopAbs_EDGE, TA.TopAbs_SHAPE);
+        try {
+          for (; edges.More(); edges.Next()) {
+            const ec = edges.Current();
+            const e = oc.TopoDS.Edge(ec);
+            const point = oc.BRep_Tool.Degenerated(e);
+            e.delete();
+            ec.delete();
+            if (point) return true;
+          }
+        } finally {
+          edges.delete();
+        }
+      } finally {
+        f.delete();
+      }
+    }
+    return false;
+  } finally {
+    faces.delete();
+  }
+}
+
+/**
+ * What `make` copies of a body that has no point-like edge at all is not looked through by mendFlatFaces: the copier
+ * keeps every edge, point-like or not, so a copy has one only where its body has one. (Looking through a big body
+ * costs about as much as copying it, the mug's 941 edges: told once per body instead of for every copy of a
+ * pattern and every frame of a drag.) Only for copies of that body: anything else made in `make` would not be mended.
+ */
+let unmended = 0;
+export function plainCopies<T>(body: { wrapped: unknown }, make: () => T): T {
+  if (hasPointEdgeIn(body)) return make();
+  unmended++;
+  try {
+    return make();
+  } finally {
+    unmended--;
+  }
+}
+
+/**
+ * A shape the kernel's copier has just made (moved, turned, mirrored or scaled, its curves and surfaces copied):
+ * mended where the copier left an edge with no curve at all. The copier leaves out every 2D curve an edge keeps on
+ * a flat face, to be worked out again from the edge's 3D curve - and a round's point-like edge, which closes a
+ * hair's-breadth gap in a flat face's outline where the round runs out, has no 3D curve. Meshing, measuring or
+ * rounding next to that face then failed or broke the engine down: a freeform mouse moved, turned, mirrored or
+ * patterned after its rim was rounded could not even be shown. Such an edge is taken out of the outline: it starts
+ * and ends at one corner, which the edges either side of it meet already (the corner's tolerance takes in the gap:
+ * 0.0007 mm round a 0.00001 mm gap on the mouse). The kernel's own shape fixer takes such an edge out the same way.
+ * Only for a shape the copier has just made: every outline in it is its own, used by nothing else. How many went.
+ * (A mended copy has fewer edges than its body, and the ones after the gone edge come one place earlier: see
+ * shapesMended.)
+ */
+export function mendFlatFaces(made: unknown): number {
+  const oc = getOC() as any;
+  const TA = oc.TopAbs_ShapeEnum;
+  const shape = made as any;
+  if (!shape || shape.IsNull?.()) return 0;
+  const kind = shape.ShapeType();
+  if (kind === TA.TopAbs_EDGE || kind === TA.TopAbs_WIRE || kind === TA.TopAbs_VERTEX || kind === TA.TopAbs_SHAPE) return 0;
+  // (A copy of a body with no point-like edge: see plainCopies.)
+  if (unmended > 0) return 0;
+  // (Most shapes have no point-like edge at all: told first, from the edges alone.)
+  if (!hasPointEdge(shape)) return 0;
+  // Each flat face's outlines, for point-like edges with no curve there.
+  const gone: { w: any; e: any }[] = [];
+  const kept: { delete(): void }[] = [];
+  const explore = (s: unknown, what: unknown, each: (item: any) => void) => {
+    const ex = new oc.TopExp_Explorer(s, what, TA.TopAbs_SHAPE);
+    try {
+      for (; ex.More(); ex.Next()) each(ex.Current());
+    } finally {
+      ex.delete();
+    }
+  };
+  try {
+    explore(shape, TA.TopAbs_FACE, (fc) => {
+      const f = oc.TopoDS.Face(fc);
+      fc.delete();
+      let flat: boolean | undefined;
+      try {
+        explore(f, TA.TopAbs_WIRE, (wc) => {
+          const w = oc.TopoDS.Wire(wc);
+          wc.delete();
+          let used = false;
+          explore(w, TA.TopAbs_EDGE, (ec) => {
+            const e = oc.TopoDS.Edge(ec);
+            ec.delete();
+            if (oc.BRep_Tool.Degenerated(e) && (flat ??= isFlat(f)) && !hasCurveOn(e, f) && oneCorner(e)) {
+              gone.push({ w, e });
+              kept.push(e);
+              used = true;
+            } else e.delete();
+          });
+          if (used) kept.push(w);
+          else w.delete();
+        });
+      } finally {
+        f.delete();
+      }
+    });
+    if (!gone.length) return 0;
+    mends++;
+    const builder = new oc.TopoDS_Builder();
+    try {
+      for (const { w, e } of gone) {
+        const free = w.Free();
+        w.Free(true);
+        try {
+          builder.Remove(w, e);
+        } finally {
+          w.Free(free);
+        }
+      }
+    } finally {
+      builder.delete();
+    }
+    return gone.length;
+  } finally {
+    for (const h of kept) h.delete();
+  }
+}
+
+function isFlat(face: unknown): boolean {
+  const oc = getOC() as any;
+  const surface = new oc.BRepAdaptor_Surface(face, false);
+  try {
+    return surface.GetType() === oc.GeomAbs_SurfaceType.GeomAbs_Plane;
+  } finally {
+    surface.delete();
+  }
+}
+
+/** Whether a shape has a point-like (degenerated) edge. */
+function hasPointEdge(shape: unknown): boolean {
+  const oc = getOC() as any;
+  const ex = new oc.TopExp_Explorer(shape, oc.TopAbs_ShapeEnum.TopAbs_EDGE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
+  try {
+    for (; ex.More(); ex.Next()) {
+      const c = ex.Current();
+      const e = oc.TopoDS.Edge(c);
+      const point = oc.BRep_Tool.Degenerated(e);
+      e.delete();
+      c.delete();
+      if (point) return true;
+    }
+    return false;
+  } finally {
+    ex.delete();
+  }
+}
+
+/**
+ * Whether an edge has a curve on a face to be read (its own 2D curve there, or one the kernel works out from its 3D
+ * curve on a flat face). Read without one, the kernel reads nothing as a curve, and that breaks the engine down.
+ */
+export function hasCurveOn(edge: unknown, face: unknown): boolean {
+  const oc = getOC() as any;
+  let c: { Curve(): { delete(): void } | null; delete(): void } | null = null;
+  try {
+    c = new oc.BRepAdaptor_Curve2d(edge, face);
+    const curve = c!.Curve();
+    if (curve == null) return false;
+    curve.delete();
+    return true;
+  } catch {
+    return false;
+  } finally {
+    c?.delete();
+  }
+}
+
+/** Whether an edge starts and ends at one corner. */
+function oneCorner(edge: unknown): boolean {
+  const oc = getOC() as any;
+  const ex = new oc.TopExp_Explorer(edge, oc.TopAbs_ShapeEnum.TopAbs_VERTEX, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
+  const corners: { IsSame(o: unknown): boolean; delete(): void }[] = [];
+  try {
+    for (; ex.More(); ex.Next()) corners.push(ex.Current());
+    return corners.length > 0 && corners.every((v) => v.IsSame(corners[0]));
+  } finally {
+    for (const v of corners) v.delete();
+    ex.delete();
+  }
+}
+
+/**
+ * A shape the kernel made for us (a tool's result, an explorer's item, one of a body's solids) as replicad's: cast
+ * makes a handle of its own and leaves the one it was given as it was, and a handle left undeleted keeps all it
+ * holds (a whole body, for a tool's result) for as long as the engine runs. That one is deleted here.
+ */
+export function castOwn(made: unknown): AnyShape {
+  try {
+    return cast(made as never);
+  } finally {
+    (made as { delete(): void }).delete();
+  }
+}
+
+/** How many solids (or shells) a shape holds: subShapes(...).length, without keeping any of them. */
+export function solidCount(s: Shape3D | { wrapped: unknown }): number {
+  return countOf(s.wrapped, "SOLID");
+}
+export function shellCount(s: Shape3D | { wrapped: unknown }): number {
+  return countOf(s.wrapped, "SHELL");
+}
+function countOf(wrapped: unknown, kind: "SOLID" | "SHELL"): number {
+  const oc = getOC();
+  const ex = new oc.TopExp_Explorer(wrapped as never, kind === "SOLID" ? oc.TopAbs_ShapeEnum.TopAbs_SOLID : oc.TopAbs_ShapeEnum.TopAbs_SHELL, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
+  let n = 0;
+  try {
+    for (; ex.More(); ex.Next()) {
+      ex.Current().delete();
+      n++;
+    }
+  } finally {
+    ex.delete();
+  }
+  return n;
+}
+
+/**
+ * How many different faces (or solids) a shape holds, each once, as replicad's iterTopo finds them - without
+ * keeping them (iterTopo keeps a handle to every one it found, each holding its face or solid for good).
+ */
+export function distinctCount(wrapped: unknown, kind: "FACE" | "SOLID"): number {
+  const oc = getOC();
+  const ex = new oc.TopExp_Explorer(wrapped as never, kind === "FACE" ? oc.TopAbs_ShapeEnum.TopAbs_FACE : oc.TopAbs_ShapeEnum.TopAbs_SOLID, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
+  const buckets = new Map<number, any[]>();
+  let n = 0;
+  try {
+    for (; ex.More(); ex.Next()) {
+      const item = ex.Current();
+      const h = oc.ReplicadShapeHasher.HashCode(item, HASH_CODE_MAX);
+      const b = buckets.get(h);
+      if (b?.some((x) => x.IsSame(item))) {
+        item.delete();
+        continue;
+      }
+      if (b) b.push(item);
+      else buckets.set(h, [item]);
+      n++;
+    }
+  } finally {
+    for (const b of buckets.values()) for (const item of b) item.delete();
+    ex.delete();
+  }
+  return n;
 }
 
 export function subShapes(s: Shape3D, kind: "SOLID" | "SHELL"): any[] {

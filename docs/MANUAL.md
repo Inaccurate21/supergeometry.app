@@ -178,7 +178,7 @@ the faces needing support red) and
 mouse) Mouse, each row saying how it is set now, then the two switches:
 Number pad on screen and Quick buttons.
 
-**Bottom left** - Undo / Redo (the last few steps back are put on screen at once, not built again).
+**Bottom left** - Undo / Redo (up to twenty steps back are put on screen at once, not built again: fewer on a big project, or on a phone).
 
 **A tool's settings** - the values for whatever you're doing (sizes, counts,
 options) are the words on the line while the tool is open, with Cancel and
@@ -201,10 +201,11 @@ Sketches on a face measure X / Y from the model's origin.
 to close, which ends the line), Arc (two ends, then the bend - or by centre; an end placed on a line's end shows, dashed, the bend that runs smoothly on from that line, and the third point snaps to it), Spline (smooth curve through points;
 *Fit* or *Control* points, or *Draw*: press and drag freehand like a pencil - the stroke
 is cleaned up into a few lines, arcs and smooth curves, corners kept, so an extrusion
-gets a handful of faces, not hundreds; end where you began to close it), **3D Sketch** (also offered when a sketch starts,
-beside XY, XZ and YZ: straight lines between points on bodies, like a wireframe. Tap points on a body - a line can go
+gets a handful of faces, not hundreds; end where you began to close it), **3D Sketch** (offered when a sketch starts,
+beside XY, XZ and YZ, and under Draw only in a 3D Sketch - a sketch on a plane leaves it out: straight lines between points on bodies, like a wireframe. Tap points on a body - a line can go
 on to another body. Points snap to corners and to lines already drawn, lit yellow. Tap the first point again (or
-**Close**) to close a shape; a right-click or a double tap ends the line, and the next tap starts another. Closed
+**Close**) to close a shape; a right-click, Esc or a double tap ends the line, and the next tap starts another. 3D Sketch
+stays on until the tick: a right-click or Esc just after a shape closes does not put it down. Closed
 shapes that lie flat extrude like any sketch's - a **New** body to begin with. **Generate Geometry**, beside **Draw**,
 turns all the shapes into faces, and makes a solid where they close all round; it follows the lines when they change),
 Rectangle (diagonal / centre / 3 points), Circle
@@ -248,7 +249,10 @@ buttons, Sketch view and the tick. The tick finishes what the tool has set up an
 and Draw, Modify, Transform, Delete and Exit are on the line again.
 
 **Select** (in a sketch): tap curves to select them, double-tap for a whole
-shape. Drag points or curves, or use the gimbal. Tap an arc or circle to type
+shape - every line joined to it round the outline. A tap on one side of a Rectangle or a Polygon
+picks that side alone: the shape becomes its lines, joined at the corners (a rectangle's kept
+square, as when a corner is dragged; a polygon's corners then move freely), and a double tap
+picks the whole outline again. Drag points or curves, or use the gimbal. Tap an arc or circle to type
 its radius. The panel's **Select last** picks what your last step made.
 
 In a sketch on a face, tap a closed shape (a rectangle, circle, polygon,
@@ -277,13 +281,18 @@ is dashed in orange, right on the line (the same circle drawn twice is
 dashed too), so a second line hidden under the first can be seen and deleted.
 
 **Construction lines** are helpers: they guide the drawing but don't make
-regions. The Construction / Regular button switches the selection (or new
-lines).
+regions. **Construction**, right after **Draw** on the bottom line, is a switch: lit blue, the
+lines drawn next are construction lines; tapped again, regular lines. With lines picked, their own
+**Construction** switches them.
 
 **Constraints** keep a drawing in shape: horizontal, vertical, parallel,
 perpendicular, tangent, equal, coincident, lock, distance, angle and size
 dimensions. Select one or two things, then tap a constraint (the first thing
-picked stays put, the others adapt to it). Constraints are strict: one that
+picked stays put, the others adapt to it). A point can be picked on its own: a line's end,
+or the centre of a circle, a rectangle, a polygon or an ellipse - tap it (on a line that is
+picked already, the tap picks its end instead of the line). **Lock** then holds that point
+alone, and two points picked can be made **Coincident** (a line's end on a circle's centre) - from the
+bottom line, or the round **Constraints** button beside the points. Constraints are strict: one that
 contradicts those already there isn't added - remove the old one first, or
 switch **Auto constrain** off; a typed value that can't be met is refused
 rather than bending the sketch. Their marks are small and faint, a colour per
@@ -318,8 +327,9 @@ sketch. A sketch stays in view until every region of it is used.
   list).
 - **Offset Edge** (an edge picked), or **Offset from Edge** (a flat face picked) - lines on a flat face at a
   distance from its edges, made as a sketch on the face (they split it into shapes to extrude or cut).
-  **Single**: tap one straight edge or several - a line alongside each, right across the face, all at the
-  distance (drag the double arrow or type). **Chain**: no edge to tap - the face's whole outline brought
+  **Single**: tap one edge or several - a line alongside each straight one, right across the face, all at the
+  distance (drag the double arrow or type); beside a round one (a hole's rim, a rounded corner, a curve) the same
+  curve that far from it, whole: the circle round a hole, or inside a disc's rim. **Chain**: no edge to tap - the face's whole outline brought
   in (a negative distance takes it out), made again from the face whenever the face changes.
 - **Starting sizes** - a tool starts at a size taken from what it is used on, so the change shows on a
   small part and on one a metre across: a fillet or chamfer at a tenth of the shortest edge picked, a
@@ -523,7 +533,8 @@ sketch. A sketch stays in view until every region of it is used.
   them move against each other. **Add joint**, tap a face on each part, and
   the kind is read off the faces: two round faces on one axis, or two flat
   faces one above the other, make a **Hinge** (a **Screw** of the thread's
-  pitch when one part is threaded - a thread's own faces can be tapped too);
+  pitch when one part is threaded - a thread's own faces can be tapped too;
+  left-handed when the thread is, or switch **Left-hand** in its panel);
   two flat faces side by side, a **Slide**;
   anything else, **Fixed**. Drag a part to move it by its joint, or type its
   angle or distance; **Limits** keep it between two values; **Follows** makes

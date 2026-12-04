@@ -1,5 +1,6 @@
 import type { Feature } from "../doc/types";
 import type { BodyHealth, BodyMesh, BodyProps, ProjectedView, ViewSpec, Envelope, ExportFormat, RegenResult, Request, Response } from "./protocol";
+import { isTouchDevice } from "../device";
 
 /**
  * The steps as the engine needs them: a reference image without its picture
@@ -27,17 +28,35 @@ export class KernelClient {
   private meshes = new Map<number, BodyMesh>();
 
   /**
-   * The engine (OpenCascade) never hands memory back, and some of its
-   * operations leak (a union with a freeform body: ~10 MB each time). Past
-   * this much a spare engine is started, brought up to date in the
-   * background, and swapped in while nothing is running - a phone would
-   * otherwise run out after a while of editing.
+   * The engine's memory never shrinks: what a step frees is used again by
+   * the next ones, but the most it ever took stays taken. Most of what a
+   * rebuild uses is freed as it ends; a little is still kept each time, and
+   * a big project can still grow over a long session. Past this much a spare
+   * engine is started, brought up to date in the background, and swapped in
+   * while nothing is running - a phone would otherwise run out after a while
+   * of editing. (Not sooner: the spare builds the whole project over again,
+   * and the two engines' memory is taken at once until the swap.)
    */
   static RECYCLE_MB = 500;
+  /**
+   * The same past this much of the kernel's stack lost to the errors one engine caught (steps it could not do,
+   * rounds tried again a hair smaller): each takes a little for good, and past about 8 MB the engine breaks down
+   * on anything (see kernelErrors.ts). 3 MB: about 100 000 of the usual kind; an everyday rebuild takes 0-2 KB.
+   */
+  static KERNEL_STACK_SPARE_KB = 3072;
+  /** How much of it the project's own build took on a fresh engine (a spare starts with that much gone). */
+  private freshStackKB = 0;
+  /**
+   * The most the engine's kept versions of the project may hold of its memory (MB): Undo and Redo to one of them are
+   * instant, the others build again from the step that changed. They fit below where a spare engine takes over
+   * (which keeps none of them) all the same. A phone's or a tablet's tab has less to give: about what the four kept
+   * before held on a big project (a guitar's are reckoned at 22 MB each), and twenty of a mid-size one's.
+   */
+  static KEEP_MB = isTouchDevice ? 96 : 200;
   private last: { features: Feature[]; saved: Feature[] | null } = { features: [], saved: null };
   /**
-   * Some steps cost the engine tens of MB each time they are rebuilt (memory
-   * it never gets back): dragging one of their sizes, a rebuild per move,
+   * Some steps cost the engine tens of MB each time they are rebuilt (taken
+   * faster than it is freed): dragging one of their sizes, a rebuild per move,
    * would fill it in seconds. After a rebuild seen to cost a lot, the next
    * previews wait a moment - fewer of them, the drag's last one always shown.
    */
@@ -49,7 +68,7 @@ export class KernelClient {
   static restFor(mb: number): number {
     return mb < 4 ? 0 : Math.min(400, mb * 8);
   }
-  private spare: { worker: Worker; bodies: BodyMesh[] | null; mb?: number } | null = null;
+  private spare: { worker: Worker; bodies: BodyMesh[] | null; mb?: number; stackKB?: number } | null = null;
   /**
    * What a fresh engine took to build the project (the last spare's memory): a big project needs that much
    * however fresh. A spare is got ready only past this and RECYCLE_MB more - one past RECYCLE_MB alone came
@@ -134,7 +153,7 @@ export class KernelClient {
   private warmSpare(): void {
     if (this.spare) return;
     const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
-    const spare: { worker: Worker; bodies: BodyMesh[] | null; mb?: number } = { worker, bodies: null };
+    const spare: { worker: Worker; bodies: BodyMesh[] | null; mb?: number; stackKB?: number } = { worker, bodies: null };
     this.spare = spare;
     let n = 0;
     const waiting = new Map<number, (r: Response) => void>();
@@ -153,6 +172,7 @@ export class KernelClient {
         const r = await ask({ type: "regenerate", features: lean(fs), saved: asSaved, refuse, stuck: refuse?.filter((id) => this.stuck.has(id)) });
         if (r.type !== "regenerated") throw new Error("regenerate");
         spare.mb = r.result.memoryMB;
+        spare.stackKB = r.result.kernelStackKB;
         const bodies = r.result.bodies.map((b) => ((b as { same?: boolean }).same ? got.get(b.key)! : b));
         for (const b of bodies) got.set(b.key, b);
         return bodies;
@@ -174,6 +194,7 @@ export class KernelClient {
     if (!s?.bodies || this.regenRunning || this.pending.size) return;
     this.spare = null;
     this.freshMB = s.mb ?? 0;
+    this.freshStackKB = s.stackKB ?? 0;
     this.worker.terminate();
     this.worker = s.worker;
     this.worker.onmessage = this.handler;
@@ -224,6 +245,7 @@ export class KernelClient {
   /** Another project is being opened: what the last one took of a fresh engine says nothing of this one. */
   newProject(): void {
     this.freshMB = 0;
+    this.freshStackKB = 0;
   }
 
   /**
@@ -328,7 +350,8 @@ export class KernelClient {
       this.freshWorker();
     }, 2000);
     const refuse = this.refuseFor(features);
-    const r = await this.call({ type: "regenerate", features: lean(features), saved, refuse, stuck: refuse?.filter((id) => this.stuck.has(id)) });
+    const keep = { swapMB: KernelClient.RECYCLE_MB + this.freshMB, capMB: KernelClient.KEEP_MB };
+    const r = await this.call({ type: "regenerate", features: lean(features), saved, refuse, stuck: refuse?.filter((id) => this.stuck.has(id)), keep });
     clearInterval(watch);
     // (Built again on the new engine, that step refused.)
     if (gaveUp) return this.runRegen(features, saved, resolve);
@@ -367,6 +390,7 @@ export class KernelClient {
       this.costMB = this.costMB * 0.7 + cost * 0.3;
       this.restUntil = performance.now() + KernelClient.restFor(this.costMB);
     }
+    if (r.type === "regenerated" && r.result.fromNothing) this.freshStackKB = r.result.kernelStackKB ?? 0;
     // A preview waiting its turn rests first (whatever is asked meanwhile takes its place).
     const rest = this.restUntil - performance.now();
     if (this.regenQueued && !this.regenQueued.saved && rest > 0) {
@@ -376,7 +400,8 @@ export class KernelClient {
     this.regenRunning = false;
     // A big engine: a spare is got ready (also in the middle of a drag, where
     // it used to wait for the drag to end), and takes over between two rebuilds.
-    if (r.type === "regenerated" && (r.result.memoryMB ?? 0) > KernelClient.RECYCLE_MB + this.freshMB) this.warmSpare();
+    // (Or one whose kernel has caught a great many errors: see KERNEL_STACK_SPARE_KB.)
+    if (r.type === "regenerated" && ((r.result.memoryMB ?? 0) > KernelClient.RECYCLE_MB + this.freshMB || (r.result.kernelStackKB ?? 0) > KernelClient.KERNEL_STACK_SPARE_KB + this.freshStackKB)) this.warmSpare();
     this.swapIfIdle();
     const q = this.regenQueued;
     this.regenQueued = null;

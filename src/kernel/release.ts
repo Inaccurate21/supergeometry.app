@@ -1,32 +1,15 @@
-// Giving memory back to the kernel.
+// A body's box, worked out once (the kernel's exact one takes its time), and
+// lists of shapes that keep nothing they don't need.
 //
-// This build of OpenCascade does not let go of most things when they are
-// deleted: `delete()` on a shape's handle, an explorer, a boolean, a checker
-// marks it deleted on this side and leaves it whole on the other. A deleted
-// handle still counted as a user of its shape, so no body the engine ever
-// made was freed, and each tool kept all it had worked out: the engine's
-// memory only grew - by a megabyte or so with every rebuild of an everyday
-// part - until it was replaced with a fresh one (worker.ts), every step built
-// again from nothing. (Read off the kernel's memory: five handles to a box
-// deleted, the box still had its five users; emptied first, none.)
-//
-// So each such thing is told to let go just before it is deleted - here, for
-// its whole class, which covers the deleting done by replicad as well.
+// (This file also told the kernel's objects to let go of what they held just
+// before they were deleted, when the kernel's build left them whole on delete.
+// The kernel now frees what is deleted itself.)
 
-import { BoundingBox, getOC, Solid } from "replicad";
+import { _1DShape, _3DShape, BoundingBox, Curve, Face, getOC, Solid, Transformation, Vector } from "replicad";
+import { mendFlatFaces } from "./health";
 import { boxByFaces } from "./ocFree";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-
-/** The kernels (one at a time: a fresh one after a breakdown) whose classes are done. */
-const done = new WeakSet<object>();
-
-/** The last handle to its object, not deleted yet? (A handle can be cloned: the object goes with the last.) */
-function last(handle: any): boolean {
-  if (handle.isDeleted()) return false;
-  const record = handle[Object.getOwnPropertyNames(handle)[0]];
-  return !record?.count || record.count.value === 1;
-}
 
 /**
  * A shape's box, worked out once. The kernel's exact box of a body with curved faces takes its time (a mug with its
@@ -67,48 +50,274 @@ function useBoxes(): void {
 
 export function useReleases(): void {
   useBoxes();
-  const oc = getOC() as any;
-  if (done.has(oc)) return;
-  done.add(oc);
-  const nothing = new oc.TopoDS_Shape();
-  const ANY = oc.TopAbs_ShapeEnum.TopAbs_SHAPE;
-  const before = (name: string, release: (handle: any) => void): void => {
-    const proto = oc[name]?.prototype;
-    if (!proto || typeof proto.delete !== "function") return;
-    const remove = proto.delete as (this: unknown) => unknown;
-    proto.delete = function (this: any) {
-      if (last(this)) {
-        try {
-          release(this);
-        } catch {
-          // Deleted as it is.
-        }
+  // (Each of these frees sooner what would otherwise stay, or mends what the kernel's copier leaves out: one that
+  // cannot be put in place, on some other kernel build, leaves the engine working as it did without it.)
+  for (const use of [listsKeepNothing, forgottenShapesFreed, pointsKeepNothing, copiesMended]) {
+    try {
+      use();
+    } catch {
+      // left as the kernel has it
+    }
+  }
+}
+
+/**
+ * replicad's moves, turns, mirrors and scales - every Move, Mirror, Scale and pattern step, and many tools - copy the
+ * shape through the kernel's copier: each result mended where the copier left a round's point-like edge with no curve
+ * at all (see mendFlatFaces). A freeform mouse moved after its rim was rounded could not be shown, and measuring it
+ * broke the engine down.
+ */
+let mendsDone = false;
+function copiesMended(): void {
+  if (mendsDone) return;
+  const T = Transformation.prototype as any;
+  const plain = own(T, "transform");
+  if (typeof plain !== "function") return;
+  mendsDone = true;
+  T.transform = function (this: unknown, shape: unknown) {
+    const made = plain.call(this, shape);
+    try {
+      mendFlatFaces(made);
+    } catch (err) {
+      // (Left as the copier made it; the engine itself breaking down is not.)
+      if (typeof WebAssembly !== "undefined" && err instanceof WebAssembly.RuntimeError) throw err;
+    }
+    return made;
+  };
+}
+
+/** A function a class or object has as its own plain value (never through a getter: some throw when read). */
+function own(holder: any, name: string): any {
+  if (!holder) return undefined;
+  const d = Object.getOwnPropertyDescriptor(holder, name);
+  return d && "value" in d ? d.value : undefined;
+}
+
+/**
+ * replicad's points and vectors read off the kernel: each left the kernel's own point (or the triple of numbers
+ * inside it) behind, never deleted - thousands of them on every rebuild (an edge's ends and middle, a face's
+ * centre and normal, a sum of two vectors...). The same numbers, the kernel's objects deleted once read.
+ */
+let pointsDone = false;
+function pointsKeepNothing(): void {
+  if (pointsDone) return;
+  pointsDone = true;
+  /** A kernel point or vector's numbers, the kernel's object deleted. */
+  const read = (g: any): [number, number, number] => {
+    try {
+      return [g.X(), g.Y(), g.Z()];
+    } finally {
+      g.delete();
+    }
+  };
+  const V = Vector.prototype as any;
+  V.toPnt = function (this: any) {
+    const w = this.wrapped;
+    return new (getOC() as any).gp_Pnt(w.X(), w.Y(), w.Z());
+  };
+  V.toDir = function (this: any) {
+    const w = this.wrapped;
+    return new (getOC() as any).gp_Dir(w.X(), w.Y(), w.Z());
+  };
+  V.cross = function (this: any, v: any) {
+    return new Vector(read(this.wrapped.Crossed(v.wrapped)));
+  };
+  V.sub = function (this: any, v: any) {
+    return new Vector(read(this.wrapped.Subtracted(v.wrapped)));
+  };
+  V.add = function (this: any, v: any) {
+    return new Vector(read(this.wrapped.Added(v.wrapped)));
+  };
+  V.multiply = function (this: any, k: number) {
+    return new Vector(read(this.wrapped.Multiplied(k)));
+  };
+  V.normalized = function (this: any) {
+    return new Vector(read(this.wrapped.Normalized()));
+  };
+  // A curve's points: at a place 0..1 along it, as replicad has it.
+  const along = (c: any, position: number) => {
+    const first = c.FirstParameter();
+    return first + (c.LastParameter() - first) * position;
+  };
+  const pointOf = (c: any, t: number) => new Vector(read(c.Value(t)));
+  const tangentOf = (c: any, t: number) => {
+    const oc = getOC() as any;
+    const p = new oc.gp_Pnt();
+    const d = new oc.gp_Vec();
+    try {
+      c.D1(t, p, d);
+      return new Vector([d.X(), d.Y(), d.Z()]);
+    } finally {
+      p.delete();
+      d.delete();
+    }
+  };
+  const C = Curve.prototype as any;
+  Object.defineProperty(C, "startPoint", { configurable: true, get(this: any) { return pointOf(this.wrapped, this.wrapped.FirstParameter()); } });
+  Object.defineProperty(C, "endPoint", { configurable: true, get(this: any) { return pointOf(this.wrapped, this.wrapped.LastParameter()); } });
+  C.pointAt = function (this: any, position = 0.5) {
+    return pointOf(this.wrapped, along(this.wrapped, position));
+  };
+  C.tangentAt = function (this: any, position = 0.5) {
+    return tangentOf(this.wrapped, along(this.wrapped, position));
+  };
+  // An edge's: its curve (the kernel's reader of it) deleted as soon as it is read, not when JS gets round to it.
+  const E = _1DShape.prototype as any;
+  const withCurve = <T>(shape: any, f: (c: any) => T): T => {
+    const curve = shape.curve;
+    try {
+      return f(curve.wrapped);
+    } finally {
+      curve.delete();
+    }
+  };
+  Object.defineProperty(E, "startPoint", { configurable: true, get(this: any) { return withCurve(this, (c) => pointOf(c, c.FirstParameter())); } });
+  Object.defineProperty(E, "endPoint", { configurable: true, get(this: any) { return withCurve(this, (c) => pointOf(c, c.LastParameter())); } });
+  E.pointAt = function (this: any, position = 0) {
+    return withCurve(this, (c) => pointOf(c, along(c, position)));
+  };
+  E.tangentAt = function (this: any, position = 0) {
+    return withCurve(this, (c) => tangentOf(c, along(c, position)));
+  };
+  // A face's centre, normal and a point on it.
+  const F = Face.prototype as any;
+  Object.defineProperty(F, "center", {
+    configurable: true,
+    get(this: any) {
+      const oc = getOC() as any;
+      const props = new oc.GProp_GProps();
+      try {
+        oc.BRepGProp.SurfaceProperties(this.wrapped, props, 1e-7, true);
+        return new Vector(read(props.CentreOfMass()));
+      } finally {
+        props.delete();
       }
-      return remove.call(this);
+    },
+  });
+  F.normalAt = function (this: any, location?: unknown) {
+    const oc = getOC() as any;
+    let u: number, v: number;
+    if (location) [u, v] = this.uvCoordinates(location);
+    else {
+      const { uMin, uMax, vMin, vMax } = this.UVBounds;
+      u = 0.5 * (uMin + uMax);
+      v = 0.5 * (vMin + vMax);
+    }
+    const point = new oc.gp_Pnt();
+    const normal = new oc.gp_Vec();
+    const props = new oc.BRepGProp_Face(this.wrapped, false);
+    try {
+      props.Normal(u, v, point, normal);
+      return new Vector([normal.X(), normal.Y(), normal.Z()]);
+    } finally {
+      props.delete();
+      point.delete();
+      normal.delete();
+    }
+  };
+  F.pointOnSurface = function (this: any, u: number, v: number) {
+    const oc = getOC() as any;
+    const { uMin, uMax, vMin, vMax } = this.UVBounds;
+    const surface = new oc.BRepAdaptor_Surface(this.wrapped, false);
+    const point = new oc.gp_Pnt();
+    try {
+      surface.D0(u * (uMax - uMin) + uMin, v * (vMax - vMin) + vMin, point);
+      return new Vector([point.X(), point.Y(), point.Z()]);
+    } finally {
+      surface.delete();
+      point.delete();
+    }
+  };
+}
+
+/**
+ * The kernel's handles to shapes that JS let go of without deleting them, deleted. Each handle keeps what it holds
+ * (a whole body, for a tool's result) for as long as it is there, and replicad drops one on almost every shape it
+ * makes: its cast makes a handle of its own and leaves the one it was given as it was. A rounded plate's every
+ * rebuild, a twisted gear's every edit kept its whole body for good (a twisted gear: about 0.7 MB an edit).
+ *
+ * Watched: the calls that hand out a shape a few times a step (a tool's result, a body's solids) - each handle's twin
+ * (its own way to the same kernel object) is deleted when the handle is collected, if it wasn't deleted already. The
+ * kernel never keeps a handle given out, only its own copy, so nothing still in use goes. (Not the calls made
+ * thousands of times a step - an explorer's next item, an edge's or a face's cast: those cost more to watch than
+ * they hold, and are deleted where they are used. An explorer's items that replicad's rounds, bevels and shells
+ * keep are deleted as each of those ends.)
+ */
+const forgotten = new FinalizationRegistry<{ isDeleted(): boolean; delete(): void }>((twin) => {
+  try {
+    if (!twin.isDeleted()) twin.delete();
+  } catch {
+    // gone already
+  }
+});
+/** The kernel calls that hand back a shape of their own (a copy, not the kernel object's own one), a few times a step. */
+const GIVES = new Set(["Shape", "Solid", "Shell", "Face", "Wire", "Edge", "Vertex", "Compound", "ModifiedShape", "SewedShape", "FirstShape", "LastShape", "SolidFromShell", "OneShape", "Reversed", "Oriented", "Located", "Moved", "Complemented", "EmptyCopied"]);
+/** While replicad rounds, bevels or shells: the explorer items handed out (deleted as it ends). */
+let explored: { isDeleted(): boolean; delete(): void }[] | null = null;
+function forgottenShapesFreed(): void {
+  const oc = getOC() as any;
+  const Shape = oc.TopoDS_Shape;
+  const Explorer = oc.TopExp_Explorer;
+  if (!Shape || !Explorer || Explorer.prototype.Current?.watched) return;
+  const wrap = (holder: any, name: string, after: (h: any) => void) => {
+    const f = own(holder, name);
+    if (typeof f !== "function" || f.watched) return;
+    const w = function (this: unknown, ...args: unknown[]) {
+      const h = f.apply(this, args);
+      after(h);
+      return h;
     };
+    // (What the kernel's own function carries - its table of overloads, read through the prototype - goes with it.)
+    Object.assign(w, f, { watched: true });
+    holder[name] = w;
   };
-  // A shape's handle (a face's, an edge's... are its kinds): emptied, it no longer uses the shape.
-  before("TopoDS_Shape", (h) => h.Nullify());
-  // An explorer keeps the shape it went through.
-  before("TopExp_Explorer", (h) => h.Init(nothing, ANY, ANY));
-  // A boolean keeps all it worked out about where its shapes meet (165 KB for
-  // a hole through a block) - cleared - and the bodies it was given and the
-  // body it made, which it has no way to be told to drop: it is given a last
-  // job instead, one point less another, and holds those two points from then on.
-  const [a, b] = [new oc.gp_Pnt(0, 0, 0), new oc.gp_Pnt(1, 0, 0)];
-  const speck = (p: unknown) => {
-    const list = new oc.NCollection_List_TopoDS_Shape();
-    list.Append(new oc.BRepBuilderAPI_MakeVertex(p).Vertex());
-    return list;
+  const watch = (h: any) => {
+    if (h instanceof Shape) forgotten.register(h, Object.create(Object.getPrototypeOf(h), Object.getOwnPropertyDescriptors(h)));
   };
-  const [one, other] = [speck(a), speck(b)];
-  const progress = new oc.Message_ProgressRange();
-  for (const name of ["BRepAlgoAPI_Cut", "BRepAlgoAPI_Fuse", "BRepAlgoAPI_Common", "BRepAlgoAPI_Section", "BRepAlgoAPI_Splitter"])
-    before(name, (h) => {
-      h.Clear();
-      h.SetArguments(one);
-      h.SetTools(other);
-      h.Build(progress);
-      h.Clear();
-    });
+  for (const k of Object.getOwnPropertyNames(oc)) {
+    const C = own(oc, k);
+    const proto = C?.prototype;
+    if (typeof C !== "function" || !proto || typeof proto.delete !== "function") continue;
+    for (const m of Object.getOwnPropertyNames(proto)) if (GIVES.has(m)) wrap(proto, m, watch);
+  }
+  for (const m of ["Wire", "Shell", "Solid", "CompSolid", "Compound"]) wrap(oc.TopoDS, m, watch);
+  wrap(oc.ReplicadShapeCaster, "CompSolid", watch);
+  for (const m of ["First", "Last"]) wrap(oc.NCollection_List_TopoDS_Shape?.prototype, m, watch);
+  wrap(Explorer.prototype, "Current", (h) => explored?.push(h));
+  const p = _3DShape.prototype as any;
+  for (const m of ["fillet", "chamfer", "shell"]) {
+    const f = p[m];
+    if (typeof f !== "function" || f.scoped) continue;
+    const w = function (this: unknown, ...args: unknown[]) {
+      const outer = explored;
+      const mine: { isDeleted(): boolean; delete(): void }[] = [];
+      explored = mine;
+      try {
+        return f.apply(this, args);
+      } finally {
+        explored = outer;
+        for (const h of mine) if (!h.isDeleted()) h.delete();
+      }
+    };
+    Object.assign(w, { scoped: true });
+    p[m] = w;
+  }
+}
+
+/**
+ * A list of shapes (a boolean's inputs, a shell's open faces...) hands back, from each Append, a handle of its own to
+ * what it was given - which no one reads, and which, never deleted, held that shape (a whole body, for a boolean's)
+ * for as long as the engine ran. Deleted at once. (For each kernel: a fresh one after a breakdown has its own.)
+ */
+function listsKeepNothing(): void {
+  const proto = (getOC() as any).NCollection_List_TopoDS_Shape?.prototype;
+  const append = own(proto, "Append");
+  if (typeof append !== "function" || append.keepsNothing) return;
+  const plain = function (this: unknown, ...args: unknown[]): void {
+    const got = append.apply(this, args);
+    if (got && typeof got.delete === "function") got.delete();
+  };
+  // (What the kernel's own function carries - its table of overloads, read through the prototype - goes with it.)
+  Object.assign(plain, append, { keepsNothing: true });
+  proto.Append = plain;
 }

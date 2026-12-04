@@ -3,7 +3,7 @@
 
 import { closeNumpadOn, numpadInput, typingInto } from "../ui/numpad";
 import type { ConstraintType, PlaneDef, PointRef, SketchConstraint, SketchEntity, Vec2 } from "../doc/types";
-import { applicable, pointOf, pointsOf, sizeOf } from "../sketch/constraints";
+import { applicable, lockedCentres, pointOf, pointsOf, sizeOf, tangentInside } from "../sketch/constraints";
 import { arcFrom3 } from "../sketch/curves";
 import { uid } from "../sketch/edit";
 import { el } from "../ui/ui";
@@ -43,7 +43,7 @@ const GLYPH: Partial<Record<ConstraintType, string>> = {
 
 /** The small sign a constraint goes by (a size: its arrow). */
 export function constraintGlyph(c: SketchConstraint): string {
-  if (c.type === "dim" || c.type === "distance") return c.prop === "angle" ? "∠" : "↔";
+  if (c.type === "dim" || c.type === "distance") return c.prop === "angle" || c.prop === "turn" ? "∠" : "↔";
   if (c.type === "pattern" || c.type === "follow") return "⛓";
   return GLYPH[c.type] ?? "•";
 }
@@ -80,14 +80,36 @@ export function buildConstraints(type: ConstraintType | "hv", pts: PointRef[], c
       return v === null ? [] : [{ id: uid(), type, pts, curves: ids.length ? ids : undefined, value: v }];
     }
     case "fix": {
-      // Locking a curve holds all of its points (and a circle's size).
+      // Locking a curve holds all of its points (and a circle's size; an ellipse's sizes and its turn - its only
+      // point was its centre, and it could still be made any size).
       const all = [...pts, ...curves.flatMap((e) => pointsOf(e).map((q) => ({ e: e.id, p: q.p })))];
-      const sizes = curves.flatMap((e): SketchConstraint[] => (e.kind === "circle" ? [{ id: uid(), type: "dim", curves: [e.id], prop: "diameter", value: 2 * e.radius, held: true }] : []));
+      const held = (e: SketchEntity, prop: string, value: number): SketchConstraint => ({ id: uid(), type: "dim", curves: [e.id], prop, value, held: true });
+      const sizes = curves.flatMap((e): SketchConstraint[] =>
+        e.kind === "circle" ? [held(e, "diameter", 2 * e.radius)] : e.kind === "ellipse" ? [held(e, "rx", e.rx), held(e, "ry", e.ry), held(e, "turn", (e.rotation * 180) / Math.PI)] : [],
+      );
       return [...all.map((p) => ({ id: uid(), type, pts: [p] })), ...sizes];
+    }
+    case "tangent": {
+      // Two rounds: from inside or outside is settled now, as they lie, and kept (see tangentInside).
+      const inner = curves.length === 2 ? tangentInside(curves[0], curves[1]) : null;
+      return [{ id: uid(), type, curves: ids, ...(inner === null ? {} : { inner }) }];
     }
     default:
       return [{ id: uid(), type, curves: ids }];
   }
+}
+
+/**
+ * Equal: the size dimensions that would fight it - those on the curves picked other than the one that stays put
+ * (the setting's first or last picked; it was always the first, so with "last picked" the last one shrank to the first).
+ * Not a size a Lock holds: part of the lock, which stays (a locked circle was given another size by Equal). With its
+ * lock gone it is a size like any other, as it is listed and drawn.
+ */
+export function equalKept(constraints: SketchConstraint[], curves: SketchEntity[], anchor: string | undefined): SketchConstraint[] {
+  const stays = anchor && curves.some((e) => e.id === anchor) ? anchor : curves[0]?.id;
+  const others = new Set(curves.filter((e) => e.id !== stays).map((e) => e.id));
+  const locked = lockedCentres(constraints);
+  return constraints.filter((c) => !(c.type === "dim" && !(c.held && locked.has(c.curves?.[0] ?? "")) && c.curves?.length === 1 && others.has(c.curves[0]) && ["length", "radius", "diameter"].includes(c.prop ?? "")));
 }
 
 /** Current distance between two points, or a point and a line. */
@@ -130,16 +152,53 @@ export function existingConstraints(type: ConstraintType | "hv", constraints: Sk
   const types: string[] = type === "hv" ? ["horizontal", "vertical"] : [type];
   // A point counts as selected when it is, or when its curve is.
   const ptIn = (p: PointRef) => ptKeys.has(`${p.e}:${p.p}`) || ids.has(p.e);
+  // (Curves whose centre is locked: a lock taken off its centre takes the sizes it held with it.)
+  const centres = type === "fix" ? lockedCentres(constraints) : null;
+  // Two lines picked, and nothing else: see the distance below.
+  const twoLines = !pts.length && curves.length === 2 && curves.every((e) => e.kind === "line");
   return constraints.filter((c) => {
-    // (The size Lock put on a circle goes with its lock; it was left behind, and the circle unlocked kept its size.)
-    if (type === "fix" && c.type === "dim" && c.held && c.curves?.length === 1 && ids.has(c.curves[0])) return true;
+    // (The size Lock put on a circle goes with its lock; it was left behind, and the circle unlocked kept its size.
+    // So do an ellipse's sizes and its turn - with the curve picked, or only its centre: unlocked there, the turn
+    // stayed held with no mark, and an Angle typed for it was undone.)
+    if (centres && c.type === "dim" && c.held && c.curves?.length === 1 && (ids.has(c.curves[0]) || (ptKeys.has(`${c.curves[0]}:c`) && centres.has(c.curves[0])))) return true;
     if (!types.includes(c.type)) return false;
     const cv = c.curves ?? [];
     const cp = c.pts ?? [];
     if (!cv.length && !cp.length) return false;
     if (type === "fix") return cp.every(ptIn);
+    // Two lines picked: a distance is theirs when it is between just those two - not the one put between an end of
+    // each (it showed for the gap, and setting the gap deleted it). (Anything else picked, as any constraint: a circle
+    // and a line picked have the distance from its centre to the line, two circles the one between their centres.)
+    if (type === "distance" && twoLines) return cv.length === 2 && !cp.length && cv.every((id) => ids.has(id));
     // Every curve and point it involves is in the selection.
     return cv.every((id) => ids.has(id)) && cp.every(ptIn) && (cv.length + cp.length > 1 || ids.size + pts.length === 1);
+  });
+}
+
+/**
+ * The constraints left when those named are taken off. A lock on a curve's centre taken off, with no other one left
+ * there, takes the sizes (and an ellipse's turn) that Lock held with it: its mark deleted alone, the ellipse's turn
+ * stayed held with no mark at all, and an Angle typed for it was undone.
+ */
+export function takenOff(constraints: SketchConstraint[], gone: Set<string>): SketchConstraint[] {
+  const rest = constraints.filter((c) => !gone.has(c.id));
+  const was = lockedCentres(constraints);
+  const still = lockedCentres(rest);
+  return rest.filter((c) => !(c.type === "dim" && c.held && c.curves?.length === 1 && was.has(c.curves[0]) && !still.has(c.curves[0])));
+}
+
+/**
+ * The constraints kept when curves are moved, turned, mirrored or scaled where they are (not copied): ties between
+ * what moves and what stays let go, and so do the pins holding what moves in place - an arch's circle snapped to its
+ * window's corner dragged the window along when moved to the middle. A lock goes with the sizes and the turn it holds:
+ * a locked ellipse turned or mirrored was turned back by its held turn on the next solve, and scaled, it was laid flat.
+ */
+export function letGoOfMoved(constraints: SketchConstraint[], moved: Set<string>): SketchConstraint[] {
+  return constraints.filter((c) => {
+    const ids = [...(c.curves ?? []), ...(c.pts ?? []).map((q) => q.e)];
+    const inMoved = ids.some((i) => moved.has(i));
+    if (c.type === "fix" || (c.type === "dim" && c.held)) return !inMoved;
+    return !(inMoved && ids.some((i) => !moved.has(i)));
   });
 }
 
@@ -553,7 +612,7 @@ function label(c: SketchConstraint, get: (id: string) => SketchEntity | undefine
     const e = c.curves?.[0] ? get(c.curves[0]) : undefined;
     const v = c.value ?? (e && c.prop ? sizeOf(e, c.prop) : 0) ?? 0;
     const name = c.expr && /[a-z_]/i.test(c.expr) ? `${c.expr} = ` : "";
-    if (c.prop === "angle") return `${name}${trim(v, 2)}°`;
+    if (c.prop === "angle" || c.prop === "turn") return `${name}${trim(v, 2)}°`;
     if (c.prop === "radius") return `${name}R ${fmtLen(v)}`;
     if (c.prop === "diameter") return `${name}⌀ ${fmtLen(v)}`;
     return `${name}${fmtLen(v)}`;

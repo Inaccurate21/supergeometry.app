@@ -10,12 +10,12 @@ import {
   exportSTEP,
   getOC,
   genericSweep,
+  HASH_CODE_MAX,
   importSTEP,
   deserializeShape,
   loft,
   makeCompound,
   makeBox,
-  iterTopo,
   makeBSplineApproximation,
   makeBezierCurve,
   makeThreePointArc,
@@ -65,20 +65,23 @@ import { carried } from "../sketch/follow";
 
 import { cageToShape, thickenSheet } from "./freeform";
 import { arcSpine, carriedFrames, evenly, gentle, guideCurve, oriented, plainSpine, slideAxis, slidingSpine, smoothed } from "../freeform/connect";
-import { deepCopy, hairThin, meshVolume, openEdges, pinchedEdges, shapeValid, subShapes } from "./health";
+import { castOwn, deepCopy, distinctCount, hairThin, meshVolume, openEdges, pinchedEdges, shapeValid, solidCount, subShapes } from "./health";
 import { healthOf, isHealthy, repairShape } from "./repair";
 export { shapeValid } from "./health";
 import { applyPlan, boundaryEdges, cachedPlan, deleteFaces, isClosed, selfCrossings, subdivide } from "../freeform/cage";
 import { useSafeBooleans, withoutInternals } from "./safeBooleans";
 import { useReleases } from "./release";
+import { keepVersions } from "./pastVersions";
 import { areaProperties, measureArea as trueArea, measureVolume, normalOnEdge, quickVolume, roughVolume, surfaceAt, volumeProperties } from "./ocFree";
 import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceMesh } from "./meshing";
 import { loftInLine } from "./loftAlign";
-import { edgesAlong, seamsAway } from "./seam";
+import { hasCurveOn, hasPointEdgeIn, mendFlatFaces, plainCopies, shapesMended } from "./health";
+import { edgesAlong, seamsAway, smoothRun } from "./seam";
 import { railLoft } from "./loftRails";
-import { edgeOrigins, edgeSteps, faceAliases, faceOrigins, faceSteps, inheritTags, movedTags, oldEdgeSteps, sameSteps, seamEdges, setOrigins, tagBody, type OriginOf } from "./provenance";
+import { edgeOrigins, edgeSteps, faceAliases, faceMoves, faceOrigins, faceSteps, inheritTags, movedTags, oldEdgeSteps, sameSteps, seamEdges, setOrigins, tagBody, type OriginOf } from "./provenance";
 import { arrangement, closestOnEntity, onPlane, regionRef } from "../sketch/regions";
 import { isLoop, LOOP, loopKeyLines, loopParent, loopPlanes } from "../sketch/loopPlanes";
+import { isKernelError, kernelRefusal, kernelWords, letGo, seen } from "./kernelErrors";
 
 import { coneOf, cylinderOf, deleteFace,
  deleteFaces as deleteBodyFaces, editNotes, freeformFace, sameSizesAgain, sheetFace, sheetFaces, hasBlends, inFlatFace, looseBox, offsetFace, onFace as pointOnFace, planeOf, replaceFacePlane, SIDES_MEET, sizeOf, unify } from "./faceEdit";
@@ -90,6 +93,7 @@ import { holeFromLines } from "../doc/holeSizes";
 import { anchorOf, freeformFaces, meshViews, viewEdge } from "./viewLines";
 import { entitiesWire, pathOf, regionFaces, regionHoleWires, regionWire, withFittedSplines } from "./sketchGeom";
 import { stretchShape } from "./stretch";
+import { clearOf, facesNear, farFrom, meshMade } from "./nearFaces";
 import { imprint, onFace as linesOnFace, seenFrom, wrapOnto } from "./wrap";
 import { featureLinks } from "../doc/featureFamily";
 import type { BodyHealth, BodyMesh, BodyProps, ProjectedView, ViewBody, ViewEdge, ViewSpec, ConstructionInfo, EdgeInfo, ExportFormat, FaceInfo, FeatureError, RegenResult } from "./protocol";
@@ -265,10 +269,16 @@ let partCache: CacheEntry[] = [];
 /**
  * The project's last few versions as built (before `cache`'s): Undo and Redo go back to one of them, and its steps
  * are found here as they were - not built again from the step that was changed on (an early step's change undone
- * rebuilt every step after it). A few only: each holds the bodies its steps made.
+ * rebuilt every step after it). As many as there is room for (see pastVersions.ts): each holds the bodies its steps
+ * made. The last one used first.
  */
 let pastCaches: CacheEntry[][] = [];
-const PAST_VERSIONS = 4;
+/** The kept versions, what each holds (MB, roughly) and how long working that out took the last time (ms): for the tests. */
+export function keptVersions(): { count: number; mb: number[]; ms: number } {
+  return { count: pastCaches.length, mb: pastCosts.slice(0, pastCaches.length), ms: pastMs };
+}
+let pastCosts: number[] = [];
+let pastMs = 0;
 
 /**
  * Stop asked for (the page's Stop), for the rebuild with this id: it ends before its next step, keeping what it
@@ -348,21 +358,33 @@ let stuckIds = new Set<string>();
 const STUCK_TEXT = "This step did not finish: the geometry engine kept working on it with no end. Try another size, or fewer edges at once - or delete it";
 const isRefusal = (text: string | undefined): boolean => text === FAULT_TEXT || text === STUCK_TEXT;
 /**
- * Steps the engine broke down on once. The first time may be the engine's
- * memory having filled up over a long session (it never gives any back), so
- * the step gets a second go on the fresh engine; only if that breaks too is it the step.
+ * Steps the engine broke down on once, in an engine that had done other work before. That may be what it did
+ * before, not the step: an engine that has caught a few hundred thousand of the kernel's errors breaks down on
+ * anything (see kernelErrors.ts), and a shape let go too early is only found by a step that reads it again from
+ * the kept steps. So the step gets a second go on a fresh engine; only if that breaks too is it the step.
+ * (A breakdown on a fresh engine's first rebuild from nothing is the step's own - it does the same on every
+ * fresh engine - and is refused at once: one restart, not two, with every step built again each time.)
  */
 const suspects = new Set<string>();
 function blame(key: string): void {
   if (crashed.size > 200) crashed.clear();
   if (suspects.size > 200) suspects.clear();
-  if (suspects.has(key)) crashed.set(key, FAULT_TEXT);
+  if (firstBuild || suspects.has(key)) crashed.set(key, FAULT_TEXT);
   else suspects.add(key);
 }
+/** The engines (each OpenCascade as loaded) that have built anything yet. */
+const usedEngines = new WeakSet<object>();
+/** The rebuild under way is a fresh engine's first, every step built from nothing (see blame). */
+let firstBuild = false;
 
 /** Is this the engine breaking down (not a step that merely can't be done)? */
 export function isFault(err: unknown): boolean {
   if (err instanceof KernelFault) return true;
+  // (The kernel's own error, for a step it could not do: counted, once - not let go here, see kernelErrors.ts.)
+  if (isKernelError(err)) {
+    seen(err);
+    return false;
+  }
   // (A step refused for breaking the engine down before: its words say "out of memory", and were taken for the engine
   // breaking down again - the refusal itself blamed, the engine loaded afresh and the rebuild run again, till it gave
   // up and every body was gone from the screen.)
@@ -988,8 +1010,8 @@ function printMesh(s: Shape3D): FaceMesh {
     // (A thin wire wound many times - a spring - came out at 700 000 triangles, 35 MB, more than the app itself
     // takes back in: meshed again a little coarser until it is under that, still well within what a printer draws.)
     // Told first from a coarse mesh (quick, and small): each finer setting gives about 2.5 times the triangles,
-    // and the finest is made only when it will be under that - made to find out, the spring's took a gigabyte the
-    // kernel never gives back. (One copy, its triangles taken off again between meshes.)
+    // and the finest is made only when it will be under that - made to find out, the spring's took a gigabyte, and
+    // the engine's memory never shrinks. (One copy, its triangles taken off again between meshes.)
     const copy = deepCopy(s);
     const coarse = meshFaces(copy, 0.04, 0.12);
     meshOff(copy);
@@ -1032,6 +1054,7 @@ export async function regenerate(features: Feature[], saved = false, refuse: str
         throw new KernelFault(features[k]?.id ?? baseId(id));
       }
       errors.push({ featureId: baseId(id), message: `Could not display body: ${errorText(err)}` });
+      letGo(err);
     }
   }
   const sketchPlanes: Record<string, PlaneDef> = {};
@@ -1062,6 +1085,11 @@ export function debugBodies(): Map<string, Shape3D> {
 
 async function run(features: Feature[], saved = false) {
   stepsNow = new Set(features.map((f) => f.id));
+  {
+    const oc = getOC();
+    firstBuild = !usedEngines.has(oc) && !cache.length && !savedCache.length && !alsoCache.length && !partCache.length && !pastCaches.length;
+    usedEngines.add(oc);
+  }
   useSafeBooleans();
   useReleases();
   // Steps after the History's breakpoint: off, like suppressed ones.
@@ -1264,7 +1292,9 @@ async function run(features: Feature[], saved = false) {
             console.error(err);
             throw new KernelFault(f.id);
           }
-          entry.error = errorText(err);
+          // (The kernel's own error: what it says chooses the words, where they tell more; then it is let go.)
+          entry.error = kernelRefusal(f.type, err) ?? errorText(err);
+          letGo(err);
           const sketches = f.type === "sketch" ? new Noted("sketches", ctx.sketches) : ctx.sketches;
           if (f.type === "sketch") Map.prototype.set.call(sketches, f.id, { ...f, boundary: [] });
           entry.ctx = { ...ctx, sketches };
@@ -1290,11 +1320,17 @@ async function run(features: Feature[], saved = false) {
   }
   // (The project's own versions only - not a tool's previews; another project's let go, their bodies with them.)
   // (And not the same version again - asked for twice at the start, after Play: it would take another's place.)
-  if (saved && savedCache.length && savedCache !== next && !(savedCache.length === next.length && savedCache[savedCache.length - 1].key === next[next.length - 1]?.key)) {
+  const sameVersion = (p: CacheEntry[]) => p.length === next.length && p[p.length - 1]?.key === next[next.length - 1]?.key;
+  if (saved && savedCache.length && savedCache !== next && !sameVersion(savedCache)) {
     const same = savedCache.some((e) => !!e.id && stepsNow.has(e.id));
-    // (Fewer when the engine's memory is already high - a phone's, on a big project: one version back still undone at once.)
-    const mb = (((getOC() as unknown as { wasmMemory?: { buffer: ArrayBuffer } }).wasmMemory?.buffer.byteLength ?? 0) / 2 ** 20);
-    pastCaches = same ? [savedCache, ...pastCaches.filter((p) => p !== savedCache)].slice(0, mb > 900 ? 1 : PAST_VERSIONS) : [];
+    // As many as there is room for, the last used first. (Not the version undone or redone to: it is the project now
+    // - kept twice over, it took the place of one still to come, and Undo pressed again and again went back two
+    // versions at once at most.)
+    const t = performance.now();
+    const keep = same ? keepVersions([savedCache, ...pastCaches.filter((p) => p !== savedCache && !sameVersion(p))], next, (s) => meshCache.get(s)) : { kept: [], costs: [] };
+    pastCaches = keep.kept;
+    pastCosts = keep.costs;
+    pastMs = performance.now() - t;
   }
   cache = next;
   if (saved) savedCache = next;
@@ -1854,6 +1890,8 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         }
         // (Plain rounds and bevels only: the others are built on whole edges, each in its own way.)
         const plainAsked = (f.type === "fillet" && !f.g2 && !f.chord && !(f.radius2 !== undefined && f.radius2 > 0 && Math.abs(f.radius2 - f.radius) > 1e-9)) || (f.type === "chamfer" && !(f.distance2 !== undefined && f.distance2 > 0));
+        // (Set where the round below is the kernel's own that no check passed, kept for want of any other.)
+        let lastResort = false;
         // The round (or bevel) of these edges on this body, by every way there is - or the reason it can't be.
         const attempt = (body: Shape3D, edges: Edge[]): Shape3D => {
         let result: Shape3D | null = null;
@@ -1861,12 +1899,16 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // its two faces (Flip: the other one), the second along the other.
         const d2 = f.type === "chamfer" && f.distance2 !== undefined && f.distance2 > 0 ? f.distance2 : null;
         const sideOf = (e: Edge): Face => {
-          const two = body.faces.filter((fc) => fc.edges.some((x) => x.isSame(e)));
+          const two = facesBeside(body, e);
           if (!two.length) throw new Error("That edge has no face beside it to measure the chamfer along");
           return two[f.flip && two.length > 1 ? 1 : 0];
         };
-        const twoDistance = (r: number) =>
-          body.chamfer((e: Edge) => (edges.some((x) => x.isSame(e)) ? { distances: [r, (d2! * r) / f.radius] as [number, number], selectedFace: (finder) => finder.inList([sideOf(e)]) } : null));
+        const twoDistance = (r: number) => {
+          // (The body's faces listed before the kernel's bevel is asked for, never first inside it: what is listed there
+          // is let go as the bevel ends - see release.ts.)
+          besideTable(body);
+          return body.chamfer((e: Edge) => (edges.some((x) => x.isSame(e)) ? { distances: [r, (d2! * r) / f.radius] as [number, number], selectedFace: (finder) => finder.inList([sideOf(e)]) } : null));
+        };
         // Variable fillet: the radius runs evenly from one end of each edge to the other.
         const r2 = f.type === "fillet" && f.radius2 !== undefined && f.radius2 > 0 && Math.abs(f.radius2 - f.radius) > 1e-9 ? f.radius2 : null;
         const variable = (r: number) =>
@@ -1889,6 +1931,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         const allIn = turns.length > 0 && turns.every((k) => k === -1);
         const lumps = subShapes(body, "SOLID").length;
         const rightWay = (s: Shape3D, on: Shape3D = body): boolean => {
+          // (Outside corners and inside ones picked together, or one next to flat: no side to hold it to, and nothing
+          // to measure. The round faces' volume is most of what a preview frame of a guitar's back edge took.)
+          if (!allOut && !allIn) return true;
           const [v0, v1] = [Math.abs(volumeOf(on)), Math.abs(volumeOf(s))];
           return !(allOut && v1 > v0 * (1 + 1e-7)) && !(allIn && v1 < v0 * (1 - 1e-7));
         };
@@ -1914,7 +1959,12 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
               last = new Error("not sound");
               break;
             } catch (err) {
+              // (The engine breaking down: not tried again on it, a hair smaller. Nor where the kernel found no edge
+              // there to round at all: no size makes those.)
+              if (isFault(err)) throw err;
+              letGo(err);
               last = err;
+              if (noEdgesToRound(err)) break;
             }
           }
           if (f.type === "fillet") return flatSplinesPlain(blendFillet(b, list, f.radius, false));
@@ -1931,7 +1981,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         /** What a bevel of these edges takes, about: a wedge along each, half the distance squared by the sine of its corner. */
         const wedgeTaken = () =>
           edges.reduce((sum, e) => {
-            const two = body.faces.filter((fc) => fc.edges.some((x) => x.isSame(e)));
+            const two = facesBeside(body, e);
             if (two.length !== 2) return sum;
             const [n1, n2] = two.map((fc) => norm(fc.normalAt(e.pointAt(0.5)).toTuple() as Vec3));
             return sum + 0.5 * f.radius * f.radius * len(cross(n1, n2)) * e.length;
@@ -1954,19 +2004,30 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           result = (runs && oneAfterAnother(body, runs, (b, list) => (f.type === "fillet" ? b.fillet(f.radius, (finder) => finder.inList(list)) : b.chamfer(f.radius, (finder) => finder.inList(list))) as Shape3D)) ?? edge(f.radius);
         } catch (err) {
           if (err instanceof Error && !/WebAssembly|kernel/i.test(err.message)) throw err;
+          letGo(err);
           // Exactly the size that uses up a face (4 mm on both edges of an
           // 8 mm block: a full round): the two roundings meet with nothing
           // between, and that exact case fails where 3.999 works. A hair
           // less gives the same shape, to a millionth of a millimetre.
           // (A little more than a hair where a face beside it is not exact: a shelled bowl's inner rim is a curve
           // fitted to a circle, its wall a 1 mm that is not 1 everywhere, and both rim edges rounded 0.5 - a full
-          // round rim - failed at 0.49995 too and worked at 0.499. Three thousandths less at most: 0.0015 mm of that rim.)
-          for (const k of [1 - 1e-6, 1 - 1e-5, 1 - 1e-4, 1 - 1e-3, 1 - 3e-3]) {
+          // round rim - failed at 0.49995 too and worked at 0.499. Three thousandths less at most: 0.0015 mm of that rim.
+          // Only where the round comes to within a hundredth of a face's whole width, as there: anywhere else it
+          // made nothing, and on a loft one such try took 13 seconds.)
+          // (None of it where the kernel found no edge there to round at all - the faces beside it meet smoothly: no
+          // size makes those.)
+          // (Each of the smaller sizes makes rounds that none of the others makes, so all of them are asked, in that
+          // order, the likeliest first.)
+          for (const k of noEdgesToRound(err) ? [] : [1 - 1e-6, 1 - 1e-5, 1 - 1e-4, 1 - 1e-3, 1 - 3e-3]) {
+            if (k === 1 - 3e-3 && plainKind && !takesWholeFace(body, edges, f.radius, f.type === "chamfer", 1e-2)) break;
             try {
               result = edge(f.radius * k);
               break;
-            } catch {
-              // a bit less again
+            } catch (err) {
+              // a bit less again (not on an engine that broke down)
+              if (isFault(err)) throw err;
+              letGo(err);
+              if (noEdgesToRound(err)) break;
             }
           }
         }
@@ -2162,7 +2223,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // (No other way made it either: the kernel's own, where it at least took material from the right side - a
         // helical wheel's 180 tooth edges bevelled come out "not valid" to the kernel's own check, and sound. The
         // checks every edit ends with still stand in its way.)
-        if (!result && asGiven && rightWay(asGiven)) result = asGiven;
+        if (!result && asGiven && rightWay(asGiven)) {
+          result = asGiven;
+          lastResort = true;
+        }
         if (result && f.type === "fillet" && !f.g2 && (f.setback ?? 0) > 0) result = setbackCorners(result, edges, f.setback!, f.radius * Math.max(1, r2 ? r2 / f.radius : 1));
         if (!result) {
           const what = f.type === "fillet" ? "radius" : "distance";
@@ -2202,8 +2266,53 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           } catch (err) {
             if (isFault(err)) throw err;
           }
-        if (!result) result = attempt(body, edges);
-        let made = flatSplinesPlain(result);
+        if (!result) {
+          const notesBefore = editNotes.length;
+          let why: unknown = null;
+          lastResort = false;
+          try {
+            result = attempt(body, edges);
+          } catch (err) {
+            if (isFault(err)) throw err;
+            why = err;
+          }
+          // Refused, or only the kernel's own broken one to give: the edges that run on smoothly from the picked ones
+          // taken with them (see smoothRun) - a loft's top rim, one of its arcs picked: refused at every size, the
+          // whole rim made at once by the kernel. Only the kernel's own, asked once (a hair less where that would
+          // take a face's whole width, as takesWholeFace), and only where it comes out clean (as kernelClean) and
+          // takes material from the side the picked edges do. Where nothing runs on smoothly from the picked edges
+          // a refusal costs only a look at the edges that meet them. (A second try a hair less, as the kernel's
+          // round above, made nothing more this way, and cost a kernel's try each time.)
+          // (Not where the picked edges have no corner at all: what runs on from those is other edges altogether.)
+          // (Nor with a setback: the round carried on is made without one, and the setback's own refusal - its
+          // corners not all picked, or too small - is what has to be said.)
+          // (Looked for too where the picked edges were refused as a thin wall's two rims: a run of more than 64
+          // edges is past what that check looks at, and the kernel may make it - a star loft's top rim of 69 arcs,
+          // six of them picked and rounded 1.)
+          const setback = f.type === "fillet" && (f.setback ?? 0) > 0;
+          const run = plainAsked && !setback && (why || lastResort) ? smoothRun(body, edges, (e) => !smoothEdge(body, e)) : null;
+          const bevel = f.type === "chamfer";
+          if (run && !edges.every((e) => smoothEdge(body, e)) && !roundsCollide(body, run, f.radius, bevel))
+            try {
+              const r = takesWholeFace(body, run, f.radius, bevel) ? f.radius * (1 - 1e-6) : f.radius;
+              const turns = edges.map((e) => edgeTurn(body, e));
+              const v0 = Math.abs(volumeOf(body));
+              const all = (bevel ? body.chamfer(r, (finder) => finder.inList(run)) : body.fillet(r, (finder) => finder.inList(run))) as Shape3D;
+              const v1 = Math.abs(volumeOf(all));
+              const side = turns.every((t) => t === 1) ? v1 < v0 : turns.every((t) => t === -1) ? v1 > v0 : true;
+              if (side && isHealthy(healthOf(all)) && subShapes(all, "SOLID").length === subShapes(body, "SOLID").length && looseness(all) <= Math.max(sizeOf(body) * 1e-4, looseness(body) * 1.05)) {
+                const n = run.length - edges.length;
+                editNotes.length = notesBefore;
+                editNotes.push(`The ${bevel ? "bevel" : "round"} was carried on along ${n} more edge${n > 1 ? "s" : ""} that ${n > 1 ? "run" : "runs"} on smoothly from ${edges.length > 1 ? "those" : "the one"} picked: it could not stop where they meet.`);
+                result = all;
+                why = null;
+              }
+            } catch (err) {
+              if (isFault(err)) throw err;
+            }
+          if (why) throw why;
+        }
+        let made = flatSplinesPlain(result!);
         if (seamless)
           try {
             const one = unify(made);
@@ -2322,7 +2431,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
     case "boolean": {
       let target = need(bodies, f.target);
       const toolIds = bodyList(f.tools, bodies, "tools", f.whole);
-      const solidsIn = (x: Shape3D) => [...iterTopo(x.wrapped, "solid")].length;
+      const solidsIn = (x: Shape3D) => distinctCount(x.wrapped, "SOLID");
       // Subtract: every tool at once (see cutAway), each kept the clearance
       // away if one is set, cut from the body, the tools or all of them.
       if (f.op === "subtract" && toolIds.length) {
@@ -2338,8 +2447,11 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           let g = grown.get(s)?.get(by);
           if (!g) {
             // (A threaded body: the same thread cut on the body grown. The kernel can't grow a thread's own faces.)
-            g = grownThreaded(s, by, toolIds[tools.indexOf(s)] ?? (s === target ? f.target : "")) ?? grownBy(s, by) ?? undefined;
-            if (!g) throw new Error(`Couldn't keep ${+by.toFixed(4)} mm clear round one of the bodies - try a smaller clearance`);
+            // (One it can't grow: said at once - see grownThreaded.)
+            const t = grownThreaded(s, by, toolIds[tools.indexOf(s)] ?? (s === target ? f.target : ""), ctx.made);
+            if (typeof t === "string") throw new Error(t);
+            g = t ?? grownBy(s, by) ?? undefined;
+            if (!g) throw new Error(NOT_CLEAR.replace("@", String(+by.toFixed(4))));
             grown.set(s, (grown.get(s) ?? new Map()).set(by, g));
           }
           return g.map((x) => x.clone());
@@ -2390,7 +2502,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       let open: number | undefined;
       for (const t of toolIds) {
         const tool = need(bodies, t);
-        const solids = (x: Shape3D) => [...iterTopo(x.wrapped, "solid")].length;
+        const solids = (x: Shape3D) => distinctCount(x.wrapped, "SOLID");
         // An open freeform (a surface with a hole) isn't a solid: nothing to join into.
         if (!solids(target) || !solids(tool))
           throw new Error("One of these is an open surface (e.g. a freeform with a hole), not a solid. Close it first: tap an edge of the hole → Fill hole, or give it a Thickness - then Union.");
@@ -2796,8 +2908,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         const ts: number[] = [];
         for (const e of face.edges) for (const k of [0, 0.25, 0.5, 0.75, 1]) ts.push(dot(sub(e.pointAt(k).toTuple() as Vec3, cy.c), a));
         const used: { phase?: number } = {};
+        // (`whole`: the face goes all the way round, all along - see beforeThreads.)
+        const whole = trueArea(face) > 2 * Math.PI * cy.r * (Math.max(...ts) - Math.min(...ts)) * (1 - 1e-4);
         const made = threadFace(body, face, f.pitch, !!f.left, undefined, used, threadStarts(f.starts));
-        threadsCut.set(f.id, { body: f.face.body, c: cy.c, a, r: cy.r, inside: cy.s < 0, pitch: f.pitch, left: !!f.left, t0: Math.min(...ts), t1: Math.max(...ts), phase: used.phase, starts: threadStarts(f.starts) });
+        threadsCut.set(f.id, { body: f.face.body, c: cy.c, a, r: cy.r, inside: cy.s < 0, pitch: f.pitch, left: !!f.left, t0: Math.min(...ts), t1: Math.max(...ts), phase: used.phase, starts: threadStarts(f.starts), step: f.id, whole });
         bodies.set(f.face.body, made);
         return;
       }
@@ -3218,7 +3332,11 @@ function shapeThrough(s: Shape3D, m: Affine): Shape3D {
   t.SetValues(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11]);
   const mk = new oc.BRepBuilderAPI_Transform(s.wrapped, t, true, false);
   try {
-    return cast(mk.Shape()) as Shape3D;
+    // (Mended where the copier left a round's point-like edge with no curve: see mendFlatFaces. A body with no
+    // point-like edge at all has none in its copy: see plainCopies.)
+    const made = mk.Shape();
+    if (hasPointEdgeIn(s)) mendFlatFaces(made);
+    return castOwn(made) as Shape3D;
   } finally {
     mk.delete();
     t.delete();
@@ -3251,9 +3369,11 @@ function followLinks(step: string, before: Ctx, out: Ctx): void {
       // (Gone, or changed by this very step itself - a join of two of the group: left as the step left it.)
       if (!was || was !== rawGet(before.bodies, other)) continue;
       const rel = affineThen(back, ol.m);
+      const mended = shapesMended();
       const s = shapeThrough(now, rel);
       const det = affineDet(rel);
-      movedFrom.set(s, { from: new WeakRef(now), m: rel, flip: det < 0 });
+      // (Mended as it was copied - see mendFlatFaces: not its body's edges in its body's order, and meshed for itself.)
+      if (shapesMended() === mended) movedFrom.set(s, { from: new WeakRef(now), m: rel, flip: det < 0 });
       movedTags(now, s, step, rel);
       const v = volumes.get(now);
       if (v !== undefined) volumes.set(s, v * Math.abs(det));
@@ -3417,7 +3537,7 @@ function scaleFace(body: Shape3D, face: Face, u0: Vec3, [su, sv]: [number, numbe
   };
   const targets = face.edges.map((edge) => {
     if (edge.geomType !== "LINE") throw new Error("Scale Face needs straight edges (round edges can't taper yet)");
-    const g = body.faces.find((x) => !x.isSame(face) && x.edges.some((e) => e.isSame(edge)));
+    const g = facesBeside(body, edge).find((x) => !x.isSame(face));
     if (!g) throw new Error("A neighbouring face is missing");
     if (g.geomType !== "PLANE") throw new Error("Scale Face works when the faces around it are flat");
     const a = edge.startPoint.toTuple() as Vec3;
@@ -4159,6 +4279,33 @@ function threadEndChamfer(body: Shape3D, c: Vec3, a: Vec3, side: Vec3, r: number
   }
 }
 
+/**
+ * A groove's pieces, each ending on the flat face the next starts on, as one solid: those faces left out and the
+ * rest joined along their edges. Null when that doesn't give one closed solid holding what they hold together.
+ */
+function grooveJoined(pieces: Shape3D[], a: Vec3, volume: number): Shape3D | null {
+  try {
+    const faces: Face[] = [];
+    pieces.forEach((p, i) => {
+      const all = p.faces;
+      const along = (f: Face) => dot(f.center.toTuple() as Vec3, a);
+      const flat = all.filter((f) => f.geomType === "PLANE").sort((x, y) => along(x) - along(y));
+      if (flat.length !== 2) throw new Error("not a plain piece");
+      for (const f of all) {
+        if (i > 0 && f === flat[0]) continue;
+        if (i < pieces.length - 1 && f === flat[1]) continue;
+        faces.push(f);
+      }
+    });
+    const solid = makeSolid(faces) as unknown as Shape3D;
+    if (subShapes(solid, "SOLID").length !== 1) return null;
+    return Math.abs(measureVolume(solid) - volume) < volume * 0.005 ? solid : null;
+  } catch (err) {
+    if (isFault(err)) throw err;
+    return null;
+  }
+}
+
 /** threadFace's groove, stopped just short of both ends; null when it can't be made right. */
 function threadCut(
   body: Shape3D,
@@ -4229,7 +4376,7 @@ function threadCut(
     try {
      const grooves: Shape3D[] = [];
      for (let s = 0; s < starts; s++) {
-      const pieces: Shape3D[] = [];
+      const lengths: Shape3D[] = [];
       for (let k = 0; k * per < turns; k++) {
         const n = Math.min(per, turns - k * per);
         // (The next start's groove: the same, one pitch along.)
@@ -4239,8 +4386,19 @@ function threadCut(
         const ur = norm(sub(r0, scale(a, dot(r0, a))));
         const at = (rr: number, t: number): Vec3 => add(add(base, scale(a, t)), scale(ur, rr));
         const profile = makePolygon([at(mouth, -hm), at(tip, 0), at(mouth, hm)]).outerWire();
-        pieces.push(pipeAlong(profile, helix, a).intersect(slab));
+        lengths.push(pipeAlong(profile, helix, a));
       }
+      // The pieces joined by their faces into one groove: each ends on the very face the next starts on, so those
+      // two faces go and the rest close up. (Fused, the kernel worked out where each piece met the next: near half
+      // of a long thread's whole time.)
+      // (What they hold together: the V's area, turned round the axis at its centre's distance.)
+      const held = Math.abs(mouth - tip) * hm * ((2 * mouth + tip) / 3) * 2 * Math.PI * turns;
+      const joined = lengths.length > 1 ? grooveJoined(lengths, a, held) : null;
+      if (joined) {
+        grooves.push(joined.intersect(slab));
+        continue;
+      }
+      const pieces = lengths.map((w) => w.intersect(slab));
       // Fused into one groove where it can be: cut as pieces, a little flat
       // triangle stayed where each piece met the next (a stray face on the
       // thread, all of them in a line down one side).
@@ -4304,9 +4462,10 @@ function wallsStand(body: Shape3D, shell: Shape3D, kept: Face[], t: number): boo
       }
     }
     if (!at.length) return true;
-    const inBody = insideAlong(body, at, past, true);
+    const seen = keptCrossings();
+    const inBody = insideAlong(body, at, past, true, t, seen);
     const keep = at.map((_, k) => k).filter((k) => inBody[k]);
-    const inShell = insideAlong(shell, keep.map((k) => at[k]), keep.map((k) => past[k]));
+    const inShell = insideAlong(shell, keep.map((k) => at[k]), keep.map((k) => past[k]), false, t, seen);
     return inShell.every(Boolean);
   } catch {
     // Can't tell: the usual checks speak for it.
@@ -4322,10 +4481,10 @@ function wallsStand(body: Shape3D, shell: Shape3D, kept: Face[], t: number): boo
  * looks at the faces near each one - where measuring each point's distance to
  * the whole solid (insideOf) took 50 s for a guitar's shelled body. A segment
  * the section can't tell about (it runs along a face, or a crossing lands on
- * one of its ends) is asked the slow way.
+ * one of its ends) is asked the slow way. `fine`: the wall thickness the points
+ * are about; `kept`: crossings found with faces before (see crossingsOf).
  */
-function insideAlong(s: Shape3D, from: Vec3[], to: Vec3[], sound = false): boolean[] {
-  const oc = getOC();
+function insideAlong(s: Shape3D, from: Vec3[], to: Vec3[], sound = false, fine = 0, kept?: KeptCrossings): boolean[] {
   const out: (boolean | undefined)[] = from.map(() => undefined);
   const size = sizeOf(s);
   const tol = Math.max(1e-6, size * 1e-6);
@@ -4357,81 +4516,303 @@ function insideAlong(s: Shape3D, from: Vec3[], to: Vec3[], sound = false): boole
   const ends = sound ? to : [...to, ...back];
   const segs = (sound ? from : [...from, ...from]).map((a, i) => ({ a, b: ends[i], d: sub(ends[i], a), l: Math.hypot(...sub(ends[i], a)) }));
   const usable = segs.map((g) => g.l > 10 * tol);
-  const lines = segs.filter((_, i) => usable[i]).map((g) => makeLine(g.a, g.b));
-  if (lines.length) {
-    const sec = new oc.BRepAlgoAPI_Section();
-    const progress = new oc.Message_ProgressRange();
-    const args = new oc.NCollection_List_TopoDS_Shape();
-    const tools = new oc.NCollection_List_TopoDS_Shape();
-    const comp = makeCompound(lines) as unknown as Shape3D;
+  // (With the wall thickness, a solid with a freeform face is cut into fine triangles: see crossingsOf. Not a loose
+  // one - a corner of it allowed further off than its triangles are from its faces: it is cut whole, as before. The
+  // kernel takes a segment that near an edge or a corner to touch it, and which crossings near there it then takes
+  // as one depends on which faces it is cut with: a mouse hollowed in one step, its corners 1.7 mm loose, gave other
+  // answers face by face, and a missing wall was taken to be there.)
+  const faces = fine > 0 ? s.faces : [];
+  const kinds = faces.map((g) => g.geomType);
+  const plain = kinds.map((k) => PLAIN_FACES.has(k));
+  const deflection = finenessFor(size, fine);
+  const loose = plain.some((p) => !p) ? looseness(s) : Infinity;
+  const mesh: Meshed | null = loose <= deflection ? { faces, plain, deflection, of: cutAs(s, kinds), loose } : null;
+  // Each segment's crossings (where along it: 0 at the point, 1 outside), and whether counting them can't tell.
+  const count = (gs: { a: Vec3; b: Vec3; d: Vec3; l: number }[], use: boolean[]): { hits: number[][]; bad: boolean[] } | null => {
+    const found = crossingsOf(s, gs, use, mesh, tol, kept);
+    if (!found) return null;
+    const hits: number[][] = gs.map(() => []);
+    const bad = gs.map(() => false);
+    const onto = (p: Vec3): number[] => {
+      const at: number[] = [];
+      gs.forEach((g, i) => {
+        if (!use[i]) return;
+        const u = dot(sub(p, g.a), g.d) / (g.l * g.l);
+        if (u < -1e-9 || u > 1 + 1e-9) return;
+        const off = sub(p, add(g.a, scale(g.d, u)));
+        if (Math.hypot(...off) < tol * 10) at.push(i, u);
+      });
+      return at;
+    };
+    // (A segment lying along a face comes back as an edge: that one can't be told by counting.)
+    for (const m of found.mids) {
+      const at = onto(m);
+      for (let k = 0; k < at.length; k += 2) bad[at[k]] = true;
+    }
+    for (const p of found.pts) {
+      const at = onto(p);
+      for (let k = 0; k < at.length; k += 2) {
+        const [i, u] = [at[k], at[k + 1]];
+        // On an end: the point itself on the boundary, or the outside point not outside.
+        if (u * gs[i].l < tol * 10 || (1 - u) * gs[i].l < tol * 10) bad[i] = true;
+        // (The same crossing twice: two faces meeting there.)
+        else if (!hits[i].some((w) => Math.abs(w - u) * gs[i].l < tol * 10)) hits[i].push(u);
+      }
+    }
+    return { hits, bad };
+  };
+  let first: { hits: number[][]; bad: boolean[] } | null = null;
+  if (usable.some((u) => u))
     try {
-      args.Append(comp.wrapped);
-      tools.Append(s.wrapped);
-      sec.SetArguments(args);
-      sec.SetTools(tools);
-      sec.SetNonDestructive(true);
-      sec.Build(progress);
-      if (sec.IsDone()) {
-        const made = cast(sec.Shape());
-        // Where each segment crosses: its parameter along it (0 at the point, 1 outside).
-        const hits: number[][] = segs.map(() => []);
-        const bad = segs.map(() => false);
-        const onto = (p: Vec3): number[] => {
-          const at: number[] = [];
-          segs.forEach((g, i) => {
-            if (!usable[i]) return;
-            const u = dot(sub(p, g.a), g.d) / (g.l * g.l);
-            if (u < -1e-9 || u > 1 + 1e-9) return;
-            const off = sub(p, add(g.a, scale(g.d, u)));
-            if (Math.hypot(...off) < tol * 10) at.push(i, u);
+      first = count(segs, usable);
+    } catch {
+      // (Asked the slow way below.)
+    }
+  if (first)
+    for (let i = 0; i < n; i++) {
+      const j = sound ? i : i + n;
+      if (usable[i] && usable[j] && !first.bad[i] && !first.bad[j] && first.hits[i].length % 2 === first.hits[j].length % 2) out[i] = first.hits[i].length % 2 === 1;
+    }
+  // A short way that ends on a face - its point outside no more than a hair from the face: the triangles points are
+  // spread from sag inside a curved face, and a fiftieth of a wall past one can land on the face itself (a dozen of
+  // a guitar's two hundred) - is tried again a little longer, beside the way out to the box (see back): where both
+  // tell, and agree, that is the point's answer, as a sound solid's must be. (Asked the slow way, they took a
+  // twentieth of a second each, three seconds in a guitar's shell.) Only points well clear of every face, though:
+  // the slow way takes a point near one (a thousandth, or its tolerance) to be on it, not inside.
+  if (first && mesh && meshMade(mesh.of, mesh.deflection))
+    try {
+      const again = from
+        .map((_, i) => i)
+        .filter((i) => out[i] === undefined && usable[i] && first!.bad[i] && (sound || (usable[i + n] && !first!.bad[i + n])));
+      const clear = again.length ? clearOf(mesh.of, mesh.deflection, again.map((i) => from[i]), mesh.deflection * 4 + tol * 10 + Math.max(0.01, 2 * mesh.loose)) : null;
+      const which = clear ? again.filter((_, k) => clear[k]) : [];
+      if (which.length) {
+        const seg = (a: Vec3, b: Vec3) => ({ a, b, d: sub(b, a), l: Math.hypot(...sub(b, a)) });
+        const longer = (i: number) => seg(from[i], add(to[i], scale(segs[i].d, (tol * 40) / segs[i].l)));
+        const more = which.flatMap((i) => (sound ? [longer(i), seg(from[i], back[i])] : [longer(i)]));
+        const r = count(more, more.map(() => true));
+        if (r)
+          which.forEach((i, k) => {
+            const [a, b] = sound ? [2 * k, 2 * k + 1] : [k, -1];
+            const out1 = r.hits[a].length % 2;
+            const out2 = sound ? r.hits[b].length % 2 : first!.hits[i + n].length % 2;
+            if (!r.bad[a] && (!sound || !r.bad[b]) && out1 === out2) out[i] = out1 === 1;
           });
-          return at;
-        };
-        // (A segment lying along a face comes back as an edge: that one can't be told by counting.)
-        for (const e of "edges" in made ? made.edges : []) {
-          const at = onto(e.pointAt(0.5).toTuple() as Vec3);
-          for (let k = 0; k < at.length; k += 2) bad[at[k]] = true;
-        }
-        const ex = new oc.TopExp_Explorer(made.wrapped, oc.TopAbs_ShapeEnum.TopAbs_VERTEX, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
-        const pts: Vec3[] = [];
-        for (; ex.More(); ex.Next()) {
-          const item = ex.Current();
-          const q = oc.BRep_Tool.Pnt(oc.TopoDS.Vertex(item));
-          pts.push([q.X(), q.Y(), q.Z()]);
-          q.delete();
-          item.delete();
-        }
-        ex.delete();
-        for (const p of pts) {
-          const at = onto(p);
-          for (let k = 0; k < at.length; k += 2) {
-            const [i, u] = [at[k], at[k + 1]];
-            // On an end: the point itself on the boundary, or the outside point not outside.
-            if (u * segs[i].l < tol * 10 || (1 - u) * segs[i].l < tol * 10) bad[i] = true;
-            // (The same crossing twice: two faces meeting there.)
-            else if (!hits[i].some((w) => Math.abs(w - u) * segs[i].l < tol * 10)) hits[i].push(u);
-          }
-        }
-        for (let i = 0; i < n; i++) {
-          const j = sound ? i : i + n;
-          if (usable[i] && usable[j] && !bad[i] && !bad[j] && hits[i].length % 2 === hits[j].length % 2) out[i] = hits[i].length % 2 === 1;
-        }
       }
     } catch {
       // (Asked the slow way below.)
-    } finally {
-      sec.delete();
-      progress.delete();
-      args.delete();
-      tools.delete();
     }
-  }
   const left = from.map((_, i) => i).filter((i) => out[i] === undefined);
   if (left.length) {
     const slow = insideOf(s, left.map((i) => from[i]));
     left.forEach((i, k) => (out[i] = slow[k]));
   }
   return out as boolean[];
+}
+
+/** How fine a solid of this size is cut into triangles for checks about walls this thick (see Meshed). */
+const finenessFor = (size: number, wall: number) => 2 ** Math.floor(Math.log2(Math.max(wall / 20, size * 1e-4)));
+
+/**
+ * The shape a solid's triangles are cut from: a step's working copy is cut as the body it was copied from (the
+ * same faces, in the same order: checked by their kinds), so the next frame of a drag, working on a new copy,
+ * finds them cut. `kinds`: its faces' kinds, in order.
+ */
+const faceKinds = new WeakMap<Shape3D, string>();
+function cutAs(s: Shape3D, kinds: string[]): Shape3D {
+  const from = copiedFrom.get(s);
+  if (!from) return s;
+  let theirs = faceKinds.get(from);
+  if (theirs === undefined) faceKinds.set(from, (theirs = from.faces.map((g) => g.geomType).join()));
+  return theirs === kinds.join() ? from : s;
+}
+
+/** Kinds of face the kernel crosses a segment with quickly (worked out, not searched for). */
+const PLAIN_FACES = new Set(["PLANE", "CYLINDRE", "CONE", "SPHERE", "TORUS"]);
+
+/**
+ * A solid's faces, which of them are plain, how fine its triangles are (within a twentieth of a wall of their
+ * faces - a power of two, so the next frame of a drag finds the same ones made - or a ten-thousandth of its size),
+ * and the shape they are cut from (the solid, or the body a step's copy of it was made from). `loose`: how far off
+ * the solid's loosest corner may be (see looseness) - no further than its triangles are from its faces (a looser
+ * solid is cut whole: see insideAlong).
+ */
+type Meshed = { faces: Face[]; plain: boolean[]; deflection: number; of: Shape3D; loose: number };
+
+/**
+ * Where the segments cross the solid: the points of a section of them with it, and the middles of the pieces of
+ * them lying along a face of it. Null: the kernel couldn't make the section.
+ *
+ * With `mesh` (the solid has a freeform face, and the wall thickness the segments are about is known), each
+ * segment is cut only with the faces it comes near (see facesNear): freeform ones one at a time, plain ones together.
+ * The kernel tries every segment against every face whose box its box overlaps, and the boxes of a freeform body's
+ * big faces (a guitar's sides, and their walls inside) are round the whole body - a shelled guitar's checks spent
+ * 7 s on faces the segments came nowhere near, 1.4 s cut like this. Each crossing is still the kernel's own (a
+ * crossing where two faces meet comes once from each, taken as one, as the whole solid's section gave it twice
+ * too). If a piece of it can't be made, the whole solid at once. With `kept`, what a freeform face's section gave for
+ * each segment is kept, and a segment cut with that very face again (a shell keeps the body's own faces outside, and
+ * its walls are checked along the same short ways as the body's) takes it from there.
+ *
+ * (Cutting a solid into fine triangles takes a tenth to half a second - a jet's cowl, a fan's hub - where its own
+ * section of a few segments can take a hundredth: a solid not cut yet is asked about the first few of them in one
+ * section, timed, and where the rest would take less than the cutting that way, they are asked so too.)
+ */
+function crossingsOf(s: Shape3D, segs: { a: Vec3; b: Vec3 }[], usable: boolean[], mesh: Meshed | null, tol: number, kept?: KeptCrossings): { pts: Vec3[]; mids: Vec3[] } | null {
+  const idx = segs.map((_, i) => i).filter((i) => usable[i]);
+  const whole = (list: number[]) => sectionOf(s.wrapped, list.map((i) => segs[i]));
+  const all = () => whole(idx);
+  if (!mesh) return all();
+  const { faces, plain, deflection, of } = mesh;
+  const pts: Vec3[] = [];
+  const mids: Vec3[] = [];
+  let rest = idx;
+  if (!meshMade(of, deflection)) {
+    if (idx.length <= SECTION_FIRST) return all();
+    const few = idx.slice(0, SECTION_FIRST);
+    rest = idx.slice(SECTION_FIRST);
+    const t0 = performance.now();
+    const r = whole(few);
+    if (!r) return all();
+    pts.push(...r.pts);
+    mids.push(...r.mids);
+    if (((performance.now() - t0) / few.length) * rest.length < WORTH_CUTTING_MS) {
+      const more = whole(rest);
+      return more ? { pts: [...pts, ...more.pts], mids: [...mids, ...more.mids] } : all();
+    }
+  }
+  // A face out of a segment's way when its triangles are all more than four times their distance from it, and twice
+  // the solid's looseness: the kernel has a segment touch a face's edge or corner anywhere within its tolerance.
+  const near = facesNear(of, faces.length, rest.map((i) => segs[i]), deflection, deflection * 4 + tol * 10 + 2 * mesh.loose);
+  if (!near) return all();
+  // The segments (their places in `rest`) by the face they are cut with; -1: the plain faces, together.
+  const groups = new Map<number, number[]>();
+  near.forEach((fs, k) => {
+    for (const key of new Set(fs.map((f) => (plain[f] ? -1 : f)))) {
+      const list = groups.get(key);
+      if (list) list.push(k);
+      else groups.set(key, [k]);
+    }
+  });
+  const oc = getOC();
+  for (const [key, which] of groups) {
+    let r: { pts: Vec3[]; mids: Vec3[] } | null = null;
+    if (key >= 0) {
+      const list = which.map((k) => segs[rest[k]]);
+      const by = kept ? keptFor(kept, faces[key]) : null;
+      const fresh = by ? list.filter((g) => !by.has(segKey(g))) : list;
+      try {
+        r = fresh.length ? sectionOf(faces[key].wrapped, fresh) : { pts: [], mids: [] };
+      } catch {
+        r = null;
+      }
+      if (r && by) {
+        const on = (p: Vec3, g: { a: Vec3; b: Vec3 }) => {
+          const d = sub(g.b, g.a);
+          const l2 = dot(d, d);
+          const u = dot(sub(p, g.a), d) / l2;
+          return u >= -1e-9 && u <= 1 + 1e-9 && Math.hypot(...sub(p, add(g.a, scale(d, u)))) < tol * 10;
+        };
+        const asked = new Set(fresh);
+        for (const g of fresh) by.set(segKey(g), { pts: r.pts.filter((p) => on(p, g)), mids: r.mids.filter((p) => on(p, g)) });
+        for (const g of list) {
+          if (asked.has(g)) continue;
+          const had = by.get(segKey(g))!;
+          pts.push(...had.pts);
+          mids.push(...had.mids);
+        }
+      }
+    } else {
+      const flat = new Set(which.flatMap((k) => near[k]).filter((f) => plain[f]));
+      const builder = new oc.TopoDS_Builder();
+      const comp = new oc.TopoDS_Compound();
+      try {
+        builder.MakeCompound(comp);
+        for (const f of flat) builder.Add(comp, faces[f].wrapped);
+        r = sectionOf(comp, which.map((k) => segs[rest[k]]));
+      } catch {
+        r = null;
+      } finally {
+        comp.delete();
+        builder.delete();
+      }
+    }
+    if (!r) return all();
+    pts.push(...r.pts);
+    mids.push(...r.mids);
+  }
+  return { pts, mids };
+}
+/** (How many segments a solid not cut into triangles is first asked about, and what the rest may take so: see crossingsOf.) */
+const SECTION_FIRST = 8;
+const WORTH_CUTTING_MS = 300;
+
+/** What freeform faces' sections gave, segment by segment (see crossingsOf): by the face's hash, each face's own. */
+type KeptCrossings = Map<number, { face: Face; by: Map<string, { pts: Vec3[]; mids: Vec3[] }> }[]>;
+const keptCrossings = (): KeptCrossings => new Map();
+/** What is kept for this face (the very same face, not a copy of it). */
+function keptFor(kept: KeptCrossings, face: Face): Map<string, { pts: Vec3[]; mids: Vec3[] }> {
+  const h = getOC().ReplicadShapeHasher.HashCode(face.wrapped, HASH_CODE_MAX);
+  let list = kept.get(h);
+  if (!list) kept.set(h, (list = []));
+  let mine = list.find((e) => e.face.wrapped.IsSame(face.wrapped));
+  if (!mine) list.push((mine = { face, by: new Map() }));
+  return mine.by;
+}
+const segKey = (g: { a: Vec3; b: Vec3 }) => `${g.a.join()};${g.b.join()}`;
+
+/** The points where segments cross a shape, and the middles of the pieces of them lying along it: one section of them all with it. Null: not made. */
+function sectionOf(tool: any, segs: { a: Vec3; b: Vec3 }[]): { pts: Vec3[]; mids: Vec3[] } | null {
+  const oc = getOC();
+  const sec = new oc.BRepAlgoAPI_Section();
+  const progress = new oc.Message_ProgressRange();
+  const args = new oc.NCollection_List_TopoDS_Shape();
+  const tools = new oc.NCollection_List_TopoDS_Shape();
+  // The segments as one group of edges, made here: each maker, point and handle deleted (replicad's makeLine
+  // and makeCompound keep theirs - hundreds of edges on every shell of a plate full of holes).
+  const builder = new oc.TopoDS_Builder();
+  const comp = new oc.TopoDS_Compound();
+  try {
+    builder.MakeCompound(comp);
+    for (const g of segs) {
+      const [p, q] = [new oc.gp_Pnt(g.a[0], g.a[1], g.a[2]), new oc.gp_Pnt(g.b[0], g.b[1], g.b[2])];
+      const mk = new oc.BRepBuilderAPI_MakeEdge(p, q);
+      const edge = mk.Edge();
+      builder.Add(comp, edge);
+      edge.delete();
+      mk.delete();
+      p.delete();
+      q.delete();
+    }
+    args.Append(comp);
+    tools.Append(tool);
+    sec.SetArguments(args);
+    sec.SetTools(tools);
+    sec.SetNonDestructive(true);
+    sec.Build(progress);
+    if (!sec.IsDone()) return null;
+    const made = castOwn(sec.Shape());
+    const mids = ("edges" in made ? made.edges : []).map((e) => e.pointAt(0.5).toTuple() as Vec3);
+    const ex = new oc.TopExp_Explorer(made.wrapped, oc.TopAbs_ShapeEnum.TopAbs_VERTEX, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
+    const pts: Vec3[] = [];
+    for (; ex.More(); ex.Next()) {
+      const item = ex.Current();
+      const v = oc.TopoDS.Vertex(item);
+      const q = oc.BRep_Tool.Pnt(v);
+      pts.push([q.X(), q.Y(), q.Z()]);
+      q.delete();
+      v.delete();
+      item.delete();
+    }
+    ex.delete();
+    return { pts, mids };
+  } finally {
+    sec.delete();
+    progress.delete();
+    args.delete();
+    tools.delete();
+    comp.delete();
+    builder.delete();
+  }
 }
 
 /**
@@ -4529,27 +4910,40 @@ function hollowInside(body: Shape3D, shell: Shape3D, kept: Face[], t: number): b
     const every = Math.ceil(kept.length / 40);
     const at: Vec3[] = [];
     const past: Vec3[] = [];
+    const spots = kept.flatMap((g, i) => (i % every ? [] : [pointOnFace(body, g)]));
+    const deep = spots.map(({ p, n }) => sub(p, scale(n, 3 * t)));
+    // (Told by the body's triangles, where the wall checks cut it into them, for a spot clearly nearer or further
+    // than that from them all: see farFrom. Clearly: by four times their distance from the faces, and twice the
+    // body's looseness - where its edges are loose, the faces' own edges can be that far from the triangles'.)
+    const size = sizeOf(body);
+    const fineness = finenessFor(size, t);
+    const of = cutAs(body, body.faces.map((g) => g.geomType));
+    const told = meshMade(of, fineness) ? farFrom(of, fineness, deep, 2.1 * t, fineness * 4 + Math.max(1e-6, size * 1e-6) * 10 + 2 * looseness(body)) : null;
     // (One measurer for each skin, asked about every spot: one made for each
-    // spot kept what it worked out about the whole skin, for good - release.ts.)
+    // spot worked out the whole skin again, every time.)
     const oc = getOC();
-    const far = skin.map((sk) => {
-      const d = new oc.BRepExtrema_DistShapeShape();
-      d.LoadS1(sk);
-      return d;
-    });
+    const far = told?.every((x) => x !== null)
+      ? []
+      : skin.map((sk) => {
+          const d = new oc.BRepExtrema_DistShapeShape();
+          d.LoadS1(sk);
+          return d;
+        });
     try {
-      for (const [i, g] of kept.entries()) {
-        if (i % every) continue;
-        const { p, n } = pointOnFace(body, g);
-        const q = sub(p, scale(n, 3 * t));
-        const point = makeVertex(q);
-        let near = Infinity;
-        for (const d of far) {
-          d.LoadS2(point.wrapped);
-          d.Perform();
-          near = Math.min(near, d.Value());
+      for (const [k, { p, n }] of spots.entries()) {
+        const q = deep[k];
+        let clear = told?.[k] ?? null;
+        if (clear === null) {
+          const point = makeVertex(q);
+          let near = Infinity;
+          for (const d of far) {
+            d.LoadS2(point.wrapped);
+            d.Perform();
+            near = Math.min(near, d.Value());
+          }
+          clear = !(near < 2.1 * t);
         }
-        if (near < 2.1 * t) continue;
+        if (!clear) continue;
         at.push(q);
         past.push(add(p, scale(n, t / 50)));
       }
@@ -4557,13 +4951,19 @@ function hollowInside(body: Shape3D, shell: Shape3D, kept: Face[], t: number): b
       for (const d of far) d.delete();
     }
     if (!at.length) return true;
-    const inBody = insideAlong(body, at, past, true);
+    const seen = keptCrossings();
+    const inBody = insideAlong(body, at, past, true, t, seen);
     const keep = at.map((_, k) => k).filter((k) => inBody[k]);
-    return !insideAlong(shell, keep.map((k) => at[k]), keep.map((k) => past[k])).some(Boolean);
+    return !insideAlong(shell, keep.map((k) => at[k]), keep.map((k) => past[k]), false, t, seen).some(Boolean);
   } catch {
     // Can't tell: the usual checks speak for it.
     return true;
   }
+}
+
+/** A shell's own checks, as the Shell step asks them of each way it tries (for tests): a wall behind every face kept, and hollow inside. */
+export function shellChecks(body: Shape3D, shell: Shape3D, kept: Face[], t: number): { walls: boolean; hollow: boolean } {
+  return { walls: wallsStand(body, shell, kept, t), hollow: hollowInside(body, shell, kept, t) };
 }
 
 /**
@@ -4616,10 +5016,290 @@ function grownBy(s: Shape3D, by: number): Shape3D[] | null {
   }
 }
 
-/** The threads cut in this project, by their step: on which body, the round face's axis, size and reach, the pitch. */
-const threadsCut = new Map<string, { body: string; c: Vec3; a: Vec3; r: number; inside: boolean; pitch: number; left: boolean; t0: number; t1: number; phase?: number; starts?: number }>();
+/**
+ * A thread as its step cut it: on which body, the round face's axis, size and reach, the pitch. `shift`: how much
+ * further along the axis its turns start than a thread cut along that axis would start them (one moved since).
+ */
+type ThreadCut = { body: string; c: Vec3; a: Vec3; r: number; inside: boolean; pitch: number; left: boolean; t0: number; t1: number; phase?: number; starts?: number; shift?: number; step?: string; whole?: boolean };
+/** The threads cut in this project, by their step. */
+const threadsCut = new Map<string, ThreadCut>();
+/**
+ * Scale steps that scaled a threaded body, with the threaded bodies they made. The thread's faces are theirs then
+ * (a face scaled is a new one), and no thread's record fits them: a thread scaled is not the one cut.
+ */
+const threadsScaled = new Map<string, Set<string>>();
 /** The steps of the project being built (a thread's record is only good while its step is there). */
 let stepsNow = new Set<string>();
+
+/** Surfaces a thread's own sloping sides never are (a thread step's round or flat faces: its end chamfers...). */
+const PLAIN_SURFACES = new Set(["PLANE", "CYLINDRE", "CONE", "SPHERE", "TORUS"]);
+
+/**
+ * The sloping sides of the threads on a body: the faces a thread step made, or a scale step made of them. A scale
+ * step's faces are those of every body it scaled: of one that was not threaded then (`bodyId`: this body's name),
+ * only those still a screw's - a thread's sides scaled evenly are. (All its faces taken, a plain rod scaled in one
+ * step with a threaded bolt was refused as a scaled thread: an ellipse drawn out, a loft, a fillet's blend.)
+ */
+function threadFlanks(s: Shape3D, bodyId = ""): { i: number; step: string }[] {
+  const steps = faceSteps(s);
+  const threadMade = (step: string) => stepsNow.has(step) && (threadsCut.has(step) || threadsScaled.has(step));
+  if (!steps?.some(threadMade)) return [];
+  const faces = s.faces;
+  return steps.flatMap((step, i) => {
+    if (!threadMade(step) || PLAIN_SURFACES.has(faces[i].geomType)) return [];
+    if (threadsCut.has(step) || threadsScaled.get(step)!.has(bodyId)) return [{ i, step }];
+    return (screwLead(faces[i]) ?? 0) > 0 ? [{ i, step }] : [];
+  });
+}
+
+/** Which way from its axis a thread's turns start: where the kernel's helix round that axis starts. */
+function helixStart(a: Vec3, left: boolean): Vec3 {
+  const h = makeHelix(1, 1, 1, [0, 0, 0], a, left);
+  try {
+    const p = h.startPoint.toTuple() as Vec3;
+    return norm(sub(p, scale(a, dot(p, a))));
+  } finally {
+    h.delete();
+  }
+}
+
+/**
+ * A thread's record moved, turned or mirrored with its body (`m`: a 3 x 4 matrix, row by row): its axis where the
+ * thread is now, and where along it the turns start. A mirror turns a right-hand thread into a left-hand one. Null
+ * when the body was made bigger or smaller: that is another thread.
+ */
+function threadMoved(t: ThreadCut, m: Affine): ThreadCut | null {
+  const det = affineDet(m);
+  if (!affineIsSimilar(m) || Math.abs(Math.abs(det) - 1) > 1e-6) return null;
+  const turned = (v: Vec3): Vec3 => [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[4] * v[0] + m[5] * v[1] + m[6] * v[2], m[8] * v[0] + m[9] * v[1] + m[10] * v[2]];
+  const a = norm(turned(t.a));
+  const left = det < 0 ? !t.left : t.left;
+  // Where the first thread's turns started round its axis, now - and where a thread cut along the new axis would
+  // start them: the angle between, as a way along. (Cut from the kernel's own start, a bolt turned 37 degrees got a
+  // hole whose turns stood 0.07 mm off it, not the clearance's 0.2.)
+  const was = norm(turned(helixStart(t.a, t.left)));
+  // (The axis exactly as threadFace takes it, made a unit again.)
+  const now = helixStart(norm(a), left);
+  const angle = Math.atan2(dot(cross(was, now), a), dot(was, now));
+  const lead = t.pitch * threadStarts(t.starts);
+  let shift = ((((left ? -1 : 1) * angle) / (2 * Math.PI)) * lead) % lead;
+  // (A lead or less back: the turns then start before the stretch, as they always do.)
+  if (shift > 0) shift -= lead;
+  return { ...t, c: applyAffine(m, t.c), a, left, shift };
+}
+
+/**
+ * The threads on a body now: each thread whose sloping sides it has, where those sides are now - moved, turned or
+ * mirrored with them since its step (a body moved, a copy, a pattern's or a mirror's, a body it was joined into).
+ * A thread none of whose sides are left as it cut them (all cut into since), on the body it was cut on: as it was.
+ * `flanks`: it has threads' sides; `scaled`: some of them no record fits.
+ */
+function threadsOn(s: Shape3D, bodyId: string): { cuts: ThreadCut[]; flanks: boolean; scaled: boolean } {
+  const flanks = threadFlanks(s, bodyId);
+  const moves = flanks.length ? faceMoves(s) : undefined;
+  const cuts: ThreadCut[] = [];
+  const seen: { step: string; m?: readonly number[] }[] = [];
+  const same = (m?: readonly number[], n?: readonly number[]) => (!m || !n ? m === n : m.every((x, k) => Math.abs(x - n[k]) <= 1e-6 * (1 + Math.abs(x))));
+  let scaled = false;
+  for (const { i, step } of flanks) {
+    const m = moves?.[i];
+    if (seen.some((x) => x.step === step && same(x.m, m))) continue;
+    seen.push({ step, m });
+    const t = threadsCut.get(step);
+    const now = t && (m ? threadMoved(t, [...m]) : t);
+    if (now) cuts.push(now);
+    else scaled = true;
+  }
+  for (const [step, t] of threadsCut) if (t.body === bodyId && stepsNow.has(step) && !seen.some((x) => x.step === step)) cuts.push(t);
+  return { cuts, flanks: flanks.length > 0, scaled };
+}
+
+/** A clearance that can't be kept round a body, or round a thread (`@`: the clearance). */
+const NOT_CLEAR = "Couldn't keep @ mm clear round one of the bodies - try a smaller clearance";
+const THREAD_SCALED = "Couldn't keep @ mm clear round the thread on one of the bodies: it was scaled after the thread was cut. Scale it first, then cut the thread";
+const THREAD_SHALLOW = "Couldn't keep @ mm clear round the thread on one of the bodies: that is more than the thread is deep - try a smaller clearance";
+const THREAD_SHORT = "Couldn't keep @ mm clear round the thread on one of the bodies: part of it was cut off or split away after the thread was cut. Do that first, then cut the thread";
+const THREAD_CHANGED = "Couldn't keep @ mm clear round a thread on one of the bodies: it was changed after it was cut. Cut the thread last, then subtract";
+
+/**
+ * The body is still there all along its thread and all round it: not cut shorter, or split along it, since the
+ * thread was cut. (Filled back in for a clearance, the grooves of a half would come back with a whole ring.) Told
+ * from the body's edges in the band the thread is in - and, along a stretch at an end with none of them, from what
+ * is under the thread's roots there: an end taken into a body joined to it (a stud sunk into a plate, a head put on
+ * over the thread's top) is still all there, one cut off is not.
+ */
+function threadWhole(s: Shape3D, t: ThreadCut): boolean {
+  const depth = threadDepth(t.pitch, t.inside) * 1.05 + 0.25 * t.pitch;
+  const [inner, outer] = t.inside ? [t.r, t.r + depth] : [0, t.r];
+  const eps = 1e-3 * Math.max(1, t.r);
+  const u = norm(cross(t.a, Math.abs(t.a[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]));
+  const v = cross(t.a, u);
+  let lo = Infinity;
+  let hi = -Infinity;
+  const angles: number[] = [];
+  for (const e of s.edges)
+    for (const k of [0, 0.25, 0.5, 0.75, 1]) {
+      const d = sub(e.pointAt(k).toTuple() as Vec3, t.c);
+      const along = dot(d, t.a);
+      const off = sub(d, scale(t.a, along));
+      const rr = len(off);
+      if (rr < inner - eps || rr > outer + eps) continue;
+      lo = Math.min(lo, along);
+      hi = Math.max(hi, along);
+      if (rr > eps && along > t.t0 - eps && along < t.t1 + eps) angles.push(Math.atan2(dot(off, v), dot(off, u)));
+    }
+  if (angles.length < 3) return false;
+  // (All round: no wide gap between the ways its edges lie from the axis.)
+  angles.sort((x, y) => x - y);
+  let gap = angles[0] + 2 * Math.PI - angles[angles.length - 1];
+  for (let k = 1; k < angles.length; k++) gap = Math.max(gap, angles[k] - angles[k - 1]);
+  if (!(gap < (2 * Math.PI) / 3)) return false;
+  // All along: its edges reach both ends - or the stretch past them is still the body under the thread's roots
+  // (a little further in than they go), all round, at least once a turn. (Told by its edges alone, a stud sunk into
+  // the plate it was joined to was refused as cut short: the joint takes away the edges at that end.)
+  const tol = 0.05 * t.pitch;
+  const open: [number, number][] = [];
+  if (!(lo <= t.t0 + tol)) open.push([t.t0, Math.min(lo, t.t1)]);
+  if (!(hi >= t.t1 - tol)) open.push([Math.max(hi, t.t0), t.t1]);
+  if (!open.length) return true;
+  const under = t.r + (t.inside ? 1 : -1) * (threadDepth(t.pitch, t.inside) + 0.1 * t.pitch);
+  const at: Vec3[] = [];
+  for (const [a0, a1] of open) {
+    const n = Math.max(1, Math.ceil((a1 - a0) / t.pitch));
+    for (let k = 0; k < n; k++) {
+      const along = add(t.c, scale(t.a, a0 + ((k + 0.5) * (a1 - a0)) / n));
+      for (let j = 0; j < 8; j++) at.push(add(along, add(scale(u, under * Math.cos((j * Math.PI) / 4)), scale(v, under * Math.sin((j * Math.PI) / 4)))));
+    }
+  }
+  // (One at a time: a stretch cut off is told by its first point.)
+  return at.every((q) => insideOf(s, [q], true)[0]);
+}
+
+/**
+ * A thread's sloping sides on the body, told by their shape: a screw's surface (the same when turned about an axis
+ * and moved along it together) that goes as far along in a turn as a thread of this project does. A thread step's
+ * faces are known by their step - but a side cut into since (a bolt split along its length) is the cut's face then,
+ * and handed to the kernel's own offset it broke the engine down, or took minutes.
+ */
+function screwFaces(s: Shape3D): boolean {
+  const leads = [...threadsCut].filter(([step]) => stepsNow.has(step)).map(([, t]) => t.pitch * threadStarts(t.starts));
+  if (!leads.length) return false;
+  for (const face of s.faces) {
+    if (PLAIN_SURFACES.has(face.geomType)) continue;
+    const lead = screwLead(face);
+    if (lead !== null && leads.some((l) => Math.abs(lead - l) < 0.03 * l)) return true;
+  }
+  return false;
+}
+
+/**
+ * How far along a face's surface goes in a turn round its axis, if it is a screw's (null: it is not one). Its
+ * normals, sampled, must all be square to one motion that turns about an axis while it moves along it: the
+ * smallest of six numbers (a matrix's eigenvalues) near nought, the next well clear of it (a round face has two
+ * such motions, turning and sliding along).
+ */
+function screwLead(face: Face): number | null {
+  const oc = getOC();
+  const g = new oc.BRepGProp_Face(face.wrapped, false);
+  const p = new oc.gp_Pnt();
+  const n = new oc.gp_Vec();
+  try {
+    const { uMin, uMax, vMin, vMax } = face.UVBounds;
+    const at: Vec3[] = [];
+    const dirs: Vec3[] = [];
+    for (let i = 0; i < 5; i++)
+      for (let j = 0; j < 5; j++) {
+        g.Normal(uMin + ((uMax - uMin) * (i + 0.5)) / 5, vMin + ((vMax - vMin) * (j + 0.5)) / 5, p, n);
+        const l = Math.hypot(n.X(), n.Y(), n.Z());
+        if (!(l > 0)) continue;
+        at.push([p.X(), p.Y(), p.Z()]);
+        dirs.push([n.X() / l, n.Y() / l, n.Z() / l]);
+      }
+    if (at.length < 12) return null;
+    const mid = scale(at.reduce((x, y) => add(x, y), [0, 0, 0] as Vec3), 1 / at.length);
+    const size = Math.sqrt(at.reduce((m, q) => m + dot(sub(q, mid), sub(q, mid)), 0) / at.length);
+    if (!(size > 0)) return null;
+    // (Measured from the samples' middle, in their own spread: the six numbers alike in size.)
+    const M = Array.from({ length: 6 }, () => new Array<number>(6).fill(0));
+    for (let k = 0; k < at.length; k++) {
+      const row = [...cross(scale(sub(at[k], mid), 1 / size), dirs[k]), ...dirs[k]];
+      for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) M[i][j] += row[i] * row[j];
+    }
+    const [e0, e1] = eigenSym(M);
+    if (!(e0.value < 1e-8 * at.length && e1.value > 100 * Math.max(e0.value, 1e-14 * at.length))) return null;
+    // The motion: turning about `a` while moving `u` (along it, as much as it goes in a turn over 2 pi).
+    const a = e0.vector.slice(0, 3) as Vec3;
+    const u = e0.vector.slice(3) as Vec3;
+    const aa = dot(a, a);
+    if (!(aa > 1e-6)) return null;
+    return Math.abs((2 * Math.PI * dot(u, a)) / aa) * size;
+  } catch {
+    return null;
+  } finally {
+    g.delete();
+    p.delete();
+    n.delete();
+  }
+}
+
+/** A symmetric matrix's eigenvalues, smallest first, each with its unit vector (Jacobi's turns). */
+function eigenSym(A: number[][]): { value: number; vector: number[] }[] {
+  const n = A.length;
+  const a = A.map((r) => [...r]);
+  const v = a.map((_, i) => a.map((__, j) => (i === j ? 1 : 0)));
+  const turn = (m: number[][], k: number, p: number, q: number, c: number, s: number, rows: boolean) => {
+    const x = rows ? m[p][k] : m[k][p];
+    const y = rows ? m[q][k] : m[k][q];
+    if (rows) [m[p][k], m[q][k]] = [c * x - s * y, s * x + c * y];
+    else [m[k][p], m[k][q]] = [c * x - s * y, s * x + c * y];
+  };
+  for (let sweep = 0; sweep < 50; sweep++) {
+    let off = 0;
+    let diag = 0;
+    for (let p = 0; p < n; p++) {
+      diag += a[p][p] * a[p][p];
+      for (let q = p + 1; q < n; q++) off += a[p][q] * a[p][q];
+    }
+    if (!(off > 1e-26 * diag)) break;
+    for (let p = 0; p < n; p++)
+      for (let q = p + 1; q < n; q++) {
+        if (a[p][q] === 0) continue;
+        const theta = (a[q][q] - a[p][p]) / (2 * a[p][q]);
+        const t = (theta >= 0 ? 1 : -1) / (Math.abs(theta) + Math.sqrt(theta * theta + 1));
+        const c = 1 / Math.sqrt(t * t + 1);
+        const s = t * c;
+        for (let k = 0; k < n; k++) turn(a, k, p, q, c, s, false);
+        for (let k = 0; k < n; k++) turn(a, k, p, q, c, s, true);
+        for (let k = 0; k < n; k++) turn(v, k, p, q, c, s, false);
+      }
+  }
+  return a.map((_, i) => ({ value: a[i][i], vector: v.map((r) => r[i]) })).sort((x, y) => x.value - y.value);
+}
+
+/**
+ * A body as it was before its threads were cut (a copy) - when it is the very body their steps left, nothing done to
+ * it since (not moved, copied, joined or cut): what each of those steps was given is kept with the project. Null
+ * otherwise - and for a thread on a face that didn't go all the way round (a shank with a flat along it): its
+ * grooves filled in make a whole ring there, and the hole cut round it is one a nut turns in.
+ */
+function beforeThreads(s: Shape3D, cuts: ThreadCut[], made: Ctx["made"]): Shape3D | null {
+  try {
+    const first = copiedFrom.get(s) ?? s;
+    let now = first;
+    const left = [...cuts];
+    while (left.length) {
+      let did: { before: Shape3D; after: Shape3D } | undefined;
+      const i = left.findIndex((t) => !!t.step && !!t.whole && !!(did = made.get(t.step)?.find((d) => d.after === now)));
+      if (i < 0 || !did) return null;
+      now = did.before;
+      left.splice(i, 1);
+    }
+    return now === first ? null : deepCopy(now);
+  } catch (err) {
+    if (isFault(err)) throw err;
+    return null;
+  }
+}
 
 /**
  * A threaded body grown by `by` (the clearance a Subtract keeps round it). The kernel's own offset of a thread's
@@ -4627,16 +5307,27 @@ let stepsNow = new Set<string>();
  * So: its grooves filled back in (a cylinder over the thread's reach - what it was before the thread), that
  * grown, and the same thread cut on its round face - a thread that much bigger all round (in a hole: that much
  * smaller), which is what a nut cut with it needs to turn on the bolt with that gap.
- * Null when the body has no thread of its own any more, or it doesn't work out (the plain way is tried then).
+ * Null when the body has no thread of its own any more (the plain way is tried then). A body with a thread's sloping
+ * sides on it that this can't grow: why, said at once (the kernel's own offset of them took from 15 s to over 15
+ * minutes to fail, or broke the engine down).
  */
-function grownThreaded(s: Shape3D, by: number, bodyId: string): Shape3D[] | null {
-  const cut = [...threadsCut].filter(([step, t]) => t.body === bodyId && stepsNow.has(step)).map(([, t]) => t);
-  if (!cut.length) return null;
+function grownThreaded(s: Shape3D, by: number, bodyId: string, made?: Ctx["made"]): Shape3D[] | string | null {
+  const { cuts: cut, flanks, scaled } = threadsOn(s, bodyId);
+  // (Its thread's sides told by their shape where no step says so: cut into since - see screwFaces.)
+  const threaded = flanks || screwFaces(s);
+  const no = (why = NOT_CLEAR) => (threaded ? why.replace("@", String(+by.toFixed(4))) : null);
+  if (scaled) return no(THREAD_SCALED);
+  if (!cut.length) return no(THREAD_CHANGED);
+  // (No groove left to cut at that clearance: threadFace's "more than the thread is deep".)
+  if (cut.some((t) => !(threadDepth(t.pitch, t.inside) - by > 0))) return no(THREAD_SHALLOW);
+  if (cut.some((t) => !threadWhole(s, t))) return no(THREAD_SHORT);
   try {
     // Its grooves filled in.
-    let plain = s;
     const v0 = Math.abs(measureVolume(s));
-    for (const t of cut) {
+    // (The very body its thread steps left: the one they were given, as the project has it. Filling the grooves of
+    // a bolt back in was a third of the time its nut took to cut.)
+    let plain = (made && beforeThreads(s, cut, made)) ?? s;
+    for (const t of plain === s ? cut : []) {
       // The whole band the thread is in - from under its roots to its round face - taken out and put back as one
       // clean ring. (A cylinder simply added over the grooves left their edges in the body: grown, that body broke
       // the engine.)
@@ -4648,13 +5339,15 @@ function grownThreaded(s: Shape3D, by: number, bodyId: string): Shape3D[] | null
       plain = unify((plain.cut(ring.clone()) as Shape3D).fuse(ring) as Shape3D);
     }
     // (Nothing filled: there is no thread on it now - something else was done to it since.)
-    if (!(Math.abs(measureVolume(plain)) > v0 * (1 + 1e-9))) return null;
+    if (!(Math.abs(measureVolume(plain)) > v0 * (1 + 1e-9))) return no();
+    // (A thread's sides still there: one no record is known for - a thread repeated as a feature, say.)
+    if (screwFaces(plain)) return no(THREAD_CHANGED);
     const grown = grownBy(plain, by);
-    if (!grown || grown.length !== 1) return null;
+    if (!grown || grown.length !== 1) return no();
     let out = grown[0];
     for (const t of cut) {
       const want = t.r + (t.inside ? -by : by);
-      if (!(want > 0)) return null;
+      if (!(want > 0)) return no(THREAD_SHALLOW);
       const face = out.faces.find((g) => {
         if (g.geomType !== "CYLINDRE") return false;
         const cy = cylinderOf(g);
@@ -4664,7 +5357,7 @@ function grownThreaded(s: Shape3D, by: number, bodyId: string): Shape3D[] | null
         const d = sub(cy.c, t.c);
         return len(sub(d, scale(t.a, dot(d, t.a)))) < 1e-4 * Math.max(1, want);
       });
-      if (!face) return null;
+      if (!face) return no();
       // Along the first thread's own stretch - but not into what has grown towards it: an end that stops at a
       // shoulder (under a bolt's head) stops the clearance short of where it did, the shoulder having come that
       // much nearer. (Run on to the old end, the groove cut into the grown head, and the hole had a ridge there.)
@@ -4672,12 +5365,12 @@ function grownThreaded(s: Shape3D, by: number, bodyId: string): Shape3D[] | null
       for (const e of face.edges) for (const k of [0, 0.25, 0.5, 0.75, 1]) along.push(dot(sub(e.pointAt(k).toTuple() as Vec3, t.c), t.a));
       const g0 = Math.min(...along);
       const g1 = Math.max(...along);
-      out = threadFace(out, face, t.pitch, t.left, { t0: Math.max(t.t0, g0), t1: Math.min(t.t1, g1), anchor: t.t0, phase: t.phase, shallow: by, c: t.c, a: t.a }, undefined, t.starts ?? 1);
+      out = threadFace(out, face, t.pitch, t.left, { t0: Math.max(t.t0, g0), t1: Math.min(t.t1, g1), anchor: t.t0 + (t.shift ?? 0), phase: t.phase, shallow: by, c: t.c, a: t.a }, undefined, t.starts ?? 1);
     }
-    return Math.abs(quickVolume(out)) > 0 ? [out] : null;
+    return Math.abs(quickVolume(out)) > 0 ? [out] : no();
   } catch (err) {
     if (isFault(err)) throw err;
-    return null;
+    return no();
   }
 }
 
@@ -4714,6 +5407,8 @@ function tightenEdges(s: Shape3D): Shape3D {
       const owners = faces.map((f, i) => [f, i] as const).filter(([f]) => f.edges.some((g) => g.wrapped.IsSame(e.wrapped)));
       // (A seam - one face on both sides - or an edge of three faces: left as it is.)
       if (owners.length !== 2) continue;
+      // (No curve on a face to build from: read anyway, the kernel reads nothing as a curve and breaks down.)
+      if (owners.some(([f]) => !hasCurveOn(e.wrapped, f.wrapped))) continue;
       const made = owners.map(([f]) => {
         const c2 = keep(new oc.BRepAdaptor_Curve2d(e.wrapped, f.wrapped));
         const mk = keep(new oc.BRepBuilderAPI_MakeEdge(c2.Curve(), oc.BRep_Tool.Surface(f.wrapped), c2.FirstParameter(), c2.LastParameter()));
@@ -5184,7 +5879,7 @@ function checkedBoolean(op: "fuse" | "cut", t: Shape3D, solid: Shape3D): Shape3D
  * it with no solid after the sixth, and the message blamed an "open surface".
  */
 function cutAway(target: Shape3D, tools: Shape3D[]): Shape3D {
-  const solidsIn = (x: Shape3D) => [...iterTopo(x.wrapped, "solid")].length;
+  const solidsIn = (x: Shape3D) => distinctCount(x.wrapped, "SOLID");
   const all = fuseAll(tools);
   let out = fuzzyBoolean("cut", target, all);
   if (!solidsIn(out) || !booleanVolumeOk("cut", target, all, out)) {
@@ -5304,7 +5999,7 @@ function fuzzyBoolean(op: "cut" | "fuse" | "common", a: Shape3D, b: Shape3D): Sh
     algo.SetNonDestructive(true);
     algo.Build(progress);
     if (!algo.IsDone()) throw new Error("boolean failed");
-    // (The kernel's handle to what it made is given back once the body has its own: release.ts.)
+    // (The kernel's handle to what it made is deleted once the body has its own.)
     const made = algo.Shape();
     let out: Shape3D;
     try {
@@ -5493,7 +6188,7 @@ function touching(solid: Shape3D, ctx: Ctx): string[] {
     const apart = [0, 1, 2].some((k) => bb[1][k] < sb[0][k] - tol || bb[0][k] > sb[1][k] + tol);
     if (apart) continue;
     try {
-      if (measureDistanceBetween(body, solid) <= tol) near.push(id);
+      if (distanceBetween(body, solid) <= tol) near.push(id);
     } catch {
       // can't tell: not counted
     }
@@ -5752,10 +6447,22 @@ function transform(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void {
   const op = f.op;
   if (f.hole) return holePattern(f, ctx);
   if (f.steps?.length) return featureRepeat(f, ctx);
+  // A threaded body scaled: its thread's sides are this step's faces now (see threadsScaled). (Left at its size,
+  // its thread is the one cut.)
+  if (op.kind === "scale" || op.kind === "scaleXYZ") {
+    const same = (op.kind === "scale" ? [op.factor] : op.factors).every((k) => Math.abs(k - 1) < 1e-12);
+    const threaded = same ? [] : f.bodies.filter((id) => !!ctx.bodies.get(id) && threadFlanks(ctx.bodies.get(id)!, id).length > 0);
+    // (A copy's name too: `${f.id}:${id}:0`.)
+    if (threaded.length) threadsScaled.set(f.id, new Set(threaded.flatMap((id) => [id, `${f.id}:${id}:0`])));
+    else threadsScaled.delete(f.id);
+  }
   const copies: [string, Shape3D][] = [];
   for (const id of f.bodies) {
     const body = need(ctx.bodies, id);
     const results: Shape3D[] = [];
+    const mended = shapesMended();
+    // (Each copy here is of this body, but for a stretch's or a freeform's: see plainCopies.)
+    const make = () => {
     switch (op.kind) {
       case "move": {
         let s = body.clone();
@@ -5797,6 +6504,9 @@ function transform(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void {
         break;
       }
     }
+    };
+    if (op.kind === "scaleXYZ") make();
+    else plainCopies(body, make);
     // Moved without changing shape: its mesh can be this body's, moved.
     const rigid = (k: number): Affine | null => {
       if (op.kind === "move" || op.kind === "mirror") return opAffine(op);
@@ -5809,10 +6519,13 @@ function transform(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void {
       }
       return null;
     };
+    // (Copies mended as they were made - see mendFlatFaces - are not this body's edges in its order: each is meshed
+    // for itself.)
+    const sameEdges = shapesMended() === mended;
     results.forEach((s, k) => {
       const m = rigid(k);
       if (!m) return;
-      movedFrom.set(s, { from: new WeakRef(body), m, flip: op.kind === "mirror" });
+      if (sameEdges) movedFrom.set(s, { from: new WeakRef(body), m, flip: op.kind === "mirror" });
       // (Its faces are still the steps' that made them: see movedTags.)
       movedTags(body, s, f.id, m);
     });
@@ -6023,7 +6736,7 @@ function trimmedTo(solid: Shape3D, to: { shape: Shape3D; point: Vec3; plane?: Pl
     if (pieces.length < 2) throw new Error("It doesn't run all the way across that face - pick a face it passes through whole, or a plane");
     // The piece the shape starts from: the one nearest it.
     const at = makeVertex(from) as unknown as Shape3D;
-    const d = pieces.map((p) => measureDistanceBetween(p, at));
+    const d = pieces.map((p) => distanceBetween(p, at));
     const best = Math.min(...d);
     return fuseAll(pieces.filter((_, i) => d[i] <= best + 1e-6));
   } finally {
@@ -6530,7 +7243,7 @@ function sweepBridge(a: BridgeEnd, b: BridgeEnd, along: (t: number) => Vec3, how
         let out = s;
         for (const e of [a, b]) if (e.depth > 0) out = out.fuse(plug(e));
         if (quickVolume(out) < 0) out = cast(out.wrapped.Reversed()) as Shape3D;
-        if (shapeValid(out) && [...iterTopo(out.wrapped, "solid")].length === 1 && measureVolume(out) > measureVolume(s)) return { shape: out, exact: true };
+        if (shapeValid(out) && distinctCount(out.wrapped, "SOLID") === 1 && measureVolume(out) > measureVolume(s)) return { shape: out, exact: true };
       } catch {
         /* (a curved face, or a plug that won't join) the way below */
       }
@@ -6831,12 +7544,30 @@ function pushedTwin(faces: Face[], ref: FaceRef, size: number, only?: (f: Face) 
 const FACE_GONE = "The face it was built on is gone (something before it changed). Tap this step and pick the face again.";
 const EDGE_GONE = "An edge it was built on is gone (something before it changed). Tap this step and pick the edges again.";
 
+/**
+ * How far apart two shapes are, as replicad's measureDistanceBetween has it - the same tool of the kernel's, asked the
+ * same way - but the tool deleted as soon as it has answered. replicad's was left for JS to delete when it got round to
+ * it, each holding both shapes till then: thousands of them on a gear's bevel (each of its 180 edges looked at from
+ * both sides, and found again on the body).
+ */
+function distanceBetween(a: AnyShape, b: AnyShape): number {
+  const tool = new (getOC() as any).BRepExtrema_DistShapeShape();
+  try {
+    tool.LoadS1(a.wrapped);
+    tool.LoadS2(b.wrapped);
+    tool.Perform();
+    return tool.Value();
+  } finally {
+    tool.delete();
+  }
+}
+
 /** `rounding`: for a fillet or chamfer - a seam (nothing to round) is never it. */
 /** How far a point is from an edge (its curve, between its ends). */
 function pointToEdge(p: Vec3, edge: Edge): number {
   const v = makeVertex(p);
   try {
-    return measureDistanceBetween(edge, v);
+    return distanceBetween(edge, v);
   } catch {
     return Infinity;
   } finally {
@@ -6886,9 +7617,46 @@ function edgeTable(body: Shape3D): { edges: Edge[]; infoOf(i: number): EdgeInfo 
   return { edges: table.edges, infoOf: (i) => (table.info[i] ??= edgeInfo(table.edges[i])) };
 }
 
+/**
+ * A body's faces and each face's edges, listed once, with which faces have an edge of each hash. The checks before
+ * a round or a bevel ask, for every picked edge and several times over, which faces it lies between: each asking went
+ * through every face's edges again. Rounding a guitar's 40 frets spent most of each drag step there (the round itself
+ * a tenth of it); bevelling a gear's 180 tooth edges, seconds. The lists handed out are only read, never changed.
+ */
+const besideTables = new WeakMap<Shape3D, { wrapped: unknown; faces: Face[]; edges: Edge[][]; byHash: Map<number, number[]> }>();
+function besideTable(body: Shape3D): { faces: Face[]; edges: Edge[][]; byHash: Map<number, number[]> } {
+  let t = besideTables.get(body);
+  if (!t || t.wrapped !== body.wrapped) {
+    const faces = body.faces;
+    const edges = faces.map((fc) => fc.edges);
+    const byHash = new Map<number, number[]>();
+    edges.forEach((list, k) => {
+      for (const x of list) {
+        const h = x.hashCode;
+        const at = byHash.get(h);
+        if (!at) byHash.set(h, [k]);
+        else if (at[at.length - 1] !== k) at.push(k);
+      }
+    });
+    t = { wrapped: body.wrapped, faces, edges, byHash };
+    besideTables.set(body, t);
+  }
+  return t;
+}
+
+/**
+ * The faces of the body an edge lies on, in the body's own order: just what `body.faces.filter((fc) =>
+ * fc.edges.some((x) => x.isSame(edge)))` gives (the same edge has the same hash), found by the edge's hash.
+ */
+function facesBeside(body: Shape3D, edge: Edge): Face[] {
+  const t = besideTable(body);
+  const at = t.byHash.get(edge.hashCode);
+  return at ? at.filter((k) => t.edges[k].some((x) => x.isSame(edge))).map((k) => t.faces[k]) : [];
+}
+
 /** No corner along it: the two faces beside the edge look the same way at its middle (to about 3°). */
 function smoothEdge(body: Shape3D, edge: Edge): boolean {
-  const two = body.faces.filter((fc) => fc.edges.some((x) => x.isSame(edge)));
+  const two = facesBeside(body, edge);
   if (two.length !== 2) return false;
   try {
     const mid = edge.pointAt(0.5);
@@ -7023,7 +7791,10 @@ function resolveEdge(body: Shape3D, ref: EdgeRef, rounding = false): Edge {
  * Bodies that are another body moved, turned or mirrored (a Move step, a
  * pattern's copies): their mesh is that body's, moved the same way - meshed
  * again, a fan's rotated casing took 3 s, and a pattern meshed every copy.
- * (The faces and edges come in the same order: the shape is the same.)
+ * (The faces and edges come in the same order: the shape is the same. Not
+ * so for a copy mended as it was made - see mendFlatFaces: a step that moved
+ * one leaves it out of movedFrom, and a moved mesh that doesn't fit the
+ * shape's faces and edges is never used - see fitsShape.)
  */
 // (The body it was moved from held weakly: a chain of moves mustn't keep every earlier body alive.)
 const movedFrom = new WeakMap<Shape3D, { from: WeakRef<Shape3D>; m: Affine; flip: boolean }>();
@@ -7053,9 +7824,9 @@ function movedMesh(shape: Shape3D) {
   };
 }
 
-function meshLines(shape: Shape3D) {
-  const moved = movedMesh(shape);
-  if (moved) return moved;
+function meshLines(shape: Shape3D, fresh = false): { m: ReturnType<typeof meshFaces>; e: ReturnType<typeof meshEdgeLines>; moved?: true } {
+  const moved = fresh ? null : movedMesh(shape);
+  if (moved) return { ...moved, moved: true };
   // (About its size is enough for how fine to draw it: the exact box of a curved body takes up to a second.)
   const diag = sizeOf(shape);
   // (Never finer than 1/50 000 of its size: a 100 m arc at 0.1 mm is millions of triangles.)
@@ -7078,6 +7849,15 @@ function meshLines(shape: Shape3D) {
 }
 
 /**
+ * A mesh for a shape, as its faces and edges are: one moved from another body that has a line or a face more or
+ * fewer than the shape (each line would be picked as the next edge, or a face as the next face) is made again.
+ */
+function fitsShape(made: ReturnType<typeof meshLines>, shape: Shape3D, faces: number, edges: number): ReturnType<typeof meshLines> {
+  if (!made.moved || (made.m.faceGroups.length === faces && made.e.edgeGroups.length === edges)) return made;
+  return meshLines(shape, true);
+}
+
+/**
  * For a drawing: the mesh with only what the drawing reads (the faces' and
  * edges' kinds) - the view's own when it has it. The model drawn without its
  * threads is bodies the view never showed: its full mesh took seconds more.
@@ -7086,7 +7866,9 @@ const drawMeshes = new WeakMap<Shape3D, BodyMesh>();
 function drawingMesh(id: string, shape: Shape3D): BodyMesh {
   const have = meshCache.get(shape) ?? drawMeshes.get(shape);
   if (have) return { ...have, id, name: id };
-  const { m, e } = meshLines(shape);
+  const faceList = shape.faces;
+  const edgeList = shape.edges;
+  const { m, e } = fitsShape(meshLines(shape), shape, faceList.length, edgeList.length);
   const mesh: BodyMesh = {
     id,
     name: id,
@@ -7097,8 +7879,8 @@ function drawingMesh(id: string, shape: Shape3D): BodyMesh {
     faceGroups: m.faceGroups.map((g, i) => ({ start: g.start, count: g.count, face: i })),
     edgePositions: new Float32Array(e.lines),
     edgeGroups: e.edgeGroups.map((g, i) => ({ start: g.start, count: g.count, edge: i })),
-    faces: shape.faces.map((f) => ({ type: f.geomType }) as FaceInfo),
-    edges: shape.edges.map((x) => ({ type: x.geomType }) as EdgeInfo),
+    faces: faceList.map((f) => ({ type: f.geomType }) as FaceInfo),
+    edges: edgeList.map((x) => ({ type: x.geomType }) as EdgeInfo),
     openEdges: [],
   };
   drawMeshes.set(shape, mesh);
@@ -7108,7 +7890,9 @@ function drawingMesh(id: string, shape: Shape3D): BodyMesh {
 function meshBody(id: string, name: string, shape: Shape3D): BodyMesh {
   const cached = meshCache.get(shape);
   if (cached) return { ...cached, id, name };
-  const { m, e } = meshLines(shape);
+  const faceList = shape.faces;
+  const edgeList = shape.edges;
+  const { m, e } = fitsShape(meshLines(shape), shape, faceList.length, edgeList.length);
   // Group order matches shape.faces / shape.edges order (verified); ids are hashes.
   const mesh: BodyMesh = {
     id,
@@ -7120,8 +7904,8 @@ function meshBody(id: string, name: string, shape: Shape3D): BodyMesh {
     faceGroups: m.faceGroups.map((g, i) => ({ start: g.start, count: g.count, face: i })),
     edgePositions: new Float32Array(e.lines),
     edgeGroups: e.edgeGroups.map((g, i) => ({ start: g.start, count: g.count, edge: i })),
-    faces: shape.faces.map((f, i) => ({ ...faceInfoKept(f), step: faceSteps(shape)?.[i], curve: faceOrigins(shape)?.[i], ...(faceAliases(shape)?.[i] ? { was: faceAliases(shape)![i] } : {}) })),
-    edges: shape.edges.map((e, i) => ({ ...edgeInfo(e), steps: edgeSteps(shape)?.[i], curves: edgeOrigins(shape)?.[i], ...(oldEdgeSteps(shape) ? { was: oldEdgeSteps(shape)![i] } : {}), ...(seamEdges(shape)[i] ? { seam: true } : {}) })),
+    faces: faceList.map((f, i) => ({ ...faceInfoKept(f), step: faceSteps(shape)?.[i], curve: faceOrigins(shape)?.[i], ...(faceAliases(shape)?.[i] ? { was: faceAliases(shape)![i] } : {}) })),
+    edges: edgeList.map((e, i) => ({ ...edgeInfo(e), steps: edgeSteps(shape)?.[i], curves: edgeOrigins(shape)?.[i], ...(oldEdgeSteps(shape) ? { was: oldEdgeSteps(shape)![i] } : {}), ...(seamEdges(shape)[i] ? { seam: true } : {}) })),
 
     openEdges: openEdges(shape),
   };
@@ -7210,7 +7994,7 @@ function edgesApart(body: Shape3D, edges: Edge[]): Edge[][] | null {
   const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
   const size = sizeOf(body);
   const tol = size * 1e-6;
-  const info = edges.map((e) => ({ e, a: P(e.startPoint), b: P(e.endPoint), faces: body.faces.filter((fc) => fc.edges.some((x) => x.isSame(e))) }));
+  const info = edges.map((e) => ({ e, a: P(e.startPoint), b: P(e.endPoint), faces: facesBeside(body, e) }));
   // Which run each is in: together to begin with, apart where two of them meet as said above.
   const apart: [number, number][] = [];
   for (let i = 0; i < info.length; i++)
@@ -7255,7 +8039,7 @@ function planeChamfer(body: Shape3D, edges: Edge[], d: number, past = 1): Shape3
   const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
   let out = body;
   for (const e of edges) {
-    const two = body.faces.filter((fc) => fc.edges.some((x) => x.isSame(e)));
+    const two = facesBeside(body, e);
     if (e.geomType !== "LINE" || two.length !== 2 || two.some((fc) => fc.geomType !== "PLANE")) throw new Error("not a straight edge between flat faces");
     const [a, b] = [P(e.startPoint), P(e.endPoint)];
     const t = norm(sub(b, a));
@@ -7316,7 +8100,13 @@ function looseness(s: Shape3D): number {
   const ex = new oc.TopExp_Explorer(s.wrapped, oc.TopAbs_ShapeEnum.TopAbs_VERTEX, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
   let most = 0;
   try {
-    for (; ex.More(); ex.Next()) most = Math.max(most, oc.BRep_Tool.Tolerance(oc.TopoDS.Vertex(ex.Current())));
+    for (; ex.More(); ex.Next()) {
+      const item = ex.Current();
+      const v = oc.TopoDS.Vertex(item);
+      most = Math.max(most, oc.BRep_Tool.Tolerance(v));
+      v.delete();
+      item.delete();
+    }
   } finally {
     ex.delete();
   }
@@ -7385,32 +8175,45 @@ const NO_SPLIT = new Set<string>(["fillet", "chamfer", "shell", "moveFace", "sca
 const EDGES_CLASH = "That size is too big here: the @ run into each other or past a face (a wall thinner than two of them?) - try a smaller one";
 
 function guardEdit(before: Shape3D | undefined, after: Shape3D, mayPart: boolean, mendTears = true): Shape3D | null {
+  // (The kernel's handles to the solids looked at, each holding its solid: let go of once done.)
+  const held: { delete(): void }[] = [];
+  try {
+    return guardEditHeld(held, before, after, mayPart, mendTears);
+  } finally {
+    for (const h of held) h.delete();
+  }
+}
+function guardEditHeld(held: { delete(): void }[], before: Shape3D | undefined, after: Shape3D, mayPart: boolean, mendTears: boolean): Shape3D | null {
   const oc = getOC();
+  const hold = <T extends { delete(): void }>(list: T[]): T[] => {
+    held.push(...list);
+    return list;
+  };
   // A new body (made by this edit): held to being a good solid, like an edited one.
-  const was = before ? subShapes(before, "SOLID").length : Math.max(1, subShapes(after, "SOLID").length);
+  const was = before ? solidCount(before) : Math.max(1, solidCount(after));
   // Not a solid before (an imported mesh, a sheet): nothing to hold it to.
   if (!was) return after;
   // (Volumes here to a thousandth: they tell dust from a body and inside out from right way out. To a millionth
   // they took seconds on a curved body - on every step that changed it.)
   const about = (s: Shape3D) => volumes.get(s) ?? quickVolume(s);
   const v0 = before ? Math.abs(about(before)) : 0;
-  let solids = subShapes(after, "SOLID");
+  let solids = hold(subShapes(after, "SOLID"));
   if (!solids.length) {
     // A hollow (outer skin + inner skin) left as loose skins: one solid with a void.
-    const shells = subShapes(after, "SHELL");
+    const shells = hold(subShapes(after, "SHELL"));
     if (!shells.length) throw new Error("That edit would leave nothing solid");
     const mk = new oc.BRepBuilderAPI_MakeSolid();
     for (const sh of shells) mk.Add(sh);
     const solid = mk.Solid();
     oc.BRepLib.OrientClosedSolid(solid);
     mk.delete();
-    solids = [solid];
+    solids = hold([solid]);
     after = cast(solid) as Shape3D;
   }
   // A lump inside out among the others: the cut went wrong.
   // (One solid: the body itself - its volume, worked out once.)
   // (Or a group holding that one solid and nothing else, as a cut gives back: the same volume, likely known already.)
-  const one = solids.length === 1 && (after instanceof Solid || [...iterTopo(after.wrapped, "face")].length === [...iterTopo(solids[0], "face")].length);
+  const one = solids.length === 1 && (after instanceof Solid || distinctCount(after.wrapped, "FACE") === distinctCount(solids[0], "FACE"));
   const signed = one ? [about(after)] : solids.map((x) => quickVolume(cast(x) as Shape3D));
   if (solids.length > 1 && signed.some((v) => v < 0) && signed.some((v) => v > 0)) throw new Error("That edit would damage the body - try a different value");
   // Crumbs: lumps far smaller than the rest (left between coincident faces).
@@ -7430,7 +8233,7 @@ function guardEdit(before: Shape3D | undefined, after: Shape3D, mayPart: boolean
   // shared with earlier steps' results, which must never change).
   if (about(after) < 0) {
     after = deepCopy(after);
-    solids = subShapes(after, "SOLID");
+    solids = hold(subShapes(after, "SOLID"));
     for (const x of solids) oc.BRepLib.OrientClosedSolid(x);
     if (quickVolume(after) < 0) throw new Error("That edit would turn the body inside out");
   }
@@ -8298,7 +9101,7 @@ function chordFillet(body: Shape3D, edges: Edge[], c1: number, c2: number, flip:
   const builder = new oc.BRepFilletAPI_MakeFillet(body.wrapped, oc.ChFi3d_FilletShape.ChFi3d_Rational);
   try {
     for (const e of edges) {
-      const two = body.faces.filter((fc) => fc.edges.some((x) => x.isSame(e)));
+      const two = facesBeside(body, e);
       if (two.length < 2) throw new Error("That edge has a face on one side only: there's nothing to round across");
       const N = 9;
       const radii: number[] = [];
@@ -8604,7 +9407,7 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean): 
   const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
   const made: { tool: Shape3D; convex: boolean; along: Vec3 | null }[] = [];
   for (const e of edges) {
-    const two = body.faces.filter((fc) => fc.edges.some((x) => x.isSame(e)));
+    const two = facesBeside(body, e);
     if (two.length < 2) throw new Error("That edge has a face on one side only: there's nothing to round across");
     const [fa, fb] = two;
     const kinds = [fa.geomType, fb.geomType];
@@ -8638,7 +9441,7 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean): 
       const nrm = norm(P(face.normalAt(from)));
       let u = norm(cross(nrm, t));
       const q = makeVertex(add(from, scale(u, probe)));
-      if (measureDistanceBetween(face, q) > probe * 0.5) u = scale(u, -1);
+      if (distanceBetween(face, q) > probe * 0.5) u = scale(u, -1);
       q.delete();
       return u;
     };
@@ -8720,11 +9523,20 @@ function heldByBoth(tool: Shape3D, a: [Face, Vec3], b: [Face, Vec3], d: number):
   return out;
 }
 
+/**
+ * The kernel's refusal of a round or a bevel because it found no edge there to work on at all (the faces beside it
+ * meet smoothly): a refusal no other size changes.
+ */
+function noEdgesToRound(err: unknown): boolean {
+  const said = kernelWords(err);
+  return !!said && said.kind === "Standard_Failure" && /no suitable edges/i.test(said.words);
+}
+
 /** Which way a body turns at an edge: 1 an outside corner, -1 an inside one, 0 next to flat (to about 8 degrees) or not to be told. */
 function edgeTurn(body: Shape3D, e: Edge): number {
   try {
     const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
-    const two = body.faces.filter((fc) => fc.edges.some((x) => x.isSame(e)));
+    const two = facesBeside(body, e);
     if (two.length !== 2) return 0;
     const at = P(e.pointAt(0.5));
     const t = norm(sub(P(e.pointAt(0.51)), P(e.pointAt(0.49))));
@@ -8732,13 +9544,40 @@ function edgeTurn(body: Shape3D, e: Edge): number {
     const probe = Math.max(1e-4, e.length * 1e-3);
     let u2 = norm(cross(n2, t));
     const q = makeVertex(add(at, scale(u2, probe)));
-    if (measureDistanceBetween(two[1], q) > probe * 0.5) u2 = scale(u2, -1);
+    if (distanceBetween(two[1], q) > probe * 0.5) u2 = scale(u2, -1);
     q.delete();
     const s = dot(n1, u2);
     return Math.abs(s) < 0.14 ? 0 : s < 0 ? 1 : -1;
   } catch {
     return 0;
   }
+}
+
+/** Each edge's two ends, read once (by edge: the same edge object asked again). */
+function edgeEnds(): (e: Edge) => Vec3[] {
+  const got = new Map<Edge, Vec3[]>();
+  return (e) => {
+    let two = got.get(e);
+    if (!two) got.set(e, (two = [e.startPoint.toTuple() as Vec3, e.endPoint.toTuple() as Vec3]));
+    return two;
+  };
+}
+
+/**
+ * How far apart two edges' boxes are (0 where they overlap). Each box holds its whole edge, so no point of one edge
+ * is nearer the other than this: a pair of edges whose boxes are already farther apart than what is looked for is
+ * passed over without measuring point after point along them. (Both rims of a 16-sided tray rounded at once, 64
+ * edges: the checks before the round measured thousands of pairs of them point by point, nearly all far apart - the
+ * whole step took 2.2 s, now 0.7 s.)
+ */
+function edgesApartBy(a: Edge, b: Edge): number {
+  const [p, q] = [looseBox(a as unknown as Shape3D), looseBox(b as unknown as Shape3D)];
+  let s = 0;
+  for (let k = 0; k < 3; k++) {
+    const d = Math.max(0, p[0][k] - q[1][k], q[0][k] - p[1][k]);
+    s += d * d;
+  }
+  return Math.sqrt(s);
 }
 
 /**
@@ -8753,7 +9592,7 @@ function roundsCollide(body: Shape3D, edges: Edge[], r: number, bevel: boolean):
   try {
     const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
     const takes = (e: Edge): number => {
-      const two = body.faces.filter((fc) => fc.edges.some((x) => x.isSame(e)));
+      const two = facesBeside(body, e);
       if (two.length !== 2) return 0;
       if (bevel) return r;
       const at = P(e.pointAt(0.5));
@@ -8761,19 +9600,22 @@ function roundsCollide(body: Shape3D, edges: Edge[], r: number, bevel: boolean):
       const turn = Math.acos(Math.max(-1, Math.min(1, dot(n1, n2))));
       return r * Math.tan(Math.min(turn, Math.PI * 0.9) / 2);
     };
-    const ends = (e: Edge) => [P(e.startPoint), P(e.endPoint)];
+    const ends = edgeEnds();
     const meet = (a: Edge, b: Edge) => ends(a).some((p) => ends(b).some((q) => dist(p, q) < 1e-6 * Math.max(1, a.length)));
     const take = new Map<Edge, number>();
     const of = (e: Edge) => take.get(e) ?? (take.set(e, takes(e)), take.get(e)!);
-    for (const fc of body.faces) {
+    const table = besideTable(body);
+    for (const [k, fc] of table.faces.entries()) {
       if (fc.geomType !== "PLANE") continue;
-      const on = edges.filter((e) => fc.edges.some((x) => x.isSame(e)));
+      const on = edges.filter((e) => table.edges[k].some((x) => x.isSame(e)));
       for (let i = 0; i < on.length; i++)
         for (let j = i + 1; j < on.length; j++) {
           const [a, b] = [on[i], on[j]];
           if (meet(a, b)) continue;
           const need = of(a) + of(b);
           if (!(need > 0)) continue;
+          // (Their boxes that far apart: no point of one is nearer the other than that - see edgesApartBy.)
+          if (edgesApartBy(a, b) >= need * (1 - 1e-4)) continue;
           let close = 0;
           const N = 9;
           for (let k = 0; k < N; k++) if (pointToEdge(P(a.pointAt((k + 0.5) / N)), b) < need * (1 - 1e-4)) close++;
@@ -8791,14 +9633,14 @@ function roundsCollide(body: Shape3D, edges: Edge[], r: number, bevel: boolean):
  * them take exactly all of it: 2 on the rim of a wall 2 thick, 4 on both edges of a block 8 wide. The kernel, asked
  * for exactly that, at best refuses and at worst breaks down altogether (a tray's rim rounded its wall's thickness:
  * two of its four sides were refused, the other two brought the engine down). A hair less is the same shape to a
- * millionth of a millimetre, and is what is asked for instead.
+ * millionth of a millimetre, and is what is asked for instead. (`near`: how close to exactly, as a part of the width.)
  */
-function takesWholeFace(body: Shape3D, edges: Edge[], r: number, bevel: boolean): boolean {
+function takesWholeFace(body: Shape3D, edges: Edge[], r: number, bevel: boolean, near = 1e-5): boolean {
   if (edges.length > 64) return false;
   try {
     const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
     const takes = (e: Edge): number => {
-      const two = body.faces.filter((fc) => fc.edges.some((x) => x.isSame(e)));
+      const two = facesBeside(body, e);
       if (two.length !== 2) return 0;
       if (bevel) return r;
       const at = P(e.pointAt(0.5));
@@ -8806,11 +9648,12 @@ function takesWholeFace(body: Shape3D, edges: Edge[], r: number, bevel: boolean)
       const turn = Math.acos(Math.max(-1, Math.min(1, dot(n1, n2))));
       return r * Math.tan(Math.min(turn, Math.PI * 0.9) / 2);
     };
-    const ends = (e: Edge) => [P(e.startPoint), P(e.endPoint)];
+    const ends = edgeEnds();
     const meet = (a: Edge, b: Edge) => ends(a).some((p) => ends(b).some((q) => dist(p, q) < 1e-6 * Math.max(1, a.length)));
-    for (const fc of body.faces) {
+    const table = besideTable(body);
+    for (const [k, fc] of table.faces.entries()) {
       if (fc.geomType !== "PLANE") continue;
-      const all = fc.edges;
+      const all = table.edges[k];
       for (const a of edges) {
         if (!all.some((x) => x.isSame(a))) continue;
         const mine = takes(a);
@@ -8818,9 +9661,10 @@ function takesWholeFace(body: Shape3D, edges: Edge[], r: number, bevel: boolean)
         for (const b of all) {
           if (b.isSame(a) || meet(a, b)) continue;
           const need = mine + (edges.some((x) => x.isSame(b)) ? takes(b) : 0);
+          if (edgesApartBy(a, b) > need + near * Math.max(1, need)) continue;
           let exact = 0;
           const N = 5;
-          for (let k = 0; k < N; k++) if (Math.abs(pointToEdge(P(a.pointAt((k + 0.5) / N)), b) - need) < 1e-5 * Math.max(1, need)) exact++;
+          for (let k = 0; k < N; k++) if (Math.abs(pointToEdge(P(a.pointAt((k + 0.5) / N)), b) - need) < near * Math.max(1, need)) exact++;
           if (exact > N / 2) return true;
         }
       }
@@ -8837,7 +9681,7 @@ function flatNext(body: Shape3D, face: Face, but: Edge, not: Face): Face[] {
   try {
     for (const c of face.edges) {
       if (c.isSame(but)) continue;
-      const g = body.faces.find((x) => !x.isSame(face) && x.edges.some((y) => y.isSame(c)));
+      const g = facesBeside(body, c).find((x) => !x.isSame(face));
       if (!g || g.isSame(not) || g.geomType !== "PLANE" || out.some((x) => x.isSame(g))) continue;
       if (edgeTurn(body, c) === 0) out.push(g);
     }
@@ -8902,7 +9746,7 @@ function cornerCut(
       let w = norm(cross(n, norm(sub(b, a))));
       const probe = Math.max(1e-4, dist(a, b) * 1e-3);
       const q = makeVertex(add(mid, scale(w, probe)));
-      if (measureDistanceBetween(face, q) < probe * 0.5) w = scale(w, -1);
+      if (distanceBetween(face, q) < probe * 0.5) w = scale(w, -1);
       q.delete();
       const far = 4 * g.d + g.ext;
       const quad = makePolygon([a, b, add(b, scale(w, far)), add(a, scale(w, far))].map((p) => sub(p, scale(carry, 1.5 * g.d))));
@@ -8924,7 +9768,7 @@ function cornerCut(
     if (goesOn[k]) return spare(there);
     for (const lump of subShapes(there, "SOLID")) {
       const piece = cast(lump) as Shape3D;
-      if (measureDistanceBetween(piece, section) > size * 1e-6) spare(piece);
+      if (distanceBetween(piece, section) > size * 1e-6) spare(piece);
     }
   });
   return cutter;

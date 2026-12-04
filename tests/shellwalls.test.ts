@@ -1,0 +1,72 @@
+// Run: npx tsx tests/shellwalls.test.ts - a shell's own wall checks on a shell whose edges are loose.
+//
+// The mouse of mouse.test.ts (outline, side shape, 6 mm top round, 1 mm foot round) hollowed from below in one
+// step comes out with its corners allowed 1.7 mm off, and no wall behind the foot round. The checks a shell is held
+// to must say so every time, whether or not the shell has been cut into triangles for them yet: cut face by face,
+// they said the wall was there - the second time asked, once the triangles were made, or the first, on a machine
+// where cutting them was judged the quicker way.
+import { getOC } from "replicad";
+import { check, done, sketch, profile, after, bodies, XY, YZ } from "./kit";
+import { edgeRefs } from "./grid";
+import type { Feature, SketchEntity, Vec3 } from "../src/doc/types";
+import { deepCopy } from "../src/kernel/health";
+import { shellChecks } from "../src/kernel/engine";
+
+const fs: Feature[] = [];
+const sk = (id: string, pl: ReturnType<typeof XY>, es: SketchEntity[]) => {
+  fs.push(sketch(id, pl, es));
+  return es;
+};
+const outline = sk("sTop", XY(), [
+  { id: "ol", kind: "spline", closed: true, mode: "fit", points: [[0, -1], [21, 5], [28, 35], [31, 75], [26, 104], [0, 117], [-26, 104], [-31, 75], [-28, 35], [-21, 5]] } as SketchEntity,
+]);
+fs.push({ id: "mouse", name: "Shape", type: "extrude", source: profile("sTop", outline), distance: 45, mode: "new" } as Feature);
+const side = sk("sSide", YZ(-40), [
+  { id: "bot", kind: "line", a: [-5, 0], b: [122, 0] } as SketchEntity,
+  { id: "back", kind: "line", a: [122, 0], b: [122, 11] } as SketchEntity,
+  { id: "topc", kind: "spline", closed: false, mode: "fit", points: [[122, 11], [104, 28], [74, 37.5], [40, 31], [10, 20], [-5, 15]] } as SketchEntity,
+  { id: "front", kind: "line", a: [-5, 15], b: [-5, 0] } as SketchEntity,
+]);
+fs.push({ id: "sideCut", name: "Side shape", type: "extrude", source: profile("sSide", side), distance: 80, mode: "intersect", target: "mouse" } as Feature);
+await after(fs);
+fs.push({ id: "rimRound", name: "Round the top", type: "fillet", edges: edgeRefs("mouse", (m) => m[2] > 2), radius: 6 } as Feature);
+await after(fs);
+fs.push({ id: "footRound", name: "Round the foot", type: "fillet", edges: edgeRefs("mouse", (m) => Math.abs(m[2]) < 1e-6), radius: 1 } as Feature);
+const { errors } = await after(fs);
+check("the mouse body builds", !errors.length, errors);
+const body = bodies().get("mouse")!;
+
+/** The biggest tolerance of a shape's corners. */
+function loosest(s: typeof body): number {
+  const oc = getOC();
+  const ex = new oc.TopExp_Explorer(s.wrapped, oc.TopAbs_ShapeEnum.TopAbs_VERTEX, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
+  let most = 0;
+  for (; ex.More(); ex.Next()) {
+    const v = oc.TopoDS.Vertex(ex.Current());
+    most = Math.max(most, oc.BRep_Tool.Tolerance(v));
+    v.delete();
+  }
+  ex.delete();
+  return most;
+}
+const unit = (v: number[]) => {
+  const l = Math.hypot(v[0], v[1], v[2]);
+  return v.map((x) => x / l) as Vec3;
+};
+
+for (const t of [1.6, 1.2]) {
+  // As the step does it: on a copy of the body, hollowed from its flat bottom in one go.
+  const c = deepCopy(body);
+  const bottom = c.faces.find((f) => unit(f.normalAt().toTuple())[2] < -0.99 && Math.abs(f.center.z) < 1e-6)!;
+  const kept = c.faces.filter((g) => !g.isSame(bottom));
+  const one = c.shell(t, (finder) => finder.inList([bottom]));
+  check(`${t} thick: the one-step shell's corners are loose (over a millimetre)`, loosest(one) > 1, loosest(one));
+  const first = shellChecks(c, one, kept, t);
+  // (Asked again: the body and the shell are cut into triangles by now.)
+  const again = shellChecks(c, one, kept, t);
+  check(`${t} thick: no wall behind the foot round, and the checks say so`, !first.walls, first);
+  check(`${t} thick: the same answers asked again`, again.walls === first.walls && again.hollow === first.hollow, { first, again });
+  check(`${t} thick: hollow inside`, first.hollow && again.hollow, { first, again });
+}
+
+done();

@@ -1343,7 +1343,7 @@ export class UI {
       } else if (it.type === "choice" && (it.options.length > 4 || it.list)) {
         // Many options (e.g. fonts, more with every imported one): a drop-down that stays in the panel.
         const g = el("label", "field choice-list");
-        if (it.label) g.append(el("span", "field-label", it.label));
+        if (it.label) (g.append(el("span", "field-label", it.label)), (g.dataset.opt = it.label));
         const sel = document.createElement("select");
         for (const o of it.options) {
           const opt = document.createElement("option");
@@ -1361,6 +1361,7 @@ export class UI {
         if (it.label) g.append(el("span", "field-label", it.label));
         for (const o of it.options) {
           const b = el("button", o.id === it.value ? "active" : "", o.label);
+          b.dataset.opt = `${it.label ?? ""}|${o.label}`;
           b.addEventListener("click", () => it.onChange(o.id));
           g.append(b);
         }
@@ -1368,6 +1369,7 @@ export class UI {
       } else if (it.type === "slider") {
         const g = el("label", "field slider-field");
         g.append(el("span", "field-label", it.label));
+        g.dataset.opt = it.label;
         const r = document.createElement("input");
         r.type = "range";
         r.min = String(it.min);
@@ -1401,6 +1403,7 @@ export class UI {
         row.append(g);
       } else if (it.type === "toggle") {
         const b = el("button", `toggle${it.value ? " on" : ""}`, it.label);
+        b.dataset.opt = it.label;
         b.addEventListener("click", () => it.onChange(!it.value));
         row.append(b);
       } else {
@@ -1453,6 +1456,7 @@ export class UI {
     const kind = f.kind ?? "length";
     const label = el("label", "field");
     label.append(el("span", "field-label", f.label));
+    label.dataset.opt = f.label;
     const input = document.createElement("input");
     input.type = "text";
     input.inputMode = "decimal";
