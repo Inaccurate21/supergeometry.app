@@ -147,9 +147,10 @@ function capGrid(verts: Vec3[], faces: Cage["faces"], R: number, N: number, z: n
 
 /**
  * A new shape at a size: width × depth × height (a cylinder's or sphere's
- * width is its diameter), `rows` faces up the side. A cylinder is turned so a
- * face looks straight to the front, back and sides (a spout or a handle starts
- * from one; its corners used to point there, and it took a 22.5° turn first).
+ * width is its diameter), `rows` faces up the side. A cylinder's cage has an
+ * edge straight to the front, back and each side, as a sphere's and a torus's
+ * have: lines of the cage lie on the two upright main planes, so the shape can
+ * be cut or shaped along a mirror there without being turned first.
  */
 export function shapeCage(kind: Exclude<CagePrimitive, "plane">, size: Vec3, rows = 2): Cage {
   const r = Math.max(1, Math.round(rows));
@@ -160,9 +161,10 @@ export function shapeCage(kind: Exclude<CagePrimitive, "plane">, size: Vec3, row
     return { faces: c.faces, verts: c.verts.map((v) => [v[0], (v[1] * size[1]) / size[0], (v[2] * size[2]) / size[0]] as Vec3) };
   }
   const c = cylinderCage(size[0], size[2], r);
-  const t = -Math.PI / 8;
   const sy = size[1] / size[0];
-  return { faces: c.faces, verts: c.verts.map(([x, y, z]) => [x * Math.cos(t) - y * Math.sin(t), (x * Math.sin(t) + y * Math.cos(t)) * sy, z] as Vec3) };
+  // (Points that are on a main plane: exactly on it, not a hair off.)
+  const flat = (x: number) => (Math.abs(x) < 1e-9 ? 0 : x);
+  return { faces: c.faces, verts: c.verts.map(([x, y, z]) => [flat(x), flat(y * sy), z] as Vec3) };
 }
 
 export function primitiveCage(kind: CagePrimitive, at: Vec3 = [0, 0, 0]): Cage {
