@@ -304,6 +304,15 @@ export let onStep: ((featureId: string) => void) | null = null;
 export function setOnStep(f: ((featureId: string) => void) | null): void {
   onStep = f;
 }
+/**
+ * The step being built now, said again from inside it: a round or bevel that says nothing for a minute is taken
+ * for one the kernel will never come back from, and refused. The app's own blend of many edges is slow and does
+ * end - it says so piece by piece. (The kernel's own, the ones with no end, say nothing.)
+ */
+let stepNow: string | null = null;
+function stillAtIt(): void {
+  if (stepNow) onStep?.(stepNow);
+}
 /** A rebuild ended by Stop before step `featureId` (every step before it built, and kept). */
 export class Stopped extends Error {
   constructor(readonly featureId: string) {
@@ -1153,6 +1162,7 @@ async function run(features: Feature[], saved = false) {
       // other work is let in - a Stop asked for, between two steps (a step itself can't be broken off). What is
       // built so far is kept: asked again, it carries on from here.
       if (!f.suppressed) {
+        stepNow = f.id;
         onStep?.(f.id);
         if (performance.now() - lastYield > 40) {
           await pause();
@@ -9399,7 +9409,11 @@ function g2Fillet(body: Shape3D, edges: Edge[], r: number): Shape3D {
 function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean): Shape3D {
   const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
   const made: { tool: Shape3D; convex: boolean; along: Vec3 | null }[] = [];
+  // The straight inside edges picked, with their ends: where two of them meet end to end (a groove turning a
+  // corner), their fills are mitred into each other there - see below.
+  const inside = edges.filter((e) => e.geomType === "LINE" && edgeTurn(body, e) === -1).map((e) => ({ e, ends: [P(e.startPoint), P(e.endPoint)] as [Vec3, Vec3] }));
   for (const e of edges) {
+    stillAtIt();
     const two = facesBeside(body, e);
     if (two.length < 2) throw new Error("That edge has a face on one side only: there's nothing to round across");
     const [fa, fb] = two;
@@ -9477,7 +9491,46 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean): 
         if (isFault(err)) throw err;
         piece = null;
       }
-    made.push({ tool: piece ?? (convex ? sparing(tool, held, body, r) : held()), convex, along: axis ? null : t });
+    // An inside edge's fill, at an end where another picked inside edge goes on from it: not cut to the two faces'
+    // outlines there - that left the two fills touching along a line only, which the kernel will not join (two
+    // bodies joined with every edge picked: "the shapes only just overlap") - but run on past the end and cut
+    // on the plane halfway between the two edges, where it meets the other fill face to face.
+    const mitred = (): Shape3D | null => {
+      if (convex || axis) return null;
+      const tolV = Math.max(1e-7, length * 1e-7);
+      const mine = [at, add(at, scale(t, length))];
+      const planes: { v: Vec3; n: Vec3 }[] = [];
+      const open: boolean[] = [];
+      for (const [k, v] of mine.entries()) {
+        const away = scale(t, k === 0 ? 1 : -1);
+        const others = inside.filter((o) => !o.e.isSame(e) && o.ends.some((q) => dist(q, v) < tolV));
+        open.push(!others.length);
+        for (const o of others) {
+          const far = dist(o.ends[0], v) < tolV ? o.ends[1] : o.ends[0];
+          const n = sub(away, norm(sub(far, v)));
+          if (len(n) > 1e-6) planes.push({ v, n: norm(n) });
+        }
+      }
+      if (!planes.length) return null;
+      // (An end with no such edge: cut there by the faces' outlines as ever - by the half of the fill on that side.)
+      let out: Shape3D = tool;
+      if (open.some(Boolean)) {
+        const whole = held();
+        const mid = add(at, scale(t, length / 2));
+        const keepHeld = halfBox(mid, scale(t, open[0] ? -1 : 1), length * 4 + d * 8);
+        const keepLong = halfBox(mid, scale(t, open[0] ? 1 : -1), length * 4 + d * 8);
+        out = open.every(Boolean) ? whole : ((whole.intersect(keepHeld) as Shape3D).fuse(tool.intersect(keepLong) as Shape3D) as Shape3D);
+      }
+      for (const pl of planes) out = out.intersect(halfBox(pl.v, pl.n, length * 4 + d * 8)) as Shape3D;
+      return isEmpty(out) ? null : out;
+    };
+    let fill: Shape3D | null = null;
+    try {
+      fill = mitred();
+    } catch (err) {
+      if (isFault(err)) throw err;
+    }
+    made.push({ tool: piece ?? (convex ? sparing(tool, held, body, r) : (fill ?? held())), convex, along: axis ? null : t });
   }
   // Two rounds side by side that run into each other along their length (both
   // edges of a block narrower than the two of them): that isn't a round that
@@ -9490,11 +9543,78 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean): 
       if (measureVolume(both) > 1e-6 * Math.pow(r, 3)) throw new Error("Those rounds run into each other - make the radius smaller");
     }
   let out = body;
-  for (const m of made) {
-    if (isEmpty(m.tool)) continue;
-    out = m.convex ? (out.cut(m.tool) as Shape3D) : checkedBoolean("fuse", out, m.tool);
+  // (The inside corners' fills first, on the body as it is, then the outside corners' cuts - which trim a fill's
+  // end where they cross it. A fill joined after the cuts beside it found its faces cut back there, and only
+  // touched what was left: two bodies joined, every edge picked, came out as "the shapes only just overlap".)
+  // (Several fills: joined to each other first, then to the body in one go. One by one, the fourth side of a
+  // groove that runs all the way round came back from the kernel as nothing at all.)
+  let filled = false;
+  const fills = made.filter((x) => !x.convex && !isEmpty(x.tool)).map((x) => x.tool);
+  if (fills.length > 1)
+    try {
+      out = checkedBoolean("fuse", body, fuseAll(fills));
+      filled = true;
+    } catch (err) {
+      if (isFault(err)) throw err;
+      out = body;
+    }
+  // Many outside cuts: in groups of cuts that are clear of each other, each group taken off in one go. One by
+  // one, each cut on a body the ones before had already made bigger, 160 of them took over two minutes; all in
+  // one go, with the cuts crossing at every corner, a minute and a half. (Kept where the body comes out a little
+  // smaller, as cuts leave it; else one by one as before.)
+  let cutAll = false;
+  {
+    const cuts = made.filter((x) => x.convex && !isEmpty(x.tool)).map((x) => x.tool);
+    if (cuts.length > 8)
+      try {
+        const boxes = cuts.map((c) => c.boundingBox.bounds as [Vec3, Vec3]);
+        const apart = (a: [Vec3, Vec3], b: [Vec3, Vec3]) => [0, 1, 2].some((k) => a[0][k] > b[1][k] + 1e-6 || b[0][k] > a[1][k] + 1e-6);
+        const groups: number[][] = [];
+        for (let k = 0; k < cuts.length; k++) {
+          const g = groups.find((list) => list.every((o) => apart(boxes[k], boxes[o])));
+          if (g) g.push(k);
+          else groups.push([k]);
+        }
+        let all = out;
+        for (const g of groups) {
+          stillAtIt();
+          all = booleanWith("cut", all, g.map((k) => cuts[k]), sizeOf(body));
+        }
+        const [v0, v1] = [Math.abs(quickVolume(out)), Math.abs(quickVolume(all))];
+        if (v1 > v0 * 0.5 && v1 < v0 && shapeValid(all)) {
+          out = all;
+          cutAll = true;
+        }
+      } catch (err) {
+        if (isFault(err)) throw err;
+      }
+  }
+  for (const m of [...made.filter((x) => !x.convex), ...made.filter((x) => x.convex)]) {
+    if (isEmpty(m.tool) || (filled && !m.convex) || (cutAll && m.convex)) continue;
+    stillAtIt();
+    if (!m.convex) out = checkedBoolean("fuse", out, m.tool);
+    else {
+      // (A cut that comes back as next to nothing - beside a fill's end, the kernel's plain cut left two crumbs
+      // of the body - is made again the tolerant way, and refused where that is no better.)
+      const plain = out.cut(m.tool) as Shape3D;
+      if (booleanVolumeOk("cut", out, m.tool, plain)) out = plain;
+      else {
+        const tolerant = fuzzyBoolean("cut", out, m.tool);
+        if (!booleanVolumeOk("cut", out, m.tool, tolerant)) throw new Error("The blend's cut did not come out");
+        out = tolerant;
+      }
+    }
   }
   return out;
+}
+
+/** The half of space the normal points into from the plane through p, as a box `L` across. */
+function halfBox(p: Vec3, n: Vec3, L: number): Shape3D {
+  let box = makeBox([-L, -L, 0], [L, L, 2 * L]) as Shape3D;
+  const across = Math.hypot(n[0], n[1]);
+  if (across > 1e-9) box = box.rotate((Math.atan2(across, n[2]) * 180) / Math.PI, [0, 0, 0], [-n[1], n[0], 0]) as Shape3D;
+  else if (n[2] < 0) box = box.rotate(180, [0, 0, 0], [1, 0, 0]) as Shape3D;
+  return box.translate(p) as Shape3D;
 }
 
 /**
@@ -9759,9 +9879,14 @@ function cornerCut(
     const there = body.intersect(zone) as Shape3D;
     if (!has(there)) return;
     if (goesOn[k]) return spare(there);
+    // (Whether a lump reaches back to the end: by its corners, one of them on the end's own plane - the zone is
+    // the end's section carried along the edge, so what of it lies on that plane lies on the section. Asked of
+    // the kernel as a distance, it was a third of the wait on a body with every edge picked.)
+    const from = k ? end : g.at;
     for (const lump of subShapes(there, "SOLID")) {
       const piece = cast(lump) as Shape3D;
-      if (distanceBetween(piece, section) > size * 1e-6) spare(piece);
+      const reaches = piece.edges.some((x) => [x.startPoint, x.endPoint].some((v) => Math.abs(dot(sub(P(v), from), g.t)) < size * 1e-6));
+      if (!reaches) spare(piece);
     }
   });
   return cutter;

@@ -50,4 +50,13 @@ for (const r of [48, 120]) {
   check(`every edge rounded ${r}: a smooth patch at each corner of the groove`, patches === 4, { patches, faces: s.faces.length });
   check(`every edge rounded ${r}: no flat steps at the groove's corners`, small === 0 && !notes.some((n) => /exactly by the app/.test(n)), { small, faces: s.faces.length, notes });
 }
+// The same edges with a Smooth round: the groove's fills are joined to each other where the groove turns a corner,
+// then to the body; the outside edges are cut after. It came back as "the shapes only just overlap".
+{
+  const res = await after([...base, { id: "F", name: "F", type: "fillet", edges, radius: 24, g2: true } as unknown as Feature], "a");
+  const s = bodies().get("a")!;
+  check("every edge rounded 24, Smooth: a sound body in one piece", !res.errors.length && health(s).healthy && health(s).solids === 1, res.errors.length ? res.errors : health(s));
+  const v = [volume(joined.body!), volume(s)];
+  check("every edge rounded 24, Smooth: it takes a little, and no more", v[1] < v[0] && v[1] > v[0] * 0.995, v);
+}
 done();
