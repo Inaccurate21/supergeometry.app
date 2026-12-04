@@ -1381,7 +1381,7 @@ export class FreeformTool implements Tool {
 
   private bridgeSelectedFaces(): void {
     const [a, b] = this.pickedFaces();
-    if (!bridgeFaces(this.cage, a, b)) return this.app.ui.toast("These two faces can't be bridged (they touch each other)");
+    if (!bridgeFaces(this.cage, a, b)) return this.app.ui.toast("These two faces can't be bridged: the tube between them would run through the shape's own faces");
     const ca = scale(this.cage.faces[a].reduce((s, v) => add(s, this.cage.verts[v]), [0, 0, 0] as Vec3), 0.25);
     const cb = scale(this.cage.faces[b].reduce((s, v) => add(s, this.cage.verts[v]), [0, 0, 0] as Vec3), 0.25);
     const span = len(sub(ca, cb));

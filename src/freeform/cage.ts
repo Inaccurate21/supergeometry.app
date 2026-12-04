@@ -1045,7 +1045,44 @@ export function bridgeFaces(cage: Cage, fa: number, fb: number): Cage | null {
   const without = { verts: cage.verts, faces: cage.faces.filter((_, i) => i !== fa && i !== fb) };
   const out = bridgeLoops(without, loopA, loopB);
   // Same points, same numbers (nothing compacted: every rim point is still used by its neighbours).
-  return out && windingAgrees(out) ? out : null;
+  const one = out && mergeBridges(out, cage.verts.length);
+  return one && windingAgrees(one) ? one : null;
+}
+
+/**
+ * A bridge beside a bridge: the wall between them is there twice, back to back - once as the old bridge's side,
+ * once as the new one's. Both go, and the two are one wider bridge (it was refused: the faces "touch"). New points
+ * (from `from` on) that lie on a point there already - an arched handle's rings beside a handle arched the same -
+ * become that point first.
+ */
+function mergeBridges(cage: Cage, from: number): Cage {
+  let faces = cage.faces;
+  let welded = false;
+  if (from < cage.verts.length) {
+    let size = 0;
+    for (const v of cage.verts) size = Math.max(size, Math.abs(v[0]), Math.abs(v[1]), Math.abs(v[2]));
+    const tol = Math.max(1e-9, size * 1e-7);
+    const cell = (v: Vec3) => v.map((x) => Math.round(x / (tol * 4))).join(",");
+    const at = new Map<string, number>();
+    for (let i = 0; i < from; i++) at.set(cell(cage.verts[i]), i);
+    const to = new Map<number, number>();
+    for (let i = from; i < cage.verts.length; i++) {
+      const j = at.get(cell(cage.verts[i]));
+      if (j !== undefined && Math.hypot(...sub3(cage.verts[i], cage.verts[j])) < tol) to.set(i, j);
+    }
+    if (to.size) {
+      welded = true;
+      faces = faces.map((f) => f.map((v) => to.get(v) ?? v) as Cage["faces"][number]);
+    }
+  }
+  const key = (f: readonly number[]) => [...f].sort((a, b) => a - b).join(",");
+  const count = new Map<string, number>();
+  for (const f of faces) count.set(key(f), (count.get(key(f)) ?? 0) + 1);
+  if (!welded && ![...count.values()].some((n) => n > 1)) return cage;
+  const kept = faces.filter((f) => count.get(key(f)) === 1);
+  if (!kept.length) return cage;
+  const next: Cage = { verts: cage.verts, faces: kept, creases: cage.creases };
+  return welded ? compact(next) : next;
 }
 
 /** Turn v the least way that takes direction u onto direction w (both unit). */
@@ -1162,7 +1199,8 @@ export function archBridge(cage: Cage, fa: number, fb: number, o: { arch: number
     for (let i = 0; i < 4; i++) faces.push([L1[i], L1[(i + 1) % 4], L2[(i + 1) % 4], L2[i]]);
   }
   const out = bridgeLoops({ verts, faces }, rings[rings.length - 1], [...B]);
-  return out && windingAgrees(out) ? out : null;
+  const one = out && mergeBridges(out, cage.verts.length);
+  return one && windingAgrees(one) ? one : null;
 }
 
 /** A run of open-border edges, as its points in order (a hole's rim: closed). */

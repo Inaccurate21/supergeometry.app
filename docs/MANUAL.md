@@ -468,7 +468,8 @@ sketch. A sketch stays in view until every region of it is used.
   then follow it, and move again when it changes. Cage tools:
   **Extrude faces** (Length, Bend, Taper and Steps sliders - a spout in one
   go), **Bridge faces** (two faces become a tube; two looking the same way
-  arch into a handle, with Arch and Segments), **Inset**, **Add edge loop**,
+  arch into a handle, with Arch and Segments; a bridge made right beside
+  another becomes one wider bridge with it), **Inset**, **Add edge loop**,
   **Add detail**. **Symmetry** mirrors every move across a plane: tap a face,
   then its mirror image on the other side of the shape (or pick one or both
   first), and the mirror goes midway between them - or choose X / Y / Z

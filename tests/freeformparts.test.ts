@@ -1,7 +1,7 @@
 // Run: npx tsx tests/freeformparts.test.ts - a freeform of several pieces (shapes added in one edit), and a surface
 // extended from border edges.
 import type { Feature, Vec3 } from "../src/doc/types";
-import { addCage, boundaryEdges, cageParts, deleteFaces, extendBorder, isClosed, planeCage, roundWallCage, selfCrossings, shapeCage, type Cage } from "../src/freeform/cage";
+import { addCage, archBridge, boundaryEdges, boxCage, bridgeFaces, cageParts, deleteFaces, extendBorder, isClosed, planeCage, roundWallCage, selfCrossings, shapeCage, windingAgrees, type Cage } from "../src/freeform/cage";
 import { subShapes } from "../src/kernel/health";
 import { after, check, done, near, volume } from "./kit";
 
@@ -138,5 +138,22 @@ const vBall = volume((await after(ff("B", ball), "B")).body);
     const last = extendBorder(pulled, [], [hole[3]])!;
     check(`three walls of a hole ${15 * tall} tall, then its last edge: the fourth wall, on the others' points - a closed tube`, last.cage.verts.length === pulled.verts.length && last.cage.faces.length === pulled.faces.length + 1 && boundaryEdges(last.cage).length === boundaryEdges(holed).length && selfCrossings(last.cage, 2, 1).length === 0 && sign !== 0, { newPoints: last.cage.verts.length - pulled.verts.length, open: boundaryEdges(last.cage).length });
   }
+}
+{
+  // A bridge beside a bridge: one wider bridge.
+  const slab = boxCage([60, 60, 20], 3);
+  const at = (g: Cage, x: number, y: number, z: number) => g.faces.findIndex((f) => [x, y, z].every((w, k) => Math.abs(f.reduce((s, v) => s + g.verts[v][k], 0) / 4 - w) < 1));
+  const hole = bridgeFaces(slab, at(slab, 0, 0, 20), at(slab, 0, 0, 0))!;
+  const wide = bridgeFaces(hole, at(hole, 20, 0, 20), at(hole, 20, 0, 0));
+  check("a tunnel beside a tunnel: one tunnel, the wall between them gone", !!wide && isClosed(wide) && windingAgrees(wide) && wide.faces.length === hole.faces.length && wide.verts.length === hole.verts.length, wide ? `${hole.faces.length} → ${wide.faces.length} faces` : "refused");
+  const v1 = volume((await after(ff("H1", hole), "H1")).body);
+  const r = wide && (await after(ff("H2", wide), "H2"));
+  check("... a sound solid with more taken out of it", !!r && !r.err && !!r.body && subShapes(r.body, "SOLID").length === 1 && volume(r.body) < v1 * 0.97, r ? (r.err ?? { v: volume(r.body), v1 }) : "");
+  const handle = archBridge(slab, at(slab, -20, -20, 20), at(slab, -20, 20, 20), { arch: 30, segments: 6 })!;
+  const both = archBridge(handle, at(handle, 0, -20, 20), at(handle, 0, 20, 20), { arch: 30, segments: 6 });
+  check("a handle beside a handle arched the same: one wider handle", !!both && isClosed(both) && windingAgrees(both) && both.faces.length === handle.faces.length + 10 && cageParts(both).length === 1, both ? `${handle.faces.length} → ${both.faces.length} faces` : "refused");
+  const vh = volume((await after(ff("G1", handle), "G1")).body);
+  const rh = both && (await after(ff("G2", both), "G2"));
+  check("... a sound solid, more than one handle's", !!rh && !rh.err && !!rh.body && subShapes(rh.body, "SOLID").length === 1 && volume(rh.body) > vh * 1.01, rh ? (rh.err ?? { v: volume(rh.body), vh }) : "");
 }
 done();
