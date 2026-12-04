@@ -74,7 +74,7 @@ import { keepVersions } from "./pastVersions";
 import { areaProperties, measureArea as trueArea, measureVolume, normalOnEdge, quickVolume, roughVolume, surfaceAt, volumeProperties } from "./ocFree";
 import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceMesh } from "./meshing";
 import { loftInLine } from "./loftAlign";
-import { edgesAlong, seamsAway } from "./seam";
+import { edgesAlong, seamsAway, smoothRun } from "./seam";
 import { railLoft } from "./loftRails";
 import { edgeOrigins, edgeSteps, faceAliases, faceMoves, faceOrigins, faceSteps, inheritTags, movedTags, oldEdgeSteps, sameSteps, seamEdges, setOrigins, tagBody, type OriginOf } from "./provenance";
 import { arrangement, closestOnEntity, onPlane, regionRef } from "../sketch/regions";
@@ -1887,6 +1887,8 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         }
         // (Plain rounds and bevels only: the others are built on whole edges, each in its own way.)
         const plainAsked = (f.type === "fillet" && !f.g2 && !f.chord && !(f.radius2 !== undefined && f.radius2 > 0 && Math.abs(f.radius2 - f.radius) > 1e-9)) || (f.type === "chamfer" && !(f.distance2 !== undefined && f.distance2 > 0));
+        // (Set where the round below is the kernel's own that no check passed, kept for want of any other.)
+        let lastResort = false;
         // The round (or bevel) of these edges on this body, by every way there is - or the reason it can't be.
         const attempt = (body: Shape3D, edges: Edge[]): Shape3D => {
         let result: Shape3D | null = null;
@@ -2201,7 +2203,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // (No other way made it either: the kernel's own, where it at least took material from the right side - a
         // helical wheel's 180 tooth edges bevelled come out "not valid" to the kernel's own check, and sound. The
         // checks every edit ends with still stand in its way.)
-        if (!result && asGiven && rightWay(asGiven)) result = asGiven;
+        if (!result && asGiven && rightWay(asGiven)) {
+          result = asGiven;
+          lastResort = true;
+        }
         if (result && f.type === "fillet" && !f.g2 && (f.setback ?? 0) > 0) result = setbackCorners(result, edges, f.setback!, f.radius * Math.max(1, r2 ? r2 / f.radius : 1));
         if (!result) {
           const what = f.type === "fillet" ? "radius" : "distance";
@@ -2241,8 +2246,50 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           } catch (err) {
             if (isFault(err)) throw err;
           }
-        if (!result) result = attempt(body, edges);
-        let made = flatSplinesPlain(result);
+        if (!result) {
+          const notesBefore = editNotes.length;
+          let why: unknown = null;
+          lastResort = false;
+          try {
+            result = attempt(body, edges);
+          } catch (err) {
+            if (isFault(err)) throw err;
+            why = err;
+          }
+          // Refused, or only the kernel's own broken one to give: the edges that run on smoothly from the picked ones
+          // taken with them (see smoothRun) - a loft's top rim, one of its arcs picked: refused at every size, the
+          // whole rim made at once by the kernel. Only the kernel's own, asked once (a hair less where that would
+          // take a face's whole width, as takesWholeFace), and only where it comes out clean (as kernelClean) and
+          // takes material from the side the picked edges do. Where nothing runs on smoothly from the picked edges
+          // a refusal costs only a look at the edges that meet them. (A second try a hair less, as the kernel's
+          // round above, made none of the 15 the surveys made by this way and cost a kernel's try in 56 others.)
+          // (Not where the picked edges have no corner at all: what runs on from those is other edges altogether.)
+          // (Nor with a setback: the round carried on is made without one, and the setback's own refusal - its
+          // corners not all picked, or too small - is what has to be said.)
+          const setback = f.type === "fillet" && (f.setback ?? 0) > 0;
+          const run = plainAsked && !setback && (why || lastResort) ? smoothRun(body, edges, (e) => !smoothEdge(body, e)) : null;
+          const bevel = f.type === "chamfer";
+          if (run && !edges.every((e) => smoothEdge(body, e)) && !roundsCollide(body, run, f.radius, bevel))
+            try {
+              const r = takesWholeFace(body, run, f.radius, bevel) ? f.radius * (1 - 1e-6) : f.radius;
+              const turns = edges.map((e) => edgeTurn(body, e));
+              const v0 = Math.abs(volumeOf(body));
+              const all = (bevel ? body.chamfer(r, (finder) => finder.inList(run)) : body.fillet(r, (finder) => finder.inList(run))) as Shape3D;
+              const v1 = Math.abs(volumeOf(all));
+              const side = turns.every((t) => t === 1) ? v1 < v0 : turns.every((t) => t === -1) ? v1 > v0 : true;
+              if (side && isHealthy(healthOf(all)) && subShapes(all, "SOLID").length === subShapes(body, "SOLID").length && looseness(all) <= Math.max(sizeOf(body) * 1e-4, looseness(body) * 1.05)) {
+                const n = run.length - edges.length;
+                editNotes.length = notesBefore;
+                editNotes.push(`The ${bevel ? "bevel" : "round"} was carried on along ${n} more edge${n > 1 ? "s" : ""} that ${n > 1 ? "run" : "runs"} on smoothly from ${edges.length > 1 ? "those" : "the one"} picked: it could not stop where they meet.`);
+                result = all;
+                why = null;
+              }
+            } catch (err) {
+              if (isFault(err)) throw err;
+            }
+          if (why) throw why;
+        }
+        let made = flatSplinesPlain(result!);
         if (seamless)
           try {
             const one = unify(made);
