@@ -1877,6 +1877,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         }
         let edges = found.filter((e): e is Edge => !!e);
         if (!edges.length) throw new Error(EDGE_GONE);
+        const pickedAll = edges;
         // Edges with no corner along them, picked with others that have one (a face's whole outline, one side of
         // it running smoothly into a round made before): left as they are, the rest rounded. The kernel, given one
         // such edge among the others, refuses them all - and "too big" was all that was said.
@@ -2049,9 +2050,31 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           const PLAIN = new Set(["PLANE", "CYLINDRE", "CONE", "SPHERE", "TORUS"]);
           return body.faces.every((fc) => PLAIN.has(fc.geomType) || !fc.edges.some((x) => edges.some((e) => e.isSame(x))));
         };
+        // Every edge of a body with flat faces only (a faceted shape, its corners of four, five, six edges, inside
+        // folds among them - the kernel builds no corner there or one with gaps, and edge by edge the rounds run
+        // past each other in fins): the whole body rounded at once, as a ball rolling over it leaves it.
+        const flatWhole = (): Shape3D | null => {
+          if (f.type !== "fillet" || f.g2 || r2 || f.chord || (f.setback ?? 0) > 0) return null;
+          if (!body.faces.every((fc) => fc.geomType === "PLANE") || !body.edges.every((e) => pickedAll.some((x) => x.isSame(e)))) return null;
+          try {
+            const all = flatSplinesPlain(roundFlatBody(body, f.radius));
+            if (!sane(all) || pinchedEdges(all) > pinchedEdges(body) || looseness(all) > Math.max(sizeOf(body) * 1e-4, looseness(body) * 1.05)) return null;
+            // (The nearly flat edges, said above to be left as they are: rounded with the rest here.)
+            for (let i = editNotes.length - 1; i >= 0; i--) if (/smooth already/.test(editNotes[i])) editNotes.splice(i, 1);
+            editNotes.push("Every edge of this flat-faced body was rounded at once by the app's own exact round: the kernel builds no clean corner where this many edges meet.");
+            return all;
+          } catch (err) {
+            if (isFault(err)) throw err;
+            return null;
+          }
+        };
         if (result && ((f.type === "fillet" && !f.g2 && !r2 && !f.chord) || (f.type === "chamfer" && !d2))) {
           const slack = sizeOf(body) * 1e-4;
           const was = looseness(result);
+          if (was > Math.max(slack, looseness(body) * 1.05)) {
+            const all = flatWhole();
+            if (all) result = all;
+          }
           // (Tight enough to take in its place: a tenth of how loose the kernel's was, and no looser than a
           // twentieth of a millimetre or so - the app's own round of 18.5 came out good to 0.03.)
           // (Nor is it held to be tighter than the body it is made on: a body loose already stays that loose.)
@@ -2169,10 +2192,14 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           // (One after another only where the kernel's or the app's own came out and was not a shape to keep: a
           // round that does not fit - two that run into each other on a thin wall - is not made to fit that way.)
           let broken = wrong;
-          if (f.type === "fillet")
+          {
+            const all = flatWhole();
+            if (all) result = all;
+          }
+          if (!result && f.type === "fillet")
             try {
               const exact = flatSplinesPlain(blendFillet(body, edges, f.radius, false));
-              if (!sane(exact)) broken = true;
+              if (!sane(exact) || pinchedEdges(exact) > pinchedEdges(body)) broken = true;
               else {
                 result = exact;
                 editNotes.push(wrong ? "The round was built exactly by the app: the kernel's own came out broken here." : "The round was too big for a face beside it, so it cuts on through that face's far edge (still exactly round).");
@@ -9775,6 +9802,167 @@ function heldByRound(tool: Shape3D, flat: [Face, Vec3], round: Face, axis: { c: 
     }
   if (hi - lo > 1e-9) out = out.intersect(makeCylinder(reach + 3 * d, hi - lo, add(axis.c, scale(axis.dir, lo)), axis.dir) as Shape3D) as Shape3D;
   return out;
+}
+
+/**
+ * A body with flat faces only, every edge of it rounded `r` at once: what a ball of that radius leaves of it,
+ * rolling over it. Outside corners of any number of edges come out as the ball's own (pieces of ball and of
+ * cylinder, exact), an inside fold as the round the ball leaves rolling along it.
+ * Made as the kernel can build it: the body cut along its inside folds into pieces with outside corners only;
+ * each piece brought in by `r` (its flat faces moved in - not those of the cuts), with what the ball beside a fold
+ * leaves standing there; each grown back by `r` with round corners; all of them joined.
+ * Throws where it does not come out.
+ */
+function roundFlatBody(body: Shape3D, r: number): Shape3D {
+  const oc = getOC();
+  const size = sizeOf(body);
+  const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
+  type Flat = { p: Vec3; n: Vec3 };
+  const flatOf = (fc: Face): Flat => {
+    const c = fc.center;
+    return { p: P(c), n: norm(P(fc.normalAt(c))) };
+  };
+  const onFlat = (fc: Face, pl: Flat) => {
+    const q = flatOf(fc);
+    return Math.abs(Math.abs(dot(q.n, pl.n)) - 1) < 1e-7 && Math.abs(dot(sub(q.p, pl.p), pl.n)) < size * 1e-7;
+  };
+  const vol = (x: Shape3D) => Math.abs(quickVolume(x));
+  const none = (x: Shape3D) => !(vol(x) > size * size * size * 1e-12);
+  const solidsOf = (x: Shape3D) => subShapes(x, "SOLID").map((one) => cast(one) as Shape3D);
+  /** The half of space the normal points into, from the plane through p: a box far bigger than the body. */
+  const half = (p: Vec3, n: Vec3): Shape3D => {
+    const L = size * 4;
+    let box = makeBox([-L, -L, 0], [L, L, 2 * L]) as Shape3D;
+    const across = Math.hypot(n[0], n[1]);
+    if (across > 1e-9) box = box.rotate((Math.atan2(across, n[2]) * 180) / Math.PI, [0, 0, 0], [-n[1], n[0], 0]) as Shape3D;
+    else if (n[2] < 0) box = box.rotate(180, [0, 0, 0], [1, 0, 0]) as Shape3D;
+    return box.translate(p) as Shape3D;
+  };
+  /** The two flats either side of an edge that folds inwards (none: an outside edge, or a flat one). */
+  const foldAt = (on: Shape3D, e: Edge): [Flat, Flat] | null => {
+    const two = facesBeside(on, e);
+    if (two.length !== 2) return null;
+    const [A, B] = two.map(flatOf);
+    if (dot(A.n, B.n) > 1 - 1e-9) return null;
+    const at = P(e.pointAt(0.5));
+    const t = norm(sub(P(e.endPoint), P(e.startPoint)));
+    const probe = Math.max(1e-4, e.length * 1e-3);
+    let u = norm(cross(B.n, t));
+    const q = makeVertex(add(at, scale(u, probe)));
+    if (distanceBetween(two[1], q) > probe * 0.5) u = scale(u, -1);
+    q.delete();
+    return dot(A.n, u) > 1e-6 ? [A, B] : null;
+  };
+  // The pieces: cut along the plane that halves each inside fold, till none is left.
+  type Piece = { s: Shape3D; cuts: Flat[] };
+  const pieces: Piece[] = [];
+  const split = (s: Shape3D, cuts: Flat[], depth: number) => {
+    let fold: { p: Vec3; n: Vec3 } | null = null;
+    for (const e of s.edges) {
+      const two = foldAt(s, e);
+      if (!two) continue;
+      fold = { p: P(e.pointAt(0.5)), n: norm(sub(two[0].n, two[1].n)) };
+      break;
+    }
+    if (!fold) {
+      pieces.push({ s, cuts });
+      if (pieces.length > 40) throw new Error("too many pieces");
+      return;
+    }
+    if (depth > 12) throw new Error("the folds do not come apart");
+    const whole = vol(s);
+    for (const side of [1, -1]) {
+      const box = half(fold.p, scale(fold.n, side));
+      const part = s.intersect(box) as Shape3D;
+      box.delete();
+      for (const one of solidsOf(part)) {
+        if (none(one)) continue;
+        if (vol(one) > whole * (1 - 1e-9)) throw new Error("a fold that does not cut");
+        split(one, [...cuts, fold], depth + 1);
+      }
+    }
+  };
+  split(body, [], 0);
+  // Beside each inside fold: what a ball rolling along it outside leaves standing past the two moved-in flats
+  // (between them and the ball's middle, twice the radius from where that runs).
+  const folds: { A: Flat; B: Flat; left: Shape3D }[] = [];
+  for (const e of body.edges) {
+    const two = foldAt(body, e);
+    if (!two) continue;
+    const [A, B] = two;
+    const m = norm(add(A.n, B.n));
+    const k = r / dot(m, A.n);
+    const [p, q] = [P(e.startPoint), P(e.endPoint)];
+    const along = sub(q, p);
+    const t = norm(along);
+    const c = add(p, scale(m, k));
+    const tri = makePolygon([add(c, scale(A.n, -2 * r)), sub(p, scale(m, k)), add(c, scale(B.n, -2 * r))]);
+    const prism = basicFaceExtrusion(tri, new Vector(along)) as unknown as Shape3D;
+    const roll = makeCylinder(2 * r, len(along) + 2 * r, sub(c, scale(t, r)), t) as Shape3D;
+    folds.push({ A, B, left: prism.cut(roll) as Shape3D });
+    roll.delete();
+  }
+  // A piece's flats to move in: its own (not the cuts'), and each face of the body it only touches - at a point
+  // or along an edge, the piece all on the inner side of it. (A cut through a corner leaves the corner's other
+  // faces on the far piece; the ball is held off by them all the same, and without them a round came out
+  // standing a tenth of the radius proud of the side it ran into.)
+  const bodyFlats = body.faces.map((fc) => ({ fc, pl: flatOf(fc) }));
+  const flatsOf = (piece: Piece): { fc: Face; pl: Flat }[] => {
+    const own = piece.s.faces.filter((fc) => !piece.cuts.some((c) => onFlat(fc, c))).map((fc) => ({ fc, pl: flatOf(fc) }));
+    const points = piece.s.edges.flatMap((e) => [P(e.startPoint), P(e.endPoint)]);
+    const tol = size * 1e-7;
+    const touching = bodyFlats.filter(
+      ({ fc, pl }) =>
+        !own.some((o) => onFlat(o.fc, pl)) &&
+        points.every((v) => dot(sub(v, pl.p), pl.n) < tol) &&
+        points.some((v) => Math.abs(dot(sub(v, pl.p), pl.n)) < tol) &&
+        distanceBetween(fc, piece.s) < tol * 10,
+    );
+    return [...own, ...touching];
+  };
+  const movedIn = (piece: Piece, flats: { fc: Face; pl: Flat }[], skip: (fc: Face) => boolean): Shape3D => {
+    let now = piece.s;
+    for (const { fc, pl } of flats) {
+      if (skip(fc)) continue;
+      const box = half(add(pl.p, scale(pl.n, -r)), pl.n);
+      now = now.cut(box) as Shape3D;
+      box.delete();
+      if (none(now)) break;
+    }
+    return now;
+  };
+  const grown: Shape3D[] = [];
+  for (const piece of pieces) {
+    const flats = flatsOf(piece);
+    let inner = movedIn(piece, flats, () => false);
+    for (const fold of folds) {
+      const room = movedIn(piece, flats, (fc) => onFlat(fc, fold.A) || onFlat(fc, fold.B));
+      if (none(room)) continue;
+      const left = fold.left.intersect(room) as Shape3D;
+      if (none(left)) continue;
+      inner = none(inner) ? left : unify(inner.fuse(left) as Shape3D, size);
+    }
+    if (none(inner)) continue;
+    for (const one of solidsOf(inner)) {
+      if (none(one)) continue;
+      const off = new oc.BRepOffsetAPI_MakeOffsetShape();
+      const progress = new oc.Message_ProgressRange();
+      try {
+        off.PerformByJoin(one.wrapped, r, 1e-6, oc.BRepOffset_Mode.BRepOffset_Skin, false, false, oc.GeomAbs_JoinType.GeomAbs_Arc, false, progress);
+        if (!off.IsDone()) throw new Error("a piece did not grow back");
+        let got = cast(off.Shape()) as AnyShape;
+        if (got.wrapped.ShapeType() === oc.TopAbs_ShapeEnum.TopAbs_SHELL) got = makeSolid([got as never]);
+        if (!shapeValid(got as Shape3D)) throw new Error("a piece grew back broken");
+        grown.push(got as Shape3D);
+      } finally {
+        progress.delete();
+        off.delete();
+      }
+    }
+  }
+  if (!grown.length) throw new Error("nothing is left of the body at this radius");
+  // (A tolerance a third of the usual: at ten times this the pieces came together with whole sides missing.)
+  return grown.length === 1 ? grown[0] : booleanWith("fuse", grown[0], grown.slice(1), size / 3);
 }
 
 /**

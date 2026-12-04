@@ -338,6 +338,9 @@ sketch. A sketch stays in view until every region of it is used.
 - **Fillet / Chamfer** - tap edges, drag the dot (outward rounds, inward
   bevels) or type a size in the box on the model; variables work too. A
   fillet that can't be made leaves the edge sharp with a note in History.
+  On a faceted body (flat faces only) with every edge picked, the whole body
+  is rounded as a ball rolling over it leaves it: corners where five or six
+  edges meet, and folds that go inwards, come out whole.
 - **Direct touch** - what is picked is dragged by itself: a face pushed or
   pulled, a sketch's shape pulled up into a solid, an edge rounded, a body
   slid over the floor. On a touch screen press and hold a face, shape or edge
