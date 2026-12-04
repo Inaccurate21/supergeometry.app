@@ -503,8 +503,10 @@ sketch. A sketch stays in view until every region of it is used.
   Items a freeform body is Freeform Body 1, 2… Undo / Redo step through the cage changes. A shape that
   passes through itself shows red and is refused. With edges picked the line
   has Move / Turn / Scale, **Edges** - one menu of what can be done to them
-  (Sharp or Smooth edge, Sharp or Smooth loop, Add or Remove edge loop, Fill
-  hole, Bridge holes, Round edge) - **Fill to a plane…** (an
+  (Sharp or Smooth edge, Sharp or Smooth loop, Add or Remove edge loop,
+  Bridge holes, Round edge), **Fill hole** (a hole's edge picked: closed
+  with faces; a tube's two open ends filled make it a closed body),
+  **Fill to a plane…** (an
   edge of a hole's rim) and **Select**. A box dragged from empty space picks
   points, edges and faces under it (to the right: what is wholly inside; to
   the left: all it touches). **Select**, at the end of the line, then keeps

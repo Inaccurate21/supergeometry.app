@@ -1159,7 +1159,7 @@ export class FreeformTool implements Tool {
         });
     }
     const loops = everything ? [] : this.pickedLoops();
-    if (loops.length === 1) acts.push({ id: "fill", label: "Fill hole", run: () => this.fillHoles(loops) });
+    // (Fill hole: a button of its own on the line, beside Extend surface - the other thing an open end is picked for.)
     if (loops.length === 2) acts.push({ id: "bridge", label: "Bridge holes", run: () => this.fillHoles(loops) });
     const runs = everything ? [] : this.pickedRuns();
     // Two rows of open edges picked: Connect, a button of its own on the line - faces between the two. On two pieces
@@ -1182,6 +1182,7 @@ export class FreeformTool implements Tool {
     if (acts.length) items.push({ type: "choice", menu: "Edges", options: acts.map(({ id, label }) => ({ id, label })), value: "", onChange: (id) => acts.find((a) => a.id === id)?.run() });
     if (extend) items.push({ type: "button", label: "Extend surface", icon: "extrude", onClick: extend });
     if (across) items.push({ type: "button", label: "Connect", icon: "loft", onClick: () => this.connectRuns(runs) });
+    if (loops.length) items.push({ type: "button", label: loops.length > 1 ? "Fill holes" : "Fill hole", icon: "fill", onClick: () => this.fillEach(loops) });
     // Fill to a plane: from a hole's rim picked. (Edges inside the shape: as on a shape with no hole - the whole
     // surface's Fill to a plane is on the line with nothing picked.)
     if (loops.length === 1)
@@ -1634,6 +1635,34 @@ export class FreeformTool implements Tool {
     const loop = loops.reduce((m, l) => (near(l) < near(m) ? l : m), loops[0]);
     this.fillHoles([loop]);
     return true;
+  }
+
+  /**
+   * Each of these holes closed with faces (a tube's two open ends: a closed shape, a body). A hole with an odd
+   * number of edges makes the cage twice as fine first; the holes after it are found again in that cage.
+   */
+  private fillEach(loops: number[][]): void {
+    let cage = this.cage;
+    let refined = false;
+    let done = 0;
+    for (const loop of loops) {
+      const now = holeLoops(cage, new Set(boundaryEdges(cage).map(([a, b]) => cageEdgeKey(a, b)))).find((l) => l.includes(loop[0]) && l.includes(loop[1]));
+      const filled = now && fillHole(cage, now);
+      if (!filled) continue;
+      cage = filled.cage;
+      refined ||= filled.refined;
+      done++;
+    }
+    if (!done) return this.app.ui.toast(loops.length > 1 ? "Those holes can't be filled" : "That hole can't be filled");
+    this.remember();
+    this.note(done > 1 ? `Fill ${done} holes` : "Fill hole");
+    this.cage = carryCreases(this.cage, cage);
+    this.picks = [];
+    this.rebuild();
+    this.selectionChanged();
+    this.panelHint();
+    const closed = isClosed(this.cage);
+    this.app.ui.toast(`${done > 1 ? "Holes" : "Hole"} filled${refined ? " - the cage got twice as fine for it, the shape stays the same" : ""}${closed ? ". The shape is closed: it will be a solid body" : ""}`);
   }
 
   private fillHoles(loops: number[][]): void {
