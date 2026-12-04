@@ -70,4 +70,28 @@ const vBall = volume((await after(ff("B", ball), "B")).body);
   const names = (named.r as any).bodies.map((b: any) => b.name).join();
   check("freeform bodies are named Freeform Body, an open one Surface", names === "Freeform Body 1,Surface 1", names);
 }
+{
+  // A hole's whole edge extended: straight out of the hole, every point the same way (as Extrude pulls a face).
+  const sheet = planeCage([60, 60], 4);
+  const up = (c: Cage) => { const [a, b, , d] = c.faces[0].map((i) => c.verts[i]); return Math.sign((b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0])); };
+  for (const [what, del] of [["one face", [5]], ["two faces side by side", [5, 6]], ["two faces corner to corner", [5, 10]]] as const) {
+    const holed = deleteFaces(sheet, [...del]);
+    const hole = boundaryEdges(holed).filter(([a, b]) => [a, b].every((i) => Math.abs(holed.verts[i][0]) < 29 && Math.abs(holed.verts[i][1]) < 29));
+    const r = extendBorder(holed, [], hole)!;
+    const rise = r.verts.map((i) => r.cage.verts[i][2] * up(sheet));
+    const aside = r.edges.every(([a, b]) => Math.hypot(r.cage.verts[a][0] - r.cage.verts[b][0], r.cage.verts[a][1] - r.cage.verts[b][1]) > 1);
+    check(`a hole in a flat surface (${what}), all its edges extended: every point up out of it by the same, none left behind`, rise.every((z) => z > 1 && Math.abs(z - rise[0]) < 1e-6) && aside && r.cage.faces.length === holed.faces.length + hole.length, rise);
+  }
+  const ball = shapeCage("sphere", [40, 40, 40], 2);
+  const zTop = Math.max(...ball.verts.map((v) => v[2]));
+  const cut = deleteFaces(ball, ball.faces.flatMap((f, i) => (f.some((v) => ball.verts[v][2] === zTop) ? [i] : [])));
+  const rim = boundaryEdges(cut);
+  const neck = extendBorder(cut, [], rim)!;
+  const moved = neck.verts.map((i, k) => { const from = cut.verts[[...new Set(rim.flat())][k]]; return from ? 0 : 0; });
+  const rimZ = Math.max(...cut.verts.map((v) => v[2]));
+  const wide = (ids: number[], c: Cage) => Math.max(...ids.map((i) => Math.hypot(c.verts[i][0], c.verts[i][1])));
+  check("a ball with its top faces off, the hole's edge extended: a neck straight up, as wide as the hole", moved.length > 0 && neck.verts.every((i) => neck.cage.verts[i][2] > rimZ + 1) && Math.abs(wide(neck.verts, neck.cage) - wide([...new Set(rim.flat())], cut)) < 1e-6, { rimZ, z: neck.verts.map((i) => neck.cage.verts[i][2]) });
+  const outer = extendBorder(sheet, [], boundaryEdges(sheet))!;
+  check("a surface's whole outer edge extended: wider, still flat (not a wall)", outer.verts.every((i) => Math.abs(outer.cage.verts[i][2]) < 1e-9 && Math.max(Math.abs(outer.cage.verts[i][0]), Math.abs(outer.cage.verts[i][1])) > 31));
+}
 done();

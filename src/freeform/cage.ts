@@ -1791,9 +1791,61 @@ export function extendBorder(cage: Cage, picked: number[], only?: [number, numbe
     for (const v of [a, b]) out.set(v, add3(out.get(v) ?? [0, 0, 0], d));
   }
   const len = total / border.length;
+  // A hole's whole edge (the edges picked run all the way round, and the surface beside them leans in over the
+  // hole): pulled straight out of the hole, every point the same way, as Extrude pulls a face - a tube from a hole
+  // in a flat surface, a neck from one in a ball. In the surface's own way they all ran into the hole, onto each
+  // other, and a point between two edges that pull against each other stayed where it was.
+  // (Edges that hang together, each of their points left as often as it is come to: one or more whole rings.)
+  const group = new Map<number, number>();
+  const find = (i: number): number => {
+    let r = group.get(i) ?? i;
+    if (r !== i) group.set(i, (r = find(r)));
+    return r;
+  };
+  for (const [a, b] of border) group.set(find(a), find(b));
+  const rings = new Map<number, [number, number][]>();
+  for (const e of border) (rings.get(find(e[0])) ?? rings.set(find(e[0]), []).get(find(e[0]))!).push(e);
+  for (const ring of rings.values()) {
+    const turn = new Map<number, number>();
+    for (const [a, b] of ring) (turn.set(a, (turn.get(a) ?? 0) + 1), turn.set(b, (turn.get(b) ?? 0) - 1));
+    if (ring.length < 3 || [...turn.values()].some((t) => t !== 0)) continue;
+    const pts = [...turn.keys()];
+    const mid = mul3(pts.reduce((q, i) => add3(q, cage.verts[i]), [0, 0, 0] as Vec3), 1 / pts.length);
+    let n: Vec3 = [0, 0, 0];
+    for (const [a, b] of ring) {
+      const [A, B] = [sub3(cage.verts[a], mid), sub3(cage.verts[b], mid)];
+      n = add3(n, [A[1] * B[2] - A[2] * B[1], A[2] * B[0] - A[0] * B[2], A[0] * B[1] - A[1] * B[0]]);
+    }
+    let leans = 0;
+    for (const i of pts) {
+      const A = sub3(cage.verts[i], mid);
+      const d = out.get(i);
+      const dl = d ? Math.hypot(...d) : 0;
+      const al = Math.hypot(...A);
+      if (d && dl > 1e-9 && al > 1e-9) leans += dot3(d, A) / (dl * al);
+    }
+    const nl = Math.hypot(...n);
+    // (Not leaning in - a box's open top, a sheet's outer edge: on in the surface's own way, as before.)
+    if (nl < 1e-12 || leans / pts.length > -0.2) continue;
+    // (The edges run round a hole against the surface's own turn: out of it is against the ring's turn.)
+    const way = mul3(n, -1 / nl);
+    for (const i of pts) out.set(i, way);
+  }
   const verts = [...cage.verts];
   const copy = new Map<number, number>();
-  for (const [v, d] of out) {
+  for (const [v, d0] of out) {
+    let d = d0;
+    // (A point whose edges pull against each other - two holes that meet at it: out of the surface there, the way
+    // its faces look, so it does not stay where it was.)
+    if (Math.hypot(...d) < 0.3) {
+      let n: Vec3 = [0, 0, 0];
+      for (const f of cage.faces) {
+        if (!f.includes(v)) continue;
+        const [p, q] = [sub3(cage.verts[f[2]], cage.verts[f[0]]), sub3(cage.verts[f[3]], cage.verts[f[1]])];
+        n = add3(n, [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]]);
+      }
+      if (Math.hypot(...n) > 1e-12) d = n;
+    }
     const l = Math.hypot(...d) || 1;
     copy.set(v, verts.length);
     verts.push(add3(cage.verts[v], mul3(d, len / l)));
