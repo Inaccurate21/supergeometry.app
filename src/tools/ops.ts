@@ -4264,6 +4264,11 @@ export class ThreadOp extends FeatureOp<ThreadFeature> {
     lastThread = { r: this.round.r, hole: this.round.hole, pitch: this.feature.pitch, left: this.feature.left };
   }
 
+  /** (No outline of what it changes: the thread shown is the change, and thousands of dashed lines over it hid it.) */
+  protected outlinesChange(): boolean {
+    return false;
+  }
+
   enter(): void {
     super.enter();
     this.update();
