@@ -24,7 +24,8 @@ export const UPDATES: Update[] = [
       "Quicker: dragging a Shell's thickness on a freeform body (a guitar body about 11 seconds a frame, now about 4 and a half); dragging the size of a round or bevel on many edges (a guitar's 40 frets three times quicker, a gear's tooth bevels about 14 % quicker); a round's preview (a guitar's back edge 1.2 seconds a frame, now 0.8); and Measure asked again about the same part, about 25 times quicker, so it keeps up while you drag.",
       "A long session uses far less memory: it grows a tenth to a half as fast as before, so the engine has to start over (a pause, and the quick Undo steps lost) far less often. Sketches with many lines and arcs leave almost nothing behind.",
       "Freeform: Add, on the line before Symmetry, puts one more box, cylinder, sphere, torus or surface in the shape being edited, beside what is there, to shape with it, bridge to it or connect to it. Pieces that run into each other become one solid.",
-      "Freeform: with edges of a surface's open border picked (one or several), Edges has Extend surface: a new face beyond each edge, its outer edge picked to drag further out. On a surface with a thickness too.",
+      "Freeform: with edges of an open border picked (one or several: a surface's outer edge, or the edge of a hole left by deleted faces), Extend surface is a button on the line: a new face beyond each edge, its outer edge picked to drag further out. On a surface with a thickness too.",
+      "Freeform: a new shape's width, depth, height and faces stay on the line after it is moved by its arrows, to be changed where it now is. In Items a freeform body is named Freeform Body 1, 2 and so on.",
       "When a step can't be made, its message says what to try, such as a smaller size or a thinner wall, and a round or bevel that can't be made is turned down sooner.",
     ],
     fixed: [

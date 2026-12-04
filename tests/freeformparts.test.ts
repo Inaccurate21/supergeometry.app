@@ -1,7 +1,7 @@
 // Run: npx tsx tests/freeformparts.test.ts - a freeform of several pieces (shapes added in one edit), and a surface
 // extended from border edges.
 import type { Feature, Vec3 } from "../src/doc/types";
-import { addCage, boundaryEdges, cageParts, extendBorder, isClosed, planeCage, roundWallCage, selfCrossings, shapeCage, type Cage } from "../src/freeform/cage";
+import { addCage, boundaryEdges, cageParts, deleteFaces, extendBorder, isClosed, planeCage, roundWallCage, selfCrossings, shapeCage, type Cage } from "../src/freeform/cage";
 import { subShapes } from "../src/kernel/health";
 import { after, check, done, near, volume } from "./kit";
 
@@ -55,5 +55,19 @@ const vBall = volume((await after(ff("B", ball), "B")).body);
   check("... a sharp edge on it is still sharp", sharp?.cage.creases?.length === 1);
   const built = await after(ff("X", r2!.cage, { thickness: 2, thickSide: "up", thickRound: false }), "X");
   check("... and it builds: a plate three faces long", !built.err && volume(built.body) > 60 * 60 * 2 * 2, built.err ?? volume(built.body));
+}
+{
+  // A box with its top taken off: the hole's edges extended go on up, the way the walls run.
+  const top = box.faces.findIndex((f) => f.every((i) => box.verts[i][2] === Math.max(...box.verts.map((v) => v[2]))));
+  const open = deleteFaces(box, box.faces.flatMap((f, i) => (f.every((v) => box.verts[v][2] === Math.max(...box.verts.map((q) => q[2]))) ? [i] : [])));
+  const rim = boundaryEdges(open);
+  const hi = Math.max(...open.verts.map((v) => v[2]));
+  const r = extendBorder(open, [], rim);
+  check("a box with its top deleted, the hole's edges extended: the walls go on upwards, a face from each edge", top >= 0 && !!r && r.cage.faces.length === open.faces.length + rim.length && r.verts.every((i) => r.cage.verts[i][2] > hi + 1), r && r.verts.map((i) => r.cage.verts[i][2]));
+  const one = extendBorder(open, [], [rim[0]]);
+  check("... one of its edges alone: one face more", !!one && one.cage.faces.length === open.faces.length + 1);
+  const named = await after([...ff("FB", box), ...ff("FS", planeCage([20, 20], 1), { surface: true })]);
+  const names = (named.r as any).bodies.map((b: any) => b.name).join();
+  check("freeform bodies are named Freeform Body, an open one Surface", names === "Freeform Body 1,Surface 1", names);
 }
 done();

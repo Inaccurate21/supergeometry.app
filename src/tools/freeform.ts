@@ -44,7 +44,8 @@ type Follow = { fo: FreeformFollow; expr: string; drag?: Drag };
  */
 type Live =
   /** (`base`: a shape added to a freeform being edited - the cage it is added to, the shape beside it.) */
-  | { kind: "shape"; prim: "box" | "cylinder" | "sphere" | "torus"; size: Vec3; rows: number; base?: Cage }
+  /** (`at`: how far it has been moved from where it is made - its sizes stay on the line after a move.) */
+  | { kind: "shape"; prim: "box" | "cylinder" | "sphere" | "torus"; size: Vec3; rows: number; base?: Cage; at?: Vec3 }
   /** A new flat surface on the plane picked: its width, depth and faces in the card. */
   | { kind: "sheet"; size: [number, number]; rows: number; at: Vec3; x: Vec3; y: Vec3; n: Vec3; base?: Cage }
   | { kind: "sweep"; base: Cage; face: number; steps: number; length: number; bend: number; taper: number; size: number }
@@ -1110,17 +1111,15 @@ export class FreeformTool implements Tool {
     const rimPicked = !everything && edges.some((e) => open.has(key(e)));
     // Edges of the open border picked (one or several): the surface goes on beyond them, a new face from each, and
     // the new outer edges are picked - to drag further out.
-    if (rimPicked)
-      acts.push({
-        id: "extend",
-        label: "Extend surface",
-        run: () => {
+    // (A button of its own on the line, after Edges: it is what an open edge is picked for.)
+    const extend = rimPicked
+      ? () => {
           const r = extendBorder(this.cage, [], edges.filter((e) => open.has(key(e))));
           if (!r) return;
           this.changeCage(r.cage, r.edges.map((e) => ({ kind: "edge" as const, e })), "Extend surface");
           this.app.ui.toast("Extended: drag the arrows to pull the new edge further out");
-        },
-      });
+        }
+      : null;
     if (edges.length === 1) {
       const e = edges[0];
       acts.push({ id: "addloop", label: "Add edge loop", run: () => this.addEdgeLoop(e) });
@@ -1154,6 +1153,7 @@ export class FreeformTool implements Tool {
         },
       });
     if (acts.length) items.push({ type: "choice", menu: "Edges", options: acts.map(({ id, label }) => ({ id, label })), value: "", onChange: (id) => acts.find((a) => a.id === id)?.run() });
+    if (extend) items.push({ type: "button", label: "Extend surface", icon: "extrude", onClick: extend });
     // Fill to a plane: from a hole's rim picked. (Edges inside the shape: as on a shape with no hole - the whole
     // surface's Fill to a plane is on the line with nothing picked.)
     if (loops.length === 1)
@@ -1392,14 +1392,19 @@ export class FreeformTool implements Tool {
     if (!l) return false;
     let next: Cage | null = null;
     let picks: Pick[] = [];
+    // (The whole of it picked - moved by the gimbal, its sizes then changed: still picked, the gimbal still on it.)
+    const whole = this.placing || this.wholePicked();
     if (l.kind === "shape") {
       next = shapeCage(l.prim, l.size, l.rows);
+      if (l.base) next = besideCage(l.base, next);
+      const at = l.at;
+      if (at) next = { ...next, verts: next.verts.map((v) => add(v, at)) };
       if (l.base) {
         // Added: beside the shape there is (clear of it, on the same floor), all of it picked to be moved into place.
-        const r = addCage(l.base, besideCage(l.base, next));
+        const r = addCage(l.base, next);
         next = r.cage;
         picks = r.verts.map((i) => ({ kind: "vert" as const, i }));
-      } else if (this.placing) picks = next.verts.map((_, i) => ({ kind: "vert" as const, i }));
+      } else if (whole) picks = next.verts.map((_, i) => ({ kind: "vert" as const, i }));
     } else if (l.kind === "sheet") {
       const flat = planeCage(l.size, Math.max(1, Math.round(l.rows)));
       next = { faces: flat.faces, verts: flat.verts.map((v) => add(l.at, add(add(scale(l.x, v[0]), scale(l.y, v[1])), scale(l.n, v[2])))) };
@@ -1407,7 +1412,7 @@ export class FreeformTool implements Tool {
         const r = addCage(l.base, next);
         next = r.cage;
         picks = r.verts.map((i) => ({ kind: "vert" as const, i }));
-      } else if (this.placing) picks = next.verts.map((_, i) => ({ kind: "vert" as const, i }));
+      } else if (whole) picks = next.verts.map((_, i) => ({ kind: "vert" as const, i }));
     } else if (l.kind === "sweep") {
       const r = sweepFace(l.base, l.face, l);
       if (r) ((next = r.cage), (picks = [{ kind: "face", f: r.face }]));
@@ -1428,8 +1433,50 @@ export class FreeformTool implements Tool {
     return true;
   }
 
+  /** The points of the shape whose sizes are on the line: all of the cage, or the piece added to it. */
+  private liveVerts(): number[] {
+    const l = this.live;
+    const from = l && (l.kind === "shape" || l.kind === "sheet") && l.base ? l.base.verts.length : 0;
+    return this.cage.verts.map((_, i) => i).filter((i) => i >= from);
+  }
+
+  /** All of that shape picked, and nothing else. */
+  private wholePicked(): boolean {
+    const l = this.live;
+    if (!l || (l.kind !== "shape" && l.kind !== "sheet")) return false;
+    const want = this.liveVerts();
+    const sel = new Set(this.selectedVerts());
+    return want.length > 0 && sel.size === want.length && want.every((i) => sel.has(i));
+  }
+
+  /**
+   * The new shape moved since it was made (the gimbal dragged, a distance typed): its place taken from where its
+   * points are now, so its sizes go on from there - changed after a move, it was back where it was made.
+   */
+  private livePlace(): void {
+    const l = this.live;
+    if (!l || (l.kind !== "shape" && l.kind !== "sheet")) return;
+    const ids = this.liveVerts();
+    const mid = (c: Cage, list: number[]) => scale(list.reduce((s, i) => add(s, c.verts[i]), [0, 0, 0] as Vec3), 1 / (list.length || 1));
+    const now = mid(this.cage, ids);
+    let made: Cage;
+    if (l.kind === "shape") {
+      made = shapeCage(l.prim, l.size, l.rows);
+      if (l.base) made = besideCage(l.base, made);
+      if (made.verts.length !== ids.length) return;
+      l.at = sub(now, mid(made, made.verts.map((_, i) => i)));
+    } else {
+      const flat = planeCage(l.size, Math.max(1, Math.round(l.rows)));
+      if (flat.verts.length !== ids.length) return;
+      const c = mid(flat, flat.verts.map((_, i) => i));
+      l.at = sub(now, add(add(scale(l.x, c[0]), scale(l.y, c[1])), scale(l.n, c[2])));
+    }
+  }
+
   private setLive(patch: Partial<Record<string, number | Vec3>>): void {
     if (!this.live) return;
+    // (A sheet's Centre X / Y / Z typed is its place itself.)
+    if (!("at" in patch)) this.livePlace();
     const before = { ...this.live };
     Object.assign(this.live, patch);
     // Not possible (a handle that would twist): stay as it was.
@@ -2104,7 +2151,11 @@ export class FreeformTool implements Tool {
     // put somewhere: then about that).
     const ids = this.selectedVerts();
     const center = part.kind === "ring" && ids.length === 1 && !this.pivotNow() ? this.centroid(this.cage.verts.map((_, i) => i)) : this.gimbal.origin;
+    // A new shape, all of it moved: its sizes stay on the line - it may not be the size wanted yet. (Turned, scaled
+    // or shaped point by point it is no longer the shape those sizes make: they go, as before.)
+    const stays = this.xform === "move" && part.kind !== "ring" && this.wholePicked() ? this.live : null;
     this.remember();
+    this.live = stays;
     // (Scale: the press's distance from the middle on screen is "as it is" for this drag.)
     const c = this.app.view.toScreen(this.gimbal.origin);
     const r0 = c ? Math.max(24, Math.hypot(p.x - c[0], p.y - c[1])) : 60;

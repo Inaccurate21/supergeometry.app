@@ -485,9 +485,13 @@ sketch. A sketch stays in view until every region of it is used.
   edges to it. Pieces that run into each other are made one solid; pieces
   apart stay one body in several pieces. Points picked on an
   open border → **Extend surface** adds a face beyond each border edge
-  between them; edges of the border picked (one or several) have it in
-  **Edges**: a new face beyond each, its outer edge picked to drag further
-  out - on a surface with a thickness too. Undo / Redo step through the cage changes. A shape that
+  between them; with edges of an open border picked (one or several - a
+  surface's outer edge, or the edge of a hole left by deleted faces)
+  **Extend surface** is a button on the line: a new face beyond each, its
+  outer edge picked to drag further out - on a surface with a thickness too.
+  A new shape's sizes stay on the line after it is moved by its arrows, to
+  be changed where it now is; they go once it is tapped to shape it. In
+  Items a freeform body is Freeform Body 1, 2… Undo / Redo step through the cage changes. A shape that
   passes through itself shows red and is refused. With edges picked the line
   has Move / Turn / Scale, **Edges** - one menu of what can be done to them
   (Sharp or Smooth edge, Sharp or Smooth loop, Add or Remove edge loop, Fill

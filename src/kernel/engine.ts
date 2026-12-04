@@ -8789,7 +8789,7 @@ function baseId(bodyId: string): string {
 }
 
 /**
- * Plain names: Body 1, Body 2… (Surface 1… for open surfaces), numbered in the
+ * Plain names: Body 1, Body 2… (Freeform Body 1… for freeform ones, Surface 1… for open surfaces), numbered in the
  * order the bodies were made; imported files keep their file name.
  */
 function bodyNames(features: Feature[], ids: string[], numbers: Map<string, number>): Map<string, string> {
@@ -8798,6 +8798,7 @@ function bodyNames(features: Feature[], ids: string[], numbers: Map<string, numb
   const out = new Map<string, string>();
   let bodies = 0;
   let surfaces = 0;
+  let freeforms = 0;
   for (const id of order) {
     const f = features.find((x) => x.id === baseId(id));
     if (f?.type === "import") {
@@ -8808,7 +8809,9 @@ function bodyNames(features: Feature[], ids: string[], numbers: Map<string, numb
     }
     // A copy of a surface is a surface too (its id holds the original's).
     const surface = id.split(":").some((part) => isSurface(features.find((x) => x.id === part)));
-    out.set(id, surface ? `Surface ${++surfaces}` : `Body ${++bodies}`);
+    // (So is a copy of a freeform body a freeform body.)
+    const freeform = id.split(":").some((part) => features.find((x) => x.id === part)?.type === "freeform");
+    out.set(id, surface ? `Surface ${++surfaces}` : freeform ? `Freeform Body ${++freeforms}` : `Body ${++bodies}`);
   }
   return out;
 }
