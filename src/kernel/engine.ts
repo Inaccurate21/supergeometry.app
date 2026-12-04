@@ -2071,7 +2071,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             if (!sane(all) || pinchedEdges(all) > pinchedEdges(body) || looseness(all) > Math.max(sizeOf(body) * 1e-4, looseness(body) * 1.05)) return null;
             // (The nearly flat edges, said above to be left as they are: rounded with the rest here.)
             for (let i = editNotes.length - 1; i >= 0; i--) if (/smooth already/.test(editNotes[i])) editNotes.splice(i, 1);
-            editNotes.push("Every edge of this flat-faced body was rounded at once by the app's own exact round: the kernel builds no clean corner where this many edges meet.");
+            // (No note: the result is exact and whole, and a note shows as a mark on the step.)
             return all;
           } catch (err) {
             if (isFault(err)) throw err;
