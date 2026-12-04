@@ -344,10 +344,13 @@ export function remeasured(view: Viewport, pin: PinDef): PinDef | null {
   return { ...rest, of: of as PinOf[], text: r.value, at: r.at, ...(r.a && r.b ? { a: r.a, b: r.b } : {}), ...(r.path ? { path: r.path } : {}) };
 }
 
-/** How big a body is (the diagonal of its box): what "near" and "far" are measured against on it. */
+/**
+ * How big a body is (the diagonal of its box): what "near" and "far" are measured against on it. Kept by its mesh's
+ * corners: a body a step did not change keeps them, even as another object under another name.
+ */
 const spans = new WeakMap<object, number>();
 function span(b: BodyMesh): number {
-  let d = spans.get(b);
+  let d = spans.get(b.positions);
   if (d === undefined) {
     const lo = [Infinity, Infinity, Infinity];
     const hi = [-Infinity, -Infinity, -Infinity];
@@ -356,7 +359,7 @@ function span(b: BodyMesh): number {
       hi[i % 3] = Math.max(hi[i % 3], b.positions[i]);
     }
     d = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) || 1;
-    spans.set(b, d);
+    spans.set(b.positions, d);
   }
   return d;
 }
@@ -554,7 +557,7 @@ function describe(view: Viewport, s: Sel, deltas: boolean): Described | null {
       // (A point has no size of its own: it is picked to measure from. Its X, Y, Z are listed only with the X, Y, Z
       // deltas asked for.)
       const u = UNIT_MM[units()];
-      return { rows: deltas ? [{ name: "Point (X, Y, Z)", value: v.map((c) => trim(c / u, 3)).join(", "), at: v }] : [], anchor: v, pieces: () => ({ k: 1, c: Float64Array.from(v) }) };
+      return { rows: deltas ? [{ name: "Point (X, Y, Z)", value: v.map((c) => trim(c / u, 3)).join(", "), at: v }] : [], anchor: v, pieces: () => prepare({ k: 1, c: Float64Array.from(v) }) };
     }
     if (s.kind === "face") {
       const f = b.faces[s.face];
@@ -568,12 +571,13 @@ function describe(view: Viewport, s: Sel, deltas: boolean): Described | null {
         rows.push({ name: f.round.hole ? "Diameter · hole" : "Diameter", value: `Ø ${fmtLen(2 * r)}`, at: across?.mid ?? f.center, ...(across ? { a: across.a, b: across.b } : {}) });
         rows.push({ name: "Radius", value: `R ${fmtLen(r)}`, at: across?.b ?? f.center, ...(across ? { a: across.mid, b: across.b } : {}) });
       }
-      return { rows, anchor: f.center, pieces: () => triangles(b, g?.start ?? 0, g?.count ?? 0), dir: f.plane ? f.normal : undefined };
+      return { rows, anchor: f.center, pieces: () => trianglesOf(b, g?.start ?? 0, g?.count ?? 0), dir: f.plane ? f.normal : undefined };
     }
     if (s.kind === "edge") {
       const e = b.edges[s.edge];
       if (!e) return null;
-      const pts = edgePoints(b, s.edge);
+      const g = b.edgeGroups.find((x) => x.edge === s.edge);
+      const pts = edgePoints(b, g);
       const rows: Row[] = [{ name: `Length · ${niceType(e.type)}`, value: fmtLen(e.length), at: e.mid, ...(e.type === "LINE" ? { a: e.start, b: e.end } : {}) }];
       let anchor = e.mid;
       if (e.type === "CIRCLE" && pts.length >= 3) {
@@ -584,28 +588,23 @@ function describe(view: Viewport, s: Sel, deltas: boolean): Described | null {
         const c = circumcentre(...three);
         if (c && dist(e.start, e.end) < 1e-6 * (1 + e.length)) anchor = c;
       }
-      return { rows, anchor, pieces: () => ({ k: 2, c: Float64Array.from(pts.slice(0, pts.length - (pts.length % 2)).flat()) }), dir: e.type === "LINE" ? e.dir : undefined };
+      // (Its line pieces: each two points of its group one piece, as the edge is drawn.)
+      return { rows, anchor, pieces: () => (g ? kept(b.edgePositions, b.edgePositions, `e${g.start}:${g.count}`, () => linePieces(b.edgePositions, g.start, g.count)) : prepare({ k: 2, c: new Float64Array(0) })), dir: e.type === "LINE" ? e.dir : undefined };
     }
-    // (Its box from its mesh's corners as they are: not a list of them made first, on every model made for a pin of
-    // its volume.)
-    const min = [Infinity, Infinity, Infinity];
-    const max = [-Infinity, -Infinity, -Infinity];
-    for (let i = 0; i < b.positions.length; i++) {
-      const v = b.positions[i];
-      if (v < min[i % 3]) min[i % 3] = v;
-      if (v > max[i % 3]) max[i % 3] = v;
-    }
+    // (Its box and its volume from its mesh as it is, worked out once for that mesh: not again on every model made for
+    // a pin of its volume, or of anything else between it and another.)
+    const { min, max, volume } = bodySizes(b);
     const center: Vec3 = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
     const area = b.faces.reduce((s2, f) => s2 + f.area, 0);
     return {
       rows: [
         // (A whole body: how much of it there is, then its skin, then the box it fits in.)
-        { name: "Volume", value: fmtVolume(volume(b)), at: center },
+        { name: "Volume", value: fmtVolume(volume), at: center },
         { name: "Surface area", value: fmtArea(area), at: center },
         { name: "Size (X × Y × Z)", value: `${trim((max[0] - min[0]) / UNIT_MM[units()], 3)} × ${trim((max[1] - min[1]) / UNIT_MM[units()], 3)} × ${fmtLen(max[2] - min[2])}`, at: center },
       ],
       anchor: center,
-      pieces: () => triangles(b, 0, b.indices.length),
+      pieces: () => trianglesOf(b, 0, b.indices.length),
     };
   }
 }
@@ -614,34 +613,144 @@ interface Described {
   rows: Row[];
   anchor: Vec3;
   /** What it is made of, to measure how near it comes - made only when that is asked (a body's are many). */
-  pieces: () => Pieces;
+  pieces: () => Prepared;
   dir?: Vec3;
 }
 
 /**
  * A thing's pieces: its mesh's triangles (a face, a body), its line's pieces (an edge), or one point. Each has `k`
- * corners, and `c` is their x, y, z one after another, piece after piece.
+ * corners, and `c` is their x, y, z one after another, piece after piece. (From a mesh, as it holds them: its
+ * numbers are all a Float32Array's, and the same numbers read the same from one.)
  */
 interface Pieces {
   k: number;
-  c: Float64Array;
+  c: Float32Array | Float64Array;
 }
 
-/** The triangles of a mesh's index range: a face's, or the whole body's. */
-function triangles(b: BodyMesh, start: number, count: number): Pieces {
+/** Pieces with their tree of boxes (null: there are none), ready to be measured how near they come to others. */
+interface Prepared {
+  pieces: Pieces;
+  tree: BoxTree | null;
+}
+
+const prepare = (pieces: Pieces): Prepared => ({ pieces, tree: boxTree(pieces) });
+
+/**
+ * What was worked out from a mesh to measure it, kept with that mesh: its pieces and their trees (a face's, the whole
+ * body's, an edge's), and the body's box and volume. Measure is asked about the same things again and again - the
+ * window on every model made, a pin of the nearest distance on every preview of a drag - and the trees of two bodies'
+ * triangles were most of that (10 ms for two of 30,000 triangles each, every time).
+ *
+ * Kept by the mesh's own arrays, weakly (they go, it goes): a body a step did not change keeps the very same arrays,
+ * and one changed or moved comes with new ones - it is never measured from what was made for the old ones. (Nothing
+ * writes into a mesh's arrays once it is made.)
+ */
+interface MeshWork {
+  parts: Map<string, Prepared>;
+  sizes?: { min: number[]; max: number[]; volume: number };
+}
+const work = new WeakMap<object, WeakMap<object, MeshWork>>();
+function workOf(a: object, b: object): MeshWork {
+  let inner = work.get(a);
+  if (!inner) work.set(a, (inner = new WeakMap()));
+  let w = inner.get(b);
+  if (!w) inner.set(b, (w = { parts: new Map() }));
+  return w;
+}
+
+/**
+ * The trees kept, the longest unused first, each with how many pieces it has: past MOST_KEPT pieces in all, the
+ * longest unused are let go (a tree takes about 150 bytes a triangle, and a phone has only so much); one with more
+ * than that on its own is never kept. Held weakly here too: one whose mesh is gone is gone, and only its count is
+ * left to let go.
+ */
+interface Kept {
+  p: WeakRef<Prepared>;
+  parts: WeakRef<Map<string, Prepared>>;
+  key: string;
+  n: number;
+}
+const recent = new Set<Kept>();
+const keptAs = new WeakMap<Prepared, Kept>();
+let keptPieces = 0;
+const MOST_KEPT = 200_000;
+/** How many trees were made (for the tests: the same things measured again are not made again). */
+let made = 0;
+export const treesMade = (): number => made;
+
+/** A mesh's pieces (and their tree) by `key`, as made before for these arrays - or made now, and kept. */
+function kept(a: object, b: object, key: string, make: () => Pieces): Prepared {
+  const parts = workOf(a, b).parts;
+  let p = parts.get(key);
+  if (p) {
+    const k = keptAs.get(p);
+    if (k) recent.delete(k), recent.add(k);
+    return p;
+  }
+  p = prepare(make());
+  made++;
+  const n = p.pieces.c.length / (3 * p.pieces.k);
+  // (One past MOST_KEPT on its own is used for this call and not kept: nor is anything kept let go for it. Kept, it
+  // stayed as long as its mesh did, and a body of 300,000 triangles measured second held 46 MB.)
+  if (n > MOST_KEPT) return p;
+  parts.set(key, p);
+  const k: Kept = { p: new WeakRef(p), parts: new WeakRef(parts), key, n };
+  keptAs.set(p, k);
+  recent.add(k);
+  keptPieces += k.n;
+  for (const o of recent) {
+    if (keptPieces <= MOST_KEPT && recent.size <= 1000) break;
+    if (o === k) continue;
+    recent.delete(o);
+    keptPieces -= o.n;
+    const q = o.p.deref();
+    const m = o.parts.deref();
+    if (q && m?.get(o.key) === q) m.delete(o.key);
+  }
+  return p;
+}
+
+/** The triangles of a mesh's index range, with their tree: a face's, or the whole body's. */
+function trianglesOf(b: BodyMesh, start: number, count: number): Prepared {
+  return kept(b.positions, b.indices, `t${start}:${count}`, () => triangles(b.positions, b.indices, start, count));
+}
+
+function triangles(positions: Float32Array, indices: Uint32Array, start: number, count: number): Pieces {
   const n = count - (count % 3);
-  const c = new Float64Array(3 * n);
+  const c = new Float32Array(3 * n);
   for (let i = 0; i < n; i++) {
-    const v = b.indices[start + i] * 3;
-    c[3 * i] = b.positions[v];
-    c[3 * i + 1] = b.positions[v + 1];
-    c[3 * i + 2] = b.positions[v + 2];
+    const v = indices[start + i] * 3;
+    c[3 * i] = positions[v];
+    c[3 * i + 1] = positions[v + 1];
+    c[3 * i + 2] = positions[v + 2];
   }
   return { k: 3, c };
 }
 
-function edgePoints(b: BodyMesh, edge: number): Vec3[] {
-  const g = b.edgeGroups.find((x) => x.edge === edge);
+/** An edge's line pieces: its group's points two by two (an odd one at the end left out). */
+function linePieces(edgePositions: Float32Array, start: number, count: number): Pieces {
+  const n = count - (count % 2);
+  const c = new Float32Array(3 * n);
+  for (let i = 0; i < 3 * n; i++) c[i] = edgePositions[3 * start + i];
+  return { k: 2, c };
+}
+
+/** A body's box and volume, worked out once for its mesh. */
+function bodySizes(b: BodyMesh): { min: number[]; max: number[]; volume: number } {
+  const w = workOf(b.positions, b.indices);
+  if (w.sizes) return w.sizes;
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  const P = b.positions;
+  for (let i = 0; i < P.length; i++) {
+    const v = P[i];
+    if (v < min[i % 3]) min[i % 3] = v;
+    if (v > max[i % 3]) max[i % 3] = v;
+  }
+  return (w.sizes = { min, max, volume: volume(P, b.indices) });
+}
+
+function edgePoints(b: BodyMesh, g: { start: number; count: number } | undefined): Vec3[] {
   if (!g) return [];
   const out: Vec3[] = [];
   for (let i = g.start; i < g.start + g.count; i++) out.push([b.edgePositions[i * 3], b.edgePositions[i * 3 + 1], b.edgePositions[i * 3 + 2]]);
@@ -706,8 +815,7 @@ const MOST_LOOKS = 20_000_000;
  * only where a ball round each piece was too far - and a long thin triangle's ball is big: two plates with many
  * holes took most of a second, again on every preview of a drag with a pin on them.)
  */
-function nearest(a: Pieces, b: Pieces): { d: number; p: Vec3; q: Vec3 } | null {
-  const [ta, tb] = [boxTree(a), boxTree(b)];
+function nearest({ pieces: a, tree: ta }: Prepared, { pieces: b, tree: tb }: Prepared): { d: number; p: Vec3; q: Vec3 } | null {
   if (!ta || !tb) return null;
   let best = { d: Infinity, p: [0, 0, 0] as Vec3, q: [0, 0, 0] as Vec3 };
   // (Boxes this far apart, squared, or farther are passed over: no nearer than the best, to a billionth of it.)
@@ -894,27 +1002,35 @@ function boxTree({ k, c }: Pieces): BoxTree | null {
   const left = new Int32Array(2 * n);
   const right = new Int32Array(2 * n);
   let nodes = 0;
-  // A node's box: its pieces' (one not split), or its two halves' together.
-  const hold = (id: number, from: Float64Array, of: ArrayLike<number>, s: number, e: number): void => {
-    const at = 6 * id;
-    node.fill(Infinity, at, at + 3);
-    node.fill(-Infinity, at + 3, at + 6);
-    for (let i = s; i < e; i++)
-      for (let x = 0, p = 6 * of[i]; x < 3; x++) {
-        if (from[p + x] < node[at + x]) node[at + x] = from[p + x];
-        if (from[p + 3 + x] > node[at + 3 + x]) node[at + 3 + x] = from[p + 3 + x];
-      }
-  };
+  // (Nothing made anew for each node - no lists of six or of two - as a body's tree is made on every preview of a
+  // drag that moves it, with a pin on it.)
   const build = (s: number, e: number, depth: number): number => {
     const id = nodes++;
+    const at = 6 * id;
     if (e - s <= 4) {
       left[id] = s;
       right[id] = s - e;
-      hold(id, box, order, s, e);
+      // A node not split: its pieces' boxes together.
+      for (let x = 0; x < 3; x++) {
+        let lo = Infinity;
+        let hi = -Infinity;
+        for (let i = s; i < e; i++) {
+          const p = 6 * order[i] + x;
+          if (box[p] < lo) lo = box[p];
+          if (box[p + 3] > hi) hi = box[p + 3];
+        }
+        node[at + x] = lo;
+        node[at + 3 + x] = hi;
+      }
       return id;
     }
     // Across the way the pieces' middles spread most, at the middle of that spread.
-    let [x0, y0, z0, x1, y1, z1] = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let z0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    let z1 = -Infinity;
     for (let i = s; i < e; i++) {
       const p = 3 * order[i];
       if (middle[p] < x0) x0 = middle[p];
@@ -925,8 +1041,8 @@ function boxTree({ k, c }: Pieces): BoxTree | null {
       if (middle[p + 2] > z1) z1 = middle[p + 2];
     }
     const axis = x1 - x0 >= y1 - y0 && x1 - x0 >= z1 - z0 ? 0 : y1 - y0 >= z1 - z0 ? 1 : 2;
-    const cut = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2][axis];
-    const spread = [x1 - x0, y1 - y0, z1 - z0][axis];
+    const cut = axis === 0 ? (x0 + x1) / 2 : axis === 1 ? (y0 + y1) / 2 : (z0 + z1) / 2;
+    const spread = axis === 0 ? x1 - x0 : axis === 1 ? y1 - y0 : z1 - z0;
     let m = s;
     if (spread > 0 && depth < 60)
       for (let i = s; i < e; i++)
@@ -937,13 +1053,26 @@ function boxTree({ k, c }: Pieces): BoxTree | null {
         }
     // (All on one side - or a tree grown too deep - halves by count.)
     if (m === s || m === e) m = (s + e) >> 1;
-    left[id] = build(s, m, depth + 1);
-    right[id] = build(m, e, depth + 1);
-    hold(id, node, [left[id], right[id]], 0, 2);
+    const l = build(s, m, depth + 1);
+    const r = build(m, e, depth + 1);
+    left[id] = l;
+    right[id] = r;
+    // A node split: its two halves' boxes together.
+    for (let x = 0; x < 3; x++) {
+      let lo = Infinity;
+      let hi = -Infinity;
+      if (node[6 * l + x] < lo) lo = node[6 * l + x];
+      if (node[6 * l + 3 + x] > hi) hi = node[6 * l + 3 + x];
+      if (node[6 * r + x] < lo) lo = node[6 * r + x];
+      if (node[6 * r + 3 + x] > hi) hi = node[6 * r + 3 + x];
+      node[at + x] = lo;
+      node[at + 3 + x] = hi;
+    }
     return id;
   };
   build(0, n, 0);
-  return { box, node, left, right, order, plane };
+  // (Kept for as long as its mesh is: without the room made for more nodes than there are.)
+  return { box, node: node.slice(0, 6 * nodes), left: left.slice(0, nodes), right: right.slice(0, nodes), order, plane };
 }
 
 function piecesNearest(a: Vec3[], b: Vec3[]): { d: number; p: Vec3; q: Vec3 } {
@@ -1067,13 +1196,12 @@ function circumradius(a: Vec3, b: Vec3, c: Vec3): number | null {
 }
 
 /** Signed-tetrahedron volume of the (closed) mesh. */
-function volume(b: BodyMesh): number {
+function volume(p: Float32Array, indices: Uint32Array): number {
   let v = 0;
-  const p = b.positions;
-  for (let i = 0; i < b.indices.length; i += 3) {
-    const a = b.indices[i] * 3;
-    const c = b.indices[i + 1] * 3;
-    const d = b.indices[i + 2] * 3;
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = indices[i] * 3;
+    const c = indices[i + 1] * 3;
+    const d = indices[i + 2] * 3;
     v += (p[a] * (p[c + 1] * p[d + 2] - p[c + 2] * p[d + 1]) - p[a + 1] * (p[c] * p[d + 2] - p[c + 2] * p[d]) + p[a + 2] * (p[c] * p[d + 1] - p[c + 1] * p[d])) / 6;
   }
   return Math.abs(v);

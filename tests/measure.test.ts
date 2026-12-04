@@ -11,7 +11,7 @@ import { regenerate } from "../src/kernel/engine";
 // (measure.ts reaches for the page at import: a do-nothing one is enough here.)
 const any: any = new Proxy(function () {}, { get: (_t, k) => (k === Symbol.toPrimitive ? () => "" : k === "then" ? undefined : any), apply: () => any, construct: () => any, set: () => true });
 for (const k of ["document", "window", "localStorage", "navigator", "matchMedia", "requestAnimationFrame", "HTMLElement", "getComputedStyle"]) if (!(k in globalThis)) (globalThis as any)[k] = any;
-const { measureRows, remeasured } = await import("../src/tools/measure");
+const { measureRows, remeasured, treesMade } = await import("../src/tools/measure");
 
 const viewOf = async (fs: any[]) => {
   const r: any = await regenerate(fs);
@@ -81,7 +81,7 @@ const near = (a: number, b: number, tol = 1e-3) => Math.abs(a - b) < tol;
   const [near2, nearestBoth] = counted(() => remeasured(view, pin("Minimum distance", bodies)));
   check(
     "a pin of two bodies' centres' distance reads no more of them than a pin of each one's volume; of their nearest distance, more",
-    both === vPlate + vCube && nearestBoth > both && near(parseFloat(near2?.text ?? ""), 5),
+    both <= vPlate + vCube && nearestBoth > both && near(parseFloat(near2?.text ?? ""), 5),
     { vPlate, vCube, both, nearestBoth, nearest: near2?.text },
   );
 }
@@ -97,6 +97,79 @@ const near = (a: number, b: number, tol = 1e-3) => Math.abs(a - b) < tol;
   const bodies = gap([{ kind: "body", body: "blk" }, { kind: "body", body: "shaft" }]);
   const faces = gap([{ kind: "face", body: "blk", face: round("blk", true) }, { kind: "face", body: "shaft", face: round("shaft", false) }]);
   check("a shaft in a hole: the bodies and the two round faces the same distance apart at their nearest, a little under 0.2", near(bodies, faces, 1e-9) && bodies > 0.15 && bodies <= 0.2 + 1e-6, { bodies, faces });
+}
+{
+  // The same things measured again (the window on every model made, a pin of their nearest distance on every preview
+  // of a drag): the trees of their triangles are not made again - they were most of the work, 10 ms for two bodies of
+  // 30,000 triangles each, every time. A body moved or changed comes with a new mesh, and is measured from that.
+  const fs = (cubeZ: number, plateH = 2) => [...block("plate", 100, 100, plateH), ...block("cube", 10, 10, 10, [45, 45, cubeZ])];
+  const made = <T>(f: () => T): [T, number] => {
+    const n = treesMade();
+    const out = f();
+    return [out, treesMade() - n];
+  };
+  const bodies = [{ kind: "body", body: "plate" }, { kind: "body", body: "cube" }] as any;
+  const pin = { name: "Minimum distance", of: bodies, nth: 0, text: "", at: [0, 0, 0] as [number, number, number] };
+  const { by, view } = await viewOf(fs(7));
+  const [r1, m1] = made(() => measureRows(view, bodies, false));
+  const [r2, m2] = made(() => measureRows(view, bodies, false));
+  const [p1, m3] = made(() => remeasured(view, pin));
+  // (A body a step did not change: another object, maybe under another name, with the very same mesh.)
+  const copies = new Map([...by].map(([id, b]) => [id, { ...b, name: `${b.name} again` }]));
+  const [r3, m4] = made(() => measureRows({ body: (id: string) => copies.get(id), vertexOf: () => null } as any, bodies, false));
+  check(
+    "two bodies measured again, as a pin of their nearest distance, and as the same meshes under other names: the same values, their trees made once",
+    m1 === 2 && m2 === 0 && m3 === 0 && m4 === 0 && JSON.stringify(r2) === JSON.stringify(r1) && JSON.stringify(r3) === JSON.stringify(r1) && near(value(r1, /^Minimum distance/), 5) && near(parseFloat(p1?.text ?? ""), 5),
+    { m1, m2, m3, m4, nearest: value(r1, /^Minimum distance/), pin: p1?.text },
+  );
+  // The cube moved 3 up: a new mesh for it (the plate's the same) - 8 apart, not the 5 kept from before.
+  const moved = await viewOf(fs(10));
+  const plateKept = moved.by.get("plate").positions === by.get("plate").positions && moved.by.get("cube").positions !== by.get("cube").positions;
+  const [r5, m5] = made(() => measureRows(moved.view, bodies, false));
+  const [p2, m6] = made(() => remeasured(moved.view, pin));
+  check("the cube moved 3 up: 8 apart, its tree made anew and the plate's used again", plateKept && m5 === 1 && m6 === 0 && near(value(r5, /^Minimum distance/), 8) && near(parseFloat(p2?.text ?? ""), 8), { plateKept, m5, m6, nearest: value(r5, /^Minimum distance/), pin: p2?.text });
+  // The plate made 4 thick: a new mesh for it - 6 apart; and its top face, measured to the cube's bottom, from it too.
+  const thick = await viewOf(fs(10, 4));
+  const [r6, m7] = made(() => measureRows(thick.view, bodies, false));
+  const face = (b: any, z: number) => b.faces.findIndex((f: any) => f.plane && Math.abs(Math.abs(f.normal[2]) - 1) < 1e-6 && Math.abs(f.center[2] - z) < 1e-6);
+  const faces = [{ kind: "face", body: "plate", face: face(thick.by.get("plate"), 4) }, { kind: "face", body: "cube", face: face(thick.by.get("cube"), 10) }] as any;
+  const [r7, m8] = made(() => measureRows(thick.view, faces, false));
+  const [r8, m9] = made(() => measureRows(thick.view, faces, false));
+  check(
+    "the plate made thicker: 6 apart, its tree made anew; two of their faces measured twice: their trees made once",
+    m7 === 1 && near(value(r6, /^Minimum distance/), 6) && m8 === 2 && m9 === 0 && near(value(r7, /^Minimum distance/), 6) && JSON.stringify(r8) === JSON.stringify(r7),
+    { m7, m8, m9, bodies: value(r6, /^Minimum distance/), faces: value(r7, /^Minimum distance/) },
+  );
+}
+{
+  // A body of more triangles than are kept in all (200,000), measured with a small one: its tree is made for the
+  // call and not kept - it was kept as long as its mesh, 46 MB for 300,000 - and the small one's is not let go for it.
+  const soup = (id: string, n: number, z: number) => {
+    const positions = new Float32Array(9 * n);
+    const side = Math.ceil(Math.sqrt(n));
+    for (let i = 0; i < n; i++) {
+      const [x, y] = [i % side, Math.floor(i / side)];
+      positions.set([x, y, z, x + 0.5, y, z, x, y + 0.5, z], 9 * i);
+    }
+    const indices = new Uint32Array(3 * n).map((_, i) => i);
+    return { id, name: id, positions, indices, faceGroups: [], edgePositions: new Float32Array(0), edgeGroups: [], faces: [], edges: [] };
+  };
+  const by = new Map<string, any>([["small", soup("small", 2000, -5)], ["big", soup("big", 210_000, 5)]]);
+  const view = { body: (id: string) => by.get(id), vertexOf: () => null } as any;
+  const bodies = [{ kind: "body", body: "small" }, { kind: "body", body: "big" }] as any;
+  const made = <T>(f: () => T): [T, number] => {
+    const n = treesMade();
+    const out = f();
+    return [out, treesMade() - n];
+  };
+  const [r1, m1] = made(() => measureRows(view, bodies, false));
+  const [r2, m2] = made(() => measureRows(view, bodies, false));
+  const [, m3] = made(() => measureRows(view, [bodies[0], bodies[0]], false));
+  check(
+    "a body over the limit measured with a small one, twice: its tree made each time, the small one's once; the same 10 apart",
+    m1 === 2 && m2 === 1 && m3 === 0 && JSON.stringify(r2) === JSON.stringify(r1) && near(value(r1, /^Minimum distance/), 10),
+    { m1, m2, m3, nearest: value(r1, /^Minimum distance/) },
+  );
 }
 {
   // Tube walls of long thin triangles (as a cylinder's side is meshed): every pair of them went through - seconds.
