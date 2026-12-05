@@ -4,7 +4,7 @@
 // at the edge's ends) it stood out past the boss as a bar, with a block under each end. The fill now stays where
 // both faces are there to carry it.
 import type { Feature } from "../src/doc/types";
-import { XY, after, block, bodies, check, circle, done, extrude, sketch, volume } from "./kit";
+import { XY, after, block, bodies, check, circle, done, extrude, health, sketch, volume } from "./kit";
 
 const fillet = (mid: number[], length: number, radius: number) => ({ id: "F", name: "F", type: "fillet", edges: [{ body: "wall", mid, dir: [1, 0, 0], length }], radius, g2: true }) as unknown as Feature;
 
@@ -77,5 +77,49 @@ const g2 = (mid: number[], dir: number[], length: number, radius: number) => ({ 
   const { errors, body } = await cutBy(boss, { id: "F", name: "F", type: "fillet", edges: [{ body: "wall", mid: [-10, 0, 5], dir: [0, 1, 0], length: 2 * Math.PI * 10 }], radius: 6, g2: true } as unknown as Feature);
   const y0 = body.boundingBox.bounds[0][1];
   check("a boss near the plate's edge: its foot's fill does not hang over the edge", !errors.length && y0 > -13 - 1e-6, `lowest y ${y0.toFixed(3)} ${errors.join("; ")}`);
+}
+// Smooth on inside edges that meet end to end, with no outside edge picked at their corner: built, and sound. (All
+// of these were refused with the groove between two joined bodies, which is still refused: joinedround.test.ts.)
+{
+  const E = (mid: number[], dir: number[], length: number) => ({ body: "wall", mid, dir, length });
+  const smooth = (edges: object[], radius: number) => ({ id: "F", name: "F", type: "fillet", edges, radius, g2: true }) as unknown as Feature;
+  /** Sound, one piece, inside the box given, `faces` more faces than before and none of them tiny. */
+  const whole = async (fs: Feature[], f: Feature, box: number[], faces: number, r: number) => {
+    const n0 = (await after(fs, "wall")).body!.faces.length;
+    const { errors, removed, body } = await cutBy(fs, f);
+    const h = health(body);
+    const [lo, hi] = body.boundingBox.bounds;
+    const inBox = [0, 1, 2].every((k) => lo[k] > -1e-6 && hi[k] < box[k] + 1e-6);
+    const tiny = body.faces.filter((fc) => { const b = fc.boundingBox.bounds; return Math.max(b[1][0] - b[0][0], b[1][1] - b[0][1], b[1][2] - b[0][2]) < r * 0.2; }).length;
+    return { ok: !errors.length && h.healthy && h.solids === 1 && inBox && tiny === 0 && body.faces.length === n0 + faces, added: -removed, said: `added ${(-removed).toFixed(2)}, faces ${n0} -> ${body.faces.length}, tiny ${tiny}, box ${hi.map((v) => v.toFixed(3)).join(" ")} ${errors.join("; ")}` };
+  };
+  // (What a Smooth fill of radius r adds along a square corner: 0.17679 r^2 a millimetre.)
+  const A = (r: number) => 0.17679 * r * r;
+  // A block 40 x 40 x 20 with a pocket 20 x 20, 10 deep.
+  const s8 = sketch("s8", XY(20), [{ id: "p", kind: "polyline", points: [[10, 10], [30, 10], [30, 30], [10, 30]], closed: true } as never]);
+  const pocket = [...block("wall", 40, 40, 20), s8, extrude("pocket", s8, -10, "cut", { target: "wall" })];
+  const floor = [E([20, 10, 10], [1, 0, 0], 20), E([20, 30, 10], [1, 0, 0], 20), E([10, 20, 10], [0, 1, 0], 20), E([30, 20, 10], [0, 1, 0], 20)];
+  const a = await whole(pocket, smooth(floor, 2), [40, 40, 20], 4, 2);
+  check("a pocket's four floor edges, Smooth 2: filled all round, the fills run into each other in the corners", a.ok && a.added > 4 * 18 * A(2) && a.added < 4 * 20 * A(2), a.said);
+  const b = await whole(pocket, smooth([floor[0], floor[2]], 2), [40, 40, 20], 2, 2);
+  check("two floor edges of a pocket that meet, Smooth 2: both filled", b.ok && b.added > 2 * 19 * A(2) && b.added < 2 * 20 * A(2), b.said);
+  const c = await whole(pocket, smooth([E([10, 10, 15], [0, 0, 1], 10), floor[0]], 2), [40, 40, 20], 2, 2);
+  check("a pocket's upright edge and a floor edge that meet, Smooth 2: both filled", c.ok && c.added > 29 * A(2) && c.added < 30 * A(2), c.said);
+  // A tower 20 x 20 on a corner of the block: the two edges of its foot go round the tower's corner, and their
+  // fills meet there on the plane halfway between them.
+  const s9 = sketch("s9", XY(20), [{ id: "t", kind: "polyline", points: [[0, 0], [20, 0], [20, 20], [0, 20]], closed: true } as never]);
+  const tower = [...block("wall", 40, 40, 20), s9, extrude("tower", s9, 15, "join", { target: "wall" })];
+  const f2 = await whole(tower, smooth([E([20, 10, 20], [0, 1, 0], 20), E([10, 20, 20], [1, 0, 0], 20)], 2), [40, 40, 35], 2, 2);
+  check("the two foot edges of a tower on a block, Smooth 2: filled round its corner", f2.ok && f2.added > 40 * A(2) && f2.added < 42 * A(2), f2.said);
+  // A rib 30 x 4 on a plate 3 thick, its foot all round, at a radius bigger than both: the fills stay on the
+  // plate and against the rib. (Made with a block behind the faces, they stood out of the rib's far side.)
+  const s10 = sketch("s10", XY(3), [{ id: "r", kind: "polyline", points: [[15, 18], [45, 18], [45, 22], [15, 22]], closed: true } as never]);
+  const thin = [...block("wall", 60, 40, 3), s10, extrude("rib", s10, 20, "join", { target: "wall" })];
+  const foot = [E([30, 18, 3], [1, 0, 0], 30), E([30, 22, 3], [1, 0, 0], 30), E([15, 20, 3], [0, 1, 0], 4), E([45, 20, 3], [0, 1, 0], 4)];
+  for (const [what, pick, len, corners] of [["all four edges", foot, 68, 4], ["three edges", foot.slice(0, 3), 64, 2], ["a long and a short edge", [foot[0], foot[2]], 34, 1]] as const) {
+    const g = await whole(thin, smooth([...pick], 5), [60, 40, 23], pick.length, 5);
+    // (At each corner the fills run on to the plane between them: a little more than their length alone.)
+    check(`a thin rib's foot, ${what}, Smooth 5: as much as the fills along them and their corners, no more`, g.ok && g.added > len * A(5) && g.added < len * A(5) + corners * 12, g.said);
+  }
 }
 done();

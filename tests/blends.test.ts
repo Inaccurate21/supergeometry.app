@@ -116,6 +116,21 @@ async function part(name: string, more: Feature[] = []) {
   }
   const both = await p.blend("fillet", [p.at([25, 0, 20]), p.at([25, 2, 20])], 2);
   check("... both rims of one wall 2 each: refused, and why", !!both.err && /too narrow for both/.test(both.err), both.err ?? "done");
+  // The whole outline of an inner wall face (its rim edge, the two upright inner edges, the inner bottom edge) at
+  // 2.5, more than the wall is thick: the fills stay inside the tray. (They stood half a millimetre out through
+  // three outer walls and the bottom, 360 mm3 more than the tray had.)
+  const inner: [string, number[][]][] = [
+    ["front", [[25, 2, 20], [48, 2, 11], [25, 2, 2], [2, 2, 11]]],
+    ["right", [[48, 20, 20], [48, 38, 11], [48, 20, 2], [48, 2, 11]]],
+    ["back", [[25, 38, 20], [48, 38, 11], [25, 38, 2], [2, 38, 11]]],
+    ["left", [[2, 20, 20], [2, 38, 11], [2, 20, 2], [2, 2, 11]]],
+  ];
+  for (const [side, mids] of inner) {
+    const got = await p.blend("fillet", mids.map((m) => p.at(m)), 2.5);
+    const [lo, hi] = (bodies().get(p.id) as Shape3D).boundingBox.bounds;
+    const inBox = lo.every((v) => v > -1e-6) && hi[0] < 50 + 1e-6 && hi[1] < 40 + 1e-6 && hi[2] < 20 + 1e-6;
+    check(`a tray with walls 2 thick, the ${side} inner wall's outline, fillet 2.5: no bigger than the tray, a little added`, got.ok && inBox && got.dv > 20 && got.dv < 60, { dv: got.err ?? +got.dv.toFixed(3), lo, hi });
+  }
 }
 
 // ---------------------------------------------------------------- a smooth side in an outline

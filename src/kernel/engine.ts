@@ -9415,9 +9415,12 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean): 
   // A Smooth round of a groove that turns a corner (two joined bodies, every edge picked): refused, saying so. Its
   // fills joined at the corner stood out past the faces there, and the outer rounds cut that into blocks and
   // crumbs; kept to the faces, they meet along a line only, which the kernel will not join.
+  // (Only where an outside edge that is picked too ends at that corner. A pocket's floor edges, a floor edge with an
+  // upright one, the foot of a step: no outer round arrives there, and those were refused with the rest.)
   if (smooth) {
     const tolV = Math.max(1e-7, sizeOf(body) * 1e-9);
-    if (inside.some((a, i) => inside.some((b, j) => j > i && a.ends.some((p) => b.ends.some((q) => dist(p, q) < tolV)))))
+    const outer = edges.filter((e) => edgeTurn(body, e) === 1).flatMap((e) => [P(e.startPoint), P(e.endPoint)]);
+    if (outer.length && inside.some((a, i) => inside.some((b, j) => j > i && a.ends.some((p) => b.ends.some((q) => dist(p, q) < tolV) && outer.some((q) => dist(p, q) < tolV)))))
       throw new Error("Smooth can't round a groove that turns a corner yet - set Blend to Round, or leave the groove's edges out");
   }
   for (const e of edges) {
@@ -9488,8 +9491,14 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean): 
     const wire = assembleWire([curve, makeLine(B, outB), makeLine(outB, outO), makeLine(outO, outA), makeLine(outA, A)]);
     const section = makeFace(wire);
     const tool = (axis ? revolution(section, axis.c, axis.dir, 360) : basicFaceExtrusion(section, new Vector(scale(t, length + 2 * ext)))) as Shape3D;
+    // An inside edge's fill with its own section only, nothing of the block behind the two faces. (With that block,
+    // a round bigger than a wall is thick stood out through the wall's far side: a hollow tray's inner edges
+    // rounded 2.5 on walls 2 thick came out half a millimetre bigger all round, a rib's foot rounded 5 on a rib
+    // 4 thick grew a bar along the rib's other side.)
+    let bared: Shape3D | null = null;
+    const bare = () => (bared ??= (tool.intersect(halfBox(at, n1, length * 4 + d * 8)) as Shape3D).intersect(halfBox(at, n2, length * 4 + d * 8)) as Shape3D);
     // The piece between the two faces and nowhere else (see heldByBoth).
-    const held = () => (axis ? heldByRound(tool, kinds[0] === "PLANE" ? [fa, n1] : [fb, n2], kinds[0] === "PLANE" ? fb : fa, axis, d) : heldByBoth(tool, [fa, u2], [fb, u1], d));
+    const held = () => (axis ? heldByRound(tool, kinds[0] === "PLANE" ? [fa, n1] : [fb, n2], kinds[0] === "PLANE" ? fb : fa, axis, d) : heldByBoth(convex ? tool : bare(), [fa, u2], [fb, u1], d));
     let piece: Shape3D | null = null;
     if (convex && !axis)
       try {
@@ -9503,6 +9512,9 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean): 
     // outlines there - that left the two fills touching along a line only, which the kernel will not join (two
     // bodies joined with every edge picked: "the shapes only just overlap") - but run on past the end and cut
     // on the plane halfway between the two edges, where it meets the other fill face to face.
+    // (Only where the groove turns round an outside corner, the other edge leading away from both faces: the foot
+    // of a tower, the seam of two joined bodies. In a pocket's corner the other edge runs along one of the faces,
+    // and the two fills cut to their faces lie through each other there as they are.)
     const mitred = (): Shape3D | null => {
       if (convex || axis) return null;
       const tolV = Math.max(1e-7, length * 1e-7);
@@ -9511,23 +9523,26 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean): 
       const open: boolean[] = [];
       for (const [k, v] of mine.entries()) {
         const away = scale(t, k === 0 ? 1 : -1);
-        const others = inside.filter((o) => !o.e.isSame(e) && o.ends.some((q) => dist(q, v) < tolV));
+        const others = inside
+          .filter((o) => !o.e.isSame(e) && o.ends.some((q) => dist(q, v) < tolV))
+          .map((o) => norm(sub(dist(o.ends[0], v) < tolV ? o.ends[1] : o.ends[0], v)))
+          .filter((w) => dot(w, u1) < 1e-3 && dot(w, u2) < 1e-3);
         open.push(!others.length);
-        for (const o of others) {
-          const far = dist(o.ends[0], v) < tolV ? o.ends[1] : o.ends[0];
-          const n = sub(away, norm(sub(far, v)));
+        for (const w of others) {
+          const n = sub(away, w);
           if (len(n) > 1e-6) planes.push({ v, n: norm(n) });
         }
       }
       if (!planes.length) return null;
+      const long = bare();
       // (An end with no such edge: cut there by the faces' outlines as ever - by the half of the fill on that side.)
-      let out: Shape3D = tool;
+      let out: Shape3D = long;
       if (open.some(Boolean)) {
         const whole = held();
         const mid = add(at, scale(t, length / 2));
         const keepHeld = halfBox(mid, scale(t, open[0] ? -1 : 1), length * 4 + d * 8);
         const keepLong = halfBox(mid, scale(t, open[0] ? 1 : -1), length * 4 + d * 8);
-        out = open.every(Boolean) ? whole : ((whole.intersect(keepHeld) as Shape3D).fuse(tool.intersect(keepLong) as Shape3D) as Shape3D);
+        out = open.every(Boolean) ? whole : ((whole.intersect(keepHeld) as Shape3D).fuse(long.intersect(keepLong) as Shape3D) as Shape3D);
       }
       for (const pl of planes) out = out.intersect(halfBox(pl.v, pl.n, length * 4 + d * 8)) as Shape3D;
       return isEmpty(out) ? null : out;
