@@ -47,6 +47,10 @@ export const UPDATES: Update[] = [
       "A hole or cut that takes the whole body away says so, instead of advice about a length of zero.",
       "A round or bevel is no longer refused as never finishing after the phone was locked or the computer slept in the middle of it.",
       "A touchpad swipe over Your projects in the welcome window moves the row as far as the swipe, not to its end.",
+      "A size typed as 2^2/8in comes to four eighths of an inch.",
+      "A screw boss whose hole would go out through the bottom of the box says so: it drilled through with no word.",
+      "A snap slot cut right through from the outside of a box goes through that wall only: it also cut the wall across the box.",
+      "Moving the top of a part down past a blind hole's floor no longer leaves a post where the hole was.",
     ],
   },
   {
