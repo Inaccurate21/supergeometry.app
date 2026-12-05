@@ -1450,9 +1450,9 @@ export function filletCorner(entities: SketchEntity[], at: Vec2, radius: number,
   const lines = list.filter((e): e is Extract<SketchEntity, { kind: "line" }> => e.kind === "line");
   const ends: { e: (typeof lines)[number]; end: "a" | "b" }[] = [];
   for (const e of lines) for (const end of ["a", "b"] as const) if (Math.hypot(e[end][0] - at[0], e[end][1] - at[1]) < tol) ends.push({ e, end });
-  if (ends.length < 2) return roundCorner(list, at, radius, tol);
-  if (!(radius > 0)) return null;
-  // The outline's two lines, not a construction line that ends at the corner too (a rectangle's diagonal drawn before
+  if (ends.length < 2) return roundCorner(list, at, radius, tol);
+  if (!(radius > 0)) return null;
+  // The outline's two lines, not a construction line that ends at the corner too (a rectangle's diagonal drawn before
   // it: the round was put between the diagonal and one side, and the outline left open).
   const [p, q] = cornerPair(ends);
   const corner = p.e[p.end];
