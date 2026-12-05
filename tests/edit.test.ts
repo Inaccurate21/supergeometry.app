@@ -107,6 +107,15 @@ const checks: [string, () => void][] = [
     const expect = 9 * 8 + (Math.PI * 16) / 2; // 9 x 8 box + half disc of radius 4
     assert.ok(Math.abs(regions[0].area - expect) < 0.05, `area ${regions[0].area} vs ${expect}`);
   }],
+  ["a rectangle offset in by half its height is refused, not squeezed to a doubled line", () => {
+    const p: [number, number][] = [[0, 0], [40, 0], [40, 20], [0, 20]];
+    const r: SketchEntity[] = p.map((a, i) => ({ id: "r" + i, kind: "line", a, b: p[(i + 1) % 4] }));
+    assert.equal(offsetChain(r, "r0", -10), null);
+    // A hair less still makes the thin rectangle, 20.2 x 0.2.
+    const thin = arrangement(offsetChain(r, "r0", -9.9)!.slice(4)).regions;
+    assert.equal(thin.length, 1);
+    assert.ok(Math.abs(thin[0].area - 20.2 * 0.2) < 1e-6, `area ${thin[0].area}`);
+  }],
   ["mirror a rect keeps size", () => {
     const m = transformEntity({ id: "r", kind: "rect", center: [10, 0], w: 4, h: 2, rotation: 0 }, mirrorXf([0, -1], [0, 1]), true) as any;
     assert.ok(Math.abs(m.center[0] + 10) < 1e-9 && Math.abs(m.w - 4) < 1e-9);

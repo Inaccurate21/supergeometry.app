@@ -1062,6 +1062,13 @@ export function offsetChain(entities: SketchEntity[], id: string, d: number): Sk
   if (out.every((e) => e.kind === "line") && pieces.every((e) => e.kind === "line")) {
     const clean = cleanLineOffset(pieces as Extract<SketchEntity, { kind: "line" }>[], out as Extract<SketchEntity, { kind: "line" }>[], d, chain.closed);
     if (!clean) return null;
+    // A closed outline offset inward by exactly half its width: squeezed flat, nothing inside it. (It came out as
+    // two lines on top of each other, one there and one back: a 40 x 20 rectangle offset 10 in.)
+    if (chain.closed) {
+      let area = 0;
+      for (const e of clean) area += e.a[0] * e.b[1] - e.b[0] * e.a[1];
+      if (Math.abs(area) < size * size * 1e-9) return null;
+    }
     return [...entities, ...clean.map((e) => ({ ...e, id: uid() }))];
   }
   return [...entities, ...out.map((e) => ({ ...e, id: uid() }))];
