@@ -130,8 +130,9 @@ export function effective(joints: Joint[], values: Record<string, number>, bodie
   }
   const of = (j: Joint, depth: number): number => {
     if (j.id in out) return out[j.id];
-    // (A ratio that is not a number follows nothing: the joint's own value.)
-    const d = j.drive && depth < 32 && Number.isFinite(j.drive.ratio) ? by.get(j.drive.joint) : undefined;
+    // (A ratio that is not a number follows nothing: the joint's own value. Nor does a joint made Fixed since: it
+    // never moves, and the one that followed it stood still whatever it was dragged or typed to.)
+    const d = j.drive && depth < 32 && Number.isFinite(j.drive.ratio) ? leader(by, j) : undefined;
     let v = j.type === "fixed" ? 0 : d && d.id !== j.id ? clamp(j, of(d, depth + 1) * j.drive!.ratio) : clamp(j, values[j.id] ?? 0);
     const r = range.get(j.id);
     if (r && j.type !== "fixed" && !(d && d.id !== j.id)) {
@@ -147,13 +148,19 @@ export function effective(joints: Joint[], values: Record<string, number>, bodie
   return out;
 }
 
+/** The joint this one follows, where there is one to follow (a Fixed joint moves nothing). */
+const leader = (by: Map<string, Joint>, j: Joint): Joint | undefined => {
+  const d = j.drive ? by.get(j.drive.joint) : undefined;
+  return d && d.type !== "fixed" ? d : undefined;
+};
+
 /** The joint whose own value sets this one's (itself, when it follows no other), and by how much. */
 export function driverOf(joints: Joint[], id: string): { joint: Joint; ratio: number } | null {
   const by = new Map(joints.map((j) => [j.id, j]));
   let j = by.get(id);
   let ratio = 1;
   for (let i = 0; j && i < 32; i++) {
-    const d = j.drive && Number.isFinite(j.drive.ratio) ? by.get(j.drive.joint) : undefined;
+    const d = j.drive && Number.isFinite(j.drive.ratio) ? leader(by, j) : undefined;
     if (!d || d.id === j.id) return { joint: j, ratio };
     ratio *= j.drive!.ratio;
     j = d;
