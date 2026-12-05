@@ -131,6 +131,9 @@ const FUNCS: Record<string, (...x: number[]) => number> = {
 };
 const MANY = new Set(["min", "max"]);
 
+// A plain number, with its sign, or plain numbers in brackets: (2*3)/8in and 2*-3/8in were 6 mm over 8 inches, a speck.
+const PLAIN = /^[\s+-]*(\d+\.?\d*|\.\d+|\([\d\s.+\-*/^()]*\))\s*$/;
+
 class Parser {
   private i = 0;
   constructor(
@@ -168,7 +171,7 @@ class Parser {
     let v = this.power();
     // (A plain number on the left, as in 3/8in, with its sign if it has one: the number pad's minus key puts one before
     // the whole value, and -3/8in was 3 mm over 8 inches, a speck.)
-    let plain = /^[\s+-]*(\d+\.?\d*|\.\d+)\s*$/.test(this.s.slice(start, this.i));
+    let plain = PLAIN.test(this.s.slice(start, this.i));
     for (;;) {
       this.ws();
       const c = this.s[this.i];
@@ -179,7 +182,7 @@ class Parser {
         this.i++;
         const at = this.i;
         v *= this.power() / (this.lengths ? this.defaultScale : 1);
-        if (plain && /^\s*(\d+\.?\d*|\.\d+)\s*$/.test(this.s.slice(at, this.i))) continue;
+        if (plain && PLAIN.test(this.s.slice(at, this.i))) continue;
       } else if (c === "/") {
         this.i++;
         const at = this.i;
@@ -189,7 +192,7 @@ class Parser {
         const frac = this.lengths && plain ? /^\s*(\d+\.?\d*|\.\d+)\s*(mm|cm|m|in|ft|"|')\s*$/i.exec(this.s.slice(at, this.i)) : null;
         const q = frac ? parseFloat(frac[1]) : 0;
         v = q ? (v / this.defaultScale / q) * (r / q) : v / (r / (this.lengths ? this.defaultScale : 1));
-        if (!q && plain && /^\s*(\d+\.?\d*|\.\d+)\s*$/.test(this.s.slice(at, this.i))) continue;
+        if (!q && plain && PLAIN.test(this.s.slice(at, this.i))) continue;
       } else return v;
       plain = false;
     }

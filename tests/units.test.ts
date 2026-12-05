@@ -143,6 +143,11 @@ for (const u of ["mm", "cm", "m", "in", "ft"] as const) {
   check("2*3in/8", "length", 19.05);
   check("2*3/8", "length", 0.75 * k);
   check("x*2/8in", "length", (-19.05 * k) / 203.2); // a length on the left, not a fraction: as before
+  // A minus after the times, or plain numbers in brackets, are plain too (both were 0.03 mm).
+  check("2*-3/8in", "length", -19.05);
+  check("(2*3)/8in", "length", 19.05);
+  check("(1+2)*2/8in", "length", 19.05);
+  check("(1in)/8in", "length", (25.4 * k) / 203.2); // a length in the bracket: as before
 }
 setUnits("mm");
 
