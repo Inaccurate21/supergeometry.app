@@ -68,7 +68,7 @@ import { arcSpine, carriedFrames, evenly, gentle, guideCurve, oriented, plainSpi
 import { castOwn, deepCopy, distinctCount, hairThin, meshVolume, openEdges, pinchedEdges, shapeValid, solidCount, subShapes } from "./health";
 import { healthOf, isHealthy, repairShape } from "./repair";
 export { shapeValid } from "./health";
-import { applyPlan, boundaryEdges, cachedPlan, cageParts, deleteFaces, isClosed, selfCrossings, subdivide } from "../freeform/cage";
+import { applyPlan, boundaryEdges, cachedPlan, cageParts, deleteFaces, facePieces, isClosed, selfCrossings, subdivide, type Cage } from "../freeform/cage";
 import { useSafeBooleans, withoutInternals } from "./safeBooleans";
 import { useReleases } from "./release";
 import { keepVersions } from "./pastVersions";
@@ -3566,9 +3566,112 @@ function shellFreeform(ff: { feature: Extract<Feature, { type: "freeform" }>; m:
     drop.add(best);
   }
   if (drop.size >= cage.faces.length) throw new Error("Shell needs at least one face to stay");
+  const pieces = facePieces(cage);
+  if (pieces) return shellPieces(cage, pieces, drop, t);
   const open = deleteFaces(cage, [...drop]);
   // Closed cages face outward, so "down" (against the normals) is inward.
   return cageToShape(open, 3, { thickness: t, side: "down" });
+}
+
+/**
+ * A freeform of several pieces (shapes added to it) shelled: all of it hollowed, open where faces were picked.
+ * From the pieces joined, each piece's inside - the piece brought in by the wall all round - is cut away: where two
+ * run into each other their hollows are one, and neither's wall stands in the other's hollow. Then the openings:
+ * the wall behind each picked face. (Built as one cage with the picked faces dropped, each piece is made by itself
+ * and only an open one gets a wall: a ball added beside a box stayed solid, and one run into the box filled the
+ * box's hollow and lost what stood outside it.) `of`: which piece each face is of; `drop`: the picked faces.
+ */
+function shellPieces(cage: Cage, of: number[], drop: Set<number>, t: number): Shape3D {
+  const NO = "Shell didn't work on this shape (try a smaller thickness)";
+  const oc = getOC();
+  const parts = cageParts(cage);
+  // (The pieces in the order their first faces come, as cageParts gives them.)
+  const names = [...new Set(of)];
+  const solids: Shape3D[] = [];
+  const picked: number[][] = [];
+  let out: Shape3D | null = null;
+  parts.forEach((part, k) => {
+    if (!isClosed(part)) throw new Error("Shell can't hollow a freeform with an open surface among its shapes - fill its hole or delete it first");
+    const mine = of.flatMap((name, i) => (name === names[k] ? [i] : []));
+    picked.push(mine.flatMap((i, j) => (drop.has(i) ? [j] : [])));
+    if (picked[k].length >= part.faces.length) throw new Error("Shell needs at least one face of each shape to stay");
+    solids.push(cageToShape(part, 3));
+    out = out ? (out.fuse(solids[k].clone()) as Shape3D) : solids[k].clone();
+  });
+  const v0 = Math.abs(quickVolume(out!));
+  solids.forEach((solid, k) => {
+    const inner = grownBy(solid, -t);
+    if (inner) {
+      for (const x of inner) out = out!.cut(x) as Shape3D;
+      return;
+    }
+    // (A piece no thicker than two walls is all wall: left solid. Any other the kernel could not bring in.)
+    const [lo, hi] = looseBox(solid);
+    if (picked[k].length || Math.min(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) > 2 * t * 1.05) throw new Error(NO);
+  });
+  // The openings: the picked faces of each piece, those side by side as one sheet, thickened inward through the
+  // wall. (From a quarter of the wall outside the piece to a quarter inside its hollow: ended a hair from the
+  // piece's own faces, the cut took half a minute.)
+  const over = 0.25 * t;
+  parts.forEach((part, k) => {
+    if (!picked[k].length) return;
+    const sub = subdivide(part, 3);
+    const mid = sub.n / 2;
+    const faces = solids[k].faces;
+    const centres = faces.map((g) => g.center.toTuple() as Vec3);
+    // (Each of the piece's faces is one cage face's patch: matched by the patch's middle point.)
+    const faceOf = (j: number): number => {
+      const q = sub.points[sub.grids[j][mid][mid]];
+      let best = 0;
+      centres.forEach((c, i) => {
+        if (dist(c, q) < dist(centres[best], q)) best = i;
+      });
+      return best;
+    };
+    const left = new Set(picked[k]);
+    while (left.size) {
+      // (Picked faces that share an edge, taken together.)
+      const group: number[] = [];
+      const next = [left.values().next().value as number];
+      left.delete(next[0]);
+      while (next.length) {
+        const j = next.pop()!;
+        group.push(j);
+        for (const i of [...left])
+          if (part.faces[i].filter((v) => part.faces[j].includes(v)).length >= 2) {
+            left.delete(i);
+            next.push(i);
+          }
+      }
+      const sew = new oc.BRepBuilderAPI_Sewing(Math.max(sizeOf(solids[k]) * 1e-6, 1e-7), true, true, true, false);
+      const progress = new oc.Message_ProgressRange();
+      const mk = new oc.BRepOffsetAPI_MakeOffsetShape();
+      try {
+        for (const i of new Set(group.map(faceOf))) sew.Add(faces[i].wrapped);
+        sew.Perform(progress);
+        let sheet = sew.SewedShape();
+        if (sheet.ShapeType() === oc.TopAbs_ShapeEnum.TopAbs_FACE) {
+          const builder = new oc.TopoDS_Builder();
+          const shell = new oc.TopoDS_Shell();
+          builder.MakeShell(shell);
+          builder.Add(shell, sheet);
+          builder.delete();
+          sheet = shell;
+        }
+        if (sheet.ShapeType() !== oc.TopAbs_ShapeEnum.TopAbs_SHELL) throw new Error(NO);
+        mk.PerformBySimple(sheet, over);
+        if (!mk.IsDone()) throw new Error(NO);
+        out = out!.cut(thickenSheet(mk.Shape(), { thickness: t + 2 * over, side: "down" })) as Shape3D;
+      } finally {
+        sew.delete();
+        progress.delete();
+        mk.delete();
+      }
+    }
+  });
+  const v = Math.abs(quickVolume(out!));
+  if (!(v > 0 && v < v0) || !shapeValid(out!)) throw new Error(NO);
+  return out!;
 }
 
 /** A freeform's shape with its cage mapped by m (thickness grows with the overall scale). */

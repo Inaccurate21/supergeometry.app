@@ -3,7 +3,8 @@
 import type { Feature, Vec3 } from "../src/doc/types";
 import { addCage, archBridge, borderChains, boundaryEdges, boxCage, bridgeChains, bridgeFaces, cageEdgeKey, cageParts, connectChains, deleteFaces, extendBorder, isClosed, planeCage, roundWallCage, selfCrossings, shapeCage, vertPieces, windingAgrees, type Cage } from "../src/freeform/cage";
 import { subShapes } from "../src/kernel/health";
-import { after, check, done, near, volume } from "./kit";
+import { after, check, done, health, near, volume } from "./kit";
+import { makeBaseBox, type Shape3D } from "replicad";
 
 const moved = (c: Cage, d: Vec3): Cage => ({ ...c, verts: c.verts.map((v) => [v[0] + d[0], v[1] + d[1], v[2] + d[2]] as Vec3) });
 const ff = (id: string, cage: Cage, extra: object = {}) => [{ id, name: id, type: "freeform", cage, ...extra } as unknown as Feature];
@@ -333,5 +334,55 @@ const vBall = volume((await after(ff("B", ball), "B")).body);
   const endRuns = borderChains(long.cage, ends);
   const band = connectChains(long.cage, endRuns[0], endRuns[1]);
   check("... its two ends: still joined (a band)", typeof band !== "string" && sound(band) && band.faces.length === 4, typeof band === "string" ? band : "");
+}
+// Shell on a freeform of several pieces, a face picked: all of it hollowed, open at the picked face. (Only the
+// piece with the picked face was: a ball beside a box stayed solid, and one run into the box filled the box's
+// hollow and lost all of itself that stood outside the box - with nothing said.)
+{
+  // Is the body solid at a point (a cube of 0.4 round it)?
+  const solidAt = (b: Shape3D, p: Vec3) => volume((b.clone() as any).intersect(makeBaseBox(0.4, 0.4, 0.4).translate([p[0], p[1], p[2] - 0.2])) as Shape3D) > 0.03;
+  const picks = (b: Shape3D, ok: (c: Vec3, n: Vec3) => boolean) => {
+    let best: { c: Vec3; n: Vec3; p: Vec3 } | null = null;
+    for (const f of b.faces) {
+      const c = f.center.toTuple() as Vec3;
+      const m = f.normalAt().toTuple() as Vec3;
+      const n = m.map((x) => x / Math.hypot(...m)) as Vec3;
+      if (ok(c, n) && (!best || c[2] > best.c[2])) best = { c, n, p: f.pointOnSurface(0.5, 0.5).toTuple() as Vec3 };
+    }
+    return best!;
+  };
+  // (A point 1 inside the face's middle: in its wall, if it has one.)
+  const behind = (x: { p: Vec3; n: Vec3 }): Vec3 => [x.p[0] - x.n[0], x.p[1] - x.n[1], x.p[2] - x.n[2]];
+  const shell = (faces: { c: Vec3; n: Vec3 }[]) => ({ id: "sh", name: "sh", type: "shell", body: "T", faces: faces.map((x) => ({ body: "T", center: x.c, normal: x.n, area: 0 })), thickness: 2 }) as unknown as Feature;
+  const at = (b: Shape3D, ps: Vec3[]) => ps.map((q) => (solidAt(b, q) ? "#" : ".")).join("");
+  for (const dx of [100, 25]) {
+    const cage = addCage(box, moved(ball, [dx, 0, 0])).cage;
+    const pre = (await after(ff("T", cage), "T")).body!;
+    const v0 = volume(pre);
+    const top = picks(pre, (c, n) => n[2] > 0.9 && Math.abs(c[0]) < 10);
+    const r = await after([...ff("T", cage), shell([top])], "T");
+    const b = r.body!;
+    const h = !r.errors.length && b ? health(b) : null;
+    const [lo, hi] = b.boundingBox.bounds;
+    const name = dx === 100 ? "a box and a ball apart" : "a box and a ball run into each other";
+    check(`${name}, shelled 2 with the box's top picked: sound, ${dx === 100 ? "two solids" : "one solid"}, as far out as it was`, !!h && h.healthy && h.solids === (dx === 100 ? 2 : 1) && volume(b) < 0.4 * v0 && near(lo[0], -20, 0.2) && near(hi[0], dx + 20, 0.2), { errors: r.errors, solids: h?.solids, v: volume(b), v0, x: [lo[0], hi[0]] });
+    // The box: hollow, its walls 2 thick, open at the top. The ball: hollow, its wall 2 thick.
+    check("... the box is hollow, its far wall and floor stand, its top is open", at(b, [[0, 0, 20], [-19, 0, 20], [-17, 0, 20], [0, 0, 1], [0, 0, 3], behind(top)]) === ".#.#..", at(b, [[0, 0, 20], [-19, 0, 20], [-17, 0, 20], [0, 0, 1], [0, 0, 3], behind(top)]));
+    check("... the ball is hollow too, its far wall stands", at(b, [[dx, 0, 20], [dx + 19, 0, 20], [dx + 17, 0, 20], [dx, 0, 1], [dx, 0, 3]]) === ".#.#.", at(b, [[dx, 0, 20], [dx + 19, 0, 20], [dx + 17, 0, 20], [dx, 0, 1], [dx, 0, 3]]));
+    // Run into each other: the hollows are one - no wall of the ball in the box's hollow, none of the box's in the ball's.
+    if (dx === 25) check("... neither's wall stands in the other's hollow", at(b, [[6, 0, 20], [19, 0, 20], [12, 0, 20]]) === "...", at(b, [[6, 0, 20], [19, 0, 20], [12, 0, 20]]));
+    if (dx === 100) {
+      const cap = picks(pre, (c) => Math.abs(c[0] - dx) < 20);
+      check("... the ball is closed where none of its faces was picked", solidAt(b, behind(cap)));
+      const r2 = await after([...ff("T", cage), shell([top, cap])], "T");
+      const b2 = r2.body!;
+      check("a face of each picked: both open there, both hollow, sound", !r2.errors.length && health(b2).healthy && at(b2, [behind(top), behind(cap), [0, 0, 20], [dx, 0, 20], [0, 0, 1], [dx, 0, 1]]) === "....##", { errors: r2.errors, at: at(b2, [behind(top), behind(cap), [0, 0, 20], [dx, 0, 20], [0, 0, 1], [dx, 0, 1]]) });
+    }
+  }
+  // One piece: as before (its picked face dropped, the rest thickened inward).
+  const alone = (await after(ff("T", box), "T")).body!;
+  const topA = picks(alone, (c, n) => n[2] > 0.9 && Math.abs(c[0]) < 10);
+  const r1 = await after([...ff("T", box), shell([topA])], "T");
+  check("a freeform of one piece shelled with its top picked: hollow, open at the top", !r1.errors.length && health(r1.body!).healthy && at(r1.body!, [[0, 0, 20], [-19, 0, 20], [0, 0, 1], behind(topA)]) === ".##.", { errors: r1.errors, at: at(r1.body!, [[0, 0, 20], [-19, 0, 20], [0, 0, 1], behind(topA)]) });
 }
 done();
