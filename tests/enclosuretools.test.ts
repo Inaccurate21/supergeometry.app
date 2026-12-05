@@ -92,6 +92,10 @@ const snap = (more: Record<string, unknown> = {}): Feature =>
   check("a slot in the wall: the hook's size and a clearance all round, the overhang and a clearance deep", !a.err && near(volume(a.body), V - 5.4 * 2.4 * 1.4, 1e-5), `${V - volume(a.body)} ${a.errors}`);
   const b = await after([...tray, snap({ kind: "slot", face: wall, at: [2, 20, 12], through: true })], "B");
   check("... right through the wall", !b.err && near(volume(b.body), V - 5.4 * 2.4 * 2, 1e-5), `${V - volume(b.body)} ${b.errors}`);
+  // From the outside of the wall: through that wall alone (it went on through the wall across the tray too).
+  const outside = faceRef("B", facing(r0, [-1, 0, 0]).find((f: any) => near(f.center[0], 0, 1e-6)));
+  const o = await after([...tray, snap({ kind: "slot", face: outside, at: [0, 20, 12], through: true })], "B");
+  check("... from the outside, through that wall only", !o.err && near(volume(o.body), V - 5.4 * 2.4 * 2, 1e-5), `${V - volume(o.body)} ${o.errors}`);
   const c = await after([...tray, snap({ kind: "slot", face: wall, at: [2, 200, 12] })], "B");
   check("a slot off the face: refused, in words", !!c.err && /off the body/.test(c.err), c.err);
 }

@@ -139,7 +139,20 @@ export function snapOn(body: Shape3D, f: SnapFeature, at: Vec3, out: Vec3): Shap
       const [lo, hi] = body.boundingBox.bounds as [Vec3, Vec3];
       depth = 0;
       for (const x of [lo[0], hi[0]]) for (const y of [lo[1], hi[1]]) for (const z of [lo[2], hi[2]]) depth = Math.max(depth, -dot(sub([x, y, z], at), out));
-      depth += 1;
+      // Out through the wall it is in, where its middle comes out of the material, and no further. (Cut on as far
+      // as the body goes, a slot on the outside of a box went through the wall across from it too.)
+      const N = 128;
+      const pt = (s: number): Vec3 => sub(at, scale(out, s));
+      const j = inside(body, Array.from({ length: N }, (_, i) => pt((depth * (i + 1)) / N))).indexOf(false);
+      if (j >= 0) {
+        let [a, b] = [(depth * j) / N, (depth * (j + 1)) / N];
+        for (let i = 0; i < 16; i++) {
+          const m = (a + b) / 2;
+          if (inside(body, [pt(m)])[0]) a = m;
+          else b = m;
+        }
+        depth = b + Math.max(1e-3, Math.min(W, H) * 0.01);
+      } else depth += 1;
     }
     const over = Math.max(1e-3, Math.min(W, H) * 0.01);
     const p = (a: number, b: number): Vec3 => add(add(add(at, scale(u, a)), scale(v, b)), scale(out, over));
