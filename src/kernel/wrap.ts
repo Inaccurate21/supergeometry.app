@@ -197,8 +197,14 @@ export function wrapOnto(body: Shape3D, round: Face, src: Src, height: number): 
   const across = dot(n, R0) < 0 ? -1 : 1;
   const map = (p: Vec3): [number, number] => [r * theta0 + across * dot(sub(p, Loc), T), dot(sub(p, Loc), Z)];
 
+  // How far the round face goes along its axis: a shape wholly past either end is refused. (It was raised as a ring
+  // standing in the air off the end, a second piece, or sunk to nothing, with no word.)
+  const ends = (round.edges as Edge[]).flatMap((e) => [0, 0.5, 1].map((t) => dot(sub(tup(e.pointAt(t)), Loc), Z)));
+  const [zLo, zHi] = [Math.min(...ends), Math.max(...ends)];
   const solids: Shape3D[] = [];
   for (const { face } of src) {
+    const zs = [face.clone().outerWire()].flatMap((w) => chain(w.edges as Edge[])).flatMap((e) => [0, 0.5, 1].map((t) => map(e.at(t))[1]));
+    if (Math.min(...zs) >= zHi - 1e-6 || Math.max(...zs) <= zLo + 1e-6) throw new Error("A shape of the sketch is off the round face, past its end: move it onto the face");
     const loops = [face.clone().outerWire(), ...face.clone().innerWires()].map((w) => chain(w.edges as Edge[]));
     const all = loops.flat().flatMap((e) => [0, 0.5, 1].map((t) => map(e.at(t))[0]));
     const [lo, hi] = [Math.min(...all), Math.max(...all)];
