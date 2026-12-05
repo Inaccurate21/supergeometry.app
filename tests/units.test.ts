@@ -1,5 +1,5 @@
 // Run: npx tsx tests/units.test.ts - what a size field accepts.
-import { evaluate, setUnits, setVariables, UNIT_MM } from "../src/units";
+import { evaluate, isValue, setUnits, setVariables, UNIT_MM } from "../src/units";
 
 let failed = 0;
 const near = (a: number | null, b: number) => a !== null && Math.abs(a - b) < 1e-9;
@@ -153,5 +153,14 @@ for (const u of ["mm", "cm", "m", "in", "ft"] as const) {
   check("(1in)/8in", "length", (25.4 * k) / 203.2); // a length in the bracket: as before
 }
 setUnits("mm");
+
+// A project with an angle variable ("30 deg"): it and the others are values (one changed on the model was refused).
+setVariables([{ name: "a", expr: "30 deg" }, { name: "w", expr: "12" }]);
+{
+  const ok = isValue("30 deg") && isValue("w * 2") && !isValue("w deg");
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", "30 deg and w * 2 are values, w deg is not");
+}
+setVariables([]);
 
 process.exit(failed ? 1 : 0);

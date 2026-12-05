@@ -68,7 +68,7 @@ import { Ghost } from "./tools/ghost";
 import { onGuideOff, setDemoMode, showGuide } from "./ui/toolDemo";
 import { ADDED, REMOVED } from "./tools/changeOutline";
 import { arrangement, drawnRegions, materialRegions } from "./sketch/regions";
-import { evaluate, setUnits, setVariables, fmtLen, toDisplay, trim } from "./units";
+import { evaluate, isValue, setUnits, setVariables, fmtLen, toDisplay, trim } from "./units";
 import { InputRouter } from "./view/input";
 import { pickTolerance } from "./device";
 import { ViewCube } from "./view/viewcube";
@@ -772,7 +772,8 @@ export class App implements AppContext {
     const list = this.store.doc.variables;
     const next = list.map((v) => (v.name === name ? { name, expr } : v));
     setVariables(next);
-    const bad = next.some((v) => evaluate(v.expr) === null);
+    // (An angle - "30 deg" - is a value too: read only as a length, one in the project refused every change here.)
+    const bad = next.some((v) => !isValue(v.expr));
     setVariables(list);
     if (bad) return false;
     if (list.find((v) => v.name === name)?.expr !== expr) this.store.commit((d) => (d.variables = next));

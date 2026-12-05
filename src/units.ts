@@ -79,6 +79,11 @@ export function evaluate(text: string, kind: "length" | "number" | "angle" = "le
   }
 }
 
+/** A variable's formula can be read: as a length, or as an angle ("30 deg" is no length). */
+export function isValue(text: string): boolean {
+  return evaluate(text) !== null || evaluate(text, "angle") !== null;
+}
+
 /**
  * A formula's size in mm, read with these variables and with plain numbers counted as `scale` mm each (for working
  * out what a formula would come to in another unit, without changing the one in use).
