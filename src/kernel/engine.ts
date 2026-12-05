@@ -6787,6 +6787,13 @@ function transform(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void {
     if (isPattern || f.copy) {
       results.forEach((s, k) => copies.push([`${f.id}:${id}:${k}`, s]));
       if (ff && step) ctx.freeforms.set(`${f.id}:${id}:0`, { feature: ff.feature, m: affineThen(ff.m, step) });
+      // (A pattern's copies too, each where it stands: taken for plain bodies, Shell on a copy of a box and a ball
+      // in one freeform failed, "Shell didn't work on this shape".)
+      else if (ff && isPattern)
+        results.forEach((_, k) => {
+          const m = rigid(k);
+          if (m) ctx.freeforms.set(`${f.id}:${id}:${k}`, { feature: ff.feature, m: affineThen(ff.m, m) });
+        });
     } else {
       ctx.bodies.set(id, results[0]);
       if (ff && step) ctx.freeforms.set(id, { feature: ff.feature, m: affineThen(ff.m, step) });

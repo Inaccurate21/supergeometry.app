@@ -384,5 +384,17 @@ const vBall = volume((await after(ff("B", ball), "B")).body);
   const topA = picks(alone, (c, n) => n[2] > 0.9 && Math.abs(c[0]) < 10);
   const r1 = await after([...ff("T", box), shell([topA])], "T");
   check("a freeform of one piece shelled with its top picked: hollow, open at the top", !r1.errors.length && health(r1.body!).healthy && at(r1.body!, [[0, 0, 20], [-19, 0, 20], [0, 0, 1], behind(topA)]) === ".##.", { errors: r1.errors, at: at(r1.body!, [[0, 0, 20], [-19, 0, 20], [0, 0, 1], behind(topA)]) });
+  // A copy in a pattern, shelled: as the freeform itself. (Taken for a plain body, it failed: "Shell didn't work on
+  // this shape".)
+  {
+    const cage = addCage(box, moved(ball, [25, 0, 0])).cage;
+    const row = { id: "row", name: "row", type: "transform", bodies: ["T"], copy: false, op: { kind: "linear", dir: [0, 1, 0], spacing: 80, count: 2 } } as unknown as Feature;
+    const pre = (await after([...ff("T", cage), row], "row:T:0")).body!;
+    const top = picks(pre, (c, n) => n[2] > 0.9 && Math.abs(c[0]) < 10);
+    const sh = { ...shell([top]), body: "row:T:0", faces: [{ body: "row:T:0", center: top.c, normal: top.n, area: 0 }] } as unknown as Feature;
+    const r = await after([...ff("T", cage), row, sh], "row:T:0");
+    const ps: Vec3[] = [behind(top), [-19, 80, 20], [0, 80, 20], [0, 80, 1], [25, 80, 20], [44, 80, 20]];
+    check("a box and a ball run into each other, in a row of two, the copy shelled: sound, hollow, open at the top", !r.errors.length && !!r.body && health(r.body).healthy && at(r.body, ps) === ".#.#.#", { errors: r.errors, at: r.body && at(r.body, ps) });
+  }
 }
 done();
