@@ -1860,6 +1860,24 @@ export function extendBorder(cage: Cage, picked: number[], only?: [number, numbe
     const d = sub3(mul3(add3(cage.verts[a], cage.verts[b]), 0.5), centroid(f));
     return unit(sub3(d, mul3(e, dot3(d, e) / (dot3(e, e) || 1))));
   };
+  // (A ring of open edges is a tube's open end when the faces round it look every way: their looks, each for as
+  // much as its face is large, come to next to nothing together - nothing at all for a neck made here, whose walls
+  // all run the same way. Round a hole they look one way, out of it.)
+  const ringLook = new Map<number, [Vec3, number]>();
+  const tubeEnd = (ring: number): boolean => {
+    if (!ringLook.size) {
+      for (const [p, q] of all) {
+        const f = faceOf(p, q) ?? faceOf(q, p);
+        if (!f) continue;
+        const [s, t] = [sub3(cage.verts[f[2]], cage.verts[f[0]]), sub3(cage.verts[f[3]], cage.verts[f[1]])];
+        const m = ringLook.get(find(p)) ?? ringLook.set(find(p), [[0, 0, 0], 0]).get(find(p))!;
+        m[0] = add3(m[0], cross3(s, t));
+        m[1] += Math.hypot(...cross3(s, t));
+      }
+    }
+    const m = ringLook.get(ring);
+    return !!m && Math.hypot(...m[0]) < 0.02 * m[1];
+  };
   for (const [a, b] of border) {
     const f = faceOf(a, b);
     if (!f) continue;
@@ -1876,6 +1894,9 @@ export function extendBorder(cage: Cage, picked: number[], only?: [number, numbe
     // Leaning in: the middle of its ring of open edges lies the way this one would go (a hole's side) - or beside
     // it, where the open edge turns that way at one of this one's ends (two holes that meet at a corner). (Turning
     // that way alone is not it: so does the side of a face extended before, next along a surface's outer edge.)
+    // (Nor an edge round the open end of a tube whose rim is not flat: the next one rises this way too, and the
+    // rim's middle can lie a little this way, but the walls round that end look every way, so there is no hole to
+    // pull out of. A neck from a hole in a ball, extended again, sent most of its points sideways.)
     const turns = [[a, b], [b, a]].some(([v, other]) => (beside.get(v) ?? []).some((x) => x !== other && dot3(d, unit(sub3(cage.verts[x], cage.verts[v]))) > 0.2));
     const m = ringMid.get(find(a));
     const toMid = m ? sub3(mul3(m[0], 1 / m[1]), mid) : ([0, 0, 0] as Vec3);
@@ -1895,7 +1916,7 @@ export function extendBorder(cage: Cage, picked: number[], only?: [number, numbe
         return !w || dot3(w, d) < 0.5;
       }),
     );
-    if (!(walled || lean > 0.3 || (turns && lean > -0.1))) continue;
+    if (!(walled || (!tubeEnd(find(a)) && (lean > 0.3 || (turns && lean > -0.1))))) continue;
     const g = inwards.get(find(a)) ?? inwards.set(find(a), { n: [0, 0, 0], pts: new Set() }).get(find(a))!;
     g.n = add3(g.n, unit([p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]]));
     g.pts.add(a).add(b);

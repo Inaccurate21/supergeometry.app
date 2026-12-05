@@ -7,6 +7,14 @@ import { after, check, done, near, volume } from "./kit";
 
 const moved = (c: Cage, d: Vec3): Cage => ({ ...c, verts: c.verts.map((v) => [v[0] + d[0], v[1] + d[1], v[2] + d[2]] as Vec3) });
 const ff = (id: string, cage: Cage, extra: object = {}) => [{ id, name: id, type: "freeform", cage, ...extra } as unknown as Feature];
+// A cage that holds together: every point on a face, no face with a point twice, no edge with more than two
+// faces, and faces that agree which way is out across every edge they share.
+const sound = (c: Cage): boolean => {
+  const used = new Set(c.faces.flat());
+  const count = new Map<string, number>();
+  for (const f of c.faces) f.forEach((a, k) => count.set(cageEdgeKey(a, f[(k + 1) % 4]), (count.get(cageEdgeKey(a, f[(k + 1) % 4])) ?? 0) + 1));
+  return used.size === c.verts.length && c.faces.every((f) => new Set(f).size === 4) && [...count.values()].every((n) => n <= 2) && windingAgrees(c);
+};
 const box = shapeCage("box", [40, 40, 40], 2);
 const ball = shapeCage("sphere", [40, 40, 40], 2);
 const one = await after(ff("A", box), "A");
@@ -175,5 +183,31 @@ const vBall = volume((await after(ff("B", ball), "B")).body);
     edges = r.edges;
   }
   check("a channel closed into a tube: its open end extended twice goes straight on along it", ok, cur.verts.slice(tube.verts.length).map((v) => v.map((x) => +x.toFixed(1)).join(" ")));
+}
+{
+  // A neck from a hole whose edge is not flat (two faces next to each other off a ball, a box or a cylinder),
+  // extended again: on along the neck, every point, not sideways through it.
+  const dir = (a: Vec3, b: Vec3): Vec3 => { const d: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]; const l = Math.hypot(...d) || 1; return [d[0] / l, d[1] / l, d[2] / l]; };
+  let pairs = 0;
+  const bad: string[] = [];
+  for (const kind of ["sphere", "box", "cylinder"] as const) {
+    const ball = shapeCage(kind, [40, 40, 40], 2);
+    for (let f = 0; f < ball.faces.length; f++) for (let g = f + 1; g < ball.faces.length; g++) {
+      if (ball.faces[f].filter((v) => ball.faces[g].includes(v)).length !== 2) continue;
+      pairs++;
+      const holed = deleteFaces(ball, [f, g]);
+      const hole = boundaryEdges(holed);
+      const neck = extendBorder(holed, [], hole)!;
+      for (const pull of [0, 15]) {
+        // (Pulled further out first, as one would drag it.)
+        const way = dir(holed.verts[hole[0][0]], neck.cage.verts[neck.edges[0][0]]);
+        const from: Cage = { ...neck.cage, verts: neck.cage.verts.map((v, i) => (i >= holed.verts.length ? ([v[0] + way[0] * pull, v[1] + way[1] * pull, v[2] + way[2] * pull] as Vec3) : v)) };
+        const again = extendBorder(from, [], neck.edges)!;
+        const along = again.edges.every(([a, b], k) => [a, b].every((p, j) => { const d = dir(from.verts[neck.edges[k][j]], again.cage.verts[p]); return d[0] * way[0] + d[1] * way[1] + d[2] * way[2] > 0.8; }));
+        if (hole.length !== 6 || !along || !sound(again.cage) || again.cage.verts.length !== from.verts.length + 6 || selfCrossings(again.cage, 2, 1).length) bad.push(`${kind} ${f},${g} pulled ${pull}`);
+      }
+    }
+  }
+  check("a neck from a hole two faces wide in a ball, a box, a cylinder, extended again (also pulled out first): on along the neck, not through itself", pairs > 100 && !bad.length, bad.length ? bad : pairs);
 }
 done();
