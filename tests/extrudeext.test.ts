@@ -32,6 +32,19 @@ const box = (s: { boundingBox: { bounds: [Vec3, Vec3] } } | undefined) => s?.bou
   check("up to a plane below goes down", !down.err && near(volume(down.body), 400 * 3, 1e-3) && near(box(down.body)![0][2], -3, 1e-6), { err: down.err, v: volume(down.body) });
 }
 
+// A draft with Through all or Up to: the sides lean in only as far as the body or plane (they met far beyond it, refused).
+{
+  const tan = (d: number) => Math.tan((d * Math.PI) / 180);
+  const frustum = (a: number, b: number, h: number) => (h / 3) * (a * a + b * b + a * b);
+  const sq4 = sketch("p", XY(10), [rect("pr", 8, 8, 12, 12)]);
+  const want = 4000 - frustum(4, 4 - 20 * tan(5), 10);
+  const thru = await after([...block("B", 20, 20, 10), sq4, extrude("C", sq4, -1, "cut", { target: "B", extent: "through", draft: 5 })], "B");
+  check("a drafted pocket cut through all", !thru.err && near(volume(thru.body), want, 1e-3), { err: thru.err, v: volume(thru.body), want });
+  const upto = await after([sq, extrude("E", sq, 1, "new", { extent: "to", draft: 10, to: { plane: XY(20) } })], "E");
+  const want2 = frustum(20, 20 - 40 * tan(10), 20);
+  check("a drafted extrude up to a plane", !upto.err && near(volume(upto.body), want2, 1e-3), { err: upto.err, v: volume(upto.body), want: want2 });
+}
+
 /** A face of a built body as a step refers to it. */
 async function faceRef(fs: Feature[], bodyId: string, pick: (c: Vec3, n: Vec3) => boolean): Promise<FaceRef> {
   const { body } = await after(fs, bodyId);

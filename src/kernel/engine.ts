@@ -1476,6 +1476,23 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         const c = src[0]?.face.center.toTuple() as Vec3 | undefined;
         const way = upTo && c ? Math.sign(dot(sub(upTo.point, c), n)) || 1 : Math.sign(f.distance) || 1;
         distance = way * reach;
+        // Sides leaning in: only as long as it has to be to get there (at twice everything's span a small shape's
+        // sides met long before, and Through all or Up to with a draft was refused for a pocket in a plain block).
+        if (f.draft && f.draft > 0 && c) {
+          const along = (p: Vec3) => (f.symmetric ? Math.abs(dot(sub(p, c), n)) : way * dot(sub(p, c), n));
+          const corners = (s: Shape3D): Vec3[] => {
+            const [a, b] = s.boundingBox.bounds;
+            return [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [(i & 1 ? b : a)[0], (i & 2 ? b : a)[1], (i & 4 ? b : a)[2]] as Vec3);
+          };
+          let need = 0;
+          const pl = upTo?.plane;
+          if (pl) {
+            // Each corner of the shapes carried along the normal until it meets the plane.
+            const k = way * dot(n, pl.normal);
+            for (const s of src) for (const p of corners(s.face as unknown as Shape3D)) need = Math.max(need, Math.abs(k) > 1e-9 ? dot(sub(pl.origin, p), pl.normal) / k : Infinity);
+          } else for (const s of [...ctx.bodies.values(), ...(upTo ? [upTo.shape] : [])]) for (const p of corners(s)) need = Math.max(need, along(p));
+          if (need > 0 && Number.isFinite(need)) distance = way * Math.min(reach, need * 1.001 + 0.01);
+        }
       }
       const plain = ext === "distance" && !f.start && !f.draft;
       // (A point just inside each shape's own solid, in the order the shapes were picked: which body is which.)
