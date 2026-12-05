@@ -1696,6 +1696,20 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       if (f.travel && Math.abs(f.travel) > 1e-9) {
         // Moving along the axis while turning: a helical sweep (threads, springs).
         const parts = withHoles(f.source, ctx, (w) => helicalSweep(w, axis.origin, norm(axis.dir), f.angle, f.travel!));
+        // A turn or more whose travel per turn is less than the shape is tall along the axis: each turn runs into the
+        // next. The body came out looking whole, its volume counted twice where they cross, and nothing said so.
+        if (Math.abs(f.angle) >= 360 - 1e-6) {
+          const pitch = (Math.abs(f.travel) * 360) / Math.abs(f.angle);
+          const hit = sourceFaces(f.source, ctx).some(({ face }) => {
+            try {
+              const next = face.clone().translate(scale(norm(axis.dir), pitch)) as Face;
+              return trueArea(fuzzyBoolean("common", face.clone() as unknown as Shape3D, next as unknown as Shape3D)) > 1e-6 * Math.max(1e-9, trueArea(face));
+            } catch {
+              return false;
+            }
+          });
+          if (hit) editNotes.push(TURNS_OVERLAP);
+        }
         combine(f.id, f.mode, f.target, fuseAll(parts), false, ctx);
         return;
       }
@@ -6030,6 +6044,7 @@ function axisOf(a: AxisRef, ctx: Ctx): { origin: Vec3; dir: Vec3 } {
 
 /** Put a new solid into the model: new body, or join/cut a target. */
 /** A join that only touches along an edge. */
+const TURNS_OVERLAP = "Its turns run into each other: the Travel per turn is less than the shape is tall along the axis - make the Travel longer or the shape smaller.";
 const PINCHED = "This only touches the body along an edge, so the two hang together by nothing - let them overlap a little (start it inside the body).";
 /** A cut whose side just touches the body's side: the body is left joined along a line, by nothing. */
 const PINCHED_CUT = "This cut only just reaches the body's side: the body is left joined along a line there, held by nothing - make the cut go past that side, or stop short of it.";

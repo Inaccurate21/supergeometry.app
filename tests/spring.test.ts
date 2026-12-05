@@ -54,5 +54,14 @@ console.log("coil", codeVol.toFixed(2), "want", want.toFixed(2), "faces", codeFa
   check("by hand: as many faces, the same box", Bs[0]?.faces.length === codeFaces && Bs[0].boundingBox.bounds.flat().every((x, i) => near(x, codeBox.flat()[i], 1e-2)), [Bs[0]?.faces.length, codeFaces, Bs[0]?.boundingBox.bounds]);
 }
 
+// Coils closer than the wire is thick run into each other: built, and said (it was built without a word).
+{
+  const tight = { id: "Tight", name: "Revolve", type: "revolve", source: profileOf("Wire", wireEs), axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, angle: 720, travel: 4, mode: "new" } as Feature;
+  const { r, errors } = await after([steps[0], tight]);
+  check("coils that overlap are said to", !errors.length && (r.notes ?? []).some((n) => /run into each other/.test(n.message)), [errors, r.notes]);
+  const open = await after(steps);
+  check("coils apart say nothing", !(open.r.notes ?? []).length, open.r.notes);
+}
+
 if (process.argv[2]) writeFileSync(process.argv[2], JSON.stringify({ format: "super", version: 2, name: "Spring", features: steps }));
 done();
