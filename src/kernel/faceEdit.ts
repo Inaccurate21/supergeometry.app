@@ -692,15 +692,27 @@ function aroundBlends(body: Shape3D, F: Face, blends: Blend[], to: PlaneDef): Sh
   const fp = planeOf(F);
   let b = body;
   // 1. Take the fillets off (their faces meet in sharp edges again).
-  for (const bl of blends) {
-    const g = findFace(b, (h) => h.geomType === "CYLINDRE", bl.sig.center, bl.sig.area);
-    if (!g) throw new Error("blend lost");
-    try {
-      b = takeOffBlend(b, g);
-    } catch {
-      // That way can't (a fillet between faces at an odd angle): as if it was never there.
-      b = deleteFaces(b, [g]);
+  let together = false;
+  try {
+    for (const bl of blends) {
+      const g = findFace(b, (h) => h.geomType === "CYLINDRE", bl.sig.center, bl.sig.area);
+      if (!g) throw new Error("blend lost");
+      try {
+        b = takeOffBlend(b, g);
+      } catch {
+        // That way can't (a fillet between faces at an odd angle): as if it was never there.
+        b = deleteFaces(b, [g]);
+      }
     }
+  } catch (err) {
+    // Fillets that run into each other at the face's corners (every top edge of a block rounded): all taken off at
+    // once. One at a time, each one's ends ran into the next one's round, nothing closed the gap, and the face
+    // could not be moved.
+    if (blends.length < 2) throw err;
+    const gs = blends.map((bl) => findFace(body, (h) => h.geomType === "CYLINDRE", bl.sig.center, bl.sig.area));
+    if (!gs.every((g): g is Face => !!g)) throw err;
+    b = deleteFaces(body, gs);
+    together = true;
   }
   // 2. Move the face, now bounded by flat neighbours only.
   const F1 = findFace(b, (h) => h.geomType === "PLANE" && Math.abs(dot(planeOf(h).normal, fp.normal)) > 1 - 1e-9 && Math.abs(dot(sub(planeOf(h).origin, fp.origin), fp.normal)) < sizeOf(b) * 1e-7, tup(F.center), measureArea(F));
@@ -710,10 +722,10 @@ function aroundBlends(body: Shape3D, F: Face, blends: Blend[], to: PlaneDef): Sh
   const moved: PlaneDef = { ...to, normal: norm(to.normal) };
   const tol = sizeOf(b) * 1e-6;
   const on = (m: Vec3, pl: PlaneDef) => Math.abs(dot(sub(m, pl.origin), norm(pl.normal))) < tol;
-  for (const bl of blends) {
+  const edgesOf = (from: Shape3D, bl: Blend) => {
     const p1 = bl.sides[0] ?? moved;
     const p2 = bl.sides[1];
-    const edges = b.edges.filter((e) => {
+    const edges = from.edges.filter((e) => {
       // All along it, not just its middle (another edge's middle can happen to sit on both planes).
       return [0.15, 0.5, 0.85].every((t) => {
         const m = tup(e.pointAt(t));
@@ -721,6 +733,28 @@ function aroundBlends(body: Shape3D, F: Face, blends: Blend[], to: PlaneDef): Sh
       });
     });
     if (!edges.length) throw new Error("edge lost");
+    return edges;
+  };
+  // (Taken off together, put back together, each radius in one go: one at a time, each round's end ran into the
+  // one before's, and the corners came out cut deeper than they were.)
+  let again = false;
+  if (together)
+    try {
+      let c = b;
+      // (Radii a hair apart, as read back off the rounds, are one radius.)
+      const radii: number[] = [];
+      for (const bl of blends) if (!radii.some((r) => Math.abs(r - bl.r) < 1e-6 * Math.max(1, r))) radii.push(bl.r);
+      for (const r of radii) {
+        const edges = blends.filter((bl) => Math.abs(bl.r - r) < 1e-6 * Math.max(1, r)).flatMap((bl) => edgesOf(c, bl));
+        c = c.fillet(r, (finder) => finder.inList(edges)) as Shape3D;
+      }
+      b = c;
+      again = true;
+    } catch {
+      // One by one below.
+    }
+  for (const bl of again ? [] : blends) {
+    const edges = edgesOf(b, bl);
     try {
       b = b.fillet(bl.r, (finder) => finder.inList(edges)) as Shape3D;
     } catch {

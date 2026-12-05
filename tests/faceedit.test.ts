@@ -89,6 +89,19 @@ const checks: [string, () => string][] = [
     if (!near(v[0], 800 * 46) || !near(v[1], 800 * 40) || !near(v[2], 800 * 47)) throw new Error(`volumes ${v.map((x) => x.toFixed(0))}`);
     return `volumes ${v.map((x) => x.toFixed(0)).join(" / ")}`;
   }],
+  ["every top edge rounded 3: the top moved up 5 and down 2, the rounds going with it", () => {
+    // (The rounds run into each other at the corners: the move was refused, "can't be moved cleanly around its
+    // fillet".)
+    const box = (makeBox([0, 0, 0], [40, 30, 20]) as Shape3D).fillet(3, (e) => e.inPlane("XY", 20));
+    const v0 = measureVolume(box);
+    const top = () => faceWith(box, (n, c) => n[2] > 0.999 && c[2] > 19.99);
+    const up = replaceFacePlane(box, top(), { origin: [0, 0, 25], xDir: [1, 0, 0], normal: [0, 0, 1] });
+    const down = replaceFacePlane(box, top(), { origin: [0, 0, 18], xDir: [1, 0, 0], normal: [0, 0, 1] });
+    const v = [up, down].map((x) => measureVolume(x));
+    const rounds = (s: Shape3D) => s.faces.filter((f) => f.geomType === "CYLINDRE").length;
+    if (!near(v[0], v0 + 6000, 1e-5) || !near(v[1], v0 - 2400, 1e-5) || rounds(up) !== 4 || rounds(down) !== 4) throw new Error(`volumes ${v.map((x) => (x - v0).toFixed(2))} more, rounds ${rounds(up)} / ${rounds(down)}`);
+    return `volumes ${v.map((x) => x.toFixed(0)).join(" / ")}`;
+  }],
 ];
 
 let failed = 0;
