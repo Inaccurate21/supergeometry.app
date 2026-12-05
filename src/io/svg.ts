@@ -125,7 +125,14 @@ export function parseSVG(text: string): SvgImport {
   // SVG y points down; the sketch's y points up.
   const base: M = mul([kx, 0, 0, -ky, 0, 0], [1, 0, 0, 1, -ox, -oy]);
   const out: SketchEntity[] = [];
-  walk(svg, base, out);
+  // Every element with an id, for the <use> elements that draw one of them again.
+  const ids = new Map<string, El>();
+  const index = (el: El) => {
+    if (el.attrs.id && !ids.has(el.attrs.id)) ids.set(el.attrs.id, el);
+    el.children.forEach(index);
+  };
+  index(doc);
+  walk(svg, base, out, ids);
   if (!out.length) throw new Error("No shapes found (text has to be converted to paths first)");
   // Centre on the origin.
   const pts = out.flatMap(samplePoints);
@@ -146,7 +153,7 @@ function findFirst(el: El, name: string): El | null {
 
 const SKIP = new Set(["defs", "clipPath", "mask", "symbol", "marker", "pattern", "style", "title", "desc", "metadata", "text", "linearGradient", "radialGradient", "filter", "image"]);
 
-function walk(el: El, parent: M, out: SketchEntity[]): void {
+function walk(el: El, parent: M, out: SketchEntity[], ids: Map<string, El>, using: Set<El> = new Set()): void {
   for (const c of el.children) {
     if (SKIP.has(c.name) || /display\s*:\s*none/.test(c.attrs.style ?? "") || c.attrs.display === "none") continue;
     const m = mul(parent, parseTransform(c.attrs.transform));
@@ -156,8 +163,25 @@ function walk(el: El, parent: M, out: SketchEntity[]): void {
       case "svg":
       case "a":
       case "switch":
-        walk(c, c.name === "svg" ? mul(m, [1, 0, 0, 1, n("x"), n("y")]) : m, out);
+        walk(c, c.name === "svg" ? mul(m, [1, 0, 0, 1, n("x"), n("y")]) : m, out, ids, using);
         break;
+      case "use": {
+        // Another element drawn again (a clone, or a symbol), moved by x and y: it came in as nothing. (One that
+        // leads back to itself is left out.)
+        const to = ids.get((c.attrs.href ?? c.attrs["xlink:href"] ?? "").replace(/^#/, ""));
+        if (!to || using.has(to)) break;
+        let at = mul(m, [1, 0, 0, 1, n("x"), n("y")]);
+        // A symbol with a viewBox, given a width and height: its own units fitted to them.
+        const vb = to.name === "symbol" && to.attrs.viewBox ? nums(to.attrs.viewBox) : [];
+        if (vb.length === 4 && vb[2] > 0 && vb[3] > 0 && n("width") > 0 && n("height") > 0) {
+          const s = Math.min(n("width") / vb[2], n("height") / vb[3]);
+          at = mul(at, [s, 0, 0, s, -vb[0] * s, -vb[1] * s]);
+        }
+        using.add(to);
+        walk(to.name === "symbol" ? to : { name: "g", attrs: {}, children: [to] }, at, out, ids, using);
+        using.delete(to);
+        break;
+      }
       case "path":
         out.push(...pathEntities(c.attrs.d ?? "", m));
         break;
