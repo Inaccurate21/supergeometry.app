@@ -134,6 +134,8 @@ export function parseSVG(text: string): SvgImport {
   index(doc);
   walk(svg, base, out, ids);
   if (!out.length) throw new Error("No shapes found (text has to be converted to paths first)");
+  // Nothing but construction (a file of another program's, with a group so named): plain curves after all.
+  if (out.every((e) => e.construction)) for (const e of out) delete e.construction;
   // Centre on the origin.
   const pts = out.flatMap(samplePoints);
   const lo: Vec2 = [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1]))];
@@ -162,9 +164,14 @@ function walk(el: El, parent: M, out: SketchEntity[], ids: Map<string, El>, usin
       case "g":
       case "svg":
       case "a":
-      case "switch":
+      case "switch": {
+        const from = out.length;
         walk(c, c.name === "svg" ? mul(m, [1, 0, 0, 1, n("x"), n("y")]) : m, out, ids, using);
+        // (The group export puts construction curves in: construction again. They came back as curves of the
+        // outline and cut its region in two.)
+        if (c.name === "g" && c.attrs.id === "construction") for (let k = from; k < out.length; k++) out[k] = { ...out[k], construction: true };
         break;
+      }
       case "use": {
         // Another element drawn again (a clone, or a symbol), moved by x and y: it came in as nothing. (One that
         // leads back to itself is left out.)

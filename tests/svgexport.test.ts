@@ -35,5 +35,10 @@ const [b0, b1] = [box(sketch), box(back)];
 // (Read back, y runs the page's way: its height and width are what count, and what is drawn.)
 check("read back: as wide and as tall", Math.abs(b0[2] - b0[0] - (b1[2] - b1[0])) < 0.05 && Math.abs(b0[3] - b0[1] - (b1[3] - b1[1])) < 0.05, `${b0.map((v) => v.toFixed(2))} / ${b1.map((v) => v.toFixed(2))}`);
 check("read back: the same length of line drawn", Math.abs(length(sketch) - length(back)) < length(sketch) * 0.002, `${length(sketch).toFixed(2)} / ${length(back).toFixed(2)}`);
+// Construction curves come back as construction (they came back as outline and cut a region in two); a drawing of
+// nothing but construction comes in as plain curves.
+check("read back: the construction line is construction still, the rest is not", back.filter((e) => e.construction).length === 1 && back.find((e) => e.construction)?.kind === "line" && back.some((e) => !e.construction), back.map((e) => `${e.kind}${e.construction ? "(c)" : ""}`).join(" "));
+const onlyCon = parseSVG(sketchToSVG([sketch[sketch.length - 1]])).entities;
+check("...a drawing of construction only comes in as plain curves", onlyCon.length === 1 && !onlyCon[0].construction);
 check("nothing drawn: still a file", /^<\?xml/.test(sketchToSVG([])) && !sketchToSVG([]).includes("NaN") && !sketchToSVG([]).includes("Infinity"));
 process.exit(failed ? 1 : 0);
