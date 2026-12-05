@@ -27,6 +27,7 @@ export const UPDATES: Update[] = [
       "Rounding every edge of a faceted body no longer drops a thin leg or fin: a part thinner than twice the radius went missing with nothing said.",
       "Rounding the whole outline of a boss at a plate's edge no longer makes the part bigger, and a round on a face's outline with inside and outside corners that was refused as damaging the body builds again.",
       "A Smooth round on every edge of an L-shaped part comes out sound, and on every edge of a block the edges that were left sharp are rounded in most cases.",
+      "A Smooth round on every edge of a block with a slot rounds the two edges at the slot's mouth too, and on a block with a pocket it is refused with a message where the rounds would meet in a pinch: it was kept as a body that was not sound.",
       "A clearance hole round a threaded bolt fits the thread that is on it after Undo or a cancelled preview: it could touch the bolt, or stop the engine. A revolved ring or knob scaled in the same step as a threaded bolt can be subtracted with a clearance.",
       "Shell on a freeform made of several shapes hollows all of them: only the shape with the picked face was hollowed.",
       "The dashed outline of a change stays on while a face is pulled far or a big piece is cut off a simple body.",
