@@ -210,4 +210,36 @@ const vBall = volume((await after(ff("B", ball), "B")).body);
   }
   check("a neck from a hole two faces wide in a ball, a box, a cylinder, extended again (also pulled out first): on along the neck, not through itself", pairs > 100 && !bad.length, bad.length ? bad : pairs);
 }
+{
+  // Two holes that meet at a point (two faces deleted corner to corner): each hole's walls stand on a copy of that
+  // point of their own, so no edge has more than two faces and the walls all face one way.
+  const sheet = planeCage([60, 60], 4);
+  const holed = deleteFaces(sheet, [5, 10]);
+  const outer = new Set(boundaryEdges(sheet).map(([a, b]) => cageEdgeKey(a, b)));
+  const hole = boundaryEdges(holed).filter(([a, b]) => !outer.has(cageEdgeKey(a, b)));
+  const shared = sheet.faces[5].find((v) => sheet.faces[10].includes(v))!;
+  const all = extendBorder(holed, [], hole)!;
+  check("two holes that meet at a point, all eight edges extended: two tubes, eight new points, a sound cage", hole.length === 8 && sound(all.cage) && all.cage.faces.length === holed.faces.length + 8 && all.cage.verts.length === holed.verts.length + 8 && boundaryEdges(all.cage).length === boundaryEdges(holed).length, { verts: all.cage.verts.length - holed.verts.length, sound: sound(all.cage) });
+  for (const round of [false, true]) {
+    const built = await after(ff(`C${+round}`, all.cage, { thickness: 2, thickSide: "up", thickRound: round }), `C${+round}`);
+    check(`... and it builds with a thickness (${round ? "edge rolled" : "edge square"})`, !built.err && volume(built.body) > 60 * 60 * 2 * 0.8, built.err ?? volume(built.body));
+  }
+  const at = hole.filter((e) => e.includes(shared));
+  const bad: string[] = [];
+  for (const e1 of at) {
+    for (const e2 of at) {
+      if (e1 === e2) continue;
+      const r1 = extendBorder(holed, [], [e1])!;
+      const r2 = extendBorder(r1.cage, [], [e2]);
+      if (!r2 || !sound(r2.cage) || r2.cage.faces.length !== holed.faces.length + 2) bad.push(`${e1} then ${e2}`);
+    }
+  }
+  check("... its four edges at that point, any two of them one after the other: a sound cage each time", at.length === 4 && !bad.length, bad);
+  const ring = shapeCage("torus", [40, 40, 12], 2);
+  let pair: number[] | null = null;
+  for (let i = 0; i < ring.faces.length && !pair; i++) for (let j = i + 1; j < ring.faces.length && !pair; j++) if (ring.faces[i].filter((v) => ring.faces[j].includes(v)).length === 1) pair = [i, j];
+  const cut = deleteFaces(ring, pair!);
+  const necks = extendBorder(cut, [], boundaryEdges(cut))!;
+  check("... the same on a ring: a sound cage", sound(necks.cage) && necks.cage.faces.length === cut.faces.length + 8, necks.cage.faces.length - cut.faces.length);
+}
 done();
