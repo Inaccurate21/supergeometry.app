@@ -516,7 +516,18 @@ export function parseDXF(text: string): SketchEntity[] {
       const cy = codes.filter((c) => c[0] === 20).map((c) => Number(c[1]));
       const closed = (num(codes, 70) & 1) === 1;
       if (fx.length >= 2) out.push({ id: uid(), kind: "spline", points: fx.map((x, k) => [x, fy[k]]), closed, mode: "fit" });
-      else if (cx.length >= 2) out.push({ id: uid(), kind: "spline", points: cx.map((x, k) => [x, cy[k]]), closed, mode: "control" });
+      else if (cx.length >= 2) {
+        // Control points: the curve their degree, knots and weights make, as points on it (taken as a sketch's own
+        // spline of control points, a quarter circle of 10 came in 0.8 off).
+        const deg = num(codes, 71, 3);
+        const knots = codes.filter((c) => c[0] === 40).map((c) => Number(c[1]));
+        const weights = codes.filter((c) => c[0] === 41).map((c) => Number(c[1]));
+        const on = splineCurve(cx.map((x, k) => [x, cy[k]]), deg, knots, weights);
+        const size = on && Math.max(...on.map((q) => Math.max(Math.abs(q[0]), Math.abs(q[1]))), 1);
+        const shut = on && Math.hypot(on[0][0] - on[on.length - 1][0], on[0][1] - on[on.length - 1][1]) <= 1e-9 * size!;
+        if (on && (!closed || shut)) out.push({ id: uid(), kind: "spline", points: closed ? on.slice(0, -1) : on, closed, mode: "fit" });
+        else out.push({ id: uid(), kind: "spline", points: cx.map((x, k) => [x, cy[k]]), closed, mode: "control" });
+      }
     } else if (type === "POLYLINE") {
       const closed = (num(codes, 70) & 1) === 1;
       const pts: [number, number][] = [];
@@ -567,6 +578,41 @@ function polylineOf(pts: [number, number][], bulges: number[], closed: boolean):
     out.push({ id: uid(), kind: "arc", a, m: [(a[0] + b[0]) / 2 + s * dy, (a[1] + b[1]) / 2 - s * dx], b });
   }
   return out;
+}
+
+/**
+ * Points along a spline given by control points, its degree, knots and weights (a NURBS, as DXF writes it), sixteen
+ * to each stretch between knots, ends included. Null where the figures do not make one.
+ */
+function splineCurve(pts: [number, number][], deg: number, knots: number[], weights: number[]): [number, number][] | null {
+  const n = pts.length;
+  const p = deg;
+  if (!Number.isInteger(p) || p < 1 || p >= n || knots.length !== n + p + 1 || !knots.every(Number.isFinite)) return null;
+  for (let k = 1; k < knots.length; k++) if (knots[k] < knots[k - 1]) return null;
+  const w = weights.length === n ? weights : pts.map(() => 1);
+  if (!w.every((x) => Number.isFinite(x) && x > 0)) return null;
+  const spans: number[] = [];
+  for (let s = p; s < n; s++) if (knots[s + 1] > knots[s]) spans.push(s);
+  if (!spans.length) return null;
+  // De Boor, in homogeneous coordinates (weight times point, and the weight).
+  const at = (s: number, t: number): [number, number] => {
+    const d = Array.from({ length: p + 1 }, (_, j) => {
+      const q = pts[j + s - p];
+      const v = w[j + s - p];
+      return [q[0] * v, q[1] * v, v];
+    });
+    for (let r = 1; r <= p; r++)
+      for (let j = p; j >= r; j--) {
+        const a = (t - knots[j + s - p]) / (knots[j + 1 + s - r] - knots[j + s - p]);
+        d[j] = [0, 1, 2].map((c) => (1 - a) * d[j - 1][c] + a * d[j][c]);
+      }
+    return [d[p][0] / d[p][2], d[p][1] / d[p][2]];
+  };
+  const out: [number, number][] = [];
+  for (const s of spans) for (let k = 0; k < 16; k++) out.push(at(s, knots[s] + ((knots[s + 1] - knots[s]) * k) / 16));
+  const last = spans[spans.length - 1];
+  out.push(at(last, knots[last + 1]));
+  return out.every((q) => Number.isFinite(q[0]) && Number.isFinite(q[1])) ? out : null;
 }
 
 /** A curve with its x the other way (seen from below). */

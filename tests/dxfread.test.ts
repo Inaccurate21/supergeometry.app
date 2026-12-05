@@ -114,4 +114,17 @@ const same = (a: number[][], b: number[][], tol = 0.01) => a.every((p, i) => p.e
   const mixed = parseDXF(file(["0", "CIRCLE", "8", "Construction", "10", 0, "20", 0, "30", 0, "40", 5], ["0", "CIRCLE", "8", "0", "10", 20, "20", 0, "30", 0, "40", 5]));
   check("...with one plain curve beside them, construction they stay", mixed.length === 2 && mixed[0].construction === true && !mixed[1].construction, mixed);
 }
+{
+  // A spline given by control points (with its knots, and weights where it has them) comes in on the curve they
+  // make: a quarter circle of 10 as one cubic came in up to 0.8 off it, as a sketch's own spline of those points.
+  const spline = (deg: number, knots: number[], pts: number[][], weights: number[] = []) =>
+    parseDXF(file(["0", "SPLINE", "8", "0", "70", 8, "71", deg, "72", knots.length, "73", pts.length, ...knots.flatMap((k) => ["40", k]), ...weights.flatMap((k) => ["41", k]), ...pts.flatMap(([x, y]) => ["10", x, "20", y, "30", 0])]));
+  const offCircle = (es: SketchEntity[]) => Math.max(...es.flatMap((e) => entityPrims(e).flatMap((p) => samplePrim(p, 0, 1, 200).map((q) => Math.abs(Math.hypot(q[0], q[1]) - 10)))));
+  const cubic = spline(3, [0, 0, 0, 0, 1, 1, 1, 1], [[10, 0], [10, 5.523], [5.523, 10], [0, 10]]);
+  check("a quarter circle as one cubic spline comes in on it", cubic.length === 1 && offCircle(cubic) < 0.05, offCircle(cubic));
+  const exact = spline(2, [0, 0, 0, 1, 1, 1], [[10, 0], [10, 10], [0, 10]], [1, Math.SQRT1_2, 1]);
+  check("...and one with weights (an exact quarter circle) too", exact.length === 1 && offCircle(exact) < 0.01, offCircle(exact));
+  const ends = exact[0].kind === "spline" ? exact[0].points : [];
+  check("...from end to end", ends.length > 2 && Math.hypot(ends[0][0] - 10, ends[0][1]) < 1e-9 && Math.hypot(ends[ends.length - 1][0], ends[ends.length - 1][1] - 10) < 1e-9, ends);
+}
 done();
