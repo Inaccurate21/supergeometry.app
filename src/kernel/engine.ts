@@ -2069,6 +2069,20 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           try {
             const all = flatSplinesPlain(roundFlatBody(body, f.radius));
             if (!sane(all) || pinchedEdges(all) > pinchedEdges(body) || looseness(all) > Math.max(sizeOf(body) * 1e-4, looseness(body) * 1.05)) return null;
+            // Every flat face of the body still has a flat part in the result. A part thinner than twice the radius
+            // comes to nothing as the faces are moved in, and was left out with no word: a 4 mm leg of an L-shaped
+            // body rounded 2.5 was gone whole, the body one sound piece all the same. (A face with nothing left of
+            // it is a round that does not fit there: not taken, and the other ways or a refusal follow.)
+            const flatAt = (fc: Face) => {
+              const c = fc.center;
+              return { p: c.toTuple() as Vec3, n: norm(fc.normalAt(c).toTuple() as Vec3) };
+            };
+            const left = all.faces.filter((fc) => fc.geomType === "PLANE").map((fc) => ({ fc, ...flatAt(fc) }));
+            const tolF = sizeOf(body) * 1e-6;
+            for (const fc of body.faces) {
+              const was = flatAt(fc);
+              if (!left.some((x) => dot(x.n, was.n) > 1 - 1e-7 && Math.abs(dot(sub(x.p, was.p), was.n)) < tolF && distanceBetween(x.fc, fc) < tolF)) return null;
+            }
             // (The nearly flat edges, said above to be left as they are: rounded with the rest here.)
             for (let i = editNotes.length - 1; i >= 0; i--) if (/smooth already/.test(editNotes[i])) editNotes.splice(i, 1);
             // (No note: the result is exact and whole, and a note shows as a mark on the step.)
