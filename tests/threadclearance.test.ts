@@ -4,6 +4,7 @@
 import { after, bodies, block, check, circle, cylinder, done, extrude, health, near, sketch, volume, XY, YZ } from "./kit";
 import { getOC, type Shape3D } from "replicad";
 import type { Feature, SketchEntity } from "../src/doc/types";
+import { rebuildStats, regenerate } from "../src/kernel/engine";
 
 const oc = getOC();
 const gap = (a: Shape3D, b: Shape3D) => {
@@ -196,5 +197,57 @@ for (const from of ["tools", "all"] as const) {
   r = await after([...flat, th, cut({ clearance: 0.2 })]);
   const v = B("blk") ? volume(B("blk")) : 0;
   check("a bolt with a flat along its thread: the hole round it is the round one", !r.errors.length && !f1.errors.length && health(B("blk")).healthy && near(v, vRound, vRound * 1e-4), `${r.errors.join("; ")} ${v.toFixed(1)} against ${vRound.toFixed(1)}`);
+}
+// A thread's step taken from an earlier build (Undo, a preview cancelled): the hole round the bolt is cut for the
+// thread that is on it now. (It was cut for whichever pitch was built last: a hole for pitch 2.5 round a bolt of
+// pitch 1.5, touching it, with nothing said. A scale put back by Undo was not known as one: the cut broke the
+// engine down.)
+{
+  const thr = (pitch: number): Feature => ({ ...thread, pitch }) as Feature;
+  const build = async (fs: Feature[], saved = true) => {
+    const res = await regenerate(fs, saved);
+    return res.errors.map((e) => e.message);
+  };
+  const hole = () => (B("blk") && B("bolt") ? gap(B("blk"), B("bolt")) : -1);
+  // Each case in its own place (the steps before the thread differ: nothing kept from the cases above).
+  const at = (x: number) => [...block("blk", 30 + x, 30, 12), ...bolt];
+  {
+    const base = at(1);
+    await build([...base, thr(1.5), cut({ clearance: 0.2 })]);
+    await build([...base, thr(2.5), cut({ clearance: 0.2 })]);
+    const back = await build([...base, thr(1.5), cut({ clearance: 0.2 })]);
+    check("pitch changed, then Undo: no step built again", !back.length && rebuildStats.ran === 0, `ran ${rebuildStats.ran} ${back.join("; ")}`);
+    const errs = await build([...base, thr(1.5), cut({ clearance: 0.3 })]);
+    const g = hole();
+    check("...the clearance changed after: the hole stands 0.3 off the bolt", !errs.length && rebuildStats.ran === 1 && g > 0.3 * 0.97 && g < 0.3 * 1.03 && health(B("blk")).healthy, `gap ${g.toFixed(4)} ran ${rebuildStats.ran} ${errs.join("; ")}`);
+  }
+  {
+    const base = at(2);
+    await build([...base, thr(1.5)]);
+    await build([...base, thr(2.5)], false);
+    const errs = await build([...base, thr(1.5), cut({ clearance: 0.2 })]);
+    const g = hole();
+    check("another pitch tried in a preview and cancelled: the hole stands 0.2 off the bolt", !errs.length && rebuildStats.ran === 1 && g > 0.2 * 0.97 && g < 0.2 * 1.03, `gap ${g.toFixed(4)} ran ${rebuildStats.ran} ${errs.join("; ")}`);
+  }
+  {
+    const base = at(3);
+    const sc = (factor: number): Feature => ({ id: "mv", name: "Scale", type: "transform", bodies: ["bolt"], copy: false, op: { kind: "scale", factor, center: [15, 15, 6] } }) as Feature;
+    await build([...base, thr(1.5), sc(1.2)]);
+    await build([...base, thr(1.5), sc(1)]);
+    const back = await build([...base, thr(1.5), sc(1.2)]);
+    check("a threaded bolt's scale set to 1, then Undo: no step built again", !back.length && rebuildStats.ran === 0, `ran ${rebuildStats.ran}`);
+    let errs: string[];
+    try {
+      errs = await build([...base, thr(1.5), sc(1.2), cut({ clearance: 0.2 })]);
+    } catch (err) {
+      errs = [`thrown: ${(err as Error).message}`];
+    }
+    check("...a clearance cut after: refused as a scaled thread, at once", errs.length === 1 && /scaled after the thread was cut/.test(errs[0]), errs.join("; "));
+    // The other way: scaled, set to 1 and saved - the thread is the one cut again.
+    await build([...base, thr(1.5), sc(1)]);
+    errs = await build([...base, thr(1.5), sc(1), cut({ clearance: 0.2 })]);
+    const g = hole();
+    check("...its scale at 1 again: the hole is made, 0.2 off the bolt", !errs.length && g > 0.2 * 0.97 && g < 0.2 * 1.03, `gap ${g.toFixed(4)} ${errs.join("; ")}`);
+  }
 }
 done();

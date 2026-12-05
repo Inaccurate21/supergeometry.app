@@ -243,6 +243,12 @@ interface CacheEntry {
   note?: string;
   /** Which of its faces a face is (see provenance.ts): for steps made from a sketch. */
   origin?: OriginOf;
+  /**
+   * The thread this version of the step cut, or the threaded bodies it scaled (see threadsCut, threadsScaled).
+   * Kept with the step as built: a step taken from an earlier build brings its own.
+   */
+  thread?: ThreadCut;
+  scaled?: Set<string>;
 }
 
 const meshCache = new WeakMap<Shape3D, BodyMesh>();
@@ -1094,6 +1100,9 @@ export function debugBodies(): Map<string, Shape3D> {
 
 async function run(features: Feature[], saved = false) {
   stepsNow = new Set(features.map((f) => f.id));
+  // The threads of this build only: filled in step by step, below.
+  threadsCut.clear();
+  threadsScaled.clear();
   {
     const oc = getOC();
     firstBuild = !usedEngines.has(oc) && !cache.length && !savedCache.length && !alsoCache.length && !partCache.length && !pastCaches.length;
@@ -1320,6 +1329,10 @@ async function run(features: Feature[], saved = false) {
           if (f.type === "sketch") Map.prototype.set.call(sketches, f.id, { ...f, boundary: [] });
           entry.ctx = { ...ctx, sketches };
         }
+        if (!entry.error) {
+          entry.thread = threadsCut.get(f.id);
+          entry.scaled = threadsScaled.get(f.id);
+        }
         // What it changed in the model (and each of those as it was is something it went by).
         entry.delta = [];
         for (const kind of KINDS) {
@@ -1333,6 +1346,14 @@ async function run(features: Feature[], saved = false) {
         }
       }
     }
+    // The thread's record of the step as it is in this build - built now, or taken from an earlier build. (Kept
+    // from whichever version of the step was built last, a thread's pitch changed and put back by Undo, or tried
+    // in a preview and cancelled, left the other pitch here: a clearance hole was cut with it round the bolt, and
+    // touched it. A scale put back the same way was not known as one, and the cut broke the engine down.)
+    if (entry.thread) threadsCut.set(f.id, entry.thread);
+    else threadsCut.delete(f.id);
+    if (entry.scaled) threadsScaled.set(f.id, entry.scaled);
+    else threadsScaled.delete(f.id);
     if (entry.origin) origins.set(f.id, entry.origin);
     if (entry.error) errors.push({ featureId: f.id, message: entry.error });
     if (entry.note && !entry.error) notes.push({ featureId: f.id, message: entry.note });
@@ -5119,7 +5140,7 @@ function grownBy(s: Shape3D, by: number): Shape3D[] | null {
  * further along the axis its turns start than a thread cut along that axis would start them (one moved since).
  */
 type ThreadCut = { body: string; c: Vec3; a: Vec3; r: number; inside: boolean; pitch: number; left: boolean; t0: number; t1: number; phase?: number; starts?: number; shift?: number; step?: string; whole?: boolean };
-/** The threads cut in this project, by their step. */
+/** The threads cut in the project being built, by their step: those of the steps built or taken so far (see run). */
 const threadsCut = new Map<string, ThreadCut>();
 /**
  * Scale steps that scaled a threaded body, with the threaded bodies they made. The thread's faces are theirs then
