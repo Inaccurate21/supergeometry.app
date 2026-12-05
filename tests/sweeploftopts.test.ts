@@ -61,5 +61,20 @@ const sq = sketch("q", YZ(), [poly("r", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
   check("straight sides with continuity say why not", !!ruled.err, ruled.err);
 }
 
+// Loft between rings: a tube, its hole lofted too (the holes were filled in: a solid rod, no message). A ring to a
+// disc is refused.
+{
+  const ring = (id: string, z: number, r: number) => sketch(id, XY(z), [circle(`${id}o`, 0, 0, r), circle(`${id}i`, 0, 0, r - 2)]);
+  const lowRing = ring("ra", 0, 5);
+  const highRing = ring("rb", 10, 5);
+  const ringOnly = (sk: Feature) => ({ kind: "profile" as const, sketch: sk.id, regions: arrangement((sk as { entities: never }).entities).regions.filter((r) => r.holes.length).map(regionRef) });
+  const lo = (secs: unknown[]): Feature => ({ id: "L", name: "L", type: "loft", sections: secs, ruled: false, mode: "new" }) as Feature;
+  const tube = await after([lowRing, highRing, lo([ringOnly(lowRing), ringOnly(highRing)])], "L");
+  check("a loft between rings is a tube", !tube.err && near(volume(tube.body), Math.PI * (25 - 9) * 10, 1e-3), { err: tube.err, v: volume(tube.body) });
+  const disc = sketch("rd", XY(10), [circle("rdc", 0, 0, 5)]);
+  const mixed = await after([lowRing, disc, lo([ringOnly(lowRing), { kind: "profile", sketch: "rd", regions: regions(disc) }])], "L");
+  check("a ring lofted to a disc is refused", /holes/.test(mixed.err ?? ""), mixed.err);
+}
+
 void XZ;
 done();

@@ -1881,29 +1881,49 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // The same profile picked twice counts once.
       order = order.filter((i, k) => k === 0 || JSON.stringify(f.sections[i]) !== JSON.stringify(f.sections[order[k - 1]]));
       if (order.length < 2) throw new Error("Pick at least two different profiles");
-      let wires = order.map((i) => sourceWires(f.sections[i], ctx)[0]);
-      if ((f.startContinuity || f.endContinuity) && !f.guide && !f.closed) {
-        if (f.ruled) throw new Error("Straight sides can't also leave a profile smoothly: switch off Straight sides");
-        const nrm = order.map((i) => frames[i].normal);
-        wires = withEndPulls(wires, nrm, f.startContinuity, f.startWeight ?? 1, f.endContinuity, f.endWeight ?? 1);
-      }
-      let shape: Shape3D;
-      if (f.rails?.length || f.connections?.length) {
-        if (f.guide || f.closed) throw new Error("Guide curves and connections can't be used with a centre line or a closed loop");
-        const rails = (f.rails ?? []).map((r) => pathWire(r, ctx));
-        const conns = (f.connections ?? []).map((c) => order.map((i) => c[i]));
-        shape = railLoft(wires, rails, conns);
-      } else if (f.guide || f.closed) {
-        if (f.closed && wires.length < 3 && !f.guide) throw new Error("A closed loop needs at least three profiles");
-        shape = loftAlong(wires, f.guide ? pathWire(f.guide, ctx) : null, !!f.closed);
-      } else
+      // The holes of each profile (a ring, a face with a hole): only its outline was lofted, the hole filled in
+      // without a word. One hole in each: lofted the same way and cut out (a tube); any other mix is refused.
+      const holesOf = (src: ExtrudeSource): Wire[] => {
+        if (src.kind === "profile") {
+          const sk = profileSketch(ctx, src.sketch);
+          return sk && src.regions[0] ? regionHoleWires(allCurves(sk), sk.plane, src.regions[0]) : [];
+        }
+        return resolveFace(need(ctx.bodies, src.face.body), src.face).innerWires();
+      };
+      const holes = order.map((i) => holesOf(f.sections[i]));
+      if (holes.some((h) => h.length) && !holes.every((h) => h.length === 1)) throw new Error("Profiles with holes loft when each has one hole (a tube) - fill the holes, or give every profile one");
+      if (holes[0].length && (f.rails?.length || f.connections?.length)) throw new Error("Guide curves and connections work on profiles without holes");
+      const build = (start: Wire[]): Shape3D => {
+        let wires = start;
+        if ((f.startContinuity || f.endContinuity) && !f.guide && !f.closed) {
+          if (f.ruled) throw new Error("Straight sides can't also leave a profile smoothly: switch off Straight sides");
+          const nrm = order.map((i) => frames[i].normal);
+          wires = withEndPulls(wires, nrm, f.startContinuity, f.startWeight ?? 1, f.endContinuity, f.endWeight ?? 1);
+        }
+        if (f.rails?.length || f.connections?.length) {
+          if (f.guide || f.closed) throw new Error("Guide curves and connections can't be used with a centre line or a closed loop");
+          const rails = (f.rails ?? []).map((r) => pathWire(r, ctx));
+          const conns = (f.connections ?? []).map((c) => order.map((i) => c[i]));
+          return railLoft(wires, rails, conns);
+        }
+        if (f.guide || f.closed) {
+          if (f.closed && wires.length < 3 && !f.guide) throw new Error("A closed loop needs at least three profiles");
+          return loftAlong(wires, f.guide ? pathWire(f.guide, ctx) : null, !!f.closed);
+        }
         try {
           // One smooth side where the sections' starts are in line already (see loftAlign.ts).
           const inLine = loftInLine(wires, f.ruled);
-          shape = inLine && shapeValid(inLine) && quickVolume(inLine) > 0 ? inLine : loft(wires, { ruled: f.ruled });
+          return inLine && shapeValid(inLine) && quickVolume(inLine) > 0 ? inLine : loft(wires, { ruled: f.ruled });
         } catch {
           throw new Error("These profiles can't be lofted together");
         }
+      };
+      let shape = build(order.map((i) => sourceWires(f.sections[i], ctx)[0]));
+      if (holes[0].length) {
+        const out = shape.cut(build(holes.map((h) => h[0])));
+        if (isEmpty(out) || !shapeValid(out)) throw new Error("The holes of these profiles can't be lofted together");
+        shape = out;
+      }
       combine(f.id, f.mode, f.target, shape, false, ctx);
       return;
     }
