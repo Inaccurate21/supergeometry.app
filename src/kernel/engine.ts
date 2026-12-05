@@ -9802,7 +9802,10 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean): 
         if (booleanVolumeOk("cut", out, m.tool, plain)) out = plain;
         else {
           const tolerant = fuzzyBoolean("cut", out, m.tool);
-          if (!booleanVolumeOk("cut", out, m.tool, tolerant)) throw new Error("The blend's cut did not come out");
+          // (Saying what to try: a block with a square pocket, every edge picked, Smooth 1, was refused with only
+          // "the blend's cut did not come out". Made first, before the others, that cut fails the same.)
+          if (!booleanVolumeOk("cut", out, m.tool, tolerant))
+            throw new Error(smooth ? "Smooth can't cut one of these edges with the others at this size - try another size, round fewer edges at once, or set Blend to Round" : "The round can't cut one of these edges with the others at this size - try another size, or round fewer edges at once");
           out = tolerant;
         }
       }

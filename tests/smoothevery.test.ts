@@ -71,13 +71,15 @@ const smooth = (edges: object[], radius: number) => ({ id: "F", name: "F", type:
   const base: Feature[] = [...block("a", 40, 40, 20), pk, extrude("p", pk, 10, "cut", { target: "a" })];
   const was = (await after(base, "a")).body!.clone() as Shape3D;
   const edges = everyEdge(was);
-  for (const r of [1.5, 2, 2.5]) {
+  for (const r of [1, 1.5, 2, 2.5]) {
     const res = await after([...base, smooth(edges, r)], "a");
     const s = bodies().get("a")!;
     const h = health(s);
     const took = volume(was) - volume(s);
     check(`a pocketed block, all twenty-four edges Smooth ${r}: sound with no edge pinched, or refused`, res.errors.length ? took === 0 : h.healthy && h.pinched === 0 && took > 0, res.errors.length ? res.errors : { pinched: h.pinched, took });
-    if (r !== 2) check(`a pocketed block, all twenty-four edges Smooth ${r}: built`, !res.errors.length, res.errors);
+    // (Refused at 1, once with only "the blend's cut did not come out".)
+    check(`a pocketed block, all twenty-four edges Smooth ${r}: if refused, the message says what to try`, res.errors.every((m) => /try another size/.test(m)), res.errors);
+    if (r !== 2 && r !== 1) check(`a pocketed block, all twenty-four edges Smooth ${r}: built`, !res.errors.length, res.errors);
   }
 }
 // A block with a slot open at one side, every edge Smooth: each edge is rounded, the slot's two upright edges at its
