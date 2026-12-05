@@ -131,8 +131,9 @@ const FUNCS: Record<string, (...x: number[]) => number> = {
 };
 const MANY = new Set(["min", "max"]);
 
-// A plain number, with its sign, or plain numbers in brackets: (2*3)/8in and 2*-3/8in were 6 mm over 8 inches, a speck.
-const PLAIN = /^[\s+-]*(\d+\.?\d*|\.\d+|\([\d\s.+\-*/^()]*\))\s*$/;
+// A plain number, with its sign, or plain numbers in brackets, or a power of them: (2*3)/8in and 2*-3/8in were 6 mm
+// over 8 inches, a speck, and 2^2/8in was 4 mm over 8 inches.
+const PLAIN = /^[\s+-]*(\d+\.?\d*|\.\d+|\([\d\s.+\-*/^()]*\))(\s*\^[\s+-]*(\d+\.?\d*|\.\d+|\([\d\s.+\-*/^()]*\)))*\s*$/;
 
 class Parser {
   private i = 0;

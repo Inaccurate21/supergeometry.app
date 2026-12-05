@@ -147,6 +147,9 @@ for (const u of ["mm", "cm", "m", "in", "ft"] as const) {
   check("2*-3/8in", "length", -19.05);
   check("(2*3)/8in", "length", 19.05);
   check("(1+2)*2/8in", "length", 19.05);
+  check("2^2/8in", "length", 12.7); // a power of plain numbers is plain too (it was 0.02 mm)
+  check("(2)^2/8in", "length", 12.7);
+  check("2*2^2/8in", "length", 25.4);
   check("(1in)/8in", "length", (25.4 * k) / 203.2); // a length in the bracket: as before
 }
 setUnits("mm");
