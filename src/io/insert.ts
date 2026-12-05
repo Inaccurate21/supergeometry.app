@@ -378,6 +378,9 @@ export async function editVariables(app: AppContext): Promise<void> {
           d.variables = next;
           for (const f of d.features) {
             for (const [path, expr] of Object.entries(f.exprs ?? {})) if (uses(expr)) (delete f.exprs![path], kept++);
+            // (A freeform's move that followed it: its line in History too. Left, the move still showed the name
+            // when typed again, and would not open by itself, "it follows a variable".)
+            if (f.type === "freeform" || f.type === "freeformEdit") for (const l of f.log ?? []) if (l.expr && uses(l.expr)) delete l.expr;
             // (A sketch pattern that followed it: its copies stay as they are, plain curves from now on.)
             if (f.type === "sketch" && f.repeats?.some((r) => uses(r.countExpr))) {
               kept += f.repeats.filter((r) => uses(r.countExpr)).length;
