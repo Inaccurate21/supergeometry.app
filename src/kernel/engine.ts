@@ -9721,9 +9721,10 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean): 
     } catch (err) {
       if (isFault(err)) throw err;
     }
-    // (An outside corner's cut with nothing spared: a point just inside the old edge, which it takes away - looked
-    // for again after the cuts, see below.)
-    const again = piece && piece === tool ? add(add(at, scale(t, length / 2)), scale(add(u1, u2), 0.05 * d)) : undefined;
+    // (An outside corner's cut, whole or fitted to its corners: a point just inside the old edge, which it takes away
+    // - looked for again after the cuts, see below. Only the whole ones were: a slot's two upright edges at its
+    // mouth, every edge of the block picked, Smooth 2, stayed sharp from end to end with no word.)
+    const again = piece ? add(add(at, scale(t, length / 2)), scale(add(u1, u2), 0.05 * d)) : undefined;
     made.push({ tool: piece ?? (convex ? sparing(tool, held, body, r) : (fill ?? held())), convex, along: axis ? null : t, again });
   }
   // Two rounds side by side that run into each other along their length (both
