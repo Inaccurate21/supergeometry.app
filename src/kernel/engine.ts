@@ -6088,6 +6088,8 @@ function combine(id: string, mode: string, target: string | undefined, solid: Sh
     if (!hits.length) throw new Error("It overlaps no body - Intersect keeps only what's in both");
     for (const hit of hits) {
       const out = fuzzyBoolean("common", need(ctx.bodies, hit), solid);
+      // (The body named and nothing in both: the body was taken away, and nothing said why.)
+      if (isEmpty(out) && target) throw new Error("It overlaps no body - Intersect keeps only what's in both");
       if (isEmpty(out)) ctx.bodies.delete(hit);
       else ctx.bodies.set(hit, out);
       ctx.freeforms.delete(hit);

@@ -83,6 +83,10 @@ async function faceRef(fs: Feature[], bodyId: string, pick: (c: Vec3, n: Vec3) =
   const disc = sketch("d", XY(-5), [circle("c", 10, 10, 5)]);
   const { body, err } = await after([...block("B", 20, 20, 10), disc, extrude("E", disc, 30, "intersect" as "new")], "B");
   check("intersect keeps the overlap", !err && near(volume(body), Math.PI * 25 * 10, 0.05), { err, v: volume(body) });
+  // Its body named and nothing in both: refused, the body stays (it was taken away without a word).
+  const away = sketch("a", XY(), [circle("ac", 100, 100, 5)]);
+  const none = await after([...block("B", 20, 20, 10), away, extrude("E", away, 10, "intersect", { target: "B" })], "B");
+  check("intersect with nothing in both is refused", /overlaps no body/.test(none.err ?? "") && near(volume(none.body), 4000, 1e-6), { err: none.err, v: volume(none.body) });
 }
 
 done();
