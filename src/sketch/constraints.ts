@@ -446,6 +446,9 @@ function residuals(c: SketchConstraint, get: Lookup): number[] {
 }
 
 function wrap(a: number): number {
+  // A whole number of turns off at once: taken off one turn at a time, an angle typed as 1000000000 degrees took
+  // millions of steps each time it was looked at, and the sketch hung for seconds.
+  if (Math.abs(a) > 8 * Math.PI) a %= 2 * Math.PI;
   while (a > Math.PI) a -= 2 * Math.PI;
   while (a < -Math.PI) a += 2 * Math.PI;
   return a;
