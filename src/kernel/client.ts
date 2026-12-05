@@ -80,6 +80,13 @@ export class KernelClient {
   /** When the engine began the step it is at. */
   private atStepSince = 0;
   /**
+   * How long the engine has been at that step, as the page saw it pass: counted watch by watch, none of them for
+   * more than a watch and a little. (It was the clock's time since the step began: a phone locked or a laptop asleep
+   * for a minute in the middle of a round - page and engine both held still - woke to find the round a minute old,
+   * and refused it as one with no end, though it had worked on it for a second.)
+   */
+  private atStepFor = 0;
+  /**
    * A round or a bevel the engine has been at this long has no end to come to: the kernel's own rounding can go on
    * for ever on a thin curved rim, and nothing can stop it inside a step. The engine is put aside for a new one,
    * that step refused (in words, till it is changed) and the rest built - what Stop would do by hand, without the
@@ -123,6 +130,7 @@ export class KernelClient {
     if (e.data.msg.type === "step") {
       this.atStep = e.data.msg.featureId;
       this.atStepSince = Date.now();
+      this.atStepFor = 0;
       return;
     }
     const cb = this.pending.get(e.data.id);
@@ -338,9 +346,14 @@ export class KernelClient {
     this.regenId = this.nextId;
     // (A round or bevel with no end: see BLEND_LIMIT_MS.)
     let gaveUp = false;
+    let watched = Date.now();
     const watch = setInterval(() => {
+      const now = Date.now();
+      // (Since the last watch, or since the step began after it: 2.5 s of it at most, the page held still or not.)
+      this.atStepFor += Math.max(0, Math.min(now - Math.max(watched, this.atStepSince), 2500));
+      watched = now;
       const f = this.atStep ? features.find((x) => x.id === this.atStep) : undefined;
-      if (worker !== this.worker || !f || (f.type !== "fillet" && f.type !== "chamfer") || Date.now() - this.atStepSince < KernelClient.BLEND_LIMIT_MS) return;
+      if (worker !== this.worker || !f || (f.type !== "fillet" && f.type !== "chamfer") || this.atStepFor < KernelClient.BLEND_LIMIT_MS) return;
       clearInterval(watch);
       this.refused.set(f.id, JSON.stringify(f));
       this.stuck.add(f.id);

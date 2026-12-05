@@ -167,4 +167,80 @@ const errorOf = (r: any, id: string) => r.errors.find((e: any) => e.featureId ==
   await new Promise((done) => setTimeout(done, 50));
   check("...the spare counted from what the project's own build took on it", FakeEngine.made.length === 2 && (client as any).worker === spare, FakeEngine.made.length);
 }
+// ---------------------------------------------------------------- the page: a round with no end, and one slept through
+// An engine that says it began the round and answers when told to (never, for a round with no end). The page gives
+// a round up after BLEND_LIMIT_MS of the time it saw pass - not of the clock's, which runs on while a phone is
+// locked or a laptop asleep, page and engine both held still.
+{
+  class SlowEngine {
+    static made: SlowEngine[] = [];
+    onmessage: ((e: { data: unknown }) => void) | null = null;
+    onerror: unknown = null;
+    gone = false;
+    asked: { refuse?: string[]; stuck?: string[] }[] = [];
+    /** How long the round takes (ms); 0: no end. */
+    static takes = 0;
+    constructor() {
+      SlowEngine.made.push(this);
+    }
+    postMessage(data: { id: number; msg: { type: string; refuse?: string[]; stuck?: string[] } }) {
+      setTimeout(() => {
+        if (this.gone) return;
+        const { id, msg } = data;
+        if (msg.type === "init") return this.onmessage?.({ data: { id, msg: { type: "ready" } } });
+        if (msg.type !== "regenerate") return;
+        this.asked.push({ refuse: msg.refuse, stuck: msg.stuck });
+        const answer = () => !this.gone && this.onmessage?.({ data: { id, msg: { type: "regenerated", result: { bodies: [], sketchPlanes: {}, sketchBoundaries: {}, planes: [], axes: [], errors: [], ms: 0, memoryMB: 50, kernelStackKB: 5 } } } });
+        if (msg.refuse?.includes("R")) return answer();
+        this.onmessage?.({ data: { id: 0, msg: { type: "step", featureId: "R" } } });
+        if (SlowEngine.takes) setTimeout(answer, SlowEngine.takes);
+      }, 0);
+    }
+    terminate() {
+      this.gone = true;
+    }
+  }
+  (globalThis as any).Worker = SlowEngine;
+  const { KernelClient } = await import("../src/kernel/client");
+  const limit = KernelClient.BLEND_LIMIT_MS;
+  const clock = Date.now;
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    KernelClient.BLEND_LIMIT_MS = 5000;
+    const fs = project([round("R", 2)]);
+    // Asleep for five minutes just after the round began; the round itself takes three seconds.
+    {
+      const client = new KernelClient();
+      await client.ready;
+      SlowEngine.takes = 3000;
+      const first = SlowEngine.made[SlowEngine.made.length - 1];
+      const built = client.regenerate(fs, true);
+      await new Promise((done) => setTimeout(done, 200));
+      let ahead = 5 * 60_000;
+      Date.now = () => clock() + ahead;
+      await built;
+      ahead = 0;
+      Date.now = clock;
+      check("a round the page slept through: not given up, the engine kept", (client as any).worker === first && !first.gone && first.asked.length === 1 && !(client as any).refused.size, { engines: SlowEngine.made.length, asked: first.asked.length });
+    }
+    // One with no end: given up once the page has watched it for that long, and the project built without it.
+    {
+      const before = SlowEngine.made.length;
+      const client = new KernelClient();
+      await client.ready;
+      SlowEngine.takes = 0;
+      const first = SlowEngine.made[before];
+      const t0 = clock();
+      await client.regenerate(fs, true);
+      const took = clock() - t0;
+      const second = SlowEngine.made[SlowEngine.made.length - 1];
+      check("a round with no end: given up after the limit of watched time, built again without it on a new engine", first.gone && second !== first && second.asked.some((a) => !!a.refuse?.includes("R") && !!a.stuck?.includes("R")) && took >= 5000 && took < 9000, { took, engines: SlowEngine.made.length - before });
+    }
+  } finally {
+    KernelClient.BLEND_LIMIT_MS = limit;
+    Date.now = clock;
+    console.error = quiet;
+  }
+}
 done();
