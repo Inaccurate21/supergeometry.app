@@ -1356,6 +1356,39 @@ export function bridgeChains(cage: Cage, A: Chain, B: Chain): Cage | null {
   return { verts: cage.verts, faces: [...cage.faces, ...quads.map((q) => (flip ? ([q[3], q[2], q[1], q[0]] as Cage["faces"][number]) : q))] };
 }
 
+/**
+ * Connect, as the tool does it: the strip of bridgeChains, kept only when the cage it gives holds together.
+ * - "touch": the runs don't fit (see bridgeChains).
+ * - "over": the new faces would lie on faces already there - the two sides of a strip one face wide picked (each
+ *   new face had the very four points of the face between them: a face twice, and the build blamed the file).
+ * - "twist": one piece joined to itself turned over (a band with a half twist), which no thickness can follow.
+ * Two pieces that face opposite ways (a surface added turned over, or stood up the other way round) are joined
+ * all the same: one of them is turned inside out first, so the faces agree across the new strip. (They were joined
+ * as they were, the new faces wound by the first row alone: a thickened surface then built far too small, or
+ * was refused.) The one turned is the more open of the two - a surface rather than a shape with a hole in it.
+ */
+export function connectChains(cage: Cage, A: Chain, B: Chain): Cage | "touch" | "over" | "twist" {
+  const whole = (c: Cage): boolean => {
+    const key = (f: readonly number[]) => [...f].sort((a, b) => a - b).join(",");
+    const had = new Set(cage.faces.map(key));
+    const count = new Map<string, number>();
+    for (const f of c.faces) for (let k = 0; k < 4; k++) count.set(ekey(f[k], f[(k + 1) % 4]), (count.get(ekey(f[k], f[(k + 1) % 4])) ?? 0) + 1);
+    return !c.faces.slice(cage.faces.length).some((f) => had.has(key(f))) && ![...count.values()].some((n) => n > 2);
+  };
+  const next = bridgeChains(cage, A, B);
+  if (!next) return "touch";
+  if (!whole(next)) return "over";
+  // (A cage that did not agree with itself before is no worse for this.)
+  if (windingAgrees(next) || !windingAgrees(cage)) return next;
+  const piece = vertPieces(cage);
+  const [pa, pb] = [piece[A.verts[0]], piece[B.verts[0]]];
+  if (pa === pb) return "twist";
+  const open = (p: number) => boundaryEdges(cage).filter(([a]) => piece[a] === p).length;
+  const turn = open(pa) > open(pb) ? pa : pb;
+  const again = bridgeChains(flipFaces(cage, (i) => piece[cage.faces[i][0]] === turn), A, B);
+  return again && windingAgrees(again) ? again : "twist";
+}
+
 /** Do the faces along run B now meet their new neighbours wound the right way round? */
 export function windingAgrees(cage: Cage): boolean {
   const seen = new Set<string>();

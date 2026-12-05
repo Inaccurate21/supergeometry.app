@@ -1,7 +1,7 @@
 // Run: npx tsx tests/freeformparts.test.ts - a freeform of several pieces (shapes added in one edit), and a surface
 // extended from border edges.
 import type { Feature, Vec3 } from "../src/doc/types";
-import { addCage, archBridge, borderChains, boundaryEdges, boxCage, bridgeChains, bridgeFaces, cageEdgeKey, cageParts, deleteFaces, extendBorder, isClosed, planeCage, roundWallCage, selfCrossings, shapeCage, vertPieces, windingAgrees, type Cage } from "../src/freeform/cage";
+import { addCage, archBridge, borderChains, boundaryEdges, boxCage, bridgeChains, bridgeFaces, cageEdgeKey, cageParts, connectChains, deleteFaces, extendBorder, isClosed, planeCage, roundWallCage, selfCrossings, shapeCage, vertPieces, windingAgrees, type Cage } from "../src/freeform/cage";
 import { subShapes } from "../src/kernel/health";
 import { after, check, done, near, volume } from "./kit";
 
@@ -264,5 +264,74 @@ const vBall = volume((await after(ff("B", ball), "B")).body);
   const cut = bridgeFaces(plate(3, 3), 0, 1)!;
   const built = await after(ff("PC", cut), "PC");
   check("... and it builds: one solid", !built.err && !!built.body && subShapes(built.body, "SOLID").length === 1, built.err);
+}
+{
+  // Connect between two pieces of one freeform: a floor and a second surface beside it, lying or standing, its
+  // front the same way as the floor's or the other way. Joined so the faces agree either way.
+  const floor = planeCage([40, 40], 2);
+  const join = (place: (v: Vec3) => Vec3, onFloor: (p: Vec3) => boolean, onOther: (p: Vec3) => boolean) => {
+    const { cage } = addCage(floor, { ...floor, verts: floor.verts.map(place) });
+    const o = floor.verts.length;
+    const chosen = boundaryEdges(cage).filter(([p, q]) => (p < o && q < o ? [p, q].every((i) => onFloor(cage.verts[i])) : [p, q].every((i) => onOther(cage.verts[i]))));
+    const runs = borderChains(cage, new Set(chosen.map(([p, q]) => cageEdgeKey(p, q))));
+    return { cage, runs, next: connectChains(cage, runs[0], runs[1]), back: connectChains(cage, runs[1], runs[0]) };
+  };
+  const vols: Record<string, number[]> = {};
+  for (const [name, like, place, onFloor, onOther] of [
+    ["a wall behind the floor", "wall", (v: Vec3): Vec3 => [v[0], 30, v[1] + 30], (p: Vec3) => p[1] > 19.9, (p: Vec3) => p[2] < 10.1],
+    ["a wall behind the floor, facing the other way", "wall", (v: Vec3): Vec3 => [v[0], 30, -v[1] + 30], (p: Vec3) => p[1] > 19.9, (p: Vec3) => p[2] < 10.1],
+    ["a surface beside the floor", "flat", (v: Vec3): Vec3 => [v[0] + 50, v[1], v[2]], (p: Vec3) => p[0] > 19.9, (p: Vec3) => p[0] < 30.1],
+    ["a surface beside the floor, turned over", "flat", (v: Vec3): Vec3 => [-v[0] + 50, v[1], -v[2]], (p: Vec3) => p[0] > 19.9, (p: Vec3) => p[0] < 30.1],
+  ] as const) {
+    const { cage, runs, next, back } = join(place, onFloor, onOther);
+    const ok = runs.length === 2 && typeof next !== "string" && typeof back !== "string";
+    check(`Connect, ${name}: one piece, a sound cage (picked in either order)`, ok && [next, back].every((c) => sound(c as Cage) && (c as Cage).faces.length === cage.faces.length + 2 && cageParts(c as Cage).length === 1), ok ? "" : [next, back].map((c) => (typeof c === "string" ? c : "made")));
+    if (!ok) continue;
+    for (const round of [true, false]) {
+      const id = `K${Object.keys(vols).length}${+round}${vols[`${like}${+round}`]?.length ?? 0}`;
+      const built = await after(ff(id, next as Cage, { surface: true, thickness: 2, thickSide: "up", thickRound: round }), id);
+      (vols[`${like}${+round}`] ??= []).push(built.err ? 0 : volume(built.body));
+      check(`... with a thickness of 2 (${round ? "edge rolled" : "edge square"}): builds, a wall of the whole surface`, !built.err && volume(built.body) > 40 * 90 * 2 * 0.8, built.err ?? volume(built.body));
+    }
+  }
+  check("... facing the other way or not: as much material either way", Object.values(vols).every(([a, b]) => a > 0 && near(a, b, a * 0.02)), vols);
+  // A shape with a hole in it and a surface with one, facing against it: the surface is the one turned over.
+  const holedBox = deleteFaces(box, [box.faces.findIndex((f) => f.every((i) => box.verts[i][2] === 40 && box.verts[i][0] <= 0 && box.verts[i][1] <= 0))]);
+  const lid = deleteFaces(planeCage([60, 60], 3), [4]);
+  for (const over of [false, true]) {
+    const placed: Cage = { ...lid, verts: lid.verts.map((v) => [(over ? -1 : 1) * v[0] * 2 - 10, v[1] * 2 - 10, 70] as Vec3) };
+    const { cage } = addCage(holedBox, placed);
+    const o = holedBox.verts.length;
+    const outer = new Set(boundaryEdges(placed).filter(([p, q]) => [p, q].every((i) => Math.max(Math.abs(placed.verts[i][0] + 10), Math.abs(placed.verts[i][1] + 10)) > 59)).map(([p, q]) => cageEdgeKey(p + o, q + o)));
+    const rims = borderChains(cage, new Set(boundaryEdges(cage).map(([p, q]) => cageEdgeKey(p, q)).filter((k) => !outer.has(k))));
+    const r = rims.length === 2 ? connectChains(cage, rims[1], rims[0]) : "touch";
+    const kept = typeof r !== "string" && holedBox.faces.every((f, i) => f.every((v, k) => r.faces[i][k] === v));
+    check(`Connect, a box's hole to a hole in a surface above it${over ? " turned over" : ""}: joined, the box's faces left as they were`, typeof r !== "string" && sound(r) && kept, typeof r === "string" ? r : { kept });
+  }
+  // One piece joined to itself turned over: refused.
+  const strip = planeCage([60, 20], 3);
+  const twisted: Cage = { ...strip, verts: strip.verts.map((v) => { const t = (Math.PI * (v[0] + 30)) / 60; return [v[0], v[1] * Math.cos(t) - 20 * Math.sin(t), v[1] * Math.sin(t) + 20 * (1 - Math.cos(t))] as Vec3; }) };
+  for (const [name, c, want] of [["a flat strip's two ends", strip, "made"], ["the two ends of a strip with a half twist in it", twisted, "twist"]] as const) {
+    const ends = borderChains(c, new Set(boundaryEdges(c).filter(([p, q]) => Math.abs(strip.verts[p][0]) > 29.9 && Math.abs(strip.verts[q][0]) > 29.9).map(([p, q]) => cageEdgeKey(p, q))));
+    const r = connectChains(c, ends[0], ends[1]);
+    check(`Connect, ${name}: ${want === "made" ? "a band, a sound cage" : "refused (it would be joined to itself turned over)"}`, ends.length === 2 && (want === "made" ? typeof r !== "string" && sound(r) : r === "twist"), typeof r === "string" ? r : "made");
+  }
+}
+{
+  // Connect on the two sides of the same faces: refused, no face laid on a face.
+  const one = planeCage([20, 20], 1);
+  const es = boundaryEdges(one);
+  const across = es.find(([a, b]) => !es[0].includes(a) && !es[0].includes(b))!;
+  const sides = borderChains(one, new Set([es[0], across].map(([a, b]) => cageEdgeKey(a, b))));
+  check("Connect, two opposite edges of a surface of one face: refused, the face is between them already", sides.length === 2 && connectChains(one, sides[0], sides[1]) === "over", sides.length === 2 ? String(typeof connectChains(one, sides[0], sides[1])) : sides.length);
+  let long = extendBorder(one, [], [es[0]])!;
+  long = extendBorder(long.cage, [], long.edges)!;
+  const ends = new Set([cageEdgeKey(across[0], across[1]), cageEdgeKey(long.edges[0][0], long.edges[0][1])]);
+  const rows = borderChains(long.cage, new Set(boundaryEdges(long.cage).map(([a, b]) => cageEdgeKey(a, b)).filter((k) => !ends.has(k))));
+  const r = rows.length === 2 ? connectChains(long.cage, rows[0], rows[1]) : "touch";
+  check("... the two long sides of a strip three faces long, one wide: refused too", long.cage.faces.length === 3 && rows.length === 2 && rows.every((c) => c.verts.length === 4) && r === "over", typeof r === "string" ? r : "made");
+  const endRuns = borderChains(long.cage, ends);
+  const band = connectChains(long.cage, endRuns[0], endRuns[1]);
+  check("... its two ends: still joined (a band)", typeof band !== "string" && sound(band) && band.faces.length === 4, typeof band === "string" ? band : "");
 }
 done();
