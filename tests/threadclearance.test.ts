@@ -1,7 +1,7 @@
 // Run: npx tsx tests/threadclearance.test.ts
 // A threaded bolt subtracted from a block with a clearance: a threaded hole a little bigger than the bolt all
 // round, so the printed bolt turns in it. (It failed every time: "Couldn't keep 0.2 mm clear ...".)
-import { after, bodies, block, check, circle, cylinder, done, extrude, health, near, sketch, volume, XY, YZ } from "./kit";
+import { after, bodies, block, check, circle, cylinder, done, extrude, health, near, profile, sketch, volume, XY, XZ, YZ } from "./kit";
 import { getOC, type Shape3D } from "replicad";
 import type { Feature, SketchEntity } from "../src/doc/types";
 import { rebuildStats, regenerate } from "../src/kernel/engine";
@@ -175,6 +175,17 @@ for (const from of ["tools", "all"] as const) {
     const both: Feature = { id: "mv", name: "Scale", type: "transform", bodies: ["bolt", "rod"], copy: false, op: { kind: "scale", factor: 1.05, center: [15, 15, 0] } } as Feature;
     const x = await clear([...blockF, ...far, t, rs, extrude("rod", rs, 20), both], "rod");
     check("a plain rod scaled in one step with a threaded bolt: cut, sound, 0.2 off the rod", x.ok && health(B("blk")).healthy && near(x.g, 0.2, 0.005) && x.s < 10, `${x.why} gap ${x.g.toFixed(4)} in ${x.s.toFixed(1)} s`);
+    // A ring spun from an ellipse, scaled the same way: its face turns about an axis and goes nowhere along it -
+    // no thread's side. (Refused as a scaled thread.)
+    const es = [{ id: "ring-e", kind: "ellipse", center: [21, 6], rx: 2, ry: 3, rotation: 0 } as SketchEntity];
+    const ring: Feature[] = [sketch("ring-s", XZ(15), es), { id: "ring", name: "Revolve", type: "revolve", source: profile("ring-s", es), axis: { origin: [15, 15, 0], dir: [0, 0, 1] }, angle: 360, mode: "new" } as Feature];
+    const two: Feature = { ...both, bodies: ["bolt", "ring"], op: { kind: "scale", factor: 1.05, center: [15, 15, 6] } } as Feature;
+    const y = await clear([...blockF, ...far, t, ...ring, two], "ring");
+    check("a spun ring scaled in one step with a threaded bolt: cut, sound, 0.2 off the ring", y.ok && health(B("blk")).healthy && near(y.g, 0.2, 0.005) && y.s < 10, `${y.why} gap ${y.g.toFixed(4)} in ${y.s.toFixed(1)} s`);
+    // ...and a thread scaled, then joined into a body that step did not scale: still known by its sides.
+    const plate = cylinder("plate", 12, 5, 15, 15, -8);
+    const join: Feature = { id: "j", name: "Union", type: "boolean", op: "union", target: "plate", tools: ["bolt"] } as Feature;
+    refused("a threaded bolt scaled, then joined into a plate", await clear([...blockF, ...bolt, thread, move({ kind: "scale", factor: 1.2, center: [15, 15, -6] }, false), ...plate, join], "plate"), /scaled/);
   }
   const across: Feature = { id: "sp", name: "Split", type: "split", body: "bolt", plane: { origin: [0, 0, 3], normal: [0, 0, 1], xDir: [1, 0, 0] } } as Feature;
   refused("the lower piece of a threaded bolt split across", await clear([...blockF, ...bolt, thread, across], "bolt"), /cut off or split/);

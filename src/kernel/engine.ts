@@ -5167,7 +5167,10 @@ function threadFlanks(s: Shape3D, bodyId = ""): { i: number; step: string }[] {
   return steps.flatMap((step, i) => {
     if (!threadMade(step) || PLAIN_SURFACES.has(faces[i].geomType)) return [];
     if (threadsCut.has(step) || threadsScaled.get(step)!.has(bodyId)) return [{ i, step }];
-    return (screwLead(faces[i]) ?? 0) > 0 ? [{ i, step }] : [];
+    // (A face spun round an axis is the same when turned about it too, going nowhere along: its lead comes out as
+    // rounding's leftovers, 1e-15, not as nought. Any lead above nought taken, a ring spun from an ellipse and scaled
+    // in one step with a threaded bolt was refused as a scaled thread.)
+    return screwLead(faces[i], true) !== null ? [{ i, step }] : [];
   });
 }
 
@@ -5315,9 +5318,9 @@ function screwFaces(s: Shape3D): boolean {
  * How far along a face's surface goes in a turn round its axis, if it is a screw's (null: it is not one). Its
  * normals, sampled, must all be square to one motion that turns about an axis while it moves along it: the
  * smallest of six numbers (a matrix's eigenvalues) near nought, the next well clear of it (a round face has two
- * such motions, turning and sliding along).
+ * such motions, turning and sliding along). `along`: null too for a face that only turns (a spun one).
  */
-function screwLead(face: Face): number | null {
+function screwLead(face: Face, along = false): number | null {
   const oc = getOC();
   const g = new oc.BRepGProp_Face(face.wrapped, false);
   const p = new oc.gp_Pnt();
@@ -5351,7 +5354,11 @@ function screwLead(face: Face): number | null {
     const u = e0.vector.slice(3) as Vec3;
     const aa = dot(a, a);
     if (!(aa > 1e-6)) return null;
-    return Math.abs((2 * Math.PI * dot(u, a)) / aa) * size;
+    const lead = Math.abs((2 * Math.PI * dot(u, a)) / aa) * size;
+    // (`along`: only a screw that does move along its axis - the finest thread on a wide, long bolt goes a
+    // thousandth of the face's spread in a turn.)
+    if (along && !(lead > 1e-5 * size)) return null;
+    return lead;
   } catch {
     return null;
   } finally {
