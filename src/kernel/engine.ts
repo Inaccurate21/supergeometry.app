@@ -1222,8 +1222,19 @@ async function run(features: Feature[], saved = false) {
             if (after === ctx.bodies.get(id)) continue;
             // (The quick box first - never smaller than the body: its exact one, up to a second for a curved body
             // and asked after every step, only for a body that may be over a limit.)
-            let [lo, hi] = looseBox(after) as [number[], number[]];
-            if (!(Math.max(...lo.map(Math.abs), ...hi.map(Math.abs)) < MAX_REACH) || Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) < 1e-2) [lo, hi] = after.boundingBox.bounds;
+            let lo: number[], hi: number[];
+            try {
+              [lo, hi] = looseBox(after) as [number[], number[]];
+              if (!(Math.max(...lo.map(Math.abs), ...hi.map(Math.abs)) < MAX_REACH) || Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) < 1e-2) [lo, hi] = after.boundingBox.bounds;
+            } catch (err) {
+              // Nothing left of the body (a hole wider than it, a cut as deep as it): it has no box, and the kernel
+              // says so with an error. Said as what it is. (Left as the kernel's error, the step said it was given
+              // a length of zero.)
+              if (isFault(err) || !isEmpty(after)) throw err;
+              letGo(err);
+              if (!GUARDED.has(f.type)) throw new Error(NOTHING_LEFT);
+              [lo, hi] = [[1, 1, 1], [-1, -1, -1]];
+            }
             const reach = Math.max(...lo.map(Math.abs), ...hi.map(Math.abs));
             // (An empty result has an upside-down box: left to the checks below.)
             if (lo[0] <= hi[0] && !(reach < MAX_REACH)) throw new Error("This would reach more than 10 km from the origin - check its values (a typo?)");
@@ -8193,6 +8204,8 @@ const NO_SPLIT = new Set<string>(["fillet", "chamfer", "shell", "moveFace", "sca
  */
 const EDGES_CLASH = "That size is too big here: the @ run into each other or past a face (a wall thinner than two of them?) - try a smaller one";
 
+/** A step that took the whole body away. */
+const NOTHING_LEFT = "That edit would leave nothing solid";
 function guardEdit(before: Shape3D | undefined, after: Shape3D, mayPart: boolean, mendTears = true): Shape3D | null {
   // (The kernel's handles to the solids looked at, each holding its solid: let go of once done.)
   const held: { delete(): void }[] = [];

@@ -39,6 +39,17 @@ import type { Feature, PlaneDef, SketchEntity } from "../src/doc/types";
   }
   check("a direction of no length: said as something of no size", kernelWords(zero)?.kind === "Standard_ConstructionError" && /something of no size/.test(kernelRefusal("extrude", zero) ?? ""), kernelWords(zero));
   letGo(zero);
+  // A box asked of an empty shape: the kernel's same kind of error, but no length was zero.
+  let empty: unknown;
+  try {
+    const box = makeBox([0, 0, 0], [10, 10, 10]);
+    void box.cut(makeBox([-1, -1, -1], [11, 11, 11])).boundingBox.bounds;
+  } catch (err) {
+    empty = err;
+  }
+  check("the box of a shape with nothing in it: the kernel's error", isKernelError(empty) && /Bnd_Box is void/.test(kernelWords(empty)?.words ?? ""), kernelWords(empty));
+  check("...said as nothing left, not as something of no size", kernelRefusal("hole", empty) === "That edit would leave nothing solid", kernelRefusal("hole", empty));
+  letGo(empty);
   // Many let go: the engine still works, and they are added up.
   const n0 = kernelStackTakenKB();
   for (let i = 0; i < 2000; i++)
@@ -54,6 +65,18 @@ import type { Feature, PlaneDef, SketchEntity } from "../src/doc/types";
 
 // ---------------------------------------------------------------- a step's refusal in those words
 {
+  // A step that takes the whole body away: said as that. (It said the kernel was given a length of zero.)
+  {
+    const top = { body: "E", center: [10, 10, 20], normal: [0, 0, 1], area: 400 };
+    const hole = (d: number, through: boolean) => ({ id: "H", name: "H", type: "hole", face: top, at: [10, 10, 20], diameter: d, through, depth: 30, head: "none", headDiameter: 4, headDepth: 1 }) as unknown as Feature;
+    const slab = (t: number) => ({ id: "T", name: "T", type: "thicken", body: "E", faces: [top], thickness: t }) as unknown as Feature;
+    for (const [what, f] of [["a hole wider than the body, through", hole(100, true)], ["...to a depth", hole(100, false)], ["a slab cut as deep as the body", slab(-20)], ["...deeper", slab(-25)]] as const) {
+      const e = await after([...block("E", 20, 20, 20), f], "E");
+      check(`${what}: refused as leaving nothing`, e.errors.length === 1 && /would leave nothing solid$/.test(e.errors[0]), e.errors);
+    }
+    const ok = await after([...block("E", 20, 20, 20), hole(5, true), slab(-5)], "E");
+    check("...a hole and a slab cut that leave a body: built", !ok.errors.length && !!ok.body, ok.errors);
+  }
   const disc = sketch("d", { origin: [0, 0, 0], xDir: [0, 1, 0], normal: [1, 0, 0] } as PlaneDef, [circle("dc", 0, 0, 2)]);
   const back = sketch("p", XY(), [poly("e", [[0, 0], [30, 0], [0, 0.5]], false)] as SketchEntity[]);
   const W = { id: "W", name: "W", type: "sweep", source: profile("d", (disc as any).entities), path: { kind: "sketch", sketch: "p", entities: ["e"] }, mode: "new" } as Feature;
