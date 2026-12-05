@@ -96,6 +96,22 @@ async function part(name: string, more: Feature[] = []) {
     const c = await p.blend("chamfer", top, r);
     check(`a plate's top outline with a boss's foot in it, chamfer ${r}: bevelled`, c.ok, c.err ?? c.note);
   }
+  // The boss's own round face, its whole outline (the foot's arcs inside corners, the rest outside): a round takes
+  // a little. (It came out 196 mm3 bigger at 0.5 and 781 at 2, one round's face wrong: the smooth patch tried at
+  // the corners where the two kinds meet was cut out of the very body that was then kept.)
+  const side = p.outlines()[p.faces.findIndex((f) => f.type === "CYLINDRE")];
+  for (const r of [0.5, 1, 2]) {
+    const a = await p.blend("fillet", side, r);
+    check(`a boss half off a plate, its round face's whole outline, fillet ${r}: sound, and a little less than before`, a.ok && side.length === 6 && a.dv < 0 && a.dv > -15 * r * r, a.err ?? { dv: +a.dv.toFixed(3), edges: side.length });
+  }
+  // A bar with a round bar through it at a slant, the outline of each side the round bar comes out of: rounded,
+  // alike on both sides. (One side was refused: the two kinds in turn came out with hair-thin faces and were taken
+  // all the same, in place of the kernel's own round of all the edges at once.)
+  const x = await part("xcyl");
+  const sides = [1, -1].map((y) => x.outlines()[x.faces.findIndex((f) => f.type === "PLANE" && f.normal[1] * y > 0.99)]);
+  const got = [];
+  for (const o of sides) got.push(await x.blend("fillet", o, 0.5));
+  check("a bar with a slanted round bar through it, each side's whole outline, fillet 0.5: both rounded, alike", got.every((g) => g.ok && g.dv < -4 && g.dv > -10) && near(got[0].dv, got[1].dv, 0.1), got.map((g) => g.err ?? +g.dv.toFixed(3)));
   const s = await part("shaft");
   const flat = s.outlines()[s.faces.findIndex((f) => f.type === "PLANE" && f.normal[0] > 0.99)];
   for (const type of ["fillet", "chamfer"] as const) {

@@ -2122,7 +2122,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
                 const rest = order[1].flatMap((old) => edgesAlong(first, [old], tolAlong).sort((p, q) => q.length - p.length).slice(0, 1));
                 if (rest.length < order[1].length) continue;
                 const both = one(first, rest);
-                if (shapeValid(both) && subShapes(both, "SOLID").length === lumps && looseness(both) < tight(was)) {
+                // (Not one with hair-thin faces or pinched edges the body did not have: the step's last check
+                // turns it down, where the kernel's own round of all the edges at once was taken before - a bar
+                // with a round bar through it at a slant, its side's outline rounded 0.5, was refused.)
+                if (shapeValid(both) && subShapes(both, "SOLID").length === lumps && looseness(both) < tight(was) && hairThin(both) <= hairThin(body) && pinchedEdges(both) <= pinchedEdges(body)) {
                   result = both;
                   // Where an inside edge and outside ones end in one point, the two rounds are left meeting in a
                   // pointed crease: that corner cut out and closed with one smooth patch. (Kept only where every
@@ -2138,7 +2141,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
                     const K = 1.5;
                     let patched = both;
                     for (const c of mixed) patched = patchedCorner(patched, c, f.radius * K, tolC);
-                    if (mixed.length && shapeValid(patched) && subShapes(patched, "SOLID").length === lumps && looseness(patched) < Math.max(tight(was), slack)) result = patched;
+                    // (And no further from the unpatched body than the balls are big: a patch changes nothing outside them.)
+                    const ballsHold = mixed.length * (4 / 3) * Math.PI * Math.pow(f.radius * K, 3);
+                    if (mixed.length && shapeValid(patched) && subShapes(patched, "SOLID").length === lumps && looseness(patched) < Math.max(tight(was), slack) && Math.abs(measureVolume(patched) - measureVolume(both)) <= ballsHold) result = patched;
                   } catch (err) {
                     if (isFault(err)) throw err;
                   }
@@ -10191,7 +10196,10 @@ function patchedCorner(body: Shape3D, c: Vec3, s: number, tol: number): Shape3D 
   const oc = getOC();
   const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
   const ball = makeSphere(s).translate(c);
-  const cut = body.cut(ball) as Shape3D;
+  // (Cut from a copy: the kernel's cut works on the faces it is given, and left a round's face of the body itself
+  // wrong - a boss's outline rounded 0.5 came out 196 mm3 bigger than before where the patch was not taken and
+  // that body was kept.)
+  const cut = deepCopy(body).cut(ball) as Shape3D;
   // (The ball's own faces: on its surface. By a point of the face itself - at an inside corner the hole is most of the
   // ball, and its middle is nowhere near the ball's surface.)
   const near = (fc: Face) => {
