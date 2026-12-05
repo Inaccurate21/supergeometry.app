@@ -20,4 +20,14 @@ const buf = Buffer.from(await blob.arrayBuffer());
 if (process.argv[2]) writeFileSync(process.argv[2], buf);
 const ok = buf.readUInt32LE(0) === 0x04034b50 && buf.length > 1000;
 console.log(ok ? "ok  " : "FAIL", "3mf export", buf.length, "bytes");
-process.exit(ok ? 0 : 1);
+// A file in a ZIP named beyond plain ASCII (each body in a file of its own, named after it) is marked as UTF-8, in its
+// own header and in the list at the end; a plain name is left as it was. (Unmarked, unzip programs garbled the name.)
+const { zip } = await import("../src/io/threemf");
+const { unzip } = await import("../src/io/formats");
+const z = Buffer.from(await (await zip([{ name: "Halter für Lampe.stl", data: new Uint8Array([1, 2, 3]) }, { name: "Plain.stl", data: new Uint8Array([4]) }])).arrayBuffer());
+const cen = z.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+const cen2 = z.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]), cen + 4);
+const back = [...(await unzip(new Uint8Array(z))).keys()].join();
+const marked = z.readUInt16LE(6) === 0x0800 && z.readUInt16LE(cen + 8) === 0x0800 && z.readUInt16LE(cen2 + 8) === 0 && back === "Halter für Lampe.stl,Plain.stl";
+console.log(marked ? "ok  " : "FAIL", "a name beyond ASCII marked UTF-8 in the ZIP", z.readUInt16LE(6), z.readUInt16LE(cen + 8), back);
+process.exit(ok && marked ? 0 : 1);
