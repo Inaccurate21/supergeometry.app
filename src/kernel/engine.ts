@@ -9422,7 +9422,7 @@ function g2Fillet(body: Shape3D, edges: Edge[], r: number): Shape3D {
  */
 function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean): Shape3D {
   const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
-  const made: { tool: Shape3D; convex: boolean; along: Vec3 | null }[] = [];
+  const made: { tool: Shape3D; convex: boolean; along: Vec3 | null; again?: Vec3 }[] = [];
   // The straight inside edges picked, with their ends: where two of them meet end to end (a groove turning a
   // corner), their fills are mitred into each other there - see below.
   const inside = edges.filter((e) => e.geomType === "LINE" && edgeTurn(body, e) === -1).map((e) => ({ e, ends: [P(e.startPoint), P(e.endPoint)] as [Vec3, Vec3] }));
@@ -9567,7 +9567,10 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean): 
     } catch (err) {
       if (isFault(err)) throw err;
     }
-    made.push({ tool: piece ?? (convex ? sparing(tool, held, body, r) : (fill ?? held())), convex, along: axis ? null : t });
+    // (An outside corner's cut with nothing spared: a point just inside the old edge, which it takes away - looked
+    // for again after the cuts, see below.)
+    const again = piece && piece === tool ? add(add(at, scale(t, length / 2)), scale(add(u1, u2), 0.05 * d)) : undefined;
+    made.push({ tool: piece ?? (convex ? sparing(tool, held, body, r) : (fill ?? held())), convex, along: axis ? null : t, again });
   }
   // Two rounds side by side that run into each other along their length (both
   // edges of a block narrower than the two of them): that isn't a round that
@@ -9587,62 +9590,94 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean): 
   // groove that runs all the way round came back from the kernel as nothing at all.)
   let filled = false;
   const fills = made.filter((x) => !x.convex && !isEmpty(x.tool)).map((x) => x.tool);
-  if (fills.length > 1)
+  // (A single fill too, here: left to the loop below, it was joined after the cuts taken off in groups, and its
+  // ends stood as lumps on pinched edges - an L-shaped block with every edge picked came out unsound.)
+  if (fills.length)
     try {
-      out = checkedBoolean("fuse", body, fuseAll(fills));
+      out = checkedBoolean("fuse", body, fills.length > 1 ? fuseAll(fills) : fills[0]);
       filled = true;
     } catch (err) {
       if (isFault(err)) throw err;
       out = body;
     }
-  // Many outside cuts: in groups of cuts that are clear of each other, each group taken off in one go. One by
-  // one, each cut on a body the ones before had already made bigger, 160 of them took over two minutes; all in
-  // one go, with the cuts crossing at every corner, a minute and a half. (Kept where the body comes out a little
-  // smaller, as cuts leave it; else one by one as before.)
-  let cutAll = false;
-  {
-    const cuts = made.filter((x) => x.convex && !isEmpty(x.tool)).map((x) => x.tool);
-    if (cuts.length > 8)
-      try {
-        const boxes = cuts.map((c) => c.boundingBox.bounds as [Vec3, Vec3]);
-        const apart = (a: [Vec3, Vec3], b: [Vec3, Vec3]) => [0, 1, 2].some((k) => a[0][k] > b[1][k] + 1e-6 || b[0][k] > a[1][k] + 1e-6);
-        const groups: number[][] = [];
-        for (let k = 0; k < cuts.length; k++) {
-          const g = groups.find((list) => list.every((o) => apart(boxes[k], boxes[o])));
-          if (g) g.push(k);
-          else groups.push([k]);
+  const cutWith = (from: Shape3D, order: typeof made): Shape3D => {
+    let out = from;
+    // Many outside cuts: in groups of cuts that are clear of each other, each group taken off in one go. One by
+    // one, each cut on a body the ones before had already made bigger, 160 of them took over two minutes; all in
+    // one go, with the cuts crossing at every corner, a minute and a half. (Kept where the body comes out a little
+    // smaller, as cuts leave it; else one by one as before.)
+    let cutAll = false;
+    {
+      const cuts = order.filter((x) => x.convex && !isEmpty(x.tool)).map((x) => x.tool);
+      if (cuts.length > 8)
+        try {
+          const boxes = cuts.map((c) => c.boundingBox.bounds as [Vec3, Vec3]);
+          const apart = (a: [Vec3, Vec3], b: [Vec3, Vec3]) => [0, 1, 2].some((k) => a[0][k] > b[1][k] + 1e-6 || b[0][k] > a[1][k] + 1e-6);
+          const groups: number[][] = [];
+          for (let k = 0; k < cuts.length; k++) {
+            const g = groups.find((list) => list.every((o) => apart(boxes[k], boxes[o])));
+            if (g) g.push(k);
+            else groups.push([k]);
+          }
+          let all = out;
+          for (const g of groups) {
+            stillAtIt();
+            all = booleanWith("cut", all, g.map((k) => cuts[k]), sizeOf(body));
+          }
+          const [v0, v1] = [Math.abs(quickVolume(out)), Math.abs(quickVolume(all))];
+          // (And in as many pieces as before, with no edge pinched that was not. Beside the end of an inside edge's
+          // fill a group left a lump of the corner standing on two pinched edges - an L-shaped block with every
+          // edge picked came out unsound, where one by one it is whole.)
+          if (v1 > v0 * 0.5 && v1 < v0 && shapeValid(all) && solidCount(all) === solidCount(out) && pinchedEdges(all) <= pinchedEdges(out)) {
+            out = all;
+            cutAll = true;
+          }
+        } catch (err) {
+          if (isFault(err)) throw err;
         }
-        let all = out;
-        for (const g of groups) {
-          stillAtIt();
-          all = booleanWith("cut", all, g.map((k) => cuts[k]), sizeOf(body));
-        }
-        const [v0, v1] = [Math.abs(quickVolume(out)), Math.abs(quickVolume(all))];
-        if (v1 > v0 * 0.5 && v1 < v0 && shapeValid(all)) {
-          out = all;
-          cutAll = true;
-        }
-      } catch (err) {
-        if (isFault(err)) throw err;
-      }
-  }
-  for (const m of [...made.filter((x) => !x.convex), ...made.filter((x) => x.convex)]) {
-    if (isEmpty(m.tool) || (filled && !m.convex) || (cutAll && m.convex)) continue;
-    stillAtIt();
-    if (!m.convex) out = checkedBoolean("fuse", out, m.tool);
-    else {
-      // (A cut that comes back as next to nothing - beside a fill's end, the kernel's plain cut left two crumbs
-      // of the body - is made again the tolerant way, and refused where that is no better.)
-      const plain = out.cut(m.tool) as Shape3D;
-      if (booleanVolumeOk("cut", out, m.tool, plain)) out = plain;
+    }
+    for (const m of [...order.filter((x) => !x.convex), ...order.filter((x) => x.convex)]) {
+      if (isEmpty(m.tool) || (filled && !m.convex) || (cutAll && m.convex)) continue;
+      stillAtIt();
+      if (!m.convex) out = checkedBoolean("fuse", out, m.tool);
       else {
-        const tolerant = fuzzyBoolean("cut", out, m.tool);
-        if (!booleanVolumeOk("cut", out, m.tool, tolerant)) throw new Error("The blend's cut did not come out");
-        out = tolerant;
+        // (A cut that comes back as next to nothing - beside a fill's end, the kernel's plain cut left two crumbs
+        // of the body - is made again the tolerant way, and refused where that is no better.)
+        const plain = out.cut(m.tool) as Shape3D;
+        if (booleanVolumeOk("cut", out, m.tool, plain)) out = plain;
+        else {
+          const tolerant = fuzzyBoolean("cut", out, m.tool);
+          if (!booleanVolumeOk("cut", out, m.tool, tolerant)) throw new Error("The blend's cut did not come out");
+          out = tolerant;
+        }
       }
     }
+    return out;
+  };
+  // An outside edge still there after its cut (a point just inside it is still in the body): the cuts made over,
+  // those edges' first. (A cut's round face runs out flat along both faces, and after some of the others the
+  // kernel finds nothing to cut there and hands the body back as it was: a block with all twelve edges picked,
+  // Smooth, kept one of them sharp from end to end. On the body as it was, the same cut takes.)
+  const kept = (s: Shape3D) => made.filter((m) => m.again && insideOf(s, [m.again])[0]);
+  let done = cutWith(out, made);
+  // (Up to three times, each with the edges left so far first; the one that leaves fewest is taken. It does not
+  // always get them all: where two cuts' round faces touch on the face between their edges, both run out flat
+  // there, and the kernel can fail to find the line they cross along. Not on a body of many edges, where each
+  // time over is a long wait.)
+  try {
+    const first: typeof made = [];
+    let left = made.filter((m) => m.convex).length > 40 ? [] : kept(done);
+    for (let turn = 0; turn < 3 && left.length; turn++) {
+      first.unshift(...left.filter((m) => !first.includes(m)));
+      const over = cutWith(out, [...first, ...made.filter((m) => !first.includes(m))]);
+      const still = kept(over);
+      if (still.length < left.length && shapeValid(over) && solidCount(over) === solidCount(done) && pinchedEdges(over) <= pinchedEdges(done)) done = over;
+      left = still;
+    }
+  } catch (err) {
+    if (isFault(err)) throw err;
   }
-  return out;
+  return done;
 }
 
 /** The half of space the normal points into from the plane through p, as a box `L` across. */
