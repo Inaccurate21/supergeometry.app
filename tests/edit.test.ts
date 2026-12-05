@@ -1,7 +1,7 @@
 // Run: npx tsx tests/edit.test.ts
 import assert from "node:assert/strict";
 import type { SketchEntity } from "../src/doc/types";
-import { splitAny, connectedChain, extend, filletCorner, filletEnds, joinEnds, offsetChain, splitEntity, mirrorXf, offsetEntity, transformEntity, trim } from "../src/sketch/edit";
+import { chamferCorner, splitAny, connectedChain, extend, filletCorner, filletEnds, joinEnds, offsetChain, splitEntity, mirrorXf, offsetEntity, transformEntity, trim } from "../src/sketch/edit";
 import { arrangement } from "../src/sketch/regions";
 import { splinePoints } from "../src/sketch/curves";
 
@@ -115,6 +115,20 @@ const checks: [string, () => void][] = [
     const thin = arrangement(offsetChain(r, "r0", -9.9)!.slice(4)).regions;
     assert.equal(thin.length, 1);
     assert.ok(Math.abs(thin[0].area - 20.2 * 0.2) < 1e-6, `area ${thin[0].area}`);
+  }],
+  ["a corner with a construction diagonal ending on it rounds and cuts the outline's two sides", () => {
+    const p: [number, number][] = [[0, 0], [40, 0], [40, 20], [0, 20]];
+    // (The diagonal drawn first, so it comes before the sides.)
+    const es: SketchEntity[] = [{ id: "k", kind: "line", a: [0, 20], b: [40, 0], construction: true }, ...p.map((a, i): SketchEntity => ({ id: "r" + i, kind: "line", a, b: p[(i + 1) % 4] }))];
+    for (const out of [filletCorner(es, [40, 0], 5, 1e-6)!, chamferCorner(es, [40, 0], 5, 1e-6)!]) {
+      const by = new Map(out.map((e) => [e.id, e as any]));
+      const at = (q: number[], x: number, y: number) => Math.hypot(q[0] - x, q[1] - y) < 1e-9;
+      assert.ok(at(by.get("r0").b, 35, 0) && at(by.get("r1").a, 40, 5), JSON.stringify([by.get("r0"), by.get("r1")]));
+      assert.deepEqual(by.get("k").b, [40, 0]);
+      const made = out.find((e) => !by.has(e.id) || !["k", "r0", "r1", "r2", "r3"].includes(e.id)) as any;
+      assert.ok(made && !made.construction && at(made.a, 35, 0) && at(made.b, 40, 5), JSON.stringify(made));
+      assert.equal(arrangement(out).regions.length, 1, "the outline stays closed");
+    }
   }],
   ["mirror a rect keeps size", () => {
     const m = transformEntity({ id: "r", kind: "rect", center: [10, 0], w: 4, h: 2, rotation: 0 }, mirrorXf([0, -1], [0, 1]), true) as any;
