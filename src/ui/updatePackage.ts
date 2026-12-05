@@ -1,47 +1,79 @@
-// The update window's own part (More → Update): the version running, an own update package (./package.ts) to load
-// in its place or take away, and the Android app. (It was in Settings → App → Updates: asked for in one place, the
-// window that updates.)
+// The update window's own part (More → Update): updates come from this fork's GitHub only - its newest version's
+// package (taken in a browser and in the Android app alike) and its Android app, each checked against the one
+// running. (The site's own newer builds - the original app's - are not offered: asked for, "only our package from
+// GitHub and the APK, with a check whether a new one is out".) Also an own update package to load by hand.
 
-import { settings } from "../settings";
 import type { DocStore } from "../doc/store";
 import { androidInfo } from "../diagnostics";
-import { loadPackage, packageInUse, packagesSupported, removePackage, type PackageInfo } from "./package";
+import { loadPackage, packageInUse, packagesSupported, type PackageInfo } from "./package";
 import type { UI } from "./ui";
 import { el } from "./ui";
-import { apkUrl, installFromGithub, isNewer, latestOnGithub, notesOf, RELEASES_PAGE, type GithubLatest } from "./githubUpdate";
+import { apkUrl, installFromGithub, isNewer, latestOnGithub, notesOf, olderThan, RELEASES_PAGE, type GithubLatest } from "./githubUpdate";
 
 let pkg: PackageInfo | null = null;
-let apkLatest: { versionCode: number; versionName: string } | null = null;
 let pkgBusy = "";
 let asked = false;
 /** What GitHub said (undefined: not asked yet; null: could not be asked), and a download under way. */
 let gh: GithubLatest | null | undefined;
 let ghBusy = "";
-let ghAsking = false;
+let ghAsking: Promise<GithubLatest | null> | null = null;
 
-/** What is known of the package in use and the Android app on the site (asked once). */
+/** What is known of the package in use (asked once). */
 export async function readPackageState(): Promise<void> {
   if (asked) return;
   asked = true;
-  const [p, a] = await Promise.all([
-    packageInUse().catch(() => null),
-    fetch("./apk.json", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .catch(() => null),
-  ]);
-  pkg = p;
-  apkLatest = a;
+  pkg = await packageInUse().catch(() => null);
 }
 
-/** The package and Android rows, into `host` (drawn again by `refresh`). */
+/** GitHub's newest version: asked once (again with `fresh`), the same question shared while it is out. */
+export async function askGithub(fresh = false): Promise<GithubLatest | null> {
+  if (gh !== undefined && !fresh) return gh;
+  ghAsking ??= latestOnGithub().then((l) => {
+    gh = l;
+    ghAsking = null;
+    return l;
+  });
+  return ghAsking;
+}
+
+/** The Android app running this page: its version, if it is one. */
+function nativeVersion(): string | null {
+  const n = androidInfo();
+  return n ? String(n.versionName ?? "") : null;
+}
+
+/** A newer Android app on GitHub than the one running (only in the Android app). */
+export function newerApk(l: GithubLatest | null | undefined): boolean {
+  const mine = nativeVersion();
+  return !!l && !!mine && !!l.apkVersion && !!apkUrl(l) && olderThan(mine, l.apkVersion);
+}
+
+/** The newest version's package from GitHub, downloaded and loaded; the app restarts in it. */
+export async function installGithub(ui: UI, store: DocStore, progress: (text: string) => void): Promise<void> {
+  const l = gh ?? (await askGithub(true));
+  if (!l) return ui.toast("GitHub could not be asked (no connection, or nothing published yet).", "error");
+  if (ghBusy) return;
+  ghBusy = "0%";
+  progress(ghBusy);
+  try {
+    await store.flush();
+    await installFromGithub(l, (t) => progress((ghBusy = t)));
+    ui.toast(`Version ${l.version} installed: the app restarts in it.`);
+    setTimeout(() => location.reload(), 600);
+  } catch (e) {
+    ghBusy = "";
+    progress("");
+    ui.toast(e instanceof Error ? e.message : String(e), "error");
+  }
+}
+
+/** The GitHub, Android and package rows, into `host` (drawn again by `refresh`). */
 export function packageSection(host: HTMLElement, ui: UI, store: DocStore, refresh: () => void): void {
-  // GitHub: the newest version there, what it brings, and Download and install (a browser and the Android app alike).
   host.append(el("div", "update-sub", "Updates from GitHub"));
   const ask = async () => {
-    ghAsking = true;
+    const p = askGithub(true);
     refresh();
-    gh = await latestOnGithub();
-    ghAsking = false;
+    await p;
     refresh();
   };
   if (gh === undefined && !ghAsking) void ask();
@@ -59,40 +91,35 @@ export function packageSection(host: HTMLElement, ui: UI, store: DocStore, refre
       }
       const go = el("button", "pop-row primary-row", ghBusy ? `Downloading… ${ghBusy}` : `Download and install ${gh.version}`);
       go.disabled = !!ghBusy;
-      go.addEventListener("click", async () => {
-        ghBusy = "0%";
-        refresh();
-        try {
-          await store.flush();
-          await installFromGithub(gh!, (t) => ((ghBusy = t), refresh()));
-          ui.toast(`Version ${gh!.version} installed: the app restarts in it.`);
-          setTimeout(() => location.reload(), 600);
-        } catch (e) {
-          ghBusy = "";
-          refresh();
-          ui.toast(e instanceof Error ? e.message : String(e), "error");
-        }
-      });
+      go.addEventListener("click", () => void installGithub(ui, store, refresh));
       host.append(go);
-      const apk = apkUrl(gh);
-      if (apk && "SGAndroid" in window) {
-        const a = el("a", "pop-row", `Android app ${gh.apkVersion ?? gh.version} (APK) - download`) as HTMLAnchorElement;
-        a.href = apk;
-        a.setAttribute("download", "supergeometry.apk");
-        host.append(a);
-      }
     }
   }
   const again = el("button", "pop-row", "Check for updates");
-  again.disabled = ghAsking;
+  again.disabled = !!ghAsking;
   again.addEventListener("click", () => void ask());
   const page = el("a", "pop-row", "Releases on GitHub") as HTMLAnchorElement;
   page.href = RELEASES_PAGE;
   page.target = "_blank";
   page.rel = "noopener";
   host.append(again, page);
+
+  // The Android app: GitHub's, checked against the one running.
+  host.append(el("div", "update-sub", "Android app"));
+  const mine = nativeVersion();
+  const url = gh ? apkUrl(gh) : null;
+  if (mine) host.append(el("div", "pop-note", `Android app running: ${mine || "?"}`));
+  if (gh && url) {
+    const fresh = newerApk(gh);
+    if (mine) host.append(el("div", "pop-note", fresh ? `A newer Android app is on GitHub: ${gh.apkVersion}. Download it and install it over this one (projects stay).` : `You have the newest Android app (${gh.apkVersion ?? gh.version}).`));
+    const a = el("a", fresh ? "pop-row primary-row" : "pop-row", mine && !fresh ? `Android app ${gh.apkVersion ?? gh.version} (APK) - download again` : `Android app ${gh.apkVersion ?? gh.version} (APK) - download`) as HTMLAnchorElement;
+    a.href = url;
+    a.setAttribute("download", "supergeometry.apk");
+    host.append(a);
+  } else if (gh !== undefined && !ghAsking) host.append(el("div", "pop-note", "The Android app is on GitHub's Releases page."));
+
   host.append(el("div", "update-sub", "Version and packages"));
-  host.append(el("div", "pop-note", pkg ? `Running your own update package: ${pkg.name}, loaded ${new Date(pkg.loaded).toLocaleString()}.` : `Running the site's version ${__APP_VERSION__}.`));
+  host.append(el("div", "pop-note", pkg ? `Running your own update package: ${pkg.name}, loaded ${new Date(pkg.loaded).toLocaleString()}.` : `Running version ${__APP_VERSION__}.`));
   if (pkg?.version) host.append(el("div", "pop-note", `Version in the package: ${pkg.version}`));
   const pick = el("button", "pop-row", pkgBusy ? `Loading the package… ${pkgBusy}` : "Load your own update package (.zip)…");
   pick.disabled = !!pkgBusy;
@@ -120,35 +147,24 @@ export function packageSection(host: HTMLElement, ui: UI, store: DocStore, refre
     input.click();
   });
   host.append(pick);
-  if (pkg) {
-    const back = el("button", "pop-row", "Remove the package (back to the site's version)");
-    back.addEventListener("click", async () => {
-      await removePackage(settings.value.offline);
-      await store.flush();
-      location.reload();
-    });
-    host.append(back);
-  }
-  // The Android app: its download, and in it whether a newer one is out.
-  const native = androidInfo();
-  const apk = el("a", "pop-row", native ? `Android app ${String(native.versionName ?? "")} - download again` : "Android app (APK) - download") as HTMLAnchorElement;
-  apk.href = "./supergeometry.apk";
-  apk.setAttribute("download", "supergeometry.apk");
-  host.append(apk);
-  if (apkLatest) host.append(el("div", "pop-note", native && Number(native.versionCode) < apkLatest.versionCode ? `A newer Android app is out: ${apkLatest.versionName}. Download it above and install it over this one (projects stay).` : `Android app on the site: ${apkLatest.versionName}`));
-  host.append(el("div", "pop-note", "A package is the app's built folder (dist) in a .zip - npm run package makes one. It replaces the version from the site on this device, in the installed app too, until it is removed (More → Update also goes back to the site's)."));
+  host.append(el("div", "pop-note", "A package is the app's built folder (dist) in a .zip - npm run package makes one, and each version on GitHub is one. It is kept on this device, in the installed app too, until a newer one replaces it."));
 }
 
-/** At the start (and twice a day): a newer version on GitHub - More pulses, NEW on its Update, and a word of it. */
+/** At the start (and twice a day): a newer version or Android app on GitHub - More pulses, NEW on its Update, and a word of it. */
 export function watchGithub(ui: UI): void {
   const look = async () => {
-    const l = await latestOnGithub();
-    if (l !== null) gh = l;
-    if (!isNewer(l)) return;
-    document.body.classList.add("update-pending");
+    const l = await askGithub(true);
     const item = document.getElementById("m-update");
+    const app = isNewer(l);
+    const apk = newerApk(l);
+    if (!app && !apk) {
+      if (l && item && !item.querySelector(".new-badge") && !item.querySelector(".update-latest")) item.append(el("span", "menu-soon update-latest", "Latest version"));
+      return;
+    }
+    document.body.classList.add("update-pending");
+    item?.querySelector(".update-latest")?.remove();
     if (item && !item.querySelector(".new-badge")) item.append(el("span", "new-badge", "NEW"));
-    ui.toast(`Version ${l!.version} is on GitHub - More → Update to install it`);
+    ui.toast(app ? `Version ${l!.version} is on GitHub - More → Update to install it` : `A newer Android app (${l!.apkVersion}) is on GitHub - More → Update to download it`);
   };
   setTimeout(() => void look(), 8000);
   setInterval(() => void look(), 12 * 3600_000);

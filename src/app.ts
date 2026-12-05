@@ -10,7 +10,7 @@ import { SUPPORT, openSupport, showSupport } from "./ui/support";
 import { currentProjectId, forgetProject, keepProject, libraryEntries, newProjectId, projectText, renameProject, setCurrentProject } from "./doc/library";
 import { showLibrary } from "./ui/library";
 import { showAbout } from "./ui/about";
-import { day, showWhatsNew } from "./ui/whatsNew";
+import { showWhatsNew } from "./ui/whatsNew";
 import { initAssistant } from "./ui/assistant";
 import { favs, findAction, flatten, openCommandSearch, showShortcuts } from "./ui/commands";
 import { customKeys, KeyRunner, strokeOf, type KeyCommand } from "./ui/keymap";
@@ -59,7 +59,8 @@ import { bodiesOf, edgeRefOf, edgesOfFace, faceRefOf, sameSel, sourceFrame, sour
 import { isLoop, loopParent } from "./sketch/loopPlanes";
 import { builtFor, builtKey, keepBuilt } from "./doc/built";
 import { openAppSettings, setupRightColumn } from "./ui/panels";
-import { packageSection, readPackageState, watchGithub } from "./ui/updatePackage";
+import { askGithub, installGithub, newerApk, packageSection, readPackageState, watchGithub } from "./ui/updatePackage";
+import { isNewer } from "./ui/githubUpdate";
 import { editRadial, openRadial, toolPaths, usableIds, type RadialOwn } from "./ui/radial";
 import { refreshVariablesWindow, toggleVariablesWindow, variablesWindowOpen } from "./ui/variablesWindow";
 import type { MenuRow, ToolItem } from "./ui/ui";
@@ -78,7 +79,7 @@ import { ViewCube } from "./view/viewcube";
 import { PivotButton } from "./ui/pivot";
 import { HelpPanel } from "./ui/help";
 import { icons } from "./ui/icons";
-import { comingUpdate, Updates } from "./ui/update";
+import { Updates } from "./ui/update";
 import { Offline } from "./ui/offline";
 import { Install, isInstalled, isIOS, notice } from "./ui/install";
 import { onShortPage } from "./ui/steady";
@@ -3061,56 +3062,46 @@ export class App implements AppContext {
 
   private updates!: Updates;
 
-  /** More → Update: asked first (it reloads the app), with the option to save a copy. */
+  /**
+   * More → Update: this fork's newest version from GitHub (its package, in a browser and the Android app alike) and
+   * its Android app, each checked against the one running. Nothing here loads the site's own newer build (the
+   * original app's): asked for, "only our package from GitHub and the APK, with a check for a new one".
+   */
   private async confirmReset(): Promise<void> {
-    // What the update brings, asked of the site first (a moment's wait at most): this page only knows the list it
-    // was built with.
-    const coming = await comingUpdate();
-    const news = coming?.days.length ? el("div", "update-news") : undefined;
-    if (news && coming) {
-      // (Laid out as What's new is: the day, then what is new and what was put right on it.)
-      for (const u of coming.days) {
-        news.append(el("h3", "", day(u.date)));
-        for (const [title, lines] of [["New", u.added], ["Fixed", u.fixed]] as const) {
-          if (!lines?.length) continue;
-          news.append(el("div", "whats-new-kind", title));
-          const ul = el("ul", "");
-          for (const line of lines) ul.append(el("li", "", line));
-          news.append(ul);
-        }
-      }
-    }
-    // Under it: the version running, an own update package to load or take away, and the Android app (they were in
-    // Settings → App → Updates: in the window that updates now).
     await readPackageState();
+    const gh = await askGithub(true);
     const more = el("div", "update-more");
-    if (news) more.append(news);
     const pk = el("div", "update-pkg");
     const drawPkg = () => (pk.replaceChildren(), packageSection(pk, this.ui, this.store, drawPkg));
     drawPkg();
     more.append(pk);
+    const newer = isNewer(gh);
     const keeps = "Your project stays on this device.";
     const choice = await this.ui.ask(
-      news && coming ? `Update to version ${coming.version}?` : "Update?",
-      news
-        ? `You have version ${__APP_VERSION__}. Everything that has come since is listed below, day by day. The app reloads with it. ${keeps}`
-        : coming
-          ? `You already have the newest version (${coming.version}): there is nothing new to bring in. Updating only loads the app's files afresh. ${keeps}`
-          : `The app reloads with its newest version. ${keeps}`,
+      newer ? `Update to version ${gh!.version}?` : "Update",
+      newer
+        ? `You have version ${__APP_VERSION__}. What it brings is listed below. Its package is downloaded from GitHub and the app restarts in it. ${keeps}`
+        : gh
+          ? newerApk(gh)
+            ? `You have the newest version (${__APP_VERSION__}). A newer Android app is on GitHub: download it below.`
+            : ""
+          : "GitHub could not be asked (no connection, or nothing published yet).",
       // (The plain yes last, and the one Enter takes: a copy saved first is the extra.)
-      [
-        { id: "save", label: "Save a copy & update" },
-        { id: "reset", label: "Yes, update", primary: true },
-      ],
+      newer
+        ? [
+            { id: "save", label: "Save a copy & install" },
+            { id: "install", label: `Download and install ${gh!.version}`, primary: true },
+          ]
+        : [{ id: "close", label: "Close", primary: true }],
       more,
     );
-    if (!choice) return;
+    if (choice !== "save" && choice !== "install") return;
     if (choice === "save") {
       this.save();
-      // Give the download a moment to start before the page reloads.
+      // Give the download a moment to start before the package is taken.
       await new Promise((r) => setTimeout(r, 800));
     }
-    await this.updates.reset();
+    await installGithub(this.ui, this.store, (t) => t && this.ui.toast(`Downloading version ${gh!.version}… ${t}`));
   }
 
   /**
@@ -3125,9 +3116,6 @@ export class App implements AppContext {
     // The first minute makes something: a new project opens in a sketch on the floor with Line on, as every new
     // sketch does - tap, tap, back to the start: a shape; Exit pulses, the shape is pulled up.
     if (!this.store.features.length && this.tool === this.selectTool) this.setTool(new SketchTool(this, { plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, kind: "line" }));
-    // A newer version out: marked on More > Update, as at any other time. (It was taken at once here - the page
-    // reloaded a moment into the new project, under whoever had begun to draw.)
-    void this.updates.check();
   }
 
   // ------------------------------------------------------------ library

@@ -19,6 +19,13 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-05",
+    version: "0.10.12.0",
+    fixed: [
+      "Updates come from this app's GitHub only: More → Update offers the newest version there (its package, in a browser and in the Android app alike) and its Android app, each checked against the one you have - at the start too (More lit, NEW on Update). The site's own newer build is no longer loaded in its place.",
+    ],
+  },
+  {
     date: "2026-12-04",
     version: "0.10.11.0",
     added: [

@@ -68,9 +68,6 @@ async function liveBuild(mine: string): Promise<string | null> {
   }
 }
 
-/** Not asked again sooner than this (coming back to the tab asks, and people flick between tabs). */
-const CHECK_APART = 5 * 60_000;
-
 /** Offline mode's part (src/ui/offline.ts): stores a new version as it comes out. */
 interface OfflineStore {
   readonly on: boolean;
@@ -87,23 +84,9 @@ export class Updates {
     // Only a built site has a build to compare (not the dev server).
     if (!loadedBuild()) return;
     void packageInUse().then((p) => (this.packaged = !!p));
-    // A while after the start, then every ten minutes while the page is looked at, and on coming back to it if it
-    // has been a while. (A tab left open out of sight asked six times an hour all day; every flick back to the
-    // tab asked again.)
-    const due = () => document.visibilityState === "visible" && Date.now() - this.asked >= CHECK_APART && void this.check();
-    setTimeout(() => void this.check(), 20_000);
-    setInterval(due, 10 * 60_000);
-    document.addEventListener("visibilitychange", due);
-    // (More opened: what its Update item says - NEW, or Latest version - is of now, not of ten minutes ago.)
-    document.getElementById("more-btn")?.addEventListener("click", () => Date.now() - this.asked >= 60_000 && void this.check());
-    // A part of the app that is loaded when first used (Feedback, a file format) is gone from the site: a newer
-    // version is out, and this page's own files went with the old one. Said the way a new version is - More and
-    // its Update item marked - and asked of the site at once.
-    window.addEventListener("vite:preloadError", () => (this.markPending(), void this.check()));
+    // (This fork: the site's newer builds - the original app's - are not looked for or offered. Updates come from
+    // this fork's GitHub only: ./updatePackage.ts watchGithub, More → Update.)
   }
-
-  /** When the site was last asked. */
-  private asked = 0;
 
   /** More pulses; its Update item gets a NEW badge. */
   private markPending(): void {
@@ -122,7 +105,6 @@ export class Updates {
   /** Is a newer build out? Marks More if so. Returns whether it is. */
   async check(): Promise<boolean> {
     if (this.packaged) return false;
-    this.asked = Date.now();
     const mine = loadedBuild();
     const live = mine ? await liveBuild(mine) : null;
     if (mine && live === mine) this.markLatest();
