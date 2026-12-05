@@ -90,7 +90,7 @@ import { faceMiddle, holeCutter, holeFault, roundCentre } from "./hole";
 import { bossFault, bossOn, lipFault, lipOn, offsetFlat, ribFault, ribOn, snapFault, snapOn } from "./enclosure";
 import { meshFlatFaces, meshModel, meshParts, stlTriangles, type MeshModel, type MeshCylinder, type MeshFace, type MeshStandIn } from "./meshRound";
 import { holeFromLines } from "../doc/holeSizes";
-import { anchorOf, freeformFaces, meshViews, viewEdge } from "./viewLines";
+import { anchorOf, freeformFaces, meshViews, mergeRuns, straightRun as flatRun, viewEdge } from "./viewLines";
 import { entitiesWire, pathOf, regionFaces, regionHoleWires, regionWire, withFittedSplines } from "./sketchGeom";
 import { stretchShape } from "./stretch";
 import { clearOf, facesNear, farFrom, meshMade } from "./nearFaces";
@@ -845,16 +845,24 @@ function drawViews(bodies: [string, Shape3D][], views: ViewSpec[], method: "auto
     bodies.forEach(([, s], i) => {
       let d = "";
       const under: [number, number][][] = [];
+      const twice: [[number, number], [number, number]][] = [];
       for (const part of [out.HCompound(s.wrapped), out.OutLineHCompound(s.wrapped)]) {
         if (part.IsNull()) continue;
         for (const e of (cast(part) as AnyShape).edges) {
           oc.BRepLib.BuildCurves3d(e.wrapped as never);
-          const { pts } = edgeSamples(e);
+          let { pts } = edgeSamples(e);
           if (pts.length === 2 && drawn.has(key(pts[0], pts[1]))) continue;
+          // Straight hidden pieces drawn once, those on one line joined (see straightRun in viewLines.ts): a pocket's
+          // front and back floor edges lie on one line seen from the front, and drawn twice, from opposite ends, came
+          // out solid.
+          const flat = flatRun(pts);
+          if (flat) pts = flat;
           if (!result[i].anchor) under.push(pts);
-          d += pts.map((p, j) => `${j ? "L" : "M"}${r3(p[0])} ${r3(p[1])}`).join("");
+          if (flat) twice.push(flat);
+          else d += pts.map((p, j) => `${j ? "L" : "M"}${r3(p[0])} ${r3(p[1])}`).join("");
         }
       }
+      for (const ab of mergeRuns(twice)) d += ab.map((p, j) => `${j ? "L" : "M"}${r3(p[0])} ${r3(p[1])}`).join("");
       result[i].hidden = d;
       if (!result[i].anchor && under.length) result[i].under = anchorOf(under);
     });

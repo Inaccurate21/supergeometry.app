@@ -66,6 +66,47 @@ const wall = [...block("W", [[0, 50], [100, 50], [100, 60], [0, 60]], 0, 50), ..
 const wv = (await projectViews(wall, [VIEW_SPECS[0]]))[0];
 check("a wall behind a post: its edges behind the post are hidden (dashed)", !!wv.bodies.find((b) => b.id === "W")?.hidden, wv.bodies.map((b) => b.id + ":" + b.hidden.length).join(" "));
 
+// Hidden lines on one line drawn once: a pocket's front and back floor edges seen from the front, a blind hole's floor
+// seen from the side (its circle edge on, in pieces that fold back over each other). Drawn twice from opposite ends,
+// the dashes of one filled the other's gaps and the hidden line came out solid.
+{
+  const cutOf = (id: string, pts: number[][], z: number, d: number): Feature[] => {
+    const [s, e] = block(id, pts, z, d);
+    return [s, { ...e, mode: "cut", target: "A" } as Feature];
+  };
+  const holeEs = [{ id: "hc", kind: "circle", center: [20, 15], radius: 5 }];
+  const blindHole: Feature[] = [
+    { id: "hs", name: "hs", type: "sketch", plane: { origin: [0, 0, 20], xDir: [1, 0, 0], normal: [0, 0, 1] }, entities: holeEs } as Feature,
+    { id: "H", name: "H", type: "extrude", source: { kind: "profile", sketch: "hs", regions: arrangement(holeEs as any).regions.map(regionRef) }, distance: -8, mode: "cut", target: "A" } as Feature,
+  ];
+  const base = block("A", [[0, 0], [40, 0], [40, 30], [0, 30]], 0, 20);
+  const segs = (d: string) => [...d.matchAll(/M(-?[\d.]+) (-?[\d.]+)L(-?[\d.]+) (-?[\d.]+)(?=M|$)/g)].map((m) => m.slice(1).map(Number));
+  /** How much of the hidden lines lie over each other. */
+  const overlap = (d: string) => {
+    const ss = segs(d);
+    let o = 0;
+    for (let i = 0; i < ss.length; i++)
+      for (let j = i + 1; j < ss.length; j++) {
+        const [a, b] = [ss[i], ss[j]];
+        const L = Math.hypot(a[2] - a[0], a[3] - a[1]);
+        if (!(L > 1e-9)) continue;
+        const u = [(a[2] - a[0]) / L, (a[3] - a[1]) / L];
+        const off = (x: number, y: number) => Math.abs((x - a[0]) * u[1] - (y - a[1]) * u[0]);
+        if (off(b[0], b[1]) > 1e-3 || off(b[2], b[3]) > 1e-3) continue;
+        const t = (x: number, y: number) => (x - a[0]) * u[0] + (y - a[1]) * u[1];
+        const [p, q] = [t(b[0], b[1]), t(b[2], b[3])].sort((x, y) => x - y);
+        o += Math.max(0, Math.min(L, q) - Math.max(0, p));
+      }
+    return o;
+  };
+  for (const method of ["exact", "mesh"] as const) {
+    const pocket = await projectViews([...base, ...cutOf("P", [[10, 10], [30, 10], [30, 20], [10, 20]], 20, -6)], [VIEW_SPECS[0], VIEW_SPECS[2]], undefined, method);
+    const hole = await projectViews([...base, ...blindHole], [VIEW_SPECS[0], VIEW_SPECS[2]], undefined, method);
+    const o = [...pocket, ...hole].map((v) => overlap(v.bodies[0].hidden));
+    check(`${method}: a pocket and a blind hole from the front and the side, no hidden line drawn over another`, o.every((x) => x < 1e-3), o.map((x) => x.toFixed(2)).join(" "));
+  }
+}
+
 const doc = emptyDoc();
 doc.name = "Test plate";
 const opts = drawingOptions(doc);
