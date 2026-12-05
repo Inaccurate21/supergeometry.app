@@ -50,6 +50,9 @@ await expect("everything at once", { od: "300 mm", bore: "110 mm", thick: "24 mm
 // A value given as a formula of the others, and in another unit.
 await expect("the thickness a quarter of the bore; the bolts half an inch", { thick: "bore / 4 - 2 mm", boltD: "0.5 in" }, { thick: 110 / 4 - 2, boltD: 12.7 });
 await expect("the count worked out: as many as fit 45 apart round the bolt circle", { n: "floor(pi * pcd / 45 mm)" }, { n: Math.floor((Math.PI * ((300 + 110 + 28) / 2)) / 45) });
+// A count that works out to no whole number: the nearest one, as when typed (6.4 made seven holes spaced for 6.4).
+await expect("a count of 16.4 is 16 holes", { n: "16.4" }, { n: 16 });
+await expect("a count of 15.6 is 16 holes", { n: "15.6" }, { n: 16 });
 // Awkward values, then back: nothing is left broken.
 put("n", "0");
 let r = await built();
