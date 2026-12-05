@@ -6532,6 +6532,7 @@ function holePattern(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void
     const ax = resolveAxis(op.axis, ctx);
     const full = Math.abs(Math.abs(op.angle) - 360) < 1e-6;
     const turn = op.angle / (full ? op.count : Math.max(1, op.count - 1));
+    turnsApart(turn, op.count, "holes");
     step = (k) => affineFrom((p) => rotateAbout(p, ax.origin, ax.dir, turn * k));
   }
   let out = body;
@@ -6588,6 +6589,7 @@ function featureRepeat(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): vo
     const ax = resolveAxis(op.axis, ctx);
     const full = Math.abs(Math.abs(op.angle) - 360) < 1e-6;
     const turn = op.angle / (full ? op.count : Math.max(1, op.count - 1));
+    turnsApart(turn, op.count, "copies");
     for (let k = 1; k < op.count; k++) maps.push(affineFrom((p) => rotateAbout(p, ax.origin, ax.dir, turn * k)));
   }
   const places = maps.map((m) => (s: Shape3D) => shapeThrough(s, m));
@@ -6729,6 +6731,7 @@ function transform(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void {
         const ax = resolveAxis(op.axis, ctx);
         const full = Math.abs(Math.abs(op.angle) - 360) < 1e-6;
         const step = op.angle / (full ? op.count : Math.max(1, op.count - 1));
+        turnsApart(step, op.count, "copies");
         for (let k = 1; k < op.count; k++) results.push(body.clone().rotate(step * k, ax.origin, ax.dir));
         break;
       }
@@ -8137,6 +8140,17 @@ const MAX_COPIES = 1000;
 function patternCount(n: number): void {
   if (!(n >= 1) || !Number.isFinite(n)) throw new Error("The count must be 2 or more");
   if (n > MAX_COPIES) throw new Error(`${Math.round(n)} copies is too many - up to ${MAX_COPIES} at once`);
+}
+
+/**
+ * A circular pattern turned `turn` degrees a step: refused where a copy comes round onto the first or onto another.
+ * (Over more than a full turn, 3 copies over 720 degrees were three bodies in one place, with no word.)
+ */
+function turnsApart(turn: number, count: number, what: "copies" | "holes"): void {
+  for (let k = 1; k < count; k++) {
+    const off = (((turn * k) % 360) + 360) % 360;
+    if (Math.min(off, 360 - off) < 1e-6) throw new Error(`The ${what} would sit on each other: that angle comes round past a full turn - keep it to 360 or less`);
+  }
 }
 
 /**

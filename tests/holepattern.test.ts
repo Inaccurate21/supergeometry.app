@@ -47,6 +47,20 @@ const pattern = (hole: unknown, op: unknown, extra: Record<string, unknown> = {}
   const res = await regenerate(structuredClone([...through, ring]));
   check("  and a note says how many were off the body", (res.notes ?? []).some((n) => /2 of the 3 new holes are off the body/.test(n.message)), JSON.stringify(res.notes));
 }
+// Round an axis past a full turn, where a copy comes back onto another: refused, saying so. (Three over 720 degrees
+// were three in one place, with no word.) Past a full turn with none on another (four over 400): made as before.
+{
+  const w = await wall(through);
+  const axis = { origin: [50, 20, 0], dir: [0, 0, 1] };
+  for (const [angle, count] of [[720, 3], [540, 4], [-720, 3]]) {
+    const r = await after([...through, pattern(w, { kind: "circular", axis, count, angle })]);
+    check(`holes round an axis, ${count} over ${angle}: refused, they would sit on each other`, r.errors.some((e) => /sit on each other/.test(e)), r.errors);
+    const b = await after([...through, { ...pattern(null, { kind: "circular", axis, count, angle }), hole: undefined } as Feature]);
+    check(`the plate round an axis, ${count} over ${angle}: refused, the copies would sit on each other`, b.errors.some((e) => /sit on each other/.test(e)) && bodies().size === 1, { errors: b.errors, bodies: bodies().size });
+  }
+  const b = await after([...through, { ...pattern(null, { kind: "circular", axis, count: 4, angle: 400 }), hole: undefined } as Feature]);
+  check("the plate round an axis, 4 over 400: made, four plates", !b.errors.length && bodies().size === 4, { errors: b.errors, bodies: bodies().size });
+}
 {
   const w = await wall(through);
   const off = await after([...through, pattern(w, { kind: "linear", dir: [0, 0, 1], spacing: 50, count: 3 })]);
