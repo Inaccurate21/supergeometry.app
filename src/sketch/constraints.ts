@@ -1300,7 +1300,17 @@ export function solveFine(entities: SketchEntity[], constraints: SketchConstrain
   const scale = Math.max(1e-9, ...entities.map(extent), ...r.entities.map(extent));
   // One that was already tiny may stay so, but not shrink further towards nothing.
   const ok = r.ok && r.entities.every((e, i) => curveSize(e) > scale * 1e-6 || curveSize(e) >= curveSize(entities[i]) * 0.99);
-  return { ...r, ok };
+  // Nor two rounds given Tangent made one: the same centre and the same size "touch" all the way round. (A hole
+  // held concentric in a disc, given Tangent to its rim, grew to the rim's size and lay on it.) Ones that were so
+  // already may stay so.
+  const same = (es: SketchEntity[], c: SketchConstraint) => {
+    const [p, q] = (c.curves ?? []).map((id) => es.find((e) => e.id === id));
+    const a = p && roundOf(p);
+    const b = q && roundOf(q);
+    return !!a && !!b && Math.hypot(a.c[0] - b.c[0], a.c[1] - b.c[1]) <= scale * 1e-6 && Math.abs(a.r - b.r) <= scale * 1e-6;
+  };
+  const one = constraints.some((c) => c.type === "tangent" && same(r.entities, c) && !same(entities, c));
+  return { ...r, ok: ok && !one };
 }
 
 /** A dimension's new value, strictly: refused (null) if the sketch can't take it. */

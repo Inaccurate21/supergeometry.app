@@ -183,4 +183,17 @@ for (const [name, fn] of checks) {
   console.log(`ok   a huge typed angle solves at once (${ms.toFixed(0)} ms)`);
 }
 
+{
+  // Tangent on a hole held concentric in a disc: the two do not become one circle (the hole grown to the rim's size
+  // and lying on it). The concentric gives way and the hole, its size kept, touches the rim from inside.
+  const { addForUser } = await import("../src/sketch/constraints");
+  const disc: SketchEntity[] = [{ id: "a", kind: "circle", center: [0, 0], radius: 10 }, { id: "b", kind: "circle", center: [0, 0], radius: 4 }];
+  const held: SketchConstraint[] = [{ id: "k", type: "concentric", curves: ["a", "b"] }, { id: "ra", type: "dim", curves: ["a"], prop: "radius", value: 10 }, { id: "rb", type: "dim", curves: ["b"], prop: "radius", value: 4 }];
+  const r = addForUser(disc, held, [{ id: "t", type: "tangent", curves: ["a", "b"], inner: true }], "a");
+  const [a, b] = r.result.entities as any[];
+  if (!r.ok || r.removed.map((c) => c.id).join() !== "k") throw new Error(`expected the concentric to give way, removed ${r.removed.map((c) => c.id)}`);
+  if (Math.abs(b.radius - 4) > 1e-6 || Math.abs(a.radius - 10) > 1e-6 || Math.abs(Math.hypot(b.center[0] - a.center[0], b.center[1] - a.center[1]) - 6) > 1e-6) throw new Error(`hole came to ${JSON.stringify(b)}`);
+  console.log("ok   tangent on a concentric hole: touches the rim, not laid on it");
+}
+
 process.exit(failed ? 1 : 0);
