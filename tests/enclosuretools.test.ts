@@ -51,6 +51,11 @@ const boss = (more: Record<string, unknown> = {}): Feature =>
   check("off the body: refused, in words", !!a.err && /off the body/.test(a.err), a.err);
   const b = await after([...tray, boss({ hole: 7 })], "B");
   check("a hole wider than the post: refused, in words", !!b.err && /narrower/.test(b.err), b.err);
+  // A post made 5 tall, its hole left 8 deep: 3 into a floor 2 thick (it drilled out through the bottom).
+  const c = await after([...tray, boss({ height: 5 })], "B");
+  check("a hole deeper than the post and the floor: refused, in words", !!c.err && /out through the face under the post/.test(c.err), c.err ?? volume(c.body) - V);
+  const d = await after([...tray, boss({ height: 5, holeDepth: 6 })], "B");
+  check("...one 1 into the floor: made", !d.err && near(volume(d.body), V + PI * 9 * 5 - PI * 1.25 * 1.25 * 6, 1e-5), `${volume(d.body) - V} ${d.errors}`);
 }
 {
   // The floor made thicker afterwards is not the test: the tray made bigger before it is. A boss in the middle stays in the middle.

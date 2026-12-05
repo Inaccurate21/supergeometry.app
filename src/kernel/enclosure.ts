@@ -97,6 +97,15 @@ export function bossOn(body: Shape3D, f: BossFeature, at: Vec3, out: Vec3): Shap
   let made = body.fuse(post) as Shape3D;
   if (r > 0) {
     const over = Math.max(1e-3, r * 0.02);
+    // A hole deeper than the post goes on into the face under it: it must end in material there. (A post made
+    // shorter, its hole's depth left as it was, drilled out through the bottom of the box, with no word.)
+    if (f.holeDepth > h) {
+      const u = norm(xDirFor(out));
+      const w = cross(out, u);
+      const end = add(at, scale(out, h - f.holeDepth - over));
+      const ring = [end, ...[u, w, scale(u, -1), scale(w, -1)].map((d) => add(end, scale(d, r)))];
+      if (inside(body, ring).some((x) => !x)) throw new Error(`The hole goes out through the face under the post: make it less deep (the post is ${+h.toFixed(2)} tall).`);
+    }
     made = made.cut(makeCylinder(r, f.holeDepth + over, add(at, scale(out, h - f.holeDepth)), out) as Shape3D) as Shape3D;
   }
   return made;
