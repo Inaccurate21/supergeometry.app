@@ -179,19 +179,24 @@ export function massOf(m: MaterialDef, volumeMM3: number): number {
 
 /** A mass for people: g under a kilo, kg up to a tonne, t above. */
 export function fmtMass(kg: number): string {
-  if (kg < 1) return `${trim(kg * 1000, 1)} g`;
+  if (kg < 1) return `${kg < 0.001 ? figures(kg * 1000) : trim(kg * 1000, 1)} g`;
   if (kg < 1000) return `${trim(kg, 3)} kg`;
   return `${trim(kg / 1000, 3)} t`;
 }
 
 export function fmtVolume(mm3: number): string {
   const k = UNIT_MM[units()];
-  return `${trim(mm3 / (k * k * k), 3)} ${UNIT_LABEL[units()]}³`;
+  return `${figures(mm3 / (k * k * k))} ${UNIT_LABEL[units()]}³`;
 }
 
 export function fmtArea(mm2: number): string {
   const k = UNIT_MM[units()];
-  return `${trim(mm2 / (k * k), 3)} ${UNIT_LABEL[units()]}²`;
+  return `${figures(mm2 / (k * k))} ${UNIT_LABEL[units()]}²`;
+}
+
+/** Three decimals, or three figures below 1: a 2 mm cube in inches is 0.000488 in³ (it said 0 in³). */
+function figures(v: number): string {
+  return Math.abs(v) >= 1 || v === 0 ? trim(v, 3) : String(Number(v.toPrecision(3)));
 }
 
 /** Give bodies a material (its colour, and see-through for glass, come with it); null takes it away. */

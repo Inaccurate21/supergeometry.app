@@ -214,4 +214,16 @@ const near = (a: number, b: number, tol = 1e-3) => Math.abs(a - b) < tol;
   }
   check("a face with no triangles and another: their centres' distance, no nearest one", !thrown && !rows.some((r) => /^Minimum/.test(r.name)) && rows.some((r) => /^Distance \(centers\)/.test(r.name)), { thrown, rows: rows.map((r) => r.name) });
 }
+
+// A small body in inches: its volume is not 0 (a 2 mm cube is 0.000488 cubic inches; it said 0 in³).
+{
+  const { setUnits } = await import("../src/units");
+  const { by, view } = await viewOf(block("T", 2, 2, 2));
+  setUnits("in");
+  const rows = measureRows(view, [{ kind: "body", body: [...by.keys()][0] }] as any, false);
+  setUnits("mm");
+  const v = rows.find((r) => r.name === "Volume")?.value;
+  const a = rows.find((r) => r.name === "Surface area")?.value;
+  check("a 2 mm cube in inches: 0.000488 in³, 0.0372 in²", v === "0.000488 in³" && a === "0.0372 in²", { v, a });
+}
 done();

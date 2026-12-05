@@ -1209,12 +1209,17 @@ function volume(p: Float32Array, indices: Uint32Array): number {
 
 function fmtArea(mm2: number): string {
   const k = UNIT_MM[units()];
-  return `${trim(mm2 / (k * k), 3)} ${UNIT_LABEL[units()]}²`;
+  return `${figures(mm2 / (k * k))} ${UNIT_LABEL[units()]}²`;
 }
 
 function fmtVolume(mm3: number): string {
   const k = UNIT_MM[units()];
-  return `${trim(mm3 / (k * k * k), 3)} ${UNIT_LABEL[units()]}³`;
+  return `${figures(mm3 / (k * k * k))} ${UNIT_LABEL[units()]}³`;
+}
+
+/** Three decimals, or three figures below 1: a 2 mm cube in inches is 0.000488 in³ (it said 0 in³). */
+function figures(v: number): string {
+  return Math.abs(v) >= 1 || v === 0 ? trim(v, 3) : String(Number(v.toPrecision(3)));
 }
 
 function niceType(t: string): string {
