@@ -146,8 +146,8 @@ export class FreeformTool implements Tool {
   /** The last tap that picked a face (tap there again: the face behind it). */
   private lastFaceTap: { x: number; y: number; t: number; f: number } | null = null;
   /** Cage changes made in this edit, for Undo/Redo. */
-  private past: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog }[] = [];
-  private future: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog }[] = [];
+  private past: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog; placing?: boolean }[] = [];
+  private future: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog; placing?: boolean }[] = [];
   /** What this edit has done so far, for History (as a sketch's steps): Move face, Turn 2 faces, Add detail… */
   private log: FreeformLog = [];
 
@@ -826,8 +826,7 @@ export class FreeformTool implements Tool {
       });
       return;
     }
-    this.placing = true;
-    this.startLive({ kind: "shape", prim, size: prim === "torus" ? [s, s, s * 0.3] : [s, s, s], rows: 2, base: structuredClone(this.cage) });
+    this.startLive({ kind: "shape", prim, size: prim === "torus" ? [s, s, s * 0.3] : [s, s, s], rows: 2, base: structuredClone(this.cage) }, true);
     this.note(`Add ${prim}`, false);
     this.app.ui.toast("Added beside the shape: set its size, drag the arrows to put it in place, then tap it to shape it");
   }
@@ -1402,11 +1401,14 @@ export class FreeformTool implements Tool {
 
   // ---------------------------------------------------------- live steps
 
-  private startLive(l: Live): void {
+  private startLive(l: Live, placing = false): void {
     this.remember();
+    // (A piece added, to be put in place first: from here on, so Undo goes back to before that.)
+    if (placing) this.placing = true;
     this.live = l;
     if (!this.applyLive()) {
       this.live = null;
+      if (placing) this.placing = false;
       this.past.pop();
       this.app.refreshUndo();
       return;
@@ -2009,14 +2011,15 @@ export class FreeformTool implements Tool {
     const y = cross(n, x);
     // Added to a freeform being edited: a piece more of its cage, all of it picked to be moved into place.
     if (this.addBase) {
-      const base = this.addBase;
+      // (Onto the shape as it is now, not as it was when Add was tapped: an Undo or Redo while the plane was being
+      // chosen was thrown away, the undone change back in the shape under the new surface.)
+      const base = structuredClone(this.cage);
       const s = this.addSize();
       this.addBase = null;
       this.choosingPlane = false;
       this.app.setHover(null);
       this.app.view.setOriginPlanesVisible(false);
-      this.placing = true;
-      this.startLive({ kind: "sheet", size: [s, s], rows: 4, at: at.at, x, y, n, base });
+      this.startLive({ kind: "sheet", size: [s, s], rows: 4, at: at.at, x, y, n, base }, true);
       this.note("Add surface", false);
       return;
     }
@@ -2877,7 +2880,7 @@ export class FreeformTool implements Tool {
   private remember(): void {
     this.live = null;
     this.symCache = null;
-    this.past.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log) });
+    this.past.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log), placing: this.placing });
     if (this.past.length > 100) this.past.shift();
     this.future = [];
     this.app.refreshUndo();
@@ -2892,7 +2895,7 @@ export class FreeformTool implements Tool {
     const prev = !this.dragging && this.past.pop();
     if (!prev) return false;
     this.live = null;
-    this.future.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log) });
+    this.future.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log), placing: this.placing });
     this.restore(prev);
     return true;
   }
@@ -2900,13 +2903,16 @@ export class FreeformTool implements Tool {
     const next = !this.dragging && this.future.pop();
     if (!next) return false;
     this.live = null;
-    this.past.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log) });
+    this.past.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log), placing: this.placing });
     this.restore(next);
     return true;
   }
-  private restore(st: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog }): void {
+  private restore(st: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog; placing?: boolean }): void {
     this.cage = st.cage;
     this.picks = st.picks;
+    // (Whether a piece was still being put in place then. Undo straight after Add left that on with nothing to
+    // place: the wrong hint, no Add or face and edge tools, drags not listed in History.)
+    if (st.placing !== undefined) this.placing = st.placing;
     if (st.follows) this.follows = st.follows;
     if (st.log) this.log = st.log;
     this.rebuild();
