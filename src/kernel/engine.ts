@@ -1633,6 +1633,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           // (The way the step goes: Cut always in, Add always out - the plain push below goes by the distance's sign.)
           if (pushStraight(face.clone(), d, false)) return;
         }
+        // The plain extrusion below goes the same way (it went by the distance's sign: a top face cut 10 deep into a
+        // block 10 tall went up out of it, cut nothing and said it missed, where -10 took the block away).
+        distance = d;
       }
       // Symmetric: from `distance` behind the shape to `distance` in front.
       const parts = startFaces().map(({ face, normal }) => {
