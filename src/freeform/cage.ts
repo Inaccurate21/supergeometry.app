@@ -1044,7 +1044,7 @@ export function bridgeFaces(cage: Cage, fa: number, fb: number): Cage | null {
   const loopB = [...B];
   const without = { verts: cage.verts, faces: cage.faces.filter((_, i) => i !== fa && i !== fb) };
   const out = bridgeLoops(without, loopA, loopB);
-  // Same points, same numbers (nothing compacted: every rim point is still used by its neighbours).
+  // Same points, same numbers, unless walls went with the faces beside them and left points on no face: those go.
   const one = out && mergeBridges(out, cage.verts.length);
   return one && windingAgrees(one) ? one : null;
 }
@@ -1082,7 +1082,10 @@ function mergeBridges(cage: Cage, from: number): Cage {
   const kept = faces.filter((f) => count.get(key(f)) === 1);
   if (!kept.length) return cage;
   const next: Cage = { verts: cage.verts, faces: kept, creases: cage.creases };
-  return welded ? compact(next) : next;
+  // (Points no face uses any more go too: a tunnel through the corner of a plate one face thick takes the plate's
+  // two outer faces there with its own walls, and the corner's points were left loose in the cage, to be picked
+  // and dragged.)
+  return compact(next);
 }
 
 /** Turn v the least way that takes direction u onto direction w (both unit). */

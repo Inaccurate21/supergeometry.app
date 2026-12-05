@@ -1,7 +1,7 @@
 // Run: npx tsx tests/freeformparts.test.ts - a freeform of several pieces (shapes added in one edit), and a surface
 // extended from border edges.
 import type { Feature, Vec3 } from "../src/doc/types";
-import { addCage, archBridge, borderChains, boundaryEdges, boxCage, bridgeChains, bridgeFaces, cageEdgeKey, cageParts, deleteFaces, extendBorder, isClosed, planeCage, roundWallCage, selfCrossings, shapeCage, windingAgrees, type Cage } from "../src/freeform/cage";
+import { addCage, archBridge, borderChains, boundaryEdges, boxCage, bridgeChains, bridgeFaces, cageEdgeKey, cageParts, deleteFaces, extendBorder, isClosed, planeCage, roundWallCage, selfCrossings, shapeCage, vertPieces, windingAgrees, type Cage } from "../src/freeform/cage";
 import { subShapes } from "../src/kernel/health";
 import { after, check, done, near, volume } from "./kit";
 
@@ -241,5 +241,28 @@ const vBall = volume((await after(ff("B", ball), "B")).body);
   const cut = deleteFaces(ring, pair!);
   const necks = extendBorder(cut, [], boundaryEdges(cut))!;
   check("... the same on a ring: a sound cage", sound(necks.cage) && necks.cage.faces.length === cut.faces.length + 8, necks.cage.faces.length - cut.faces.length);
+}
+{
+  // A tunnel through the corner of a plate one face thick: two of its walls are the plate's own outer faces there,
+  // and go with them. The corner's points, on no face any more, go too.
+  const plate = (nx: number, ny: number): Cage => {
+    const verts: Vec3[] = [];
+    const ids = new Map<string, number>();
+    const v = (x: number, y: number, z: number) => ids.get(`${x},${y},${z}`) ?? (ids.set(`${x},${y},${z}`, verts.push([x * 10, y * 10, z * 20]) - 1), verts.length - 1);
+    const faces: Cage["faces"] = [];
+    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) faces.push([v(i, j, 1), v(i + 1, j, 1), v(i + 1, j + 1, 1), v(i, j + 1, 1)], [v(i, j, 0), v(i, j + 1, 0), v(i + 1, j + 1, 0), v(i + 1, j, 0)]);
+    for (let i = 0; i < nx; i++) faces.push([v(i, 0, 0), v(i + 1, 0, 0), v(i + 1, 0, 1), v(i, 0, 1)], [v(i + 1, ny, 0), v(i, ny, 0), v(i, ny, 1), v(i + 1, ny, 1)]);
+    for (let j = 0; j < ny; j++) faces.push([v(0, j + 1, 0), v(0, j, 0), v(0, j, 1), v(0, j + 1, 1)], [v(nx, j, 0), v(nx, j + 1, 0), v(nx, j + 1, 1), v(nx, j, 1)]);
+    return { verts, faces };
+  };
+  for (const [nx, ny, left] of [[3, 3, 30], [2, 1, 8]] as const) {
+    const flat = plate(nx, ny);
+    for (const [how, r] of [["straight", bridgeFaces(flat, 0, 1)], ["as the tool makes it", archBridge(flat, 0, 1, { arch: 0, segments: 1 })]] as const) {
+      check(`a tunnel through the corner cell of a plate ${nx} x ${ny}, one face thick (${how}): no point left on no face, one piece`, !!r && sound(r) && isClosed(r) && r.verts.length === left && new Set(vertPieces(r)).size === 1, r ? { points: r.verts.length, used: new Set(r.faces.flat()).size } : "refused");
+    }
+  }
+  const cut = bridgeFaces(plate(3, 3), 0, 1)!;
+  const built = await after(ff("PC", cut), "PC");
+  check("... and it builds: one solid", !built.err && !!built.body && subShapes(built.body, "SOLID").length === 1, built.err);
 }
 done();
