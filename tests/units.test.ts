@@ -29,6 +29,11 @@ check("sqrt 3", "length", null); // needs its brackets
 check("sqrt(3", "length", null);
 check("nope(3)", "length", null);
 check("5,5", "length", 5.5); // a decimal comma
+check("0,125", "length", 0.125); // no thousands start with a 0: a decimal comma (it was refused)
+check("-0,375", "length", -0.375);
+check("1,5+0,125", "length", 1.625);
+check("1,250", "length", null); // one and a quarter, or twelve hundred and fifty?
+check("10,125", "length", null);
 check("1,000", "length", null); // one, or a thousand? not guessed
 check("+5", "length", 5);
 check("5.", "length", 5); // a dot typed, nothing after it yet

@@ -100,12 +100,13 @@ export function valueAt(text: string, scale: number, vars: Variable[]): number |
 
 /**
  * "5,5" is 5.5 (a decimal comma: much of Europe writes it so, and a phone's
- * keyboard offers it). "1,000" stays unread: one, or a thousand?
+ * keyboard offers it). "1,000" stays unread: one, or a thousand? ("0,125" is read: no thousands start with a 0.
+ * It was refused with the others.)
  */
 function decimalComma(text: string): string {
   // (In min(...) and max(...) a comma parts the values.)
   if (/\b(min|max)\s*\(/i.test(text)) return text;
-  return /,\d{3}(?!\d)/.test(text) ? text : text.replace(/(\d),(\d)/g, "$1.$2");
+  return /(?<!\d)(?!0,)\d+,\d{3}(?!\d)/.test(text) ? text : text.replace(/(\d),(\d)/g, "$1.$2");
 }
 
 const DEG = Math.PI / 180;
