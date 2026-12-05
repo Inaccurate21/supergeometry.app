@@ -3,7 +3,7 @@
 // from the body (a hole a little bigger than its peg), from the bodies it's
 // subtracted with (the peg gives way), or from all of them (half each). Each
 // held to its exact volume, to the gap between what's left, and to being sound.
-import { after, bodies, block, check, circle, cylinder, done, extrude, health, near, plane, poly, sketch, XY } from "./kit";
+import { after, bodies, block, check, circle, cylinder, done, extrude, health, near, plane, poly, sketch, volume, XY } from "./kit";
 import { getOC, type Shape3D } from "replicad";
 import { measureVolume } from "../src/kernel/ocFree";
 import type { BooleanFeature, Feature } from "../src/doc/types";
@@ -120,6 +120,15 @@ if (await run("from both", { clearance: 0.2, cutFrom: "all" })) {
 {
   const { errors } = await after([...plate, ...peg, cut({ clearance: 0.2, cutFrom: "tools" }), { ...cut({ clearance: 0, cutFrom: "tools" }), id: "cut2" } as Feature]);
   check("twice in a row: no errors", errors.length === 0, errors);
+}
+
+// A body subtracted that only touches the plate: nothing cut, and said (it was used up without a word).
+{
+  const beside = block("peg", 5, 5, 5, [-5, 0, 0]);
+  const away = await after([...block("plate", 10, 10, 2), ...beside, cut({})], "plate");
+  check("a subtract that cuts nothing says so", !away.err && near(volume(away.body), 200, 1e-6) && (away.r.notes ?? []).some((n) => /Nothing was cut/.test(n.message)), away.r.notes);
+  const into = await after([...block("plate", 10, 10, 2), ...block("peg", 2, 2, 5, [4, 4, -1]), cut({})], "plate");
+  check("one that cuts says nothing", !into.err && near(volume(into.body), 192, 1e-6) && !(into.r.notes ?? []).length, into.r.notes);
 }
 
 done();

@@ -2657,6 +2657,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         };
         if (from === "body") {
           const out = cutAway(target, tools.flatMap((t) => grow(t, gap)));
+          // Nothing cut (the bodies only touch it, or are apart from it): said - they were taken away and the body
+          // stayed as it was, without a word.
+          if (Math.abs(volumeOf(out) - volumeOf(target)) <= Math.abs(volumeOf(target)) * 1e-9) editNotes.push(SUBTRACT_MISSED);
           if (!f.keepTools) for (const t of toolIds) bodies.delete(t);
           // Kept as it was: the result is a body of its own.
           bodies.set(f.keepTarget ? f.id : f.target, out);
@@ -6068,6 +6071,7 @@ function axisOf(a: AxisRef, ctx: Ctx): { origin: Vec3; dir: Vec3 } {
 /** Put a new solid into the model: new body, or join/cut a target. */
 /** A join that only touches along an edge. */
 const TURNS_OVERLAP = "Its turns run into each other: the Travel per turn is less than the shape is tall along the axis - make the Travel longer or the shape smaller.";
+const SUBTRACT_MISSED = "Nothing was cut: the bodies subtracted only touch this one, or are apart from it - move them so they overlap it.";
 const PINCHED = "This only touches the body along an edge, so the two hang together by nothing - let them overlap a little (start it inside the body).";
 /** A cut whose side just touches the body's side: the body is left joined along a line, by nothing. */
 const PINCHED_CUT = "This cut only just reaches the body's side: the body is left joined along a line there, held by nothing - make the cut go past that side, or stop short of it.";
