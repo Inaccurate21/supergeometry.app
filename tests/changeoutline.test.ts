@@ -5,7 +5,7 @@ import { regenerate } from "../src/kernel/engine";
 import type { Feature, FaceRef } from "../src/doc/types";
 import type { BodyMesh } from "../src/kernel/protocol";
 import { bodyChange, coversAll, meshVolume } from "../src/tools/changeOutline";
-import { block, check, circle, done, extrude, near, sketch, XY } from "./kit";
+import { block, check, circle, done, extrude, near, rect, sketch, XY } from "./kit";
 
 const mesh = async (fs: Feature[]): Promise<BodyMesh> => ((await regenerate(fs)) as any).bodies[0];
 const total = (segs: number[]) => {
@@ -94,6 +94,43 @@ check("a block's volume from its triangles", near(meshVolume(b0), 12000, 1e-3), 
   check("a new body: its outline is all of its lines, left undrawn", coversAll(fresh, b0));
   const h = sketch("h2", XY(10), [circle("c2", 20, 15, 5)]);
   const holed = await mesh([...base, h, extrude("H2", h, -10, "cut", { target: "E" })]);
-  check("a hole through it: its outline is drawn", !coversAll(bodyChange(b0, holed)!, holed));
+  check("a hole through it: its outline is drawn", !coversAll(bodyChange(b0, holed)!, holed, b0));
+}
+// One face pulled or one cut made, on a body of few lines: the rest of it stands as it was, and the outline is drawn
+// however far it goes. (It went out in the middle of the drag: a cube's top at twice its height, a block cut down by
+// a third.)
+{
+  const shown = (was: BodyMesh, now: BodyMesh) => {
+    const c = bodyChange(was, now);
+    return !!c && !coversAll(c, now, was);
+  };
+  const cube = block("E", 10, 10, 10);
+  const c0 = await mesh(cube);
+  const top = sketch("t", XY(10), [rect("r", 0, 0, 10, 10)]);
+  for (const h of [5, 19, 20, 30, 100, 400]) check(`a cube's top pulled up ${h}: its outline is drawn`, shown(c0, await mesh([...cube, top, extrude("J", top, h, "join", { target: "E" })])));
+  const tall = block("E", 10, 10, 30);
+  const t0 = await mesh(tall);
+  const tt = sketch("t", XY(30), [rect("r", 0, 0, 10, 10)]);
+  for (const h of [5, 10, 12, 15, 20, 28]) check(`a block 30 tall cut down ${h}: its outline is drawn`, shown(t0, await mesh([...tall, tt, extrude("J", tt, -h, "cut", { target: "E" })])));
+  const hs = sketch("t", XY(10), [rect("r", 20, 0, 40, 30)]);
+  check("half of the plate cut away: its outline is drawn", shown(b0, await mesh([...base, hs, extrude("J", hs, -10, "cut", { target: "E" })])));
+  const ps = sketch("t", XY(10), [rect("r", 5, 5, 35, 25)]);
+  check("a pocket in the plate: its outline is drawn", shown(b0, await mesh([...base, ps, extrude("J", ps, -8, "cut", { target: "E" })])));
+  check("a boss on the plate: its outline is drawn", shown(b0, await mesh([...base, ps, extrude("J", ps, 20, "join", { target: "E" })])));
+  // The whole body changed: no line of it is where one was. Left undrawn.
+  const bigger = await mesh(block("E", 48, 36, 12, [-4, -3, -1]));
+  check("the plate made a fifth bigger about its middle: left undrawn", !shown(b0, bigger) && !!bodyChange(b0, bigger));
+  const rs = sketch("rs", XY(0), [circle("rc", 0, 0, 5)]);
+  const rod = [rs, extrude("R", rs, 20)];
+  const plain = await mesh(rod);
+  const wall = plain.faces.find((f) => f.type === "CYLINDRE")!;
+  const threaded = await mesh([...rod, { id: "T", name: "Thread", type: "thread", face: { body: "R", center: wall.center, normal: wall.normal, area: wall.area }, pitch: 1.5 } as Feature]);
+  check("a rod threaded along all of it: left undrawn", !shown(plain, threaded) && !!bodyChange(plain, threaded));
+  // The answer costs next to nothing beside the outline itself (it is asked each time a preview comes).
+  const tc = bodyChange(plain, threaded)!;
+  const at = performance.now();
+  for (let i = 0; i < 20; i++) coversAll(tc, threaded, plain);
+  const ms = (performance.now() - at) / 20;
+  check("... told in a few milliseconds at most on the thread's thousands of lines", ms < 5, `${ms.toFixed(2)} ms`);
 }
 done();

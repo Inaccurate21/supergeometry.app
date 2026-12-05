@@ -140,7 +140,7 @@ export abstract class FeatureOp<F extends Feature> implements Tool {
       const was = this.before.get(m.id);
       if (was && was.key === m.key) continue;
       const c = bodyChange(was, m);
-      if (!c || (!apart && coversAll(c, m))) continue;
+      if (!c || (!apart && coversAll(c, m, was))) continue;
       added.push(...c.added, ...(apart ? [] : c.old.added));
       removed.push(...c.removed, ...(apart ? [] : c.old.removed));
       if (apart) before.push(...c.old.added, ...c.old.removed);

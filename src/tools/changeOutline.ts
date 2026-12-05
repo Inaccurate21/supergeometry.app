@@ -357,16 +357,21 @@ export function bodyChange(was: BodyMesh | undefined, now: BodyMesh): { added: n
 }
 
 /**
- * An outline that runs along about all of the body's own lines (a body that is new, moved, copied, or joined to one
- * as big): it marks no place on it, and only hides the shape under its dashes - a tool leaves it undrawn.
+ * A step that changes about the whole body (a body that is new, copied, threaded, made another size): its outline
+ * marks no place on it, and only hides the shape under its dashes - a tool leaves it undrawn. About all of the new
+ * body's lines are new with the step, and about all of the old body's lines are gone with it: both. (The old body's
+ * lines were added to the new one's and held against the new body's alone: a cube's top pulled up past twice its
+ * height, a block cut down by a third or a plate cut in half lost their outline in the middle of the drag, though
+ * the rest of the body stood as it was.)
  */
-export function coversAll(c: { added: number[]; removed: number[]; old: { added: number[]; removed: number[] } }, now: BodyMesh): boolean {
+export function coversAll(c: { added: number[]; removed: number[]; old: { added: number[]; removed: number[] } }, now: BodyMesh, was?: BodyMesh): boolean {
   const long = (s: ArrayLike<number>) => {
     let L = 0;
     for (let k = 0; k + 5 < s.length; k += 6) L += Math.hypot(s[k + 3] - s[k], s[k + 4] - s[k + 1], s[k + 5] - s[k + 2]);
     return L;
   };
-  return long(c.added) + long(c.removed) + long(c.old.added) + long(c.old.removed) >= 0.8 * long(now.edgePositions);
+  if (long(c.added) + long(c.removed) < 0.8 * long(now.edgePositions)) return false;
+  return !was || long(c.old.added) + long(c.old.removed) >= 0.8 * long(was.edgePositions);
 }
 
 /** The colour a tool draws the shape as it was in, where it tells it apart from what is added and taken away. */
