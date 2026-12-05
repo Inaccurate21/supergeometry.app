@@ -128,6 +128,16 @@ for (const u of ["mm", "cm", "m", "in", "ft"] as const) {
   check("-30/2", "angle", -15);
   check("-30/2", "number", -15);
   check("-1/2in", "number", -1 / 2 / 25.4); // a plain number: a length in it is in mm, as before
+  // Plain numbers times or over each other before the fraction: the unit is the whole run's (2*3/8in was 6 mm over
+  // 8 inches in a millimetre project, 0.03 mm).
+  check("2*3/8in", "length", 19.05);
+  check("2 * 3/8 in", "length", 19.05);
+  check("-2*3/8in", "length", -19.05);
+  check("3/4/2in", "length", 9.525);
+  check("4/2*3/8in", "length", 19.05);
+  check("2*3in/8", "length", 19.05);
+  check("2*3/8", "length", 0.75 * k);
+  check("x*2/8in", "length", (-19.05 * k) / 203.2); // a length on the left, not a fraction: as before
 }
 setUnits("mm");
 

@@ -172,8 +172,14 @@ class Parser {
       this.ws();
       const c = this.s[this.i];
       // Multiplying/dividing two lengths would square units; treat the right side as a plain number.
-      if (c === "*") (this.i++, (v *= this.power() / (this.lengths ? this.defaultScale : 1)));
-      else if (c === "/") {
+      // (Times or over a plain number, still plain on the left: 2*3/8in is twice three eighths of an inch, where
+      // the unit was the 8's alone, 6 mm over 8 inches.)
+      if (c === "*") {
+        this.i++;
+        const at = this.i;
+        v *= this.power() / (this.lengths ? this.defaultScale : 1);
+        if (plain && /^\s*(\d+\.?\d*|\.\d+)\s*$/.test(this.s.slice(at, this.i))) continue;
+      } else if (c === "/") {
         this.i++;
         const at = this.i;
         const r = this.power();
@@ -182,6 +188,7 @@ class Parser {
         const frac = this.lengths && plain ? /^\s*(\d+\.?\d*|\.\d+)\s*(mm|cm|m|in|ft|"|')\s*$/i.exec(this.s.slice(at, this.i)) : null;
         const q = frac ? parseFloat(frac[1]) : 0;
         v = q ? (v / this.defaultScale / q) * (r / q) : v / (r / (this.lengths ? this.defaultScale : 1));
+        if (!q && plain && /^\s*(\d+\.?\d*|\.\d+)\s*$/.test(this.s.slice(at, this.i))) continue;
       } else return v;
       plain = false;
     }
