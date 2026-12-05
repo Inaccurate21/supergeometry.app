@@ -51,6 +51,11 @@ export const UPDATES: Update[] = [
       "A screw boss whose hole would go out through the bottom of the box says so: it drilled through with no word.",
       "A snap slot cut right through from the outside of a box goes through that wall only: it also cut the wall across the box.",
       "Moving the top of a part down past a blind hole's floor no longer leaves a post where the hole was.",
+      "A very large angle typed in a sketch settles quickly and exactly.",
+      "Tangent on a hole centred in a disc moves the hole to touch the rim, its size kept.",
+      "Offsetting an outline inward by exactly half its width is refused instead of leaving a doubled line.",
+      "Shapes in a sketch that touch at one point (two circles, two squares at a corner) can be extruded together.",
+      "Fillet and Chamfer on a sketch corner round the outline's sides, not a construction line that ends there.",
     ],
   },
   {
