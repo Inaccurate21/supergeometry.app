@@ -190,7 +190,7 @@ export type Request =
   // (`keep`: the room the engine's kept versions have - see the engine's pastVersions.ts: where the page puts a
   // fresh engine in its place (MB), and the most they may hold, a phone's less.)
   | { type: "regenerate"; features: Feature[]; saved?: boolean; refuse?: string[]; stuck?: string[]; keep?: { swapMB: number; capMB: number } }
-  | { type: "export"; features: Feature[]; format: ExportFormat; bodies?: string[]; colors?: Record<string, string> }
+  | { type: "export"; features: Feature[]; format: ExportFormat; bodies?: string[]; colors?: Record<string, string>; names?: Record<string, string> }
   | { type: "properties"; features: Feature[] }
   | { type: "health"; features: Feature[] }
   | { type: "drawing"; features: Feature[]; views: ViewSpec[]; bodies?: string[] }

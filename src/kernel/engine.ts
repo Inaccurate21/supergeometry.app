@@ -985,7 +985,7 @@ function edgeSamples(e: Edge): { pts: [number, number][]; kind: "line" | "circle
 /** The colour of a body that has none of its own, as the view shows it (view/viewport.ts COLORS.body). */
 const STEP_GREY = "#b9bec7";
 
-export async function exportBodies(features: Feature[], format: ExportFormat, only?: string[], colors?: Record<string, string>): Promise<Blob> {
+export async function exportBodies(features: Feature[], format: ExportFormat, only?: string[], colors?: Record<string, string>, given?: Record<string, string>): Promise<Blob> {
   const { ctx, numbers } = await run(features);
   const shapes = [...ctx.bodies.entries()].filter(([id]) => !only || only.includes(id));
   if (shapes.length === 0) throw new Error("Nothing to export");
@@ -1013,7 +1013,9 @@ export async function exportBodies(features: Feature[], format: ExportFormat, on
         })
         .join("");
     const ofBody = (id: string) => (colors?.[id] && /^#[0-9a-f]{6}$/i.test(colors[id]) ? colors[id] : STEP_GREY);
-    return exportSTEP(shapes.map(([id, shape]) => ({ shape, name: names.get(id)!, color: light(ofBody(id)) })));
+    // A body's name given in Items goes in with it, as into a 3MF (each was Body 1, Body 2... in the other program).
+    const named = (id: string) => (typeof given?.[id] === "string" && given[id].trim()) || names.get(id)!;
+    return exportSTEP(shapes.map(([id, shape]) => ({ shape, name: named(id), color: light(ofBody(id)) })));
   }
   // (Written here from the bodies' own meshes: OpenCascade's writer meshes them
   // all as one shape first - gigabytes for a body of thousands of faces.)

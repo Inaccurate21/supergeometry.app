@@ -3162,8 +3162,8 @@ export class App implements AppContext {
         if (format === "glb") blob = new Blob([glb(await this.fineMeshes([b.id]), names[b.id] ?? b.name) as BlobPart]);
         else if (format === "3mf") {
           const [m] = await this.fineMeshes([b.id]);
-          blob = await exportThreeMF([m], m.name, await this.kernel.export(this.store.doc.features, "step", [b.id], this.store.doc.colors));
-        } else blob = await this.kernel.export(this.store.doc.features, format, [b.id], this.store.doc.colors);
+          blob = await exportThreeMF([m], m.name, await this.kernel.export(this.store.doc.features, "step", [b.id], this.store.doc.colors, this.store.doc.names));
+        } else blob = await this.kernel.export(this.store.doc.features, format, [b.id], this.store.doc.colors, this.store.doc.names);
         files.push({ name: fileName(b.id, b.name), data: new Uint8Array(await blob.arrayBuffer()) });
       }
       const out = await zip(files);
@@ -3183,7 +3183,7 @@ export class App implements AppContext {
     if (!bodies.length) return this.ui.toast("Nothing to export");
     try {
       this.ui.setStatus("Exporting 3MF…");
-      const step = await this.kernel.export(this.store.doc.features, "step", bodies.map((b) => b.id), this.store.doc.colors);
+      const step = await this.kernel.export(this.store.doc.features, "step", bodies.map((b) => b.id), this.store.doc.colors, this.store.doc.names);
       // A fine mesh, as for STL (the view's is coarse: round faces came out faceted in the slicer).
       const fine = JSON.parse(await (await this.kernel.export(this.store.doc.features, "mesh", bodies.map((b) => b.id))).text()) as { id: string; positions: number[]; indices: number[] }[];
       const names = this.store.doc.names ?? {};
@@ -3209,7 +3209,7 @@ export class App implements AppContext {
     const bodies = picked.length ? picked : (this.isolated ?? []).filter((id) => this.result?.bodies.some((b) => b.id === id));
     try {
       this.ui.setStatus(`Exporting ${bodies.length ? `${bodies.length} bod${bodies.length > 1 ? "ies" : "y"} as ` : ""}${format.toUpperCase()}…`);
-      const blob = await this.kernel.export(this.store.doc.features, format, bodies.length ? bodies : undefined, this.store.doc.colors);
+      const blob = await this.kernel.export(this.store.doc.features, format, bodies.length ? bodies : undefined, this.store.doc.colors, this.store.doc.names);
       await this.deliver(blob, `${this.exportName(bodies)}.${format === "step" ? "step" : "stl"}`, how);
     } catch (err) {
       this.ui.toast(`Export failed: ${(err as Error).message}`, "error");
