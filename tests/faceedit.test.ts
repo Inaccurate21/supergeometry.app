@@ -102,6 +102,22 @@ const checks: [string, () => string][] = [
     if (!near(v[0], v0 + 6000, 1e-5) || !near(v[1], v0 - 2400, 1e-5) || rounds(up) !== 4 || rounds(down) !== 4) throw new Error(`volumes ${v.map((x) => (x - v0).toFixed(2))} more, rounds ${rounds(up)} / ${rounds(down)}`);
     return `volumes ${v.map((x) => x.toFixed(0)).join(" / ")}`;
   }],
+  ["a blind hole 10 deep: the top moved down past its floor leaves a plain block, part way a shallower hole", () => {
+    // (A post was left standing where the hole had been, as tall as the top went past the floor.)
+    const box = (makeBox([0, 0, 0], [40, 30, 20]) as Shape3D).cut(makeCylinder(4, 20, [20, 15, 10]) as Shape3D);
+    const top = () => faceWith(box, (n, c) => n[2] > 0.999 && c[2] > 19.99);
+    const to = (z: number) => replaceFacePlane(box, top(), { origin: [0, 0, z], xDir: [1, 0, 0], normal: [0, 0, 1] });
+    const v = [8, 2, 12].map((z) => measureVolume(to(z)));
+    if (!near(v[0], 1200 * 8, 1e-6) || !near(v[1], 1200 * 2, 1e-6) || !near(v[2], 1200 * 12 - Math.PI * 16 * 2, 1e-6)) throw new Error(`volumes ${v.map((x) => x.toFixed(2))}`);
+    return `volumes ${v.map((x) => x.toFixed(0)).join(" / ")}`;
+  }],
+  ["a post standing on the top: the top moved down, the post goes down with it to the new top", () => {
+    const box = (makeBox([0, 0, 0], [40, 30, 20]) as Shape3D).fuse(makeCylinder(4, 10, [20, 15, 20]) as Shape3D);
+    const top = faceWith(box, (n, c) => n[2] > 0.999 && Math.abs(c[2] - 20) < 1e-6);
+    const v = measureVolume(replaceFacePlane(box, top, { origin: [0, 0, 15], xDir: [1, 0, 0], normal: [0, 0, 1] }));
+    if (!near(v, 1200 * 15 + Math.PI * 16 * 15, 1e-6)) throw new Error(`volume ${v.toFixed(2)}`);
+    return `volume ${v.toFixed(0)}`;
+  }],
 ];
 
 let failed = 0;

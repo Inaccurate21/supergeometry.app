@@ -804,7 +804,9 @@ function replacePlaneDirect(body: Shape3D, F: Face, to: PlaneDef): Shape3D {
   let out = body;
   const grow = E.intersect(front(old)).intersect(behind(neu));
   if (!isEmpty(grow)) out = out.fuse(grow);
-  const shrink = E.intersect(behind(old)).intersect(front(neu));
+  // (Taken away, a hole going down into the body is not left out: the material under a blind hole's floor goes too.
+  // Left out, the face moved down past the floor left a post standing where the hole was.)
+  const shrink = (F.clone().innerWires().length ? faceColumn(body, F, L, true) : E).intersect(behind(old)).intersect(front(neu));
   if (!isEmpty(shrink)) out = out.cut(shrink);
   return sanity(body, out);
 }
@@ -816,12 +818,12 @@ function replacePlaneDirect(body: Shape3D, F: Face, to: PlaneDef): Shape3D {
  * face is exactly the cells it covers - so take each of those (points spread
  * over the face tell which) and join them.
  */
-function faceColumn(body: Shape3D, F: Face, L: number): Shape3D {
+function faceColumn(body: Shape3D, F: Face, L: number, holesIn = false): Shape3D {
   const { p, n } = onFace(body, F);
   const lift = sizeOf(body) * 1e-3;
   const q0 = sub(p, scale(n, lift));
   if (F.geomType === "PLANE" && convexFace(F)) return extendedRegion(body, F, q0, L);
-  const holed = F.geomType === "PLANE" ? framedColumn(body, F, n, lift, L) : null;
+  const holed = F.geomType === "PLANE" ? framedColumn(body, F, n, lift, L, holesIn) : null;
   if (holed) return holed;
   const tol = sizeOf(body) * 1e-6;
   const sides = neighbours(body, F).map((g): ((q: Vec3) => number) | null => {
@@ -881,7 +883,7 @@ function faceColumn(body: Shape3D, F: Face, L: number): Shape3D {
  * any other face. (Cutting it into cells by every neighbour's surface and
  * joining them again failed on such a rim.)
  */
-function framedColumn(body: Shape3D, F: Face, n: Vec3, lift: number, L: number): Shape3D | null {
+function framedColumn(body: Shape3D, F: Face, n: Vec3, lift: number, L: number, holesIn = false): Shape3D | null {
   const holes = F.clone().innerWires();
   if (!holes.length) return null;
   const outer = F.clone().outerWire();
@@ -904,7 +906,13 @@ function framedColumn(body: Shape3D, F: Face, n: Vec3, lift: number, L: number):
   };
   try {
     let E = regionAround(body, F, along(outer), inside(outer), L);
-    for (const h of holes) E = E.cut(regionAround(body, F, along(h), inside(h), L));
+    const o = planeOf(F).origin;
+    for (const h of holes) {
+      // (`holesIn`: a hole whose walls go down into the body is counted in, a post standing on the face is not.)
+      const walls = along(h);
+      if (holesIn && walls.length && walls.every((g) => dot(sub(tup(g.center), o), n) < 0)) continue;
+      E = E.cut(regionAround(body, F, walls, inside(h), L));
+    }
     return isEmpty(E) ? null : E;
   } catch {
     return null;
