@@ -50,7 +50,9 @@ async function inflate(d: Uint8Array): Promise<Uint8Array> {
 // -------------------------------------------------------------------- 3MF
 
 const UNIT_MM: Record<string, number> = { micron: 0.001, millimeter: 1, centimeter: 10, inch: 25.4, foot: 304.8, meter: 1000 };
-const attrs = (s: string) => Object.fromEntries([...s.matchAll(/([\w:]+)\s*=\s*"([^"]*)"/g)].map((m) => [m[1].replace(/^\w+:/, ""), m[2]]));
+// (A value in double or single quotes, as XML allows: one in single quotes was not read, and a file written so had
+// no triangles.)
+const attrs = (s: string) => Object.fromEntries([...s.matchAll(/([\w:]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map((m) => [m[1].replace(/^\w+:/, ""), m[2] ?? m[3]]));
 type M = number[];
 /** 3MF's 3×4 matrix ("m00 m01 m02 m10 … m32"), points as rows: p·M. */
 const matrix = (t?: string): M => (t ? t.trim().split(/\s+/).map(Number) : [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]);
