@@ -9560,7 +9560,12 @@ function flatSplinesPlain(body: Shape3D): Shape3D {
  * and a cylinder (the same section spun round the axis).
  */
 function g2Fillet(body: Shape3D, edges: Edge[], r: number): Shape3D {
-  return blendFillet(body, edges, r, true);
+  const out = blendFillet(body, edges, r, true);
+  // Not taken with edges pinched that the body did not have: a sound-looking solid that is not one. (A block with a
+  // pocket, every edge rounded Smooth 2: some outside cuts found nothing to cut after the fills, and the body was
+  // kept with five pinched edges and no word.)
+  if (pinchedEdges(out) > pinchedEdges(body)) throw new Error("Smooth can't round these edges together at this size: the rounds meet in a pinch - try another size, or set Blend to Round");
+  return out;
 }
 
 /**

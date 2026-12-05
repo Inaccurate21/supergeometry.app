@@ -5,7 +5,7 @@
 // ends stood as lumps on pinched edges: an unsound body, with no word.
 import { makeBox, type Shape3D } from "replicad";
 import type { Feature } from "../src/doc/types";
-import { XY, after, block, bodies, check, done, extrude, health, poly, sketch, volume } from "./kit";
+import { XY, after, block, bodies, check, done, extrude, health, poly, rect, sketch, volume } from "./kit";
 
 const everyEdge = (s: Shape3D) =>
   s.edges.map((e) => {
@@ -61,6 +61,23 @@ const smooth = (edges: object[], radius: number) => ({ id: "F", name: "F", type:
     const [lo, hi] = [Math.min(...outer), Math.max(...outer)];
     check(`an L-shaped block, all eighteen edges Smooth ${r}: sound, no edge pinched, every blend there`, !res.errors.length && h.healthy && h.pinched === 0 && s.faces.length === 32, res.errors.length ? res.errors : { faces: s.faces.length, pinched: h.pinched });
     check(`an L-shaped block, all eighteen edges Smooth ${r}: its outside corners lose the same, the inside edge's two ends too`, !res.errors.length && lo > 0 && hi - lo < 0.02 * hi && Math.abs(inner[0] - inner[1]) < 0.02 * hi && inner[0] > 0 && inner[0] < lo, { outer: outer.map((v) => +v.toFixed(2)), inner: inner.map((v) => +v.toFixed(2)) });
+  }
+}
+// A block with a square pocket, every edge Smooth: the pocket's floor corners are two inside edges meeting, with no
+// outside edge there, so it is built. At 2 some outside cuts found nothing to cut after the fills, and the body was
+// kept with five pinched edges and no word. Sound, or refused with a message.
+{
+  const pk = sketch("pk", XY(10), [rect("pr", 10, 10, 30, 30)]);
+  const base: Feature[] = [...block("a", 40, 40, 20), pk, extrude("p", pk, 10, "cut", { target: "a" })];
+  const was = (await after(base, "a")).body!.clone() as Shape3D;
+  const edges = everyEdge(was);
+  for (const r of [1.5, 2, 2.5]) {
+    const res = await after([...base, smooth(edges, r)], "a");
+    const s = bodies().get("a")!;
+    const h = health(s);
+    const took = volume(was) - volume(s);
+    check(`a pocketed block, all twenty-four edges Smooth ${r}: sound with no edge pinched, or refused`, res.errors.length ? took === 0 : h.healthy && h.pinched === 0 && took > 0, res.errors.length ? res.errors : { pinched: h.pinched, took });
+    if (r !== 2) check(`a pocketed block, all twenty-four edges Smooth ${r}: built`, !res.errors.length, res.errors);
   }
 }
 done();
