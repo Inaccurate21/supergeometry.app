@@ -62,6 +62,10 @@ export const UPDATES: Update[] = [
       "Construction lines stay construction when a sketch goes out as SVG and comes back in.",
       "When each body is exported to its own file, accented body names show correctly in the ZIP.",
       "3MF files written with single quotes open.",
+      "A pattern count set by a variable that works out to a fraction makes the nearest whole number of copies.",
+      "Small parts measured in inches no longer show a volume of 0.",
+      "Changing a variable on the model works in projects that have an angle variable.",
+      "A joint that followed another one later made Fixed can be moved again.",
     ],
   },
   {
