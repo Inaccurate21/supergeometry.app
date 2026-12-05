@@ -4,7 +4,7 @@
 // the ring's middle picked and extruded: the ring was not in the body. Its inner circle all but touched the bar.
 import type { Feature, SketchEntity } from "../src/doc/types";
 import { arrangement, regionRef } from "../src/sketch/regions";
-import { after, check, circle, done, health, near, rect, sketch, volume, XY, XZ } from "./kit";
+import { after, bodies, check, circle, done, health, near, rect, sketch, volume, XY, XZ } from "./kit";
 
 const part = (cy: number): SketchEntity[] => {
   const on = (ang: number): [number, number] => [8.4 * Math.cos(ang), cy + 8.4 * Math.sin(ang)];
@@ -58,6 +58,15 @@ for (const [name, cy] of [["clear of the bar", 8.6], ["a hair above it", 8.00000
   const arr = arrangement(es);
   const a = await after([sketch("s", XY(), es), ext(arr.regions.map(regionRef), 5)], "E");
   check("two squares meeting at a corner: made (1000) or refused in words", (!a.err && near(volume(a.body) * (a.r.bodies.length === 1 ? 1 : 2), 1000, 1)) || (!!a.err && !/broke down/.test(a.err)), `${volume(a.body)} ${a.r.bodies.length} ${a.errors}`);
+  // Two circles touching at a point, and two squares at a corner, both picked: each its own outline, made. (As one
+  // ring through the point the outline crossed itself: "Failed to build the wire" for the circles, and the squares
+  // refused as a damaged body.)
+  for (const [name, two, want] of [["two circles touching", [circle("p", 0, 0, 5), circle("q", 10, 0, 5)], 50 * Math.PI * 5], ["two squares at a corner", es, 1000]] as const) {
+    const t = await after([sketch("s", XY(), two as SketchEntity[]), ext(arrangement(two as SketchEntity[]).regions.map(regionRef), 5)]);
+    let v = 0;
+    for (const b of t.r.bodies) v += volume(bodies().get(b.id));
+    check(`${name}, both picked: made, ${want.toFixed(1)}`, !t.err && near(v, want, want * 1e-6), `${v} ${t.errors}`);
+  }
   // A grid of nine squares, the middle one left out: a frame with a square hole.
   const grid: SketchEntity[] = [];
   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) grid.push(rect(`g${i}${j}`, i * 10, j * 10, i * 10 + 10, j * 10 + 10));
