@@ -9576,7 +9576,7 @@ function g2Fillet(body: Shape3D, edges: Edge[], r: number): Shape3D {
  */
 function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean): Shape3D {
   const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
-  const made: { tool: Shape3D; convex: boolean; along: Vec3 | null; again?: Vec3 }[] = [];
+  const made: { tool: Shape3D; convex: boolean; along: Vec3 | null; again?: Vec3; filled?: Vec3 }[] = [];
   // The straight inside edges picked, with their ends: where two of them meet end to end (a groove turning a
   // corner), their fills are mitred into each other there - see below.
   const inside = edges.filter((e) => e.geomType === "LINE" && edgeTurn(body, e) === -1).map((e) => ({ e, ends: [P(e.startPoint), P(e.endPoint)] as [Vec3, Vec3] }));
@@ -9725,7 +9725,9 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean): 
     // - looked for again after the cuts, see below. Only the whole ones were: a slot's two upright edges at its
     // mouth, every edge of the block picked, Smooth 2, stayed sharp from end to end with no word.)
     const again = piece ? add(add(at, scale(t, length / 2)), scale(add(u1, u2), 0.05 * d)) : undefined;
-    made.push({ tool: piece ?? (convex ? sparing(tool, held, body, r) : (fill ?? held())), convex, along: axis ? null : t, again });
+    // (A straight inside edge's fill: a point just off the old corner, in the room the fill takes up.)
+    const filled = !convex && !axis ? add(add(at, scale(t, length / 2)), scale(add(u1, u2), 0.05 * d)) : undefined;
+    made.push({ tool: piece ?? (convex ? sparing(tool, held, body, r) : (fill ?? held())), convex, along: axis ? null : t, again, filled });
   }
   // Two rounds side by side that run into each other along their length (both
   // edges of a block narrower than the two of them): that isn't a round that
@@ -9834,6 +9836,14 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean): 
     }
   } catch (err) {
     if (isFault(err)) throw err;
+  }
+  // Edges still sharp after all that: said so, not kept without a word. (A plus-shaped plate with every edge
+  // picked, Smooth 2, kept one bottom edge sharp from end to end; a block with four square holes, Smooth 2, two; a
+  // stepped block, Smooth 3, one outside edge and the step's inside edge, unfilled.)
+  if (smooth) {
+    const sharp = made.filter((m) => m.again || m.filled);
+    const n = sharp.length ? insideOf(done, sharp.map((m) => (m.again ?? m.filled)!)).filter((x, i) => x === !!sharp[i].again).length : 0;
+    if (n) editNotes.push(`${n === 1 ? "One of the edges was" : `${n} of the edges were`} left sharp: Smooth could not round ${n === 1 ? "it" : "them"} together with the others at this size. Try another size, or round ${n === 1 ? "it" : "them"} again on ${n === 1 ? "its" : "their"} own.`);
   }
   return done;
 }

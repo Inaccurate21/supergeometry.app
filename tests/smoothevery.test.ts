@@ -107,4 +107,30 @@ const smooth = (edges: object[], radius: number) => ({ id: "F", name: "F", type:
     check(`a slotted block, all twenty-four edges Smooth ${r}: sound, every edge rounded`, !res.errors.length && health(s).healthy && !sharp.length, res.errors.length ? res.errors : sharp.map((e) => e.mid.map((x) => +x.toFixed(1)).join(",")));
   }
 }
+// A stepped block, every edge Smooth 3: one bottom edge and the step's inside edge came out sharp from end to end,
+// with no word. Every edge rounded, or a note saying how many were left sharp.
+{
+  const st = sketch("st", XY(10), [rect("sr", 20, 0, 40, 40)]);
+  const base: Feature[] = [...block("a", 40, 40, 20), st, extrude("s", st, 10, "cut", { target: "a" })];
+  const was = (await after(base, "a")).body!.clone() as Shape3D;
+  const edges = everyEdge(was);
+  const solidAt = (b: Shape3D, p: number[]) => volume(b.clone().intersect(makeBox([p[0] - 0.005, p[1] - 0.005, p[2] - 0.005], [p[0] + 0.005, p[1] + 0.005, p[2] + 0.005])) as Shape3D) > 0.5e-6;
+  for (const r of [1, 3]) {
+    const res = await after([...base, smooth(edges, r)], "a");
+    const s = bodies().get("a")!;
+    const sharp = edges.filter((e) => {
+      const ax = e.dir.findIndex((x) => Math.abs(x) > 0.9);
+      const [i, j] = [0, 1, 2].filter((k) => k !== ax);
+      return [[1, 1], [1, -1], [-1, 1], [-1, -1]].every(([a, b]) => {
+        const p = [...e.mid];
+        p[i] += a * 0.06 * r;
+        p[j] += b * 0.06 * r;
+        return solidAt(was, p) === solidAt(s, p);
+      });
+    });
+    const note = res.r.notes.find((n) => n.featureId === "F")?.message ?? "";
+    const told = new RegExp(`^${sharp.length === 1 ? "One of the edges was" : `${sharp.length} of the edges were`} left sharp`).test(note);
+    check(`a stepped block, all eighteen edges Smooth ${r}: sound, and every edge rounded or the ones left sharp told`, !res.errors.length && health(s).healthy && (sharp.length ? told : !note), { sharp: sharp.map((e) => e.mid.map((x) => +x.toFixed(1)).join(",")), note, errors: res.errors });
+  }
+}
 done();
