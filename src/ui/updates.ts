@@ -56,6 +56,12 @@ export const UPDATES: Update[] = [
       "Offsetting an outline inward by exactly half its width is refused instead of leaving a doubled line.",
       "Shapes in a sketch that touch at one point (two circles, two squares at a corner) can be extruded together.",
       "Fillet and Chamfer on a sketch corner round the outline's sides, not a construction line that ends there.",
+      "Splines in DXF files from other CAD programs come in on the exact curve the file draws.",
+      "SVG files with clones and symbols come in complete.",
+      "STEP files carry the names you gave your bodies in Items.",
+      "Construction lines stay construction when a sketch goes out as SVG and comes back in.",
+      "When each body is exported to its own file, accented body names show correctly in the ZIP.",
+      "3MF files written with single quotes open.",
     ],
   },
   {
