@@ -23,6 +23,7 @@ const cases: [string, any[], string][] = [
   ["pattern of 5 works", [...box, T({ kind: "linear", dir: [1, 0, 0], spacing: 50, count: 5 })], ""],
   ["revolve across the axis", rev(0), "crosses the axis"],
   ["revolve touching the axis works", rev(5), ""],
+  ["revolve round an axis square to the shape (drawn on the floor, axis up Z)", [sk("f", [{ id: "r", kind: "rect", center: [20, 0], w: 10, h: 10, rotation: 0 }]), { id: "v", name: "R", type: "revolve", source: { kind: "profile", sketch: "f", regions: [{ c: [20, 0], a: 100 }] }, axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, angle: 90, mode: "new" }], "square to the shape's plane"],
   ["thread pitch 0.05", [...cyl, { id: "th", name: "Th", type: "thread", face: side, pitch: 0.05 }], "too fine"],
   ["thread pitch 0", [...cyl, { id: "th", name: "Th", type: "thread", face: side, pitch: 0 }], "more than 0"],
 ];

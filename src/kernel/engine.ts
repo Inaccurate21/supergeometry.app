@@ -1732,6 +1732,11 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         }
         return revolution(face, axis.origin, axis.dir, f.angle) as Shape3D;
       };
+      // An axis square to the shape's plane (an axis up Z, the shape drawn on the floor): turned round it, the
+      // shape stays in its plane and makes nothing. It was said as nothing solid left, or as the engine failing
+      // where the bodies meet.
+      if (sourceFaces(f.source, ctx).every(({ face, normal }) => face.geomType === "PLANE" && Math.abs(dot(norm(normal), norm(axis.dir))) > 1 - 1e-9))
+        throw new Error("The axis stands square to the shape's plane, so turning round it makes nothing - pick an axis that lies in the shape's plane");
       const turn = () => sourceFaces(f.source, ctx).map(({ face }) => turnFace(face));
       let parts: Shape3D[];
       try {
