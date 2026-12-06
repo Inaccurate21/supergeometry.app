@@ -1459,6 +1459,8 @@ export interface ItemFolder {
    * a step's second body, a pattern's copies - are put in when they first appear, and this goes.
    */
   fresh?: string[];
+  /** A component: its bodies and sketches belong together - copied, pasted (into any tab) and kept as one. */
+  component?: boolean;
 }
 
 export function emptyDoc(): ProjectDoc {

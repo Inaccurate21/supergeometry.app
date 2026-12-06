@@ -40,6 +40,10 @@ export interface ItemsHandlers {
 
   /** Nothing selected any more (the selected items went into a folder). */
   deselect(): void;
+  /** A component copied (for this tab or another). */
+  copyComponent?(id: string): void;
+  /** The ticked items made a component. */
+  makeComponent?(ids: string[]): void;
 }
 
 interface Row {
@@ -279,6 +283,16 @@ export class ItemsPanel {
       make.addEventListener("click", () => void this.makeFolder(parent));
       // (No Clear: Select at the top again clears the ticks.)
       bar.append(make);
+      // Or a component of them: copied and pasted as one, into any tab.
+      if (this.h.makeComponent) {
+        const comp = el("button", "text-btn", `Component (${group.length})`);
+        comp.title = "Make the ticked bodies and sketches one component (copied and pasted as one, into any tab)";
+        comp.addEventListener("click", () => {
+          this.spent();
+          this.h.makeComponent!(group);
+        });
+        bar.append(comp);
+      }
       // Ticked items that are in a folder: Remove takes them out - one level up
       // (into the folder around a subfolder), or back among the loose ones.
       const filed = group.filter((id) => inFolder.has(id));
@@ -577,8 +591,9 @@ export class ItemsPanel {
       }),
     );
     const label = el("button", "items-name");
-    label.innerHTML = icons.folder;
+    label.innerHTML = icons[f.component ? "component" : "folder"];
     label.append(f.name, el("span", "items-count", ` ${items.length}`), el("span", "items-caret", this.collapsed.has(f.id) ? " ▸" : " ▾"));
+    if (f.component) li.classList.add("component-row");
     label.title = "Show / hide its contents";
     label.addEventListener("click", () => {
       if (this.collapsed.has(f.id)) this.collapsed.delete(f.id);
@@ -586,14 +601,14 @@ export class ItemsPanel {
       this.render(this.last);
     });
     const ren = el("button", "icon-btn");
-    ren.title = "Rename folder";
+    ren.title = f.component ? "Rename component" : "Rename folder";
     ren.innerHTML = icons.rename;
     ren.addEventListener("click", async () => {
       const name = await this.h.askName("Rename folder", f.name);
       if (name) this.store.commit((d) => (d.folders = (d.folders ?? []).map((x) => (x.id === f.id ? { ...x, name } : x))));
     });
     const del = el("button", "icon-btn");
-    del.title = "Remove folder (keeps what's in it)";
+    del.title = f.component ? "Remove component (keeps what's in it)" : "Remove folder (keeps what's in it)";
     del.innerHTML = icons.trash;
     // What it held - items and subfolders - moves up to where it was.
     twoTap(del, `folder:${f.id}`, () =>
@@ -605,7 +620,16 @@ export class ItemsPanel {
           .map((x) => (x.id === parent ? { ...x, items: [...x.items, ...f.items] } : x.parent === f.id ? { ...x, parent } : x));
       }),
     );
-    li.append(eye, label, ren, del);
+    li.append(eye, label);
+    // A component: Copy, to paste it in any tab (Ctrl+V there).
+    if (f.component && this.h.copyComponent) {
+      const copy = el("button", "icon-btn");
+      copy.title = "Copy component (paste it in any tab)";
+      copy.innerHTML = icons.copy;
+      copy.addEventListener("click", () => this.h.copyComponent!(f.id));
+      li.append(copy);
+    }
+    li.append(ren, del);
     this.list.append(li);
   }
 

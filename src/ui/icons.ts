@@ -181,6 +181,9 @@ export const icons = {
   connect: svg('<path d="M3 6c2 1 3 3 3 6s-1 5-3 6"/><path d="M21 6c-2 1-3 3-3 6s1 5 3 6"/><path d="M6 8.5c4 1.5 8 1.5 12 0M6 15.5c4-1.5 8-1.5 12 0" stroke-dasharray="2 2" stroke-width="1.2"/><circle cx="6" cy="8.5" r="1.5" fill="currentColor" stroke="none"/><circle cx="18" cy="8.5" r="1.5" fill="currentColor" stroke="none"/><circle cx="6" cy="15.5" r="1.5" fill="currentColor" stroke="none"/><circle cx="18" cy="15.5" r="1.5" fill="currentColor" stroke="none"/>'),
   editFreeform: svg('<path d="M3 16c2.5-6 6-8 9-5.5s5 1 7-3" stroke-dasharray="2 2" stroke-width="1.2"/><path d="M3 16c3 2.5 7 3 10 .5s4-5 6-8.5"/><circle cx="3" cy="16" r="1.5" fill="currentColor" stroke="none"/><circle cx="19" cy="7.5" r="1.5" fill="currentColor" stroke="none"/><path d="M13.5 4.5l5 5L11 17H6v-5z" stroke-width="1.4" fill="var(--chrome, #1e2026)"/>'),
   copy: svg('<rect x="8" y="8" width="12" height="12" rx="1.5"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>'),
+  paste: svg('<rect x="6" y="5" width="12" height="16" rx="1.5"/><path d="M9 5V3.5h6V5M9 11h6M9 15h4"/>'),
+  /** A component: a box with a smaller one beside it, joined. */
+  component: svg('<path d="M9 3l6 3.4v6.8L9 16.6 3 13.2V6.4z"/><path d="M3 6.4l6 3.4 6-3.4M9 9.8v6.8"/><path d="M15 15.5l3-1.7 3 1.7v3.5L18 20.7 15 19z" fill="currentColor" fill-opacity=".25"/>'),
   color: svg('<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>'),
   /** A folder with an arrow out of it (steps out of their group). */
   ungroup: svg('<path d="M3 7a1 1 0 0 1 1-1h5l2 2h3"/><path d="M3 7v11a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-4"/><path d="M13 13l8-8M16 5h5v5"/>'),

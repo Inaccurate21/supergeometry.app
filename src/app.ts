@@ -10,6 +10,7 @@ import { SUPPORT, openSupport, showSupport } from "./ui/support";
 import { currentProjectId, forgetProject, keepProject, libraryEntries, newProjectId, projectText, renameProject, setCurrentProject } from "./doc/library";
 import { showLibrary } from "./ui/library";
 import { Tabs } from "./ui/tabs";
+import { clipboard, clipSize, pasteInto, setClipboard, sketchApart, type Clip, type ClipBody, type ClipSketch } from "./doc/clip";
 import { setOpener } from "./ui/openFiles";
 import { showAbout } from "./ui/about";
 import { showWhatsNew } from "./ui/whatsNew";
@@ -355,6 +356,8 @@ export class App implements AppContext {
       openJoints: () => this.setTool(new AssemblyTool(this)),
       saveSelectionSet: () => void this.saveSelectionSet(),
       rowMenu: (row, x, y) => this.browserRowMenu(row, x, y),
+      copyComponent: (id) => void this.copyComponent(id),
+      makeComponent: (ids) => void this.makeComponent(ids),
       applySelectionSet: (id) => this.applySelectionSet(id),
       updateSelectionSet: (id) => this.updateSelectionSet(id),
       renameSelectionSet: (id) => void this.renameSelectionSet(id),
@@ -889,6 +892,14 @@ export class App implements AppContext {
         { label: "Create Selection Set", run: () => (pickBody(), void this.saveSelectionSet()) },
       );
     if (row.isSketch) rows.push({ label: "Edit Sketch", run: () => this.setTool(new SketchTool(this, { sketchId: row.id })) });
+    // Copy (for any tab), Paste (what was copied in any tab), and a component of it.
+    if (row.isBody || row.isSketch)
+      rows.push(
+        "-",
+        { label: "Copy", run: () => void this.copyThese(row.isBody ? [row.id] : [], row.isSketch ? [row.id] : []) },
+        { label: "Create Component", run: () => void this.makeComponent([row.id]) },
+      );
+    if (clipboard()) rows.push({ label: `Paste (${clipSize(clipboard()!)})`, run: () => this.paste() });
     rows.push(
       "-",
       {
@@ -2387,6 +2398,13 @@ export class App implements AppContext {
     // F11 in the Android app (with a keyboard): its full screen, as F11 is in a browser.
     if (e.key === "F11" && "SGAndroid" in window) return void (e.preventDefault(), toggleFullscreen());
     for (const id of actionsOn(combo)) if (this.globalKey(id)) return void e.preventDefault();
+    // Copy and paste, between tabs too: Ctrl+C the picked bodies and sketches (in a sketch, the sketch), Ctrl+V them.
+    if (mod && !e.shiftKey && !e.altKey && (k === "c" || k === "v") && !this.input.dragging) {
+      e.preventDefault();
+      if (k === "c") void this.copyPicked();
+      else this.paste();
+      return;
+    }
     // Everything: Ctrl+A (the bodies, or with none the sketches' shapes; in a sketch, its curves).
     if (mod && !e.shiftKey && k === "a") {
       e.preventDefault();
@@ -2899,6 +2917,8 @@ export class App implements AppContext {
     item("m-save", () => this.save());
     // (The same as More > Insert > File: where a file is looked for first.)
     item("m-import", () => void insertFile(this));
+    item("m-copy", () => void this.copyPicked());
+    item("m-paste", () => this.paste());
     item("m-stl", () => void this.export("stl"));
     item("m-step", () => void this.export("step"));
     item("m-3mf", () => void this.export3mf());
@@ -3202,6 +3222,113 @@ export class App implements AppContext {
     } catch {
       return undefined;
     }
+  }
+
+  // ------------------------------------------------------------ copy and paste, components
+
+  /** Ctrl+C: the picked bodies (a face or an edge picked: its body) and sketches - in a sketch, that sketch. */
+  async copyPicked(): Promise<void> {
+    const bodies = new Set<string>();
+    const sketches = new Set<string>();
+    for (const s of this.selection) {
+      if (s.kind === "body" || s.kind === "face" || s.kind === "edge") bodies.add(s.body);
+      else if ("sketch" in s && typeof s.sketch === "string") sketches.add(s.sketch);
+    }
+    if (!bodies.size && !sketches.size && this.tool.activeSketch) sketches.add(this.tool.activeSketch);
+    if (!bodies.size && !sketches.size) return this.ui.toast("Pick bodies or a sketch to copy, then Ctrl+C (or Copy in its menu)");
+    await this.copyThese([...bodies], [...sketches]);
+  }
+
+  /** A body taken out whole: its shape as a STEP file, its name, colour, see-through and material. */
+  private async clipBody(id: string): Promise<ClipBody> {
+    const doc = this.store.doc;
+    const name = doc.names?.[id] ?? this.view.body(id)?.name ?? "Body";
+    const blob = await this.kernel.export(this.store.doc.features, "step", [id], doc.colors, { [id]: name });
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return { name, step: btoa(bin), ...(doc.colors?.[id] ? { color: doc.colors[id] } : {}), ...(doc.opacity?.[id] !== undefined ? { opacity: doc.opacity[id] } : {}), ...(doc.materials?.[id] ? { material: doc.materials[id] } : {}) };
+  }
+
+  /** A sketch taken out whole: its curves as they lie now, on the plane it is on now. */
+  private clipSketch(id: string): ClipSketch | null {
+    const sk = this.store.find<SketchFeature>(id);
+    if (!sk || sk.type !== "sketch") return null;
+    return sketchApart(sk, this.sketchPlane(id) ?? sk.plane, this.solved.get(sk) ?? sk.entities);
+  }
+
+  /** Copy these bodies and sketches (for this tab or another). */
+  private async copyThese(bodies: string[], sketches: string[]): Promise<void> {
+    try {
+      const c: Clip = { from: this.store.doc.name, bodies: [], sketches: [], components: [] };
+      for (const id of bodies) c.bodies.push(await this.clipBody(id));
+      for (const id of sketches) {
+        const s = this.clipSketch(id);
+        if (s) c.sketches.push(s);
+      }
+      setClipboard(c);
+      this.ui.toast(`Copied ${clipSize(c)} - Ctrl+V pastes it, in this tab or another`);
+    } catch (err) {
+      this.ui.toast(`Could not copy: ${(err as Error).message}`, "error");
+    }
+  }
+
+  /** A component copied whole (its bodies and sketches as one). */
+  private async copyComponent(folderId: string): Promise<void> {
+    const f = (this.store.doc.folders ?? []).find((x) => x.id === folderId);
+    if (!f) return;
+    // (Its subfolders' too.)
+    const all = (id: string): string[] => {
+      const me = (this.store.doc.folders ?? []).find((x) => x.id === id);
+      return [...(me?.items ?? []), ...(this.store.doc.folders ?? []).filter((x) => x.parent === id).flatMap((x) => all(x.id))];
+    };
+    const items = all(f.id);
+    try {
+      const bodies: ClipBody[] = [];
+      for (const id of items.filter((x) => this.view.body(x))) bodies.push(await this.clipBody(id));
+      const sketches = items.flatMap((x) => {
+        const s = this.clipSketch(x);
+        return s ? [s] : [];
+      });
+      if (!bodies.length && !sketches.length) return this.ui.toast(`${f.name} has no bodies or sketches to copy`);
+      const c: Clip = { from: this.store.doc.name, bodies: [], sketches: [], components: [{ name: f.name, bodies, sketches }] };
+      setClipboard(c);
+      this.ui.toast(`Copied component ${f.name} - Ctrl+V pastes it, in this tab or another`);
+    } catch (err) {
+      this.ui.toast(`Could not copy: ${(err as Error).message}`, "error");
+    }
+  }
+
+  /** Ctrl+V: what was copied (in any tab) put into this project. */
+  paste(): void {
+    const c = clipboard();
+    if (!c) return this.ui.toast("Nothing copied yet: pick bodies or a sketch and Ctrl+C (in any tab)");
+    if (this.tool !== this.selectTool) this.setTool(null);
+    this.store.commit((d) => void pasteInto(d, c));
+    this.ui.toast(`Pasted ${clipSize(c)}${c.from && c.from !== this.store.doc.name ? ` from ${c.from}` : ""}`);
+  }
+
+  /** A component of these bodies and sketches (or of those picked): one Items folder, copied and pasted as one. */
+  async makeComponent(ids?: string[]): Promise<void> {
+    let items = ids ?? [];
+    if (!items.length) {
+      const set = new Set<string>();
+      for (const s of this.selection) {
+        if (s.kind === "body" || s.kind === "face" || s.kind === "edge") set.add(s.body);
+        else if ("sketch" in s && typeof s.sketch === "string") set.add(s.sketch);
+      }
+      items = [...set];
+    }
+    if (!items.length) return this.ui.toast("Pick the bodies and sketches of the component first");
+    const n = (this.store.doc.folders ?? []).filter((f) => f.component).length + 1;
+    const name = (await this.ui.dialog("Create component", [{ key: "name", label: "Name", value: `${tr("Component")} ${n}` }]))?.name.trim();
+    if (!name) return;
+    this.store.commit((d) => {
+      // (An item lives in one folder at a time.)
+      const rest = (d.folders ?? []).map((f) => ({ ...f, items: f.items.filter((x) => !items.includes(x)) }));
+      d.folders = [...rest, { id: `folder-${Date.now().toString(36)}`, name, items, component: true }];
+    });
+    this.ui.toast(`Component ${name}: in the Browser, its copy button copies it whole for any tab`);
   }
 
   /** Close the open project (it's kept, with a fresh picture) and open another. */

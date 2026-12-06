@@ -42,6 +42,10 @@ export interface Tool extends PointerHandler {
 }
 
 export interface AppContext {
+  /** Copy the picked bodies and sketches, for this tab or another (src/doc/clip.ts). */
+  copyPicked?(): Promise<void>;
+  /** The picked bodies and sketches made a component (one Items folder that is copied as one). */
+  makeComponent?(ids?: string[]): Promise<void>;
   /** What is picked kept as a selection set (the Browser's), named. */
   saveSelectionSet?(): Promise<void>;
   /** The picked bodies exported: STEP or STL. */

@@ -20,6 +20,20 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-06",
+    version: "0.10.12.0",
+    added: [
+      "Tabs: several projects open at once, as in a browser. A project opened, a new one, or a file opened (STEP, STL, DXF…) opens in a tab of its own; the tabs are beside the project's name, × closes one (the project stays in File → Open), + makes a new one. On a phone they are under the button with their count, beside the name.",
+      "One app, never two: a project or a model opened with the app from the system (the installed app, or the Android app from Files, a download or an e-mail), or dropped on its window, opens in a tab of the app that is running. A second window of the app hands its file to the first and steps aside (Use here brings the app to it).",
+      "Copy and paste between tabs: pick bodies or a sketch, Ctrl+C (or File → Copy, or Copy in a body's or a sketch's menu), go to another tab and Ctrl+V (or File → Paste). A body comes as its shape with its name, colour and material; a sketch with its curves where they lie.",
+      "Components: picked bodies and sketches made one (Create Component in a body's menu, or Component beside New folder in the Browser). It is in the Browser with its own mark, and its copy button copies it whole - pasted into any tab it is a component again.",
+      "Changes from the original app (to 6 December, version 0.7.11): Measure gives a body's exact volume and size; projects safer to save (two tabs of the browser, full storage, one that can't be opened is kept); STL and STEP leave hidden bodies out and STEP keeps body names; DXF in inches, feet, cm or m at their real size, DXF splines, SVG clones; Draft with Through all, a loft between rings is a tube, Sweep's End size; sizes in inches typed as 2*3/8in; many rounds on every edge whole; a clearance round a thread after Undo; clear messages where a step can't be made instead of a wrong result.",
+    ],
+    fixed: [
+      "Updates come from this app's GitHub only: More → Update offers the newest version there (its package, in a browser and in the Android app alike) and its Android app, each checked against the one you have - at the start too (More lit, NEW on Update). The site's own newer build is no longer loaded in its place.",
+    ],
+  },
+  {
+    date: "2026-12-06",
     fixed: [
       "Smooth tells you when some of the picked edges were left sharp, how many, and what to try. A round that can't be cut at the size asked says what to try as well.",
       "Sizes like 2*3/8in mean twice three eighths of an inch: the unit went to the last number alone, so it came to a fraction of a millimetre. A decimal comma after a 0, as in 0,125, is accepted.",
@@ -79,13 +93,6 @@ export const UPDATES: Update[] = [
       "A revolve whose axis line was deleted says it is using the old axis.",
       "A lip or groove wider than a thin wall gets a note saying where.",
       "A pattern whose count works out to 1 says there are no copies.",
-    ],
-  },
-  {
-    date: "2026-12-05",
-    version: "0.10.12.0",
-    fixed: [
-      "Updates come from this app's GitHub only: More → Update offers the newest version there (its package, in a browser and in the Android app alike) and its Android app, each checked against the one you have - at the start too (More lit, NEW on Update). The site's own newer build is no longer loaded in its place.",
     ],
   },
   {

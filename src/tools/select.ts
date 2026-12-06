@@ -1299,6 +1299,9 @@ export class SelectTool implements Tool {
       { id: "chamfer", label: "Chamfer", icon: "chamfer", run: () => this.edgesOfBodies("chamfer", bodies) },
       // The body on a drawing sheet: views, dimensions, sections.
       { id: "drawing", label: "Create Drawing", icon: "drawing", run: () => void openDrawing(app) },
+      // Copied for another tab (or this one), and made a component of.
+      ...(app.copyPicked ? [{ id: "copyBody", label: "Copy", icon: "copy" as const, sub: "to paste in any tab (Ctrl+V)", run: () => void app.copyPicked!() }] : []),
+      ...(app.makeComponent ? [{ id: "component", label: "Create Component", icon: "component" as const, run: () => void app.makeComponent!() }] : []),
       {
         id: "color",
         label: "Color",
