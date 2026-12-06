@@ -65,6 +65,10 @@ export const UPDATES: Update[] = [
       "A sweep with an End size keeps the profile at its drawn size when the profile sits at the far end of the path. It was made bigger where it was drawn.",
       "If the device's storage is full, the project no longer shows as saved when it was not, and the save is tried again.",
       "A sweep along a path that comes back too close to itself tells you the body runs through itself.",
+      "A project open in two tabs, or one left just as you switched projects, can no longer be saved over another project.",
+      "A saved project the app cannot read is kept as it was in File > Open, with a message saying so, instead of being replaced by an empty project.",
+      "STL and STEP export leave hidden bodies out when nothing is selected, like the other formats. A hidden body you select is still exported.",
+      "DXF drawings made in inches, feet, cm or m come in at their real size, and the app tells you when blocks in the file were left out.",
     ],
   },
   {
