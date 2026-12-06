@@ -233,4 +233,26 @@ const index = (list: { id: string; modified: number }[]) => JSON.stringify(list.
   const list = JSON.parse(kv().get("library")!) as { id: string; modified: number }[];
   check("a project's copy that could not be written: not marked as kept now (its autosave is kept at the next start)", ok === false && kv().get("project:X") === was && list[0].modified === 1, { ok, list });
 }
+{
+  // The same two tabs, and the device full at the next start: X's work cannot go into its library copy, so X is the
+  // project that opens, its work still in the autosave. Y opened, and its first save went over X's work.
+  // (Saves still on their way from the stores above land first.)
+  await new Promise((r) => setTimeout(r, 800));
+  kv().clear();
+  kv().set("library-current", "Y");
+  kv().set("project:Y", docText("Y", ext("y", 5)));
+  kv().set("project:X", docText("X", ext("x", 1)));
+  kv().set("library", index([{ id: "Y", modified: 1000 }, { id: "X", modified: 500 }]));
+  const a = new DocStore();
+  await a.load();
+  a.projectId = "X";
+  a.add(ext("x2", 2));
+  await a.flush();
+  full = true;
+  const s = new DocStore();
+  await s.load();
+  full = false;
+  const auto = JSON.parse(kv().get("autosave")!);
+  check("another project's autosave that cannot be kept (device full): that project opens, its work not lost", s.projectId === "X" && s.doc.features.length === 2 && auto.features.length === 2, { id: s.projectId, n: s.doc.features.map((f) => f.id), a: a.doc.features.map((f) => f.id), of: kv().get("autosave-of"), auto: auto.features.map((f: Feature) => f.id) });
+}
 done();
