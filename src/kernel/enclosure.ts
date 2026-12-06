@@ -141,18 +141,30 @@ export function snapOn(body: Shape3D, f: SnapFeature, at: Vec3, out: Vec3): Shap
       for (const x of [lo[0], hi[0]]) for (const y of [lo[1], hi[1]]) for (const z of [lo[2], hi[2]]) depth = Math.max(depth, -dot(sub([x, y, z], at), out));
       // Out through the wall it is in, where its middle comes out of the material, and no further. (Cut on as far
       // as the body goes, a slot on the outside of a box went through the wall across from it too.)
+      // Where it comes out at its middle and at its corners: a wall whose other side leans (a tray hollowed with a
+      // draft) is thicker at one edge of the slot, and cut to the middle's depth only, a skin was left across that
+      // edge. The corners count when they come out through one flat side with the middle (a corner over a wall
+      // that meets this one would run on along it).
       const N = 128;
-      const pt = (s: number): Vec3 => sub(at, scale(out, s));
-      const j = inside(body, Array.from({ length: N }, (_, i) => pt((depth * (i + 1)) / N))).indexOf(false);
-      if (j >= 0) {
-        let [a, b] = [(depth * j) / N, (depth * (j + 1)) / N];
+      const reach = depth + Math.max(W, H);
+      const exit = (from: Vec3): number => {
+        const pt = (s: number): Vec3 => sub(from, scale(out, s));
+        const j = inside(body, Array.from({ length: N }, (_, i) => pt((reach * (i + 1)) / N))).indexOf(false);
+        if (j < 0) return reach + 1;
+        let [a, b] = [(reach * j) / N, (reach * (j + 1)) / N];
         for (let i = 0; i < 16; i++) {
           const m = (a + b) / 2;
           if (inside(body, [pt(m)])[0]) a = m;
           else b = m;
         }
-        depth = b + Math.max(1e-3, Math.min(W, H) * 0.01);
-      } else depth += 1;
+        return b;
+      };
+      const corner = (a: number, b: number): Vec3 => add(add(at, scale(u, a)), scale(v, b));
+      const [mid, c1, c2, c3, c4] = [at, corner(-H / 2, -W / 2), corner(H / 2, -W / 2), corner(H / 2, W / 2), corner(-H / 2, W / 2)].map(exit);
+      const tol = Math.max(1e-3, Math.min(W, H) * 0.02);
+      const flatSide = mid <= reach && Math.abs(c1 + c3 - 2 * mid) <= tol && Math.abs(c2 + c4 - 2 * mid) <= tol;
+      const deepest = flatSide ? Math.max(mid, c1, c2, c3, c4) : mid;
+      depth = deepest > reach ? deepest : deepest + Math.max(1e-3, Math.min(W, H) * 0.01);
     }
     const over = Math.max(1e-3, Math.min(W, H) * 0.01);
     const p = (a: number, b: number): Vec3 => add(add(add(at, scale(u, a)), scale(v, b)), scale(out, over));

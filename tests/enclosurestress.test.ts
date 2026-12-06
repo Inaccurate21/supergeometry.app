@@ -213,6 +213,17 @@ const VT = 48000 - 2 * 26 * 36 * 18;
   check("a slot wider than the wall is long: refused in words, or a sound solid", sane(tall), `${tall.err} ${VR - volume(tall.body)}`);
   const edge = await after([...rectTray, snap(wall, [2, 20, 19.5], { kind: "slot", through: true })], "B");
   check("a slot at the very top of the wall (it opens into the rim): a sound solid", sane(edge), `${edge.err} ${VR - volume(edge.body)}`);
+  // A tray hollowed with a 10 degree draft: its walls are thicker lower down. A slot right through the outer wall
+  // goes through it at every edge, not only at its middle (5.4 x 2.4, the wall 2 + 10 tan 10 thick at its middle).
+  const hd = sketch("hd", XY(20), [rect("hdr", 2, 2, 58, 38)]);
+  const drafted: Feature[] = [...block("B", 60, 40, 20), hd, extrude("H", hd, -18, "cut", { target: "B", draft: 10 })];
+  const dr: any = await after(drafted, "B");
+  const outer = faceRef("B", flat(dr.r, [-1, 0, 0]).find((f: any) => near(f.center[0], 0, 1e-6)));
+  for (const angle of [0, 90]) {
+    const ds = await after([...drafted, snap(outer, [0, 20, 10], { kind: "slot", through: true, angle })], "B");
+    const want = 5.4 * 2.4 * (2 + 10 * Math.tan((10 * PI) / 180));
+    check(`a slot through a wall thicker at the bottom (turned ${angle}): through at every edge`, !ds.err && near(volume(dr.body) - volume(ds.body), want, 1e-4) && sound(ds.body), `${volume(dr.body) - volume(ds.body)} ${want} ${ds.errors}`);
+  }
   const turned = await after([...rectTray, snap(floor, [30, 20, 2], { angle: 37 })], "B");
   const straight = await after([...rectTray, snap(floor, [30, 20, 2])], "B");
   check("a hook turned 37 degrees: the same volume as straight", !turned.err && near(volume(turned.body), volume(straight.body), 1e-5) && sound(turned.body), `${volume(turned.body) - volume(straight.body)} ${turned.errors}`);
