@@ -752,6 +752,36 @@ export function gridPointOn(e: SketchEntity, at: Vec2, step: number): Vec2 {
 }
 
 /**
+ * A curve split in pieces (`parts`, in its place): the steps that use it as part of a path (a sweep's path, a
+ * loft's guide curve) use every piece from now on. They kept the first piece alone: a sweep stopped at the split,
+ * or its path no longer joined, with no word. The same list when nothing uses the curve.
+ */
+export function followSplit<T extends { id: string }>(features: T[], sketch: string, id: string, parts: string[]): T[] {
+  let any = false;
+  const walk = (v: unknown): unknown => {
+    if (Array.isArray(v)) {
+      const out = v.map(walk);
+      return out.some((x, i) => x !== v[i]) ? out : v;
+    }
+    if (!v || typeof v !== "object") return v;
+    const o = v as Record<string, unknown>;
+    if (o.kind === "sketch" && o.sketch === sketch && Array.isArray(o.entities) && o.entities.includes(id)) {
+      any = true;
+      const had = new Set(o.entities as string[]);
+      return { ...o, entities: (o.entities as string[]).flatMap((e) => (e === id ? parts.filter((p) => p === id || !had.has(p)) : [e])) };
+    }
+    let out: Record<string, unknown> | null = null;
+    for (const k of Object.keys(o)) {
+      const w = walk(o[k]);
+      if (w !== o[k]) (out ??= { ...o })[k] = w;
+    }
+    return out ?? v;
+  };
+  const next = features.map((f) => (f.id === sketch ? f : (walk(f) as T)));
+  return any ? next : features;
+}
+
+/**
  * Split any curve where it's tapped. Lines: in half (or right at `at` with
  * `exact`). Straight-sided shapes (rectangle, polygon, outline): they come
  * apart into lines and the tapped side is split in half. Curves (arcs,

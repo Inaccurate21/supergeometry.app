@@ -3,6 +3,7 @@
 import type { Feature, Vec3 } from "../src/doc/types";
 import { after, check, circle, done, line, near, poly, rect, sketch, volume, XY, XZ, YZ } from "./kit";
 import { arrangement, regionRef } from "../src/sketch/regions";
+import { followSplit, splitAny } from "../src/sketch/edit";
 
 const regions = (sk: Feature) => arrangement((sk as { entities: never }).entities).regions.map(regionRef);
 const bounds = (s: { boundingBox: { bounds: [Vec3, Vec3] } } | undefined) => s?.boundingBox.bounds;
@@ -59,6 +60,23 @@ const sq = sketch("q", YZ(), [poly("r", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
   check("the ends stay where they were (z 0…30)", !g1.err && near(bounds(g1.body)![0][2], 0, 1e-3) && near(bounds(g1.body)![1][2], 30, 1e-3), bounds(g1.body));
   const ruled = await after([a, b, loft({ ruled: true, startContinuity: "g1" })], "L");
   check("straight sides with continuity say why not", !!ruled.err, ruled.err);
+}
+
+// A curve of a sweep's path split in two: the sweep goes on along both pieces. It kept the first piece alone: a
+// sweep whose last curve was split stopped at the split, one whose middle curve was split no longer joined.
+{
+  const path = sketch("zp", XY(), [line("za", [0, 0], [30, 0]), line("zb", [30, 0], [30, 20]), line("zc", [30, 20], [60, 20])]);
+  const dot = sketch("zd", YZ(), [circle("zk", 0, 0, 1)]);
+  const along: Feature = { id: "Z", name: "Z", type: "sweep", source: { kind: "profile", sketch: "zd", regions: regions(dot) }, path: { kind: "sketch", sketch: "zp", entities: ["za", "zb", "zc"] }, mode: "new" } as Feature;
+  const whole = await after([path, dot, along], "Z");
+  for (const [id, at] of [["zc", [45, 20]], ["zb", [30, 10]], ["za", [15, 0]]] as [string, [number, number]][]) {
+    let k = 0;
+    const out = splitAny((path as { entities: never[] }).entities, id, at, 1, false, () => `zn${k++}`)!;
+    const fs = followSplit([{ ...path, entities: out.entities } as Feature, dot, along], "zp", id, out.parts);
+    const got = await after(fs, "Z");
+    check(`the path's curve ${id} split: the sweep is as it was`, !got.err && !whole.err && near(volume(got.body), volume(whole.body), 1e-6 * volume(whole.body)) && (fs[2] as { path: { entities: string[] } }).path.entities.length === 4, { err: got.err, v: got.body ? volume(got.body) : null, want: volume(whole.body) });
+  }
+  check("a split curve no path uses: the steps are left as they were", followSplit([path, dot, along], "zp", "other", ["other", "n"])[2] === along);
 }
 
 // Loft between rings: a tube, its hole lofted too (the holes were filled in: a solid rod, no message). Any other
