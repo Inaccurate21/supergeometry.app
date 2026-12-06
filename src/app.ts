@@ -9,6 +9,8 @@ import { DocStore, parseProject } from "./doc/store";
 import { SUPPORT, openSupport, showSupport } from "./ui/support";
 import { currentProjectId, forgetProject, keepProject, libraryEntries, newProjectId, projectText, renameProject, setCurrentProject } from "./doc/library";
 import { showLibrary } from "./ui/library";
+import { Tabs } from "./ui/tabs";
+import { setOpener } from "./ui/openFiles";
 import { showAbout } from "./ui/about";
 import { showWhatsNew } from "./ui/whatsNew";
 import { initAssistant } from "./ui/assistant";
@@ -2680,6 +2682,12 @@ export class App implements AppContext {
     // Help and Tutorial: placeholders for now.
     // A newer build out? More pulses and its Update item says NEW.
     this.updates = new Updates(() => this.store.flush());
+    this.tabs = new Tabs({
+      current: () => ({ id: this.projectId, name: this.store.doc.name }),
+      names: async () => new Map((await libraryEntries()).map((e) => [e.id, e.name])),
+      open: (id) => this.openKept(id),
+      newTab: () => this.newProject(),
+    });
     // Shortcuts set by hand: the window that sets them reads the commands from here, and the buttons that show
     // a key beside their name are drawn again when one changes.
     setKeySource(() => this.keyCommands());
@@ -3062,6 +3070,8 @@ export class App implements AppContext {
   }
 
   private updates!: Updates;
+  /** The projects open in tabs (src/ui/tabs.ts). */
+  private tabs!: Tabs;
 
   /**
    * More → Update: this fork's newest version from GitHub (its package, in a browser and the Android app alike) and
@@ -3113,7 +3123,7 @@ export class App implements AppContext {
   private async newProject(): Promise<void> {
     const was = this.store.features.length ? this.store.doc.name : null;
     await this.switchProject(emptyDoc(), newProjectId());
-    if (was) this.ui.toast(`“${was}” is kept in File → Open`);
+    if (was) this.ui.toast(`“${was}” stays open in its tab`);
     // The first minute makes something: a new project opens in a sketch on the floor with Line on, as every new
     // sketch does - tap, tap, back to the start: a shape; Exit pulses, the shape is pulled up.
     if (!this.store.features.length && this.tool === this.selectTool) this.setTool(new SketchTool(this, { plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, kind: "line" }));
@@ -3147,6 +3157,9 @@ export class App implements AppContext {
     // (The first build was asked for before the project was known: shown as last built now, while the engine loads.)
     if (!this.builtOnce) void this.showKept(this.store.doc.features);
     this.projectKept = (await libraryEntries()).some((e) => e.id === id);
+    void this.tabs.start();
+    // Files opened with the app (from the system, dropped, handed over) open in tabs from now on.
+    setOpener((f) => this.openFileInTab(f));
     // The library's copy follows when the app goes to the background (the
     // autosave holds the newest state meanwhile, and is copied in at the next
     // start if need be) - no extra saving or drawing while modelling.
@@ -3205,6 +3218,8 @@ export class App implements AppContext {
     this.setTool(null);
     this.setSection(null);
     this.isolate(null);
+    const was = this.projectId;
+    const wasEmpty = !this.projectKept && !this.store.features.length;
     if (this.projectId) await this.keepInLibrary(JSON.stringify(this.store.doc), true);
     const kept = (await libraryEntries()).some((e) => e.id === id);
     await setCurrentProject(id);
@@ -3226,6 +3241,8 @@ export class App implements AppContext {
     // A new one starts from the default view (not looking up from below, as the last was left).
     if (!doc.features.length) this.view.cam.iso();
     setTimeout(() => this.fit(), 400);
+    // In a tab of its own (the one left stays open in its tab).
+    this.tabs.opened(id, was, wasEmpty);
   }
 
   /** File → Open: the projects kept on this device, and Open file… for any other. */
@@ -3247,7 +3264,7 @@ export class App implements AppContext {
       importModel: () => void this.importToLibrary(),
       insertKept: (id) => void this.insertKeptProject(id),
       download: (id) => void this.downloadKept(id),
-      remove: (id) => forgetProject(id),
+      remove: (id) => (this.tabs.forget(id), forgetProject(id)),
       rename: async (id, current) => {
         const name = (await this.ui.dialog("Rename project", [{ key: "name", label: "Name", value: current }]))?.name.trim();
         if (!name || name === current) return null;
@@ -3332,6 +3349,8 @@ export class App implements AppContext {
 
   private async openKept(id: string): Promise<void> {
     const text = await projectText(id);
+    // (A tab of a new project that had nothing in it yet: it was not kept - it opens empty again.)
+    if (!text && this.tabs.list().includes(id)) return this.switchProject(emptyDoc(), id);
     if (!text) return this.ui.toast("That project couldn't be read", "error");
     try {
       await this.switchProject(parseProject(text), id);
@@ -3392,23 +3411,40 @@ export class App implements AppContext {
     }
   }
 
+  /** File → Open → Open file…: a project, or a model (STEP, STL…), in a tab of its own. */
   private open(): void {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = acceptFor(".super,.tessel,application/json");
-    input.onchange = async () => {
+    input.accept = acceptFor(".super,.tessel,application/json,.step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.ifc,.dxf,.svg");
+    input.onchange = () => {
       const file = input.files?.[0];
-      if (!file) return;
-      try {
-        const doc = parseProject(await file.text());
-        doc.name = file.name.replace(/\.(super|tessel)$/i, "");
-        // A project of its own in the library (the open one is kept as it was).
-        await this.switchProject(doc, newProjectId());
-      } catch (err) {
-        this.ui.toast(`Could not open: ${(err as Error).message}`, "error");
-      }
+      if (file) void this.openFileInTab(file);
     };
     input.click();
+  }
+
+  /**
+   * A file opened in a tab of its own: a project as it is, a model (STEP, STL, DXF…) as a new project made of it.
+   * Every way in comes here - Open file…, a file dropped on the window, one the system opened the app with, one
+   * another window of the app handed over - so it is always a tab of this app, never a second copy of it.
+   */
+  private async openFileInTab(file: File): Promise<void> {
+    const name = file.name.replace(/\.[^.]+$/, "");
+    try {
+      if (/\.(super|tessel|json)$/i.test(file.name)) {
+        const doc = parseProject(await file.text());
+        doc.name = name;
+        return await this.switchProject(doc, newProjectId());
+      }
+      const doc = await importAsProject(this, file);
+      if (!doc) return;
+      const id = newProjectId();
+      // (Kept at once: a tab of a model brought in is not an empty new project.)
+      await keepProject(id, doc.name, JSON.stringify(doc));
+      await this.switchProject(doc, id);
+    } catch (err) {
+      this.ui.toast(`Could not open ${file.name}: ${(err as Error).message}`, "error");
+    }
   }
 
   /**

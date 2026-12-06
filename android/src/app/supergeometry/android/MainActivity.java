@@ -8,6 +8,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
+import android.database.Cursor;
+import android.provider.OpenableColumns;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.util.ArrayDeque;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
@@ -114,6 +119,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
+                view.evaluateJavascript("window.sgFilesWaiting && window.sgFilesWaiting()", null);
                 WindowInsets wi = view.getRootWindowInsets();
                 if (wi != null) sendInsets(wi);
             }
@@ -157,6 +163,7 @@ public class MainActivity extends Activity {
 
         if (saved != null) web.restoreState(saved);
         else web.loadUrl(HOME);
+        takeIntent(getIntent());
         applyFullscreen();
     }
 
@@ -411,8 +418,73 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ------------------------------------------------------------ files opened with the app
+
+    /** Files opened with the app, each {name, data in base64}, until the page takes them (SGAndroid.takeFile). */
+    private final ArrayDeque<JSONObject> opened = new ArrayDeque<>();
+
+    /** The app is running already (one copy of it): a file opened with it now goes to the page, into a tab. */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        takeIntent(intent);
+    }
+
+    /** A file the app was opened with (View) or shared to (Send): read, and the page told it is waiting. */
+    private void takeIntent(Intent intent) {
+        if (intent == null) return;
+        String act = intent.getAction();
+        Uri uri = null;
+        if (Intent.ACTION_VIEW.equals(act)) uri = intent.getData();
+        else if (Intent.ACTION_SEND.equals(act)) uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+        if (uri == null) return;
+        // (Once: the same intent is not taken again when the window is made anew, as on turning the phone.)
+        intent.setAction(null);
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) throw new Exception("nothing to read");
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[65536];
+            for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+            JSONObject o = new JSONObject();
+            o.put("name", nameOf(uri));
+            o.put("data", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+            synchronized (opened) {
+                opened.add(o);
+            }
+            if (web != null) web.post(() -> web.evaluateJavascript("window.sgFilesWaiting && window.sgFilesWaiting()", null));
+        } catch (Exception e) {
+            toast("Nie udało się otworzyć pliku: " + e.getMessage());
+            report("error", "open " + uri + ": " + e);
+        }
+    }
+
+    /** A file's name as the system shows it (its address may say nothing of it). */
+    private String nameOf(Uri uri) {
+        try (Cursor c = getContentResolver().query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                String n = c.getString(0);
+                if (n != null && !n.isEmpty()) return n;
+            }
+        } catch (Exception e) {
+            // the address's end instead
+        }
+        String last = uri.getLastPathSegment();
+        return last == null ? "file" : last.substring(last.lastIndexOf('/') + 1);
+    }
+
     /** What the page can ask of the app (window.SGAndroid). */
     class Bridge {
+        /** The next file opened with the app ({name, data}), or "" when none waits. */
+        @JavascriptInterface
+        public String takeFile() {
+            JSONObject o;
+            synchronized (opened) {
+                o = opened.poll();
+            }
+            return o == null ? "" : o.toString();
+        }
+
         @JavascriptInterface
         public String info() {
             try {

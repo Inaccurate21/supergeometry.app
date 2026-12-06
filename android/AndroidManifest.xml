@@ -26,6 +26,41 @@
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
+      <!-- A project or a model opened with the app (from Files, a download, an e-mail) or shared to it: it opens in a
+           tab of the app that is running (one app, never a second copy of it). -->
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+        <action android:name="android.intent.action.SEND" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <data android:mimeType="application/octet-stream" />
+        <data android:mimeType="application/json" />
+        <data android:mimeType="application/step" />
+        <data android:mimeType="application/STEP" />
+        <data android:mimeType="model/step" />
+        <data android:mimeType="model/stl" />
+        <data android:mimeType="application/sla" />
+        <data android:mimeType="application/vnd.ms-pki.stl" />
+        <data android:mimeType="model/x.stl-binary" />
+        <data android:mimeType="model/obj" />
+        <data android:mimeType="model/3mf" />
+        <data android:mimeType="model/gltf-binary" />
+        <data android:mimeType="model/gltf+json" />
+        <data android:mimeType="application/dxf" />
+        <data android:mimeType="image/vnd.dxf" />
+        <data android:mimeType="image/x-dxf" />
+        <data android:mimeType="application/x-supergeometry" />
+      </intent-filter>
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <data android:scheme="content" android:host="*" android:mimeType="*/*" android:pathPattern=".*\\.super" />
+        <data android:pathPattern=".*\\.step" />
+        <data android:pathPattern=".*\\.stp" />
+        <data android:pathPattern=".*\\.stl" />
+        <data android:pathPattern=".*\\.3mf" />
+        <data android:pathPattern=".*\\.obj" />
+        <data android:pathPattern=".*\\.dxf" />
+      </intent-filter>
     </activity>
   </application>
 </manifest>

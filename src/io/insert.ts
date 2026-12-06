@@ -91,7 +91,8 @@ function unreadable(bytes: Uint8Array, format: "step" | "stl"): string | null {
 export function sayRounds(app: AppContext, id: string, name: string, before = -1): void {
   const began = Date.now();
   const look = () => {
-    if (!app.store.doc.features.some((f) => f.id === id)) return;
+    // (Not in a project being made apart from the open one - Import model, a file opened in a tab: no view of it.)
+    if (!app.view || !app.store.doc.features.some((f) => f.id === id)) return;
     const body = app.view.body(id);
     const count = body ? body.faces.filter((f) => f.round).length : -1;
     // (Asked of a mesh already in the project: until its faces have changed.)
@@ -744,8 +745,8 @@ function toBase64(bytes: Uint8Array): string {
  * it is: the file read into a new, empty document (as Insert file reads it into this one). Null: nothing came in.
  * After the Inpw Pro fork's (1npw/supergeometry.app) import into the project library.
  */
-export async function importAsProject(app: AppContext): Promise<ProjectDoc | null> {
-  const file = await pickFile(".step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.ifc,.dxf,.svg,.super,.tessel");
+export async function importAsProject(app: AppContext, chosen?: File): Promise<ProjectDoc | null> {
+  const file = chosen ?? (await pickFile(".step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.ifc,.dxf,.svg,.super,.tessel"));
   if (!file) return null;
   const name = file.name.replace(/\.[^.]+$/, "");
   const ext = file.name.split(".").pop()?.toLowerCase();

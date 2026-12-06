@@ -9,6 +9,7 @@ import "./android";
 import "./penButton";
 import "./style.css";
 import { App } from "./app";
+import { oneWindow, watchOpenedFiles } from "./ui/openFiles";
 import { showSplash } from "./ui/splash";
 showSplash();
 import { outerScrollbars } from "./ui/scrollbars";
@@ -38,7 +39,14 @@ keepPageWhole();
 // Scroll bars outside the windows, only while scrolling.
 outerScrollbars();
 
+// Files the app was opened with, or dropped on it, wait for it (src/ui/openFiles.ts); and one window at a time.
+watchOpenedFiles();
 const app = new App(document.getElementById("view") as HTMLCanvasElement);
+oneWindow({
+  flush: () => app.store.flush(),
+  ask: (title, note, choices) => app.ui.ask(title, note, choices),
+  toast: (text) => app.ui.toast(text),
+});
 // Handy for debugging from the console.
 (window as unknown as { supergeometry: App }).supergeometry = app;
 // And sg: read and work the app from the console (sg.help()).
