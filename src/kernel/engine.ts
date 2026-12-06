@@ -2774,7 +2774,8 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const body = need(bodies, f.body);
       for (const q of [...(f.noPlane ? [] : [f.plane]), ...(f.planes ?? [])]) if (!(len(q.normal) > 1e-9) || q.normal.some((v) => !Number.isFinite(v))) throw new Error("A split plane has no direction: pick it again");
       // Several planes, or bodies, at once: every piece they cut it into. The
-      // biggest stays the body; the others are new ones.
+      // first stays the body (the biggest, or by place with two planes or
+      // more); the others are new ones.
       if (f.planes?.length || f.tools?.length || f.noPlane) {
         const planes = [...(f.noPlane ? [] : [f.plane]), ...(f.planes ?? [])];
         const tools = (f.tools ?? []).filter((t) => t !== f.body).map((t) => need(bodies, t));
@@ -6908,7 +6909,7 @@ function transform(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void {
 }
 
 /** Solid filling the positive side of a plane, big enough to contain `body`. */
-/** A body cut by planes and other bodies' surfaces at once (OpenCascade's Splitter): the pieces, biggest first. */
+/** A body cut by planes and other bodies' surfaces at once (OpenCascade's Splitter): the pieces, biggest first (by place when two planes or more). */
 function splitAll(body: Shape3D, planes: PlaneDef[], tools: Shape3D[]): Shape3D[] {
   const oc = getOC();
   const sp = new oc.BRepAlgoAPI_Splitter();
@@ -6934,7 +6935,31 @@ function splitAll(body: Shape3D, planes: PlaneDef[], tools: Shape3D[]): Shape3D[
     if (!sp.IsDone()) throw new Error("It couldn't be split with those");
     const pieces = subShapes(cast(sp.Shape()) as Shape3D, "SOLID").map((x) => cast(x) as Shape3D);
     const vol = pieces.map((p) => Math.abs(volumeOf(p)));
-    return pieces.map((p, i) => ({ p, v: vol[i] })).filter((x) => x.v > 1e-9).sort((a, b) => b.v - a.v).map((x) => x.p);
+    const kept = pieces.map((p, i) => ({ p, v: vol[i] })).filter((x) => x.v > 1e-9);
+    if (planes.length < 2) return kept.sort((a, b) => b.v - a.v).map((x) => x.p);
+    // Two planes or more: ranked by size, a piece's id moved to another piece
+    // when a size changed (a bar made shorter gave its own id to the other
+    // end), and later steps then worked on the wrong piece. Now they go by
+    // where they lie: for each plane in turn, the pieces behind it (as with one
+    // plane, the side the body keeps) before those in front of it. Pieces on
+    // the same sides of every plane (a U cut across both arms) go by x, then
+    // y, then z of their middles.
+    const at = kept.map((x) => {
+      let c: Vec3 = [0, 0, 0];
+      try {
+        c = volumeProperties(x.p).centerOfMass;
+      } catch {
+        c = x.p.boundingBox.center as Vec3;
+      }
+      return { ...x, c, side: planes.map((q) => (dot(sub(c, q.origin), norm(q.normal)) > 0 ? 1 : 0)) };
+    });
+    const tol = Math.max(1e-6, Math.hypot(bb.width, bb.height, bb.depth) * 1e-6);
+    const order = (a: (typeof at)[number], b: (typeof at)[number]) => {
+      for (let i = 0; i < planes.length; i++) if (a.side[i] !== b.side[i]) return a.side[i] - b.side[i];
+      for (let i = 0; i < 3; i++) if (Math.abs(a.c[i] - b.c[i]) > tol) return a.c[i] - b.c[i];
+      return b.v - a.v;
+    };
+    return at.sort(order).map((x) => x.p);
   } finally {
     sp.delete();
     args.delete();
