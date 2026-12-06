@@ -650,7 +650,19 @@ export function replaceFacePlane(body: Shape3D, F: Face, to: PlaneDef): Shape3D 
       // fall back below
     }
   }
-  return replacePlaneDirect(body, F, to);
+  const out = replacePlaneDirect(body, F, to);
+  // A hole in the face whose wall the moved face can't carry on (a ball-shaped dimple) closed over: a hollow sealed
+  // inside the body, said nowhere. Moved straight out, its wall carried on as Offset Face does; else refused.
+  if (subShapes(out, "SHELL").length - subShapes(out, "SOLID").length > subShapes(body, "SHELL").length - subShapes(body, "SOLID").length) {
+    if (Math.abs(dot(nn, old.normal)) > 1 - 1e-9)
+      try {
+        return offsetByContinuation(body, F, dot(sub(to.origin, old.origin), old.normal));
+      } catch {
+        // refused below
+      }
+    throw new Error("Moved this way the face would close over a hole in it, leaving a hollow inside - use Offset Face, or fill the hole first");
+  }
+  return out;
 }
 
 interface Blend {
