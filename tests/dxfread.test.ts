@@ -154,4 +154,18 @@ const same = (a: number[][], b: number[][], tol = 0.01) => a.every((p, i) => p.e
   parseDXF(drawing(4, ...shapes), none);
   check("...none: nothing to say", none.blocks === 0 && none.units === null, none);
 }
+{
+  // Arc angles past a whole turn: 10 to 400 degrees is 30 degrees anticlockwise (it came in as the other 330, the
+  // long way round); 0 to 360 is a whole circle (it came in as an arc whose ends met).
+  const sweep = (es: SketchEntity[]) => es.flatMap(entityPrims).map((p) => (p.t === "circle" ? Math.round((p.sweep * 180) / Math.PI) : NaN));
+  const arc = (a0: number, a1: number) => parseDXF(file(["0", "ARC", "8", "0", "10", 0, "20", 0, "40", 10, "50", a0, "51", a1]));
+  const long = arc(10, 400);
+  check("an arc from 10 to 400 degrees is 30 degrees", long.length === 1 && long[0].kind === "arc" && sweep(long)[0] === 30, sweep(long));
+  const back = arc(270, 450);
+  check("...270 to 450 is the right half", sweep(back)[0] === 180 && same(box(back), [[0, -10], [10, 10]]), box(back));
+  const whole = arc(0, 360);
+  check("...0 to 360 is a whole circle", whole.length === 1 && whole[0].kind === "circle" && (whole[0] as { radius: number }).radius === 10, whole);
+  const usual = arc(350, 20);
+  check("...350 to 20 still goes the short way, through 0", sweep(usual)[0] === 30 && same(box(usual), [[9.397, -1.736], [10, 3.42]]), box(usual));
+}
 done();

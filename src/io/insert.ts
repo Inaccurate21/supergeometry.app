@@ -490,10 +490,15 @@ export function parseDXF(text: string, notes?: DXFNotes): SketchEntity[] {
       const c: [number, number] = [num(codes, 10), num(codes, 20)];
       const r = num(codes, 40);
       const a0 = (num(codes, 50) * Math.PI) / 180;
-      let a1 = (num(codes, 51) * Math.PI) / 180;
-      if (a1 <= a0) a1 += Math.PI * 2;
+      // Anticlockwise from the start angle to the end, by less than a whole turn however the angles are written
+      // (10 to 400 is 30 degrees: it came in as the other 330); a whole turn (0 to 360, or the same angle twice) is a
+      // circle (it came in as an arc whose ends met, nothing that could be built).
+      let sweep = ((((num(codes, 51) - num(codes, 50)) % 360) + 360) % 360) * (Math.PI / 180);
+      if (sweep < 1e-9) sweep = Math.PI * 2;
+      const a1 = a0 + sweep;
       const at = (t: number): [number, number] => [c[0] + r * Math.cos(t), c[1] + r * Math.sin(t)];
-      out.push({ id: uid(), kind: "arc", a: at(a0), m: at((a0 + a1) / 2), b: at(a1) });
+      if (sweep >= Math.PI * 2 - 1e-9) out.push({ id: uid(), kind: "circle", center: c, radius: r });
+      else out.push({ id: uid(), kind: "arc", a: at(a0), m: at((a0 + a1) / 2), b: at(a1) });
     } else if (type === "ELLIPSE") {
       const mx = num(codes, 11);
       const my = num(codes, 21);
