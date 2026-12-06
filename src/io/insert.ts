@@ -66,7 +66,7 @@ export function stlTriangleCount(bytes: Uint8Array): number {
 const many = (n: number) => n.toLocaleString("en-US");
 
 /** Why a mesh / STEP file can't be what it says (null: it looks right). */
-function unreadable(bytes: Uint8Array, format: "step" | "stl"): string | null {
+export function unreadable(bytes: Uint8Array, format: "step" | "stl"): string | null {
   if (format === "step") {
     const head = new TextDecoder().decode(bytes.subarray(0, 4096));
     if (!/ISO-10303-21/.test(head)) return "it isn't a STEP file";
@@ -79,7 +79,14 @@ function unreadable(bytes: Uint8Array, format: "step" | "stl"): string | null {
     if (n > 0 && 84 + n * 50 === bytes.length) return null;
   }
   const text = new TextDecoder().decode(bytes);
-  if (/\bfacet\b/i.test(text) && /\bvertex\b/i.test(text)) return null;
+  if (/\bfacet\b/i.test(text) && /\bvertex\b/i.test(text)) {
+    // A text file cut off part way (a download or copy that stopped): its last triangle not whole. It came in as the
+    // triangles before the cut, an open skin, with no word.
+    const count = (re: RegExp) => text.match(re)?.length ?? 0;
+    const ends = count(/\bendfacet\b/gi);
+    if (count(/\bfacet\s+normal\b/gi) !== ends || count(/\bvertex\s+[-+.\d]/gi) !== ends * 3) return "the file is cut short (its last triangle is not whole)";
+    return null;
+  }
   return bytes.length ? "it isn't an STL file, or it is damaged" : "the file is empty";
 }
 
