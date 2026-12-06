@@ -72,6 +72,12 @@ export const UPDATES: Update[] = [
       "A loft between two rings makes a tube instead of a solid rod.",
       "Cutting a face as deep as its body gives the same result whichever way the distance is typed.",
       "A Subtract that cuts nothing says so.",
+      "Offset Face on the end of a hinge knuckle (a flat face beside a round wall, with a cone or pin standing on it) moves it. Pushed in, it stayed where it was with no message.",
+      "Adding a shape that does not touch the body it is added to tells you so.",
+      "A spring or thread whose shape crosses the axis is refused with a clear message instead of being built wrong.",
+      "A sweep whose path has a part too short for the profile to get round its corners tells you so.",
+      "Union of bodies that only meet along an edge says exactly that.",
+      "Revolving round an axis that stands square to the sketch explains what to change.",
     ],
   },
   {
