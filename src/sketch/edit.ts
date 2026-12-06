@@ -789,6 +789,22 @@ export function splitAny(entities: SketchEntity[], id: string, at: Vec2, step: n
     const a2: SketchEntity = { id: n, kind: "arc", a: pt(t + Math.PI), m: pt(t + (3 * Math.PI) / 2), b: pt(t), construction: e.construction };
     return { entities: entities.flatMap((x) => (x.id === id ? [a1, a2] : [x])), parts: [id, n], exploded: true };
   }
+  // Part of an ellipse: two parts of it, exactly. A spline of control points: each piece a spline through points on
+  // it, as Trim makes them. (They became splines through the ellipse's points, 0.04 off a 20 x 8 one, and the point
+  // split at went in among the control points - which the curve does not pass through - and bent it 4 mm off a
+  // 40 mm curve.)
+  if (!splineHeights(e) && ((e.kind === "ellipse" && e.sweep !== undefined) || (e.kind === "spline" && e.mode === "control"))) {
+    const prim = entityPrims(e)[0];
+    const T = closestOnPrim(prim, P).t;
+    if (e.kind === "spline" && e.closed) {
+      const open = { ...pieceEntity(prim, T, T + 1, e.construction), id };
+      return { entities: entities.map((x) => (x.id === id ? open : x)), parts: [id], exploded: true };
+    }
+    if (!(T > 1e-6 && T < 1 - 1e-6)) return null;
+    const n = newId();
+    const pieces = [{ ...pieceEntity(prim, 0, T, e.construction), id }, { ...pieceEntity(prim, T, 1, e.construction), id: n }];
+    return { entities: entities.flatMap((x) => (x.id === id ? pieces : [x])), parts: [id, n], exploded: e.kind === "spline" };
+  }
   if (e.kind === "ellipse" || e.kind === "spline") {
     // An ellipse becomes a smooth closed spline through 12 of its points first.
     const prim = entityPrims(e)[0];

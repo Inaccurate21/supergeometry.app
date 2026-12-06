@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { SketchEntity } from "../src/doc/types";
 import { chamferCorner, splitAny, connectedChain, extend, filletCorner, filletEnds, joinEnds, offsetChain, splitEntity, mirrorXf, offsetEntity, transformEntity, trim } from "../src/sketch/edit";
 import { arrangement } from "../src/sketch/regions";
-import { splinePoints } from "../src/sketch/curves";
+import { closestOnPrim, entityPrims, evalPrim, splinePoints } from "../src/sketch/curves";
 
 const kinds = (es: SketchEntity[]) => es.map((e) => e.kind).sort().join(",");
 const checks: [string, () => void][] = [
@@ -162,6 +162,31 @@ checks.push(
     const k = splitAny([ring], "k", [5, -0.4], 1, false, nid)!;
     assert.equal(k.entities.length, 1);
     assert.equal((k.entities[0] as any).closed, false);
+  }],
+  ["split a spline of control points or a part of an ellipse: the pieces stay on the curve", () => {
+    // (A control spline's split point went in among its control points, which the curve does not pass through: the
+    // pieces bent 4 mm off a 40 mm curve. A part of an ellipse became splines 0.04 off it.)
+    const off = (pieces: SketchEntity[], was: SketchEntity) => {
+      const p0 = entityPrims(was)[0];
+      let worst = 0;
+      for (const e of pieces) for (const p of entityPrims(e)) for (let i = 0; i <= 100; i++) worst = Math.max(worst, closestOnPrim(p0, evalPrim(p, i / 100)).d);
+      return worst;
+    };
+    const ctrl: SketchEntity = { id: "s", kind: "spline", points: [[0, 0], [10, 20], [20, -10], [30, 15], [40, 0]], closed: false, mode: "control" };
+    const at = evalPrim(entityPrims(ctrl)[0], 0.5);
+    const a = splitAny([ctrl], "s", at, 1, true, nid)!;
+    assert.equal(a.entities.length, 2);
+    assert.ok(off(a.entities, ctrl) < 0.2, String(off(a.entities, ctrl)));
+    // Its ends where they were.
+    const ends = a.entities.map((x) => (x as Extract<SketchEntity, { kind: "spline" }>).points);
+    assert.ok(Math.hypot(...ends[0][0]) < 1e-9 && Math.hypot(ends[1][ends[1].length - 1][0] - 40, ends[1][ends[1].length - 1][1]) < 1e-9, JSON.stringify(ends.map((e) => [e[0], e[e.length - 1]])));
+    const ring: SketchEntity = { ...ctrl, points: ctrl.points.slice(0, 4), closed: true };
+    const r = splitAny([ring], "s", evalPrim(entityPrims(ring)[0], 0.3), 1, true, nid)!;
+    assert.ok(r.entities.length === 1 && (r.entities[0] as any).closed === false && off(r.entities, ring) < 0.2, String(off(r.entities, ring)));
+    const ell: SketchEntity = { id: "e", kind: "ellipse", center: [0, 0], rx: 20, ry: 8, rotation: 0.3, a0: 0, sweep: 2 };
+    const e = splitAny([ell], "e", evalPrim(entityPrims(ell)[0], 0.3), 1, true, nid)!;
+    assert.equal(kinds(e.entities), "ellipse,ellipse");
+    assert.ok(off(e.entities, ell) < 1e-9, String(off(e.entities, ell)));
   }],
   ["control-point spline starts and ends on its first and last points", () => {
     const pts = splinePoints([[0, 0], [10, 10], [20, -5], [30, 0]], false, "control");
