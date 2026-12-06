@@ -66,6 +66,12 @@ export const UPDATES: Update[] = [
       "Small parts measured in inches no longer show a volume of 0.",
       "Changing a variable on the model works in projects that have an angle variable.",
       "A joint that followed another one later made Fixed can be moved again.",
+      "A draft with Through all or Up to works on ordinary pockets and bosses.",
+      "An Intersect extrude that misses its body says so instead of deleting the body.",
+      "A coil whose turns run into each other says so.",
+      "A loft between two rings makes a tube instead of a solid rod.",
+      "Cutting a face as deep as its body gives the same result whichever way the distance is typed.",
+      "A Subtract that cuts nothing says so.",
     ],
   },
   {
