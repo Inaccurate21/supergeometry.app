@@ -1,4 +1,4 @@
-import type { Feature } from "../doc/types";
+import type { Feature, Vec3 } from "../doc/types";
 import type { BodyHealth, BodyMesh, BodyProps, ProjectedView, ViewSpec, Envelope, ExportFormat, RegenResult, Request, Response } from "./protocol";
 import { isTouchDevice } from "../device";
 
@@ -447,6 +447,14 @@ export class KernelClient {
     const r = await this.call({ type: "properties", features: lean(features) });
     if (r.type === "properties") return r.bodies;
     throw new Error(r.type === "error" ? r.message : "Could not measure the bodies");
+  }
+
+  /** One body's volume and box, measured on the solid (for Measure). Null: no such body. */
+  async sizes(features: Feature[], body: string): Promise<{ volume: number | null; box: [Vec3, Vec3] } | null> {
+    await this.ready;
+    const r = await this.call({ type: "sizes", features: lean(features), body });
+    if (r.type === "sizes") return r.sizes;
+    throw new Error(r.type === "error" ? r.message : "Could not measure the body");
   }
 
   /** Each body's health: valid, closed, solids, faces, volume (the console's sg.health()). */

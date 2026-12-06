@@ -321,6 +321,22 @@ export class MeasureTool implements Tool {
   }
 
   private measurements(): Row[] {
+    // A body's volume and size measured on the solid, asked of the engine once for the mesh shown: the mesh's figures
+    // are shown until they come, then these in their place.
+    for (const s of this.items) {
+      if (s.kind !== "body") continue;
+      const b = this.app.view.body(s.body);
+      if (!b || !wantExactSizes(b)) continue;
+      void this.app.kernel
+        .sizes(this.app.store.doc.features, s.body)
+        .then((got) => {
+          // (Only for the mesh it was asked for: the model made again since has its own.)
+          if (got && this.app.view.body(s.body)?.positions === b.positions && setExactSizes(b, got) && this.card) this.render();
+        })
+        .catch(() => {
+          // (The mesh's figures stay.)
+        });
+    }
     return measureRows(this.app.view, this.items, this.deltas);
   }
 }
@@ -648,6 +664,9 @@ const prepare = (pieces: Pieces): Prepared => ({ pieces, tree: boxTree(pieces) }
 interface MeshWork {
   parts: Map<string, Prepared>;
   sizes?: { min: number[]; max: number[]; volume: number };
+  /** The same measured on the solid, once the engine has said (asked: it has been asked). */
+  exact?: { min: number[]; max: number[]; volume: number };
+  asked?: boolean;
 }
 const work = new WeakMap<object, WeakMap<object, MeshWork>>();
 function workOf(a: object, b: object): MeshWork {
@@ -735,9 +754,32 @@ function linePieces(edgePositions: Float32Array, start: number, count: number): 
   return { k: 2, c };
 }
 
-/** A body's box and volume, worked out once for its mesh. */
+/**
+ * Should the engine be asked for this body's volume and box, measured on the solid? Once for each mesh: true the
+ * first time only. (The mesh's own are a little short on round bodies: a 20 mm round bar measured 19.988 x 19.994,
+ * its volume 0.16% less than it is.)
+ */
+export function wantExactSizes(b: BodyMesh): boolean {
+  const w = workOf(b.positions, b.indices);
+  if (w.asked) return false;
+  return (w.asked = true);
+}
+
+/** The engine's volume and box for this mesh's body: shown from now on. True if they are new. */
+export function setExactSizes(b: BodyMesh, got: { volume: number | null; box: [Vec3, Vec3] }): boolean {
+  const w = workOf(b.positions, b.indices);
+  const [min, max] = got.box;
+  if (w.exact || ![...min, ...max].every(Number.isFinite) || max.some((x, i) => x < min[i])) return false;
+  // (An open surface has no volume: the mesh's figure stays, as before.)
+  const volume = got.volume ?? bodySizes(b).volume;
+  w.exact = { min: [...min], max: [...max], volume };
+  return true;
+}
+
+/** A body's box and volume, worked out once for its mesh (or as the engine measured them on the solid). */
 function bodySizes(b: BodyMesh): { min: number[]; max: number[]; volume: number } {
   const w = workOf(b.positions, b.indices);
+  if (w.exact) return w.exact;
   if (w.sizes) return w.sizes;
   const min = [Infinity, Infinity, Infinity];
   const max = [-Infinity, -Infinity, -Infinity];

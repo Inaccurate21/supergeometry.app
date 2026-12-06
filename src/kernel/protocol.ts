@@ -192,6 +192,7 @@ export type Request =
   | { type: "regenerate"; features: Feature[]; saved?: boolean; refuse?: string[]; stuck?: string[]; keep?: { swapMB: number; capMB: number } }
   | { type: "export"; features: Feature[]; format: ExportFormat; bodies?: string[]; colors?: Record<string, string>; names?: Record<string, string> }
   | { type: "properties"; features: Feature[] }
+  | { type: "sizes"; features: Feature[]; body: string }
   | { type: "health"; features: Feature[] }
   | { type: "drawing"; features: Feature[]; views: ViewSpec[]; bodies?: string[] }
   // Taken at once, not in turn: the rebuild `of` (its request's id) ends before its next step. That one only: not
@@ -203,6 +204,8 @@ export type Response =
   | { type: "regenerated"; result: RegenResult }
   | { type: "exported"; blob: Blob }
   | { type: "properties"; bodies: BodyProps[] }
+  // (Null: no such body. `volume` null: an open surface.)
+  | { type: "sizes"; sizes: { volume: number | null; box: [Vec3, Vec3] } | null }
   | { type: "health"; bodies: BodyHealth[] }
   | { type: "drawing"; views: ProjectedView[] }
   // (`fault`: the step the engine broke down on, when that is what ended it.)

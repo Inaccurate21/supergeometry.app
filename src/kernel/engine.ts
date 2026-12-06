@@ -72,7 +72,7 @@ import { applyPlan, boundaryEdges, cachedPlan, cageParts, deleteFaces, facePiece
 import { useSafeBooleans, withoutInternals } from "./safeBooleans";
 import { useReleases } from "./release";
 import { keepVersions } from "./pastVersions";
-import { areaProperties, measureArea as trueArea, measureVolume, normalOnEdge, quickVolume, roughVolume, surfaceAt, volumeProperties } from "./ocFree";
+import { areaProperties, boxByFaces, measureArea as trueArea, measureVolume, normalOnEdge, quickVolume, roughVolume, surfaceAt, volumeProperties } from "./ocFree";
 import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceMesh } from "./meshing";
 import { loftInLine } from "./loftAlign";
 import { hasCurveOn, hasPointEdgeIn, mendFlatFaces, plainCopies, shapesMended } from "./health";
@@ -621,6 +621,25 @@ export async function bodyProperties(features: Feature[]): Promise<BodyProps[]> 
     const [lo, hi] = s.boundingBox.bounds as [Vec3, Vec3];
     return { id, name: names.get(id) ?? id, volume, area, center, box: [lo, hi] };
   });
+}
+
+/**
+ * One body's volume and box, measured on the solid (Measure asks for them when a body is picked: worked out from
+ * its mesh, a 20 mm round bar measured 19.988 x 19.994 and its volume 0.16% short). Null: no such body.
+ */
+export async function bodySizes(features: Feature[], id: string): Promise<{ volume: number | null; box: [Vec3, Vec3] } | null> {
+  const { ctx } = await run(features);
+  const s = ctx.bodies.get(id);
+  if (!s) return null;
+  let volume: number | null = null;
+  try {
+    const v = Math.abs(measureVolume(s));
+    if (Number.isFinite(v)) volume = v;
+  } catch {
+    // an open surface: no volume
+  }
+  const box = (boxByFaces(s) ?? s.boundingBox).bounds as [Vec3, Vec3];
+  return { volume, box };
 }
 
 /** Each body's health: valid, closed, solids, faces, volume (for checking a model from the console or the command line). */
