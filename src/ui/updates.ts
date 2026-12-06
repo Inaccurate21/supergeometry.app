@@ -96,6 +96,7 @@ export const UPDATES: Update[] = [
       "A text STL that was cut off part way is refused with a message. It came in as an open skin.",
       "Projects from the very first version open with the right shapes when a plate has a hole in its middle.",
       "Splitting a control-point spline or part of an ellipse keeps its shape.",
+      "A sweep keeps its whole path when one of the path's curves is split in the sketch. It stopped at the split, or said its curves no longer join.",
     ],
   },
   {
