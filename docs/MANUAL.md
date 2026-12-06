@@ -684,7 +684,8 @@ records, the guide text says what the buttons do.
   names and colours), **STEP** for other CAD programs (colours go
   with it, and a STEP file's own colours come in with its bodies),
   **Export USDZ** for AR on an iPhone or iPad and for 3D viewers. With bodies
-  selected (or isolated), only those are exported. On phones and tablets the
+  selected (or isolated), only those are exported (a hidden one too, when picked);
+  with none selected, every body on show is, and hidden bodies are left out. On phones and tablets the
   **share mark** next to each export (and Save) sends the file straight to
   another app - mail, messages, a slicer…
 - **File → Export sketch → DXF** saves a sketch's curves as a 2D drawing for

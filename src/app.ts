@@ -1,4 +1,4 @@
-import { exportName } from "./doc/exportName";
+import { exportBodies, exportName } from "./doc/exportName";
 import { nameProblem, renameVariable } from "./doc/renameVariable";
 import { isTouchDevice } from "./device";
 import { circleAxis } from "./tools/slots";
@@ -3082,8 +3082,7 @@ export class App implements AppContext {
 
   /** The bodies an export of the meshes takes: those picked or isolated, else those in view. */
   private exportIds(): string[] {
-    const ids = chosenBodies(this);
-    return (this.result?.bodies ?? []).filter((b) => (ids.length ? ids.includes(b.id) : !this.view.isHidden(b.id))).map((b) => b.id);
+    return exportBodies(this.result?.bodies ?? [], chosenBodies(this), (id) => this.view.isHidden(id));
   }
 
   private async usdzFile(): Promise<Blob | null> {
@@ -3214,12 +3213,14 @@ export class App implements AppContext {
   }
 
   private async export(format: ExportFormat, how: Delivery = "download"): Promise<void> {
-    // Selected bodies win; otherwise what's isolated; otherwise everything.
-    const picked = bodiesOf(this.selection);
-    const bodies = picked.length ? picked : (this.isolated ?? []).filter((id) => this.result?.bodies.some((b) => b.id === id));
+    // Selected bodies win; otherwise what's isolated; otherwise every body on show. (Hidden bodies went into the
+    // STL and STEP files too, where the other formats left them out.)
+    const bodies = chosenBodies(this);
+    const take = this.exportIds();
+    if (!take.length) return this.ui.toast("Nothing to export");
     try {
       this.ui.setStatus(`Exporting ${bodies.length ? `${bodies.length} bod${bodies.length > 1 ? "ies" : "y"} as ` : ""}${format.toUpperCase()}…`);
-      const blob = await this.kernel.export(this.store.doc.features, format, bodies.length ? bodies : undefined, this.store.doc.colors, this.store.doc.names);
+      const blob = await this.kernel.export(this.store.doc.features, format, take, this.store.doc.colors, this.store.doc.names);
       await this.deliver(blob, `${this.exportName(bodies)}.${format === "step" ? "step" : "stl"}`, how);
     } catch (err) {
       this.ui.toast(`Export failed: ${(err as Error).message}`, "error");

@@ -1,6 +1,6 @@
 // Run: npx tsx tests/exportname.test.ts
 // An exported file is named after the body in it, where there is one.
-import { exportName } from "../src/doc/exportName";
+import { exportBodies, exportName } from "../src/doc/exportName";
 import { check, done } from "./kit";
 
 const B = [{ id: "a", name: "Body 1" }, { id: "b", name: "Body 2" }];
@@ -14,4 +14,10 @@ check("...its only body, named: Box - Lid", exportName("Box", [B[0]], { a: "Lid"
 check("...both bodies: Box", exportName("Box", B, { a: "Lid" }) === "Box");
 check("a name with signs a file cannot have: they are dashes", exportName("", [B[0]], { a: "Lid 1/2: top?" }) === "Lid 1-2- top-", exportName("", [B[0]], { a: "Lid 1/2: top?" }));
 check("no bodies at all: the project's name", exportName("Box", [], {}) === "Box" && exportName("", [], {}) === "Untitled");
+
+// The bodies an export takes (STL and STEP took hidden bodies when none were picked; the other formats did not).
+const hid = (id: string) => id === "b";
+check("nothing picked: the bodies on show, the hidden one left out", exportBodies(B, [], hid).join() === "a");
+check("a hidden body picked: it is exported", exportBodies(B, ["b"], hid).join() === "b");
+check("every body hidden, nothing picked: nothing to export", exportBodies(B, [], () => true).length === 0);
 done();
