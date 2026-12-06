@@ -61,6 +61,16 @@ const checks: [string, () => string][] = [
     assert.ok(loop.entities.length <= 2);
     return `${entities.length} curves, ${size.map((v) => v.toFixed(1)).join(" x ")} mm`;
   }],
+  ["character references in values (&#10; line breaks) and a > inside a value", () => {
+    const area = (body: string) => arrangement(parseSVG(`<svg width="100mm" height="100mm" viewBox="0 0 100 100">${body}</svg>`).entities).regions.map((r) => r.area);
+    const a = area(`<path d="M0 0&#10;L10 0&#xA;L10 10&#10;L0 10Z"/>`);
+    const b = area(`<polygon points="0,0&#10;10,0&#10;10,10&#10;0,10"/>`);
+    const c = area(`<rect data-note="a &gt; b > c" width="4" height="4"/>`);
+    assert.ok(a.length === 1 && near(a[0], 100, 1e-6), JSON.stringify(a));
+    assert.ok(b.length === 1 && near(b[0], 100, 1e-6), JSON.stringify(b));
+    assert.ok(c.length === 1 && near(c[0], 16, 1e-6), JSON.stringify(c));
+    return "squares of 100, 100 and 16 mm²";
+  }],
 ];
 let failed = 0;
 for (const [name, fn] of checks) {

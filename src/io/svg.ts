@@ -76,19 +76,34 @@ function parseXml(text: string): El {
   const root: El = { name: "#root", attrs: {}, children: [] };
   const stack = [root];
   const src = text.replace(/<!--[\s\S]*?-->/g, "").replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, "").replace(/<\?[\s\S]*?\?>/g, "").replace(/<!DOCTYPE[\s\S]*?>/gi, "");
-  for (const [, close, name, rest, selfClose] of src.matchAll(/<(\/?)([\w:.-]+)([^>]*?)(\/?)>/g)) {
+  // (A ">" inside a quoted value is part of the value: it ended the element there, and the shape was lost.)
+  for (const [, close, name, rest, selfClose] of src.matchAll(/<(\/?)([\w:.-]+)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/g)) {
     if (close) {
       if (stack.length > 1) stack.pop();
       continue;
     }
     const attrs: Record<string, string> = {};
-    for (const [, k, , v1, v2] of rest.matchAll(/([\w:.-]+)\s*=\s*("([^"]*)"|'([^']*)')/g)) attrs[k] = v1 ?? v2 ?? "";
+    // Values as written, with their character references read (a file that wrote its path's line breaks as "&#10;"
+    // had the 10 taken for a number of the path: its shape came in wrong).
+    for (const [, k, , v1, v2] of rest.matchAll(/([\w:.-]+)\s*=\s*("([^"]*)"|'([^']*)')/g)) attrs[k] = unescapeXml(v1 ?? v2 ?? "");
     // style="stroke:…; transform:…" isn't geometry, except display:none.
     const el: El = { name: name.replace(/^svg:/, ""), attrs, children: [] };
     stack[stack.length - 1].children.push(el);
     if (!selfClose) stack.push(el);
   }
   return root;
+}
+
+const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+
+/** An attribute value's character references (&#10; &#x41; &amp; and the other four XML names) as the characters. */
+function unescapeXml(s: string): string {
+  if (!s.includes("&")) return s;
+  return s.replace(/&(?:#(\d+)|#x([\da-f]+)|(amp|lt|gt|quot|apos));/gi, (all, dec, hex, name) => {
+    const code = dec ? Number(dec) : hex ? parseInt(hex, 16) : -1;
+    if (code >= 0) return code <= 0x10ffff ? String.fromCodePoint(code) : all;
+    return NAMED[name.toLowerCase()] ?? all;
+  });
 }
 
 // ---------------------------------------------------------------- units
