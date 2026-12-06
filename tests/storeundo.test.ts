@@ -184,4 +184,37 @@ const index = (list: { id: string; modified: number }[]) => JSON.stringify(list.
   };
   check("what opens at the start, for each autosave: an older app's, the open project's, another project's (newer or not than its copy)", JSON.stringify(plans) === JSON.stringify(want), plans);
 }
+// An autosave that cannot be read (a newer app's, or damaged) opened as an empty project with no word, and that empty
+// project was then saved over the library copy and over the autosave.
+{
+  kv().clear();
+  const newer = JSON.stringify({ format: "super", version: 3, name: "X", features: [] });
+  const older = docText("X", ext("x", 1));
+  kv().set("autosave", newer);
+  kv().set("library-current", "X");
+  kv().set("project:X", older);
+  kv().set("library", index([{ id: "X", modified: 1 }]));
+  const s = new DocStore();
+  await s.load();
+  s.add(ext("e", 1));
+  await s.flush();
+  const list = JSON.parse(kv().get("library")!) as { id: string }[];
+  const aside = list.find((e) => e.id !== "X");
+  check("a newer app's autosave: said so, kept as it was in the library, the older copy untouched, a new project under its own id", s.unreadable?.newer === true && s.projectId !== "X" && kv().get("project:X") === older && !!aside && kv().get(`project:${aside.id}`) === newer && s.projectId !== aside.id, { unreadable: s.unreadable, id: s.projectId, list });
+}
+{
+  // Damaged, and its library copy the same: nothing more to keep; the copy is left as it was.
+  kv().clear();
+  const damaged = docText("X", ext("x", 1)).slice(0, 40);
+  kv().set("autosave", damaged);
+  kv().set("library-current", "X");
+  kv().set("project:X", damaged);
+  kv().set("library", index([{ id: "X", modified: 1 }]));
+  const s = new DocStore();
+  await s.load();
+  s.add(ext("e", 1));
+  await s.flush();
+  const list = JSON.parse(kv().get("library")!) as { id: string }[];
+  check("a damaged project: said so (not as a newer app's), its library copy left as it was, not kept twice", s.unreadable?.newer === false && s.projectId !== "X" && kv().get("project:X") === damaged && list.length === 1, { unreadable: s.unreadable, list });
+}
 done();

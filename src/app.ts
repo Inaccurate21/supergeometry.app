@@ -2799,6 +2799,14 @@ export class App implements AppContext {
     if ((await currentProjectId()) !== id) await setCurrentProject(id);
     this.projectId = id;
     this.store.projectId = id;
+    // The project could not be read: it is kept as it was, and a new empty one is open (under its own id).
+    const bad = this.store.unreadable;
+    if (bad) {
+      const note = bad.newer
+        ? "It was saved by a newer version of the app. It is kept as it was in File → Open: update the app (More → Update), then open it from there. A new empty project is open meanwhile."
+        : "Its saved copy is damaged. It is kept as it was in File → Open, where Download saves it as a file. A new empty project is open meanwhile.";
+      setTimeout(() => void this.ui.ask("This project could not be opened", note, [{ id: "ok", label: "OK", primary: true }]), 1500);
+    }
     // (The first build was asked for before the project was known: shown as last built now, while the engine loads.)
     if (!this.builtOnce) void this.showKept(this.store.doc.features);
     this.projectKept = (await libraryEntries()).some((e) => e.id === id);

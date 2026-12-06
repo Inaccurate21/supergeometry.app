@@ -2,7 +2,7 @@ import { entityPolylines } from "../sketch/curves";
 import { arrangement, regionRef } from "../sketch/regions";
 import { pointInPoly } from "../sketch/curves";
 import { resolveDoc } from "./params";
-import { currentProjectId, keepProject, libraryEntries, projectText } from "./library";
+import { currentProjectId, keepProject, libraryEntries, newProjectId, projectText } from "./library";
 import { emptyDoc, type Feature, type FeatureType, type ProjectDoc, type SketchEntity } from "./types";
 
 /** While set, commits made under the same key join into one undo step. */
@@ -122,6 +122,8 @@ export class DocStore {
    * that other one and written over its copy.
    */
   projectId: string | null = null;
+  /** The project to open could not be read at the start (newer: a newer app saved it). It is kept as it was. */
+  unreadable: { newer: boolean } | null = null;
 
   /** Restore the autosaved project (IndexedDB, or the old localStorage slot). */
   async load(): Promise<void> {
@@ -136,16 +138,29 @@ export class DocStore {
         if (d.features.length || entries.some((e) => e.id === plan.keep)) await keepProject(plan.keep, d.name, saved);
       }
     } catch {
-      // (Unreadable: left as it is.)
+      // (Unreadable: kept beside its project's copy, never over it.)
+      if (plan.keep && saved) await keepAside(saved, plan.keep);
     }
     const text = plan.from === "autosave" ? saved : plan.from === "library" && plan.id ? await projectText(plan.id) : null;
     if (text) {
       try {
         this.doc = migrate(JSON.parse(text));
-        if (plan.from === "autosave") await this.loadHistory(text);
       } catch {
-        // A broken autosave must never block the app.
+        // It cannot be read: damaged, or saved by a newer app. It opened as an empty project with no word, and that
+        // was then saved over its library copy and its autosave. Now it is kept as it is, it is said, and a new
+        // empty project opens under its own id.
+        let raw: { version?: unknown } | null = null;
+        try {
+          raw = JSON.parse(text);
+        } catch {
+          // (Not even its text.)
+        }
+        this.unreadable = { newer: typeof raw?.version === "number" && raw.version > 2 };
+        if (plan.from === "autosave") await keepAside(text, plan.id);
+        this.projectId = newProjectId();
       }
+      // (The undo steps on their own: they never keep the project from opening.)
+      if (plan.from === "autosave" && !this.unreadable) await this.loadHistory(text).catch(() => undefined);
     }
     this.loaded = true;
     this.untouched = true;
@@ -503,6 +518,22 @@ export function startPlan(s: StartState): StartPlan {
   // that project's copy was kept after it (it was, when the project was left: the autosave may be a step behind).
   const own = s.entries.find((e) => e.id === of.id);
   return { from: has(s.current) ? "library" : "none", id: s.current, keep: !own || own.modified < of.at ? of.id : null };
+}
+
+/**
+ * An autosave that cannot be read: into the library as a project of its own, as it is (to open after an update, or
+ * to download), unless its project's copy there is the same text. That copy is never written over.
+ */
+async function keepAside(text: string, id: string | null): Promise<void> {
+  if (id && (await projectText(id)) === text) return;
+  let name = "Project that could not be opened";
+  try {
+    const n = JSON.parse(text).name;
+    if (typeof n === "string" && n) name = n;
+  } catch {
+    // (Its name is not readable either.)
+  }
+  await keepProject(newProjectId(), name, text);
 }
 
 /** A short fingerprint of a saved project (FNV-1a, plus the length). */
