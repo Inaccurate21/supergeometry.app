@@ -144,6 +144,21 @@ const lip = (more: Record<string, unknown> = {}): Feature => ({ id: "L", name: "
   const q = await after([...plate, lip({ faces: [top], side: "outside", kind: "groove" })], "P");
   check("... and a groove round it", !q.err && near(volume(q.body), 60 * 40 * 5 - (60 * 40 - 57.6 * 37.6) * 1.7, 1e-5), `${q.err} ${volume(q.body)}`);
 }
+{
+  // One wall 0.8 thick, the lip 1 wide: built (as before), and a note now says where it is wider than the wall.
+  const thin = sketch("hs", XY(20), [rect("hr", 0.8, 2, 58, 38)]);
+  const tt: Feature[] = [...block("B", 60, 40, 20), thin, extrude("H", thin, -18, "cut", { target: "B" })];
+  const rt: any = await regenerate(tt);
+  const trim = faceRef("B", facing(rt, [0, 0, 1]).find((f: any) => near(f.center[2], 20, 1e-6)));
+  const said = (a: any) => (a.r.notes ?? []).map((x: any) => x.message).join(" ");
+  for (const side of ["inside", "outside"]) {
+    const a = await after([...tt, lip({ faces: [trim], side })], "B");
+    const at = said(a).match(/near \(([-\d.]+), ([-\d.]+), ([-\d.]+)\)/);
+    check(`a lip ${side} wider than one wall: made, and a note says where`, !a.err && /wider than the wall in places/.test(said(a)) && !!at && Math.abs(+at[1]) < 1.5 && near(+at[2], 20, 1) && near(+at[3], 20, 1e-6), `${a.err} ${said(a)}`);
+  }
+  const b = await after([...tray, lip()], "B");
+  check("... the walls all thicker than it: no note", !b.err && !/wider than the wall/.test(said(b)), said(b));
+}
 
 // ---------------------------------------------------------------- rib
 const rib = (sk: Feature, ids: string[], more: Record<string, unknown> = {}): Feature =>

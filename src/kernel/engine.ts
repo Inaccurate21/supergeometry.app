@@ -3100,7 +3100,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const id = f.faces[0].body;
       if (f.faces.some((x) => x.body !== id)) throw new Error("The rim's faces must be of one body");
       const body = need(bodies, id);
-      bodies.set(id, lipOn(body, f.faces.map((x) => resolveFace(body, x, (g) => g.geomType === "PLANE")), f));
+      bodies.set(id, lipOn(body, f.faces.map((x) => resolveFace(body, x, (g) => g.geomType === "PLANE")), f, editNotes));
       return;
     }
 

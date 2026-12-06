@@ -228,11 +228,13 @@ function moved(w: Wire, d: number, grow: boolean, n?: Vec3): Face | null {
  * the opening or the outside, raised by `height`. A groove: the same band cut into the rim, a clearance wider and
  * deeper - what the other half's lip sits in.
  */
-export function lipOn(body: Shape3D, faces: Face[], f: LipFeature): Shape3D {
+export function lipOn(body: Shape3D, faces: Face[], f: LipFeature, notes?: string[]): Shape3D {
   const groove = f.kind === "groove";
   const w = f.width + (groove ? f.clearance : 0);
   const h = f.height + (groove ? f.clearance : 0);
   let made = body;
+  // Where the band is wider than the wall: past the wall's other side (kept, and said once the band is made).
+  const wide: Vec3[] = [];
   for (const face of faces) {
     const n = norm(face.normalAt().toTuple() as Vec3);
     const over = Math.max(1e-3, h * 0.01);
@@ -241,12 +243,14 @@ export function lipOn(body: Shape3D, faces: Face[], f: LipFeature): Shape3D {
     const whole = measureVolume(slab);
     const tall = (g: Face): Shape3D => basicFaceExtrusion(g.translate(scale(n, -(h + 1))), new Vector(scale(n, 2 * (h + 1)))) as Shape3D;
     let band: Shape3D | null = null;
+    const past: Shape3D[] = [];
     if (f.side === "inside") {
       const holes = face.clone().innerWires();
       if (!holes.length) throw new Error("That face does not go round an opening: tap the rim of a hollow body (or set the side to Outside).");
       for (const hole of holes) {
         const grown = moved(hole, w, true);
         if (!grown) throw new Error("The lip could not follow the rim's shape");
+        past.push(tall(grown.clone() as Face).cut(tall(makeFace(face.clone().outerWire()))) as Shape3D);
         const part = slab.intersect(tall(grown)) as Shape3D;
         band = band ? (band.fuse(part) as Shape3D) : part;
       }
@@ -267,13 +271,27 @@ export function lipOn(body: Shape3D, faces: Face[], f: LipFeature): Shape3D {
         }
       }
       const less = moved(face.clone().outerWire(), w, false);
+      if (less) for (const hole of face.clone().innerWires()) past.push(tall(makeFace(hole)).cut(tall(less.clone() as Face)) as Shape3D);
       band = less ? (slab.cut(tall(less)) as Shape3D) : slab;
     }
     if (!band || !(measureVolume(band) > 1e-9)) throw new Error("The lip came out with nothing in it");
     if (measureVolume(band) > whole * 0.999) throw new Error(`The ${groove ? "groove" : "lip"} is as wide as the wall: make it narrower.`);
+    // A wall thinner than the band in places (one side of a box made thinner): built, as wide as the wall there.
+    const at = face.center.toTuple() as Vec3;
+    for (const p of past)
+      for (const s of pieces(p))
+        if (Math.abs(measureVolume(s)) > 2 * (h + 1) * w * w * 1e-3) {
+          const c = s.boundingBox.center as Vec3;
+          wide.push(sub(c, scale(n, dot(sub(c, at), n))));
+        }
     const before = pieces(made).length;
     made = (groove ? made.cut(band) : made.fuse(band)) as Shape3D;
     if (groove && pieces(made).length > before) throw new Error("The groove is so deep it cuts the body in two: make it shallower.");
+  }
+  if (wide.length && notes) {
+    const r = (x: number) => +x.toFixed(1);
+    const where = wide.slice(0, 3).map((p) => `(${p.map(r).join(", ")})`).join(", ");
+    notes.push(`The ${groove ? "groove" : "lip"} is wider than the wall in places, so there it takes the rim's whole width: near ${where}${wide.length > 3 ? " and more" : ""}. Make it narrower than the thinnest wall to keep a step there.`);
   }
   return made;
 }
