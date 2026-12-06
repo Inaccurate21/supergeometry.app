@@ -1,0 +1,41 @@
+// Run: npx tsx tests/projectupgrade.test.ts
+// Projects saved by the first version of the app (format 1: a rectangle by two corners, an extrude by the ids of the
+// curves it used, meaning each curve's inside less what lies inside that) brought up to today's form:
+// - A plate with a hole in its middle, a ring, a U: the shape's centroid is in the hole or outside it, and the shape
+//   was given to the wrong curve - the plate's extrude came in with nothing to build, or the hole only.
+import { parseProject } from "../src/doc/store";
+import { arrangement, resolveRegion } from "../src/sketch/regions";
+import { check, done } from "./kit";
+
+const old = (entities: unknown[], used: string[]) =>
+  JSON.stringify({
+    format: "tessel",
+    version: 1,
+    features: [
+      { id: "s", name: "Sketch", type: "sketch", plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, entities },
+      { id: "e", name: "Extrude", type: "extrude", source: { kind: "profile", sketch: "s", entities: used }, distance: 5, mode: "new" },
+    ],
+  });
+/** The areas of the regions the upgraded extrude uses, smallest first. */
+const used = (text: string) => {
+  const d = parseProject(text);
+  const sk = d.features.find((f) => f.id === "s") as { entities: never[] };
+  const ex = d.features.find((f) => f.id === "e") as { source: { regions: never[] } };
+  const arr = arrangement(sk.entities);
+  return ex.source.regions.map((r) => Math.round(resolveRegion(arr, r)!.area * 10) / 10).sort((a, b) => a - b);
+};
+const same = (a: number[], b: number[]) => a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) < 0.5);
+
+const plate = { id: "r", kind: "rect", a: [0, 0], b: [20, 20] };
+const hole = { id: "c", kind: "circle", center: [10, 10], radius: 3 };
+const p = used(old([plate, hole], ["r"]));
+check("a plate with a hole in its middle: the plate less the hole", same(p, [371.7]), p);
+const h = used(old([plate, hole], ["c"]));
+check("...the hole's circle: the disc", same(h, [28.3]), h);
+const both = used(old([plate, hole], ["r", "c"]));
+check("...both: both", same(both, [28.3, 371.7]), both);
+const ring = used(old([{ id: "b", kind: "circle", center: [0, 0], radius: 10 }, { id: "c", kind: "circle", center: [0, 0], radius: 5 }], ["b"]));
+check("a ring of two circles, the big one used: the ring", same(ring, [235.5]), ring);
+const u = used(old([{ id: "p", kind: "polyline", closed: true, points: [[0, 0], [30, 0], [30, 30], [20, 30], [20, 5], [10, 5], [10, 30], [0, 30]] }], ["p"]));
+check("a U, its centroid between its arms: the U", same(u, [650]), u);
+done();

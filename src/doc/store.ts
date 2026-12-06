@@ -1,5 +1,5 @@
 import { entityPolylines } from "../sketch/curves";
-import { arrangement, regionRef } from "../sketch/regions";
+import { arrangement, pointInRegion, regionRef } from "../sketch/regions";
 import { pointInPoly } from "../sketch/curves";
 import { resolveDoc } from "./params";
 import { currentProjectId, keepProject, libraryEntries, newProjectId, projectText } from "./library";
@@ -644,7 +644,10 @@ function regionsForEntities(entities: SketchEntity[], ids: string[]) {
   };
   return arr.regions
     .filter((r) => {
-      const owners = entities.filter((e) => pointInPoly(r.centroid, outline(e)));
+      // (A point inside the region, not its centroid: a plate's centroid is in its middle hole, a U's between its arms,
+      // and such a shape was given to the wrong curve - an old project's extrude came in with nothing to build.)
+      const at = pointInRegion(r);
+      const owners = entities.filter((e) => pointInPoly(at, outline(e)));
       if (!owners.length) return false;
       const smallest = owners.reduce((a, b) => (areaOf(outline(a)) < areaOf(outline(b)) ? a : b));
       return ids.includes(smallest.id);
