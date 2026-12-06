@@ -1957,8 +1957,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         return resolveFace(need(ctx.bodies, src.face.body), src.face).innerWires();
       };
       const holes = order.map((i) => holesOf(f.sections[i]));
-      if (holes.some((h) => h.length) && !holes.every((h) => h.length === 1)) throw new Error("Profiles with holes loft when each has one hole (a tube) - fill the holes, or give every profile one");
-      if (holes[0].length && (f.rails?.length || f.connections?.length)) throw new Error("Guide curves and connections work on profiles without holes");
+      // A tube: every profile a ring (one hole each). Any other mix of holes (a plate's face with its screw holes
+      // lofted to a plain shape) lofts by the outlines alone, as it always did.
+      const tube = holes.every((h) => h.length === 1);
+      if (tube && (f.rails?.length || f.connections?.length)) throw new Error("Guide curves and connections work on profiles without holes");
       const build = (start: Wire[]): Shape3D => {
         let wires = start;
         if ((f.startContinuity || f.endContinuity) && !f.guide && !f.closed) {
@@ -1985,7 +1987,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         }
       };
       let shape = build(order.map((i) => sourceWires(f.sections[i], ctx)[0]));
-      if (holes[0].length) {
+      if (tube) {
         const out = shape.cut(build(holes.map((h) => h[0])));
         if (isEmpty(out) || !shapeValid(out)) throw new Error("The holes of these profiles can't be lofted together");
         shape = out;

@@ -1,7 +1,7 @@
 // Sweep's Profile position, Orientation and Corners; Loft's start and end continuity.
 // Run: npx tsx tests/sweeploftopts.test.ts
 import type { Feature, Vec3 } from "../src/doc/types";
-import { after, check, circle, done, line, near, poly, sketch, volume, XY, XZ, YZ } from "./kit";
+import { after, check, circle, done, line, near, poly, rect, sketch, volume, XY, XZ, YZ } from "./kit";
 import { arrangement, regionRef } from "../src/sketch/regions";
 
 const regions = (sk: Feature) => arrangement((sk as { entities: never }).entities).regions.map(regionRef);
@@ -61,8 +61,8 @@ const sq = sketch("q", YZ(), [poly("r", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
   check("straight sides with continuity say why not", !!ruled.err, ruled.err);
 }
 
-// Loft between rings: a tube, its hole lofted too (the holes were filled in: a solid rod, no message). A ring to a
-// disc is refused.
+// Loft between rings: a tube, its hole lofted too (the holes were filled in: a solid rod, no message). Any other
+// mix of holes (a ring to a disc, a plate with two holes) lofts by the outlines alone.
 {
   const ring = (id: string, z: number, r: number) => sketch(id, XY(z), [circle(`${id}o`, 0, 0, r), circle(`${id}i`, 0, 0, r - 2)]);
   const lowRing = ring("ra", 0, 5);
@@ -73,7 +73,12 @@ const sq = sketch("q", YZ(), [poly("r", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
   check("a loft between rings is a tube", !tube.err && near(volume(tube.body), Math.PI * (25 - 9) * 10, 1e-3), { err: tube.err, v: volume(tube.body) });
   const disc = sketch("rd", XY(10), [circle("rdc", 0, 0, 5)]);
   const mixed = await after([lowRing, disc, lo([ringOnly(lowRing), { kind: "profile", sketch: "rd", regions: regions(disc) }])], "L");
-  check("a ring lofted to a disc is refused", /holes/.test(mixed.err ?? ""), mixed.err);
+  check("a ring lofted to a disc is a rod, from the outlines", !mixed.err && near(volume(mixed.body), Math.PI * 25 * 10, 1e-3), { err: mixed.err, v: mixed.body ? volume(mixed.body) : null });
+  const plate = (id: string, z: number) => sketch(id, XY(z), [rect(`${id}r`, -10, -5, 10, 5), circle(`${id}a`, -5, 0, 2), circle(`${id}b`, 5, 0, 2)]);
+  const pa = plate("pa", 0);
+  const pb = plate("pb", 10);
+  const two = await after([pa, pb, lo([ringOnly(pa), ringOnly(pb)])], "L");
+  check("plates with two holes each loft by their outlines", !two.err && near(volume(two.body), 200 * 10, 1e-3), { err: two.err, v: two.body ? volume(two.body) : null });
 }
 
 // A part of the path shorter than the profile needs to turn its corners: a U whose middle is 10 long, a tube 11
