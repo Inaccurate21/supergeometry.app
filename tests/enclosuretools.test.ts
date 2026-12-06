@@ -117,6 +117,27 @@ const lip = (more: Record<string, unknown> = {}): Feature => ({ id: "L", name: "
   const g = await after([...tray, lip({ faces: [floor] })], "B");
   check("a face that goes round no opening: refused, in words", !!g.err && /opening/.test(g.err), g.err);
 }
+{
+  // A rim at two heights (the right half of the walls 5 lower): each rim face is a U that stops at the step. Outside,
+  // the band ran along both sides of the wall and across the step's ends, with no word: refused, in words.
+  const ss = sketch("ss", XY(20), [rect("sr", 30, -1, 61, 41)]);
+  const stepped: Feature[] = [...block("B", 60, 40, 20), ss, extrude("ST", ss, -5, "cut", { target: "B" }), hollow, extrude("H", hollow, -18, "cut", { target: "B" })];
+  const rs: any = await regenerate(stepped);
+  const us = facing(rs, [0, 0, 1]).filter((f: any) => f.center[2] > 10);
+  for (const u of us)
+    for (const kind of ["lip", "groove"]) {
+      const a = await after([...stepped, lip({ faces: [faceRef("B", u)], side: "outside", kind, width: 0.5 })], "B");
+      check(`an outside ${kind} on a rim that steps (at ${u.center[2]}): refused, in words`, !!a.err && /all the way round at one height/.test(a.err), a.err);
+    }
+  // The top of a plain plate goes round no opening, and has nothing past its outline: a band round it, as before.
+  const plate = block("P", 60, 40, 5);
+  const rp: any = await regenerate(plate);
+  const top = faceRef("P", facing(rp, [0, 0, 1])[0]);
+  const p = await after([...plate, lip({ faces: [top], side: "outside" })], "P");
+  check("an outside lip on a plain plate's top: a band 1 wide round it", !p.err && near(volume(p.body), 60 * 40 * 5 + (60 * 40 - 58 * 38) * 1.5, 1e-5), `${p.err} ${volume(p.body)}`);
+  const q = await after([...plate, lip({ faces: [top], side: "outside", kind: "groove" })], "P");
+  check("... and a groove round it", !q.err && near(volume(q.body), 60 * 40 * 5 - (60 * 40 - 57.6 * 37.6) * 1.7, 1e-5), `${q.err} ${volume(q.body)}`);
+}
 
 // ---------------------------------------------------------------- rib
 const rib = (sk: Feature, ids: string[], more: Record<string, unknown> = {}): Feature =>

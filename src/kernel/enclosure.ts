@@ -246,6 +246,21 @@ export function lipOn(body: Shape3D, faces: Face[], f: LipFeature): Shape3D {
         band = band ? (band.fuse(part) as Shape3D) : part;
       }
     } else {
+      // A rim at two heights (a wall lower along one side) is faces that each stop at the step, not rings: moved in
+      // from its outline, the band ran along both sides of the wall and across the step's ends, with no word. Such
+      // a face has the body just past its outline (the floor under the opening, the wall at the step); the top of a
+      // plain plate does not.
+      if (!face.clone().innerWires().length) {
+        const e = Math.min(w, 0.5);
+        const wider = moved(face.clone().outerWire(), e, true);
+        if (wider) {
+          const reach = body.boundingBox.width + body.boundingBox.height + body.boundingBox.depth;
+          const column = (g: Face): Shape3D => basicFaceExtrusion(g.translate(scale(n, -reach)), new Vector(scale(n, reach + h))) as Shape3D;
+          const past = column(wider).cut(column(face.clone())) as Shape3D;
+          if (measureVolume(past.intersect(body) as Shape3D) > e * e * 1e-2)
+            throw new Error(`The rim must go all the way round at one height for an outside ${groove ? "groove" : "lip"}: this face stops at a step or a wall. Tap a rim that closes on itself.`);
+        }
+      }
       const less = moved(face.clone().outerWire(), w, false);
       band = less ? (slab.cut(tall(less)) as Shape3D) : slab;
     }
