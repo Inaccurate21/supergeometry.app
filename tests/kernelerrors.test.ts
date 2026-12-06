@@ -135,6 +135,9 @@ const errorOf = (r: any, id: string) => r.errors.find((e: any) => e.featureId ==
   trapAt = () => false;
   const back = await regenerate(project([round("R4", 2)]));
   check("...and the engine builds a round after it all", !back.errors.length && back.bodies.length === 1, back.errors);
+  // A sweep or loft given up for never finishing says what to try for it (not fewer edges, which it has none of).
+  const sw: any = await regenerate(project([{ id: "SW", name: "Sweep", type: "sweep" } as unknown as Feature, { id: "LO", name: "Loft", type: "loft" } as unknown as Feature, round("R5", 2)]), false, ["SW", "LO", "R5"], ["SW", "LO", "R5"]);
+  check("a sweep, a loft and a round that never finished: refused, each in its own words", /smoother path/.test(errorOf(sw, "SW")) && /fewer or simpler profiles/.test(errorOf(sw, "LO")) && /fewer edges/.test(errorOf(sw, "R5")), sw.errors);
 }
 (Solid.prototype as any).fillet = own;
 
@@ -259,6 +262,28 @@ const errorOf = (r: any, id: string) => r.errors.find((e: any) => e.featureId ==
       const took = clock() - t0;
       const second = SlowEngine.made[SlowEngine.made.length - 1];
       check("a round with no end: given up after the limit of watched time, built again without it on a new engine", first.gone && second !== first && second.asked.some((a) => !!a.refuse?.includes("R") && !!a.stuck?.includes("R")) && took >= 5000 && took < 9000, { took, engines: SlowEngine.made.length - before });
+    }
+    // A sweep with no end (a twisted one along a path with sharp corners): given up too, after its own limit. It
+    // spun till Stop was pressed.
+    {
+      const sweepLimit = KernelClient.SWEEP_LIMIT_MS;
+      KernelClient.SWEEP_LIMIT_MS = 5000;
+      try {
+        const before = SlowEngine.made.length;
+        const client = new KernelClient();
+        await client.ready;
+        SlowEngine.takes = 0;
+        const first = SlowEngine.made[before];
+        const t0 = clock();
+        await client.regenerate([...block("B", 20, 20, 20), { id: "R", name: "Sweep", type: "sweep" } as unknown as Feature], true);
+        const took = clock() - t0;
+        const second = SlowEngine.made[SlowEngine.made.length - 1];
+        check("a sweep with no end: given up after its limit, built again without it on a new engine", first.gone && second !== first && second.asked.some((a) => !!a.refuse?.includes("R") && !!a.stuck?.includes("R")) && took >= 5000 && took < 9000, { took });
+      } finally {
+        KernelClient.SWEEP_LIMIT_MS = sweepLimit;
+      }
+      const at = (type: string) => KernelClient.stepLimitMs({ id: "x", name: "x", type } as unknown as Feature);
+      check("...a loft too; rounds keep theirs; other steps have none, and no sweep that works is near it", at("loft") === KernelClient.SWEEP_LIMIT_MS && at("fillet") === KernelClient.BLEND_LIMIT_MS && at("chamfer") === KernelClient.BLEND_LIMIT_MS && at("extrude") === undefined && at("boolean") === undefined && KernelClient.SWEEP_LIMIT_MS >= 60_000);
     }
   } finally {
     KernelClient.BLEND_LIMIT_MS = limit;

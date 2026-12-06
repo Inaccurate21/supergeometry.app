@@ -371,7 +371,11 @@ let refusedIds = new Set<string>();
  */
 let stuckIds = new Set<string>();
 const STUCK_TEXT = "This step did not finish: the geometry engine kept working on it with no end. Try another size, or fewer edges at once - or delete it";
-const isRefusal = (text: string | undefined): boolean => text === FAULT_TEXT || text === STUCK_TEXT;
+/** The same for a sweep or a loft (the words for a round asked for fewer edges, which they have none of). */
+const STUCK_SWEEP_TEXT = "This step did not finish: the geometry engine kept working on it with no end. Try a smoother path (rounded corners), a smaller profile or less twist - or delete it";
+const STUCK_LOFT_TEXT = "This step did not finish: the geometry engine kept working on it with no end. Try fewer or simpler profiles, or fewer guide curves - or delete it";
+const stuckText = (f: Feature): string => (f.type === "sweep" ? STUCK_SWEEP_TEXT : f.type === "loft" ? STUCK_LOFT_TEXT : STUCK_TEXT);
+const isRefusal = (text: string | undefined): boolean => text === FAULT_TEXT || text === STUCK_TEXT || text === STUCK_SWEEP_TEXT || text === STUCK_LOFT_TEXT;
 /**
  * Steps the engine broke down on once, in an engine that had done other work before. That may be what it did
  * before, not the step: an engine that has caught a few hundred thousand of the kernel's errors breaks down on
@@ -1226,7 +1230,7 @@ async function run(features: Feature[], saved = false) {
           editNotes.length = 0;
           sameSizesAgain();
           if (crashed.has(key)) throw new Error(crashed.get(key));
-          if (refusedIds.has(f.id)) throw new Error(stuckIds.has(f.id) ? STUCK_TEXT : FAULT_TEXT);
+          if (refusedIds.has(f.id)) throw new Error(stuckIds.has(f.id) ? stuckText(f) : FAULT_TEXT);
           if (damaged(f)) throw new Error(DAMAGED_TEXT);
           reading = reads;
           const touched = touchedBodies(f, ctx);
