@@ -84,6 +84,11 @@ export const UPDATES: Update[] = [
       "A loft from a face with several holes, or from a ring to a plain shape, builds again from the outlines. Two rings still make a tube.",
       "A typed inch fraction after a function or with a minus under the line reads right: sqrt(4)*3/8in is three quarters of an inch.",
       "Work left by another tab is not lost when the device is full at the next start: its project is the one that opens.",
+      "A face pulled past the point where its sloped sides meet is refused with a reason. It stopped short of the typed value without a word.",
+      "Move Face on a small part can go several times the part's own length: a short pin can be made long.",
+      "A top with a rounded dimple pushed down with Offset Face stays flat round the dimple. A thin ring was left standing.",
+      "Move Face no longer closes a lid over a rounded dimple, which left a hidden hollow inside the body.",
+      "A round or bevel of size 0 says so. It made a 1 mm one, and a size below 0 did nothing.",
     ],
   },
   {
