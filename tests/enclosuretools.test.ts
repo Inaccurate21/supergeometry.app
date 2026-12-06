@@ -96,6 +96,12 @@ const snap = (more: Record<string, unknown> = {}): Feature =>
   const outside = faceRef("B", facing(r0, [-1, 0, 0]).find((f: any) => near(f.center[0], 0, 1e-6)));
   const o = await after([...tray, snap({ kind: "slot", face: outside, at: [0, 20, 12], through: true })], "B");
   check("... from the outside, through that wall only", !o.err && near(volume(o.body), V - 5.4 * 2.4 * 2, 1e-5), `${V - volume(o.body)} ${o.errors}`);
+  // Its middle inside the wall that meets this one at the corner: it cut a channel along that whole wall. Refused,
+  // in words; clear of it, as before.
+  const m = await after([...tray, snap({ kind: "slot", face: outside, at: [0, 1, 12], through: true })], "B");
+  check("a through slot whose middle is in the meeting wall: refused, in words", !!m.err && /wall that meets this one/.test(m.err), `${m.err} ${V - volume(m.body)}`);
+  const k = await after([...tray, snap({ kind: "slot", face: outside, at: [0, 4, 12], through: true })], "B");
+  check("... clear of it: through that wall only", !k.err && near(volume(k.body), V - 5.4 * 2.4 * 2, 1e-5), `${V - volume(k.body)} ${k.errors}`);
   const c = await after([...tray, snap({ kind: "slot", face: wall, at: [2, 200, 12] })], "B");
   check("a slot off the face: refused, in words", !!c.err && /off the body/.test(c.err), c.err);
 }

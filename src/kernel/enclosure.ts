@@ -162,6 +162,11 @@ export function snapOn(body: Shape3D, f: SnapFeature, at: Vec3, out: Vec3): Shap
       const corner = (a: number, b: number): Vec3 => add(add(at, scale(u, a)), scale(v, b));
       const [mid, c1, c2, c3, c4] = [at, corner(-H / 2, -W / 2), corner(H / 2, -W / 2), corner(H / 2, W / 2), corner(-H / 2, W / 2)].map(exit);
       const tol = Math.max(1e-3, Math.min(W, H) * 0.02);
+      // Its middle in a wall that meets this one (a slot at a corner of a box): straight on from there is along that
+      // wall, and the slot was cut as a channel down its whole length. Its corners clear of that wall come out
+      // through this one, at well under half the depth.
+      const shallow = Math.min(c1, c2, c3, c4);
+      if (shallow <= reach && mid > 2 * shallow + tol) throw new Error("The slot's middle is inside a wall that meets this one, so it would cut along that wall: move the slot clear of it.");
       const flatSide = mid <= reach && Math.abs(c1 + c3 - 2 * mid) <= tol && Math.abs(c2 + c4 - 2 * mid) <= tol;
       const deepest = flatSide ? Math.max(mid, c1, c2, c3, c4) : mid;
       depth = deepest > reach ? deepest : deepest + Math.max(1e-3, Math.min(W, H) * 0.01);
