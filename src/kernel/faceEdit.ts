@@ -1018,7 +1018,25 @@ function offsetByContinuation(body: Shape3D, F: Face, d: number): Shape3D {
   const nbrs = neighbours(body, F);
   // The slab between one of F's outlines (its outer one, or a hole's) and
   // where that outline goes: the outline as a loop of edges, end to end.
-  const column = (edges: Edge[]): Shape3D => {
+  let straight = false;
+  const column = (edges: Edge[], inner = false, back = false): Shape3D => {
+    // Every wall along this outline standing straight up from the face (flat ones square to it, round ones with
+    // their axis along its normal): where the outline goes is the outline itself, moved straight. Exactly that,
+    // not a fitted copy of it: the fitted one lies a hair off a round wall, and cut from the body it could take
+    // nothing away at all (the end of a hinge knuckle with a cone standing on it).
+    const upright = edges.every((e) => {
+      const g = nbrs.find((h) => h.edges.some((he) => he.isSame(e)));
+      if (!g) return false;
+      if (g.geomType === "PLANE") return Math.abs(dot(planeOf(g).normal, n)) <= 1e-9;
+      const cy = g.geomType === "CYLINDRE" ? cylinderOf(g) : null;
+      return !!cy && Math.abs(Math.abs(dot(norm(cy.a), n)) - 1) <= 1e-9;
+    });
+    if (upright) {
+      straight = true;
+      const at = makeFace(assembleWire(edges.map((e) => e.clone())));
+      // (`back`: the same piece, made from its far end towards the face - see below.)
+      return (back ? basicFaceExtrusion(at.translate(scale(n, d)) as Face, new Vector(scale(n, -d))) : basicFaceExtrusion(at, new Vector(scale(n, d)))) as Shape3D;
+    }
     const ends = (e: { startPoint: { toTuple(): number[] }; endPoint: { toTuple(): number[] } }): [Vec3, Vec3] => [e.startPoint.toTuple() as Vec3, e.endPoint.toTuple() as Vec3];
     const order: { k: number; rev: boolean }[] = [{ k: 0, rev: false }];
     const used = new Set([0]);
@@ -1034,7 +1052,9 @@ function offsetByContinuation(body: Shape3D, F: Face, d: number): Shape3D {
     }
     // Where a point on edge k goes: along its neighbour, across the edge, out of F's plane.
     // Cutting: the cutter reaches a hair past the walls and above F, so no sliver stays on the coincident surfaces.
-    const eps = d < 0 ? size * 1e-4 : 0;
+    // (Not round something standing on the face - a hole in its outline: what is kept there would start a hair
+    // above its foot and so a hair wider than it, a ledge that thin left round the foot.)
+    const eps = d < 0 && !inner ? size * 1e-4 : 0;
     const outward = (k: number, t: number): Vec3 => {
       const e = edges[k];
       const g = nbrs.find((h) => h.edges.some((he) => he.isSame(e)))!;
@@ -1157,13 +1177,49 @@ function offsetByContinuation(body: Shape3D, F: Face, d: number): Shape3D {
     const b = assembleWire(upperEdges);
     return loft(d > 0 ? [a, b] : [b, a], { ruled: true }) as Shape3D;
   };
-  let slab = column(F.clone().outerWire().edges);
-  // A hole in F (or something standing on it): the slab stops at its walls,
-  // carried on the same way. (Over the whole outline, a top pulled up closed
-  // the hole through it with a lid; pushed down, it cut a boss off at its foot.)
-  for (const hole of F.clone().innerWires()) slab = slab.cut(column(hole.edges)) as Shape3D;
-  const out = d > 0 ? body.fuse(slab) : body.cut(slab);
-  return sanity(body, out);
+  // `apart`: cutting, the whole outline's piece taken away first and what stood in each hole put back after (the
+  // same body; a round wall the piece made more of is then joined to it as one face - with the holes cut out of
+  // the piece first, the kernel left the wall in two).
+  const make = (apart: boolean, back: boolean): Shape3D => {
+    const outer = column(F.clone().outerWire().edges, false, back);
+    // A hole in F (or something standing on it): the slab stops at its walls,
+    // carried on the same way. (Over the whole outline, a top pulled up closed
+    // the hole through it with a lid; pushed down, it cut a boss off at its foot.)
+    const holes = F.clone().innerWires().map((hole) => column(hole.edges, true));
+    let slab = outer;
+    for (const h of holes) slab = slab.cut(h) as Shape3D;
+    let out: Shape3D;
+    if (apart) {
+      out = body.cut(outer);
+      for (const h of holes) {
+        const keep = body.intersect(h.intersect(outer) as Shape3D);
+        if (!isEmpty(keep)) out = out.fuse(keep as Shape3D);
+      }
+    } else out = d > 0 ? body.fuse(slab) : body.cut(slab);
+    // (Nothing added or taken away though there was something to: not a move made, and not one to pass off as made.)
+    const moved = Math.abs(measureVolume(slab));
+    if (moved > 0 && Math.abs(measureVolume(out) - measureVolume(body)) < moved * 1e-3) throw new Error("The face could not be moved here");
+    return sanity(body, out);
+  };
+  let out = make(false, false);
+  // A straight piece cut away and more faces than the body had: a round wall may be left in two, the part of it
+  // the piece made beside the part that was there (one surface, but the kernel joins them only when the piece was
+  // made going the same way along it as the wall was). The other ways of making the same cut, and the one that
+  // takes the same away and leaves the fewest faces.
+  if (d < 0 && straight && out.faces.length > body.faces.length) {
+    const took = measureVolume(out) - measureVolume(body);
+    const solids = subShapes(out, "SOLID").length;
+    for (const [apart, back] of [[true, true], [true, false], [false, true]]) {
+      if (out.faces.length <= body.faces.length) break;
+      try {
+        const other = make(apart, back);
+        if (other.faces.length < out.faces.length && subShapes(other, "SOLID").length === solids && shapeValid(other) && Math.abs(measureVolume(other) - measureVolume(body) - took) <= Math.abs(took) * 1e-3) out = other;
+      } catch {
+        // (as it was made)
+      }
+    }
+  }
+  return out;
 }
 
 /** Offset a face along its normal: flat faces move, cylinders change radius. */
