@@ -99,6 +99,9 @@ check("len", "length", 3); // read again for the unit now in use
 // 3/8 of an inch, 0.0148 mm).
 check("1/2in", "length", 12.7);
 check("3/8in", "length", 9.525);
+check("sqrt(4)*3/8in", "length", 19.05);
+check("3/-8in", "length", -9.525);
+check("pi/8in", "length", (Math.PI / 8) * 25.4);
 check('3/8"', "length", 9.525);
 check("1/2 in", "length", 12.7);
 check("10mm/2", "length", 5);
