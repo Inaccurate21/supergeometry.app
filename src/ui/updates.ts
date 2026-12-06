@@ -70,7 +70,7 @@ export const UPDATES: Update[] = [
       "STL and STEP export leave hidden bodies out when nothing is selected, like the other formats. A hidden body you select is still exported.",
       "DXF drawings made in inches, feet, cm or m come in at their real size, and the app tells you when blocks in the file were left out.",
       "Splitting a body with several planes keeps each piece's name when you change sizes, so later steps stay on the right piece. In a project that already has such a split, the pieces may swap names once: check the steps after it.",
-      "Measure shows a whole body's exact volume and size. Round bodies read a little small.",
+      "Measure shows a whole body's exact volume and size. Round bodies no longer read a little small.",
       "An outside lip or groove on a rim that steps to another height is refused with a message, instead of making a wrong band.",
       "A through snap-fit slot placed in a corner wall is refused instead of cutting a channel along that wall.",
       "Shell after an uneven Scale on a round body explains why it can't be made, and suggests shelling first.",
