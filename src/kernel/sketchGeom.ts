@@ -94,9 +94,21 @@ function outlinesOf(arr: Arrangement, regions: Region[]): { outer: Loop; holes: 
       if (next === first) break;
       cur = next;
     }
-    const poly: Vec2[] = [];
-    for (const r of pieces) poly.push(...polyOf(r).slice(0, -1));
-    rings.push({ pieces, poly });
+    // A ring that comes back to a point it passed (two shapes that touch at a corner, two circles that touch) is two
+    // rings there, each its own outline: as one ring it crossed itself, and no face could be made of it.
+    const runs: LoopRef[][] = [];
+    const stack: LoopRef[] = [];
+    for (const r of pieces) {
+      stack.push(r);
+      const k = stack.findIndex((q) => from(q) === to(r));
+      if (k >= 0) runs.push(stack.splice(k));
+    }
+    if (stack.length) runs.push(stack);
+    for (const run of runs) {
+      const poly: Vec2[] = [];
+      for (const r of run) poly.push(...polyOf(r).slice(0, -1));
+      rings.push({ pieces: run, poly });
+    }
   }
   const area = (poly: Vec2[]) => {
     let s = 0;

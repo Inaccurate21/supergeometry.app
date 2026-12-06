@@ -84,6 +84,21 @@ const long = await bodyAfter(wrapOf([rect("l", -70, 20, 70, 30)], 2), "C");
 check("longer than the way round: said so", /longer than the way round/.test(long.err ?? ""), long.err);
 const tilted = await bodyAfter(wrapOf(lbl, 2, { origin: [20, 0, 0], xDir: [0, 1, 0], normal: [Math.SQRT1_2, 0, Math.SQRT1_2] }), "C");
 check("a plane across the axis: asked for one along it", /along the round face's axis/.test(tilted.err ?? ""), tilted.err);
+// A plane through the axis: wrapped from where its normal points out, every shape on it, not only one across the
+// axis. (A shape to one side of the axis came to nothing: "This object has been deleted".)
+for (const [what, es] of [["to one side of the axis", [rect("l", 10, 20, 30, 30)]], ["across it", [rect("l", -10, 20, 10, 30)]], ["two, one each side", [rect("l", -15, 20, -5, 30), rect("m", 5, 20, 15, 30)]]] as const) {
+  const mid = await bodyAfter(wrapOf([...es], 2, { origin: [0, 0, 0], xDir: [0, 1, 0], normal: [1, 0, 0] }), "C");
+  check(`a sketch on a plane through the axis, ${what}: raised 2, 420 mm³ more`, !mid.err && Math.abs(measureVolume(mid.s) - vc - 420) < 1 && isHealthy(healthOf(mid.s)), mid.err ?? (measureVolume(mid.s) - vc).toFixed(3));
+}
+// A shape wholly past an end of the round face: refused, saying so. (Raised, it stood in the air off the end as a
+// second piece; sunk, nothing happened, with no word.) Half over the end: made as before.
+for (const [what, y0] of [["above the top", 70], ["below the bottom", -20]] as const)
+  for (const h of [2, -1]) {
+    const offEnd = await bodyAfter(wrapOf([rect("l", -10, y0, 10, y0 + 10)], h), "C");
+    check(`a shape ${what}, ${h > 0 ? "raised" : "sunk"}: refused, it is off the face`, /off the round face/.test(offEnd.err ?? ""), offEnd.err ?? (measureVolume(offEnd.s) - vc).toFixed(3));
+  }
+const overEnd = await bodyAfter(wrapOf([rect("l", -10, 55, 10, 65)], -1), "C");
+check("a shape half over the top, sunk 1: half of it cut, 97.5 mm³ less", !overEnd.err && Math.abs(vc - measureVolume(overEnd.s) - 97.5) < 1, overEnd.err ?? (vc - measureVolume(overEnd.s)).toFixed(3));
 
 // ---- Project as Sketch (a sketch's shapes onto another plane, square to it).
 {

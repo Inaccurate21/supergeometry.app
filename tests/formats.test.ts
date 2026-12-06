@@ -28,6 +28,9 @@ const bytes = async (b: Blob) => new Uint8Array(await b.arrayBuffer());
   const at = 84 + 50 + 12;
   const p = [dv.getFloat32(at, true), dv.getFloat32(at + 4, true), dv.getFloat32(at + 8, true)];
   check("a slicer's 3MF: its meshes as STL, components placed, inches to mm", r.format === "stl" && n === 2 && Math.abs(p[0] - 76.2) < 1e-3 && Math.abs(p[2] - 50.8) < 1e-3, { n, p });
+  // The same written with single quotes round its values (as XML allows): read the same (it had no triangles).
+  const single = await read3mf(await bytes(await zip([{ name: "3D/3dmodel.model", data: new TextEncoder().encode(xml.replace(/"/g, "'")) }])));
+  check("...the same file with its values in single quotes reads the same", single.format === "stl" && Buffer.from(single.bytes).equals(Buffer.from(r.bytes)), single.bytes.length);
 }
 
 // Bambu Studio / Orca / PrusaSlicer: the main model only places an object whose mesh is in another

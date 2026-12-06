@@ -114,6 +114,8 @@ export function kernelRefusal(type: string, err: unknown): string | null {
     }
     return null;
   }
+  // (A box asked of a shape with nothing in it: the step left nothing, no length was zero.)
+  if (/Bnd_Box is void/.test(said.words)) return "That edit would leave nothing solid";
   if (said.kind === "Standard_ConstructionError" || said.kind === "gp_VectorWithNullMagnitude") return "The kernel was given something of no size here (a length of zero, or two points in one place?) - check its values";
   return null;
 }

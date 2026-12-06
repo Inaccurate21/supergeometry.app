@@ -66,4 +66,11 @@ const realsAs = (r: string, g: string, b: string) => `#10=MANIFOLD_SOLID_BREP(''
 `;
 const ex = [stepColours(realsAs("0.E+000", "0.E+000", "1.E+000"))[0], stepColours(realsAs("2.5E-01", "5.E-01", "1.E+000"))[0]];
 check("colours written with exponents (1.E+000)", ex[0] === "#0000ff" && ex[1] === "#4080ff", ex.join(" "));
+{
+  // The names given to bodies in Items go into the STEP file with them (each was Body 1, Body 2... there); a body
+  // with none, or a blank one, keeps the app's own.
+  const named = await (await exportBodies(fs, "step", undefined, undefined, { a: "Hinge leaf", b: "  " })).text();
+  const parts = [...named.matchAll(/PRODUCT\('([^']*)'/g)].map((m) => m[1]);
+  check("a body's name from Items is the part's name in the STEP file; the others keep theirs", parts.join() === "Hinge leaf,Body 2,Body 3", parts.join(" | "));
+}
 done();

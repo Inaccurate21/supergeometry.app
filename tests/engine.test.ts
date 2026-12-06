@@ -202,6 +202,16 @@ for (const [name, features, describe] of tests) {
   console.log(ok ? "ok  " : "FAIL", "union of bodies that don't touch is refused");
 }
 
+// Union of bodies that meet only along an edge: refused, and said as that (they were said not to touch).
+{
+  const sq = [{ id: "fr", kind: "rect", center: [25, 15], w: 10, h: 10, rotation: 0 }];
+  const r = await regenerate([...base, sketch("edge", XY, sq), { id: "fe", name: "Extrude", type: "extrude", source: { kind: "profile", sketch: "edge", regions: regions(sq) }, distance: 10, mode: "new" },
+    { id: "un", name: "Union", type: "boolean", op: "union", target: "e1", tools: ["fe"] }]);
+  const ok = r.errors.some((e) => e.featureId === "un" && /only meet along an edge/.test(e.message));
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", "union of bodies that meet only along an edge says so", r.errors.map((e) => e.message).join());
+}
+
 // A profile with a spline starting on the revolve axis turns (no Travel needed).
 {
   const prof = [
@@ -218,6 +228,20 @@ for (const [name, features, describe] of tests) {
   const ok = !r.errors.length && r.bodies.length === 1;
   if (!ok) failed++;
   console.log(ok ? "ok  " : "FAIL", "revolve: spline leaving the axis", r.errors.map((e) => e.message).join());
+}
+
+// A revolve whose axis line was deleted from its sketch turns round the axis as last saved: said in a note (it was
+// quiet about it).
+{
+  const box = { id: "b", kind: "polyline", points: [[0, 10], [20, 10], [20, 30], [0, 30]], closed: true };
+  const ax = { id: "ax", kind: "line", a: [-10, 0], b: [40, 0] };
+  const rev = (es: unknown[]) => [sketch("rv", XY, es), { id: "rev", name: "Revolve", type: "revolve", source: { kind: "profile", sketch: "rv", regions: regions([box]) }, axis: { origin: [-10, 0, 0], dir: [1, 0, 0], ref: { kind: "sketchLine", sketch: "rv", entity: "ax" } }, angle: 360, mode: "new" } as Feature];
+  const has = await regenerate(rev([box, ax]));
+  const gone = await regenerate(rev([box]));
+  const said = (r: typeof gone) => (r.notes ?? []).map((n) => n.message).join(" ");
+  const ok = !has.errors.length && !/axis is gone|line used as its axis/.test(said(has)) && !gone.errors.length && gone.bodies.length === 1 && /sketch line used as its axis is gone/.test(said(gone));
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", "revolve: its axis line deleted, a note says so", said(gone), gone.errors.map((e) => e.message).join());
 }
 
 // Extruding a ring drawn from a body's own edge (a hair off its surface) still cuts through it.
@@ -246,6 +270,16 @@ for (const [name, features, describe] of tests) {
   const ok = r.bodies[0].openEdges.length === 0;
   if (!ok) failed++;
   console.log(ok ? "ok  " : "FAIL", "closed box has no open edges:", r.bodies[0].openEdges.length);
+}
+
+// A pattern whose count works out to 1 (from a variable): no copies, and a note now says why (it said nothing).
+{
+  const one = await regenerate([...base, { id: "lp", name: "Pattern", type: "transform", bodies: ["e1"], copy: true, op: { kind: "linear", dir: [0, 1, 0], spacing: 30, count: 1 } } as Feature]);
+  const two = await regenerate([...base, { id: "lp", name: "Pattern", type: "transform", bodies: ["e1"], copy: true, op: { kind: "linear", dir: [0, 1, 0], spacing: 30, count: 2 } } as Feature]);
+  const said = (r: typeof one) => (r.notes ?? []).map((n) => n.message).join(" ");
+  const ok = !one.errors.length && /count is 1, so there are no copies/.test(said(one)) && !/count is 1/.test(said(two)) && two.bodies.length === one.bodies.length + 1;
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", "pattern with a count of 1: a note says there are no copies", said(one), one.errors.map((e) => e.message).join());
 }
 
 const stl = await exportBodies(base, "stl");

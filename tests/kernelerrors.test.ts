@@ -39,6 +39,17 @@ import type { Feature, PlaneDef, SketchEntity } from "../src/doc/types";
   }
   check("a direction of no length: said as something of no size", kernelWords(zero)?.kind === "Standard_ConstructionError" && /something of no size/.test(kernelRefusal("extrude", zero) ?? ""), kernelWords(zero));
   letGo(zero);
+  // A box asked of an empty shape: the kernel's same kind of error, but no length was zero.
+  let empty: unknown;
+  try {
+    const box = makeBox([0, 0, 0], [10, 10, 10]);
+    void box.cut(makeBox([-1, -1, -1], [11, 11, 11])).boundingBox.bounds;
+  } catch (err) {
+    empty = err;
+  }
+  check("the box of a shape with nothing in it: the kernel's error", isKernelError(empty) && /Bnd_Box is void/.test(kernelWords(empty)?.words ?? ""), kernelWords(empty));
+  check("...said as nothing left, not as something of no size", kernelRefusal("hole", empty) === "That edit would leave nothing solid", kernelRefusal("hole", empty));
+  letGo(empty);
   // Many let go: the engine still works, and they are added up.
   const n0 = kernelStackTakenKB();
   for (let i = 0; i < 2000; i++)
@@ -54,6 +65,18 @@ import type { Feature, PlaneDef, SketchEntity } from "../src/doc/types";
 
 // ---------------------------------------------------------------- a step's refusal in those words
 {
+  // A step that takes the whole body away: said as that. (It said the kernel was given a length of zero.)
+  {
+    const top = { body: "E", center: [10, 10, 20], normal: [0, 0, 1], area: 400 };
+    const hole = (d: number, through: boolean) => ({ id: "H", name: "H", type: "hole", face: top, at: [10, 10, 20], diameter: d, through, depth: 30, head: "none", headDiameter: 4, headDepth: 1 }) as unknown as Feature;
+    const slab = (t: number) => ({ id: "T", name: "T", type: "thicken", body: "E", faces: [top], thickness: t }) as unknown as Feature;
+    for (const [what, f] of [["a hole wider than the body, through", hole(100, true)], ["...to a depth", hole(100, false)], ["a slab cut as deep as the body", slab(-20)], ["...deeper", slab(-25)]] as const) {
+      const e = await after([...block("E", 20, 20, 20), f], "E");
+      check(`${what}: refused as leaving nothing`, e.errors.length === 1 && /would leave nothing solid$/.test(e.errors[0]), e.errors);
+    }
+    const ok = await after([...block("E", 20, 20, 20), hole(5, true), slab(-5)], "E");
+    check("...a hole and a slab cut that leave a body: built", !ok.errors.length && !!ok.body, ok.errors);
+  }
   const disc = sketch("d", { origin: [0, 0, 0], xDir: [0, 1, 0], normal: [1, 0, 0] } as PlaneDef, [circle("dc", 0, 0, 2)]);
   const back = sketch("p", XY(), [poly("e", [[0, 0], [30, 0], [0, 0.5]], false)] as SketchEntity[]);
   const W = { id: "W", name: "W", type: "sweep", source: profile("d", (disc as any).entities), path: { kind: "sketch", sketch: "p", entities: ["e"] }, mode: "new" } as Feature;
@@ -166,5 +189,81 @@ const errorOf = (r: any, id: string) => r.errors.find((e: any) => e.featureId ==
   await client.regenerate(fs, true);
   await new Promise((done) => setTimeout(done, 50));
   check("...the spare counted from what the project's own build took on it", FakeEngine.made.length === 2 && (client as any).worker === spare, FakeEngine.made.length);
+}
+// ---------------------------------------------------------------- the page: a round with no end, and one slept through
+// An engine that says it began the round and answers when told to (never, for a round with no end). The page gives
+// a round up after BLEND_LIMIT_MS of the time it saw pass - not of the clock's, which runs on while a phone is
+// locked or a laptop asleep, page and engine both held still.
+{
+  class SlowEngine {
+    static made: SlowEngine[] = [];
+    onmessage: ((e: { data: unknown }) => void) | null = null;
+    onerror: unknown = null;
+    gone = false;
+    asked: { refuse?: string[]; stuck?: string[] }[] = [];
+    /** How long the round takes (ms); 0: no end. */
+    static takes = 0;
+    constructor() {
+      SlowEngine.made.push(this);
+    }
+    postMessage(data: { id: number; msg: { type: string; refuse?: string[]; stuck?: string[] } }) {
+      setTimeout(() => {
+        if (this.gone) return;
+        const { id, msg } = data;
+        if (msg.type === "init") return this.onmessage?.({ data: { id, msg: { type: "ready" } } });
+        if (msg.type !== "regenerate") return;
+        this.asked.push({ refuse: msg.refuse, stuck: msg.stuck });
+        const answer = () => !this.gone && this.onmessage?.({ data: { id, msg: { type: "regenerated", result: { bodies: [], sketchPlanes: {}, sketchBoundaries: {}, planes: [], axes: [], errors: [], ms: 0, memoryMB: 50, kernelStackKB: 5 } } } });
+        if (msg.refuse?.includes("R")) return answer();
+        this.onmessage?.({ data: { id: 0, msg: { type: "step", featureId: "R" } } });
+        if (SlowEngine.takes) setTimeout(answer, SlowEngine.takes);
+      }, 0);
+    }
+    terminate() {
+      this.gone = true;
+    }
+  }
+  (globalThis as any).Worker = SlowEngine;
+  const { KernelClient } = await import("../src/kernel/client");
+  const limit = KernelClient.BLEND_LIMIT_MS;
+  const clock = Date.now;
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    KernelClient.BLEND_LIMIT_MS = 5000;
+    const fs = project([round("R", 2)]);
+    // Asleep for five minutes just after the round began; the round itself takes three seconds.
+    {
+      const client = new KernelClient();
+      await client.ready;
+      SlowEngine.takes = 3000;
+      const first = SlowEngine.made[SlowEngine.made.length - 1];
+      const built = client.regenerate(fs, true);
+      await new Promise((done) => setTimeout(done, 200));
+      let ahead = 5 * 60_000;
+      Date.now = () => clock() + ahead;
+      await built;
+      ahead = 0;
+      Date.now = clock;
+      check("a round the page slept through: not given up, the engine kept", (client as any).worker === first && !first.gone && first.asked.length === 1 && !(client as any).refused.size, { engines: SlowEngine.made.length, asked: first.asked.length });
+    }
+    // One with no end: given up once the page has watched it for that long, and the project built without it.
+    {
+      const before = SlowEngine.made.length;
+      const client = new KernelClient();
+      await client.ready;
+      SlowEngine.takes = 0;
+      const first = SlowEngine.made[before];
+      const t0 = clock();
+      await client.regenerate(fs, true);
+      const took = clock() - t0;
+      const second = SlowEngine.made[SlowEngine.made.length - 1];
+      check("a round with no end: given up after the limit of watched time, built again without it on a new engine", first.gone && second !== first && second.asked.some((a) => !!a.refuse?.includes("R") && !!a.stuck?.includes("R")) && took >= 5000 && took < 9000, { took, engines: SlowEngine.made.length - before });
+    }
+  } finally {
+    KernelClient.BLEND_LIMIT_MS = limit;
+    Date.now = clock;
+    console.error = quiet;
+  }
 }
 done();

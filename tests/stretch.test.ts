@@ -78,4 +78,23 @@ for (const [name, make, k] of cases) {
     }
   }
 }
+{
+  // Shell after a Scale with different X, Y, Z on a round bar: refused, and it said the walls didn't fit (a hole
+  // near a side...). Now it says what it is and what to do: shell it before the Scale - which works.
+  const XY = { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] };
+  const c = [{ id: "c", kind: "circle", center: [0, 0], radius: 10 }];
+  const bar: any[] = [
+    { id: "s", name: "S", type: "sketch", plane: XY, entities: c },
+    { id: "b", name: "Bar", type: "extrude", source: { kind: "profile", sketch: "s", regions: arrangement(c as any).regions.map(regionRef) }, distance: 20, mode: "new" },
+  ];
+  const stretch = { id: "x", name: "Scale XYZ", type: "transform", bodies: ["b"], copy: false, op: { kind: "scaleXYZ", center: [0, 0, 0], factors: [1.5, 1, 1] } };
+  const shell = (area: number) => ({ id: "h", name: "Shell", type: "shell", body: "b", faces: [{ body: "b", center: [0, 0, 20], normal: [0, 0, 1], area }], thickness: 1 });
+  const after: any = await regenerate([...bar, stretch, shell(Math.PI * 150)]);
+  const msg = after.errors.map((e: any) => e.message).join(" | ");
+  check("shell after an uneven Scale of a round bar: says it was stretched, and to shell first", /stretched unevenly/.test(msg) && /before the Scale/.test(msg), msg);
+  const before: any = await regenerate([...bar, shell(Math.PI * 100), stretch]);
+  const v = vol(debugBodies().get("b"));
+  const want = Math.PI * (100 * 20 - 81 * 19) * 1.5;
+  check("... shelled before the Scale: hollow, stretched", !before.errors.length && Math.abs(v - want) < want * 2e-3, `${v.toFixed(1)} want ${want.toFixed(1)} ${before.errors.map((e: any) => e.message)}`);
+}
 process.exit(failed ? 1 : 0);

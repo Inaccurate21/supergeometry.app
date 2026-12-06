@@ -216,4 +216,37 @@ const near = (a: number, b: number, tol = 1e-3) => Math.abs(a - b) < tol;
   }
   check("a face with no triangles and another: their centres' distance, no nearest one", !thrown && !rows.some((r) => /^Distance$/.test(r.name)) && rows.some((r) => /^Distance \(centres\)/.test(r.name)), { thrown, rows: rows.map((r) => r.name) });
 }
+
+// A small body in inches: its volume is not 0 (a 2 mm cube is 0.000488 cubic inches; it said 0 in³).
+{
+  const { setUnits } = await import("../src/units");
+  const { by, view } = await viewOf(block("T", 2, 2, 2));
+  setUnits("in");
+  const rows = measureRows(view, [{ kind: "body", body: [...by.keys()][0] }] as any, false);
+  setUnits("mm");
+  const v = rows.find((r) => r.name === "Volume")?.value;
+  const a = rows.find((r) => r.name === "Surface area")?.value;
+  check("a 2 mm cube in inches: 0.000488 in³, 0.0372 in²", v === "0.000488 in³" && a === "0.0372 in²", { v, a });
+}
+// A whole body's volume and size: from its mesh they were a little short on a round one (a 20 mm round bar
+// measured 19.988 x 19.994, its volume 0.16% less). Measured on the solid by the engine, they are exact; the
+// mesh's figures stand until those come.
+{
+  const { bodySizes } = await import("../src/kernel/engine");
+  const { setExactSizes, wantExactSizes } = await import("../src/tools/measure");
+  const fs = cylinder("bar", 10, 30);
+  const { by, view } = await viewOf(fs);
+  const b = by.get("bar");
+  const rows = () => measureRows(view, [{ kind: "body", body: "bar" }] as any, false);
+  const before = rows();
+  const asked = [wantExactSizes(b), wantExactSizes(b)];
+  const got = await bodySizes(fs, "bar");
+  const fresh = got ? setExactSizes(b, got) : false;
+  const after = rows();
+  const vol = after.find((r) => r.name === "Volume")?.value;
+  const size = after.find((r) => /^Size/.test(r.name))?.value;
+  check("a round bar's volume and size: asked of the engine once for its mesh", asked[0] && !asked[1] && fresh, { asked, fresh });
+  check("a round bar 20 across, 30 tall: 9424.778 mm³, 20 × 20 × 30 mm", vol === "9424.778 mm³" && size === "20 × 20 × 30 mm", { before: before.map((r) => `${r.name} ${r.value}`), vol, size, got });
+  check("no body by that name: nothing", (await bodySizes(fs, "nothing")) === null);
+}
 done();

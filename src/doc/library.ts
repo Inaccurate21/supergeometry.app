@@ -37,7 +37,7 @@ export async function libraryEntries(): Promise<LibraryEntry[]> {
 
 /** The index is read, changed and written back one change at a time. */
 let queue: Promise<unknown> = Promise.resolve();
-function editIndex(fn: (list: LibraryEntry[]) => LibraryEntry[]): Promise<void> {
+function editIndex(fn: (list: LibraryEntry[]) => LibraryEntry[]): Promise<boolean> {
   const run = queue.then(async () => idbSet(INDEX, JSON.stringify(fn(await libraryEntries()))));
   queue = run.catch(() => undefined);
   return run;
@@ -47,7 +47,7 @@ function editIndex(fn: (list: LibraryEntry[]) => LibraryEntry[]): Promise<void> 
 export async function currentProjectId(): Promise<string | null> {
   return idbGet(CURRENT);
 }
-export function setCurrentProject(id: string): Promise<void> {
+export function setCurrentProject(id: string): Promise<boolean> {
   return idbSet(CURRENT, id);
 }
 

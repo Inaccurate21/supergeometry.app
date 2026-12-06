@@ -1,7 +1,7 @@
 // Run: npx tsx tests/constraints.test.ts
 import assert from "node:assert/strict";
 import type { SketchConstraint, SketchEntity } from "../src/doc/types";
-import { solve, sizeOf } from "../src/sketch/constraints";
+import { setValueStrict, solve, sizeOf } from "../src/sketch/constraints";
 import { angleLines, filletConstraints, filletCorner } from "../src/sketch/edit";
 import { arcFrom3 } from "../src/sketch/curves";
 
@@ -156,6 +156,44 @@ for (const [name, fn] of checks) {
   const r2 = solve([...quad, other], [...rect, { id: "oh", type: "horizontal", curves: ["o"] }], { drag: [{ ref: { e: "l2", p: "b" }, to: [20, 12] }] });
   if (JSON.stringify(r2.entities[4]) !== JSON.stringify(other)) throw new Error("a separate shape moved");
   console.log("ok   break-it findings: exact drags, strict values, no crumbs, fillets keep radius, shapes solved apart");
+}
+
+{
+  // An angle typed as a huge number of degrees (the field takes up to 1000000000) is that many whole turns and the
+  // rest, worked out at once: a closed run of 12 lines given 999999860 degrees at a corner settles quickly at 140.
+  const ring: SketchEntity[] = [];
+  const rc: SketchConstraint[] = [];
+  for (let i = 0; i < 12; i++) {
+    const t0 = (i / 12) * 2 * Math.PI;
+    const t1 = ((i + 1) / 12) * 2 * Math.PI;
+    ring.push(L("r" + i, [50 * Math.cos(t0), 50 * Math.sin(t0)], [50 * Math.cos(t1), 50 * Math.sin(t1)]));
+    rc.push(coin("r" + i, "b", "r" + ((i + 1) % 12), "a"));
+  }
+  rc.push({ id: "ang", type: "dim", curves: ["r0", "r1"], prop: "angle", value: 150, rev: [true, false] });
+  const t = performance.now();
+  const res = setValueStrict(ring, rc, "ang", 360 * 2777777 + 140);
+  const ms = performance.now() - t;
+  if (!res) throw new Error("a huge angle that comes to 140 degrees should be taken");
+  const [p, q] = res.result.entities as any[];
+  const u = [p.a[0] - p.b[0], p.a[1] - p.b[1]];
+  const w = [q.b[0] - q.a[0], q.b[1] - q.a[1]];
+  const deg = (Math.acos((u[0] * w[0] + u[1] * w[1]) / Math.hypot(u[0], u[1]) / Math.hypot(w[0], w[1])) * 180) / Math.PI;
+  if (Math.abs(deg - 140) > 1e-4) throw new Error(`corner came to ${deg} degrees`);
+  if (ms > 300) throw new Error(`a huge angle took ${ms.toFixed(0)} ms to solve`);
+  console.log(`ok   a huge typed angle solves at once (${ms.toFixed(0)} ms)`);
+}
+
+{
+  // Tangent on a hole held concentric in a disc: the two do not become one circle (the hole grown to the rim's size
+  // and lying on it). The concentric gives way and the hole, its size kept, touches the rim from inside.
+  const { addForUser } = await import("../src/sketch/constraints");
+  const disc: SketchEntity[] = [{ id: "a", kind: "circle", center: [0, 0], radius: 10 }, { id: "b", kind: "circle", center: [0, 0], radius: 4 }];
+  const held: SketchConstraint[] = [{ id: "k", type: "concentric", curves: ["a", "b"] }, { id: "ra", type: "dim", curves: ["a"], prop: "radius", value: 10 }, { id: "rb", type: "dim", curves: ["b"], prop: "radius", value: 4 }];
+  const r = addForUser(disc, held, [{ id: "t", type: "tangent", curves: ["a", "b"], inner: true }], "a");
+  const [a, b] = r.result.entities as any[];
+  if (!r.ok || r.removed.map((c) => c.id).join() !== "k") throw new Error(`expected the concentric to give way, removed ${r.removed.map((c) => c.id)}`);
+  if (Math.abs(b.radius - 4) > 1e-6 || Math.abs(a.radius - 10) > 1e-6 || Math.abs(Math.hypot(b.center[0] - a.center[0], b.center[1] - a.center[1]) - 6) > 1e-6) throw new Error(`hole came to ${JSON.stringify(b)}`);
+  console.log("ok   tangent on a concentric hole: touches the rim, not laid on it");
 }
 
 process.exit(failed ? 1 : 0);

@@ -65,7 +65,9 @@ tongue = xform(tongue, pts(tongue, (p) => Math.abs(Math.abs(p[1]) - 30) < 1e-6),
 // ------------------------------------------------------------------ the laces
 // A cylinder 5 across, 84 long, laid across the opening (turned 90° about X),
 // its middle raised over the tongue; then two more along X, 16 apart.
+// (Turned an eighth of a face round first: a flat of it up, as in the hand-built one.)
 let lace = shapeCage("cylinder", [5, 5, 84], 2);
+lace = ({ ...lace, verts: lace.verts.map(([x, y, z]) => [x * Math.cos(-Math.PI / 8) - y * Math.sin(-Math.PI / 8), x * Math.sin(-Math.PI / 8) + y * Math.cos(-Math.PI / 8), z] as Vec3) });
 lace = xform(lace, all(lace), "turn", [90, 0, 0]);
 lace = xform(lace, all(lace), "move", [-46, 0, 46]); // (its middle at 88)
 lace = xform(lace, pts(lace, (p) => Math.abs(p[1]) < 1e-6), "move", [0, 0, 5]);

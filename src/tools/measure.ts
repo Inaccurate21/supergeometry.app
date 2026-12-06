@@ -248,6 +248,7 @@ export class MeasureTool implements Tool {
       opt("Show pinned measurements", settings.value.showPinned, (v) => settings.set("showPinned", v)),
     );
     this.m.deltas = this.deltas;
+    this.askExact();
     const info = this.items.map((x) => this.m.describe(x));
     // Every row, in one list: a pin is the nth of its name in it (so that it can be measured again).
     const all = [...this.m.results(this.items, info), ...info.flatMap((d) => d?.rows ?? [])];
@@ -401,6 +402,28 @@ export class MeasureTool implements Tool {
     });
     row.append(copy, pin);
     return row;
+  }
+
+  /**
+   * A body's volume and size measured on the solid, asked of the engine once for the mesh shown: the mesh's figures
+   * are shown until they come, then these in their place.
+   */
+  private askExact(): void {
+    for (const x of this.items) {
+      const s = "sel" in x ? x.sel : null;
+      if (s?.kind !== "body") continue;
+      const b = this.app.view.body(s.body);
+      if (!b || !wantExactSizes(b)) continue;
+      void this.app.kernel
+        .sizes(this.app.store.doc.features, s.body)
+        .then((got) => {
+          // (Only for the mesh it was asked for: the model made again since has its own.)
+          if (got && this.app.view.body(s.body)?.positions === b.positions && setExactSizes(b, got) && this.card) this.render();
+        })
+        .catch(() => {
+          // (The mesh's figures stay.)
+        });
+    }
   }
 }
 
@@ -871,6 +894,9 @@ const prepare = (pieces: Pieces): Prepared => ({ pieces, tree: boxTree(pieces) }
 interface MeshWork {
   parts: Map<string, Prepared>;
   sizes?: { min: number[]; max: number[]; volume: number };
+  /** The same measured on the solid, once the engine has said (asked: it has been asked). */
+  exact?: { min: number[]; max: number[]; volume: number };
+  asked?: boolean;
 }
 const work = new WeakMap<object, WeakMap<object, MeshWork>>();
 function workOf(a: object, b: object): MeshWork {
@@ -958,9 +984,32 @@ function linePieces(edgePositions: Float32Array, start: number, count: number): 
   return { k: 2, c };
 }
 
-/** A body's box and volume, worked out once for its mesh. */
+/**
+ * Should the engine be asked for this body's volume and box, measured on the solid? Once for each mesh: true the
+ * first time only. (The mesh's own are a little short on round bodies: a 20 mm round bar measured 19.988 x 19.994,
+ * its volume 0.16% less than it is.)
+ */
+export function wantExactSizes(b: BodyMesh): boolean {
+  const w = workOf(b.positions, b.indices);
+  if (w.asked) return false;
+  return (w.asked = true);
+}
+
+/** The engine's volume and box for this mesh's body: shown from now on. True if they are new. */
+export function setExactSizes(b: BodyMesh, got: { volume: number | null; box: [Vec3, Vec3] }): boolean {
+  const w = workOf(b.positions, b.indices);
+  const [min, max] = got.box;
+  if (w.exact || ![...min, ...max].every(Number.isFinite) || max.some((x, i) => x < min[i])) return false;
+  // (An open surface has no volume: the mesh's figure stays, as before.)
+  const volume = got.volume ?? bodySizes(b).volume;
+  w.exact = { min: [...min], max: [...max], volume };
+  return true;
+}
+
+/** A body's box and volume, worked out once for its mesh (or as the engine measured them on the solid). */
 function bodySizes(b: BodyMesh): { min: number[]; max: number[]; volume: number } {
   const w = workOf(b.positions, b.indices);
+  if (w.exact) return w.exact;
   if (w.sizes) return w.sizes;
   const min = [Infinity, Infinity, Infinity];
   const max = [-Infinity, -Infinity, -Infinity];
@@ -1432,12 +1481,17 @@ function volume(p: Float32Array, indices: Uint32Array): number {
 
 function fmtArea(mm2: number): string {
   const k = UNIT_MM[units()];
-  return `${trim(mm2 / (k * k), 3)} ${UNIT_LABEL[units()]}²`;
+  return `${figures(mm2 / (k * k))} ${UNIT_LABEL[units()]}²`;
 }
 
 function fmtVolume(mm3: number): string {
   const k = UNIT_MM[units()];
-  return `${trim(mm3 / (k * k * k), 3)} ${UNIT_LABEL[units()]}³`;
+  return `${figures(mm3 / (k * k * k))} ${UNIT_LABEL[units()]}³`;
+}
+
+/** Three decimals, or three figures below 1: a 2 mm cube in inches is 0.000488 in³ (it said 0 in³). */
+function figures(v: number): string {
+  return Math.abs(v) >= 1 || v === 0 ? trim(v, 3) : String(Number(v.toPrecision(3)));
 }
 
 function niceType(t: string): string {

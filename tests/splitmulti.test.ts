@@ -1,7 +1,7 @@
 // Split Body with several planes, and with other bodies, at once.
 // Run: npx tsx tests/splitmulti.test.ts
 import type { Feature } from "../src/doc/types";
-import { after, block, bodies, check, cylinder, done, near, volume, XY, YZ } from "./kit";
+import { after, block, bodies, check, cylinder, done, extrude, near, plane, poly, sketch, volume, XY, YZ } from "./kit";
 
 // A 100 × 20 × 20 bar.
 const bar = block("bar", 100, 20, 20);
@@ -11,7 +11,36 @@ const split = (extra: Record<string, unknown>): Feature => ({ id: "S", name: "Sp
   const r = await after([...bar, split({ planes: [YZ(60)] })], "bar");
   const all = bodies();
   const vols = ["bar", "S", "S:2"].map((id) => volume(all.get(id)));
-  check("two planes: three pieces, biggest keeps the body", !r.err && near(vols[0], 40 * 400, 1e-3) && near(vols[1], 30 * 400, 1e-3) && near(vols[2], 30 * 400, 1e-3), { err: r.err, vols });
+  check("two planes: three pieces, adding up", !r.err && near(vols[0] + vols[1] + vols[2], 100 * 400, 1e-3), { err: r.err, vols });
+}
+
+// With two planes or more the pieces keep their ids by where they lie, not by
+// size: the bar keeps the end behind the first plane, S the middle, S:2 the far
+// end, however long the bar is (made 80 long, its own id went to the other end).
+const x0 = (s: unknown) => (s as { boundingBox: { bounds: [number[], number[]] } }).boundingBox.bounds[0][0];
+for (const L of [100, 80, 45]) {
+  const r = await after([...block("bar", L, 20, 20), split({ planes: [YZ(60)] })], "bar");
+  const all = bodies();
+  const at = ["bar", "S", "S:2"].map((id) => (all.has(id) ? Math.round(x0(all.get(id))) : null));
+  check(`two planes on a bar ${L} long: the pieces in order along it`, !r.err && at[0] === 0 && at[1] === 30 && at[2] === (L > 60 ? 60 : null), { err: r.err, at });
+}
+// The planes given the other way round: the bar keeps the end behind 60.
+{
+  const r = await after([...block("bar", 100, 20, 20), split({ plane: YZ(60), planes: [YZ(30)] })], "bar");
+  const all = bodies();
+  const at = ["bar", "S", "S:2"].map((id) => Math.round(x0(all.get(id))));
+  check("the first plane decides the body's own piece", !r.err && at[0] === 0 && at[1] === 30 && at[2] === 60, { err: r.err, at });
+}
+// A U whose arms both cross the two planes: the pieces on the same sides of
+// both go by place, and keep their ids when one arm is made longer.
+for (const arm of [80, 110]) {
+  const s = sketch("U-s", XY(0), [poly("U-p", [[0, 0], [30, 0], [30, arm], [20, arm], [20, 10], [10, 10], [10, 80], [0, 80]])]);
+  const across = (y: number) => plane([0, y, 0], [0, 1, 0], [1, 0, 0]);
+  const r = await after([s, extrude("bar", s, 10), { id: "S", name: "Split", type: "split", body: "bar", plane: across(20), planes: [across(50)] } as Feature], "bar");
+  const all = bodies();
+  const ids = ["bar", "S", "S:2", "S:3", "S:4"].filter((id) => all.has(id));
+  const at = ids.map((id) => { const b = (all.get(id) as { boundingBox: { bounds: [number[], number[]] } }).boundingBox.bounds[0]; return [Math.round(b[0]), Math.round(b[1])]; });
+  check(`a U cut across both arms (one arm ${arm} long): pieces by side, then by place`, !r.err && JSON.stringify(at) === "[[0,0],[0,20],[20,20],[0,50],[20,50]]", { err: r.err, at });
 }
 
 // A rod (r 5) through the bar's middle, standing up: the bar cut along it, the rod kept.

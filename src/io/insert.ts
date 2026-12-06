@@ -117,11 +117,14 @@ export async function insertFile(app: AppContext, chosen?: File): Promise<void> 
       return;
     }
     if (ext === "dxf") {
-      const entities = parseDXF(await file.text());
-      if (!entities.length) throw new Error("No lines, arcs, circles, polylines or splines found");
+      const notes: DXFNotes = { blocks: 0, units: null };
+      const entities = parseDXF(await file.text(), notes);
+      // (Blocks are not read: said, with what to do, instead of curves missing with no word.)
+      const left = notes.blocks ? `${notes.blocks} block${notes.blocks > 1 ? "s" : ""} in this file ${notes.blocks > 1 ? "were" : "was"} left out (explode them in the program that made the file)` : "";
+      if (!entities.length) throw new Error(left || "No lines, arcs, circles, polylines or splines found");
       const sk: SketchFeature = { ...app.store.newIdentity("sketch", file.name.replace(/\.dxf$/i, "")), type: "sketch", plane: GROUND, entities };
       app.store.add(sk);
-      app.ui.toast(`Inserted ${entities.length} curves as a sketch on the ground plane`);
+      app.ui.toast(`Inserted ${entities.length} curves as a sketch on the ground plane${notes.units ? ` (drawn in ${notes.units}, sized in mm)` : ""}${left ? `. ${left}` : ""}`);
       return;
     }
     if (ext === "svg") {
@@ -379,6 +382,9 @@ export async function editVariables(app: AppContext): Promise<void> {
           d.variables = next;
           for (const f of d.features) {
             for (const [path, expr] of Object.entries(f.exprs ?? {})) if (uses(expr)) (delete f.exprs![path], kept++);
+            // (A freeform's move that followed it: its line in History too. Left, the move still showed the name
+            // when typed again, and would not open by itself, "it follows a variable".)
+            if (f.type === "freeform" || f.type === "freeformEdit") for (const l of f.log ?? []) if (l.expr && uses(l.expr)) delete l.expr;
             // (A sketch pattern that followed it: its copies stay as they are, plain curves from now on.)
             if (f.type === "sketch" && f.repeats?.some((r) => uses(r.countExpr))) {
               kept += f.repeats.filter((r) => uses(r.countExpr)).length;
@@ -438,13 +444,29 @@ export async function renameVariables(app: AppContext): Promise<void> {
 
 // -------------------------------------------------------------------- DXF
 
+/**
+ * The drawing units a DXF file gives in its header ($INSUNITS), in mm: 1 inches, 2 feet, 4 mm, 5 cm, 6 m. Any other
+ * value, or none, is read as the drawing's numbers are (mm, as before).
+ */
+const DXF_UNITS: Record<number, { mm: number; name: string }> = { 1: { mm: 25.4, name: "inches" }, 2: { mm: 304.8, name: "feet" }, 4: { mm: 1, name: "mm" }, 5: { mm: 10, name: "cm" }, 6: { mm: 1000, name: "m" } };
+
+/** What reading a DXF file left to say: the blocks placed in it that were not read, and the units it was drawn in. */
+export interface DXFNotes {
+  blocks: number;
+  units: string | null;
+}
+
 /** Minimal ASCII DXF reader: LINE, CIRCLE, ARC, LWPOLYLINE, POLYLINE, SPLINE, ELLIPSE. */
-export function parseDXF(text: string): SketchEntity[] {
+export function parseDXF(text: string, notes?: DXFNotes): SketchEntity[] {
   const lines = text.split(/\r?\n/);
   const pairs: [number, string][] = [];
   for (let i = 0; i + 1 < lines.length; i += 2) pairs.push([parseInt(lines[i].trim(), 10), lines[i + 1].trim()]);
+  // A drawing in inches came in with its numbers as mm: 25.4 times too small.
+  const unitsAt = pairs.findIndex((p) => p[0] === 9 && p[1] === "$INSUNITS");
+  const units = unitsAt >= 0 && pairs[unitsAt + 1]?.[0] === 70 ? DXF_UNITS[Number(pairs[unitsAt + 1][1])] : undefined;
   const start = pairs.findIndex((p, i) => p[0] === 2 && p[1] === "ENTITIES" && pairs[i - 1]?.[1] === "SECTION");
   if (start < 0) return [];
+  let blocks = 0;
   const out: SketchEntity[] = [];
   let i = start + 1;
   const num = (codes: [number, string][], c: number, d = 0) => Number(codes.find((x) => x[0] === c)?.[1] ?? d);
@@ -457,6 +479,8 @@ export function parseDXF(text: string): SketchEntity[] {
     const codes: [number, string][] = [];
     i++;
     while (i < pairs.length && pairs[i][0] !== 0) codes.push(pairs[i++]);
+    // A block placed in the drawing: its curves are not read (they are in the file's BLOCKS), only counted, to say so.
+    if (type === "INSERT") blocks++;
     // Circles, arcs and polylines are written in their own plane: seen from below (extrusion 0, 0, -1 - what
     // AutoCAD writes for one mirrored), their x runs the other way.
     const from = out.length;
@@ -514,7 +538,18 @@ export function parseDXF(text: string): SketchEntity[] {
       const cy = codes.filter((c) => c[0] === 20).map((c) => Number(c[1]));
       const closed = (num(codes, 70) & 1) === 1;
       if (fx.length >= 2) out.push({ id: uid(), kind: "spline", points: fx.map((x, k) => [x, fy[k]]), closed, mode: "fit" });
-      else if (cx.length >= 2) out.push({ id: uid(), kind: "spline", points: cx.map((x, k) => [x, cy[k]]), closed, mode: "control" });
+      else if (cx.length >= 2) {
+        // Control points: the curve their degree, knots and weights make, as points on it (taken as a sketch's own
+        // spline of control points, a quarter circle of 10 came in 0.8 off).
+        const deg = num(codes, 71, 3);
+        const knots = codes.filter((c) => c[0] === 40).map((c) => Number(c[1]));
+        const weights = codes.filter((c) => c[0] === 41).map((c) => Number(c[1]));
+        const on = splineCurve(cx.map((x, k) => [x, cy[k]]), deg, knots, weights);
+        const size = on && Math.max(...on.map((q) => Math.max(Math.abs(q[0]), Math.abs(q[1]))), 1);
+        const shut = on && Math.hypot(on[0][0] - on[on.length - 1][0], on[0][1] - on[on.length - 1][1]) <= 1e-9 * size!;
+        if (on && (!closed || shut)) out.push({ id: uid(), kind: "spline", points: closed ? on.slice(0, -1) : on, closed, mode: "fit" });
+        else out.push({ id: uid(), kind: "spline", points: cx.map((x, k) => [x, cy[k]]), closed, mode: "control" });
+      }
     } else if (type === "POLYLINE") {
       const closed = (num(codes, 70) & 1) === 1;
       const pts: [number, number][] = [];
@@ -532,6 +567,8 @@ export function parseDXF(text: string): SketchEntity[] {
     // (On the layer export puts construction curves on: construction again.)
     if (codes.some((c) => c[0] === 8 && c[1].toUpperCase() === "CONSTRUCTION")) for (let k = from; k < out.length; k++) out[k] = { ...out[k], construction: true };
   }
+  if (notes) Object.assign(notes, { blocks, units: units && units.mm !== 1 ? units.name : null });
+  if (units && units.mm !== 1) for (let k = 0; k < out.length; k++) out[k] = scaled(out[k], units.mm);
   // Only curves that make sense: real numbers, some size (a damaged file
   // mustn't put NaN or a dot into the sketch).
   const kept = out.filter(usableCurve);
@@ -540,6 +577,17 @@ export function parseDXF(text: string): SketchEntity[] {
   // back), construction they stay.
   if (kept.every((e) => e.construction)) for (const e of kept) delete e.construction;
   return kept;
+}
+
+/** A curve read from a DXF file, its sizes times k (the file's units to mm). */
+function scaled(e: SketchEntity, k: number): SketchEntity {
+  const p = (q: [number, number]): [number, number] => [q[0] * k, q[1] * k];
+  if (e.kind === "line") return { ...e, a: p(e.a), b: p(e.b) };
+  if (e.kind === "arc") return { ...e, a: p(e.a), m: p(e.m), b: p(e.b) };
+  if (e.kind === "circle") return { ...e, center: p(e.center), radius: e.radius * k };
+  if (e.kind === "ellipse") return { ...e, center: p(e.center), rx: e.rx * k, ry: e.ry * k };
+  if (e.kind === "polyline" || e.kind === "spline") return { ...e, points: e.points.map(p) };
+  return e;
 }
 
 /**
@@ -565,6 +613,41 @@ function polylineOf(pts: [number, number][], bulges: number[], closed: boolean):
     out.push({ id: uid(), kind: "arc", a, m: [(a[0] + b[0]) / 2 + s * dy, (a[1] + b[1]) / 2 - s * dx], b });
   }
   return out;
+}
+
+/**
+ * Points along a spline given by control points, its degree, knots and weights (a NURBS, as DXF writes it), sixteen
+ * to each stretch between knots, ends included. Null where the figures do not make one.
+ */
+function splineCurve(pts: [number, number][], deg: number, knots: number[], weights: number[]): [number, number][] | null {
+  const n = pts.length;
+  const p = deg;
+  if (!Number.isInteger(p) || p < 1 || p >= n || knots.length !== n + p + 1 || !knots.every(Number.isFinite)) return null;
+  for (let k = 1; k < knots.length; k++) if (knots[k] < knots[k - 1]) return null;
+  const w = weights.length === n ? weights : pts.map(() => 1);
+  if (!w.every((x) => Number.isFinite(x) && x > 0)) return null;
+  const spans: number[] = [];
+  for (let s = p; s < n; s++) if (knots[s + 1] > knots[s]) spans.push(s);
+  if (!spans.length) return null;
+  // De Boor, in homogeneous coordinates (weight times point, and the weight).
+  const at = (s: number, t: number): [number, number] => {
+    const d = Array.from({ length: p + 1 }, (_, j) => {
+      const q = pts[j + s - p];
+      const v = w[j + s - p];
+      return [q[0] * v, q[1] * v, v];
+    });
+    for (let r = 1; r <= p; r++)
+      for (let j = p; j >= r; j--) {
+        const a = (t - knots[j + s - p]) / (knots[j + 1 + s - r] - knots[j + s - p]);
+        d[j] = [0, 1, 2].map((c) => (1 - a) * d[j - 1][c] + a * d[j][c]);
+      }
+    return [d[p][0] / d[p][2], d[p][1] / d[p][2]];
+  };
+  const out: [number, number][] = [];
+  for (const s of spans) for (let k = 0; k < 16; k++) out.push(at(s, knots[s] + ((knots[s + 1] - knots[s]) * k) / 16));
+  const last = spans[spans.length - 1];
+  out.push(at(last, knots[last + 1]));
+  return out.every((q) => Number.isFinite(q[0]) && Number.isFinite(q[1])) ? out : null;
 }
 
 /** A curve with its x the other way (seen from below). */

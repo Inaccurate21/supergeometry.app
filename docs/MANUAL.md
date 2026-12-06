@@ -172,7 +172,7 @@ stripes, a curvature map and, for printing, an **Overhang check** that turns
 the faces needing support red) and
 **Video guide**: rest the pointer on a tool - on the line at the bottom, in its lists, on the round buttons beside a pick, or on the buttons at the sides of the screen - and a small window acts out what it does on a tiny part: a pointer taps and drags what you would, the steps in words under it (green: added, red: taken away, yellow: picked). Worked by finger (a phone, a tablet without a pen), a tool just started shows the same at the top of the screen until you press the workspace; on a phone it is a small strip at the top, to the left of the view cube, and any button tapped that has a picture shows it there. The X in its corner switches the video guide off. Each line of words stays long enough to read. A sketch's tools and constraints and Edit Freeform's buttons each have their own. It takes the place of the guide text; More > Video guide switches it off.
 
-**What a step changes** is drawn on the model in dashed lines, in every tool and when a step is opened again from History: green for what is added, red for what is taken away (a face turned shows both; Scale keeps the shape as it was in white). What is picked is shown in a soft yellow with a dashed outline.
+**What a step changes** is drawn on the model in dashed lines, in every tool and when a step is opened again from History: green for what is added, red for what is taken away (a face turned shows both; Scale keeps the shape as it was in white; Thread shows none, the thread itself is the change; nor does a step that changes about the whole body, such as a new body, a copy or two bodies joined, where the lines would only cover the shape). What is picked is shown in a soft yellow with a dashed outline.
 
 **Settings**: one sheet with Units & grid, Snapping, Appearance and (with a
 mouse) Mouse, each row saying how it is set now, then the two switches:
@@ -338,6 +338,9 @@ sketch. A sketch stays in view until every region of it is used.
 - **Fillet / Chamfer** - tap edges, drag the dot (outward rounds, inward
   bevels) or type a size in the box on the model; variables work too. A
   fillet that can't be made leaves the edge sharp with a note in History.
+  On a faceted body (flat faces only) with every edge picked, the whole body
+  is rounded as a ball rolling over it leaves it: corners where five or six
+  edges meet, and folds that go inwards, come out whole.
 - **Direct touch** - what is picked is dragged by itself: a face pushed or
   pulled, a sketch's shape pulled up into a solid, an edge rounded, a body
   slid over the floor. On a touch screen press and hold a face, shape or edge
@@ -468,7 +471,8 @@ sketch. A sketch stays in view until every region of it is used.
   then follow it, and move again when it changes. Cage tools:
   **Extrude faces** (Length, Bend, Taper and Steps sliders - a spout in one
   go), **Bridge faces** (two faces become a tube; two looking the same way
-  arch into a handle, with Arch and Segments), **Inset**, **Add edge loop**,
+  arch into a handle, with Arch and Segments; a bridge made right beside
+  another becomes one wider bridge with it), **Inset**, **Add edge loop**,
   **Add detail**. **Symmetry** mirrors every move across a plane: tap a face,
   then its mirror image on the other side of the shape (or pick one or both
   first), and the mirror goes midway between them - or choose X / Y / Z
@@ -478,18 +482,39 @@ sketch. A sketch stays in view until every region of it is used.
   The plane is kept with the shape and shown with its mark. With one there,
   **Add mirror** adds a second (and a third) the same way: moves are mirrored
   across each, and across them together (two square planes: four copies of
-  each point). Points picked on an
+  each point). **Add**, on the line before Symmetry, puts one more box,
+  cylinder, sphere, torus or surface in the shape being edited, beside what
+  is there (a surface asks for its plane): set its size, drag the arrows to
+  put it in place, then shape it with the rest, bridge faces to it or connect
+  edges to it. Pieces that run into each other are made one solid; pieces
+  apart stay one body in several pieces. With open edges picked on two of
+  the pieces (the same number on each), **Connect** is a button on the line:
+  faces between them, which makes the two one piece. The same button joins
+  two rows of open edges of one surface: the two ends of a strip bent round
+  become a closed band. Points picked on an
   open border → **Extend surface** adds a face beyond each border edge
-  between them. Undo / Redo step through the cage changes. A shape that
+  between them; with edges of an open border picked (one or several - a
+  surface's outer edge, or the edge of a hole left by deleted faces)
+  **Extend surface** is a button on the line: a new face beyond each, its
+  outer edge picked to drag further out - on a surface with a thickness too.
+  A hole's edges picked, all or some, go straight out of the hole, every
+  point the same way, as Extrude pulls a face. An edge extended beside one
+  extended before joins it; with the earlier outer edge still picked, only
+  the newly picked edge is extended.
+  A new shape's sizes stay on the line after it is moved by its arrows, to
+  be changed where it now is; they go once it is tapped to shape it. In
+  Items a freeform body is Freeform Body 1, 2… Undo / Redo step through the cage changes. A shape that
   passes through itself shows red and is refused. With edges picked the line
   has Move / Turn / Scale, **Edges** - one menu of what can be done to them
-  (Sharp or Smooth edge, Sharp or Smooth loop, Add or Remove edge loop, Fill
-  hole, Bridge holes, Connect edges, Round edge) - **Fill to a plane…** (an
+  (Sharp or Smooth edge, Sharp or Smooth loop, Add or Remove edge loop,
+  Bridge holes, Round edge), **Fill hole** (a hole's edge picked: closed
+  with faces; a tube's two open ends filled make it a closed body),
+  **Fill to a plane…** (an
   edge of a hole's rim) and **Select**. A box dragged from empty space picks
   points, edges and faces under it (to the right: what is wholly inside; to
   the left: all it touches). **Select**, at the end of the line, then keeps
   only **Points**, **Edges** or **Faces** of what is picked; with nothing
-  picked it picks every one of that kind, and **All** picks everything. Delete faces to open it up; tap
+  picked it picks every one of that kind, and **All** picks everything. Delete faces to open it up (the hole's edges are then picked, ready for **Extend surface**); tap
   an edge of a hole → **Edges** › **Fill hole** to close it again, or **Fill
   to a plane…** (then tap a plane or a flat face: walls go straight down from
   the hole's edge to it, with a flat bottom there - a stand under a shape).
@@ -659,7 +684,8 @@ records, the guide text says what the buttons do.
   names and colours), **STEP** for other CAD programs (colours go
   with it, and a STEP file's own colours come in with its bodies),
   **Export USDZ** for AR on an iPhone or iPad and for 3D viewers. With bodies
-  selected (or isolated), only those are exported. On phones and tablets the
+  selected (or isolated), only those are exported (a hidden one too, when picked);
+  with none selected, every body on show is, and hidden bodies are left out. On phones and tablets the
   **share mark** next to each export (and Save) sends the file straight to
   another app - mail, messages, a slicer…
 - **File → Export sketch → DXF** saves a sketch's curves as a 2D drawing for
@@ -737,7 +763,7 @@ records, the guide text says what the buttons do.
   reliably (two bodies only just touching) is refused instead of giving a
   wrong shape - move them so they overlap a little more.
 - **An imported body won't edit**: try **Tools → Repair Body** first.
-- **"Not closed" warning**: a body has a gap (open edges shown in orange). A
+- **"Not closed" warning**: a body has a gap (open edges shown in red). A
   freeform surface without thickness is open on purpose.
 - **Can't find a tool**: tools only show when they can be used - select the
   right kind of thing first (a face, an edge, a body, a region).

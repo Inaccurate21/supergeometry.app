@@ -74,6 +74,28 @@ const sweep = (path: Feature, ids: string[], more: Record<string, unknown> = {},
   check("round a circle tighter than the disc (1.5 round, 2 across): refused in words, or a sound solid", sane(d), `${d.err} ${volume(d.body)}`);
   const big = await after([disc(), straight, sweep(straight, ["l"], { scale: 2 })], "W");
   check("scaled to twice along the line: a cone's frustum 2 to 4", !big.err && near(volume(big.body), (PI * 50 * (4 + 8 + 16)) / 3, 1e-3) && sound(big.body), `${volume(big.body)} ${big.errors}`);
+  // A disc drawn at the line's far end keeps its own size there and grows towards the start (it came out twice as
+  // big where it was drawn, and its own size at the other end).
+  const farDisc = sketch("d", { origin: [50, 0, 0], xDir: [0, 1, 0], normal: [1, 0, 0] } as PlaneDef, [circle("dc", 0, 0, 2)]);
+  const far = await after([farDisc, straight, sweep(straight, ["l"], { scale: 2 }, farDisc)], "W");
+  // (How wide each end is: its cap's reach across y.)
+  const across = (x: number) => {
+    const cap = far.body?.faces.find((f) => f.geomType === "PLANE" && Math.abs(f.center.x - x) < 1e-6);
+    return cap ? cap.boundingBox.bounds[1][1] - cap.boundingBox.bounds[0][1] : 0;
+  };
+  check("drawn at the far end, scaled to twice: its own size there, twice as big at the start", !far.err && near(volume(far.body), (PI * 50 * (4 + 8 + 16)) / 3, 1e-3) && near(across(50), 4, 1e-3) && near(across(0), 8, 1e-3), `${volume(far.body)} ends ${across(0)}, ${across(50)} ${far.errors}`);
+  // A coil (a spline wound twice round, rising as it goes) whose turns are closer than the disc is wide: the body
+  // runs through itself, and it is said. It came out looking sound, its volume counted twice where it overlaps.
+  const coil = (rise: number) => {
+    const n = 16;
+    const pts = Array.from({ length: n + 1 }, (_, i): [number, number] => [15 * Math.cos((i / n) * 4 * PI), 15 * Math.sin((i / n) * 4 * PI)]);
+    return pathS([{ id: "h", kind: "spline", points: pts, closed: false, mode: "fit", z: pts.map((_, i) => (i / n) * rise) } as SketchEntity]);
+  };
+  const noted = (a: any) => (a.r.notes ?? []).map((x: any) => x.message).join(" ");
+  const coiled = await after([disc(), coil(3), sweep(coil(3), ["h"], { position: "start" })], "W");
+  check("a coil whose turns are 1.5 apart, the disc 4 across: it runs through itself, said", !coiled.err && /comes back within .* of itself/.test(noted(coiled)), `${coiled.err} ${noted(coiled)}`);
+  const loose = await after([disc(), coil(30), sweep(coil(30), ["h"], { position: "start" })], "W");
+  check("…its turns 15 apart: nothing said", !loose.err && !noted(loose), `${loose.err} ${noted(loose)}`);
   const zero = await after([disc(), straight, sweep(straight, ["l"], { scale: 0 })], "W");
   check("scaled to 0: a cone, or refused in words", sane(zero) && (!!zero.err || near(volume(zero.body), (PI * 4 * 50) / 3, 0.5)), `${zero.err} ${volume(zero.body)}`);
   const neg = await after([disc(), straight, sweep(straight, ["l"], { scale: -1 })], "W");

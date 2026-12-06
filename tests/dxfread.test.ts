@@ -114,4 +114,44 @@ const same = (a: number[][], b: number[][], tol = 0.01) => a.every((p, i) => p.e
   const mixed = parseDXF(file(["0", "CIRCLE", "8", "Construction", "10", 0, "20", 0, "30", 0, "40", 5], ["0", "CIRCLE", "8", "0", "10", 20, "20", 0, "30", 0, "40", 5]));
   check("...with one plain curve beside them, construction they stay", mixed.length === 2 && mixed[0].construction === true && !mixed[1].construction, mixed);
 }
+{
+  // A spline given by control points (with its knots, and weights where it has them) comes in on the curve they
+  // make: a quarter circle of 10 as one cubic came in up to 0.8 off it, as a sketch's own spline of those points.
+  const spline = (deg: number, knots: number[], pts: number[][], weights: number[] = []) =>
+    parseDXF(file(["0", "SPLINE", "8", "0", "70", 8, "71", deg, "72", knots.length, "73", pts.length, ...knots.flatMap((k) => ["40", k]), ...weights.flatMap((k) => ["41", k]), ...pts.flatMap(([x, y]) => ["10", x, "20", y, "30", 0])]));
+  const offCircle = (es: SketchEntity[]) => Math.max(...es.flatMap((e) => entityPrims(e).flatMap((p) => samplePrim(p, 0, 1, 200).map((q) => Math.abs(Math.hypot(q[0], q[1]) - 10)))));
+  const cubic = spline(3, [0, 0, 0, 0, 1, 1, 1, 1], [[10, 0], [10, 5.523], [5.523, 10], [0, 10]]);
+  check("a quarter circle as one cubic spline comes in on it", cubic.length === 1 && offCircle(cubic) < 0.05, offCircle(cubic));
+  const exact = spline(2, [0, 0, 0, 1, 1, 1], [[10, 0], [10, 10], [0, 10]], [1, Math.SQRT1_2, 1]);
+  check("...and one with weights (an exact quarter circle) too", exact.length === 1 && offCircle(exact) < 0.01, offCircle(exact));
+  const ends = exact[0].kind === "spline" ? exact[0].points : [];
+  check("...from end to end", ends.length > 2 && Math.hypot(ends[0][0] - 10, ends[0][1]) < 1e-9 && Math.hypot(ends[ends.length - 1][0], ends[ends.length - 1][1] - 10) < 1e-9, ends);
+}
+{
+  // The drawing's units ($INSUNITS in the header): a drawing in inches came in with its numbers as mm, 25.4 times
+  // too small. Blocks placed with INSERT are not read: they were left out with no word.
+  const header = (u: number | null) => (u === null ? [] : ["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1015", "9", "$INSUNITS", "70", String(u), "0", "ENDSEC"]);
+  const drawing = (u: number | null, ...ents: (string | number)[][]) => [...header(u), file(...ents)].join("\n");
+  const shapes = [
+    ["0", "LINE", "8", "0", "10", 0, "20", 0, "11", 2, "21", 0],
+    ["0", "CIRCLE", "8", "0", "10", 1, "20", 1, "40", 0.5],
+    ["0", "ARC", "8", "0", "10", 0, "20", 0, "40", 1, "50", 0, "51", 90],
+    ["0", "ELLIPSE", "8", "0", "10", 0, "20", 0, "11", 2, "21", 0, "40", 0.5],
+    ["0", "LWPOLYLINE", "8", "0", "90", 2, "70", 0, "10", 0, "20", 0, "10", 1, "20", 1],
+  ];
+  const plain = box(parseDXF(drawing(null, ...shapes)));
+  const sizes = Object.fromEntries([1, 2, 4, 5, 6, 0, 3, 13].map((u) => [u, box(parseDXF(drawing(u, ...shapes)))]));
+  const times = (k: number) => plain.map((p) => p.map((x) => x * k));
+  const want: Record<number, number> = { 1: 25.4, 2: 304.8, 4: 1, 5: 10, 6: 1000, 0: 1, 3: 1, 13: 1 };
+  const off = Object.entries(want).filter(([u, k]) => !same(sizes[+u], times(k), 1e-6 * k)).map(([u]) => u);
+  check("a drawing's units: inches, feet, cm and m come in as mm; mm, none and others as their numbers", off.length === 0, { off, plain, sizes });
+  const r = parseDXF(drawing(1, ["0", "CIRCLE", "8", "0", "10", 0, "20", 0, "40", 1]))[0];
+  check("...a circle of 1 inch is 25.4 mm", r.kind === "circle" && Math.abs(r.radius - 25.4) < 1e-9, r);
+  const notes = { blocks: 0, units: null as string | null };
+  const es = parseDXF(drawing(1, shapes[0], ["0", "INSERT", "8", "0", "2", "BOLT", "10", 5, "20", 5], ["0", "INSERT", "8", "0", "2", "NUT", "10", 9, "20", 5]), notes);
+  check("blocks placed in a drawing are counted, to say they were left out", es.length === 1 && notes.blocks === 2 && notes.units === "inches", notes);
+  const none = { blocks: 0, units: null as string | null };
+  parseDXF(drawing(4, ...shapes), none);
+  check("...none: nothing to say", none.blocks === 0 && none.units === null, none);
+}
 done();

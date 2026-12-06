@@ -62,6 +62,11 @@ const faceWith = (c: Cage, test: (n: [number, number, number], m: [number, numbe
   const { readFileSync } = await import("node:fs");
   const fx = (f: string) => JSON.parse(readFileSync(new URL(`./fixtures/${f}`, import.meta.url), "utf8"))[0].cage;
   const cyl = shapeCage("cylinder", [160, 160, 200], 4);
+  {
+    // Lines of its cage on both upright main planes (so it can be shaped along a mirror there as it is made).
+    const on = [0, 1].map((ax) => cyl.faces.reduce((n, f) => n + f.filter((v, i) => cyl.verts[v][ax] === 0 && cyl.verts[f[(i + 1) % 4]][ax] === 0).length, 0) / 2);
+    check("a sized cylinder: cage edges on the two upright main planes", on[0] >= 8 && on[1] >= 8, `${on}`);
+  }
   const cases: [string, Cage][] = [
     ["box", boxCage([40, 30, 20], 2)],
     ["sphere", sphereCage(40)],
@@ -96,10 +101,12 @@ const faceWith = (c: Cage, test: (n: [number, number, number], m: [number, numbe
 
 // ---------------------------------- sized shapes, sweep, arched bridge
 {
-  const cy = shapeCage("cylinder", [160, 160, 200], 4);
+  // (Turned so a face looks straight to the front: the sweep and the handle start from one.)
+  const cy0 = shapeCage("cylinder", [160, 160, 200], 4);
+  const cy: Cage = ({ ...cy0, verts: cy0.verts.map(([x, y, z]) => [x * Math.cos(-Math.PI / 8) - y * Math.sin(-Math.PI / 8), x * Math.sin(-Math.PI / 8) + y * Math.cos(-Math.PI / 8), z] as Vec3) });
   const front = faceWith(cy, (n) => n[0] > 0.99);
   const zs = cy.verts.map((v) => v[2]);
-  check("a sized cylinder: 4 rows, standing on the ground, a face straight to the front", front.length === 4 && Math.min(...zs) === 0 && Math.max(...zs) === 200, `${front.length} front faces`);
+  check("a sized cylinder: 4 rows, standing on the ground (turned: a face straight to the front)", front.length === 4 && Math.min(...zs) === 0 && Math.max(...zs) === 200, `${front.length} front faces`);
   const f = faceWith(cy, (n, m) => n[0] > 0.99 && m[2] > 50 && m[2] < 100)[0];
   const c0 = faceWith(cy, () => true).length;
   const sw = sweepFace(cy, f, { steps: 6, length: 150, bend: 60, taper: 0.6 })!;

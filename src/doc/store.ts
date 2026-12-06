@@ -2,6 +2,7 @@ import { entityPolylines } from "../sketch/curves";
 import { arrangement, regionRef } from "../sketch/regions";
 import { pointInPoly } from "../sketch/curves";
 import { resolveDoc } from "./params";
+import { currentProjectId, keepProject, libraryEntries, newProjectId, projectText } from "./library";
 import { emptyDoc, type Feature, type FeatureType, type ProjectDoc, type SketchEntity } from "./types";
 
 /** While set, commits made under the same key join into one undo step. */
@@ -114,16 +115,52 @@ export class DocStore {
   private listeners = new Set<Listener>();
   private saveTimer = 0;
 
+  /**
+   * The library project the document is (null: not known yet). Its id is written with each autosave: the autosave
+   * is one slot for every project, and a second tab, or a page that died just after another project was opened,
+   * left one project's work in it while the library said another was open. At the next start it was taken for
+   * that other one and written over its copy.
+   */
+  projectId: string | null = null;
+  /** The project to open could not be read at the start (newer: a newer app saved it). It is kept as it was. */
+  unreadable: { newer: boolean } | null = null;
+
   /** Restore the autosaved project (IndexedDB, or the old localStorage slot). */
   async load(): Promise<void> {
     const saved = (await idbGet("autosave")) ?? (await idbGet("autosave", OLD_DB_NAME)) ?? legacyAutosave();
-    if (saved) {
-      try {
-        this.doc = migrate(JSON.parse(saved));
-        await this.loadHistory(saved);
-      } catch {
-        // A broken autosave must never block the app.
+    const entries = await libraryEntries();
+    const plan = startPlan({ saved, of: await idbGet(AUTOSAVE_OF), current: await currentProjectId(), entries });
+    this.projectId = plan.id;
+    try {
+      // Another project's newest work: into its own library copy, before anything can be written over it.
+      if (plan.keep && saved) {
+        const d = migrate(JSON.parse(saved));
+        if (d.features.length || entries.some((e) => e.id === plan.keep)) await keepProject(plan.keep, d.name, saved);
       }
+    } catch {
+      // (Unreadable: kept beside its project's copy, never over it.)
+      if (plan.keep && saved) await keepAside(saved, plan.keep);
+    }
+    const text = plan.from === "autosave" ? saved : plan.from === "library" && plan.id ? await projectText(plan.id) : null;
+    if (text) {
+      try {
+        this.doc = migrate(JSON.parse(text));
+      } catch {
+        // It cannot be read: damaged, or saved by a newer app. It opened as an empty project with no word, and that
+        // was then saved over its library copy and its autosave. Now it is kept as it is, it is said, and a new
+        // empty project opens under its own id.
+        let raw: { version?: unknown } | null = null;
+        try {
+          raw = JSON.parse(text);
+        } catch {
+          // (Not even its text.)
+        }
+        this.unreadable = { newer: typeof raw?.version === "number" && raw.version > 2 };
+        if (plan.from === "autosave") await keepAside(text, plan.id);
+        this.projectId = newProjectId();
+      }
+      // (The undo steps on their own: they never keep the project from opening.)
+      if (plan.from === "autosave" && !this.unreadable) await this.loadHistory(text).catch(() => undefined);
     }
     this.loaded = true;
     this.untouched = true;
@@ -162,7 +199,7 @@ export class DocStore {
   }
 
   private historyTimer = 0;
-  private saveHistory(docText: string): Promise<void> {
+  private saveHistory(docText: string): Promise<boolean> {
     clearTimeout(this.historyTimer);
     // The newest steps first, up to a few MB (200 snapshots of a big model would be hundreds).
     const keep = (stack: string[]) => {
@@ -372,10 +409,17 @@ export class DocStore {
     clearTimeout(this.saveTimer);
     const v = this.edits;
     const text = JSON.stringify(this.doc);
-    await idbSet("autosave", text);
-    this.wrote(v);
+    if (await this.writeAutosave(text)) this.wrote(v);
     this.onSaved?.(text);
     await this.saveHistory(text);
+  }
+
+  /** The autosave, with which project it is of (in the same write: the two never disagree). */
+  private writeAutosave(text: string): Promise<boolean> {
+    const id = this.projectId;
+    if (!id) return idbSet("autosave", text);
+    const of: AutosaveOf = { id, head: hashText(text), at: Date.now() };
+    return idbSetAll([["autosave", text], [AUTOSAVE_OF, JSON.stringify(of)]]);
   }
 
   /** Every change made is written to this device (false from a change until its save is done). */
@@ -405,8 +449,8 @@ export class DocStore {
       const text = JSON.stringify(this.doc);
       // (A write that failed is tried again: left, the name's mark said "Saving…" from then on.)
       const write = (tries: number): void =>
-        void idbSet("autosave", text).then(
-          () => this.wrote(v),
+        void this.writeAutosave(text).then(
+          (ok) => (ok ? this.wrote(v) : tries > 0 && v === this.edits && window.setTimeout(() => write(tries - 1), 2000)),
           () => tries > 0 && v === this.edits && window.setTimeout(() => write(tries - 1), 2000),
         );
       write(3);
@@ -426,6 +470,71 @@ interface SavedHistory {
   big: [string, string][];
 }
 const HISTORY_BYTES = 8_000_000;
+
+/**
+ * Written beside the autosave, in the same write: which library project it is of, its fingerprint, and when. An
+ * app from before this does not write it: the fingerprint then does not match the autosave, and the autosave is
+ * taken as the open project's, as it always was.
+ */
+const AUTOSAVE_OF = "autosave-of";
+interface AutosaveOf {
+  id: string;
+  head: string;
+  at: number;
+}
+
+/** What is stored at the start: the autosave, what says whose it is, the library's open project and its projects. */
+export interface StartState {
+  saved: string | null;
+  of: string | null;
+  current: string | null;
+  entries: readonly { id: string; modified: number }[];
+}
+/**
+ * What opens at the start: the autosave, the open project's library copy, or nothing (an empty project); under
+ * which project id (null: none known, a new one is given). `keep`: the autosave is another project's newer work,
+ * to go into that project's own library copy.
+ */
+export interface StartPlan {
+  from: "autosave" | "library" | "none";
+  id: string | null;
+  keep: string | null;
+}
+
+export function startPlan(s: StartState): StartPlan {
+  const has = (id: string | null) => !!id && s.entries.some((e) => e.id === id);
+  // (No autosave: the open project as the library has it. It was an empty project, then saved over that copy.)
+  if (!s.saved) return { from: has(s.current) ? "library" : "none", id: s.current, keep: null };
+  let of: AutosaveOf | null = null;
+  try {
+    const o = JSON.parse(s.of ?? "null") as AutosaveOf | null;
+    if (o && typeof o.id === "string" && o.head === hashText(s.saved)) of = o;
+  } catch {
+    // (Unreadable: as if there were none.)
+  }
+  // Not said whose (an older app wrote it), or the open project's own: it is the open project's newest state.
+  if (!of || !s.current || of.id === s.current) return { from: "autosave", id: s.current ?? of?.id ?? null, keep: null };
+  // Another project's: the open one opens from its library copy, and the autosave goes to its own project, unless
+  // that project's copy was kept after it (it was, when the project was left: the autosave may be a step behind).
+  const own = s.entries.find((e) => e.id === of.id);
+  return { from: has(s.current) ? "library" : "none", id: s.current, keep: !own || own.modified < of.at ? of.id : null };
+}
+
+/**
+ * An autosave that cannot be read: into the library as a project of its own, as it is (to open after an update, or
+ * to download), unless its project's copy there is the same text. That copy is never written over.
+ */
+async function keepAside(text: string, id: string | null): Promise<void> {
+  if (id && (await projectText(id)) === text) return;
+  let name = "Project that could not be opened";
+  try {
+    const n = JSON.parse(text).name;
+    if (typeof n === "string" && n) name = n;
+  } catch {
+    // (Its name is not readable either.)
+  }
+  await keepProject(newProjectId(), name, text);
+}
 
 /** A short fingerprint of a saved project (FNV-1a, plus the length). */
 function hashText(t: string): string {
@@ -561,13 +670,25 @@ export async function idbGet(key: string, dbName = DB_NAME): Promise<string | nu
   });
 }
 
-export async function idbSet(key: string, value: string): Promise<void> {
+/** False: not written (the device's storage full, most often - the browser refuses the write). */
+export function idbSet(key: string, value: string): Promise<boolean> {
+  return idbSetAll([[key, value]]);
+}
+
+/** Several keys in one write: all of them are written, or none. */
+export async function idbSetAll(pairs: [string, string][]): Promise<boolean> {
   const d = await db();
-  if (!d) return;
-  await new Promise<void>((resolve) => {
-    const t = d.transaction("kv", "readwrite");
-    t.objectStore("kv").put(value, key);
-    t.oncomplete = t.onerror = t.onabort = () => resolve();
+  if (!d) return true;
+  return new Promise<boolean>((resolve) => {
+    try {
+      const t = d.transaction("kv", "readwrite");
+      for (const [key, value] of pairs) t.objectStore("kv").put(value, key);
+      // (A refused write was taken as done: the project was marked saved, and its newest work lost at the next start.)
+      t.oncomplete = () => resolve(true);
+      t.onerror = t.onabort = () => resolve(false);
+    } catch {
+      resolve(false);
+    }
   });
 }
 

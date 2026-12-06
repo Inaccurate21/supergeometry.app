@@ -4,8 +4,8 @@
 import { regenerate } from "../src/kernel/engine";
 import type { Feature, FaceRef } from "../src/doc/types";
 import type { BodyMesh } from "../src/kernel/protocol";
-import { bodyChange, meshVolume } from "../src/tools/changeOutline";
-import { block, check, circle, done, extrude, near, sketch, XY } from "./kit";
+import { bodyChange, coversAll, meshVolume } from "../src/tools/changeOutline";
+import { block, check, circle, done, extrude, near, rect, sketch, XY } from "./kit";
 
 const mesh = async (fs: Feature[]): Promise<BodyMesh> => ((await regenerate(fs)) as any).bodies[0];
 const total = (segs: number[]) => {
@@ -65,7 +65,7 @@ check("a block's volume from its triangles", near(meshVolume(b0), 12000, 1e-3), 
   const c = bodyChange(undefined, b0);
   check("a body made by the step: added, every edge of it", !!c && !c.removed.length && near(total(c.added), 4 * (40 + 30 + 10), 1e-3), c && total(c.added));
   check("a body as it was: nothing", bodyChange(b0, b0) === null);
-  const moved = await mesh(block("E", 40, 30, 10, [100, 0, 0]));
+  const moved = await mesh(block("M", 40, 30, 10, [100, 0, 0]));
   check("a body moved whole: nothing", bodyChange(b0, moved) === null);
   // A boss on its top: its foot lies on the block's skin, and is added all the same (the boss's wall is beside it).
   const bs = sketch("bs", XY(10), [circle("c", 20, 15, 6)]);
@@ -74,5 +74,63 @@ check("a block's volume from its triangles", near(meshVolume(b0), 12000, 1e-3), 
   // Scaled to half about a corner: the shape as it was is all "old"; the new one's lines are inside it - removed.
   const half = bodyChange(b0, await mesh(block("E", 20, 15, 5)));
   check("a block made half the size: its new lines removed, its old ones kept apart", !!half && !half.added.length && total(half.removed) > 0 && total(half.old.removed) + total(half.old.added) > 0, half && { removed: total(half.removed), old: total(half.old.removed) + total(half.old.added) });
+}
+// A thread's outline, some two thousand lines on a body of thousands of triangles: found without holding the page
+// still (it took seconds, each time the thread's preview came, and the view could not be turned meanwhile).
+{
+  const rs = sketch("rs", XY(0), [circle("rc", 0, 0, 5)]);
+  const rod = [rs, extrude("R", rs, 20)];
+  const plain = await mesh(rod);
+  const wall = plain.faces.find((f) => f.type === "CYLINDRE")!;
+  const threaded = await mesh([...rod, { id: "T", name: "Thread", type: "thread", face: { body: "R", center: wall.center, normal: wall.normal, area: wall.area }, pitch: 1.5 } as Feature]);
+  const t0 = performance.now();
+  const cut = bodyChange(plain, threaded);
+  const ms = performance.now() - t0;
+  check("a thread's outline: its lines found, in well under half a second", !!cut && total(cut.removed) > 2 * Math.PI * 5 * 10 && ms < 500, `${ms.toFixed(0)} ms, ${cut ? total(cut.removed).toFixed(0) : "-"} mm of lines`);
+}
+// An outline along about all of the body's lines marks nothing: a new body's. A hole's is drawn.
+{
+  const fresh = bodyChange(undefined, b0)!;
+  check("a new body: its outline is all of its lines, left undrawn", coversAll(fresh, b0));
+  const h = sketch("h2", XY(10), [circle("c2", 20, 15, 5)]);
+  const holed = await mesh([...base, h, extrude("H2", h, -10, "cut", { target: "E" })]);
+  check("a hole through it: its outline is drawn", !coversAll(bodyChange(b0, holed)!, holed, b0));
+}
+// One face pulled or one cut made, on a body of few lines: the rest of it stands as it was, and the outline is drawn
+// however far it goes. (It went out in the middle of the drag: a cube's top at twice its height, a block cut down by
+// a third.)
+{
+  const shown = (was: BodyMesh, now: BodyMesh) => {
+    const c = bodyChange(was, now);
+    return !!c && !coversAll(c, now, was);
+  };
+  const cube = block("E", 10, 10, 10);
+  const c0 = await mesh(cube);
+  const top = sketch("t", XY(10), [rect("r", 0, 0, 10, 10)]);
+  for (const h of [5, 19, 20, 30, 100, 400]) check(`a cube's top pulled up ${h}: its outline is drawn`, shown(c0, await mesh([...cube, top, extrude("J", top, h, "join", { target: "E" })])));
+  const tall = block("E", 10, 10, 30);
+  const t0 = await mesh(tall);
+  const tt = sketch("t", XY(30), [rect("r", 0, 0, 10, 10)]);
+  for (const h of [5, 10, 12, 15, 20, 28]) check(`a block 30 tall cut down ${h}: its outline is drawn`, shown(t0, await mesh([...tall, tt, extrude("J", tt, -h, "cut", { target: "E" })])));
+  const hs = sketch("t", XY(10), [rect("r", 20, 0, 40, 30)]);
+  check("half of the plate cut away: its outline is drawn", shown(b0, await mesh([...base, hs, extrude("J", hs, -10, "cut", { target: "E" })])));
+  const ps = sketch("t", XY(10), [rect("r", 5, 5, 35, 25)]);
+  check("a pocket in the plate: its outline is drawn", shown(b0, await mesh([...base, ps, extrude("J", ps, -8, "cut", { target: "E" })])));
+  check("a boss on the plate: its outline is drawn", shown(b0, await mesh([...base, ps, extrude("J", ps, 20, "join", { target: "E" })])));
+  // The whole body changed: no line of it is where one was. Left undrawn.
+  const bigger = await mesh(block("E", 48, 36, 12, [-4, -3, -1]));
+  check("the plate made a fifth bigger about its middle: left undrawn", !shown(b0, bigger) && !!bodyChange(b0, bigger));
+  const rs = sketch("rs", XY(0), [circle("rc", 0, 0, 5)]);
+  const rod = [rs, extrude("R", rs, 20)];
+  const plain = await mesh(rod);
+  const wall = plain.faces.find((f) => f.type === "CYLINDRE")!;
+  const threaded = await mesh([...rod, { id: "T", name: "Thread", type: "thread", face: { body: "R", center: wall.center, normal: wall.normal, area: wall.area }, pitch: 1.5 } as Feature]);
+  check("a rod threaded along all of it: left undrawn", !shown(plain, threaded) && !!bodyChange(plain, threaded));
+  // The answer costs next to nothing beside the outline itself (it is asked each time a preview comes).
+  const tc = bodyChange(plain, threaded)!;
+  const at = performance.now();
+  for (let i = 0; i < 20; i++) coversAll(tc, threaded, plain);
+  const ms = (performance.now() - at) / 20;
+  check("... told in a few milliseconds at most on the thread's thousands of lines", ms < 5, `${ms.toFixed(2)} ms`);
 }
 done();

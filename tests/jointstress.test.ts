@@ -4,7 +4,7 @@
 // a screw of pitch 0, explode with no sizes known. A body is never squashed, never lost (no NaN), never sent off
 // to infinity.
 import type { Vec3 } from "../src/doc/types";
-import { apply, effective, solve, type Joint, type Mat4 } from "../src/assembly/joints";
+import { apply, driverOf, effective, solve, type Joint, type Mat4 } from "../src/assembly/joints";
 import { check, done } from "./kit";
 
 const J = (id: string, type: Joint["type"], a: string, b: string, origin: Vec3, axis: Vec3, more: Partial<Joint> = {}): Joint => ({ id, name: id, type, a, b, origin, axis, ...more });
@@ -51,6 +51,11 @@ const rigid = (m: Mat4) => {
   check("following by a ratio that is not a number: the gear not lost", finite(m) && rigid(m), [e2, m]);
   const gone = J("r", "hinge", "base", "g2", [30, 0, 0], [0, 0, 1], { drive: { joint: "nobody", ratio: 2 } });
   check("following a joint that is gone: its own value", effective([gone], { r: 15 }).r === 15, effective([gone], { r: 15 }));
+  // (The joint it follows made Fixed since: it moved nothing, and the gear stood still at 0 whatever it was set to.)
+  const held = J("h", "fixed", "base", "g1", [0, 0, 0], [0, 0, 1]);
+  const follower = J("r", "hinge", "base", "g2", [30, 0, 0], [0, 0, 1], { drive: { joint: "h", ratio: -2 } });
+  const e3 = effective([held, follower], { r: 15, h: 30 });
+  check("following a joint made Fixed since: its own value, and it drives itself", e3.r === 15 && e3.h === 0 && driverOf([held, follower], "r")?.joint.id === "r", e3);
 }
 {
   const s = J("s", "screw", "bolt", "nut", [0, 0, 0], [0, 0, 1], { pitch: 0 });

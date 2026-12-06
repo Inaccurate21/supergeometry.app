@@ -49,6 +49,18 @@ const checks: [string, () => string][] = [
     assert.equal(show(comma), show(spaced));
     return show(packed);
   }],
+  ["a shape drawn again with <use> (a clone, a symbol) comes in each time it is drawn", () => {
+    const { entities, size } = parseSVG(`<svg viewBox="0 0 100 100" width="100mm"><defs><rect id="r" width="10" height="10"/>
+      <symbol id="s" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50"/></symbol></defs>
+      <use href="#r" x="20"/><use xlink:href="#r" x="50"/><use href="#s" x="20" y="40" width="20" height="20"/><use href="#missing"/></svg>`);
+    assert.equal(entities.map((e) => e.kind).sort().join(","), "circle,rect,rect");
+    const c = entities.find((e) => e.kind === "circle") as any;
+    assert.ok(near(c.radius, 10) && near(size[0], 40) && near(size[1], 60), JSON.stringify([c, size]));
+    // One that draws the group it is in: drawn no further.
+    const loop = parseSVG(`<svg viewBox="0 0 100 100" width="100mm"><g id="g"><rect width="10" height="10"/><use href="#g" x="20"/></g></svg>`);
+    assert.ok(loop.entities.length <= 2);
+    return `${entities.length} curves, ${size.map((v) => v.toFixed(1)).join(" x ")} mm`;
+  }],
 ];
 let failed = 0;
 for (const [name, fn] of checks) {

@@ -79,6 +79,11 @@ export function evaluate(text: string, kind: "length" | "number" | "angle" = "le
   }
 }
 
+/** A variable's formula can be read: as a length, or as an angle ("30 deg" is no length). */
+export function isValue(text: string): boolean {
+  return evaluate(text) !== null || evaluate(text, "angle") !== null;
+}
+
 /**
  * A formula's size in mm, read with these variables and with plain numbers counted as `scale` mm each (for working
  * out what a formula would come to in another unit, without changing the one in use).
@@ -100,12 +105,13 @@ export function valueAt(text: string, scale: number, vars: Variable[]): number |
 
 /**
  * "5,5" is 5.5 (a decimal comma: much of Europe writes it so, and a phone's
- * keyboard offers it). "1,000" stays unread: one, or a thousand?
+ * keyboard offers it). "1,000" stays unread: one, or a thousand? ("0,125" is read: no thousands start with a 0.
+ * It was refused with the others.)
  */
 function decimalComma(text: string): string {
   // (In min(...) and max(...) a comma parts the values.)
   if (/\b(min|max)\s*\(/i.test(text)) return text;
-  return /,\d{3}(?!\d)/.test(text) ? text : text.replace(/(\d),(\d)/g, "$1.$2");
+  return /(?<!\d)(?!0,)\d+,\d{3}(?!\d)/.test(text) ? text : text.replace(/(\d),(\d)/g, "$1.$2");
 }
 
 const DEG = Math.PI / 180;
@@ -129,6 +135,10 @@ const FUNCS: Record<string, (...x: number[]) => number> = {
   max: (...x) => Math.max(...x),
 };
 const MANY = new Set(["min", "max"]);
+
+// A plain number, with its sign, or plain numbers in brackets, or a power of them: (2*3)/8in and 2*-3/8in were 6 mm
+// over 8 inches, a speck, and 2^2/8in was 4 mm over 8 inches.
+const PLAIN = /^[\s+-]*(\d+\.?\d*|\.\d+|\([\d\s.+\-*/^()]*\))(\s*\^[\s+-]*(\d+\.?\d*|\.\d+|\([\d\s.+\-*/^()]*\)))*\s*$/;
 
 class Parser {
   private i = 0;
@@ -167,13 +177,19 @@ class Parser {
     let v = this.power();
     // (A plain number on the left, as in 3/8in, with its sign if it has one: the number pad's minus key puts one before
     // the whole value, and -3/8in was 3 mm over 8 inches, a speck.)
-    let plain = /^[\s+-]*(\d+\.?\d*|\.\d+)\s*$/.test(this.s.slice(start, this.i));
+    let plain = PLAIN.test(this.s.slice(start, this.i));
     for (;;) {
       this.ws();
       const c = this.s[this.i];
       // Multiplying/dividing two lengths would square units; treat the right side as a plain number.
-      if (c === "*") (this.i++, (v *= this.power() / (this.lengths ? this.defaultScale : 1)));
-      else if (c === "/") {
+      // (Times or over a plain number, still plain on the left: 2*3/8in is twice three eighths of an inch, where
+      // the unit was the 8's alone, 6 mm over 8 inches.)
+      if (c === "*") {
+        this.i++;
+        const at = this.i;
+        v *= this.power() / (this.lengths ? this.defaultScale : 1);
+        if (plain && PLAIN.test(this.s.slice(at, this.i))) continue;
+      } else if (c === "/") {
         this.i++;
         const at = this.i;
         const r = this.power();
@@ -182,6 +198,7 @@ class Parser {
         const frac = this.lengths && plain ? /^\s*(\d+\.?\d*|\.\d+)\s*(mm|cm|m|in|ft|"|')\s*$/i.exec(this.s.slice(at, this.i)) : null;
         const q = frac ? parseFloat(frac[1]) : 0;
         v = q ? (v / this.defaultScale / q) * (r / q) : v / (r / (this.lengths ? this.defaultScale : 1));
+        if (!q && plain && PLAIN.test(this.s.slice(at, this.i))) continue;
       } else return v;
       plain = false;
     }

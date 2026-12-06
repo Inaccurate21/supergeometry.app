@@ -1,4 +1,4 @@
-import { exportName } from "./doc/exportName";
+import { exportBodies, exportName } from "./doc/exportName";
 import { nameProblem, renameVariable } from "./doc/renameVariable";
 import { isTouchDevice } from "./device";
 import { circleAxis } from "./tools/slots";
@@ -72,7 +72,7 @@ import { Ghost } from "./tools/ghost";
 import { onGuideOff, setDemoMode, showGuide } from "./ui/toolDemo";
 import { ADDED, REMOVED } from "./tools/changeOutline";
 import { arrangement, drawnRegions, materialRegions } from "./sketch/regions";
-import { evaluate, setUnits, setVariables, fmtLen, toDisplay, trim } from "./units";
+import { evaluate, isValue, setUnits, setVariables, fmtLen, toDisplay, trim } from "./units";
 import { InputRouter } from "./view/input";
 import { pickTolerance } from "./device";
 import { ViewCube } from "./view/viewcube";
@@ -999,7 +999,8 @@ export class App implements AppContext {
     const list = this.store.doc.variables;
     const next = list.map((v) => (v.name === name ? { name, expr } : v));
     setVariables(next);
-    const bad = next.some((v) => evaluate(v.expr) === null);
+    // (An angle - "30 deg" - is a value too: read only as a length, one in the project refused every change here.)
+    const bad = next.some((v) => !isValue(v.expr));
     setVariables(list);
     if (bad) return false;
     if (list.find((v) => v.name === name)?.expr !== expr) this.store.commit((d) => (d.variables = next));
@@ -3130,12 +3131,19 @@ export class App implements AppContext {
 
   /** Startup: the open project is the library's current one (work from before the library is kept now). */
   private async attachLibrary(): Promise<void> {
-    let id = await currentProjectId();
-    if (!id) {
-      id = newProjectId();
-      await setCurrentProject(id);
-    }
+    // (Which one the store opened: the library's open project, or the one the autosave says it is of.)
+    const id = this.store.projectId ?? newProjectId();
+    if ((await currentProjectId()) !== id) await setCurrentProject(id);
     this.projectId = id;
+    this.store.projectId = id;
+    // The project could not be read: it is kept as it was, and a new empty one is open (under its own id).
+    const bad = this.store.unreadable;
+    if (bad) {
+      const note = bad.newer
+        ? "It was saved by a newer version of the app. It is kept as it was in File → Open: update the app (More → Update), then open it from there. A new empty project is open meanwhile."
+        : "Its saved copy is damaged. It is kept as it was in File → Open, where Download saves it as a file. A new empty project is open meanwhile.";
+      setTimeout(() => void this.ui.ask("This project could not be opened", note, [{ id: "ok", label: "OK", primary: true }]), 1500);
+    }
     // (The first build was asked for before the project was known: shown as last built now, while the engine loads.)
     if (!this.builtOnce) void this.showKept(this.store.doc.features);
     this.projectKept = (await libraryEntries()).some((e) => e.id === id);
@@ -3212,6 +3220,8 @@ export class App implements AppContext {
     // away was at is no business of the project now opened.)
     if (this.kernel.running) void this.kernel.stop(KernelClient.SWITCH_WAIT_MS);
     this.kernel.newProject();
+    // (Its autosaves say whose they are from now on.)
+    this.store.projectId = id;
     this.store.openDoc(doc);
     // A new one starts from the default view (not looking up from below, as the last was left).
     if (!doc.features.length) this.view.cam.iso();
@@ -3446,8 +3456,7 @@ export class App implements AppContext {
 
   /** The bodies an export of the meshes takes: those picked or isolated, else those in view. */
   private exportIds(): string[] {
-    const ids = chosenBodies(this);
-    return (this.result?.bodies ?? []).filter((b) => (ids.length ? ids.includes(b.id) : !this.view.isHidden(b.id))).map((b) => b.id);
+    return exportBodies(this.result?.bodies ?? [], chosenBodies(this), (id) => this.view.isHidden(id));
   }
 
   private async usdzFile(): Promise<Blob | null> {
@@ -3536,8 +3545,8 @@ export class App implements AppContext {
         if (format === "glb") blob = new Blob([glb(await this.fineMeshes([b.id]), names[b.id] ?? b.name) as BlobPart]);
         else if (format === "3mf") {
           const [m] = await this.fineMeshes([b.id]);
-          blob = await exportThreeMF([m], m.name, await this.kernel.export(this.store.doc.features, "step", [b.id], this.store.doc.colors));
-        } else blob = await this.kernel.export(this.store.doc.features, format, [b.id], this.store.doc.colors);
+          blob = await exportThreeMF([m], m.name, await this.kernel.export(this.store.doc.features, "step", [b.id], this.store.doc.colors, this.store.doc.names));
+        } else blob = await this.kernel.export(this.store.doc.features, format, [b.id], this.store.doc.colors, this.store.doc.names);
         files.push({ name: fileName(b.id, b.name), data: new Uint8Array(await blob.arrayBuffer()) });
       }
       const out = await zip(files);
@@ -3557,7 +3566,7 @@ export class App implements AppContext {
     if (!bodies.length) return this.ui.toast("Nothing to export");
     try {
       this.ui.setStatus("Exporting 3MF…");
-      const step = await this.kernel.export(this.store.doc.features, "step", bodies.map((b) => b.id), this.store.doc.colors);
+      const step = await this.kernel.export(this.store.doc.features, "step", bodies.map((b) => b.id), this.store.doc.colors, this.store.doc.names);
       // A fine mesh, as for STL (the view's is coarse: round faces came out faceted in the slicer).
       const fine = JSON.parse(await (await this.kernel.export(this.store.doc.features, "mesh", bodies.map((b) => b.id))).text()) as { id: string; positions: number[]; indices: number[] }[];
       const names = this.store.doc.names ?? {};
@@ -3578,12 +3587,14 @@ export class App implements AppContext {
   }
 
   private async export(format: ExportFormat, how: Delivery = "download"): Promise<void> {
-    // Selected bodies win; otherwise what's isolated; otherwise everything.
-    const picked = bodiesOf(this.selection);
-    const bodies = picked.length ? picked : (this.isolated ?? []).filter((id) => this.result?.bodies.some((b) => b.id === id));
+    // Selected bodies win; otherwise what's isolated; otherwise every body on show. (Hidden bodies went into the
+    // STL and STEP files too, where the other formats left them out.)
+    const bodies = chosenBodies(this);
+    const take = this.exportIds();
+    if (!take.length) return this.ui.toast("Nothing to export");
     try {
       this.ui.setStatus(`Exporting ${bodies.length ? `${bodies.length} bod${bodies.length > 1 ? "ies" : "y"} as ` : ""}${format.toUpperCase()}…`);
-      const blob = await this.kernel.export(this.store.doc.features, format, bodies.length ? bodies : undefined, this.store.doc.colors);
+      const blob = await this.kernel.export(this.store.doc.features, format, take, this.store.doc.colors, this.store.doc.names);
       await this.deliver(blob, `${this.exportName(bodies)}.${format === "step" ? "step" : "stl"}`, how);
     } catch (err) {
       this.ui.toast(`Export failed: ${(err as Error).message}`, "error");

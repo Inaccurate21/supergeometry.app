@@ -8,6 +8,7 @@ import { applyFreeformEdits, cageKey } from "../src/doc/freeformEdits";
 import { boxCage, type Cage } from "../src/freeform/cage";
 import type { Feature, FreeformFeature, ProjectDoc, Vec3 } from "../src/doc/types";
 import { Box3, Vector3 } from "three";
+import { editVariables } from "../src/io/insert";
 
 const S = 30;
 const cage0 = boxCage([S, S, S], 2, [0, 0, S / 2]);
@@ -74,4 +75,18 @@ const doc = { features: JSON.parse(JSON.stringify([base, e1])), variables: [{ na
 resolveDoc(doc);
 const merged = applyFreeformEdits(doc.features).find((f) => f.id === "ff") as FreeformFeature;
 check("Edit Freeform opens the cage as it is, its move kept at 18, the variable with it", near(merged.cage.verts[top][2], S * 1.5 + 18, 1e-9) && merged.follow?.[0].at === 18 && merged.exprs?.["follow.0.distance"] === "lift", { z: merged.cage.verts[top], follow: merged.follow, exprs: merged.exprs });
+// The variable deleted (its value cleared in Variables): the move keeps where it is, and its line in History no
+// longer names the variable. (It did: typed again, the box showed a name that was gone, and the move would not open by
+// itself, "it follows a variable".) A move that follows another variable keeps it.
+{
+  const doc = {
+    features: [{ id: "ff", name: "ff", type: "freeform", cage: boxCage(S, S, S), exprs: { "follow.0.distance": "lift", "follow.1.distance": "side" }, log: [{ op: "Move", n: 1, d: 18, expr: "lift", fid: "a" }, { op: "Move", n: 1, d: 4, expr: "side", fid: "b" }] }],
+    variables: [{ name: "lift", expr: "18" }, { name: "side", expr: "4" }],
+  } as unknown as ProjectDoc;
+  let asked = 0;
+  const app = { store: { doc, commit: (fn: (d: ProjectDoc) => void) => fn(doc) }, ui: { dialog: async () => (asked++ ? null : { lift: "", side: "4" }), toast: () => {} } };
+  await editVariables(app as never);
+  const f = doc.features[0] as FreeformFeature;
+  check("a variable a freeform's move follows, deleted: gone from its History line, the other move's kept", doc.variables.length === 1 && f.log?.[0].expr === undefined && f.log?.[1].expr === "side" && !f.exprs?.["follow.0.distance"] && f.exprs?.["follow.1.distance"] === "side", { log: f.log, exprs: f.exprs });
+}
 done();

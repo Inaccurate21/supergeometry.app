@@ -1,5 +1,5 @@
 // Run: npx tsx tests/units.test.ts - what a size field accepts.
-import { evaluate, setUnits, setVariables, UNIT_MM } from "../src/units";
+import { evaluate, isValue, setUnits, setVariables, UNIT_MM } from "../src/units";
 
 let failed = 0;
 const near = (a: number | null, b: number) => a !== null && Math.abs(a - b) < 1e-9;
@@ -29,6 +29,11 @@ check("sqrt 3", "length", null); // needs its brackets
 check("sqrt(3", "length", null);
 check("nope(3)", "length", null);
 check("5,5", "length", 5.5); // a decimal comma
+check("0,125", "length", 0.125); // no thousands start with a 0: a decimal comma (it was refused)
+check("-0,375", "length", -0.375);
+check("1,5+0,125", "length", 1.625);
+check("1,250", "length", null); // one and a quarter, or twelve hundred and fifty?
+check("10,125", "length", null);
 check("1,000", "length", null); // one, or a thousand? not guessed
 check("+5", "length", 5);
 check("5.", "length", 5); // a dot typed, nothing after it yet
@@ -128,7 +133,34 @@ for (const u of ["mm", "cm", "m", "in", "ft"] as const) {
   check("-30/2", "angle", -15);
   check("-30/2", "number", -15);
   check("-1/2in", "number", -1 / 2 / 25.4); // a plain number: a length in it is in mm, as before
+  // Plain numbers times or over each other before the fraction: the unit is the whole run's (2*3/8in was 6 mm over
+  // 8 inches in a millimetre project, 0.03 mm).
+  check("2*3/8in", "length", 19.05);
+  check("2 * 3/8 in", "length", 19.05);
+  check("-2*3/8in", "length", -19.05);
+  check("3/4/2in", "length", 9.525);
+  check("4/2*3/8in", "length", 19.05);
+  check("2*3in/8", "length", 19.05);
+  check("2*3/8", "length", 0.75 * k);
+  check("x*2/8in", "length", (-19.05 * k) / 203.2); // a length on the left, not a fraction: as before
+  // A minus after the times, or plain numbers in brackets, are plain too (both were 0.03 mm).
+  check("2*-3/8in", "length", -19.05);
+  check("(2*3)/8in", "length", 19.05);
+  check("(1+2)*2/8in", "length", 19.05);
+  check("2^2/8in", "length", 12.7); // a power of plain numbers is plain too (it was 0.02 mm)
+  check("(2)^2/8in", "length", 12.7);
+  check("2*2^2/8in", "length", 25.4);
+  check("(1in)/8in", "length", (25.4 * k) / 203.2); // a length in the bracket: as before
 }
 setUnits("mm");
+
+// A project with an angle variable ("30 deg"): it and the others are values (one changed on the model was refused).
+setVariables([{ name: "a", expr: "30 deg" }, { name: "w", expr: "12" }]);
+{
+  const ok = isValue("30 deg") && isValue("w * 2") && !isValue("w deg");
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", "30 deg and w * 2 are values, w deg is not");
+}
+setVariables([]);
 
 process.exit(failed ? 1 : 0);

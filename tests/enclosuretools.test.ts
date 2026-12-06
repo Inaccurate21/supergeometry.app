@@ -51,6 +51,11 @@ const boss = (more: Record<string, unknown> = {}): Feature =>
   check("off the body: refused, in words", !!a.err && /off the body/.test(a.err), a.err);
   const b = await after([...tray, boss({ hole: 7 })], "B");
   check("a hole wider than the post: refused, in words", !!b.err && /narrower/.test(b.err), b.err);
+  // A post made 5 tall, its hole left 8 deep: 3 into a floor 2 thick (it drilled out through the bottom).
+  const c = await after([...tray, boss({ height: 5 })], "B");
+  check("a hole deeper than the post and the floor: refused, in words", !!c.err && /out through the face under the post/.test(c.err), c.err ?? volume(c.body) - V);
+  const d = await after([...tray, boss({ height: 5, holeDepth: 6 })], "B");
+  check("...one 1 into the floor: made", !d.err && near(volume(d.body), V + PI * 9 * 5 - PI * 1.25 * 1.25 * 6, 1e-5), `${volume(d.body) - V} ${d.errors}`);
 }
 {
   // The floor made thicker afterwards is not the test: the tray made bigger before it is. A boss in the middle stays in the middle.
@@ -87,6 +92,16 @@ const snap = (more: Record<string, unknown> = {}): Feature =>
   check("a slot in the wall: the hook's size and a clearance all round, the overhang and a clearance deep", !a.err && near(volume(a.body), V - 5.4 * 2.4 * 1.4, 1e-5), `${V - volume(a.body)} ${a.errors}`);
   const b = await after([...tray, snap({ kind: "slot", face: wall, at: [2, 20, 12], through: true })], "B");
   check("... right through the wall", !b.err && near(volume(b.body), V - 5.4 * 2.4 * 2, 1e-5), `${V - volume(b.body)} ${b.errors}`);
+  // From the outside of the wall: through that wall alone (it went on through the wall across the tray too).
+  const outside = faceRef("B", facing(r0, [-1, 0, 0]).find((f: any) => near(f.center[0], 0, 1e-6)));
+  const o = await after([...tray, snap({ kind: "slot", face: outside, at: [0, 20, 12], through: true })], "B");
+  check("... from the outside, through that wall only", !o.err && near(volume(o.body), V - 5.4 * 2.4 * 2, 1e-5), `${V - volume(o.body)} ${o.errors}`);
+  // Its middle inside the wall that meets this one at the corner: it cut a channel along that whole wall. Refused,
+  // in words; clear of it, as before.
+  const m = await after([...tray, snap({ kind: "slot", face: outside, at: [0, 1, 12], through: true })], "B");
+  check("a through slot whose middle is in the meeting wall: refused, in words", !!m.err && /wall that meets this one/.test(m.err), `${m.err} ${V - volume(m.body)}`);
+  const k = await after([...tray, snap({ kind: "slot", face: outside, at: [0, 4, 12], through: true })], "B");
+  check("... clear of it: through that wall only", !k.err && near(volume(k.body), V - 5.4 * 2.4 * 2, 1e-5), `${V - volume(k.body)} ${k.errors}`);
   const c = await after([...tray, snap({ kind: "slot", face: wall, at: [2, 200, 12] })], "B");
   check("a slot off the face: refused, in words", !!c.err && /off the body/.test(c.err), c.err);
 }
@@ -107,6 +122,42 @@ const lip = (more: Record<string, unknown> = {}): Feature => ({ id: "L", name: "
   check("as wide as the wall: refused, in words", !!e.err && /as wide as the wall/.test(e.err), e.err);
   const g = await after([...tray, lip({ faces: [floor] })], "B");
   check("a face that goes round no opening: refused, in words", !!g.err && /opening/.test(g.err), g.err);
+}
+{
+  // A rim at two heights (the right half of the walls 5 lower): each rim face is a U that stops at the step. Outside,
+  // the band ran along both sides of the wall and across the step's ends, with no word: refused, in words.
+  const ss = sketch("ss", XY(20), [rect("sr", 30, -1, 61, 41)]);
+  const stepped: Feature[] = [...block("B", 60, 40, 20), ss, extrude("ST", ss, -5, "cut", { target: "B" }), hollow, extrude("H", hollow, -18, "cut", { target: "B" })];
+  const rs: any = await regenerate(stepped);
+  const us = facing(rs, [0, 0, 1]).filter((f: any) => f.center[2] > 10);
+  for (const u of us)
+    for (const kind of ["lip", "groove"]) {
+      const a = await after([...stepped, lip({ faces: [faceRef("B", u)], side: "outside", kind, width: 0.5 })], "B");
+      check(`an outside ${kind} on a rim that steps (at ${u.center[2]}): refused, in words`, !!a.err && /all the way round at one height/.test(a.err), a.err);
+    }
+  // The top of a plain plate goes round no opening, and has nothing past its outline: a band round it, as before.
+  const plate = block("P", 60, 40, 5);
+  const rp: any = await regenerate(plate);
+  const top = faceRef("P", facing(rp, [0, 0, 1])[0]);
+  const p = await after([...plate, lip({ faces: [top], side: "outside" })], "P");
+  check("an outside lip on a plain plate's top: a band 1 wide round it", !p.err && near(volume(p.body), 60 * 40 * 5 + (60 * 40 - 58 * 38) * 1.5, 1e-5), `${p.err} ${volume(p.body)}`);
+  const q = await after([...plate, lip({ faces: [top], side: "outside", kind: "groove" })], "P");
+  check("... and a groove round it", !q.err && near(volume(q.body), 60 * 40 * 5 - (60 * 40 - 57.6 * 37.6) * 1.7, 1e-5), `${q.err} ${volume(q.body)}`);
+}
+{
+  // One wall 0.8 thick, the lip 1 wide: built (as before), and a note now says where it is wider than the wall.
+  const thin = sketch("hs", XY(20), [rect("hr", 0.8, 2, 58, 38)]);
+  const tt: Feature[] = [...block("B", 60, 40, 20), thin, extrude("H", thin, -18, "cut", { target: "B" })];
+  const rt: any = await regenerate(tt);
+  const trim = faceRef("B", facing(rt, [0, 0, 1]).find((f: any) => near(f.center[2], 20, 1e-6)));
+  const said = (a: any) => (a.r.notes ?? []).map((x: any) => x.message).join(" ");
+  for (const side of ["inside", "outside"]) {
+    const a = await after([...tt, lip({ faces: [trim], side })], "B");
+    const at = said(a).match(/near \(([-\d.]+), ([-\d.]+), ([-\d.]+)\)/);
+    check(`a lip ${side} wider than one wall: made, and a note says where`, !a.err && /wider than the wall in places/.test(said(a)) && !!at && Math.abs(+at[1]) < 1.5 && near(+at[2], 20, 1) && near(+at[3], 20, 1e-6), `${a.err} ${said(a)}`);
+  }
+  const b = await after([...tray, lip()], "B");
+  check("... the walls all thicker than it: no note", !b.err && !/wider than the wall/.test(said(b)), said(b));
 }
 
 // ---------------------------------------------------------------- rib

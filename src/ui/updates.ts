@@ -19,10 +19,96 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-06",
+    fixed: [
+      "Smooth tells you when some of the picked edges were left sharp, how many, and what to try. A round that can't be cut at the size asked says what to try as well.",
+      "Sizes like 2*3/8in mean twice three eighths of an inch: the unit went to the last number alone, so it came to a fraction of a millimetre. A decimal comma after a 0, as in 0,125, is accepted.",
+      "A pattern round an axis whose copies would land on each other (3 copies over 720 degrees) is refused, saying so: it made bodies in one place.",
+      "Shell works on a pattern's copies of a freeform made of several shapes.",
+      "Deleting a variable no longer leaves its name on a freeform's move in History.",
+      "Wrap & Emboss works from a sketch on a plane through the cylinder's middle, with the shape to one side of it: it failed with a message about a deleted object.",
+      "Wrap & Emboss says so when a shape of the sketch lies past the end of the round face: raised, it made a ring standing in the air off the end, and sunk it did nothing.",
+      "The top of a block with every top edge rounded can be moved up or down, the rounds going with it: it was refused.",
+      "Hidden lines in drawings stay dashed where two of them lie on one line (a pocket's floor from the front, a blind hole's floor from the side): they filled each other's gaps and looked solid.",
+      "A size typed as (2*3)/8in or 2*-3/8in comes to that many eighths of an inch.",
+      "A size typed as 2^2/8in comes to four eighths of an inch.",
+      "A screw boss whose hole would go out through the bottom of the box says so: it drilled through with no word.",
+      "A snap slot cut right through from the outside of a box goes through that wall only: it also cut the wall across the box.",
+      "Moving the top of a part down past a blind hole's floor no longer leaves a post where the hole was.",
+      "A very large angle typed in a sketch settles quickly and exactly.",
+      "Tangent on a hole centred in a disc moves the hole to touch the rim, its size kept.",
+      "Offsetting an outline inward by exactly half its width is refused instead of leaving a doubled line.",
+      "Shapes in a sketch that touch at one point (two circles, two squares at a corner) can be extruded together.",
+      "Fillet and Chamfer on a sketch corner round the outline's sides, not a construction line that ends there.",
+      "Splines in DXF files from other CAD programs come in on the exact curve the file draws.",
+      "SVG files with clones and symbols come in complete.",
+      "STEP files carry the names you gave your bodies in Items.",
+      "Construction lines stay construction when a sketch goes out as SVG and comes back in.",
+      "When each body is exported to its own file, accented body names show correctly in the ZIP.",
+      "3MF files written with single quotes open.",
+      "A pattern count set by a variable that works out to a fraction makes the nearest whole number of copies.",
+      "Small parts measured in inches no longer show a volume of 0.",
+      "Changing a variable on the model works in projects that have an angle variable.",
+      "A joint that followed another one later made Fixed can be moved again.",
+      "A draft with Through all or Up to works on ordinary pockets and bosses.",
+      "An Intersect extrude that misses its body says so instead of deleting the body.",
+      "A coil whose turns run into each other says so.",
+      "A loft between two rings makes a tube instead of a solid rod.",
+      "Cutting a face as deep as its body gives the same result whichever way the distance is typed.",
+      "A Subtract that cuts nothing says so.",
+      "Offset Face on the end of a hinge knuckle (a flat face beside a round wall, with a cone or pin standing on it) moves it. Pushed in, it stayed where it was with no message.",
+      "Adding a shape that does not touch the body it is added to tells you so.",
+      "A spring or thread whose shape crosses the axis is refused with a clear message instead of being built wrong.",
+      "A sweep whose path has a part too short for the profile to get round its corners tells you so.",
+      "Union of bodies that only meet along an edge says exactly that.",
+      "Revolving round an axis that stands square to the sketch explains what to change.",
+      "A snap-fit slot set to go right through a wall goes all the way through even when the inside of the wall leans.",
+      "Drawing sheets saved as DXF keep the thick ends of a section's cut line in the right place.",
+      "A sweep with an End size keeps the profile at its drawn size when the profile sits at the far end of the path. It was made bigger where it was drawn.",
+      "If the device's storage is full, the project no longer shows as saved when it was not, and the save is tried again.",
+      "A sweep along a path that comes back too close to itself tells you the body runs through itself.",
+      "A project open in two tabs, or one left just as you switched projects, can no longer be saved over another project.",
+      "A saved project the app cannot read is kept as it was in File > Open, with a message saying so, instead of being replaced by an empty project.",
+      "STL and STEP export leave hidden bodies out when nothing is selected, like the other formats. A hidden body you select is still exported.",
+      "DXF drawings made in inches, feet, cm or m come in at their real size, and the app tells you when blocks in the file were left out.",
+      "Splitting a body with several planes keeps each piece's name when you change sizes, so later steps stay on the right piece. In a project that already has such a split, the pieces may swap names once: check the steps after it.",
+      "Measure shows a whole body's exact volume and size. Round bodies no longer read a little small.",
+      "An outside lip or groove on a rim that steps to another height is refused with a message, instead of making a wrong band.",
+      "A through snap-fit slot placed in a corner wall is refused instead of cutting a channel along that wall.",
+      "Shell after an uneven Scale on a round body explains why it can't be made, and suggests shelling first.",
+      "A revolve whose axis line was deleted says it is using the old axis.",
+      "A lip or groove wider than a thin wall gets a note saying where.",
+      "A pattern whose count works out to 1 says there are no copies.",
+    ],
+  },
+  {
     date: "2026-12-05",
     version: "0.10.12.0",
     fixed: [
       "Updates come from this app's GitHub only: More → Update offers the newest version there (its package, in a browser and in the Android app alike) and its Android app, each checked against the one you have - at the start too (More lit, NEW on Update). The site's own newer build is no longer loaded in its place.",
+    ],
+  },
+  {
+    date: "2026-12-05",
+    fixed: [
+      "Rounds on a faceted body (flat faces only, corners where four, five or six edges meet, some folds going inwards) with every edge picked: the whole body is rounded as a ball rolling over it leaves it, every corner whole. The rounds ran past each other at the corners as fins, or the step was refused.",
+      "A Smooth round on very many edges (over a hundred) takes its time and is no longer stopped as one with no end. A Smooth round of a groove that turns a corner (two joined bodies with every edge picked) is refused at once with a message that says so, and what to do instead: it was refused with an unclear one, or never finished.",
+      "Rounds on two joined bodies with every edge picked: each corner of the groove where they meet is closed with one smooth patch, where the groove's round runs into the outer ones. They came out as small flat steps with a spike. A big round on such a body also builds in seconds, not minutes.",
+      "Smooth rounds on a pocket's floor edges, on a floor edge with an upright one, and round the foot of a step build again: since the last update they were refused with the message meant for the groove between two joined bodies.",
+      "A round bigger than a wall is thick, on inside edges that meet, stays inside the wall: it stood out through the wall's other side. The same for a Smooth round at the foot of a thin rib.",
+      "Rounding every edge of a faceted body no longer drops a thin leg or fin: a part thinner than twice the radius went missing with nothing said.",
+      "Rounding the whole outline of a boss at a plate's edge no longer makes the part bigger, and a round on a face's outline with inside and outside corners that was refused as damaging the body builds again.",
+      "A Smooth round on every edge of an L-shaped part comes out sound, and on every edge of a block the edges that were left sharp are rounded in most cases.",
+      "A Smooth round on every edge of a block with a slot rounds the two edges at the slot's mouth too, and on a block with a pocket it is refused with a message where the rounds would meet in a pinch: it was kept as a body that was not sound.",
+      "A clearance hole round a threaded bolt fits the thread that is on it after Undo or a cancelled preview: it could touch the bolt, or stop the engine. A revolved ring or knob scaled in the same step as a threaded bolt can be subtracted with a clearance.",
+      "Shell on a freeform made of several shapes hollows all of them: only the shape with the picked face was hollowed.",
+      "The dashed outline of a change stays on while a face is pulled far or a big piece is cut off a simple body.",
+      "Freeform: Extend surface used twice on a neck pulled out of a hole goes straight on instead of folding sideways, and on two holes that touch at a corner it makes two clean tubes.",
+      "Freeform: Connect between two pieces that face opposite ways joins them the right way round. Edges that already have faces between them, and a surface that would be joined to itself turned over, are refused with a message.",
+      "Freeform: Bridge faces through the corner of a thin plate leaves no loose points, and Undo right after Add, or while the plane for a new surface is being chosen, does what it should.",
+      "A hole or cut that takes the whole body away says so, instead of advice about a length of zero.",
+      "A round or bevel is no longer refused as never finishing after the phone was locked or the computer slept in the middle of it.",
+      "A touchpad swipe over Your projects in the welcome window moves the row as far as the swipe, not to its end.",
     ],
   },
   {
@@ -44,9 +130,23 @@ export const UPDATES: Update[] = [
       "Threads are cut quicker, and long or fine ones much quicker: the guide's M10 bolt in two thirds of the time, a 60 mm thread in less than half, a fine 0.5 mm one in about a third. Cutting a nut round a threaded bolt with a clearance takes about half the time, a third on a long bolt.",
       "Quicker: dragging a Shell's thickness on a freeform body (a guitar body about 11 seconds a frame, now about 4 and a half); dragging the size of a round or bevel on many edges (a guitar's 40 frets three times quicker, a gear's tooth bevels about 14 % quicker); a round's preview (a guitar's back edge 1.2 seconds a frame, now 0.8); and Measure asked again about the same part, about 25 times quicker, so it keeps up while you drag.",
       "A long session uses far less memory: it grows a tenth to a half as fast as before, so the engine has to start over (a pause, and the quick Undo steps lost) far less often. Sketches with many lines and arcs leave almost nothing behind.",
+      "Freeform: Add, on the line before Symmetry, puts one more box, cylinder, sphere, torus or surface in the shape being edited, beside what is there, to shape with it, bridge to it or connect to it. Pieces that run into each other become one solid. With open edges picked on two of the pieces, Connect is a button on the line: faces between them, which makes them one.",
+      "Freeform: the point, edge or face under the pointer lights up light blue, so it can be told from what is picked already, which is orange.",
+      "Freeform: a new cylinder's cage has lines on the two upright main planes, as a sphere's and a torus's have, so it can be shaped along a mirror there without turning it first. (An edge of it now points straight to the front, not a face.)",
+      "Freeform: after faces are deleted, the edges of the hole they leave are picked, ready for Extend surface, Fill or Connect.",
+      "Freeform: Bridge faces right beside a bridge made before joins the two into one wider bridge. It was refused.",
+      "Freeform: Connect is on the line for two rows of open edges of one surface too: the two ends of a strip bent round close into a band. It was in the Edges menu.",
+      "Freeform: Extend surface on the open end of a tube with corners (a channel closed over with Connect) goes on along the tube. It went in over the opening.",
+      "Freeform: Fill hole is a button on the line when an edge of a hole is picked, and fills every hole picked at once. A band with both open ends filled is closed, a solid body.",
+      "Freeform: with edges of an open border picked (one or several: a surface's outer edge, or the edge of a hole left by deleted faces), Extend surface is a button on the line: a new face beyond each edge, its outer edge picked to drag further out. A hole's edges picked, all or some, go straight out of the hole, every point the same way, as Extrude pulls a face. An edge extended beside one extended before joins it. On a surface with a thickness too.",
+      "Freeform: a new shape's width, depth, height and faces stay on the line after it is moved by its arrows, to be changed where it now is. In Items a freeform body is named Freeform Body 1, 2 and so on.",
       "When a step can't be made, its message says what to try, such as a smaller size or a thinner wall, and a round or bevel that can't be made is turned down sooner.",
     ],
     fixed: [
+      "Open edges, where a body or a freeform is not closed, are red: they were orange, as what is picked is, so a hole's edge picked could not be told from one that was not. In a freeform edit they follow the shape as it is.",
+      "Freeform: Round edge on the line switches both ways. Tapped a second time it did nothing until the edit was closed and opened again.",
+      "The mouse wheel moves Your projects sideways on the welcome window, a card for each notch, over the row and over its title.",
+      "The screen no longer stands still when a tool's preview arrives. With Thread open (and other tools on a detailed body), the view could not be turned for seconds while the coloured outline of the change was worked out, longer on a phone: that now takes a small fraction of a second. A thread's preview is shown without that outline: the thread itself shows what changes. So is a step that changes about the whole body (a new body, a copy, two bodies joined): the dashed lines covered the shape there and marked nothing.",
       "A threaded bolt moved, copied, mirrored or patterned cuts a clean threaded hole with a clearance in a few seconds (it could freeze or crash the app). A mirrored bolt gets a left-hand thread, and a bolt that was scaled or split is turned down at once, saying why.",
       "A freeform body with a round on it can be moved, turned, mirrored or patterned and then rounded or bevelled again (the copy could not even be shown), and a tap on one of its edges picks that edge.",
       "Rounding one curved edge along the top of a loft works: the round is carried on along the edges that run on smoothly from it, and a note says so.",
@@ -101,6 +201,7 @@ export const UPDATES: Update[] = [
       "A corner picked has 3D Sketch between Move and Delete: the line starts at that corner. With three or more corners picked that lie on one plane, 3D Sketch draws the closed outline through them at once.",
       "With Offline mode on, More lights up as soon as a new version is out (it waited for the new version to be downloaded first, and often stayed dark until More was opened).",
       "The window beside a picked face keeps a finger's width clear of the yellow arrow's head: with the face seen nearly straight on it stood against the arrow, which was hard to take hold of.",
+      "What is lit under the pointer is what a tap takes: a pencil that lands a little beside the edge or corner it lit selects that one, not the face behind it. An edge and a corner are also easier to hit with a pencil.",
       "A pencil's tap whose tip slides a little as it lands is a tap more surely: it has more room before it counts as a drag, and a short quick stroke that began to turn the view or draw a box is put back and taken as the tap it was.",
       "Materials: with many bodies the list of them no longer takes the whole window. It is a few rows to scroll, one line a body, under a heading that folds it away (folded on a phone), and the materials always have their room. A body picked: Materials is under More beside it, after Color and Fade.",
       "One window for what is picked, on every screen: its value at the top (a face's thickness, the distance between two faces, a sketch line's length, a circle's diameter, the angle of two lines), its round buttons in a row under it, in the middle however many they are, and More opening downward from there. Typing a thickness carries on in the same window as Extrude takes over, its Add, Cut and New body under the value.",
@@ -195,188 +296,6 @@ export const UPDATES: Update[] = [
     ],
   },
   {
-    date: "2026-11-28",
-    version: "0.10.6.0",
-    added: [
-      "Split Body as Fusion's: first the body to split, then the splitting tool - one list that takes planes, faces of any body (flat or round), sketch lines and whole bodies. Split with keeps taps to one kind (Planes, Faces, Sketch lines, Bodies), so a tap on a face doesn't take its body or a plane behind it. Extend splitting tool (on) carries a face's surface and a line's loose ends on, so they cut right through: a short rod's side cuts a round plug out, a line drawn beside the body cuts it all the way across, an L of lines takes the corner off. The tool opens at once, without asking to tap the model first; a face of another body picked before it is its tool already.",
-    ],
-  },
-  {
-    date: "2026-11-28",
-    version: "0.10.5.0",
-    added: [
-      "Changes from the original app (to 28 November, version 0.7.3): Create's Enclosure row (Lip and Groove, Boss, Snap Fit, Rib), the overhang check for printing, History's replay and its timelapse video, AR on an iPhone and USDZ export, FreeCAD, BRep, glTF and IFC import, STEP colours, the length box beside a picked line in a sketch, and the solver's fixes. Our dimensions, Move window, OSNAP (now in Boss and Snap Fit too), selection filter and Measure stay as they were.",
-    ],
-  },
-  {
-    date: "2026-11-28",
-    version: "0.10.4.0",
-    added: [
-      "Changes from the original app (to 28 November): AR's camera button, two- and three-finger taps for undo and redo, a two-finger twist to roll the view, Stop that keeps what was built, tools starting at a size that fits, Scale's three ways on its line, a copy in a sketch keeping its constraints, Constraints as one button on the line, Import file in File, and many fixes. Our own sketch dimensions, Move / Copy, OSNAP and View stay.",
-    ],
-  },
-  {
-    date: "2026-11-27",
-    version: "0.10.3.0",
-    added: [
-      "OSNAP in the other body tools too: wherever a point is picked on the model (a plane through 3 points, an axis through 2, Move or Scale from a point to a point, a joint's place), corners, the ends and middles of edges, the centres of round edges and flat faces, and a sketch's points are caught - a square by the pointer shows which before the tap. Its mode (Smart, As in the sketch, Off) is in the tool's window.",
-      "Changes from the original app: More → GitHub, Color and Fade in the round buttons by a picked body, and a course for an AI assistant to teach the app.",
-    ],
-  },
-  {
-    date: "2026-11-25",
-    version: "0.10.2.0",
-    added: [
-      "A tap on the arrows, the ring or the dot of picked sketch curves opens Move / Copy with its window (it picked the shape under them, its outline lit). The selection filter now holds in a sketch too: its curves, points, centres and shapes.",
-      "OSNAP for a Hole's dot: Smart (the middle of the face, the middles of its edges, round centres, the face's middle lines - symmetric - and in line with other holes), All (corners too), As in the sketch, or Off.",
-      "Tool tips as in Fusion: hold the mouse or the pen over a tool for its name, key, a picture and what it does.",
-      "Selection filter: profiles (ready ones and your own, saved with Save as…) and the order of its list (▲ ▼).",
-    ],
-  },
-  {
-    date: "2026-11-25",
-    version: "0.10.1.0",
-    added: [
-      "A sketch's dimension is typed into by a tap on it again on phones and with a pen: the box comes up over it, with the number pad, and a slight wobble of the finger no longer drags it away.",
-      "Dimension in a sketch (Draw → Dimension, as Fusion's Sketch Dimension): a line's length, a circle's diameter, an arc's radius, a rectangle's side, the distance between points or lines, the angle between two lines - then type the size.",
-      "Taking the arrows or the ring of picked sketch curves opens Move / Copy with its window at once (no M needed); OK puts the move in.",
-      "App settings only in More (the gear at the right keeps just the drawing's).",
-    ],
-  },
-  {
-    date: "2026-11-25",
-    version: "0.10.0.0",
-    added: [
-      "Create has the solid tools in one place, as in Fusion: Extrude, Revolve, Sweep, Loft, Hole, Thread, Primitives, Press Pull, Combine, Split Body, Split Face, Shell, Fillet and Chamfer.",
-      "Primitives: Box, Cylinder, Cone, Sphere, Torus and Coil (a spring) on a plane or the face picked - each a sketch and its step, so the sizes can be changed later in History.",
-      "Combine: one tool for Join, Cut and Intersect, with Keep tools and New body.",
-      "Press Pull: a face is offset, an edge is rounded. Split Face: a face cut by a sketch's shape on it or by edges.",
-      "Hole: a chamfer round the mouth, and a drill point (118°) at a blind hole's bottom.",
-      "Keyboard: S opens your favourite tools with a search (★ adds one), D is Measure, Ctrl+F full screen (F11 stays). Every key can be changed: More → App settings → Controls → Keyboard shortcuts.",
-      "Pinned measurements can be picked (a click, Ctrl+click, or a box round them) and deleted with Delete.",
-      "Settings are sorted: the gear at the right holds the drawing's (units, grid, snapping, appearance); the rest is in More → App settings (screen, controls, project, app).",
-      "Autosave: every change is saved at once; a copy also goes into the project list every few minutes (App settings → Project).",
-      "Settings are kept through updates: backed up in the Android app and the browser, and can be saved to a file and loaded back.",
-      "Wider buttons: Polish names fit on the line at the bottom, the side columns and the top bar.",
-      "Changes from the original app: Model with Claude (the button at the bottom right), fills and extrudes of touching areas, Hole catching on axes and sketches, fillets on shells.",
-    ],
-  },
-  {
-    date: "2026-11-25",
-    version: "0.9.0.0",
-    added: [
-      "The Browser (top bar, at the left) took the place of Items: Document settings (units), Named views (save the view, tap one to look from it), Origin (the axes and the XY, XZ and YZ planes, each shown or hidden), then Bodies, Sketches, Construction geometry, Images and Joints.",
-      "Calculator (left edge): numbers, + - × ÷ ^, brackets, √, π and the project's variables. Copy the result, paste a value, or Insert it into the box typed in last.",
-      "Measure as in Fusion: Results, Selection 1 and Selection 2, with each pick's sizes, its X, Y, Z and how far it is from each axis. Show snap points picks ends, middles, centres and quadrants. Each value can be copied (to the clipboard and the calculator) or pinned.",
-      "Selection filter (the funnel at the left edge): pick only bodies, faces of a kind (flat, cylinders, cones, spheres), edges, vertices, centre points, sketch curves, points or shapes, or planes.",
-      "Select Other: press and hold still where several things lie (a line drawn over another, an edge behind a face) and choose the one you mean from the list.",
-      "Sketch: Point, Slot (centre to centre, overall, or from its centre), Ellipse by its centre, by the ends of its axis or in a box, and Break (a curve cut where another crosses it, every piece kept).",
-      "Rectangle draws from its centre by default.",
-    ],
-  },
-  {
-    date: "2026-11-25",
-    version: "0.8.7.1",
-    added: ["More \u2192 Version lists the changes of every version, with its number."],
-  },
-  {
-    date: "2026-11-25",
-    version: "0.8.7.0",
-    added: [
-      "Measure works inside a sketch: the sketch stays open and its dimensions stay shown. Tap lines, circles and points (and faces or edges of bodies) for their length, diameter, radius, area, angle and the distance between two of them. Measure again, or Esc, goes back to drawing.",
-      "Sketch → View: Show dimensions and Show constraints are two separate switches (also in the constraints column).",
-      "The Items panel is the one open at the start, on every screen. History opens with its button.",
-    ],
-  },
-  {
-    date: "2026-11-25",
-    version: "0.8.6.0",
-    added: [
-      "Move / Copy: Set pivot stays on till Done. Tap a point to put the pivot there, slide it along X or Y by the gimbal's arrows (the curves stay put), or type its X and Y.",
-    ],
-  },
-  {
-    date: "2026-11-25",
-    version: "0.8.5.0",
-    added: [
-      "Picked sketch curves have a Move button beside them: it opens the Move / Copy window (on a phone too).",
-      "Sketch → View → Pick closed shapes: switched off, a tap inside a closed shape no longer picks its area with the extrude arrow.",
-    ],
-  },
-  {
-    date: "2026-11-25",
-    version: "0.8.4.0",
-    added: [
-      "Move / Copy window in a sketch: free move or point to point, the pivot, X and Y distances, angle, Create copy, OK and Cancel. It can be dragged by its title.",
-      "The gimbal's centre dot can be dragged anywhere: that is the point the curves are held by and turned about.",
-      "Sketch → View: bodies as they are, see-through or hidden; picking and snapping to the model on or off; grid.",
-    ],
-  },
-  {
-    date: "2026-11-25",
-    version: "0.8.3.0",
-    added: [
-      "Move in a sketch point to point: pick the point to move by (an end, a middle, a centre, a point on a circle's edge), then where it goes.",
-    ],
-  },
-  {
-    date: "2026-11-25",
-    version: "0.8.2.0",
-    added: [
-      "Sketch dimensions: click one to type a new size right where it is. Tab moves to the next size while drawing.",
-      "OSNAP on the sketch's bottom bar: end, middle, centre, on a curve, quadrant, perpendicular, tangent - each on or off.",
-      "Curves being moved snap to the other curves' points, with guide lines.",
-    ],
-  },
-  {
-    date: "2026-11-25",
-    version: "0.8.0.0",
-    added: [
-      "Sketch dimensions are drawn with extension lines and arrows, and can be dragged where they read best. Pinned measurements can be dragged too.",
-    ],
-  },
-  {
-    date: "2026-11-25",
-    version: "0.7.4.0",
-    added: [
-      "Changes from the original app merged in: Hole, a mesh you can edit, mouse styles of other CAD programs, a constraints list.",
-    ],
-  },
-  {
-    date: "2026-11-25",
-    version: "0.7.3.0",
-    added: [
-      "Themes: dark, light and AMOLED black (Settings).",
-      "Android app: the top bar sits under the camera cutout, and the S Pen settings are in groups.",
-    ],
-    fixed: ["The Android app closed at start after an update."],
-  },
-  {
-    date: "2026-11-25",
-    version: "0.7.1.0",
-    added: [
-      "Android app: the S Pen's side button and Air actions (the pen from afar), and full screen.",
-    ],
-    fixed: ["The Android app opened the browser at start."],
-  },
-  {
-    date: "2026-11-25",
-    version: "0.7.0.0",
-    added: [
-      "Android app (download from the site), with updates.",
-      "Diagnostics: a log that can be sent for analysis. Interface size in Settings.",
-    ],
-  },
-  {
-    date: "2026-11-25",
-    version: "0.6.0.1",
-    added: [
-      "The app in Polish (Settings → Language), and Settings → Update: load your own update package.",
-      "A version number on the app: big.key.small.fix.",
-    ],
-    fixed: ["A tablet pen's hover shows snap marks; a pen test shows what the pen sends."],
-  },
-  {
     date: "2026-12-01",
     added: [
       "Offset from Edge (a face picked) and Offset Edge have Single and Chain. Single: tap one edge or several, a line beside each, all at the distance. Chain: no edge to tap - the face's whole outline is brought in (out with a negative distance), and follows the face when it changes.",
@@ -406,6 +325,7 @@ export const UPDATES: Update[] = [
       "Offset Face on the side of an ellipse or a closed spline pulled straight (a boss, a pocket, a prism): picking it shows the arrow, and dragging it grows or shrinks the shape all round by that much, exactly. Moved in further than its tightest bend, it says so.",
       "An edge or face of a freeform picked has Edit Freeform, then More, then Delete; a point only Edit Freeform. Finishing Edit Freeform with a double tap on empty space leaves nothing picked, so its points, edges and faces can be hovered and picked straight away.",
       "Edit Freeform: each tap adds to what is picked, as on a body (with a mouse too, no Shift needed): a point, then an edge, then a face, all moved together by the gimbal. Tap a picked one to let it go, or empty space for all.",
+      "An edge picked has just two round buttons beside it: More, then Delete. A flat face picked has Sketch, then More, then Delete (More is always right before Delete). A round face, or the side of an ellipse, picked has only More and Delete, and so has a whole body. Under More the tools are in one order whatever is picked: Thread, Move, Fillet, Chamfer, Extrude, Offset and so on, one the pick cannot use left out and the next moving up.",
       "Sketch on a face: tap a closed shape (rectangle, circle, polygon, ellipse) and two boxes show how far its centre is from the face's edges, along X and along Y, to the nearest edge each way (a closed outline: from its nearest side). They follow it as you drag it. Type a value and press Enter to move it that far from that edge. It stays that far from that edge when the face is made bigger or smaller later.",
       "Sketch on a plane: a closed shape drawn inside a bigger closed shape shows the same boxes, measured to the bigger shape's sides, and stays that far from them when the bigger shape changes size.",
       "Move a pocket, hole or boss: pick all its faces and choose Move/Rotate Faces. The gimbal moves it as one piece and turns it; the place it left becomes plain face again. Its middle dot, dragged to a corner, edge or face, puts the gimbal there pointing that part's way. Moved into or out of its face, it goes deeper or stands taller.",
@@ -462,9 +382,11 @@ export const UPDATES: Update[] = [
       "Shortcuts of your own. Settings > Controls (it was Mouse) has Custom under Keyboard shortcuts: a window with every command and tool, each with its key. Tap a key and press the new one: a single press, or two or three in a row, with or without Ctrl, Alt and Shift. Backspace takes a shortcut away, the small arrow puts the app's own back, and Reset all restores everything. They are kept on this device.",
       "More > Update says what the update brings. Before you take it, the window lists the new things and the fixes of the newer version, with its number. When you already have the newest version it says so, and the Update line in More reads Latest version. With no connection it asks as before.",
       "Measure: the pinned list has its own undo and redo, left of Clear all. They take back and bring back pinning, unpinning and Clear all, and leave the steps of the model alone.",
+      "Measure: the window is narrower on phones, and a whole body lists its Volume first, then Surface area, then Size.",
       "Section View: the cut can be turned. Two curved double arrows sit in front of the yellow arrow: drag one to tip the cut up and down, the other to swing it left and right. It turns about a line through the foot of the arrow, a whole degree at a time, and the angle is shown as you drag.",
       "Section View: the cut face is a calmer, dusty pink. It is still the hatched pink that marks a cut, without the glare it had when a zoomed-in detail filled the screen with it.",
       "A pinned angle between two edges or two flat faces is drawn with its arc, dashed with an arrow at each end like the lines of the other pins, and bright when pointed at. Edges that meet have it at their corner; edges that do not touch have it where their lines cross when run on. Two faces have it on the line where they meet, and their angle is the one between the faces there (90 degrees at a box's edge, 120 between a hexagon's sides). Pinned labels that would sit on top of each other (a distance and an angle of the same two edges) are placed one under the other.",
+      "Measure: an arrow beside the X folds the two options away (Include X, Y, Z deltas, Show pinned measurements) to leave more room for the values, and brings them back.",
       "Measure: pointing at a pinned measurement on the model lights it up in the Measure window too, and the pinned list scrolls to it when it is out of view. On a touch screen, tap the label.",
       "Measure starts with what is already picked: select the faces, edges or bodies first, then tap Measure, and their sizes are listed at once. With two straight edges picked the list has their Angle, ready to pin. Where the two edges meet at a corner it is the angle between them at that corner (120 degrees on a hexagon, not 60), and the pin sits on the corner.",
       "Pinned measurements follow the model. Change a size, drag a face or an edge, scale the body or undo a step, and every pinned value is measured again and moves with what it measures. Measurements pinned before this update stay as they were: pin them again to have them follow.",
@@ -492,8 +414,30 @@ export const UPDATES: Update[] = [
       "Import and export: a mirrored part of a glTF file comes in the right way out and deep trees are read; a cut-short BRep file is refused instead of hanging the page; damaged zip files (FreeCAD and others) are said plainly; a USDZ export is not spoiled by one bad point.",
       "Fillet or chamfer on several edges that meet could leave a dark slit beside the round and stray marks on it. The corner where the rounds met was built with a gap. When that happens the edges are now rounded one after another, which comes out clean, and the step says so in a note.",
       "A pinned measurement stays on the faces and edges it was pinned on. Moving or turning a face could renumber the faces of its body, and a pin then measured a different face. Pins now find their faces and edges by where they are, which way they face and how big they are.",
+      "The Measure window (and the sketch constraints window) can no longer be dragged up under the bar at the top of the page. On a phone its top ended up behind the project name and the File, Items and More buttons, and every try to drag it back pressed one of them.",
       "Sketch: with two lines picked, tapping the angle box and pressing Enter keeps that angle as a constraint, shown on the drawing as an angle dimension. Before, the angle was only kept when a different number was typed over it.",
       "Sketch: a second angle set on a line that already had one no longer throws the shape about. The first angle came to mean its opposite, and the line at its other side swung over to make it true. Each angle now stays the number it was given.",
+    ],
+  },
+  {
+    date: "2026-11-28",
+    version: "0.10.6.0",
+    added: [
+      "Split Body as Fusion's: first the body to split, then the splitting tool - one list that takes planes, faces of any body (flat or round), sketch lines and whole bodies. Split with keeps taps to one kind (Planes, Faces, Sketch lines, Bodies), so a tap on a face doesn't take its body or a plane behind it. Extend splitting tool (on) carries a face's surface and a line's loose ends on, so they cut right through: a short rod's side cuts a round plug out, a line drawn beside the body cuts it all the way across, an L of lines takes the corner off. The tool opens at once, without asking to tap the model first; a face of another body picked before it is its tool already.",
+    ],
+  },
+  {
+    date: "2026-11-28",
+    version: "0.10.5.0",
+    added: [
+      "Changes from the original app (to 28 November, version 0.7.3): Create's Enclosure row (Lip and Groove, Boss, Snap Fit, Rib), the overhang check for printing, History's replay and its timelapse video, AR on an iPhone and USDZ export, FreeCAD, BRep, glTF and IFC import, STEP colours, the length box beside a picked line in a sketch, and the solver's fixes. Our dimensions, Move window, OSNAP (now in Boss and Snap Fit too), selection filter and Measure stay as they were.",
+    ],
+  },
+  {
+    date: "2026-11-28",
+    version: "0.10.4.0",
+    added: [
+      "Changes from the original app (to 28 November): AR's camera button, two- and three-finger taps for undo and redo, a two-finger twist to roll the view, Stop that keeps what was built, tools starting at a size that fits, Scale's three ways on its line, a copy in a sketch keeping its constraints, Constraints as one button on the line, Import file in File, and many fixes. Our own sketch dimensions, Move / Copy, OSNAP and View stay.",
     ],
   },
   {
@@ -542,6 +486,14 @@ export const UPDATES: Update[] = [
       "Wireframe is easy to read: the model's lines are light and drawn whole. They were dark on the dark background, and only faint dashes over them showed.",
       "A round or a chamfer that ends on a flat face no longer leaves curved lines across that face. The face was left in several flat pieces; it is one face again.",
       "With a mouse, a sketch started on a body's face keeps the plain arrow. The pointer could stay a hand, left over from the picked body, and it hid where the next point would go.",
+    ],
+  },
+  {
+    date: "2026-11-27",
+    version: "0.10.3.0",
+    added: [
+      "OSNAP in the other body tools too: wherever a point is picked on the model (a plane through 3 points, an axis through 2, Move or Scale from a point to a point, a joint's place), corners, the ends and middles of edges, the centres of round edges and flat faces, and a sketch's points are caught - a square by the pointer shows which before the tap. Its mode (Smart, As in the sketch, Off) is in the tool's window.",
+      "Changes from the original app: More → GitHub, Color and Fade in the round buttons by a picked body, and a course for an AI assistant to teach the app.",
     ],
   },
   {
@@ -629,11 +581,174 @@ export const UPDATES: Update[] = [
   },
   {
     date: "2026-11-25",
+    version: "0.10.2.0",
+    added: [
+      "A tap on the arrows, the ring or the dot of picked sketch curves opens Move / Copy with its window (it picked the shape under them, its outline lit). The selection filter now holds in a sketch too: its curves, points, centres and shapes.",
+      "OSNAP for a Hole's dot: Smart (the middle of the face, the middles of its edges, round centres, the face's middle lines - symmetric - and in line with other holes), All (corners too), As in the sketch, or Off.",
+      "Tool tips as in Fusion: hold the mouse or the pen over a tool for its name, key, a picture and what it does.",
+      "Selection filter: profiles (ready ones and your own, saved with Save as…) and the order of its list (▲ ▼).",
+    ],
+  },
+  {
+    date: "2026-11-25",
+    version: "0.10.1.0",
+    added: [
+      "A sketch's dimension is typed into by a tap on it again on phones and with a pen: the box comes up over it, with the number pad, and a slight wobble of the finger no longer drags it away.",
+      "Dimension in a sketch (Draw → Dimension, as Fusion's Sketch Dimension): a line's length, a circle's diameter, an arc's radius, a rectangle's side, the distance between points or lines, the angle between two lines - then type the size.",
+      "Taking the arrows or the ring of picked sketch curves opens Move / Copy with its window at once (no M needed); OK puts the move in.",
+      "App settings only in More (the gear at the right keeps just the drawing's).",
+    ],
+  },
+  {
+    date: "2026-11-25",
+    version: "0.10.0.0",
+    added: [
+      "Create has the solid tools in one place, as in Fusion: Extrude, Revolve, Sweep, Loft, Hole, Thread, Primitives, Press Pull, Combine, Split Body, Split Face, Shell, Fillet and Chamfer.",
+      "Primitives: Box, Cylinder, Cone, Sphere, Torus and Coil (a spring) on a plane or the face picked - each a sketch and its step, so the sizes can be changed later in History.",
+      "Combine: one tool for Join, Cut and Intersect, with Keep tools and New body.",
+      "Press Pull: a face is offset, an edge is rounded. Split Face: a face cut by a sketch's shape on it or by edges.",
+      "Hole: a chamfer round the mouth, and a drill point (118°) at a blind hole's bottom.",
+      "Keyboard: S opens your favourite tools with a search (★ adds one), D is Measure, Ctrl+F full screen (F11 stays). Every key can be changed: More → App settings → Controls → Keyboard shortcuts.",
+      "Pinned measurements can be picked (a click, Ctrl+click, or a box round them) and deleted with Delete.",
+      "Settings are sorted: the gear at the right holds the drawing's (units, grid, snapping, appearance); the rest is in More → App settings (screen, controls, project, app).",
+      "Autosave: every change is saved at once; a copy also goes into the project list every few minutes (App settings → Project).",
+      "Settings are kept through updates: backed up in the Android app and the browser, and can be saved to a file and loaded back.",
+      "Wider buttons: Polish names fit on the line at the bottom, the side columns and the top bar.",
+      "Changes from the original app: Model with Claude (the button at the bottom right), fills and extrudes of touching areas, Hole catching on axes and sketches, fillets on shells.",
+    ],
+  },
+  {
+    date: "2026-11-25",
+    version: "0.9.0.0",
+    added: [
+      "The Browser (top bar, at the left) took the place of Items: Document settings (units), Named views (save the view, tap one to look from it), Origin (the axes and the XY, XZ and YZ planes, each shown or hidden), then Bodies, Sketches, Construction geometry, Images and Joints.",
+      "Calculator (left edge): numbers, + - × ÷ ^, brackets, √, π and the project's variables. Copy the result, paste a value, or Insert it into the box typed in last.",
+      "Measure as in Fusion: Results, Selection 1 and Selection 2, with each pick's sizes, its X, Y, Z and how far it is from each axis. Show snap points picks ends, middles, centres and quadrants. Each value can be copied (to the clipboard and the calculator) or pinned.",
+      "Selection filter (the funnel at the left edge): pick only bodies, faces of a kind (flat, cylinders, cones, spheres), edges, vertices, centre points, sketch curves, points or shapes, or planes.",
+      "Select Other: press and hold still where several things lie (a line drawn over another, an edge behind a face) and choose the one you mean from the list.",
+      "Sketch: Point, Slot (centre to centre, overall, or from its centre), Ellipse by its centre, by the ends of its axis or in a box, and Break (a curve cut where another crosses it, every piece kept).",
+      "Rectangle draws from its centre by default.",
+    ],
+  },
+  {
+    date: "2026-11-25",
+    version: "0.8.7.1",
+    added: [
+      "More → Version lists the changes of every version, with its number.",
+    ],
+  },
+  {
+    date: "2026-11-25",
+    version: "0.8.7.0",
+    added: [
+      "Measure works inside a sketch: the sketch stays open and its dimensions stay shown. Tap lines, circles and points (and faces or edges of bodies) for their length, diameter, radius, area, angle and the distance between two of them. Measure again, or Esc, goes back to drawing.",
+      "Sketch → View: Show dimensions and Show constraints are two separate switches (also in the constraints column).",
+      "The Items panel is the one open at the start, on every screen. History opens with its button.",
+    ],
+  },
+  {
+    date: "2026-11-25",
+    version: "0.8.6.0",
+    added: [
+      "Move / Copy: Set pivot stays on till Done. Tap a point to put the pivot there, slide it along X or Y by the gimbal's arrows (the curves stay put), or type its X and Y.",
+    ],
+  },
+  {
+    date: "2026-11-25",
+    version: "0.8.5.0",
+    added: [
+      "Picked sketch curves have a Move button beside them: it opens the Move / Copy window (on a phone too).",
+      "Sketch → View → Pick closed shapes: switched off, a tap inside a closed shape no longer picks its area with the extrude arrow.",
+    ],
+  },
+  {
+    date: "2026-11-25",
+    version: "0.8.4.0",
+    added: [
+      "Move / Copy window in a sketch: free move or point to point, the pivot, X and Y distances, angle, Create copy, OK and Cancel. It can be dragged by its title.",
+      "The gimbal's centre dot can be dragged anywhere: that is the point the curves are held by and turned about.",
+      "Sketch → View: bodies as they are, see-through or hidden; picking and snapping to the model on or off; grid.",
+    ],
+  },
+  {
+    date: "2026-11-25",
+    version: "0.8.3.0",
+    added: [
+      "Move in a sketch point to point: pick the point to move by (an end, a middle, a centre, a point on a circle's edge), then where it goes.",
+    ],
+  },
+  {
+    date: "2026-11-25",
+    version: "0.8.2.0",
+    added: [
+      "Sketch dimensions: click one to type a new size right where it is. Tab moves to the next size while drawing.",
+      "OSNAP on the sketch's bottom bar: end, middle, centre, on a curve, quadrant, perpendicular, tangent - each on or off.",
+      "Curves being moved snap to the other curves' points, with guide lines.",
+    ],
+  },
+  {
+    date: "2026-11-25",
+    version: "0.8.0.0",
+    added: [
+      "Sketch dimensions are drawn with extension lines and arrows, and can be dragged where they read best. Pinned measurements can be dragged too.",
+    ],
+  },
+  {
+    date: "2026-11-25",
+    version: "0.7.4.0",
+    added: [
+      "Changes from the original app merged in: Hole, a mesh you can edit, mouse styles of other CAD programs, a constraints list.",
+    ],
+  },
+  {
+    date: "2026-11-25",
+    version: "0.7.3.0",
+    added: [
+      "Themes: dark, light and AMOLED black (Settings).",
+      "Android app: the top bar sits under the camera cutout, and the S Pen settings are in groups.",
+    ],
+    fixed: [
+      "The Android app closed at start after an update.",
+    ],
+  },
+  {
+    date: "2026-11-25",
+    version: "0.7.1.0",
+    added: [
+      "Android app: the S Pen's side button and Air actions (the pen from afar), and full screen.",
+    ],
+    fixed: [
+      "The Android app opened the browser at start.",
+    ],
+  },
+  {
+    date: "2026-11-25",
+    version: "0.7.0.0",
+    added: [
+      "Android app (download from the site), with updates.",
+      "Diagnostics: a log that can be sent for analysis. Interface size in Settings.",
+    ],
+  },
+  {
+    date: "2026-11-25",
+    version: "0.6.0.1",
+    added: [
+      "The app in Polish (Settings → Language), and Settings → Update: load your own update package.",
+      "A version number on the app: big.key.small.fix.",
+    ],
+    fixed: [
+      "A tablet pen's hover shows snap marks; a pen test shows what the pen sends.",
+    ],
+  },
+  {
+    date: "2026-11-25",
     added: [
       "Hole catches on more: tap near the point where an axis passes through the face, or near a sketch drawn on the face (the end of a line, where lines meet or cross, the centre of a circle), and the hole sits exactly there.",
       "A mesh you can edit: an STL, OBJ or 3MF mesh now comes in with real faces where it can. Flat sides are one face each, and plain holes, bosses, pins and rounded upright corners are truly round, so Hole, Thread, Fillet and push/pull work on them. It helps simple parts most: chamfered holes, rounded edges and sculpted shapes come in as before. A mesh already in a project: tap its body, then Make Faces.",
       "A mesh file that holds several separate parts comes in as one body for each part.",
+      "Dimensions in a sketch are drawn as dimensions: lines out from what is measured, a line with arrows and the size on it. Click a size and type a new one right there.",
       "Pick a line, click Length and press Enter: that length is now a dimension, without retyping it.",
+      "Constraints show what they tie together: a mark on every line involved, and pointing at a mark (or tapping it) lights up everything it ties. Pick a line and the lines it is tied to show faintly.",
       "Extrude, Revolve and Sweep say when only one part of a cut-up shape is picked, and that tapping its other parts adds them.",
       "In a sketch, Constraints (n) on a picked line or shape opens the list of its constraints: delete one, type a new size, or delete them all.",
       "More → About: the app's name at the top opens the project's page on GitHub.",
@@ -643,6 +758,7 @@ export const UPDATES: Update[] = [
     ],
     fixed: [
       "Every change to a body with very many faces is quicker.",
+      "In a sketch, constraint marks and dimension boxes no longer sit on top of each other.",
       "A shell's rim can be rounded on both edges by half the wall (two 0.5 mm fillets on a 1 mm wall), for a fully round rim.",
       "Two edges in one line with different walls beside them, rounded together, come out as two clean rounds.",
       "In a sketch, a line that ends on a circle closes the shape it should: the area between them fills and can be extruded.",
@@ -687,6 +803,8 @@ export const UPDATES: Update[] = [
       "Fill Pattern in sketches.",
       "Freeform solids take every body tool.",
     ],
-    fixed: ["A section's cut face looks the same whatever the body's colour."],
+    fixed: [
+      "A section's cut face looks the same whatever the body's colour.",
+    ],
   },
 ];

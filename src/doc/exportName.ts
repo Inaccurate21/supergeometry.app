@@ -1,6 +1,14 @@
 // What an exported file is called.
 
 /**
+ * The bodies an export takes: those chosen (picked, or isolated), hidden or not; with none chosen, those on show.
+ * (STL and STEP took every body then, hidden ones too, where the other formats left them out.)
+ */
+export function exportBodies(all: readonly { id: string }[], chosen: readonly string[], hidden: (id: string) => boolean): string[] {
+  return all.filter((b) => (chosen.length ? chosen.includes(b.id) : !hidden(b.id))).map((b) => b.id);
+}
+
+/**
  * The name of an exported file (without its ending), from the bodies in it (`ids`; none given: all of them).
  *
  * One body: its own name - by itself in a project that has no name yet, after the project's name otherwise (left out

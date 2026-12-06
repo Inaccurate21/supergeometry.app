@@ -54,5 +54,22 @@ console.log("coil", codeVol.toFixed(2), "want", want.toFixed(2), "faces", codeFa
   check("by hand: as many faces, the same box", Bs[0]?.faces.length === codeFaces && Bs[0].boundingBox.bounds.flat().every((x, i) => near(x, codeBox.flat()[i], 1e-2)), [Bs[0]?.faces.length, codeFaces, Bs[0]?.boundingBox.bounds]);
 }
 
+// Coils closer than the wire is thick run into each other: built, and said (it was built without a word).
+{
+  const tight = { id: "Tight", name: "Revolve", type: "revolve", source: profileOf("Wire", wireEs), axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, angle: 720, travel: 4, mode: "new" } as Feature;
+  const { r, errors } = await after([steps[0], tight]);
+  check("coils that overlap are said to", !errors.length && (r.notes ?? []).some((n) => /run into each other/.test(n.message)), [errors, r.notes]);
+  const open = await after(steps);
+  check("coils apart say nothing", !(open.r.notes ?? []).length, open.r.notes);
+  // A shape across the axis, with Travel: refused as without it (it was built turning through itself, its volume wrong).
+  const across = [circle("x", 0.5, 0, 1.5)];
+  const cross = await after([sketch("X", XZ(), across), { id: "Across", name: "Revolve", type: "revolve", source: profileOf("X", across), axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, angle: 720, travel: 20, mode: "new" } as Feature]);
+  check("a shape across the axis with Travel is refused", /crosses the axis/.test(cross.errors.join()), cross.errors);
+  // A 4 x 2 block's side across the axis, one turn climbing 10: it was built, its volume 16π instead of a word.
+  const bar = [{ id: "b", kind: "polyline", points: [[-1, 0], [3, 0], [3, 2], [-1, 2]], closed: true } as SketchEntity];
+  const barTurn = await after([sketch("Bar", XZ(), bar), { id: "BarTurn", name: "Revolve", type: "revolve", source: profileOf("Bar", bar), axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, angle: 360, travel: 10, mode: "new" } as Feature]);
+  check("a block across the axis with Travel is refused, not built", /crosses the axis/.test(barTurn.errors.join()) && !bodies().size, [barTurn.errors, bodies().size]);
+}
+
 if (process.argv[2]) writeFileSync(process.argv[2], JSON.stringify({ format: "super", version: 2, name: "Spring", features: steps }));
 done();

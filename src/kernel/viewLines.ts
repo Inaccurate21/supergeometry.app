@@ -36,6 +36,58 @@ export function viewEdge(kind: "line" | "circle" | "other", pts: P2[]): ViewEdge
   return { a: rr(a), m: rr(m), b: closed ? rr(a) : rr(b), c: rr([ux, uy]), r: Math.round(r * 1000) / 1000 };
 }
 
+/**
+ * A drawn run that lies on one straight line (a line, or a circle seen edge on, whose halves fold back on themselves),
+ * as its two furthest points; null for a curve. Hidden lines are drawn so, each once (see mergeRuns): drawn twice from opposite
+ * ends, or folded back on itself, the dashes of one way filled the other's gaps and a hidden line came out solid (a
+ * pocket's floor seen from the front, a blind hole's floor seen from the side).
+ */
+export function straightRun(pts: P2[]): [P2, P2] | null {
+  const a = pts[0];
+  let b = a;
+  for (const p of pts) if (Math.hypot(p[0] - a[0], p[1] - a[1]) > Math.hypot(b[0] - a[0], b[1] - a[1])) b = p;
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (!(L > 1e-6)) return null;
+  const u: P2 = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+  let [lo, hi] = [0, 0];
+  for (const p of pts) {
+    const d: P2 = [p[0] - a[0], p[1] - a[1]];
+    if (Math.abs(d[0] * u[1] - d[1] * u[0]) > 1e-3) return null;
+    const t = d[0] * u[0] + d[1] * u[1];
+    [lo, hi] = [Math.min(lo, t), Math.max(hi, t)];
+  }
+  return [[a[0] + u[0] * lo, a[1] + u[1] * lo], [a[0] + u[0] * hi, a[1] + u[1] * hi]];
+}
+
+/** Straight runs on one line that overlap or meet, made one (each drawn once, see straightRun). */
+export function mergeRuns(runs: [P2, P2][]): [P2, P2][] {
+  const lines = new Map<string, { u: P2; o: P2; iv: [number, number][] }>();
+  for (const [a, b] of runs) {
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    let u: P2 = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+    if (u[0] < -1e-9 || (Math.abs(u[0]) <= 1e-9 && u[1] < 0)) u = [-u[0], -u[1]];
+    // The line by its direction and its distance from the origin; along it, from the foot of that distance.
+    const off = a[0] * u[1] - a[1] * u[0];
+    const k = `${Math.round(u[0] * 1e5)} ${Math.round(u[1] * 1e5)} ${Math.round(off * 1000)}`;
+    const line = lines.get(k) ?? { u, o: [off * u[1], -off * u[0]] as P2, iv: [] };
+    lines.set(k, line);
+    const [ta, tb] = [a, b].map((p) => (p[0] - line.o[0]) * line.u[0] + (p[1] - line.o[1]) * line.u[1]);
+    line.iv.push([Math.min(ta, tb), Math.max(ta, tb)]);
+  }
+  const out: [P2, P2][] = [];
+  for (const { u, o, iv } of lines.values()) {
+    iv.sort((x, y) => x[0] - y[0]);
+    let cur = iv[0];
+    const put = (c: [number, number]) => out.push([[o[0] + u[0] * c[0], o[1] + u[1] * c[0]], [o[0] + u[0] * c[1], o[1] + u[1] * c[1]]]);
+    for (const x of iv.slice(1)) {
+      if (x[0] <= cur[1] + 1e-6) cur = [cur[0], Math.max(cur[1], x[1])];
+      else (put(cur), (cur = x));
+    }
+    put(cur);
+  }
+  return out;
+}
+
 /** On the body's seen edges, the point nearest the middle of them (where a balloon's leader ends). */
 export function anchorOf(lines: P2[][]): P2 | undefined {
   if (!lines.length) return undefined;
@@ -410,6 +462,7 @@ function meshView(bodies: { id: string; shape: Shape3D; mesh: BodyMesh }[], kind
   const out: ViewBody[] = bodies.map(({ id }) => ({ id, visible: "", tangent: "", hidden: "", edges: [] }));
   const seen = bodies.map(() => [] as P2[][]);
   const under = bodies.map(() => [] as P2[][]);
+  const twice = bodies.map(() => [] as [P2, P2][]);
   for (const l of lines) {
     const b = out[l.body];
     let k = 0;
@@ -428,7 +481,10 @@ function meshView(bodies: { id: string; shape: Shape3D; mesh: BodyMesh }[], kind
         }
         const long = Math.hypot(pts[pts.length - 1][0] - pts[0][0], pts[pts.length - 1][1] - pts[0][1]) > 3 * px || pts.length > 3;
         if (st === 0) {
-          b.hidden += pathOf(pts);
+          // A straight hidden run kept to be drawn once with the others on its line (see straightRun).
+          const flat = straightRun(pts);
+          if (flat) twice[l.body].push(flat);
+          else b.hidden += pathOf(pts);
           under[l.body].push(pts);
         } else {
           if (l.kind === "smooth") b.tangent += pathOf(pts);
@@ -448,6 +504,7 @@ function meshView(bodies: { id: string; shape: Shape3D; mesh: BodyMesh }[], kind
     }
   }
   out.forEach((b, i) => {
+    for (const ab of mergeRuns(twice[i])) b.hidden += pathOf(ab);
     b.anchor = anchorOf(seen[i]);
     if (!b.anchor && under[i].length) b.under = anchorOf(under[i]);
   });

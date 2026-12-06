@@ -147,9 +147,10 @@ function capGrid(verts: Vec3[], faces: Cage["faces"], R: number, N: number, z: n
 
 /**
  * A new shape at a size: width × depth × height (a cylinder's or sphere's
- * width is its diameter), `rows` faces up the side. A cylinder is turned so a
- * face looks straight to the front, back and sides (a spout or a handle starts
- * from one; its corners used to point there, and it took a 22.5° turn first).
+ * width is its diameter), `rows` faces up the side. A cylinder's cage has an
+ * edge straight to the front, back and each side, as a sphere's and a torus's
+ * have: lines of the cage lie on the two upright main planes, so the shape can
+ * be cut or shaped along a mirror there without being turned first.
  */
 export function shapeCage(kind: Exclude<CagePrimitive, "plane">, size: Vec3, rows = 2): Cage {
   const r = Math.max(1, Math.round(rows));
@@ -160,9 +161,10 @@ export function shapeCage(kind: Exclude<CagePrimitive, "plane">, size: Vec3, row
     return { faces: c.faces, verts: c.verts.map((v) => [v[0], (v[1] * size[1]) / size[0], (v[2] * size[2]) / size[0]] as Vec3) };
   }
   const c = cylinderCage(size[0], size[2], r);
-  const t = -Math.PI / 8;
   const sy = size[1] / size[0];
-  return { faces: c.faces, verts: c.verts.map(([x, y, z]) => [x * Math.cos(t) - y * Math.sin(t), (x * Math.sin(t) + y * Math.cos(t)) * sy, z] as Vec3) };
+  // (Points that are on a main plane: exactly on it, not a hair off.)
+  const flat = (x: number) => (Math.abs(x) < 1e-9 ? 0 : x);
+  return { faces: c.faces, verts: c.verts.map(([x, y, z]) => [flat(x), flat(y * sy), z] as Vec3) };
 }
 
 export function primitiveCage(kind: CagePrimitive, at: Vec3 = [0, 0, 0]): Cage {
@@ -845,6 +847,9 @@ export function solidifyCage(cage: Cage, t: number, side: "up" | "down" | "both"
  * curves (the wall of a cup of twelve faces came out about 70% as thick on it as it is, 93% so).
  */
 export function roundWallCage(cage: Cage, t: number, side: "up" | "down" | "both"): Cage {
+  // (Several pieces: each open one made a wall; a closed one is a solid as it is.)
+  const parts = cageParts(cage);
+  if (parts.length > 1) return parts.map((p) => (isClosed(p) ? p : roundWallCage(p, t, side))).reduce((a, b) => addCage(a, b).cage);
   return solidifyCage(cage.faces.length < 100 ? refineCage(cage) : cage, t, side);
 }
 
@@ -1039,8 +1044,48 @@ export function bridgeFaces(cage: Cage, fa: number, fb: number): Cage | null {
   const loopB = [...B];
   const without = { verts: cage.verts, faces: cage.faces.filter((_, i) => i !== fa && i !== fb) };
   const out = bridgeLoops(without, loopA, loopB);
-  // Same points, same numbers (nothing compacted: every rim point is still used by its neighbours).
-  return out && windingAgrees(out) ? out : null;
+  // Same points, same numbers, unless walls went with the faces beside them and left points on no face: those go.
+  const one = out && mergeBridges(out, cage.verts.length);
+  return one && windingAgrees(one) ? one : null;
+}
+
+/**
+ * A bridge beside a bridge: the wall between them is there twice, back to back - once as the old bridge's side,
+ * once as the new one's. Both go, and the two are one wider bridge (it was refused: the faces "touch"). New points
+ * (from `from` on) that lie on a point there already - an arched handle's rings beside a handle arched the same -
+ * become that point first.
+ */
+function mergeBridges(cage: Cage, from: number): Cage {
+  let faces = cage.faces;
+  let welded = false;
+  if (from < cage.verts.length) {
+    let size = 0;
+    for (const v of cage.verts) size = Math.max(size, Math.abs(v[0]), Math.abs(v[1]), Math.abs(v[2]));
+    const tol = Math.max(1e-9, size * 1e-7);
+    const cell = (v: Vec3) => v.map((x) => Math.round(x / (tol * 4))).join(",");
+    const at = new Map<string, number>();
+    for (let i = 0; i < from; i++) at.set(cell(cage.verts[i]), i);
+    const to = new Map<number, number>();
+    for (let i = from; i < cage.verts.length; i++) {
+      const j = at.get(cell(cage.verts[i]));
+      if (j !== undefined && Math.hypot(...sub3(cage.verts[i], cage.verts[j])) < tol) to.set(i, j);
+    }
+    if (to.size) {
+      welded = true;
+      faces = faces.map((f) => f.map((v) => to.get(v) ?? v) as Cage["faces"][number]);
+    }
+  }
+  const key = (f: readonly number[]) => [...f].sort((a, b) => a - b).join(",");
+  const count = new Map<string, number>();
+  for (const f of faces) count.set(key(f), (count.get(key(f)) ?? 0) + 1);
+  if (!welded && ![...count.values()].some((n) => n > 1)) return cage;
+  const kept = faces.filter((f) => count.get(key(f)) === 1);
+  if (!kept.length) return cage;
+  const next: Cage = { verts: cage.verts, faces: kept, creases: cage.creases };
+  // (Points no face uses any more go too: a tunnel through the corner of a plate one face thick takes the plate's
+  // two outer faces there with its own walls, and the corner's points were left loose in the cage, to be picked
+  // and dragged.)
+  return compact(next);
 }
 
 /** Turn v the least way that takes direction u onto direction w (both unit). */
@@ -1157,7 +1202,8 @@ export function archBridge(cage: Cage, fa: number, fb: number, o: { arch: number
     for (let i = 0; i < 4; i++) faces.push([L1[i], L1[(i + 1) % 4], L2[(i + 1) % 4], L2[i]]);
   }
   const out = bridgeLoops({ verts, faces }, rings[rings.length - 1], [...B]);
-  return out && windingAgrees(out) ? out : null;
+  const one = out && mergeBridges(out, cage.verts.length);
+  return one && windingAgrees(one) ? one : null;
 }
 
 /** A run of open-border edges, as its points in order (a hole's rim: closed). */
@@ -1198,6 +1244,71 @@ export function borderChains(cage: Cage, chosen: Set<string>): Chain[] {
 }
 
 /** Two cages as one (the second's points renumbered after the first's). */
+/**
+ * The pieces of a cage that share no point (a shape added beside another in one freeform), each a cage of its own
+ * with its sharp edges. One piece: the cage itself.
+ */
+export function cageParts(cage: Cage): Cage[] {
+  const root = cage.verts.map((_, i) => i);
+  const find = (i: number): number => {
+    while (root[i] !== i) i = root[i] = root[root[i]];
+    return i;
+  };
+  for (const f of cage.faces) for (let k = 1; k < 4; k++) root[find(f[k])] = find(f[0]);
+  const groups = new Map<number, number[]>();
+  cage.faces.forEach((f, i) => {
+    const r = find(f[0]);
+    const g = groups.get(r);
+    if (g) g.push(i);
+    else groups.set(r, [i]);
+  });
+  if (groups.size <= 1) return [cage];
+  return [...groups.values()].map((fs) => {
+    const idx = new Map<number, number>();
+    const verts: Vec3[] = [];
+    const at = (v: number) => {
+      let n = idx.get(v);
+      if (n === undefined) (idx.set(v, (n = verts.length)), verts.push(cage.verts[v]));
+      return n;
+    };
+    const faces = fs.map((i) => cage.faces[i].map(at) as Quad);
+    const creases = (cage.creases ?? []).flatMap(([a, b]) => (idx.has(a) && idx.has(b) ? [[idx.get(a)!, idx.get(b)!] as [number, number]] : []));
+    return creases.length ? { verts, faces, creases } : { verts, faces };
+  });
+}
+
+/** Which piece (see cageParts) each face of a cage is of; null when it is all one piece. */
+export function facePieces(cage: Cage): number[] | null {
+  const root = cage.verts.map((_, i) => i);
+  const find = (i: number): number => {
+    while (root[i] !== i) i = root[i] = root[root[i]];
+    return i;
+  };
+  for (const f of cage.faces) for (let k = 1; k < 4; k++) root[find(f[k])] = find(f[0]);
+  const of = cage.faces.map((f) => find(f[0]));
+  return of.some((r) => r !== of[0]) ? of : null;
+}
+
+/** Which piece (see cageParts) each point of a cage is of. */
+export function vertPieces(cage: Cage): number[] {
+  const root = cage.verts.map((_, i) => i);
+  const find = (i: number): number => {
+    while (root[i] !== i) i = root[i] = root[root[i]];
+    return i;
+  };
+  for (const f of cage.faces) for (let k = 1; k < 4; k++) root[find(f[k])] = find(f[0]);
+  return root.map((_, i) => find(i));
+}
+
+/** Cage `b` put into cage `a` as a piece of its own (sharp edges of both kept): the cage, and b's points in it. */
+export function addCage(a: Cage, b: Cage): { cage: Cage; verts: number[] } {
+  const o = a.verts.length;
+  const creases = [...(a.creases ?? []), ...(b.creases ?? []).map(([p, q]) => [p + o, q + o] as [number, number])];
+  const cage: Cage = { verts: [...a.verts, ...b.verts], faces: [...a.faces, ...b.faces.map((f) => f.map((v) => v + o) as Quad)] };
+  if (creases.length) cage.creases = creases;
+  return { cage, verts: b.verts.map((_, i) => i + o) };
+}
+
 export function joinCages(a: Cage, b: Cage): { cage: Cage; offset: number } {
   const o = a.verts.length;
   return { cage: { verts: [...a.verts, ...b.verts], faces: [...a.faces, ...b.faces.map((f) => f.map((v) => v + o) as Cage["faces"][number])] }, offset: o };
@@ -1243,6 +1354,39 @@ export function bridgeChains(cage: Cage, A: Chain, B: Chain): Cage | null {
   const had = dirOf.get(ekey(a0, a1));
   const flip = !!had && had[0] === a0 && had[1] === a1;
   return { verts: cage.verts, faces: [...cage.faces, ...quads.map((q) => (flip ? ([q[3], q[2], q[1], q[0]] as Cage["faces"][number]) : q))] };
+}
+
+/**
+ * Connect, as the tool does it: the strip of bridgeChains, kept only when the cage it gives holds together.
+ * - "touch": the runs don't fit (see bridgeChains).
+ * - "over": the new faces would lie on faces already there - the two sides of a strip one face wide picked (each
+ *   new face had the very four points of the face between them: a face twice, and the build blamed the file).
+ * - "twist": one piece joined to itself turned over (a band with a half twist), which no thickness can follow.
+ * Two pieces that face opposite ways (a surface added turned over, or stood up the other way round) are joined
+ * all the same: one of them is turned inside out first, so the faces agree across the new strip. (They were joined
+ * as they were, the new faces wound by the first row alone: a thickened surface then built far too small, or
+ * was refused.) The one turned is the more open of the two - a surface rather than a shape with a hole in it.
+ */
+export function connectChains(cage: Cage, A: Chain, B: Chain): Cage | "touch" | "over" | "twist" {
+  const whole = (c: Cage): boolean => {
+    const key = (f: readonly number[]) => [...f].sort((a, b) => a - b).join(",");
+    const had = new Set(cage.faces.map(key));
+    const count = new Map<string, number>();
+    for (const f of c.faces) for (let k = 0; k < 4; k++) count.set(ekey(f[k], f[(k + 1) % 4]), (count.get(ekey(f[k], f[(k + 1) % 4])) ?? 0) + 1);
+    return !c.faces.slice(cage.faces.length).some((f) => had.has(key(f))) && ![...count.values()].some((n) => n > 2);
+  };
+  const next = bridgeChains(cage, A, B);
+  if (!next) return "touch";
+  if (!whole(next)) return "over";
+  // (A cage that did not agree with itself before is no worse for this.)
+  if (windingAgrees(next) || !windingAgrees(cage)) return next;
+  const piece = vertPieces(cage);
+  const [pa, pb] = [piece[A.verts[0]], piece[B.verts[0]]];
+  if (pa === pb) return "twist";
+  const open = (p: number) => boundaryEdges(cage).filter(([a]) => piece[a] === p).length;
+  const turn = open(pa) > open(pb) ? pa : pb;
+  const again = bridgeChains(flipFaces(cage, (i) => piece[cage.faces[i][0]] === turn), A, B);
+  return again && windingAgrees(again) ? again : "twist";
 }
 
 /** Do the faces along run B now meet their new neighbours wound the right way round? */
@@ -1349,8 +1493,12 @@ export function selfCrossings(cage: Cage, levels = 2, most = 24): Vec3[] {
   }
   const tested = new Set<number>();
   const out: Vec3[] = [];
+  // (Two pieces of one freeform may run into each other: they are made one body there. Each is told by itself.)
+  const piece = facePieces(cage);
+  const per = 2 * plan.n * plan.n;
   const pair = (i: number, j: number) => {
     if (i === j) return;
+    if (piece && piece[Math.floor(i / per)] !== piece[Math.floor(j / per)]) return;
     const k = i < j ? i * T + j : j * T + i;
     if (tested.has(k)) return;
     tested.add(k);
@@ -1702,9 +1850,11 @@ export function insetFaces(cage: Cage, faces: number[], f = 0.3): { cage: Cage; 
  * direction there, as long as the edges are. Returns the new outer points
  * (picked next, to drag on), or null when no border edge has both ends picked.
  */
-export function extendBorder(cage: Cage, picked: number[]): { cage: Cage; verts: number[] } | null {
+export function extendBorder(cage: Cage, picked: number[], only?: [number, number][]): { cage: Cage; verts: number[]; edges: [number, number][] } | null {
   const sel = new Set(picked);
-  const border = boundaryEdges(cage).filter(([a, b]) => sel.has(a) && sel.has(b));
+  // (Edges picked: those very edges - two opposite edges of one face have all four of its points between them.)
+  const these = only && new Set(only.map(([a, b]) => ekey(a, b)));
+  const border = boundaryEdges(cage).filter(([a, b]) => (these ? these.has(ekey(a, b)) : sel.has(a) && sel.has(b)));
   if (!border.length) return null;
   // The face each border edge belongs to (it runs a→b in that face).
   const faceOf = (a: number, b: number) => cage.faces.find((f) => f.some((v, k) => v === a && f[(k + 1) % 4] === b));
@@ -1712,6 +1862,96 @@ export function extendBorder(cage: Cage, picked: number[]): { cage: Cage; verts:
   // Outward, in the surface (away from the face, square to the edge), summed per point.
   const out = new Map<number, Vec3>();
   let total = 0;
+  const all = boundaryEdges(cage);
+  // (The open edges at each point, by their other ends; and which ring of open edges each point is on.)
+  const beside = new Map<number, number[]>();
+  const group = new Map<number, number>();
+  const find = (i: number): number => {
+    let r = group.get(i) ?? i;
+    if (r !== i) group.set(i, (r = find(r)));
+    return r;
+  };
+  for (const [p, q] of all) {
+    (beside.get(p) ?? beside.set(p, []).get(p)!).push(q);
+    (beside.get(q) ?? beside.set(q, []).get(q)!).push(p);
+    group.set(find(p), find(q));
+  }
+  const ringMid = new Map<number, [Vec3, number]>();
+  for (const v of beside.keys()) {
+    const m = ringMid.get(find(v)) ?? ringMid.set(find(v), [[0, 0, 0], 0]).get(find(v))!;
+    m[0] = add3(m[0], cage.verts[v]);
+    m[1]++;
+  }
+  const unit = (v: Vec3): Vec3 => mul3(v, 1 / (Math.hypot(...v) || 1));
+  // A hole's edges - the surface beside them leans in over the hole: pulled straight out of the hole, every point
+  // the same way, as Extrude pulls a face (a tube from a hole in a flat surface, a neck from one in a ball) - all
+  // of them or some. In the surface's own way they ran into the hole, onto each other: three sides of a hole made
+  // three faces through one another, and a point between two edges that pull against each other stayed put.
+  const inwards = new Map<number, { n: Vec3; pts: Set<number> }>();
+  // (The way an open edge would go: out of its face, in the surface, square to the edge.)
+  const wayOut = (a: number, b: number): Vec3 | null => {
+    const f = faceOf(a, b) ?? faceOf(b, a);
+    if (!f) return null;
+    const e = sub3(cage.verts[b], cage.verts[a]);
+    const d = sub3(mul3(add3(cage.verts[a], cage.verts[b]), 0.5), centroid(f));
+    return unit(sub3(d, mul3(e, dot3(d, e) / (dot3(e, e) || 1))));
+  };
+  // (A ring of open edges is a tube's open end when the faces round it look every way: their looks, each for as
+  // much as its face is large, come to next to nothing together - nothing at all for a neck made here, whose walls
+  // all run the same way. Round a hole they look one way, out of it.)
+  const ringLook = new Map<number, [Vec3, number]>();
+  const tubeEnd = (ring: number): boolean => {
+    if (!ringLook.size) {
+      for (const [p, q] of all) {
+        const f = faceOf(p, q) ?? faceOf(q, p);
+        if (!f) continue;
+        const [s, t] = [sub3(cage.verts[f[2]], cage.verts[f[0]]), sub3(cage.verts[f[3]], cage.verts[f[1]])];
+        const m = ringLook.get(find(p)) ?? ringLook.set(find(p), [[0, 0, 0], 0]).get(find(p))!;
+        m[0] = add3(m[0], cross3(s, t));
+        m[1] += Math.hypot(...cross3(s, t));
+      }
+    }
+    const m = ringLook.get(ring);
+    return !!m && Math.hypot(...m[0]) < 0.02 * m[1];
+  };
+  // Where two holes meet at a point (two faces deleted corner to corner) the point has four open edges, two of
+  // each hole. Each hole gets a copy of that point of its own there. (With one copy for both, the four walls at it
+  // shared one edge, or a wall of one hole ended on the other hole's wall, turned the wrong way.) A hole's two
+  // edges at the point: the one that ends one fan of faces there (it runs x to the point) and the one that starts
+  // the other (the point to y). The first such pair goes by the point's own number, the others by numbers past
+  // the last point's.
+  const cornersAt = new Map<number, { x: number; y: number; id: number }[]>();
+  const cornerPoint: number[] = [];
+  const cornerEnds = new Map<number, [number, number]>();
+  const corner = (v: number, a: number, b: number): number => {
+    if ((beside.get(v) ?? []).length <= 2) return v;
+    let pairs = cornersAt.get(v);
+    if (!pairs) {
+      cornersAt.set(v, (pairs = []));
+      const ins = all.filter(([, q]) => q === v).map(([p]) => p);
+      for (const [, y] of all.filter(([p]) => p === v)) {
+        // (The open edge that ends the fan of faces this one starts is not this hole's: the faces lie between.)
+        let same = -1;
+        for (let cur = y, k = 0; k < 64 && same < 0; k++) {
+          const f = faceOf(v, cur);
+          if (!f) break;
+          const prev = f[(f.indexOf(v) + 3) % 4];
+          if (faceOf(v, prev)) cur = prev;
+          else same = prev;
+        }
+        const taken = pairs;
+        const to = unit(sub3(cage.verts[y], cage.verts[v]));
+        const near = (x: number) => dot3(to, unit(sub3(cage.verts[x], cage.verts[v])));
+        const x = ins.filter((i) => i !== same && !taken.some((c) => c.x === i)).sort((s, t) => near(t) - near(s))[0];
+        if (x === undefined) continue;
+        const id = pairs.length ? cage.verts.length + cornerPoint.push(v) - 1 : v;
+        pairs.push({ x, y, id });
+        cornerEnds.set(id, [x, y]);
+      }
+    }
+    return pairs.find((c) => (b === v ? c.x === a : c.y === b))?.id ?? v;
+  };
+  const pointOf = (id: number) => (id < cage.verts.length ? id : cornerPoint[id - cage.verts.length]);
   for (const [a, b] of border) {
     const f = faceOf(a, b);
     if (!f) continue;
@@ -1723,20 +1963,74 @@ export function extendBorder(cage: Cage, picked: number[]): { cage: Cage; verts:
     const mid = mul3(add3(A, B), 0.5);
     let d = sub3(mid, centroid(f));
     d = sub3(d, mul3(e, dot3(d, e) / (el * el)));
-    const dl = Math.hypot(...d) || 1;
-    d = mul3(d, 1 / dl);
-    for (const v of [a, b]) out.set(v, add3(out.get(v) ?? [0, 0, 0], d));
+    d = unit(d);
+    for (const v of [corner(a, a, b), corner(b, a, b)]) out.set(v, add3(out.get(v) ?? [0, 0, 0], d));
+    // Leaning in: the middle of its ring of open edges lies the way this one would go (a hole's side) - or beside
+    // it, where the open edge turns that way at one of this one's ends (two holes that meet at a corner). (Turning
+    // that way alone is not it: so does the side of a face extended before, next along a surface's outer edge.)
+    // (Nor an edge round the open end of a tube whose rim is not flat: the next one rises this way too, and the
+    // rim's middle can lie a little this way, but the walls round that end look every way, so there is no hole to
+    // pull out of. A neck from a hole in a ball, extended again, sent most of its points sideways.)
+    const turns = [[a, b], [b, a]].some(([v, other]) => (beside.get(v) ?? []).some((x) => x !== other && dot3(d, unit(sub3(cage.verts[x], cage.verts[v]))) > 0.2));
+    const m = ringMid.get(find(a));
+    const toMid = m ? sub3(mul3(m[0], 1 / m[1]), mid) : ([0, 0, 0] as Vec3);
+    const lean = Math.hypot(...toMid) > 1e-9 ? dot3(d, unit(toMid)) : 0;
+    const [p, q] = [sub3(cage.verts[f[2]], cage.verts[f[0]]), sub3(cage.verts[f[3]], cage.verts[f[1]])];
+    // Or a wall stands at one of its ends already - an open edge going the way its face looks: the side of a
+    // hole's edge extended before. This one goes up beside it, however far that wall has been pulled out (the last
+    // side of a hole went into the hole, sideways, once the other three were tall).
+    const look = unit([p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]]);
+    // (Not the next edge round the open end of a tube with corners - a channel closed over, a box with two faces
+    // out: that one runs the way this face looks too, but it goes the same way out as this one, along the tube. Its
+    // end ran inwards, taken for a hole's.)
+    const walled = [[a, b], [b, a]].some(([v, other]) =>
+      (beside.get(v) ?? []).some((x) => {
+        if (x === other || !(dot3(look, unit(sub3(cage.verts[x], cage.verts[v]))) > 0.8)) return false;
+        const w = wayOut(v, x);
+        return !w || dot3(w, d) < 0.5;
+      }),
+    );
+    if (!(walled || (!tubeEnd(find(a)) && (lean > 0.3 || (turns && lean > -0.1))))) continue;
+    const g = inwards.get(find(a)) ?? inwards.set(find(a), { n: [0, 0, 0], pts: new Set() }).get(find(a))!;
+    g.n = add3(g.n, unit([p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]]));
+    g.pts.add(corner(a, a, b)).add(corner(b, a, b));
   }
   const len = total / border.length;
+  // (Out of the hole: the way the faces beside those edges look, taken together.)
+  for (const g of inwards.values()) if (Math.hypot(...g.n) > 1e-9) for (const i of g.pts) out.set(i, unit(g.n));
   const verts = [...cage.verts];
   const copy = new Map<number, number>();
-  for (const [v, d] of out) {
-    const l = Math.hypot(...d) || 1;
-    copy.set(v, verts.length);
-    verts.push(add3(cage.verts[v], mul3(d, len / l)));
+  const onBorder = new Set(border.flat());
+  for (const [id, d0] of out) {
+    const v = pointOf(id);
+    let d = d0;
+    // (A point whose edges pull against each other: out of the surface there, the way its faces look, so it does
+    // not stay where it was.)
+    if (Math.hypot(...d) < 0.3) {
+      let n: Vec3 = [0, 0, 0];
+      for (const f of cage.faces) {
+        if (!f.includes(v)) continue;
+        const [p, q] = [sub3(cage.verts[f[2]], cage.verts[f[0]]), sub3(cage.verts[f[3]], cage.verts[f[1]])];
+        n = add3(n, [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]]);
+      }
+      if (Math.hypot(...n) > 1e-12) d = n;
+    }
+    d = unit(d);
+    // Beside an edge extended before: its side is an open edge from this point, going the same way - the new face
+    // ends on that side's far point, so the two are one surface. (It got a point of its own on top of it, or past
+    // it: two flaps side by side, not joined.)
+    // (Where two holes meet, only a side that is this hole's.)
+    const mine = cornerEnds.get(id);
+    const side = (beside.get(v) ?? []).filter((x) => !onBorder.has(x) && (!mine || mine.includes(x)) && dot3(d, unit(sub3(cage.verts[x], cage.verts[v]))) > 0.8);
+    if (side.length === 1) {
+      copy.set(id, side[0]);
+      continue;
+    }
+    copy.set(id, verts.length);
+    verts.push(add3(cage.verts[v], mul3(d, len)));
   }
   // Each new face runs the border edge the other way (so it faces like its neighbour).
   const faces = [...cage.faces];
-  for (const [a, b] of border) faces.push([b, a, copy.get(a)!, copy.get(b)!]);
-  return { cage: { verts, faces }, verts: [...copy.values()] };
+  for (const [a, b] of border) faces.push([b, a, copy.get(corner(a, a, b))!, copy.get(corner(b, a, b))!]);
+  return { cage: { ...cage, verts, faces }, verts: [...copy.values()], edges: border.map(([a, b]) => [copy.get(corner(a, a, b))!, copy.get(corner(b, a, b))!] as [number, number]) };
 }

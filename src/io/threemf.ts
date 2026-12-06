@@ -119,6 +119,9 @@ export async function zip(files: { name: string; data: Uint8Array }[]): Promise<
   const enc = new TextEncoder();
   for (const f of files) {
     const name = enc.encode(f.name);
+    // A name with letters beyond plain ASCII (a body called Halter für Lampe) is marked as UTF-8: unmarked, unzip
+    // programs read it in an old DOS code page and the file came out with a garbled name.
+    const utf8 = name.some((b) => b >= 0x80) ? 0x0800 : 0;
     const crc = crc32(f.data);
     const packed = await deflate(f.data);
     const method = packed && packed.length < f.data.length ? 8 : 0;
@@ -126,6 +129,7 @@ export async function zip(files: { name: string; data: Uint8Array }[]): Promise<
     const local = new DataView(new ArrayBuffer(30));
     local.setUint32(0, 0x04034b50, true);
     local.setUint16(4, 20, true);
+    local.setUint16(6, utf8, true);
     local.setUint16(8, method, true);
     local.setUint32(14, crc, true);
     local.setUint32(18, body.length, true);
@@ -136,6 +140,7 @@ export async function zip(files: { name: string; data: Uint8Array }[]): Promise<
     cen.setUint32(0, 0x02014b50, true);
     cen.setUint16(4, 20, true);
     cen.setUint16(6, 20, true);
+    cen.setUint16(8, utf8, true);
     cen.setUint16(10, method, true);
     cen.setUint32(16, crc, true);
     cen.setUint32(20, body.length, true);

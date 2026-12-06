@@ -7,6 +7,7 @@ import type { LibraryEntry } from "../doc/library";
 import { icons } from "./icons";
 import { SUPPORT, showSupport } from "./support";
 import { el, twoTap } from "./ui";
+import { newWheelTurn, wheelCards } from "./wheelRow";
 
 export interface LibraryActions {
   open(id: string): void;
@@ -275,16 +276,37 @@ export function showLibrary(entries: LibraryEntry[], currentId: string | null, a
     grid.append(card);
   }
   empty();
-  // A mouse wheel turned up and down moves the row side to side.
-  grid.addEventListener(
-    "wheel",
-    (ev) => {
-      if (Math.abs(ev.deltaX) >= Math.abs(ev.deltaY) || grid.scrollWidth <= grid.clientWidth) return;
-      ev.preventDefault();
-      grid.scrollLeft += ev.deltaY;
-    },
-    { passive: false },
-  );
+  // A mouse wheel turned up and down moves the row side to side - over the row, and over its title. A notch of the
+  // wheel is one card on. (The row catches on its cards: a notch was under half a card, and each was pulled straight
+  // back to where it began.) A pad's swipe moves it by its pixels: see wheelRow.ts. A wheel turned with Ctrl held, or
+  // a pinch on a pad, is the browser's to zoom with - it moved the row.
+  let settle = 0;
+  let aim: number | null = null;
+  let turn = newWheelTurn();
+  const onWheel = (ev: WheelEvent) => {
+    if (ev.ctrlKey || Math.abs(ev.deltaX) >= Math.abs(ev.deltaY) || grid.scrollWidth <= grid.clientWidth) return;
+    ev.preventDefault();
+    const first = grid.children[0] as HTMLElement | undefined;
+    const pitch = grid.children.length > 1 && first ? (grid.children[1] as HTMLElement).offsetLeft - first.offsetLeft : 0;
+    const px = ev.deltaMode === 1 ? ev.deltaY * 40 : ev.deltaMode === 2 ? ev.deltaY * grid.clientWidth : ev.deltaY;
+    clearTimeout(settle);
+    const cards = pitch > 0 ? wheelCards(turn, px) : 0;
+    if (cards) {
+      // (Notches one after another add up, from where the row is heading.)
+      const last = Math.ceil((grid.scrollWidth - grid.clientWidth) / pitch);
+      aim = Math.max(0, Math.min(last, (aim ?? Math.round(grid.scrollLeft / pitch)) + cards));
+      grid.scrollTo({ left: aim * pitch, behavior: "smooth" });
+      settle = window.setTimeout(() => ((aim = null), (turn = newWheelTurn())), 600);
+      return;
+    }
+    // A wheel or pad that scrolls finely: as far as it says, the cards' catch off while it turns.
+    aim = null;
+    grid.style.scrollSnapType = "none";
+    grid.scrollLeft += px;
+    settle = window.setTimeout(() => ((grid.style.scrollSnapType = ""), (turn = newWheelTurn())), 250);
+  };
+  grid.addEventListener("wheel", onWheel, { passive: false });
+  box.querySelector(".library-section")?.addEventListener("wheel", onWheel as EventListener, { passive: false });
   grid.dataset.ownBar = "";
   box.append(grid);
   box.append(supportBox());

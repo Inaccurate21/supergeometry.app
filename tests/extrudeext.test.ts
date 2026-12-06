@@ -32,6 +32,29 @@ const box = (s: { boundingBox: { bounds: [Vec3, Vec3] } } | undefined) => s?.bou
   check("up to a plane below goes down", !down.err && near(volume(down.body), 400 * 3, 1e-3) && near(box(down.body)![0][2], -3, 1e-6), { err: down.err, v: volume(down.body) });
 }
 
+// A block's top face cut as deep as the block, the distance typed either way: the block is cut away both times (typed
+// positive, the cut went up out of it and said it missed).
+{
+  const top: FaceRef = { body: "B", center: [10, 10, 10], normal: [0, 0, 1], area: 400 };
+  for (const d of [10, -10]) {
+    const r = await after([...block("B", 20, 20, 10), { id: "E", name: "E", type: "extrude", source: { kind: "face", face: top }, distance: d, mode: "cut", target: "B" } as Feature], "B");
+    check(`a top face cut ${d} deep takes the block away`, !r.err && !r.body && !(r.r.notes ?? []).length, { err: r.err, v: volume(r.body), notes: r.r.notes });
+  }
+}
+
+// A draft with Through all or Up to: the sides lean in only as far as the body or plane (they met far beyond it, refused).
+{
+  const tan = (d: number) => Math.tan((d * Math.PI) / 180);
+  const frustum = (a: number, b: number, h: number) => (h / 3) * (a * a + b * b + a * b);
+  const sq4 = sketch("p", XY(10), [rect("pr", 8, 8, 12, 12)]);
+  const want = 4000 - frustum(4, 4 - 20 * tan(5), 10);
+  const thru = await after([...block("B", 20, 20, 10), sq4, extrude("C", sq4, -1, "cut", { target: "B", extent: "through", draft: 5 })], "B");
+  check("a drafted pocket cut through all", !thru.err && near(volume(thru.body), want, 1e-3), { err: thru.err, v: volume(thru.body), want });
+  const upto = await after([sq, extrude("E", sq, 1, "new", { extent: "to", draft: 10, to: { plane: XY(20) } })], "E");
+  const want2 = frustum(20, 20 - 40 * tan(10), 20);
+  check("a drafted extrude up to a plane", !upto.err && near(volume(upto.body), want2, 1e-3), { err: upto.err, v: volume(upto.body), want: want2 });
+}
+
 /** A face of a built body as a step refers to it. */
 async function faceRef(fs: Feature[], bodyId: string, pick: (c: Vec3, n: Vec3) => boolean): Promise<FaceRef> {
   const { body } = await after(fs, bodyId);
@@ -70,6 +93,16 @@ async function faceRef(fs: Feature[], bodyId: string, pick: (c: Vec3, n: Vec3) =
   const disc = sketch("d", XY(-5), [circle("c", 10, 10, 5)]);
   const { body, err } = await after([...block("B", 20, 20, 10), disc, extrude("E", disc, 30, "intersect" as "new")], "B");
   check("intersect keeps the overlap", !err && near(volume(body), Math.PI * 25 * 10, 0.05), { err, v: volume(body) });
+  // Its body named and nothing in both: refused, the body stays (it was taken away without a word).
+  const away = sketch("a", XY(), [circle("ac", 100, 100, 5)]);
+  const none = await after([...block("B", 20, 20, 10), away, extrude("E", away, 10, "intersect", { target: "B" })], "B");
+  // Added to a body it doesn't touch: a piece standing apart, and said (it was without a word).
+  const apart = await after([...block("B", 20, 20, 10), away, extrude("E", away, 10, "join", { target: "B" })], "B");
+  check("an add that doesn't touch the body says so", !apart.err && (apart.r.notes ?? []).some((n) => /doesn't touch the body/.test(n.message)), apart.r.notes);
+  const onTop = sketch("o", XY(10), [circle("oc", 10, 10, 3)]);
+  const joined = await after([...block("B", 20, 20, 10), onTop, extrude("E", onTop, 5, "join", { target: "B" })], "B");
+  check("one standing on it says nothing", !joined.err && !(joined.r.notes ?? []).length, joined.r.notes);
+  check("intersect with nothing in both is refused", /overlaps no body/.test(none.err ?? "") && near(volume(none.body), 4000, 1e-6), { err: none.err, v: volume(none.body) });
 }
 
 done();

@@ -49,7 +49,8 @@ export function resolveDoc(doc: ProjectDoc): string[] {
     for (const [path, expr] of Object.entries(f.exprs ?? {})) {
       const v = evaluate(expr, kindOfPath(path));
       if (v === null) problems.push(`${f.name}: "${expr}" can't be evaluated`);
-      else setPath(f, path, v);
+      // (A count is a whole number, as when typed: a pattern of "n" = 6.4 holes made seven, spaced as if for 6.4.)
+      else setPath(f, path, /^(count|starts|ribs|sides)$/.test(path.split(".").pop() ?? "") ? Math.round(v) : v);
     }
     // Curves projected from an earlier sketch: put where that sketch's curves are now (it was changed in History,
     // or by a variable - a step before this one, already worked out above).

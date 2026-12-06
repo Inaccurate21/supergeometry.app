@@ -97,6 +97,15 @@ export function bossOn(body: Shape3D, f: BossFeature, at: Vec3, out: Vec3): Shap
   let made = body.fuse(post) as Shape3D;
   if (r > 0) {
     const over = Math.max(1e-3, r * 0.02);
+    // A hole deeper than the post goes on into the face under it: it must end in material there. (A post made
+    // shorter, its hole's depth left as it was, drilled out through the bottom of the box, with no word.)
+    if (f.holeDepth > h) {
+      const u = norm(xDirFor(out));
+      const w = cross(out, u);
+      const end = add(at, scale(out, h - f.holeDepth - over));
+      const ring = [end, ...[u, w, scale(u, -1), scale(w, -1)].map((d) => add(end, scale(d, r)))];
+      if (inside(body, ring).some((x) => !x)) throw new Error(`The hole goes out through the face under the post: make it less deep (the post is ${+h.toFixed(2)} tall).`);
+    }
     made = made.cut(makeCylinder(r, f.holeDepth + over, add(at, scale(out, h - f.holeDepth)), out) as Shape3D) as Shape3D;
   }
   return made;
@@ -130,7 +139,37 @@ export function snapOn(body: Shape3D, f: SnapFeature, at: Vec3, out: Vec3): Shap
       const [lo, hi] = body.boundingBox.bounds as [Vec3, Vec3];
       depth = 0;
       for (const x of [lo[0], hi[0]]) for (const y of [lo[1], hi[1]]) for (const z of [lo[2], hi[2]]) depth = Math.max(depth, -dot(sub([x, y, z], at), out));
-      depth += 1;
+      // Out through the wall it is in, where its middle comes out of the material, and no further. (Cut on as far
+      // as the body goes, a slot on the outside of a box went through the wall across from it too.)
+      // Where it comes out at its middle and at its corners: a wall whose other side leans (a tray hollowed with a
+      // draft) is thicker at one edge of the slot, and cut to the middle's depth only, a skin was left across that
+      // edge. The corners count when they come out through one flat side with the middle (a corner over a wall
+      // that meets this one would run on along it).
+      const N = 128;
+      const reach = depth + Math.max(W, H);
+      const exit = (from: Vec3): number => {
+        const pt = (s: number): Vec3 => sub(from, scale(out, s));
+        const j = inside(body, Array.from({ length: N }, (_, i) => pt((reach * (i + 1)) / N))).indexOf(false);
+        if (j < 0) return reach + 1;
+        let [a, b] = [(reach * j) / N, (reach * (j + 1)) / N];
+        for (let i = 0; i < 16; i++) {
+          const m = (a + b) / 2;
+          if (inside(body, [pt(m)])[0]) a = m;
+          else b = m;
+        }
+        return b;
+      };
+      const corner = (a: number, b: number): Vec3 => add(add(at, scale(u, a)), scale(v, b));
+      const [mid, c1, c2, c3, c4] = [at, corner(-H / 2, -W / 2), corner(H / 2, -W / 2), corner(H / 2, W / 2), corner(-H / 2, W / 2)].map(exit);
+      const tol = Math.max(1e-3, Math.min(W, H) * 0.02);
+      // Its middle in a wall that meets this one (a slot at a corner of a box): straight on from there is along that
+      // wall, and the slot was cut as a channel down its whole length. Its corners clear of that wall come out
+      // through this one, at well under half the depth.
+      const shallow = Math.min(c1, c2, c3, c4);
+      if (shallow <= reach && mid > 2 * shallow + tol) throw new Error("The slot's middle is inside a wall that meets this one, so it would cut along that wall: move the slot clear of it.");
+      const flatSide = mid <= reach && Math.abs(c1 + c3 - 2 * mid) <= tol && Math.abs(c2 + c4 - 2 * mid) <= tol;
+      const deepest = flatSide ? Math.max(mid, c1, c2, c3, c4) : mid;
+      depth = deepest > reach ? deepest : deepest + Math.max(1e-3, Math.min(W, H) * 0.01);
     }
     const over = Math.max(1e-3, Math.min(W, H) * 0.01);
     const p = (a: number, b: number): Vec3 => add(add(add(at, scale(u, a)), scale(v, b)), scale(out, over));
@@ -189,11 +228,13 @@ function moved(w: Wire, d: number, grow: boolean, n?: Vec3): Face | null {
  * the opening or the outside, raised by `height`. A groove: the same band cut into the rim, a clearance wider and
  * deeper - what the other half's lip sits in.
  */
-export function lipOn(body: Shape3D, faces: Face[], f: LipFeature): Shape3D {
+export function lipOn(body: Shape3D, faces: Face[], f: LipFeature, notes?: string[]): Shape3D {
   const groove = f.kind === "groove";
   const w = f.width + (groove ? f.clearance : 0);
   const h = f.height + (groove ? f.clearance : 0);
   let made = body;
+  // Where the band is wider than the wall: past the wall's other side (kept, and said once the band is made).
+  const wide: Vec3[] = [];
   for (const face of faces) {
     const n = norm(face.normalAt().toTuple() as Vec3);
     const over = Math.max(1e-3, h * 0.01);
@@ -202,24 +243,55 @@ export function lipOn(body: Shape3D, faces: Face[], f: LipFeature): Shape3D {
     const whole = measureVolume(slab);
     const tall = (g: Face): Shape3D => basicFaceExtrusion(g.translate(scale(n, -(h + 1))), new Vector(scale(n, 2 * (h + 1)))) as Shape3D;
     let band: Shape3D | null = null;
+    const past: Shape3D[] = [];
     if (f.side === "inside") {
       const holes = face.clone().innerWires();
       if (!holes.length) throw new Error("That face does not go round an opening: tap the rim of a hollow body (or set the side to Outside).");
       for (const hole of holes) {
         const grown = moved(hole, w, true);
         if (!grown) throw new Error("The lip could not follow the rim's shape");
+        past.push(tall(grown.clone() as Face).cut(tall(makeFace(face.clone().outerWire()))) as Shape3D);
         const part = slab.intersect(tall(grown)) as Shape3D;
         band = band ? (band.fuse(part) as Shape3D) : part;
       }
     } else {
+      // A rim at two heights (a wall lower along one side) is faces that each stop at the step, not rings: moved in
+      // from its outline, the band ran along both sides of the wall and across the step's ends, with no word. Such
+      // a face has the body just past its outline (the floor under the opening, the wall at the step); the top of a
+      // plain plate does not.
+      if (!face.clone().innerWires().length) {
+        const e = Math.min(w, 0.5);
+        const wider = moved(face.clone().outerWire(), e, true);
+        if (wider) {
+          const reach = body.boundingBox.width + body.boundingBox.height + body.boundingBox.depth;
+          const column = (g: Face): Shape3D => basicFaceExtrusion(g.translate(scale(n, -reach)), new Vector(scale(n, reach + h))) as Shape3D;
+          const past = column(wider).cut(column(face.clone())) as Shape3D;
+          if (measureVolume(past.intersect(body) as Shape3D) > e * e * 1e-2)
+            throw new Error(`The rim must go all the way round at one height for an outside ${groove ? "groove" : "lip"}: this face stops at a step or a wall. Tap a rim that closes on itself.`);
+        }
+      }
       const less = moved(face.clone().outerWire(), w, false);
+      if (less) for (const hole of face.clone().innerWires()) past.push(tall(makeFace(hole)).cut(tall(less.clone() as Face)) as Shape3D);
       band = less ? (slab.cut(tall(less)) as Shape3D) : slab;
     }
     if (!band || !(measureVolume(band) > 1e-9)) throw new Error("The lip came out with nothing in it");
     if (measureVolume(band) > whole * 0.999) throw new Error(`The ${groove ? "groove" : "lip"} is as wide as the wall: make it narrower.`);
+    // A wall thinner than the band in places (one side of a box made thinner): built, as wide as the wall there.
+    const at = face.center.toTuple() as Vec3;
+    for (const p of past)
+      for (const s of pieces(p))
+        if (Math.abs(measureVolume(s)) > 2 * (h + 1) * w * w * 1e-3) {
+          const c = s.boundingBox.center as Vec3;
+          wide.push(sub(c, scale(n, dot(sub(c, at), n))));
+        }
     const before = pieces(made).length;
     made = (groove ? made.cut(band) : made.fuse(band)) as Shape3D;
     if (groove && pieces(made).length > before) throw new Error("The groove is so deep it cuts the body in two: make it shallower.");
+  }
+  if (wide.length && notes) {
+    const r = (x: number) => +x.toFixed(1);
+    const where = wide.slice(0, 3).map((p) => `(${p.map(r).join(", ")})`).join(", ");
+    notes.push(`The ${groove ? "groove" : "lip"} is wider than the wall in places, so there it takes the rim's whole width: near ${where}${wide.length > 3 ? " and more" : ""}. Make it narrower than the thinnest wall to keep a step there.`);
   }
   return made;
 }

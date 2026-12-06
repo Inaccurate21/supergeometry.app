@@ -4,7 +4,7 @@
 
 import { cast, draw, getOC, makeCompound, makeLine, makeVertex, type Drawing, type Edge, type Face, type Shape3D } from "replicad";
 import type { Vec3 } from "../doc/types";
-import { add, cross, dist, dot, len, norm, scale, sub } from "../geom";
+import { add, cross, dist, dot, norm, scale, sub } from "../geom";
 import { cylinderOf } from "./faceEdit";
 import { measureVolume, quickVolume } from "./ocFree";
 import { subShapes } from "./health";
@@ -184,8 +184,10 @@ export function wrapOnto(body: Shape3D, round: Face, src: Src, height: number): 
   // the first shape, or a word centred on a mug's far side came out started
   // from its first letter's place, a quarter of the way round.)
   const side = dot(R0, n);
+  // (A plane through the axis: out along its normal too. Taken towards the shape's middle, the way round lay along
+  // the normal, and every shape not across the axis came to nothing: "This object has been deleted".)
   if (Math.abs(side) > 1e-9) R0 = scale(n, Math.sign(side));
-  else if (len(R0) < 1e-9) R0 = n;
+  else R0 = n;
   R0 = norm(R0);
   const T = cross(Z, R0);
   const theta0 = (Math.atan2(dot(R0, Y), dot(R0, X)) + 2 * Math.PI) % (2 * Math.PI);
@@ -195,8 +197,14 @@ export function wrapOnto(body: Shape3D, round: Face, src: Src, height: number): 
   const across = dot(n, R0) < 0 ? -1 : 1;
   const map = (p: Vec3): [number, number] => [r * theta0 + across * dot(sub(p, Loc), T), dot(sub(p, Loc), Z)];
 
+  // How far the round face goes along its axis: a shape wholly past either end is refused. (It was raised as a ring
+  // standing in the air off the end, a second piece, or sunk to nothing, with no word.)
+  const ends = (round.edges as Edge[]).flatMap((e) => [0, 0.5, 1].map((t) => dot(sub(tup(e.pointAt(t)), Loc), Z)));
+  const [zLo, zHi] = [Math.min(...ends), Math.max(...ends)];
   const solids: Shape3D[] = [];
   for (const { face } of src) {
+    const zs = [face.clone().outerWire()].flatMap((w) => chain(w.edges as Edge[])).flatMap((e) => [0, 0.5, 1].map((t) => map(e.at(t))[1]));
+    if (Math.min(...zs) >= zHi - 1e-6 || Math.max(...zs) <= zLo + 1e-6) throw new Error("A shape of the sketch is off the round face, past its end: move it onto the face");
     const loops = [face.clone().outerWire(), ...face.clone().innerWires()].map((w) => chain(w.edges as Edge[]));
     const all = loops.flat().flatMap((e) => [0, 0.5, 1].map((t) => map(e.at(t))[0]));
     const [lo, hi] = [Math.min(...all), Math.max(...all)];

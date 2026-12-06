@@ -1113,6 +1113,13 @@ export function offsetChain(entities: SketchEntity[], id: string, d: number): Sk
   if (out.every((e) => e.kind === "line") && pieces.every((e) => e.kind === "line")) {
     const clean = cleanLineOffset(pieces as Extract<SketchEntity, { kind: "line" }>[], out as Extract<SketchEntity, { kind: "line" }>[], d, chain.closed);
     if (!clean) return null;
+    // A closed outline offset inward by exactly half its width: squeezed flat, nothing inside it. (It came out as
+    // two lines on top of each other, one there and one back: a 40 x 20 rectangle offset 10 in.)
+    if (chain.closed) {
+      let area = 0;
+      for (const e of clean) area += e.a[0] * e.b[1] - e.b[0] * e.a[1];
+      if (Math.abs(area) < size * size * 1e-9) return null;
+    }
     return [...entities, ...clean.map((e) => ({ ...e, id: uid() }))];
   }
   return [...entities, ...out.map((e) => ({ ...e, id: uid() }))];
@@ -1481,6 +1488,12 @@ function thin(pts: Vec2[], n: number): Vec2[] {
 
 // --------------------------------------------------------------- fillet
 
+/** Of the lines ending at a corner, the two to round or cut: drawn ones before construction ones. */
+function cornerPair<T extends { e: { construction?: boolean } }>(ends: T[]): T[] {
+  const drawn = ends.filter((x) => !x.e.construction);
+  return drawn.length >= 2 ? drawn : ends;
+}
+
 /**
  * Round the corner nearest `at` where two lines meet. Rects/polygons are
  * turned into lines first. Returns null if no corner is near.
@@ -1492,7 +1505,9 @@ export function filletCorner(entities: SketchEntity[], at: Vec2, radius: number,
   for (const e of lines) for (const end of ["a", "b"] as const) if (Math.hypot(e[end][0] - at[0], e[end][1] - at[1]) < tol) ends.push({ e, end });
   if (ends.length < 2) return roundCorner(list, at, radius, tol);
   if (!(radius > 0)) return null;
-  const [p, q] = ends;
+  // The outline's two lines, not a construction line that ends at the corner too (a rectangle's diagonal drawn before
+  // it: the round was put between the diagonal and one side, and the outline left open).
+  const [p, q] = cornerPair(ends);
   const corner = p.e[p.end];
   const farP = p.e[p.end === "a" ? "b" : "a"];
   const farQ = q.e[q.end === "a" ? "b" : "a"];
@@ -2128,7 +2143,8 @@ export function chamferCorner(entities: SketchEntity[], at: Vec2, dist: number, 
   const ends: { e: LineE; end: "a" | "b" }[] = [];
   for (const e of list) if (e.kind === "line") for (const end of ["a", "b"] as const) if (Math.hypot(e[end][0] - at[0], e[end][1] - at[1]) < tol) ends.push({ e, end });
   if (ends.length < 2 || !(dist > 0)) return null;
-  const [p, q] = ends;
+  // (The outline's two lines first, as for a round.)
+  const [p, q] = cornerPair(ends);
   const corner = p.e[p.end];
   const cut = (x: { e: LineE; end: "a" | "b" }): Vec2 | null => {
     const far = x.e[x.end === "a" ? "b" : "a"];

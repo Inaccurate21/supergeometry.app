@@ -61,5 +61,32 @@ const sq = sketch("q", YZ(), [poly("r", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
   check("straight sides with continuity say why not", !!ruled.err, ruled.err);
 }
 
+// Loft between rings: a tube, its hole lofted too (the holes were filled in: a solid rod, no message). A ring to a
+// disc is refused.
+{
+  const ring = (id: string, z: number, r: number) => sketch(id, XY(z), [circle(`${id}o`, 0, 0, r), circle(`${id}i`, 0, 0, r - 2)]);
+  const lowRing = ring("ra", 0, 5);
+  const highRing = ring("rb", 10, 5);
+  const ringOnly = (sk: Feature) => ({ kind: "profile" as const, sketch: sk.id, regions: arrangement((sk as { entities: never }).entities).regions.filter((r) => r.holes.length).map(regionRef) });
+  const lo = (secs: unknown[]): Feature => ({ id: "L", name: "L", type: "loft", sections: secs, ruled: false, mode: "new" }) as Feature;
+  const tube = await after([lowRing, highRing, lo([ringOnly(lowRing), ringOnly(highRing)])], "L");
+  check("a loft between rings is a tube", !tube.err && near(volume(tube.body), Math.PI * (25 - 9) * 10, 1e-3), { err: tube.err, v: volume(tube.body) });
+  const disc = sketch("rd", XY(10), [circle("rdc", 0, 0, 5)]);
+  const mixed = await after([lowRing, disc, lo([ringOnly(lowRing), { kind: "profile", sketch: "rd", regions: regions(disc) }])], "L");
+  check("a ring lofted to a disc is refused", /holes/.test(mixed.err ?? ""), mixed.err);
+}
+
+// A part of the path shorter than the profile needs to turn its corners: a U whose middle is 10 long, a tube 11
+// across. It came out as two pieces run through each other, too big, and only said it had been repaired.
+{
+  const u = sketch("u", XY(), [poly("ul", [[0, 0], [20, 0], [20, 10], [0, 10]], false)]);
+  const tube = (r: number) => sketch("t", YZ(), [circle("tc", 0, 0, r)]);
+  const along = (r: number) => ({ id: "U", name: "U", type: "sweep", source: { kind: "profile", sketch: "t", regions: regions(tube(r)) }, path: { kind: "sketch", sketch: "u", entities: ["ul"] }, mode: "new" }) as Feature;
+  const fat = await after([u, tube(5.5), along(5.5)], "U");
+  check("a part of the path too short for the corners is said", (fat.r.notes ?? []).some((n) => /too short for the profile to turn its corners/.test(n.message)), fat.r.notes);
+  const thin = await after([u, tube(4.9), along(4.9)], "U");
+  check("one that fits says nothing", !thin.err && !(thin.r.notes ?? []).length, [thin.err, thin.r.notes]);
+}
+
 void XZ;
 done();

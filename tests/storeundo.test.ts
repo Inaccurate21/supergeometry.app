@@ -13,6 +13,7 @@ import type { Feature } from "../src/doc/types";
 // A fake IndexedDB the page before a reload and the page after share.
 (globalThis as any).window ??= globalThis;
 const dbs = new Map<string, Map<string, string>>();
+let full = false;
 const later = (fn: () => void) => setTimeout(fn, 0);
 (globalThis as any).indexedDB = {
   open(name: string) {
@@ -31,6 +32,8 @@ const later = (fn: () => void) => setTimeout(fn, 0);
               return r;
             },
             put(v: string, k: string) {
+              // (The device's storage full: the write is refused, as the browser does.)
+              if (full) return later(() => ((t.error = new Error("QuotaExceededError")), t.onabort?.()));
               kv.set(k, v);
               later(() => t.oncomplete?.());
             },
@@ -102,5 +105,116 @@ const { DocStore } = await import("../src/doc/store.ts?page=3");
   s.undo();
   const after = { colors: s.doc.colors, distance: (s.doc.features[0] as { distance: number }).distance };
   check("undo during a live edit, then the edit done: undoing it goes back to the undone state, not the step undone", !after.colors?.e1 && after.distance === 20, after);
+}
+{
+  // The device's storage full (a very big project): a save that is refused leaves the project marked not saved. It
+  // was marked saved, and the newest work was lost at the next start without a word.
+  const s = new DocStore();
+  await s.load();
+  full = true;
+  s.add(ext("big", 10));
+  await new Promise((r) => setTimeout(r, 600));
+  const afterAuto = s.saved;
+  await s.flush().catch(() => undefined);
+  const afterFlush = s.saved;
+  full = false;
+  await s.flush();
+  check("storage full: the change stays marked not saved (autosave and save now), saved once it can be written", !afterAuto && !afterFlush && s.saved, { afterAuto, afterFlush, now: s.saved });
+}
+// The autosave is one slot for every project. A second tab (or a page that died just after another project was
+// opened) left project X's work in it while the library said Y was open: at the next start X was opened as Y, and
+// written over Y's library copy.
+const { startPlan } = await import("../src/doc/store.ts?page=3");
+const docText = (name: string, ...fs: Feature[]) => JSON.stringify({ format: "super", version: 2, name, features: fs });
+const kv = () => dbs.get("supergeometry")!;
+const index = (list: { id: string; modified: number }[]) => JSON.stringify(list.map((e) => ({ ...e, name: e.id, size: 1 })));
+{
+  // Two tabs: B opened Y, then A went on with X.
+  kv().clear();
+  kv().set("library-current", "Y");
+  kv().set("project:Y", docText("Y", ext("y", 5)));
+  kv().set("project:X", docText("X", ext("x", 1)));
+  kv().set("library", index([{ id: "Y", modified: 1000 }, { id: "X", modified: 500 }]));
+  const a = new DocStore();
+  await a.load();
+  a.projectId = "X";
+  a.add(ext("x2", 2));
+  await a.flush();
+  // The next start.
+  const s = new DocStore();
+  await s.load();
+  const y = JSON.parse(kv().get("project:Y")!), x = JSON.parse(kv().get("project:X")!);
+  check("an autosave of another project: the open project opens as its own, and the autosave goes to its own project", s.doc.name === "Y" && s.projectId === "Y" && y.name === "Y" && x.features.length === 2, { open: s.doc.name, id: s.projectId, y: y.name, x: x.features.length });
+  // Now its autosave is Y's: the next start opens it from there.
+  s.add(ext("y2", 3));
+  await s.flush();
+  const t = new DocStore();
+  await t.load();
+  check("the open project's own autosave opens, undo steps with it", t.doc.features.length === 2 && t.projectId === "Y" && t.canUndo, { n: t.doc.features.length, id: t.projectId });
+}
+{
+  const saved = docText("X");
+  kv().clear();
+  const s = new DocStore();
+  await s.load();
+  s.projectId = "X";
+  s.doc = JSON.parse(saved);
+  await s.flush();
+  // (The fingerprint as the app writes it with the autosave.)
+  const text = kv().get("autosave")!;
+  const h = JSON.parse(kv().get("autosave-of")!).head as string;
+  const of = (id: string, at: number) => JSON.stringify({ id, head: h, at });
+  const plans = {
+    older: startPlan({ saved: text, of: null, current: "Y", entries: [] }),
+    stale: startPlan({ saved: text, of: JSON.stringify({ id: "X", head: "0:0", at: 5 }), current: "Y", entries: [{ id: "Y", modified: 1 }] }),
+    own: startPlan({ saved: text, of: of("Y", 5), current: "Y", entries: [] }),
+    other: startPlan({ saved: text, of: of("X", 5), current: "Y", entries: [{ id: "Y", modified: 1 }, { id: "X", modified: 4 }] }),
+    keptAfter: startPlan({ saved: text, of: of("X", 5), current: "Y", entries: [{ id: "X", modified: 6 }] }),
+    noCurrent: startPlan({ saved: text, of: of("X", 5), current: null, entries: [] }),
+    none: startPlan({ saved: null, of: null, current: "Y", entries: [{ id: "Y", modified: 1 }] }),
+  };
+  const want = {
+    older: { from: "autosave", id: "Y", keep: null },
+    stale: { from: "autosave", id: "Y", keep: null },
+    own: { from: "autosave", id: "Y", keep: null },
+    other: { from: "library", id: "Y", keep: "X" },
+    keptAfter: { from: "none", id: "Y", keep: null },
+    noCurrent: { from: "autosave", id: "X", keep: null },
+    none: { from: "library", id: "Y", keep: null },
+  };
+  check("what opens at the start, for each autosave: an older app's, the open project's, another project's (newer or not than its copy)", JSON.stringify(plans) === JSON.stringify(want), plans);
+}
+// An autosave that cannot be read (a newer app's, or damaged) opened as an empty project with no word, and that empty
+// project was then saved over the library copy and over the autosave.
+{
+  kv().clear();
+  const newer = JSON.stringify({ format: "super", version: 3, name: "X", features: [] });
+  const older = docText("X", ext("x", 1));
+  kv().set("autosave", newer);
+  kv().set("library-current", "X");
+  kv().set("project:X", older);
+  kv().set("library", index([{ id: "X", modified: 1 }]));
+  const s = new DocStore();
+  await s.load();
+  s.add(ext("e", 1));
+  await s.flush();
+  const list = JSON.parse(kv().get("library")!) as { id: string }[];
+  const aside = list.find((e) => e.id !== "X");
+  check("a newer app's autosave: said so, kept as it was in the library, the older copy untouched, a new project under its own id", s.unreadable?.newer === true && s.projectId !== "X" && kv().get("project:X") === older && !!aside && kv().get(`project:${aside.id}`) === newer && s.projectId !== aside.id, { unreadable: s.unreadable, id: s.projectId, list });
+}
+{
+  // Damaged, and its library copy the same: nothing more to keep; the copy is left as it was.
+  kv().clear();
+  const damaged = docText("X", ext("x", 1)).slice(0, 40);
+  kv().set("autosave", damaged);
+  kv().set("library-current", "X");
+  kv().set("project:X", damaged);
+  kv().set("library", index([{ id: "X", modified: 1 }]));
+  const s = new DocStore();
+  await s.load();
+  s.add(ext("e", 1));
+  await s.flush();
+  const list = JSON.parse(kv().get("library")!) as { id: string }[];
+  check("a damaged project: said so (not as a newer app's), its library copy left as it was, not kept twice", s.unreadable?.newer === false && s.projectId !== "X" && kv().get("project:X") === damaged && list.length === 1, { unreadable: s.unreadable, list });
 }
 done();
