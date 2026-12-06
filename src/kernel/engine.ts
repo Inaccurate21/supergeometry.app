@@ -2000,6 +2000,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
     case "chamfer": {
       // (None left - every edge taken off it: it did nothing, and nothing said so.)
       if (!f.edges?.length) throw new Error(`Tap the edges to ${f.type === "fillet" ? "round" : "chamfer"}`);
+      // (A size of 0 - typed, or a variable set to 0 - gave a round or bevel of 1 mm; one below 0 did nothing, and
+      // nothing was said either way.)
+      if (!(f.radius > 0)) throw new Error(`The ${f.type === "fillet" ? (f.chord ? "width" : "radius") : "distance"} must be more than 0`);
       const byBody = new Map<string, EdgeRef[]>();
       for (const e of f.edges) byBody.set(e.body, [...(byBody.get(e.body) ?? []), e]);
       for (const [bodyId, refs] of byBody) {
