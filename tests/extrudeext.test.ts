@@ -96,6 +96,12 @@ async function faceRef(fs: Feature[], bodyId: string, pick: (c: Vec3, n: Vec3) =
   // Its body named and nothing in both: refused, the body stays (it was taken away without a word).
   const away = sketch("a", XY(), [circle("ac", 100, 100, 5)]);
   const none = await after([...block("B", 20, 20, 10), away, extrude("E", away, 10, "intersect", { target: "B" })], "B");
+  // Added to a body it doesn't touch: a piece standing apart, and said (it was without a word).
+  const apart = await after([...block("B", 20, 20, 10), away, extrude("E", away, 10, "join", { target: "B" })], "B");
+  check("an add that doesn't touch the body says so", !apart.err && (apart.r.notes ?? []).some((n) => /doesn't touch the body/.test(n.message)), apart.r.notes);
+  const onTop = sketch("o", XY(10), [circle("oc", 10, 10, 3)]);
+  const joined = await after([...block("B", 20, 20, 10), onTop, extrude("E", onTop, 5, "join", { target: "B" })], "B");
+  check("one standing on it says nothing", !joined.err && !(joined.r.notes ?? []).length, joined.r.notes);
   check("intersect with nothing in both is refused", /overlaps no body/.test(none.err ?? "") && near(volume(none.body), 4000, 1e-6), { err: none.err, v: volume(none.body) });
 }
 

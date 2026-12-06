@@ -6072,6 +6072,7 @@ function axisOf(a: AxisRef, ctx: Ctx): { origin: Vec3; dir: Vec3 } {
 /** A join that only touches along an edge. */
 const TURNS_OVERLAP = "Its turns run into each other: the Travel per turn is less than the shape is tall along the axis - make the Travel longer or the shape smaller.";
 const SUBTRACT_MISSED = "Nothing was cut: the bodies subtracted only touch this one, or are apart from it - move them so they overlap it.";
+const APART_JOIN = "This doesn't touch the body, so it was added as a piece standing apart from it - start it on or inside the body to join them.";
 const PINCHED = "This only touches the body along an edge, so the two hang together by nothing - let them overlap a little (start it inside the body).";
 /** A cut whose side just touches the body's side: the body is left joined along a line, by nothing. */
 const PINCHED_CUT = "This cut only just reaches the body's side: the body is left joined along a line there, held by nothing - make the cut go past that side, or stop short of it.";
@@ -6151,6 +6152,8 @@ function combine(id: string, mode: string, target: string | undefined, solid: Sh
   // Joined, but only touching along an edge (a back stood on the base's
   // edge): one body by name, two pieces held by nothing. Said, not refused.
   if (m === "join" && pinchedEdges(result) > pinchedEdges(t) + pinchedEdges(solid)) editNotes.push(PINCHED);
+  // Joined, but apart from the body (drawn beside its face, not on it): one body by name, a piece standing on its own.
+  else if (m === "join" && subShapes(result, "SOLID").length > subShapes(t, "SOLID").length) editNotes.push(APART_JOIN);
   if (m === "cut" && !isEmpty(result) && pinchedEdges(result) > pinchedEdges(t)) editNotes.push(PINCHED_CUT);
   // (Measured to a thousandth first: further apart than that, something was cut - and the exact measure isn't asked for.)
   if (m === "cut" && !isEmpty(result) && Math.abs(quickVolume(result) - quickVolume(t)) <= Math.abs(quickVolume(t)) * 0.01 && Math.abs(volumeOf(result) - volumeOf(t)) <= Math.abs(volumeOf(t)) * 1e-9) editNotes.push(MISSED_CUT);
