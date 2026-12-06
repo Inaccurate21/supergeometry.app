@@ -127,4 +127,31 @@ const same = (a: number[][], b: number[][], tol = 0.01) => a.every((p, i) => p.e
   const ends = exact[0].kind === "spline" ? exact[0].points : [];
   check("...from end to end", ends.length > 2 && Math.hypot(ends[0][0] - 10, ends[0][1]) < 1e-9 && Math.hypot(ends[ends.length - 1][0], ends[ends.length - 1][1] - 10) < 1e-9, ends);
 }
+{
+  // The drawing's units ($INSUNITS in the header): a drawing in inches came in with its numbers as mm, 25.4 times
+  // too small. Blocks placed with INSERT are not read: they were left out with no word.
+  const header = (u: number | null) => (u === null ? [] : ["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1015", "9", "$INSUNITS", "70", String(u), "0", "ENDSEC"]);
+  const drawing = (u: number | null, ...ents: (string | number)[][]) => [...header(u), file(...ents)].join("\n");
+  const shapes = [
+    ["0", "LINE", "8", "0", "10", 0, "20", 0, "11", 2, "21", 0],
+    ["0", "CIRCLE", "8", "0", "10", 1, "20", 1, "40", 0.5],
+    ["0", "ARC", "8", "0", "10", 0, "20", 0, "40", 1, "50", 0, "51", 90],
+    ["0", "ELLIPSE", "8", "0", "10", 0, "20", 0, "11", 2, "21", 0, "40", 0.5],
+    ["0", "LWPOLYLINE", "8", "0", "90", 2, "70", 0, "10", 0, "20", 0, "10", 1, "20", 1],
+  ];
+  const plain = box(parseDXF(drawing(null, ...shapes)));
+  const sizes = Object.fromEntries([1, 2, 4, 5, 6, 0, 3, 13].map((u) => [u, box(parseDXF(drawing(u, ...shapes)))]));
+  const times = (k: number) => plain.map((p) => p.map((x) => x * k));
+  const want: Record<number, number> = { 1: 25.4, 2: 304.8, 4: 1, 5: 10, 6: 1000, 0: 1, 3: 1, 13: 1 };
+  const off = Object.entries(want).filter(([u, k]) => !same(sizes[+u], times(k), 1e-6 * k)).map(([u]) => u);
+  check("a drawing's units: inches, feet, cm and m come in as mm; mm, none and others as their numbers", off.length === 0, { off, plain, sizes });
+  const r = parseDXF(drawing(1, ["0", "CIRCLE", "8", "0", "10", 0, "20", 0, "40", 1]))[0];
+  check("...a circle of 1 inch is 25.4 mm", r.kind === "circle" && Math.abs(r.radius - 25.4) < 1e-9, r);
+  const notes = { blocks: 0, units: null as string | null };
+  const es = parseDXF(drawing(1, shapes[0], ["0", "INSERT", "8", "0", "2", "BOLT", "10", 5, "20", 5], ["0", "INSERT", "8", "0", "2", "NUT", "10", 9, "20", 5]), notes);
+  check("blocks placed in a drawing are counted, to say they were left out", es.length === 1 && notes.blocks === 2 && notes.units === "inches", notes);
+  const none = { blocks: 0, units: null as string | null };
+  parseDXF(drawing(4, ...shapes), none);
+  check("...none: nothing to say", none.blocks === 0 && none.units === null, none);
+}
 done();

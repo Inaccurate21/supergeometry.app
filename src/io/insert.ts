@@ -116,11 +116,14 @@ export async function insertFile(app: AppContext): Promise<void> {
       return;
     }
     if (ext === "dxf") {
-      const entities = parseDXF(await file.text());
-      if (!entities.length) throw new Error("No lines, arcs, circles, polylines or splines found");
+      const notes: DXFNotes = { blocks: 0, units: null };
+      const entities = parseDXF(await file.text(), notes);
+      // (Blocks are not read: said, with what to do, instead of curves missing with no word.)
+      const left = notes.blocks ? `${notes.blocks} block${notes.blocks > 1 ? "s" : ""} in this file ${notes.blocks > 1 ? "were" : "was"} left out (explode them in the program that made the file)` : "";
+      if (!entities.length) throw new Error(left || "No lines, arcs, circles, polylines or splines found");
       const sk: SketchFeature = { ...app.store.newIdentity("sketch", file.name.replace(/\.dxf$/i, "")), type: "sketch", plane: GROUND, entities };
       app.store.add(sk);
-      app.ui.toast(`Inserted ${entities.length} curves as a sketch on the ground plane`);
+      app.ui.toast(`Inserted ${entities.length} curves as a sketch on the ground plane${notes.units ? ` (drawn in ${notes.units}, sized in mm)` : ""}${left ? `. ${left}` : ""}`);
       return;
     }
     if (ext === "svg") {
@@ -440,13 +443,29 @@ export async function renameVariables(app: AppContext): Promise<void> {
 
 // -------------------------------------------------------------------- DXF
 
+/**
+ * The drawing units a DXF file gives in its header ($INSUNITS), in mm: 1 inches, 2 feet, 4 mm, 5 cm, 6 m. Any other
+ * value, or none, is read as the drawing's numbers are (mm, as before).
+ */
+const DXF_UNITS: Record<number, { mm: number; name: string }> = { 1: { mm: 25.4, name: "inches" }, 2: { mm: 304.8, name: "feet" }, 4: { mm: 1, name: "mm" }, 5: { mm: 10, name: "cm" }, 6: { mm: 1000, name: "m" } };
+
+/** What reading a DXF file left to say: the blocks placed in it that were not read, and the units it was drawn in. */
+export interface DXFNotes {
+  blocks: number;
+  units: string | null;
+}
+
 /** Minimal ASCII DXF reader: LINE, CIRCLE, ARC, LWPOLYLINE, POLYLINE, SPLINE, ELLIPSE. */
-export function parseDXF(text: string): SketchEntity[] {
+export function parseDXF(text: string, notes?: DXFNotes): SketchEntity[] {
   const lines = text.split(/\r?\n/);
   const pairs: [number, string][] = [];
   for (let i = 0; i + 1 < lines.length; i += 2) pairs.push([parseInt(lines[i].trim(), 10), lines[i + 1].trim()]);
+  // A drawing in inches came in with its numbers as mm: 25.4 times too small.
+  const unitsAt = pairs.findIndex((p) => p[0] === 9 && p[1] === "$INSUNITS");
+  const units = unitsAt >= 0 && pairs[unitsAt + 1]?.[0] === 70 ? DXF_UNITS[Number(pairs[unitsAt + 1][1])] : undefined;
   const start = pairs.findIndex((p, i) => p[0] === 2 && p[1] === "ENTITIES" && pairs[i - 1]?.[1] === "SECTION");
   if (start < 0) return [];
+  let blocks = 0;
   const out: SketchEntity[] = [];
   let i = start + 1;
   const num = (codes: [number, string][], c: number, d = 0) => Number(codes.find((x) => x[0] === c)?.[1] ?? d);
@@ -459,6 +478,8 @@ export function parseDXF(text: string): SketchEntity[] {
     const codes: [number, string][] = [];
     i++;
     while (i < pairs.length && pairs[i][0] !== 0) codes.push(pairs[i++]);
+    // A block placed in the drawing: its curves are not read (they are in the file's BLOCKS), only counted, to say so.
+    if (type === "INSERT") blocks++;
     // Circles, arcs and polylines are written in their own plane: seen from below (extrusion 0, 0, -1 - what
     // AutoCAD writes for one mirrored), their x runs the other way.
     const from = out.length;
@@ -545,6 +566,8 @@ export function parseDXF(text: string): SketchEntity[] {
     // (On the layer export puts construction curves on: construction again.)
     if (codes.some((c) => c[0] === 8 && c[1].toUpperCase() === "CONSTRUCTION")) for (let k = from; k < out.length; k++) out[k] = { ...out[k], construction: true };
   }
+  if (notes) Object.assign(notes, { blocks, units: units && units.mm !== 1 ? units.name : null });
+  if (units && units.mm !== 1) for (let k = 0; k < out.length; k++) out[k] = scaled(out[k], units.mm);
   // Only curves that make sense: real numbers, some size (a damaged file
   // mustn't put NaN or a dot into the sketch).
   const kept = out.filter(usableCurve);
@@ -553,6 +576,17 @@ export function parseDXF(text: string): SketchEntity[] {
   // back), construction they stay.
   if (kept.every((e) => e.construction)) for (const e of kept) delete e.construction;
   return kept;
+}
+
+/** A curve read from a DXF file, its sizes times k (the file's units to mm). */
+function scaled(e: SketchEntity, k: number): SketchEntity {
+  const p = (q: [number, number]): [number, number] => [q[0] * k, q[1] * k];
+  if (e.kind === "line") return { ...e, a: p(e.a), b: p(e.b) };
+  if (e.kind === "arc") return { ...e, a: p(e.a), m: p(e.m), b: p(e.b) };
+  if (e.kind === "circle") return { ...e, center: p(e.center), radius: e.radius * k };
+  if (e.kind === "ellipse") return { ...e, center: p(e.center), rx: e.rx * k, ry: e.ry * k };
+  if (e.kind === "polyline" || e.kind === "spline") return { ...e, points: e.points.map(p) };
+  return e;
 }
 
 /**
