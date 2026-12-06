@@ -77,6 +77,13 @@ export const UPDATES: Update[] = [
       "A revolve whose axis line was deleted says it is using the old axis.",
       "A lip or groove wider than a thin wall gets a note saying where.",
       "A pattern whose count works out to 1 says there are no copies.",
+      "A sweep or loft that never finishes stops after two minutes and says what to try, instead of running on.",
+      "A thin wall swept round a flat path is no longer told that it folds over itself at the corners.",
+      "An outside lip on a part that stands on a wider plate works again. It was refused as a stepped rim.",
+      "A project that could not be saved to the list on a full device is no longer shown as saved there.",
+      "A loft from a face with several holes, or from a ring to a plain shape, builds again from the outlines. Two rings still make a tube.",
+      "A typed inch fraction after a function or with a minus under the line reads right: sqrt(4)*3/8in is three quarters of an inch.",
+      "Work left by another tab is not lost when the device is full at the next start: its project is the one that opens.",
     ],
   },
   {
