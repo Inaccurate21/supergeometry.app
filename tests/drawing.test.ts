@@ -290,6 +290,10 @@ check("a diameter says Ø16, a radius R8", dimSVG({ id: "d2", view: "top", kind:
   const tx = t.find((e) => e.type === "TEXT");
   check("DXF: text kept, turned, centred, Ø and ± as their codes", !!tx && tx["1"] === "%%c16 %%p0,1" && tx["50"] === "90" && tx["72"] === "1" && tx["20"] === "70", JSON.stringify(tx));
   check("DXF: an arrowhead is a solid, a dashed line on HIDDEN", t.some((e) => e.type === "SOLID") && t.some((e) => e.type === "LINE" && e["8"] === "HIDDEN"));
+  // A section's cut line has short thick arms at its ends, drawn from where the pen is (small l): they stay there.
+  const arms = ents(sheetToDXF(`<svg viewBox="0 0 100 100"><path d="M10 20l6 0M50 20l-6 0m0 10h-4v5" stroke="#000" stroke-width="0.5" fill="none"/></svg>`));
+  const ends = arms.map((e) => [e["10"], e["20"], e["11"], e["21"]].join());
+  check("DXF: lines drawn from where the pen is stay there (a cut line's arms)", ends.join(" ") === "10,80,16,80 50,80,44,80 44,70,40,70 40,70,40,65", ends.join(" "));
   const whole = ents(sheetToDXF(svg));
   // DXF_OUT=file: the sheet's DXF written there (to open it in a DXF reader).
   if (process.env.DXF_OUT) (await import("node:fs")).writeFileSync(process.env.DXF_OUT, sheetToDXF(svg));

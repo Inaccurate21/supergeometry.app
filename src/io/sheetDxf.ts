@@ -172,6 +172,10 @@ export function sheetToDXF(svg: string): string {
     while (i < toks.length) {
       if (/[A-Za-z]/.test(toks[i])) cmd = toks[i++];
       const C = cmd.toUpperCase();
+      // A small letter: from where the pen is (the arms at the ends of a section's cut line). Taken as a place on
+      // the sheet, they ran off to its corner.
+      const rel = cmd !== C;
+      const at = (x: number, y: number): P => (rel ? [cur[0] + x, cur[1] + y] : [x, y]);
       if (C === "Z") {
         if (stroked && s.hatch === undefined) line(cur, start, s, layer);
         cur = start;
@@ -180,22 +184,22 @@ export function sheetToDXF(svg: string): string {
       }
       if (C === "M") {
         close();
-        cur = start = [num(), num()];
+        cur = start = at(num(), num());
         loop = [cur];
         cmd = cmd === "m" ? "l" : "L";
         continue;
       }
       let next: P;
-      if (C === "L") next = [num(), num()];
-      else if (C === "H") next = [num(), cur[1]];
-      else if (C === "V") next = [cur[0], num()];
+      if (C === "L") next = at(num(), num());
+      else if (C === "H") next = [num() + (rel ? cur[0] : 0), cur[1]];
+      else if (C === "V") next = [cur[0], num() + (rel ? cur[1] : 0)];
       else if (C === "A") {
         const rx = num();
         num();
         num();
         const large = num();
         const sweepF = num();
-        next = [num(), num()];
+        next = at(num(), num());
         // The circle through cur and next (SVG's endpoint form, rx = ry).
         const dx = (cur[0] - next[0]) / 2;
         const dy = (cur[1] - next[1]) / 2;
