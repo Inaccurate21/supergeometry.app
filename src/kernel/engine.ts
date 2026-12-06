@@ -1696,6 +1696,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
     case "revolve": {
       if (Math.abs(f.angle) < 1e-6) throw new Error("Angle is zero");
       const axis = resolveAxis(f.axis, ctx);
+      // A shape across the axis turns into itself (the kernel only said it
+      // "could not compute this"). With a Travel too: the body came out with
+      // the part across the axis taken off its volume, and nothing said.
+      for (const { face } of sourceFaces(f.source, ctx)) if (crossesAxis(face, axis.origin, norm(axis.dir))) throw new Error("The shape crosses the axis - it has to stay on one side of it (touching it is fine)");
       if (f.travel && Math.abs(f.travel) > 1e-9) {
         // Moving along the axis while turning: a helical sweep (threads, springs).
         const parts = withHoles(f.source, ctx, (w) => helicalSweep(w, axis.origin, norm(axis.dir), f.angle, f.travel!));
@@ -1728,9 +1732,6 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         }
         return revolution(face, axis.origin, axis.dir, f.angle) as Shape3D;
       };
-      // A shape across the axis turns into itself (the kernel only said it
-      // "could not compute this").
-      for (const { face } of sourceFaces(f.source, ctx)) if (crossesAxis(face, axis.origin, norm(axis.dir))) throw new Error("The shape crosses the axis - it has to stay on one side of it (touching it is fine)");
       const turn = () => sourceFaces(f.source, ctx).map(({ face }) => turnFace(face));
       let parts: Shape3D[];
       try {
