@@ -13,6 +13,7 @@ import type { Feature } from "../src/doc/types";
 // A fake IndexedDB the page before a reload and the page after share.
 (globalThis as any).window ??= globalThis;
 const dbs = new Map<string, Map<string, string>>();
+let full = false;
 const later = (fn: () => void) => setTimeout(fn, 0);
 (globalThis as any).indexedDB = {
   open(name: string) {
@@ -31,6 +32,8 @@ const later = (fn: () => void) => setTimeout(fn, 0);
               return r;
             },
             put(v: string, k: string) {
+              // (The device's storage full: the write is refused, as the browser does.)
+              if (full) return later(() => ((t.error = new Error("QuotaExceededError")), t.onabort?.()));
               kv.set(k, v);
               later(() => t.oncomplete?.());
             },
@@ -102,5 +105,20 @@ const { DocStore } = await import("../src/doc/store.ts?page=3");
   s.undo();
   const after = { colors: s.doc.colors, distance: (s.doc.features[0] as { distance: number }).distance };
   check("undo during a live edit, then the edit done: undoing it goes back to the undone state, not the step undone", !after.colors?.e1 && after.distance === 20, after);
+}
+{
+  // The device's storage full (a very big project): a save that is refused leaves the project marked not saved. It
+  // was marked saved, and the newest work was lost at the next start without a word.
+  const s = new DocStore();
+  await s.load();
+  full = true;
+  s.add(ext("big", 10));
+  await new Promise((r) => setTimeout(r, 600));
+  const afterAuto = s.saved;
+  await s.flush().catch(() => undefined);
+  const afterFlush = s.saved;
+  full = false;
+  await s.flush();
+  check("storage full: the change stays marked not saved (autosave and save now), saved once it can be written", !afterAuto && !afterFlush && s.saved, { afterAuto, afterFlush, now: s.saved });
 }
 done();

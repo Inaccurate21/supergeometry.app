@@ -162,7 +162,7 @@ export class DocStore {
   }
 
   private historyTimer = 0;
-  private saveHistory(docText: string): Promise<void> {
+  private saveHistory(docText: string): Promise<boolean> {
     clearTimeout(this.historyTimer);
     // The newest steps first, up to a few MB (200 snapshots of a big model would be hundreds).
     const keep = (stack: string[]) => {
@@ -372,8 +372,7 @@ export class DocStore {
     clearTimeout(this.saveTimer);
     const v = this.edits;
     const text = JSON.stringify(this.doc);
-    await idbSet("autosave", text);
-    this.wrote(v);
+    if (await idbSet("autosave", text)) this.wrote(v);
     this.onSaved?.(text);
     await this.saveHistory(text);
   }
@@ -406,7 +405,7 @@ export class DocStore {
       // (A write that failed is tried again: left, the name's mark said "Saving…" from then on.)
       const write = (tries: number): void =>
         void idbSet("autosave", text).then(
-          () => this.wrote(v),
+          (ok) => (ok ? this.wrote(v) : tries > 0 && v === this.edits && window.setTimeout(() => write(tries - 1), 2000)),
           () => tries > 0 && v === this.edits && window.setTimeout(() => write(tries - 1), 2000),
         );
       write(3);
@@ -561,13 +560,20 @@ export async function idbGet(key: string, dbName = DB_NAME): Promise<string | nu
   });
 }
 
-export async function idbSet(key: string, value: string): Promise<void> {
+/** False: not written (the device's storage full, most often - the browser refuses the write). */
+export async function idbSet(key: string, value: string): Promise<boolean> {
   const d = await db();
-  if (!d) return;
-  await new Promise<void>((resolve) => {
-    const t = d.transaction("kv", "readwrite");
-    t.objectStore("kv").put(value, key);
-    t.oncomplete = t.onerror = t.onabort = () => resolve();
+  if (!d) return true;
+  return new Promise<boolean>((resolve) => {
+    try {
+      const t = d.transaction("kv", "readwrite");
+      t.objectStore("kv").put(value, key);
+      // (A refused write was taken as done: the project was marked saved, and its newest work lost at the next start.)
+      t.oncomplete = () => resolve(true);
+      t.onerror = t.onabort = () => resolve(false);
+    } catch {
+      resolve(false);
+    }
   });
 }
 
