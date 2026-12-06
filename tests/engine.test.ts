@@ -230,6 +230,20 @@ for (const [name, features, describe] of tests) {
   console.log(ok ? "ok  " : "FAIL", "revolve: spline leaving the axis", r.errors.map((e) => e.message).join());
 }
 
+// A revolve whose axis line was deleted from its sketch turns round the axis as last saved: said in a note (it was
+// quiet about it).
+{
+  const box = { id: "b", kind: "polyline", points: [[0, 10], [20, 10], [20, 30], [0, 30]], closed: true };
+  const ax = { id: "ax", kind: "line", a: [-10, 0], b: [40, 0] };
+  const rev = (es: unknown[]) => [sketch("rv", XY, es), { id: "rev", name: "Revolve", type: "revolve", source: { kind: "profile", sketch: "rv", regions: regions([box]) }, axis: { origin: [-10, 0, 0], dir: [1, 0, 0], ref: { kind: "sketchLine", sketch: "rv", entity: "ax" } }, angle: 360, mode: "new" } as Feature];
+  const has = await regenerate(rev([box, ax]));
+  const gone = await regenerate(rev([box]));
+  const said = (r: typeof gone) => (r.notes ?? []).map((n) => n.message).join(" ");
+  const ok = !has.errors.length && !/axis is gone|line used as its axis/.test(said(has)) && !gone.errors.length && gone.bodies.length === 1 && /sketch line used as its axis is gone/.test(said(gone));
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", "revolve: its axis line deleted, a note says so", said(gone), gone.errors.map((e) => e.message).join());
+}
+
 // Extruding a ring drawn from a body's own edge (a hair off its surface) still cuts through it.
 {
   const ringBody = [{ id: "r1", kind: "rect", center: [60, 65], w: 60, h: 50, rotation: 0 }];

@@ -6130,6 +6130,8 @@ function axisOf(a: AxisRef, ctx: Ctx): { origin: Vec3; dir: Vec3 } {
       const p = toWorld(s.plane, e.a);
       return { origin: p, dir: norm(sub(toWorld(s.plane, e.b), p)) };
     }
+    // (The line deleted: the axis as it was last saved, quietly. Said now.)
+    editNotes.push("The sketch line used as its axis is gone, so the axis where that line last was is used - pick an axis again to change it.");
   }
   if (a.ref?.kind === "axis") {
     const ax = ctx.axes.get(a.ref.feature);
