@@ -762,7 +762,7 @@ function aroundBlends(body: Shape3D, F: Face, blends: Blend[], to: PlaneDef): Sh
       editNotes.push(`The ${fmtR(bl.r)} fillet next to this face doesn't fit any more, so that edge is sharp now.`);
     }
   }
-  return sanity(body, b);
+  return sanity(body, b, Math.abs(dot(sub(to.origin, fp.origin), moved.normal)));
 }
 
 /** Things an edit had to give up on without failing (shown as a note on the step in History). */
@@ -808,7 +808,15 @@ function replacePlaneDirect(body: Shape3D, F: Face, to: PlaneDef): Shape3D {
   // Left out, the face moved down past the floor left a post standing where the hole was.)
   const shrink = (F.clone().innerWires().length ? faceColumn(body, F, L, true) : E).intersect(behind(old)).intersect(front(neu));
   if (!isEmpty(shrink)) out = out.cut(shrink);
-  return sanity(body, out);
+  // Pulled straight out past where its sides meet (a drafted block's top, a tapered post's end): the face is gone, the
+  // body stops in a ridge or a point short of where it was asked to go. It was kept that way without a word.
+  if (gap < 0 && Math.abs(dot(nn, old.normal)) > 1 - 1e-9 && !isEmpty(grow)) {
+    const tol = sizeOf(body) * 1e-6;
+    const there = out.faces.some((g) => g.geomType === "PLANE" && Math.abs(dot(planeOf(g).normal, nn)) > 1 - 1e-9 && Math.abs(dot(sub(planeOf(g).origin, origin), nn)) < tol && measureArea(g) > measureArea(F) * 1e-6);
+    if (!there) throw new Error(SIDES_MEET);
+  }
+  // (A face moved far - a short pin made several times longer - makes the body that much bigger.)
+  return sanity(body, out, Math.abs(gap));
 }
 
 /**
@@ -1936,9 +1944,9 @@ function isEmpty(s: Shape3D): boolean {
   }
 }
 
-/** Reject results that exploded (an unbounded region leaked out). */
-function sanity(before: Shape3D, after: Shape3D): Shape3D {
+/** Reject results that exploded (an unbounded region leaked out). `reach`: how far the change was asked to move a face. */
+function sanity(before: Shape3D, after: Shape3D, reach = 0): Shape3D {
   if (isEmpty(after)) throw new Error("The result would be empty");
-  if (sizeOf(after) > sizeOf(before) * 3 + 1) throw new Error("This change can't be made cleanly here (the neighbouring faces don't enclose it)");
+  if (sizeOf(after) > (sizeOf(before) + reach) * 3 + 1) throw new Error("This change can't be made cleanly here (the neighbouring faces don't enclose it)");
   return unify(after);
 }
