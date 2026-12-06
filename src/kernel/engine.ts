@@ -1127,7 +1127,11 @@ export function debugBodies(): Map<string, Shape3D> {
   return lastBodies;
 }
 
+/** The steps being built (what a step's message may look back on). */
+let runFeatures: Feature[] = [];
+
 async function run(features: Feature[], saved = false) {
+  runFeatures = features;
   stepsNow = new Set(features.map((f) => f.id));
   // The threads of this build only: filled in step by step, below.
   threadsCut.clear();
@@ -1299,6 +1303,7 @@ async function run(features: Feature[], saved = false) {
                 if ((f.type === "fillet" || f.type === "chamfer") && !isFault(err) && /tear the body open/.test(errorText(err))) throw new Error(f.type === "fillet" ? EDGES_CLASH.replace("@", "rounds") : EDGES_CLASH.replace("@", "chamfers"));
                 // A shell that came out torn or broken: its walls ran into each other ("would tear the body open" said nothing of walls).
                 if (f.type !== "shell" || isFault(err)) throw err;
+                if (before && stretchedUnevenly(f.id, id, before)) throw new Error(STRETCHED_SHELL);
                 throw new Error(/break the body into pieces/.test(errorText(err)) ? SHELL_LOOSE : WALLS_CLASH);
               }
               // Cut away to dust: the body is gone.
@@ -2662,6 +2667,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       }
       // (A pocket or a blind hole cut into the face being opened hangs from that face alone.)
       const loose = faces.some((g) => g.clone().innerWires().length > 0);
+      // (A curved body stretched more one way than another: its curved faces are fitted surfaces the kernel cannot
+      // move in by a wall, and the walls said not to fit, which was not it.)
+      if (!out && stretchedUnevenly(f.id, f.body, body)) throw new Error(STRETCHED_SHELL);
       if (!out) throw new Error(!rough ? "Shell didn't work on this shape (try a smaller thickness)" : loose ? `${WALLS_CLASH} - or what is cut into the opened face would be left standing loose (open another face)` : WALLS_CLASH);
       bodies.set(f.body, out);
       return;
@@ -4771,6 +4779,18 @@ function threadCut(
   }
   return null;
 }
+
+/**
+ * Was this curved body stretched by a Scale with different X, Y, Z before step `stepId` (its curved faces fitted
+ * again)? What Shell can't do with it.
+ */
+function stretchedUnevenly(stepId: string, id: string, body: Shape3D): boolean {
+  const at = runFeatures.findIndex((g) => g.id === stepId);
+  const stretched = runFeatures.slice(0, Math.max(0, at)).some((g) => g.type === "transform" && !switchedOff.has(g.id) && !g.copy && g.op.kind === "scaleXYZ" && g.bodies.includes(id) && new Set(g.op.factors).size > 1);
+  return stretched && body.faces.some((g) => g.geomType !== "PLANE");
+}
+const STRETCHED_SHELL =
+  "This body was stretched unevenly by a Scale (different X, Y, Z), and its curved faces can't be shelled now: shell it before the Scale (move Shell above it in History)";
 
 /** A shell in pieces: what was cut into the opened face hung from that face alone. */
 const SHELL_LOOSE = "Opening this face would leave what is cut into it (a pocket, a blind hole) standing loose from the rest - open another face";
