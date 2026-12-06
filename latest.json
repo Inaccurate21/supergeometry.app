@@ -1,0 +1,25 @@
+{
+ "version": "0.10.12.0",
+ "date": "2026-12-06",
+ "notes": {
+  "pl": [
+   "Karty: kilka projektów otwartych naraz, jak w przeglądarce. Otwarty projekt, nowy albo otwarty plik (STEP, STL, DXF…) otwiera się we własnej karcie; karty są obok nazwy projektu, × zamyka kartę (projekt zostaje w Plik → Otwórz), + tworzy nową. Na telefonie są pod przyciskiem z ich liczbą, obok nazwy.",
+   "Jedna aplikacja, nigdy dwie: projekt lub model otwarty aplikacją z systemu (zainstalowaną aplikacją albo aplikacją na Androida z Plików, pobranych lub e-maila) albo upuszczony na jej okno otwiera się w karcie działającej aplikacji. Drugie okno aplikacji przekazuje swój plik pierwszemu i ustępuje (Użyj tutaj przenosi aplikację do niego).",
+   "Kopiowanie i wklejanie między kartami: wybierz bryły lub szkic, Ctrl+C (albo Plik → Kopiuj, albo Kopiuj w menu bryły lub szkicu), przejdź do innej karty i Ctrl+V (albo Plik → Wklej). Bryła przychodzi jako swój kształt z nazwą, kolorem i materiałem; szkic z krzywymi tam, gdzie leżą.",
+   "Komponenty: wybrane bryły i szkice połączone w jeden (Utwórz komponent w menu bryły albo Komponent obok Nowy folder w Przeglądarce). Jest w Przeglądarce z własnym znakiem, a jego przycisk kopiowania kopiuje go w całości – wklejony w dowolnej karcie znów jest komponentem.",
+   "Zmiany z oryginalnej aplikacji (do 6 grudnia, wersja 0.7.11): Pomiar podaje dokładną objętość i rozmiar bryły; bezpieczniejszy zapis projektów (dwie karty przeglądarki, pełna pamięć, projekt, którego nie da się otworzyć, jest zachowany); STL i STEP pomijają ukryte bryły, a STEP zachowuje nazwy brył; DXF w calach, stopach, cm lub m w prawdziwym rozmiarze, splajny DXF, klony SVG; Pochylenie z Przez wszystko, przejście między pierścieniami jest rurą, Rozmiar końca w Przeciągnięciu; rozmiary w calach wpisane jako 2*3/8in; wiele zaokrągleń na wszystkich krawędziach w całości; prześwit wokół gwintu po Cofnij; jasne komunikaty tam, gdzie kroku nie da się wykonać, zamiast złego wyniku.",
+   "Aktualizacje tylko z GitHuba tej aplikacji: Więcej → Aktualizuj proponuje najnowszą wersję stamtąd (jej paczkę, w przeglądarce i w aplikacji Android) i jej aplikację Android, każdą sprawdzoną względem tej, którą masz – także przy starcie (Więcej podświetlone, NOWE przy Aktualizuj). Nowsza wersja ze strony nie jest już wczytywana w jej miejsce."
+  ],
+  "en": [
+   "Tabs: several projects open at once, as in a browser. A project opened, a new one, or a file opened (STEP, STL, DXF…) opens in a tab of its own; the tabs are beside the project's name, × closes one (the project stays in File → Open), + makes a new one. On a phone they are under the button with their count, beside the name.",
+   "One app, never two: a project or a model opened with the app from the system (the installed app, or the Android app from Files, a download or an e-mail), or dropped on its window, opens in a tab of the app that is running. A second window of the app hands its file to the first and steps aside (Use here brings the app to it).",
+   "Copy and paste between tabs: pick bodies or a sketch, Ctrl+C (or File → Copy, or Copy in a body's or a sketch's menu), go to another tab and Ctrl+V (or File → Paste). A body comes as its shape with its name, colour and material; a sketch with its curves where they lie.",
+   "Components: picked bodies and sketches made one (Create Component in a body's menu, or Component beside New folder in the Browser). It is in the Browser with its own mark, and its copy button copies it whole - pasted into any tab it is a component again.",
+   "Changes from the original app (to 6 December, version 0.7.11): Measure gives a body's exact volume and size; projects safer to save (two tabs of the browser, full storage, one that can't be opened is kept); STL and STEP leave hidden bodies out and STEP keeps body names; DXF in inches, feet, cm or m at their real size, DXF splines, SVG clones; Draft with Through all, a loft between rings is a tube, Sweep's End size; sizes in inches typed as 2*3/8in; many rounds on every edge whole; a clearance round a thread after Undo; clear messages where a step can't be made instead of a wrong result.",
+   "Updates come from this app's GitHub only: More → Update offers the newest version there (its package, in a browser and in the Android app alike) and its Android app, each checked against the one you have - at the start too (More lit, NEW on Update). The site's own newer build is no longer loaded in its place."
+  ]
+ },
+ "zip": "supergeometry-update-0.10.12.0.zip",
+ "apk": "supergeometry.apk",
+ "apkVersion": "0.10.12.0"
+}
