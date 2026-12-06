@@ -1193,7 +1193,17 @@ function offsetByContinuation(body: Shape3D, F: Face, d: number): Shape3D {
     // A hole in F (or something standing on it): the slab stops at its walls,
     // carried on the same way. (Over the whole outline, a top pulled up closed
     // the hole through it with a lid; pushed down, it cut a boss off at its foot.)
-    const holes = F.clone().innerWires().map((hole) => column(hole.edges, true));
+    // (Pushed in, a hole going down into the body is not spared: all there is between the two levels goes, as over a
+    // plain hole. Spared, a hole whose wall curves in below its rim - a ball-shaped dimple - kept a thin ring standing
+    // round it, from its wall out to where its rim went straight down.)
+    const sunk = (edges: Edge[]) => {
+      const g = nbrs.find((h) => h.edges.some((he) => he.isSame(edges[0])));
+      return !!g && dot(sub(tup(g.center), fp.origin), n) < 0;
+    };
+    const holes = F.clone()
+      .innerWires()
+      .filter((hole) => !(d < 0 && sunk(hole.edges)))
+      .map((hole) => column(hole.edges, true));
     let slab = outer;
     for (const h of holes) slab = slab.cut(h) as Shape3D;
     let out: Shape3D;
