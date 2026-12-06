@@ -62,6 +62,9 @@ export const UPDATES: Update[] = [
       "Revolving round an axis that stands square to the sketch explains what to change.",
       "A snap-fit slot set to go right through a wall goes all the way through even when the inside of the wall leans.",
       "Drawing sheets saved as DXF keep the thick ends of a section's cut line in the right place.",
+      "A sweep with an End size keeps the profile at its drawn size when the profile sits at the far end of the path. It was made bigger where it was drawn.",
+      "If the device's storage is full, the project no longer shows as saved when it was not, and the save is tried again.",
+      "A sweep along a path that comes back too close to itself tells you the body runs through itself.",
     ],
   },
   {
