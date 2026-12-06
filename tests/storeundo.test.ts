@@ -121,4 +121,67 @@ const { DocStore } = await import("../src/doc/store.ts?page=3");
   await s.flush();
   check("storage full: the change stays marked not saved (autosave and save now), saved once it can be written", !afterAuto && !afterFlush && s.saved, { afterAuto, afterFlush, now: s.saved });
 }
+// The autosave is one slot for every project. A second tab (or a page that died just after another project was
+// opened) left project X's work in it while the library said Y was open: at the next start X was opened as Y, and
+// written over Y's library copy.
+const { startPlan } = await import("../src/doc/store.ts?page=3");
+const docText = (name: string, ...fs: Feature[]) => JSON.stringify({ format: "super", version: 2, name, features: fs });
+const kv = () => dbs.get("supergeometry")!;
+const index = (list: { id: string; modified: number }[]) => JSON.stringify(list.map((e) => ({ ...e, name: e.id, size: 1 })));
+{
+  // Two tabs: B opened Y, then A went on with X.
+  kv().clear();
+  kv().set("library-current", "Y");
+  kv().set("project:Y", docText("Y", ext("y", 5)));
+  kv().set("project:X", docText("X", ext("x", 1)));
+  kv().set("library", index([{ id: "Y", modified: 1000 }, { id: "X", modified: 500 }]));
+  const a = new DocStore();
+  await a.load();
+  a.projectId = "X";
+  a.add(ext("x2", 2));
+  await a.flush();
+  // The next start.
+  const s = new DocStore();
+  await s.load();
+  const y = JSON.parse(kv().get("project:Y")!), x = JSON.parse(kv().get("project:X")!);
+  check("an autosave of another project: the open project opens as its own, and the autosave goes to its own project", s.doc.name === "Y" && s.projectId === "Y" && y.name === "Y" && x.features.length === 2, { open: s.doc.name, id: s.projectId, y: y.name, x: x.features.length });
+  // Now its autosave is Y's: the next start opens it from there.
+  s.add(ext("y2", 3));
+  await s.flush();
+  const t = new DocStore();
+  await t.load();
+  check("the open project's own autosave opens, undo steps with it", t.doc.features.length === 2 && t.projectId === "Y" && t.canUndo, { n: t.doc.features.length, id: t.projectId });
+}
+{
+  const saved = docText("X");
+  kv().clear();
+  const s = new DocStore();
+  await s.load();
+  s.projectId = "X";
+  s.doc = JSON.parse(saved);
+  await s.flush();
+  // (The fingerprint as the app writes it with the autosave.)
+  const text = kv().get("autosave")!;
+  const h = JSON.parse(kv().get("autosave-of")!).head as string;
+  const of = (id: string, at: number) => JSON.stringify({ id, head: h, at });
+  const plans = {
+    older: startPlan({ saved: text, of: null, current: "Y", entries: [] }),
+    stale: startPlan({ saved: text, of: JSON.stringify({ id: "X", head: "0:0", at: 5 }), current: "Y", entries: [{ id: "Y", modified: 1 }] }),
+    own: startPlan({ saved: text, of: of("Y", 5), current: "Y", entries: [] }),
+    other: startPlan({ saved: text, of: of("X", 5), current: "Y", entries: [{ id: "Y", modified: 1 }, { id: "X", modified: 4 }] }),
+    keptAfter: startPlan({ saved: text, of: of("X", 5), current: "Y", entries: [{ id: "X", modified: 6 }] }),
+    noCurrent: startPlan({ saved: text, of: of("X", 5), current: null, entries: [] }),
+    none: startPlan({ saved: null, of: null, current: "Y", entries: [{ id: "Y", modified: 1 }] }),
+  };
+  const want = {
+    older: { from: "autosave", id: "Y", keep: null },
+    stale: { from: "autosave", id: "Y", keep: null },
+    own: { from: "autosave", id: "Y", keep: null },
+    other: { from: "library", id: "Y", keep: "X" },
+    keptAfter: { from: "none", id: "Y", keep: null },
+    noCurrent: { from: "autosave", id: "X", keep: null },
+    none: { from: "library", id: "Y", keep: null },
+  };
+  check("what opens at the start, for each autosave: an older app's, the open project's, another project's (newer or not than its copy)", JSON.stringify(plans) === JSON.stringify(want), plans);
+}
 done();

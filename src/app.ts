@@ -2794,12 +2794,11 @@ export class App implements AppContext {
 
   /** Startup: the open project is the library's current one (work from before the library is kept now). */
   private async attachLibrary(): Promise<void> {
-    let id = await currentProjectId();
-    if (!id) {
-      id = newProjectId();
-      await setCurrentProject(id);
-    }
+    // (Which one the store opened: the library's open project, or the one the autosave says it is of.)
+    const id = this.store.projectId ?? newProjectId();
+    if ((await currentProjectId()) !== id) await setCurrentProject(id);
     this.projectId = id;
+    this.store.projectId = id;
     // (The first build was asked for before the project was known: shown as last built now, while the engine loads.)
     if (!this.builtOnce) void this.showKept(this.store.doc.features);
     this.projectKept = (await libraryEntries()).some((e) => e.id === id);
@@ -2864,6 +2863,8 @@ export class App implements AppContext {
     // away was at is no business of the project now opened.)
     if (this.kernel.running) void this.kernel.stop(KernelClient.SWITCH_WAIT_MS);
     this.kernel.newProject();
+    // (Its autosaves say whose they are from now on.)
+    this.store.projectId = id;
     this.store.openDoc(doc);
     // A new one starts from the default view (not looking up from below, as the last was left).
     if (!doc.features.length) this.view.cam.iso();
