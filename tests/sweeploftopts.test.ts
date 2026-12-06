@@ -87,6 +87,17 @@ const sq = sketch("q", YZ(), [poly("r", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
   const thin = await after([u, tube(4.9), along(4.9)], "U");
   check("one that fits says nothing", !thin.err && !(thin.r.notes ?? []).length, [thin.err, thin.r.notes]);
 }
+// A thin wall standing on a flat path (2 wide, 20 tall, round a 15 mm square): it turns the corners within its
+// 2 mm, so nothing is said. It was told it folded over itself at every corner (its 10 mm up counted as reach).
+{
+  const sq15 = sketch("w", XY(), [poly("wl", [[0, 0], [15, 0], [15, 15], [0, 15]])]);
+  const wall = sketch("t", YZ(), [poly("wr", [[-1, 0], [1, 0], [1, 20], [-1, 20]])]);
+  const s = await after([sq15, wall, { id: "W", name: "W", type: "sweep", source: { kind: "profile", sketch: "t", regions: regions(wall) }, path: { kind: "sketch", sketch: "w", entities: ["wl"] }, mode: "new" } as Feature], "W");
+  check("a thin tall wall round a small square: built, nothing said", !s.err && !!s.body && !(s.r.notes ?? []).length, [s.err, s.r.notes]);
+  const wide = sketch("t", YZ(), [poly("wr", [[-9, 0], [9, 0], [9, 2], [-9, 2]])]);
+  const w = await after([sq15, wide, { id: "W", name: "W", type: "sweep", source: { kind: "profile", sketch: "t", regions: regions(wide) }, path: { kind: "sketch", sketch: "w", entities: ["wl"] }, mode: "new" } as Feature], "W");
+  check("...one 18 wide flat on the same square: still said or refused", !!w.err || (w.r.notes ?? []).some((n) => /too short/.test(n.message)), [w.err, w.r.notes]);
+}
 
 void XZ;
 done();

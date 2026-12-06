@@ -1904,13 +1904,27 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // A part of the path between sharp corners (or from its end to one) too short for the profile to turn them:
         // the body folds over itself there. It came out as two pieces run through each other, its volume too big,
         // and all that was said was that it had been repaired.
-        const short = tooShortAtCorners(spine, reach);
-        if (short !== null) editNotes.push(`A straight part of the path (${mm(short)} mm) is too short for the profile to turn its corners (it reaches ${mm(reach)} mm from its middle): the body folds over itself there. Longer parts, or a smaller profile, keep it even.`);
+        // (Along a flat path only the profile's reach in the path's plane counts there: a thin wall 20 tall swept
+        // round a 15 mm square was said to fold over itself at every corner, the body sound.)
+        const pathPts = wirePoints(spine);
+        const flat = pathPts.length > 2 && coplanar(pathPts, 1e-6 * (1 + spine.boundingBox.width + spine.boundingBox.height + spine.boundingBox.depth)) ? norm(polyNormal(pathPts)) : null;
+        const sideReach = !flat ? reach : Math.max(0, ...sourceFaces(f.source, ctx).map(({ face }) => {
+          const c = face.center.toTuple() as Vec3;
+          let far = 0;
+          for (const e of face.edges)
+            for (let i = 0; i <= 8; i++) {
+              const v = sub(e.pointAt(i / 8).toTuple() as Vec3, c);
+              far = Math.max(far, len(sub(v, scale(flat, dot(v, flat)))));
+            }
+          return far;
+        })) * Math.max(1, k);
+        const short = tooShortAtCorners(spine, sideReach);
+        if (short !== null) editNotes.push(`A straight part of the path (${mm(short)} mm) is too short for the profile to turn its corners (it reaches ${mm(sideReach)} mm from its middle): the body folds over itself there. Longer parts, or a smaller profile, keep it even.`);
         // A path that comes back near itself (a coil whose turns are closer than the profile is wide, a path that
         // crosses itself): the body runs through itself there. It came out as one sound-looking solid, its volume
         // counted twice where it overlaps, and nothing was said.
-        const near = short === null && bend >= reach * 0.98 ? comesNearItself(spine, reach) : null;
-        if (near !== null) editNotes.push(`The path comes back within ${mm(near)} mm of itself, closer than the profile is wide (${mm(2 * reach)} mm): the body runs through itself there. Keep the parts of the path further apart, or make the profile smaller.`);
+        const near = short === null && bend >= reach * 0.98 ? comesNearItself(spine, sideReach) : null;
+        if (near !== null) editNotes.push(`The path comes back within ${mm(near)} mm of itself, closer than the profile is wide (${mm(2 * sideReach)} mm): the body runs through itself there. Keep the parts of the path further apart, or make the profile smaller.`);
       }
       combine(f.id, f.mode, f.target, fuseAll(parts), false, ctx);
       ctx.sweeps.set(f.id, spine);
