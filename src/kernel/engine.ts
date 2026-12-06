@@ -1859,10 +1859,15 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           for (const e of face.edges) for (let i = 0; i <= 8; i++) far = Math.max(far, dist(e.pointAt(i / 8).toTuple() as Vec3, c));
           return far;
         })) * Math.max(1, k);
+        const mm = (v: number) => String(Math.round(v * 10) / 10);
         if (bend < reach * 0.98) {
-          const mm = (v: number) => String(Math.round(v * 10) / 10);
           editNotes.push(`The path bends tighter (a radius of about ${mm(bend)} mm) than the profile reaches from its middle (${mm(reach)} mm): the body folds over itself inside that bend. A gentler bend, or a smaller profile, keeps it even.`);
         }
+        // A part of the path between sharp corners (or from its end to one) too short for the profile to turn them:
+        // the body folds over itself there. It came out as two pieces run through each other, its volume too big,
+        // and all that was said was that it had been repaired.
+        const short = tooShortAtCorners(spine, reach);
+        if (short !== null) editNotes.push(`A straight part of the path (${mm(short)} mm) is too short for the profile to turn its corners (it reaches ${mm(reach)} mm from its middle): the body folds over itself there. Longer parts, or a smaller profile, keep it even.`);
       }
       combine(f.id, f.mode, f.target, fuseAll(parts), false, ctx);
       ctx.sweeps.set(f.id, spine);
@@ -9428,6 +9433,31 @@ function sharpCorners(spine: Wire): boolean {
       if (Math.abs(dot(ends[i].t, ends[j].t)) < 0.9994) return true;
     }
   return false;
+}
+
+/**
+ * A part of a path too short for its sharp corners: turning a corner, a profile that reaches `reach` from its middle
+ * takes reach / tan(half the angle between the parts) of each part there. The length of the first part that has
+ * less than that, or null.
+ */
+function tooShortAtCorners(spine: Wire, reach: number): number | null {
+  const edges = spine.edges;
+  const size = edges.reduce((sum, e) => sum + (e.length as number), 0) || 1;
+  // Each end of each part, and the way along that part away from that end.
+  const ends = edges.flatMap((e, k) => [0, 1].map((u) => ({ k, p: e.pointAt(u).toTuple() as Vec3, away: scale(norm(e.tangentAt(u).toTuple() as Vec3), u ? -1 : 1) })));
+  const taken = edges.map(() => 0);
+  for (let i = 0; i < ends.length; i++)
+    for (let j = i + 1; j < ends.length; j++) {
+      if (ends[i].k === ends[j].k || dist(ends[i].p, ends[j].p) > size * 1e-7) continue;
+      const c = dot(ends[i].away, ends[j].away);
+      if (c < -0.9994) continue; // straight on
+      const half = Math.acos(Math.max(-1, Math.min(1, c))) / 2;
+      const take = half > 1e-9 ? reach / Math.tan(half) : Infinity;
+      taken[ends[i].k] += take;
+      taken[ends[j].k] += take;
+    }
+  const k = edges.findIndex((e, k) => taken[k] > (e.length as number) * 1.02);
+  return k < 0 ? null : (edges[k].length as number);
 }
 
 /** A path that runs straight from its start to its end: its ends (else null). */
