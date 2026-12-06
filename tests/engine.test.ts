@@ -202,6 +202,16 @@ for (const [name, features, describe] of tests) {
   console.log(ok ? "ok  " : "FAIL", "union of bodies that don't touch is refused");
 }
 
+// Union of bodies that meet only along an edge: refused, and said as that (they were said not to touch).
+{
+  const sq = [{ id: "fr", kind: "rect", center: [25, 15], w: 10, h: 10, rotation: 0 }];
+  const r = await regenerate([...base, sketch("edge", XY, sq), { id: "fe", name: "Extrude", type: "extrude", source: { kind: "profile", sketch: "edge", regions: regions(sq) }, distance: 10, mode: "new" },
+    { id: "un", name: "Union", type: "boolean", op: "union", target: "e1", tools: ["fe"] }]);
+  const ok = r.errors.some((e) => e.featureId === "un" && /only meet along an edge/.test(e.message));
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", "union of bodies that meet only along an edge says so", r.errors.map((e) => e.message).join());
+}
+
 // A profile with a spline starting on the revolve axis turns (no Travel needed).
 {
   const prof = [

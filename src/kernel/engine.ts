@@ -2734,7 +2734,16 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           open = now;
         }
         // A union joins: a body that doesn't touch would only be grouped with it, not joined.
-        if (f.op === "union" && solids(target) >= before) throw new Error("These bodies don't touch - Union needs them to overlap or touch (move one onto the other first)");
+        if (f.op === "union" && solids(target) >= before) {
+          // (Meeting only along an edge or at a point, they were said not to touch at all.)
+          let meet = false;
+          try {
+            meet = distanceBetween(prev, tool) <= 1e-7;
+          } catch {
+            // can't tell: said as apart
+          }
+          throw new Error(meet ? "These bodies only meet along an edge or at a point - Union needs them to overlap or share a face (move one onto the other first)" : "These bodies don't touch - Union needs them to overlap or touch (move one onto the other first)");
+        }
         if (!(f.op === "intersect" && f.keepTools)) bodies.delete(t);
       }
       if (isEmpty(target)) throw new Error("The result is empty");
