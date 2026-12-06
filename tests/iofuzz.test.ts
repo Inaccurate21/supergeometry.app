@@ -76,5 +76,12 @@ tryRead("OBJ: junk", () => objToStl(junk(4000)), (b) => b instanceof Uint8Array)
 tryRead("OBJ: faces pointing at points that don't exist", () => objToStl("v 0 0 0\nv 1 0 0\nf 1 2 99\nf -5 1 2\n"), (b) => b instanceof Uint8Array);
 tryRead("OBJ: a 200-sided polygon face", () => objToStl(Array.from({ length: 200 }, (_, i) => `v ${Math.cos(i / 32)} ${Math.sin(i / 32)} 0`).join("\n") + "\nf " + Array.from({ length: 200 }, (_, i) => i + 1).join(" ")), (b) => b instanceof Uint8Array && b.length > 84);
 tryRead("OBJ: NaN coordinates", () => objToStl("v nan 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"), (b) => b instanceof Uint8Array);
+{
+  // A face written over two lines (a backslash at the end of the first, as the format allows): all its points (it
+  // lost the ones on the second line, and a square came in as a triangle).
+  const stl = objToStl("v 0 0 0\nv 10 0 0\nv 10 10 0\nv 0 10 0\nf 1 2 \\\n3 4\n");
+  const n = new DataView(stl.buffer, stl.byteOffset).getUint32(80, true);
+  check("OBJ: a face carried on to the next line keeps all its points", n === 2, `${n} triangles`);
+}
 
 process.exit(failed ? 1 : 0);

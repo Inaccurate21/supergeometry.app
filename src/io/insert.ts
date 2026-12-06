@@ -702,7 +702,8 @@ export function objToStl(text: string): Uint8Array {
   const v: number[][] = [];
   const tris: number[][] = [];
   let skipped = 0;
-  for (const line of text.split(/\r?\n/)) {
+  // (A line ended by a backslash goes on on the next, as the format allows: a face so written lost its last points.)
+  for (const line of text.replace(/\\[ \t]*\r?\n/g, " ").split(/\r?\n/)) {
     const p = line.trim().split(/\s+/);
     if (p[0] === "v") v.push([Number(p[1]), Number(p[2]), Number(p[3])]);
     else if (p[0] === "f") {
