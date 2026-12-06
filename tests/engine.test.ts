@@ -272,6 +272,16 @@ for (const [name, features, describe] of tests) {
   console.log(ok ? "ok  " : "FAIL", "closed box has no open edges:", r.bodies[0].openEdges.length);
 }
 
+// A pattern whose count works out to 1 (from a variable): no copies, and a note now says why (it said nothing).
+{
+  const one = await regenerate([...base, { id: "lp", name: "Pattern", type: "transform", bodies: ["e1"], copy: true, op: { kind: "linear", dir: [0, 1, 0], spacing: 30, count: 1 } } as Feature]);
+  const two = await regenerate([...base, { id: "lp", name: "Pattern", type: "transform", bodies: ["e1"], copy: true, op: { kind: "linear", dir: [0, 1, 0], spacing: 30, count: 2 } } as Feature]);
+  const said = (r: typeof one) => (r.notes ?? []).map((n) => n.message).join(" ");
+  const ok = !one.errors.length && /count is 1, so there are no copies/.test(said(one)) && !/count is 1/.test(said(two)) && two.bodies.length === one.bodies.length + 1;
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", "pattern with a count of 1: a note says there are no copies", said(one), one.errors.map((e) => e.message).join());
+}
+
 const stl = await exportBodies(base, "stl");
 console.log("ok   export stl", stl.size, "bytes");
 process.exit(failed ? 1 : 0);

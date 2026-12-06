@@ -8317,6 +8317,8 @@ const MAX_COPIES = 1000;
 function patternCount(n: number): void {
   if (!(n >= 1) || !Number.isFinite(n)) throw new Error("The count must be 2 or more");
   if (n > MAX_COPIES) throw new Error(`${Math.round(n)} copies is too many - up to ${MAX_COPIES} at once`);
+  // (A count from a variable that works out to 1 made no copies, with no word.)
+  if (n <= 1) editNotes.push("The count is 1, so there are no copies - make it 2 or more.");
 }
 
 /**
