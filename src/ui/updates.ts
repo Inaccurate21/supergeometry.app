@@ -89,6 +89,13 @@ export const UPDATES: Update[] = [
       "A top with a rounded dimple pushed down with Offset Face stays flat round the dimple. A thin ring was left standing.",
       "Move Face no longer closes a lid over a rounded dimple, which left a hidden hollow inside the body.",
       "A round or bevel of size 0 says so. It made a 1 mm one, and a size below 0 did nothing.",
+      "SVG files that write line breaks as codes inside a path come in right.",
+      "An SVG drawn inside another SVG comes in at its right size.",
+      "DXF arcs saved past a whole turn come in the right way round, and a whole turn is a circle.",
+      "OBJ faces written over two lines come in whole.",
+      "A text STL that was cut off part way is refused with a message. It came in as an open skin.",
+      "Projects from the very first version open with the right shapes when a plate has a hole in its middle.",
+      "Splitting a control-point spline or part of an ellipse keeps its shape.",
     ],
   },
   {
