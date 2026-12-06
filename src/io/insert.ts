@@ -82,9 +82,10 @@ export function unreadable(bytes: Uint8Array, format: "step" | "stl"): string | 
   if (/\bfacet\b/i.test(text) && /\bvertex\b/i.test(text)) {
     // A text file cut off part way (a download or copy that stopped): its last triangle not whole. It came in as the
     // triangles before the cut, an open skin, with no word.
-    const count = (re: RegExp) => text.match(re)?.length ?? 0;
-    const ends = count(/\bendfacet\b/gi);
-    if (count(/\bfacet\s+normal\b/gi) !== ends || count(/\bvertex\s+[-+.\d]/gi) !== ends * 3) return "the file is cut short (its last triangle is not whole)";
+    // (Read at its end only: a big file is not gone through again.)
+    const tail = text.slice(-4096).toLowerCase();
+    const end = tail.lastIndexOf("endfacet");
+    if (end < 0 || /\b(facet|vertex|outer)\b/.test(tail.slice(end + 8).split("endsolid")[0])) return "the file is cut short (its last triangle is not whole)";
     return null;
   }
   return bytes.length ? "it isn't an STL file, or it is damaged" : "the file is empty";
