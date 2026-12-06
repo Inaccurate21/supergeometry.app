@@ -60,6 +60,8 @@ export const UPDATES: Update[] = [
       "A sweep whose path has a part too short for the profile to get round its corners tells you so.",
       "Union of bodies that only meet along an edge says exactly that.",
       "Revolving round an axis that stands square to the sketch explains what to change.",
+      "A snap-fit slot set to go right through a wall goes all the way through even when the inside of the wall leans.",
+      "Drawing sheets saved as DXF keep the thick ends of a section's cut line in the right place.",
     ],
   },
   {
