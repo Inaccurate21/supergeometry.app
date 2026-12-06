@@ -1878,6 +1878,11 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // and all that was said was that it had been repaired.
         const short = tooShortAtCorners(spine, reach);
         if (short !== null) editNotes.push(`A straight part of the path (${mm(short)} mm) is too short for the profile to turn its corners (it reaches ${mm(reach)} mm from its middle): the body folds over itself there. Longer parts, or a smaller profile, keep it even.`);
+        // A path that comes back near itself (a coil whose turns are closer than the profile is wide, a path that
+        // crosses itself): the body runs through itself there. It came out as one sound-looking solid, its volume
+        // counted twice where it overlaps, and nothing was said.
+        const near = short === null && bend >= reach * 0.98 ? comesNearItself(spine, reach) : null;
+        if (near !== null) editNotes.push(`The path comes back within ${mm(near)} mm of itself, closer than the profile is wide (${mm(2 * reach)} mm): the body runs through itself there. Keep the parts of the path further apart, or make the profile smaller.`);
       }
       combine(f.id, f.mode, f.target, fuseAll(parts), false, ctx);
       ctx.sweeps.set(f.id, spine);
@@ -9479,6 +9484,55 @@ function tooShortAtCorners(spine: Wire, reach: number): number | null {
     }
   const k = edges.findIndex((e, k) => taken[k] > (e.length as number) * 1.02);
   return k < 0 ? null : (edges[k].length as number);
+}
+
+/**
+ * How close a path comes back to itself (null: never closer than 2 x `reach`): two places on it nearer each other
+ * than that, with the path between them going further away than that (so not two places beside each other on it).
+ */
+function comesNearItself(spine: Wire, reach: number): number | null {
+  if (!(reach > 0)) return null;
+  const raw = wirePoints(spine);
+  let L = 0;
+  for (let i = 1; i < raw.length; i++) L += dist(raw[i - 1], raw[i]);
+  if (!(L > 0)) return null;
+  // Evenly along it, a third of the reach apart (at most a thousand places).
+  const h = Math.max(reach / 3, L / 1000);
+  const pts: Vec3[] = [raw[0]];
+  let left = h;
+  for (let i = 1; i < raw.length; i++) {
+    let a = raw[i - 1];
+    let d = dist(a, raw[i]);
+    while (d >= left) {
+      a = add(a, scale(sub(raw[i], a), left / d));
+      pts.push(a);
+      d -= left;
+      left = h;
+    }
+    left -= d;
+  }
+  if (dist(pts[pts.length - 1], raw[raw.length - 1]) > h * 1e-3) pts.push(raw[raw.length - 1]);
+  const n = pts.length;
+  const closed = dist(raw[0], raw[raw.length - 1]) < h * 1e-3;
+  const near = 2 * reach * 0.98;
+  const away = 2 * reach * 1.02;
+  let least: number | null = null;
+  for (let i = 0; i < n; i++) {
+    let far = 0;
+    for (let j = i + 1; j < n; j++) {
+      const d = dist(pts[i], pts[j]);
+      far = Math.max(far, d);
+      if (far <= away || d >= near || (least !== null && d >= least)) continue;
+      // (Round a closed path the other way between them too: the two places beside each other across its start.)
+      if (closed) {
+        let back = 0;
+        for (let k = j; k < n + i && back <= away; k++) back = Math.max(back, dist(pts[i], pts[k % n]));
+        if (back <= away) continue;
+      }
+      least = d;
+    }
+  }
+  return least;
 }
 
 /** A path that runs straight from its start to its end: its ends (else null). */
