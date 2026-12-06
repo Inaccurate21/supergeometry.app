@@ -1816,7 +1816,12 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const made = () => withHoles(f.source, ctx, (w0, outer0) => {
         const w = place ? place(w0) : w0;
         const outer = place ? place(outer0) : outer0;
-        const law = scaled ? scaleLaw(spine, k) : null;
+        // (A profile at the path's far end keeps its own size there and grows or shrinks towards the start: the
+        // size went by the path's direction, so the profile drawn at its end came out End size times as big.)
+        const [lo, hi] = outer.boundingBox.bounds as [Vec3, Vec3];
+        const mid = scale(add(lo, hi), 0.5);
+        const atEnd = dist(mid, spine.endPoint.toTuple() as Vec3) < dist(mid, spine.startPoint.toTuple() as Vec3) - 1e-6;
+        const law = scaled ? scaleLaw(spine, k, atEnd) : null;
         if (parallel) return whole(flatFaces(fixedSweep(w, spine, corner, law)));
         // A circle round the path's start, square to it, is the same twisted or not (a gear's bore): swept
         // plainly it stays a true cylinder (twisted, a spline with a winding seam that threads couldn't use).
@@ -9360,14 +9365,16 @@ function fillToPlane(sheet: Shape3D, plane: PlaneDef): Shape3D {
 }
 
 /** A size that runs evenly from 1 at the path's start to k at its end (a sweep's end scale). */
-function scaleLaw(spine: Wire, k: number) {
+function scaleLaw(spine: Wire, k: number, fromEnd = false) {
   const oc = getOC();
   const ad = new oc.BRepAdaptor_CompCurve(spine.wrapped, false);
   const t0 = ad.FirstParameter();
   const t1 = ad.LastParameter();
   ad.delete();
   const law = new oc.Law_Linear();
-  law.Set(t0, 1, t1, k);
+  // (Its own size where the profile is: at the path's end when it was drawn there.)
+  if (fromEnd) law.Set(t0, k, t1, 1);
+  else law.Set(t0, 1, t1, k);
   return law;
 }
 
