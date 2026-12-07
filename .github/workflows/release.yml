@@ -1,0 +1,27 @@
+name: Release from latest.json
+on:
+  push:
+    branches: [updates]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V=$(jq -r .version latest.json)
+          ZIP=$(jq -r .zip latest.json)
+          APK=$(jq -r '.apk // empty' latest.json)
+          if gh release view "v$V" >/dev/null 2>&1; then echo "v$V już jest"; exit 0; fi
+          {
+            echo "## Co nowego"; echo
+            jq -r '.notes.pl[] | "- " + .' latest.json
+            echo
+            echo "**Instalacja:** w aplikacji Więcej → Aktualizuj → Pobierz i zainstaluj, albo ręcznie: Ustawienia → Aplikacja → Aktualizacje → Wczytaj własną paczkę (.zip)."
+          } > notes.md
+          gh release create "v$V" "$ZIP" ${APK:+"$APK"} latest.json --title "superGeometry $V" --notes-file notes.md --target updates

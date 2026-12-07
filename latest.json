@@ -1,0 +1,19 @@
+{
+ "version": "0.10.15.0",
+ "date": "2026-12-07",
+ "notes": {
+  "pl": [
+   "Twoje projekty obracają się jak bęben, tak jak telefon pokazuje otwarte aplikacje: przesuń palcem albo pokręć kółkiem myszy w górę i w dół – każdy projekt zatrzymuje się na środku w pełnej wielkości ze swoimi przyciskami (zmień nazwę, zapisz, usuń), a te wyżej odchylają się i odsuwają. Lista otwiera się na aktualnie otwartym projekcie.",
+   "Okno startowe mieści się na ekranie: jego przyciski przechodzą do drugiego wiersza zamiast wychodzić za krawędź (koniec przewijania go w bok na telefonie i w wąskim oknie).",
+   "Aplikacja na Androida (APK) jest budowana od nowa tylko wtedy, gdy zmienia się jej własna część – w pozostałych przypadkach wystarczy aktualizacja w aplikacji i nie proponuje już nowego APK przy każdej aktualizacji."
+  ],
+  "en": [
+   "Your projects turn like a drum, as a phone lists its open apps: swipe or turn the mouse wheel up and down, each project stops in the middle at full size with its buttons (rename, save, delete), the ones above tip back and away. It opens on the project open now.",
+   "The start window fits the screen: its buttons go to a second row instead of running off the side (no more scrolling it sideways on a phone or a narrow window).",
+   "The Android app (APK) is only built anew when its own part changes - updating inside the app is enough otherwise, and it no longer offers a new APK with every update."
+  ]
+ },
+ "zip": "supergeometry-update-0.10.15.0.zip",
+ "apk": "supergeometry.apk",
+ "apkVersion": "0.10.14.0"
+}
