@@ -93,6 +93,18 @@ export class KernelClient {
    * wait. (Every such step that ever came back did so in seconds.)
    */
   static BLEND_LIMIT_MS = 60_000;
+  /**
+   * The same for a sweep or a loft: one that never finished spun till Stop was pressed (a twisted sweep along a
+   * path with sharp corners). Longer than for a round: the slowest that do finish take a few seconds here, a phone
+   * several times that.
+   */
+  static SWEEP_LIMIT_MS = 120_000;
+  /** How long a step may take before it is given up as one with no end (undefined: no limit, it is waited for). */
+  static stepLimitMs(f: Feature): number | undefined {
+    if (f.type === "fillet" || f.type === "chamfer") return KernelClient.BLEND_LIMIT_MS;
+    if (f.type === "sweep" || f.type === "loft") return KernelClient.SWEEP_LIMIT_MS;
+    return undefined;
+  }
   /** Steps refused for that, as they were then (see refused). */
   private stuck = new Set<string>();
   /**
@@ -344,7 +356,7 @@ export class KernelClient {
     this.last = { features, saved: saved ? features : this.last.saved };
     this.atStep = null;
     this.regenId = this.nextId;
-    // (A round or bevel with no end: see BLEND_LIMIT_MS.)
+    // (A round, bevel, sweep or loft with no end: see BLEND_LIMIT_MS.)
     let gaveUp = false;
     let watched = Date.now();
     const watch = setInterval(() => {
@@ -353,7 +365,8 @@ export class KernelClient {
       this.atStepFor += Math.max(0, Math.min(now - Math.max(watched, this.atStepSince), 2500));
       watched = now;
       const f = this.atStep ? features.find((x) => x.id === this.atStep) : undefined;
-      if (worker !== this.worker || !f || (f.type !== "fillet" && f.type !== "chamfer") || this.atStepFor < KernelClient.BLEND_LIMIT_MS) return;
+      const limit = f && KernelClient.stepLimitMs(f);
+      if (worker !== this.worker || !f || limit === undefined || this.atStepFor < limit) return;
       clearInterval(watch);
       this.refused.set(f.id, JSON.stringify(f));
       this.stuck.add(f.id);

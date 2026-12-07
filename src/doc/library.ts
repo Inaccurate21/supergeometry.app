@@ -51,15 +51,20 @@ export function setCurrentProject(id: string): Promise<boolean> {
   return idbSet(CURRENT, id);
 }
 
-/** Keep a project (its document as text; a new picture, or the one it had). */
-export async function keepProject(id: string, name: string, text: string, thumb?: string): Promise<void> {
-  await idbSet(docKey(id), text);
+/**
+ * Keep a project (its document as text; a new picture, or the one it had). False: its text could not be written (the
+ * device's storage full), and the list is left as it was. (It said the copy was new: the project's newest work, in
+ * the autosave, was then taken as kept and written over.)
+ */
+export async function keepProject(id: string, name: string, text: string, thumb?: string): Promise<boolean> {
+  if (!(await idbSet(docKey(id), text))) return false;
   await editIndex((list) => {
     const was = list.find((e) => e.id === id);
     const entry: LibraryEntry = { id, name, modified: Date.now(), thumb: thumb ?? was?.thumb, size: text.length };
     return [entry, ...list.filter((e) => e.id !== id)];
   });
   askToKeepStorage();
+  return true;
 }
 
 export function projectText(id: string): Promise<string | null> {

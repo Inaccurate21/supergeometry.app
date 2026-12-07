@@ -39,6 +39,9 @@ async function errorOf(fs: Feature[], id: string): Promise<{ text: string; ms: n
     ["a plane with no origin", { id: "x", name: "x", type: "plane", plane: { ...XY, origin: null } } as unknown as Feature],
     ["a move by something that isn't three numbers", { id: "x", name: "x", type: "transform", bodies: ["A"], op: { kind: "move", translate: [5] } } as unknown as Feature],
     ["tools that aren't a list", { id: "x", name: "x", type: "boolean", op: "union", target: "A", tools: null } as unknown as Feature],
+    // (Written by hand as text, an extrude's distance broke the engine down.)
+    ["an extrude's distance written as text with its unit", { ...box, id: "x", name: "x", distance: "6 mm" } as unknown as Feature],
+    ["an extrude's distance written as text", { ...box, id: "x", name: "x", distance: "6" } as unknown as Feature],
   ];
   for (const [name, f] of cases) {
     const e = await errorOf([sketch, box, f], "x");

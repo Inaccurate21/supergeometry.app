@@ -154,6 +154,9 @@ export function fillCurves(entities: SketchEntity[], fill: SketchFill): { curves
       if (!rim.every((p) => inRegion(region, p))) continue;
       // (All its points inside, and its outline crossing nothing: not across a thin neck of the shape.)
       if (entityPrims(e).some((p) => crossings(p, edge).length)) continue;
+      // (Nor round a hole of the shape: a dot drawn round a small hole was made, a ring round the hole.)
+      const holds = (q: Vec2) => (fill.kind === "dots" ? Math.hypot(q[0] - centre[0], q[1] - centre[1]) < size / 2 : pointInPoly(q, rim));
+      if (region.holes.some((h) => holds(h.poly[0]))) continue;
       if (out.length >= FILL_MOST) return { curves: [], tooMany: true };
       out.push({ ...e, id: name() });
     }

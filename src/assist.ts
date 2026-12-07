@@ -9,7 +9,7 @@
 import type { App } from "./app";
 import type { Feature, ProjectDoc } from "./doc/types";
 import type { BodyMesh } from "./kernel/protocol";
-import { parseProject } from "./doc/store";
+import { LABELS, parseProject } from "./doc/store";
 import { newProjectId } from "./doc/library";
 import { headFor, holeFor, screwSize } from "./doc/holeSizes";
 
@@ -156,13 +156,18 @@ const point = (v: unknown) => Array.isArray(v) && v.length === 2 && v.every((x) 
 
 export function fullStep(step: Loose): Loose {
   const s: Loose = { ...step };
-  if (typeof s.plane === "string") {
-    const [name, at] = s.plane.split("@");
+  const planeOf = (text: string) => {
+    const [name, at] = text.split("@");
     const p = PLANES[name.trim().toUpperCase()];
-    if (!p) throw new Error(`No plane "${s.plane}": use "XY", "XZ", "YZ" (or "XY@10"), or { origin, xDir, normal }.`);
-    const d = Number(at ?? 0) || 0;
-    s.plane = { ...p, origin: p.normal.map((n) => n * d) };
-  }
+    // (A height that is not a number, "XY@abc" or "XY@10mm", put the sketch on the ground with no word.)
+    const d = Number(at ?? 0);
+    if (!p || !Number.isFinite(d)) throw new Error(`No plane "${text}": use "XY", "XZ", "YZ" (or "XY@10"), or { origin, xDir, normal }.`);
+    return { ...p, origin: p.normal.map((n) => n * d) };
+  };
+  if (typeof s.plane === "string") s.plane = planeOf(s.plane);
+  // A mirror's plane the same short way as a sketch's.
+  const op = s.op as Loose | undefined;
+  if (s.type === "transform" && op && typeof op === "object" && op.kind === "mirror" && typeof op.plane === "string") s.op = { ...op, plane: planeOf(op.plane) };
   const src = s.source as Loose | undefined;
   if (src && Array.isArray(src.regions)) {
     s.source = {
@@ -198,6 +203,160 @@ export function fullStep(step: Loose): Loose {
   return s;
 }
 
+const vec3 = (v: unknown) => Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number" && Number.isFinite(x));
+const obj = (v: unknown): v is Loose => !!v && typeof v === "object" && !Array.isArray(v);
+const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+/** The step kinds the pages for assistants describe; any other kind the app has is passed on as it is. */
+/** What a sketch has when its shapes are made of its own curves alone. */
+const PLAIN_SKETCH = new Set(["id", "name", "type", "plane", "entities", "constraints", "exprs", "log", "suppressed", "folder"]);
+const DESCRIBED = ["sketch", "extrude", "revolve", "fillet", "chamfer", "hole", "shell", "boolean", "transform"];
+
+/**
+ * A step as written, held to what the pages for assistants say it takes - before anything is put in the project.
+ * What was wrong is said with the step and the field: a step written with a number as text, a body that is not
+ * there, a sketch that comes later, or a kind of step the app does not have, went in anyway, and came out as the
+ * engine broken down and restarted, a cut in another body, "Its sketch was deleted", or nothing at all.
+ * `steps`: the step ids before this one; `bodies`: the bodies there are before the list began; `curves`: the curve
+ * ids of the plain sketches of the list (no patterns, offsets or face outlines: their shapes are their curves alone).
+ */
+export function checkStep(s: Loose, at: number, steps: Map<string, string>, bodies: Set<string>, types: Set<string>, curves: Map<string, Set<string>>): void {
+  const who = `Step ${at} (${typeof s.id === "string" && s.id ? `"${s.id}", ` : ""}${String(s.type)})`;
+  const no = (field: string, what: string, got?: unknown): never => {
+    const seen = got === undefined ? "missing" : JSON.stringify(got)?.slice(0, 40);
+    throw new Error(`${who}: "${field}" ${what} - it is ${seen}.`);
+  };
+  if (!types.has(s.type as string)) throw new Error(`${who}: there is no step of type ${JSON.stringify(s.type)}. Types: ${DESCRIBED.join(", ")} (more in sg.guide()).`);
+  if (s.id !== undefined && !(typeof s.id === "string" && s.id)) no("id", "must be a word (text)", s.id);
+  const number = (o: Loose, k: string, field = k, opt = false, more?: (x: number) => boolean, what = "a number (mm, or degrees for an angle), like 6") => {
+    if (opt && o[k] === undefined) return;
+    if (!num(o[k]) || (more && !more(o[k] as number))) no(field, `must be ${what}`, o[k]);
+  };
+  const oneOf = (o: Loose, k: string, list: string[], field = k, opt = false) => {
+    if (opt && o[k] === undefined) return;
+    if (!list.includes(o[k] as string)) no(field, `must be one of ${list.map((x) => `"${x}"`).join(", ")}`, o[k]);
+  };
+  const body = (v: unknown, field: string) => {
+    if (typeof v !== "string" || !v) no(field, "must be a body's id (the id of the step that made it)", v);
+    const id = v as string;
+    const made = [...steps].filter(([, t]) => t !== "sketch").map(([k]) => k);
+    if (!bodies.has(id) && !steps.has(id) && ![...steps.keys()].some((k) => id.startsWith(k + ":")))
+      no(field, `names no body made before this step (bodies are named by the id of the step that made them${made.length ? `: ${made.slice(-8).join(", ")}` : ""})`, v);
+  };
+  const vector = (o: Loose, k: string, field: string) => vec3(o[k]) || no(field, "must be [x, y, z] (three numbers)", o[k]);
+  const plane = (v: unknown, field: string) => {
+    if (!obj(v)) no(field, `must be "XY", "XZ", "YZ" (or "XY@10") or { origin, xDir, normal }`, v);
+    for (const k of ["origin", "xDir", "normal"]) vector(v as Loose, k, `${field}.${k}`);
+  };
+  const axis = (v: unknown, field: string) => {
+    if (!obj(v)) no(field, "must be { origin: [x, y, z], dir: [x, y, z] }", v);
+    vector(v as Loose, "origin", `${field}.origin`);
+    vector(v as Loose, "dir", `${field}.dir`);
+  };
+  const refs = (v: unknown, field: string, need: [string, string][], empty = false) => {
+    if (!Array.isArray(v) || (!empty && !v.length)) no(field, `must be a list of ${field === "faces" ? "faces" : "edges"} (from sg.ref.${field === "faces" ? "faces" : "edges"})`, v);
+    (v as unknown[]).forEach((x, i) => {
+      if (!obj(x)) no(`${field}.${i}`, `must be { ${need.map(([k]) => k).join(", ")} }`, x);
+      body((x as Loose).body, `${field}.${i}.body`);
+      for (const [k] of need) if (k !== "body") vector(x as Loose, k, `${field}.${i}.${k}`);
+    });
+  };
+  const face = (v: unknown, field: string) => {
+    if (!obj(v)) no(field, "must be a face { body, center, normal, area } (from sg.ref.faces)", v);
+    body((v as Loose).body, `${field}.body`);
+    vector(v as Loose, "center", `${field}.center`);
+    vector(v as Loose, "normal", `${field}.normal`);
+  };
+  const source = () => {
+    const src = s.source;
+    if (!obj(src)) no("source", `must be { sketch: "<sketch id>", regions: ["<curve id>"] }`, src);
+    const o = src as Loose;
+    if (o.kind === "face") return face(o.face, "source.face");
+    if (typeof o.sketch !== "string" || !steps.has(o.sketch)) no("source.sketch", `must be the id of a sketch step before this one`, o.sketch);
+    if (steps.get(o.sketch as string) !== "sketch") no("source.sketch", `must be the id of a sketch step (it names a ${steps.get(o.sketch as string)})`, o.sketch);
+    if (!Array.isArray(o.regions) || !o.regions.length) no("source.regions", `must be a list of shapes: ["<curve id>"], or [["<curve id>", "<hole's curve id>"]]`, o.regions);
+    (o.regions as unknown[]).forEach((r, i) => (obj(r) && Array.isArray(r.k) && r.k.length && r.k.every((x) => typeof x === "string")) || no(`source.regions.${i}`, `must be a curve's id, or a list of them`, r));
+    // (A curve the sketch does not have: "A profile it used no longer exists in its sketch", of a sketch just made.)
+    const has = curves.get(o.sketch as string);
+    if (has) (o.regions as Loose[]).forEach((r, i) => (r.k as string[]).forEach((k) => has.has(k) || no(`source.regions.${i}`, `names a curve sketch "${o.sketch}" does not have (it has ${[...has].slice(0, 12).join(", ")})`, k)));
+  };
+  const mode = () => {
+    oneOf(s, "mode", ["new", "join", "cut", "intersect", "auto"], "mode", true);
+    if (s.target !== undefined) body(s.target, "target");
+  };
+  switch (s.type) {
+    case "sketch": {
+      plane(s.plane, "plane");
+      if (!Array.isArray(s.entities)) no("entities", "must be a list of curves", s.entities);
+      const ids = new Set<string>();
+      (s.entities as unknown[]).forEach((e, i) => {
+        if (!obj(e)) no(`entities.${i}`, "must be a curve { id, kind, ... }", e);
+        const c = e as Loose;
+        if (!CURVE_NEEDS[c.kind as string]) no(`entities.${i}.kind`, `must be one of ${Object.keys(CURVE_NEEDS).join(", ")}`, c.kind);
+        if (typeof c.id !== "string" || !c.id) no(`entities.${i}.id`, "must be a word: the shapes to extrude are named by it", c.id);
+        if (ids.has(c.id as string)) no(`entities.${i}.id`, "is used by another curve of this sketch: each needs its own", c.id);
+        ids.add(c.id as string);
+        const pos = (x: number) => x > 0;
+        if (c.kind === "rect") for (const k of ["w", "h"]) number(c, k, `entities.${i}.${k}`, false, (x) => x !== 0, "a number other than 0");
+        if (c.kind === "circle" || c.kind === "polygon") number(c, "radius", `entities.${i}.radius`, false, pos, "more than 0");
+        if (c.kind === "ellipse") for (const k of ["rx", "ry"]) number(c, k, `entities.${i}.${k}`, false, pos, "more than 0");
+        if (c.kind === "polygon") number(c, "sides", `entities.${i}.sides`, false, (x) => Number.isInteger(x) && x >= 3 && x <= 64, "a whole number from 3 to 64");
+        for (const k of ["rotation", "angle"]) number(c, k, `entities.${i}.${k}`, true, undefined, "a number");
+      });
+      break;
+    }
+    case "extrude":
+      source();
+      number(s, "distance");
+      oneOf(s, "extent", ["distance", "through", "to"], "extent", true);
+      for (const k of ["taper", "draft", "start"]) number(s, k, k, true);
+      mode();
+      break;
+    case "revolve":
+      source();
+      axis(s.axis, "axis");
+      number(s, "angle", "angle", true);
+      mode();
+      break;
+    case "fillet":
+    case "chamfer":
+      number(s, "radius", "radius", false, (x) => x > 0, "a number more than 0 (mm)");
+      refs(s.edges, "edges", [["body", ""], ["mid", ""]]);
+      break;
+    case "hole":
+      face(s.face, "face");
+      vector(s, "at", "at");
+      for (const k of ["diameter", "depth", "headDiameter", "headDepth"]) number(s, k, k, true, (x) => x > 0, "a number more than 0 (mm)");
+      oneOf(s, "head", ["none", "counterbore", "countersink"]);
+      break;
+    case "shell":
+      body(s.body, "body");
+      number(s, "thickness");
+      refs(s.faces, "faces", [["body", ""], ["center", ""], ["normal", ""]], true);
+      break;
+    case "boolean":
+      oneOf(s, "op", ["union", "subtract", "intersect"]);
+      body(s.target, "target");
+      if (!Array.isArray(s.tools) || !s.tools.length) no("tools", `must be a list of body ids: ["b"]`, s.tools);
+      (s.tools as unknown[]).forEach((t, i) => (body(t, `tools.${i}`), t === s.target && no(`tools.${i}`, "is the target itself", t)));
+      number(s, "clearance", "clearance", true);
+      break;
+    case "transform": {
+      if (!Array.isArray(s.bodies) || !s.bodies.length) no("bodies", `must be a list of body ids: ["a"]`, s.bodies);
+      (s.bodies as unknown[]).forEach((b, i) => body(b, `bodies.${i}`));
+      if (!obj(s.op)) no("op", `must be { kind: "move" | "mirror" | "linear" | "circular", ... }`, s.op);
+      const op = s.op as Loose;
+      oneOf(op, "kind", ["move", "mirror", "linear", "circular", "scale", "scaleXYZ"], "op.kind");
+      const count = () => number(op, "count", "op.count", false, (x) => Number.isInteger(x) && x >= 2, "a whole number, 2 or more (it counts the original)");
+      if (op.kind === "move") vector(op, "translate", "op.translate");
+      if (op.kind === "mirror") plane(op.plane, "op.plane");
+      if (op.kind === "linear") (vector(op, "dir", "op.dir"), number(op, "spacing", "op.spacing"), count());
+      if (op.kind === "circular") (axis(op.axis, "op.axis"), count(), number(op, "angle", "op.angle"));
+      if (op.kind === "scale") (vector(op, "center", "op.center"), number(op, "factor", "op.factor", false, (x) => x > 0, "a number more than 0"));
+      break;
+    }
+  }
+}
+
 /** A value set at a path ("entities.0.w") in a step. */
 function setAt(obj: Loose, path: string, value: unknown): void {
   const keys = path.split(".");
@@ -227,13 +386,22 @@ export function assistMethods(app: App, idle: () => Promise<boolean>) {
   /** Steps as written, made whole: ids and names given where missing, the app's defaults filled in. */
   const whole = (steps: Loose[], among: Feature[]): Feature[] => {
     const taken = [...among];
-    const full = steps.map((raw) => {
+    // (What there is before each step: the step ids and their kinds, and the bodies shown when steps are added.)
+    const ids = new Map(among.map((f) => [f.id, f.type as string]));
+    const shown = new Set(among.length ? app.view.bodyList.map((b) => b.id) : []);
+    const types = new Set(Object.keys(LABELS));
+    const curves = new Map<string, Set<string>>();
+    const full = steps.map((raw, i) => {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error(`Step ${i + 1}: a step is { type, ... } - it is ${JSON.stringify(raw)?.slice(0, 60)}.`);
       const s = fullStep(raw);
       if (typeof s.type !== "string") throw new Error(`A step needs a "type": ${JSON.stringify(raw).slice(0, 80)}`);
+      checkStep(s, i + 1, ids, shown, types, curves);
       const label = s.type[0].toUpperCase() + s.type.slice(1);
       let n = taken.filter((f) => f.type === s.type).length + 1;
       const id = typeof s.id === "string" && s.id ? s.id : `${s.type}${n}`;
-      if (taken.some((f) => f.id === id)) throw new Error(`There is already a step with the id "${id}". Use sg.change("${id}", {...}) to change it, or another id.`);
+      if (taken.some((f) => f.id === id)) throw new Error(`Step ${i + 1}: there is already a step with the id "${id}". Use sg.change("${id}", {...}) to change it, or another id.`);
+      ids.set(id, s.type);
+      if (s.type === "sketch" && Object.keys(s).every((k) => PLAIN_SKETCH.has(k) || (k === "boundary" && !(s.boundary as unknown[] | undefined)?.length))) curves.set(id, new Set((s.entities as Loose[]).map((e) => e.id as string)));
       while (taken.some((f) => f.name === `${label} ${String(n).padStart(2, "0")}`)) n++;
       const f = { ...s, id, name: typeof s.name === "string" && s.name ? s.name : `${label} ${String(n).padStart(2, "0")}` } as unknown as Feature;
       taken.push(f);
@@ -292,7 +460,10 @@ export function assistMethods(app: App, idle: () => Promise<boolean>) {
     async make(steps: Loose[] | Loose, name?: string) {
       closeWindows();
       app.setTool(null);
+      // (Anything but a list of steps or a project made an empty project, or threw the language's own words.)
+      if (!steps || typeof steps !== "object") throw new Error(`sg.make takes a list of steps (or a whole project) - it was given ${JSON.stringify(steps)?.slice(0, 60)}.`);
       const given = Array.isArray(steps) ? { features: steps } : steps;
+      if (!Array.isArray(given.features) || !given.features.length) throw new Error(`sg.make needs at least one step: sg.make([{ id: "s", type: "sketch", ... }, ...], "Name").`);
       const list = whole((given.features as Loose[]) ?? [], []);
       const doc = parseProject(JSON.stringify({ format: "super", version: 2, ...given, name: name ?? (given.name as string) ?? "Untitled", features: list }));
       if (!features().length) {
@@ -321,13 +492,30 @@ export function assistMethods(app: App, idle: () => Promise<boolean>) {
       app.setTool(null);
       const id = stepOf(key).id;
       app.store.commit((d) => {
-        const f = d.features.find((x) => x.id === id) as unknown as Loose;
+        const at = d.features.findIndex((x) => x.id === id);
+        const f = d.features[at] as unknown as Loose;
+        const was = structuredClone(f);
         const full = fullStep({ ...patch, type: f.type });
         for (const [k, v] of Object.entries(full)) {
           if (k === "type" || k === "id") continue;
           setAt(f, k, v);
           const ex = f.exprs as Record<string, string> | undefined;
           if (ex && k !== "exprs") for (const p of Object.keys(ex)) if (p === k || p.startsWith(k + ".")) delete ex[p];
+        }
+        // The step as changed is held to what a step takes, as one added is ("distance": "6" broke the engine down).
+        // Not what was wrong with it before the change: that is the step's own, and stays as it was.
+        const ids = new Map(d.features.slice(0, at).map((x) => [x.id, x.type as string]));
+        const check = (x: Loose) => checkStep(x, at + 1, ids, new Set(app.view.bodyList.map((b) => b.id)), new Set(Object.keys(LABELS)), new Map());
+        try {
+          check(f);
+        } catch (e) {
+          let before = true;
+          try {
+            check(was);
+          } catch {
+            before = false;
+          }
+          if (before) throw e;
         }
       });
       return report();

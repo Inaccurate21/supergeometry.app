@@ -61,6 +61,39 @@ const checks: [string, () => string][] = [
     assert.ok(loop.entities.length <= 2);
     return `${entities.length} curves, ${size.map((v) => v.toFixed(1)).join(" x ")} mm`;
   }],
+  ["character references in values (&#10; line breaks) and a > inside a value", () => {
+    const area = (body: string) => arrangement(parseSVG(`<svg width="100mm" height="100mm" viewBox="0 0 100 100">${body}</svg>`).entities).regions.map((r) => r.area);
+    const a = area(`<path d="M0 0&#10;L10 0&#xA;L10 10&#10;L0 10Z"/>`);
+    const b = area(`<polygon points="0,0&#10;10,0&#10;10,10&#10;0,10"/>`);
+    const c = area(`<rect data-note="a &gt; b > c" width="4" height="4"/>`);
+    assert.ok(a.length === 1 && near(a[0], 100, 1e-6), JSON.stringify(a));
+    assert.ok(b.length === 1 && near(b[0], 100, 1e-6), JSON.stringify(b));
+    assert.ok(c.length === 1 && near(c[0], 16, 1e-6), JSON.stringify(c));
+    return "squares of 100, 100 and 16 mm²";
+  }],
+  ["an svg inside the drawing fits its viewBox into its width and height", () => {
+    const one = (inner: string) => {
+      const { entities } = parseSVG(`<svg width="100mm" height="100mm" viewBox="0 0 100 100">${inner}<rect x="50" y="0" width="1" height="1"/></svg>`);
+      const big = arrangement(entities).regions.map((r) => r.area).sort((p, q) => q - p);
+      return { area: big[0], entities };
+    };
+    // 10 units across drawn 20 wide: twice the size.
+    const a = one(`<svg x="10" y="10" width="20" height="20" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>`);
+    assert.ok(near(a.area, 400, 1e-6), String(a.area));
+    // Not the same proportions: the same scale both ways (the smaller), centred; or stretched with "none".
+    const b = one(`<svg width="40" height="20" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>`);
+    assert.ok(near(b.area, 400, 1e-6), String(b.area));
+    const c = one(`<svg width="40" height="20" viewBox="0 0 10 10" preserveAspectRatio="none"><rect width="10" height="10"/></svg>`);
+    assert.ok(near(c.area, 800, 1e-6), String(c.area));
+    // Centred: the 20 x 20 square sits from 10 to 30 across, the 1 x 1 at 50 to 51 - 41 wide together.
+    const r = b.entities.filter((e: any) => e.kind === "rect") as any[];
+    const xs = r.flatMap((e) => [e.center[0] - e.w / 2, e.center[0] + e.w / 2]);
+    assert.ok(near(Math.max(...xs) - Math.min(...xs), 41, 1e-6), JSON.stringify(xs));
+    // No width and height: as before, only moved by x and y.
+    const d = one(`<svg x="5" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>`);
+    assert.ok(near(d.area, 100, 1e-6), String(d.area));
+    return "400, 400, 800, 100 mm²";
+  }],
 ];
 let failed = 0;
 for (const [name, fn] of checks) {

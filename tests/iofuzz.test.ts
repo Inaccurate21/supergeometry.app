@@ -2,7 +2,7 @@
 // absurd files: they refuse with a message or read what makes sense, never
 // hang, and never hand the sketch NaN or infinite numbers. DXF out → in is exact.
 (globalThis as any).window ??= globalThis;
-const { parseDXF, objToStl } = await import("../src/io/insert");
+const { parseDXF, objToStl, unreadable } = await import("../src/io/insert");
 const { parseSVG } = await import("../src/io/svg");
 const { sketchToDXF } = await import("../src/io/dxf");
 import type { SketchEntity } from "../src/doc/types";
@@ -76,5 +76,23 @@ tryRead("OBJ: junk", () => objToStl(junk(4000)), (b) => b instanceof Uint8Array)
 tryRead("OBJ: faces pointing at points that don't exist", () => objToStl("v 0 0 0\nv 1 0 0\nf 1 2 99\nf -5 1 2\n"), (b) => b instanceof Uint8Array);
 tryRead("OBJ: a 200-sided polygon face", () => objToStl(Array.from({ length: 200 }, (_, i) => `v ${Math.cos(i / 32)} ${Math.sin(i / 32)} 0`).join("\n") + "\nf " + Array.from({ length: 200 }, (_, i) => i + 1).join(" ")), (b) => b instanceof Uint8Array && b.length > 84);
 tryRead("OBJ: NaN coordinates", () => objToStl("v nan 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"), (b) => b instanceof Uint8Array);
+{
+  // A face written over two lines (a backslash at the end of the first, as the format allows): all its points (it
+  // lost the ones on the second line, and a square came in as a triangle).
+  const stl = objToStl("v 0 0 0\nv 10 0 0\nv 10 10 0\nv 0 10 0\nf 1 2 \\\n3 4\n");
+  const n = new DataView(stl.buffer, stl.byteOffset).getUint32(80, true);
+  check("OBJ: a face carried on to the next line keeps all its points", n === 2, `${n} triangles`);
+}
+
+// ------------------------------------------------------------------ STL
+{
+  // A text STL cut off part way: refused as cut short (it came in as the triangles before the cut, an open skin).
+  const tri = (z: number) => ` facet normal 0 0 1\n  outer loop\n   vertex 0 0 ${z}\n   vertex 1 0 ${z}\n   vertex 0 1 ${z}\n  endloop\n endfacet\n`;
+  const whole = `solid Vertex printer part\n${Array.from({ length: 20 }, (_, i) => tri(i)).join("")}endsolid Vertex printer part\n`;
+  const enc = (s: string) => new TextEncoder().encode(s);
+  check("STL: a whole text file is read", unreadable(enc(whole), "stl") === null && unreadable(enc(whole.toUpperCase().replace(/\n/g, "\r\n")), "stl") === null, unreadable(enc(whole), "stl"));
+  const cuts = [0.33, 0.55, 0.61, 0.9, 0.97].map((k) => unreadable(enc(whole.slice(0, Math.floor(whole.length * k))), "stl"));
+  check("STL: a text file cut off part way is refused as cut short", cuts.every((w) => !!w && /cut short/.test(w)), cuts);
+}
 
 process.exit(failed ? 1 : 0);

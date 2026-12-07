@@ -95,7 +95,7 @@ export function keepSizes(doc: ProjectDoc, from: Units, to: Units): { changed: n
   };
   for (const f of doc.features) {
     for (const [path, expr] of Object.entries(f.exprs ?? {})) if (kindOfPath(path) !== "length") mark(expr);
-    if (f.type === "sketch") for (const c of f.constraints ?? []) if (c.expr && c.prop === "angle") mark(c.expr);
+    if (f.type === "sketch") for (const c of f.constraints ?? []) if (c.expr && (c.prop === "angle" || c.prop === "turn")) mark(c.expr);
     // (A sketch pattern's count: "6 in" read as a number is 152.)
     if (f.type === "sketch") for (const r of f.repeats ?? []) if (r.countExpr) mark(r.countExpr);
   }
@@ -116,7 +116,7 @@ export function keepSizes(doc: ProjectDoc, from: Units, to: Units): { changed: n
     for (const [path, expr] of Object.entries(f.exprs ?? {})) if (kindOfPath(path) === "length") f.exprs![path] = length(expr);
     if (f.type !== "sketch") continue;
     for (const c of f.constraints ?? []) {
-      if (c.expr && c.prop !== "angle") c.expr = length(c.expr);
+      if (c.expr && c.prop !== "angle" && c.prop !== "turn") c.expr = length(c.expr);
       if (c.atExpr) c.atExpr = c.atExpr.map((e) => (e ? length(e) : e));
     }
   }

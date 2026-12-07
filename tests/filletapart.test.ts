@@ -63,4 +63,18 @@ for (const slope of [15, 30, 5]) {
   check("a plate's four corners at once: four rounds", !b.err && rounds(b.r).length === 4 && near(volume(b.body), 60 * 40 * 10 - (36 - Math.PI * 9) * 4 * 10, 1e-3), `${rounds(b.r).length} ${b.errors}`);
 }
 
+// A size of 0 (a variable set to 0) or below: refused in words. 0 gave a round or a bevel of 1 mm, below 0 nothing,
+// and nothing was said.
+{
+  const p = sketch("z", XY(), [rect("zr", 0, 0, 40, 30)]);
+  const pb: Feature[] = [p, extrude("E", p, 20)];
+  const rp: any = await regenerate(pb);
+  const e = rp.bodies[0].edges.find((x: any) => near(x.mid[1], 0, 1e-6) && near(x.mid[2], 20, 1e-6));
+  for (const type of ["fillet", "chamfer"])
+    for (const radius of [0, -2]) {
+      const a = await after([...pb, { id: "F", name: "F", type, edges: [ref("E", e)], radius } as Feature], "E");
+      check(`${type} of size ${radius}: refused, must be more than 0`, /must be more than 0/.test(a.errors.join()) && near(volume(a.body), 24000, 1e-6), `${a.errors} ${volume(a.body)}`);
+    }
+}
+
 done();

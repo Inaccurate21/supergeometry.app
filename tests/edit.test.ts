@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { SketchEntity } from "../src/doc/types";
 import { chamferCorner, splitAny, connectedChain, extend, filletCorner, filletEnds, joinEnds, offsetChain, splitEntity, mirrorXf, offsetEntity, transformEntity, trim } from "../src/sketch/edit";
 import { arrangement } from "../src/sketch/regions";
-import { splinePoints } from "../src/sketch/curves";
+import { closestOnPrim, entityPrims, evalPrim, splinePoints } from "../src/sketch/curves";
 
 const kinds = (es: SketchEntity[]) => es.map((e) => e.kind).sort().join(",");
 const checks: [string, () => void][] = [
@@ -34,6 +34,24 @@ const checks: [string, () => void][] = [
   ["offset rect outward", () => {
     const o = offsetEntity({ id: "r", kind: "rect", center: [0, 0], w: 20, h: 10, rotation: 0 }, 2)!;
     assert.deepEqual([o.kind, (o as any).w, (o as any).h], ["rect", 24, 14]);
+  }],
+  ["offset a closed spline into a tight bend: one shape, no loops at its ends", () => {
+    const s: SketchEntity = { id: "s", kind: "spline", points: [[20, 0], [0, 10], [-20, 0], [0, -10]], closed: true, mode: "fit" };
+    for (const d of [-3, -6]) {
+      const r = arrangement([offsetEntity(s, d)!]).regions;
+      assert.equal(r.length, 1, `${d}: ${r.map((x) => x.area.toFixed(2))}`);
+    }
+    // Where it bends gently, the area is the shape's grown by its length times the distance.
+    const c: SketchEntity = { id: "c", kind: "spline", points: Array.from({ length: 8 }, (_, i) => [10 * Math.cos((i * Math.PI) / 4) * (i % 2 ? 1.3 : 1), 10 * Math.sin((i * Math.PI) / 4)] as [number, number]), closed: true, mode: "fit" };
+    const a0 = arrangement([c]).regions[0].area;
+    const pts = entityPrims(c)[0];
+    let len = 0;
+    for (let i = 1; i <= 400; i++) { const [p, q] = [evalPrim(pts, (i - 1) / 400), evalPrim(pts, i / 400)]; len += Math.hypot(q[0] - p[0], q[1] - p[1]); }
+    for (const d of [-3, -1, 1, 3]) {
+      const a = arrangement([offsetEntity(c, d)!]).regions;
+      const want = a0 + d * len + Math.PI * d * d;
+      assert.ok(a.length === 1 && Math.abs(a[0].area - want) < 1e-3 * want, `${d}: ${a.map((x) => x.area)} / ${want}`);
+    }
   }],
   ["extend a line to a circle", () => {
     const es: SketchEntity[] = [{ id: "l", kind: "line", a: [-5, 0], b: [0, 0] }, { id: "c", kind: "circle", center: [20, 0], radius: 5 }];
@@ -134,6 +152,16 @@ const checks: [string, () => void][] = [
     const m = transformEntity({ id: "r", kind: "rect", center: [10, 0], w: 4, h: 2, rotation: 0 }, mirrorXf([0, -1], [0, 1]), true) as any;
     assert.ok(Math.abs(m.center[0] + 10) < 1e-9 && Math.abs(m.w - 4) < 1e-9);
   }],
+  ["the nearest point on a circle just before its start is found exactly", () => {
+    // (Points 30 outside a circle of 500, just either side of where it starts: where its first and last samples
+    // were equally near, the nearest point was looked for after the start only, and found 0.8 off.)
+    const P = entityPrims({ id: "c", kind: "circle", center: [0, 0], radius: 500 })[0];
+    for (let k = -20; k <= 20; k++) {
+      const a = (k * Math.PI) / 1920;
+      const c = closestOnPrim(P, [530 * Math.cos(a), 530 * Math.sin(a)]).pt;
+      assert.ok(Math.hypot(c[0] - 500 * Math.cos(a), c[1] - 500 * Math.sin(a)) < 1e-4, `${k}: ${c}`);
+    }
+  }],
 ];
 
 let n = 0;
@@ -163,10 +191,49 @@ checks.push(
     assert.equal(k.entities.length, 1);
     assert.equal((k.entities[0] as any).closed, false);
   }],
+  ["split a spline of control points or a part of an ellipse: the pieces stay on the curve", () => {
+    // (A control spline's split point went in among its control points, which the curve does not pass through: the
+    // pieces bent 4 mm off a 40 mm curve. A part of an ellipse became splines 0.04 off it.)
+    const off = (pieces: SketchEntity[], was: SketchEntity) => {
+      const p0 = entityPrims(was)[0];
+      let worst = 0;
+      for (const e of pieces) for (const p of entityPrims(e)) for (let i = 0; i <= 100; i++) worst = Math.max(worst, closestOnPrim(p0, evalPrim(p, i / 100)).d);
+      return worst;
+    };
+    const ctrl: SketchEntity = { id: "s", kind: "spline", points: [[0, 0], [10, 20], [20, -10], [30, 15], [40, 0]], closed: false, mode: "control" };
+    const at = evalPrim(entityPrims(ctrl)[0], 0.5);
+    const a = splitAny([ctrl], "s", at, 1, true, nid)!;
+    assert.equal(a.entities.length, 2);
+    assert.ok(off(a.entities, ctrl) < 0.2, String(off(a.entities, ctrl)));
+    // Its ends where they were.
+    const ends = a.entities.map((x) => (x as Extract<SketchEntity, { kind: "spline" }>).points);
+    assert.ok(Math.hypot(...ends[0][0]) < 1e-9 && Math.hypot(ends[1][ends[1].length - 1][0] - 40, ends[1][ends[1].length - 1][1]) < 1e-9, JSON.stringify(ends.map((e) => [e[0], e[e.length - 1]])));
+    const ring: SketchEntity = { ...ctrl, points: ctrl.points.slice(0, 4), closed: true };
+    const r = splitAny([ring], "s", evalPrim(entityPrims(ring)[0], 0.3), 1, true, nid)!;
+    assert.ok(r.entities.length === 1 && (r.entities[0] as any).closed === false && off(r.entities, ring) < 0.2, String(off(r.entities, ring)));
+    const ell: SketchEntity = { id: "e", kind: "ellipse", center: [0, 0], rx: 20, ry: 8, rotation: 0.3, a0: 0, sweep: 2 };
+    const e = splitAny([ell], "e", evalPrim(entityPrims(ell)[0], 0.3), 1, true, nid)!;
+    assert.equal(kinds(e.entities), "ellipse,ellipse");
+    assert.ok(off(e.entities, ell) < 1e-9, String(off(e.entities, ell)));
+  }],
   ["control-point spline starts and ends on its first and last points", () => {
     const pts = splinePoints([[0, 0], [10, 10], [20, -5], [30, 0]], false, "control");
     assert.deepEqual(pts[0], [0, 0]);
     assert.deepEqual(pts[pts.length - 1], [30, 0]);
+  }],
+  ["trim a circle touched once where it starts: it goes, no piece of no length left", () => {
+    const c: SketchEntity = { id: "c", kind: "circle", center: [0, 0], radius: 10 };
+    for (const other of [
+      { id: "l", kind: "line", a: [10, 0], b: [20, 0] },
+      { id: "l", kind: "line", a: [10, -5], b: [10, 5] },
+      { id: "l", kind: "circle", center: [20, 0], radius: 10 },
+    ] as SketchEntity[]) assert.deepEqual(trim([c, other], "c", [0, 10]).map((e) => e.id), ["l"]);
+    const el: SketchEntity = { id: "c", kind: "ellipse", center: [0, 0], rx: 10, ry: 5, rotation: 0 };
+    assert.deepEqual(trim([el, { id: "l", kind: "line", a: [10, -5], b: [10, 5] }], "c", [0, 5]).map((e) => e.id), ["l"]);
+    // Cut twice, once where it starts: the half not tapped stays.
+    const out = trim([c, { id: "l", kind: "line", a: [-20, 0], b: [20, 0] }], "c", [0, -10]);
+    const arc = out.find((e) => e.id === "c");
+    assert.ok(arc?.kind === "arc" && Math.hypot(arc.a[0] - arc.b[0], arc.a[1] - arc.b[1]) > 19.99);
   }],
 );
 

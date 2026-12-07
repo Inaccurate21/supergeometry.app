@@ -29,7 +29,7 @@ const faceTap = (r: any, body: string, pred: (f: any) => boolean) => {
   return { body, center: f.center, normal: f.normal, area: f.area, ...(f.step ? { step: f.step } : {}) };
 };
 const edgeTaps = (r: any, body: string, pred: (e: any) => boolean) =>
-  r.bodies.find((b: any) => b.id === body).edges.filter(pred).map((e: any) => ({ body, mid: e.mid, dir: e.dir, length: e.length, ...(e.steps ? { steps: e.steps } : {}) }));
+  r.bodies.find((b: any) => b.id === body).edges.filter(pred).map((e: any) => ({ body, mid: e.mid, dir: e.dir, length: e.length, ...(e.steps ? { steps: e.steps } : {}), ...(e.curves ? { curves: e.curves } : {}) }));
 
 // The part, made step by step with taps, sizes from variables.
 const doc: any = { variables: [{ name: "W", expr: "80" }, { name: "D", expr: "50" }, { name: "H", expr: "30" }], features: [] };
@@ -69,7 +69,7 @@ const run = async (label: string, edit: (d: any) => void) => {
 };
 
 // Sizes changed: every tap still finds its face or edge (no false "gone").
-for (const [k, v] of [["W", "120"], ["W", "50"], ["D", "80"], ["H", "60"], ["H", "18"]]) {
+for (const [k, v] of [["W", "120"], ["W", "100"], ["D", "80"], ["H", "60"], ["H", "18"]]) {
   const o = await run(`${k}=${v}`, (d) => (d.variables.find((x: any) => x.name === k).expr = v));
   check(`${k} = ${v}: every step still builds`, !o.msg && !o.notes, o.msg + o.notes);
 }
@@ -81,12 +81,20 @@ check("walls made 4 thick: the bosses stay on the floor", !o.msg && !o.notes, o.
 
 // Switched off: whatever was built on what's gone says so, the rest carries on.
 o = await run("shell off", (d) => (d.features.find((f: any) => f.id === "sh").suppressed = true));
-check("shell off: the boss sketch stays where it was, with a note (it used to jump to the top face)", /s2: The face this sketch was drawn on is gone/.test(o.notes), o.notes);
-check("…the bosses' fillet says its edges are gone (it used to round other edges)", /f2: An edge it was built on is gone/.test(o.msg), o.msg);
+check("shell off: the boss sketch stays where it was, with a note (it used to jump to the top face)", /s2: The face this sketch was drawn on was made by a step that is switched off: it stays where it was/.test(o.notes), o.notes);
+check("…the bosses' fillet says its edges are gone, made by a step switched off (it used to round other edges)", /f2: An edge it was built on was made by a step that is switched off - turn that step back on/.test(o.msg), o.msg);
 o = await run("bosses off", (d) => (d.features.find((f: any) => f.id === "e2").suppressed = true));
-check("bosses off: the fillet round their feet says its edges are gone", /f2: An edge it was built on is gone/.test(o.msg) && !/s2|s3/.test(o.msg + o.notes), o.msg + o.notes);
+check("bosses off: the fillet round their feet says its edges are gone, made by a step switched off", /f2: An edge it was built on was made by a step that is switched off - turn that step back on/.test(o.msg) && !/s2|s3/.test(o.msg + o.notes), o.msg + o.notes);
 o = await run("corners off", (d) => (d.features.find((f: any) => f.id === "f1").suppressed = true));
 check("corner fillet off: everything after it still builds", !o.msg && !o.notes, o.msg + o.notes);
+
+// A step put in before: a notch cut away one of the four corners the first fillet rounds. That corner is gone and
+// the fillet says so (it went to another corner, already rounded: three rounded, nothing said).
+o = await run("notch before", (d) => {
+  const nk = [{ id: "nk", kind: "rect", center: [40, 25], w: 10, h: 10, rotation: 0 }];
+  d.features.splice(2, 0, { id: "s0", name: "Sketch 00", type: "sketch", plane: XY, entities: nk, constraints: [] }, { id: "e0", name: "Extrude 00", type: "extrude", source: { kind: "profile", sketch: "s0", regions: regs(nk) }, distance: 40, mode: "cut", target: "box" });
+});
+check("a corner notched away before the fillet: the fillet says its edge is gone", /f1: An edge it was built on is gone/.test(o.msg), o.msg + o.notes);
 
 // Old projects (taps stored before steps were remembered) work as they did.
 o = await run("old taps", (d) => {

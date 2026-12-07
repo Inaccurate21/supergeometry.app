@@ -442,7 +442,9 @@ function residuals(c: SketchConstraint, get: Lookup): number[] {
         const d1 = c.rev?.[0] ? [-r1[0], -r1[1]] : r1;
         const d2 = c.rev?.[1] ? [-r2[0], -r2[1]] : r2;
         const ang = Math.atan2(d1[0] * d2[1] - d1[1] * d2[0], d1[0] * d2[0] + d1[1] * d2[1]);
-        return [wrap(Math.abs(ang) - (c.value * Math.PI) / 180)];
+        // (The angle between two lines is 0 to 180 degrees: -30 is 30 the other way round, 270 is 90. Either was
+        // refused as contradicting the sketch, with nothing else on it.)
+        return [wrap(Math.abs(ang) - Math.abs(wrap((c.value * Math.PI) / 180)))];
       }
       const s = sizeOf(e, c.prop);
       if (s === null) return [];
@@ -662,7 +664,10 @@ function solveGroup(entities: SketchEntity[], live: SketchConstraint[], opts: So
   if (!opts.drag?.length) {
     const at = new Map(movers.map((e, i) => [e.id, i]));
     for (const c of live) {
-      const pair = (c.type === "parallel" || c.type === "perpendicular") && c.curves?.length === 2;
+      // (The angle between two lines too: typed again from 45 to 135, or changed by a variable, the free line was met
+      // by shrinking it to a speck at the corner.)
+      const between = c.type === "dim" && c.prop === "angle" && c.curves?.length === 2 && c.value !== undefined;
+      const pair = ((c.type === "parallel" || c.type === "perpendicular") && c.curves?.length === 2) || between;
       // (Parallel, Perpendicular: the second line is the one turned - the first if only that one may move.)
       const which = pair ? (at.has(c.curves![1]) ? 1 : 0) : 0;
       const i = (pair || c.curves?.length === 1) && !c.pts?.length ? at.get(c.curves![which]) : undefined;
@@ -674,10 +679,19 @@ function solveGroup(entities: SketchEntity[], live: SketchConstraint[], opts: So
         const o = entities.find((x) => x.id === c.curves![1 - which]);
         if (o?.kind !== "line") continue;
         const base = Math.atan2(o.b[1] - o.a[1], o.b[0] - o.a[0]) + (c.type === "perpendicular" ? Math.PI / 2 : 0);
+        if (between) {
+          // Measured along each line's way (`rev`: from its b end): the turned line's way that far round from the
+          // other's, on the side nearer where it is.
+          const from = base + (c.rev?.[1 - which] ? Math.PI : 0);
+          const own = c.rev?.[which] ? Math.PI : 0;
+          const v = (c.value! * Math.PI) / 180;
+          const [p, q] = [from + v - own, from - v - own];
+          want = Math.abs(wrap(p - now)) <= Math.abs(wrap(q - now)) ? p : q;
+        }
         // (Either way along it will do: the nearer.)
-        want = Math.abs(wrap(base - now)) <= Math.PI / 2 ? base : base + Math.PI;
+        else want = Math.abs(wrap(base - now)) <= Math.PI / 2 ? base : base + Math.PI;
       }
-      if (c.type === "dim" && c.prop === "angle" && c.value !== undefined) want = (c.value * Math.PI) / 180;
+      if (c.type === "dim" && c.prop === "angle" && c.value !== undefined && !between) want = (c.value * Math.PI) / 180;
       else if (c.type === "horizontal") want = Math.abs(wrap(now)) < Math.PI / 2 ? 0 : Math.PI;
       else if (c.type === "vertical") want = wrap(now) > 0 ? Math.PI / 2 : -Math.PI / 2;
       if (want === null || Math.abs(wrap(want - now)) < Math.PI / 6) continue;
@@ -685,10 +699,15 @@ function solveGroup(entities: SketchEntity[], live: SketchConstraint[], opts: So
       const mx = (e.a[0] + e.b[0]) / 2;
       const my = (e.a[1] + e.b[1]) / 2;
       const h = Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]) / 2;
-      x0[o] = mx - h * Math.cos(want);
-      x0[o + 1] = my - h * Math.sin(want);
-      x0[o + 2] = mx + h * Math.cos(want);
-      x0[o + 3] = my + h * Math.sin(want);
+      // An angle between two lines: turned round its end that is tied (joined at the corner), when only one is - turned
+      // round its middle, the join pulled that end back and the line came out shorter.
+      const tied = (p: "a" | "b") => live.some((k) => k.type !== "dim" && !!k.pts?.some((q) => q.e === e.id && q.p === p));
+      const pivot = between && tied("a") !== tied("b") ? (tied("a") ? -1 : 1) : 0;
+      const [px, py] = [mx + pivot * h * Math.cos(now), my + pivot * h * Math.sin(now)];
+      x0[o] = px - (1 + pivot) * h * Math.cos(want);
+      x0[o + 1] = py - (1 + pivot) * h * Math.sin(want);
+      x0[o + 2] = px + (1 - pivot) * h * Math.cos(want);
+      x0[o + 3] = py + (1 - pivot) * h * Math.sin(want);
     }
   }
   const byId = new Map(entities.map((e) => [e.id, e]));

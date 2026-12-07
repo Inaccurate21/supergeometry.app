@@ -85,4 +85,11 @@ check("nothing drawn, or one line: nothing", overlaps([]).length === 0 && overla
   const es = [{ id: "a", kind: "line", a: [5, 0], b: [5 + 1e-9, 10] }, { id: "b", kind: "line", a: [5, 2], b: [5 - 1e-9, 12] }] as SketchEntity[];
   check("upright lines on one another, leaning a hair either way: their overlap found", overlaps(es).length === 1, JSON.stringify(overlaps(es)));
 }
+// Two doubled lines a hair further apart than counts as on one another (filed in one bin): both pairs named.
+{
+  const o = overlaps([L("a", [0, 0], [100, 0]), L("b", [0, 0], [100, 0]), L("c", [0, 0.015], [100, 0.015]), L("d", [0, 0.015], [100, 0.015])]);
+  check("two doubled lines 0.015 apart: both pairs found", o.length === 2 && o.map((x) => x.ids.sort().join()).sort().join("|") === "a,b|c,d", JSON.stringify(o));
+  const t = overlaps([L("a", [0, 0], [100, 0]), L("b", [0, 0], [100, 0]), L("c", [0, 0], [100, 0.024])]);
+  check("a doubled line, and a third from its end at a hair of an angle: the doubled pair found", t.length === 1 && t[0].ids.sort().join() === "a,b", JSON.stringify(t));
+}
 done();

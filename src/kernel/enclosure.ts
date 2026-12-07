@@ -263,7 +263,19 @@ export function lipOn(body: Shape3D, faces: Face[], f: LipFeature, notes?: strin
         const e = Math.min(w, 0.5);
         const wider = moved(face.clone().outerWire(), e, true);
         if (wider) {
-          const reach = body.boundingBox.width + body.boundingBox.height + body.boundingBox.depth;
+          // (Down only as far as the face's own walls go: what lies deeper is what they stand on. A plug standing on
+          // a wider plate - a lid's - has the plate past its outline, and was refused.)
+          const at = face.center.toTuple() as Vec3;
+          const outline = face.clone().outerWire().edges;
+          const walls = body.faces.filter((g) => !g.isSame(face) && g.edges.some((x) => outline.some((o) => o.isSame(x))));
+          const below = (g: Face): number => {
+            const [lo, hi] = g.boundingBox.bounds as [Vec3, Vec3];
+            let d = 0;
+            for (const x of [lo[0], hi[0]]) for (const y of [lo[1], hi[1]]) for (const z of [lo[2], hi[2]]) d = Math.max(d, -dot(sub([x, y, z], at), n));
+            return d;
+          };
+          const deep = walls.length ? Math.max(...walls.map(below)) : 0;
+          const reach = Math.min(body.boundingBox.width + body.boundingBox.height + body.boundingBox.depth, deep > 1e-6 ? deep : Infinity);
           const column = (g: Face): Shape3D => basicFaceExtrusion(g.translate(scale(n, -reach)), new Vector(scale(n, reach + h))) as Shape3D;
           const past = column(wider).cut(column(face.clone())) as Shape3D;
           if (measureVolume(past.intersect(body) as Shape3D) > e * e * 1e-2)

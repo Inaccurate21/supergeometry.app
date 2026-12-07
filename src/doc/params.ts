@@ -81,7 +81,8 @@ export function resolveDoc(doc: ProjectDoc): string[] {
             return v ?? x;
           }) as typeof c.at;
         if (!c.expr) continue;
-        const v = evaluate(c.expr, c.prop === "angle" ? "angle" : "length");
+        // (An ellipse's turn is an angle too: read as a length, 30 was 762 degrees in an inch project.)
+        const v = evaluate(c.expr, c.prop === "angle" || c.prop === "turn" ? "angle" : "length");
         if (v === null) problems.push(`${f.name}: "${c.expr}" can't be evaluated`);
         else c.value = v;
       }

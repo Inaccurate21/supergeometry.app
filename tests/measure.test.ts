@@ -249,4 +249,32 @@ const near = (a: number, b: number, tol = 1e-3) => Math.abs(a - b) < tol;
   check("a round bar 20 across, 30 tall: 9424.778 mm³, 20 × 20 × 30 mm", vol === "9424.778 mm³" && size === "20 × 20 × 30 mm", { before: before.map((r) => `${r.name} ${r.value}`), vol, size, got });
   check("no body by that name: nothing", (await bodySizes(fs, "nothing")) === null);
 }
+{
+  // An ellipse 10 x 4 (its edge 46.026 round, not the kernel's whole-ellipse 46.156), a 50 x 2 one (200.657, not
+  // 204.234), and the first made twice as big (92.052).
+  const e1: any[] = [{ id: "e", kind: "ellipse", center: [0, 0], rx: 10, ry: 4, rotation: 0.3 }];
+  const e2: any[] = [{ id: "f", kind: "ellipse", center: [0, 40], rx: 50, ry: 2, rotation: 0 }];
+  const fs: any[] = [sketch("s1", XY(0), e1), extrude("E1", sketch("s1", XY(0), e1), 3), sketch("s2", XY(0), e2), extrude("E2", sketch("s2", XY(0), e2), 3)];
+  const big = { id: "T", name: "T", type: "transform", bodies: ["E1"], copy: true, op: { kind: "scale", center: [0, 0, 0], factor: 2 } };
+  const { by, view } = await viewOf([...fs, big]);
+  const len = (id: string) => {
+    const e = by.get(id).edges.findIndex((x: any) => x.type === "ELLIPSE");
+    return value(measureRows(view, [{ kind: "edge", body: id, edge: e } as any], false), /^Length/);
+  };
+  const got = [len("E1"), len("E2"), len("T:E1:0")];
+  check("ellipse edges: 46.026, 200.657, and twice the first 92.052 long", near(got[0], 46.026) && near(got[1], 200.657) && near(got[2], 92.052), got);
+}
+// A mesh with its top missing (an open box): no volume, said - not a figure that means nothing.
+{
+  const { stlOfTriangles } = await import("../src/io/moreFormats");
+  const P = (x: number, y: number, z: number) => [x * 10, y * 10, z * 10];
+  const q = [[P(0, 0, 0), P(0, 1, 0), P(1, 1, 0), P(1, 0, 0)], [P(0, 0, 0), P(1, 0, 0), P(1, 0, 1), P(0, 0, 1)], [P(0, 1, 0), P(0, 1, 1), P(1, 1, 1), P(1, 1, 0)], [P(0, 0, 0), P(0, 0, 1), P(0, 1, 1), P(0, 1, 0)], [P(1, 0, 0), P(1, 1, 0), P(1, 1, 1), P(1, 0, 1)]];
+  const data = Buffer.from(stlOfTriangles(q.flatMap(([a, b, c, d]) => [[a, b, c], [a, c, d]]))).toString("base64");
+  const { by, view } = await viewOf([{ id: "M", name: "M", type: "import", format: "stl", fileName: "box.stl", data, apart: true, round: true }]);
+  const rows = measureRows(view, [{ kind: "body", body: [...by.keys()][0] }] as any, false);
+  const v = rows.find((r) => r.name === "Volume")?.value;
+  check("an open box mesh: its volume is none, it is not closed (it showed 667 or 800 mm³)", v === "none - it is not closed", v);
+  const { view: v2, by: by2 } = await viewOf(block("C", 10, 10, 10));
+  check("... a closed block still 1000 mm³", measureRows(v2, [{ kind: "body", body: [...by2.keys()][0] }] as any, false).find((r) => r.name === "Volume")?.value === "1000 mm³");
+}
 done();

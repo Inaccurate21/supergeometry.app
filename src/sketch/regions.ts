@@ -44,6 +44,8 @@ export interface Arrangement {
   nodes: Vec2[];
   pieces: Piece[];
   regions: Region[];
+  /** Every piece, those that bound no shape too (a line that ends in the open): `pieces` holds only the others. */
+  drawn?: Piece[];
 }
 
 export type { RegionRef } from "../doc/types";
@@ -270,18 +272,29 @@ function computePrims(prims: Prim[]): Arrangement {
     // Cuts nearer each other than two ends are told apart (see nodeOf) are one cut. A circle that just touches a
     // line is cut there twice, a hair apart: the two were kept, the piece between them began and ended at one
     // point, and so did the rest of the circle - all of it, as one arc from a point to itself, which the kernel
-    // broke down on.
-    const along = samples[pi].pts.reduce((s, q, k, all) => (k ? s + Math.hypot(q[0] - all[k - 1][0], q[1] - all[k - 1][1]) : 0), 0) || 1;
-    const near = Math.max(1e-9, (eps * 75) / along);
-    let uniq: number[];
+    // broke down on. (Told by where they are, as nodeOf tells ends: told by how far apart along the curve, a cut a
+    // little way from a circle's seam was moved onto the seam, while the curve crossing there kept its own end, a
+    // node apart; the two no longer met, and three overlapping circles gave four regions in place of seven.)
+    // (And the curve between them stays there too: a curve crossing itself is cut twice at one point, far apart
+    // along it.)
+    const at = (t: number, u: number) => {
+      const a = evalPrim(p, t);
+      const b = evalPrim(p, u);
+      return Math.abs(a[0] - b[0]) < eps * 50 && Math.abs(a[1] - b[1]) < eps * 50;
+    };
+    const oneNode = (t: number, u: number, mid = (t + u) / 2) => at(t, u) && at(t, mid % 1);
+    let uniq: number[] = [];
     if (closed) {
-      ts = ts.map((t) => (t >= 1 - near ? 0 : t)).sort((a, b) => a - b);
-      uniq = ts.filter((t, k) => k === 0 || t - ts[k - 1] > near);
+      ts = ts.map((t) => (t >= 1 ? 0 : t)).sort((a, b) => a - b);
+      for (const t of ts) if (!uniq.length || !oneNode(t, uniq[uniq.length - 1])) uniq.push(t);
+      if (uniq.length > 1 && oneNode(uniq[uniq.length - 1], uniq[0], (uniq[uniq.length - 1] + uniq[0] + 1) / 2)) uniq.pop();
       if (uniq.length === 0) uniq = [0, 0.5];
       else if (uniq.length === 1) uniq = [uniq[0], uniq[0] + 0.5 > 1 ? uniq[0] - 0.5 : uniq[0] + 0.5].sort((a, b) => a - b);
     } else {
       // (Its own two ends stay: a cut a hair from one is that end.)
-      uniq = [0, ...ts.filter((t, k) => t > near && t < 1 - near && (k === 0 || t - ts[k - 1] > near)), 1];
+      uniq = [0];
+      for (const t of ts) if (!oneNode(t, uniq[uniq.length - 1]) && !oneNode(t, 1)) uniq.push(t);
+      uniq.push(1);
     }
     const bounds: [number, number][] = [];
     for (let k = 0; k < uniq.length - 1; k++) bounds.push([uniq[k], uniq[k + 1]]);
@@ -315,6 +328,7 @@ function computePrims(prims: Prim[]): Arrangement {
     });
   }
 
+  const drawn = pieces;
   // ---- drop dangling pieces (they can't bound a region)
   for (;;) {
     const deg = new Array(nodes.length).fill(0);
@@ -326,7 +340,7 @@ function computePrims(prims: Prim[]): Arrangement {
     if (keep.length === pieces.length) break;
     pieces = keep;
   }
-  if (!pieces.length) return { prims, nodes, pieces, regions: [] };
+  if (!pieces.length) return { prims, nodes, pieces, regions: [], drawn };
 
   // ---- half-edge traversal
   const H = pieces.length * 2;
@@ -448,7 +462,7 @@ function computePrims(prims: Prim[]): Arrangement {
     });
     return { index, outer, holes: inner, area, centroid: [cx / area, cy / area], curves, spots };
   });
-  return { prims, nodes, pieces, regions };
+  return { prims, nodes, pieces, regions, drawn };
 }
 
 /**

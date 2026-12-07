@@ -294,9 +294,13 @@ export function closestOnPrim(p: Prim, q: Vec2): { t: number; d: number; pt: Vec
     if (d < best.d) best = { t, d, pt };
   }
   let step = 1 / n;
+  // (A closed curve goes on past its start: a point just before it, where the first and last samples were equally
+  // near, was looked for after the start only - 0.8 mm off on a circle 1 m across.)
+  const loop = isClosedPrim(p);
   for (let k = 0; k < 30; k++) {
     step /= 2;
-    for (const t of [best.t - step, best.t + step]) {
+    for (let t of [best.t - step, best.t + step]) {
+      if (loop) t = t < 0 ? t + 1 : t > 1 ? t - 1 : t;
       if (t < 0 || t > 1) continue;
       const pt = evalPrim(p, t);
       const d = Math.hypot(pt[0] - q[0], pt[1] - q[1]);

@@ -633,7 +633,8 @@ export class Measurer {
       rows: [
         { name: "Size (X × Y × Z)", value: `${trim((max[0] - min[0]) / UNIT_MM[units()], 3)} × ${trim((max[1] - min[1]) / UNIT_MM[units()], 3)} × ${fmtLen(max[2] - min[2])}`, at: center },
         { name: "Surface area", value: fmtArea(area), at: center },
-        { name: "Volume", value: fmtVolume(volume), at: center },
+        // (Not closed - a mesh with a hole, a sheet: it holds no volume; the figure worked out for it meant nothing.)
+        { name: "Volume", value: b.openEdges?.length ? "none - it is not closed" : fmtVolume(volume), at: center },
         ...this.placeRows(center, "Centre"),
       ],
       anchor: center,

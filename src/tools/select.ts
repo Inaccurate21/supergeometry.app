@@ -1778,6 +1778,9 @@ export class SelectTool implements Tool {
       d.names = out.doc.names;
       if (out.doc.colors) d.colors = out.doc.colors;
       if (out.doc.materials) d.materials = out.doc.materials;
+      if (out.doc.opacity) d.opacity = out.doc.opacity;
+      if (out.doc.folders) d.folders = out.doc.folders;
+      if (out.doc.historyGroups) d.historyGroups = out.doc.historyGroups;
     });
     return this.app.store.find<FreeformFeature>(id);
   }

@@ -108,4 +108,15 @@ const mirror = (steps: string[], plane = mid) => rep(steps, { kind: "mirror", pl
   const d = await after([...base, ps, pocket], "B");
   check("a pocket cut elsewhere in the tray afterwards: only there", !d.err && near(volume(d.body), V + 2 * POST - 24, 1e-5), `${volume(d.body) - V} ${d.errors}`);
 }
+// The step a pattern of features repeats switched off in History: said so (it said the step was gone, or did nothing).
+{
+  const hs = sketch("rs", XY(10), [circle("rc", 10, 10, 3)]);
+  const plate: Feature[] = [...block("R", 100, 20, 10), hs, extrude("RH", hs, -10, "cut", { target: "R" })];
+  const pat = (steps: string[]) => ({ id: "RP", name: "Pattern", type: "transform", bodies: ["R"], copy: true, steps, op: { kind: "linear", dir: [1, 0, 0], spacing: 20, count: 3 } }) as unknown as Feature;
+  const off = (fs: Feature[]) => fs.map((f) => (f.id === "RH" ? { ...f, suppressed: true } : f));
+  const one = await after(off([...plate, pat(["RH"])]), "R");
+  check("a pattern of a hole switched off: said switched off", /is switched off - turn it back on in History/.test(one.err ?? ""), one.errors);
+  const gone = await after([...block("R", 100, 20, 10), pat(["RH"])], "R");
+  check("a pattern of a hole deleted: still said gone", /is gone/.test(gone.err ?? ""), gone.errors);
+}
 done();

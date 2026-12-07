@@ -39,4 +39,12 @@ assignMaterial(doc, ["A"], null);
 check("taken off: no material", !materialOf(doc, "A"));
 check("every material has a density and a colour", MATERIALS.every((m) => m.density > 0 && /^#[0-9a-f]{6}$/i.test(m.color)));
 check("material ids are all different", new Set(MATERIALS.map((m) => m.id)).size === MATERIALS.length);
+{
+  // The parts list as a spreadsheet: a small part keeps its figures (a 2 mm PLA cube's mass, 0.0000099 kg, said 0).
+  const { csvNumber } = await import("../src/bim/materials");
+  const pla = MATERIALS.find((m) => m.id === "pla")!;
+  check("spreadsheet: a 2 mm PLA cube's mass in kg", csvNumber(massOf(pla, 8)) === "0.00000992", csvNumber(massOf(pla, 8)));
+  check("spreadsheet: a 2 mm cube in cubic inches", csvNumber(8 / 25.4 ** 3) === "0.0004882", csvNumber(8 / 25.4 ** 3));
+  check("spreadsheet: big values keep four decimals", csvNumber(1234.56789) === "1234.5679" && csvNumber(0) === "0" && csvNumber(2) === "2");
+}
 process.exit(failed ? 1 : 0);

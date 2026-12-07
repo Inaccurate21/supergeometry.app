@@ -154,6 +154,10 @@ export function detachFreeformCopy(doc: ProjectDoc, bodyId: string, newId: strin
   };
   if (doc.colors) out.colors = Object.fromEntries(Object.entries(doc.colors).map(([k, v]) => [renameIn(`"${k}"`, bodyId, newId).slice(1, -1), v]));
   if (doc.materials) out.materials = Object.fromEntries(Object.entries(doc.materials).map(([k, v]) => [renameIn(`"${k}"`, bodyId, newId).slice(1, -1), v]));
+  // (The copy stayed see-through, in its Items folder and in its History group: it lost all three when edited.)
+  if (doc.opacity) out.opacity = Object.fromEntries(Object.entries(doc.opacity).map(([k, v]) => [renameIn(`"${k}"`, bodyId, newId).slice(1, -1), v]));
+  if (doc.folders) out.folders = rename(doc.folders);
+  if (doc.historyGroups) out.historyGroups = doc.historyGroups.map((g) => ({ ...g, steps: g.steps.flatMap((s) => (s !== t.id ? [s] : left.length ? [s, newId] : [newId])) }));
   // The copy's name in Items stays what it was.
   if (!out.names?.[newId] && doc.names?.[bodyId]) out.names = { ...out.names, [newId]: doc.names[bodyId] };
   return { doc: out, id: newId };

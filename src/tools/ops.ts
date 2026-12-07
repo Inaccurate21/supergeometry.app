@@ -1880,6 +1880,9 @@ export class TransformOp extends FeatureOp<TransformFeature> {
       d.hidden = doc.hidden;
       if (doc.colors) d.colors = doc.colors;
       if (doc.materials) d.materials = doc.materials;
+      if (doc.opacity) d.opacity = doc.opacity;
+      if (doc.folders) d.folders = doc.folders;
+      if (doc.historyGroups) d.historyGroups = doc.historyGroups;
     });
     this.app.setTool(null);
     this.app.setSelection(f.bodies.map((b) => ({ kind: "body" as const, body: ids.get(`${f.id}:${b}:0`) ?? `${f.id}:${b}:0` })));

@@ -66,4 +66,38 @@ const vase = [
 const vaseF: Feature[] = [sketch("v", XZ, vase), { id: "rv", name: "rv", type: "revolve", source: prof("v", vase), axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, angle: 360, mode: "new" }];
 await offsetTop("vase rim up 2", vaseF, "rv", 2, (v0) => [v0 + 2 * Math.PI * 100, v0 + 2 * Math.PI * 196]);
 
+// A block's top with a ball-shaped dimple in it (half a ball, r 8, cut from the top), pushed down: the dimple left
+// is the part of the ball still below the new top, the rest flat. A thin ring was left standing round it, from the
+// ball's wall out to where its rim went straight down (3 down: 9 pi too much; 8 down, the dimple gone: half its volume).
+{
+  const { debugBodies } = await import("../src/kernel/engine");
+  const { measureVolume } = await import("replicad");
+  const blockSq = [{ id: "b", kind: "rect", center: [0, 0], w: 40, h: 40, rotation: 0 }];
+  const half = [{ id: "a", kind: "arc", a: [0, 12], m: [8, 20], b: [0, 28] }, { id: "ax", kind: "line", a: [0, 12], b: [0, 28] }];
+  const dimpled: Feature[] = [sketch("s0", XY, blockSq), { id: "E", name: "E", type: "extrude", source: prof("s0", blockSq), distance: 20, mode: "new" } as Feature, sketch("s1", XZ, half), { id: "D", name: "D", type: "revolve", source: prof("s1", half), axis: { origin: [0, 0, 0], dir: [0, 0, 1], ref: { kind: "sketchLine", sketch: "s1", entity: "ax" } }, angle: 360, mode: "cut", target: "E" } as Feature];
+  const r0 = await regenerate(dimpled);
+  const top = r0.bodies[0].faces.find((f) => f.normal[2] > 0.99)!;
+  const cap = (h: number) => (Math.PI * h * h * (24 - h)) / 3;
+  for (const d of [-3, -8, -9]) {
+    const r = await regenerate([...dimpled, { id: "of", name: "of", type: "extrude", source: { kind: "face", face: { body: "E", center: top.center, normal: top.normal, area: top.area } }, distance: d, mode: "auto", target: "E" } as Feature]);
+    const v = Math.abs(measureVolume(debugBodies().get("E")!));
+    const want = 1600 * (20 + d) - (8 + d > 0 ? cap(8 + d) : 0);
+    const ok = !r.errors.length && Math.abs(v - want) < 1e-6 * want;
+    if (!ok) failed++;
+    console.log(ok ? "ok  " : "FAIL", `top with a ball dimple pushed ${d}: flat round what is left of the dimple`, `vol ${v.toFixed(3)} want ${want.toFixed(3)}`, r.errors.map((e) => e.message).join("; "));
+  }
+  // Move Face up 3: it closed over the dimple, a hollow sealed inside the body. Now the dimple's wall carried on
+  // straight up from its rim, as Offset Face does: a round hole 3 deep over it.
+  {
+    const r = await regenerate([...dimpled, { id: "mv", name: "mv", type: "moveFace", face: { body: "E", center: top.center, normal: top.normal, area: top.area }, translate: [0, 0, 3] } as Feature]);
+    const b = debugBodies().get("E")!;
+    const v = Math.abs(measureVolume(b));
+    const want = 1600 * 23 - (2 / 3) * Math.PI * 512 - Math.PI * 64 * 3;
+    const shells = b.wrapped ? (await import("../src/kernel/health")).subShapes(b, "SHELL").length : 0;
+    const ok = !r.errors.length && Math.abs(v - want) < 1e-6 * want && shells === 1;
+    if (!ok) failed++;
+    console.log(ok ? "ok  " : "FAIL", "top with a ball dimple moved up 3: no hollow sealed in, the dimple carried up", `vol ${v.toFixed(3)} want ${want.toFixed(3)}, ${shells} shells`, r.errors.map((e) => e.message).join("; "));
+  }
+}
+
 process.exit(failed ? 1 : 0);

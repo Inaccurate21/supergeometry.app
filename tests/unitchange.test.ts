@@ -2,7 +2,7 @@
 // The project's unit changed: nothing changes size. Every formula - a variable's, a step's, a sketch dimension's -
 // comes to what it came to before, in each unit in turn and back.
 import { keepSizes } from "../src/doc/unitChange";
-import { kindOfPath } from "../src/doc/params";
+import { kindOfPath, resolveDoc } from "../src/doc/params";
 import type { ProjectDoc, Units } from "../src/doc/types";
 import { evaluate, setUnits, setVariables } from "../src/units";
 
@@ -120,6 +120,25 @@ check("no change of unit: nothing rewritten", keepSizes(same, "mm", "mm").change
   setUnits("mm");
   setVariables(d.variables);
   check("a sketch pattern's count stays a count", d.variables[0].expr === "6" && evaluate("n", "number") === 6, d.variables[0].expr);
+}
+
+// An ellipse's turn typed with a formula is an angle: not scaled by the unit, and an angle variable reads in it.
+{
+  const mk = (units: Units, expr: string) =>
+    ({
+      format: "super", version: 2, name: "t", units,
+      variables: [{ name: "t", expr: "15" }, { name: "d", expr: "30 deg" }],
+      features: [{ id: "s1", name: "Sketch 01", type: "sketch", plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] },
+        entities: [{ id: "e", kind: "ellipse", center: [0, 0], rx: 10, ry: 5, rotation: 0 }],
+        constraints: [{ id: "c1", type: "dim", curves: ["e"], prop: "turn", value: 0, expr }] }],
+    }) as unknown as ProjectDoc;
+  const turned = (d: ProjectDoc) => (resolveDoc(d), ((d.features[0] as any).entities[0].rotation * 180) / Math.PI);
+  check("an ellipse turned by t * 2 in an inch project is turned 30 degrees", Math.abs(turned(mk("in", "t * 2")) - 30) < 1e-9);
+  check("an ellipse turned by a variable of 30 deg is turned 30 degrees", Math.abs(turned(mk("mm", "d")) - 30) < 1e-9);
+  const d = mk("mm", "t * 2");
+  keepSizes(d, "mm", "in");
+  d.units = "in";
+  check("the turn's variable stays a plain number when the unit changes", d.variables[0].expr === "15" && Math.abs(turned(d) - 30) < 1e-9, d.variables[0].expr);
 }
 
 setUnits("mm");

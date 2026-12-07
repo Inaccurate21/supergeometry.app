@@ -4,7 +4,7 @@
 import type { OutlineOffset, PlaneDef, SketchConstraint, SketchEntity, Vec2, Vec3 } from "../doc/types";
 import { roundSig, toPlane, toWorld } from "../geom";
 import type { Arrangement, Region } from "./regions";
-import { constraintError, pointOf, pointsOf, refsOf, solve } from "./constraints";
+import { constraintError, pointOf, pointsOf, refsOf, sizeOf, solve } from "./constraints";
 import { fitSpline } from "./freehand";
 import { arcFrom3, closestOnPrim, entityCorners, entityPrims, evalPrim, isClosedPrim, primSegments, samplePrim, SPLINE_PER_SPAN, splineHeights, splineHeightSamples, type Prim } from "./curves";
 
@@ -281,6 +281,9 @@ export function trim(entities: SketchEntity[], id: string, at: Vec2): SketchEnti
   const ts = crossings(prim, others).filter((t, i, a) => i === 0 || t - a[i - 1] > 1e-6);
   const tap = closestOnPrim(prim, at).t;
   const closed = isClosedPrim(prim);
+  // A closed curve's start and end are the same point: a crossing there may be found at both. (A line ending where a
+  // circle starts left a piece of no length when the circle was trimmed.)
+  if (closed && ts.length > 1 && ts[ts.length - 1] - ts[0] > 1 - 1e-6) ts.pop();
   const keep: [number, number][] = [];
   if (closed) {
     if (ts.length < 2) return list.filter((e) => e.id !== target!.id);
@@ -803,6 +806,36 @@ export function gridPointOn(e: SketchEntity, at: Vec2, step: number): Vec2 {
 }
 
 /**
+ * A curve split in pieces (`parts`, in its place): the steps that use it as part of a path (a sweep's path, a
+ * loft's guide curve) use every piece from now on. They kept the first piece alone: a sweep stopped at the split,
+ * or its path no longer joined, with no word. The same list when nothing uses the curve.
+ */
+export function followSplit<T extends { id: string }>(features: T[], sketch: string, id: string, parts: string[]): T[] {
+  let any = false;
+  const walk = (v: unknown): unknown => {
+    if (Array.isArray(v)) {
+      const out = v.map(walk);
+      return out.some((x, i) => x !== v[i]) ? out : v;
+    }
+    if (!v || typeof v !== "object") return v;
+    const o = v as Record<string, unknown>;
+    if (o.kind === "sketch" && o.sketch === sketch && Array.isArray(o.entities) && o.entities.includes(id)) {
+      any = true;
+      const had = new Set(o.entities as string[]);
+      return { ...o, entities: (o.entities as string[]).flatMap((e) => (e === id ? parts.filter((p) => p === id || !had.has(p)) : [e])) };
+    }
+    let out: Record<string, unknown> | null = null;
+    for (const k of Object.keys(o)) {
+      const w = walk(o[k]);
+      if (w !== o[k]) (out ??= { ...o })[k] = w;
+    }
+    return out ?? v;
+  };
+  const next = features.map((f) => (f.id === sketch ? f : (walk(f) as T)));
+  return any ? next : features;
+}
+
+/**
  * Split any curve where it's tapped. Lines: in half (or right at `at` with
  * `exact`). Straight-sided shapes (rectangle, polygon, outline): they come
  * apart into lines and the tapped side is split in half. Curves (arcs,
@@ -839,6 +872,22 @@ export function splitAny(entities: SketchEntity[], id: string, at: Vec2, step: n
     const a1: SketchEntity = { id, kind: "arc", a: pt(t), m: pt(t + Math.PI / 2), b: pt(t + Math.PI), construction: e.construction };
     const a2: SketchEntity = { id: n, kind: "arc", a: pt(t + Math.PI), m: pt(t + (3 * Math.PI) / 2), b: pt(t), construction: e.construction };
     return { entities: entities.flatMap((x) => (x.id === id ? [a1, a2] : [x])), parts: [id, n], exploded: true };
+  }
+  // Part of an ellipse: two parts of it, exactly. A spline of control points: each piece a spline through points on
+  // it, as Trim makes them. (They became splines through the ellipse's points, 0.04 off a 20 x 8 one, and the point
+  // split at went in among the control points - which the curve does not pass through - and bent it 4 mm off a
+  // 40 mm curve.)
+  if (!splineHeights(e) && ((e.kind === "ellipse" && e.sweep !== undefined) || (e.kind === "spline" && e.mode === "control"))) {
+    const prim = entityPrims(e)[0];
+    const T = closestOnPrim(prim, P).t;
+    if (e.kind === "spline" && e.closed) {
+      const open = { ...pieceEntity(prim, T, T + 1, e.construction), id };
+      return { entities: entities.map((x) => (x.id === id ? open : x)), parts: [id], exploded: true };
+    }
+    if (!(T > 1e-6 && T < 1 - 1e-6)) return null;
+    const n = newId();
+    const pieces = [{ ...pieceEntity(prim, 0, T, e.construction), id }, { ...pieceEntity(prim, T, 1, e.construction), id: n }];
+    return { entities: entities.flatMap((x) => (x.id === id ? pieces : [x])), parts: [id, n], exploded: e.kind === "spline" };
   }
   if (e.kind === "ellipse" || e.kind === "spline") {
     // An ellipse becomes a smooth closed spline through 12 of its points first.
@@ -1371,25 +1420,19 @@ export function offsetEntity(e: SketchEntity, d: number): SketchEntity | null {
     case "polyline":
       return offsetPolyline(e, d, base);
     case "spline": {
-      const pts = samplePrim(entityPrims(e)[0], 0, 1);
       const closed = e.closed;
-      const sign = closed && signedArea(pts) < 0 ? -1 : 1;
-      const out = pts.map((p, i) => {
-        const prev = pts[i === 0 ? (closed ? pts.length - 2 : 0) : i - 1];
-        const next = pts[i === pts.length - 1 ? (closed ? 1 : i) : i + 1];
-        const tx = next[0] - prev[0];
-        const ty = next[1] - prev[1];
-        const L = Math.hypot(tx, ty) || 1;
-        // Outward for CCW closed curves = to the right of travel.
-        return [p[0] + (ty / L) * d * sign * (closed ? 1 : -1), p[1] - (tx / L) * d * sign * (closed ? 1 : -1)] as Vec2;
-      });
-      if (e.kind !== "spline") return { ...base, kind: "polyline", points: out, closed };
+      // The curve's fine pieces moved over as a polyline's sides are: where it bends tighter than the distance, the
+      // pieces that would turn round are left out. (Each point was moved square to the curve: moved into a tight
+      // bend, the curve looped over itself there, and the shape came out with small extra shapes at its ends.)
+      const moved = offsetPolyline({ id: e.id, kind: "polyline", points: samplePrim(entityPrims(e)[0], 0, 1), closed }, d, base);
+      if (moved?.kind !== "polyline") return null;
+      const out = moved.points;
       // As few fit points as follow the curve closely (within a five-thousandth of its size): it was four per span of
       // the original, so the offset of a curve projected from an edge - 24 points, out of sight - came out a row of 97 dots.
       const xs = out.map((q) => q[0]);
       const ys = out.map((q) => q[1]);
       const size = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
-      return { ...base, kind: "spline", points: fitSpline(closed ? out.slice(0, -1) : out, closed, Math.max(size * 2e-4, 1e-9)), closed, mode: "fit" };
+      return { ...base, kind: "spline", points: fitSpline(out, closed, Math.max(size * 2e-4, 1e-9)), closed, mode: "fit" };
     }
   }
 }
@@ -1891,6 +1934,7 @@ function span(pts: Vec2[]): number {
 export function filletConstraints(entities: SketchEntity[], constraints: SketchConstraint[], before: Set<string>): SketchConstraint[] {
   const arcs = entities.filter((e): e is Extract<SketchEntity, { kind: "arc" }> => e.kind === "arc" && !before.has(e.id));
   let cs = constraints;
+  const cut = new Set<string>();
   for (const arc of arcs) {
     const touching: { e: string; p: "a" | "b"; arcEnd: "a" | "b" }[] = [];
     for (const l of entities)
@@ -1898,18 +1942,35 @@ export function filletConstraints(entities: SketchEntity[], constraints: SketchC
         for (const p of ["a", "b"] as const)
           for (const arcEnd of ["a", "b"] as const) if (Math.hypot(l[p][0] - arc[arcEnd][0], l[p][1] - arc[arcEnd][1]) < 1e-9) touching.push({ e: l.id, p, arcEnd });
     if (touching.length < 2) continue;
+    for (const t of touching) cut.add(t.e);
     const ends = new Set(touching.map((t) => `${t.e}:${t.p}`));
     // Drop constraints that tie these moved ends to each other.
     cs = cs.filter((c) => !(c.type === "coincident" && c.pts?.length === 2 && c.pts.every((q) => ends.has(`${q.e}:${q.p}`))));
     for (const t of touching) {
-      cs = [...cs, { id: uid(), type: "coincident", pts: [{ e: t.e, p: t.p }, { e: arc.id, p: t.arcEnd }] }, { id: uid(), type: "tangent", curves: [t.e, arc.id] }];
+      cs = [...cs, { id: uid(), type: "coincident", pts: [{ e: t.e, p: t.p }, { e: arc.id, p: t.arcEnd }] }];
+      // Tangent only where it is: a round as big as a whole side runs on from the next line at a corner. (Held
+      // tangent there, the next drag pulled the shape out of place.)
+      const tan: SketchConstraint = { id: uid(), type: "tangent", curves: [t.e, arc.id] };
+      if (constraintError(entities, [tan]) <= 1e-6 * Math.max(1, ...arc.a.map(Math.abs), ...arc.b.map(Math.abs))) cs = [...cs, tan];
     }
     // The fillet keeps the radius it was made with (else it floats whenever
     // anything else changes, and a big change can fold the corner over).
     const c = arcFrom3(arc.a, arc.m, arc.b);
     if (c) cs = [...cs, { id: uid(), type: "dim", curves: [arc.id], prop: "radius", value: c.r }];
   }
-  return cs;
+  return heldStill(entities, cs, constraints, cut);
+}
+
+/**
+ * After a round or a bevel: what was on the lines it cut back and no longer holds goes. (A side's length, kept, was
+ * put back at the next drag: the shape grew by the cut, a bevel folded flat.)
+ */
+function heldStill(entities: SketchEntity[], cs: SketchConstraint[], old: SketchConstraint[], cut: Set<string>): SketchConstraint[] {
+  if (!cut.size) return cs;
+  const had = new Set(old.map((c) => c.id));
+  let size = 1;
+  for (const e of entities) for (const p of pointsOf(e)) size = Math.max(size, Math.abs(p.at[0]), Math.abs(p.at[1]));
+  return cs.filter((c) => !had.has(c.id) || !refsOf(c).some((id) => cut.has(id)) || constraintError(entities, [c]) <= size * 1e-6);
 }
 
 // ------------------------------------------------------------ align / join
@@ -2100,8 +2161,22 @@ export function carryConstraints(before: SketchEntity[], after: SketchEntity[], 
       return ps[0]?.id ?? id;
     });
     if (!ok) continue;
-    const next: SketchConstraint = { ...c, ...(pts ? { pts } : {}), ...(curves ? { curves } : {}) };
+    let next: SketchConstraint = { ...c, ...(pts ? { pts } : {}), ...(curves ? { curves } : {}) };
     if (!refsOf(next).every((id) => now.has(id))) continue;
+    // A size of a shape that came apart into lines (a rectangle's width, a polygon's radius) measures nothing on a
+    // line: it showed in the list and held nothing. A width or height goes to a side still whole; others go.
+    const on = next.type === "dim" && next.prop && next.curves?.length === 1 ? now.get(next.curves[0]) : undefined;
+    if (on && sizeOf(on, next.prop!) === null) {
+      const was = old.get(c.curves![0]);
+      const v = was && sizeOf(was, next.prop!);
+      const turn = was?.kind === "rect" ? was.rotation + (next.prop === "h" ? Math.PI / 2 : 0) : 0;
+      const side =
+        was?.kind === "rect" && v !== null && v !== undefined
+          ? piecesOf(was.id).find((e) => e.kind === "line" && Math.abs(Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]) - v) <= tol * 10 && Math.abs((e.b[0] - e.a[0]) * Math.sin(turn) - (e.b[1] - e.a[1]) * Math.cos(turn)) <= tol * 10)
+          : undefined;
+      if (!side) continue;
+      next = { ...next, curves: [side.id], prop: "length" };
+    }
     // Two refs that became the very same point hold nothing.
     if (next.pts?.length === 2 && next.pts[0].e === next.pts[1].e && next.pts[0].p === next.pts[1].p) continue;
     // Only what still holds stays.
@@ -2179,6 +2254,7 @@ export function chamferEnds(entities: SketchEntity[], first: { id: string; at: V
 /** After a chamfer: the cut line is joined to both lines (the old corner's join goes). */
 export function chamferConstraints(entities: SketchEntity[], constraints: SketchConstraint[], before: Set<string>): SketchConstraint[] {
   let cs = constraints;
+  const cut = new Set<string>();
   for (const c of entities) {
     if (c.kind !== "line" || before.has(c.id)) continue;
     const touching: { e: string; p: "a" | "b"; mine: "a" | "b" }[] = [];
@@ -2186,11 +2262,12 @@ export function chamferConstraints(entities: SketchEntity[], constraints: Sketch
       if (l.kind === "line" && l.id !== c.id)
         for (const p of ["a", "b"] as const) for (const mine of ["a", "b"] as const) if (near2(l[p], c[mine], 1e-9)) touching.push({ e: l.id, p, mine });
     if (touching.length < 2) continue;
+    for (const t of touching) cut.add(t.e);
     const ends = new Set(touching.map((t) => `${t.e}:${t.p}`));
     cs = cs.filter((k) => !(k.type === "coincident" && k.pts?.length === 2 && k.pts.every((q) => ends.has(`${q.e}:${q.p}`))));
     for (const t of touching) cs = [...cs, { id: uid(), type: "coincident", pts: [{ e: t.e, p: t.p }, { e: c.id, p: t.mine }] }];
   }
-  return cs;
+  return heldStill(entities, cs, constraints, cut);
 }
 
 /** Where the (infinite) lines of two line curves meet. */

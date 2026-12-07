@@ -141,4 +141,14 @@ for (const kind of ["zigzag", "waves"] as const) {
   const dots = (s: number) => fillCurves(sq(s), { id: "f1", at: [s / 2, s / 2], kind: "dots", spacing: 5, angle: 0, size: 8, rel: true })!.curves;
   check("  dots: as many on a square of 100 as on one of 1000, ten times the size", dots(100).length > 20 && dots(100).length === dots(1000).length && near((dots(1000)[0] as { radius: number }).radius, 40, 1e-9), `${dots(100).length} / ${dots(1000).length}`);
 }
+// A small hole in the shape, where a dot or a cell would be: none is made round it (it would be a ring round the hole).
+{
+  const plate: SketchEntity[] = [{ id: "r", kind: "rect", center: [0, 0], w: 100, h: 100, rotation: 0 }, { id: "h", kind: "circle", center: [0, 0], radius: 1 }];
+  for (const kind of ["dots", "hex", "squares", "diamonds"] as const) {
+    const got = fillCurves(plate, { id: "f", kind, at: [30, 30], angle: 0, spacing: 5, size: 6 })!;
+    const round = got.curves.filter((c) => Math.hypot((c as { center: Vec2 }).center[0], (c as { center: Vec2 }).center[1]) < 4);
+    check(`${kind} on a plate with a 2 mm hole in the middle: none round the hole, the others made`, round.length === 0 && got.curves.length > 70, `${got.curves.length} ${JSON.stringify(round)}`);
+  }
+}
+
 done();

@@ -7,7 +7,7 @@
 // (a circle becomes an ellipse, a cylinder an elliptic one). Then the faces
 // are sewn back into a solid.
 
-import { cast, getOC, measureArea, type Shape3D } from "replicad";
+import { cast, getOC, makeCompound, measureArea, type Shape3D } from "replicad";
 import type { Vec3 } from "../doc/types";
 import { healthOf, isHealthy, repairShape } from "./repair";
 import { hasCurveOn } from "./health";
@@ -36,10 +36,14 @@ export function stretchShape(shape: Shape3D, center: Vec3, k: Vec3): Shape3D {
   const keep = <T extends { delete(): void }>(o: T): T => (gc.push(o), o);
   const map = (p: any): any => keep(new oc.gp_Pnt(center[0] + (p.X() - center[0]) * k[0], center[1] + (p.Y() - center[1]) * k[1], center[2] + (p.Z() - center[2]) * k[2]));
 
-  // Each edge once (shared by two faces): the same new edge on both sides.
-  const done: { old: any; made: any }[] = [];
+  // Each edge once (shared by two faces): the same new edge on both sides. (Looked up by the edge's hash: gone
+  // through one by one, a mesh of 20,000 triangles took over four minutes to stretch.)
+  const done = new Map<number, { old: any; made: any }[]>();
   const edgeOf = (e: any): any => {
-    for (const d of done) if (d.old.IsSame(e)) return d.made;
+    const h = oc.ReplicadShapeHasher.HashCode(e, 2147483647);
+    const same = done.get(h) ?? [];
+    if (!same.length) done.set(h, same);
+    for (const d of same) if (d.old.IsSame(e)) return d.made;
     const c = keep(new oc.BRepAdaptor_Curve(e));
     const u0 = c.FirstParameter();
     const u1 = c.LastParameter();
@@ -59,7 +63,7 @@ export function stretchShape(shape: Shape3D, center: Vec3, k: Vec3): Shape3D {
       made = keep(new oc.BRepBuilderAPI_MakeEdge(fit.Curve())).Edge();
     }
     // Built along the curve's own direction: oriented as the original was.
-    done.push({ old: e, made });
+    same.push({ old: e, made });
     return made;
   };
 
@@ -142,10 +146,10 @@ export function stretchShape(shape: Shape3D, center: Vec3, k: Vec3): Shape3D {
     return new oc.Geom_BSplineSurface(arr, ku, kv, mu, mv, 3, 3, false, false);
   };
 
-  /** Every face stretched and sewn together: one closed skin (or null). */
-  const build = (split: boolean): any | null => {
+  /** Every face of `of` stretched and sewn together: its closed skins (or null). */
+  const build = (of: any, split: boolean): any[] | null => {
     const sewing = keep(new oc.BRepBuilderAPI_Sewing(size * 1e-5, true, true, true, false));
-    const fx = keep(new oc.TopExp_Explorer(shape.wrapped, oc.TopAbs_ShapeEnum.TopAbs_FACE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE));
+    const fx = keep(new oc.TopExp_Explorer(of, oc.TopAbs_ShapeEnum.TopAbs_FACE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE));
     for (; fx.More(); fx.Next()) {
       const face0 = oc.TopoDS.Face(fx.Current());
       const orient = face0.Orientation();
@@ -242,14 +246,38 @@ export function stretchShape(shape: Shape3D, center: Vec3, k: Vec3): Shape3D {
     }
     sewing.Perform(keep(new oc.Message_ProgressRange()));
     const sewed = sewing.SewedShape();
-    return sewed.ShapeType() === oc.TopAbs_ShapeEnum.TopAbs_SHELL ? sewed : null;
+    if (sewed.ShapeType() === oc.TopAbs_ShapeEnum.TopAbs_SHELL) return [sewed];
+    // A hollow body (a closed box shelled, a void inside): its outer skin and its inner one.
+    if (sewed.ShapeType() !== oc.TopAbs_ShapeEnum.TopAbs_COMPOUND) return null;
+    const shells: any[] = [];
+    const it = keep(new oc.TopExp_Explorer(sewed, oc.TopAbs_ShapeEnum.TopAbs_SHELL, oc.TopAbs_ShapeEnum.TopAbs_SHAPE));
+    for (; it.More(); it.Next()) shells.push(it.Current());
+    // (Faces left loose, in no skin: it did not close up.)
+    const loose = keep(new oc.TopExp_Explorer(sewed, oc.TopAbs_ShapeEnum.TopAbs_FACE, oc.TopAbs_ShapeEnum.TopAbs_SHELL));
+    return shells.length > 1 && !loose.More() ? shells : null;
   };
 
+  // Each solid of the body by itself, and each with all its skins. (A hollow box with a void inside was refused:
+  // "its faces didn't close up".)
+  const solids: any[] = [];
+  const sx = keep(new oc.TopExp_Explorer(shape.wrapped, oc.TopAbs_ShapeEnum.TopAbs_SOLID, oc.TopAbs_ShapeEnum.TopAbs_SHAPE));
+  for (; sx.More(); sx.Next()) solids.push(sx.Current());
   try {
-    const shell = build(false) ?? build(true);
-    if (!shell) throw new Error("its faces didn't close up");
+    if (solids.length > 1) return makeCompound(solids.map((s) => stretchShape(cast(s) as Shape3D, center, k))) as unknown as Shape3D;
+    const shells = build(shape.wrapped, false) ?? build(shape.wrapped, true);
+    if (!shells) throw new Error("its faces didn't close up");
     const fixSolid = keep(new oc.ShapeFix_Solid());
-    let solid = cast(fixSolid.SolidFromShell(oc.TopoDS.Shell(shell))) as Shape3D;
+    let solid: Shape3D;
+    if (shells.length === 1) solid = cast(fixSolid.SolidFromShell(oc.TopoDS.Shell(shells[0]))) as Shape3D;
+    else {
+      const ms = keep(new oc.BRepBuilderAPI_MakeSolid());
+      for (const sh of shells) ms.Add(oc.TopoDS.Shell(sh));
+      const made = ms.Solid();
+      oc.BRepLib.OrientClosedSolid(made);
+      fixSolid.Init(made);
+      fixSolid.Perform(keep(new oc.Message_ProgressRange()));
+      solid = cast(fixSolid.Solid()) as Shape3D;
+    }
     let v = exactVolume(solid);
     if (v < 0) {
       solid = cast(solid.wrapped.Reversed()) as Shape3D;

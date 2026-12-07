@@ -143,6 +143,18 @@ const lip = (more: Record<string, unknown> = {}): Feature => ({ id: "L", name: "
   check("an outside lip on a plain plate's top: a band 1 wide round it", !p.err && near(volume(p.body), 60 * 40 * 5 + (60 * 40 - 58 * 38) * 1.5, 1e-5), `${p.err} ${volume(p.body)}`);
   const q = await after([...plate, lip({ faces: [top], side: "outside", kind: "groove" })], "P");
   check("... and a groove round it", !q.err && near(volume(q.body), 60 * 40 * 5 - (60 * 40 - 57.6 * 37.6) * 1.7, 1e-5), `${q.err} ${volume(q.body)}`);
+  // A lid: a plug 60 x 40 standing 10 on a wider plate. The plate past the plug's outline is below its walls, not a
+  // step in the rim: a band round the plug's top, as on a plain plate (it was refused as a rim that steps).
+  const lp = sketch("lp", XY(0), [rect("lpr", -5, -5, 65, 45)]);
+  const lq = sketch("lq", XY(2), [rect("lqr", 0, 0, 60, 40)]);
+  const lid: Feature[] = [lp, extrude("P", lp, 2), lq, extrude("Q", lq, 10, "join", { target: "P" })];
+  const rl: any = await regenerate(lid);
+  const plug = faceRef("P", facing(rl, [0, 0, 1]).find((f: any) => near(f.center[2], 12, 1e-6)));
+  const lv = 70 * 50 * 2 + 60 * 40 * 10;
+  const pl = await after([...lid, lip({ faces: [plug], side: "outside" })], "P");
+  check("an outside lip on a plug standing on a wider plate: a band round it", !pl.err && near(volume(pl.body), lv + (60 * 40 - 58 * 38) * 1.5, 1e-5), `${pl.err} ${volume(pl.body)}`);
+  const pg = await after([...lid, lip({ faces: [plug], side: "outside", kind: "groove" })], "P");
+  check("... and a groove round it", !pg.err && near(volume(pg.body), lv - (60 * 40 - 57.6 * 37.6) * 1.7, 1e-5), `${pg.err} ${volume(pg.body)}`);
 }
 {
   // One wall 0.8 thick, the lip 1 wide: built (as before), and a note now says where it is wider than the wall.

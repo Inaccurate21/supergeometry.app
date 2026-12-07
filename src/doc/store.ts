@@ -1,5 +1,5 @@
 import { entityPolylines } from "../sketch/curves";
-import { arrangement, regionRef } from "../sketch/regions";
+import { arrangement, pointInRegion, regionRef } from "../sketch/regions";
 import { pointInPoly } from "../sketch/curves";
 import { resolveDoc } from "./params";
 import { currentProjectId, keepProject, libraryEntries, newProjectId, projectText } from "./library";
@@ -31,7 +31,7 @@ const MAX_UNDO = 200;
 
 type Listener = () => void;
 
-const LABELS: Record<FeatureType, string> = {
+export const LABELS: Record<FeatureType, string> = {
   sketch: "Sketch",
   extrude: "Extrude",
   fillet: "Fillet",
@@ -130,18 +130,25 @@ export class DocStore {
     const saved = (await idbGet("autosave")) ?? (await idbGet("autosave", OLD_DB_NAME)) ?? legacyAutosave();
     const entries = await libraryEntries();
     const plan = startPlan({ saved, of: await idbGet(AUTOSAVE_OF), current: await currentProjectId(), entries });
-    this.projectId = plan.id;
+    let from = plan.from;
+    let id = plan.id;
     try {
       // Another project's newest work: into its own library copy, before anything can be written over it.
       if (plan.keep && saved) {
         const d = migrate(JSON.parse(saved));
-        if (d.features.length || entries.some((e) => e.id === plan.keep)) await keepProject(plan.keep, d.name, saved);
+        // It cannot be written there (the device is full): then that project is the one that opens, its work still
+        // in the autosave. The other project opened, and its first save went over that work.
+        if ((d.features.length || entries.some((e) => e.id === plan.keep)) && !(await keepProject(plan.keep, d.name, saved))) {
+          from = "autosave";
+          id = plan.keep;
+        }
       }
     } catch {
       // (Unreadable: kept beside its project's copy, never over it.)
       if (plan.keep && saved) await keepAside(saved, plan.keep);
     }
-    const text = plan.from === "autosave" ? saved : plan.from === "library" && plan.id ? await projectText(plan.id) : null;
+    this.projectId = id;
+    const text = from === "autosave" ? saved : from === "library" && id ? await projectText(id) : null;
     if (text) {
       try {
         this.doc = migrate(JSON.parse(text));
@@ -156,11 +163,11 @@ export class DocStore {
           // (Not even its text.)
         }
         this.unreadable = { newer: typeof raw?.version === "number" && raw.version > 2 };
-        if (plan.from === "autosave") await keepAside(text, plan.id);
+        if (from === "autosave") await keepAside(text, id);
         this.projectId = newProjectId();
       }
       // (The undo steps on their own: they never keep the project from opening.)
-      if (plan.from === "autosave" && !this.unreadable) await this.loadHistory(text).catch(() => undefined);
+      if (from === "autosave" && !this.unreadable) await this.loadHistory(text).catch(() => undefined);
     }
     this.loaded = true;
     this.untouched = true;
@@ -637,7 +644,10 @@ function regionsForEntities(entities: SketchEntity[], ids: string[]) {
   };
   return arr.regions
     .filter((r) => {
-      const owners = entities.filter((e) => pointInPoly(r.centroid, outline(e)));
+      // (A point inside the region, not its centroid: a plate's centroid is in its middle hole, a U's between its arms,
+      // and such a shape was given to the wrong curve - an old project's extrude came in with nothing to build.)
+      const at = pointInRegion(r);
+      const owners = entities.filter((e) => pointInPoly(at, outline(e)));
       if (!owners.length) return false;
       const smallest = owners.reduce((a, b) => (areaOf(outline(a)) < areaOf(outline(b)) ? a : b));
       return ids.includes(smallest.id);

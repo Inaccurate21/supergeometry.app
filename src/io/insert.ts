@@ -67,7 +67,7 @@ export function stlTriangleCount(bytes: Uint8Array): number {
 const many = (n: number) => n.toLocaleString("en-US");
 
 /** Why a mesh / STEP file can't be what it says (null: it looks right). */
-function unreadable(bytes: Uint8Array, format: "step" | "stl"): string | null {
+export function unreadable(bytes: Uint8Array, format: "step" | "stl"): string | null {
   if (format === "step") {
     const head = new TextDecoder().decode(bytes.subarray(0, 4096));
     if (!/ISO-10303-21/.test(head)) return "it isn't a STEP file";
@@ -80,7 +80,15 @@ function unreadable(bytes: Uint8Array, format: "step" | "stl"): string | null {
     if (n > 0 && 84 + n * 50 === bytes.length) return null;
   }
   const text = new TextDecoder().decode(bytes);
-  if (/\bfacet\b/i.test(text) && /\bvertex\b/i.test(text)) return null;
+  if (/\bfacet\b/i.test(text) && /\bvertex\b/i.test(text)) {
+    // A text file cut off part way (a download or copy that stopped): its last triangle not whole. It came in as the
+    // triangles before the cut, an open skin, with no word.
+    // (Read at its end only: a big file is not gone through again.)
+    const tail = text.slice(-4096).toLowerCase();
+    const end = tail.lastIndexOf("endfacet");
+    if (end < 0 || /\b(facet|vertex|outer)\b/.test(tail.slice(end + 8).split("endsolid")[0])) return "the file is cut short (its last triangle is not whole)";
+    return null;
+  }
   return bytes.length ? "it isn't an STL file, or it is damaged" : "the file is empty";
 }
 
@@ -492,10 +500,15 @@ export function parseDXF(text: string, notes?: DXFNotes): SketchEntity[] {
       const c: [number, number] = [num(codes, 10), num(codes, 20)];
       const r = num(codes, 40);
       const a0 = (num(codes, 50) * Math.PI) / 180;
-      let a1 = (num(codes, 51) * Math.PI) / 180;
-      if (a1 <= a0) a1 += Math.PI * 2;
+      // Anticlockwise from the start angle to the end, by less than a whole turn however the angles are written
+      // (10 to 400 is 30 degrees: it came in as the other 330); a whole turn (0 to 360, or the same angle twice) is a
+      // circle (it came in as an arc whose ends met, nothing that could be built).
+      let sweep = ((((num(codes, 51) - num(codes, 50)) % 360) + 360) % 360) * (Math.PI / 180);
+      if (sweep < 1e-9) sweep = Math.PI * 2;
+      const a1 = a0 + sweep;
       const at = (t: number): [number, number] => [c[0] + r * Math.cos(t), c[1] + r * Math.sin(t)];
-      out.push({ id: uid(), kind: "arc", a: at(a0), m: at((a0 + a1) / 2), b: at(a1) });
+      if (sweep >= Math.PI * 2 - 1e-9) out.push({ id: uid(), kind: "circle", center: c, radius: r });
+      else out.push({ id: uid(), kind: "arc", a: at(a0), m: at((a0 + a1) / 2), b: at(a1) });
     } else if (type === "ELLIPSE") {
       const mx = num(codes, 11);
       const my = num(codes, 21);
@@ -699,7 +712,8 @@ export function objToStl(text: string): Uint8Array {
   const v: number[][] = [];
   const tris: number[][] = [];
   let skipped = 0;
-  for (const line of text.split(/\r?\n/)) {
+  // (A line ended by a backslash goes on on the next, as the format allows: a face so written lost its last points.)
+  for (const line of text.replace(/\\[ \t]*\r?\n/g, " ").split(/\r?\n/)) {
     const p = line.trim().split(/\s+/);
     if (p[0] === "v") v.push([Number(p[1]), Number(p[2]), Number(p[3])]);
     else if (p[0] === "f") {

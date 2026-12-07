@@ -38,6 +38,7 @@ import {
   joinEnds,
   splitAny,
   breakAt,
+  followSplit,
   carryConstraints,
   centreArc,
   chamferConstraints,
@@ -6222,6 +6223,8 @@ export class SketchTool implements Tool {
   private commit(entities: SketchEntity[], constraints: SketchConstraint[] = this.constraints, follow: EdgeLink[] = [], fills: SketchFill[] | undefined = this.sketch?.fills, repeats: SketchRepeat[] | undefined = this.sketch?.repeats): void {
     // (A pattern that follows a count, all its originals deleted: it is no more - its copies stay as plain curves.)
     if (repeats?.length) repeats = repeats.filter((r) => r.src.some((id) => entities.some((e) => e.id === id)));
+    const also = this.alsoFeatures;
+    this.alsoFeatures = null;
     // The shapes change: a picked region's arrow would point at the old one.
     this.hideRegionArrow();
     // Fill patterns follow their shapes: made again when the sketch's own curves change (or the fills do).
@@ -6327,7 +6330,9 @@ export class SketchTool implements Tool {
     this.replaned = false;
     const patch = { ...replaned, entities, constraints: cs.length ? cs : undefined, log, links: links.length ? links : undefined, fills: fills?.length ? fills : undefined, repeats: repeats?.length ? repeats : undefined, refs: refs.length ? refs : undefined };
     if (this.sketchId && this.sketch) {
-      store.update(this.sketchId, patch);
+      const sid = this.sketchId;
+      if (also) store.commit((d) => (d.features = also(d.features).map((f) => (f.id === sid ? ({ ...f, ...patch } as typeof f) : f))));
+      else store.update(sid, patch);
     } else {
       // (No plane yet: nothing stored - a sketch without one broke every project switch after it.)
       if (!this.plane) return;
@@ -6597,6 +6602,8 @@ export class SketchTool implements Tool {
   }
 
   private joinPreview: Line[] = [];
+  /** With the next commit, in the same step: what the other steps become (see followSplit). */
+  private alsoFeatures: (<T extends { id: string }>(fs: T[]) => T[]) | null = null;
 
   private clearPreviewJoin(): void {
     for (const l of this.joinPreview) {
@@ -6776,6 +6783,9 @@ export class SketchTool implements Tool {
         if (x === y || !(x.kind === "line" || x.kind === "arc") || !(y.kind === "line" || y.kind === "arc")) continue;
         if (samePt(x.b, y.a)) cs.push({ id: uid(), type: "coincident", pts: [{ e: x.id, p: "b" }, { e: y.id, p: "a" }] });
       }
+    // (The steps that use the curve in a path: every piece of it from now on, in the same step.)
+    const sid = this.sketchId;
+    if (sid) this.alsoFeatures = (fs) => followSplit(fs, sid, id, out.parts);
     this.commit(out.entities, cs);
   }
 

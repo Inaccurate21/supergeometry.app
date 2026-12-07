@@ -1,8 +1,9 @@
 // Sweep's Profile position, Orientation and Corners; Loft's start and end continuity.
 // Run: npx tsx tests/sweeploftopts.test.ts
 import type { Feature, Vec3 } from "../src/doc/types";
-import { after, check, circle, done, line, near, poly, sketch, volume, XY, XZ, YZ } from "./kit";
+import { after, check, circle, done, line, near, poly, rect, sketch, volume, XY, XZ, YZ } from "./kit";
 import { arrangement, regionRef } from "../src/sketch/regions";
+import { followSplit, splitAny } from "../src/sketch/edit";
 
 const regions = (sk: Feature) => arrangement((sk as { entities: never }).entities).regions.map(regionRef);
 const bounds = (s: { boundingBox: { bounds: [Vec3, Vec3] } } | undefined) => s?.boundingBox.bounds;
@@ -61,8 +62,25 @@ const sq = sketch("q", YZ(), [poly("r", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
   check("straight sides with continuity say why not", !!ruled.err, ruled.err);
 }
 
-// Loft between rings: a tube, its hole lofted too (the holes were filled in: a solid rod, no message). A ring to a
-// disc is refused.
+// A curve of a sweep's path split in two: the sweep goes on along both pieces. It kept the first piece alone: a
+// sweep whose last curve was split stopped at the split, one whose middle curve was split no longer joined.
+{
+  const path = sketch("zp", XY(), [line("za", [0, 0], [30, 0]), line("zb", [30, 0], [30, 20]), line("zc", [30, 20], [60, 20])]);
+  const dot = sketch("zd", YZ(), [circle("zk", 0, 0, 1)]);
+  const along: Feature = { id: "Z", name: "Z", type: "sweep", source: { kind: "profile", sketch: "zd", regions: regions(dot) }, path: { kind: "sketch", sketch: "zp", entities: ["za", "zb", "zc"] }, mode: "new" } as Feature;
+  const whole = await after([path, dot, along], "Z");
+  for (const [id, at] of [["zc", [45, 20]], ["zb", [30, 10]], ["za", [15, 0]]] as [string, [number, number]][]) {
+    let k = 0;
+    const out = splitAny((path as { entities: never[] }).entities, id, at, 1, false, () => `zn${k++}`)!;
+    const fs = followSplit([{ ...path, entities: out.entities } as Feature, dot, along], "zp", id, out.parts);
+    const got = await after(fs, "Z");
+    check(`the path's curve ${id} split: the sweep is as it was`, !got.err && !whole.err && near(volume(got.body), volume(whole.body), 1e-6 * volume(whole.body)) && (fs[2] as { path: { entities: string[] } }).path.entities.length === 4, { err: got.err, v: got.body ? volume(got.body) : null, want: volume(whole.body) });
+  }
+  check("a split curve no path uses: the steps are left as they were", followSplit([path, dot, along], "zp", "other", ["other", "n"])[2] === along);
+}
+
+// Loft between rings: a tube, its hole lofted too (the holes were filled in: a solid rod, no message). Any other
+// mix of holes (a ring to a disc, a plate with two holes) lofts by the outlines alone.
 {
   const ring = (id: string, z: number, r: number) => sketch(id, XY(z), [circle(`${id}o`, 0, 0, r), circle(`${id}i`, 0, 0, r - 2)]);
   const lowRing = ring("ra", 0, 5);
@@ -73,7 +91,12 @@ const sq = sketch("q", YZ(), [poly("r", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
   check("a loft between rings is a tube", !tube.err && near(volume(tube.body), Math.PI * (25 - 9) * 10, 1e-3), { err: tube.err, v: volume(tube.body) });
   const disc = sketch("rd", XY(10), [circle("rdc", 0, 0, 5)]);
   const mixed = await after([lowRing, disc, lo([ringOnly(lowRing), { kind: "profile", sketch: "rd", regions: regions(disc) }])], "L");
-  check("a ring lofted to a disc is refused", /holes/.test(mixed.err ?? ""), mixed.err);
+  check("a ring lofted to a disc is a rod, from the outlines", !mixed.err && near(volume(mixed.body), Math.PI * 25 * 10, 1e-3), { err: mixed.err, v: mixed.body ? volume(mixed.body) : null });
+  const plate = (id: string, z: number) => sketch(id, XY(z), [rect(`${id}r`, -10, -5, 10, 5), circle(`${id}a`, -5, 0, 2), circle(`${id}b`, 5, 0, 2)]);
+  const pa = plate("pa", 0);
+  const pb = plate("pb", 10);
+  const two = await after([pa, pb, lo([ringOnly(pa), ringOnly(pb)])], "L");
+  check("plates with two holes each loft by their outlines", !two.err && near(volume(two.body), 200 * 10, 1e-3), { err: two.err, v: two.body ? volume(two.body) : null });
 }
 
 // A part of the path shorter than the profile needs to turn its corners: a U whose middle is 10 long, a tube 11
@@ -86,6 +109,17 @@ const sq = sketch("q", YZ(), [poly("r", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
   check("a part of the path too short for the corners is said", (fat.r.notes ?? []).some((n) => /too short for the profile to turn its corners/.test(n.message)), fat.r.notes);
   const thin = await after([u, tube(4.9), along(4.9)], "U");
   check("one that fits says nothing", !thin.err && !(thin.r.notes ?? []).length, [thin.err, thin.r.notes]);
+}
+// A thin wall standing on a flat path (2 wide, 20 tall, round a 15 mm square): it turns the corners within its
+// 2 mm, so nothing is said. It was told it folded over itself at every corner (its 10 mm up counted as reach).
+{
+  const sq15 = sketch("w", XY(), [poly("wl", [[0, 0], [15, 0], [15, 15], [0, 15]])]);
+  const wall = sketch("t", YZ(), [poly("wr", [[-1, 0], [1, 0], [1, 20], [-1, 20]])]);
+  const s = await after([sq15, wall, { id: "W", name: "W", type: "sweep", source: { kind: "profile", sketch: "t", regions: regions(wall) }, path: { kind: "sketch", sketch: "w", entities: ["wl"] }, mode: "new" } as Feature], "W");
+  check("a thin tall wall round a small square: built, nothing said", !s.err && !!s.body && !(s.r.notes ?? []).length, [s.err, s.r.notes]);
+  const wide = sketch("t", YZ(), [poly("wr", [[-9, 0], [9, 0], [9, 2], [-9, 2]])]);
+  const w = await after([sq15, wide, { id: "W", name: "W", type: "sweep", source: { kind: "profile", sketch: "t", regions: regions(wide) }, path: { kind: "sketch", sketch: "w", entities: ["wl"] }, mode: "new" } as Feature], "W");
+  check("...one 18 wide flat on the same square: still said or refused", !!w.err || (w.r.notes ?? []).some((n) => /too short/.test(n.message)), [w.err, w.r.notes]);
 }
 
 void XZ;

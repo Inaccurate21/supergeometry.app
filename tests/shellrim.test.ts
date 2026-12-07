@@ -24,7 +24,7 @@ const depth = (c: { y: number; z: number }) => n0[1] * 7 + n0[2] * 43 - (n0[1] *
 await regenerate(fs.slice(0, -1));
 const s0 = debugBodies().get(BODY)!;
 const v0 = Math.abs(measureVolume(s0));
-for (const d of [-3, 3]) {
+for (const d of [-3, 2.5]) {
   fs[fs.length - 1].distance = d;
   const r: any = await regenerate(fs);
   const s = debugBodies().get(BODY)!;
@@ -37,5 +37,14 @@ for (const d of [-3, 3]) {
   check("…stays inside the walls' own planes (box unchanged)", Math.abs(bb[0][1]) < 1e-6 && Math.abs(bb[1][2] - 50) < 1e-6, JSON.stringify(bb));
   const v = Math.abs(measureVolume(s));
   check(d < 0 ? "…smaller" : "…bigger", d < 0 ? v < v0 : v > v0, `${v0.toFixed(1)} → ${v.toFixed(1)}`);
+}
+// 3 mm out, the rim passes where the opening's two leaning walls cross: the opening would close over the hollow.
+// Said in words, the part left as it was (it was made anyway, with two tilted patches where the walls crossed).
+{
+  fs[fs.length - 1].distance = 3;
+  const r: any = await regenerate(fs);
+  const s = debugBodies().get(BODY)!;
+  check("offset 3: refused, the opening would close", r.errors.some((e: any) => /opening in this face would close/.test(e.message)), r.errors.map((e: any) => e.message).join("; "));
+  check("…the part as it was", s.faces.length === s0.faces.length && Math.abs(Math.abs(measureVolume(s)) - v0) < 1e-6, `${s.faces.length} faces`);
 }
 process.exit(failed ? 1 : 0);

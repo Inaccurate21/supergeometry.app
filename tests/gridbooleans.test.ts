@@ -57,4 +57,17 @@ for (const [name, B, known, left = 1] of tools) {
   if (near(vi, VA, 1e-9)) say(/empty/i.test(subt.errors.join()), `subtract: ${name} - nothing left, said so`, `${subt.errors.join(" | ")} ${JSON.stringify(subt.vol)}`);
   else say(!subt.errors.length && !subt.unsound.length && near(subt.vol.A, VA - vi), `subtract: ${name}`, `${subt.errors.join(" | ")} ${subt.unsound} got ${subt.vol.A?.toFixed(2)} want ${(VA - vi).toFixed(2)}`);
 }
+
+// Three blocks in a row joined to the first, the far one picked before the middle one: it touches only the
+// middle one, and is joined once that one is in. (Was refused as not touching.)
+{
+  const row = [...A, ...block("M", 40, 30, 20, [40, 0, 0]), ...block("F", 40, 30, 20, [80, 0, 0])];
+  const g = await build([...row, { id: "op", name: "op", type: "boolean", op: "union", target: "A", tools: ["F", "M"] } as Feature]);
+  say(!g.errors.length && !g.unsound.length && g.ids.join() === "A" && near(g.vol.A, 3 * VA), "union: a row of three, the far one picked first", `${g.errors.join(" | ")} ${g.unsound} ${g.ids} ${g.vol.A}`);
+  const far = await build([...A, ...block("M", 40, 30, 20, [40, 0, 0]), ...block("F", 40, 30, 20, [200, 0, 0]), { id: "op", name: "op", type: "boolean", op: "union", target: "A", tools: ["F", "M"] } as Feature]);
+  say(/don't touch/.test(far.errors.join()), "union: one of three apart from the others is still refused", `${far.errors.join(" | ")} ${far.ids}`);
+  // Intersect of bodies apart from each other says why nothing came out.
+  const apart = await build([...A, ...block("F", 40, 30, 20, [200, 0, 0]), { id: "op", name: "op", type: "boolean", op: "intersect", target: "A", tools: ["F"] } as Feature]);
+  say(/overlap/.test(apart.errors.join()), "intersect: bodies apart, told to make them overlap", apart.errors.join(" | "));
+}
 done();

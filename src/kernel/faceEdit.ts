@@ -624,6 +624,9 @@ function filledFace(body: Shape3D, F: Face, points: Vec3[], degree: number): Sha
   }
 }
 
+/** A face moved out past where the walls of an opening in it cross. */
+export const CLOSES = "Moved this far the opening in this face would close, leaving a hollow sealed inside - move it less";
+
 export function replaceFacePlane(body: Shape3D, F: Face, to: PlaneDef): Shape3D {
   if (F.geomType !== "PLANE") throw new Error("Only flat faces can be moved or tilted");
   const blends = blendsOf(body, F);
@@ -650,7 +653,20 @@ export function replaceFacePlane(body: Shape3D, F: Face, to: PlaneDef): Shape3D 
       // fall back below
     }
   }
-  return replacePlaneDirect(body, F, to);
+  const out = replacePlaneDirect(body, F, to);
+  // A hole in the face whose wall the moved face can't carry on (a ball-shaped dimple) closed over: a hollow sealed
+  // inside the body, said nowhere. Moved straight out, its wall carried on as Offset Face does; else refused.
+  if (subShapes(out, "SHELL").length - subShapes(out, "SOLID").length > subShapes(body, "SHELL").length - subShapes(body, "SOLID").length) {
+    if (Math.abs(dot(nn, old.normal)) > 1 - 1e-9)
+      try {
+        return offsetByContinuation(body, F, dot(sub(to.origin, old.origin), old.normal));
+      } catch (err) {
+        // (An opening whose walls lean together and cross before the face gets there.)
+        if (err instanceof Error && err.message === SIDES_MEET) throw new Error(CLOSES);
+      }
+    throw new Error("Moved this way the face would close over a hole in it, leaving a hollow inside - use Offset Face, or fill the hole first");
+  }
+  return out;
 }
 
 interface Blend {
@@ -762,7 +778,7 @@ function aroundBlends(body: Shape3D, F: Face, blends: Blend[], to: PlaneDef): Sh
       editNotes.push(`The ${fmtR(bl.r)} fillet next to this face doesn't fit any more, so that edge is sharp now.`);
     }
   }
-  return sanity(body, b);
+  return sanity(body, b, Math.abs(dot(sub(to.origin, fp.origin), moved.normal)));
 }
 
 /** Things an edit had to give up on without failing (shown as a note on the step in History). */
@@ -808,7 +824,15 @@ function replacePlaneDirect(body: Shape3D, F: Face, to: PlaneDef): Shape3D {
   // Left out, the face moved down past the floor left a post standing where the hole was.)
   const shrink = (F.clone().innerWires().length ? faceColumn(body, F, L, true) : E).intersect(behind(old)).intersect(front(neu));
   if (!isEmpty(shrink)) out = out.cut(shrink);
-  return sanity(body, out);
+  // Pulled straight out past where its sides meet (a drafted block's top, a tapered post's end): the face is gone, the
+  // body stops in a ridge or a point short of where it was asked to go. It was kept that way without a word.
+  if (gap < 0 && Math.abs(dot(nn, old.normal)) > 1 - 1e-9 && !isEmpty(grow)) {
+    const tol = sizeOf(body) * 1e-6;
+    const there = out.faces.some((g) => g.geomType === "PLANE" && Math.abs(dot(planeOf(g).normal, nn)) > 1 - 1e-9 && Math.abs(dot(sub(planeOf(g).origin, origin), nn)) < tol && measureArea(g) > measureArea(F) * 1e-6);
+    if (!there) throw new Error(SIDES_MEET);
+  }
+  // (A face moved far - a short pin made several times longer - makes the body that much bigger.)
+  return sanity(body, out, Math.abs(gap));
 }
 
 /**
@@ -1084,45 +1108,6 @@ function offsetByContinuation(body: Shape3D, F: Face, d: number): Shape3D {
     // would move it its own way (a wall at 45° and one square to F disagree,
     // and halfway between them leaves both: slanted slivers stood up as fins).
     // Without such an edge: halfway between their two estimates.
-    // Do the sides meet on the way (a cone's end pulled past its point)? Each
-    // point of the outline goes in a straight line, so the area inside it is a
-    // quadratic in how far it has gone: down to nothing on the way, or turned
-    // inside out, and what's left is an hourglass (or nothing at all: the
-    // kernel gave the body back unchanged, without a word).
-    {
-      const u = xDirFor(n);
-      const w = cross(n, u);
-      const ps: Vec3[] = [];
-      const vs: Vec3[] = [];
-      for (const { k, rev } of order) {
-        for (let j = 0; j < 8; j++) {
-          const t = rev ? 1 - j / 8 : j / 8;
-          const p = tup(edges[k].pointAt(t));
-          ps.push(p);
-          vs.push(sub(movedAt(k, t), p));
-        }
-      }
-      const areaAt = (s: number) => {
-        let A = 0;
-        for (let i = 0; i < ps.length; i++) {
-          const j = (i + 1) % ps.length;
-          const a = add(ps[i], scale(vs[i], s));
-          const b = add(ps[j], scale(vs[j], s));
-          A += dot(a, u) * dot(b, w) - dot(b, u) * dot(a, w);
-        }
-        return A / 2;
-      };
-      // (Counted the way round that makes it positive at the start.)
-      const sg = Math.sign(areaAt(0)) || 1;
-      const A0 = sg * areaAt(0);
-      const Ah = sg * areaAt(0.5);
-      const A1 = sg * areaAt(1);
-      const qa = 2 * A1 - 4 * Ah + 2 * A0;
-      const qb = 4 * Ah - A1 - 3 * A0;
-      const sv = qa > 0 ? -qb / (2 * qa) : -1;
-      const least = Math.min(A1, sv > 0 && sv < 1 ? qa * sv * sv + qb * sv + A0 : Infinity);
-      if (A0 > 0 && least < A0 * 1e-3) throw new Error(SIDES_MEET);
-    }
     const m = order.length;
     const fEdges = F.edges;
     const bodyEdges = body.edges.filter((e) => !fEdges.some((fe) => fe.isSame(e)));
@@ -1147,6 +1132,47 @@ function offsetByContinuation(body: Shape3D, F: Face, d: number): Shape3D {
       const v = ends(edges[k])[rev ? 1 : 0];
       return alongEdge(v) ?? scale(add(a, b), 0.5);
     });
+    // Do the sides meet on the way (a cone's end pulled past its point)? Each
+    // point of the outline goes in a straight line, so the area inside it is a
+    // quadratic in how far it has gone: down to nothing on the way, or turned
+    // inside out, and what's left is an hourglass (or nothing at all: the
+    // kernel gave the body back unchanged, without a word).
+    // (Each corner counted where it goes itself: an opening between two leaning walls that closes as they cross
+    // kept its width by each wall's own guess, and was made anyway with tilted patches where the walls crossed.)
+    {
+      const u = xDirFor(n);
+      const w = cross(n, u);
+      const ps: Vec3[] = [];
+      const vs: Vec3[] = [];
+      for (const [ci, { k, rev }] of order.entries()) {
+        for (let j = 0; j < 8; j++) {
+          const t = rev ? 1 - j / 8 : j / 8;
+          const p = tup(edges[k].pointAt(t));
+          ps.push(p);
+          vs.push(sub(j ? movedAt(k, t) : corner[ci], p));
+        }
+      }
+      const areaAt = (s: number) => {
+        let A = 0;
+        for (let i = 0; i < ps.length; i++) {
+          const j = (i + 1) % ps.length;
+          const a = add(ps[i], scale(vs[i], s));
+          const b = add(ps[j], scale(vs[j], s));
+          A += dot(a, u) * dot(b, w) - dot(b, u) * dot(a, w);
+        }
+        return A / 2;
+      };
+      // (Counted the way round that makes it positive at the start.)
+      const sg = Math.sign(areaAt(0)) || 1;
+      const A0 = sg * areaAt(0);
+      const Ah = sg * areaAt(0.5);
+      const A1 = sg * areaAt(1);
+      const qa = 2 * A1 - 4 * Ah + 2 * A0;
+      const qb = 4 * Ah - A1 - 3 * A0;
+      const sv = qa > 0 ? -qb / (2 * qa) : -1;
+      const least = Math.min(A1, sv > 0 && sv < 1 ? qa * sv * sv + qb * sv + A0 : Infinity);
+      if (A0 > 0 && least < A0 * 1e-3) throw new Error(SIDES_MEET);
+    }
     const lowerCorner: Vec3[] = order.map(({ k, rev }) => liftedAt(k, rev ? 1 : 0));
     const lowerEdges = eps
       ? order.map(({ k, rev }, i) => {
@@ -1185,7 +1211,17 @@ function offsetByContinuation(body: Shape3D, F: Face, d: number): Shape3D {
     // A hole in F (or something standing on it): the slab stops at its walls,
     // carried on the same way. (Over the whole outline, a top pulled up closed
     // the hole through it with a lid; pushed down, it cut a boss off at its foot.)
-    const holes = F.clone().innerWires().map((hole) => column(hole.edges, true));
+    // (Pushed in, a hole going down into the body is not spared: all there is between the two levels goes, as over a
+    // plain hole. Spared, a hole whose wall curves in below its rim - a ball-shaped dimple - kept a thin ring standing
+    // round it, from its wall out to where its rim went straight down.)
+    const sunk = (edges: Edge[]) => {
+      const g = nbrs.find((h) => h.edges.some((he) => he.isSame(edges[0])));
+      return !!g && dot(sub(tup(g.center), fp.origin), n) < 0;
+    };
+    const holes = F.clone()
+      .innerWires()
+      .filter((hole) => !(d < 0 && sunk(hole.edges)))
+      .map((hole) => column(hole.edges, true));
     let slab = outer;
     for (const h of holes) slab = slab.cut(h) as Shape3D;
     let out: Shape3D;
@@ -1936,9 +1972,9 @@ function isEmpty(s: Shape3D): boolean {
   }
 }
 
-/** Reject results that exploded (an unbounded region leaked out). */
-function sanity(before: Shape3D, after: Shape3D): Shape3D {
+/** Reject results that exploded (an unbounded region leaked out). `reach`: how far the change was asked to move a face. */
+function sanity(before: Shape3D, after: Shape3D, reach = 0): Shape3D {
   if (isEmpty(after)) throw new Error("The result would be empty");
-  if (sizeOf(after) > sizeOf(before) * 3 + 1) throw new Error("This change can't be made cleanly here (the neighbouring faces don't enclose it)");
+  if (sizeOf(after) > (sizeOf(before) + reach) * 3 + 1) throw new Error("This change can't be made cleanly here (the neighbouring faces don't enclose it)");
   return unify(after);
 }

@@ -138,7 +138,13 @@ const MANY = new Set(["min", "max"]);
 
 // A plain number, with its sign, or plain numbers in brackets, or a power of them: (2*3)/8in and 2*-3/8in were 6 mm
 // over 8 inches, a speck, and 2^2/8in was 4 mm over 8 inches.
-const PLAIN = /^[\s+-]*(\d+\.?\d*|\.\d+|\([\d\s.+\-*/^()]*\))(\s*\^[\s+-]*(\d+\.?\d*|\.\d+|\([\d\s.+\-*/^()]*\)))*\s*$/;
+// A function of plain numbers is one too, and pi: sqrt(4)*3/8in was 6 mm over 8 inches.
+const PLAIN = {
+  test: (t: string): boolean => {
+    const u = t.replace(/\b(pi|sqrt|abs|sin|cos|tan|asin|acos|atan|floor|ceil|round|min|max)\b/gi, "0");
+    return /\d/.test(u) && /^[\d\s.+\-*/^(),;]*$/.test(u);
+  },
+};
 
 class Parser {
   private i = 0;
@@ -195,8 +201,9 @@ class Parser {
         const r = this.power();
         // A fraction with a unit after it is that much of the unit: 3/8in is three eighths of an inch (the unit
         // was the 8's alone: 3 mm over 3/8 of an inch, a speck).
-        const frac = this.lengths && plain ? /^\s*(\d+\.?\d*|\.\d+)\s*(mm|cm|m|in|ft|"|')\s*$/i.exec(this.s.slice(at, this.i)) : null;
-        const q = frac ? parseFloat(frac[1]) : 0;
+        // (With a sign under the line too: 3/-8in was 3 mm over 8 inches.)
+        const frac = this.lengths && plain ? /^\s*([+-]?)\s*(\d+\.?\d*|\.\d+)\s*(mm|cm|m|in|ft|"|')\s*$/i.exec(this.s.slice(at, this.i)) : null;
+        const q = frac ? parseFloat(frac[2]) * (frac[1] === "-" ? -1 : 1) : 0;
         v = q ? (v / this.defaultScale / q) * (r / q) : v / (r / (this.lengths ? this.defaultScale : 1));
         if (!q && plain && PLAIN.test(this.s.slice(at, this.i))) continue;
       } else return v;

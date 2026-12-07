@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import type { SketchConstraint, SketchEntity } from "../src/doc/types";
 import { setValueStrict, solve, sizeOf } from "../src/sketch/constraints";
-import { angleLines, filletConstraints, filletCorner } from "../src/sketch/edit";
+import { angleLines, chamferConstraints, chamferCorner, filletConstraints, filletCorner } from "../src/sketch/edit";
 import { arcFrom3 } from "../src/sketch/curves";
 
 const L = (id: string, a: [number, number], b: [number, number]): SketchEntity => ({ id, kind: "line", a, b });
@@ -75,6 +75,30 @@ checks.push(
     const arc = r.entities.find((e) => e.kind === "arc") as any;
     const c = arcFrom3(arc.a, arc.m, arc.b)!;
     assert.ok(Math.abs(c.r - 4) < 1e-6 && Math.abs(c.c[0] - 16) < 1e-6 && Math.abs(c.c[1] - 4) < 1e-6, JSON.stringify(c));
+  }],
+  ["a side's length that a round or bevel cut back goes: the next drag keeps the shape", () => {
+    const es = [L("b", [0, 0], [10, 0]), L("r", [10, 0], [10, 10]), L("t", [10, 10], [0, 10]), L("l", [0, 10], [0, 0])];
+    const cs: SketchConstraint[] = [coin("b", "b", "r", "a"), coin("r", "b", "t", "a"), coin("t", "b", "l", "a"), coin("l", "b", "b", "a"),
+      { id: "h1", type: "horizontal", curves: ["b"] }, { id: "h2", type: "horizontal", curves: ["t"] }, { id: "v1", type: "vertical", curves: ["r"] }, { id: "v2", type: "vertical", curves: ["l"] },
+      { id: "fx", type: "fix", pts: [{ e: "l", p: "b" }], at: [0, 0] }, { id: "W", type: "dim", prop: "length", curves: ["b"], value: 10 }, { id: "H", type: "dim", prop: "length", curves: ["l"], value: 10 }];
+    for (const [make, keep] of [[filletCorner, filletConstraints], [chamferCorner, chamferConstraints]] as const) {
+      const next = make(es, [10, 0], 2, 1e-6)!;
+      const fc = keep(next, cs, new Set(es.map((e) => e.id)));
+      assert.ok(!fc.some((c) => c.id === "W") && fc.some((c) => c.id === "H"), "the cut side's length goes, the other stays");
+      const r = solve(next, fc, { drag: [{ ref: { e: "t", p: "b" }, to: [0, 10.5] }] });
+      const b = r.entities.find((e) => e.id === "b") as any;
+      assert.ok(r.ok && Math.abs(b.b[0] - 8) < 1e-3, JSON.stringify(b));
+    }
+  }],
+  ["fillet as big as a whole side: not held tangent to the next lines, which meet it at a corner", () => {
+    const es = [L("b", [0, 0], [10, 0]), L("r", [10, 0], [10, 10]), L("t", [10, 10], [0, 10]), L("l", [0, 10], [0, 0])];
+    const cs: SketchConstraint[] = [coin("t", "b", "l", "a"), { id: "hh", type: "horizontal", curves: ["t"] }, { id: "vv", type: "vertical", curves: ["l"] }];
+    const next = filletCorner(es, [10, 0], 10, 1e-6)!;
+    const ids = new Set(next.map((e) => e.id));
+    const fc = filletConstraints(next, cs.filter((c) => (c.curves ?? []).every((id) => ids.has(id))), new Set(es.map((e) => e.id)));
+    assert.ok(!fc.some((c) => c.type === "tangent"), "no tangent");
+    const r = solve(next, fc);
+    assert.ok(r.ok && JSON.stringify(r.entities.map((e) => (e as any).a.map((v: number) => Math.round(v * 1e6) / 1e6 + 0))) === "[[10,10],[0,10],[0,0]]", JSON.stringify(r.entities));
   }],
   ["angle between lines: second turns about its end nearest the first", () => {
     const es = [L("p", [0, 0], [20, 0]), L("q", [5, 1], [5, 11])];
@@ -194,6 +218,47 @@ for (const [name, fn] of checks) {
   if (!r.ok || r.removed.map((c) => c.id).join() !== "k") throw new Error(`expected the concentric to give way, removed ${r.removed.map((c) => c.id)}`);
   if (Math.abs(b.radius - 4) > 1e-6 || Math.abs(a.radius - 10) > 1e-6 || Math.abs(Math.hypot(b.center[0] - a.center[0], b.center[1] - a.center[1]) - 6) > 1e-6) throw new Error(`hole came to ${JSON.stringify(b)}`);
   console.log("ok   tangent on a concentric hole: touches the rim, not laid on it");
+}
+
+{
+  // The angle between two joined lines typed again (or changed by a variable): the line turns, its length kept. It was
+  // met by shrinking the free line towards the corner (45 to 135 left a line of 10 as 0.009).
+  const es = [L("a", [0, 0], [10, 0]), L("b", [0, 0], [Math.SQRT1_2 * 10, Math.SQRT1_2 * 10])];
+  for (const held of [true, false])
+    for (const v of [90, 135, 170, 180]) {
+      const cs: SketchConstraint[] = [
+        coin("a", "a", "b", "a"),
+        ...(held ? [{ id: "f", type: "fix", pts: [{ e: "a", p: "a" }], at: [0, 0] } as SketchConstraint, { id: "h", type: "horizontal", curves: ["a"] } as SketchConstraint] : []),
+        { id: "d", type: "dim", curves: ["a", "b"], prop: "angle", value: 45 },
+      ];
+      const res = setValueStrict(es, cs, "d", v);
+      const [p, q] = (res?.result.entities ?? es) as any[];
+      const u = [p.b[0] - p.a[0], p.b[1] - p.a[1]];
+      const w = [q.b[0] - q.a[0], q.b[1] - q.a[1]];
+      const deg = (Math.acos(Math.max(-1, Math.min(1, (u[0] * w[0] + u[1] * w[1]) / Math.hypot(u[0], u[1]) / Math.hypot(w[0], w[1])))) * 180) / Math.PI;
+      const short = Math.min(Math.hypot(u[0], u[1]), Math.hypot(w[0], w[1]));
+      const good = !!res && Math.abs(deg - v) < 1e-5 && short > 9.99;
+      if (!good) failed++;
+      console.log(good ? "ok  " : "FAIL", `angle between joined lines 45 -> ${v} (${held ? "one held" : "free"}): met, lines kept their length`, good ? "" : `${deg} shortest ${short}`);
+    }
+}
+
+{
+  // An angle between two lines typed as -30 or 270: 30 and 90 the other way round (it was refused as contradicting
+  // the sketch, with nothing else on it).
+  const { addStrict } = await import("../src/sketch/constraints");
+  for (const [v, want] of [[-30, 30], [270, 90], [-200, 160]]) {
+    const es = [L("a", [0, 0], [10, 0]), L("b", [0, 0], [7, 7])];
+    const r = angleLines(es, "a", "b", v)!;
+    const res = addStrict(r.entities, [], [{ id: "d", type: "dim", curves: ["a", "b"], prop: "angle", value: v }], { fixed: new Set(["a"]) });
+    const [p, q] = res.result.entities as any[];
+    const u = [p.b[0] - p.a[0], p.b[1] - p.a[1]];
+    const w = [q.b[0] - q.a[0], q.b[1] - q.a[1]];
+    const deg = (Math.acos(Math.max(-1, Math.min(1, (u[0] * w[0] + u[1] * w[1]) / Math.hypot(u[0], u[1]) / Math.hypot(w[0], w[1])))) * 180) / Math.PI;
+    const good = res.ok && Math.abs(deg - want) < 1e-5;
+    if (!good) failed++;
+    console.log(good ? "ok  " : "FAIL", `angle between lines typed as ${v}: taken, ${want} degrees`, good ? "" : `ok ${res.ok} ${deg}`);
+  }
 }
 
 process.exit(failed ? 1 : 0);

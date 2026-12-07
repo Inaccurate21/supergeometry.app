@@ -14,6 +14,8 @@ import type { Feature } from "../src/doc/types";
 (globalThis as any).window ??= globalThis;
 const dbs = new Map<string, Map<string, string>>();
 let full = false;
+/** Full for anything bigger than a small list (a project's text refused, the list of projects still written). */
+let bigFull = false;
 const later = (fn: () => void) => setTimeout(fn, 0);
 (globalThis as any).indexedDB = {
   open(name: string) {
@@ -33,7 +35,7 @@ const later = (fn: () => void) => setTimeout(fn, 0);
             },
             put(v: string, k: string) {
               // (The device's storage full: the write is refused, as the browser does.)
-              if (full) return later(() => ((t.error = new Error("QuotaExceededError")), t.onabort?.()));
+              if (full || (bigFull && v.length > 1000)) return later(() => ((t.error = new Error("QuotaExceededError")), t.onabort?.()));
               kv.set(k, v);
               later(() => t.oncomplete?.());
             },
@@ -216,5 +218,41 @@ const index = (list: { id: string; modified: number }[]) => JSON.stringify(list.
   await s.flush();
   const list = JSON.parse(kv().get("library")!) as { id: string }[];
   check("a damaged project: said so (not as a newer app's), its library copy left as it was, not kept twice", s.unreadable?.newer === false && s.projectId !== "X" && kv().get("project:X") === damaged && list.length === 1, { unreadable: s.unreadable, list });
+}
+// Storage too full for a project's text, the small list of projects still written: the list said the copy was new.
+// Its newest work, still in the autosave, was then taken as kept already, and written over by the next project's.
+{
+  kv().clear();
+  const was = docText("X", ext("x", 1));
+  kv().set("project:X", was);
+  kv().set("library", index([{ id: "X", modified: 1 }]));
+  const { keepProject } = await import("../src/doc/library.ts?page=4");
+  bigFull = true;
+  const ok = await keepProject("X", "X", docText("X", ext("x", 1), ext("y", 2)) + " ".repeat(2000));
+  bigFull = false;
+  const list = JSON.parse(kv().get("library")!) as { id: string; modified: number }[];
+  check("a project's copy that could not be written: not marked as kept now (its autosave is kept at the next start)", ok === false && kv().get("project:X") === was && list[0].modified === 1, { ok, list });
+}
+{
+  // The same two tabs, and the device full at the next start: X's work cannot go into its library copy, so X is the
+  // project that opens, its work still in the autosave. Y opened, and its first save went over X's work.
+  // (Saves still on their way from the stores above land first.)
+  await new Promise((r) => setTimeout(r, 800));
+  kv().clear();
+  kv().set("library-current", "Y");
+  kv().set("project:Y", docText("Y", ext("y", 5)));
+  kv().set("project:X", docText("X", ext("x", 1)));
+  kv().set("library", index([{ id: "Y", modified: 1000 }, { id: "X", modified: 500 }]));
+  const a = new DocStore();
+  await a.load();
+  a.projectId = "X";
+  a.add(ext("x2", 2));
+  await a.flush();
+  full = true;
+  const s = new DocStore();
+  await s.load();
+  full = false;
+  const auto = JSON.parse(kv().get("autosave")!);
+  check("another project's autosave that cannot be kept (device full): that project opens, its work not lost", s.projectId === "X" && s.doc.features.length === 2 && auto.features.length === 2, { id: s.projectId, n: s.doc.features.map((f) => f.id), a: a.doc.features.map((f) => f.id), of: kv().get("autosave-of"), auto: auto.features.map((f: Feature) => f.id) });
 }
 done();
