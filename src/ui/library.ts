@@ -7,7 +7,6 @@ import type { LibraryEntry } from "../doc/library";
 import { icons } from "./icons";
 import { SUPPORT, showSupport } from "./support";
 import { el, twoTap } from "./ui";
-import { newWheelTurn, wheelCards } from "./wheelRow";
 
 export interface LibraryActions {
   open(id: string): void;
@@ -181,6 +180,7 @@ export function showLibrary(entries: LibraryEntry[], currentId: string | null, a
     document.removeEventListener("fullscreenchange", paintFull);
     document.removeEventListener("webkitfullscreenchange", paintFull);
     window.removeEventListener("resize", paintFull);
+    window.removeEventListener("resize", turnSoon);
   };
   document.addEventListener("fullscreenchange", paintFull);
   document.addEventListener("webkitfullscreenchange", paintFull);
@@ -276,37 +276,40 @@ export function showLibrary(entries: LibraryEntry[], currentId: string | null, a
     grid.append(card);
   }
   empty();
-  // A mouse wheel turned up and down moves the row side to side - over the row, and over its title. A notch of the
-  // wheel is one card on. (The row catches on its cards: a notch was under half a card, and each was pulled straight
-  // back to where it began.) A pad's swipe moves it by its pixels: see wheelRow.ts. A wheel turned with Ctrl held, or
-  // a pinch on a pad, is the browser's to zoom with - it moved the row.
-  let settle = 0;
-  let aim: number | null = null;
-  let turn = newWheelTurn();
-  const onWheel = (ev: WheelEvent) => {
-    if (ev.ctrlKey || Math.abs(ev.deltaX) >= Math.abs(ev.deltaY) || grid.scrollWidth <= grid.clientWidth) return;
-    ev.preventDefault();
-    const first = grid.children[0] as HTMLElement | undefined;
-    const pitch = grid.children.length > 1 && first ? (grid.children[1] as HTMLElement).offsetLeft - first.offsetLeft : 0;
-    const px = ev.deltaMode === 1 ? ev.deltaY * 40 : ev.deltaMode === 2 ? ev.deltaY * grid.clientWidth : ev.deltaY;
-    clearTimeout(settle);
-    const cards = pitch > 0 ? wheelCards(turn, px) : 0;
-    if (cards) {
-      // (Notches one after another add up, from where the row is heading.)
-      const last = Math.ceil((grid.scrollWidth - grid.clientWidth) / pitch);
-      aim = Math.max(0, Math.min(last, (aim ?? Math.round(grid.scrollLeft / pitch)) + cards));
-      grid.scrollTo({ left: aim * pitch, behavior: "smooth" });
-      settle = window.setTimeout(() => ((aim = null), (turn = newWheelTurn())), 600);
-      return;
+  // A list that turns like a drum (as phones list their open apps): the card in the middle at full size, the ones
+  // above it tipping back and shrinking away to the side, the ones under it coming up. A mouse wheel or a swipe
+  // turns it, each card catching in the middle.
+  grid.classList.add("library-wheel");
+  const cards = () => [...grid.querySelectorAll<HTMLElement>(".library-card")];
+  let frame = 0;
+  const turn = () => {
+    frame = 0;
+    const h = grid.clientHeight;
+    if (!h) return;
+    const mid = grid.scrollTop + h / 2;
+    for (const c of cards()) {
+      // How far from the middle, in half-heights of the list: - above it, + under it.
+      const d = Math.max(-1.6, Math.min(1.6, (c.offsetTop + c.offsetHeight / 2 - mid) / (h / 2)));
+      const up = Math.max(0, -d);
+      const down = Math.max(0, d);
+      const scale = 1 - 0.2 * up - 0.05 * down;
+      c.style.transform =
+        `perspective(900px) translate(${(up * 12).toFixed(2)}%, ${(up * up * 30).toFixed(2)}%) ` +
+        `rotateX(${(up * 18).toFixed(2)}deg) scale(${scale.toFixed(3)})`;
+      c.style.opacity = String(Math.max(0, Math.min(1, 1.45 - up * 0.75 - Math.max(0, down - 1) * 0.8)).toFixed(3));
+      c.style.zIndex = String(100 + Math.round(d * 20));
+      c.classList.toggle("middle", Math.abs(d) < 0.25);
     }
-    // A wheel or pad that scrolls finely: as far as it says, the cards' catch off while it turns.
-    aim = null;
-    grid.style.scrollSnapType = "none";
-    grid.scrollLeft += px;
-    settle = window.setTimeout(() => ((grid.style.scrollSnapType = ""), (turn = newWheelTurn())), 250);
   };
-  grid.addEventListener("wheel", onWheel, { passive: false });
-  box.querySelector(".library-section")?.addEventListener("wheel", onWheel as EventListener, { passive: false });
+  const turnSoon = () => (frame ||= requestAnimationFrame(turn));
+  grid.addEventListener("scroll", turnSoon, { passive: true });
+  window.addEventListener("resize", turnSoon);
+  // Opened on the project open now (or the newest).
+  requestAnimationFrame(() => {
+    const at = grid.querySelector<HTMLElement>(".library-card.current") ?? cards()[0];
+    if (at) grid.scrollTop = at.offsetTop + at.offsetHeight / 2 - grid.clientHeight / 2;
+    turn();
+  });
   grid.dataset.ownBar = "";
   box.append(grid);
   box.append(supportBox());

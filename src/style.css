@@ -2855,6 +2855,14 @@ form.dialog {
 .dialog.library > * {
   flex-shrink: 0;
 }
+/* (Nothing in it is wider than the window: it never scrolls side to side.) */
+.dialog.library {
+  overflow-x: hidden;
+}
+.dialog.library > * {
+  min-width: 0;
+  max-width: 100%;
+}
 /* More → Feedback: a kind, a title and a description, posted on Reddit. */
 .dialog.feedback {
   width: min(460px, calc(100vw - 24px - var(--safe-l, 0px) - var(--safe-r, 0px)));
@@ -3048,6 +3056,7 @@ form.dialog {
 }
 .library-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -3297,7 +3306,7 @@ form.dialog {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-@media (max-width: 560px) {
+@media (max-width: 720px) {
   /* The title and close on top, New project and Open file… under them. */
   .library-head {
     flex-wrap: wrap;
@@ -10469,4 +10478,126 @@ html.android-app body.items-open #topbar {
 }
 #sentence.sn-bar2 .sn-row.sn-groups::after {
   display: none;
+}
+
+/* The projects as a drum that turns up and down (as phones list their open apps): the card in the middle
+   whole, the ones above tipping back and away to the side, the ones under it coming up. library.ts turns
+   each card as the list scrolls. */
+.library-grid.library-wheel {
+  display: block;
+  position: relative;
+  height: min(52vh, 440px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: y mandatory;
+  scrollbar-width: none;
+  margin: 0;
+  /* The first and the last card can come to the middle. */
+  padding: calc(min(52vh, 440px) / 2 - 90px) 0;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14%, #000 88%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 14%, #000 88%, transparent 100%);
+}
+.library-grid.library-wheel::-webkit-scrollbar {
+  display: none;
+}
+.library-grid.library-wheel.empty {
+  height: auto;
+  padding: 0;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.library-wheel .library-card {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.6fr);
+  align-items: center;
+  gap: 12px;
+  height: 180px;
+  margin: 0 auto 14px;
+  max-width: 620px;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+  scroll-snap-align: center;
+  transform-origin: 50% 50%;
+  will-change: transform, opacity;
+}
+.library-wheel .library-card:last-child {
+  margin-bottom: 0;
+}
+.library-wheel .library-pic {
+  grid-column: 2;
+  grid-row: 1;
+  height: 100%;
+  aspect-ratio: auto;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+.library-wheel .library-card.current .library-pic {
+  border-color: var(--accent);
+}
+.library-wheel .library-info {
+  grid-column: 1;
+  grid-row: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 0 0 0 4px;
+  transition: opacity 0.2s;
+}
+.library-wheel .library-text {
+  width: 100%;
+}
+.library-wheel .library-name {
+  font-weight: 600;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.library-wheel .library-info .icon-btn {
+  width: 34px;
+  height: 34px;
+  margin-left: -6px;
+}
+/* The buttons sit in a row under the name - shown on the card in the middle (a mouse shows them on any card). */
+.library-wheel .library-info {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  justify-content: start;
+}
+.library-wheel .library-text {
+  grid-column: 1 / -1;
+}
+.library-wheel .library-card:not(.middle) .library-info .icon-btn {
+  opacity: 0;
+  pointer-events: none;
+}
+@media (hover: hover) {
+  .library-wheel .library-card:hover .library-info .icon-btn {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+@media (max-width: 480px) {
+  .library-wheel .library-card {
+    height: 150px;
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.5fr);
+    gap: 8px;
+  }
+  .library-grid.library-wheel {
+    padding: calc(min(52vh, 440px) / 2 - 75px) 0;
+  }
+}
+/* A phone on its side: the drum fills its column. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .dialog.library > .library-grid.library-wheel {
+    height: calc(100vh - 110px - var(--safe-t, 0px));
+    padding: calc((100vh - 110px) / 2 - 60px) 0;
+  }
+  .library-wheel .library-card {
+    height: 120px;
+  }
 }
