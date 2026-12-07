@@ -6733,6 +6733,9 @@ function featureRepeat(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): vo
   const body = need(ctx.bodies, id);
   const parts: { add?: Shape3D; cut?: Shape3D }[] = [];
   const tiny = Math.abs(quickVolume(body)) * 1e-9;
+  // (Every step it repeats switched off: said so. It said the step was gone, or that it changed nothing.)
+  const many = (f.steps?.length ?? 0) > 1;
+  if (f.steps?.length && f.steps.every((s) => switchedOff.has(s))) throw new Error(`The step${many ? "s" : ""} it repeats ${many ? "are" : "is"} switched off - turn ${many ? "them" : "it"} back on in History`);
   for (const step of f.steps ?? []) {
     const did = ctx.made.get(step)?.find((x) => x.body === id);
     // (One of several that did nothing to this body - switched off, or on another body: the others are repeated.)
