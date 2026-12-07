@@ -1,0 +1,21 @@
+{
+ "version": "0.10.14.0",
+ "date": "2026-12-07",
+ "notes": {
+  "pl": [
+   "Menu radialne w rzędach: jeden, dwa lub trzy rzędy kółek na pierwszym ekranie, przyciski małe, średnie lub duże, z podpisami albo bez (⚙ podczas edycji koła – przytrzymaj narzędzie albo ✎). W Więcej albo w grupie otwartej na kole narzędzie przeciągnięte na ← (środek) trafia na pierwszy ekran – na Twoim kole, a także na kole szkicu lub narzędzia, gdzie jest zapamiętywane.",
+   "Własne ustawienia dolnego paska: ⚙ obok Więcej. Wybierz swoje narzędzia na pasek (wszystkie narzędzia w grupach, z wyszukiwarką) – stoją na początku paska, o jedno stuknięcie; jeden rząd albo dwa (wszystkie przyciski widać naraz); szerokość dopasowana albo pełna; oraz skróty klawiszowe narzędzi.",
+   "Eksport pyta, gdzie zapisać: STL, STEP, 3MF i inne otwierają systemowe okno Zapisz jako (Chrome i Edge na komputerze, Chrome na Androidzie oraz aplikacja na Androida – wśród miejsc jest Dysk Google i każdy folder urządzenia) zamiast zawsze trafiać do Pobranych. Zamknięte okno nic nie zapisuje. Plik, którego przygotowanie trwało dłużej, pokazuje Zapisz jako… do stuknięcia jeszcze raz.",
+   "Menu radialne (S albo przycisk S Pen): Dodaj otwiera listę wszystkich narzędzi w grupach, z wyszukiwarką – stuknij narzędzie, by dodać je do koła albo zdjąć (✓: już na nim), albo dodaj całą grupę. Narzędzie, które jest w dwóch grupach (Zaokrąglenie w Utwórz i w Modyfikuj), trafia na koło raz, a koło, które miało je podwójnie, jest poprawione."
+  ],
+  "en": [
+   "The radial menu in rows: one, two or three rings of buttons on its first screen, the buttons small, medium or large, with or without names (⚙ while editing the wheel, or held and ✎). In More, or in a group opened on the wheel, a tool dragged onto ← (the middle) goes to the first screen - on your own wheel, and on a sketch's or a tool's too, where it is remembered.",
+   "The bottom bar's own settings: ⚙ beside More. Choose your own tools for it (every tool by group, with a search box) - they stand first on the bar, a tap away; one row or two (every button in sight at once); as wide as what is on it or the whole width; and the keyboard shortcuts for the tools.",
+   "Export asks where to save: STL, STEP, 3MF and the rest open the system's Save as window (Chrome and Edge on a computer, Chrome on Android, and the Android app - Drive and every folder of the device among its places) instead of always landing in Downloads. Closed, nothing is saved. A file that took long to make shows Save as… to tap once more.",
+   "The radial menu (S, or the S Pen's button): Add opens a list of every tool by group, with a search box - tap a tool to put it on the wheel or take it off (✓ on it already), or put a whole group on. A tool that is in two groups (Fillet in Create and in Modify) goes on the wheel once, and a wheel that had one twice is put right."
+  ]
+ },
+ "zip": "supergeometry-update-0.10.14.0.zip",
+ "apk": "supergeometry.apk",
+ "apkVersion": "0.10.14.0"
+}
