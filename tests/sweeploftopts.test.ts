@@ -1,7 +1,7 @@
 // Sweep's Profile position, Orientation and Corners; Loft's start and end continuity.
 // Run: npx tsx tests/sweeploftopts.test.ts
 import type { Feature, Vec3 } from "../src/doc/types";
-import { after, check, circle, done, line, near, poly, rect, sketch, volume, XY, XZ, YZ } from "./kit";
+import { after, check, circle, done, health, line, near, poly, rect, sketch, volume, XY, XZ, YZ } from "./kit";
 import { arrangement, regionRef } from "../src/sketch/regions";
 import { followSplit, splitAny } from "../src/sketch/edit";
 
@@ -132,6 +132,24 @@ const sq = sketch("q", YZ(), [poly("r", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
   const s = await after([rr, dot, { id: "T", name: "T", type: "sweep", source: { kind: "profile", sketch: "rk", regions: regions(dot) }, path: { kind: "sketch", sketch: "rr", entities: ["a", "ab", "b", "bc", "c", "cd", "d", "da"] }, mode: "new", twist: 90 } as Feature], "T");
   const want = Math.PI * (4 * 30 + 2 * Math.PI * 5);
   check("a twisted circle round a rounded square from the middle of a side: a round tube", !s.err && near(volume(s.body), want, want * 1e-4) && near(bounds(s.body)![1][2], 1, 1e-3), { err: s.err, v: volume(s.body), want, b: bounds(s.body) });
+}
+
+// Round a closed path (a circle) the profile's end meets its start: twisted 45 a square met itself askew, and the
+// body came out glued together all the same, bulging past the square's corners, nothing said. Now refused; 90
+// builds, and a 2 x 4 oblong turned a whole turn.
+{
+  const ring = sketch("cp", XY(), [circle("cpc", 0, 0, 20)]);
+  const along = (sk: Feature, twist: number): Feature => ({ id: "C", name: "C", type: "sweep", source: { kind: "profile", sketch: sk.id, regions: regions(sk) }, path: { kind: "sketch", sketch: "cp", entities: ["cpc"] }, mode: "new", twist }) as Feature;
+  const sq4 = sketch("cq", XZ(), [rect("cqr", 18, -2, 22, 2)]);
+  const askew = await after([ring, sq4, along(sq4, 45)], "C");
+  check("a square twisted 45 round a closed path: refused, with why", !!askew.err && /turned against itself/.test(askew.err), askew.err);
+  const quarter = await after([ring, sq4, along(sq4, 90)], "C");
+  check("...twisted 90: built, the right size, no wider than the square's corners", !quarter.err && near(health(quarter.body!).volume, 2 * Math.PI * 20 * 16, 2 * Math.PI * 20 * 16 * 3e-3) && bounds(quarter.body)![1][2] < 2 * Math.SQRT2 + 1e-3, { err: quarter.err, v: quarter.body && health(quarter.body).volume, b: bounds(quarter.body) });
+  const oblong = sketch("cq", XZ(), [rect("cqr", 19, -2, 21, 2)]);
+  const whole = await after([ring, oblong, along(oblong, 360)], "C");
+  check("...a 2 x 4 oblong twisted 360: built", !whole.err && near(health(whole.body!).volume, 2 * Math.PI * 20 * 8, 2 * Math.PI * 20 * 8 * 3e-3), { err: whole.err, v: whole.body && health(whole.body).volume });
+  const oblong90 = await after([ring, oblong, along(oblong, 90)], "C");
+  check("...twisted 90: refused", !!oblong90.err && /turned against itself/.test(oblong90.err), oblong90.err);
 }
 
 void XZ;

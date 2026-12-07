@@ -1892,6 +1892,8 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           }
         }
         // Twisted: the profile's sideways direction follows a curve wound round the path.
+        if (dist(spine.startPoint.toTuple() as Vec3, spine.endPoint.toTuple() as Vec3) < 1e-6 * Math.max(1, len(sub(...(spine.boundingBox.bounds as [Vec3, Vec3])))) && !twistClosesUp(w, outer, spine, twist))
+          throw new Error(`Round a closed path the profile's end meets its start: a twist of ${Math.round(twist * 1000) / 1000}° leaves it turned against itself there - use a twist that turns it onto itself (a square: a multiple of 90; any shape: 360)`);
         const reach = Math.max(1, len(sub(...(outer.boundingBox.bounds as [Vec3, Vec3]))));
         try {
           return whole(flatFaces(genericSweep(w, spine, { auxiliarySpine: twistGuide(spine, twist, reach), transitionMode: "right", law }) as Shape3D));
@@ -9948,6 +9950,76 @@ function roundAboutPath(w: Wire, spine: Wire): boolean {
     p.delete();
     ad.delete();
   }
+}
+
+/**
+ * Round a closed path the profile's end meets its start: turned by the twist round the path, the wire `w` (the
+ * outline or a hole of the profile whose outline is `outer`) must lie on itself again (a square by 90 or 180, any
+ * shape by 360). Turned any other way, its end met its start askew, and the body came out with the two glued
+ * together all the same, its volume wrong, nothing said.
+ */
+function twistClosesUp(w: Wire, outer: Wire, spine: Wire, deg: number): boolean {
+  const turn = ((deg % 360) + 360) % 360;
+  if (turn < 1e-6 || 360 - turn < 1e-6) return true;
+  const pts = (x: Wire, n: number): Vec3[] => x.edges.flatMap((e) => Array.from({ length: n + 1 }, (_, i) => e.pointAt(i / n).toTuple() as Vec3));
+  const around = pts(outer, 32);
+  const mid = scale(around.reduce((a, b) => add(a, b), [0, 0, 0] as Vec3), 1 / around.length);
+  // The place on the path the profile stands at, and the path's direction there.
+  const oc = getOC();
+  const ad = new oc.BRepAdaptor_CompCurve(spine.wrapped, true);
+  const p = new oc.gp_Pnt();
+  const v = new oc.gp_Vec();
+  let o: Vec3;
+  let t: Vec3;
+  try {
+    const u0 = ad.FirstParameter();
+    const u1 = ad.LastParameter();
+    const at = (u: number): number => {
+      const q = ad.Value(u);
+      const d = dist([q.X(), q.Y(), q.Z()], mid);
+      q.delete();
+      return d;
+    };
+    const steps = 2000;
+    let best = u0;
+    let least = Infinity;
+    for (let i = 0; i <= steps; i++) {
+      const u = u0 + ((u1 - u0) * i) / steps;
+      const d = at(u);
+      if (d < least) {
+        least = d;
+        best = u;
+      }
+    }
+    let lo = Math.max(u0, best - (u1 - u0) / steps);
+    let hi = Math.min(u1, best + (u1 - u0) / steps);
+    for (let k = 0; k < 80; k++) {
+      const m1 = lo + (hi - lo) / 3;
+      const m2 = hi - (hi - lo) / 3;
+      if (at(m1) < at(m2)) hi = m2;
+      else lo = m1;
+    }
+    ad.D1((lo + hi) / 2, p, v);
+    o = [p.X(), p.Y(), p.Z()];
+    t = norm([v.X(), v.Y(), v.Z()]);
+  } finally {
+    v.delete();
+    p.delete();
+    ad.delete();
+  }
+  const a = (turn * Math.PI) / 180;
+  const [c, s] = [Math.cos(a), Math.sin(a)];
+  const turned = (q: Vec3): Vec3 => {
+    const r = sub(q, o);
+    return add(o, add(add(scale(r, c), scale(cross(t, r), s)), scale(t, dot(t, r) * (1 - c))));
+  };
+  const dense = pts(w, 400);
+  const [lo, hi] = w.boundingBox.bounds as [Vec3, Vec3];
+  const tol = Math.max(1e-6, dist(lo, hi) * 4e-3);
+  return pts(w, 24).every((q) => {
+    const r = turned(q);
+    return dense.some((d) => dist(d, r) <= tol);
+  });
 }
 
 /**
