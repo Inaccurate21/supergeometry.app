@@ -152,6 +152,16 @@ const checks: [string, () => void][] = [
     const m = transformEntity({ id: "r", kind: "rect", center: [10, 0], w: 4, h: 2, rotation: 0 }, mirrorXf([0, -1], [0, 1]), true) as any;
     assert.ok(Math.abs(m.center[0] + 10) < 1e-9 && Math.abs(m.w - 4) < 1e-9);
   }],
+  ["the nearest point on a circle just before its start is found exactly", () => {
+    // (Points 30 outside a circle of 500, just either side of where it starts: where its first and last samples
+    // were equally near, the nearest point was looked for after the start only, and found 0.8 off.)
+    const P = entityPrims({ id: "c", kind: "circle", center: [0, 0], radius: 500 })[0];
+    for (let k = -20; k <= 20; k++) {
+      const a = (k * Math.PI) / 1920;
+      const c = closestOnPrim(P, [530 * Math.cos(a), 530 * Math.sin(a)]).pt;
+      assert.ok(Math.hypot(c[0] - 500 * Math.cos(a), c[1] - 500 * Math.sin(a)) < 1e-4, `${k}: ${c}`);
+    }
+  }],
 ];
 
 let n = 0;
