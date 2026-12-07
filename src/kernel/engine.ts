@@ -8951,11 +8951,16 @@ function readSTL(bytes: Uint8Array): Shape3D {
         sew.Add(read);
         sew.Perform(progress);
         const shells = subShapes(cast(sew.SewedShape()) as Shape3D, "SHELL");
-        if (shells.length === 1 && sew.NbFreeEdges() === 0) {
+        // A hollow part (an outer skin and the skins of the voids inside it): one solid with its voids. (It came in
+        // as loose triangles that Repair could not close either.)
+        const voids = shells.length > 1 && sew.NbFreeEdges() === 0 ? hollowVolume(shells) : null;
+        if ((shells.length === 1 || voids) && sew.NbFreeEdges() === 0) {
           const mk = new oc.BRepBuilderAPI_MakeSolid();
-          mk.Add(shells[0]);
+          for (const sh of shells) mk.Add(sh);
           const made = cast(mk.Solid()) as Shape3D;
           mk.delete();
+          // (Each skin turned so the matter is on its inner side: the voids' skins face into the voids.)
+          if (voids) oc.BRepLib.OrientClosedSolid(made.wrapped);
           // Flat triangles made one face each, as Repair leaves them. A file's
           // numbers are to seven digits, so a corner can be a hair off the
           // plane of the face it now belongs to, which the check calls damage
@@ -8979,7 +8984,7 @@ function readSTL(bytes: Uint8Array): Shape3D {
             oc.BRepLib.OrientClosedSolid(solid.wrapped);
             v = measureVolume(solid);
           }
-          if (v > 0 && !openEdges(solid).length) {
+          if (v > 0 && !openEdges(solid).length && (!voids || Math.abs(v - voids) <= voids * 1e-6)) {
             // (Measured once: a body of a hundred thousand faces takes seconds to.)
             volumes.set(solid, v);
             return solid;
@@ -8999,6 +9004,29 @@ function readSTL(bytes: Uint8Array): Shape3D {
     reader.delete();
     read.delete();
   }
+}
+
+/**
+ * Closed skins of which one holds all the others, each apart from the rest: the volume of the solid they make
+ * (the outer one's less the voids'). Null when they are not so (separate parts, or a skin inside a void).
+ */
+function hollowVolume(shells: any[]): number | null {
+  const oc = getOC();
+  const each = shells.map((sh) => {
+    const mk = new oc.BRepBuilderAPI_MakeSolid();
+    mk.Add(sh);
+    const s = cast(mk.Solid()) as Shape3D;
+    mk.delete();
+    return { v: Math.abs(measureVolume(s)), box: s.boundingBox.bounds as [Vec3, Vec3] };
+  });
+  const outer = each.reduce((a, b) => (b.v > a.v ? b : a));
+  const holds = (a: [Vec3, Vec3], b: [Vec3, Vec3]) => [0, 1, 2].every((k) => a[0][k] <= b[0][k] && b[1][k] <= a[1][k]);
+  const apart = (a: [Vec3, Vec3], b: [Vec3, Vec3]) => [0, 1, 2].some((k) => a[1][k] < b[0][k] || b[1][k] < a[0][k]);
+  const inner = each.filter((e) => e !== outer);
+  if (!inner.every((e) => holds(outer.box, e.box))) return null;
+  if (!inner.every((e, i) => inner.every((f, j) => i === j || apart(e.box, f.box)))) return null;
+  const v = outer.v - inner.reduce((a, e) => a + e.v, 0);
+  return v > 0 ? v : null;
 }
 
 /**

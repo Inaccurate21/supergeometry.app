@@ -144,4 +144,27 @@ const guiXml = `<?xml version='1.0' encoding='utf-8'?><Document SchemaVersion="1
   }
   check("compressed meshes: said", /compressed/.test(said), said);
 }
+
+// ---------------------------------------------------------- a hollow mesh
+{
+  // A 20 mm cube with a 10 mm void inside (the void's triangles facing into it), and a 30 mm cube with two 5 mm
+  // voids: one solid each, the voids left out. (They came in as loose triangles Repair could not close.)
+  const box = (s: number, o: number[], inward = false) => {
+    const P = (x: number, y: number, z: number) => [o[0] + x * s, o[1] + y * s, o[2] + z * s];
+    const q = [[P(0, 0, 0), P(0, 1, 0), P(1, 1, 0), P(1, 0, 0)], [P(0, 0, 1), P(1, 0, 1), P(1, 1, 1), P(0, 1, 1)], [P(0, 0, 0), P(1, 0, 0), P(1, 0, 1), P(0, 0, 1)], [P(0, 1, 0), P(0, 1, 1), P(1, 1, 1), P(1, 1, 0)], [P(0, 0, 0), P(0, 0, 1), P(0, 1, 1), P(0, 1, 0)], [P(1, 0, 0), P(1, 1, 0), P(1, 1, 1), P(1, 0, 1)]];
+    return q.flatMap(([a, b, c, d]) => (inward ? [[a, c, b], [a, d, c]] : [[a, b, c], [a, c, d]]));
+  };
+  for (const [name, tris, want] of [["one void", [...box(20, [0, 0, 0]), ...box(10, [5, 5, 5], true)], 7000], ["two voids", [...box(30, [0, 0, 0]), ...box(5, [5, 5, 5], true), ...box(5, [20, 20, 20], true)], 26750]] as const) {
+    for (const round of [true, false]) {
+      const f = { id: "h", name: "h.stl", type: "import", format: "stl", fileName: "h.stl", data: b64(stlOfTriangles(tris as number[][][])), apart: true, ...(round ? { round } : {}) } as unknown as Feature;
+      const { errors, body } = await after([f], "h");
+      check(`a hollow mesh (${name}${round ? "" : ", an older insert"}): one solid, ${want} mm3`, !errors.length && bodies().size === 1 && body?.constructor.name === "Solid" && Math.abs(volume(body) - want) < 1e-6, `${body?.constructor.name} ${volume(body)} ${errors.join("; ")}`);
+    }
+  }
+  // Split through the void: the two pieces add up (20 x 20 x 3 below, the rest with the void above).
+  const f = { id: "h", name: "h.stl", type: "import", format: "stl", fileName: "h.stl", data: b64(stlOfTriangles([...box(20, [0, 0, 0]), ...box(10, [5, 5, 5], true)])), apart: true, round: true } as unknown as Feature;
+  const { errors } = await after([f, { id: "sp", name: "sp", type: "split", body: "h", plane: { origin: [0, 0, 3], normal: [0, 0, 1], xDir: [1, 0, 0] } } as unknown as Feature]);
+  const vs = [...bodies().values()].map((b) => volume(b)).sort((a, b) => a - b);
+  check("…split across it: 1200 and 5800 mm3", !errors.length && vs.length === 2 && Math.abs(vs[0] - 1200) < 1e-6 && Math.abs(vs[1] - 5800) < 1e-6, `${vs} ${errors.join("; ")}`);
+}
 done();
