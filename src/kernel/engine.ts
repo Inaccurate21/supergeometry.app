@@ -2721,6 +2721,26 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // (A curved body stretched more one way than another: its curved faces are fitted surfaces the kernel cannot
       // move in by a wall, and the walls said not to fit, which was not it.)
       if (!out && stretchedUnevenly(f.id, f.body, body)) throw new Error(STRETCHED_SHELL);
+      // Walls that meet in the middle: said as that, with the thickness that fits. (A ball 20 across with walls of 10
+      // was told of holes near sides and pockets near holes it does not have; a block "try a smaller thickness".)
+      // Across the body's box each way: walls from both sides, from one where a face that way is open, none where
+      // both are. (Said only where every open face is flat and square to the box: others it cannot tell.)
+      if (!out) {
+        const bb = body.boundingBox;
+        const sizes = [bb.width, bb.height, bb.depth];
+        const open = [0, 0, 0].map(() => new Set<number>());
+        let square = true;
+        for (const g of faces) {
+          const n = g.geomType === "PLANE" ? norm(g.normalAt().toTuple() as Vec3) : null;
+          const a = n ? n.findIndex((x) => Math.abs(x) > 1 - 1e-9) : -1;
+          if (a < 0) square = false;
+          else open[a].add(Math.sign(n![a]));
+        }
+        const room = sizes.map((d, a) => (open[a].size === 2 ? Infinity : open[a].size === 1 ? d : d / 2));
+        const most = Math.min(...room);
+        const across = sizes[room.indexOf(most)];
+        if (square && t >= most * (1 - 1e-9)) throw new Error(`Walls ${+t.toFixed(4)} mm thick leave no room inside: the body is ${+across.toFixed(4)} mm across${most < across ? "" : ", open on one side,"} there - make them thinner than ${+most.toFixed(4)} mm`);
+      }
       if (!out) throw new Error(!rough ? "Shell didn't work on this shape (try a smaller thickness)" : loose ? `${WALLS_CLASH} - or what is cut into the opened face would be left standing loose (open another face)` : WALLS_CLASH);
       bodies.set(f.body, out);
       return;

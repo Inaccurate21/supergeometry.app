@@ -169,6 +169,27 @@ for (const r of [2, 1, 0.5, 0.2]) {
   }
 }
 
+// Walls that meet in the middle: refused saying so, with the thickness that fits. (A cylinder 20 across with walls
+// of 10 was told of holes near its sides; a block "try a smaller thickness".)
+{
+  const B = block("A", 40, 30, 20);
+  await build(B);
+  const top = faceRef("A", (n) => n[2] > 0.99);
+  for (const [what, fs, faces, t, fits] of [
+    ["a block 40 x 30 x 20, sealed, walls 10", B, [], 10, "10"],
+    ["...its top open, walls 15", B, [top], 15, "15"],
+    ["...its top open, walls 100", B, [top], 100, "15"],
+  ] as [string, Feature[], any[], number, string][]) {
+    const g = await build([...fs, shell("A", faces, t)]);
+    say(new RegExp(`no room inside.*thinner than ${fits} mm`).test(g.errors.join()), `${what}: refused, the walls said to meet, thinner than ${fits} fits`, told(g));
+  }
+  const C = cylinder("A", 10, 20);
+  await build(C);
+  const ctop = faceRef("A", (n) => n[2] > 0.99);
+  const g = await build([...C, shell("A", [ctop], 10)]);
+  say(/no room inside.*20 mm across.*thinner than 10 mm/.test(g.errors.join()), "a cylinder 20 across, its top open, walls 10: refused, thinner than 10 fits", told(g));
+}
+
 // A pocket cut into the face that is opened hangs from that face alone: said, not left loose.
 {
   const fs = [...A, ...cutIn("h", [rect("r", 15, 10, 25, 20)], 8)];
