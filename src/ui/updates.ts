@@ -39,6 +39,8 @@ export const UPDATES: Update[] = [
       "A sketch or a plane on a face that an edit tilts slightly now tilts with it. Below about 2.5 degrees it stayed level and the shape came out skewed.",
       "Snapping picks the nearest point reliably when several are close together.",
       "Splitting a circle or putting a point on it right next to where it starts lands exactly where you tapped.",
+      "Extrude up to a plane stops at the plane, or says it never gets there. A plane beside the shape or a steep one gave the wrong height.",
+      "Extrude up to a round face narrower than the outline is refused instead of making a fork.",
     ],
   },
   {
