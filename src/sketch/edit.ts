@@ -1364,25 +1364,19 @@ export function offsetEntity(e: SketchEntity, d: number): SketchEntity | null {
     case "polyline":
       return offsetPolyline(e, d, base);
     case "spline": {
-      const pts = samplePrim(entityPrims(e)[0], 0, 1);
       const closed = e.closed;
-      const sign = closed && signedArea(pts) < 0 ? -1 : 1;
-      const out = pts.map((p, i) => {
-        const prev = pts[i === 0 ? (closed ? pts.length - 2 : 0) : i - 1];
-        const next = pts[i === pts.length - 1 ? (closed ? 1 : i) : i + 1];
-        const tx = next[0] - prev[0];
-        const ty = next[1] - prev[1];
-        const L = Math.hypot(tx, ty) || 1;
-        // Outward for CCW closed curves = to the right of travel.
-        return [p[0] + (ty / L) * d * sign * (closed ? 1 : -1), p[1] - (tx / L) * d * sign * (closed ? 1 : -1)] as Vec2;
-      });
-      if (e.kind !== "spline") return { ...base, kind: "polyline", points: out, closed };
+      // The curve's fine pieces moved over as a polyline's sides are: where it bends tighter than the distance, the
+      // pieces that would turn round are left out. (Each point was moved square to the curve: moved into a tight
+      // bend, the curve looped over itself there, and the shape came out with small extra shapes at its ends.)
+      const moved = offsetPolyline({ id: e.id, kind: "polyline", points: samplePrim(entityPrims(e)[0], 0, 1), closed }, d, base);
+      if (moved?.kind !== "polyline") return null;
+      const out = moved.points;
       // As few fit points as follow the curve closely (within a five-thousandth of its size): it was four per span of
       // the original, so the offset of a curve projected from an edge - 24 points, out of sight - came out a row of 97 dots.
       const xs = out.map((q) => q[0]);
       const ys = out.map((q) => q[1]);
       const size = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
-      return { ...base, kind: "spline", points: fitSpline(closed ? out.slice(0, -1) : out, closed, Math.max(size * 2e-4, 1e-9)), closed, mode: "fit" };
+      return { ...base, kind: "spline", points: fitSpline(out, closed, Math.max(size * 2e-4, 1e-9)), closed, mode: "fit" };
     }
   }
 }

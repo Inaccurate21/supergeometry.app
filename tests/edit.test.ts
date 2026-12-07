@@ -35,6 +35,24 @@ const checks: [string, () => void][] = [
     const o = offsetEntity({ id: "r", kind: "rect", center: [0, 0], w: 20, h: 10, rotation: 0 }, 2)!;
     assert.deepEqual([o.kind, (o as any).w, (o as any).h], ["rect", 24, 14]);
   }],
+  ["offset a closed spline into a tight bend: one shape, no loops at its ends", () => {
+    const s: SketchEntity = { id: "s", kind: "spline", points: [[20, 0], [0, 10], [-20, 0], [0, -10]], closed: true, mode: "fit" };
+    for (const d of [-3, -6]) {
+      const r = arrangement([offsetEntity(s, d)!]).regions;
+      assert.equal(r.length, 1, `${d}: ${r.map((x) => x.area.toFixed(2))}`);
+    }
+    // Where it bends gently, the area is the shape's grown by its length times the distance.
+    const c: SketchEntity = { id: "c", kind: "spline", points: Array.from({ length: 8 }, (_, i) => [10 * Math.cos((i * Math.PI) / 4) * (i % 2 ? 1.3 : 1), 10 * Math.sin((i * Math.PI) / 4)] as [number, number]), closed: true, mode: "fit" };
+    const a0 = arrangement([c]).regions[0].area;
+    const pts = entityPrims(c)[0];
+    let len = 0;
+    for (let i = 1; i <= 400; i++) { const [p, q] = [evalPrim(pts, (i - 1) / 400), evalPrim(pts, i / 400)]; len += Math.hypot(q[0] - p[0], q[1] - p[1]); }
+    for (const d of [-3, -1, 1, 3]) {
+      const a = arrangement([offsetEntity(c, d)!]).regions;
+      const want = a0 + d * len + Math.PI * d * d;
+      assert.ok(a.length === 1 && Math.abs(a[0].area - want) < 1e-3 * want, `${d}: ${a.map((x) => x.area)} / ${want}`);
+    }
+  }],
   ["extend a line to a circle", () => {
     const es: SketchEntity[] = [{ id: "l", kind: "line", a: [-5, 0], b: [0, 0] }, { id: "c", kind: "circle", center: [20, 0], radius: 5 }];
     const out = extend(es, "l", [0, 0])!;
