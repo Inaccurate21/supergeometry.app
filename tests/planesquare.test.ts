@@ -3,7 +3,7 @@
 // offset from and in front of it; between a midplane's two faces; where a step itself says for the other kinds.
 import { regenerate } from "../src/kernel/engine";
 import type { Feature, Vec3 } from "../src/doc/types";
-import { block, check, done, near } from "./kit";
+import { block, check, done, extrude, near, poly, sketch, XZ } from "./kit";
 
 const faceRef = (body: string, f: any) => ({ body, center: f.center, normal: f.normal, area: f.area, step: f.step, curve: f.curve });
 const facing = (r: any, n: Vec3, body = 0) => r.bodies[body].faces.filter((f: any) => f.type === "PLANE" && f.normal[0] * n[0] + f.normal[1] * n[1] + f.normal[2] * n[2] > 0.999);
@@ -50,5 +50,21 @@ const info = async (f: Feature) => {
   const gone = { ...small, body: "nobody" };
   const { c, errors } = await info(pl({ kind: "mid", plane: { origin: [160, 76, 25], xDir: [0, 1, 0], normal: [1, 0, 0] }, near: [side, gone] }));
   check("one of a midplane's faces gone: still made, drawn by the other", !errors.length && near(c.size, 45, 1e-6), JSON.stringify(c));
+}
+// A plane made on a face that then turned a little (a wedge's top tilted 2 degrees by an earlier edit): its X
+// lies on the face. (It kept its old X, off the face: a 4 x 4 square sketched on it came out skewed, 79.9 mm3 for 80.)
+{
+  const wedge = (rise: number): Feature[] => {
+    const s = sketch("w-s", XZ(0), [poly("wp", [[0, 0], [20, 0], [20, 10 + rise], [0, 10]])]);
+    return [s, extrude("W", s, -20)];
+  };
+  const ws = wedge(20 * Math.tan((2 * Math.PI) / 180));
+  const sk = { id: "S", name: "S", type: "sketch", plane: { origin: [10, 10, 10], xDir: [1, 0, 0], normal: [0, 0, 1] }, onPlane: "pl", entities: [{ id: "r", kind: "polyline", points: [[-2, -2], [2, -2], [2, 2], [-2, 2]], closed: true }] } as Feature;
+  const top = { body: "W", center: [10, 10, 10] as Vec3, normal: [0, 0, 1] as Vec3, area: 400 };
+  const r: any = await regenerate([...ws, pl({ face: top, plane: { origin: [10, 10, 10], xDir: [1, 0, 0], normal: [0, 0, 1] } }), sk]);
+  const c = r.planes.find((p: any) => p.id === "pl");
+  const x = c?.plane.xDir as Vec3, n = c?.plane.normal as Vec3;
+  const sq = !!x && Math.abs(x[0] * n[0] + x[1] * n[1] + x[2] * n[2]) < 1e-9 && near(Math.hypot(...x), 1, 1e-9);
+  check("a plane on a face turned 2 degrees: its X lies on the face", !r.errors.length && n[0] < -0.03 && sq, JSON.stringify(c?.plane));
 }
 done();

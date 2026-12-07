@@ -2887,7 +2887,13 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           const face = resolveFace(body, f.face);
           by.push(face);
           const info = faceInfoKept(face);
-          if (info.plane) plane = { ...info.plane, xDir: dot(info.plane.normal, f.plane.normal) > 0.999 ? f.plane.xDir : info.plane.xDir };
+          // (Its own X kept when the face turned only a little, laid onto the face: kept as it was, it stood off the
+          // face, and a sketch on the plane came out skewed and tilted.)
+          if (info.plane) {
+            const n = norm(info.plane.normal);
+            const x = sub(f.plane.xDir, scale(n, dot(f.plane.xDir, n)));
+            plane = { ...info.plane, xDir: dot(info.plane.normal, f.plane.normal) > 0.999 && len(x) > 1e-9 ? norm(x) : info.plane.xDir };
+          }
         }
       }
       for (const r of f.near ?? []) {
