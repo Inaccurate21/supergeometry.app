@@ -57,6 +57,7 @@ export const UPDATES: Update[] = [
       "Shell walls too thick for the body now say how thin they must be.",
       "Shelling a cone or tapered cylinder opened at an end keeps the walls even up to the opening.",
       "Thickening a cylinder's side and top together thickens both. The side was lost.",
+      "Offset Face that would close the opening of a shelled part now says so. It made tilted patches.",
     ],
   },
   {
