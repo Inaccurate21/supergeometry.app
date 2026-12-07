@@ -2,7 +2,7 @@
 //
 // Asked on every move of a drag, of bodies that are only moved (their meshes stay as they are), so each body's
 // mesh is put in a tree of boxes once and the question is asked of the trees. Two bodies are in each other when
-// a corner of one is inside the other by more than a little: parts that touch, or sit in each other with a hair
+// a corner of one, or a point of its faces, is inside the other by more than a little: parts that touch, or sit in each other with a hair
 // of play (a nut on its thread), are not - their drawn facets cross here and there without the parts doing so.
 
 import type { Vec3 } from "../doc/types";
@@ -49,6 +49,38 @@ export class Solid {
       if (seen.has(key)) continue;
       seen.add(key);
       out.push(P[i], P[i + 1], P[i + 2]);
+    }
+    // And points across its big flat faces: a block's mesh has corners only at its eight corners, so two blocks
+    // slid half into each other, or two bars crossed, had no corner inside the other and ran through each other.
+    // (Big triangles are cut in two across their longest side until every side is under a spacing that gives a few
+    // thousand points in all: a piece about a quarter of the spacing squared, area / 750 of them.)
+    let area = 0;
+    const tri = (t: number) => [0, 1, 2].map((v) => [P[I[t * 3 + v] * 3], P[I[t * 3 + v] * 3 + 1], P[I[t * 3 + v] * 3 + 2]] as Vec3);
+    for (let t = 0; t < n; t++) {
+      const [a, b, c] = tri(t);
+      const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+      const w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+      area += Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]) / 2;
+    }
+    const spacing = Math.sqrt(area / 750);
+    const most = out.length + 3 * 8000;
+    const d = (p: Vec3, q: Vec3) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+    for (let t = 0; t < n && spacing > 0; t++) {
+      const stack = [tri(t)];
+      if (Math.max(d(stack[0][0], stack[0][1]), d(stack[0][1], stack[0][2]), d(stack[0][2], stack[0][0])) <= spacing) continue;
+      while (stack.length && out.length < most) {
+        const [a, b, c] = stack.pop()!;
+        const s = [d(a, b), d(b, c), d(c, a)];
+        const k = s.indexOf(Math.max(...s));
+        if (s[k] <= spacing) {
+          out.push((a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3);
+          continue;
+        }
+        // Cut across its longest side.
+        const [p, q, r] = k === 0 ? [a, b, c] : k === 1 ? [b, c, a] : [c, a, b];
+        const m: Vec3 = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2];
+        stack.push([p, m, r], [m, q, r]);
+      }
     }
     this.corners = new Float32Array(out);
   }

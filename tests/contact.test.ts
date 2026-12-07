@@ -61,6 +61,24 @@ check("corner to corner, past each other: no", !penetrates(A, B, at(10.5, 10.5, 
   check("a pin in its hole with 0.2 of play each side: no, at any height", [0, 3, -4].every((z) => bars.every((bar) => !penetrates(bar, pin, at(0, 0, z), 0.25))));
   check("the pin pushed sideways 1.5 into the wall: yes", bars.some((bar) => penetrates(bar, pin, at(1.5, 0, 0), 0.25)));
 }
+// Blocks as the app draws them: two triangles a side, so corners only at the eight corners. Slid half into each
+// other, or crossed as two bars, no corner of one is inside the other.
+{
+  const block = (lo: Vec3, hi: Vec3) => {
+    const P: number[] = [];
+    for (const z of [lo[2], hi[2]]) for (const y of [lo[1], hi[1]]) for (const x of [lo[0], hi[0]]) P.push(x, y, z);
+    const f = [0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5];
+    return new Solid(new Float32Array(P), new Uint32Array(f));
+  };
+  const C = block([0, 0, 0], [10, 10, 10]);
+  check("two like blocks: touching or 0.01 apart, no; 0.01 in, no; 1 in or half in, yes", !penetrates(C, C, at(10, 0, 0), 0.25) && !penetrates(C, C, at(10.01, 0, 0), 0.25) && !penetrates(C, C, at(9.99, 0, 0), 0.25) && penetrates(C, C, at(9, 0, 0), 0.25) && penetrates(C, C, at(5, 0, 0), 0.25));
+  const X = block([-50, -5, -5], [50, 5, 5]);
+  const Y = block([-5, -50, -3], [5, 50, 3]);
+  check("two bars crossed through each other: yes; laid on each other or 0.01 apart: no", penetrates(X, Y, at(0, 0, 0), 0.25) && penetrates(X, Y, at(20, 0, 7), 0.25) && !penetrates(X, Y, at(0, 0, 8), 0.25) && !penetrates(X, Y, at(0, 0, 8.01), 0.25));
+  check("a bar turned on a hinge through a like bar: yes", penetrates(X, X, about([0, 0, 0], [0, 0, 1], 90), 0.25) && penetrates(X, X, about([0, 0, 0], [0, 0, 1], 30), 0.25));
+  const plate = block([-50, -50, 0], [50, 50, 2]);
+  check("a square pin through a plate: yes", penetrates(plate, block([-2, -2, -10], [2, 2, 10]), at(0, 0, 0), 0.25));
+}
 // A move undone.
 {
   const m = mul(about([3, 1, 2], [0.3, 0.5, 0.8], 70), at(4, -2, 9));
