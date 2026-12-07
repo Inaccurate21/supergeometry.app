@@ -77,6 +77,8 @@ export const UPDATES: Update[] = [
       "Deleting the round at a post's foot leaves its side one face that can be offset.",
       "A tilted face stays tilted about its own line when the part is changed.",
       "A pocket or boss turned with Move Faces turns where it is now.",
+      "The angle between two lines takes any size from 0 to 360: over 180 the line goes past straight to the other side.",
+      "An angle set to 0 or 180 can be changed again, and big angle changes are no longer refused.",
     ],
   },
   {
