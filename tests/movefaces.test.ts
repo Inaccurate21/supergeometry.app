@@ -176,5 +176,16 @@ const move = (faces: any[], translate: Vec3, rotate?: object) => run({ id: "mv",
   check("all four deleted: the plain block", !rAll.errors.length && Math.abs(cvol() - plain) < 1e-3, { errors: rAll.errors.map((e: any) => e.message ?? e), v: cvol() });
 }
 
+// ---- turned, after the pocket's sketch was moved: it turns about its own middle where it is now, not where it was
+// picked (it swung round that point, out over the thru hole)
+{
+  const moved: SketchEntity[] = [{ id: "p", kind: "rect", center: [25, 10], w: 16, h: 10, rotation: 0 }];
+  const fs = feats.map((f) => (f.id === "s1" ? sk("s1", TOP, moved) : f.id === "P" ? ex("P", "s1", moved, -8, "cut") : f));
+  const r: any = await regenerate([...fs, { id: "mv", name: "Move Faces", type: "moveFace", faces: groups.pocket, axis: [0, 0, 1], translate: [0, 0, 0], rotate: { origin: [15, 20, 20], axis: [0, 0, 1], angle: 90 } } as unknown as Feature]);
+  const faces = r.bodies[0]?.faces ?? [];
+  const floor = faces.find((f: any) => f.normal[2] > 0.99 && Math.abs(f.center[2] - 12) < 1e-6);
+  check("the pocket's sketch moved, then the pocket turned 90: turned where it is now, the same size", !r.errors.length && Math.abs(vol() - v0) < 1e-3 && !!floor && Math.abs(floor.center[0] - 25) < 1e-6 && Math.abs(floor.center[1] - 10) < 1e-6 && Math.abs(floor.area - 160) < 1e-6, { errors: r.errors.map((e: any) => e.message ?? e), dv: vol() - v0, floor: floor?.center });
+}
+
 console.log(failed ? `${failed} FAILED` : "all ok");
 process.exit(failed ? 1 : 0);

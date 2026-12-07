@@ -3624,6 +3624,20 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       if (f.faces?.length) {
         const id = f.faces[0].body;
         const body = need(bodies, id);
+        // Turned about a point picked with the faces: the point goes where the faces have gone since (a pocket's sketch
+        // moved afterwards). Left where it was, the pocket swung round it, off to another place or out over the edge.
+        if (r) {
+          let d: Vec3 = [0, 0, 0];
+          let n = 0;
+          for (const ref of f.faces)
+            try {
+              d = add(d, sub(faceInfoKept(resolveFace(body, ref)).center, ref.center));
+              n++;
+            } catch {
+              // (Gone: the move says so itself.)
+            }
+          if (n) r = { ...r, origin: add(r.origin, scale(d, 1 / n)) };
+        }
         bodies.set(id, staysClosed(body, moveFaceGroup(body, f.faces, translate, r)));
         return;
       }
