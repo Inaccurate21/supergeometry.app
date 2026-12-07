@@ -2773,8 +2773,14 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         return;
       }
       let open: number | undefined;
-      for (const t of toolIds) {
+      // Union: a body that only touches one picked after it is joined once that one is in (picked in another
+      // order, a row of three was refused as not touching).
+      const queue = [...toolIds];
+      let waited = 0;
+      while (queue.length) {
+        const t = queue.shift()!;
         const tool = need(bodies, t);
+        const openWas = open;
         const solids = (x: Shape3D) => distinctCount(x.wrapped, "SOLID");
         // An open freeform (a surface with a hole) isn't a solid: nothing to join into.
         if (!solids(target) || !solids(tool))
@@ -2800,6 +2806,13 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         }
         // A union joins: a body that doesn't touch would only be grouped with it, not joined.
         if (f.op === "union" && solids(target) >= before) {
+          if (waited < queue.length) {
+            queue.push(t);
+            target = prev;
+            open = openWas;
+            waited++;
+            continue;
+          }
           // (Meeting only along an edge or at a point, they were said not to touch at all.)
           let meet = false;
           try {
@@ -2809,9 +2822,11 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           }
           throw new Error(meet ? "These bodies only meet along an edge or at a point - Union needs them to overlap or share a face (move one onto the other first)" : "These bodies don't touch - Union needs them to overlap or touch (move one onto the other first)");
         }
+        waited = 0;
         if (!(f.op === "intersect" && f.keepTools)) bodies.delete(t);
       }
-      if (isEmpty(target)) throw new Error("The result is empty");
+      // (Intersect of bodies that only touch or are apart: said why, not only that nothing came out.)
+      if (isEmpty(target)) throw new Error(f.op === "intersect" ? "The result is empty: no space is inside all of these bodies at once - move them so they overlap" : "The result is empty");
       bodies.set(f.op === "intersect" && f.keepTarget ? f.id : f.target, target);
       return;
     }
