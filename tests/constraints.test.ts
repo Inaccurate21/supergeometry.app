@@ -196,4 +196,27 @@ for (const [name, fn] of checks) {
   console.log("ok   tangent on a concentric hole: touches the rim, not laid on it");
 }
 
+{
+  // The angle between two joined lines typed again (or changed by a variable): the line turns, its length kept. It was
+  // met by shrinking the free line towards the corner (45 to 135 left a line of 10 as 0.009).
+  const es = [L("a", [0, 0], [10, 0]), L("b", [0, 0], [Math.SQRT1_2 * 10, Math.SQRT1_2 * 10])];
+  for (const held of [true, false])
+    for (const v of [90, 135, 170, 180]) {
+      const cs: SketchConstraint[] = [
+        coin("a", "a", "b", "a"),
+        ...(held ? [{ id: "f", type: "fix", pts: [{ e: "a", p: "a" }], at: [0, 0] } as SketchConstraint, { id: "h", type: "horizontal", curves: ["a"] } as SketchConstraint] : []),
+        { id: "d", type: "dim", curves: ["a", "b"], prop: "angle", value: 45 },
+      ];
+      const res = setValueStrict(es, cs, "d", v);
+      const [p, q] = (res?.result.entities ?? es) as any[];
+      const u = [p.b[0] - p.a[0], p.b[1] - p.a[1]];
+      const w = [q.b[0] - q.a[0], q.b[1] - q.a[1]];
+      const deg = (Math.acos(Math.max(-1, Math.min(1, (u[0] * w[0] + u[1] * w[1]) / Math.hypot(u[0], u[1]) / Math.hypot(w[0], w[1])))) * 180) / Math.PI;
+      const short = Math.min(Math.hypot(u[0], u[1]), Math.hypot(w[0], w[1]));
+      const good = !!res && Math.abs(deg - v) < 1e-5 && short > 9.99;
+      if (!good) failed++;
+      console.log(good ? "ok  " : "FAIL", `angle between joined lines 45 -> ${v} (${held ? "one held" : "free"}): met, lines kept their length`, good ? "" : `${deg} shortest ${short}`);
+    }
+}
+
 process.exit(failed ? 1 : 0);
