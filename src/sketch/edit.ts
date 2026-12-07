@@ -1892,7 +1892,11 @@ export function filletConstraints(entities: SketchEntity[], constraints: SketchC
     // Drop constraints that tie these moved ends to each other.
     cs = cs.filter((c) => !(c.type === "coincident" && c.pts?.length === 2 && c.pts.every((q) => ends.has(`${q.e}:${q.p}`))));
     for (const t of touching) {
-      cs = [...cs, { id: uid(), type: "coincident", pts: [{ e: t.e, p: t.p }, { e: arc.id, p: t.arcEnd }] }, { id: uid(), type: "tangent", curves: [t.e, arc.id] }];
+      cs = [...cs, { id: uid(), type: "coincident", pts: [{ e: t.e, p: t.p }, { e: arc.id, p: t.arcEnd }] }];
+      // Tangent only where it is: a round as big as a whole side runs on from the next line at a corner. (Held
+      // tangent there, the next drag pulled the shape out of place.)
+      const tan: SketchConstraint = { id: uid(), type: "tangent", curves: [t.e, arc.id] };
+      if (constraintError(entities, [tan]) <= 1e-6 * Math.max(1, ...arc.a.map(Math.abs), ...arc.b.map(Math.abs))) cs = [...cs, tan];
     }
     // The fillet keeps the radius it was made with (else it floats whenever
     // anything else changes, and a big change can fold the corner over).

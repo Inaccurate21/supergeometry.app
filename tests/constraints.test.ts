@@ -76,6 +76,16 @@ checks.push(
     const c = arcFrom3(arc.a, arc.m, arc.b)!;
     assert.ok(Math.abs(c.r - 4) < 1e-6 && Math.abs(c.c[0] - 16) < 1e-6 && Math.abs(c.c[1] - 4) < 1e-6, JSON.stringify(c));
   }],
+  ["fillet as big as a whole side: not held tangent to the next lines, which meet it at a corner", () => {
+    const es = [L("b", [0, 0], [10, 0]), L("r", [10, 0], [10, 10]), L("t", [10, 10], [0, 10]), L("l", [0, 10], [0, 0])];
+    const cs: SketchConstraint[] = [coin("t", "b", "l", "a"), { id: "hh", type: "horizontal", curves: ["t"] }, { id: "vv", type: "vertical", curves: ["l"] }];
+    const next = filletCorner(es, [10, 0], 10, 1e-6)!;
+    const ids = new Set(next.map((e) => e.id));
+    const fc = filletConstraints(next, cs.filter((c) => (c.curves ?? []).every((id) => ids.has(id))), new Set(es.map((e) => e.id)));
+    assert.ok(!fc.some((c) => c.type === "tangent"), "no tangent");
+    const r = solve(next, fc);
+    assert.ok(r.ok && JSON.stringify(r.entities.map((e) => (e as any).a.map((v: number) => Math.round(v * 1e6) / 1e6 + 0))) === "[[10,10],[0,10],[0,0]]", JSON.stringify(r.entities));
+  }],
   ["angle between lines: second turns about its end nearest the first", () => {
     const es = [L("p", [0, 0], [20, 0]), L("q", [5, 1], [5, 11])];
     const r = angleLines(es, "p", "q", 30)!;
