@@ -4244,7 +4244,8 @@ function deleteEdge(body: Shape3D, ref: EdgeRef): Shape3D {
 function hasEdge(body: Shape3D, ref: EdgeRef): boolean {
   try {
     const e = edgeInfo(resolveEdge(body, ref));
-    return dist(e.mid, ref.mid) < (ref.length || 1) * 1e-3 && Math.abs(e.length - ref.length) < (ref.length || 1) * 1e-3;
+    // (A whole ellipse's length was once stored a little long: an edge saved then is still this edge.)
+    return dist(e.mid, ref.mid) < (ref.length || 1) * 1e-3 && Math.abs(e.length - ref.length) < (ref.length || 1) * (e.type === "ELLIPSE" ? 0.03 : 1e-3);
   } catch {
     return false;
   }
