@@ -102,6 +102,11 @@ export const UPDATES: Update[] = [
       "An angle between two sketch lines can be typed as -30 or 270.",
       "Stop on contact now catches blocks, bars and pins that slide or turn through each other, not only parts whose corners run in.",
       "An STL or STEP saved with a body hidden and nothing picked is named after the bodies in the file, like 3MF.",
+      "Overlapping circles now give every shape between them. Three circles through each other's centres gave 4 shapes instead of 7.",
+      "A line drawn twice is marked even with another line just beside it.",
+      "Offsetting a curve inwards past a tight bend no longer leaves small loops.",
+      "Fill Pattern leaves out a dot that would sit round a hole.",
+      "A hole snaps to where a sketch line meets or crosses a circle or a side.",
     ],
   },
   {
