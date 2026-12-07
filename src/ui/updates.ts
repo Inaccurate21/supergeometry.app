@@ -20,6 +20,17 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-07",
+    version: "0.10.15.0",
+    added: [
+      "Your projects turn like a drum, as a phone lists its open apps: swipe or turn the mouse wheel up and down, each project stops in the middle at full size with its buttons (rename, save, delete), the ones above tip back and away. It opens on the project open now.",
+    ],
+    fixed: [
+      "The start window fits the screen: its buttons go to a second row instead of running off the side (no more scrolling it sideways on a phone or a narrow window).",
+      "The Android app (APK) is only built anew when its own part changes - updating inside the app is enough otherwise, and it no longer offers a new APK with every update.",
+    ],
+  },
+  {
+    date: "2026-12-07",
     version: "0.10.14.0",
     added: [
       "The radial menu in rows: one, two or three rings of buttons on its first screen, the buttons small, medium or large, with or without names (⚙ while editing the wheel, or held and ✎). In More, or in a group opened on the wheel, a tool dragged onto ← (the middle) goes to the first screen - on your own wheel, and on a sketch's or a tool's too, where it is remembered.",
