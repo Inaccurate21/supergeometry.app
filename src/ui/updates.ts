@@ -100,6 +100,8 @@ export const UPDATES: Update[] = [
       "An ellipse turned by a formula or a variable keeps the right angle in inch projects, and after a change of unit.",
       "Typing a new angle between two sketch lines turns the line and keeps its length. A big change could shrink the line to almost nothing.",
       "An angle between two sketch lines can be typed as -30 or 270.",
+      "Stop on contact now catches blocks, bars and pins that slide or turn through each other, not only parts whose corners run in.",
+      "An STL or STEP saved with a body hidden and nothing picked is named after the bodies in the file, like 3MF.",
     ],
   },
   {
