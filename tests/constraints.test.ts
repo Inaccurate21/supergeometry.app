@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import type { SketchConstraint, SketchEntity } from "../src/doc/types";
 import { setValueStrict, solve, sizeOf } from "../src/sketch/constraints";
-import { angleLines, filletConstraints, filletCorner } from "../src/sketch/edit";
+import { angleLines, chamferConstraints, chamferCorner, filletConstraints, filletCorner } from "../src/sketch/edit";
 import { arcFrom3 } from "../src/sketch/curves";
 
 const L = (id: string, a: [number, number], b: [number, number]): SketchEntity => ({ id, kind: "line", a, b });
@@ -75,6 +75,20 @@ checks.push(
     const arc = r.entities.find((e) => e.kind === "arc") as any;
     const c = arcFrom3(arc.a, arc.m, arc.b)!;
     assert.ok(Math.abs(c.r - 4) < 1e-6 && Math.abs(c.c[0] - 16) < 1e-6 && Math.abs(c.c[1] - 4) < 1e-6, JSON.stringify(c));
+  }],
+  ["a side's length that a round or bevel cut back goes: the next drag keeps the shape", () => {
+    const es = [L("b", [0, 0], [10, 0]), L("r", [10, 0], [10, 10]), L("t", [10, 10], [0, 10]), L("l", [0, 10], [0, 0])];
+    const cs: SketchConstraint[] = [coin("b", "b", "r", "a"), coin("r", "b", "t", "a"), coin("t", "b", "l", "a"), coin("l", "b", "b", "a"),
+      { id: "h1", type: "horizontal", curves: ["b"] }, { id: "h2", type: "horizontal", curves: ["t"] }, { id: "v1", type: "vertical", curves: ["r"] }, { id: "v2", type: "vertical", curves: ["l"] },
+      { id: "fx", type: "fix", pts: [{ e: "l", p: "b" }], at: [0, 0] }, { id: "W", type: "dim", prop: "length", curves: ["b"], value: 10 }, { id: "H", type: "dim", prop: "length", curves: ["l"], value: 10 }];
+    for (const [make, keep] of [[filletCorner, filletConstraints], [chamferCorner, chamferConstraints]] as const) {
+      const next = make(es, [10, 0], 2, 1e-6)!;
+      const fc = keep(next, cs, new Set(es.map((e) => e.id)));
+      assert.ok(!fc.some((c) => c.id === "W") && fc.some((c) => c.id === "H"), "the cut side's length goes, the other stays");
+      const r = solve(next, fc, { drag: [{ ref: { e: "t", p: "b" }, to: [0, 10.5] }] });
+      const b = r.entities.find((e) => e.id === "b") as any;
+      assert.ok(r.ok && Math.abs(b.b[0] - 8) < 1e-3, JSON.stringify(b));
+    }
   }],
   ["fillet as big as a whole side: not held tangent to the next lines, which meet it at a corner", () => {
     const es = [L("b", [0, 0], [10, 0]), L("r", [10, 0], [10, 10]), L("t", [10, 10], [0, 10]), L("l", [0, 10], [0, 0])];

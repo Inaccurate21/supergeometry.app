@@ -1881,6 +1881,7 @@ function span(pts: Vec2[]): number {
 export function filletConstraints(entities: SketchEntity[], constraints: SketchConstraint[], before: Set<string>): SketchConstraint[] {
   const arcs = entities.filter((e): e is Extract<SketchEntity, { kind: "arc" }> => e.kind === "arc" && !before.has(e.id));
   let cs = constraints;
+  const cut = new Set<string>();
   for (const arc of arcs) {
     const touching: { e: string; p: "a" | "b"; arcEnd: "a" | "b" }[] = [];
     for (const l of entities)
@@ -1888,6 +1889,7 @@ export function filletConstraints(entities: SketchEntity[], constraints: SketchC
         for (const p of ["a", "b"] as const)
           for (const arcEnd of ["a", "b"] as const) if (Math.hypot(l[p][0] - arc[arcEnd][0], l[p][1] - arc[arcEnd][1]) < 1e-9) touching.push({ e: l.id, p, arcEnd });
     if (touching.length < 2) continue;
+    for (const t of touching) cut.add(t.e);
     const ends = new Set(touching.map((t) => `${t.e}:${t.p}`));
     // Drop constraints that tie these moved ends to each other.
     cs = cs.filter((c) => !(c.type === "coincident" && c.pts?.length === 2 && c.pts.every((q) => ends.has(`${q.e}:${q.p}`))));
@@ -1903,7 +1905,19 @@ export function filletConstraints(entities: SketchEntity[], constraints: SketchC
     const c = arcFrom3(arc.a, arc.m, arc.b);
     if (c) cs = [...cs, { id: uid(), type: "dim", curves: [arc.id], prop: "radius", value: c.r }];
   }
-  return cs;
+  return heldStill(entities, cs, constraints, cut);
+}
+
+/**
+ * After a round or a bevel: what was on the lines it cut back and no longer holds goes. (A side's length, kept, was
+ * put back at the next drag: the shape grew by the cut, a bevel folded flat.)
+ */
+function heldStill(entities: SketchEntity[], cs: SketchConstraint[], old: SketchConstraint[], cut: Set<string>): SketchConstraint[] {
+  if (!cut.size) return cs;
+  const had = new Set(old.map((c) => c.id));
+  let size = 1;
+  for (const e of entities) for (const p of pointsOf(e)) size = Math.max(size, Math.abs(p.at[0]), Math.abs(p.at[1]));
+  return cs.filter((c) => !had.has(c.id) || !refsOf(c).some((id) => cut.has(id)) || constraintError(entities, [c]) <= size * 1e-6);
 }
 
 // ------------------------------------------------------------ align / join
@@ -2173,6 +2187,7 @@ export function chamferEnds(entities: SketchEntity[], first: { id: string; at: V
 /** After a chamfer: the cut line is joined to both lines (the old corner's join goes). */
 export function chamferConstraints(entities: SketchEntity[], constraints: SketchConstraint[], before: Set<string>): SketchConstraint[] {
   let cs = constraints;
+  const cut = new Set<string>();
   for (const c of entities) {
     if (c.kind !== "line" || before.has(c.id)) continue;
     const touching: { e: string; p: "a" | "b"; mine: "a" | "b" }[] = [];
@@ -2180,11 +2195,12 @@ export function chamferConstraints(entities: SketchEntity[], constraints: Sketch
       if (l.kind === "line" && l.id !== c.id)
         for (const p of ["a", "b"] as const) for (const mine of ["a", "b"] as const) if (near2(l[p], c[mine], 1e-9)) touching.push({ e: l.id, p, mine });
     if (touching.length < 2) continue;
+    for (const t of touching) cut.add(t.e);
     const ends = new Set(touching.map((t) => `${t.e}:${t.p}`));
     cs = cs.filter((k) => !(k.type === "coincident" && k.pts?.length === 2 && k.pts.every((q) => ends.has(`${q.e}:${q.p}`))));
     for (const t of touching) cs = [...cs, { id: uid(), type: "coincident", pts: [{ e: t.e, p: t.p }, { e: c.id, p: t.mine }] }];
   }
-  return cs;
+  return heldStill(entities, cs, constraints, cut);
 }
 
 /** Where the (infinite) lines of two line curves meet. */
