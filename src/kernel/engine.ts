@@ -7757,11 +7757,50 @@ function keepInfo(hash: number, entry: { face: { IsEqual(o: unknown): boolean; I
   infosKept++;
 }
 
+/**
+ * The length of an ellipse edge, from its two radii, summed in small pieces. (The kernel's own measure takes a whole
+ * ellipse in one go: a 10 x 4 ellipse came out 46.156 long, not 46.026, and a 50 x 2 one 1.8% too long.)
+ */
+function ellipseLength(edge: Edge): number {
+  const oc = getOC();
+  const ad = new oc.BRepAdaptor_Curve(edge.wrapped as never);
+  try {
+    const el = ad.Ellipse();
+    const [a, b] = [el.MajorRadius(), el.MinorRadius()];
+    const [u0, u1] = [ad.FirstParameter(), ad.LastParameter()];
+    el.delete();
+    const speed = (u: number) => Math.hypot(a * Math.sin(u), b * Math.cos(u));
+    // Five-point Gauss in each piece, the pieces doubled until the sum holds still.
+    const X = [0, -0.5384693101056831, 0.5384693101056831, -0.906179845938664, 0.906179845938664];
+    const W = [0.5688888888888889, 0.47862867049936647, 0.47862867049936647, 0.23692688505618908, 0.23692688505618908];
+    const sum = (n: number) => {
+      let s = 0;
+      const h = (u1 - u0) / n;
+      for (let i = 0; i < n; i++) {
+        const m = u0 + h * (i + 0.5);
+        for (let k = 0; k < 5; k++) s += W[k] * speed(m + (h / 2) * X[k]);
+      }
+      return (s * Math.abs(h)) / 2;
+    };
+    let was = sum(16);
+    for (let n = 32; n <= 4096; n *= 2) {
+      const now = sum(n);
+      if (Math.abs(now - was) <= 1e-12 * now) return now;
+      was = now;
+    }
+    return was;
+  } catch {
+    return edge.length;
+  } finally {
+    ad.delete();
+  }
+}
+
 function edgeInfo(edge: Edge): EdgeInfo {
   const info: EdgeInfo = {
     mid: edge.pointAt(0.5).toTuple() as Vec3,
     dir: norm(edge.tangentAt(0.5).toTuple() as Vec3),
-    length: edge.length,
+    length: edge.geomType === "ELLIPSE" ? ellipseLength(edge) : edge.length,
     start: edge.startPoint.toTuple() as Vec3,
     end: edge.endPoint.toTuple() as Vec3,
     type: edge.geomType,
