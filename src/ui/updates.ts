@@ -72,6 +72,11 @@ export const UPDATES: Update[] = [
       "Enter in a value box nothing was typed into no longer changes the value by a hair in inch projects.",
       "Deleting a sketch from Items while drawing in it closes the sketch tool.",
       "Loose surfaces in a STEP file come in as a body of their own beside the solids.",
+      "Tilting the top of a cylinder works whichever way it leans.",
+      "The top of a slot-shaped bar can be tilted.",
+      "Deleting the round at a post's foot leaves its side one face that can be offset.",
+      "A tilted face stays tilted about its own line when the part is changed.",
+      "A pocket or boss turned with Move Faces turns where it is now.",
     ],
   },
   {
