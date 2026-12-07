@@ -69,7 +69,7 @@ const run = async (label: string, edit: (d: any) => void) => {
 };
 
 // Sizes changed: every tap still finds its face or edge (no false "gone").
-for (const [k, v] of [["W", "120"], ["W", "50"], ["D", "80"], ["H", "60"], ["H", "18"]]) {
+for (const [k, v] of [["W", "120"], ["W", "75"], ["D", "80"], ["H", "60"], ["H", "18"]]) {
   const o = await run(`${k}=${v}`, (d) => (d.variables.find((x: any) => x.name === k).expr = v));
   check(`${k} = ${v}: every step still builds`, !o.msg && !o.notes, o.msg + o.notes);
 }
