@@ -16,11 +16,14 @@ export function exportBodies(all: readonly { id: string }[], chosen: readonly st
  */
 export function exportName(project: string, bodies: { id: string; name: string }[], given: Record<string, string>, ids: string[] = []): string {
   const out = ids.length ? bodies.filter((b) => ids.includes(b.id)) : bodies;
-  const p = project.trim();
+  // (Signs a file name cannot have are dashes, in the project's name too, and a backslash with them: they were kept
+  // there, and a project called "Lid 1/2" or a body "A\B" went to the browser as they were.)
+  const safe = (t: string) => t.replace(/[\\/:*?"<>|]+/g, "-").trim();
+  const p = safe(project);
   const untitled = !p || /^untitled$/i.test(p);
   if (out.length !== 1) return p || "Untitled";
   const own = given[out[0].id];
-  const body = (own ?? out[0].name).replace(/[\/:*?"<>|]+/g, "-").trim() || "Body";
+  const body = safe(own ?? out[0].name) || "Body";
   if (untitled) return body;
   return bodies.length === 1 && !own ? p : `${p} - ${body}`;
 }

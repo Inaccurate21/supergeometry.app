@@ -13,6 +13,11 @@ check("...its only body, never named: Box", exportName("Box", [B[0]], {}) === "B
 check("...its only body, named: Box - Lid", exportName("Box", [B[0]], { a: "Lid" }) === "Box - Lid");
 check("...both bodies: Box", exportName("Box", B, { a: "Lid" }) === "Box");
 check("a name with signs a file cannot have: they are dashes", exportName("", [B[0]], { a: "Lid 1/2: top?" }) === "Lid 1-2- top-", exportName("", [B[0]], { a: "Lid 1/2: top?" }));
+// (A backslash too, and the project's own name: they were kept as they were.)
+check("a backslash in a body's name: a dash", exportName("", [B[0]], { a: "A\\B" }) === "A-B", exportName("", [B[0]], { a: "A\\B" }));
+check("a project called Lid 1/2, both bodies: Lid 1-2", exportName("Lid 1/2", B, {}) === "Lid 1-2", exportName("Lid 1/2", B, {}));
+check("...one body of it: Lid 1-2 - Top", exportName("Lid 1/2", B, { a: "Top" }, ["a"]) === "Lid 1-2 - Top");
+check("the project's own file (no bodies given): Part A-B", exportName("Part A:B", [], {}) === "Part A-B");
 check("no bodies at all: the project's name", exportName("Box", [], {}) === "Box" && exportName("", [], {}) === "Untitled");
 
 // The bodies an export takes (STL and STEP took hidden bodies when none were picked; the other formats did not).

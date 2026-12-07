@@ -2969,11 +2969,11 @@ export class App implements AppContext {
   private async downloadKept(id: string): Promise<void> {
     const text = await projectText(id);
     const e = (await libraryEntries()).find((x) => x.id === id);
-    if (text && e) download(new Blob([text], { type: "application/json" }), `${e.name}.super`);
+    if (text && e) download(new Blob([text], { type: "application/json" }), `${exportName(e.name, [], {})}.super`);
   }
 
   private save(how: Delivery = "download"): void {
-    void this.deliver(new Blob([JSON.stringify(this.store.doc)], { type: "application/json" }), `${this.store.doc.name}.super`, how);
+    void this.deliver(new Blob([JSON.stringify(this.store.doc)], { type: "application/json" }), `${exportName(this.store.doc.name, [], {})}.super`, how);
   }
 
   /**
