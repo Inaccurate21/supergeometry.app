@@ -205,4 +205,33 @@ for (const [typed, want, finished] of [
   console.log(ok ? "ok  " : "FAIL", `dragging, "${typed}" typed = ${got}, Enter finishes: ${done} (want ${want}, ${finished})`);
 }
 
+// Feet and inches written the usual ways: the two added (1'-6" was a foot less six inches, the others refused).
+for (const u of ["in", "mm"] as const) {
+  setUnits(u);
+  check(`1'-6"`, "length", 18 * 25.4);
+  check(`5'6"`, "length", 66 * 25.4);
+  check(`5' 6"`, "length", 66 * 25.4);
+  check(`5 ft 6 in`, "length", 66 * 25.4);
+  check(`5ft 6.5in`, "length", 66.5 * 25.4);
+  check(`1 1/2"`, "length", 1.5 * 25.4);
+  check(`2 3/8 in`, "length", 2.375 * 25.4);
+  check(`5' 6 1/2"`, "length", 66.5 * 25.4);
+  check(`5'-6 1/2"`, "length", 66.5 * 25.4);
+  check(`1' 1/2"`, "length", 12.5 * 25.4);
+  check(`-1 1/2"`, "length", -1.5 * 25.4);
+  check(`2 * 1'-6"`, "length", 36 * 25.4);
+  check(`1'-6" + 1"`, "length", 19 * 25.4);
+  // (As they were: a minus with a space before it, a lone fraction, feet alone, a sum written out.)
+  check(`5' - 6"`, "length", 54 * 25.4);
+  check(`3/8"`, "length", 0.375 * 25.4);
+  check(`2'`, "length", 24 * 25.4);
+  check(`1' + 6"`, "length", 18 * 25.4);
+  check(`1/2" + 1/4"`, "length", 0.75 * 25.4);
+  check(`min(1 in, 2 in)`, "length", 25.4);
+}
+setUnits("mm");
+check("10 - 1/2", "length", 9.5);
+check("10-1/2", "length", 9.5);
+check("1 1/2", "length", null);
+
 process.exit(failed ? 1 : 0);
