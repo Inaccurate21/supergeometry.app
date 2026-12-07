@@ -51,6 +51,12 @@ export const UPDATES: Update[] = [
       "A length on a side that a round or bevel cuts back no longer makes the shape grow at the next drag.",
       "Trimming a side of a rectangle keeps its width and height as lengths of its sides.",
       "The parts list spreadsheet keeps a small part's mass and volume. They were rounded to 0.",
+      "An assistant that writes a step wrongly is told which step and which field, and nothing half-built is left.",
+      "A hand-written project file with an extrude's distance as text no longer crashes the engine.",
+      "A box with 1 mm rounded corners can now be shelled with 1 mm walls.",
+      "Shell walls too thick for the body now say how thin they must be.",
+      "Shelling a cone or tapered cylinder opened at an end keeps the walls even up to the opening.",
+      "Thickening a cylinder's side and top together thickens both. The side was lost.",
     ],
   },
   {
