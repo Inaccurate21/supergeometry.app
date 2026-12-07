@@ -46,6 +46,9 @@ const cases: [string, SketchEntity[], string[]][] = [
   // An arc's end on a line, and a line's end on a line's middle (a T): both close their shapes.
   ["an arc ending on a line's middle", [line("b", [-10, 0], [10, 0]), { id: "a", kind: "arc", a: [5, 0], m: [0, 5], b: [-5, 0] }], ["*"]],
   ["a T closes two shapes", [rect("a", 0, 0, 20, 10), line("l", [0, -5], [0, 5])], ["100.00", "100.00"]],
+  // Three circles, each a hair from passing through another's seam point: seven shapes (the crossing near a seam
+  // was moved onto it, the other circle's end was not, and the two shapes there merged into the rest: four).
+  ["three overlapping circles → 7", [{ id: "a", kind: "circle", center: [0, 0], radius: 10 }, { id: "b", kind: "circle", center: [10, 0], radius: 10 }, { id: "c", kind: "circle", center: [5, 8.66], radius: 10 }], ["138.92", "138.92", "138.92", "52.32", "52.32", "52.32", "70.38"]],
 ];
 
 let failed = 0;
