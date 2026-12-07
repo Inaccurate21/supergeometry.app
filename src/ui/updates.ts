@@ -58,6 +58,12 @@ export const UPDATES: Update[] = [
       "Shelling a cone or tapered cylinder opened at an end keeps the walls even up to the opening.",
       "Thickening a cylinder's side and top together thickens both. The side was lost.",
       "Offset Face that would close the opening of a shelled part now says so. It made tilted patches.",
+      "A twisted round tube along a closed path keeps its round shape.",
+      "A twist round a closed path that can't meet itself is refused, with why.",
+      "Oval arcs in imported SVG files come in exact.",
+      "A sweep whose profile isn't square to its path says so instead of hanging.",
+      "A tube that runs into itself at a sharp corner says what to change.",
+      "A closed loft of square profiles says to pick its centre line.",
     ],
   },
   {
