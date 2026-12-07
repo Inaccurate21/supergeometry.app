@@ -9876,26 +9876,73 @@ function straightRun(spine: Wire): [Vec3, Vec3] | null {
   }
 }
 
-/** Every point of the wire as far from the path's start, in the plane square to the path there (a circle round it). */
+/**
+ * Every point of the wire as far from one point of the path, in the plane square to the path there (a circle round
+ * it): at the path's start, or wherever along it the circle's middle lies.
+ */
 function roundAboutPath(w: Wire, spine: Wire): boolean {
   const oc = getOC();
   const ad = new oc.BRepAdaptor_CompCurve(spine.wrapped, true);
   const p = new oc.gp_Pnt();
   const v = new oc.gp_Vec();
   try {
-    ad.D1(ad.FirstParameter(), p, v);
-    const o: Vec3 = [p.X(), p.Y(), p.Z()];
-    const t = norm([v.X(), v.Y(), v.Z()]);
-    let r = -1;
     const tol = Math.max(1e-9, len(sub(...(w.boundingBox.bounds as [Vec3, Vec3]))) * 1e-7);
-    for (const e of w.edges)
-      for (let i = 0; i <= 8; i++) {
-        const q = sub(e.pointAt(i / 8).toTuple() as Vec3, o);
-        if (Math.abs(dot(q, t)) > tol) return false;
-        if (r < 0) r = len(q);
-        else if (Math.abs(len(q) - r) > tol) return false;
+    const roundAt = (u: number): boolean => {
+      ad.D1(u, p, v);
+      const o: Vec3 = [p.X(), p.Y(), p.Z()];
+      const t = norm([v.X(), v.Y(), v.Z()]);
+      let r = -1;
+      for (const e of w.edges)
+        for (let i = 0; i <= 8; i++) {
+          const q = sub(e.pointAt(i / 8).toTuple() as Vec3, o);
+          if (Math.abs(dot(q, t)) > tol) return false;
+          if (r < 0) r = len(q);
+          else if (Math.abs(len(q) - r) > tol) return false;
+        }
+      return r > tol;
+    };
+    const u0 = ad.FirstParameter();
+    const u1 = ad.LastParameter();
+    if (roundAt(u0)) return true;
+    // A circle drawn round the path further along (the middle of a closed path's side): its middle, from three of its
+    // points, and the place on the path nearest it. Twisted, it went the twisted way, and round a closed path of
+    // lines and arcs that came out squashed and a third too small, nothing said.
+    const e0 = w.edges[0];
+    if (!e0) return false;
+    const [a, b, c] = [0, 1 / 3, 2 / 3].map((k) => e0.pointAt(k).toTuple() as Vec3);
+    const ab = sub(b, a);
+    const ac = sub(c, a);
+    const n = cross(ab, ac);
+    const nn = dot(n, n);
+    if (!(nn > 1e-24)) return false;
+    const mid = add(a, scale(add(scale(cross(n, ab), dot(ac, ac)), scale(cross(ac, n), dot(ab, ab))), 1 / (2 * nn)));
+    const at = (u: number): number => {
+      const q = ad.Value(u);
+      const d = dist([q.X(), q.Y(), q.Z()], mid);
+      q.delete();
+      return d;
+    };
+    const steps = 2000;
+    let best = u0;
+    let least = Infinity;
+    for (let i = 0; i <= steps; i++) {
+      const u = u0 + ((u1 - u0) * i) / steps;
+      const d = at(u);
+      if (d < least) {
+        least = d;
+        best = u;
       }
-    return r > tol;
+    }
+    let lo = Math.max(u0, best - (u1 - u0) / steps);
+    let hi = Math.min(u1, best + (u1 - u0) / steps);
+    for (let k = 0; k < 80; k++) {
+      const m1 = lo + (hi - lo) / 3;
+      const m2 = hi - (hi - lo) / 3;
+      if (at(m1) < at(m2)) hi = m2;
+      else lo = m1;
+    }
+    const u = (lo + hi) / 2;
+    return at(u) <= tol && roundAt(u);
   } finally {
     v.delete();
     p.delete();

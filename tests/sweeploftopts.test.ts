@@ -122,5 +122,17 @@ const sq = sketch("q", YZ(), [poly("r", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
   check("...one 18 wide flat on the same square: still said or refused", !!w.err || (w.r.notes ?? []).some((n) => /too short/.test(n.message)), [w.err, w.r.notes]);
 }
 
+// A circle round the middle of a side of a closed path of lines and arcs (a rounded square), twisted: a round tube
+// all the same. It came out squashed and a third too small, nothing said.
+{
+  const r = 5;
+  const arc = (id: string, cx: number, cy: number, a0: number) => ({ id, kind: "arc", a: [cx + r * Math.cos(a0), cy + r * Math.sin(a0)], m: [cx + r * Math.cos(a0 + Math.PI / 4), cy + r * Math.sin(a0 + Math.PI / 4)], b: [cx + r * Math.cos(a0 + Math.PI / 2), cy + r * Math.sin(a0 + Math.PI / 2)] }) as never;
+  const rr = sketch("rr", XY(), [line("a", [5, 0], [35, 0]), arc("ab", 35, 5, -Math.PI / 2), line("b", [40, 5], [40, 35]), arc("bc", 35, 35, 0), line("c", [35, 40], [5, 40]), arc("cd", 5, 35, Math.PI / 2), line("d", [0, 35], [0, 5]), arc("da", 5, 5, Math.PI)]);
+  const dot = sketch("rk", YZ(20), [circle("rkc", 0, 0, 1)]);
+  const s = await after([rr, dot, { id: "T", name: "T", type: "sweep", source: { kind: "profile", sketch: "rk", regions: regions(dot) }, path: { kind: "sketch", sketch: "rr", entities: ["a", "ab", "b", "bc", "c", "cd", "d", "da"] }, mode: "new", twist: 90 } as Feature], "T");
+  const want = Math.PI * (4 * 30 + 2 * Math.PI * 5);
+  check("a twisted circle round a rounded square from the middle of a side: a round tube", !s.err && near(volume(s.body), want, want * 1e-4) && near(bounds(s.body)![1][2], 1, 1e-3), { err: s.err, v: volume(s.body), want, b: bounds(s.body) });
+}
+
 void XZ;
 done();
