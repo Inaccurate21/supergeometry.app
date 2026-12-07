@@ -8213,6 +8213,16 @@ function resolveEdge(body: Shape3D, ref: EdgeRef, rounding = false): Edge {
     const found = all.filter((_, i) => one(i));
     if (found.length) ((same = found), (isOne = one));
   }
+  // Both faces it lay between are still there, but they no longer meet (the corner cut away by a notch, or
+  // rounded by a step put in before): the edge is gone. Looked for by place, it went to another edge of the same
+  // step - a round of a box's four corners with one notched away rounded three and said nothing.
+  if (origins && !same.length && curves!.length === 2) {
+    const fs = faceSteps(body)!;
+    const fo = faceOrigins(body)!;
+    const loose = (c: string) => c.replace(CAP_NAME, "$1");
+    const there = new Set(fo.map((o, i) => (o === undefined ? "" : loose(`${fs[i]}|${o}`))));
+    if (curves!.every((c) => there.has(loose(c)))) throw new Error(ref.steps!.some((st) => switchedOff.has(st)) ? EDGE_OFF : EDGE_GONE);
+  }
   if (same.length === 1) return same[0];
   // Nor, looked for by place, an edge of the other end of the same step: the near end's for the far end's.
   const ends = endsOf(curves ?? []);
