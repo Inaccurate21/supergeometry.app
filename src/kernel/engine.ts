@@ -2020,7 +2020,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             try {
               return resolveEdge(on, r, true);
             } catch (err) {
-              if (err instanceof Error && err.message === EDGE_GONE && r.length < longest * 0.05) return null;
+              if (err instanceof Error && (err.message === EDGE_GONE || err.message === EDGE_OFF) && r.length < longest * 0.05) return null;
               throw err;
             }
           });
@@ -7859,7 +7859,7 @@ function resolveFace(body: Shape3D, ref: FaceRef, only?: (f: Face) => boolean): 
     if (near) return near.face;
     const twin = pushedTwin(faces, ref, size, only);
     if (twin) return twin;
-    throw new Error(FACE_GONE);
+    throw new Error(switchedOff.has(ref.step!) ? FACE_OFF : FACE_GONE);
   }
   // The one made from the same sketch curve, if that can be told: wherever it
   // is now. (Cut in two since: the nearer piece, below.)
@@ -7911,6 +7911,9 @@ function pushedTwin(faces: Face[], ref: FaceRef, size: number, only?: (f: Face) 
 /** What a step says when what it was built on is gone (an earlier step was changed or switched off). */
 const FACE_GONE = "The face it was built on is gone (something before it changed). Tap this step and pick the face again.";
 const EDGE_GONE = "An edge it was built on is gone (something before it changed). Tap this step and pick the edges again.";
+/** The same, when the step that made it is switched off: picking again would lose it once that step is back on. */
+const FACE_OFF = "The face it was built on was made by a step that is switched off - turn that step back on in History.";
+const EDGE_OFF = "An edge it was built on was made by a step that is switched off - turn that step back on in History.";
 
 /**
  * How far apart two shapes are, as replicad's measureDistanceBetween has it - the same tool of the kernel's, asked the
@@ -8081,7 +8084,7 @@ function resolveEdge(body: Shape3D, ref: EdgeRef, rounding = false): Edge {
     // pieces). Still there if an edge runs through where it was, the same way.
     const there = edgeByPlace(table, ref, refDir, seams);
     if (there) return there;
-    throw new Error(EDGE_GONE);
+    throw new Error(ref.steps!.some((st) => switchedOff.has(st)) ? EDGE_OFF : EDGE_GONE);
   }
   // The one between the same two faces (by the sketch curves they came from), wherever it is now.
   const origins = steps && ref.curves ? edgeOrigins(body) : undefined;

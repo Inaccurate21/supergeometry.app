@@ -40,4 +40,26 @@ for (const [mode, d, want, what] of [["join", 6, v0 + area * 6, "added to the ba
   const gone = await after([...block("A", 10, 10, 10), { ...fillet, edges: [{ body: "B", mid: [50, 0, 10], dir: [1, 0, 0], length: 100 }] } as Feature]);
   check("a body really deleted: still said so", gone.err === "A body it uses no longer exists", gone.errors);
 }
+// A face or an edge made by a step that is switched off (a boss on a block): said so, not "pick it again" - picked
+// again, the step would lose it once the boss is back on.
+{
+  const ks = sketch("KS", XY(10), [{ id: "kr", kind: "polyline", points: [[5, 5], [15, 5], [15, 15], [5, 15]], closed: true } as never]);
+  const boss: Feature[] = [...block("B", 20, 20, 10), ks, extrude("K", ks, 5, "join", { target: "B" })];
+  const r0 = await after(boss, "B");
+  const b = r0.r.bodies[0];
+  const e = b.edges.find((x) => Math.abs(x.mid[2] - 15) < 1e-6 && x.steps?.length)!;
+  const fc = b.faces.find((x) => Math.abs(x.center[2] - 15) < 1e-6)!;
+  const fil = { id: "F", name: "Fillet 01", type: "fillet", radius: 1, edges: [{ body: "B", mid: e.mid, dir: e.dir, length: e.length, steps: e.steps, curves: e.curves }] } as unknown as Feature;
+  const sh = { id: "SH", name: "Shell 01", type: "shell", body: "B", faces: [{ body: "B", center: fc.center, normal: fc.normal, area: fc.area, step: fc.step, curve: fc.curve }], thickness: 1 } as unknown as Feature;
+  const off = (fs: Feature[]) => fs.map((f) => (f.id === "K" ? { ...f, suppressed: true } : f));
+  const del = (fs: Feature[]) => fs.filter((f) => f.id !== "K");
+  check("boss on: the round and the shell build", !(await after([...boss, fil], "B")).err && !(await after([...boss, sh], "B")).err);
+  const fo = await after(off([...boss, fil]), "B");
+  check("boss off: the round on its edge says its step is switched off", /edge it was built on was made by a step that is switched off/.test(fo.err ?? ""), fo.errors);
+  const so = await after(off([...boss, sh]), "B");
+  check("boss off: the shell opening its top says its step is switched off", /face it was built on was made by a step that is switched off/.test(so.err ?? ""), so.errors);
+  const fd = await after(del([...boss, fil]), "B");
+  const sd = await after(del([...boss, sh]), "B");
+  check("boss deleted: still pick them again", /pick the edges again/.test(fd.err ?? "") && /pick the face again/.test(sd.err ?? ""), [fd.errors, sd.errors]);
+}
 done();
