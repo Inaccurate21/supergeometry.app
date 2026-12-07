@@ -1859,9 +1859,21 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const corners = (scaled || twisted) && sharpCorners(spine);
       const cornerTrouble = () =>
         new Error(`A profile that ${scaled && twisted ? "changes size and turns" : scaled ? "changes size" : "turns"} as it goes can't get round a sharp corner of the path - round the corner (a small fillet in the path's sketch), or set ${scaled && twisted ? "End size back to 100% and Twist to 0" : scaled ? "End size back to 100%" : "Twist back to 0"}`);
+      // The profile not square to the path where it stands (edge-on to it, or at a slant): worked out when asked.
+      let slant: boolean | null = null;
+      const slanted = (): boolean => {
+        if (slant !== null) return slant;
+        if (place || parallel) return (slant = false);
+        const faces = sourceFaces(f.source, ctx);
+        return (slant = faces.some(({ face, normal }) => Math.abs(dot(norm(normal), pathNear(spine, areaProperties(face).center).t)) < 0.999));
+      };
       const whole = (part: Shape3D): Shape3D => {
         const pieces = subShapes(part, "SOLID").length;
-        if (pieces === 1 && !(corners && !shapeValid(part))) return part;
+        const sound = shapeValid(part);
+        // One piece but not a sound solid, the profile not square to the path (drawn edge-on to it, or at a slant to
+        // it with mitred corners): repairing it gave a body of no volume, or two pieces, or never finished. Said.
+        if (pieces === 1 && !sound && !twisted && slanted()) throw new Error(SWEEP_BROKEN);
+        if (pieces === 1 && !(corners && !sound)) return part;
         if (corners) throw cornerTrouble();
         if (twisted) throw new Error("The twist didn't build along this path - try a smoother path (no sharp corners) or less twist");
         throw new Error("The sweep came apart along this path - try a smoother path (no sharp corners, no tight turns)");
@@ -4510,6 +4522,8 @@ function generateGeometry(sketchId: string, ctx: Ctx): { solids: Shape3D[]; surf
 }
 
 /** Sweep a profile along a path without turning it (Orientation: Parallel to profile). */
+const SWEEP_BROKEN = "The sweep came out broken along this path: the profile doesn't stand square to the path - draw it on a plane square to the path where it stands, or set Profile position to Start";
+
 function fixedSweep(wire: Wire, spine: Wire, corner: "round" | "right", law: ReturnType<typeof scaleLaw> | null): Shape3D {
   const oc = getOC();
   const builder = new oc.BRepOffsetAPI_MakePipeShell(spine.wrapped);
@@ -9952,25 +9966,12 @@ function roundAboutPath(w: Wire, spine: Wire): boolean {
   }
 }
 
-/**
- * Round a closed path the profile's end meets its start: turned by the twist round the path, the wire `w` (the
- * outline or a hole of the profile whose outline is `outer`) must lie on itself again (a square by 90 or 180, any
- * shape by 360). Turned any other way, its end met its start askew, and the body came out with the two glued
- * together all the same, its volume wrong, nothing said.
- */
-function twistClosesUp(w: Wire, outer: Wire, spine: Wire, deg: number): boolean {
-  const turn = ((deg % 360) + 360) % 360;
-  if (turn < 1e-6 || 360 - turn < 1e-6) return true;
-  const pts = (x: Wire, n: number): Vec3[] => x.edges.flatMap((e) => Array.from({ length: n + 1 }, (_, i) => e.pointAt(i / n).toTuple() as Vec3));
-  const around = pts(outer, 32);
-  const mid = scale(around.reduce((a, b) => add(a, b), [0, 0, 0] as Vec3), 1 / around.length);
-  // The place on the path the profile stands at, and the path's direction there.
+/** The point of the path nearest `mid` (sampled, then narrowed down), and the path's direction there. */
+function pathNear(spine: Wire, mid: Vec3): { o: Vec3; t: Vec3 } {
   const oc = getOC();
   const ad = new oc.BRepAdaptor_CompCurve(spine.wrapped, true);
   const p = new oc.gp_Pnt();
   const v = new oc.gp_Vec();
-  let o: Vec3;
-  let t: Vec3;
   try {
     const u0 = ad.FirstParameter();
     const u1 = ad.LastParameter();
@@ -10000,13 +10001,28 @@ function twistClosesUp(w: Wire, outer: Wire, spine: Wire, deg: number): boolean 
       else lo = m1;
     }
     ad.D1((lo + hi) / 2, p, v);
-    o = [p.X(), p.Y(), p.Z()];
-    t = norm([v.X(), v.Y(), v.Z()]);
+    return { o: [p.X(), p.Y(), p.Z()], t: norm([v.X(), v.Y(), v.Z()]) };
   } finally {
     v.delete();
     p.delete();
     ad.delete();
   }
+}
+
+/**
+ * Round a closed path the profile's end meets its start: turned by the twist round the path, the wire `w` (the
+ * outline or a hole of the profile whose outline is `outer`) must lie on itself again (a square by 90 or 180, any
+ * shape by 360). Turned any other way, its end met its start askew, and the body came out with the two glued
+ * together all the same, its volume wrong, nothing said.
+ */
+function twistClosesUp(w: Wire, outer: Wire, spine: Wire, deg: number): boolean {
+  const turn = ((deg % 360) + 360) % 360;
+  if (turn < 1e-6 || 360 - turn < 1e-6) return true;
+  const pts = (x: Wire, n: number): Vec3[] => x.edges.flatMap((e) => Array.from({ length: n + 1 }, (_, i) => e.pointAt(i / n).toTuple() as Vec3));
+  const around = pts(outer, 32);
+  const mid = scale(around.reduce((a, b) => add(a, b), [0, 0, 0] as Vec3), 1 / around.length);
+  // The place on the path the profile stands at, and the path's direction there.
+  const { o, t } = pathNear(spine, mid);
   const a = (turn * Math.PI) / 180;
   const [c, s] = [Math.cos(a), Math.sin(a)];
   const turned = (q: Vec3): Vec3 => {

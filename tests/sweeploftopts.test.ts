@@ -152,5 +152,28 @@ const sq = sketch("q", YZ(), [poly("r", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
   check("...twisted 90: refused", !!oblong90.err && /turned against itself/.test(oblong90.err), oblong90.err);
 }
 
+// A profile not square to the path where it stands, the sweep from the kernel not a sound solid: a circle at 45
+// degrees to an L path with mitred corners never finished (the repair went on for ever); one standing edge-on to the
+// path's first leg came out as a body of no volume, or two pieces "repaired". Now said; square to the path, or
+// moved onto its start, they build.
+{
+  const L = sketch("lp", XY(), [poly("lpl", [[0, 0], [40, 0], [40, 40]], false)]);
+  const along = (sk: Feature, extra: Record<string, unknown> = {}): Feature => ({ id: "B", name: "B", type: "sweep", source: { kind: "profile", sketch: sk.id, regions: regions(sk) }, path: { kind: "sketch", sketch: "lp", entities: ["lpl"] }, mode: "new", ...extra }) as Feature;
+  const slant = sketch("lq", { origin: [0, 0, 0], normal: [Math.SQRT1_2, Math.SQRT1_2, 0], xDir: [-Math.SQRT1_2, Math.SQRT1_2, 0] }, [circle("lqc", 0, 0, 2)]);
+  const t0 = Date.now();
+  const tilted = await after([L, slant, along(slant, { corner: "mitre" })], "B");
+  check("a circle at 45 degrees to an L path, mitred: said, at once", !!tilted.err && /doesn't stand square/.test(tilted.err) && Date.now() - t0 < 20000, { err: tilted.err, ms: Date.now() - t0 });
+  const edge = sketch("lq", XZ(), [circle("lqc", 20, 0, 2)]);
+  for (const corner of ["round", "mitre"]) {
+    const s = await after([L, edge, along(edge, { corner })], "B");
+    check(`a circle edge-on to the first leg (${corner}): said, no body`, !!s.err && /doesn't stand square/.test(s.err) && !s.body, { err: s.err, v: s.body && health(s.body).volume });
+  }
+  const moved = await after([L, edge, along(edge, { position: "start" })], "B");
+  check("...moved onto the path's start: built", !moved.err && health(moved.body!).solids === 1 && health(moved.body!).volume > Math.PI * 4 * 79, { err: moved.err, v: moved.body && health(moved.body).volume });
+  const square = sketch("lq", YZ(), [circle("lqc", 0, 0, 2)]);
+  const ok = await after([L, square, along(square, { corner: "mitre" })], "B");
+  check("...square to the path, mitred: built, the right size", !ok.err && near(health(ok.body!).volume, Math.PI * 4 * 80, 1e-3), { err: ok.err, v: ok.body && health(ok.body).volume });
+}
+
 void XZ;
 done();
