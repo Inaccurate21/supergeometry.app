@@ -61,5 +61,11 @@ for (const [mode, d, want, what] of [["join", 6, v0 + area * 6, "added to the ba
   const fd = await after(del([...boss, fil]), "B");
   const sd = await after(del([...boss, sh]), "B");
   check("boss deleted: still pick them again", /pick the edges again/.test(fd.err ?? "") && /pick the face again/.test(sd.err ?? ""), [fd.errors, sd.errors]);
+  // A sketch drawn on the boss's top: the same.
+  const on = { ...sketch("TS", XY(15), [circle("tc", 10, 10, 2)]), attachedTo: { body: "B", center: fc.center, normal: fc.normal, area: fc.area, step: fc.step, curve: fc.curve } } as Feature;
+  const noteOf = async (fs: Feature[]) => (((await after(fs, "B")).r as any).notes ?? []).map((n: any) => n.message).join(" ");
+  const no = await noteOf(off([...boss, on]));
+  const nd = await noteOf(del([...boss, on]));
+  check("a sketch on the boss: switched off said so, deleted still asks for a face", /drawn on was made by a step that is switched off/.test(no) && /drawn on is gone: .* pick a face/.test(nd), [no, nd]);
 }
 done();

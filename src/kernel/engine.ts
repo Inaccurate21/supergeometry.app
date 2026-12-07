@@ -445,8 +445,8 @@ export async function withFreshKernel<T>(reload: () => Promise<void>, work: () =
 /** Is a step as it was last rebuilt, and everything it read of the model then still what is there now? */
 function unchangedFor(was: CacheEntry, json: string, ctx: Ctx, off: string): boolean {
   if (was.json !== json || !was.reads || !was.delta || !was.input) return false;
-  // (What a failed step says can depend on which steps are switched off.)
-  if (was.error && was.off !== off) return false;
+  // (What a failed step says, or a note on one that worked, can depend on which steps are switched off.)
+  if ((was.error || was.note) && was.off !== off) return false;
   for (const [key, value] of was.reads.one) {
     const at = key.indexOf("|");
     if (rawGet(ctx[key.slice(0, at) as keyof Ctx] as Map<string, unknown>, key.slice(at + 1)) !== value) return false;
@@ -7341,7 +7341,9 @@ function followFace(f: SketchFeature, bodies: Bodies): PlaneDef {
   } catch {
     // Its face is gone (the step that made it switched off or changed): the
     // sketch stays where it was, and says so - rather than stopping every step after it.
-    editNotes.push("The face this sketch was drawn on is gone: it stays where it was. Tap it and pick a face to move it onto one.");
+    // (Made by a step switched off: picking another face would leave it there once that step is back on.)
+    if (ref.step && switchedOff.has(ref.step)) editNotes.push("The face this sketch was drawn on was made by a step that is switched off: it stays where it was until that step is back on.");
+    else editNotes.push("The face this sketch was drawn on is gone: it stays where it was. Tap it and pick a face to move it onto one.");
     return f.plane;
   }
 

@@ -81,7 +81,7 @@ check("walls made 4 thick: the bosses stay on the floor", !o.msg && !o.notes, o.
 
 // Switched off: whatever was built on what's gone says so, the rest carries on.
 o = await run("shell off", (d) => (d.features.find((f: any) => f.id === "sh").suppressed = true));
-check("shell off: the boss sketch stays where it was, with a note (it used to jump to the top face)", /s2: The face this sketch was drawn on is gone/.test(o.notes), o.notes);
+check("shell off: the boss sketch stays where it was, with a note (it used to jump to the top face)", /s2: The face this sketch was drawn on was made by a step that is switched off: it stays where it was/.test(o.notes), o.notes);
 check("…the bosses' fillet says its edges are gone, made by a step switched off (it used to round other edges)", /f2: An edge it was built on was made by a step that is switched off - turn that step back on/.test(o.msg), o.msg);
 o = await run("bosses off", (d) => (d.features.find((f: any) => f.id === "e2").suppressed = true));
 check("bosses off: the fillet round their feet says its edges are gone, made by a step switched off", /f2: An edge it was built on was made by a step that is switched off - turn that step back on/.test(o.msg) && !/s2|s3/.test(o.msg + o.notes), o.msg + o.notes);
