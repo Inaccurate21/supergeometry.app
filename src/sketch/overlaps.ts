@@ -61,7 +61,9 @@ export function overlaps(entities: SketchEntity[], tol?: number): Overlap[] {
 
   // Pieces along one line: sorted into those (by which way they run, and how far that line is from the origin),
   // then each such line swept from end to end for the stretches two or more of them cover.
-  const lines = new Map<string, { d: Vec2; o: Vec2; on: { id: string; t0: number; t1: number }[] }>();
+  // (A bin can hold several lines: two a hair further apart than `near`, or crossing at a hair of an angle. One was
+  // filed over the other, and the first one's overlaps were never shown.)
+  const lines = new Map<string, { d: Vec2; o: Vec2; on: { id: string; t0: number; t1: number }[] }[]>();
   for (const p of pieces) {
     let d: Vec2 = [p.b[0] - p.a[0], p.b[1] - p.a[1]];
     const L = Math.hypot(d[0], d[1]);
@@ -79,9 +81,7 @@ export function overlaps(entities: SketchEntity[], tol?: number): Overlap[] {
     const bins: string[] = [];
     for (const da of [0, -1, 1]) for (const dd of [0, -1, 1]) bins.push(`${angle + da}|${dist + dd}`, `${angle + da - HALF}|${-(dist + dd)}`, `${angle + da + HALF}|${-(dist + dd)}`);
     for (const bin of bins) {
-      {
-        const g = lines.get(bin);
-        if (!g) continue;
+      for (const g of lines.get(bin) ?? []) {
         const cross = Math.abs(g.d[0] * d[1] - g.d[1] * d[0]);
         const apart = Math.abs((p.a[0] - g.o[0]) * -g.d[1] + (p.a[1] - g.o[1]) * g.d[0]);
         const apartB = Math.abs((p.b[0] - g.o[0]) * -g.d[1] + (p.b[1] - g.o[1]) * g.d[0]);
@@ -90,13 +90,14 @@ export function overlaps(entities: SketchEntity[], tol?: number): Overlap[] {
     }
     if (!home) {
       home = { d, o: p.a, on: [] };
-      lines.set(`${angle}|${dist}`, home);
+      const key = `${angle}|${dist}`;
+      lines.set(key, [...(lines.get(key) ?? []), home]);
     }
     const t = (q: Vec2) => (q[0] - home!.o[0]) * home!.d[0] + (q[1] - home!.o[1]) * home!.d[1];
     const [ta, tb] = [t(p.a), t(p.b)];
     home.on.push({ id: p.id, t0: Math.min(ta, tb), t1: Math.max(ta, tb) });
   }
-  for (const g of lines.values()) {
+  for (const g of [...lines.values()].flat()) {
     if (g.on.length < 2) continue;
     const cuts = [...new Set(g.on.flatMap((s) => [s.t0, s.t1]))].sort((a, b) => a - b);
     let open: { t0: number; t1: number; ids: Set<string> } | null = null;
