@@ -6177,6 +6177,7 @@ const PINCHED_CUT = "This cut only just reaches the body's side: the body is lef
 export const AUTO_CUT_INSIDE = "Auto cut this out of the body it starts inside - what reaches past that body isn't added. To add it (a branch, a boss), pick Add.";
 const MISSED_CUT = "This cut doesn't reach the body, so nothing was cut - check which way it goes (Flip), or make it longer.";
 const TARGET_GONE = "The body it was made for is gone (a later step used it up), so it went on the body it meets instead.";
+const TARGET_OFF = "The body it was made for is switched off (the step that made it), so it went on the body it meets instead.";
 
 /**
  * The solids of a new body that stand apart, each by itself, in the order of the shapes they were made from
@@ -6201,7 +6202,7 @@ function combine(id: string, mode: string, target: string | undefined, solid: Sh
   // made: it acts on what it runs into, as when none is named, and says so. (It was refused - "A body it uses no
   // longer exists" - with the body it stands on right there: an Add of rings onto a bracelet's bar.)
   if (target && !ctx.bodies.has(target) && m !== "new") {
-    editNotes.push(TARGET_GONE);
+    editNotes.push(madeOff(target) ? TARGET_OFF : TARGET_GONE);
     target = undefined;
   }
   // Add or Cut picked, with no body named (drawn on the floor, not on a face):
@@ -9227,14 +9228,20 @@ function bodyList(ids: string[], bodies: Bodies, what: "tools" | "bodies", given
   }
   const have = [...new Set(out)].filter((id) => bodies.has(id));
   const gone = new Set(out).size - have.length;
-  if (!have.length) throw new Error("A body it uses no longer exists");
+  if (!have.length) throw bodyGone(out);
   if (gone) editNotes.push(`${gone} of the ${what === "tools" ? "bodies it used" : "bodies it named"} no longer exist - it works with the rest.`);
   return have;
 }
 
+/** A body is not there: said as switched off when a step it comes from is (it said "no longer exists", as if deleted). */
+const madeOff = (id: string) => id.split(":").some((s) => switchedOff.has(s));
+function bodyGone(ids: string[]): Error {
+  return new Error(ids.some(madeOff) ? "A body it uses is switched off (the step that made it) - turn it back on in History" : "A body it uses no longer exists");
+}
+
 function need(bodies: Bodies, id: string): Shape3D {
   const b = bodies.get(id);
-  if (!b) throw new Error("A body it uses no longer exists");
+  if (!b) throw bodyGone([id]);
   return b;
 }
 

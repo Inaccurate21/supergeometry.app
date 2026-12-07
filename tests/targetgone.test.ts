@@ -27,4 +27,17 @@ for (const [mode, d, want, what] of [["join", 6, v0 + area * 6, "added to the ba
   const notes = ((got.r as any).notes ?? []).map((n: any) => n.message).join(" ");
   check("new body, its body gone: a body of its own, no note", !got.errors.length && got.r.bodies.length === 2 && !/went on the body/.test(notes), { errors: got.errors, notes });
 }
+// The step that made the body switched off: said so, with how to bring it back (it said the body was used up, or
+// no longer existed, as if deleted).
+{
+  const off = (fs: Feature[]) => fs.map((f) => (f.id === "B" ? { ...f, suppressed: true } : f));
+  const cut = await after(off([...block("B", 100, 20, 10), ...block("C", 10, 10, 10, [200, 0, 0]), ring, extrude("E", ring, -4, "cut", { target: "B" })]));
+  const notes = ((cut.r as any).notes ?? []).map((n: any) => n.message).join(" ");
+  check("a cut whose body's step is switched off: said switched off", /made for is switched off/.test(notes) && !/used it up/.test(notes), notes);
+  const fillet = { id: "F", name: "Fillet 01", type: "fillet", edges: [{ body: "B", mid: [50, 0, 10], dir: [1, 0, 0], length: 100 }], radius: 2 } as unknown as Feature;
+  const fl = await after(off([...block("B", 100, 20, 10), fillet]));
+  check("a fillet on a body whose step is switched off: said switched off, not deleted", /switched off .* turn it back on in History/.test(fl.err ?? ""), fl.errors);
+  const gone = await after([...block("A", 10, 10, 10), { ...fillet, edges: [{ body: "B", mid: [50, 0, 10], dir: [1, 0, 0], length: 100 }] } as Feature]);
+  check("a body really deleted: still said so", gone.err === "A body it uses no longer exists", gone.errors);
+}
 done();
