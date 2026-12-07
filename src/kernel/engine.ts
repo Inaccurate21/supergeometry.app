@@ -1320,6 +1320,11 @@ async function run(features: Feature[], saved = false) {
                   const spine = out.sweeps.get(f.id);
                   if (spine && sharpCorners(spine)) throw new Error("The sweep runs into itself at a sharp corner of the path (the profile reaches across the corner) - set Corners to Mitre, or round the corner (a small fillet in the path's sketch)");
                 }
+                // A closed loop of profiles with corners (squares round an axis) and no centre line: carried round
+                // through their middles it came out torn open, and "try a smaller value" was all that was said. Along a
+                // centre line picked as its guide, it builds.
+                if (f.type === "loft" && f.closed && !f.guide && !isFault(err) && /tear the body open/.test(errorText(err)))
+                  throw new Error("These profiles can't be carried round a closed loop by themselves - draw the loop's centre line through them and pick it as the Centre line");
                 if (f.type !== "shell" || isFault(err)) throw err;
                 if (before && stretchedUnevenly(f.id, id, before)) throw new Error(STRETCHED_SHELL);
                 throw new Error(/break the body into pieces/.test(errorText(err)) ? SHELL_LOOSE : WALLS_CLASH);

@@ -192,5 +192,22 @@ const sq = sketch("q", YZ(), [poly("r", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
   check("...the corner rounded in the path's sketch: built, sound", !rounded.err && health(rounded.body!).solids === 1 && health(rounded.body!).valid, rounded.err);
 }
 
+// A closed loop of four 6 x 6 squares round an axis, no centre line: it came out torn open, and "try a smaller value,
+// or another face" was all that was said. Now it says to pick the loop's centre line; with it, the ring builds (6 x 6
+// round a circle of 20: 2 pi 20 x 36).
+{
+  const secs = [0, 1, 2, 3].map((i) => {
+    const r = (i * Math.PI) / 2;
+    const [c, s] = [Math.cos(r), Math.sin(r)];
+    return sketch(`cl${i}`, { origin: [20 * c, 20 * s, 0], normal: [-s, c, 0], xDir: [c, s, 0] }, [rect(`cl${i}r`, -3, -3, 3, 3)]);
+  });
+  const centre = sketch("clg", XY(), [circle("clgc", 0, 0, 20)]);
+  const ring = (extra: Record<string, unknown> = {}): Feature => ({ id: "R", name: "R", type: "loft", sections: secs.map((s) => ({ kind: "profile", sketch: s.id, regions: regions(s) })), ruled: false, mode: "new", closed: true, ...extra }) as Feature;
+  const alone = await after([...secs, ring()], "R");
+  check("a closed loop of squares, no centre line: says to pick one", !!alone.err && /Centre line/.test(alone.err), alone.err);
+  const guided = await after([centre, ...secs, ring({ guide: { kind: "sketch", sketch: "clg", entities: ["clgc"] } })], "R");
+  check("...with the centre line: a ring of 2 pi 20 x 36", !guided.err && near(health(guided.body!).volume, 2 * Math.PI * 20 * 36, 1e-2), { err: guided.err, v: guided.body && health(guided.body).volume });
+}
+
 void XZ;
 done();
