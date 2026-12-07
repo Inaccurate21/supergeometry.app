@@ -4,7 +4,7 @@
 import type { OutlineOffset, PlaneDef, SketchConstraint, SketchEntity, Vec2, Vec3 } from "../doc/types";
 import { roundSig, toPlane, toWorld } from "../geom";
 import type { Arrangement, Region } from "./regions";
-import { constraintError, pointOf, pointsOf, refsOf, solve } from "./constraints";
+import { constraintError, pointOf, pointsOf, refsOf, sizeOf, solve } from "./constraints";
 import { fitSpline } from "./freehand";
 import { arcFrom3, closestOnPrim, entityCorners, entityPrims, evalPrim, isClosedPrim, primSegments, samplePrim, SPLINE_PER_SPAN, splineHeights, splineHeightSamples, type Prim } from "./curves";
 
@@ -2108,8 +2108,22 @@ export function carryConstraints(before: SketchEntity[], after: SketchEntity[], 
       return ps[0]?.id ?? id;
     });
     if (!ok) continue;
-    const next: SketchConstraint = { ...c, ...(pts ? { pts } : {}), ...(curves ? { curves } : {}) };
+    let next: SketchConstraint = { ...c, ...(pts ? { pts } : {}), ...(curves ? { curves } : {}) };
     if (!refsOf(next).every((id) => now.has(id))) continue;
+    // A size of a shape that came apart into lines (a rectangle's width, a polygon's radius) measures nothing on a
+    // line: it showed in the list and held nothing. A width or height goes to a side still whole; others go.
+    const on = next.type === "dim" && next.prop && next.curves?.length === 1 ? now.get(next.curves[0]) : undefined;
+    if (on && sizeOf(on, next.prop!) === null) {
+      const was = old.get(c.curves![0]);
+      const v = was && sizeOf(was, next.prop!);
+      const turn = was?.kind === "rect" ? was.rotation + (next.prop === "h" ? Math.PI / 2 : 0) : 0;
+      const side =
+        was?.kind === "rect" && v !== null && v !== undefined
+          ? piecesOf(was.id).find((e) => e.kind === "line" && Math.abs(Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]) - v) <= tol * 10 && Math.abs((e.b[0] - e.a[0]) * Math.sin(turn) - (e.b[1] - e.a[1]) * Math.cos(turn)) <= tol * 10)
+          : undefined;
+      if (!side) continue;
+      next = { ...next, curves: [side.id], prop: "length" };
+    }
     // Two refs that became the very same point hold nothing.
     if (next.pts?.length === 2 && next.pts[0].e === next.pts[1].e && next.pts[0].p === next.pts[1].p) continue;
     // Only what still holds stays.
