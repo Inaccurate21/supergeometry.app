@@ -279,6 +279,9 @@ export function trim(entities: SketchEntity[], id: string, at: Vec2): SketchEnti
   const ts = crossings(prim, others).filter((t, i, a) => i === 0 || t - a[i - 1] > 1e-6);
   const tap = closestOnPrim(prim, at).t;
   const closed = isClosedPrim(prim);
+  // A closed curve's start and end are the same point: a crossing there may be found at both. (A line ending where a
+  // circle starts left a piece of no length when the circle was trimmed.)
+  if (closed && ts.length > 1 && ts[ts.length - 1] - ts[0] > 1 - 1e-6) ts.pop();
   const keep: [number, number][] = [];
   if (closed) {
     if (ts.length < 2) return list.filter((e) => e.id !== target!.id);

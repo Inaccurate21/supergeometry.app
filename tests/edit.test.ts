@@ -221,6 +221,20 @@ checks.push(
     assert.deepEqual(pts[0], [0, 0]);
     assert.deepEqual(pts[pts.length - 1], [30, 0]);
   }],
+  ["trim a circle touched once where it starts: it goes, no piece of no length left", () => {
+    const c: SketchEntity = { id: "c", kind: "circle", center: [0, 0], radius: 10 };
+    for (const other of [
+      { id: "l", kind: "line", a: [10, 0], b: [20, 0] },
+      { id: "l", kind: "line", a: [10, -5], b: [10, 5] },
+      { id: "l", kind: "circle", center: [20, 0], radius: 10 },
+    ] as SketchEntity[]) assert.deepEqual(trim([c, other], "c", [0, 10]).map((e) => e.id), ["l"]);
+    const el: SketchEntity = { id: "c", kind: "ellipse", center: [0, 0], rx: 10, ry: 5, rotation: 0 };
+    assert.deepEqual(trim([el, { id: "l", kind: "line", a: [10, -5], b: [10, 5] }], "c", [0, 5]).map((e) => e.id), ["l"]);
+    // Cut twice, once where it starts: the half not tapped stays.
+    const out = trim([c, { id: "l", kind: "line", a: [-20, 0], b: [20, 0] }], "c", [0, -10]);
+    const arc = out.find((e) => e.id === "c");
+    assert.ok(arc?.kind === "arc" && Math.hypot(arc.a[0] - arc.b[0], arc.a[1] - arc.b[1]) > 19.99);
+  }],
 );
 
 let failed = 0;
