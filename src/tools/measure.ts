@@ -615,7 +615,9 @@ function describe(view: Viewport, s: Sel, deltas: boolean): Described | null {
     return {
       rows: [
         // (A whole body: how much of it there is, then its skin, then the box it fits in.)
-        { name: "Volume", value: fmtVolume(volume), at: center },
+        // (Not closed - a mesh with a hole, a sheet: it holds no volume. The figure worked out for it meant nothing: a
+        // 40 mm cube with two triangles missing showed 21,340 mm³.)
+        { name: "Volume", value: b.openEdges?.length ? "none - it is not closed" : fmtVolume(volume), at: center },
         { name: "Surface area", value: fmtArea(area), at: center },
         { name: "Size (X × Y × Z)", value: `${trim((max[0] - min[0]) / UNIT_MM[units()], 3)} × ${trim((max[1] - min[1]) / UNIT_MM[units()], 3)} × ${fmtLen(max[2] - min[2])}`, at: center },
       ],

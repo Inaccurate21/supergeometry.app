@@ -262,4 +262,17 @@ const near = (a: number, b: number, tol = 1e-3) => Math.abs(a - b) < tol;
   const got = [len("E1"), len("E2"), len("T:E1:0")];
   check("ellipse edges: 46.026, 200.657, and twice the first 92.052 long", near(got[0], 46.026) && near(got[1], 200.657) && near(got[2], 92.052), got);
 }
+// A mesh with its top missing (an open box): no volume, said - not a figure that means nothing.
+{
+  const { stlOfTriangles } = await import("../src/io/moreFormats");
+  const P = (x: number, y: number, z: number) => [x * 10, y * 10, z * 10];
+  const q = [[P(0, 0, 0), P(0, 1, 0), P(1, 1, 0), P(1, 0, 0)], [P(0, 0, 0), P(1, 0, 0), P(1, 0, 1), P(0, 0, 1)], [P(0, 1, 0), P(0, 1, 1), P(1, 1, 1), P(1, 1, 0)], [P(0, 0, 0), P(0, 0, 1), P(0, 1, 1), P(0, 1, 0)], [P(1, 0, 0), P(1, 1, 0), P(1, 1, 1), P(1, 0, 1)]];
+  const data = Buffer.from(stlOfTriangles(q.flatMap(([a, b, c, d]) => [[a, b, c], [a, c, d]]))).toString("base64");
+  const { by, view } = await viewOf([{ id: "M", name: "M", type: "import", format: "stl", fileName: "box.stl", data, apart: true, round: true }]);
+  const rows = measureRows(view, [{ kind: "body", body: [...by.keys()][0] }] as any, false);
+  const v = rows.find((r) => r.name === "Volume")?.value;
+  check("an open box mesh: its volume is none, it is not closed (it showed 667 or 800 mm³)", v === "none - it is not closed", v);
+  const { view: v2, by: by2 } = await viewOf(block("C", 10, 10, 10));
+  check("... a closed block still 1000 mm³", measureRows(v2, [{ kind: "body", body: [...by2.keys()][0] }] as any, false).find((r) => r.name === "Volume")?.value === "1000 mm³");
+}
 done();
