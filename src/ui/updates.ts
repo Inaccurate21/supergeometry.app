@@ -64,6 +64,10 @@ export const UPDATES: Update[] = [
       "A sweep whose profile isn't square to its path says so instead of hanging.",
       "A tube that runs into itself at a sharp corner says what to change.",
       "A closed loft of square profiles says to pick its centre line.",
+      "A decimal comma typed for a variable that has its own unit keeps that unit.",
+      "Flip in Section View keeps the cut where you dragged or typed it.",
+      "A comma typed while dragging is read as in a value box: min(10,20) is 10.",
+      "Slashes, colons and backslashes in a project's name become dashes in saved and exported file names.",
     ],
   },
   {
