@@ -100,6 +100,29 @@ for (const [what, y0] of [["above the top", 70], ["below the bottom", -20]] as c
 const overEnd = await bodyAfter(wrapOf([rect("l", -10, 55, 10, 65)], -1), "C");
 check("a shape half over the top, sunk 1: half of it cut, 97.5 mmÂ³ less", !overEnd.err && Math.abs(vc - measureVolume(overEnd.s) - 97.5) < 1, overEnd.err ?? (vc - measureVolume(overEnd.s)).toFixed(3));
 
+// An ellipse 8 x 3 and a circle r 1.5, raised 1 and sunk 0.5, on the 20 mm cylinder and on a 100 mm one, across the
+// face's seam (where its round starts and ends) and away from it: the area times the height, out at the mean radius.
+// (The ellipse was a 32-sided shape, 0.6% small; the circle 0.2% big, and across the seam of the big cylinder 15% big
+// raised and 29% small sunk.)
+for (const R of [20, 100]) {
+  const es0 = [{ id: "c", kind: "circle", center: [0, 0], radius: R }];
+  const base: Feature[] = [sketch("cy", XY(0), es0), { id: "C", name: "Cylinder", type: "extrude", source: profile("cy", es0), distance: 40, mode: "new" } as Feature];
+  await regenerate(base);
+  const sideR = [...debugBodies()].find(([k]) => k === "C")![1].faces.find((f: any) => f.geomType === "CYLINDRE");
+  const face = { body: "C", center: [0, 0, 20], normal: sideR.normalAt().toTuple(), area: 2 * Math.PI * R * 40 } as any;
+  for (const deg of [0, 70]) {
+    const a = (deg * Math.PI) / 180;
+    const pl: PlaneDef = { origin: [R * Math.cos(a), R * Math.sin(a), 0], xDir: [-Math.sin(a), Math.cos(a), 0], normal: [Math.cos(a), Math.sin(a), 0] };
+    for (const [what, es, area] of [["an ellipse 8 x 3", [{ id: "e", kind: "ellipse", center: [0, 20], rx: 4, ry: 1.5, rotation: 0 }], 6 * Math.PI], ["a circle r 1.5", [{ id: "k", kind: "circle", center: [0, 20], radius: 1.5 }], 2.25 * Math.PI]] as const)
+      for (const h of [1, -0.5]) {
+        const got = await bodyAfter([...base, sketch("ws", pl, [...es] as any), { id: "W", name: "W", type: "wrap", source: profile("ws", [...es] as any), face, height: h } as Feature], "C");
+        const dv = got.s ? measureVolume(got.s) - Math.PI * R * R * 40 : NaN;
+        const want = area * h * (1 + h / (2 * R));
+        check(`${what} ${h > 0 ? "raised 1" : "sunk 0.5"} on a ${R} mm cylinder, ${deg ? "away from" : "across"} its seam: ${want.toFixed(3)} mm³`, !got.err && Math.abs(dv - want) < Math.abs(want) * 1e-3, got.err ?? dv.toFixed(4));
+      }
+  }
+}
+
 // ---- Project as Sketch (a sketch's shapes onto another plane, square to it).
 {
   const es: any[] = [rect("r", 0, 0, 40, 20), { id: "h", kind: "circle", center: [20, 10], radius: 5 }];
