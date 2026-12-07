@@ -81,5 +81,16 @@ const box = (s: Shape3D | undefined) => s?.boundingBox.bounds.map((p) => p.map((
   const [ho, hi] = [out.body && health(out.body as Shape3D), inn.body && health(inn.body as Shape3D)];
   check("a cylinder's side thickened 1: radius 11", !out.err && !!ho && ho.healthy && near(ho.volume, Math.PI * 121 * 20, 0.5), out.err ?? ho?.volume);
   check("thickened -1: radius 9", !inn.err && !!hi && hi.healthy && near(hi.volume, Math.PI * 81 * 20, 0.5), inn.err ?? hi?.volume);
+  // Its side and its top together: each thickened. (The side's slab was lost without a word: out 2, only the top
+  // grew; in 2, only the top went down.)
+  const top = a0.r.bodies[0].faces.find((f) => f.normal[2] > 0.99)!;
+  const both = [ref, { body: "E", center: top.center, normal: top.normal, area: top.area } as FaceRef];
+  const up = await after([...base, th({ body: "E", faces: both, thickness: 2 })], "E");
+  const down = await after([...base, th({ body: "E", faces: both, thickness: -2 })], "E");
+  const apart = await after([...base, th({ body: "E", faces: both, thickness: 2, newBody: true })], "E");
+  const [hu, hd] = [up.body && health(up.body as Shape3D), down.body && health(down.body as Shape3D)];
+  check("a cylinder's side and top thickened 2: radius 12, and 2 on top of the old top", !up.err && !!hu && hu.healthy && near(hu.volume, Math.PI * (144 * 20 + 100 * 2), 1e-3), up.err ?? hu?.volume);
+  check("...thickened -2: radius 8 and 2 lower", !down.err && !!hd && hd.healthy && near(hd.volume, Math.PI * 64 * 18, 1e-3), down.err ?? hd?.volume);
+  check("...as a new body: refused (the slabs touch only along the rim), not one slab alone", /do not join up/.test(apart.err ?? ""), apart.err);
 }
 done();

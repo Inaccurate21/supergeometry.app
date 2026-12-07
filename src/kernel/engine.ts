@@ -3468,7 +3468,20 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             if (isFault(err)) throw err;
           }
         let out: Shape3D | null = null;
-        const join = (piece: Shape3D) => (out = out ? (out.fuse(piece) as Shape3D) : piece);
+        // (Held to what a union is: both pieces, less what they share. A cylinder's side and its top came out as one
+        // slab alone - the other's thickness gone without a word. Slabs that will not join are kept side by side,
+        // each joined to the body or cut from it.)
+        const join = (piece: Shape3D) => {
+          if (!out) return (out = piece);
+          const [a, b] = [Math.abs(volumeOf(out)), Math.abs(volumeOf(piece))];
+          const both = Math.abs(volumeOf(out.intersect(piece) as Shape3D));
+          for (const fuse of [() => out!.fuse(piece) as Shape3D, () => fuzzyBoolean("fuse", out!, piece)]) {
+            const made = fuse();
+            if (Math.abs(Math.abs(volumeOf(made)) - (a + b - both)) <= (a + b) * 1e-6) return (out = made);
+          }
+          if (f.newBody) throw new Error("These faces thickened do not join up into one body - thicken them one at a time, or onto the body");
+          out = makeCompound([out, piece] as never) as unknown as Shape3D;
+        };
         for (const fc of faces) join(thick([fc], side));
         for (const c of shared) {
           if (!corner(c) || c.e.geomType !== "LINE" || c.a.geomType !== "PLANE" || c.b.geomType !== "PLANE") continue;
@@ -3503,7 +3516,13 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         bodies.set(f.id, made);
         return;
       }
-      bodies.set(f.body, f.thickness > 0 ? (body.fuse(made) as Shape3D) : (body.cut(made) as Shape3D));
+      // (Slabs kept side by side, overlapping where two faces meet: each its own, in turn - cut as one, all but one
+      // was lost.)
+      const slabs = subShapes(made, "SOLID");
+      let next = body;
+      if (slabs.length > 1) for (const x of slabs) next = (f.thickness > 0 ? next.fuse(cast(x) as Shape3D) : next.cut(cast(x) as Shape3D)) as Shape3D;
+      else next = (f.thickness > 0 ? body.fuse(made) : body.cut(made)) as Shape3D;
+      bodies.set(f.body, next);
       return;
     }
 
