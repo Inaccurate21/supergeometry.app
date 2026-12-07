@@ -5,14 +5,15 @@
 #   ANDROID_HOME=/path/to/sdk bash android/build.sh
 # Needs the SDK's platforms;android-35 and build-tools;35.0.0, and a JDK.
 # libs/: Samsung's S Pen Remote SDK (the pen's button and motion from afar), as PenMouseS uses it.
-# Its version is package.json's appVersion (D.K.Z.P); the version code is
+# Its version is package.json's apkVersion (D.K.Z.P), bumped only when the native
+# part here changes - the app inside updates by itself; the version code is
 # D*1000000 + K*10000 + Z*100 + P.
 set -euo pipefail
 cd "$(dirname "$0")"
 SDK="${ANDROID_HOME:-/home/user/android-sdk}"
 BT="$SDK/build-tools/35.0.0"
 JAR="$SDK/platforms/android-35/android.jar"
-NAME=$(node -p "require('../package.json').appVersion")
+NAME=$(node -p "const p=require('../package.json'); p.apkVersion || p.appVersion")
 CODE=$(node -p "const [d,k,z,p]='$NAME'.split('.').map(Number); d*1e6+k*1e4+z*100+p")
 rm -rf build && mkdir -p build/gen build/classes build/dex
 "$BT/aapt2" compile --dir res -o build/res.zip
