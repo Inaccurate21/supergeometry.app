@@ -97,6 +97,9 @@ export const UPDATES: Update[] = [
       "Projects from the very first version open with the right shapes when a plate has a hole in its middle.",
       "Splitting a control-point spline or part of an ellipse keeps its shape.",
       "A sweep keeps its whole path when one of the path's curves is split in the sketch. It stopped at the split, or said its curves no longer join.",
+      "An ellipse turned by a formula or a variable keeps the right angle in inch projects, and after a change of unit.",
+      "Typing a new angle between two sketch lines turns the line and keeps its length. A big change could shrink the line to almost nothing.",
+      "An angle between two sketch lines can be typed as -30 or 270.",
     ],
   },
   {
