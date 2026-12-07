@@ -14,7 +14,7 @@ import { textField } from "../ui/textField";
 import { trim, UNIT_LABEL, UNIT_MM, units } from "../units";
 import type { AppContext } from "../tools/tool";
 import { dataTable, fmtArea, fmtMass, fmtVolume, measureBodies } from "./bimTool";
-import { massOf, materialOf } from "./materials";
+import { csvNumber, massOf, materialOf } from "./materials";
 
 /** One row of the parts list. */
 export interface PartRow {
@@ -128,7 +128,7 @@ export async function openSheet(app: AppContext): Promise<void> {
     const lines = [
       ["Item", "Name", "Material", `Volume (${u}3)`, `Area (${u}2)`, "Mass (kg)", `Centre of mass X (${u})`, `Y (${u})`, `Z (${u})`, `Size X (${u})`, `Size Y (${u})`, `Size Z (${u})`].join(","),
       ...rows.map((r) =>
-        [r.item, q(r.name), q(r.material), trim(r.volume / k ** 3, 4), trim(r.area / k ** 2, 4), r.mass === undefined ? "" : trim(r.mass, 4), ...r.center.map(len), ...r.size.map(len)].join(","),
+        [r.item, q(r.name), q(r.material), csvNumber(r.volume / k ** 3), csvNumber(r.area / k ** 2), r.mass === undefined ? "" : csvNumber(r.mass), ...r.center.map(len), ...r.size.map(len)].join(","),
       ),
     ];
     const a = document.createElement("a");

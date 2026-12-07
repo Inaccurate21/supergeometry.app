@@ -194,6 +194,11 @@ export function fmtArea(mm2: number): string {
   return `${figures(mm2 / (k * k))} ${UNIT_LABEL[units()]}²`;
 }
 
+/** A number for the parts list's spreadsheet: four decimals, or four figures below 1 (a small part's mass in kg said 0). */
+export function csvNumber(v: number): string {
+  return Math.abs(v) >= 1 || v === 0 ? trim(v, 4) : String(Number(v.toPrecision(4)));
+}
+
 /** Three decimals, or three figures below 1: a 2 mm cube in inches is 0.000488 in³ (it said 0 in³). */
 function figures(v: number): string {
   return Math.abs(v) >= 1 || v === 0 ? trim(v, 3) : String(Number(v.toPrecision(3)));
