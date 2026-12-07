@@ -79,6 +79,10 @@ async function faceRef(fs: Feature[], bodyId: string, pick: (c: Vec3, n: Vec3) =
   const b = box(body);
   // From x = -30 to the wall, which is at about x = -9.8 for y in -2..2.
   check("up to a round face", !err && !!b && near(b[0][0], -30, 1e-6) && b[1][0] > -10.1 && b[1][0] < -9.7, { err, b });
+  // A bar wider than the pillar: refused (it came out a fork running on past the pillar either side).
+  const wide = sketch("w", YZ(-30), [rect("r", -15, 8, 15, 12)]);
+  const fork = await after([...pillar, wide, extrude("E", wide, 1, "new", { extent: "to", to: { face: wall } })], "E");
+  check("up to a round face narrower than the shape is refused", /doesn't run all the way across that face/.test(fork.err ?? ""), { err: fork.err, b: box(fork.body) });
 }
 
 // Up to a plane along the way it goes: refused (a block as tall as everything's span came out). A tilted plane whose

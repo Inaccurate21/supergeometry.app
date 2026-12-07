@@ -1697,7 +1697,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       });
       let solid = fuseAll(parts);
       // Up to: what goes past the face or plane is cut off.
-      if (upTo) solid = trimmedTo(solid, upTo, startFaces()[0]?.face.center.toTuple() as Vec3);
+      if (upTo) solid = trimmedTo(solid, upTo, startFaces()[0]?.face.center.toTuple() as Vec3, startFaces().map(({ face, normal }) => face.clone().translate(scale(normal, distance)) as unknown as Shape3D));
       // Auto: other bodies the extrusion runs into get cut through. Drawn on
       // its own (no body it belongs to), it then only cuts - no new body.
       // (By the way it goes: going +, a shape drawn on its own is a new body, whatever it runs into.)
@@ -7120,7 +7120,7 @@ function reachOf(ctx: Ctx, shapes: Shape3D[], extra?: Shape3D): number {
 }
 
 /** An extrusion stopped at its target: a plane cuts off what's beyond it; a round face splits it and the part at the shape stays. */
-function trimmedTo(solid: Shape3D, to: { shape: Shape3D; point: Vec3; plane?: PlaneDef }, from: Vec3): Shape3D {
+function trimmedTo(solid: Shape3D, to: { shape: Shape3D; point: Vec3; plane?: PlaneDef }, from: Vec3, far: Shape3D[] = []): Shape3D {
   if (to.plane) {
     // The half beyond the plane (away from the shape) goes.
     const n = dot(sub(from, to.plane.origin), to.plane.normal) > 0 ? scale(to.plane.normal, -1) : to.plane.normal;
@@ -7147,7 +7147,12 @@ function trimmedTo(solid: Shape3D, to: { shape: Shape3D; point: Vec3; plane?: Pl
     const at = makeVertex(from) as unknown as Shape3D;
     const d = pieces.map((p) => distanceBetween(p, at));
     const best = Math.min(...d);
-    return fuseAll(pieces.filter((_, i) => d[i] <= best + 1e-6));
+    const kept = pieces.filter((_, i) => d[i] <= best + 1e-6);
+    // What is kept still reaching the far end: the shape is wider than the face and went past it there (a bar
+    // wider than a cylinder came out a fork as long as everything's span round it, nothing said).
+    const span = Math.max(...far.map((s) => distanceBetween(s, at)), 0);
+    if (kept.some((p) => far.some((s) => distanceBetween(p, s) < span * 1e-6))) throw new Error("It doesn't run all the way across that face - pick a face it passes through whole, or a plane");
+    return fuseAll(kept);
   } finally {
     sp.delete();
     args.delete();
