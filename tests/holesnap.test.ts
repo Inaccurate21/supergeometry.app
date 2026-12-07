@@ -45,6 +45,13 @@ const top: [Vec3, Vec3] = [[20, 10, 6], [0, 0, 1]];
   check("a circle: its centre - and nothing on the circle itself", has(round, [22, 12, 6], /centre of a sketch circle/) && round.length === 2, list(round));
   const cut = holeSnaps([sk("s", [{ id: "c", kind: "circle", center: [22, 12], radius: 4 }, { id: "l", kind: "line", a: [10, 12], b: [34, 12] }])], [], ...top, 50);
   check("a circle with a line through it: the centre, the line's ends, and the two points it cuts the circle at", [[22, 12, 6], [10, 12, 6], [34, 12, 6], [18, 12, 6], [26, 12, 6]].every((p) => has(cut, p as Vec3)), list(cut));
+  // A line that starts inside a circle or a rectangle and runs out of it: where it leaves; one that ends on a circle: its end there.
+  const out = holeSnaps([sk("s", [{ id: "c", kind: "circle", center: [20, 10], radius: 5 }, { id: "l", kind: "line", a: [20, 10], b: [40, 10] }])], [], ...top, 50);
+  check("a line from a circle's centre out across it: where it crosses the circle", has(out, [25, 10, 6]) && has(out, [40, 10, 6]), list(out));
+  const upTo = holeSnaps([sk("s", [{ id: "c", kind: "circle", center: [20, 10], radius: 5 }, { id: "l", kind: "line", a: [40, 10], b: [25, 10] }])], [], ...top, 50);
+  check("a line drawn up to a circle: its end on the circle", has(upTo, [25, 10, 6]), list(upTo));
+  const side = holeSnaps([sk("s", [{ id: "r", kind: "rect", center: [20, 10], w: 10, h: 10, rotation: 0 }, { id: "l", kind: "line", a: [20, 10], b: [40, 10] }])], [], ...top, 50);
+  check("a line from inside a rectangle out: where it crosses the side", has(side, [25, 10, 6]), list(side));
   const arc = holeSnaps([sk("s", [{ id: "a", kind: "arc", a: [30, 10], m: [20, 20], b: [10, 10] }])], [], ...top, 50);
   check("an arc: its centre and its two ends", has(arc, [20, 10, 6], /centre of a sketch arc/) && has(arc, [30, 10, 6]) && has(arc, [10, 10, 6]), list(arc));
   const rect = holeSnaps([sk("s", [{ id: "r", kind: "rect", center: [20, 10], w: 20, h: 10, rotation: 0 }])], [], ...top, 50);

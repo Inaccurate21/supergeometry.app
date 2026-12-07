@@ -56,8 +56,10 @@ export function holeSnaps(features: Feature[], hidden: string[], on: Vec3, out: 
     }
     // (A closed curve - a circle, a closed spline - is cut into pieces at marks of its own: no end is there, and
     // nothing meets there. Told by a point that only two pieces of one and the same curve come to.)
+    // (Every piece, those of a line that ends in the open too: the end of a line drawn up to a circle, or where one
+    // from inside a shape crosses its side, looked like a mark of the circle's or the side's own, and was not caught on.)
     const at = new Map<number, number[]>();
-    for (const p of arr.pieces) for (const n of [p.n0, p.n1]) at.set(n, [...(at.get(n) ?? []), p.prim]);
+    for (const p of arr.drawn ?? arr.pieces) for (const n of [p.n0, p.n1]) at.set(n, [...(at.get(n) ?? []), p.prim]);
     arr.nodes.forEach((q, i) => {
       const prims = at.get(i) ?? [];
       if (prims.length === 2 && prims[0] === prims[1]) return;

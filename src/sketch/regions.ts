@@ -44,6 +44,8 @@ export interface Arrangement {
   nodes: Vec2[];
   pieces: Piece[];
   regions: Region[];
+  /** Every piece, those that bound no shape too (a line that ends in the open): `pieces` holds only the others. */
+  drawn?: Piece[];
 }
 
 export type { RegionRef } from "../doc/types";
@@ -326,6 +328,7 @@ function computePrims(prims: Prim[]): Arrangement {
     });
   }
 
+  const drawn = pieces;
   // ---- drop dangling pieces (they can't bound a region)
   for (;;) {
     const deg = new Array(nodes.length).fill(0);
@@ -337,7 +340,7 @@ function computePrims(prims: Prim[]): Arrangement {
     if (keep.length === pieces.length) break;
     pieces = keep;
   }
-  if (!pieces.length) return { prims, nodes, pieces, regions: [] };
+  if (!pieces.length) return { prims, nodes, pieces, regions: [], drawn };
 
   // ---- half-edge traversal
   const H = pieces.length * 2;
@@ -459,7 +462,7 @@ function computePrims(prims: Prim[]): Arrangement {
     });
     return { index, outer, holes: inner, area, centroid: [cx / area, cy / area], curves, spots };
   });
-  return { prims, nodes, pieces, regions };
+  return { prims, nodes, pieces, regions, drawn };
 }
 
 /**
