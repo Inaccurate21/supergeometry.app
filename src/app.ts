@@ -3221,7 +3221,7 @@ export class App implements AppContext {
     try {
       this.ui.setStatus(`Exporting ${bodies.length ? `${bodies.length} bod${bodies.length > 1 ? "ies" : "y"} as ` : ""}${format.toUpperCase()}…`);
       const blob = await this.kernel.export(this.store.doc.features, format, take, this.store.doc.colors, this.store.doc.names);
-      await this.deliver(blob, `${this.exportName(bodies)}.${format === "step" ? "step" : "stl"}`, how);
+      await this.deliver(blob, `${this.exportName(take)}.${format === "step" ? "step" : "stl"}`, how);
     } catch (err) {
       this.ui.toast(`Export failed: ${(err as Error).message}`, "error");
     } finally {
