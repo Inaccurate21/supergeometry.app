@@ -7,7 +7,7 @@
 // round a hole cut a wall and a half short of the opening, a broken shell
 // "repaired" a sixth too light. Where it can't be built, it says so.
 import { block, circle, cylinder, done, extrude, poly, rect, sketch, XY } from "./kit";
-import { build, faceRef, near, say } from "./grid";
+import { build, edgeRefs, faceRef, near, say } from "./grid";
 import type { Feature, SketchEntity } from "../src/doc/types";
 
 const shell = (body: string, faces: any[], thickness: number): Feature => ({ id: "S", name: "S", type: "shell", body, faces, thickness }) as Feature;
@@ -148,6 +148,24 @@ for (const [name, extra, right] of close) {
     const hollow = room(t).area * room(t).high - tubes * room(t).high - 11.6 * 16 * 8 + beyond(5, 4.2) * 8;
     const want = 24000 - 2 * Math.PI * 16 * 20 - 9.6 * 14 * 8 - hollow;
     say(sound(g) && near(g.vol.A, want, 1e-4), `a hole 1.2 mm from a hole 1.2 mm from a pocket, shelled ${t}: all three walls one lump`, `${told(g)} want ${want.toFixed(2)}`);
+  }
+}
+
+// Walls as thick as the upright corners are round: 1 mm, half a mm and a fifth of a mm were refused ("Shell didn't
+// work") where 2 mm walls round 2 mm corners were made. The inside corners come out sharp, the walls a hair (two
+// thousandths of a mm at most) thicker than asked.
+for (const r of [2, 1, 0.5, 0.2]) {
+  const B = block("A", 40, 30, 20);
+  await build(B);
+  const rounded = [...B, { id: "F", name: "F", type: "fillet", radius: r, edges: edgeRefs("A", (_m, d) => Math.abs(d[2]) > 0.99) } as Feature];
+  await build(rounded);
+  const top = faceRef("A", (n) => n[2] > 0.99);
+  const outer = (1200 - (4 - Math.PI) * r * r) * 20;
+  for (const [what, faces, room] of [["its top open", [top], 36 * 26 * 18], ["sealed", [], 36 * 26 * 16]] as [string, any[], number][]) {
+    const g = await build([...rounded, shell("A", faces, 2 * 0 + r)]);
+    const want = outer - (40 - 2 * r) * (30 - 2 * r) * (20 - (faces.length ? 1 : 2) * r);
+    void room;
+    say(sound(g) && g.vol.A >= want - 1e-6 && g.vol.A < want + (2 * (40 + 30) * 20 + 2 * 1200) * 2e-3, `a block with ${r} mm upright rounds, ${what}, walls ${r} thick`, `${told(g)} want ${want.toFixed(2)}`);
   }
 }
 

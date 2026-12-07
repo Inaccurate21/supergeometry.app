@@ -2685,7 +2685,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         },
         () => shellByOffset(body, faces, t),
         // (Sealed too: a closed box with 2 mm rounds hollowed 2 thick.)
-        ...[1 + 1e-4, 1 + 1e-3].map((k) => () => shellByOffset(body, faces, t * k)),
+        // (And two thousandths of a mm more: a thousandth of 1 mm walls round 1 mm rounds was still too close, and
+        // the box was refused - it took the walls more than a thousandth of a mm past the rounds.)
+        ...[t * (1 + 1e-4), t * (1 + 1e-3), t + 2e-3].map((w) => () => shellByOffset(body, faces, w)),
         // ...and the hollow put together from what is cut out of the body, each
         // cut-out grown on its own: where two of them are closer than two walls
         // (a pocket 1.7 mm from a hole, 1 mm walls) offsetting the whole body fails.
