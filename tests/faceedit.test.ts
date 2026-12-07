@@ -3,6 +3,7 @@ import opencascade from "replicad-opencascadejs";
 import { basicFaceExtrusion, makeCylinder, makeBox, measureVolume, setOC, Vector, type Shape3D } from "replicad";
 import { deleteFace, offsetFace, replaceFacePlane } from "../src/kernel/faceEdit";
 import { regionFaces } from "../src/kernel/sketchGeom";
+import { shapeValid } from "../src/kernel/health";
 import { arrangement, regionRef } from "../src/sketch/regions";
 
 setOC(await (opencascade as unknown as () => Promise<any>)());
@@ -117,6 +118,19 @@ const checks: [string, () => string][] = [
     const v = measureVolume(replaceFacePlane(box, top, { origin: [0, 0, 15], xDir: [1, 0, 0], normal: [0, 0, 1] }));
     if (!near(v, 1200 * 15 + Math.PI * 16 * 15, 1e-6)) throw new Error(`volume ${v.toFixed(2)}`);
     return `volume ${v.toFixed(0)}`;
+  }],
+  ["cylinder: top tilted 40 either way about a line across its middle (the side its seam is on rising too)", () => {
+    const out: string[] = [];
+    for (const a of [40, -40, -30, -60]) {
+      // (Drawn as a sketch circle is: a kernel-made cylinder has its seam elsewhere.)
+      const es: any[] = [{ id: "c", kind: "circle", center: [0, 0], radius: 10 }];
+      const cyl = basicFaceExtrusion(regionFaces(es, XY, arrangement(es).regions.map(regionRef))[0], new Vector([0, 0, 20])) as Shape3D;
+      const t = (a * Math.PI) / 180;
+      const r = replaceFacePlane(cyl, faceWith(cyl, (n) => n[2] > 0.9), { origin: [0, 0, 20], normal: [Math.sin(t), 0, Math.cos(t)], xDir: [Math.cos(t), 0, -Math.sin(t)] });
+      if (!shapeValid(r) || r.faces.length !== 3 || !near(measureVolume(r), Math.PI * 100 * 20, 1e-6)) throw new Error(`${a}: valid ${shapeValid(r)}, ${r.faces.length} faces, vol ${measureVolume(r).toFixed(2)}`);
+      out.push(`${a}: ok`);
+    }
+    return out.join(", ");
   }],
 ];
 

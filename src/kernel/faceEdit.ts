@@ -824,6 +824,12 @@ function replacePlaneDirect(body: Shape3D, F: Face, to: PlaneDef): Shape3D {
   // Left out, the face moved down past the floor left a post standing where the hole was.)
   const shrink = (F.clone().innerWires().length ? faceColumn(body, F, L, true) : E).intersect(behind(old)).intersect(front(neu));
   if (!isEmpty(shrink)) out = out.cut(shrink);
+  // Added to, then cut, the faces can come out not meeting: a cylinder's top tilted so that the side its seam is on
+  // rises was refused ("the faces don't meet up"). Cut first and then added to, they meet.
+  if (!isEmpty(grow) && !isEmpty(shrink) && !shapeValid(out) && shapeValid(body)) {
+    const other = body.cut(shrink).fuse(grow);
+    if (shapeValid(other)) out = other;
+  }
   // Pulled straight out past where its sides meet (a drafted block's top, a tapered post's end): the face is gone, the
   // body stops in a ridge or a point short of where it was asked to go. It was kept that way without a word.
   if (gap < 0 && Math.abs(dot(nn, old.normal)) > 1 - 1e-9 && !isEmpty(grow)) {
