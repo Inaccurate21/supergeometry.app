@@ -245,4 +245,16 @@ for (const [name, base, vol, ds] of holed)
   g = await build([...post, gone, push(side, 1)]);
   say(sound(g) && near(g.vol.A, VA + Math.PI * 36 * 10, 1e-6), "...then its side offset 1: a post 12 across", `${told(g)} want ${(VA + Math.PI * 36 * 10).toFixed(3)}`);
 }
+// ------------------------------------------------------------ a tilted top, the block made taller afterwards
+{
+  // The top tilted 10 degrees about its middle line, then the block made taller: still tilted about its middle line,
+  // at the new height (the line stayed at the old height, and the top came out higher than the block).
+  await build(A);
+  const top = topAt();
+  const tilt: Feature = { id: "M", name: "M", type: "moveFace", face: top, translate: [0, 0, 0], rotate: { origin: [20, 15, 20], axis: [0, 1, 0], angle: 10 } } as Feature;
+  for (const h of [20, 30, 45, 12]) {
+    const g = await build([...block("A", W, D, h), tilt]);
+    say(sound(g) && near(g.vol.A, W * D * h, 1e-6), `a block's top tilted 10 about its middle, the block then ${h} tall`, `${told(g)} want ${W * D * h}`);
+  }
+}
 done();

@@ -3644,6 +3644,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             const inPlane = sub(r.axis, scale(nn, dot(r.axis, nn)));
             if (len(inPlane) > 1e-9) r = { ...r, axis: norm(inPlane) };
           }
+          // Tilted about a line on the face when it was made: still about a line on it, where the face is now. (A
+          // block made taller afterwards kept the line at the old height, and its tilted top came out higher.)
+          if (r && f.face.center && Math.abs(dot(sub(r.origin, f.face.center), was)) <= 1e-6 * Math.max(1, len(f.face.center)))
+            r = { ...r, origin: add(r.origin, scale(nn, dot(sub(origin, r.origin), nn))) };
         }
         // Slid within its own plane, or turned about its normal: its corners
         // move and the faces round it follow (a plane alone can't show that -
