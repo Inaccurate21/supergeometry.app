@@ -3,7 +3,7 @@
 // offset from and in front of it; between a midplane's two faces; where a step itself says for the other kinds.
 import { regenerate } from "../src/kernel/engine";
 import type { Feature, Vec3 } from "../src/doc/types";
-import { block, check, done, extrude, near, poly, sketch, XZ } from "./kit";
+import { after, block, bodies, check, done, extrude, health, near, poly, sketch, XZ } from "./kit";
 
 const faceRef = (body: string, f: any) => ({ body, center: f.center, normal: f.normal, area: f.area, step: f.step, curve: f.curve });
 const facing = (r: any, n: Vec3, body = 0) => r.bodies[body].faces.filter((f: any) => f.type === "PLANE" && f.normal[0] * n[0] + f.normal[1] * n[1] + f.normal[2] * n[2] > 0.999);
@@ -66,5 +66,21 @@ const info = async (f: Feature) => {
   const x = c?.plane.xDir as Vec3, n = c?.plane.normal as Vec3;
   const sq = !!x && Math.abs(x[0] * n[0] + x[1] * n[1] + x[2] * n[2]) < 1e-9 && near(Math.hypot(...x), 1, 1e-9);
   check("a plane on a face turned 2 degrees: its X lies on the face", !r.errors.length && n[0] < -0.03 && sq, JSON.stringify(c?.plane));
+}
+// A sketch on a face (or a plane on it) that an earlier edit then tilted a little turns with it: a 100 x 10 strip
+// extruded 5 from the top of a wedge whose top rises 2 degrees sits on the face at its low end. (It stayed level,
+// 1.7 above the face there and sunk into it at the other end.)
+for (const on of ["face", "plane"] as const) {
+  const deg = on === "face" ? 2 : 0.5;
+  const rise = 100 * Math.tan((deg * Math.PI) / 180);
+  const ws = sketch("w-s", XZ(0), [poly("wp", [[0, 0], [100, 0], [100, 10 + rise], [0, 10]])]);
+  const top = { body: "W", center: [50, 10, 10] as Vec3, normal: [0, 0, 1] as Vec3, area: 2000 };
+  const flat = { origin: [50, 10, 10] as Vec3, xDir: [1, 0, 0] as Vec3, normal: [0, 0, 1] as Vec3 };
+  const strip = { ...sketch("S", flat, [{ id: "r", kind: "polyline", points: [[-50, -5], [50, -5], [50, 5], [-50, 5]], closed: true } as any]), ...(on === "face" ? { attachedTo: top } : { onPlane: "pl" }) } as Feature;
+  const steps = [ws, extrude("W", ws, -20), ...(on === "plane" ? [pl({ face: top, plane: flat })] : []), strip, extrude("E", strip, 5)];
+  const { errors } = await after(steps);
+  const e = bodies().get("E");
+  const box = e ? health(e).box : null;
+  check(`a sketch on a ${on} turned ${deg} degrees turns with it`, !errors.length && !!box && near(box[0][2], 10, 0.01) && near(box[1][2] - box[0][2], 100 * Math.sin((deg * Math.PI) / 180) + 5 * Math.cos((deg * Math.PI) / 180), 0.01), JSON.stringify({ errors, box }));
 }
 done();

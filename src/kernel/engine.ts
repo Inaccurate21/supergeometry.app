@@ -7350,7 +7350,20 @@ function followPlane(f: SketchFeature, ctx: Ctx): PlaneDef {
   const n = norm(p.normal);
   if (Math.abs(dot(n, norm(f.plane.normal))) < 0.9999) return { origin: p.origin, normal: p.normal, xDir: p.xDir };
   // The same way round: the sketch's own origin and X kept, moved onto the plane.
-  return { ...f.plane, origin: add(f.plane.origin, scale(n, dot(n, sub(p.origin, f.plane.origin)))) };
+  return turnedLittle(f.plane, add(f.plane.origin, scale(n, dot(n, sub(p.origin, f.plane.origin)))), n);
+}
+
+/**
+ * A sketch's plane moved to `origin`, on a face or plane whose normal is now `n` (within a few degrees of the
+ * sketch's own, either way round): its own X kept, laid onto it. (Turned less than that by an earlier edit, the
+ * sketch stayed level: on a face tilted 2 degrees it stood 1.7 mm off one end of a 100 mm face and sank into the other.)
+ */
+function turnedLittle(plane: PlaneDef, origin: Vec3, n: Vec3): PlaneDef {
+  const was = norm(plane.normal);
+  const m = dot(n, was) < 0 ? scale(n, -1) : n;
+  const x = sub(plane.xDir, scale(m, dot(plane.xDir, m)));
+  if (dot(m, was) > 1 - 1e-12 || !(len(x) > 1e-9)) return { ...plane, origin };
+  return { origin, normal: m, xDir: norm(x) };
 }
 
 function followFace(f: SketchFeature, bodies: Bodies): PlaneDef {
@@ -7373,7 +7386,7 @@ function followFace(f: SketchFeature, bodies: Bodies): PlaneDef {
   const c = face.center.toTuple() as Vec3;
   const offset = dot(n, sub(c, f.plane.origin));
   const origin = add(f.plane.origin, scale(n, offset));
-  return dot(n, f.plane.normal) > 0.999 ? { ...f.plane, origin } : { origin, normal: n, xDir: xDirFor(n) };
+  return dot(n, f.plane.normal) > 0.999 ? turnedLittle(f.plane, origin, n) : { origin, normal: n, xDir: xDirFor(n) };
 }
 
 // ----------------------------------------------------- geometric references
