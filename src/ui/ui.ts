@@ -1448,13 +1448,16 @@ export class UI {
         f.onInput(kind === "int" ? Math.round(v!) : v!);
       });
     };
-    input.addEventListener("input", apply);
+    // (Enter in a box nothing was typed into takes nothing from it: its text is the value rounded for show, and read
+    // back it was 10 mm turned into 9.99998 mm in an inch project.)
+    let typed = false;
+    input.addEventListener("input", () => ((typed = true), apply()));
     // Clicking a value selects it: typing replaces it (no "020").
     input.addEventListener("focus", () => requestAnimationFrame(() => document.activeElement === input && selectAll(input)));
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         e.preventDefault();
-        apply();
+        if (typed) apply();
         if (spec.enterApplies) selectAll(input);
         else spec.onDone?.();
       } else if (e.key === "Escape") {
@@ -1466,6 +1469,7 @@ export class UI {
         const step = kind === "length" ? (e.shiftKey ? 10 : 1) : e.shiftKey ? 10 : 1;
         const next = v + (e.key === "ArrowUp" ? step : -step) * (kind === "length" ? unitScale() : 1);
         input.value = shown(next, kind);
+        typed = true;
         apply();
       }
       e.stopPropagation();
