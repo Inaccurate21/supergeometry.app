@@ -1,5 +1,5 @@
 // Run: npx tsx tests/units.test.ts - what a size field accepts.
-import { evaluate, isValue, setUnits, setVariables, UNIT_MM } from "../src/units";
+import { evaluate, isValue, setUnits, setVariables, UNIT_MM, withUnitOf } from "../src/units";
 
 let failed = 0;
 const near = (a: number | null, b: number) => a !== null && Math.abs(a - b) < 1e-9;
@@ -165,5 +165,21 @@ setVariables([{ name: "a", expr: "30 deg" }, { name: "w", expr: "12" }]);
   console.log(ok ? "ok  " : "FAIL", "30 deg and w * 2 are values, w deg is not");
 }
 setVariables([]);
+
+// A plain number typed for a value with a unit keeps that unit, with a decimal comma too ("3,5" for "2 in" in a
+// millimetre project was 3.5 mm).
+for (const [typed, was, want] of [
+  ["300", "220 mm", "300 mm"],
+  ["3,5", "2 in", "3,5 in"],
+  ["5.", "2 in", "5. in"],
+  ["-0,5", "2,5 in", "-0,5 in"],
+  ["w*2", "2 in", "w*2"],
+  ["3,5", "12", "3,5"],
+]) {
+  const got = withUnitOf(typed, was);
+  const ok = got === want;
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", `"${typed}" for "${was}" = "${got}" (want "${want}")`);
+}
 
 process.exit(failed ? 1 : 0);

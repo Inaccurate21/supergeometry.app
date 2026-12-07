@@ -40,11 +40,14 @@ export function bareExpr(expr: string): string {
   return m && m[2].toLowerCase() === current ? m[1] : expr.trim();
 }
 
-/** Typed as a plain number where the value had a unit ("220 mm" → "300"): it keeps that unit ("300 mm"). */
+/**
+ * Typed as a plain number where the value had a unit ("220 mm" → "300"): it keeps that unit ("300 mm").
+ * (A decimal comma or a dot at the end is a plain number too: "3,5" for "2 in" in a millimetre project was 3.5 mm.)
+ */
 export function withUnitOf(typed: string, original: string): string {
   const t = typed.trim();
-  const unit = /^\s*-?\d*\.?\d+\s*(mm|cm|m|in|ft)\s*$/i.exec(original)?.[1];
-  return unit && /^-?\d*\.?\d+$/.test(t) ? `${t} ${unit}` : t;
+  const unit = /^\s*-?(?:\d+[.,]?\d*|[.,]\d+)\s*(mm|cm|m|in|ft)\s*$/i.exec(original)?.[1];
+  return unit && /^-?(?:\d+[.,]?\d*|[.,]\d+)$/.test(t) ? `${t} ${unit}` : t;
 }
 
 /** mm → display string in the current unit. */
