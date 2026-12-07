@@ -46,6 +46,11 @@ export const UPDATES: Update[] = [
       "A feature or hole pattern whose count comes to 1 is no longer an error.",
       "Measure no longer gives a volume for a body that is not closed.",
       "Scale X / Y / Z on a mesh brought in takes seconds, not minutes.",
+      "Trimming a circle or ellipse touched once where it starts removes it, with no tiny leftover piece.",
+      "A sketch round as big as a whole side no longer pulls the shape out of place at the next drag.",
+      "A length on a side that a round or bevel cuts back no longer makes the shape grow at the next drag.",
+      "Trimming a side of a rectangle keeps its width and height as lengths of its sides.",
+      "The parts list spreadsheet keeps a small part's mass and volume. They were rounded to 0.",
     ],
   },
   {
