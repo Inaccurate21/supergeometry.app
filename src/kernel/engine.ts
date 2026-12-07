@@ -1502,8 +1502,27 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         const reach = reachOf(ctx, src.map((s) => s.face as unknown as Shape3D), upTo?.shape);
         const n = src[0]?.normal ?? [0, 0, 1];
         const c = src[0]?.face.center.toTuple() as Vec3 | undefined;
-        const way = upTo && c ? Math.sign(dot(sub(upTo.point, c), n)) || 1 : Math.sign(f.distance) || 1;
+        let way = upTo && c ? Math.sign(dot(sub(upTo.point, c), n)) || 1 : Math.sign(f.distance) || 1;
         distance = way * reach;
+        // Up to a plane (or a flat face's plane): the way it goes is where the line from the shape meets the plane, and
+        // it goes far enough to get there. A plane along the way it goes is never met. (A plane standing beside the
+        // shape gave a block as tall as everything's span, one through it half of one; a tilted plane whose point was
+        // on the other side, or a steep one met far off, gave a block of the wrong height, and nothing said.)
+        const pl = upTo?.plane;
+        if (pl && c) {
+          const k = dot(n, pl.normal);
+          if (Math.abs(k) < 1e-6) throw new Error("That face or plane runs along the way it goes, so it never gets there - pick one across its way");
+          way = Math.sign(dot(sub(pl.origin, c), pl.normal) / k) || 1;
+          let far = 0;
+          for (const s of src) {
+            const [a, b] = (s.face as unknown as Shape3D).boundingBox.bounds;
+            for (let i = 0; i < 8; i++) {
+              const p: Vec3 = [(i & 1 ? b : a)[0], (i & 2 ? b : a)[1], (i & 4 ? b : a)[2]];
+              far = Math.max(far, dot(sub(pl.origin, p), pl.normal) / (way * k));
+            }
+          }
+          distance = way * Math.max(reach, far * 1.001 + 0.01);
+        }
         // Sides leaning in: only as long as it has to be to get there (at twice everything's span a small shape's
         // sides met long before, and Through all or Up to with a draft was refused for a pocket in a plain block).
         if (f.draft && f.draft > 0 && c) {
@@ -1519,7 +1538,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             const k = way * dot(n, pl.normal);
             for (const s of src) for (const p of corners(s.face as unknown as Shape3D)) need = Math.max(need, Math.abs(k) > 1e-9 ? dot(sub(pl.origin, p), pl.normal) / k : Infinity);
           } else for (const s of [...ctx.bodies.values(), ...(upTo ? [upTo.shape] : [])]) for (const p of corners(s)) need = Math.max(need, along(p));
-          if (need > 0 && Number.isFinite(need)) distance = way * Math.min(reach, need * 1.001 + 0.01);
+          if (need > 0 && Number.isFinite(need)) distance = way * Math.min(Math.abs(distance), need * 1.001 + 0.01);
         }
       }
       const plain = ext === "distance" && !f.start && !f.draft;

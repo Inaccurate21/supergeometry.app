@@ -81,6 +81,20 @@ async function faceRef(fs: Feature[], bodyId: string, pick: (c: Vec3, n: Vec3) =
   check("up to a round face", !err && !!b && near(b[0][0], -30, 1e-6) && b[1][0] > -10.1 && b[1][0] < -9.7, { err, b });
 }
 
+// Up to a plane along the way it goes: refused (a block as tall as everything's span came out). A tilted plane whose
+// point is above but which the shape meets below, and a steep plane met far off: the right height (they came out
+// the wrong height).
+{
+  const along = await after([sq, extrude("E", sq, 1, "new", { extent: "to", to: { plane: YZ(30) } })], "E");
+  check("up to a plane along the way is refused", /runs along the way it goes/.test(along.err ?? ""), { err: along.err, v: volume(along.body) });
+  const R2 = Math.SQRT1_2;
+  const tilt = await after([sq, extrude("E", sq, 1, "new", { extent: "to", to: { plane: { origin: [-100, 0, 50], normal: [R2, 0, R2], xDir: [R2, 0, -R2] } } })], "E");
+  check("up to a 45° plane met below, its point above", !tilt.err && near(volume(tilt.body), 24000, 1e-3), { err: tilt.err, v: volume(tilt.body) });
+  const t = Math.tan(Math.PI / 180);
+  const steep = await after([sq, extrude("E", sq, 1, "new", { extent: "to", to: { plane: { origin: [30, 0, 0], normal: [Math.cos(Math.PI / 180), 0, t * Math.cos(Math.PI / 180)], xDir: [0, 1, 0] } } })], "E");
+  check("up to a steep plane met far up", !steep.err && near(volume(steep.body), (20 * 400) / t, 1e-2), { err: steep.err, v: volume(steep.body) });
+}
+
 // Start: it begins 5 from the shape.
 {
   const { body, err } = await after([sq, extrude("E", sq, 10, "new", { start: 5 })], "E");
