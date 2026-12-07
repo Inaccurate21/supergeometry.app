@@ -244,6 +244,85 @@ const build = async (features: unknown[], body: string) => after(features as Fea
   await says("a turned knob: as wide both ways as twice its outline's reach", [{ id: "s", type: "sketch", plane: "XZ", entities: [{ id: "p", kind: "polyline", points: [[0, 0], [12, 0], [12, 6], [6, 20], [0, 20]], closed: true }] }, { id: "K", type: "revolve", source: { sketch: "s", regions: ["p"] }, axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, angle: 360, mode: "new" }], [24, 24, 20], 0);
 }
 
+// ---------------------------------------------------------------- steps written wrong
+{
+  // What a language model may write that the pages do not say: each is refused before anything is put in the
+  // project, with the step and the field named. (A distance written "6 mm" broke the engine down; a cut aimed at a
+  // body that is not there cut another one; a sketch named before it is made said "Its sketch was deleted"; a kind
+  // of step the app does not have made an empty model, "ok".)
+  const { assistMethods, checkStep } = await import("../src/assist");
+  const { emptyDoc } = await import("../src/doc/types");
+  const { LABELS } = await import("../src/doc/store");
+  const { bodyHealth } = await import("../src/kernel/engine");
+  (globalThis as any).document ??= { querySelectorAll: () => [] };
+  (globalThis as any).localStorage ??= { getItem: () => "1", setItem: () => {} };
+  const app: any = {
+    store: { doc: emptyDoc(), problems: [], commit(fn: (d: any) => void) { const next = structuredClone(this.doc); fn(next); this.problems = resolveDoc(next); this.doc = next; } },
+    setTool() {},
+    result: null,
+    kernel: { health: (fs: Feature[]) => bodyHealth(fs) },
+    view: { bodyList: [] as any[] },
+  };
+  const sg: any = assistMethods(app, async () => { app.result = await regenerate(app.store.doc.features); app.view.bodyList = app.result.bodies; return true; });
+  const sk = (id: string, entities: any[], plane: any = "XY") => ({ id, type: "sketch", plane, entities });
+  const R = (more: any = {}) => ({ id: "r", kind: "rect", center: [0, 0], w: 60, h: 40, ...more });
+  const plate = (more: any = {}, rect: any = {}) => [sk("s", [R(rect)]), { id: "plate", type: "extrude", source: { sketch: "s", regions: ["r"] }, distance: 6, ...more }];
+  const top = { body: "plate", center: [0, 0, 6], normal: [0, 0, 1], area: 2400 };
+  const wrong: [string, any, string][] = [
+    ["nothing", [], "at least one step"],
+    ["a sentence", "make a box", "list of steps"],
+    ["a distance as text", plate({ distance: "6" }), `Step 2 ("plate", extrude): "distance"`],
+    ["units typed into a distance", plate({ distance: "6 mm" }), `"distance" must be a number`],
+    ["no distance", plate({ distance: undefined }), `"distance"`],
+    ["a kind of step the app does not have", [...plate(), { type: "cube", size: 10 }], `Step 3 (cube): there is no step of type "cube"`],
+    ["a sketch named before it is made", [plate()[1], plate()[0]], `Step 1 ("plate", extrude): "source.sketch"`],
+    ["a curve the sketch does not have", plate({ source: { sketch: "s", regions: ["q"] } }), `"source.regions.0"`],
+    ["a cut aimed at no body", [...plate(), sk("s2", [R({ id: "c", w: 5, h: 5 })]), { id: "c1", type: "extrude", source: { sketch: "s2", regions: ["c"] }, distance: 3, mode: "cut", target: "nobody" }], `Step 4 ("c1", extrude): "target"`],
+    ["two curves with one id (the second was dropped)", [sk("s", [R(), R({ center: [100, 0] })]), plate()[1]], `"entities.1.id"`],
+    ["a polygon of 100000 sides (the engine broke down)", [sk("s", [{ id: "r", kind: "polygon", center: [0, 0], radius: 5, sides: 100000 }]), plate()[1]], `"entities.0.sides"`],
+    ["a rectangle 0 wide", plate({}, { w: 0 }), `"entities.0.w"`],
+    ["a plane's height that is not a number", [sk("s", [R()], "XY@ten"), plate()[1]], `No plane "XY@ten"`],
+    ["a round's radius with its unit", [...plate(), { type: "fillet", radius: "2mm", edges: [{ body: "plate", mid: [30, 20, 3], dir: [0, 0, 1], length: 6 }] }], `Step 3 (fillet): "radius"`],
+    ["a hole at a point of two numbers", [...plate(), { type: "hole", face: top, at: [10, 10], size: "M4" }], `Step 3 (hole): "at"`],
+    ["a shell's wall as text", [...plate(), { type: "shell", body: "plate", thickness: "2", faces: [] }], `Step 3 (shell): "thickness"`],
+    ["a shell with no faces list", [...plate(), { type: "shell", body: "plate", thickness: 2 }], `"faces"`],
+    ["a union of a body with itself", [...plate(), { type: "boolean", op: "union", target: "plate", tools: ["plate"] }], `"tools.0" is the target itself`],
+    ["a combine of a made-up kind", [...plate(), { type: "boolean", op: "add", target: "plate", tools: ["plate"] }], `"op" must be one of`],
+    ["a move by a text", [...plate(), { type: "transform", bodies: ["plate"], op: { kind: "move", translate: "10,0,0" } }], `"op.translate"`],
+    ["a pattern count as text", [...plate(), { type: "transform", bodies: ["plate"], copy: true, op: { kind: "linear", dir: [1, 0, 0], spacing: 70, count: "3" } }], `"op.count"`],
+    ["a revolve with no axis", [sk("s", [R({ center: [40, 0] })], "XZ"), { id: "k", type: "revolve", source: { sketch: "s", regions: ["r"] } }], `Step 2 ("k", revolve): "axis"`],
+    ["an id that is a number", [{ ...sk("s", [R()]), id: 5 }], `Step 1 (sketch): "id"`],
+    ["one id twice", [...plate(), plate()[1]], `Step 3: there is already a step with the id "plate"`],
+  ];
+  for (const [name, steps, says] of wrong) {
+    app.store.doc = emptyDoc();
+    let said = "";
+    try { await sg.make(steps); } catch (e) { said = (e as Error).message; }
+    check(`sg.make refuses ${name}, saying which step and what`, said.includes(says) && app.store.doc.features.length === 0, said);
+  }
+  // Written right, each builds what it says - a mirror's plane the short way too.
+  app.store.doc = emptyDoc();
+  let r: any = await sg.make([...plate(), { id: "m", type: "transform", bodies: ["plate"], copy: true, op: { kind: "mirror", plane: "XY" } }]);
+  check("sg.make: a plate and its mirror below the ground (plane \"XY\")", r.ok && r.bodies.length === 2 && near(r.bodies[1].volume, 14400, 1e-6) && near(r.bodies[1].from[2], -6, 1e-6), r);
+  // A change is held to the same: the step stays as it was.
+  let said = "";
+  try { await sg.change("plate", { distance: "8 mm" }); } catch (e) { said = (e as Error).message; }
+  check("sg.change refuses a distance with its unit, and the step keeps its 6", said.includes(`"distance"`) && (app.store.doc.features[1] as any).distance === 6, said);
+  r = await sg.change("plate", { distance: 8 });
+  check("sg.change of the distance to 8: a plate 8 thick", r.ok && near(r.bodies[0].volume, 19200, 1e-6), r);
+  // The page's complete examples pass the same checks, step by step.
+  const types = new Set(Object.keys(LABELS));
+  for (const [name, { doc }] of built) {
+    const ids = new Map<string, string>();
+    let fault = "";
+    (doc.features as any[]).forEach((f, i) => {
+      try { checkStep(f, i + 1, ids, new Set(), types, new Map()); } catch (e) { fault ||= (e as Error).message; }
+      ids.set(f.id, f.type);
+    });
+    check(`${name}: every step as the page writes it passes the checks for steps`, !fault, fault);
+  }
+}
+
 // ---------------------------------------------------------------- the course for teaching the app
 {
   // public/llms-teach.txt: read a lesson at a time by an assistant that guides while the person taps. Every word

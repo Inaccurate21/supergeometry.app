@@ -31,7 +31,7 @@ const MAX_UNDO = 200;
 
 type Listener = () => void;
 
-const LABELS: Record<FeatureType, string> = {
+export const LABELS: Record<FeatureType, string> = {
   sketch: "Sketch",
   extrude: "Extrude",
   fillet: "Fillet",
