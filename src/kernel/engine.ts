@@ -3047,8 +3047,13 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // hide, move and cut by itself. (They came in as one body of several pieces: the two bodies of a project
       // saved as STEP and opened again were one, that nothing could take apart.)
       const solids = f.apart && (f.format === "step" || f.format === "brep" || rounding) ? subShapes(shape, "SOLID") : [];
-      if (solids.length > 1) {
+      // Surfaces lying loose beside the solids (a sketch face, a reference surface saved with the part): one body of
+      // their own after the solids. (With one solid they came in as part of its body, whose volume then read wrong;
+      // with several they were dropped without a word.)
+      const loose = solids.length && (f.format === "step" || f.format === "brep") ? looseSheets(shape) : [];
+      if (solids.length > 1 || loose.length) {
         solids.forEach((s, i) => bodies.set(i ? `${f.id}:${i}` : f.id, cast(s) as Shape3D));
+        if (loose.length) bodies.set(`${f.id}:${solids.length}`, (loose.length === 1 ? loose[0] : makeCompound(loose)) as Shape3D);
         return;
       }
       bodies.set(f.id, shape);
@@ -4534,6 +4539,23 @@ function generateGeometry(sketchId: string, ctx: Ctx): { solids: Shape3D[]; surf
 }
 
 /** Sweep a profile along a path without turning it (Orientation: Parallel to profile). */
+/** The shells of a shape that belong to no solid, and the faces that belong to no shell. */
+function looseSheets(shape: Shape3D): Shape3D[] {
+  const oc = getOC();
+  const E = oc.TopAbs_ShapeEnum;
+  const out: Shape3D[] = [];
+  for (const [kind, avoid] of [[E.TopAbs_SHELL, E.TopAbs_SOLID], [E.TopAbs_FACE, E.TopAbs_SHELL]]) {
+    const ex = new oc.TopExp_Explorer(shape.wrapped, kind, avoid);
+    for (; ex.More(); ex.Next()) {
+      const item = ex.Current();
+      out.push(cast(kind === E.TopAbs_SHELL ? oc.TopoDS.Shell(item) : oc.TopoDS.Face(item)) as Shape3D);
+      item.delete();
+    }
+    ex.delete();
+  }
+  return out;
+}
+
 const SWEEP_BROKEN = "The sweep came out broken along this path: the profile doesn't stand square to the path - draw it on a plane square to the path where it stands, or set Profile position to Start";
 
 function fixedSweep(wire: Wire, spine: Wire, corner: "round" | "right", law: ReturnType<typeof scaleLaw> | null): Shape3D {
