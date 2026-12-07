@@ -107,6 +107,9 @@ export const UPDATES: Update[] = [
       "Offsetting a curve inwards past a tight bend no longer leaves small loops.",
       "Fill Pattern leaves out a dot that would sit round a hole.",
       "A hole snaps to where a sketch line meets or crosses a circle or a side.",
+      "An edited copy of a freeform stays see-through and keeps its folder and History group.",
+      "A step on a body, face or edge made by a switched-off step now says to turn that step back on in History. It said the body was deleted, or to pick again.",
+      "A pattern of a switched-off feature says it is switched off.",
     ],
   },
   {
