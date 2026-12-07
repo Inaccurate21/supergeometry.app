@@ -6,7 +6,8 @@
 // a pocket's walls left out (the pocket a window into the hollow), the tube
 // round a hole cut a wall and a half short of the opening, a broken shell
 // "repaired" a sixth too light. Where it can't be built, it says so.
-import { block, circle, cylinder, done, extrude, poly, rect, sketch, XY } from "./kit";
+import { block, circle, cylinder, done, extrude, poly, rect, sketch, XY, XZ } from "./kit";
+import { arrangement, regionRef } from "../src/sketch/regions";
 import { build, edgeRefs, faceRef, near, say } from "./grid";
 import type { Feature, SketchEntity } from "../src/doc/types";
 
@@ -167,6 +168,33 @@ for (const r of [2, 1, 0.5, 0.2]) {
     void room;
     say(sound(g) && g.vol.A >= want - 1e-6 && g.vol.A < want + (2 * (40 + 30) * 20 + 2 * 1200) * 2e-3, `a block with ${r} mm upright rounds, ${what}, walls ${r} thick`, `${told(g)} want ${want.toFixed(2)}`);
   }
+}
+
+// Sloping walls opened at an end: a tapered cylinder (10 across the bottom, 5 the top, 20 tall) and a cone. The
+// hollow follows the slope right out of the opening; it went straight out through the last wall's depth instead -
+// a lip inside a widening opening, a rim thinner than the wall at a narrowing one.
+{
+  const s = sketch("ts", XY(), [circle("c", 0, 0, 10)]);
+  const T = [s, extrude("A", s, 20, "new", { taper: 0.5 })];
+  const outer = ((Math.PI * 20) / 3) * (100 + 25 + 50);
+  // The inside 1 mm in from the slope (1 / cos of its lean across, level): its radius at height z is u(z).
+  const c = Math.hypot(1, 0.25);
+  const room = (z0: number, z1: number) => (Math.PI * ((10 - c - 0.25 * z0) ** 3 - (10 - c - 0.25 * z1) ** 3)) / 0.75;
+  for (const [what, up, want] of [["its top open", true, outer - room(1, 20)], ["its bottom open", false, outer - room(0, 19)]] as [string, boolean, number][]) {
+    await build(T);
+    const end = faceRef("A", (n) => (up ? n[2] > 0.99 : n[2] < -0.99));
+    const g = await build([...T, shell("A", [end], 1)]);
+    say(sound(g) && near(g.vol.A, want, 1e-6), `a tapered cylinder, ${what}, walls 1`, `${told(g)} want ${want.toFixed(3)}`);
+  }
+  const k = sketch("ks", XZ(), [poly("p", [[0, 0], [10, 0], [0, 20]])]);
+  const K = [k, { id: "A", name: "A", type: "revolve", source: { kind: "profile", sketch: "ks", regions: arrangement(k.entities as SketchEntity[]).regions.map(regionRef) }, axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, angle: 360, mode: "new" } as Feature];
+  await build(K);
+  const bottom = faceRef("A", (n) => n[2] < -0.99);
+  const g = await build([...K, shell("A", [bottom], 1)]);
+  // Its inside: the cone again, its tip lower by 1 / sin of its half angle.
+  const hi = 20 - Math.hypot(10, 20) / 10;
+  const want = (Math.PI / 3) * (100 * 20 - (hi / 2) ** 2 * hi);
+  say(sound(g) && near(g.vol.A, want, 1e-6), "a cone 20 across and 20 tall, its bottom open, walls 1", `${told(g)} want ${want.toFixed(3)}`);
 }
 
 // Walls that meet in the middle: refused saying so, with the thickness that fits. (A cylinder 20 across with walls

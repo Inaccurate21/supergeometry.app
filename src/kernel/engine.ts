@@ -2683,6 +2683,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             return null;
           }
         },
+        // ...the same with the walls' inside corners met sharp: on a cone or a tapered extrude opened at an end the
+        // first way fails, and the next one carried the hollow straight out through the last wall's depth - a lip
+        // inside the opening where the walls widen, a thin rim where they narrow.
+        () => (faces.length ? thickSolid(body, faces, t) : null),
         () => shellByOffset(body, faces, t),
         // (Sealed too: a closed box with 2 mm rounds hollowed 2 thick.)
         // (And two thousandths of a mm more: a thousandth of 1 mm walls round 1 mm rounds was still too close, and
@@ -5965,6 +5969,24 @@ function innerByCutouts(off: any, body: Shape3D, t: number): Shape3D | null {
   // didn't grow all the way round - one ending in a knife edge - would leave the wall thin there).
   const clear = Math.min(...subShapes(body, "SHELL").map((skin) => measureDistanceBetween(inner, cast(skin) as AnyShape)));
   return clear >= t * (1 - 1e-3) ? inner : null;
+}
+
+/** The body hollowed in one step, the faces removed, the walls' inside corners met sharp (not rounded). */
+function thickSolid(body: Shape3D, faces: Face[], t: number): Shape3D | null {
+  const oc = getOC();
+  const list = new oc.NCollection_List_TopoDS_Shape();
+  const make = new oc.BRepOffsetAPI_MakeThickSolid();
+  try {
+    for (const g of faces) list.Append(g.wrapped);
+    make.MakeThickSolidByJoin(body.wrapped, list, -t, 1e-3, oc.BRepOffset_Mode.BRepOffset_Skin, false, false, oc.GeomAbs_JoinType.GeomAbs_Intersection, false);
+    return make.IsDone() ? (cast(make.Shape()) as Shape3D) : null;
+  } catch (err) {
+    if (isFault(err)) throw err;
+    return null;
+  } finally {
+    list.delete();
+    make.delete();
+  }
 }
 
 /**
