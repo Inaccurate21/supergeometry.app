@@ -120,4 +120,28 @@ for (const [name, make, k] of cases) {
   const tb = debugBodies().get("b");
   check("a box cut in two by a slot, stretched 2 along Y: both pieces, twice the volume", !two.errors.length && !!tb && healthOf(tb).solids === 2 && Math.abs(vol(tb) - 7200) < 1e-3, `${tb ? vol(tb).toFixed(3) : ""} ${two.errors.map((e: any) => e.message)}`);
 }
+{
+  // A mesh brought in (a ball of 9,360 triangles, each a face), stretched: each edge looked up once, not against
+  // every edge done before - it took minutes on a mesh of 20,000.
+  const { stlOfTriangles } = await import("../src/io/moreFormats");
+  const P = (i: number, j: number) => {
+    const th = (Math.PI * j) / 40, ph = (2 * Math.PI * i) / 120;
+    return [20 * Math.sin(th) * Math.cos(ph), 20 * Math.sin(th) * Math.sin(ph), 20 * Math.cos(th)];
+  };
+  const tris: number[][][] = [];
+  for (let j = 0; j < 40; j++)
+    for (let i = 0; i < 120; i++) {
+      if (j > 0) tris.push([P(i, j), P(i, j + 1), P(i + 1, j)]);
+      if (j < 39) tris.push([P(i + 1, j), P(i, j + 1), P(i + 1, j + 1)]);
+    }
+  const data = Buffer.from(stlOfTriangles(tris)).toString("base64");
+  const ball = { id: "m", name: "m", type: "import", format: "stl", fileName: "ball.stl", data, apart: true };
+  const r0: any = await regenerate([ball] as any);
+  const v0 = vol(debugBodies().get("m"));
+  const t = performance.now();
+  const r1: any = await regenerate([ball, { id: "t", name: "t", type: "transform", bodies: ["m"], copy: false, op: { kind: "scaleXYZ", center: [0, 0, 0], factors: [1, 2, 3] } }] as any);
+  const ms = performance.now() - t;
+  const m = debugBodies().get("m");
+  check("a mesh ball of 9,360 triangles stretched 1 x 2 x 3: six times the volume, in seconds", !r0.errors.length && !r1.errors.length && !!m && isHealthy(healthOf(m)) && Math.abs(vol(m) - 6 * v0) < 6 * v0 * 1e-6 && ms < 20000, `${tris.length} ${m ? vol(m) / v0 : ""} ${ms.toFixed(0)} ms ${r1.errors.map((e: any) => e.message)}`);
+}
 process.exit(failed ? 1 : 0);

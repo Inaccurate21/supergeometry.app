@@ -36,10 +36,14 @@ export function stretchShape(shape: Shape3D, center: Vec3, k: Vec3): Shape3D {
   const keep = <T extends { delete(): void }>(o: T): T => (gc.push(o), o);
   const map = (p: any): any => keep(new oc.gp_Pnt(center[0] + (p.X() - center[0]) * k[0], center[1] + (p.Y() - center[1]) * k[1], center[2] + (p.Z() - center[2]) * k[2]));
 
-  // Each edge once (shared by two faces): the same new edge on both sides.
-  const done: { old: any; made: any }[] = [];
+  // Each edge once (shared by two faces): the same new edge on both sides. (Looked up by the edge's hash: gone
+  // through one by one, a mesh of 20,000 triangles took over four minutes to stretch.)
+  const done = new Map<number, { old: any; made: any }[]>();
   const edgeOf = (e: any): any => {
-    for (const d of done) if (d.old.IsSame(e)) return d.made;
+    const h = oc.ReplicadShapeHasher.HashCode(e, 2147483647);
+    const same = done.get(h) ?? [];
+    if (!same.length) done.set(h, same);
+    for (const d of same) if (d.old.IsSame(e)) return d.made;
     const c = keep(new oc.BRepAdaptor_Curve(e));
     const u0 = c.FirstParameter();
     const u1 = c.LastParameter();
@@ -59,7 +63,7 @@ export function stretchShape(shape: Shape3D, center: Vec3, k: Vec3): Shape3D {
       made = keep(new oc.BRepBuilderAPI_MakeEdge(fit.Curve())).Edge();
     }
     // Built along the curve's own direction: oriented as the original was.
-    done.push({ old: e, made });
+    same.push({ old: e, made });
     return made;
   };
 
