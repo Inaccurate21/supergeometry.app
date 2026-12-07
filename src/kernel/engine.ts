@@ -463,6 +463,11 @@ const MAX_REACH = 1e7;
 
 /** A step's vectors, where the file should hold [x, y, z] (or [x, y]). */
 const VECTOR_KEYS = new Set(["origin", "xDir", "normal", "dir", "mid", "center", "translate", "factors"]);
+/**
+ * A step's own sizes that must be numbers where the file has them at all. (Others written as text, "2", are taken
+ * as the number they say, as they always were.)
+ */
+const NUMBER_KEYS = new Set(["distance"]);
 /** A step's lists (the bodies it works on, its tools, edges, faces...): a list where the file has one at all. */
 const LIST_KEYS = new Set(["tools", "bodies", "edges", "faces", "regions", "sections", "entities"]);
 /**
@@ -470,6 +475,8 @@ const LIST_KEYS = new Set(["tools", "bodies", "edges", "faces", "regions", "sect
  * else): a vector that isn't numbers, a number that is missing from a list of them?
  */
 function damaged(v: unknown, key = "", depth = 0): boolean {
+  // (A step's own size written as text, "distance": "6" in a file written by hand, broke the engine down.)
+  if (depth === 1 && NUMBER_KEYS.has(key) && v != null && !(typeof v === "number" && Number.isFinite(v))) return true;
   if (v === null || typeof v !== "object") return (VECTOR_KEYS.has(key) || LIST_KEYS.has(key)) && v !== undefined;
   if (Array.isArray(v)) {
     const numbers = v.some((x) => typeof x === "number");
