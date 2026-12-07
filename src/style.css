@@ -10360,3 +10360,113 @@ html.android-app body.items-open #topbar {
   white-space: nowrap;
   min-width: 0;
 }
+
+/* The radial menu's look: smaller or larger buttons, names hidden; ⚙ while editing; ← lit as a tool is dragged onto it. */
+.radial-wheel.radial-small .radial-item {
+  width: 64px;
+  height: 58px;
+  font-size: 10px;
+}
+.radial-wheel.radial-small .radial-icon svg {
+  width: 20px;
+  height: 20px;
+}
+.radial-wheel.radial-large .radial-item {
+  width: 88px;
+  height: 80px;
+  font-size: 12px;
+}
+.radial-wheel.radial-large .radial-icon svg {
+  width: 28px;
+  height: 28px;
+}
+.radial-wheel.radial-nolabels .radial-label {
+  display: none;
+}
+.radial-wheel.radial-nolabels .radial-item {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+}
+.radial-cfg {
+  position: absolute;
+  right: -6px;
+  top: -6px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--chrome-solid);
+  color: var(--text);
+  font-size: 20px;
+}
+.radial-center.drop {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  transform: translate(-50%, -50%) scale(1.25);
+}
+.radial-look-title {
+  flex: 1;
+  align-self: center;
+  font-weight: 600;
+}
+.radial-look-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 6px;
+}
+.radial-look-note {
+  padding: 8px 6px 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  flex: none;
+}
+.seg-btn {
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.seg-btn + .seg-btn {
+  border-left: 1px solid var(--line);
+}
+.seg-btn.on {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* The bottom bar's settings (⚙ beside More), over a dim of its own; two rows; the whole width. */
+.bar-cfg-back {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  background: rgba(0, 0, 0, 0.25);
+}
+#sentence.sn-barwide {
+  width: auto;
+}
+#sentence.sn-barwide .sn-row.sn-groups {
+  justify-content: space-around;
+}
+#sentence.sn-bar2 .sn-row.sn-groups {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(2, auto);
+  grid-auto-columns: minmax(0, 1fr);
+  row-gap: 4px;
+  overflow-x: auto;
+}
+#sentence.sn-bar2 .sn-row.sn-groups::after {
+  display: none;
+}

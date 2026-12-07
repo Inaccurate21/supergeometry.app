@@ -22,6 +22,8 @@
 // asks): it is the only way to the tools.
 
 import { shownKey } from "./keymap";
+import { toolPaths, toolPicker, toolKey } from "./radial";
+import { showShortcuts } from "./commands";
 import { AI_BUTTON_ROOM } from "./assistant";
 import { settings } from "../settings";
 import type { Vec3 } from "../doc/types";
@@ -543,6 +545,8 @@ export class Sentence {
     // (On the line from More to Create - the wheel's order the other way round, as asked for.)
     words.reverse();
     groups.reverse();
+    // Your own tools (⚙ beside More): first on the line, each a tap away, in the order chosen.
+    words.unshift(...this.ownTools(main));
     // (No + to add with: every tap adds, and a tap on a picked one lets it go.)
     const plus: Word | undefined = undefined;
     // One face, edge or corner picked: its whole body is a tap away (a double tap on the model does it too - which
@@ -841,6 +845,14 @@ export class Sentence {
       });
       this.end.append(...ones);
     } else if (extra.length) this.end.append(more());
+    // The bar's own settings (model): your tools on it, one or two rows, the whole width.
+    if (this.host.mode() === "model") {
+      const cfg = this.endButton("settings", "The bar: your tools on it, rows, width", () => this.barSettings());
+      cfg.classList.add("sn-cfg");
+      this.end.append(cfg);
+    }
+    this.root.classList.toggle("sn-bar2", this.host.mode() === "model" && settings.value.barRows === 2);
+    this.root.classList.toggle("sn-barwide", settings.value.barWide);
     if (b.cancel) this.end.append(this.endButton("close", b.cancel.label, () => (buzz(), b.cancel!.run())));
     if (b.done) {
       const ok = this.endButton("check", b.done.label, () => this.finish(b.done!.run));
@@ -966,6 +978,97 @@ export class Sentence {
     this.line.classList.toggle("sn-more", more);
     this.back.classList.toggle("show", more && r.scrollLeft > 2);
     this.fore.classList.toggle("show", more && r.scrollLeft < r.scrollWidth - r.clientWidth - 2);
+  }
+
+  /** Your own tools on the line (Settings of the bar): words of their own, each tool once. */
+  private ownTools(main: ToolItem[]): Word[] {
+    const paths = settings.value.barTools;
+    if (!paths.length) return [];
+    const byPath = toolPaths(main);
+    const seen = new Set<string>();
+    const out: Word[] = [];
+    for (const p of paths) {
+      const it = byPath.get(p);
+      if (!it || it.disabled) continue;
+      const k = toolKey(p, it);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const w = this.verb(it, "own");
+      out.push({ ...w, key: `own-${p}` });
+    }
+    return out;
+  }
+
+  /**
+   * The bar's settings (⚙ beside More): your own tools on it (picked from every tool, by group, with a search box),
+   * one row or two, and as wide as the room there is or as wide as what is on it.
+   */
+  private barSettings(): void {
+    document.querySelector(".bar-cfg-back")?.remove();
+    const back = el("div", "bar-cfg-back");
+    back.addEventListener("pointerdown", (e) => {
+      e.stopPropagation();
+      if (e.target === back) back.remove();
+    });
+    document.body.append(back);
+    const redraw = () => this.changed();
+    const main = () => {
+      back.querySelector(".radial-pick")?.remove();
+      const panel = el("div", "radial-pick radial-look");
+      panel.addEventListener("pointerdown", (e) => e.stopPropagation());
+      const head = el("div", "radial-pick-head");
+      head.append(el("div", "radial-look-title", "Tool bar"));
+      const done = el("button", "text-btn primary", "Done");
+      done.addEventListener("click", () => back.remove());
+      head.append(done);
+      const body = el("div", "radial-pick-list");
+      // Your tools: how many, and the list to choose them from.
+      const mine = el("div", "radial-look-row");
+      const n = settings.value.barTools.length;
+      mine.append(el("span", "radial-look-name", n ? `Your tools on the bar: ${n}` : "Your tools on the bar: none yet"));
+      const choose = el("button", "text-btn", "Choose…");
+      choose.addEventListener("click", () => {
+        panel.remove();
+        toolPicker(back, this.host.mainTools(), () => settings.value.barTools, (p) => (settings.set("barTools", p), redraw()), main, "On the bar");
+      });
+      mine.append(choose);
+      body.append(mine);
+      if (n) {
+        const clear = el("button", "text-btn", "Remove them all");
+        clear.addEventListener("click", () => (settings.set("barTools", []), redraw(), main()));
+        const r = el("div", "radial-look-row");
+        r.append(el("span", "radial-look-name", "They stand first on the bar, before the groups."), clear);
+        body.append(r);
+      }
+      const seg = <T extends string | number | boolean>(label: string, now: () => T, opts: [T, string][], set: (v: T) => void) => {
+        const row = el("div", "radial-look-row");
+        row.append(el("span", "radial-look-name", label));
+        const g = el("div", "seg");
+        const paint = () => g.querySelectorAll("button").forEach((b, i) => b.classList.toggle("on", opts[i][0] === now()));
+        for (const [v, name] of opts) {
+          const b = el("button", "seg-btn", name);
+          b.addEventListener("click", () => (set(v), paint(), redraw()));
+          g.append(b);
+        }
+        paint();
+        row.append(g);
+        body.append(row);
+      };
+      // Keys for the tools (the app's shortcut window: every command and tool, each with its key).
+      {
+        const r = el("div", "radial-look-row");
+        const keys = el("button", "text-btn", "Shortcuts…");
+        keys.addEventListener("click", () => (back.remove(), showShortcuts()));
+        r.append(el("span", "radial-look-name", "Keyboard shortcuts for the tools"), keys);
+        body.append(r);
+      }
+      seg("Rows", () => settings.value.barRows, [[1, "1"], [2, "2"]], (v) => settings.set("barRows", v));
+      seg("Width", () => settings.value.barWide, [[false, "To fit"], [true, "Full"]], (v) => settings.set("barWide", v));
+      body.append(el("div", "radial-look-note", "Two rows: every button in sight at once, none to slide to. Full: the bar spans all the room at the bottom."));
+      panel.append(head, body);
+      back.append(panel);
+    };
+    main();
   }
 
   private endButton(icon: IconName, title: string, run: () => void): HTMLButtonElement {

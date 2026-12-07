@@ -53,6 +53,16 @@ export interface Settings {
   radialFavs: string[];
   /** Undo, Fit and Search are tools of your wheel like the rest (an older wheel of your own gets them once). */
   radialExtras: boolean;
+  /** The radial menu's look: rings of buttons on its first screen (1-3), their size, their names under the icons. */
+  radialRings: 1 | 2 | 3;
+  radialSize: "s" | "m" | "l";
+  radialLabels: boolean;
+  /** Tools brought from More to the radial menu's first screen where it is not your own (a sketch's, a tool's): by id, first first. */
+  radialFront: string[];
+  /** The bottom bar: your own tools on it (paths, "create/extrude"), one or two rows, and wider (the whole width). */
+  barTools: string[];
+  barRows: 1 | 2;
+  barWide: boolean;
   printWalls: number;
   /** A rectangle or a polygon drawn is its sides, lines joined at the corners (as Fusion's): one side can be picked, sized or deleted alone. */
   shapesAsLines: boolean;
@@ -304,6 +314,13 @@ const DEFAULTS: Settings = {
   sOpensRadial: true,
   radialFavs: [],
   radialExtras: false,
+  radialRings: 1,
+  radialSize: "m",
+  radialLabels: true,
+  radialFront: [],
+  barTools: [],
+  barRows: 1,
+  barWide: false,
   printWalls: 1.2,
   shapesAsLines: true,
   showGuidePoints: true,

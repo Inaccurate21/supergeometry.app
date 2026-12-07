@@ -22,6 +22,8 @@ export const UPDATES: Update[] = [
     date: "2026-12-07",
     version: "0.10.14.0",
     added: [
+      "The radial menu in rows: one, two or three rings of buttons on its first screen, the buttons small, medium or large, with or without names (⚙ while editing the wheel, or held and ✎). In More, or in a group opened on the wheel, a tool dragged onto ← (the middle) goes to the first screen - on your own wheel, and on a sketch's or a tool's too, where it is remembered.",
+      "The bottom bar's own settings: ⚙ beside More. Choose your own tools for it (every tool by group, with a search box) - they stand first on the bar, a tap away; one row or two (every button in sight at once); as wide as what is on it or the whole width; and the keyboard shortcuts for the tools.",
       "Export asks where to save: STL, STEP, 3MF and the rest open the system's Save as window (Chrome and Edge on a computer, Chrome on Android, and the Android app - Drive and every folder of the device among its places) instead of always landing in Downloads. Closed, nothing is saved. A file that took long to make shows Save as… to tap once more.",
     ],
     fixed: [
