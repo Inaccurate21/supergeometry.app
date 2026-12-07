@@ -317,6 +317,17 @@ function regionAround(body: Shape3D, F: Face, nb: Face[], q: Vec3, L: number, pa
           if (nb.some((x) => x.geomType === "PLANE" && Math.abs(dot(planeOf(x).normal, pl.normal)) > 1 - 1e-9 && Math.abs(dot(sub(planeOf(x).origin, pl.origin), pl.normal)) < 1e-6)) continue;
           keep.push(halfSpace({ origin: pl.origin, normal: scale(pl.normal, -1), xDir: xDirFor(scale(pl.normal, -1)) }, L));
         }
+        // A whole round end (a slot's or a bar's: half a cylinder between two parallel faces) has no corner: it stops
+        // at the plane across its tip, and past its axis what is outside the round goes. (Bounded by nothing that
+        // way, the region ran off along the bar, and tilting the top of a slot was refused.)
+        if (dot(corner[0].normal, corner[1].normal) < -1 + 1e-9) {
+          const rel = sub(tup(g.center), cy.c);
+          const across = sub(rel, scale(cy.a, dot(rel, cy.a)));
+          const u = norm(sub(across, scale(corner[0].normal, dot(across, corner[0].normal))));
+          keep.push(halfSpace({ origin: add(cy.c, scale(u, cy.r)), normal: scale(u, -1), xDir: xDirFor(scale(u, -1)) }, L));
+          remove.push(halfSpace({ origin: cy.c, normal: u, xDir: xDirFor(u) }, L).cut(infiniteCylinder(cy, cy.r, L)));
+          continue;
+        }
         const wedge = halfSpace({ origin: cy.c, normal: corner[0].normal, xDir: xDirFor(corner[0].normal) }, L).intersect(halfSpace({ origin: cy.c, normal: corner[1].normal, xDir: xDirFor(corner[1].normal) }, L));
         remove.push(wedge.cut(infiniteCylinder(cy, cy.r, L)));
         continue;

@@ -4,7 +4,7 @@
 // corners - and faces with holes in them or things standing on them (a top
 // pulled up closed the hole through it with a lid; pushed down, it was
 // refused because of a boss standing on it).
-import { block, bodies, circle, cylinder, done, extrude, poly, rect, sketch, XY, YZ } from "./kit";
+import { block, bodies, circle, cylinder, done, extrude, line, poly, rect, sketch, XY, YZ } from "./kit";
 import { build, edgeRefs, faceRef, near, say } from "./grid";
 import type { Feature, SketchEntity, Vec3 } from "../src/doc/types";
 
@@ -207,5 +207,26 @@ for (const [name, base, vol, ds] of holed)
   g = await build([...A, scaled([1.5, 1.5])]);
   const more = (H / 3) * (W * D + W * D * 2.25 + W * D * 1.5);
   say(sound(g) && near(g.vol.A, more, 1e-6), "a block's top scaled to 150 %", `${told(g)} want ${more}`);
+}
+// ------------------------------------------------------------ a slot-shaped bar (both ends whole rounds)
+{
+  // 20 between the round ends' middles, 10 wide, 10 tall: its top tilted about either middle line keeps the volume,
+  // and moved straight up or down it is the same bar taller or shorter.
+  const es = [line("l1", [0, -5], [20, -5]), { id: "a1", kind: "arc", a: [20, -5], m: [25, 0], b: [20, 5] }, line("l2", [20, 5], [0, 5]), { id: "a2", kind: "arc", a: [0, 5], m: [-5, 0], b: [0, -5] }] as SketchEntity[];
+  const s = sketch("bar-s", XY(), es);
+  const bar = [s, extrude("A", s, 10)];
+  const area = 200 + Math.PI * 25;
+  await build(bar);
+  const top = faceRef("A", (n) => n[2] > 0.99);
+  const turned = (origin: Vec3, axis: Vec3, angle: number, translate: Vec3 = [0, 0, 0]): Feature => ({ id: "M", name: "M", type: "moveFace", face: top, translate, rotate: { origin, axis, angle } }) as Feature;
+  for (const [name, f, want] of [
+    ["tilted 20 about its long middle line", turned([10, 0, 10], [1, 0, 0], 20), area * 10],
+    ["tilted -20 about its short middle line", turned([10, 0, 10], [0, 1, 0], -20), area * 10],
+    ["tilted 10 about its short middle line and moved up 3", turned([10, 0, 10], [0, 1, 0], 10, [0, 0, 3]), area * 13],
+    ["moved down 4", turned([10, 0, 10], [0, 0, 1], 0, [0, 0, -4]), area * 6],
+  ] as [string, Feature, number][]) {
+    const g = await build([...bar, f]);
+    say(sound(g) && near(g.vol.A, want, 1e-5), `a slot-shaped bar's top ${name}`, `${told(g)} want ${want.toFixed(3)}`);
+  }
 }
 done();
