@@ -450,7 +450,17 @@ function arcEntities(a: Vec2, b: Vec2, rx: number, ry: number, phi: number, larg
     }
     return [arc3(at(t1), at(t1 + dt / 2), at(t1 + dt))];
   }
-  const n = Math.max(4, Math.ceil((Math.abs(dt) / (Math.PI / 2)) * 4));
+  // An arc of an ellipse (rx and ry differ) under a plain move, turn and size: that part of the ellipse itself. It came
+  // in as a spline through five points a quarter, its area 0.3 to 0.6% short and its curve over 1 mm off on a 100 mm
+  // ellipse. (Mirrored, as the sketch's y is to the SVG's, its angles run the other way.)
+  if (sim) {
+    const u = [m[0] * cs + m[2] * sn, m[1] * cs + m[3] * sn];
+    const flip = m[0] * m[3] - m[1] * m[2] < 0 ? -1 : 1;
+    return [{ id: uid(), kind: "ellipse", center: ap(m, [cx, cy]), rx: rx * sim.k, ry: ry * sim.k, rotation: Math.atan2(u[1], u[0]), a0: flip * t1, sweep: flip * dt }];
+  }
+  // (Skewed or stretched: a spline through points on it, close enough together to keep within a few hundredths of a
+  // mm on a 100 mm curve; four a quarter turn strayed over 1 mm.)
+  const n = Math.max(4, Math.ceil((Math.abs(dt) / (Math.PI / 2)) * 16));
   return [{ id: uid(), kind: "spline", mode: "fit", closed: false, points: Array.from({ length: n + 1 }, (_, k) => at(t1 + (dt * k) / n)) }];
 }
 
@@ -486,8 +496,15 @@ function samplePoints(e: SketchEntity): Vec2[] {
     case "circle":
       return [[e.center[0] - e.radius, e.center[1] - e.radius], [e.center[0] + e.radius, e.center[1] + e.radius]];
     case "ellipse": {
-      const r = Math.max(e.rx, e.ry);
-      return [[e.center[0] - r, e.center[1] - r], [e.center[0] + r, e.center[1] + r]];
+      // Points along it (a part of one only along that part: its whole box put the drawing off centre).
+      const [c, s] = [Math.cos(e.rotation), Math.sin(e.rotation)];
+      const a0 = e.sweep === undefined ? 0 : (e.a0 ?? 0);
+      const sweep = e.sweep ?? 2 * Math.PI;
+      return Array.from({ length: 65 }, (_, i): Vec2 => {
+        const t = a0 + (sweep * i) / 64;
+        const [x, y] = [e.rx * Math.cos(t), e.ry * Math.sin(t)];
+        return [e.center[0] + x * c - y * s, e.center[1] + x * s + y * c];
+      });
     }
     case "rect": {
       const c = Math.cos(e.rotation);
