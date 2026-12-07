@@ -229,4 +229,20 @@ for (const [name, base, vol, ds] of holed)
     say(sound(g) && near(g.vol.A, want, 1e-5), `a slot-shaped bar's top ${name}`, `${told(g)} want ${want.toFixed(3)}`);
   }
 }
+// ------------------------------------------------------------ a post with a rounded foot, the round deleted
+{
+  // A post 10 across and 10 tall on the block's top, its foot rounded 2: the round deleted, the post's side is one face
+  // again (it was left in three, a thin ring among them), and Offset Face on it moves all of it.
+  const post = [...A, ...standOn("k", [circle("c", 20, 15, 5)], 10), { id: "F", name: "F", type: "fillet", edges: [{ body: "A", mid: [25, 15, 20], dir: [0, 1, 0], length: 2 * Math.PI * 5 }], radius: 2 } as Feature];
+  await build(post);
+  const foot = faceRef("A", (_n, _c, f) => f.geomType === "TORUS");
+  const gone: Feature = { id: "X", name: "X", type: "deleteGeom", body: "A", faces: [foot], edges: [], vertices: [] } as Feature;
+  let g = await build([...post, gone]);
+  const sides = [...bodies().get("A")!.faces].filter((f) => f.geomType === "CYLINDRE").length;
+  const plain = VA + Math.PI * 25 * 10;
+  say(sound(g) && near(g.vol.A, plain, 1e-6) && sides === 1, "a post's rounded foot deleted: the post's side one face", `${told(g)} want ${plain.toFixed(3)}, ${sides} round faces`);
+  const side = faceRef("A", (_n, _c, f) => f.geomType === "CYLINDRE");
+  g = await build([...post, gone, push(side, 1)]);
+  say(sound(g) && near(g.vol.A, VA + Math.PI * 36 * 10, 1e-6), "...then its side offset 1: a post 12 across", `${told(g)} want ${(VA + Math.PI * 36 * 10).toFixed(3)}`);
+}
 done();

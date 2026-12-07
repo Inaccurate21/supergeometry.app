@@ -1698,9 +1698,13 @@ export function deleteFaces(body: Shape3D, S: Face[]): Shape3D {
       ]),
       new Vector([0, 0, b[2] - a[2]]),
     );
-  // Near S: its own box, a little bigger.
-  const sLo = [0, 1, 2].map((k) => Math.min(...S.map((f) => f.boundingBox.bounds[0][k])) - size * 1e-3);
-  const sHi = [0, 1, 2].map((k) => Math.max(...S.map((f) => f.boundingBox.bounds[1][k])) + size * 1e-3);
+  // Near S: its own box - a little bigger only where it is flat. (Bigger every way, the piece filling a round at a
+  // boss's foot reached a hair up the boss: its side was left in three pieces, and Offset Face on it then failed.)
+  const sLo0 = [0, 1, 2].map((k) => Math.min(...S.map((f) => f.boundingBox.bounds[0][k])));
+  const sHi0 = [0, 1, 2].map((k) => Math.max(...S.map((f) => f.boundingBox.bounds[1][k])));
+  const sPad = [0, 1, 2].map((k) => (sHi0[k] - sLo0[k] < size * 1e-3 ? size * 1e-3 : 0));
+  const sLo = sLo0.map((v, k) => v - sPad[k]);
+  const sHi = sHi0.map((v, k) => v + sPad[k]);
   const nearS = boxOf(sLo, sHi);
   // The corner a fillet rounded can stick out past the body's box (faces
   // meeting at an angle other than 90°): S's own size of room round it.
