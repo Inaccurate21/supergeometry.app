@@ -436,7 +436,9 @@ function residuals(c: SketchConstraint, get: Lookup): number[] {
         const d1 = c.rev?.[0] ? [-r1[0], -r1[1]] : r1;
         const d2 = c.rev?.[1] ? [-r2[0], -r2[1]] : r2;
         const ang = Math.atan2(d1[0] * d2[1] - d1[1] * d2[0], d1[0] * d2[0] + d1[1] * d2[1]);
-        return [wrap(Math.abs(ang) - (c.value * Math.PI) / 180)];
+        // (The angle between two lines is 0 to 180 degrees: -30 is 30 the other way round, 270 is 90. Either was
+        // refused as contradicting the sketch, with nothing else on it.)
+        return [wrap(Math.abs(ang) - Math.abs(wrap((c.value * Math.PI) / 180)))];
       }
       const s = sizeOf(e, c.prop);
       if (s === null) return [];

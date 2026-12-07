@@ -219,4 +219,22 @@ for (const [name, fn] of checks) {
     }
 }
 
+{
+  // An angle between two lines typed as -30 or 270: 30 and 90 the other way round (it was refused as contradicting
+  // the sketch, with nothing else on it).
+  const { addStrict } = await import("../src/sketch/constraints");
+  for (const [v, want] of [[-30, 30], [270, 90], [-200, 160]]) {
+    const es = [L("a", [0, 0], [10, 0]), L("b", [0, 0], [7, 7])];
+    const r = angleLines(es, "a", "b", v)!;
+    const res = addStrict(r.entities, [], [{ id: "d", type: "dim", curves: ["a", "b"], prop: "angle", value: v }], { fixed: new Set(["a"]) });
+    const [p, q] = res.result.entities as any[];
+    const u = [p.b[0] - p.a[0], p.b[1] - p.a[1]];
+    const w = [q.b[0] - q.a[0], q.b[1] - q.a[1]];
+    const deg = (Math.acos(Math.max(-1, Math.min(1, (u[0] * w[0] + u[1] * w[1]) / Math.hypot(u[0], u[1]) / Math.hypot(w[0], w[1])))) * 180) / Math.PI;
+    const good = res.ok && Math.abs(deg - want) < 1e-5;
+    if (!good) failed++;
+    console.log(good ? "ok  " : "FAIL", `angle between lines typed as ${v}: taken, ${want} degrees`, good ? "" : `ok ${res.ok} ${deg}`);
+  }
+}
+
 process.exit(failed ? 1 : 0);
