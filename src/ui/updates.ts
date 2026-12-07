@@ -113,6 +113,10 @@ export const UPDATES: Update[] = [
       "Measure shows the true length of an ellipse edge. A 10 x 4 ellipse read 46.156 instead of 46.026.",
       "Scale X / Y / Z now works on hollow bodies and on bodies cut into separate pieces.",
       "Wrapped ellipses, splines and circles keep the size they were drawn. A circle across the seam of a cylinder came out up to 15% too big.",
+      "Union joins bodies in a row whatever order you pick them in. Intersect says when the bodies do not overlap.",
+      "A sketch or a plane on a face that an edit tilts slightly now tilts with it. Below about 2.5 degrees it stayed level and the shape came out skewed.",
+      "Snapping picks the nearest point reliably when several are close together.",
+      "Splitting a circle or putting a point on it right next to where it starts lands exactly where you tapped.",
     ],
   },
   {
