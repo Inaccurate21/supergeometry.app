@@ -1313,6 +1313,13 @@ async function run(features: Feature[], saved = false) {
                 // patched over the gap isn't what was asked for - said, not repaired.
                 if ((f.type === "fillet" || f.type === "chamfer") && !isFault(err) && /tear the body open/.test(errorText(err))) throw new Error(f.type === "fillet" ? EDGES_CLASH.replace("@", "rounds") : EDGES_CLASH.replace("@", "chamfers"));
                 // A shell that came out torn or broken: its walls ran into each other ("would tear the body open" said nothing of walls).
+                // A sweep with round corners whose profile reaches across a sharp corner of the path (a tube drawn a little
+                // off the path, towards the inside of the bend): it runs into itself there. "Try a smaller value, or
+                // another face" was all that was said; mitred, it builds.
+                if (f.type === "sweep" && !isFault(err) && f.corner !== "mitre" && /tear the body open/.test(errorText(err))) {
+                  const spine = out.sweeps.get(f.id);
+                  if (spine && sharpCorners(spine)) throw new Error("The sweep runs into itself at a sharp corner of the path (the profile reaches across the corner) - set Corners to Mitre, or round the corner (a small fillet in the path's sketch)");
+                }
                 if (f.type !== "shell" || isFault(err)) throw err;
                 if (before && stretchedUnevenly(f.id, id, before)) throw new Error(STRETCHED_SHELL);
                 throw new Error(/break the body into pieces/.test(errorText(err)) ? SHELL_LOOSE : WALLS_CLASH);

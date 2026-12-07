@@ -175,5 +175,22 @@ const sq = sketch("q", YZ(), [poly("r", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
   check("...square to the path, mitred: built, the right size", !ok.err && near(health(ok.body!).volume, Math.PI * 4 * 80, 1e-3), { err: ok.err, v: ok.body && health(ok.body).volume });
 }
 
+// A tube drawn 1 mm off an L path towards the inside of its bend, round corners: it runs into itself at the corner.
+// "Try a smaller value, or another face" was all that was said. Now the corner is named, with what builds: mitred, it
+// does; so does the corner rounded in the path's sketch.
+{
+  const L = sketch("op", XY(), [line("opa", [0, 0], [40, 0]), line("opb", [40, 0], [40, 30])]);
+  const off = sketch("oq", YZ(), [circle("oqc", 1, 0, 2)]);
+  const along = (path: string[], extra: Record<string, unknown> = {}): Feature => ({ id: "O", name: "O", type: "sweep", source: { kind: "profile", sketch: "oq", regions: regions(off) }, path: { kind: "sketch", sketch: "op", entities: path }, mode: "new", ...extra }) as Feature;
+  const round = await after([L, off, along(["opa", "opb"])], "O");
+  check("a tube off the path across a sharp corner, round corners: the corner is named", !!round.err && /sharp corner of the path/.test(round.err) && /Mitre/.test(round.err), round.err);
+  const mitre = await after([L, off, along(["opa", "opb"], { corner: "mitre" })], "O");
+  check("...mitred: built, sound", !mitre.err && health(mitre.body!).solids === 1 && health(mitre.body!).valid, mitre.err);
+  const s = Math.SQRT1_2;
+  const Lr = sketch("op", XY(), [line("opa", [0, 0], [35, 0]), { id: "opr", kind: "arc", a: [35, 0], m: [35 + 5 * s, 5 - 5 * s], b: [40, 5] } as never, line("opb", [40, 5], [40, 30])]);
+  const rounded = await after([Lr, off, along(["opa", "opr", "opb"])], "O");
+  check("...the corner rounded in the path's sketch: built, sound", !rounded.err && health(rounded.body!).solids === 1 && health(rounded.body!).valid, rounded.err);
+}
+
 void XZ;
 done();
