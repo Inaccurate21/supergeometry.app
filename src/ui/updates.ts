@@ -110,6 +110,9 @@ export const UPDATES: Update[] = [
       "An edited copy of a freeform stays see-through and keeps its folder and History group.",
       "A step on a body, face or edge made by a switched-off step now says to turn that step back on in History. It said the body was deleted, or to pick again.",
       "A pattern of a switched-off feature says it is switched off.",
+      "Measure shows the true length of an ellipse edge. A 10 x 4 ellipse read 46.156 instead of 46.026.",
+      "Scale X / Y / Z now works on hollow bodies and on bodies cut into separate pieces.",
+      "Wrapped ellipses, splines and circles keep the size they were drawn. A circle across the seam of a cylinder came out up to 15% too big.",
     ],
   },
   {
