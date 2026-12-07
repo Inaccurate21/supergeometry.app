@@ -97,4 +97,27 @@ for (const [name, make, k] of cases) {
   const want = Math.PI * (100 * 20 - 81 * 19) * 1.5;
   check("... shelled before the Scale: hollow, stretched", !before.errors.length && Math.abs(v - want) < want * 2e-3, `${v.toFixed(1)} want ${want.toFixed(1)} ${before.errors.map((e: any) => e.message)}`);
 }
+{
+  // A closed box shelled (a void inside: two skins), and a plate cut in two by a slot (two pieces in one body):
+  // stretched, each skin and each piece kept. (Both were refused: "its faces didn't close up".)
+  const sq = [{ id: "r", kind: "polyline", points: [[0, 0], [20, 0], [20, 20], [0, 20]], closed: true }];
+  const box = [
+    { id: "s", name: "s", type: "sketch", plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, entities: sq },
+    { id: "b", name: "b", type: "extrude", source: { kind: "profile", sketch: "s", regions: arrangement(sq as any).regions.map(regionRef) }, distance: 10, mode: "new" },
+  ];
+  const xyz = (factors: number[]) => ({ id: "x", name: "Scale XYZ", type: "transform", bodies: ["b"], copy: false, op: { kind: "scaleXYZ", center: [1, 2, 3], factors } });
+  const hollow: any = await regenerate([...box, { id: "h", name: "Shell", type: "shell", body: "b", faces: [], thickness: 1 }, xyz([2, 0.5, 3])]);
+  const hb = debugBodies().get("b");
+  const hh = hb && healthOf(hb);
+  const hw = (4000 - 18 * 18 * 8) * 3;
+  check("a closed box shelled, stretched 2, 0.5, 3: still hollow, its volume times 3", !hollow.errors.length && !!hh && isHealthy(hh) && hh.shells === 2 && Math.abs(vol(hb) - hw) < hw * 1e-6, `${hb ? vol(hb).toFixed(3) : ""} want ${hw} ${hollow.errors.map((e: any) => e.message)}`);
+  const slotEs = [{ id: "q", kind: "polyline", points: [[9, -1], [11, -1], [11, 21], [9, 21]], closed: true }];
+  const slot = [
+    { id: "t", name: "t", type: "sketch", plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, entities: slotEs },
+    { id: "c", name: "c", type: "extrude", source: { kind: "profile", sketch: "t", regions: arrangement(slotEs as any).regions.map(regionRef) }, distance: 10, mode: "cut" },
+  ];
+  const two: any = await regenerate([...box, ...slot, xyz([1, 2, 1])]);
+  const tb = debugBodies().get("b");
+  check("a box cut in two by a slot, stretched 2 along Y: both pieces, twice the volume", !two.errors.length && !!tb && healthOf(tb).solids === 2 && Math.abs(vol(tb) - 7200) < 1e-3, `${tb ? vol(tb).toFixed(3) : ""} ${two.errors.map((e: any) => e.message)}`);
+}
 process.exit(failed ? 1 : 0);
