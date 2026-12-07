@@ -324,7 +324,11 @@ export class App implements AppContext {
       editSketch: (id) => this.setTool(new SketchTool(this, { sketchId: id })),
       selectPlane: (id) => this.togglePick({ kind: "plane", id }),
       deleteBody: (id) => this.store.add({ ...this.store.newIdentity("delete"), type: "delete", bodies: [id] }),
-      deleteFeature: (id) => this.store.remove(id),
+      deleteFeature: (id) => {
+        // (As from History: a tool at work on what goes - the sketch being drawn in - is closed first.)
+        if (this.tool !== this.selectTool) this.setTool(null);
+        this.store.remove(id);
+      },
       selectImage: (id) => this.togglePick({ kind: "image", id }),
       rename: async (id, current, isBody) => {
         const v = await this.ui.dialog("Rename", [{ key: "name", label: "Name", value: current }]);
