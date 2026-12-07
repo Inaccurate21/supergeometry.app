@@ -391,6 +391,11 @@ if (process.argv[2]) writeFileSync(process.argv[2], JSON.stringify({ ...doc(), h
   const lineEnd = { label: "Endpoint", d: 0, ref: { e: "l1", p: "a" as const } };
   check("a line's end on the origin wins over the origin", nearestSnap([origin, lineEnd], 8)?.label === "Endpoint" && nearestSnap([lineEnd, origin], 8)?.label === "Endpoint");
   check("…and nothing out of reach", nearestSnap([{ label: "far", d: 9 }], 8) === null);
+  // Three in a row a little under half a pixel apart: the same pick whatever order they come in, never the far one.
+  const row = [{ label: "a", d: 1 }, { label: "b", d: 1.45, mid: "x" }, { label: "c", d: 1.9, ref: { e: "l1", p: "a" as const } }];
+  const picks = [row, [...row].reverse(), [row[1], row[0], row[2]]].map((r) => nearestSnap(r, 8)?.label);
+  check("three snap points in a row: the same pick in any order, within half a pixel of the nearest", picks.every((x) => x === "b"), picks.join());
+  check("two of one kind near each other: the nearer wins", nearestSnap([{ label: "far", d: 1 }, { label: "near", d: 0.6 }], 8)?.label === "near");
 }
 
 console.log(failed ? `${failed} FAILED` : "all passed");
