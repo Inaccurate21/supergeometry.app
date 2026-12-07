@@ -2,7 +2,7 @@
 // - A pen hovering over the screen, passed on by the app (sgNativeHover):
 //   given to the page as the pen's pointer moving, so snap marks show.
 // - Files the page saves (a link with a download name to data made in the
-//   page): handed to the app, which puts them in Downloads.
+//   page): handed to the app, which asks where to save them (the system's "Save as").
 
 interface Native {
   saveFile(name: string, mime: string, base64: string): void;

@@ -4115,5 +4115,13 @@
  "Shell walls too thick for the body now say how thin they must be.": "Za grube ścianki powłoki mówią teraz, jak cienkie muszą być.",
  "Shelling a cone or tapered cylinder opened at an end keeps the walls even up to the opening.": "Drążenie stożka lub zwężanego walca otwartego z jednego końca zachowuje równe ścianki aż do otworu.",
  "Thickening a cylinder's side and top together thickens both. The side was lost.": "Pogrubienie boku i góry walca razem pogrubia oba. Bok ginął.",
- "Offset Face that would close the opening of a shelled part now says so. It made tilted patches.": "Odsunięcie ściany, które zamknęłoby otwór wydrążonej części, mówi teraz o tym. Robiło przekrzywione łaty."
+ "Offset Face that would close the opening of a shelled part now says so. It made tilted patches.": "Odsunięcie ściany, które zamknęłoby otwór wydrążonej części, mówi teraz o tym. Robiło przekrzywione łaty.",
+ "✓ Group on the wheel": "✓ Grupa na kole",
+ "+ Whole group": "+ Cała grupa",
+ "No tool by that name": "Nie ma narzędzia o tej nazwie",
+ "Main tools": "Podstawowe",
+ "{0} is ready": "{0} – gotowe",
+ "Download": "Pobierz",
+ "The radial menu (S, or the S Pen's button): Add opens a list of every tool by group, with a search box - tap a tool to put it on the wheel or take it off (✓ on it already), or put a whole group on. A tool that is in two groups (Fillet in Create and in Modify) goes on the wheel once, and a wheel that had one twice is put right.": "Menu radialne (S albo przycisk S Pen): Dodaj otwiera listę wszystkich narzędzi w grupach, z wyszukiwarką – stuknij narzędzie, by dodać je do koła albo zdjąć (✓: już na nim), albo dodaj całą grupę. Narzędzie, które jest w dwóch grupach (Zaokrąglenie w Utwórz i w Modyfikuj), trafia na koło raz, a koło, które miało je podwójnie, jest poprawione.",
+ "Export asks where to save: STL, STEP, 3MF and the rest open the system's Save as window (Chrome and Edge on a computer, Chrome on Android, and the Android app - Drive and every folder of the device among its places) instead of always landing in Downloads. Closed, nothing is saved. A file that took long to make shows Save as… to tap once more.": "Eksport pyta, gdzie zapisać: STL, STEP, 3MF i inne otwierają systemowe okno Zapisz jako (Chrome i Edge na komputerze, Chrome na Androidzie oraz aplikacja na Androida – wśród miejsc jest Dysk Google i każdy folder urządzenia) zamiast zawsze trafiać do Pobranych. Zamknięte okno nic nie zapisuje. Plik, którego przygotowanie trwało dłużej, pokazuje Zapisz jako… do stuknięcia jeszcze raz."
 }

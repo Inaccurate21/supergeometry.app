@@ -10220,3 +10220,143 @@ html.android-app body.items-open #topbar {
   flex-direction: column;
   gap: 12px;
 }
+
+/* The radial menu's Add: a list of every tool, by group, with a search box. */
+.radial-pick {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(420px, calc(100vw - 32px));
+  max-height: min(560px, calc(100vh - 32px));
+  display: flex;
+  flex-direction: column;
+  background: var(--chrome-solid);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+  z-index: 2;
+  overflow: hidden;
+}
+.radial-pick-head {
+  display: flex;
+  gap: 8px;
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.radial-pick-search {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: inherit;
+}
+.radial-pick-list {
+  overflow-y: auto;
+  padding: 4px 6px 10px;
+}
+.radial-pick-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 10px 6px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.75;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.radial-pick-all {
+  font: inherit;
+  font-size: 11px;
+  text-transform: none;
+  letter-spacing: 0;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.radial-pick-all.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.radial-pick-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-height: 40px;
+}
+.radial-pick-row:hover {
+  background: rgba(127, 127, 127, 0.15);
+}
+.radial-pick-row .radial-icon {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+.radial-pick-row .radial-icon svg {
+  width: 100%;
+  height: 100%;
+}
+.radial-pick-name {
+  flex: 1;
+}
+.radial-pick-tick {
+  flex: none;
+  width: 24px;
+  text-align: center;
+  font-weight: 700;
+  opacity: 0.6;
+}
+.radial-pick-row.on {
+  background: var(--accent-soft);
+}
+.radial-pick-row.on .radial-pick-tick {
+  color: var(--accent);
+  opacity: 1;
+}
+.radial-pick-none {
+  padding: 16px;
+  opacity: 0.7;
+  text-align: center;
+}
+
+/* A file made too long after the tap for the "Save as" window: one more tap opens it. */
+.save-again {
+  position: fixed;
+  left: 50%;
+  bottom: calc(90px + var(--safe-b));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 32px);
+  padding: 8px 10px 8px 14px;
+  background: var(--chrome-solid);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.4);
+  z-index: 60;
+}
+.save-again span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}

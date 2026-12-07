@@ -64,7 +64,7 @@ import { builtFor, builtKey, keepBuilt } from "./doc/built";
 import { openAppSettings, setupRightColumn } from "./ui/panels";
 import { askGithub, installGithub, newerApk, packageSection, readPackageState, watchGithub } from "./ui/updatePackage";
 import { isNewer } from "./ui/githubUpdate";
-import { editRadial, openRadial, toolPaths, usableIds, type RadialOwn } from "./ui/radial";
+import { editRadial, openRadial, toolPaths, uniquePaths, usableIds, type RadialOwn } from "./ui/radial";
 import { refreshVariablesWindow, toggleVariablesWindow, variablesWindowOpen } from "./ui/variablesWindow";
 import type { MenuRow, ToolItem } from "./ui/ui";
 import { el, isExpression, UI } from "./ui/ui";
@@ -974,8 +974,10 @@ export class App implements AppContext {
       for (const f of added) if (!paths.includes(favPath.get(f)!)) paths.push(favPath.get(f)!);
       settings.set("radialFavs", [...seen.filter((f) => !gone.includes(f)), ...added]);
     }
+    // (Each tool once: one that is in two groups - Fillet in Create and in Modify - or put on twice, left out again.)
+    paths = uniquePaths(paths, byId);
     if (paths.join() !== settings.value.radialTools.join()) settings.set("radialTools", paths);
-    return { paths, all, defaults, save: (p) => settings.set("radialTools", p) };
+    return { paths, all, defaults, save: (p) => settings.set("radialTools", uniquePaths(p, byId)) };
   }
 
   /** Settings → Controls: the radial menu's own tools, edited on the wheel itself. */

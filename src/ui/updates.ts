@@ -20,6 +20,16 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-07",
+    version: "0.10.14.0",
+    added: [
+      "Export asks where to save: STL, STEP, 3MF and the rest open the system's Save as window (Chrome and Edge on a computer, Chrome on Android, and the Android app - Drive and every folder of the device among its places) instead of always landing in Downloads. Closed, nothing is saved. A file that took long to make shows Save as… to tap once more.",
+    ],
+    fixed: [
+      "The radial menu (S, or the S Pen's button): Add opens a list of every tool by group, with a search box - tap a tool to put it on the wheel or take it off (✓ on it already), or put a whole group on. A tool that is in two groups (Fillet in Create and in Modify) goes on the wheel once, and a wheel that had one twice is put right.",
+    ],
+  },
+  {
+    date: "2026-12-07",
     version: "0.10.13.0",
     added: [
       "Changes from the original app (to 7 December, version 0.7.12): Extrude up to a plane or a round face; Shell of rounded boxes, cones and tapered cylinders, too thick walls refused with the thickness that fits; sketch rounds, bevels and Trim keep the shape; angles between sketch lines typed as -30 or 270; overlapping circles give every shape; Measure gives an ellipse edge's true length and no volume for a body that is not closed; Scale X, Y, Z on hollow bodies and fast on meshes; patterns of 1 allowed; steps on switched-off parts say so; SVG, DXF, OBJ and STL read better; work from another tab kept when the device is full.",

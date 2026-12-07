@@ -60,6 +60,12 @@ import java.io.OutputStream;
 public class MainActivity extends Activity {
     static final String HOME = "https://exquisite-eclair-ef47bf.netlify.app/";
     private static final int PICK_FILE = 1;
+    /** The system's "Save as" window for a file the page made (an export, a project). */
+    private static final int SAVE_FILE = 2;
+    /** The file waiting for its place: name, type, bytes. */
+    private String saveName;
+    private String saveMime;
+    private byte[] saveBytes;
 
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
@@ -230,8 +236,45 @@ public class MainActivity extends Activity {
                 + "<p><button onclick=\"location.replace('" + HOME + "')\" style='font:inherit;padding:10px 18px'>Spróbuj ponownie</button></p></body>";
     }
 
+    /** Into Downloads (no "Save as" window on this device). */
+    void toDownloads(String name, String mime, byte[] bytes) {
+        try {
+            ContentValues v = new ContentValues();
+            v.put(MediaStore.Downloads.DISPLAY_NAME, name);
+            v.put(MediaStore.Downloads.MIME_TYPE, mime);
+            Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+            if (uri == null) throw new Exception("no place in Downloads");
+            try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+                os.write(bytes);
+            }
+            toast("Zapisano w Pobranych: " + name);
+        } catch (Exception e) {
+            toast("Nie udało się zapisać: " + e.getMessage());
+            report("error", "saveFile " + name + ": " + e);
+        }
+    }
+
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
+        if (request == SAVE_FILE) {
+            byte[] bytes = saveBytes;
+            String name = saveName;
+            saveBytes = null;
+            if (bytes == null) return;
+            if (result != RESULT_OK || data == null || data.getData() == null) {
+                toast("Nie zapisano: " + name);
+                return;
+            }
+            try (OutputStream os = getContentResolver().openOutputStream(data.getData(), "wt")) {
+                if (os == null) throw new Exception("no place to write");
+                os.write(bytes);
+                toast("Zapisano: " + nameOf(data.getData()));
+            } catch (Exception e) {
+                toast("Nie udało się zapisać: " + e.getMessage());
+                report("error", "saveFile " + name + ": " + e);
+            }
+            return;
+        }
         if (request != PICK_FILE || fileCallback == null) {
             super.onActivityResult(request, result, data);
             return;
@@ -502,26 +545,37 @@ public class MainActivity extends Activity {
             }
         }
 
-        /** A file the page made (an export, a saved project, a report): into Downloads. */
+        /**
+         * A file the page made (an export, a saved project, a report): the system's "Save as" window asks where (the
+         * device's folders, Drive and the other places it knows); closed, nothing is saved. Where there is no such
+         * window, into Downloads as before.
+         */
         @JavascriptInterface
         public void saveFile(String name, String mime, String base64) {
+            final byte[] bytes;
             try {
-                byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
-                ContentValues v = new ContentValues();
-                v.put(MediaStore.Downloads.DISPLAY_NAME, name);
-                v.put(MediaStore.Downloads.MIME_TYPE, mime == null || mime.isEmpty() ? "application/octet-stream" : mime);
-                Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
-                if (uri == null) throw new Exception("no place in Downloads");
-                try (OutputStream os = getContentResolver().openOutputStream(uri)) {
-                    os.write(bytes);
-                }
-                toast("Zapisano w Pobranych: " + name);
+                bytes = Base64.decode(base64, Base64.DEFAULT);
             } catch (Exception e) {
                 toast("Nie udało się zapisać: " + e.getMessage());
-                report("error", "saveFile " + name + ": " + e);
+                return;
             }
+            final String type = mime == null || mime.isEmpty() ? "application/octet-stream" : mime;
+            runOnUiThread(() -> {
+                saveName = name;
+                saveMime = type;
+                saveBytes = bytes;
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType(type);
+                i.putExtra(Intent.EXTRA_TITLE, name);
+                try {
+                    startActivityForResult(i, SAVE_FILE);
+                } catch (ActivityNotFoundException e) {
+                    toDownloads(name, type, bytes);
+                    saveBytes = null;
+                }
+            });
         }
-
         /** The web app's settings, kept here too: they come back if the WebView's own storage is lost. */
         @JavascriptInterface
         public void savePrefs(String json) {

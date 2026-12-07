@@ -8,6 +8,7 @@
 import { icons, type IconName } from "./icons";
 import type { ToolItem } from "./ui";
 import { el } from "./ui";
+import { tr } from "../i18n";
 
 let overlay: HTMLElement | null = null;
 
@@ -36,6 +37,26 @@ export function toolPaths(items: ToolItem[], at = ""): Map<string, ToolItem> {
     for (const [k, v] of toolPaths(it.children ?? [], path)) out.set(k, v);
   }
   return out;
+}
+
+/**
+ * What makes two tools the same on the wheel: one tool can be in two groups (Fillet in Create and in Modify), and is
+ * one tool for all that. (A freeform Box is not the Box of Create: kept apart.)
+ */
+export function toolKey(path: string, it: ToolItem): string {
+  return `${it.children?.length && !it.run ? "group:" : ""}${it.label}${path.startsWith("freeform/") ? "#freeform" : ""}`;
+}
+
+/** Paths with each tool once (the first kept): the same tool from another group, or a path twice, left out. */
+export function uniquePaths(paths: string[], byPath: Map<string, ToolItem>): string[] {
+  const seen = new Set<string>();
+  return paths.filter((p) => {
+    const it = byPath.get(p);
+    const k = it ? toolKey(p, it) : p;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
 }
 
 /** The paths of a tree's top tools and groups as the wheel shows them (your wheel before it is set). */
@@ -75,7 +96,7 @@ export function openRadial(x: number, y: number, items: ToolItem[], own?: Radial
   let editing = false;
   /** Adding (+): the groups shown, a tool tapped goes onto the wheel. */
   let adding = false;
-  let paths = [...(own?.paths ?? [])];
+  let paths = uniquePaths([...(own?.paths ?? [])], byPath);
 
   const size = Math.min(400, innerWidth - 24, innerHeight - 24);
   const place = () =>
@@ -110,7 +131,7 @@ export function openRadial(x: number, y: number, items: ToolItem[], own?: Radial
         const b = i < outer ? button(it, ringOf(outer, i), r) : button(it, ringOf(shown.length - outer, i - outer) + 0.3, r * 0.6);
         if (it.id === "radial-add") {
           b.classList.add("radial-add");
-          b.addEventListener("click", (e) => (e.stopPropagation(), (adding = true), draw(usable(own!.all))));
+          b.addEventListener("click", (e) => (e.stopPropagation(), pickList()));
         } else {
           const x0 = el("span", "radial-x", "×");
           x0.title = "Take it off the wheel";
@@ -186,6 +207,94 @@ export function openRadial(x: number, y: number, items: ToolItem[], own?: Radial
       closeRadial();
     });
     wheel.append(mid);
+  };
+
+  /**
+   * Add (+): a list of every tool there is, by group, with a search box - a tap puts a tool on the wheel or takes it
+   * off (✓: on it already); a whole group can go on too (it opens its own ring). A tool that is in two groups is in both
+   * here too, and goes on the wheel once.
+   */
+  const pickList = () => {
+    wheel.replaceChildren();
+    wheel.classList.remove("editing");
+    const panel = el("div", "radial-pick");
+    panel.addEventListener("pointerdown", (e) => e.stopPropagation());
+    const head = el("div", "radial-pick-head");
+    const search = el("input", "radial-pick-search") as HTMLInputElement;
+    search.type = "search";
+    search.placeholder = "Search tools";
+    const done = el("button", "text-btn primary", "Done");
+    head.append(search, done);
+    const list = el("div", "radial-pick-list");
+    panel.append(head, list);
+    back.append(panel);
+    const keyOf = (p: string) => {
+      const it = byPath.get(p);
+      return it ? toolKey(p, it) : p;
+    };
+    const onWheel = () => new Set(paths.map(keyOf));
+    const fill = () => {
+      const q = search.value.trim().toLowerCase();
+      const on = onWheel();
+      list.replaceChildren();
+      const row = (path: string, it: ToolItem, label: string) => {
+        const k = toolKey(path, it);
+        const r = el("button", `radial-pick-row${on.has(k) ? " on" : ""}`);
+        r.type = "button";
+        const ic = el("span", "radial-icon");
+        ic.innerHTML = icons[it.icon as IconName] ?? "";
+        r.append(ic, el("span", "radial-pick-name", label), el("span", "radial-pick-tick", on.has(k) ? "✓" : "+"));
+        r.addEventListener("click", () => {
+          if (on.has(k)) paths = paths.filter((p) => keyOf(p) !== k);
+          else paths.push(path);
+          fill();
+        });
+        return r;
+      };
+      const section = (items: ToolItem[], at: string, title: string) => {
+        const rows: HTMLElement[] = [];
+        const groups: [ToolItem[], string, string][] = [];
+        for (const it of usable(items)) {
+          const path = at ? `${at}/${it.id}` : it.id;
+          if (it.children?.length && !it.run) groups.push([it.children, path, title ? `${title} › ${it.label}` : it.label]);
+          else {
+            // (A tool in two groups is listed in both, as in the menus; ✓ on both once it is on the wheel - it goes on once.)
+            // (Found by its name as shown - Polish too - or in English.)
+            const words = [it.label, tr(it.label), it.sub ?? "", it.sub ? tr(it.sub) : ""].join(" ").toLowerCase();
+            if (q && !words.includes(q)) continue;
+            rows.push(row(path, it, it.label));
+          }
+        }
+        if (rows.length) {
+          const h = el("div", "radial-pick-group");
+          h.append(el("span", "", title || "Main tools"));
+          // (The whole group onto the wheel: it opens its own ring there.)
+          const grp = at ? byPath.get(at) : undefined;
+          if (grp && !q) {
+            const k = toolKey(at, grp);
+            const g = el("button", `radial-pick-all${on.has(k) ? " on" : ""}`, on.has(k) ? "✓ Group on the wheel" : "+ Whole group");
+            g.type = "button";
+            g.addEventListener("click", () => {
+              if (on.has(k)) paths = paths.filter((p) => keyOf(p) !== k);
+              else paths.push(at);
+              fill();
+            });
+            h.append(g);
+          }
+          list.append(h, ...rows);
+        }
+        for (const [kids, path, t2] of groups) section(kids, path, t2);
+      };
+      section(own!.all, "", "");
+      if (!list.childElementCount) list.append(el("div", "radial-pick-none", "No tool by that name"));
+    };
+    search.addEventListener("input", fill);
+    done.addEventListener("click", () => {
+      panel.remove();
+      draw([]);
+    });
+    fill();
+    if (matchMedia("(pointer: fine)").matches) search.focus();
   };
 
   /** A tool of your wheel dragged onto another: the two swap places. */
