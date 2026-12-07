@@ -161,7 +161,7 @@ export function sheetToDXF(svg: string): string {
     let cur: P = [0, 0];
     let start: P = [0, 0];
     let loop: P[] = [];
-    const toks = d.match(/[MLHVAZmlhvaz]|-?(?:\d+\.?\d*|\.\d+)(?:e-?\d+)?/g) ?? [];
+    const toks = d.match(/[MLHVACZmlhvacz]|-?(?:\d+\.?\d*|\.\d+)(?:e-?\d+)?/g) ?? [];
     let i = 0;
     let cmd = "";
     const num = () => Number(toks[i++]);
@@ -213,6 +213,25 @@ export function sheetToDXF(svg: string): string {
         if (!sweepF && sw > 0) sw -= Math.PI * 2;
         if (stroked && s.hatch === undefined) arc(c, r, a0, sw, s, layer);
         for (let k = 1; k <= 12; k++) loop.push([c[0] + r * Math.cos(a0 + (sw * k) / 12), c[1] + r * Math.sin(a0 + (sw * k) / 12)]);
+        cur = next;
+        continue;
+      } else if (C === "C") {
+        // A spline drawn by hand (a cubic Bézier): as short lines along it.
+        const c1 = at(num(), num());
+        const c2 = at(num(), num());
+        next = at(num(), num());
+        const p0 = cur;
+        for (let k = 1; k <= 12; k++) {
+          const u = k / 12;
+          const v = 1 - u;
+          const q: P = [
+            v * v * v * p0[0] + 3 * v * v * u * c1[0] + 3 * v * u * u * c2[0] + u * u * u * next[0],
+            v * v * v * p0[1] + 3 * v * v * u * c1[1] + 3 * v * u * u * c2[1] + u * u * u * next[1],
+          ];
+          if (stroked && s.hatch === undefined) line(cur, q, s, layer);
+          loop.push(q);
+          cur = q;
+        }
         cur = next;
         continue;
       } else {

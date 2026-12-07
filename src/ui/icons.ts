@@ -25,6 +25,8 @@ export const icons = {
   line: svg('<path d="M5 19L19 5"/><circle cx="5" cy="19" r="1.6"/><circle cx="19" cy="5" r="1.6"/>'),
   arc: svg('<path d="M4 18a10 10 0 0 1 16 0"/><circle cx="4" cy="18" r="1.4"/><circle cx="20" cy="18" r="1.4"/>'),
   spline: svg('<path d="M3 17c4-10 7 2 10-4s5-6 8-6"/>'),
+  leader: svg('<path d="M4 20l9-9h7"/><path d="M4 20l1.2-4.6 3.4 3.4z" fill="currentColor"/><path d="M13 7h7"/>'),
+  cloud: svg('<path d="M6 8a2 2 0 0 1 4-1 2 2 0 0 1 4 0 2 2 0 0 1 4 1 2 2 0 0 1 0 4 2 2 0 0 1 0 4 2 2 0 0 1-4 1 2 2 0 0 1-4 0 2 2 0 0 1-4-1 2 2 0 0 1 0-4 2 2 0 0 1 0-4z"/>'),
   // A block made of its wireframe: one face filled.
   generate: svg('<path d="M3.5 8L12 4l8.5 4v8.5L12 20.5l-8.5-4z"/><path d="M3.5 8l8.5 4 8.5-4M12 12v8.5" stroke-width="1.2"/><path d="M12 12l8.5-4v8.5L12 20.5z" fill="currentColor" fill-opacity=".45" stroke="none"/>'),
   // A block, straight lines between three of its corners.
@@ -35,6 +37,7 @@ export const icons = {
   dimension: svg('<path d="M4 7v10M20 7v10"/><path d="M4 12h16"/><path d="M7 9.5L4 12l3 2.5M17 9.5l3 2.5-3 2.5"/>'),
   slot: svg('<path d="M8 7h8a5 5 0 0 1 0 10H8a5 5 0 0 1 0-10z"/><path d="M8 12h8" stroke-dasharray="2 2"/>'),
   sketchPoint: svg('<path d="M12 5v4M12 15v4M5 12h4M15 12h4"/><circle cx="12" cy="12" r="2" fill="currentColor"/>'),
+  joinCurves: svg('<path d="M3 15l6-6"/><path d="M15 9l6 6"/><path d="M9 9h6" stroke-dasharray="2 2"/><circle cx="9" cy="9" r="1.4" fill="currentColor"/><circle cx="15" cy="9" r="1.4" fill="currentColor"/>'),
   breakLine: svg('<path d="M3 12h7M14 12h7"/><path d="M12 4v16"/><circle cx="10" cy="12" r="1.4" fill="currentColor"/><circle cx="14" cy="12" r="1.4" fill="currentColor"/>'),
   polygon: svg('<path d="M12 3.5l7.4 4.25v8.5L12 20.5l-7.4-4.25v-8.5z"/>'),
   // (Polygon's kinds, each with its own number of sides: all five were the hexagon.)

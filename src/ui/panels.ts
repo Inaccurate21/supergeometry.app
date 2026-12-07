@@ -515,6 +515,13 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
               return b;
             })(),
             el("div", "pop-note", "Hold a tool on the wheel (or tap ✎ in its middle) to edit it: drag a tool onto another to swap them, × takes one off, + adds one."),
+            // Touch: what a finger held, a double tap dragged, two and three fingers tapped do.
+            heading("Touch"),
+            segRow("Hold a finger still", settings.value.touchHold, [["radial", "Radial menu"], ["menu", "Menu & search"]], (v) => settings.set("touchHold", v)),
+            segRow("Double tap, then drag", settings.value.touchDoubleDrag, [["pan", "Move"], ["zoom", "Zoom"], ["off", "Off"]], (v) => settings.set("touchDoubleDrag", v)),
+            segRow("Two fingers tap", settings.value.touchTwoTap, [["undo", "Undo"], ["radial", "Radial"], ["search", "Search"], ["off", "Off"]], (v) => settings.set("touchTwoTap", v)),
+            segRow("Three fingers tap", settings.value.touchThreeTap, [["redo", "Redo"], ["radial", "Radial"], ["search", "Search"], ["off", "Off"]], (v) => settings.set("touchThreeTap", v)),
+            el("div", "pop-note", "A hold on a picked body or edge opens its own tools. Two fingers still pinch, move and turn the view."),
             // Picking as in Fusion: a click picks one thing, Shift or Ctrl adds (a finger always adds).
             toggleRow("Click picks one, Shift adds", settings.value.clickReplaces, (v) => settings.set("clickReplaces", v)),
             // A rectangle or polygon drawn as its sides (lines joined at the corners): one side can be picked alone.
@@ -669,6 +676,22 @@ function sliderRow(label: string, min: number, max: number, step: number, value:
 function fmtLen(mm: number): string {
   const v = +mm.toPrecision(2);
   return v >= 1000 ? `${v / 1000} m` : `${v} mm`;
+}
+
+/** A setting with a few choices side by side (Touch). */
+function segRow<T extends string>(label: string, now: T, opts: [T, string][], set: (v: T) => void): HTMLElement {
+  const row = el("div", "radial-look-row seg-setting");
+  const g = el("div", "seg");
+  for (const [v, name] of opts) {
+    const b = el("button", `seg-btn${v === now ? " on" : ""}`, name);
+    b.addEventListener("click", () => {
+      set(v);
+      for (const x of Array.from(g.children)) x.classList.toggle("on", x === b);
+    });
+    g.append(b);
+  }
+  row.append(el("span", "", label), g);
+  return row;
 }
 
 function choiceRow(label: string, active: boolean, run: () => void): HTMLElement {

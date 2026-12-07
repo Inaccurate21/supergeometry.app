@@ -20,6 +20,21 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-07",
+    version: "0.10.16.0",
+    added: [
+      "File › Save writes over the project's own file - the one it was saved in with Save as…, or opened from - with no question; the first time it asks where (Save as… is beside it, and the file's name shows by Save). In the Android app too.",
+      "Drawing: Annotate - a leader (an arrow bent where you tap, its words at the end), a line, a spline and a revision cloud, each picked, moved, dashed or given its own arrowhead; and the drawing's arrowheads in Properties: filled, open, a dot or an architectural tick, and their size.",
+      "Drawing: the sheet in the app's colours - dark with a dark theme - or white paper, blueprint or two colours of your own (◐ at the top); printing, PDF, SVG and DXF stay black on white.",
+      "Drawing: the tools at the left fold away - Tools at the top, the tab at the sheet's edge, or a swipe from the edge; on a phone they fold while a tool is used and come back when it is done.",
+      "Sketch: Join (a line with the one it continues, an arc with one on the same circle - two half circles make a circle) and Break at Point (Split › Break at Point: the curve is cut right where you tap).",
+      "Touch (Settings › Controls › Touch): a finger held still opens the radial menu (or the menu with its search, as before); a double tap whose second touch is dragged moves the view (or zooms it); two and three fingers tapped: Undo and Redo, the radial menu or search.",
+    ],
+    fixed: [
+      "The in-app browser opens Google: what is typed is searched there, and Google's search and maps show inside the window.",
+    ],
+  },
+  {
+    date: "2026-12-07",
     version: "0.10.15.0",
     added: [
       "Your projects turn like a drum, as a phone lists its open apps: swipe or turn the mouse wheel up and down, each project stops in the middle at full size with its buttons (rename, save, delete), the ones above tip back and away. It opens on the project open now.",

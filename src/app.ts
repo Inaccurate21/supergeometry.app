@@ -12,6 +12,7 @@ import { showLibrary } from "./ui/library";
 import { Tabs } from "./ui/tabs";
 import { clipboard, clipSize, pasteInto, setClipboard, sketchApart, type Clip, type ClipBody, type ClipSketch } from "./doc/clip";
 import { setOpener } from "./ui/openFiles";
+import { fileHandles, forgetTarget, linkTarget, saveAsTarget, targetOf, writeTarget, type FileHandle } from "./io/saveTarget";
 import { showAbout } from "./ui/about";
 import { showWhatsNew } from "./ui/whatsNew";
 import { initAssistant } from "./ui/assistant";
@@ -149,8 +150,17 @@ export class App implements AppContext {
     this.input = new InputRouter(this.view);
     // Two fingers tapped on the view: Undo. Three: Redo (as drawing apps on a tablet have it). Said in a word each
     // time, so that a tap not meant is seen for what it did.
-    this.input.fingerTap = (fingers) => {
-      const redo = fingers === 3;
+    this.input.fingerTap = (fingers, x, y) => {
+      // (What each does is a setting: Settings > Controls > Touch.)
+      const what = fingers === 3 ? settings.value.touchThreeTap : settings.value.touchTwoTap;
+      if (what === "off") return;
+      if (what === "radial" || what === "search") {
+        navigator.vibrate?.(10);
+        const r = this.view.canvas.getBoundingClientRect();
+        if (what === "radial") return this.openRadialAt(r.left + x, r.top + y);
+        return void this.searchCommands();
+      }
+      const redo = what === "redo";
       const button = document.getElementById(redo ? "redo-btn" : "undo-btn") as HTMLButtonElement | null;
       if (button?.disabled) return this.ui.toast(redo ? "Nothing to redo" : "Nothing to undo");
       navigator.vibrate?.(10);
@@ -2492,7 +2502,7 @@ export class App implements AppContext {
         toggleFilterWindow(() => document.querySelector('[data-left="selFilter"]')?.classList.toggle("on", filtering() || filterWindowOpen()));
         return true;
       case "save":
-        this.save();
+        void this.saveProject();
         return true;
       case "shortcuts":
         showShortcuts();
@@ -2530,7 +2540,8 @@ export class App implements AppContext {
     const app = (id: string, label: string, def: string | undefined, run: () => unknown) => out.push({ id: `app:${id}`, label, group: "General", def, run: () => (run(), true) });
     app("undo", "Undo", "Ctrl+Z", () => this.undo());
     app("redo", "Redo", "Ctrl+Shift+Z", () => this.redo());
-    app("save", "Save project", "Ctrl+S", () => this.save());
+    app("save", "Save", "Ctrl+S", () => void this.saveProject());
+    app("saveas", "Save as…", undefined, () => void this.saveProjectAs());
     app("search", "Search commands", "Ctrl+F", () => this.searchCommands());
     app("all", "Select all", "Ctrl+A", () => this.tool.selectAll?.());
     app("through", "Select Through", "Ctrl+Shift+S", () => this.view.setSelectThrough(!this.view.selectThrough));
@@ -2550,7 +2561,7 @@ export class App implements AppContext {
     // A sketch's tools: in a sketch, as its buttons run them; from the model, those that draw begin a sketch.
     const SKETCH: [string, string?, ("line" | "arc" | "circle" | "rect" | "polygon" | "spline" | "offset" | "trim")?][] = [
       ["Select", "V"], ["Line", "L", "line"], ["Arc", "A", "arc"], ["Spline", "I", "spline"], ["Rectangle", "R", "rect"], ["Circle", "C", "circle"], ["Ellipse"], ["Polygon", "G", "polygon"], ["Text"], ["Project", "P"], ["Offset Edge", "O", "offset"], ["Fill Pattern"],
-      ["Fillet"], ["Chamfer"], ["Mirror"], ["Trim", "T", "trim"], ["Align"], ["Extend", "E"], ["Split"], ["Move/Rotate", "M"], ["Rotate About"], ["Scale", "S"], ["Pattern"], ["Construction"],
+      ["Fillet"], ["Chamfer"], ["Mirror"], ["Trim", "T", "trim"], ["Align"], ["Extend", "E"], ["Split"], ["Join", "J"], ["Move/Rotate", "M"], ["Rotate About"], ["Scale", "S"], ["Pattern"], ["Construction"],
     ];
     for (const [label, def, kind] of SKETCH)
       out.push({
@@ -2913,10 +2924,11 @@ export class App implements AppContext {
         const open = !!(document.getElementById(`${id}-list`) as HTMLElement).hidden;
         for (const g of groups) fold(g, g === id && open);
       });
-    on("file-btn", () => groups.forEach((g) => fold(g, false)));
+    on("file-btn", () => (groups.forEach((g) => fold(g, false)), void this.paintSave()));
     item("m-new", () => void this.newProject());
     item("m-open", () => void this.showProjects());
-    item("m-save", () => this.save());
+    item("m-save", () => void this.saveProject());
+    item("m-saveas", () => void this.saveProjectAs());
     // (The same as More > Insert > File: where a file is looked for first.)
     item("m-import", () => void insertFile(this));
     item("m-copy", () => void this.copyPicked());
@@ -3393,7 +3405,7 @@ export class App implements AppContext {
       importModel: () => void this.importToLibrary(),
       insertKept: (id) => void this.insertKeptProject(id),
       download: (id) => void this.downloadKept(id),
-      remove: (id) => (this.tabs.forget(id), forgetProject(id)),
+      remove: (id) => (this.tabs.forget(id), forgetTarget(id), forgetProject(id)),
       rename: async (id, current) => {
         const name = (await this.ui.dialog("Rename project", [{ key: "name", label: "Name", value: current }]))?.name.trim();
         if (!name || name === current) return null;
@@ -3494,6 +3506,46 @@ export class App implements AppContext {
     if (text && e) download(new Blob([text], { type: "application/json" }), `${e.name}.super`);
   }
 
+  /**
+   * File → Save: written over the project's own file (saved with Save as…, or opened from), no question asked.
+   * Without one - or when it can't be written any more - Save as….
+   */
+  private async saveProject(): Promise<void> {
+    const t = await targetOf(this.projectId);
+    const blob = new Blob([JSON.stringify(this.store.doc)], { type: "application/json" });
+    if (t && (await writeTarget(t, blob))) {
+      // (The Android app says so itself.)
+      if (!("uri" in t)) this.ui.toast(tr("Saved to {0}").replace("{0}", t.name));
+      return;
+    }
+    if (t) this.ui.toast(tr("{0} could not be written - choose where to save").replace("{0}", t.name), "error");
+    return this.saveProjectAs();
+  }
+
+  /** File → Save as…: asked where; the project's file from then on (Save writes over it). */
+  private async saveProjectAs(): Promise<void> {
+    if (!this.projectId) return this.save();
+    const blob = new Blob([JSON.stringify(this.store.doc)], { type: "application/json" });
+    const name = await saveAsTarget(this.projectId, blob, `${this.store.doc.name}.super`);
+    if (name) this.ui.toast(tr("Saved to {0}").replace("{0}", name));
+  }
+
+  /** The File menu's Save says which file it writes over. */
+  private async paintSave(): Promise<void> {
+    const b = document.getElementById("m-save");
+    if (!b) return;
+    const t = await targetOf(this.projectId);
+    let hint = b.querySelector<HTMLElement>(".menu-hint");
+    if (!t) return void hint?.remove();
+    if (!hint) {
+      hint = document.createElement("span");
+      hint.className = "menu-hint";
+      b.querySelector("kbd")?.before(hint);
+    }
+    hint.textContent = t.name;
+    b.title = tr("Write over {0}").replace("{0}", t.name);
+  }
+
   private save(how: Delivery = "download"): void {
     void this.deliver(new Blob([JSON.stringify(this.store.doc)], { type: "application/json" }), `${this.store.doc.name}.super`, how);
   }
@@ -3542,6 +3594,20 @@ export class App implements AppContext {
 
   /** File → Open → Open file…: a project, or a model (STEP, STL…), in a tab of its own. */
   private open(): void {
+    // Where the browser can: its own window, so the file opened is the one Save writes over.
+    const picker = (window as unknown as { showOpenFilePicker?: (o: object) => Promise<FileHandle[]> }).showOpenFilePicker;
+    if (typeof picker === "function" && !(window as unknown as { SGAndroid?: unknown }).SGAndroid) {
+      void picker
+        .call(window, {})
+        .then(async ([h]) => {
+          if (!h) return;
+          const file = await (h as unknown as { getFile(): Promise<File> }).getFile();
+          fileHandles.set(file, h);
+          await this.openFileInTab(file);
+        })
+        .catch((e: Error) => e?.name !== "AbortError" && this.ui.toast(`Could not open: ${e.message}`, "error"));
+      return;
+    }
     const input = document.createElement("input");
     input.type = "file";
     input.accept = acceptFor(".super,.tessel,application/json,.step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.ifc,.dxf,.svg");
@@ -3563,7 +3629,11 @@ export class App implements AppContext {
       if (/\.(super|tessel|json)$/i.test(file.name)) {
         const doc = parseProject(await file.text());
         doc.name = name;
-        return await this.switchProject(doc, newProjectId());
+        const id = newProjectId();
+        // (Its file: Save writes over it.)
+        const h = fileHandles.get(file);
+        if (h) linkTarget(id, { handle: h, name: h.name || file.name });
+        return await this.switchProject(doc, id);
       }
       const doc = await importAsProject(this, file);
       if (!doc) return;

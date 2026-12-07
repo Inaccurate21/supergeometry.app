@@ -6,6 +6,8 @@
 // One window at a time: a second window or browser tab of the app hands what it was opened with to the first and
 // says so; "Use here" moves the app into it (the other saves and lets go, then this one starts afresh).
 
+import { fileHandles, type FileHandle } from "../io/saveTarget";
+
 /** Opens one file in a new tab (set by the app once it can). */
 type Opener = (file: File) => Promise<void>;
 
@@ -48,7 +50,10 @@ export function watchOpenedFiles(): void {
     const files: File[] = [];
     for (const h of p.files ?? []) {
       try {
-        files.push(await h.getFile());
+        const f = await h.getFile();
+        // (Its handle: a project opened so is saved back into it - File > Save.)
+        if ((h as { kind?: string }).kind === "file") fileHandles.set(f, h as unknown as FileHandle);
+        files.push(f);
       } catch {
         // (one that can't be read is left out)
       }

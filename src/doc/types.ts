@@ -1214,6 +1214,12 @@ export interface DrawingOptions {
   isoScale?: number;
   /** Pictures put on the sheet (a logo, a photo). */
   images?: DrawingImage[];
+  /** Lines drawn on the sheet by hand: leaders, lines, splines, revision clouds. */
+  shapes?: DrawingShape[];
+  /** How long an arrowhead is, mm on the paper (missing: 3). */
+  arrowSize?: number;
+  /** The arrowheads' kind (missing: filled). */
+  arrowStyle?: ArrowStyle;
   sections?: DrawingSection[];
   details?: DrawingDetail[];
   /** Centre marks and centrelines. */
@@ -1268,6 +1274,30 @@ export interface DrawingImage {
   w: number;
   h: number;
   src: string;
+}
+
+/** An arrowhead, as in a CAD program's dimension style: filled, open, a dot, an architectural tick, none. */
+export type ArrowStyle = "filled" | "open" | "dot" | "tick" | "none";
+
+/**
+ * A line drawn on the sheet by hand (paper millimetres): a leader (an arrow from its first point, bent at the
+ * others, with words at its last), a line through its points, a spline smoothly through them, a revision cloud
+ * round the box its two points span.
+ */
+export interface DrawingShape {
+  id: string;
+  kind: "leader" | "line" | "spline" | "cloud";
+  pts: [number, number][];
+  /** A leader's words. */
+  text?: string;
+  /** How tall the words are, mm (missing: 3.5). */
+  size?: number;
+  /** Its own arrowhead (missing: the drawing's). A line or a spline has none unless given one. */
+  arrow?: ArrowStyle;
+  /** Closed: a line or a spline back to its first point. */
+  closed?: boolean;
+  /** Dashed. */
+  dashed?: boolean;
 }
 
 /** A detail view (B): a circle of another view drawn bigger. */

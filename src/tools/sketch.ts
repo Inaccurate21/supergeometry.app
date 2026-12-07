@@ -33,7 +33,7 @@ import {
   alignOne,
   alignShape,
   endNear,
-  joinCollinear,
+  joinCurves,
   extend,
   joinEnds,
   splitAny,
@@ -96,6 +96,7 @@ type Kind =
   | "dimension"
   | "slot"
   | "break"
+  | "join"
   | "polygon"
   | "text"
   | "project"
@@ -152,6 +153,7 @@ const HINTS: Record<Kind, string> = {
   extend: "Tap a line near the end to lengthen, then tap the line it should reach.",
   delete: "Tap lines or shapes to delete them.",
   split: "Tap a line or arc to cut it in two at its middle.",
+  join: "Tap a line or an arc: it is joined with the one it continues (a line on the same axis, an arc on the same circle) - one curve from then on.",
 };
 
 /**
@@ -187,6 +189,7 @@ function hintOf(kind: Kind): string {
   if (kind === "circle" && memory.circle === "3pt") return "Tap three points on the circle's edge.";
   if (kind === "fillet" && memory.corner === "chamfer") return "Tap a corner where two lines meet to cut it off straight.";
   if (kind === "spline" && memory.spline === "control") return "Tap points that pull the curve towards them. Tap the first to close it, or double-tap to stop.";
+  if (kind === "split" && memory.split === "point") return "Tap a curve right where it should be broken: it is cut in two there (Break at Point).";
   if (kind === "trim" && memory.trim === "join") return "Tap a line to merge it with the one it continues.";
   if (kind === "spline" && memory.spline === "draw") return isTouchDevice ? "Draw with one finger, like a pencil (two move the view). End where you began to close it." : "Press and drag to draw, like a pencil. End where you began to close it.";
   return HINTS[kind];
@@ -202,7 +205,7 @@ function describePieces(es: SketchEntity[]): string {
   return [part(n("line"), "line", "lines"), part(n("arc"), "arc", "arcs"), part(n("circle"), "circle", "circles"), part(n("spline"), "curve", "curves")].filter(Boolean).join(", ");
 }
 
-const memory = { arc: "3pt" as "3pt" | "center", circle: "center" as "center" | "2pt" | "3pt", corner: "round" as "round" | "chamfer", textFont: "roboto", trim: "cut" as "cut" | "join", offsetMode: "chain" as "edge" | "chain", pattern: "patternLinear" as "patternLinear" | "patternCircular", rect: "center" as "diagonal" | "center" | "3pt", ellipse: "center" as "center" | "axis" | "box", slot: "cc" as "cc" | "overall" | "center", spline: "fit" as "fit" | "control" | "draw", sides: 6, fillet: 2, offset: 2, textSize: storedTextSize(), textAlign: "left" as TextAlign };
+const memory = { arc: "3pt" as "3pt" | "center", circle: "center" as "center" | "2pt" | "3pt", corner: "round" as "round" | "chamfer", textFont: "roboto", trim: "cut" as "cut" | "join", offsetMode: "chain" as "edge" | "chain", pattern: "patternLinear" as "patternLinear" | "patternCircular", rect: "center" as "diagonal" | "center" | "3pt", ellipse: "center" as "center" | "axis" | "box", slot: "cc" as "cc" | "overall" | "center", spline: "fit" as "fit" | "control" | "draw", sides: 6, fillet: 2, offset: 2, textSize: storedTextSize(), textAlign: "left" as TextAlign, split: "middle" as "middle" | "point" };
 
 /** Fill Pattern as it was last used: the next shape filled starts the same. */
 // (Its sizes are shares of the shape filled, in hundredths: 5 is about twenty rows across a shape of any size.)
@@ -212,7 +215,7 @@ const fillMemory: Omit<SketchFill, "id" | "at"> = { kind: "lines", spacing: 5, a
  * The way each tool draws (Rectangle: Center, Diagonal...) survives a reload:
  * a window drawn all by centre rectangles came back to Diagonal halfway through.
  */
-const VARIANTS: Record<string, readonly string[]> = { ellipse: ["center", "axis", "box"], slot: ["cc", "overall", "center"], rect: ["diagonal", "center", "3pt"], circle: ["center", "2pt", "3pt"], arc: ["3pt", "center"], spline: ["fit", "control", "draw"], corner: ["round", "chamfer"], trim: ["cut", "join"] };
+const VARIANTS: Record<string, readonly string[]> = { ellipse: ["center", "axis", "box"], slot: ["cc", "overall", "center"], rect: ["diagonal", "center", "3pt"], circle: ["center", "2pt", "3pt"], arc: ["3pt", "center"], spline: ["fit", "control", "draw"], corner: ["round", "chamfer"], trim: ["cut", "join"], split: ["middle", "point"] };
 try {
   const saved = JSON.parse(localStorage.getItem("sg.sketchVariants") ?? "{}") as Record<string, string>;
   for (const [k, v] of Object.entries(saved)) if (VARIANTS[k]?.includes(v)) (memory as unknown as Record<string, string>)[k] = v;
@@ -1436,8 +1439,8 @@ export class SketchTool implements Tool {
       variantsWhenActive: true,
       ...extra,
     });
-    const icons: Partial<Record<Kind, string>> = { ellipse: "ellipse", slot: "slot", rect: "rect", trim: "trim", arc: "arc", circle: "circle", fillet: "sketchFillet", bodyDraw: "bodyDraw" };
-    const variant = <T extends string>(kind: Kind, key: "rect" | "spline" | "trim" | "arc" | "circle" | "corner" | "ellipse" | "slot", options: [T, string, string?][]): ToolItem[] =>
+    const icons: Partial<Record<Kind, string>> = { ellipse: "ellipse", slot: "slot", rect: "rect", trim: "trim", arc: "arc", circle: "circle", fillet: "sketchFillet", bodyDraw: "bodyDraw", split: "splitLine" };
+    const variant = <T extends string>(kind: Kind, key: "rect" | "spline" | "trim" | "arc" | "circle" | "corner" | "ellipse" | "slot" | "split", options: [T, string, string?][]): ToolItem[] =>
       options.map(([v, l, s]) => ({ id: `${kind}-${v}`, label: l, ...(s ? { brief: s } : {}), icon: icons[kind] ?? "spline", active: memory[key] === v, run: () => (((memory as unknown as Record<string, string>)[key] = v), storeVariants(), this.setKind(kind)) }) as ToolItem);
     app.ui.setTools([
       exit,
@@ -1475,8 +1478,9 @@ export class SketchTool implements Tool {
       t("trim", "Trim", "trim", "T", { sub: memory.trim === "cut" ? "Cut" : "Join", children: variant("trim", "trim", [["cut", "Cut"], ["join", "Join lines"]]) }),
       t("align", "Align", "alignLine"),
       t("extend", "Extend", "extend", "E"),
-      t("split", "Split", "splitLine"),
+      t("split", memory.split === "point" ? "Break at Point" : "Split", "splitLine", undefined, { sub: memory.split === "point" ? "where you tap" : "at the middle", children: variant("split", "split", [["middle", "Split (at the middle)"], ["point", "Break at Point"]]) }),
       t("break", "Break", "breakLine"),
+      t("join", "Join", "joinCurves"),
       t("move", "Move/Rotate", "move", "M"),
       // Turned about a point tapped (a tie rod a quarter way round the axis
       // centre): the code had it, the menu didn't.
@@ -2563,7 +2567,7 @@ export class SketchTool implements Tool {
       }
       return;
     }
-    if (["trim", "delete", "extend", "offset", "split", "break", "dimension", "fillet", "align"].includes(this.kind) || this.isSelectionTool()) {
+    if (["trim", "delete", "extend", "offset", "split", "break", "join", "dimension", "fillet", "align"].includes(this.kind) || this.isSelectionTool()) {
       const hit = this.app.view.pick(p.x, p.y, { curves: this.sketchId ?? true, profiles: false, bodies: false, planes: false, axes: false, edgeTolPx: p.tol });
       const onCurve = hit?.kind === "curve" && hit.sketch === this.sketchId;
       this.app.setHover(onCurve ? { kind: "curve", sketch: hit.sketch, entity: hit.entity } : null);
@@ -4097,7 +4101,9 @@ export class SketchTool implements Tool {
       case "extend":
         return this.tapCurve(p, (id, uv) => this.tapExtend(id, uv));
       case "split":
-        return this.tapCurve(p, (id, uv) => this.tapSplit(id, uv, p.shift));
+        return this.tapCurve(p, (id, uv) => this.tapSplit(id, uv, p.shift || memory.split === "point"));
+      case "join":
+        return this.tapCurve(p, (id, uv) => this.tapJoin(id, uv));
       case "break":
         return this.tapCurve(p, (id, uv) => this.tapBreak(id, uv));
       case "dimension":
@@ -6347,7 +6353,7 @@ export class SketchTool implements Tool {
       if (this.phase === "draw" && !this.sdrag) this.refreshPreview();
     }
     // Tools with nothing to set show the step just done.
-    if (["trim", "extend", "split", "break", "align", "delete", "project"].includes(this.kind)) this.updatePanel();
+    if (["trim", "extend", "split", "break", "join", "align", "delete", "project"].includes(this.kind)) this.updatePanel();
   }
 
   private commitAdd(es: SketchEntity[], cs: SketchConstraint[] = []): void {
@@ -6473,9 +6479,11 @@ export class SketchTool implements Tool {
   /** Trim's Join mode: a line and the line on its axis it touches become one. */
   private tapJoin(id: string, uv: Vec2): void {
     if (id.startsWith("bnd-")) return this.app.ui.toast("Face edges can't be joined");
-    const out = joinCollinear(this.entities, id, uv);
-    if (!out) return this.app.ui.toast("No line on the same axis touches this one");
+    const out = joinCurves(this.entities, id, uv);
+    if (!out) return this.app.ui.toast("Nothing to join it with: a line on the same axis, or an arc on the same circle, meeting it end to end");
     const joined = out.entities.find((x) => x.id === id)!;
+    // (Two arcs that made the whole circle: it has no ends - what was held at them goes.)
+    if (joined.kind === "circle") return this.commit(out.entities, this.constraints.filter((c) => !c.curves?.some((x) => x === out.removed || x === id) && !c.pts?.some((r) => r.e === out.removed || r.e === id)));
     const old = new Map(this.entities.map((x) => [x.id, x]));
     const ends = [["a", (joined as { a: Vec2 }).a], ["b", (joined as { b: Vec2 }).b]] as const;
     const tol = 1e-6 * (1 + Math.hypot(...((joined as { a: Vec2 }).a)));

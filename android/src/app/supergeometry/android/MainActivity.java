@@ -268,7 +268,16 @@ public class MainActivity extends Activity {
             try (OutputStream os = getContentResolver().openOutputStream(data.getData(), "wt")) {
                 if (os == null) throw new Exception("no place to write");
                 os.write(bytes);
-                toast("Zapisano: " + nameOf(data.getData()));
+                Uri uri = data.getData();
+                String shown = nameOf(uri);
+                toast("Zapisano: " + shown);
+                // (Kept: File > Save writes over it from now on, after a restart too.)
+                try {
+                    getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                } catch (Exception ignored) {
+                }
+                String js = "window.sgSavedAt&&sgSavedAt(" + org.json.JSONObject.quote(uri.toString()) + "," + org.json.JSONObject.quote(shown == null ? name : shown) + ")";
+                web.post(() -> web.evaluateJavascript(js, null));
             } catch (Exception e) {
                 toast("Nie udało się zapisać: " + e.getMessage());
                 report("error", "saveFile " + name + ": " + e);
@@ -575,6 +584,24 @@ public class MainActivity extends Activity {
                     saveBytes = null;
                 }
             });
+        }
+        /** File > Save: written over a document saved before (Save as). False: it could not be - Save as asks again. */
+        @JavascriptInterface
+        public boolean writeTo(String uri, String base64) {
+            try {
+                byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+                Uri u = Uri.parse(uri);
+                try (OutputStream os = getContentResolver().openOutputStream(u, "wt")) {
+                    if (os == null) return false;
+                    os.write(bytes);
+                }
+                String shown = nameOf(u);
+                runOnUiThread(() -> toast("Zapisano: " + shown));
+                return true;
+            } catch (Exception e) {
+                report("error", "writeTo: " + e);
+                return false;
+            }
         }
         /** The web app's settings, kept here too: they come back if the WebView's own storage is lost. */
         @JavascriptInterface

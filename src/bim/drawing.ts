@@ -9,6 +9,8 @@ import type { DimText, DrawingDim, DrawingMark, DrawingNote, DrawingOptions, Pro
 import type { ProjectedView, ViewSpec } from "../kernel/protocol";
 import { icons, type IconName } from "../ui/icons";
 import { el, textButton } from "../ui/ui";
+import { settings } from "../settings";
+import { sheetLookFilter } from "./sheetLook";
 import { textField as typingBox } from "../ui/textField";
 import { UNIT_MM } from "../units";
 import type { AppContext } from "../tools/tool";
@@ -18,6 +20,7 @@ import { sheetToDXF } from "../io/sheetDxf";
 import { zip } from "../io/threemf";
 import { partsList, printPage, type PartRow } from "./sheet";
 import {
+  shapeSVG,
   arrangeDims,
   drawingsOf,
   putDrawing,
@@ -76,7 +79,13 @@ type ToolId =
   | "center"
   | "cline"
   | "clineLines"
-  | "cross";
+  | "cross"
+  | "leader"
+  | "polyline"
+  | "spline"
+  | "cloud";
+/** The tools that draw by hand on the sheet, a point at a time. */
+const SHAPE_TOOLS: ToolId[] = ["leader", "polyline", "spline", "cloud"];
 const TOOL_HINT: Record<ToolId, string> = {
   arcAngle: "Tap an arc for the angle it goes round",
   minmax: "Tap a point, an edge or a circle, then another: the distance between them (nearest; Max in the bar for the farthest)",
@@ -97,6 +106,10 @@ const TOOL_HINT: Record<ToolId, string> = {
   cline: "Tap a point, then another: a centreline through them",
   clineLines: "Tap a straight edge, then the one opposite it: the centreline between them",
   cross: "Tap a straight edge, then another: a mark where they'd meet (a rounded corner's sharp corner)",
+  leader: "Tap where the arrow points, then where it bends and ends - Finish (or a double tap) to write its words",
+  polyline: "Tap point after point - Finish (or a double tap) ends the line",
+  spline: "Tap the points the curve goes through - Finish (or a double tap) ends it",
+  cloud: "Tap one corner of the area to mark, then the opposite one: a revision cloud round it",
 };
 
 type P2 = [number, number];
@@ -160,11 +173,16 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   const dxfBtn = el("button", "text-btn", "DXF");
   dxfBtn.title = "This drawing as a DXF file (for CAD programs)";
   const propsBtn = el("button", "text-btn on", "Properties");
+  const toolsBtn = el("button", "text-btn on bim-tools-btn", "Tools");
+  toolsBtn.title = "Show or hide the tools at the left (or swipe from the left edge)";
   const close = el("button", "bim-close");
   close.innerHTML = icons.close;
   close.title = "Exit Drawing";
   close.setAttribute("aria-label", "Exit Drawing");
-  bar.append(name, print, svgBtn, dxfBtn, propsBtn, close);
+  const lookBtn = el("button", "text-btn bim-look-btn");
+  lookBtn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg>';
+  lookBtn.title = "The sheet's colours on the screen (printing and files stay black on white)";
+  bar.append(toolsBtn, name, print, svgBtn, dxfBtn, lookBtn, propsBtn, close);
   const work = el("div", "bim-dwork");
   const tools = el("div", "bim-dtools");
   const stage = el("div", "bim-dstage");
@@ -174,6 +192,84 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   stage.append(paper, hint);
   const props = el("div", "bim-props");
   work.append(tools, stage, props);
+  // ---- The tools at the left fold away and come back: the Tools button, a tab at the sheet's left edge, a swipe
+  // from that edge (or back over the tools). A narrow screen folds them while a tool is used and brings them back
+  // when it is done.
+  const narrowScreen = () => window.matchMedia("(max-width: 700px)").matches || document.documentElement.dataset.screen === "phone";
+  const toolsTab = el("button", "bim-dtools-tab");
+  toolsTab.innerHTML = "›";
+  toolsTab.title = "Tools";
+  stage.append(toolsTab);
+  const setToolsShown = (show: boolean) => {
+    work.classList.toggle("tools-folded", !show);
+    toolsBtn.classList.toggle("on", show);
+  };
+  toolsBtn.addEventListener("click", () => setToolsShown(work.classList.contains("tools-folded")));
+  toolsTab.addEventListener("click", () => setToolsShown(true));
+  {
+    let swipe: { x: number; y: number; open: boolean } | null = null;
+    const down = (open: boolean) => (e: PointerEvent) => {
+      const r = stage.getBoundingClientRect();
+      if (open && e.clientX - r.left > 24) return;
+      swipe = { x: e.clientX, y: e.clientY, open };
+    };
+    stage.addEventListener("pointerdown", down(true), true);
+    tools.addEventListener("pointerdown", down(false), true);
+    window.addEventListener("pointermove", (e) => {
+      if (!swipe) return;
+      const dx = e.clientX - swipe.x;
+      if (Math.abs(e.clientY - swipe.y) > 40) return void (swipe = null);
+      if (swipe.open && dx > 40) (setToolsShown(true), (swipe = null));
+      else if (!swipe.open && dx < -50) (setToolsShown(false), (swipe = null));
+    });
+    window.addEventListener("pointerup", () => (swipe = null));
+  }
+
+  // ---- The sheet's colours on the screen: as the app's theme (dark: light lines on a dark sheet), white paper,
+  // dark, blueprint, or two colours of one's own. Only what is shown changes - printing, PDF, SVG and DXF stay
+  // black on white. (An SVG filter maps white to the paper's colour and black to the lines'.)
+  const applyLook = () => {
+    const look = settings.value.sheetLook;
+    const th = document.documentElement.dataset.theme;
+    const dark = th !== "light";
+    const pair: [string, string] | null =
+      look === "paper" ? null
+      : look === "dark" || (look === "theme" && dark) ? [th === "amoled" ? "#050505" : "#1e2126", "#e4e7ec"]
+      : look === "blueprint" ? ["#0f3460", "#e8f1ff"]
+      : look === "custom" ? [settings.value.sheetPaper, settings.value.sheetInk]
+      : null;
+    sheetLookFilter(pair);
+    paper.classList.toggle("sheet-tinted", !!pair);
+  };
+  applyLook();
+  const onLook = () => applyLook();
+  settings.onChange(onLook);
+  lookBtn.addEventListener("click", (e) => {
+    const r = lookBtn.getBoundingClientRect();
+    const LOOKS: [typeof settings.value.sheetLook, string][] = [["theme", "As the app's theme"], ["paper", "White paper"], ["dark", "Dark"], ["blueprint", "Blueprint"], ["custom", "My own colours…"]];
+    app.ui.menu(r.left, r.bottom + 4, LOOKS.map(([k, label]) => ({
+      label,
+      checked: settings.value.sheetLook === k,
+      run: () => {
+        if (k !== "custom") return void (settings.set("sheetLook", k), applyLook());
+        void pickColours();
+      },
+    })));
+    e.stopPropagation();
+  });
+  const pickColours = async () => {
+    const paperC = document.createElement("input");
+    paperC.type = "color";
+    paperC.value = settings.value.sheetPaper;
+    const inkC = document.createElement("input");
+    inkC.type = "color";
+    inkC.value = settings.value.sheetInk;
+    const live = () => (settings.set("sheetPaper", paperC.value), settings.set("sheetInk", inkC.value), settings.set("sheetLook", "custom"), applyLook());
+    paperC.addEventListener("input", live);
+    inkC.addEventListener("input", live);
+    await form("The sheet's colours", [["Paper", paperC], ["Lines and text", inkC]], "Only on the screen: printing and files stay black on white.");
+    live();
+  };
   back.append(bar, work);
   document.body.append(back);
   paper.append(el("div", "bim-sub", "Drawing the views…"));
@@ -290,6 +386,8 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   let tool: ToolId | null = null;
   let selected: string | null = null;
   let picks: Pick[] = [];
+  /** The points of a line being drawn by hand (paper mm). */
+  let shapePts: P2[] = [];
   /** While dragging: the drawing as it would be (committed when let go). */
   let draft: DrawingOptions | null = null;
   /** Where each item number's circle is drawn now (dragged from there). */
@@ -312,6 +410,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     });
 
   const shut = () => {
+    settings.offChange(onLook);
     resized.disconnect();
     cancelAnimationFrame(glide);
     back.remove();
@@ -438,6 +537,11 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   };
   /** What the tool has picked so far, shown on the sheet. */
   const picksSVG = (): string => {
+    if (tool && SHAPE_TOOLS.includes(tool) && shapePts.length) {
+      const kind = tool === "leader" ? "leader" : tool === "spline" ? "spline" : tool === "cloud" ? "line" : "line";
+      const dots = shapePts.map((P) => `<circle cx="${P[0]}" cy="${P[1]}" r="0.8" fill="#1a73e8"/>`).join("");
+      return (shapePts.length > 1 ? shapeSVG({ id: "draft", kind, pts: shapePts }, 0.35, "#1a73e8") : "") + dots;
+    }
     if (!tool || !picks.length || !layout) return "";
     const at = (k: Pick) => {
       const p = layout!.views.find((v) => v.id === k.view);
@@ -671,6 +775,8 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       const img = o.images.find((m) => m.id === id);
       if (note) next.notes = o.notes.map((n) => (n === note ? { ...n, x: note.x + dx, y: note.y + dy } : n));
       if (img) next.images = o.images.map((m) => (m === img ? { ...m, x: img.x + dx, y: img.y + dy } : m));
+      const shp = o.shapes.find((s) => s.id === id);
+      if (shp) next.shapes = o.shapes.map((s) => (s === shp ? { ...s, pts: s.pts.map((P): P2 => [P[0] + dx, P[1] + dy]) } : s));
       if (dim) {
         const p = layout.views.find((v) => v.id === dim.view);
         if (p) Object.assign(next, withDim(o, movedDim(dim, p, q, [dx, dy], dimsOf(o))));
@@ -712,8 +818,16 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   paper.addEventListener("pointercancel", endDrag);
   // A double tap: on a note, write it again; on a dimension, its text and tolerance; on the empty paper, see it closer (or all of it again).
   paper.addEventListener("dblclick", (e) => {
+    if (tool && SHAPE_TOOLS.includes(tool) && tool !== "cloud") {
+      // (The double tap put the same point on twice: once.)
+      const n = shapePts.length;
+      if (n >= 2 && len2(sub2(shapePts[n - 1], shapePts[n - 2])) < 1) shapePts.pop();
+      return finishShape(true);
+    }
     if (tool) return;
     const id = (e.target as Element).closest("[data-ann]")?.getAttribute("data-ann");
+    const sh = opts().shapes.find((x) => x.id === id);
+    if (sh?.kind === "leader") return wordsInput(sh.id, e.clientX, e.clientY);
     const n = opts().notes.find((x) => x.id === id);
     if (n) return noteInput([n.x, n.y], e.clientX, e.clientY, n);
     const d = dimsOf(opts()).find((x) => x.id === id);
@@ -755,8 +869,13 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
 
   // ---- The dimension and note tools
   const startTool = (t: ToolId | null) => {
+    // A line drawn by hand, left half way: kept as it is (two points or more).
+    if (tool && SHAPE_TOOLS.includes(tool) && t !== tool) finishShape(false);
     tool = t;
     picks = [];
+    shapePts = [];
+    // A narrow screen: the tools fold away while one is used, and come back when it is done.
+    if (narrowScreen()) setToolsShown(!t);
     selected = null;
     hint.hidden = !t;
     paper.classList.toggle("picking", !!t);
@@ -767,7 +886,68 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     hint.innerHTML = "";
     const done = el("button", "text-btn on", "Done");
     done.addEventListener("click", () => startTool(null));
-    hint.append(el("span", "", msg), done);
+    hint.append(el("span", "", msg));
+    if (tool && SHAPE_TOOLS.includes(tool) && tool !== "cloud") {
+      const fin = el("button", "text-btn", "Finish");
+      fin.title = "End this one (Enter, or a double tap) - the tool stays on for the next";
+      (fin as HTMLButtonElement).disabled = shapePts.length < 2;
+      fin.addEventListener("click", () => finishShape(true));
+      const undo = el("button", "text-btn", "↶");
+      undo.title = "Take the last point back";
+      (undo as HTMLButtonElement).disabled = !shapePts.length;
+      undo.addEventListener("click", () => (shapePts.pop(), showHint(TOOL_HINT[tool!]), render()));
+      hint.append(undo, fin);
+    }
+    hint.append(done);
+  };
+  /** The line being drawn by hand ends here: kept (two points or more); a leader asks for its words. */
+  const finishShape = (ask: boolean) => {
+    const kind = tool === "leader" ? "leader" : tool === "spline" ? "spline" : tool === "polyline" ? "line" : null;
+    const pts = shapePts;
+    shapePts = [];
+    if (!kind || pts.length < 2) return void (tool && showHint(TOOL_HINT[tool]), render());
+    const id = annId("shape");
+    const o = opts();
+    set({ shapes: [...o.shapes, { id, kind, pts }] });
+    if (kind === "leader" && ask) {
+      const E = pts[pts.length - 1];
+      const [cx, cy] = clientOf(E);
+      wordsInput(id, cx, cy);
+    }
+    if (tool) showHint(TOOL_HINT[tool]);
+  };
+  /** A leader's words, typed where it ends (empty: just the arrow). */
+  const wordsInput = (id: string, cx: number, cy: number) => {
+    closeNote?.();
+    const s = opts().shapes.find((x) => x.id === id);
+    if (!s) return;
+    const input = typingBox("bim-note-input");
+    input.placeholder = "Text";
+    input.value = s.text ?? "";
+    const r = stage.getBoundingClientRect();
+    stage.append(input);
+    input.style.left = `${Math.max(4, Math.min(cx - r.left + 8, r.width - input.offsetWidth - 4))}px`;
+    input.style.top = `${Math.max(4, Math.min(cy - r.top - 14, r.height - input.offsetHeight - 4))}px`;
+    setTimeout(() => input.focus(), 0);
+    let done = false;
+    const finish = (keep: boolean) => {
+      if (done) return;
+      done = true;
+      closeNote = null;
+      input.remove();
+      if (!keep) return;
+      const o = opts();
+      const words = input.value.trim();
+      set({ shapes: o.shapes.map((x) => (x.id === id ? { ...x, text: words || undefined } : x)) });
+    };
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") finish(true);
+      if (e.key === "Escape") finish(false);
+    });
+    closeNote = () => finish(true);
+    // (Deferred: a tool button tapped while writing is pressed before the tools are drawn again.)
+    input.addEventListener("blur", () => setTimeout(() => finish(true), 250));
   };
   const addDim = (d: DrawingDim) => {
     // The same edge (or circle) dimensioned again: the one it has is picked instead.
@@ -1154,6 +1334,20 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       startTool(null);
       selected = `view:${id}`;
       render();
+    } else if (tool && SHAPE_TOOLS.includes(tool)) {
+      // A point of a line drawn by hand: on a corner, a middle or a centre of a view when near one.
+      const snap = pointAt(views, layout, q, tol);
+      const at: P2 = snap ? toPaper(placedOf(snap.view), snap.p) : q;
+      shapePts.push(at);
+      if (tool === "cloud" && shapePts.length === 2) {
+        const [a, b] = shapePts;
+        shapePts = [];
+        if (Math.abs(a[0] - b[0]) < 2 || Math.abs(a[1] - b[1]) < 2) return app.ui.toast("Tap two opposite corners of the area");
+        set({ shapes: [...opts().shapes, { id: annId("shape"), kind: "cloud", pts: [a, b] }] });
+        return showHint(TOOL_HINT.cloud);
+      }
+      showHint(TOOL_HINT[tool]);
+      render();
     } else if (tool === "note") {
       // On an edge: a note pointing at it, a little up and out from it.
       const hit = edgeAt(views, layout, q, tol);
@@ -1254,7 +1448,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     } else if (isOverall(id)) {
       set({ overallDims: { ...o.overallDims, [id]: { ...o.overallDims[id], hidden: true } } });
       app.ui.toast("Overall size taken off: Overall sizes, off and on again, brings it back");
-    } else set({ dims: o.dims.filter((d) => d.id !== id), notes: o.notes.filter((n) => n.id !== id), marks: o.marks.filter((m) => m.id !== id), images: o.images.filter((m) => m.id !== id) });
+    } else set({ dims: o.dims.filter((d) => d.id !== id), notes: o.notes.filter((n) => n.id !== id), marks: o.marks.filter((m) => m.id !== id), images: o.images.filter((m) => m.id !== id), shapes: o.shapes.filter((s) => s.id !== id) });
   };
   /** Every dimension on the sheet laid out by the book: rows out from the views, shorter inside longer, values clear. */
   const arrange = () => {
@@ -1417,6 +1611,26 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
           const [cx, cy] = clientOf([n.x, n.y]);
           noteInput([n.x, n.y], cx, cy, n);
         });
+      } else if (o.shapes.some((s) => s.id === id)) {
+        const s = o.shapes.find((x) => x.id === id)!;
+        const put = (patch: Partial<typeof s>) => set({ shapes: o.shapes.map((x) => (x === s ? { ...x, ...patch } : x)) });
+        hint.append(el("span", "", s.kind === "leader" ? "Leader" : s.kind === "spline" ? "Spline" : s.kind === "cloud" ? "Revision cloud" : "Line"));
+        if (s.kind !== "cloud") {
+          // Its arrowhead: the drawing's, or one of its own.
+          const kinds: [string, string][] = [["", s.kind === "leader" ? "Arrow: the drawing's" : "No arrow"], ["filled", "Arrow: filled"], ["open", "Arrow: open"], ["dot", "Arrow: dot"], ["tick", "Arrow: tick"], ...(s.kind === "leader" ? [["none", "No arrow"] as [string, string]] : [])];
+          const sel = select(s.arrow ?? "", kinds);
+          sel.classList.add("bim-dim-arrow");
+          sel.addEventListener("change", () => put({ arrow: (sel.value || undefined) as typeof s.arrow }));
+          hint.append(sel);
+        }
+        button("Dashed", () => put({ dashed: s.dashed ? undefined : true }), !!s.dashed);
+        if (s.kind === "line" || s.kind === "spline") button("Closed", () => put({ closed: s.closed ? undefined : true }), !!s.closed);
+        if (s.kind === "leader")
+          button("Text", () => {
+            const E = s.pts[s.pts.length - 1];
+            const [cx, cy] = clientOf(E);
+            wordsInput(s.id, cx, cy);
+          });
       } else hint.append(el("span", "", "Centreline"));
     }
     button("Delete", removeSelected);
@@ -1603,6 +1817,10 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       if (tool) startTool(null);
       else if (selected) (selected = null), render();
       else shut();
+    } else if (e.key === "Enter" && tool && SHAPE_TOOLS.includes(tool)) {
+      e.preventDefault();
+      e.stopPropagation();
+      finishShape(true);
     } else if ((e.key === "Delete" || e.key === "Backspace") && selected) {
       e.preventDefault();
       e.stopPropagation();
@@ -1624,6 +1842,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       if (ball) set({ balloonAt: { ...o.balloonAt, [id.slice(8)]: [ball.x + dx, ball.y + dy] } });
       else if (note) set({ notes: o.notes.map((n) => (n === note ? { ...n, x: note.x + dx, y: note.y + dy } : n)) });
       else if (img) set({ images: o.images.map((m) => (m === img ? { ...m, x: img.x + dx, y: img.y + dy } : m)) });
+      else if (o.shapes.some((s) => s.id === id)) set({ shapes: o.shapes.map((s) => (s.id === id ? { ...s, pts: s.pts.map((P): P2 => [P[0] + dx, P[1] + dy]) } : s)) });
       else if (dim) {
         const out = dx - dy;
         const far = Math.max(1, Math.abs(dim.offset) + out);
@@ -1641,7 +1860,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   window.addEventListener("keydown", onKey, true);
 
   // ---- The tools at the left
-  let open: "views" | "dims" | "marks" | null = null;
+  let open: "views" | "dims" | "marks" | "draw" | null = null;
   const renderTools = () => {
     // The tools at the top; the sheets (the project's drawings) in their own pane under them, scrolling by itself.
     const keptScroll = tools.querySelector(".bim-dsheets-list")?.scrollTop;
@@ -1710,6 +1929,13 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       pick("cross", "Intersection Mark", "close");
     }
     button("Note", "text", () => startTool(tool === "note" ? null : "note"), { on: tool === "note" });
+    button("Annotate", "spline", () => ((open = open === "draw" ? null : "draw"), renderTools()), { on: open === "draw" || (!!tool && SHAPE_TOOLS.includes(tool)) });
+    if (open === "draw") {
+      pick("leader", "Leader", "leader");
+      pick("polyline", "Line", "line");
+      pick("spline", "Spline", "spline");
+      pick("cloud", "Revision Cloud", "cloud");
+    }
     button("Image", "image", () => void addImage());
     button("Delete", "trash", removeSelected, { disabled: !selected });
 
@@ -1965,6 +2191,28 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
           ["comma", "Comma"],
         ],
         (v) => set({ comma: v === "comma" || undefined }),
+      ),
+    );
+    row(
+      "Arrowheads",
+      choose(
+        o.arrowStyle,
+        [
+          ["filled", "Filled"],
+          ["open", "Open"],
+          ["dot", "Dot"],
+          ["tick", "Architectural tick"],
+          ["none", "None"],
+        ],
+        (v) => set({ arrowStyle: v === "filled" ? undefined : (v as Opts["arrowStyle"]) }),
+      ),
+    );
+    row(
+      "Arrow size",
+      choose(
+        o.arrowSize,
+        [1.5, 2, 2.5, 3, 3.5, 4, 5].map((n) => [n, `${String(n).replace(".", o.comma ? "," : ".")} mm`] as [number, string]),
+        (v) => set({ arrowSize: v === 3 ? undefined : v }),
       ),
     );
 

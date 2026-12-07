@@ -570,6 +570,12 @@ export class SelectTool implements Tool {
       this.app.setSelection([]);
       return;
     }
+    // A finger (or pen) held still: the radial menu there, as set (Settings > Controls > Touch) - the tools of what
+    // is picked, or your own. (The menu with its search box popped the keyboard up.)
+    if (p.type !== "mouse" && settings.value.touchHold === "radial" && this.app.openRadialAt) {
+      const r = this.app.view.canvas.getBoundingClientRect();
+      return this.app.openRadialAt(r.left + p.x, r.top + p.y);
+    }
     const rows: (MenuRow | "-")[] = [];
     if (this.app.selection.length) {
       // Its tools by group, as the line at the bottom has them (Create, Modify, Transform...): each group folded

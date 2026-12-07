@@ -11,7 +11,7 @@
 //
 // This file makes the sheet (SVG, mm); drawing.ts shows it and edits it.
 
-import type { DrawingDetail, DrawingDim, DrawingImage, DrawingMark, DrawingNote, DrawingOptions, DrawingSection, DrawingView, ProjectDoc, ProjectInfo, ViewOrient } from "../doc/types";
+import type { ArrowStyle, DrawingShape, DrawingDetail, DrawingDim, DrawingImage, DrawingMark, DrawingNote, DrawingOptions, DrawingSection, DrawingView, ProjectDoc, ProjectInfo, ViewOrient } from "../doc/types";
 import type { ProjectedView, ViewSpec } from "../kernel/protocol";
 import { trim, UNIT_MM, units } from "../units";
 import { fmtMass } from "./materials";
@@ -89,6 +89,9 @@ export function drawingOptions(doc: ProjectDoc) {
     extra: o.extra ?? [],
     isoScale: o.isoScale,
     images: o.images ?? [],
+    shapes: o.shapes ?? [],
+    arrowSize: o.arrowSize ?? 3,
+    arrowStyle: (o.arrowStyle ?? "filled") as ArrowStyle,
   };
 }
 export type Opts = ReturnType<typeof drawingOptions>;
@@ -568,13 +571,107 @@ function labelSVG(x: number, y: number, label: string | DimLabel, size: number, 
   return angle ? `<g transform="rotate(${f(angle)} ${f(x)} ${f(y)})">${out}</g>` : out;
 }
 
-/** A filled arrowhead, 3 mm long, its tip at (x, y), pointing along (dx, dy). */
-function arrow(x: number, y: number, dx: number, dy: number, color: string): string {
-  const l = 3;
-  const w = 0.9;
+/** The drawing's arrowheads: how long (mm) and what kind - set for each sheet drawn (drawingSVG). */
+let ARROW_L = 3;
+let ARROW_STYLE: ArrowStyle = "filled";
+
+/** An arrowhead, its tip at (x, y), pointing along (dx, dy): the drawing's kind and size, or the one given. */
+function arrow(x: number, y: number, dx: number, dy: number, color: string, style: ArrowStyle = ARROW_STYLE): string {
+  const l = ARROW_L;
+  const w = l * 0.3;
   const bx = x - dx * l;
   const by = y - dy * l;
-  return `<path d="M${f(x)} ${f(y)}L${f(bx - dy * w)} ${f(by + dx * w)}L${f(bx + dy * w)} ${f(by - dx * w)}Z" fill="${color}"/>`;
+  switch (style) {
+    case "none":
+      return "";
+    case "open":
+      return `<path d="M${f(bx - dy * w)} ${f(by + dx * w)}L${f(x)} ${f(y)}L${f(bx + dy * w)} ${f(by - dx * w)}" stroke="${color}" stroke-width="${f(l * 0.08)}" fill="none" stroke-linejoin="round"/>`;
+    case "dot":
+      return `<circle cx="${f(x)}" cy="${f(y)}" r="${f(l * 0.22)}" fill="${color}"/>`;
+    case "tick": {
+      // An architectural tick: a short bold stroke across the line at 45°.
+      const k = l * 0.42;
+      const ax = (dx - dy) * Math.SQRT1_2;
+      const ay = (dy + dx) * Math.SQRT1_2;
+      return `<path d="M${f(x - ax * k)} ${f(y - ay * k)}L${f(x + ax * k)} ${f(y + ay * k)}" stroke="${color}" stroke-width="${f(l * 0.14)}" stroke-linecap="round"/>`;
+    }
+    default:
+      return `<path d="M${f(x)} ${f(y)}L${f(bx - dy * w)} ${f(by + dx * w)}L${f(bx + dy * w)} ${f(by - dx * w)}Z" fill="${color}"/>`;
+  }
+}
+
+/** A smooth curve through the points (Catmull-Rom, as cubic Béziers); closed: back round to the first. */
+export function splinePath(pts: [number, number][], closed = false): string {
+  if (pts.length < 2) return "";
+  if (pts.length === 2 && !closed) return `M${f(pts[0][0])} ${f(pts[0][1])}L${f(pts[1][0])} ${f(pts[1][1])}`;
+  const n = pts.length;
+  const at = (i: number) => (closed ? pts[(i + n) % n] : pts[Math.max(0, Math.min(n - 1, i))]);
+  let d = `M${f(pts[0][0])} ${f(pts[0][1])}`;
+  for (let i = 0; i < (closed ? n : n - 1); i++) {
+    const [p0, p1, p2, p3] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
+    const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+    d += `C${f(c1[0])} ${f(c1[1])} ${f(c2[0])} ${f(c2[1])} ${f(p2[0])} ${f(p2[1])}`;
+  }
+  return closed ? d + "Z" : d;
+}
+
+/** A revision cloud round the box a and b span: arcs bulging out, about `bump` mm each. */
+export function cloudPath(a: [number, number], b: [number, number], bump = 5): string {
+  const x0 = Math.min(a[0], b[0]);
+  const x1 = Math.max(a[0], b[0]);
+  const y0 = Math.min(a[1], b[1]);
+  const y1 = Math.max(a[1], b[1]);
+  const corners: [number, number][] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  let d = `M${f(x0)} ${f(y0)}`;
+  for (let i = 0; i < 4; i++) {
+    const A = corners[i];
+    const B = corners[(i + 1) % 4];
+    const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
+    const k = Math.max(1, Math.round(len / bump));
+    const r = len / k / 2;
+    for (let j = 1; j <= k; j++) {
+      const P = [A[0] + ((B[0] - A[0]) * j) / k, A[1] + ((B[1] - A[1]) * j) / k];
+      d += `A${f(r)} ${f(r)} 0 0 1 ${f(P[0])} ${f(P[1])}`;
+    }
+  }
+  return d + "Z";
+}
+
+/** A line drawn by hand on the sheet: a leader with its words, a line, a spline, a revision cloud. */
+export function shapeSVG(s: DrawingShape, width: number, color = "#000", sel = false, interactive = false): string {
+  const pts = s.pts;
+  if (pts.length < 2) return "";
+  const dash = s.dashed ? ` stroke-dasharray="${f(width * 8)} ${f(width * 5)}"` : "";
+  const stroke = `stroke="${color}" stroke-width="${f(width)}" fill="none" stroke-linejoin="round" stroke-linecap="round"${dash}`;
+  const poly = (q: [number, number][], closed = false) => q.map((P, i) => `${i ? "L" : "M"}${f(P[0])} ${f(P[1])}`).join("") + (closed ? "Z" : "");
+  let out = "";
+  let d = "";
+  if (s.kind === "cloud") d = cloudPath(pts[0], pts[pts.length - 1]);
+  else if (s.kind === "spline") d = splinePath(pts, s.closed);
+  else d = poly(pts, s.closed && s.kind === "line");
+  out += `<path d="${d}" ${stroke}/>`;
+  // (A see-through wide copy: easy to grab.)
+  if (interactive) out += `<path d="${d}" stroke="transparent" stroke-width="${f(Math.max(2.5, width * 6))}" fill="none" class="bim-ann-pad"/>`;
+  const head = s.arrow ?? (s.kind === "leader" ? undefined : "none");
+  if (s.kind !== "cloud" && head !== "none") {
+    const [P, Q] = [pts[0], pts[1]];
+    const l = Math.hypot(P[0] - Q[0], P[1] - Q[1]) || 1;
+    out += arrow(P[0], P[1], (P[0] - Q[0]) / l, (P[1] - Q[1]) / l, color, head);
+  }
+  if (s.kind === "leader" && s.text) {
+    // The words at its end, on a short shelf, on the side it comes from.
+    const size = s.size ?? 3.5;
+    const E = pts[pts.length - 1];
+    const F = pts[pts.length - 2];
+    const right = E[0] >= F[0];
+    const S: [number, number] = [E[0] + (right ? 2.5 : -2.5), E[1]];
+    out += `<path d="M${f(E[0])} ${f(E[1])}L${f(S[0])} ${f(S[1])}" ${stroke}/>`;
+    const lines = s.text.split("\n");
+    lines.forEach((ln, i) => (out += text(S[0] + (right ? 1 : -1), S[1] + size * 0.35 + (i - (lines.length - 1) / 2) * size * 1.3, ln, size, { anchor: right ? "start" : "end", fill: color })));
+  }
+  if (sel) for (const P of pts) out += `<circle cx="${f(P[0])}" cy="${f(P[1])}" r="${f(0.9)}" fill="#fff" stroke="${SEL}" stroke-width="0.3"/>`;
+  return out;
 }
 
 /**
@@ -691,6 +788,8 @@ export function drawingSVG(data: SheetData): { svg: string; layout: Layout; ball
   const L = layoutSheet(views, o, parts.length);
   const { W, H } = L;
   const lw = o.lines;
+  ARROW_L = Math.max(0.5, o.arrowSize);
+  ARROW_STYLE = o.arrowStyle;
   const out: string[] = [];
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${f(W)}mm" height="${f(H)}mm" viewBox="0 0 ${f(W)} ${f(H)}">`);
   out.push(`<rect x="0" y="0" width="${f(W)}" height="${f(H)}" fill="#fff"/>`);
@@ -835,6 +934,12 @@ export function drawingSVG(data: SheetData): { svg: string; layout: Layout; ball
   for (const n of o.notes) {
     const svg = noteSVG(n, n.to ? placed.get(n.to.view) : undefined, lw.dims, color(n.id));
     out.push(data.interactive ? `<g data-ann="${esc(String(n.id))}">${svg}</g>` : svg);
+  }
+
+  // ---- Lines drawn by hand: leaders, lines, splines, revision clouds.
+  for (const s of o.shapes) {
+    const svg = shapeSVG(s, lw.dims * (s.kind === "cloud" ? 1.6 : 1), color(s.id), data.interactive && data.selected === s.id, data.interactive);
+    out.push(data.interactive ? `<g data-ann="${esc(String(s.id))}">${svg}</g>` : svg);
   }
 
   // ---- Balloons: item numbers of the parts list, each on the isometric view - or,
@@ -1702,4 +1807,4 @@ export function outward(p: Placed, a: [number, number], b: [number, number]): nu
   return n[0] * m[0] + n[1] * m[1] >= 0 ? 8 : -8;
 }
 
-export type { DrawingDetail, DrawingDim, DrawingImage, DrawingMark, DrawingNote, DrawingSection, DrawingView };
+export type { DrawingDetail, DrawingDim, DrawingImage, DrawingMark, DrawingNote, DrawingSection, DrawingShape, DrawingView };

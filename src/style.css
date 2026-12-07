@@ -10601,3 +10601,67 @@ html.android-app body.items-open #topbar {
     height: 120px;
   }
 }
+/* File > Save: the file it writes over, beside it. */
+.menu .menu-hint {
+  margin-left: auto;
+  padding-left: 10px;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.menu .menu-hint + kbd {
+  margin-left: 8px;
+}
+/* Drawing: the sheet in the colours chosen (◐) - sheetLook.ts's filter. */
+.bim-drawing-paper.sheet-tinted svg.bim-drawing-svg {
+  filter: url(#sg-sheet-look-f);
+}
+/* Drawing: the tools at the left fold away (Tools, the tab at the edge, a swipe). */
+.bim-dtools {
+  transition: margin-left 0.22s ease, opacity 0.22s ease;
+}
+.bim-dwork.tools-folded > .bim-dtools {
+  margin-left: calc(-1 * var(--tools-w, 200px));
+  opacity: 0;
+  pointer-events: none;
+}
+html[data-screen="phone"] .bim-dwork.tools-folded > .bim-dtools {
+  display: none;
+}
+html[data-screen="phone"] .bim-dwork.tools-folded {
+  padding-left: 0 !important;
+}
+.bim-dtools-tab {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 5;
+  display: none;
+  width: 22px;
+  height: 64px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-left: 0;
+  border-radius: 0 12px 12px 0;
+  background: var(--chrome-solid);
+  color: var(--text);
+  font-size: 20px;
+  line-height: 1;
+  box-shadow: 2px 0 10px rgba(0, 0, 0, 0.3);
+}
+.bim-dwork.tools-folded .bim-dtools-tab {
+  display: block;
+}
+.bim-look-btn {
+  display: inline-flex;
+  align-items: center;
+  padding-inline: 8px;
+}
+/* A menu opened over the drawing (◐): above it. */
+body:has(.bim-sheet) .ctx-menu {
+  z-index: 70;
+}

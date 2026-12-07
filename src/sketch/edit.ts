@@ -2102,6 +2102,54 @@ export function joinCollinear(entities: SketchEntity[], id: string, prefer?: Vec
   return { entities: entities.filter((e) => e.id !== pick.id).map((e) => (e.id === id ? joined : e)), removed: pick.id };
 }
 
+/**
+ * Join (as a CAD program's JOIN): the tapped line with the one it continues on the same axis, or the tapped arc with
+ * one on the same circle that meets it end to end - one arc from then on (the whole circle when they close it).
+ */
+export function joinCurves(entities: SketchEntity[], id: string, prefer?: Vec2): { entities: SketchEntity[]; removed: string } | null {
+  const e = entities.find((x) => x.id === id);
+  if (e?.kind === "line") return joinCollinear(entities, id, prefer);
+  if (e?.kind !== "arc") return null;
+  const C = arcFrom3(e.a, e.m, e.b);
+  if (!C) return null;
+  const tol = C.r * 1e-5 + 1e-9;
+  const ang = (p: Vec2) => Math.atan2(p[1] - C.c[1], p[0] - C.c[0]);
+  const TAU = Math.PI * 2;
+  /** An arc's start angle and its sweep (signed: the way it goes from a through m to b). */
+  const span = (x: { a: Vec2; m: Vec2; b: Vec2 }) => {
+    const a0 = ang(x.a);
+    const norm = (v: number) => ((v % TAU) + TAU) % TAU;
+    const toM = norm(ang(x.m) - a0);
+    const toB = norm(ang(x.b) - a0);
+    const ccw = toM < toB;
+    return { a0, sweep: ccw ? toB : -(TAU - toB) };
+  };
+  const same = (o: SketchEntity): o is SketchEntity & { kind: "arc"; a: Vec2; m: Vec2; b: Vec2 } => {
+    if (o.kind !== "arc" || o.id === id || !!o.construction !== !!e.construction) return false;
+    const k = arcFrom3(o.a, o.m, o.b);
+    return !!k && Math.hypot(k.c[0] - C.c[0], k.c[1] - C.c[1]) < tol * 10 && Math.abs(k.r - C.r) < tol * 10 && [o.a, o.b].some((p) => near2(p, e.a, tol * 10) || near2(p, e.b, tol * 10));
+  };
+  const cands = entities.filter(same);
+  if (!cands.length) return null;
+  const pick = prefer && cands.length > 1 ? cands.reduce((x, y) => (Math.hypot(x.m[0] - prefer[0], x.m[1] - prefer[1]) < Math.hypot(y.m[0] - prefer[0], y.m[1] - prefer[1]) ? x : y)) : cands[0];
+  // Both the same way round: the second turned if it runs the other way.
+  const s1 = span(e);
+  let o = pick;
+  if (Math.sign(span(o).sweep) !== Math.sign(s1.sweep)) o = { ...o, a: o.b, b: o.a };
+  const s2 = span(o);
+  const sweep = Math.abs(s1.sweep) + Math.abs(s2.sweep);
+  const at = (t: number): Vec2 => [C.c[0] + C.r * Math.cos(t), C.c[1] + C.r * Math.sin(t)];
+  let joined: SketchEntity;
+  if (sweep >= TAU - 1e-6) joined = { id, kind: "circle", center: C.c, radius: C.r, construction: e.construction } as SketchEntity;
+  else {
+    // From the start of whichever comes first, round the two.
+    const start = near2(e.b, o.a, tol * 10) ? s1.a0 : s2.a0;
+    const dir = Math.sign(s1.sweep);
+    joined = { ...e, a: at(start), m: at(start + (dir * sweep) / 2), b: at(start + dir * sweep) };
+  }
+  return { entities: entities.filter((x) => x.id !== pick.id).map((x) => (x.id === id ? joined : x)), removed: pick.id };
+}
+
 function mid(l: LineE): Vec2 {
   return [(l.a[0] + l.b[0]) / 2, (l.a[1] + l.b[1]) / 2];
 }

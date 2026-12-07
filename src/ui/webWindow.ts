@@ -33,13 +33,20 @@ const REFUSE = [
   "chatgpt.com", "openai.com", "apple.com", "microsoft.com", "whatsapp.com", "spotify.com", "ebay.com",
 ];
 
+/** Google's search as it may be shown inside another page (igu=1). */
+function googleFramed(path: string, q: URLSearchParams): string {
+  const p = new URLSearchParams(q);
+  p.set("igu", "1");
+  return `https://www.google.com${path}?${p}`;
+}
+
 /** What the window shows for what was typed: a page, or why it can't (and what to do instead). */
 export function pageFor(text: string): { src: string; shown: string; video?: "youtube" | "vimeo" } | { refuse: string; shown: string; open?: string } {
   let t = text.trim();
-  if (!t) return { refuse: "Type a page's address, or paste a video's link (YouTube, Vimeo).", shown: "" };
+  if (!t) return { refuse: "Type a page's address or words to search for (Google), or paste a video's link (YouTube, Vimeo).", shown: "" };
   if (!/^[a-z][a-z0-9+.-]*:/i.test(t)) {
-    // Words, not an address: nothing here can search (search sites refuse to be shown inside a page).
-    if (/\s/.test(t) || !/\.[a-z]{2,}/i.test(t)) return { refuse: "Type a page's address (like wikipedia.org), or paste a video's link.", shown: t };
+    // Words, not an address: searched with Google, in the form of it that may be shown inside a page.
+    if (/\s/.test(t) || !/\.[a-z]{2,}/i.test(t)) return { src: googleFramed("/search", new URLSearchParams({ q: t })), shown: t };
     t = `https://${t}`;
   }
   let u: URL;
@@ -67,6 +74,14 @@ export function pageFor(text: string): { src: string; shown: string; video?: "yo
     };
   const vimeo = host === "vimeo.com" ? u.pathname.match(/^\/(\d+)/)?.[1] : null;
   if (vimeo) return { src: `https://player.vimeo.com/video/${vimeo}?autoplay=1`, shown: u.href, video: "vimeo" };
+  // Google: its search and its maps have forms that may be shown inside a page (the rest of it refuses).
+  if (/^google\.[a-z.]+$/.test(host)) {
+    if (u.pathname === "/" || u.pathname === "/search" || u.pathname === "/webhp") return { src: googleFramed(u.pathname === "/" ? "/webhp" : u.pathname, u.searchParams), shown: u.href };
+    if (u.pathname.startsWith("/maps")) {
+      const q = u.searchParams.get("q") ?? decodeURIComponent(u.pathname.match(/^\/maps\/(?:place|search)\/([^/]+)/)?.[1] ?? "").replace(/\+/g, " ");
+      return { src: `https://www.google.com/maps?${new URLSearchParams({ q: q || "", output: "embed" })}`, shown: u.href };
+    }
+  }
   if (REFUSE.some((h) => host === h || host.endsWith(`.${h}`))) return { refuse: `${host} won't show its pages inside another page.`, shown: u.href, open: u.href };
   return { src: u.href, shown: u.href };
 }
@@ -143,7 +158,7 @@ export class WebWindow {
     address.inputMode = "url";
     address.autocomplete = "off";
     address.spellcheck = false;
-    address.placeholder = "Address or video link";
+    address.placeholder = "Address, search or video link";
     address.setAttribute("aria-label", "Address");
     form.append(address);
     form.addEventListener("submit", (e) => {

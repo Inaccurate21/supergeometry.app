@@ -122,7 +122,7 @@ export class InputRouter {
    * Two fingers tapped on the view together (2), or three (3): Undo and Redo, as drawing apps on a tablet have
    * them. Set by the app.
    */
-  fingerTap: ((fingers: number) => void) | null = null;
+  fingerTap: ((fingers: number, x: number, y: number) => void) | null = null;
   /**
    * Several fingers on the view: when the first of them came down, the most there were at once, whether any has
    * moved (then they move the view, and are no tap), how far the first two have turned about each other, and
@@ -130,6 +130,8 @@ export class InputRouter {
    */
   private many: { t0: number; most: number; moved: boolean; turned: number; rolling: boolean } | null = null;
   private lastTap = { t: 0, x: 0, y: 0, count: 0 };
+  /** This finger came down again right after a tap there (see onDown). */
+  private secondPress = false;
 
   constructor(private view: Viewport) {
     const el = view.canvas;
@@ -186,6 +188,9 @@ export class InputRouter {
     const [x, y] = this.local(e);
     const t: Tracked = { id: e.pointerId, type, x0: x, y0: y, x, y, button: e.button, shift: e.shiftKey, at: e.timeStamp, far: 0 };
     this.pointers.set(e.pointerId, t);
+    // A finger down again just after a tap, where the tap was (a double tap, the second one held): dragged, it moves
+    // the view (or zooms it) as two fingers would - one hand free (Settings > Touch).
+    this.secondPress = type === "touch" && this.pointers.size === 1 && settings.value.touchDoubleDrag !== "off" && e.timeStamp - this.lastTap.t < DOUBLE_TAP_MS + 150 && Math.hypot(x - this.lastTap.x, y - this.lastTap.y) < 40;
 
     if (type === "touch" && this.pointers.size === 2) {
       // Second finger: abandon whatever the first finger was doing and pinch.
@@ -226,7 +231,7 @@ export class InputRouter {
     // and hold still is the right-click (the same menu). (A headset's browser
     // may report its controller as a mouse.)
     const touchHold = (type !== "mouse" || isHeadset) && !!this.handler.context;
-    if (!this.plainTaps && (touchHold || this.handler.selectOther)) {
+    if (!this.plainTaps && !this.secondPress && (touchHold || this.handler.selectOther)) {
       clearTimeout(this.holdTimer);
       this.holdTimer = setTimeout(() => {
         if (this.mode !== "pending" || this.pointers.get(t.id) !== t || this.pointers.size !== 1) return;
@@ -318,6 +323,14 @@ export class InputRouter {
         return;
       case "pending": {
         if (Math.hypot(x - t.x0, y - t.y0) < TAP_SLOP[t.type]) return;
+        if (this.secondPress) {
+          // (The double tap's second finger, dragged: the view moves - no box, nothing dragged.)
+          this.mode = settings.value.touchDoubleDrag === "zoom" ? "zoom" : "pan";
+          this.lastTap.t = 0;
+          if (this.mode === "pan") this.view.cam.pan(x - t.x0, y - t.y0, this.view.height);
+          this.view.requestRender();
+          return;
+        }
         if (this.handler.dragStart?.({ ...this.tp(t), x: t.x0, y: t.y0 })) {
           this.mode = "captured";
           this.handler.drag?.(this.tp(t));
@@ -419,7 +432,7 @@ export class InputRouter {
       if (!m) return;
       // All of them up again at once, none having moved: a tap of two fingers or of three. (Not in the tutorial:
       // its taps are the lit ones.)
-      if (!m.moved && (m.most === 2 || m.most === 3) && e.timeStamp - m.t0 < FINGER_TAP_MS && !this.plainTaps) this.fingerTap?.(m.most);
+      if (!m.moved && (m.most === 2 || m.most === 3) && e.timeStamp - m.t0 < FINGER_TAP_MS && !this.plainTaps) this.fingerTap?.(m.most, t.x0, t.y0);
       // A view rolled by hand and let go near level, or near a quarter turn, goes there.
       else if (m.rolling) {
         this.view.cam.settleRoll();

@@ -63,6 +63,19 @@ export interface Settings {
   barTools: string[];
   barRows: 1 | 2;
   barWide: boolean;
+  /** The drawing sheet's colours on the screen: as the app's theme, white paper, dark, blueprint, or one's own two. */
+  sheetLook: "theme" | "paper" | "dark" | "blueprint" | "custom";
+  /**
+   * Touch (Settings > Controls > Touch): a finger held still on the view (the radial menu, or the menu with its
+   * search box); a double tap whose second touch is dragged (moves the view, zooms it, or nothing); two and three
+   * fingers tapped together.
+   */
+  touchHold: "radial" | "menu";
+  touchDoubleDrag: "pan" | "zoom" | "off";
+  touchTwoTap: "undo" | "radial" | "search" | "off";
+  touchThreeTap: "redo" | "radial" | "search" | "off";
+  sheetPaper: string;
+  sheetInk: string;
   printWalls: number;
   /** A rectangle or a polygon drawn is its sides, lines joined at the corners (as Fusion's): one side can be picked, sized or deleted alone. */
   shapesAsLines: boolean;
@@ -321,6 +334,13 @@ const DEFAULTS: Settings = {
   barTools: [],
   barRows: 1,
   barWide: false,
+  sheetLook: "theme",
+  touchHold: "radial",
+  touchDoubleDrag: "pan",
+  touchTwoTap: "undo",
+  touchThreeTap: "redo",
+  sheetPaper: "#1e2126",
+  sheetInk: "#e4e7ec",
   printWalls: 1.2,
   shapesAsLines: true,
   showGuidePoints: true,
