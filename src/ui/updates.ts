@@ -41,6 +41,11 @@ export const UPDATES: Update[] = [
       "Splitting a circle or putting a point on it right next to where it starts lands exactly where you tapped.",
       "Extrude up to a plane stops at the plane, or says it never gets there. A plane beside the shape or a steep one gave the wrong height.",
       "Extrude up to a round face narrower than the outline is refused instead of making a fork.",
+      "A round or bevel whose edge was cut away by an earlier step now says so. It moved to another edge and said nothing.",
+      "A mesh with a closed void inside comes in as one solid. It came in as loose triangles nothing could be joined to.",
+      "A feature or hole pattern whose count comes to 1 is no longer an error.",
+      "Measure no longer gives a volume for a body that is not closed.",
+      "Scale X / Y / Z on a mesh brought in takes seconds, not minutes.",
     ],
   },
   {
