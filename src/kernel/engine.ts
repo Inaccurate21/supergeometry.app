@@ -6755,7 +6755,8 @@ function holePattern(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void
     if (Math.abs(quickVolume(next) - quickVolume(out)) <= Math.abs(quickVolume(out)) * 1e-9) missed++;
     out = next;
   }
-  if (missed === op.count - 1) throw new Error("None of those holes is on the body - check the direction and the spacing");
+  // (A count of 1: no copies, as said in its note - not "none on the body".)
+  if (op.count > 1 && missed === op.count - 1) throw new Error("None of those holes is on the body - check the direction and the spacing");
   if (missed) editNotes.push(`${missed} of the ${op.count - 1} new holes ${missed === 1 ? "is" : "are"} off the body: nothing was cut there.`);
   const kept = guardEdit(body, out, true);
   if (!kept) throw new Error("That pattern would cut the whole body away");
@@ -6818,7 +6819,8 @@ function featureRepeat(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): vo
     if (isEmpty(out)) throw new Error("That would cut the whole body away");
     if (Math.abs(quickVolume(out) - quickVolume(was)) <= Math.abs(quickVolume(was)) * 1e-9) missed++;
   }
-  if (missed === places.length) throw new Error(op.kind === "mirror" ? "Mirrored there, the feature changes nothing: it is there already, or off the body" : "None of the copies changes the body: check the direction and the spacing");
+  // (A count of 1: no copies, as said in its note - not "none of them changes the body".)
+  if (places.length && missed === places.length) throw new Error(op.kind === "mirror" ? "Mirrored there, the feature changes nothing: it is there already, or off the body" : "None of the copies changes the body: check the direction and the spacing");
   if (missed) editNotes.push(`${missed} of the ${places.length} copies changed nothing: off the body, or there already.`);
   // (A piece added where the body is not: it would be a loose lump - said, not kept as a second solid.)
   // (Only cuts, and more pieces: the copies together cut a piece of the body off - a ring of holes that lap.)

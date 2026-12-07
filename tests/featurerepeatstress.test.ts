@@ -105,4 +105,18 @@ const ROUNDED = (100 - 4 * (4 - PI)) * 3;
   const a = await after([...plate, cs, post, rep(["Q"], { kind: "linear", dir: [1, 0, 0], spacing: 15, count: 3 })]);
   check("a pattern of a step that made its own body: refused in words, or a sound result", (!!a.err && a.err.length > 5 && !/undefined|null/.test(a.err)) || a.r.bodies.length >= 1, `${a.err} ${a.r.bodies.length}`);
 }
+{
+  // A count of 1 (a variable worked out to 1): no copies, said in a note - not an error that none is on the body.
+  const a = await after([...plate, ps, pocket, row(["P"], 1)], "B");
+  const notes = ((a.r as any).notes ?? []).map((n: any) => n.message).join(" ");
+  check("a feature pattern with a count of 1: one pocket, a note, no error", !a.err && near(volume(a.body), V - POCKET, 1e-6) && /count is 1/.test(notes), `${a.errors} ${notes}`);
+  const hs = sketch("hs", XY(10), [circle("hc", 70, 30, 2)]);
+  const bore = extrude("D", hs, -10, "cut", { target: "B" });
+  const r: any = await regenerate([...plate, hs, bore]);
+  const wall = r.bodies[0].faces.find((f: any) => f.round?.hole);
+  const hole = { body: "B", center: wall.center, normal: wall.normal, area: wall.area, step: wall.step, curve: wall.curve };
+  const b = await after([...plate, hs, bore, { id: "HP", name: "HP", type: "transform", bodies: ["B"], copy: true, hole, op: { kind: "linear", dir: [1, 0, 0], spacing: 10, count: 1 } } as Feature], "B");
+  const notesB = ((b.r as any).notes ?? []).map((n: any) => n.message).join(" ");
+  check("a hole pattern with a count of 1: one hole, a note, no error", !b.err && near(volume(b.body), V - PI * 4 * 10, 1e-6) && /count is 1/.test(notesB), `${b.errors} ${notesB}`);
+}
 done();
