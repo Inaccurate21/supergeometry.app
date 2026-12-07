@@ -68,6 +68,10 @@ export const UPDATES: Update[] = [
       "Flip in Section View keeps the cut where you dragged or typed it.",
       "A comma typed while dragging is read as in a value box: min(10,20) is 10.",
       "Slashes, colons and backslashes in a project's name become dashes in saved and exported file names.",
+      "Feet and inches typed the usual way, like 5 ft 6 in with the foot and inch marks, are read as feet plus inches.",
+      "Enter in a value box nothing was typed into no longer changes the value by a hair in inch projects.",
+      "Deleting a sketch from Items while drawing in it closes the sketch tool.",
+      "Loose surfaces in a STEP file come in as a body of their own beside the solids.",
     ],
   },
   {
