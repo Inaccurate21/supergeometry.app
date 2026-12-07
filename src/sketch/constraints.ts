@@ -436,9 +436,14 @@ function residuals(c: SketchConstraint, get: Lookup): number[] {
         const d1 = c.rev?.[0] ? [-r1[0], -r1[1]] : r1;
         const d2 = c.rev?.[1] ? [-r2[0], -r2[1]] : r2;
         const ang = Math.atan2(d1[0] * d2[1] - d1[1] * d2[0], d1[0] * d2[0] + d1[1] * d2[1]);
-        // (The angle between two lines is 0 to 180 degrees: -30 is 30 the other way round, 270 is 90. Either was
-        // refused as contradicting the sketch, with nothing else on it.)
-        return [wrap(Math.abs(ang) - Math.abs(wrap((c.value * Math.PI) / 180)))];
+        // (Either way round will do, the nearer: -30 is 30 the other way round, 270 is 90 the other way. Counted
+        // from each way's own target, not as the size of the angle: at 0 and at 180 that has a kink, and lines
+        // brought to lie along each other took no other angle after it.)
+        // (A size being typed says which way round: over 180 goes on past the straight line, to the other side.)
+        const v = (c.value * Math.PI) / 180;
+        const s = typedSense?.get(c.id);
+        if (s) return [wrap(ang - s * v)];
+        return [wrap(Math.abs(ang) - Math.abs(wrap(v)))];
       }
       const s = sizeOf(e, c.prop);
       if (s === null) return [];
@@ -446,6 +451,9 @@ function residuals(c: SketchConstraint, get: Lookup): number[] {
     }
   }
 }
+
+/** While a typed angle is being taken: which way round each such angle is measured (see `sense`). */
+let typedSense: Map<string, 1 | -1> | null = null;
 
 function wrap(a: number): number {
   // A whole number of turns off at once: taken off one turn at a time, an angle typed as 1000000000 degrees took
@@ -680,7 +688,8 @@ function solveGroup(entities: SketchEntity[], live: SketchConstraint[], opts: So
           const own = c.rev?.[which] ? Math.PI : 0;
           const v = (c.value! * Math.PI) / 180;
           const [p, q] = [from + v - own, from - v - own];
-          want = Math.abs(wrap(p - now)) <= Math.abs(wrap(q - now)) ? p : q;
+          const s = typedSense?.get(c.id);
+          want = s ? (s * (which === 1 ? 1 : -1) > 0 ? p : q) : Math.abs(wrap(p - now)) <= Math.abs(wrap(q - now)) ? p : q;
         }
         // (Either way along it will do: the nearer.)
         else want = Math.abs(wrap(base - now)) <= Math.PI / 2 ? base : base + Math.PI;
@@ -1444,8 +1453,46 @@ export function sizeStrict(entities: SketchEntity[], existing: SketchConstraint[
 export function setValueStrict(entities: SketchEntity[], constraints: SketchConstraint[], id: string, value: number, expr?: string): { constraints: SketchConstraint[]; result: SolveResult } | null {
   const c = constraints.find((x) => x.id === id);
   if (!c) return null;
-  const next = { ...c, value, expr };
-  const r = sizeStrict(entities, constraints.filter((x) => x !== c), [next], refsOf(next));
+  let next = { ...c, value, expr };
+  // The angle between two lines: the new size is measured the way round the old one was, so 200 after 160 goes
+  // on past the straight line (it came back as 160, the nearer way to an angle of that size).
+  let sense: Map<string, 1 | -1> | null = null;
+  if (c.type === "dim" && c.prop === "angle" && c.curves?.length === 2 && c.value !== undefined) {
+    const [e1, e2] = c.curves.map((k) => entities.find((e) => e.id === k));
+    const [r1, r2] = [e1 && dirOf(e1), e2 && dirOf(e2)];
+    if (r1 && r2) {
+      const d1 = c.rev?.[0] ? [-r1[0], -r1[1]] : r1;
+      const d2 = c.rev?.[1] ? [-r2[0], -r2[1]] : r2;
+      const ang = Math.atan2(d1[0] * d2[1] - d1[1] * d2[0], d1[0] * d2[0] + d1[1] * d2[1]);
+      const v0 = (c.value * Math.PI) / 180;
+      const [a, b] = [Math.abs(wrap(ang - v0)), Math.abs(wrap(ang + v0))];
+      const s: 1 | -1 = Math.abs(a - b) < 1e-6 ? (c.sense ?? 1) : a < b ? 1 : -1;
+      next = { ...next, sense: s };
+      sense = new Map([[c.id, s]]);
+    }
+  }
+  typedSense = sense;
+  let r: ReturnType<typeof sizeStrict>;
+  try {
+    r = sizeStrict(entities, constraints.filter((x) => x !== c), [next], refsOf(next));
+  } finally {
+    typedSense = null;
+  }
+  // (A big change the sketch did not settle to in one go: taken a little at a time, each from where the last left it.)
+  if (!r.ok && sense && c.value !== undefined && Math.abs(value - c.value) <= 720) {
+    const n = Math.ceil(Math.abs(value - c.value) / 15);
+    let at = entities;
+    typedSense = sense;
+    try {
+      for (let i = 1; i <= n && n > 1; i++) {
+        r = sizeStrict(at, constraints.filter((x) => x !== c), [{ ...next, value: i === n ? value : c.value + ((value - c.value) * i) / n }], refsOf(next));
+        if (!r.ok) break;
+        at = r.result.entities;
+      }
+    } finally {
+      typedSense = null;
+    }
+  }
   if (!r.ok) return null;
   // Keep the constraint where it was in the list.
   return { constraints: constraints.map((x) => (x === c ? next : x)), result: r.result };

@@ -605,11 +605,12 @@ export class ConstraintGlyphs {
             let sweep = a2 - a1;
             while (sweep > Math.PI) sweep -= 2 * Math.PI;
             while (sweep < -Math.PI) sweep += 2 * Math.PI;
+            if (sh.reflex) sweep += sweep > 0 ? -2 * Math.PI : 2 * Math.PI;
             const r = 26 + (dist - 22);
             const q1 = [v[0] + r * Math.cos(a1), v[1] + r * Math.sin(a1)];
             const q2 = [v[0] + r * Math.cos(a2), v[1] + r * Math.sin(a2)];
             // An arc from one way round to the other, the size outside its middle.
-            line = `M${q1[0].toFixed(1)} ${q1[1].toFixed(1)}A${r} ${r} 0 0 ${sweep > 0 ? 1 : 0} ${q2[0].toFixed(1)} ${q2[1].toFixed(1)}`;
+            line = `M${q1[0].toFixed(1)} ${q1[1].toFixed(1)}A${r} ${r} 0 ${Math.abs(sweep) > Math.PI ? 1 : 0} ${sweep > 0 ? 1 : 0} ${q2[0].toFixed(1)} ${q2[1].toFixed(1)}`;
             const am = a1 + sweep / 2;
             at = [v[0] + (r + m.w / 2 + 6) * Math.cos(am), v[1] + (r + 14) * Math.sin(am)];
           }

@@ -152,6 +152,12 @@ export interface SketchConstraint {
    * between the two ways out from where the lines meet, and a line may have been drawn towards that place).
    */
   rev?: [boolean, boolean];
+  /**
+   * dim, the angle between two lines: which way round it was last measured (1: from the first line's way round to
+   * the second's anticlockwise, -1: clockwise). Only read where the lines themselves can't say - they lie along
+   * each other (0, 180 or 360 degrees) and the next size typed has to open to one side.
+   */
+  sense?: 1 | -1;
   /** fix: where the point is held. pattern: the copy's offset (move), or the centre it turns round (turn). */
   at?: Vec2;
   /** fix: X / Y of `at` typed with a variable ("Ws/2 - S/2"): the point follows it. */

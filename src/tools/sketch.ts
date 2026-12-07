@@ -998,6 +998,8 @@ export class SketchTool implements Tool {
     const angle = c.prop === "angle" || c.prop === "turn";
     const v = evaluate(text, angle ? "angle" : "length");
     if (v === null || (!angle && !(v > 0))) return false;
+    // (A whole turn is the most an angle can be: 430 was taken, and stood there as 430 over an angle of 70.)
+    if (angle && Math.abs(v) > 360 + 1e-9) return this.app.ui.toast("An angle can be 360° at most"), false;
     const before = this.constraints;
     this.pendingExpr = isExpression(text) ? text.trim() : null;
     this.setConstraintValue(id, v);
