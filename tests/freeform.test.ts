@@ -153,6 +153,30 @@ const checks: [string, () => string][] = [
     assert.equal(detachFreeformCopy(linked, "c1:ff:0", "ff3"), null);
     return `${f.length} steps, copy cage ${own.cage.verts.length} pts`;
   }],
+  ["a copy made its own freeform stays see-through, in its Items folder and in its History group", () => {
+    const doc = {
+      ...emptyDoc(),
+      features: [
+        { id: "ff", name: "Freeform", type: "freeform", cage: planeCage([60, 60], 4), surface: true },
+        { id: "c1", name: "Copy 01", type: "transform", bodies: ["ff"], copy: true, op: { kind: "move", translate: [0, 0, 40] } },
+      ] as Feature[],
+      colors: { "c1:ff:0": "#ff0000" },
+      opacity: { "c1:ff:0": 0.4 },
+      folders: [{ id: "fo", name: "Lids", items: ["c1:ff:0"] }],
+      historyGroups: [{ id: "g", name: "Shape", steps: ["ff", "c1"] }],
+    };
+    const out = detachFreeformCopy(doc, "c1:ff:0", "ff2")!.doc;
+    assert.equal(out.colors?.["ff2"], "#ff0000");
+    assert.equal(out.opacity?.["ff2"], 0.4);
+    assert.deepEqual(out.folders?.[0].items, ["ff2"]);
+    assert.deepEqual(out.historyGroups?.[0].steps, ["ff", "ff2"]);
+    // A copy step of two bodies stays, the new freeform just after it: in the group too.
+    const two = { ...doc, features: [doc.features[0], { ...doc.features[0], id: "ff9" }, { ...doc.features[1], bodies: ["ff", "ff9"] }] as Feature[], historyGroups: [{ id: "g", name: "Shape", steps: ["ff", "ff9", "c1"] }] };
+    const out2 = detachFreeformCopy(two, "c1:ff:0", "ff2")!.doc;
+    assert.deepEqual(out2.features.map((x) => x.id), ["ff", "ff9", "c1", "ff2"]);
+    assert.deepEqual(out2.historyGroups?.[0].steps, ["ff", "ff9", "c1", "ff2"]);
+    return "kept";
+  }],
   ["refining a cage keeps the shape; an odd hole is filled after refining", () => {
     const box = boxCage([40, 40, 40], 2);
     const fine = refineCage(box);
