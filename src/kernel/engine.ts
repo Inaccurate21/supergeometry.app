@@ -84,7 +84,7 @@ import { isLoop, LOOP, loopKeyLines, loopParent, loopPlanes } from "../sketch/lo
 import { isKernelError, kernelRefusal, kernelWords, letGo, seen } from "./kernelErrors";
 
 import { coneOf, cylinderOf, deleteFace,
- deleteFaces as deleteBodyFaces, editNotes, freeformFace, sameSizesAgain, sheetFace, sheetFaces, hasBlends, inFlatFace, looseBox, offsetFace, onFace as pointOnFace, planeOf, replaceFacePlane, SIDES_MEET, sizeOf, unify } from "./faceEdit";
+ deleteFaces as deleteBodyFaces, editNotes, freeformFace, sameSizesAgain, sheetFace, sheetFaces, hasBlends, inFlatFace, looseBox, offsetFace, onFace as pointOnFace, planeOf, replaceFacePlane, CLOSES, SIDES_MEET, sizeOf, unify } from "./faceEdit";
 import { threadDepth } from "./threads";
 import { faceMiddle, holeCutter, holeFault, roundCentre } from "./hole";
 import { bossFault, bossOn, lipFault, lipOn, offsetFlat, ribFault, ribOn, snapFault, snapOn } from "./enclosure";
@@ -1683,7 +1683,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           // Faces whose neighbours don't enclose them still get a straight push -
           // but not one with a fillet on it (the old fillet would stay standing).
           // (Nor one whose sides meet before it gets there: straight sides would be another shape.)
-          if (face.geomType !== "PLANE" || hasBlends(body, face) || (err instanceof Error && err.message === SIDES_MEET)) throw err;
+          if (face.geomType !== "PLANE" || hasBlends(body, face) || (err instanceof Error && (err.message === SIDES_MEET || err.message === CLOSES))) throw err;
           // (The way the step goes: Cut always in, Add always out - the plain push below goes by the distance's sign.)
           if (pushStraight(face.clone(), d, false)) return;
         }

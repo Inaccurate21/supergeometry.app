@@ -624,6 +624,9 @@ function filledFace(body: Shape3D, F: Face, points: Vec3[], degree: number): Sha
   }
 }
 
+/** A face moved out past where the walls of an opening in it cross. */
+export const CLOSES = "Moved this far the opening in this face would close, leaving a hollow sealed inside - move it less";
+
 export function replaceFacePlane(body: Shape3D, F: Face, to: PlaneDef): Shape3D {
   if (F.geomType !== "PLANE") throw new Error("Only flat faces can be moved or tilted");
   const blends = blendsOf(body, F);
@@ -657,8 +660,9 @@ export function replaceFacePlane(body: Shape3D, F: Face, to: PlaneDef): Shape3D 
     if (Math.abs(dot(nn, old.normal)) > 1 - 1e-9)
       try {
         return offsetByContinuation(body, F, dot(sub(to.origin, old.origin), old.normal));
-      } catch {
-        // refused below
+      } catch (err) {
+        // (An opening whose walls lean together and cross before the face gets there.)
+        if (err instanceof Error && err.message === SIDES_MEET) throw new Error(CLOSES);
       }
     throw new Error("Moved this way the face would close over a hole in it, leaving a hollow inside - use Offset Face, or fill the hole first");
   }
@@ -1104,45 +1108,6 @@ function offsetByContinuation(body: Shape3D, F: Face, d: number): Shape3D {
     // would move it its own way (a wall at 45° and one square to F disagree,
     // and halfway between them leaves both: slanted slivers stood up as fins).
     // Without such an edge: halfway between their two estimates.
-    // Do the sides meet on the way (a cone's end pulled past its point)? Each
-    // point of the outline goes in a straight line, so the area inside it is a
-    // quadratic in how far it has gone: down to nothing on the way, or turned
-    // inside out, and what's left is an hourglass (or nothing at all: the
-    // kernel gave the body back unchanged, without a word).
-    {
-      const u = xDirFor(n);
-      const w = cross(n, u);
-      const ps: Vec3[] = [];
-      const vs: Vec3[] = [];
-      for (const { k, rev } of order) {
-        for (let j = 0; j < 8; j++) {
-          const t = rev ? 1 - j / 8 : j / 8;
-          const p = tup(edges[k].pointAt(t));
-          ps.push(p);
-          vs.push(sub(movedAt(k, t), p));
-        }
-      }
-      const areaAt = (s: number) => {
-        let A = 0;
-        for (let i = 0; i < ps.length; i++) {
-          const j = (i + 1) % ps.length;
-          const a = add(ps[i], scale(vs[i], s));
-          const b = add(ps[j], scale(vs[j], s));
-          A += dot(a, u) * dot(b, w) - dot(b, u) * dot(a, w);
-        }
-        return A / 2;
-      };
-      // (Counted the way round that makes it positive at the start.)
-      const sg = Math.sign(areaAt(0)) || 1;
-      const A0 = sg * areaAt(0);
-      const Ah = sg * areaAt(0.5);
-      const A1 = sg * areaAt(1);
-      const qa = 2 * A1 - 4 * Ah + 2 * A0;
-      const qb = 4 * Ah - A1 - 3 * A0;
-      const sv = qa > 0 ? -qb / (2 * qa) : -1;
-      const least = Math.min(A1, sv > 0 && sv < 1 ? qa * sv * sv + qb * sv + A0 : Infinity);
-      if (A0 > 0 && least < A0 * 1e-3) throw new Error(SIDES_MEET);
-    }
     const m = order.length;
     const fEdges = F.edges;
     const bodyEdges = body.edges.filter((e) => !fEdges.some((fe) => fe.isSame(e)));
@@ -1167,6 +1132,47 @@ function offsetByContinuation(body: Shape3D, F: Face, d: number): Shape3D {
       const v = ends(edges[k])[rev ? 1 : 0];
       return alongEdge(v) ?? scale(add(a, b), 0.5);
     });
+    // Do the sides meet on the way (a cone's end pulled past its point)? Each
+    // point of the outline goes in a straight line, so the area inside it is a
+    // quadratic in how far it has gone: down to nothing on the way, or turned
+    // inside out, and what's left is an hourglass (or nothing at all: the
+    // kernel gave the body back unchanged, without a word).
+    // (Each corner counted where it goes itself: an opening between two leaning walls that closes as they cross
+    // kept its width by each wall's own guess, and was made anyway with tilted patches where the walls crossed.)
+    {
+      const u = xDirFor(n);
+      const w = cross(n, u);
+      const ps: Vec3[] = [];
+      const vs: Vec3[] = [];
+      for (const [ci, { k, rev }] of order.entries()) {
+        for (let j = 0; j < 8; j++) {
+          const t = rev ? 1 - j / 8 : j / 8;
+          const p = tup(edges[k].pointAt(t));
+          ps.push(p);
+          vs.push(sub(j ? movedAt(k, t) : corner[ci], p));
+        }
+      }
+      const areaAt = (s: number) => {
+        let A = 0;
+        for (let i = 0; i < ps.length; i++) {
+          const j = (i + 1) % ps.length;
+          const a = add(ps[i], scale(vs[i], s));
+          const b = add(ps[j], scale(vs[j], s));
+          A += dot(a, u) * dot(b, w) - dot(b, u) * dot(a, w);
+        }
+        return A / 2;
+      };
+      // (Counted the way round that makes it positive at the start.)
+      const sg = Math.sign(areaAt(0)) || 1;
+      const A0 = sg * areaAt(0);
+      const Ah = sg * areaAt(0.5);
+      const A1 = sg * areaAt(1);
+      const qa = 2 * A1 - 4 * Ah + 2 * A0;
+      const qb = 4 * Ah - A1 - 3 * A0;
+      const sv = qa > 0 ? -qb / (2 * qa) : -1;
+      const least = Math.min(A1, sv > 0 && sv < 1 ? qa * sv * sv + qb * sv + A0 : Infinity);
+      if (A0 > 0 && least < A0 * 1e-3) throw new Error(SIDES_MEET);
+    }
     const lowerCorner: Vec3[] = order.map(({ k, rev }) => liftedAt(k, rev ? 1 : 0));
     const lowerEdges = eps
       ? order.map(({ k, rev }, i) => {
