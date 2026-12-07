@@ -165,7 +165,8 @@ export class SectionTool implements Tool {
       title: "Section View",
       items: [
         { type: "number", label: "Offset", value: s.offset, kind: "length", onInput: (v) => this.setOffset(v) },
-        { type: "button", label: "Flip", icon: "flip", onClick: () => (this.app.setSection({ ...s, flipped: !this.app.section!.flipped }), this.showControls()) },
+        // (The cut as it is now: one dragged, turned or typed since the panel was made went back to where it was.)
+        { type: "button", label: "Flip", icon: "flip", onClick: () => this.restyle({ flipped: !this.app.section!.flipped }) },
         { type: "toggle", label: "Section only", value: !!s.only, onChange: (v) => this.restyle({ only: v || undefined, flat: v ? undefined : s.flat }) },
         {
           type: "toggle",
