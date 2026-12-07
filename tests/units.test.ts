@@ -182,4 +182,27 @@ for (const [typed, was, want] of [
   console.log(ok ? "ok  " : "FAIL", `"${typed}" for "${was}" = "${got}" (want "${want}")`);
 }
 
+// Typed while dragging: a comma is read as in a value box (it was made a point: min(10,20) was 10.2, and 1,000
+// finished as 1).
+(globalThis as { document?: unknown }).document ??= { querySelectorAll: () => [], addEventListener() {} };
+const { DragTyping } = await import("../src/tools/dragTyping");
+for (const [typed, want, finished] of [
+  ["5,5", 5.5, true],
+  ["5,", 5, true],
+  ["min(10,20)", 10, true],
+  ["0,125", 0.125, true],
+  ["1,000", null, false],
+] as const) {
+  const t = new DragTyping({ ui: { setLabel() {} } } as never);
+  let got: number | null = null;
+  let done = false;
+  const target = { kind: "length" as const, apply: (v: number) => (got = v), commit: () => (done = true), cancel: () => (got = null) };
+  for (const k of typed) t.key({ key: k } as KeyboardEvent, target);
+  const value = t.text === typed && (want === null ? evaluate(typed) === null : near(got, want));
+  t.key({ key: "Enter" } as KeyboardEvent, target);
+  const ok = value && done === finished;
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", `dragging, "${typed}" typed = ${got}, Enter finishes: ${done} (want ${want}, ${finished})`);
+}
+
 process.exit(failed ? 1 : 0);
