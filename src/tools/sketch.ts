@@ -16,10 +16,11 @@ import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import type { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { Gimbal, IN_PLANE, type GimbalPart } from "./gimbal";
-import { curvesNear } from "./selectOther";
+import { choiceMenu, curvesNear } from "./selectOther";
 import { tr } from "../i18n";
 import { buildConstraints, CONSTRAINT_BUTTONS, constraintGlyph, ConstraintGlyphs, dimOf, distanceOf, equalKept, existingConstraints, letGoOfMoved, setDim, takenOff } from "./sketchConstraints";
 import { OSNAP_LIST, settings, type Osnap } from "../settings";
+import type { AutoTag } from "../ui/autoSizes";
 import { isCoarse, screenClass } from "../device";
 import { arcFrom3, closestOnPrim, entityPolylines, entityPrims, evalPrim, splineHeights } from "../sketch/curves";
 import {
@@ -1457,6 +1458,16 @@ export class SketchTool implements Tool {
       t("slot", "Slot", "slot", undefined, { sub: { cc: "Centre to centre", overall: "Overall", center: "Center" }[memory.slot], children: variant("slot", "slot", [["cc", "Centre to centre"], ["overall", "Overall (end to end)"], ["center", "Center"]]) }),
       t("point", "Point", "sketchPoint"),
       t("dimension", "Dimension", "dimension", undefined, { sub: "a size held on what you tap" }),
+      {
+        id: "autoDims",
+        label: "Auto Dimension",
+        icon: "dimension",
+        sub: "sizes shown by themselves",
+        children: [
+          { id: "autoDims-show", label: "Show sizes", brief: "every size no dimension holds, in grey - tap one to make it a dimension", icon: "dimension", active: settings.value.autoSizesSketch, run: () => (settings.set("autoSizesSketch", !settings.value.autoSizesSketch), this.updateMenu()) },
+          { id: "autoDims-all", label: "Dimension all", brief: "every size without a dimension gets one, as it is", icon: "dimension", run: () => this.dimensionAll() },
+        ],
+      } as ToolItem,
       t("polygon", "Polygon", "polygon", "G", {
         sub: POLYGON_NAMES[memory.sides] ?? `${memory.sides} sides`,
         // The usual ones a tap away (any other count: type it on the drawing).
@@ -7019,21 +7030,90 @@ export class SketchTool implements Tool {
     return (this.kind === "rotate" || this.kind === "patternCircular") && this.selected.size > 0 && !this.edit.pivot;
   }
 
+  // ---------------------------------------------------------------- automatic sizes
+
+  /**
+   * The sizes no dimension holds yet, each where it shows (Automatic sizes, src/ui/autoSizes.ts): a line's length,
+   * a circle's diameter, an arc's radius, a rectangle's sides. Tapped, one becomes a dimension. Null: not drawing.
+   */
+  autoSizeTags(): AutoTag[] | null {
+    if (this.phase !== "draw" || !this.plane) return null;
+    const plane = this.plane;
+    const w = (q: Vec2) => sketchToWorld(plane, q).toArray() as Vec3;
+    const out: AutoTag[] = [];
+    for (const { id, prop, at, text } of this.undimensioned()) out.push({ at: w(at), text, kind: "sketch", tap: () => void this.autoDim(id, prop, true) });
+    return out;
+  }
+
+  /** The curves' sizes with no dimension on them: what Auto Dimension would put on. */
+  private undimensioned(): { id: string; prop: string; at: Vec2; text: string }[] {
+    const out: { id: string; prop: string; at: Vec2; text: string }[] = [];
+    const has = (id: string, ...props: string[]) => props.some((p) => !!dimOf(this.constraints, id, p));
+    for (const e of this.entities) {
+      if (e.construction || e.id.startsWith("bnd-") || e.id.startsWith(LINKED)) continue;
+      if (e.kind === "line") {
+        const len = Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]);
+        if (len > 1e-9 && !has(e.id, "length")) out.push({ id: e.id, prop: "length", at: [(e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2], text: fmtLen(len, 2) });
+      } else if (e.kind === "circle") {
+        if (!has(e.id, "diameter", "radius")) out.push({ id: e.id, prop: "diameter", at: [e.center[0] + e.radius * Math.SQRT1_2, e.center[1] + e.radius * Math.SQRT1_2], text: `Ø${fmtLen(2 * e.radius, 2)}` });
+      } else if (e.kind === "arc") {
+        const g = arcFrom3(e.a, e.m, e.b);
+        if (g && !has(e.id, "radius", "diameter")) out.push({ id: e.id, prop: "radius", at: e.m, text: `R${fmtLen(g.r, 2)}` });
+      } else if (e.kind === "rect") {
+        const c = Math.cos(e.rotation);
+        const sn = Math.sin(e.rotation);
+        const turn = (x: number, y: number): Vec2 => [e.center[0] + x * c - y * sn, e.center[1] + x * sn + y * c];
+        if (!has(e.id, "w")) out.push({ id: e.id, prop: "w", at: turn(0, -e.h / 2), text: fmtLen(e.w, 2) });
+        if (!has(e.id, "h")) out.push({ id: e.id, prop: "h", at: turn(e.w / 2, 0), text: fmtLen(e.h, 2) });
+      }
+    }
+    return out;
+  }
+
+  /** A size put on as a dimension, at the size it has now (false: the sketch's other constraints settle it already). */
+  private autoDim(id: string, prop: string, say: boolean): boolean {
+    const e = this.entities.find((x) => x.id === id);
+    if (!e) return false;
+    const v = sizeOfEntity(e, prop);
+    if (!(v > 0)) return false;
+    const replaced: Record<string, string> = { diameter: "radius" };
+    const base = this.constraints.filter((c) => !(c.type === "dim" && c.curves?.[0] === id && c.curves.length === 1 && c.prop === replaced[prop]));
+    const next = setDim(base, id, prop, v, null);
+    const added = next.filter((c) => !base.includes(c));
+    const res = sizeStrict(this.entities, next.filter((c) => base.includes(c)), added, [id]);
+    if (!res.ok) {
+      if (say) this.app.ui.toast("That size is already set by the sketch's other constraints", "error");
+      return false;
+    }
+    this.commit(res.result.entities, res.constraints);
+    return true;
+  }
+
+  /** Sketch → Auto Dimension → Dimension all: every size no dimension holds, put on as it is (as SolidWorks'). */
+  dimensionAll(): void {
+    let done = 0;
+    let left = 0;
+    for (const { id, prop } of this.undimensioned()) (this.autoDim(id, prop, false) ? done++ : left++);
+    if (!done && !left) return this.app.ui.toast("Every size of the sketch has a dimension already");
+    this.app.ui.toast(tr(left ? "Dimensions added: {0} ({1} already set by other constraints)" : "Dimensions added: {0}").replace("{0}", String(done)).replace("{1}", String(left)));
+  }
+
   /**
    * Held still on curves lying one on another (a line drawn over a line): which one, from a list by the pointer
    * (Select Other). The one chosen is picked, as a tap on it alone would.
    */
   selectOther(p: ToolPointer): boolean {
     if (this.phase !== "draw" || !this.plane || this.pts.length || this.sdrag) return false;
-    if (this.kind !== "select" && !this.isSelectionTool()) return false;
+    // (A finger in "pen only": it picks, whatever the pen draws with.)
+    if (this.kind !== "select" && !this.isSelectionTool() && !p.finger) return false;
+    if (this.kind === "bodyDraw" || this.edit.picking) return false;
     if (this.gimbal?.hit(p)) return false;
     const near = curvesNear(this.app.view, this.entities, this.plane, p.x, p.y, Math.max(10, p.tol * 1.3));
     if (near.length < 2) return false;
-    const r = this.app.view.canvas.getBoundingClientRect();
     const names: Record<string, string> = { line: "Line", arc: "Arc", circle: "Circle", ellipse: "Ellipse", spline: "Spline", rect: "Rectangle", polygon: "Polygon", polyline: "Polyline", point: "Point" };
-    this.app.ui.menu(
-      r.left + p.x,
-      r.top + p.y,
+    choiceMenu(
+      this.app,
+      p,
       near.map(({ e }, i) => ({
         // (With its size: two lines on one another are told apart by their lengths.)
         label: `${i + 1}. ${tr(names[e.kind] ?? e.kind)}${e.kind === "line" ? ` · ${fmtLen(Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]))}` : e.kind === "circle" ? ` · Ø ${fmtLen(2 * e.radius)}` : ""}${e.construction ? ` (${tr("construction")})` : ""}${this.selected.has(e.id) ? " ✓" : ""}`,

@@ -10,6 +10,8 @@ import { sketchToWorld, type PickHit, type Viewport } from "../view/viewport";
 import { filterHit } from "./selFilter";
 import { hitToSel, type AppContext } from "./tool";
 import { tr } from "../i18n";
+import { settings } from "../settings";
+import type { MenuRow } from "../ui/ui";
 
 export interface Choice {
   label: string;
@@ -101,18 +103,38 @@ export function choicesAt(app: AppContext, p: ToolPointer): Choice[] {
   return out;
 }
 
+/**
+ * The list of what lies under the pointer, beside it. While it is open the model is seen through (Settings →
+ * Selection: as FreeCAD's Clarify Selection - what is behind a face shows), and the row pointed at, pressed or
+ * slid onto by the finger that held is lit on the model (the first one to begin with).
+ */
+export function choiceMenu(app: AppContext, p: ToolPointer, rows: MenuRow[]): void {
+  const view = app.view;
+  const r = view.canvas.getBoundingClientRect();
+  const through = settings.value.clarifySeeThrough && !view.selectThrough;
+  if (through) view.setSelectThrough(true);
+  const touch = p.type !== "mouse";
+  // (A finger: the list a little aside, not under it.)
+  app.ui.menu(r.left + p.x + (touch ? 30 : 0), r.top + p.y - (touch ? 24 : 0), rows, false, {
+    choices: true,
+    title: touch ? tr("Which one? Slide onto it and let go") : undefined,
+    onClose: () => {
+      if (through) view.setSelectThrough(false);
+      app.setHover(null);
+    },
+  });
+}
+
 /** The list by the pointer; `choose` takes the one tapped. */
 export function showChoices(app: AppContext, p: ToolPointer, choices: Choice[], choose: (h: PickHit) => void): void {
-  const r = app.view.canvas.getBoundingClientRect();
-  app.ui.menu(
-    r.left + p.x,
-    r.top + p.y,
-    choices.map((c) => ({
-      label: c.label,
+  choiceMenu(
+    app,
+    p,
+    choices.map((c, i) => ({
+      label: `${i + 1}. ${c.label}`,
       run: () => choose(c.hit),
       // (Which one it is, lit on the model as its row is pointed at.)
       peek: (on: boolean) => app.setHover(on ? hitToSel(c.hit) : null),
     })),
   );
-  app.setHover(null);
 }

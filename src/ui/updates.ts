@@ -20,6 +20,18 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-08",
+    version: "0.10.18.0",
+    added: [
+      "Automatic sizes on bodies (the Sizes button at the left, or Display modes): each body's overall X, Y and Z, and its holes and shafts by their diameter, the same size counted once (\"4× Ø5\") - shown by themselves, no dimension put on.",
+      "Sketch › Auto Dimension: Show sizes - every size no dimension holds yet shows in grey (a line's length, a circle's diameter, an arc's radius, a rectangle's sides); tap one and it becomes a dimension. Dimension all puts them all on at once.",
+      "Drawing › Dimensions › Auto Dimension (as in SolidWorks): every view dimensioned at once - holes by their diameter (counted), rounded corners by their radius, where the holes are, and the overall sizes; what it puts on in its options, and Remove automatic takes them off again.",
+      "Held where several things lie: while their list is open the model is seen through (Settings › Snapping, can be switched off), the first one lit at once; the finger that held slides onto a row - each one lit on the model - and lifted, takes it. Also with Pen only, by the finger.",
+      "Thicken: the thickness dragged by an arrow on the face, as well as typed.",
+      "The app on the website (and so in the Android app) now comes from GitHub: the site keeps only a start page, which takes the newest version from GitHub the first time and keeps it on the device; the site itself serves next to nothing but File › Sync & send.",
+    ],
+  },
+  {
+    date: "2026-12-08",
     version: "0.10.17.0",
     added: [
       "Pen only (Settings › Controls › Touch): once a pen has touched the screen, only the pen draws - a finger turns or moves the view and picks (in a sketch the drawing tool stays on), and held opens the radial menu. Or always, or off.",

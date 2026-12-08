@@ -10745,3 +10745,61 @@ body:has(.bim-sheet) .ctx-menu {
   text-align: center;
   opacity: 0.8;
 }
+
+/* Select Other's list (several things under the pointer): big rows for a finger, and a line saying how. */
+.ctx-choices .ctx-title {
+  padding: 4px 8px 6px;
+  font-size: 12px;
+  color: var(--text-dim, #9aa3b2);
+}
+@media (pointer: coarse) {
+  .ctx-choices .ctx-row {
+    min-height: 44px;
+    font-size: 14px;
+  }
+}
+.ctx-choices .ctx-rows {
+  touch-action: none;
+}
+
+/* Automatic sizes (src/ui/autoSizes.ts): small tags on the model's box edges and round faces, and on a sketch's
+   curves no dimension holds (dashed: tapped, they become dimensions). */
+.auto-sizes {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 44;
+  pointer-events: none;
+}
+.auto-size {
+  position: fixed;
+  left: 0;
+  top: 0;
+  padding: 1px 6px;
+  border-radius: 9px;
+  background: rgba(24, 26, 31, 0.82);
+  color: #f2f4f8;
+  font: 600 11px/1.5 system-ui, sans-serif;
+  white-space: nowrap;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+.auto-size[hidden] {
+  display: none;
+}
+.auto-size.as-x { border-color: #e5534b; }
+.auto-size.as-y { border-color: #57ab5a; }
+.auto-size.as-z { border-color: #539bf5; }
+.auto-size.as-round { border-color: #ffa31a; }
+.auto-size.as-sketch {
+  border: 1px dashed #9aa3b2;
+  background: rgba(24, 26, 31, 0.7);
+  color: #c9d1dc;
+}
+button.auto-size {
+  pointer-events: auto;
+  cursor: pointer;
+  font: 600 11px/1.5 system-ui, sans-serif;
+}
+@media (pointer: coarse) {
+  button.auto-size { padding: 4px 9px; font-size: 12px; }
+}

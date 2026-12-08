@@ -1808,3 +1808,82 @@ export function outward(p: Placed, a: [number, number], b: [number, number]): nu
 }
 
 export type { DrawingDetail, DrawingDim, DrawingImage, DrawingMark, DrawingNote, DrawingSection, DrawingShape, DrawingView };
+
+/** What Auto Dimension puts on (Settings: the drawing's Dimensions → Auto Dimension options). */
+export interface AutoDimWhat {
+  holes: boolean;
+  radii: boolean;
+  positions: boolean;
+}
+
+/** Auto Dimension's own dimensions are told from those put on by hand by their id. */
+export const isAutoDim = (id: string): boolean => id.startsWith("auto-");
+
+/**
+ * Auto Dimension (as SolidWorks'): dimensions put on every view by themselves - each round hole or shaft seen
+ * end on by its diameter (the same size counted on the first: "4× "), each rounded corner (an arc) by its
+ * radius, and where the holes are, from the view's left and top edges. The overall sizes are the sheet's own
+ * (Overall sizes). Asked for: "automatic dimensions on drawings, with buttons and settings".
+ */
+export function autoDims(views: Map<string, ProjectedView>, L: Layout, what: AutoDimWhat): DrawingDim[] {
+  const out: DrawingDim[] = [];
+  const doneSizes = new Set<string>();
+  let n = 0;
+  const id = () => `auto-${(n++).toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  for (const p of L.views) {
+    if (p.iso || p.clip || p.src) continue;
+    const v = views.get(p.id);
+    if (!v) continue;
+    // The round edges, each circle once (a whole circle drawn as two halves is one), with how much of it is drawn.
+    const circles: { c: [number, number]; r: number; turn: number; m: [number, number] }[] = [];
+    for (const b of v.bodies)
+      for (const e of b.edges) {
+        if (!("c" in e) || !(e.r > 1e-4)) continue;
+        const whole = e.a[0] === e.b[0] && e.a[1] === e.b[1];
+        const ang = (q: [number, number]) => Math.atan2(q[1] - e.c[1], q[0] - e.c[0]);
+        const norm = (t: number) => ((t % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+        const span = norm(ang(e.b) - ang(e.a));
+        const mid = norm(ang(e.m) - ang(e.a));
+        const turn = whole ? 2 * Math.PI : mid <= span ? span : 2 * Math.PI - span;
+        const same = circles.find((x) => Math.hypot(x.c[0] - e.c[0], x.c[1] - e.c[1]) < 1e-3 && Math.abs(x.r - e.r) < 1e-3);
+        if (same) same.turn += turn;
+        else circles.push({ c: e.c, r: e.r, turn, m: e.m });
+      }
+    const whole = circles.filter((c) => c.turn > 2 * Math.PI - 0.05);
+    const arcs = circles.filter((c) => c.turn <= 2 * Math.PI - 0.05 && c.turn > 0.2);
+    // Diameters: one per size in the view (the first of them, counted), each size once on the sheet.
+    if (what.holes) {
+      const bySize = new Map<string, typeof whole>();
+      for (const c of whole) {
+        const k = c.r.toFixed(3);
+        bySize.set(k, [...(bySize.get(k) ?? []), c]);
+      }
+      for (const [k, list] of bySize) {
+        if (doneSizes.has(`d${k}`)) continue;
+        doneSizes.add(`d${k}`);
+        const c = list[0];
+        out.push({ id: id(), view: p.id, kind: "diameter", a: [c.c[0] + c.r, c.c[1]], c: c.c, r: c.r, offset: 6, angle: -Math.PI / 4, ...(list.length > 1 ? { prefix: `${list.length}× ` } : {}) });
+      }
+    }
+    if (what.radii) {
+      const bySize = new Map<string, typeof arcs>();
+      for (const c of arcs) bySize.set(c.r.toFixed(3), [...(bySize.get(c.r.toFixed(3)) ?? []), c]);
+      for (const [k, list] of bySize) {
+        if (doneSizes.has(`r${k}`)) continue;
+        doneSizes.add(`r${k}`);
+        const c = list[0];
+        out.push({ id: id(), view: p.id, kind: "radius", a: c.m, c: c.c, r: c.r, offset: 6, angle: Math.atan2(c.m[1] - c.c[1], c.m[0] - c.c[0]), ...(list.length > 1 ? { prefix: `${list.length}× ` } : {}) });
+      }
+    }
+    // Where the holes are: from the view's left edge (along its top) and from its top edge (down its right side),
+    // each distance once, the nearer ones closer in so the lines don't cross.
+    if (what.positions && whole.length && whole.length <= 16) {
+      const [[x0, y0], [x1]] = p.box;
+      const xs = [...new Set(whole.map((c) => +c.c[0].toFixed(3)))].filter((x) => x - x0 > 1e-3).sort((a, b) => a - b);
+      const ys = [...new Set(whole.map((c) => +c.c[1].toFixed(3)))].filter((y) => y - y0 > 1e-3).sort((a, b) => a - b);
+      xs.forEach((x, i) => out.push({ id: id(), view: p.id, kind: "distance", a: [x0, y0], b: [x, y0], offset: 16 + 7 * i }));
+      ys.forEach((y, i) => out.push({ id: id(), view: p.id, kind: "distance", a: [x1, y0], b: [x1, y], offset: 16 + 7 * i }));
+    }
+  }
+  return out;
+}

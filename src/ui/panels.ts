@@ -46,6 +46,7 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
     host.append(heading("OSNAP on bodies"));
     for (const [id, label] of [["smart", "Smart"], ["all", "All"], ["own", "As in the sketch"], ["off", "Off"]] as const) host.append(choiceRow(label, (s.modelOsnap ?? "smart") === id, () => (settings.set("modelOsnap", id), refresh())));
     host.append(toggleRow("Snap points when picking", s.pickOsnap, (v) => settings.set("pickOsnap", v)));
+    host.append(toggleRow("See through while choosing (hold where several lie)", s.clarifySeeThrough, (v) => settings.set("clarifySeeThrough", v)));
     host.append(el("div", "pop-note", "With the pointer over a body, the nearest corner, edge end or middle, round edge's centre or flat face's middle is marked; a click picks what it is on (the corner, the edge, the face). Shift while moving leaves it out."));
     host.append(heading("Show"));
     host.append(toggleRow("Guide points", s.showGuidePoints, (v) => settings.set("showGuidePoints", v)), toggleRow("Snapping hints", s.showSnapHints, (v) => settings.set("showSnapHints", v)));
@@ -197,6 +198,14 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
     }
     host.append(heading("Options"));
     host.append(toggleRow("Show edges", s.showEdges, (v) => settings.set("showEdges", v)), toggleRow("Show hidden edges", s.showHiddenEdges, (v) => settings.set("showHiddenEdges", v)));
+    // Automatic sizes (as SolidWorks' auto dimensions): shown by themselves, no dimension put on by hand.
+    host.append(
+      heading("Automatic sizes"),
+      toggleRow("On bodies (overall X, Y, Z)", s.autoSizesModel, (v) => settings.set("autoSizesModel", v)),
+      toggleRow("Holes and shafts (Ø)", s.autoSizesRound, (v) => settings.set("autoSizesRound", v)),
+      toggleRow("Only the bodies picked", s.autoSizesPicked, (v) => settings.set("autoSizesPicked", v)),
+      toggleRow("In a sketch (tap one: a dimension)", s.autoSizesSketch, (v) => settings.set("autoSizesSketch", v)),
+    );
     // Surface analysis: how smoothly faces meet (zebra), how much they bend (curvature).
     host.append(heading("Analysis"));
     for (const [id, label] of [["none", "Off"], ["zebra", "Zebra stripes"], ["curvature", "Curvature map"]] as const) {

@@ -4384,11 +4384,84 @@ export class ThickenOp extends FeatureOp<ThickenFeature> {
   exit(): void {
     this.outline?.dispose();
     this.outline = null;
+    this.handle?.dispose();
+    this.handle = null;
     super.exit();
+  }
+
+  // The thickness dragged, as well as typed: an arrow on the face tapped last, at the slab's top, pointing out of
+  // the face (dragged out, a thicker slab; back past the face, cut into the body). Asked for: "drag handles besides
+  // typing a value".
+  private handle: Handle | null = null;
+  private dragging: { from: ToolPointer; t0: number; at: Vec3; n: Vec3 } | null = null;
+  private typing = new DragTyping(this.app);
+
+  private placeHandle(): void {
+    const r = this.feature.faces?.[this.feature.faces.length - 1];
+    if (this.surface || !r) {
+      this.handle?.dispose();
+      this.handle = null;
+      return;
+    }
+    this.handle ??= new Handle(this.app.view, "arrow");
+    this.handle.set(add(r.center, scale(r.normal, this.feature.thickness)), r.normal);
+  }
+
+  hover(p: ToolPointer | null): void {
+    const on = !!p && !!this.handle && (!!this.dragging || this.handle.hit(p));
+    this.handle?.setHot(on);
+    if (!on) super.hover(p);
+  }
+
+  down(p: ToolPointer): boolean {
+    const r = this.feature.faces?.[this.feature.faces.length - 1];
+    if (!r || !this.handle?.hit(p)) return false;
+    this.dragging = { from: p, t0: this.feature.thickness, at: r.center, n: r.normal };
+    return true;
+  }
+
+  drag(p: ToolPointer): void {
+    const dr = this.dragging;
+    if (!dr) return;
+    this.typing.track(p);
+    if (this.typing.active) return;
+    const raw = dr.t0 + axisDrag(this.app.view, add(dr.at, scale(dr.n, dr.t0)), dr.n, dr.from, p);
+    const step = niceStep(this.app.view.cam.worldPerPixel(this.app.view.height) * 4);
+    const v = Math.round(raw / step) * step;
+    this.typedInto("thickness", "");
+    this.setThickness(Math.abs(v) < step / 2 ? step : v);
+    this.app.ui.setLabel(p.x, p.y, `${tr("Thickness")} ${fmtLen(this.feature.thickness)}  · ${tr("type a value")}`);
+  }
+
+  up(): void {
+    this.dragging = null;
+    this.typing.reset();
+    this.app.ui.setLabel(0, 0, null);
+    this.handle?.setHot(false);
+  }
+
+  dragKey(e: KeyboardEvent): boolean {
+    const dr = this.dragging;
+    if (!dr) return false;
+    return this.typing.key(e, {
+      kind: "length",
+      apply: (v) => this.setThickness(v),
+      commit: () => ((this.dragging = null), this.done()),
+      cancel: () => this.setThickness(dr.t0),
+    });
+  }
+
+  private setThickness(v: number): void {
+    if (!v) return;
+    this.feature.thickness = v;
+    this.app.ui.updatePanelValues([v]);
+    this.placeHandle();
+    this.update();
   }
 
   protected hint(): string {
     this.showOutline();
+    this.placeHandle();
     if (this.surface) return "Type how thick the surface becomes: a solid. A negative thickness goes the other way; Both sides, half each way.";
     return this.feature.faces?.length ? "A slab that thick is added on the faces. A negative thickness cuts it into the body. Tap more faces to add them." : "Tap the faces to thicken.";
   }

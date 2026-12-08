@@ -10,6 +10,7 @@ import type { ProjectedView, ViewSpec } from "../kernel/protocol";
 import { icons, type IconName } from "../ui/icons";
 import { el, textButton } from "../ui/ui";
 import { settings } from "../settings";
+import { tr } from "../i18n";
 import { sheetLookFilter } from "./sheetLook";
 import { textField as typingBox } from "../ui/textField";
 import { UNIT_MM } from "../units";
@@ -27,6 +28,8 @@ import {
   sheetSettings,
   sheetViewSpecs,
   isOverall,
+  isAutoDim,
+  autoDims,
   overallDims,
   annId,
   drawingOptions,
@@ -1451,6 +1454,22 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     } else set({ dims: o.dims.filter((d) => d.id !== id), notes: o.notes.filter((n) => n.id !== id), marks: o.marks.filter((m) => m.id !== id), images: o.images.filter((m) => m.id !== id), shapes: o.shapes.filter((s) => s.id !== id) });
   };
   /** Every dimension on the sheet laid out by the book: rows out from the views, shorter inside longer, values clear. */
+  /** Auto Dimension (as SolidWorks'): what was put on by itself before goes, the new ones come, then all are arranged. */
+  const autoDimension = () => {
+    if (!layout) return app.ui.toast("The views are still being drawn - a moment");
+    const s = settings.value;
+    const o = opts();
+    const made = autoDims(views, layout, { holes: s.autoDimHoles, radii: s.autoDimRadii, positions: s.autoDimPositions });
+    set({ dims: [...o.dims.filter((d) => !isAutoDim(d.id)), ...made], ...(s.autoDimOverall ? { overall: true } : {}) });
+    arrange();
+    app.ui.toast(made.length || s.autoDimOverall ? tr("Auto Dimension: {0} dimensions put on").replace("{0}", String(made.length + (s.autoDimOverall ? 3 : 0))) : "Nothing to dimension: turn more on in Auto Dimension's options");
+  };
+  const autoOptions = (at: HTMLElement) => {
+    const r = at.getBoundingClientRect();
+    const s = settings.value;
+    const row = (label: string, k: "autoDimHoles" | "autoDimRadii" | "autoDimPositions" | "autoDimOverall") => ({ label, checked: s[k], run: () => (settings.set(k, !settings.value[k]), autoOptions(at)) });
+    app.ui.menu(r.right, r.top, [row("Holes and shafts (Ø, counted)", "autoDimHoles"), row("Rounded corners (R)", "autoDimRadii"), row("Where the holes are", "autoDimPositions"), row("Overall sizes", "autoDimOverall")]);
+  };
   const arrange = () => {
     if (!layout) return;
     const o = opts();
@@ -1919,6 +1938,10 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       const back = () => Object.fromEntries(Object.entries(o.overallDims).map(([k, { hidden: _h, ...v }]) => [k, v]));
       button("Overall sizes", o.overall ? "eye" : "eyeOff", () => set(o.overall ? { overall: false } : { overall: true, overallDims: back() }), { on: o.overall, sub: true });
       button("Arrange", "align", arrange, { sub: true });
+      // Auto Dimension: every view dimensioned at once (what it puts on: its options); taken off again in one go.
+      button("Auto Dimension", "dimension", autoDimension, { sub: true });
+      button("Auto Dimension options", "settings", () => autoOptions(document.activeElement as HTMLElement), { sub: true });
+      button("Remove automatic", "close", () => set({ dims: o.dims.filter((d) => !isAutoDim(d.id)) }), { sub: true, disabled: !o.dims.some((d) => isAutoDim(d.id)) });
     }
     const markTools: ToolId[] = ["center", "cline", "clineLines", "cross"];
     button("Centrelines", "lineDashed", () => ((open = open === "marks" ? null : "marks"), renderTools()), { on: open === "marks" || (!!tool && markTools.includes(tool)) });

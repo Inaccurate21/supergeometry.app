@@ -13,6 +13,8 @@ export interface ToolPointer {
   add?: boolean;
   /** Pick tolerance in px; fingers are fat. */
   tol: number;
+  /** A finger while "pen only" is on: it navigates and picks, never draws. */
+  finger?: boolean;
 }
 
 export interface PointerHandler {
@@ -192,7 +194,7 @@ export class InputRouter {
   }
 
   private tp(t: Tracked): ToolPointer {
-    return { x: t.x, y: t.y, type: t.type, shift: t.shift, add: this.modifiers, tol: pickTolerance(t.type) };
+    return { x: t.x, y: t.y, type: t.type, shift: t.shift, add: this.modifiers, tol: pickTolerance(t.type), ...(this.finger ? { finger: true } : {}) };
   }
 
   private onDown(e: PointerEvent): void {
@@ -261,7 +263,7 @@ export class InputRouter {
         if (this.mode !== "pending" || this.pointers.get(t.id) !== t || this.pointers.size !== 1) return;
         if (Math.hypot(t.x - t.x0, t.y - t.y0) >= TAP_SLOP[t.type]) return;
         // Several things under it: which one, from a list (Select Other).
-        if (!this.finger && this.handler.selectOther?.(this.tp(t))) {
+        if (this.handler.selectOther?.(this.tp(t))) {
           this.mode = "ended";
           navigator.vibrate?.(12);
           return;

@@ -43,6 +43,20 @@ export interface Settings {
   startupSplash: boolean;
   /** OSNAP when picking on bodies (no tool on): the nearest corner, edge end or middle, round edge's or face's centre is shown, and a click takes what it is on. */
   pickOsnap: boolean;
+  /** Select Other's list (held where several things lie): the model seen through while it is open. */
+  clarifySeeThrough: boolean;
+  /** Automatic sizes (src/ui/autoSizes.ts): on the bodies (overall X/Y/Z, round faces), in a sketch (each curve's size no dimension holds). */
+  autoSizesModel: boolean;
+  autoSizesSketch: boolean;
+  /** Only the bodies picked (none picked: all). */
+  autoSizesPicked: boolean;
+  /** Holes and shafts by their diameter too. */
+  autoSizesRound: boolean;
+  /** A drawing's Auto Dimension (src/bim/drawingSheet.ts autoDims): what it puts on. */
+  autoDimHoles: boolean;
+  autoDimRadii: boolean;
+  autoDimPositions: boolean;
+  autoDimOverall: boolean;
   /** A printed part (Materials): its infill (0 to 1) and its walls' thickness (mm), for its printed mass. */
   printInfill: number;
   /** The radial menu: your own tools on it (paths, "create/extrude"; none: the groups), a pick's own tools first, and S opening it at the pointer (off: the favourite tools' box). */
@@ -333,6 +347,15 @@ const DEFAULTS: Settings = {
   penRadial: true,
   startupSplash: true,
   pickOsnap: true,
+  clarifySeeThrough: true,
+  autoSizesModel: false,
+  autoSizesSketch: false,
+  autoSizesPicked: false,
+  autoSizesRound: true,
+  autoDimHoles: true,
+  autoDimRadii: true,
+  autoDimPositions: true,
+  autoDimOverall: true,
   printInfill: 0.15,
   radialTools: [],
   radialPicked: true,

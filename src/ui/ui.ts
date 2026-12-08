@@ -858,9 +858,12 @@ export class UI {
    * key hint, a tick for on/off ones), "-" for a dim line. Closes on a pick,
    * Esc, or a press anywhere else. Kept on screen (phones, a corner click).
    */
-  menu(x: number, y: number, rows: (MenuRow | "-")[], search = false): void {
+  menu(x: number, y: number, rows: (MenuRow | "-")[], search = false, opts: { onClose?: () => void; choices?: boolean; title?: string } = {}): void {
     this.closeMenu();
-    const m = el("div", "ctx-menu");
+    const m = el("div", `ctx-menu${opts.choices ? " ctx-choices" : ""}`);
+    this.menuClosed = opts.onClose ?? null;
+    /** Each row's way to light what it stands for (a finger slid onto it). */
+    const peekOf = new Map<Element, () => void>();
     m.id = "ctx-menu";
     m.setAttribute("role", "menu");
     const list = el("div", "ctx-rows");
@@ -893,6 +896,7 @@ export class UI {
           const off = () => {
             if (this.peeking === r.peek) ((this.peeking = null), r.peek!(false));
           };
+          peekOf.set(b, on);
           b.addEventListener("pointerenter", on);
           b.addEventListener("pointerdown", on);
           b.addEventListener("focus", on);
@@ -983,6 +987,7 @@ export class UI {
       });
       m.append(input);
     }
+    if (opts.title) m.append(el("div", "ctx-title", opts.title));
     m.append(list);
     document.body.append(m);
     place();
@@ -1006,7 +1011,38 @@ export class UI {
     });
     if (find) find.focus({ preventScroll: true });
     else (m.querySelector("button:not(:disabled)") as HTMLButtonElement | null)?.focus({ preventScroll: true });
+    // Select Other's list, opened by a finger (or pen) held on the model: that same finger, still down, slides onto
+    // the rows - each one it is over lit on the model - and lifted on one, takes it. Lifted where it was held (it
+    // had not gone anywhere): the list stays, for a tap.
+    if (opts.choices) {
+      let from: { x: number; y: number } | null = null;
+      const rowAt = (e: PointerEvent) => (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest(".ctx-row") ?? null;
+      const move = (e: PointerEvent) => {
+        if (e.pointerType === "mouse" || !m.isConnected) return;
+        from ??= { x: e.clientX, y: e.clientY };
+        const r = rowAt(e);
+        if (r && m.contains(r)) peekOf.get(r)?.();
+      };
+      const up = (e: PointerEvent) => {
+        if (e.pointerType === "mouse" || !m.isConnected) return;
+        const r = rowAt(e);
+        const went = from && Math.hypot(e.clientX - from.x, e.clientY - from.y) > 14;
+        if (went && r && m.contains(r) && !(r as HTMLButtonElement).disabled) (r as HTMLButtonElement).click();
+        this.slideOff?.();
+      };
+      addEventListener("pointermove", move, true);
+      addEventListener("pointerup", up, true);
+      this.slideOff = () => {
+        removeEventListener("pointermove", move, true);
+        removeEventListener("pointerup", up, true);
+        this.slideOff = null;
+      };
+    }
   }
+
+  private slideOff: (() => void) | null = null;
+  /** What the open menu does when it closes (Select Other: the view's see-through put back). */
+  private menuClosed: (() => void) | null = null;
 
   /** Every tool there is to search among from the right-click menu (the app says). */
   menuTools: (() => ToolItem[]) | null = null;
@@ -1034,6 +1070,10 @@ export class UI {
   closeMenu(): void {
     this.peeking?.(false);
     this.peeking = null;
+    this.slideOff?.();
+    const closed = this.menuClosed;
+    this.menuClosed = null;
+    closed?.();
     this.menuOff?.();
     this.menuOff = null;
     document.getElementById("ctx-menu")?.remove();
@@ -2208,7 +2248,7 @@ export class UI {
 }
 
 /** The tools kept on screen at the left edge, top to bottom. */
-const LEFT = ["isolate", "measure", "section", "selFilter", "varList", "calculator"];
+const LEFT = ["isolate", "measure", "autoSizes", "section", "selFilter", "varList", "calculator"];
 
 /** Does the text use a variable (a name that isn't a unit suffix)? */
 export function isExpression(text: string): boolean {

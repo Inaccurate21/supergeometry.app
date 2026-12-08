@@ -1,6 +1,7 @@
 import { forgetSynced, syncNow, syncState, type SyncHost } from "./sync/sync";
 import { readLink, showSync } from "./ui/syncWindow";
 import { penAct, penButtonSettings, type PenPlace, type PenTap } from "./penButton";
+import { AutoSizes } from "./ui/autoSizes";
 import { attachLoupe } from "./ui/loupe";
 import { exportBodies, exportName } from "./doc/exportName";
 import { nameProblem, renameVariable } from "./doc/renameVariable";
@@ -176,6 +177,12 @@ export class App implements AppContext {
     this.tool = this.selectTool;
     this.input.handler = this.tool;
     this.input.pointAt = attachLoupe(this.view);
+    // Automatic sizes: on the bodies and in a sketch, switched on in Display modes or Sketch → Auto Dimension.
+    new AutoSizes({
+      view: this.view,
+      sketchTags: () => (this.tool instanceof SketchTool ? this.tool.autoSizeTags() : null),
+      pickedBodies: () => [...new Set(this.selection.flatMap((x) => ((x as { body?: string }).body ? [(x as { body: string }).body] : [])))],
+    });
     setCalculatorToast((t) => this.ui.toast(t));
     onCalculator((on) => document.querySelector('[data-left="calculator"]')?.classList.toggle("on", on));
     this.sentence = new Sentence({
@@ -2355,6 +2362,8 @@ export class App implements AppContext {
       // button that brings it back draws the eye.)
       { id: "section", label: "Section View", icon: "section", sub: this.section ? "On" : this.lastSection ? "Off · tap to show" : "Off", active: !!this.section, pulse: !!this.section || this.tool instanceof SectionTool, run: () => this.toggleSection() },
       { id: "measure", label: "Measure", icon: "measure", active: this.tool instanceof MeasureTool, pulse: this.tool instanceof MeasureTool, run: () => (this.tool instanceof SketchTool ? this.toggleMeasureOver() : this.setTool(this.tool instanceof MeasureTool ? null : new MeasureTool(this))) },
+      // Automatic sizes on the bodies (as SolidWorks' auto dimensions): their overall X, Y, Z and round faces' Ø.
+      { id: "autoSizes", label: "Sizes", icon: "dimension", sub: settings.value.autoSizesModel ? "On" : "Off", active: settings.value.autoSizesModel, run: () => (settings.set("autoSizesModel", !settings.value.autoSizesModel), this.refreshTools()) },
       { id: "selFilter", label: "Filter", icon: "filter", active: filtering() || filterWindowOpen(), run: () => toggleFilterWindow(() => document.querySelector('[data-left="selFilter"]')?.classList.toggle("on", filtering() || filterWindowOpen())) },
       // The list of variables (as Fusion's Parameters), at the left over the calculator - there once the project has one.
       ...(this.store.doc.variables.length ? [{ id: "varList", label: "Variables", icon: "variable" as const, sub: `${this.store.doc.variables.length}`, active: variablesWindowOpen(), run: () => toggleVariablesWindow(this) }] : []),
@@ -2551,6 +2560,11 @@ export class App implements AppContext {
     app("all", "Select all", "Ctrl+A", () => this.tool.selectAll?.());
     app("through", "Select Through", "Ctrl+Shift+S", () => this.view.setSelectThrough(!this.view.selectThrough));
     app("fit", "Fit the view", "F", () => this.fit());
+    app("autosizes", "Automatic sizes on bodies", undefined, () => {
+      settings.set("autoSizesModel", !settings.value.autoSizesModel);
+      this.ui.toast(settings.value.autoSizesModel ? "Automatic sizes on" : "Automatic sizes off");
+    });
+    app("autosizesSketch", "Automatic sizes in a sketch", undefined, () => settings.set("autoSizesSketch", !settings.value.autoSizesSketch));
     app("list", "Keyboard shortcuts (the list)", "?", () => showShortcuts());
     app("custom", "Custom shortcuts (this window)", undefined, () => showKeys());
     ["Default view", "Front view", "Back view", "Top view", "Bottom view", "Right view", "Left view"].forEach((label, i) => app(`view${i + 1}`, label, `Ctrl+${i + 1}`, () => this.viewByNumber(i + 1)));
