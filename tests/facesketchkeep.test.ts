@@ -47,4 +47,15 @@ for (const op of ["subtract", "intersect"] as const) {
     check(`${op}, keep tools ${kt}, keep target ${kT}: the right bodies, the right result`, !r.errors.length && JSON.stringify(ids) === JSON.stringify(want) && Math.abs(vr - expect) < 1 && (!kT || Math.abs(V("A") - 24000) < 1), `${ids} ${vr.toFixed(0)}`);
   }
 }
+{
+  // A sketch on the top, its block then extruded the other way (-30): the top is the far end now, facing down. The
+  // circle drawn at (8, 6) stays at (8, 6) - it came out mirrored, at (8, -6), and the cut went in there.
+  const sk = { id: "k", name: "k", type: "sketch", plane: { origin: [0, 0, 30], normal: [0, 0, 1], xDir: [1, 0, 0] }, attachedTo: { ...top, step: "b", curve: "cap:1@rb:0" }, entities: [{ id: "c", kind: "circle", center: [8, 6], radius: 2 }] };
+  const flipped = block("b", 0);
+  (flipped[1] as any).distance = -30;
+  const r: any = await regenerate([...flipped, sk, { id: "C", name: "C", type: "extrude", source: { kind: "profile", sketch: "k", regions: [{ c: [8, 6], a: Math.PI * 4 }] }, distance: 3, mode: "cut", target: "b" }] as any);
+  const wall = r.bodies[0]?.faces.find((f: any) => f.step === "C" && f.type !== "PLANE");
+  const p = r.sketchPlanes.k;
+  check("a sketch on a face turned right round: its shapes where they were drawn, the cut there", !r.errors.length && Math.abs(24000 - V("b") - Math.PI * 4 * 3) < 1e-6 && !!wall && Math.abs(wall.center[0] - 8) < 1e-9 && Math.abs(wall.center[1] - 6) < 1e-9 && p.origin[2] === -30, `${wall?.center} ${JSON.stringify(p)} ${24000 - V("b")}`);
+}
 process.exit(failed ? 1 : 0);

@@ -7711,7 +7711,10 @@ function followFace(f: SketchFeature, bodies: Bodies): PlaneDef {
   const c = face.center.toTuple() as Vec3;
   const offset = dot(n, sub(c, f.plane.origin));
   const origin = add(f.plane.origin, scale(n, offset));
-  return dot(n, f.plane.normal) > 0.999 ? turnedLittle(f.plane, origin, n) : { origin, normal: n, xDir: xDirFor(n) };
+  // (Turned right round - its body's extrude typed the other way, the face now at the far end - the sketch keeps
+  // its own way round, its shapes where they were drawn: given the face's normal, they came out mirrored, and a cut
+  // made from them went in at the mirrored place.)
+  return Math.abs(dot(n, f.plane.normal)) > 0.999 ? turnedLittle(f.plane, origin, n) : { origin, normal: n, xDir: xDirFor(n) };
 }
 
 // ----------------------------------------------------- geometric references
