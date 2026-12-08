@@ -1,25 +1,27 @@
 {
- "version": "0.10.22.0",
+ "version": "0.10.23.0",
  "date": "2026-12-08",
  "notes": {
   "pl": [
-   "Wymiary na rysunku jak w Fusion, Inventorze i AutoCADzie: Od bazy (każdy od pierwszego punktu, piętrowo) i Łańcuch (koniec do końca) od wymiaru liniowego; Rzędne (X i Y od początku, pod widokiem i z prawej); odległość tylko w poziomie albo w pionie (jak DIMLINEAR w AutoCADzie) obok wyrównanej; Długość łuku (ze znakiem łuku).",
-   "Otwory na rysunku: Opis otworu i gwintu (odnośnik z wymiarem i liczbą takich otworów na widoku) oraz Tabela otworów (otwory oznaczone A1, B1… i wypisane z X, Y od klikniętego początku i wymiarem; przeciągana w dowolne miejsce).",
-   "Symbol spoiny (ISO 2553) w Symbolach: pachwinowa, czołowa I, V, 1/2 V, U, otworowa i zgrzeina punktowa, po stronie strzałki, przeciwnej lub obu, z wymiarem i długością, dookoła i montażowa. Wyrównywanie odnośników w kolumnie lub w rzędzie z wybranym (jak MLEADERALIGN w AutoCADzie) oraz ułamki piętrowe w każdym tekście: [1/2] z kreską, [+0.1^0] bez kreski.",
-   "Model: Pochylenie (Modyfikuj) pochyla ściany o kąt wokół płaszczyzny stałej – dla części wyjmowanych z formy; Rura (Utwórz) tworzy okrągłą rurę wzdłuż ścieżki, pełną lub pustą w środku, bez rysowania profilu.",
-   "Więcej → Sprawdź, jak w Fusion: Właściwości fizyczne (masa wg materiału, objętość, pole, środek masy i wymiary każdej bryły i łącznie) oraz Kolizje (które bryły na siebie nachodzą i jaka część jest wspólna; kliknij parę, aby ją zaznaczyć).",
-   "Szkic: Wielokąt rysowany na trzy sposoby jak w Fusion – wpisany (do wierzchołka), opisany (do środka boku) albo od boku (z dwóch końców boku)."
+   "Przewodnik wideo pokazuje teraz każde narzędzie: ponad 60 nowych animacji – Pochylenie, Rura, Pchnij/ciągnij, Podziel powierzchnię, sześć brył podstawowych, Właściwości fizyczne, Kolizje, Edytuj szkic, Szkic 3D, Utwórz komponent, a w szkicu Szczelina, Punkt, Wymiar, OSNAP, Widok i Wymiaruj automatycznie; także przyciski z boku (wymiary na modelu, filtr wyboru, kalkulator).",
+   "Rysunki mają własny przewodnik wideo: zatrzymaj wskaźnik na narzędziu rysunku (na telefonie dotknij go), a zostanie pokazane na małym arkuszu – widoki, każdy rodzaj wymiaru, tabela otworów, osie, notatki, odnośniki, chmurki i wszystkie symbole.",
+   "Słowa przewodnika wideo po „...” (druga część kroku: „...potem przeciwległego narożnika”) były po angielsku; teraz są po polsku, podobnie jak napisy na jego obrazkach.",
+   "Nazwa okna rysunku u góry („Rysunek · …”) i liczba rysowanych brył były po angielsku.",
+   "Krótkie nazwy po angielsku: jedna wybrana rzecz („1 face”, „1 body”), okrągłe przyciski przy wyborze (Replace, Snap), Isometric wśród widoków rysunku i przycisk zamykania przewodnika wideo.",
+   "Przełącznik Odwróć w Pochyleniu oraz Dodaj / Wytnij w Rurze nie pokazywały zmiany aż do następnego dotknięcia.",
+   "Niektórych przełączników w oknie narzędzia nie dało się wyłączyć drugim dotknięciem, a niektóre wybory (jak Wyrównaj przy tekście w szkicu) zostawały podświetlone na poprzedniej opcji."
   ],
   "en": [
-   "Drawing dimensions as in Fusion, Inventor and AutoCAD: Baseline (each from the first point, stacked) and Chain (end to end) from a straight dimension; Ordinate (X and Y from an origin, below and right of the view); a distance across or up and down only (AutoCAD's DIMLINEAR) beside Aligned; Arc Length (with its arc sign).",
-   "Holes on drawings: Hole and Thread Note (a leader with its size and how many holes of that size the view has), and Hole Table (the holes tagged A1, B1… and listed with X, Y from an origin you tap, and their size; dragged where it goes).",
-   "Weld symbol (ISO 2553) under Symbols: fillet, square, V, bevel, U, plug and spot welds, on the arrow side, the other side or both, its size and length, all around and field weld. Leaders lined up in a column or a row with one (as AutoCAD's MLEADERALIGN), and stacked fractions in any text: [1/2] over a bar, [+0.1^0] without.",
-   "Model: Draft (Modify) tilts faces by an angle about a fixed plane, for parts that come out of a mould; Pipe (Create) makes a round tube along a path, solid or hollow, with no profile to draw.",
-   "More → Inspect, as in Fusion: Physical Properties (mass by material, volume, area, centre of mass and size of each body and all together) and Interference (which bodies run into each other and how much of them is in both; tap a pair to pick it).",
-   "Sketch: Polygon drawn three ways as in Fusion - Inscribed (to a corner), Circumscribed (to the middle of a side) or Edge (from a side's two ends)."
+   "The video guide shows every tool now: over 60 new moving pictures - Draft, Pipe, Press Pull, Split Face, the six primitives, Physical Properties, Interference, Edit Sketch, 3D Sketch, Create Component, and in a sketch Slot, Point, Dimension, OSNAP, View and Auto Dimension; the buttons at the side too (sizes on the model, selection filter, calculator).",
+   "Drawings have a video guide of their own: rest the pointer on a drawing tool (on a phone, tap it) and it is acted out on a small sheet - the views, every kind of dimension, the hole table, centrelines, notes, leaders, clouds and every symbol.",
+   "The video guide's words after \"...\" (the second half of a step: \"...then the opposite corner\") were in English; they are in Polish now, and so are the words drawn in its pictures.",
+   "The drawing window's name at the top (\"Drawing · …\") and how many bodies it draws were in English.",
+   "Short names in English: one picked thing (\"1 face\", \"1 body\"), the round buttons by a pick (Replace, Snap), Isometric among a drawing's views, and the video guide's close button.",
+   "Draft's Flip switch and Pipe's Add / Cut didn't show that they had changed until the next tap.",
+   "Some switches in a tool's window couldn't be switched back with a second tap, and some choices (as a sketch text's Align) stayed lit on the old one."
   ]
  },
- "zip": "supergeometry-update-0.10.22.0.zip",
+ "zip": "supergeometry-update-0.10.23.0.zip",
  "apk": "supergeometry.apk",
  "apkVersion": "0.10.17.0"
 }
