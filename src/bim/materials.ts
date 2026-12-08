@@ -199,6 +199,12 @@ export function csvNumber(v: number): string {
   return Math.abs(v) >= 1 || v === 0 ? trim(v, 4) : String(Number(v.toPrecision(4)));
 }
 
+/** The parts list's spreadsheet file from its lines: a UTF-8 mark first, so a spreadsheet program reads names with
+ *  accents or other scripts right (without it they came out as odd letters). */
+export function csvText(lines: string[]): string {
+  return "﻿" + lines.join("\r\n");
+}
+
 /** Three decimals, or three figures below 1: a 2 mm cube in inches is 0.000488 in³ (it said 0 in³). */
 function figures(v: number): string {
   return Math.abs(v) >= 1 || v === 0 ? trim(v, 3) : String(Number(v.toPrecision(3)));
