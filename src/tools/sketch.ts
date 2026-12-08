@@ -4945,8 +4945,9 @@ export class SketchTool implements Tool {
           if (e.kind === "arc" && memory.arc === "3pt" && settings.value.autoConstrain) {
             if (this.startRef) cs.push({ id: uid(), type: "coincident", pts: [{ e: e.id, p: "a" }, this.startRef] });
             if (this.secondRef) cs.push({ id: uid(), type: "coincident", pts: [{ e: e.id, p: "b" }, this.secondRef] });
-            // Bent to run smoothly on from a line (the Tangent snap): it stays that way.
-            for (const curve of new Set(this.cursor?.tan ?? [])) cs.push({ id: uid(), type: "tangent", curves: [curve, e.id] });
+            // Bent to run smoothly on from a line (the Tangent snap): it stays that way. (Not with a radius typed: the
+            // bend is then the radius's, wherever the pointer was - kept tangent as well, the sketch could not be solved.)
+            for (const curve of new Set(L.r === undefined ? (this.cursor?.tan ?? []) : [])) cs.push({ id: uid(), type: "tangent", curves: [curve, e.id] });
           }
           this.secondRef = null;
         }
