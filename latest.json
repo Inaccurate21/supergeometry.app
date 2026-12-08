@@ -1,15 +1,23 @@
 {
- "version": "0.10.20.0",
+ "version": "0.10.21.0",
  "date": "2026-12-08",
  "notes": {
   "pl": [
-   "Weszły najnowsze zmiany oryginalnej aplikacji (jej wersja 0.7.13): gwinty o zarysie ISO (śruba pasuje do nakrętki zrobionej w aplikacji), kąty w szkicu od 0 do 360, szkice na ścianach, które zostają na miejscu, otwory, łuki z wpisanymi wymiarami, zapisane widoki, złącza, klawisze skrótów pokazywane tak, jak je ustawisz, stopy i cale, przecinek dziesiętny, Odwróć w Przekroju i wiele poprawek – wszystko w „Poprawiono” poniżej."
+   "Tekst na rysunku jak w AutoCAD: notatka i tekst odnośnika w kilku liniach (Shift+Enter), pogrubienie, kursywa, podkreślenie (Ctrl+B, I, U), wyrównanie do lewej, do środka lub do prawej, ramka (prostokąt, zaokrąglona, okrąg), maska tła, obrót notatki; symbole pod polem tekstu (Ø ° ± ⊥ ∥ Ⓜ…), a wpisane %%c, %%d, %%p zamieniają się w Ø, °, ±.",
+   "Odnośniki jak multiodnośniki AutoCAD: długość półki (lub bez niej), miejsce dołączenia tekstu (środek, górna lub dolna linia, podkreślenie), kilka strzałek do jednego tekstu (Dodaj / Usuń strzałkę), przesuwane razem.",
+   "Chmurki rewizji jak REVCLOUD w AutoCAD: prostokątna, wielokątna lub odręczna, długość łuków, odwrócone łuki, znacznik zmiany (numer zmiany w trójkącie); narożniki wielokątnej to uchwyty.",
+   "Symbole jak w Fusion i Inventorze (Symbole w narzędziach): chropowatość (ISO 1302: dowolna obróbka, z usunięciem lub bez usuwania materiału, wartość, sposób obróbki, dookoła), baza (litera w ramce, trójkąt na elemencie) i ramka tolerancji (wszystkie 14 rodzajów z ISO 1101, pole Ø, bazy) - każdy na odnośniku z załamaniami albo wprost na krawędzi.",
+   "Każda notatka, odnośnik, linia, chmurka i symbol: grubość i rodzaj linii (kreskowa, kropkowa, punktowa, osiowa), Duplikuj (Ctrl+D), Kopiuj / Wklej właściwości (jak Dopasuj właściwości); prawy przycisk na wymiarze daje jego tekst i tolerancję; ⋯ na górnym pasku pokazuje tę samą listę dla palca."
   ],
   "en": [
-   "The original app's newest changes are in (its version 0.7.13): threads with the ISO tooth shape (a bolt fits a nut made in the app), angles in a sketch from 0 to 360, sketches on faces that stay put, holes, arcs with typed sizes, saved views, joints, shortcut keys shown as you set them, feet and inches, decimal commas, Section View Flip, and many fixes - all of it under \"Fixed\" below."
+   "Drawing text as in AutoCAD: a note or a leader's words in several lines (Shift+Enter), bold, italic, underlined (Ctrl+B, I, U), aligned left, centre or right, in a frame (rectangle, rounded, circle), on a background mask, a note turned; symbols under the typing box (Ø ° ± ⊥ ∥ Ⓜ…), and %%c, %%d, %%p typed become Ø, °, ±.",
+   "Leaders as AutoCAD's multileaders: the landing's length (or none), where it meets the words (the middle, the top or bottom line, or underlining them), more arrows to the same words (Add leader / Remove leader), moved all together.",
+   "Revision clouds as AutoCAD's REVCLOUD: rectangular, polygonal or freehand, the arcs' length, the arcs reversed, a revision tag (the revision in a triangle by it); the corners of a polygonal one are grips.",
+   "Symbols as in Fusion and Inventor (Symbols in the tools): surface texture (ISO 1302: any process, material removed or not, roughness, process, all around), datum identifier (its letter in a box, a triangle on the feature) and feature control frame (all 14 characteristics of ISO 1101, Ø zone, datums) - each on a leader with bends, or right on the edge.",
+   "Every note, leader, line, cloud and symbol: line weight and type (dashed, dotted, dash-dot, centre), Duplicate (Ctrl+D), Copy / Paste properties (as Match Properties); a dimension's right click gives its text and tolerance; ⋯ in the bar at the top shows the same list for a finger."
   ]
  },
- "zip": "supergeometry-update-0.10.20.0.zip",
+ "zip": "supergeometry-update-0.10.21.0.zip",
  "apk": "supergeometry.apk",
  "apkVersion": "0.10.17.0"
 }
