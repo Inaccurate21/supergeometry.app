@@ -16,6 +16,7 @@ import {
   dimLabel,
   dimSVG,
   drawingSVG,
+  holeRows,
   edgeAt,
   extraName,
   extraSpec,
@@ -371,6 +372,32 @@ check("views switched off are not drawn", layoutSheet(dv, drawingOptions(ddoc), 
   const inDetail = edgeAt(dv, dL2, [300 + 8 * det.s, 200], 1);
   check("tapping the hole inside the detail finds it, on the detail", inDetail?.view === "det-1" && inDetail.kind === "circle" && Math.abs((inDetail.r ?? 0) - 8) < 1e-6, JSON.stringify(inDetail));
   check("nothing is found outside the detail's circle", !edgeAt(dv, dL2, [300 + 10 * det.s + 3, 200], 1)?.view.startsWith("det"));
+}
+
+// ---- Ordinate and projected dimensions, arc lengths, a hole table, stacked fractions, a weld symbol.
+{
+  const hdoc = emptyDoc();
+  const rows = holeRows(dv.get("top"), [0, 0]);
+  check("the hole table finds the one hole, A1, Ø16 at 30 across", rows.length === 1 && rows[0].tag === "A1" && Math.abs(rows[0].r - 8) < 1e-6 && Math.abs(rows[0].x - 30) < 1e-6, JSON.stringify(rows));
+  hdoc.drawing = {
+    holeTables: [{ id: "ht", view: "top", origin: [0, 0], at: [300, 60] }],
+    dims: [
+      { id: "o1", view: "top", kind: "ordinate", dir: "h", a: [0, 0], b: [30, -20], offset: 30 },
+      { id: "o2", view: "top", kind: "ordinate", dir: "v", a: [0, 0], b: [30, -20], offset: 40 },
+      { id: "p1", view: "top", kind: "distance", dir: "h", a: [0, 0], b: [60, -40], offset: 12 },
+      { id: "al", view: "top", kind: "arclen", c: [30, -20], a: [38, -20], b: [22, -20], through: [30, -12], offset: 14 },
+    ],
+    notes: [{ id: "fr", x: 300, y: 150, text: "H7 [+0.015^0] [1/2]" }],
+    shapes: [{ id: "w", kind: "weld", weld: "v", side: "both", text: "a5", note: "100", around: true, field: true, pts: [[300, 200], [320, 185]] }],
+  };
+  const hsvg = drawingSVG({ doc: hdoc, views: dv, parts: [], date: new Date() }).svg;
+  check("a hole table: its tag, the hole's place and size", hsvg.includes(">A1<") && hsvg.includes(">30<") && hsvg.includes(">Ø16<"), "");
+  check("ordinates: 30 across, 20 down from the origin", hsvg.includes(">30<") && hsvg.includes(">20<"));
+  check("a projected distance: 60 across, not the slant", hsvg.includes(">60<"));
+  check("an arc's length, with its sign: half of Ø16 round is 25.13", hsvg.includes("⌒25.13") || hsvg.includes("⌒25.1"), hsvg.match(/⌒[^<]*/)?.[0]);
+  check("stacked: the parts of a fraction written apart, no brackets left", !hsvg.includes("[1/2]") && !hsvg.includes("[+0.015^0]") && hsvg.includes(">+0.015<"));
+  check("a weld symbol drawn", hsvg.includes(">a5<") && hsvg.includes(">100<"));
+  if (process.env.HOLE_OUT) (await import("node:fs")).writeFileSync(process.env.HOLE_OUT, hsvg);
 }
 
 // ---- Angles, tolerances, centre marks, notes that point.

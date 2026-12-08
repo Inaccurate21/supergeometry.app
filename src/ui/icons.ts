@@ -30,6 +30,7 @@ export const icons = {
   surfaceTexture: svg('<path d="M4 13l3 6 6-14h7"/><path d="M5.8 15.4h4.2"/>'),
   datum: svg('<rect x="8" y="3" width="8" height="8"/><path d="M12 11v5"/><path d="M8 21l4-5 4 5z" fill="currentColor"/>'),
   gdt: svg('<rect x="2.5" y="7" width="19" height="10"/><path d="M9 7v10M15 7v10"/><circle cx="5.75" cy="12" r="1.8"/><path d="M3.6 12h4.3M5.75 9.8v4.4"/>'),
+  weld: svg('<path d="M3 20l8-8M11 12h10"/><path d="M14 12l3-4v4z" fill="currentColor"/><path d="M3 20l2.6-.9-1.7-1.7z" fill="currentColor"/>'),
   // A block made of its wireframe: one face filled.
   generate: svg('<path d="M3.5 8L12 4l8.5 4v8.5L12 20.5l-8.5-4z"/><path d="M3.5 8l8.5 4 8.5-4M12 12v8.5" stroke-width="1.2"/><path d="M12 12l8.5-4v8.5L12 20.5z" fill="currentColor" fill-opacity=".45" stroke="none"/>'),
   // A block, straight lines between three of its corners.

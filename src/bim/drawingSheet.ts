@@ -90,6 +90,7 @@ export function drawingOptions(doc: ProjectDoc) {
     isoScale: o.isoScale,
     images: o.images ?? [],
     shapes: o.shapes ?? [],
+    holeTables: o.holeTables ?? [],
     arrowSize: o.arrowSize ?? 3,
     arrowStyle: (o.arrowStyle ?? "filled") as ArrowStyle,
   };
@@ -536,6 +537,42 @@ function text(x: number, y: number, t: string, size: number, opts: { anchor?: st
   return `<text x="${f(x)}" y="${f(y)}" font-size="${f(+size)}" ${FONT} text-anchor="${esc(String(opts.anchor ?? "start"))}"${opts.weight ? ` font-weight="${esc(String(opts.weight))}"` : ""}${opts.italic ? ` font-style="italic"` : ""} fill="${esc(String(opts.fill ?? "#000"))}"${rot}>${esc(t)}</text>`;
 }
 
+/** Stacked text in words (as AutoCAD's Stack): [1/2] a fraction over a line, [+0.1^-0.2] two values one over the other. */
+const STACK = /\[([^\[\]/^]*)([/^])([^\[\]]*)\]/g;
+const stackParts = (ln: string): ({ t: string } | { up: string; down: string; bar: boolean })[] => {
+  const out: ({ t: string } | { up: string; down: string; bar: boolean })[] = [];
+  let at = 0;
+  for (const m of ln.matchAll(STACK)) {
+    if (m.index! > at) out.push({ t: ln.slice(at, m.index) });
+    out.push({ up: m[1], down: m[3], bar: m[2] === "/" });
+    at = m.index! + m[0].length;
+  }
+  if (at < ln.length) out.push({ t: ln.slice(at) });
+  return out;
+};
+function stackedWidth(ln: string, size: number): number {
+  return stackParts(ln).reduce((w, p) => w + ("t" in p ? textWidth(p.t, size) : Math.max(textWidth(p.up, size * 0.7), textWidth(p.down, size * 0.7)) + 0.6), 0);
+}
+function stackedSVG(x: number, y: number, ln: string, size: number, color: string, wide: number, o: { weight?: string; italic?: boolean }): string {
+  const parts = stackParts(ln);
+  if (parts.length === 1 && "t" in parts[0]) return text(x, y, ln, size, { fill: color, ...o });
+  let out = "";
+  for (const p of parts) {
+    if ("t" in p) {
+      out += text(x, y, p.t, size, { fill: color, ...o });
+      x += textWidth(p.t, size) * wide;
+      continue;
+    }
+    const s = size * 0.7;
+    const w = Math.max(textWidth(p.up, s), textWidth(p.down, s)) * wide;
+    const cx = x + 0.3 + w / 2;
+    out += text(cx, y - size * 0.42, p.up, s, { anchor: "middle", fill: color, ...o }) + text(cx, y + size * 0.3, p.down, s, { anchor: "middle", fill: color, ...o });
+    if (p.bar) out += `<path d="M${f(x + 0.2)} ${f(y - size * 0.3)}H${f(x + w + 0.4)}" stroke="${color}" stroke-width="${f(size * 0.06)}"/>`;
+    x += w + 0.6;
+  }
+  return out;
+}
+
 /** The box round some words (mm on the paper). */
 export interface WordsBox {
   x0: number;
@@ -562,7 +599,7 @@ export function wordsSVG(
   const lines = t.split("\n");
   const step = size * 1.3;
   const wide = look.bold ? 1.08 : 1;
-  const widths = lines.map((ln) => textWidth(ln, size) * wide);
+  const widths = lines.map((ln) => stackedWidth(ln, size) * wide);
   const w = Math.max(0.5, ...widths);
   const first = middle ? ay - ((lines.length - 1) * step) / 2 + size * 0.35 : ay;
   const x0 = anchor === "start" ? ax : anchor === "middle" ? ax - w / 2 : ax - w;
@@ -585,7 +622,7 @@ export function wordsSVG(
   lines.forEach((ln, i) => {
     const y = first + i * step;
     const lx = align === "center" ? x0 + (w - widths[i]) / 2 : align === "right" ? x0 + w - widths[i] : x0;
-    out += text(lx, y, ln, size, { fill: color, weight: look.bold ? "bold" : undefined, italic: look.italic });
+    out += stackedSVG(lx, y, ln, size, color, wide, { weight: look.bold ? "bold" : undefined, italic: look.italic });
     if (look.underline && ln) out += `<path d="M${f(lx)} ${f(y + size * 0.18)}L${f(lx + widths[i])} ${f(y + size * 0.18)}" stroke="${color}" stroke-width="${f(size * 0.07)}"/>`;
   });
   if (look.frame === "circle") Object.assign(box, { x0: cx - R, x1: cx + R, y0: cy - R, y1: cy + R });
@@ -806,6 +843,7 @@ function symbolSVG(s: DrawingShape, E: [number, number], from: [number, number],
     const svg = `<rect x="${f(box.x0)}" y="${f(box.y0)}" width="${f(h)}" height="${f(h)}" fill="#fff" ${st}/>` + text(E[0], E[1] + size * 0.36, s.text || "A", size, { anchor: "middle", fill: color });
     return { svg, box };
   }
+  if (s.kind === "weld") return weldSVG(s, E, from, color, width);
   if (s.kind === "fcf") {
     // A row of boxes (ISO 1101): the characteristic, the tolerance (Ø: a round zone), the datums.
     const h = size * 1.9;
@@ -845,6 +883,132 @@ function symbolSVG(s: DrawingShape, E: [number, number], from: [number, number],
   return { svg, box: { x0: short[0], y0: long[1] - (s.note ? size + 1 : 0), x1: end, y1: y } };
 }
 
+/** The names of the weld kinds, for lists. */
+export const WELD_NAMES: [NonNullable<DrawingShape["weld"]>, string][] = [
+  ["fillet", "Fillet weld"],
+  ["square", "Square butt weld"],
+  ["v", "V butt weld"],
+  ["bevel", "Bevel butt weld"],
+  ["u", "U butt weld"],
+  ["plug", "Plug weld"],
+  ["spot", "Spot weld"],
+];
+
+/**
+ * A weld symbol (ISO 2553): a reference line from E, away from where the arrow comes; the weld's sign under it for
+ * the arrow's side, over it for the other, on both for both; its size before the sign, its length after; a circle
+ * at E all round, a flag for a field weld.
+ */
+function weldSVG(s: DrawingShape, E: [number, number], from: [number, number], color: string, width: number): { svg: string; box: WordsBox } {
+  const size = s.size ?? 3.5;
+  const st = `stroke="${color}" stroke-width="${f(Math.max(0.25, width))}" fill="none" stroke-linejoin="round"`;
+  const right = E[0] >= from[0];
+  const dir = right ? 1 : -1;
+  const words = Math.max(textWidth(s.text ?? "", size), textWidth(s.note ?? "", size));
+  const L = Math.max(size * 7, size * 3 + 2 * words + 4);
+  const F: [number, number] = [E[0] + dir * L, E[1]];
+  let svg = `<path d="M${f(E[0])} ${f(E[1])}L${f(F[0])} ${f(F[1])}" ${st}/>`;
+  const h = size * 1.1;
+  const cx = E[0] + dir * L * 0.5;
+  const y = E[1];
+  const sign = (k: number) => {
+    // k: 1 under the line (the arrow's side), -1 over it.
+    const Y = (v: number) => f(y + k * v);
+    switch (s.weld ?? "fillet") {
+      case "square":
+        return `<path d="M${f(cx - h * 0.25)} ${f(y)}V${Y(h)}M${f(cx + h * 0.25)} ${f(y)}V${Y(h)}" ${st}/>`;
+      case "v":
+        return `<path d="M${f(cx - h * 0.55)} ${Y(h)}L${f(cx)} ${f(y)}L${f(cx + h * 0.55)} ${Y(h)}" ${st}/>`;
+      case "bevel":
+        return `<path d="M${f(cx - h * 0.25)} ${Y(h)}V${f(y)}L${f(cx + h * 0.45)} ${Y(h)}" ${st}/>`;
+      case "u":
+        return `<path d="M${f(cx)} ${f(y)}V${Y(h * 0.55)}M${f(cx - h * 0.45)} ${Y(h)}A${f(h * 0.45)} ${f(h * 0.45)} 0 0 ${k > 0 ? 0 : 1} ${f(cx + h * 0.45)} ${Y(h)}" ${st}/>`;
+      case "plug":
+        return `<path d="M${f(cx - h * 0.55)} ${f(y)}V${Y(h * 0.6)}H${f(cx + h * 0.55)}V${f(y)}" ${st}/>`;
+      case "spot":
+        return `<circle cx="${f(cx)}" cy="${f(y)}" r="${f(h * 0.42)}" ${st}/>`;
+      default:
+        return `<path d="M${f(cx - h * 0.5)} ${f(y)}V${Y(h)}L${f(cx + h * 0.5)} ${f(y)}" ${st}/>`;
+    }
+  };
+  const sides = s.side === "both" ? [1, -1] : s.side === "other" ? [-1] : [1];
+  for (const k of sides) {
+    svg += sign(k);
+    const ty = y + k * h * 0.5 + size * 0.35;
+    if (s.text) svg += text(cx - h * 0.7, ty, s.text, size, { anchor: "end", fill: color });
+    if (s.note) svg += text(cx + h * 0.7, ty, s.note, size, { anchor: "start", fill: color });
+  }
+  if (s.around) svg += `<circle cx="${f(E[0])}" cy="${f(E[1])}" r="${f(size * 0.45)}" ${st}/>`;
+  if (s.field) svg += `<path d="M${f(E[0])} ${f(E[1])}V${f(E[1] - size * 2.2)}" ${st}/><path d="M${f(E[0])} ${f(E[1] - size * 2.2)}L${f(E[0] + dir * size * 1.3)} ${f(E[1] - size * 1.85)}L${f(E[0])} ${f(E[1] - size * 1.5)}Z" fill="${color}"/>`;
+  const x0 = Math.min(E[0], F[0]);
+  return { svg, box: { x0, y0: y - h - size, x1: x0 + L, y1: y + h + size } };
+}
+
+/** A hole table's rows: the whole circles of the view, tagged by size (A, B…) and number, from the origin (x right, y up). */
+export function holeRows(v: ProjectedView | undefined, origin: [number, number]): { tag: string; c: [number, number]; r: number; x: number; y: number }[] {
+  if (!v) return [];
+  const circles: { c: [number, number]; r: number }[] = [];
+  for (const b of v.bodies)
+    for (const e of b.edges) {
+      if (!("c" in e) || !(e.r > 1e-4)) continue;
+      const whole = Math.hypot(e.a[0] - e.b[0], e.a[1] - e.b[1]) < 1e-6;
+      if (!whole && !circles.some((x) => Math.hypot(x.c[0] - e.c[0], x.c[1] - e.c[1]) < 1e-3 && Math.abs(x.r - e.r) < 1e-3)) {
+        // Two halves of a circle: kept when the other half is there too.
+        const halves = b.edges.filter((o) => "c" in o && Math.hypot(o.c[0] - e.c[0], o.c[1] - e.c[1]) < 1e-3 && Math.abs(o.r - e.r) < 1e-3);
+        if (halves.length < 2) continue;
+      }
+      if (circles.some((x) => Math.hypot(x.c[0] - e.c[0], x.c[1] - e.c[1]) < 1e-3 && Math.abs(x.r - e.r) < 1e-3)) continue;
+      circles.push({ c: e.c, r: e.r });
+    }
+  // Each set of holes of one size: one letter, smallest first; within it, left to right, top to bottom.
+  const sizes = [...new Set(circles.map((c) => +c.r.toFixed(3)))].sort((a, b) => a - b);
+  // (A circle round another - a counterbore's - is the same hole: only the smallest at a centre is listed.)
+  const inner = circles.filter((c) => !circles.some((o) => o !== c && o.r < c.r - 1e-6 && Math.hypot(o.c[0] - c.c[0], o.c[1] - c.c[1]) < 1e-3));
+  const out: { tag: string; c: [number, number]; r: number; x: number; y: number }[] = [];
+  sizes.forEach((r, i) => {
+    const list = inner.filter((c) => Math.abs(c.r - r) < 1e-3).sort((a, b) => a.c[0] - b.c[0] || a.c[1] - b.c[1]);
+    const letter = String.fromCharCode(65 + (i % 26));
+    list.forEach((c, k) => out.push({ tag: `${letter}${k + 1}`, c: c.c, r: c.r, x: c.c[0] - origin[0], y: origin[1] - c.c[1] }));
+  });
+  return out.filter((x) => sizes.length && x.tag);
+}
+
+/** A hole table: its tags by the holes, the origin marked, the table (Hole, X, Y, Ø) with its top left at `at`. */
+export function holeTableSVG(rows: ReturnType<typeof holeRows>, p: Placed, origin: [number, number], at: [number, number], o: Opts, color = "#000"): string {
+  let out = "";
+  const O = toPaper(p, origin);
+  out += `<path d="M${f(O[0] - 3)} ${f(O[1])}H${f(O[0] + 3)}M${f(O[0])} ${f(O[1] - 3)}V${f(O[1] + 3)}" stroke="${color}" stroke-width="0.35"/>`;
+  out += `<circle cx="${f(O[0])}" cy="${f(O[1])}" r="1.2" fill="none" stroke="${color}" stroke-width="0.25"/>`;
+  for (const r of rows) {
+    const C = toPaper(p, r.c);
+    const R = r.r * p.s;
+    out += text(C[0] + R * 0.75 + 0.5, C[1] - R * 0.75 - 0.5, r.tag, 2.5, { fill: color });
+  }
+  const cols: [string, number][] = [["Hole", 14], ["X", 20], ["Y", 20], ["Size", 18]];
+  const W = cols.reduce((a, c) => a + c[1], 0);
+  const RH = 5;
+  const H = RH * (rows.length + 1);
+  const line = `stroke="${color}" stroke-width="0.25" fill="none"`;
+  out += `<rect x="${f(at[0])}" y="${f(at[1])}" width="${f(W)}" height="${f(H)}" fill="#fff" ${line}/>`;
+  let x = at[0];
+  cols.forEach(([name, w], i) => {
+    if (i) out += `<path d="M${f(x)} ${f(at[1])}V${f(at[1] + H)}" ${line}/>`;
+    out += text(x + w / 2, at[1] + RH - 1.5, name, 2.5, { anchor: "middle", weight: "bold", fill: color });
+    x += w;
+  });
+  rows.forEach((r, i) => {
+    const y = at[1] + RH * (i + 1);
+    out += `<path d="M${f(at[0])} ${f(y)}H${f(at[0] + W)}" ${line}/>`;
+    const cells = [r.tag, lengthText(r.x, o), lengthText(r.y, o), `Ø${lengthText(2 * r.r, o)}`];
+    let cx = at[0];
+    cells.forEach((t, k) => {
+      out += text(cx + cols[k][1] / 2, y + RH - 1.5, t, 2.5, { anchor: "middle", fill: color });
+      cx += cols[k][1];
+    });
+  });
+  return out;
+}
+
 /** Where a leader meets a box: the middle of its side nearest p. */
 function boxSide(b: WordsBox, p: [number, number]): [number, number] {
   const cx = (b.x0 + b.x1) / 2;
@@ -870,7 +1034,7 @@ export function shapeSVG(s: DrawingShape, width: number, color = "#000", sel = f
     const l = Math.hypot(P[0] - Q[0], P[1] - Q[1]) || 1;
     return arrow(P[0], P[1], (P[0] - Q[0]) / l, (P[1] - Q[1]) / l, color, style);
   };
-  const symbol = s.kind === "surface" || s.kind === "datum" || s.kind === "fcf";
+  const symbol = s.kind === "surface" || s.kind === "datum" || s.kind === "fcf" || s.kind === "weld";
   let out = "";
   let d = "";
   let top = "";
@@ -880,7 +1044,7 @@ export function shapeSVG(s: DrawingShape, width: number, color = "#000", sel = f
     const sym = symbolSVG(s, E, pts[n - 2], color, width);
     top = sym.svg;
     if (Math.hypot(pts[0][0] - E[0], pts[0][1] - E[1]) > 0.5) {
-      const end = s.kind === "surface" ? E : boxSide(sym.box, pts[Math.max(0, n - 2)]);
+      const end = s.kind === "surface" || s.kind === "weld" ? E : boxSide(sym.box, pts[Math.max(0, n - 2)]);
       const route: [number, number][] = [...pts.slice(0, -1), end];
       d = poly(route);
       const Q = route[1];
@@ -1224,6 +1388,14 @@ export function drawingSVG(data: SheetData): { svg: string; layout: Layout; ball
     out.push(data.interactive ? `<g data-ann="${esc(String(s.id))}">${svg}</g>` : svg);
   }
 
+  // ---- Hole tables.
+  for (const t of o.holeTables) {
+    const p = placed.get(t.view);
+    if (!p) continue;
+    const svg = holeTableSVG(holeRows(views.get(t.view), t.origin), p, t.origin, t.at, o, color(t.id));
+    out.push(data.interactive ? `<g data-ann="${esc(String(t.id))}">${svg}</g>` : svg);
+  }
+
   // ---- Balloons: item numbers of the parts list, each on the isometric view - or,
   // for a part hidden there, the first view it shows in. A part inside a
   // housing, seen in no view, points at its hidden lines.
@@ -1495,6 +1667,53 @@ export function overallDims(o: Opts, L: Pick<Layout, "views" | "side">): Drawing
 
 /** One dimension put on by hand, on its view. */
 export function dimSVG(d: DrawingDim, p: Placed, o: Opts, color = "#000"): string {
+  if ((d.kind === "length" || d.kind === "distance") && d.b && d.dir) {
+    // Across or up and down only (as AutoCAD's DIMLINEAR): the line square to that way, b's extension line long enough to reach it.
+    const A = toPaper(p, d.a);
+    const B = toPaper(p, d.b);
+    const h = d.dir === "h";
+    const B2: [number, number] = h ? [B[0], A[1]] : [A[0], B[1]];
+    const value = h ? Math.abs(d.b[0] - d.a[0]) : Math.abs(d.b[1] - d.a[1]);
+    if (value < 1e-9) return "";
+    let out = linearDim(A, B2, d.offset, dimLabel(d, value, o), o.lines.dims, color, d.slide ?? 0);
+    const L = Math.hypot(B2[0] - A[0], B2[1] - A[1]) || 1;
+    const n = [(B2[1] - A[1]) / L, -(B2[0] - A[0]) / L];
+    const sg = Math.sign(d.offset) || 1;
+    const end = [B2[0] + n[0] * (d.offset + sg * 2), B2[1] + n[1] * (d.offset + sg * 2)];
+    const k = Math.hypot(end[0] - B[0], end[1] - B[1]);
+    if (k > 1.5) {
+      const u = [(end[0] - B[0]) / k, (end[1] - B[1]) / k];
+      out += `<path d="M${f(B[0] + u[0])} ${f(B[1] + u[1])}L${f(end[0])} ${f(end[1])}" stroke="${color}" stroke-width="${o.lines.dims}" fill="none"/>`;
+    }
+    return out;
+  }
+  if (d.kind === "ordinate" && d.b) {
+    // An ordinate (as Fusion's): from the origin to b along one way, written at the end of a line from b across it.
+    const B = toPaper(p, d.b);
+    const h = d.dir !== "v";
+    const value = h ? d.b[0] - d.a[0] : d.a[1] - d.b[1];
+    const E: [number, number] = h ? [B[0], B[1] - d.offset] : [B[0] + d.offset, B[1]];
+    const len = Math.abs(d.offset);
+    let out = "";
+    if (len > 1.5) {
+      const u = h ? [0, -Math.sign(d.offset)] : [Math.sign(d.offset), 0];
+      out += `<path d="M${f(B[0] + u[0])} ${f(B[1] + u[1])}L${f(E[0])} ${f(E[1])}" stroke="${color}" stroke-width="${o.lines.dims}" fill="none"/>`;
+    }
+    const label = dimLabel(d, Math.abs(value) < 1e-9 ? 0 : Math.abs(value), o);
+    const w = labelWidth(label, 3.5);
+    if (h) {
+      const up = d.offset >= 0;
+      return out + labelSVG(E[0] + 1.2, E[1] + (up ? -1 - w / 2 : 1 + w / 2), label, 3.5, color, -90);
+    }
+    const right = d.offset >= 0;
+    return out + labelSVG(E[0] + (right ? 1 + w / 2 : -1 - w / 2), E[1] + 1.2, label, 3.5, color);
+  }
+  if (d.kind === "arclen" && d.c && d.b) {
+    // An arc's length (ISO 129: the arc sign before it), on an arc round it with lines out from its ends.
+    const t = arcSweep(d.c, d.a, d.b, d.through);
+    const r = Math.hypot(d.a[0] - d.c[0], d.a[1] - d.c[1]);
+    return angleDim(toPaper(p, d.c), toPaper(p, d.a), toPaper(p, d.b), d.offset, dimLabel(d, r * Math.abs(t), o, "⌒"), o.lines.dims, color, t);
+  }
   if ((d.kind === "length" || d.kind === "distance") && d.b) {
     const A = toPaper(p, d.a);
     const B = toPaper(p, d.b);

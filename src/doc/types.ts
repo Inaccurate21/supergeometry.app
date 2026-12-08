@@ -1241,6 +1241,16 @@ export interface DrawingOptions {
   details?: DrawingDetail[];
   /** Centre marks and centrelines. */
   marks?: DrawingMark[];
+  /** Hole tables (as Inventor's): each view's holes tagged, their places from an origin listed. */
+  holeTables?: DrawingHoleTable[];
+}
+
+/** A hole table: the whole circles of a view, tagged (A1, A2… by size), listed with where they are from `origin` (the view's coordinates) and their size; the table's top left corner at `at` (paper mm). */
+export interface DrawingHoleTable {
+  id: string;
+  view: string;
+  origin: [number, number];
+  at: [number, number];
 }
 
 /**
@@ -1339,7 +1349,7 @@ export type GdtKind =
 export interface DrawingShape extends TextLook {
   id: string;
   /** surface: a surface texture symbol (ISO 1302), datum: a datum feature (its letter in a box, a triangle on the feature), fcf: a geometric tolerance's frame (ISO 1101) - each at its last point, a leader from its first. */
-  kind: "leader" | "line" | "spline" | "cloud" | "surface" | "datum" | "fcf";
+  kind: "leader" | "line" | "spline" | "cloud" | "surface" | "datum" | "fcf" | "weld";
   pts: [number, number][];
   /** A leader's words. */
   text?: string;
@@ -1373,8 +1383,12 @@ export interface DrawingShape extends TextLook {
   surf?: "any" | "removal" | "none";
   /** A surface texture: the process written over it ("ground"). */
   note?: string;
-  /** A surface texture: all round (a circle where it bends). */
+  /** A surface texture or a weld: all round (a circle where it bends). */
   around?: boolean;
+  /** A weld symbol (ISO 2553): the weld's kind, the side it is on (the arrow's, the other, both), a field weld. Its size is `text`, its length `note`; `around`: all round. */
+  weld?: "fillet" | "square" | "v" | "bevel" | "u" | "plug" | "spot";
+  side?: "arrow" | "other" | "both";
+  field?: boolean;
   /** A geometric tolerance: what it controls; its zone a diameter; its datums ("A B C"). */
   gdt?: GdtKind;
   dia?: boolean;
@@ -1430,8 +1444,14 @@ export interface DimText {
 export interface DrawingDim extends DimText {
   id: string;
   view: string;
-  /** Angle: from ray c→a to ray c→b, its arc `offset` mm (on the paper) from c. */
-  kind: "length" | "distance" | "radius" | "diameter" | "angle";
+  /**
+   * Angle: from ray c→a to ray c→b, its arc `offset` mm (on the paper) from c. Arc length (arclen): the same arc, its
+   * length written. Ordinate: the distance of b from the origin a along one direction (`dir`), written at the end of
+   * a line from b `offset` mm across it.
+   */
+  kind: "length" | "distance" | "radius" | "diameter" | "angle" | "arclen" | "ordinate";
+  /** A distance measured only across (h) or only up and down (v), as AutoCAD's DIMLINEAR; an ordinate's direction. */
+  dir?: "h" | "v";
   a: [number, number];
   b?: [number, number];
   /** Circle (radius, diameter): its centre and radius. */

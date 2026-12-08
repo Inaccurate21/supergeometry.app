@@ -50,6 +50,9 @@ import {
   cloudPath,
   cloudPolyPath,
   GDT_NAMES,
+  WELD_NAMES,
+  holeRows,
+  lengthText,
   isIsoView,
   minMax,
   ORIENTS,
@@ -93,11 +96,19 @@ type ToolId =
   | "cloud"
   | "surface"
   | "datum"
-  | "fcf";
+  | "fcf"
+  | "weld"
+  | "baseline"
+  | "chain"
+  | "ordinate"
+  | "arcLength"
+  | "holeNote"
+  | "holeTable";
 /** The tools that draw by hand on the sheet, a point at a time. */
-const SHAPE_TOOLS: ToolId[] = ["leader", "polyline", "spline", "cloud", "surface", "datum", "fcf"];
+const SHAPE_TOOLS: ToolId[] = ["leader", "polyline", "spline", "cloud", "surface", "datum", "fcf", "weld"];
 /** The symbols put on a leader: the point it points at, then where the symbol goes. */
-const SYMBOL_TOOLS: ToolId[] = ["surface", "datum", "fcf"];
+const SYMBOL_TOOLS: ToolId[] = ["surface", "datum", "fcf", "weld"];
+type SymbolKind = "surface" | "datum" | "fcf" | "weld";
 const TOOL_HINT: Record<ToolId, string> = {
   arcAngle: "Tap an arc for the angle it goes round",
   minmax: "Tap a point, an edge or a circle, then another: the distance between them (nearest; Max in the bar for the farthest)",
@@ -125,6 +136,13 @@ const TOOL_HINT: Record<ToolId, string> = {
   surface: "Tap the edge the surface texture is for, then where the symbol goes (a double tap: on the edge itself)",
   datum: "Tap the feature that is the datum, then where its letter goes",
   fcf: "Tap what the tolerance is for, then where its frame goes",
+  weld: "Tap the joint the weld is at, then where its reference line starts",
+  baseline: "Tap a straight dimension to start from, then point after point: each measured from its first point",
+  chain: "Tap a straight dimension to start from, then point after point: each measured from the one before",
+  ordinate: "Tap the origin (0, 0) on a view, then point after point: each one's distance from it",
+  arcLength: "Tap an arc for its length",
+  holeNote: "Tap a hole (a circle) for a note of its size and how many there are",
+  holeTable: "Tap the origin on a view, then where the table goes: its holes tagged and listed with where they are",
 };
 /** What a tool asks for (a cloud: as it is drawn now). */
 const hintOf = (t: ToolId): string => (t === "cloud" ? CLOUD_HINT[cloudModeNow] : TOOL_HINT[t]);
@@ -643,6 +661,14 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   let freehand: number | null = null;
   /** A leader getting another arrow (as AutoCAD's Add Leader): the next tap is where it points. */
   let addingLeader: string | null = null;
+  /** Leaders being lined up with one (as AutoCAD's MLEADERALIGN): their words in a column or a row with its. */
+  let aligning: { ref: string; how: "column" | "row" } | null = null;
+  /** A distance measured aligned, across only or up and down only (as AutoCAD's DIMALIGNED / DIMLINEAR). */
+  let distDir: "" | "h" | "v" = "";
+  /** An ordinate's directions: X, Y or both. */
+  let ordDir: "both" | "h" | "v" = "both";
+  /** Baseline and chain dimensions: the one started from, the last point, how many made. */
+  let series: { base: DrawingDim; last: P2; n: number } | null = null;
   /** Properties copied from one (as AutoCAD's Match Properties), to put on others. */
   let propClip: Partial<DrawingShape & DrawingNote> | null = null;
   const pair = (): [[number, number], [number, number]] => {
@@ -696,6 +722,22 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       const at: P2 = snap ? toPaper(placedOf(snap.view), snap.p) : q;
       selected = id;
       return void set({ shapes: opts().shapes.map((v) => (v.id === id ? { ...v, more: [...(v.more ?? []), [at]] } : v)) });
+    }
+    if (aligning && !tool) {
+      e.preventDefault();
+      const id = (e.target as Element).closest?.("[data-ann]")?.getAttribute("data-ann");
+      const o = opts();
+      const ref = o.shapes.find((v) => v.id === aligning!.ref);
+      const sh = o.shapes.find((v) => v.id === id && v.kind === "leader" && v.id !== aligning!.ref);
+      if (!ref || !sh) return void app.ui.toast("Tap another leader (Done when finished)");
+      const R = ref.pts[ref.pts.length - 1];
+      const n = sh.pts.length;
+      const E = sh.pts[n - 1];
+      // Its words moved to the line; the bend before them with them, so the last part keeps its slant.
+      const by: P2 = aligning.how === "column" ? [R[0] - E[0], 0] : [0, R[1] - E[1]];
+      const pts = sh.pts.map((v, k): P2 => (k === n - 1 || (k === n - 2 && n > 2) ? [v[0] + by[0], v[1] + by[1]] : v));
+      selected = sh.id;
+      return void set({ shapes: o.shapes.map((v) => (v === sh ? { ...v, pts } : v)) });
     }
     if (tool) {
       // A dimension, a note or a picture already on the sheet, pressed with a tool still on: dragged from there it
@@ -895,6 +937,8 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       const img = o.images.find((m) => m.id === id);
       if (note) next.notes = o.notes.map((n) => (n === note ? { ...n, x: note.x + dx, y: note.y + dy } : n));
       if (img) next.images = o.images.map((m) => (m === img ? { ...m, x: img.x + dx, y: img.y + dy } : m));
+      const ht = o.holeTables.find((t) => t.id === id);
+      if (ht) next.holeTables = o.holeTables.map((t) => (t === ht ? { ...t, at: [ht.at[0] + dx, ht.at[1] + dy] } : t));
       const shp = o.shapes.find((s) => s.id === id);
       if (shp) next.shapes = o.shapes.map((s) => (s === shp ? { ...s, pts: s.pts.map((P): P2 => [P[0] + dx, P[1] + dy]), ...(s.more ? { more: s.more.map((m) => m.map((P): P2 => [P[0] + dx, P[1] + dy])) } : {}) } : s));
       if (dim) {
@@ -986,9 +1030,13 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
    * circle's leader towards q.
    */
   const movedDim = (d: DrawingDim, p: Layout["views"][number], q: [number, number], by: [number, number], others: DrawingDim[] = []): DrawingDim => {
-    if (d.kind === "angle" && d.c) {
+    if ((d.kind === "angle" || d.kind === "arclen") && d.c) {
       const c = toPaper(p, d.c);
       return { ...d, offset: Math.max(3, Math.hypot(q[0] - c[0], q[1] - c[1])) };
+    }
+    if (d.kind === "ordinate") {
+      // Its line longer or shorter, across the way it measures.
+      return { ...d, offset: d.offset + (d.dir === "v" ? by[0] : -by[1]) };
     }
     if (d.c && d.r !== undefined) {
       const c = toPaper(p, d.c);
@@ -996,7 +1044,9 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     }
     if (!d.b) return d;
     const A = toPaper(p, d.a);
-    const B = toPaper(p, d.b);
+    const B0 = toPaper(p, d.b);
+    // (Across or up and down only: measured along that way.)
+    const B: P2 = d.dir === "h" ? [B0[0], A[1]] : d.dir === "v" ? [A[0], B0[1]] : B0;
     const L = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1;
     const u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L];
     const n = [u[1], -u[0]];
@@ -1006,7 +1056,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     // Never across what it measures (it flips side instead of sitting on it).
     const moved = { ...d, offset: Math.abs(offset) < 2 ? 2 * (Math.sign(offset) || Math.sign(d.offset) || 1) : offset, slide: slide || undefined };
     // In line with a parallel dimension, or evenly spaced from it.
-    return { ...moved, offset: spacedOffset(moved, others, p) };
+    return d.dir ? moved : { ...moved, offset: spacedOffset(moved, others, p) };
   };
 
   // ---- The dimension and note tools
@@ -1016,6 +1066,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     tool = t;
     picks = [];
     shapePts = [];
+    series = null;
     // A narrow screen: the tools fold away while one is used, and come back when it is done.
     if (narrowScreen()) setToolsShown(!t);
     selected = null;
@@ -1029,6 +1080,19 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     const done = el("button", "text-btn on", "Done");
     done.addEventListener("click", () => startTool(null));
     hint.append(el("span", "", msg));
+    if (tool === "distance") {
+      // As AutoCAD's DIMALIGNED and DIMLINEAR: along the line between the points, or across / up and down only.
+      const dir = select(distDir, [["", "Aligned"], ["h", "Horizontal"], ["v", "Vertical"]]);
+      dir.classList.add("bim-dim-arrow");
+      dir.addEventListener("change", () => (distDir = dir.value as typeof distDir));
+      hint.append(dir);
+    }
+    if (tool === "ordinate") {
+      const dir = select(ordDir, [["both", "X and Y"], ["h", "X"], ["v", "Y"]]);
+      dir.classList.add("bim-dim-arrow");
+      dir.addEventListener("change", () => (ordDir = dir.value as typeof ordDir));
+      hint.append(dir);
+    }
     if (tool === "cloud") {
       // As AutoCAD's REVCLOUD: a box, a polygon or freehand, and how long its arcs are.
       const mode = select(cloudMode, [["rect", "Rectangular"], ["poly", "Polygonal"], ["free", "Freehand"]]);
@@ -1056,7 +1120,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   };
   /** The line being drawn by hand ends here: kept (two points or more); a leader asks for its words. */
   const finishShape = (ask: boolean) => {
-    const sym = tool && SYMBOL_TOOLS.includes(tool) ? (tool as "surface" | "datum" | "fcf") : null;
+    const sym = tool && SYMBOL_TOOLS.includes(tool) ? (tool as SymbolKind) : null;
     const kind = tool === "leader" ? "leader" : tool === "spline" ? "spline" : tool === "polyline" ? "line" : tool === "cloud" && cloudMode === "poly" ? "cloud" : sym;
     let pts = shapePts;
     shapePts = [];
@@ -1202,6 +1266,14 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
         const h = linePick(q, view);
         return h ? lineOf(h.view, h.a, h.b) : "";
       }
+      case "ordinate":
+      case "holeTable":
+        if (tool === "holeTable" && picks.length) return "";
+      // falls through
+      case "baseline":
+      case "chain":
+        if ((tool === "baseline" || tool === "chain") && !series) return "";
+      // falls through
       case "distance":
       case "cline":
       case "angle3": {
@@ -1217,6 +1289,8 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
         return h ? lineOf(h.view, h.a, h.b) : "";
       }
       case "arcAngle":
+      case "arcLength":
+      case "holeNote":
       case "radius":
       case "diameter":
       case "center":
@@ -1258,7 +1332,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
         if (tool === "cloud" && cloudMode === "free") return freehand !== null && shapePts.length > 2 ? area(cloudPolyPath(shapePts, cloudArc)) : "";
         if (tool === "cloud" && cloudMode === "poly") return (shapePts.length > 1 ? area(cloudPolyPath([...shapePts, at], cloudArc)) : shapeSVG({ id: "rubber", kind: "line", pts: [...shapePts, at] }, 0.35, HOVER)) + mark;
         if (tool === "cloud") return area(cloudPath(shapePts[0], at, cloudArc)) + mark;
-        if (SYMBOL_TOOLS.includes(tool)) return shapeSVG({ id: "rubber", ...symbolDefaults(tool as "surface" | "datum" | "fcf"), pts: [...shapePts, at] }, 0.35, HOVER) + mark;
+        if (SYMBOL_TOOLS.includes(tool)) return shapeSVG({ id: "rubber", ...symbolDefaults(tool as SymbolKind), pts: [...shapePts, at] }, 0.35, HOVER) + mark;
         const kind = tool === "leader" ? "leader" : tool === "spline" ? "spline" : "line";
         return shapeSVG({ id: "rubber", kind, pts: [...shapePts, at] }, 0.35, HOVER) + mark;
       }
@@ -1320,7 +1394,12 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       const a = picks[0].p;
       picks = [];
       if (tool === "cline") addMark({ id: annId("mark"), view: hit.view, kind: "line", a, b: hit.p });
-      else addDim({ id: annId("dim"), view: hit.view, kind: "distance", a, b: hit.p, offset: outward(placedOf(hit.view), a, hit.p) });
+      else if (distDir) {
+        const across = distDir === "h" ? Math.abs(hit.p[0] - a[0]) : Math.abs(hit.p[1] - a[1]);
+        if (across < 1e-6) return (app.ui.toast(distDir === "h" ? "Those points are one above the other: nothing across" : "Those points are level: nothing up and down"), showHint(hintOf(tool)));
+        const b2: P2 = distDir === "h" ? [hit.p[0], a[1]] : [a[0], hit.p[1]];
+        addDim({ id: annId("dim"), view: hit.view, kind: "distance", dir: distDir, a, b: hit.p, offset: outward(placedOf(hit.view), a, b2) });
+      } else addDim({ id: annId("dim"), view: hit.view, kind: "distance", a, b: hit.p, offset: outward(placedOf(hit.view), a, hit.p) });
       showHint(hintOf(tool));
     } else if (tool === "pointLine") {
       if (!picks.length) {
@@ -1398,6 +1477,88 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       if (Math.abs(cross2(unit2(sub2(a, c)), unit2(sub2(b, c)))) < 1e-9) return (app.ui.toast("Those points are on one line"), step(TOOL_HINT.angle3));
       addDim({ id: annId("dim"), view: hit.view, kind: "angle", c, a, b, offset: arcFor(hit.view, c, a, b) });
       showHint(TOOL_HINT.angle3);
+    } else if (tool === "baseline" || tool === "chain") {
+      // As Fusion's Baseline and Chain: from a straight dimension, the next ones in a row from its first point, or end to end.
+      if (!series) {
+        const id = (e.target as Element)?.closest?.("[data-ann]")?.getAttribute("data-ann");
+        const base = dimsOf(opts()).find((x) => x.id === id && (x.kind === "length" || x.kind === "distance") && x.b);
+        if (!base) return app.ui.toast("Tap a straight dimension first (a length or a distance)");
+        const p = placedOf(base.view);
+        const [A, B] = [toPaper(p, base.a), toPaper(p, base.b!)];
+        // (Straight across or up and down on the paper: kept so; slanting: along it.)
+        const dir = base.dir ?? (Math.abs(A[1] - B[1]) < 1e-3 ? "h" : Math.abs(A[0] - B[0]) < 1e-3 ? "v" : undefined);
+        series = { base: { ...base, ...(dir ? { dir } : {}) }, last: base.b!, n: 0 };
+        selected = base.id;
+        render();
+        return step("Now tap the next point (Done when finished)");
+      }
+      const hit = pointPick(q, series.base.view);
+      if (!hit) return app.ui.toast("Tap a corner, the middle of an edge or a centre in the same view");
+      const { base } = series;
+      const from = tool === "baseline" ? base.a : series.last;
+      if (len2(sub2(hit.p, from)) < 1e-6) return;
+      series.n++;
+      const sg = Math.sign(base.offset) || 1;
+      const offset = tool === "baseline" ? base.offset + sg * 7 * series.n : base.offset;
+      series.last = hit.p;
+      const { tol: _t, prefix: _p, suffix: _s, slide: _sl, minmax: _m, max: _x, ...plain } = base;
+      void _t, _p, _s, _sl, _m, _x;
+      addDim({ ...plain, id: annId("dim"), kind: "distance", a: from, b: hit.p, offset });
+      step("Tap the next point (Done when finished)");
+    } else if (tool === "ordinate") {
+      const hit = pointPick(q, view);
+      if (!hit) return again("Tap a corner, the middle of an edge or a centre");
+      const p = placedOf(hit.view);
+      const r = extent(p);
+      const P = toPaper(p, hit.p);
+      // (Below the view and right of it: the overall sizes are over it and left of it.)
+      const make = (origin: P2, at: P2, dir: "h" | "v"): DrawingDim => ({ id: annId("dim"), view: hit.view, kind: "ordinate", dir, a: origin, b: at, offset: dir === "h" ? P[1] - (r.y1 + 6) : r.x1 + 6 - P[0] });
+      const dirs: ("h" | "v")[] = ordDir === "both" ? ["h", "v"] : [ordDir];
+      if (!picks.length) {
+        picks.push(hit);
+        const o = opts();
+        set({ dims: [...o.dims, ...dirs.map((d) => make(hit.p, hit.p, d))] });
+        return step("Now tap point after point (Done when finished)");
+      }
+      const o = opts();
+      set({ dims: [...o.dims, ...dirs.map((d) => make(picks[0].p, hit.p, d))] });
+    } else if (tool === "arcLength") {
+      const hit = edgeAt(views, layout, q, tol, "circle");
+      if (!hit || !hit.c || hit.r === undefined || !hit.m) return app.ui.toast("Tap right on an arc of a view (seen face on)");
+      if (len2(sub2(hit.a, hit.b)) < 1e-6 * Math.max(1, hit.r)) return app.ui.toast("That is a whole circle: tap an arc");
+      addDim({ id: annId("dim"), view: hit.view, kind: "arclen", c: hit.c, a: hit.a, b: hit.b, through: hit.m, offset: hit.r * placedOf(hit.view).s + 6 });
+    } else if (tool === "holeNote") {
+      // As Fusion's Hole and Thread note: the hole's size, and how many of that size the view has; written on a leader.
+      const hit = edgeAt(views, layout, q, tol, "circle");
+      if (!hit || !hit.c || hit.r === undefined) return app.ui.toast("Tap right on a hole (a circle) of a view");
+      const p = placedOf(hit.view);
+      const same = holeRows(views.get(hit.view), [0, 0]).filter((x) => Math.abs(x.r - hit.r!) < 1e-3).length;
+      const C = toPaper(p, hit.c);
+      const R = hit.r * p.s;
+      const tip: P2 = [C[0] + R * Math.SQRT1_2, C[1] - R * Math.SQRT1_2];
+      const end: P2 = [tip[0] + 10, tip[1] - 10];
+      const id = annId("shape");
+      set({ shapes: [...opts().shapes, { id, kind: "leader", pts: [tip, end], text: `${same > 1 ? `${same}× ` : ""}Ø${lengthText(2 * hit.r, opts())}` }] });
+      startTool(null);
+      selected = id;
+      render();
+      const [cx, cy] = clientOf(end);
+      wordsInput(id, cx, cy);
+    } else if (tool === "holeTable") {
+      if (!picks.length) {
+        const hit = pointPick(q, view);
+        if (!hit) return app.ui.toast("Tap the origin: a corner, the middle of an edge or a centre of a view");
+        if (!holeRows(views.get(hit.view), hit.p).length) return app.ui.toast("That view has no holes seen face on");
+        picks.push(hit);
+        return step("Now tap where the table goes (its top left corner)");
+      }
+      const id = annId("htable");
+      const o = opts();
+      set({ holeTables: [...o.holeTables, { id, view: picks[0].view, origin: picks[0].p, at: q }] });
+      picks = [];
+      startTool(null);
+      selected = id;
+      render();
     } else if (tool === "arcAngle") {
       const hit = edgeAt(views, layout, q, tol, "circle");
       if (!hit || !hit.c || hit.r === undefined || !hit.m) return app.ui.toast("Tap right on an arc of a view (seen face on)");
@@ -1624,6 +1785,16 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       });
       bar.append(b);
     }
+    // A stacked fraction (as AutoCAD's Stack): [a/b] over a bar, [a^b] without (a tolerance's limits).
+    const frac = el("button", "bim-symbol", "a⁄b");
+    frac.title = tr("Stacked fraction: [1/2] over a bar, [+0.1^-0.2] without");
+    frac.addEventListener("pointerdown", (e) => e.preventDefault());
+    frac.addEventListener("mousedown", (e) => e.preventDefault());
+    frac.addEventListener("click", () => {
+      input.focus();
+      if (!document.execCommand("insertText", false, "[1/2]")) input.value += "[1/2]";
+    });
+    bar.append(frac);
     input.addEventListener("input", () => {
       if (!CODES.some(([r]) => (r.lastIndex = 0, r.test(input.value)))) return;
       let v = input.value;
@@ -1648,14 +1819,15 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   };
 
   /** A new symbol's own defaults: a surface texture's Ra, the next datum letter, a position tolerance. */
-  const symbolDefaults = (kind: "surface" | "datum" | "fcf"): Omit<DrawingShape, "id" | "pts"> => {
+  const symbolDefaults = (kind: SymbolKind): Omit<DrawingShape, "id" | "pts"> => {
     if (kind === "surface") return { kind, text: "Ra 3.2", surf: "removal" };
     if (kind === "fcf") return { kind, gdt: "position", text: "0.1", dia: true, datums: "A" };
+    if (kind === "weld") return { kind, weld: "fillet", side: "arrow", text: "a5" };
     const used = new Set(opts().shapes.filter((x) => x.kind === "datum").map((x) => x.text));
     const letter = "ABCDEFGHJKLMNPRSTUVWXYZ".split("").find((c) => !used.has(c)) ?? "A";
     return { kind, text: letter };
   };
-  const addSymbol = (kind: "surface" | "datum" | "fcf", pts: P2[]) => {
+  const addSymbol = (kind: SymbolKind, pts: P2[]) => {
     const id = annId("shape");
     set({ shapes: [...opts().shapes, { id, ...symbolDefaults(kind), pts }] });
     if (tool) showHint(hintOf(tool));
@@ -1687,6 +1859,17 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       const rows: [string, HTMLElement][] = [["Characteristic", kind], ["Tolerance", tol], ["Round zone", dia], ["Datums", datums]];
       if (!(await form("Feature Control Frame", rows, "A modifier goes after the value: Ⓜ, Ⓛ, Ⓟ (the symbols under the typing box)."))) return;
       return put({ gdt: kind.value as GdtKind, dia: dia.value ? true : undefined, text: tol.value.trim() || undefined, datums: datums.value.trim() || undefined });
+    }
+    if (sh.kind === "weld") {
+      const kind = select(sh.weld ?? "fillet", WELD_NAMES.map(([k, n]): [string, string] => [k, n]));
+      const side = select(sh.side ?? "arrow", [["arrow", "Arrow side"], ["other", "Other side"], ["both", "Both sides"]]);
+      const size = input(sh.text ?? "", "a5");
+      const len = input(sh.note ?? "", "4×50 (100)");
+      const around = select(sh.around ? "1" : "", [["", "No"], ["1", "Yes"]]);
+      const field = select(sh.field ? "1" : "", [["", "No"], ["1", "Yes"]]);
+      const rows: [string, HTMLElement][] = [["Weld", kind], ["Side", side], ["Size", size], ["Length", len], ["All around", around], ["Field weld", field]];
+      if (!(await form("Weld Symbol", rows, "As ISO 2553: the size before the sign (a: throat, z: leg), the length or count×length (pitch) after it."))) return;
+      return put({ weld: kind.value as DrawingShape["weld"], side: side.value as DrawingShape["side"], text: size.value.trim() || undefined, note: len.value.trim() || undefined, around: around.value ? true : undefined, field: field.value ? true : undefined });
     }
   };
   /** A revision cloud's tag: the revision written in a triangle by it (empty: none). */
@@ -1812,6 +1995,22 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       }
       if (sh.kind === "leader") {
         rows.push("-");
+        const align = (how: "column" | "row") => {
+          aligning = { ref: id, how };
+          hint.innerHTML = "";
+          const done = el("button", "text-btn on", "Done");
+          done.addEventListener("click", () => ((aligning = null), (hint.hidden = true)));
+          hint.append(el("span", "", how === "column" ? "Tap the leaders to line up under this one" : "Tap the leaders to line up level with this one"), done);
+          hint.hidden = false;
+        };
+        rows.push({
+          label: "Align leaders",
+          run: () => {},
+          kids: [
+            { label: "In a column with this one", run: () => align("column") },
+            { label: "In a row with this one", run: () => align("row") },
+          ],
+        });
         rows.push({
           label: "Add leader",
           run: () => {
@@ -1911,7 +2110,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     } else if (isOverall(id)) {
       set({ overallDims: { ...o.overallDims, [id]: { ...o.overallDims[id], hidden: true } } });
       app.ui.toast("Overall size taken off: Overall sizes, off and on again, brings it back");
-    } else set({ dims: o.dims.filter((d) => d.id !== id), notes: o.notes.filter((n) => n.id !== id), marks: o.marks.filter((m) => m.id !== id), images: o.images.filter((m) => m.id !== id), shapes: o.shapes.filter((s) => s.id !== id) });
+    } else set({ dims: o.dims.filter((d) => d.id !== id), notes: o.notes.filter((n) => n.id !== id), marks: o.marks.filter((m) => m.id !== id), images: o.images.filter((m) => m.id !== id), shapes: o.shapes.filter((s) => s.id !== id), holeTables: o.holeTables.filter((t) => t.id !== id) });
   };
   /** Every dimension on the sheet laid out by the book: rows out from the views, shorter inside longer, values clear. */
   /** Auto Dimension (as SolidWorks'): what was put on by itself before goes, the new ones come, then all are arranged. */
@@ -2093,7 +2292,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       } else if (o.shapes.some((s) => s.id === id)) {
         const s = o.shapes.find((x) => x.id === id)!;
         const put = (patch: Partial<typeof s>) => set({ shapes: o.shapes.map((x) => (x === s ? { ...x, ...patch } : x)) });
-        const names: Record<DrawingShape["kind"], string> = { leader: "Leader", spline: "Spline", cloud: "Revision cloud", line: "Line", surface: "Surface texture", datum: "Datum identifier", fcf: "Feature control frame" };
+        const names: Record<DrawingShape["kind"], string> = { leader: "Leader", spline: "Spline", cloud: "Revision cloud", line: "Line", surface: "Surface texture", datum: "Datum identifier", fcf: "Feature control frame", weld: "Weld symbol" };
         hint.append(el("span", "", names[s.kind]));
         if (SYMBOL_TOOLS.includes(s.kind as ToolId)) button("Edit", () => void symbolForm(s.id));
         if (s.kind === "cloud") button("Tag", () => void cloudTag(s.id));
@@ -2327,7 +2526,8 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
-      if (tool) startTool(null);
+      if (aligning || addingLeader) (aligning = null), (addingLeader = null), (hint.hidden = true);
+      else if (tool) startTool(null);
       else if (selected) (selected = null), render();
       else shut();
     } else if (e.key === "Enter" && tool && SHAPE_TOOLS.includes(tool)) {
@@ -2452,7 +2652,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       button("Hidden lines", o.hidden ? "eye" : "eyeOff", () => set({ hidden: !o.hidden }), { on: o.hidden, sub: true });
       button("Put views back", "undo", () => set({ moved: undefined }), { sub: true, disabled: !Object.keys(o.moved).length });
     }
-    const dimTools: ToolId[] = ["length", "distance", "pointLine", "lineLine", "minmax", "angle", "angle3", "arcAngle", "radius", "diameter"];
+    const dimTools: ToolId[] = ["length", "distance", "pointLine", "lineLine", "minmax", "angle", "angle3", "arcAngle", "radius", "diameter", "baseline", "chain", "ordinate", "arcLength", "holeNote", "holeTable"];
     button("Dimensions", "ruler", () => ((open = open === "dims" ? null : "dims"), renderTools()), { on: open === "dims" || (!!tool && dimTools.includes(tool)) });
     if (open === "dims") {
       pick("length", "Line Length", "line");
@@ -2465,6 +2665,12 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       pick("arcAngle", "Arc Angle", "arc");
       pick("radius", "Radius", "arc");
       pick("diameter", "Diameter", "circle");
+      pick("arcLength", "Arc Length", "arc");
+      pick("baseline", "Baseline", "dimension");
+      pick("chain", "Chain", "dimension");
+      pick("ordinate", "Ordinate", "axes");
+      pick("holeNote", "Hole and Thread Note", "hole");
+      pick("holeTable", "Hole Table", "sheet");
       // Switched on again, the overall sizes taken off one by one come back (where they were moved to).
       const back = () => Object.fromEntries(Object.entries(o.overallDims).map(([k, { hidden: _h, ...v }]) => [k, v]));
       button("Overall sizes", o.overall ? "eye" : "eyeOff", () => set(o.overall ? { overall: false } : { overall: true, overallDims: back() }), { on: o.overall, sub: true });
@@ -2495,6 +2701,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       pick("surface", "Surface Texture", "surfaceTexture");
       pick("datum", "Datum Identifier", "datum");
       pick("fcf", "Feature Control Frame", "gdt");
+      pick("weld", "Weld Symbol", "weld");
     }
     button("Image", "image", () => void addImage());
     button("Delete", "trash", removeSelected, { disabled: !selected });
