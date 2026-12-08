@@ -10971,3 +10971,52 @@ button.auto-size {
     display: none;
   }
 }
+
+/* Inspect: physical properties, interference. */
+.inspect-win {
+  left: auto;
+  right: calc(12px + var(--safe-r, 0px));
+  top: 72px;
+  transform: none;
+  width: 310px;
+}
+.inspect-body {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 6px 4px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+.inspect-pair {
+  cursor: pointer;
+}
+.inspect-pair:hover {
+  background: var(--hover, rgba(127, 127, 127, 0.12));
+}
+.inspect-name {
+  font-weight: 600;
+  margin-bottom: 3px;
+}
+.inspect-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 1px 0;
+}
+.inspect-label {
+  white-space: nowrap;
+  color: var(--muted, var(--text));
+  opacity: 0.75;
+}
+.inspect-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.inspect-ok {
+  padding: 8px 4px;
+  color: var(--ok, #3fb950);
+}

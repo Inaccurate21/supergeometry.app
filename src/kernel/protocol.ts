@@ -107,6 +107,15 @@ export interface RegenResult {
 }
 
 /** A body's physical properties, measured on the solid itself (mm, mm², mm³). */
+/** Two bodies that overlap (Inspect - Interference): how much of them is in both, and where. */
+export interface Interference {
+  a: string;
+  b: string;
+  volume: number;
+  center: Vec3;
+  box: [Vec3, Vec3];
+}
+
 export interface BodyProps {
   id: string;
   name: string;
@@ -192,6 +201,7 @@ export type Request =
   | { type: "regenerate"; features: Feature[]; saved?: boolean; refuse?: string[]; stuck?: string[]; keep?: { swapMB: number; capMB: number } }
   | { type: "export"; features: Feature[]; format: ExportFormat; bodies?: string[]; colors?: Record<string, string>; names?: Record<string, string> }
   | { type: "properties"; features: Feature[] }
+  | { type: "interference"; features: Feature[]; bodies?: string[] }
   | { type: "sizes"; features: Feature[]; body: string }
   | { type: "health"; features: Feature[] }
   | { type: "drawing"; features: Feature[]; views: ViewSpec[]; bodies?: string[] }
@@ -204,6 +214,7 @@ export type Response =
   | { type: "regenerated"; result: RegenResult }
   | { type: "exported"; blob: Blob }
   | { type: "properties"; bodies: BodyProps[] }
+  | { type: "interference"; pairs: Interference[] }
   // (Null: no such body. `volume` null: an open surface.)
   | { type: "sizes"; sizes: { volume: number | null; box: [Vec3, Vec3] } | null }
   | { type: "health"; bodies: BodyHealth[] }

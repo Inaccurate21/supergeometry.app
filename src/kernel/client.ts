@@ -1,5 +1,5 @@
 import type { Feature, Vec3 } from "../doc/types";
-import type { BodyHealth, BodyMesh, BodyProps, ProjectedView, ViewSpec, Envelope, ExportFormat, RegenResult, Request, Response } from "./protocol";
+import type { BodyHealth, BodyMesh, BodyProps, Interference, ProjectedView, ViewSpec, Envelope, ExportFormat, RegenResult, Request, Response } from "./protocol";
 import { isTouchDevice } from "../device";
 
 /**
@@ -460,6 +460,14 @@ export class KernelClient {
     const r = await this.call({ type: "properties", features: lean(features) });
     if (r.type === "properties") return r.bodies;
     throw new Error(r.type === "error" ? r.message : "Could not measure the bodies");
+  }
+
+  /** The bodies that overlap, two by two: how much is in both (Inspect - Interference). */
+  async interference(features: Feature[], bodies?: string[]): Promise<Interference[]> {
+    await this.ready;
+    const r = await this.call({ type: "interference", features: lean(features), bodies });
+    if (r.type === "interference") return r.pairs;
+    throw new Error(r.type === "error" ? r.message : "Could not check the bodies");
   }
 
   /** One body's volume and box, measured on the solid (for Measure). Null: no such body. */

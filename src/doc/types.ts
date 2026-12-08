@@ -750,6 +750,35 @@ export interface ReplaceFaceFeature extends FeatureBase {
 }
 
 /**
+ * Draft (as Fusion's and Inventor's): faces tilted by an angle, turned about the line where each meets a fixed plane
+ * (the neutral plane), the way out of a mould along its normal. Flat, round or cone faces.
+ */
+export interface DraftFeature extends FeatureBase {
+  type: "draft";
+  body: string;
+  faces: FaceRef[];
+  /** The fixed plane: where the faces stay where they are. Its normal is the way the part comes out of the mould. */
+  plane: PlaneDef;
+  /** The flat face the plane was taken from, followed when it moves. */
+  neutral?: FaceRef;
+  /** Degrees; the faces lean in going away from the plane along its normal (outward if negative). */
+  angle: number;
+  /** The pull the other way. */
+  flip?: boolean;
+}
+
+/** Pipe (as Fusion's): a round tube along a path - solid, or hollow with walls that thick. */
+export interface PipeFeature extends FeatureBase {
+  type: "pipe";
+  path: PathRef;
+  diameter: number;
+  /** Hollow: its wall's thickness (missing: solid). */
+  wall?: number;
+  mode: BodyMode;
+  target?: string;
+}
+
+/**
  * Thicken: a surface given a thickness. With no faces, the body is an open surface (a Fill, a 3D Sketch's
  * Generate Geometry surface, a body with faces deleted) and becomes a solid: `thickness` along its faces' own
  * way, negative the other way, or half each way (`both`). With faces of a solid body, a slab that thick stands on
@@ -1025,6 +1054,8 @@ export interface FillFeature extends FeatureBase {
 export const fillEdgeKey = (r: EdgeRef): string => `${r.body}@${r.mid.map((x) => x.toFixed(3)).join(",")}`;
 
 export type Feature =
+  | DraftFeature
+  | PipeFeature
   | FillFeature
   | ImprintFeature
   | GenerateFeature

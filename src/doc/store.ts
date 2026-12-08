@@ -70,6 +70,8 @@ export const LABELS: Record<FeatureType, string> = {
   imprint: "Project as Edge",
   generate: "Generate Geometry",
   wrap: "Wrap & Emboss",
+  draft: "Draft",
+  pipe: "Pipe",
 };
 
 /** Steps still being tried out: shown with a BETA tag wherever they appear. */

@@ -816,6 +816,7 @@ export function sketchesUsed(f: Feature): string[] {
     case "fill":
       return [...f.boundary, ...(f.guides ?? [])].flatMap((p) => (p.kind === "sketch" ? [p.sketch] : []));
     case "rib":
+    case "pipe":
       return f.path.kind === "sketch" && f.path.sketch ? [f.path.sketch] : [];
     case "generate":
       return [f.sketch];

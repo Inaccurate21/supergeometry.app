@@ -191,6 +191,8 @@ function hintOf(kind: Kind): string {
   if (kind === "fillet" && memory.corner === "chamfer") return "Tap a corner where two lines meet to cut it off straight.";
   if (kind === "spline" && memory.spline === "control") return "Tap points that pull the curve towards them. Tap the first to close it, or double-tap to stop.";
   if (kind === "split" && memory.split === "point") return "Tap a curve right where it should be broken: it is cut in two there (Break at Point).";
+  if (kind === "polygon" && memory.polygon === "circumscribed") return "Tap the centre, then the middle of a side.";
+  if (kind === "polygon" && memory.polygon === "edge") return "Tap one end of a side, then the other: the polygon is drawn on its left.";
   if (kind === "trim" && memory.trim === "join") return "Tap a line to merge it with the one it continues.";
   if (kind === "spline" && memory.spline === "draw") return isTouchDevice ? "Draw with one finger, like a pencil (two move the view). End where you began to close it." : "Press and drag to draw, like a pencil. End where you began to close it.";
   return HINTS[kind];
@@ -206,7 +208,7 @@ function describePieces(es: SketchEntity[]): string {
   return [part(n("line"), "line", "lines"), part(n("arc"), "arc", "arcs"), part(n("circle"), "circle", "circles"), part(n("spline"), "curve", "curves")].filter(Boolean).join(", ");
 }
 
-const memory = { arc: "3pt" as "3pt" | "center", circle: "center" as "center" | "2pt" | "3pt", corner: "round" as "round" | "chamfer", textFont: "roboto", trim: "cut" as "cut" | "join", offsetMode: "chain" as "edge" | "chain", pattern: "patternLinear" as "patternLinear" | "patternCircular", rect: "center" as "diagonal" | "center" | "3pt", ellipse: "center" as "center" | "axis" | "box", slot: "cc" as "cc" | "overall" | "center", spline: "fit" as "fit" | "control" | "draw", sides: 6, fillet: 2, offset: 2, textSize: storedTextSize(), textAlign: "left" as TextAlign, split: "middle" as "middle" | "point" };
+const memory = { arc: "3pt" as "3pt" | "center", circle: "center" as "center" | "2pt" | "3pt", corner: "round" as "round" | "chamfer", textFont: "roboto", trim: "cut" as "cut" | "join", offsetMode: "chain" as "edge" | "chain", pattern: "patternLinear" as "patternLinear" | "patternCircular", rect: "center" as "diagonal" | "center" | "3pt", ellipse: "center" as "center" | "axis" | "box", slot: "cc" as "cc" | "overall" | "center", spline: "fit" as "fit" | "control" | "draw", sides: 6, fillet: 2, offset: 2, textSize: storedTextSize(), textAlign: "left" as TextAlign, split: "middle" as "middle" | "point", polygon: "inscribed" as "inscribed" | "circumscribed" | "edge" };
 
 /** Fill Pattern as it was last used: the next shape filled starts the same. */
 // (Its sizes are shares of the shape filled, in hundredths: 5 is about twenty rows across a shape of any size.)
@@ -216,7 +218,7 @@ const fillMemory: Omit<SketchFill, "id" | "at"> = { kind: "lines", spacing: 5, a
  * The way each tool draws (Rectangle: Center, Diagonal...) survives a reload:
  * a window drawn all by centre rectangles came back to Diagonal halfway through.
  */
-const VARIANTS: Record<string, readonly string[]> = { ellipse: ["center", "axis", "box"], slot: ["cc", "overall", "center"], rect: ["diagonal", "center", "3pt"], circle: ["center", "2pt", "3pt"], arc: ["3pt", "center"], spline: ["fit", "control", "draw"], corner: ["round", "chamfer"], trim: ["cut", "join"], split: ["middle", "point"] };
+const VARIANTS: Record<string, readonly string[]> = { ellipse: ["center", "axis", "box"], slot: ["cc", "overall", "center"], rect: ["diagonal", "center", "3pt"], circle: ["center", "2pt", "3pt"], arc: ["3pt", "center"], spline: ["fit", "control", "draw"], corner: ["round", "chamfer"], trim: ["cut", "join"], split: ["middle", "point"], polygon: ["inscribed", "circumscribed", "edge"] };
 try {
   const saved = JSON.parse(localStorage.getItem("sg.sketchVariants") ?? "{}") as Record<string, string>;
   for (const [k, v] of Object.entries(saved)) if (VARIANTS[k]?.includes(v)) (memory as unknown as Record<string, string>)[k] = v;
@@ -1443,7 +1445,7 @@ export class SketchTool implements Tool {
       ...extra,
     });
     const icons: Partial<Record<Kind, string>> = { ellipse: "ellipse", slot: "slot", rect: "rect", trim: "trim", arc: "arc", circle: "circle", fillet: "sketchFillet", bodyDraw: "bodyDraw", split: "splitLine" };
-    const variant = <T extends string>(kind: Kind, key: "rect" | "spline" | "trim" | "arc" | "circle" | "corner" | "ellipse" | "slot" | "split", options: [T, string, string?][]): ToolItem[] =>
+    const variant = <T extends string>(kind: Kind, key: "rect" | "spline" | "trim" | "arc" | "circle" | "corner" | "ellipse" | "slot" | "split" | "polygon", options: [T, string, string?][]): ToolItem[] =>
       options.map(([v, l, s]) => ({ id: `${kind}-${v}`, label: l, ...(s ? { brief: s } : {}), icon: icons[kind] ?? "spline", active: memory[key] === v, run: () => (((memory as unknown as Record<string, string>)[key] = v), storeVariants(), this.setKind(kind)) }) as ToolItem);
     app.ui.setTools([
       exit,
@@ -1472,8 +1474,12 @@ export class SketchTool implements Tool {
       } as ToolItem,
       t("polygon", "Polygon", "polygon", "G", {
         sub: POLYGON_NAMES[memory.sides] ?? `${memory.sides} sides`,
-        // The usual ones a tap away (any other count: type it on the drawing).
-        children: [3, 4, 5, 6, 8].map((n) => ({ id: `polygon-${n}`, label: POLYGON_NAMES[n], icon: (n === 6 ? "polygon" : `polygon${n}`) as "polygon" | "polygon3" | "polygon4" | "polygon5" | "polygon8", active: memory.sides === n, run: () => ((memory.sides = n), this.setKind("polygon")) })),
+        // The usual ones a tap away (any other count: type it on the drawing); and as Fusion's three: to a corner
+        // (inscribed), to the middle of a side (circumscribed), or from a side's two ends (edge).
+        children: [
+          ...[3, 4, 5, 6, 8].map((n) => ({ id: `polygon-${n}`, label: POLYGON_NAMES[n], icon: (n === 6 ? "polygon" : `polygon${n}`) as "polygon" | "polygon3" | "polygon4" | "polygon5" | "polygon8", active: memory.sides === n, run: () => ((memory.sides = n), this.setKind("polygon")) })),
+          ...variant("polygon", "polygon", [["inscribed", "Inscribed", "centre, then a corner"], ["circumscribed", "Circumscribed", "centre, then the middle of a side"], ["edge", "Edge", "the two ends of a side"]]),
+        ],
       }),
       t("text", "Text", "text"),
       t("project", "Project", "project", "P"),
@@ -1697,6 +1703,8 @@ export class SketchTool implements Tool {
     if (k === "rect" && memory.rect === "center") return `Centre placed. Now tap a corner, ${typed}.`;
     if (k === "rect" && memory.rect === "diagonal") return `First corner placed. Now tap the opposite corner, ${typed}.`;
     if (k === "circle" && memory.circle === "center") return `Centre placed. Now tap a point on the edge, ${typed}.`;
+    if (k === "polygon" && memory.polygon === "edge") return `One end placed. Now tap the other end of the side, ${typed}.`;
+    if (k === "polygon" && memory.polygon === "circumscribed") return `Centre placed. Now tap the middle of a side, ${typed}.`;
     if (k === "polygon") return `Centre placed. Now tap a corner, ${typed}.`;
     if (k === "ellipse" && memory.ellipse === "box") return "First corner placed. Now tap the opposite corner of the box round it.";
     if (k === "ellipse" && memory.ellipse === "axis") return "One end placed. Now tap the other end of its long axis.";
@@ -2124,7 +2132,7 @@ export class SketchTool implements Tool {
       case "polygon":
         items.push({ type: "number", label: "Sides", value: memory.sides, kind: "int", min: 3, onInput: (v) => ((memory.sides = Math.max(3, Math.min(64, v))), this.refreshPreview(), this.updateMenu()) });
         // (Its Radius only: Across flats beside it was a second size for the same thing.)
-        if (this.pts.length === 1) items.push(lock("r", "Radius"));
+        if (this.pts.length === 1) items.push(lock("r", memory.polygon === "edge" ? "Side" : memory.polygon === "circumscribed" ? "To a side" : "Radius"));
         break;
       case "spline":
         // The point just placed, typed exactly (no grid gets every point).
@@ -4940,6 +4948,14 @@ export class SketchTool implements Tool {
       }
       case "circle":
       case "polygon": {
+        // (To the middle of a side: what is typed is how far that is - half across the flats. From a side's end: the
+        // side's length.)
+        if (this.kind === "polygon" && memory.polygon !== "inscribed") {
+          const d = memory.polygon === "circumscribed" && L.af !== undefined ? L.af / 2 : L.r;
+          if (d === undefined) return c;
+          const ang = Math.atan2(c[1] - a[1], c[0] - a[0]);
+          return [a[0] + Math.cos(ang) * d, a[1] + Math.sin(ang) * d];
+        }
         const af = this.kind === "polygon" && L.af !== undefined ? L.af / (2 * Math.cos(Math.PI / memory.sides)) : undefined;
         if (L.r === undefined && af === undefined) return c;
         // A circle's typed size is its diameter; a polygon's, its radius (or across its flats).
@@ -5232,13 +5248,13 @@ export class SketchTool implements Tool {
             dim("radius", key);
           }
           if (e.kind === "circle" && k !== "arc") dim("diameter", "r");
-          if (e.kind === "polygon") dim("radius", "r");
-          // (Typed across its flats: kept as the radius that makes it.)
-          if (e.kind === "polygon" && L.r === undefined && L.af !== undefined) cs.push({ id: uid(), type: "dim", curves: [e.id], prop: "radius", value: e.radius });
+          if (e.kind === "polygon" && memory.polygon === "inscribed") dim("radius", "r");
+          // (Typed across its flats, to a side's middle, or as a side: kept as the radius that makes it.)
+          if (e.kind === "polygon" && (memory.polygon === "inscribed" ? L.r === undefined && L.af !== undefined : L.r !== undefined || L.af !== undefined)) cs.push({ id: uid(), type: "dim", curves: [e.id], prop: "radius", value: e.radius });
           if (e.kind === "ellipse") (dim("dx", "rx"), dim("dy", "ry"));
           this.lockExprs = {};
           // A centre placed on an existing point stays on it.
-          const centred = (e.kind === "circle" && memory.circle === "center") || e.kind === "polygon" || e.kind === "ellipse" || (e.kind === "rect" && memory.rect === "center") || (k === "arc" && memory.arc === "center");
+          const centred = (e.kind === "circle" && memory.circle === "center") || (e.kind === "polygon" && memory.polygon !== "edge") || e.kind === "ellipse" || (e.kind === "rect" && memory.rect === "center") || (k === "arc" && memory.arc === "center");
           if (settings.value.autoConstrain && centred && this.startRef) {
             cs.push({ id: uid(), type: "coincident", pts: [{ e: e.id, p: "c" }, this.startRef] });
           } else if (centred && e.kind !== "rect") cs.push(...this.snapKeeps(this.startSnap, { e: e.id, p: "c" }));
@@ -5434,8 +5450,20 @@ export class SketchTool implements Tool {
         return r > 1e-9 ? { id, kind: "circle", center: a, radius: r } : null;
       }
       case "polygon": {
-        const r = b ? Math.hypot(b[0] - a[0], b[1] - a[1]) : 0;
-        return r > 1e-9 ? { id, kind: "polygon", center: a, radius: r, sides: memory.sides, angle: Math.atan2(b[1] - a[1], b[0] - a[0]) } : null;
+        const d = b ? Math.hypot(b[0] - a[0], b[1] - a[1]) : 0;
+        if (d <= 1e-9) return null;
+        const n = memory.sides;
+        const t = Math.atan2(b[1] - a[1], b[0] - a[0]);
+        if (memory.polygon === "circumscribed") return { id, kind: "polygon", center: a, radius: d / Math.cos(Math.PI / n), sides: n, angle: t + Math.PI / n };
+        if (memory.polygon === "edge") {
+          // A side from a to b; the middle to its left, square to it.
+          const R = d / (2 * Math.sin(Math.PI / n));
+          const h = d / 2 / Math.tan(Math.PI / n);
+          const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+          const c: [number, number] = [m[0] - ((b[1] - a[1]) / d) * h, m[1] + ((b[0] - a[0]) / d) * h];
+          return { id, kind: "polygon", center: c, radius: R, sides: n, angle: Math.atan2(a[1] - c[1], a[0] - c[0]) };
+        }
+        return { id, kind: "polygon", center: a, radius: d, sides: n, angle: t };
       }
       case "ellipse": {
         if (!b) return null;

@@ -30,6 +30,10 @@ export const icons = {
   surfaceTexture: svg('<path d="M4 13l3 6 6-14h7"/><path d="M5.8 15.4h4.2"/>'),
   datum: svg('<rect x="8" y="3" width="8" height="8"/><path d="M12 11v5"/><path d="M8 21l4-5 4 5z" fill="currentColor"/>'),
   gdt: svg('<rect x="2.5" y="7" width="19" height="10"/><path d="M9 7v10M15 7v10"/><circle cx="5.75" cy="12" r="1.8"/><path d="M3.6 12h4.3M5.75 9.8v4.4"/>'),
+  draft: svg('<path d="M6 20l3-15h6l3 15z"/><path d="M4 20h16" stroke-dasharray="2 2"/><path d="M12 3v3" />'),
+  pipe: svg('<path d="M4 18V10a6 6 0 0 1 6-6h10"/><path d="M8 18v-8a2 2 0 0 1 2-2h10"/><ellipse cx="6" cy="18.5" rx="2" ry="1"/><ellipse cx="20" cy="6" rx="1" ry="2"/>'),
+  interference: svg('<rect x="3" y="3" width="11" height="11"/><rect x="10" y="10" width="11" height="11"/><rect x="10" y="10" width="4" height="4" fill="currentColor"/>'),
+  massProps: svg('<path d="M7 9h10l3 11H4z"/><circle cx="12" cy="6" r="2.5"/>'),
   weld: svg('<path d="M3 20l8-8M11 12h10"/><path d="M14 12l3-4v4z" fill="currentColor"/><path d="M3 20l2.6-.9-1.7-1.7z" fill="currentColor"/>'),
   // A block made of its wireframe: one face filled.
   generate: svg('<path d="M3.5 8L12 4l8.5 4v8.5L12 20.5l-8.5-4z"/><path d="M3.5 8l8.5 4 8.5-4M12 12v8.5" stroke-width="1.2"/><path d="M12 12l8.5-4v8.5L12 20.5z" fill="currentColor" fill-opacity=".45" stroke="none"/>'),

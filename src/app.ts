@@ -51,6 +51,8 @@ import { faceFreeformTool } from "./tools/faceFreeform";
 import { HoleOp } from "./tools/holeOp";
 import { BossOp, LipOp, RibOp, SnapOp } from "./tools/enclosureOps";
 import { bodyCenter, ScaleEdgeOp, AxisOp, ConnectOp, EdgeOp, ExtrudeOp, FillOp, FillToPlaneOp, ThickenOp, ThreadOp, ImageOp, LoftOp, MidplaneOp, MoveFaceOp, PlaneOp, ReplaceFaceOp, ScaleFaceOp, ScaleOp, ScaleRefOp, scaleWay, RevolveOp, ShellOp, SplitOp, SweepOp, TransformOp } from "./tools/ops";
+import { DraftOp, PipeOp } from "./tools/draftPipe";
+import { showInterference, showProperties } from "./ui/inspectWindow";
 import { add, dist, scale, xDirFor } from "./geom";
 import { entityWorldPolylines } from "./sketch/curves";
 import { FreeformTool } from "./tools/freeform";
@@ -773,6 +775,21 @@ export class App implements AppContext {
   }
 
   /** A rib from the sketch lines picked (none: it asks for them). */
+  /** Pipe: along the curves picked (of one sketch), or the edges picked; else they are tapped next. */
+  startPipe(): void {
+    const curves = this.selection.flatMap((x) => (x.kind === "curve" ? [x] : []));
+    const mine = curves.filter((c) => c.sketch === curves[0]?.sketch);
+    const edges = this.selection.flatMap((x) => (x.kind === "edge" ? [edgeRefOf(this, x)!].filter(Boolean) : []));
+    this.setTool(new PipeOp(this, mine.length ? { kind: "sketch", sketch: mine[0].sketch, entities: mine.map((c) => c.entity) } : edges.length ? { kind: "edges", edges } : null));
+  }
+
+  /** Draft: the faces picked to start with (of one body), then the fixed plane. */
+  startDraft(): void {
+    const faces = this.selection.flatMap((x) => (x.kind === "face" ? [faceRefOf(this, x)!].filter(Boolean) : []));
+    const body = faces[0]?.body ?? bodiesOf(this.selection)[0] ?? "";
+    this.setTool(new DraftOp(this, body, faces.filter((f) => f.body === body)));
+  }
+
   startRib(): void {
     const curves = this.selection.flatMap((x) => (x.kind === "curve" ? [x] : []));
     const mine = curves.filter((c) => c.sketch === curves[0]?.sketch);
@@ -1990,6 +2007,10 @@ export class App implements AppContext {
         return this.setTool(new ScaleFaceOp(this, f.face, { origin: f.face.center, normal: f.face.normal, xDir: f.u }, f));
       case "replaceFace":
         return this.setTool(new ReplaceFaceOp(this, f.face, f));
+      case "draft":
+        return this.setTool(new DraftOp(this, f.body, f.faces, f));
+      case "pipe":
+        return this.setTool(new PipeOp(this, f.path, f));
       case "image":
         return this.setTool(new ImageOp(this, f as ImageFeature));
       // (Opened from History: that step itself is edited.)
@@ -2082,6 +2103,8 @@ export class App implements AppContext {
           { id: "extrude", label: "Extrude", icon: "extrude", pulse: this.firstShape(), run: wait("Extrude", ["profile", "face"], () => src() && this.setTool(new ExtrudeOp(this, src()!))) },
           { id: "revolve", label: "Revolve", icon: "revolve", run: wait("Revolve", ["profile", "face"], () => src() && this.setTool(new RevolveOp(this, src()!))) },
           { id: "sweep", label: "Sweep", icon: "sweep", run: wait("Sweep", ["profile", "face"], () => src() && this.setTool(new SweepOp(this, src()!))) },
+          // A round tube along a path, no profile to draw (as Fusion's Pipe).
+          { id: "pipe", label: "Pipe", icon: "pipe", sub: "a tube along a path", run: () => this.startPipe() },
           { id: "loft", label: "Loft", icon: "loft", run: wait("Loft", ["profile", "face"], () => this.setTool(new LoftOp(this, sourcesOf(this, this.selection).flatMap((s): ExtrudeSource[] => (s.kind === "profile" ? s.regions.map((r) => ({ ...s, regions: [r] })) : [s])), this.selection))) },
           { id: "hole", label: "Hole", icon: "hole", run: wait("Hole (tap a flat face where the screw goes)", ["face"], () => this.startHole()) },
           { id: "threadC", label: "Thread", icon: "thread", run: wait("Thread (tap a round face or its rim)", ["face", "edge"], () => this.startThread()) },
@@ -2138,6 +2161,8 @@ export class App implements AppContext {
             this.setTool(new ShellOp(this, bodiesOf([s])[0], faces));
           }) },
           { id: "offsetFace", label: "Offset Face", icon: "offsetFace", run: wait("Offset Face", ["face"], () => src() && this.setTool(new ExtrudeOp(this, src()!))) },
+          // Faces tilted for a mould (as Fusion's Draft).
+          { id: "draft", label: "Draft", icon: "draft", sub: "faces tilted for a mould", run: () => this.startDraft() },
           // A surface given a thickness: an open surface made a solid, or a slab on a solid's faces (added, cut in, or its own body).
           { id: "thick", label: "Thicken", icon: "thicken", run: wait("Thicken (tap a face, or a surface)", ["face", "body"], () => {
             const body = bodiesOf(this.selection)[0];
@@ -2330,6 +2355,16 @@ export class App implements AppContext {
         label: "More",
         icon: "more",
         children: [
+          {
+            // As Fusion's Inspect: what the bodies weigh and where they run into each other.
+            id: "inspect",
+            label: "Inspect",
+            icon: "measure",
+            children: [
+              { id: "massProps", label: "Physical Properties", icon: "massProps", sub: "mass, volume, area, centre of mass", run: () => void showProperties(this) },
+              { id: "interference", label: "Interference", icon: "interference", sub: "bodies that run into each other", run: () => void showInterference(this) },
+            ],
+          },
           {
             id: "insert",
             label: "Insert",

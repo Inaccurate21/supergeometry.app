@@ -114,6 +114,30 @@ const tests: [string, Feature[], (r: Awaited<ReturnType<typeof regenerate>>) => 
     if (Math.abs(zmax - 15) > 1e-6 || r.bodies[0].faces.length !== 6) throw new Error(`zmax ${zmax}`);
     return `zmax=${zmax}`;
   }],
+  ["draft the four sides 5° about the floor: the top shrinks, the floor stays", [...base, { id: "dr", name: "Draft", type: "draft", body: "e1", faces: [
+    { body: "e1", center: [20, 0, 5], normal: [1, 0, 0], area: 200 },
+    { body: "e1", center: [-20, 0, 5], normal: [-1, 0, 0], area: 200 },
+    { body: "e1", center: [0, 10, 5], normal: [0, 1, 0], area: 400 },
+    { body: "e1", center: [0, -10, 5], normal: [0, -1, 0], area: 400 },
+  ], plane: { origin: [0, 0, 0], normal: [0, 0, 1], xDir: [1, 0, 0] }, angle: 5 }], (r) => {
+    const b = r.bodies[0];
+    const top = b.faces.find((f) => f.normal[2] > 0.999)!;
+    const floor = b.faces.find((f) => f.normal[2] < -0.999)!;
+    const t = 10 * Math.tan((5 * Math.PI) / 180);
+    const want = (40 - 2 * t) * (20 - 2 * t);
+    if (Math.abs(floor.area - 800) > 1e-3 || Math.abs(top.area - want) > 1e-2 || b.faces.length !== 6) throw new Error(`floor ${floor.area} top ${top.area} (want ${want}) faces ${b.faces.length}`);
+    return `top ${top.area.toFixed(2)} (floor 800)`;
+  }],
+  ["pipe Ø6 with a 1 mm wall along an L path", [
+    sketch("sp", XZ, [{ id: "p1", kind: "line", a: [0, 0], b: [0, 30] }, { id: "p2", kind: "line", a: [0, 30], b: [20, 30] }]),
+    { id: "pp", name: "Pipe", type: "pipe", path: { kind: "sketch", sketch: "sp", entities: ["p1", "p2"] }, diameter: 6, wall: 1, mode: "new" },
+  ], (r) => {
+    const b = r.bodies[0];
+    if (r.bodies.length !== 1 || !b) throw new Error(`${r.bodies.length} bodies`);
+    const inner = b.faces.filter((f) => f.type === "CYLINDRE" || f.type === "TORUS").length;
+    if (inner < 4) throw new Error(`${b.faces.length} faces, ${inner} round`);
+    return `${b.faces.length} faces, ${inner} round`;
+  }],
   ["freeform: move, then stretch ×2 along X (rebuilt from the cage)", [
     { id: "ffx", name: "Freeform", type: "freeform", cage: primitiveCage("sphere") },
     { id: "mvx", name: "Move", type: "transform", bodies: ["ffx"], copy: false, op: { kind: "move", translate: [100, 0, 0] } },

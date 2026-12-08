@@ -95,7 +95,7 @@ import { stretchShape } from "./stretch";
 import { clearOf, facesNear, farFrom, meshMade } from "./nearFaces";
 import { imprint, onFace as linesOnFace, seenFrom, wrapOnto } from "./wrap";
 import { featureLinks } from "../doc/featureFamily";
-import type { BodyHealth, BodyMesh, BodyProps, ProjectedView, ViewBody, ViewEdge, ViewSpec, ConstructionInfo, EdgeInfo, ExportFormat, FaceInfo, FeatureError, RegenResult } from "./protocol";
+import type { BodyHealth, BodyMesh, BodyProps, Interference, ProjectedView, ViewBody, ViewEdge, ViewSpec, ConstructionInfo, EdgeInfo, ExportFormat, FaceInfo, FeatureError, RegenResult } from "./protocol";
 
 type Bodies = Map<string, Shape3D>;
 type SketchState = SketchFeature & { boundary: SketchEntity[] };
@@ -631,6 +631,41 @@ export async function bodyProperties(features: Feature[]): Promise<BodyProps[]> 
     const [lo, hi] = s.boundingBox.bounds as [Vec3, Vec3];
     return { id, name: names.get(id) ?? id, volume, area, center, box: [lo, hi] };
   });
+}
+
+/**
+ * Bodies that run into each other (as Fusion's Interference): each pair whose boxes meet, what is in both, if that
+ * has any volume. Just touching (a face on a face) is not an interference. `only`: those bodies (else all).
+ */
+export async function bodyInterference(features: Feature[], only?: string[]): Promise<Interference[]> {
+  const { ctx } = await run(features);
+  const list = [...ctx.bodies.entries()].filter(([id]) => !only?.length || only.includes(id));
+  const boxes = list.map(([, s]) => s.boundingBox.bounds as [Vec3, Vec3]);
+  const out: Interference[] = [];
+  for (let i = 0; i < list.length; i++)
+    for (let j = i + 1; j < list.length; j++) {
+      const [a, b] = [boxes[i], boxes[j]];
+      if ([0, 1, 2].some((k) => a[1][k] < b[0][k] - 1e-6 || b[1][k] < a[0][k] - 1e-6)) continue;
+      let both: Shape3D;
+      try {
+        both = fuzzyBoolean("common", list[i][1], list[j][1]);
+      } catch {
+        continue;
+      }
+      let volume = 0;
+      let center: Vec3 = [0, 0, 0];
+      try {
+        const p = volumeProperties(both);
+        volume = Math.abs(p.volume);
+        center = p.centerOfMass;
+      } catch {
+        continue;
+      }
+      const scaleOf = Math.max(1, ...[0, 1, 2].map((k) => Math.min(a[1][k] - a[0][k], b[1][k] - b[0][k])));
+      if (!(volume > 1e-6 * scaleOf ** 3)) continue;
+      out.push({ a: list[i][0], b: list[j][0], volume, center, box: both.boundingBox.bounds as [Vec3, Vec3] });
+    }
+  return out;
 }
 
 /**
@@ -3256,6 +3291,67 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       if (pinchedEdges(put) > pinchedEdges(body))
         throw new Error("Put on that plane, the face would leave the body joined to itself only along a line (a part that runs through the face meets it there) - pick a plane that clears that part, or one that cuts well into it");
       bodies.set(f.face.body, put);
+      return;
+    }
+
+    case "draft": {
+      const body = need(bodies, f.body);
+      // (The fixed plane follows the face it was taken from, where that is still there.)
+      let plane = f.plane;
+      if (f.neutral) {
+        try {
+          const nb = bodies.get(f.neutral.body);
+          const nf = nb && resolveFace(nb, f.neutral);
+          if (nf?.geomType === "PLANE") plane = planeOf(nf);
+        } catch {
+          // gone: the plane as saved
+        }
+      }
+      if (!f.faces.length) throw new Error("Tap the faces to tilt");
+      if (!(Math.abs(f.angle) < 89)) throw new Error("A draft is less than 90°");
+      const n = norm(f.flip ? scale(plane.normal, -1) : plane.normal);
+      const oc = getOC();
+      const dir = new oc.gp_Dir(n[0], n[1], n[2]);
+      const at = new oc.gp_Pnt(plane.origin[0], plane.origin[1], plane.origin[2]);
+      const pln = new oc.gp_Pln(at, dir);
+      const algo = new oc.BRepOffsetAPI_DraftAngle(body.wrapped);
+      const progress = new oc.Message_ProgressRange();
+      try {
+        for (const ref of f.faces) {
+          const face = resolveFace(body, ref);
+          if (!["PLANE", "CYLINDRE", "CONE"].includes(face.geomType)) throw new Error("Only flat, round (cylinder) or cone faces can be drafted");
+          algo.Add(face.wrapped, dir, (f.angle * Math.PI) / 180, pln, true);
+          if (!algo.AddDone()) throw new Error("A face can't be tilted about that plane: it has to cross the plane, or meet it (not lie on it, nor run square to the pull)");
+        }
+        algo.Build(progress);
+        if (!algo.IsDone()) throw new Error("The draft could not be built - try a smaller angle, or fewer faces at once");
+        bodies.set(f.body, staysClosed(body, cast(algo.Shape()) as Shape3D));
+      } finally {
+        progress.delete();
+        algo.delete();
+        pln.delete();
+        at.delete();
+        dir.delete();
+      }
+      return;
+    }
+
+    case "pipe": {
+      const spine = pathWire(f.path, ctx);
+      if (!(f.diameter > 0)) throw new Error("A pipe's diameter is more than 0");
+      if (f.wall !== undefined && !(f.wall > 0 && f.wall < f.diameter / 2)) throw new Error("The wall is thinner than half the diameter");
+      const p0 = spine.startPoint.toTuple() as Vec3;
+      const t0 = norm(spine.tangentAt(0).toTuple() as Vec3);
+      const tube = (r: number): Shape3D => {
+        const ring = assembleWire([makeCircle(r, p0, t0)]);
+        const made = genericSweep(ring, spine, { frenet: false, transitionMode: "round" }) as Shape3D;
+        if (subShapes(made, "SOLID").length !== 1) throw new Error("The pipe came apart along this path - try a smaller diameter, or gentler bends");
+        return made;
+      };
+      const outer = tube(f.diameter / 2);
+      const solid = f.wall !== undefined ? checkedBoolean("cut", outer, tube(f.diameter / 2 - f.wall)) : outer;
+      combine(f.id, f.mode, f.target, solid, false, ctx);
+      ctx.sweeps.set(f.id, spine);
       return;
     }
 
@@ -9098,9 +9194,9 @@ function oneAfterAnother(body: Shape3D, runs: Edge[][], work: (body: Shape3D, ed
 }
 
 /** Edits that change a solid in place (their results are checked). */
-const GUARDED = new Set<string>(["extrude", "revolve", "sweep", "loft", "boolean", "fillet", "chamfer", "shell", "moveFace", "scaleFace", "replaceFace", "deleteGeom", "split", "connect", "hole", "boss", "snap", "lip", "rib"]);
+const GUARDED = new Set<string>(["draft", "pipe", "extrude", "revolve", "sweep", "loft", "boolean", "fillet", "chamfer", "shell", "moveFace", "scaleFace", "replaceFace", "deleteGeom", "split", "connect", "hole", "boss", "snap", "lip", "rib"]);
 /** Edits that must not break a body into pieces (cuts and booleans may). */
-const NO_SPLIT = new Set<string>(["fillet", "chamfer", "shell", "moveFace", "scaleFace", "replaceFace", "deleteGeom"]);
+const NO_SPLIT = new Set<string>(["draft", "fillet", "chamfer", "shell", "moveFace", "scaleFace", "replaceFace", "deleteGeom"]);
 
 /**
  * The result of an edit must be a solid like the one it changed: crumbs a
