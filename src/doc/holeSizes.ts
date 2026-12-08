@@ -49,6 +49,13 @@ export function holeFor(size: ScrewSize, head: HoleFeature["head"]): Pick<HoleFe
   };
 }
 
+/** The screw a hole is for: its size while its diameter is the table's. A diameter typed over it makes a hole of that
+ *  diameter, no longer the screw's (the hint went on calling a typed 5 mm hole "M3 hole"). */
+export function holeScrew(f: Pick<HoleFeature, "size" | "diameter">): string | undefined {
+  const s = screwSize(f.size);
+  return s && Math.abs(s.clearance - f.diameter) < 1e-9 ? s.name : undefined;
+}
+
 /** A head recess for a hole of any diameter (no screw size chosen): in the proportions of the table. */
 export function headFor(diameter: number, head: HoleFeature["head"]): { headDiameter: number; headDepth: number } {
   const round = (v: number) => Math.round(v * 10) / 10;

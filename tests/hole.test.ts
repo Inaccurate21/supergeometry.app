@@ -201,4 +201,11 @@ for (const [name, more, say] of [
   check("every size with every head, through a 30 mm block on the front plane", ok === SCREW_SIZES.length * 3, bad);
 }
 
+{
+  // M3 picked, then a diameter typed: the hole is no longer an M3's (the hint went on saying "M3 hole").
+  const { holeScrew } = await import("../src/doc/holeSizes");
+  const m3 = holeFor(screwSize("M3")!, "none");
+  check("a screw's hole is named for the screw; a diameter typed over it is not", holeScrew(m3) === "M3" && holeScrew({ ...m3, diameter: 5 }) === undefined && holeScrew({ diameter: 3.4 }) === undefined);
+}
+
 done();
