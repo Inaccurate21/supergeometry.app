@@ -1,23 +1,15 @@
 {
- "version": "0.10.19.0",
+ "version": "0.10.20.0",
  "date": "2026-12-08",
  "notes": {
   "pl": [
-   "Plik › Otwórz na komputerze: projekty jako kafelki w rzędach na większości ekranu (przełącznik Bęben / Kafelki u góry, zapamiętywany).",
-   "Pasek na dole (⚙ obok Więcej): można na nim umieścić każde narzędzie – Wstaw, BIM, Zmienne, Przekrój, Drukuj / Udostępnij, Zapisz i inne – na początku albo na końcu; można go też przesuwać: po odblokowaniu przeciągnij go za uchwyt w bok albo na górę ekranu, a potem zablokuj.",
-   "Okienko wpisywania wymiaru: przytrzymane chwilę i przeciągnięte (myszą: od razu za krawędź) zostaje tam, gdzie je odłożysz; podwójne kliknięcie krawędzi przywraca je na miejsce.",
-   "Opisy na rysunku jak w AutoCAD: odnośnik i linia rysowane na bieżąco do kursora, chmurka rewizji widoczna w trakcie rysowania (albo przeciągania); punkty i środki zaznaczonego elementu to uchwyty do przeciągania (środek tworzy nowe załamanie); prawy przycisk na odnośniku, notatce, linii lub chmurce: tekst, kolor, wysokość tekstu, grot, linia kreskowa, załamania, odwrócenie; Enter edytuje tekst zaznaczonego odnośnika, Shift+Enter dodaje w nim nową linię.",
-   "Karty projektów: przeciąganiem zmienisz ich kolejność, wszystkie mają jedną szerokość, otwarta jest niebieska; prawy przycisk na karcie: wyślij zaznaczone (bryły, szkice) do tamtego projektu – z przejściem do niego albo bez – wklej do niego skopiowane, przesuń w lewo lub w prawo, zapisz jako plik, zamknij ją albo pozostałe."
+   "Weszły najnowsze zmiany oryginalnej aplikacji (jej wersja 0.7.13): gwinty o zarysie ISO (śruba pasuje do nakrętki zrobionej w aplikacji), kąty w szkicu od 0 do 360, szkice na ścianach, które zostają na miejscu, otwory, łuki z wpisanymi wymiarami, zapisane widoki, złącza, klawisze skrótów pokazywane tak, jak je ustawisz, stopy i cale, przecinek dziesiętny, Odwróć w Przekroju i wiele poprawek – wszystko w „Poprawiono” poniżej."
   ],
   "en": [
-   "File › Open on a computer: the projects as tiles in rows over most of the screen (Drum / Tiles at its top switches, and is remembered).",
-   "The bar at the bottom (⚙ beside More): any tool can go on it - Insert, BIM, Variables, Section, Print / Share, Save and the rest - at its start or at its end; and it can be moved: unlocked, drag it by its handle sideways or up to the top, and lock it again.",
-   "The box a size is typed into: held for a moment and dragged (a mouse: by its edge at once), it goes where you put it; a double click on its edge puts it back.",
-   "Drawing annotations as in AutoCAD: a leader and a line drawn to the pointer as it moves, a revision cloud shown as it is drawn (or dragged across); the picked one's points and middles are grips to drag (a middle makes a new bend); right click on a leader, note, line or cloud: its words, colour, text size, arrowhead, dashed, bends, reverse; Enter writes a picked leader's words again, Shift+Enter starts a new line in them.",
-   "Project tabs: dragged to put them in another order, all of one width, the open one blue; right click on a tab: send what is picked (bodies, sketches) to that project, with or without going there, paste what was copied into it, move it left or right, save it as a file, close it or the others."
+   "The original app's newest changes are in (its version 0.7.13): threads with the ISO tooth shape (a bolt fits a nut made in the app), angles in a sketch from 0 to 360, sketches on faces that stay put, holes, arcs with typed sizes, saved views, joints, shortcut keys shown as you set them, feet and inches, decimal commas, Section View Flip, and many fixes - all of it under \"Fixed\" below."
   ]
  },
- "zip": "supergeometry-update-0.10.19.0.zip",
+ "zip": "supergeometry-update-0.10.20.0.zip",
  "apk": "supergeometry.apk",
  "apkVersion": "0.10.17.0"
 }
