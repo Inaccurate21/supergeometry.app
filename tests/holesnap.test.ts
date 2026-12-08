@@ -68,4 +68,12 @@ const top: [Vec3, Vec3] = [[20, 10, 6], [0, 0, 1]];
   check("a line's end where the Z axis comes through: one point, not two", twice.filter((p) => near(p.at[0], 0) && near(p.at[1], 0)).length === 1 && twice.length === 3, list(twice));
 }
 
+{
+  // A sketch drawn on the top when the plate was 4 thick, the plate made 6 since: the sketch is on the top still (it
+  // follows the face), and its circle's centre is caught on there.
+  const sk = { id: "k", name: "k", type: "sketch", plane: { origin: [0, 0, 4], xDir: [1, 0, 0], normal: [0, 0, 1] }, entities: [{ id: "c", kind: "circle", center: [12, 7], radius: 2 }] } as unknown as Feature;
+  const now = (id: string) => (id === "k" ? { origin: [0, 0, 6] as Vec3, xDir: [1, 0, 0] as Vec3, normal: [0, 0, 1] as Vec3 } : undefined);
+  const s = holeSnaps([sk], [], ...top, 50, now);
+  check("a sketch on a face that has moved: its points caught on where it is now", has(s, [12, 7, 6], /centre of a sketch circle/), list(s));
+}
 done();
