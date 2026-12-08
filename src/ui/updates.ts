@@ -91,6 +91,12 @@ export const UPDATES: Update[] = [
       "Undo after a page reload brings back projects upgraded like freshly opened ones.",
       "Offset Face says so when a cut would take the whole body away.",
       "Clearer messages when an offset, a thicken or a shell can't be done.",
+      "A bevel or round on an earlier round's edge stays on it when the part is made much smaller or bigger.",
+      "Shell on a ball or dome stretched by Scale is refused at once, without restarting the engine.",
+      "A groove beside a drafted wall no longer leaves a thin sliver of the wall.",
+      "Thicken inwards on a sloping face cuts in evenly right to the end, with no ridge left.",
+      "Trim tapped right on a crossing removes one piece, not the pieces on both sides.",
+      "A profile with a hole can be swept with a twist round a closed path.",
     ],
   },
   {
