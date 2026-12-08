@@ -1,23 +1,25 @@
 {
- "version": "0.10.21.0",
+ "version": "0.10.22.0",
  "date": "2026-12-08",
  "notes": {
   "pl": [
-   "Tekst na rysunku jak w AutoCAD: notatka i tekst odnośnika w kilku liniach (Shift+Enter), pogrubienie, kursywa, podkreślenie (Ctrl+B, I, U), wyrównanie do lewej, do środka lub do prawej, ramka (prostokąt, zaokrąglona, okrąg), maska tła, obrót notatki; symbole pod polem tekstu (Ø ° ± ⊥ ∥ Ⓜ…), a wpisane %%c, %%d, %%p zamieniają się w Ø, °, ±.",
-   "Odnośniki jak multiodnośniki AutoCAD: długość półki (lub bez niej), miejsce dołączenia tekstu (środek, górna lub dolna linia, podkreślenie), kilka strzałek do jednego tekstu (Dodaj / Usuń strzałkę), przesuwane razem.",
-   "Chmurki rewizji jak REVCLOUD w AutoCAD: prostokątna, wielokątna lub odręczna, długość łuków, odwrócone łuki, znacznik zmiany (numer zmiany w trójkącie); narożniki wielokątnej to uchwyty.",
-   "Symbole jak w Fusion i Inventorze (Symbole w narzędziach): chropowatość (ISO 1302: dowolna obróbka, z usunięciem lub bez usuwania materiału, wartość, sposób obróbki, dookoła), baza (litera w ramce, trójkąt na elemencie) i ramka tolerancji (wszystkie 14 rodzajów z ISO 1101, pole Ø, bazy) - każdy na odnośniku z załamaniami albo wprost na krawędzi.",
-   "Każda notatka, odnośnik, linia, chmurka i symbol: grubość i rodzaj linii (kreskowa, kropkowa, punktowa, osiowa), Duplikuj (Ctrl+D), Kopiuj / Wklej właściwości (jak Dopasuj właściwości); prawy przycisk na wymiarze daje jego tekst i tolerancję; ⋯ na górnym pasku pokazuje tę samą listę dla palca."
+   "Wymiary na rysunku jak w Fusion, Inventorze i AutoCADzie: Od bazy (każdy od pierwszego punktu, piętrowo) i Łańcuch (koniec do końca) od wymiaru liniowego; Rzędne (X i Y od początku, pod widokiem i z prawej); odległość tylko w poziomie albo w pionie (jak DIMLINEAR w AutoCADzie) obok wyrównanej; Długość łuku (ze znakiem łuku).",
+   "Otwory na rysunku: Opis otworu i gwintu (odnośnik z wymiarem i liczbą takich otworów na widoku) oraz Tabela otworów (otwory oznaczone A1, B1… i wypisane z X, Y od klikniętego początku i wymiarem; przeciągana w dowolne miejsce).",
+   "Symbol spoiny (ISO 2553) w Symbolach: pachwinowa, czołowa I, V, 1/2 V, U, otworowa i zgrzeina punktowa, po stronie strzałki, przeciwnej lub obu, z wymiarem i długością, dookoła i montażowa. Wyrównywanie odnośników w kolumnie lub w rzędzie z wybranym (jak MLEADERALIGN w AutoCADzie) oraz ułamki piętrowe w każdym tekście: [1/2] z kreską, [+0.1^0] bez kreski.",
+   "Model: Pochylenie (Modyfikuj) pochyla ściany o kąt wokół płaszczyzny stałej – dla części wyjmowanych z formy; Rura (Utwórz) tworzy okrągłą rurę wzdłuż ścieżki, pełną lub pustą w środku, bez rysowania profilu.",
+   "Więcej → Sprawdź, jak w Fusion: Właściwości fizyczne (masa wg materiału, objętość, pole, środek masy i wymiary każdej bryły i łącznie) oraz Kolizje (które bryły na siebie nachodzą i jaka część jest wspólna; kliknij parę, aby ją zaznaczyć).",
+   "Szkic: Wielokąt rysowany na trzy sposoby jak w Fusion – wpisany (do wierzchołka), opisany (do środka boku) albo od boku (z dwóch końców boku)."
   ],
   "en": [
-   "Drawing text as in AutoCAD: a note or a leader's words in several lines (Shift+Enter), bold, italic, underlined (Ctrl+B, I, U), aligned left, centre or right, in a frame (rectangle, rounded, circle), on a background mask, a note turned; symbols under the typing box (Ø ° ± ⊥ ∥ Ⓜ…), and %%c, %%d, %%p typed become Ø, °, ±.",
-   "Leaders as AutoCAD's multileaders: the landing's length (or none), where it meets the words (the middle, the top or bottom line, or underlining them), more arrows to the same words (Add leader / Remove leader), moved all together.",
-   "Revision clouds as AutoCAD's REVCLOUD: rectangular, polygonal or freehand, the arcs' length, the arcs reversed, a revision tag (the revision in a triangle by it); the corners of a polygonal one are grips.",
-   "Symbols as in Fusion and Inventor (Symbols in the tools): surface texture (ISO 1302: any process, material removed or not, roughness, process, all around), datum identifier (its letter in a box, a triangle on the feature) and feature control frame (all 14 characteristics of ISO 1101, Ø zone, datums) - each on a leader with bends, or right on the edge.",
-   "Every note, leader, line, cloud and symbol: line weight and type (dashed, dotted, dash-dot, centre), Duplicate (Ctrl+D), Copy / Paste properties (as Match Properties); a dimension's right click gives its text and tolerance; ⋯ in the bar at the top shows the same list for a finger."
+   "Drawing dimensions as in Fusion, Inventor and AutoCAD: Baseline (each from the first point, stacked) and Chain (end to end) from a straight dimension; Ordinate (X and Y from an origin, below and right of the view); a distance across or up and down only (AutoCAD's DIMLINEAR) beside Aligned; Arc Length (with its arc sign).",
+   "Holes on drawings: Hole and Thread Note (a leader with its size and how many holes of that size the view has), and Hole Table (the holes tagged A1, B1… and listed with X, Y from an origin you tap, and their size; dragged where it goes).",
+   "Weld symbol (ISO 2553) under Symbols: fillet, square, V, bevel, U, plug and spot welds, on the arrow side, the other side or both, its size and length, all around and field weld. Leaders lined up in a column or a row with one (as AutoCAD's MLEADERALIGN), and stacked fractions in any text: [1/2] over a bar, [+0.1^0] without.",
+   "Model: Draft (Modify) tilts faces by an angle about a fixed plane, for parts that come out of a mould; Pipe (Create) makes a round tube along a path, solid or hollow, with no profile to draw.",
+   "More → Inspect, as in Fusion: Physical Properties (mass by material, volume, area, centre of mass and size of each body and all together) and Interference (which bodies run into each other and how much of them is in both; tap a pair to pick it).",
+   "Sketch: Polygon drawn three ways as in Fusion - Inscribed (to a corner), Circumscribed (to the middle of a side) or Edge (from a side's two ends)."
   ]
  },
- "zip": "supergeometry-update-0.10.21.0.zip",
+ "zip": "supergeometry-update-0.10.22.0.zip",
  "apk": "supergeometry.apk",
  "apkVersion": "0.10.17.0"
 }
