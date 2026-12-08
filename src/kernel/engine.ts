@@ -1015,6 +1015,26 @@ function edgeSamples(e: Edge): { pts: [number, number][]; kind: "line" | "circle
 const STEP_GREY = "#b9bec7";
 
 /**
+ * A name as a STEP file writes text: letters beyond plain ASCII as the file's own code for them (\X2\00E4\X0\ for ä,
+ * \X4\0001F600\X0\ beyond that), as the standard asks. They were written as they were, and other programs showed a
+ * name like "Träger" as odd letters. (The writer doubles a backslash of the name itself, and quotes.)
+ */
+function stepText(name: string): string {
+  return name.replace(/[^\x20-\x7e]+/gu, (run) => {
+    let out = "";
+    let wide: boolean | null = null;
+    for (const ch of run) {
+      const c = ch.codePointAt(0)!;
+      const w = c > 0xffff;
+      if (w !== wide) out += (wide === null ? "" : "\\X0\\") + (w ? "\\X4\\" : "\\X2\\");
+      wide = w;
+      out += c.toString(16).toUpperCase().padStart(w ? 8 : 4, "0");
+    }
+    return out + "\\X0\\";
+  });
+}
+
+/**
  * A STEP file of named, coloured bodies, written as the kernel library's own writer does it, but each colour given
  * as its exact light (red, green, blue from 0 to 1). The library's writer took the colour as a code of 255 steps of
  * light, too coarse for dark colours: they came back a few steps off after the file was read again.
@@ -1033,7 +1053,7 @@ function writeSTEP(items: { shape: AnyShape; name: string; light: [number, numbe
     for (const { shape, name, light } of items) {
       const node = tool.NewShape();
       tool.SetShape(node, shape.wrapped);
-      oc.TDataStd_Name.Set(node, new oc.TCollection_ExtendedString(name, true));
+      oc.TDataStd_Name.Set(node, new oc.TCollection_ExtendedString(stepText(name), true));
       const c = new oc.Quantity_ColorRGBA(light[0], light[1], light[2], 1);
       colours.SetColor(node, c, oc.XCAFDoc_ColorType.XCAFDoc_ColorSurf);
       c.delete();
