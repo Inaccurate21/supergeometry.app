@@ -8405,6 +8405,9 @@ function resolveEdge(body: Shape3D, ref: EdgeRef, rounding = false): Edge {
   // much the same edge - a lid made 20 wider had its corners' rounds go to the
   // long side its old middle now lay on.
   let piece: { edge: Edge; score: number } | null = null;
+  // Last of all, one of the same steps lying the same way, whatever its length: the whole part made a lot smaller or
+  // bigger by an earlier step (a bevel on a round's edge said the edge was gone when the part was made 5 times smaller).
+  let resized: { edge: Edge; score: number } | null = null;
   // Only edges between faces made by the same steps as the one picked.
   let steps = ref.steps ? edgeSteps(body) : undefined;
   const seams = rounding && steps ? seamEdges(body) : undefined;
@@ -8481,6 +8484,11 @@ function resolveEdge(body: Shape3D, ref: EdgeRef, rounding = false): Edge {
       // A piece of this edge when picked (a blade's root cut in two where the hub's seam
       // crossed it, whole once the blade moved), or the whole of what's now in pieces:
       // its middle lies on (or right by) this one.
+      const ratio = ei.length / ref.length;
+      if (align > 0.995 && ratio > 0.05 && ratio < 20) {
+        const far = dist(ei.mid, ref.mid) / size;
+        if (!resized || far < resized.score) resized = { edge, score: far };
+      }
       if (ei.length < ref.length && ei.length > ref.length * 0.05) continue;
       const near = pointToEdge(ref.mid, edge);
       if (!(near < Math.max(ref.length, ei.length) * 0.05)) continue;
@@ -8491,7 +8499,7 @@ function resolveEdge(body: Shape3D, ref: EdgeRef, rounding = false): Edge {
     const score = dist(ei.mid, ref.mid) / size + like;
     if (!best || score < best.score) best = { edge, score };
   }
-  best ??= piece;
+  best ??= piece ?? resized;
   // Without steps, only one close by.
   if (!best || (!steps && best.score > 3)) throw new Error(EDGE_GONE);
 

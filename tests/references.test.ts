@@ -103,6 +103,28 @@ o = await run("old taps", (d) => {
 });
 check("taps without steps (older projects) still build", !o.msg && Math.abs(vol("box") - v0) < 1e-6 * v0, o.msg);
 
+// A bevel on the top edge of a corner round, then the whole part made 5 times smaller (the round with it): the
+// bevel stays on that edge (it said the edge was gone).
+{
+  const cube: any = { variables: [{ name: "W", expr: "100" }], features: [] };
+  const sq = [{ id: "r", kind: "rect", center: [0, 0], w: 100, h: 100, rotation: 0 }];
+  const put = async (f: any) => {
+    cube.features.push(f);
+    resolveDoc(cube);
+    return (await regenerate(cube.features)) as any;
+  };
+  await put({ id: "q1", name: "Sketch 01", type: "sketch", plane: XY, entities: sq, constraints: [], exprs: { "entities.0.w": "W", "entities.0.h": "W" } });
+  let q = await put({ id: "cb", name: "Extrude 01", type: "extrude", source: { kind: "profile", sketch: "q1", regions: regs(sq) }, distance: 100, mode: "new", exprs: { distance: "W" } });
+  q = await put({ id: "rd", name: "Fillet 01", type: "fillet", radius: 10, exprs: { radius: "W/10" }, edges: edgeTaps(q, "cb", (e) => Math.abs(e.dir[2]) > 0.99 && e.mid[0] > 0 && e.mid[1] > 0) });
+  q = await put({ id: "bv", name: "Chamfer 01", type: "chamfer", radius: 0.5, edges: edgeTaps(q, "cb", (e) => e.steps?.includes("rd") && e.type === "CIRCLE" && Math.abs(e.mid[2] - 100) < 1e-6) });
+  cube.variables[0].expr = "20";
+  resolveDoc(cube);
+  q = await regenerate(cube.features);
+  const msg = q.errors.map((e: any) => `${e.featureId}: ${e.message}`).join(" | ");
+  const top = q.bodies.find((b: any) => b.id === "cb").faces.filter((f: any) => f.step === "bv");
+  check("a bevel on a round's top edge, the part made 5 times smaller: still on that top edge", !msg && top.length > 0 && top.every((f: any) => f.center[2] > 19), msg || JSON.stringify(top.map((f: any) => f.center)));
+}
+
 // The hand-built lid (tests/fixtures/lid-hand.json), its rectangle swapped
 // for a circle: the corner fillet's 3 mm upright edges are gone - not the
 // cylinder's seam (also 3 mm and upright) or its rim circles.
