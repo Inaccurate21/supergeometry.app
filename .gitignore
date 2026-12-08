@@ -6,3 +6,6 @@ shots/
 supergeometry-update-*.zip
 .netlify/
 netlify-site/
+
+# Written by tests/threemfmesh.test.ts
+tests/fixtures/_out.3mf
