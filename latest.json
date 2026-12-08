@@ -1,25 +1,23 @@
 {
- "version": "0.10.18.0",
+ "version": "0.10.19.0",
  "date": "2026-12-08",
  "notes": {
   "pl": [
-   "Wymiary automatyczne na bryłach (przycisk Wymiary po lewej albo Tryby wyświetlania): gabaryty każdej bryły w X, Y i Z oraz jej otwory i wałki według średnicy, ten sam rozmiar liczony raz („4× Ø5”) - widoczne same, bez dodawania wymiarów.",
-   "Szkic › Wymiaruj automatycznie: Pokaż wymiary - każdy rozmiar, którego nie trzyma jeszcze wymiar, widać na szaro (długość linii, średnica okręgu, promień łuku, boki prostokąta); stuknij, a stanie się wymiarem. Zwymiaruj wszystko dodaje je wszystkie naraz.",
-   "Rysunek › Wymiary › Wymiaruj automatycznie (jak w SolidWorks): każdy widok zwymiarowany naraz - otwory średnicą (z liczbą sztuk), zaokrąglone narożniki promieniem, położenie otworów i wymiary gabarytowe; co ma dodać - w opcjach, a Usuń automatyczne zdejmuje je z powrotem.",
-   "Przytrzymanie tam, gdzie leży kilka obiektów: gdy lista jest otwarta, model prześwituje (Ustawienia › Przyciąganie, można wyłączyć), a pierwszy obiekt od razu się podświetla; palec, który przytrzymał, przesuwa się na pozycję - każda podświetla się na modelu - i po puszczeniu ją wybiera. Działa też w trybie Tylko rysik, palcem.",
-   "Pogrubienie: grubość można przeciągnąć strzałką na ścianie, a nie tylko wpisać.",
-   "Aplikacja na stronie (a więc i w aplikacji na Androida) pochodzi teraz z GitHuba: strona trzyma tylko stronę startową, która za pierwszym razem pobiera najnowszą wersję z GitHuba i zapisuje ją na urządzeniu; sama strona służy już praktycznie tylko do Plik › Synchronizacja i wysyłanie."
+   "Plik › Otwórz na komputerze: projekty jako kafelki w rzędach na większości ekranu (przełącznik Bęben / Kafelki u góry, zapamiętywany).",
+   "Pasek na dole (⚙ obok Więcej): można na nim umieścić każde narzędzie – Wstaw, BIM, Zmienne, Przekrój, Drukuj / Udostępnij, Zapisz i inne – na początku albo na końcu; można go też przesuwać: po odblokowaniu przeciągnij go za uchwyt w bok albo na górę ekranu, a potem zablokuj.",
+   "Okienko wpisywania wymiaru: przytrzymane chwilę i przeciągnięte (myszą: od razu za krawędź) zostaje tam, gdzie je odłożysz; podwójne kliknięcie krawędzi przywraca je na miejsce.",
+   "Opisy na rysunku jak w AutoCAD: odnośnik i linia rysowane na bieżąco do kursora, chmurka rewizji widoczna w trakcie rysowania (albo przeciągania); punkty i środki zaznaczonego elementu to uchwyty do przeciągania (środek tworzy nowe załamanie); prawy przycisk na odnośniku, notatce, linii lub chmurce: tekst, kolor, wysokość tekstu, grot, linia kreskowa, załamania, odwrócenie; Enter edytuje tekst zaznaczonego odnośnika, Shift+Enter dodaje w nim nową linię.",
+   "Karty projektów: przeciąganiem zmienisz ich kolejność, wszystkie mają jedną szerokość, otwarta jest niebieska; prawy przycisk na karcie: wyślij zaznaczone (bryły, szkice) do tamtego projektu – z przejściem do niego albo bez – wklej do niego skopiowane, przesuń w lewo lub w prawo, zapisz jako plik, zamknij ją albo pozostałe."
   ],
   "en": [
-   "Automatic sizes on bodies (the Sizes button at the left, or Display modes): each body's overall X, Y and Z, and its holes and shafts by their diameter, the same size counted once (\"4× Ø5\") - shown by themselves, no dimension put on.",
-   "Sketch › Auto Dimension: Show sizes - every size no dimension holds yet shows in grey (a line's length, a circle's diameter, an arc's radius, a rectangle's sides); tap one and it becomes a dimension. Dimension all puts them all on at once.",
-   "Drawing › Dimensions › Auto Dimension (as in SolidWorks): every view dimensioned at once - holes by their diameter (counted), rounded corners by their radius, where the holes are, and the overall sizes; what it puts on in its options, and Remove automatic takes them off again.",
-   "Held where several things lie: while their list is open the model is seen through (Settings › Snapping, can be switched off), the first one lit at once; the finger that held slides onto a row - each one lit on the model - and lifted, takes it. Also with Pen only, by the finger.",
-   "Thicken: the thickness dragged by an arrow on the face, as well as typed.",
-   "The app on the website (and so in the Android app) now comes from GitHub: the site keeps only a start page, which takes the newest version from GitHub the first time and keeps it on the device; the site itself serves next to nothing but File › Sync & send."
+   "File › Open on a computer: the projects as tiles in rows over most of the screen (Drum / Tiles at its top switches, and is remembered).",
+   "The bar at the bottom (⚙ beside More): any tool can go on it - Insert, BIM, Variables, Section, Print / Share, Save and the rest - at its start or at its end; and it can be moved: unlocked, drag it by its handle sideways or up to the top, and lock it again.",
+   "The box a size is typed into: held for a moment and dragged (a mouse: by its edge at once), it goes where you put it; a double click on its edge puts it back.",
+   "Drawing annotations as in AutoCAD: a leader and a line drawn to the pointer as it moves, a revision cloud shown as it is drawn (or dragged across); the picked one's points and middles are grips to drag (a middle makes a new bend); right click on a leader, note, line or cloud: its words, colour, text size, arrowhead, dashed, bends, reverse; Enter writes a picked leader's words again, Shift+Enter starts a new line in them.",
+   "Project tabs: dragged to put them in another order, all of one width, the open one blue; right click on a tab: send what is picked (bodies, sketches) to that project, with or without going there, paste what was copied into it, move it left or right, save it as a file, close it or the others."
   ]
  },
- "zip": "supergeometry-update-0.10.18.0.zip",
+ "zip": "supergeometry-update-0.10.19.0.zip",
  "apk": "supergeometry.apk",
  "apkVersion": "0.10.17.0"
 }
