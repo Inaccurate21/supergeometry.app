@@ -48,6 +48,11 @@ export const UPDATES: Update[] = [
       "A sketch moved or copied off a face keeps the rims and lips made from the face's edge.",
       "A round or bevel goes on both pieces of an edge that a change made earlier cut in two.",
       "A thread pitch too coarse for a thin rod now says so.",
+      "History's Play marks the step it is showing even when it is inside a folded group.",
+      "The right-click menu shows F for Zoom to Fit only where F fits the view, and your own key when you set one.",
+      "Saved views never share a name, and deleting one deletes only that one.",
+      "A new joint never takes the name of one already there.",
+      "Menus and tips show a tool's key as you set it in Settings.",
     ],
   },
   {
