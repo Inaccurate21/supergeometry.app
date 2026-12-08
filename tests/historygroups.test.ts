@@ -1,6 +1,6 @@
 // Run: npx tsx tests/historygroups.test.ts - steps taken out of History groups
 // stay in their place in the timeline: a group split around them.
-import { ungroupedSteps } from "../src/doc/historyGroups";
+import { playMarks, ungroupedSteps } from "../src/doc/historyGroups";
 import type { HistoryGroup } from "../src/doc/types";
 
 let failed = 0;
@@ -36,6 +36,17 @@ check("the split part gets an id of its own", ids.size === mid.length);
   check("new steps between two of a group's steps join it; one between two groups, or before all, does not", show(two) === "G:bcnmd H:e", show(two));
   const end = groupsWithGaps(["a", "b", "c", "d", "n", "e"], gs);
   check("a step after a group's last step stays out of it", end === gs, show(end));
+}
+
+// ---- Play: the row of the step being shown, and the rows still to come
+{
+  // History: a, a folded group of b c d, then e.
+  const rows = [{ step: "a" }, { steps: ["b", "c", "d"] }, { step: "e" }];
+  const at = (id: string | null) => playMarks(rows, id).join(",");
+  check("a step inside a folded group: the group's row is the one shown, the step after it still to come", at("c") === ",now,later", at("c"));
+  check("a step before the group: the group and the step after it still to come", at("a") === "now,later,later", at("a"));
+  check("the last step: nothing after it", at("e") === ",,now", at("e"));
+  check("not playing: no row marked", at(null) === ",,", at(null));
 }
 
 console.log(failed ? `${failed} FAILED` : "all passed");

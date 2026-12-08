@@ -50,3 +50,18 @@ export function groupsWithGaps(order: readonly string[], groups: readonly Histor
   if (!add.size) return groups as HistoryGroup[];
   return groups.map((g) => (add.has(g) ? { ...g, steps: order.filter((id) => of.get(id) === g || add.get(g)!.includes(id)) } : g));
 }
+
+/**
+ * While History is played: each row as the step being shown ("now"), one still to come ("later"), or neither. A row
+ * is a step, or a folded group with the steps it holds. A step inside a folded group has no row of its own: its
+ * group's row is the one shown (no row was marked then, and the rows after it were not dimmed as still to come).
+ */
+export function playMarks(rows: readonly { step?: string; steps?: readonly string[] }[], at: string | null): ("now" | "later" | "")[] {
+  let seen = !at;
+  return rows.map((r) => {
+    const now = !!at && (r.step === at || !!r.steps?.includes(at));
+    const mark = now ? "now" : at && seen ? "later" : "";
+    if (now) seen = true;
+    return mark;
+  });
+}

@@ -1,5 +1,5 @@
 import { BETA_TYPES, mergingCommits } from "../doc/store";
-import { ungroupedSteps } from "../doc/historyGroups";
+import { playMarks, ungroupedSteps } from "../doc/historyGroups";
 import { editSummary } from "../doc/freeformEdits";
 import type { Feature, HistoryGroup } from "../doc/types";
 import { screenClass, watchScreenClass } from "../device";
@@ -399,16 +399,14 @@ export class UI {
   /** The step Play is showing: its row lit, the ones after it dimmed, and its name over the view. */
   private playCaption: HTMLElement | null = null;
   playStep(at: { id: string; index: number; of: number; name: string } | null): void {
-    let seen = !at;
-    for (const li of this.historyList.querySelectorAll<HTMLElement>("li[data-step]")) {
-      const now = !!at && li.dataset.step === at.id;
-      li.classList.toggle("play-now", now);
-      li.classList.toggle("play-later", !!at && seen && !now);
-      if (now) {
-        seen = true;
-        li.scrollIntoView({ block: "nearest" });
-      }
-    }
+    // (A folded group's row stands for its steps.)
+    const rows = Array.from(this.historyList.querySelectorAll<HTMLElement>("li[data-step], li[data-steps]"));
+    const marks = playMarks(rows.map((li) => ({ step: li.dataset.step, steps: li.dataset.steps?.split(" ") })), at?.id ?? null);
+    rows.forEach((li, i) => {
+      li.classList.toggle("play-now", marks[i] === "now");
+      li.classList.toggle("play-later", marks[i] === "later");
+      if (marks[i] === "now") li.scrollIntoView({ block: "nearest" });
+    });
     if (!at) {
       this.playCaption?.remove();
       this.playCaption = null;
@@ -2139,6 +2137,8 @@ export class UI {
     const bad = members.some((m) => errors.some((e) => e.featureId === m.id));
     const allOff = members.every((m) => m.suppressed);
     const li = el("li", `history-item history-group${bad ? " error" : ""}${allOff ? " suppressed" : ""}`);
+    // (Folded: its steps have no rows, and Play marks this one while it shows one of them.)
+    if (closed) li.dataset.steps = members.map((m) => m.id).join(" ");
     // Ticking: the whole group's steps at once (to ungroup it, or group it with more).
     if (this.historyPicking) {
       const box = document.createElement("input");
