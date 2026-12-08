@@ -1574,8 +1574,9 @@ export class App implements AppContext {
       const sketches = keepSketches
         ? d.features.flatMap((f): Feature[] => {
             if (f.type !== "sketch" || f.rolledBack) return [];
-            // Nothing left to follow: a merged body has no steps to point at.
-            const s: SketchFeature = { ...f, attachedTo: undefined, outlineOffsets: undefined, links: undefined };
+            // Nothing left to follow: a merged body has no steps to point at. (Kept where it is now: a sketch on a face
+            // or a plane that had moved since it was drawn went back to where it was drawn, inside the body.)
+            const s: SketchFeature = { ...f, plane: this.result?.sketchPlanes[f.id] ?? f.plane, attachedTo: undefined, onPlane: undefined, outlineOffsets: undefined, links: undefined };
             s.constraints = s.constraints?.filter((c) => !/"(ref|lnk)-/.test(JSON.stringify(c)));
             if (!keepVars) delete s.exprs;
             return [s];
