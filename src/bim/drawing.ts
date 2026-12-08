@@ -23,6 +23,7 @@ import { partsList, printPage, type PartRow } from "./sheet";
 import {
   shapeSVG,
   arrangeDims,
+  drawnParts,
   drawingsOf,
   putDrawing,
   sheetSettings,
@@ -430,8 +431,15 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     paper.append(status);
     try {
       allParts = partsList(app, await measureBodies(app));
-      const want = opts().bodies?.filter((id) => allParts.some((p) => p.id === id));
-      parts = want?.length ? allParts.filter((p) => want.includes(p.id)) : allParts;
+      parts = drawnParts(allParts, opts().bodies);
+      if (!parts.length && allParts.length) {
+        // (Made for bodies that were all deleted or hidden since: every body was drawn instead.)
+        paper.innerHTML = "";
+        const all = el("button", "text-btn", "Draw all");
+        all.addEventListener("click", () => (set({ bodies: undefined }), void load()));
+        paper.append(el("div", "bim-sub", "The bodies this drawing was made for are deleted or hidden: show them again, or draw all the bodies."), all);
+        return;
+      }
       if (!parts.length) {
         paper.innerHTML = "";
         paper.append(el("div", "bim-sub", "No bodies to draw: make one first (hidden bodies are left off the drawing)."));
@@ -2478,8 +2486,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
         const doc = { ...store.doc, drawing: d };
         const o = drawingOptions(doc);
         name.textContent = `${what}: drawing ${i + 1} of ${list.length} · ${o.title}…`;
-        const want = o.bodies?.filter((id) => allParts.some((p) => p.id === id));
-        const ps = want?.length ? allParts.filter((p) => want.includes(p.id)) : allParts;
+        const ps = drawnParts(allParts, o.bodies);
         if (!ps.length) continue;
         const specs = sheetViewSpecs(o);
         let vs: Map<string, ProjectedView>;

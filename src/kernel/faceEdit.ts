@@ -317,6 +317,17 @@ function regionAround(body: Shape3D, F: Face, nb: Face[], q: Vec3, L: number, pa
           if (nb.some((x) => x.geomType === "PLANE" && Math.abs(dot(planeOf(x).normal, pl.normal)) > 1 - 1e-9 && Math.abs(dot(sub(planeOf(x).origin, pl.origin), pl.normal)) < 1e-6)) continue;
           keep.push(halfSpace({ origin: pl.origin, normal: scale(pl.normal, -1), xDir: xDirFor(scale(pl.normal, -1)) }, L));
         }
+        // A whole round end (a slot's or a bar's: half a cylinder between two parallel faces) has no corner: it stops
+        // at the plane across its tip, and past its axis what is outside the round goes. (Bounded by nothing that
+        // way, the region ran off along the bar, and tilting the top of a slot was refused.)
+        if (dot(corner[0].normal, corner[1].normal) < -1 + 1e-9) {
+          const rel = sub(tup(g.center), cy.c);
+          const across = sub(rel, scale(cy.a, dot(rel, cy.a)));
+          const u = norm(sub(across, scale(corner[0].normal, dot(across, corner[0].normal))));
+          keep.push(halfSpace({ origin: add(cy.c, scale(u, cy.r)), normal: scale(u, -1), xDir: xDirFor(scale(u, -1)) }, L));
+          remove.push(halfSpace({ origin: cy.c, normal: u, xDir: xDirFor(u) }, L).cut(infiniteCylinder(cy, cy.r, L)));
+          continue;
+        }
         const wedge = halfSpace({ origin: cy.c, normal: corner[0].normal, xDir: xDirFor(corner[0].normal) }, L).intersect(halfSpace({ origin: cy.c, normal: corner[1].normal, xDir: xDirFor(corner[1].normal) }, L));
         remove.push(wedge.cut(infiniteCylinder(cy, cy.r, L)));
         continue;
@@ -637,7 +648,7 @@ export function replaceFacePlane(body: Shape3D, F: Face, to: PlaneDef): Shape3D 
       return aroundBlends(body, F, blends, to);
     } catch {
       // A fillet running along this face can't be gone through; one that only ends on it can.
-      if (blends.some((b) => b.sides[0] === null)) throw new Error("This face can't be moved cleanly around its fillet - try a smaller value, or remove the fillet first");
+      if (blends.some((b) => b.sides[0] === null)) throw new Error("This face runs smoothly into a round (a fillet, or a slot's round end) that can't follow it - change the round where it was made (the Fillet, or the sketch), or remove the fillet first");
     }
   }
   // A face with inward corners moved straight along its normal: edge by edge
@@ -824,6 +835,12 @@ function replacePlaneDirect(body: Shape3D, F: Face, to: PlaneDef): Shape3D {
   // Left out, the face moved down past the floor left a post standing where the hole was.)
   const shrink = (F.clone().innerWires().length ? faceColumn(body, F, L, true) : E).intersect(behind(old)).intersect(front(neu));
   if (!isEmpty(shrink)) out = out.cut(shrink);
+  // Added to, then cut, the faces can come out not meeting: a cylinder's top tilted so that the side its seam is on
+  // rises was refused ("the faces don't meet up"). Cut first and then added to, they meet.
+  if (!isEmpty(grow) && !isEmpty(shrink) && !shapeValid(out) && shapeValid(body)) {
+    const other = body.cut(shrink).fuse(grow);
+    if (shapeValid(other)) out = other;
+  }
   // Pulled straight out past where its sides meet (a drafted block's top, a tapered post's end): the face is gone, the
   // body stops in a ridge or a point short of where it was asked to go. It was kept that way without a word.
   if (gap < 0 && Math.abs(dot(nn, old.normal)) > 1 - 1e-9 && !isEmpty(grow)) {
@@ -1421,7 +1438,14 @@ export function offsetFace(body: Shape3D, F: Face, d: number): Shape3D {
   const prism = offsetPrismSide(body, F, d);
   if (prism) return prism;
   const cy = cylinderOf(F);
-  if (!cy) throw new Error(F.geomType === "CYLINDRE" ? "Offset works on flat and cylindrical faces" : "Offset works on flat and round faces, and on the side of a shape pulled straight between flat ends");
+  if (!cy)
+    throw new Error(
+      F.geomType === "SPHERE"
+        ? "Offset doesn't work on a ball's face - change the ball's size where it was made (its sketch), or Scale it"
+        : F.geomType === "CYLINDRE"
+          ? "Offset works on flat and cylindrical faces"
+          : "Offset works on flat faces, the sides of cylinders, and the side of a shape pulled straight between flat ends",
+    );
   const r2 = cy.r + cy.s * d;
   if (r2 <= 1e-6) throw new Error("That offset would remove the whole round face");
   const L = sizeOf(body) * 4;
@@ -1681,9 +1705,13 @@ export function deleteFaces(body: Shape3D, S: Face[]): Shape3D {
       ]),
       new Vector([0, 0, b[2] - a[2]]),
     );
-  // Near S: its own box, a little bigger.
-  const sLo = [0, 1, 2].map((k) => Math.min(...S.map((f) => f.boundingBox.bounds[0][k])) - size * 1e-3);
-  const sHi = [0, 1, 2].map((k) => Math.max(...S.map((f) => f.boundingBox.bounds[1][k])) + size * 1e-3);
+  // Near S: its own box - a little bigger only where it is flat. (Bigger every way, the piece filling a round at a
+  // boss's foot reached a hair up the boss: its side was left in three pieces, and Offset Face on it then failed.)
+  const sLo0 = [0, 1, 2].map((k) => Math.min(...S.map((f) => f.boundingBox.bounds[0][k])));
+  const sHi0 = [0, 1, 2].map((k) => Math.max(...S.map((f) => f.boundingBox.bounds[1][k])));
+  const sPad = [0, 1, 2].map((k) => (sHi0[k] - sLo0[k] < size * 1e-3 ? size * 1e-3 : 0));
+  const sLo = sLo0.map((v, k) => v - sPad[k]);
+  const sHi = sHi0.map((v, k) => v + sPad[k]);
   const nearS = boxOf(sLo, sHi);
   // The corner a fillet rounded can stick out past the body's box (faces
   // meeting at an angle other than 90°): S's own size of room round it.

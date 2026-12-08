@@ -4,7 +4,7 @@
 // corners - and faces with holes in them or things standing on them (a top
 // pulled up closed the hole through it with a lid; pushed down, it was
 // refused because of a boss standing on it).
-import { block, bodies, circle, cylinder, done, extrude, poly, rect, sketch, XY, YZ } from "./kit";
+import { block, bodies, circle, cylinder, done, extrude, line, poly, rect, sketch, XY, YZ } from "./kit";
 import { build, edgeRefs, faceRef, near, say } from "./grid";
 import type { Feature, SketchEntity, Vec3 } from "../src/doc/types";
 
@@ -207,5 +207,54 @@ for (const [name, base, vol, ds] of holed)
   g = await build([...A, scaled([1.5, 1.5])]);
   const more = (H / 3) * (W * D + W * D * 2.25 + W * D * 1.5);
   say(sound(g) && near(g.vol.A, more, 1e-6), "a block's top scaled to 150 %", `${told(g)} want ${more}`);
+}
+// ------------------------------------------------------------ a slot-shaped bar (both ends whole rounds)
+{
+  // 20 between the round ends' middles, 10 wide, 10 tall: its top tilted about either middle line keeps the volume,
+  // and moved straight up or down it is the same bar taller or shorter.
+  const es = [line("l1", [0, -5], [20, -5]), { id: "a1", kind: "arc", a: [20, -5], m: [25, 0], b: [20, 5] }, line("l2", [20, 5], [0, 5]), { id: "a2", kind: "arc", a: [0, 5], m: [-5, 0], b: [0, -5] }] as SketchEntity[];
+  const s = sketch("bar-s", XY(), es);
+  const bar = [s, extrude("A", s, 10)];
+  const area = 200 + Math.PI * 25;
+  await build(bar);
+  const top = faceRef("A", (n) => n[2] > 0.99);
+  const turned = (origin: Vec3, axis: Vec3, angle: number, translate: Vec3 = [0, 0, 0]): Feature => ({ id: "M", name: "M", type: "moveFace", face: top, translate, rotate: { origin, axis, angle } }) as Feature;
+  for (const [name, f, want] of [
+    ["tilted 20 about its long middle line", turned([10, 0, 10], [1, 0, 0], 20), area * 10],
+    ["tilted -20 about its short middle line", turned([10, 0, 10], [0, 1, 0], -20), area * 10],
+    ["tilted 10 about its short middle line and moved up 3", turned([10, 0, 10], [0, 1, 0], 10, [0, 0, 3]), area * 13],
+    ["moved down 4", turned([10, 0, 10], [0, 0, 1], 0, [0, 0, -4]), area * 6],
+  ] as [string, Feature, number][]) {
+    const g = await build([...bar, f]);
+    say(sound(g) && near(g.vol.A, want, 1e-5), `a slot-shaped bar's top ${name}`, `${told(g)} want ${want.toFixed(3)}`);
+  }
+}
+// ------------------------------------------------------------ a post with a rounded foot, the round deleted
+{
+  // A post 10 across and 10 tall on the block's top, its foot rounded 2: the round deleted, the post's side is one face
+  // again (it was left in three, a thin ring among them), and Offset Face on it moves all of it.
+  const post = [...A, ...standOn("k", [circle("c", 20, 15, 5)], 10), { id: "F", name: "F", type: "fillet", edges: [{ body: "A", mid: [25, 15, 20], dir: [0, 1, 0], length: 2 * Math.PI * 5 }], radius: 2 } as Feature];
+  await build(post);
+  const foot = faceRef("A", (_n, _c, f) => f.geomType === "TORUS");
+  const gone: Feature = { id: "X", name: "X", type: "deleteGeom", body: "A", faces: [foot], edges: [], vertices: [] } as Feature;
+  let g = await build([...post, gone]);
+  const sides = [...bodies().get("A")!.faces].filter((f) => f.geomType === "CYLINDRE").length;
+  const plain = VA + Math.PI * 25 * 10;
+  say(sound(g) && near(g.vol.A, plain, 1e-6) && sides === 1, "a post's rounded foot deleted: the post's side one face", `${told(g)} want ${plain.toFixed(3)}, ${sides} round faces`);
+  const side = faceRef("A", (_n, _c, f) => f.geomType === "CYLINDRE");
+  g = await build([...post, gone, push(side, 1)]);
+  say(sound(g) && near(g.vol.A, VA + Math.PI * 36 * 10, 1e-6), "...then its side offset 1: a post 12 across", `${told(g)} want ${(VA + Math.PI * 36 * 10).toFixed(3)}`);
+}
+// ------------------------------------------------------------ a tilted top, the block made taller afterwards
+{
+  // The top tilted 10 degrees about its middle line, then the block made taller: still tilted about its middle line,
+  // at the new height (the line stayed at the old height, and the top came out higher than the block).
+  await build(A);
+  const top = topAt();
+  const tilt: Feature = { id: "M", name: "M", type: "moveFace", face: top, translate: [0, 0, 0], rotate: { origin: [20, 15, 20], axis: [0, 1, 0], angle: 10 } } as Feature;
+  for (const h of [20, 30, 45, 12]) {
+    const g = await build([...block("A", W, D, h), tilt]);
+    say(sound(g) && near(g.vol.A, W * D * h, 1e-6), `a block's top tilted 10 about its middle, the block then ${h} tall`, `${told(g)} want ${W * D * h}`);
+  }
 }
 done();

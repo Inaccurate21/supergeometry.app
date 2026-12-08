@@ -49,10 +49,27 @@ export function holeFor(size: ScrewSize, head: HoleFeature["head"]): Pick<HoleFe
   };
 }
 
+/** The screw a hole is for: its size while its diameter is the table's. A diameter typed over it makes a hole of that
+ *  diameter, no longer the screw's (the hint went on calling a typed 5 mm hole "M3 hole"). */
+export function holeScrew(f: Pick<HoleFeature, "size" | "diameter">): string | undefined {
+  const s = screwSize(f.size);
+  return s && Math.abs(s.clearance - f.diameter) < 1e-9 ? s.name : undefined;
+}
+
 /** A head recess for a hole of any diameter (no screw size chosen): in the proportions of the table. */
 export function headFor(diameter: number, head: HoleFeature["head"]): { headDiameter: number; headDepth: number } {
   const round = (v: number) => Math.round(v * 10) / 10;
   return { headDiameter: round(diameter * (head === "countersink" ? 1.95 : 1.9)), headDepth: round(diameter) };
+}
+
+/** The recess for a head on this hole: the screw's while the hole is the screw's, else in the table's proportions for
+ *  the diameter it has. (M3 picked, 8 typed for the diameter, then a counterbore: it was M3's 6.5, narrower than the
+ *  hole, and the step was refused.) */
+export function headSizes(f: Pick<HoleFeature, "size" | "diameter">, head: HoleFeature["head"]): { headDiameter: number; headDepth: number } {
+  const s = screwSize(holeScrew(f));
+  if (!s) return headFor(f.diameter, head);
+  const { headDiameter, headDepth } = holeFor(s, head);
+  return { headDiameter, headDepth };
 }
 
 /** A countersink's cone: 90° across, so as deep as it is wider (on the radius) than the hole. */

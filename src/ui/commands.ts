@@ -8,6 +8,7 @@ import { caretAtEnd, caretToEnd, textField } from "./textField";
 import { el, type ToolItem } from "./ui";
 import { tr } from "../i18n";
 import { comboOf, KEY_ACTIONS, keyOf, setKey, showKey } from "../keys";
+import { shownKey } from "./keymap";
 
 export interface Listed {
   label: string;
@@ -146,7 +147,8 @@ export function openCommandSearch(offered: () => ToolItem[], main: () => ToolIte
       const where = x.path.split(" › ").slice(0, -1).map((w) => tr(w)).join(" › ");
       if (where || x.item.disabled) words.append(el("span", "cmd-where", x.item.disabled ? (x.item.why ?? "Not now") : where));
       row.append(words);
-      if (x.item.shortcut) row.append(el("kbd", "cmd-key", x.item.shortcut));
+      const key = shownKey(x.label, x.item.shortcut, document.body.classList.contains("sketching"));
+      if (key) row.append(el("kbd", "cmd-key", key));
       // The star: a favourite, first in the box when nothing is typed.
       const fav = favs().includes(x.path);
       const star = el("span", `cmd-star${fav ? " on" : ""}`, fav ? "★" : "☆");

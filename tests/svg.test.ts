@@ -94,6 +94,29 @@ const checks: [string, () => string][] = [
     assert.ok(near(d.area, 100, 1e-6), String(d.area));
     return "400, 400, 800, 100 mm²";
   }],
+  ["an arc of an ellipse comes in as that part of the ellipse, its ends on the path's, the drawing as big as it is", () => {
+    // Half of an ellipse 200 x 100 closed by its long axis. It was a spline through five points a quarter: its area
+    // 0.35% short, its curve over 1 mm off.
+    for (const [turn, off] of [["", [0, -50]], ["rotate(90)", [-50, 0]]] as [string, [number, number]][]) {
+      const { entities, size } = parseSVG(`<svg width="400mm" viewBox="-200 -200 400 400"><path transform="${turn}" d="M100 0 A100 50 0 0 1 -100 0 Z"/></svg>`);
+      const el = entities.find((e) => e.kind === "ellipse") as any;
+      const ln = entities.find((e) => e.kind === "line") as any;
+      assert.ok(el && ln && near(el.rx, 100) && near(el.ry, 50) && near(Math.abs(el.sweep), Math.PI), JSON.stringify(entities));
+      const at = (t: number) => {
+        const [x, y] = [el.rx * Math.cos(t), el.ry * Math.sin(t)];
+        return [el.center[0] + x * Math.cos(el.rotation) - y * Math.sin(el.rotation), el.center[1] + x * Math.sin(el.rotation) + y * Math.cos(el.rotation)];
+      };
+      const ends = [at(el.a0), at(el.a0 + el.sweep)];
+      const meet = (p: number[], q: number[]) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1e-9;
+      assert.ok((meet(ends[0], ln.a) && meet(ends[1], ln.b)) || (meet(ends[0], ln.b) && meet(ends[1], ln.a)), JSON.stringify({ ends, ln }));
+      const mid = at(el.a0 + el.sweep / 2);
+      const lm = [(ln.a[0] + ln.b[0]) / 2, (ln.a[1] + ln.b[1]) / 2];
+      assert.ok(near(mid[0] - lm[0], off[0], 1e-6) && near(mid[1] - lm[1], off[1], 1e-6), JSON.stringify({ mid, lm, turn }));
+      const want = turn ? [50, 200] : [200, 50];
+      assert.ok(near(size[0], want[0], 1e-6) && near(size[1], want[1], 1e-6), JSON.stringify(size));
+    }
+    return "exact both ways round";
+  }],
 ];
 let failed = 0;
 for (const [name, fn] of checks) {

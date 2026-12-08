@@ -103,6 +103,28 @@ o = await run("old taps", (d) => {
 });
 check("taps without steps (older projects) still build", !o.msg && Math.abs(vol("box") - v0) < 1e-6 * v0, o.msg);
 
+// A bevel on the top edge of a corner round, then the whole part made 5 times smaller (the round with it): the
+// bevel stays on that edge (it said the edge was gone).
+{
+  const cube: any = { variables: [{ name: "W", expr: "100" }], features: [] };
+  const sq = [{ id: "r", kind: "rect", center: [0, 0], w: 100, h: 100, rotation: 0 }];
+  const put = async (f: any) => {
+    cube.features.push(f);
+    resolveDoc(cube);
+    return (await regenerate(cube.features)) as any;
+  };
+  await put({ id: "q1", name: "Sketch 01", type: "sketch", plane: XY, entities: sq, constraints: [], exprs: { "entities.0.w": "W", "entities.0.h": "W" } });
+  let q = await put({ id: "cb", name: "Extrude 01", type: "extrude", source: { kind: "profile", sketch: "q1", regions: regs(sq) }, distance: 100, mode: "new", exprs: { distance: "W" } });
+  q = await put({ id: "rd", name: "Fillet 01", type: "fillet", radius: 10, exprs: { radius: "W/10" }, edges: edgeTaps(q, "cb", (e) => Math.abs(e.dir[2]) > 0.99 && e.mid[0] > 0 && e.mid[1] > 0) });
+  q = await put({ id: "bv", name: "Chamfer 01", type: "chamfer", radius: 0.5, edges: edgeTaps(q, "cb", (e) => e.steps?.includes("rd") && e.type === "CIRCLE" && Math.abs(e.mid[2] - 100) < 1e-6) });
+  cube.variables[0].expr = "20";
+  resolveDoc(cube);
+  q = await regenerate(cube.features);
+  const msg = q.errors.map((e: any) => `${e.featureId}: ${e.message}`).join(" | ");
+  const top = q.bodies.find((b: any) => b.id === "cb").faces.filter((f: any) => f.step === "bv");
+  check("a bevel on a round's top edge, the part made 5 times smaller: still on that top edge", !msg && top.length > 0 && top.every((f: any) => f.center[2] > 19), msg || JSON.stringify(top.map((f: any) => f.center)));
+}
+
 // The hand-built lid (tests/fixtures/lid-hand.json), its rectangle swapped
 // for a circle: the corner fillet's 3 mm upright edges are gone - not the
 // cylinder's seam (also 3 mm and upright) or its rim circles.
@@ -118,6 +140,27 @@ check("taps without steps (older projects) still build", !o.msg && Math.abs(vol(
   const v = vol("extrude-mw9gghgi-u7ha");
   check("lid made round: its corner fillet says the edges are gone (it rounded the seam: 'radius too big')", r.errors.length === 1 && /fillet-mw9gjf18-wv70: An edge it was built on is gone/.test(msg), msg);
   check("…and the lip follows the circle", Math.abs(v - want) < 0.5, `${v.toFixed(1)} want ${want.toFixed(1)}`);
+}
+
+// A step put in before that cuts a picked edge in two (a notch 4 wide across a 40 x 30 x 20 block's top front edge,
+// 5 deep and 5 down): the round goes on both pieces, 36 of the 40 (it went on the piece by the edge's old middle
+// alone, and nothing said so). The same for a bevel.
+{
+  const blk = [{ id: "r", kind: "rect", center: [20, 15], w: 40, h: 30, rotation: 0 }];
+  const nk = [{ id: "n", kind: "rect", center: [0, 2], w: 4, h: 6, rotation: 0 }];
+  const steps = (notch: boolean, x: number) => [
+    { id: "s", name: "s", type: "sketch", plane: XY, entities: blk },
+    { id: "b", name: "b", type: "extrude", source: { kind: "profile", sketch: "s", regions: regs(blk) }, distance: 20, mode: "new" },
+    ...(notch ? [{ id: "ns", name: "ns", type: "sketch", plane: { ...XY, origin: [0, 0, 15] }, entities: [{ ...nk[0], center: [x, 2] }] }, { id: "n", name: "n", type: "extrude", source: { kind: "profile", sketch: "ns", regions: regs([{ ...nk[0], center: [x, 2] }]) }, distance: 6, mode: "cut", target: "b" }] : []),
+  ];
+  const r0: any = await regenerate(steps(false, 0) as any);
+  const top = edgeTaps(r0, "b", (e) => Math.abs(e.mid[2] - 20) < 1e-6 && Math.abs(e.mid[1]) < 1e-6);
+  const notched = 24000 - 4 * 5 * 5;
+  for (const [kind, x, take] of [["fillet", 20, 9 * (1 - Math.PI / 4)], ["fillet", 7, 9 * (1 - Math.PI / 4)], ["chamfer", 20, 4.5]] as [string, number, number][]) {
+    const res: any = await regenerate([...steps(true, x), { id: "f", name: "f", type: kind, edges: top, radius: 3 }] as any);
+    const v = vol("b");
+    check(`a notch at x ${x} put in before a ${kind} of the edge it cuts: both pieces done`, !res.errors.length && Math.abs(v - (notched - take * 36)) < 1e-3, `${res.errors.map((e: any) => e.message)} ${v.toFixed(3)} want ${(notched - take * 36).toFixed(3)}`);
+  }
 }
 
 

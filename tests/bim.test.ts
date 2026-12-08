@@ -46,5 +46,9 @@ check("material ids are all different", new Set(MATERIALS.map((m) => m.id)).size
   check("spreadsheet: a 2 mm PLA cube's mass in kg", csvNumber(massOf(pla, 8)) === "0.00000992", csvNumber(massOf(pla, 8)));
   check("spreadsheet: a 2 mm cube in cubic inches", csvNumber(8 / 25.4 ** 3) === "0.0004882", csvNumber(8 / 25.4 ** 3));
   check("spreadsheet: big values keep four decimals", csvNumber(1234.56789) === "1234.5679" && csvNumber(0) === "0" && csvNumber(2) === "2");
+  // A spreadsheet program showed a name like "Träger" as odd letters: the file had no UTF-8 mark.
+  const { csvText } = await import("../src/bim/materials");
+  const bytes = new Uint8Array(await new Blob([csvText(["Item,Name", '1,"Träger"'])]).arrayBuffer());
+  check("spreadsheet: the file starts with the UTF-8 mark", bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf && new TextDecoder().decode(bytes) === 'Item,Name\r\n1,"Träger"');
 }
 process.exit(failed ? 1 : 0);

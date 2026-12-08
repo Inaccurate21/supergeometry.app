@@ -89,6 +89,27 @@ check("the file: four solids, in millimetres", (mm.match(MILLI) ?? []).length >=
   check("forty solids: forty bodies, their sizes kept", !r.errors.length && bodies().size === 40 && near(vols().reduce((s, v) => s + v, 0), want, 1e-2), `${bodies().size} bodies, ${Math.round(performance.now() - t0)} ms`);
 }
 
+// ---- a surface lying loose beside the solids: a body of its own after them, the solids as they are
+{
+  const { getOC, makeBox, makeCompound, drawRectangle } = await import("replicad");
+  const oc = getOC();
+  const write = (shape: { wrapped: unknown }): string => {
+    const w = new oc.STEPControl_Writer();
+    w.Transfer(shape.wrapped, oc.STEPControl_StepModelType.STEPControl_AsIs, true, new oc.Message_ProgressRange());
+    w.Write("/loose.step");
+    const t = oc.FS.readFile("/loose.step", { encoding: "utf8" }) as string;
+    oc.FS.unlink("/loose.step");
+    w.delete();
+    return t;
+  };
+  const sheet = () => drawRectangle(10, 10).sketchOnPlane("XY", [50, 0, 0]).face();
+  const say = () => [...bodies().entries()].map(([id, b]) => `${id} ${volume(b as Shape3D).toFixed(1)}`).join(", ");
+  let r = await after([put(write(makeCompound([makeBox([0, 0, 0], [10, 10, 10]), sheet()])))]);
+  check("one solid and a loose surface: the solid whole (1000), the surface a second body", !r.errors.length && bodies().size === 2 && near(volume(bodies().get("In") as Shape3D), 1000, 1e-6) && health(bodies().get("In:1") as Shape3D).solids === 0, say());
+  r = await after([put(write(makeCompound([makeBox([0, 0, 0], [10, 10, 10]), makeBox([20, 0, 0], [30, 10, 10]), sheet()])))]);
+  check("two solids and a loose surface: three bodies, the surface last", !r.errors.length && bodies().size === 3 && near(volume(bodies().get("In:1") as Shape3D), 1000, 1e-6) && health(bodies().get("In:2") as Shape3D).solids === 0, say());
+}
+
 // ---- a file cut short, and one that is not STEP at all: said in plain words
 for (const [name, t] of [["cut short", mm.slice(0, Math.floor(mm.length * 0.6))], ["not a STEP file", "hello, this is a text file\n"], ["empty", ""]] as const) {
   const r = await after([put(t)]);

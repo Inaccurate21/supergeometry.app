@@ -14,7 +14,7 @@ import { textField } from "../ui/textField";
 import { trim, UNIT_LABEL, UNIT_MM, units } from "../units";
 import type { AppContext } from "../tools/tool";
 import { dataTable, fmtArea, fmtMass, fmtVolume, measureBodies } from "./bimTool";
-import { csvNumber, massOf, materialOf } from "./materials";
+import { csvNumber, csvText, massOf, materialOf } from "./materials";
 
 /** One row of the parts list. */
 export interface PartRow {
@@ -132,7 +132,7 @@ export async function openSheet(app: AppContext): Promise<void> {
       ),
     ];
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([lines.join("\r\n")], { type: "text/csv" }));
+    a.href = URL.createObjectURL(new Blob([csvText(lines)], { type: "text/csv;charset=utf-8" }));
     a.download = `${app.store.doc.name || "project"} - parts list.csv`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);

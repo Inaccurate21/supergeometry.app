@@ -110,7 +110,7 @@ export abstract class PlacedOp<F extends Feature & OnFace> extends FeatureOp<F> 
         if (c && !this.rounds.some((r) => dist(r.c, c) < 1e-6)) this.rounds.push({ c, ref });
       }
     });
-    this.snaps = holeSnaps(app.store.doc.features, app.store.doc.hidden ?? [], this.on, this.out, size0);
+    this.snaps = holeSnaps(app.store.doc.features, app.store.doc.hidden ?? [], this.on, this.out, size0, (id) => app.sketchPlane(id));
     this.placed.at = this.flatten(this.placed.at);
     if (!existing) this.place(this.placed.at, Math.max(CATCH_PX, tolPx));
     else this.hold();

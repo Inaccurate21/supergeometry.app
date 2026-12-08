@@ -6,6 +6,7 @@
 import type { Feature, PlaneDef, SketchFeature, Vec3 } from "../doc/types";
 import { add, cross, dot, len, niceStep, norm, scale, sub } from "../geom";
 import type { PanelItem } from "../ui/ui";
+import { bakeOutline, renameRegionCurves } from "../sketch/edit";
 import { fmtLen } from "../units";
 import type { ToolPointer } from "../view/input";
 import { copyMode } from "./copyToggle";
@@ -27,13 +28,26 @@ export class SketchMoveOp extends FeatureOp<SketchFeature> {
   private dragging: { from: ToolPointer; part: GimbalPart; d0: Vec3 } | null = null;
   private typing: DragTyping;
   private center: Vec3;
+  /** The sketch as it is taken off its face: the face's outline and offsets its own curves (see bakeOutline). */
+  private baked: SketchFeature;
+  private rename: Map<string, string>;
+  /** Steps that use shapes made with the outline, those curves' new names in them (for Move). */
+  private fixed = new Map<string, Feature>();
 
   constructor(app: AppContext, sketchId: string, at: Vec3, copy = true) {
     const src = app.store.find<SketchFeature>(sketchId)!;
     const plane = app.sketchPlane(sketchId) ?? src.plane;
-    const draft: SketchFeature = { ...structuredClone(src), ...app.store.newIdentity("sketch"), plane, attachedTo: undefined };
-    delete draft.attachedTo;
+    const baked = bakeOutline(structuredClone(src), app.result?.sketchBoundaries[sketchId]);
+    const draft: SketchFeature = { ...structuredClone(baked.sketch), ...app.store.newIdentity("sketch"), plane };
     super(app, draft);
+    this.baked = baked.sketch;
+    this.rename = baked.rename;
+    if (this.rename.size)
+      for (const f of app.store.features) {
+        if (f.id === sketchId) continue;
+        const c = structuredClone(f);
+        if (renameRegionCurves([c], sketchId, this.rename)) this.fixed.set(f.id, c);
+      }
     this.source = src;
     this.base = plane;
     this.copy = copy;
@@ -85,10 +99,8 @@ export class SketchMoveOp extends FeatureOp<SketchFeature> {
     const list = [...this.app.store.features];
     if (this.copy) return [...list, { ...this.feature, plane: this.plane() }];
     const i = list.findIndex((f) => f.id === this.source.id);
-    const moved: SketchFeature = { ...this.source, plane: this.plane() };
-    delete moved.attachedTo;
-    list[i] = moved;
-    return list;
+    list[i] = { ...this.baked, plane: this.plane() };
+    return list.map((f) => this.fixed.get(f.id) ?? f);
   }
 
   protected onDraftChanged(): void {
@@ -104,13 +116,15 @@ export class SketchMoveOp extends FeatureOp<SketchFeature> {
       this.app.store.add(f);
     } else {
       const id = this.source.id;
-      // Moved off the face it was drawn on: it keeps its own plane from now on.
+      // Moved off the face it was drawn on: it keeps its own plane from now on, and the face's outline and its offsets
+      // as curves of its own.
+      const baked = this.baked;
+      const rename = this.rename;
       this.app.store.commit((doc) => {
-        const s = doc.features.find((x) => x.id === id);
-        if (s?.type === "sketch") {
-          s.plane = plane;
-          delete s.attachedTo;
-        }
+        const i = doc.features.findIndex((x) => x.id === id);
+        if (doc.features[i]?.type !== "sketch") return;
+        doc.features[i] = { ...structuredClone(baked), plane };
+        renameRegionCurves(doc.features, id, rename);
       });
     }
     this.app.setTool(null);

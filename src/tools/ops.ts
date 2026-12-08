@@ -529,11 +529,13 @@ export class ExtrudeOp extends FeatureOp<ExtrudeFeature> {
       // too far from its edges for a finger): the piece of it nearest the tap.
       // (Worked out on the sketch's plane: its curves aren't picked while Extrude is open.)
       const sk = this.app.store.doc.features.find((f): f is SketchFeature => f.id === (this.feature.source as { sketch: string }).sketch && f.type === "sketch");
-      const at = sk && this.app.view.rayToPlane(p.x, p.y, sk.plane);
-      if (sk && at) {
-        const y = cross(sk.plane.normal, sk.plane.xDir);
-        const d = sub(at, sk.plane.origin);
-        const uv = [dot(d, sk.plane.xDir), dot(d, y)];
+      // (Its plane where it is now: a sketch on a face follows the face, its own plane is where it was drawn.)
+      const pl = sk && (this.app.sketchPlane(sk.id) ?? sk.plane);
+      const at = pl && this.app.view.rayToPlane(p.x, p.y, pl);
+      if (sk && pl && at) {
+        const y = cross(pl.normal, pl.xDir);
+        const d = sub(at, pl.origin);
+        const uv = [dot(d, pl.xDir), dot(d, y)];
         let best: { id: string; d: number } | null = null;
         for (const e of sk.entities)
           for (const poly of entityPolylines(e))

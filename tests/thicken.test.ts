@@ -69,6 +69,15 @@ const box = (s: Shape3D | undefined) => s?.boundingBox.bounds.map((p) => p.map((
   const h = a.body && health(a.body as Shape3D);
   // (The slant is 50 x 20: a slab of 2000 on it, all of it outside the wedge.)
   check("a wedge's slant thickened 2: a slab of 50 x 20 x 2 square to it, joined", !!slant && !a.err && !!h && h.healthy && near(h.volume, 12000 + 2000, 1e-2), a.err ?? h?.volume);
+  // A sloping top running down to an upright end (40 long, 10 high there, 30 at the other end), thickened -2: cut 2
+  // in all along. Its slab ends square to the slope, and a thin wedge of the upright end was left standing above the
+  // cut (30 too much).
+  const s2 = sketch("s2", XZ(), [poly("w2", [[0, 0], [40, 0], [40, 10], [0, 30]])]);
+  const b2 = [s2, extrude("E", s2, 30)];
+  const top = (await after(b2, "E")).r.bodies[0].faces.find((f) => f.normal[2] > 0.1 && f.normal[2] < 0.99)!;
+  const c = await after([...b2, th({ body: "E", faces: [{ body: "E", center: top.center, normal: top.normal, area: top.area } as FaceRef], thickness: -2 })], "E");
+  const hc = c.body && health(c.body as Shape3D);
+  check("a sloping top thickened -2: cut 2 in right to the upright end, no wedge left", !c.err && !!hc && hc.healthy && hc.faces === 6 && near(hc.volume, 30 * 800 - Math.hypot(40, 20) * 30 * 2, 1e-3), c.err ?? { v: hc?.volume, faces: hc?.faces });
 }
 {
   // A cylinder's side: out 1 (radius 11) and in 1 (radius 9).
@@ -92,5 +101,19 @@ const box = (s: Shape3D | undefined) => s?.boundingBox.bounds.map((p) => p.map((
   check("a cylinder's side and top thickened 2: radius 12, and 2 on top of the old top", !up.err && !!hu && hu.healthy && near(hu.volume, Math.PI * (144 * 20 + 100 * 2), 1e-3), up.err ?? hu?.volume);
   check("...thickened -2: radius 8 and 2 lower", !down.err && !!hd && hd.healthy && near(hd.volume, Math.PI * 64 * 18, 1e-3), down.err ?? hd?.volume);
   check("...as a new body: refused (the slabs touch only along the rim), not one slab alone", /do not join up/.test(apart.err ?? ""), apart.err);
+}
+{
+  // A ball's one face thickened 2: refused, as it was, but it said the surface folds into itself or bends too tightly
+  // (a ball 20 across). It says the face is the body's whole skin, and what to use instead.
+  const { circle, profile } = await import("./kit");
+  const bes = [circle("c", 0, 0, 10), line("l", [-25, 0], [25, 0])];
+  const ball = [sketch("bs", XZ(0), bes), { id: "BL", name: "BL", type: "revolve", source: profile("bs", bes, (rs) => rs.filter((r: any) => r.c[1] > 0)), axis: { origin: [0, 0, 0], dir: [1, 0, 0] }, angle: 360, mode: "new" } as unknown as Feature];
+  const b0 = (await after(ball, "BL")).body as Shape3D;
+  const g = b0.faces[0];
+  const face = { body: "BL", center: g.center.toTuple(), normal: g.normalAt().toTuple(), area: 400 * Math.PI } as unknown as FaceRef;
+  for (const t of [2, -2]) {
+    const r = await after([...ball, th({ body: "BL", faces: [face], thickness: t })], "BL");
+    check(`a ball's face thickened ${t}: refused saying it is the whole skin, Shell or Scale instead`, /whole skin/.test(r.err ?? "") && /Shell/.test(r.err ?? "") && !/folds into itself/.test(r.err ?? ""), r.err);
+  }
 }
 done();

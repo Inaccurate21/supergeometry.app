@@ -410,4 +410,15 @@ export function turnAxis(points: Vec3[], normals: Vec3[]): { origin: Vec3; dir: 
   return { origin: [x[0] * cx + y[0] * cy + dir[0] * along, x[1] * cx + y[1] * cy + dir[1] * along, x[2] * cx + y[2] * cy + dir[2] * along], dir };
 }
 
+/**
+ * A new joint's name: "Joint n", the first n no joint has. (Counted from how many there were, a joint made after an
+ * earlier one was deleted took the name of one still there: two of the same name in the list and under Follows.)
+ */
+export function newJointName(joints: readonly { name: string }[]): string {
+  const taken = new Set(joints.map((j) => j.name));
+  let n = joints.length + 1;
+  while (taken.has(`Joint ${n}`)) n++;
+  return `Joint ${n}`;
+}
+
 export const JOINT_NAMES: Record<JointType, string> = { fixed: "Fixed", hinge: "Hinge", slide: "Slide", screw: "Screw" };

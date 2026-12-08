@@ -71,4 +71,18 @@ check("this project's own body is in no inserted folder", !mine.folders!.slice(1
   const d = (into.features[0] as unknown as { distance: number }).distance;
   check("a project in inches put into one in mm keeps its sizes (2 in = 50.8 mm)", Math.abs(d - 50.8) < 1e-9 && inch.variables[0].expr === "2", { d, w: into.variables[0]?.expr });
 }
+{
+  // A project with History groups of its own: they come in as groups (all its steps went into one group).
+  const into = empty("into");
+  into.features = block("a", 10, 10, 10);
+  into.historyGroups = [{ id: "g1", name: "Mine", steps: into.features.map((f) => f.id) }];
+  const src = empty("grouped");
+  src.features = [...block("p", 10, 10, 10), ...block("q", 5, 5, 5), ...block("r", 5, 5, 5)];
+  // (p and its sketch in no group, q's two steps a group with the same id as this project's, r's another.)
+  src.historyGroups = [{ id: "g1", name: "Q part", steps: ["q-s", "q"] }, { id: "g2", name: "R part", steps: ["r-s", "r", "gone"] }];
+  const o = insertProjectInto(into, src, "grouped.super", newId);
+  const show = into.historyGroups!.map((g) => `${g.name}:${g.steps.map((id) => o.steps.indexOf(id)).join("")}`).join(" ");
+  const ids = new Set(into.historyGroups!.map((g) => g.id));
+  check("its own groups come in as groups, its other steps in one named after the file, every group id its own", show === "Mine:-1-1 grouped:01 Q part:23 R part:45" && ids.size === 4 && into.historyGroups![0].id === "g1", show);
+}
 done();

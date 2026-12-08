@@ -224,6 +224,27 @@ function moved(w: Wire, d: number, grow: boolean, n?: Vec3): Face | null {
 }
 
 /**
+ * How much the walls along a rim's edge (`w`) lean off square to the rim (normal `n`): the most, as the run over one
+ * mm of depth (0 for upright walls; at most 1, 45 degrees).
+ */
+function leanOver(body: Shape3D, w: Wire, n: Vec3): number {
+  const edges = w.edges;
+  let most = 0;
+  for (const g of body.faces) {
+    if (!g.edges.some((x) => edges.some((e) => e.isSame(x)))) continue;
+    try {
+      const c = Math.abs(dot(norm(g.normalAt().toTuple() as Vec3), n));
+      // (The rim itself, or a flat face beside it.)
+      if (c > 0.999) continue;
+      most = Math.max(most, c / Math.sqrt(1 - c * c));
+    } catch {
+      // (No normal there: as upright.)
+    }
+  }
+  return Math.min(most, 1);
+}
+
+/**
  * A lip along a rim (the flat face on top of a wall): a band of the rim's own shape, `width` wide, on the side of
  * the opening or the outside, raised by `height`. A groove: the same band cut into the rim, a clearance wider and
  * deeper - what the other half's lip sits in.
@@ -244,6 +265,11 @@ export function lipOn(body: Shape3D, faces: Face[], f: LipFeature, notes?: strin
     const tall = (g: Face): Shape3D => basicFaceExtrusion(g.translate(scale(n, -(h + 1))), new Vector(scale(n, 2 * (h + 1)))) as Shape3D;
     let band: Shape3D | null = null;
     const past: Shape3D[] = [];
+    // A groove beside a leaning wall (a drafted box or tray): cut straight down, it left a thin wedge of the wall
+    // standing beside it, a ring round the outside or a fin round the opening. It reaches past the rim's edge as far
+    // as the wall leans over the groove's depth, so the wall goes with it.
+    const sunk = (g: Face): Shape3D => basicFaceExtrusion(g.translate(scale(n, over)), new Vector(scale(n, -(h + over)))) as Shape3D;
+    const beyond: Shape3D[] = [];
     if (f.side === "inside") {
       const holes = face.clone().innerWires();
       if (!holes.length) throw new Error("That face does not go round an opening: tap the rim of a hollow body (or set the side to Outside).");
@@ -253,6 +279,9 @@ export function lipOn(body: Shape3D, faces: Face[], f: LipFeature, notes?: strin
         past.push(tall(grown.clone() as Face).cut(tall(makeFace(face.clone().outerWire()))) as Shape3D);
         const part = slab.intersect(tall(grown)) as Shape3D;
         band = band ? (band.fuse(part) as Shape3D) : part;
+        const lean = groove ? leanOver(body, hole, n) * h : 0;
+        const less = lean > 1e-6 ? moved(hole, lean + 1e-3, false) : null;
+        if (less) beyond.push(sunk(makeFace(hole.clone())).cut(sunk(less)) as Shape3D);
       }
     } else {
       // A rim at two heights (a wall lower along one side) is faces that each stop at the step, not rings: moved in
@@ -285,6 +314,9 @@ export function lipOn(body: Shape3D, faces: Face[], f: LipFeature, notes?: strin
       const less = moved(face.clone().outerWire(), w, false);
       if (less) for (const hole of face.clone().innerWires()) past.push(tall(makeFace(hole)).cut(tall(less.clone() as Face)) as Shape3D);
       band = less ? (slab.cut(tall(less)) as Shape3D) : slab;
+      const lean = groove ? leanOver(body, face.clone().outerWire(), n) * h : 0;
+      const more = lean > 1e-6 ? moved(face.clone().outerWire(), lean + 1e-3, true) : null;
+      if (more) beyond.push(sunk(more).cut(sunk(makeFace(face.clone().outerWire()))) as Shape3D);
     }
     if (!band || !(measureVolume(band) > 1e-9)) throw new Error("The lip came out with nothing in it");
     if (measureVolume(band) > whole * 0.999) throw new Error(`The ${groove ? "groove" : "lip"} is as wide as the wall: make it narrower.`);
@@ -296,6 +328,7 @@ export function lipOn(body: Shape3D, faces: Face[], f: LipFeature, notes?: strin
           const c = s.boundingBox.center as Vec3;
           wide.push(sub(c, scale(n, dot(sub(c, at), n))));
         }
+    for (const b of beyond) band = band.fuse(b) as Shape3D;
     const before = pieces(made).length;
     made = (groove ? made.cut(band) : made.fuse(band)) as Shape3D;
     if (groove && pieces(made).length > before) throw new Error("The groove is so deep it cuts the body in two: make it shallower.");

@@ -1,6 +1,7 @@
 import { entityPolylines } from "../sketch/curves";
 import { arrangement, pointInRegion, regionRef } from "../sketch/regions";
 import { pointInPoly } from "../sketch/curves";
+import { groupsWithGaps } from "./historyGroups";
 import { resolveDoc } from "./params";
 import { currentProjectId, keepProject, libraryEntries, newProjectId, projectText } from "./library";
 import { emptyDoc, type Feature, type FeatureType, type ProjectDoc, type SketchEntity } from "./types";
@@ -201,8 +202,14 @@ export class DocStore {
       const n = Number(id.slice(REF.length));
       if (Number.isFinite(n)) nextBig = Math.max(nextBig, n + 1);
     }
-    this.undoStack = h.undo;
-    this.redoStack = h.redo;
+    // Each upgraded as an opened project is (an undo to one saved by an older app brought that project back as it was
+    // then). One that cannot be read: no undo steps, as with a history that does not fit.
+    try {
+      const up = (list: string[]) => list.map((t) => pack(migrate(unpack(t))));
+      [this.undoStack, this.redoStack] = [up(h.undo), up(h.redo)];
+    } catch {
+      return;
+    }
   }
 
   private historyTimer = 0;
@@ -258,7 +265,11 @@ export class DocStore {
     const next = unpack(pack(this.doc));
     mutate(next);
     // With a breakpoint: what's after it stays last, so a new step goes in at the breakpoint.
-    if (next.features.some((f) => f.rolledBack)) next.features = [...next.features.filter((f) => !f.rolledBack), ...next.features.filter((f) => f.rolledBack)];
+    if (next.features.some((f) => f.rolledBack)) {
+      next.features = [...next.features.filter((f) => !f.rolledBack), ...next.features.filter((f) => f.rolledBack)];
+      // (A breakpoint inside a History group: the new step is one of the group.)
+      if (next.historyGroups?.length) next.historyGroups = groupsWithGaps(next.features.map((f) => f.id), next.historyGroups);
+    }
     this.problems = resolveDoc(next);
     const wasLive = this.transientBase !== null;
     this.transientBase = null;

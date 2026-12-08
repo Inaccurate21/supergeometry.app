@@ -219,4 +219,23 @@ for (const [name, more, say] of [
   check("every size with every head, through a 30 mm block on the front plane", ok === SCREW_SIZES.length * 3, bad);
 }
 
+{
+  // M3 picked, then a diameter typed: the hole is no longer an M3's (the hint went on saying "M3 hole").
+  const { holeScrew } = await import("../src/doc/holeSizes");
+  const m3 = holeFor(screwSize("M3")!, "none");
+  check("a screw's hole is named for the screw; a diameter typed over it is not", holeScrew(m3) === "M3" && holeScrew({ ...m3, diameter: 5 }) === undefined && holeScrew({ diameter: 3.4 }) === undefined);
+}
+
+{
+  // M3 picked, 8 typed for the diameter, then a counterbore or countersink chosen: a recess for an 8 mm hole (it was
+  // M3's 6.5, narrower than the hole, and the step refused). With the M3's own hole, M3's recess still.
+  const { headSizes } = await import("../src/doc/holeSizes");
+  for (const head of ["counterbore", "countersink"] as const) {
+    const sizes = headSizes({ size: "M3", diameter: 8 }, head);
+    const a = await after([...plate(), hole("H", top, [20, 15, 10], { size: "M3", diameter: 8, head, ...sizes })], "E");
+    check(`M3 picked, 8 typed, then a ${head}: its recess is wider than the hole, the hole made`, sizes.headDiameter > 8 && !a.err && health(a.body!).healthy, `${JSON.stringify(sizes)} ${a.errors}`);
+  }
+  check("... M3's own hole keeps M3's recess", JSON.stringify(headSizes({ size: "M3", diameter: 3.4 }, "counterbore")) === JSON.stringify({ headDiameter: 6.5, headDepth: 3.4 }));
+}
+
 done();

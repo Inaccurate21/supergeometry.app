@@ -154,6 +154,12 @@ export interface SketchConstraint {
    * between the two ways out from where the lines meet, and a line may have been drawn towards that place).
    */
   rev?: [boolean, boolean];
+  /**
+   * dim, the angle between two lines: which way round it was last measured (1: from the first line's way round to
+   * the second's anticlockwise, -1: clockwise). Only read where the lines themselves can't say - they lie along
+   * each other (0, 180 or 360 degrees) and the next size typed has to open to one side.
+   */
+  sense?: 1 | -1;
   /** fix: where the point is held. pattern: the copy's offset (move), or the centre it turns round (turn). */
   at?: Vec2;
   /** fix: X / Y of `at` typed with a variable ("Ws/2 - S/2"): the point follows it. */
@@ -1070,6 +1076,17 @@ export interface SavedView {
   azimuth: number;
   elevation: number;
   ortho: boolean;
+}
+
+/**
+ * The name a newly saved view gets: "View n", the first n no saved view has. (Counted from how many there were, a
+ * view saved after an earlier one was deleted took the name of one still there, and deleting either deleted both.)
+ */
+export function newViewName(views: readonly { name: string }[]): string {
+  const taken = new Set(views.map((v) => v.name));
+  let n = views.length + 1;
+  while (taken.has(`View ${n}`)) n++;
+  return `View ${n}`;
 }
 
 export type Units = "mm" | "cm" | "m" | "in" | "ft";

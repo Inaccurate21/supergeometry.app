@@ -7,7 +7,6 @@
 
 import {
   basicFaceExtrusion,
-  exportSTEP,
   getOC,
   genericSweep,
   HASH_CODE_MAX,
@@ -385,10 +384,10 @@ const isRefusal = (text: string | undefined): boolean => text === FAULT_TEXT || 
  * fresh engine - and is refused at once: one restart, not two, with every step built again each time.)
  */
 const suspects = new Set<string>();
-function blame(key: string): void {
+function blame(key: string, text = FAULT_TEXT): void {
   if (crashed.size > 200) crashed.clear();
   if (suspects.size > 200) suspects.clear();
-  if (firstBuild || suspects.has(key)) crashed.set(key, FAULT_TEXT);
+  if (firstBuild || suspects.has(key)) crashed.set(key, text);
   else suspects.add(key);
 }
 /** The engines (each OpenCascade as loaded) that have built anything yet. */
@@ -1015,6 +1014,70 @@ function edgeSamples(e: Edge): { pts: [number, number][]; kind: "line" | "circle
 /** The colour of a body that has none of its own, as the view shows it (view/viewport.ts COLORS.body). */
 const STEP_GREY = "#b9bec7";
 
+/**
+ * A name as a STEP file writes text: letters beyond plain ASCII as the file's own code for them (\X2\00E4\X0\ for ä,
+ * \X4\0001F600\X0\ beyond that), as the standard asks. They were written as they were, and other programs showed a
+ * name like "Träger" as odd letters. (The writer doubles a backslash of the name itself, and quotes.)
+ */
+function stepText(name: string): string {
+  return name.replace(/[^\x20-\x7e]+/gu, (run) => {
+    let out = "";
+    let wide: boolean | null = null;
+    for (const ch of run) {
+      const c = ch.codePointAt(0)!;
+      const w = c > 0xffff;
+      if (w !== wide) out += (wide === null ? "" : "\\X0\\") + (w ? "\\X4\\" : "\\X2\\");
+      wide = w;
+      out += c.toString(16).toUpperCase().padStart(w ? 8 : 4, "0");
+    }
+    return out + "\\X0\\";
+  });
+}
+
+/**
+ * A STEP file of named, coloured bodies, written as the kernel library's own writer does it, but each colour given
+ * as its exact light (red, green, blue from 0 to 1). The library's writer took the colour as a code of 255 steps of
+ * light, too coarse for dark colours: they came back a few steps off after the file was read again.
+ */
+function writeSTEP(items: { shape: AnyShape; name: string; light: [number, number, number] }[]): Blob {
+  const oc = getOC() as any;
+  const doc = new oc.TDocStd_Document(new oc.TCollection_ExtendedString("XmlOcaf", true));
+  const session = new oc.XSControl_WorkSession();
+  const writer = new oc.STEPCAFControl_Writer(session, false);
+  const progress = new oc.Message_ProgressRange();
+  try {
+    oc.XCAFDoc_ShapeTool.SetAutoNaming(false);
+    const main = doc.Main();
+    const tool = oc.XCAFDoc_DocumentTool.ShapeTool(main);
+    const colours = oc.XCAFDoc_DocumentTool.ColorTool(main);
+    for (const { shape, name, light } of items) {
+      const node = tool.NewShape();
+      tool.SetShape(node, shape.wrapped);
+      oc.TDataStd_Name.Set(node, new oc.TCollection_ExtendedString(stepText(name), true));
+      const c = new oc.Quantity_ColorRGBA(light[0], light[1], light[2], 1);
+      colours.SetColor(node, c, oc.XCAFDoc_ColorType.XCAFDoc_ColorSurf);
+      c.delete();
+    }
+    tool.UpdateAssemblies();
+    writer.SetColorMode(true);
+    writer.SetLayerMode(true);
+    writer.SetNameMode(true);
+    oc.Interface_Static.SetIVal("write.surfacecurve.mode", 1);
+    oc.Interface_Static.SetIVal("write.precision.mode", 0);
+    oc.Interface_Static.SetIVal("write.step.assembly", 2);
+    oc.Interface_Static.SetIVal("write.step.schema", 5);
+    if (!writer.Perform(doc, "export.step", progress)) throw new Error("The STEP file could not be written");
+    const file = oc.FS.readFile("/export.step");
+    oc.FS.unlink("/export.step");
+    return new Blob([file], { type: "application/STEP" });
+  } finally {
+    progress.delete();
+    writer.delete();
+    session.delete();
+    doc.delete();
+  }
+}
+
 export async function exportBodies(features: Feature[], format: ExportFormat, only?: string[], colors?: Record<string, string>, given?: Record<string, string>): Promise<Blob> {
   const { ctx, numbers } = await run(features);
   const shapes = [...ctx.bodies.entries()].filter(([id]) => !only || only.includes(id));
@@ -1033,19 +1096,16 @@ export async function exportBodies(features: Feature[], format: ExportFormat, on
   // (The writer takes the colour's numbers for light as it is, not as a screen shows it, and writes them the
   // other way: given the colour as it is on screen, the file said a brighter one. It is given the light.)
   if (format === "step") {
+    // (The light given exactly: rounded to 255 steps of light, a dark colour came back a few steps off.)
     const light = (hex: string) =>
-      "#" +
-      [1, 3, 5]
-        .map((i) => {
-          const c = parseInt(hex.slice(i, i + 2), 16) / 255;
-          const l = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-          return Math.round(l * 255).toString(16).padStart(2, "0");
-        })
-        .join("");
+      [1, 3, 5].map((i) => {
+        const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      }) as [number, number, number];
     const ofBody = (id: string) => (colors?.[id] && /^#[0-9a-f]{6}$/i.test(colors[id]) ? colors[id] : STEP_GREY);
     // A body's name given in Items goes in with it, as into a 3MF (each was Body 1, Body 2... in the other program).
     const named = (id: string) => (typeof given?.[id] === "string" && given[id].trim()) || names.get(id)!;
-    return exportSTEP(shapes.map(([id, shape]) => ({ shape, name: named(id), color: light(ofBody(id)) })));
+    return writeSTEP(shapes.map(([id, shape]) => ({ shape, name: named(id), light: light(ofBody(id)) })));
   }
   // (Written here from the bodies' own meshes: OpenCascade's writer meshes them
   // all as one shape first - gigabytes for a body of thousands of faces.)
@@ -1237,7 +1297,7 @@ async function run(features: Feature[], saved = false) {
           editNotes.length = 0;
           sameSizesAgain();
           if (crashed.has(key)) throw new Error(crashed.get(key));
-          if (refusedIds.has(f.id)) throw new Error(stuckIds.has(f.id) ? stuckText(f) : FAULT_TEXT);
+          if (refusedIds.has(f.id)) throw new Error(stuckIds.has(f.id) ? stuckText(f) : faultText(f, ctx));
           if (damaged(f)) throw new Error(DAMAGED_TEXT);
           reading = reads;
           const touched = touchedBodies(f, ctx);
@@ -1265,6 +1325,9 @@ async function run(features: Feature[], saved = false) {
             }
           }
           await apply(f, out);
+          // Offset Face cut in as deep as the body is thick, or deeper: the whole body was taken away, without a word.
+          if (f.type === "extrude" && f.source.kind === "face" && f.mode !== "new" && f.target === f.source.face.body && ctx.bodies.has(f.target) && !out.bodies.has(f.target))
+            throw new Error("That cuts in as deep as the body is thick, so nothing of it would be left - try a smaller value");
           entry.origin = originsOf(f, out);
           reading = null;
           if (entry.origin) origins.set(f.id, entry.origin);
@@ -1312,7 +1375,30 @@ async function run(features: Feature[], saved = false) {
                 // cookie cutter's 1.2 wall, both its top edges rounded 1): a flat face
                 // patched over the gap isn't what was asked for - said, not repaired.
                 if ((f.type === "fillet" || f.type === "chamfer") && !isFault(err) && /tear the body open/.test(errorText(err))) throw new Error(f.type === "fillet" ? EDGES_CLASH.replace("@", "rounds") : EDGES_CLASH.replace("@", "chamfers"));
+                // A round face that bulges out (a corner's round, a slot's round end) offset in: the faces it ran smoothly
+                // into no longer meet it. "Would break the body into pieces" was said, which it would not.
+                if (inPlace && f.type === "extrude" && f.source.kind === "face" && before && !isFault(err) && /into pieces/.test(errorText(err)) && (f.mode === "cut" || (f.mode !== "join" && f.distance < 0))) {
+                  let bulges = false;
+                  try {
+                    bulges = (cylinderOf(resolveFace(before, f.source.face))?.s ?? 0) > 0;
+                  } catch {
+                    // (not found: as it was said)
+                  }
+                  if (bulges) throw new Error(ROUND_IN);
+                }
                 // A shell that came out torn or broken: its walls ran into each other ("would tear the body open" said nothing of walls).
+                // A sweep with round corners whose profile reaches across a sharp corner of the path (a tube drawn a little
+                // off the path, towards the inside of the bend): it runs into itself there. "Try a smaller value, or
+                // another face" was all that was said; mitred, it builds.
+                if (f.type === "sweep" && !isFault(err) && f.corner !== "mitre" && /tear the body open/.test(errorText(err))) {
+                  const spine = out.sweeps.get(f.id);
+                  if (spine && sharpCorners(spine)) throw new Error("The sweep runs into itself at a sharp corner of the path (the profile reaches across the corner) - set Corners to Mitre, or round the corner (a small fillet in the path's sketch)");
+                }
+                // A closed loop of profiles with corners (squares round an axis) and no centre line: carried round
+                // through their middles it came out torn open, and "try a smaller value" was all that was said. Along a
+                // centre line picked as its guide, it builds.
+                if (f.type === "loft" && f.closed && !f.guide && !isFault(err) && /tear the body open/.test(errorText(err)))
+                  throw new Error("These profiles can't be carried round a closed loop by themselves - draw the loop's centre line through them and pick it as the Centre line");
                 if (f.type !== "shell" || isFault(err)) throw err;
                 if (before && stretchedUnevenly(f.id, id, before)) throw new Error(STRETCHED_SHELL);
                 throw new Error(/break the body into pieces/.test(errorText(err)) ? SHELL_LOOSE : WALLS_CLASH);
@@ -1363,7 +1449,7 @@ async function run(features: Feature[], saved = false) {
         } catch (err) {
           reading = null;
           if (isFault(err)) {
-            blame(key);
+            blame(key, faultText(f, ctx));
             console.error(err);
             throw new KernelFault(f.id);
           }
@@ -1859,14 +1945,27 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const corners = (scaled || twisted) && sharpCorners(spine);
       const cornerTrouble = () =>
         new Error(`A profile that ${scaled && twisted ? "changes size and turns" : scaled ? "changes size" : "turns"} as it goes can't get round a sharp corner of the path - round the corner (a small fillet in the path's sketch), or set ${scaled && twisted ? "End size back to 100% and Twist to 0" : scaled ? "End size back to 100%" : "Twist back to 0"}`);
+      // The profile not square to the path where it stands (edge-on to it, or at a slant): worked out when asked.
+      let slant: boolean | null = null;
+      const slanted = (): boolean => {
+        if (slant !== null) return slant;
+        if (place || parallel) return (slant = false);
+        const faces = sourceFaces(f.source, ctx);
+        return (slant = faces.some(({ face, normal }) => Math.abs(dot(norm(normal), pathNear(spine, areaProperties(face).center).t)) < 0.999));
+      };
       const whole = (part: Shape3D): Shape3D => {
         const pieces = subShapes(part, "SOLID").length;
-        if (pieces === 1 && !(corners && !shapeValid(part))) return part;
+        const sound = shapeValid(part);
+        // One piece but not a sound solid, the profile not square to the path (drawn edge-on to it, or at a slant to
+        // it with mitred corners): repairing it gave a body of no volume, or two pieces, or never finished. Said.
+        if (pieces === 1 && !sound && !twisted && slanted()) throw new Error(SWEEP_BROKEN);
+        if (pieces === 1 && !(corners && !sound)) return part;
         if (corners) throw cornerTrouble();
         if (twisted) throw new Error("The twist didn't build along this path - try a smoother path (no sharp corners) or less twist");
         throw new Error("The sweep came apart along this path - try a smoother path (no sharp corners, no tight turns)");
       };
       // (With holes - a tube: each wire's sweep may be sound and the one cut from the other still not.)
+      const loop = dist(spine.startPoint.toTuple() as Vec3, spine.endPoint.toTuple() as Vec3) < 1e-6 * Math.max(1, len(sub(...(spine.boundingBox.bounds as [Vec3, Vec3]))));
       const made = () => withHoles(f.source, ctx, (w0, outer0) => {
         const w = place ? place(w0) : w0;
         const outer = place ? place(outer0) : outer0;
@@ -1892,6 +1991,8 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           }
         }
         // Twisted: the profile's sideways direction follows a curve wound round the path.
+        if (dist(spine.startPoint.toTuple() as Vec3, spine.endPoint.toTuple() as Vec3) < 1e-6 * Math.max(1, len(sub(...(spine.boundingBox.bounds as [Vec3, Vec3])))) && !twistClosesUp(w, outer, spine, twist))
+          throw new Error(`Round a closed path the profile's end meets its start: a twist of ${Math.round(twist * 1000) / 1000}° leaves it turned against itself there - use a twist that turns it onto itself (a square: a multiple of 90; any shape: 360)`);
         const reach = Math.max(1, len(sub(...(outer.boundingBox.bounds as [Vec3, Vec3]))));
         try {
           return whole(flatFaces(genericSweep(w, spine, { auxiliarySpine: twistGuide(spine, twist, reach), transitionMode: "right", law }) as Shape3D));
@@ -1899,7 +2000,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           if (err instanceof Error && /Could not sweep/.test(err.message)) throw new Error("The twist didn't build along this path - try a smoother path (no sharp corners) or less twist");
           throw err;
         }
-      });
+      }, loop);
       let parts: Shape3D[];
       try {
         parts = made();
@@ -2077,6 +2178,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         }
         let edges = found.filter((e): e is Edge => !!e);
         if (!edges.length) throw new Error(EDGE_GONE);
+        // An edge picked whole and since cut in pieces by a step put in before it (a notch across it): every piece,
+        // not just the one by its old middle (the round went on that one alone, and nothing said so).
+        edges = withPieces(body, picked, found, edges);
         const pickedAll = edges;
         // Edges with no corner along them, picked with others that have one (a face's whole outline, one side of
         // it running smoothly into a round made before): left as they are, the rest rounded. The kernel, given one
@@ -2638,6 +2742,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         ctx.freeforms.delete(f.body);
         return;
       }
+      // A round body with a point at its tip (a ball, a dome) stretched unevenly by a Scale: refused before the kernel
+      // is asked. With a face opened it broke the engine, which was restarted before the same refusal was shown.
+      if (stretchedUnevenly(f.id, f.body, body) && body.edges.some((e) => getOC().BRep_Tool.Degenerated(e.wrapped))) throw new Error(STRETCHED_SHELL);
       // Positive thickness shells inward (negative grows outward with rounded corners).
       const t = Math.abs(f.thickness);
       // (To a thousandth first: a hollowed body is well off what it was. Only one within a hundredth is measured exactly.)
@@ -3040,8 +3147,13 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // hide, move and cut by itself. (They came in as one body of several pieces: the two bodies of a project
       // saved as STEP and opened again were one, that nothing could take apart.)
       const solids = f.apart && (f.format === "step" || f.format === "brep" || rounding) ? subShapes(shape, "SOLID") : [];
-      if (solids.length > 1) {
+      // Surfaces lying loose beside the solids (a sketch face, a reference surface saved with the part): one body of
+      // their own after the solids. (With one solid they came in as part of its body, whose volume then read wrong;
+      // with several they were dropped without a word.)
+      const loose = solids.length && (f.format === "step" || f.format === "brep") ? looseSheets(shape) : [];
+      if (solids.length > 1 || loose.length) {
         solids.forEach((s, i) => bodies.set(i ? `${f.id}:${i}` : f.id, cast(s) as Shape3D));
+        if (loose.length) bodies.set(`${f.id}:${solids.length}`, (loose.length === 1 ? loose[0] : makeCompound(loose)) as Shape3D);
         return;
       }
       bodies.set(f.id, shape);
@@ -3530,7 +3642,16 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         return;
       }
       const faces = f.faces.map((r) => resolveFace(body, r));
-      const made = slab(faces.map((fc) => fc.clone()), f.thickness > 0 ? "up" : "down");
+      let made: Shape3D;
+      try {
+        made = slab(faces.map((fc) => fc.clone()), f.thickness > 0 ? "up" : "down");
+      } catch (err) {
+        // The body's whole skin, closed all round (a ball's one face): it was said to fold into itself or bend too
+        // tightly, a ball 20 across thickened 2.
+        if (!isFault(err) && errorText(err) === WONT && body.faces.every((g) => faces.some((h) => h.isSame(g))))
+          throw new Error("These faces are the body's whole skin, closed all round (a ball's one face), which can't be thickened - for a wall inside it use Shell; to make it bigger, Scale it");
+        throw err;
+      }
       if (f.newBody || !subShapes(body, "SOLID").length) {
         bodies.set(f.id, made);
         return;
@@ -3541,6 +3662,38 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       let next = body;
       if (slabs.length > 1) for (const x of slabs) next = (f.thickness > 0 ? next.fuse(cast(x) as Shape3D) : next.cut(cast(x) as Shape3D)) as Shape3D;
       else next = (f.thickness > 0 ? body.fuse(made) : body.cut(made)) as Shape3D;
+      // Cut in, a flat face's slab ends square to it: where the face meets a flat side at an outside corner wider than
+      // square (a sloping top running down to an upright end), a thin wedge of that side was left standing above the
+      // face's new place. The wedge goes too: from the slab's end to where the face's new place meets that side.
+      if (f.thickness < 0 && !f.both) {
+        const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
+        for (const fc of faces) {
+          if (fc.geomType !== "PLANE") continue;
+          const at = P(fc.center);
+          for (const e of fc.edges) {
+            if (e.geomType !== "LINE") continue;
+            const side = facesBeside(body, e).find((g) => !g.isSame(fc));
+            if (!side || side.geomType !== "PLANE" || faces.some((g) => g.isSame(side))) continue;
+            const [p0, p1] = [P(e.startPoint), P(e.endPoint)];
+            const mid = e.pointAt(0.5);
+            const [n1, n2] = [norm(P(fc.normalAt(mid))), norm(P(side.normalAt(mid)))];
+            const c = dot(n1, n2);
+            if (!(c > 1e-6 && c < 0.999)) continue;
+            // (An outside corner: the face lies on the body's side of the side face.)
+            const along = norm(sub(p1, p0));
+            const w = sub(at, P(mid));
+            const into = sub(sub(w, scale(along, dot(w, along))), scale(n1, dot(w, n1)));
+            if (!(dot(into, n2) < 0)) continue;
+            const k = 1 - c * c;
+            const down = add(scale(n1, -t / k), scale(n2, (t * c) / k));
+            try {
+              next = next.cut(basicFaceExtrusion(makePolygon([p0, add(p0, scale(n1, -t)), add(p0, down)]), new Vector(sub(p1, p0))) as Shape3D) as Shape3D;
+            } catch (err) {
+              if (isFault(err)) throw err;
+            }
+          }
+        }
+      }
       bodies.set(f.body, next);
       return;
     }
@@ -3612,6 +3765,20 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       if (f.faces?.length) {
         const id = f.faces[0].body;
         const body = need(bodies, id);
+        // Turned about a point picked with the faces: the point goes where the faces have gone since (a pocket's sketch
+        // moved afterwards). Left where it was, the pocket swung round it, off to another place or out over the edge.
+        if (r) {
+          let d: Vec3 = [0, 0, 0];
+          let n = 0;
+          for (const ref of f.faces)
+            try {
+              d = add(d, sub(faceInfoKept(resolveFace(body, ref)).center, ref.center));
+              n++;
+            } catch {
+              // (Gone: the move says so itself.)
+            }
+          if (n) r = { ...r, origin: add(r.origin, scale(d, 1 / n)) };
+        }
         bodies.set(id, staysClosed(body, moveFaceGroup(body, f.faces, translate, r)));
         return;
       }
@@ -3632,6 +3799,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             const inPlane = sub(r.axis, scale(nn, dot(r.axis, nn)));
             if (len(inPlane) > 1e-9) r = { ...r, axis: norm(inPlane) };
           }
+          // Tilted about a line on the face when it was made: still about a line on it, where the face is now. (A
+          // block made taller afterwards kept the line at the old height, and its tilted top came out higher.)
+          if (r && f.face.center && Math.abs(dot(sub(r.origin, f.face.center), was)) <= 1e-6 * Math.max(1, len(f.face.center)))
+            r = { ...r, origin: add(r.origin, scale(nn, dot(sub(origin, r.origin), nn))) };
         }
         // Slid within its own plane, or turned about its normal: its corners
         // move and the faces round it follow (a plane alone can't show that -
@@ -4527,6 +4698,25 @@ function generateGeometry(sketchId: string, ctx: Ctx): { solids: Shape3D[]; surf
 }
 
 /** Sweep a profile along a path without turning it (Orientation: Parallel to profile). */
+/** The shells of a shape that belong to no solid, and the faces that belong to no shell. */
+function looseSheets(shape: Shape3D): Shape3D[] {
+  const oc = getOC();
+  const E = oc.TopAbs_ShapeEnum;
+  const out: Shape3D[] = [];
+  for (const [kind, avoid] of [[E.TopAbs_SHELL, E.TopAbs_SOLID], [E.TopAbs_FACE, E.TopAbs_SHELL]]) {
+    const ex = new oc.TopExp_Explorer(shape.wrapped, kind, avoid);
+    for (; ex.More(); ex.Next()) {
+      const item = ex.Current();
+      out.push(cast(kind === E.TopAbs_SHELL ? oc.TopoDS.Shell(item) : oc.TopoDS.Face(item)) as Shape3D);
+      item.delete();
+    }
+    ex.delete();
+  }
+  return out;
+}
+
+const SWEEP_BROKEN = "The sweep came out broken along this path: the profile doesn't stand square to the path - draw it on a plane square to the path where it stands, or set Profile position to Start";
+
 function fixedSweep(wire: Wire, spine: Wire, corner: "round" | "right", law: ReturnType<typeof scaleLaw> | null): Shape3D {
   const oc = getOC();
   const builder = new oc.BRepOffsetAPI_MakePipeShell(spine.wrapped);
@@ -4670,7 +4860,9 @@ export function threadFace(body: Shape3D, face: Face, pitch: number, left = fals
   // that clearance off the first thread's sides, not half of it.)
   const depth = threadDepth(pitch, inside) - (like?.shallow ?? 0);
   if (!(depth > 0)) throw new Error("That clearance is more than the thread is deep");
-  if (!inside && depth >= cy.r * 0.9) throw new Error("That pitch is too coarse for this diameter");
+  // (Grooves deeper than 0.71 of the radius never cut: "try a slightly different pitch" was said, a 2 mm pitch on a
+  // rod 3.3 across.)
+  if (!inside && depth >= cy.r * 0.71) throw new Error("That pitch is too coarse for this diameter");
   const a = norm(cy.a);
   // The face's length along its axis.
   const ts: number[] = [];
@@ -4680,12 +4872,18 @@ export function threadFace(body: Shape3D, face: Face, pitch: number, left = fals
   const t0 = like ? like.t0 : Math.min(...ts);
   const t1 = like ? like.t1 : Math.max(...ts);
   if (t1 - t0 < pitch) throw new Error("This face is shorter than one turn of the thread");
-  // The groove's section in a plane through the axis: a 60° V from its tip
-  // (the thread's depth) opening past the face.
+  // The groove's section in a plane through the axis: a 60° V opening past the face, its bottom flat at the thread's
+  // depth. Its sides are where the ISO profile has them: the V's point would lie past that bottom, H/6 on a shank,
+  // (P - H)/2 in a hole drawn at the tap-drill size. (The point was at the bottom: the teeth came out a sixth of a
+  // pitch too thick, and a bolt made here did not go into a nut made here, nor into a bought one.)
   const out = inside ? -1 : 1;
   const tip = cy.r - out * depth;
-  const mouth = cy.r + out * 0.2 * pitch;
-  const hm = Math.abs(mouth - tip) * Math.tan(Math.PI / 6);
+  const H = (Math.sqrt(3) / 2) * pitch;
+  const flat = (inside ? (pitch - H) / 2 : H / 6) * Math.tan(Math.PI / 6);
+  // (Out past the face no further than leaves the turns apart there, at most 0.2 P: turns that touched made every cut
+  // find nothing.)
+  const mouth = cy.r + out * Math.min(0.2 * pitch, (0.47 * pitch - flat) / Math.tan(Math.PI / 6) - depth);
+  const hm = Math.abs(mouth - tip) * Math.tan(Math.PI / 6) + flat;
   // The groove stops just short of both ends: its ends never lie on a face of
   // the body (a groove run out through an end face makes OpenCascade's cut
   // take the wrong amount, every start tried), and under a head it mustn't
@@ -4709,7 +4907,7 @@ export function threadFace(body: Shape3D, face: Face, pitch: number, left = fals
       return false;
     }
   };
-  const res = threadCut(body, face, cy, a, pitch, left, inside, depth, tip, mouth, hm, t0, t1, like?.phase, used, like?.anchor, starts);
+  const res = threadCut(body, face, cy, a, pitch, left, inside, depth, tip, mouth, hm, t0, t1, like?.phase, used, like?.anchor, starts, flat);
   if (res) {
     let r = res;
     // (A chamfer that leaves a sliver of the round face - where it meets a groove's end just so - is tried a little
@@ -4744,8 +4942,9 @@ function threadEndChamfer(body: Shape3D, c: Vec3, a: Vec3, side: Vec3, r: number
     const air = r + out * e;
     const at = (rr: number, tt: number): Vec3 => add(add(c, scale(a, tt)), scale(side, rr));
     // A triangle in a plane through the axis, its slope through (root, end), turned all the way round.
-    // (Through a point a little below the root: through the root itself, a sliver of the groove's stub stayed.)
-    const root = tip - out * 0.15 * pitch;
+    // (Through a point a little below the root: through the root itself, a sliver of the groove's stub stayed. In a
+    // hole a fifth of a pitch below: 0.15 left a sliver of its wall by the first turn of its groove.)
+    const root = tip - out * (out < 0 ? 0.2 : 0.15) * pitch;
     const tri = makePolygon([at(root - out * e, t + way * e), at(air, t + way * e), at(air, t - way * Math.abs(air - root))]);
     const ring = revolution(tri, c, a, 360) as Shape3D;
     // (Each volume once: this body is the groove's result, measured there already.)
@@ -4807,6 +5006,7 @@ function threadCut(
   used?: { phase?: number },
   anchor?: number,
   starts = 1,
+  flat = 0,
 ): Shape3D | null {
   // Several starts: that many grooves side by side, each going `lead` along in one turn, a pitch from the next.
   const lead = pitch * starts;
@@ -4816,10 +5016,12 @@ function threadCut(
   const reach = Math.max(cy.r, tip, mouth) + pitch * 2;
   const slab = makeCylinder(reach, hi - lo, add(cy.c, scale(a, lo)), a) as Shape3D;
   const v0 = Math.abs(volumeOf(body));
-  // What it must take away: the V inside the face (depth deep, 2·depth·tan30
-  // wide at the face) along the helix through its centroid.
-  const section = depth * depth * Math.tan(Math.PI / 6);
-  const rc = inside ? cy.r + depth / 3 : cy.r - depth / 3;
+  // What it must take away: the groove inside the face (depth deep, 2·depth·tan30 wider at the face than its flat
+  // bottom, 2·flat wide) along the helix through its centroid.
+  const atFace = flat + depth * Math.tan(Math.PI / 6);
+  const section = depth * (atFace + flat);
+  const fromFace = (depth * (atFace + 2 * flat)) / (3 * (atFace + flat));
+  const rc = inside ? cy.r + fromFace : cy.r - fromFace;
   // (As many grooves pass any one place along the face as it is pitches long, whatever the starts: each groove is
   // longer in a turn, and there are fewer turns of it.)
   const expect = section * Math.hypot(2 * Math.PI * rc, lead) * ((hi - lo) / lead) * starts;
@@ -4867,14 +5069,14 @@ function threadCut(
         const r0 = sub(helix.startPoint.toTuple() as Vec3, base);
         const ur = norm(sub(r0, scale(a, dot(r0, a))));
         const at = (rr: number, t: number): Vec3 => add(add(base, scale(a, t)), scale(ur, rr));
-        const profile = makePolygon([at(mouth, -hm), at(tip, 0), at(mouth, hm)]).outerWire();
+        const profile = makePolygon(flat > 0 ? [at(mouth, -hm), at(tip, -flat), at(tip, flat), at(mouth, hm)] : [at(mouth, -hm), at(tip, 0), at(mouth, hm)]).outerWire();
         lengths.push(pipeAlong(profile, helix, a));
       }
       // The pieces joined by their faces into one groove: each ends on the very face the next starts on, so those
       // two faces go and the rest close up. (Fused, the kernel worked out where each piece met the next: near half
       // of a long thread's whole time.)
       // (What they hold together: the V's area, turned round the axis at its centre's distance.)
-      const held = Math.abs(mouth - tip) * hm * ((2 * mouth + tip) / 3) * 2 * Math.PI * turns;
+      const held = Math.abs(mouth - tip) * (hm + flat) * (mouth + ((tip - mouth) * (hm + 2 * flat)) / (3 * (hm + flat))) * 2 * Math.PI * turns;
       const joined = lengths.length > 1 ? grooveJoined(lengths, a, held) : null;
       if (joined) {
         grooves.push(joined.intersect(slab));
@@ -4924,8 +5126,19 @@ function stretchedUnevenly(stepId: string, id: string, body: Shape3D): boolean {
   const stretched = runFeatures.slice(0, Math.max(0, at)).some((g) => g.type === "transform" && !switchedOff.has(g.id) && !g.copy && g.op.kind === "scaleXYZ" && g.bodies.includes(id) && new Set(g.op.factors).size > 1);
   return stretched && body.faces.some((g) => g.geomType !== "PLANE");
 }
+/**
+ * What a step that broke the engine is refused with. A Shell of a curved body a Scale stretched unevenly says that:
+ * a stretched ball broke the engine, and it said to look for a value far too big or too small.
+ */
+function faultText(f: Feature, ctx: Ctx): string {
+  const body = f.type === "shell" ? ctx.bodies.get(f.body) : undefined;
+  return f.type === "shell" && body && stretchedUnevenly(f.id, f.body, body) ? STRETCHED_SHELL : FAULT_TEXT;
+}
+/** A round face that bulges out, offset in. */
+const ROUND_IN =
+  "A round that bulges out (a corner's round, a slot's round end) can't be offset inwards: the faces it runs smoothly into would no longer meet it - make the round smaller where it was made (the Fillet, or the sketch)";
 const STRETCHED_SHELL =
-  "This body was stretched unevenly by a Scale (different X, Y, Z), and its curved faces can't be shelled now: shell it before the Scale (move Shell above it in History)";
+  "This body was stretched unevenly by a Scale (different X, Y, Z), and its curved faces can't be shelled now: shell it before the Scale - in History, Insert Breakpoint After the step before the Scale, add the Shell there, then Remove Breakpoint";
 
 /** A shell in pieces: what was cut into the opened face hung from that face alone. */
 const SHELL_LOOSE = "Opening this face would leave what is cut into it (a pocket, a blind hole) standing loose from the rest - open another face";
@@ -6130,7 +6343,7 @@ function sourceWires(src: ExtrudeSource, ctx: Ctx): Wire[] {
  * cut out (a sweep or a coil only follows a wire: a gear's bore or a tube's
  * inside was filled in). `make` gets the outline too, to size things by it.
  */
-function withHoles(src: ExtrudeSource, ctx: Ctx, make: (w: Wire, outer: Wire) => Shape3D): Shape3D[] {
+function withHoles(src: ExtrudeSource, ctx: Ctx, make: (w: Wire, outer: Wire) => Shape3D, round = false): Shape3D[] {
   const outers = sourceWires(src, ctx);
   let holes: Wire[][];
   if (src.kind === "profile") {
@@ -6140,8 +6353,39 @@ function withHoles(src: ExtrudeSource, ctx: Ctx, make: (w: Wire, outer: Wire) =>
   return outers.map((w, i) => {
     const body = make(w, w);
     const cuts = (holes[i] ?? []).map((h) => make(h, w));
-    return cuts.length ? body.cut(fuseAll(cuts)) : body;
+    // (`round`: along a path that closes on itself. Each hole is then a tube closed on itself inside the body.)
+    return cuts.length ? ((round && voided(body, cuts)) || body.cut(fuseAll(cuts))) : body;
   });
+}
+
+/**
+ * A body with tubes closed on themselves inside it, touching nothing (a profile's holes swept round a closed path):
+ * one solid of the body's skin and each tube's skin as its hollows. Cut out, a square ring with a round hole twisted
+ * round a circle took 20 s and came out with nothing left. Null: not that (a piece more than one, or the volumes do
+ * not add up).
+ */
+function voided(body: Shape3D, tubes: Shape3D[]): Shape3D | null {
+  const oc = getOC();
+  const gc: { delete(): void }[] = [];
+  const keep = <T extends { delete(): void }>(x: T): T => (gc.push(x), x);
+  try {
+    const skins = [body, ...tubes].map((b) => (subShapes(b, "SOLID").length === 1 ? subShapes(b, "SHELL") : []));
+    if (skins.some((sh) => sh.length !== 1)) return null;
+    const ms = keep(new oc.BRepBuilderAPI_MakeSolid());
+    skins.forEach(([sh], i) => ms.Add(oc.TopoDS.Shell(i ? sh.Reversed() : sh)));
+    const fix = keep(new oc.ShapeFix_Solid());
+    fix.Init(ms.Solid());
+    fix.Perform(keep(new oc.Message_ProgressRange()));
+    const out = cast(fix.Solid()) as Shape3D;
+    const want = Math.abs(volumeOf(body)) - tubes.reduce((sum, t) => sum + Math.abs(volumeOf(t)), 0);
+    const ok = want > 0 && shapeValid(out) && subShapes(out, "SOLID").length === 1 && Math.abs(volumeOf(out) - want) <= want * 1e-4;
+    return ok ? out : null;
+  } catch (err) {
+    if (isFault(err)) throw err;
+    return null;
+  } finally {
+    for (const x of gc.reverse()) x.delete();
+  }
 }
 
 function pathWire(path: PathRef, ctx: Ctx): Wire {
@@ -7569,7 +7813,10 @@ function followFace(f: SketchFeature, bodies: Bodies): PlaneDef {
   const c = face.center.toTuple() as Vec3;
   const offset = dot(n, sub(c, f.plane.origin));
   const origin = add(f.plane.origin, scale(n, offset));
-  return dot(n, f.plane.normal) > 0.999 ? turnedLittle(f.plane, origin, n) : { origin, normal: n, xDir: xDirFor(n) };
+  // (Turned right round - its body's extrude typed the other way, the face now at the far end - the sketch keeps
+  // its own way round, its shapes where they were drawn: given the face's normal, they came out mirrored, and a cut
+  // made from them went in at the mirrored place.)
+  return Math.abs(dot(n, f.plane.normal)) > 0.999 ? turnedLittle(f.plane, origin, n) : { origin, normal: n, xDir: xDirFor(n) };
 }
 
 // ----------------------------------------------------- geometric references
@@ -8320,6 +8567,35 @@ function endsOf(cs: string[]): Map<string, "near" | "far"> {
   return out;
 }
 
+/**
+ * The edges found for picked ones (`found[i]` for `refs[i]`), with the other pieces of any that is now shorter than
+ * when it was picked: edges between the same two faces lying along where the picked edge ran (on its line, for a
+ * straight one; within half its length of its middle, for a curved one).
+ */
+function withPieces(body: Shape3D, refs: EdgeRef[], found: (Edge | null)[], edges: Edge[]): Edge[] {
+  const out = [...edges];
+  refs.forEach((r, i) => {
+    const e = found[i];
+    if (!e || !(e.length < r.length * (1 - 1e-6))) return;
+    const two = facesBeside(body, e);
+    if (two.length !== 2) return;
+    const dir = norm(r.dir);
+    const tol = 1e-6 * Math.max(1, r.length);
+    const straight = e.geomType === "LINE";
+    for (const x of edgeTable(body).edges) {
+      if (out.some((y) => y.isSame(x))) continue;
+      const m = x.pointAt(0.5).toTuple() as Vec3;
+      const off = sub(m, r.mid);
+      const along = dot(off, dir);
+      if (straight ? x.geomType !== "LINE" || len(sub(off, scale(dir, along))) > tol || Math.abs(along) > r.length / 2 + tol : dist(m, r.mid) > r.length / 2 + tol) continue;
+      const f = facesBeside(body, x);
+      if (f.length !== 2 || !f.every((a) => two.some((b) => b.isSame(a)))) continue;
+      out.push(x);
+    }
+  });
+  return out;
+}
+
 function resolveEdge(body: Shape3D, ref: EdgeRef, rounding = false): Edge {
   const size = ref.length || 1;
   // (Saved directions are of unit length; one that isn't - written by hand, or by a
@@ -8330,6 +8606,9 @@ function resolveEdge(body: Shape3D, ref: EdgeRef, rounding = false): Edge {
   // much the same edge - a lid made 20 wider had its corners' rounds go to the
   // long side its old middle now lay on.
   let piece: { edge: Edge; score: number } | null = null;
+  // Last of all, one of the same steps lying the same way, whatever its length: the whole part made a lot smaller or
+  // bigger by an earlier step (a bevel on a round's edge said the edge was gone when the part was made 5 times smaller).
+  let resized: { edge: Edge; score: number } | null = null;
   // Only edges between faces made by the same steps as the one picked.
   let steps = ref.steps ? edgeSteps(body) : undefined;
   const seams = rounding && steps ? seamEdges(body) : undefined;
@@ -8406,6 +8685,11 @@ function resolveEdge(body: Shape3D, ref: EdgeRef, rounding = false): Edge {
       // A piece of this edge when picked (a blade's root cut in two where the hub's seam
       // crossed it, whole once the blade moved), or the whole of what's now in pieces:
       // its middle lies on (or right by) this one.
+      const ratio = ei.length / ref.length;
+      if (align > 0.995 && ratio > 0.05 && ratio < 20) {
+        const far = dist(ei.mid, ref.mid) / size;
+        if (!resized || far < resized.score) resized = { edge, score: far };
+      }
       if (ei.length < ref.length && ei.length > ref.length * 0.05) continue;
       const near = pointToEdge(ref.mid, edge);
       if (!(near < Math.max(ref.length, ei.length) * 0.05)) continue;
@@ -8416,7 +8700,7 @@ function resolveEdge(body: Shape3D, ref: EdgeRef, rounding = false): Edge {
     const score = dist(ei.mid, ref.mid) / size + like;
     if (!best || score < best.score) best = { edge, score };
   }
-  best ??= piece;
+  best ??= piece ?? resized;
   // Without steps, only one close by.
   if (!best || (!steps && best.score > 3)) throw new Error(EDGE_GONE);
 
@@ -9963,31 +10247,150 @@ function straightRun(spine: Wire): [Vec3, Vec3] | null {
   }
 }
 
-/** Every point of the wire as far from the path's start, in the plane square to the path there (a circle round it). */
+/**
+ * Every point of the wire as far from one point of the path, in the plane square to the path there (a circle round
+ * it): at the path's start, or wherever along it the circle's middle lies.
+ */
 function roundAboutPath(w: Wire, spine: Wire): boolean {
   const oc = getOC();
   const ad = new oc.BRepAdaptor_CompCurve(spine.wrapped, true);
   const p = new oc.gp_Pnt();
   const v = new oc.gp_Vec();
   try {
-    ad.D1(ad.FirstParameter(), p, v);
-    const o: Vec3 = [p.X(), p.Y(), p.Z()];
-    const t = norm([v.X(), v.Y(), v.Z()]);
-    let r = -1;
     const tol = Math.max(1e-9, len(sub(...(w.boundingBox.bounds as [Vec3, Vec3]))) * 1e-7);
-    for (const e of w.edges)
-      for (let i = 0; i <= 8; i++) {
-        const q = sub(e.pointAt(i / 8).toTuple() as Vec3, o);
-        if (Math.abs(dot(q, t)) > tol) return false;
-        if (r < 0) r = len(q);
-        else if (Math.abs(len(q) - r) > tol) return false;
+    const roundAt = (u: number): boolean => {
+      ad.D1(u, p, v);
+      const o: Vec3 = [p.X(), p.Y(), p.Z()];
+      const t = norm([v.X(), v.Y(), v.Z()]);
+      let r = -1;
+      for (const e of w.edges)
+        for (let i = 0; i <= 8; i++) {
+          const q = sub(e.pointAt(i / 8).toTuple() as Vec3, o);
+          if (Math.abs(dot(q, t)) > tol) return false;
+          if (r < 0) r = len(q);
+          else if (Math.abs(len(q) - r) > tol) return false;
+        }
+      return r > tol;
+    };
+    const u0 = ad.FirstParameter();
+    const u1 = ad.LastParameter();
+    if (roundAt(u0)) return true;
+    // A circle drawn round the path further along (the middle of a closed path's side): its middle, from three of its
+    // points, and the place on the path nearest it. Twisted, it went the twisted way, and round a closed path of
+    // lines and arcs that came out squashed and a third too small, nothing said.
+    const e0 = w.edges[0];
+    if (!e0) return false;
+    const [a, b, c] = [0, 1 / 3, 2 / 3].map((k) => e0.pointAt(k).toTuple() as Vec3);
+    const ab = sub(b, a);
+    const ac = sub(c, a);
+    const n = cross(ab, ac);
+    const nn = dot(n, n);
+    if (!(nn > 1e-24)) return false;
+    const mid = add(a, scale(add(scale(cross(n, ab), dot(ac, ac)), scale(cross(ac, n), dot(ab, ab))), 1 / (2 * nn)));
+    const at = (u: number): number => {
+      const q = ad.Value(u);
+      const d = dist([q.X(), q.Y(), q.Z()], mid);
+      q.delete();
+      return d;
+    };
+    const steps = 2000;
+    let best = u0;
+    let least = Infinity;
+    for (let i = 0; i <= steps; i++) {
+      const u = u0 + ((u1 - u0) * i) / steps;
+      const d = at(u);
+      if (d < least) {
+        least = d;
+        best = u;
       }
-    return r > tol;
+    }
+    let lo = Math.max(u0, best - (u1 - u0) / steps);
+    let hi = Math.min(u1, best + (u1 - u0) / steps);
+    for (let k = 0; k < 80; k++) {
+      const m1 = lo + (hi - lo) / 3;
+      const m2 = hi - (hi - lo) / 3;
+      if (at(m1) < at(m2)) hi = m2;
+      else lo = m1;
+    }
+    const u = (lo + hi) / 2;
+    return at(u) <= tol && roundAt(u);
   } finally {
     v.delete();
     p.delete();
     ad.delete();
   }
+}
+
+/** The point of the path nearest `mid` (sampled, then narrowed down), and the path's direction there. */
+function pathNear(spine: Wire, mid: Vec3): { o: Vec3; t: Vec3 } {
+  const oc = getOC();
+  const ad = new oc.BRepAdaptor_CompCurve(spine.wrapped, true);
+  const p = new oc.gp_Pnt();
+  const v = new oc.gp_Vec();
+  try {
+    const u0 = ad.FirstParameter();
+    const u1 = ad.LastParameter();
+    const at = (u: number): number => {
+      const q = ad.Value(u);
+      const d = dist([q.X(), q.Y(), q.Z()], mid);
+      q.delete();
+      return d;
+    };
+    const steps = 2000;
+    let best = u0;
+    let least = Infinity;
+    for (let i = 0; i <= steps; i++) {
+      const u = u0 + ((u1 - u0) * i) / steps;
+      const d = at(u);
+      if (d < least) {
+        least = d;
+        best = u;
+      }
+    }
+    let lo = Math.max(u0, best - (u1 - u0) / steps);
+    let hi = Math.min(u1, best + (u1 - u0) / steps);
+    for (let k = 0; k < 80; k++) {
+      const m1 = lo + (hi - lo) / 3;
+      const m2 = hi - (hi - lo) / 3;
+      if (at(m1) < at(m2)) hi = m2;
+      else lo = m1;
+    }
+    ad.D1((lo + hi) / 2, p, v);
+    return { o: [p.X(), p.Y(), p.Z()], t: norm([v.X(), v.Y(), v.Z()]) };
+  } finally {
+    v.delete();
+    p.delete();
+    ad.delete();
+  }
+}
+
+/**
+ * Round a closed path the profile's end meets its start: turned by the twist round the path, the wire `w` (the
+ * outline or a hole of the profile whose outline is `outer`) must lie on itself again (a square by 90 or 180, any
+ * shape by 360). Turned any other way, its end met its start askew, and the body came out with the two glued
+ * together all the same, its volume wrong, nothing said.
+ */
+function twistClosesUp(w: Wire, outer: Wire, spine: Wire, deg: number): boolean {
+  const turn = ((deg % 360) + 360) % 360;
+  if (turn < 1e-6 || 360 - turn < 1e-6) return true;
+  const pts = (x: Wire, n: number): Vec3[] => x.edges.flatMap((e) => Array.from({ length: n + 1 }, (_, i) => e.pointAt(i / n).toTuple() as Vec3));
+  const around = pts(outer, 32);
+  const mid = scale(around.reduce((a, b) => add(a, b), [0, 0, 0] as Vec3), 1 / around.length);
+  // The place on the path the profile stands at, and the path's direction there.
+  const { o, t } = pathNear(spine, mid);
+  const a = (turn * Math.PI) / 180;
+  const [c, s] = [Math.cos(a), Math.sin(a)];
+  const turned = (q: Vec3): Vec3 => {
+    const r = sub(q, o);
+    return add(o, add(add(scale(r, c), scale(cross(t, r), s)), scale(t, dot(t, r) * (1 - c))));
+  };
+  const dense = pts(w, 400);
+  const [lo, hi] = w.boundingBox.bounds as [Vec3, Vec3];
+  const tol = Math.max(1e-6, dist(lo, hi) * 4e-3);
+  return pts(w, 24).every((q) => {
+    const r = turned(q);
+    return dense.some((d) => dist(d, r) <= tol);
+  });
 }
 
 /**

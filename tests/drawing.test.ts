@@ -512,6 +512,17 @@ check("they sit on the rectangle around the view", spots.every((s) => s.y === 0 
   const free = spacedOffset({ ...first, id: "d2", a: [0, 50], b: [80, 50], offset: 13.5 }, [first], pl);
   check("between: left where it was put", free === 13.5, String(free));
 }
+{
+  // A drawing made for picked bodies that were then all deleted or hidden drew every body; now none.
+  const { drawnParts } = await import("../src/bim/drawingSheet");
+  const on = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  const ids = (l: { id: string }[]) => l.map((p) => p.id).join();
+  check(
+    "the bodies drawn: those picked still there; all for a drawing of all; none when the picked ones are all gone",
+    ids(drawnParts(on, ["b", "x"])) === "b" && ids(drawnParts(on, undefined)) === "a,b,c" && ids(drawnParts(on, [])) === "a,b,c" && drawnParts(on, ["x", "y"]).length === 0,
+  );
+}
+
 if (failed) {
   console.log(`${failed} failed`);
   process.exit(1);

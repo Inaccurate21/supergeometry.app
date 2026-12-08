@@ -13,6 +13,11 @@ check("...its only body, never named: Box", exportName("Box", [B[0]], {}) === "B
 check("...its only body, named: Box - Lid", exportName("Box", [B[0]], { a: "Lid" }) === "Box - Lid");
 check("...both bodies: Box", exportName("Box", B, { a: "Lid" }) === "Box");
 check("a name with signs a file cannot have: they are dashes", exportName("", [B[0]], { a: "Lid 1/2: top?" }) === "Lid 1-2- top-", exportName("", [B[0]], { a: "Lid 1/2: top?" }));
+// (A backslash too, and the project's own name: they were kept as they were.)
+check("a backslash in a body's name: a dash", exportName("", [B[0]], { a: "A\\B" }) === "A-B", exportName("", [B[0]], { a: "A\\B" }));
+check("a project called Lid 1/2, both bodies: Lid 1-2", exportName("Lid 1/2", B, {}) === "Lid 1-2", exportName("Lid 1/2", B, {}));
+check("...one body of it: Lid 1-2 - Top", exportName("Lid 1/2", B, { a: "Top" }, ["a"]) === "Lid 1-2 - Top");
+check("the project's own file (no bodies given): Part A-B", exportName("Part A:B", [], {}) === "Part A-B");
 check("no bodies at all: the project's name", exportName("Box", [], {}) === "Box" && exportName("", [], {}) === "Untitled");
 
 // The bodies an export takes (STL and STEP took hidden bodies when none were picked; the other formats did not).
@@ -20,4 +25,14 @@ const hid = (id: string) => id === "b";
 check("nothing picked: the bodies on show, the hidden one left out", exportBodies(B, [], hid).join() === "a");
 check("a hidden body picked: it is exported", exportBodies(B, ["b"], hid).join() === "b");
 check("every body hidden, nothing picked: nothing to export", exportBodies(B, [], () => true).length === 0);
+
+// Each body in its own file, in a ZIP: names Windows keeps for itself, a dot or space at the end, and very long names
+// went in as they were, and Windows could not unpack them.
+{
+  const { eachFileName } = await import("../src/doc/exportName");
+  const used = new Set<string>();
+  const got = ["CON", "nul", "Com1.lid", "Lid.", "Lid ", "Lid", "a/b", "x".repeat(300), "x".repeat(300), "", "Console"].map((n) => eachFileName(n, "stl", used));
+  const want = ["CON_.stl", "nul_.stl", "Com1_.lid.stl", "Lid.stl", "Lid 2.stl", "Lid 3.stl", "a-b.stl", "x".repeat(100) + ".stl", "x".repeat(100) + " 2.stl", "Body.stl", "Console.stl"];
+  check("each body's own file: reserved names get a _, ends and long names trimmed, all different", got.join() === want.join(), got.map((g) => (g.length > 30 ? g.length : g)).join(" | "));
+}
 done();

@@ -40,11 +40,14 @@ export function bareExpr(expr: string): string {
   return m && m[2].toLowerCase() === current ? m[1] : expr.trim();
 }
 
-/** Typed as a plain number where the value had a unit ("220 mm" → "300"): it keeps that unit ("300 mm"). */
+/**
+ * Typed as a plain number where the value had a unit ("220 mm" → "300"): it keeps that unit ("300 mm").
+ * (A decimal comma or a dot at the end is a plain number too: "3,5" for "2 in" in a millimetre project was 3.5 mm.)
+ */
 export function withUnitOf(typed: string, original: string): string {
   const t = typed.trim();
-  const unit = /^\s*-?\d*\.?\d+\s*(mm|cm|m|in|ft)\s*$/i.exec(original)?.[1];
-  return unit && /^-?\d*\.?\d+$/.test(t) ? `${t} ${unit}` : t;
+  const unit = /^\s*-?(?:\d+[.,]?\d*|[.,]\d+)\s*(mm|cm|m|in|ft)\s*$/i.exec(original)?.[1];
+  return unit && /^-?(?:\d+[.,]?\d*|[.,]\d+)$/.test(t) ? `${t} ${unit}` : t;
 }
 
 /** mm → display string in the current unit. */
@@ -71,7 +74,7 @@ export function trim(v: number, digits = 3): string {
 export function evaluate(text: string, kind: "length" | "number" | "angle" = "length"): number | null {
   try {
     const scaleFor = kind === "length" ? UNIT_MM[current] : 1;
-    const v = new Parser(decimalComma(text), scaleFor, kind === "length", []).parse();
+    const v = new Parser(feetInches(decimalComma(text)), scaleFor, kind === "length", []).parse();
     // (2^1000 is a number, but no size: 1000 km is the most a box takes.)
     return Number.isFinite(v) && Math.abs(v) <= 1e9 ? v : null;
   } catch {
@@ -93,7 +96,7 @@ export function valueAt(text: string, scale: number, vars: Variable[]): number |
   variables = vars;
   known.clear();
   try {
-    const v = new Parser(decimalComma(text), scale, true, []).parse();
+    const v = new Parser(feetInches(decimalComma(text)), scale, true, []).parse();
     return Number.isFinite(v) ? v : null;
   } catch {
     return null;
@@ -112,6 +115,18 @@ function decimalComma(text: string): string {
   // (In min(...) and max(...) a comma parts the values.)
   if (/\b(min|max)\s*\(/i.test(text)) return text;
   return /(?<!\d)(?!0,)\d+,\d{3}(?!\d)/.test(text) ? text : text.replace(/(\d),(\d)/g, "$1.$2");
+}
+
+/**
+ * Feet and inches written the usual ways are the two added: 1'-6", 5'6", 5' 6", 5 ft 6 in are 18 and 66 inches
+ * (1'-6" was read as a foot less six inches, the others refused). A whole number and a fraction of an inch too:
+ * 1 1/2" and 5' 6 1/2". (A dash with a space before it stays a minus: 5' - 6".)
+ */
+function feetInches(text: string): string {
+  if (!/['"]|ft|in/i.test(text)) return text;
+  const mixed = /(?<![\d./])(\d+)\s+(\d+)\s*\/\s*(\d+)\s*(?:"|in(?![a-z]))/gi;
+  const feet = /(?<![\d.])(\d+\.?\d*)\s*(?:'|ft(?![a-z]))(?:-|\s*)(\d+\s+\d+\s*\/\s*\d+|\d+\s*\/\s*\d+|\d+\.?\d*)\s*(?:"|in(?![a-z]))/gi;
+  return text.replace(feet, (_m, f: string, i: string) => `(${f}'+${i.replace(/^(\d+)\s+(?=\d+\s*\/)/, '$1"+')}")`).replace(mixed, `($1"+$2/$3")`);
 }
 
 const DEG = Math.PI / 180;
@@ -277,7 +292,7 @@ class Parser {
       const key = `${variable.name}|${this.defaultScale}|${this.lengths}`;
       const had = known.get(key);
       if (had !== undefined) return had;
-      const v = new Parser(decimalComma(variable.expr), this.defaultScale, this.lengths, [...this.chain, variable.name]).parse();
+      const v = new Parser(feetInches(decimalComma(variable.expr)), this.defaultScale, this.lengths, [...this.chain, variable.name]).parse();
       known.set(key, v);
       return v;
     }

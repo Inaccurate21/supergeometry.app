@@ -1,5 +1,5 @@
 import { BETA_TYPES, mergingCommits } from "../doc/store";
-import { ungroupedSteps } from "../doc/historyGroups";
+import { playMarks, ungroupedSteps } from "../doc/historyGroups";
 import { editSummary } from "../doc/freeformEdits";
 import type { Feature, HistoryGroup } from "../doc/types";
 import { screenClass, watchScreenClass } from "../device";
@@ -402,16 +402,14 @@ export class UI {
   /** The step Play is showing: its row lit, the ones after it dimmed, and its name over the view. */
   private playCaption: HTMLElement | null = null;
   playStep(at: { id: string; index: number; of: number; name: string } | null): void {
-    let seen = !at;
-    for (const li of this.historyList.querySelectorAll<HTMLElement>("li[data-step]")) {
-      const now = !!at && li.dataset.step === at.id;
-      li.classList.toggle("play-now", now);
-      li.classList.toggle("play-later", !!at && seen && !now);
-      if (now) {
-        seen = true;
-        li.scrollIntoView({ block: "nearest" });
-      }
-    }
+    // (A folded group's row stands for its steps.)
+    const rows = Array.from(this.historyList.querySelectorAll<HTMLElement>("li[data-step], li[data-steps]"));
+    const marks = playMarks(rows.map((li) => ({ step: li.dataset.step, steps: li.dataset.steps?.split(" ") })), at?.id ?? null);
+    rows.forEach((li, i) => {
+      li.classList.toggle("play-now", marks[i] === "now");
+      li.classList.toggle("play-later", marks[i] === "later");
+      if (marks[i] === "now") li.scrollIntoView({ block: "nearest" });
+    });
     if (!at) {
       this.playCaption?.remove();
       this.playCaption = null;
@@ -944,7 +942,7 @@ export class UI {
       let at = 0;
       const show = () =>
         fill(
-          found.map((c) => ({ label: c.label, shortcut: c.path.includes(" › ") ? c.path.split(" › ").slice(0, -1).join(" › ") : (c.item.shortcut ?? ""), run: () => c.item.run!() })),
+          found.map((c) => ({ label: c.label, shortcut: c.path.includes(" › ") ? c.path.split(" › ").slice(0, -1).join(" › ") : (shownKey(c.label, c.item.shortcut, document.body.classList.contains("sketching")) ?? ""), run: () => c.item.run!() })),
           at,
         );
       input.addEventListener("input", (e) => {
@@ -1522,13 +1520,16 @@ export class UI {
         f.onInput(kind === "int" ? Math.round(v!) : v!);
       });
     };
-    input.addEventListener("input", apply);
+    // (Enter in a box nothing was typed into takes nothing from it: its text is the value rounded for show, and read
+    // back it was 10 mm turned into 9.99998 mm in an inch project.)
+    let typed = false;
+    input.addEventListener("input", () => ((typed = true), apply()));
     // Clicking a value selects it: typing replaces it (no "020").
     input.addEventListener("focus", () => requestAnimationFrame(() => document.activeElement === input && selectAll(input)));
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         e.preventDefault();
-        apply();
+        if (typed) apply();
         if (spec.enterApplies) selectAll(input);
         else spec.onDone?.();
       } else if (e.key === "Escape") {
@@ -1540,6 +1541,7 @@ export class UI {
         const step = kind === "length" ? (e.shiftKey ? 10 : 1) : e.shiftKey ? 10 : 1;
         const next = v + (e.key === "ArrowUp" ? step : -step) * (kind === "length" ? unitScale() : 1);
         input.value = shown(next, kind);
+        typed = true;
         apply();
       }
       e.stopPropagation();
@@ -2209,6 +2211,8 @@ export class UI {
     const bad = members.some((m) => errors.some((e) => e.featureId === m.id));
     const allOff = members.every((m) => m.suppressed);
     const li = el("li", `history-item history-group${bad ? " error" : ""}${allOff ? " suppressed" : ""}`);
+    // (Folded: its steps have no rows, and Play marks this one while it shows one of them.)
+    if (closed) li.dataset.steps = members.map((m) => m.id).join(" ");
     // Ticking: the whole group's steps at once (to ungroup it, or group it with more).
     if (this.historyPicking) {
       const box = document.createElement("input");
@@ -2322,7 +2326,8 @@ function toolButton(item: ToolItem, withLabel: boolean): HTMLButtonElement {
   b.classList.toggle("pulse", !!item.pulse);
   b.classList.toggle("has-children", !!item.children?.length);
   b.classList.toggle("disabled", !!item.disabled);
-  b.title = item.disabled && item.why ? item.why : item.shortcut ? `${item.label} (${item.shortcut})` : item.label;
+  const key = shownKey(item.label, item.shortcut, document.body.classList.contains("sketching"));
+  b.title = item.disabled && item.why ? item.why : key ? `${item.label} (${key})` : item.label;
   // (A colour comes from the project - a file someone else may have made: it is given to the swatch as a colour,
   // never written into the page as markup.)
   if (item.swatch) {
@@ -2334,7 +2339,6 @@ function toolButton(item: ToolItem, withLabel: boolean): HTMLButtonElement {
     const l = el("span", "tool-label");
     const top = el("span", "tool-name", item.label);
     if (item.beta) top.append(betaTag());
-    const key = shownKey(item.label, item.shortcut, document.body.classList.contains("sketching"));
     if (key) top.append(el("kbd", "", key));
     l.append(top);
     if (item.sub) l.append(el("span", "tool-sub", item.sub));

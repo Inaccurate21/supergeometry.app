@@ -1,6 +1,6 @@
 // Run: npx tsx tests/keymap.test.ts
 // Shortcuts set by hand: how a press is written, which are refused, which clash, and what a press runs.
-import { clash, customKeys, keyOf, KeyRunner, named, ownKeyScopes, refused, sharesDefault, shownKey, startsDefault, startsNote, stopsIn, strokeOf, takenFrom, type KeyCommand, type Scope } from "../src/ui/keymap";
+import { appKey, clash, customKeys, keyOf, KeyRunner, named, ownKeyScopes, refused, sharesDefault, shownKey, startsDefault, startsNote, stopsIn, strokeOf, takenFrom, type KeyCommand, type Scope } from "../src/ui/keymap";
 import { check, done } from "./kit";
 
 const ran: string[] = [];
@@ -175,6 +175,16 @@ reset();
   can = false;
   ran.length = 0;
   check("a command that cannot be run just now: the key means what it did", r.press("Alt+U") === null && !ran.length);
+}
+reset();
+{
+  // The keys a menu shows beside the app's own commands (Zoom to Fit, Select Through).
+  check("nothing set by hand: the app's own key, where it runs the command", appKey("app:fit", "F") === "F" && appKey("app:through", "Ctrl+Shift+S") === "Ctrl+Shift+S");
+  check("...and none where the app's own does not run it (F with a pick is Fillet's)", appKey("app:fit", undefined) === undefined);
+  customKeys.set("app:fit", "Q");
+  customKeys.set("app:through", "");
+  check("Fit given Q: Q shown, with a pick too (a key set by hand runs it anywhere)", appKey("app:fit", "F") === "Q" && appKey("app:fit", undefined) === "Q");
+  check("Select Through given none: none shown, not its old Ctrl+Shift+S", appKey("app:through", "Ctrl+Shift+S") === undefined);
 }
 reset();
 done();

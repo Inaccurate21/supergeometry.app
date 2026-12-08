@@ -1,5 +1,5 @@
 // Run: npx tsx tests/units.test.ts - what a size field accepts.
-import { evaluate, isValue, setUnits, setVariables, UNIT_MM } from "../src/units";
+import { evaluate, isValue, setUnits, setVariables, UNIT_MM, withUnitOf } from "../src/units";
 
 let failed = 0;
 const near = (a: number | null, b: number) => a !== null && Math.abs(a - b) < 1e-9;
@@ -165,5 +165,73 @@ setVariables([{ name: "a", expr: "30 deg" }, { name: "w", expr: "12" }]);
   console.log(ok ? "ok  " : "FAIL", "30 deg and w * 2 are values, w deg is not");
 }
 setVariables([]);
+
+// A plain number typed for a value with a unit keeps that unit, with a decimal comma too ("3,5" for "2 in" in a
+// millimetre project was 3.5 mm).
+for (const [typed, was, want] of [
+  ["300", "220 mm", "300 mm"],
+  ["3,5", "2 in", "3,5 in"],
+  ["5.", "2 in", "5. in"],
+  ["-0,5", "2,5 in", "-0,5 in"],
+  ["w*2", "2 in", "w*2"],
+  ["3,5", "12", "3,5"],
+]) {
+  const got = withUnitOf(typed, was);
+  const ok = got === want;
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", `"${typed}" for "${was}" = "${got}" (want "${want}")`);
+}
+
+// Typed while dragging: a comma is read as in a value box (it was made a point: min(10,20) was 10.2, and 1,000
+// finished as 1).
+(globalThis as { document?: unknown }).document ??= { querySelectorAll: () => [], addEventListener() {} };
+const { DragTyping } = await import("../src/tools/dragTyping");
+for (const [typed, want, finished] of [
+  ["5,5", 5.5, true],
+  ["5,", 5, true],
+  ["min(10,20)", 10, true],
+  ["0,125", 0.125, true],
+  ["1,000", null, false],
+] as const) {
+  const t = new DragTyping({ ui: { setLabel() {} } } as never);
+  let got: number | null = null;
+  let done = false;
+  const target = { kind: "length" as const, apply: (v: number) => (got = v), commit: () => (done = true), cancel: () => (got = null) };
+  for (const k of typed) t.key({ key: k } as KeyboardEvent, target);
+  const value = t.text === typed && (want === null ? evaluate(typed) === null : near(got, want));
+  t.key({ key: "Enter" } as KeyboardEvent, target);
+  const ok = value && done === finished;
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", `dragging, "${typed}" typed = ${got}, Enter finishes: ${done} (want ${want}, ${finished})`);
+}
+
+// Feet and inches written the usual ways: the two added (1'-6" was a foot less six inches, the others refused).
+for (const u of ["in", "mm"] as const) {
+  setUnits(u);
+  check(`1'-6"`, "length", 18 * 25.4);
+  check(`5'6"`, "length", 66 * 25.4);
+  check(`5' 6"`, "length", 66 * 25.4);
+  check(`5 ft 6 in`, "length", 66 * 25.4);
+  check(`5ft 6.5in`, "length", 66.5 * 25.4);
+  check(`1 1/2"`, "length", 1.5 * 25.4);
+  check(`2 3/8 in`, "length", 2.375 * 25.4);
+  check(`5' 6 1/2"`, "length", 66.5 * 25.4);
+  check(`5'-6 1/2"`, "length", 66.5 * 25.4);
+  check(`1' 1/2"`, "length", 12.5 * 25.4);
+  check(`-1 1/2"`, "length", -1.5 * 25.4);
+  check(`2 * 1'-6"`, "length", 36 * 25.4);
+  check(`1'-6" + 1"`, "length", 19 * 25.4);
+  // (As they were: a minus with a space before it, a lone fraction, feet alone, a sum written out.)
+  check(`5' - 6"`, "length", 54 * 25.4);
+  check(`3/8"`, "length", 0.375 * 25.4);
+  check(`2'`, "length", 24 * 25.4);
+  check(`1' + 6"`, "length", 18 * 25.4);
+  check(`1/2" + 1/4"`, "length", 0.75 * 25.4);
+  check(`min(1 in, 2 in)`, "length", 25.4);
+}
+setUnits("mm");
+check("10 - 1/2", "length", 9.5);
+check("10-1/2", "length", 9.5);
+check("1 1/2", "length", null);
 
 process.exit(failed ? 1 : 0);

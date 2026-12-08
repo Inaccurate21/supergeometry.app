@@ -3,7 +3,7 @@ import { readLink, showSync } from "./ui/syncWindow";
 import { penAct, penButtonSettings, type PenPlace, type PenTap } from "./penButton";
 import { AutoSizes } from "./ui/autoSizes";
 import { attachLoupe } from "./ui/loupe";
-import { exportBodies, exportName } from "./doc/exportName";
+import { eachFileName, exportBodies, exportName } from "./doc/exportName";
 import { nameProblem, renameVariable } from "./doc/renameVariable";
 import { isTouchDevice } from "./device";
 import { circleAxis } from "./tools/slots";
@@ -22,7 +22,7 @@ import { showAbout } from "./ui/about";
 import { showWhatsNew } from "./ui/whatsNew";
 import { initAssistant } from "./ui/assistant";
 import { favs, findAction, flatten, openCommandSearch, showShortcuts } from "./ui/commands";
-import { customKeys, KeyRunner, strokeOf, type KeyCommand } from "./ui/keymap";
+import { appKey, customKeys, KeyRunner, strokeOf, type KeyCommand } from "./ui/keymap";
 import { setKeySource, showKeys } from "./ui/keysWindow";
 import type { EdgeFeature, EdgeRef, ExtrudeFeature, ExtrudeSource, Feature, FillToPlaneFeature, ThickenFeature, FreeformEditFeature, FreeformFeature, ImageFeature, LoftFeature, PathRef, PinDef, PinOf, PlaneDef, PlaneFeature, ProjectDoc, SelectionSet, RevolveFeature, ShellFeature, SketchEntity, SketchFeature, SplitFeature, SweepFeature, TransformFeature, Units, Vec3 } from "./doc/types";
 import { emptyDoc } from "./doc/types";
@@ -386,7 +386,11 @@ export class App implements AppContext {
       renameSelectionSet: (id) => void this.renameSelectionSet(id),
       selectPlane: (id) => this.togglePick({ kind: "plane", id }),
       deleteBody: (id) => this.store.add({ ...this.store.newIdentity("delete"), type: "delete", bodies: [id] }),
-      deleteFeature: (id) => this.store.remove(id),
+      deleteFeature: (id) => {
+        // (As from History: a tool at work on what goes - the sketch being drawn in - is closed first.)
+        if (this.tool !== this.selectTool) this.setTool(null);
+        this.store.remove(id);
+      },
       selectImage: (id) => this.togglePick({ kind: "image", id }),
       rename: async (id, current, isBody) => {
         const v = await this.ui.dialog("Rename", [{ key: "name", label: "Name", value: current }]);
@@ -1840,8 +1844,9 @@ export class App implements AppContext {
       const sketches = keepSketches
         ? d.features.flatMap((f): Feature[] => {
             if (f.type !== "sketch" || f.rolledBack) return [];
-            // Nothing left to follow: a merged body has no steps to point at.
-            const s: SketchFeature = { ...f, attachedTo: undefined, outlineOffsets: undefined, links: undefined };
+            // Nothing left to follow: a merged body has no steps to point at. (Kept where it is now: a sketch on a face
+            // or a plane that had moved since it was drawn went back to where it was drawn, inside the body.)
+            const s: SketchFeature = { ...f, plane: this.result?.sketchPlanes[f.id] ?? f.plane, attachedTo: undefined, onPlane: undefined, outlineOffsets: undefined, links: undefined };
             s.constraints = s.constraints?.filter((c) => !/"(ref|lnk)-/.test(JSON.stringify(c)));
             if (!keepVars) delete s.exprs;
             return [s];
@@ -2664,7 +2669,7 @@ export class App implements AppContext {
     const r = this.view.canvas.getBoundingClientRect();
     openCommandSearch(
       () => this.ui.offered(),
-      () => [...this.mainTools(), { id: "shortcuts", label: "Keyboard shortcuts", icon: "menu", shortcut: "?", run: () => showShortcuts() }],
+      () => [...this.mainTools(), { id: "shortcuts", label: "Keyboard shortcuts", icon: "menu", shortcut: appKey("app:list", "?"), run: () => showShortcuts() }],
       near ? (this.pointerAt ? { x: r.left + this.pointerAt[0], y: r.top + this.pointerAt[1] } : { x: window.innerWidth / 2, y: window.innerHeight / 3 }) : undefined,
     );
   }
@@ -3683,7 +3688,7 @@ export class App implements AppContext {
   private async downloadKept(id: string): Promise<void> {
     const text = await projectText(id);
     const e = (await libraryEntries()).find((x) => x.id === id);
-    if (text && e) download(new Blob([text], { type: "application/json" }), `${e.name}.super`);
+    if (text && e) download(new Blob([text], { type: "application/json" }), `${exportName(e.name, [], {})}.super`);
   }
 
   /**
@@ -3727,7 +3732,7 @@ export class App implements AppContext {
   }
 
   private save(how: Delivery = "download"): void {
-    void this.deliver(new Blob([JSON.stringify(this.store.doc)], { type: "application/json" }), `${this.store.doc.name}.super`, how);
+    void this.deliver(new Blob([JSON.stringify(this.store.doc)], { type: "application/json" }), `${exportName(this.store.doc.name, [], {})}.super`, how);
   }
 
   /**
@@ -3945,13 +3950,7 @@ export class App implements AppContext {
     if (!bodies.length) return this.ui.toast("Nothing to export");
     const names = this.store.doc.names ?? {};
     const used = new Set<string>();
-    const fileName = (id: string, fallback: string) => {
-      const base = (names[id] ?? fallback).replace(/[\\/:*?"<>|]+/g, "-").trim() || "Body";
-      let n = base;
-      for (let k = 2; used.has(n.toLowerCase()); k++) n = `${base} ${k}`;
-      used.add(n.toLowerCase());
-      return `${n}.${format}`;
-    };
+    const fileName = (id: string, fallback: string) => eachFileName(names[id] ?? fallback, format, used);
     try {
       const files: { name: string; data: Uint8Array }[] = [];
       for (const [i, b] of bodies.entries()) {

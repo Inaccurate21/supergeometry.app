@@ -3,7 +3,7 @@
 //  - a sketch drawn on that face: the ends of its lines, where its lines meet or cross, the centres of its circles.
 //    A hole pattern laid out as a sketch is then a tap for each hole.
 // Only what is shown: a hidden sketch or axis is not caught on.
-import type { Feature, Vec2, Vec3 } from "../doc/types";
+import type { Feature, PlaneDef, Vec2, Vec3 } from "../doc/types";
 import { add, dist, dot, len, norm, scale, sub, toWorld } from "../geom";
 import { arrangement } from "../sketch/regions";
 
@@ -13,7 +13,8 @@ export interface SnapPoint {
   what: string;
 }
 
-export function holeSnaps(features: Feature[], hidden: string[], on: Vec3, out: Vec3, size: number): SnapPoint[] {
+/** `planeOf`: where each sketch is now (one on a face follows the face: its own plane is where it was drawn). */
+export function holeSnaps(features: Feature[], hidden: string[], on: Vec3, out: Vec3, size: number, planeOf: (id: string) => PlaneDef | undefined = () => undefined): SnapPoint[] {
   const points: SnapPoint[] = [];
   const tol = 1e-6 * Math.max(1, size);
   const flat = (p: Vec3) => sub(p, scale(out, dot(sub(p, on), out)));
@@ -37,8 +38,11 @@ export function holeSnaps(features: Feature[], hidden: string[], on: Vec3, out: 
 
   for (const f of features) {
     if (f.type !== "sketch" || !shown(f) || !f.entities.length) continue;
-    if (Math.abs(dot(norm(f.plane.normal), out)) < 1 - 1e-9 || Math.abs(dot(sub(f.plane.origin, on), out)) > Math.max(tol, 1e-4)) continue;
-    const world = (q: Vec2) => flat(toWorld(f.plane, q));
+    // (Where it is now: a sketch on the top of a plate made thicker since was looked for where it was drawn, and its
+    // points were not caught on.)
+    const plane = planeOf(f.id) ?? f.plane;
+    if (Math.abs(dot(norm(plane.normal), out)) < 1 - 1e-9 || Math.abs(dot(sub(plane.origin, on), out)) > Math.max(tol, 1e-4)) continue;
+    const world = (q: Vec2) => flat(toWorld(plane, q));
     // Centres first: a circle's centre is what is meant, should a line also end there.
     for (const e of f.entities) {
       if (e.kind === "circle" || e.kind === "ellipse" || e.kind === "polygon") point(world(e.center), "On the centre of a sketch circle");

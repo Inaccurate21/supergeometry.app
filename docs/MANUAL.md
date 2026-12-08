@@ -593,7 +593,8 @@ sketch. A sketch stays in view until every region of it is used.
   the box. Dragging the gimbal again makes what it changes a plain number.
   With Variables on, its tag sits on what it moved, and the move is drawn
   from where it was to where it went.
-  Formulas take `+ - * / ^`, brackets, units (`2 in + 5 mm`) and `sqrt`,
+  Formulas take `+ - * / ^`, brackets, units (`2 in + 5 mm`, feet and inches
+  as `5'6"` or `1'-6"`, fractions as `3/8"` or `1 1/2"`) and `sqrt`,
   `abs`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `floor`, `ceil`,
   `round`, `min`, `max` - `floor(length / pitch)` is how many fit. Changing
   the project's unit changes no size: plain numbers in formulas are given

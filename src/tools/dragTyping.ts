@@ -161,6 +161,9 @@ export class DragTyping {
     this.display = t.show ?? null;
     this.unit = t.kind === "length" ? UNIT_LABEL[units()] : t.kind === "angle" ? "°" : "";
     if (e.key === "Enter") {
+      // (Typed text that is no value, its box marked "?": not finished with the last value it read on the way,
+      // 1,000 finished as 1.)
+      if (this.text && evaluate(this.text.replace(/(\d),$/, "$1."), t.kind) === null) return true;
       this.text = "";
       this.app.ui.setLabel(0, 0, null);
       t.commit();
@@ -182,10 +185,13 @@ export class DragTyping {
     if (e.key === "Backspace") {
       this.text = this.text.slice(0, -1);
     } else if (e.key.length === 1 && /[0-9.,+\-*/()a-z"' ]/i.test(e.key)) {
-      this.text += e.key === "," ? "." : e.key;
+      // (A comma stays a comma: read as a decimal comma where it is one, as in a value box. Made a point, min(10,20)
+      // was 10.2 and 1,000 was 1. One at the end is a decimal comma on its way.)
+      this.text += e.key;
     } else return false;
-    const v = this.text ? evaluate(this.text, t.kind) : null;
-    if (v !== null) t.apply(v, this.text);
+    const typed = this.text.replace(/(\d),$/, "$1.");
+    const v = typed ? evaluate(typed, t.kind) : null;
+    if (v !== null) t.apply(v, typed);
     else if (!this.text) t.cancel?.();
     this.show(v === null && !!this.text);
     return true;

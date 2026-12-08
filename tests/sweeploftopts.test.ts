@@ -1,7 +1,7 @@
 // Sweep's Profile position, Orientation and Corners; Loft's start and end continuity.
 // Run: npx tsx tests/sweeploftopts.test.ts
 import type { Feature, Vec3 } from "../src/doc/types";
-import { after, check, circle, done, line, near, poly, rect, sketch, volume, XY, XZ, YZ } from "./kit";
+import { after, check, circle, done, health, line, near, poly, rect, sketch, volume, XY, XZ, YZ } from "./kit";
 import { arrangement, regionRef } from "../src/sketch/regions";
 import { followSplit, splitAny } from "../src/sketch/edit";
 
@@ -120,6 +120,100 @@ const sq = sketch("q", YZ(), [poly("r", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
   const wide = sketch("t", YZ(), [poly("wr", [[-9, 0], [9, 0], [9, 2], [-9, 2]])]);
   const w = await after([sq15, wide, { id: "W", name: "W", type: "sweep", source: { kind: "profile", sketch: "t", regions: regions(wide) }, path: { kind: "sketch", sketch: "w", entities: ["wl"] }, mode: "new" } as Feature], "W");
   check("...one 18 wide flat on the same square: still said or refused", !!w.err || (w.r.notes ?? []).some((n) => /too short/.test(n.message)), [w.err, w.r.notes]);
+}
+
+// A circle round the middle of a side of a closed path of lines and arcs (a rounded square), twisted: a round tube
+// all the same. It came out squashed and a third too small, nothing said.
+{
+  const r = 5;
+  const arc = (id: string, cx: number, cy: number, a0: number) => ({ id, kind: "arc", a: [cx + r * Math.cos(a0), cy + r * Math.sin(a0)], m: [cx + r * Math.cos(a0 + Math.PI / 4), cy + r * Math.sin(a0 + Math.PI / 4)], b: [cx + r * Math.cos(a0 + Math.PI / 2), cy + r * Math.sin(a0 + Math.PI / 2)] }) as never;
+  const rr = sketch("rr", XY(), [line("a", [5, 0], [35, 0]), arc("ab", 35, 5, -Math.PI / 2), line("b", [40, 5], [40, 35]), arc("bc", 35, 35, 0), line("c", [35, 40], [5, 40]), arc("cd", 5, 35, Math.PI / 2), line("d", [0, 35], [0, 5]), arc("da", 5, 5, Math.PI)]);
+  const dot = sketch("rk", YZ(20), [circle("rkc", 0, 0, 1)]);
+  const s = await after([rr, dot, { id: "T", name: "T", type: "sweep", source: { kind: "profile", sketch: "rk", regions: regions(dot) }, path: { kind: "sketch", sketch: "rr", entities: ["a", "ab", "b", "bc", "c", "cd", "d", "da"] }, mode: "new", twist: 90 } as Feature], "T");
+  const want = Math.PI * (4 * 30 + 2 * Math.PI * 5);
+  check("a twisted circle round a rounded square from the middle of a side: a round tube", !s.err && near(volume(s.body), want, want * 1e-4) && near(bounds(s.body)![1][2], 1, 1e-3), { err: s.err, v: volume(s.body), want, b: bounds(s.body) });
+}
+
+// Round a closed path (a circle) the profile's end meets its start: twisted 45 a square met itself askew, and the
+// body came out glued together all the same, bulging past the square's corners, nothing said. Now refused; 90
+// builds, and a 2 x 4 oblong turned a whole turn.
+{
+  const ring = sketch("cp", XY(), [circle("cpc", 0, 0, 20)]);
+  const along = (sk: Feature, twist: number): Feature => ({ id: "C", name: "C", type: "sweep", source: { kind: "profile", sketch: sk.id, regions: regions(sk) }, path: { kind: "sketch", sketch: "cp", entities: ["cpc"] }, mode: "new", twist }) as Feature;
+  const sq4 = sketch("cq", XZ(), [rect("cqr", 18, -2, 22, 2)]);
+  const askew = await after([ring, sq4, along(sq4, 45)], "C");
+  check("a square twisted 45 round a closed path: refused, with why", !!askew.err && /turned against itself/.test(askew.err), askew.err);
+  const quarter = await after([ring, sq4, along(sq4, 90)], "C");
+  check("...twisted 90: built, the right size, no wider than the square's corners", !quarter.err && near(health(quarter.body!).volume, 2 * Math.PI * 20 * 16, 2 * Math.PI * 20 * 16 * 3e-3) && bounds(quarter.body)![1][2] < 2 * Math.SQRT2 + 1e-3, { err: quarter.err, v: quarter.body && health(quarter.body).volume, b: bounds(quarter.body) });
+  const oblong = sketch("cq", XZ(), [rect("cqr", 19, -2, 21, 2)]);
+  const whole = await after([ring, oblong, along(oblong, 360)], "C");
+  check("...a 2 x 4 oblong twisted 360: built", !whole.err && near(health(whole.body!).volume, 2 * Math.PI * 20 * 8, 2 * Math.PI * 20 * 8 * 3e-3), { err: whole.err, v: whole.body && health(whole.body).volume });
+  const oblong90 = await after([ring, oblong, along(oblong, 90)], "C");
+  check("...twisted 90: refused", !!oblong90.err && /turned against itself/.test(oblong90.err), oblong90.err);
+  // A 6 x 6 square with a round hole of 3 in its middle, twisted 90 round it: refused after 20 s as leaving nothing
+  // solid, though the square and the hole each built. Now the square ring with its round tunnel inside.
+  const holed = sketch("cq", XZ(), [rect("cqr", 17, -3, 23, 3), circle("cqh", 20, 0, 1.5)]);
+  const ringed = { ...along(holed, 90), source: { kind: "profile", sketch: "cq", regions: regions(holed).filter((r: any) => r.a > 20) } } as Feature;
+  const tube = await after([ring, holed, ringed], "C");
+  const tv = 2 * Math.PI * 20 * (36 - Math.PI * 2.25);
+  check("...a square with a round hole twisted 90: built, the hole's tube taken out", !tube.err && !!tube.body && health(tube.body).valid && near(volume(tube.body), tv, tv * 1e-4), { err: tube.err, v: tube.body && volume(tube.body), want: tv });
+}
+
+// A profile not square to the path where it stands, the sweep from the kernel not a sound solid: a circle at 45
+// degrees to an L path with mitred corners never finished (the repair went on for ever); one standing edge-on to the
+// path's first leg came out as a body of no volume, or two pieces "repaired". Now said; square to the path, or
+// moved onto its start, they build.
+{
+  const L = sketch("lp", XY(), [poly("lpl", [[0, 0], [40, 0], [40, 40]], false)]);
+  const along = (sk: Feature, extra: Record<string, unknown> = {}): Feature => ({ id: "B", name: "B", type: "sweep", source: { kind: "profile", sketch: sk.id, regions: regions(sk) }, path: { kind: "sketch", sketch: "lp", entities: ["lpl"] }, mode: "new", ...extra }) as Feature;
+  const slant = sketch("lq", { origin: [0, 0, 0], normal: [Math.SQRT1_2, Math.SQRT1_2, 0], xDir: [-Math.SQRT1_2, Math.SQRT1_2, 0] }, [circle("lqc", 0, 0, 2)]);
+  const t0 = Date.now();
+  const tilted = await after([L, slant, along(slant, { corner: "mitre" })], "B");
+  check("a circle at 45 degrees to an L path, mitred: said, at once", !!tilted.err && /doesn't stand square/.test(tilted.err) && Date.now() - t0 < 20000, { err: tilted.err, ms: Date.now() - t0 });
+  const edge = sketch("lq", XZ(), [circle("lqc", 20, 0, 2)]);
+  for (const corner of ["round", "mitre"]) {
+    const s = await after([L, edge, along(edge, { corner })], "B");
+    check(`a circle edge-on to the first leg (${corner}): said, no body`, !!s.err && /doesn't stand square/.test(s.err) && !s.body, { err: s.err, v: s.body && health(s.body).volume });
+  }
+  const moved = await after([L, edge, along(edge, { position: "start" })], "B");
+  check("...moved onto the path's start: built", !moved.err && health(moved.body!).solids === 1 && health(moved.body!).volume > Math.PI * 4 * 79, { err: moved.err, v: moved.body && health(moved.body).volume });
+  const square = sketch("lq", YZ(), [circle("lqc", 0, 0, 2)]);
+  const ok = await after([L, square, along(square, { corner: "mitre" })], "B");
+  check("...square to the path, mitred: built, the right size", !ok.err && near(health(ok.body!).volume, Math.PI * 4 * 80, 1e-3), { err: ok.err, v: ok.body && health(ok.body).volume });
+}
+
+// A tube drawn 1 mm off an L path towards the inside of its bend, round corners: it runs into itself at the corner.
+// "Try a smaller value, or another face" was all that was said. Now the corner is named, with what builds: mitred, it
+// does; so does the corner rounded in the path's sketch.
+{
+  const L = sketch("op", XY(), [line("opa", [0, 0], [40, 0]), line("opb", [40, 0], [40, 30])]);
+  const off = sketch("oq", YZ(), [circle("oqc", 1, 0, 2)]);
+  const along = (path: string[], extra: Record<string, unknown> = {}): Feature => ({ id: "O", name: "O", type: "sweep", source: { kind: "profile", sketch: "oq", regions: regions(off) }, path: { kind: "sketch", sketch: "op", entities: path }, mode: "new", ...extra }) as Feature;
+  const round = await after([L, off, along(["opa", "opb"])], "O");
+  check("a tube off the path across a sharp corner, round corners: the corner is named", !!round.err && /sharp corner of the path/.test(round.err) && /Mitre/.test(round.err), round.err);
+  const mitre = await after([L, off, along(["opa", "opb"], { corner: "mitre" })], "O");
+  check("...mitred: built, sound", !mitre.err && health(mitre.body!).solids === 1 && health(mitre.body!).valid, mitre.err);
+  const s = Math.SQRT1_2;
+  const Lr = sketch("op", XY(), [line("opa", [0, 0], [35, 0]), { id: "opr", kind: "arc", a: [35, 0], m: [35 + 5 * s, 5 - 5 * s], b: [40, 5] } as never, line("opb", [40, 5], [40, 30])]);
+  const rounded = await after([Lr, off, along(["opa", "opr", "opb"])], "O");
+  check("...the corner rounded in the path's sketch: built, sound", !rounded.err && health(rounded.body!).solids === 1 && health(rounded.body!).valid, rounded.err);
+}
+
+// A closed loop of four 6 x 6 squares round an axis, no centre line: it came out torn open, and "try a smaller value,
+// or another face" was all that was said. Now it says to pick the loop's centre line; with it, the ring builds (6 x 6
+// round a circle of 20: 2 pi 20 x 36).
+{
+  const secs = [0, 1, 2, 3].map((i) => {
+    const r = (i * Math.PI) / 2;
+    const [c, s] = [Math.cos(r), Math.sin(r)];
+    return sketch(`cl${i}`, { origin: [20 * c, 20 * s, 0], normal: [-s, c, 0], xDir: [c, s, 0] }, [rect(`cl${i}r`, -3, -3, 3, 3)]);
+  });
+  const centre = sketch("clg", XY(), [circle("clgc", 0, 0, 20)]);
+  const ring = (extra: Record<string, unknown> = {}): Feature => ({ id: "R", name: "R", type: "loft", sections: secs.map((s) => ({ kind: "profile", sketch: s.id, regions: regions(s) })), ruled: false, mode: "new", closed: true, ...extra }) as Feature;
+  const alone = await after([...secs, ring()], "R");
+  check("a closed loop of squares, no centre line: says to pick one", !!alone.err && /Centre line/.test(alone.err), alone.err);
+  const guided = await after([centre, ...secs, ring({ guide: { kind: "sketch", sketch: "clg", entities: ["clgc"] } })], "R");
+  check("...with the centre line: a ring of 2 pi 20 x 36", !guided.err && near(health(guided.body!).volume, 2 * Math.PI * 20 * 36, 1e-2), { err: guided.err, v: guided.body && health(guided.body).volume });
 }
 
 void XZ;

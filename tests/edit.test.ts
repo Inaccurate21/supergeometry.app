@@ -18,6 +18,18 @@ const checks: [string, () => void][] = [
     const out = trim(es, "l", [15, 0]);
     assert.equal(out.filter((e) => e.kind === "line").length, 4);
   }],
+  ["trim tapped right on a crossing: one piece goes, the nearer, of the curve tapped only", () => {
+    const v: SketchEntity = { id: "v", kind: "line", a: [0, -10], b: [0, 10] };
+    // Crossed in its middle: it went whole.
+    const one = trim([{ id: "h", kind: "line", a: [-10, 0], b: [10, 0] }, v], "h", [0, 0]);
+    assert.deepEqual(one.map((e) => e.id).sort(), ["h", "v"]);
+    // Crossed twice, tapped on the first crossing: the short end piece goes, the middle and far pieces stay.
+    const w: SketchEntity = { id: "w", kind: "line", a: [10, -10], b: [10, 10] };
+    const two = trim([{ id: "h", kind: "line", a: [-4, 0], b: [30, 0] }, v, w], "h", [0, 0]);
+    const left = two.filter((e) => e.kind === "line" && e.a[1] === 0 && e.b[1] === 0).map((e) => e.kind === "line" ? [e.a[0], e.b[0]] : []);
+    assert.deepEqual(left, [[0, 10], [10, 30]]);
+    assert.ok(two.some((e) => e.id === "v") && two.some((e) => e.id === "w"));
+  }],
   ["trim one side of a rect", () => {
     const es: SketchEntity[] = [{ id: "r", kind: "rect", center: [0, 0], w: 20, h: 10, rotation: 0 }];
     const out = trim(es, "r", [0, 5]);

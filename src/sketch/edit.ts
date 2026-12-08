@@ -1,7 +1,7 @@
 // Pure sketch-editing operations (no UI): trim, extend, offset, fillet,
 // transforms, projection of 3D edges, and text outlines.
 
-import type { OutlineOffset, PlaneDef, SketchConstraint, SketchEntity, Vec2, Vec3 } from "../doc/types";
+import type { Feature, OutlineOffset, PlaneDef, RegionRef, SketchConstraint, SketchEntity, SketchFeature, Vec2, Vec3 } from "../doc/types";
 import { roundSig, toPlane, toWorld } from "../geom";
 import type { Arrangement, Region } from "./regions";
 import { constraintError, pointOf, pointsOf, refsOf, sizeOf, solve } from "./constraints";
@@ -285,17 +285,29 @@ export function trim(entities: SketchEntity[], id: string, at: Vec2): SketchEnti
   // circle starts left a piece of no length when the circle was trimmed.)
   if (closed && ts.length > 1 && ts[ts.length - 1] - ts[0] > 1 - 1e-6) ts.pop();
   const keep: [number, number][] = [];
+  // Tapped right on a crossing, the pieces both sides of it hold the tap: only the one whose middle is nearest the tap
+  // goes (both went, and a line crossed in its middle was removed whole).
+  const nearest = (spans: [number, number][]): [number, number] => {
+    const off = ([t0, t1]: [number, number]) => {
+      const m = (t0 + t1) / 2;
+      const q = evalPrim(prim, closed ? m - Math.floor(m) : m);
+      return Math.hypot(q[0] - at[0], q[1] - at[1]);
+    };
+    return spans.reduce((a, b) => (off(b) < off(a) ? b : a));
+  };
+  const holds = ([t0, t1]: [number, number]) => tap >= t0 - 1e-9 && tap <= t1 + 1e-9;
   if (closed) {
     if (ts.length < 2) return list.filter((e) => e.id !== target!.id);
     // The removed piece is between the crossings around the tap (cyclically).
-    let lo = ts[ts.length - 1] - 1;
-    let hi = ts[0];
-    for (let i = 0; i < ts.length - 1; i++) if (tap >= ts[i] && tap <= ts[i + 1]) ((lo = ts[i]), (hi = ts[i + 1]));
-    if (tap > ts[ts.length - 1]) ((lo = ts[ts.length - 1]), (hi = ts[0] + 1));
+    const spans: [number, number][] = ts.slice(0, -1).map((t, i) => [t, ts[i + 1]]);
+    spans.push([ts[ts.length - 1], ts[0] + 1], [ts[ts.length - 1] - 1, ts[0]]);
+    const [lo, hi] = nearest(spans.filter(holds).length ? spans.filter(holds) : [spans[spans.length - 1]]);
     keep.push([hi, lo + 1]);
   } else {
     const cuts = [0, ...ts.filter((t) => t > 1e-6 && t < 1 - 1e-6), 1];
-    for (let i = 0; i < cuts.length - 1; i++) if (!(tap >= cuts[i] && tap <= cuts[i + 1])) keep.push([cuts[i], cuts[i + 1]]);
+    const spans: [number, number][] = cuts.slice(0, -1).map((t, i) => [t, cuts[i + 1]]);
+    const gone = nearest(spans.filter(holds).length ? spans.filter(holds) : spans);
+    for (const sp of spans) if (sp !== gone) keep.push(sp);
   }
   const pieces = keep.map(([t0, t1]) => {
     const piece = pieceEntity(prim, t0, t1, target!.construction);
@@ -2253,6 +2265,9 @@ export function centreArc(id: string, c: Vec2, start: Vec2, toward: Vec2, anticl
   while (!anticlockwise && sw > Math.PI) sw -= 2 * Math.PI;
   while (!anticlockwise && sw < -Math.PI) sw += 2 * Math.PI;
   if (Math.abs(sw) < 1e-6) return null;
+  // Angles typed all the way round (0 to 360, or an end the same as the start): the whole circle. It made an arc
+  // whose two ends were one point, a curve of no length that drew nothing and made no shape.
+  if (anticlockwise && sw > 2 * Math.PI - 1e-9) return { id, kind: "circle", center: [c[0], c[1]], radius: r };
   const at = (t: number): Vec2 => [c[0] + r * Math.cos(t), c[1] + r * Math.sin(t)];
   return { id, kind: "arc", a: start, m: at(t0 + sw / 2), b: at(t0 + sw) };
 }
@@ -2355,6 +2370,60 @@ export function outlineOffsetCurves(boundary: SketchEntity[], links: OutlineOffs
     made.forEach((e, k) => out.push({ ...e, id: `lnk-${o.id}-${k}` }));
   }
   return out;
+}
+
+/**
+ * A sketch on a face taken off it (moved or copied to another plane): the face's outline and its offsets, made from
+ * the face on every rebuild, become curves of the sketch's own where they are now (`boundary`, as the last rebuild
+ * made them), under new ids, its constraints to them kept. (They were dropped: an extrude of a shape made with the
+ * outline said its profile no longer exists, and a copy of such a shape came out empty.) `rename` is old id to new.
+ */
+export function bakeOutline(s: SketchFeature, boundary: SketchEntity[] | undefined): { sketch: SketchFeature; rename: Map<string, string> } {
+  const rename = new Map<string, string>();
+  const own = (boundary ?? []).filter((e) => e.id.startsWith("bnd-") || e.id.startsWith("lnk-"));
+  const taken = new Set(s.entities.map((e) => e.id));
+  for (const e of own) {
+    let id = `fo-${e.id}`;
+    while (taken.has(id)) id += "_";
+    taken.add(id);
+    rename.set(e.id, id);
+  }
+  // (Plain curves: no longer the body edge each was made from.)
+  const plain = own.map((e) => {
+    const c = { ...structuredClone(e), id: rename.get(e.id)! } as SketchEntity & { edge?: unknown };
+    delete c.edge;
+    return c as SketchEntity;
+  });
+  const sketch: SketchFeature = { ...s, entities: [...s.entities, ...plain] };
+  delete sketch.attachedTo;
+  delete sketch.outlineOffsets;
+  if (s.constraints?.length && rename.size) sketch.constraints = JSON.parse(JSON.stringify(s.constraints).replace(/"((?:bnd|lnk)-[^"]*)"/g, (m, id: string) => (rename.has(id) ? `"${rename.get(id)}"` : m)));
+  return { sketch, rename };
+}
+
+/** Shapes of sketch `sketch` that steps use, named by their curves: those curves renamed (see bakeOutline). */
+export function renameRegionCurves(features: Feature[], sketch: string, rename: Map<string, string>): boolean {
+  let changed = false;
+  if (!rename.size) return changed;
+  const walk = (o: unknown): void => {
+    if (!o || typeof o !== "object") return;
+    if (Array.isArray(o)) return o.forEach(walk);
+    const r = o as { kind?: unknown; sketch?: unknown; regions?: unknown };
+    if (r.kind === "profile" && r.sketch === sketch && Array.isArray(r.regions)) {
+      for (const g of r.regions as RegionRef[]) {
+        if (!g.k?.some((id) => rename.has(id))) continue;
+        // Sorted as before (the places along each curve go with it).
+        const pairs = g.k.map((id, i) => ({ id: rename.get(id) ?? id, s: g.s?.[i] }));
+        pairs.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+        g.k = pairs.map((p) => p.id);
+        if (g.s?.length === pairs.length) g.s = pairs.map((p) => p.s!);
+        changed = true;
+      }
+    }
+    for (const v of Object.values(o)) walk(v);
+  };
+  walk(features);
+  return changed;
 }
 
 /**

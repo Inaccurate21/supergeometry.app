@@ -1048,6 +1048,8 @@ export class SketchTool implements Tool {
     const angle = c.prop === "angle" || c.prop === "turn";
     const v = evaluate(text, angle ? "angle" : "length");
     if (v === null || (!angle && !(v > 0))) return false;
+    // (A whole turn is the most an angle can be: 430 was taken, and stood there as 430 over an angle of 70.)
+    if (angle && Math.abs(v) > 360 + 1e-9) return this.app.ui.toast("An angle can be 360° at most"), false;
     const before = this.constraints;
     this.pendingExpr = isExpression(text) ? text.trim() : null;
     this.setConstraintValue(id, v);
@@ -4913,7 +4915,7 @@ export class SketchTool implements Tool {
       // Arc through both ends with that radius, bulging the pointer's way (the
       // short way round, unless the pointer is further out than the radius).
       const h = d / 2;
-      const r = Math.max(L.r, h);
+      const r = Math.max(Math.abs(L.r), h);
       const mid: Vec2 = [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2];
       const far = Math.abs((c[0] - mid[0]) * n[0] + (c[1] - mid[1]) * n[1]) > r;
       const s = far ? r + Math.sqrt(r * r - h * h) : r - Math.sqrt(r * r - h * h);
@@ -5150,8 +5152,11 @@ export class SketchTool implements Tool {
           this.locks.ang = (Math.atan2(pt[1] - a[1], pt[0] - a[0]) * 180) / Math.PI;
         }
         if (this.locks.len !== undefined) {
-          const expr = this.lenExpr?.v === this.locks.len ? this.lenExpr.text : undefined;
-          cs.push({ id: uid(), type: "dim", curves: [id], prop: "length", value: this.locks.len, ...(expr ? { expr } : {}) });
+          // (Typed below 0: drawn back the other way, its length above 0 and its angle the way it points - see the
+          // shapes' sizes below.)
+          if (this.locks.len < 0 && this.locks.ang !== undefined) this.locks.ang = (Math.atan2(pt[1] - a[1], pt[0] - a[0]) * 180) / Math.PI;
+          const expr = this.lenExpr?.v === this.locks.len && this.locks.len > 0 ? this.lenExpr.text : undefined;
+          cs.push({ id: uid(), type: "dim", curves: [id], prop: "length", value: Math.abs(this.locks.len), ...(expr ? { expr } : {}) });
         }
         this.lenExpr = null;
         if (this.locks.ang !== undefined && !cs.some((x) => x.type === "horizontal" || x.type === "vertical")) cs.push({ id: uid(), type: "dim", curves: [id], prop: "angle", value: this.locks.ang });
@@ -5197,8 +5202,11 @@ export class SketchTool implements Tool {
           const L = this.locks;
           // Typed with a variable ("bore"): the dimension keeps it, so it follows the variable.
           const dim = (prop: string, key: string) => {
-            const value = L[key];
-            if (value === undefined) return;
+            const typed = L[key];
+            if (typed === undefined) return;
+            // A size typed below 0 draws the shape the other way: its size is the same, above 0. (Kept as typed, no
+            // shape could have it, and the solver shrank the shape to nothing.)
+            const value = Math.abs(typed);
             const x = this.lockExprs[key];
             cs.push({ id: uid(), type: "dim", curves: [e.id], prop, value, ...(x && Math.abs(x.v - value) < 1e-9 ? { expr: x.text } : {}) });
           };
@@ -5209,15 +5217,28 @@ export class SketchTool implements Tool {
             dim("h", "h");
           }
           // An arc's typed radius (a centre arc's in the box on its radius line too) is kept as a dimension.
-          if (e.kind === "arc") dim("radius", memory.arc === "center" && L.r === undefined ? "len" : "r");
-          if (e.kind === "circle") dim("diameter", "r");
+          // (A centre arc typed all the way round is the whole circle: its typed radius kept the same way.)
+          if (e.kind === "arc" || k === "arc") {
+            const key = memory.arc === "center" && L.r === undefined ? "len" : "r";
+            // A radius too small to reach between the arc's ends: the arc is the half circle the preview showed, and
+            // that is the size kept. (The typed one went on as a dimension no arc there can meet, and the sketch
+            // could not be solved.)
+            const made = e.kind === "arc" ? arcFrom3(e.a, e.m, e.b)?.r : e.kind === "circle" ? e.radius : undefined;
+            const typed = L[key];
+            if (made !== undefined && typed !== undefined && Math.abs(typed) < made * (1 - 1e-9)) {
+              this.app.ui.toast(`An arc between those ends can't be smaller than R${fmtLen(made)}: it is drawn at that`);
+              L[key] = made;
+            }
+            dim("radius", key);
+          }
+          if (e.kind === "circle" && k !== "arc") dim("diameter", "r");
           if (e.kind === "polygon") dim("radius", "r");
           // (Typed across its flats: kept as the radius that makes it.)
           if (e.kind === "polygon" && L.r === undefined && L.af !== undefined) cs.push({ id: uid(), type: "dim", curves: [e.id], prop: "radius", value: e.radius });
           if (e.kind === "ellipse") (dim("dx", "rx"), dim("dy", "ry"));
           this.lockExprs = {};
           // A centre placed on an existing point stays on it.
-          const centred = (e.kind === "circle" && memory.circle === "center") || e.kind === "polygon" || e.kind === "ellipse" || (e.kind === "rect" && memory.rect === "center") || (e.kind === "arc" && memory.arc === "center");
+          const centred = (e.kind === "circle" && memory.circle === "center") || e.kind === "polygon" || e.kind === "ellipse" || (e.kind === "rect" && memory.rect === "center") || (k === "arc" && memory.arc === "center");
           if (settings.value.autoConstrain && centred && this.startRef) {
             cs.push({ id: uid(), type: "coincident", pts: [{ e: e.id, p: "c" }, this.startRef] });
           } else if (centred && e.kind !== "rect") cs.push(...this.snapKeeps(this.startSnap, { e: e.id, p: "c" }));
@@ -5235,8 +5256,9 @@ export class SketchTool implements Tool {
           if (e.kind === "arc" && memory.arc === "3pt" && settings.value.autoConstrain) {
             if (this.startRef) cs.push({ id: uid(), type: "coincident", pts: [{ e: e.id, p: "a" }, this.startRef] });
             if (this.secondRef) cs.push({ id: uid(), type: "coincident", pts: [{ e: e.id, p: "b" }, this.secondRef] });
-            // Bent to run smoothly on from a line (the Tangent snap): it stays that way.
-            for (const curve of new Set(this.cursor?.tan ?? [])) cs.push({ id: uid(), type: "tangent", curves: [curve, e.id] });
+            // Bent to run smoothly on from a line (the Tangent snap): it stays that way. (Not with a radius typed: the
+            // bend is then the radius's, wherever the pointer was - kept tangent as well, the sketch could not be solved.)
+            for (const curve of new Set(L.r === undefined ? (this.cursor?.tan ?? []) : [])) cs.push({ id: uid(), type: "tangent", curves: [curve, e.id] });
           }
           this.secondRef = null;
         }
@@ -5437,7 +5459,7 @@ export class SketchTool implements Tool {
         const rot = Math.atan2(b[1] - a[1], b[0] - a[0]);
         let ry = rx / 2;
         if (c) ry = Math.abs((c[1] - a[1]) * Math.cos(rot) - (c[0] - a[0]) * Math.sin(rot));
-        if (this.locks.ry !== undefined) ry = this.locks.ry / 2;
+        if (this.locks.ry !== undefined) ry = Math.abs(this.locks.ry) / 2;
         return rx > 1e-9 && ry > 1e-9 ? { id, kind: "ellipse", center: a, rx, ry, rotation: rot } : null;
       }
       case "spline":

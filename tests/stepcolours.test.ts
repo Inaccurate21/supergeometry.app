@@ -72,5 +72,27 @@ check("colours written with exponents (1.E+000)", ex[0] === "#0000ff" && ex[1] =
   const named = await (await exportBodies(fs, "step", undefined, undefined, { a: "Hinge leaf", b: "  " })).text();
   const parts = [...named.matchAll(/PRODUCT\('([^']*)'/g)].map((m) => m[1]);
   check("a body's name from Items is the part's name in the STEP file; the others keep theirs", parts.join() === "Hinge leaf,Body 2,Body 3", parts.join(" | "));
+  // Letters beyond plain ASCII in the file's own code (\X2\...\X0\), as the standard asks: they were written as they
+  // were, and other programs showed odd letters.
+  const intl = await (await exportBodies(fs, "step", undefined, colours, { a: "Träger", b: "日本 😀", c: "A\\B" })).text();
+  const got = [...intl.matchAll(/PRODUCT\('((?:[^']|'')*)'/g)].map((m) => m[1]);
+  check(
+    "names with other letters written in the file's own code, the file plain ASCII",
+    got.join(" | ") === "Tr\\X2\\00E4\\X0\\ger | \\X2\\65E5672C\\X0\\ \\X4\\0001F600\\X0\\ | A\\\\B" && /^[\x00-\x7f]*$/.test(intl),
+    got.join(" | "),
+  );
+  const again = { ...imp, id: "imp2", data: Buffer.from(intl).toString("base64") } as unknown as Feature;
+  const back = await after([again]);
+  check("...and the app reads that file back: three bodies, the colours on them", !back.errors.length && bodies().size === 3 && stepColours(intl).filter(Boolean).length === 2, back.errors.join("; "));
+}
+{
+  // Dark colours come back exactly (#010203 came back black, #202020 as #222222: the light was rounded to 255 steps).
+  const want = ["#010203", "#0a0b0c", "#101820", "#202020", "#2c3e50", "#123456", "#808080", "#fefefe"];
+  const many = want.flatMap((_, i) => block("k" + i, 5, 5, 5, [i * 10, 0, 0]));
+  const of = Object.fromEntries(want.map((c, i) => ["k" + i, c]));
+  for (const time of ["first", "second"]) {
+    const got = stepColours(await (await exportBodies(many, "step", undefined, of)).text());
+    check(`dark colours written and read back exactly (${time} file)`, got.join() === want.join(), got.join(" "));
+  }
 }
 done();

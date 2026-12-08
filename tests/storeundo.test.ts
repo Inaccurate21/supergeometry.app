@@ -255,4 +255,21 @@ const index = (list: { id: string; modified: number }[]) => JSON.stringify(list.
   const auto = JSON.parse(kv().get("autosave")!);
   check("another project's autosave that cannot be kept (device full): that project opens, its work not lost", s.projectId === "X" && s.doc.features.length === 2 && auto.features.length === 2, { id: s.projectId, n: s.doc.features.map((f) => f.id), a: a.doc.features.map((f) => f.id), of: kv().get("autosave-of"), auto: auto.features.map((f: Feature) => f.id) });
 }
+{
+  // Undo steps brought back after a reload get the upgrade an opened project gets (an undo to one brought back the
+  // project as an older app saved it: here a short colour code, and a step twice).
+  full = false;
+  bigFull = false;
+  kv().clear();
+  const s = new DocStore();
+  await s.load();
+  s.commit((d) => ((d.colors = { x: "#F80" }), d.features.push(ext("twice", 1), ext("twice", 1))));
+  s.add(ext("e9", 1));
+  await s.flush();
+  const t = new DocStore();
+  await t.load();
+  t.undo();
+  const ids = t.doc.features.map((f) => f.id).join();
+  check("after a reload, an undo step comes back upgraded as an opened project is", t.doc.colors?.x?.toLowerCase() === "#ff8800" && ids === "twice", { colors: t.doc.colors, ids });
+}
 done();

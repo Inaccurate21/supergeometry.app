@@ -6,6 +6,7 @@ import { arrangement, materialRegions, pointInRegion, onPlane, type Region, regi
 import { pointInPoly } from "../sketch/curves";
 import type { MenuRow, ToolItem, UI } from "../ui/ui";
 import { settings } from "../settings";
+import { appKey } from "../ui/keymap";
 import type { PointerHandler } from "../view/input";
 import type { Highlight, PickHit, Viewport } from "../view/viewport";
 
@@ -361,8 +362,9 @@ export function viewMenu(app: AppContext, x: number, y: number, head: (MenuRow |
   const s = settings.value;
   const flip = (k: "showGrid" | "showAxes" | "showEdges" | "showHiddenEdges", label: string): MenuRow => ({ label, checked: s[k], run: () => settings.set(k, !settings.value[k]) });
   const view: MenuRow[] = [
-    { label: "Zoom to Fit", shortcut: "F", run: () => app.view.fitAll() },
-    { label: "Select Through", shortcut: "Ctrl+Shift+S", checked: app.view.selectThrough, run: () => app.view.setSelectThrough(!app.view.selectThrough) },
+    // (F fits the view only with nothing picked and no tool open: with a pick it is Fillet's, in a tool nothing.)
+    { label: "Zoom to Fit", shortcut: appKey("app:fit", head.length ? undefined : "F"), run: () => app.view.fitAll() },
+    { label: "Select Through", shortcut: appKey("app:through", "Ctrl+Shift+S"), checked: app.view.selectThrough, run: () => app.view.setSelectThrough(!app.view.selectThrough) },
     flip("showGrid", "Show Grid"),
     flip("showAxes", "Show World Axes"),
     flip("showEdges", "Show Edges"),

@@ -261,4 +261,25 @@ for (const [name, fn] of checks) {
   }
 }
 
+{
+  // Perpendicular or Parallel on two lines joined at an end: the second turns round the joint, both keep their length.
+  // It turned round its middle and the joint pulled it back (a line of 8 came out 4.7, the other stretched).
+  const { addForUser } = await import("../src/sketch/constraints");
+  for (const type of ["perpendicular", "parallel"] as const)
+    for (const deg of [10, 45, 120, 170])
+      for (const end of ["a", "b"] as const) {
+        const t = (deg * Math.PI) / 180;
+        const far: [number, number] = [10 + 8 * Math.cos(t), 8 * Math.sin(t)];
+        const es = [L("a", [0, 0], [10, 0]), end === "a" ? L("b", [10, 0], far) : L("b", far, [10, 0])];
+        const cs: SketchConstraint[] = [coin("a", "b", "b", end), { id: "h", type: "horizontal", curves: ["a"] }, { id: "f", type: "fix", pts: [{ e: "a", p: "a" }], at: [0, 0] }];
+        const r = addForUser(es, cs, [{ id: "p", type, curves: ["a", "b"] }], "b");
+        const [p, q] = r.result.entities as any[];
+        const lb = Math.hypot(q.b[0] - q.a[0], q.b[1] - q.a[1]);
+        const la = Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]);
+        const good = r.ok && Math.abs(lb - 8) < 1e-6 && Math.abs(la - 10) < 1e-6;
+        if (!good) failed++;
+        console.log(good ? "ok  " : "FAIL", `${type} on joined lines ${deg} degrees apart (joined at ${end}): turned round the joint, lengths kept`, good ? "" : `${la} ${lb}`);
+      }
+}
+
 process.exit(failed ? 1 : 0);

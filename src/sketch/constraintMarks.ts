@@ -12,7 +12,7 @@ import { arcFrom3 } from "./curves";
 export type DimShape =
   | { kind: "span"; a: Vec2; b: Vec2; out: Vec2 }
   | { kind: "round"; c: Vec2; rim: Vec2; across: boolean }
-  | { kind: "angle"; v: Vec2; d1: Vec2; d2: Vec2 };
+  | { kind: "angle"; v: Vec2; d1: Vec2; d2: Vec2; reflex?: boolean };
 
 /** A mark, in the sketch's own space. */
 export interface PlacedMark {
@@ -239,7 +239,8 @@ function dimShape(c: SketchConstraint, get: (id: string) => SketchEntity | undef
     const t = ((other.a[0] - e.a[0]) * d2[1] - (other.a[1] - e.a[1]) * d2[0]) / den;
     const v: Vec2 = [e.a[0] + d1[0] * t, e.a[1] + d1[1] * t];
     const far = (l: { a: Vec2; b: Vec2 }, d: Vec2): Vec2 => (Math.hypot(l.a[0] - v[0], l.a[1] - v[1]) > Math.hypot(l.b[0] - v[0], l.b[1] - v[1]) ? [-d[0], -d[1]] : d);
-    return { kind: "angle", v, d1: far(e, d1), d2: far(other, d2) };
+    // (Over 180: the long way round, on the outside of the corner.)
+    return { kind: "angle", v, d1: far(e, d1), d2: far(other, d2), reflex: c.value !== undefined && Math.abs(c.value) % 360 > 180 + 1e-9 };
   }
   return null;
 }

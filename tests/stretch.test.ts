@@ -96,6 +96,30 @@ for (const [name, make, k] of cases) {
   const v = vol(debugBodies().get("b"));
   const want = Math.PI * (100 * 20 - 81 * 19) * 1.5;
   check("... shelled before the Scale: hollow, stretched", !before.errors.length && Math.abs(v - want) < want * 2e-3, `${v.toFixed(1)} want ${want.toFixed(1)} ${before.errors.map((e: any) => e.message)}`);
+  // (It said to move Shell above the Scale in History, which cannot be done: steps are not moved. It says how.)
+  check("... and how to put it before the Scale: with a breakpoint", /Insert Breakpoint After/.test(msg) && !/move Shell above/.test(msg), msg);
+  // A ball stretched unevenly, then shelled, broke the engine: refused after the restart, it said to look for a value
+  // far too big or too small. It says it was stretched, as above.
+  const XZ = { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, -1, 0] };
+  const bes = [{ id: "c", kind: "circle", center: [0, 0], radius: 10 }, { id: "l", kind: "line", a: [-25, 0], b: [25, 0] }];
+  const ball: any[] = [
+    { id: "bs", name: "S", type: "sketch", plane: XZ, entities: bes },
+    { id: "b", name: "Ball", type: "revolve", source: { kind: "profile", sketch: "bs", regions: arrangement(bes as any).regions.map(regionRef).filter((r: any) => r.c[1] > 0) }, axis: { origin: [0, 0, 0], dir: [1, 0, 0] }, angle: 360, mode: "new" },
+  ];
+  const refused: any = await regenerate([...ball, stretch, shell(1)], false, ["h"]);
+  const said = refused.errors.map((e: any) => e.message).join(" | ");
+  check("a stretched ball's Shell that broke the engine: refused saying it was stretched", /stretched unevenly/.test(said) && !/far too big/.test(said), said);
+  // One of its two faces opened: refused before the engine is asked (it broke the engine, which was restarted first).
+  const halves: any = await regenerate([...ball, stretch]);
+  const half = halves.bodies.find((x: any) => x.id === "b").faces[0];
+  let opened = "";
+  try {
+    const got: any = await regenerate([...ball, stretch, { ...shell(1), faces: [{ body: "b", center: half.center, normal: half.normal, area: half.area }] }]);
+    opened = got.errors.map((e: any) => e.message).join(" | ");
+  } catch (e) {
+    opened = `broke the engine: ${(e as Error).message}`;
+  }
+  check("a stretched ball with a face opened: refused at once saying it was stretched, the engine not broken", /stretched unevenly/.test(opened) && !/broke/.test(opened), opened);
 }
 {
   // A closed box shelled (a void inside: two skins), and a plate cut in two by a slot (two pieces in one body):
