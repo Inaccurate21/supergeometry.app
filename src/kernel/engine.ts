@@ -7,7 +7,6 @@
 
 import {
   basicFaceExtrusion,
-  exportSTEP,
   getOC,
   genericSweep,
   HASH_CODE_MAX,
@@ -1015,6 +1014,50 @@ function edgeSamples(e: Edge): { pts: [number, number][]; kind: "line" | "circle
 /** The colour of a body that has none of its own, as the view shows it (view/viewport.ts COLORS.body). */
 const STEP_GREY = "#b9bec7";
 
+/**
+ * A STEP file of named, coloured bodies, written as the kernel library's own writer does it, but each colour given
+ * as its exact light (red, green, blue from 0 to 1). The library's writer took the colour as a code of 255 steps of
+ * light, too coarse for dark colours: they came back a few steps off after the file was read again.
+ */
+function writeSTEP(items: { shape: AnyShape; name: string; light: [number, number, number] }[]): Blob {
+  const oc = getOC() as any;
+  const doc = new oc.TDocStd_Document(new oc.TCollection_ExtendedString("XmlOcaf", true));
+  const session = new oc.XSControl_WorkSession();
+  const writer = new oc.STEPCAFControl_Writer(session, false);
+  const progress = new oc.Message_ProgressRange();
+  try {
+    oc.XCAFDoc_ShapeTool.SetAutoNaming(false);
+    const main = doc.Main();
+    const tool = oc.XCAFDoc_DocumentTool.ShapeTool(main);
+    const colours = oc.XCAFDoc_DocumentTool.ColorTool(main);
+    for (const { shape, name, light } of items) {
+      const node = tool.NewShape();
+      tool.SetShape(node, shape.wrapped);
+      oc.TDataStd_Name.Set(node, new oc.TCollection_ExtendedString(name, true));
+      const c = new oc.Quantity_ColorRGBA(light[0], light[1], light[2], 1);
+      colours.SetColor(node, c, oc.XCAFDoc_ColorType.XCAFDoc_ColorSurf);
+      c.delete();
+    }
+    tool.UpdateAssemblies();
+    writer.SetColorMode(true);
+    writer.SetLayerMode(true);
+    writer.SetNameMode(true);
+    oc.Interface_Static.SetIVal("write.surfacecurve.mode", 1);
+    oc.Interface_Static.SetIVal("write.precision.mode", 0);
+    oc.Interface_Static.SetIVal("write.step.assembly", 2);
+    oc.Interface_Static.SetIVal("write.step.schema", 5);
+    if (!writer.Perform(doc, "export.step", progress)) throw new Error("The STEP file could not be written");
+    const file = oc.FS.readFile("/export.step");
+    oc.FS.unlink("/export.step");
+    return new Blob([file], { type: "application/STEP" });
+  } finally {
+    progress.delete();
+    writer.delete();
+    session.delete();
+    doc.delete();
+  }
+}
+
 export async function exportBodies(features: Feature[], format: ExportFormat, only?: string[], colors?: Record<string, string>, given?: Record<string, string>): Promise<Blob> {
   const { ctx, numbers } = await run(features);
   const shapes = [...ctx.bodies.entries()].filter(([id]) => !only || only.includes(id));
@@ -1033,19 +1076,16 @@ export async function exportBodies(features: Feature[], format: ExportFormat, on
   // (The writer takes the colour's numbers for light as it is, not as a screen shows it, and writes them the
   // other way: given the colour as it is on screen, the file said a brighter one. It is given the light.)
   if (format === "step") {
+    // (The light given exactly: rounded to 255 steps of light, a dark colour came back a few steps off.)
     const light = (hex: string) =>
-      "#" +
-      [1, 3, 5]
-        .map((i) => {
-          const c = parseInt(hex.slice(i, i + 2), 16) / 255;
-          const l = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-          return Math.round(l * 255).toString(16).padStart(2, "0");
-        })
-        .join("");
+      [1, 3, 5].map((i) => {
+        const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      }) as [number, number, number];
     const ofBody = (id: string) => (colors?.[id] && /^#[0-9a-f]{6}$/i.test(colors[id]) ? colors[id] : STEP_GREY);
     // A body's name given in Items goes in with it, as into a 3MF (each was Body 1, Body 2... in the other program).
     const named = (id: string) => (typeof given?.[id] === "string" && given[id].trim()) || names.get(id)!;
-    return exportSTEP(shapes.map(([id, shape]) => ({ shape, name: named(id), color: light(ofBody(id)) })));
+    return writeSTEP(shapes.map(([id, shape]) => ({ shape, name: named(id), light: light(ofBody(id)) })));
   }
   // (Written here from the bodies' own meshes: OpenCascade's writer meshes them
   // all as one shape first - gigabytes for a body of thousands of faces.)

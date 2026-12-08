@@ -73,4 +73,14 @@ check("colours written with exponents (1.E+000)", ex[0] === "#0000ff" && ex[1] =
   const parts = [...named.matchAll(/PRODUCT\('([^']*)'/g)].map((m) => m[1]);
   check("a body's name from Items is the part's name in the STEP file; the others keep theirs", parts.join() === "Hinge leaf,Body 2,Body 3", parts.join(" | "));
 }
+{
+  // Dark colours come back exactly (#010203 came back black, #202020 as #222222: the light was rounded to 255 steps).
+  const want = ["#010203", "#0a0b0c", "#101820", "#202020", "#2c3e50", "#123456", "#808080", "#fefefe"];
+  const many = want.flatMap((_, i) => block("k" + i, 5, 5, 5, [i * 10, 0, 0]));
+  const of = Object.fromEntries(want.map((c, i) => ["k" + i, c]));
+  for (const time of ["first", "second"]) {
+    const got = stepColours(await (await exportBodies(many, "step", undefined, of)).text());
+    check(`dark colours written and read back exactly (${time} file)`, got.join() === want.join(), got.join(" "));
+  }
+}
 done();
