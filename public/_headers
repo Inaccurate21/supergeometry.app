@@ -45,7 +45,7 @@
 #   WebAssembly). It may talk to the sync function on the Netlify site (More → Sync & send) wherever it is opened from. Pictures and the Browser window's pages may come from anywhere: they are what the user opens.
 # - Files are what they say they are (nosniff); other sites are told only the site's address, not the page's.
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; font-src 'self' data:; connect-src 'self' data: blob: https://exquisite-eclair-ef47bf.netlify.app; worker-src 'self' blob:; frame-src https: http:; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; font-src 'self' data:; connect-src 'self' data: blob: https://exquisite-eclair-ef47bf.netlify.app https://raw.githubusercontent.com; worker-src 'self' blob:; frame-src https: http:; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'none'
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
 

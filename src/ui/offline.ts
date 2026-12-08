@@ -87,6 +87,16 @@ export class Offline {
    */
   async download(fresh: boolean): Promise<boolean> {
     if (!settings.value.offline || !this.supported) return false;
+    // The app runs from a package kept on this device (from GitHub, or the site's start page): it already opens
+    // with no connection, and the site has no files of the app to download.
+    try {
+      if (await caches.has(PACKAGE)) {
+        if (this.announce) (this.announce = false), this.toast("Ready to work offline. The app opens even with no connection.");
+        return true;
+      }
+    } catch {
+      // (no stores)
+    }
     try {
       const reg = await navigator.serviceWorker.register("./sw.js");
       const worker = reg.active ?? (await navigator.serviceWorker.ready).active;

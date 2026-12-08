@@ -1,7 +1,11 @@
-# Netlify: builds the app from this repository and publishes dist/.
+# Netlify (exquisite-eclair-ef47bf): only the start page that takes the app from GitHub, the service worker and the
+# sync function - the app's own files are not on the site (scripts/netlify-site.ts). Updates come from GitHub.
 [build]
-  command = "npm run build"
-  publish = "dist"
+  command = "npx tsx scripts/netlify-site.ts"
+  publish = "netlify-site"
+
+[functions]
+  directory = "netlify/functions"
 
 [build.environment]
   NODE_VERSION = "22"

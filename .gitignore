@@ -5,3 +5,4 @@ dist/
 shots/
 supergeometry-update-*.zip
 .netlify/
+netlify-site/
