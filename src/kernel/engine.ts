@@ -4853,12 +4853,18 @@ export function threadFace(body: Shape3D, face: Face, pitch: number, left = fals
   const t0 = like ? like.t0 : Math.min(...ts);
   const t1 = like ? like.t1 : Math.max(...ts);
   if (t1 - t0 < pitch) throw new Error("This face is shorter than one turn of the thread");
-  // The groove's section in a plane through the axis: a 60° V from its tip
-  // (the thread's depth) opening past the face.
+  // The groove's section in a plane through the axis: a 60° V opening past the face, its bottom flat at the thread's
+  // depth. Its sides are where the ISO profile has them: the V's point would lie past that bottom, H/6 on a shank,
+  // (P - H)/2 in a hole drawn at the tap-drill size. (The point was at the bottom: the teeth came out a sixth of a
+  // pitch too thick, and a bolt made here did not go into a nut made here, nor into a bought one.)
   const out = inside ? -1 : 1;
   const tip = cy.r - out * depth;
-  const mouth = cy.r + out * 0.2 * pitch;
-  const hm = Math.abs(mouth - tip) * Math.tan(Math.PI / 6);
+  const H = (Math.sqrt(3) / 2) * pitch;
+  const flat = (inside ? (pitch - H) / 2 : H / 6) * Math.tan(Math.PI / 6);
+  // (Out past the face no further than leaves the turns apart there, at most 0.2 P: turns that touched made every cut
+  // find nothing.)
+  const mouth = cy.r + out * Math.min(0.2 * pitch, (0.47 * pitch - flat) / Math.tan(Math.PI / 6) - depth);
+  const hm = Math.abs(mouth - tip) * Math.tan(Math.PI / 6) + flat;
   // The groove stops just short of both ends: its ends never lie on a face of
   // the body (a groove run out through an end face makes OpenCascade's cut
   // take the wrong amount, every start tried), and under a head it mustn't
@@ -4882,7 +4888,7 @@ export function threadFace(body: Shape3D, face: Face, pitch: number, left = fals
       return false;
     }
   };
-  const res = threadCut(body, face, cy, a, pitch, left, inside, depth, tip, mouth, hm, t0, t1, like?.phase, used, like?.anchor, starts);
+  const res = threadCut(body, face, cy, a, pitch, left, inside, depth, tip, mouth, hm, t0, t1, like?.phase, used, like?.anchor, starts, flat);
   if (res) {
     let r = res;
     // (A chamfer that leaves a sliver of the round face - where it meets a groove's end just so - is tried a little
@@ -4917,8 +4923,9 @@ function threadEndChamfer(body: Shape3D, c: Vec3, a: Vec3, side: Vec3, r: number
     const air = r + out * e;
     const at = (rr: number, tt: number): Vec3 => add(add(c, scale(a, tt)), scale(side, rr));
     // A triangle in a plane through the axis, its slope through (root, end), turned all the way round.
-    // (Through a point a little below the root: through the root itself, a sliver of the groove's stub stayed.)
-    const root = tip - out * 0.15 * pitch;
+    // (Through a point a little below the root: through the root itself, a sliver of the groove's stub stayed. In a
+    // hole a fifth of a pitch below: 0.15 left a sliver of its wall by the first turn of its groove.)
+    const root = tip - out * (out < 0 ? 0.2 : 0.15) * pitch;
     const tri = makePolygon([at(root - out * e, t + way * e), at(air, t + way * e), at(air, t - way * Math.abs(air - root))]);
     const ring = revolution(tri, c, a, 360) as Shape3D;
     // (Each volume once: this body is the groove's result, measured there already.)
@@ -4980,6 +4987,7 @@ function threadCut(
   used?: { phase?: number },
   anchor?: number,
   starts = 1,
+  flat = 0,
 ): Shape3D | null {
   // Several starts: that many grooves side by side, each going `lead` along in one turn, a pitch from the next.
   const lead = pitch * starts;
@@ -4989,10 +4997,12 @@ function threadCut(
   const reach = Math.max(cy.r, tip, mouth) + pitch * 2;
   const slab = makeCylinder(reach, hi - lo, add(cy.c, scale(a, lo)), a) as Shape3D;
   const v0 = Math.abs(volumeOf(body));
-  // What it must take away: the V inside the face (depth deep, 2·depth·tan30
-  // wide at the face) along the helix through its centroid.
-  const section = depth * depth * Math.tan(Math.PI / 6);
-  const rc = inside ? cy.r + depth / 3 : cy.r - depth / 3;
+  // What it must take away: the groove inside the face (depth deep, 2·depth·tan30 wider at the face than its flat
+  // bottom, 2·flat wide) along the helix through its centroid.
+  const atFace = flat + depth * Math.tan(Math.PI / 6);
+  const section = depth * (atFace + flat);
+  const fromFace = (depth * (atFace + 2 * flat)) / (3 * (atFace + flat));
+  const rc = inside ? cy.r + fromFace : cy.r - fromFace;
   // (As many grooves pass any one place along the face as it is pitches long, whatever the starts: each groove is
   // longer in a turn, and there are fewer turns of it.)
   const expect = section * Math.hypot(2 * Math.PI * rc, lead) * ((hi - lo) / lead) * starts;
@@ -5040,14 +5050,14 @@ function threadCut(
         const r0 = sub(helix.startPoint.toTuple() as Vec3, base);
         const ur = norm(sub(r0, scale(a, dot(r0, a))));
         const at = (rr: number, t: number): Vec3 => add(add(base, scale(a, t)), scale(ur, rr));
-        const profile = makePolygon([at(mouth, -hm), at(tip, 0), at(mouth, hm)]).outerWire();
+        const profile = makePolygon(flat > 0 ? [at(mouth, -hm), at(tip, -flat), at(tip, flat), at(mouth, hm)] : [at(mouth, -hm), at(tip, 0), at(mouth, hm)]).outerWire();
         lengths.push(pipeAlong(profile, helix, a));
       }
       // The pieces joined by their faces into one groove: each ends on the very face the next starts on, so those
       // two faces go and the rest close up. (Fused, the kernel worked out where each piece met the next: near half
       // of a long thread's whole time.)
       // (What they hold together: the V's area, turned round the axis at its centre's distance.)
-      const held = Math.abs(mouth - tip) * hm * ((2 * mouth + tip) / 3) * 2 * Math.PI * turns;
+      const held = Math.abs(mouth - tip) * (hm + flat) * (mouth + ((tip - mouth) * (hm + 2 * flat)) / (3 * (hm + flat))) * 2 * Math.PI * turns;
       const joined = lengths.length > 1 ? grooveJoined(lengths, a, held) : null;
       if (joined) {
         grooves.push(joined.intersect(slab));
