@@ -202,8 +202,14 @@ export class DocStore {
       const n = Number(id.slice(REF.length));
       if (Number.isFinite(n)) nextBig = Math.max(nextBig, n + 1);
     }
-    this.undoStack = h.undo;
-    this.redoStack = h.redo;
+    // Each upgraded as an opened project is (an undo to one saved by an older app brought that project back as it was
+    // then). One that cannot be read: no undo steps, as with a history that does not fit.
+    try {
+      const up = (list: string[]) => list.map((t) => pack(migrate(unpack(t))));
+      [this.undoStack, this.redoStack] = [up(h.undo), up(h.redo)];
+    } catch {
+      return;
+    }
   }
 
   private historyTimer = 0;
