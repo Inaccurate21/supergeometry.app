@@ -124,6 +124,31 @@ const lip = (more: Record<string, unknown> = {}): Feature => ({ id: "L", name: "
   check("a face that goes round no opening: refused, in words", !!g.err && /opening/.test(g.err), g.err);
 }
 {
+  // Grooves beside leaning walls: a box drafted 5 degrees in (narrower at the top) with a groove on the outside, and
+  // a tray drafted 5 out (wider at the top) with one round the opening, both shelled 2 from the top. Cut straight
+  // down, each left a thin wedge of the wall beside it (a ring outside, a fin inside); it follows the wall now.
+  const t5 = Math.tan((5 * PI) / 180);
+  const simpson = (f: (z: number) => number) => ((20 - 18.3) / 6) * (f(18.3) + 4 * f(19.15) + f(20));
+  const drafted = async (draft: number, side: string) => {
+    const fs: Feature[] = block("B", 60, 40, 20);
+    (fs[1] as any).draft = draft;
+    const top = faceRef("B", facing((await after(fs, "B")).r, [0, 0, 1]).find((f: any) => near(f.center[2], 20, 1e-6)));
+    fs.push({ id: "S", name: "S", type: "shell", body: "B", faces: [top], thickness: 2 } as Feature);
+    const s = await after(fs, "B");
+    const rimD = faceRef("B", facing(s.r, [0, 0, 1]).find((f: any) => near(f.center[2], 20, 1e-6)));
+    const a = await after([...fs, lip({ faces: [rimD], kind: "groove", side })], "B");
+    return { took: volume(s.body) - volume(a.body), err: a.err, ok: !!a.body && health(a.body).healthy };
+  };
+  const [W, D] = [60 - 40 * t5, 40 - 40 * t5];
+  const out = await drafted(5, "outside");
+  const wantOut = simpson((z) => (W + 2 * (20 - z) * t5) * (D + 2 * (20 - z) * t5) - (W - 2.4) * (D - 2.4));
+  check("an outside groove on a drafted box: the wall beside it cut away too, no wedge left", !out.err && out.ok && near(out.took, wantOut, 1e-6), `${out.took} want ${wantOut} ${out.err}`);
+  const [Wh, Dh] = [60 + 40 * t5 - 4 / Math.cos((5 * PI) / 180), 40 + 40 * t5 - 4 / Math.cos((5 * PI) / 180)];
+  const inn = await drafted(-5, "inside");
+  const wantIn = simpson((z) => (Wh + 2.4) * (Dh + 2.4) - (Wh - 2 * (20 - z) * t5) * (Dh - 2 * (20 - z) * t5));
+  check("an inside groove on a drafted tray: no fin left between it and the opening", !inn.err && inn.ok && near(inn.took, wantIn, 1e-6), `${inn.took} want ${wantIn} ${inn.err}`);
+}
+{
   // A rim at two heights (the right half of the walls 5 lower): each rim face is a U that stops at the step. Outside,
   // the band ran along both sides of the wall and across the step's ends, with no word: refused, in words.
   const ss = sketch("ss", XY(20), [rect("sr", 30, -1, 61, 41)]);
