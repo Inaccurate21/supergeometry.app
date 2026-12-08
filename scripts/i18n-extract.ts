@@ -20,7 +20,7 @@ walk("src");
 const QUIET_CALLS = /^(querySelector(All)?|getElementById|closest|matches|addEventListener|removeEventListener|createElement|createElementNS|setAttribute|getAttribute|hasAttribute|removeAttribute|add|remove|toggle|contains|postMessage|getItem|setItem|removeItem|fetch|import|require|matchMedia|setProperty|getPropertyValue|startsWith|endsWith|includes|indexOf|split|replace|replaceAll|join|test|match|log|warn|error|debug|info|Error|RegExp|Symbol|define|dispatchEvent|Event|CustomEvent|has|get|set|delete)$/;
 
 const keys = new Map<string, string>();
-const looksShown = (s: string) => /[A-Za-z]{2}/.test(s) && (/[A-Za-z] [A-Za-z]/.test(s) || /^[A-Z][a-z]/.test(s) || /^\d+ [A-Z][a-z]/.test(s) || /^[A-Z]{2,}(-[A-Z][a-z]+)?$/.test(s) || /^[A-Z]-[A-Z][a-z]+$/.test(s) || /[.…:?!]$/.test(s.trim())) && !/^[\w.-]+\.(ts|js|json|css|svg|png|wasm)$/.test(s) && !/^(https?:|data:|blob:|#|\.|\/)/.test(s) && !/^[a-z]+(-[a-z0-9]+)+$/.test(s) && !/[{};]\s*$/.test(s) && !/^\s*</.test(s) && !/^[a-z][\w-]*( [a-z][\w-]*)+(\{\d\})*$/.test(s) && !/^[a-z-]+:\{\d\}$/.test(s);
+const looksShown = (s: string) => /[A-Za-z]{2}/.test(s) && (/[A-Za-z] [A-Za-z]/.test(s) || /^[A-Z][a-z]/.test(s) || /^\d+ [A-Z][a-z]/.test(s) || /^[A-Z]{2,}(-[A-Z][a-z]+)?$/.test(s) || /^[A-Z]-[A-Z][a-z]+$/.test(s) || /[.…:?!]$/.test(s.trim())) && !/^[\w.-]+\.(ts|js|json|css|svg|png|wasm)$/.test(s) && !/^(https?:|data:|blob:|#|\.(?!\.\.)|\/)/.test(s) && !/^[a-z]+(-[a-z0-9]+)+$/.test(s) && !/[{};]\s*$/.test(s) && !/^\s*</.test(s) && !/^[a-z][\w-]*( [a-z][\w-]*)+(\{\d\})*$/.test(s) && !/^[a-z-]+:\{\d\}$/.test(s);
 
 function visit(node: any, parent: any, key: string, file: string): void {
   if (!node || typeof node !== "object") return;

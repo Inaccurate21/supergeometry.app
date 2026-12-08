@@ -20,6 +20,18 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-08",
+    version: "0.10.23.0",
+    added: [
+      "The video guide shows every tool now: over 70 new moving pictures - Draft, Pipe, Press Pull, Split Face, the six primitives, Physical Properties, Interference, Edit Sketch, 3D Sketch, Create Component, and in a sketch Slot, Point, Dimension, OSNAP, View and Auto Dimension; the buttons at the side too (sizes on the model, selection filter, calculator).",
+      "Drawings have a video guide of their own: rest the pointer on a drawing tool (on a phone, tap it) and it is acted out on a small sheet - the views, every kind of dimension, the hole table, centrelines, notes, leaders, clouds and every symbol.",
+    ],
+    fixed: [
+      "The video guide's words after \"...\" (the second half of a step: \"...then the opposite corner\") were in English; they are in Polish now, and so are the words drawn in its pictures.",
+      "The drawing window's name at the top (\"Drawing · …\") and how many bodies it draws were in English.",
+    ],
+  },
+  {
+    date: "2026-12-08",
     version: "0.10.22.0",
     added: [
       "Drawing dimensions as in Fusion, Inventor and AutoCAD: Baseline (each from the first point, stacked) and Chain (end to end) from a straight dimension; Ordinate (X and Y from an origin, below and right of the view); a distance across or up and down only (AutoCAD's DIMLINEAR) beside Aligned; Arc Length (with its arc sign).",

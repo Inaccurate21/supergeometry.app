@@ -210,6 +210,9 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   const back = el("div", "bim-sheet bim-drawing");
   const bar = el("div", "bim-sheet-bar");
   const name = el("span", "bim-sheet-name", "Drawing");
+  // "Drawing · its title": the word in the app's language, the title as it was typed. (Together they were one text,
+  // and a title with no Polish of its own left "Drawing" in English as well.)
+  const showName = (title: string) => name.replaceChildren(el("span", "", "Drawing"), el("span", "no-tr", ` · ${title}`));
   const print = el("button", "text-btn", "Print / PDF");
   const svgBtn = el("button", "text-btn", "SVG");
   const dxfBtn = el("button", "text-btn", "DXF");
@@ -552,7 +555,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       paper.append(handle);
       applyCamera();
     }
-    if (!fetching) name.textContent = `Drawing · ${drawingOptions(doc).title}`;
+    if (!fetching) showName(drawingOptions(doc).title);
     // Its number or its words are what a dimension or a note is grabbed by: a see-through pad round each, a finger
     // wide on the screen (the text of a dimension is 3 mm tall on the paper - a few pixels with the sheet all in view).
     if (s) {
@@ -2620,11 +2623,13 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     tools.append(main, sheets);
     let into: HTMLElement = main;
     const o = opts();
-    const button = (label: string, icon: IconName, run: () => void, opt: { on?: boolean; disabled?: boolean; sub?: boolean } = {}) => {
+    // (`demo`: the video guide's picture for it, shown with the pointer resting on it - or tapped, on a phone.)
+    const button = (label: string, icon: IconName, run: () => void, opt: { on?: boolean; disabled?: boolean; sub?: boolean; demo?: string } = {}) => {
       const b = el("button", `bim-dtool${opt.on ? " on" : ""}${opt.sub ? " sub" : ""}`);
       b.innerHTML = icons[icon];
       b.append(el("span", "", label));
       b.title = label;
+      if (opt.demo) b.dataset.demo = `dw-${opt.demo}`;
       b.disabled = !!opt.disabled;
       b.addEventListener("click", run);
       into.append(b);
@@ -2636,8 +2641,8 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       button(label, icon, () => {
         if (document.documentElement.dataset.screen === "phone" && tool !== t) open = null;
         startTool(tool === t ? null : t);
-      }, { on: tool === t, sub: true });
-    button("Views", "views", () => ((open = open === "views" ? null : "views"), renderTools()), { on: open === "views" || tool === "section" || tool === "detail" || tool === "base" || tool === "projection" });
+      }, { on: tool === t, sub: true, demo: t });
+    button("Views", "views", () => ((open = open === "views" ? null : "views"), renderTools()), { on: open === "views" || tool === "section" || tool === "detail" || tool === "base" || tool === "projection", demo: "views" });
     if (open === "views") {
       const toggle = (k: "front" | "top" | "side" | "iso", label: string) =>
         button(label, o.views[k] ? "eye" : "eyeOff", () => set({ views: { ...o.views, [k]: !o.views[k] } }), { on: o.views[k], sub: true });
@@ -2645,15 +2650,15 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       toggle("top", "Top");
       toggle("side", o.angle === "first" ? "Side (from the left)" : "Side (from the right)");
       toggle("iso", "Isometric");
-      button("Base View", "views", () => (tool === "base" ? startTool(null) : void chooseBase()), { on: tool === "base", sub: true });
+      button("Base View", "views", () => (tool === "base" ? startTool(null) : void chooseBase()), { on: tool === "base", sub: true, demo: "base" });
       pick("projection", "Projected View", "project");
       pick("section", "Section View", "section");
       pick("detail", "Detail View", "isolate");
-      button("Hidden lines", o.hidden ? "eye" : "eyeOff", () => set({ hidden: !o.hidden }), { on: o.hidden, sub: true });
+      button("Hidden lines", o.hidden ? "eye" : "eyeOff", () => set({ hidden: !o.hidden }), { on: o.hidden, sub: true, demo: "hidden" });
       button("Put views back", "undo", () => set({ moved: undefined }), { sub: true, disabled: !Object.keys(o.moved).length });
     }
     const dimTools: ToolId[] = ["length", "distance", "pointLine", "lineLine", "minmax", "angle", "angle3", "arcAngle", "radius", "diameter", "baseline", "chain", "ordinate", "arcLength", "holeNote", "holeTable"];
-    button("Dimensions", "ruler", () => ((open = open === "dims" ? null : "dims"), renderTools()), { on: open === "dims" || (!!tool && dimTools.includes(tool)) });
+    button("Dimensions", "ruler", () => ((open = open === "dims" ? null : "dims"), renderTools()), { on: open === "dims" || (!!tool && dimTools.includes(tool)), demo: "dims" });
     if (open === "dims") {
       pick("length", "Line Length", "line");
       pick("distance", "Point-to-Point", "measure");
@@ -2673,38 +2678,38 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       pick("holeTable", "Hole Table", "sheet");
       // Switched on again, the overall sizes taken off one by one come back (where they were moved to).
       const back = () => Object.fromEntries(Object.entries(o.overallDims).map(([k, { hidden: _h, ...v }]) => [k, v]));
-      button("Overall sizes", o.overall ? "eye" : "eyeOff", () => set(o.overall ? { overall: false } : { overall: true, overallDims: back() }), { on: o.overall, sub: true });
-      button("Arrange", "align", arrange, { sub: true });
+      button("Overall sizes", o.overall ? "eye" : "eyeOff", () => set(o.overall ? { overall: false } : { overall: true, overallDims: back() }), { on: o.overall, sub: true, demo: "overall" });
+      button("Arrange", "align", arrange, { sub: true, demo: "arrange" });
       // Auto Dimension: every view dimensioned at once (what it puts on: its options); taken off again in one go.
-      button("Auto Dimension", "dimension", autoDimension, { sub: true });
+      button("Auto Dimension", "dimension", autoDimension, { sub: true, demo: "auto" });
       button("Auto Dimension options", "settings", () => autoOptions(document.activeElement as HTMLElement), { sub: true });
       button("Remove automatic", "close", () => set({ dims: o.dims.filter((d) => !isAutoDim(d.id)) }), { sub: true, disabled: !o.dims.some((d) => isAutoDim(d.id)) });
     }
     const markTools: ToolId[] = ["center", "cline", "clineLines", "cross"];
-    button("Centrelines", "lineDashed", () => ((open = open === "marks" ? null : "marks"), renderTools()), { on: open === "marks" || (!!tool && markTools.includes(tool)) });
+    button("Centrelines", "lineDashed", () => ((open = open === "marks" ? null : "marks"), renderTools()), { on: open === "marks" || (!!tool && markTools.includes(tool)), demo: "marks" });
     if (open === "marks") {
       pick("center", "Centre Mark", "axis");
       pick("cline", "2-Point Centreline", "lineDashed");
       pick("clineLines", "2-Line Centreline", "splitLine");
       pick("cross", "Intersection Mark", "close");
     }
-    button("Note", "text", () => startTool(tool === "note" ? null : "note"), { on: tool === "note" });
-    button("Annotate", "spline", () => ((open = open === "draw" ? null : "draw"), renderTools()), { on: open === "draw" || (!!tool && SHAPE_TOOLS.includes(tool)) });
+    button("Note", "text", () => startTool(tool === "note" ? null : "note"), { on: tool === "note", demo: "note" });
+    button("Annotate", "spline", () => ((open = open === "draw" ? null : "draw"), renderTools()), { on: open === "draw" || (!!tool && SHAPE_TOOLS.includes(tool)), demo: "draw" });
     if (open === "draw") {
       pick("leader", "Leader", "leader");
       pick("polyline", "Line", "line");
       pick("spline", "Spline", "spline");
       pick("cloud", "Revision Cloud", "cloud");
     }
-    button("Symbols", "gdt", () => ((open = open === "symbols" ? null : "symbols"), renderTools()), { on: open === "symbols" || (!!tool && SYMBOL_TOOLS.includes(tool)) });
+    button("Symbols", "gdt", () => ((open = open === "symbols" ? null : "symbols"), renderTools()), { on: open === "symbols" || (!!tool && SYMBOL_TOOLS.includes(tool)), demo: "symbols" });
     if (open === "symbols") {
       pick("surface", "Surface Texture", "surfaceTexture");
       pick("datum", "Datum Identifier", "datum");
       pick("fcf", "Feature Control Frame", "gdt");
       pick("weld", "Weld Symbol", "weld");
     }
-    button("Image", "image", () => void addImage());
-    button("Delete", "trash", removeSelected, { disabled: !selected });
+    button("Image", "image", () => void addImage(), { demo: "image" });
+    button("Delete", "trash", removeSelected, { disabled: !selected, demo: "delete" });
 
     // ---- The project's drawings: tap one to open it; a new one, a copy of this one, this one deleted.
     const all = drawingsOf(store.doc);
@@ -2801,7 +2806,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     section("Drawing");
     row("Title", textField(o.title, (v) => set({ title: v || undefined })));
     const bodies = el("div", "bim-props-bodies");
-    bodies.append(el("span", "", `${parts.length} of ${allParts.length} ${allParts.length === 1 ? "body" : "bodies"}`));
+    bodies.append(el("span", "", allParts.length === 1 ? `${parts.length} of ${allParts.length} body` : `${parts.length} of ${allParts.length} bodies`));
     if (parts.length < allParts.length) {
       const all = el("button", "text-btn", "Draw all");
       all.addEventListener("click", () => (set({ bodies: undefined }), void load()));
@@ -3049,7 +3054,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       return null;
     } finally {
       busy = "";
-      name.textContent = `Drawing · ${opts().title}`;
+      showName(opts().title);
       renderTools();
     }
   };

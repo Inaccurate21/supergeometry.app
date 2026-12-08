@@ -10,6 +10,7 @@
 // guide says to tap and drags what it says to drag, the words standing under the picture as it goes.
 // Green is what the tool adds, red what it takes away, yellow what is picked - as on the model.
 
+import { tr } from "../i18n";
 import { settings } from "../settings";
 
 type V = [number, number, number];
@@ -53,6 +54,8 @@ interface Label {
   color: string;
   /** Its ground, if not the usual dark one. */
   bg?: string;
+  /** Smaller words (a drawing sheet's sizes). */
+  small?: boolean;
 }
 
 const sub = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -130,9 +133,9 @@ class Scene {
     const h = 3.2;
     for (const s of [1, -1]) this.line(b, add(sub(b, mul(d, h)), mul(side, s * h * 0.6)), color, false, 2.2, 6);
   }
-  text(at: V, text: string, color = "#fff", bg?: string): void {
+  text(at: V, text: string, color = "#fff", bg?: string, small = false): void {
     if (this.dry) return;
-    this.labels.push({ at: this.at(at), text, color, bg });
+    this.labels.push({ at: this.at(at), text, color, bg, small });
   }
 
   /** A flat outline pulled along `dir`: its two ends and its sides, each facing out. `round`: the sides are strips of one round face. */
@@ -274,12 +277,16 @@ function draw(g: CanvasRenderingContext2D, s: Scene, w: number, h: number, zoom:
   for (const t of s.labels) {
     const [x, y] = P(t.at);
     g.fillStyle = t.bg ?? "rgba(20,22,26,0.85)";
-    const wd = g.measureText(t.text).width + 8;
+    // (Words in the app's language: "fillet", "Component 1"; sizes and symbols are left as they are.)
+    const text = tr(t.text);
+    g.font = t.small ? "600 9px system-ui, sans-serif" : "600 11px system-ui, sans-serif";
+    const [pad, hh] = t.small ? [3, 5.5] : [8, 8];
+    const wd = g.measureText(text).width + pad;
     g.beginPath();
-    g.roundRect(x - wd / 2, y - 8, wd, 16, 5);
+    g.roundRect(x - wd / 2, y - hh, wd, 2 * hh, t.small ? 2 : 5);
     g.fill();
     g.fillStyle = t.color;
-    g.fillText(t.text, x, y + 0.5);
+    g.fillText(text, x, y + 0.5);
   }
   // The pointer: a white dot with a dark rim (yellow while it presses), and a ring spreading from a tap.
   if (s.hand) {
@@ -2699,6 +2706,996 @@ Object.assign(DEMOS, {
   "fe-both": thickSide(1, 1),
 });
 
+// ------------------------------------------------------------------ more scenes: Create's and Modify's newer tools,
+// Inspect, the buttons at the sides, more of a sketch's, and the drawing sheet's
+
+/** A solid between a flat bottom outline and a top one over it (same number of corners): every side facing out. */
+const frustum = (s: Scene, bottom: V[], top: V[], color = GREY, faceColor?: (i: number) => string | undefined): void => {
+  if (s.dry) return;
+  const centre = mid([...bottom, ...top]);
+  const out = (pts: V[]) => (dot(normalOf(pts), sub(mid(pts), centre)) < 0 ? [...pts].reverse() : pts);
+  s.face(out(bottom), color);
+  s.face(out(top), faceColor?.(-1) ?? color);
+  for (let i = 0; i < bottom.length; i++) {
+    const j = (i + 1) % bottom.length;
+    s.face(out([bottom[i], bottom[j], top[j], top[i]]), faceColor?.(i) ?? color);
+  }
+};
+/** A round bar from a to b (its sides one round face). */
+const tube = (s: Scene, a: V, b: V, r: number, color = GREY, look: Look = {}): void => {
+  const d = unit(sub(b, a));
+  const u = unit(cross(d, Math.abs(d[2]) > 0.9 ? [1, 0, 0] : [0, 0, 1]));
+  const v = cross(d, u);
+  const ring = Array.from({ length: 16 }, (_, i) => add(a, add(mul(u, r * Math.cos((i / 16) * 2 * Math.PI)), mul(v, r * Math.sin((i / 16) * 2 * Math.PI)))));
+  s.prism(ring, sub(b, a), color, { ...look, round: true });
+};
+/** As much of a line of points as `len` long, measured along it. */
+const along = (pts: V[], len: number): V[] => {
+  const out: V[] = [pts[0]];
+  let left = len;
+  for (let i = 0; i + 1 < pts.length && left > 0; i++) {
+    const d = Math.hypot(...sub(pts[i + 1], pts[i]));
+    if (d <= left) out.push(pts[i + 1]);
+    else out.push(add(pts[i], mul(sub(pts[i + 1], pts[i]), left / d)));
+    left -= d;
+  }
+  return out;
+};
+const lengthOf = (pts: V[]) => pts.slice(1).reduce((n, p, i) => n + Math.hypot(...sub(p, pts[i])), 0);
+/** A card facing us, its middle at `o`: a point on it x across and y up. */
+const onCard = (o: V) => (x: number, y: number): V => add(o, add(mul(RIGHT, x), mul(UP, y)));
+const card = (s: Scene, q: (x: number, y: number) => V, x0: number, y0: number, x1: number, y1: number, color = "#2b2e35", layer = 7) =>
+  s.face([q(x0, y0), q(x1, y0), q(x1, y1), q(x0, y1)], color, { flat: true, layer });
+/** A primitive stood on a plane: tapped where it goes, then grown to its size. */
+const primitive = (kind: "box" | "cylinder" | "cone" | "sphere" | "torus" | "coil"): Demo => (t, s) => {
+  ground(s);
+  const h = new Hand(s, t);
+  say(s, t, 0, "Tap a plane or a flat face to stand it on.");
+  const on = h.tap(0.06, 0.24, [0, 0, 0]);
+  say(s, t, 0.3, kind === "coil" ? "Drag or type its size, its pitch and how many turns." : "Drag the arrows or type its sizes.");
+  const k = on ? h.drag(0.4, 0.78, [12, -12, 2], [12, -12, 14]) : 0;
+  h.away(0.84);
+  if (on && k < 0.02) spot(s, [0, 0, 0.1]);
+  if (k < 0.02) return;
+  if (kind === "box") s.box([-10, -8, 0], [10, 8, 16 * k], ADD);
+  else if (kind === "cylinder") s.cyl([0, 0], 9, 0, 18 * k, ADD);
+  else if (kind === "cone") s.lathe([[0, 0], [10, 0], [0, 20 * k]], 0, 360, ADD, 30);
+  else if (kind === "sphere") s.moved((q) => mul(q, k), () => lump(s, [10, 10, 10], 1, 1, ADD));
+  else if (kind === "torus") s.lathe(Array.from({ length: 13 }, (_, i) => [11 + 4.5 * Math.cos((i / 12) * 2 * Math.PI), 4.5 + 4.5 * k * Math.sin((i / 12) * 2 * Math.PI)] as V2), 0, 360, ADD, 28, {}, [11, 4.5]);
+  else {
+    const pts: V[] = [];
+    for (let a = 0; a <= 4 * 360 * k; a += 15) pts.push(turn([9, 0, 2.2 + (a / 360) * 4.6], a));
+    for (let i = 0; i + 1 < pts.length; i++) tube(s, pts[i], pts[i + 1], 1.9, ADD, { edge: false });
+  }
+  if (on && k > 0.02 && kind !== "coil") s.arrow([12, -12, 0.5], [12, -12, 2 + 14 * k]);
+};
+
+// ---- the drawing sheet: a sheet of paper facing us, a part's views drawn on it
+const PAPER_INK = "#23272e";
+const PAPER_ADD = "#15803d";
+const PAPER_PICK = "#c98a00";
+const PAPER_BLUE = "#1d5fd0";
+/** A point on the sheet, x across and y up (the sheet is 48 by 30). */
+const pq = (x: number, y: number): V => add([0, 0, 9], add(mul(RIGHT, 1.35 * x), mul(UP, 1.35 * y)));
+const paper = (s: Scene) => {
+  s.face([pq(-25, -15.5), pq(25, -15.5), pq(25, 15.5), pq(-25, 15.5)], "#ffffff", { flat: true, layer: -2 });
+  s.path([pq(-23.5, -14), pq(23.5, -14), pq(23.5, 14), pq(-23.5, 14)], "#9aa1ad", false, true, 0.8, 4);
+};
+const pl = (s: Scene, pts: V2[], color = PAPER_INK, closed = false, w = 1.5, dash = false) => s.path(pts.map(([x, y]) => pq(x, y)), color, dash, closed, w, 6);
+const ptext = (s: Scene, x: number, y: number, text: string, color = PAPER_ADD) => s.text(pq(x, y), text, color, "rgba(255,255,255,0.94)", true);
+const arc2 = (c: V2, r: number, a0: number, a1: number, n = 18): V2[] => Array.from({ length: n + 1 }, (_, i) => [c[0] + r * Math.cos(((a0 + ((a1 - a0) * i) / n) * Math.PI) / 180), c[1] + r * Math.sin(((a0 + ((a1 - a0) * i) / n) * Math.PI) / 180)] as V2);
+/** An arrowhead at `tip`, pointing along from `from`. */
+const head = (s: Scene, from: V2, tip: V2, color = PAPER_ADD) => {
+  const d = Math.hypot(tip[0] - from[0], tip[1] - from[1]) || 1;
+  const [ux, uy] = [(tip[0] - from[0]) / d, (tip[1] - from[1]) / d];
+  for (const k of [1, -1]) pl(s, [tip, [tip[0] - ux * 1.6 - uy * 0.7 * k, tip[1] - uy * 1.6 + ux * 0.7 * k]], color, false, 1.3);
+};
+/** A size between a and b, its line `off` to the left of a→b (k: how much of it is drawn, 0 to 1). */
+const pdim = (s: Scene, a: V2, b: V2, off: number, text: string, k = 1, color = PAPER_ADD) => {
+  if (k <= 0.02) return;
+  const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  const [nx, ny] = [-(b[1] - a[1]) / d, (b[0] - a[0]) / d];
+  const g = Math.sign(off) || 1;
+  const P = (p: V2, o: number): V2 => [p[0] + nx * o, p[1] + ny * o];
+  // (Its extension lines: from just off the part to just past the size's line.)
+  pl(s, [P(a, 0.8 * g), P(a, off + 0.8 * g)], color, false, 0.9);
+  pl(s, [P(b, 0.8 * g), P(b, off + 0.8 * g)], color, false, 0.9);
+  const [A, B] = [P(a, off), P(b, off)];
+  const M: V2 = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2];
+  pl(s, [[lerp(M[0], A[0], k), lerp(M[1], A[1], k)], [lerp(M[0], B[0], k), lerp(M[1], B[1], k)]], color, false, 1.2);
+  if (k > 0.95) {
+    head(s, M, A, color);
+    head(s, M, B, color);
+    ptext(s, M[0], M[1], text, color);
+  }
+};
+/** An angle's size: an arc round c from a0 to a1 degrees. */
+const pangle = (s: Scene, c: V2, r: number, a0: number, a1: number, text: string, k = 1, color = PAPER_ADD) => {
+  if (k <= 0.02) return;
+  const pts = arc2(c, r, a0, lerp(a0, a1, k), 16);
+  pl(s, pts, color, false, 1.2);
+  if (k > 0.95) {
+    head(s, pts[2], pts[0], color);
+    head(s, pts[pts.length - 3], pts[pts.length - 1], color);
+    const m = arc2(c, r + 2.2, (a0 + a1) / 2, (a0 + a1) / 2, 1)[0];
+    ptext(s, m[0], m[1], text, color);
+  }
+};
+/** The part's front view: a plate with a round end, two holes. At o, scaled by f. */
+const PLATE: V2[] = [[-16, -7], [10, -7], ...arc2([10, 0], 7, -90, 90, 14).slice(1, -1), [10, 7], [-16, 7]];
+const plateView = (s: Scene, o: V2 = [0, 0], f = 1, color = PAPER_INK) => {
+  const at = ([x, y]: V2): V2 => [o[0] + x * f, o[1] + y * f];
+  pl(s, PLATE.map(at), color, true, 1.6);
+  pl(s, arc2([-8, 0], 3, 0, 360, 20).map(at), color, true, 1.4);
+  pl(s, arc2([10, 0], 3, 0, 360, 20).map(at), color, true, 1.4);
+};
+/** The part seen from above: a thin strip, its holes as hidden lines. */
+const stripView = (s: Scene, o: V2, f = 1, color = PAPER_INK, hidden = true) => {
+  const at = ([x, y]: V2): V2 => [o[0] + x * f, o[1] + y * f];
+  pl(s, [at([-16, -2]), at([17, -2]), at([17, 2]), at([-16, 2])], color, true, 1.6);
+  if (hidden) for (const x of [-11, -5, 7, 13]) pl(s, [at([x, -2]), at([x, 2])], color, false, 0.9, true);
+};
+/** A sheet scene: the plate's front view where the tool works on it. */
+/** Where the plate's view sits on the sheet, and its scale. */
+const V0: V2 = [-2, 3];
+const VF = 0.8;
+const sheetScene = (fn: (t: number, s: Scene, h: Hand) => void): Demo => (t, s) => {
+  paper(s);
+  plateView(s, V0, VF);
+  fn(t, s, new Hand(s, t));
+};
+/** Where a point of the plate (as drawn at its full size) is on the sheet. */
+const pv2 = (x: number, y: number): V2 => [V0[0] + x * VF, V0[1] + y * VF];
+const pv = (x: number, y: number): V => pq(...pv2(x, y));
+
+Object.assign(DEMOS, {
+  // ---------------------------------------------------------------- Create and Modify: the newer ones
+  draft: (t: number, s: Scene) => {
+    ground(s);
+    const h = new Hand(s, t);
+    say(s, t, 0, "Tap the faces to tilt.");
+    const a = h.tap(0.05, 0.18, [14, 0, 7]);
+    const b = h.tap(0.22, 0.34, [0, -9, 7]);
+    say(s, t, 0.38, "Then the fixed plane: the faces keep their size where they meet it.");
+    const c = h.tap(0.42, 0.54, [21, -15, 0]);
+    say(s, t, 0.6, "Type the angle: the faces lean in, so the part comes out of its mould.");
+    const k = c ? span(t, 0.64, 0.86) : 0;
+    h.away(0.6);
+    const d = 4.5 * k;
+    frustum(s, rect(-14, -9, 14, 9, 0), [[-14, -9 + d, 12], [14 - d, -9 + d, 12], [14 - d, 9, 12], [-14, 9, 12]], GREY, (i) => (i === 1 && a) || (i === 0 && b) ? (k > 0.02 ? ADD : PICK) : undefined);
+    if (c && k < 0.98) sheet(s, rect(-22, -16, 22, 16, 0.05), true, 0.18);
+    if (k > 0.3) s.text([20, -3, 6], `${Math.round(16 * k)}°`, PICK);
+  },
+  pipe: (t: number, s: Scene) => {
+    ground(s);
+    const h = new Hand(s, t);
+    const path: V[] = [[-20, 4, 5], [-2, 4, 5]];
+    for (let i = 1; i <= 8; i++) path.push([-2 + 8 * Math.sin((i / 8) * (Math.PI / 2)), 4, 13 - 8 * Math.cos((i / 8) * (Math.PI / 2))]);
+    path.push([6, 4, 24]);
+    say(s, t, 0, "Tap the line or the edges the pipe follows.");
+    const on = h.tap(0.06, 0.24, [-12, 4, 5]);
+    say(s, t, 0.3, "Type how wide it is - and how thick its wall, for a hollow one.");
+    const k = on ? span(t, 0.34, 0.8) : 0;
+    h.away(0.4);
+    s.path(path, on ? PICK : INK, false, false, on ? 2.6 : 2, 6);
+    const shown = along(path, lengthOf(path) * k);
+    for (let i = 0; i + 1 < shown.length; i++) tube(s, shown[i], shown[i + 1], 3, ADD, { edge: false });
+    if (k > 0.98) {
+      const end = path[path.length - 1];
+      s.disc([end[0], end[1]], 3, end[2] + 0.02, ADD, { layer: 2 });
+      s.disc([end[0], end[1]], 2, end[2] + 0.05, DARK, { layer: 2.1 });
+    }
+  },
+  pressPull: (t: number, s: Scene) => {
+    ground(s);
+    const h = new Hand(s, t);
+    say(s, t, 0, "Press Pull: tap a face...");
+    const on = h.tap(0.05, 0.2, [2, 0, 12]);
+    say(s, t, 0.26, "...and drag: pulled out it grows, pushed in it cuts away.");
+    const up = on ? h.drag(0.32, 0.56, [2, 0, 16], [2, 0, 24]) : 0;
+    const down = t > 0.58 ? h.drag(0.64, 0.86, [2, 0, 24], [2, 0, 10]) : 0;
+    h.away(0.9);
+    const d = 8 * up - 12 * down;
+    s.box([-13, -9, 0], [13, 9, 12 + Math.min(0, d)], on && Math.abs(d) < 0.2 ? PICK : GREY);
+    if (d > 0.2) s.box([-13, -9, 12], [13, 9, 12 + d], ADD);
+    if (d < -0.2) s.box([-13, -9, 12 + d], [13, 9, 12], CUT, { alpha: 0.35, layer: 1 });
+    if (on) s.arrow([2, 0, 12 + d + 1], [2, 0, 12 + d + 7]);
+  },
+  splitFace: (t: number, s: Scene) => {
+    ground(s);
+    const h = new Hand(s, t);
+    say(s, t, 0, "Tap the face to divide...");
+    const a = h.tap(0.05, 0.2, [-6, 0, 12]);
+    say(s, t, 0.26, "...then the line or plane that divides it.");
+    const b = h.tap(0.3, 0.44, [3, 0, 12]);
+    say(s, t, 0.5, "Two faces now: each can be pulled, tilted or coloured on its own.");
+    const k = b ? span(t, 0.62, 0.86) : 0;
+    h.away(0.54);
+    s.box([-14, -9, 0], [14, 9, 12], GREY);
+    if (a && !b) lit(s, rect(-14, -9, 14, 9, 12.02));
+    if (b) {
+      s.box([3, -9, 12], [14, 9, 12 + 5 * k], ADD);
+      s.face(rect(-14, -9, 3, 9, 12.02), "#9aa6bf", { flat: true, layer: 1 });
+    }
+    s.line([3, -9, 12.05], [3, 9, 12.05], b ? LINE : INK, false, b ? 1.6 : 2.2, 6);
+  },
+  "prim-box": primitive("box"),
+  "prim-cylinder": primitive("cylinder"),
+  "prim-cone": primitive("cone"),
+  "prim-sphere": primitive("sphere"),
+  "prim-torus": primitive("torus"),
+  "prim-coil": primitive("coil"),
+  // ---------------------------------------------------------------- Inspect
+  massProps: (t: number, s: Scene) => {
+    ground(s);
+    const h = new Hand(s, t);
+    say(s, t, 0, "Physical Properties: tap a body...");
+    const on = h.tap(0.06, 0.24, add([-8, 0, 12], mul(RIGHT, -8)));
+    say(s, t, 0.3, "...its mass, volume, surface area and centre of mass, by its material.");
+    h.away(0.34);
+    s.moved((p) => add(p, mul(RIGHT, -8)), () => {
+      s.box([-18, -8, 0], [2, 8, 12], on && t < 0.34 ? PICK : GREY);
+      s.cyl([-8, 0], 3, 12, 18, on && t < 0.34 ? PICK : GREY);
+    });
+    if (!on || t < 0.34) return;
+    const k = span(t, 0.36, 0.5);
+    const c: V = add([-8, 0, 6.6], mul(RIGHT, -8));
+    s.line(add(c, [-4, 0, 0]), add(c, [4, 0, 0]), PICK, false, 1.6, 9);
+    s.line(add(c, [0, 0, -4]), add(c, [0, 0, 4]), PICK, false, 1.6, 9);
+    spot(s, c);
+    const q = onCard(add(mul(RIGHT, 21), [0, 0, 10]));
+    card(s, q, -8 * k, -12 * k, 8 * k, 12 * k);
+    if (k > 0.95) {
+      const rows = ["PLA", "41 g", "33 cm³", "62 cm²"];
+      rows.forEach((r, i) => {
+        if (t > 0.52 + i * 0.07) s.text(q(0, 8.2 - i * 5.5), r, i ? "#fff" : PICK, "rgba(0,0,0,0)");
+      });
+    }
+  },
+  interference: (t: number, s: Scene) => {
+    ground(s);
+    const h = new Hand(s, t);
+    say(s, t, 0, "Interference: finds where bodies overlap.");
+    const go = h.tap(0.1, 0.3, [24, -22, 0]);
+    say(s, t, 0.36, "Each pair that overlaps is listed - tap one to see it and its size.");
+    const k = go ? span(t, 0.38, 0.6) : 0;
+    h.away(0.4);
+    s.box([-16, -9, 0], [4, 9, 14], GREY, { alpha: 1 - 0.65 * k });
+    s.cyl([6, 0], 10, 0, 14, "#7f9ccc", { alpha: 1 - 0.65 * k });
+    if (k > 0.05) {
+      const lens = circle([6, 0], 10, 0, 36).filter((p) => p[0] <= 4.001 && Math.abs(p[1]) < 9.8);
+      const poly: V[] = [[4, -9.8, 0], ...lens, [4, 9.8, 0]];
+      s.prism(poly, [0, 0, 14], CUT, { round: (i) => i < poly.length - 1, layer: 2 });
+      if (k > 0.95) s.text([0, 0, 21], "1.1 cm³", CUT);
+    }
+  },
+  // ---------------------------------------------------------------- what a pick offers
+  editSketch: (t: number, s: Scene) => {
+    ground(s);
+    const h = new Hand(s, t);
+    say(s, t, 0, "Edit Sketch: tap a face made from a sketch...");
+    const on = h.tap(0.06, 0.24, [0, 0, 10]);
+    say(s, t, 0.3, "...its sketch opens. Change it: the body follows.");
+    const k = on ? h.drag(0.44, 0.78, [12, 8, 0.4], [17, 12, 0.4]) : 0;
+    h.away(0.84);
+    const [x1, y1] = [12 + 5 * k, 8 + 4 * k];
+    s.box([-12, -8, 0], [12, 8, 10], on && t < 0.3 ? PICK : GREY, { alpha: on && t > 0.3 ? 0.35 : 1 });
+    if (k > 0.02) s.box([-12, -8, 0], [x1, y1, 10], ADD, { alpha: 0.3, layer: -0.5 });
+    if (on && t > 0.3) {
+      s.face(rect(-18, -14, 20, 16, 0.2), "#4d6ea8", { flat: true, alpha: 0.35, layer: -1 });
+      ink(s, rect(-12, -8, x1, y1, Z), INK, true);
+      spot(s, p2(x1, y1));
+    }
+  },
+  sketch3d: (t: number, s: Scene) => {
+    ground(s);
+    const h = new Hand(s, t);
+    s.box([-16, -8, 0], [2, 8, 10], GREY);
+    s.box([8, -6, 0], [20, 6, 16], GREY);
+    const pts: V[] = [[2, -8, 10], [8, -6, 16], [20, 6, 16], [14, 0, 24]];
+    say(s, t, 0, "3D Sketch: tap corners and points on the model, or in space...");
+    const n = pts.filter((p, i) => h.tap(0.06 + i * 0.16, 0.16 + i * 0.16, p)).length;
+    say(s, t, 0.68, "...lines join them with no plane needed: a path for a pipe or a sweep.");
+    h.away(0.72);
+    if (n > 1) s.path(pts.slice(0, n), INK, false, false, 2.6, 7);
+    pts.slice(0, n).forEach((p) => spot(s, p));
+  },
+  component: (t: number, s: Scene) => {
+    ground(s);
+    const h = new Hand(s, t);
+    say(s, t, 0, "Tap the bodies that belong together...");
+    const a = h.tap(0.05, 0.18, [-10, 0, 8]);
+    const b = h.tap(0.24, 0.36, [8, 0, 14]);
+    say(s, t, 0.42, "Create Component: they become one part - listed, moved and copied together.");
+    const k = b ? span(t, 0.46, 0.6) : 0;
+    const m = b ? span(t, 0.66, 0.9) : 0;
+    h.away(0.44);
+    s.moved((q) => add(q, [0, 6 * m, 0]), () => {
+      s.box([-16, -6, 0], [-4, 6, 8], a && k < 0.5 ? PICK : k > 0.5 ? "#7f9ccc" : GREY);
+      s.cyl([8, 0], 5, 0, 14, b && k < 0.5 ? PICK : k > 0.5 ? "#7f9ccc" : GREY);
+      if (k > 0.05) {
+        const [lo, hi] = [rect(-18, -8, 15, 8, 0), rect(-18, -8, 15, 8, 17 * k)];
+        s.path(lo, BLUE, true, true, 1.4, 7);
+        s.path(hi, BLUE, true, true, 1.4, 7);
+        for (let i = 0; i < 4; i++) s.line(lo[i], hi[i], BLUE, true, 1.4, 7);
+        if (k > 0.95) s.text([-1, 0, 21], "Component 1", BLUE);
+      }
+    });
+  },
+  // ---------------------------------------------------------------- buttons at the sides
+  "ui-autoSizes": (t: number, s: Scene) => {
+    ground(s);
+    say(s, t, 0, "Sizes on the model: what is picked shows its length, width and height.");
+    s.box([-14, -9, 0], [14, 9, 11], GREY);
+    const k = [span(t, 0.2, 0.36), span(t, 0.4, 0.56), span(t, 0.6, 0.76)];
+    if (k[0] > 0.02) {
+      s.line([-14, -13, 0], [lerp(-14, 14, k[0]), -13, 0], PICK, false, 1.8, 7);
+      if (k[0] > 0.95) s.text([0, -13, 0], "28", PICK);
+    }
+    if (k[1] > 0.02) {
+      s.line([18, -9, 0], [18, lerp(-9, 9, k[1]), 0], PICK, false, 1.8, 7);
+      if (k[1] > 0.95) s.text([18, 0, 0], "18", PICK);
+    }
+    if (k[2] > 0.02) {
+      s.line([14, -13, 0], [14, -13, 11 * k[2]], PICK, false, 1.8, 7);
+      if (k[2] > 0.95) s.text([14, -13, 5.5], "11", PICK);
+    }
+  },
+  "ui-selFilter": (t: number, s: Scene) => {
+    ground(s);
+    const h = new Hand(s, t);
+    const faces = t < 0.5;
+    say(s, t, 0, "Selection filter: Faces only - a tap picks the face, never its edges.");
+    say(s, t, 0.5, "Edges only: the same tap picks the edge nearest it.");
+    h.tap(0.12, 0.3, [9, -2, 12]);
+    if (t > 0.5) h.tap(0.58, 0.74, [10, -4, 12]);
+    h.away(0.9);
+    s.box([-13, -9, 0], [13, 9, 12], GREY);
+    if (faces && t > 0.3) lit(s, rect(-13, -9, 13, 9, 12.02));
+    if (!faces && t > 0.74) s.line([13, -9, 12], [13, 9, 12], PICK, false, 3.4, 7);
+    s.text([0, 0, 23], faces ? "Faces" : "Edges", PICK);
+  },
+  "ui-calculator": (t: number, s: Scene) => {
+    // A small calculator facing us: keys tapped one by one, the sum worked out, copied.
+    say(s, t, 0, "Calculator: work a size out...");
+    say(s, t, 0.62, "...then copy it, and paste it in any size box.");
+    const q = onCard([0, 0, 8]);
+    card(s, q, -13, -15, 13, 15, "#2b2e35", -1);
+    card(s, q, -11, 7, 11, 13, "#11151b", 0);
+    const keys = ["7", "8", "9", "÷", "4", "5", "6", "×", "1", "2", "3", "−", "0", ".", "=", "+"];
+    keys.forEach((_, i) => card(s, q, -11 + (i % 4) * 5.6, 1 - Math.floor(i / 4) * 4.4 - 3.4, -11 + (i % 4) * 5.6 + 4.8, 1 - Math.floor(i / 4) * 4.4, i % 4 === 3 || i === 14 ? "#3f5f99" : "#454a54", 1));
+    const h = new Hand(s, t);
+    const press = [9, 3, 7, 14];
+    const at = (i: number): V => q(-11 + (i % 4) * 5.6 + 2.4, 1 - Math.floor(i / 4) * 4.4 - 1.7);
+    const done = press.filter((k, i) => h.tap(0.08 + i * 0.12, 0.16 + i * 0.12, at(k))).length;
+    const copied = h.tap(0.66, 0.78, q(8, 10));
+    h.away(0.88);
+    const shown = ["", "12", "12×", "12×3", "36"][done];
+    if (shown) s.text(q(2, 10), shown, "#ffffff", "rgba(0,0,0,0)");
+    if (copied) s.text(q(0, 18), "36 - copied", ADD);
+  },
+  // ---------------------------------------------------------------- a sketch's
+  "sk-slot": (t: number, s: Scene) => {
+    pad(s);
+    const h = new Hand(s, t);
+    say(s, t, 0, "Tap the centre of one end, then of the other...");
+    const a = h.tap(0.05, 0.2, p2(-9, 0));
+    const k = a ? h.drag(0.26, 0.48, p2(-9, 0), p2(9, 0)) : 0;
+    say(s, t, 0.54, "...then how wide: a slot, its ends round.");
+    const w = t > 0.52 ? h.drag(0.6, 0.82, p2(0, 0.5), p2(0, 5)) : 0;
+    h.away(0.88);
+    if (a) spot(s, p2(-9, 0));
+    if (k > 0.02) s.path([p2(-9, 0), p2(-9 + 18 * k, 0)], BLUE, true, false, 1.4, 5);
+    if (w > 0.02) {
+      const r = 5 * w;
+      ink(s, [...arcPts([9, 0], r, -90, 90, 12), ...arcPts([-9, 0], r, 90, 270, 12)], INK, true);
+    }
+  },
+  "sk-point": (t: number, s: Scene) => {
+    pad(s);
+    const h = new Hand(s, t);
+    ink(s, [p2(-14, -8), p2(14, -8)]);
+    ink(s, circle([6, 4], 5, Z, 28), INK, true);
+    say(s, t, 0, "Tap to place points: for holes, for lines to snap to, anywhere on the sketch.");
+    const pts = [p2(-8, 5), p2(-14, -8), p2(6, 4)];
+    const n = pts.filter((p, i) => h.tap(0.08 + i * 0.24, 0.24 + i * 0.24, p)).length;
+    h.away(0.84);
+    pts.slice(0, n).forEach((p) => spot(s, p));
+  },
+  "sk-dimension": (t: number, s: Scene) => {
+    pad(s);
+    const h = new Hand(s, t);
+    say(s, t, 0, "Dimension: tap a line, two points, or a circle...");
+    const a = h.tap(0.06, 0.24, p2(0, -7));
+    say(s, t, 0.3, "...put the size beside it and type a value: the sketch changes to it.");
+    const off = a ? h.drag(0.34, 0.5, p2(0, -7), p2(0, -12)) : 0;
+    h.away(0.56);
+    const len = lerp(20, 28, span(t, 0.62, 0.84));
+    const x0 = -12;
+    ink(s, [p2(x0, -7), p2(x0 + len, -7), p2(x0 + len, 7), p2(x0, 7)], INK, true);
+    if (a) ink(s, [p2(x0, -7), p2(x0 + len, -7)], PICK, false, 2.8);
+    if (off > 0.05) {
+      const y = -7 - 5 * off;
+      s.line(p2(x0, y), p2(x0 + len, y), PICK, false, 1.4, 6);
+      s.text(p2(x0 + len / 2, y), t > 0.62 ? `${Math.round(len)}` : "20", PICK);
+    }
+  },
+  "sk-skview": (t: number, s: Scene) => {
+    ground(s);
+    const mode = t < 0.34 ? 0 : t < 0.67 ? 1 : 2;
+    say(s, t, 0, "View: while sketching on a body, show it as it is...");
+    say(s, t, 0.34, "...see-through, to draw over what is behind...");
+    say(s, t, 0.67, "...or hidden, the sketch alone.");
+    if (mode < 2) s.box([-15, -10, 0], [15, 10, 10], GREY, { alpha: mode ? 0.3 : 1 });
+    if (mode < 2) s.cyl([6, 0], 4, -0.01, 10, "#7d838e", { alpha: mode ? 0.25 : 0 });
+    s.face(rect(-15, -10, 15, 10, 10.1), "#4d6ea8", { flat: true, alpha: 0.35, layer: 3 });
+    s.path(circle([-5, 0], 5, 10.3, 28), INK, false, true, 2.2, 7);
+    s.text([0, 0, 22], ["As they are", "See-through", "Hidden"][mode]);
+  },
+  "sk-osnap": (t: number, s: Scene) => {
+    pad(s);
+    const h = new Hand(s, t);
+    ink(s, [p2(-14, -6), p2(2, -6)]);
+    ink(s, circle([9, 5], 5, Z, 28), INK, true);
+    say(s, t, 0, "OSNAP: near an end, a centre or a crossing, the pointer jumps to it...");
+    const a = h.tap(0.1, 0.32, p2(2.6, -5.4));
+    say(s, t, 0.4, "...so a line starts and ends exactly there.");
+    const b = a ? h.drag(0.44, 0.74, p2(2, -6), p2(9.4, 5.4)) : 0;
+    h.away(0.84);
+    // (The marks: a square on an end, a small circle on a centre.)
+    if (t > 0.2) s.path([p2(0.8, -7.2), p2(3.2, -7.2), p2(3.2, -4.8), p2(0.8, -4.8)], PICK, false, true, 1.6, 7);
+    if (b > 0.7) s.path(circle([9, 5], 1.4, Z, 12), PICK, false, true, 1.6, 7);
+    if (b > 0.02) ink(s, [p2(2, -6), p2(2 + 7 * (b > 0.95 ? 1 : b), -6 + 11 * (b > 0.95 ? 1 : b))], b > 0.95 ? ADD : INK);
+  },
+  "sk-autoDims": (t: number, s: Scene) => {
+    pad(s);
+    say(s, t, 0, "Auto Dimension: every line and circle given its size at once.");
+    ink(s, rect(-14, -8, 6, 6, Z), INK, true);
+    ink(s, circle([12, -1], 4, Z, 28), INK, true);
+    const k = [span(t, 0.2, 0.34), span(t, 0.38, 0.52), span(t, 0.56, 0.7)];
+    if (k[0] > 0.02) s.line(p2(-14, -11), p2(lerp(-14, 6, k[0]), -11), PICK, false, 1.4, 6);
+    if (k[0] > 0.95) s.text(p2(-4, -11), "20", PICK);
+    if (k[1] > 0.02) s.line(p2(-17, -8), p2(-17, lerp(-8, 6, k[1])), PICK, false, 1.4, 6);
+    if (k[1] > 0.95) s.text(p2(-17, -1), "14", PICK);
+    if (k[2] > 0.02) s.line(p2(12, -1), p2(12 + 4 * k[2] * 0.7, -1 + 4 * k[2] * 0.7), PICK, false, 1.4, 6);
+    if (k[2] > 0.95) s.text(p2(16, 4), "Ø8", PICK);
+  },
+  // ---------------------------------------------------------------- the drawing sheet
+  "dw-base": (t: number, s: Scene) => {
+    paper(s);
+    const h = new Hand(s, t);
+    say(s, t, 0, "Base View: pick the part and how it is seen...");
+    say(s, t, 0.34, "...then tap the sheet where its view goes.");
+    const k = h.drag(0.3, 0.7, pq(14, -8), pq(-2, 1));
+    const on = t > 0.74;
+    h.away(0.8);
+    if (t > 0.26) plateView(s, [lerp(14, -2, k), lerp(-8, 1, k)], 1, on ? PAPER_INK : PAPER_BLUE);
+  },
+  "dw-projection": (t: number, s: Scene) => {
+    paper(s);
+    plateView(s, [-2, 5]);
+    const h = new Hand(s, t);
+    say(s, t, 0, "Projected View: tap a view...");
+    const on = h.tap(0.06, 0.22, pq(-12, 5));
+    say(s, t, 0.28, "...then drag above, below or beside it: the part seen from there.");
+    const k = on ? h.drag(0.34, 0.7, pq(-2, 2), pq(-2, -9)) : 0;
+    h.away(0.78);
+    if (on && t < 0.3) pl(s, PLATE.map(([x, y]) => [x - 2, y + 5] as V2), PAPER_PICK, true, 2.2);
+    if (k > 0.05) stripView(s, [-2, lerp(2, -9, k)], 1, k > 0.98 ? PAPER_ADD : PAPER_BLUE);
+    if (k > 0.05) pl(s, [[-18, -2], [-18, -9 - 2 * k]], "#9aa1ad", false, 0.7, true);
+  },
+  "dw-section": (t: number, s: Scene) => {
+    paper(s);
+    plateView(s, [-9, 2], 0.8);
+    const h = new Hand(s, t);
+    say(s, t, 0, "Section View: tap two points for the cutting line...");
+    const a = h.tap(0.05, 0.18, pq(-9 - 8 * 0.8, 10));
+    const b = a ? h.drag(0.22, 0.42, pq(-9 - 8 * 0.8, 10), pq(-9 - 8 * 0.8, -6)) : 0;
+    say(s, t, 0.48, "...then place the view: the part as cut there, the cut hatched.");
+    const k = b > 0.98 ? h.drag(0.52, 0.8, pq(-12, -2), pq(15, 2)) : 0;
+    h.away(0.86);
+    const x = -9 - 8 * 0.8;
+    if (b > 0.02) pl(s, [[x, 10], [x, lerp(10, -6, b)]], PAPER_BLUE, false, 1.5, true);
+    if (b > 0.98) {
+      ptext(s, x, 12, "A", PAPER_BLUE);
+      ptext(s, x, -8, "A", PAPER_BLUE);
+    }
+    if (k > 0.05) {
+      const cx = lerp(-12, 15, k);
+      const c = k > 0.98 ? PAPER_ADD : PAPER_BLUE;
+      // The section through the hole: two solid bars with the hole's gap between.
+      // (Each bar 4 wide - the plate's thickness - hatched at 45°.)
+      for (const [y0, y1] of [[-3.6, -0.4], [4.4, 7.6]] as V2[]) {
+        pl(s, [[cx - 2, y0], [cx + 2, y0], [cx + 2, y1], [cx - 2, y1]], c, true, 1.5);
+        for (let i = -4; i < 4; i++) {
+          const a: V2 = [cx - 2, y0 + i * 0.9];
+          const lo = Math.max(0, y0 - a[1]);
+          const hi = Math.min(4, y1 - a[1]);
+          if (hi > lo) pl(s, [[a[0] + lo, a[1] + lo], [a[0] + hi, a[1] + hi]], c, false, 0.7);
+        }
+      }
+      if (k > 0.98) ptext(s, cx, -6.5, "A-A", PAPER_ADD);
+    }
+  },
+  "dw-detail": (t: number, s: Scene) => {
+    paper(s);
+    plateView(s, [-10, 2], 0.75);
+    const h = new Hand(s, t);
+    say(s, t, 0, "Detail View: tap the middle of what to enlarge, drag its size...");
+    // (Round the plate's round end: its middle at (13, 4) of the part, 5 across on the sheet.)
+    const DC: V2 = [13, 4];
+    const R = 5 / 0.75;
+    const c: V2 = [-10 + DC[0] * 0.75, 2 + DC[1] * 0.75];
+    const a = h.tap(0.05, 0.2, pq(...c));
+    const r = a ? h.drag(0.24, 0.44, pq(...c), pq(c[0] + 5, c[1])) : 0;
+    say(s, t, 0.5, "...then place it: that part drawn bigger, with its own scale.");
+    const k = r > 0.98 ? span(t, 0.54, 0.8) : 0;
+    h.away(0.5);
+    if (r > 0.02) pl(s, arc2(c, 5 * r, 0, 360, 24), PAPER_BLUE, true, 1.2, true);
+    if (r > 0.98) ptext(s, c[0] - 4, c[1] + 6, "B", PAPER_BLUE);
+    if (k > 0.05) {
+      const o: V2 = [lerp(c[0], 13, k), lerp(c[1], -1, k)];
+      const f = lerp(0.75, 1.5, k);
+      const inside = (p: V2) => Math.hypot(p[0] - DC[0], p[1] - DC[1]) <= R;
+      const at = ([x, y]: V2): V2 => [o[0] + (x - DC[0]) * f, o[1] + (y - DC[1]) * f];
+      const col = k > 0.98 ? PAPER_ADD : PAPER_BLUE;
+      pl(s, PLATE.filter(inside).map(at), col, false, 1.6);
+      pl(s, arc2([10, 0], 3, 225, 585, 28).filter(inside).map(at), col, false, 1.4);
+      pl(s, arc2(DC, R, 0, 360, 28).map(at), col, true, 1, true);
+      if (k > 0.98) ptext(s, o[0], o[1] + R * f + 2, "B (2:1)", PAPER_ADD);
+    }
+  },
+  "dw-hidden": (t: number, s: Scene) => {
+    paper(s);
+    const on = t > 0.4;
+    say(s, t, 0, "Hidden lines: switched on, what is behind is drawn dashed.");
+    plateView(s, [-2, 6], 0.9);
+    stripView(s, [-2, -8], 0.9, PAPER_INK, on);
+    if (t > 0.3) ptext(s, 18, -8, on ? "On" : "Off", on ? PAPER_ADD : "#8a909b");
+  },
+  "dw-length": sheetScene((t, s, h) => {
+    say(s, t, 0, "Line Length: tap a line...");
+    const on = h.tap(0.06, 0.24, pv(-4, 7));
+    say(s, t, 0.3, "...then where its size goes.");
+    const k = on ? h.drag(0.36, 0.66, pv(-4, 7), pv(-4, 11)) : 0;
+    h.away(0.74);
+    if (on) pl(s, [pv2(-16, 7), pv2(10, 7)], PAPER_PICK, false, 2.4);
+    pdim(s, pv2(-16, 7), pv2(10, 7), 1 + 3 * k, "26", k > 0.02 ? 1 : 0);
+  }),
+  "dw-distance": sheetScene((t, s, h) => {
+    say(s, t, 0, "Point-to-Point: tap two points...");
+    const a = h.tap(0.05, 0.2, pv(-8, 0));
+    const b = h.tap(0.26, 0.4, pv(10, 0));
+    say(s, t, 0.46, "...then where the size goes: along them, across or up.");
+    const k = b ? h.drag(0.5, 0.76, pv(1, 0), pv(1, -11)) : 0;
+    h.away(0.82);
+    if (a) spot(s, pv(-8, 0));
+    if (b) spot(s, pv(10, 0));
+    pdim(s, pv2(10, 0), pv2(-8, 0), 1 + 10 * k, "18", k > 0.02 ? 1 : 0);
+  }),
+  "dw-pointLine": sheetScene((t, s, h) => {
+    say(s, t, 0, "Point-to-Line: tap a point, then a line - the distance square to it.");
+    const a = h.tap(0.05, 0.2, pv(-8, 0));
+    const b = h.tap(0.26, 0.42, pv(-16, -3));
+    const k = b ? h.drag(0.5, 0.76, pv(-12, 0), pv(-12, -11)) : 0;
+    h.away(0.82);
+    if (a) spot(s, pv(-8, 0));
+    if (b) pl(s, [pv2(-16, -7), pv2(-16, 7)], PAPER_PICK, false, 2.4);
+    pdim(s, pv2(-8, 0), pv2(-16, 0), 1 + 10 * k, "8", k > 0.02 ? 1 : 0);
+  }),
+  "dw-lineLine": sheetScene((t, s, h) => {
+    say(s, t, 0, "Line-to-Line: tap two lines side by side - the distance between them.");
+    const a = h.tap(0.05, 0.2, pv(-4, 7));
+    const b = h.tap(0.26, 0.42, pv(-4, -7));
+    const k = b ? h.drag(0.5, 0.76, pv(-16, 0), pv(-21, 0)) : 0;
+    h.away(0.82);
+    if (a) pl(s, [pv2(-16, 7), pv2(10, 7)], PAPER_PICK, false, 2.4);
+    if (b) pl(s, [pv2(-16, -7), pv2(10, -7)], PAPER_PICK, false, 2.4);
+    pdim(s, pv2(-16, 7), pv2(-16, -7), -(1 + 4 * k), "14", k > 0.02 ? 1 : 0);
+  }),
+  "dw-minmax": sheetScene((t, s, h) => {
+    say(s, t, 0, "Min-Max Distance: tap two circles - the nearest or the farthest between them.");
+    const a = h.tap(0.05, 0.2, pv(-8, 3));
+    const b = h.tap(0.26, 0.42, pv(10, 3));
+    const far = t > 0.7;
+    h.away(0.5);
+    if (a) pl(s, arc2(pv2(-8, 0), 3 * VF, 0, 360, 20), PAPER_PICK, true, 2);
+    if (b) pl(s, arc2(pv2(10, 0), 3 * VF, 0, 360, 20), PAPER_PICK, true, 2);
+    if (b && t > 0.46) pdim(s, pv2(far ? 13 : 7, 0), pv2(far ? -11 : -5, 0), 11, far ? "24" : "12");
+    if (b && t > 0.46) ptext(s, -14, -12, far ? "Max" : "Min", PAPER_BLUE);
+  }),
+  "dw-angle": (t: number, s: Scene) => {
+    paper(s);
+    const h = new Hand(s, t);
+    // A wedge: its base and its slope.
+    const A: V2 = [-14, -8], B: V2 = [12, -8], C: V2 = [-14, 7];
+    pl(s, [A, B, C], PAPER_INK, true, 1.6);
+    say(s, t, 0, "Line-to-Line Angle: tap two lines...");
+    const a = h.tap(0.05, 0.2, pq(0, -8));
+    const b = h.tap(0.26, 0.42, pq(-1, -0.5));
+    say(s, t, 0.48, "...the angle between them, drawn as an arc.");
+    h.away(0.52);
+    if (a) pl(s, [A, B], PAPER_PICK, false, 2.4);
+    if (b) pl(s, [B, C], PAPER_PICK, false, 2.4);
+    pangle(s, B, 10, 180, 180 - 30, "30°", b ? span(t, 0.52, 0.76) : 0);
+  },
+  "dw-angle3": (t: number, s: Scene) => {
+    paper(s);
+    const h = new Hand(s, t);
+    pl(s, [[-14, -8], [12, -8], [-14, 7]], PAPER_INK, true, 1.6);
+    say(s, t, 0, "3-Point Angle: tap the corner, then a point on each side.");
+    const pts: V2[] = [[12, -8], [-6, -8], [-6, 2.4]];
+    const n = pts.filter((p, i) => h.tap(0.05 + i * 0.16, 0.16 + i * 0.16, pq(...p))).length;
+    h.away(0.56);
+    pts.slice(0, n).forEach((p) => spot(s, pq(...p)));
+    pangle(s, [12, -8], 12, 180, 150, "30°", n === 3 ? span(t, 0.58, 0.8) : 0);
+  },
+  "dw-arcAngle": sheetScene((t, s, h) => {
+    say(s, t, 0, "Arc Angle: tap an arc - how far round it goes.");
+    const on = h.tap(0.06, 0.26, pv(17, 0));
+    h.away(0.4);
+    if (on) pl(s, arc2(pv2(10, 0), 7 * VF, -90, 90, 14), PAPER_PICK, false, 2.4);
+    pangle(s, pv2(10, 0), 8.5, -90, 90, "180°", on ? span(t, 0.38, 0.7) : 0);
+  }),
+  "dw-radius": sheetScene((t, s, h) => {
+    say(s, t, 0, "Radius: tap an arc, then where the size goes.");
+    const on = h.tap(0.06, 0.24, pv(15, 5));
+    const k = on ? span(t, 0.36, 0.66) : 0;
+    h.away(0.4);
+    if (on) pl(s, arc2(pv2(10, 0), 7 * VF, -90, 90, 14), PAPER_PICK, false, 2.4);
+    if (k > 0.02) {
+      const c = pv2(10, 0);
+      const e: V2 = [c[0] + 7 * VF * Math.cos(Math.PI / 4), c[1] + 7 * VF * Math.sin(Math.PI / 4)];
+      pl(s, [c, [lerp(c[0], e[0] + 4, k), lerp(c[1], e[1] + 4, k)]], PAPER_ADD, false, 1.2);
+      if (k > 0.95) {
+        head(s, c, e);
+        ptext(s, e[0] + 5, e[1] + 5, "R7");
+      }
+    }
+  }),
+  "dw-diameter": sheetScene((t, s, h) => {
+    say(s, t, 0, "Diameter: tap a circle, then where the size goes.");
+    const on = h.tap(0.06, 0.24, pv(-5, 0));
+    const k = on ? span(t, 0.36, 0.66) : 0;
+    h.away(0.4);
+    if (on) pl(s, arc2(pv2(-8, 0), 3 * VF, 0, 360, 20), PAPER_PICK, true, 2.2);
+    if (k > 0.02) {
+      const c = pv2(-8, 0);
+      const d = 3 * VF * Math.SQRT1_2;
+      pl(s, [[c[0] - d, c[1] - d], [lerp(c[0] - d, c[0] + d + 6, k), lerp(c[1] - d, c[1] + d + 6, k)]], PAPER_ADD, false, 1.2);
+      if (k > 0.95) {
+        head(s, c, [c[0] + d, c[1] + d]);
+        head(s, c, [c[0] - d, c[1] - d]);
+        ptext(s, c[0] + d + 7, c[1] + d + 7, "Ø6");
+      }
+    }
+  }),
+  "dw-arcLength": sheetScene((t, s, h) => {
+    say(s, t, 0, "Arc Length: tap an arc - how long it is, measured round it.");
+    const on = h.tap(0.06, 0.26, pv(17, 0));
+    h.away(0.4);
+    if (on) pl(s, arc2(pv2(10, 0), 7 * VF, -90, 90, 14), PAPER_PICK, false, 2.4);
+    const k = on ? span(t, 0.38, 0.7) : 0;
+    if (k > 0.02) {
+      pl(s, arc2(pv2(10, 0), 8.5, -90, lerp(-90, 90, k), 16), PAPER_ADD, false, 1.2);
+      if (k > 0.95) ptext(s, pv2(10, 0)[0] + 11, pv2(10, 0)[1] + 2.5, "⌒22");
+    }
+  }),
+  "dw-baseline": sheetScene((t, s, h) => {
+    say(s, t, 0, "Baseline: tap a size to start from, then the points - each measured from the same edge.");
+    const xs = [-8, 10, 17];
+    const n = xs.filter((x, i) => h.tap(0.1 + i * 0.18, 0.22 + i * 0.18, pv(x, 0))).length;
+    h.away(0.74);
+    pl(s, [pv2(-16, -7), pv2(-16, -9)], PAPER_ADD, false, 0.9);
+    xs.slice(0, n).forEach((x, i) => pdim(s, pv2(-16, -7), pv2(x, -7), -(2.5 + i * 3.6), String(x + 16)));
+  }),
+  "dw-chain": sheetScene((t, s, h) => {
+    say(s, t, 0, "Chain: tap a size, then the next points - each size goes on from the last.");
+    const xs = [-16, -8, 10, 17];
+    const n = xs.slice(1).filter((x, i) => h.tap(0.1 + i * 0.18, 0.22 + i * 0.18, pv(x, 0))).length;
+    h.away(0.74);
+    for (let i = 0; i < n; i++) pdim(s, pv2(xs[i], 0), pv2(xs[i + 1], 0), -9, String(xs[i + 1] - xs[i]));
+  }),
+  "dw-ordinate": sheetScene((t, s, h) => {
+    say(s, t, 0, "Ordinate: tap the zero point, then each point - its X and Y from zero.");
+    const o = h.tap(0.06, 0.2, pv(-16, -7));
+    const pts: V2[] = [[-8, 0], [10, 0]];
+    const n = pts.filter((p, i) => h.tap(0.28 + i * 0.2, 0.4 + i * 0.2, pv(...p))).length;
+    h.away(0.76);
+    const low = pv2(0, -7)[1] - 6;
+    const right = pv2(17, 0)[0] + 5;
+    if (o) {
+      spot(s, pv(-16, -7));
+      pl(s, [pv2(-16, -8), [pv2(-16, 0)[0], low]], PAPER_ADD, false, 1);
+      ptext(s, pv2(-16, 0)[0], low - 1.6, "0");
+      pl(s, [pv2(18, -7), [right, pv2(0, -7)[1]]], PAPER_ADD, false, 1);
+      ptext(s, right + 2, pv2(0, -7)[1], "0");
+    }
+    pts.slice(0, n).forEach(([x, y], i) => {
+      pl(s, [pv2(x, y - 3.5), [pv2(x, 0)[0], low]], PAPER_ADD, false, 1);
+      ptext(s, pv2(x, 0)[0], low - 1.6, String(x + 16));
+      if (i === 1) {
+        pl(s, [pv2(x + 3.5, y), [right, pv2(0, y)[1]]], PAPER_ADD, false, 1);
+        ptext(s, right + 2, pv2(0, y)[1], "7");
+      }
+    });
+  }),
+  "dw-holeNote": sheetScene((t, s, h) => {
+    say(s, t, 0, "Hole and Thread Note: tap a hole - a leader with its size, its depth, its thread.");
+    const on = h.tap(0.06, 0.24, pv(-5.9, 2.1));
+    const k = on ? h.drag(0.34, 0.64, pv(-5.9, 2.1), pv(-1, 12)) : 0;
+    h.away(0.72);
+    if (on) pl(s, arc2(pv2(-8, 0), 3 * VF, 0, 360, 20), PAPER_PICK, true, 2.2);
+    if (k > 0.02) {
+      const tip = pv2(-5.9, 2.1);
+      const end: V2 = [lerp(tip[0], pv2(-1, 12)[0], k), lerp(tip[1], pv2(-1, 12)[1], k)];
+      pl(s, [tip, end, [end[0] + 3, end[1]]], PAPER_ADD, false, 1.2);
+      head(s, end, tip);
+      if (k > 0.95) ptext(s, end[0] + 9, end[1], "2× Ø6 THRU");
+    }
+  }),
+  "dw-holeTable": (t: number, s: Scene) => {
+    paper(s);
+    const [o, f]: [V2, number] = [[-10, 5], 0.62];
+    plateView(s, o, f);
+    const at = (x: number, y: number): V2 => [o[0] + x * f, o[1] + y * f];
+    const h = new Hand(s, t);
+    say(s, t, 0, "Hole Table: tap the zero point, then where the table goes...");
+    const zero = h.tap(0.06, 0.2, pq(...at(-16, -7)));
+    const k = zero ? h.drag(0.28, 0.5, pq(8, -2), pq(14, -4)) : 0;
+    say(s, t, 0.56, "...every hole tagged, its X, its Y and its size listed.");
+    h.away(0.6);
+    if (zero) spot(s, pq(...at(-16, -7)));
+    if (k > 0.98) {
+      const rows = span(t, 0.6, 0.84);
+      ptext(s, ...at(-8, -4.4), "A1", PAPER_BLUE);
+      ptext(s, ...at(10, -4.4), "A2", PAPER_BLUE);
+      const cols = [3, 8, 13.5, 18.5, 23];
+      const ys = [2, -1.8, -5.6, -9.4];
+      pl(s, [[cols[0], ys[0]], [cols[4], ys[0]], [cols[4], ys[3]], [cols[0], ys[3]]], PAPER_ADD, true, 1);
+      for (const y of ys.slice(1, -1)) pl(s, [[cols[0], y], [cols[4], y]], PAPER_ADD, false, 0.7);
+      for (const x of cols.slice(1, -1)) pl(s, [[x, ys[0]], [x, ys[3]]], PAPER_ADD, false, 0.7);
+      const cells = [["", "X", "Y", "Ø"], ["A1", "8", "7", "6"], ["A2", "26", "7", "6"]];
+      cells.forEach((r, i) => {
+        if (i <= Math.round(rows * 2)) r.forEach((c, j) => c && ptext(s, (cols[j] + cols[j + 1]) / 2, (ys[i] + ys[i + 1]) / 2, c));
+      });
+    }
+  },
+  "dw-overall": sheetScene((t, s) => {
+    say(s, t, 0, "Overall sizes: the view's full length and height, put on by themselves.");
+    const k = span(t, 0.2, 0.5);
+    pdim(s, pv2(-16, -7), pv2(17, -7), -4, "33", k);
+    pdim(s, pv2(-16, 7), pv2(-16, -7), -4, "14", span(t, 0.5, 0.8));
+  }),
+  "dw-arrange": sheetScene((t, s) => {
+    say(s, t, 0, "Arrange: sizes that crowd each other are spread out evenly.");
+    const k = span(t, 0.3, 0.7);
+    pdim(s, pv2(-16, -7), pv2(-8, -7), -lerp(3, 3, k), "8");
+    pdim(s, pv2(-16, -7), pv2(10, -7), -lerp(3.6, 6, k), "26");
+    pdim(s, pv2(-16, -7), pv2(17, -7), -lerp(4.2, 9, k), "33");
+  }),
+  "dw-auto": sheetScene((t, s) => {
+    say(s, t, 0, "Auto Dimension: the views given their sizes in one go - its options say which.");
+    pdim(s, pv2(-16, -7), pv2(17, -7), -4, "33", span(t, 0.15, 0.3));
+    pdim(s, pv2(-16, 7), pv2(-16, -7), -4, "14", span(t, 0.3, 0.45));
+    pdim(s, pv2(-8, 0), pv2(10, 0), 10, "18", span(t, 0.45, 0.6));
+    if (t > 0.65) ptext(s, pv2(-8, 0)[0] - 5, pv2(0, -3)[1] - 1.5, "Ø6");
+    if (t > 0.75) ptext(s, pv2(17, 0)[0] + 4, pv2(0, 5)[1] + 4, "R7");
+  }),
+  "dw-center": sheetScene((t, s, h) => {
+    say(s, t, 0, "Centre Mark: tap circles and arcs - a cross at each centre.");
+    const a = h.tap(0.06, 0.22, pv(-5, 0));
+    const b = h.tap(0.36, 0.52, pv(13, 0));
+    h.away(0.7);
+    for (const [on, c, r] of [[a, pv2(-8, 0), 3 * VF], [b, pv2(10, 0), 7 * VF]] as [boolean, V2, number][]) {
+      if (!on) continue;
+      pl(s, [[c[0] - r - 1.5, c[1]], [c[0] + r + 1.5, c[1]]], PAPER_ADD, false, 0.9, true);
+      pl(s, [[c[0], c[1] - r - 1.5], [c[0], c[1] + r + 1.5]], PAPER_ADD, false, 0.9, true);
+    }
+  }),
+  "dw-cline": sheetScene((t, s, h) => {
+    say(s, t, 0, "2-Point Centreline: tap two centres - a centreline through them.");
+    const a = h.tap(0.06, 0.22, pv(-8, 0));
+    const b = h.tap(0.34, 0.5, pv(10, 0));
+    const k = b ? span(t, 0.54, 0.7) : 0;
+    h.away(0.6);
+    if (a) spot(s, pv(-8, 0));
+    if (b) spot(s, pv(10, 0));
+    if (k > 0.02) pl(s, [pv2(-13, 0), pv2(lerp(-13, 21, k), 0)], PAPER_ADD, false, 1, true);
+  }),
+  "dw-clineLines": (t: number, s: Scene) => {
+    paper(s);
+    stripView(s, [-2, 0], 1, PAPER_INK, false);
+    pl(s, [[-13, -2], [-13, 2]], PAPER_INK, false, 0.9, true);
+    pl(s, [[-7, -2], [-7, 2]], PAPER_INK, false, 0.9, true);
+    const h = new Hand(s, t);
+    say(s, t, 0, "2-Line Centreline: tap the two sides of a hole or a shaft - the centreline between them.");
+    const a = h.tap(0.06, 0.22, pq(-13, 1));
+    const b = h.tap(0.32, 0.48, pq(-7, 1));
+    h.away(0.56);
+    if (a) pl(s, [[-13, -2], [-13, 2]], PAPER_PICK, false, 2.2);
+    if (b) pl(s, [[-7, -2], [-7, 2]], PAPER_PICK, false, 2.2);
+    const k = b ? span(t, 0.54, 0.72) : 0;
+    if (k > 0.02) pl(s, [[-10, -2 - 4 * k], [-10, 2 + 4 * k]], PAPER_ADD, false, 1, true);
+  },
+  "dw-cross": (t: number, s: Scene) => {
+    paper(s);
+    // A corner rounded off: the two lines' meeting point is not on the part.
+    pl(s, [[-14, -8], [12, -8], [12, -1], [11.6, 0.4], [10.6, 1.3], [9.5, 1.67], [-14, 8]], PAPER_INK, true, 1.6);
+    const h = new Hand(s, t);
+    say(s, t, 0, "Intersection Mark: tap two lines - where they would meet is marked, past a rounded corner.");
+    const a = h.tap(0.06, 0.22, pq(12, -4));
+    const b = h.tap(0.3, 0.46, pq(0, 4.4));
+    h.away(0.56);
+    if (a) pl(s, [[12, -8], [12, -1]], PAPER_PICK, false, 2.2);
+    if (b) pl(s, [[9.5, 1.67], [-14, 8]], PAPER_PICK, false, 2.2);
+    if (b && t > 0.56) {
+      pl(s, [[12, -1], [12, 1]], PAPER_ADD, false, 0.9);
+      pl(s, [[9.5, 1.67], [12, 1]], PAPER_ADD, false, 0.9);
+      pl(s, [[10.9, -0.1], [13.1, 2.1]], PAPER_ADD, false, 1.4);
+      pl(s, [[10.9, 2.1], [13.1, -0.1]], PAPER_ADD, false, 1.4);
+    }
+  },
+  "dw-note": sheetScene((t, s, h) => {
+    say(s, t, 0, "Note: tap where it goes and type - bold, sizes, symbols and stacked fractions.");
+    const on = h.tap(0.06, 0.24, pq(-18, -10));
+    h.away(0.32);
+    const text = "BREAK SHARP EDGES";
+    if (on) ptext(s, -6, -11, text.slice(0, Math.round(text.length * span(t, 0.3, 0.8))) || " ", PAPER_ADD);
+  }),
+  "dw-leader": sheetScene((t, s, h) => {
+    say(s, t, 0, "Leader: tap what it points at, tap a bend if you like, then type the words.");
+    const a = h.tap(0.05, 0.2, pv(4, -7));
+    const b = a ? h.drag(0.26, 0.56, pv(4, -7), pv(10, -12)) : 0;
+    h.away(0.64);
+    if (b > 0.02) {
+      const tip = pv2(4, -7);
+      const end: V2 = [lerp(tip[0], pv2(10, -12)[0], b), lerp(tip[1], pv2(10, -12)[1], b)];
+      pl(s, [tip, end, [end[0] + 3, end[1]]], PAPER_ADD, false, 1.2);
+      head(s, end, tip);
+      if (b > 0.98 && t > 0.66) ptext(s, end[0] + 8, end[1], "ANODISE");
+    }
+  }),
+  "dw-polyline": sheetScene((t, s, h) => {
+    say(s, t, 0, "Line: tap point after point; Enter or a tap on the last point ends it.");
+    const pts: V2[] = [[-20, -10], [-12, -12], [-4, -10], [4, -12]];
+    const n = pts.filter((p, i) => h.tap(0.06 + i * 0.16, 0.16 + i * 0.16, pq(...p))).length;
+    h.away(0.76);
+    if (n > 1) pl(s, pts.slice(0, n), PAPER_ADD, false, 1.4);
+  }),
+  "dw-spline": sheetScene((t, s, h) => {
+    say(s, t, 0, "Spline: tap points - a smooth curve passes through them all.");
+    const pts: V2[] = [[-20, -11], [-12, -8], [-4, -13], [4, -9]];
+    const n = pts.filter((p, i) => h.tap(0.06 + i * 0.16, 0.16 + i * 0.16, pq(...p))).length;
+    h.away(0.76);
+    pts.slice(0, n).forEach((p) => pl(s, arc2(p, 0.5, 0, 360, 8), PAPER_BLUE, true, 1));
+    if (n > 1) {
+      const c: V2[] = [];
+      for (let i = 0; i + 1 < n; i++)
+        for (let j = 0; j <= 8; j++) {
+          const u = j / 8;
+          const [p0, p1, p2_, p3] = [pts[Math.max(0, i - 1)], pts[i], pts[i + 1], pts[Math.min(n - 1, i + 2)]];
+          const cr = (a: number, b: number, c_: number, d: number) => 0.5 * (2 * b + (-a + c_) * u + (2 * a - 5 * b + 4 * c_ - d) * u * u + (-a + 3 * b - 3 * c_ + d) * u * u * u);
+          c.push([cr(p0[0], p1[0], p2_[0], p3[0]), cr(p0[1], p1[1], p2_[1], p3[1])]);
+        }
+      pl(s, c, PAPER_ADD, false, 1.4);
+    }
+  }),
+  "dw-cloud": sheetScene((t, s, h) => {
+    say(s, t, 0, "Revision Cloud: drag round what changed - a rectangle, a polygon, or by hand.");
+    const k = h.drag(0.1, 0.6, pv(5, 10), pv(20, -10));
+    h.away(0.7);
+    if (k < 0.02) return;
+    const [x0, y0] = pv2(5, 10);
+    const [x1, y1] = [lerp(x0, pv2(20, -10)[0], k), lerp(y0, pv2(20, -10)[1], k)];
+    const bumps: V2[] = [];
+    const edge = (a: V2, b: V2) => {
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const n = Math.max(1, Math.round(len / 2.6));
+      for (let i = 0; i < n; i++) {
+        const [p, q] = [[lerp(a[0], b[0], i / n), lerp(a[1], b[1], i / n)], [lerp(a[0], b[0], (i + 1) / n), lerp(a[1], b[1], (i + 1) / n)]];
+        const c: V2 = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+        const r = Math.hypot(q[0] - p[0], q[1] - p[1]) / 2;
+        const a0 = (Math.atan2(p[1] - c[1], p[0] - c[0]) * 180) / Math.PI;
+        bumps.push(...arc2(c, r, a0, a0 - 180 * Math.sign((x1 - x0) * (y1 - y0) || 1), 6));
+      }
+    };
+    edge([x0, y0], [x1, y0]);
+    edge([x1, y0], [x1, y1]);
+    edge([x1, y1], [x0, y1]);
+    edge([x0, y1], [x0, y0]);
+    pl(s, bumps, PAPER_ADD, false, 1.2);
+    if (k > 0.98) ptext(s, x1 + 2, y1 - 1.5, "△1", PAPER_ADD);
+  }),
+  "dw-surface": sheetScene((t, s, h) => {
+    say(s, t, 0, "Surface Texture: tap the edge of the surface - the finish it needs, as a mark on it.");
+    const on = h.tap(0.06, 0.24, pv(0, 7));
+    h.away(0.34);
+    const k = on ? span(t, 0.3, 0.5) : 0;
+    if (on) pl(s, [pv2(-16, 7), pv2(10, 7)], PAPER_PICK, false, 2.2);
+    if (k > 0.05) {
+      const [x, y] = pv2(0, 7);
+      pl(s, [[x - 1.6 * k, y + 2.4 * k], [x, y], [x + 3.6 * k, y + 6 * k], [x + 9 * k, y + 6 * k]], PAPER_ADD, false, 1.3);
+      pl(s, [[x - 1.6 * k, y + 2.4 * k], [x + 1.6 * k, y + 2.4 * k]], PAPER_ADD, false, 1.3);
+      if (k > 0.95) ptext(s, x + 6.5, y + 8.2, "Ra 1.6");
+    }
+  }),
+  "dw-datum": sheetScene((t, s, h) => {
+    say(s, t, 0, "Datum Identifier: tap the edge measured from - a letter in a box, on a triangle.");
+    const on = h.tap(0.06, 0.24, pv(-6, -7));
+    h.away(0.34);
+    const k = on ? span(t, 0.3, 0.5) : 0;
+    if (on) pl(s, [pv2(-16, -7), pv2(10, -7)], PAPER_PICK, false, 2.2);
+    if (k > 0.05) {
+      const [x, y] = pv2(-6, -7);
+      s.face([pq(x - 1.5, y), pq(x + 1.5, y), pq(x, y - 2.2)], PAPER_ADD, { flat: true, layer: 6 });
+      pl(s, [[x, y - 2.2], [x, y - 2.2 - 2 * k]], PAPER_ADD, false, 1.2);
+      if (k > 0.95) ptext(s, x, y - 6, "A", PAPER_ADD);
+    }
+  }),
+  "dw-fcf": sheetScene((t, s, h) => {
+    say(s, t, 0, "Feature Control Frame: tap what it is about, then fill its boxes - the tolerance and the datums.");
+    const on = h.tap(0.06, 0.24, pv(10, 3));
+    const k = on ? h.drag(0.3, 0.56, pv(10, 3), pq(6, 11)) : 0;
+    h.away(0.62);
+    if (on) pl(s, arc2(pv2(10, 0), 3 * VF, 0, 360, 20), PAPER_PICK, true, 2.2);
+    if (k > 0.98) {
+      const y = 11;
+      const tip = pv2(10, 3);
+      pl(s, [tip, [tip[0], y - 1.6]], PAPER_ADD, false, 1.1);
+      head(s, [tip[0], y - 1.6], tip);
+      const cells = ["⌖", "Ø0.1", "A", "B"];
+      const xs = [-4, 0.5, 8.5, 13, 17.5];
+      pl(s, [[xs[0], y - 1.6], [xs[4], y - 1.6], [xs[4], y + 1.6], [xs[0], y + 1.6]], PAPER_ADD, true, 1.1);
+      for (const c of xs.slice(1, -1)) pl(s, [[c, y - 1.6], [c, y + 1.6]], PAPER_ADD, false, 1);
+      cells.forEach((c, i) => {
+        if (t > 0.64 + i * 0.06) ptext(s, (xs[i] + xs[i + 1]) / 2, y, c);
+      });
+    }
+  }),
+  "dw-weld": (t: number, s: Scene) => {
+    paper(s);
+    // Two plates meeting at a corner, seen end on.
+    pl(s, [[-18, -8], [2, -8], [2, -4], [-18, -4]], PAPER_INK, true, 1.6);
+    pl(s, [[-2, -4], [2, -4], [2, 10], [-2, 10]], PAPER_INK, true, 1.6);
+    const h = new Hand(s, t);
+    say(s, t, 0, "Weld Symbol: tap the joint, then where the symbol goes - its kind, size and side.");
+    const on = h.tap(0.06, 0.24, pq(-2, -4));
+    const k = on ? h.drag(0.3, 0.6, pq(-2, -4), pq(-12, 6)) : 0;
+    h.away(0.66);
+    if (on) s.face([pq(-2, -4), pq(-5, -4), pq(-2, -1)], PAPER_ADD, { flat: true, layer: 6, alpha: 0.6 });
+    if (k > 0.05) {
+      const end: V2 = [lerp(-2, -12, k), lerp(-4, 6, k)];
+      pl(s, [[-2, -4], end], PAPER_ADD, false, 1.2);
+      head(s, end, [-2, -4]);
+      if (k > 0.98) {
+        pl(s, [end, [end[0] - 12, end[1]]], PAPER_ADD, false, 1.2);
+        pl(s, [[end[0] - 4, end[1]], [end[0] - 4, end[1] - 2.4], [end[0] - 6.4, end[1]]], PAPER_ADD, false, 1.2);
+        ptext(s, end[0] - 9, end[1] - 1.6, "4");
+      }
+    }
+  },
+  "dw-image": (t: number, s: Scene) => {
+    paper(s);
+    plateView(s, [-8, 2], 0.8);
+    const h = new Hand(s, t);
+    say(s, t, 0, "Image: put a picture on the sheet - a logo, a photo of the part - and drag it into place.");
+    const k = h.drag(0.16, 0.6, pq(-20, -12), pq(12, 6));
+    h.away(0.7);
+    const [x, y] = [lerp(-20, 12, k), lerp(-12, 6, k)];
+    s.face([pq(x, y), pq(x + 9, y), pq(x + 9, y + 6), pq(x, y + 6)], "#7fb2ff", { flat: true, layer: 6 });
+    s.face([pq(x + 1, y + 1), pq(x + 4, y + 4), pq(x + 6, y + 2), pq(x + 8, y + 1)], "#3a8a55", { flat: true, layer: 6.5 });
+    s.face(arc2([x + 6.5, y + 4.4], 0.9, 0, 360, 10).map(([a, b]) => pq(a, b)), "#ffd34d", { flat: true, layer: 6.5 });
+  },
+  "dw-delete": sheetScene((t, s, h) => {
+    say(s, t, 0, "Tap a size, a note or a mark - then Delete takes it off the sheet.");
+    const on = h.tap(0.08, 0.3, pv(1, -11));
+    const k = on ? span(t, 0.46, 0.7) : 0;
+    h.away(0.4);
+    if (k < 0.98) pdim(s, pv2(-16, -7), pv2(17, -7), -4, "33", 1, on ? "#d33" : PAPER_ADD);
+  }),
+});
+
 /** Tools that go by another's picture. */
 const SAME: Record<string, string> = {
   offsetFromEdge: "offsetEdge",
@@ -2738,6 +3735,27 @@ const SAME: Record<string, string> = {
   "ui-gear": "ui-settings",
   "sk-constraints": "sk-c-horizontal",
   "fe-u": "fe-scale",
+  // Create's own copies of Modify's tools (Fusion keeps them in both), and the lists that open
+  threadC: "thread",
+  splitBodyC: "split",
+  shellC: "shell",
+  filletC: "fillet",
+  chamferC: "chamfer",
+  primitives: "prim-box",
+  inspect: "massProps",
+  insert: "file",
+  bim: "bimMaterials",
+  drawing: "bimDrawings",
+  material: "bimMaterials",
+  "sk-skv": "sk-skview",
+  "ui-constraints": "sk-c-horizontal",
+  "ui-sketch3d": "sketch3d",
+  // The drawing sheet's groups, each by a tool of its own
+  "dw-views": "dw-base",
+  "dw-dims": "dw-distance",
+  "dw-marks": "dw-center",
+  "dw-draw": "dw-leader",
+  "dw-symbols": "dw-fcf",
 };
 /** How long a scene's loop is where it is not the usual (ms), before its words are given their time: a scene with little to say is over sooner. */
 const LOOP_OF: Record<string, number> = { fillet: 6400, chamfer: 6400, loft: 3800, color: 3600, opacity: 3600, delete: 3600, isolate: 3600, file: 4200 };
@@ -2786,6 +3804,9 @@ const BY_NAME: [string, string][] = [
   ["explode", "sk-explode"],
   ["delete", "sk-delete"],
   ["regular", "sk-construction"],
+  // (Edit Freeform's lists: how a tap picks, and how it moves.)
+  ["select", "fe-points"],
+  ["move", "fe-move"],
 ];
 
 /** Where the app is - modelling, in a sketch, in Edit Freeform: a sketch's Fillet or Move is not a body's (set by the app). */
@@ -2812,6 +3833,8 @@ export function demoFor(key: string, label = ""): { demo: Demo; ms: number } | n
   if (pre) for (let i = parts.length - 2; i >= 1; i--) tails.push(parts[i]);
   const named = (text: string) => BY_NAME.find(([n, to]) => to.startsWith(pre) && text.trim().toLowerCase().startsWith(n))?.[1] ?? "";
   let id = (pre && (tails.map((x) => pre + x).find(has) || named(label) || named(parts[parts.length - 1]))) || tails.find(has) || "";
+  // (One of a list's choices - a colour of Color, a way of Fade - by the list's own picture: "v-color-color-0" by color.)
+  if (!id) id = parts.slice(1, -1).reverse().find(has) ?? "";
   if (id === "move" && /edge/i.test(label)) id = "moveEdge";
   else if (id === "move" && /face/i.test(label)) id = "moveFace";
   if (id === "project" && parts.includes("insert")) id = "insertProject";
@@ -3275,7 +4298,7 @@ if (typeof document !== "undefined") {
           }
           // A button at the side of the screen - Isolate, Section, Measure; Fit, Display, Settings: beside its
           // column, level with the button - not over the buttons above it.
-          const col = el.closest<HTMLElement>("#left-col, #right-col")?.getBoundingClientRect();
+          const col = el.closest<HTMLElement>("#left-col, #right-col, .bim-dtools")?.getBoundingClientRect();
           if (col && col.width > 0) {
             const y = Math.max(top, Math.min(window.innerHeight - h - 8, r.top + r.height / 2 - h / 2));
             return [col.left + col.width / 2 < window.innerWidth / 2 ? col.right + 10 : col.left - 10 - w, y];
