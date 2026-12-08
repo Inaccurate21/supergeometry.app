@@ -15,7 +15,7 @@ import { axisDrag } from "../tools/handles";
 import { roundAxis } from "../tools/select";
 import { faceIndexOf, faceRefOf, type AppContext, type Tool } from "../tools/tool";
 import { inverse, penetrates, Solid } from "./contact";
-import { apply, driverOf, effective, JOINT_NAMES, present, propose, solve, threadFor, tree, mul, turn, turnAxis, type Joint, type JointType, type Mat4, type PickLine } from "./joints";
+import { apply, driverOf, effective, JOINT_NAMES, newJointName, present, propose, solve, threadFor, tree, mul, turn, turnAxis, type Joint, type JointType, type Mat4, type PickLine } from "./joints";
 
 interface Pick {
   body: string;
@@ -403,12 +403,11 @@ export class AssemblyTool implements Tool {
     const at = propose(a.line, b.line);
     const thread = this.threadOf(a.body, b.body, [a, b], a.line || b.line ? { origin: at.origin, axis: at.axis } : null);
     const p = propose(a.line, b.line, thread.pitch);
-    const n = this.joints.length + 1;
     const refA = faceRefOf(this.app, a.line ? a : b) ?? undefined;
     const refB = faceRefOf(this.app, a.line ? b : a) ?? undefined;
     // (A screw on a left-hand thread: its hand too.)
     const left = p.type === "screw" && thread.left;
-    const joint: Joint = { id: uid(), name: `Joint ${n}`, type: p.type, a: a.body, b: b.body, origin: p.origin, axis: p.axis, ...(p.pitch ? { pitch: p.pitch } : {}), ...(left ? { left } : {}), ...(refA ? { refA } : {}), ...(refB ? { refB } : {}) };
+    const joint: Joint = { id: uid(), name: newJointName(this.joints), type: p.type, a: a.body, b: b.body, origin: p.origin, axis: p.axis, ...(p.pitch ? { pitch: p.pitch } : {}), ...(left ? { left } : {}), ...(refA ? { refA } : {}), ...(refB ? { refB } : {}) };
     this.change((js) => js.push(joint));
     this.first = null;
     this.app.setSelection([]);

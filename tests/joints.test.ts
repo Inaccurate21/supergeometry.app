@@ -2,7 +2,7 @@
 // Assemblies: where bodies are when their joints move. A joint's value is how far it is from where the bodies were
 // modelled; all at 0 is the model as built.
 import type { Vec3 } from "../src/doc/types";
-import { apply, driverOf, effective, present, propose, solve, threadFor, tree, turnAxis, type Joint } from "../src/assembly/joints";
+import { apply, driverOf, effective, newJointName, present, propose, solve, threadFor, tree, turnAxis, type Joint } from "../src/assembly/joints";
 
 let failed = 0;
 const check = (name: string, ok: boolean, info: unknown = "") => {
@@ -257,6 +257,13 @@ const J = (id: string, type: Joint["type"], a: string, b: string, origin: Vec3, 
   check("a two-way stud in a left-hand nut: left-hand; in a right-hand nut: right-hand", n1.left && n1.thread?.id === "nl" && !n2.left && n2.thread?.id === "nr", [n1.thread?.id, n1.left, n2.thread?.id, n2.left]);
   check("a left-hand bolt in a right-hand nut (each sure, not the same): right-hand (for the switch)", !threadFor([T("b", true, [0, 0, -15], "bolt"), T("n", false, [0, 0, -15], "nut")], ["shank", "nut"], z).left);
   check("a left-hand bolt in a left-hand nut: left-hand, the first's pitch", threadFor([T("b", true, [0, 0, -15], "bolt"), T("n", true, [0, 0, -15], "nut")], ["shank", "nut"], z).thread?.id === "b");
+}
+
+// ---- a new joint's name: never one a joint has already
+{
+  const named = (...ns: string[]) => ns.map((name) => ({ name }));
+  check("the first: Joint 1; after two: Joint 3", newJointName([]) === "Joint 1" && newJointName(named("Joint 1", "Joint 2")) === "Joint 3");
+  check("Joint 1 deleted, Joint 2 left: the next is Joint 3, not a second Joint 2", newJointName(named("Joint 2")) === "Joint 3", newJointName(named("Joint 2")));
 }
 
 console.log(failed ? `${failed} FAILED` : "all passed");
