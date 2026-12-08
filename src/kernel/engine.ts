@@ -2178,6 +2178,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         }
         let edges = found.filter((e): e is Edge => !!e);
         if (!edges.length) throw new Error(EDGE_GONE);
+        // An edge picked whole and since cut in pieces by a step put in before it (a notch across it): every piece,
+        // not just the one by its old middle (the round went on that one alone, and nothing said so).
+        edges = withPieces(body, picked, found, edges);
         const pickedAll = edges;
         // Edges with no corner along them, picked with others that have one (a face's whole outline, one side of
         // it running smoothly into a round made before): left as they are, the rest rounded. The kernel, given one
@@ -8462,6 +8465,35 @@ function endsOf(cs: string[]): Map<string, "near" | "far"> {
     const m = /^(.*\|)?cap:(\d)@/.exec(c);
     if (m) out.set(m[1] ?? "", m[2] === "0" ? "near" : "far");
   }
+  return out;
+}
+
+/**
+ * The edges found for picked ones (`found[i]` for `refs[i]`), with the other pieces of any that is now shorter than
+ * when it was picked: edges between the same two faces lying along where the picked edge ran (on its line, for a
+ * straight one; within half its length of its middle, for a curved one).
+ */
+function withPieces(body: Shape3D, refs: EdgeRef[], found: (Edge | null)[], edges: Edge[]): Edge[] {
+  const out = [...edges];
+  refs.forEach((r, i) => {
+    const e = found[i];
+    if (!e || !(e.length < r.length * (1 - 1e-6))) return;
+    const two = facesBeside(body, e);
+    if (two.length !== 2) return;
+    const dir = norm(r.dir);
+    const tol = 1e-6 * Math.max(1, r.length);
+    const straight = e.geomType === "LINE";
+    for (const x of edgeTable(body).edges) {
+      if (out.some((y) => y.isSame(x))) continue;
+      const m = x.pointAt(0.5).toTuple() as Vec3;
+      const off = sub(m, r.mid);
+      const along = dot(off, dir);
+      if (straight ? x.geomType !== "LINE" || len(sub(off, scale(dir, along))) > tol || Math.abs(along) > r.length / 2 + tol : dist(m, r.mid) > r.length / 2 + tol) continue;
+      const f = facesBeside(body, x);
+      if (f.length !== 2 || !f.every((a) => two.some((b) => b.isSame(a)))) continue;
+      out.push(x);
+    }
+  });
   return out;
 }
 

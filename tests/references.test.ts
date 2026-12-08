@@ -142,5 +142,26 @@ check("taps without steps (older projects) still build", !o.msg && Math.abs(vol(
   check("…and the lip follows the circle", Math.abs(v - want) < 0.5, `${v.toFixed(1)} want ${want.toFixed(1)}`);
 }
 
+// A step put in before that cuts a picked edge in two (a notch 4 wide across a 40 x 30 x 20 block's top front edge,
+// 5 deep and 5 down): the round goes on both pieces, 36 of the 40 (it went on the piece by the edge's old middle
+// alone, and nothing said so). The same for a bevel.
+{
+  const blk = [{ id: "r", kind: "rect", center: [20, 15], w: 40, h: 30, rotation: 0 }];
+  const nk = [{ id: "n", kind: "rect", center: [0, 2], w: 4, h: 6, rotation: 0 }];
+  const steps = (notch: boolean, x: number) => [
+    { id: "s", name: "s", type: "sketch", plane: XY, entities: blk },
+    { id: "b", name: "b", type: "extrude", source: { kind: "profile", sketch: "s", regions: regs(blk) }, distance: 20, mode: "new" },
+    ...(notch ? [{ id: "ns", name: "ns", type: "sketch", plane: { ...XY, origin: [0, 0, 15] }, entities: [{ ...nk[0], center: [x, 2] }] }, { id: "n", name: "n", type: "extrude", source: { kind: "profile", sketch: "ns", regions: regs([{ ...nk[0], center: [x, 2] }]) }, distance: 6, mode: "cut", target: "b" }] : []),
+  ];
+  const r0: any = await regenerate(steps(false, 0) as any);
+  const top = edgeTaps(r0, "b", (e) => Math.abs(e.mid[2] - 20) < 1e-6 && Math.abs(e.mid[1]) < 1e-6);
+  const notched = 24000 - 4 * 5 * 5;
+  for (const [kind, x, take] of [["fillet", 20, 9 * (1 - Math.PI / 4)], ["fillet", 7, 9 * (1 - Math.PI / 4)], ["chamfer", 20, 4.5]] as [string, number, number][]) {
+    const res: any = await regenerate([...steps(true, x), { id: "f", name: "f", type: kind, edges: top, radius: 3 }] as any);
+    const v = vol("b");
+    check(`a notch at x ${x} put in before a ${kind} of the edge it cuts: both pieces done`, !res.errors.length && Math.abs(v - (notched - take * 36)) < 1e-3, `${res.errors.map((e: any) => e.message)} ${v.toFixed(3)} want ${(notched - take * 36).toFixed(3)}`);
+  }
+}
+
 
 process.exit(failed ? 1 : 0);
