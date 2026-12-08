@@ -25,4 +25,14 @@ const hid = (id: string) => id === "b";
 check("nothing picked: the bodies on show, the hidden one left out", exportBodies(B, [], hid).join() === "a");
 check("a hidden body picked: it is exported", exportBodies(B, ["b"], hid).join() === "b");
 check("every body hidden, nothing picked: nothing to export", exportBodies(B, [], () => true).length === 0);
+
+// Each body in its own file, in a ZIP: names Windows keeps for itself, a dot or space at the end, and very long names
+// went in as they were, and Windows could not unpack them.
+{
+  const { eachFileName } = await import("../src/doc/exportName");
+  const used = new Set<string>();
+  const got = ["CON", "nul", "Com1.lid", "Lid.", "Lid ", "Lid", "a/b", "x".repeat(300), "x".repeat(300), "", "Console"].map((n) => eachFileName(n, "stl", used));
+  const want = ["CON_.stl", "nul_.stl", "Com1_.lid.stl", "Lid.stl", "Lid 2.stl", "Lid 3.stl", "a-b.stl", "x".repeat(100) + ".stl", "x".repeat(100) + " 2.stl", "Body.stl", "Console.stl"];
+  check("each body's own file: reserved names get a _, ends and long names trimmed, all different", got.join() === want.join(), got.map((g) => (g.length > 30 ? g.length : g)).join(" | "));
+}
 done();

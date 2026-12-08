@@ -27,3 +27,19 @@ export function exportName(project: string, bodies: { id: string; name: string }
   if (untitled) return body;
   return bodies.length === 1 && !own ? p : `${p} - ${body}`;
 }
+
+/**
+ * A body's file name in the ZIP of "each body in its own file", with its ending. Signs a file name cannot have are
+ * dashes; a name Windows keeps for itself (CON, NUL, COM1...) gets a "_"; a dot or space at the end is left off and a
+ * very long name is cut to 100 letters (they went into the ZIP as they were, and Windows could not unpack them).
+ * `used` holds the names given so far, in small letters: a name again gets a number.
+ */
+export function eachFileName(name: string, ending: string, used: Set<string>): string {
+  const tidy = (t: string) => t.trim().replace(/[. ]+$/, "");
+  let base = tidy(Array.from(tidy(name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "-"))).slice(0, 100).join("")) || "Body";
+  base = base.replace(/^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?=\.|$)/i, "$1_");
+  let n = base;
+  for (let k = 2; used.has(n.toLowerCase()); k++) n = `${base} ${k}`;
+  used.add(n.toLowerCase());
+  return `${n}.${ending}`;
+}

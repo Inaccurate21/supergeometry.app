@@ -1,4 +1,4 @@
-import { exportBodies, exportName } from "./doc/exportName";
+import { eachFileName, exportBodies, exportName } from "./doc/exportName";
 import { nameProblem, renameVariable } from "./doc/renameVariable";
 import { isTouchDevice } from "./device";
 import { circleAxis } from "./tools/slots";
@@ -3160,13 +3160,7 @@ export class App implements AppContext {
     if (!bodies.length) return this.ui.toast("Nothing to export");
     const names = this.store.doc.names ?? {};
     const used = new Set<string>();
-    const fileName = (id: string, fallback: string) => {
-      const base = (names[id] ?? fallback).replace(/[\\/:*?"<>|]+/g, "-").trim() || "Body";
-      let n = base;
-      for (let k = 2; used.has(n.toLowerCase()); k++) n = `${base} ${k}`;
-      used.add(n.toLowerCase());
-      return `${n}.${format}`;
-    };
+    const fileName = (id: string, fallback: string) => eachFileName(names[id] ?? fallback, format, used);
     try {
       const files: { name: string; data: Uint8Array }[] = [];
       for (const [i, b] of bodies.entries()) {
