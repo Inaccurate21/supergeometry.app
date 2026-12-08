@@ -1062,6 +1062,17 @@ export interface SavedView {
   ortho: boolean;
 }
 
+/**
+ * The name a newly saved view gets: "View n", the first n no saved view has. (Counted from how many there were, a
+ * view saved after an earlier one was deleted took the name of one still there, and deleting either deleted both.)
+ */
+export function newViewName(views: readonly { name: string }[]): string {
+  const taken = new Set(views.map((v) => v.name));
+  let n = views.length + 1;
+  while (taken.has(`View ${n}`)) n++;
+  return `View ${n}`;
+}
+
 export type Units = "mm" | "cm" | "m" | "in" | "ft";
 
 /** A measurement pinned in 3D: a label, optionally with a dimension line a→b. */

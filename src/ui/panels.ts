@@ -6,7 +6,7 @@
 // app open them.)
 
 import { customCount, showKeys } from "./keysWindow";
-import type { SavedView, Units, Vec3 } from "../doc/types";
+import { newViewName, type SavedView, type Units, type Vec3 } from "../doc/types";
 import type { DocStore } from "../doc/store";
 import { MOUSE_PRESETS, mousePreset, settings, type Settings } from "../settings";
 import { fmtLen as lenText, UNIT_LABEL, units } from "../units";
@@ -143,21 +143,22 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
       body.append(choiceRow("⌂ Default view", false, () => (view.cam.iso(), view.fitAll(), ui.closePopover())));
       body.append(go("Top", [0, 0, 1]), go("Bottom", [0, 0, -1]), go("Front", [0, -1, 0]), go("Back", [0, 1, 0], [-1, 0, 0]), go("Right", [1, 0, 0], [0, 1, 0]), go("Left", [-1, 0, 0], [0, -1, 0]));
       body.append(heading("Saved views"));
-      for (const v of store.doc.views) {
+      store.doc.views.forEach((v, k) => {
         const row = choiceRow(v.name, false, () => (view.cam.restore(v), ui.closePopover()));
         const del = el("button", "icon-btn small", "✕");
         del.title = "Delete view";
         del.addEventListener("click", (e) => {
           e.stopPropagation();
-          store.commit((d) => (d.views = d.views.filter((x) => x.name !== v.name)));
+          // (This one: two of the same name, from before names were kept apart, went together.)
+          store.commit((d) => (d.views = d.views.filter((_, i) => i !== k)));
           showViews();
         });
         row.append(del);
         body.append(row);
-      }
+      });
       body.append(
         choiceRow("＋ Save current view", false, () => {
-          const name = `View ${store.doc.views.length + 1}`;
+          const name = newViewName(store.doc.views);
           const sv: SavedView = view.cam.savedView(name);
           store.commit((d) => d.views.push(sv));
           showViews();
