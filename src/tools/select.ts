@@ -497,7 +497,8 @@ export class SelectTool implements Tool {
         // A tool with variants (Fillet with variables): its first one.
         const run = it.run ?? it.children?.find((c) => c.run && !c.disabled)?.run;
         if (!run) continue;
-        const row: MenuRow = { label: it.label, shortcut: it.shortcut, disabled: it.disabled, run: () => run() };
+        // (Its key as it is now: one given another in Settings is not run by its old letter, so that is not shown.)
+        const row: MenuRow = { label: it.label, shortcut: shownKey(it.label, it.shortcut, false), disabled: it.disabled, run: () => run() };
         // (Deselect All stays in plain sight, first.)
         if (it.id === "deselect") {
           rows.push(row);

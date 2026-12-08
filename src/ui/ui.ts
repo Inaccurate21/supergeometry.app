@@ -914,7 +914,7 @@ export class UI {
       let at = 0;
       const show = () =>
         fill(
-          found.map((c) => ({ label: c.label, shortcut: c.path.includes(" › ") ? c.path.split(" › ").slice(0, -1).join(" › ") : (c.item.shortcut ?? ""), run: () => c.item.run!() })),
+          found.map((c) => ({ label: c.label, shortcut: c.path.includes(" › ") ? c.path.split(" › ").slice(0, -1).join(" › ") : (shownKey(c.label, c.item.shortcut, document.body.classList.contains("sketching")) ?? ""), run: () => c.item.run!() })),
           at,
         );
       input.addEventListener("input", (e) => {
@@ -2252,7 +2252,8 @@ function toolButton(item: ToolItem, withLabel: boolean): HTMLButtonElement {
   b.classList.toggle("pulse", !!item.pulse);
   b.classList.toggle("has-children", !!item.children?.length);
   b.classList.toggle("disabled", !!item.disabled);
-  b.title = item.disabled && item.why ? item.why : item.shortcut ? `${item.label} (${item.shortcut})` : item.label;
+  const key = shownKey(item.label, item.shortcut, document.body.classList.contains("sketching"));
+  b.title = item.disabled && item.why ? item.why : key ? `${item.label} (${key})` : item.label;
   // (A colour comes from the project - a file someone else may have made: it is given to the swatch as a colour,
   // never written into the page as markup.)
   if (item.swatch) {
@@ -2264,7 +2265,6 @@ function toolButton(item: ToolItem, withLabel: boolean): HTMLButtonElement {
     const l = el("span", "tool-label");
     const top = el("span", "tool-name", item.label);
     if (item.beta) top.append(betaTag());
-    const key = shownKey(item.label, item.shortcut, document.body.classList.contains("sketching"));
     if (key) top.append(el("kbd", "", key));
     l.append(top);
     if (item.sub) l.append(el("span", "tool-sub", item.sub));

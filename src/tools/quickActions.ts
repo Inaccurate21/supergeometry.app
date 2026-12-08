@@ -17,6 +17,7 @@ import type { Vec3 } from "../doc/types";
 import { settings } from "../settings";
 import { icons } from "../ui/icons";
 import type { ToolItem } from "../ui/ui";
+import { shownKey } from "../ui/keymap";
 import type { Viewport } from "../view/viewport";
 import { clampToFree, type DimWidget } from "./annotate";
 import { isCoarse } from "../device";
@@ -287,7 +288,8 @@ export class QuickActions {
     const button = (it: ToolItem) => {
       const b = document.createElement("button");
       b.className = `quick-action${it.active ? " on" : ""}${it.id === "delete" || it.id === "deleteBody" ? " danger" : ""}`;
-      b.title = it.shortcut ? `${it.label} (${it.shortcut})` : it.label;
+      const key = shownKey(it.label, it.shortcut, document.body.classList.contains("sketching"));
+      b.title = key ? `${it.label} (${key})` : it.label;
       b.setAttribute("aria-label", it.label);
       // (Which tool it is, for the picture of what it does: ui/toolDemo.ts.)
       b.dataset.tool = it.id;
