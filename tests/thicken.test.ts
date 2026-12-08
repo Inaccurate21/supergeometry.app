@@ -69,6 +69,15 @@ const box = (s: Shape3D | undefined) => s?.boundingBox.bounds.map((p) => p.map((
   const h = a.body && health(a.body as Shape3D);
   // (The slant is 50 x 20: a slab of 2000 on it, all of it outside the wedge.)
   check("a wedge's slant thickened 2: a slab of 50 x 20 x 2 square to it, joined", !!slant && !a.err && !!h && h.healthy && near(h.volume, 12000 + 2000, 1e-2), a.err ?? h?.volume);
+  // A sloping top running down to an upright end (40 long, 10 high there, 30 at the other end), thickened -2: cut 2
+  // in all along. Its slab ends square to the slope, and a thin wedge of the upright end was left standing above the
+  // cut (30 too much).
+  const s2 = sketch("s2", XZ(), [poly("w2", [[0, 0], [40, 0], [40, 10], [0, 30]])]);
+  const b2 = [s2, extrude("E", s2, 30)];
+  const top = (await after(b2, "E")).r.bodies[0].faces.find((f) => f.normal[2] > 0.1 && f.normal[2] < 0.99)!;
+  const c = await after([...b2, th({ body: "E", faces: [{ body: "E", center: top.center, normal: top.normal, area: top.area } as FaceRef], thickness: -2 })], "E");
+  const hc = c.body && health(c.body as Shape3D);
+  check("a sloping top thickened -2: cut 2 in right to the upright end, no wedge left", !c.err && !!hc && hc.healthy && hc.faces === 6 && near(hc.volume, 30 * 800 - Math.hypot(40, 20) * 30 * 2, 1e-3), c.err ?? { v: hc?.volume, faces: hc?.faces });
 }
 {
   // A cylinder's side: out 1 (radius 11) and in 1 (radius 9).

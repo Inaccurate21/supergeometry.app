@@ -3639,6 +3639,38 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       let next = body;
       if (slabs.length > 1) for (const x of slabs) next = (f.thickness > 0 ? next.fuse(cast(x) as Shape3D) : next.cut(cast(x) as Shape3D)) as Shape3D;
       else next = (f.thickness > 0 ? body.fuse(made) : body.cut(made)) as Shape3D;
+      // Cut in, a flat face's slab ends square to it: where the face meets a flat side at an outside corner wider than
+      // square (a sloping top running down to an upright end), a thin wedge of that side was left standing above the
+      // face's new place. The wedge goes too: from the slab's end to where the face's new place meets that side.
+      if (f.thickness < 0 && !f.both) {
+        const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
+        for (const fc of faces) {
+          if (fc.geomType !== "PLANE") continue;
+          const at = P(fc.center);
+          for (const e of fc.edges) {
+            if (e.geomType !== "LINE") continue;
+            const side = facesBeside(body, e).find((g) => !g.isSame(fc));
+            if (!side || side.geomType !== "PLANE" || faces.some((g) => g.isSame(side))) continue;
+            const [p0, p1] = [P(e.startPoint), P(e.endPoint)];
+            const mid = e.pointAt(0.5);
+            const [n1, n2] = [norm(P(fc.normalAt(mid))), norm(P(side.normalAt(mid)))];
+            const c = dot(n1, n2);
+            if (!(c > 1e-6 && c < 0.999)) continue;
+            // (An outside corner: the face lies on the body's side of the side face.)
+            const along = norm(sub(p1, p0));
+            const w = sub(at, P(mid));
+            const into = sub(sub(w, scale(along, dot(w, along))), scale(n1, dot(w, n1)));
+            if (!(dot(into, n2) < 0)) continue;
+            const k = 1 - c * c;
+            const down = add(scale(n1, -t / k), scale(n2, (t * c) / k));
+            try {
+              next = next.cut(basicFaceExtrusion(makePolygon([p0, add(p0, scale(n1, -t)), add(p0, down)]), new Vector(sub(p1, p0))) as Shape3D) as Shape3D;
+            } catch (err) {
+              if (isFault(err)) throw err;
+            }
+          }
+        }
+      }
       bodies.set(f.body, next);
       return;
     }
