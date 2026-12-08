@@ -29,3 +29,24 @@ export function ungroupedSteps(order: readonly string[], groups: readonly Histor
   }
   return next;
 }
+
+/**
+ * Groups with the steps in no group that sit between two steps of one group taken into it (groups are runs of steps
+ * next to each other). A step added at a breakpoint inside a group goes in between two of its steps: it was left out
+ * of the group, which then showed split around it.
+ */
+export function groupsWithGaps(order: readonly string[], groups: readonly HistoryGroup[]): HistoryGroup[] {
+  const of = new Map<string, HistoryGroup>();
+  for (const g of groups) for (const id of g.steps) of.set(id, g);
+  const add = new Map<HistoryGroup, string[]>();
+  for (let i = 0; i < order.length; i++) {
+    if (of.has(order[i])) continue;
+    let j = i;
+    while (j < order.length && !of.has(order[j])) j++;
+    const g = i > 0 ? of.get(order[i - 1]) : undefined;
+    if (g && j < order.length && of.get(order[j]) === g) add.set(g, [...(add.get(g) ?? []), ...order.slice(i, j)]);
+    i = j - 1;
+  }
+  if (!add.size) return groups as HistoryGroup[];
+  return groups.map((g) => (add.has(g) ? { ...g, steps: order.filter((id) => of.get(id) === g || add.get(g)!.includes(id)) } : g));
+}

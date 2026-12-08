@@ -1,6 +1,7 @@
 import { entityPolylines } from "../sketch/curves";
 import { arrangement, pointInRegion, regionRef } from "../sketch/regions";
 import { pointInPoly } from "../sketch/curves";
+import { groupsWithGaps } from "./historyGroups";
 import { resolveDoc } from "./params";
 import { currentProjectId, keepProject, libraryEntries, newProjectId, projectText } from "./library";
 import { emptyDoc, type Feature, type FeatureType, type ProjectDoc, type SketchEntity } from "./types";
@@ -258,7 +259,11 @@ export class DocStore {
     const next = unpack(pack(this.doc));
     mutate(next);
     // With a breakpoint: what's after it stays last, so a new step goes in at the breakpoint.
-    if (next.features.some((f) => f.rolledBack)) next.features = [...next.features.filter((f) => !f.rolledBack), ...next.features.filter((f) => f.rolledBack)];
+    if (next.features.some((f) => f.rolledBack)) {
+      next.features = [...next.features.filter((f) => !f.rolledBack), ...next.features.filter((f) => f.rolledBack)];
+      // (A breakpoint inside a History group: the new step is one of the group.)
+      if (next.historyGroups?.length) next.historyGroups = groupsWithGaps(next.features.map((f) => f.id), next.historyGroups);
+    }
     this.problems = resolveDoc(next);
     const wasLive = this.transientBase !== null;
     this.transientBase = null;

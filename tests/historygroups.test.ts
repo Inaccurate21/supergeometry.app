@@ -28,5 +28,15 @@ check("none of them grouped: nothing changes", show(none) === show(groups));
 const ids = new Set(mid.map((g) => g.id));
 check("the split part gets an id of its own", ids.size === mid.length);
 
+// A step added at a breakpoint inside a group (between two of its steps) is one of the group; it was left out.
+{
+  const { groupsWithGaps } = await import("../src/doc/historyGroups");
+  const gs: HistoryGroup[] = [{ id: "g", name: "G", steps: ["b", "c", "d"] }, { id: "h", name: "H", steps: ["e"] }];
+  const two = groupsWithGaps(["a", "b", "c", "n", "m", "d", "x", "e"], gs);
+  check("new steps between two of a group's steps join it; one between two groups, or before all, does not", show(two) === "G:bcnmd H:e", show(two));
+  const end = groupsWithGaps(["a", "b", "c", "d", "n", "e"], gs);
+  check("a step after a group's last step stays out of it", end === gs, show(end));
+}
+
 console.log(failed ? `${failed} FAILED` : "all passed");
 process.exit(failed ? 1 : 0);
