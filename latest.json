@@ -1,27 +1,23 @@
 {
- "version": "0.10.16.0",
- "date": "2026-12-07",
+ "version": "0.10.17.0",
+ "date": "2026-12-08",
  "notes": {
   "pl": [
-   "Plik › Zapisz nadpisuje plik projektu – ten, w którym zapisano go przez Zapisz jako…, albo z którego go otwarto – bez pytania; za pierwszym razem pyta, gdzie zapisać (Zapisz jako… jest obok, a nazwa pliku widnieje przy Zapisz). Także w aplikacji na Androida.",
-   "Rysunek: Opisy – odnośnik (strzałka załamana tam, gdzie dotkniesz, z tekstem na końcu), linia, splajn i chmurka rewizji; każdy można zaznaczyć, przesunąć, zrobić kreskowym albo dać mu własny grot. We Właściwościach groty strzałek rysunku: pełne, otwarte, kropka lub kreska architektoniczna, oraz ich wielkość.",
-   "Rysunek: arkusz w kolorach aplikacji – ciemny przy ciemnym motywie – albo biały papier, kalka techniczna lub dwa własne kolory (◐ u góry); wydruk, PDF, SVG i DXF zostają czarne na białym.",
-   "Rysunek: narzędzia po lewej się chowają – przycisk Narzędzia u góry, zakładka przy krawędzi arkusza albo przesunięcie palcem od krawędzi; na telefonie chowają się na czas używania narzędzia i wracają po jego zakończeniu.",
-   "Szkic: Połącz (linia z tą, którą przedłuża, łuk z łukiem na tym samym okręgu – dwa półokręgi tworzą okrąg) oraz Przerwij w punkcie (Podziel › Przerwij w punkcie: krzywa jest cięta dokładnie tam, gdzie dotkniesz).",
-   "Dotyk (Ustawienia › Sterowanie › Dotyk): przytrzymanie palca otwiera koło narzędzi (albo jak dotąd menu z wyszukiwaniem); podwójne dotknięcie z przeciągnięciem drugiego przesuwa widok (lub go powiększa); dotknięcie dwoma i trzema palcami: Cofnij i Ponów, koło narzędzi albo wyszukiwanie.",
-   "Przeglądarka w aplikacji otwiera Google: wpisane słowa są tam wyszukiwane, a wyszukiwarka i mapy Google wyświetlają się w oknie."
+   "Tylko rysik (Ustawienia › Sterowanie › Dotyk): gdy rysik dotknie ekranu, rysuje już tylko on – palec obraca lub przesuwa widok i zaznacza (w szkicu narzędzie rysowania zostaje włączone), a przytrzymany otwiera koło narzędzi. Albo zawsze, albo wyłączone.",
+   "Lupa: gdy rysujesz rysikiem lub palcem, kółko tuż nad nim pokazuje powiększone to, co jest pod spodem – ze znacznikami przyciągania (albo też gdy rysik wisi nad ekranem; stopień powiększenia w tym samym miejscu).",
+   "S Pen: „Zależnie od miejsca” – przycisk robi to, co ustawiono dla miejsca, w którym jest rysik: w szkicu (domyślnie Wymiar), przy zaznaczeniu (Wyciągnij), bez zaznaczenia (koło narzędzi), w oknie narzędzia (Gotowe); można wybrać dowolne narzędzie lub polecenie, z wyszukiwarką.",
+   "Plik › Synchronizacja i wysyłanie: telefon i komputer z tymi samymi projektami – parowanie kodem QR (albo wpisanym kodem); projekty zmienione na jednym same trafiają na drugi, zaszyfrowane tak, że serwer nie może ich odczytać; zmienione na obu – zachowane są obie wersje.",
+   "Plik › Synchronizacja i wysyłanie › Wyślij otwarty projekt: kod QR i kod na 15 minut – drugie urządzenie go skanuje (albo wpisuje kod), a projekt otwiera się tam w karcie, bez parowania."
   ],
   "en": [
-   "File › Save writes over the project's own file - the one it was saved in with Save as…, or opened from - with no question; the first time it asks where (Save as… is beside it, and the file's name shows by Save). In the Android app too.",
-   "Drawing: Annotate - a leader (an arrow bent where you tap, its words at the end), a line, a spline and a revision cloud, each picked, moved, dashed or given its own arrowhead; and the drawing's arrowheads in Properties: filled, open, a dot or an architectural tick, and their size.",
-   "Drawing: the sheet in the app's colours - dark with a dark theme - or white paper, blueprint or two colours of your own (◐ at the top); printing, PDF, SVG and DXF stay black on white.",
-   "Drawing: the tools at the left fold away - Tools at the top, the tab at the sheet's edge, or a swipe from the edge; on a phone they fold while a tool is used and come back when it is done.",
-   "Sketch: Join (a line with the one it continues, an arc with one on the same circle - two half circles make a circle) and Break at Point (Split › Break at Point: the curve is cut right where you tap).",
-   "Touch (Settings › Controls › Touch): a finger held still opens the radial menu (or the menu with its search, as before); a double tap whose second touch is dragged moves the view (or zooms it); two and three fingers tapped: Undo and Redo, the radial menu or search.",
-   "The in-app browser opens Google: what is typed is searched there, and Google's search and maps show inside the window."
+   "Pen only (Settings › Controls › Touch): once a pen has touched the screen, only the pen draws - a finger turns or moves the view and picks (in a sketch the drawing tool stays on), and held opens the radial menu. Or always, or off.",
+   "The loupe: while you draw with the pen or a finger, a circle just above it shows what lies under it, magnified - snap marks too (or also while the pen hovers; how much it magnifies, in the same place).",
+   "S Pen: \"Depends on where\" - the button does what is set for where the pen is: in a sketch (Dimension, as it comes), with something picked (Extrude), with nothing picked (the radial menu), in a tool's window (Done); any tool or command can be chosen, with a search.",
+   "File › Sync & send: a phone and a computer with the same projects - paired by a QR code (or a code typed); projects changed on one come to the other by themselves, sealed so that the server cannot read them; changed on both, both versions are kept.",
+   "File › Sync & send › Send the open project: a QR code and a code for 15 minutes - the other device scans it (or types the code) and the project opens there in a tab, paired or not."
   ]
  },
- "zip": "supergeometry-update-0.10.16.0.zip",
+ "zip": "supergeometry-update-0.10.17.0.zip",
  "apk": "supergeometry.apk",
- "apkVersion": "0.10.16.0"
+ "apkVersion": "0.10.17.0"
 }
