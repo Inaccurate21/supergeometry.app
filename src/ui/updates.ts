@@ -20,6 +20,17 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-08",
+    version: "0.10.21.0",
+    added: [
+      "Drawing text as in AutoCAD: a note or a leader's words in several lines (Shift+Enter), bold, italic, underlined (Ctrl+B, I, U), aligned left, centre or right, in a frame (rectangle, rounded, circle), on a background mask, a note turned; symbols under the typing box (Ø ° ± ⊥ ∥ Ⓜ…), and %%c, %%d, %%p typed become Ø, °, ±.",
+      "Leaders as AutoCAD's multileaders: the landing's length (or none), where it meets the words (the middle, the top or bottom line, or underlining them), more arrows to the same words (Add leader / Remove leader), moved all together.",
+      "Revision clouds as AutoCAD's REVCLOUD: rectangular, polygonal or freehand, the arcs' length, the arcs reversed, a revision tag (the revision in a triangle by it); the corners of a polygonal one are grips.",
+      "Symbols as in Fusion and Inventor (Symbols in the tools): surface texture (ISO 1302: any process, material removed or not, roughness, process, all around), datum identifier (its letter in a box, a triangle on the feature) and feature control frame (all 14 characteristics of ISO 1101, Ø zone, datums) - each on a leader with bends, or right on the edge.",
+      "Every note, leader, line, cloud and symbol: line weight and type (dashed, dotted, dash-dot, centre), Duplicate (Ctrl+D), Copy / Paste properties (as Match Properties); a dimension's right click gives its text and tolerance; ⋯ in the bar at the top shows the same list for a finger.",
+    ],
+  },
+  {
+    date: "2026-12-08",
     version: "0.10.20.0",
     added: [
       "The original app's newest changes are in (its version 0.7.13): threads with the ISO tooth shape (a bolt fits a nut made in the app), angles in a sketch from 0 to 360, sketches on faces that stay put, holes, arcs with typed sizes, saved views, joints, shortcut keys shown as you set them, feet and inches, decimal commas, Section View Flip, and many fixes - all of it under \"Fixed\" below.",

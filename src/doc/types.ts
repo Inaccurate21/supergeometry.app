@@ -1296,14 +1296,50 @@ export interface DrawingImage {
 /** An arrowhead, as in a CAD program's dimension style: filled, open, a dot, an architectural tick, none. */
 export type ArrowStyle = "filled" | "open" | "dot" | "tick" | "none";
 
+/** How written words look (as AutoCAD's multiline text): bold, italic, underlined, lined up, framed, on a mask, turned. */
+export interface TextLook {
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  /** How its lines line up with each other (missing: on the side its leader comes from, else left). */
+  align?: "left" | "center" | "right";
+  /** A frame round the words. */
+  frame?: "box" | "round" | "circle";
+  /** A background mask: the paper's white under the words, hiding the lines they are on. */
+  mask?: boolean;
+  /** Turned, degrees (a note). */
+  rotate?: number;
+}
+
+/** A line's type (as AutoCAD's linetypes). */
+export type LineType = "dashed" | "dotted" | "dashdot" | "center";
+
+/** A geometric tolerance's characteristic (ISO 1101). */
+export type GdtKind =
+  | "straightness"
+  | "flatness"
+  | "circularity"
+  | "cylindricity"
+  | "profileLine"
+  | "profileSurface"
+  | "parallelism"
+  | "perpendicularity"
+  | "angularity"
+  | "position"
+  | "concentricity"
+  | "symmetry"
+  | "runout"
+  | "totalRunout";
+
 /**
  * A line drawn on the sheet by hand (paper millimetres): a leader (an arrow from its first point, bent at the
  * others, with words at its last), a line through its points, a spline smoothly through them, a revision cloud
  * round the box its two points span.
  */
-export interface DrawingShape {
+export interface DrawingShape extends TextLook {
   id: string;
-  kind: "leader" | "line" | "spline" | "cloud";
+  /** surface: a surface texture symbol (ISO 1302), datum: a datum feature (its letter in a box, a triangle on the feature), fcf: a geometric tolerance's frame (ISO 1101) - each at its last point, a leader from its first. */
+  kind: "leader" | "line" | "spline" | "cloud" | "surface" | "datum" | "fcf";
   pts: [number, number][];
   /** A leader's words. */
   text?: string;
@@ -1317,6 +1353,32 @@ export interface DrawingShape {
   dashed?: boolean;
   /** Its own colour ("#d32f2f"; missing: black). */
   color?: string;
+  /** Its own line weight, mm (missing: the drawing's thin lines). */
+  weight?: number;
+  /** Its line type (missing: continuous, or dashed when `dashed`). */
+  linetype?: LineType;
+  /** A leader: the landing (the shelf the words sit on), mm (missing: 2.5; 0: none). */
+  landing?: number;
+  /** A leader: where the landing meets the words - the middle of them, the middle of the top or the bottom line, or under them all. */
+  attach?: "middle" | "top" | "bottom" | "underline";
+  /** A leader: more arrows to the same words (as AutoCAD's Add Leader) - each from its tip, through its bends, to the landing. */
+  more?: [number, number][][];
+  /** A revision cloud: about how long each arc is, mm (missing: 5). */
+  arc?: number;
+  /** A revision cloud: its arcs turned in. */
+  inward?: boolean;
+  /** A revision cloud: its revision tag (the triangle with the revision in it). */
+  tag?: string;
+  /** A surface texture: any process, material removed, or none removed. */
+  surf?: "any" | "removal" | "none";
+  /** A surface texture: the process written over it ("ground"). */
+  note?: string;
+  /** A surface texture: all round (a circle where it bends). */
+  around?: boolean;
+  /** A geometric tolerance: what it controls; its zone a diameter; its datums ("A B C"). */
+  gdt?: GdtKind;
+  dia?: boolean;
+  datums?: string;
 }
 
 /** A detail view (B): a circle of another view drawn bigger. */
@@ -1390,7 +1452,7 @@ export interface DrawingDim extends DimText {
 }
 
 /** A note on the sheet (mm on the paper). */
-export interface DrawingNote {
+export interface DrawingNote extends TextLook {
   id: string;
   x: number;
   y: number;

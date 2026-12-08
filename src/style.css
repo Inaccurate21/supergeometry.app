@@ -6327,6 +6327,35 @@ html[data-screen="phone"] .bim-dtools .bim-dfind {
   background: #fff;
   color: #1c1d20;
 }
+/* The symbols under a typing box on a drawing (as AutoCAD's Symbol list): a tap puts one in. */
+.bim-symbols {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  width: 236px;
+  padding: 3px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--chrome-solid);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.15);
+}
+.bim-symbol {
+  min-width: 26px;
+  height: 26px;
+  padding: 0 3px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.bim-symbol:hover {
+  background: var(--hover, rgb(0 0 0 / 0.07));
+}
 .bim-props {
   flex: none;
   width: 290px;

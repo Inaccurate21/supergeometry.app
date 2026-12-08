@@ -11,7 +11,7 @@
 //
 // This file makes the sheet (SVG, mm); drawing.ts shows it and edits it.
 
-import type { ArrowStyle, DrawingShape, DrawingDetail, DrawingDim, DrawingImage, DrawingMark, DrawingNote, DrawingOptions, DrawingSection, DrawingView, ProjectDoc, ProjectInfo, ViewOrient } from "../doc/types";
+import type { ArrowStyle, DrawingShape, GdtKind, LineType, TextLook, DrawingDetail, DrawingDim, DrawingImage, DrawingMark, DrawingNote, DrawingOptions, DrawingSection, DrawingView, ProjectDoc, ProjectInfo, ViewOrient } from "../doc/types";
 import type { ProjectedView, ViewSpec } from "../kernel/protocol";
 import { trim, UNIT_MM, units } from "../units";
 import { fmtMass } from "./materials";
@@ -531,9 +531,127 @@ function placePath(d: string, p: Placed): string {
   return out;
 }
 
-function text(x: number, y: number, t: string, size: number, opts: { anchor?: string; angle?: number; weight?: string; fill?: string } = {}): string {
+function text(x: number, y: number, t: string, size: number, opts: { anchor?: string; angle?: number; weight?: string; fill?: string; italic?: boolean } = {}): string {
   const rot = opts.angle ? ` transform="rotate(${f(opts.angle)} ${f(x)} ${f(y)})"` : "";
-  return `<text x="${f(x)}" y="${f(y)}" font-size="${f(+size)}" ${FONT} text-anchor="${esc(String(opts.anchor ?? "start"))}"${opts.weight ? ` font-weight="${esc(String(opts.weight))}"` : ""} fill="${esc(String(opts.fill ?? "#000"))}"${rot}>${esc(t)}</text>`;
+  return `<text x="${f(x)}" y="${f(y)}" font-size="${f(+size)}" ${FONT} text-anchor="${esc(String(opts.anchor ?? "start"))}"${opts.weight ? ` font-weight="${esc(String(opts.weight))}"` : ""}${opts.italic ? ` font-style="italic"` : ""} fill="${esc(String(opts.fill ?? "#000"))}"${rot}>${esc(t)}</text>`;
+}
+
+/** The box round some words (mm on the paper). */
+export interface WordsBox {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/**
+ * Words of one or more lines, as AutoCAD's multiline text: bold, italic, underlined, its lines lined up left, in the
+ * middle or right, in a frame, on a background mask, turned round (ax, ay). `anchor`: where ax is on them (their left
+ * edge, middle, right edge); `ay` is the first line's baseline, or (`middle`) the middle of them all.
+ */
+export function wordsSVG(
+  t: string,
+  size: number,
+  color: string,
+  look: TextLook,
+  ax: number,
+  ay: number,
+  anchor: "start" | "middle" | "end" = "start",
+  middle = false,
+): { svg: string; box: WordsBox } {
+  const lines = t.split("\n");
+  const step = size * 1.3;
+  const wide = look.bold ? 1.08 : 1;
+  const widths = lines.map((ln) => textWidth(ln, size) * wide);
+  const w = Math.max(0.5, ...widths);
+  const first = middle ? ay - ((lines.length - 1) * step) / 2 + size * 0.35 : ay;
+  const x0 = anchor === "start" ? ax : anchor === "middle" ? ax - w / 2 : ax - w;
+  const align = look.align ?? (anchor === "end" ? "right" : anchor === "middle" ? "center" : "left");
+  const pad = 0.8;
+  const box: WordsBox = { x0: x0 - pad, y0: first - size * 0.85 - pad, x1: x0 + w + pad, y1: first + (lines.length - 1) * step + size * 0.3 + pad };
+  let out = "";
+  const bw = box.x1 - box.x0;
+  const bh = box.y1 - box.y0;
+  const cx = (box.x0 + box.x1) / 2;
+  const cy = (box.y0 + box.y1) / 2;
+  const R = Math.hypot(bw, bh) / 2;
+  const ring = `stroke="${color}" stroke-width="0.25"`;
+  if (look.mask || look.frame) {
+    const fill = look.mask ? `fill="#fff"` : `fill="none"`;
+    const edge = look.frame ? ring : `stroke="none"`;
+    if (look.frame === "circle") out += `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(R)}" ${fill} ${edge}/>`;
+    else out += `<rect x="${f(box.x0)}" y="${f(box.y0)}" width="${f(bw)}" height="${f(bh)}"${look.frame === "round" ? ` rx="${f(Math.min(bh / 2, size * 0.9))}"` : ""} ${fill} ${edge}/>`;
+  }
+  lines.forEach((ln, i) => {
+    const y = first + i * step;
+    const lx = align === "center" ? x0 + (w - widths[i]) / 2 : align === "right" ? x0 + w - widths[i] : x0;
+    out += text(lx, y, ln, size, { fill: color, weight: look.bold ? "bold" : undefined, italic: look.italic });
+    if (look.underline && ln) out += `<path d="M${f(lx)} ${f(y + size * 0.18)}L${f(lx + widths[i])} ${f(y + size * 0.18)}" stroke="${color}" stroke-width="${f(size * 0.07)}"/>`;
+  });
+  if (look.frame === "circle") Object.assign(box, { x0: cx - R, x1: cx + R, y0: cy - R, y1: cy + R });
+  if (look.rotate) out = `<g transform="rotate(${f(-look.rotate)} ${f(ax)} ${f(ay)})">${out}</g>`;
+  return { svg: out, box };
+}
+
+/** A line type's dashes (mm on the paper), as AutoCAD's ISO linetypes. */
+export function dashesOf(t: LineType | undefined, dashed?: boolean): string {
+  switch (t ?? (dashed ? "dashed" : undefined)) {
+    case "dashed":
+      return ` stroke-dasharray="3 1.5"`;
+    case "dotted":
+      return ` stroke-dasharray="0.05 1.2"`;
+    case "dashdot":
+      return ` stroke-dasharray="6 1.2 0.3 1.2"`;
+    case "center":
+      return ` stroke-dasharray="12 1.5 2 1.5"`;
+    default:
+      return "";
+  }
+}
+
+/** A geometric characteristic's symbol (ISO 1101), drawn in a square of side h, its middle at (x, y). */
+export function gdtSymbol(kind: GdtKind, x: number, y: number, h: number, color: string): string {
+  const s = h * 0.32;
+  const st = `stroke="${color}" stroke-width="${f(h * 0.045)}" fill="none" stroke-linejoin="round"`;
+  const P = (dx: number, dy: number) => `${f(x + dx * s)} ${f(y + dy * s)}`;
+  const line = (...p: [number, number][]) => `<path d="M${p.map(([a, b]) => P(a, b)).join("L")}" ${st}/>`;
+  const circle = (r: number, dx = 0) => `<circle cx="${f(x + dx * s)}" cy="${f(y)}" r="${f(r * s)}" ${st}/>`;
+  const head = (tx: number, ty: number, ang: number) => {
+    const L = 0.55;
+    const a1 = ang + 2.7;
+    const a2 = ang - 2.7;
+    return `<path d="M${P(tx, ty)}L${P(tx + Math.cos(a1) * L, ty + Math.sin(a1) * L)}L${P(tx + Math.cos(a2) * L, ty + Math.sin(a2) * L)}Z" fill="${color}"/>`;
+  };
+  switch (kind) {
+    case "straightness":
+      return line([-1.1, 0], [1.1, 0]);
+    case "flatness":
+      return line([-1.2, 0.5], [-0.5, -0.5], [1.2, -0.5], [0.5, 0.5], [-1.2, 0.5]);
+    case "circularity":
+      return circle(1);
+    case "cylindricity":
+      return circle(0.75) + line([-1.1, 1], [-0.25, -1.05]) + line([0.25, 1.05], [1.1, -1]);
+    case "profileLine":
+      return `<path d="M${P(-1.1, 0.55)}A${f(1.1 * s)} ${f(1.1 * s)} 0 0 1 ${P(1.1, 0.55)}" ${st}/>`;
+    case "profileSurface":
+      return `<path d="M${P(-1.1, 0.55)}A${f(1.1 * s)} ${f(1.1 * s)} 0 0 1 ${P(1.1, 0.55)}Z" ${st}/>`;
+    case "parallelism":
+      return line([-0.9, 1], [-0.1, -1]) + line([0.1, 1], [0.9, -1]);
+    case "perpendicularity":
+      return line([0, -1.1], [0, 1]) + line([-1.1, 1], [1.1, 1]);
+    case "angularity":
+      return line([1.2, -1], [-1.1, 1], [1.2, 1]);
+    case "position":
+      return circle(0.7) + line([-1.2, 0], [1.2, 0]) + line([0, -1.2], [0, 1.2]);
+    case "concentricity":
+      return circle(1) + circle(0.5);
+    case "symmetry":
+      return line([-0.65, -0.6], [0.65, -0.6]) + line([-1.2, 0], [1.2, 0]) + line([-0.65, 0.6], [0.65, 0.6]);
+    case "runout":
+      return line([-0.8, 1.1], [0.6, -0.9]) + head(0.75, -1.1, -0.96);
+    case "totalRunout":
+      return line([-1.2, 1.1], [0.8, 1.1]) + line([-1.1, 1.1], [0, -0.9]) + head(0.15, -1.1, -1.07) + line([-0.1, 1.1], [1, -0.9]) + head(1.15, -1.1, -1.07);
+  }
 }
 
 /** A rough width of a text (Arial: about 0.55 of its size a letter). */
@@ -617,68 +735,223 @@ export function splinePath(pts: [number, number][], closed = false): string {
 }
 
 /** A revision cloud round the box a and b span: arcs bulging out, about `bump` mm each. */
-export function cloudPath(a: [number, number], b: [number, number], bump = 5): string {
+export function cloudPath(a: [number, number], b: [number, number], bump = 5, inward = false): string {
   const x0 = Math.min(a[0], b[0]);
   const x1 = Math.max(a[0], b[0]);
   const y0 = Math.min(a[1], b[1]);
   const y1 = Math.max(a[1], b[1]);
-  const corners: [number, number][] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
-  let d = `M${f(x0)} ${f(y0)}`;
-  for (let i = 0; i < 4; i++) {
+  return cloudPolyPath([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], bump, inward);
+}
+
+/** The corners a revision cloud goes round: its box's (two points), or its own (a polygon, or one drawn freehand). */
+export function cloudCorners(pts: [number, number][]): [number, number][] {
+  if (pts.length !== 2) return pts;
+  const [a, b] = pts;
+  return [[Math.min(a[0], b[0]), Math.min(a[1], b[1])], [Math.max(a[0], b[0]), Math.min(a[1], b[1])], [Math.max(a[0], b[0]), Math.max(a[1], b[1])], [Math.min(a[0], b[0]), Math.max(a[1], b[1])]];
+}
+
+/** A revision cloud round a polygon (or a line drawn freehand): arcs of about `bump` mm, bulging out (or in). */
+export function cloudPolyPath(corners: [number, number][], bump = 5, inward = false): string {
+  const n = corners.length;
+  if (n < 2) return "";
+  // Which way round it goes (the paper's y is down): the arcs bulge out on either.
+  let area = 0;
+  for (let i = 0; i < n; i++) {
+    const [A, B] = [corners[i], corners[(i + 1) % n]];
+    area += A[0] * B[1] - B[0] * A[1];
+  }
+  const sweep = (area >= 0) !== inward ? 1 : 0;
+  let d = `M${f(corners[0][0])} ${f(corners[0][1])}`;
+  for (let i = 0; i < n; i++) {
     const A = corners[i];
-    const B = corners[(i + 1) % 4];
+    const B = corners[(i + 1) % n];
     const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
-    const k = Math.max(1, Math.round(len / bump));
+    if (len < 1e-6) continue;
+    const k = Math.max(1, Math.round(len / Math.max(0.5, bump)));
     const r = len / k / 2;
     for (let j = 1; j <= k; j++) {
       const P = [A[0] + ((B[0] - A[0]) * j) / k, A[1] + ((B[1] - A[1]) * j) / k];
-      d += `A${f(r)} ${f(r)} 0 0 1 ${f(P[0])} ${f(P[1])}`;
+      d += `A${f(r)} ${f(r)} 0 0 ${sweep} ${f(P[0])} ${f(P[1])}`;
     }
   }
   return d + "Z";
 }
 
-/** A line drawn by hand on the sheet: a leader with its words, a line, a spline, a revision cloud. */
+/** The names of the geometric characteristics, for lists. */
+export const GDT_NAMES: [GdtKind, string][] = [
+  ["straightness", "Straightness"],
+  ["flatness", "Flatness"],
+  ["circularity", "Circularity"],
+  ["cylindricity", "Cylindricity"],
+  ["profileLine", "Profile of a line"],
+  ["profileSurface", "Profile of a surface"],
+  ["parallelism", "Parallelism"],
+  ["perpendicularity", "Perpendicularity"],
+  ["angularity", "Angularity"],
+  ["position", "Position"],
+  ["concentricity", "Concentricity"],
+  ["symmetry", "Symmetry"],
+  ["runout", "Circular runout"],
+  ["totalRunout", "Total runout"],
+];
+
+/** A symbol on the sheet (a surface texture, a datum, a geometric tolerance): drawn at E, with how far it reaches (to end its leader on). */
+function symbolSVG(s: DrawingShape, E: [number, number], from: [number, number], color: string, width: number): { svg: string; box: WordsBox } {
+  const size = s.size ?? 3.5;
+  const st = `stroke="${color}" stroke-width="${f(Math.max(0.25, width))}" fill="none" stroke-linejoin="round"`;
+  if (s.kind === "datum") {
+    // Its letter in a square box (ISO 5459), the leader from the box down to a filled triangle on the feature.
+    const h = size * 1.9;
+    const box = { x0: E[0] - h / 2, y0: E[1] - h / 2, x1: E[0] + h / 2, y1: E[1] + h / 2 };
+    const svg = `<rect x="${f(box.x0)}" y="${f(box.y0)}" width="${f(h)}" height="${f(h)}" fill="#fff" ${st}/>` + text(E[0], E[1] + size * 0.36, s.text || "A", size, { anchor: "middle", fill: color });
+    return { svg, box };
+  }
+  if (s.kind === "fcf") {
+    // A row of boxes (ISO 1101): the characteristic, the tolerance (Ø: a round zone), the datums.
+    const h = size * 1.9;
+    const tol = `${s.dia ? "Ø" : ""}${s.text || "0.1"}`;
+    const datums = (s.datums ?? "").split(/[\s,|]+/).filter(Boolean);
+    const cells = [h, Math.max(h, textWidth(tol, size) + 2), ...datums.map((d) => Math.max(h, textWidth(d, size) + 2))];
+    const W = cells.reduce((a, b) => a + b, 0);
+    const x0 = E[0] - W / 2;
+    const y0 = E[1] - h / 2;
+    let svg = `<rect x="${f(x0)}" y="${f(y0)}" width="${f(W)}" height="${f(h)}" fill="#fff" ${st}/>`;
+    let x = x0;
+    cells.forEach((cw, i) => {
+      if (i) svg += `<path d="M${f(x)} ${f(y0)}V${f(y0 + h)}" ${st}/>`;
+      if (i === 0) svg += gdtSymbol(s.gdt ?? "position", x + cw / 2, E[1], h, color);
+      else svg += text(x + cw / 2, E[1] + size * 0.36, i === 1 ? tol : datums[i - 2], size, { anchor: "middle", fill: color });
+      x += cw;
+    });
+    return { svg, box: { x0, y0, x1: x0 + W, y1: y0 + h } };
+  }
+  // A surface texture (ISO 1302): a tick standing at E, its long arm on the side away from where the leader comes.
+  const h = size * 1.4;
+  const [x, y] = E;
+  const k = Math.tan(Math.PI / 6);
+  const short: [number, number] = [x - h * k, y - h];
+  const long: [number, number] = [x + 2 * h * k, y - 2 * h];
+  let svg = `<path d="M${f(short[0])} ${f(short[1])}L${f(x)} ${f(y)}L${f(long[0])} ${f(long[1])}" ${st}/>`;
+  if (s.surf === "removal") svg += `<path d="M${f(short[0])} ${f(short[1])}L${f(x + h * k)} ${f(y - h)}" ${st}/>`;
+  if (s.surf === "none") svg += `<circle cx="${f(x)}" cy="${f(y - h * 0.62)}" r="${f(h * 0.3)}" ${st}/>`;
+  const words = s.text ?? "";
+  const tx = x + k * (2 * h - size * 0.2) + 0.6;
+  const end = Math.max(long[0] + 1.5, words ? tx + textWidth(words, size) + 0.6 : 0, s.note ? long[0] + 0.6 + textWidth(s.note, size) + 0.6 : 0);
+  if (words || s.note || s.around) svg += `<path d="M${f(long[0])} ${f(long[1])}H${f(end)}" ${st}/>`;
+  if (s.around) svg += `<circle cx="${f(long[0])}" cy="${f(long[1])}" r="${f(h * 0.22)}" ${st}/>`;
+  if (words) svg += text(tx, y - 2 * h + size * 1.1, words, size, { fill: color });
+  if (s.note) svg += text(long[0] + 0.6, y - 2 * h - 0.7, s.note, size, { fill: color });
+  void from;
+  return { svg, box: { x0: short[0], y0: long[1] - (s.note ? size + 1 : 0), x1: end, y1: y } };
+}
+
+/** Where a leader meets a box: the middle of its side nearest p. */
+function boxSide(b: WordsBox, p: [number, number]): [number, number] {
+  const cx = (b.x0 + b.x1) / 2;
+  const cy = (b.y0 + b.y1) / 2;
+  const dx = p[0] - cx;
+  const dy = p[1] - cy;
+  const w = (b.x1 - b.x0) / 2 || 1;
+  const h = (b.y1 - b.y0) / 2 || 1;
+  if (Math.abs(dx) / w >= Math.abs(dy) / h) return [dx < 0 ? b.x0 : b.x1, cy];
+  return [cx, dy < 0 ? b.y0 : b.y1];
+}
+
+/** A line drawn by hand on the sheet: a leader with its words, a line, a spline, a revision cloud, a symbol on its leader. */
 export function shapeSVG(s: DrawingShape, width: number, color = "#000", sel = false, interactive = false): string {
   const pts = s.pts;
   if (pts.length < 2) return "";
-  const dash = s.dashed ? ` stroke-dasharray="${f(width * 8)} ${f(width * 5)}"` : "";
-  const stroke = `stroke="${color}" stroke-width="${f(width)}" fill="none" stroke-linejoin="round" stroke-linecap="round"${dash}`;
+  const n = pts.length;
+  const w = s.weight ?? width;
+  const solid = `stroke="${color}" stroke-width="${f(w)}" fill="none" stroke-linejoin="round" stroke-linecap="round"`;
+  const stroke = solid + dashesOf(s.linetype, s.dashed);
   const poly = (q: [number, number][], closed = false) => q.map((P, i) => `${i ? "L" : "M"}${f(P[0])} ${f(P[1])}`).join("") + (closed ? "Z" : "");
+  const headAt = (P: [number, number], Q: [number, number], style?: ArrowStyle) => {
+    const l = Math.hypot(P[0] - Q[0], P[1] - Q[1]) || 1;
+    return arrow(P[0], P[1], (P[0] - Q[0]) / l, (P[1] - Q[1]) / l, color, style);
+  };
+  const symbol = s.kind === "surface" || s.kind === "datum" || s.kind === "fcf";
   let out = "";
   let d = "";
-  if (s.kind === "cloud") d = cloudPath(pts[0], pts[pts.length - 1]);
+  let top = "";
+  if (symbol) {
+    // The symbol at its last point, its leader from the first through the bends (none when they are one point: on the edge).
+    const E = pts[n - 1];
+    const sym = symbolSVG(s, E, pts[n - 2], color, width);
+    top = sym.svg;
+    if (Math.hypot(pts[0][0] - E[0], pts[0][1] - E[1]) > 0.5) {
+      const end = s.kind === "surface" ? E : boxSide(sym.box, pts[Math.max(0, n - 2)]);
+      const route: [number, number][] = [...pts.slice(0, -1), end];
+      d = poly(route);
+      const Q = route[1];
+      if (s.kind === "datum") {
+        // A filled triangle on the feature, its base square to the leader (ISO 5459).
+        const [P] = route;
+        const l = Math.hypot(Q[0] - P[0], Q[1] - P[1]) || 1;
+        const u = [(Q[0] - P[0]) / l, (Q[1] - P[1]) / l];
+        const t = (s.size ?? 3.5) * 0.75;
+        top = `<path d="M${f(P[0] - u[1] * t * 0.6)} ${f(P[1] + u[0] * t * 0.6)}L${f(P[0] + u[1] * t * 0.6)} ${f(P[1] - u[0] * t * 0.6)}L${f(P[0] + u[0] * t)} ${f(P[1] + u[1] * t)}Z" fill="${color}"/>` + top;
+      } else if (s.arrow !== "none") top = headAt(route[0], Q, s.arrow) + top;
+    }
+  } else if (s.kind === "cloud") d = cloudPolyPath(cloudCorners(pts), s.arc ?? 5, !!s.inward);
   else if (s.kind === "spline") d = splinePath(pts, s.closed);
   else d = poly(pts, s.closed && s.kind === "line");
-  out += `<path d="${d}" ${stroke}/>`;
+  if (d) out += `<path d="${d}" ${stroke}/>`;
   // (A see-through wide copy: easy to grab.)
-  if (interactive) out += `<path d="${d}" stroke="transparent" stroke-width="${f(Math.max(2.5, width * 6))}" fill="none" class="bim-ann-pad"/>`;
+  if (interactive && d) out += `<path d="${d}" stroke="transparent" stroke-width="${f(Math.max(2.5, w * 6))}" fill="none" class="bim-ann-pad"/>`;
   const head = s.arrow ?? (s.kind === "leader" ? undefined : "none");
-  if (s.kind !== "cloud" && head !== "none") {
-    const [P, Q] = [pts[0], pts[1]];
-    const l = Math.hypot(P[0] - Q[0], P[1] - Q[1]) || 1;
-    out += arrow(P[0], P[1], (P[0] - Q[0]) / l, (P[1] - Q[1]) / l, color, head);
-  }
-  if (s.kind === "leader" && s.text) {
-    // The words at its end, on a short shelf, on the side it comes from.
+  if ((s.kind === "leader" || s.kind === "line" || s.kind === "spline") && head !== "none") out += headAt(pts[0], pts[1], head);
+  if (s.kind === "cloud" && s.tag) {
+    // Its revision tag: the revision in a triangle at its top right corner.
+    const c = cloudCorners(pts);
+    const x1 = Math.max(...c.map((P) => P[0]));
+    const y0 = Math.min(...c.map((P) => P[1]));
     const size = s.size ?? 3.5;
-    const E = pts[pts.length - 1];
-    const F = pts[pts.length - 2];
-    const right = E[0] >= F[0];
-    const S: [number, number] = [E[0] + (right ? 2.5 : -2.5), E[1]];
-    out += `<path d="M${f(E[0])} ${f(E[1])}L${f(S[0])} ${f(S[1])}" ${stroke}/>`;
-    const lines = s.text.split("\n");
-    lines.forEach((ln, i) => (out += text(S[0] + (right ? 1 : -1), S[1] + size * 0.35 + (i - (lines.length - 1) / 2) * size * 1.3, ln, size, { anchor: right ? "start" : "end", fill: color })));
+    const T = Math.max(size * 2.6, textWidth(s.tag, size) + 4);
+    const bump = (s.arc ?? 5) * 0.5;
+    const C = [x1 + bump + T * 0.35, y0 - bump - T * 0.15];
+    out += `<path d="M${f(C[0])} ${f(C[1] - T * 0.577)}L${f(C[0] + T / 2)} ${f(C[1] + T * 0.289)}L${f(C[0] - T / 2)} ${f(C[1] + T * 0.289)}Z" fill="#fff" ${solid}/>`;
+    out += text(C[0], C[1] + size * 0.3, s.tag, size, { anchor: "middle", fill: color });
   }
+  if (s.kind === "leader") {
+    const E = pts[n - 1];
+    // More arrows to the same words (each to where the landing starts).
+    for (const m of s.more ?? []) {
+      if (!m.length) continue;
+      const route: [number, number][] = [...m, E];
+      out += `<path d="${poly(route)}" ${stroke}/>`;
+      if (interactive) out += `<path d="${poly(route)}" stroke="transparent" stroke-width="${f(Math.max(2.5, w * 6))}" fill="none" class="bim-ann-pad"/>`;
+      if (head !== "none") out += headAt(route[0], route[1], head);
+    }
+    if (s.text) {
+      // The words at its end, on its landing, on the side it comes from.
+      const size = s.size ?? 3.5;
+      const F = pts[n - 2];
+      const right = E[0] >= F[0];
+      const land = s.landing ?? 2.5;
+      const S: [number, number] = [E[0] + (right ? land : -land), E[1]];
+      if (land > 0) out += `<path d="M${f(E[0])} ${f(E[1])}L${f(S[0])} ${f(S[1])}" ${solid}/>`;
+      const lines = s.text.split("\n").length;
+      const step = size * 1.3;
+      const attach = s.attach ?? "middle";
+      const ay = attach === "top" ? E[1] + size * 0.35 : attach === "bottom" ? E[1] + size * 0.35 - (lines - 1) * step : attach === "underline" ? E[1] - 1 - (lines - 1) * step : E[1];
+      const words = wordsSVG(s.text, size, color, { ...s, rotate: undefined }, S[0] + (right ? 1 : -1), ay, right ? "start" : "end", attach === "middle");
+      if (attach === "underline") out += `<path d="M${f(S[0])} ${f(S[1])}L${f(right ? words.box.x1 : words.box.x0)} ${f(S[1])}" ${solid}/>`;
+      top += words.svg;
+    }
+  }
+  out += top;
   if (sel) {
     // Its grips (as AutoCAD's): each point dragged on its own; a line's middles dragged make a new bend there.
-    if (s.kind !== "cloud")
-      for (let i = 0; i + 1 < pts.length; i++) {
+    const rect = s.kind === "cloud" && n === 2;
+    if (!rect)
+      for (let i = 0; i + 1 < n; i++) {
         const M = [(pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2];
         out += `<rect x="${f(M[0] - 0.6)}" y="${f(M[1] - 0.6)}" width="1.2" height="1.2" fill="${SEL}" fill-opacity="0.45" stroke="${SEL}" stroke-width="0.2" data-mid="${i}" class="bim-vgrip"/>`;
       }
-    const corners: [number, number][] = s.kind === "cloud" ? [pts[0], [pts[pts.length - 1][0], pts[0][1]], pts[pts.length - 1], [pts[0][0], pts[pts.length - 1][1]]] : pts;
+    const corners: [number, number][] = rect ? [pts[0], [pts[1][0], pts[0][1]], pts[1], [pts[0][0], pts[1][1]]] : pts;
     corners.forEach((P, i) => (out += `<circle cx="${f(P[0])}" cy="${f(P[1])}" r="${f(1.1)}" fill="#fff" stroke="${SEL}" stroke-width="0.35" data-vertex="${i}" class="bim-vgrip"/>`));
+    (s.more ?? []).forEach((m, k) => m[0] && (out += `<circle cx="${f(m[0][0])}" cy="${f(m[0][1])}" r="${f(1.1)}" fill="#fff" stroke="${SEL}" stroke-width="0.35" data-more="${k}" class="bim-vgrip"/>`));
   }
   return out;
 }
@@ -1403,18 +1676,19 @@ export function markSVG(m: DrawingMark, p: Placed, width: number, color = "#000"
 /** A note: its text; pointing at something, a leader from the near end of its text with an arrow there. */
 export function noteSVG(n: DrawingNote, p: Placed | undefined, width: number, color = "#000"): string {
   const size = n.size ?? 3.5;
-  let out = text(n.x, n.y, n.text, size, { fill: color });
+  const words = wordsSVG(n.text, size, color, n, n.x, n.y, n.align === "center" ? "middle" : n.align === "right" ? "end" : "start");
+  let out = "";
   if (n.to && p) {
     const P = toPaper(p, n.to.p);
-    const w = textWidth(n.text, size);
-    const toLeft = P[0] < n.x + w / 2;
-    const E: [number, number] = [toLeft ? n.x - 1 : n.x + w + 1, n.y - size * 0.34];
+    const { box } = words;
+    const toLeft = P[0] < (box.x0 + box.x1) / 2;
+    const E: [number, number] = [toLeft ? box.x0 - 0.2 : box.x1 + 0.2, n.y - size * 0.34];
     const S: [number, number] = [E[0] + (toLeft ? -2.5 : 2.5), E[1]];
     const d = Math.hypot(P[0] - S[0], P[1] - S[1]) || 1;
     out += `<path d="M${f(E[0])} ${f(E[1])}L${f(S[0])} ${f(S[1])}L${f(P[0])} ${f(P[1])}" stroke="${color}" stroke-width="${width}" fill="none"/>`;
     out += arrow(P[0], P[1], (P[0] - S[0]) / d, (P[1] - S[1]) / d, color);
   }
-  return out;
+  return out + words.svg;
 }
 
 function titleBlock(o: Opts, info: ProjectInfo, date: Date, L: Layout, parts: PartRow[]): string {

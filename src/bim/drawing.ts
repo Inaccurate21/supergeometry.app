@@ -5,7 +5,7 @@
 // a dimension or a note to move it. Everything is saved with the project and
 // undoes like any other change. The sheet itself is made in drawingSheet.ts.
 
-import type { DimText, DrawingDim, DrawingMark, DrawingNote, DrawingOptions, ProjectDoc, ProjectInfo, ViewOrient } from "../doc/types";
+import type { DimText, DrawingDim, DrawingMark, DrawingNote, DrawingOptions, DrawingShape, GdtKind, LineType, ProjectDoc, ProjectInfo, ViewOrient } from "../doc/types";
 import type { ProjectedView, ViewSpec } from "../kernel/protocol";
 import { icons, type IconName } from "../ui/icons";
 import { el, textButton, type MenuRow } from "../ui/ui";
@@ -48,6 +48,8 @@ import {
   SCALES,
   extraName,
   cloudPath,
+  cloudPolyPath,
+  GDT_NAMES,
   isIsoView,
   minMax,
   ORIENTS,
@@ -88,9 +90,14 @@ type ToolId =
   | "leader"
   | "polyline"
   | "spline"
-  | "cloud";
+  | "cloud"
+  | "surface"
+  | "datum"
+  | "fcf";
 /** The tools that draw by hand on the sheet, a point at a time. */
-const SHAPE_TOOLS: ToolId[] = ["leader", "polyline", "spline", "cloud"];
+const SHAPE_TOOLS: ToolId[] = ["leader", "polyline", "spline", "cloud", "surface", "datum", "fcf"];
+/** The symbols put on a leader: the point it points at, then where the symbol goes. */
+const SYMBOL_TOOLS: ToolId[] = ["surface", "datum", "fcf"];
 const TOOL_HINT: Record<ToolId, string> = {
   arcAngle: "Tap an arc for the angle it goes round",
   minmax: "Tap a point, an edge or a circle, then another: the distance between them (nearest; Max in the bar for the farthest)",
@@ -115,6 +122,18 @@ const TOOL_HINT: Record<ToolId, string> = {
   polyline: "Tap point after point - Finish (or a double tap) ends the line",
   spline: "Tap the points the curve goes through - Finish (or a double tap) ends it",
   cloud: "Tap one corner of the area to mark, then the opposite one (or drag across it): a revision cloud round it, shown as you go",
+  surface: "Tap the edge the surface texture is for, then where the symbol goes (a double tap: on the edge itself)",
+  datum: "Tap the feature that is the datum, then where its letter goes",
+  fcf: "Tap what the tolerance is for, then where its frame goes",
+};
+/** What a tool asks for (a cloud: as it is drawn now). */
+const hintOf = (t: ToolId): string => (t === "cloud" ? CLOUD_HINT[cloudModeNow] : TOOL_HINT[t]);
+let cloudModeNow: keyof typeof CLOUD_HINT = "rect";
+/** A revision cloud's ways of being drawn (as AutoCAD's REVCLOUD): a box, a polygon, freehand. */
+const CLOUD_HINT = {
+  rect: "Tap one corner of the area to mark, then the opposite one (or drag across it): a revision cloud round it, shown as you go",
+  poly: "Tap the corners of the area one by one - Finish (Enter, a double tap) closes the cloud",
+  free: "Press and draw round the area - the cloud closes where you let go",
 };
 
 type P2 = [number, number];
@@ -550,9 +569,9 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   /** What the tool has picked so far, shown on the sheet. */
   const picksSVG = (): string => {
     if (tool && SHAPE_TOOLS.includes(tool) && shapePts.length) {
-      const kind = tool === "leader" ? "leader" : tool === "spline" ? "spline" : tool === "cloud" ? "line" : "line";
-      const dots = shapePts.map((P) => `<circle cx="${P[0]}" cy="${P[1]}" r="0.8" fill="#1a73e8"/>`).join("");
-      return (shapePts.length > 1 ? shapeSVG({ id: "draft", kind, pts: shapePts }, 0.35, "#1a73e8") : "") + dots;
+      const kind = tool === "leader" ? "leader" : tool === "spline" ? "spline" : tool === "cloud" && shapePts.length > 2 ? "cloud" : "line";
+      const dots = tool === "cloud" && cloudMode === "free" ? "" : shapePts.map((P) => `<circle cx="${P[0]}" cy="${P[1]}" r="0.8" fill="#1a73e8"/>`).join("");
+      return (shapePts.length > 1 ? shapeSVG({ id: "draft", kind, pts: shapePts, ...(kind === "cloud" ? { arc: cloudArc } : {}) }, 0.35, "#1a73e8") : "") + dots;
     }
     if (!tool || !picks.length || !layout) return "";
     const at = (k: Pick) => {
@@ -616,6 +635,16 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   let pan: { id: number; x: number; y: number; moved: boolean; deselect: boolean; ann?: string; cx?: number; cy?: number } | null = null;
   /** A revision cloud drawn by a press dragged across (a finger has no hover): its first corner put down at the press. */
   let cloudPress: { id: number; x: number; y: number } | null = null;
+  /** How the next revision cloud is drawn (a box, a polygon, freehand), and how long its arcs are. */
+  let cloudMode: keyof typeof CLOUD_HINT = cloudModeNow;
+  const setCloudMode = (m: keyof typeof CLOUD_HINT) => ((cloudMode = cloudModeNow = m), (shapePts = []), showHint(hintOf("cloud")), render());
+  let cloudArc = 5;
+  /** A cloud being drawn freehand: the press drawing it. */
+  let freehand: number | null = null;
+  /** A leader getting another arrow (as AutoCAD's Add Leader): the next tap is where it points. */
+  let addingLeader: string | null = null;
+  /** Properties copied from one (as AutoCAD's Match Properties), to put on others. */
+  let propClip: Partial<DrawingShape & DrawingNote> | null = null;
   const pair = (): [[number, number], [number, number]] => {
     const [a, b] = [...fingers.values()];
     return [a, b];
@@ -657,6 +686,17 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     }
     const q = sheetPoint(e);
     if (!q || !layout) return;
+    if (addingLeader && !tool) {
+      // Another arrow for a leader: from here to where its words are.
+      e.preventDefault();
+      const id = addingLeader;
+      addingLeader = null;
+      hint.hidden = true;
+      const snap = pointAt(views, layout, q, tolerance());
+      const at: P2 = snap ? toPaper(placedOf(snap.view), snap.p) : q;
+      selected = id;
+      return void set({ shapes: opts().shapes.map((v) => (v.id === id ? { ...v, more: [...(v.more ?? []), [at]] } : v)) });
+    }
     if (tool) {
       // A dimension, a note or a picture already on the sheet, pressed with a tool still on: dragged from there it
       // moves (the tool stays on); just tapped, the tap is the tool's as ever. (A dimension is put on, and the next
@@ -671,17 +711,26 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       const [W, H] = sheetSize(opts());
       if (q[0] < 0 || q[1] < 0 || q[0] > W || q[1] > H) return;
       // (A cloud's first corner: dragged from there, it is drawn as the press moves and put down where it is let go.)
-      if (tool === "cloud" && !shapePts.length) cloudPress = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      if (tool === "cloud" && cloudMode === "free") {
+        // Freehand: drawn as the press moves, closed where it is let go.
+        e.preventDefault();
+        freehand = e.pointerId;
+        cloudPress = { id: e.pointerId, x: e.clientX, y: e.clientY };
+        shapePts = [q];
+        return render();
+      }
+      if (tool === "cloud" && cloudMode === "rect" && !shapePts.length) cloudPress = { id: e.pointerId, x: e.clientX, y: e.clientY };
       return void useTool(q, e);
     }
     const t = e.target as Element;
     // A grip of the picked line (its points, its middles): that point dragged alone, or a new bend made there.
-    const grip = t.closest?.("[data-vertex],[data-mid]");
+    const grip = t.closest?.("[data-vertex],[data-mid],[data-more]");
     const gripOf = t.closest?.("[data-ann]")?.getAttribute("data-ann");
     if (grip && gripOf && gripOf === selected) {
       e.preventDefault();
       const v = grip.getAttribute("data-vertex");
-      const target = v !== null ? `grip:v:${v}:${gripOf}` : `grip:m:${grip.getAttribute("data-mid")}:${gripOf}`;
+      const more = grip.getAttribute("data-more");
+      const target = v !== null ? `grip:v:${v}:${gripOf}` : more !== null ? `grip:e:${more}:${gripOf}` : `grip:m:${grip.getAttribute("data-mid")}:${gripOf}`;
       drag = { id: e.pointerId, x: q[0], y: q[1], target, moved: false, start: structuredClone(curDrawing() ?? {}) };
       return;
     }
@@ -718,6 +767,12 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   paper.addEventListener("pointermove", (e) => {
     if (fingers.has(e.pointerId)) fingers.set(e.pointerId, local(e));
     // A mouse or pen over the sheet with a tool on: what a tap would take lights up.
+    if (freehand === e.pointerId && tool === "cloud") {
+      const q = sheetPoint(e);
+      const last = shapePts[shapePts.length - 1];
+      if (q && last && Math.hypot(q[0] - last[0], q[1] - last[1]) >= cloudArc * 0.7) (shapePts.push(q), render());
+      return;
+    }
     if (tool && !pan && !pinch && (e.pointerType !== "touch" || (cloudPress && cloudPress.id === e.pointerId))) {
       hoverClient = { clientX: e.clientX, clientY: e.clientY };
       drawHover();
@@ -763,7 +818,8 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       next.shapes = o.shapes.map((sh) => {
         if (sh.id !== id) return sh;
         const pts = sh.pts.map((P): P2 => [P[0], P[1]]);
-        if (sh.kind === "cloud") {
+        if (kind === "e") return { ...sh, more: (sh.more ?? []).map((m, k) => (k === i ? [at, ...m.slice(1)] : m)) };
+        if (sh.kind === "cloud" && pts.length === 2) {
           const [a, b] = [pts[0], pts[pts.length - 1]];
           if (i === 0) a.splice(0, 2, at[0], at[1]);
           else if (i === 2) b.splice(0, 2, at[0], at[1]);
@@ -840,7 +896,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       if (note) next.notes = o.notes.map((n) => (n === note ? { ...n, x: note.x + dx, y: note.y + dy } : n));
       if (img) next.images = o.images.map((m) => (m === img ? { ...m, x: img.x + dx, y: img.y + dy } : m));
       const shp = o.shapes.find((s) => s.id === id);
-      if (shp) next.shapes = o.shapes.map((s) => (s === shp ? { ...s, pts: s.pts.map((P): P2 => [P[0] + dx, P[1] + dy]) } : s));
+      if (shp) next.shapes = o.shapes.map((s) => (s === shp ? { ...s, pts: s.pts.map((P): P2 => [P[0] + dx, P[1] + dy]), ...(s.more ? { more: s.more.map((m) => m.map((P): P2 => [P[0] + dx, P[1] + dy])) } : {}) } : s));
       if (dim) {
         const p = layout.views.find((v) => v.id === dim.view);
         if (p) Object.assign(next, withDim(o, movedDim(dim, p, q, [dx, dy], dimsOf(o))));
@@ -859,6 +915,15 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     if (pinch) {
       // The pinch is over once a finger lifts (the other doesn't start a drag).
       if (fingers.size < 2) pinch = null;
+      return;
+    }
+    if (freehand !== null && e.pointerId === freehand) {
+      freehand = null;
+      cloudPress = null;
+      const pts = shapePts;
+      shapePts = [];
+      if (pts.length >= 3) set({ shapes: [...opts().shapes, { id: annId("shape"), kind: "cloud", pts, ...(cloudArc !== 5 ? { arc: cloudArc } : {}) }] });
+      else render();
       return;
     }
     if (cloudPress && e.pointerId === cloudPress.id) {
@@ -893,7 +958,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   paper.addEventListener("pointercancel", endDrag);
   // A double tap: on a note, write it again; on a dimension, its text and tolerance; on the empty paper, see it closer (or all of it again).
   paper.addEventListener("dblclick", (e) => {
-    if (tool && SHAPE_TOOLS.includes(tool) && tool !== "cloud") {
+    if (tool && SHAPE_TOOLS.includes(tool) && (tool !== "cloud" || cloudMode === "poly")) {
       // (The double tap put the same point on twice: once.)
       const n = shapePts.length;
       if (n >= 2 && len2(sub2(shapePts[n - 1], shapePts[n - 2])) < 1) shapePts.pop();
@@ -903,6 +968,8 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     const id = (e.target as Element).closest("[data-ann]")?.getAttribute("data-ann");
     const sh = opts().shapes.find((x) => x.id === id);
     if (sh?.kind === "leader") return wordsInput(sh.id, e.clientX, e.clientY);
+    if (sh && SYMBOL_TOOLS.includes(sh.kind as ToolId)) return void symbolForm(sh.id);
+    if (sh?.kind === "cloud") return void cloudTag(sh.id);
     const n = opts().notes.find((x) => x.id === id);
     if (n) return noteInput([n.x, n.y], e.clientX, e.clientY, n);
     const d = dimsOf(opts()).find((x) => x.id === id);
@@ -954,7 +1021,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     selected = null;
     hint.hidden = !t;
     paper.classList.toggle("picking", !!t);
-    if (t) showHint(TOOL_HINT[t]);
+    if (t) showHint(hintOf(t));
     render();
   };
   const showHint = (msg: string) => {
@@ -962,34 +1029,50 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     const done = el("button", "text-btn on", "Done");
     done.addEventListener("click", () => startTool(null));
     hint.append(el("span", "", msg));
-    if (tool && SHAPE_TOOLS.includes(tool) && tool !== "cloud") {
+    if (tool === "cloud") {
+      // As AutoCAD's REVCLOUD: a box, a polygon or freehand, and how long its arcs are.
+      const mode = select(cloudMode, [["rect", "Rectangular"], ["poly", "Polygonal"], ["free", "Freehand"]]);
+      mode.classList.add("bim-dim-arrow");
+      mode.title = "How the cloud is drawn";
+      mode.addEventListener("change", () => setCloudMode(mode.value as typeof cloudMode));
+      const arc = select(String(cloudArc), [2, 3, 5, 8, 12].map((v): [string, string] => [String(v), `${tr("Arc")} ${v} mm`]));
+      arc.classList.add("bim-dim-arrow");
+      arc.title = "How long each arc is";
+      arc.addEventListener("change", () => (cloudArc = Number(arc.value)));
+      hint.append(mode, arc);
+    }
+    if (tool && SHAPE_TOOLS.includes(tool) && (tool !== "cloud" || cloudMode === "poly")) {
       const fin = el("button", "text-btn", "Finish");
       fin.title = "End this one (Enter, or a double tap) - the tool stays on for the next";
-      (fin as HTMLButtonElement).disabled = shapePts.length < 2;
+      (fin as HTMLButtonElement).disabled = shapePts.length < (SYMBOL_TOOLS.includes(tool) ? 1 : tool === "cloud" ? 3 : 2);
       fin.addEventListener("click", () => finishShape(true));
       const undo = el("button", "text-btn", "↶");
       undo.title = "Take the last point back";
       (undo as HTMLButtonElement).disabled = !shapePts.length;
-      undo.addEventListener("click", () => (shapePts.pop(), showHint(TOOL_HINT[tool!]), render()));
+      undo.addEventListener("click", () => (shapePts.pop(), showHint(hintOf(tool!)), render()));
       hint.append(undo, fin);
     }
     hint.append(done);
   };
   /** The line being drawn by hand ends here: kept (two points or more); a leader asks for its words. */
   const finishShape = (ask: boolean) => {
-    const kind = tool === "leader" ? "leader" : tool === "spline" ? "spline" : tool === "polyline" ? "line" : null;
-    const pts = shapePts;
+    const sym = tool && SYMBOL_TOOLS.includes(tool) ? (tool as "surface" | "datum" | "fcf") : null;
+    const kind = tool === "leader" ? "leader" : tool === "spline" ? "spline" : tool === "polyline" ? "line" : tool === "cloud" && cloudMode === "poly" ? "cloud" : sym;
+    let pts = shapePts;
     shapePts = [];
-    if (!kind || pts.length < 2) return void (tool && showHint(TOOL_HINT[tool]), render());
+    // A symbol with one point: right on the edge, no leader.
+    if (sym && pts.length === 1) pts = [pts[0], [pts[0][0], pts[0][1]]];
+    if (!kind || pts.length < (kind === "cloud" ? 3 : 2)) return void (tool && showHint(hintOf(tool)), render());
     const id = annId("shape");
     const o = opts();
-    set({ shapes: [...o.shapes, { id, kind, pts }] });
+    if (sym) return void addSymbol(sym, pts);
+    set({ shapes: [...o.shapes, { id, kind, pts, ...(kind === "cloud" && cloudArc !== 5 ? { arc: cloudArc } : {}) }] });
     if (kind === "leader" && ask) {
       const E = pts[pts.length - 1];
       const [cx, cy] = clientOf(E);
       wordsInput(id, cx, cy);
     }
-    if (tool) showHint(TOOL_HINT[tool]);
+    if (tool) showHint(hintOf(tool));
   };
   /** A leader's words, typed where it ends (empty: just the arrow). */
   const wordsInput = (id: string, cx: number, cy: number) => {
@@ -1003,6 +1086,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     stage.append(input);
     input.style.left = `${Math.max(4, Math.min(cx - r.left + 8, r.width - input.offsetWidth - 4))}px`;
     input.style.top = `${Math.max(4, Math.min(cy - r.top - 14, r.height - input.offsetHeight - 4))}px`;
+    const noSymbols = withSymbols(input);
     setTimeout(() => input.focus(), 0);
     let done = false;
     const finish = (keep: boolean) => {
@@ -1010,6 +1094,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       done = true;
       closeNote = null;
       input.remove();
+      noSymbols();
       if (!keep) return;
       const o = opts();
       const words = input.value.trim();
@@ -1160,13 +1245,20 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       case "leader":
       case "polyline":
       case "spline":
+      case "surface":
+      case "datum":
+      case "fcf":
       case "cloud": {
         // What it will be, drawn to the pointer as it moves (the next point snapped to a corner, a middle or a centre).
         const snap = pointAt(views, layout, q, tol);
         const at: P2 = snap ? toPaper(placedOf(snap.view), snap.p) : q;
         const mark = snap ? `<circle cx="${f(at[0])}" cy="${f(at[1])}" r="${f(4 * px)}" fill="none" stroke="${HOVER}" stroke-width="${f(1.5 * px)}"/>` : "";
         if (!shapePts.length) return mark;
-        if (tool === "cloud") return `<path d="${cloudPath(shapePts[0], at)}" stroke="${HOVER}" stroke-width="0.5" fill="${HOVER}" fill-opacity="0.05" opacity="0.9"/>` + mark;
+        const area = (d: string) => `<path d="${d}" stroke="${HOVER}" stroke-width="0.5" fill="${HOVER}" fill-opacity="0.05" opacity="0.9"/>`;
+        if (tool === "cloud" && cloudMode === "free") return freehand !== null && shapePts.length > 2 ? area(cloudPolyPath(shapePts, cloudArc)) : "";
+        if (tool === "cloud" && cloudMode === "poly") return (shapePts.length > 1 ? area(cloudPolyPath([...shapePts, at], cloudArc)) : shapeSVG({ id: "rubber", kind: "line", pts: [...shapePts, at] }, 0.35, HOVER)) + mark;
+        if (tool === "cloud") return area(cloudPath(shapePts[0], at, cloudArc)) + mark;
+        if (SYMBOL_TOOLS.includes(tool)) return shapeSVG({ id: "rubber", ...symbolDefaults(tool as "surface" | "datum" | "fcf"), pts: [...shapePts, at] }, 0.35, HOVER) + mark;
         const kind = tool === "leader" ? "leader" : tool === "spline" ? "spline" : "line";
         return shapeSVG({ id: "rubber", kind, pts: [...shapePts, at] }, 0.35, HOVER) + mark;
       }
@@ -1229,7 +1321,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       picks = [];
       if (tool === "cline") addMark({ id: annId("mark"), view: hit.view, kind: "line", a, b: hit.p });
       else addDim({ id: annId("dim"), view: hit.view, kind: "distance", a, b: hit.p, offset: outward(placedOf(hit.view), a, hit.p) });
-      showHint(TOOL_HINT[tool]);
+      showHint(hintOf(tool));
     } else if (tool === "pointLine") {
       if (!picks.length) {
         const hit = pointPick(q);
@@ -1277,7 +1369,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
         const b = far(hit.line, foot(fromPaper(placedOf(hit.view), q), hit.a, hit.b));
         addDim({ id: annId("dim"), view: hit.view, kind: "angle", c, a, b, offset: arcFor(hit.view, c, a, b) });
       } else {
-        if (!parallel) return (app.ui.toast(tool === "lineLine" ? "Those edges aren't parallel: use Line-to-Line Angle" : "Those edges aren't parallel"), step(TOOL_HINT[tool]));
+        if (!parallel) return (app.ui.toast(tool === "lineLine" ? "Those edges aren't parallel: use Line-to-Line Angle" : "Those edges aren't parallel"), step(hintOf(tool)));
         if (tool === "lineLine") {
           const a: P2 = [(l1.a[0] + l1.b[0]) / 2, (l1.a[1] + l1.b[1]) / 2];
           const b = foot(a, hit.a, hit.b);
@@ -1293,7 +1385,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
           addMark({ id: annId("mark"), view: hit.view, kind: "line", a: at(Math.min(...ts)), b: at(Math.max(...ts)) });
         }
       }
-      showHint(TOOL_HINT[tool]);
+      showHint(hintOf(tool));
     } else if (tool === "angle3") {
       const hit = pointPick(q, view);
       if (!hit) return again("Tap a corner, the middle of an edge or a centre");
@@ -1427,15 +1519,17 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       // A point of a line drawn by hand: on a corner, a middle or a centre of a view when near one.
       const snap = pointAt(views, layout, q, tol);
       const at: P2 = snap ? toPaper(placedOf(snap.view), snap.p) : q;
+      if (tool === "cloud" && cloudMode === "free") return;
       shapePts.push(at);
-      if (tool === "cloud" && shapePts.length === 2) {
+      if (SYMBOL_TOOLS.includes(tool) && shapePts.length === 2) return finishShape(true);
+      if (tool === "cloud" && cloudMode === "rect" && shapePts.length === 2) {
         const [a, b] = shapePts;
         shapePts = [];
         if (Math.abs(a[0] - b[0]) < 2 || Math.abs(a[1] - b[1]) < 2) return app.ui.toast("Tap two opposite corners of the area");
-        set({ shapes: [...opts().shapes, { id: annId("shape"), kind: "cloud", pts: [a, b] }] });
-        return showHint(TOOL_HINT.cloud);
+        set({ shapes: [...opts().shapes, { id: annId("shape"), kind: "cloud", pts: [a, b], ...(cloudArc !== 5 ? { arc: cloudArc } : {}) }] });
+        return showHint(hintOf("cloud"));
       }
-      showHint(TOOL_HINT[tool]);
+      showHint(hintOf(tool));
       render();
     } else if (tool === "note") {
       // On an edge: a note pointing at it, a little up and out from it.
@@ -1465,14 +1559,15 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   const noteInput = (q: [number, number], cx: number, cy: number, edit?: DrawingNote, to?: DrawingNote["to"]) => {
     // One being written already: kept as it is.
     closeNote?.();
-    const input = typingBox("bim-note-input");
-    input.placeholder = "Note";
+    const input = typingBox("bim-note-input", { multiline: true });
+    input.placeholder = "Note (Shift+Enter: a new line)";
     input.value = edit?.text ?? "";
     const r = stage.getBoundingClientRect();
     stage.append(input);
     // On the screen whole (a phone is narrow): moved in from the right edge when it would run off.
     input.style.left = `${Math.max(4, Math.min(cx - r.left, r.width - input.offsetWidth - 4))}px`;
     input.style.top = `${Math.max(4, Math.min(cy - r.top - 14, r.height - input.offsetHeight - 4))}px`;
+    const noSymbols = withSymbols(input);
     setTimeout(() => input.focus(), 0);
     let done = false;
     const finish = (keep: boolean) => {
@@ -1481,6 +1576,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       closeNote = null;
       const t = input.value.trim();
       input.remove();
+      noSymbols();
       if (keep) {
         const o = opts();
         if (edit) set({ notes: t ? o.notes.map((n) => (n.id === edit.id ? { ...n, text: t } : n)) : o.notes.filter((n) => n.id !== edit.id) });
@@ -1490,11 +1586,13 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     };
     input.addEventListener("keydown", (e) => {
       e.stopPropagation();
-      if (e.key === "Enter") finish(true);
+      // Enter writes it; Shift+Enter starts a new line (as AutoCAD's text).
+      if (e.key === "Enter" && !e.shiftKey) (e.preventDefault(), finish(true));
       if (e.key === "Escape") finish(false);
     });
     closeNote = () => finish(true);
-    input.addEventListener("blur", () => finish(true));
+    // (Deferred: a symbol tapped under it, or a tool button, is pressed before it goes.)
+    input.addEventListener("blur", () => setTimeout(() => finish(true), 250));
   };
 
   /** The colours a note, a leader, a line or a cloud can have (as AutoCAD's first ones). */
@@ -1508,23 +1606,143 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     i.addEventListener("change", () => put(i.value));
     i.click();
   };
+  /** The symbols typed into words (as AutoCAD's %%c, %%d, %%p and its Symbol list). */
+  const SYMBOLS = ["Ø", "°", "±", "×", "≈", "≠", "≤", "≥", "²", "³", "µ", "Ω", "∠", "⊥", "∥", "△", "□", "⌴", "⌵", "↧", "Ⓜ", "Ⓛ", "Ⓔ", "Ⓟ"];
+  const CODES: [RegExp, string][] = [[/%%c/gi, "Ø"], [/%%d/gi, "°"], [/%%p/gi, "±"]];
+  /** A row of symbols under a typing box: a tap puts one where the caret is. Gone with the box. */
+  const withSymbols = (input: HTMLElement & { value: string }) => {
+    const bar = el("div", "bim-symbols");
+    for (const c of SYMBOLS) {
+      const b = el("button", "bim-symbol", c);
+      b.title = c;
+      // (Pressed without taking the caret from the box.)
+      b.addEventListener("pointerdown", (e) => e.preventDefault());
+      b.addEventListener("mousedown", (e) => e.preventDefault());
+      b.addEventListener("click", () => {
+        input.focus();
+        if (!document.execCommand("insertText", false, c)) input.value += c;
+      });
+      bar.append(b);
+    }
+    input.addEventListener("input", () => {
+      if (!CODES.some(([r]) => (r.lastIndex = 0, r.test(input.value)))) return;
+      let v = input.value;
+      for (const [r, c] of CODES) v = v.replace(r, c);
+      input.value = v;
+      // The caret back at the end.
+      const sel = getSelection();
+      const r = document.createRange();
+      r.selectNodeContents(input);
+      r.collapse(false);
+      sel?.removeAllRanges();
+      sel?.addRange(r);
+    });
+    stage.append(bar);
+    const place = () => {
+      bar.style.left = input.style.left;
+      bar.style.top = `${input.offsetTop + input.offsetHeight + 3}px`;
+    };
+    requestAnimationFrame(place);
+    place();
+    return () => bar.remove();
+  };
+
+  /** A new symbol's own defaults: a surface texture's Ra, the next datum letter, a position tolerance. */
+  const symbolDefaults = (kind: "surface" | "datum" | "fcf"): Omit<DrawingShape, "id" | "pts"> => {
+    if (kind === "surface") return { kind, text: "Ra 3.2", surf: "removal" };
+    if (kind === "fcf") return { kind, gdt: "position", text: "0.1", dia: true, datums: "A" };
+    const used = new Set(opts().shapes.filter((x) => x.kind === "datum").map((x) => x.text));
+    const letter = "ABCDEFGHJKLMNPRSTUVWXYZ".split("").find((c) => !used.has(c)) ?? "A";
+    return { kind, text: letter };
+  };
+  const addSymbol = (kind: "surface" | "datum" | "fcf", pts: P2[]) => {
+    const id = annId("shape");
+    set({ shapes: [...opts().shapes, { id, ...symbolDefaults(kind), pts }] });
+    if (tool) showHint(hintOf(tool));
+    void symbolForm(id);
+  };
+  /** A symbol's own window: a surface texture's value and process, a datum's letter, a tolerance's characteristic, value and datums. */
+  const symbolForm = async (id: string) => {
+    const sh = opts().shapes.find((x) => x.id === id);
+    if (!sh) return;
+    const put = (patch: Partial<DrawingShape>) => set({ shapes: opts().shapes.map((v) => (v.id === id ? { ...v, ...patch } : v)) });
+    if (sh.kind === "surface") {
+      const value = input(sh.text ?? "", "Ra 3.2");
+      const kind = select(sh.surf ?? "any", [["any", "Any process"], ["removal", "Material removed (machined)"], ["none", "No material removed"]]);
+      const proc = input(sh.note ?? "", "Ground, milled…");
+      const around = select(sh.around ? "1" : "", [["", "No"], ["1", "Yes"]]);
+      if (!(await form("Surface Texture", [["Roughness", value], ["Process", kind], ["Written over it", proc], ["All around", around]], "As ISO 1302: the roughness under its line (Ra, Rz…), the process over it."))) return;
+      return put({ text: value.value.trim() || undefined, surf: kind.value as DrawingShape["surf"], note: proc.value.trim() || undefined, around: around.value ? true : undefined });
+    }
+    if (sh.kind === "datum") {
+      const letter = input(sh.text ?? "A", "A");
+      if (!(await form("Datum Identifier", [["Letter", letter]]))) return;
+      return put({ text: letter.value.trim().toUpperCase().slice(0, 3) || "A" });
+    }
+    if (sh.kind === "fcf") {
+      const kind = select(sh.gdt ?? "position", GDT_NAMES.map(([k, n]): [string, string] => [k, n]));
+      const dia = select(sh.dia ? "1" : "", [["", "No"], ["1", "Yes (Ø)"]]);
+      const tol = input(sh.text ?? "0.1", "0.1");
+      const datums = input(sh.datums ?? "", "A B C");
+      const rows: [string, HTMLElement][] = [["Characteristic", kind], ["Tolerance", tol], ["Round zone", dia], ["Datums", datums]];
+      if (!(await form("Feature Control Frame", rows, "A modifier goes after the value: Ⓜ, Ⓛ, Ⓟ (the symbols under the typing box)."))) return;
+      return put({ gdt: kind.value as GdtKind, dia: dia.value ? true : undefined, text: tol.value.trim() || undefined, datums: datums.value.trim() || undefined });
+    }
+  };
+  /** A revision cloud's tag: the revision written in a triangle by it (empty: none). */
+  const cloudTag = async (id: string) => {
+    const sh = opts().shapes.find((x) => x.id === id);
+    if (!sh) return;
+    const revs = opts().revisions ?? [];
+    const tag = input(sh.tag ?? revs[revs.length - 1]?.rev ?? "1", "1");
+    if (!(await form("Revision Tag", [["Revision", tag]], "Written in a triangle by the cloud - empty: none."))) return;
+    set({ shapes: opts().shapes.map((v) => (v.id === id ? { ...v, tag: tag.value.trim() || undefined } : v)) });
+  };
+
+  /** What Match Properties copies: how it looks, not what it says or where it is. */
+  const LOOK_KEYS = ["color", "size", "bold", "italic", "underline", "align", "frame", "mask", "weight", "linetype", "dashed", "arrow", "landing", "attach", "arc", "inward"] as const;
+  const lookOf = (x: Record<string, unknown>) => Object.fromEntries(LOOK_KEYS.filter((k) => k in x).map((k) => [k, x[k]])) as Partial<DrawingShape & DrawingNote>;
+  const withLook = <T extends Record<string, unknown>>(x: T, look: Partial<DrawingShape & DrawingNote>): T => {
+    const out: Record<string, unknown> = { ...x };
+    for (const k of LOOK_KEYS) delete out[k];
+    return { ...out, ...look } as T;
+  };
+
   /**
-   * A note's, a leader's, a line's or a cloud's properties, in a list at the pointer (the right button let go on it,
-   * as AutoCAD's): its words, colour, arrowhead, text size, dashed, closed, a bend more or less, delete.
+   * A note's, a leader's, a line's, a cloud's or a symbol's properties, in a list at the pointer (the right button let
+   * go on it, as AutoCAD's): its words and how they look, colour, line weight and type, arrowhead, landing, more
+   * arrows, a cloud's arcs and tag, duplicate, match properties, delete. A dimension: its text and tolerance.
    */
   const annMenu = (id: string, x: number, y: number) => {
     const o = opts();
     const sh = o.shapes.find((v) => v.id === id);
     const note = o.notes.find((v) => v.id === id);
-    if (!sh && !note) return;
+    const dim = !sh && !note ? dimsOf(o).find((v) => v.id === id) : undefined;
+    if (!sh && !note && !dim) return;
     selected = id;
     render();
-    const putShape = (patch: Partial<NonNullable<typeof sh>>) => set({ shapes: opts().shapes.map((v) => (v.id === id ? { ...v, ...patch } : v)) });
+    if (dim) {
+      return app.ui.menu(x, y, [
+        { label: "Text and tolerance…", run: () => void editDim(dim) },
+        "-",
+        { label: "Delete", shortcut: "Del", run: () => removeSelected() },
+      ]);
+    }
+    const putShape = (patch: Partial<DrawingShape>) => set({ shapes: opts().shapes.map((v) => (v.id === id ? { ...v, ...patch } : v)) });
     const putNote = (patch: Partial<DrawingNote>) => set({ notes: opts().notes.map((v) => (v.id === id ? { ...v, ...patch } : v)) });
-    const now = sh?.color ?? note?.color;
-    const paint = (c: string | undefined) => (sh ? putShape({ color: c }) : putNote({ color: c }));
+    const put = (patch: Partial<DrawingShape & DrawingNote>) => (sh ? putShape(patch as Partial<DrawingShape>) : putNote(patch as Partial<DrawingNote>));
+    const it = (sh ?? note)!;
+    const now = it.color;
+    const paint = (c: string | undefined) => put({ color: c });
+    const toggle = (label: string, k: "bold" | "italic" | "underline" | "mask", shortcut?: string): MenuRow => ({ label, shortcut, checked: !!it[k], run: () => put({ [k]: it[k] ? undefined : true }) });
+    const choice = <V,>(label: string, list: [V | undefined, string][], cur: V | undefined, apply: (v: V | undefined) => void): MenuRow => ({
+      label,
+      run: () => {},
+      kids: list.map(([v, name]): MenuRow => ({ label: name, checked: cur === v, run: () => apply(v) })),
+    });
     const rows: (MenuRow | "-")[] = [];
-    if (sh?.kind === "leader" || note)
+    const words = sh?.kind === "leader" || !!note;
+    if (words)
       rows.push({
         label: "Edit text",
         shortcut: "Enter",
@@ -1538,23 +1756,84 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
           }
         },
       });
+    if (sh && SYMBOL_TOOLS.includes(sh.kind as ToolId)) rows.push({ label: "Edit symbol…", shortcut: "Enter", run: () => void symbolForm(id) });
+    if (sh?.kind === "cloud") rows.push({ label: "Revision tag…", run: () => void cloudTag(id) });
     rows.push({
       label: "Colour",
       run: () => {},
       kids: [...COLORS.map(([c, name]): MenuRow => ({ label: name, checked: (now ?? "") === c, run: () => paint(c || undefined) })), { label: "Other colour…", run: () => ownColor(now, (c) => paint(c)) }],
     });
-    if (sh?.kind === "leader" || note) {
-      const size = sh?.size ?? note?.size ?? 3.5;
-      rows.push({ label: "Text size", run: () => {}, kids: LEADER_SIZES.map((v): MenuRow => ({ label: `${v} mm`, checked: Math.abs(v - size) < 1e-6, run: () => (sh ? putShape({ size: v }) : putNote({ size: v })) })) });
+    if (words || (sh && SYMBOL_TOOLS.includes(sh.kind as ToolId)) || sh?.tag) {
+      const size = it.size ?? 3.5;
+      rows.push({ label: "Text size", run: () => {}, kids: LEADER_SIZES.map((v): MenuRow => ({ label: `${v} mm`, checked: Math.abs(v - size) < 1e-6, run: () => put({ size: v }) })) });
     }
-    if (sh && sh.kind !== "cloud") {
-      const kinds: [string, string][] = [["", sh.kind === "leader" ? "The drawing's" : "None"], ["filled", "Filled"], ["open", "Open"], ["dot", "Dot"], ["tick", "Tick"], ...(sh.kind === "leader" ? [["none", "None"] as [string, string]] : [])];
+    if (words) {
+      // As AutoCAD's text editor: bold, italic, underline, justification, a frame, a background mask.
+      rows.push({
+        label: "Text",
+        run: () => {},
+        kids: [
+          toggle("Bold", "bold", "Ctrl+B"),
+          toggle("Italic", "italic", "Ctrl+I"),
+          toggle("Underline", "underline", "Ctrl+U"),
+          ...([["left", "Align left"], ["center", "Centre"], ["right", "Align right"]] as const).map(([v, name]): MenuRow => ({ label: name, checked: (it.align ?? (note ? "left" : undefined)) === v, run: () => put({ align: v === "left" && note ? undefined : v }) })),
+          toggle("Background mask", "mask"),
+        ],
+      });
+      rows.push(choice("Frame", [[undefined, "None"], ["box", "Rectangle"], ["round", "Rounded"], ["circle", "Circle"]], it.frame, (v) => put({ frame: v as DrawingNote["frame"] })));
+      if (note) rows.push(choice("Rotation", [[undefined, "0°"], [90, "90°"], [180, "180°"], [270, "270°"], [45, "45°"], [-45, "-45°"]], note.rotate, (v) => putNote({ rotate: v })));
+    }
+    if (sh?.kind === "leader") {
+      rows.push(choice("Landing", [[0, "None"], [undefined, "2.5 mm"], [5, "5 mm"], [10, "10 mm"]], sh.landing, (v) => putShape({ landing: v })));
+      rows.push(
+        choice(
+          "Text attachment",
+          [[undefined, "Middle of the text"], ["top", "Middle of the top line"], ["bottom", "Middle of the bottom line"], ["underline", "Underline the bottom line"]],
+          sh.attach,
+          (v) => putShape({ attach: v as DrawingShape["attach"] }),
+        ),
+      );
+    }
+    if (sh && sh.kind !== "cloud" && sh.kind !== "datum") {
+      const leader = sh.kind === "leader" || sh.kind === "surface" || sh.kind === "fcf";
+      const kinds: [string, string][] = [["", leader ? "The drawing's" : "None"], ["filled", "Filled"], ["open", "Open"], ["dot", "Dot"], ["tick", "Tick"], ...(leader ? [["none", "None"] as [string, string]] : [])];
       rows.push({ label: "Arrowhead", run: () => {}, kids: kinds.map(([v, name]): MenuRow => ({ label: name, checked: (sh.arrow ?? "") === v, run: () => putShape({ arrow: (v || undefined) as typeof sh.arrow }) })) });
     }
     if (sh) {
-      rows.push({ label: "Dashed", checked: !!sh.dashed, run: () => putShape({ dashed: sh.dashed ? undefined : true }) });
+      rows.push(choice("Line weight", [[undefined, "The drawing's"], [0.13, "0.13 mm"], [0.18, "0.18 mm"], [0.25, "0.25 mm"], [0.35, "0.35 mm"], [0.5, "0.5 mm"], [0.7, "0.7 mm"], [1, "1.0 mm"]], sh.weight, (v) => putShape({ weight: v })));
+      const lt = sh.linetype ?? (sh.dashed ? "dashed" : undefined);
+      rows.push(
+        choice<LineType>("Line type", [[undefined, "Continuous"], ["dashed", "Dashed"], ["dotted", "Dotted"], ["dashdot", "Dash-dot"], ["center", "Centre"]], lt, (v) => putShape({ linetype: v, dashed: undefined })),
+      );
       if (sh.kind === "line" || sh.kind === "spline") rows.push({ label: "Closed", checked: !!sh.closed, run: () => putShape({ closed: sh.closed ? undefined : true }) });
-      if (sh.kind !== "cloud") {
+      if (sh.kind === "cloud") {
+        rows.push(choice("Arc length", [[2, "2 mm"], [3, "3 mm"], [undefined, "5 mm"], [8, "8 mm"], [12, "12 mm"]], sh.arc, (v) => putShape({ arc: v })));
+        rows.push({ label: "Reverse the arcs", checked: !!sh.inward, run: () => putShape({ inward: sh.inward ? undefined : true }) });
+      }
+      if (sh.kind === "leader") {
+        rows.push("-");
+        rows.push({
+          label: "Add leader",
+          run: () => {
+            addingLeader = id;
+            hint.innerHTML = "";
+            const cancel = el("button", "text-btn on", "Cancel");
+            cancel.addEventListener("click", () => ((addingLeader = null), (hint.hidden = true)));
+            hint.append(el("span", "", "Tap where the new arrow points"), cancel);
+            hint.hidden = false;
+          },
+        });
+        if (sh.more?.length)
+          rows.push({
+            label: "Remove leader",
+            run: () => {},
+            kids: [
+              ...sh.more.map((_, k): MenuRow => ({ label: `${tr("Arrow")} ${k + 2}`, run: () => putShape({ more: sh.more!.filter((_m, j) => j !== k).length ? sh.more!.filter((_m, j) => j !== k) : undefined }) })),
+              { label: "The first one (the next takes its place)", run: () => putShape({ pts: [...sh.more![0], ...sh.pts.slice(-1)], more: sh.more!.length > 1 ? sh.more!.slice(1) : undefined }) },
+            ],
+          });
+      }
+      if (sh.kind !== "cloud" || sh.pts.length > 2) {
         rows.push("-");
         rows.push({
           label: "Add a bend (in the middle of the last part)",
@@ -1564,13 +1843,33 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
             putShape({ pts: [...sh.pts.slice(0, n - 1), [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2 - 4], B] });
           },
         });
-        rows.push({ label: "Remove the last bend", disabled: sh.pts.length < 3, run: () => putShape({ pts: [...sh.pts.slice(0, sh.pts.length - 2), sh.pts[sh.pts.length - 1]] }) });
-        rows.push({ label: "Reverse (arrow at the other end)", run: () => putShape({ pts: [...sh.pts].reverse() }) });
+        rows.push({ label: "Remove the last bend", disabled: sh.pts.length < (sh.kind === "cloud" ? 4 : 3), run: () => putShape({ pts: [...sh.pts.slice(0, sh.pts.length - 2), sh.pts[sh.pts.length - 1]] }) });
+        if (sh.kind !== "cloud") rows.push({ label: "Reverse (arrow at the other end)", run: () => putShape({ pts: [...sh.pts].reverse() }) });
       }
     }
     rows.push("-");
+    rows.push({ label: "Duplicate", shortcut: "Ctrl+D", run: () => duplicate(id) });
+    rows.push({ label: "Copy properties", run: () => ((propClip = lookOf(it as unknown as Record<string, unknown>)), app.ui.toast("Properties copied - right click another, Paste properties")) });
+    rows.push({ label: "Paste properties", disabled: !propClip, run: () => propClip && (sh ? set({ shapes: opts().shapes.map((v) => (v.id === id ? withLook(v as unknown as Record<string, unknown>, propClip!) as unknown as DrawingShape : v)) }) : set({ notes: opts().notes.map((v) => (v.id === id ? withLook(v as unknown as Record<string, unknown>, propClip!) as unknown as DrawingNote : v)) })) });
     rows.push({ label: "Delete", shortcut: "Del", run: () => removeSelected() });
     app.ui.menu(x, y, rows);
+  };
+  /** A copy of a note or of something drawn by hand, a little down and right, picked (as AutoCAD's COPY). */
+  const duplicate = (id: string) => {
+    const o = opts();
+    const sh = o.shapes.find((v) => v.id === id);
+    const note = o.notes.find((v) => v.id === id);
+    const by = 5;
+    if (sh) {
+      const nid = annId("shape");
+      const move = (P: P2): P2 => [P[0] + by, P[1] + by];
+      selected = nid;
+      set({ shapes: [...o.shapes, { ...structuredClone(sh), id: nid, pts: sh.pts.map(move), ...(sh.more ? { more: sh.more.map((m) => m.map(move)) } : {}) }] });
+    } else if (note) {
+      const nid = annId("note");
+      selected = nid;
+      set({ notes: [...o.notes, { ...structuredClone(note), id: nid, x: note.x + by, y: note.y + by }] });
+    }
   };
   const removeSelected = () => {
     const id = selected;
@@ -1794,8 +2093,11 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       } else if (o.shapes.some((s) => s.id === id)) {
         const s = o.shapes.find((x) => x.id === id)!;
         const put = (patch: Partial<typeof s>) => set({ shapes: o.shapes.map((x) => (x === s ? { ...x, ...patch } : x)) });
-        hint.append(el("span", "", s.kind === "leader" ? "Leader" : s.kind === "spline" ? "Spline" : s.kind === "cloud" ? "Revision cloud" : "Line"));
-        if (s.kind !== "cloud") {
+        const names: Record<DrawingShape["kind"], string> = { leader: "Leader", spline: "Spline", cloud: "Revision cloud", line: "Line", surface: "Surface texture", datum: "Datum identifier", fcf: "Feature control frame" };
+        hint.append(el("span", "", names[s.kind]));
+        if (SYMBOL_TOOLS.includes(s.kind as ToolId)) button("Edit", () => void symbolForm(s.id));
+        if (s.kind === "cloud") button("Tag", () => void cloudTag(s.id));
+        if (s.kind !== "cloud" && s.kind !== "datum") {
           // Its arrowhead: the drawing's, or one of its own.
           const kinds: [string, string][] = [["", s.kind === "leader" ? "Arrow: the drawing's" : "No arrow"], ["filled", "Arrow: filled"], ["open", "Arrow: open"], ["dot", "Arrow: dot"], ["tick", "Arrow: tick"], ...(s.kind === "leader" ? [["none", "No arrow"] as [string, string]] : [])];
           const sel = select(s.arrow ?? "", kinds);
@@ -1821,7 +2123,8 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
           sz.addEventListener("change", () => put({ size: Number(sz.value) }));
           hint.append(sz);
         }
-        button("Dashed", () => put({ dashed: s.dashed ? undefined : true }), !!s.dashed);
+        const dashedNow = (s.linetype ?? (s.dashed ? "dashed" : undefined)) === "dashed";
+        button("Dashed", () => put({ linetype: dashedNow ? undefined : "dashed", dashed: undefined }), dashedNow);
         if (s.kind === "line" || s.kind === "spline") button("Closed", () => put({ closed: s.closed ? undefined : true }), !!s.closed);
         if (s.kind === "leader")
           button("Text", () => {
@@ -1830,6 +2133,17 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
             wordsInput(s.id, cx, cy);
           });
       } else hint.append(el("span", "", "Centreline"));
+    }
+    if (selected && (opts().shapes.some((x) => x.id === selected) || opts().notes.some((x) => x.id === selected) || dimsOf(opts()).some((x) => x.id === selected))) {
+      // Its properties (what the right button shows): for a finger too.
+      const pid = selected;
+      const more = el("button", "text-btn", "⋯");
+      more.title = "Properties (as the right button)";
+      more.addEventListener("click", () => {
+        const r = more.getBoundingClientRect();
+        annMenu(pid, r.left, r.bottom);
+      });
+      hint.append(more);
     }
     button("Delete", removeSelected);
     button("Done", () => ((selected = null), render()), true);
@@ -2020,6 +2334,27 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       e.preventDefault();
       e.stopPropagation();
       finishShape(true);
+    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && selected && ["d", "b", "i", "u"].includes(e.key.toLowerCase())) {
+      // Ctrl+D: a copy; Ctrl+B, I, U: a picked note's or leader's words bold, italic, underlined.
+      const o = opts();
+      const sh = o.shapes.find((v) => v.id === selected);
+      const note = o.notes.find((v) => v.id === selected);
+      if (!sh && !note) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const k = e.key.toLowerCase();
+      if (k === "d") return duplicate(selected);
+      const prop = k === "b" ? "bold" : k === "i" ? "italic" : "underline";
+      if (sh && sh.kind !== "leader") return;
+      const it = (sh ?? note)!;
+      const patch = { [prop]: it[prop] ? undefined : true };
+      if (sh) set({ shapes: o.shapes.map((v) => (v.id === sh.id ? { ...v, ...patch } : v)) });
+      else set({ notes: o.notes.map((v) => (v.id === note!.id ? { ...v, ...patch } : v)) });
+    } else if (e.key === "Enter" && !tool && selected && opts().shapes.some((v) => v.id === selected && (SYMBOL_TOOLS.includes(v.kind as ToolId) || v.kind === "cloud"))) {
+      e.preventDefault();
+      e.stopPropagation();
+      const sh = opts().shapes.find((v) => v.id === selected)!;
+      void (sh.kind === "cloud" ? cloudTag(sh.id) : symbolForm(sh.id));
     } else if (e.key === "Enter" && !tool && selected) {
       // Enter on a picked leader or note: its words written again (as a double click).
       const o = opts();
@@ -2057,7 +2392,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       if (ball) set({ balloonAt: { ...o.balloonAt, [id.slice(8)]: [ball.x + dx, ball.y + dy] } });
       else if (note) set({ notes: o.notes.map((n) => (n === note ? { ...n, x: note.x + dx, y: note.y + dy } : n)) });
       else if (img) set({ images: o.images.map((m) => (m === img ? { ...m, x: img.x + dx, y: img.y + dy } : m)) });
-      else if (o.shapes.some((s) => s.id === id)) set({ shapes: o.shapes.map((s) => (s.id === id ? { ...s, pts: s.pts.map((P): P2 => [P[0] + dx, P[1] + dy]) } : s)) });
+      else if (o.shapes.some((s) => s.id === id)) set({ shapes: o.shapes.map((s) => (s.id === id ? { ...s, pts: s.pts.map((P): P2 => [P[0] + dx, P[1] + dy]), ...(s.more ? { more: s.more.map((m) => m.map((P): P2 => [P[0] + dx, P[1] + dy])) } : {}) } : s)) });
       else if (dim) {
         const out = dx - dy;
         const far = Math.max(1, Math.abs(dim.offset) + out);
@@ -2075,7 +2410,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   window.addEventListener("keydown", onKey, true);
 
   // ---- The tools at the left
-  let open: "views" | "dims" | "marks" | "draw" | null = null;
+  let open: "views" | "dims" | "marks" | "draw" | "symbols" | null = null;
   const renderTools = () => {
     // The tools at the top; the sheets (the project's drawings) in their own pane under them, scrolling by itself.
     const keptScroll = tools.querySelector(".bim-dsheets-list")?.scrollTop;
@@ -2154,6 +2489,12 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       pick("polyline", "Line", "line");
       pick("spline", "Spline", "spline");
       pick("cloud", "Revision Cloud", "cloud");
+    }
+    button("Symbols", "gdt", () => ((open = open === "symbols" ? null : "symbols"), renderTools()), { on: open === "symbols" || (!!tool && SYMBOL_TOOLS.includes(tool)) });
+    if (open === "symbols") {
+      pick("surface", "Surface Texture", "surfaceTexture");
+      pick("datum", "Datum Identifier", "datum");
+      pick("fcf", "Feature Control Frame", "gdt");
     }
     button("Image", "image", () => void addImage());
     button("Delete", "trash", removeSelected, { disabled: !selected });
