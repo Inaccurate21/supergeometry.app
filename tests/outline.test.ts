@@ -79,5 +79,47 @@ check("corners made 10: the lip's corners follow", !r.errors.length && Math.abs(
   check("hand-built lid: 100 x 60, corners 10, lip 2-4 mm in", !r.errors.length && !(r.notes ?? []).length && Math.abs(v - want) < 0.5, `${[...r.errors, ...(r.notes ?? [])].map((e: any) => e.message).join()} ${v.toFixed(1)} want ${want.toFixed(1)}`);
 }
 
+// A sketch on the top of a 40 x 20 block: the outline offset 3 in, a circle in the middle. A rim (the ring between
+// the outline and the offset, 324) and a pad (inside the offset, round the circle) made from it. The sketch then
+// moved 10 up off the face, or copied there: the outline and the offset go with it as its own curves (Move and Copy
+// to Plane dropped them - the rim's profile no longer existed, a copy had no rim to extrude).
+{
+  const { bakeOutline, renameRegionCurves } = await import("../src/sketch/edit");
+  const top = { origin: [0, 0, 30], xDir: [1, 0, 0], normal: [0, 0, 1] };
+  const base = [
+    { id: "s0", name: "s0", type: "sketch", plane: XY, entities: [{ id: "r", kind: "rect", center: [0, 0], w: 40, h: 20, rotation: 0 }] },
+    { id: "b", name: "b", type: "extrude", source: { kind: "profile", sketch: "s0", regions: [{ c: [0, 0], a: 800 }] }, distance: 30, mode: "new" },
+    { id: "k", name: "k", type: "sketch", plane: top, attachedTo: { body: "b", center: [0, 0, 30], normal: [0, 0, 1], area: 800, step: "b" }, entities: [{ id: "c", kind: "circle", center: [0, 0], radius: 2 }], constraints: [], outlineOffsets: [{ id: "a", distance: -3, at: [20, 0] }] },
+  ];
+  let r: any = await regenerate(base as any);
+  const curves = (id: string, fs: any[]) => [...fs.find((f) => f.id === id).entities, ...(r.sketchBoundaries[id] ?? [])];
+  const pick = (id: string, fs: any[], a: number) => arrangement(curves(id, fs)).regions.filter((g) => Math.abs(g.area - a) < 0.1).map(regionRef);
+  const pad = 476 - Math.PI * 4;
+  const near = (v: number, w: number) => Math.abs(v - w) < 0.01 * w;
+  const feats = [
+    ...base,
+    { id: "rim", name: "rim", type: "extrude", source: { kind: "profile", sketch: "k", regions: pick("k", base, 324) }, distance: 5, mode: "new" },
+    { id: "pad", name: "pad", type: "extrude", source: { kind: "profile", sketch: "k", regions: pick("k", base, pad) }, distance: 2, mode: "new" },
+  ];
+  r = await regenerate(feats as any);
+  check("on the face: rim and pad", !r.errors.length && Math.abs(vol("rim") - 324 * 5) < 1e-6 && near(vol("pad"), pad * 2), `${r.errors.map((e: any) => e.message)}`);
+  const up = { ...top, origin: [0, 0, 40] };
+  const z0 = (id: string) => (debugBodies().get(id) as any).boundingBox.bounds[0][2];
+  // Moved: the sketch taken off the face, its outline baked in; the steps' shapes named by the new curves.
+  const moved = structuredClone(feats);
+  const baked = bakeOutline(moved[2] as any, r.sketchBoundaries.k);
+  moved[2] = { ...baked.sketch, plane: up } as any;
+  renameRegionCurves(moved as any, "k", baked.rename);
+  const bnd = baked.sketch.entities.filter((e) => e.id.startsWith("fo-"));
+  const rm: any = await regenerate(moved as any);
+  check("moved 10 up: rim and pad still there, 10 higher", !rm.errors.length && bnd.length === 8 && !baked.sketch.attachedTo && !baked.sketch.outlineOffsets && Math.abs(vol("rim") - 324 * 5) < 1e-6 && near(vol("pad"), pad * 2) && Math.abs(z0("rim") - 40) < 1e-6, `${rm.errors.map((e: any) => e.message)} ${bnd.length}`);
+  // Copied: a new sketch with the outline and offset as its own curves; a rim from it.
+  const copy = { ...bakeOutline(structuredClone(feats[2]) as any, r.sketchBoundaries.k).sketch, id: "k2", name: "k2", plane: up };
+  const withCopy: any[] = [...feats, copy];
+  withCopy.push({ id: "rim2", name: "rim2", type: "extrude", source: { kind: "profile", sketch: "k2", regions: arrangement(copy.entities).regions.filter((g) => Math.abs(g.area - 324) < 1e-6).map(regionRef) }, distance: 5, mode: "new" });
+  const rc: any = await regenerate(withCopy as any);
+  check("copied 10 up: a rim from the copy, the original's steps as they were", !rc.errors.length && Math.abs(vol("rim2") - 324 * 5) < 1e-6 && Math.abs(z0("rim2") - 40) < 1e-6 && Math.abs(vol("rim") - 324 * 5) < 1e-6 && Math.abs(z0("rim") - 30) < 1e-6, `${rc.errors.map((e: any) => e.message)}`);
+}
+
 process.exit(failed ? 1 : 0);
 

@@ -1,7 +1,7 @@
 // Pure sketch-editing operations (no UI): trim, extend, offset, fillet,
 // transforms, projection of 3D edges, and text outlines.
 
-import type { OutlineOffset, PlaneDef, SketchConstraint, SketchEntity, Vec2, Vec3 } from "../doc/types";
+import type { Feature, OutlineOffset, PlaneDef, RegionRef, SketchConstraint, SketchEntity, SketchFeature, Vec2, Vec3 } from "../doc/types";
 import { roundSig, toPlane, toWorld } from "../geom";
 import type { Arrangement, Region } from "./regions";
 import { constraintError, pointOf, pointsOf, refsOf, sizeOf, solve } from "./constraints";
@@ -2269,6 +2269,60 @@ export function outlineOffsetCurves(boundary: SketchEntity[], links: OutlineOffs
     made.forEach((e, k) => out.push({ ...e, id: `lnk-${o.id}-${k}` }));
   }
   return out;
+}
+
+/**
+ * A sketch on a face taken off it (moved or copied to another plane): the face's outline and its offsets, made from
+ * the face on every rebuild, become curves of the sketch's own where they are now (`boundary`, as the last rebuild
+ * made them), under new ids, its constraints to them kept. (They were dropped: an extrude of a shape made with the
+ * outline said its profile no longer exists, and a copy of such a shape came out empty.) `rename` is old id to new.
+ */
+export function bakeOutline(s: SketchFeature, boundary: SketchEntity[] | undefined): { sketch: SketchFeature; rename: Map<string, string> } {
+  const rename = new Map<string, string>();
+  const own = (boundary ?? []).filter((e) => e.id.startsWith("bnd-") || e.id.startsWith("lnk-"));
+  const taken = new Set(s.entities.map((e) => e.id));
+  for (const e of own) {
+    let id = `fo-${e.id}`;
+    while (taken.has(id)) id += "_";
+    taken.add(id);
+    rename.set(e.id, id);
+  }
+  // (Plain curves: no longer the body edge each was made from.)
+  const plain = own.map((e) => {
+    const c = { ...structuredClone(e), id: rename.get(e.id)! } as SketchEntity & { edge?: unknown };
+    delete c.edge;
+    return c as SketchEntity;
+  });
+  const sketch: SketchFeature = { ...s, entities: [...s.entities, ...plain] };
+  delete sketch.attachedTo;
+  delete sketch.outlineOffsets;
+  if (s.constraints?.length && rename.size) sketch.constraints = JSON.parse(JSON.stringify(s.constraints).replace(/"((?:bnd|lnk)-[^"]*)"/g, (m, id: string) => (rename.has(id) ? `"${rename.get(id)}"` : m)));
+  return { sketch, rename };
+}
+
+/** Shapes of sketch `sketch` that steps use, named by their curves: those curves renamed (see bakeOutline). */
+export function renameRegionCurves(features: Feature[], sketch: string, rename: Map<string, string>): boolean {
+  let changed = false;
+  if (!rename.size) return changed;
+  const walk = (o: unknown): void => {
+    if (!o || typeof o !== "object") return;
+    if (Array.isArray(o)) return o.forEach(walk);
+    const r = o as { kind?: unknown; sketch?: unknown; regions?: unknown };
+    if (r.kind === "profile" && r.sketch === sketch && Array.isArray(r.regions)) {
+      for (const g of r.regions as RegionRef[]) {
+        if (!g.k?.some((id) => rename.has(id))) continue;
+        // Sorted as before (the places along each curve go with it).
+        const pairs = g.k.map((id, i) => ({ id: rename.get(id) ?? id, s: g.s?.[i] }));
+        pairs.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+        g.k = pairs.map((p) => p.id);
+        if (g.s?.length === pairs.length) g.s = pairs.map((p) => p.s!);
+        changed = true;
+      }
+    }
+    for (const v of Object.values(o)) walk(v);
+  };
+  walk(features);
+  return changed;
 }
 
 /**
