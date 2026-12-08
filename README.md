@@ -85,9 +85,65 @@ npx tsx tests/engine.test.ts   # one of the test suites in tests/
 Stack: TypeScript, Vite, three.js, replicad + OpenCascade (WebAssembly),
 no UI framework. Project autosave in IndexedDB.
 
+## This version
+
+This is a modified version (a fork) of
+[superGeometry.app](https://github.com/superGeometry/supergeometry.app), changed
+since November 2026: a Polish translation and added tools (drawings,
+annotations, sketch and modelling tools, sync, updates). Its complete source
+code, as the GNU AGPL asks for software used over a network, is at
+[github.com/Inaccurate21/supergeometry.app](https://github.com/Inaccurate21/supergeometry.app/tree/claude/happy-davinci-qorzf6),
+and each version's files at its
+[Releases](https://github.com/Inaccurate21/supergeometry.app/releases).
+
+## Legal notices
+
+- **Trademarks.** Autodesk, AutoCAD, Fusion, Fusion 360 and Inventor are
+  trademarks of Autodesk, Inc.; SolidWorks of Dassault Systèmes; Shapr3D of
+  Shapr3D Zrt.; Onshape of PTC Inc.; other names belong to their owners. They
+  are named only to say what a tool works like, for people who know those
+  programs. This project is not affiliated with, endorsed or sponsored by any
+  of them, and uses none of their logos.
+- **Written independently.** The tools here were made from what is publicly
+  known about how CAD programs work, from engineering standards and from
+  textbooks. No code, icons, images, sounds, help texts or other material of
+  those programs was copied, decompiled or used, and no licence terms of theirs
+  were accepted in order to build it. The ideas and ways of working of a
+  program (what a tool does) are not protected by copyright - see the Court of
+  Justice of the EU in *SAS Institute v World Programming*, C-406/10 (2012).
+- **Standards.** Drawing symbols follow published standards: ISO 128 and ISO 129
+  (views, dimensions), ISO 1101 (geometrical tolerances), ISO 1302 / ISO 21920
+  (surface texture), ISO 2553 (welds), ISO 5457 and ISO 7200 (sheets, title
+  blocks). Only the symbols are drawn; no text of the standards is reproduced.
+- **Patents.** To the best of the contributors' knowledge no tool here carries
+  out a method known to be under a patent in force; the tools are ones CAD
+  programs have had for decades. Whoever believes otherwise is asked to open an
+  issue on this repository: the tool will be checked, and changed or taken out
+  if need be.
+- **No warranty.** As the licence says, the program comes with no warranty of
+  any kind. Check sizes, strength and fit before anything is made from it:
+  the contributors are not liable for parts, prints or drawings made with it.
+- **Takedown.** A rights holder who thinks something here infringes their
+  rights can open an issue on this repository; it will be answered and, where
+  justified, the material removed.
+
+### Informacje prawne (po polsku)
+
+Autodesk, AutoCAD, Fusion, Inventor i inne wymienione nazwy to znaki towarowe
+ich właścicieli; podajemy je wyłącznie opisowo („działa jak w…”). Projekt nie
+jest z nimi powiązany ani przez nich wspierany. Wszystko napisano
+samodzielnie, bez kopiowania kodu, ikon, grafik ani tekstów pomocy tych
+programów; symbole rysunkowe pochodzą z norm ISO. Program jest udostępniany bez żadnej gwarancji
+(licencja AGPL): wymiary i wytrzymałość trzeba sprawdzić przed wykonaniem
+części. Kto uważa, że coś tu narusza jego prawa (autorskie, patentowe, do znaku
+towarowego), może zgłosić to w zgłoszeniu (issue) w tym repozytorium - sprawa
+zostanie sprawdzona, a w uzasadnionym przypadku dana rzecz usunięta.
+
 ## License
 
 AGPL-3.0-or-later: anyone can use, study, change and host it, but modified
 versions offered to the public must stay open source. OpenCascade (via
 `replicad-opencascadejs`) is LGPL-2.1; replicad and three.js are MIT; web-ifc
-(the IFC reader) is MPL-2.0.
+(the IFC reader) is MPL-2.0; fflate, opentype.js, qrcode-generator and
+@netlify/blobs are MIT; jsQR is Apache-2.0; the fonts are SIL Open Font
+Licence 1.1 (Roboto Slab: Apache-2.0). Their own licence texts come with them.
