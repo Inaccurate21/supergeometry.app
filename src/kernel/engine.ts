@@ -2738,6 +2738,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         ctx.freeforms.delete(f.body);
         return;
       }
+      // A round body with a point at its tip (a ball, a dome) stretched unevenly by a Scale: refused before the kernel
+      // is asked. With a face opened it broke the engine, which was restarted before the same refusal was shown.
+      if (stretchedUnevenly(f.id, f.body, body) && body.edges.some((e) => getOC().BRep_Tool.Degenerated(e.wrapped))) throw new Error(STRETCHED_SHELL);
       // Positive thickness shells inward (negative grows outward with rounded corners).
       const t = Math.abs(f.thickness);
       // (To a thousandth first: a hollowed body is well off what it was. Only one within a hundredth is measured exactly.)

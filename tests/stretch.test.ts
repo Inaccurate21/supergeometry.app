@@ -109,6 +109,17 @@ for (const [name, make, k] of cases) {
   const refused: any = await regenerate([...ball, stretch, shell(1)], false, ["h"]);
   const said = refused.errors.map((e: any) => e.message).join(" | ");
   check("a stretched ball's Shell that broke the engine: refused saying it was stretched", /stretched unevenly/.test(said) && !/far too big/.test(said), said);
+  // One of its two faces opened: refused before the engine is asked (it broke the engine, which was restarted first).
+  const halves: any = await regenerate([...ball, stretch]);
+  const half = halves.bodies.find((x: any) => x.id === "b").faces[0];
+  let opened = "";
+  try {
+    const got: any = await regenerate([...ball, stretch, { ...shell(1), faces: [{ body: "b", center: half.center, normal: half.normal, area: half.area }] }]);
+    opened = got.errors.map((e: any) => e.message).join(" | ");
+  } catch (e) {
+    opened = `broke the engine: ${(e as Error).message}`;
+  }
+  check("a stretched ball with a face opened: refused at once saying it was stretched, the engine not broken", /stretched unevenly/.test(opened) && !/broke/.test(opened), opened);
 }
 {
   // A closed box shelled (a void inside: two skins), and a plate cut in two by a slot (two pieces in one body):
