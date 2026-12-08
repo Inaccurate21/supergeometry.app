@@ -1965,6 +1965,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         throw new Error("The sweep came apart along this path - try a smoother path (no sharp corners, no tight turns)");
       };
       // (With holes - a tube: each wire's sweep may be sound and the one cut from the other still not.)
+      const loop = dist(spine.startPoint.toTuple() as Vec3, spine.endPoint.toTuple() as Vec3) < 1e-6 * Math.max(1, len(sub(...(spine.boundingBox.bounds as [Vec3, Vec3]))));
       const made = () => withHoles(f.source, ctx, (w0, outer0) => {
         const w = place ? place(w0) : w0;
         const outer = place ? place(outer0) : outer0;
@@ -1999,7 +2000,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           if (err instanceof Error && /Could not sweep/.test(err.message)) throw new Error("The twist didn't build along this path - try a smoother path (no sharp corners) or less twist");
           throw err;
         }
-      });
+      }, loop);
       let parts: Shape3D[];
       try {
         parts = made();
@@ -6308,7 +6309,7 @@ function sourceWires(src: ExtrudeSource, ctx: Ctx): Wire[] {
  * cut out (a sweep or a coil only follows a wire: a gear's bore or a tube's
  * inside was filled in). `make` gets the outline too, to size things by it.
  */
-function withHoles(src: ExtrudeSource, ctx: Ctx, make: (w: Wire, outer: Wire) => Shape3D): Shape3D[] {
+function withHoles(src: ExtrudeSource, ctx: Ctx, make: (w: Wire, outer: Wire) => Shape3D, round = false): Shape3D[] {
   const outers = sourceWires(src, ctx);
   let holes: Wire[][];
   if (src.kind === "profile") {
@@ -6318,8 +6319,39 @@ function withHoles(src: ExtrudeSource, ctx: Ctx, make: (w: Wire, outer: Wire) =>
   return outers.map((w, i) => {
     const body = make(w, w);
     const cuts = (holes[i] ?? []).map((h) => make(h, w));
-    return cuts.length ? body.cut(fuseAll(cuts)) : body;
+    // (`round`: along a path that closes on itself. Each hole is then a tube closed on itself inside the body.)
+    return cuts.length ? ((round && voided(body, cuts)) || body.cut(fuseAll(cuts))) : body;
   });
+}
+
+/**
+ * A body with tubes closed on themselves inside it, touching nothing (a profile's holes swept round a closed path):
+ * one solid of the body's skin and each tube's skin as its hollows. Cut out, a square ring with a round hole twisted
+ * round a circle took 20 s and came out with nothing left. Null: not that (a piece more than one, or the volumes do
+ * not add up).
+ */
+function voided(body: Shape3D, tubes: Shape3D[]): Shape3D | null {
+  const oc = getOC();
+  const gc: { delete(): void }[] = [];
+  const keep = <T extends { delete(): void }>(x: T): T => (gc.push(x), x);
+  try {
+    const skins = [body, ...tubes].map((b) => (subShapes(b, "SOLID").length === 1 ? subShapes(b, "SHELL") : []));
+    if (skins.some((sh) => sh.length !== 1)) return null;
+    const ms = keep(new oc.BRepBuilderAPI_MakeSolid());
+    skins.forEach(([sh], i) => ms.Add(oc.TopoDS.Shell(i ? sh.Reversed() : sh)));
+    const fix = keep(new oc.ShapeFix_Solid());
+    fix.Init(ms.Solid());
+    fix.Perform(keep(new oc.Message_ProgressRange()));
+    const out = cast(fix.Solid()) as Shape3D;
+    const want = Math.abs(volumeOf(body)) - tubes.reduce((sum, t) => sum + Math.abs(volumeOf(t)), 0);
+    const ok = want > 0 && shapeValid(out) && subShapes(out, "SOLID").length === 1 && Math.abs(volumeOf(out) - want) <= want * 1e-4;
+    return ok ? out : null;
+  } catch (err) {
+    if (isFault(err)) throw err;
+    return null;
+  } finally {
+    for (const x of gc.reverse()) x.delete();
+  }
 }
 
 function pathWire(path: PathRef, ctx: Ctx): Wire {

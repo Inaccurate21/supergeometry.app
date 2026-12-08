@@ -150,6 +150,13 @@ const sq = sketch("q", YZ(), [poly("r", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
   check("...a 2 x 4 oblong twisted 360: built", !whole.err && near(health(whole.body!).volume, 2 * Math.PI * 20 * 8, 2 * Math.PI * 20 * 8 * 3e-3), { err: whole.err, v: whole.body && health(whole.body).volume });
   const oblong90 = await after([ring, oblong, along(oblong, 90)], "C");
   check("...twisted 90: refused", !!oblong90.err && /turned against itself/.test(oblong90.err), oblong90.err);
+  // A 6 x 6 square with a round hole of 3 in its middle, twisted 90 round it: refused after 20 s as leaving nothing
+  // solid, though the square and the hole each built. Now the square ring with its round tunnel inside.
+  const holed = sketch("cq", XZ(), [rect("cqr", 17, -3, 23, 3), circle("cqh", 20, 0, 1.5)]);
+  const ringed = { ...along(holed, 90), source: { kind: "profile", sketch: "cq", regions: regions(holed).filter((r: any) => r.a > 20) } } as Feature;
+  const tube = await after([ring, holed, ringed], "C");
+  const tv = 2 * Math.PI * 20 * (36 - Math.PI * 2.25);
+  check("...a square with a round hole twisted 90: built, the hole's tube taken out", !tube.err && !!tube.body && health(tube.body).valid && near(volume(tube.body), tv, tv * 1e-4), { err: tube.err, v: tube.body && volume(tube.body), want: tv });
 }
 
 // A profile not square to the path where it stands, the sweep from the kernel not a sound solid: a circle at 45
