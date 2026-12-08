@@ -283,17 +283,29 @@ export function trim(entities: SketchEntity[], id: string, at: Vec2): SketchEnti
   // circle starts left a piece of no length when the circle was trimmed.)
   if (closed && ts.length > 1 && ts[ts.length - 1] - ts[0] > 1 - 1e-6) ts.pop();
   const keep: [number, number][] = [];
+  // Tapped right on a crossing, the pieces both sides of it hold the tap: only the one whose middle is nearest the tap
+  // goes (both went, and a line crossed in its middle was removed whole).
+  const nearest = (spans: [number, number][]): [number, number] => {
+    const off = ([t0, t1]: [number, number]) => {
+      const m = (t0 + t1) / 2;
+      const q = evalPrim(prim, closed ? m - Math.floor(m) : m);
+      return Math.hypot(q[0] - at[0], q[1] - at[1]);
+    };
+    return spans.reduce((a, b) => (off(b) < off(a) ? b : a));
+  };
+  const holds = ([t0, t1]: [number, number]) => tap >= t0 - 1e-9 && tap <= t1 + 1e-9;
   if (closed) {
     if (ts.length < 2) return list.filter((e) => e.id !== target!.id);
     // The removed piece is between the crossings around the tap (cyclically).
-    let lo = ts[ts.length - 1] - 1;
-    let hi = ts[0];
-    for (let i = 0; i < ts.length - 1; i++) if (tap >= ts[i] && tap <= ts[i + 1]) ((lo = ts[i]), (hi = ts[i + 1]));
-    if (tap > ts[ts.length - 1]) ((lo = ts[ts.length - 1]), (hi = ts[0] + 1));
+    const spans: [number, number][] = ts.slice(0, -1).map((t, i) => [t, ts[i + 1]]);
+    spans.push([ts[ts.length - 1], ts[0] + 1], [ts[ts.length - 1] - 1, ts[0]]);
+    const [lo, hi] = nearest(spans.filter(holds).length ? spans.filter(holds) : [spans[spans.length - 1]]);
     keep.push([hi, lo + 1]);
   } else {
     const cuts = [0, ...ts.filter((t) => t > 1e-6 && t < 1 - 1e-6), 1];
-    for (let i = 0; i < cuts.length - 1; i++) if (!(tap >= cuts[i] && tap <= cuts[i + 1])) keep.push([cuts[i], cuts[i + 1]]);
+    const spans: [number, number][] = cuts.slice(0, -1).map((t, i) => [t, cuts[i + 1]]);
+    const gone = nearest(spans.filter(holds).length ? spans.filter(holds) : spans);
+    for (const sp of spans) if (sp !== gone) keep.push(sp);
   }
   const pieces = keep.map(([t0, t1]) => {
     const piece = pieceEntity(prim, t0, t1, target!.construction);
