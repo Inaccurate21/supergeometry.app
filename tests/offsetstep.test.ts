@@ -5,7 +5,7 @@
 // next is refused.
 import { measureArea } from "replicad";
 import type { Feature } from "../src/doc/types";
-import { after, block, check, circle, done, extrude, rect, sketch, volume, XY, XZ } from "./kit";
+import { after, block, check, circle, done, extrude, line, profile, rect, sketch, volume, XY, XZ } from "./kit";
 
 const leaf = (): Feature[] => {
   const plate = sketch("s1", XZ(0), [rect("r", -40, -2.5, 0, 5.5)]);
@@ -80,5 +80,29 @@ check("then the hollow's wall pushed 0.3: it moves too", !both.errors.length && 
   }
   const ok = await after([...block("T", 10, 10, 10), cut(-9.5)], "T");
   check("...offset -9.5: a 0.5 mm slab left", !ok.errors.length && !!ok.body && Math.abs(volume(ok.body) - 50) < 1e-6, [ok.errors, ok.body && volume(ok.body)]);
+}
+{
+  // Refusals that said the wrong thing: a slot's round end offset in "would break the body into pieces", its flat side
+  // "can't be moved cleanly around its fillet" (none made), a ball's face that "round faces" work. Each now says what
+  // is the matter and what to do.
+  const es = [line("t", [0, 5], [20, 5]), { id: "r", kind: "arc", a: [20, 5], m: [25, 0], b: [20, -5] }, line("u", [20, -5], [0, -5]), { id: "l", kind: "arc", a: [0, -5], m: [-5, 0], b: [0, 5] }] as any[];
+  const sk = sketch("ss", XY(), es);
+  const slot = [sk, extrude("S", sk, 8)];
+  const s0 = (await after(slot, "S")).body!;
+  const off = (body: string, f: any, d: number): Feature => ({ id: "O", name: "O", type: "extrude", source: { kind: "face", face: { body, ...ref(f) } }, distance: d, mode: "auto", target: body, byDirection: true, separate: true }) as unknown as Feature;
+  const end = s0.faces.find((f) => f.geomType === "CYLINDRE")!;
+  const side = s0.faces.find((f) => f.geomType === "PLANE" && Math.abs(f.normalAt().toTuple()[1]) > 0.99)!;
+  const inEnd = await after([...slot, off("S", end, -1)], "S");
+  check("a slot's round end offset in: says a round that bulges out can't go in, not pieces", /bulges out/.test(inEnd.errors.join()) && !/pieces/.test(inEnd.errors.join()), inEnd.errors);
+  const outEnd = await after([...slot, off("S", end, 1)], "S");
+  check("...offset out: built", !outEnd.errors.length, outEnd.errors);
+  const flat = await after([...slot, off("S", side, 1)], "S");
+  check("a slot's flat side: says it runs into a round that can't follow, a slot's end named", /slot's round end/.test(flat.errors.join()), flat.errors);
+  const bes = [circle("c", 0, 0, 10), line("l", [-25, 0], [25, 0])];
+  const bs = sketch("bs", XZ(0), bes);
+  const ball = [bs, { id: "BL", name: "BL", type: "revolve", source: profile("bs", bes, (rs) => rs.filter((r: any) => r.c[1] > 0)), axis: { origin: [0, 0, 0], dir: [1, 0, 0] }, angle: 360, mode: "new" } as unknown as Feature];
+  const b0 = (await after(ball, "BL")).body!;
+  const onBall = await after([...ball, off("BL", b0.faces[0], 1)], "BL");
+  check("a ball's face offset: says it doesn't work on a ball, not that round faces do", /ball's face/.test(onBall.errors.join()) && !/round faces/.test(onBall.errors.join()), onBall.errors);
 }
 done();

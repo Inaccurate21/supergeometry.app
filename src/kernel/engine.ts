@@ -384,10 +384,10 @@ const isRefusal = (text: string | undefined): boolean => text === FAULT_TEXT || 
  * fresh engine - and is refused at once: one restart, not two, with every step built again each time.)
  */
 const suspects = new Set<string>();
-function blame(key: string): void {
+function blame(key: string, text = FAULT_TEXT): void {
   if (crashed.size > 200) crashed.clear();
   if (suspects.size > 200) suspects.clear();
-  if (firstBuild || suspects.has(key)) crashed.set(key, FAULT_TEXT);
+  if (firstBuild || suspects.has(key)) crashed.set(key, text);
   else suspects.add(key);
 }
 /** The engines (each OpenCascade as loaded) that have built anything yet. */
@@ -1297,7 +1297,7 @@ async function run(features: Feature[], saved = false) {
           editNotes.length = 0;
           sameSizesAgain();
           if (crashed.has(key)) throw new Error(crashed.get(key));
-          if (refusedIds.has(f.id)) throw new Error(stuckIds.has(f.id) ? stuckText(f) : FAULT_TEXT);
+          if (refusedIds.has(f.id)) throw new Error(stuckIds.has(f.id) ? stuckText(f) : faultText(f, ctx));
           if (damaged(f)) throw new Error(DAMAGED_TEXT);
           reading = reads;
           const touched = touchedBodies(f, ctx);
@@ -1375,6 +1375,17 @@ async function run(features: Feature[], saved = false) {
                 // cookie cutter's 1.2 wall, both its top edges rounded 1): a flat face
                 // patched over the gap isn't what was asked for - said, not repaired.
                 if ((f.type === "fillet" || f.type === "chamfer") && !isFault(err) && /tear the body open/.test(errorText(err))) throw new Error(f.type === "fillet" ? EDGES_CLASH.replace("@", "rounds") : EDGES_CLASH.replace("@", "chamfers"));
+                // A round face that bulges out (a corner's round, a slot's round end) offset in: the faces it ran smoothly
+                // into no longer meet it. "Would break the body into pieces" was said, which it would not.
+                if (inPlace && f.type === "extrude" && f.source.kind === "face" && before && !isFault(err) && /into pieces/.test(errorText(err)) && (f.mode === "cut" || (f.mode !== "join" && f.distance < 0))) {
+                  let bulges = false;
+                  try {
+                    bulges = (cylinderOf(resolveFace(before, f.source.face))?.s ?? 0) > 0;
+                  } catch {
+                    // (not found: as it was said)
+                  }
+                  if (bulges) throw new Error(ROUND_IN);
+                }
                 // A shell that came out torn or broken: its walls ran into each other ("would tear the body open" said nothing of walls).
                 // A sweep with round corners whose profile reaches across a sharp corner of the path (a tube drawn a little
                 // off the path, towards the inside of the bend): it runs into itself there. "Try a smaller value, or
@@ -1438,7 +1449,7 @@ async function run(features: Feature[], saved = false) {
         } catch (err) {
           reading = null;
           if (isFault(err)) {
-            blame(key);
+            blame(key, faultText(f, ctx));
             console.error(err);
             throw new KernelFault(f.id);
           }
@@ -3605,7 +3616,16 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         return;
       }
       const faces = f.faces.map((r) => resolveFace(body, r));
-      const made = slab(faces.map((fc) => fc.clone()), f.thickness > 0 ? "up" : "down");
+      let made: Shape3D;
+      try {
+        made = slab(faces.map((fc) => fc.clone()), f.thickness > 0 ? "up" : "down");
+      } catch (err) {
+        // The body's whole skin, closed all round (a ball's one face): it was said to fold into itself or bend too
+        // tightly, a ball 20 across thickened 2.
+        if (!isFault(err) && errorText(err) === WONT && body.faces.every((g) => faces.some((h) => h.isSame(g))))
+          throw new Error("These faces are the body's whole skin, closed all round (a ball's one face), which can't be thickened - for a wall inside it use Shell; to make it bigger, Scale it");
+        throw err;
+      }
       if (f.newBody || !subShapes(body, "SOLID").length) {
         bodies.set(f.id, made);
         return;
@@ -5036,8 +5056,19 @@ function stretchedUnevenly(stepId: string, id: string, body: Shape3D): boolean {
   const stretched = runFeatures.slice(0, Math.max(0, at)).some((g) => g.type === "transform" && !switchedOff.has(g.id) && !g.copy && g.op.kind === "scaleXYZ" && g.bodies.includes(id) && new Set(g.op.factors).size > 1);
   return stretched && body.faces.some((g) => g.geomType !== "PLANE");
 }
+/**
+ * What a step that broke the engine is refused with. A Shell of a curved body a Scale stretched unevenly says that:
+ * a stretched ball broke the engine, and it said to look for a value far too big or too small.
+ */
+function faultText(f: Feature, ctx: Ctx): string {
+  const body = f.type === "shell" ? ctx.bodies.get(f.body) : undefined;
+  return f.type === "shell" && body && stretchedUnevenly(f.id, f.body, body) ? STRETCHED_SHELL : FAULT_TEXT;
+}
+/** A round face that bulges out, offset in. */
+const ROUND_IN =
+  "A round that bulges out (a corner's round, a slot's round end) can't be offset inwards: the faces it runs smoothly into would no longer meet it - make the round smaller where it was made (the Fillet, or the sketch)";
 const STRETCHED_SHELL =
-  "This body was stretched unevenly by a Scale (different X, Y, Z), and its curved faces can't be shelled now: shell it before the Scale (move Shell above it in History)";
+  "This body was stretched unevenly by a Scale (different X, Y, Z), and its curved faces can't be shelled now: shell it before the Scale - in History, Insert Breakpoint After the step before the Scale, add the Shell there, then Remove Breakpoint";
 
 /** A shell in pieces: what was cut into the opened face hung from that face alone. */
 const SHELL_LOOSE = "Opening this face would leave what is cut into it (a pocket, a blind hole) standing loose from the rest - open another face";

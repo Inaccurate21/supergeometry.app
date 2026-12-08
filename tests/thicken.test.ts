@@ -93,4 +93,18 @@ const box = (s: Shape3D | undefined) => s?.boundingBox.bounds.map((p) => p.map((
   check("...thickened -2: radius 8 and 2 lower", !down.err && !!hd && hd.healthy && near(hd.volume, Math.PI * 64 * 18, 1e-3), down.err ?? hd?.volume);
   check("...as a new body: refused (the slabs touch only along the rim), not one slab alone", /do not join up/.test(apart.err ?? ""), apart.err);
 }
+{
+  // A ball's one face thickened 2: refused, as it was, but it said the surface folds into itself or bends too tightly
+  // (a ball 20 across). It says the face is the body's whole skin, and what to use instead.
+  const { circle, profile } = await import("./kit");
+  const bes = [circle("c", 0, 0, 10), line("l", [-25, 0], [25, 0])];
+  const ball = [sketch("bs", XZ(0), bes), { id: "BL", name: "BL", type: "revolve", source: profile("bs", bes, (rs) => rs.filter((r: any) => r.c[1] > 0)), axis: { origin: [0, 0, 0], dir: [1, 0, 0] }, angle: 360, mode: "new" } as unknown as Feature];
+  const b0 = (await after(ball, "BL")).body as Shape3D;
+  const g = b0.faces[0];
+  const face = { body: "BL", center: g.center.toTuple(), normal: g.normalAt().toTuple(), area: 400 * Math.PI } as unknown as FaceRef;
+  for (const t of [2, -2]) {
+    const r = await after([...ball, th({ body: "BL", faces: [face], thickness: t })], "BL");
+    check(`a ball's face thickened ${t}: refused saying it is the whole skin, Shell or Scale instead`, /whole skin/.test(r.err ?? "") && /Shell/.test(r.err ?? "") && !/folds into itself/.test(r.err ?? ""), r.err);
+  }
+}
 done();

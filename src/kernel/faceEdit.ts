@@ -648,7 +648,7 @@ export function replaceFacePlane(body: Shape3D, F: Face, to: PlaneDef): Shape3D 
       return aroundBlends(body, F, blends, to);
     } catch {
       // A fillet running along this face can't be gone through; one that only ends on it can.
-      if (blends.some((b) => b.sides[0] === null)) throw new Error("This face can't be moved cleanly around its fillet - try a smaller value, or remove the fillet first");
+      if (blends.some((b) => b.sides[0] === null)) throw new Error("This face runs smoothly into a round (a fillet, or a slot's round end) that can't follow it - change the round where it was made (the Fillet, or the sketch), or remove the fillet first");
     }
   }
   // A face with inward corners moved straight along its normal: edge by edge
@@ -1438,7 +1438,14 @@ export function offsetFace(body: Shape3D, F: Face, d: number): Shape3D {
   const prism = offsetPrismSide(body, F, d);
   if (prism) return prism;
   const cy = cylinderOf(F);
-  if (!cy) throw new Error(F.geomType === "CYLINDRE" ? "Offset works on flat and cylindrical faces" : "Offset works on flat and round faces, and on the side of a shape pulled straight between flat ends");
+  if (!cy)
+    throw new Error(
+      F.geomType === "SPHERE"
+        ? "Offset doesn't work on a ball's face - change the ball's size where it was made (its sketch), or Scale it"
+        : F.geomType === "CYLINDRE"
+          ? "Offset works on flat and cylindrical faces"
+          : "Offset works on flat faces, the sides of cylinders, and the side of a shape pulled straight between flat ends",
+    );
   const r2 = cy.r + cy.s * d;
   if (r2 <= 1e-6) throw new Error("That offset would remove the whole round face");
   const L = sizeOf(body) * 4;
