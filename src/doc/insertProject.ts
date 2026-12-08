@@ -70,9 +70,20 @@ export function insertProjectInto(doc: ProjectDoc, given: ProjectDoc, name: stri
   }
   doc.hidden = [...new Set([...doc.hidden, ...(src.hidden ?? []).map(key)])];
 
-  // History: one group of them all.
+  // History: one group of them all - or, where the other project has groups of its own, those as they were (under new
+  // ids) and its steps in none of them in groups named after the file. (Groups do not hold groups: its own were lost.)
   const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-  doc.historyGroups = [...(doc.historyGroups ?? []), { id: `hgroup-${stamp}`, name: title, steps: ids }];
+  const kept = (src.historyGroups ?? [])
+    .map((g, i) => ({ id: `hgroup-${stamp}-${i}`, name: g.name, steps: g.steps.filter((id) => map.has(id)).map((id) => map.get(id)!) }))
+    .filter((g) => g.steps.length);
+  const inKept = new Set(kept.flatMap((g) => g.steps));
+  const runs: string[][] = [[]];
+  for (const id of ids) {
+    if (!inKept.has(id)) runs[runs.length - 1].push(id);
+    else if (runs[runs.length - 1].length) runs.push([]);
+  }
+  const loose = runs.filter((r) => r.length).map((steps, k) => ({ id: k ? `hgroup-${stamp}-f${k}` : `hgroup-${stamp}`, name: k ? `${title} (${k + 1})` : title, steps }));
+  doc.historyGroups = [...(doc.historyGroups ?? []), ...loose, ...kept];
 
   // Items: one folder, the other project's folders inside it. A step's first body has the step's id, so the steps'
   // ids put those bodies in the folder at once; a step's further bodies (and a pattern's copies) join it when they
