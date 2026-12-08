@@ -5,7 +5,7 @@
 // next is refused.
 import { measureArea } from "replicad";
 import type { Feature } from "../src/doc/types";
-import { after, check, circle, done, extrude, rect, sketch, volume, XY, XZ } from "./kit";
+import { after, block, check, circle, done, extrude, rect, sketch, volume, XY, XZ } from "./kit";
 
 const leaf = (): Feature[] => {
   const plate = sketch("s1", XZ(0), [rect("r", -40, -2.5, 0, 5.5)]);
@@ -68,5 +68,17 @@ check("then the hollow's wall pushed 0.3: it moves too", !both.errors.length && 
     const a = await after([...base, { id: "M", name: "M", type: "moveFace", face: { body: "Pin", center: f.center, normal: f.normal, area: f.area }, translate: t } as Feature], "Pin");
     check(`a 5 x 5 x 10 pin's face moved ${t.join(" ")}: the pin that much longer`, !a.errors.length && Math.abs(volume(a.body) - 250 - 60 * f.area) < 1e-6, [a.errors, volume(a.body)]);
   }
+}
+{
+  // Offset Face cutting in as deep as the body is thick, or deeper: refused in words (the body was taken away, no
+  // word said). Just short of it: built.
+  const top = { center: [5, 5, 10], normal: [0, 0, 1], area: 100 };
+  const cut = (d: number, mode = "auto"): Feature => ({ id: "O", name: "O", type: "extrude", source: { kind: "face", face: { body: "T", ...top } }, distance: d, mode, target: "T", byDirection: true, separate: true }) as unknown as Feature;
+  for (const [d, mode] of [[-10, "auto"], [-14, "auto"], [10, "cut"]] as const) {
+    const r = await after([...block("T", 10, 10, 10), cut(d, mode)], "T");
+    check(`a 10 mm block's top offset ${mode === "cut" ? "(Cut) " : ""}${d}: refused in words, the block kept`, r.errors.length === 1 && /as deep as the body is thick/.test(r.errors[0]) && !!r.body && Math.abs(volume(r.body) - 1000) < 1e-6, r.errors);
+  }
+  const ok = await after([...block("T", 10, 10, 10), cut(-9.5)], "T");
+  check("...offset -9.5: a 0.5 mm slab left", !ok.errors.length && !!ok.body && Math.abs(volume(ok.body) - 50) < 1e-6, [ok.errors, ok.body && volume(ok.body)]);
 }
 done();

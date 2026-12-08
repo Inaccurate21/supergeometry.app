@@ -1325,6 +1325,9 @@ async function run(features: Feature[], saved = false) {
             }
           }
           await apply(f, out);
+          // Offset Face cut in as deep as the body is thick, or deeper: the whole body was taken away, without a word.
+          if (f.type === "extrude" && f.source.kind === "face" && f.mode !== "new" && f.target === f.source.face.body && ctx.bodies.has(f.target) && !out.bodies.has(f.target))
+            throw new Error("That cuts in as deep as the body is thick, so nothing of it would be left - try a smaller value");
           entry.origin = originsOf(f, out);
           reading = null;
           if (entry.origin) origins.set(f.id, entry.origin);
