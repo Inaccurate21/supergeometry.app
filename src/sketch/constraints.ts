@@ -697,15 +697,17 @@ function solveGroup(entities: SketchEntity[], live: SketchConstraint[], opts: So
       if (c.type === "dim" && c.prop === "angle" && c.value !== undefined && !between) want = (c.value * Math.PI) / 180;
       else if (c.type === "horizontal") want = Math.abs(wrap(now)) < Math.PI / 2 ? 0 : Math.PI;
       else if (c.type === "vertical") want = wrap(now) > 0 ? Math.PI / 2 : -Math.PI / 2;
-      if (want === null || Math.abs(wrap(want - now)) < Math.PI / 6) continue;
+      if (want === null) continue;
+      // An angle between two lines, Parallel or Perpendicular: turned round its end that is tied (joined at the
+      // corner), when only one is - turned round its middle, the join pulled that end back and the line came out
+      // shorter (or the other line was stretched). Then turned even when it is near, as the steps alone shrink it too.
+      const tied = (p: "a" | "b") => live.some((k) => k.type !== "dim" && !!k.pts?.some((q) => q.e === e.id && q.p === p));
+      const pivot = pair && tied("a") !== tied("b") ? (tied("a") ? -1 : 1) : 0;
+      if (!pivot && Math.abs(wrap(want - now)) < Math.PI / 6) continue;
       const o = offsets[i];
       const mx = (e.a[0] + e.b[0]) / 2;
       const my = (e.a[1] + e.b[1]) / 2;
       const h = Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]) / 2;
-      // An angle between two lines: turned round its end that is tied (joined at the corner), when only one is - turned
-      // round its middle, the join pulled that end back and the line came out shorter.
-      const tied = (p: "a" | "b") => live.some((k) => k.type !== "dim" && !!k.pts?.some((q) => q.e === e.id && q.p === p));
-      const pivot = between && tied("a") !== tied("b") ? (tied("a") ? -1 : 1) : 0;
       const [px, py] = [mx + pivot * h * Math.cos(now), my + pivot * h * Math.sin(now)];
       x0[o] = px - (1 + pivot) * h * Math.cos(want);
       x0[o + 1] = py - (1 + pivot) * h * Math.sin(want);
