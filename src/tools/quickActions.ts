@@ -21,6 +21,7 @@ import { shownKey } from "../ui/keymap";
 import type { Viewport } from "../view/viewport";
 import { clampToFree, type DimWidget } from "./annotate";
 import { isCoarse } from "../device";
+import { tr } from "../i18n";
 
 /**
  * Where the last press on the page was (not one on these buttons), and when: the press that made the pick. The buttons
@@ -548,7 +549,9 @@ const QUICK_NAMES: Record<string, string> = { "Move/Rotate Edge": "Edge", Materi
 function shortName(label: string): string {
   const own = QUICK_NAMES[label];
   if (own) return own;
-  const s = label.replace(/…$/, "").split(/[/ –]/)[0];
+  // (From the name in the app's language: the first word of the English one had no Polish of its own - Replace Face
+  // was "Replace", Snap Fit "Snap" - where the whole name has.)
+  const s = tr(label).replace(/…$/, "").split(/[/ –]/)[0];
   return s.length > 14 ? s.slice(0, 13) + "…" : s;
 }
 
