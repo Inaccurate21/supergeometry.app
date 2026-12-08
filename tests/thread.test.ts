@@ -59,6 +59,9 @@ const rl: any = await regenerate([...screw, { ...thr, left: true }]);
 check("left-handed thread too", !rl.errors.length && isHealthy(healthOf(debugBodies().get("b")!)), rl.errors.map((e: any) => e.message).join());
 const rc: any = await regenerate([...screw, { ...thr, pitch: 9 }]);
 check("a pitch too coarse for the diameter: a clear message", rc.errors.some((e: any) => /too coarse|shorter/.test(e.message)), rc.errors.map((e: any) => e.message).join());
+// (A groove 4.3 deep in the 5 radius: it said to try a slightly different pitch, as if one near it would do.)
+const rc7: any = await regenerate([...screw, { ...thr, pitch: 7 }]);
+check("a pitch of 7 on M10: too coarse, said so", rc7.errors.some((e: any) => /too coarse/.test(e.message)), rc7.errors.map((e: any) => e.message).join());
 const flat = r0.bodies[0].faces.find((f: any) => f.type === "PLANE");
 const rf: any = await regenerate([...screw, { ...thr, face: { body: "b", center: flat.center, normal: flat.normal, area: flat.area } }]);
 check("a flat face: refused with a message", rf.errors.some((e: any) => /round faces/.test(e.message)), rf.errors.map((e: any) => e.message).join());

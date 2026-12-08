@@ -4841,7 +4841,9 @@ export function threadFace(body: Shape3D, face: Face, pitch: number, left = fals
   // that clearance off the first thread's sides, not half of it.)
   const depth = threadDepth(pitch, inside) - (like?.shallow ?? 0);
   if (!(depth > 0)) throw new Error("That clearance is more than the thread is deep");
-  if (!inside && depth >= cy.r * 0.9) throw new Error("That pitch is too coarse for this diameter");
+  // (Grooves deeper than 0.71 of the radius never cut: "try a slightly different pitch" was said, a 2 mm pitch on a
+  // rod 3.3 across.)
+  if (!inside && depth >= cy.r * 0.71) throw new Error("That pitch is too coarse for this diameter");
   const a = norm(cy.a);
   // The face's length along its axis.
   const ts: number[] = [];
