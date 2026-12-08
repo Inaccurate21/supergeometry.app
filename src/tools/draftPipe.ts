@@ -51,7 +51,7 @@ export class DraftOp extends FeatureOp<DraftFeature> {
     const f = this.feature;
     return [
       this.num("Angle", "angle", "angle", { onInput: (v) => ((lastDraft = v), this.update()) }),
-      { type: "toggle", label: "Flip", value: !!f.flip, onChange: (v) => ((f.flip = v || undefined), this.update()) },
+      { type: "toggle", label: "Flip", value: !!f.flip, onChange: (v) => ((f.flip = v || undefined), this.render(), this.update()) },
     ];
   }
 }
@@ -95,7 +95,7 @@ export class PipeOp extends FeatureOp<PipeFeature> {
       this.num("Diameter", "diameter", "length", { min: 0.001 }),
       { type: "toggle", label: "Hollow", value: f.wall !== undefined, onChange: (v) => ((f.wall = v ? Math.max(0.1, Math.round((f.diameter / 10) * 10) / 10) : undefined), this.render(), this.update()) },
       ...(f.wall !== undefined ? [this.num("Wall", "wall", "length", { min: 0.001 })] : []),
-      { type: "choice", label: "Operation", options: PIPE_MODES, value: f.mode, onChange: (m) => ((f.mode = m as PipeFeature["mode"]), this.update()) },
+      { type: "choice", label: "Operation", options: PIPE_MODES, value: f.mode, onChange: (m) => ((f.mode = m as PipeFeature["mode"]), this.render(), this.update()) },
     ];
   }
 }

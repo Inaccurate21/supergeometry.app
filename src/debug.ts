@@ -288,7 +288,7 @@ export function installDebug(app: App): void {
                   await settle();
                   if (inside.tool.id === "select") break;
                   const now = at()?.kids?.find((x) => x.key === kid);
-                  if (k.kind === "verb" && now && !now.on) out.options.push(`${what} > ${k.label}: not set`);
+                  if (first !== undefined && k.kind === "verb" && now && !now.on) out.options.push(`${what} > ${k.label}: not set`);
                 }
                 const back = at()?.kids?.find((x) => x.key === first);
                 if (back && !back.on) (back.run?.(), await settle());

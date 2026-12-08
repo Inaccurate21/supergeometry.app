@@ -4822,5 +4822,8 @@
  "More tools for this": "Więcej narzędzi dla tego",
  "Isometric": "Izometryczny",
  "Switch the video guide off": "Wyłącz przewodnik wideo",
- "Short names in English: one picked thing (\"1 face\", \"1 body\"), the round buttons by a pick (Replace, Snap), Isometric among a drawing's views, and the video guide's close button.": "Krótkie nazwy po angielsku: jedna wybrana rzecz („1 face”, „1 body”), okrągłe przyciski przy wyborze (Replace, Snap), Isometric wśród widoków rysunku i przycisk zamykania przewodnika wideo."
+ "Short names in English: one picked thing (\"1 face\", \"1 body\"), the round buttons by a pick (Replace, Snap), Isometric among a drawing's views, and the video guide's close button.": "Krótkie nazwy po angielsku: jedna wybrana rzecz („1 face”, „1 body”), okrągłe przyciski przy wyborze (Replace, Snap), Isometric wśród widoków rysunku i przycisk zamykania przewodnika wideo.",
+ "Draft's Flip switch and Pipe's Add / Cut didn't show that they had changed until the next tap.": "Przełącznik Odwróć w Pochyleniu oraz Dodaj / Wytnij w Rurze nie pokazywały zmiany aż do następnego dotknięcia.",
+ "Component 1": "Komponent 1",
+ "Some switches in a tool's window couldn't be switched back with a second tap, and some choices (as a sketch text's Align) stayed lit on the old one.": "Niektórych przełączników w oknie narzędzia nie dało się wyłączyć drugim dotknięciem, a niektóre wybory (jak Wyrównaj przy tekście w szkicu) zostawały podświetlone na poprzedniej opcji."
 }

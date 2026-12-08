@@ -29,6 +29,8 @@ export const UPDATES: Update[] = [
       "The video guide's words after \"...\" (the second half of a step: \"...then the opposite corner\") were in English; they are in Polish now, and so are the words drawn in its pictures.",
       "The drawing window's name at the top (\"Drawing · …\") and how many bodies it draws were in English.",
       "Short names in English: one picked thing (\"1 face\", \"1 body\"), the round buttons by a pick (Replace, Snap), Isometric among a drawing's views, and the video guide's close button.",
+      "Draft's Flip switch and Pipe's Add / Cut didn't show that they had changed until the next tap.",
+      "Some switches in a tool's window couldn't be switched back with a second tap, and some choices (as a sketch text's Align) stayed lit on the old one.",
     ],
   },
   {

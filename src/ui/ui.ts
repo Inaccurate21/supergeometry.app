@@ -1397,10 +1397,16 @@ export class UI {
       } else if (it.type === "choice") {
         const g = el("div", "choice");
         if (it.label) g.append(el("span", "field-label", it.label));
+        // (Lit at once on a tap, whether or not the tool draws its card again; a row of one-off actions - a value
+        // that is none of them - lights nothing.)
+        const kept = it.options.some((o) => o.id === it.value);
         for (const o of it.options) {
           const b = el("button", o.id === it.value ? "active" : "", o.label);
           b.dataset.opt = `${it.label ?? ""}|${o.label}`;
-          b.addEventListener("click", () => it.onChange(o.id));
+          b.addEventListener("click", () => {
+            if (kept) for (const x of g.querySelectorAll("button")) x.classList.toggle("active", x === b);
+            it.onChange(o.id);
+          });
           g.append(b);
         }
         row.append(g);
@@ -1442,7 +1448,13 @@ export class UI {
       } else if (it.type === "toggle") {
         const b = el("button", `toggle${it.value ? " on" : ""}`, it.label);
         b.dataset.opt = it.label;
-        b.addEventListener("click", () => it.onChange(!it.value));
+        // (Its own state: a tool that doesn't draw its card again after the change still switches back on the next tap.)
+        let on = it.value;
+        b.addEventListener("click", () => {
+          on = !on;
+          b.classList.toggle("on", on);
+          it.onChange(on);
+        });
         row.append(b);
       } else {
         const b = el("button", it.primary ? "text-btn primary" : "text-btn");
