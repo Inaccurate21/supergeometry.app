@@ -53,6 +53,7 @@ export const UPDATES: Update[] = [
       "Saved views never share a name, and deleting one deletes only that one.",
       "A new joint never takes the name of one already there.",
       "Menus and tips show a tool's key as you set it in Settings.",
+      "Threads now have the standard ISO tooth shape with a flat bottom, so a bolt made in the app goes into a nut made in the app. Threads in projects you saved before rebuild with the new, slimmer teeth: a part printed earlier may not match a mate printed now, so print both again.",
     ],
   },
   {
