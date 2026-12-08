@@ -5,6 +5,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.supergeometry.android">
   <uses-permission android:name="android.permission.INTERNET" />
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <!-- The camera, only while the page scans a QR code (pairing a phone with a computer, receiving a project). -->
+  <uses-permission android:name="android.permission.CAMERA" />
+  <uses-feature android:name="android.hardware.camera" android:required="false" />
   <!-- Samsung's S Pen Remote service (the pen's button and motion from afar): seen by the app. -->
   <queries>
     <package android:name="com.samsung.android.service.aircommand" />

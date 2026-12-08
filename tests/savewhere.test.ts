@@ -22,7 +22,8 @@ const blob = new Blob(["solid part"], { type: "model/stl" });
   const refused: SavePicker = async () => {
     throw Object.assign(new Error("Must be handling a user gesture to show a file picker."), { name: "SecurityError" });
   };
-  check("the window refused (too long since the tap): the plain download is asked for", (await saveWhere(blob, "Lamp.stl", refused)) === "no");
+  // (Since 0.10.14: "late" - a "Save as…" bar is offered, a new tap opens the window; the download stays its fallback.)
+  check("the window refused (too long since the tap): late - asked again with a tap", (await saveWhere(blob, "Lamp.stl", refused)) === "late");
   const broken: SavePicker = async () => {
     throw new TypeError("not a function after all");
   };

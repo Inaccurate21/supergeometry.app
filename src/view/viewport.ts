@@ -405,7 +405,11 @@ export class Viewport {
     this.frameHooks.forEach((f) => f());
     this.renderer.render(this.scene, cam);
     this.afterDraw?.();
+    for (const f of this.drawHooks) f();
   }
+
+  /** Each called right after a frame is drawn, while the picture can still be copied (the loupe). */
+  readonly drawHooks: (() => void)[] = [];
 
   /** Called right after each frame is drawn, while the picture is still there to copy (a recording). */
   afterDraw: (() => void) | null = null;

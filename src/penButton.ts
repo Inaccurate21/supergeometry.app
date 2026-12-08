@@ -7,7 +7,14 @@
 // - Pressing the button while the pen hovers: a "hover" action (by default Undo).
 // Done the way a mouse or a keyboard would do it, so every tool takes it.
 
-export type PenTap = "radial" | "context" | "undo" | "redo" | "escape" | "done" | "fit" | "none";
+export type PenTap = "radial" | "context" | "undo" | "redo" | "escape" | "done" | "fit" | "smart" | "none";
+/**
+ * "Depends on where" (smart): what the button does where the pen is - in a sketch, with something picked, with
+ * nothing picked, in a tool's window. Each: one of the plain actions, or a command ("cmd:" and its id among the
+ * keyboard's commands; "cmd:@Label" - the first of that name).
+ */
+export type PenPlace = "sketch" | "picked" | "model" | "tool";
+export type PenSmart = Record<PenPlace, string>;
 export type PenDrag = "orbit" | "pan" | "none";
 export interface PenButtonSettings {
   tap: PenTap;
@@ -21,16 +28,20 @@ export interface PenButtonSettings {
   wave: PenDrag;
   /** How far the view turns for the pen's wave: 0.5 slow … 2 fast. */
   waveSpeed: number;
+  smart: PenSmart;
 }
 
 import { settings } from "./settings";
 
 const KEY = "supergeometry.penButton";
-const DEFAULTS: PenButtonSettings = { tap: "radial", drag: "orbit", hover: "undo", click1: "undo", click2: "redo", click3: "fit", hold: "escape", wave: "orbit", waveSpeed: 1 };
+// (Depends on where, as asked: "in a sketch, e.g. a dimension; at a body, e.g. Extrude".)
+export const SMART_DEFAULTS: PenSmart = { sketch: "cmd:sketch:Dimension", picked: "cmd:@Extrude", model: "radial", tool: "done" };
+const DEFAULTS: PenButtonSettings = { tap: "radial", drag: "orbit", hover: "undo", click1: "undo", click2: "redo", click3: "fit", hold: "escape", wave: "orbit", waveSpeed: 1, smart: SMART_DEFAULTS };
 
 export function penButtonSettings(): PenButtonSettings {
   try {
-    return { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<PenButtonSettings>) };
+    const kept = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<PenButtonSettings>;
+    return { ...DEFAULTS, ...kept, smart: { ...SMART_DEFAULTS, ...kept.smart } };
   } catch {
     return { ...DEFAULTS };
   }
@@ -52,6 +63,7 @@ export const PEN_TAPS: [PenTap, string][] = [
   ["escape", "Step back (Esc)"],
   ["done", "Done (Enter)"],
   ["fit", "Fit the view"],
+  ["smart", "Depends on where (sketch, picked, nothing picked)"],
   ["none", "Nothing"],
 ];
 export const PEN_DRAGS: [PenDrag, string][] = [
@@ -72,7 +84,7 @@ function key(k: string): void {
   for (const type of ["keydown", "keyup"]) target.dispatchEvent(new KeyboardEvent(type, { key: k, code: k === "f" ? "KeyF" : k, bubbles: true, cancelable: true }));
 }
 
-function act(a: PenTap, x: number, y: number): void {
+export function penAct(a: PenTap, x: number, y: number): void {
   // The radial menu switched off (Settings → S Pen): the menu a right-click opens, in its place.
   if (a === "radial" && !settings.value.penRadial) a = "context";
   switch (a) {
@@ -95,6 +107,10 @@ function act(a: PenTap, x: number, y: number): void {
       return key("Enter");
     case "fit":
       return key("f");
+    case "smart":
+      // (The app works out where the pen is and runs what is set for there: app.ts.)
+      window.dispatchEvent(new CustomEvent("sg-pen-smart", { detail: { x, y } }));
+      return;
     case "none":
       return;
   }
@@ -108,7 +124,7 @@ function handle(kind: string, px: number, py: number, w: number): void {
   const x = px * k + (vv?.offsetLeft ?? 0);
   const y = py * k + (vv?.offsetTop ?? 0);
   const s = penButtonSettings();
-  if (kind === "hover-down") return act(s.hover, x, y);
+  if (kind === "hover-down") return penAct(s.hover, x, y);
   if (kind === "touch-down") {
     press = { x, y, dragging: false };
     return;
@@ -127,7 +143,7 @@ function handle(kind: string, px: number, py: number, w: number): void {
   }
   if (kind === "touch-up" || kind === "touch-cancel") {
     if (press.dragging) mouse("pointerup", x, y, s.drag === "pan" ? 1 : 2, 0);
-    else if (kind === "touch-up") act(s.tap, x, y);
+    else if (kind === "touch-up") penAct(s.tap, x, y);
     press = null;
   }
 }
@@ -143,13 +159,13 @@ function remote(kind: string, dx: number, dy: number): void {
   const cy = c ? c.top + c.height / 2 : innerHeight / 2;
   switch (kind) {
     case "click1":
-      return act(s.click1, cx, cy);
+      return penAct(s.click1, cx, cy);
     case "click2":
-      return act(s.click2, cx, cy);
+      return penAct(s.click2, cx, cy);
     case "click3":
-      return act(s.click3, cx, cy);
+      return penAct(s.click3, cx, cy);
     case "hold":
-      return act(s.hold, cx, cy);
+      return penAct(s.hold, cx, cy);
     case "drag-start":
       if (s.wave === "none") return;
       wave = { x: cx, y: cy, b: s.wave === "pan" ? 1 : 2 };

@@ -51,7 +51,15 @@ export interface PointerHandler {
   boxCancel?(): void;
   /** A finger's drag on empty space draws the box too (instead of orbiting): a phone has no mouse to draw one. */
   boxByFinger?: boolean;
+  /**
+   * Pen only (Settings > Touch): a finger's tap, the pen being the one that draws - a tool that draws picks with
+   * it instead (as its Select would). Without it the finger's tap is the tool's `tap`.
+   */
+  fingerTap?(p: ToolPointer, count: number): void;
 }
+
+/** Where the pen or a finger points, for the loupe (null: nowhere now). `pressed`: touching the screen. */
+export type PointAt = { x: number; y: number; type: ToolPointer["type"]; pressed: boolean } | null;
 
 // (A pencil's tip slides on the glass as it lands, as a finger rolls: it has a finger's room - it had 6.)
 // (A pencil has more again, 14: its hard tip slides further on glass than a finger's pad rolls, and a tap made in
@@ -132,6 +140,17 @@ export class InputRouter {
   private lastTap = { t: 0, x: 0, y: 0, count: 0 };
   /** This finger came down again right after a tap there (see onDown). */
   private secondPress = false;
+  /** This touch is a finger while the pen is the one that draws (Pen only): it moves the view, it picks. */
+  private finger = false;
+  /** A pen has touched the screen since the app opened ("auto" Pen only). */
+  private penSeen = false;
+  /** Told where the pen or a finger points (the loupe). */
+  pointAt: ((p: PointAt) => void) | null = null;
+  /** Pen only now: the pen draws, fingers don't. */
+  penOnly(): boolean {
+    const s = settings.value.penOnly;
+    return s === "on" || (s === "auto" && this.penSeen);
+  }
 
   constructor(private view: Viewport) {
     const el = view.canvas;
@@ -153,6 +172,7 @@ export class InputRouter {
     el.addEventListener("pointerleave", (e) => {
       // A hover still queued for the next frame would bring back what this clears.
       this.hoverAt = null;
+      if (this.mode === "idle") this.pointAt?.(null);
       if (e.pointerType !== "touch" && this.mode === "idle") this.handler.hover?.(null);
     });
     el.addEventListener("contextmenu", (e) => e.preventDefault());
@@ -179,7 +199,7 @@ export class InputRouter {
     const type = e.pointerType as ToolPointer["type"];
     // Palm rejection: while the pen touches the screen, ignore fingers.
     if (type === "touch" && this.penDown) return;
-    if (type === "pen") this.penDown = true;
+    if (type === "pen") (this.penDown = true), (this.penSeen = true);
     try {
       this.view.canvas.setPointerCapture(e.pointerId);
     } catch {
@@ -199,6 +219,7 @@ export class InputRouter {
         else this.handler.up?.(this.tp(t));
       }
       if (this.mode === "box") this.boxOff();
+      this.pointAt?.(null);
       this.mode = "pinch";
       this.lastPinch = this.pinchState();
       const first = [...this.pointers.values()][0];
@@ -221,8 +242,11 @@ export class InputRouter {
       return;
     }
     this.modifiers = e.ctrlKey || e.metaKey || e.shiftKey;
-    if (this.handler.down?.(this.tp(t))) {
+    // Pen only: a finger draws nothing and takes hold of nothing - it moves the view and picks.
+    this.finger = type === "touch" && this.penOnly();
+    if (!this.finger && this.handler.down?.(this.tp(t))) {
       this.mode = "captured";
+      this.point(t, true);
       return;
     }
     this.mode = "pending";
@@ -237,14 +261,14 @@ export class InputRouter {
         if (this.mode !== "pending" || this.pointers.get(t.id) !== t || this.pointers.size !== 1) return;
         if (Math.hypot(t.x - t.x0, t.y - t.y0) >= TAP_SLOP[t.type]) return;
         // Several things under it: which one, from a list (Select Other).
-        if (this.handler.selectOther?.(this.tp(t))) {
+        if (!this.finger && this.handler.selectOther?.(this.tp(t))) {
           this.mode = "ended";
           navigator.vibrate?.(12);
           return;
         }
         if (!touchHold) return;
         // Taken hold of: the touch goes on (a move from here drags it, a lift leaves it picked).
-        if (this.handler.grab?.(this.tp(t))) {
+        if (!this.finger && this.handler.grab?.(this.tp(t))) {
           this.held = true;
           navigator.vibrate?.(12);
           return;
@@ -272,6 +296,7 @@ export class InputRouter {
   /** The pointer over the view, nothing pressed: the tool shows what a tap would do. */
   private hoverTo(x: number, y: number, type: ToolPointer["type"], shift: boolean): void {
     if (this.mode !== "idle") return;
+    if (this.pointAt) this.pointAt(type === "mouse" ? null : { x, y, type, pressed: false });
     // At most one hover pick per frame: mice report far more often than the screen redraws.
     this.hoverAt = { x, y, type, shift, tol: pickTolerance(type) };
     this.hoverFrame ||= requestAnimationFrame(() => {
@@ -331,6 +356,12 @@ export class InputRouter {
           this.view.requestRender();
           return;
         }
+        if (this.finger) {
+          // (Pen only: a finger's drag moves the view - never a box, never what is under it.)
+          this.mode = settings.value.penOnlyDrag === "pan" ? "pan" : "orbit";
+          this.slipFrom = this.mode === "orbit" ? this.view.cam.mark() : null;
+          return;
+        }
         if (this.handler.dragStart?.({ ...this.tp(t), x: t.x0, y: t.y0 })) {
           this.mode = "captured";
           this.handler.drag?.(this.tp(t));
@@ -360,6 +391,7 @@ export class InputRouter {
       }
       case "captured":
         this.handler.drag?.(this.tp(t));
+        this.point(t, true);
         return;
       case "orbit":
         this.view.cam.orbit(dx, dy);
@@ -458,6 +490,7 @@ export class InputRouter {
     }
     this.slipFrom = null;
     if (mode === "captured") this.handler.up?.(this.tp(t));
+    this.pointAt?.(null);
     if (mode === "pending" && !this.held) this.emitTap(t);
     // Held still on a face, an edge or a sketch's shape (it took hold of it: picked, ready to be dragged) and
     // lifted where it was: the right-click's menu for it, by the finger - a press and hold was the right-click
@@ -487,6 +520,7 @@ export class InputRouter {
     // (A finger of a pinch taken away is no tap of two fingers when the other lifts: that would be Undo.)
     if (t && this.many) this.many.moved = true;
     if (this.pointers.size === 0) {
+      this.pointAt?.(null);
       if (this.mode === "captured" && t) this.handler.up?.(this.tp(t));
       if (this.mode === "box") this.boxOff();
       this.mode = "idle";
@@ -518,7 +552,17 @@ export class InputRouter {
     const near = Math.hypot(t.x - this.lastTap.x, t.y - this.lastTap.y) < 20;
     const count = now - this.lastTap.t < DOUBLE_TAP_MS && near ? this.lastTap.count + 1 : 1;
     this.lastTap = { t: now, x: t.x, y: t.y, count };
+    if (this.finger) {
+      // (Pen only: the finger picks; or does nothing - Settings > Touch.)
+      if (settings.value.penOnlyTap === "none") return;
+      if (this.handler.fingerTap) return this.handler.fingerTap(this.tp(t), count);
+    }
     this.handler.tap?.(this.tp(t), count);
+  }
+
+  /** The loupe told where a pen or finger is, as it draws or drags (it is no help to a mouse). */
+  private point(t: Tracked, pressed: boolean): void {
+    if (this.pointAt && t.type !== "mouse") this.pointAt({ x: t.x, y: t.y, type: t.type, pressed });
   }
 
   /** The first two fingers: how far apart, the point between them, and which way the second lies from the first (rad, clockwise on the screen). */

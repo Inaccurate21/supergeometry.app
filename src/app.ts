@@ -1,3 +1,7 @@
+import { forgetSynced, syncNow, syncState, type SyncHost } from "./sync/sync";
+import { readLink, showSync } from "./ui/syncWindow";
+import { penAct, penButtonSettings, type PenPlace, type PenTap } from "./penButton";
+import { attachLoupe } from "./ui/loupe";
 import { exportBodies, exportName } from "./doc/exportName";
 import { nameProblem, renameVariable } from "./doc/renameVariable";
 import { isTouchDevice } from "./device";
@@ -171,6 +175,7 @@ export class App implements AppContext {
     this.selectTool = new SelectTool(this);
     this.tool = this.selectTool;
     this.input.handler = this.tool;
+    this.input.pointAt = attachLoupe(this.view);
     setCalculatorToast((t) => this.ui.toast(t));
     onCalculator((on) => document.querySelector('[data-left="calculator"]')?.classList.toggle("on", on));
     this.sentence = new Sentence({
@@ -2561,7 +2566,7 @@ export class App implements AppContext {
     // A sketch's tools: in a sketch, as its buttons run them; from the model, those that draw begin a sketch.
     const SKETCH: [string, string?, ("line" | "arc" | "circle" | "rect" | "polygon" | "spline" | "offset" | "trim")?][] = [
       ["Select", "V"], ["Line", "L", "line"], ["Arc", "A", "arc"], ["Spline", "I", "spline"], ["Rectangle", "R", "rect"], ["Circle", "C", "circle"], ["Ellipse"], ["Polygon", "G", "polygon"], ["Text"], ["Project", "P"], ["Offset Edge", "O", "offset"], ["Fill Pattern"],
-      ["Fillet"], ["Chamfer"], ["Mirror"], ["Trim", "T", "trim"], ["Align"], ["Extend", "E"], ["Split"], ["Join", "J"], ["Move/Rotate", "M"], ["Rotate About"], ["Scale", "S"], ["Pattern"], ["Construction"],
+      ["Dimension"], ["Fillet"], ["Chamfer"], ["Mirror"], ["Trim", "T", "trim"], ["Align"], ["Extend", "E"], ["Split"], ["Join", "J"], ["Move/Rotate", "M"], ["Rotate About"], ["Scale", "S"], ["Pattern"], ["Construction"],
     ];
     for (const [label, def, kind] of SKETCH)
       out.push({
@@ -2732,6 +2737,17 @@ export class App implements AppContext {
     watchGithub(this.ui);
     // The S Pen's side button, the pen on the screen: the radial menu there - the tools of what is picked, or the
     // groups of the line at the bottom.
+    // The S Pen's button set to "Depends on where": what is set for where the pen is now (Settings > S Pen).
+    window.addEventListener("sg-pen-smart", (e) => {
+      const { x, y } = (e as CustomEvent<{ x: number; y: number }>).detail;
+      const place: PenPlace = this.tool instanceof SketchTool ? "sketch" : this.tool !== this.selectTool ? "tool" : this.selection.length ? "picked" : "model";
+      const what = penButtonSettings().smart[place];
+      if (!what.startsWith("cmd:")) return penAct((what === "smart" ? "radial" : what) as PenTap, x, y);
+      const id = what.slice(4);
+      const all = this.keyCommands();
+      const c = id.startsWith("@") ? all.find((k) => k.label === id.slice(1)) : all.find((k) => k.id === id);
+      if (!c?.run()) this.ui.toast(tr("{0}: not here").replace("{0}", tr(c?.label ?? id.replace(/^@|^\w+:/, ""))));
+    });
     window.addEventListener("sg-radial", (e) => {
       const { x, y } = (e as CustomEvent<{ x: number; y: number }>).detail;
       this.openRadialAt(x, y);
@@ -2929,6 +2945,7 @@ export class App implements AppContext {
     item("m-open", () => void this.showProjects());
     item("m-save", () => void this.saveProject());
     item("m-saveas", () => void this.saveProjectAs());
+    item("m-sync", () => this.openSync());
     // (The same as More > Insert > File: where a file is looked for first.)
     item("m-import", () => void insertFile(this));
     item("m-copy", () => void this.copyPicked());
@@ -3200,7 +3217,9 @@ export class App implements AppContext {
     this.store.onSaved = (text) => {
       this.unkept = text;
       if (document.visibilityState === "hidden") void this.keepInLibrary(text);
+      this.syncSoon(20_000);
     };
+    this.startSync();
     // Autosave into the project list too, every few minutes (Settings → Project → Autosave).
     window.setInterval(() => {
       const m = settings.value.autosaveMinutes;
@@ -3405,7 +3424,7 @@ export class App implements AppContext {
       importModel: () => void this.importToLibrary(),
       insertKept: (id) => void this.insertKeptProject(id),
       download: (id) => void this.downloadKept(id),
-      remove: (id) => (this.tabs.forget(id), forgetTarget(id), forgetProject(id)),
+      remove: (id) => (this.tabs.forget(id), forgetTarget(id), forgetSynced(id), forgetProject(id)),
       rename: async (id, current) => {
         const name = (await this.ui.dialog("Rename project", [{ key: "name", label: "Name", value: current }]))?.name.trim();
         if (!name || name === current) return null;
@@ -3486,6 +3505,74 @@ export class App implements AppContext {
       back.append(box);
       document.body.append(back);
     }, 350);
+  }
+
+  // ------------------------------------------------------------ sync between devices (File → Sync & send)
+
+  private syncTimer = 0;
+  /** What a sync round is given: the open project, and how to take a newer copy of it. */
+  private syncHost(): SyncHost {
+    return {
+      openId: () => this.projectId,
+      openText: () => JSON.stringify(this.store.doc),
+      applyOpen: (text) => {
+        try {
+          this.store.replace(parseProject(text));
+          this.ui.toast("The open project was changed on another device: its newest version is here (Undo takes it back)");
+        } catch {
+          /* (unreadable: left as it is) */
+        }
+      },
+      changed: () => void this.tabs.refresh(),
+    };
+  }
+  /** A round in a while (soon after a change; once is enough for several). */
+  private syncSoon(ms: number): void {
+    const s = syncState();
+    if (!s.secret || !s.on) return;
+    clearTimeout(this.syncTimer);
+    this.syncTimer = window.setTimeout(() => void this.syncRound(), ms);
+  }
+  private async syncRound(): Promise<void> {
+    if (!navigator.onLine) return;
+    try {
+      const r = await syncNow(this.syncHost());
+      if (r.news) this.ui.toast(`${tr("Sync")}: ${r.note}`);
+    } catch {
+      /* (no connection now: the next round tries again) */
+    }
+  }
+  /** At the start: a round, then every few minutes and each time the app comes back to the front. */
+  private startSync(): void {
+    this.syncSoon(3000);
+    window.setInterval(() => document.visibilityState === "visible" && this.syncSoon(0), 4 * 60_000);
+    document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && this.syncSoon(800));
+    window.addEventListener("online", () => this.syncSoon(1000));
+    // Opened from a QR code of ours (the phone's camera app): pairing, or a project sent.
+    const link = readLink(location.hash);
+    if (link) {
+      history.replaceState(null, "", location.pathname + location.search);
+      setTimeout(() => this.openSync(link), 1200);
+    }
+  }
+  openSync(start?: { pair?: string; get?: string }): void {
+    showSync(
+      {
+        sync: this.syncHost(),
+        openProject: () => {
+          if (!this.store.features.length) return null;
+          return { name: this.store.doc.name || "Untitled", text: JSON.stringify(this.store.doc), thumb: this.viewPicture() };
+        },
+        received: async (p) => {
+          const id = newProjectId();
+          await keepProject(id, p.name, p.text, p.thumb);
+          await this.openKept(id);
+          this.ui.toast(tr("“{0}” received and opened").replace("{0}", p.name));
+        },
+        toast: (text, kind) => this.ui.toast(text, kind),
+      },
+      start,
+    );
   }
 
   private async openKept(id: string): Promise<void> {

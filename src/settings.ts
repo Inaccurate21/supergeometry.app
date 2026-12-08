@@ -74,6 +74,18 @@ export interface Settings {
   touchDoubleDrag: "pan" | "zoom" | "off";
   touchTwoTap: "undo" | "radial" | "search" | "off";
   touchThreeTap: "redo" | "radial" | "search" | "off";
+  /**
+   * Pen only (as Shapr3D): the pen draws, a finger only moves the view and picks. "auto": so once a pen has touched
+   * the screen (till the app is closed).
+   */
+  penOnly: "auto" | "on" | "off";
+  /** With Pen only: a finger's drag turns the view, or moves it. */
+  penOnlyDrag: "orbit" | "pan";
+  /** With Pen only: a finger's tap picks (a curve in a sketch while a drawing tool stays on), or does nothing. */
+  penOnlyTap: "select" | "none";
+  /** The loupe: a magnified circle by the pen or finger, where it points (snap marks as well). */
+  loupe: "drag" | "always" | "off";
+  loupeZoom: number;
   sheetPaper: string;
   sheetInk: string;
   printWalls: number;
@@ -339,6 +351,11 @@ const DEFAULTS: Settings = {
   touchDoubleDrag: "pan",
   touchTwoTap: "undo",
   touchThreeTap: "redo",
+  penOnly: "auto",
+  penOnlyDrag: "orbit",
+  penOnlyTap: "select",
+  loupe: "drag",
+  loupeZoom: 3,
   sheetPaper: "#1e2126",
   sheetInk: "#e4e7ec",
   printWalls: 1.2,

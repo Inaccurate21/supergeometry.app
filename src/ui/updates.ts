@@ -19,6 +19,17 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-08",
+    version: "0.10.17.0",
+    added: [
+      "Pen only (Settings › Controls › Touch): once a pen has touched the screen, only the pen draws - a finger turns or moves the view and picks (in a sketch the drawing tool stays on), and held opens the radial menu. Or always, or off.",
+      "The loupe: while you draw with the pen or a finger, a circle just above it shows what lies under it, magnified - snap marks too (or also while the pen hovers; how much it magnifies, in the same place).",
+      "S Pen: \"Depends on where\" - the button does what is set for where the pen is: in a sketch (Dimension, as it comes), with something picked (Extrude), with nothing picked (the radial menu), in a tool's window (Done); any tool or command can be chosen, with a search.",
+      "File › Sync & send: a phone and a computer with the same projects - paired by a QR code (or a code typed); projects changed on one come to the other by themselves, sealed so that the server cannot read them; changed on both, both versions are kept.",
+      "File › Sync & send › Send the open project: a QR code and a code for 15 minutes - the other device scans it (or types the code) and the project opens there in a tab, paired or not.",
+    ],
+  },
+  {
     date: "2026-12-07",
     version: "0.10.16.0",
     added: [

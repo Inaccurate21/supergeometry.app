@@ -4037,6 +4037,17 @@ export class SketchTool implements Tool {
     if (this.selected.size || this.selPts.length) this.clearSelection();
   }
 
+  /**
+   * Pen only (Settings > Touch): a finger's tap while the pen draws. A drawing tool stays on and the finger picks
+   * the curve it lands on (as Select would); a chain being drawn is left alone. Tools that work on what is picked
+   * (Move, Mirror...) and Select take it as any tap.
+   */
+  fingerTap(p: ToolPointer, count: number): void {
+    if (this.phase !== "draw" || this.kind === "select" || this.kind === "bodyDraw" || this.isSelectionTool() || this.edit.picking) return this.tap(p, count);
+    if (this.pts.length) return;
+    this.tapSelect(p, count);
+  }
+
   tap(p: ToolPointer, count: number): void {
     if (this.phase === "plane") return this.pickPlane(p);
     if (this.kind === "bodyDraw") return this.tapBodyPoint(p, count);

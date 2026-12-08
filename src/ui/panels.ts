@@ -15,7 +15,9 @@ import type { UI } from "./ui";
 import { el } from "./ui";
 import { textField } from "./textField";
 import { penTestOn, setPenTest } from "./penTest";
-import { PEN_DRAGS, PEN_TAPS, penButtonSettings, setPenButton } from "../penButton";
+import { PEN_DRAGS, PEN_TAPS, penButtonSettings, setPenButton, type PenPlace } from "../penButton";
+import { keyCommandList } from "./keysWindow";
+import { tr } from "../i18n";
 import { buildReport, clearLog, logLines, sendReport } from "../diagnostics";
 import { setUiScale, uiScale, uiScaleWorks, UI_SCALE_MAX, UI_SCALE_MIN } from "../uiScale";
 import { lang, LANGS, saveLang, type Lang } from "../i18n";
@@ -349,7 +351,21 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
   // S Pen: what its side button does (in the Android app, which passes it on), in two kinds - at the screen and
   // from afar - each gesture a row saying its action; a tap opens the actions to pick from.
   type PenKey = "tap" | "drag" | "hover" | "click1" | "click2" | "click3" | "hold" | "wave";
-  let penPage: null | "screen" | "afar" | PenKey = null;
+  let penPage: null | "screen" | "afar" | PenKey | "smart" | `smart-${PenPlace}` = null;
+  const PLACES: [PenPlace, string][] = [
+    ["sketch", "In a sketch"],
+    ["picked", "Something picked (a body, a face, an edge)"],
+    ["model", "Nothing picked"],
+    ["tool", "A tool's window open"],
+  ];
+  /** What a "Depends on where" choice is called: a plain action, or a command's name. */
+  const smartName = (v: string): string => {
+    if (!v.startsWith("cmd:")) return PEN_TAPS.find(([id]) => id === v)?.[1] ?? v;
+    const id = v.slice(4);
+    if (id.startsWith("@")) return id.slice(1);
+    return keyCommandList().find((k) => k.id === id)?.label ?? id.replace(/^\w+:/, "");
+  };
+  let smartFind = "";
   const GESTURES: Record<PenKey, { label: string; group: "screen" | "afar"; drag?: boolean }> = {
     tap: { label: "Touch with the button held", group: "screen" },
     drag: { label: "Drag with the button held", group: "screen", drag: true },
@@ -393,6 +409,7 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
       const group = penPage;
       host.append(penBack("S Pen", null), heading(group === "screen" ? "At the screen" : "From afar (Air actions)"));
       for (const k of Object.keys(GESTURES) as PenKey[]) if (GESTURES[k].group === group) host.append(penNav(GESTURES[k].label, actionName(k), k));
+      if (group === "screen") host.append(penNav("Depends on where…", smartName(p.smart.sketch), "smart"));
       if (group === "afar") host.append(sliderRow("Wave speed", 0.3, 3, 0.1, p.waveSpeed, (v) => setPenButton({ waveSpeed: v }), (v) => `${v.toFixed(1)}×`));
       host.append(
         el(
@@ -405,7 +422,35 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
       );
       return;
     }
-    const k = penPage;
+    if (penPage === "smart") {
+      host.append(penBack("At the screen", "screen"), heading("Depends on where"));
+      for (const [place, label] of PLACES) host.append(penNav(label, smartName(p.smart[place]), `smart-${place}`));
+      host.append(el("div", "pop-note", "Set a gesture of the button to \"Depends on where\": it then does what is set here for where the pen is - e.g. Dimension in a sketch, Extrude with a body picked."));
+      return;
+    }
+    if (penPage.startsWith("smart-")) {
+      const place = penPage.slice(6) as PenPlace;
+      const set = (v: string) => (setPenButton({ smart: { ...p.smart, [place]: v } }), (penPage = "smart"), (smartFind = ""), refresh());
+      host.append(penBack("Depends on where", "smart"), heading(PLACES.find(([id]) => id === place)![1]));
+      for (const [id, label] of PEN_TAPS) if (id !== "smart") host.append(choiceRow(label, p.smart[place] === id, () => set(id)));
+      host.append(heading("A command"));
+      const find = el("input", "pop-input") as HTMLInputElement;
+      find.placeholder = tr("Search a tool or command…");
+      find.value = smartFind;
+      const list = el("div", "");
+      const fill = () => {
+        list.replaceChildren();
+        const q = smartFind.trim().toLowerCase();
+        const all = keyCommandList().filter((c) => (place === "sketch" ? c.id.startsWith("sketch:") || c.id.startsWith("app:") : !c.id.startsWith("sketch:") || c.anywhere));
+        const hits = all.filter((c) => !q || tr(c.label).toLowerCase().includes(q) || c.label.toLowerCase().includes(q) || (c.where ?? "").toLowerCase().includes(q)).slice(0, 40);
+        for (const c of hits) list.append(choiceRow(c.where && c.where !== c.label ? `${tr(c.label)}  ·  ${c.where.split(" › ").map((s) => tr(s)).join(" › ")}` : c.label, p.smart[place] === `cmd:${c.id}`, () => set(`cmd:${c.id}`)));
+      };
+      find.addEventListener("input", () => ((smartFind = find.value), fill()));
+      fill();
+      host.append(find, list);
+      return;
+    }
+    const k = penPage as PenKey;
     const g = GESTURES[k];
     host.append(penBack(g.group === "screen" ? "At the screen" : "From afar (Air actions)", g.group), heading(g.label));
     for (const [id, label] of (g.drag ? PEN_DRAGS : PEN_TAPS) as [string, string][]) host.append(choiceRow(label, p[k] === id, () => (setPenButton({ [k]: id } as Partial<typeof p>), (penPage = g.group), refresh())));
@@ -522,6 +567,15 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
             segRow("Two fingers tap", settings.value.touchTwoTap, [["undo", "Undo"], ["radial", "Radial"], ["search", "Search"], ["off", "Off"]], (v) => settings.set("touchTwoTap", v)),
             segRow("Three fingers tap", settings.value.touchThreeTap, [["redo", "Redo"], ["radial", "Radial"], ["search", "Search"], ["off", "Off"]], (v) => settings.set("touchThreeTap", v)),
             el("div", "pop-note", "A hold on a picked body or edge opens its own tools. Two fingers still pinch, move and turn the view."),
+            // Pen only (as Shapr3D): the pen draws, a finger moves the view and picks.
+            heading("Pen and finger"),
+            segRow("Pen only draws", settings.value.penOnly, [["auto", "Once a pen touches"], ["on", "On"], ["off", "Off"]], (v) => settings.set("penOnly", v)),
+            segRow("A finger's drag (pen only)", settings.value.penOnlyDrag, [["orbit", "Turns the view"], ["pan", "Moves the view"]], (v) => settings.set("penOnlyDrag", v)),
+            segRow("A finger's tap (pen only)", settings.value.penOnlyTap, [["select", "Picks"], ["none", "Nothing"]], (v) => settings.set("penOnlyTap", v)),
+            el("div", "pop-note", "Pen only: the pen draws and drags; a finger never draws - it moves the view, picks (in a sketch the drawing tool stays on) and, held, opens the radial menu."),
+            segRow("Loupe", settings.value.loupe, [["drag", "While drawing"], ["always", "Also hovering"], ["off", "Off"]], (v) => settings.set("loupe", v)),
+            sliderRow("Loupe magnifies", 1.5, 6, 0.5, settings.value.loupeZoom, (v) => settings.set("loupeZoom", v), (v) => `${v}×`),
+            el("div", "pop-note", "The loupe shows what is under the pen's tip or a finger, snap marks too, in a circle just above it."),
             // Picking as in Fusion: a click picks one thing, Shift or Ctrl adds (a finger always adds).
             toggleRow("Click picks one, Shift adds", settings.value.clickReplaces, (v) => settings.set("clickReplaces", v)),
             // A rectangle or polygon drawn as its sides (lines joined at the corners): one side can be picked alone.

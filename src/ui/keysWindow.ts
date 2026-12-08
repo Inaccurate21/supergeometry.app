@@ -15,6 +15,11 @@ export function setKeySource(fn: () => KeyCommand[]): void {
   source = fn;
 }
 
+/** The commands there are (the S Pen's "Depends on where" picks one of them). */
+export function keyCommandList(): KeyCommand[] {
+  return source?.() ?? [];
+}
+
 /** How many shortcuts have been set by hand. */
 export function customCount(): number {
   return Object.keys(customKeys.all).length;

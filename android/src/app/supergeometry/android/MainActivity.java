@@ -1,6 +1,9 @@
 package app.supergeometry.android;
 
 import android.app.Activity;
+import android.webkit.PermissionRequest;
+import android.content.pm.PackageManager;
+import android.Manifest;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.ContentValues;
@@ -66,6 +69,19 @@ public class MainActivity extends Activity {
     private String saveName;
     private String saveMime;
     private byte[] saveBytes;
+
+    /** The page's wait for the camera, while the system asks. */
+    private PermissionRequest cameraRequest;
+    private static final int CAMERA_ASK = 7;
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        if (code != CAMERA_ASK || cameraRequest == null) return;
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED)
+            cameraRequest.grant(new String[] { PermissionRequest.RESOURCE_VIDEO_CAPTURE });
+        else cameraRequest.deny();
+        cameraRequest = null;
+    }
 
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
@@ -138,6 +154,26 @@ public class MainActivity extends Activity {
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
+            // The page asks for the camera (a QR code scanned: pairing, a project received): the system's own
+            // question first, then the page gets it. Nothing but the camera is ever given.
+            @Override
+            public void onPermissionRequest(final PermissionRequest request) {
+                runOnUiThread(() -> {
+                    boolean camera = false;
+                    for (String r : request.getResources()) if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) camera = true;
+                    if (!camera) {
+                        request.deny();
+                        return;
+                    }
+                    if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                        request.grant(new String[] { PermissionRequest.RESOURCE_VIDEO_CAPTURE });
+                        return;
+                    }
+                    cameraRequest = request;
+                    requestPermissions(new String[] { Manifest.permission.CAMERA }, CAMERA_ASK);
+                });
+            }
+
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
