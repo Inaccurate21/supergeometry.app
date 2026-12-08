@@ -4635,7 +4635,7 @@ export class SketchTool implements Tool {
       // Arc through both ends with that radius, bulging the pointer's way (the
       // short way round, unless the pointer is further out than the radius).
       const h = d / 2;
-      const r = Math.max(L.r, h);
+      const r = Math.max(Math.abs(L.r), h);
       const mid: Vec2 = [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2];
       const far = Math.abs((c[0] - mid[0]) * n[0] + (c[1] - mid[1]) * n[1]) > r;
       const s = far ? r + Math.sqrt(r * r - h * h) : r - Math.sqrt(r * r - h * h);
@@ -4847,8 +4847,11 @@ export class SketchTool implements Tool {
           this.locks.ang = (Math.atan2(pt[1] - a[1], pt[0] - a[0]) * 180) / Math.PI;
         }
         if (this.locks.len !== undefined) {
-          const expr = this.lenExpr?.v === this.locks.len ? this.lenExpr.text : undefined;
-          cs.push({ id: uid(), type: "dim", curves: [id], prop: "length", value: this.locks.len, ...(expr ? { expr } : {}) });
+          // (Typed below 0: drawn back the other way, its length above 0 and its angle the way it points - see the
+          // shapes' sizes below.)
+          if (this.locks.len < 0 && this.locks.ang !== undefined) this.locks.ang = (Math.atan2(pt[1] - a[1], pt[0] - a[0]) * 180) / Math.PI;
+          const expr = this.lenExpr?.v === this.locks.len && this.locks.len > 0 ? this.lenExpr.text : undefined;
+          cs.push({ id: uid(), type: "dim", curves: [id], prop: "length", value: Math.abs(this.locks.len), ...(expr ? { expr } : {}) });
         }
         this.lenExpr = null;
         if (this.locks.ang !== undefined && !cs.some((x) => x.type === "horizontal" || x.type === "vertical")) cs.push({ id: uid(), type: "dim", curves: [id], prop: "angle", value: this.locks.ang });
@@ -4894,8 +4897,11 @@ export class SketchTool implements Tool {
           const L = this.locks;
           // Typed with a variable ("bore"): the dimension keeps it, so it follows the variable.
           const dim = (prop: string, key: string) => {
-            const value = L[key];
-            if (value === undefined) return;
+            const typed = L[key];
+            if (typed === undefined) return;
+            // A size typed below 0 draws the shape the other way: its size is the same, above 0. (Kept as typed, no
+            // shape could have it, and the solver shrank the shape to nothing.)
+            const value = Math.abs(typed);
             const x = this.lockExprs[key];
             cs.push({ id: uid(), type: "dim", curves: [e.id], prop, value, ...(x && Math.abs(x.v - value) < 1e-9 ? { expr: x.text } : {}) });
           };
@@ -4914,7 +4920,7 @@ export class SketchTool implements Tool {
             // could not be solved.)
             const made = e.kind === "arc" ? arcFrom3(e.a, e.m, e.b)?.r : e.kind === "circle" ? e.radius : undefined;
             const typed = L[key];
-            if (made !== undefined && typed !== undefined && typed < made * (1 - 1e-9)) {
+            if (made !== undefined && typed !== undefined && Math.abs(typed) < made * (1 - 1e-9)) {
               this.app.ui.toast(`An arc between those ends can't be smaller than R${fmtLen(made)}: it is drawn at that`);
               L[key] = made;
             }
@@ -5132,7 +5138,7 @@ export class SketchTool implements Tool {
         const rot = Math.atan2(b[1] - a[1], b[0] - a[0]);
         let ry = rx / 2;
         if (c) ry = Math.abs((c[1] - a[1]) * Math.cos(rot) - (c[0] - a[0]) * Math.sin(rot));
-        if (this.locks.ry !== undefined) ry = this.locks.ry / 2;
+        if (this.locks.ry !== undefined) ry = Math.abs(this.locks.ry) / 2;
         return rx > 1e-9 && ry > 1e-9 ? { id, kind: "ellipse", center: a, rx, ry, rotation: rot } : null;
       }
       case "spline":
