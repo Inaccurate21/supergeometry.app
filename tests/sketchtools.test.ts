@@ -276,6 +276,12 @@ const check = (name: string, ok: boolean, why = "") => {
   check("centre arc: radius from the start point, a quarter turn to the end direction", Math.abs(k.r - 10) < 1e-12 && Math.abs(k.sweep - Math.PI / 2) < 1e-9 && Math.abs(arc.b[1] - 10) < 1e-9);
   const cw = centreArc("y", [0, 0], [10, 0], [0, -5])! as any;
   check("centre arc: the other way round", (arcFrom3(cw.a, cw.m, cw.b)!.sweep) < 0);
+  // Angles typed all the way round (0 to 360, 30 to 30): the whole circle - it was an arc with both ends on one point,
+  // a curve of no length that closed no shape.
+  const turns = [[0, 360], [30, 30], [90, 450]].map(([a0, a1]) => centreArc("z", [2, 3], [2 + 10 * Math.cos((a0 * Math.PI) / 180), 3 + 10 * Math.sin((a0 * Math.PI) / 180)], [2 + 5 * Math.cos((a1 * Math.PI) / 180), 3 + 5 * Math.sin((a1 * Math.PI) / 180)], true) as any);
+  check("centre arc typed all the way round: the whole circle", turns.every((e) => e?.kind === "circle" && Math.abs(e.radius - 10) < 1e-12 && e.center[0] === 2 && e.center[1] === 3 && arrangement([e]).regions.length === 1), JSON.stringify(turns));
+  const nearly = centreArc("w", [0, 0], [10, 0], [10 * Math.cos(-1e-4), 10 * Math.sin(-1e-4)], true) as any;
+  check("... nearly round (359.99°) is still an arc", nearly?.kind === "arc" && arcFrom3(nearly.a, nearly.m, nearly.b)!.sweep > 6.28);
   // A line–arc fillet gets joins + tangency + its radius, and solves as it stands.
   const la = [L([-6, 18], [0, 10], "l"), { id: "a", kind: "arc", a: [0, 10], m: [Math.SQRT1_2 * 10, Math.SQRT1_2 * 10], b: [10, 0] } as SketchEntity];
   const fl = filletCorner(la, [0, 10], 1, 1e-6)!;

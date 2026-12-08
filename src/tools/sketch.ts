@@ -4906,15 +4906,28 @@ export class SketchTool implements Tool {
             dim("h", "h");
           }
           // An arc's typed radius (a centre arc's in the box on its radius line too) is kept as a dimension.
-          if (e.kind === "arc") dim("radius", memory.arc === "center" && L.r === undefined ? "len" : "r");
-          if (e.kind === "circle") dim("diameter", "r");
+          // (A centre arc typed all the way round is the whole circle: its typed radius kept the same way.)
+          if (e.kind === "arc" || k === "arc") {
+            const key = memory.arc === "center" && L.r === undefined ? "len" : "r";
+            // A radius too small to reach between the arc's ends: the arc is the half circle the preview showed, and
+            // that is the size kept. (The typed one went on as a dimension no arc there can meet, and the sketch
+            // could not be solved.)
+            const made = e.kind === "arc" ? arcFrom3(e.a, e.m, e.b)?.r : e.kind === "circle" ? e.radius : undefined;
+            const typed = L[key];
+            if (made !== undefined && typed !== undefined && typed < made * (1 - 1e-9)) {
+              this.app.ui.toast(`An arc between those ends can't be smaller than R${fmtLen(made)}: it is drawn at that`);
+              L[key] = made;
+            }
+            dim("radius", key);
+          }
+          if (e.kind === "circle" && k !== "arc") dim("diameter", "r");
           if (e.kind === "polygon") dim("radius", "r");
           // (Typed across its flats: kept as the radius that makes it.)
           if (e.kind === "polygon" && L.r === undefined && L.af !== undefined) cs.push({ id: uid(), type: "dim", curves: [e.id], prop: "radius", value: e.radius });
           if (e.kind === "ellipse") (dim("dx", "rx"), dim("dy", "ry"));
           this.lockExprs = {};
           // A centre placed on an existing point stays on it.
-          const centred = (e.kind === "circle" && memory.circle === "center") || e.kind === "polygon" || e.kind === "ellipse" || (e.kind === "rect" && memory.rect === "center") || (e.kind === "arc" && memory.arc === "center");
+          const centred = (e.kind === "circle" && memory.circle === "center") || e.kind === "polygon" || e.kind === "ellipse" || (e.kind === "rect" && memory.rect === "center") || (k === "arc" && memory.arc === "center");
           if (settings.value.autoConstrain && centred && this.startRef) {
             cs.push({ id: uid(), type: "coincident", pts: [{ e: e.id, p: "c" }, this.startRef] });
           } else if (centred && e.kind !== "rect") cs.push(...this.snapKeeps(this.startSnap, { e: e.id, p: "c" }));

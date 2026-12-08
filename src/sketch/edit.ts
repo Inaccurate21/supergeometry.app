@@ -2164,6 +2164,9 @@ export function centreArc(id: string, c: Vec2, start: Vec2, toward: Vec2, anticl
   while (!anticlockwise && sw > Math.PI) sw -= 2 * Math.PI;
   while (!anticlockwise && sw < -Math.PI) sw += 2 * Math.PI;
   if (Math.abs(sw) < 1e-6) return null;
+  // Angles typed all the way round (0 to 360, or an end the same as the start): the whole circle. It made an arc
+  // whose two ends were one point, a curve of no length that drew nothing and made no shape.
+  if (anticlockwise && sw > 2 * Math.PI - 1e-9) return { id, kind: "circle", center: [c[0], c[1]], radius: r };
   const at = (t: number): Vec2 => [c[0] + r * Math.cos(t), c[1] + r * Math.sin(t)];
   return { id, kind: "arc", a: start, m: at(t0 + sw / 2), b: at(t0 + sw) };
 }
