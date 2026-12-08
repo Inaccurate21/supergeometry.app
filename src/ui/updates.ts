@@ -45,6 +45,9 @@ export const UPDATES: Update[] = [
       "Holes catch on a sketch's points after its face moves.",
       "Double-tapping a shape in Extrude opens the right curve on a moved face.",
       "A size typed below 0 while drawing draws the shape the other way at that size.",
+      "A sketch moved or copied off a face keeps the rims and lips made from the face's edge.",
+      "A round or bevel goes on both pieces of an edge that a change made earlier cut in two.",
+      "A thread pitch too coarse for a thin rod now says so.",
     ],
   },
   {
