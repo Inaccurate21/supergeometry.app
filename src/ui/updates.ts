@@ -20,6 +20,18 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-08",
+    version: "0.10.22.0",
+    added: [
+      "Drawing dimensions as in Fusion, Inventor and AutoCAD: Baseline (each from the first point, stacked) and Chain (end to end) from a straight dimension; Ordinate (X and Y from an origin, below and right of the view); a distance across or up and down only (AutoCAD's DIMLINEAR) beside Aligned; Arc Length (with its arc sign).",
+      "Holes on drawings: Hole and Thread Note (a leader with its size and how many holes of that size the view has), and Hole Table (the holes tagged A1, B1… and listed with X, Y from an origin you tap, and their size; dragged where it goes).",
+      "Weld symbol (ISO 2553) under Symbols: fillet, square, V, bevel, U, plug and spot welds, on the arrow side, the other side or both, its size and length, all around and field weld. Leaders lined up in a column or a row with one (as AutoCAD's MLEADERALIGN), and stacked fractions in any text: [1/2] over a bar, [+0.1^0] without.",
+      "Model: Draft (Modify) tilts faces by an angle about a fixed plane, for parts that come out of a mould; Pipe (Create) makes a round tube along a path, solid or hollow, with no profile to draw.",
+      "More → Inspect, as in Fusion: Physical Properties (mass by material, volume, area, centre of mass and size of each body and all together) and Interference (which bodies run into each other and how much of them is in both; tap a pair to pick it).",
+      "Sketch: Polygon drawn three ways as in Fusion - Inscribed (to a corner), Circumscribed (to the middle of a side) or Edge (from a side's two ends).",
+    ],
+  },
+  {
+    date: "2026-12-08",
     version: "0.10.21.0",
     added: [
       "Drawing text as in AutoCAD: a note or a leader's words in several lines (Shift+Enter), bold, italic, underlined (Ctrl+B, I, U), aligned left, centre or right, in a frame (rectangle, rounded, circle), on a background mask, a note turned; symbols under the typing box (Ø ° ± ⊥ ∥ Ⓜ…), and %%c, %%d, %%p typed become Ø, °, ±.",
