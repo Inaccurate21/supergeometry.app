@@ -1040,6 +1040,14 @@ export function sheetViewSpecs(o: Opts): ViewSpec[] {
   return [...base, ...extraSpecs(o)];
 }
 
+/**
+ * The bodies a drawing shows, of those on show (`all`): those it was made for that are still there, or all of them
+ * when it was made for all. Made for bodies that were all deleted or hidden since: none (every body was drawn).
+ */
+export function drawnParts<T extends { id: string }>(all: T[], bodies: string[] | undefined): T[] {
+  return bodies?.length ? all.filter((p) => bodies.includes(p.id)) : all;
+}
+
 /** What a drawing for other bodies takes from one before it: the sheet and how it's drawn, not what's on it. */
 export function sheetSettings(d: DrawingOptions): DrawingOptions {
   const keep: (keyof DrawingOptions)[] = ["size", "portrait", "angle", "hidden", "views", "titleBlock", "dateFormat", "units", "precision", "anglePrecision", "comma", "lines", "balloons", "overall"];
