@@ -260,6 +260,15 @@ export class KeyRunner {
 }
 
 /**
+ * The shortcut to show beside one of the app's own commands in a menu ("app:fit"): the one set by hand (nothing where
+ * it was set to none), else `def`, the app's own key where it runs the command. (Zoom to Fit said F in the menu with
+ * a pick or a tool open, where F does something else or nothing, and after Fit was given another key.)
+ */
+export function appKey(id: string, def: string | undefined): string | undefined {
+  return id in custom ? custom[id] || undefined : def;
+}
+
+/**
  * The shortcut to show beside a command's name on a button: the one set by hand, where there is one (nothing where
  * it was set to none), else the app's own as given.
  */
