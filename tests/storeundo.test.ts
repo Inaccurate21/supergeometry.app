@@ -260,6 +260,9 @@ const index = (list: { id: string; modified: number }[]) => JSON.stringify(list.
   // project as an older app saved it: here a short colour code, and a step twice).
   full = false;
   bigFull = false;
+  // (The stores above save their undo steps a moment after their last change: let those writes land first, or one
+  // goes over this store's.)
+  await new Promise((r) => setTimeout(r, 2000));
   kv().clear();
   const s = new DocStore();
   await s.load();
