@@ -5,7 +5,7 @@
 // choose the screw and the head. Every size it fills in can be typed over. (Where it is and how it is moved: placedOp.ts.)
 
 import type { FaceRef, HoleFeature, Vec3 } from "../doc/types";
-import { headFor, holeFor, holeScrew, screwSize, SCREW_SIZES, sinkDepth } from "../doc/holeSizes";
+import { headSizes, holeFor, holeScrew, screwSize, SCREW_SIZES, sinkDepth } from "../doc/holeSizes";
 import { dot } from "../geom";
 import type { PanelItem } from "../ui/ui";
 import { fmtLen } from "../units";
@@ -75,9 +75,8 @@ export class HoleOp extends PlacedOp<HoleFeature> {
   private setHead(head: Head): void {
     const f = this.feature;
     f.head = head;
-    const size = screwSize(f.size);
     if (head !== "none") {
-      const made = size ? holeFor(size, head) : headFor(f.diameter, head);
+      const made = headSizes(f, head);
       f.headDiameter = made.headDiameter;
       f.headDepth = made.headDepth;
       for (const k of ["headDiameter", "headDepth"]) this.setExpr(k, null);

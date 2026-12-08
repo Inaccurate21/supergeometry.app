@@ -62,6 +62,16 @@ export function headFor(diameter: number, head: HoleFeature["head"]): { headDiam
   return { headDiameter: round(diameter * (head === "countersink" ? 1.95 : 1.9)), headDepth: round(diameter) };
 }
 
+/** The recess for a head on this hole: the screw's while the hole is the screw's, else in the table's proportions for
+ *  the diameter it has. (M3 picked, 8 typed for the diameter, then a counterbore: it was M3's 6.5, narrower than the
+ *  hole, and the step was refused.) */
+export function headSizes(f: Pick<HoleFeature, "size" | "diameter">, head: HoleFeature["head"]): { headDiameter: number; headDepth: number } {
+  const s = screwSize(holeScrew(f));
+  if (!s) return headFor(f.diameter, head);
+  const { headDiameter, headDepth } = holeFor(s, head);
+  return { headDiameter, headDepth };
+}
+
 /** A countersink's cone: 90° across, so as deep as it is wider (on the radius) than the hole. */
 export const sinkDepth = (f: Pick<HoleFeature, "diameter" | "headDiameter">): number => Math.max(0, (f.headDiameter - f.diameter) / 2);
 
