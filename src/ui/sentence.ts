@@ -26,6 +26,7 @@ import { toolPaths, toolPicker, toolKey } from "./radial";
 import { showShortcuts } from "./commands";
 import { AI_BUTTON_ROOM } from "./assistant";
 import { settings } from "../settings";
+import { tr } from "../i18n";
 import type { Vec3 } from "../doc/types";
 import type { Sel } from "../tools/tool";
 import { evaluate, RESERVED, toDisplay, UNIT_LABEL, units } from "../units";
@@ -40,6 +41,8 @@ export interface SentenceHost {
   readonly ui: UI;
   readonly view: Viewport;
   mainTools(): ToolItem[];
+  /** Every tool there is for the bar's own tools: the menus' and the rest (the view's, the project's - Print, Share, Save...). */
+  allTools?(): ToolItem[];
   /** What is picked on the model. */
   selection(): Sel[];
   /** Where the work is: the model, a sketch, a freeform shape, or another tool. */
@@ -220,6 +223,8 @@ export class Sentence {
   private readonly line = el("div", "sn-line");
   private readonly row = el("div", "sn-row");
   private readonly end = el("div", "sn-end");
+  /** The bar's handle, while it may be moved (the bar's settings: Unlocked): drag it sideways, or to the top and back. */
+  private readonly grip = el("button", "sn-grip");
   /** More of the line to the left, to the right: a button each (a mouse has no finger to slide it with). */
   private readonly back = el("button", "sn-edge sn-edge-back");
   private readonly fore = el("button", "sn-edge sn-edge-fore");
@@ -246,7 +251,38 @@ export class Sentence {
     this.back.innerHTML = this.fore.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>';
     this.back.title = "Earlier in the line";
     this.fore.title = "More of the line";
-    this.line.append(this.back, this.row, this.fore, this.end);
+    this.line.append(this.grip, this.back, this.row, this.fore, this.end);
+    this.grip.hidden = true;
+    this.grip.title = "Drag to move the bar";
+    this.grip.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
+    this.grip.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.grip.setPointerCapture(e.pointerId);
+      const x0 = e.clientX;
+      const y0 = e.clientY;
+      const r0 = this.root.getBoundingClientRect();
+      const shift0 = settings.value.barShift;
+      this.root.classList.add("sn-moving");
+      const move = (ev: PointerEvent) => {
+        this.root.style.transform = `translate(${ev.clientX - x0}px, ${ev.clientY - y0}px)`;
+      };
+      const up = (ev: PointerEvent) => {
+        this.grip.removeEventListener("pointermove", move);
+        this.grip.removeEventListener("pointerup", up);
+        this.grip.removeEventListener("pointercancel", up);
+        this.root.classList.remove("sn-moving");
+        this.root.style.transform = "";
+        const mid = r0.top + r0.height / 2 + (ev.clientY - y0);
+        settings.set("barTop", mid < innerHeight / 2);
+        settings.set("barShift", Math.round(shift0 + ev.clientX - x0));
+        this.placed = "";
+        this.place();
+      };
+      this.grip.addEventListener("pointermove", move);
+      this.grip.addEventListener("pointerup", up);
+      this.grip.addEventListener("pointercancel", up);
+    });
     const slide = (by: number) => this.row.scrollBy({ left: by * Math.max(160, this.row.clientWidth * 0.7), behavior: calm() ? "auto" : "smooth" });
     this.back.addEventListener("click", () => slide(-1));
     this.fore.addEventListener("click", () => slide(1));
@@ -404,6 +440,12 @@ export class Sentence {
       if (innerWidth - left - right < 400) right = Math.max(low, 12);
       to = `${left}|${right}|${innerWidth}`;
     }
+    // Moved by hand (the bar's settings): to the top, and sideways - kept on the screen.
+    const top = settings.value.barTop;
+    const room = Math.max(0, innerWidth / 2 - 120);
+    const shift = Math.max(-room, Math.min(room, settings.value.barShift));
+    this.root.classList.toggle("sn-top", top);
+    this.root.style.translate = shift ? `${shift}px 0` : "";
     if (to === this.placed) return;
     this.placed = to;
     const [l, r] = to.split("|");
@@ -546,7 +588,8 @@ export class Sentence {
     words.reverse();
     groups.reverse();
     // Your own tools (⚙ beside More): first on the line, each a tap away, in the order chosen.
-    words.unshift(...this.ownTools(main));
+    words.unshift(...this.ownTools("left"));
+    words.push(...this.ownTools("right"));
     // (No + to add with: every tap adds, and a tap on a picked one lets it go.)
     const plus: Word | undefined = undefined;
     // One face, edge or corner picked: its whole body is a tap away (a double tap on the model does it too - which
@@ -853,6 +896,7 @@ export class Sentence {
     }
     this.root.classList.toggle("sn-bar2", this.host.mode() === "model" && settings.value.barRows === 2);
     this.root.classList.toggle("sn-barwide", settings.value.barWide);
+    this.grip.hidden = settings.value.barLocked;
     if (b.cancel) this.end.append(this.endButton("close", b.cancel.label, () => (buzz(), b.cancel!.run())));
     if (b.done) {
       const ok = this.endButton("check", b.done.label, () => this.finish(b.done!.run));
@@ -981,10 +1025,10 @@ export class Sentence {
   }
 
   /** Your own tools on the line (Settings of the bar): words of their own, each tool once. */
-  private ownTools(main: ToolItem[]): Word[] {
-    const paths = settings.value.barTools;
+  private ownTools(side: "left" | "right" = "left"): Word[] {
+    const paths = side === "left" ? settings.value.barTools : settings.value.barToolsRight;
     if (!paths.length) return [];
-    const byPath = toolPaths(main);
+    const byPath = toolPaths(this.host.allTools?.() ?? this.host.mainTools());
     const seen = new Set<string>();
     const out: Word[] = [];
     for (const p of paths) {
@@ -994,7 +1038,7 @@ export class Sentence {
       if (seen.has(k)) continue;
       seen.add(k);
       const w = this.verb(it, "own");
-      out.push({ ...w, key: `own-${p}` });
+      out.push({ ...w, key: `own-${side}-${p}` });
     }
     return out;
   }
@@ -1022,24 +1066,30 @@ export class Sentence {
       done.addEventListener("click", () => back.remove());
       head.append(done);
       const body = el("div", "radial-pick-list");
-      // Your tools: how many, and the list to choose them from.
-      const mine = el("div", "radial-look-row");
-      const n = settings.value.barTools.length;
-      mine.append(el("span", "radial-look-name", n ? `Your tools on the bar: ${n}` : "Your tools on the bar: none yet"));
-      const choose = el("button", "text-btn", "Choose…");
-      choose.addEventListener("click", () => {
-        panel.remove();
-        toolPicker(back, this.host.mainTools(), () => settings.value.barTools, (p) => (settings.set("barTools", p), redraw()), main, "On the bar");
-      });
-      mine.append(choose);
-      body.append(mine);
-      if (n) {
-        const clear = el("button", "text-btn", "Remove them all");
-        clear.addEventListener("click", () => (settings.set("barTools", []), redraw(), main()));
-        const r = el("div", "radial-look-row");
-        r.append(el("span", "radial-look-name", "They stand first on the bar, before the groups."), clear);
-        body.append(r);
-      }
+      // Your tools: how many, and the list to choose them from - at the bar's start and at its end.
+      const all = () => this.host.allTools?.() ?? this.host.mainTools();
+      const side = (key: "barTools" | "barToolsRight", name: string, where: string) => {
+        const mine = el("div", "radial-look-row");
+        const n = settings.value[key].length;
+        mine.append(el("span", "radial-look-name", `${tr(name)}: ${n || tr("none yet")}`));
+        const g = el("div", "bar-cfg-btns");
+        const choose = el("button", "text-btn", "Choose…");
+        choose.addEventListener("click", () => {
+          panel.remove();
+          toolPicker(back, all(), () => settings.value[key], (p) => (settings.set(key, p), redraw()), main, where);
+        });
+        g.append(choose);
+        if (n) {
+          const clear = el("button", "text-btn", "Remove them all");
+          clear.addEventListener("click", () => (settings.set(key, []), redraw(), main()));
+          g.append(clear);
+        }
+        mine.append(g);
+        body.append(mine);
+      };
+      side("barTools", "Your tools at the start (left)", "At the start of the bar");
+      side("barToolsRight", "Your tools at the end (right)", "At the end of the bar");
+      body.append(el("div", "radial-look-note", "Every tool can go there: the menus' (Insert, BIM...), the view's (Variables, Section...) and the project's (Print, Share, Save...)."));
       const seg = <T extends string | number | boolean>(label: string, now: () => T, opts: [T, string][], set: (v: T) => void) => {
         const row = el("div", "radial-look-row");
         row.append(el("span", "radial-look-name", label));
@@ -1065,6 +1115,16 @@ export class Sentence {
       seg("Rows", () => settings.value.barRows, [[1, "1"], [2, "2"]], (v) => settings.set("barRows", v));
       seg("Width", () => settings.value.barWide, [[false, "To fit"], [true, "Full"]], (v) => settings.set("barWide", v));
       body.append(el("div", "radial-look-note", "Two rows: every button in sight at once, none to slide to. Full: the bar spans all the room at the bottom."));
+      seg("Place", () => settings.value.barTop, [[false, "Bottom"], [true, "Top"]], (v) => settings.set("barTop", v));
+      seg("Moving the bar", () => settings.value.barLocked, [[true, "Locked"], [false, "Unlocked"]], (v) => settings.set("barLocked", v));
+      {
+        const r = el("div", "radial-look-row");
+        const home = el("button", "text-btn", "Put it back");
+        home.addEventListener("click", () => (settings.set("barTop", false), settings.set("barShift", 0), redraw(), main()));
+        r.append(el("span", "radial-look-name", "Where it was at first: at the bottom, in the middle"), home);
+        body.append(r);
+      }
+      body.append(el("div", "radial-look-note", "Unlocked: drag the bar by its handle (⋮⋮ at its start) - sideways, or up to the top and back."));
       panel.append(head, body);
       back.append(panel);
     };

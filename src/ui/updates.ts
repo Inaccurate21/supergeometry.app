@@ -20,6 +20,17 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-08",
+    version: "0.10.19.0",
+    added: [
+      "File › Open on a computer: the projects as tiles in rows over most of the screen (Drum / Tiles at its top switches, and is remembered).",
+      "The bar at the bottom (⚙ beside More): any tool can go on it - Insert, BIM, Variables, Section, Print / Share, Save and the rest - at its start or at its end; and it can be moved: unlocked, drag it by its handle sideways or up to the top, and lock it again.",
+      "The box a size is typed into: held for a moment and dragged (a mouse: by its edge at once), it goes where you put it; a double click on its edge puts it back.",
+      "Drawing annotations as in AutoCAD: a leader and a line drawn to the pointer as it moves, a revision cloud shown as it is drawn (or dragged across); the picked one's points and middles are grips to drag (a middle makes a new bend); right click on a leader, note, line or cloud: its words, colour, text size, arrowhead, dashed, bends, reverse; Enter writes a picked leader's words again, Shift+Enter starts a new line in them.",
+      "Project tabs: dragged to put them in another order, all of one width, the open one blue; right click on a tab: send what is picked (bodies, sketches) to that project, with or without going there, paste what was copied into it, move it left or right, save it as a file, close it or the others.",
+    ],
+  },
+  {
+    date: "2026-12-08",
     version: "0.10.18.0",
     added: [
       "Automatic sizes on bodies (the Sizes button at the left, or Display modes): each body's overall X, Y and Z, and its holes and shafts by their diameter, the same size counted once (\"4× Ø5\") - shown by themselves, no dimension put on.",

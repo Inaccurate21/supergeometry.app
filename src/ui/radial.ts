@@ -159,7 +159,7 @@ export function toolPicker(host: HTMLElement, all: ToolItem[], get: () => string
       const groups: [ToolItem[], string, string][] = [];
       for (const it of usable(items)) {
         const path = at ? `${at}/${it.id}` : it.id;
-        if (it.children?.length && !it.run) groups.push([it.children, path, title ? `${title} › ${it.label}` : it.label]);
+        if (it.children?.length && !it.run) groups.push([it.children, path, title ? `${title} › ${tr(it.label)}` : tr(it.label)]);
         else {
           // (A tool in two groups is listed in both, as in the menus; found by its name as shown - Polish too - or in English.)
           const words = [it.label, tr(it.label), it.sub ?? "", it.sub ? tr(it.sub) : ""].join(" ").toLowerCase();

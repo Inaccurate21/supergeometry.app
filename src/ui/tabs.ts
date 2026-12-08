@@ -3,7 +3,8 @@
 // of its own; a tab closed leaves its project in File → Open. On a wide screen they are a row in the top bar, the
 // open one being the name box; on a phone they wait under a button with their count.
 
-import { el } from "./ui";
+import { el, type MenuRow } from "./ui";
+import { tr } from "../i18n";
 
 const KEY = "sg.tabs";
 
@@ -16,6 +17,17 @@ export interface TabsHost {
   open(id: string): Promise<void>;
   /** A new, empty project in a new tab. */
   newTab(): Promise<void>;
+  /** A list at a place on the page (the app's right-click list). */
+  menu?(x: number, y: number, rows: (MenuRow | "-")[]): void;
+  /** What is picked here, said short ("2 bodies, 1 sketch"); "" for nothing. */
+  picked?(): string;
+  /** The picked bodies and sketches (in a sketch: that sketch) put into project `id`, kept on this device. `open`: and switched to it. */
+  sendTo?(id: string, open: boolean): Promise<void>;
+  /** What was copied (Ctrl+C, in any tab), and pasting it into project `id`. */
+  copied?(): string;
+  pasteTo?(id: string): Promise<void>;
+  /** Project `id` saved as a .super file. */
+  download?(id: string): Promise<void>;
 }
 
 export class Tabs {
@@ -39,6 +51,14 @@ export class Tabs {
     this.strip.setAttribute("role", "tablist");
     name?.after(this.strip);
     name?.before(this.pre);
+    // The open tab (the name box) has its list too - while there are tabs.
+    name?.addEventListener("contextmenu", (e) => {
+      const cur = this.host.current().id;
+      if (!cur || this.ids.length < 2) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.tabMenu(cur, e.clientX, e.clientY);
+    });
     // The phone's button, and its list.
     this.btn.title = "Open projects (tabs)";
     this.btn.setAttribute("aria-haspopup", "true");
@@ -171,6 +191,14 @@ export class Tabs {
       x.title = "Close tab (the project stays in File → Open)";
       x.addEventListener("click", (e) => (e.stopPropagation(), void this.close(id)));
       tab.append(name, x);
+      tab.dataset.tab = id;
+      // Right click (or a long press): what can be done with that project from here - send it what is picked...
+      tab.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.tabMenu(id, e.clientX, e.clientY);
+      });
+      this.draggable(tab, id);
       // (Tabs before the open one stand before the name box.)
       (i < curAt ? this.pre : this.strip).append(tab);
     });
@@ -180,6 +208,116 @@ export class Tabs {
     this.strip.append(plus);
     this.btn.textContent = `▤ ${this.ids.length}`;
     if (!this.menu.hidden) this.drawMenu();
+  }
+
+  /** The tabs in their order on the page (the open one is the name box). */
+  private tabEls(): [string, HTMLElement][] {
+    const cur = this.host.current().id;
+    const name = document.getElementById("project-name");
+    return this.ids.flatMap((id): [string, HTMLElement][] => {
+      const e = id === cur ? name : this.strip.querySelector<HTMLElement>(`[data-tab="${CSS.escape(id)}"]`) ?? this.pre.querySelector<HTMLElement>(`[data-tab="${CSS.escape(id)}"]`);
+      return e ? [[id, e]] : [];
+    });
+  }
+
+  /** A tab dragged sideways: put where it is let go, among the others (the open one too). */
+  private draggable(tab: HTMLElement, id: string): void {
+    tab.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || (e.target as HTMLElement).closest(".tab-close")) return;
+      const x0 = e.clientX;
+      let moving = false;
+      const move = (ev: PointerEvent) => {
+        if (ev.pointerId !== e.pointerId) return;
+        const dx = ev.clientX - x0;
+        if (!moving && Math.abs(dx) < 8) return;
+        if (!moving) {
+          moving = true;
+          tab.classList.add("tab-moving");
+          try {
+            tab.setPointerCapture(e.pointerId);
+          } catch {
+            // (a synthetic pointer)
+          }
+        }
+        tab.style.translate = `${dx}px 0`;
+      };
+      const up = (ev: PointerEvent) => {
+        if (ev.pointerId !== e.pointerId) return;
+        removeEventListener("pointermove", move, true);
+        removeEventListener("pointerup", up, true);
+        removeEventListener("pointercancel", up, true);
+        if (!moving) return;
+        tab.classList.remove("tab-moving");
+        tab.style.translate = "";
+        // (The click that ends a drag does not switch to it.)
+        const stop = (c: Event) => (c.stopPropagation(), c.preventDefault());
+        tab.addEventListener("click", stop, { capture: true, once: true });
+        setTimeout(() => tab.removeEventListener("click", stop, true), 50);
+        this.moveTo(id, ev.clientX);
+      };
+      addEventListener("pointermove", move, true);
+      addEventListener("pointerup", up, true);
+      addEventListener("pointercancel", up, true);
+    });
+  }
+
+  /** Tab `id` put among the others where `x` is (left of the first whose middle is past it). */
+  private moveTo(id: string, x: number): void {
+    const others = this.tabEls().filter(([t]) => t !== id);
+    let at = others.findIndex(([, e]) => {
+      const r = e.getBoundingClientRect();
+      return x < r.left + r.width / 2;
+    });
+    if (at < 0) at = others.length;
+    const order = others.map(([t]) => t);
+    order.splice(at, 0, id);
+    // (Tabs not drawn - none here - keep their places after the rest.)
+    this.ids = [...order, ...this.ids.filter((t) => !order.includes(t))];
+    this.save();
+    this.draw();
+  }
+
+  /** Tab `id` one place to the left (-1) or right (+1). */
+  private shift(id: string, by: -1 | 1): void {
+    const i = this.ids.indexOf(id);
+    const j = i + by;
+    if (i < 0 || j < 0 || j >= this.ids.length) return;
+    [this.ids[i], this.ids[j]] = [this.ids[j], this.ids[i]];
+    this.save();
+    this.draw();
+  }
+
+  /** A tab's right-click list: switch, send it what is picked, paste into it, move it, close it (and the others). */
+  private tabMenu(id: string, x: number, y: number): void {
+    if (!this.host.menu) return;
+    const cur = this.host.current().id;
+    const name = this.nameOf(id);
+    const rows: (MenuRow | "-")[] = [];
+    if (id !== cur) rows.push({ label: tr("Switch to {0}").replace("{0}", name), run: () => void this.go(id) });
+    const picked = this.host.picked?.() ?? "";
+    if (id !== cur && this.host.sendTo) {
+      rows.push({ label: picked ? tr("Send {0} to this project").replace("{0}", picked) : tr("Send to this project (pick bodies or a sketch first)"), disabled: !picked, run: () => void this.host.sendTo!(id, false) });
+      rows.push({ label: tr("Send and switch to it"), disabled: !picked, run: () => void this.host.sendTo!(id, true) });
+    }
+    const copied = this.host.copied?.() ?? "";
+    if (id !== cur && copied && this.host.pasteTo) rows.push({ label: tr("Paste {0} into it").replace("{0}", copied), run: () => void this.host.pasteTo!(id) });
+    rows.push("-");
+    const i = this.ids.indexOf(id);
+    rows.push({ label: tr("Move left"), disabled: i <= 0, run: () => this.shift(id, -1) });
+    rows.push({ label: tr("Move right"), disabled: i >= this.ids.length - 1, run: () => this.shift(id, 1) });
+    if (this.host.download) rows.push({ label: tr("Save as file (.super)"), run: () => void this.host.download!(id) });
+    rows.push("-");
+    rows.push({ label: tr("Close tab"), run: () => void this.close(id) });
+    if (this.ids.length > 1)
+      rows.push({
+        label: tr("Close the other tabs"),
+        run: () => {
+          this.ids = this.ids.filter((t) => t === id || t === cur);
+          this.save();
+          void (id === cur ? this.refresh() : this.go(id).then(() => this.close(cur!)));
+        },
+      });
+    this.host.menu(x, y, rows);
   }
 
   /** The phone's list: every tab, the open one ticked, × on each, and a new one. */
@@ -196,6 +334,13 @@ export class Tabs {
       x.title = "Close tab (the project stays in File → Open)";
       x.addEventListener("click", (e) => (e.stopPropagation(), void this.close(id)));
       row.append(name, x);
+      // (A long press - or a right click - here too: the tab's list.)
+      row.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.menu.hidden = true;
+        this.tabMenu(id, e.clientX, e.clientY);
+      });
       this.menu.append(row);
     }
     this.menu.append(el("hr", ""));

@@ -189,6 +189,7 @@ export class App implements AppContext {
       ui: this.ui,
       view: this.view,
       mainTools: () => this.mainTools(),
+      allTools: () => this.allTools(),
       selection: () => this.selection,
       mode: () => (this.tool === this.selectTool ? "model" : this.tool instanceof SketchTool ? "sketch" : this.tool instanceof FreeformTool ? "freeform" : "tool"),
       sketchPicked: () => (this.tool instanceof SketchTool ? this.tool.pickedCount : 0),
@@ -2355,6 +2356,34 @@ export class App implements AppContext {
     ];
   }
 
+  /**
+   * Every tool there is, for the bar's own tools (and its picker): the menus', the view's (Section, Variables...) and
+   * the project's (Print / Share, Save, Undo...), each group as its own list.
+   */
+  allTools(): ToolItem[] {
+    return [
+      ...this.mainTools(),
+      { id: "view", label: "View", icon: "eye", children: this.bottomTools() },
+      {
+        id: "project",
+        label: "Project",
+        icon: "file",
+        children: [
+          { id: "printShare", label: "Print / Share", icon: "share", run: () => void this.printShare() },
+          { id: "save", label: "Save", icon: "file", run: () => void this.saveProject() },
+          { id: "saveAs", label: "Save as…", icon: "file", run: () => void this.saveProjectAs() },
+          { id: "undo", label: "Undo", icon: "undo", run: () => this.undo() },
+          { id: "redo", label: "Redo", icon: "redo", run: () => this.redo() },
+          { id: "fit", label: "Fit the view", icon: "fit", run: () => this.fit() },
+          { id: "search", label: "Search commands", icon: "search", run: () => this.searchCommands() },
+          { id: "drawings", label: "Drawings", icon: "drawing", run: () => void openDrawing(this) },
+          { id: "sheet", label: "Technical Sheet", icon: "sheet", run: () => void openSheet(this) },
+          { id: "shortcuts", label: "Keyboard shortcuts", icon: "menu", run: () => showShortcuts() },
+        ],
+      },
+    ];
+  }
+
   bottomTools(): ToolItem[] {
     return [
       // The one whose card is open pulses (as a tool does while its window is open).
@@ -2737,6 +2766,19 @@ export class App implements AppContext {
       names: async () => new Map((await libraryEntries()).map((e) => [e.id, e.name])),
       open: (id) => this.openKept(id),
       newTab: () => this.newProject(),
+      menu: (x, y, rows) => this.ui.menu(x, y, rows),
+      picked: () => {
+        const { bodies, sketches } = this.pickedParts();
+        const parts = [bodies.length ? `${bodies.length} ${tr(bodies.length === 1 ? "body" : "bodies")}` : "", sketches.length ? `${sketches.length} ${tr(sketches.length === 1 ? "sketch" : "sketches")}` : ""].filter(Boolean);
+        return parts.join(", ");
+      },
+      sendTo: (id, open) => this.sendTo(id, open),
+      copied: () => (clipboard() ? clipSize(clipboard()!) : ""),
+      pasteTo: async (id) => {
+        const c = clipboard();
+        if (c) await this.putInto(id, c, false);
+      },
+      download: (id) => this.downloadKept(id),
     });
     // Shortcuts set by hand: the window that sets them reads the commands from here, and the buttons that show
     // a key beside their name are drawn again when one changes.
@@ -3273,8 +3315,8 @@ export class App implements AppContext {
 
   // ------------------------------------------------------------ copy and paste, components
 
-  /** Ctrl+C: the picked bodies (a face or an edge picked: its body) and sketches - in a sketch, that sketch. */
-  async copyPicked(): Promise<void> {
+  /** The picked bodies (a face or an edge picked: its body) and sketches - in a sketch, that sketch. */
+  private pickedParts(): { bodies: string[]; sketches: string[] } {
     const bodies = new Set<string>();
     const sketches = new Set<string>();
     for (const s of this.selection) {
@@ -3282,8 +3324,45 @@ export class App implements AppContext {
       else if ("sketch" in s && typeof s.sketch === "string") sketches.add(s.sketch);
     }
     if (!bodies.size && !sketches.size && this.tool.activeSketch) sketches.add(this.tool.activeSketch);
-    if (!bodies.size && !sketches.size) return this.ui.toast("Pick bodies or a sketch to copy, then Ctrl+C (or Copy in its menu)");
-    await this.copyThese([...bodies], [...sketches]);
+    return { bodies: [...bodies], sketches: [...sketches] };
+  }
+
+  /** Ctrl+C: the picked bodies and sketches - in a sketch, that sketch. */
+  async copyPicked(): Promise<void> {
+    const { bodies, sketches } = this.pickedParts();
+    if (!bodies.length && !sketches.length) return this.ui.toast("Pick bodies or a sketch to copy, then Ctrl+C (or Copy in its menu)");
+    await this.copyThese(bodies, sketches);
+  }
+
+  /** The picked bodies and sketches put into another kept project (a tab's right-click list), without opening it - or then opened. */
+  private async sendTo(id: string, open: boolean): Promise<void> {
+    const { bodies, sketches } = this.pickedParts();
+    if (!bodies.length && !sketches.length) return this.ui.toast("Pick bodies or a sketch to send");
+    try {
+      const c: Clip = { from: this.store.doc.name, bodies: [], sketches: [], components: [] };
+      for (const b of bodies) c.bodies.push(await this.clipBody(b));
+      for (const k of sketches) {
+        const s = this.clipSketch(k);
+        if (s) c.sketches.push(s);
+      }
+      await this.putInto(id, c, open);
+    } catch (err) {
+      this.ui.toast(`Could not send: ${(err as Error).message}`, "error");
+    }
+  }
+
+  /** What was copied put into kept project `id` (written there; opened after if `open`). */
+  private async putInto(id: string, c: Clip, open: boolean): Promise<void> {
+    if (id === this.projectId) {
+      this.store.commit((d) => void pasteInto(d, c));
+      return;
+    }
+    const text = await projectText(id);
+    const doc = text ? parseProject(text) : emptyDoc();
+    pasteInto(doc, c);
+    if (!(await keepProject(id, doc.name, JSON.stringify(doc)))) return this.ui.toast("That project couldn't be written", "error");
+    this.ui.toast(tr("Sent {0} to {1}").replace("{0}", clipSize(c)).replace("{1}", tr(doc.name)));
+    if (open) await this.openKept(id);
   }
 
   /** A body taken out whole: its shape as a STEP file, its name, colour, see-through and material. */

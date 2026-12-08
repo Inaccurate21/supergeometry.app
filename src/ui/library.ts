@@ -7,6 +7,7 @@ import type { LibraryEntry } from "../doc/library";
 import { icons } from "./icons";
 import { SUPPORT, showSupport } from "./support";
 import { el, twoTap } from "./ui";
+import { settings } from "../settings";
 
 export interface LibraryActions {
   open(id: string): void;
@@ -159,7 +160,24 @@ export function showLibrary(entries: LibraryEntry[], currentId: string | null, a
     imp.addEventListener("click", () => (close(), act.importModel!()));
     head.append(imp);
   }
-  head.append(closeBtn);
+  // Tiles or the drum: by the screen (a wide one with a mouse - a computer - has tiles), or as chosen here.
+  const tiles = () => {
+    const l = settings.value.libraryLayout;
+    return l === "tiles" || (l === "auto" && innerWidth >= 900 && matchMedia("(pointer: fine)").matches);
+  };
+  const layoutBtn = el("button", "text-btn library-layout");
+  layoutBtn.type = "button";
+  const paintLayout = () => {
+    layoutBtn.textContent = tiles() ? "Drum" : "Tiles";
+    layoutBtn.title = tiles() ? "The projects as a drum that turns" : "The projects as tiles in rows";
+  };
+  paintLayout();
+  layoutBtn.addEventListener("click", () => {
+    settings.set("libraryLayout", tiles() ? "wheel" : "tiles");
+    paintLayout();
+    applyLayout();
+  });
+  head.append(layoutBtn, closeBtn);
   box.append(head);
   if (opts.welcome) {
     box.append(
@@ -278,12 +296,25 @@ export function showLibrary(entries: LibraryEntry[], currentId: string | null, a
   empty();
   // A list that turns like a drum (as phones list their open apps): the card in the middle at full size, the ones
   // above it tipping back and shrinking away to the side, the ones under it coming up. A mouse wheel or a swipe
-  // turns it, each card catching in the middle.
-  grid.classList.add("library-wheel");
+  // turns it, each card catching in the middle. On a computer: tiles in rows, the window over three quarters of
+  // the screen ("the wheel is poor with a mouse: a normal list, many rows").
   const cards = () => [...grid.querySelectorAll<HTMLElement>(".library-card")];
   let frame = 0;
+  function applyLayout(): void {
+    const t = tiles();
+    grid.classList.toggle("library-wheel", !t);
+    grid.classList.toggle("library-tiles", t);
+    box.classList.toggle("library-big", t);
+    if (t) for (const c of cards()) (c.style.transform = ""), (c.style.opacity = ""), (c.style.zIndex = ""), c.classList.remove("middle");
+    else requestAnimationFrame(() => {
+      const at = grid.querySelector<HTMLElement>(".library-card.current") ?? cards()[0];
+      if (at) grid.scrollTop = at.offsetTop + at.offsetHeight / 2 - grid.clientHeight / 2;
+      turn();
+    });
+  }
   const turn = () => {
     frame = 0;
+    if (!grid.classList.contains("library-wheel")) return;
     const h = grid.clientHeight;
     if (!h) return;
     const mid = grid.scrollTop + h / 2;
@@ -305,11 +336,7 @@ export function showLibrary(entries: LibraryEntry[], currentId: string | null, a
   grid.addEventListener("scroll", turnSoon, { passive: true });
   window.addEventListener("resize", turnSoon);
   // Opened on the project open now (or the newest).
-  requestAnimationFrame(() => {
-    const at = grid.querySelector<HTMLElement>(".library-card.current") ?? cards()[0];
-    if (at) grid.scrollTop = at.offsetTop + at.offsetHeight / 2 - grid.clientHeight / 2;
-    turn();
-  });
+  applyLayout();
   grid.dataset.ownBar = "";
   box.append(grid);
   box.append(supportBox());

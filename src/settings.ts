@@ -77,6 +77,14 @@ export interface Settings {
   barTools: string[];
   barRows: 1 | 2;
   barWide: boolean;
+  /** Your tools at the bar's far end (before More), as `barTools` are at its start. */
+  barToolsRight: string[];
+  /** Where the bar is: at the bottom or the top, moved sideways by `barShift` px; `barLocked`: it cannot be dragged. */
+  barTop: boolean;
+  barShift: number;
+  barLocked: boolean;
+  /** File → Open's projects: a drum that turns (a phone), tiles in rows over most of the screen (a computer), or by the screen. */
+  libraryLayout: "auto" | "wheel" | "tiles";
   /** The drawing sheet's colours on the screen: as the app's theme, white paper, dark, blueprint, or one's own two. */
   sheetLook: "theme" | "paper" | "dark" | "blueprint" | "custom";
   /**
@@ -369,6 +377,11 @@ const DEFAULTS: Settings = {
   barTools: [],
   barRows: 1,
   barWide: false,
+  barToolsRight: [],
+  barTop: false,
+  barShift: 0,
+  barLocked: true,
+  libraryLayout: "auto",
   sheetLook: "theme",
   touchHold: "radial",
   touchDoubleDrag: "pan",

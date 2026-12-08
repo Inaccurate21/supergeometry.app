@@ -8,7 +8,7 @@
 import type { DimText, DrawingDim, DrawingMark, DrawingNote, DrawingOptions, ProjectDoc, ProjectInfo, ViewOrient } from "../doc/types";
 import type { ProjectedView, ViewSpec } from "../kernel/protocol";
 import { icons, type IconName } from "../ui/icons";
-import { el, textButton } from "../ui/ui";
+import { el, textButton, type MenuRow } from "../ui/ui";
 import { settings } from "../settings";
 import { tr } from "../i18n";
 import { sheetLookFilter } from "./sheetLook";
@@ -46,6 +46,7 @@ import {
   scaleLabel,
   SCALES,
   extraName,
+  cloudPath,
   isIsoView,
   minMax,
   ORIENTS,
@@ -109,10 +110,10 @@ const TOOL_HINT: Record<ToolId, string> = {
   cline: "Tap a point, then another: a centreline through them",
   clineLines: "Tap a straight edge, then the one opposite it: the centreline between them",
   cross: "Tap a straight edge, then another: a mark where they'd meet (a rounded corner's sharp corner)",
-  leader: "Tap where the arrow points, then where it bends and ends - Finish (or a double tap) to write its words",
+  leader: "Tap where the arrow points, then where it bends and ends - Enter, Finish (or a double tap) to write its words",
   polyline: "Tap point after point - Finish (or a double tap) ends the line",
   spline: "Tap the points the curve goes through - Finish (or a double tap) ends it",
-  cloud: "Tap one corner of the area to mark, then the opposite one: a revision cloud round it",
+  cloud: "Tap one corner of the area to mark, then the opposite one (or drag across it): a revision cloud round it, shown as you go",
 };
 
 type P2 = [number, number];
@@ -604,7 +605,9 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   /** The fingers (or the mouse) down on the paper, where they are (px). */
   const fingers = new Map<number, [number, number]>();
   let pinch: { d: number; mid: [number, number] } | null = null;
-  let pan: { id: number; x: number; y: number; moved: boolean; deselect: boolean } | null = null;
+  let pan: { id: number; x: number; y: number; moved: boolean; deselect: boolean; ann?: string; cx?: number; cy?: number } | null = null;
+  /** A revision cloud drawn by a press dragged across (a finger has no hover): its first corner put down at the press. */
+  let cloudPress: { id: number; x: number; y: number } | null = null;
   const pair = (): [[number, number], [number, number]] => {
     const [a, b] = [...fingers.values()];
     return [a, b];
@@ -635,10 +638,14 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       cancelAnimationFrame(glide);
       return;
     }
-    // The middle or right button: the sheet moves, whatever is under it.
+    // The middle or right button: the sheet moves, whatever is under it. (The right one let go where it was pressed,
+    // on a note, a leader, a line or a cloud: its list of properties.)
     if (e.button === 1 || e.button === 2) {
       e.preventDefault();
-      return startPan(e, false);
+      startPan(e, false);
+      const ann = e.button === 2 ? (e.target as Element).closest?.("[data-ann]")?.getAttribute("data-ann") : null;
+      if (pan && ann) Object.assign(pan, { ann, cx: e.clientX, cy: e.clientY });
+      return;
     }
     const q = sheetPoint(e);
     if (!q || !layout) return;
@@ -655,9 +662,21 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       // Off the paper (the grey round it): nothing to pick, no note out there.
       const [W, H] = sheetSize(opts());
       if (q[0] < 0 || q[1] < 0 || q[0] > W || q[1] > H) return;
+      // (A cloud's first corner: dragged from there, it is drawn as the press moves and put down where it is let go.)
+      if (tool === "cloud" && !shapePts.length) cloudPress = { id: e.pointerId, x: e.clientX, y: e.clientY };
       return void useTool(q, e);
     }
     const t = e.target as Element;
+    // A grip of the picked line (its points, its middles): that point dragged alone, or a new bend made there.
+    const grip = t.closest?.("[data-vertex],[data-mid]");
+    const gripOf = t.closest?.("[data-ann]")?.getAttribute("data-ann");
+    if (grip && gripOf && gripOf === selected) {
+      e.preventDefault();
+      const v = grip.getAttribute("data-vertex");
+      const target = v !== null ? `grip:v:${v}:${gripOf}` : `grip:m:${grip.getAttribute("data-mid")}:${gripOf}`;
+      drag = { id: e.pointerId, x: q[0], y: q[1], target, moved: false, start: structuredClone(curDrawing() ?? {}) };
+      return;
+    }
     const onGrip = !!t.closest(".bim-dhandle-grip");
     const ann = t.closest("[data-ann]")?.getAttribute("data-ann");
     const view = t.closest("[data-view]")?.getAttribute("data-view");
@@ -691,7 +710,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   paper.addEventListener("pointermove", (e) => {
     if (fingers.has(e.pointerId)) fingers.set(e.pointerId, local(e));
     // A mouse or pen over the sheet with a tool on: what a tap would take lights up.
-    if (tool && !pan && !pinch && e.pointerType !== "touch") {
+    if (tool && !pan && !pinch && (e.pointerType !== "touch" || (cloudPress && cloudPress.id === e.pointerId))) {
       hoverClient = { clientX: e.clientX, clientY: e.clientY };
       drawHover();
     }
@@ -722,6 +741,40 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     if (!q) return;
     // (A dimension, a note or a picture stays on the paper: dragged past its edge it stops there - one pulled off
     // the sheet was out of the print, and with a tool on could not be got back.)
+    if (drag.target.startsWith("grip:")) {
+      // A grip dragged: that point where the pointer is (on a corner, a middle or a centre of a view when near one).
+      const [, kind, n, ...rest] = drag.target.split(":");
+      const id = rest.join(":");
+      const i = Number(n);
+      if (!drag.moved && Math.hypot(q[0] - drag.x, q[1] - drag.y) < tolerance() / 4) return;
+      drag.moved = true;
+      const snap = pointAt(views, layout, q, tolerance());
+      const at: P2 = snap ? toPaper(placedOf(snap.view), snap.p) : q;
+      const o = drawingOptions({ ...store.doc, drawing: drag.start });
+      const next: DrawingOptions = structuredClone(drag.start);
+      next.shapes = o.shapes.map((sh) => {
+        if (sh.id !== id) return sh;
+        const pts = sh.pts.map((P): P2 => [P[0], P[1]]);
+        if (sh.kind === "cloud") {
+          const [a, b] = [pts[0], pts[pts.length - 1]];
+          if (i === 0) a.splice(0, 2, at[0], at[1]);
+          else if (i === 2) b.splice(0, 2, at[0], at[1]);
+          else if (i === 1) ((b[0] = at[0]), (a[1] = at[1]));
+          else ((a[0] = at[0]), (b[1] = at[1]));
+          return { ...sh, pts: [a, b] };
+        }
+        if (kind === "v") pts[i] = at;
+        else pts.splice(i + 1, 0, at);
+        return { ...sh, pts };
+      });
+      draft = next;
+      if (!frame)
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          if (draft) render();
+        });
+      return;
+    }
     if (!drag.target.startsWith("view:")) {
       const [W, H] = sheetSize(opts());
       q[0] = Math.min(W - 2, Math.max(2, q[0]));
@@ -800,10 +853,21 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       if (fingers.size < 2) pinch = null;
       return;
     }
+    if (cloudPress && e.pointerId === cloudPress.id) {
+      const c = cloudPress;
+      cloudPress = null;
+      // (Dragged across: the second corner is where it was let go. Just tapped: the next tap is.)
+      if (tool === "cloud" && shapePts.length === 1 && Math.hypot(e.clientX - c.x, e.clientY - c.y) > 12) {
+        const q = sheetPoint(e);
+        if (q) useTool(q, e);
+      }
+      if (e.pointerType === "touch") ((hoverClient = null), drawHover());
+    }
     if (pan && e.pointerId === pan.id) {
       const p = pan;
       pan = null;
       paper.classList.remove("panning");
+      if (!p.moved && p.ann && e.type === "pointerup") return annMenu(p.ann, p.cx ?? e.clientX, p.cy ?? e.clientY);
       if (!p.moved && p.deselect && selected) (selected = null), render();
       return;
     }
@@ -924,8 +988,8 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     closeNote?.();
     const s = opts().shapes.find((x) => x.id === id);
     if (!s) return;
-    const input = typingBox("bim-note-input");
-    input.placeholder = "Text";
+    const input = typingBox("bim-note-input", { multiline: true });
+    input.placeholder = "Text (Shift+Enter: a new line)";
     input.value = s.text ?? "";
     const r = stage.getBoundingClientRect();
     stage.append(input);
@@ -945,7 +1009,8 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     };
     input.addEventListener("keydown", (e) => {
       e.stopPropagation();
-      if (e.key === "Enter") finish(true);
+      // Enter (or Ctrl+Enter) writes it; Shift+Enter starts a new line, as in AutoCAD's text.
+      if (e.key === "Enter" && !e.shiftKey) (e.preventDefault(), finish(true));
       if (e.key === "Escape") finish(false);
     });
     closeNote = () => finish(true);
@@ -1083,6 +1148,19 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
         if (!p || !specOf(p.id, opts())) return "";
         const r = extent(p);
         return `<rect x="${f(r.x0 - 2)}" y="${f(r.y0 - 2)}" width="${f(r.x1 - r.x0 + 4)}" height="${f(r.y1 - r.y0 + 4)}" fill="${HOVER}" fill-opacity="0.08" stroke="${HOVER}" stroke-width="${f(2 * px)}"/>`;
+      }
+      case "leader":
+      case "polyline":
+      case "spline":
+      case "cloud": {
+        // What it will be, drawn to the pointer as it moves (the next point snapped to a corner, a middle or a centre).
+        const snap = pointAt(views, layout, q, tol);
+        const at: P2 = snap ? toPaper(placedOf(snap.view), snap.p) : q;
+        const mark = snap ? `<circle cx="${f(at[0])}" cy="${f(at[1])}" r="${f(4 * px)}" fill="none" stroke="${HOVER}" stroke-width="${f(1.5 * px)}"/>` : "";
+        if (!shapePts.length) return mark;
+        if (tool === "cloud") return `<path d="${cloudPath(shapePts[0], at)}" stroke="${HOVER}" stroke-width="0.5" fill="${HOVER}" fill-opacity="0.05" opacity="0.9"/>` + mark;
+        const kind = tool === "leader" ? "leader" : tool === "spline" ? "spline" : "line";
+        return shapeSVG({ id: "rubber", kind, pts: [...shapePts, at] }, 0.35, HOVER) + mark;
       }
       default:
         return "";
@@ -1411,6 +1489,81 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     input.addEventListener("blur", () => finish(true));
   };
 
+  /** The colours a note, a leader, a line or a cloud can have (as AutoCAD's first ones). */
+  const COLORS: [string, string][] = [["", "Black"], ["#d32f2f", "Red"], ["#f57c00", "Orange"], ["#c9a400", "Yellow"], ["#2e7d32", "Green"], ["#00838f", "Cyan"], ["#1565c0", "Blue"], ["#8e24aa", "Magenta"], ["#757575", "Grey"]];
+  const LEADER_SIZES = [2.5, 3.5, 5, 7, 10];
+  /** Pick a colour of one's own (the system's colour window). */
+  const ownColor = (now: string | undefined, put: (c: string) => void) => {
+    const i = el("input", "") as HTMLInputElement;
+    i.type = "color";
+    i.value = now ?? "#000000";
+    i.addEventListener("change", () => put(i.value));
+    i.click();
+  };
+  /**
+   * A note's, a leader's, a line's or a cloud's properties, in a list at the pointer (the right button let go on it,
+   * as AutoCAD's): its words, colour, arrowhead, text size, dashed, closed, a bend more or less, delete.
+   */
+  const annMenu = (id: string, x: number, y: number) => {
+    const o = opts();
+    const sh = o.shapes.find((v) => v.id === id);
+    const note = o.notes.find((v) => v.id === id);
+    if (!sh && !note) return;
+    selected = id;
+    render();
+    const putShape = (patch: Partial<NonNullable<typeof sh>>) => set({ shapes: opts().shapes.map((v) => (v.id === id ? { ...v, ...patch } : v)) });
+    const putNote = (patch: Partial<DrawingNote>) => set({ notes: opts().notes.map((v) => (v.id === id ? { ...v, ...patch } : v)) });
+    const now = sh?.color ?? note?.color;
+    const paint = (c: string | undefined) => (sh ? putShape({ color: c }) : putNote({ color: c }));
+    const rows: (MenuRow | "-")[] = [];
+    if (sh?.kind === "leader" || note)
+      rows.push({
+        label: "Edit text",
+        shortcut: "Enter",
+        run: () => {
+          if (sh) {
+            const [cx, cy] = clientOf(sh.pts[sh.pts.length - 1]);
+            wordsInput(id, cx, cy);
+          } else if (note) {
+            const [cx, cy] = clientOf([note.x, note.y]);
+            noteInput([note.x, note.y], cx, cy, note);
+          }
+        },
+      });
+    rows.push({
+      label: "Colour",
+      run: () => {},
+      kids: [...COLORS.map(([c, name]): MenuRow => ({ label: name, checked: (now ?? "") === c, run: () => paint(c || undefined) })), { label: "Other colour…", run: () => ownColor(now, (c) => paint(c)) }],
+    });
+    if (sh?.kind === "leader" || note) {
+      const size = sh?.size ?? note?.size ?? 3.5;
+      rows.push({ label: "Text size", run: () => {}, kids: LEADER_SIZES.map((v): MenuRow => ({ label: `${v} mm`, checked: Math.abs(v - size) < 1e-6, run: () => (sh ? putShape({ size: v }) : putNote({ size: v })) })) });
+    }
+    if (sh && sh.kind !== "cloud") {
+      const kinds: [string, string][] = [["", sh.kind === "leader" ? "The drawing's" : "None"], ["filled", "Filled"], ["open", "Open"], ["dot", "Dot"], ["tick", "Tick"], ...(sh.kind === "leader" ? [["none", "None"] as [string, string]] : [])];
+      rows.push({ label: "Arrowhead", run: () => {}, kids: kinds.map(([v, name]): MenuRow => ({ label: name, checked: (sh.arrow ?? "") === v, run: () => putShape({ arrow: (v || undefined) as typeof sh.arrow }) })) });
+    }
+    if (sh) {
+      rows.push({ label: "Dashed", checked: !!sh.dashed, run: () => putShape({ dashed: sh.dashed ? undefined : true }) });
+      if (sh.kind === "line" || sh.kind === "spline") rows.push({ label: "Closed", checked: !!sh.closed, run: () => putShape({ closed: sh.closed ? undefined : true }) });
+      if (sh.kind !== "cloud") {
+        rows.push("-");
+        rows.push({
+          label: "Add a bend (in the middle of the last part)",
+          run: () => {
+            const n = sh.pts.length;
+            const [A, B] = [sh.pts[n - 2], sh.pts[n - 1]];
+            putShape({ pts: [...sh.pts.slice(0, n - 1), [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2 - 4], B] });
+          },
+        });
+        rows.push({ label: "Remove the last bend", disabled: sh.pts.length < 3, run: () => putShape({ pts: [...sh.pts.slice(0, sh.pts.length - 2), sh.pts[sh.pts.length - 1]] }) });
+        rows.push({ label: "Reverse (arrow at the other end)", run: () => putShape({ pts: [...sh.pts].reverse() }) });
+      }
+    }
+    rows.push("-");
+    rows.push({ label: "Delete", shortcut: "Del", run: () => removeSelected() });
+    app.ui.menu(x, y, rows);
+  };
   const removeSelected = () => {
     const id = selected;
     if (!id) return;
@@ -1642,6 +1795,24 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
           sel.addEventListener("change", () => put({ arrow: (sel.value || undefined) as typeof s.arrow }));
           hint.append(sel);
         }
+        // Its colour (as AutoCAD's), and a leader's text size.
+        const col = select(s.color ?? "", [...COLORS, ["own", "Other colour…"]]);
+        col.classList.add("bim-dim-arrow");
+        if (s.color && !COLORS.some(([c]) => c === s.color)) {
+          const op = el("option", "", s.color);
+          (op as HTMLOptionElement).value = s.color;
+          (op as HTMLOptionElement).selected = true;
+          col.prepend(op);
+        }
+        col.addEventListener("change", () => (col.value === "own" ? ownColor(s.color, (c) => put({ color: c })) : put({ color: col.value || undefined })));
+        hint.append(col);
+        if (s.kind === "leader") {
+          const sz = select(String(s.size ?? 3.5), LEADER_SIZES.map((v): [string, string] => [String(v), `${v} mm`]));
+          sz.classList.add("bim-dim-arrow");
+          sz.title = "Text size";
+          sz.addEventListener("change", () => put({ size: Number(sz.value) }));
+          hint.append(sz);
+        }
         button("Dashed", () => put({ dashed: s.dashed ? undefined : true }), !!s.dashed);
         if (s.kind === "line" || s.kind === "spline") button("Closed", () => put({ closed: s.closed ? undefined : true }), !!s.closed);
         if (s.kind === "leader")
@@ -1829,7 +2000,8 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   };
 
   const onKey = (e: KeyboardEvent) => {
-    if ((e.target as HTMLElement).closest?.("input, select")) return;
+    // (Not while writing: a leader's words, a note - Enter and Shift+Enter are theirs.)
+    if ((e.target as HTMLElement).closest?.("input, select, textarea, [contenteditable]:not([contenteditable='false'])")) return;
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
@@ -1840,6 +2012,22 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       e.preventDefault();
       e.stopPropagation();
       finishShape(true);
+    } else if (e.key === "Enter" && !tool && selected) {
+      // Enter on a picked leader or note: its words written again (as a double click).
+      const o = opts();
+      const sh = o.shapes.find((v) => v.id === selected && v.kind === "leader");
+      const note = o.notes.find((v) => v.id === selected);
+      if (sh || note) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (sh) {
+          const [cx, cy] = clientOf(sh.pts[sh.pts.length - 1]);
+          wordsInput(sh.id, cx, cy);
+        } else if (note) {
+          const [cx, cy] = clientOf([note.x, note.y]);
+          noteInput([note.x, note.y], cx, cy, note);
+        }
+      }
     } else if ((e.key === "Delete" || e.key === "Backspace") && selected) {
       e.preventDefault();
       e.stopPropagation();

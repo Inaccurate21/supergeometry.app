@@ -10803,3 +10803,142 @@ button.auto-size {
 @media (pointer: coarse) {
   button.auto-size { padding: 4px 9px; font-size: 12px; }
 }
+
+/* File → Open on a computer: the window over three quarters of the screen, the projects as tiles in rows. */
+.dialog.library.library-big {
+  width: min(75vw, calc(100vw - 24px));
+  height: min(80vh, calc(100vh - 24px));
+  max-height: none;
+  display: flex;
+  flex-direction: column;
+}
+.dialog.library.library-big > .library-grid.library-tiles {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.library-grid.library-tiles {
+  display: grid;
+  grid-auto-flow: row;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  grid-auto-columns: unset;
+  grid-auto-rows: max-content;
+  gap: 14px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scroll-snap-type: none;
+  padding: 2px 4px 10px;
+  margin: 0;
+}
+.library-grid.library-tiles.empty {
+  display: block;
+}
+.library-grid.library-tiles::-webkit-scrollbar {
+  width: 8px;
+}
+.library-tiles .library-card {
+  transition: border-color 0.15s, transform 0.15s;
+}
+.library-tiles .library-card:hover {
+  border-color: var(--accent);
+  transform: translateY(-2px);
+}
+
+/* The bar moved by hand (its settings): at the top, with its lists opening under it; its handle while unlocked. */
+#sentence.sn-top {
+  bottom: auto;
+  top: calc(var(--safe-t, 0px) + 58px);
+  flex-direction: column-reverse;
+}
+#sentence.sn-moving {
+  opacity: 0.85;
+  transition: none;
+}
+.sn-grip {
+  flex: none;
+  width: 22px;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.55);
+  cursor: grab;
+  touch-action: none;
+  padding: 0 2px;
+}
+.sn-grip:active {
+  cursor: grabbing;
+}
+.sn-grip svg {
+  width: 16px;
+  height: 16px;
+}
+.sn-grip[hidden] {
+  display: none;
+}
+.bar-cfg-btns {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* The size box moved by hand (held, then dragged; a mouse drags its edge): lifted while it moves. */
+.dim-widget {
+  cursor: move;
+  /* (A finger held on it then moved drags it - not the page.) */
+  touch-action: none;
+}
+.dim-widget input {
+  cursor: text;
+}
+.dim-widget.moving {
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 0 2px rgba(61, 139, 255, 0.55);
+  opacity: 0.92;
+}
+
+/* Tabs of one width each (the open one too, lit blue); a tab dragged sideways to its new place. */
+@media (min-width: 721px) {
+  body.has-tabs .tab-strip {
+    max-width: 40vw;
+  }
+  /* (Equal: each as wide as the others - 160 px while there is room, all narrower together when there is not.) */
+  body.has-tabs .tab {
+    flex: 1 1 0;
+    width: 160px;
+    min-width: 76px;
+    max-width: 160px;
+  }
+  body.has-tabs #topbar .project-name.tab-active {
+    width: 160px;
+    flex: 0 1 160px;
+    min-width: 76px;
+    background: var(--accent, #3d8bff);
+    color: #fff;
+    box-shadow: none;
+  }
+  body.has-tabs #topbar .project-name.tab-active:focus {
+    background: var(--chrome);
+    color: inherit;
+  }
+}
+.tab.tab-moving {
+  position: relative;
+  z-index: 5;
+  opacity: 0.85;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  cursor: grabbing;
+}
+.bim-drawing-svg .bim-vgrip {
+  cursor: move;
+  pointer-events: all;
+}
+/* A picked leader's, line's or cloud's own lists on the drawing's bar (arrowhead, colour, text size): as wide as their words. */
+.bim-select.bim-dim-arrow {
+  width: auto;
+  min-width: 92px;
+  flex: none;
+}
+/* Several tabs on a screen not that wide: the app's name gives its room to them (the icon stays). */
+@media (min-width: 721px) and (max-width: 1500px) {
+  body.has-tabs .brand-name {
+    display: none;
+  }
+}

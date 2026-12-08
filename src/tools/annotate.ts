@@ -205,6 +205,7 @@ export class DimWidget {
       if (e.key === "Escape") this.input.blur();
     });
     this.box.append(this.input, el("span", "dim-unit", this.angle ? "°" : UNIT_LABEL[units()]));
+    this.movable();
     if (opts.onVariable && opts.variables?.length) {
       // ƒx: pick one of the project's variables for this value.
       const sel = document.createElement("select");
@@ -407,6 +408,7 @@ export class DimWidget {
     if (sa && sb) this.box.dataset.seg = `${Math.round(sa[0])},${Math.round(sa[1])},${Math.round(sb[0])},${Math.round(sb[1])}`;
     else delete this.box.dataset.seg;
     if (s && this.input === document.activeElement && this.held) s = this.held;
+    else if (s && (this.nudge[0] || this.nudge[1])) s = [s[0] + this.nudge[0], s[1] + this.nudge[1]];
     if (s) {
       // Always where you can reach it: on screen, clear of the side panels.
       s = clampToFree(s, this.box.offsetWidth / 2, this.box.offsetHeight / 2);
@@ -417,6 +419,101 @@ export class DimWidget {
 
   /** Where the box was last put (it stays put while you type in it). */
   private held: [number, number] | null = null;
+  /** How far it was moved by hand (held, then dragged): it keeps that far from where it would be. */
+  private nudge: [number, number] = [0, 0];
+
+  /**
+   * Moved by hand: held still for a moment, then dragged (a finger, a pen - anywhere on it, the number too); with a
+   * mouse its edge, or the unit, drags it at once. A double tap on that edge puts it back.
+   */
+  private movable(): void {
+    let timer = 0;
+    let drag: { id: number; x: number; y: number; n: [number, number] } | null = null;
+    let swallow = false;
+    const start = (e: PointerEvent) => {
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, n: [...this.nudge] };
+      this.box.classList.add("moving");
+      try {
+        this.box.setPointerCapture(e.pointerId);
+      } catch {
+        // (a synthetic pointer)
+      }
+      navigator.vibrate?.(12);
+      const move = (ev: PointerEvent) => {
+        if (!drag || ev.pointerId !== drag.id || this.gone) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        this.nudge = [drag.n[0] + ev.clientX - drag.x, drag.n[1] + ev.clientY - drag.y];
+        this.held = null;
+        this.layout();
+      };
+      const end = (ev: PointerEvent) => {
+        if (!drag || ev.pointerId !== drag.id) return;
+        drag = null;
+        this.box.classList.remove("moving");
+        ev.stopPropagation();
+        removeEventListener("pointermove", move, true);
+        removeEventListener("pointerup", end, true);
+        removeEventListener("pointercancel", end, true);
+      };
+      addEventListener("pointermove", move, true);
+      addEventListener("pointerup", end, true);
+      addEventListener("pointercancel", end, true);
+    };
+    this.box.addEventListener(
+      "pointerdown",
+      (e) => {
+        if (e.button > 0) return;
+        const t = e.target as HTMLElement;
+        if (t.closest("select, button")) return;
+        const onEdge = t === this.box || t.classList.contains("dim-unit");
+        if (onEdge && e.pointerType === "mouse") {
+          e.preventDefault();
+          e.stopPropagation();
+          return start(e);
+        }
+        const x0 = e.clientX;
+        const y0 = e.clientY;
+        clearTimeout(timer);
+        timer = window.setTimeout(() => {
+          start({ pointerId: e.pointerId, clientX: x0, clientY: y0 } as PointerEvent);
+          swallow = true;
+          this.input.blur();
+        }, 420);
+        const cancel = (ev: PointerEvent) => {
+          if (ev.pointerId !== e.pointerId) return;
+          if (ev.type !== "pointermove" || Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8) {
+            clearTimeout(timer);
+            removeEventListener("pointermove", cancel, true);
+            removeEventListener("pointerup", cancel, true);
+            removeEventListener("pointercancel", cancel, true);
+          }
+        };
+        addEventListener("pointermove", cancel, true);
+        addEventListener("pointerup", cancel, true);
+        addEventListener("pointercancel", cancel, true);
+      },
+      true,
+    );
+    // (The press that moved it is not also a tap on the number.)
+    this.box.addEventListener(
+      "click",
+      (e) => {
+        if (!swallow) return;
+        swallow = false;
+        e.preventDefault();
+        e.stopPropagation();
+      },
+      true,
+    );
+    this.box.addEventListener("dblclick", (e) => {
+      const t = e.target as HTMLElement;
+      if (t !== this.box && !t.classList.contains("dim-unit")) return;
+      this.nudge = [0, 0];
+      this.held = null;
+      this.layout();
+    });
+  }
 
   dispose(): void {
     this.gone = true;

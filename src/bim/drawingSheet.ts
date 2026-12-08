@@ -670,7 +670,16 @@ export function shapeSVG(s: DrawingShape, width: number, color = "#000", sel = f
     const lines = s.text.split("\n");
     lines.forEach((ln, i) => (out += text(S[0] + (right ? 1 : -1), S[1] + size * 0.35 + (i - (lines.length - 1) / 2) * size * 1.3, ln, size, { anchor: right ? "start" : "end", fill: color })));
   }
-  if (sel) for (const P of pts) out += `<circle cx="${f(P[0])}" cy="${f(P[1])}" r="${f(0.9)}" fill="#fff" stroke="${SEL}" stroke-width="0.3"/>`;
+  if (sel) {
+    // Its grips (as AutoCAD's): each point dragged on its own; a line's middles dragged make a new bend there.
+    if (s.kind !== "cloud")
+      for (let i = 0; i + 1 < pts.length; i++) {
+        const M = [(pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2];
+        out += `<rect x="${f(M[0] - 0.6)}" y="${f(M[1] - 0.6)}" width="1.2" height="1.2" fill="${SEL}" fill-opacity="0.45" stroke="${SEL}" stroke-width="0.2" data-mid="${i}" class="bim-vgrip"/>`;
+      }
+    const corners: [number, number][] = s.kind === "cloud" ? [pts[0], [pts[pts.length - 1][0], pts[0][1]], pts[pts.length - 1], [pts[0][0], pts[pts.length - 1][1]]] : pts;
+    corners.forEach((P, i) => (out += `<circle cx="${f(P[0])}" cy="${f(P[1])}" r="${f(1.1)}" fill="#fff" stroke="${SEL}" stroke-width="0.35" data-vertex="${i}" class="bim-vgrip"/>`));
+  }
   return out;
 }
 
@@ -797,7 +806,7 @@ export function drawingSVG(data: SheetData): { svg: string; layout: Layout; ball
   const hatch = (id: string, angle: number) =>
     `<pattern id="${id}" width="2.5" height="2.5" patternUnits="userSpaceOnUse" patternTransform="rotate(${angle})"><path d="M0 0V2.5" stroke="#000" stroke-width="${o.lines.section}"/></pattern>`;
   if (o.sections.length) out.push(`<defs>${hatch("hatch-a", 45)}${hatch("hatch-b", -45)}</defs>`);
-  const color = (id: string) => (data.interactive && data.selected === id ? SEL : "#000");
+  const color = (id: string, own?: string) => (data.interactive && data.selected === id ? SEL : (own ?? "#000"));
 
   // ---- Frame (ISO 5457): border, centring marks, grid zones.
   if (o.titleBlock !== "none") {
@@ -932,13 +941,13 @@ export function drawingSVG(data: SheetData): { svg: string; layout: Layout; ball
 
   // ---- Notes (pointing at what they are about).
   for (const n of o.notes) {
-    const svg = noteSVG(n, n.to ? placed.get(n.to.view) : undefined, lw.dims, color(n.id));
+    const svg = noteSVG(n, n.to ? placed.get(n.to.view) : undefined, lw.dims, color(n.id, n.color));
     out.push(data.interactive ? `<g data-ann="${esc(String(n.id))}">${svg}</g>` : svg);
   }
 
   // ---- Lines drawn by hand: leaders, lines, splines, revision clouds.
   for (const s of o.shapes) {
-    const svg = shapeSVG(s, lw.dims * (s.kind === "cloud" ? 1.6 : 1), color(s.id), data.interactive && data.selected === s.id, data.interactive);
+    const svg = shapeSVG(s, lw.dims * (s.kind === "cloud" ? 1.6 : 1), color(s.id, s.color), data.interactive && data.selected === s.id, data.interactive);
     out.push(data.interactive ? `<g data-ann="${esc(String(s.id))}">${svg}</g>` : svg);
   }
 

@@ -1298,6 +1298,8 @@ export interface DrawingShape {
   closed?: boolean;
   /** Dashed. */
   dashed?: boolean;
+  /** Its own colour ("#d32f2f"; missing: black). */
+  color?: string;
 }
 
 /** A detail view (B): a circle of another view drawn bigger. */
@@ -1380,6 +1382,8 @@ export interface DrawingNote {
   size?: number;
   /** What it points at: a point on a view (that view's coordinates), its leader drawn to it. */
   to?: { view: string; p: [number, number] };
+  /** Its own colour (missing: black). */
+  color?: string;
 }
 
 /** A row of a drawing's revision table. */
