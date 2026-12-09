@@ -60,11 +60,14 @@ export function originOnPlane(p: PlaneDef): PlaneDef {
   return { ...p, origin: [n[0] * k, n[1] * k, n[2] * k] };
 }
 
-/** A default size: `v` rounded to two significant figures (217.4 -> 220, 0.0347 -> 0.035). */
-export function roundSig(v: number, sig = 2): number {
+/**
+ * A default size: `v` rounded to two significant figures (217.4 -> 220, 0.0347 -> 0.035), in the project's unit (an
+ * inch project's pattern spacing or corner round started at 24 or 2 mm, 0.945 or 0.079 in).
+ */
+export function roundSig(v: number, sig = 2, k = UNIT_MM[units()]): number {
   if (!Number.isFinite(v) || v === 0) return v;
-  const p = Math.pow(10, Math.floor(Math.log10(Math.abs(v))) - sig + 1);
-  return Math.round(v / p) * p;
+  const p = Math.pow(10, Math.floor(Math.log10(Math.abs(v / k))) - sig + 1);
+  return Math.round(v / k / p) * p * k;
 }
 
 /**

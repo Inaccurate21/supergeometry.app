@@ -16,6 +16,12 @@ check("nothing to go by: the fallback", startSize(0, 0.1, 1) === 1 && startSize(
   const inch = [startSize(20, 0.1, 1), startSize(254, 0.1, 1), smallerSize(25.4), smallerSize(12.7)].map((v) => +(v / 25.4).toFixed(9));
   setUnits("mm");
   check("inch project: start sizes 0.08 and 1 in, then down through 0.5 and 0.2 in", inch.join() === "0.08,1,0.5,0.2", inch);
+  // A pattern's first spacing and a sketch corner's first round, too (24 mm and 2 mm were 0.945 and 0.079 in).
+  const { patternSpacing, roundSig } = await import("../src/geom");
+  setUnits("in");
+  const more = [patternSpacing(20), roundSig(2)].map((v) => +(v / 25.4).toFixed(9));
+  setUnits("mm");
+  check("inch project: a pattern's spacing and a round start round in inches (0.94, 0.079)", more.join() === "0.94,0.079" && patternSpacing(20) === 24 && roundSig(217.4) === 220, more);
 }
 {
   const run: number[] = [300];
