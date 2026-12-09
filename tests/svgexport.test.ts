@@ -41,4 +41,19 @@ check("read back: the construction line is construction still, the rest is not",
 const onlyCon = parseSVG(sketchToSVG([sketch[sketch.length - 1]])).entities;
 check("...a drawing of construction only comes in as plain curves", onlyCon.length === 1 && !onlyCon[0].construction);
 check("nothing drawn: still a file", /^<\?xml/.test(sketchToSVG([])) && !sketchToSVG([]).includes("NaN") && !sketchToSVG([]).includes("Infinity"));
+{
+  // A 400 mm spline: the file's polyline within 0.01 mm of the curve (it was 0.28 mm off, 16 points a span).
+  const { splinePoints } = await import("../src/sketch/curves");
+  const pts: Vec2[] = [[0, 0], [200, 150], [400, 0]];
+  const d = /<path d="M([^"]+)"/.exec(sketchToSVG([{ id: "s", kind: "spline", points: pts, closed: false, mode: "fit" }]))![1];
+  const poly = d.split(" L").map((s) => s.trim().split(" ").map(Number)).map((p): Vec2 => [p[0], -p[1]]);
+  const off = (p: Vec2) => Math.min(...poly.slice(1).map((b, i) => {
+    const a = poly[i];
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+  }));
+  const worst = Math.max(...splinePoints(pts, false, "fit", 1000).map(off));
+  check("a long spline: within 0.01 mm of the curve", worst < 0.01, worst.toFixed(4));
+}
 process.exit(failed ? 1 : 0);
