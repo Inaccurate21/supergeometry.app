@@ -23,6 +23,7 @@ import { OSNAP_LIST, settings, type Osnap } from "../settings";
 import type { AutoTag } from "../ui/autoSizes";
 import { isCoarse, screenClass } from "../device";
 import { arcFrom3, closestOnPrim, entityPolylines, entityPrims, evalPrim, splineHeights } from "../sketch/curves";
+import { conicSpline, equationSpline } from "../sketch/equation";
 import {
   offsetChain,
   outlineOffsetCurves,
@@ -184,6 +185,7 @@ const GUIDE_NAMES: Partial<Record<Kind, string>> = { bodyDraw: "3D Sketch", patt
 
 function hintOf(kind: Kind): string {
   if (kind === "arc" && memory.arc === "center") return "Tap the centre, then where the arc starts, then where it ends.";
+  if (kind === "arc" && memory.arc === "conic") return "Tap where the conic starts and ends, then the corner both ends head to. Rho sets how full it is (0.5: a parabola).";
   if (kind === "rect" && memory.rect === "center") return "Tap the centre, then a corner.";
   if (kind === "rect" && memory.rect === "3pt") return "Tap two corners along one side, then tap to set the width.";
   if (kind === "circle" && memory.circle === "2pt") return "Tap two points on opposite sides of the circle.";
@@ -208,7 +210,10 @@ function describePieces(es: SketchEntity[]): string {
   return [part(n("line"), "line", "lines"), part(n("arc"), "arc", "arcs"), part(n("circle"), "circle", "circles"), part(n("spline"), "curve", "curves")].filter(Boolean).join(", ");
 }
 
-const memory = { arc: "3pt" as "3pt" | "center", circle: "center" as "center" | "2pt" | "3pt", corner: "round" as "round" | "chamfer", textFont: "roboto", trim: "cut" as "cut" | "join", offsetMode: "chain" as "edge" | "chain", pattern: "patternLinear" as "patternLinear" | "patternCircular", rect: "center" as "diagonal" | "center" | "3pt", ellipse: "center" as "center" | "axis" | "box", slot: "cc" as "cc" | "overall" | "center", spline: "fit" as "fit" | "control" | "draw", sides: 6, fillet: 2, offset: 2, textSize: storedTextSize(), textAlign: "left" as TextAlign, split: "middle" as "middle" | "point", polygon: "inscribed" as "inscribed" | "circumscribed" | "edge" };
+const memory = { arc: "3pt" as "3pt" | "center" | "conic", rho: 0.5, circle: "center" as "center" | "2pt" | "3pt", corner: "round" as "round" | "chamfer", textFont: "roboto", trim: "cut" as "cut" | "join", offsetMode: "chain" as "edge" | "chain", pattern: "patternLinear" as "patternLinear" | "patternCircular", rect: "center" as "diagonal" | "center" | "3pt", ellipse: "center" as "center" | "axis" | "box", slot: "cc" as "cc" | "overall" | "center", spline: "fit" as "fit" | "control" | "draw", sides: 6, fillet: 2, offset: 2, textSize: storedTextSize(), textAlign: "left" as TextAlign, split: "middle" as "middle" | "point", polygon: "inscribed" as "inscribed" | "circumscribed" | "edge" };
+
+/** The last equation curve typed: the next starts from it. */
+let equationMemory = { x: "20*cos(t)", y: "10*sin(t)", t0: "0", t1: "2*pi", n: "48" };
 
 /** Fill Pattern as it was last used: the next shape filled starts the same. */
 // (Its sizes are shares of the shape filled, in hundredths: 5 is about twenty rows across a shape of any size.)
@@ -218,7 +223,7 @@ const fillMemory: Omit<SketchFill, "id" | "at"> = { kind: "lines", spacing: 5, a
  * The way each tool draws (Rectangle: Center, Diagonal...) survives a reload:
  * a window drawn all by centre rectangles came back to Diagonal halfway through.
  */
-const VARIANTS: Record<string, readonly string[]> = { ellipse: ["center", "axis", "box"], slot: ["cc", "overall", "center"], rect: ["diagonal", "center", "3pt"], circle: ["center", "2pt", "3pt"], arc: ["3pt", "center"], spline: ["fit", "control", "draw"], corner: ["round", "chamfer"], trim: ["cut", "join"], split: ["middle", "point"], polygon: ["inscribed", "circumscribed", "edge"] };
+const VARIANTS: Record<string, readonly string[]> = { ellipse: ["center", "axis", "box"], slot: ["cc", "overall", "center"], rect: ["diagonal", "center", "3pt"], circle: ["center", "2pt", "3pt"], arc: ["3pt", "center", "conic"], spline: ["fit", "control", "draw"], corner: ["round", "chamfer"], trim: ["cut", "join"], split: ["middle", "point"], polygon: ["inscribed", "circumscribed", "edge"] };
 try {
   const saved = JSON.parse(localStorage.getItem("sg.sketchVariants") ?? "{}") as Record<string, string>;
   for (const [k, v] of Object.entries(saved)) if (VARIANTS[k]?.includes(v)) (memory as unknown as Record<string, string>)[k] = v;
@@ -1482,8 +1487,14 @@ export class SketchTool implements Tool {
       t("select", "Select", "pointer", "V"),
       // An empty sketch with no drawing tool on: Line is the next step (it, and Draw round it, pulse).
       t("line", "Line", "line", "L", { pulse: !this.entities.length && this.kind === "select" }),
-      t("arc", "Arc", "arc", "A", { sub: memory.arc === "center" ? "Center" : "3 Points", children: variant("arc", "arc", [["3pt", "3 Points"], ["center", "Center"]]) }),
-      t("spline", "Spline", "spline", "I", { sub: memory.spline === "fit" ? "Fit" : memory.spline === "draw" ? "Draw" : "Control", children: variant("spline", "spline", [["fit", "Fit points", "Fit"], ["control", "Control points", "Control"], ["draw", "Draw (freehand)", "Freehand"]]) }),
+      t("arc", "Arc", "arc", "A", { sub: memory.arc === "center" ? "Center" : memory.arc === "conic" ? "Conic" : "3 Points", children: variant("arc", "arc", [["3pt", "3 Points"], ["center", "Center"], ["conic", "Conic", "start, end, then the corner they head to"]]) }),
+      t("spline", "Spline", "spline", "I", {
+        sub: memory.spline === "fit" ? "Fit" : memory.spline === "draw" ? "Draw" : "Control",
+        children: [
+          ...variant("spline", "spline", [["fit", "Fit points", "Fit"], ["control", "Control points", "Control"], ["draw", "Draw (freehand)", "Freehand"]]),
+          { id: "spline-equation", label: "Equation curve", brief: "x(t) and y(t) typed as formulas", icon: "spline", run: () => void this.equationCurve() } as ToolItem,
+        ],
+      }),
       t("rect", "Rectangle", "rect", "R", { sub: { diagonal: "Diagonal", center: "Center", "3pt": "3 Points" }[memory.rect], children: variant("rect", "rect", [["center", "Center"], ["diagonal", "Diagonal"], ["3pt", "3 Points"]]) }),
       t("circle", "Circle", "circle", "C", { sub: { center: "Center", "2pt": "2 Points", "3pt": "3 Points" }[memory.circle], children: variant("circle", "circle", [["center", "Center"], ["2pt", "2 Points"], ["3pt", "3 Points"]]) }),
       t("ellipse", "Ellipse", "ellipse", undefined, { sub: { center: "Center", axis: "Axis ends", box: "In a box" }[memory.ellipse], children: variant("ellipse", "ellipse", [["center", "Center"], ["axis", "Axis ends"], ["box", "In a box (2 corners)"]]) }),
@@ -2146,7 +2157,9 @@ export class SketchTool implements Tool {
           if (this.pts.length === 1) items.push(lock("r", "Radius"), lock("a0", "Start angle", "angle"));
           else if (this.pts.length === 2) items.push(lock("a1", "End angle", "angle"));
         } else if (this.pts.length === 1) items.push(lock("len", "Length"), lock("ang", "Angle", "angle"));
-        else if (this.pts.length === 2) items.push(lock("r", "Radius"));
+        else if (this.pts.length === 2 && memory.arc !== "conic") items.push(lock("r", "Radius"));
+        // A conic: how full it is, any time while it is drawn.
+        if (memory.arc === "conic") items.push({ type: "number", label: "Rho", value: memory.rho, kind: "number", min: 0.01, onInput: (v) => ((memory.rho = Math.max(0.01, Math.min(0.99, v))), this.refreshPreview()) });
         break;
       case "rect":
         if (this.pts.length === 1 && memory.rect !== "3pt") items.push(lock("w", "Width"), lock("h", "Height"));
@@ -5304,6 +5317,11 @@ export class SketchTool implements Tool {
             // bend is then the radius's, wherever the pointer was - kept tangent as well, the sketch could not be solved.)
             for (const curve of new Set(L.r === undefined ? (this.cursor?.tan ?? []) : [])) cs.push({ id: uid(), type: "tangent", curves: [curve, e.id] });
           }
+          // A conic's ends stay on what they were tapped on too.
+          if (e.kind === "spline" && k === "arc" && settings.value.autoConstrain) {
+            if (this.startRef) cs.push({ id: uid(), type: "coincident", pts: [{ e: e.id, p: "k0" }, this.startRef] });
+            if (this.secondRef) cs.push({ id: uid(), type: "coincident", pts: [{ e: e.id, p: `k${e.points.length - 1}` }, this.secondRef] });
+          }
           this.secondRef = null;
         }
         this.pts = [];
@@ -5311,8 +5329,8 @@ export class SketchTool implements Tool {
         this.typedThisShape = false;
         this.app.ui.setLabel(0, 0, null);
         if (e) this.commitAdd([e], cs);
-        // A closed shape: back to Select (an arc is open - keep drawing them).
-        if (e && e.kind !== "arc") {
+        // A closed shape: back to Select (an arc is open - keep drawing them; a conic too).
+        if (e && e.kind !== "arc" && !(k === "arc" && memory.arc === "conic")) {
           this.shapeClosed();
           // (A circle with no size typed: its diameter box beside it, to type now.)
           if (e.kind === "circle" && !cs.some((c) => c.type === "dim")) {
@@ -5347,6 +5365,41 @@ export class SketchTool implements Tool {
     // leaves no pointer to go by - the shape went, before).
     if (this.pts.length && Object.keys(this.locks).length) return this.finishTyped();
     this.resetDrawing();
+  }
+
+  /** Equation curve: x(t) and y(t) typed as formulas, made a spline through its points (asked again till it reads). */
+  private async equationCurve(): Promise<void> {
+    let v = equationMemory;
+    for (;;) {
+      const got = await this.app.ui.dialog(
+        "Equation curve",
+        [
+          { key: "x", label: "x(t)", value: v.x, placeholder: "20*cos(t)" },
+          { key: "y", label: "y(t)", value: v.y, placeholder: "10*sin(t)" },
+          { key: "t0", label: "t from", value: v.t0 },
+          { key: "t1", label: "t to", value: v.t1, placeholder: "2*pi" },
+          { key: "n", label: "Points", value: v.n },
+        ],
+        `In ${UNIT_LABEL[units()]}, from the sketch's origin. Angles in radians (t from 0 to 2*pi goes round once). sin cos tan sqrt abs exp ln log pow min max, pi and e can be used.`,
+        { label: "Add", icon: "spline" },
+      );
+      if (!got) return;
+      v = equationMemory = { x: got.x, y: got.y, t0: got.t0, t1: got.t1, n: got.n };
+      try {
+        const num = (text: string, what: string) => {
+          const r = evaluate(text, "number");
+          if (r === null) throw new Error(`${what} can't be read`);
+          return r;
+        };
+        const mm = 1 / toDisplay(1);
+        const e = equationSpline(uid(), `(${got.x})*${mm}`, `(${got.y})*${mm}`, num(got.t0, "t from"), num(got.t1, "t to"), num(got.n, "Points"));
+        this.commitAdd([e]);
+        this.app.ui.toast(`Equation curve added (${e.kind === "spline" ? e.points.length : 0} points)`);
+        return;
+      } catch (err) {
+        this.app.ui.toast(`Equation curve: ${(err as Error).message}`, "error");
+      }
+    }
   }
 
   private finishSpline(closed: boolean): void {
@@ -5445,6 +5498,7 @@ export class SketchTool implements Tool {
         if (!b) return null;
         if (!c) return { id, kind: "line", a, b };
         if (memory.arc === "center") return centreArc(id, a, b, c, this.locks.a1 !== undefined);
+        if (memory.arc === "conic") return conicSpline(id, a, c, b, memory.rho);
         return arcFrom3(a, c, b) ? { id, kind: "arc", a, m: c, b } : null;
       case "rect": {
         if (!b) return null;

@@ -3,6 +3,7 @@
 import type { SketchConstraint, SketchEntity } from "../src/doc/types";
 import { addForUser, applicable, definedCurves, endFrame, measureConstraint, setValueStrict, solve, withLeads } from "../src/sketch/constraints";
 import { entityPrims, splinePoints } from "../src/sketch/curves";
+import { conicPoint, conicSpline, equationSpline, formula } from "../src/sketch/equation";
 
 let failed = 0;
 const check = (name: string, ok: boolean, info?: unknown) => {
@@ -108,6 +109,66 @@ const off = (p: number[], a: number[], b: number[]) => {
   const r = addForUser(withLeads([line, sp], built), [{ id: "f", type: "fix", pts: [{ e: "ln", p: "a" }, { e: "ln", p: "b" }] }], built, "ln");
   const fs = endFrame(r.result.entities[1], "k0")!;
   check("a spline smooth to a line: along it, unbent at the join", r.ok && Math.abs(fs.t[1]) < 1e-6 && fs.t[0] > 0 && Math.abs(fs.k) < 1e-6, fs);
+}
+
+// --- Conic: between two ends, heading for the corner; rho 0.5 is a parabola.
+{
+  const a: [number, number] = [0, 0];
+  const apex: [number, number] = [10, 10];
+  const b: [number, number] = [20, 0];
+  const c = conicSpline("cn", a, apex, b, 0.5) as Extract<SketchEntity, { kind: "spline" }>;
+  check("a conic is a spline from one end to the other", c.points[0][0] === 0 && c.points[c.points.length - 1][0] === 20 && !c.closed);
+  // A parabola through (0,0), (20,0) with tangents meeting at (10,10): y = x(20-x)/20, top 5 at x = 10.
+  const prim = entityPrims(c)[0] as any;
+  const worst = Math.max(...(prim.pts as [number, number][]).map(([x, y]) => Math.abs(y - (x * (20 - x)) / 20)));
+  check("rho 0.5: the drawn curve is the parabola (within 0.01)", worst < 0.01, worst);
+  const s0 = endFrame(c, "k0")!;
+  check("…leaving its start straight for the corner", Math.abs(s0.t[0] - Math.SQRT1_2) < 1e-3 && Math.abs(s0.t[1] - Math.SQRT1_2) < 1e-3, s0.t);
+  const full = conicPoint(a, apex, b, 0.8, 0.5);
+  const flat = conicPoint(a, apex, b, 0.2, 0.5);
+  check("more rho runs nearer the corner, less runs flatter", full[1] > 5 && flat[1] < 5, [full, flat]);
+  // rho = 1/(1+sqrt2) on a square corner: a quarter circle.
+  const q = conicSpline("q", [10, 0], [10, 10], [0, 10], 1 / (1 + Math.SQRT2)) as Extract<SketchEntity, { kind: "spline" }>;
+  const qp = (entityPrims(q)[0] as any).pts as [number, number][];
+  const off = Math.max(...qp.map(([x, y]) => Math.abs(Math.hypot(x, y) - 10)));
+  check("rho 0.414 on a square corner: a quarter circle (within 0.01)", off < 0.01, off);
+  check("no conic when its three points lie on a line, or rho is 0 or 1", conicSpline("x", a, [10, 0], b, 0.5) === null && conicSpline("x", a, apex, b, 1) === null);
+}
+
+// --- Equation curves.
+{
+  check("formulas read: 2t+1 at 3 is 7", formula("2t+1")(3) === 7);
+  check("…powers, brackets, functions: (t+1)^2 + sqrt(16) - cos(0) at 1 is 7", Math.abs(formula("(t+1)^2 + sqrt(16) - cos(0)")(1) - 7) < 1e-12);
+  check("…pi, e, min/max/pow, a decimal comma", Math.abs(formula("pi")(0) - Math.PI) < 1e-15 && formula("max(2, pow(t, 2))")(3) === 9 && formula("2,5*t")(2) === 5 && Math.abs(formula("e")(0) - Math.E) < 1e-15);
+  check("…-t^2 is minus (t squared)", formula("-t^2")(3) === -9);
+  let threw = "";
+  try {
+    formula("sin(t");
+  } catch (err) {
+    threw = (err as Error).message;
+  }
+  check("a bracket left open is said", /bracket/.test(threw), threw);
+  try {
+    formula("foo(t)");
+    threw = "";
+  } catch (err) {
+    threw = (err as Error).message;
+  }
+  check("an unknown name is said", /Unknown name/.test(threw), threw);
+  const ell = equationSpline("eq", "20*cos(t)", "10*sin(t)", 0, 2 * Math.PI, 48) as Extract<SketchEntity, { kind: "spline" }>;
+  check("an ellipse by equation comes back to its start: a closed curve", ell.closed && ell.points.length === 47, ell.points.length);
+  const ep = (entityPrims(ell)[0] as any).pts as [number, number][];
+  const offE = Math.max(...ep.map(([x, y]) => Math.abs((x / 20) ** 2 + (y / 10) ** 2 - 1)));
+  check("…and the drawn curve is on the ellipse (within 0.5%)", offE < 0.005, offE);
+  const par = equationSpline("p", "t", "t^2/10", -10, 10, 21) as Extract<SketchEntity, { kind: "spline" }>;
+  check("y = x²/10 from -10 to 10: open, through (0,0) and (10,10)", !par.closed && par.points.some((p) => p[0] === 0 && p[1] === 0) && par.points[20][1] === 10);
+  let bad = "";
+  try {
+    equationSpline("b", "t", "ln(t)", -1, 1, 10);
+  } catch (err) {
+    bad = (err as Error).message;
+  }
+  check("a curve with no value somewhere is refused, saying where", /No value at t/.test(bad), bad);
 }
 
 console.log(failed ? `${failed} FAILED` : "all passed");
