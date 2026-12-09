@@ -543,7 +543,7 @@ export class App implements AppContext {
     file("STL", "For 3D printing (every slicer opens it)", () => void this.export("stl"));
     file("STEP", "For other CAD programs", () => void this.export("step"));
     file("Picture", "A PNG of the view as it is now", () => this.ui.runRight("shot"));
-    file("Render", "A photograph-like picture: materials, light, soft shadows", () => this.setTool(new RenderTool(this)));
+    file("Render", "Photographs of the model: shots from many sides at once, light, looks, a gallery, a turntable", () => this.setTool(new RenderTool(this)));
     const one = bodiesOf(this.selection).length === 1 ? bodiesOf(this.selection)[0] : this.view.bodyList.length === 1 ? this.view.bodyList[0].id : "";
     if (one) file("Orientation", "Which way up, and does it fit the bed", () => this.setTool(new PrintOrientTool(this, one)));
     box.append(head, check, row);
@@ -2502,7 +2502,7 @@ export class App implements AppContext {
             ],
           },
           // A picture as a photograph; the project as it was at named points.
-          { id: "renderM", label: "Render", icon: "eye", sub: "a photograph-like picture", beta: true, run: () => this.setTool(new RenderTool(this)) },
+          { id: "renderM", label: "Render", icon: "eye", sub: "photographs: shots, gallery, turntable", beta: true, run: () => this.setTool(new RenderTool(this)) },
           { id: "scripts", label: "Scripts", icon: "menu", sub: "a few lines that make steps (macros)", beta: true, run: () => this.scripts() },
           { id: "versionsM", label: "Versions", icon: "file", sub: "the project kept under a name, to come back to", run: () => void this.versions() },
         ],
@@ -2527,7 +2527,7 @@ export class App implements AppContext {
           { id: "save", label: "Save", icon: "file", run: () => void this.saveProject() },
           { id: "saveAs", label: "Save as…", icon: "file", run: () => void this.saveProjectAs() },
           { id: "versions", label: "Versions", icon: "file", run: () => void this.versions() },
-          { id: "render", label: "Render", icon: "eye", sub: "a photograph-like picture", run: () => this.setTool(new RenderTool(this)) },
+          { id: "render", label: "Render", icon: "eye", sub: "photographs: shots, gallery, turntable", run: () => this.setTool(new RenderTool(this)) },
           { id: "undo", label: "Undo", icon: "undo", run: () => this.undo() },
           { id: "redo", label: "Redo", icon: "redo", run: () => this.redo() },
           { id: "fit", label: "Fit the view", icon: "fit", run: () => this.fit() },
@@ -3402,6 +3402,10 @@ export class App implements AppContext {
 
   /** Which library project is open; null until the saved project is read. */
   private projectId: string | null = null;
+
+  projectKey(): string {
+    return this.projectId ?? "unsaved";
+  }
   /** A save not yet copied into the project list, and when the last copy went in. */
   private unkept: string | null = null;
   private keptAt = Date.now();

@@ -4,7 +4,7 @@ import { pointInPoly } from "../sketch/curves";
 import { groupsWithGaps } from "./historyGroups";
 import { resolveDoc } from "./params";
 import { currentProjectId, keepProject, libraryEntries, newProjectId, projectText } from "./library";
-import { emptyDoc, type Feature, type FeatureType, type ProjectDoc, type SketchEntity } from "./types";
+import { emptyDoc, type Feature, type FeatureType, type ProjectDoc, type SketchEntity, type Vec3 } from "./types";
 
 /** While set, commits made under the same key join into one undo step. */
 let mergeKey: object | null = null;
@@ -622,6 +622,41 @@ function cleanLooks(doc: ProjectDoc): void {
   if (Array.isArray(doc.customMaterials)) for (const m of doc.customMaterials) m.color = typeof m.color === "string" && hex.test(m.color) ? six(m.color) : "#9aa3ad";
 }
 
+/** Render's shots and looks from a file: kept to what they are (numbers, names, "#rrggbb"); anything else dropped. */
+function cleanRender(r: unknown): ProjectDoc["render"] {
+  if (!r || typeof r !== "object") return undefined;
+  const raw = r as { shots?: unknown; looks?: unknown };
+  const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+  const shots = (Array.isArray(raw.shots) ? raw.shots : []).flatMap((s) => {
+    if (!s || typeof s !== "object") return [];
+    const x = s as Record<string, unknown>;
+    const target = x.target;
+    if (typeof x.name !== "string" || !Array.isArray(target) || target.length !== 3 || !target.every(num) || !num(x.distance) || !(x.distance > 0) || !num(x.azimuth) || !num(x.elevation)) return [];
+    return [{
+      id: typeof x.id === "string" && x.id ? x.id : newId("shot"),
+      name: x.name.slice(0, 80),
+      target: target as Vec3,
+      distance: x.distance,
+      azimuth: x.azimuth,
+      elevation: x.elevation,
+      ortho: x.ortho === true,
+      on: x.on !== false,
+      ...(x.fit === true ? { fit: true } : {}),
+      ...(num(x.lens) && x.lens >= 8 && x.lens <= 1200 ? { lens: x.lens } : {}),
+    }];
+  });
+  const hex = /^#[0-9a-f]{6}$/i;
+  const looks: Record<string, { look: string; color?: string }> = {};
+  if (raw.looks && typeof raw.looks === "object" && !Array.isArray(raw.looks))
+    for (const [id, l] of Object.entries(raw.looks as Record<string, unknown>)) {
+      if (!l || typeof l !== "object") continue;
+      const x = l as Record<string, unknown>;
+      if (typeof x.look !== "string") continue;
+      looks[id] = { look: x.look.slice(0, 40), ...(typeof x.color === "string" && hex.test(x.color) ? { color: x.color } : {}) };
+    }
+  return shots.length || Object.keys(looks).length ? { shots, looks } : undefined;
+}
+
 export function migrate(raw: unknown): ProjectDoc {
   const out = migrate0(raw);
   cleanLooks(out);
@@ -633,6 +668,8 @@ export function migrate(raw: unknown): ProjectDoc {
       : undefined;
     if (!out.configurations?.length) delete out.configurations;
   }
+  if (out.render !== undefined) out.render = cleanRender(out.render);
+  if (!out.render) delete out.render;
   // One step, once: a step saved several times over (a tool's Done run again after it had closed put the same step
   // in again) is kept where it first stands - the others built nothing and only crowded History.
   const seen = new Set<string>();

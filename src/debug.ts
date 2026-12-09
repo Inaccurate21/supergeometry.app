@@ -496,6 +496,12 @@ export function installDebug(app: App): void {
 
     /** The project as saved (JSON). */
     save: () => JSON.stringify(app.store.doc),
+    /** Where the view's camera is (as a saved view keeps it), its kind, and the shown bodies' box. */
+    camera: () => {
+      const c = app.view.camera as { isPerspectiveCamera?: boolean; fov?: number; position: { x: number; y: number; z: number } };
+      const b = app.view.bounds();
+      return { ...app.view.cam.savedView("now"), perspective: !!c.isPerspectiveCamera, fov: c.fov, position: [c.position.x, c.position.y, c.position.z], box: b.isEmpty() ? null : [b.min.toArray(), b.max.toArray()], canvas: [app.view.canvas.clientWidth, app.view.canvas.clientHeight] };
+    },
 
     /**
      * Open a project (its JSON, as text or object) as a new one in the

@@ -1370,6 +1370,29 @@ export interface PinDef {
   pmi?: "note" | "datum" | "fcf" | "surface";
 }
 
+/** Render: a place for the camera kept for pictures (a shot). */
+export interface RenderShot extends SavedView {
+  id: string;
+  /** Picked for "Render the shots". */
+  on: boolean;
+  /** The model fitted in the picture (standard views), or the picture exactly as the view was (a view kept by hand). */
+  fit?: boolean;
+  /** Its own lens, mm (as on 35 mm film); missing: as the render's settings say. */
+  lens?: number;
+}
+
+/** Render: how a body looks in pictures - a look from the list (render/looks.ts), and a colour of its own. */
+export interface RenderLook {
+  look: string;
+  color?: string;
+}
+
+/** Render's part of a project: its shots and its bodies' looks. */
+export interface RenderSetup {
+  shots: RenderShot[];
+  looks: Record<string, RenderLook>;
+}
+
 export interface ProjectDoc {
   format: "super";
   version: 2;
@@ -1403,6 +1426,8 @@ export interface ProjectDoc {
   activeConfig?: string;
   /** How single faces look: a colour of their own, an image laid on them (a decal: a label, a logo). Shown, not made. */
   faceLooks?: FaceLook[];
+  /** Render: shots and looks (render/setup.ts). */
+  render?: RenderSetup;
   /** BIM: the material of each body (a material id, by body id). */
   materials?: Record<string, string>;
   /** BIM: the project's own materials (beside the library's). */

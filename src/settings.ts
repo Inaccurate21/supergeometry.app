@@ -117,6 +117,8 @@ export interface Settings {
   scripts: { name: string; code: string }[];
   /** Laser / Cut Layout's last settings: sheet, gaps, kerf, machine. */
   cutSetup: { w: number; h: number; gap: number; kerf: number; power: number; feed: number; passes: number; mode: "laser" | "knife"; z: number };
+  /** Render's own choices (render/setup.ts: RenderPrefs), kept between pictures and projects. */
+  renderPrefs: Record<string, unknown>;
   /** A rectangle or a polygon drawn is its sides, lines joined at the corners (as Fusion's): one side can be picked, sized or deleted alone. */
   shapesAsLines: boolean;
   showGuidePoints: boolean;
@@ -409,6 +411,7 @@ const DEFAULTS: Settings = {
   printBed: [220, 220, 250],
   scripts: [],
   cutSetup: { w: 600, h: 400, gap: 3, kerf: 0.15, power: 1000, feed: 1200, passes: 1, mode: "laser", z: 1 },
+  renderPrefs: {},
   shapesAsLines: true,
   showGuidePoints: true,
   showSnapHints: true,

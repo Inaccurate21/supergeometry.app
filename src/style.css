@@ -11168,20 +11168,478 @@ button.auto-size {
 }
 
 /* Render: the last picture, top left over the view. */
+/* Render studio: a window at the right of the view (a sheet at the bottom on a phone). */
+.render-studio {
+  position: fixed;
+  right: calc(8px + var(--safe-r));
+  top: calc(56px + var(--safe-t));
+  bottom: calc(12px + var(--safe-b));
+  width: min(370px, calc(100vw - 16px));
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: var(--chrome-solid);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.4);
+  color: var(--text);
+  font-size: 13px;
+}
+.render-studio.folded {
+  bottom: auto;
+}
+.render-studio.folded > :not(.rs-head) {
+  display: none;
+}
+.render-studio.folded .rs-fold svg {
+  transform: rotate(180deg);
+}
+.rs-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.rs-head .panel-title {
+  flex: 1;
+}
+.rs-shown {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.rs-thumb {
+  width: 100%;
+  height: auto;
+  max-height: 22vh;
+  object-fit: contain;
+  border-radius: 8px;
+  cursor: zoom-in;
+  background: repeating-conic-gradient(#3a3d43 0 25%, #2c2f34 0 50%) 0 0 / 14px 14px;
+}
+.rs-bar {
+  height: 3px;
+  width: 0;
+  background: var(--accent);
+  border-radius: 2px;
+  transition: width 0.2s;
+}
+.rs-info:empty {
+  display: none;
+}
+.rs-tabs {
+  display: flex;
+  gap: 2px;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 9px;
+  padding: 2px;
+}
+.rs-tab {
+  flex: 1;
+  min-height: 32px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.rs-tab.on {
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 600;
+}
+.rs-body {
+  flex: 1;
+  min-height: 80px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-right: 2px;
+}
+.rs-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+}
+.rs-label {
+  flex: 0 0 40%;
+  color: var(--muted);
+}
+.rs-ctl {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.rs-select,
+.rs-text,
+.rs-num input {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  padding: 0 6px;
+  font: inherit;
+}
+.rs-select option {
+  background: var(--chrome-solid);
+}
+.rs-num {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+}
+.rs-unit,
+.rs-dim {
+  color: var(--muted);
+  font-size: 12px;
+}
+.rs-range {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+}
+.rs-range input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+.rs-val {
+  min-width: 52px;
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.rs-check {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+.rs-colour {
+  width: 40px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: none;
+}
+.rs-note {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.rs-section {
+  margin-top: 6px;
+  font-weight: 600;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.rs-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.rs-mini {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+}
+.rs-mini svg {
+  width: 16px;
+  height: 16px;
+}
+.rs-look .rs-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rs-shots {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rs-shot {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.rs-shot-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.rs-shot-name {
+  font-weight: 600;
+  text-align: left;
+  min-height: 28px;
+}
+.rs-shot-name:hover {
+  color: var(--accent);
+}
+.rs-shot-how {
+  color: var(--muted);
+  font-size: 12px;
+  flex: 1;
+}
+.rs-shot-fit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+.rs-shot-lens {
+  flex: 0 1 110px;
+  min-height: 28px;
+}
+.rs-shot-btns {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+.rs-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.rs-actions > .text-btn {
+  justify-content: center;
+}
+.rs-actions .text-btn.primary .rs-dim {
+  color: rgba(255, 255, 255, 0.75);
+}
+.rs-status {
+  color: var(--muted);
+  font-size: 12px;
+}
+.text-btn.danger {
+  color: var(--danger);
+}
+@media (max-width: 700px) {
+  .render-studio {
+    left: 0;
+    right: 0;
+    top: auto;
+    width: auto;
+    height: 52vh;
+    bottom: 0;
+    border-radius: 14px 14px 0 0;
+    padding-bottom: calc(10px + var(--safe-b));
+  }
+  .render-studio.folded {
+    height: auto;
+  }
+  /* (The picture shows big over the view: no small copy here.) */
+  .rs-thumb,
+  .rs-info {
+    display: none;
+  }
+  .rs-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .rs-actions > .text-btn.primary {
+    flex: 1 1 100%;
+  }
+  .rs-actions .rs-status {
+    flex: 1 1 100%;
+  }
+}
+
+/* The picture over the view, as it is made. */
 .render-preview {
   position: fixed;
-  left: 12px;
-  top: 64px;
-  width: min(420px, calc(100vw - 24px));
+  left: calc(12px + var(--safe-l));
+  top: calc(64px + var(--safe-t));
+  width: min(56vw, calc(100vw - 410px));
   z-index: 30;
-  pointer-events: none;
 }
-.render-preview img {
+.render-preview.small {
+  width: min(300px, calc(100vw - 24px));
+}
+.render-preview canvas {
   display: block;
   width: 100%;
+  height: auto;
   border-radius: 8px;
+  cursor: zoom-in;
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
   background: repeating-conic-gradient(#ccc 0 25%, #eee 0 50%) 0 0 / 16px 16px;
+}
+.render-preview-x {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  background: rgba(0, 0, 0, 0.5);
+  border-radius: 50%;
+}
+@media (max-width: 700px) {
+  .render-preview {
+    width: min(60vw, 260px);
+  }
+}
+
+/* The frame of the picture on the view. */
+.render-frame {
+  position: fixed;
+  z-index: 5;
+  overflow: hidden;
+  pointer-events: none;
+}
+.render-frame-box {
+  position: absolute;
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.28);
+  border-radius: 2px;
+}
+.render-frame-box.fit {
+  border-style: dashed;
+}
+.render-frame-label {
+  position: absolute;
+  left: 6px;
+  top: 4px;
+  font-size: 11px;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+/* A picture full size. */
+.render-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: rgba(10, 11, 13, 0.96);
+  display: flex;
+  flex-direction: column;
+  outline: none;
+}
+.rv-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: calc(8px + var(--safe-t)) 10px 8px;
+  flex-wrap: wrap;
+}
+.rv-name {
+  font-weight: 600;
+}
+.rv-info {
+  color: var(--muted);
+  font-size: 12px;
+  flex: 1;
+}
+.rv-tools {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.rv-stage {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  cursor: grab;
+}
+.rv-img {
+  max-width: 100%;
+  max-height: 100%;
+  transform-origin: center;
+  user-select: none;
+  background: repeating-conic-gradient(#ccc 0 25%, #eee 0 50%) 0 0 / 16px 16px;
+}
+.rv-nav {
+  position: absolute;
+  top: 50%;
+  width: 44px;
+  height: 64px;
+  margin-top: -32px;
+  font-size: 34px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+}
+.rv-prev {
+  left: 10px;
+}
+.rv-next {
+  right: 10px;
+}
+
+/* The gallery. */
+.dialog.render-gallery {
+  width: min(980px, calc(100vw - 24px));
+  max-height: calc(100vh - 32px);
+}
+.rg-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px;
+  overflow-y: auto;
+  min-height: 120px;
+}
+.rg-card {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.rg-card.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.rg-thumb {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: contain;
+  border-radius: 6px;
+  cursor: zoom-in;
+  background: rgba(255, 255, 255, 0.04);
+}
+.rg-tick {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+}
+.rg-name {
+  font-weight: 600;
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rg-sub {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.rg-btns {
+  display: flex;
+  gap: 2px;
 }
 
 /* More → Scripts */

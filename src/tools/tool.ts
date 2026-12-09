@@ -57,6 +57,8 @@ export interface AppContext {
   pinsInBox?(a: { x: number; y: number }, b: { x: number; y: number }, add: boolean): number;
   /** The row of view tools at the bottom (Section View, Measure, Variables, Isolate). */
   bottomTools(): ToolItem[];
+  /** The open project's key on this device (what its gallery of renders is kept under). */
+  projectKey?(): string;
   readonly store: DocStore;
   readonly kernel: KernelClient;
   readonly view: Viewport;

@@ -291,6 +291,30 @@ export class CameraController {
     return { name, target: this.target.toArray() as Vec3, distance: this.distance, azimuth: this.azimuth, elevation: this.elevation, ortho: this.ortho };
   }
 
+  /**
+   * A camera that looks as `v` does, of this shape (`aspect`), the view itself not moved: what Render takes a shot
+   * through. `fov` (degrees, up and down) for a lens of its own.
+   */
+  cameraAt(v: SavedView, aspect: number, fov = FOV): PerspectiveCamera | OrthographicCamera {
+    let out: PerspectiveCamera | OrthographicCamera = this.persp;
+    const keepAspect = this.aspect;
+    this.borrow(() => {
+      this.aspect = aspect;
+      this.applyState({ target: new Vector3(...v.target), distance: v.distance, azimuth: v.azimuth, elevation: v.elevation, roll: 0 });
+      out = (v.ortho ? this.orthoCam : this.persp).clone();
+    });
+    this.aspect = keepAspect;
+    this.update();
+    if ((out as PerspectiveCamera).isPerspectiveCamera && fov !== FOV) {
+      (out as PerspectiveCamera).fov = fov;
+      out.updateProjectionMatrix();
+    }
+    return out;
+  }
+
+  /** The view's own lens: its angle up and down, degrees. */
+  static readonly FOV = FOV;
+
   restore(v: SavedView): void {
     this.flatForNow = false;
     this.ortho = v.ortho;
