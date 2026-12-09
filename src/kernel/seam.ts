@@ -29,6 +29,32 @@ const len = (a: Vec3) => Math.hypot(a[0], a[1], a[2]);
 
 const ROUND = new Set(["CYLINDRE", "CONE", "SPHERE"]);
 
+/**
+ * A cone's frame, from points on its surface: where its axis is at the reference circle, the two ways across it
+ * and the way along, the reference radius and the half angle. (This build of the kernel cannot hand a cone's own
+ * over - its Cone() throws "unbound type gp_Cone" - so a seam on a countersink or a chamfer's cone failed.)
+ * The surface is P(u, v) = O + (R + v sin a)(cos u X + sin u Y) + v cos a Z.
+ */
+export function coneFrame(ad: Any): { origin: Vec3; x: Vec3; y: Vec3; z: Vec3; r: number; semi: number } {
+  const at = (u: number, v: number): Vec3 => {
+    const p = ad.Value(u, v);
+    try {
+      return [p.X(), p.Y(), p.Z()];
+    } finally {
+      p.delete?.();
+    }
+  };
+  const a = at(0, 0);
+  const origin = mul(add(a, at(Math.PI, 0)), 0.5);
+  const r = len(sub(a, origin));
+  const x = mul(sub(a, origin), 1 / (r || 1));
+  const yv = sub(at(Math.PI / 2, 0), origin);
+  const y = mul(yv, 1 / (len(yv) || 1));
+  const z = cross(x, y);
+  const d = sub(at(0, 1), a);
+  return { origin, x, y, z, r, semi: Math.atan2(dot(d, x), dot(d, z)) };
+}
+
 /** The edges of `now` that lie along one of `olds` (edges of a body it was made from): those edges, or what is left of them. */
 export function edgesAlong(now: Shape3D, olds: Edge[], tol: number): Edge[] {
   const oc = getOC() as Any;
@@ -64,13 +90,14 @@ function cutFor(oc: Any, body: Shape3D, fi: number, edgesOf: Edge[][], ends: Vec
   const marked = all.filter((e) => oc.BRep_Tool.IsClosed(e.wrapped, f.wrapped));
   if (!ends.some((p) => marked.some((s) => away(oc, p, s) <= tol * 10))) return null;
   const ad = new oc.BRepAdaptor_Surface(f.wrapped, true);
-  const g = f.geomType === "CYLINDRE" ? ad.Cylinder() : f.geomType === "CONE" ? ad.Cone() : ad.Sphere();
-  const pos = g.Position();
-  const [loc, xd, yd] = [pos.Location(), pos.XDirection(), pos.YDirection()];
+  const cone = f.geomType === "CONE" ? coneFrame(ad) : null;
+  const g = cone ? null : f.geomType === "CYLINDRE" ? ad.Cylinder() : ad.Sphere();
+  const pos = g?.Position();
+  const [loc, xd, yd] = pos ? [pos.Location(), pos.XDirection(), pos.YDirection()] : [null, null, null];
   try {
-    const origin: Vec3 = [loc.X(), loc.Y(), loc.Z()];
-    const x: Vec3 = [xd.X(), xd.Y(), xd.Z()];
-    const y: Vec3 = [yd.X(), yd.Y(), yd.Z()];
+    const origin: Vec3 = cone ? cone.origin : [loc.X(), loc.Y(), loc.Z()];
+    const x: Vec3 = cone ? cone.x : [xd.X(), xd.Y(), xd.Z()];
+    const y: Vec3 = cone ? cone.y : [yd.X(), yd.Y(), yd.Z()];
     // Where round the axis the face's corners are, as the cut sees them: it passes both sides, so half a turn on is the same place.
     const at = all
       .filter((e) => !seams.includes(e))
@@ -91,7 +118,7 @@ function cutFor(oc: Any, body: Shape3D, fi: number, edgesOf: Edge[][], ends: Vec
     const axis = cross(x, y);
     return { origin, normal: cross(axis, d), x: d, seams };
   } finally {
-    for (const o of [loc, xd, yd, pos, g, ad]) o.delete?.();
+    for (const o of [loc, xd, yd, pos, g, ad]) o?.delete?.();
   }
 }
 
@@ -128,12 +155,15 @@ function oneFace(oc: Any, a: Face, b: Face, shared: Edge[], size: number): Face 
   const loops = rings(rest, size * 1e-5);
   if (!loops?.length) return null;
   const ad = new oc.BRepAdaptor_Surface(a.wrapped, true);
-  const g = a.geomType === "CYLINDRE" ? ad.Cylinder() : a.geomType === "CONE" ? ad.Cone() : ad.Sphere();
-  const pos = g.Position();
-  const ax = pos.Axis();
+  const cone = a.geomType === "CONE" ? coneFrame(ad) : null;
+  const g = cone ? null : a.geomType === "CYLINDRE" ? ad.Cylinder() : ad.Sphere();
+  const pos = g?.Position();
+  const ax = pos?.Axis();
+  // (The same surface with its seam half a turn round: a cone's built again from its frame, X and Y turned over.)
+  const coneAx = cone ? new oc.gp_Ax3(new oc.gp_Pnt(...cone.origin), new oc.gp_Dir(...cone.z), new oc.gp_Dir(...mul(cone.x, -1))) : null;
   try {
-    g.Rotate(ax, Math.PI);
-    const surface = a.geomType === "CYLINDRE" ? new oc.Geom_CylindricalSurface(g) : a.geomType === "CONE" ? new oc.Geom_ConicalSurface(g) : new oc.Geom_SphericalSurface(g);
+    g?.Rotate(ax, Math.PI);
+    const surface = cone ? new oc.Geom_ConicalSurface(coneAx, cone.semi, cone.r) : a.geomType === "CYLINDRE" ? new oc.Geom_CylindricalSurface(g) : new oc.Geom_SphericalSurface(g);
     const wires = loops.map((ring) => {
       const mw = new oc.BRepBuilderAPI_MakeWire();
       try {
@@ -162,7 +192,7 @@ function oneFace(oc: Any, a: Face, b: Face, shared: Edge[], size: number): Face 
       maker.delete();
     }
   } finally {
-    for (const o of [ax, pos, g, ad]) o.delete?.();
+    for (const o of [ax, pos, g, ad, coneAx]) o?.delete?.();
   }
 }
 
