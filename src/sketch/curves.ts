@@ -16,6 +16,8 @@ export interface SplineDef {
   points: Vec2[];
   closed: boolean;
   mode: "fit" | "control";
+  /** Lead points past an open spline's ends (see the entity's `ends`). */
+  ends?: [Vec2 | null, Vec2 | null];
 }
 
 export const SPLINE_PER_SPAN = 16;
@@ -88,7 +90,7 @@ export function entityPrims(e: SketchEntity): Prim[] {
     case "ellipse":
       return [{ t: "ellipse", c: e.center, rx: e.rx, ry: e.ry, rot: e.rotation, a0: e.sweep === undefined ? 0 : (e.a0 ?? 0), sweep: e.sweep ?? TAU, src }];
     case "spline":
-      return [{ t: "spline", pts: splinePoints(e.points, e.closed, e.mode), closed: e.closed && e.points.length > 2, src, ...(e.points.length > 2 ? { ctrl: { points: e.points, closed: e.closed, mode: e.mode } } : {}) }];
+      return [{ t: "spline", pts: splinePoints(e.points, e.closed, e.mode, SPLINE_PER_SPAN, e.ends), closed: e.closed && e.points.length > 2, src, ...(e.points.length > 2 || (e.ends && !e.closed) ? { ctrl: { points: e.points, closed: e.closed, mode: e.mode, ...(e.ends ? { ends: e.ends } : {}) } } : {}) }];
     case "rect":
     case "polygon":
     case "polyline": {
@@ -206,11 +208,11 @@ export function arcFrom3(a: Vec2, m: Vec2, b: Vec2): { c: Vec2; r: number; a0: n
  * Densely sampled spline. "fit" passes through the points (centripetal
  * Catmull-Rom); "control" treats them as B-spline control points.
  */
-export function splinePoints(pts: Vec2[], closed: boolean, mode: "fit" | "control", perSpan = 16): Vec2[] {
+export function splinePoints(pts: Vec2[], closed: boolean, mode: "fit" | "control", perSpan = 16, ends?: [Vec2 | null, Vec2 | null]): Vec2[] {
   if (pts.length < 2) return pts.slice();
-  if (pts.length === 2) return [pts[0], pts[1]];
+  if (pts.length === 2 && (closed || !ends)) return [pts[0], pts[1]];
   const n = pts.length;
-  const get = (i: number): Vec2 => pointAt(pts, i, closed, mode);
+  const get = (i: number): Vec2 => pointAt(pts, i, closed, mode, ends);
   const spans = closed ? n : n - 1;
   const out: Vec2[] = [];
   for (let s = 0; s < spans; s++) {
@@ -226,7 +228,7 @@ export function splinePoints(pts: Vec2[], closed: boolean, mode: "fit" | "contro
 
 /** Exact point on span `s` of a spline (each span is one cubic), u in [0, 1]. */
 export function splineSpanAt(d: SplineDef, s: number, u: number): Vec2 {
-  const get = (i: number): Vec2 => pointAt(d.points, i, d.closed, d.mode);
+  const get = (i: number): Vec2 => pointAt(d.points, i, d.closed, d.mode, d.ends);
   return d.mode === "fit" ? catmull(get(s - 1), get(s), get(s + 1), get(s + 2), u) : bspline(get(s - 1), get(s), get(s + 1), get(s + 2), u);
 }
 
@@ -242,11 +244,16 @@ export function splineSpans(d: SplineDef): number {
  * ends) and leaves them heading towards the neighbour (a repeated end point
  * would leave it at a tangent of its own making - e.g. along a revolve axis,
  * which can't revolve).
+ * `ends`: lead points set by Smooth instead of the mirrored ones.
  */
-function pointAt(pts: Vec2[], i: number, closed: boolean, _mode: "fit" | "control"): Vec2 {
+function pointAt(pts: Vec2[], i: number, closed: boolean, mode: "fit" | "control", ends?: [Vec2 | null, Vec2 | null]): Vec2 {
   const n = pts.length;
   if (closed) return pts[((i % n) + n) % n];
   if (n >= 2) {
+    // A lead point set (Smooth): the way past the end, and so the end's bend. (A curve through its points only:
+    // one bent by its control points would leave its end point for it.)
+    if (mode === "fit" && i === -1 && ends?.[0]) return ends[0];
+    if (mode === "fit" && i === n && ends?.[1]) return ends[1];
     if (i < 0) return [2 * pts[0][0] - pts[1][0], 2 * pts[0][1] - pts[1][1]];
     if (i > n - 1) return [2 * pts[n - 1][0] - pts[n - 2][0], 2 * pts[n - 1][1] - pts[n - 2][1]];
   }

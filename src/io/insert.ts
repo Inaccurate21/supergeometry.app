@@ -600,7 +600,8 @@ function scaled(e: SketchEntity, k: number): SketchEntity {
   if (e.kind === "arc") return { ...e, a: p(e.a), m: p(e.m), b: p(e.b) };
   if (e.kind === "circle") return { ...e, center: p(e.center), radius: e.radius * k };
   if (e.kind === "ellipse") return { ...e, center: p(e.center), rx: e.rx * k, ry: e.ry * k };
-  if (e.kind === "polyline" || e.kind === "spline") return { ...e, points: e.points.map(p) };
+  if (e.kind === "spline") return { ...e, points: e.points.map(p), ...(e.ends ? { ends: [e.ends[0] && p(e.ends[0]), e.ends[1] && p(e.ends[1])] } : {}) };
+  if (e.kind === "polyline") return { ...e, points: e.points.map(p) };
   return e;
 }
 

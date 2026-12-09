@@ -4,7 +4,7 @@
 // from wandering (so the result is the smallest change that satisfies them).
 
 import type { ConstraintType, PointRef, SketchConstraint, SketchEntity, Vec2 } from "../doc/types";
-import { arcFrom3, entityCorners, entityPolylines } from "./curves";
+import { arcFrom3, entityCorners, entityPolylines, splineSpanAt } from "./curves";
 import { mirrorXf, offsetEntity, transformEntity } from "./edit";
 
 // ------------------------------------------------------------- parameters
@@ -34,6 +34,8 @@ function params(e: SketchEntity): number[] {
     case "polygon":
       return [...e.center, e.radius, e.angle];
     case "spline":
+      // Its lead points too (Smooth), after its points.
+      return [...e.points.flat(), ...(e.ends?.[0] ?? []), ...(e.ends?.[1] ?? [])];
     case "polyline":
       return e.points.flat();
   }
@@ -61,6 +63,9 @@ function pullScale(e: SketchEntity, p: number[], stiff: number): number[] {
       return [1, 1, stiff, stiff, r(Math.hypot(e.w, e.h) / 2)];
     case "polygon":
       return [1, 1, stiff, r(e.radius)];
+    case "spline":
+      // Its lead points (Smooth) move sooner than the points it was drawn through: a G2 end bends, the curve stays.
+      return p.map((_, i) => (i < 2 * e.points.length ? 1 : 0.01));
     default:
       return p.map(() => 1);
   }
@@ -86,13 +91,112 @@ function withParams(e: SketchEntity, x: number[]): SketchEntity {
       return { ...e, center: [x[0], x[1]], w: Math.abs(x[2]), h: Math.abs(x[3]), rotation: x[4] };
     case "polygon":
       return { ...e, center: [x[0], x[1]], radius: Math.abs(x[2]), angle: x[3] };
-    case "spline":
+    case "spline": {
+      const n = e.points.length;
+      const pts: Vec2[] = [];
+      for (let i = 0; i < 2 * n; i += 2) pts.push([x[i], x[i + 1]]);
+      if (!e.ends) return { ...e, points: pts };
+      let k = 2 * n;
+      const lead = (had: Vec2 | null): Vec2 | null => (had ? [x[k++], x[k++]] : null);
+      const a = lead(e.ends[0]);
+      return { ...e, points: pts, ends: [a, lead(e.ends[1])] };
+    }
     case "polyline": {
       const pts: Vec2[] = [];
       for (let i = 0; i < x.length; i += 2) pts.push([x[i], x[i + 1]]);
       return { ...e, points: pts };
     }
   }
+}
+
+/**
+ * A curve's end as Smooth (G2) sees it: where it is, the way the curve leaves it (a unit vector into the curve), how
+ * much it bends going that way (1/radius, + to the left) and a length to scale with. Lines, arcs and open splines.
+ */
+export function endFrame(e: SketchEntity, p: string): { at: Vec2; t: Vec2; k: number; len: number } | null {
+  const unit = (v: Vec2): Vec2 | null => {
+    const l = Math.hypot(v[0], v[1]);
+    return l > 1e-12 ? [v[0] / l, v[1] / l] : null;
+  };
+  if (e.kind === "line") {
+    const [at, to] = p === "a" ? [e.a, e.b] : [e.b, e.a];
+    const t = unit([to[0] - at[0], to[1] - at[1]]);
+    return t ? { at, t, k: 0, len: Math.hypot(to[0] - at[0], to[1] - at[1]) } : null;
+  }
+  if (e.kind === "arc") {
+    const c = arcFrom3(e.a, e.m, e.b);
+    if (!c || (p !== "a" && p !== "b")) return null;
+    // Anticlockwise from a to b: bends left that way, right the other.
+    const ccw = c.sweep > 0 ? 1 : -1;
+    const at = p === "a" ? e.a : e.b;
+    const r: Vec2 = [(at[0] - c.c[0]) / c.r, (at[1] - c.c[1]) / c.r];
+    const dir = p === "a" ? ccw : -ccw;
+    return { at, t: [-r[1] * dir, r[0] * dir], k: dir / c.r, len: c.r };
+  }
+  if (e.kind === "spline" && !e.closed && e.points.length >= 2) {
+    const n = e.points.length;
+    const last = p === `k${n - 1}`;
+    if (p !== "k0" && !last) return null;
+    const d = { points: e.points, closed: false, mode: e.mode, ends: e.ends };
+    // The end span is one cubic: its Bezier from four of its points gives the way and the bend exactly.
+    const s = last ? n - 2 : 0;
+    const q = [0, 1 / 3, 2 / 3, 1].map((u) => splineSpanAt(d, s, last ? 1 - u : u));
+    const P0 = q[0];
+    const P3 = q[3];
+    const A: Vec2 = [27 * q[1][0] - 8 * P0[0] - P3[0], 27 * q[1][1] - 8 * P0[1] - P3[1]];
+    const B: Vec2 = [27 * q[2][0] - P0[0] - 8 * P3[0], 27 * q[2][1] - P0[1] - 8 * P3[1]];
+    const P1: Vec2 = [(2 * A[0] - B[0]) / 18, (2 * A[1] - B[1]) / 18];
+    const P2: Vec2 = [(2 * B[0] - A[0]) / 18, (2 * B[1] - A[1]) / 18];
+    const d1: Vec2 = [3 * (P1[0] - P0[0]), 3 * (P1[1] - P0[1])];
+    const d2: Vec2 = [6 * (P2[0] - 2 * P1[0] + P0[0]), 6 * (P2[1] - 2 * P1[1] + P0[1])];
+    const l = Math.hypot(d1[0], d1[1]);
+    if (l < 1e-12) return null;
+    return { at: P0, t: [d1[0] / l, d1[1] / l], k: (d1[0] * d2[1] - d1[1] * d2[0]) / (l * l * l), len: Math.hypot(P3[0] - P0[0], P3[1] - P0[1]) };
+  }
+  return null;
+}
+
+/**
+ * Smooth put on: each spline through its points it joins gets a lead point at that end, where the end headed anyway
+ * (the mirror of its neighbour) - the solver then bends the end by moving it, the spline's points staying put.
+ */
+export function withLeads(entities: SketchEntity[], cs: SketchConstraint[]): SketchEntity[] {
+  const want = new Map<string, Set<number>>();
+  for (const c of cs)
+    if (c.type === "smooth")
+      for (const r of c.pts ?? []) {
+        const e = entities.find((x) => x.id === r.e);
+        if (e?.kind !== "spline" || e.mode !== "fit" || e.closed) continue;
+        const end = r.p === "k0" ? 0 : r.p === `k${e.points.length - 1}` ? 1 : -1;
+        if (end >= 0) want.set(e.id, (want.get(e.id) ?? new Set()).add(end));
+      }
+  if (!want.size) return entities;
+  return entities.map((e) => {
+    const w = want.get(e.id);
+    if (!w || e.kind !== "spline") return e;
+    const n = e.points.length;
+    const mirror = (a: Vec2, b: Vec2): Vec2 => [2 * a[0] - b[0], 2 * a[1] - b[1]];
+    const ends: [Vec2 | null, Vec2 | null] = [e.ends?.[0] ?? null, e.ends?.[1] ?? null];
+    if (w.has(0) && !ends[0]) ends[0] = mirror(e.points[0], e.points[1]);
+    if (w.has(1) && !ends[1]) ends[1] = mirror(e.points[n - 1], e.points[n - 2]);
+    return { ...e, ends };
+  });
+}
+
+/** The ends of two curves that meet (the nearest pair): what Smooth joins. */
+export function smoothEnds(e1: SketchEntity, e2: SketchEntity): [string, string] | null {
+  const ends = (e: SketchEntity): string[] => (e.kind === "line" || e.kind === "arc" ? ["a", "b"] : e.kind === "spline" && !e.closed ? ["k0", `k${e.points.length - 1}`] : []);
+  let best: [string, string] | null = null;
+  let bd = Infinity;
+  for (const a of ends(e1))
+    for (const b of ends(e2)) {
+      const pa = pointOf(e1, a);
+      const pb = pointOf(e2, b);
+      if (!pa || !pb) continue;
+      const d = Math.hypot(pa[0] - pb[0], pa[1] - pb[1]);
+      if (d < bd) [bd, best] = [d, [a, b]];
+    }
+  return best;
 }
 
 /** Named points of an entity (what constraints can grab). */
@@ -284,6 +388,18 @@ function residuals(c: SketchConstraint, get: Lookup): number[] {
       const u = unit(d1);
       const v = unit(d2);
       return [c.type === "parallel" ? u[0] * v[1] - u[1] * v[0] : u[0] * v[0] + u[1] * v[1]];
+    }
+    case "smooth": {
+      // The two ends together, the two ways out opposite each other, and the bends equal as one runs into the other
+      // (the bend going out of one end is the other's going in, the other way round).
+      const [e1, e2] = [E(0), E(1)];
+      const [p1, p2] = [c.pts?.[0]?.p, c.pts?.[1]?.p];
+      if (!e1 || !e2 || !p1 || !p2) return [];
+      const f1 = endFrame(e1, p1);
+      const f2 = endFrame(e2, p2);
+      if (!f1 || !f2) return [];
+      const L = Math.max(1e-6, Math.min(f1.len, f2.len));
+      return [f1.at[0] - f2.at[0], f1.at[1] - f2.at[1], (f1.t[0] * f2.t[1] - f1.t[1] * f2.t[0]) * L, (f1.k + f2.k) * L * L];
     }
     case "collinear": {
       // Both ends of the second line on the first one's way (carried on past its ends).
@@ -1275,6 +1391,12 @@ export function applicable(type: ConstraintType, pts: PointRef[], curves: Sketch
       return lines.length === 2 && curves.length === 2;
     case "equal":
       return curves.length === 2 && (lines.length === 2 || rounds.length === 2);
+    case "smooth": {
+      // A spline through its points with a line, an arc or another such spline, end to end.
+      const fit = (e: SketchEntity) => e.kind === "spline" && !e.closed && e.mode === "fit" && !e.id.startsWith(LINKED);
+      const end = (e: SketchEntity) => e.kind === "line" || (e.kind === "arc" && !!arcFrom3(e.a, e.m, e.b)) || (e.kind === "spline" && !e.closed);
+      return !pts.length && curves.length === 2 && curves.some(fit) && curves.every(end) && !!smoothEnds(curves[0], curves[1]);
+    }
     case "tangent":
       // A circle or an arc with a line or another of them; a line with an ellipse. (It was offered for a circle with
       // anything - a rectangle, a spline, an ellipse - and taken, and did nothing.)
@@ -1578,7 +1700,7 @@ function yieldRank(c: SketchConstraint): number {
   if (c.type === "dim" && c.prop === "angle") return 0;
   if (c.type === "horizontal" || c.type === "vertical" || c.type === "parallel" || c.type === "perpendicular" || c.type === "collinear") return 1;
   if (c.type === "dim" || c.type === "distance") return 2;
-  if (c.type === "equal" || c.type === "symmetric" || c.type === "midpoint" || c.type === "tangent" || c.type === "concentric") return 3;
+  if (c.type === "equal" || c.type === "symmetric" || c.type === "midpoint" || c.type === "tangent" || c.type === "smooth" || c.type === "concentric") return 3;
   if (c.type === "coincident") return 4;
   return 5;
 }

@@ -59,7 +59,7 @@ export function transformEntity(e: SketchEntity, xf: Xf, newId = false): SketchE
       return { ...base, kind: "ellipse", center: xf(e.center), rx: e.rx * k, ry: e.ry * k, rotation: mirrored ? rot - e.rotation : e.rotation + rot, ...(e.sweep === undefined ? {} : { a0: mirrored ? -(e.a0 ?? 0) : (e.a0 ?? 0), sweep: mirrored ? -e.sweep : e.sweep }) };
     case "spline":
       // (Moved, turned or mirrored in the plane, its points stay as far off it; scaled, that much nearer or further.)
-      return { ...base, kind: "spline", points: e.points.map(xf), closed: e.closed, mode: e.mode, ...(e.z ? { z: e.z.map((v) => v * k) } : {}) };
+      return { ...base, kind: "spline", points: e.points.map(xf), closed: e.closed, mode: e.mode, ...(e.z ? { z: e.z.map((v) => v * k) } : {}), ...(e.ends ? { ends: [e.ends[0] && xf(e.ends[0]), e.ends[1] && xf(e.ends[1])] } : {}) };
     case "rect":
       return { ...base, kind: "rect", center: xf(e.center), w: e.w * k, h: e.h * k, rotation: mirrored ? rot - e.rotation : e.rotation + rot };
     case "polygon": {
@@ -588,7 +588,7 @@ function ellipseMeets(e: EllipseE, d: number, k: Carrier, end: "a" | "b"): numbe
 function reverseIf(e: SketchEntity, rev: boolean): SketchEntity {
   if (!rev) return e;
   if (e.kind === "line" || e.kind === "arc") return { ...e, a: e.b, b: e.a } as SketchEntity;
-  if (e.kind === "spline") return { ...e, points: [...e.points].reverse(), ...(e.z ? { z: [...e.z].reverse() } : {}) };
+  if (e.kind === "spline") return { ...e, points: [...e.points].reverse(), ...(e.z ? { z: [...e.z].reverse() } : {}), ...(e.ends ? { ends: [e.ends[1], e.ends[0]] } : {}) };
   if (e.kind === "ellipse" && e.sweep !== undefined) return { ...e, a0: (e.a0 ?? 0) + e.sweep, sweep: -e.sweep };
   return e;
 }
@@ -658,9 +658,14 @@ function moveEnd(e: SketchEntity, end: "a" | "b", to: Vec2): SketchEntity {
   if (e.kind === "spline" && !e.closed) {
     // The end fit point moves there.
     const pts = [...e.points];
-    pts[end === "a" ? 0 : pts.length - 1] = to;
-    // (Its heights stay with its points: the spread above keeps them.)
-    return { ...e, points: pts };
+    const i = end === "a" ? 0 : pts.length - 1;
+    const was = pts[i];
+    pts[i] = to;
+    // (Its heights stay with its points: the spread above keeps them. A lead point there goes along with it.)
+    const lead = e.ends?.[end === "a" ? 0 : 1];
+    if (!lead || !e.ends) return { ...e, points: pts };
+    const moved: Vec2 = [lead[0] + to[0] - was[0], lead[1] + to[1] - was[1]];
+    return { ...e, points: pts, ends: end === "a" ? [moved, e.ends[1]] : [e.ends[0], moved] };
   }
   if (e.kind !== "arc") return e;
   const c = arcFrom3(e.a, e.m, e.b);
@@ -734,7 +739,9 @@ export function joinEnds(entities: SketchEntity[], first: { id: string; at: Vec2
   // A spline carries on to the meeting point (it becomes its new end point).
   const reach = (e: SketchEntity, end: "a" | "b"): SketchEntity => {
     if (e.kind !== "spline") return moveEnd(e, end, to);
-    return { ...e, points: end === "a" ? [to, ...e.points] : [...e.points, to] };
+    // (A lead point at that end led away from the old end: dropped.)
+    const ends: [Vec2 | null, Vec2 | null] | undefined = e.ends && (end === "a" ? [null, e.ends[1]] : [e.ends[0], null]);
+    return { ...e, points: end === "a" ? [to, ...e.points] : [...e.points, to], ...(ends ? { ends } : {}) };
   };
   return entities.map((x) => (x.id === e1.id ? reach(e1, end1) : x.id === e2.id ? reach(e2, end2) : x));
 }

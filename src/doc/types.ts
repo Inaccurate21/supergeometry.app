@@ -35,8 +35,10 @@ export type SketchEntity = EntityBase &
      * that works in the plane (shapes to extrude, constraints, snapping, DXF) goes by its shadow on the plane.
      * `on`: drawn between points on that body (3D Sketch): the body is left as it is; lying on the sketch's plane, it
      * makes shapes with the outline of the body's faces there.
+     * `ends`: an open spline's lead points - where it heads past its first and last point (null, or missing: the
+     * mirror of its neighbour). Set by Smooth (G2): moving one bends the end without moving the points.
      */
-    | { kind: "spline"; points: Vec2[]; closed: boolean; mode: "fit" | "control"; z?: number[]; on?: string }
+    | { kind: "spline"; points: Vec2[]; closed: boolean; mode: "fit" | "control"; z?: number[]; on?: string; ends?: [Vec2 | null, Vec2 | null] }
     | { kind: "rect"; center: Vec2; w: number; h: number; rotation: number }
     | { kind: "polygon"; center: Vec2; radius: number; sides: number; angle: number }
     | { kind: "polyline"; points: Vec2[]; closed: boolean }
@@ -127,6 +129,8 @@ export type ConstraintType =
   | "perpendicular"
   /** Two lines on one straight line (the second's two ends on the first's way): the two sides of a gap stay in line. */
   | "collinear"
+  /** smooth (G2): a spline's end meets another curve's end in one smooth run - same way and the same bend there. */
+  | "smooth"
   | "equal"
   | "tangent"
   | "concentric"

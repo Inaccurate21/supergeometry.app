@@ -3,7 +3,7 @@
 
 import { closeNumpadOn, numpadInput, typingInto } from "../ui/numpad";
 import type { ConstraintType, PlaneDef, PointRef, SketchConstraint, SketchEntity, Vec2 } from "../doc/types";
-import { applicable, lockedCentres, measureConstraint, pointOf, pointsOf, sizeOf, tangentInside } from "../sketch/constraints";
+import { applicable, lockedCentres, measureConstraint, pointOf, pointsOf, sizeOf, smoothEnds, tangentInside } from "../sketch/constraints";
 import { arcFrom3 } from "../sketch/curves";
 import { uid } from "../sketch/edit";
 import { el } from "../ui/ui";
@@ -19,6 +19,7 @@ export const CONSTRAINT_BUTTONS: { type: ConstraintType | "hv"; label: string; g
   { type: "perpendicular", label: "Perpendicular", glyph: "⟂", key: "P" },
   { type: "collinear", label: "Collinear", glyph: "⋯", key: "I" },
   { type: "tangent", label: "Tangent", glyph: "T", key: "T" },
+  { type: "smooth", label: "Smooth (G2)", glyph: "G2", key: "G" },
   { type: "coincident", label: "Coincident", glyph: "●", key: "N" },
   { type: "midpoint", label: "Midpoint", glyph: "M", key: "M" },
   { type: "concentric", label: "Concentric", glyph: "◎", key: "C" },
@@ -37,6 +38,7 @@ const GLYPH: Partial<Record<ConstraintType, string>> = {
   collinear: "⋯",
   equal: "=",
   tangent: "T",
+  smooth: "G2",
   concentric: "◎",
   midpoint: "M",
   symmetric: "⇋",
@@ -90,6 +92,11 @@ export function buildConstraints(type: ConstraintType | "hv", pts: PointRef[], c
         e.kind === "circle" ? [held(e, "diameter", 2 * e.radius)] : e.kind === "ellipse" ? [held(e, "rx", e.rx), held(e, "ry", e.ry), held(e, "turn", (e.rotation * 180) / Math.PI)] : [],
       );
       return [...all.map((p) => ({ id: uid(), type, pts: [p] })), ...sizes];
+    }
+    case "smooth": {
+      // Which ends meet: the nearest two, kept.
+      const ends = smoothEnds(curves[0], curves[1]);
+      return ends ? [{ id: uid(), type, curves: ids, pts: [{ e: ids[0], p: ends[0] }, { e: ids[1], p: ends[1] }] }] : [];
     }
     case "tangent": {
       // Two rounds: from inside or outside is settled now, as they lie, and kept (see tangentInside).

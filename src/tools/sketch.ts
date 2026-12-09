@@ -5,7 +5,7 @@ import { simplifyStroke } from "../sketch/freehand";
 import { Box3, BufferGeometry, DoubleSide, Line, LineBasicMaterial, LineDashedMaterial, Mesh, MeshBasicMaterial, Points, PointsMaterial, ShapeUtils, Vector2, Vector3 } from "three";
 import type { EdgeLink, EdgeRef, ExtrudeSource, FaceRef, Feature, OutlineOffset, PlaneDef, PointRef, SketchConstraint, SketchEntity, SketchFeature, SketchFill, SketchRedo, SketchRef, SketchRepeat, Vec2, Vec3 } from "../doc/types";
 import { add as add3, dot, GROUND, niceStep as niceStepOf, originOnPlane, patternSpacing, planeY, roundSig, scale as scale3, startSize, sub as sub3, toPlane, toWorld } from "../geom";
-import { addForUser, addStrict, constraintError, constraintName, copiedConstraints, cornersRenamed, definedCurves, LINKED, lockedCentres, measureConstraint, pointOf, pointsOf, refsOf, lengthFromHeldEnd, setValueStrict, sizeStrict, sizeOf as sizeOfFn, solve, swapLineEnds, touchingEnds } from "../sketch/constraints";
+import { addForUser, addStrict, constraintError, constraintName, copiedConstraints, cornersRenamed, definedCurves, LINKED, lockedCentres, measureConstraint, pointOf, pointsOf, refsOf, lengthFromHeldEnd, setValueStrict, sizeStrict, sizeOf as sizeOfFn, solve, swapLineEnds, touchingEnds, withLeads } from "../sketch/constraints";
 import { el, isExpression } from "../ui/ui";
 import { caretToEnd, selectAll, textField, type TextField } from "../ui/textField";
 import { nearestSnap } from "../sketch/snapPick";
@@ -1251,7 +1251,8 @@ export class SketchTool implements Tool {
     // Equal: a size dimension on the curves picked other than the one that stays would fight it - drop those.
     const kept = type === "equal" ? equalKept(this.constraints, curves, first) : this.constraints;
     // It goes in: the existing constraints in its way (an angle, a parallel...) give way and are named.
-    const res = addForUser(this.entities, kept, cs, first);
+    // Smooth: the splines it joins get a lead point at that end to bend it with.
+    const res = addForUser(withLeads(this.entities, cs), kept, cs, first);
     // (Said as it is: locks in the way, or - with none - the shape itself.)
     if (!res.ok) return this.app.ui.toast(this.constraints.some((c) => c.type === "fix") ? "Locked points stop that - unlock them first (select, then Unlock)" : "That can't be done with the shape as it is constrained - take a constraint off it first", "error");
     this.commit(res.result.entities, res.constraints);
@@ -8833,8 +8834,9 @@ function shifted(e: SketchEntity, d: Vec2): SketchEntity | null {
     case "ellipse":
       return { ...e, center: m(e.center) };
     case "polyline":
-    case "spline":
       return { ...e, points: e.points.map(m) };
+    case "spline":
+      return { ...e, points: e.points.map(m), ...(e.ends ? { ends: [e.ends[0] && m(e.ends[0]), e.ends[1] && m(e.ends[1])] } : {}) };
     default:
       return null;
   }

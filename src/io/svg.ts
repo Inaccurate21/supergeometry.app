@@ -532,6 +532,7 @@ function shift(e: SketchEntity, dx: number, dy: number): SketchEntity {
     case "polygon":
       return { ...e, center: s(e.center) };
     case "spline":
+      return { ...e, points: e.points.map(s), ...(e.ends ? { ends: [e.ends[0] && s(e.ends[0]), e.ends[1] && s(e.ends[1])] } : {}) };
     case "polyline":
       return { ...e, points: e.points.map(s) };
     default:
