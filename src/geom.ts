@@ -81,17 +81,18 @@ export function patternSpacing(extent: number, fallback = 10): number {
  * (A fillet started at 1 mm whatever it was on: on an edge a metre long it could not be seen, and looked as if
  * nothing had happened.) `fallback` when there is no size to go by.
  */
-export function startSize(extent: number, share: number, fallback: number): number {
-  const v = extent * share;
-  return Number.isFinite(v) && v > 1e-9 ? Number(v.toPrecision(1)) : fallback;
+export function startSize(extent: number, share: number, fallback: number, k = UNIT_MM[units()]): number {
+  // (Round in the project's unit: in an inch project a round started at 2 mm, 0.079 in.)
+  const v = (extent * share) / k;
+  return Number.isFinite(v) && v > 1e-9 ? Number(v.toPrecision(1)) * k : fallback;
 }
 
 /** The next round size down (1, 2, 5 and tens of them): what a tool tries when the size it started with did not fit. */
-export function smallerSize(v: number): number {
+export function smallerSize(v: number, k = UNIT_MM[units()]): number {
   if (!(v > 0)) return v;
-  const p = Math.pow(10, Math.floor(Math.log10(v) + 1e-9));
-  const m = v / p;
-  return Number(((m > 5.0001 ? 5 : m > 2.0001 ? 2 : m > 1.0001 ? 1 : 0.5) * p).toPrecision(1));
+  const p = Math.pow(10, Math.floor(Math.log10(v / k) + 1e-9));
+  const m = v / k / p;
+  return Number(((m > 5.0001 ? 5 : m > 2.0001 ? 2 : m > 1.0001 ? 1 : 0.5) * p).toPrecision(1)) * k;
 }
 
 /**

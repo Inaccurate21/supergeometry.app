@@ -10,6 +10,14 @@ for (const [extent, share, want] of [[20, 0.1, 2], [10, 0.1, 1], [1000, 0.1, 100
   check(`${share} of ${extent}: ${want}`, startSize(extent, share, 1) === want, startSize(extent, share, 1));
 check("nothing to go by: the fallback", startSize(0, 0.1, 1) === 1 && startSize(NaN, 0.1, 7) === 7 && startSize(-5, 0.1, 2) === 2);
 {
+  // In an inch project the start sizes are round in inches (a round on a 20 mm block started at 2 mm, 0.079 in).
+  const { setUnits } = await import("../src/units");
+  setUnits("in");
+  const inch = [startSize(20, 0.1, 1), startSize(254, 0.1, 1), smallerSize(25.4), smallerSize(12.7)].map((v) => +(v / 25.4).toFixed(9));
+  setUnits("mm");
+  check("inch project: start sizes 0.08 and 1 in, then down through 0.5 and 0.2 in", inch.join() === "0.08,1,0.5,0.2", inch);
+}
+{
   const run: number[] = [300];
   while (run.length < 9) run.push(smallerSize(run[run.length - 1]));
   check("from 300 down: 200, 100, 50, 20, 10, 5, 2, 1", JSON.stringify(run) === JSON.stringify([300, 200, 100, 50, 20, 10, 5, 2, 1]), run);
