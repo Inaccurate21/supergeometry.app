@@ -32,13 +32,13 @@ const box = (s: { boundingBox: { bounds: [Vec3, Vec3] } } | undefined) => s?.bou
   check("up to a plane below goes down", !down.err && near(volume(down.body), 400 * 3, 1e-3) && near(box(down.body)![0][2], -3, 1e-6), { err: down.err, v: volume(down.body) });
 }
 
-// A block's top face cut as deep as the block, the distance typed either way: the block is cut away both times (typed
-// positive, the cut went up out of it and said it missed).
+// A block's top face cut as deep as the block, the distance typed either way: both times it goes into the block (typed
+// positive, the cut went up out of it and said it missed), and as nothing of the block would be left, it says so.
 {
   const top: FaceRef = { body: "B", center: [10, 10, 10], normal: [0, 0, 1], area: 400 };
   for (const d of [10, -10]) {
     const r = await after([...block("B", 20, 20, 10), { id: "E", name: "E", type: "extrude", source: { kind: "face", face: top }, distance: d, mode: "cut", target: "B" } as Feature], "B");
-    check(`a top face cut ${d} deep takes the block away`, !r.err && !r.body && !(r.r.notes ?? []).length, { err: r.err, v: volume(r.body), notes: r.r.notes });
+    check(`a top face cut ${d} deep would take the block away: refused in words`, /as deep as the body is thick/.test(r.err ?? "") && near(volume(r.body), 4000, 1e-6), { err: r.err, v: volume(r.body), notes: r.r.notes });
   }
 }
 
