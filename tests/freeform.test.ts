@@ -7,6 +7,7 @@ import { cageToShape } from "../src/kernel/freeform";
 import { evalSurface, interpolateGrid } from "../src/freeform/bspline";
 import { detachFreeformCopy, freeformBodies } from "../src/doc/freeformCopies";
 import { connectEdges } from "../src/doc/freeformConnect";
+import { applyFreeformEdits, cageKey } from "../src/doc/freeformEdits";
 import { borderEdgeMids } from "../src/freeform/cage";
 import { emptyDoc, type Feature } from "../src/doc/types";
 
@@ -283,6 +284,18 @@ const checks: [string, () => string][] = [
       out.push(`${mirrored ? "mirrored" : "plain"}: ${merged.thickness} ${merged.thickSide}`);
     }
     return out.join(", ");
+  }],
+  ["connect: a point moved by a variable stays where the variable put it", () => {
+    const c = planeCage([40, 40], 2);
+    // The middle point up by a variable: 10 now, 0 when the cage was kept.
+    const f = { id: "s", name: "S", type: "freeform", cage: c, surface: true, follow: [{ moves: [[4, 0, 0, 1]], distance: 10, at: 0, key: cageKey(c), id: "m1" }] };
+    const doc = { ...emptyDoc(), features: [f] as Feature[] };
+    const mids = borderEdgeMids(c).filter((m) => Math.abs(Math.abs(m.at[0]) - 20) < 1e-6).map((m) => ({ body: "s", mid: m.at }));
+    const out = connectEdges(doc, mids);
+    assert.ok("doc" in out, "error" in out ? out.error : "");
+    const merged = applyFreeformEdits(out.doc.features)[0] as Extract<Feature, { type: "freeform" }>;
+    assert.equal(merged.cage.verts[4][2], 10, "the middle point's height after Connect");
+    return `middle point at z = ${merged.cage.verts[4][2]}`;
   }],
 ];
 

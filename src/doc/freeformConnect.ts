@@ -5,6 +5,7 @@
 
 import { borderChains, borderEdgeMids, bridgeChains, cageEdgeKey, joinCages, flipFaces, windingAgrees, withCreases, type Cage, type Chain } from "../freeform/cage";
 import { applyAffine, det, freeformBodies, invertAffine } from "./freeformCopies";
+import { applyFreeformEdits } from "./freeformEdits";
 import type { Feature, FreeformFeature, ProjectDoc, TransformFeature, Vec3 } from "./types";
 
 /** A picked edge of a finished body: which body, and its middle point (world). */
@@ -19,7 +20,10 @@ const dist = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b
 function worldCage(doc: ProjectDoc, body: string): { feature: FreeformFeature; cage: Cage; m: number[] } | null {
   const ff = freeformBodies(doc.features).get(body);
   if (!ff || ff.feature.id !== body) return null;
-  return { feature: ff.feature, m: ff.m, cage: { ...ff.feature.cage, verts: ff.feature.cage.verts.map((v) => applyAffine(ff.m, v)) } };
+  // (With its moves that follow a variable put in: the cage as it was kept, without them, was connected and stored,
+  // and points a variable had moved went back to where they were before.)
+  const feature = applyFreeformEdits([ff.feature])[0];
+  return { feature, m: ff.m, cage: { ...feature.cage, verts: feature.cage.verts.map((v) => applyAffine(ff.m, v)) } };
 }
 
 /** The open-border cage edges under the picked body edges (null if one isn't on a border). */
