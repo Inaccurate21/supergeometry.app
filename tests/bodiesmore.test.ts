@@ -84,4 +84,30 @@ import type { Feature } from "../src/doc/types";
   const off = await after([...rod, { ...th, suppressed: true } as Feature], "R");
   check("…suppressed: nothing drawn", !off.r.marks?.length, off.r.marks?.length);
 }
+// --- 15: thread sizes from the tables, tapped and dowel holes -------------------
+{
+  const { THREAD_SIZES, sizesFor, threadSize } = await import("../src/kernel/threads");
+  const { screwSize } = await import("../src/doc/holeSizes");
+  const unc = threadSize("1/4-20 UNC");
+  check("1/4-20 UNC: 6.35 across, 1.27 a turn", !!unc && near(unc.d, 6.35, 1e-6) && near(unc.pitch, 1.27, 1e-6), unc);
+  check("M10×1.25 fine, drill 8.75", threadSize("M10×1.25")?.tap === 8.75);
+  check("G1/2: 14 a inch", near(threadSize("G1/2")!.pitch, 25.4 / 14, 1e-3));
+  check("a 10 mm shank: M10 first", sizesFor(10, false)[0]?.name === "M10", sizesFor(10, false).map((x) => x.name));
+  check("an 8.5 mm hole: M10 among its sizes", sizesFor(8.5, true).some((x) => x.name === "M10"));
+  check("every size: a drill smaller than the thread", THREAD_SIZES.every((x) => x.tap < x.d && x.pitch > 0), THREAD_SIZES.filter((x) => !(x.tap < x.d)).map((x) => x.name));
+  check("M14 to M36 screws: holes wider than the screw, heads wider than the holes", ["M14", "M16", "M20", "M24", "M30", "M36"].every((n) => { const z = screwSize(n)!; return z && z.clearance > z.d && z.bore > z.clearance && z.sink > z.clearance; }));
+  const box = block("H", 30, 30, 20);
+  await after(box, "H");
+  const top = faceRef("H", (n) => n[2] > 0.9);
+  const tapped = { id: "Ht", name: "Ht", type: "hole", face: top, at: [15, 15, 20], diameter: 5, through: false, depth: 12, head: "none", headDiameter: 0, headDepth: 0, fit: "tap", thread: { name: "M6", pitch: 1 } } as Feature;
+  const t = await after([...box, tapped], "H");
+  check("tapped M6: drilled 5 (12 deep)", !t.err && near(volume(t.body), 18000 - Math.PI * 6.25 * 12, 0.01), { e: t.err, v: volume(t.body) });
+  const m = t.r.marks?.find((x) => x.step === "Ht");
+  let rr = 0;
+  if (m) for (let i = 0; i < m.segs.length; i += 3) rr = Math.max(rr, Math.hypot(m.segs[i] - 15, m.segs[i + 1] - 15));
+  check("…its thread drawn on the wall, a turn a mm", !!m && rr < 2.5 && rr > 2.4 && m.segs.length / 6 === Math.ceil(12 * 24), { n: m && m.segs.length / 6, rr });
+  const dowel = { ...tapped, id: "Hd", name: "Hd", fit: "dowel", thread: undefined, diameter: 6, through: true } as Feature;
+  const d = await after([...box, dowel], "H");
+  check("dowel 6: a 6 hole right through, nothing drawn", !d.err && near(volume(d.body), 18000 - Math.PI * 9 * 20, 0.01) && !d.r.marks?.length, { e: d.err, v: volume(d.body) });
+}
 done();

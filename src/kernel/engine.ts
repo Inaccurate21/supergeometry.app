@@ -1194,6 +1194,47 @@ const PRINT_MOST = 240000;
  */
 export function cosmeticMarks(features: readonly Feature[], bodies: ReadonlyMap<string, Shape3D>, errors: readonly { featureId: string }[] = []): { body: string; step: string; segs: Float32Array }[] {
   const out: { body: string; step: string; segs: Float32Array }[] = [];
+  const wound = (c: Vec3, a: Vec3, r: number, t0: number, t1: number, pitch: number, left: boolean): Float32Array => {
+    const any: Vec3 = Math.abs(a[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+    const u = norm(cross(a, any));
+    const v = cross(a, u);
+    const turns = Math.min(400, (t1 - t0) / pitch);
+    const steps = Math.max(2, Math.ceil(turns * 24));
+    const segs: number[] = [];
+    let prev: Vec3 | null = null;
+    for (let i = 0; i <= steps; i++) {
+      const k = i / steps;
+      const ang = (left ? -1 : 1) * k * turns * 2 * Math.PI;
+      const p = add(add(c, scale(a, t0 + k * (t1 - t0))), add(scale(u, r * Math.cos(ang)), scale(v, r * Math.sin(ang))));
+      if (prev) segs.push(...prev, ...p);
+      prev = p;
+    }
+    return new Float32Array(segs);
+  };
+  const along = (face: Face, c: Vec3, a: Vec3) => {
+    const ts: number[] = [];
+    for (const e of face.edges) for (const k of [0, 0.25, 0.5, 0.75, 1]) ts.push(dot(sub(e.pointAt(k).toTuple() as Vec3, c), a));
+    return [Math.min(...ts), Math.max(...ts)];
+  };
+  for (const f of features) {
+    // A tapped hole: its thread drawn on the hole's own round wall (the face its step made, the drill's size).
+    if (f.type !== "hole" || f.fit !== "tap" || !f.thread || f.suppressed || f.rolledBack || errors.some((e) => e.featureId === f.id)) continue;
+    const body = bodies.get(f.face.body);
+    if (!body) continue;
+    try {
+      const steps = faceSteps(body);
+      body.faces.forEach((face, i) => {
+        if (steps?.[i] !== f.id) return;
+        const cy = cylinderOf(face);
+        if (!cy || cy.s >= 0 || Math.abs(cy.r - f.diameter / 2) > 1e-3) return;
+        const a = norm(cy.a);
+        const [t0, t1] = along(face, cy.c, a);
+        out.push({ body: f.face.body, step: f.id, segs: wound(cy.c, a, cy.r * 0.995, t0, t1, f.thread!.pitch, false) });
+      });
+    } catch {
+      // (Nothing drawn.)
+    }
+  }
   for (const f of features) {
     if (f.type !== "thread" || !f.cosmetic || f.suppressed || f.rolledBack || !(f.pitch > 0) || errors.some((e) => e.featureId === f.id)) continue;
     const body = bodies.get(f.face.body);
@@ -1203,27 +1244,8 @@ export function cosmeticMarks(features: readonly Feature[], bodies: ReadonlyMap<
       const cy = cylinderOf(face);
       if (!cy) continue;
       const a = norm(cy.a);
-      const ts: number[] = [];
-      for (const e of face.edges) for (const k of [0, 0.25, 0.5, 0.75, 1]) ts.push(dot(sub(e.pointAt(k).toTuple() as Vec3, cy.c), a));
-      const t0 = Math.min(...ts);
-      const t1 = Math.max(...ts);
-      // Two directions square to the axis.
-      const any: Vec3 = Math.abs(a[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
-      const u = norm(cross(a, any));
-      const v = cross(a, u);
-      const r = cy.r * (cy.s < 0 ? 0.995 : 1.005);
-      const turns = Math.min(400, (t1 - t0) / f.pitch);
-      const steps = Math.max(2, Math.ceil(turns * 24));
-      const segs: number[] = [];
-      let prev: Vec3 | null = null;
-      for (let i = 0; i <= steps; i++) {
-        const k = i / steps;
-        const ang = (f.left ? -1 : 1) * k * turns * 2 * Math.PI;
-        const p = add(add(cy.c, scale(a, t0 + k * (t1 - t0))), add(scale(u, r * Math.cos(ang)), scale(v, r * Math.sin(ang))));
-        if (prev) segs.push(...prev, ...p);
-        prev = p;
-      }
-      out.push({ body: f.face.body, step: f.id, segs: new Float32Array(segs) });
+      const [t0, t1] = along(face, cy.c, a);
+      out.push({ body: f.face.body, step: f.id, segs: wound(cy.c, a, cy.r * (cy.s < 0 ? 0.995 : 1.005), t0, t1, f.pitch, !!f.left) });
     } catch {
       // (Its face gone: nothing drawn - the step itself said so when it was built.)
     }

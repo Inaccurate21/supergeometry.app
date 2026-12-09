@@ -855,6 +855,8 @@ export interface ThreadFeature extends FeatureBase {
   round?: { r: number; hole: boolean };
   /** Only drawn (a line wound round the face) and kept for drawings: the face is left plain - quick, and light to print. */
   cosmetic?: boolean;
+  /** The size from a table it was made as ("M10×1", "1/4-20 UNC", "G1/2"): its name on the drawing. */
+  spec?: string;
 }
 
 /**
@@ -896,6 +898,13 @@ export interface HoleFeature extends FeatureBase {
   chamfer?: number;
   /** A blind hole's bottom: the cone a drill leaves, this many degrees across (118 as a twist drill's; missing or 0: flat). */
   tipAngle?: number;
+  /**
+   * What the hole is for (missing: a screw passing through): a thread tapped into it (drilled at the tap drill, the
+   * thread drawn on its wall and named on the drawing), or a dowel pin (the pin's own size, reamed H7).
+   */
+  fit?: "clearance" | "tap" | "dowel";
+  /** A tapped hole's thread, from the table (threads.ts). */
+  thread?: { name: string; pitch: number };
 }
 
 /** Where a step stands on a flat face: put down and held the way a hole is. */

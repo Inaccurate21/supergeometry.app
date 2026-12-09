@@ -10,7 +10,8 @@
 // Where they are from (2026-11): the through holes and the counterbores of M3, M5 and M6 were checked against a
 // published chart; the other rows are those tables as remembered, not checked against the standards themselves (one
 // chart gives 8.5 for M4's counterbore where this has 8). The countersink widths are the head of the common
-// countersunk screw plus about a twentieth.
+// countersunk screw plus about a twentieth. M14 and up: the through holes from ISO 273's medium row, the counterbores
+// from DIN 974-1's row for cap screws, the countersinks about 2.05 times the screw (no table at hand: check before use).
 
 import type { HoleFeature, Vec3 } from "./types";
 import { add, cross, dot, len, norm, scale, sub, xDirFor } from "../geom";
@@ -35,6 +36,16 @@ export const SCREW_SIZES: ScrewSize[] = [
   { name: "M8", d: 8, clearance: 9, bore: 15, boreDepth: 8.6, sink: 17 },
   { name: "M10", d: 10, clearance: 11, bore: 18, boreDepth: 10.6, sink: 21 },
   { name: "M12", d: 12, clearance: 13.5, bore: 20, boreDepth: 12.6, sink: 25 },
+  { name: "M14", d: 14, clearance: 15.5, bore: 24, boreDepth: 14.6, sink: 29 },
+  { name: "M16", d: 16, clearance: 17.5, bore: 26, boreDepth: 16.6, sink: 33 },
+  { name: "M18", d: 18, clearance: 20, bore: 30, boreDepth: 18.6, sink: 37 },
+  { name: "M20", d: 20, clearance: 22, bore: 33, boreDepth: 20.6, sink: 41 },
+  { name: "M22", d: 22, clearance: 24, bore: 36, boreDepth: 22.6, sink: 45 },
+  { name: "M24", d: 24, clearance: 26, bore: 40, boreDepth: 24.6, sink: 49 },
+  { name: "M27", d: 27, clearance: 30, bore: 46, boreDepth: 27.6, sink: 55 },
+  { name: "M30", d: 30, clearance: 33, bore: 50, boreDepth: 30.6, sink: 61 },
+  { name: "M33", d: 33, clearance: 36, bore: 54, boreDepth: 33.6, sink: 67 },
+  { name: "M36", d: 36, clearance: 39, bore: 58, boreDepth: 36.6, sink: 73 },
 ];
 
 export const screwSize = (name: string | undefined): ScrewSize | undefined => SCREW_SIZES.find((s) => s.name === name);

@@ -1544,7 +1544,16 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       const id = annId("shape");
       // A thread made on a round face of that size (drawn only, or cut): its size and pitch written instead.
       const th = app.store.doc.features.find((f) => f.type === "thread" && !f.suppressed && f.round && Math.abs(f.round.r - hit.r!) < (f.cosmetic ? 1e-3 : 0.15 * hit.r!));
-      const size = th?.type === "thread" && th.round ? threadLabel(2 * th.round.r, th.round.hole, th.pitch) : `Ø${lengthText(2 * hit.r, opts())}`;
+      // A hole made as a tapped one (its drill's size) or for a dowel pin: what it is for.
+      const hole = app.store.doc.features.find((f) => f.type === "hole" && !f.suppressed && (f.fit === "tap" || f.fit === "dowel") && Math.abs(f.diameter / 2 - hit.r!) < 1e-3);
+      const size =
+        hole?.type === "hole" && hole.fit === "tap" && hole.thread
+          ? hole.thread.name
+          : hole?.type === "hole" && hole.fit === "dowel"
+            ? `Ø${lengthText(2 * hit.r, opts())} H7`
+            : th?.type === "thread" && th.round
+              ? (th.spec ?? threadLabel(2 * th.round.r, th.round.hole, th.pitch))
+              : `Ø${lengthText(2 * hit.r, opts())}`;
       set({ shapes: [...opts().shapes, { id, kind: "leader", pts: [tip, end], text: `${same > 1 ? `${same}× ` : ""}${size}` }] });
       startTool(null);
       selected = id;

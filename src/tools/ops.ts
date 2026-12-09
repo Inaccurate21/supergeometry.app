@@ -3,7 +3,7 @@
 
 import type { ThreadFeature } from "../doc/types";
 import { fillEdgeKey } from "../doc/types";
-import { defaultPitch, threadLabel } from "../kernel/threads";
+import { defaultPitch, sizesFor, threadLabel, threadSize } from "../kernel/threads";
 import type { ThinSide } from "../doc/types";
 import type { AxisFeature, AxisKind, AxisRef, ConnectFeature, EdgeFeature, EdgeRef, ExtrudeFeature, ExtrudeSource, FaceRef, FillFeature, FillToPlaneFeature, ThickenFeature, ImageFeature, LoftFeature, MoveFaceFeature, PathRef, PlaneDef, PlaneFeature, ReplaceFaceFeature, RevolveFeature, ScaleFaceFeature, ShellFeature, SketchFeature, SplitFeature, SweepFeature, TransformFeature, Vec3 } from "../doc/types";
 import { FRONT, GROUND, RIGHT, add, cross, dist, dot, len, norm, niceStep, patternSpacing, roundSig, scale, startSize, sub, xDirFor } from "../geom";
@@ -4649,7 +4649,7 @@ export class ThreadOp extends FeatureOp<ThreadFeature> {
   }
 
   private label(): string {
-    return `${threadLabel(this.round.r * 2, this.round.hole, this.feature.pitch)} ${this.round.hole ? "inside" : "outside"} thread${this.feature.left ? ", left-hand" : ""}`;
+    return `${this.feature.spec ?? threadLabel(this.round.r * 2, this.round.hole, this.feature.pitch)} ${this.round.hole ? "inside" : "outside"} thread${this.feature.left ? ", left-hand" : ""}`;
   }
 
   protected hint(): string {
@@ -4659,7 +4659,10 @@ export class ThreadOp extends FeatureOp<ThreadFeature> {
   }
 
   protected items(): PanelItem[] {
+    // Sizes from the tables (metric coarse and fine, UNC, UNF, pipe G and NPT) that fit this face: one sets the pitch.
+    const sizes = sizesFor(this.round.r * 2, this.round.hole).slice(0, 12);
     return [
+      { type: "choice", label: "Size", list: true, options: [...sizes.map((x) => ({ id: x.name, label: `${x.name} (${x.pitch} mm)` })), { id: "", label: "Other" }], value: this.feature.spec ?? "", onChange: (id) => this.setSize(id) },
       this.num("Pitch", "pitch", "length", { min: 0.05, onInput: (v) => this.setPitch(v) }),
       // How many threads side by side: 1 is a bolt's; 2 to 4, a jar lid's - on in half a turn or a quarter, the
       // crests still a pitch apart.
@@ -4674,9 +4677,23 @@ export class ThreadOp extends FeatureOp<ThreadFeature> {
     return this.feature.pitch > 0;
   }
 
+  private setSize(name: string): void {
+    const size = threadSize(name);
+    if (size) {
+      this.feature.spec = size.name;
+      this.feature.pitch = size.pitch;
+      this.setExpr("pitch", null);
+    } else delete this.feature.spec;
+    this.remember();
+    this.render();
+    this.update();
+  }
+
   private setPitch(v: number): void {
     if (!(v > 0)) return;
     this.feature.pitch = v;
+    // (A pitch typed that is not the size's: no longer that size.)
+    if (this.feature.spec && Math.abs((threadSize(this.feature.spec)?.pitch ?? 0) - v) > 1e-6) delete this.feature.spec;
     this.remember();
     this.app.ui.updatePanelValues([v]);
     this.update();

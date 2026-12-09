@@ -7,6 +7,7 @@
 import type { FaceRef, HoleFeature, Vec3 } from "../doc/types";
 import { headSizes, holeFor, holeScrew, screwSize, SCREW_SIZES, sinkDepth } from "../doc/holeSizes";
 import { dot } from "../geom";
+import { DOWEL_SIZES, threadSize, THREAD_SIZES } from "../kernel/threads";
 import type { PanelItem } from "../ui/ui";
 import { fmtLen } from "../units";
 import { PlacedOp } from "./placedOp";
@@ -20,7 +21,13 @@ const HEADS: { id: Head; label: string }[] = [
 ];
 
 /** The hole made last: the next one starts as the same screw, head and depth (four of them are one choice, not four). */
-let lastHole: Pick<HoleFeature, "size" | "diameter" | "head" | "headDiameter" | "headDepth" | "through" | "depth" | "chamfer" | "tipAngle"> | null = null;
+let lastHole: Pick<HoleFeature, "size" | "diameter" | "head" | "headDiameter" | "headDepth" | "through" | "depth" | "chamfer" | "tipAngle" | "fit" | "thread"> | null = null;
+
+const FITS: { id: NonNullable<HoleFeature["fit"]>; label: string }[] = [
+  { id: "clearance", label: "Screw through" },
+  { id: "tap", label: "Tapped thread" },
+  { id: "dowel", label: "Dowel pin" },
+];
 
 export class HoleOp extends PlacedOp<HoleFeature> {
   readonly id = "hole";
@@ -39,7 +46,8 @@ export class HoleOp extends PlacedOp<HoleFeature> {
   protected hint(): string {
     const f = this.feature;
     const screw = holeScrew(f);
-    const what = `${screw ? `${screw} hole` : `Hole ${fmtLen(f.diameter)} across`}${f.head === "none" ? "" : `, ${f.head}`}${f.through ? ", right through" : `, ${fmtLen(f.depth)} deep`}`;
+    const kind = f.fit === "tap" && f.thread ? `${f.thread.name} tapped hole (drill ${fmtLen(f.diameter)})` : f.fit === "dowel" ? `Hole for a ${fmtLen(f.diameter)} dowel pin (H7)` : screw ? `${screw} hole` : `Hole ${fmtLen(f.diameter)} across`;
+    const what = `${kind}${f.head === "none" ? "" : `, ${f.head}`}${f.through ? ", right through" : `, ${fmtLen(f.depth)} deep`}`;
     return `${what}. ${this.where()}`;
   }
 
@@ -49,8 +57,14 @@ export class HoleOp extends PlacedOp<HoleFeature> {
 
   protected items(): PanelItem[] {
     const f = this.feature;
+    const fit = f.fit ?? "clearance";
     const items: PanelItem[] = [
-      { type: "choice", label: "Screw", list: true, options: [...SCREW_SIZES.map((s) => ({ id: s.name, label: s.name })), { id: "", label: "Other" }], value: f.size ?? "", onChange: (id) => this.setScrew(id) },
+      { type: "choice", label: "Hole for", options: FITS, value: fit, onChange: (id) => this.setFit(id as NonNullable<HoleFeature["fit"]>) },
+      fit === "tap"
+        ? { type: "choice", label: "Thread", list: true, options: THREAD_SIZES.map((s) => ({ id: s.name, label: `${s.name} (drill ${s.tap})` })), value: f.thread?.name ?? "", onChange: (id) => this.setThread(id) }
+        : fit === "dowel"
+          ? { type: "choice", label: "Pin", list: true, options: [...DOWEL_SIZES.map((d) => ({ id: String(d), label: `Ø${d}` })), { id: "", label: "Other" }], value: DOWEL_SIZES.includes(f.diameter) ? String(f.diameter) : "", onChange: (id) => id && ((f.diameter = Number(id)), this.setExpr("diameter", null), this.changed(true)) }
+          : { type: "choice", label: "Screw", list: true, options: [...SCREW_SIZES.map((s) => ({ id: s.name, label: s.name })), { id: "", label: "Other" }], value: f.size ?? "", onChange: (id) => this.setScrew(id) },
       this.num("Diameter", "diameter", "length", { min: 0.01, onInput: () => this.changed() }),
       { type: "choice", label: "Head", options: HEADS, value: f.head, onChange: (id) => this.setHead(id as Head) },
     ];
@@ -78,6 +92,33 @@ export class HoleOp extends PlacedOp<HoleFeature> {
     this.changed(true);
   }
 
+  /** What the hole is for: each starts at its first size (a tapped M6, a 6 mm pin) or the screw it had. */
+  private setFit(fit: NonNullable<HoleFeature["fit"]>): void {
+    const f = this.feature;
+    f.fit = fit === "clearance" ? undefined : fit;
+    if (fit === "tap") return this.setThread(f.thread?.name ?? "M6");
+    delete f.thread;
+    if (fit === "dowel") {
+      delete f.size;
+      f.diameter = DOWEL_SIZES.includes(f.diameter) ? f.diameter : 6;
+      this.setExpr("diameter", null);
+      this.changed(true);
+    } else this.setScrew(f.size ?? "M3");
+  }
+
+  private setThread(name: string): void {
+    const f = this.feature;
+    const t = threadSize(name);
+    if (!t) return;
+    f.fit = "tap";
+    f.thread = { name: t.name, pitch: t.pitch };
+    delete f.size;
+    f.diameter = t.tap;
+    this.setExpr("diameter", null);
+    this.fitDepth();
+    this.changed(true);
+  }
+
   private setHead(head: Head): void {
     const f = this.feature;
     f.head = head;
@@ -101,7 +142,9 @@ export class HoleOp extends PlacedOp<HoleFeature> {
 
   private changed(panel = false): void {
     const f = this.feature;
-    lastHole = { ...(f.size ? { size: f.size } : {}), diameter: f.diameter, head: f.head, headDiameter: f.headDiameter, headDepth: f.headDepth, through: f.through, depth: f.depth, chamfer: f.chamfer, tipAngle: f.tipAngle };
+    // (A diameter typed over a tapped hole's drill: no longer that thread's.)
+    if (f.fit === "tap" && f.thread && Math.abs((threadSize(f.thread.name)?.tap ?? 0) - f.diameter) > 1e-9) delete f.thread;
+    lastHole = { ...(f.size ? { size: f.size } : {}), ...(f.fit ? { fit: f.fit } : {}), ...(f.thread ? { thread: f.thread } : {}), diameter: f.diameter, head: f.head, headDiameter: f.headDiameter, headDepth: f.headDepth, through: f.through, depth: f.depth, chamfer: f.chamfer, tipAngle: f.tipAngle };
     if (panel) this.render();
     this.update();
     if (!panel) this.setHint();
