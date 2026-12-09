@@ -83,6 +83,15 @@ export interface Settings {
   barTop: boolean;
   barShift: number;
   barLocked: boolean;
+  /** The side bars and the top bar, as you set them (Customize bars): the order of their buttons (ids), the ones taken off, and how far each side bar is moved up or down (px). */
+  leftRailOrder: string[];
+  leftRailHide: string[];
+  leftRailShift: number;
+  rightRailOrder: string[];
+  rightRailHide: string[];
+  rightRailShift: number;
+  topBarOrder: string[];
+  topBarHide: string[];
   /** File → Open's projects: a drum that turns (a phone), tiles in rows over most of the screen (a computer), or by the screen. */
   libraryLayout: "auto" | "wheel" | "tiles";
   /** The drawing sheet's colours on the screen: as the app's theme, white paper, dark, blueprint, or one's own two. */
@@ -394,6 +403,14 @@ const DEFAULTS: Settings = {
   barTop: false,
   barShift: 0,
   barLocked: true,
+  leftRailOrder: [],
+  leftRailHide: [],
+  leftRailShift: 0,
+  rightRailOrder: [],
+  rightRailHide: [],
+  rightRailShift: 0,
+  topBarOrder: [],
+  topBarHide: [],
   libraryLayout: "auto",
   sheetLook: "theme",
   touchHold: "radial",

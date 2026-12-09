@@ -2907,6 +2907,7 @@ export class App implements AppContext {
     initAssistant();
     const moreItem = (id: string, fn: () => void) => on(id, () => ((more.hidden = true), fn()));
     moreItem("m-settings", () => openAppSettings());
+    moreItem("m-bars", () => this.ui.editBars());
     // Fullscreen (the label follows the state; Esc also leaves it).
     const fs = document.getElementById("m-fullscreen")!;
     const doc = document as Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => void };

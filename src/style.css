@@ -11964,3 +11964,38 @@ body.sn-open #sentence {
 #toast {
   z-index: 49;
 }
+
+/* Customize bars: a button taken off a bar, and the window's switches and arrows. */
+.bar-off { display: none !important; }
+.bars-cfg { max-width: 420px; }
+.bars-cfg-tabs { margin: 4px 12px 6px; display: flex; }
+.bars-cfg-tabs .seg-btn { flex: 1; }
+.bars-cfg-row { display: flex; align-items: center; gap: 10px; }
+.bars-cfg-row .radial-look-name { flex: 1; }
+.bars-cfg-row .radial-look-name.off { opacity: 0.45; }
+.bars-cfg-sw {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  border-radius: 10px;
+  background: var(--line, #555);
+  transition: background 0.15s;
+}
+.bars-cfg-sw::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s;
+}
+.bars-cfg-sw.on { background: var(--accent); }
+.bars-cfg-sw.on::after { transform: translateX(16px); }
+.bars-cfg-sw.fixed { opacity: 0.5; cursor: default; }
+.bars-cfg-mv { min-width: 34px; padding: 4px 0; font-size: 15px; }
+.bars-cfg-mv:disabled { opacity: 0.3; }
+.bars-cfg-shift input[type="range"] { flex: 1; min-width: 100px; accent-color: var(--accent); }

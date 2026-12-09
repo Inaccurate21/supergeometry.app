@@ -5696,5 +5696,22 @@
  "{0}: the view is cut there again": "{0}: widok znów przecięty w tym miejscu",
  "Tap to cut the view here again": "Stuknij, by znów przeciąć tu widok",
  "Delete the section": "Usuń przekrój",
- "Rename the section": "Zmień nazwę przekroju"
+ "Rename the section": "Zmień nazwę przekroju",
+ "Logo": "Logo",
+ "Customize bars": "Dostosuj paski",
+ "Left bar": "Lewy pasek",
+ "Right bar": "Prawy pasek",
+ "Top bar": "Górny pasek",
+ "Always on the bar": "Zawsze na pasku",
+ "Shown - tap to take it off": "Widoczny - dotknij, aby zdjąć",
+ "Taken off - tap to show it": "Zdjęty - dotknij, aby pokazać",
+ "Move up": "W górę",
+ "Move down": "W dół",
+ "Place on the edge": "Położenie przy krawędzi",
+ "Where it was at first": "Tam, gdzie był na początku",
+ "As at first": "Jak na początku",
+ "Every button as it came": "Wszystkie przyciski jak domyślnie",
+ "A button taken off a bar is still in the menus, on the wheel and in Search. Right-click a bar, or hold it, to open this window.": "Przycisk zdjęty z paska nadal jest w menu, na kole i w wyszukiwarce. Kliknij pasek prawym przyciskiem lub przytrzymaj go, aby otworzyć to okno.",
+ "Customize bars…": "Dostosuj paski…",
+ "left, right, top": "lewy, prawy, górny"
 }

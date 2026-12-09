@@ -13,6 +13,8 @@ import { numpadInput, typingInto } from "./numpad";
 import { selectAll, textField } from "./textField";
 import { says } from "../i18n";
 import { log } from "../diagnostics";
+import { settings } from "../settings";
+import { applyRightBar, applyTopBar, editBars, hiddenOn, ordered, shiftBar, type BarEntry } from "./barsEdit";
 
 export interface ToolItem {
   id: string;
@@ -221,6 +223,22 @@ export class UI {
   constructor() {
     // Phone / tablet & small laptop / monitor & TV: <html data-screen> for the stylesheet.
     watchScreenClass(() => (this.panelSide = -1));
+    // Customize bars: a right-click (a long press on a touch screen) on a bar's empty place or a button of it.
+    const cfg = (sel: string, which: "left" | "right" | "top", ok: (t: HTMLElement) => boolean = () => true) =>
+      document.getElementById(sel)?.addEventListener("contextmenu", (e) => {
+        if (!ok(e.target as HTMLElement)) return;
+        e.preventDefault();
+        this.editBars(which);
+      });
+    cfg("left-col", "left");
+    cfg("right-col", "right");
+    // (On the top bar: not over the project's name, where the text's own menu is, nor inside an open menu.)
+    cfg("topbar", "top", (t) => !t.closest("#project-name, .menu"));
+    applyTopBar();
+    window.addEventListener("resize", () => {
+      shiftBar(document.getElementById("left-col")!, settings.value.leftRailShift);
+      shiftBar(this.rightCol, settings.value.rightRailShift);
+    });
     document.addEventListener(
       "pointerdown",
       (e) => {
@@ -480,9 +498,13 @@ export class UI {
   private showLeft(): void {
     const host = document.getElementById("left-col");
     if (!host) return;
-    const items = LEFT.map((id) => this.bottomItems.find((it) => it.id === id)).filter((it): it is ToolItem => !!it);
+    const all = LEFT.map((id) => this.bottomItems.find((it) => it.id === id)).filter((it): it is ToolItem => !!it);
     // (A tool with a strip of its own: the three stay as they were.)
-    if (!items.length) return;
+    if (!all.length) return;
+    this.leftAll = all;
+    // As you set them (Customize bars): in your order, the ones taken off left out.
+    const items = ordered("left", all).filter((it) => !hiddenOn("left", it.id));
+    shiftBar(host, settings.value.leftRailShift);
     this.leftItems = items;
     const sig = items.map((it) => `${it.id}|${it.active ? 1 : 0}|${it.disabled ? 1 : 0}|${it.pulse ? 1 : 0}`).join();
     if (sig === this.leftSig) return;
@@ -505,6 +527,28 @@ export class UI {
     );
   }
   private leftItems: ToolItem[] = [];
+  private leftAll: ToolItem[] = [];
+
+  /** The three bars as set in Customize bars, drawn again. */
+  applyBars(): void {
+    this.leftSig = "";
+    this.showLeft();
+    applyRightBar();
+    applyTopBar();
+  }
+
+  /** Customize bars: which buttons each bar shows, their order, and where the side bars stand. */
+  editBars(first: "left" | "right" | "top" = "left"): void {
+    const label = (b: HTMLElement) => (b.querySelector(".right-label")?.textContent?.trim() || b.title.replace(/\s*\(.*$/, "")).trim();
+    editBars(
+      {
+        leftAll: (): BarEntry[] => this.leftAll.map((it) => ({ id: it.id, label: it.label.replace(" View", "") })),
+        rightAll: (): BarEntry[] => Array.from(this.rightCol.querySelectorAll<HTMLElement>(":scope > [data-right]")).map((b) => ({ id: b.dataset.right!, label: label(b) || b.dataset.right! })),
+        apply: () => this.applyBars(),
+      },
+      first,
+    );
+  }
 
   /** What the column and the bottom bar hold now (the tool wheel shows the same). The three at the left edge are not said twice. */
   shown(): { column: ToolItem[]; bar: ToolItem[] } {
@@ -651,6 +695,7 @@ export class UI {
       window.dispatchEvent(new Event("resize"));
     });
     (place?.host ?? this.rightCol).append(b);
+    if (!place) applyRightBar();
     return b;
   }
 
