@@ -2754,6 +2754,22 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         ctx.freeforms.delete(f.body);
         return;
       }
+      // A body of several solids apart (two shapes pulled up as one body, a block a slot cut in two): each shelled on
+      // its own, with the faces picked on it (one with none picked hollowed sealed, as a body shelled whole had them).
+      // Two round pieces were refused, "try a smaller thickness", whatever the thickness.
+      const solids = ff ? [] : (subShapes(body, "SOLID").map((s) => cast(s)) as Shape3D[]);
+      if (solids.length > 1) {
+        const parts: Shape3D[] = [];
+        for (const s of solids) {
+          const own = faces.filter((g) => s.faces.some((h) => h.isSame(g)));
+          const one = new Map(bodies);
+          one.set(f.body, s);
+          await apply({ ...f, faces: own.map((g) => ({ body: f.body, center: faceInfoKept(g).center, normal: faceInfoKept(g).normal, area: faceInfoKept(g).area })) }, { ...ctx, bodies: one });
+          parts.push(one.get(f.body)!);
+        }
+        bodies.set(f.body, makeCompound(parts as never) as unknown as Shape3D);
+        return;
+      }
       // A round body with a point at its tip (a ball, a dome) stretched unevenly by a Scale: refused before the kernel
       // is asked. With a face opened it broke the engine, which was restarted before the same refusal was shown.
       if (stretchedUnevenly(f.id, f.body, body) && body.edges.some((e) => getOC().BRep_Tool.Degenerated(e.wrapped))) throw new Error(STRETCHED_SHELL);
