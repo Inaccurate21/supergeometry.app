@@ -106,7 +106,41 @@ function simplifyContour(segs: Seg[], tol: number, tiny: number): FreehandPiece[
   return pieces;
 }
 
-/** `text` with its capitals `size` tall, its baseline through `at` (aligned there by `align`), turned `angle` radians. */
+/**
+ * Where a run of points (a curve, sampled) is `s` along it, and its way there (radians). Past its ends: on along the
+ * way the end goes.
+ */
+export function alongPath(path: Vec2[], s: number): { p: Vec2; ang: number } {
+  let acc = 0;
+  for (let i = 1; i < path.length; i++) {
+    const [a, b] = [path[i - 1], path[i]];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (l < 1e-12) continue;
+    const last = i === path.length - 1;
+    if (s <= acc + l || last) {
+      const u = (s - acc) / l;
+      // (Before the start: back along the first piece.)
+      const t = i === 1 || u >= 0 ? u : 0;
+      return { p: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], ang: Math.atan2(b[1] - a[1], b[0] - a[0]) };
+    }
+    acc += l;
+  }
+  return { p: path[0] ?? [0, 0], ang: 0 };
+}
+
+/** How long a run of points is. */
+export function pathLength(path: Vec2[]): number {
+  let l = 0;
+  for (let i = 1; i < path.length; i++) l += Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]);
+  return l;
+}
+
+/**
+ * `text` with its capitals `size` tall, its baseline through `at` (aligned there by `align`), turned `angle` radians.
+ * `path` (a curve's points): the text runs along it instead, each letter upright to it where it stands - from its
+ * start (left), round its middle (centre) or up to its end (right); on its left side going along it, followed from its
+ * left end (so it reads left to right).
+ */
 export function textOutlines(
   f: Font,
   text: string,
@@ -114,6 +148,7 @@ export function textOutlines(
   size: number,
   angle = 0,
   align: TextAlign = "left",
+  path?: Vec2[],
 ): SketchEntity[] {
   // opentype sizes are em: scale so capitals are `size` tall (the font says how tall its caps are).
   const os2 = (f.tables as { os2?: { sCapHeight?: number } }).os2;
@@ -129,6 +164,8 @@ export function textOutlines(
   for (const ch of text) {
     const g = f.charToGlyph(ch);
     if (prev) x += f.getKerningValue(prev, g) * scale;
+    // (Where the letter's middle is: along a path, it is turned about there.)
+    commands.push({ type: "G", x: x + ((g.advanceWidth ?? 0) * scale) / 2, y: 0, x1: 0, y1: 0, x2: 0, y2: 0 });
     commands.push(...(g.getPath(x, 0, fontSize).commands as Cmd[]));
     x += (g.advanceWidth ?? 0) * scale;
     prev = g;
@@ -138,6 +175,8 @@ export function textOutlines(
   // a face - the text then fails to extrude or cut.
   const tiny = size * 1e-3;
   const contours: Seg[][] = [];
+  const mids: number[] = [];
+  let mid = 0;
   let cur: Seg[] = [];
   let from: Vec2 = [0, 0];
   let begin: Vec2 = [0, 0];
@@ -155,11 +194,14 @@ export function textOutlines(
       // A last piece shrunk to nothing by that goes.
       if (cur.length > 1 && last.p.every((q) => dist(q, start(cur[0])) <= tiny)) cur.pop();
     }
-    if (cur.length >= 2 || (cur.length === 1 && !cur[0].line)) contours.push(cur);
+    if (cur.length >= 2 || (cur.length === 1 && !cur[0].line)) (contours.push(cur), mids.push(mid));
     cur = [];
   };
   for (const c of commands) {
-    if (c.type === "M") {
+    if (c.type === "G") {
+      close();
+      mid = c.x;
+    } else if (c.type === "M") {
       close();
       from = begin = [c.x, -c.y];
     } else if (c.type === "L") add({ line: true, p: [from, [c.x, -c.y]] });
@@ -186,7 +228,19 @@ export function textOutlines(
   const cs = Math.cos(angle);
   const sn = Math.sin(angle);
   const place = ([px, py]: Vec2): Vec2 => [at[0] + (px + dx) * cs - py * sn, at[1] + (px + dx) * sn + py * cs];
-  for (const segs of contours) for (const s of segs) s.p = s.p.map(place);
+  if (path && path.length >= 2) {
+    // Read left to right, as text is: a curve drawn the other way is followed from its other end (the letters on
+    // top of an arch, not upside down inside it).
+    if (path[path.length - 1][0] < path[0][0]) path = [...path].reverse();
+    const L = pathLength(path);
+    const s0 = align === "center" ? L / 2 : align === "right" ? L : 0;
+    contours.forEach((segs, k) => {
+      const m = mids[k];
+      const { p: o, ang } = alongPath(path, s0 + m + dx);
+      const [c, sn] = [Math.cos(ang), Math.sin(ang)];
+      for (const s of segs) s.p = s.p.map(([px, py]): Vec2 => [o[0] + (px - m) * c - py * sn, o[1] + (px - m) * sn + py * c]);
+    });
+  } else for (const segs of contours) for (const s of segs) s.p = s.p.map(place);
   // Within a few thousandths of the letter height: nothing to see, on screen or printed.
   const tol = size * 3e-3;
   const out: SketchEntity[] = [];

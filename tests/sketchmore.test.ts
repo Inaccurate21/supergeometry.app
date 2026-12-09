@@ -3,6 +3,10 @@
 import type { SketchConstraint, SketchEntity } from "../src/doc/types";
 import { addForUser, applicable, definedCurves, endFrame, measureConstraint, setValueStrict, solve, withLeads } from "../src/sketch/constraints";
 import { entityPrims, splinePoints } from "../src/sketch/curves";
+import { readFileSync } from "node:fs";
+import opentype from "opentype.js";
+import { alongPath, textOutlines } from "../src/sketch/textLayout";
+import { entityPolylines } from "../src/sketch/curves";
 import { conicPoint, conicSpline, equationSpline, formula } from "../src/sketch/equation";
 
 let failed = 0;
@@ -169,6 +173,26 @@ const off = (p: number[], a: number[], b: number[]) => {
     bad = (err as Error).message;
   }
   check("a curve with no value somewhere is refused, saying where", /No value at t/.test(bad), bad);
+}
+
+// --- Text along a curve.
+{
+  const buf = readFileSync(new URL("../node_modules/@fontsource/roboto/files/roboto-latin-400-normal.woff", import.meta.url));
+  const font = (opentype as any).parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+  // A half circle of radius 50 over the origin, from the right round to the left (anticlockwise).
+  const arc: [number, number][] = [];
+  for (let i = 0; i <= 90; i++) arc.push([50 * Math.cos((Math.PI * i) / 90), 50 * Math.sin((Math.PI * i) / 90)]);
+  check("a point along a path: a quarter of the way round a half circle", (() => {
+    const { p, ang } = alongPath(arc, (50 * Math.PI) / 2);
+    return Math.abs(p[0]) < 0.1 && Math.abs(p[1] - 50) < 0.1 && Math.abs(Math.abs(ang) - Math.PI) < 0.05;
+  })());
+  const es = textOutlines(font, "HELLO", [0, 0], 6, 0, "center", arc);
+  const pts = es.flatMap((e) => entityPolylines(e).flat());
+  const rs = pts.map(([x, y]) => Math.hypot(x, y));
+  check("text along the arc: every letter stands on it (between r 50 and 50 + its height, outside)", rs.every((r) => r > 49.5 && r < 57), [Math.min(...rs), Math.max(...rs)]);
+  check("…centred on its middle (as far left as right)", Math.abs(Math.max(...pts.map((p) => p[0])) + Math.min(...pts.map((p) => p[0]))) < 1.5, [Math.min(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[0]))]);
+  const flat = textOutlines(font, "HELLO", [0, 0], 6, 0, "center");
+  check("…as many outlines as written straight", es.length === flat.length, [es.length, flat.length]);
 }
 
 console.log(failed ? `${failed} FAILED` : "all passed");

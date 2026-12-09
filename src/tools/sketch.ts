@@ -446,6 +446,16 @@ export class SketchTool implements Tool {
     mirrorCopy: boolean;
   } = { dx: 10, dy: 0, moveRot: 0, angle: 90, patAngle: 360, factor: 2, count: 3, copy: false, mirrorCopy: true };
   private text = "Text";
+  /** Text along a curve: the curve it runs on (this sketch's), and whether the next tap picks it. */
+  private textPath: string | null = null;
+  private textPickPath = false;
+  /** The text's path: its curve's points, as drawn now. */
+  private textPathPoints(): Vec2[] | undefined {
+    const e = this.textPath ? this.entities.find((x) => x.id === this.textPath) : undefined;
+    if (!e) return undefined;
+    const runs = entityPolylines(e);
+    return runs.length ? runs.flat() : undefined;
+  }
   private overlays: (Line | Points | Mesh)[] = [];
   private prevOrtho = false;
   /** Selected sketch points (curves are in `selected`). */
@@ -1651,6 +1661,7 @@ export class SketchTool implements Tool {
     // projected - next it only asks where to.
     this.projectOut = kind === "project" ? this.entities.filter((e) => this.selected.has(e.id)).map((e) => e.id) : [];
     this.kind = kind;
+    this.textPickPath = false;
     this.glyphs?.setTappable(kind === "select");
     this.pts = [];
     this.locks = {};
@@ -2213,6 +2224,10 @@ export class SketchTool implements Tool {
               // The font: the bundled ones and any imported.
               { type: "choice", label: "Font", list: true, options: FONTS.map((f) => ({ id: f.id, label: f.name })), value: memory.textFont, onChange: (id) => ((memory.textFont = id), this.refreshPreview()) },
               { type: "button", label: "Import font…", icon: "insert", onClick: () => void this.importFontFile() },
+              // Along a curve: the next tap picks the curve it runs on (again: back to a straight line).
+              this.textPath
+                ? { type: "button", label: "Straight again", icon: "text", onClick: () => ((this.textPath = null), this.refreshPreview(), this.updatePanel()) }
+                : { type: "button", label: "Along a curve…", icon: "spline", onClick: () => ((this.textPickPath = true), this.setHint("Tap the curve the text should run along.")) },
             ],
             onDone: () => this.doneTool(),
             onCancel: () => this.setKind("text"),
@@ -4122,6 +4137,16 @@ export class SketchTool implements Tool {
       if (Math.abs(d.x * n[0] + d.y * n[1] + d.z * n[2]) < 0.999) this.app.view.cam.lookAlong(this.lookFrom(), this.lookAcross(this.lookFrom()));
     }
     if (this.edit.picking) return this.pickForEdit(p);
+    // Text: the curve it should run along.
+    if (this.kind === "text" && this.textPickPath) {
+      const c = this.curveAt(p);
+      if (!c) return this.app.ui.toast("Tap a curve of this sketch for the text to run along");
+      this.textPickPath = false;
+      this.textPath = c.id;
+      this.setHint("Type the text on the line at the bottom, then tap Done. Align sets where along the curve it stands.");
+      this.updatePanel();
+      return this.refreshPreview();
+    }
     // A tap on the gimbal (an arrow, the ring, its dot) of the curves picked: Move with its window, as Fusion's - not
     // a tap through it on the drawing (it picked the shape under it, its outline lit blue).
     if (this.phase === "draw" && this.gimbal?.hit(p) && (this.selected.size || this.selPts.length)) {
@@ -5882,7 +5907,7 @@ export class SketchTool implements Tool {
       this.addOverlay(m);
     }
     if (this.kind === "text" && this.pts.length) {
-      void textEntities(this.text || " ", this.pts[0], memory.textSize, 0, memory.textFont, memory.textAlign).then((es) => {
+      void textEntities(this.text || " ", this.pts[0], memory.textSize, 0, memory.textFont, memory.textAlign, this.textPathPoints()).then((es) => {
         if (this.kind !== "text" || !this.pts.length) return;
         this.drawGhosts(es);
       });
@@ -6529,8 +6554,9 @@ export class SketchTool implements Tool {
 
   private async commitText(): Promise<void> {
     if (!this.pts.length || !this.text.trim()) return;
-    const es = await textEntities(this.text, this.pts[0], memory.textSize, 0, memory.textFont, memory.textAlign);
+    const es = await textEntities(this.text, this.pts[0], memory.textSize, 0, memory.textFont, memory.textAlign, this.textPathPoints());
     this.commitAdd(es);
+    this.textPath = null;
     this.resetDrawing();
   }
 

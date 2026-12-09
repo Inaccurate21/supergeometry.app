@@ -91,7 +91,9 @@ function shifted(es: SketchEntity[], d: Vec2): SketchEntity[] {
 }
 
 /** Outline entities for `text` with its baseline-left at `at`, cap height ≈ size. */
-export async function textEntities(text: string, at: Vec2, size: number, angle = 0, fontId = "roboto", align: TextAlign = "left"): Promise<SketchEntity[]> {
+export async function textEntities(text: string, at: Vec2, size: number, angle = 0, fontId = "roboto", align: TextAlign = "left", path?: Vec2[]): Promise<SketchEntity[]> {
+  // Along a curve: laid out on it where it is.
+  if (path && path.length >= 2) return shifted(textOutlines(await loadFont(fontId), text, [0, 0], size, 0, align, path), [0, 0]);
   const key = [fontId, size, angle, align, text].join("|");
   let es = recent.get(key);
   if (!es) {
