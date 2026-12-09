@@ -4,7 +4,7 @@
 // it, touching a wall from inside, a corner edge lying on a wall. Each result
 // held to its exact volume - V(A u B) + V(A n B) = V(A) + V(B), V(A - B) =
 // V(A) - V(A n B) - and to being a sound solid.
-import { block, cylinder, done, extrude, poly, sketch, XY } from "./kit";
+import { after, block, cylinder, done, extrude, poly, sketch, XY } from "./kit";
 import { build, near, say } from "./grid";
 import type { Feature } from "../src/doc/types";
 
@@ -69,5 +69,18 @@ for (const [name, B, known, left = 1] of tools) {
   // Intersect of bodies apart from each other says why nothing came out.
   const apart = await build([...A, ...block("F", 40, 30, 20, [200, 0, 0]), { id: "op", name: "op", type: "boolean", op: "intersect", target: "A", tools: ["F"] } as Feature]);
   say(/overlap/.test(apart.errors.join()), "intersect: bodies apart, told to make them overlap", apart.errors.join(" | "));
+}
+{
+  // A row of three blocks side by side (a pattern 40 apart), the original joined with both copies: the row made
+  // longer or shorter, every block of it is still joined (the new ones were left loose).
+  const row = (count: number): Feature => ({ id: "P", name: "P", type: "transform", bodies: ["A"], copy: true, op: { kind: "linear", dir: [1, 0, 0], spacing: 40, count } }) as Feature;
+  const join = { id: "op", name: "op", type: "boolean", op: "union", target: "A", tools: ["P:A:0", "P:A:1"] } as Feature;
+  const made = await after([...A, row(3), join]);
+  say(JSON.stringify(made.r.whole?.op) === JSON.stringify(["P:A"]), "union of a row's original with all its copies: told it used the row whole", JSON.stringify(made.r.whole));
+  const kept = { ...join, whole: made.r.whole?.op } as Feature;
+  for (const n of [4, 2]) {
+    const g = await build([...A, row(n), kept]);
+    say(!g.errors.length && !g.unsound.length && g.ids.join() === "A" && near(g.vol.A, n * VA), `...the row made ${n} long: one body, ${n} blocks`, `${g.errors.join(" | ")} ${g.ids} ${g.vol.A}`);
+  }
 }
 done();

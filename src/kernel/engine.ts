@@ -1517,7 +1517,8 @@ async function run(features: Feature[], saved = false) {
     if (f.type !== "boolean" && f.type !== "delete" && f.type !== "transform" && f.type !== "split") return;
     const named = f.type === "transform" ? (f.hole || f.steps?.length ? [] : f.bodies) : f.type === "split" ? (f.tools ?? []) : null;
     if ((named && !named.some((b) => copyOf(b))) || f.whole || f.suppressed) return;
-    const ids: unknown = f.type === "boolean" || f.type === "split" ? f.tools : f.bodies;
+    // (A join, cut or intersect: its body too - the original of a row joined with all its copies is a whole row.)
+    const ids: unknown = f.type === "boolean" ? (Array.isArray(f.tools) ? [f.target, ...f.tools] : f.tools) : f.type === "split" ? f.tools : f.bodies;
     const there = next[i]?.input?.bodies;
     // (Not for a step that failed: its saved values may be damaged.)
     if (there && !next[i].error && Array.isArray(ids) && ids.every((x) => typeof x === "string")) (whole ??= {})[f.id] = wholeOf(ids, new Set(rawEntries(there).map(([k]) => k)));
@@ -2863,7 +2864,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
 
     case "boolean": {
       let target = need(bodies, f.target);
-      const toolIds = bodyList(f.tools, bodies, "tools", f.whole);
+      // (The body itself counts towards a whole pattern: the original of a row joined with all its copies took in
+      // none of the new ones when the row got longer.)
+      const toolIds = bodyList([f.target, ...f.tools], bodies, "tools", f.whole).filter((t) => t !== f.target);
+      if (!toolIds.length) throw bodyGone(f.tools);
       const solidsIn = (x: Shape3D) => distinctCount(x.wrapped, "SOLID");
       // Subtract: every tool at once (see cutAway), each kept the clearance
       // away if one is set, cut from the body, the tools or all of them.
