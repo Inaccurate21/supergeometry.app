@@ -60,6 +60,7 @@ import { showInterference, showProperties } from "./ui/inspectWindow";
 import { add, dist, scale, xDirFor } from "./geom";
 import { entityWorldPolylines } from "./sketch/curves";
 import { FreeformTool } from "./tools/freeform";
+import { SectionBoxTool } from "./tools/sectionBox";
 import { sectionPlane, SectionTool, type SectionState } from "./tools/section";
 import { groupCentre, SelectTool } from "./tools/select";
 import { BooleanOp } from "./tools/booleanOp";
@@ -805,6 +806,15 @@ export class App implements AppContext {
     const curves = this.selection.flatMap((x) => (x.kind === "curve" ? [x] : []));
     const mine = curves.filter((c) => c.sketch === curves[0]?.sketch);
     this.setTool(new RibOp(this, mine.length ? { kind: "sketch", sketch: mine[0].sketch, entities: mine.map((c) => c.entity) } : null));
+  }
+
+  /** The section box (sectionBox.ts): min and max corners, null: none. */
+  sectionBox: [Vec3, Vec3] | null = null;
+
+  setSectionBox(b: [Vec3, Vec3] | null): void {
+    this.sectionBox = b;
+    this.view.setSectionBox(b);
+    this.refreshTools();
   }
 
   setSection(s: SectionState | null): void {
@@ -2512,6 +2522,8 @@ export class App implements AppContext {
       // (And so do Section View and Isolate for as long as they are on: the model is not shown whole, and the
       // button that brings it back draws the eye.)
       { id: "section", label: "Section View", icon: "section", sub: this.section ? "On" : this.lastSection ? "Off · tap to show" : "Off", active: !!this.section, pulse: !!this.section || this.tool instanceof SectionTool, run: () => this.toggleSection() },
+      // Only what is inside a box shown (stays on until removed in its card).
+      { id: "sectionBox", label: "Section Box", icon: "section", sub: this.sectionBox ? "On" : "Off", active: !!this.sectionBox, pulse: !!this.sectionBox || this.tool instanceof SectionBoxTool, run: () => this.setTool(this.tool instanceof SectionBoxTool ? null : new SectionBoxTool(this)) },
       { id: "measure", label: "Measure", icon: "measure", active: this.tool instanceof MeasureTool, pulse: this.tool instanceof MeasureTool, run: () => (this.tool instanceof SketchTool ? this.toggleMeasureOver() : this.setTool(this.tool instanceof MeasureTool ? null : new MeasureTool(this))) },
       // Automatic sizes on the bodies (as SolidWorks' auto dimensions): their overall X, Y, Z and round faces' Ø.
       { id: "autoSizes", label: "Sizes", icon: "dimension", sub: settings.value.autoSizesModel ? "On" : "Off", active: settings.value.autoSizesModel, run: () => (settings.set("autoSizesModel", !settings.value.autoSizesModel), this.refreshTools()) },

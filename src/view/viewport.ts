@@ -523,7 +523,7 @@ export class Viewport {
     m.uniforms.uStripes.value = s.zebraStripes;
     m.uniforms.uHorizontal.value = s.zebraDirection === "horizontal" ? 1 : 0;
     m.uniforms.uScale.value = 1 / Math.max(s.curvatureRadius, 1e-3);
-    m.clippingPlanes = this.clip ? [this.clip] : [];
+    m.clippingPlanes = this.clipPlanes();
     m.needsUpdate = true;
     for (const b of this.bodies.values()) {
       const g = b.mesh.geometry;
@@ -1049,8 +1049,42 @@ export class Viewport {
     this.applySettings();
   }
 
+  /** The section box: six planes, each keeping the inside (null: none). */
+  private boxPlanes: Plane[] = [];
+
+  /** Cut the view down to a box (min and max corners): only what is inside it shows. Null: the whole model again. */
+  setSectionBox(box: [Vec3, Vec3] | null): void {
+    this.boxPlanes = box
+      ? [0, 1, 2].flatMap((k) => {
+          const n = new Vector3(k === 0 ? 1 : 0, k === 1 ? 1 : 0, k === 2 ? 1 : 0);
+          return [new Plane(n.clone(), -box[0][k]), new Plane(n.clone().negate(), box[1][k])];
+        })
+      : [];
+    this.applyClip();
+    this.applySettings();
+  }
+
+  get sectionBoxOn(): boolean {
+    return this.boxPlanes.length > 0;
+  }
+
+  /** The planes cutting the view: the section's and the box's. */
+  private clipPlanes(): Plane[] {
+    return [...(this.clip ? [this.clip] : []), ...this.boxPlanes];
+  }
+
+  /** A point the cuts leave on show (picks behind a cut away part go through to what is left). */
+  keeps(p: Vector3): boolean {
+    if (this.clip && this.clip.distanceToPoint(p) < 0) return false;
+    for (const q of this.boxPlanes) if (q.distanceToPoint(p) < -1e-6) return false;
+    return true;
+  }
+
   private applyClip(): void {
-    const planes = this.clip ? [this.clip] : [];
+    const planes = this.clipPlanes();
+    // (The section's cap stays inside the box.)
+    this.capMat.clippingPlanes = this.boxPlanes;
+    this.capMat.needsUpdate = true;
     // (The caps lie on the cut itself: never clipped.)
     for (const m of [this.bodyMat, this.edgeMat, this.edgeFat, this.hiddenMat, this.hiddenLightMat, ...this.stencilMats, ...[...this.colorMats.values()].map((c) => c.body)]) {
       m.clippingPlanes = planes;
@@ -1806,7 +1840,7 @@ export class Viewport {
   facesAt(x: number, y: number): PickHit[] {
     if (settings.value.shader === "wireframe") return [];
     this.setRay(x, y);
-    const hits = this.raycaster.intersectObjects(this.visibleBodies().map((b) => b.mesh), false).filter((h) => !this.clip || this.clip.distanceToPoint(h.point) >= 0);
+    const hits = this.raycaster.intersectObjects(this.visibleBodies().map((b) => b.mesh), false).filter((h) => this.keeps(h.point));
     const near = this.cam.distance * 1e-3;
     const out: PickHit[] = [];
     for (const h of hits) {
@@ -1827,7 +1861,7 @@ export class Viewport {
   surfaceAt(x: number, y: number): { body: string; tri: number; point: Vec3 } | null {
     if (settings.value.shader === "wireframe") return null;
     this.setRay(x, y);
-    const hit = this.raycaster.intersectObjects(this.visibleBodies().map((b) => b.mesh), false).find((h) => !this.clip || this.clip.distanceToPoint(h.point) >= 0);
+    const hit = this.raycaster.intersectObjects(this.visibleBodies().map((b) => b.mesh), false).find((h) => this.keeps(h.point));
     if (!hit || hit.faceIndex == null) return null;
     return { body: hit.object.userData.body as string, tri: hit.faceIndex, point: hit.point.toArray() as Vec3 };
   }
@@ -1854,7 +1888,7 @@ export class Viewport {
     }
     const visibleBodies = bodies && settings.value.shader !== "wireframe";
     const meshes = visibleBodies ? this.visibleBodies().map((b) => b.mesh) : [];
-    const faceHit = this.raycaster.intersectObjects(meshes, false).find((h) => !this.clip || this.clip.distanceToPoint(h.point) >= 0);
+    const faceHit = this.raycaster.intersectObjects(meshes, false).find((h) => this.keeps(h.point));
     // Select Through: edges, corners and sketches behind the front faces can be picked.
     const faceDist = faceHit && !this.selectThrough ? faceHit.distance : Infinity;
     const near = this.cam.distance * 1e-3;
@@ -2075,7 +2109,7 @@ export class Viewport {
       // (A body shown moved is picked by its faces only: its corners and edges are known where it was modelled.)
       if (this.hiddenIds.has(id) || this.poses?.has(id)) continue;
       b.vertices.forEach((v, i) => {
-        if (this.clip && this.clip.distanceToPoint(v) < 0) return;
+        if (!this.keeps(v)) return;
         if (!proj(v.x, v.y, v.z, s)) return;
         const d = Math.hypot(s[0] - x, s[1] - y);
         if (d > tolPx) return;
@@ -2118,7 +2152,7 @@ export class Viewport {
           if ((sa[0] < x - tolPx && sb[0] < x - tolPx) || (sa[0] > x + tolPx && sb[0] > x + tolPx) || (sa[1] < y - tolPx && sb[1] < y - tolPx) || (sa[1] > y + tolPx && sb[1] > y + tolPx)) continue;
           a.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]);
           b.set(p[i * 3 + 3], p[i * 3 + 4], p[i * 3 + 5]);
-          if (this.clip && this.clip.distanceToPoint(a) < 0 && this.clip.distanceToPoint(b) < 0) continue;
+          if (!this.keeps(a) && !this.keeps(b)) continue;
           const t = segParam(x, y, sa, sb);
           const d = Math.hypot(sa[0] + (sb[0] - sa[0]) * t - x, sa[1] + (sb[1] - sa[1]) * t - y);
           const key = `${id} ${g.edge}`;
@@ -2149,7 +2183,7 @@ export class Viewport {
     const q = this.toScreen(p);
     if (!q) return false;
     this.setRay(q[0], q[1]);
-    const front = this.raycaster.intersectObjects(this.visibleBodies().map((b) => b.mesh), false).find((h) => !this.clip || this.clip.distanceToPoint(h.point) >= 0);
+    const front = this.raycaster.intersectObjects(this.visibleBodies().map((b) => b.mesh), false).find((h) => this.keeps(h.point));
     return !front || front.distance >= this.raycaster.ray.origin.distanceTo(p) - this.cam.worldPerPixel(this.height) * 2;
   }
 
