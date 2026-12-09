@@ -21,6 +21,46 @@ let list: HTMLElement | null = null;
 const kept: Kept[] = [];
 /** The app's box typed in last (not the calculator's own): where Insert puts the result. */
 let lastBox: HTMLInputElement | null = null;
+
+/** Calculations worked out (= or Enter), newest last: kept on this device. */
+interface Done {
+  expr: string;
+  value: number;
+  at: number;
+}
+const HISTORY_KEY = "sg.calcHistory";
+const HISTORY_MAX = 60;
+function loadHistory(): Done[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((d) => typeof d?.expr === "string" && typeof d?.value === "number") : [];
+  } catch {
+    return [];
+  }
+}
+const history: Done[] = loadHistory();
+function saveHistory(): void {
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(-HISTORY_MAX)));
+  } catch {
+    /* (no storage: kept for this visit only) */
+  }
+}
+/** A calculation into the history (not a plain number, not the same as the last). */
+export function remember(expr: string, value: number): void {
+  const e = expr.trim();
+  if (!e || /^-?\d+(?:[.,]\d+)?$/.test(e)) return;
+  const last = history[history.length - 1];
+  if (last && last.expr === e && last.value === value) return;
+  history.push({ expr: e, value, at: Date.now() });
+  while (history.length > HISTORY_MAX) history.shift();
+  saveHistory();
+}
+export function calcHistory(): readonly Done[] {
+  return history;
+}
+let histBox: HTMLElement | null = null;
+let histOpen = false;
 let at: { x: number; y: number } | null = null;
 const onChange = new Set<(open: boolean) => void>();
 /** How the app says something short (set by the app). */
@@ -99,6 +139,47 @@ function renderList(): void {
   list.hidden = !kept.length;
 }
 
+/** The history, newest first: a tap puts its result in, a hold (or right-click) its calculation. */
+function renderHistory(): void {
+  if (!histBox) return;
+  histBox.replaceChildren();
+  histBox.hidden = !histOpen;
+  if (!histOpen) return;
+  const head = el("div", "calc-history-head");
+  head.append(el("span", "", history.length ? `History (${history.length})` : "No calculations yet"));
+  if (history.length) {
+    const clear = el("button", "calc-history-clear", "Clear");
+    clear.addEventListener("click", () => {
+      history.length = 0;
+      saveHistory();
+      renderHistory();
+    });
+    head.append(clear);
+  }
+  histBox.append(head);
+  const rows = el("div", "calc-history-rows");
+  for (const h of [...history].reverse()) {
+    const b = el("button", "calc-history-row no-tr");
+    b.title = "Tap: its result · hold or right-click: the calculation";
+    b.append(el("span", "calc-history-expr", h.expr), el("span", "calc-history-val", `= ${trim(h.value, 6)}`));
+    let held = 0;
+    let longDone = false;
+    b.addEventListener("pointerdown", () => {
+      longDone = false;
+      held = window.setTimeout(() => ((longDone = true), insertText(h.expr)), 500);
+    });
+    const stop = () => clearTimeout(held);
+    b.addEventListener("pointerup", stop);
+    b.addEventListener("pointerleave", stop);
+    b.addEventListener("contextmenu", (e) => (e.preventDefault(), stop(), (longDone = true), insertText(h.expr)));
+    b.addEventListener("click", () => {
+      if (!longDone) insertText(trim(h.value, 6));
+    });
+    rows.append(b);
+  }
+  histBox.append(rows);
+}
+
 function insertText(s: string): void {
   if (!display) return;
   const a = display.selectionStart ?? display.value.length;
@@ -125,7 +206,7 @@ export function toggleCalculator(): void {
 export function closeCalculator(): void {
   win?.remove();
   win = display = null;
-  result = list = null;
+  result = list = histBox = null;
   for (const f of onChange) f(false);
 }
 
@@ -169,8 +250,10 @@ export function openCalculator(): void {
   const equals = () => {
     const v = current();
     if (v === null) return;
+    remember(d.value, v);
     d.value = trim(v, 6);
     update();
+    renderHistory();
   };
   const press = (k: string) => {
     if (k === "C") (d.value = ""), update();
@@ -215,9 +298,17 @@ export function openCalculator(): void {
       toast?.("The clipboard can't be read here: paste with Ctrl+V in the box");
     }
   });
-  acts.append(copy, paste, ins);
+  const hist = el("button", `calc-act${histOpen ? " on" : ""}`, "History");
+  hist.title = "Calculations done before: tap one to use its result, hold it for the calculation itself";
+  hist.addEventListener("click", () => {
+    histOpen = !histOpen;
+    hist.classList.toggle("on", histOpen);
+    renderHistory();
+  });
+  acts.append(copy, paste, ins, hist);
   const l = el("div", "calc-list");
-  w.append(head, d, r, l, keys, acts);
+  const hb = el("div", "calc-history");
+  w.append(head, d, r, l, hb, keys, acts);
   document.body.append(w);
   if (at) Object.assign(w.style, { left: `${at.x}px`, top: `${at.y}px`, right: "auto", bottom: "auto" });
   else besideButton(w, "calculator");
@@ -225,7 +316,9 @@ export function openCalculator(): void {
   display = d;
   result = r;
   list = l;
+  histBox = hb;
   renderList();
+  renderHistory();
   update();
   for (const f of onChange) f(true);
   if (matchMedia("(pointer: fine)").matches) d.focus();

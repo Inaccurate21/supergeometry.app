@@ -5682,5 +5682,9 @@
  "Point to point: tap the point to move from.": "Z punktu do punktu: kliknij punkt, z którego przesuwasz.",
  "Now tap where that point should go.": "Teraz kliknij, gdzie ten punkt ma trafić.",
  "Drag an arrow to move it or an arc to turn it, or type in Move / Copy. The middle dot is the point it turns about (Set pivot moves it).": "Przeciągnij strzałkę, by przesunąć, albo łuk, by obrócić, lub wpisz wartości w oknie Przesuń / kopiuj. Środkowa kropka to punkt obrotu (Ustaw punkt obrotu go przenosi).",
- "Pivot Z": "Punkt obrotu Z"
+ "Pivot Z": "Punkt obrotu Z",
+ "Calculations done before: tap one to use its result, hold it for the calculation itself": "Wcześniejsze obliczenia: stuknij, by wstawić wynik, przytrzymaj, by wstawić samo wyrażenie",
+ "History ({0})": "Historia ({0})",
+ "No calculations yet": "Brak obliczeń",
+ "Tap: its result · hold or right-click: the calculation": "Stuknij: wynik · przytrzymaj lub prawy przycisk: wyrażenie"
 }

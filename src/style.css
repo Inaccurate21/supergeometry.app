@@ -11887,3 +11887,64 @@ select.sg-select-native {
 .library-support-heart {
   color: #ff6b81;
 }
+
+/* The calculator's history (calculator.ts renderHistory). */
+.calc-history[hidden] {
+  display: none;
+}
+.calc-history {
+  margin: 4px 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.calc-history-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 8px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.calc-history-clear {
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.calc-history-rows {
+  display: flex;
+  flex-direction: column;
+  max-height: 160px;
+  overflow-y: auto;
+}
+.calc-history-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  color: var(--text);
+  font: 12px ui-monospace, monospace;
+  text-align: left;
+  cursor: pointer;
+}
+.calc-history-row:hover {
+  background: var(--accent-soft);
+}
+.calc-history-expr {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.calc-history-val {
+  flex: none;
+}
+.calc-act.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
