@@ -1,6 +1,6 @@
 // Linked components: inserted with the project they are from remembered; brought up to date in place, ids kept.
 import { check, done } from "./kit";
-import { insertLinked, staleLinks, updateLinked } from "../src/doc/linkedComponent";
+import { breakLink, insertLinked, staleLinks, updateLinked } from "../src/doc/linkedComponent";
 import { emptyDoc } from "../src/doc/types";
 import type { ProjectDoc } from "../src/doc/types";
 
@@ -26,4 +26,8 @@ check("…p2 said gone, p3 in", r?.gone.join() === made.map.p2 && doc.features.s
 check("…in the same place: before what was built after it", ids.indexOf(was1) === 1 && ids.indexOf("mine1") === ids.length - 1, ids);
 const f2 = doc.folders!.find((f) => f.link)!;
 check("…still one linked folder, its name kept, dated now", doc.folders!.filter((f) => f.link).length === 1 && f2.name === "Bracket" && f2.link!.modified === 2000 && staleLinks(doc, new Map([["proj-1", 2000]])).length === 0, doc.folders);
+// Let go of the link: still a component, its steps kept, no longer linked or stale.
+const steps = doc.features.length;
+check("link let go: a plain component, steps kept", breakLink(doc, f2.id) && !doc.folders!.some((f) => f.link) && doc.folders!.find((f) => f.id === f2.id)?.component === true && doc.features.length === steps);
+check("…not stale any more, and twice is nothing", staleLinks(doc, new Map([["proj-1", 9000]])).length === 0 && !breakLink(doc, f2.id));
 done();

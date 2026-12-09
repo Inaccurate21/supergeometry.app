@@ -590,6 +590,7 @@ export class PinLayer {
   /** The pinned measurements picked (a click on one; Ctrl/Shift+click adds; a box drawn round them): Delete removes them. */
   private picked = new Set<number>();
   private bar: HTMLElement | null = null;
+  private lastTap: { i: number; t: number } | null = null;
 
   constructor(
     private view: Viewport,
@@ -597,6 +598,8 @@ export class PinLayer {
     private onMove: (index: number, off: Vec3) => void = () => undefined,
     /** These pins deleted. */
     private onDelete: (indices: number[]) => void = () => undefined,
+    /** A 3D annotation's label double-clicked (or double-tapped): to change it. */
+    private onEdit: (index: number) => void = () => undefined,
   ) {
     view.overlay.add(this.group);
     view.frameHooks.add(() => this.layout());
@@ -711,8 +714,15 @@ export class PinLayer {
         this.place(i);
       }
       const tag = el("div", `pin${p.pmi ? ` pmi pmi-${p.pmi}` : ""}${this.picked.has(i) ? " sel" : ""}`, p.pmi ? "" : p.text);
-      if (p.pmi) tag.innerHTML = pmiHTML(p.pmi, p.text);
-      tag.title = "Drag to move it · click to pick it (Ctrl: add), Delete removes it";
+      if (p.pmi) {
+        tag.innerHTML = pmiHTML(p.pmi, p.text);
+        if (p.scale && p.scale !== 1) tag.style.fontSize = `${Math.round(13 * p.scale)}px`;
+        tag.addEventListener("dblclick", (e) => {
+          e.stopPropagation();
+          this.onEdit(i);
+        });
+      }
+      tag.title = p.pmi ? "Drag to move it · double-click to change it · click to pick it, Delete removes it" : "Drag to move it · click to pick it (Ctrl: add), Delete removes it";
       tag.addEventListener("pointerdown", (e) => this.drag(i, tag, e));
       this.host.append(tag);
       return tag;
@@ -780,8 +790,17 @@ export class PinLayer {
       tag.removeEventListener("pointerup", up);
       tag.removeEventListener("pointercancel", up);
       if (moved && p.off) this.onMove(i, p.off);
-      // A click (no drag): picked (Ctrl/Shift: added or let go).
-      else if (ev.type === "pointerup") this.pick([i], e.ctrlKey || e.metaKey || e.shiftKey);
+      // A click (no drag): picked (Ctrl/Shift: added or let go). A second tap soon after on a 3D annotation: changed.
+      else if (ev.type === "pointerup") {
+        const now = performance.now();
+        if (p.pmi && ev.pointerType !== "mouse" && this.lastTap?.i === i && now - this.lastTap.t < 400) {
+          this.lastTap = null;
+          this.onEdit(i);
+          return;
+        }
+        this.lastTap = { i, t: now };
+        this.pick([i], e.ctrlKey || e.metaKey || e.shiftKey);
+      }
     };
     tag.addEventListener("pointermove", move);
     tag.addEventListener("pointerup", up);

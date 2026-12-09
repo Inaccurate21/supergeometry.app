@@ -44,6 +44,10 @@ export interface ItemsHandlers {
   copyComponent?(id: string): void;
   /** A linked component brought up to date with the project it is from. */
   updateLink?(id: string): void;
+  /** A linked component's own menu (update, update all, let go of the link, open its project). */
+  linkMenu?(id: string, x: number, y: number): void;
+  /** Its project changed since it was brought in. */
+  linkStale?(id: string): boolean;
   /** The ticked items made a component. */
   makeComponent?(ids: string[]): void;
 }
@@ -633,10 +637,22 @@ export class ItemsPanel {
     }
     // A linked component: brought up to date with the project it is from.
     if (f.link && this.h.updateLink) {
-      const up = el("button", "icon-btn", "⟳");
-      up.title = "Update from its project (the linked component made again as that project is now)";
+      const stale = this.h.linkStale?.(f.id) ?? false;
+      const up = el("button", `icon-btn link-btn${stale ? " stale" : ""}`, "⟳");
+      up.title = stale ? "Its project changed: update it from there (click), more (right-click)" : "Update from its project (click), more (right-click)";
       up.addEventListener("click", () => this.h.updateLink!(f.id));
+      up.addEventListener("contextmenu", (e) => {
+        if (!this.h.linkMenu) return;
+        e.preventDefault();
+        this.h.linkMenu(f.id, e.clientX, e.clientY);
+      });
       li.append(up);
+      if (this.h.linkMenu) {
+        const more = el("button", "icon-btn", "⋯");
+        more.title = "Linked component: update all, keep as own steps, open its project";
+        more.addEventListener("click", (e) => this.h.linkMenu!(f.id, e.clientX, e.clientY));
+        li.append(more);
+      }
     }
     li.append(ren, del);
     this.list.append(li);

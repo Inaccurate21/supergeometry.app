@@ -193,6 +193,16 @@ const off = (p: number[], a: number[], b: number[]) => {
   check("…centred on its middle (as far left as right)", Math.abs(Math.max(...pts.map((p) => p[0])) + Math.min(...pts.map((p) => p[0]))) < 1.5, [Math.min(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[0]))]);
   const flat = textOutlines(font, "HELLO", [0, 0], 6, 0, "center");
   check("…as many outlines as written straight", es.length === flat.length, [es.length, flat.length]);
+  const radii = (o: object) => textOutlines(font, "HELLO", [0, 0], 6, 0, "center", arc, o).flatMap((e) => entityPolylines(e).flat()).map(([x, y]) => Math.hypot(x, y));
+  const under = radii({ under: true });
+  check("under the curve: inside it, tops on it (r 43…50)", under.every((r) => r > 42.5 && r < 50.5), [Math.min(...under), Math.max(...under)]);
+  const gap = radii({ gap: 4 });
+  check("a gap of 4: lifted off it by 4", gap.every((r) => r > 53.5 && r < 61), [Math.min(...gap), Math.max(...gap)]);
+  const xs = (o: object) => textOutlines(font, "HELLO", [0, 0], 6, 0, "left", undefined, o).flatMap((e) => entityPolylines(e).flat()).map((p) => p[0]);
+  check("letter spacing 2: four gaps of 2 wider", Math.abs(Math.max(...xs({ spacing: 2 })) - Math.max(...xs({})) - 8) < 0.05);
+  const shifted = textOutlines(font, "HELLO", [0, 0], 6, 0, "left", arc, { shift: 10 }).flatMap((e) => entityPolylines(e).flat());
+  const plain = textOutlines(font, "HELLO", [0, 0], 6, 0, "left", arc).flatMap((e) => entityPolylines(e).flat());
+  check("moved along it: further round (from the left end on)", Math.max(...shifted.map((p) => p[0])) > Math.max(...plain.map((p) => p[0])) + 2);
 }
 
 console.log(failed ? `${failed} FAILED` : "all passed");

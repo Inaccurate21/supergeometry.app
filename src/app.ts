@@ -11,7 +11,7 @@ import { CurvePointPlaneOp, EdgeAnglePlaneOp, FacePointPlaneOp, ThreePointPlaneO
 import { PlanesAxisOp, TwoPointAxisOp, surfaceAxis } from "./tools/axisOps";
 import { ImprintOp, WrapOp } from "./tools/wrapOps";
 import { DocStore, newId, parseProject } from "./doc/store";
-import { insertLinked, staleLinks, updateLinked } from "./doc/linkedComponent";
+import { breakLink, insertLinked, staleLinks, updateLinked } from "./doc/linkedComponent";
 import { SUPPORT, openSupport, showSupport } from "./ui/support";
 import { currentProjectId, forgetProject, keepProject, libraryEntries, newProjectId, projectText, renameProject, setCurrentProject } from "./doc/library";
 import { showLibrary } from "./ui/library";
@@ -118,6 +118,7 @@ import { Viewport } from "./view/viewport";
 import { VRMode, vrSupported } from "./view/xr";
 import { tr } from "./i18n";
 import { log } from "./diagnostics";
+import { editPmi } from "./tools/pmi";
 
 /** The page's own title, from index.html (it names the app for search results). */
 const PAGE_TITLE = document.title;
@@ -338,6 +339,11 @@ export class App implements AppContext {
       this.view,
       (i, off) => this.setPins(this.pins.map((p, k) => (k === i ? { ...p, off } : p))),
       (ids) => this.setPins(this.pins.filter((_, k) => !ids.includes(k))),
+      (i) =>
+        void editPmi(this, this.pins[i]).then((got) => {
+          if (got === "delete") this.setPins(this.pins.filter((_, k) => k !== i));
+          else if (got) this.setPins(this.pins.map((p, k) => (k === i ? got : p)));
+        }),
     );
     this.varTags = new VariableTags(this.view, {
       variables: () => this.store.doc.variables,
@@ -393,6 +399,8 @@ export class App implements AppContext {
       rowMenu: (row, x, y) => this.browserRowMenu(row, x, y),
       copyComponent: (id) => void this.copyComponent(id),
       updateLink: (id) => void this.updateLinkedComponent(id),
+      linkMenu: (id) => void this.linkedComponentMenu(id),
+      linkStale: (id) => this.staleLinkIds.has(id),
       makeComponent: (ids) => void this.makeComponent(ids),
       applySelectionSet: (id) => this.applySelectionSet(id),
       updateSelectionSet: (id) => this.updateSelectionSet(id),
@@ -3786,14 +3794,45 @@ export class App implements AppContext {
     let res: { gone: string[] } | null = null;
     this.store.commit((d) => (res = updateLinked(d, folderId, theirs, modified, newId)));
     const r = res as { gone: string[] } | null;
+    this.staleLinkIds.delete(folderId);
     if (r) this.ui.toast(r.gone.length ? `Updated. ${r.gone.length} of its steps are gone there - what was built on them may need picking again` : "Updated from its project");
+  }
+
+  /** Linked components whose project changed since they were brought in (marked by their ⟳ in Items). */
+  private staleLinkIds = new Set<string>();
+
+  /** A linked component's menu: update it or all, keep it as this project's own steps, open where it is from. */
+  private async linkedComponentMenu(folderId: string): Promise<void> {
+    const f = this.store.doc.folders?.find((x) => x.id === folderId);
+    if (!f?.link) return;
+    const all = (this.store.doc.folders ?? []).filter((x) => x.link);
+    const pick = await this.ui.ask(f.name, this.staleLinkIds.has(folderId) ? "Its project has changed since it was brought in." : "It is as its project is.", [
+      { id: "update", label: "Update from its project" },
+      ...(all.length > 1 ? [{ id: "all", label: `Update all linked components (${all.length})` }] : []),
+      { id: "open", label: "Open its project" },
+      { id: "break", label: "Keep as this project's own steps (let go of the link)" },
+    ]);
+    if (pick === "update") return this.updateLinkedComponent(folderId);
+    if (pick === "all") {
+      for (const x of all) await this.updateLinkedComponent(x.id);
+      return;
+    }
+    if (pick === "open") return this.openKept(f.link.project);
+    if (pick === "break") {
+      this.store.commit((d) => void breakLink(d, folderId));
+      this.staleLinkIds.delete(folderId);
+      this.ui.toast(`${f.name} is this project's own now: changes in its project no longer reach it`);
+    }
   }
 
   /** Linked components whose project changed since: said once, as the project opens. */
   private async sayStaleLinks(): Promise<void> {
+    this.staleLinkIds = new Set();
     if (!this.store.doc.folders?.some((f) => f.link)) return;
     const saved = new Map((await libraryEntries()).map((e) => [e.id, e.modified] as const));
     const stale = staleLinks(this.store.doc, saved);
+    this.staleLinkIds = new Set(stale.map((x) => x.folder));
+    if (stale.length) this.items.render(this.result);
     if (stale.length) this.ui.toast(`${stale.map((s) => s.name).join(", ")}: changed in ${stale.length === 1 ? "its project" : "their projects"} - ⟳ by ${stale.length === 1 ? "its folder" : "their folders"} in Items brings ${stale.length === 1 ? "it" : "them"} up to date`);
   }
 

@@ -11,7 +11,7 @@ import oswald from "@fontsource/oswald/files/oswald-latin-400-normal.woff?url";
 import bebas from "@fontsource/bebas-neue/files/bebas-neue-latin-400-normal.woff?url";
 import pacifico from "@fontsource/pacifico/files/pacifico-latin-400-normal.woff?url";
 import type { SketchEntity, Vec2 } from "../doc/types";
-import { textOutlines, type TextAlign } from "./textLayout";
+import { textOutlines, type TextAlign, type TextOpts } from "./textLayout";
 import { uid } from "./edit";
 
 /** The fonts to choose from (id → name, file). Imported ones are added at runtime. */
@@ -91,13 +91,13 @@ function shifted(es: SketchEntity[], d: Vec2): SketchEntity[] {
 }
 
 /** Outline entities for `text` with its baseline-left at `at`, cap height ≈ size. */
-export async function textEntities(text: string, at: Vec2, size: number, angle = 0, fontId = "roboto", align: TextAlign = "left", path?: Vec2[]): Promise<SketchEntity[]> {
+export async function textEntities(text: string, at: Vec2, size: number, angle = 0, fontId = "roboto", align: TextAlign = "left", path?: Vec2[], opts: TextOpts = {}): Promise<SketchEntity[]> {
   // Along a curve: laid out on it where it is.
-  if (path && path.length >= 2) return shifted(textOutlines(await loadFont(fontId), text, [0, 0], size, 0, align, path), [0, 0]);
-  const key = [fontId, size, angle, align, text].join("|");
+  if (path && path.length >= 2) return shifted(textOutlines(await loadFont(fontId), text, [0, 0], size, 0, align, path, opts), [0, 0]);
+  const key = [fontId, size, angle, align, opts.spacing ?? 0, text].join("|");
   let es = recent.get(key);
   if (!es) {
-    es = textOutlines(await loadFont(fontId), text, [0, 0], size, angle, align);
+    es = textOutlines(await loadFont(fontId), text, [0, 0], size, angle, align, undefined, { spacing: opts.spacing });
     recent.set(key, es);
     if (recent.size > 8) recent.delete(recent.keys().next().value!);
   }

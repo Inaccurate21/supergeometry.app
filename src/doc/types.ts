@@ -1376,6 +1376,8 @@ export interface PinDef {
   off?: Vec3;
   /** A 3D annotation (pmi.ts), not a measurement: drawn as one, with a leader from `at`. */
   pmi?: "note" | "datum" | "fcf" | "surface";
+  /** A 3D annotation's label size (1: as a measurement's). */
+  scale?: number;
 }
 
 /** Render: a place for the camera kept for pictures (a shot). */

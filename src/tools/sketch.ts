@@ -66,7 +66,7 @@ import {
   uid,
 } from "../sketch/edit";
 import { FONTS, importFont, textEntities } from "../sketch/text";
-import type { TextAlign } from "../sketch/textLayout";
+import type { TextAlign, TextOpts } from "../sketch/textLayout";
 import { DragTyping } from "./dragTyping";
 import { DimWidget } from "./annotate";
 import { closedShape, edgeGaps, enclosing, gapCentre, gapThatWay } from "../sketch/edgeGaps";
@@ -213,7 +213,7 @@ function describePieces(es: SketchEntity[]): string {
   return [part(n("line"), "line", "lines"), part(n("arc"), "arc", "arcs"), part(n("circle"), "circle", "circles"), part(n("spline"), "curve", "curves")].filter(Boolean).join(", ");
 }
 
-const memory = { arc: "3pt" as "3pt" | "center" | "conic", rho: 0.5, circle: "center" as "center" | "2pt" | "3pt", corner: "round" as "round" | "chamfer", textFont: "roboto", trim: "cut" as "cut" | "join", offsetMode: "chain" as "edge" | "chain", pattern: "patternLinear" as "patternLinear" | "patternCircular", rect: "center" as "diagonal" | "center" | "3pt", ellipse: "center" as "center" | "axis" | "box", slot: "cc" as "cc" | "overall" | "center", spline: "fit" as "fit" | "control" | "draw", sides: 6, fillet: 2, offset: 2, textSize: storedTextSize(), textAlign: "left" as TextAlign, split: "middle" as "middle" | "point", project: "edges" as "edges" | "silhouette", polygon: "inscribed" as "inscribed" | "circumscribed" | "edge" };
+const memory = { arc: "3pt" as "3pt" | "center" | "conic", rho: 0.5, circle: "center" as "center" | "2pt" | "3pt", corner: "round" as "round" | "chamfer", textFont: "roboto", trim: "cut" as "cut" | "join", offsetMode: "chain" as "edge" | "chain", pattern: "patternLinear" as "patternLinear" | "patternCircular", rect: "center" as "diagonal" | "center" | "3pt", ellipse: "center" as "center" | "axis" | "box", slot: "cc" as "cc" | "overall" | "center", spline: "fit" as "fit" | "control" | "draw", sides: 6, fillet: 2, offset: 2, textSize: storedTextSize(), textAlign: "left" as TextAlign, textSpacing: 0, textUnder: false, textGap: 0, textShift: 0, split: "middle" as "middle" | "point", project: "edges" as "edges" | "silhouette", polygon: "inscribed" as "inscribed" | "circumscribed" | "edge" };
 
 /** The last equation curve typed: the next starts from it. */
 let equationMemory = { x: "20*cos(t)", y: "10*sin(t)", t0: "0", t1: "2*pi", n: "48" };
@@ -450,6 +450,10 @@ export class SketchTool implements Tool {
   /** Text along a curve: the curve it runs on (this sketch's), and whether the next tap picks it. */
   private textPath: string | null = null;
   private textPickPath = false;
+  /** The text's extras: letter spacing; on a curve, its side, gap and shift along it. */
+  private textOpts(): TextOpts {
+    return { spacing: memory.textSpacing, ...(this.textPath ? { under: memory.textUnder, gap: memory.textGap, shift: memory.textShift } : {}) };
+  }
   /** The text's path: its curve's points, as drawn now. */
   private textPathPoints(): Vec2[] | undefined {
     const e = this.textPath ? this.entities.find((x) => x.id === this.textPath) : undefined;
@@ -2242,6 +2246,14 @@ export class SketchTool implements Tool {
               // The font: the bundled ones and any imported.
               { type: "choice", label: "Font", list: true, options: FONTS.map((f) => ({ id: f.id, label: f.name })), value: memory.textFont, onChange: (id) => ((memory.textFont = id), this.refreshPreview()) },
               { type: "button", label: "Import font…", icon: "insert", onClick: () => void this.importFontFile() },
+              { type: "number", label: "Letter spacing", value: memory.textSpacing, kind: "length", onInput: (v) => ((memory.textSpacing = v), this.refreshPreview()) },
+              ...(this.textPath
+                ? ([
+                    { type: "choice", label: "Side", options: [{ id: "on", label: "On the curve" }, { id: "under", label: "Under the curve" }], value: memory.textUnder ? "under" : "on", onChange: (id: string) => ((memory.textUnder = id === "under"), this.refreshPreview()) },
+                    { type: "number", label: "Gap from the curve", value: memory.textGap, kind: "length", onInput: (v: number) => ((memory.textGap = v), this.refreshPreview()) },
+                    { type: "number", label: "Moved along it", value: memory.textShift, kind: "length", onInput: (v: number) => ((memory.textShift = v), this.refreshPreview()) },
+                  ] as PanelItem[])
+                : []),
               // Along a curve: the next tap picks the curve it runs on (again: back to a straight line).
               this.textPath
                 ? { type: "button", label: "Straight again", icon: "text", onClick: () => ((this.textPath = null), this.refreshPreview(), this.updatePanel()) }
@@ -5925,7 +5937,7 @@ export class SketchTool implements Tool {
       this.addOverlay(m);
     }
     if (this.kind === "text" && this.pts.length) {
-      void textEntities(this.text || " ", this.pts[0], memory.textSize, 0, memory.textFont, memory.textAlign, this.textPathPoints()).then((es) => {
+      void textEntities(this.text || " ", this.pts[0], memory.textSize, 0, memory.textFont, memory.textAlign, this.textPathPoints(), this.textOpts()).then((es) => {
         if (this.kind !== "text" || !this.pts.length) return;
         this.drawGhosts(es);
       });
@@ -6572,7 +6584,7 @@ export class SketchTool implements Tool {
 
   private async commitText(): Promise<void> {
     if (!this.pts.length || !this.text.trim()) return;
-    const es = await textEntities(this.text, this.pts[0], memory.textSize, 0, memory.textFont, memory.textAlign, this.textPathPoints());
+    const es = await textEntities(this.text, this.pts[0], memory.textSize, 0, memory.textFont, memory.textAlign, this.textPathPoints(), this.textOpts());
     this.commitAdd(es);
     this.textPath = null;
     this.resetDrawing();

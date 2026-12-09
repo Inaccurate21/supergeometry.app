@@ -55,3 +55,15 @@ export function staleLinks(doc: ProjectDoc, saved: ReadonlyMap<string, number>):
     return f.link && when !== undefined && when > f.link.modified ? [{ folder: f.id, name: f.name, project: f.link.project }] : [];
   });
 }
+
+/** The link of the linked component in folder `folderId` let go: its steps stay as this project's own (a plain component). */
+export function breakLink(doc: ProjectDoc, folderId: string): boolean {
+  const f = (doc.folders ?? []).find((x) => x.id === folderId);
+  if (!f?.link) return false;
+  doc.folders = (doc.folders ?? []).map((x) => {
+    if (x.id !== folderId) return x;
+    const { link: _gone, ...rest } = x;
+    return rest;
+  });
+  return true;
+}

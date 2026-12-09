@@ -106,6 +106,14 @@ function simplifyContour(segs: Seg[], tol: number, tiny: number): FreehandPiece[
   return pieces;
 }
 
+/** Text's extras: room added between letters; along a curve, under it instead of on it, a gap from it, moved along it. */
+export interface TextOpts {
+  spacing?: number;
+  under?: boolean;
+  gap?: number;
+  shift?: number;
+}
+
 /**
  * Where a run of points (a curve, sampled) is `s` along it, and its way there (radians). Past its ends: on along the
  * way the end goes.
@@ -149,7 +157,9 @@ export function textOutlines(
   angle = 0,
   align: TextAlign = "left",
   path?: Vec2[],
+  opts: TextOpts = {},
 ): SketchEntity[] {
+  const spacing = opts.spacing ?? 0;
   // opentype sizes are em: scale so capitals are `size` tall (the font says how tall its caps are).
   const os2 = (f.tables as { os2?: { sCapHeight?: number } }).os2;
   const cap = os2?.sCapHeight ? os2.sCapHeight / f.unitsPerEm : 0.711;
@@ -167,7 +177,7 @@ export function textOutlines(
     // (Where the letter's middle is: along a path, it is turned about there.)
     commands.push({ type: "G", x: x + ((g.advanceWidth ?? 0) * scale) / 2, y: 0, x1: 0, y1: 0, x2: 0, y2: 0 });
     commands.push(...(g.getPath(x, 0, fontSize).commands as Cmd[]));
-    x += (g.advanceWidth ?? 0) * scale;
+    x += (g.advanceWidth ?? 0) * scale + spacing;
     prev = g;
   }
   // Points closer than this are one point: fonts repeat a point where a curve
@@ -233,12 +243,17 @@ export function textOutlines(
     // top of an arch, not upside down inside it).
     const run = path[path.length - 1][0] < path[0][0] ? [...path].reverse() : path;
     const L = pathLength(run);
-    const s0 = align === "center" ? L / 2 : align === "right" ? L : 0;
+    const s0 = (align === "center" ? L / 2 : align === "right" ? L : 0) + (opts.shift ?? 0);
+    // Above the curve (standing on it), or under it (hanging from it, their tops on it), `gap` off it either way.
+    const lift = opts.under ? -size - (opts.gap ?? 0) : (opts.gap ?? 0);
     contours.forEach((segs, k) => {
       const m = mids[k];
       const { p: o, ang } = alongPath(run, s0 + m + dx);
       const [c, sn] = [Math.cos(ang), Math.sin(ang)];
-      for (const s of segs) s.p = s.p.map(([px, py]): Vec2 => [o[0] + (px - m) * c - py * sn, o[1] + (px - m) * sn + py * c]);
+      for (const s of segs) s.p = s.p.map(([px, py0]): Vec2 => {
+        const py = py0 + lift;
+        return [o[0] + (px - m) * c - py * sn, o[1] + (px - m) * sn + py * c];
+      });
     });
   } else for (const segs of contours) for (const s of segs) s.p = s.p.map(place);
   // Within a few thousandths of the letter height: nothing to see, on screen or printed.
