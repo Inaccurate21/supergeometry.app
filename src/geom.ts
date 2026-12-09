@@ -1,6 +1,7 @@
 ﻿// Small vector / plane helpers shared by the UI and the kernel worker.
 
 import type { PlaneDef, Vec2, Vec3 } from "./doc/types";
+import { UNIT_MM, units } from "./units";
 
 export const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 export const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -93,8 +94,12 @@ export function smallerSize(v: number): number {
   return Number(((m > 5.0001 ? 5 : m > 2.0001 ? 2 : m > 1.0001 ? 1 : 0.5) * p).toPrecision(1));
 }
 
-export function niceStep(raw: number): number {
-  const p = Math.pow(10, Math.floor(Math.log10(raw)));
-  const m = raw / p;
-  return (m < 2 ? 1 : m < 7 ? 5 : 10) * p;
+/**
+ * The step a drag goes in (mm), about `raw` mm: 1, 5 or 10 times a power of ten of the project's unit. (In mm alone:
+ * in an inch project a dragged extrude or round came to 0.197 or 0.394 in.)
+ */
+export function niceStep(raw: number, k = UNIT_MM[units()]): number {
+  const p = Math.pow(10, Math.floor(Math.log10(raw / k)));
+  const m = raw / k / p;
+  return (m < 2 ? 1 : m < 7 ? 5 : 10) * p * k;
 }

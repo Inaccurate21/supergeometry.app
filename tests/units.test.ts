@@ -256,5 +256,17 @@ check("1 1/2", "length", null);
   console.log(ok ? "ok  " : "FAIL", `mm project: squares ${g.step} mm, stronger lines ${g.mid} mm (want 5, 10)`);
   setUnits("mm");
 }
+// The steps a dragged size goes in (an extrude, a round, a move): in the project's unit too.
+{
+  const { niceStep } = await import("../src/geom");
+  for (const [u, raw, want] of [["in", 1, 1.27], ["in", 10, 12.7], ["in", 40, 25.4], ["mm", 1, 1], ["mm", 4, 5]] as const) {
+    setUnits(u);
+    const got = niceStep(raw);
+    const ok = Math.abs(got - want) < 1e-9;
+    if (!ok) failed++;
+    console.log(ok ? "ok  " : "FAIL", `${u} project, a drag step near ${raw} mm: ${got} mm (want ${want})`);
+  }
+  setUnits("mm");
+}
 
 process.exit(failed ? 1 : 0);
