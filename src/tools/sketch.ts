@@ -6197,7 +6197,11 @@ export class SketchTool implements Tool {
       if (!ok) continue;
       // Both points now on the same line end: nothing left to hold together.
       if (pts.length === 2 && pts[0].e === pts[1].e && pts[0].p === pts[1].p) continue;
-      cons.push(c.pts ? { ...c, pts } : c);
+      const next = c.pts ? { ...c, pts } : c;
+      // A tie the longer line no longer meets goes: an Equal to another line, a pattern or mirror copy of it. (They
+      // were kept, and the next rebuild stretched the other line or the copy to the joined length.)
+      if (refsOf(next).includes(id) && constraintError(out.entities, [next]) > constraintError(this.entities, [c]) + tol) continue;
+      cons.push(next);
     }
     this.commit(out.entities, cons);
   }
