@@ -181,6 +181,10 @@ check("taps without steps (older projects) still build", !o.msg && Math.abs(vol(
   const off = await regenerate(steps([{ ...P1, suppressed: true }]) as any);
   const gone = await regenerate(steps([]) as any);
   check("a sketch on a plane: on, no note; plane off or deleted, a note says it stays where it was drawn", !said(on) && /plane this sketch was drawn on is switched off/.test(said(off)) && /plane this sketch was drawn on is gone/.test(said(gone)), [said(on), said(off), said(gone)].join(" | "));
+  // The plane's own face: its body switched off, the plane stays where it was made - said too.
+  const saidP = (r: any) => (r.notes ?? []).filter((n: any) => n.featureId === "P1").map((n: any) => n.message).join(" ");
+  const bodyOff = await regenerate(steps([P1]).map((f: any) => (f.id === "b" ? { ...f, suppressed: true } : f)) as any);
+  check("a plane on a face: the face's body switched off, a note says the plane stays where it was made", !saidP(on) && /body of the face this plane was made from is switched off/.test(saidP(bodyOff)), saidP(bodyOff));
 }
 
 process.exit(failed ? 1 : 0);

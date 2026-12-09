@@ -3051,6 +3051,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const by: Face[] = [];
       if (f.face) {
         const body = bodies.get(f.face.body);
+        // (Its body switched off or gone: the plane stays where it was made, with a word - it went back there quietly,
+        // and what was drawn on it with it, though the face had moved since.)
+        if (!body) editNotes.push(switchedOff.has(f.face.body) ? "The body of the face this plane was made from is switched off: the plane stays where it was made until that step is back on." : "The body of the face this plane was made from is gone: the plane stays where it was made.");
         if (body) {
           const face = resolveFace(body, f.face);
           by.push(face);
