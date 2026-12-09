@@ -1,3 +1,4 @@
+import { ucsInUse } from "../doc/ucs";
 import type { PinDef, PinOf, PlaneDef, SketchFeature, Vec2, Vec3 } from "../doc/types";
 import { pointOf, pointsOf } from "../sketch/constraints";
 import { entityPolylines } from "../sketch/curves";
@@ -75,7 +76,7 @@ export class MeasureTool implements Tool {
     private app: MeasureHost,
     readonly over = false,
   ) {
-    this.m = new Measurer({ view: app.view, sketchPlane: (id) => app.sketchPlane(id), sketchOf: (id) => app.store.find<SketchFeature>(id) });
+    this.m = new Measurer({ view: app.view, sketchPlane: (id) => app.sketchPlane(id), sketchOf: (id) => app.store.find<SketchFeature>(id), ucs: () => ucsInUse(app.store.doc) });
     // What is picked when Measure is opened is what it measures (picked first and Measure tapped after, it began with
     // nothing and asked for it all again).
     if (!over) this.items = app.selection.filter((s) => s.kind === "body" || s.kind === "face" || s.kind === "edge" || s.kind === "vertex" || s.kind === "curve" || s.kind === "point").map((sel) => ({ sel }));
@@ -433,6 +434,8 @@ interface MeasureCtx {
   sketchPlane?(id: string): PlaneDef | undefined;
   /** The sketch a curve picked is of (its curves). */
   sketchOf?(id: string): SketchFeature | undefined;
+  /** The coordinate system in use (a UCS), if any: places are given in it too. */
+  ucs?(): { name: string; origin: Vec3; x: Vec3; y: Vec3; z: Vec3 } | null;
 }
 
 export class Measurer {
@@ -504,6 +507,24 @@ export class Measurer {
       { name: "From X axis", value: v(Math.hypot(at[1], at[2])), at, a: [at[0], 0, 0], b: at },
       { name: "From Y axis", value: v(Math.hypot(at[0], at[2])), at, a: [0, at[1], 0], b: at },
       { name: "From Z axis", value: v(Math.hypot(at[0], at[1])), at, a: [0, 0, at[2]], b: at },
+      ...this.ucsRows(at, of),
+    ];
+  }
+
+  /** Where it is in the coordinate system in use (its X, Y, Z), the line from its origin square to each axis shown. */
+  private ucsRows(at: Vec3, of: string): Row[] {
+    const c = this.ctx.ucs?.();
+    if (!c) return [];
+    const u = UNIT_MM[units()];
+    const v = (n: number) => `${trim(n / u, 3)} ${UNIT_LABEL[units()]}`;
+    const d: Vec3 = [at[0] - c.origin[0], at[1] - c.origin[1], at[2] - c.origin[2]];
+    const dot3 = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const k = [dot3(d, c.x), dot3(d, c.y), dot3(d, c.z)];
+    const foot = (axis: Vec3, t: number): Vec3 => [at[0] - axis[0] * t, at[1] - axis[1] * t, at[2] - axis[2] * t];
+    return [
+      { name: `${of} X (${c.name})`, value: v(k[0]), at, a: foot(c.x, k[0]), b: at },
+      { name: `${of} Y (${c.name})`, value: v(k[1]), at, a: foot(c.y, k[1]), b: at },
+      { name: `${of} Z (${c.name})`, value: v(k[2]), at, a: foot(c.z, k[2]), b: at },
     ];
   }
 

@@ -3906,6 +3906,26 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       return;
     }
 
+    case "ucs": {
+      const z = norm(f.normal);
+      if (!(len(f.normal) > 1e-9) || !(len(f.xDir) > 1e-9)) throw new Error("The coordinate system has no direction: set it again");
+      const x0 = sub(f.xDir, scale(z, dot(f.xDir, z)));
+      if (!(len(x0) > 1e-9)) throw new Error("Its X runs along its Z: pick another X");
+      const x = norm(x0);
+      const y = cross(z, x);
+      const o = f.origin;
+      // Its planes (to sketch on) and axes (to pick), named after it.
+      const plane = (key: string, name: string, xDir: Vec3, normal: Vec3) => ctx.planes.set(`${f.id}:${key}`, { id: `${f.id}:${key}`, name: `${f.name} ${name}`, plane: { origin: o, xDir, normal }, kind: "ucs", at: o, size: 20 });
+      plane("xy", "XY", x, z);
+      plane("xz", "XZ", x, scale(y, -1));
+      plane("yz", "YZ", y, x);
+      const axis = (key: string, name: string, dir: Vec3, other: Vec3) => ctx.axes.set(`${f.id}:${key}`, { id: `${f.id}:${key}`, name: `${f.name} ${name}`, plane: { origin: o, xDir: other, normal: dir } });
+      axis("x", "X", x, y);
+      axis("y", "Y", y, z);
+      axis("z", "Z", z, x);
+      return;
+    }
+
     case "simplify": {
       let body = need(bodies, f.body);
       if (!(f.fillets! > 0) && !(f.holes! > 0)) throw new Error("Say how big a round or a hole may be to go");

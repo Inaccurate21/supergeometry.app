@@ -1132,7 +1132,21 @@ export interface SimplifyFeature extends FeatureBase {
   holes?: number;
 }
 
+/**
+ * A local coordinate system (UCS): an origin and its own X, Y, Z - set on a corner of the part, along its edges. Its
+ * three planes and three axes are there to sketch on and pick, and Measure gives places in it too while it is the
+ * one in use (ProjectDoc.activeUcs).
+ */
+export interface UcsFeature extends FeatureBase {
+  type: "ucs";
+  origin: Vec3;
+  xDir: Vec3;
+  /** Its Z. */
+  normal: Vec3;
+}
+
 export type Feature =
+  | UcsFeature
   | SimplifyFeature
   | SurfaceFeature
   | DraftFeature
@@ -1278,6 +1292,8 @@ export interface ProjectDoc {
   colors?: Record<string, string>;
   /** See-through bodies: opacity 0–1 by body id (missing: solid). */
   opacity?: Record<string, number>;
+  /** The coordinate system (a UCS step's id) Measure gives places in, beside the world's. */
+  activeUcs?: string;
   /** Configurations: versions of the part, each its variables' values and its steps on or off (configurations.ts). */
   configurations?: Configuration[];
   /** The configuration put on last. */

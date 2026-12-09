@@ -16,7 +16,7 @@ import type { DeleteGeomFeature, Feature, EdgeLink, FaceFreeformFeature, Freefor
 import { sayRounds } from "../io/insert";
 import { faceLookItem } from "./faceLook";
 import { unrollToSketch } from "./unrollTool";
-import { SimplifyOp, SurfaceOp } from "./surfaceOp";
+import { SimplifyOp, SurfaceOp, UcsOp } from "./surfaceOp";
 import { editedStep } from "../doc/freeformEdits";
 import { arrangement } from "../sketch/regions";
 import { projectPolyline, uid } from "../sketch/edit";
@@ -1167,6 +1167,7 @@ export class SelectTool implements Tool {
           { id: "trimSurface", label: "Trim Surface", icon: "split", run: () => app.setTool(new SurfaceOp(app, "trim", { body: s.body })) },
         ],
       },
+      { id: "ucs", label: "Coordinate System", icon: "axes", ...needFlat, run: () => info?.plane && app.setTool(new UcsOp(app, { origin: [...info.center] as Vec3, xDir: [...info.plane.xDir] as Vec3, normal: [...info.plane.normal] as Vec3 })) },
       { id: "unroll", label: "Unroll to Sketch", icon: "project", disabled: !one || !["PLANE", "CYLINDRE", "CONE"].includes(info?.type ?? ""), why: "Needs one flat, cylindrical or conical face", run: () => ref && void unrollToSketch(app, ref) },
       { id: "delete", label: one ? "Delete Face" : "Delete Faces", icon: "trash", shortcut: "Del", run: () => this.deleteGeom(s.body, { faces: faceRefs.filter((f) => f.body === s.body) }) },
     ].filter((t) => flat || !flatOnly.has(t.id) || (t.id === "move" && group)) as ToolItem[];

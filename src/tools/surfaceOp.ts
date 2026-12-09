@@ -1,7 +1,8 @@
 // Surface tools (doc SurfaceFeature): one panel for each - stitch surfaces, unstitch a body, extract faces, offset
 // faces, a ruled surface between two edges, trim a surface with a body.
 
-import type { SimplifyFeature, SurfaceFeature } from "../doc/types";
+import type { SimplifyFeature, SurfaceFeature, UcsFeature, Vec3 } from "../doc/types";
+import { ucsFrame } from "../doc/ucs";
 import type { PanelItem } from "../ui/ui";
 import { FeatureOp, type Slot } from "./featureOp";
 import { facesSlot } from "./slots";
@@ -120,5 +121,66 @@ export class SimplifyOp extends FeatureOp<SimplifyFeature> {
 
   protected ready(): boolean {
     return (this.feature.fillets ?? 0) > 0 || (this.feature.holes ?? 0) > 0;
+  }
+}
+
+/**
+ * A coordinate system (doc UcsFeature): its origin typed (or a face's middle to start), its Z square to a face
+ * tapped, its X along an edge tapped. "In use": Measure gives places in it too.
+ */
+export class UcsOp extends FeatureOp<UcsFeature> {
+  readonly id = "ucs";
+
+  constructor(app: AppContext, start: Pick<UcsFeature, "origin" | "xDir" | "normal">, existing?: UcsFeature) {
+    super(app, { ...app.store.newIdentity("ucs"), type: "ucs", ...start }, existing);
+    const f = this.feature;
+    this.slots = [
+      {
+        label: "Z square to",
+        describe: () => `${f.normal.map((v) => +v.toFixed(3)).join(", ")}`,
+        filled: () => true,
+        pick: { profiles: false, edges: false, planes: true, axes: false },
+        accept: (hit) => {
+          const info = hit.kind === "face" ? app.view.body(hit.body)?.faces[hit.face] : undefined;
+          const pl = hit.kind === "plane" ? app.view.planeOf(hit.id) : info?.plane;
+          if (!pl) return false;
+          f.normal = [...pl.normal] as Vec3;
+          f.xDir = [...pl.xDir] as Vec3;
+          return true;
+        },
+      },
+      {
+        label: "X along",
+        describe: () => `${f.xDir.map((v) => +v.toFixed(3)).join(", ")}`,
+        filled: () => true,
+        pick: { profiles: false, planes: false, axes: true },
+        accept: (hit) => {
+          const e = hit.kind === "edge" ? app.view.body(hit.body)?.edges[hit.edge] : undefined;
+          const dir = e?.dir ?? (hit.kind === "axis" ? app.view.axisOf(hit.id)?.plane.normal : undefined);
+          if (!dir) return false;
+          f.xDir = [...dir] as Vec3;
+          return true;
+        },
+      },
+    ];
+    this.active = -1;
+  }
+
+  protected hint(): string {
+    return "Type where its origin is; tap a face or plane for its Z, an edge or axis for its X. In use: Measure gives places in it too.";
+  }
+
+  protected items(): PanelItem[] {
+    const inUse = this.app.store.doc.activeUcs === this.feature.id;
+    return [
+      this.num("Origin X", "origin.0", "length"),
+      this.num("Origin Y", "origin.1", "length"),
+      this.num("Origin Z", "origin.2", "length"),
+      { type: "toggle", label: "In use (Measure)", value: inUse, onChange: (v) => (this.app.store.commit((d) => (v ? (d.activeUcs = this.feature.id) : delete d.activeUcs)), this.render()) },
+    ];
+  }
+
+  protected ready(): boolean {
+    return !!ucsFrame(this.feature);
   }
 }
