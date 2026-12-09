@@ -3467,6 +3467,13 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           }
         }
       }
+      // Its way from one face to the other runs through a body (faces that point away from each other, one behind
+      // the other): the bridge went straight through both bodies, kept as a body of its own or joined, with no word.
+      if (!f.guide && !inward) {
+        const way = Array.from({ length: 39 }, (_, i) => along((i + 1) / 40));
+        if (insideOf(A, way, true).some(Boolean) || (B !== A && insideOf(B, way, true).some(Boolean)))
+          throw new Error("These faces point away from each other, so the bridge would run through a body on its way - draw a curve for it to follow round, or pick faces that face each other");
+      }
       // Into both bodies (one, when both faces are on it).
       const into = (bridge: Shape3D) => {
         combine(f.id, m, ra.body, bridge, false, ctx);

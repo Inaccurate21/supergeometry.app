@@ -113,6 +113,18 @@ check("Cut: the bridge's ends are cut out of both cubes", !r.errors && !r.bad &&
   check("the same face twice: refused, saying so", /two different faces/.test(r.errors), r.errors);
 }
 
+// Faces pointing away from each other, one behind the other (A's back to B's far side, A's front to B's far side):
+// the bridge ran straight through both cubes, kept as a body of its own (or joined, 32 000 mm3). Refused, in words.
+{
+  const backA = face("A", [-10, 0, 10], [-1, 0, 0], 400);
+  const farB = face("B", [70, 0, 10], [1, 0, 0], 400);
+  for (const [what, a, b] of [["back to back", backA, farB], ["front to far side", fA, farB]] as const)
+    for (const mode of ["new", "join"] as const) {
+      r = await build([...two, connect(a, b, mode)]);
+      check(`${what}, ${mode}: refused, in words, the cubes left as they were`, /point away from each other/.test(r.errors) && r.ids.length === 2 && Math.abs(vol("A") - 8000) < 1e-6 && Math.abs(vol("B") - 8000) < 1e-6, `${r.errors} ${r.ids}`);
+    }
+}
+
 // A 3 mm plate: the end mustn't poke out of its back.
 {
   const fs = [...box("A", 40, 40, 3, [0, 0, 0]), ...box("B", 20, 20, 20, [0, 0, 30])];

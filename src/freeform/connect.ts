@@ -117,6 +117,10 @@ export function gentle(c: (t: number) => Vec3, rings: Rings, spare = 1.1): boole
   const ends = [across(rings.a, F[0]), across(rings.b, F[N])];
   const h = 1 / N;
   for (let i = 1; i < N; i++) {
+    // (A curve that stops and runs back the way it came - faces pointing away from each other, one behind the
+    // other - does not bend there at all, so its turn measured nothing: it passed, and the bridge ran back through
+    // both bodies.)
+    if (dot(sub(P[i], P[i - 1]), sub(P[i + 1], P[i])) <= 0) return false;
     const v = mul(sub(P[i + 1], P[i - 1]), 1 / (2 * h));
     const a = mul(add(sub(P[i + 1], mul(P[i], 2)), P[i - 1]), 1 / (h * h));
     const k = len(cross(v, a));
