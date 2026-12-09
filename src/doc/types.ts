@@ -1225,6 +1225,8 @@ export interface SimplifyFeature extends FeatureBase {
   body: string;
   fillets?: number;
   holes?: number;
+  /** Faces no bigger than this (area, mm²) taken off - chamfers, little steps, lettering - the faces round them grown over. */
+  smallFaces?: number;
 }
 
 /**

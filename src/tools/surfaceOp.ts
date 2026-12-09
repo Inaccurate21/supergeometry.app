@@ -112,15 +112,19 @@ export class SimplifyOp extends FeatureOp<SimplifyFeature> {
   }
 
   protected hint(): string {
-    return "Rounds up to this radius flattened back to their sharp edges, round holes up to this size filled (0: left as they are).";
+    return "Rounds up to this radius flattened back to their sharp edges, round holes up to this size filled, faces up to this area taken off - chamfers, little steps, lettering (0: left as they are).";
   }
 
   protected items(): PanelItem[] {
-    return [this.num("Rounds up to (radius)", "fillets", "length", { min: 0 }), this.num("Holes up to (diameter)", "holes", "length", { min: 0 })];
+    return [
+      this.num("Rounds up to (radius)", "fillets", "length", { min: 0 }),
+      this.num("Holes up to (diameter)", "holes", "length", { min: 0 }),
+      this.num("Small faces up to (area, mm²)", "smallFaces", "number", { min: 0 }),
+    ];
   }
 
   protected ready(): boolean {
-    return (this.feature.fillets ?? 0) > 0 || (this.feature.holes ?? 0) > 0;
+    return (this.feature.fillets ?? 0) > 0 || (this.feature.holes ?? 0) > 0 || (this.feature.smallFaces ?? 0) > 0;
   }
 }
 

@@ -1,6 +1,6 @@
 // Configurations: saved from the project as it is, put back on it - variables' values and steps on or off.
 import { check, done } from "./kit";
-import { applyConfig, isAsConfig, saveConfig } from "../src/doc/configurations";
+import { applyConfig, configCsv, configDoc, deleteConfig, duplicateConfig, isAsConfig, moveConfig, renameConfig, saveConfig, setConfigStep, setConfigValue } from "../src/doc/configurations";
 import { migrate } from "../src/doc/store";
 import type { ProjectDoc } from "../src/doc/types";
 
@@ -21,4 +21,31 @@ saveConfig(doc, "Big");
 check("saved again under the same name: still two", doc.configurations?.length === 2);
 const loaded = migrate(JSON.parse(JSON.stringify({ ...doc, format: "super", version: 2, configurations: [...doc.configurations!, { name: 3, values: {} }, { name: "Bad", values: { W: 5 }, steps: [1, "a"], off: "x" }] })));
 check("from a file: the broken ones dropped or cleaned", loaded.configurations?.length === 3 && loaded.configurations[2].name === "Bad" && Object.keys(loaded.configurations[2].values).length === 0 && loaded.configurations[2].steps.join() === "a" && loaded.configurations[2].off.length === 0, loaded.configurations);
+// The table's edits.
+const before = JSON.stringify(doc);
+const copy = configDoc(doc, doc.configurations![1]);
+check("a configuration's copy: the project untouched", JSON.stringify(doc) === before && copy.activeConfig === doc.configurations![1].name);
+const cfg = (n: string) => doc.configurations!.find((c) => c.name === n)!;
+const at = (n: string) => doc.configurations!.findIndex((c) => c.name === n);
+check("duplicated under a free name, after it", duplicateConfig(doc, "Big") === "Big (2)" && at("Big (2)") === at("Big") + 1 && doc.configurations!.length === 3, doc.configurations!.map((c) => c.name));
+check("rename: a taken name refused", !renameConfig(doc, "Big (2)", "Small") && renameConfig(doc, "Big (2)", "Huge") && !!cfg("Huge"));
+setConfigValue(doc, "Huge", "W", " 80 mm ");
+check("a cell typed", cfg("Huge").values.W === "80 mm");
+setConfigValue(doc, "Huge", "W", "");
+check("a cell emptied: the project's own", !("W" in cfg("Huge").values));
+setConfigStep(doc, "Huge", "a", true);
+setConfigStep(doc, "Huge", "c", true);
+check("steps off by ticking", cfg("Huge").off.includes("a") && cfg("Huge").off.includes("c") && cfg("Huge").steps.includes("c"));
+setConfigStep(doc, "Huge", "a", false);
+check("…and on again", !cfg("Huge").off.includes("a"));
+const was = at("Huge");
+moveConfig(doc, "Huge");
+check("moved earlier", at("Huge") === was - 1);
+const csv = configCsv(doc);
+check("CSV: a row each", csv.split("\n").filter(Boolean).length === 4 && csv.startsWith("Configuration,W"), csv);
+deleteConfig(doc, "Big");
+check("deleted; the one on forgotten", doc.configurations!.length === 2 && doc.activeConfig === undefined);
+deleteConfig(doc, "Huge");
+deleteConfig(doc, "Small");
+check("the last deleted: none left", doc.configurations === undefined);
 done();

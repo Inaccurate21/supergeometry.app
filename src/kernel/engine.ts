@@ -4280,7 +4280,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
 
     case "simplify": {
       let body = need(bodies, f.body);
-      if (!(f.fillets! > 0) && !(f.holes! > 0)) throw new Error("Say how big a round or a hole may be to go");
+      if (!(f.fillets! > 0) && !(f.holes! > 0) && !(f.smallFaces! > 0)) throw new Error("Say how big a round, a hole or a small face may be to go");
       const along = (face: Face, c: Vec3, a: Vec3) => {
         const ts: number[] = [];
         for (const e of face.edges) for (const k of [0, 0.25, 0.5, 0.75, 1]) ts.push(dot(sub(e.pointAt(k).toTuple() as Vec3, c), a));
@@ -4349,7 +4349,29 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           }
         }
       }
-      editNotes.push(`${holes} hole${holes === 1 ? "" : "s"} filled, ${rounds} round${rounds === 1 ? "" : "s"} taken off.`);
+      // Small faces (chamfers, little steps, lettering): each taken off and the faces round it grown over the gap.
+      let bits = 0;
+      if (f.smallFaces! > 0) {
+        const tiny = (b: Shape3D) => b.faces.filter((face) => trueArea(face) <= f.smallFaces! + 1e-9);
+        // (A face that would not go is not tried again: known by where its middle is and how big it is.)
+        const keyOf = (face: Face) => [...(face.center.toTuple() as Vec3).map((v) => v.toFixed(4)), trueArea(face).toFixed(4)].join(",");
+        const tried = new Set<string>();
+        for (let guard = 0; guard < 500; guard++) {
+          const next = tiny(body).find((face) => !tried.has(keyOf(face)));
+          if (!next) break;
+          tried.add(keyOf(next));
+          let made: Shape3D | null = null;
+          try {
+            made = deleteFace(body, next);
+          } catch (err) {
+            if (isFault(err)) throw err;
+          }
+          if (!made || !shapeValid(made)) continue;
+          body = made;
+          bits++;
+        }
+      }
+      editNotes.push(`${holes} hole${holes === 1 ? "" : "s"} filled, ${rounds} round${rounds === 1 ? "" : "s"} taken off${f.smallFaces! > 0 ? `, ${bits} small face${bits === 1 ? "" : "s"} taken off` : ""}.`);
       bodies.set(f.body, body);
       return;
     }

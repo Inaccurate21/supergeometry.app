@@ -19,6 +19,8 @@ export interface VariablesHost {
   /** The tags on the model, on or off. */
   readonly varsOn: boolean;
   showVariables(on: boolean): void;
+  /** The configurations as a table (their own window). */
+  openConfigurations?(): void;
 }
 
 let win: HTMLElement | null = null;
@@ -194,6 +196,12 @@ function configRow(app: VariablesHost): HTMLElement {
     draw();
   });
   row.append(save);
+  if (app.openConfigurations) {
+    const table = el("button", "sel-filter-btn", "Table…");
+    table.title = "All the configurations side by side: values, steps, sizes, export all";
+    table.addEventListener("click", () => app.openConfigurations?.());
+    row.append(table);
+  }
   if (now) {
     const del = el("button", "sel-filter-btn", "🗑");
     del.title = `Delete the configuration ${now.name} (the part stays as it is)`;

@@ -80,6 +80,7 @@ import { askGithub, installGithub, newerApk, packageSection, readPackageState, w
 import { isNewer } from "./ui/githubUpdate";
 import { editRadial, openRadial, toolPaths, uniquePaths, usableIds, type RadialOwn } from "./ui/radial";
 import { refreshVariablesWindow, toggleVariablesWindow, variablesWindowOpen } from "./ui/variablesWindow";
+import { openConfigurations as showConfigTable } from "./ui/configWindow";
 import type { MenuRow, ToolItem } from "./ui/ui";
 import { el, isExpression, UI } from "./ui/ui";
 import { Timelapse } from "./ui/timelapse";
@@ -2505,6 +2506,7 @@ export class App implements AppContext {
           { id: "renderM", label: "Render", icon: "eye", sub: "photographs: shots, gallery, turntable", beta: true, run: () => this.setTool(new RenderTool(this)) },
           { id: "scripts", label: "Scripts", icon: "menu", sub: "a few lines that make steps (macros)", beta: true, run: () => this.scripts() },
           { id: "versionsM", label: "Versions", icon: "file", sub: "the project kept under a name, to come back to", run: () => void this.versions() },
+          { id: "configsM", label: "Configurations", icon: "variable", sub: "versions of the part: a table of values, export all", run: () => this.openConfigurations() },
         ],
       },
     ];
@@ -3402,6 +3404,10 @@ export class App implements AppContext {
 
   /** Which library project is open; null until the saved project is read. */
   private projectId: string | null = null;
+
+  openConfigurations(): void {
+    showConfigTable(this);
+  }
 
   projectKey(): string {
     return this.projectId ?? "unsaved";
