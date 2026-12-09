@@ -87,4 +87,18 @@ const pattern = (hole: unknown, op: unknown, extra: Record<string, unknown> = {}
   const r = await after([...steps, pattern(w, { kind: "linear", dir: [1, 0, 0], spacing: 20, count: 5 })]);
   check("the plate has a linked copy: the copy has the five holes too", !r.errors.length && near(volume(B("C:A:0")), V - 5 * hole * 10, 1e-2) && near(volume(B("A")), V - 5 * hole * 10, 1e-2), `${volume(B("C:A:0")).toFixed(2)}`);
 }
+// A chamfer on the rim of the third hole of a row (x = 50): the spacing changed, it stays on the third hole. It was
+// found by where it had been, and went to the hole nearest that place (the fourth at 15 apart, the second at 28).
+{
+  const w = await wall(through);
+  const row = (spacing: number) => [...through, pattern(w, { kind: "linear", dir: [1, 0, 0], spacing, count: 4 })];
+  const r0 = await regenerate(structuredClone(row(20)));
+  const e = r0.bodies[0].edges.find((x) => Math.abs(x.mid[2] - 10) < 1e-6 && Math.abs(x.mid[0] - 50) < 3.5 && Math.abs(x.mid[1] - 10) < 3.5)!;
+  const ch = { id: "ch", name: "ch", type: "chamfer", radius: 0.5, edges: [{ body: "A", mid: e.mid, dir: e.dir, length: e.length, steps: e.steps, curves: e.curves }] } as unknown as Feature;
+  for (const [spacing, x] of [[15, 40], [28, 66], [10, 30]]) {
+    const r = await regenerate(structuredClone([...row(spacing), ch]));
+    const at = r.bodies[0].faces.filter((f) => f.step === "ch").map((f) => f.center[0]);
+    check(`holes ${spacing} apart: the chamfer is still on the third hole (x = ${x})`, !r.errors.length && at.length === 1 && Math.abs(at[0] - x) < 3.5, `${at} ${r.errors.map((m) => m.message)}`);
+  }
+}
 done();

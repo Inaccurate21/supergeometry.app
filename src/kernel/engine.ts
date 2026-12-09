@@ -7135,6 +7135,9 @@ function holePlug(body: Shape3D, face: Face, c: Vec3, a: Vec3, r0: number): Shap
   return plug!;
 }
 
+/** Each hole pattern's copies, by step: where each one's axis runs (copy 1 first), to tell its faces apart by. */
+const holeCopies = new Map<string, { p: Vec3; d: Vec3 | null }[]>();
+
 function holePattern(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void {
   const op = f.op;
   if (op.kind !== "linear" && op.kind !== "circular") throw new Error("A hole is repeated with a pattern");
@@ -7160,7 +7163,10 @@ function holePattern(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void
   }
   let out = body;
   let missed = 0;
+  const copies: { p: Vec3; d: Vec3 | null }[] = [];
   for (let k = 1; k < op.count; k++) {
+    const m = step(k);
+    copies.push({ p: applyAffine(m, cy.c), d: norm(sub(applyAffine(m, add(cy.c, a)), applyAffine(m, cy.c))) });
     const next = out.cut(shapeThrough(plug, step(k))) as Shape3D;
     if (isEmpty(next)) throw new Error("That pattern would cut the whole body away");
     // (A place off the body: nothing to cut there - said, and the others made.)
@@ -7172,6 +7178,7 @@ function holePattern(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void
   if (missed) editNotes.push(`${missed} of the ${op.count - 1} new holes ${missed === 1 ? "is" : "are"} off the body: nothing was cut there.`);
   const kept = guardEdit(body, out, true);
   if (!kept) throw new Error("That pattern would cut the whole body away");
+  holeCopies.set(f.id, copies);
   ctx.bodies.set(id, kept);
   ctx.freeforms.delete(id);
 }
@@ -8335,6 +8342,27 @@ function edgeInfo(edge: Edge): EdgeInfo {
  * as it is, so a face trimmed or cut by later steps still says the same.
  */
 function originsOf(f: Feature, ctx: Ctx): OriginOf | undefined {
+  // A pattern's copies of a hole or of features: which copy a face is, the one whose place is nearest it ("copy:2").
+  // Told apart only by where they were, a chamfer on the third hole's rim went to another hole when the spacing changed.
+  if (f.type === "transform" && (f.hole || f.steps?.length)) {
+    const rep = ctx.repeats.get(f.id);
+    const places = f.hole ? holeCopies.get(f.id) : rep?.maps.map((m) => ({ p: applyAffine(m, rep.at), d: null }));
+    if (!places?.length) return undefined;
+    return (face, back) => {
+      const p = face.pointOnSurface(0.5, 0.5);
+      let at = p.toTuple() as Vec3;
+      p.delete();
+      if (back) at = back(at);
+      let best = 0;
+      let bd = Infinity;
+      places.forEach((c, k) => {
+        const v = sub(at, c.p);
+        const d = c.d ? len(sub(v, scale(c.d, dot(v, c.d)))) : len(v);
+        if (d < bd) [best, bd] = [k, d];
+      });
+      return `copy:${best + 1}`;
+    };
+  }
   if ((f.type !== "extrude" && f.type !== "revolve") || f.source.kind !== "profile") return undefined;
   if (f.type === "extrude" && f.taper !== undefined && Math.abs(f.taper - 1) > 1e-9) return undefined;
   const s = profileSketch(ctx, f.source.sketch);
