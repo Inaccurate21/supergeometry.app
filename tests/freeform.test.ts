@@ -242,6 +242,25 @@ const checks: [string, () => string][] = [
     assert.ok("error" in bad);
     return `${ff.cage.faces.length} faces; uneven: ${"error" in bad ? bad.error : ""}`;
   }],
+  ["connect: the sharp edges of both surfaces stay sharp", () => {
+    const sheet = (x: number) => {
+      const c = planeCage([40, 40], 2, [x, 0, 0]);
+      // The middle line across, sharp.
+      return { ...c, creases: [[3, 4], [4, 5]] as [number, number][] };
+    };
+    const a = sheet(0);
+    const b = sheet(60);
+    const doc = { ...emptyDoc(), features: [{ id: "a", name: "A", type: "freeform", cage: a, surface: true }, { id: "b", name: "B", type: "freeform", cage: b, surface: true }] as Feature[] };
+    const at = (c: typeof a, body: string, x: number) => borderEdgeMids(c).filter((m) => Math.abs(m.at[0] - x) < 1e-6).map((m) => ({ body, mid: m.at }));
+    const out = connectEdges(doc, [...at(a, "a", 20), ...at(b, "b", 40)]);
+    assert.ok("doc" in out, "error" in out ? out.error : "");
+    const merged = out.doc.features.find((f) => f.id === out.body) as Extract<Feature, { type: "freeform" }>;
+    assert.equal(merged.cage.creases?.length, 4, "sharp edges of the two surfaces joined");
+    const one = connectEdges({ ...doc, features: [doc.features[0]] }, [...at(a, "a", 20), ...at(a, "a", -20)]);
+    assert.ok("doc" in one, "error" in one ? one.error : "");
+    assert.equal((one.doc.features[0] as Extract<Feature, { type: "freeform" }>).cage.creases?.length, 2, "sharp edges of one surface made a tube");
+    return `${merged.cage.creases?.length} sharp edges kept`;
+  }],
 ];
 
 let failed = 0;

@@ -3,7 +3,7 @@
 // different freeforms make them one freeform (so the whole thing can then be
 // given a thickness). Like making a face from edges in a mesh modeller.
 
-import { borderChains, borderEdgeMids, bridgeChains, cageEdgeKey, joinCages, flipFaces, windingAgrees, type Cage, type Chain } from "../freeform/cage";
+import { borderChains, borderEdgeMids, bridgeChains, cageEdgeKey, joinCages, flipFaces, windingAgrees, withCreases, type Cage, type Chain } from "../freeform/cage";
 import { applyAffine, freeformBodies, invertAffine } from "./freeformCopies";
 import type { Feature, FreeformFeature, ProjectDoc, TransformFeature, Vec3 } from "./types";
 
@@ -80,6 +80,8 @@ export function connectEdges(doc: ProjectDoc, picks: PickedEdge[]): ConnectResul
     const flipped = bridgeChains(flipFaces(cage, (i) => i >= P.cage.faces.length), A, B);
     if (flipped && windingAgrees(flipped)) next = flipped;
   }
+  // The sharp edges of both kept (they were all lost: the strip's cage was made without them).
+  next = withCreases(next, [...(P.cage.creases ?? []), ...(Q?.cage.creases ?? []).map(([a, b]) => [a + offset, b + offset] as [number, number])]);
   if (!Q) return { doc: store(doc, P.feature, next, P.m), body: P.feature.id };
   // Two freeforms → one: the later step keeps it, the earlier one goes.
   // (By id: an edited freeform's feature here is its step with the edits put in, not the step itself.)
