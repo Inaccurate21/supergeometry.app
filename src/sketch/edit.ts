@@ -113,7 +113,7 @@ export function guidePoints(e: SketchEntity): { p: Vec2; kind: "end" | "mid" | "
 /** Turn rects/polygons/polylines into separate lines (needed before trimming one side). */
 export function explode(e: SketchEntity): SketchEntity[] {
   if (e.kind !== "rect" && e.kind !== "polygon" && e.kind !== "polyline") return [e];
-  return entityPrims(e).map((p) => ({ id: uid(), kind: "line", a: (p as { a: Vec2 }).a, b: (p as { b: Vec2 }).b, construction: e.construction }));
+  return entityPrims(e).map((p, i) => ({ id: uid(), kind: "line", a: (p as { a: Vec2 }).a, b: (p as { b: Vec2 }).b, construction: e.construction, was: `${e.id}:${i}` }));
 }
 
 /**
@@ -133,7 +133,7 @@ export function explodeJoined(
   if (e.kind !== "rect" && e.kind !== "polygon") return null;
   const k = entityCorners(e);
   const n = k.length;
-  const lines: SketchEntity[] = k.map((a, i) => ({ id: newId(), kind: "line", a, b: k[(i + 1) % n], ...(e.construction ? { construction: true } : {}) }));
+  const lines: SketchEntity[] = k.map((a, i) => ({ id: newId(), kind: "line", a, b: k[(i + 1) % n], was: `${e.id}:${i}`, ...(e.construction ? { construction: true } : {}) }));
   const sid = (i: number) => lines[((i % n) + n) % n].id;
   const ref = (r: { e: string; p: string }) => {
     if (r.e !== e.id) return r;
@@ -702,7 +702,8 @@ export function splitEntity(entities: SketchEntity[], id: string, newId: string,
     if (at && L2 > 0) t = ((at[0] - e.a[0]) * d[0] + (at[1] - e.a[1]) * d[1]) / L2;
     if (!(t > 1e-6 && t < 1 - 1e-6)) return null;
     const m: Vec2 = [e.a[0] + d[0] * t, e.a[1] + d[1] * t];
-    return entities.flatMap((x) => (x.id === id ? [{ ...e, b: m }, { ...e, id: newId, a: m }] : [x]));
+    // (The new piece is not the side the first one was.)
+    return entities.flatMap((x) => (x.id === id ? [{ ...e, b: m }, { ...e, id: newId, a: m, was: undefined }] : [x]));
   }
   if (e.kind === "arc") {
     const c = arcFrom3(e.a, e.m, e.b);

@@ -7,6 +7,7 @@ import opencascade from "replicad-opencascadejs";
 import { setOC, type Shape3D } from "replicad";
 import { debugBodies, regenerate } from "../src/kernel/engine";
 import { arrangement, regionRef } from "../src/sketch/regions";
+import { filletCorner } from "../src/sketch/edit";
 import type { Feature, PlaneDef } from "../src/doc/types";
 
 setOC(await (opencascade as unknown as () => Promise<any>)());
@@ -149,6 +150,22 @@ const toothTop = (x: number) => (f: any) => f.normal[2] > 0.99 && Math.abs(f.cen
     const at = r.bodies[0].faces.filter((f: any) => f.step === "rr").map((f: any) => f.center[2]);
     check(`a turned ${name} made ${h1} tall: the round is still on its top outer rim`, !r.errors.length && at.length === 1 && at[0] > h1 - 1.5, `${said(r)} at z ${at}`);
   }
+}
+
+// A block from a rectangle 20 x 20, a round on the top edge of its side at x = 20. A corner of the rectangle then
+// rounded in the sketch (it comes apart into lines) and the block made 60 wide: the round is on the side at x = 60.
+// (The lines had new names, so the round was found by where it had been: the far side, nearer than x = 60.)
+{
+  const r0 = [{ id: "r", kind: "rect", center: [10, 10], w: 20, h: 20, rotation: 0 }];
+  const sR = { id: "sR", name: "sR", type: "sketch", plane: XY, entities: r0 } as Feature;
+  const R = { id: "R", name: "R", type: "extrude", source: { kind: "profile", sketch: "sR", regions: arrangement(r0 as any).regions.map(regionRef) }, distance: 10, mode: "new" } as Feature;
+  let r: any = await regenerate([sR, R]);
+  const side = pickEdge(r, "R", (e) => Math.abs(e.mid[0] - 20) < 0.01 && Math.abs(e.mid[2] - 10) < 0.01);
+  const round: Feature = { id: "rd", name: "rd", type: "fillet", radius: 1, edges: [side] } as Feature;
+  const lines = (filletCorner(r0 as any, [0, 0], 2, 0.1) ?? []).map((x: any) => (x.kind === "line" ? { ...x, a: [x.a[0] > 19 ? 60 : x.a[0], x.a[1]], b: [x.b[0] > 19 ? 60 : x.b[0], x.b[1]] } : x));
+  r = await regenerate([{ ...sR, entities: lines } as Feature, R, round]);
+  const at = r.bodies[0].faces.filter((f: any) => f.step === "rd").map((f: any) => f.center);
+  check("a corner of the rectangle rounded, the block made 60 wide: the round is on the side at x = 60", !r.errors.length && at.length === 1 && Math.abs(at[0][0] - 60) < 1, `${said(r)} ${JSON.stringify(at)}`);
 }
 
 process.exit(failed ? 1 : 0);

@@ -8456,7 +8456,8 @@ function originsOf(f: Feature, ctx: Ctx): OriginOf | undefined {
   // The curves round the shapes it was made from (all of the sketch's, when not known).
   const ids = new Set(f.source.regions.flatMap((r) => r.k ?? []));
   const known = f.source.regions.every((r) => r.k?.length);
-  const curves = s.entities.filter((e) => !e.construction && (!known || ids.has(e.id)));
+  // (A side of a shape since taken apart into lines is one of that shape's curves still.)
+  const curves = s.entities.filter((e) => !e.construction && (!known || ids.has(e.id) || (e.was !== undefined && ids.has(e.was.slice(0, e.was.lastIndexOf(":"))))));
   if (!curves.length || curves.length > 400) return undefined;
   const { origin, normal } = s.plane;
   const n = norm(normal);
@@ -8467,7 +8468,8 @@ function originsOf(f: Feature, ctx: Ctx): OriginOf | undefined {
     let best: { key: string; d: number } | null = null;
     for (const e of curves) {
       const c = closestOnEntity(e, q);
-      if (!best || c.d < best.d) best = { key: `${e.id}:${c.prim}`, d: c.d };
+      // (A side of a rectangle taken apart into lines: named as that side was, so the steps on its faces still find them.)
+      if (!best || c.d < best.d) best = { key: e.was ?? `${e.id}:${c.prim}`, d: c.d };
     }
     return best!;
   };

@@ -15,6 +15,12 @@ interface EntityBase {
   id: string;
   /** Construction geometry is drawn dashed and never forms regions. */
   construction?: boolean;
+  /**
+   * A side of a rectangle, polygon or outline since taken apart into lines (a corner rounded, a corner dragged): which
+   * side it was ("r:1": the shape's id and the side's number). The faces made from it keep that name, so the steps
+   * built on them still find them.
+   */
+  was?: string;
 }
 
 export type SketchEntity = EntityBase &
