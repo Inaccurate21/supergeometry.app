@@ -3877,6 +3877,8 @@ export class SplitOp extends FeatureOp<SplitFeature> {
         const t = f.tools ?? [];
         f.tools = t.includes(b) ? t.filter((x) => x !== b) : [...t, b];
         if (!f.tools.length) f.tools = undefined;
+        // (Worked out again for the bodies as now picked.)
+        f.whole = undefined;
         f.noPlane = !this.plane || undefined;
         return true;
       },

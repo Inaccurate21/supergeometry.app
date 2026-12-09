@@ -493,6 +493,12 @@ export interface SplitFeature extends FeatureBase {
   tools?: string[];
   /** Cut only with the tools: `plane` isn't one. */
   noPlane?: boolean;
+  /**
+   * Patterns it was cut with whole (`<pattern step>:<original body>`): the original and every copy there was when it
+   * was made. They stay whole when that pattern's count changes. Worked out by the engine the first time it runs
+   * (see bodyList).
+   */
+  whole?: string[];
 }
 
 /** Construction plane. Optionally follows a face (offset along its normal). */

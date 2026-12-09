@@ -1512,9 +1512,12 @@ async function run(features: Feature[], saved = false) {
   // Steps that don't say yet which patterns they used whole: as they were made.
   let whole: Record<string, string[]> | undefined;
   features.forEach((f, i) => {
-    // (A move, mirror or pattern: only one that names copies of a pattern - of one body alone there is nothing to keep.)
-    if ((f.type !== "boolean" && f.type !== "delete" && (f.type !== "transform" || !!f.hole || !!f.steps?.length || !f.bodies.some((b) => copyOf(b)))) || f.whole || f.suppressed) return;
-    const ids: unknown = f.type === "boolean" ? f.tools : f.bodies;
+    // (A move, mirror or pattern, or a split: only one that names copies of a pattern - of one body alone there is
+    // nothing to keep.)
+    if (f.type !== "boolean" && f.type !== "delete" && f.type !== "transform" && f.type !== "split") return;
+    const named = f.type === "transform" ? (f.hole || f.steps?.length ? [] : f.bodies) : f.type === "split" ? (f.tools ?? []) : null;
+    if ((named && !named.some((b) => copyOf(b))) || f.whole || f.suppressed) return;
+    const ids: unknown = f.type === "boolean" || f.type === "split" ? f.tools : f.bodies;
     const there = next[i]?.input?.bodies;
     // (Not for a step that failed: its saved values may be damaged.)
     if (there && !next[i].error && Array.isArray(ids) && ids.every((x) => typeof x === "string")) (whole ??= {})[f.id] = wholeOf(ids, new Set(rawEntries(there).map(([k]) => k)));
@@ -3003,7 +3006,8 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // more); the others are new ones.
       if (f.planes?.length || f.tools?.length || f.noPlane) {
         const planes = [...(f.noPlane ? [] : [f.plane]), ...(f.planes ?? [])];
-        const tools = (f.tools ?? []).filter((t) => t !== f.body).map((t) => need(bodies, t));
+        // (A whole pattern of tools stays whole when its count changes: see bodyList.)
+        const tools = (f.tools?.length ? bodyList(f.tools, bodies, "tools", f.whole) : []).filter((t) => t !== f.body).map((t) => need(bodies, t));
         if (!planes.length && !tools.length) throw new Error("Pick a plane or a body to split it with");
         const pieces = splitAll(body, planes, tools);
         if (pieces.length < 2) throw new Error("Nothing it's split with cuts through the body");

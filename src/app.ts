@@ -1265,7 +1265,7 @@ export class App implements AppContext {
     if (r.whole && features === this.store.doc.features) {
       const whole = r.whole;
       this.store.adopt((d) => {
-        for (const f of d.features) if ((f.type === "boolean" || f.type === "delete" || f.type === "transform") && whole[f.id] && !f.whole) f.whole = whole[f.id];
+        for (const f of d.features) if ((f.type === "boolean" || f.type === "delete" || f.type === "transform" || f.type === "split") && whole[f.id] && !f.whole) f.whole = whole[f.id];
       });
       features = this.store.doc.features;
     }
