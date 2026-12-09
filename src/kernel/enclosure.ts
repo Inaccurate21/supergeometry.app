@@ -224,6 +224,23 @@ function moved(w: Wire, d: number, grow: boolean, n?: Vec3): Face | null {
 }
 
 /**
+ * A flat face grown (d > 0) or shrunk (d < 0) by |d| all round: its outline moved out or in, its holes the other
+ * way (a hole that closes up goes). Null when it shrinks away to nothing.
+ */
+export function faceOffset(face: Face, d: number, n?: Vec3): Face | null {
+  const outer = moved(face.clone().outerWire(), Math.abs(d), d > 0, n);
+  // (Shrunk past its middle, the kernel's only answer is the outline moved out: none.)
+  const was = outer && measureArea(makeFace(face.clone().outerWire()));
+  if (!outer || !was || (d < 0 ? measureArea(outer) >= was : measureArea(outer) <= was)) return null;
+  const holes: Wire[] = [];
+  for (const h of face.clone().innerWires()) {
+    const m = moved(h, Math.abs(d), d < 0, n);
+    if (m) holes.push(m.outerWire());
+  }
+  return holes.length ? makeFace(outer.outerWire(), holes) : outer;
+}
+
+/**
  * How much the walls along a rim's edge (`w`) lean off square to the rim (normal `n`): the most, as the run over one
  * mm of depth (0 for upright walls; at most 1, 45 degrees).
  */

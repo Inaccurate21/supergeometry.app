@@ -52,6 +52,7 @@ import type {
   PlaneDef,
   SketchEntity,
   SketchFeature,
+  ThinSide,
   Vec3,
 } from "../doc/types";
 import { fillEdgeKey } from "../doc/types";
@@ -86,7 +87,7 @@ import { coneOf, cylinderOf, deleteFace,
  deleteFaces as deleteBodyFaces, editNotes, freeformFace, sameSizesAgain, sheetFace, sheetFaces, hasBlends, inFlatFace, looseBox, offsetFace, onFace as pointOnFace, planeOf, replaceFacePlane, CLOSES, SIDES_MEET, sizeOf, unify } from "./faceEdit";
 import { threadDepth } from "./threads";
 import { faceMiddle, holeCutter, holeFault, roundCentre } from "./hole";
-import { bossFault, bossOn, lipFault, lipOn, offsetFlat, ribFault, ribOn, snapFault, snapOn } from "./enclosure";
+import { bossFault, bossOn, faceOffset, lipFault, lipOn, offsetFlat, ribFault, ribOn, snapFault, snapOn } from "./enclosure";
 import { meshFlatFaces, meshModel, meshParts, stlTriangles, type MeshModel, type MeshCylinder, type MeshFace, type MeshStandIn } from "./meshRound";
 import { holeFromLines } from "../doc/holeSizes";
 import { anchorOf, freeformFaces, meshViews, mergeRuns, straightRun as flatRun, viewEdge } from "./viewLines";
@@ -103,6 +104,8 @@ type SketchState = SketchFeature & { boundary: SketchEntity[] };
 const allCurves = (s: SketchState): SketchEntity[] => [...s.entities, ...s.boundary];
 
 interface Ctx {
+  /** While an Extrude or Revolve with Thin on is made: its shapes are walls this thick (see thinFaces). */
+  thin?: { t: number; side: ThinSide };
   bodies: Bodies;
   sketches: Map<string, SketchState>;
   planes: Map<string, ConstructionInfo>;
@@ -1561,6 +1564,15 @@ async function run(features: Feature[], saved = false) {
 }
 
 async function apply(f: Feature, ctx: Ctx): Promise<void> {
+  // Thin: the shapes it is made from are walls round their outlines, for this step only.
+  if ((f.type === "extrude" || f.type === "revolve") && f.thin && !ctx.thin) {
+    ctx.thin = { t: f.thin, side: f.thinSide ?? "in" };
+    try {
+      return await apply(f, ctx);
+    } finally {
+      ctx.thin = undefined;
+    }
+  }
   const { bodies } = ctx;
   switch (f.type) {
     case "sketch": {
@@ -6404,6 +6416,30 @@ const noSketch = (id: string) => new Error(switchedOff.has(id) ? "Its sketch is 
 
 /** Faces (with their outward normal) for a profile or a body face. */
 function sourceFaces(src: ExtrudeSource, ctx: Ctx): { face: Face; normal: Vec3 }[] {
+  const plain = plainSourceFaces(src, ctx);
+  return ctx.thin ? thinFaces(plain, ctx.thin.t, ctx.thin.side) : plain;
+}
+
+/**
+ * Thin (Extrude, Revolve): each shape made a wall `t` thick along its outline and round its holes - inside the line,
+ * outside it, or half each side. A shape no wider than twice the wall stays whole.
+ */
+function thinFaces(src: { face: Face; normal: Vec3 }[], t: number, side: ThinSide = "in"): { face: Face; normal: Vec3 }[] {
+  if (!(t > 0)) throw new Error("A thin wall needs a thickness above 0");
+  const [grow, shrink] = side === "in" ? [0, -t] : side === "out" ? [t, 0] : [t / 2, -t / 2];
+  return src.flatMap(({ face, normal }) => {
+    const big = grow ? faceOffset(face, grow, normal) : face.clone();
+    if (!big) throw new Error("The wall can't be put round that shape - try another side or a thinner wall");
+    const small = shrink ? faceOffset(face, shrink, normal) : face.clone();
+    if (!small) return [{ face: big, normal }];
+    const ring = fuzzyBoolean("cut", big as unknown as Shape3D, small as unknown as Shape3D);
+    const faces = ring.faces;
+    if (!faces.length) throw new Error("The wall can't be put round that shape - try another side or a thinner wall");
+    return faces.map((g) => ({ face: g, normal }));
+  });
+}
+
+function plainSourceFaces(src: ExtrudeSource, ctx: Ctx): { face: Face; normal: Vec3 }[] {
   if (src.kind === "profile") {
     const sketch = profileSketch(ctx, src.sketch);
     if (!sketch) throw noSketch(src.sketch);

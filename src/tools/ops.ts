@@ -4,6 +4,7 @@
 import type { ThreadFeature } from "../doc/types";
 import { fillEdgeKey } from "../doc/types";
 import { defaultPitch, threadLabel } from "../kernel/threads";
+import type { ThinSide } from "../doc/types";
 import type { AxisFeature, AxisKind, AxisRef, ConnectFeature, EdgeFeature, EdgeRef, ExtrudeFeature, ExtrudeSource, FaceRef, FillFeature, FillToPlaneFeature, ThickenFeature, ImageFeature, LoftFeature, MoveFaceFeature, PathRef, PlaneDef, PlaneFeature, ReplaceFaceFeature, RevolveFeature, ScaleFaceFeature, ShellFeature, SketchFeature, SplitFeature, SweepFeature, TransformFeature, Vec3 } from "../doc/types";
 import { FRONT, GROUND, RIGHT, add, cross, dist, dot, len, norm, niceStep, patternSpacing, roundSig, scale, startSize, sub, xDirFor } from "../geom";
 import type { PanelItem, ToolItem } from "../ui/ui";
@@ -291,6 +292,7 @@ export class ExtrudeOp extends FeatureOp<ExtrudeFeature> {
           this.update();
         },
       },
+      ...thinItems(this.feature, () => this.update(), () => this.render()),
     ];
   }
 
@@ -1225,6 +1227,7 @@ export class RevolveOp extends FeatureOp<RevolveFeature> {
     return [
       this.num("Angle", "angle", "angle"),
       this.num("Travel", "travel", "length", { onInput: (v) => this.setTravel(v), inBox: true }),
+      ...thinItems(this.feature, () => this.update(), () => this.render()),
       ...(anyBody(this.app, this.feature.id) ? [modeChoice(() => this.feature.mode, (m) => ((this.feature.mode = m), this.update()), () => this.render(), false, () => autoAddsOrNew(this.feature.target))] : []),
     ];
   }
@@ -1312,6 +1315,44 @@ export class RevolveOp extends FeatureOp<RevolveFeature> {
       cancel: () => this.setTravel(dr.t0),
     });
   }
+}
+
+/**
+ * Thin (Extrude, Revolve): on, only a wall round the shape's outline - how thick, and on which side of the line.
+ * (Off by 0 thickness; the side only once it is on.)
+ */
+function thinItems(f: { thin?: number; thinSide?: ThinSide }, update: () => void, render: () => void): PanelItem[] {
+  return [
+    {
+      type: "number",
+      label: "Thin wall",
+      value: f.thin ?? 0,
+      kind: "length",
+      min: 0,
+      onInput: (v) => {
+        const was = !!f.thin;
+        f.thin = v > 0 ? v : undefined;
+        if (!f.thin) f.thinSide = undefined;
+        update();
+        if (was !== !!f.thin) render();
+      },
+    },
+    ...(f.thin
+      ? [
+          {
+            type: "choice" as const,
+            label: "Wall side",
+            options: [
+              { id: "in", label: "Inside" },
+              { id: "mid", label: "Centre" },
+              { id: "out", label: "Outside" },
+            ],
+            value: f.thinSide ?? "in",
+            onChange: (id: string) => ((f.thinSide = id === "in" ? undefined : (id as ThinSide)), update()),
+          },
+        ]
+      : []),
+  ];
 }
 
 // ------------------------------------------------------------------- sweep

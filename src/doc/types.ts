@@ -324,7 +324,14 @@ export interface ExtrudeFeature extends FeatureBase {
   start?: number;
   /** Degrees the sides lean in (negative: out) towards the far end - a draft, as for a mould. */
   draft?: number;
+  /** Thin: only a wall this thick along the shape's outline (and round its holes) - a tube, a box's sides. */
+  thin?: number;
+  /** Thin: which side of the outline the wall stands (missing: inside). */
+  thinSide?: ThinSide;
 }
+
+/** A thin wall's side of the line it follows: inside the shape, outside it, or half each side. */
+export type ThinSide = "in" | "out" | "mid";
 
 export interface EdgeFeature extends FeatureBase {
   type: "fillet" | "chamfer";
@@ -405,6 +412,9 @@ export interface RevolveFeature extends FeatureBase {
   travel?: number;
   mode: BodyMode;
   target?: string;
+  /** Thin: only a wall this thick along the shape's outline - a turned cup, a pipe bend (see ExtrudeFeature). */
+  thin?: number;
+  thinSide?: ThinSide;
 }
 
 export interface SweepFeature extends FeatureBase {
