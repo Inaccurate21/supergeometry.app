@@ -8,7 +8,7 @@
 
 import type { SketchEntity, Vec2 } from "../doc/types";
 import { uid } from "../sketch/edit";
-import { entityPrims, samplePrim, splinePoints, type Prim } from "../sketch/curves";
+import { entityCorners, entityPrims, samplePrim, splinePoints, type Prim } from "../sketch/curves";
 import { ellipseSegs } from "./dxf";
 
 /** 2D affine map [a b c d e f]: x' = a x + c y + e, y' = b x + d y + f (SVG's matrix order). */
@@ -578,7 +578,19 @@ export function sketchToSVG(entities: SketchEntity[], title = "Sketch"): string 
   };
   const solid: string[] = [];
   const construction: string[] = [];
-  for (const e of entities) for (const p of entityPrims(e)) (e.construction ? construction : solid).push(draw(p));
+  for (const e of entities) {
+    const ps = entityPrims(e);
+    // A rectangle, polygon or polyline: one path, closed when it is (its sides were loose lines, a shape a laser
+    // cutter's or a drawing program's fill could not take).
+    if ((e.kind === "rect" || e.kind === "polygon" || e.kind === "polyline") && ps.length > 1) {
+      const pts = entityCorners(e);
+      pts.forEach(see);
+      const shut = e.kind !== "polyline" || e.closed;
+      (e.construction ? construction : solid).push(`<path d="M${pts.map(pt).join(" L")}${shut ? " Z" : ""}"/>`);
+      continue;
+    }
+    for (const p of ps) (e.construction ? construction : solid).push(draw(p));
+  }
   if (!Number.isFinite(lo[0])) [lo, hi] = [[0, 0], [1, 1]];
   const pad = Math.max(1, Math.max(hi[0] - lo[0], hi[1] - lo[1]) * 0.02);
   const w = hi[0] - lo[0] + pad * 2;

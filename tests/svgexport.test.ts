@@ -29,6 +29,13 @@ const sketch: SketchEntity[] = [
 const svg = sketchToSVG(sketch, "Bracket <1> & co");
 check("it is an SVG in millimetres, with a title", /^<\?xml/.test(svg) && /width="[\d.]+mm"/.test(svg) && svg.includes("<title>Bracket 1  co</title>"));
 check("a circle is a circle, an arc an arc", svg.includes("<circle ") && (svg.match(/ A/g) ?? []).length === 2);
+// A rectangle, a polygon, a closed polyline: each one closed path (they were loose sides a fill could not take); an
+// open polyline one open path.
+{
+  const shapes = sketchToSVG([sketch[5], sketch[6], { id: "o", kind: "polyline", points: [[0, 0], [5, 0], [5, 5]], closed: false }, { id: "q", kind: "polyline", points: [[0, 0], [5, 0], [5, 5]], closed: true }]);
+  const ds = [...shapes.matchAll(/<path d="([^"]+)"/g)].map((m) => m[1]);
+  check("a rectangle, a polygon, a polyline: one path each, closed when they are", ds.length === 4 && ds.map((d) => d.endsWith("Z")).join() === "true,true,false,true", ds.join(" | "));
+}
 check("construction curves are apart, dashed", /<g id="construction"[^>]*stroke-dasharray/.test(svg));
 const back = parseSVG(svg).entities;
 const [b0, b1] = [box(sketch), box(back)];
