@@ -21,6 +21,7 @@ export const UPDATES: Update[] = [
     fixed: [
       "Freeform: the tick on a new shape (box, sphere, cylinder, torus, surface) no longer closes it. Its size and place are kept and its points, edges and faces are there to shape straight away; the tick again makes it a body.",
       "Freeform: Fill to a plane makes an open surface a solid again. With every face picked, or with nothing picked, the surface stays as it is and the space between it and the plane is filled.",
+      "Freeform: the flat bottom that Fill to a plane makes has four-sided faces in the same rows and columns as the faces above it, instead of faces that all meet in one point.",
     ],
   },
   {
