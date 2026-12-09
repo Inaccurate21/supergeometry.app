@@ -13,7 +13,7 @@ import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import type { FaceFreeformFeature, Feature, FreeformEditFeature, FreeformFeature, FreeformFollow, FreeformLog, PlaneDef, TransformFeature, Vec3 } from "../doc/types";
 import { applyFreeformEdits, cageKey, carryChange, pointsAfter } from "../doc/freeformEdits";
-import { applyAffine, freeformBodies } from "../doc/freeformCopies";
+import { applyAffine, freeformBodies, placementOf } from "../doc/freeformCopies";
 import { mergingCommits } from "../doc/store";
 import { isExpression } from "../ui/ui";
 import { faceCage, facesNormal, liftOnto, onCorners, toFaces } from "../freeform/faceGrid";
@@ -3632,42 +3632,6 @@ function inPoly(x: number, y: number, q: [number, number][]): boolean {
 interface Placement {
   fwd(v: Vec3): Vec3;
   inv(v: Vec3): Vec3;
-}
-
-/**
- * Where later History steps put this body: moves, scales and mirrors that
- * act on it (not copies). `inv` undoes them, to store edits in the cage's own place.
- */
-function placementOf(features: readonly Feature[], id: string): Placement {
-  const i = features.findIndex((f) => f.id === id);
-  const steps = features
-    .slice(i + 1)
-    .filter((f): f is TransformFeature => f.type === "transform" && !f.suppressed && !f.copy && f.bodies.includes(id) && ["move", "scale", "mirror"].includes(f.op.kind));
-  const turn = (p: Vec3, o: Vec3, axis: Vec3, deg: number): Vec3 => {
-    const k = norm(axis);
-    const v = sub(p, o);
-    const t = (deg * Math.PI) / 180;
-    return add(o, add(add(scale(v, Math.cos(t)), scale(cross(k, v), Math.sin(t))), scale(k, dot(k, v) * (1 - Math.cos(t)))));
-  };
-  const reflect = (p: Vec3, o: Vec3, n: Vec3): Vec3 => {
-    const k = norm(n);
-    return sub(p, scale(k, 2 * dot(sub(p, o), k)));
-  };
-  const apply = (op: TransformFeature["op"], p: Vec3, back: boolean): Vec3 => {
-    if (op.kind === "move") {
-      const r = op.rotate;
-      if (!back) return add(r && r.angle ? turn(p, r.origin, r.axis, r.angle) : p, op.translate);
-      const q = sub(p, op.translate);
-      return r && r.angle ? turn(q, r.origin, r.axis, -r.angle) : q;
-    }
-    if (op.kind === "scale") return add(op.center, scale(sub(p, op.center), back ? 1 / op.factor : op.factor));
-    if (op.kind === "mirror") return reflect(p, op.plane.origin, op.plane.normal);
-    return p;
-  };
-  return {
-    fwd: (v) => steps.reduce((p, f) => apply(f.op, p, false), v),
-    inv: (v) => [...steps].reverse().reduce((p, f) => apply(f.op, p, true), v),
-  };
 }
 
 /** The smooth surface's face outlines (each cage face's grid border), as line segment indices, shared edges once. */

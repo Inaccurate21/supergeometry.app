@@ -79,7 +79,9 @@ export function stepAffine(op: TransformFeature["op"]): Affine | null {
 export function freeformBodies(features: readonly Feature[], upto = features.length): Map<string, { feature: FreeformFeature; m: Affine }> {
   const out = new Map<string, { feature: FreeformFeature; m: Affine }>();
   for (const f of features.slice(0, upto)) {
-    if (f.suppressed) continue;
+    // (A step past the breakpoint is off, as the engine has it: a move there took a shape joined in Edit Freeform
+    // to where that move would put it.)
+    if (f.suppressed || f.rolledBack) continue;
     if (f.type === "freeform") {
       out.set(f.id, { feature: f, m: ID });
       continue;
@@ -161,6 +163,23 @@ export function detachFreeformCopy(doc: ProjectDoc, bodyId: string, newId: strin
   // The copy's name in Items stays what it was.
   if (!out.names?.[newId] && doc.names?.[bodyId]) out.names = { ...out.names, [newId]: doc.names[bodyId] };
   return { doc: out, id: newId };
+}
+
+/**
+ * Where a freeform's body stands: the move, scale (even or per axis) and mirror steps after it that move the body
+ * itself, as the map from where its cage is kept to where the body is, and back. Edit Freeform shows the cage there.
+ * (A per-axis scale was left out: a stretched shape's cage showed at its old size. Steps past the breakpoint were
+ * taken in: the cage showed where a move after the breakpoint would put it, away from the body.)
+ */
+export function placementOf(features: readonly Feature[], id: string): { fwd: (v: Vec3) => Vec3; inv: (v: Vec3) => Vec3 } {
+  let m = ID;
+  for (const f of features.slice(features.findIndex((g) => g.id === id) + 1)) {
+    if (f.type !== "transform" || f.suppressed || f.rolledBack || f.copy || !f.bodies.includes(id)) continue;
+    const step = stepAffine(f.op);
+    if (step) m = then(m, step);
+  }
+  const back = invertAffine(m);
+  return { fwd: (v) => applyAffine(m, v), inv: (v) => applyAffine(back, v) };
 }
 
 /** The map that undoes m. */
