@@ -44,6 +44,7 @@ import {
   isIsoView,
   minMax,
   ORIENTS,
+  ownIds,
   SHEETS,
   type Ent,
   sheetSize,
@@ -2056,9 +2057,9 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       sheets.map((s, i) => `\nbody.printing-drawing .bim-drawing-print > div:nth-child(${i + 1}) { page: sheet${sizes.indexOf(`${s.W}x${s.H}`)}; } body.printing-drawing .bim-drawing-print > div:nth-child(${i + 1}) svg { width: ${s.W}mm; height: ${s.H}mm; display: block; }`).join("");
     document.head.append(page);
     const holder = el("div", "bim-drawing-print");
-    for (const s of sheets) {
+    for (const [i, s] of sheets.entries()) {
       const one = el("div", "");
-      one.innerHTML = s.svg;
+      one.innerHTML = ownIds(s.svg, `p${i}`);
       holder.append(one);
     }
     document.body.append(holder);

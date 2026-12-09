@@ -303,6 +303,19 @@ check("a diameter says Ø16, a radius R8", dimSVG({ id: "d2", view: "top", kind:
   const [w25, w35, w50] = [seen(0.25), seen(0.35), seen(0.5)];
   check("DXF: the views' outlines on VISIBLE whatever their width", w25 === w50 && w35 === w50 && w50 > 20, `${w25} ${w35} ${w50}`);
 }
+{
+  // Two sheets printed together (Print all), each at a scale too big for it: one page holds both, so each keeps its
+  // own ids (the second one's views were cut to the first one's area).
+  const { ownIds } = await import("../src/bim/drawingSheet");
+  const sheets = (["A3", "A4"] as const).map((size, i) => ownIds(drawingSVG({ doc: { ...doc, drawing: { ...doc.drawing, size, scale: 10 } }, views, parts, date: new Date(2026, 10, 10) }).svg, `p${i}`));
+  const ids = sheets.map((s) => [...s.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
+  const refs = sheets.map((s) => [...s.matchAll(/url\(#([^)]+)\)/g)].map((m) => m[1]));
+  check(
+    "sheets printed together: each one's areas and patterns its own",
+    refs.every((r, i) => r.length > 0 && r.every((x) => ids[i].includes(x))) && !ids[0].some((x) => ids[1].includes(x)),
+    JSON.stringify(refs),
+  );
+}
 ddoc.drawing = { precision: 2, comma: true, units: "cm" };
 check("lengths in the drawing's units, decimals, comma: 12.345 mm is 1,23 cm", lengthText(12.345, drawingOptions(ddoc)) === "1,23", lengthText(12.345, drawingOptions(ddoc)));
 ddoc.drawing = { precision: 2 };
