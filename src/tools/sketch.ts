@@ -5,7 +5,7 @@ import { simplifyStroke } from "../sketch/freehand";
 import { Box3, BufferGeometry, DoubleSide, Line, LineBasicMaterial, LineDashedMaterial, Mesh, MeshBasicMaterial, Points, PointsMaterial, ShapeUtils, Vector2, Vector3 } from "three";
 import type { EdgeLink, EdgeRef, ExtrudeSource, FaceRef, Feature, OutlineOffset, PlaneDef, PointRef, SketchConstraint, SketchEntity, SketchFeature, SketchFill, SketchRedo, SketchRef, SketchRepeat, Vec2, Vec3 } from "../doc/types";
 import { add as add3, dot, GROUND, niceStep as niceStepOf, originOnPlane, patternSpacing, planeY, roundSig, scale as scale3, startSize, sub as sub3, toPlane, toWorld } from "../geom";
-import { addForUser, addStrict, constraintError, constraintName, copiedConstraints, cornersRenamed, LINKED, lockedCentres, pointOf, pointsOf, refsOf, lengthFromHeldEnd, setValueStrict, sizeStrict, sizeOf as sizeOfFn, solve, swapLineEnds, touchingEnds } from "../sketch/constraints";
+import { addForUser, addStrict, constraintError, constraintName, copiedConstraints, cornersRenamed, definedCurves, LINKED, lockedCentres, measureConstraint, pointOf, pointsOf, refsOf, lengthFromHeldEnd, setValueStrict, sizeStrict, sizeOf as sizeOfFn, solve, swapLineEnds, touchingEnds } from "../sketch/constraints";
 import { el, isExpression } from "../ui/ui";
 import { caretToEnd, selectAll, textField, type TextField } from "../ui/textField";
 import { nearestSnap } from "../sketch/snapPick";
@@ -1028,6 +1028,7 @@ export class SketchTool implements Tool {
       title: "Constraints",
       rows: () => this.selectionConstraints().map((c) => this.constraintRow(c)),
       setValue: (id, text) => this.typeConstraintValue(id, text),
+      setRef: (id, on) => this.setReference(id, on),
       remove: (id) => this.removeConstraints(this.constraints.filter((c) => c.id === id)),
       removeAll: () => {
         const list = this.selectionConstraints();
@@ -1063,6 +1064,27 @@ export class SketchTool implements Tool {
     return true;
   }
 
+  /**
+   * A size made a reference size (shown, holding nothing), or a driving one again - at what the drawing measures, if
+   * the other sizes let it be one.
+   */
+  private setReference(id: string, on: boolean): boolean {
+    const c = this.constraints.find((x) => x.id === id);
+    if (!c || (c.type !== "dim" && c.type !== "distance")) return false;
+    if (on) {
+      this.commit(this.entities, this.constraints.map((x) => (x.id === id ? { ...x, ref: true, expr: undefined } : x)));
+      this.refreshConstraintUI();
+      return true;
+    }
+    const v = measureConstraint(c, this.entities);
+    if (v === null) return false;
+    const before = this.constraints;
+    this.setConstraintValue(id, v);
+    if (this.constraints === before) return false;
+    this.refreshConstraintUI();
+    return true;
+  }
+
   /** One constraint as a row of the list: its name, what else it involves, its size if it has one. */
   private constraintRow(c: SketchConstraint): ConstraintRow {
     const SIZES: Record<string, string> = { length: "Length", radius: "Radius", diameter: "Diameter", w: "Width", h: "Height", rx: "Radius across", ry: "Radius up", dx: "Width", dy: "Height", angle: "Angle", turn: "Turn" };
@@ -1078,12 +1100,14 @@ export class SketchTool implements Tool {
     const note = byLock ? "kept by Lock" : kinds.length ? `with ${kinds.join(" and ")}` : c.type === "fix" ? "held where it is" : "";
     const sized = (c.type === "dim" || c.type === "distance") && c.value !== undefined && !byLock;
     const angle = c.prop === "angle" || c.prop === "turn";
+    // (A reference size: what the drawing measures now.)
+    const v = c.ref ? (measureConstraint(c, this.entities) ?? c.value!) : c.value!;
     return {
       id: c.id,
       glyph: constraintGlyph(c),
-      name,
+      name: c.ref ? `${name} (reference)` : name,
       note,
-      ...(sized ? { value: { text: c.expr ?? (angle ? trimNum(c.value!, 2) : trimNum(toDisplay(c.value!), 3)), unit: angle ? "°" : UNIT_LABEL[units()] } } : {}),
+      ...(sized ? { value: { text: c.ref ? (angle ? trimNum(v, 2) : trimNum(toDisplay(v), 3)) : (c.expr ?? (angle ? trimNum(v, 2) : trimNum(toDisplay(v), 3))), unit: angle ? "°" : UNIT_LABEL[units()] }, ref: !!c.ref } : {}),
     };
   }
 
@@ -1282,8 +1306,11 @@ export class SketchTool implements Tool {
     this.pendingExpr = null;
     const c = this.constraints.find((x) => x.id === id);
     const from = c?.type === "dim" && c.prop === "length" && c.curves?.length === 1 ? this.lengthFromHeldEnd(c.curves[0], v) : this.entities;
+    // A reference size given a number: it is to drive the drawing from now on - if the other sizes let it.
+    const list = c?.ref ? this.constraints.map((x) => (x.id === id ? { ...x, ref: undefined } : x)) : this.constraints;
     // Strict, like a new constraint: a value the sketch can't take isn't taken.
-    const res = setValueStrict(from, this.constraints, id, v, expr ?? undefined);
+    const res = setValueStrict(from, list, id, v, expr ?? undefined);
+    if (!res && c?.ref) return void this.app.ui.toast("The other sizes settle that one: it stays a reference size", "error");
     if (!res) return this.refused();
     this.commit(res.result.entities, res.constraints);
   }
@@ -6725,8 +6752,19 @@ export class SketchTool implements Tool {
     this.showSelection();
     this.setHint();
     if (!cs.length) return void this.app.ui.toast("No size to give those - try a line, a circle, or two points");
+    // A size the others already settle (or one that would fight them): a reference size - shown, holding nothing -
+    // as the drawing is now. (It was refused: "take a constraint off it first".)
+    const asRef = () => {
+      const refs = cs.map((c) => ({ ...c, ref: true as const, value: measureConstraint({ ...c }, this.entities) ?? c.value }));
+      this.commit(this.entities, [...this.constraints, ...refs]);
+      this.app.ui.toast("The other sizes settle that already: added as a reference size (in brackets) - in the constraint list it can be made a driving size");
+    };
+    const before = definedCurves(this.entities, this.constraints);
     const res = addForUser(this.entities, this.constraints, cs, undefined);
-    if (!res.ok) return void this.app.ui.toast("That size can't be held with the shape as it is constrained - take a constraint off it first", "error");
+    if (!res.ok) return asRef();
+    const after = definedCurves(res.result.entities, res.constraints);
+    if (before && after && !before.all && after.free === before.free && cs.every((c) => c.type === "dim" || c.type === "distance")) return asRef();
+    if (before?.all && cs.every((c) => c.type === "dim" || c.type === "distance")) return asRef();
     this.commit(res.result.entities, res.constraints);
     // Its box, to type the size wanted.
     const id = cs[0].id;

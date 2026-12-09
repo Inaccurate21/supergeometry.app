@@ -125,6 +125,8 @@ export type ConstraintType =
   | "vertical"
   | "parallel"
   | "perpendicular"
+  /** Two lines on one straight line (the second's two ends on the first's way): the two sides of a gap stay in line. */
+  | "collinear"
   | "equal"
   | "tangent"
   | "concentric"
@@ -181,6 +183,11 @@ export interface SketchConstraint {
   how?: { offset?: number; mirror?: [Vec2, Vec2]; loose?: boolean };
   /** dim / distance: where its text was dragged to (sketch units) - the dimension line runs through it, as in Fusion. */
   place?: Vec2;
+  /**
+   * dim / distance: a reference size - shown (in brackets, as the drawing has it now) but holding nothing. A size the
+   * other sizes already settle goes in as one instead of being refused; it can be made a driving size again.
+   */
+  ref?: boolean;
 }
 
 export interface SketchFeature extends FeatureBase {

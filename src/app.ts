@@ -1627,10 +1627,32 @@ export class App implements AppContext {
     if (c && c.entities === s.entities && c.constraints === s.constraints) return c.defined;
     const r = definedCurves(s.entities, s.constraints ?? []);
     const all = !!r?.all && s.entities.some((e) => !e.construction);
+    this.paintSketchState(r ? (all ? 0 : r.free) : null);
     // Just became fully defined: say so (the curves have turned green).
     if (all && c && !c.all) this.ui.toast("Sketch fully defined");
     this.definedCache = { entities: s.entities, constraints: s.constraints, defined: r?.defined, all };
     return r?.defined;
+  }
+
+  /**
+   * The sketch being edited: how many sizes or constraints it still wants (its free ways to change), or that it is
+   * fully defined - a small sign at the top of the view. Null: not worked out (a big sketch), or no sketch open.
+   */
+  private paintSketchState(free: number | null): void {
+    let b = document.getElementById("sketch-dof");
+    if (free === null) {
+      if (b) b.hidden = true;
+      return;
+    }
+    if (!b) {
+      b = el("div", "sketch-dof");
+      b.id = "sketch-dof";
+      b.title = "How many sizes or constraints the sketch still needs to be fully defined";
+      document.body.append(b);
+    }
+    b.hidden = false;
+    b.classList.toggle("done", free === 0);
+    b.textContent = free === 0 ? tr("Fully defined") : (free === 1 ? tr("1 more size or constraint needed") : tr("{0} more sizes or constraints needed").replace("{0}", String(free)));
   }
 
   /** Sketches hidden (after use) that were shown again: meant to be used again, so tappable through bodies. */
@@ -1642,6 +1664,7 @@ export class App implements AppContext {
     for (const id of this.wasHidden) if (!hidden.has(id)) this.revealed.add(id);
     for (const id of hidden) this.revealed.delete(id);
     this.wasHidden = hidden;
+    if (!this.tool.activeSketch) this.paintSketchState(null);
     const iso = this.isolatedWithSketches();
     const sketches = features
       .filter((f): f is SketchFeature => f.type === "sketch" && !f.suppressed && !f.rolledBack && ((!hidden.has(f.id) && (!iso || iso.includes(f.id))) || f.id === this.tool.activeSketch || f.id === this.playSketch))

@@ -22,6 +22,8 @@ export interface ConstraintRow {
   note: string;
   /** A size that can be typed: as shown, and its unit. */
   value?: { text: string; unit: string };
+  /** A size that holds nothing, only shows (true) - or drives the drawing (false). Absent: not a size. */
+  ref?: boolean;
 }
 
 export interface ConstraintListHost {
@@ -29,6 +31,8 @@ export interface ConstraintListHost {
   rows(): ConstraintRow[];
   /** A size typed for one: true if it was taken. */
   setValue(id: string, text: string): boolean;
+  /** A size made a reference size (on) or a driving one: true if the sketch took it. */
+  setRef?(id: string, on: boolean): boolean;
   remove(id: string): void;
   removeAll(): void;
   /** One pointed at in the list (null: none): lit on the drawing. */
@@ -128,6 +132,15 @@ export function showConstraintList(host: ConstraintListHost): { refresh(): void;
           input.addEventListener("change", take);
           field.append(input, el("span", "", r.value.unit));
           row.append(field);
+        }
+        if (r.ref !== undefined && host.setRef) {
+          const ref = el("button", `text-btn constraint-ref${r.ref ? " on" : ""}`, "Ref");
+          ref.type = "button";
+          ref.title = r.ref ? "A reference size: it only shows. Tap to make it drive the drawing" : "Make it a reference size: shown, holding nothing";
+          ref.addEventListener("click", () => {
+            if (host.setRef!(r.id, !r.ref)) draw();
+          });
+          row.append(ref);
         }
         const bin = el("button", "icon-btn");
         bin.type = "button";

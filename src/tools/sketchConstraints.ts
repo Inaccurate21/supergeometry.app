@@ -3,7 +3,7 @@
 
 import { closeNumpadOn, numpadInput, typingInto } from "../ui/numpad";
 import type { ConstraintType, PlaneDef, PointRef, SketchConstraint, SketchEntity, Vec2 } from "../doc/types";
-import { applicable, lockedCentres, pointOf, pointsOf, sizeOf, tangentInside } from "../sketch/constraints";
+import { applicable, lockedCentres, measureConstraint, pointOf, pointsOf, sizeOf, tangentInside } from "../sketch/constraints";
 import { arcFrom3 } from "../sketch/curves";
 import { uid } from "../sketch/edit";
 import { el } from "../ui/ui";
@@ -17,6 +17,7 @@ export const CONSTRAINT_BUTTONS: { type: ConstraintType | "hv"; label: string; g
   { type: "fix", label: "Lock", glyph: "🔒", key: "L" },
   { type: "parallel", label: "Parallel", glyph: "∥", key: "A" },
   { type: "perpendicular", label: "Perpendicular", glyph: "⟂", key: "P" },
+  { type: "collinear", label: "Collinear", glyph: "⋯", key: "I" },
   { type: "tangent", label: "Tangent", glyph: "T", key: "T" },
   { type: "coincident", label: "Coincident", glyph: "●", key: "N" },
   { type: "midpoint", label: "Midpoint", glyph: "M", key: "M" },
@@ -33,6 +34,7 @@ const GLYPH: Partial<Record<ConstraintType, string>> = {
   vertical: "V",
   parallel: "∥",
   perpendicular: "⟂",
+  collinear: "⋯",
   equal: "=",
   tangent: "T",
   concentric: "◎",
@@ -364,7 +366,7 @@ export class ConstraintGlyphs {
       }
       // (Being typed into: left as it is - a layout made meanwhile, as the screen keyboard came up, wiped the box.)
       if (chip.classList.contains("editing")) continue;
-      chip.className = `cglyph${c.type === "dim" || c.type === "distance" ? " dim" : ""}${c.id === this.selected ? " sel" : ""}${c.expr ? " expr" : ""}`;
+      chip.className = `cglyph${c.type === "dim" || c.type === "distance" ? " dim" : ""}${c.id === this.selected ? " sel" : ""}${c.expr ? " expr" : ""}${c.ref ? " ref" : ""}`;
       chip.textContent = label(c, get);
       // Each kind its own colour (recognised at a glance).
       chip.dataset.type = c.type;
@@ -608,6 +610,11 @@ export class ConstraintGlyphs {
 }
 
 function label(c: SketchConstraint, get: (id: string) => SketchEntity | undefined): string {
+  // A reference size: what the drawing measures now, in brackets.
+  if (c.ref) {
+    const v = measureConstraint(c, get);
+    return v === null ? "( )" : `(${label({ ...c, ref: undefined, value: v, expr: undefined }, get)})`;
+  }
   if (c.type === "dim") {
     const e = c.curves?.[0] ? get(c.curves[0]) : undefined;
     const v = c.value ?? (e && c.prop ? sizeOf(e, c.prop) : 0) ?? 0;

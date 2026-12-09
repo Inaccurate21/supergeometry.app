@@ -248,6 +248,8 @@ type Lookup = (id: string) => SketchEntity | undefined;
 
 /** Residuals of one constraint (empty if it refers to something missing). */
 function residuals(c: SketchConstraint, get: Lookup): number[] {
+  // (A reference size holds nothing: it only shows what the drawing measures.)
+  if (c.ref) return [];
   const P = (r: PointRef) => {
     const e = get(r.e);
     return e ? pointOf(e, r.p) : null;
@@ -282,6 +284,12 @@ function residuals(c: SketchConstraint, get: Lookup): number[] {
       const u = unit(d1);
       const v = unit(d2);
       return [c.type === "parallel" ? u[0] * v[1] - u[1] * v[0] : u[0] * v[0] + u[1] * v[1]];
+    }
+    case "collinear": {
+      // Both ends of the second line on the first one's way (carried on past its ends).
+      const [l1, l2] = [E(0), E(1)];
+      if (l1?.kind !== "line" || l2?.kind !== "line") return [];
+      return [distPointLineSigned(l2.a, l1.a, l1.b), distPointLineSigned(l2.b, l1.a, l1.b)];
     }
     case "equal": {
       const [e1, e2] = [E(0), E(1)];
@@ -456,6 +464,23 @@ function residuals(c: SketchConstraint, get: Lookup): number[] {
       return c.prop === "angle" || c.prop === "turn" ? [wrap(((s - c.value) * Math.PI) / 180)] : [s - c.value];
     }
   }
+}
+
+/**
+ * What a size measures on the drawing as it is now (a reference size's number; a driving one's, met, is its value).
+ * Null: it measures nothing (something it names is gone).
+ */
+export function measureConstraint(c: SketchConstraint, entities: SketchEntity[] | Lookup): number | null {
+  if ((c.type !== "dim" && c.type !== "distance") || c.value === undefined) return null;
+  let get: Lookup;
+  if (Array.isArray(entities)) {
+    const m = new Map(entities.map((e) => [e.id, e]));
+    get = (id) => m.get(id);
+  } else get = entities;
+  const r = residuals({ ...c, ref: undefined }, get);
+  if (!r.length || !Number.isFinite(r[0])) return null;
+  const angle = c.prop === "angle" || c.prop === "turn";
+  return angle ? c.value + (r[0] * 180) / Math.PI : c.value + r[0];
 }
 
 /** While a typed angle is being taken: which way round each such angle is measured (see `sense`). */
@@ -675,7 +700,7 @@ function solveGroup(entities: SketchEntity[], live: SketchConstraint[], opts: So
       // (The angle between two lines too: typed again from 45 to 135, or changed by a variable, the free line was met
       // by shrinking it to a speck at the corner.)
       const between = c.type === "dim" && c.prop === "angle" && c.curves?.length === 2 && c.value !== undefined;
-      const pair = ((c.type === "parallel" || c.type === "perpendicular") && c.curves?.length === 2) || between;
+      const pair = ((c.type === "parallel" || c.type === "perpendicular" || c.type === "collinear") && c.curves?.length === 2) || between;
       // (Parallel, Perpendicular: the second line is the one turned - the first if only that one may move.)
       const which = pair ? (at.has(c.curves![1]) ? 1 : 0) : 0;
       const i = (pair || c.curves?.length === 1) && !c.pts?.length ? at.get(c.curves![which]) : undefined;
@@ -1055,7 +1080,7 @@ function sameTurns(a: Map<string, number>, b: Map<string, number>): boolean {
  * when no free direction of the system moves it. Null for a sketch too big
  * to work it out quickly.
  */
-export function definedCurves(entities: SketchEntity[], constraints: SketchConstraint[]): { defined: Set<string>; all: boolean } | null {
+export function definedCurves(entities: SketchEntity[], constraints: SketchConstraint[]): { defined: Set<string>; all: boolean; free: number } | null {
   const ids = new Set(entities.map((e) => e.id));
   const live = constraints.filter((c) => refsOf(c).every((id) => ids.has(id)));
   // Curves that follow a body's edge are where the edge is: held already.
@@ -1071,7 +1096,7 @@ export function definedCurves(entities: SketchEntity[], constraints: SketchConst
   }
   const n = x0.length;
   const linked = new Set(entities.filter((e) => e.id.startsWith(LINKED)).map((e) => e.id));
-  if (!n) return { defined: linked, all: true };
+  if (!n) return { defined: linked, all: true, free: 0 };
   if (n > 300) return null;
   const byId = new Map(entities.map((e) => [e.id, e]));
   const at = (id: string) => byId.get(id);
@@ -1146,7 +1171,8 @@ export function definedCurves(entities: SketchEntity[], constraints: SketchConst
     for (let k = 0; k < counts[i] && ok; k++) ok = held(offsets[i] + k);
     if (ok) defined.add(e.id);
   });
-  return { defined, all: defined.size === entities.length };
+  // (`free`: how many ways the drawing can still change - the sizes and constraints it still wants.)
+  return { defined, all: defined.size === entities.length, free: free.length };
 }
 
 export function refsOf(c: SketchConstraint): string[] {
@@ -1245,6 +1271,7 @@ export function applicable(type: ConstraintType, pts: PointRef[], curves: Sketch
       return (lines.length === 1 && curves.length === 1 && !pts.length) || (pts.length === 2 && !curves.length);
     case "parallel":
     case "perpendicular":
+    case "collinear":
       return lines.length === 2 && curves.length === 2;
     case "equal":
       return curves.length === 2 && (lines.length === 2 || rounds.length === 2);
@@ -1549,7 +1576,7 @@ export function addResolving(
  */
 function yieldRank(c: SketchConstraint): number {
   if (c.type === "dim" && c.prop === "angle") return 0;
-  if (c.type === "horizontal" || c.type === "vertical" || c.type === "parallel" || c.type === "perpendicular") return 1;
+  if (c.type === "horizontal" || c.type === "vertical" || c.type === "parallel" || c.type === "perpendicular" || c.type === "collinear") return 1;
   if (c.type === "dim" || c.type === "distance") return 2;
   if (c.type === "equal" || c.type === "symmetric" || c.type === "midpoint" || c.type === "tangent" || c.type === "concentric") return 3;
   if (c.type === "coincident") return 4;

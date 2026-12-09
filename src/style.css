@@ -11020,3 +11020,42 @@ button.auto-size {
   padding: 8px 4px;
   color: var(--ok, #3fb950);
 }
+
+/* The sketch being edited: how many sizes or constraints it still wants, or that it is fully defined. */
+.sketch-dof {
+  position: fixed;
+  top: calc(60px + var(--safe-t));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  padding: 3px 10px;
+  border-radius: 12px;
+  font-size: 12px;
+  background: var(--chrome);
+  color: #7fb8ff;
+  border: 1px solid rgba(127, 184, 255, 0.5);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.sketch-dof.done {
+  color: var(--ok);
+  border-color: rgba(111, 211, 138, 0.6);
+}
+.sketch-dof[hidden] {
+  display: none;
+}
+
+/* A reference size in a sketch: shown, holding nothing - quieter than a driving one. */
+.cglyph.dim.ref {
+  opacity: 0.75;
+  font-style: italic;
+}
+.constraint-ref {
+  min-width: 0;
+  padding: 2px 8px;
+  font-size: 11px;
+}
+.constraint-ref.on {
+  color: var(--accent);
+  border-color: var(--accent);
+}
