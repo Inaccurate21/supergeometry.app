@@ -713,6 +713,16 @@ export async function query(features: Feature[], kind: string, args: unknown): P
       }
       return cutList(items);
     }
+    case "edgePoints": {
+      // {edges, n?}: points along each edge (the curvature comb samples them).
+      const n = Math.max(8, Math.min(1000, (a.n as number) ?? 200));
+      return ((a.edges as EdgeRef[]) ?? []).map((ref) => {
+        const body = ctx.bodies.get(ref.body);
+        if (!body) throw new Error("That body is not there");
+        const e = resolveEdge(body, ref);
+        return Array.from({ length: n + 1 }, (_, i) => e.pointAt(i / n).toTuple() as Vec3);
+      });
+    }
     case "flat": {
       // {body, k?, face?}: the sheet laid flat (sheetMetal.ts); its K-factor the one given, else its last flange's.
       const id = a.body as string;

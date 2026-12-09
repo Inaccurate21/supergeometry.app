@@ -17,6 +17,7 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
 import type { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { Gimbal, IN_PLANE, type GimbalPart } from "./gimbal";
 import { choiceMenu, curvesNear } from "./selectOther";
+import { combNote, combsOf, sketchCurvePoints } from "./combTool";
 import { tr } from "../i18n";
 import { buildConstraints, CONSTRAINT_BUTTONS, constraintGlyph, ConstraintGlyphs, dimOf, distanceOf, equalKept, existingConstraints, letGoOfMoved, setDim, takenOff } from "./sketchConstraints";
 import { OSNAP_LIST, settings, type Osnap } from "../settings";
@@ -728,6 +729,7 @@ export class SketchTool implements Tool {
     // The bodies as they were outside the sketch.
     this.app.view.setSketchView("normal", false);
     this.gone = true;
+    this.app.view.setCombs(null);
     this.endBodyLine();
     if (this.bdMat) this.app.view.releaseLineMaterial(this.bdMat);
     this.bdMat = null;
@@ -788,7 +790,19 @@ export class SketchTool implements Tool {
     if (this.pending && !this.sketchId) void this.app.preview([...this.app.store.features]);
   }
 
+  private combOn = false;
+
+  /** The curvature combs drawn (or taken away), and the tightest bend in the hint. */
+  private drawCombs(): void {
+    if (!this.combOn || this.gone || !this.plane) return this.app.view.setCombs(null);
+    const sel = this.entities.filter((e) => this.selected.has(e.id));
+    const { segs, max } = combsOf(sketchCurvePoints(sel.length ? sel : this.entities, this.plane), 1);
+    this.app.view.setCombs(segs);
+    this.app.ui.setHint(combNote(max));
+  }
+
   refresh(): void {
+    this.drawCombs();
 
     if (this.sketchId) this.plane = this.app.sketchPlane(this.sketchId) ?? this.plane;
     for (const id of [...this.selected]) if (!this.entities.some((e) => e.id === id)) this.selected.delete(id);
@@ -1458,6 +1472,8 @@ export class SketchTool implements Tool {
 
   private updateMenu(): void {
     const app = this.app;
+    // (The comb follows what is picked.)
+    if (this.combOn) this.drawCombs();
     const exit: ToolItem = { id: "exit", label: "Exit Sketch", icon: "exit", shortcut: "Esc", pulse: this.exitPulse, run: () => app.setTool(null) };
     if (this.phase === "plane") {
       // Where to draw: the origin planes, the project's own planes (all of them, in a list), or on a body's faces
@@ -1577,6 +1593,8 @@ export class SketchTool implements Tool {
       { id: "skv-region", label: "Pick closed shapes (to extrude)", icon: "extrude", active: settings.value.sketchRegionPick, run: () => (settings.set("sketchRegionPick", !settings.value.sketchRegionPick), this.updateMenu()) } as ToolItem,
       { id: "skv-dims", label: "Show dimensions", icon: "measure", active: settings.value.showConstraintGlyphs, run: () => (settings.set("showConstraintGlyphs", !settings.value.showConstraintGlyphs), this.updateMenu()) } as ToolItem,
       { id: "skv-marks", label: "Show constraints", icon: "constraints", active: settings.value.showConstraintMarks, run: () => (settings.set("showConstraintMarks", !settings.value.showConstraintMarks), this.updateMenu()) } as ToolItem,
+      // The curves' curvature combs (the picked ones; none picked: all of them).
+      { id: "skv-comb", label: "Curvature comb", icon: "spline", active: this.combOn, run: () => ((this.combOn = !this.combOn), this.drawCombs(), this.updateMenu()) } as ToolItem,
       { id: "skv-grid", label: "Show grid", icon: "grid", active: settings.value.showGrid, run: () => (settings.set("showGrid", !settings.value.showGrid), this.updateMenu()) } as ToolItem,
       { id: "osnap-all", label: "All on", icon: "magnet", run: () => (settings.set("osnap", Object.fromEntries(OSNAP_LIST.map(([k]) => [k, true])) as unknown as Osnap), this.updateMenu()) } as ToolItem,
       { id: "osnap-none", label: "All off", icon: "magnet", run: () => (settings.set("osnap", Object.fromEntries(OSNAP_LIST.map(([k]) => [k, false])) as unknown as Osnap), this.updateMenu()) } as ToolItem,

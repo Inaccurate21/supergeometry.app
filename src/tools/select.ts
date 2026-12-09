@@ -17,6 +17,7 @@ import { sayRounds } from "../io/insert";
 import { faceLookItem } from "./faceLook";
 import { unrollToSketch } from "./unrollTool";
 import { SimplifyOp, SurfaceOp, UcsOp } from "./surfaceOp";
+import { CombTool } from "./combTool";
 import { FlangeOp, flatPatternOf, MoldOp } from "./sheetOps";
 import { editedStep } from "../doc/freeformEdits";
 import { arrangement } from "../sketch/regions";
@@ -1220,6 +1221,8 @@ export class SelectTool implements Tool {
           { id: "hem", label: "Hem", icon: "foldDown", run: () => app.setTool(new FlangeOp(app, refs(), true)) },
         ],
       },
+      // How the edges bend along them: teeth square to each, as long as it is curved there.
+      { id: "comb", label: "Curvature Comb", icon: "spline", run: () => app.setTool(new CombTool(app, picked.map((r) => ({ ...r })))) },
       { id: "ruled", label: "Ruled Surface", icon: "loft", disabled: sel.length > 2, why: "Needs one or two edges", run: () => app.setTool(new SurfaceOp(app, "ruled", { edges: sel.flatMap((x) => (x.kind === "edge" ? [edgeRefOf(app, x)!].filter(Boolean) : [])) })) },
       { id: "offsetEdge", label: "Offset Edge", icon: "offsetEdge", disabled: sel.length !== 1 || !!info?.seam, why: "Needs one edge", run: () => app.setTool(new OffsetEdgeOp(app, s)) },
       // Moves just this edge: the faces on it tilt to follow.

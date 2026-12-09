@@ -588,6 +588,28 @@ export class Viewport {
     this.requestRender();
   }
 
+  private combLines: LineSegments | null = null;
+
+  /** A curvature comb's teeth and tips (comb.ts), drawn over everything; null clears it. */
+  setCombs(segs: Float32Array | null): void {
+    if (this.combLines) {
+      this.overlay.remove(this.combLines);
+      this.combLines.geometry.dispose();
+      (this.combLines.material as LineBasicMaterial).dispose();
+      this.combLines = null;
+    }
+    if (segs && segs.length) {
+      const g = new BufferGeometry();
+      g.setAttribute("position", new Float32BufferAttribute(segs, 3));
+      const l = new LineSegments(g, new LineBasicMaterial({ color: 0xe0559a, depthTest: false, transparent: true }));
+      l.renderOrder = 10;
+      l.raycast = () => {};
+      this.overlay.add(l);
+      this.combLines = l;
+    }
+    this.requestRender();
+  }
+
   setBodyColors(colors: Record<string, string>, opacity: Record<string, number> = {}): void {
     this.bodyColors = { ...colors };
     this.bodyOpacity = { ...opacity };
