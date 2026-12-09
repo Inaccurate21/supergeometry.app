@@ -21,7 +21,7 @@ import { tr } from "../i18n";
 import { buildReport, clearLog, logLines, sendReport } from "../diagnostics";
 import { setUiScale, uiScale, uiScaleWorks, UI_SCALE_MAX, UI_SCALE_MIN } from "../uiScale";
 import { lang, LANGS, saveLang, type Lang } from "../i18n";
-import { saveTheme, theme, THEMES, type Theme } from "../theme";
+import { ACCENTS, accent, saveTheme, setAccent, theme, THEMES, type Theme } from "../theme";
 import { prefsSnapshot, restorePrefs } from "../prefsBackup";
 
 /** More → App settings (set up with the right column). */
@@ -290,6 +290,21 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
   kept("theme", (host) => {
     host.append(heading("Theme"));
     for (const [t, label] of THEMES) host.append(choiceRow(label, theme === t, () => void switchTheme(t)));
+    // The accent: what is on, picked and pressed - at once, with no reload.
+    host.append(heading("Accent colour"));
+    const row = el("div", "accent-row");
+    for (const [c, label] of ACCENTS) {
+      const b = el("button", `accent-sw${accent() === c ? " on" : ""}`);
+      b.style.setProperty("--c", c);
+      b.title = label;
+      b.setAttribute("aria-label", label);
+      b.addEventListener("click", () => {
+        setAccent(c);
+        row.querySelectorAll(".accent-sw").forEach((x) => x.classList.toggle("on", x === b));
+      });
+      row.append(b);
+    }
+    host.append(row);
   });
   const switchTheme = async (t: Theme) => {
     if (t === theme) return;
@@ -548,7 +563,7 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
         label: "Screen",
         rows: () => [
           scaleRow(() => draw()),
-          go("Theme", THEMES.find(([t]) => t === theme)![1], "theme"),
+          go("Theme", `${tr(THEMES.find(([t]) => t === theme)![1])} · ${tr(ACCENTS.find(([c]) => c === accent())?.[1] ?? "Blue")}`, "theme"),
           go("Language", LANGS.find(([l]) => l === lang)![1], "lang"),
           toggleRow("Number pad on screen", settings.value.numpad, (v) => settings.set("numpad", v)),
           // The round buttons beside what is picked (off: everything from the line at the bottom).

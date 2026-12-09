@@ -21,6 +21,7 @@ import {
 import type { Vec3 } from "../doc/types";
 import type { Viewport } from "./viewport";
 import { tr } from "../i18n";
+import { accent } from "../theme";
 
 const PX = 143;
 
@@ -53,12 +54,14 @@ export class ViewCube {
   private camera = new OrthographicCamera(-1.05, 1.05, 1.05, -1.05, 0.1, 10);
   private faces: Mesh[] = [];
   /** The zone under the pointer, lit on every face it's on (an edge: two, a corner: three) - one button. */
-  private hovers = [0, 1, 2].map(() => new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ color: 0x3d8bff, transparent: true, opacity: 0.5, depthTest: false })));
+  private hovers = [0, 1, 2].map(() => new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ color: accent(), transparent: true, opacity: 0.5, depthTest: false })));
   private raycaster = new Raycaster();
   private lastKey = "";
   private dragged = false;
 
   constructor(private view: Viewport) {
+    // (The accent changed in Settings: the lit zone takes it.)
+    window.addEventListener("sg-accent", (e) => this.hovers.forEach((m) => (m.material as MeshBasicMaterial).color.set((e as CustomEvent<string>).detail)));
     this.el = document.createElement("div");
     this.el.id = "viewcube";
     this.canvas = document.createElement("canvas");

@@ -6,7 +6,7 @@
   --text: #e8e9ec;
   --muted: #9a9ea6;
   --accent: #3d8bff;
-  --accent-soft: rgba(61, 139, 255, 0.18);
+  --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent);
   --ok: #4fd18b;
   --danger: #ff6b5e;
   --radius: 10px;
@@ -260,7 +260,7 @@ kbd {
   color: white;
 }
 .text-btn.primary:hover {
-  background: #5a9dff;
+  background: color-mix(in srgb, var(--accent) 85%, #fff);
 }
 .icon-btn {
   width: 36px;
@@ -543,7 +543,7 @@ button.menu-note {
   text-align: right;
 }
 .constraint-value:focus-within {
-  border-color: rgba(61, 139, 255, 0.85);
+  border-color: color-mix(in srgb, var(--accent) 85%, transparent);
 }
 .constraint-value input.invalid {
   color: #ff6b6b;
@@ -597,7 +597,7 @@ button.menu-note {
   font-size: 11px;
   font-weight: 600;
   color: #fff;
-  background: rgba(61, 139, 255, 0.85);
+  background: color-mix(in srgb, var(--accent) 85%, transparent);
   vertical-align: middle;
 }
 .whats-new-kind {
@@ -880,7 +880,7 @@ body.items-open #left-col {
   outline: 0;
 }
 .ctx-find:focus {
-  border-color: rgba(61, 139, 255, 0.85);
+  border-color: color-mix(in srgb, var(--accent) 85%, transparent);
 }
 .ctx-none {
   padding: 8px 10px;
@@ -1341,7 +1341,7 @@ body.tut-on #hint .hint-x {
   top: 0;
   pointer-events: none;
   background: var(--chrome-solid);
-  border: 1px solid rgba(61, 139, 255, 0.55);
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
   border-radius: 8px;
   padding: 4px 8px;
   font: 13px/1.25 ui-monospace, monospace;
@@ -1400,7 +1400,7 @@ body.tut-on #hint .hint-x {
   gap: 4px;
   padding: 3px;
   background: rgba(31, 33, 37, 0.95);
-  border: 1px solid rgba(61, 139, 255, 0.7);
+  border: 1px solid color-mix(in srgb, var(--accent) 70%, transparent);
   border-radius: 8px;
   /* Above the constraint labels, toasts and popovers: it's what you're typing into. */
   z-index: 46;
@@ -1442,7 +1442,7 @@ body.tut-on #hint .hint-x {
   font: 600 13px ui-monospace, monospace;
 }
 .size-tag.on {
-  border-color: rgba(61, 139, 255, 0.85);
+  border-color: color-mix(in srgb, var(--accent) 85%, transparent);
 }
 .size-tag.held b {
   color: #ffc23d;
@@ -1815,10 +1815,10 @@ body.tut-on #hint .hint-x {
   text-align: center;
   color: #fff;
   background: rgba(24, 26, 30, 0.98);
-  border: 1px solid rgba(61, 139, 255, 0.95);
+  border: 1px solid color-mix(in srgb, var(--accent) 95%, transparent);
   border-radius: 7px;
   outline: 0;
-  box-shadow: 0 0 0 3px rgba(61, 139, 255, 0.25);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
 }
 /* Over the box of a size that is a variable: the Tab key, and what it goes to. */
 .cglyph-tab {
@@ -1840,7 +1840,7 @@ body.tut-on #hint .hint-x {
   cursor: pointer;
 }
 .cglyph-tab:hover {
-  border-color: rgba(61, 139, 255, 0.85);
+  border-color: color-mix(in srgb, var(--accent) 85%, transparent);
   color: var(--text);
 }
 /* (A finger: a button big enough to hit, and no key to name - there is none.) */
@@ -1924,7 +1924,7 @@ kbd.vtag-tab {
 #marquee {
   position: fixed;
   border: 1px solid var(--accent);
-  background: rgba(61, 139, 255, 0.12);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
   pointer-events: none;
   z-index: 6;
 }
@@ -1949,7 +1949,7 @@ kbd.vtag-tab {
   left: 0;
   top: 0;
   background: rgba(31, 33, 37, 0.92);
-  border: 1px solid rgba(61, 139, 255, 0.6);
+  border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
   border-radius: 6px;
   padding: 3px 7px;
   font: 12px ui-monospace, monospace;
@@ -3617,8 +3617,8 @@ body.items-open #left-col {
 }
 .pivot-btn.on {
   color: #fff;
-  background: #3d8bff;
-  border-color: #3d8bff;
+  background: var(--accent);
+  border-color: var(--accent);
 }
 .pivot-cursor {
   position: fixed;
@@ -3626,7 +3626,7 @@ body.items-open #left-col {
   top: 0;
   width: 22px;
   height: 22px;
-  color: #3d8bff;
+  color: var(--accent);
   pointer-events: none;
   z-index: 40;
 }
@@ -3684,7 +3684,7 @@ body.items-open #left-col {
   height: 14px;
   border-radius: 50%;
   border: 2px solid rgba(255, 255, 255, 0.25);
-  border-top-color: #3d8bff;
+  border-top-color: var(--accent);
   animation: busy-spin 0.8s linear infinite;
 }
 @keyframes busy-spin {
@@ -3969,7 +3969,7 @@ body.items-open #left-col {
   user-select: none;
 }
 .numpad button:active {
-  background: #3d8bff;
+  background: var(--accent);
 }
 /* A key the box can't take (a point in a whole number, a minus where it can't go below 0). */
 .numpad button:disabled {
@@ -3979,7 +3979,7 @@ body.items-open #left-col {
 .numpad .np-enter {
   grid-row: span 2;
   height: auto;
-  background: #3d8bff;
+  background: var(--accent);
   color: #fff;
 }
 .numpad .np-close {
@@ -4034,7 +4034,7 @@ button.dim-fx {
   line-height: 1.2;
 }
 button.dim-fx:hover {
-  border-color: rgba(61, 139, 255, 0.85);
+  border-color: color-mix(in srgb, var(--accent) 85%, transparent);
 }
 .dim-var {
   margin-left: 4px;
@@ -4319,7 +4319,7 @@ body:has(#flyout:not([hidden])) #warn {
   display: none;
 }
 .numpad button.down {
-  background: #3d8bff;
+  background: var(--accent);
 }
 .numpad {
   touch-action: none;
@@ -4624,7 +4624,7 @@ body #panel.as-list {
   overflow-y: auto;
   padding: 6px;
   border-radius: 10px;
-  border: 1px solid rgba(61, 139, 255, 0.45);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
   background: rgba(31, 33, 37, 0.97);
   z-index: 45;
 }
@@ -5257,7 +5257,7 @@ html[data-screen="phone"] #panel.as-list kbd {
   flex: 1 1 auto;
   min-width: 0;
   height: 28px;
-  accent-color: #3d8bff;
+  accent-color: var(--accent);
 }
 #panel .slider-field .slider-value {
   flex: 0 0 auto;
@@ -6574,7 +6574,7 @@ html[data-screen="phone"] .bim-props {
   flex: none;
 }
 .cmd-row.on {
-  background: rgba(61, 139, 255, 0.18);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 .cmd-row.off {
   opacity: 0.45;
@@ -6634,7 +6634,7 @@ html[data-screen="phone"] .bim-props {
   outline: 0;
 }
 .keys-find:focus {
-  border-color: rgba(61, 139, 255, 0.85);
+  border-color: color-mix(in srgb, var(--accent) 85%, transparent);
 }
 .keys-note {
   min-height: 2.6em;
@@ -6686,14 +6686,14 @@ html[data-screen="phone"] .bim-props {
   text-align: center;
 }
 .keys-key:hover {
-  border-color: rgba(61, 139, 255, 0.6);
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
 }
 .keys-key.none {
   color: var(--muted);
   font-weight: 400;
 }
 .keys-key.changed {
-  border-color: rgba(61, 139, 255, 0.85);
+  border-color: color-mix(in srgb, var(--accent) 85%, transparent);
   color: #8fbcff;
 }
 .keys-key.recording {
@@ -7339,7 +7339,7 @@ body.sentence-ui #panel:not(:has(.text-input)) {
 .sn-word.on:not(.sn-subject):not(.sn-slot) {
   background: var(--accent-soft);
   color: #cfe2ff;
-  box-shadow: inset 0 0 0 1px rgba(61, 139, 255, 0.55);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
 }
 /* (A switch that is off is a plain button, as clear to read as the rest: on, it is lit. It was dimmed and struck
    through, and read as something that could not be used.) */
@@ -7354,7 +7354,7 @@ body.sentence-ui #panel:not(:has(.text-input)) {
 }
 .sn-word.sn-value.scrub {
   background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px rgba(61, 139, 255, 0.7), 0 0 0 4px rgba(61, 139, 255, 0.14);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 70%, transparent), 0 0 0 4px color-mix(in srgb, var(--accent) 14%, transparent);
 }
 /* A blank: filled by a tap on the model. */
 .sn-word.sn-slot .sn-text {
@@ -7386,10 +7386,10 @@ body.sentence-ui #panel:not(:has(.text-input)) {
 }
 @keyframes sn-pulse {
   0% {
-    box-shadow: 0 0 0 0 rgba(61, 139, 255, 0.65);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 65%, transparent);
   }
   100% {
-    box-shadow: 0 0 0 9px rgba(61, 139, 255, 0);
+    box-shadow: 0 0 0 9px color-mix(in srgb, var(--accent) 0%, transparent);
   }
 }
 /* A word coming in: it rises into the line, one after another. */
@@ -7447,7 +7447,7 @@ body.sentence-ui #panel:not(:has(.text-input)) {
   min-width: 48px;
 }
 .sn-end-btn.sn-done:hover {
-  background: #5a9dff;
+  background: color-mix(in srgb, var(--accent) 85%, #fff);
 }
 .sn-end-btn.sn-all.on {
   background: var(--accent-soft);
@@ -7523,7 +7523,7 @@ body.sn-open .copy-toggle {
   height: 38px;
   padding: 0 10px;
   border-radius: 10px;
-  border: 1px solid rgba(61, 139, 255, 0.7);
+  border: 1px solid color-mix(in srgb, var(--accent) 70%, transparent);
   background: rgba(0, 0, 0, 0.35);
   color: #fff;
   font: 600 16px/1 system-ui, sans-serif;
@@ -7998,7 +7998,7 @@ body.headset .sn-compact .sn-end-btn.sn-exit {
 .sn-word.opened {
   background: var(--accent-soft);
   color: #cfe2ff;
-  box-shadow: inset 0 0 0 1px rgba(61, 139, 255, 0.55), inset 0 -3px 0 var(--accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent), inset 0 -3px 0 var(--accent);
 }
 .sn-word.opened .sn-more {
   transform: rotate(180deg);
@@ -8229,7 +8229,7 @@ html[data-screen="phone"] body.sentence-ui #toast {
   z-index: auto;
 }
 .quick-actions > .dim-widget input {
-  border-color: rgba(61, 139, 255, 0.7);
+  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
 }
 /* (A value and no buttons yet - an extrude from a face before it is pulled: the value alone, no line under it.) */
 .quick-row:empty {
@@ -8500,7 +8500,7 @@ html[data-screen="phone"] .quick-rest {
 /* A drawing: what can be dragged says so under the pointer - a dimension, a note or a picture lights up (no tool on),
    and the see-through pad round its text is part of it. */
 .bim-drawing-paper:not(.picking) .bim-drawing-svg [data-ann]:hover {
-  filter: drop-shadow(0 0 0.5px #3d8bff) drop-shadow(0 0 0.5px #3d8bff);
+  filter: drop-shadow(0 0 0.5px var(--accent)) drop-shadow(0 0 0.5px var(--accent));
 }
 .bim-drawing-svg .bim-ann-pad {
   pointer-events: all;
@@ -8858,13 +8858,13 @@ body.sentence-ui #undo-dock .dock-btn {
   position: fixed;
   z-index: 90001;
   border-radius: 10px;
-  box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px rgba(61, 139, 255, 0.28);
+  box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px color-mix(in srgb, var(--accent) 28%, transparent);
   pointer-events: none;
   animation: tut-pulse 1.4s ease-in-out infinite;
 }
 @keyframes tut-pulse {
   50% {
-    box-shadow: 0 0 0 2px var(--accent), 0 0 0 12px rgba(61, 139, 255, 0.1);
+    box-shadow: 0 0 0 2px var(--accent), 0 0 0 12px color-mix(in srgb, var(--accent) 10%, transparent);
   }
 }
 .tut-card {
@@ -8873,7 +8873,7 @@ body.sentence-ui #undo-dock .dock-btn {
   box-sizing: border-box;
   padding: 12px 14px 10px;
   background: var(--chrome-solid);
-  border: 1px solid rgba(61, 139, 255, 0.6);
+  border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
   border-radius: 12px;
   box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
 }
@@ -9293,7 +9293,7 @@ html.android-app body.items-open #topbar {
   padding: 3px 2px;
   text-align: right;
   font: 13px ui-monospace, monospace;
-  color: var(--accent, #3d8bff);
+  color: var(--accent, var(--accent));
 }
 .calc-result.bad {
   color: var(--muted);
@@ -9343,7 +9343,7 @@ html.android-app body.items-open #topbar {
   background: rgba(255, 255, 255, 0.11);
 }
 .calc-key.eq {
-  background: var(--accent, #3d8bff);
+  background: var(--accent, var(--accent));
   color: #fff;
   border-color: transparent;
 }
@@ -9684,13 +9684,13 @@ html.android-app body.items-open #topbar {
   background:
     linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px) 0 0 / 12px 12px,
     linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px) 0 0 / 12px 12px,
-    radial-gradient(circle at 50% 40%, rgba(61, 139, 255, 0.2), rgba(0, 0, 0, 0.25));
+    radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--accent) 20%, transparent), rgba(0, 0, 0, 0.25));
 }
 .tooltip-art svg {
   width: 72px;
   height: 72px;
   stroke-width: 1.3;
-  filter: drop-shadow(0 2px 6px rgba(61, 139, 255, 0.35));
+  filter: drop-shadow(0 2px 6px color-mix(in srgb, var(--accent) 35%, transparent));
 }
 .tooltip-text {
   font-size: 12.5px;
@@ -9714,10 +9714,10 @@ html.android-app body.items-open #topbar {
   opacity: 0.45;
 }
 .items-row.drop-before {
-  box-shadow: inset 0 2px 0 var(--accent, #3d8bff);
+  box-shadow: inset 0 2px 0 var(--accent, var(--accent));
 }
 .items-row.drop-after {
-  box-shadow: inset 0 -2px 0 var(--accent, #3d8bff);
+  box-shadow: inset 0 -2px 0 var(--accent, var(--accent));
 }
 .items-drag-ghost {
   position: fixed;
@@ -9838,8 +9838,8 @@ html.android-app body.items-open #topbar {
 }
 .radial-item:hover,
 .radial-item:active {
-  border-color: var(--accent, #3d8bff);
-  background: rgba(61, 139, 255, 0.16);
+  border-color: var(--accent, var(--accent));
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 .radial-icon svg {
   width: 24px;
@@ -9892,7 +9892,7 @@ html.android-app body.items-open #topbar {
 .sg-splash-cube i {
   position: absolute;
   inset: 0;
-  border: 2px solid #4d94ff;
+  border: 2px solid var(--accent);
   background: rgba(77, 148, 255, 0.12);
   box-shadow: 0 0 18px rgba(77, 148, 255, 0.35) inset;
 }
@@ -9913,7 +9913,7 @@ html.android-app body.items-open #topbar {
   animation: sg-rise 0.7s ease-out both 0.15s;
 }
 .sg-splash-name span {
-  color: #4d94ff;
+  color: var(--accent);
 }
 @keyframes sg-rise {
   from { opacity: 0; transform: translateY(10px); }
@@ -9929,7 +9929,7 @@ html.android-app body.items-open #topbar {
   display: block;
   width: 40%;
   height: 100%;
-  background: #4d94ff;
+  background: var(--accent);
   animation: sg-load 1.1s ease-in-out infinite;
 }
 @keyframes sg-load {
@@ -9949,7 +9949,7 @@ html.android-app body.items-open #topbar {
 }
 .update-pkg .primary-row {
   color: #fff;
-  background: var(--accent, #3d8bff);
+  background: var(--accent, var(--accent));
   border-radius: 8px;
   text-align: center;
   margin: 4px 0;
@@ -9992,7 +9992,7 @@ html.android-app body.items-open #topbar {
   animation: none;
   z-index: 2;
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
-  border-color: var(--accent, #3d8bff);
+  border-color: var(--accent, var(--accent));
 }
 .radial-x {
   position: absolute;
@@ -10011,7 +10011,7 @@ html.android-app body.items-open #topbar {
   border-style: dashed;
 }
 .radial-done {
-  background: var(--accent, #3d8bff);
+  background: var(--accent, var(--accent));
   color: #fff;
 }
 .radial-tip {
@@ -10042,8 +10042,8 @@ html.android-app body.items-open #topbar {
   stroke-width: 1;
 }
 .opt-pic .op-new {
-  fill: rgba(61, 139, 255, 0.55);
-  stroke: #3d8bff;
+  fill: color-mix(in srgb, var(--accent) 55%, transparent);
+  stroke: var(--accent);
   stroke-width: 1.5;
 }
 .opt-pic .op-other {
@@ -10076,14 +10076,14 @@ html.android-app body.items-open #topbar {
 .opt-pic .op-dim,
 .opt-pic .op-arrow {
   fill: none;
-  stroke: #3d8bff;
+  stroke: var(--accent);
   stroke-width: 2;
   marker-end: none;
   stroke-dasharray: 5 3;
   animation: op-dash 1.2s linear infinite;
 }
 .opt-pic .op-t {
-  fill: #3d8bff;
+  fill: var(--accent);
   font-size: 16px;
 }
 /* The screw goes into its hole, again and again. */
@@ -10949,7 +10949,7 @@ button.auto-size {
   cursor: text;
 }
 .dim-widget.moving {
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 0 2px rgba(61, 139, 255, 0.55);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
   opacity: 0.92;
 }
 
@@ -10969,7 +10969,7 @@ button.auto-size {
     width: 160px;
     flex: 0 1 160px;
     min-width: 76px;
-    background: var(--accent, #3d8bff);
+    background: var(--accent, var(--accent));
     color: #fff;
     box-shadow: none;
   }
@@ -11999,3 +11999,10 @@ body.sn-open #sentence {
 .bars-cfg-mv { min-width: 34px; padding: 4px 0; font-size: 15px; }
 .bars-cfg-mv:disabled { opacity: 0.3; }
 .bars-cfg-shift input[type="range"] { flex: 1; min-width: 100px; accent-color: var(--accent); }
+
+/* Settings → Theme: the accent colours. (Light theme turns the page over: a swatch is turned back.) */
+.accent-row { display: flex; flex-wrap: wrap; gap: 10px; padding: 6px 12px 10px; }
+.accent-sw { width: 30px; height: 30px; border-radius: 50%; background: var(--c); border: 0; position: relative; cursor: pointer; }
+.accent-sw.on::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 2px solid var(--text); }
+html[data-theme="light"] .accent-sw { filter: invert(1) hue-rotate(180deg); }
+html[data-theme="light"] .accent-sw.on::after { border-color: #000; }

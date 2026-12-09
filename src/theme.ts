@@ -45,3 +45,51 @@ if (typeof document !== "undefined") {
   document.documentElement.dataset.theme = theme;
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#f4f5f7" : theme === "amoled" ? "#000000" : "#1f2125");
 }
+
+/**
+ * The accent: the colour of what is on, picked and pressed (Settings → Theme). Blue as the app came; set at once,
+ * with no reload, and kept on this device.
+ */
+export const ACCENTS: [string, string][] = [
+  ["#3d8bff", "Blue"],
+  ["#14b3c0", "Teal"],
+  ["#27b46e", "Green"],
+  ["#f0841a", "Orange"],
+  ["#e9535a", "Red"],
+  ["#9068f5", "Violet"],
+  ["#e7b928", "Amber"],
+];
+const ACCENT_KEY = "supergeometry.accent";
+
+export function accent(): string {
+  try {
+    const v = localStorage.getItem(ACCENT_KEY);
+    if (v && /^#[0-9a-f]{6}$/i.test(v)) return v;
+  } catch {
+    // none kept
+  }
+  return ACCENTS[0][0];
+}
+
+export function setAccent(c: string): void {
+  try {
+    localStorage.setItem(ACCENT_KEY, c);
+  } catch {
+    // not kept
+  }
+  applyAccent(c);
+}
+
+function applyAccent(c: string): void {
+  const s = document.documentElement.style;
+  if (c.toLowerCase() === ACCENTS[0][0]) {
+    s.removeProperty("--accent");
+    s.removeProperty("--accent-soft");
+  } else {
+    s.setProperty("--accent", c);
+    s.setProperty("--accent-soft", `color-mix(in srgb, ${c} 18%, transparent)`);
+  }
+  window.dispatchEvent(new CustomEvent("sg-accent", { detail: c }));
+}
+
+if (typeof document !== "undefined") applyAccent(accent());
