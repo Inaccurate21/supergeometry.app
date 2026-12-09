@@ -93,6 +93,13 @@ tryRead("OBJ: NaN coordinates", () => objToStl("v nan 0 0\nv 1 0 0\nv 0 1 0\nf 1
   check("STL: a whole text file is read", unreadable(enc(whole), "stl") === null && unreadable(enc(whole.toUpperCase().replace(/\n/g, "\r\n")), "stl") === null, unreadable(enc(whole), "stl"));
   const cuts = [0.33, 0.55, 0.61, 0.9, 0.97].map((k) => unreadable(enc(whole.slice(0, Math.floor(whole.length * k))), "stl"));
   check("STL: a text file cut off part way is refused as cut short", cuts.every((w) => !!w && /cut short/.test(w)), cuts);
+  // A corner that is not a number (the engine never came back from reading one): refused, binary or text.
+  const bin = new Uint8Array(84 + 50);
+  const dv = new DataView(bin.buffer);
+  dv.setUint32(80, 1, true);
+  [NaN, 0, 0, 1, 0, 0, 0, 1, 0].forEach((x, k) => dv.setFloat32(96 + k * 4, x, true));
+  const nan = [unreadable(bin, "stl"), unreadable(enc(whole.replace("vertex 1 0 3", "vertex nan 0 3")), "stl"), unreadable(enc(whole.replace("vertex 1 0 3", "vertex 1e999 0 3")), "stl")];
+  check("STL: a corner that is not a number is refused as damaged", nan.every((w) => !!w && /not numbers/.test(w)), nan.join(" | "));
 }
 
 process.exit(failed ? 1 : 0);

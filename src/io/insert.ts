@@ -13,6 +13,7 @@ import { DIALOG_ACTION } from "../ui/dialogAction";
 import { read3mf } from "./formats";
 import { parseSVG } from "./svg";
 import { stepColours } from "./stepColours";
+import { stlBadPoint } from "../kernel/meshRound";
 
 /**
  * What a file picker is told to offer. On an iPad or iPhone, nothing: told a list of endings (".stl,.step,.super"),
@@ -73,10 +74,12 @@ export function unreadable(bytes: Uint8Array, format: "step" | "stl"): string | 
     if (!new TextDecoder().decode(bytes).includes("DATA;")) return "the file is damaged (it has no shapes in it)";
     return null;
   }
+  // (A corner that is not a number: the engine would never have finished reading it.)
+  const damaged = "the file is damaged (some of its corners are not numbers)";
   // Binary STL: 80 bytes, a triangle count, 50 bytes per triangle.
   if (bytes.length >= 84) {
     const n = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(80, true);
-    if (n > 0 && 84 + n * 50 === bytes.length) return null;
+    if (n > 0 && 84 + n * 50 === bytes.length) return stlBadPoint(bytes) ? damaged : null;
   }
   const text = new TextDecoder().decode(bytes);
   if (/\bfacet\b/i.test(text) && /\bvertex\b/i.test(text)) {
@@ -86,7 +89,7 @@ export function unreadable(bytes: Uint8Array, format: "step" | "stl"): string | 
     const tail = text.slice(-4096).toLowerCase();
     const end = tail.lastIndexOf("endfacet");
     if (end < 0 || /\b(facet|vertex|outer)\b/.test(tail.slice(end + 8).split("endsolid")[0])) return "the file is cut short (its last triangle is not whole)";
-    return null;
+    return stlBadPoint(bytes) ? damaged : null;
   }
   return bytes.length ? "it isn't an STL file, or it is damaged" : "the file is empty";
 }

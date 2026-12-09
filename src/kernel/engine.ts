@@ -87,7 +87,7 @@ import { coneOf, cylinderOf, deleteFace,
 import { threadDepth } from "./threads";
 import { faceMiddle, holeCutter, holeFault, roundCentre } from "./hole";
 import { bossFault, bossOn, lipFault, lipOn, offsetFlat, ribFault, ribOn, snapFault, snapOn } from "./enclosure";
-import { meshFlatFaces, meshModel, meshParts, stlTriangles, type MeshModel, type MeshCylinder, type MeshFace, type MeshStandIn } from "./meshRound";
+import { meshFlatFaces, meshModel, meshParts, stlBadPoint, stlTriangles, type MeshModel, type MeshCylinder, type MeshFace, type MeshStandIn } from "./meshRound";
 import { holeFromLines } from "../doc/holeSizes";
 import { anchorOf, freeformFaces, meshViews, mergeRuns, straightRun as flatRun, viewEdge } from "./viewLines";
 import { entitiesWire, pathOf, regionFaces, regionHoleWires, regionWire, withFittedSplines } from "./sketchGeom";
@@ -3117,6 +3117,8 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       if (!shape) {
         const bytes = Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0));
         const blob = new Blob([bytes]);
+        // (A corner that is not a number: the kernel's reader never came back from such a file.)
+        if (f.format === "stl" && stlBadPoint(bytes)) throw new Error("This STL file is damaged: some of its corners are not numbers");
         try {
           // (A mesh asked to be made into faces: its flat faces built whole here, whichever way they face; where
           // that cannot be done, the kernel's own reading of the file.)

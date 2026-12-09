@@ -62,6 +62,26 @@ export function stlTriangles(bytes: Uint8Array): Float64Array | null {
 }
 
 /**
+ * Whether an STL file has a corner that is not a number (NaN, infinity, a damaged figure): the kernel's reader went
+ * round for ever on one, and the engine with it.
+ */
+export function stlBadPoint(bytes: Uint8Array): boolean {
+  if (bytes.length >= 84) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const n = view.getUint32(80, true);
+    if (84 + n * 50 === bytes.length) {
+      for (let i = 0; i < n; i++) for (let k = 0; k < 9; k++) if (!Number.isFinite(view.getFloat32(84 + i * 50 + 12 + k * 4, true))) return true;
+      return false;
+    }
+  }
+  // (A text file's corner lines only: "vertex" in its name is no corner.)
+  const re = /^[ \t]*vertex[ \t]+(\S+)[ \t]+(\S+)[ \t]+(\S+)/gim;
+  const text = new TextDecoder().decode(bytes);
+  for (let m = re.exec(text); m; m = re.exec(text)) if (![m[1], m[2], m[3]].every((x) => Number.isFinite(Number(x)))) return true;
+  return false;
+}
+
+/**
  * A mesh's separate parts (triangles that share no corner with the others), each as its own triangles - a file may
  * hold a box and its lid. Null when one of them is inside-out (the inner skin of a hollow: not a part of its own)
  * or there are a great many (loose crumbs: not a file this reads part by part).

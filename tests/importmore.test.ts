@@ -10,6 +10,17 @@ import { after, block, bodies, check, circle, done, extrude, sketch, volume, XY 
 const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
 const text = (s: string) => new TextEncoder().encode(s);
 
+// ---------------------------------------------------------------- STL with a corner that is not a number
+// (Already in a project, or come in some other way: the kernel's reader never came back from it.)
+{
+  const bin = new Uint8Array(84 + 50);
+  const dv = new DataView(bin.buffer);
+  dv.setUint32(80, 1, true);
+  [NaN, 0, 0, 1, 0, 0, 0, 1, 0].forEach((x, k) => dv.setFloat32(96 + k * 4, x, true));
+  const r = await after([{ id: "nan", name: "nan", type: "import", format: "stl", fileName: "nan.stl", data: b64(bin), apart: true, round: true } as Feature]);
+  check("an STL with a corner that is not a number: refused with a message, no hang", r.errors.some((e) => /not numbers/.test(e)) && bodies().size === 0, r.errors);
+}
+
 // ---------------------------------------------------------------- BRep
 // A block with a hole through it, written as BRep text and read back: the same solid, to the last digit.
 const s2 = sketch("s2", XY(), [circle("c", 20, 15, 5)]);
