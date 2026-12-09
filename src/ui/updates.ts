@@ -17,6 +17,13 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-09",
+    fixed: [
+      "Freeform: the tick on a new shape (box, sphere, cylinder, torus, surface) no longer closes it. Its size and place are kept and its points, edges and faces are there to shape straight away; the tick again makes it a body.",
+      "Freeform: Fill to a plane makes an open surface a solid again. With every face picked, or with nothing picked, the surface stays as it is and the space between it and the plane is filled.",
+    ],
+  },
+  {
     date: "2026-12-08",
     fixed: [
       "Perpendicular and Parallel on two joined lines turn the line about the joint and keep both lengths.",
@@ -54,8 +61,6 @@ export const UPDATES: Update[] = [
       "A new joint never takes the name of one already there.",
       "Menus and tips show a tool's key as you set it in Settings.",
       "Threads now have the standard ISO tooth shape with a flat bottom, so a bolt made in the app goes into a nut made in the app. Threads in projects you saved before rebuild with the new, slimmer teeth: a part printed earlier may not match a mate printed now, so print both again.",
-      "Freeform: the tick on a new shape (box, sphere, cylinder, torus, surface) no longer closes it. Its size and place are kept and its points, edges and faces are there to shape straight away; the tick again makes it a body.",
-      "Freeform: Fill to a plane makes an open surface a solid again. With every face picked, or with nothing picked, the surface stays as it is and the space between it and the plane is filled.",
     ],
   },
   {
