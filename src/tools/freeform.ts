@@ -12,7 +12,9 @@ import { Box3, BufferAttribute, BufferGeometry, DoubleSide, Sprite, LineBasicMat
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import type { FaceFreeformFeature, Feature, FreeformEditFeature, FreeformFeature, FreeformFollow, FreeformLog, PlaneDef, TransformFeature, Vec3 } from "../doc/types";
-import { cageKey, carryChange, pointsAfter } from "../doc/freeformEdits";
+import { applyFreeformEdits, cageKey, carryChange, pointsAfter } from "../doc/freeformEdits";
+import { applyAffine, freeformBodies } from "../doc/freeformCopies";
+import { mergingCommits } from "../doc/store";
 import { isExpression } from "../ui/ui";
 import { faceCage, facesNormal, liftOnto, onCorners, toFaces } from "../freeform/faceGrid";
 import { carryCreases, edgeLoopOf, removeEdgeLoop, withCreases } from "../freeform/cage";
@@ -146,8 +148,8 @@ export class FreeformTool implements Tool {
   /** The last tap that picked a face (tap there again: the face behind it). */
   private lastFaceTap: { x: number; y: number; t: number; f: number } | null = null;
   /** Cage changes made in this edit, for Undo/Redo. */
-  private past: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog; placing?: boolean }[] = [];
-  private future: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog; placing?: boolean }[] = [];
+  private past: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog; placing?: boolean; taken?: string[] }[] = [];
+  private future: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog; placing?: boolean; taken?: string[] }[] = [];
   /** What this edit has done so far, for History (as a sketch's steps): Move face, Turn 2 faces, Add detail… */
   private log: FreeformLog = [];
 
@@ -243,6 +245,12 @@ export class FreeformTool implements Tool {
   private thickRound = true;
   /** A new shape that spawned inside another body: first moved into place as a whole. */
   private placing = false;
+  /**
+   * Other freeform shapes of the project taken into this one while it is edited (tapped): their cages are pieces of
+   * this cage from then on, to shape and to bridge to, and when the edit is kept they go from the project as shapes
+   * of their own - one freeform, as two surfaces connected become one.
+   */
+  private taken: string[] = [];
   /** A new surface waiting for the plane it goes on. */
   private choosingPlane = false;
   /** The outer edges Extend surface last made (by their keys), and the cage's size then: while it has that many points and faces, they are those edges. */
@@ -784,7 +792,7 @@ export class FreeformTool implements Tool {
     this.app.ui.setHint(
       this.picks.length
         ? `Drag the arrows (their value box takes an exact value); drag the middle dot onto a cage point, edge or face to put the gimbal there, pointing its way. ${more}. Tap empty space to let go.`
-        : `Tap the frame's points, edges or faces to pick them, then drag. Done makes it a body.`,
+        : `Tap the frame's points, edges or faces to pick them, then drag. Done makes it a body.${this.otherFreeforms() ? " Tap another freeform shape to make it part of this one - then a face on each can be bridged." : ""}`,
     );
   }
 
@@ -2129,6 +2137,14 @@ export class FreeformTool implements Tool {
     }
     const hit = this.pickAt(p);
     if (!hit) {
+      // Another freeform shape tapped: it is taken into this edit, and what was tapped on it is picked - with what
+      // was picked already, so a face on each is two taps away from Bridge faces.
+      const other = this.otherFreeformAt(p);
+      if (other && this.takeIn(other)) {
+        const on = this.pickAt(p);
+        if (on) this.picks.push(on);
+        return this.selectionChanged();
+      }
       // Empty space: deselect. With nothing selected it used to finish the
       // whole edit - one stray tap on a phone (meant to deselect) ended it
       // half made. Done, or a double-tap on empty space, finishes.
@@ -2144,6 +2160,82 @@ export class FreeformTool implements Tool {
     else this.picks.push(hit);
     if (hit.kind === "face" && this.picks.some((x) => x.kind === "face" && x.f === hit.f)) this.lastFaceTap = { x: p.x, y: p.y, t: performance.now(), f: hit.f };
     this.selectionChanged();
+  }
+
+  /** The other freeform shape under the pointer that could be taken into this edit, or null. */
+  private otherFreeformAt(p: ToolPointer): string | null {
+    if (this.face || this.reopen) return null;
+    const hit = this.app.view.pick(p.x, p.y, { edges: false, vertices: false, planes: false, profiles: false, edgeTolPx: 0 });
+    if (hit?.kind !== "face" || hit.body === this.existing?.id || this.taken.includes(hit.body)) return null;
+    const ff = freeformBodies(this.app.store.features).get(hit.body);
+    return ff && ff.feature.id === hit.body ? hit.body : null;
+  }
+
+  /** Whether the project has another freeform shape that could be taken in. */
+  private otherFreeforms(): boolean {
+    if (this.face || this.reopen) return false;
+    for (const [id, ff] of freeformBodies(this.app.store.features)) if (ff.feature.id === id && id !== this.existing?.id && !this.taken.includes(id) && this.app.view.body(id)) return true;
+    return false;
+  }
+
+  /** The finished bodies not shown while the cage is out: the one edited, and those taken into it. */
+  private hideTaken(): void {
+    this.app.view.setHidden(new Set([...this.app.store.doc.hidden, ...(this.existing ? [this.existing.id] : []), ...this.taken]));
+  }
+
+  /**
+   * Another freeform shape made a piece of this one: its cage where the shape stands now, beside this cage's own.
+   * (A shape that other steps use - cut from a body, patterned - stays as it is: it says which step.)
+   */
+  private takeIn(id: string): boolean {
+    const feats = this.app.store.features;
+    const ff = freeformBodies(feats).get(id);
+    if (!ff) return false;
+    const user = feats.find(
+      (f) =>
+        f.id !== id &&
+        !(f.type === "freeformEdit" && f.target === id) &&
+        JSON.stringify(f).includes(`"${id}"`) &&
+        !(f.type === "transform" && !f.copy && ["move", "scale", "mirror", "scaleXYZ"].includes(f.op.kind)),
+    );
+    if (user) {
+      this.app.ui.toast(`${ff.feature.name} is used by ${user.name}, so it can't be made part of this shape`);
+      return false;
+    }
+    const fwd = (v: Vec3) => applyAffine(ff.m, v);
+    // (Mirrored an odd number of times, a shape's faces run the other way round: both the same way in one cage.)
+    const turned = (fn: (v: Vec3) => Vec3) => {
+      const o = fn([0, 0, 0]);
+      return dot(sub(fn([1, 0, 0]), o), cross(sub(fn([0, 1, 0]), o), sub(fn([0, 0, 1]), o))) < 0;
+    };
+    const flip = turned(fwd) !== turned(this.place.fwd);
+    const c = (applyFreeformEdits([ff.feature])[0] as FreeformFeature).cage;
+    const piece: Cage = {
+      verts: c.verts.map(fwd),
+      faces: c.faces.map((f) => (flip ? [f[0], f[3], f[2], f[1]] : [f[0], f[1], f[2], f[3]]) as Cage["faces"][number]),
+      ...(c.creases?.length ? { creases: structuredClone(c.creases) } : {}),
+    };
+    this.remember();
+    this.cage = addCage(this.cage, piece).cage;
+    this.taken.push(id);
+    this.note(`Join ${ff.feature.name}`, false);
+    this.hideTaken();
+    this.rebuild();
+    this.app.ui.toast(`${ff.feature.name} is part of this shape now: pick a face on each and Bridge faces joins them. Undo takes it out again.`);
+    return true;
+  }
+
+  /** The shapes taken in go from the project as shapes of their own: their steps, their edits and their own moves. */
+  private dropTaken(): void {
+    const gone = new Set(this.taken);
+    if (!gone.size) return;
+    this.app.store.commit((d) => {
+      d.features = d.features
+        .filter((f) => !gone.has(f.id) && !(f.type === "freeformEdit" && gone.has(f.target)))
+        .map((f) => (f.type === "transform" && f.bodies.some((b) => gone.has(b)) ? ({ ...f, bodies: f.bodies.filter((b) => !gone.has(b)) } as TransformFeature) : f))
+        .filter((f) => !(f.type === "transform" && !f.bodies.length));
+      d.hidden = d.hidden.filter((h) => !gone.has(h));
+    });
   }
 
   private selectionChanged(): void {
@@ -2934,7 +3026,7 @@ export class FreeformTool implements Tool {
   private remember(): void {
     this.live = null;
     this.symCache = null;
-    this.past.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log), placing: this.placing });
+    this.past.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log), placing: this.placing, taken: this.taken.slice() });
     if (this.past.length > 100) this.past.shift();
     this.future = [];
     this.app.refreshUndo();
@@ -2949,7 +3041,7 @@ export class FreeformTool implements Tool {
     const prev = !this.dragging && this.past.pop();
     if (!prev) return false;
     this.live = null;
-    this.future.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log), placing: this.placing });
+    this.future.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log), placing: this.placing, taken: this.taken.slice() });
     this.restore(prev);
     return true;
   }
@@ -2957,12 +3049,16 @@ export class FreeformTool implements Tool {
     const next = !this.dragging && this.future.pop();
     if (!next) return false;
     this.live = null;
-    this.past.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log), placing: this.placing });
+    this.past.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log), placing: this.placing, taken: this.taken.slice() });
     this.restore(next);
     return true;
   }
-  private restore(st: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog; placing?: boolean }): void {
+  private restore(st: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog; placing?: boolean; taken?: string[] }): void {
     this.cage = st.cage;
+    if (st.taken && st.taken.join() !== this.taken.join()) {
+      this.taken = st.taken;
+      this.hideTaken();
+    }
     this.picks = st.picks;
     // (Whether a piece was still being put in place then. Undo straight after Add left that on with nothing to
     // place: the wrong hint, no Add or face and edge tools, drags not listed in History.)
@@ -3289,13 +3385,16 @@ export class FreeformTool implements Tool {
     const unset = this.existing ? Object.entries(state).filter(([k, v]) => v === undefined && k !== "follow").map(([k]) => k) : [];
     const extra = { ...state, ...(unset.length ? { unset } : {}) };
     let id: string;
+    // (The shapes taken in going and this one kept: one step to undo.)
+    const one = {};
+    mergingCommits(one, () => this.dropTaken());
     if (this.existing) {
       id = this.existing.id;
       // Opened and closed with nothing changed (from Edit Freeform beside a pick, say): no step for it in History.
-      if (!sameFreeform(this.existing, { cage, ...extra })) this.saveEdit(id, { cage, ...extra }, followExprs);
+      if (!sameFreeform(this.existing, { cage, ...extra })) mergingCommits(one, () => this.saveEdit(id, { cage, ...extra }, followExprs));
     } else {
       const f: FreeformFeature = { ...this.app.store.newIdentity("freeform", isClosed(cage) ? "Freeform" : "Freeform surface"), type: "freeform", cage, ...extra, ...(this.log.length ? { log: structuredClone(this.log) } : {}), ...(followExprs && Object.keys(followExprs).length ? { exprs: followExprs } : {}) };
-      this.app.store.add(f);
+      mergingCommits(one, () => this.app.store.add(f));
       id = f.id;
     }
     // Left open with no thickness: a surface, which nothing solid can be done with - said as it is made, with the ways on.
