@@ -76,6 +76,7 @@ import { areaProperties, boxByFaces, measureArea as trueArea, measureVolume, nor
 import { coneApexV, unrollFace } from "./unroll";
 import { looseFaces, offsetFaces, ruled, stitch } from "./surfaceOps";
 import { flangeParts, flatPattern } from "./sheetMetal";
+import { centreDistance, gearFault, gearOutline, meshTurn } from "./gear";
 import { cutList, frameLayout, frameSegments, halfSpace as slabOff, memberSolid, profileFault, profileName } from "./frame";
 import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceMesh } from "./meshing";
 import { loftInLine } from "./loftAlign";
@@ -3932,6 +3933,36 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         }
       }
       bodies.set(f.body, next);
+      return;
+    }
+
+    case "gear": {
+      const one = { module: f.module, teeth: f.teeth, pressureAngle: f.pressureAngle, backlash: f.backlash };
+      const fault = gearFault(one) ?? (f.mate ? gearFault({ ...one, teeth: f.mate }) : null);
+      if (fault) throw new Error(fault);
+      if (!(f.width > 0)) throw new Error("The gear's width must be more than 0");
+      const n = norm(f.plane.normal);
+      const x0 = norm(f.plane.xDir);
+      const y0 = cross(n, x0);
+      const make = (teeth: number, centre: Vec3, deg: number): Shape3D => {
+        const rf = (f.module * teeth) / 2 - 1.25 * f.module;
+        if (f.bore > 0 && f.bore / 2 >= rf - f.module * 0.5) throw new Error("The bore is too big for the gear: it reaches its teeth");
+        const t = (deg * Math.PI) / 180;
+        const at = ([u, v]: [number, number]): Vec3 => {
+          const [p, q] = [u * Math.cos(t) - v * Math.sin(t), u * Math.sin(t) + v * Math.cos(t)];
+          return add(centre, add(scale(x0, p), scale(y0, q)));
+        };
+        let g = basicFaceExtrusion(makePolygon(gearOutline({ ...one, teeth }).map(at)), new Vector(scale(n, f.width))) as Shape3D;
+        if (f.bore > 0) g = fuzzyBoolean("cut", g, makeCylinder(f.bore / 2, f.width + 2, sub(centre, n), n) as Shape3D);
+        return g;
+      };
+      bodies.set(f.id, make(f.teeth, f.plane.origin, f.turn ?? 0));
+      if (f.mate) {
+        const d = centreDistance(f.module, f.teeth, f.mate);
+        // (Turned with the first: its teeth stay in the first's gaps.)
+        bodies.set(`${f.id}:2`, make(f.mate, add(f.plane.origin, scale(x0, d)), meshTurn(f.mate) - ((f.turn ?? 0) * f.teeth) / f.mate));
+        editNotes.push(`Ratio ${f.mate}:${f.teeth}, centres ${+d.toFixed(3)} mm apart.`);
+      }
       return;
     }
 

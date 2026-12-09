@@ -1012,6 +1012,24 @@ export interface MoldFeature extends FeatureBase {
   pins?: number;
 }
 
+/**
+ * A spur gear (involute teeth): module, number of teeth, pressure angle, face width, bore. Its middle at the plane's
+ * origin, its axis the plane's normal, a tooth along its X turned by `turn` degrees. `mate`: a second gear of that
+ * many teeth made beside it (along X, meshing), a body of its own.
+ */
+export interface GearFeature extends FeatureBase {
+  type: "gear";
+  module: number;
+  teeth: number;
+  pressureAngle: number;
+  backlash?: number;
+  width: number;
+  bore: number;
+  plane: PlaneDef;
+  turn?: number;
+  mate?: number;
+}
+
 export interface LipFeature extends FeatureBase {
   type: "lip";
   faces: FaceRef[];
@@ -1192,6 +1210,7 @@ export interface UcsFeature extends FeatureBase {
 }
 
 export type Feature =
+  | GearFeature
   | MoldFeature
   | FrameFeature
   | FlangeFeature
