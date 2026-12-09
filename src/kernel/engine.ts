@@ -843,11 +843,35 @@ export async function projectViews(features: Feature[], views: ViewSpec[], only?
     );
     return out;
   };
-  // Section views: the bodies cut, each on its own.
-  const plain = views.filter((v) => !v.cut);
+  // Section views: the bodies cut, each on its own. (A broken-out section's cut: its depth below the nearest point.)
+  views = views.map((v) => {
+    if (v.depth === undefined || v.cut) return v;
+    const d = norm(v.dir as Vec3);
+    let near = -Infinity;
+    for (const [, s] of bodies) {
+      const [lo, hi] = s.boundingBox.bounds as [Vec3, Vec3];
+      for (let q = 0; q < 8; q++) near = Math.max(near, dot([q & 1 ? hi[0] : lo[0], q & 2 ? hi[1] : lo[1], q & 4 ? hi[2] : lo[2]], d));
+    }
+    return Number.isFinite(near) ? { ...v, cut: scale(d, near - Math.max(0, v.depth)) } : v;
+  });
+  const plain = views.filter((v) => !v.cut && !v.explode);
   const drawn = new Map<ViewSpec, ProjectedView>();
   if (plain.length) withMarks(drawViews(bodies, plain, method), plain).forEach((pv, k) => drawn.set(plain[k], pv));
   for (const v of views) if (v.cut) drawn.set(v, sectionView(bodies, v, method));
+  // Exploded views: each body moved out from the middle of them all.
+  for (const v of views) {
+    if (v.cut || !v.explode) continue;
+    const boxes = bodies.map(([, s]) => s.boundingBox.bounds as [Vec3, Vec3]);
+    const lo = [0, 1, 2].map((k) => Math.min(...boxes.map((b) => b[0][k])));
+    const hi = [0, 1, 2].map((k) => Math.max(...boxes.map((b) => b[1][k])));
+    const mid: Vec3 = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
+    const moved = bodies.map(([id, s], i): [string, Shape3D] => {
+      const c: Vec3 = [0, 1, 2].map((k) => (boxes[i][0][k] + boxes[i][1][k]) / 2) as Vec3;
+      return [id, s.clone().translate(scale(sub(c, mid), v.explode!)) as Shape3D];
+    });
+    const [pv] = drawViews(moved, [{ ...v, explode: undefined }], method);
+    drawn.set(v, { ...pv, id: v.id });
+  }
   return views.map((v) => drawn.get(v)!);
 }
 

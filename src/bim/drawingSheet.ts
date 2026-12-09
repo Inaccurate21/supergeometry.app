@@ -11,6 +11,7 @@
 //
 // This file makes the sheet (SVG, mm); drawing.ts shows it and edits it.
 
+import { editViews } from "./viewEdits";
 import type { ArrowStyle, DrawingShape, GdtKind, LineType, TextLook, DrawingDetail, DrawingDim, DrawingImage, DrawingMark, DrawingNote, DrawingOptions, DrawingSection, DrawingView, ProjectDoc, ProjectInfo, ViewOrient } from "../doc/types";
 import type { ProjectedView, ViewSpec } from "../kernel/protocol";
 import { trim, UNIT_MM, units } from "../units";
@@ -93,6 +94,7 @@ export function drawingOptions(doc: ProjectDoc) {
     holeTables: o.holeTables ?? [],
     arrowSize: o.arrowSize ?? 3,
     arrowStyle: (o.arrowStyle ?? "filled") as ArrowStyle,
+    viewEdits: o.viewEdits ?? {},
   };
 }
 export type Opts = ReturnType<typeof drawingOptions>;
@@ -173,7 +175,24 @@ export const isIsoView = (v: DrawingView) => (v.orient ? v.orient.startsWith("is
 export function extraSpec(v: DrawingView, o: Opts, depth = 0): ViewSpec | null {
   if (v.orient) {
     const r = ORIENTS[v.orient];
-    return r ? { id: v.id, dir: r.dir, xAxis: r.xAxis } : null;
+    return r ? { id: v.id, dir: r.dir, xAxis: r.xAxis, ...(v.explode ? { explode: v.explode } : {}) } : null;
+  }
+  if (v.aux && v.view) {
+    // Auxiliary: looking square at the line from the side `look` is on; the line across the paper.
+    const parent = specOf(v.view, o, depth);
+    if (!parent) return null;
+    const d = v3.unit(parent.dir as V3);
+    const X = v3.unit(parent.xAxis as V3);
+    const Y = v3.cross(d, X);
+    const to3 = (q: [number, number]): V3 => v3.sub(v3.mul(X, q[0]), v3.mul(Y, q[1]));
+    const L = Math.hypot(v.aux.b[0] - v.aux.a[0], v.aux.b[1] - v.aux.a[1]);
+    if (L < 1e-9) return null;
+    let u: [number, number] = [(v.aux.b[0] - v.aux.a[0]) / L, (v.aux.b[1] - v.aux.a[1]) / L];
+    if (u[0] < -1e-9 || (Math.abs(u[0]) <= 1e-9 && u[1] > 0)) u = [-u[0], -u[1]];
+    const n: [number, number] = [-u[1], u[0]];
+    const side = n[0] * v.aux.look[0] + n[1] * v.aux.look[1] >= 0 ? 1 : -1;
+    const dir = v3.unit(to3([n[0] * side, n[1] * side]));
+    return { id: v.id, dir, xAxis: v3.unit(to3(u)) };
   }
   if (!v.view || !v.dir || (!v.dir[0] && !v.dir[1])) return null;
   const parent = specOf(v.view, o, depth);
@@ -193,6 +212,8 @@ export function extraSpec(v: DrawingView, o: Opts, depth = 0): ViewSpec | null {
 
 /** What an added view is called on the sheet: the side it shows ("Back view"), or isometric. */
 export function extraName(v: DrawingView, o: Opts): string {
+  if (v.explode) return "Exploded view";
+  if (v.aux) return "Auxiliary view";
   if (isIsoView(v)) return "Isometric view";
   const sp = extraSpec(v, o);
   if (!sp) return "View";
@@ -296,6 +317,8 @@ export interface Placed {
   src?: string;
   /** A detail: the circle it is cut to, on the paper. */
   clip?: { c: [number, number]; r: number };
+  /** Its view's breaks: what they took out (see ProjectedView.gaps). */
+  gaps?: { axis: 0 | 1; at: number; len: number }[];
   /** Where the view's box corner (lowest x, lowest y) goes on the paper. */
   x: number;
   y: number;
@@ -465,6 +488,21 @@ export function layoutSheet(views: Map<string, ProjectedView>, o: Opts, parts: n
           return { id: v.id, ...xy(aligned(p, box, v.dir!, v.gap ?? 0, 8)), s: p.s, box };
         },
       })),
+    // Auxiliary views: where they were put; first off their view, the side the eye is on.
+    ...o.extra
+      .filter((v) => !v.orient && v.view && v.aux)
+      .map((v) => ({
+        id: v.id,
+        view: v.view!,
+        place: (p: Placed, box: Box): Placed => {
+          const pr = extent(p);
+          const sc = v.scale ?? p.s;
+          const lk = v.aux!.look;
+          const reach = Math.max(pr.x1 - pr.x0, pr.y1 - pr.y0) / 2 + Math.max(bw(box), bh(box)) * sc * 0.5 + 15;
+          const at = v.at ?? [(pr.x0 + pr.x1) / 2 + lk[0] * reach, (pr.y0 + pr.y1) / 2 + lk[1] * reach];
+          return centred(v.id, box, at, sc, false);
+        },
+      })),
   ];
   for (let grew = true; grew; ) {
     grew = false;
@@ -484,6 +522,11 @@ export function layoutSheet(views: Map<string, ProjectedView>, o: Opts, parts: n
     if (!p || p.clip) continue;
     const sd = det.scale ?? p.s * 2;
     placed.push({ id: det.id, src: p.src ?? p.id, x: det.at[0] - (det.c[0] - p.box[0][0]) * sd, y: det.at[1] - (det.c[1] - p.box[0][1]) * sd, s: sd, box: p.box, clip: { c: det.at, r: det.r * sd } });
+  }
+  // (Sizes across a break add back what it took out.)
+  for (const p of placed) {
+    const g = views.get(p.src ?? p.id)?.gaps;
+    if (g?.length) p.gaps = g;
   }
   const e = 0.01;
   const fits = placed.every((p) => {
@@ -1228,9 +1271,11 @@ export interface SheetData {
 }
 
 /** The whole sheet as an SVG document (mm). */
-export function drawingSVG(data: SheetData): { svg: string; layout: Layout; balloons: { id: string; x: number; y: number }[] } {
-  const { doc, views, parts } = data;
+export function drawingSVG(data: SheetData): { svg: string; layout: Layout; balloons: { id: string; x: number; y: number }[]; views: Map<string, ProjectedView> } {
+  const { doc, parts } = data;
   const o = drawingOptions(doc);
+  // Cropped, broken, sections broken out (done on the view's lines: the layout and the sizes see them so).
+  const views = editViews(data.views, o.viewEdits);
   const L = layoutSheet(views, o, parts.length);
   const { W, H } = L;
   const lw = o.lines;
@@ -1242,7 +1287,7 @@ export function drawingSVG(data: SheetData): { svg: string; layout: Layout; ball
   // Hatching for the faces a section cuts (ISO 128-50): thin lines at 45°, the other way for every other body.
   const hatch = (id: string, angle: number) =>
     `<pattern id="${id}" width="2.5" height="2.5" patternUnits="userSpaceOnUse" patternTransform="rotate(${angle})"><path d="M0 0V2.5" stroke="#000" stroke-width="${o.lines.section}"/></pattern>`;
-  if (o.sections.length) out.push(`<defs>${hatch("hatch-a", 45)}${hatch("hatch-b", -45)}</defs>`);
+  if (o.sections.length || Object.values(o.viewEdits).some((e) => e.brokenOut?.length)) out.push(`<defs>${hatch("hatch-a", 45)}${hatch("hatch-b", -45)}</defs>`);
   const color = (id: string, own?: string) => (data.interactive && data.selected === id ? SEL : (own ?? "#000"));
 
   // ---- Frame (ISO 5457): border, centring marks, grid zones.
@@ -1317,11 +1362,16 @@ export function drawingSVG(data: SheetData): { svg: string; layout: Layout; ball
     }
     const lines: string[] = [];
     v.bodies.forEach((b, i) => {
-      if (b.section) lines.push(`<path d="${placePath(b.section, p)}" fill="url(#hatch-${i % 2 ? "b" : "a"})" fill-rule="evenodd" stroke="none"/>`);
+      if (b.section && b.sectionClip) {
+        // A broken-out section's hatching: only inside its outline.
+        const hid = `bo-${p.id.replace(/[^\w-]/g, "")}-${i}`;
+        lines.push(`<clipPath id="${hid}"><path d="${placePath(b.sectionClip, p)}"/></clipPath><path clip-path="url(#${hid})" d="${placePath(b.section, p)}" fill="url(#hatch-${i % 2 ? "b" : "a"})" fill-rule="evenodd" stroke="none"/>`);
+      } else if (b.section) lines.push(`<path d="${placePath(b.section, p)}" fill="url(#hatch-${i % 2 ? "b" : "a"})" fill-rule="evenodd" stroke="none"/>`);
       if (o.hidden && !iso && b.hidden) lines.push(`<path d="${placePath(b.hidden, p)}" stroke="${c}" stroke-width="${lw.hidden}" stroke-dasharray="3 1" fill="none"/>`);
       if (b.tangent) lines.push(`<path d="${placePath(b.tangent, p)}" stroke="${c}" stroke-width="${lw.dims}" fill="none"/>`);
       if (b.visible) lines.push(`<path d="${placePath(b.visible, p)}" stroke="${c}" stroke-width="${lw.visible}" stroke-linecap="round" fill="none"/>`);
     });
+    if (v.thin) lines.push(`<path d="${placePath(v.thin, p)}" stroke="${c}" stroke-width="${lw.dims}" fill="none"/>`);
     if (p.clip) {
       // A detail: cut to its circle (drawn thin round it).
       const cid = `clip-${p.id.replace(/[^\w-]/g, "")}`;
@@ -1399,7 +1449,7 @@ export function drawingSVG(data: SheetData): { svg: string; layout: Layout; ball
   // ---- Balloons: item numbers of the parts list, each on the isometric view - or,
   // for a part hidden there, the first view it shows in. A part inside a
   // housing, seen in no view, points at its hidden lines.
-  const hosts = ["iso", "front", L.side, "top", ...o.extra.map((v) => v.id)].map((id) => placed.get(id)).filter((p): p is Placed => !!p);
+  const hosts = [...o.extra.filter((v) => v.explode).map((v) => v.id), "iso", "front", L.side, "top", ...o.extra.filter((v) => !v.explode).map((v) => v.id)].map((id) => placed.get(id)).filter((p): p is Placed => !!p);
   const byHost = new Map<Placed, { item: number; at: [number, number] }[]>();
   const balloonsAt: { id: string; x: number; y: number }[] = [];
   const spot = (r: PartRow) => {
@@ -1492,7 +1542,7 @@ export function drawingSVG(data: SheetData): { svg: string; layout: Layout; ball
   else if (o.titleBlock === "horizontal") out.push(stripBlock(o, doc.info ?? {}, data.date, L));
   else if (o.titleBlock === "vertical") out.push(columnBlock(o, doc.info ?? {}, data.date, L));
   out.push(`</svg>`);
-  return { svg: out.join("\n"), layout: L, balloons: balloonsAt };
+  return { svg: out.join("\n"), layout: L, balloons: balloonsAt, views };
 }
 
 /** Dimension lines (ISO 129-1): the first this far out from the view (mm on the paper), each next one this much further. */
@@ -1596,7 +1646,14 @@ export function arrangeDims(dims: DrawingDim[], L: Pick<Layout, "views">, o: Opt
 export function sheetViewSpecs(o: Opts): ViewSpec[] {
   const side = o.angle === "first" ? "left" : "right";
   const base = VIEW_SPECS.filter((v) => (v.id === "front" || v.id === "top" || v.id === "iso" ? o.views[v.id] : o.views.side && v.id === side));
-  return [...base, ...extraSpecs(o)];
+  const all = [...base, ...extraSpecs(o)];
+  // A broken-out section's cut: the same view, cut to its depth.
+  const cuts: ViewSpec[] = [];
+  for (const v of all)
+    (o.viewEdits[v.id]?.brokenOut ?? []).forEach((b, i) => {
+      if (!v.cut) cuts.push({ id: `${v.id}#bo${i}`, dir: v.dir, xAxis: v.xAxis, depth: b.depth });
+    });
+  return [...all, ...cuts];
 }
 
 /**
@@ -1666,13 +1723,21 @@ export function overallDims(o: Opts, L: Pick<Layout, "views" | "side">): Drawing
 }
 
 /** The size a dimension writes (model mm; null: an angle, or one with nothing to measure). */
-export function dimValue(d: DrawingDim): number | null {
+export function dimValue(d: DrawingDim, gaps?: Placed["gaps"]): number | null {
   if (d.kind === "angle") return null;
   if ((d.kind === "radius" || d.kind === "diameter") && d.r !== undefined) return d.kind === "diameter" ? 2 * d.r : d.r;
   if (!d.b) return null;
-  if (d.kind === "ordinate") return Math.abs(d.dir !== "v" ? d.b[0] - d.a[0] : d.a[1] - d.b[1]);
-  if ((d.kind === "length" || d.kind === "distance") && d.dir) return Math.abs(d.dir === "h" ? d.b[0] - d.a[0] : d.b[1] - d.a[1]);
-  return Math.hypot(d.b[0] - d.a[0], d.b[1] - d.a[1]);
+  // Across a break: the stretch it took out counted back in.
+  const span = (k: 0 | 1) => {
+    const lo = Math.min(d.a[k], d.b![k]);
+    const hi = Math.max(d.a[k], d.b![k]);
+    let add = 0;
+    for (const g of gaps ?? []) if (g.axis === k && g.at > lo && g.at < hi) add += g.len;
+    return hi - lo + add;
+  };
+  if (d.kind === "ordinate") return d.dir !== "v" ? span(0) : span(1);
+  if ((d.kind === "length" || d.kind === "distance") && d.dir) return d.dir === "h" ? span(0) : span(1);
+  return Math.hypot(span(0), span(1));
 }
 
 /** One dimension put on by hand, on its view. */
@@ -1683,7 +1748,7 @@ export function dimSVG(d: DrawingDim, p: Placed, o: Opts, color = "#000"): strin
     const B = toPaper(p, d.b);
     const h = d.dir === "h";
     const B2: [number, number] = h ? [B[0], A[1]] : [A[0], B[1]];
-    const value = h ? Math.abs(d.b[0] - d.a[0]) : Math.abs(d.b[1] - d.a[1]);
+    const value = dimValue(d, p.gaps) ?? 0;
     if (value < 1e-9) return "";
     let out = linearDim(A, B2, d.offset, dimLabel(d, value, o), o.lines.dims, color, d.slide ?? 0);
     const L = Math.hypot(B2[0] - A[0], B2[1] - A[1]) || 1;
@@ -1701,7 +1766,7 @@ export function dimSVG(d: DrawingDim, p: Placed, o: Opts, color = "#000"): strin
     // An ordinate (as Fusion's): from the origin to b along one way, written at the end of a line from b across it.
     const B = toPaper(p, d.b);
     const h = d.dir !== "v";
-    const value = h ? d.b[0] - d.a[0] : d.a[1] - d.b[1];
+    const value = (Math.sign(h ? d.b[0] - d.a[0] : d.a[1] - d.b[1]) || 1) * (dimValue(d, p.gaps) ?? 0);
     const E: [number, number] = h ? [B[0], B[1] - d.offset] : [B[0] + d.offset, B[1]];
     const len = Math.abs(d.offset);
     let out = "";
@@ -1727,7 +1792,7 @@ export function dimSVG(d: DrawingDim, p: Placed, o: Opts, color = "#000"): strin
   if ((d.kind === "length" || d.kind === "distance") && d.b) {
     const A = toPaper(p, d.a);
     const B = toPaper(p, d.b);
-    return linearDim(A, B, d.offset, dimLabel(d, Math.hypot(d.b[0] - d.a[0], d.b[1] - d.a[1]), o), o.lines.dims, color, d.slide ?? 0);
+    return linearDim(A, B, d.offset, dimLabel(d, dimValue(d, p.gaps) ?? 0, o), o.lines.dims, color, d.slide ?? 0);
   }
   if ((d.kind === "radius" || d.kind === "diameter") && d.c && d.r !== undefined) {
     const dia = d.kind === "diameter";

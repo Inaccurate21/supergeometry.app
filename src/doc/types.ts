@@ -1491,6 +1491,8 @@ export interface DrawingOptions {
   marks?: DrawingMark[];
   /** Hole tables (as Inventor's): each view's holes tagged, their places from an origin listed. */
   holeTables?: DrawingHoleTable[];
+  /** Views cropped, broken, with sections broken out, by view id. */
+  viewEdits?: Record<string, ViewEdit>;
 }
 
 /** A hole table: the whole circles of a view, tagged (A1, A2… by size), listed with where they are from `origin` (the view's coordinates) and their size; the table's top left corner at `at` (paper mm). */
@@ -1539,6 +1541,23 @@ export interface DrawingView {
   at?: [number, number];
   /** Its own scale (missing: the sheet's; a lined-up projection always has its view's). */
   scale?: number;
+  /**
+   * An auxiliary view: square onto a slanted face, seen along a line on `view` (that view's coordinates: an edge of
+   * the face seen edge on) - the face true to size. Put anywhere (`at`).
+   */
+  aux?: { a: [number, number]; b: [number, number]; /** Square to the line, on that view: the side the eye is on. */ look: [number, number] };
+  /** An exploded base view: each part moved away from the middle of them all, by this times how far it is from it. */
+  explode?: number;
+}
+
+/** What is done to a view once drawn: cut down to a box, broken (a stretch taken out of it), sections broken out. */
+export interface ViewEdit {
+  /** Only what is inside this box is kept (the view's coordinates). */
+  crop?: [[number, number], [number, number]];
+  /** A stretch taken out: "v" - between two upright lines at x = from and x = to; "h" - between two level ones. */
+  breaks?: { dir: "h" | "v"; from: number; to: number }[];
+  /** Inside a closed outline drawn on the view, the model cut away to `depth` mm below its nearest point. */
+  brokenOut?: { pts: [number, number][]; depth: number }[];
 }
 
 /** A picture on the sheet (mm on the paper), kept as a data URL. */

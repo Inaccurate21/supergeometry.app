@@ -106,7 +106,11 @@ type ToolId =
   | "ordinate"
   | "arcLength"
   | "holeNote"
-  | "holeTable";
+  | "holeTable"
+  | "aux"
+  | "crop"
+  | "breakView"
+  | "brokenOut";
 /** The tools that draw by hand on the sheet, a point at a time. */
 const SHAPE_TOOLS: ToolId[] = ["leader", "polyline", "spline", "cloud", "surface", "datum", "fcf", "weld"];
 /** The symbols put on a leader: the point it points at, then where the symbol goes. */
@@ -146,6 +150,10 @@ const TOOL_HINT: Record<ToolId, string> = {
   arcLength: "Tap an arc for its length",
   holeNote: "Tap a hole (a circle) for a note of its size and how many there are",
   holeTable: "Tap the origin on a view, then where the table goes: its holes tagged and listed with where they are",
+  aux: "Tap a slanted straight edge on a view (the face seen edge on), then where its auxiliary view goes",
+  crop: "Tap one corner of what to keep of a view, then the opposite corner",
+  breakView: "Tap where the stretch to take out of a long view starts, then where it ends (across: an upright break; up and down: a level one)",
+  brokenOut: "Tap round the area to cut open on a view, point by point - tap the first point again to close it",
 };
 /** What a tool asks for (a cloud: as it is drawn now). */
 const hintOf = (t: ToolId): string => (t === "cloud" ? CLOUD_HINT[cloudModeNow] : TOOL_HINT[t]);
@@ -428,6 +436,8 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   };
 
   let views = new Map<string, ProjectedView>();
+  /** The views as on the sheet (cropped, broken, sections broken out): what is picked and measured on. */
+  let onSheet = new Map<string, ProjectedView>();
   let parts: PartRow[] = [];
   let allParts: PartRow[] = [];
   let layout: Layout | null = null;
@@ -542,6 +552,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     void fetchMissing();
     const doc = docNow();
     const made = drawingSVG({ doc, views, parts, date, interactive: true, selected });
+    onSheet = made.views;
     layout = made.layout;
     balloonsNow = made.balloons;
     paper.innerHTML = made.svg;
@@ -608,6 +619,11 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       const c = at(picks[0]);
       const p = layout.views.find((v) => v.id === picks[0].view);
       if (c && p) out += `<circle cx="${c[0]}" cy="${c[1]}" r="${picks[1].p[0] * p.s}" ${blue} stroke-dasharray="2 1"/>`;
+    }
+    if ((tool === "brokenOut" || tool === "crop" || tool === "breakView") && picks.length >= 2) {
+      const pts = picks.map(at).filter((x): x is [number, number] => !!x);
+      if (tool === "crop") out += `<rect x="${Math.min(pts[0][0], pts[1][0])}" y="${Math.min(pts[0][1], pts[1][1])}" width="${Math.abs(pts[1][0] - pts[0][0])}" height="${Math.abs(pts[1][1] - pts[0][1])}" ${blue} stroke-dasharray="2 1"/>`;
+      else out += `<path d="${pts.map((P, i) => `${i ? "L" : "M"}${P[0]} ${P[1]}`).join("")}" ${blue}/>`;
     }
     if (tool === "section" && picks.length === 2) {
       const a = at(picks[0]);
@@ -724,7 +740,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       const id = addingLeader;
       addingLeader = null;
       hint.hidden = true;
-      const snap = pointAt(views, layout, q, tolerance());
+      const snap = pointAt(onSheet, layout, q, tolerance());
       const at: P2 = snap ? toPaper(placedOf(snap.view), snap.p) : q;
       selected = id;
       return void set({ shapes: opts().shapes.map((v) => (v.id === id ? { ...v, more: [...(v.more ?? []), [at]] } : v)) });
@@ -859,7 +875,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       const i = Number(n);
       if (!drag.moved && Math.hypot(q[0] - drag.x, q[1] - drag.y) < tolerance() / 4) return;
       drag.moved = true;
-      const snap = pointAt(views, layout, q, tolerance());
+      const snap = pointAt(onSheet, layout, q, tolerance());
       const at: P2 = snap ? toPaper(placedOf(snap.view), snap.p) : q;
       const o = drawingOptions({ ...store.doc, drawing: drag.start });
       const next: DrawingOptions = structuredClone(drag.start);
@@ -1200,8 +1216,15 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     set({ dims: [...opts().dims, d] });
   };
   const placedOf = (id: string) => layout!.views.find((v) => v.id === id)!;
+  /** A point of a view as drawn, in the view as it was before its breaks (what its edits are given in). */
+  const rawPoint = (id: string, p: P2): P2 => {
+    const out: P2 = [p[0], p[1]];
+    const gaps = [...(placedOf(id)?.gaps ?? [])].sort((a, b) => b.at - a.at);
+    for (const g of gaps) if (p[g.axis] > g.at) out[g.axis] += g.len;
+    return out;
+  };
   /** A point picked: a corner, a middle or a centre near the tap (in `view` if given). */
-  const pointPick = (q: P2, view?: string): Pick | null => pointAt(views, layout!, q, tolerance() * 1.5, view);
+  const pointPick = (q: P2, view?: string): Pick | null => pointAt(onSheet, layout!, q, tolerance() * 1.5, view);
   /** A point picked, or where the tap is on the view under it (not the isometric one, not a detail). */
   const freePick = (q: P2, view?: string): Pick | null => {
     const hit = pointPick(q, view);
@@ -1214,7 +1237,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     return null;
   };
   const linePick = (q: P2, view?: string): (EdgeHit & { line: { a: P2; b: P2 } }) | null => {
-    const hit = edgeAt(views, layout!, q, tolerance(), "line");
+    const hit = edgeAt(onSheet, layout!, q, tolerance(), "line");
     return hit && (!view || hit.view === view) ? { ...hit, line: { a: hit.a, b: hit.b } } : null;
   };
   const step = (msg: string) => (showHint(msg), render());
@@ -1264,7 +1287,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     const tol = tolerance();
     switch (tool) {
       case "length":
-        return edge(edgeAt(views, layout, q, tol, "line"));
+        return edge(edgeAt(onSheet, layout, q, tol, "line"));
       case "lineLine":
       case "angle":
       case "clineLines":
@@ -1300,11 +1323,11 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       case "radius":
       case "diameter":
       case "center":
-        return edge(edgeAt(views, layout, q, tol, "circle"));
+        return edge(edgeAt(onSheet, layout, q, tol, "circle"));
       case "minmax": {
-        const pt = pointAt(views, layout, q, tol * 0.7, view);
+        const pt = pointAt(onSheet, layout, q, tol * 0.7, view);
         if (pt) return dot(pt.view, pt.p);
-        const e = edgeAt(views, layout, q, tol);
+        const e = edgeAt(onSheet, layout, q, tol);
         return e && (!view || e.view === view) ? edge(e) : "";
       }
       case "section": {
@@ -1330,7 +1353,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       case "fcf":
       case "cloud": {
         // What it will be, drawn to the pointer as it moves (the next point snapped to a corner, a middle or a centre).
-        const snap = pointAt(views, layout, q, tol);
+        const snap = pointAt(onSheet, layout, q, tol);
         const at: P2 = snap ? toPaper(placedOf(snap.view), snap.p) : q;
         const mark = snap ? `<circle cx="${f(at[0])}" cy="${f(at[1])}" r="${f(4 * px)}" fill="none" stroke="${HOVER}" stroke-width="${f(1.5 * px)}"/>` : "";
         if (!shapePts.length) return mark;
@@ -1388,7 +1411,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     const view = picks[0]?.view;
     const again = (msg: string) => app.ui.toast(picks.length ? `${msg} in the same view` : msg);
     if (tool === "length") {
-      const hit = edgeAt(views, layout, q, tol, "line");
+      const hit = edgeAt(onSheet, layout, q, tol, "line");
       if (!hit) return app.ui.toast("Tap right on a straight edge of a view");
       const p = layout.views.find((v) => v.id === hit.view)!;
       addDim({ id: annId("dim"), view: hit.view, kind: "length", a: hit.a, b: hit.b, offset: outward(p, hit.a, hit.b) });
@@ -1529,16 +1552,16 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       const o = opts();
       set({ dims: [...o.dims, ...dirs.map((d) => make(picks[0].p, hit.p, d))] });
     } else if (tool === "arcLength") {
-      const hit = edgeAt(views, layout, q, tol, "circle");
+      const hit = edgeAt(onSheet, layout, q, tol, "circle");
       if (!hit || !hit.c || hit.r === undefined || !hit.m) return app.ui.toast("Tap right on an arc of a view (seen face on)");
       if (len2(sub2(hit.a, hit.b)) < 1e-6 * Math.max(1, hit.r)) return app.ui.toast("That is a whole circle: tap an arc");
       addDim({ id: annId("dim"), view: hit.view, kind: "arclen", c: hit.c, a: hit.a, b: hit.b, through: hit.m, offset: hit.r * placedOf(hit.view).s + 6 });
     } else if (tool === "holeNote") {
       // As Fusion's Hole and Thread note: the hole's size, and how many of that size the view has; written on a leader.
-      const hit = edgeAt(views, layout, q, tol, "circle");
+      const hit = edgeAt(onSheet, layout, q, tol, "circle");
       if (!hit || !hit.c || hit.r === undefined) return app.ui.toast("Tap right on a hole (a circle) of a view");
       const p = placedOf(hit.view);
-      const same = holeRows(views.get(hit.view), [0, 0]).filter((x) => Math.abs(x.r - hit.r!) < 1e-3).length;
+      const same = holeRows(onSheet.get(hit.view), [0, 0]).filter((x) => Math.abs(x.r - hit.r!) < 1e-3).length;
       const C = toPaper(p, hit.c);
       const R = hit.r * p.s;
       const tip: P2 = [C[0] + R * Math.SQRT1_2, C[1] - R * Math.SQRT1_2];
@@ -1566,7 +1589,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       if (!picks.length) {
         const hit = pointPick(q, view);
         if (!hit) return app.ui.toast("Tap the origin: a corner, the middle of an edge or a centre of a view");
-        if (!holeRows(views.get(hit.view), hit.p).length) return app.ui.toast("That view has no holes seen face on");
+        if (!holeRows(onSheet.get(hit.view), hit.p).length) return app.ui.toast("That view has no holes seen face on");
         picks.push(hit);
         return step("Now tap where the table goes (its top left corner)");
       }
@@ -1578,14 +1601,14 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       selected = id;
       render();
     } else if (tool === "arcAngle") {
-      const hit = edgeAt(views, layout, q, tol, "circle");
+      const hit = edgeAt(onSheet, layout, q, tol, "circle");
       if (!hit || !hit.c || hit.r === undefined || !hit.m) return app.ui.toast("Tap right on an arc of a view (seen face on)");
       if (len2(sub2(hit.a, hit.b)) < 1e-6 * Math.max(1, hit.r)) return app.ui.toast("That is a whole circle (360°): tap an arc");
       addDim({ id: annId("dim"), view: hit.view, kind: "angle", c: hit.c, a: hit.a, b: hit.b, through: hit.m, offset: hit.r * placedOf(hit.view).s + 6 });
     } else if (tool === "minmax") {
       // A point when the tap is right on one (a corner, a centre), else the edge or circle under it.
-      const pt = pointAt(views, layout, q, tol * 0.7, view);
-      const edge = pt ? null : edgeAt(views, layout, q, tol);
+      const pt = pointAt(onSheet, layout, q, tol * 0.7, view);
+      const edge = pt ? null : edgeAt(onSheet, layout, q, tol);
       const ent: (Ent & { view: string }) | null = pt
         ? { kind: "point", p: pt.p, view: pt.view }
         : edge && (!view || edge.view === view)
@@ -1607,7 +1630,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     } else if (tool === "base") {
       const o = opts();
       const id = annId("view");
-      set({ extra: [...o.extra, { id, orient: pendingBase.orient, at: q, ...(pendingBase.scale ? { scale: pendingBase.scale } : {}) }] });
+      set({ extra: [...o.extra, { id, orient: pendingBase.orient, at: q, ...(pendingBase.scale ? { scale: pendingBase.scale } : {}), ...(pendingBase.explode ? { explode: pendingBase.explode } : {}) }] });
       startTool(null);
       selected = `view:${id}`;
       render();
@@ -1635,7 +1658,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       selected = `view:${id}`;
       render();
     } else if (tool === "radius" || tool === "diameter" || tool === "center") {
-      const hit = edgeAt(views, layout, q, tol, "circle");
+      const hit = edgeAt(onSheet, layout, q, tol, "circle");
       if (!hit || !hit.c || hit.r === undefined) return app.ui.toast("Tap right on a circle or an arc of a view (seen face on)");
       const p = layout.views.find((v) => v.id === hit.view)!;
       const c = toPaper(p, hit.c);
@@ -1674,6 +1697,79 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       startTool(null);
       selected = `view:${id}`;
       render();
+    } else if (tool === "aux") {
+      if (!picks.length) {
+        const hit = linePick(q);
+        if (!hit) return app.ui.toast("Tap right on a straight edge of a view");
+        if (!specOf(hit.view, opts())) return app.ui.toast("Auxiliary views are taken from the front, top and side views, added ones and sections");
+        if (Math.abs(hit.line.a[0] - hit.line.b[0]) < 1e-6 || Math.abs(hit.line.a[1] - hit.line.b[1]) < 1e-6)
+          app.ui.toast("That edge is square on: a projected view shows the same - a slanted edge gives a new view");
+        picks.push({ view: hit.view, p: hit.line.a, line: hit.line });
+        return step("Tap where the auxiliary view goes (the side of the edge it is seen from)");
+      }
+      const k = picks[0];
+      const p = placedOf(k.view);
+      const A = toPaper(p, k.line!.a);
+      const u = unit2(sub2(toPaper(p, k.line!.b), A));
+      const n: P2 = [-u[1], u[0]];
+      const sg = Math.sign((q[0] - A[0]) * n[0] + (q[1] - A[1]) * n[1]) || 1;
+      const o = opts();
+      const id = annId("view");
+      picks = [];
+      set({ extra: [...o.extra, { id, view: p.id, aux: { a: rawPoint(p.id, k.line!.a), b: rawPoint(p.id, k.line!.b), look: [n[0] * sg, n[1] * sg] }, at: q }] });
+      startTool(null);
+      selected = `view:${id}`;
+      render();
+    } else if (tool === "crop" || tool === "breakView") {
+      const hit = freePick(q, view);
+      if (!hit) return again("Tap on a view");
+      if (placedOf(hit.view).iso && tool === "breakView") return app.ui.toast("Break a front, top, side or section view");
+      picks.push(hit);
+      if (picks.length === 1) return step(tool === "crop" ? "Now tap the opposite corner" : "Now tap where the stretch taken out ends");
+      const [a, b] = picks.map((x) => rawPoint(x.view, x.p));
+      const id = picks[0].view;
+      picks = [];
+      const o = opts();
+      const had = o.viewEdits[id] ?? {};
+      if (tool === "crop") {
+        if (Math.abs(a[0] - b[0]) < 1e-3 || Math.abs(a[1] - b[1]) < 1e-3) return app.ui.toast("Tap two opposite corners");
+        set({ viewEdits: { ...o.viewEdits, [id]: { ...had, crop: [a, b] } } });
+      } else {
+        const across = Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]);
+        const [from, to] = across ? [a[0], b[0]] : [a[1], b[1]];
+        if (Math.abs(to - from) < 1e-3) return app.ui.toast("Tap two places apart along the view");
+        set({ viewEdits: { ...o.viewEdits, [id]: { ...had, breaks: [...(had.breaks ?? []), { dir: across ? "v" : "h", from, to }] } } });
+      }
+      startTool(null);
+      selected = `view:${id}`;
+      render();
+    } else if (tool === "brokenOut") {
+      const hit = freePick(q, view);
+      if (!hit) return again("Tap on a view");
+      const p = placedOf(hit.view);
+      if (p.iso || !specOf(p.id, opts()) || opts().sections.some((x) => x.id === p.id)) return app.ui.toast("Break out a section on a front, top, side or added view");
+      const first = picks[0];
+      if (first && picks.length >= 3 && len2(sub2(toPaper(p, first.p), q)) < 3) {
+        const pts = picks.map((x) => rawPoint(x.view, x.p));
+        const id = first.view;
+        picks = [];
+        const depthIn = el("input", "");
+        depthIn.value = "5";
+        depthIn.inputMode = "decimal";
+        void (async () => {
+          if (!(await form("Broken-out Section", [["Depth (mm below the nearest point)", depthIn]]))) return startTool(null);
+          const depth = Math.max(0.01, Number(depthIn.value.replace(",", ".")) || 5);
+          const o = opts();
+          const had = o.viewEdits[id] ?? {};
+          set({ viewEdits: { ...o.viewEdits, [id]: { ...had, brokenOut: [...(had.brokenOut ?? []), { pts, depth }] } } });
+          startTool(null);
+          selected = `view:${id}`;
+          render();
+        })();
+        return;
+      }
+      picks.push(hit);
+      return step(picks.length < 3 ? "Tap the next point round the area" : "Tap the next point - or the first one again to close it");
     } else if (tool === "detail") {
       if (!picks.length) {
         const hit = freePick(q);
@@ -1696,7 +1792,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       render();
     } else if (tool && SHAPE_TOOLS.includes(tool)) {
       // A point of a line drawn by hand: on a corner, a middle or a centre of a view when near one.
-      const snap = pointAt(views, layout, q, tol);
+      const snap = pointAt(onSheet, layout, q, tol);
       const at: P2 = snap ? toPaper(placedOf(snap.view), snap.p) : q;
       if (tool === "cloud" && cloudMode === "free") return;
       shapePts.push(at);
@@ -1712,7 +1808,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       render();
     } else if (tool === "note") {
       // On an edge: a note pointing at it, a little up and out from it.
-      const hit = edgeAt(views, layout, q, tol);
+      const hit = edgeAt(onSheet, layout, q, tol);
       if (!hit) return noteInput(q, e.clientX, e.clientY);
       const p = placedOf(hit.view);
       const v = fromPaper(p, q);
@@ -2136,7 +2232,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     if (!layout) return app.ui.toast("The views are still being drawn - a moment");
     const s = settings.value;
     const o = opts();
-    const made = autoDims(views, layout, { holes: s.autoDimHoles, radii: s.autoDimRadii, positions: s.autoDimPositions });
+    const made = autoDims(onSheet, layout, { holes: s.autoDimHoles, radii: s.autoDimRadii, positions: s.autoDimPositions });
     set({ dims: [...o.dims.filter((d) => !isAutoDim(d.id)), ...made], ...(s.autoDimOverall ? { overall: true } : {}) });
     arrange();
     app.ui.toast(made.length || s.autoDimOverall ? tr("Auto Dimension: {0} dimensions put on").replace("{0}", String(made.length + (s.autoDimOverall ? 3 : 0))) : "Nothing to dimension: turn more on in Auto Dimension's options");
@@ -2367,12 +2463,21 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   };
 
   // ---- Base views: which way, at what scale, then where.
-  let pendingBase: { orient: ViewOrient; scale?: number } = { orient: "front" };
+  let pendingBase: { orient: ViewOrient; scale?: number; explode?: number } = { orient: "front" };
   const chooseBase = async () => {
     const orient = select(pendingBase.orient, Object.entries(ORIENTS).map(([k, r]) => [k, r.name]));
     const scale = select(String(pendingBase.scale ?? ""), [["", `The sheet's (${scaleLabel(layout?.scale ?? 1)})`], ...SCALES.map((s): [string, string] => [String(s), scaleLabel(s)])]);
     if (!(await form("Base View", [["View from", orient], ["Scale", scale]]))) return;
     pendingBase = { orient: orient.value as ViewOrient, ...(scale.value ? { scale: Number(scale.value) } : {}) };
+    startTool("base");
+  };
+  /** An exploded view: the parts moved apart from their middle (an assembly's, with its item balloons). */
+  const chooseExploded = async () => {
+    const orient = select("iso-fr", Object.entries(ORIENTS).map(([k, r]) => [k, r.name]));
+    const spread = select("1", [["0.5", "A little"], ["1", "Apart"], ["2", "Far apart"], ["3", "Very far"]]);
+    const scale = select("", [["", `The sheet's (${scaleLabel(layout?.scale ?? 1)})`], ...SCALES.map((s): [string, string] => [String(s), scaleLabel(s)])]);
+    if (!(await form("Exploded View", [["View from", orient], ["Spread", spread], ["Scale", scale]]))) return;
+    pendingBase = { orient: orient.value as ViewOrient, explode: Number(spread.value), ...(scale.value ? { scale: Number(scale.value) } : {}) };
     startTool("base");
   };
 
@@ -2497,7 +2602,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     if (!(await form("Dimension text", [["Before the value", pre], ["After the value", post], ["Tolerance", kind], [`Upper (${unit})`, up], [`Lower (${unit})`, down], ["Fit class", fitCode]]))) return;
     if (kind.value === "fit") {
       // The zone's deviations at the dimension's own size, the class written after the value.
-      const size = dimValue(d);
+      const size = dimValue(d, layout?.views.find((x) => x.id === d.view)?.gaps);
       const z = size !== null && !angle ? zone(size, fitCode.value) : null;
       if (!z) return void app.ui.toast("Type a fit class the tables have for this size (e.g. H7, g6; sizes to 500 mm)");
       const next: DrawingDim = { ...d, prefix: pre.value || undefined, suffix: `${post.value ? `${post.value} ` : ""}${fitCode.value.trim()}`, tol: { kind: "dev", up: z.upper, down: -z.lower } };
@@ -2681,6 +2786,21 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       pick("projection", "Projected View", "project");
       pick("section", "Section View", "section");
       pick("detail", "Detail View", "isolate");
+      pick("aux", "Auxiliary View", "planeAngle");
+      button("Exploded View", "move", () => (tool === "base" ? startTool(null) : void chooseExploded()), { sub: true });
+      pick("crop", "Crop View", "scale");
+      pick("breakView", "Break View", "breakLine");
+      pick("brokenOut", "Broken-out Section", "section");
+      {
+        const id = selected?.startsWith("view:") ? selected.slice(5) : null;
+        const has = !!id && !!o.viewEdits[id] && Object.keys(o.viewEdits[id]).length > 0;
+        button("Undo Crop / Breaks", "undo", () => {
+          if (!id) return;
+          const rest = { ...o.viewEdits };
+          delete rest[id];
+          set({ viewEdits: Object.keys(rest).length ? rest : undefined });
+        }, { sub: true, disabled: !has });
+      }
       button("Hidden lines", o.hidden ? "eye" : "eyeOff", () => set({ hidden: !o.hidden }), { on: o.hidden, sub: true, demo: "hidden" });
       button("Put views back", "undo", () => set({ moved: undefined }), { sub: true, disabled: !Object.keys(o.moved).length });
     }

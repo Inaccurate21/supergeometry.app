@@ -160,6 +160,10 @@ export interface ViewSpec {
   xAxis: Vec3;
   /** A section view: a point on the cut plane (square to `dir`); what lies between the eye and it is taken off. */
   cut?: Vec3;
+  /** A section cut this far (mm) behind the model's nearest point to the eye (a broken-out section's), in place of `cut`. */
+  depth?: number;
+  /** Exploded: each body moved away from the middle of them all by this times its distance from it. */
+  explode?: number;
 }
 
 /** One body in a drawn view: SVG path data (mm on the paper at 1:1, y down). */
@@ -179,6 +183,8 @@ export interface ViewBody {
   edges: ViewEdge[];
   /** A section view: the faces the cut made, as closed outlines (to hatch). */
   section?: string;
+  /** Its hatching only inside this outline (a broken-out section's). */
+  sectionClip?: string;
 }
 
 /** A seen edge in a view (mm, y down): a line from a to b, or a circle (an arc from a through m to b; whole when a = b). */
@@ -189,6 +195,12 @@ export interface ProjectedView {
   id: string;
   bodies: ViewBody[];
   box: [[number, number], [number, number]] | null;
+  /** Cropped, broken or broken out already (drawingSheet's editViews): not done again. */
+  edited?: boolean;
+  /** Stretches a break took out: along x (axis 0) or y, where (after it) and how long - sizes across it add them back. */
+  gaps?: { axis: 0 | 1; at: number; len: number }[];
+  /** Thin lines of its own: break lines, a broken-out section's edge. */
+  thin?: string;
 }
 
 /** "mesh": each body as triangles, as finely as an STL (for a 3MF), JSON: { id, positions, indices }[]. */
