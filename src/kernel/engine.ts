@@ -7742,7 +7742,12 @@ function turnedLittle(plane: PlaneDef, origin: Vec3, n: Vec3): PlaneDef {
 function followFace(f: SketchFeature, bodies: Bodies): PlaneDef {
   const ref = f.attachedTo!;
   const body = bodies.get(ref.body);
-  if (!body) return f.plane;
+  if (!body) {
+    // (Its whole body switched off or gone: said as a face that is gone is - it stayed where it was quietly.)
+    if (switchedOff.has(ref.body) || (ref.step && switchedOff.has(ref.step))) editNotes.push("The face this sketch was drawn on was made by a step that is switched off: it stays where it was until that step is back on.");
+    else editNotes.push("The face this sketch was drawn on is gone: it stays where it was. Tap it and pick a face to move it onto one.");
+    return f.plane;
+  }
   let face: Face;
   try {
     face = resolveFace(body, ref);
