@@ -1639,11 +1639,13 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           if (need > 0 && Number.isFinite(need)) distance = way * Math.min(Math.abs(distance), need * 1.001 + 0.01);
         }
         // Through all adding a body or joining (a pin through a plate): it ends where the last body in its way ends. It
-        // ran on twice everything's span past it, a rod standing far out of the plate.
+        // ran on twice everything's span past it, a rod standing far out of the plate. With no body that way (out of a
+        // top face): said (a tower 70 high was made).
         const adds = f.mode === "new" || f.mode === "join" || (f.mode === "auto" && way > 0 && (!!f.target || !!f.byDirection));
         if (ext === "through" && !f.draft && adds && c) {
           const far = throughEnd(startFaces(), distance, !!f.symmetric, c, n, ctx);
-          if (far > 0) distance = way * far;
+          if (!(far > 1e-6)) throw new Error("Through all goes through the bodies in its way - there are none that way: Flip direction, or set a Distance");
+          distance = way * far;
         }
       }
       const plain = ext === "distance" && !f.start && !f.draft;

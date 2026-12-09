@@ -134,6 +134,16 @@ async function faceRef(fs: Feature[], bodyId: string, pick: (c: Vec3, n: Vec3) =
   const mid = sketch("m", XY(5), [circle("mc", 10, 10, 2)]);
   const both = await after([...block("B", 20, 20, 10), mid, extrude("E", mid, 1, "new", { extent: "through", symmetric: true })], "E");
   check("a new pin through all both ways from the middle: as tall as the plate", !both.err && near(volume(both.body), Math.PI * 4 * 10, 1e-6), { err: both.err, v: volume(both.body), b: box(both.body) });
+  // Up out of the plate's top, with no body that way: said (a tower 70 high was made), the plate kept.
+  const top: FaceRef = { body: "B", center: [10, 10, 10], normal: [0, 0, 1], area: 400 };
+  const onTop = { ...sketch("t", XY(10), [circle("tc", 10, 10, 2)]), attachedTo: top } as Feature;
+  for (const [what, fs] of [
+    ["a circle on the top joined", [onTop, extrude("E", onTop, 1, "join", { target: "B", extent: "through" })]],
+    ["the top face itself joined", [{ id: "E", name: "E", type: "extrude", source: { kind: "face", face: top }, distance: 1, mode: "join", target: "B", extent: "through" } as Feature]],
+  ] as [string, Feature[]][]) {
+    const out = await after([...block("B", 20, 20, 10), ...fs], "B");
+    check(`${what} through all, out of the top: refused in words`, /none that way/.test(out.err ?? "") && near(volume(out.body), 4000, 1e-6), { err: out.err, v: volume(out.body), b: box(out.body) });
+  }
 }
 
 // A cut drawn bigger than the body, through all: the body is gone, and it says so (it vanished without a word) - aimed
