@@ -5715,5 +5715,13 @@
  "Customize bars…": "Dostosuj paski…",
  "left, right, top": "lewy, prawy, górny",
  "Accent colour": "Kolor akcentu",
- "Amber": "Bursztynowy"
+ "Amber": "Bursztynowy",
+ "Move / Copy for bodies has its window back: free move or point to point, a pivot set on the model or typed, X/Y/Z distances, turns about X/Y/Z, make a copy, OK and Cancel. The window can be dragged and stays where you put it.": "Przesuń / Kopiuj dla brył znów ma swoje okno: ruch swobodny lub z punktu do punktu, punkt obrotu wskazany na modelu albo wpisany, odległości X/Y/Z, obroty wokół X/Y/Z, tworzenie kopii, OK i Anuluj. Okno można przeciągnąć i zostaje tam, gdzie je odłożysz.",
+ "The app's own drop-down lists and colour window everywhere, in place of the system's pickers (Filter, profiles, settings, dialogs).": "Własne listy rozwijane i okno kolorów w całej aplikacji zamiast systemowych (Filtr, profile, ustawienia, okna dialogowe).",
+ "Customize bars (More, or a right-click / long press on a bar): choose which buttons the left, right and top bars show and in what order, and move the side bars up or down their edge.": "Dostosuj paski (Więcej albo prawy klik / przytrzymanie paska): wybierz, które przyciski pokazuje lewy, prawy i górny pasek i w jakiej kolejności, oraz przesuń boczne paski wzdłuż krawędzi.",
+ "Accent colour in Settings → Theme: blue, teal, green, orange, red, violet or amber, changed at once.": "Kolor akcentu w Ustawienia → Motyw: niebieski, turkusowy, zielony, pomarańczowy, czerwony, fioletowy lub bursztynowy, zmieniany od razu.",
+ "Section view: tilt and swing angles typed in the window and on the bottom bar; while turning with the handles the angle shows above your finger; sections saved by name in the Browser and brought back with a tap.": "Przekrój: kąty pochylenia i obrotu wpisywane w oknie i na dolnym pasku; podczas obracania uchwytami kąt widać nad palcem; przekroje zapisywane pod nazwą w Przeglądarce i przywracane jednym dotknięciem.",
+ "Calculator: a history of calculations kept on the device - tap one for its result, hold it for the whole calculation.": "Kalkulator: historia obliczeń zapisana na urządzeniu - dotknij, aby wstawić wynik, przytrzymaj, aby wstawić całe działanie.",
+ "Start screen and File → Open: the ways to support the author folded under one Support the author! button.": "Ekran startowy i Plik → Otwórz: sposoby wsparcia autora schowane pod jednym przyciskiem Wesprzyj autora!",
+ "Open menus always stand over everything in the view: size tags, labels and value boxes no longer cover them.": "Otwarte menu zawsze są nad wszystkim w widoku: wymiary, etykiety i pola wartości już ich nie zasłaniają."
 }

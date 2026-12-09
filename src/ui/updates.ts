@@ -20,6 +20,20 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-09",
+    version: "1.10.27.0",
+    added: [
+      "Move / Copy for bodies has its window back: free move or point to point, a pivot set on the model or typed, X/Y/Z distances, turns about X/Y/Z, make a copy, OK and Cancel. The window can be dragged and stays where you put it.",
+      "The app's own drop-down lists and colour window everywhere, in place of the system's pickers (Filter, profiles, settings, dialogs).",
+      "Customize bars (More, or a right-click / long press on a bar): choose which buttons the left, right and top bars show and in what order, and move the side bars up or down their edge.",
+      "Accent colour in Settings → Theme: blue, teal, green, orange, red, violet or amber, changed at once.",
+      "Section view: tilt and swing angles typed in the window and on the bottom bar; while turning with the handles the angle shows above your finger; sections saved by name in the Browser and brought back with a tap.",
+      "Calculator: a history of calculations kept on the device - tap one for its result, hold it for the whole calculation.",
+      "Start screen and File → Open: the ways to support the author folded under one Support the author! button.",
+      "Open menus always stand over everything in the view: size tags, labels and value boxes no longer cover them.",
+    ],
+  },
+  {
+    date: "2026-12-09",
     version: "1.10.26.0",
     added: [
       "Render is a studio now: a window docked beside the view with tabs for the picture, the light, the looks, the shots and the output. Pictures show big over the view as soon as they are made.",
