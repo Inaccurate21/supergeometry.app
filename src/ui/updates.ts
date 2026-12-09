@@ -39,6 +39,8 @@ export const UPDATES: Update[] = [
     fixed: [
       "Splitting a body by a cone's face, and Unroll on conical faces, no longer stop with an error.",
       "The page for AI assistants lists every screw size the Hole tool knows.",
+      "Thread started from a hole's rim works when the rim is cut into arcs (it used to say the face was not round).",
+      "Split for Printing: the Make the pins switch shows its new state at once.",
     ],
   },
   {
