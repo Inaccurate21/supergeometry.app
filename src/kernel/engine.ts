@@ -4566,21 +4566,28 @@ function helicalSweep(wire: Wire, origin: Vec3, dir: Vec3, angle: number, travel
   }
   const spine = assembleWire([makeBSplineApproximation(pts, { tolerance: 1e-5 * (1 + len(rel)), degMax: 5, degMin: 3 })]);
   const oc = getOC();
-  const builder = new oc.BRepOffsetAPI_MakePipeShell(spine.wrapped);
-  const bi = new oc.gp_Dir(dir[0], dir[1], dir[2]);
-  try {
-    builder.SetMode(bi);
-    builder.Add(wire.wrapped, false, false);
-    builder.Build();
-    if (!builder.IsDone()) throw new Error("The profile can't be swept round this axis");
-    builder.MakeSolid();
-    const shape = cast(builder.Shape());
-    if (!isShape3D(shape)) throw new Error("The profile can't be swept round this axis");
-    return shape;
-  } finally {
-    builder.delete();
-    bi.delete();
-  }
+  const sweep = (segments?: number): Shape3D | null => {
+    const builder = new oc.BRepOffsetAPI_MakePipeShell(spine.wrapped);
+    const bi = new oc.gp_Dir(dir[0], dir[1], dir[2]);
+    try {
+      builder.SetMode(bi);
+      if (segments) builder.SetMaxSegments(segments);
+      builder.Add(wire.wrapped, false, false);
+      builder.Build();
+      if (!builder.IsDone()) return null;
+      builder.MakeSolid();
+      const shape = cast(builder.Shape());
+      return isShape3D(shape) ? shape : null;
+    } finally {
+      builder.delete();
+      bi.delete();
+    }
+  };
+  // (Not built with the kernel's own number of pieces, more for the turns: past about ten turns it ran out of them, and
+  // a twenty-turn spring was refused as "can't be swept round this axis".)
+  const shape = sweep() ?? (turns > 8 ? sweep(Math.ceil(turns * 12)) : null);
+  if (!shape) throw new Error("The profile can't be swept round this axis");
+  return shape;
 }
 
 /**

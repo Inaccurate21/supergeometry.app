@@ -71,5 +71,17 @@ console.log("coil", codeVol.toFixed(2), "want", want.toFixed(2), "faces", codeFa
   check("a block across the axis with Travel is refused, not built", /crosses the axis/.test(barTurn.errors.join()) && !bodies().size, [barTurn.errors, bodies().size]);
 }
 
+// A long spring: twenty turns of a wire 2 across, 15 out, 3 apart (and a 10 x 8 bar, 20 turns 15 apart). Past about
+// ten turns it was refused ("can't be swept round this axis"); its volume is the wire's area times its middle's path.
+for (const [name, es, area, rc, turns, pitch] of [
+  ["a wire, 20 turns", [circle("w", 15, 0, 1)], PI, 15, 20, 3],
+  ["a bar, 20 turns", [{ id: "b", kind: "polyline", points: [[10, 0], [20, 0], [20, 8], [10, 8]], closed: true } as SketchEntity], 80, 15, 20, 15],
+] as [string, SketchEntity[], number, number, number, number][]) {
+  const r = await after([sketch("Long", XZ(), es), { id: "LongTurn", name: "Revolve", type: "revolve", source: profileOf("Long", es), axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, angle: 360 * turns, travel: pitch * turns, mode: "new" } as Feature]);
+  const b = bodies().get("LongTurn");
+  const want = area * 2 * PI * rc * turns;
+  check(`${name}: built, volume ${want.toFixed(1)}`, !r.errors.length && !!b && near(vol(b), want, want * 1e-5) && health(b).healthy, [r.errors, b && vol(b)]);
+}
+
 if (process.argv[2]) writeFileSync(process.argv[2], JSON.stringify({ format: "super", version: 2, name: "Spring", features: steps }));
 done();
