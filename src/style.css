@@ -11948,3 +11948,19 @@ select.sg-select-native {
   border-color: var(--accent);
   color: var(--accent);
 }
+
+/* Menus over everything in the view (labels, size tags, value boxes): an open tool menu is never covered.
+   (The sizes' tags stood over the Create sheet.) Windows (.dialog-back, 50) stay above. */
+body.sn-open #sentence {
+  z-index: 48;
+}
+.menu,
+.ctx-menu,
+#popover,
+#flyout,
+.sel-filter {
+  z-index: 48;
+}
+#toast {
+  z-index: 49;
+}
