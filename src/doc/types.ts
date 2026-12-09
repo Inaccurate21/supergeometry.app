@@ -1120,7 +1120,20 @@ export interface SurfaceFeature extends FeatureBase {
   distance?: number;
 }
 
+/**
+ * Simplify: small details taken off a body (for a lighter model to send, to mesh for analysis or to print fast):
+ * rounds no bigger than `fillets` (radius) flattened back to their sharp edge, round holes no wider than `holes`
+ * (diameter) filled. 0 or missing: those left.
+ */
+export interface SimplifyFeature extends FeatureBase {
+  type: "simplify";
+  body: string;
+  fillets?: number;
+  holes?: number;
+}
+
 export type Feature =
+  | SimplifyFeature
   | SurfaceFeature
   | DraftFeature
   | PipeFeature

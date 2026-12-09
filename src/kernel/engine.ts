@@ -3906,6 +3906,82 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       return;
     }
 
+    case "simplify": {
+      let body = need(bodies, f.body);
+      if (!(f.fillets! > 0) && !(f.holes! > 0)) throw new Error("Say how big a round or a hole may be to go");
+      const along = (face: Face, c: Vec3, a: Vec3) => {
+        const ts: number[] = [];
+        for (const e of face.edges) for (const k of [0, 0.25, 0.5, 0.75, 1]) ts.push(dot(sub(e.pointAt(k).toTuple() as Vec3, c), a));
+        return [Math.min(...ts), Math.max(...ts)];
+      };
+      // A round face all the way round (a hole's wall, a shank), or part of the way (a round along an edge).
+      const kindOf = (face: Face) => {
+        const cy = cylinderOf(face);
+        if (!cy) return null;
+        const a = norm(cy.a);
+        const [t0, t1] = along(face, cy.c, a);
+        const whole = trueArea(face) > 2 * Math.PI * cy.r * (t1 - t0) * (1 - 1e-3);
+        return { cy, a, t0, t1, whole };
+      };
+      let holes = 0;
+      if (f.holes! > 0) {
+        // Each hole filled: a plug its size, as long as its wall, joined in.
+        const plugs: Shape3D[] = [];
+        for (const face of body.faces) {
+          const k = kindOf(face);
+          if (!k || !k.whole || k.cy.s >= 0 || 2 * k.cy.r > f.holes! + 1e-9 || !(k.t1 - k.t0 > 1e-9)) continue;
+          plugs.push(makeCylinder(k.cy.r, k.t1 - k.t0, add(k.cy.c, scale(k.a, k.t0)), k.a) as Shape3D);
+        }
+        for (const p of plugs) {
+          try {
+            body = fuzzyBoolean("fuse", body, p);
+            holes++;
+          } catch (err) {
+            if (isFault(err)) throw err;
+          }
+        }
+        // (A drilled hole's cone tip below its wall: filled with it, as far as the wall went; what is left is a dimple.)
+      }
+      let rounds = 0;
+      if (f.fillets! > 0) {
+        const small = (b: Shape3D) => b.faces.filter((face) => {
+          const k = kindOf(face);
+          return !!k && !k.whole && k.cy.r <= f.fillets! + 1e-9;
+        });
+        const all = small(body);
+        let done: Shape3D | null = null;
+        if (all.length) {
+          try {
+            done = deleteBodyFaces(body, all);
+          } catch (err) {
+            if (isFault(err)) throw err;
+          }
+        }
+        if (done && shapeValid(done)) {
+          rounds = all.length;
+          body = done;
+        } else {
+          // One by one, those that go (a round that will not close up is left as it is).
+          for (let guard = 0; guard < 500; guard++) {
+            const next = small(body)[0];
+            if (!next) break;
+            let made: Shape3D | null = null;
+            try {
+              made = deleteFace(body, next);
+            } catch (err) {
+              if (isFault(err)) throw err;
+            }
+            if (!made || !shapeValid(made) || small(made).length >= small(body).length) break;
+            body = made;
+            rounds++;
+          }
+        }
+      }
+      editNotes.push(`${holes} hole${holes === 1 ? "" : "s"} filled, ${rounds} round${rounds === 1 ? "" : "s"} taken off.`);
+      bodies.set(f.body, body);
+      return;
+    }
+
     case "surface": {
       const tolOf = (x: Shape3D) => Math.max(sizeOf(x) * 1e-5, 1e-6);
       switch (f.op) {

@@ -1,7 +1,7 @@
 // Surface tools (doc SurfaceFeature): one panel for each - stitch surfaces, unstitch a body, extract faces, offset
 // faces, a ruled surface between two edges, trim a surface with a body.
 
-import type { SurfaceFeature } from "../doc/types";
+import type { SimplifyFeature, SurfaceFeature } from "../doc/types";
 import type { PanelItem } from "../ui/ui";
 import { FeatureOp, type Slot } from "./featureOp";
 import { facesSlot } from "./slots";
@@ -99,5 +99,26 @@ export class SurfaceOp extends FeatureOp<SurfaceFeature> {
       case "trim":
         return !!f.body && !!f.tool && f.body !== f.tool;
     }
+  }
+}
+
+/** Simplify (doc SimplifyFeature): small rounds taken off and small holes filled, sizes typed. */
+export class SimplifyOp extends FeatureOp<SimplifyFeature> {
+  readonly id = "simplify";
+
+  constructor(app: AppContext, body: string, existing?: SimplifyFeature) {
+    super(app, { ...app.store.newIdentity("simplify"), type: "simplify", body, fillets: 2, holes: 3 }, existing);
+  }
+
+  protected hint(): string {
+    return "Rounds up to this radius flattened back to their sharp edges, round holes up to this size filled (0: left as they are).";
+  }
+
+  protected items(): PanelItem[] {
+    return [this.num("Rounds up to (radius)", "fillets", "length", { min: 0 }), this.num("Holes up to (diameter)", "holes", "length", { min: 0 })];
+  }
+
+  protected ready(): boolean {
+    return (this.feature.fillets ?? 0) > 0 || (this.feature.holes ?? 0) > 0;
   }
 }

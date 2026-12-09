@@ -73,6 +73,7 @@ export const LABELS: Record<FeatureType, string> = {
   draft: "Draft",
   pipe: "Pipe",
   surface: "Surface",
+  simplify: "Simplify",
 };
 
 /** Steps still being tried out: shown with a BETA tag wherever they appear. */

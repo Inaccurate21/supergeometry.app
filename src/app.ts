@@ -51,7 +51,7 @@ import { faceFreeformTool } from "./tools/faceFreeform";
 import { HoleOp } from "./tools/holeOp";
 import { BossOp, LipOp, RibOp, SnapOp } from "./tools/enclosureOps";
 import { bodyCenter, ScaleEdgeOp, AxisOp, ConnectOp, EdgeOp, ExtrudeOp, FillOp, FillToPlaneOp, ThickenOp, ThreadOp, ImageOp, LoftOp, MidplaneOp, MoveFaceOp, PlaneOp, ReplaceFaceOp, ScaleFaceOp, ScaleOp, ScaleRefOp, scaleWay, RevolveOp, ShellOp, SplitOp, SweepOp, TransformOp } from "./tools/ops";
-import { SurfaceOp } from "./tools/surfaceOp";
+import { SimplifyOp, SurfaceOp } from "./tools/surfaceOp";
 import { DraftOp, PipeOp } from "./tools/draftPipe";
 import { showInterference, showProperties } from "./ui/inspectWindow";
 import { add, dist, scale, xDirFor } from "./geom";
@@ -2016,6 +2016,8 @@ export class App implements AppContext {
         return this.setTool(new ThickenOp(this, f.body, f.faces ?? [], f as ThickenFeature));
       case "surface":
         return this.setTool(new SurfaceOp(this, f.op, {}, f));
+      case "simplify":
+        return this.setTool(new SimplifyOp(this, f.body, f));
       case "fill":
         return this.setTool(new FillOp(this, f.boundary, f));
       // (Its geometry is the sketch's: changed there, and the step follows.)
