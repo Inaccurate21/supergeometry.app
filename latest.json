@@ -1,9 +1,20 @@
 {
- "version": "0.10.25.0",
+ "version": "1.10.26.0",
  "date": "2026-12-09",
  "notes": {
   "pl": [
-   "Swobodna forma: inny kształt swobodny można dołączyć do edytowanego i połączyć z nim mostem, Wypełnij do płaszczyzny działa na ścianę formy swobodnej, nowy kształt po znaczniku zostaje otwarty do kształtowania, a płaskie dno jest porządniejsze (szczegóły niżej).",
+   "Renderowanie to teraz studio: okno zadokowane obok widoku z kartami obrazu, światła, wyglądu, ujęć i zapisu. Gotowe obrazy od razu pokazują się w dużym podglądzie nad widokiem.",
+   "Renderowanie: ujęcia - pozycje kamery zapisane w projekcie (bieżący widok, cztery typowe, widoki standardowe lub zapisane), każde z własnym obiektywem i kadrowaniem; zaznacz kilka i wyrenderuj naraz, potem zapisz pojedynczo albo wszystkie jako ZIP.",
+   "Renderowanie: galeria dla każdego projektu (na tym urządzeniu) z dużą przeglądarką - powiększanie, przewijanie, zapis, kopiowanie, zmiana nazwy i usuwanie; obrotnica jako film lub klatki w ZIP.",
+   "Renderowanie: rozmiary obrazu i własny, jakość, style i wykończenie powierzchni, kolor lub gradient tła, podłoga i odbicie, perspektywa lub rzut, obiektyw w mm, głębia ostrości, ramka na widoku pokazująca kadr; zestawy oświetlenia, kierunek i wysokość słońca, miękkość, kolor i ekspozycja; wygląd i kolor każdej bryły.",
+   "Konfiguracje: tabela wszystkich obok siebie - wpisuj wartości prosto w komórki, włączaj i wyłączaj kroki, obliczaj rozmiary, eksportuj wszystkie jako STEP lub STL w ZIP albo tabelę jako CSV.",
+   "Pudełko przekroju: widoczny obrys, przesuwanie całego pudełka, zostawianie połowy, zmniejszanie i powiększanie, ustawianie wokół zaznaczenia.",
+   "Uproszczenie usuwa też małe ściany do zadanego pola.",
+   "Koła zębate: wieńce z zębami wewnętrznymi z kołem w środku oraz listwy zębate z kołem; obróć koło, a listwa się przesuwa.",
+   "Ruch: każda poza osiągana równomiernie, płynnie albo skokiem; odtwarzanie z wybraną prędkością, raz, w pętli lub tam i z powrotem; suwak czasu; wartości w czasie zapisywane jako CSV.",
+   "Adnotacje 3D: kliknij dwukrotnie (lub stuknij dwa razy), by zmienić tekst, tolerancję, bazy lub rozmiar albo ją usunąć.",
+   "Komponenty połączone: ⟳ przy komponencie świeci, gdy jego projekt się zmienił; jego menu aktualizuje go lub wszystkie, otwiera projekt źródłowy albo zachowuje go jako własne kroki.",
+   "Tekst: odstęp liter; po krzywej może wisieć pod nią, stać w odstępie od niej i być przesunięty wzdłuż niej.",
    "Swobodna forma: podczas edycji jednej formy dotknij innej, a stanie się częścią edytowanej, więc ścianę każdej z nich można połączyć narzędziem Połącz ściany mostem. Od tej chwili obie są jedną formą; Cofnij znów ją wyjmuje.",
    "Swobodna forma: Wypełnij do płaszczyzny przyjmuje też ścianę formy swobodnej: ścianki dochodzą do płaskiej płaszczyzny przylegającej do tej ściany w miejscu dotknięcia.",
    "Swobodna forma: znacznik na nowym kształcie (prostopadłościan, kula, walec, torus, powierzchnia) już go nie zamyka. Rozmiar i położenie zostają, a punkty, krawędzie i ściany od razu można kształtować; ponowny znacznik robi z niego bryłę.",
@@ -12,7 +23,18 @@
    "Swobodna forma: Połącz ściany mostem stoi zaraz za Wstaw do środka na pasku, gdzie wąski ekran wciąż go pokazuje."
   ],
   "en": [
-   "Freeform: another freeform shape can be joined into the one being edited and bridged to it, Fill to a plane goes onto a freeform face, a new shape stays open to shape after its tick, and the flat bottom is neater (details below).",
+   "Render is a studio now: a window docked beside the view with tabs for the picture, the light, the looks, the shots and the output. Pictures show big over the view as soon as they are made.",
+   "Render: shots - camera places kept with the project (this view, the four usual ones, standard views or saved views), each with its own lens and framing; tick some and render them all at once, then save them one by one or all together as a ZIP.",
+   "Render: a gallery for each project (kept on this device) with a big viewer to zoom, step through, save, copy, rename and delete; a turntable as a video or as frames in a ZIP.",
+   "Render: picture sizes and your own, quality, styles and surface looks, backdrop colour or gradient, floor and reflection, perspective or flat, lens in mm, depth of field, a frame on the view showing what will be in the picture; light presets, the sun's direction and height, softness, colour and exposure; each body's look and colour.",
+   "Configurations: a table of all of them side by side - type values straight into the cells, switch steps on and off, work out each one's size, export all as STEP or STL in a ZIP, or the table as CSV.",
+   "Section box: an outline you can see, move the whole box, keep one half, make it smaller or bigger, or put it round what is picked.",
+   "Simplify can also take off small faces up to an area you set.",
+   "Gears: ring gears (teeth inside) with a gear meshing inside, and racks with a gear on them; turn the gear and the rack moves.",
+   "Motion: each pose reached evenly, smoothly or held then jumped to; play at a speed, once, round and round or there and back; a time slider; values over time saved as CSV.",
+   "3D annotations: double-click (or double-tap) one to change its text, tolerance, datums or size, or to delete it.",
+   "Linked components: the ⟳ by one lights up when its project has changed; its menu updates it or all of them, opens its project, or keeps it as this project's own steps.",
+   "Text: letter spacing; along a curve it can hang under the curve, stand off it by a gap and be moved along it.",
    "Freeform: while one freeform is edited, tap another freeform shape and it becomes a piece of the one being edited, so a face on each can be joined with Bridge faces. The two are one freeform from then on; Undo takes the other out again.",
    "Freeform: Fill to a plane also takes a face of a freeform shape: the walls go to the flat plane lying against that face where you tap.",
    "Freeform: the tick on a new shape (box, sphere, cylinder, torus, surface) no longer closes it. Its size and place are kept and its points, edges and faces are there to shape straight away; the tick again makes it a body.",
@@ -21,7 +43,7 @@
    "Freeform: Bridge faces sits right after Inset on the line, where a narrow screen still shows it."
   ]
  },
- "zip": "supergeometry-update-0.10.25.0.zip",
+ "zip": "supergeometry-update-1.10.26.0.zip",
  "apk": "supergeometry.apk",
  "apkVersion": "0.10.17.0"
 }
