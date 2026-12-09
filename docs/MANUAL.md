@@ -452,6 +452,8 @@ sketch. A sketch stays in view until every region of it is used.
   the gap down (or up, or across) to a plane.
 - **Freeform** - organic shapes: start from a box, sphere, cylinder or plane
   (its size and rows on the line) and pull its cage points, edges and faces.
+  The tick on a new shape keeps its size and place and leaves it open to shape
+  straight away; the tick again makes it a body.
   Tap picks the closest point, edge or face, and each tap adds to what is
   picked, as on a body - a point, then an edge, then a face, moved together
   by the gimbal; tap a picked one to let it go (tap a face again where you
@@ -473,7 +475,12 @@ sketch. A sketch stays in view until every region of it is used.
   go), **Bridge faces** (two faces become a tube; two looking the same way
   arch into a handle, with Arch and Segments; a bridge made right beside
   another becomes one wider bridge with it), **Inset**, **Add edge loop**,
-  **Add detail**. **Symmetry** mirrors every move across a plane: tap a face,
+  **Add detail**. While a freeform is edited, tap another freeform shape of
+  the project and it becomes a piece of the one being edited: its points,
+  edges and faces are there to pick, and a face on each can be joined with
+  **Bridge faces**. The two are one freeform from then on (the other goes
+  from Items and History as a shape of its own); Undo takes it out again. A
+  shape that other steps use stays as it is. **Symmetry** mirrors every move across a plane: tap a face,
   then its mirror image on the other side of the shape (or pick one or both
   first), and the mirror goes midway between them - or choose X / Y / Z
   (it is on the line with nothing, only faces, or everything picked). It
@@ -520,7 +527,11 @@ sketch. A sketch stays in view until every region of it is used.
   the hole's edge to it, with a flat bottom there - a stand under a shape).
   Faces picked → **Fill to a plane…** (on any shape): tap a plane or a flat
   face and the picked faces go straight down to it - walls from their outline,
-  a flat bottom there. With anything picked, an open shape's line is the same
+  a flat bottom there. On an open surface with every face picked, or with
+  nothing picked, **Fill to a plane…** keeps the surface and fills the space
+  between it and the plane: a solid body. Instead of a plane, a face of a
+  freeform shape can be tapped: the walls go to the flat plane lying against
+  that face where you tap. With anything picked, an open shape's line is the same
   as a closed one's (a hole's own tools only for its rim edges or border
   points). With nothing picked, **Thickness…** turns the open shape into a solid wall -
   drawn on the shape as you set it, Up, Down or Symmetric, and with **Round

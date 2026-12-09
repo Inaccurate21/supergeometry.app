@@ -20,6 +20,13 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-09",
+    version: "0.10.25.0",
+    added: [
+      "Freeform: another freeform shape can be joined into the one being edited and bridged to it, Fill to a plane goes onto a freeform face, a new shape stays open to shape after its tick, and the flat bottom is neater (details below).",
+    ],
+  },
+  {
+    date: "2026-12-09",
     version: "0.10.24.0",
     added: [
       "Sketch: a Collinear constraint; a badge saying how many ways the sketch can still move; reference sizes that show a length without holding it; a Smooth (G2) constraint where curves meet.",
@@ -41,6 +48,19 @@ export const UPDATES: Update[] = [
       "The page for AI assistants lists every screw size the Hole tool knows.",
       "Thread started from a hole's rim works when the rim is cut into arcs (it used to say the face was not round).",
       "Split for Printing: the Make the pins switch shows its new state at once.",
+    ],
+  },
+  {
+    date: "2026-12-09",
+    added: [
+      "Freeform: while one freeform is edited, tap another freeform shape and it becomes a piece of the one being edited, so a face on each can be joined with Bridge faces. The two are one freeform from then on; Undo takes the other out again.",
+      "Freeform: Fill to a plane also takes a face of a freeform shape: the walls go to the flat plane lying against that face where you tap.",
+    ],
+    fixed: [
+      "Freeform: the tick on a new shape (box, sphere, cylinder, torus, surface) no longer closes it. Its size and place are kept and its points, edges and faces are there to shape straight away; the tick again makes it a body.",
+      "Freeform: Fill to a plane makes an open surface a solid again. With every face picked, or with nothing picked, the surface stays as it is and the space between it and the plane is filled.",
+      "Freeform: the flat bottom that Fill to a plane makes has four-sided faces in the same rows and columns as the faces above it, instead of faces that all meet in one point.",
+      "Freeform: Bridge faces sits right after Inset on the line, where a narrow screen still shows it.",
     ],
   },
   {
