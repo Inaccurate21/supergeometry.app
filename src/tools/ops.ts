@@ -33,6 +33,7 @@ import type { PickHit } from "../view/viewport";
 import { DragTyping, type DragTypingTarget } from "./dragTyping";
 import { isTouchDevice } from "../device";
 import { CopyToggle, copyMode, linkMode } from "./copyToggle";
+import { BodyMoveWindow, type BodyMoveHost, type MoveAxis } from "./bodyMoveWindow";
 import { detachFreeformCopy, freeformBodies } from "../doc/freeformCopies";
 
 type Mode = "auto" | "new" | "join" | "cut" | "intersect";
@@ -1842,7 +1843,164 @@ export class TransformOp extends FeatureOp<TransformFeature> {
     if (kind === "move") {
       this.gimbal = new Gimbal(app.view);
       this.copyToggle = new CopyToggle(app.view, () => this.gimbal!.origin, (on) => ((this.feature.copy = on), (this.feature.link = on && linkMode.on ? true : undefined), this.render(), this.update()));
+      // Its window, as Move / Copy in a sketch: free or point to point, the pivot set anywhere, exact distances.
+      const ax = o.kind === "move" ? o.rotate?.axis : undefined;
+      if (ax) this.moveAxis = Math.abs(ax[0]) > 0.9 ? "x" : Math.abs(ax[1]) > 0.9 ? "y" : "z";
+      this.pivotSet = !!pivot;
+      this.moveWin = new BodyMoveWindow(this.moveHost());
     }
+  }
+
+  // ------------------------------------------------------------ Move / Copy's window
+
+  private moveWin: BodyMoveWindow | null = null;
+  private moveMode: "free" | "p2p" = "free";
+  /** What the next tap in the view sets for the window: the pivot, or a point to point move's ends. */
+  private movePick: "pivot" | "from" | "to" | null = null;
+  private pivotSet = false;
+  private moveAxis: MoveAxis = "z";
+
+  private moveOp(): Extract<TransformFeature["op"], { kind: "move" }> {
+    return this.feature.op as Extract<TransformFeature["op"], { kind: "move" }>;
+  }
+
+  /** The point it turns about, before the move (the gimbal shows it moved with the bodies). */
+  private setPivotAt(c: Vec3): void {
+    this.center = c;
+    const o = this.moveOp();
+    if (o.rotate) o.rotate.origin = c;
+    this.update();
+    this.moveWin?.draw();
+  }
+
+  private moveHost(): BodyMoveHost {
+    // (Read live: the window asks for its values each time it is drawn.)
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const t = this;
+    const AX: Record<MoveAxis, Vec3> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
+    const turn = (angle: number) => {
+      t.moveOp().rotate = { origin: t.center, axis: AX[t.moveAxis], angle };
+      t.update();
+      t.render();
+    };
+    return {
+      get bodies() {
+        return t.feature.bodies.length;
+      },
+      get mode() {
+        return t.moveMode;
+      },
+      get picking() {
+        return t.movePick;
+      },
+      get pivot() {
+        return add(t.center, t.moveOp().translate);
+      },
+      get pivotSet() {
+        return t.pivotSet;
+      },
+      get from() {
+        return t.from;
+      },
+      get to() {
+        return t.to;
+      },
+      get delta() {
+        return t.moveOp().translate;
+      },
+      get axis() {
+        return t.moveAxis;
+      },
+      get angle() {
+        return t.moveOp().rotate?.angle ?? 0;
+      },
+      get copy() {
+        return t.feature.copy;
+      },
+      setMode(m) {
+        t.moveMode = m;
+        t.from = t.to = null;
+        t.movePick = m === "p2p" ? "from" : null;
+        t.moveWin?.draw();
+        t.setHint();
+      },
+      pick(what) {
+        t.movePick = what;
+        t.moveWin?.draw();
+        t.setHint();
+      },
+      centre() {
+        t.pivotSet = false;
+        t.movePick = null;
+        t.setPivotAt(bodyCenter(t.app, t.feature.bodies));
+        t.setHint();
+      },
+      setPivot(i, v) {
+        const w = [...add(t.center, t.moveOp().translate)] as Vec3;
+        w[i] = v;
+        t.pivotSet = true;
+        t.setPivotAt(sub(w, t.moveOp().translate));
+      },
+      setDelta(i, v) {
+        const d = [...t.moveOp().translate] as Vec3;
+        d[i] = v;
+        t.moveOp().translate = d;
+        t.update();
+        t.render();
+      },
+      setAxis(a) {
+        t.moveAxis = a;
+        turn(t.moveOp().rotate?.angle ?? 0);
+      },
+      setAngle(v) {
+        turn(v);
+      },
+      setCopy(on) {
+        t.feature.copy = on;
+        t.feature.link = on && linkMode.on ? true : undefined;
+        t.render();
+        t.update();
+      },
+      ok: () => t.done(),
+      cancel: () => t.cancel(),
+      toast: (text) => t.app.ui.toast(text, "error"),
+    };
+  }
+
+  /** The point a tap is on: a corner, an edge's end or middle, a round edge's centre (OSNAP), else where it lands. */
+  private pointUnder(p: ToolPointer): Vec3 | null {
+    const view = this.app.view;
+    const hit = view.pick(p.x, p.y, { profiles: false, planes: false, axes: false, edgeTolPx: Math.max(10, p.tol) });
+    const snap = modelSnapAt(this.app, hit, p.x, p.y, Math.max(12, p.tol));
+    if (snap) return snap.at;
+    if (hit && "point" in hit && hit.point) return hit.point as Vec3;
+    return view.rayToPlane(p.x, p.y, { origin: [0, 0, 0], normal: [0, 0, 1], xDir: [1, 0, 0] });
+  }
+
+  /** A tap the window asked for: the pivot put there, or a point to point move's end. */
+  private moveTap(p: ToolPointer): boolean {
+    if (!this.movePick) return false;
+    const q = this.pointUnder(p);
+    if (!q) return (this.app.ui.toast("Tap a point on the model or the floor"), true);
+    const o = this.moveOp();
+    if (this.movePick === "pivot") {
+      this.pivotSet = true;
+      this.movePick = null;
+      this.setPivotAt(sub(q, o.translate));
+    } else if (this.movePick === "from") {
+      this.from = q;
+      this.to = null;
+      this.movePick = "to";
+    } else {
+      this.to = q;
+      this.movePick = null;
+      if (this.from) o.translate = add(o.translate, sub(q, this.from));
+      this.update();
+      this.render();
+    }
+    this.moveWin?.draw();
+    this.setHint();
+    return true;
   }
 
   /**
@@ -1949,7 +2107,10 @@ export class TransformOp extends FeatureOp<TransformFeature> {
   protected hint(): string {
     switch (this.kind) {
       case "move":
-        return "Drag an arrow to move it or an arc to turn it, or type. The middle dot is the point it turns about.";
+        if (this.movePick === "pivot") return "Tap the point it should turn about: a corner, an edge's end or middle, a hole's centre (or the floor).";
+        if (this.movePick === "from") return "Point to point: tap the point to move from.";
+        if (this.movePick === "to") return "Now tap where that point should go.";
+        return "Drag an arrow to move it or an arc to turn it, or type in Move / Copy. The middle dot is the point it turns about (Set pivot moves it).";
       case "mirror":
         if (this.mirrorDraw) return this.mirrorDraw.from ? "Now tap where the mirror line ends. The mirror stands upright on it." : "Tap where the mirror line starts, on the floor. It catches on the grid, and on corners and edge ends.";
         return this.feature.steps?.length
@@ -2092,6 +2253,8 @@ export class TransformOp extends FeatureOp<TransformFeature> {
   exit(): void {
     this.gimbal?.dispose();
     this.copyToggle?.dispose();
+    this.moveWin?.dispose();
+    this.moveWin = null;
     this.dropPatternGrip();
     this.patGhost?.dispose();
     this.patGhost = null;
@@ -2145,6 +2308,7 @@ export class TransformOp extends FeatureOp<TransformFeature> {
   }
 
   tap(p: ToolPointer): void {
+    if (this.moveTap(p)) return;
     const dr = this.mirrorDraw;
     const o = this.feature.op;
     if (!dr || o.kind !== "mirror") return super.tap(p);
@@ -2227,6 +2391,7 @@ export class TransformOp extends FeatureOp<TransformFeature> {
   protected onDraftChanged(): void {
     const o = this.feature.op;
     if (this.gimbal && o.kind === "move") this.gimbal.setCenter(add(this.center, o.translate));
+    this.moveWin?.draw();
     if (o.kind === "linear" && this.dir) {
       const d = this.dir;
       if (!this.patHandle) {
