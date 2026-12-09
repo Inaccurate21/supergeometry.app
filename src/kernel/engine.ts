@@ -8472,6 +8472,13 @@ function originsOf(f: Feature, ctx: Ctx): OriginOf | undefined {
     return best!;
   };
   const axis = f.type === "revolve" ? resolveAxis(f.axis, ctx) : null;
+  // A revolve's lines that lie on its axis (they make no face).
+  const offAxis = (q: [number, number]) => {
+    const v = sub(add(origin, add(scale(u, q[0]), scale(v2, q[1]))), axis!.origin);
+    return len(sub(v, scale(axis!.dir, dot(v, axis!.dir))));
+  };
+  const v2 = v;
+  const onAxis = new Set(axis ? curves.filter((e) => e.kind === "line" && offAxis(e.a) < 1e-6 && offAxis(e.b) < 1e-6).map((e) => `${e.id}:0`) : []);
   return (face, back) => {
     const p = face.pointOnSurface(0.5, 0.5);
     let at = p.toTuple() as Vec3;
@@ -8490,10 +8497,35 @@ function originsOf(f: Feature, ctx: Ctx): OriginOf | undefined {
       const foot = add(axis.origin, scale(axis.dir, along));
       const r = dist(at, foot);
       const out = norm(cross(n, axis.dir));
-      const a = nearest(flat(add(foot, scale(out, r))));
-      const b = nearest(flat(add(foot, scale(out, -r))));
-      const best = a.d <= b.d ? a : b;
-      return best.d < 1e-3 + r * 1e-6 ? best.key : null;
+      const at2 = (r: number) => {
+        const a = nearest(flat(add(foot, scale(out, r))));
+        const b = nearest(flat(add(foot, scale(out, -r))));
+        return a.d <= b.d ? a : b;
+      };
+      const best = at2(r);
+      const flatRing = fn && Math.abs(dot(fn, axis.dir)) > 0.999;
+      if (best.d < 1e-3 + r * 1e-6 && !(flatRing && onAxis.has(best.key))) return best.key;
+      // A flat face square to the axis (a washer's top, a knob's shoulder): the middle of its surface is on the axis -
+      // in the hole, where no curve was found and the face had no name, or on the profile's line along the axis, which
+      // then named every such face alike. Neither had its rims told apart: a round on a washer's top rim went to its
+      // bottom rim when the washer was made thicker. Told by a point halfway across the face.
+      if (flatRing) {
+        const radii = face.edges.map((e) => {
+          let m = e.pointAt(0.5).toTuple() as Vec3;
+          e.delete();
+          if (back) m = back(m);
+          const v = sub(m, axis.origin);
+          return len(sub(v, scale(axis.dir, dot(v, axis.dir))));
+        });
+        if (radii.length) {
+          // (A disc has its rim alone: from its middle to the rim.)
+          const [lo, hi] = [Math.min(...radii), Math.max(...radii)];
+          const mid = (hi - lo > 1e-6 ? lo + hi : hi) / 2;
+          const ring = at2(mid);
+          if (ring.d < 1e-3 + mid * 1e-6) return ring.key;
+        }
+      }
+      return null;
     }
     const q = flat(at);
     const hit = nearest(q);
