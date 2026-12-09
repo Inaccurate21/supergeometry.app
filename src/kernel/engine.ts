@@ -74,6 +74,7 @@ import { useReleases } from "./release";
 import { keepVersions } from "./pastVersions";
 import { areaProperties, boxByFaces, measureArea as trueArea, measureVolume, normalOnEdge, quickVolume, roughVolume, surfaceAt, volumeProperties } from "./ocFree";
 import { coneApexV, unrollFace } from "./unroll";
+import { looseFaces, offsetFaces, ruled, stitch } from "./surfaceOps";
 import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceMesh } from "./meshing";
 import { loftInLine } from "./loftAlign";
 import { hasCurveOn, hasPointEdgeIn, mendFlatFaces, plainCopies, shapesMended } from "./health";
@@ -3903,6 +3904,54 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       }
       bodies.set(f.body, next);
       return;
+    }
+
+    case "surface": {
+      const tolOf = (x: Shape3D) => Math.max(sizeOf(x) * 1e-5, 1e-6);
+      switch (f.op) {
+        case "stitch": {
+          const ids = [...new Set(f.bodies ?? [])];
+          if (ids.length < 1) throw new Error("Pick the surfaces to stitch together");
+          const parts = ids.map((id) => need(bodies, id));
+          const made = stitch(parts, Math.max(...parts.map(tolOf)) * 10);
+          for (const id of ids.slice(1)) bodies.delete(id);
+          bodies.set(ids[0], made);
+          return;
+        }
+        case "unstitch": {
+          const body = need(bodies, f.body ?? "");
+          bodies.set(f.body!, looseFaces(body.faces));
+          return;
+        }
+        case "extract": {
+          if (!f.faces?.length) throw new Error("Pick the faces to copy out");
+          bodies.set(f.id, looseFaces(f.faces.map((r) => resolveFace(need(bodies, r.body), r))));
+          return;
+        }
+        case "offset": {
+          if (!f.faces?.length) throw new Error("Pick the faces to offset");
+          if (!(Math.abs(f.distance ?? 0) > 1e-9)) throw new Error("The distance must be more or less than 0");
+          const faces = f.faces.map((r) => resolveFace(need(bodies, r.body), r));
+          bodies.set(f.id, offsetFaces(faces, f.distance!, tolOf(need(bodies, f.faces[0].body)) * 10));
+          return;
+        }
+        case "ruled": {
+          if (f.edges?.length !== 2) throw new Error("Pick two edges");
+          const [a, b] = f.edges.map((r) => resolveEdge(need(bodies, r.body), r));
+          bodies.set(f.id, ruled(a, b));
+          return;
+        }
+        case "trim": {
+          const body = need(bodies, f.body ?? "");
+          const tool = need(bodies, f.tool ?? "");
+          if (f.tool === f.body) throw new Error("Cut it with another body");
+          const made = fuzzyBoolean(f.keep === "inside" ? "common" : "cut", body, tool);
+          if (!made.faces.length) throw new Error(f.keep === "inside" ? "None of it is inside that body" : "All of it is inside that body");
+          bodies.set(f.body!, made);
+          return;
+        }
+      }
+      throw new Error("Unknown surface tool");
     }
 
     case "fillToPlane": {

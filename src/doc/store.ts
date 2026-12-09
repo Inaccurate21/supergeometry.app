@@ -72,6 +72,7 @@ export const LABELS: Record<FeatureType, string> = {
   wrap: "Wrap & Emboss",
   draft: "Draft",
   pipe: "Pipe",
+  surface: "Surface",
 };
 
 /** Steps still being tried out: shown with a BETA tag wherever they appear. */

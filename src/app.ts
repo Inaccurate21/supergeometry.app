@@ -51,6 +51,7 @@ import { faceFreeformTool } from "./tools/faceFreeform";
 import { HoleOp } from "./tools/holeOp";
 import { BossOp, LipOp, RibOp, SnapOp } from "./tools/enclosureOps";
 import { bodyCenter, ScaleEdgeOp, AxisOp, ConnectOp, EdgeOp, ExtrudeOp, FillOp, FillToPlaneOp, ThickenOp, ThreadOp, ImageOp, LoftOp, MidplaneOp, MoveFaceOp, PlaneOp, ReplaceFaceOp, ScaleFaceOp, ScaleOp, ScaleRefOp, scaleWay, RevolveOp, ShellOp, SplitOp, SweepOp, TransformOp } from "./tools/ops";
+import { SurfaceOp } from "./tools/surfaceOp";
 import { DraftOp, PipeOp } from "./tools/draftPipe";
 import { showInterference, showProperties } from "./ui/inspectWindow";
 import { add, dist, scale, xDirFor } from "./geom";
@@ -1724,7 +1725,10 @@ export class App implements AppContext {
       // A surface on purpose (or a copy of one) isn't meant to be closed.
       const f = this.store.find(b.id);
       const ff = f?.type === "freeform" ? editedStep<typeof f>(this.store.features, f.id) : freeformBodies(this.store.features).get(b.id)?.feature;
-      return !(ff?.surface && !ff.thickness);
+      if (ff?.surface && !ff.thickness) return false;
+      // A surface made or changed by the surface tools: open on purpose.
+      const base = b.id.split(":")[0];
+      return !this.store.features.some((x) => x.type === "surface" && !x.suppressed && (x.id === base || x.body === base || x.bodies?.[0] === base));
     });
   }
 
@@ -2010,6 +2014,8 @@ export class App implements AppContext {
         return this.setTool(new FillToPlaneOp(this, f.body, f as FillToPlaneFeature));
       case "thicken":
         return this.setTool(new ThickenOp(this, f.body, f.faces ?? [], f as ThickenFeature));
+      case "surface":
+        return this.setTool(new SurfaceOp(this, f.op, {}, f));
       case "fill":
         return this.setTool(new FillOp(this, f.boundary, f));
       // (Its geometry is the sketch's: changed there, and the step follows.)

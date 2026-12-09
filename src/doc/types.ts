@@ -1093,7 +1093,35 @@ export interface FillFeature extends FeatureBase {
 /** Which boundary edge of a Fill an edge continuity is for. */
 export const fillEdgeKey = (r: EdgeRef): string => `${r.body}@${r.mid.map((x) => x.toFixed(3)).join(",")}`;
 
+/**
+ * Surface tools, by `op`:
+ * - stitch: surface bodies sewn along the edges they share into the first of them (a solid where they close all round);
+ * - unstitch: a body made loose faces (a surface body, each face on its own);
+ * - extract: copies of faces, a surface body of their own;
+ * - offset: copies of faces moved out along their normals `distance` (in for less than 0), a surface body of their own;
+ * - ruled: the surface of straight lines from one edge to another, a body of its own;
+ * - trim: a surface body cut by another body - what is outside it kept (or inside, `keep`).
+ */
+export interface SurfaceFeature extends FeatureBase {
+  type: "surface";
+  op: "stitch" | "unstitch" | "extract" | "offset" | "ruled" | "trim";
+  /** stitch: the bodies sewn together (into the first). */
+  bodies?: string[];
+  /** unstitch, trim: the body changed. */
+  body?: string;
+  /** extract, offset: the faces. */
+  faces?: FaceRef[];
+  /** ruled: the two edges. */
+  edges?: EdgeRef[];
+  /** trim: the body it is cut with (it stays). */
+  tool?: string;
+  keep?: "outside" | "inside";
+  /** offset: how far. */
+  distance?: number;
+}
+
 export type Feature =
+  | SurfaceFeature
   | DraftFeature
   | PipeFeature
   | FillFeature

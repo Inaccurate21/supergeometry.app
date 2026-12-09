@@ -16,6 +16,7 @@ import type { DeleteGeomFeature, Feature, EdgeLink, FaceFreeformFeature, Freefor
 import { sayRounds } from "../io/insert";
 import { faceLookItem } from "./faceLook";
 import { unrollToSketch } from "./unrollTool";
+import { SurfaceOp } from "./surfaceOp";
 import { editedStep } from "../doc/freeformEdits";
 import { arrangement } from "../sketch/regions";
 import { projectPolyline, uid } from "../sketch/edit";
@@ -1155,6 +1156,17 @@ export class SelectTool implements Tool {
       { id: "projs", label: "Project as Sketch", icon: "project", ...needFlat, run: () => this.projectFace("select") },
       // The neighbours extend to close the gap (fillets, chamfers, holes).
       faceLookItem(app, faceRefs),
+      {
+        id: "surfaceTools",
+        label: "Surface",
+        icon: "thicken",
+        children: [
+          { id: "extractFaces", label: "Extract Faces", icon: "copy", run: () => app.setTool(new SurfaceOp(app, "extract", { faces: faceRefs })) },
+          { id: "offsetSurface", label: "Offset Surface", icon: "offsetFace", run: () => app.setTool(new SurfaceOp(app, "offset", { faces: faceRefs })) },
+          { id: "unstitch", label: "Unstitch", icon: "split", disabled: bodies.length !== 1, why: "Needs faces of one body", run: () => app.setTool(new SurfaceOp(app, "unstitch", { body: s.body })) },
+          { id: "trimSurface", label: "Trim Surface", icon: "split", run: () => app.setTool(new SurfaceOp(app, "trim", { body: s.body })) },
+        ],
+      },
       { id: "unroll", label: "Unroll to Sketch", icon: "project", disabled: !one || !["PLANE", "CYLINDRE", "CONE"].includes(info?.type ?? ""), why: "Needs one flat, cylindrical or conical face", run: () => ref && void unrollToSketch(app, ref) },
       { id: "delete", label: one ? "Delete Face" : "Delete Faces", icon: "trash", shortcut: "Del", run: () => this.deleteGeom(s.body, { faces: faceRefs.filter((f) => f.body === s.body) }) },
     ].filter((t) => flat || !flatOnly.has(t.id) || (t.id === "move" && group)) as ToolItem[];
@@ -1194,6 +1206,7 @@ export class SelectTool implements Tool {
       { id: "chamfer", label: "Chamfer", icon: "chamfer", shortcut: "C", run: () => app.setTool(new EdgeOp(app, "chamfer", refs())), ...sized("chamfer") },
       // A line on a face, parallel to this edge (the face is tapped next).
       // (Round too: the same curve beside it.)
+      { id: "ruled", label: "Ruled Surface", icon: "loft", disabled: sel.length > 2, why: "Needs one or two edges", run: () => app.setTool(new SurfaceOp(app, "ruled", { edges: sel.flatMap((x) => (x.kind === "edge" ? [edgeRefOf(app, x)!].filter(Boolean) : [])) })) },
       { id: "offsetEdge", label: "Offset Edge", icon: "offsetEdge", disabled: sel.length !== 1 || !!info?.seam, why: "Needs one edge", run: () => app.setTool(new OffsetEdgeOp(app, s)) },
       // Moves just this edge: the faces on it tilt to follow.
       { id: "move", label: "Move/Rotate Edge", icon: "moveEdge", shortcut: "M", disabled: !straight || sel.length !== 1, why: "Needs one straight edge", run: () => ref && app.setTool(new MoveFaceOp(app, { edge: ref })) },
@@ -1281,6 +1294,9 @@ export class SelectTool implements Tool {
       { id: "intersect", label: "Intersect", icon: "intersect", disabled: !multi, why: "Select 2+ bodies", run: () => app.setTool(new BooleanOp(app, "intersect", bodies[0], bodies.slice(1))) },
       { id: "split", label: "Split Body", icon: "split", run: () => app.setTool(new SplitOp(app, bodies[0])) },
       // An open surface (a freeform sheet): filled down to a plane to make it a solid.
+      { id: "stitch", label: "Stitch", icon: "fill", sub: "sew surfaces together", run: () => app.setTool(new SurfaceOp(app, "stitch", { bodies: [...bodies] })) },
+      { id: "unstitchBody", label: "Unstitch", icon: "split", disabled: bodies.length !== 1, why: "Needs one body", run: () => app.setTool(new SurfaceOp(app, "unstitch", { body: bodies[0] })) },
+      ...(openSurface ? [{ id: "trimSurface", label: "Trim Surface", icon: "split" as const, run: () => app.setTool(new SurfaceOp(app, "trim", { body: bodies[0] })) }] : []),
       ...(openSurface ? [{ id: "fillToPlane", label: "Fill to Plane", icon: "fill" as const, run: () => app.setTool(new FillToPlaneOp(app, bodies[0])) }] : []),
       // ... or given a thickness. (A freeform sheet has its own, in Edit Freeform.)
       ...(openSurface && !freeformSheet ? [{ id: "thick", label: "Thicken", icon: "thicken" as const, run: () => app.setTool(new ThickenOp(app, bodies[0], [])) }] : []),
