@@ -466,6 +466,12 @@ export interface TransformFeature extends FeatureBase {
    * or on a copy is done on the others too; unlinked, each side is worked on by itself from here on.)
    */
   unlinked?: boolean;
+  /**
+   * Patterns it moved or copied whole (`<pattern step>:<original body>`): the original and every copy there was
+   * when it was made. They stay whole when that pattern's count changes. Worked out by the engine the first time it
+   * runs (see bodyList).
+   */
+  whole?: string[];
   op:
     | { kind: "move"; translate: Vec3; rotate?: { origin: Vec3; axis: Vec3; angle: number } }
     /** `ref`: scaled by reference - the two points picked (center is the first), the distance typed between them. */

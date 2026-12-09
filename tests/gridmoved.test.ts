@@ -127,4 +127,23 @@ const ROUND = (1 - Math.PI / 4) * 9;
   say(!g.errors.length && near(g.vol.A, 4000 - Math.PI * 16 * 10) && cut.faces.filter((f) => f.step === "hc").length === 1 && topNow.step === "A" && topNow.curve === topWas.curve && topNow.was === "M", "a hole cut into a moved block: its wall the cut's, the top (now with a hole) still the extrude's top", JSON.stringify(cut.faces.map((f) => [f.step, f.curve, f.was])));
 }
 
+// ------------------------------------------------------------------ a pattern of a whole pattern
+{
+  // A row of 3 along x (30 apart), the whole row patterned again along y: a grid. The row made longer or shorter,
+  // the grid follows (it missed the new copies, and with fewer failed saying a body no longer exists).
+  const row = (count: number): Feature => ({ id: "R", name: "R", type: "transform", bodies: ["A"], copy: true, op: { kind: "linear", dir: [1, 0, 0], spacing: 30, count } }) as unknown as Feature;
+  const grid: Feature = { id: "G", name: "G", type: "transform", bodies: ["A", "R:A:0", "R:A:1"], copy: true, op: { kind: "linear", dir: [0, 1, 0], spacing: 40, count: 2 } } as unknown as Feature;
+  const made = await after([...base(), row(3), grid]);
+  const whole = made.r.whole?.G;
+  say(JSON.stringify(whole) === JSON.stringify(["R:A"]), "the grid is told it used the row whole", JSON.stringify(made.r.whole));
+  // (Kept with the step, as the page does.)
+  const kept = { ...grid, whole } as Feature;
+  for (const n of [4, 2]) {
+    const g = await build([...base(), row(n), kept]);
+    const copies = Object.keys(g.vol).filter((k) => k.startsWith("G:")).sort();
+    const want = ["G:A:0", ...Array.from({ length: n - 1 }, (_, k) => `G:R:A:${k}:0`)];
+    say(!g.errors.length && JSON.stringify(copies) === JSON.stringify(want) && copies.every((k) => near(g.vol[k], 4000)), `the row made ${n} long: the grid's second row is ${n} long too`, `${g.errors.join(" | ")} ${JSON.stringify(copies)}`);
+  }
+}
+
 done();

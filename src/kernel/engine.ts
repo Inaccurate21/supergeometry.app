@@ -1512,7 +1512,8 @@ async function run(features: Feature[], saved = false) {
   // Steps that don't say yet which patterns they used whole: as they were made.
   let whole: Record<string, string[]> | undefined;
   features.forEach((f, i) => {
-    if ((f.type !== "boolean" && f.type !== "delete") || f.whole || f.suppressed) return;
+    // (A move, mirror or pattern: only one that names copies of a pattern - of one body alone there is nothing to keep.)
+    if ((f.type !== "boolean" && f.type !== "delete" && (f.type !== "transform" || !!f.hole || !!f.steps?.length || !f.bodies.some((b) => copyOf(b)))) || f.whole || f.suppressed) return;
     const ids: unknown = f.type === "boolean" ? f.tools : f.bodies;
     const there = next[i]?.input?.bodies;
     // (Not for a step that failed: its saved values may be damaged.)
@@ -7215,17 +7216,21 @@ function transform(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void {
   const op = f.op;
   if (f.hole) return holePattern(f, ctx);
   if (f.steps?.length) return featureRepeat(f, ctx);
+  // A whole pattern picked stays whole: its count raised, the new copies are moved or copied too; lowered, the
+  // copies gone are left out. (A pattern of a pattern missed the first one's new copies, and failed when there
+  // were fewer, saying a body no longer exists.)
+  const ids = bodyList(f.bodies, ctx.bodies, "bodies", f.whole);
   // A threaded body scaled: its thread's sides are this step's faces now (see threadsScaled). (Left at its size,
   // its thread is the one cut.)
   if (op.kind === "scale" || op.kind === "scaleXYZ") {
     const same = (op.kind === "scale" ? [op.factor] : op.factors).every((k) => Math.abs(k - 1) < 1e-12);
-    const threaded = same ? [] : f.bodies.filter((id) => !!ctx.bodies.get(id) && threadFlanks(ctx.bodies.get(id)!, id).length > 0);
+    const threaded = same ? [] : ids.filter((id) => !!ctx.bodies.get(id) && threadFlanks(ctx.bodies.get(id)!, id).length > 0);
     // (A copy's name too: `${f.id}:${id}:0`.)
     if (threaded.length) threadsScaled.set(f.id, new Set(threaded.flatMap((id) => [id, `${f.id}:${id}:0`])));
     else threadsScaled.delete(f.id);
   }
   const copies: [string, Shape3D][] = [];
-  for (const id of f.bodies) {
+  for (const id of ids) {
     const body = need(ctx.bodies, id);
     const results: Shape3D[] = [];
     const mended = shapesMended();

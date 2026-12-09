@@ -1792,6 +1792,8 @@ export class TransformOp extends FeatureOp<TransformFeature> {
     const i = bs.indexOf(id);
     if (i >= 0 && bs.length === 1) return true;
     this.feature.bodies = i >= 0 ? bs.filter((b) => b !== id) : [...bs, id];
+    // (Worked out again for the bodies as now picked.)
+    this.feature.whole = undefined;
     this.app.setSelection(this.feature.bodies.map((body) => ({ kind: "body" as const, body })));
     this.app.ui.toast(`${this.feature.bodies.length} bodies`);
     this.render();
