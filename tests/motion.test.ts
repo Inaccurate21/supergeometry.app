@@ -18,4 +18,20 @@ check("two keys at one moment: the later one", sorted([{ at: 1, values: { a: 1 }
 const hit = firstContact(keys, 10, (v) => ((v.h ?? 0) > 60 ? "door|wall" : null));
 check("first contact: where the hinge passes 60°", !!hit && Math.abs(hit.at - 1.4) < 1e-9 && hit.what === "door|wall", hit);
 check("no contact: null", firstContact(keys, 10, () => null) === null);
+// Easing, play modes, CSV.
+{
+  const { eased, playTime, motionCsv, valuesAt: va } = await import("../src/assembly/motion");
+  check("even: half way at half time", eased(0.5, undefined) === 0.5 && eased(0.25, undefined) === 0.25);
+  check("smooth: slow at both ends, half way in the middle", eased(0.5, "smooth") === 0.5 && eased(0.1, "smooth") < 0.1 && eased(0.9, "smooth") > 0.9);
+  check("hold: nothing until it gets there", eased(0.99, "hold") === 0 && eased(1, "hold") === 1);
+  const ks = [{ at: 0, values: { j: 0 } }, { at: 2, values: { j: 90 }, ease: "smooth" as const }, { at: 4, values: { j: 0 }, ease: "hold" as const }];
+  check("values eased smoothly", va(ks, 1).j === 45 && va(ks, 0.4).j < 18, va(ks, 0.4));
+  check("held: stays until the key", va(ks, 3.9).j === 90 && !va(ks, 4).j);
+  check("once: stops at the end", playTime(5, 4, 1, "once").t === 4 && playTime(5, 4, 1, "once").over);
+  check("twice as fast", playTime(1, 4, 2, "once").t === 2);
+  check("round and round", Math.abs(playTime(5, 4, 1, "loop").t - 1) < 1e-9 && !playTime(5, 4, 1, "loop").over);
+  check("there and back", Math.abs(playTime(5, 4, 1, "bounce").t - 3) < 1e-9 && Math.abs(playTime(9, 4, 1, "bounce").t - 1) < 1e-9);
+  const csv = motionCsv(ks, 2, (id) => `Joint ${id}`).trim().split("\n");
+  check("CSV: a row every half second, the joint named", csv.length === 10 && csv[0] === "time (s),Joint j" && csv[3].startsWith("1,45"), csv);
+}
 done();

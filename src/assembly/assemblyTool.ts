@@ -15,7 +15,7 @@ import { axisDrag } from "../tools/handles";
 import { roundAxis } from "../tools/select";
 import { faceIndexOf, faceRefOf, type AppContext, type Tool } from "../tools/tool";
 import { inverse, penetrates, Solid } from "./contact";
-import { duration, firstContact, nextAt, sorted, valuesAt, type MotionKey } from "./motion";
+import { duration, firstContact, motionCsv, nextAt, playTime, sorted, valuesAt, type MotionKey } from "./motion";
 import { saveFile } from "../io/save";
 import { across, apply, driverOf, effective, EXTRA, turnsFirst, JOINT_NAMES, newJointName, present, propose, solve, threadFor, tree, mul, turn, turnAxis, type Joint, type JointType, type Mat4, type PickLine } from "./joints";
 
@@ -64,6 +64,10 @@ export class AssemblyTool implements Tool {
     free: number;
   } | null = null;
   private solids = new Map<string, { key: unknown; solid: Solid }>();
+  /** Play: how fast, and once, round and round or there and back; where the time slider is. */
+  private speed = 1;
+  private playMode: "once" | "loop" | "bounce" = "once";
+  private scrub = 0;
   /** A motion being played: stopped by setting it to null. */
   private playing: { stop: boolean } | null = null;
   /** Each body's middle and size, by its mesh (measured once for each). */
@@ -616,11 +620,20 @@ export class AssemblyTool implements Tool {
     const what = await this.app.ui.ask(`Key pose at ${k.at} s`, "The parts are shown as this key has them.", [
       { id: "now", label: "Set to the pose now" },
       { id: "time", label: "Time…" },
+      { id: "ease", label: k.ease === "smooth" ? "Move: smooth ✓" : k.ease === "hold" ? "Move: jump ✓" : "Move: even ✓" },
       { id: "delete", label: "Delete" },
       { id: "close", label: "Close", primary: true },
     ]);
     const others = this.keys.filter((x) => x !== k);
     if (what === "delete") this.setKeys(others);
+    else if (what === "ease") {
+      const how = await this.app.ui.ask("How the parts move to this pose", "From the pose before it.", [
+        { id: "even", label: "Evenly" },
+        { id: "smooth", label: "Smoothly (easing out and in)" },
+        { id: "hold", label: "Held, then jump" },
+      ]);
+      if (how) this.setKeys([...others, { at: k.at, values: k.values, ...(how === "even" ? {} : { ease: how as MotionKey["ease"] }) }]);
+    }
     else if (what === "time") {
       const got = await this.app.ui.dialog("Key pose", [{ key: "at", label: "At (seconds)", value: String(k.at) }]);
       const at = got ? Number(got.at.replace(",", ".")) : NaN;
@@ -641,13 +654,16 @@ export class AssemblyTool implements Tool {
     this.render();
     rec?.start();
     const t0 = performance.now();
+    // (A recording goes through once, whatever the play mode.)
+    const mode = rec ? "once" : this.playMode;
     await new Promise<void>((done) => {
       const frame = () => {
-        const t = Math.min(end, (performance.now() - t0) / 1000);
+        const { t, over } = playTime((performance.now() - t0) / 1000, end, this.speed, mode);
         this.values = valuesAt(keys, t);
+        this.scrub = t;
         this.show();
         this.app.ui.setStatus(`${t.toFixed(1)} / ${end} s`);
-        if (t >= end || run.stop) return done();
+        if (over || run.stop) return done();
         requestAnimationFrame(frame);
       };
       requestAnimationFrame(frame);
@@ -795,8 +811,43 @@ export class AssemblyTool implements Tool {
       if (duration(keys) > 0) {
         items.push({ type: "button", label: this.playing ? "Stop" : "Play motion", icon: this.playing ? "pause" : "play", onClick: () => (this.playing ? (this.playing.stop = true) : void this.play()) });
         if (!this.playing) {
+          const end = duration(keys);
+          items.push({
+            type: "slider",
+            label: "Time",
+            value: Math.min(this.scrub, end),
+            min: 0,
+            max: end,
+            step: Math.max(0.01, end / 400),
+            show: (v: number) => `${v.toFixed(2)} s`,
+            onInput: (v: number) => ((this.scrub = v), (this.values = valuesAt(this.keys, v)), this.show()),
+          });
+          items.push({
+            type: "choice",
+            label: "Speed",
+            value: String(this.speed),
+            options: ["0.25", "0.5", "1", "2", "4"].map((x) => ({ id: x, label: `${x}×` })),
+            onChange: (v) => ((this.speed = Number(v)), this.render()),
+          });
+          items.push({
+            type: "choice",
+            label: "Play",
+            value: this.playMode,
+            options: [
+              { id: "once", label: "Once" },
+              { id: "loop", label: "Round and round" },
+              { id: "bounce", label: "There and back" },
+            ],
+            onChange: (v) => ((this.playMode = v as typeof this.playMode), this.render()),
+          });
           items.push({ type: "button", label: "Record video", icon: "record", onClick: () => void this.record() });
           items.push({ type: "button", label: "Check collisions", icon: "interference", onClick: () => this.checkContact() });
+          items.push({
+            type: "button",
+            label: "Values over time (CSV)",
+            icon: "sheet",
+            onClick: () => saveFile(new Blob([motionCsv(this.keys, 30, (id) => (this.app.store.doc.joints?.find((j) => j.id === id.split(":")[0])?.name ?? id) + (id.includes(":") ? ` ${id.split(":")[1]}` : ""))], { type: "text/csv" }), `${this.app.store.doc.name} motion.csv`),
+          });
         }
       }
       if (moved) items.push({ type: "button", label: "Home", onClick: () => this.home() });
