@@ -1,0 +1,178 @@
+// Sheet metal tools: Flange (doc FlangeFeature; Hem is a flange bent right back) and Flat Pattern - the sheet laid
+// flat with its bend lines and bend table, saved as DXF or put in a sketch.
+
+import type { EdgeRef, FlangeFeature, SketchFeature, Vec2 } from "../doc/types";
+import { bendRows, flatEntities, flatToDXF } from "../io/flatDxf";
+import { saveFile } from "../io/save";
+import type { FlatPattern } from "../kernel/sheetMetal";
+import { uid } from "../sketch/edit";
+import type { PanelItem } from "../ui/ui";
+import { FeatureOp } from "./featureOp";
+import { edgeRefOf, type AppContext, type Sel } from "./tool";
+
+/** What the last flange was made with (the next starts the same). */
+let last: Partial<FlangeFeature> = {};
+
+export class FlangeOp extends FeatureOp<FlangeFeature> {
+  readonly id = "flange";
+  private picked: Sel[] = [];
+
+  constructor(app: AppContext, edges: EdgeRef[], hem = false, existing?: FlangeFeature) {
+    const start: FlangeFeature = {
+      ...app.store.newIdentity("flange"),
+      type: "flange",
+      edges,
+      angle: 90,
+      length: 20,
+      radius: 1,
+      kFactor: 0.44,
+      ...last,
+      ...(hem ? { angle: 180, length: 10, radius: 0.5 } : {}),
+    } as FlangeFeature;
+    if (hem) start.name = start.name.replace(/^Flange/, "Hem");
+    super(app, start, existing);
+    const f = this.feature;
+    this.slots = [
+      {
+        label: "Edges",
+        multi: true,
+        describe: () => (f.edges.length ? `${f.edges.length} edge${f.edges.length > 1 ? "s" : ""}` : "Tap the sheet's edges"),
+        filled: () => f.edges.length > 0,
+        pick: { profiles: false, planes: false, axes: false },
+        shows: () => this.picked,
+        accept: (hit) => {
+          if (hit.kind !== "edge") return false;
+          const ref = edgeRefOf(app, hit);
+          if (!ref) return false;
+          const at = f.edges.findIndex((e) => Math.hypot(e.mid[0] - ref.mid[0], e.mid[1] - ref.mid[1], e.mid[2] - ref.mid[2]) < 1e-6);
+          if (at >= 0) {
+            f.edges = f.edges.filter((_, i) => i !== at);
+            this.picked = this.picked.filter((s) => !(s.kind === "edge" && s.body === hit.body && s.edge === hit.edge));
+          } else {
+            f.edges = [...f.edges, ref];
+            this.picked.push({ kind: "edge", body: hit.body, edge: hit.edge });
+          }
+          return true;
+        },
+      },
+    ];
+    this.active = f.edges.length ? -1 : 0;
+  }
+
+  protected hint(): string {
+    return "Tap a sheet's edges: each gets a flange bent off it (180°: a hem folded back). The bend's inside radius, then the straight length past it.";
+  }
+
+  protected items(): PanelItem[] {
+    const f = this.feature;
+    const keep = () => (last = { angle: f.angle, length: f.length, radius: f.radius, kFactor: f.kFactor, inset: f.inset, relief: f.relief });
+    const on = (v: number) => (keep(), this.update(), void v);
+    return [
+      this.num("Length (past the bend)", "length", "length", { min: 0, onInput: on }),
+      this.num("Angle", "angle", "angle", { onInput: on }),
+      this.num("Bend radius (inside)", "radius", "length", { min: 0.01, onInput: on }),
+      {
+        type: "choice",
+        label: "Bend",
+        options: [
+          { id: "up", label: "Up" },
+          { id: "down", label: "Down" },
+        ],
+        value: f.flip ? "down" : "up",
+        onChange: (id) => ((f.flip = id === "down" || undefined), this.render(), this.update()),
+      },
+      this.num("Shorter at each end", "inset", "length", { min: 0, onInput: on }),
+      this.num("Relief width", "relief", "length", { min: 0, onInput: on }),
+      this.num("K-factor", "kFactor", "number", { min: 0, onInput: on }),
+    ];
+  }
+
+  protected ready(): boolean {
+    const f = this.feature;
+    return f.edges.length > 0 && f.radius > 0 && f.angle > 0 && f.angle <= 180;
+  }
+}
+
+/** The flat pattern of a sheet body: shown with its bends, then saved as DXF or laid in a sketch. */
+export async function flatPatternOf(app: AppContext, body: string, k?: number): Promise<void> {
+  let flat: FlatPattern;
+  try {
+    flat = await app.kernel.query<FlatPattern>([...app.store.features], "flat", { body, ...(k !== undefined ? { k } : {}) });
+  } catch (err) {
+    return app.ui.toast(`No flat pattern: ${err instanceof Error ? err.message : String(err)}`, "error");
+  }
+  const r = (v: number) => (Math.round(v * 100) / 100).toString();
+  const name = app.view.body(body)?.name ?? app.store.doc.name;
+  const choice = await app.ui.ask(
+    "Flat Pattern",
+    `${r(flat.size[0])} × ${r(flat.size[1])} mm, thickness ${r(flat.thickness)}, K-factor ${r(flat.k)}, ${flat.bends.length} bend(s).`,
+    [
+      { id: "dxf", label: "Save DXF", primary: true },
+      { id: "sketch", label: "To Sketch" },
+      { id: "k", label: "K-factor…" },
+      { id: "close", label: "Close" },
+    ],
+    preview(flat),
+  );
+  if (choice === "dxf") saveFile(new Blob([flatToDXF(flat, name)], { type: "application/dxf" }), `${name} - flat.dxf`);
+  else if (choice === "sketch") {
+    // Beside everything there is (to its right on the ground plane).
+    let right = 0;
+    for (const b of app.view.bodyList) for (let i = 0; i < b.positions.length; i += 3) right = Math.max(right, b.positions[i]);
+    const at: Vec2 = [Math.ceil(right + 10), 0];
+    const { outline, bends } = flatEntities(flat, uid, at);
+    const sk: SketchFeature = { ...app.store.newIdentity("sketch"), type: "sketch", plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, entities: [...outline, ...bends] };
+    sk.name = `${name} flat`;
+    app.store.add(sk);
+    app.ui.toast("The flat pattern is a sketch (bend lines as construction lines)");
+  } else if (choice === "k") {
+    const got = await app.ui.dialog("K-factor", [{ key: "k", label: "K-factor (0 to 0.5)", value: String(flat.k) }], "Where the line through the sheet that keeps its length lies: 0.33 for soft, 0.44 most steel, 0.5 the middle.");
+    const v = got ? Number(got.k.replace(",", ".")) : NaN;
+    if (got && !(v >= 0 && v <= 1)) app.ui.toast("The K-factor goes from 0 to 1", "error");
+    if (v >= 0 && v <= 1) return flatPatternOf(app, body, v);
+  }
+}
+
+/** A drawing of the flat with its bend lines, and the bend table under it. */
+function preview(flat: FlatPattern): HTMLElement {
+  const box = document.createElement("div");
+  box.className = "flat-preview";
+  const [w, h] = flat.size;
+  const pad = Math.max(w, h) * 0.04;
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `${-pad} ${-h - pad} ${w + 2 * pad} ${h + 2 * pad}`);
+  svg.setAttribute("style", "width:100%;max-height:40vh;background:var(--panel-bg, transparent)");
+  const stroke = Math.max(w, h) / 300;
+  const path = (d: string, color: string, dash = false) => {
+    const p = document.createElementNS(ns, "path");
+    p.setAttribute("d", d);
+    p.setAttribute("fill", "none");
+    p.setAttribute("stroke", color);
+    p.setAttribute("stroke-width", String(stroke));
+    if (dash) p.setAttribute("stroke-dasharray", `${stroke * 6} ${stroke * 3}`);
+    svg.appendChild(p);
+  };
+  // (y up, as in the sketch.)
+  for (const l of flat.loops) path(`M${l.map((p) => `${p[0]},${-p[1]}`).join("L")}Z`, "currentColor");
+  for (const b of flat.bends) path(`M${b.a[0]},${-b.a[1]}L${b.b[0]},${-b.b[1]}`, b.up ? "#e5484d" : "#3e8ef7", true);
+  box.appendChild(svg);
+  if (flat.bends.length) {
+    const table = document.createElement("table");
+    table.style.cssText = "width:100%;border-collapse:collapse;font-size:12px;margin-top:6px";
+    const row = (cells: string[], head = false) => {
+      const tr = document.createElement("tr");
+      for (const c of cells) {
+        const td = document.createElement(head ? "th" : "td");
+        td.textContent = c;
+        td.style.cssText = "text-align:left;padding:2px 6px";
+        tr.appendChild(td);
+      }
+      table.appendChild(tr);
+    };
+    row(["#", "Direction", "Angle", "Inside R", "Allowance"], true);
+    for (const r of bendRows(flat)) row([r[0], r[1] === "UP" ? "Up" : "Down", r[2], r[3], r[4]]);
+    box.appendChild(table);
+  }
+  return box;
+}

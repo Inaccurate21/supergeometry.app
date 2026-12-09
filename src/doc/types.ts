@@ -966,6 +966,23 @@ export interface SnapFeature extends FeatureBase, OnFace {
  * A lip along a rim (the flat face on top of a wall) - or the groove the other half's lip sits in: a band of the
  * rim's shape on the side of the opening or the outside, raised (a lip) or cut in a clearance bigger (a groove).
  */
+/**
+ * Sheet metal: a flange bent up off each edge of a sheet (a hem: bent right back, 180°). The bend's inside radius;
+ * the straight length past it; cut short by `inset` at each end with a `relief` notch beside it. `kFactor`: where the
+ * line through the sheet that keeps its length lies (0 inside to 0.5 the middle), for laying it flat.
+ */
+export interface FlangeFeature extends FeatureBase {
+  type: "flange";
+  edges: EdgeRef[];
+  angle: number;
+  length: number;
+  radius: number;
+  inset?: number;
+  relief?: number;
+  flip?: boolean;
+  kFactor?: number;
+}
+
 export interface LipFeature extends FeatureBase {
   type: "lip";
   faces: FaceRef[];
@@ -1146,6 +1163,7 @@ export interface UcsFeature extends FeatureBase {
 }
 
 export type Feature =
+  | FlangeFeature
   | UcsFeature
   | SimplifyFeature
   | SurfaceFeature

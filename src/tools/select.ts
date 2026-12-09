@@ -17,6 +17,7 @@ import { sayRounds } from "../io/insert";
 import { faceLookItem } from "./faceLook";
 import { unrollToSketch } from "./unrollTool";
 import { SimplifyOp, SurfaceOp, UcsOp } from "./surfaceOp";
+import { FlangeOp, flatPatternOf } from "./sheetOps";
 import { editedStep } from "../doc/freeformEdits";
 import { arrangement } from "../sketch/regions";
 import { projectPolyline, uid } from "../sketch/edit";
@@ -1207,6 +1208,18 @@ export class SelectTool implements Tool {
       { id: "chamfer", label: "Chamfer", icon: "chamfer", shortcut: "C", run: () => app.setTool(new EdgeOp(app, "chamfer", refs())), ...sized("chamfer") },
       // A line on a face, parallel to this edge (the face is tapped next).
       // (Round too: the same curve beside it.)
+      // Sheet metal: a flange bent up off the edge (a hem: folded right back).
+      {
+        id: "sheetMetal",
+        label: "Sheet Metal",
+        icon: "foldUp",
+        disabled: !straight,
+        why: "Needs straight edges of a sheet",
+        children: [
+          { id: "flange", label: "Flange", icon: "foldUp", run: () => app.setTool(new FlangeOp(app, refs())) },
+          { id: "hem", label: "Hem", icon: "foldDown", run: () => app.setTool(new FlangeOp(app, refs(), true)) },
+        ],
+      },
       { id: "ruled", label: "Ruled Surface", icon: "loft", disabled: sel.length > 2, why: "Needs one or two edges", run: () => app.setTool(new SurfaceOp(app, "ruled", { edges: sel.flatMap((x) => (x.kind === "edge" ? [edgeRefOf(app, x)!].filter(Boolean) : [])) })) },
       { id: "offsetEdge", label: "Offset Edge", icon: "offsetEdge", disabled: sel.length !== 1 || !!info?.seam, why: "Needs one edge", run: () => app.setTool(new OffsetEdgeOp(app, s)) },
       // Moves just this edge: the faces on it tilt to follow.
@@ -1295,6 +1308,7 @@ export class SelectTool implements Tool {
       { id: "intersect", label: "Intersect", icon: "intersect", disabled: !multi, why: "Select 2+ bodies", run: () => app.setTool(new BooleanOp(app, "intersect", bodies[0], bodies.slice(1))) },
       { id: "split", label: "Split Body", icon: "split", run: () => app.setTool(new SplitOp(app, bodies[0])) },
       // An open surface (a freeform sheet): filled down to a plane to make it a solid.
+      { id: "flat", label: "Flat Pattern", icon: "sheet", sub: "sheet metal laid flat, DXF", disabled: bodies.length !== 1, why: "Needs one body", run: () => void flatPatternOf(app, bodies[0]) },
       { id: "simplify", label: "Simplify", icon: "fillet", disabled: bodies.length !== 1, why: "Needs one body", run: () => app.setTool(new SimplifyOp(app, bodies[0])) },
       { id: "stitch", label: "Stitch", icon: "fill", sub: "sew surfaces together", run: () => app.setTool(new SurfaceOp(app, "stitch", { bodies: [...bodies] })) },
       { id: "unstitchBody", label: "Unstitch", icon: "split", disabled: bodies.length !== 1, why: "Needs one body", run: () => app.setTool(new SurfaceOp(app, "unstitch", { body: bodies[0] })) },

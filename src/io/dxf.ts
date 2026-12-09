@@ -10,7 +10,7 @@ const TAU = Math.PI * 2;
 const n = (v: number) => (Math.abs(v) < 1e-12 ? "0" : String(Math.round(v * 1e6) / 1e6));
 const deg = (r: number) => (((r * 180) / Math.PI) % 360 + 360) % 360;
 
-function primDXF(p: Prim, layer: string): string[] {
+export function primDXF(p: Prim, layer: string): string[] {
   const head = (type: string) => ["0", type, "8", layer];
   switch (p.t) {
     case "line":

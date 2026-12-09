@@ -75,6 +75,7 @@ import { keepVersions } from "./pastVersions";
 import { areaProperties, boxByFaces, measureArea as trueArea, measureVolume, normalOnEdge, quickVolume, roughVolume, surfaceAt, volumeProperties } from "./ocFree";
 import { coneApexV, unrollFace } from "./unroll";
 import { looseFaces, offsetFaces, ruled, stitch } from "./surfaceOps";
+import { flangeParts, flatPattern } from "./sheetMetal";
 import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceMesh } from "./meshing";
 import { loftInLine } from "./loftAlign";
 import { hasCurveOn, hasPointEdgeIn, mendFlatFaces, plainCopies, shapesMended } from "./health";
@@ -690,6 +691,15 @@ export async function query(features: Feature[], kind: string, args: unknown): P
       const body = ctx.bodies.get(ref.body);
       if (!body) throw new Error("That body is not there");
       return unrollFace(resolveFace(body, ref));
+    }
+    case "flat": {
+      // {body, k?, face?}: the sheet laid flat (sheetMetal.ts); its K-factor the one given, else its last flange's.
+      const id = a.body as string;
+      const body = ctx.bodies.get(id);
+      if (!body) throw new Error("That body is not there");
+      const last = [...features].reverse().find((x): x is Extract<Feature, { type: "flange" }> => x.type === "flange" && !x.suppressed && x.edges[0]?.body === id);
+      const k = typeof a.k === "number" ? a.k : last?.kFactor ?? 0.44;
+      return flatPattern(body, k, a.face ? resolveFace(body, a.face as FaceRef) : undefined);
     }
   }
   throw new Error(`Nothing answers "${kind}"`);
@@ -3903,6 +3913,26 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         }
       }
       bodies.set(f.body, next);
+      return;
+    }
+
+    case "flange": {
+      if (!f.edges.length) throw new Error("Tap the sheet's edges the flange goes on");
+      const id = f.edges[0].body;
+      if (f.edges.some((e) => e.body !== id)) throw new Error("The edges must be of one sheet");
+      const body = need(bodies, id);
+      // Each edge on the sheet as it was: flanges side by side don't bend off each other.
+      const edges = f.edges.map((e) => resolveEdge(body, e));
+      let out = body;
+      const cuts: Shape3D[] = [];
+      for (const e of edges) {
+        const made = flangeParts(body, e, f);
+        for (const part of made.add) out = fuzzyBoolean("fuse", out, part);
+        cuts.push(...made.cut);
+      }
+      for (const c of cuts) out = fuzzyBoolean("cut", out, c);
+      if (!shapeValid(out)) throw new Error("The flange could not be joined to the sheet (does it run into the sheet itself?)");
+      bodies.set(id, out);
       return;
     }
 

@@ -53,6 +53,7 @@ import { HoleOp } from "./tools/holeOp";
 import { BossOp, LipOp, RibOp, SnapOp } from "./tools/enclosureOps";
 import { bodyCenter, ScaleEdgeOp, AxisOp, ConnectOp, EdgeOp, ExtrudeOp, FillOp, FillToPlaneOp, ThickenOp, ThreadOp, ImageOp, LoftOp, MidplaneOp, MoveFaceOp, PlaneOp, ReplaceFaceOp, ScaleFaceOp, ScaleOp, ScaleRefOp, scaleWay, RevolveOp, ShellOp, SplitOp, SweepOp, TransformOp } from "./tools/ops";
 import { SimplifyOp, SurfaceOp, UcsOp } from "./tools/surfaceOp";
+import { FlangeOp } from "./tools/sheetOps";
 import { DraftOp, PipeOp } from "./tools/draftPipe";
 import { showInterference, showProperties } from "./ui/inspectWindow";
 import { add, dist, scale, xDirFor } from "./geom";
@@ -2022,6 +2023,8 @@ export class App implements AppContext {
         return this.setTool(new SimplifyOp(this, f.body, f));
       case "ucs":
         return this.setTool(new UcsOp(this, f, f));
+      case "flange":
+        return this.setTool(new FlangeOp(this, f.edges, false, f));
       case "fill":
         return this.setTool(new FillOp(this, f.boundary, f));
       // (Its geometry is the sketch's: changed there, and the step follows.)

@@ -75,6 +75,7 @@ export const LABELS: Record<FeatureType, string> = {
   surface: "Surface",
   simplify: "Simplify",
   ucs: "Coordinate System",
+  flange: "Flange",
 };
 
 /** Steps still being tried out: shown with a BETA tag wherever they appear. */
