@@ -1496,6 +1496,11 @@ function cornerPair<T extends { e: { construction?: boolean } }>(ends: T[]): T[]
   return drawn.length >= 2 ? drawn : ends;
 }
 
+/** A drawn arc ends at the corner. */
+function drawnArcAt(list: SketchEntity[], at: Vec2, tol: number): boolean {
+  return list.some((e) => e.kind === "arc" && !e.construction && [e.a, e.b].some((p) => Math.hypot(p[0] - at[0], p[1] - at[1]) < tol));
+}
+
 /**
  * Round the corner nearest `at` where two lines meet. Rects/polygons are
  * turned into lines first. Returns null if no corner is near.
@@ -1505,7 +1510,9 @@ export function filletCorner(entities: SketchEntity[], at: Vec2, radius: number,
   const lines = list.filter((e): e is Extract<SketchEntity, { kind: "line" }> => e.kind === "line");
   const ends: { e: (typeof lines)[number]; end: "a" | "b" }[] = [];
   for (const e of lines) for (const end of ["a", "b"] as const) if (Math.hypot(e[end][0] - at[0], e[end][1] - at[1]) < tol) ends.push({ e, end });
-  if (ends.length < 2) return roundCorner(list, at, radius, tol);
+  // (One drawn line and a drawn arc, with a construction line ending there too: the line and the arc are the corner.
+  // The round went between the construction line and the line, and the outline was left open.)
+  if (ends.length < 2 || (ends.filter((x) => !x.e.construction).length < 2 && drawnArcAt(list, at, tol))) return roundCorner(list, at, radius, tol);
   if (!(radius > 0)) return null;
   // The outline's two lines, not a construction line that ends at the corner too (a rectangle's diagonal drawn before
   // it: the round was put between the diagonal and one side, and the outline left open).
@@ -1546,8 +1553,8 @@ function roundCorner(list: SketchEntity[], at: Vec2, radius: number, tol: number
   type End = { e: Extract<SketchEntity, { kind: "line" | "arc" }>; end: "a" | "b" };
   const ends: End[] = [];
   for (const e of list) if (e.kind === "line" || e.kind === "arc") for (const end of ["a", "b"] as const) if (Math.hypot(e[end][0] - at[0], e[end][1] - at[1]) < tol) ends.push({ e, end });
-  if (ends.length < 2 || ends[0].e === ends[1].e || !(radius > 0)) return null;
-  const [P, Q] = ends;
+  const [P, Q] = cornerPair(ends);
+  if (!P || !Q || P.e === Q.e || !(radius > 0)) return null;
   const corner = P.e[P.end];
   const k1 = carrierOf(P.e);
   const k2 = carrierOf(Q.e);
@@ -2180,6 +2187,8 @@ export function chamferCorner(entities: SketchEntity[], at: Vec2, dist: number, 
   const ends: { e: LineE; end: "a" | "b" }[] = [];
   for (const e of list) if (e.kind === "line") for (const end of ["a", "b"] as const) if (Math.hypot(e[end][0] - at[0], e[end][1] - at[1]) < tol) ends.push({ e, end });
   if (ends.length < 2 || !(dist > 0)) return null;
+  // (One drawn line meeting a drawn arc: no straight cut is made there, not one between the line and a construction line.)
+  if (ends.filter((x) => !x.e.construction).length < 2 && drawnArcAt(list, at, tol)) return null;
   // (The outline's two lines first, as for a round.)
   const [p, q] = cornerPair(ends);
   const corner = p.e[p.end];

@@ -2,7 +2,7 @@
 // Run: npx tsx tests/sketchtools.test.ts [fuzzRounds] [seed]
 import type { SketchEntity, Vec2 } from "../src/doc/types";
 import { arcFrom3, closestOnPrim, entityPrims, evalPrim } from "../src/sketch/curves";
-import { alignLine, explode, extend, filletCorner, filletEnds, joinCollinear, joinEnds, offsetChain, offsetEntity, splitAny, splitEntity, transformEntity, trim, uid } from "../src/sketch/edit";
+import { alignLine, chamferCorner, explode, extend, filletCorner, filletEnds, joinCollinear, joinEnds, offsetChain, offsetEntity, splitAny, splitEntity, transformEntity, trim, uid } from "../src/sketch/edit";
 import { mirrorXf, rotateXf, scaleXf } from "../src/sketch/edit";
 import { arrangement } from "../src/sketch/regions";
 import { pointsOf } from "../src/sketch/constraints";
@@ -174,6 +174,13 @@ const check = (name: string, ok: boolean, why = "") => {
   check("fillet: two arcs meeting can be filleted", !!filletCorner(aa, [0, 0], 1, 1e-6));
   const big = filletCorner(la, [0, 10], 500, 1e-6);
   check("fillet: line–arc fillet too big for the curves is refused", big === null);
+  // A D shape with a construction line drawn first from its corner: the round goes between the line and the arc,
+  // the construction line stays as it was, and the shape stays closed.
+  const d = [{ ...L([10, 0], [0, -20], "c"), construction: true }, L([-10, 0], [10, 0], "dl"), { id: "da", kind: "arc", a: [10, 0], m: [0, 10], b: [-10, 0] } as SketchEntity];
+  const fd = filletCorner(d, [10, 0], 2, 1e-6);
+  const cl = fd?.find((e) => e.id === "c") as any;
+  check("fillet: line meeting an arc, a construction line at the corner too", !!fd && arrangement(fd).regions.length === 1 && cl?.a[0] === 10 && cl?.a[1] === 0, fd ? JSON.stringify(cl) : "refused");
+  check("chamfer: line meeting an arc with a construction line there is not cut between the lines", chamferCorner(d, [10, 0], 2, 1e-6) === null);
 }
 
 // --------------------------------------------------------------- offset
@@ -257,7 +264,7 @@ const check = (name: string, ok: boolean, why = "") => {
 
 // --------------------------------------------- chamfer, centre arcs
 {
-  const { chamferCorner, chamferEnds, chamferConstraints, centreArc, filletConstraints } = await import("../src/sketch/edit");
+  const { chamferEnds, chamferConstraints, centreArc, filletConstraints } = await import("../src/sketch/edit");
   const { solve, constraintError } = await import("../src/sketch/constraints");
   const es = [L([0, 0], [20, 0], "h"), L([20, 0], [20, 20], "v")];
   const ch = chamferCorner(es, [20, 0], 3, 1e-6)!;
