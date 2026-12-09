@@ -4,7 +4,7 @@
 // given a thickness). Like making a face from edges in a mesh modeller.
 
 import { borderChains, borderEdgeMids, bridgeChains, cageEdgeKey, joinCages, flipFaces, windingAgrees, withCreases, type Cage, type Chain } from "../freeform/cage";
-import { applyAffine, freeformBodies, invertAffine } from "./freeformCopies";
+import { applyAffine, det, freeformBodies, invertAffine } from "./freeformCopies";
 import type { Feature, FreeformFeature, ProjectDoc, TransformFeature, Vec3 } from "./types";
 
 /** A picked edge of a finished body: which body, and its middle point (world). */
@@ -76,9 +76,10 @@ export function connectEdges(doc: ProjectDoc, picks: PickedEdge[]): ConnectResul
   let next = bridgeChains(cage, A, B);
   if (!next) return { error: "These edges can't be connected (they touch each other)" };
   // Two surfaces facing opposite ways: turn the second one round so they join up.
+  let turned = false;
   if (Q && !windingAgrees(next)) {
     const flipped = bridgeChains(flipFaces(cage, (i) => i >= P.cage.faces.length), A, B);
-    if (flipped && windingAgrees(flipped)) next = flipped;
+    if (flipped && windingAgrees(flipped)) ((next = flipped), (turned = true));
   }
   // The sharp edges of both kept (they were all lost: the strip's cage was made without them).
   next = withCreases(next, [...(P.cage.creases ?? []), ...(Q?.cage.creases ?? []).map(([a, b]) => [a + offset, b + offset] as [number, number])]);
@@ -96,7 +97,15 @@ export function connectEdges(doc: ProjectDoc, picks: PickedEdge[]): ConnectResul
       !(f.type === "transform" && !f.copy && ["move", "scale", "mirror", "scaleXYZ"].includes(f.op.kind)),
   );
   if (users.length) return { error: `“${drop.name}” is used by “${users[0].name}” later on - it can't be merged into the other surface` };
-  const out = store({ ...doc, features: doc.features.filter((f) => !(f.type === "freeformEdit" && f.target === drop.id)) }, keep, next, mKeep, { surface: !!(keep.surface || drop.surface) });
+  // One thickness for the whole: the one kept, or else the other's (the earlier surface's was lost, and it was a bare
+  // surface after). Its side as the other was built: up and down change places where its faces now run the other way
+  // round (turned to join up, or mirrored by its moves and not by the kept one's).
+  const mDrop = drop === P.feature ? P.m : Q.m;
+  const other = !(keep.thickness && keep.thickness > 0) && drop.thickness && drop.thickness > 0;
+  const swap = (det(mDrop) < 0) !== (det(mKeep) < 0) !== (turned && drop === Q.feature);
+  const side = drop.thickSide === "up" || !drop.thickSide ? (swap ? "down" : "up") : drop.thickSide === "down" ? (swap ? "up" : "down") : "both";
+  const thick = other ? { thickness: drop.thickness, thickSide: side as FreeformFeature["thickSide"], ...(drop.thickRound !== undefined ? { thickRound: drop.thickRound } : {}) } : {};
+  const out = store({ ...doc, features: doc.features.filter((f) => !(f.type === "freeformEdit" && f.target === drop.id)) }, keep, next, mKeep, { surface: !!(keep.surface || drop.surface), ...thick });
   // The dropped one's own moves go with it (they are already in the merged cage).
   out.features = out.features
     .filter((f) => f.id !== drop.id)

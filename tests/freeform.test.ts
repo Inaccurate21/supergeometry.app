@@ -261,6 +261,29 @@ const checks: [string, () => string][] = [
     assert.equal((one.doc.features[0] as Extract<Feature, { type: "freeform" }>).cage.creases?.length, 2, "sharp edges of one surface made a tube");
     return `${merged.cage.creases?.length} sharp edges kept`;
   }],
+  ["connect: a surface with a thickness joined to a later one without keeps its thickness, on its side", () => {
+    const out: string[] = [];
+    for (const mirrored of [false, true]) {
+      const a = planeCage([40, 40], 2, mirrored ? [60, 0, 0] : [0, 0, 0]);
+      const b = planeCage([40, 40], 2, [60, 0, 0]);
+      const features = [
+        { id: "a", name: "A", type: "freeform", cage: a, surface: true, thickness: 2, thickSide: "down" },
+        // (Mirrored across x = 30: from 40..80 to -20..20, its faces then run the other way round.)
+        ...(mirrored ? [{ id: "m", name: "Mirror", type: "transform", bodies: ["a"], copy: false, op: { kind: "mirror", plane: { origin: [30, 0, 0], normal: [1, 0, 0], xDir: [0, 1, 0] } } }] : []),
+        { id: "b", name: "B", type: "freeform", cage: b, surface: true },
+      ] as Feature[];
+      const doc = { ...emptyDoc(), features };
+      const mids = (c: typeof a, body: string, x: number, flip: boolean) => borderEdgeMids(c).map((m) => [flip ? 60 - m.at[0] : m.at[0], m.at[1], m.at[2]] as [number, number, number]).filter((p) => Math.abs(p[0] - x) < 1e-6).map((mid) => ({ body, mid }));
+      const r = connectEdges(doc, [...mids(a, "a", 20, mirrored), ...mids(b, "b", 40, false)]);
+      assert.ok("doc" in r, "error" in r ? r.error : "");
+      const merged = r.doc.features.find((f) => f.id === r.body) as Extract<Feature, { type: "freeform" }>;
+      assert.equal(merged.thickness, 2, "thickness of the earlier surface");
+      // Down on the earlier one as it was built: on the joined one, the same side - up, where its faces were turned.
+      assert.equal(merged.thickSide, mirrored ? "up" : "down", "its side");
+      out.push(`${mirrored ? "mirrored" : "plain"}: ${merged.thickness} ${merged.thickSide}`);
+    }
+    return out.join(", ");
+  }],
 ];
 
 let failed = 0;
