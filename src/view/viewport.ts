@@ -588,6 +588,33 @@ export class Viewport {
     this.requestRender();
   }
 
+  private compareMeshes: Mesh[] = [];
+
+  /**
+   * Compare's two differences drawn over the (see-through) bodies: what only the first has in green, what only the
+   * other has in red. Null clears them.
+   */
+  setCompare(meshes: ({ positions: number[]; indices: number[] } | null)[] | null): void {
+    for (const m of this.compareMeshes) {
+      this.overlay.remove(m);
+      m.geometry.dispose();
+      (m.material as MeshStandardMaterial).dispose();
+    }
+    this.compareMeshes = [];
+    (meshes ?? []).forEach((d, i) => {
+      if (!d?.positions.length) return;
+      const g = new BufferGeometry();
+      g.setAttribute("position", new Float32BufferAttribute(d.positions, 3));
+      g.setIndex(d.indices);
+      g.computeVertexNormals();
+      const m = new Mesh(g, new MeshStandardMaterial({ color: i ? 0xd9473f : 0x3fbf6a, roughness: 0.6, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+      m.raycast = () => {};
+      this.overlay.add(m);
+      this.compareMeshes.push(m);
+    });
+    this.requestRender();
+  }
+
   private combLines: LineSegments | null = null;
 
   /** A curvature comb's teeth and tips (comb.ts), drawn over everything; null clears it. */

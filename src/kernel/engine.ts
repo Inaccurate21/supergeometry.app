@@ -713,6 +713,38 @@ export async function query(features: Feature[], kind: string, args: unknown): P
       }
       return cutList(items);
     }
+    case "compare": {
+      // {a, b?, at?}: body A against body B, or against itself as it was after step number `at` (an earlier
+      // version). What only A has and what only B has, as meshes to draw, with their volumes.
+      const idA = a.a as string;
+      let shapeA = ctx.bodies.get(idA);
+      if (!shapeA) throw new Error("That body is not there");
+      let other: Shape3D | undefined;
+      if (typeof a.b === "string") other = ctx.bodies.get(a.b);
+      else if (typeof a.at === "number") {
+        const past = await run(features.slice(0, Math.max(0, a.at) + 1));
+        other = past.ctx.bodies.get(idA)?.clone() as Shape3D | undefined;
+        if (!other) throw new Error("The body was not there yet at that step");
+        // (Built again as it is now: the earlier build may have let go of this one's shapes.)
+        shapeA = (await run(features)).ctx.bodies.get(idA)!;
+      }
+      if (!other) throw new Error("Nothing to compare it with");
+      const vol = (s: Shape3D | null) => {
+        try {
+          return s ? Math.abs(measureVolume(s)) : 0;
+        } catch {
+          return 0;
+        }
+      };
+      const meshOf = (s: Shape3D | null) => {
+        if (!s || !s.faces.length) return null;
+        const m = s.mesh({ tolerance: 0.05, angularTolerance: 0.3 });
+        return { positions: Array.from(m.vertices), indices: Array.from(m.triangles) };
+      };
+      const onlyA = fuzzyBoolean("cut", shapeA, other) as Shape3D | null;
+      const onlyB = fuzzyBoolean("cut", other, shapeA) as Shape3D | null;
+      return { volumeA: vol(shapeA), volumeB: vol(other), onlyA: vol(onlyA), onlyB: vol(onlyB), meshA: meshOf(onlyA), meshB: meshOf(onlyB) };
+    }
     case "edgePoints": {
       // {edges, n?}: points along each edge (the curvature comb samples them).
       const n = Math.max(8, Math.min(1000, (a.n as number) ?? 200));
