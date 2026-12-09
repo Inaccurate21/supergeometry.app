@@ -3055,9 +3055,12 @@ export class App implements AppContext {
       if (!document.getElementById("items")?.classList.contains("open")) this.items.toggle(true);
       return;
     }
-    if (!sk.entities.length) return this.ui.toast("That sketch is empty");
+    // A sketch on a face: the face's outline and its offsets with its own curves, as its shapes are made of them. (They
+    // were left out: a plate's holes came without the plate, and a lip drawn as an offset of the rim was "empty".)
+    const curves = this.sketchCurves(sk.id);
+    if (!curves.length) return this.ui.toast("That sketch is empty");
     // (SVG: for a laser cutter, a plotter, a drawing program - millimetres, the page just round the drawing.)
-    const file = as === "svg" ? new Blob([sketchToSVG(sk.entities, `${this.store.doc.name} - ${sk.name}`)], { type: "image/svg+xml" }) : new Blob([sketchToDXF(sk.entities)], { type: "application/dxf" });
+    const file = as === "svg" ? new Blob([sketchToSVG(curves, `${this.store.doc.name} - ${sk.name}`)], { type: "image/svg+xml" }) : new Blob([sketchToDXF(curves)], { type: "application/dxf" });
     void this.deliver(file, `${this.store.doc.name} - ${sk.name}.${as}`, how);
     this.ui.toast(`Exported “${sk.name}” as ${as.toUpperCase()}`);
   }

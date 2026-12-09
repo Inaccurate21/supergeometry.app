@@ -42,6 +42,17 @@ const links = curves.filter((e) => e.id.startsWith("lnk-"));
 check("the two offsets of the outline are made (lines and corner arcs)", links.filter((e) => e.id.startsWith("lnk-a-")).length === 8 && links.filter((e) => e.id.startsWith("lnk-b-")).length === 8, links.map((e) => `${e.id}:${e.kind}`).join(" "));
 const ring = arrangement(curves).regions.find((g) => g.curves.some((c) => c.startsWith("lnk-a")) && g.curves.some((c) => c.startsWith("lnk-b")));
 check("…with a ring between them", !!ring, `${ring?.area.toFixed(1)}`);
+{
+  // Export sketch takes these curves too (the sketch's own list is empty here: the export said "That sketch is empty").
+  const { sketchToDXF } = await import("../src/io/dxf");
+  const { parseDXF } = await import("../src/io/insert");
+  const { sketchToSVG, parseSVG } = await import("../src/io/svg");
+  const own = doc.features.find((f: any) => f.id === "s2").entities;
+  const out = [...own, ...curves];
+  const ringOf = (es: any[]) => arrangement(es).regions.map((g) => g.area).filter((a) => Math.abs(a - ring!.area) < 0.05 * ring!.area);
+  const [d, s] = [ringOf(parseDXF(sketchToDXF(out))), ringOf(parseSVG(sketchToSVG(out)).entities)];
+  check("exported as DXF and SVG: the ring is in the file", !own.length && d.length === 1 && s.length === 1 && Math.abs(d[0] - ring!.area) < 1 && Math.abs(s[0] - ring!.area) < 1, `${d} ${s} / ${ring?.area}`);
+}
 doc.features.push({ id: "lip", name: "Extrude 02", type: "extrude", source: { kind: "profile", sketch: "s2", regions: [regionRef(ring!)] }, distance: 4, mode: "join", target: "lid" });
 
 const ringArea = (W: number, R: number) => {
