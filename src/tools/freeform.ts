@@ -17,7 +17,7 @@ import { isExpression } from "../ui/ui";
 import { faceCage, facesNormal, liftOnto, onCorners, toFaces } from "../freeform/faceGrid";
 import { carryCreases, edgeLoopOf, removeEdgeLoop, withCreases } from "../freeform/cage";
 import { mirrorGroup, mirrorMove, mirrorPerms, twinsAcross, type Affine, type Mirror } from "../freeform/mirror";
-import { applyPlan, archBridge, planeCage, roundWallCage, borderChains, cachedPlan, planIndices, smoothNormals, type SubdivPlan, connectChains, bridgeFaces, shapeCage, sweepFace, type Chain, boundaryEdges, bridgeLoops, cageEdgeKey, extendBorder, addCage, vertPieces, cageEdges, deleteFaces, extrudeFaces, fillHole, holeLoops, insertEdgeLoop, insetFaces, isClosed, primitiveCage, refineCage, selfCrossings, subdivide, type Cage, type CagePrimitive } from "../freeform/cage";
+import { applyPlan, archBridge, planeCage, roundWallCage, borderChains, cachedPlan, planIndices, smoothNormals, type SubdivPlan, connectChains, bridgeFaces, shapeCage, sweepFace, type Chain, boundaryEdges, bridgeLoops, cageEdgeKey, extendBorder, addCage, vertPieces, cageEdges, deleteFaces, extrudeFaces, fillHole, holeLoops, windingAgrees, insertEdgeLoop, insetFaces, isClosed, primitiveCage, refineCage, selfCrossings, subdivide, type Cage, type CagePrimitive } from "../freeform/cage";
 import { add, cross, dot, len, niceStep, norm, scale, sub, xDirFor } from "../geom";
 import type { PanelItem } from "../ui/ui";
 import { fmtLen } from "../units";
@@ -1877,7 +1877,7 @@ export class FreeformTool implements Tool {
    * there closed - flat, as its points all lie on the plane. A cage still: it rounds off where the rim was, and is
    * shaped on as any other.
    */
-  private fillRimToPlane(loop: number[], plane: PlaneDef, from: Cage = this.cage, what = "The hole's edge"): void {
+  private fillRimToPlane(loop: number[], plane: PlaneDef, from: Cage = this.cage, what = "The hole's edge", cap?: { faces: number[][]; verts: Vec3[]; toFrom: (i: number) => number | undefined }): void {
     const n = norm(plane.normal);
     const V = from.verts;
     const ds = loop.map((i) => dot(sub(V[i], plane.origin), n));
@@ -1893,6 +1893,39 @@ export class FreeformTool implements Tool {
       { faces: [...from.faces, ...walls], verts: [...V, ...loop.map((i, k) => sub(V[i], scale(n, ds[k])))] },
       [...(from.creases ?? []), ...q.map((a, k) => [a, q[(k + 1) % m]] as [number, number])],
     );
+    // The bottom as the faces above it, each straight under its own: the same rows and columns on the plane, four-sided
+    // faces from side to side (not all of them run into one point in the middle). Only where that makes a whole
+    // bottom - its border the walls' feet, no face turned over under a surface that curls back on itself.
+    if (cap) {
+      const foot = new Map(loop.map((v, k) => [v, q[k]]));
+      const more: Vec3[] = [];
+      const made = new Map<number, number>();
+      const under = (i: number): number => {
+        const f = cap.toFrom(i);
+        if (f !== undefined && foot.has(f)) return foot.get(f)!;
+        if (!made.has(i)) {
+          made.set(i, base + m + more.length);
+          more.push(sub(cap.verts[i], scale(n, dot(sub(cap.verts[i], plane.origin), n))));
+        }
+        return made.get(i)!;
+      };
+      const quads = cap.faces.map((f) => f.map(under) as [number, number, number, number]);
+      const all = [...next.verts, ...more];
+      const uses = new Map<string, number>();
+      for (const f of quads) for (let k = 0; k < 4; k++) uses.set(cageEdgeKey(f[k], f[(k + 1) % 4]), (uses.get(cageEdgeKey(f[k], f[(k + 1) % 4])) ?? 0) + 1);
+      const border = [...uses].filter(([, c]) => c === 1).map(([e]) => e);
+      const feet = new Set(q.map((a, k) => cageEdgeKey(a, q[(k + 1) % m])));
+      const turns = quads.map((f) => dot(cross(sub(all[f[2]], all[f[0]]), sub(all[f[3]], all[f[1]])), n));
+      const flat = turns.every((t) => t > tol * tol) || turns.every((t) => t < -tol * tol);
+      if (flat && border.length === m && border.every((e) => feet.has(e)) && [...uses.values()].every((c) => c <= 2))
+        for (const faces of [quads, quads.map((f) => [f[3], f[2], f[1], f[0]] as [number, number, number, number])]) {
+          const grid: Cage = withCreases({ faces: [...next.faces, ...faces], verts: all }, next.creases ?? []);
+          if (!windingAgrees(grid)) continue;
+          this.endFillPick();
+          this.changeCage(grid, [], "Fill to a plane");
+          return;
+        }
+    }
     const filled = fillHole(next, q);
     if (!filled) return this.app.ui.toast("That hole can't be filled down to the plane");
     this.endFillPick();
@@ -1912,7 +1945,7 @@ export class FreeformTool implements Tool {
       const border = boundaryEdges(this.cage);
       const rims = holeLoops(this.cage, new Set(border.map(([a, b]) => cageEdgeKey(a, b))));
       if (rims.length !== 1) return this.app.ui.toast("This surface has a hole in it - fill the hole first, then Fill to a plane");
-      return this.fillRimToPlane(rims[0], plane, this.cage, "The surface");
+      return this.fillRimToPlane(rims[0], plane, this.cage, "The surface", { faces: this.cage.faces, verts: this.cage.verts, toFrom: (i) => i });
     }
     const drop = new Set(faces);
     // Their outline: the edges that are edges of just one of them.
@@ -1952,7 +1985,7 @@ export class FreeformTool implements Tool {
     // (The loop takes in their whole outline: a patch round a hole - a ring of faces - has two.)
     const whole = loops.length === 1 && [...outline].every((e) => loops[0].some((a, k) => cageEdgeKey(a, loops[0][(k + 1) % loops[0].length]) === e));
     if (!rest.faces.length || !outline.size || seen.size !== faces.length || !whole) return this.app.ui.toast("Fill to a plane takes faces that touch each other along their edges, all in one patch - pick one patch");
-    this.fillRimToPlane(loops[0], plane, rest, "The picked faces' outline");
+    this.fillRimToPlane(loops[0], plane, rest, "The picked faces' outline", { faces: faces.map((f) => this.cage.faces[f]), verts: this.cage.verts, toFrom: (i) => to.get(i) });
   }
 
   /** Which plane / flat face is under the pointer (choosing where a new surface goes). */
