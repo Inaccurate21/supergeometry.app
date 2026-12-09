@@ -238,6 +238,8 @@ export class FreeformTool implements Tool {
   }
   /** Moves applied to the body later in History: the cage is shown (and edited) where the body is. */
   private place: Placement = { fwd: (v) => v, inv: (v) => v };
+  /** The place mirrors the shape: the cage's faces are turned round while it is edited, and back as it is kept. */
+  private turned = false;
   private surfaceSheet = false;
   private thickness = 0;
   private thickSide: "up" | "down" | "both" = "up";
@@ -348,7 +350,11 @@ export class FreeformTool implements Tool {
       this.existing = from.feature;
       this.place = placementOf(app.store.features, from.feature.id);
       const c = structuredClone(from.feature.cage);
-      this.cage = { faces: c.faces, verts: c.verts.map(this.place.fwd), ...(c.creases ? { creases: c.creases } : {}) };
+      // Mirrored by its moves: its faces turned round too, so they face out of the shape where it is shown. (Kept as
+      // they were, they faced into it there: Extrude pushed faces in, and the wall of a Thickness was drawn on the
+      // other side from where the body has it.)
+      this.turned = mirrors(this.place.fwd);
+      this.cage = { faces: this.turned ? c.faces.map(turnFace) : c.faces, verts: c.verts.map(this.place.fwd), ...(c.creases ? { creases: c.creases } : {}) };
       // Its moves that follow a variable (those made for this very cage), each with its variable or formula.
       const key = cageKey(c);
       this.follows = (from.feature.follow ?? []).flatMap((fo, k) => {
@@ -498,7 +504,7 @@ export class FreeformTool implements Tool {
     this.picks = [];
     const inv = this.place.inv;
     const after = this.cage.verts.map(inv);
-    const cage = { faces: structuredClone(this.cage.faces), verts: after, ...(this.cage.creases?.length ? { creases: structuredClone(this.cage.creases) } : {}) };
+    const cage = { faces: this.turned ? this.cage.faces.map(turnFace) : structuredClone(this.cage.faces), verts: after, ...(this.cage.creases?.length ? { creases: structuredClone(this.cage.creases) } : {}) };
     const id = this.keep.edit ?? this.existing?.id;
     const log = structuredClone(this.log);
     if (id)
@@ -2240,12 +2246,9 @@ export class FreeformTool implements Tool {
       return false;
     }
     const fwd = (v: Vec3) => applyAffine(ff.m, v);
-    // (Mirrored an odd number of times, a shape's faces run the other way round: both the same way in one cage.)
-    const turned = (fn: (v: Vec3) => Vec3) => {
-      const o = fn([0, 0, 0]);
-      return dot(sub(fn([1, 0, 0]), o), cross(sub(fn([0, 1, 0]), o), sub(fn([0, 0, 1]), o))) < 0;
-    };
-    const flip = turned(fwd) !== turned(this.place.fwd);
+    // (Mirrored an odd number of times, a shape's faces run the other way round: turned back, to face out where it is,
+    // as this cage's do.)
+    const flip = mirrors(fwd);
     const fb = applyFreeformEdits([ff.feature])[0] as FreeformFeature;
     const c = fb.cage;
     const piece: Cage = {
@@ -3411,7 +3414,7 @@ export class FreeformTool implements Tool {
       return f.face.body;
     }
     // Stored where it was made: later move steps in History still apply on top.
-    const cage = { faces: structuredClone(this.cage.faces), verts: this.cage.verts.map(this.place.inv), ...(this.cage.creases?.length ? { creases: structuredClone(this.cage.creases) } : {}) };
+    const cage = { faces: this.turned ? this.cage.faces.map(turnFace) : structuredClone(this.cage.faces), verts: this.cage.verts.map(this.place.inv), ...(this.cage.creases?.length ? { creases: structuredClone(this.cage.creases) } : {}) };
     const open = !isClosed(cage);
     const local = (s: Mirror) => {
       const o = this.place.inv(s.origin);
@@ -3697,3 +3700,12 @@ function besideCage(base: Cage, made: Cage): Cage {
   const d: Vec3 = [b[0][1] - m[0][0] + (m[0][1] - m[0][0]) * 0.25, (b[1][0] + b[1][1]) / 2 - (m[1][0] + m[1][1]) / 2, b[2][0] - m[2][0]];
   return { ...made, verts: made.verts.map((v) => [v[0] + d[0], v[1] + d[1], v[2] + d[2]] as Vec3) };
 }
+
+/** Does this map mirror (turn a shape inside out)? */
+function mirrors(fn: (v: Vec3) => Vec3): boolean {
+  const o = fn([0, 0, 0]);
+  return dot(sub(fn([1, 0, 0]), o), cross(sub(fn([0, 1, 0]), o), sub(fn([0, 0, 1]), o))) < 0;
+}
+
+/** A cage face the other way round. */
+const turnFace = (f: Cage["faces"][number]): Cage["faces"][number] => [f[0], f[3], f[2], f[1]];
