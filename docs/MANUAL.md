@@ -529,7 +529,9 @@ sketch. A sketch stays in view until every region of it is used.
   face and the picked faces go straight down to it - walls from their outline,
   a flat bottom there. On an open surface with every face picked, or with
   nothing picked, **Fill to a plane…** keeps the surface and fills the space
-  between it and the plane: a solid body. With anything picked, an open shape's line is the same
+  between it and the plane: a solid body. Instead of a plane, a face of a
+  freeform shape can be tapped: the walls go to the flat plane lying against
+  that face where you tap. With anything picked, an open shape's line is the same
   as a closed one's (a hole's own tools only for its rim edges or border
   points). With nothing picked, **Thickness…** turns the open shape into a solid wall -
   drawn on the shape as you set it, Up, Down or Symmetric, and with **Round
