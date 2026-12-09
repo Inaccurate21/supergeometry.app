@@ -9,7 +9,39 @@
 
 import type { FaceRef, Vec3 } from "../doc/types";
 
-export type JointType = "fixed" | "hinge" | "slide" | "screw";
+export type JointType = "fixed" | "hinge" | "slide" | "screw" | "cylinder" | "pinSlot" | "planar" | "ball";
+
+/**
+ * Joints that move more than one way: their first value is always a turn round their line (dragged like a hinge),
+ * the others typed - a cylinder's slide along it, a pin's along its slot, a planar joint's two slides across the
+ * line, a ball's two turns about lines square to it. Stored beside the first, under the joint's id with ":2", ":3".
+ */
+export const EXTRA: Partial<Record<JointType, { label: string; kind: "angle" | "length" }[]>> = {
+  cylinder: [{ label: "Slide", kind: "length" }],
+  pinSlot: [{ label: "Along the slot", kind: "length" }],
+  planar: [
+    { label: "Slide X", kind: "length" },
+    { label: "Slide Y", kind: "length" },
+  ],
+  ball: [
+    { label: "Tilt X", kind: "angle" },
+    { label: "Tilt Y", kind: "angle" },
+  ],
+};
+
+/** Whether the joint's first value is a turn (degrees) rather than a slide (mm). */
+export const turnsFirst = (t: JointType): boolean => t !== "slide" && t !== "fixed";
+
+/** Two directions square to the joint's line and to each other (its own X and Y across it). */
+export function across(axis: Vec3): [Vec3, Vec3] {
+  const a = unit(axis);
+  const x = unit(Math.abs(a[0]) < 0.9 ? [0, -a[2], a[1]].map((v, i) => (i === 0 ? 0 : v)) as Vec3 : [-a[2], 0, a[0]]);
+  // (Square to a for sure: what is left of x once its part along a is taken off.)
+  const d = x[0] * a[0] + x[1] * a[1] + x[2] * a[2];
+  const xx = unit([x[0] - a[0] * d, x[1] - a[1] * d, x[2] - a[2] * d]);
+  const y: Vec3 = [a[1] * xx[2] - a[2] * xx[1], a[2] * xx[0] - a[0] * xx[2], a[0] * xx[1] - a[1] * xx[0]];
+  return [xx, y];
+}
 
 export interface Joint {
   id: string;
@@ -30,6 +62,8 @@ export interface Joint {
   left?: boolean;
   /** It follows another joint: its value is that one's, times `ratio` (a gear: minus the teeth's ratio). */
   drive?: { joint: string; ratio: number };
+  /** A pin-slot's slot: the way the pin slides (square to the line; missing: the line's own X across it). */
+  slot?: Vec3;
   /** The faces it was picked by, so its line follows them when the model changes. */
   refA?: FaceRef;
   refB?: FaceRef;
@@ -77,15 +111,43 @@ export function about(origin: Vec3, axis: Vec3, deg: number, along = 0): Mat4 {
   return [r[0], r[1], r[2], 0, r[3], r[4], r[5], 0, r[6], r[7], r[8], 0, origin[0] - ro[0] + x * along, origin[1] - ro[1] + y * along, origin[2] - ro[2] + z * along, 1];
 }
 
-/** What a joint does to its `b` at a value: the move from home. */
-export function motion(j: Joint, value: number): Mat4 {
+/** What a joint does to its `b` at a value (and its other values, for a joint that moves more ways): the move from home. */
+export function motion(j: Joint, value: number, v2 = 0, v3 = 0): Mat4 {
   // (A line of no length gives no turn: the turn worked out round it shrank the body to a point.)
   if (!(Math.hypot(...j.axis) > 1e-12) || !Number.isFinite(value)) return IDENTITY;
-  if (j.type === "hinge") return about(j.origin, j.axis, value);
-  if (j.type === "slide") return about(j.origin, j.axis, 0, value);
-  if (j.type === "screw") return about(j.origin, j.axis, value, ((j.left ? -1 : 1) * (j.pitch ?? 1) * value) / 360);
+  if (!Number.isFinite(v2)) v2 = 0;
+  if (!Number.isFinite(v3)) v3 = 0;
+  const [x, y] = across(j.axis);
+  const along = (d: Vec3, k: number): Vec3 => [d[0] * k, d[1] * k, d[2] * k];
+  switch (j.type) {
+    case "hinge":
+      return about(j.origin, j.axis, value);
+    case "slide":
+      return about(j.origin, j.axis, 0, value);
+    case "screw":
+      return about(j.origin, j.axis, value, ((j.left ? -1 : 1) * (j.pitch ?? 1) * value) / 360);
+    case "cylinder":
+      return about(j.origin, j.axis, value, v2);
+    case "pinSlot": {
+      const s = j.slot && Math.hypot(...j.slot) > 1e-12 ? unit(j.slot) : x;
+      return mul(translation(along(s, v2)), about(j.origin, j.axis, value));
+    }
+    case "planar":
+      return mul(translation([x[0] * v2 + y[0] * v3, x[1] * v2 + y[1] * v3, x[2] * v2 + y[2] * v3]), about(j.origin, j.axis, value));
+    case "ball":
+      return mul(about(j.origin, j.axis, value), mul(about(j.origin, x, v2), about(j.origin, y, v3)));
+  }
   return IDENTITY;
 }
+
+/** A move undone (a turn and a shift: its turn the other way, its shift turned back). */
+export function undo(m: Mat4): Mat4 {
+  const t: Vec3 = [m[12], m[13], m[14]];
+  return [m[0], m[4], m[8], 0, m[1], m[5], m[9], 0, m[2], m[6], m[10], 0, -(m[0] * t[0] + m[1] * t[1] + m[2] * t[2]), -(m[4] * t[0] + m[5] * t[1] + m[6] * t[2]), -(m[8] * t[0] + m[9] * t[1] + m[10] * t[2]), 1];
+}
+
+/** A joint's other values (a cylinder's slide, a ball's tilts…), from the values by id. */
+export const extraOf = (j: Joint, values: Record<string, number>): [number, number] => [values[`${j.id}:2`] ?? 0, values[`${j.id}:3`] ?? 0];
 
 /** A joint's limits, the low one first (limits that are not numbers: none; the wrong way round: put right). */
 const limits = (j: Joint): [number, number] => {
@@ -227,7 +289,9 @@ export function solve(joints: Joint[], bodies: string[], values: Record<string, 
   // (Parents before children: by how far from the ground they are.)
   const order = [...t.up.entries()].sort((p, q) => p[1].depth - q[1].depth);
   for (const [body, { joint, parent }] of order) {
-    const m = motion(joint, joint.b === body ? v[joint.id] : -v[joint.id]);
+    const [v2, v3] = extraOf(joint, values);
+    const own = motion(joint, v[joint.id], v2, v3);
+    const m = joint.b === body ? own : undo(own);
     out.set(body, mul(out.get(parent) ?? IDENTITY, m));
     if (!explode || !(explode.factor > 0)) continue;
     // (The joint's line as it now stands: moved with the body it hangs from - a lid turned up pushes its knob out
@@ -421,4 +485,4 @@ export function newJointName(joints: readonly { name: string }[]): string {
   return `Joint ${n}`;
 }
 
-export const JOINT_NAMES: Record<JointType, string> = { fixed: "Fixed", hinge: "Hinge", slide: "Slide", screw: "Screw" };
+export const JOINT_NAMES: Record<JointType, string> = { fixed: "Fixed", hinge: "Hinge", slide: "Slide", screw: "Screw", cylinder: "Cylindrical", pinSlot: "Pin-slot", planar: "Planar", ball: "Ball" };

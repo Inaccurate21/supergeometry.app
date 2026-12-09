@@ -15,7 +15,7 @@ import { axisDrag } from "../tools/handles";
 import { roundAxis } from "../tools/select";
 import { faceIndexOf, faceRefOf, type AppContext, type Tool } from "../tools/tool";
 import { inverse, penetrates, Solid } from "./contact";
-import { apply, driverOf, effective, JOINT_NAMES, newJointName, present, propose, solve, threadFor, tree, mul, turn, turnAxis, type Joint, type JointType, type Mat4, type PickLine } from "./joints";
+import { across, apply, driverOf, effective, EXTRA, turnsFirst, JOINT_NAMES, newJointName, present, propose, solve, threadFor, tree, mul, turn, turnAxis, type Joint, type JointType, type Mat4, type PickLine } from "./joints";
 
 interface Pick {
   body: string;
@@ -95,7 +95,7 @@ export class AssemblyTool implements Tool {
   /** The pose as it is, kept in the project: what is shown after Assemblies is left, and when it is opened again. */
   private save(): void {
     const values: Record<string, number> = {};
-    for (const j of this.joints) if (Math.abs(this.values[j.id] ?? 0) > 1e-9) values[j.id] = this.values[j.id];
+    for (const j of this.joints) for (const k of [j.id, `${j.id}:2`, `${j.id}:3`]) if (Math.abs(this.values[k] ?? 0) > 1e-9) values[k] = this.values[k];
     const pose = Object.keys(values).length || this.exploded > 0 ? { values, ...(this.exploded > 0 ? { exploded: this.exploded } : {}) } : undefined;
     if (JSON.stringify(pose) === JSON.stringify(this.app.store.doc.pose)) return;
     this.app.store.commit((d) => {
@@ -442,6 +442,8 @@ export class AssemblyTool implements Tool {
 
   private setType(j: Joint, type: JointType): void {
     delete this.values[j.id];
+    delete this.values[`${j.id}:2`];
+    delete this.values[`${j.id}:3`];
     // (Its thread by the faces it was picked by, as they are now, and its line there.)
     const picked = (r: FaceRef | undefined) => {
       const i = r ? faceIndexOf(this.app, r) : null;
@@ -599,13 +601,27 @@ export class AssemblyTool implements Tool {
     const j0 = this.mode === "edit" ? joints.find((x) => x.id === this.editing) : undefined;
     if (j0) {
       const j = j0;
-      const turns = j.type === "hinge" || j.type === "screw";
+      const turns = turnsFirst(j.type);
       const now = effective(this.liveJoints(), this.values)[j.id] ?? 0;
       const limited = j.min !== undefined || j.max !== undefined;
       const others = joints.filter((x) => x.id !== j.id && x.type !== "fixed" && x.drive?.joint !== j.id);
       const items: PanelItem[] = [{ type: "choice", label: "Type", list: true, options: (Object.keys(JOINT_NAMES) as JointType[]).map((id) => ({ id, label: JOINT_NAMES[id] })), value: j.type, onChange: (id) => this.setType(j, id as JointType) }];
       if (j.type !== "fixed") {
         items.push({ type: "number", label: turns ? "Angle" : "Distance", value: now, kind: turns ? "angle" : "length", onInput: (v) => (this.setValue(j, v), this.save(), this.render()) });
+        // The other ways it moves (typed; a drag turns it round its line).
+        (EXTRA[j.type] ?? []).forEach((x, i) => {
+          const key = `${j.id}:${i + 2}`;
+          items.push({ type: "number", label: x.label, value: this.values[key] ?? 0, kind: x.kind, onInput: (v) => ((this.values[key] = Number.isFinite(v) ? v : 0), this.show(), this.save(), this.render()) });
+        });
+        if (j.type === "pinSlot") {
+          // The slot turned a quarter round the line.
+          items.push({ type: "button", label: "Slot direction", icon: "rotateAxis", onClick: () => {
+            const [x, y] = across(j.axis);
+            const s0 = j.slot ? norm(j.slot) : x;
+            const next = Math.abs(dot(s0, x)) > 0.7 ? (dot(s0, x) > 0 ? y : x) : dot(s0, y) > 0 ? scale(x, -1) : x;
+            this.patch(j.id, { slot: next });
+          } });
+        }
         if (j.type === "screw") {
           items.push({ type: "number", label: "Pitch", value: j.pitch ?? 1.5, kind: "length", min: 0.01, onInput: (v) => v > 0 && this.patch(j.id, { pitch: v }) });
           items.push({ type: "toggle", label: "Left-hand", value: !!j.left, onChange: (on) => this.patch(j.id, { left: on || undefined }) });
