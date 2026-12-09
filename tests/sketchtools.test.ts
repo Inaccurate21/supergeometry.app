@@ -143,6 +143,12 @@ const check = (name: string, ok: boolean, why = "") => {
   check("split: arc halves meet and stay on the circle", Math.hypot(p.b[0] - q.a[0], p.b[1] - q.a[1]) < 1e-12 && Math.abs(c1.r - 10) < 1e-9 && Math.abs(c2.r - 10) < 1e-9);
   const circ = splitAny([C([0, 0], 5, "c")], "c", [5, 0], 1, true, uid)!;
   check("split: circle becomes two arcs", circ.entities.length === 2 && circ.entities.every((e) => e.kind === "arc"));
+  // A whole 40 x 16 ellipse: two halves of it, on it exactly, the shape's area as it was (502.65 by hand).
+  const ell: SketchEntity = { id: "e", kind: "ellipse", center: [0, 0], rx: 20, ry: 8, rotation: 0.3 };
+  const es = splitAny([ell], "e", [20 * Math.cos(0.3), 20 * Math.sin(0.3)], 1, true, uid)!;
+  const off = Math.max(...es.entities.flatMap((x) => entityPrims(x)).flatMap((pr) => Array.from({ length: 41 }, (_, i) => closestOnPrim(entityPrims(ell)[0], evalPrim(pr, i / 40)).d)));
+  const ra = arrangement(es.entities).regions;
+  check("split: a whole ellipse becomes two halves of it, the curve not moved", es.entities.length === 2 && es.entities.every((x) => x.kind === "ellipse") && off < 1e-9 && ra.length === 1 && Math.abs(ra[0].area - arrangement([ell]).regions[0].area) < 1e-6, `${es.entities.map((x) => x.kind)} off ${off}`);
 }
 
 // --------------------------------------------------------------- fillet

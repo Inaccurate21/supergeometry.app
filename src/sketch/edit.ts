@@ -850,6 +850,16 @@ export function splitAny(entities: SketchEntity[], id: string, at: Vec2, step: n
     const pieces = [{ ...pieceEntity(prim, 0, T, e.construction), id }, { ...pieceEntity(prim, T, 1, e.construction), id: n }];
     return { entities: entities.flatMap((x) => (x.id === id ? pieces : [x])), parts: [id, n], exploded: e.kind === "spline" };
   }
+  // A whole ellipse: two halves of it, exactly, meeting at the split point and opposite it, as a circle splits.
+  // (It became a spline through 12 of its points, 0.4 off a 40 x 16 one.)
+  if (e.kind === "ellipse" && e.sweep === undefined) {
+    const prim = entityPrims(e)[0];
+    const T = closestOnPrim(prim, P).t;
+    const U = T < 0.5 ? T + 0.5 : T - 0.5;
+    const n = newId();
+    const halves = [{ ...pieceEntity(prim, T, T + 0.5, e.construction), id }, { ...pieceEntity(prim, U, U + 0.5, e.construction), id: n }];
+    return { entities: entities.flatMap((x) => (x.id === id ? halves : [x])), parts: [id, n], exploded: true };
+  }
   if (e.kind === "ellipse" || e.kind === "spline") {
     // An ellipse becomes a smooth closed spline through 12 of its points first.
     const prim = entityPrims(e)[0];
