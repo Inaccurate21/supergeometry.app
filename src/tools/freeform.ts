@@ -2238,7 +2238,8 @@ export class FreeformTool implements Tool {
       return dot(sub(fn([1, 0, 0]), o), cross(sub(fn([0, 1, 0]), o), sub(fn([0, 0, 1]), o))) < 0;
     };
     const flip = turned(fwd) !== turned(this.place.fwd);
-    const c = (applyFreeformEdits([ff.feature])[0] as FreeformFeature).cage;
+    const fb = applyFreeformEdits([ff.feature])[0] as FreeformFeature;
+    const c = fb.cage;
     const piece: Cage = {
       verts: c.verts.map(fwd),
       faces: c.faces.map((f) => (flip ? [f[0], f[3], f[2], f[1]] : [f[0], f[1], f[2], f[3]]) as Cage["faces"][number]),
@@ -2246,6 +2247,14 @@ export class FreeformTool implements Tool {
     };
     this.remember();
     this.cage = addCage(this.cage, piece).cage;
+    // A surface with a thickness taken into a shape that has none: its thickness comes with it (it was kept as a bare
+    // surface, no longer a solid). One thickness for the whole shape: this one's, when it has one.
+    const ft = fb.thickness ?? 0;
+    if (!(this.thickness > 0) && ft > 0) {
+      this.thickness = ft;
+      this.thickSide = fb.thickSide ?? "up";
+      this.thickRound = fb.thickRound ?? false;
+    }
     this.taken.push(id);
     this.note(`Join ${ff.feature.name}`, false);
     this.hideTaken();
