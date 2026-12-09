@@ -1013,6 +1013,24 @@ export interface MoldFeature extends FeatureBase {
 }
 
 /**
+ * A body split on a plane into two parts to print separately (too big for the bed, or to print each the best way up),
+ * with round holes for alignment pins on the cut faces of both: the first part stays the body, the second is
+ * `${id}`, and `pinBodies` adds the pins themselves (`${id}:2`…) to print with them.
+ */
+export interface PrintSplitFeature extends FeatureBase {
+  type: "printSplit";
+  body: string;
+  plane: PlaneDef;
+  pins: number;
+  pinDiameter: number;
+  /** How deep each hole goes into each part. */
+  pinDepth: number;
+  /** Added to the holes' diameter (a pin pushed in by hand). */
+  clearance: number;
+  pinBodies?: boolean;
+}
+
+/**
  * A spur gear (involute teeth): module, number of teeth, pressure angle, face width, bore. Its middle at the plane's
  * origin, its axis the plane's normal, a tooth along its X turned by `turn` degrees. `mate`: a second gear of that
  * many teeth made beside it (along X, meshing), a body of its own.
@@ -1226,6 +1244,7 @@ export type Feature =
   | StdPartFeature
   | GearFeature
   | MoldFeature
+  | PrintSplitFeature
   | FrameFeature
   | FlangeFeature
   | UcsFeature

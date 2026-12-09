@@ -78,6 +78,7 @@ export const LABELS: Record<FeatureType, string> = {
   flange: "Flange",
   frame: "Frame",
   mold: "Mould",
+  printSplit: "Split for Printing",
   gear: "Gear",
   stdPart: "Standard Part",
 };

@@ -76,6 +76,7 @@ import { areaProperties, boxByFaces, measureArea as trueArea, measureVolume, nor
 import { coneApexV, unrollFace } from "./unroll";
 import { looseFaces, offsetFaces, ruled, stitch } from "./surfaceOps";
 import { flangeParts, flatPattern } from "./sheetMetal";
+import { chainLoops, pinSpots } from "../production/cutting";
 import { centreDistance, gearFault, gearOutline, meshTurn } from "./gear";
 import { BEARING, DOWELS, HEX, SOCKET, WASHER } from "../doc/stdParts";
 import { cutList, frameLayout, frameSegments, halfSpace as slabOff, memberSolid, profileFault, profileName } from "./frame";
@@ -744,6 +745,41 @@ export async function query(features: Feature[], kind: string, args: unknown): P
       const onlyA = fuzzyBoolean("cut", shapeA, other) as Shape3D | null;
       const onlyB = fuzzyBoolean("cut", other, shapeA) as Shape3D | null;
       return { volumeA: vol(shapeA), volumeB: vol(other), onlyA: vol(onlyA), onlyB: vol(onlyB), meshA: meshOf(onlyA), meshB: meshOf(onlyB) };
+    }
+    case "faceLoops": {
+      // {faces?, bodies?}: flat outlines to cut - each face's edges laid flat in its own plane (a body: its biggest
+      // flat face). Each: {id, name, loops, thickness} (how thick the body is square to it).
+      const out: { id: string; loops: [number, number][][]; thickness: number }[] = [];
+      const flatOf = (face: Face, body: Shape3D, id: string) => {
+        if (face.geomType !== "PLANE") throw new Error("Only a flat face can be laid out to cut");
+        const pl = planeOf(face);
+        const n = norm(pl.normal);
+        const X = norm(xDirFor(n));
+        const Y = cross(n, X);
+        const to2 = (p: Vec3): [number, number] => [dot(sub(p, pl.origin), X), dot(sub(p, pl.origin), Y)];
+        const loops = chainLoops(face.edges.map((e) => edgePoints(e).map(to2)));
+        const along = body.edges.flatMap((e) => [0, 0.5, 1].map((k) => dot(sub(e.pointAt(k).toTuple() as Vec3, pl.origin), n)));
+        out.push({ id, loops, thickness: Math.max(...along) - Math.min(...along) });
+      };
+      for (const ref of (a.faces as FaceRef[]) ?? []) {
+        const body = ctx.bodies.get(ref.body);
+        if (!body) throw new Error("That body is not there");
+        flatOf(resolveFace(body, ref), body, ref.body);
+      }
+      for (const id of (a.bodies as string[]) ?? []) {
+        const body = ctx.bodies.get(id);
+        if (!body) throw new Error("That body is not there");
+        let best: Face | null = null;
+        let area = 0;
+        for (const face of body.faces) {
+          if (face.geomType !== "PLANE") continue;
+          const ar = measureArea(face);
+          if (ar > area) (area = ar), (best = face);
+        }
+        if (!best) throw new Error("It has no flat face to cut it out by");
+        flatOf(best, body, id);
+      }
+      return out;
     }
     case "edgePoints": {
       // {edges, n?}: points along each edge (the curvature comb samples them).
@@ -4103,6 +4139,50 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       return;
     }
 
+    case "printSplit": {
+      const body = need(bodies, f.body);
+      if (!(len(f.plane.normal) > 1e-9)) throw new Error("Pick the plane to split it on");
+      if (f.pins > 0 && !(f.pinDiameter > 0 && f.pinDepth > 0)) throw new Error("The pins need a diameter and a depth");
+      const n = norm(f.plane.normal);
+      const plane: PlaneDef = { origin: f.plane.origin, normal: n, xDir: xDirFor(n) };
+      const half = halfSpace(plane, body);
+      let a = body.cut(half) as Shape3D;
+      let b = body.intersect(half) as Shape3D;
+      if (isEmpty(a) || isEmpty(b)) throw new Error("The plane does not cut through the body");
+      // Pins: on the cut face, clear of its edges, as far apart as they go.
+      const spots: Vec3[] = [];
+      if (f.pins > 0) {
+        const X = norm(plane.xDir);
+        const Y = cross(n, X);
+        const to2 = (p: Vec3): [number, number] => [dot(sub(p, plane.origin), X), dot(sub(p, plane.origin), Y)];
+        const runs: [number, number][][] = [];
+        for (const face of b.faces) {
+          if (face.geomType !== "PLANE") continue;
+          const pl = planeOf(face);
+          if (Math.abs(Math.abs(dot(pl.normal, n)) - 1) > 1e-6 || Math.abs(dot(sub(pl.origin, plane.origin), n)) > 1e-4) continue;
+          for (const e of face.edges) runs.push(edgePoints(e).map(to2));
+        }
+        const r = (f.pinDiameter + f.clearance) / 2;
+        for (const [u, v] of pinSpots(chainLoops(runs), Math.round(f.pins), r + Math.max(1, r)))
+          spots.push(add(plane.origin, add(scale(X, u), scale(Y, v))));
+        if (spots.length < Math.round(f.pins)) editNotes.push(`Room for ${spots.length} of the ${Math.round(f.pins)} pins on the cut face`);
+      }
+      const r = (f.pinDiameter + f.clearance) / 2;
+      for (const c of spots) {
+        const hole = makeCylinder(r, 2 * f.pinDepth, sub(c, scale(n, f.pinDepth)), n) as Shape3D;
+        a = fuzzyBoolean("cut", a, hole);
+        b = fuzzyBoolean("cut", b, hole);
+      }
+      bodies.set(f.body, a);
+      bodies.set(f.id, b);
+      if (f.pinBodies !== false)
+        spots.forEach((c, k) => {
+          // A pin a little short of both holes (room for glue, and so it never holds them apart).
+          const L = 2 * f.pinDepth - 0.6;
+          bodies.set(`${f.id}:${k + 2}`, makeCylinder(f.pinDiameter / 2, L, sub(c, scale(n, L / 2)), n) as Shape3D);
+        });
+      return;
+    }
     case "mold": {
       const part = need(bodies, f.body);
       if (!(f.margin > 0)) throw new Error("The mould's wall (margin) must be more than 0");
