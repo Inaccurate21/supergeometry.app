@@ -4,13 +4,14 @@
 // variables, and a button for it at the left, over the calculator".
 
 import type { ProjectDoc } from "../doc/types";
+import { applyConfig, isAsConfig, saveConfig } from "../doc/configurations";
 import { bareExpr, evaluate, fmtLen, withUnitOf } from "../units";
 import { besideButton } from "./calculator";
 import { el } from "./ui";
 
 export interface VariablesHost {
   readonly store: { readonly doc: ProjectDoc; commit(fn: (d: ProjectDoc) => void): void; onChange?(fn: () => void): void };
-  ui: { toast(text: string, kind?: "error"): void };
+  ui: { toast(text: string, kind?: "error"): void; dialog(title: string, fields: { key: string; label: string; value: string }[], note?: string): Promise<Record<string, string> | null> };
   renameVar(from: string, to: string): string | null;
   setVar(name: string, expr: string): boolean;
   /** New Variable (its own window); resolves with the name made. */
@@ -130,6 +131,7 @@ function draw(): void {
     row.append(name, value, del, info);
     w.append(row);
   }
+  w.append(configRow(app));
   const foot = el("div", "sel-filter-profiles");
   const add = el("button", "sel-filter-btn", "+ New Variable");
   add.addEventListener("click", () => void app.newVariable().then(() => draw()));
@@ -143,4 +145,68 @@ function draw(): void {
   tags.title = "A tag on the model where each variable acts";
   foot.append(add, tags);
   w.append(foot);
+}
+
+/**
+ * Configurations: versions of the part (its variables' values, its steps on or off), chosen from a list - put on the
+ * project at once - saved from it as it is now, or deleted.
+ */
+function configRow(app: VariablesHost): HTMLElement {
+  const doc = app.store.doc;
+  const box = el("div", "var-configs");
+  const list = doc.configurations ?? [];
+  const now = list.find((c) => c.name === doc.activeConfig);
+  const label = el("div", "var-info", list.length ? `Configuration${now && !isAsConfig(doc, now) ? " (changed since)" : ""}` : "Configurations: none yet - save the part as it is as one");
+  box.append(label);
+  const row = el("div", "var-row");
+  if (list.length) {
+    const pick = document.createElement("select");
+    pick.className = "var-value";
+    for (const c of list) {
+      const o = document.createElement("option");
+      o.value = c.name;
+      o.textContent = c.name;
+      o.selected = c.name === doc.activeConfig;
+      pick.append(o);
+    }
+    if (!now) {
+      const o = document.createElement("option");
+      o.value = "";
+      o.textContent = "-";
+      o.selected = true;
+      pick.prepend(o);
+    }
+    pick.addEventListener("change", () => {
+      const c = (app.store.doc.configurations ?? []).find((x) => x.name === pick.value);
+      if (!c) return;
+      app.store.commit((d) => applyConfig(d, c));
+      draw();
+    });
+    row.append(pick);
+  }
+  const save = el("button", "sel-filter-btn", "Save as…");
+  save.title = "The part as it is now (its variables, the steps switched off) saved as a configuration";
+  save.addEventListener("click", async () => {
+    const got = await app.ui.dialog("Save configuration", [{ key: "name", label: "Name", value: doc.activeConfig ?? `Configuration ${list.length + 1}` }], "Its variables' values and the steps switched off now.");
+    const name = got?.name.trim();
+    if (!name) return;
+    app.store.commit((d) => saveConfig(d, name));
+    draw();
+  });
+  row.append(save);
+  if (now) {
+    const del = el("button", "sel-filter-btn", "🗑");
+    del.title = `Delete the configuration ${now.name} (the part stays as it is)`;
+    del.addEventListener("click", () => {
+      app.store.commit((d) => {
+        d.configurations = (d.configurations ?? []).filter((c) => c.name !== now.name);
+        if (!d.configurations.length) delete d.configurations;
+        delete d.activeConfig;
+      });
+      draw();
+    });
+    row.append(del);
+  }
+  box.append(row);
+  return box;
 }

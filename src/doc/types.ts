@@ -1278,6 +1278,10 @@ export interface ProjectDoc {
   colors?: Record<string, string>;
   /** See-through bodies: opacity 0–1 by body id (missing: solid). */
   opacity?: Record<string, number>;
+  /** Configurations: versions of the part, each its variables' values and its steps on or off (configurations.ts). */
+  configurations?: Configuration[];
+  /** The configuration put on last. */
+  activeConfig?: string;
   /** How single faces look: a colour of their own, an image laid on them (a decal: a label, a logo). Shown, not made. */
   faceLooks?: FaceLook[];
   /** BIM: the material of each body (a material id, by body id). */
@@ -1296,6 +1300,14 @@ export interface ProjectDoc {
   ground?: string;
   /** Assemblies: where the parts were left - each joint's value by its id (0, or missing: as modelled), and how far they are pulled apart (0 to 1). */
   pose?: { values: Record<string, number>; exploded?: number };
+}
+
+/** A version of the part: its variables' values, and the steps (of those there were) switched off in it. */
+export interface Configuration {
+  name: string;
+  values: Record<string, string>;
+  steps: string[];
+  off: string[];
 }
 
 /** A face's own look (see ProjectDoc.faceLooks). */

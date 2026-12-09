@@ -618,6 +618,14 @@ function cleanLooks(doc: ProjectDoc): void {
 export function migrate(raw: unknown): ProjectDoc {
   const out = migrate0(raw);
   cleanLooks(out);
+  // Configurations from a file: names, values as text, step ids as text (anything else dropped).
+  if (out.configurations !== undefined) {
+    const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+    out.configurations = Array.isArray(out.configurations)
+      ? out.configurations.flatMap((c) => (c && typeof c.name === "string" && c.values && typeof c.values === "object" ? [{ name: c.name, values: Object.fromEntries(Object.entries(c.values).filter((e): e is [string, string] => typeof e[1] === "string")), steps: strs(c.steps), off: strs(c.off) }] : []))
+      : undefined;
+    if (!out.configurations?.length) delete out.configurations;
+  }
   // One step, once: a step saved several times over (a tool's Done run again after it had closed put the same step
   // in again) is kept where it first stands - the others built nothing and only crowded History.
   const seen = new Set<string>();
