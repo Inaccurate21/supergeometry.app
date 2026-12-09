@@ -47,6 +47,16 @@ const boss = (more: Record<string, unknown> = {}): Feature =>
   check("ribs longer than the room they have stop at the walls", !a.err && near(lo[0], 0, 1e-6) && near(lo[1], 0, 1e-6) && near(hi[0], 60, 1e-6) && health(a.body!).healthy, `${lo} ${hi} ${a.errors}`);
 }
 {
+  // By the edge of a plate: a rib 5 long pointing at the edge 2 away from the post stops at the edge (it ran on
+  // past it, a fin in the air beside the plate) - the same as a rib 2 long.
+  const plate = block("P", 40, 40, 3);
+  const top = faceRef("P", facing((await after(plate, "P")).r, [0, 0, 1])[0]);
+  const one = (reach: number) => after([...plate, boss({ face: top, at: [5, 20, 3], ribs: 1, ribAngle: 180, ribReach: reach })], "P");
+  const a = await one(5);
+  const want = volume((await one(2)).body);
+  check("a rib pointing past a plate's edge stops at the edge", !a.err && near(box(a.body!)[0][0], 0, 1e-6) && near(volume(a.body), want, 1e-4) && health(a.body!).healthy, `${box(a.body!)[0]} ${volume(a.body)} want ${want} ${a.errors}`);
+}
+{
   const a = await after([...tray, boss({ at: [200, 20, 2] })], "B");
   check("off the body: refused, in words", !!a.err && /off the body/.test(a.err), a.err);
   const b = await after([...tray, boss({ hole: 7 })], "B");

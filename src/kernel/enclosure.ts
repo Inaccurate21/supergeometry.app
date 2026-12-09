@@ -89,6 +89,20 @@ export function bossOn(body: Shape3D, f: BossFeature, at: Vec3, out: Vec3): Shap
         }
         reach = hi - R + Math.min(0.2, t / 2);
       }
+      // No further than the face goes under it. (By the edge of a plate a rib ran on past it, a fin standing out
+      // into the air beside the part.)
+      const eps = Math.max(1e-3, t * 0.02);
+      const under = (s: number): Vec3 => sub(add(at, scale(d, s)), scale(out, eps));
+      const gone = inside(body, Array.from({ length: N }, (_, i) => under(far(i + 1)))).indexOf(false);
+      if (gone >= 0) {
+        let [lo, hi] = [far(gone), far(gone + 1)];
+        for (let i = 0; i < 12; i++) {
+          const m = (lo + hi) / 2;
+          if (inside(body, [under(m)])[0]) lo = m;
+          else hi = m;
+        }
+        reach = Math.min(reach, lo - R);
+      }
       if (!(reach > 1e-3)) continue;
       const q = (s: number, up: number): Vec3 => add(add(add(at, scale(d, s)), scale(out, up)), scale(v, -t / 2));
       post = post.fuse(prism([q(from, 0), q(R + reach, 0), q(R + reach, land), q(from, top)], scale(v, t))) as Shape3D;
