@@ -3875,6 +3875,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       bodies.set(f.edge.body, staysClosed(eb, moveEdge(eb, f.edge, move, f.scale ?? 1)));
       return;
     }
+    default:
+      // A step of a kind this app does not have (a project from a newer one, or a file made by hand): it was passed
+      // over without a word, and what it did was missing from the model.
+      throw new Error(`This step is of a kind this version of the app does not know ("${String((f as { type?: unknown }).type)}") - reload the page to update`);
   }
 }
 

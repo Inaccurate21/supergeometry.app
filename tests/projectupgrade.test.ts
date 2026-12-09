@@ -38,4 +38,11 @@ const ring = used(old([{ id: "b", kind: "circle", center: [0, 0], radius: 10 }, 
 check("a ring of two circles, the big one used: the ring", same(ring, [235.5]), ring);
 const u = used(old([{ id: "p", kind: "polyline", closed: true, points: [[0, 0], [30, 0], [30, 30], [20, 30], [20, 5], [10, 5], [10, 30], [0, 30]] }], ["p"]));
 check("a U, its centroid between its arms: the U", same(u, [650]), u);
+{
+  // A step of a kind this app does not know (a newer app's, or a file made by hand): said so, not passed over.
+  const { after, block } = await import("./kit");
+  const d = parseProject(JSON.stringify({ format: "super", version: 2, name: "p", features: [...block("b", 10, 10, 10), { id: "x", name: "Zap 01", type: "zap" }] }));
+  const { errors } = await after(d.features);
+  check("a step of an unknown kind is named as one the app does not know", errors.some((e) => e.startsWith("x:") && /does not know \("zap"\)/.test(e)), errors);
+}
 done();
