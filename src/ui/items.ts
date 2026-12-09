@@ -44,6 +44,9 @@ export interface ItemsHandlers {
   copyComponent?(id: string): void;
   /** A linked component brought up to date with the project it is from. */
   updateLink?(id: string): void;
+  /** A section kept in the Browser put back (the cut as it was saved). */
+  applySection?(id: string): void;
+  renameSection?(id: string): void;
   /** A linked component's own menu (update, update all, let go of the link, open its project). */
   linkMenu?(id: string, x: number, y: number): void;
   /** Its project changed since it was brought in. */
@@ -125,7 +128,7 @@ export class ItemsPanel {
     // click that's in progress would swallow that click).
     const d = this.store.doc;
     const sig = JSON.stringify([
-      d.hidden, d.names, d.folders, d.browserOrder, this.h.isolated(), d.units, d.views, d.selectionSets?.map((x) => [x.id, x.name, x.items.length]), d.joints?.map((j) => [j.id, j.name]), settings.value.showAxes, settings.value.showOriginPlanes, settings.value.originPlanes, [...this.checked], this.picking, this.moving, [...this.collapsed], [...this.selectedIds], this.used,
+      d.hidden, d.names, d.folders, d.browserOrder, this.h.isolated(), d.units, d.views, d.selectionSets?.map((x) => [x.id, x.name, x.items.length]), d.sections?.map((x) => [x.id, x.name]), d.joints?.map((j) => [j.id, j.name]), settings.value.showAxes, settings.value.showOriginPlanes, settings.value.originPlanes, [...this.checked], this.picking, this.moving, [...this.collapsed], [...this.selectedIds], this.used,
       result?.bodies.map((b) => [b.id, b.name]),
       d.features.filter((f) => ["sketch", "plane", "axis", "image"].includes(f.type)).map((f) => [f.id, f.name, f.type]),
     ]);
@@ -188,6 +191,26 @@ export class ItemsPanel {
         li.append(del);
       }
       this.simpleRow("plus", "Save current view", () => this.h.saveView(), "browser-add");
+    }
+    // Sections kept under a name (Section View → Save Section): a tap puts the cut back; renamed, deleted here.
+    const secs = d.sections ?? [];
+    if (secs.length && category("Sections", secs.length)) {
+      for (const sec of secs) {
+        const li = this.simpleRow("section", sec.name, () => this.h.applySection?.(sec.id));
+        li.title = "Tap to cut the view here again";
+        const ren = el("button", "icon-btn");
+        ren.title = "Rename";
+        ren.innerHTML = icons.rename;
+        ren.addEventListener("click", (e) => {
+          e.stopPropagation();
+          this.h.renameSection?.(sec.id);
+        });
+        const del = el("button", "icon-btn");
+        del.title = "Delete the section";
+        del.innerHTML = icons.trash;
+        del.addEventListener("click", (e) => (e.stopPropagation(), this.store.commit((x) => (x.sections = (x.sections ?? []).filter((y) => y.id !== sec.id))), this.render(this.last)));
+        li.append(ren, del);
+      }
     }
     // Selection sets (as Fusion's): a tap picks one again; ↻ keeps what is picked now in it; the pencil renames it.
     const sets = d.selectionSets ?? [];

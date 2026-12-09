@@ -400,6 +400,22 @@ export class App implements AppContext {
       copyComponent: (id) => void this.copyComponent(id),
       updateLink: (id) => void this.updateLinkedComponent(id),
       linkMenu: (id) => void this.linkedComponentMenu(id),
+      applySection: (id) => {
+        const sec = this.store.doc.sections?.find((x) => x.id === id);
+        if (!sec) return;
+        this.setSection(structuredClone(sec.state));
+        this.setTool(new SectionTool(this));
+        this.ui.toast(`${sec.name}: the view is cut there again`);
+      },
+      renameSection: (id) =>
+        void (async () => {
+          const sec = this.store.doc.sections?.find((x) => x.id === id);
+          if (!sec) return;
+          const got = await this.ui.dialog("Rename the section", [{ key: "name", label: "Name", value: sec.name }]);
+          const name = got?.name.trim();
+          if (name) this.store.commit((d) => (d.sections = (d.sections ?? []).map((x) => (x.id === id ? { ...x, name } : x))));
+          this.items.render(this.result);
+        })(),
       linkStale: (id) => this.staleLinkIds.has(id),
       makeComponent: (ids) => void this.makeComponent(ids),
       applySelectionSet: (id) => this.applySelectionSet(id),
@@ -836,6 +852,10 @@ export class App implements AppContext {
     this.sectionBox = b;
     this.view.setSectionBox(b);
     this.refreshTools();
+  }
+
+  refreshItems(): void {
+    this.items.render(this.result);
   }
 
   setSection(s: SectionState | null): void {

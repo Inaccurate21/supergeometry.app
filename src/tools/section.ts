@@ -1,6 +1,7 @@
 import type { PlaneDef, Vec3 } from "../doc/types";
 import { add, cross, dot, niceStep, norm, scale, sub } from "../geom";
 import { fmtLen } from "../units";
+import { tr } from "../i18n";
 import type { ToolPointer } from "../view/input";
 import { DragTyping } from "./dragTyping";
 import { axisDrag, Handle, TurnHandle } from "./handles";
@@ -16,17 +17,33 @@ export interface SectionState {
   only?: boolean;
   /** 2D: seen straight on, flat like a drawing, the edges beyond the cut drawn. */
   flat?: boolean;
+  /** How far it has been tipped (about its across direction) and swung (about its up direction), in degrees. */
+  tilt?: [number, number];
+}
+
+/** A section kept under a name in the Browser (as Fusion keeps its section analyses). */
+export interface SavedSection {
+  id: string;
+  name: string;
+  state: SectionState;
 }
 
 export interface SectionHost extends AppContext {
   section: SectionState | null;
   setSection(s: SectionState | null): void;
+  /** The Browser drawn again (a section kept in it). */
+  refreshItems?(): void;
 }
 
 /** The plane the view is cut with (offset and flip applied). */
 export function sectionPlane(s: SectionState): PlaneDef {
   const n: Vec3 = s.flipped ? scale(s.plane.normal, -1) : s.plane.normal;
   return { origin: add(s.plane.origin, scale(s.plane.normal, s.offset)), normal: n, xDir: s.plane.xDir };
+}
+
+/** Degrees as they read: to a tenth, no trailing zeros. */
+function trimDeg(d: number): string {
+  return String(Math.round(d * 10) / 10);
 }
 
 /** A direction turned by an angle (radians) about an axis (a unit vector). */
@@ -46,7 +63,9 @@ export function turnSection(s: SectionState, about: "x" | "y", angle: number): S
   const xDir = norm(turned(s.plane.xDir, axis, angle));
   // (No longer the face it was cut from: a plane placed on it goes where the cut is.)
   const { inset: _i, ...rest } = s;
-  return { ...rest, plane: { origin: sub(at, scale(normal, s.offset)), normal, xDir } };
+  const t: [number, number] = [...(s.tilt ?? [0, 0])] as [number, number];
+  t[about === "x" ? 0 : 1] = Math.round((t[about === "x" ? 0 : 1] + (angle * 180) / Math.PI) * 1e6) / 1e6;
+  return { ...rest, plane: { origin: sub(at, scale(normal, s.offset)), normal, xDir }, tilt: t };
 }
 
 /** The section with its arrow moved to `at`, a point on the cut: the cut where it was, turned about there from now on. */
@@ -165,6 +184,9 @@ export class SectionTool implements Tool {
       title: "Section View",
       items: [
         { type: "number", label: "Offset", value: s.offset, kind: "length", onInput: (v) => this.setOffset(v) },
+        // Its tilt, typed (the curved arrows set it too): about its across direction, then its up direction.
+        { type: "number", label: "Tilt", value: s.tilt?.[0] ?? 0, kind: "angle", onInput: (v) => this.setTilt("x", v) },
+        { type: "number", label: "Swing", value: s.tilt?.[1] ?? 0, kind: "angle", onInput: (v) => this.setTilt("y", v) },
         // (The cut as it is now: one dragged, turned or typed since the panel was made went back to where it was.)
         { type: "button", label: "Flip", icon: "flip", onClick: () => this.restyle({ flipped: !this.app.section!.flipped }) },
         { type: "toggle", label: "Section only", value: !!s.only, onChange: (v) => this.restyle({ only: v || undefined, flat: v ? undefined : s.flat }) },
@@ -179,6 +201,7 @@ export class SectionTool implements Tool {
         },
         { type: "button", label: "Normal to Section", icon: "normal", onClick: () => this.lookAtCut() },
         { type: "button", label: "Add Plane", icon: "plane", onClick: () => this.placePlane() },
+        { type: "button", label: "Save Section", icon: "plus", onClick: () => void this.saveSection() },
       ],
       actions: [{ id: "delete", label: "Delete Section", icon: "trash", run: () => (this.app.setSection(null), this.dropHandles(), this.askForPlane()) }],
       onDone: () => this.app.setTool(null),
@@ -212,11 +235,39 @@ export class SectionTool implements Tool {
     this.app.ui.toast(`${id.name} placed on the cut`);
   }
 
+  /** Tipped or swung to this many degrees (from how it was first put). */
+  private setTilt(about: "x" | "y", deg: number): void {
+    const s = this.app.section;
+    if (!s) return;
+    const now = s.tilt?.[about === "x" ? 0 : 1] ?? 0;
+    if (Math.abs(deg - now) < 1e-9) return;
+    this.app.setSection(turnSection(s, about, ((deg - now) * Math.PI) / 180));
+    const t = this.app.section!.tilt ?? [0, 0];
+    this.app.ui.updatePanelValues([this.app.section!.offset, t[0], t[1]]);
+    this.placeHandle();
+  }
+
+  /** The section as it is, kept under a name in the Browser (Sections): a tap there puts it back. */
+  private async saveSection(): Promise<void> {
+    const s = this.app.section;
+    if (!s) return;
+    const list = this.app.store.doc.sections ?? [];
+    let n = list.length + 1;
+    while (list.some((x) => x.name === `Section ${n}`)) n++;
+    const got = await this.app.ui.dialog("Save Section", [{ key: "name", label: "Name", value: `Section ${n}` }]);
+    const name = got?.name.trim();
+    if (!name) return;
+    const id = `section-${Date.now().toString(36)}`;
+    this.app.store.commit((d) => (d.sections = [...(d.sections ?? []).filter((x) => x.name !== name), { id, name, state: structuredClone(s) }]));
+    this.app.refreshItems?.();
+    this.app.ui.toast(`${name} kept in the Browser (Sections)`);
+  }
+
   private setOffset(v: number): void {
     const s = this.app.section;
     if (!s) return;
     this.app.setSection({ ...s, offset: v });
-    this.app.ui.updatePanelValues([v]);
+    this.app.ui.updatePanelValues([v, s.tilt?.[0] ?? 0, s.tilt?.[1] ?? 0]);
     this.placeHandle();
   }
 
@@ -269,7 +320,11 @@ export class SectionTool implements Tool {
       const deg = Math.max(-180, Math.min(180, Math.round((rad * 180) / Math.PI)));
       this.app.setSection(turnSection(t.s0, t.about, (deg * Math.PI) / 180));
       this.placeHandle();
-      this.app.ui.setLabel(p.x, p.y, `${deg}°`);
+      // (A finger covers what is under it: the angle shown well above it; with a mouse, by the pointer.)
+      const tilt = this.app.section!.tilt ?? [0, 0];
+      const lift = p.type === "touch" ? 72 : 0;
+      this.app.ui.setLabel(p.x, p.y - lift, `${deg >= 0 ? "+" : ""}${deg}° (${tr(t.about === "x" ? "tilt" : "swing")} ${trimDeg(tilt[t.about === "x" ? 0 : 1])}°)`);
+      this.app.ui.updatePanelValues([this.app.section!.offset, tilt[0], tilt[1]]);
       return;
     }
     const s = this.app.section;
@@ -280,7 +335,7 @@ export class SectionTool implements Tool {
     const raw = this.dragging.o0 + axisDrag(this.app.view, base, s.plane.normal, this.dragging.from, p);
     const step = niceStep(this.app.view.cam.worldPerPixel(this.app.view.height) * 4);
     this.setOffset(Math.round(raw / step) * step);
-    this.app.ui.setLabel(p.x, p.y, fmtLen(this.app.section!.offset));
+    this.app.ui.setLabel(p.x, p.y - (p.type === "touch" ? 72 : 0), fmtLen(this.app.section!.offset));
   }
 
   up(): void {

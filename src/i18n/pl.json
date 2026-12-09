@@ -5686,5 +5686,15 @@
  "Calculations done before: tap one to use its result, hold it for the calculation itself": "Wcześniejsze obliczenia: stuknij, by wstawić wynik, przytrzymaj, by wstawić samo wyrażenie",
  "History ({0})": "Historia ({0})",
  "No calculations yet": "Brak obliczeń",
- "Tap: its result · hold or right-click: the calculation": "Stuknij: wynik · przytrzymaj lub prawy przycisk: wyrażenie"
+ "Tap: its result · hold or right-click: the calculation": "Stuknij: wynik · przytrzymaj lub prawy przycisk: wyrażenie",
+ "Sections": "Przekroje",
+ "Swing": "Obrót",
+ "tilt": "pochylenie",
+ "swing": "obrót",
+ "Save Section": "Zapisz przekrój",
+ "{0} kept in the Browser (Sections)": "{0} zapisany w Przeglądarce (Przekroje)",
+ "{0}: the view is cut there again": "{0}: widok znów przecięty w tym miejscu",
+ "Tap to cut the view here again": "Stuknij, by znów przeciąć tu widok",
+ "Delete the section": "Usuń przekrój",
+ "Rename the section": "Zmień nazwę przekroju"
 }
