@@ -9740,7 +9740,20 @@ function bodyList(ids: string[], bodies: Bodies, what: "tools" | "bodies", given
   const add = (id: string) => {
     if (out.includes(id)) return;
     out.push(id);
-    for (const p of whole) if (p.slice(p.indexOf(":") + 1) === id) for (const k of [...bodies.keys()]) if (k.startsWith(`${p}:`) && /^\d+$/.test(k.slice(p.length + 1))) add(k);
+    const of = new Set([...whole].filter((p) => p.slice(p.indexOf(":") + 1) === id));
+    // A copy made since (its pattern, taken whole, made longer): its own copies by a later pattern are taken whole
+    // too, where those of every copy picked are. (A grid of pegs - a row, the whole row patterned again - cut from a
+    // plate: the row made longer, the new peg of the second row was left standing.)
+    const m = copyOf(id);
+    if (m && whole.has(m[1]) && !ids.includes(id)) {
+      const orig = m[1].slice(m[1].indexOf(":") + 1);
+      const sibs = ids.filter((k) => k.startsWith(`${m[1]}:`) && /^\d+$/.test(k.slice(m[1].length + 1)));
+      for (const p of whole) {
+        const step = p.slice(0, p.indexOf(":"));
+        if (p === `${step}:${orig}` && sibs.length && sibs.every((k) => whole.has(`${step}:${k}`))) of.add(`${step}:${id}`);
+      }
+    }
+    for (const p of of) for (const k of [...bodies.keys()]) if (k.startsWith(`${p}:`) && /^\d+$/.test(k.slice(p.length + 1))) add(k);
   };
   for (const id of ids) {
     const m = copyOf(id);

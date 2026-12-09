@@ -83,4 +83,20 @@ for (const [name, B, known, left = 1] of tools) {
     say(!g.errors.length && !g.unsound.length && g.ids.join() === "A" && near(g.vol.A, n * VA), `...the row made ${n} long: one body, ${n} blocks`, `${g.errors.join(" | ")} ${g.ids} ${g.vol.A}`);
   }
 }
+{
+  // A grid of pegs (r 3, through the block): a row of 3 along x, 10 apart, the whole row patterned again 10 along y.
+  // Every peg subtracted. The row made longer or shorter: a hole for every peg of both rows (the second row's new
+  // peg was left standing).
+  const peg = cylinder("pg", 3, 30, 5, 5, -5);
+  const row = (count: number): Feature => ({ id: "P", name: "P", type: "transform", bodies: ["pg"], copy: true, op: { kind: "linear", dir: [1, 0, 0], spacing: 10, count } }) as Feature;
+  const grid = { id: "Q", name: "Q", type: "transform", bodies: ["pg", "P:pg:0", "P:pg:1"], copy: true, op: { kind: "linear", dir: [0, 1, 0], spacing: 10, count: 2 } } as Feature;
+  const cut = { id: "op", name: "op", type: "boolean", op: "subtract", target: "A", tools: ["pg", "P:pg:0", "P:pg:1", "Q:pg:0", "Q:P:pg:0:0", "Q:P:pg:1:0"] } as Feature;
+  const made = await after([...A, ...peg, row(3), grid, cut]);
+  const kept = [grid, cut].map((f) => ({ ...f, whole: made.r.whole?.[f.id] }) as Feature);
+  const hole = Math.PI * 9 * 20;
+  for (const n of [4, 2]) {
+    const g = await build([...A, ...peg, row(n), ...kept]);
+    say(!g.errors.length && !g.unsound.length && g.ids.join() === "A" && near(g.vol.A, VA - 2 * n * hole, 1e-6 * VA), `a grid of pegs cut from a block, its row made ${n} long: ${2 * n} holes, no peg left`, `${g.errors.join(" | ")} ${g.ids} ${((VA - g.vol.A) / hole).toFixed(3)}`);
+  }
+}
 done();
