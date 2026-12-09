@@ -89,7 +89,7 @@ import { Ghost } from "./tools/ghost";
 import { onGuideOff, setDemoMode, showGuide } from "./ui/toolDemo";
 import { ADDED, REMOVED } from "./tools/changeOutline";
 import { arrangement, drawnRegions, materialRegions } from "./sketch/regions";
-import { evaluate, isValue, setUnits, setVariables, fmtLen, toDisplay, trim } from "./units";
+import { evaluate, isValue, setUnits, setVariables, fmtLen, toDisplay, trim, valueAt } from "./units";
 import { InputRouter } from "./view/input";
 import { pickTolerance } from "./device";
 import { ViewCube } from "./view/viewcube";
@@ -98,6 +98,7 @@ import { HelpPanel } from "./ui/help";
 import { icons } from "./ui/icons";
 import { openVersions } from "./ui/versionsWindow";
 import { RenderTool } from "./tools/renderTool";
+import { openScripts } from "./ui/scriptsWindow";
 import { Updates } from "./ui/update";
 import { Offline } from "./ui/offline";
 import { Install, isInstalled, isIOS, notice } from "./ui/install";
@@ -2497,6 +2498,7 @@ export class App implements AppContext {
           },
           // A picture as a photograph; the project as it was at named points.
           { id: "renderM", label: "Render", icon: "eye", sub: "a photograph-like picture", beta: true, run: () => this.setTool(new RenderTool(this)) },
+          { id: "scripts", label: "Scripts", icon: "menu", sub: "a few lines that make steps (macros)", beta: true, run: () => this.scripts() },
           { id: "versionsM", label: "Versions", icon: "file", sub: "the project kept under a name, to come back to", run: () => void this.versions() },
         ],
       },
@@ -2738,6 +2740,7 @@ export class App implements AppContext {
     app("saveas", "Save as…", undefined, () => void this.saveProjectAs());
     app("versions", "Versions", undefined, () => void this.versions());
     app("render", "Render", undefined, () => this.setTool(new RenderTool(this)));
+    app("scripts", "Scripts", undefined, () => this.scripts());
     app("search", "Search commands", "Ctrl+F", () => this.searchCommands());
     app("all", "Select all", "Ctrl+A", () => this.tool.selectAll?.());
     app("through", "Select Through", "Ctrl+Shift+S", () => this.view.setSelectThrough(!this.view.selectThrough));
@@ -3456,6 +3459,36 @@ export class App implements AppContext {
     const snap = picture || document.visibilityState === "hidden";
     this.projectKept = true;
     await keepProject(id, this.store.doc.name, text, snap ? this.viewPicture() : undefined);
+  }
+
+  /** More → Scripts: steps made by a few lines of code, added together. */
+  scripts(): void {
+    openScripts({
+      ui: this.ui,
+      doc: () => this.store.doc,
+      bodies: () => this.view.bodyList.map((b) => ({ id: b.id, name: b.name })),
+      values: () => {
+        const vars = this.store.doc.variables ?? [];
+        const out: Record<string, number> = {};
+        for (const v of vars) {
+          const n = valueAt(v.name, 1, vars);
+          if (n !== null) out[v.name] = n;
+        }
+        return out;
+      },
+      apply: (features, variables) => {
+        this.setTool(null);
+        this.store.commit((d) => {
+          d.variables ??= [];
+          for (const v of variables) {
+            const at = d.variables.findIndex((x) => x.name === v.name);
+            if (at >= 0) d.variables[at] = v;
+            else d.variables.push(v);
+          }
+          d.features.push(...structuredClone(features));
+        });
+      },
+    });
   }
 
   /** File → Versions: the project's named versions (kept on this device with it). */

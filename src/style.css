@@ -11183,3 +11183,35 @@ button.auto-size {
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
   background: repeating-conic-gradient(#ccc 0 25%, #eee 0 50%) 0 0 / 16px 16px;
 }
+
+/* More → Scripts */
+.dialog.scripts {
+  width: min(720px, calc(100vw - 24px));
+  max-height: calc(100vh - 32px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.scripts-pick {
+  min-height: 36px;
+}
+.scripts-code {
+  min-height: 240px;
+  flex: 1;
+  font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  tab-size: 2;
+  white-space: pre;
+  resize: vertical;
+}
+.scripts-help pre,
+.scripts-out {
+  white-space: pre-wrap;
+  font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  margin: 0;
+}
+.scripts-out:empty {
+  display: none;
+}
+.scripts-out.error {
+  color: #ff9a8a;
+}
