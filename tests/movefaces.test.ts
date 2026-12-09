@@ -108,6 +108,14 @@ const move = (faces: any[], translate: Vec3, rotate?: object) => run({ id: "mv",
   check("boss turned 30 degrees about its axis: the same size", !r.errors.length && Math.abs(r.dv) < 1e-3 && has(r.faces, [45, 12, 30]), r.errors);
 }
 {
+  // Moved where nothing of it would be left - the pocket wholly off the body, pulled out past its depth, the boss
+  // pushed in past its height: each went through and the feature was gone without a word. Refused now, saying so.
+  for (const [what, faces, t] of [["pocket moved wholly off the body", groups.pocket, [-30, 0, 0]], ["pocket pulled 10 out (8 deep)", groups.pocket, [0, 0, 10]], ["boss pushed 12 in (10 high)", groups.boss, [0, 0, -12]]] as [string, any[], Vec3][]) {
+    const r = await move(faces, t);
+    check(`${what}: refused, saying nothing of it would be left`, r.errors.some((e: string) => /off the body, nothing of it left/.test(e)), { errors: r.errors, dv: r.dv });
+  }
+}
+{
   const some = groups.pocket.slice(0, 2);
   const r = await move(some, [0, 5, 0]);
   check("two walls of the pocket only: refused or the same size", r.errors.length > 0 || Math.abs(r.dv) < 1e-3, r.errors);

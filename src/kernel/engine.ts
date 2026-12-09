@@ -9258,9 +9258,16 @@ function moveFaceGroup(body: Shape3D, refs: FaceRef[], translate: Vec3, r?: { or
     if (!grown) volumes.set(out, volumeOf(solid));
     return out;
   };
+  // (A piece that no longer meets the body - a pocket moved wholly off it, pulled out past its depth, a boss pushed in
+  // past its height - went without a word: the feature was gone.)
+  const put = (op: "fuse" | "cut", s: Shape3D, piece: Shape3D): Shape3D => {
+    const next = checkedBoolean(op, s, piece);
+    if (!(Math.abs(Math.abs(volumeOf(next)) - Math.abs(volumeOf(s))) > Math.abs(volumeOf(piece)) * 1e-6)) throw new Error("That would move it off the body, nothing of it left - try a smaller value (Delete takes it away)");
+    return next;
+  };
   let out = plain;
-  for (const a of added) out = checkedBoolean("fuse", out, rooted(a));
-  for (const c of removed) out = checkedBoolean("cut", out, rooted(c));
+  for (const a of added) out = put("fuse", out, rooted(a));
+  for (const c of removed) out = put("cut", out, rooted(c));
   // (The feature's foot back in its face: one face again, not a seam round it.)
   try {
     out = unify(out, size);
