@@ -29,13 +29,15 @@ export interface Inserted {
   folder: string;
   /** Variables of the other project that this one already has under the same name with another value: this project's value is used. */
   clashes: string[];
+  /** Each of its steps' ids there, to the id it was given here. */
+  map: Record<string, string>;
 }
 
 /**
  * `src`'s steps put into `doc` (changed in place). `name`: the file's name, for the group and the folder.
  * `newId`: a fresh id for a step of the given type.
  */
-export function insertProjectInto(doc: ProjectDoc, given: ProjectDoc, name: string, newId: (type: string) => string): Inserted {
+export function insertProjectInto(doc: ProjectDoc, given: ProjectDoc, name: string, newId: (type: string) => string, opts: { ids?: Record<string, string>; at?: number } = {}): Inserted {
   // (A project in another unit: its formulas' plain numbers would be read in this one's - 2 in as 2 mm. Written as
   // they would be had its unit been changed to this one's, on a copy.)
   let src = given;
@@ -44,13 +46,16 @@ export function insertProjectInto(doc: ProjectDoc, given: ProjectDoc, name: stri
     keepSizes(src, given.units, doc.units);
   }
   const title = name.replace(/\.(super|tessel)$/i, "") || "Inserted";
-  const map = new Map(src.features.map((f) => [f.id, newId(f.type)]));
+  // (`ids`: the ids its steps had here before - a linked component brought up to date keeps them.)
+  const map = new Map(src.features.map((f) => [f.id, opts.ids?.[f.id] ?? newId(f.type)]));
   const re = <T>(v: T): T => JSON.parse(renameIn(JSON.stringify(v), map)) as T;
   const key = (id: string) => (JSON.parse(renameIn(JSON.stringify(id), map)) as string);
   const steps = re(src.features) as Feature[];
   // (A step's name is its own, even one that reads like an id.)
   steps.forEach((f, i) => (f.name = src.features[i].name));
-  doc.features.push(...steps);
+  // (`at`: where its steps were - a linked component's, brought up to date, stay before what is built on them.)
+  if (opts.at !== undefined && opts.at >= 0 && opts.at <= doc.features.length) doc.features.splice(opts.at, 0, ...steps);
+  else doc.features.push(...steps);
   const ids = steps.map((f) => f.id);
 
   // The variables its steps use: added where this project has none of that name.
@@ -94,7 +99,7 @@ export function insertProjectInto(doc: ProjectDoc, given: ProjectDoc, name: stri
   for (const [i, f] of (src.folders ?? []).entries()) theirs[i].parent = (f.parent && was.get(f.parent)) || folder;
   const filed = new Set(theirs.flatMap((f) => f.items));
   doc.folders = [...(doc.folders ?? []), { id: folder, name: title, items: ids.filter((id) => !filed.has(id)), fresh: ids }, ...theirs];
-  return { steps: ids, folder, clashes };
+  return { steps: ids, folder, clashes, map: Object.fromEntries(map) };
 }
 
 /**

@@ -1742,6 +1742,12 @@ export interface ItemFolder {
   fresh?: string[];
   /** A component: its bodies and sketches belong together - copied, pasted (into any tab) and kept as one. */
   component?: boolean;
+  /**
+   * A linked component: what another project of the list made, inserted - and brought up to date when that project
+   * is changed (linkedComponent.ts). `project`: its id in the list; `modified`: when it was saved as inserted; `ids`:
+   * each of its steps' id there, to the id it has here (kept the same when updated, so what is built on it holds).
+   */
+  link?: { project: string; modified: number; ids: Record<string, string> };
 }
 
 export function emptyDoc(): ProjectDoc {

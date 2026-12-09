@@ -42,6 +42,8 @@ export interface ItemsHandlers {
   deselect(): void;
   /** A component copied (for this tab or another). */
   copyComponent?(id: string): void;
+  /** A linked component brought up to date with the project it is from. */
+  updateLink?(id: string): void;
   /** The ticked items made a component. */
   makeComponent?(ids: string[]): void;
 }
@@ -628,6 +630,13 @@ export class ItemsPanel {
       copy.innerHTML = icons.copy;
       copy.addEventListener("click", () => this.h.copyComponent!(f.id));
       li.append(copy);
+    }
+    // A linked component: brought up to date with the project it is from.
+    if (f.link && this.h.updateLink) {
+      const up = el("button", "icon-btn", "⟳");
+      up.title = "Update from its project (the linked component made again as that project is now)";
+      up.addEventListener("click", () => this.h.updateLink!(f.id));
+      li.append(up);
     }
     li.append(ren, del);
     this.list.append(li);

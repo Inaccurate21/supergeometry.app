@@ -10,7 +10,8 @@ import { circleAxis } from "./tools/slots";
 import { CurvePointPlaneOp, EdgeAnglePlaneOp, FacePointPlaneOp, ThreePointPlaneOp } from "./tools/planeOps";
 import { PlanesAxisOp, TwoPointAxisOp, surfaceAxis } from "./tools/axisOps";
 import { ImprintOp, WrapOp } from "./tools/wrapOps";
-import { DocStore, parseProject } from "./doc/store";
+import { DocStore, newId, parseProject } from "./doc/store";
+import { insertLinked, staleLinks, updateLinked } from "./doc/linkedComponent";
 import { SUPPORT, openSupport, showSupport } from "./ui/support";
 import { currentProjectId, forgetProject, keepProject, libraryEntries, newProjectId, projectText, renameProject, setCurrentProject } from "./doc/library";
 import { showLibrary } from "./ui/library";
@@ -28,7 +29,7 @@ import type { EdgeFeature, EdgeRef, ExtrudeFeature, ExtrudeSource, Feature, Fill
 import { emptyDoc } from "./doc/types";
 import { editedStep, reopenWhyNot, retypeMove } from "./doc/freeformEdits";
 import { DragTyping } from "./tools/dragTyping";
-import { createVariable, importAsProject, insertFile, insertProject, insertImage, acceptFor, MESH_MAX } from "./io/insert";
+import { createVariable, importAsProject, insertFile, insertImage, acceptFor, MESH_MAX } from "./io/insert";
 import { saveFile } from "./io/save";
 import { RefImages } from "./ui/refImages";
 import { WebWindow } from "./ui/webWindow";
@@ -383,6 +384,7 @@ export class App implements AppContext {
       saveSelectionSet: () => void this.saveSelectionSet(),
       rowMenu: (row, x, y) => this.browserRowMenu(row, x, y),
       copyComponent: (id) => void this.copyComponent(id),
+      updateLink: (id) => void this.updateLinkedComponent(id),
       makeComponent: (ids) => void this.makeComponent(ids),
       applySelectionSet: (id) => this.applySelectionSet(id),
       updateSelectionSet: (id) => this.updateSelectionSet(id),
@@ -3579,6 +3581,7 @@ export class App implements AppContext {
     setTimeout(() => this.fit(), 400);
     // In a tab of its own (the one left stays open in its tab).
     this.tabs.opened(id, was, wasEmpty);
+    void this.sayStaleLinks();
   }
 
   /** File → Open: the projects kept on this device, and Open file… for any other. */
@@ -3632,7 +3635,35 @@ export class App implements AppContext {
     const text = await projectText(id);
     if (!text) return this.ui.toast("That project could not be read", "error");
     const doc = parseProject(text);
-    insertProject(this, doc, doc.name || "Project");
+    if (!doc.features.length) return this.ui.toast(`${doc.name || "That project"} has no steps to insert`);
+    // Linked: the folder remembers the project, and ⟳ by it brings it up to date when that project changes.
+    const modified = (await libraryEntries()).find((e) => e.id === id)?.modified ?? Date.now();
+    let made: { steps: string[]; clashes: string[] } | null = null;
+    this.store.commit((d) => (made = insertLinked(d, doc, doc.name || "Project", id, modified, newId)));
+    const m = made as { steps: string[]; clashes: string[] } | null;
+    if (m) this.ui.toast(`Inserted ${doc.name || "the project"} as a linked component (${m.steps.length} steps): ⟳ by its folder in Items brings it up to date when that project changes` + (m.clashes.length ? `. This project's own value is used for ${m.clashes.join(", ")}` : ""));
+  }
+
+  /** A linked component made again from its project as that project is now (its steps' ids kept). */
+  private async updateLinkedComponent(folderId: string): Promise<void> {
+    const link = this.store.doc.folders?.find((f) => f.id === folderId)?.link;
+    if (!link) return;
+    const text = await projectText(link.project);
+    if (!text) return this.ui.toast("Its project is not in the list any more - the component stays as it is", "error");
+    const theirs = parseProject(text);
+    const modified = (await libraryEntries()).find((e) => e.id === link.project)?.modified ?? Date.now();
+    let res: { gone: string[] } | null = null;
+    this.store.commit((d) => (res = updateLinked(d, folderId, theirs, modified, newId)));
+    const r = res as { gone: string[] } | null;
+    if (r) this.ui.toast(r.gone.length ? `Updated. ${r.gone.length} of its steps are gone there - what was built on them may need picking again` : "Updated from its project");
+  }
+
+  /** Linked components whose project changed since: said once, as the project opens. */
+  private async sayStaleLinks(): Promise<void> {
+    if (!this.store.doc.folders?.some((f) => f.link)) return;
+    const saved = new Map((await libraryEntries()).map((e) => [e.id, e.modified] as const));
+    const stale = staleLinks(this.store.doc, saved);
+    if (stale.length) this.ui.toast(`${stale.map((s) => s.name).join(", ")}: changed in ${stale.length === 1 ? "its project" : "their projects"} - ⟳ by ${stale.length === 1 ? "its folder" : "their folders"} in Items brings ${stale.length === 1 ? "it" : "them"} up to date`);
   }
 
   /** The tutorial has been offered on this device (or begun): it isn't offered again. */
