@@ -4680,9 +4680,14 @@ function fillNetwork(f: Extract<Feature, { type: "fill" }>, ctx: Ctx): Shape3D {
 function generateGeometry(sketchId: string, ctx: Ctx): { solids: Shape3D[]; surface: Shape3D | null } {
   const oc = getOC();
   const faces: Face[] = [];
-  for (const [id, s] of ctx.sketches) {
-    if (id !== sketchId && !id.startsWith(sketchId + LOOP)) continue;
-    const shapes = arrangement(s.entities).regions;
+  const planes = [...ctx.sketches].filter(([id]) => id === sketchId || id.startsWith(sketchId + LOOP)).map(([id, s]) => ({ id, s, shapes: arrangement(s.entities).regions }));
+  for (const { id, s, shapes: all } of planes) {
+    // A shape inside a hole of another on its plane, each of its lines also round a shape on another plane (a
+    // frame's hole, its inner walls drawn): the hole's walls, not a face across it. (Filled, the frame came out a
+    // solid block, its inner walls a loose surface.)
+    const elsewhere = new Set(planes.filter((p) => p.id !== id).flatMap((p) => p.shapes.flatMap((g) => g.curves)));
+    const piecesOf = (l: { pieces: { piece: number }[] }) => l.pieces.map((x) => x.piece).sort((a, b) => a - b).join();
+    const shapes = all.filter((g) => !(g.curves.every((c) => elsewhere.has(c)) && all.some((o) => o !== g && o.holes.some((h) => piecesOf(h) === piecesOf(g.outer)))));
     if (shapes.length) faces.push(...regionFaces(s.entities, s.plane, shapes.map(regionRef)));
   }
   if (!faces.length) throw new Error("The wireframe has no closed shape to make geometry of - close one (tap a line's first point again)");

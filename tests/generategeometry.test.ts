@@ -61,6 +61,25 @@ const tetra = (d: Vec3) => {
   check("between two blocks: their facing sides' corners joined - a solid of 12000 across the gap, sound", !errors.length && !!h && h.healthy && Math.abs(h.volume - 12000) < 1e-3 && g!.faces.length === 6, { errors, v: h?.volume, faces: g?.faces.length });
 }
 {
+  // A frame as a wireframe on the top: a box 30 x 30 x 5 with a 10 x 10 hole through it, the hole's four walls drawn.
+  // Its top and bottom each a square in a square: a ring, the inner square the hole. Both were filled, so it came out
+  // a solid block of 4500 and the inner walls a loose surface. Now a frame of 4000, ten faces. A square drawn on the
+  // top with no walls still lies in the top face.
+  const box = (x0: number, y0: number, z0: number, w: number, h: number): SketchEntity[] => {
+    const c = (x: number, y: number, z: number): Vec3 => [x0 + x * w, y0 + y * w, z0 + z * h];
+    const sq = (z: number) => [c(0, 0, z), c(1, 0, z), c(1, 1, z), c(0, 1, z)];
+    return [...[0, 1].flatMap((z) => sq(z).map((p, i, all) => straight(p, all[(i + 1) % 4]))), ...sq(0).map((p, i) => straight(p, sq(1)[i]))];
+  };
+  const { errors } = await after([...block("b", 40, 30, 20), sk([...box(5, 0, 20, 30, 5), ...box(15, 10, 20, 10, 5)]), gen], "b");
+  const g = bodies().get("g");
+  const h = g && health(g);
+  check("a frame's wireframe with a hole through: a solid of 4000, ten faces, nothing loose", !errors.length && !!h && h.healthy && Math.abs(h.volume - 4000) < 1e-3 && g!.faces.length === 10 && !bodies().has("g:surface"), { errors, v: h?.volume, faces: g?.faces.length, loose: bodies().has("g:surface") });
+  const q: Vec3[] = [[15, 10, 25], [25, 10, 25], [25, 20, 25], [15, 20, 25]];
+  const { errors: e2 } = await after([...block("b", 40, 30, 20), sk([...box(5, 0, 20, 30, 5), ...q.map((p, i) => straight(p, q[(i + 1) % 4]))]), gen], "b");
+  const h2 = bodies().get("g") && health(bodies().get("g")!);
+  check("the same box with only a square drawn on its top: a solid block of 4500", !e2.length && !!h2 && h2.healthy && Math.abs(h2.volume - 4500) < 1e-3, { errors: e2, v: h2?.volume });
+}
+{
   const { errors } = await after([...block("b", 40, 30, 20), sk([straight([0, 0, 20], [40, 0, 20]), straight([40, 0, 20], [40, 30, 20])]), gen], "b");
   check("lines that close nothing: the step says so", errors.some((e) => /no closed shape/.test(e)), { errors });
 }
