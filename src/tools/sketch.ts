@@ -6870,7 +6870,10 @@ export class SketchTool implements Tool {
       return;
     }
     // A pattern's copies stay linked to their originals: change one, and the copies follow.
-    const links = this.patternLinks(results);
+    // (Made for every copy, then those not added left out: a copy already there took its place in the order, and the
+    // copies after it were tied to the wrong originals - the next drag pulled them onto each other.)
+    const copyIds = new Set(results.map((e) => e.id));
+    const links = this.patternLinks(made).filter((c) => copyIds.has(c.curves![1]));
     // So do mirrored copies: each stays its original's mirror image across the line it was flipped over.
     if (this.kind === "mirror" && keepOriginals && ml) {
       const sel = this.entities.filter((e) => this.selected.has(e.id));
