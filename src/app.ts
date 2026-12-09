@@ -1565,6 +1565,7 @@ export class App implements AppContext {
     }
     this.known = now;
     this.view.setBodies(r.bodies);
+    this.view.setMarks(r.marks ?? []);
     this.showPins();
     if (features === this.store.doc.features && this.store.doc.pins.length) this.keepPinTrack();
     this.applyVisibility();

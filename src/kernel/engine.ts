@@ -1188,6 +1188,49 @@ const PRINT_ANGLE = 0.05;
 /** The most triangles a body's print mesh has, where a coarser one will do (what the app takes back in: 250 000). */
 const PRINT_MOST = 240000;
 
+/**
+ * Cosmetic threads, drawn: a line wound round each one's face as the body is at the end (the face found by what made
+ * it, so it follows the body moved or patterned on), a pitch per turn, just off the face so it shows.
+ */
+export function cosmeticMarks(features: readonly Feature[], bodies: ReadonlyMap<string, Shape3D>, errors: readonly { featureId: string }[] = []): { body: string; step: string; segs: Float32Array }[] {
+  const out: { body: string; step: string; segs: Float32Array }[] = [];
+  for (const f of features) {
+    if (f.type !== "thread" || !f.cosmetic || f.suppressed || f.rolledBack || !(f.pitch > 0) || errors.some((e) => e.featureId === f.id)) continue;
+    const body = bodies.get(f.face.body);
+    if (!body) continue;
+    try {
+      const face = threadTarget(body, f);
+      const cy = cylinderOf(face);
+      if (!cy) continue;
+      const a = norm(cy.a);
+      const ts: number[] = [];
+      for (const e of face.edges) for (const k of [0, 0.25, 0.5, 0.75, 1]) ts.push(dot(sub(e.pointAt(k).toTuple() as Vec3, cy.c), a));
+      const t0 = Math.min(...ts);
+      const t1 = Math.max(...ts);
+      // Two directions square to the axis.
+      const any: Vec3 = Math.abs(a[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+      const u = norm(cross(a, any));
+      const v = cross(a, u);
+      const r = cy.r * (cy.s < 0 ? 0.995 : 1.005);
+      const turns = Math.min(400, (t1 - t0) / f.pitch);
+      const steps = Math.max(2, Math.ceil(turns * 24));
+      const segs: number[] = [];
+      let prev: Vec3 | null = null;
+      for (let i = 0; i <= steps; i++) {
+        const k = i / steps;
+        const ang = (f.left ? -1 : 1) * k * turns * 2 * Math.PI;
+        const p = add(add(cy.c, scale(a, t0 + k * (t1 - t0))), add(scale(u, r * Math.cos(ang)), scale(v, r * Math.sin(ang))));
+        if (prev) segs.push(...prev, ...p);
+        prev = p;
+      }
+      out.push({ body: f.face.body, step: f.id, segs: new Float32Array(segs) });
+    } catch {
+      // (Its face gone: nothing drawn - the step itself said so when it was built.)
+    }
+  }
+  return out;
+}
+
 export async function regenerate(features: Feature[], saved = false, refuse: string[] = [], stuck: string[] = []): Promise<RegenResult> {
   const t0 = performance.now();
   refusedIds = new Set(refuse);
@@ -1210,6 +1253,7 @@ export async function regenerate(features: Feature[], saved = false, refuse: str
       letGo(err);
     }
   }
+  const marks = cosmeticMarks(features, ctx.bodies, errors);
   const sketchPlanes: Record<string, PlaneDef> = {};
   const sketchBoundaries: Record<string, SketchEntity[]> = {};
   // Sketches that follow a body: their curves where the engine put them (the page takes them as the sketch's own).
@@ -1223,7 +1267,7 @@ export async function regenerate(features: Feature[], saved = false, refuse: str
     const f = asGiven.get(id);
     if (f?.type === "sketch" && f.links?.length && s.entities !== f.entities && JSON.stringify(s.entities) !== JSON.stringify(f.entities)) (sketchEntities ??= {})[id] = s.entities;
   }
-  return { bodies: meshes, errors, notes, sketchPlanes, sketchBoundaries, ...(sketchEntities ? { sketchEntities } : {}), ...(loops ? { loops } : {}), ...(whole ? { whole } : {}), planes: [...ctx.planes.values()], axes: [...ctx.axes.values()], ms: performance.now() - t0, ...(features.length && !rebuildStats.kept && !rebuildStats.reused ? { fromNothing: true } : {}) };
+  return { bodies: meshes, errors, notes, sketchPlanes, sketchBoundaries, ...(sketchEntities ? { sketchEntities } : {}), ...(loops ? { loops } : {}), ...(whole ? { whole } : {}), planes: [...ctx.planes.values()], axes: [...ctx.axes.values()], ...(marks.length ? { marks } : {}), ms: performance.now() - t0, ...(features.length && !rebuildStats.kept && !rebuildStats.reused ? { fromNothing: true } : {}) };
 }
 
 /**
@@ -3484,6 +3528,12 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
     case "thread": {
       const body = need(bodies, f.face.body);
       const face = threadTarget(body, f);
+      if (f.cosmetic) {
+        // Only drawn (see cosmeticMarks): the face must be round, and the body stays as it is.
+        if (!cylinderOf(face)) throw new Error("A thread goes on a round face (a shank or a hole)");
+        if (!(f.pitch > 0)) throw new Error("The pitch must be more than 0");
+        return;
+      }
       const cy = cylinderOf(face);
       // (How it was cut is kept by its step: a clearance round the body is the same thread cut on the body grown -
       // see grownThreaded.)

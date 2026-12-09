@@ -1,6 +1,6 @@
 // Run: npx tsx tests/bodiesmore.test.ts
 // The newer body tools: thin walls, and the others added with them.
-import { after, block, check, circle, done, extrude, near, rect, sketch, volume, XY, XZ } from "./kit";
+import { after, block, check, circle, cylinder, done, extrude, near, rect, sketch, volume, XY, XZ } from "./kit";
 import { edgeRefs, faceRef } from "./grid";
 import type { Feature } from "../src/doc/types";
 
@@ -61,5 +61,27 @@ import type { Feature } from "../src/doc/types";
   const b = await after([...box, thin], "B");
   // The right wall thinned from 2 to 1 where it faces the hollow: 16 wide (y) by 18 high (z, above the floor).
   check("shell: one side 1 thick", !b.err && near(volume(b.body), v0 - 16 * 18 * 1, 0.01), { e: b.err, v: volume(b.body) });
+}
+// --- 14: a cosmetic thread: drawn, the body left as it is ----------------------
+{
+  const rod = cylinder("R", 5, 20);
+  await after(rod, "R");
+  const wall = faceRef("R", (n) => Math.abs(n[2]) < 0.1);
+  const th = { id: "T", name: "T", type: "thread", face: wall, pitch: 1.5, round: { r: 5, hole: false }, cosmetic: true } as Feature;
+  const a = await after([...rod, th], "R");
+  check("cosmetic thread: the rod not cut", !a.err && near(volume(a.body), Math.PI * 25 * 20, 0.01), { e: a.err, v: volume(a.body) });
+  const m = a.r.marks?.find((x) => x.step === "T");
+  const segs = m?.segs ?? new Float32Array();
+  let rmin = Infinity, rmax = 0, zmin = Infinity, zmax = -Infinity;
+  for (let i = 0; i < segs.length; i += 3) {
+    const r = Math.hypot(segs[i], segs[i + 1]);
+    rmin = Math.min(rmin, r); rmax = Math.max(rmax, r);
+    zmin = Math.min(zmin, segs[i + 2]); zmax = Math.max(zmax, segs[i + 2]);
+  }
+  check("…its line wound just outside the face, end to end", !!m && rmin > 5 && rmax < 5.1 && near(zmin, 0, 1e-6) && near(zmax, 20, 1e-6), { rmin, rmax, zmin, zmax });
+  // 20 / 1.5 turns, 24 pieces a turn.
+  check("…a pitch per turn", segs.length / 6 === Math.ceil((20 / 1.5) * 24), segs.length / 6);
+  const off = await after([...rod, { ...th, suppressed: true } as Feature], "R");
+  check("…suppressed: nothing drawn", !off.r.marks?.length, off.r.marks?.length);
 }
 done();

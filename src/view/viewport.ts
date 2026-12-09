@@ -748,7 +748,28 @@ export class Viewport {
       b.hidden.visible = vis && !only && settings.value.showHiddenEdges && settings.value.shader !== "wireframe";
     }
     for (const o of this.openLines) o.line.visible = !this.hiddenIds.has(o.body);
+    for (const m of this.markLines) m.line.visible = !this.hiddenIds.has(m.body) && this.sketchBodies !== "hidden";
     this.dirty = true;
+  }
+
+  /** Lines drawn on bodies that are not their edges (a cosmetic thread's wound line): thin, the edges' colour. */
+  private markLines: { body: string; line: LineSegments }[] = [];
+  setMarks(marks: readonly { body: string; segs: Float32Array }[]): void {
+    for (const m of this.markLines) {
+      m.line.geometry.dispose();
+      this.bodiesGroup.remove(m.line);
+    }
+    this.markLines = [];
+    for (const m of marks) {
+      const g = new BufferGeometry();
+      g.setAttribute("position", new BufferAttribute(m.segs, 3));
+      const line = new LineSegments(g, this.edgeMat);
+      line.renderOrder = 2;
+      line.raycast = () => {};
+      this.markLines.push({ body: m.body, line });
+      this.bodiesGroup.add(line);
+    }
+    this.applyHidden();
   }
 
   /** How a section shows: the model cut (normal), the cut faces alone (only), or flat like a drawing, the edges beyond it drawn (flat). */

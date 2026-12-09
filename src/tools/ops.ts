@@ -4665,6 +4665,8 @@ export class ThreadOp extends FeatureOp<ThreadFeature> {
       // crests still a pitch apart.
       { type: "number", label: "Starts", value: this.feature.starts ?? 1, kind: "int", min: 1, onInput: (v) => ((this.feature.starts = v > 1 ? Math.min(8, Math.round(v)) : undefined), this.render(), this.update()) },
       { type: "toggle", label: "Left-hand", value: !!this.feature.left, onChange: (v) => ((this.feature.left = v || undefined), this.remember(), this.render(), this.update()) },
+      // Only drawn: the face left plain (quick to build, light to print), the thread kept for the drawing's note.
+      { type: "toggle", label: "Cosmetic (drawn only)", value: !!this.feature.cosmetic, onChange: (v) => ((this.feature.cosmetic = v || undefined), this.render(), this.update()) },
     ];
   }
 

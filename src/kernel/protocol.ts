@@ -98,6 +98,8 @@ export interface RegenResult {
   /** Steps that worked but had to give something up (a fillet that no longer fits…). */
   notes?: FeatureError[];
   ms: number;
+  /** Lines drawn on a body that are not its edges (a cosmetic thread's wound line): segment pairs, by the step that drew them. */
+  marks?: { body: string; step: string; segs: Float32Array }[];
   /** Every step built from nothing (none kept from before): the engine's memory then is about what the project itself takes. */
   fromNothing?: boolean;
   /** The engine's memory after it (MB): it never shrinks, so the page starts a fresh engine when it's big. */

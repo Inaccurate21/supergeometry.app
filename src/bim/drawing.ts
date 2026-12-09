@@ -5,6 +5,7 @@
 // a dimension or a note to move it. Everything is saved with the project and
 // undoes like any other change. The sheet itself is made in drawingSheet.ts.
 
+import { threadLabel } from "../kernel/threads";
 import type { DimText, DrawingDim, DrawingMark, DrawingNote, DrawingOptions, DrawingShape, GdtKind, LineType, ProjectDoc, ProjectInfo, ViewOrient } from "../doc/types";
 import type { ProjectedView, ViewSpec } from "../kernel/protocol";
 import { icons, type IconName } from "../ui/icons";
@@ -1541,7 +1542,10 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       const tip: P2 = [C[0] + R * Math.SQRT1_2, C[1] - R * Math.SQRT1_2];
       const end: P2 = [tip[0] + 10, tip[1] - 10];
       const id = annId("shape");
-      set({ shapes: [...opts().shapes, { id, kind: "leader", pts: [tip, end], text: `${same > 1 ? `${same}× ` : ""}Ø${lengthText(2 * hit.r, opts())}` }] });
+      // A thread made on a round face of that size (drawn only, or cut): its size and pitch written instead.
+      const th = app.store.doc.features.find((f) => f.type === "thread" && !f.suppressed && f.round && Math.abs(f.round.r - hit.r!) < (f.cosmetic ? 1e-3 : 0.15 * hit.r!));
+      const size = th?.type === "thread" && th.round ? threadLabel(2 * th.round.r, th.round.hole, th.pitch) : `Ø${lengthText(2 * hit.r, opts())}`;
+      set({ shapes: [...opts().shapes, { id, kind: "leader", pts: [tip, end], text: `${same > 1 ? `${same}× ` : ""}${size}` }] });
       startTool(null);
       selected = id;
       render();

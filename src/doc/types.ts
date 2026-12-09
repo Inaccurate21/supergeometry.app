@@ -853,6 +853,8 @@ export interface ThreadFeature extends FeatureBase {
   starts?: number;
   /** The face as it was picked (for the panel when editing: the face itself is threaded by then). */
   round?: { r: number; hole: boolean };
+  /** Only drawn (a line wound round the face) and kept for drawings: the face is left plain - quick, and light to print. */
+  cosmetic?: boolean;
 }
 
 /**
