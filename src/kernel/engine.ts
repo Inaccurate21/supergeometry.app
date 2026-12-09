@@ -7711,7 +7711,12 @@ function outlineCurves(face: Face, bodyId: string, body: Shape3D, plane: PlaneDe
 /** A sketch drawn on a construction plane: where that plane is now (moved along it, or turned with it). */
 function followPlane(f: SketchFeature, ctx: Ctx): PlaneDef {
   const p = ctx.planes.get(f.onPlane!)?.plane;
-  if (!p) return f.plane;
+  if (!p) {
+    // (The plane switched off or deleted: the sketch stays where it was drawn, as a sketch on a face that is gone
+    // does - quietly, and the plane moved since by a change before it, the sketch jumped back.)
+    editNotes.push(switchedOff.has(f.onPlane!) ? "The plane this sketch was drawn on is switched off: it stays where it was drawn until that plane is back on." : "The plane this sketch was drawn on is gone: it stays where it was drawn.");
+    return f.plane;
+  }
   const n = norm(p.normal);
   if (Math.abs(dot(n, norm(f.plane.normal))) < 0.9999) return { origin: p.origin, normal: p.normal, xDir: p.xDir };
   // The same way round: the sketch's own origin and X kept, moved onto the plane.
