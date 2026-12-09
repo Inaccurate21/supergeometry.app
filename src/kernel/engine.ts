@@ -77,7 +77,7 @@ import { coneApexV, unrollFace } from "./unroll";
 import { looseFaces, offsetFaces, ruled, stitch } from "./surfaceOps";
 import { flangeParts, flatPattern } from "./sheetMetal";
 import { chainLoops, pinSpots } from "../production/cutting";
-import { centreDistance, gearFault, gearOutline, meshTurn } from "./gear";
+import { centreDistance, gearFault, gearOutline, internalCutter, internalDistance, meshTurn, rackOutline, ringRoot } from "./gear";
 import { BEARING, DOWELS, HEX, SOCKET, WASHER } from "../doc/stdParts";
 import { cutList, frameLayout, frameSegments, halfSpace as slabOff, memberSolid, profileFault, profileName } from "./frame";
 import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceMesh } from "./meshing";
@@ -4111,29 +4111,65 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
 
     case "gear": {
       const one = { module: f.module, teeth: f.teeth, pressureAngle: f.pressureAngle, backlash: f.backlash };
-      const fault = gearFault(one) ?? (f.mate ? gearFault({ ...one, teeth: f.mate }) : null);
+      const kind = f.kind ?? "spur";
+      const fault = (kind === "rack" ? (Number.isInteger(f.teeth) && f.teeth >= 1 && f.teeth <= 2000 ? gearFault({ ...one, teeth: 20 }) : "A rack has from 1 to 2000 teeth") : gearFault(one)) ?? (f.mate ? gearFault({ ...one, teeth: f.mate }) : null);
       if (fault) throw new Error(fault);
       if (!(f.width > 0)) throw new Error("The gear's width must be more than 0");
       const n = norm(f.plane.normal);
       const x0 = norm(f.plane.xDir);
       const y0 = cross(n, x0);
-      const make = (teeth: number, centre: Vec3, deg: number): Shape3D => {
-        const rf = (f.module * teeth) / 2 - 1.25 * f.module;
-        if (f.bore > 0 && f.bore / 2 >= rf - f.module * 0.5) throw new Error("The bore is too big for the gear: it reaches its teeth");
+      const placed = (centre: Vec3, deg: number) => {
         const t = (deg * Math.PI) / 180;
-        const at = ([u, v]: [number, number]): Vec3 => {
+        return ([u, v]: [number, number]): Vec3 => {
           const [p, q] = [u * Math.cos(t) - v * Math.sin(t), u * Math.sin(t) + v * Math.cos(t)];
           return add(centre, add(scale(x0, p), scale(y0, q)));
         };
-        let g = basicFaceExtrusion(makePolygon(gearOutline({ ...one, teeth }).map(at)), new Vector(scale(n, f.width))) as Shape3D;
+      };
+      const prism = (pts: Vec3[]) => basicFaceExtrusion(makePolygon(pts), new Vector(scale(n, f.width))) as Shape3D;
+      const make = (teeth: number, centre: Vec3, deg: number): Shape3D => {
+        const rf = (f.module * teeth) / 2 - 1.25 * f.module;
+        if (f.bore > 0 && f.bore / 2 >= rf - f.module * 0.5) throw new Error("The bore is too big for the gear: it reaches its teeth");
+        let g = prism(gearOutline({ ...one, teeth }).map(placed(centre, deg)));
         if (f.bore > 0) g = fuzzyBoolean("cut", g, makeCylinder(f.bore / 2, f.width + 2, sub(centre, n), n) as Shape3D);
         return g;
       };
-      bodies.set(f.id, make(f.teeth, f.plane.origin, f.turn ?? 0));
+      const turn = f.turn ?? 0;
+      if (kind === "internal") {
+        // A ring: a disc its outside size, the cutter (an outside gear's shape, its teeth the ring's gaps) taken out.
+        const root = ringRoot({ ...one });
+        const rim = f.rim && f.rim > 0 ? f.rim : root + 4 * f.module;
+        if (rim <= root + 0.5 * f.module) throw new Error(`The ring's outside must be more than ${+(root + 0.5 * f.module).toFixed(3)} mm across (its teeth's roots)`);
+        if (f.mate && f.mate > f.teeth - 8) throw new Error(`The gear inside needs at least 8 teeth fewer than the ring (${f.teeth - 8} at most)`);
+        const disc = makeCylinder(rim / 2, f.width, f.plane.origin, n) as Shape3D;
+        const cutter = basicFaceExtrusion(makePolygon(internalCutter({ ...one }).map(placed(sub(f.plane.origin, n), turn))), new Vector(scale(n, f.width + 2))) as Shape3D;
+        bodies.set(f.id, fuzzyBoolean("cut", disc, cutter));
+        if (f.mate) {
+          const d = internalDistance(f.module, f.teeth, f.mate);
+          // (Its tooth on +x sits in the ring's gap there; turned the same way as the ring, faster.)
+          bodies.set(`${f.id}:2`, make(f.mate, add(f.plane.origin, scale(x0, d)), (turn * f.teeth) / f.mate));
+          editNotes.push(`Ratio ${f.teeth}:${f.mate} (both turn the same way), centres ${+d.toFixed(3)} mm apart.`);
+        }
+        return;
+      }
+      if (kind === "rack") {
+        // The rack along X from the plane's origin, teeth up its Y; a gear over it at a gap near its middle.
+        const p = Math.PI * f.module;
+        const r = f.mate ? (f.module * f.mate) / 2 : 0;
+        const shift = (turn * Math.PI * r) / 180;
+        const back = f.back && f.back > 0 ? f.back : 2 * f.module;
+        bodies.set(f.id, prism(rackOutline(one, f.teeth, back).map(([u, v]) => add(f.plane.origin, add(scale(x0, u + shift), scale(y0, v))))));
+        if (f.mate) {
+          const at = Math.round(f.teeth / 2) * p;
+          bodies.set(`${f.id}:2`, make(f.mate, add(f.plane.origin, add(scale(x0, at), scale(y0, r))), turn - 90));
+          editNotes.push(`A turn of the gear moves the rack ${+(Math.PI * f.module * f.mate).toFixed(3)} mm; the gear's middle ${+r.toFixed(3)} mm over the pitch line.`);
+        } else editNotes.push(`Rack ${+(f.teeth * p).toFixed(3)} mm long, ${f.teeth} teeth ${+p.toFixed(3)} mm apart.`);
+        return;
+      }
+      bodies.set(f.id, make(f.teeth, f.plane.origin, turn));
       if (f.mate) {
         const d = centreDistance(f.module, f.teeth, f.mate);
         // (Turned with the first: its teeth stay in the first's gaps.)
-        bodies.set(`${f.id}:2`, make(f.mate, add(f.plane.origin, scale(x0, d)), meshTurn(f.mate) - ((f.turn ?? 0) * f.teeth) / f.mate));
+        bodies.set(`${f.id}:2`, make(f.mate, add(f.plane.origin, scale(x0, d)), meshTurn(f.mate) - (turn * f.teeth) / f.mate));
         editNotes.push(`Ratio ${f.mate}:${f.teeth}, centres ${+d.toFixed(3)} mm apart.`);
       }
       return;

@@ -37,30 +37,64 @@ export class GearOp extends FeatureOp<GearFeature> {
   }
 
   protected hint(): string {
-    return "A spur gear with involute teeth, its middle at the plane's origin. Module: the pitch diameter over the teeth (gears that mesh share it). A mating gear is made beside it, meshing.";
+    const k = this.feature.kind ?? "spur";
+    return k === "rack"
+      ? "A rack along the plane's X, teeth up its Y, and a gear meshing on it. Turn the gear: the rack moves with it."
+      : k === "internal"
+        ? "A ring with involute teeth inside, its middle at the plane's origin, and a gear meshing inside it (both turn the same way)."
+        : "A spur gear with involute teeth, its middle at the plane's origin. Module: the pitch diameter over the teeth (gears that mesh share it). A mating gear is made beside it, meshing.";
   }
 
   protected items(): PanelItem[] {
     const f = this.feature;
-    const keep = () => (lastGear = { module: f.module, teeth: f.teeth, pressureAngle: f.pressureAngle, width: f.width, bore: f.bore, backlash: f.backlash, mate: f.mate });
+    const keep = () => (lastGear = { kind: f.kind, module: f.module, teeth: f.teeth, pressureAngle: f.pressureAngle, width: f.width, bore: f.bore, backlash: f.backlash, mate: f.mate, rim: f.rim, back: f.back });
     const on = () => (keep(), this.update());
-    const d = (f.module * f.teeth) / 2;
+    const kind = f.kind ?? "spur";
+    const m = f.module;
+    const d = (m * f.teeth) / 2;
+    const sizes =
+      kind === "rack"
+        ? `Length ${+(Math.PI * m * f.teeth).toFixed(3)}, pitch ${+(Math.PI * m).toFixed(3)}${f.mate ? `, a gear turn moves it ${+(Math.PI * m * f.mate).toFixed(3)}` : ""}`
+        : kind === "internal"
+          ? `Pitch Ø ${+(2 * d).toFixed(3)}, tips Ø ${+(2 * d - 2 * m).toFixed(3)}, roots Ø ${+(2 * d + 2.5 * m).toFixed(3)}${f.mate ? `, centres ${+((m * (f.teeth - f.mate)) / 2).toFixed(3)}` : ""}`
+          : `Pitch Ø ${+(2 * d).toFixed(3)}, tip Ø ${+(2 * d + 2 * m).toFixed(3)}${f.mate ? `, centres ${+((m * (f.teeth + f.mate)) / 2).toFixed(3)}` : ""}`;
     return [
+      {
+        type: "choice",
+        label: "Kind",
+        value: kind,
+        options: [
+          { id: "spur", label: "Outside teeth" },
+          { id: "internal", label: "Ring (teeth inside)" },
+          { id: "rack", label: "Rack (straight)" },
+        ],
+        onChange: (v) => {
+          f.kind = v === "spur" ? undefined : (v as GearFeature["kind"]);
+          if (v === "internal" && f.teeth < 30) f.teeth = 48;
+          if (v === "internal" && f.mate && f.mate > f.teeth - 8) f.mate = Math.max(6, f.teeth - 24);
+          if (v === "rack" && !f.mate) f.mate = 16;
+          on();
+          this.render();
+          this.setHint();
+        },
+      },
       this.num("Module", "module", "length", { min: 0.05, onInput: on }),
-      this.num("Teeth", "teeth", "int", { min: 6, onInput: on }),
+      this.num(kind === "rack" ? "Teeth along it" : "Teeth", "teeth", "int", { min: kind === "rack" ? 1 : 6, onInput: on }),
       this.num("Pressure angle", "pressureAngle", "angle", { onInput: on }),
       this.num("Width", "width", "length", { min: 0.01, onInput: on }),
-      this.num("Bore (0: none)", "bore", "length", { min: 0, onInput: on }),
+      ...(kind === "spur" ? [this.num("Bore (0: none)", "bore", "length", { min: 0, onInput: on })] : []),
+      ...(kind === "internal" ? [this.num("Outside Ø (0: 2 modules of rim)", "rim", "length", { min: 0, onInput: on })] : []),
+      ...(kind === "rack" ? [this.num("Bar under the teeth (0: 2 modules)", "back", "length", { min: 0, onInput: on })] : []),
       this.num("Backlash", "backlash", "length", { min: 0, onInput: on }),
-      this.num("Turn", "turn", "angle", { onInput: on }),
-      this.num("Mating gear teeth (0: none)", "mate", "int", { min: 0, onInput: (v) => ((f.mate = v >= 6 ? v : undefined), on()) }),
-      { type: "chips", label: "Sizes", chips: [], empty: `Pitch Ø ${+(2 * d).toFixed(3)}, tip Ø ${+(2 * d + 2 * f.module).toFixed(3)}${f.mate ? `, centres ${+((f.module * (f.teeth + f.mate)) / 2).toFixed(3)}` : ""}` },
+      this.num(kind === "rack" ? "Gear's turn (moves the rack)" : "Turn", "turn", "angle", { onInput: on }),
+      this.num(kind === "internal" ? "Gear inside: teeth (0: none)" : kind === "rack" ? "Gear on it: teeth (0: none)" : "Mating gear teeth (0: none)", "mate", "int", { min: 0, onInput: (v) => ((f.mate = v >= 6 ? v : undefined), on()) }),
+      { type: "chips", label: "Sizes", chips: [], empty: sizes },
     ];
   }
 
   protected ready(): boolean {
     const f = this.feature;
-    return f.module > 0 && f.teeth >= 6 && f.width > 0;
+    return f.module > 0 && f.teeth >= ((f.kind ?? "spur") === "rack" ? 1 : 6) && f.width > 0;
   }
 }
 

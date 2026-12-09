@@ -1037,6 +1037,12 @@ export interface PrintSplitFeature extends FeatureBase {
  */
 export interface GearFeature extends FeatureBase {
   type: "gear";
+  /** An outside (spur) gear, a ring with teeth inside (`rim`: its outside diameter), or a straight rack (`teeth`
+   *  along it, `back` mm of bar under the roots). The mate: a gear meshing with it, beside it, inside the ring, or
+   *  over the rack. Missing: spur. */
+  kind?: "spur" | "internal" | "rack";
+  rim?: number;
+  back?: number;
   module: number;
   teeth: number;
   pressureAngle: number;

@@ -13,12 +13,15 @@ export interface GearSpec {
   pressureAngle: number;
   /** Play between meshing teeth, along the pitch circle (mm, 0: none). */
   backlash?: number;
+  /** How far the teeth reach past the pitch circle and in from it, in modules (1 and 1.25 as standard). */
+  addendum?: number;
+  dedendum?: number;
 }
 
 export const gearRadii = (g: GearSpec) => {
   const r = (g.module * g.teeth) / 2;
   const a = (g.pressureAngle * Math.PI) / 180;
-  return { pitch: r, base: r * Math.cos(a), tip: r + g.module, root: r - 1.25 * g.module };
+  return { pitch: r, base: r * Math.cos(a), tip: r + (g.addendum ?? 1) * g.module, root: r - (g.dedendum ?? 1.25) * g.module };
 };
 
 /** What is wrong with the gear's sizes (null: nothing). */
@@ -80,4 +83,44 @@ export function meshTurn(z2: number): number {
   // Gear 1's tooth points at +x (towards gear 2). Gear 2 is on +x: its own +x tooth points away; facing gear 1 at 180°
   // it needs a gap there - half a tooth's pitch turned, when it has an even number of teeth.
   return z2 % 2 === 0 ? 180 / z2 : 0;
+}
+
+/**
+ * An internal (ring) gear's teeth: the gaps of an outside gear of its size - so its outline is that gear's, as the
+ * cutter that makes it: teeth reaching 1.25 modules out (the ring's root), gaps 1 module in (its tips), the backlash
+ * widening the gaps. Cut from a ring, it leaves teeth pointing in.
+ */
+export function internalCutter(g: GearSpec, perFlank = 10): Vec2[] {
+  return gearOutline({ ...g, backlash: -(g.backlash ?? 0), addendum: 1.25, dedendum: 1 }, perFlank);
+}
+
+/** The ring's own diameter at the root of its teeth. */
+export const ringRoot = (g: GearSpec) => g.module * g.teeth + 2.5 * g.module;
+
+/** How far apart a ring's middle and a gear's inside it are when they mesh. */
+export const internalDistance = (m: number, ring: number, pinion: number) => (m * (ring - pinion)) / 2;
+
+/**
+ * A rack: a gear of endless size, straight - `count` teeth along +x (a pitch πm apart, a gap's middle at 0), pointing
+ * +y; the pitch line on y = 0, tips 1 module over it, roots 1.25 under, and `back` (mm) of bar under the roots.
+ */
+export function rackOutline(g: Omit<GearSpec, "teeth">, count: number, back: number): Vec2[] {
+  const m = g.module;
+  const p = Math.PI * m;
+  const ta = Math.tan((g.pressureAngle * Math.PI) / 180);
+  const half = p / 4 - (g.backlash ?? 0) / 4;
+  const yr = -1.25 * m;
+  const yb = yr - Math.max(back, 0.1 * m);
+  const wr = half + 1.25 * m * ta;
+  const wt = Math.max(0, half - m * ta);
+  const pts: Vec2[] = [[0, yb], [0, yr]];
+  for (let k = 0; k < count; k++) {
+    const c = p / 2 + k * p;
+    pts.push([c - wr, yr], [c - wt, m], [c + wt, m], [c + wr, yr]);
+  }
+  pts.push([count * p, yr], [count * p, yb]);
+  return pts.filter((q, i) => {
+    const n = pts[(i + 1) % pts.length];
+    return Math.hypot(q[0] - n[0], q[1] - n[1]) > 1e-9;
+  });
 }
