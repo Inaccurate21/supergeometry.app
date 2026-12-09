@@ -15,6 +15,8 @@ import { axisDrag } from "../tools/handles";
 import { roundAxis } from "../tools/select";
 import { faceIndexOf, faceRefOf, type AppContext, type Tool } from "../tools/tool";
 import { inverse, penetrates, Solid } from "./contact";
+import { duration, firstContact, nextAt, sorted, valuesAt, type MotionKey } from "./motion";
+import { saveFile } from "../io/save";
 import { across, apply, driverOf, effective, EXTRA, turnsFirst, JOINT_NAMES, newJointName, present, propose, solve, threadFor, tree, mul, turn, turnAxis, type Joint, type JointType, type Mat4, type PickLine } from "./joints";
 
 interface Pick {
@@ -62,6 +64,8 @@ export class AssemblyTool implements Tool {
     free: number;
   } | null = null;
   private solids = new Map<string, { key: unknown; solid: Solid }>();
+  /** A motion being played: stopped by setting it to null. */
+  private playing: { stop: boolean } | null = null;
   /** Each body's middle and size, by its mesh (measured once for each). */
   private measured = new Map<string, { key: unknown; center: Vec3; size: number }>();
 
@@ -121,6 +125,7 @@ export class AssemblyTool implements Tool {
 
   key(e: KeyboardEvent): boolean {
     if (e.key !== "Escape") return false;
+    if (this.playing) return (this.playing.stop = true), true;
     if (this.mode === "list") this.leave();
     else this.toList();
     return true;
@@ -468,7 +473,7 @@ export class AssemblyTool implements Tool {
   // ------------------------------------------------------------------ dragging a part
 
   dragStart(from: ToolPointer): boolean {
-    if (this.mode === "add" || this.exploded > 0) return false;
+    if (this.mode === "add" || this.exploded > 0 || this.playing) return false;
     const h = this.faceAt(from);
     if (!h) return false;
     const joints = this.liveJoints();
@@ -581,6 +586,115 @@ export class AssemblyTool implements Tool {
     this.show();
   }
 
+  // ------------------------------------------------------------------ motion
+
+  private get keys(): MotionKey[] {
+    return this.app.store.doc.motion ?? [];
+  }
+
+  private setKeys(keys: MotionKey[]): void {
+    const next = sorted(keys);
+    this.app.store.commit((d) => {
+      if (next.length) d.motion = next;
+      else delete d.motion;
+    });
+    this.render();
+  }
+
+  /** The pose as it is now, kept as a key (2 s after the last). */
+  private addKey(): void {
+    const values: Record<string, number> = {};
+    for (const [k, v] of Object.entries(this.values)) if (Math.abs(v) > 1e-9) values[k] = v;
+    const at = nextAt(this.keys);
+    this.setKeys([...this.keys, { at, values }]);
+    this.app.ui.toast(`Key pose at ${at} s: move the parts, then add the next`);
+  }
+
+  private async keyMenu(k: MotionKey): Promise<void> {
+    this.values = { ...k.values };
+    this.show();
+    const what = await this.app.ui.ask(`Key pose at ${k.at} s`, "The parts are shown as this key has them.", [
+      { id: "now", label: "Set to the pose now" },
+      { id: "time", label: "Time…" },
+      { id: "delete", label: "Delete" },
+      { id: "close", label: "Close", primary: true },
+    ]);
+    const others = this.keys.filter((x) => x !== k);
+    if (what === "delete") this.setKeys(others);
+    else if (what === "time") {
+      const got = await this.app.ui.dialog("Key pose", [{ key: "at", label: "At (seconds)", value: String(k.at) }]);
+      const at = got ? Number(got.at.replace(",", ".")) : NaN;
+      if (got && !(at >= 0)) this.app.ui.toast("The time must be 0 or more", "error");
+      if (at >= 0) this.setKeys([...others, { ...k, at }]);
+    } else if (what === "now") {
+      // (Its values were shown, then perhaps dragged on: what is shown now.)
+      this.setKeys([...others, { at: k.at, values: { ...this.values } }]);
+    }
+  }
+
+  /** The motion played through once (and drawn into `rec`, when recording). */
+  private async play(rec?: { start(): void }): Promise<boolean> {
+    const keys = this.keys;
+    const end = duration(keys);
+    if (!(end > 0)) return (this.app.ui.toast("Add two key poses at different times first"), false);
+    const run = (this.playing = { stop: false });
+    this.render();
+    rec?.start();
+    const t0 = performance.now();
+    await new Promise<void>((done) => {
+      const frame = () => {
+        const t = Math.min(end, (performance.now() - t0) / 1000);
+        this.values = valuesAt(keys, t);
+        this.show();
+        this.app.ui.setStatus(`${t.toFixed(1)} / ${end} s`);
+        if (t >= end || run.stop) return done();
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    });
+    this.playing = null;
+    this.app.ui.setStatus(null);
+    this.save();
+    this.render();
+    return !run.stop;
+  }
+
+  private async record(): Promise<void> {
+    const { TimelapseVideo } = await import("../ui/timelapseVideo");
+    if (!TimelapseVideo.supported()) return this.app.ui.toast("This browser can't record video", "error");
+    const rec = new TimelapseVideo(this.app.view);
+    const whole = await this.play(rec);
+    const blob = await rec.finish(whole);
+    if (!blob) return this.app.ui.toast("Recording stopped - nothing was saved");
+    saveFile(blob, `${this.app.store.doc.name} motion.${rec.ext}`);
+  }
+
+  /** Stepped through 30 times a second: the first moment two parts run into each other, shown there. */
+  private checkContact(): void {
+    let stood = new Map<string, Mat4>();
+    let already = new Set<string>();
+    const hit = firstContact(this.keys, 30, (values, first) => {
+      this.values = values;
+      const pairs = this.standing(this.poses());
+      if (first) {
+        stood = pairs;
+        already = this.clashes(pairs);
+        return null;
+      }
+      const c = this.clashes(pairs, stood, already);
+      return c.size ? [...c][0] : null;
+    });
+    if (!hit) {
+      this.values = valuesAt(this.keys, duration(this.keys));
+      this.show();
+      return this.app.ui.toast("No parts run into each other all the way through");
+    }
+    this.values = valuesAt(this.keys, hit.at);
+    this.show();
+    const [a, b] = hit.what.split("|");
+    this.app.ui.toast(`At ${hit.at.toFixed(2)} s ${this.nameOf(a)} runs into ${this.nameOf(b)}`, "error");
+  }
+
   // ------------------------------------------------------------------ the line at the bottom
 
   private render(): void {
@@ -674,6 +788,17 @@ export class AssemblyTool implements Tool {
       items.push({ type: "slider", label: "Explode", value: Math.round(this.exploded * 100), min: 0, max: 100, step: 1, show: (v) => `${v}%`, onInput: (v) => ((this.exploded = v / 100), this.show()) });
       if (held.length > 1) items.push({ type: "choice", label: "Stands still", list: true, options: held.map((b) => ({ id: b, label: this.nameOf(b) })), value: ground, onChange: (id) => (this.app.store.commit((d) => void (d.ground = id)), this.show(), this.render()) });
       items.push({ type: "toggle", label: "Stop on contact", value: stopOnContact, onChange: (on) => ((stopOnContact = on), this.render()) });
+      // Motion: key poses over time.
+      const keys = this.keys;
+      items.push({ type: "button", label: "Add key pose", icon: "plus", onClick: () => this.addKey() });
+      if (keys.length) items.push({ type: "chips", label: "Motion", chips: keys.map((k) => ({ label: `${k.at} s`, onClick: () => void this.keyMenu(k) })) });
+      if (duration(keys) > 0) {
+        items.push({ type: "button", label: this.playing ? "Stop" : "Play motion", icon: this.playing ? "pause" : "play", onClick: () => (this.playing ? (this.playing.stop = true) : void this.play()) });
+        if (!this.playing) {
+          items.push({ type: "button", label: "Record video", icon: "record", onClick: () => void this.record() });
+          items.push({ type: "button", label: "Check collisions", icon: "interference", onClick: () => this.checkContact() });
+        }
+      }
       if (moved) items.push({ type: "button", label: "Home", onClick: () => this.home() });
     }
     ui.setHint(joints.length ? "Drag a part to move it by its joint. Tap a part to change its joint." : "The parts stay where you modelled them. Add a joint to say how two of them move.");

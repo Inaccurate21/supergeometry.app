@@ -1365,6 +1365,8 @@ export interface ProjectDoc {
   ground?: string;
   /** Assemblies: where the parts were left - each joint's value by its id (0, or missing: as modelled), and how far they are pulled apart (0 to 1). */
   pose?: { values: Record<string, number>; exploded?: number };
+  /** Assemblies: key poses over time, played as a motion (see assembly/motion.ts). */
+  motion?: import("../assembly/motion").MotionKey[];
 }
 
 /** A version of the part: its variables' values, and the steps (of those there were) switched off in it. */
