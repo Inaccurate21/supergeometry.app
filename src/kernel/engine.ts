@@ -78,7 +78,7 @@ import { hasCurveOn, hasPointEdgeIn, mendFlatFaces, plainCopies, shapesMended } 
 import { edgesAlong, seamsAway, smoothRun } from "./seam";
 import { railLoft } from "./loftRails";
 import { edgeOrigins, edgeSteps, faceAliases, faceMoves, faceOrigins, faceSteps, inheritTags, movedTags, oldEdgeSteps, sameSteps, seamEdges, setOrigins, tagBody, type OriginOf } from "./provenance";
-import { arrangement, closestOnEntity, onPlane, regionRef } from "../sketch/regions";
+import { arrangement, closestOnEntity, onPlane, regionRef, type Region } from "../sketch/regions";
 import { isLoop, LOOP, loopKeyLines, loopParent, loopPlanes } from "../sketch/loopPlanes";
 import { isKernelError, kernelRefusal, kernelWords, letGo, seen } from "./kernelErrors";
 
@@ -4680,17 +4680,42 @@ function fillNetwork(f: Extract<Feature, { type: "fill" }>, ctx: Ctx): Shape3D {
 function generateGeometry(sketchId: string, ctx: Ctx): { solids: Shape3D[]; surface: Shape3D | null } {
   const oc = getOC();
   const faces: Face[] = [];
-  const planes = [...ctx.sketches].filter(([id]) => id === sketchId || id.startsWith(sketchId + LOOP)).map(([id, s]) => ({ id, s, shapes: arrangement(s.entities).regions }));
-  for (const { id, s, shapes: all } of planes) {
+  const planes = [...ctx.sketches].filter(([id]) => id === sketchId || id.startsWith(sketchId + LOOP)).map(([id, s]) => ({ id, s, shapes: arrangement(s.entities).regions, kept: [] as Region[] }));
+  for (const p of planes) {
+    const { id, shapes: all } = p;
     // A shape inside a hole of another on its plane, each of its lines also round a shape on another plane (a
     // frame's hole, its inner walls drawn): the hole's walls, not a face across it. (Filled, the frame came out a
     // solid block, its inner walls a loose surface.)
     const elsewhere = new Set(planes.filter((p) => p.id !== id).flatMap((p) => p.shapes.flatMap((g) => g.curves)));
     const piecesOf = (l: { pieces: { piece: number }[] }) => l.pieces.map((x) => x.piece).sort((a, b) => a - b).join();
-    const shapes = all.filter((g) => !(g.curves.every((c) => elsewhere.has(c)) && all.some((o) => o !== g && o.holes.some((h) => piecesOf(h) === piecesOf(g.outer)))));
-    if (shapes.length) faces.push(...regionFaces(s.entities, s.plane, shapes.map(regionRef)));
+    p.kept = all.filter((g) => !(g.curves.every((c) => elsewhere.has(c)) && all.some((o) => o !== g && o.holes.some((h) => piecesOf(h) === piecesOf(g.outer)))));
   }
-  if (!faces.length) throw new Error("The wireframe has no closed shape to make geometry of - close one (tap a line's first point again)");
+  // The lines inside a plane's face (its shapes on both sides of them, all along: the line across a house's gable
+  // end where its walls stop and its roof starts).
+  const within = planes.map(({ s, kept }) => {
+    const arr = arrangement(s.entities);
+    const sides = new Map<number, number>();
+    for (const g of kept) for (const l of [g.outer, ...g.holes]) for (const x of l.pieces) sides.set(x.piece, (sides.get(x.piece) ?? 0) + 1);
+    const lines = new Map<string, boolean>();
+    arr.pieces.forEach((pc, k) => {
+      const src = arr.prims[pc.prim].src;
+      lines.set(src, (lines.get(src) ?? true) && (sides.get(k) ?? 0) >= 2);
+    });
+    return new Set([...lines].filter(([, inside]) => inside).map(([src]) => src));
+  });
+  // A shape with a line inside another plane's face stands on that face like a wall inside a room (the square across
+  // a house where its walls stop, the roof drawn on it): no closed skin goes through it. Sewn with the rest, the
+  // skin closed or not by chance - with points tapped a hair off a face, the house came out an open surface. Kept
+  // out of the sewing, it is left over as a surface.
+  const hanging: Face[] = [];
+  planes.forEach(({ s, kept }, k) => {
+    const hangs = (g: Region) => g.curves.some((c) => within.some((w, j) => j !== k && w.has(c)));
+    const [loose, rest] = [kept.filter(hangs), kept.filter((g) => !hangs(g))];
+    if (rest.length) faces.push(...regionFaces(s.entities, s.plane, rest.map(regionRef)));
+    if (loose.length) hanging.push(...regionFaces(s.entities, s.plane, loose.map(regionRef)));
+  });
+  if (!faces.length && !hanging.length) throw new Error("The wireframe has no closed shape to make geometry of - close one (tap a line's first point again)");
+  if (!faces.length) return { solids: [], surface: makeCompound(hanging as never) as unknown as Shape3D };
   const size = Math.max(...faces.map((f) => {
     const [a, b] = f.boundingBox.bounds;
     return Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
@@ -4733,6 +4758,7 @@ function generateGeometry(sketchId: string, ctx: Ctx): { solids: Shape3D[]; surf
     // (Faces sewn to nothing: in no shell.)
     const shellFaces = shells.flatMap((sh) => (cast(sh) as Shape3D).faces.map((x) => x.wrapped));
     for (const fc of sewn.faces) if (!shellFaces.some((g) => g.IsSame(fc.wrapped))) open.push(fc as unknown as Shape3D);
+    open.push(...(hanging as unknown as Shape3D[]));
     return { solids, surface: open.length ? (makeCompound(open as never) as unknown as Shape3D) : null };
   } finally {
     for (const x of gc.reverse()) x.delete();
