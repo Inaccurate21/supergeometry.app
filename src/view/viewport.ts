@@ -1076,6 +1076,15 @@ export class Viewport {
     return ins;
   }
 
+  /** The bodies as they are shown (for Render): each one's triangles, where it is, its colour and how see-through. */
+  renderables(): { id: string; geometry: BufferGeometry; matrix: Matrix4; color: string; opacity: number }[] {
+    return this.visibleBodies().map((b) => {
+      const m = b.mesh.material as MeshStandardMaterial;
+      b.mesh.updateWorldMatrix(true, false);
+      return { id: b.data.id, geometry: b.mesh.geometry, matrix: b.mesh.matrixWorld.clone(), color: `#${m.color?.getHexString?.() ?? "b8bcc4"}`, opacity: this.bodyOpacity[b.data.id] ?? 1 };
+    });
+  }
+
   bounds(): Box3 {
     const box = new Box3();
     // Each part on its own, so one broken piece (NaN) can't spoil the whole fit.

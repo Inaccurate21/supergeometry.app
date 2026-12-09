@@ -11110,3 +11110,76 @@ button.auto-size {
 .cut-preview svg {
   display: block;
 }
+
+/* File → Versions */
+.dialog.versions {
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100vh - 48px);
+}
+.versions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.version-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--panel-2, rgba(255, 255, 255, 0.04));
+}
+.version-row img {
+  width: 96px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 6px;
+  flex: none;
+}
+.version-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+.version-text span {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.version-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.version-buttons .text-btn {
+  min-height: 34px;
+  padding: 4px 10px;
+  font-size: 12.5px;
+}
+.version-changes {
+  white-space: pre-line;
+  font-size: 12.5px;
+}
+.version-changes:empty {
+  display: none;
+}
+
+/* Render: the last picture, top left over the view. */
+.render-preview {
+  position: fixed;
+  left: 12px;
+  top: 64px;
+  width: min(420px, calc(100vw - 24px));
+  z-index: 30;
+  pointer-events: none;
+}
+.render-preview img {
+  display: block;
+  width: 100%;
+  border-radius: 8px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+  background: repeating-conic-gradient(#ccc 0 25%, #eee 0 50%) 0 0 / 16px 16px;
+}

@@ -96,6 +96,8 @@ import { ViewCube } from "./view/viewcube";
 import { PivotButton } from "./ui/pivot";
 import { HelpPanel } from "./ui/help";
 import { icons } from "./ui/icons";
+import { openVersions } from "./ui/versionsWindow";
+import { RenderTool } from "./tools/renderTool";
 import { Updates } from "./ui/update";
 import { Offline } from "./ui/offline";
 import { Install, isInstalled, isIOS, notice } from "./ui/install";
@@ -540,6 +542,7 @@ export class App implements AppContext {
     file("STL", "For 3D printing (every slicer opens it)", () => void this.export("stl"));
     file("STEP", "For other CAD programs", () => void this.export("step"));
     file("Picture", "A PNG of the view as it is now", () => this.ui.runRight("shot"));
+    file("Render", "A photograph-like picture: materials, light, soft shadows", () => this.setTool(new RenderTool(this)));
     const one = bodiesOf(this.selection).length === 1 ? bodiesOf(this.selection)[0] : this.view.bodyList.length === 1 ? this.view.bodyList[0].id : "";
     if (one) file("Orientation", "Which way up, and does it fit the bed", () => this.setTool(new PrintOrientTool(this, one)));
     box.append(head, check, row);
@@ -2492,6 +2495,9 @@ export class App implements AppContext {
               { id: "bimAssemblies", label: "Assemblies", icon: "assembly", sub: "joints: how the parts move", beta: true, run: () => this.setTool(new AssemblyTool(this)) },
             ],
           },
+          // A picture as a photograph; the project as it was at named points.
+          { id: "renderM", label: "Render", icon: "eye", sub: "a photograph-like picture", beta: true, run: () => this.setTool(new RenderTool(this)) },
+          { id: "versionsM", label: "Versions", icon: "file", sub: "the project kept under a name, to come back to", run: () => void this.versions() },
         ],
       },
     ];
@@ -2513,6 +2519,8 @@ export class App implements AppContext {
           { id: "printShare", label: "Print / Share", icon: "share", run: () => void this.printShare() },
           { id: "save", label: "Save", icon: "file", run: () => void this.saveProject() },
           { id: "saveAs", label: "Save as…", icon: "file", run: () => void this.saveProjectAs() },
+          { id: "versions", label: "Versions", icon: "file", run: () => void this.versions() },
+          { id: "render", label: "Render", icon: "eye", sub: "a photograph-like picture", run: () => this.setTool(new RenderTool(this)) },
           { id: "undo", label: "Undo", icon: "undo", run: () => this.undo() },
           { id: "redo", label: "Redo", icon: "redo", run: () => this.redo() },
           { id: "fit", label: "Fit the view", icon: "fit", run: () => this.fit() },
@@ -2728,6 +2736,8 @@ export class App implements AppContext {
     app("redo", "Redo", "Ctrl+Shift+Z", () => this.redo());
     app("save", "Save", "Ctrl+S", () => void this.saveProject());
     app("saveas", "Save as…", undefined, () => void this.saveProjectAs());
+    app("versions", "Versions", undefined, () => void this.versions());
+    app("render", "Render", undefined, () => this.setTool(new RenderTool(this)));
     app("search", "Search commands", "Ctrl+F", () => this.searchCommands());
     app("all", "Select all", "Ctrl+A", () => this.tool.selectAll?.());
     app("through", "Select Through", "Ctrl+Shift+S", () => this.view.setSelectThrough(!this.view.selectThrough));
@@ -3144,6 +3154,7 @@ export class App implements AppContext {
     item("m-open", () => void this.showProjects());
     item("m-save", () => void this.saveProject());
     item("m-saveas", () => void this.saveProjectAs());
+    item("m-versions", () => void this.versions());
     item("m-sync", () => this.openSync());
     // (The same as More > Insert > File: where a file is looked for first.)
     item("m-import", () => void insertFile(this));
@@ -3445,6 +3456,20 @@ export class App implements AppContext {
     const snap = picture || document.visibilityState === "hidden";
     this.projectKept = true;
     await keepProject(id, this.store.doc.name, text, snap ? this.viewPicture() : undefined);
+  }
+
+  /** File → Versions: the project's named versions (kept on this device with it). */
+  async versions(): Promise<void> {
+    // (A project not kept yet is kept now, so its versions have a project to go with.)
+    if (this.projectId && !this.projectKept) await this.keepInLibrary(JSON.stringify(this.store.doc), true);
+    await openVersions({
+      ui: this.ui,
+      project: () => this.projectId,
+      doc: () => this.store.doc,
+      picture: () => this.viewPicture(),
+      restore: (doc) => (this.setTool(null), this.store.replace(doc)),
+      openCopy: (doc) => void this.switchProject(doc, newProjectId()),
+    });
   }
 
   /** A small picture of the model (as the view looks at it, framed to fit), for the library. */
