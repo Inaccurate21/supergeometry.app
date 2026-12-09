@@ -136,4 +136,17 @@ async function faceRef(fs: Feature[], bodyId: string, pick: (c: Vec3, n: Vec3) =
   check("a new pin through all both ways from the middle: as tall as the plate", !both.err && near(volume(both.body), Math.PI * 4 * 10, 1e-6), { err: both.err, v: volume(both.body), b: box(both.body) });
 }
 
+// A cut drawn bigger than the body, through all: the body is gone, and it says so (it vanished without a word) - aimed
+// at the body or at whatever it runs into. A cut that leaves some of it says nothing.
+{
+  const big = sketch("g", XY(20), [rect("gr", -5, -5, 25, 25)]);
+  for (const target of ["B", undefined]) {
+    const r = await after([...block("B", 20, 20, 10), big, extrude("E", big, -1, "cut", { target, extent: "through" })], "B");
+    check(`a cut bigger than the block, through all${target ? "" : ", no body named"}: the block gone, said`, !r.err && !r.body && (r.r.notes ?? []).some((n) => /whole body/.test(n.message)), r.r.notes);
+  }
+  const small = sketch("g", XY(20), [rect("gr", 5, 5, 15, 15)]);
+  const r = await after([...block("B", 20, 20, 10), small, extrude("E", small, -1, "cut", { target: "B", extent: "through" })], "B");
+  check("a smaller one: a square hole, nothing said", !r.err && near(volume(r.body), 3000, 1e-6) && !(r.r.notes ?? []).length, r.r.notes);
+}
+
 done();
