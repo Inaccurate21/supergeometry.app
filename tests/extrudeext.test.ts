@@ -123,4 +123,17 @@ async function faceRef(fs: Feature[], bodyId: string, pick: (c: Vec3, n: Vec3) =
   check("intersect with nothing in both is refused", /overlaps no body/.test(none.err ?? "") && near(volume(none.body), 4000, 1e-6), { err: none.err, v: volume(none.body) });
 }
 
+// Through all adding or joining (a pin from below a plate, through it): it ends at the far side of the last body in its
+// way. It ran on about 60 past the plate's top.
+{
+  const pin = sketch("p", XY(-5), [circle("pc", 10, 10, 2)]);
+  const join = await after([...block("B", 20, 20, 10), pin, extrude("E", pin, 1, "join", { target: "B", extent: "through" })], "B");
+  check("a pin joined through all ends at the plate's top", !join.err && near(volume(join.body), 4000 + Math.PI * 4 * 5, 1e-6) && near(box(join.body)![1][2], 10, 1e-6), { err: join.err, v: volume(join.body), b: box(join.body) });
+  const two = await after([...block("B", 20, 20, 10), ...block("C", 20, 20, 3, [0, 0, 20]), pin, extrude("E", pin, 1, "new", { extent: "through" })], "E");
+  check("a new pin through two plates ends at the top one's top", !two.err && near(volume(two.body), Math.PI * 4 * 28, 1e-6), { err: two.err, v: volume(two.body), b: box(two.body) });
+  const mid = sketch("m", XY(5), [circle("mc", 10, 10, 2)]);
+  const both = await after([...block("B", 20, 20, 10), mid, extrude("E", mid, 1, "new", { extent: "through", symmetric: true })], "E");
+  check("a new pin through all both ways from the middle: as tall as the plate", !both.err && near(volume(both.body), Math.PI * 4 * 10, 1e-6), { err: both.err, v: volume(both.body), b: box(both.body) });
+}
+
 done();

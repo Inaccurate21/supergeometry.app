@@ -1638,6 +1638,13 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           } else for (const s of [...ctx.bodies.values(), ...(upTo ? [upTo.shape] : [])]) for (const p of corners(s)) need = Math.max(need, along(p));
           if (need > 0 && Number.isFinite(need)) distance = way * Math.min(Math.abs(distance), need * 1.001 + 0.01);
         }
+        // Through all adding a body or joining (a pin through a plate): it ends where the last body in its way ends. It
+        // ran on twice everything's span past it, a rod standing far out of the plate.
+        const adds = f.mode === "new" || f.mode === "join" || (f.mode === "auto" && way > 0 && (!!f.target || !!f.byDirection));
+        if (ext === "through" && !f.draft && adds && c) {
+          const far = throughEnd(startFaces(), distance, !!f.symmetric, c, n, ctx);
+          if (far > 0) distance = way * far;
+        }
       }
       const plain = ext === "distance" && !f.start && !f.draft;
       // (A point just inside each shape's own solid, in the order the shapes were picked: which body is which.)
@@ -7468,6 +7475,35 @@ function reachOf(ctx: Ctx, shapes: Shape3D[], extra?: Shape3D): number {
   }
   if (!Number.isFinite(lo[0])) return 1000;
   return Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) * 2 + 10;
+}
+
+/**
+ * Through all: how far from `c`, along `n`, the bodies in the extrusion's way reach (each way, when `both`) - the
+ * furthest point of what the extrusion `distance` long shares with them. 0 when it meets none.
+ */
+function throughEnd(src: { face: Face; normal: Vec3 }[], distance: number, both: boolean, c: Vec3, n: Vec3, ctx: Ctx): number {
+  let far = 0;
+  for (const { face, normal } of src) {
+    const prism = (both ? basicFaceExtrusion(face.clone().translate(scale(normal, -distance)) as Face, new Vector(normal).multiply(2 * distance)) : basicFaceExtrusion(face.clone(), new Vector(normal).multiply(distance))) as Shape3D;
+    for (const body of ctx.bodies.values()) {
+      let shared: Shape3D;
+      try {
+        shared = fuzzyBoolean("common", body, prism);
+      } catch {
+        continue;
+      }
+      if (isEmpty(shared)) continue;
+      // (Turned so that n is up: its box's top and bottom are how far it reaches along n.)
+      const axis = cross(n, [0, 0, 1]);
+      const s = Math.hypot(...axis);
+      const angle = (Math.atan2(s, n[2]) * 180) / Math.PI;
+      const turned = s > 1e-9 ? shared.rotate(angle, c, scale(axis, 1 / s)) : n[2] < 0 ? shared.rotate(180, c, [1, 0, 0]) : shared;
+      const [lo, hi] = turned.boundingBox.bounds;
+      const way = Math.sign(distance) || 1;
+      far = Math.max(far, both ? Math.max(Math.abs(hi[2] - c[2]), Math.abs(lo[2] - c[2])) : way > 0 ? hi[2] - c[2] : c[2] - lo[2]);
+    }
+  }
+  return far;
 }
 
 /** An extrusion stopped at its target: a plane cuts off what's beyond it; a round face splits it and the part at the shape stays. */
