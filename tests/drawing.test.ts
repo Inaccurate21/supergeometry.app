@@ -298,6 +298,10 @@ check("a diameter says Ø16, a radius R8", dimSVG({ id: "d2", view: "top", kind:
   // DXF_OUT=file: the sheet's DXF written there (to open it in a DXF reader).
   if (process.env.DXF_OUT) (await import("node:fs")).writeFileSync(process.env.DXF_OUT, sheetToDXF(svg));
   check("DXF: a whole sheet has its lines, the views' outlines and its text", whole.filter((e) => e.type === "LINE").length > 20 && whole.some((e) => e.type === "TEXT") && whole.some((e) => e["8"] === "VISIBLE"), String(whole.length));
+  // Visible outlines set to 0.25 or 0.35 mm: still on VISIBLE (they went on THIN with the dimensions).
+  const seen = (w: number) => ents(sheetToDXF(drawingSVG({ doc: { ...doc, drawing: { ...doc.drawing, lines: { visible: w } } }, views, parts, date: new Date(2026, 10, 10) }).svg)).filter((e) => e.type === "LINE" && e["8"] === "VISIBLE").length;
+  const [w25, w35, w50] = [seen(0.25), seen(0.35), seen(0.5)];
+  check("DXF: the views' outlines on VISIBLE whatever their width", w25 === w50 && w35 === w50 && w50 > 20, `${w25} ${w35} ${w50}`);
 }
 ddoc.drawing = { precision: 2, comma: true, units: "cm" };
 check("lengths in the drawing's units, decimals, comma: 12.345 mm is 1,23 cm", lengthText(12.345, drawingOptions(ddoc)) === "1,23", lengthText(12.345, drawingOptions(ddoc)));

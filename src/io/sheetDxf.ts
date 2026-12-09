@@ -50,6 +50,8 @@ interface Style {
   width: number;
   dash: string;
   fill: string;
+  /** Round line ends: what the sheet draws its views' seen edges with. */
+  round?: boolean;
   m: M;
   /** Cut to this circle (a detail view). */
   clip?: { c: P; r: number };
@@ -89,7 +91,8 @@ export function sheetToDXF(svg: string): string {
   const layerOf = (s: Style): string | null => {
     if (s.dash === "3 1") return "HIDDEN";
     if (s.dash && s.dash !== "none") return /^(8 |1\.5 1 6)/.test(s.dash) ? "CENTER" : null;
-    return s.width >= 0.4 ? "VISIBLE" : "THIN";
+    // (A view's seen edges by their round ends, whatever width they were given: at 0.25 or 0.35 mm they went on THIN.)
+    return s.width >= 0.4 || s.round ? "VISIBLE" : "THIN";
   };
   const line = (a: P, b: P, s: Style, layer: string) => {
     const segs: [P, P][] = s.clip ? clipToCircle(a, b, s.clip.c, s.clip.r) : [[a, b]];
@@ -246,6 +249,7 @@ export function sheetToDXF(svg: string): string {
       width: a["stroke-width"] !== undefined ? Number(a["stroke-width"]) : up.width,
       dash: a["stroke-dasharray"] ?? up.dash,
       fill: a.fill ?? up.fill,
+      round: a["stroke-linecap"] !== undefined ? a["stroke-linecap"] === "round" : up.round,
       m: a.transform ? mul(up.m, transformOf(a.transform)) : up.m,
       clip: up.clip,
       hatch: up.hatch,
