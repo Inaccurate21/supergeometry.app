@@ -111,6 +111,10 @@ export interface Settings {
   sheetPaper: string;
   sheetInk: string;
   printWalls: number;
+  /** The printer's bed (x, y) and the tallest it prints (mm): Print Orientation checks a part fits. */
+  printBed: [number, number, number];
+  /** Laser / Cut Layout's last settings: sheet, gaps, kerf, machine. */
+  cutSetup: { w: number; h: number; gap: number; kerf: number; power: number; feed: number; passes: number; mode: "laser" | "knife"; z: number };
   /** A rectangle or a polygon drawn is its sides, lines joined at the corners (as Fusion's): one side can be picked, sized or deleted alone. */
   shapesAsLines: boolean;
   showGuidePoints: boolean;
@@ -400,6 +404,8 @@ const DEFAULTS: Settings = {
   sheetPaper: "#1e2126",
   sheetInk: "#e4e7ec",
   printWalls: 1.2,
+  printBed: [220, 220, 250],
+  cutSetup: { w: 600, h: 400, gap: 3, kerf: 0.15, power: 1000, feed: 1200, passes: 1, mode: "laser", z: 1 },
   shapesAsLines: true,
   showGuidePoints: true,
   showSnapHints: true,

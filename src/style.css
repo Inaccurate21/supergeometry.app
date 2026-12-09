@@ -11089,3 +11089,24 @@ button.auto-size {
   color: var(--accent);
   border-color: var(--accent);
 }
+
+/* Laser / Cut Layout: the sheet being cut, drawn small at the top left. */
+.cut-preview {
+  position: fixed;
+  left: 12px;
+  top: 64px;
+  width: min(360px, calc(100vw - 24px));
+  aspect-ratio: 3 / 2;
+  background: #fff;
+  border-radius: 8px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+  padding: 6px;
+  z-index: 30;
+  pointer-events: none;
+}
+.cut-preview:empty {
+  display: none;
+}
+.cut-preview svg {
+  display: block;
+}

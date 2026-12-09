@@ -4165,7 +4165,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         const r = (f.pinDiameter + f.clearance) / 2;
         for (const [u, v] of pinSpots(chainLoops(runs), Math.round(f.pins), r + Math.max(1, r)))
           spots.push(add(plane.origin, add(scale(X, u), scale(Y, v))));
-        if (spots.length < Math.round(f.pins)) editNotes.push(`Room for ${spots.length} of the ${Math.round(f.pins)} pins on the cut face`);
+        if (spots.length < Math.round(f.pins)) editNotes.push(`Room for ${spots.length} of the ${Math.round(f.pins)} pins on the cut face: thinner pins, or the cut moved where the part is thicker`);
       }
       const r = (f.pinDiameter + f.clearance) / 2;
       for (const c of spots) {

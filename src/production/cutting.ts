@@ -307,3 +307,46 @@ export function pinSpots(loops: V2[][], count: number, clear: number): V2[] {
   }
   return out;
 }
+
+/** The paths as a DXF (R12, mm): each a closed polyline, holes on layer HOLES, outlines on CUT, the sheet on SHEET. */
+export function cutDXF(paths: CutPath[], sheet?: { w: number; h: number }): string {
+  const f = (v: number) => (Math.abs(v) < 1e-12 ? "0" : String(Math.round(v * 1e6) / 1e6));
+  const out = ["0", "SECTION", "2", "ENTITIES"];
+  const poly = (pts: V2[], layer: string) => {
+    out.push("0", "POLYLINE", "8", layer, "66", "1", "10", "0", "20", "0", "30", "0", "70", "1");
+    for (const q of pts) out.push("0", "VERTEX", "8", layer, "10", f(q[0]), "20", f(q[1]), "30", "0");
+    out.push("0", "SEQEND", "8", layer);
+  };
+  if (sheet) poly([[0, 0], [sheet.w, 0], [sheet.w, sheet.h], [0, sheet.h]], "SHEET");
+  for (const p of paths) if (p.pts.length > 1) poly(p.pts, p.hole ? "HOLES" : "CUT");
+  out.push("0", "ENDSEC", "0", "EOF");
+  return out.join("\n") + "\n";
+}
+
+/** How long the head travels cutting (each loop once) and moving between loops. */
+export function pathLength(paths: CutPath[], from: V2 = [0, 0]): { cut: number; travel: number } {
+  let cut = 0;
+  let travel = 0;
+  let at = from;
+  for (const p of paths) {
+    if (!p.pts.length) continue;
+    travel += Math.hypot(p.pts[0][0] - at[0], p.pts[0][1] - at[1]);
+    for (let i = 0; i < p.pts.length; i++) {
+      const a = p.pts[i];
+      const b = p.pts[(i + 1) % p.pts.length];
+      cut += Math.hypot(b[0] - a[0], b[1] - a[1]);
+    }
+    at = p.pts[0];
+  }
+  return { cut, travel };
+}
+
+/** The parts laid out on sheets and the paths to cut, sheet by sheet. */
+export function layout(parts: CutPart[], s: { w: number; h: number; gap: number; kerf: number }, copies: number): { sheets: CutPath[][]; count: number; used: number; tooBig: string[] } {
+  const count: Record<string, number> = {};
+  for (const p of parts) count[p.id] = Math.max(1, Math.round(copies));
+  const n = nest(parts, { w: s.w, h: s.h }, s.gap, count);
+  const sheets: CutPath[][] = [];
+  for (let i = 0; i < n.sheets; i++) sheets.push(cutOrder(n.placed.filter((p) => p.sheet === i).flatMap((p) => p.loops), s.kerf));
+  return { sheets, count: n.placed.length, used: n.used, tooBig: n.tooBig };
+}

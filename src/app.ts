@@ -54,6 +54,7 @@ import { BossOp, LipOp, RibOp, SnapOp } from "./tools/enclosureOps";
 import { bodyCenter, ScaleEdgeOp, AxisOp, ConnectOp, EdgeOp, ExtrudeOp, FillOp, FillToPlaneOp, ThickenOp, ThreadOp, ImageOp, LoftOp, MidplaneOp, MoveFaceOp, PlaneOp, ReplaceFaceOp, ScaleFaceOp, ScaleOp, ScaleRefOp, scaleWay, RevolveOp, ShellOp, SplitOp, SweepOp, TransformOp } from "./tools/ops";
 import { SimplifyOp, SurfaceOp, UcsOp } from "./tools/surfaceOp";
 import { cutListOf, flatPatternOf, FlangeOp, FrameOp, MoldOp } from "./tools/sheetOps";
+import { CutLayoutTool, PrintOrientTool, PrintSplitOp } from "./tools/production";
 import { fitCalculator, GearOp, StdPartOp } from "./tools/mechOps";
 import { DraftOp, PipeOp } from "./tools/draftPipe";
 import { showInterference, showProperties } from "./ui/inspectWindow";
@@ -539,6 +540,8 @@ export class App implements AppContext {
     file("STL", "For 3D printing (every slicer opens it)", () => void this.export("stl"));
     file("STEP", "For other CAD programs", () => void this.export("step"));
     file("Picture", "A PNG of the view as it is now", () => this.ui.runRight("shot"));
+    const one = bodiesOf(this.selection).length === 1 ? bodiesOf(this.selection)[0] : this.view.bodyList.length === 1 ? this.view.bodyList[0].id : "";
+    if (one) file("Orientation", "Which way up, and does it fit the bed", () => this.setTool(new PrintOrientTool(this, one)));
     box.append(head, check, row);
     back.append(box);
     back.addEventListener("pointerdown", (e) => e.target === back && close());
@@ -2044,6 +2047,8 @@ export class App implements AppContext {
         return this.setTool(new FlangeOp(this, f.edges, false, f));
       case "mold":
         return this.setTool(new MoldOp(this, f.body, f));
+      case "printSplit":
+        return this.setTool(new PrintSplitOp(this, f.body, f));
       case "gear":
         return this.setTool(new GearOp(this, f.plane, f));
       case "stdPart":
@@ -2237,6 +2242,10 @@ export class App implements AppContext {
           { id: "fits", label: "Fits (ISO 286)", icon: "ruler", row: "Mechanical", sub: "hole and shaft limits", run: () => void fitCalculator(this) },
           { id: "gear", label: "Gear", icon: "patternCircular", row: "Mechanical", sub: "spur gear, or a meshing pair", run: () => this.setTool(new GearOp(this, null)) },
           { id: "mold", label: "Mould", icon: "split", row: "Sheet & Frame", sub: "core and cavity round a part", run: wait("Mould (tap the part)", ["face", "body"], () => this.setTool(new MoldOp(this, bodiesOf(this.selection)[0] ?? ""))) },
+          // Making it: a printer too small, a laser cutter, which way up to print.
+          { id: "printSplit", label: "Split for Printing", icon: "split", row: "Production", sub: "two halves with pins", run: wait("Split for Printing (tap the part)", ["face", "body"], () => this.setTool(new PrintSplitOp(this, bodiesOf(this.selection)[0] ?? ""))) },
+          { id: "cutLayout", label: "Laser / Cut Layout", icon: "sheet", row: "Production", sub: "flat parts on sheets, SVG, DXF, G-code", run: wait("Laser / Cut Layout (tap the flat parts)", ["face", "body"], () => this.setTool(new CutLayoutTool(this, { bodies: bodiesOf(this.selection) }))) },
+          { id: "printOrient", label: "Print Orientation", icon: "rotateAxis", row: "Production", sub: "least support, fits the bed", run: wait("Print Orientation (tap the part)", ["face", "body"], () => this.setTool(new PrintOrientTool(this, bodiesOf(this.selection)[0] ?? ""))) },
         ],
       },
       {

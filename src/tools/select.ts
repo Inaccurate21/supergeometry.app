@@ -22,6 +22,7 @@ import { addPmi, type PmiKind } from "./pmi";
 import { CompareTool } from "./compareTool";
 import { FeaTool } from "./feaTool";
 import { FlangeOp, flatPatternOf, MoldOp } from "./sheetOps";
+import { CutLayoutTool, PrintOrientTool, PrintSplitOp } from "./production";
 import { editedStep } from "../doc/freeformEdits";
 import { arrangement } from "../sketch/regions";
 import { projectPolyline, uid } from "../sketch/edit";
@@ -1124,6 +1125,7 @@ export class SelectTool implements Tool {
     return [
       ...editFree,
       { id: "sketch", label: "Sketch", icon: "sketch", shortcut: "S", ...needFlat, run: () => this.sketchOnFace() },
+      { id: "cutLayoutF", label: "Laser / Cut Layout", icon: "sheet", beta: true, disabled: !flat, why: "Needs flat faces", run: () => app.setTool(new CutLayoutTool(app, { faces: faceRefs })) },
       {
         id: "pmi",
         label: "3D Annotation",
@@ -1347,6 +1349,9 @@ export class SelectTool implements Tool {
       { id: "fea", label: "Stress Analysis", icon: "measure", sub: "held, loaded: stress and bending", beta: true, disabled: bodies.length !== 1, why: "Needs one body", run: () => app.setTool(new FeaTool(app, bodies[0])) },
       // Against another body, or itself at an earlier step: what each has that the other hasn't.
       { id: "compare", label: "Compare", icon: "isolate", sub: "with a body or an earlier version", disabled: bodies.length !== 1, why: "Needs one body", run: () => app.setTool(new CompareTool(app, bodies[0])) },
+      { id: "printSplitB", label: "Split for Printing", icon: "split", sub: "two halves with pins", disabled: bodies.length !== 1, why: "Needs one body", run: () => app.setTool(new PrintSplitOp(app, bodies[0])) },
+      { id: "printOrientB", label: "Print Orientation", icon: "rotateAxis", sub: "least support, fits the bed", beta: true, disabled: bodies.length !== 1, why: "Needs one body", run: () => app.setTool(new PrintOrientTool(app, bodies[0])) },
+      { id: "cutLayoutB", label: "Laser / Cut Layout", icon: "sheet", sub: "flat parts on sheets, G-code", beta: true, run: () => app.setTool(new CutLayoutTool(app, { bodies: [...bodies] })) },
       { id: "flat", label: "Flat Pattern", icon: "sheet", sub: "sheet metal laid flat, DXF", disabled: bodies.length !== 1, why: "Needs one body", run: () => void flatPatternOf(app, bodies[0]) },
       { id: "simplify", label: "Simplify", icon: "fillet", disabled: bodies.length !== 1, why: "Needs one body", run: () => app.setTool(new SimplifyOp(app, bodies[0])) },
       { id: "stitch", label: "Stitch", icon: "fill", sub: "sew surfaces together", run: () => app.setTool(new SurfaceOp(app, "stitch", { bodies: [...bodies] })) },
