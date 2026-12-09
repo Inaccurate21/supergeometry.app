@@ -2748,6 +2748,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       if (!(Math.abs(f.thickness) > 1e-6)) throw new Error("The wall thickness must be more than 0");
       const body = need(bodies, f.body);
       let faces = f.faces.map((r) => resolveFace(body, r));
+      shellSources.set(f.id, wallSources(body));
       // Every face picked (a ball's one round face) leaves no wall to keep: hollow it sealed instead.
       if (faces.length && body.faces.every((g) => faces.some((h) => h.isSame(g)))) {
         faces = [];
@@ -2776,6 +2777,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           await apply({ ...f, faces: own.map((g) => ({ body: f.body, center: faceInfoKept(g).center, normal: faceInfoKept(g).normal, area: faceInfoKept(g).area })) }, { ...ctx, bodies: one });
           parts.push(one.get(f.body)!);
         }
+        shellSources.set(f.id, wallSources(body));
         bodies.set(f.body, makeCompound(parts as never) as unknown as Shape3D);
         return;
       }
@@ -7142,6 +7144,32 @@ function holePlug(body: Shape3D, face: Face, c: Vec3, a: Vec3, r0: number): Shap
   return plug!;
 }
 
+/** Each shell's body as it was before, by step: points on its faces, the way each faces there, each face's name. */
+const shellSources = new Map<string, { p: Vec3; n: Vec3; name: string }[]>();
+/** Points on each face of a body whose name is known (its step's and its own), and the way the face looks there. */
+function wallSources(body: Shape3D): { p: Vec3; n: Vec3; name: string }[] {
+  const steps = faceSteps(body);
+  const origins = steps && faceOrigins(body);
+  if (!steps || !origins) return [];
+  const out: { p: Vec3; n: Vec3; name: string }[] = [];
+  body.faces.forEach((face, i) => {
+    if (origins[i] === undefined) return;
+    const name = `wall:${capsLoose([`${steps[i]}|${origins[i]}`])[0]}`;
+    for (const u of [0.1, 0.5, 0.9])
+      for (const v of [0.1, 0.5, 0.9]) {
+        try {
+          const q = face.pointOnSurface(u, v);
+          const nv = face.normalAt(q);
+          out.push({ p: q.toTuple() as Vec3, n: norm(nv.toTuple() as Vec3), name });
+          q.delete();
+          nv.delete();
+        } catch {
+          // (A point that cannot be had: the others will do.)
+        }
+      }
+  });
+  return out;
+}
 /** Each round's or bevel's picked edges, by step: where each was, and the name its faces are given (see originsOf). */
 const roundedEdges = new Map<string, { name: string; pts: Vec3[] }[]>();
 /** Each hole pattern's copies, by step: where each one's axis runs (copy 1 first), to tell its faces apart by. */
@@ -8351,6 +8379,31 @@ function edgeInfo(edge: Edge): EdgeInfo {
  * as it is, so a face trimmed or cut by later steps still says the same.
  */
 function originsOf(f: Feature, ctx: Ctx): OriginOf | undefined {
+  // A shell's inside walls: named by the face of the body each lies behind ("wall:E|r:1"), where that face's own
+  // name is known. Told apart only by where they were, a round on an inside corner went to another corner when the
+  // box was made bigger.
+  if (f.type === "shell") {
+    const src = shellSources.get(f.id);
+    if (!src?.length || (f.faces.length && ctx.freeforms.has(f.body))) return undefined;
+    const t = Math.abs(f.thickness);
+    return (face, back) => {
+      const p = face.pointOnSurface(0.5, 0.5);
+      let at = p.toTuple() as Vec3;
+      const nv = face.normalAt(p);
+      let n = norm(nv.toTuple() as Vec3);
+      p.delete();
+      nv.delete();
+      if (back) ((at = back(at)), (n = norm(back(n, true))));
+      let best: string | null = null;
+      let bd = Infinity;
+      for (const x of src) {
+        if (Math.abs(dot(n, x.n)) < 0.9) continue;
+        const d = Math.min(dist(sub(at, scale(n, t)), x.p), dist(add(at, scale(n, t)), x.p));
+        if (d < bd) [best, bd] = [x.name, d];
+      }
+      return best;
+    };
+  }
   // A round's or a bevel's faces: named by the edge each was made on (the faces that edge lay between). Told apart
   // only by where they were, a bevel on the top rim of a rounded corner went to the bottom rim when the block was made
   // taller.
