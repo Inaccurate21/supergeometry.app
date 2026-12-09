@@ -6532,6 +6532,9 @@ function axisOf(a: AxisRef, ctx: Ctx): { origin: Vec3; dir: Vec3 } {
   if (a.ref?.kind === "axis") {
     const ax = ctx.axes.get(a.ref.feature);
     if (ax) return { origin: ax.plane.origin, dir: ax.plane.normal };
+    // (The construction axis switched off or deleted: the axis where it was when picked, quietly - moved since, the
+    // body jumped back there with no word. Said now.)
+    editNotes.push(switchedOff.has(a.ref.feature) ? "The axis it turns round is switched off, so that axis where it was when picked is used - switch it back on, or pick another axis." : "The axis it turns round is gone, so that axis where it was when picked is used - pick an axis again to change it.");
   }
   return { origin: a.origin, dir: norm(a.dir) };
 }
