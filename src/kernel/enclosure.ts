@@ -361,7 +361,10 @@ function looseEnds(wire: Wire): { p: Vec3; dir: Vec3 | null; out: Vec3 }[] {
     const tb = norm(e.tangentAt(1).toTuple() as Vec3);
     ends.push({ p: a, other: b, line, out: ta }, { p: b, other: a, line, out: tb });
   }
-  const size = Math.max(1e-9, ...ends.map((x) => dist(x.p, x.other)));
+  // (Measured by the whole path: a circle is one edge whose two ends are the same point, and measured by its ends
+  // the rounding where it closes counted as two loose ends - its rib came out a filled disc.)
+  const [lo, hi] = wire.boundingBox.bounds as [Vec3, Vec3];
+  const size = Math.max(1e-9, dist(lo, hi), ...ends.map((x) => dist(x.p, x.other)));
   return ends.filter((x, i) => !ends.some((y, k) => k !== i && dist(x.p, y.p) < size * 1e-6)).map((x) => ({ p: x.p, dir: x.line ? norm(sub(x.p, x.other)) : null, out: x.out }));
 }
 

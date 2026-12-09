@@ -3,7 +3,7 @@
 // rib from lines of a sketch - each on a tray (a 60 x 40 x 20 block hollowed from the top, walls and floor 2 thick).
 import { regenerate } from "../src/kernel/engine";
 import type { Feature, Vec3 } from "../src/doc/types";
-import { after, block, check, done, extrude, health, line, near, poly, rect, sketch, volume, XY } from "./kit";
+import { after, block, check, circle, done, extrude, health, line, near, poly, rect, sketch, volume, XY } from "./kit";
 
 const PI = Math.PI;
 const faceRef = (body: string, f: any) => ({ body, center: f.center, normal: f.normal, area: f.area, step: f.step, curve: f.curve });
@@ -220,6 +220,13 @@ const rib = (sk: Feature, ids: string[], more: Record<string, unknown> = {}): Fe
   const s = sketch("rs", XY(2), [poly("p", [[10, 20], [30, 20], [30, 30]], false)]);
   const a = await after([...tray, s, rib(s, ["p"])], "B");
   check("a path with a corner: one rib, a sound solid, inside the tray", !a.err && volume(a.body) > V + 300 && health(a.body!).healthy && near(box(a.body!)[1][0], 60, 1e-6), `${volume(a.body) - V} ${a.errors}`);
+}
+{
+  // A circle: a ring 2 thick round it. Off the origin (at 30, 20) the circle's two ends missed each other by a
+  // rounding, and its rib came out a filled disc.
+  const s = sketch("rs", XY(2), [circle("c", 30, 20, 10)]);
+  const a = await after([...tray, s, rib(s, ["c"])], "B");
+  check("a circle: a ring rib round it, not a disc", !a.err && near(volume(a.body), V + PI * (11 * 11 - 9 * 9) * 8, 1e-5) && health(a.body!).healthy, `${volume(a.body) - V} ${a.errors}`);
 }
 {
   const s = sketch("rs", XY(15), [line("l", [140, 10], [140, 30])]);
