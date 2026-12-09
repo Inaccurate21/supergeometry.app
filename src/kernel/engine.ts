@@ -76,7 +76,7 @@ import { areaProperties, boxByFaces, measureArea as trueArea, measureVolume, nor
 import { coneApexV, unrollFace } from "./unroll";
 import { looseFaces, offsetFaces, ruled, stitch } from "./surfaceOps";
 import { flangeParts, flatPattern } from "./sheetMetal";
-import { cutList, frameLayout, frameSegments, memberSolid, profileFault, profileName } from "./frame";
+import { cutList, frameLayout, frameSegments, halfSpace as slabOff, memberSolid, profileFault, profileName } from "./frame";
 import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceMesh } from "./meshing";
 import { loftInLine } from "./loftAlign";
 import { hasCurveOn, hasPointEdgeIn, mendFlatFaces, plainCopies, shapesMended } from "./health";
@@ -3932,6 +3932,49 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         }
       }
       bodies.set(f.body, next);
+      return;
+    }
+
+    case "mold": {
+      const part = need(bodies, f.body);
+      if (!(f.margin > 0)) throw new Error("The mould's wall (margin) must be more than 0");
+      if (!(f.shrink > -50 && f.shrink < 50)) throw new Error("The shrinkage must be between -50 and 50 %");
+      if (!(len(f.plane.normal) > 1e-9)) throw new Error("Pick the parting plane");
+      const n = norm(f.plane.normal);
+      const [lo, hi] = (boxByFaces(part) ?? part.boundingBox).bounds as [Vec3, Vec3];
+      const mid = scale(add(lo, hi), 0.5);
+      const grown = Math.abs(f.shrink) > 1e-9 ? (part.clone().scale(1 + f.shrink / 100, mid) as Shape3D) : part;
+      const m = f.margin * (1 + Math.max(0, f.shrink) / 100);
+      const block = makeBox(sub(lo, [m, m, m]), add(hi, [m, m, m])) as Shape3D;
+      // The parting plane must go through the part.
+      const across = [lo[0], hi[0]].flatMap((x) => [lo[1], hi[1]].flatMap((y) => [lo[2], hi[2]].map((z) => dot(sub([x, y, z], f.plane.origin), n))));
+      if (Math.max(...across) <= 0 || Math.min(...across) >= 0) throw new Error("The parting plane does not cut through the part");
+      const hollow = fuzzyBoolean("cut", block, grown);
+      const big = 4 * (len(sub(hi, lo)) + 2 * m);
+      let cavity = fuzzyBoolean("cut", hollow, slabOff(f.plane.origin, scale(n, -1), big));
+      let core = fuzzyBoolean("cut", hollow, slabOff(f.plane.origin, n, big));
+      // The cavity's top: as far along the normal as the block reaches.
+      const corners = [lo[0] - m, hi[0] + m].flatMap((x) => [lo[1] - m, hi[1] + m].flatMap((y) => [lo[2] - m, hi[2] + m].map((z) => [x, y, z] as Vec3)));
+      const top = Math.max(...corners.map((c) => dot(sub(c, f.plane.origin), n)));
+      // On the plane, over the part's middle.
+      const centre = sub(mid, scale(n, dot(sub(mid, f.plane.origin), n)));
+      if (f.sprue > 0) cavity = fuzzyBoolean("cut", cavity, makeCylinder(f.sprue / 2, top + 1, sub(centre, scale(n, 0)), n) as Shape3D);
+      if ((f.pins ?? 0) > 0) {
+        // Two pins in opposite corners of the parting face, half way into the wall; holes in the cavity a little bigger.
+        const d = f.pins!;
+        const u = norm(Math.abs(n[0]) < 0.9 ? cross(n, [1, 0, 0]) : cross(n, [0, 1, 0]));
+        const v = cross(n, u);
+        const reach = (dir: Vec3) => Math.max(...corners.map((c) => dot(sub(c, centre), dir)));
+        const pin = (su: number, sv: number) => add(centre, add(scale(u, su * (reach(scale(u, su)) - m / 2)), scale(v, sv * (reach(scale(v, sv)) - m / 2))));
+        if (d >= m * 0.8) throw new Error("The pins are too thick for the mould's wall");
+        for (const [su, sv] of [[1, 1], [-1, -1]] as const) {
+          const at = pin(su, sv);
+          core = fuzzyBoolean("fuse", core, makeCylinder(d / 2, d, at, n) as Shape3D);
+          cavity = fuzzyBoolean("cut", cavity, makeCylinder(d / 2 + 0.15, d + 0.3, at, n) as Shape3D);
+        }
+      }
+      bodies.set(f.id, cavity);
+      bodies.set(`${f.id}:2`, core);
       return;
     }
 

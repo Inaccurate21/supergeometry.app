@@ -245,12 +245,16 @@ export function memberSolid(m: Member, p: FrameProfile, cut: (a: Shape3D, b: Sha
   const big = 2 * (L + 10 * Math.max(p.w, p.h));
   for (const c of m.cuts) {
     if (!c) continue;
-    // Everything on the normal's side of the plane: a big slab off it.
-    const u = norm(Math.abs(c.normal[0]) < 0.9 ? cross(c.normal, [1, 0, 0]) : cross(c.normal, [0, 1, 0]));
-    const v = cross(c.normal, u);
-    const q = (x: number, y: number): Vec3 => add(c.point, add(scale(u, x), scale(v, y)));
-    const slab = basicFaceExtrusion(makePolygon([q(-big, -big), q(big, -big), q(big, big), q(-big, big)]), new Vector(scale(c.normal, big))) as Shape3D;
-    s = cut(s, slab);
+    s = cut(s, halfSpace(c.point, c.normal, big));
   }
   return s;
+}
+
+/** Everything on the normal's side of the plane through `point` (a slab `big` deep and twice as wide). */
+export function halfSpace(point: Vec3, normal: Vec3, big: number): Shape3D {
+  const n = norm(normal);
+  const u = norm(Math.abs(n[0]) < 0.9 ? cross(n, [1, 0, 0]) : cross(n, [0, 1, 0]));
+  const v = cross(n, u);
+  const q = (x: number, y: number): Vec3 => add(point, add(scale(u, x), scale(v, y)));
+  return basicFaceExtrusion(makePolygon([q(-big, -big), q(big, -big), q(big, big), q(-big, big)]), new Vector(scale(n, big))) as Shape3D;
 }

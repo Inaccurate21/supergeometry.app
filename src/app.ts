@@ -53,7 +53,7 @@ import { HoleOp } from "./tools/holeOp";
 import { BossOp, LipOp, RibOp, SnapOp } from "./tools/enclosureOps";
 import { bodyCenter, ScaleEdgeOp, AxisOp, ConnectOp, EdgeOp, ExtrudeOp, FillOp, FillToPlaneOp, ThickenOp, ThreadOp, ImageOp, LoftOp, MidplaneOp, MoveFaceOp, PlaneOp, ReplaceFaceOp, ScaleFaceOp, ScaleOp, ScaleRefOp, scaleWay, RevolveOp, ShellOp, SplitOp, SweepOp, TransformOp } from "./tools/ops";
 import { SimplifyOp, SurfaceOp, UcsOp } from "./tools/surfaceOp";
-import { cutListOf, flatPatternOf, FlangeOp, FrameOp } from "./tools/sheetOps";
+import { cutListOf, flatPatternOf, FlangeOp, FrameOp, MoldOp } from "./tools/sheetOps";
 import { DraftOp, PipeOp } from "./tools/draftPipe";
 import { showInterference, showProperties } from "./ui/inspectWindow";
 import { add, dist, scale, xDirFor } from "./geom";
@@ -2031,6 +2031,8 @@ export class App implements AppContext {
         return this.setTool(new UcsOp(this, f, f));
       case "flange":
         return this.setTool(new FlangeOp(this, f.edges, false, f));
+      case "mold":
+        return this.setTool(new MoldOp(this, f.body, f));
       case "frame":
         return this.setTool(new FrameOp(this, { kind: "sketch", sketch: f.sketch, entities: f.lines }, f));
       case "fill":
@@ -2209,6 +2211,7 @@ export class App implements AppContext {
           { id: "flatC", label: "Flat Pattern", icon: "sheet", row: "Sheet & Frame", run: wait("Flat Pattern (tap the sheet)", ["face", "body"], () => void flatPatternOf(this, bodiesOf(this.selection)[0] ?? "")) },
           { id: "frame", label: "Frame", icon: "pipe", row: "Sheet & Frame", sub: "profiles along sketch lines", run: () => this.startFrame() },
           { id: "cutList", label: "Cut List", icon: "ruler", row: "Sheet & Frame", run: () => void cutListOf(this) },
+          { id: "mold", label: "Mould", icon: "split", row: "Sheet & Frame", sub: "core and cavity round a part", run: wait("Mould (tap the part)", ["face", "body"], () => this.setTool(new MoldOp(this, bodiesOf(this.selection)[0] ?? ""))) },
         ],
       },
       {

@@ -1,7 +1,7 @@
 // Sheet metal and frame tools: Flange (doc FlangeFeature; Hem is a flange bent right back) and Flat Pattern - the sheet laid
 // flat with its bend lines and bend table, saved as DXF or put in a sketch.
 
-import type { EdgeRef, FlangeFeature, FrameFeature, PathRef, SketchFeature, Vec2 } from "../doc/types";
+import type { EdgeRef, FlangeFeature, FrameFeature, MoldFeature, PathRef, SketchFeature, Vec2, Vec3 } from "../doc/types";
 import { bendRows, flatEntities, flatToDXF } from "../io/flatDxf";
 import { saveFile } from "../io/save";
 import type { FlatPattern } from "../kernel/sheetMetal";
@@ -9,7 +9,7 @@ import type { CutRow } from "../kernel/frame";
 import { uid } from "../sketch/edit";
 import type { PanelItem } from "../ui/ui";
 import { FeatureOp } from "./featureOp";
-import { curvesSlot } from "./slots";
+import { curvesSlot, planeSlot } from "./slots";
 import { edgeRefOf, type AppContext, type Sel } from "./tool";
 
 /** What the last flange was made with (the next starts the same). */
@@ -283,5 +283,54 @@ export async function cutListOf(app: AppContext): Promise<void> {
     const q = (s: string) => `"${s.replace(/"/g, '""')}"`;
     const csv = ["Qty,Profile,Length (mm),End cut 1 (deg),End cut 2 (deg)", ...rows.map((x) => [x.qty, q(x.profile), r(x.length), r(x.ends[0]), r(x.ends[1])].join(","))].join("\n");
     saveFile(new Blob([csv + "\n"], { type: "text/csv" }), `${app.store.doc.name} - cut list.csv`);
+  }
+}
+
+/**
+ * A mould (doc MoldFeature) for a body: the parting plane tapped (to start: level through the part's middle), the
+ * wall round it, the shrinkage, a sprue and pins.
+ */
+export class MoldOp extends FeatureOp<MoldFeature> {
+  readonly id = "mold";
+
+  constructor(app: AppContext, body: string, existing?: MoldFeature) {
+    // Level through the middle of the part.
+    const b = app.view.body(body);
+    let z0 = Infinity;
+    let z1 = -Infinity;
+    for (let i = 2; b && i < b.positions.length; i += 3) (z0 = Math.min(z0, b.positions[i])), (z1 = Math.max(z1, b.positions[i]));
+    const mid = Number.isFinite(z0) ? (z0 + z1) / 2 : 0;
+    super(app, { ...app.store.newIdentity("mold"), type: "mold", body, plane: { origin: [0, 0, mid], normal: [0, 0, 1] }, margin: 10, shrink: 0, sprue: 0, pins: 0 }, existing);
+    const f = this.feature;
+    this.slots = [
+      {
+        label: "Part",
+        describe: () => (f.body ? (app.view.body(f.body)?.name ?? "Body") : "Tap the part"),
+        filled: () => !!f.body,
+        pick: { profiles: false, planes: false, axes: false },
+        shows: () => (f.body ? [{ kind: "body", body: f.body }] : []),
+        accept: (hit) => (hit.kind === "face" || hit.kind === "edge" ? ((f.body = hit.body), true) : false),
+      },
+      planeSlot(app, "Parting plane", () => ({ origin: f.plane.origin, normal: f.plane.normal, xDir: [1, 0, 0] }), (p) => (f.plane = { origin: p.origin, normal: p.normal })),
+    ];
+    this.active = f.body ? -1 : 0;
+  }
+
+  protected hint(): string {
+    return "A block round the part, the part taken out of it, split on the parting plane into two halves (the cavity is the half the plane faces). Shrinkage grows the hollow for what the material loses as it sets.";
+  }
+
+  protected items(): PanelItem[] {
+    return [
+      this.num("Wall round the part", "margin", "length", { min: 0.1 }),
+      this.num("Shrinkage %", "shrink", "number"),
+      this.num("Sprue (0: none)", "sprue", "length", { min: 0 }),
+      this.num("Pins (0: none)", "pins", "length", { min: 0 }),
+      { type: "button", label: "Swap the halves", icon: "flip", onClick: () => ((this.feature.plane = { ...this.feature.plane, normal: this.feature.plane.normal.map((v) => -v) as Vec3 }), this.update()) },
+    ];
+  }
+
+  protected ready(): boolean {
+    return !!this.feature.body && this.feature.margin > 0;
   }
 }

@@ -996,6 +996,22 @@ export interface FrameFeature extends FeatureBase {
   corner: "mitre" | "butt" | "none";
 }
 
+/**
+ * A mould for a part: a block `margin` bigger than the part all round, the part (grown by `shrink` %, for what the
+ * material shrinks as it sets) taken out of it, split on the parting plane into the cavity (the half the plane's
+ * normal points into) and the core. `sprue`: a pouring hole that wide from the cavity's top down to the part (0:
+ * none). `pins`: two pins on the core that fit holes in the cavity (their diameter; 0: none).
+ */
+export interface MoldFeature extends FeatureBase {
+  type: "mold";
+  body: string;
+  plane: { origin: Vec3; normal: Vec3 };
+  margin: number;
+  shrink: number;
+  sprue: number;
+  pins?: number;
+}
+
 export interface LipFeature extends FeatureBase {
   type: "lip";
   faces: FaceRef[];
@@ -1176,6 +1192,7 @@ export interface UcsFeature extends FeatureBase {
 }
 
 export type Feature =
+  | MoldFeature
   | FrameFeature
   | FlangeFeature
   | UcsFeature
