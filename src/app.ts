@@ -58,7 +58,7 @@ import { CutLayoutTool, PrintOrientTool, PrintSplitOp } from "./tools/production
 import { fitCalculator, GearOp, StdPartOp } from "./tools/mechOps";
 import { DraftOp, PipeOp } from "./tools/draftPipe";
 import { showInterference, showProperties } from "./ui/inspectWindow";
-import { add, dist, scale, xDirFor } from "./geom";
+import { dist, dot, len, scale, sub, xDirFor } from "./geom";
 import { entityWorldPolylines } from "./sketch/curves";
 import { FreeformTool } from "./tools/freeform";
 import { SectionBoxTool } from "./tools/sectionBox";
@@ -724,14 +724,19 @@ export class App implements AppContext {
     if (s?.kind === "edge") {
       const body = this.view.body(s.body);
       const e = body?.edges[s.edge];
-      if (body && e?.type === "CIRCLE") {
-        const c = scale(add(e.start, e.mid), 0.5);
-        const r = dist(e.start, e.mid) / 2;
+      // (The circle through its ends and middle: a rim cut by a seam is an arc, not a whole circle.)
+      const axis = body && e?.type === "CIRCLE" ? circleAxis(e.start, e.mid, e.end, e.dir) : null;
+      if (body && axis) {
+        const c = axis.origin;
+        const r = dist(c, e!.mid);
         let best = -1;
         let bestD = Infinity;
         body.faces.forEach((f, i) => {
           if (!f.round || Math.abs(f.round.r - r) > r * 1e-4) return;
-          const d = dist(f.center, c);
+          // Nearest the rim's axis (a face's middle is off it, on its surface), then nearest along it.
+          const v = sub(f.center, c);
+          const along = dot(v, axis.dir);
+          const d = len(sub(v, scale(axis.dir, along))) + Math.abs(along) * 1e-3;
           if (d < bestD) (bestD = d), (best = i);
         });
         if (best >= 0) s = { kind: "face", body: s.body, face: best };

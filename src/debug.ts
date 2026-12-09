@@ -303,10 +303,13 @@ export function installDebug(app: App): void {
                 await settle();
               } else if (it.kind === "value" && it.value) {
                 const v = it.value;
-                v.put(v.kind === "int" ? v.now + 1 : v.kind === "angle" ? v.now + 5 : v.now === 0 ? 3 : v.now * 1.25);
+                let to = v.kind === "int" ? v.now + 1 : v.kind === "angle" ? v.now + 5 : v.now === 0 ? 3 : v.now * 1.25;
+                // Kept inside a slider's range (a low end at its minimum is moved up, not further down).
+                if (v.min !== undefined && v.max !== undefined && (to < v.min || to > v.max)) to = v.now < v.max ? (v.now + v.max) / 2 : (v.now + v.min) / 2;
+                v.put(to);
                 await settle();
                 const now = at();
-                if (now?.value && now.value.now === v.now && (v.max === undefined || v.now < v.max)) out.options.push(`${what}: value did not change`);
+                if (now?.value && now.value.now === v.now && (v.max === undefined || v.min === undefined || v.max > v.min)) out.options.push(`${what}: value did not change`);
               } else if (it.kind === "slot") {
                 it.run?.();
                 await settle();

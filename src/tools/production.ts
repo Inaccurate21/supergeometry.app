@@ -54,7 +54,7 @@ export class PrintSplitOp extends FeatureOp<PrintSplitFeature> {
       this.num("Pin diameter", "pinDiameter", "length", { min: 0.5 }),
       this.num("Pin depth (each side)", "pinDepth", "length", { min: 0.5 }),
       this.num("Clearance", "clearance", "length", { min: 0 }),
-      { type: "toggle", label: "Make the pins", value: this.feature.pinBodies !== false, onChange: (v) => ((this.feature.pinBodies = v), this.update()) },
+      { type: "toggle", label: "Make the pins", value: this.feature.pinBodies !== false, onChange: (v) => ((this.feature.pinBodies = v), this.render(), this.update()) },
     ];
   }
 
