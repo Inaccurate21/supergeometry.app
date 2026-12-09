@@ -20,6 +20,24 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-09",
+    version: "1.10.26.0",
+    added: [
+      "Render is a studio now: a window docked beside the view with tabs for the picture, the light, the looks, the shots and the output. Pictures show big over the view as soon as they are made.",
+      "Render: shots - camera places kept with the project (this view, the four usual ones, standard views or saved views), each with its own lens and framing; tick some and render them all at once, then save them one by one or all together as a ZIP.",
+      "Render: a gallery for each project (kept on this device) with a big viewer to zoom, step through, save, copy, rename and delete; a turntable as a video or as frames in a ZIP.",
+      "Render: picture sizes and your own, quality, styles and surface looks, backdrop colour or gradient, floor and reflection, perspective or flat, lens in mm, depth of field, a frame on the view showing what will be in the picture; light presets, the sun's direction and height, softness, colour and exposure; each body's look and colour.",
+      "Configurations: a table of all of them side by side - type values straight into the cells, switch steps on and off, work out each one's size, export all as STEP or STL in a ZIP, or the table as CSV.",
+      "Section box: an outline you can see, move the whole box, keep one half, make it smaller or bigger, or put it round what is picked.",
+      "Simplify can also take off small faces up to an area you set.",
+      "Gears: ring gears (teeth inside) with a gear meshing inside, and racks with a gear on them; turn the gear and the rack moves.",
+      "Motion: each pose reached evenly, smoothly or held then jumped to; play at a speed, once, round and round or there and back; a time slider; values over time saved as CSV.",
+      "3D annotations: double-click (or double-tap) one to change its text, tolerance, datums or size, or to delete it.",
+      "Linked components: the ⟳ by one lights up when its project has changed; its menu updates it or all of them, opens its project, or keeps it as this project's own steps.",
+      "Text: letter spacing; along a curve it can hang under the curve, stand off it by a gap and be moved along it.",
+    ],
+  },
+  {
+    date: "2026-12-09",
     version: "0.10.25.0",
     added: [
       "Freeform: another freeform shape can be joined into the one being edited and bridged to it, Fill to a plane goes onto a freeform face, a new shape stays open to shape after its tick, and the flat bottom is neater (details below).",

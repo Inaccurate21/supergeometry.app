@@ -5,6 +5,7 @@
 import type { PinDef, Vec3 } from "../doc/types";
 import type { AppContext } from "./tool";
 import { DIALOG_ACTION } from "../ui/dialogAction";
+import { tr } from "../i18n";
 
 export type PmiKind = "note" | "datum" | "fcf" | "surface";
 
@@ -90,9 +91,9 @@ export async function editPmi(app: Pick<AppContext, "ui">, pin: PinDef): Promise
     const parts = fcfParts(pin.text);
     const now = GDT.find((g) => g.sym === parts.sym);
     const got = await app.ui.dialog(
-      `${parts.sym} ${now?.label ?? "Geometric Tolerance"}`,
+      `${parts.sym} ${tr(now?.label ?? "Geometric Tolerance")}`,
       [
-        { key: "kind", label: "What is held (name or symbol)", value: now?.label ?? parts.sym },
+        { key: "kind", label: "What is held (name or symbol)", value: now ? tr(now.label) : parts.sym },
         { key: "tol", label: "Tolerance (mm)", value: parts.tol },
         { key: "d", label: "Datums (e.g. A B C)", value: parts.datums.join(" ") },
         size,
@@ -103,7 +104,7 @@ export async function editPmi(app: Pick<AppContext, "ui">, pin: PinDef): Promise
     if (!got) return null;
     if (got[DIALOG_ACTION]) return "delete";
     const k = got.kind.trim().toLowerCase();
-    const g = GDT.find((x) => x.sym === got.kind.trim() || x.label.toLowerCase() === k || x.id.toLowerCase() === k) ?? now;
+    const g = GDT.find((x) => x.sym === got.kind.trim() || x.label.toLowerCase() === k || tr(x.label).toLowerCase() === k || x.id.toLowerCase() === k) ?? now;
     return { ...pin, text: fcfText(g?.sym ?? parts.sym, got.tol, got.d.split(/[\s,|]+/)), scale: scale(got.size) };
   }
   const label = pin.pmi === "datum" ? "Letter" : pin.pmi === "surface" ? "Roughness" : "Text";
