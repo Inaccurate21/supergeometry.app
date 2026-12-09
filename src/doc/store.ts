@@ -79,6 +79,7 @@ export const LABELS: Record<FeatureType, string> = {
   frame: "Frame",
   mold: "Mould",
   gear: "Gear",
+  stdPart: "Standard Part",
 };
 
 /** Steps still being tried out: shown with a BETA tag wherever they appear. */

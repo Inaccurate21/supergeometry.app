@@ -1030,6 +1030,19 @@ export interface GearFeature extends FeatureBase {
   mate?: number;
 }
 
+/**
+ * A standard part (doc/stdParts.ts): a screw, nut, washer, ball bearing or dowel of a size from the tables. It sits
+ * on the plane: a screw's head on it, its shank down the other side of it (into the hole); a nut, washer or bearing
+ * on it, its middle at the plane's origin.
+ */
+export interface StdPartFeature extends FeatureBase {
+  type: "stdPart";
+  kind: import("./stdParts").StdKind;
+  size: string;
+  length?: number;
+  plane: PlaneDef;
+}
+
 export interface LipFeature extends FeatureBase {
   type: "lip";
   faces: FaceRef[];
@@ -1210,6 +1223,7 @@ export interface UcsFeature extends FeatureBase {
 }
 
 export type Feature =
+  | StdPartFeature
   | GearFeature
   | MoldFeature
   | FrameFeature

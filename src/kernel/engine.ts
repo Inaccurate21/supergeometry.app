@@ -77,6 +77,7 @@ import { coneApexV, unrollFace } from "./unroll";
 import { looseFaces, offsetFaces, ruled, stitch } from "./surfaceOps";
 import { flangeParts, flatPattern } from "./sheetMetal";
 import { centreDistance, gearFault, gearOutline, meshTurn } from "./gear";
+import { BEARING, DOWELS, HEX, SOCKET, WASHER } from "../doc/stdParts";
 import { cutList, frameLayout, frameSegments, halfSpace as slabOff, memberSolid, profileFault, profileName } from "./frame";
 import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceMesh } from "./meshing";
 import { loftInLine } from "./loftAlign";
@@ -3933,6 +3934,76 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         }
       }
       bodies.set(f.body, next);
+      return;
+    }
+
+    case "stdPart": {
+      const n = norm(f.plane.normal);
+      const x0 = norm(f.plane.xDir);
+      const y0 = cross(n, x0);
+      const o = f.plane.origin;
+      const at = (h: number) => add(o, scale(n, h));
+      // A round from height z0 to z1 (along the normal), and a hexagon across flats s.
+      const round = (r: number, z0: number, z1: number) => makeCylinder(r, z1 - z0, at(z0), n) as Shape3D;
+      const hex = (s: number, z0: number, z1: number) => {
+        const R = s / Math.sqrt(3);
+        const pts = [0, 1, 2, 3, 4, 5].map((i) => add(at(z0), add(scale(x0, R * Math.cos((i * Math.PI) / 3)), scale(y0, R * Math.sin((i * Math.PI) / 3)))));
+        return basicFaceExtrusion(makePolygon(pts), new Vector(scale(n, z1 - z0))) as Shape3D;
+      };
+      const L = f.length ?? 0;
+      const needLength = () => {
+        if (!(L > 0)) throw new Error("The part's length must be more than 0");
+      };
+      let part: Shape3D;
+      switch (f.kind) {
+        case "hexBolt": {
+          const r = HEX.find((x) => x.size === f.size);
+          if (!r) throw new Error(`There is no hex bolt ${f.size}`);
+          needLength();
+          part = fuzzyBoolean("fuse", hex(r.s, 0, r.k), round(r.d / 2, -L, 0));
+          break;
+        }
+        case "socketScrew": {
+          const r = SOCKET.find((x) => x.size === f.size);
+          if (!r) throw new Error(`There is no socket head screw ${f.size}`);
+          needLength();
+          part = fuzzyBoolean("fuse", round(r.dk / 2, 0, r.k), round(r.d / 2, -L, 0));
+          part = fuzzyBoolean("cut", part, hex(r.s, r.k - r.t, r.k + 1));
+          break;
+        }
+        case "hexNut": {
+          const r = HEX.find((x) => x.size === f.size);
+          if (!r) throw new Error(`There is no hex nut ${f.size}`);
+          part = fuzzyBoolean("cut", hex(r.s, 0, r.m), round(r.d / 2, -1, r.m + 1));
+          break;
+        }
+        case "washer": {
+          const r = WASHER.find((x) => x.size === f.size);
+          if (!r) throw new Error(`There is no washer ${f.size}`);
+          part = fuzzyBoolean("cut", round(r.d2 / 2, 0, r.h), round(r.d1 / 2, -1, r.h + 1));
+          break;
+        }
+        case "bearing": {
+          const r = BEARING.find((x) => x.size === f.size);
+          if (!r) throw new Error(`There is no bearing ${f.size}`);
+          // Inner and outer rings, the shield between them set in a little each side.
+          const w = (r.D - r.d) / 2;
+          const ring = (a: number, b: number, z0: number, z1: number) => fuzzyBoolean("cut", round(b, z0, z1), round(a, z0 - 1, z1 + 1));
+          const inner = ring(r.d / 2, r.d / 2 + w * 0.3, 0, r.B);
+          const outer = ring(r.D / 2 - w * 0.3, r.D / 2, 0, r.B);
+          const shield = ring(r.d / 2 + w * 0.3, r.D / 2 - w * 0.3, r.B * 0.06, r.B * 0.94);
+          part = fuzzyBoolean("fuse", fuzzyBoolean("fuse", inner, outer), shield);
+          break;
+        }
+        case "dowel": {
+          const d = Number(f.size.replace(/[^0-9.]/g, ""));
+          if (!DOWELS.includes(d)) throw new Error(`There is no dowel ${f.size}`);
+          needLength();
+          part = round(d / 2, -L / 2, L / 2);
+          break;
+        }
+      }
+      bodies.set(f.id, part);
       return;
     }
 
