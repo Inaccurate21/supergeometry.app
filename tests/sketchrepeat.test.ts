@@ -93,4 +93,23 @@ const put = (doc: ProjectDoc, name: string, expr: string) => (doc.variables.find
   resolveDoc(doc);
   check("resolved again with nothing changed: the very same curves", sk(doc).entities === same);
 }
+// ---- a pattern of a circle and a line, the circle deleted, then the count changed: the line's copies keep their
+// names, so what was tied to one of them stays on it, and a size tied to a circle's copy does not land on a line.
+{
+  const doc = base(
+    [{ id: "S", name: "Sketch 01", type: "sketch", plane: XY, entities: [{ id: "A", kind: "circle", center: [0, 0], radius: 2 }, { id: "B", kind: "line", a: [0, 5], b: [4, 5] }], repeats: [{ id: "r1", src: ["A", "B"], kind: "linear", count: 1, countExpr: "n", step: [10, 0] }] }],
+    [{ name: "n", expr: "3" }],
+  );
+  resolveDoc(doc);
+  const s = sk(doc);
+  s.constraints = [...(s.constraints ?? []), { id: "u1", type: "fix", pts: [{ e: "rp-r1-1-1", p: "a" }], at: [10, 5] }, { id: "u2", type: "dim", curves: ["rp-r1-1-0"], prop: "radius", value: 2 }];
+  s.entities = s.entities.filter((e) => e.id !== "A");
+  s.constraints = s.constraints.filter((c) => !(c.curves ?? []).includes("A") && !(c.pts ?? []).some((p) => p.e === "A"));
+  put(doc, "n", "4");
+  const problems = resolveDoc(doc);
+  const on = (id: string) => sk(doc).entities.find((e) => e.id === sk(doc).constraints?.find((c) => c.id === id)?.pts?.[0].e)?.kind;
+  const lines = sk(doc).entities.filter((e) => e.kind === "line").length;
+  const u2 = sk(doc).constraints?.find((c) => c.id === "u2");
+  check("one of two originals deleted, count 3 to 4: the line and its three copies; the tie on its copy kept, the circle copy's size gone", !problems.length && lines === 4 && on("u1") === "line" && !u2, `${lines} lines, u1 on ${on("u1")}, u2 ${JSON.stringify(u2)} ${problems.join()}`);
+}
 done();
