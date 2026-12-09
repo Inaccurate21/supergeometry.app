@@ -2179,6 +2179,13 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       if (!(f.radius > 0)) throw new Error(`The ${f.type === "fillet" ? (f.chord ? "width" : "radius") : "distance"} must be more than 0`);
       const byBody = new Map<string, EdgeRef[]>();
       for (const e of f.edges) byBody.set(e.body, [...(byBody.get(e.body) ?? []), e]);
+      if (f.type === "fillet" && f.full) {
+        for (const [bodyId, refs] of byBody) {
+          const given = need(bodies, bodyId);
+          bodies.set(bodyId, fullRound(given, refs.map((r) => resolveEdge(given, r, true))));
+        }
+        break;
+      }
       for (const [bodyId, refs] of byBody) {
         const given = need(bodies, bodyId);
         // (An edge next to nothing in length - the end of a sliver, picked with the
@@ -10198,6 +10205,53 @@ function scaleLaw(spine: Wire, k: number, fromEnd = false) {
   if (fromEnd) law.Set(t0, k, t1, 1);
   else law.Set(t0, 1, t1, k);
   return law;
+}
+
+/**
+ * Full round: the face the picked edges share (a rib's top, a tab's end) rounded away whole between its two side
+ * faces - flat ones facing opposite ways: one half round, radius half the width between them. Edges of the face
+ * that don't lie along a side (a rib's ends) are left as they are.
+ */
+function fullRound(body: Shape3D, picked: Edge[]): Shape3D {
+  if (!picked.length) throw new Error(EDGE_GONE);
+  // The middle face: beside every picked edge (or, when a face's whole outline was picked, the one most are beside).
+  const count = new Map<number, { face: Face; n: number }>();
+  for (const e of picked)
+    for (const fc of facesBeside(body, e)) {
+      const k = body.faces.findIndex((x) => x.isSame(fc));
+      count.set(k, { face: fc, n: (count.get(k)?.n ?? 0) + 1 });
+    }
+  const mid = [...count.values()].sort((a, b) => b.n - a.n)[0]?.face;
+  if (!mid) throw new Error("Pick the edges along both sides of the face to round away (or tap that face)");
+  // Its sides: flat faces beside its edges, two of them facing opposite ways.
+  const besides: { face: Face; edge: Edge; n: Vec3; p: Vec3 }[] = [];
+  for (const e of mid.edges) {
+    const other = facesBeside(body, e).find((x) => !x.isSame(mid));
+    if (!other || other.geomType !== "PLANE") continue;
+    const c = other.center;
+    besides.push({ face: other, edge: e, n: norm(other.normalAt(c).toTuple() as Vec3), p: c.toTuple() as Vec3 });
+  }
+  let pair: [(typeof besides)[number], (typeof besides)[number]] | null = null;
+  for (const a of besides) for (const b of besides) if (!pair && dot(a.n, b.n) < -0.9999) pair = [a, b];
+  if (!pair) throw new Error("Full round needs a face between two flat side faces facing opposite ways (a rib's top, a wall's edge)");
+  const width = Math.abs(dot(sub(pair[1].p, pair[0].p), pair[0].n));
+  const edges = besides.filter((x) => Math.abs(dot(x.n, pair![0].n)) > 0.9999).map((x) => x.edge);
+  const oc = getOC();
+  // Exactly half the width the kernel can't always make (the face between closes to nothing): a hair less then,
+  // a strip a ten-thousandth of the width.
+  for (const k of [1, 1 - 1e-4, 1 - 1e-3]) {
+    const builder = new oc.BRepFilletAPI_MakeFillet(body.wrapped, oc.ChFi3d_FilletShape.ChFi3d_Rational);
+    try {
+      for (const e of edges) builder.Add((width / 2) * k, e.wrapped);
+      const made = cast(builder.Shape()) as Shape3D;
+      if (shapeValid(made) && measureVolume(made) > 0) return made;
+    } catch (err) {
+      if (isFault(err)) throw err;
+    } finally {
+      builder.delete();
+    }
+  }
+  throw new Error(`The full round (radius ${Math.round((width / 2) * 1000) / 1000}) can't be made there`);
 }
 
 /**

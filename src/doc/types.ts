@@ -350,6 +350,12 @@ export interface EdgeFeature extends FeatureBase {
   g2?: boolean;
   /** Fillet: where three or more rounded edges meet, they stop this far from the corner and a smooth patch joins them (0 or missing: the usual corner). */
   setback?: number;
+  /**
+   * Fillet, Full round: the face between the edges picked (a rib's top) is rounded away whole - one half round from
+   * side to side, its radius half the width between the two side faces (worked out again as the body changes;
+   * `radius` is not used).
+   */
+  full?: boolean;
 }
 
 export interface BooleanFeature extends FeatureBase {

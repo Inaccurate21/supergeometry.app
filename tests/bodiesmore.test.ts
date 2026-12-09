@@ -1,6 +1,7 @@
 // Run: npx tsx tests/bodiesmore.test.ts
 // The newer body tools: thin walls, and the others added with them.
-import { after, check, circle, done, extrude, near, rect, sketch, volume, XY, XZ } from "./kit";
+import { after, block, check, circle, done, extrude, near, rect, sketch, volume, XY, XZ } from "./kit";
+import { edgeRefs } from "./grid";
 import type { Feature } from "../src/doc/types";
 
 // --- Thin: an extrude that is only a wall round its shape.
@@ -24,5 +25,22 @@ import type { Feature } from "../src/doc/types";
   const { body, err } = await after([s, rev], "R");
   // Ring 1 mm wall inside a 10 x 10 square: section 100 - 64 = 36 mm², centroid at r = 10: volume 2π·10·36.
   check("revolved thin: a hollow ring (2π·10·36)", !err && near(volume(body), 2 * Math.PI * 10 * 36, 0.5), { err, v: volume(body) });
+}
+// --- Full round: a rib's top rounded away whole, radius half its width.
+{
+  const rib = block("B", 40, 4, 10);
+  await after(rib, "B");
+  const top = edgeRefs("B", (m) => Math.abs(m[2] - 10) < 1e-6);
+  const fr = { id: "F", name: "F", type: "fillet", edges: top, radius: 1, full: true } as Feature;
+  const { body, err } = await after([...rib, fr], "B");
+  check("a 4 mm rib's top made one half round (40·(4·8 + π·2²/2))", !err && near(volume(body), 40 * (32 + 2 * Math.PI), 0.05), { err, v: volume(body) });
+  // Only the two long edges taken, though the whole outline of the top was picked: the ends stay flat.
+  const flatEnds = (body as any).faces.filter((x: any) => x.geomType === "PLANE").length;
+  check("…its two ends and its sides and floor still flat faces", flatEnds >= 5, flatEnds);
+  const wide = block("W", 40, 10, 10);
+  await after(wide, "W");
+  const fr2 = { id: "F", name: "F", type: "fillet", edges: edgeRefs("W", (m) => Math.abs(m[2] - 10) < 1e-6), radius: 1, full: true } as Feature;
+  const r2 = await after([...wide, fr2], "W");
+  check("a 10 mm wall: radius 5 follows its width", !r2.err && near(volume(r2.body), 40 * (10 * 5 + (Math.PI * 25) / 2), 0.1), { e: r2.err, v: volume(r2.body) });
 }
 done();

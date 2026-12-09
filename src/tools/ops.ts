@@ -823,16 +823,21 @@ export class EdgeOp extends FeatureOp<EdgeFeature> {
       options: [
         { id: "round", label: "Round" },
         { id: "g2", label: "Smooth (G2)" },
+        { id: "full", label: "Full round" },
       ],
-      value: f.g2 ? "g2" : "round",
+      value: f.full ? "full" : f.g2 ? "g2" : "round",
       onChange: (id) => {
         f.g2 = id === "g2" || undefined;
-        if (f.g2) ((f.radius2 = undefined), (f.chord = undefined), (f.flip = undefined));
+        f.full = id === "full" || undefined;
+        if (f.g2 || f.full) ((f.radius2 = undefined), (f.chord = undefined), (f.flip = undefined), (f.setback = undefined));
+        if (f.full) this.app.ui.toast("Full round: tap the face to round away (a rib's top) - its radius is half the width between its sides");
         this.render();
         this.update();
       },
     };
     if (fillet && f.g2) return [blend, size];
+    // (Full round: its size is the width of the face rounded away - nothing to type.)
+    if (fillet && f.full) return [blend];
     const sizeBy: PanelItem[] = fillet
       ? [
           blend,
