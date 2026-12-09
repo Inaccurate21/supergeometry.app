@@ -231,12 +231,12 @@ export function textOutlines(
   if (path && path.length >= 2) {
     // Read left to right, as text is: a curve drawn the other way is followed from its other end (the letters on
     // top of an arch, not upside down inside it).
-    if (path[path.length - 1][0] < path[0][0]) path = [...path].reverse();
-    const L = pathLength(path);
+    const run = path[path.length - 1][0] < path[0][0] ? [...path].reverse() : path;
+    const L = pathLength(run);
     const s0 = align === "center" ? L / 2 : align === "right" ? L : 0;
     contours.forEach((segs, k) => {
       const m = mids[k];
-      const { p: o, ang } = alongPath(path, s0 + m + dx);
+      const { p: o, ang } = alongPath(run, s0 + m + dx);
       const [c, sn] = [Math.cos(ang), Math.sin(ang)];
       for (const s of segs) s.p = s.p.map(([px, py]): Vec2 => [o[0] + (px - m) * c - py * sn, o[1] + (px - m) * sn + py * c]);
     });

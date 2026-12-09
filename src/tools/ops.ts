@@ -21,6 +21,7 @@ import { SketchTool } from "./sketch";
 import { screenClass } from "../device";
 import { faceBeforeShell } from "./shellFace";
 import { entityPolylines } from "../sketch/curves";
+import { uid } from "../sketch/edit";
 import { arrangement, drawnRegions, regionRef } from "../sketch/regions";
 import { DimWidget } from "./annotate";
 import { faceOutline, Ghost, ringGhost, rowGhost } from "./ghost";
@@ -3580,8 +3581,74 @@ export class ImageOp extends FeatureOp<ImageFeature> {
     this.gimbal = new Gimbal(app.view, { axes: [p.xDir, cross(p.normal, p.xDir), p.normal], parts: IN_PLANE });
   }
 
+  /** Calibrate: the two points tapped on the image so far (null: not calibrating). */
+  private calib: Vec3[] | null = null;
+
   protected hint(): string {
+    if (this.calib) return this.calib.length ? "Now tap the second point (the other end of the known length)." : "Tap two points on the image a known distance apart (the ends of a ruler, a door's width…).";
     return "Drag the arrows to place the image. Its width and how see-through it is are on the line.";
+  }
+
+  tap(p: ToolPointer): void {
+    if (!this.calib) return super.tap(p);
+    const at = this.app.view.rayToPlane(p.x, p.y, this.feature.plane);
+    if (!at) return;
+    this.calib.push(at);
+    if (this.calib.length < 2) return this.render();
+    const [a, b] = this.calib;
+    this.calib = null;
+    this.render();
+    void this.calibrate(a, b);
+  }
+
+  /** A new sketch on the image's plane: the outlines of its dark shapes, traced (lines, arcs, circles, curves). */
+  private async traceToSketch(): Promise<void> {
+    const f = this.feature;
+    const img = new Image();
+    img.src = f.src;
+    try {
+      await img.decode();
+    } catch {
+      return this.app.ui.toast("The image can't be read", "error");
+    }
+    // (Big photos read at up to 800 pixels across: finer only adds steps of the pixels.)
+    const k = Math.min(1, 800 / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(1, Math.round(img.naturalWidth * k));
+    const h = Math.max(1, Math.round(img.naturalHeight * k));
+    const cv = document.createElement("canvas");
+    cv.width = w;
+    cv.height = h;
+    const g = cv.getContext("2d", { willReadFrequently: true });
+    if (!g) return;
+    g.drawImage(img, 0, 0, w, h);
+    const { traceToCurves, greyOf } = await import("../sketch/trace");
+    const grey = greyOf(g.getImageData(0, 0, w, h).data, w, h);
+    const es = traceToCurves(grey, w, h, f.width, f.height, { id: () => uid() });
+    if (!es.length) return this.app.ui.toast("Nothing dark enough to trace on that image", "error");
+    // (Just off the image, so the curves are drawn over it.)
+    const plane = { ...f.plane, origin: add(f.plane.origin, scale(f.plane.normal, 0.01)) };
+    const sk: SketchFeature = { ...this.app.store.newIdentity("sketch"), name: `${f.name} traced`, type: "sketch", plane, entities: es };
+    this.app.store.add(sk);
+    this.app.ui.toast(`Traced: ${es.length} curves in a new sketch`);
+  }
+
+  /** The image scaled about `a` so that a to b is the length typed. */
+  private async calibrate(a: Vec3, b: Vec3): Promise<void> {
+    const now = dist(a, b);
+    if (now < 1e-9) return this.app.ui.toast("Those two points are on the same spot - tap two apart", "error");
+    const got = await this.app.ui.dialog("Calibrate image", [{ key: "d", label: "Real distance", value: fmtLen(now) }], "How far apart the two points really are: the image is scaled so they are, the first point staying where it is.");
+    if (!got) return;
+    const want = evaluate(got.d);
+    if (want === null || want <= 0) return this.app.ui.toast("That distance can't be read", "error");
+    const k = want / now;
+    const f = this.feature;
+    f.plane = { ...f.plane, origin: add(a, scale(sub(f.plane.origin, a), k)) };
+    f.width *= k;
+    f.height *= k;
+    this.onDraftChanged();
+    this.update();
+    this.render();
+    this.app.ui.toast(`Image scaled ×${roundSig(k, 4)}: the two points are now ${fmtLen(want)} apart`);
   }
 
   protected items(): PanelItem[] {
@@ -3607,6 +3674,10 @@ export class ImageOp extends FeatureOp<ImageFeature> {
       this.num("Width", "width", "length", { min: 0.001, onInput: (v) => ((this.feature.height = v * this.aspect), this.update()) }),
       // Fade, as a body's: how see-through, in % (0 = solid; stored as an opacity).
       { type: "number", label: "Fade %", value: Math.round((1 - this.feature.opacity) * 100), kind: "int", min: 0, onInput: (v) => ((this.feature.opacity = 1 - Math.min(95, Math.max(0, v)) / 100), this.update()) },
+      // To its real size: two points tapped on it, and how far apart they really are.
+      { type: "button", label: this.calib ? "Cancel calibrating" : "Calibrate (2 points)…", icon: "measure", onClick: () => ((this.calib = this.calib ? null : []), this.render()) },
+      // Its dark shapes as a sketch of their outlines, on the image, at its size.
+      { type: "button", label: "Trace to sketch", icon: "sketch", onClick: () => void this.traceToSketch() },
     ];
   }
 

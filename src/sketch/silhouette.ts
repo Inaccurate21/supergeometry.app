@@ -184,19 +184,55 @@ function turn(dir: number, to: Vec2, from: Vec2): number {
 
 /**
  * A run of outline points made curves the sketch can work with: broken at its corners, each piece a line, an arc (a
- * whole loop round one centre: a circle) or else a spline through it. `tol`: how far a piece may stray.
+ * whole loop round one centre: a circle) or else a spline through it. `tol`: how far a piece may stray. `cornerSpan`: see
+ * below (traced pictures).
  */
-export function outlineCurves(loop: Vec2[], tol: number, id: () => string): SketchEntity[] {
+export function outlineCurves(loop: Vec2[], tol: number, id: () => string, cornerSpan = 0): SketchEntity[] {
   const closed = loop.length > 3 && Math.hypot(loop[0][0] - loop[loop.length - 1][0], loop[0][1] - loop[loop.length - 1][1]) < tol * 1e-3;
   const pts = closed ? loop.slice(0, -1) : loop.slice();
   const n = pts.length;
   if (n < 2) return [];
-  // Corners: where the way turns sharply (over 25 degrees at one point).
+  const wrap = (i: number) => ((i % n) + n) % n;
+  const turnAt = (a: Vec2, b: Vec2, c: Vec2) => {
+    const d = Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]);
+    return Math.abs(Math.atan2(Math.sin(d), Math.cos(d)));
+  };
+  // How sharply the way turns at a point: from one point to the next - or, with `cornerSpan` (a traced picture's
+  // steps), between the chords to the points that far back and that far on.
+  const reach = (i: number, dir: 1 | -1): Vec2 | null => {
+    let acc = 0;
+    for (let k = 1; k < n; k++) {
+      const j = i + dir * k;
+      if (!closed && (j < 0 || j >= n)) return null;
+      const [p, q] = [pts[wrap(j - dir)], pts[wrap(j)]];
+      acc += Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (acc >= cornerSpan) return pts[wrap(j)];
+    }
+    return null;
+  };
+  const sharp = pts.map((p, i) => {
+    if (!cornerSpan) return !closed && (i === 0 || i === n - 1) ? Math.PI : turnAt(pts[wrap(i - 1)], p, pts[wrap(i + 1)]);
+    const [a, c] = [reach(i, -1), reach(i, 1)];
+    return a && c ? turnAt(a, p, c) : !closed ? Math.PI : 0;
+  });
+  // Corners: where the way turns sharply (over 25 degrees at one point; over 50 across a span, and only the sharpest
+  // point of the bend).
   const corner = (i: number): boolean => {
     if (!closed && (i === 0 || i === n - 1)) return true;
-    const [a, b, c] = [pts[(i - 1 + n) % n], pts[i], pts[(i + 1) % n]];
-    const d = Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]);
-    return Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) > (25 * Math.PI) / 180;
+    if (!cornerSpan) return sharp[i] > (25 * Math.PI) / 180;
+    if (sharp[i] <= (50 * Math.PI) / 180) return false;
+    // (Two as sharp within the span - the two ends of a pixel step: the first of them.)
+    for (const dir of [1, -1] as const) {
+      let acc = 0;
+      for (let k = 1; k < n; k++) {
+        const [p, q] = [pts[wrap(i + dir * (k - 1))], pts[wrap(i + dir * k)]];
+        acc += Math.hypot(q[0] - p[0], q[1] - p[1]);
+        if (acc > cornerSpan) break;
+        const o = sharp[wrap(i + dir * k)];
+        if (o > sharp[i] || (dir === -1 && o === sharp[i])) return false;
+      }
+    }
+    return true;
   };
   const cs = pts.map((_, i) => i).filter(corner);
   // A smooth loop (a round hole, a disc): one closed piece.
