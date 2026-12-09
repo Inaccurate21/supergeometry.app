@@ -9,6 +9,7 @@
 import type { SketchEntity, Vec2 } from "../doc/types";
 import { uid } from "../sketch/edit";
 import { entityPrims, samplePrim, splinePoints, type Prim } from "../sketch/curves";
+import { ellipseSegs } from "./dxf";
 
 /** 2D affine map [a b c d e f]: x' = a x + c y + e, y' = b x + d y + f (SVG's matrix order). */
 type M = [number, number, number, number, number, number];
@@ -570,7 +571,7 @@ export function sketchToSVG(entities: SketchEntity[], title = "Sketch"): string 
     }
     const closed = p.t === "spline" ? p.closed : Math.abs(Math.abs(p.sweep) - TAU) < 1e-9;
     // (A spline from its own spans, 128 points each: the 16 it is shown with put a 400 mm curve 0.3 mm off.)
-    let pts = p.t === "spline" && p.ctrl ? splinePoints(p.ctrl.points, p.ctrl.closed, p.ctrl.mode, 128) : samplePrim(p, 0, 1, 128);
+    let pts = p.t === "spline" && p.ctrl ? splinePoints(p.ctrl.points, p.ctrl.closed, p.ctrl.mode, 128) : samplePrim(p, 0, 1, p.t === "ellipse" ? ellipseSegs(p) : 128);
     if (closed && pts.length > 1) pts = pts.slice(0, -1);
     pts.forEach(see);
     return `<path d="M${pts.map(pt).join(" L")}${closed ? " Z" : ""}"/>`;

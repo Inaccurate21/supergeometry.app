@@ -55,5 +55,12 @@ check("nothing drawn: still a file", /^<\?xml/.test(sketchToSVG([])) && !sketchT
   }));
   const worst = Math.max(...splinePoints(pts, false, "fit", 1000).map(off));
   check("a long spline: within 0.01 mm of the curve", worst < 0.01, worst.toFixed(4));
+  // A 600 x 200 ellipse likewise (it was 0.09 mm off, 128 points round).
+  const de = /<path d="M([^"]+)"/.exec(sketchToSVG([{ id: "e", kind: "ellipse", center: [0, 0], rx: 300, ry: 100, rotation: 0 }]))![1];
+  poly.length = 0;
+  poly.push(...de.replace(" Z", "").split(" L").map((s) => s.trim().split(" ").map(Number)).map((p): Vec2 => [p[0], -p[1]]));
+  poly.push(poly[0]);
+  const ell = Math.max(...Array.from({ length: 4000 }, (_, i): Vec2 => [300 * Math.cos((i / 4000) * 2 * Math.PI), 100 * Math.sin((i / 4000) * 2 * Math.PI)]).map(off));
+  check("a big ellipse: within 0.01 mm of the curve", ell < 0.01, ell.toFixed(4));
 }
 process.exit(failed ? 1 : 0);

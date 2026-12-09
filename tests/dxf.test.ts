@@ -51,4 +51,12 @@ console.log("ok   DXF reads back in:", back.length, "curves");
   const worst = Math.max(...splinePoints(pts, false, "fit", 1000).map(off));
   assert.ok(worst < 0.01, `a long spline ${worst.toFixed(4)} mm off`);
   console.log("ok   a long spline: within 0.01 mm of the curve", worst.toFixed(4));
+  // A 600 x 200 ellipse likewise (it was 0.09 mm off, 128 points round).
+  const e = sketchToDXF([{ id: "e", kind: "ellipse", center: [0, 0], rx: 300, ry: 100, rotation: 0 }]).split(String.fromCharCode(10));
+  verts.length = 0;
+  e.forEach((t, k) => t === "VERTEX" && verts.push([Number(e[k + 4]), Number(e[k + 6])]));
+  verts.push(verts[0]);
+  const ell = Math.max(...Array.from({ length: 4000 }, (_, i): [number, number] => [300 * Math.cos((i / 4000) * 2 * Math.PI), 100 * Math.sin((i / 4000) * 2 * Math.PI)]).map(off));
+  assert.ok(ell < 0.01, `a big ellipse ${ell.toFixed(4)} mm off`);
+  console.log("ok   a big ellipse: within 0.01 mm of the curve", ell.toFixed(4));
 }

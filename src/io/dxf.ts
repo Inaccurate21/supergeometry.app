@@ -10,6 +10,9 @@ const TAU = Math.PI * 2;
 const n = (v: number) => (Math.abs(v) < 1e-12 ? "0" : String(Math.round(v * 1e6) / 1e6));
 const deg = (r: number) => (((r * 180) / Math.PI) % 360 + 360) % 360;
 
+/** Points round an ellipse for its polyline: more on a big one (128 put a 600 mm one 0.09 mm off, now within 0.01 mm). */
+export const ellipseSegs = (p: Extract<Prim, { t: "ellipse" }>) => Math.max(128, Math.min(2048, Math.ceil(Math.sqrt(700 * Math.max(p.rx, p.ry)))));
+
 function primDXF(p: Prim, layer: string): string[] {
   const head = (type: string) => ["0", type, "8", layer];
   switch (p.t) {
@@ -25,7 +28,7 @@ function primDXF(p: Prim, layer: string): string[] {
       // Ellipses and splines: a polyline through close samples.
       const closed = p.t === "spline" ? p.closed : Math.abs(Math.abs(p.sweep) - TAU) < 1e-9;
       // (A spline from its own spans, 128 points each: the 16 it is shown with put a 400 mm curve 0.3 mm off.)
-      let pts = p.t === "spline" && p.ctrl ? splinePoints(p.ctrl.points, p.ctrl.closed, p.ctrl.mode, 128) : samplePrim(p, 0, 1, 128);
+      let pts = p.t === "spline" && p.ctrl ? splinePoints(p.ctrl.points, p.ctrl.closed, p.ctrl.mode, 128) : samplePrim(p, 0, 1, p.t === "ellipse" ? ellipseSegs(p) : 128);
       if (closed && pts.length > 1) pts = pts.slice(0, -1);
       const out = [...head("POLYLINE"), "66", "1", "10", "0", "20", "0", "30", "0", "70", closed ? "1" : "0"];
       for (const q of pts) out.push("0", "VERTEX", "8", layer, "10", n(q[0]), "20", n(q[1]), "30", "0");
