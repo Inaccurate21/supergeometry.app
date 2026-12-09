@@ -14,6 +14,7 @@ import { BODY_COLORS, BODY_OPACITY, DEFAULT_BODY_COLOR, bodyColor } from "../doc
 import { featureFamily } from "../doc/featureFamily";
 import type { DeleteGeomFeature, Feature, EdgeLink, FaceFreeformFeature, FreeformFeature, EdgeRef, ExtrudeSource, FaceRef, ImageFeature, PlaneDef, PlaneFeature, SketchFeature, Vec3 } from "../doc/types";
 import { sayRounds } from "../io/insert";
+import { faceLookItem } from "./faceLook";
 import { editedStep } from "../doc/freeformEdits";
 import { arrangement } from "../sketch/regions";
 import { projectPolyline, uid } from "../sketch/edit";
@@ -1152,6 +1153,7 @@ export class SelectTool implements Tool {
       { id: "replace", label: "Replace Face", icon: "replaceFace", ...needFlat, run: () => ref && app.setTool(new ReplaceFaceOp(app, ref)) },
       { id: "projs", label: "Project as Sketch", icon: "project", ...needFlat, run: () => this.projectFace("select") },
       // The neighbours extend to close the gap (fillets, chamfers, holes).
+      faceLookItem(app, faceRefs),
       { id: "delete", label: one ? "Delete Face" : "Delete Faces", icon: "trash", shortcut: "Del", run: () => this.deleteGeom(s.body, { faces: faceRefs.filter((f) => f.body === s.body) }) },
     ].filter((t) => flat || !flatOnly.has(t.id) || (t.id === "move" && group)) as ToolItem[];
   }

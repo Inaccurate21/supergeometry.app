@@ -66,7 +66,7 @@ import { Tutorial, type TutorialHost } from "./ui/tutorial";
 import { AssemblyTool } from "./assembly/assemblyTool";
 import { definedCurves } from "./sketch/constraints";
 import { keepSizes } from "./doc/unitChange";
-import { bodiesOf, edgeRefOf, edgesOfFace, faceRefOf, sameSel, sourceFrame, sourcesOf, type AppContext, type Sel, type Tool } from "./tools/tool";
+import { bodiesOf, edgeRefOf, edgesOfFace, faceIndexOf, faceRefOf, sameSel, sourceFrame, sourcesOf, type AppContext, type Sel, type Tool } from "./tools/tool";
 import { isLoop, loopParent } from "./sketch/loopPlanes";
 import { builtFor, builtKey, keepBuilt } from "./doc/built";
 import { openAppSettings, setupRightColumn } from "./ui/panels";
@@ -1234,6 +1234,7 @@ export class App implements AppContext {
     this.ui.refreshRight();
     this.showPins();
     this.view.setBodyColors(this.store.doc.colors ?? {}, this.store.doc.opacity ?? {});
+    this.showFaceLooks();
     // New planes, sketches and names show in Items now, not once a long rebuild
     // has finished (a plane just made wasn't there to tap for seconds).
     this.items.render(this.result);
@@ -1528,6 +1529,15 @@ export class App implements AppContext {
   /** Sketches the engine moved the curves of (they follow a body): those curves, by the sketch as it was sent. */
   private solved = new WeakMap<Feature, SketchEntity[]>();
 
+  /** Faces' own looks (a colour, a decal), on the faces they were given to as the bodies are now. */
+  private showFaceLooks(): void {
+    const looks = (this.store.doc.faceLooks ?? []).flatMap((l) => {
+      const face = faceIndexOf(this, l.face);
+      return face === null ? [] : [{ body: l.face.body, face, color: l.color, decal: l.decal }];
+    });
+    this.view.setFaceLooks(looks);
+  }
+
   private apply(r: RegenResult, features: readonly Feature[]): void {
     this.result = r;
     this.solved = new WeakMap();
@@ -1566,6 +1576,7 @@ export class App implements AppContext {
     this.known = now;
     this.view.setBodies(r.bodies);
     this.view.setMarks(r.marks ?? []);
+    this.showFaceLooks();
     this.showPins();
     if (features === this.store.doc.features && this.store.doc.pins.length) this.keepPinTrack();
     this.applyVisibility();

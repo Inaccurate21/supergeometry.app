@@ -1237,6 +1237,8 @@ export interface ProjectDoc {
   colors?: Record<string, string>;
   /** See-through bodies: opacity 0–1 by body id (missing: solid). */
   opacity?: Record<string, number>;
+  /** How single faces look: a colour of their own, an image laid on them (a decal: a label, a logo). Shown, not made. */
+  faceLooks?: FaceLook[];
   /** BIM: the material of each body (a material id, by body id). */
   materials?: Record<string, string>;
   /** BIM: the project's own materials (beside the library's). */
@@ -1253,6 +1255,28 @@ export interface ProjectDoc {
   ground?: string;
   /** Assemblies: where the parts were left - each joint's value by its id (0, or missing: as modelled), and how far they are pulled apart (0 to 1). */
   pose?: { values: Record<string, number>; exploded?: number };
+}
+
+/** A face's own look (see ProjectDoc.faceLooks). */
+export interface FaceLook {
+  face: FaceRef;
+  /** "#rrggbb". */
+  color?: string;
+  decal?: Decal;
+}
+
+/**
+ * An image laid on a face, as a sticker: so wide and high (mm), turned (degrees), its middle moved this far from the
+ * face's middle along the face (mm). Laid straight along the face's normal, so on a round face it follows the face
+ * while the face turns away little.
+ */
+export interface Decal {
+  /** data: URL */
+  src: string;
+  width: number;
+  height: number;
+  angle?: number;
+  offset?: [number, number];
 }
 
 /** The drawing sheet: paper size, projection method, scale (missing: the largest that fits), what it shows. */

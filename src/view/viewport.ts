@@ -50,7 +50,8 @@ import {
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
-import type { ImageFeature, PlaneDef, SketchEntity, SketchFeature, Vec2, Vec3 } from "../doc/types";
+import { decalUVs, faceTriangles } from "./faceLooks";
+import type { Decal, ImageFeature, PlaneDef, SketchEntity, SketchFeature, Vec2, Vec3 } from "../doc/types";
 import { bodyColor } from "../doc/types";
 import { FRONT, GROUND, RIGHT, planeY } from "../geom";
 import type { BodyMesh, ConstructionInfo, EdgeInfo, FaceInfo } from "../kernel/protocol";
@@ -749,7 +750,78 @@ export class Viewport {
     }
     for (const o of this.openLines) o.line.visible = !this.hiddenIds.has(o.body);
     for (const m of this.markLines) m.line.visible = !this.hiddenIds.has(m.body) && this.sketchBodies !== "hidden";
+    for (const m of this.lookMeshes) m.mesh.visible = !this.hiddenIds.has(m.body) && this.sketchBodies !== "hidden" && settings.value.shader !== "wireframe" && !(this.sectionStyle === "only" && !!this.clip);
     this.dirty = true;
+  }
+
+  /** Faces with a look of their own (a colour, a decal), drawn over their body (see faceLooks.ts). */
+  private lookMeshes: { body: string; mesh: Mesh }[] = [];
+  private lookTextures = new Map<string, CanvasTexture>();
+  setFaceLooks(looks: readonly { body: string; face: number; color?: string; decal?: Decal }[]): void {
+    for (const m of this.lookMeshes) {
+      m.mesh.geometry.dispose();
+      (m.mesh.material as MeshStandardMaterial).dispose();
+      this.bodiesGroup.remove(m.mesh);
+    }
+    this.lookMeshes = [];
+    const used = new Set<string>();
+    for (const l of looks) {
+      const b = this.bodies.get(l.body);
+      const info = b?.data.faces[l.face];
+      if (!b || !info) continue;
+      const corners = faceTriangles(b.data, l.face);
+      if (!corners.length) continue;
+      const g = new BufferGeometry();
+      g.setAttribute("position", new BufferAttribute(corners, 3));
+      g.computeVertexNormals();
+      const mat = this.bodyMat.clone();
+      mat.polygonOffset = true;
+      mat.polygonOffsetFactor = -1;
+      mat.polygonOffsetUnits = -2;
+      if (l.color) mat.color.set(l.color);
+      if (l.decal) {
+        g.setAttribute("uv", new BufferAttribute(decalUVs(corners, info.center, info.normal, info.plane?.xDir, l.decal), 2));
+        mat.map = this.decalTexture(l.decal.src);
+        mat.transparent = true;
+        mat.depthWrite = false;
+        if (!l.color) mat.color.set("#ffffff");
+        used.add(l.decal.src);
+      }
+      const mesh = new Mesh(g, mat);
+      mesh.raycast = () => {};
+      mesh.renderOrder = 1;
+      this.lookMeshes.push({ body: l.body, mesh });
+      this.bodiesGroup.add(mesh);
+    }
+    for (const [src, t] of this.lookTextures) if (!used.has(src)) (t.dispose(), this.lookTextures.delete(src));
+    this.applyHidden();
+  }
+
+  /** The decal's image, a clear pixel all round it (what lies past its edge takes that: nothing). */
+  private decalTexture(src: string): CanvasTexture {
+    let t = this.lookTextures.get(src);
+    if (t) return t;
+    const c = document.createElement("canvas");
+    c.width = c.height = 2;
+    t = new CanvasTexture(c);
+    t.colorSpace = SRGBColorSpace;
+    const tex = t;
+    const img = new Image();
+    img.onload = () => {
+      const w = Math.min(2048, img.naturalWidth);
+      const h = Math.min(2048, Math.round((img.naturalHeight * w) / Math.max(1, img.naturalWidth)));
+      c.width = w + 2;
+      c.height = h + 2;
+      const g = c.getContext("2d");
+      g?.clearRect(0, 0, c.width, c.height);
+      // (The canvas's top is the texture's v = 1: the decal's top on the face's "up".)
+      g?.drawImage(img, 1, 1, w, h);
+      tex.needsUpdate = true;
+      this.requestRender();
+    };
+    img.src = src;
+    this.lookTextures.set(src, tex);
+    return tex;
   }
 
   /** Lines drawn on bodies that are not their edges (a cosmetic thread's wound line): thin, the edges' colour. */

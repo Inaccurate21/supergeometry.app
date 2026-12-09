@@ -600,6 +600,16 @@ function cleanLooks(doc: ProjectDoc): void {
   const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
   if (doc.colors !== undefined) doc.colors = record(doc.colors) ? Object.fromEntries(Object.entries(doc.colors).filter((e): e is [string, string] => typeof e[1] === "string" && hex.test(e[1])).map(([k, c]) => [k, six(c)])) : undefined;
   if (doc.opacity !== undefined) doc.opacity = record(doc.opacity) ? Object.fromEntries(Object.entries(doc.opacity).filter((e): e is [string, number] => typeof e[1] === "number" && Number.isFinite(e[1]))) : undefined;
+  if (doc.faceLooks !== undefined)
+    doc.faceLooks = Array.isArray(doc.faceLooks)
+      ? doc.faceLooks.flatMap((l) => {
+          if (!l || typeof l !== "object" || !l.face || typeof l.face.body !== "string") return [];
+          const color = typeof l.color === "string" && hex.test(l.color) ? six(l.color) : undefined;
+          const d = l.decal;
+          const decal = d && typeof d.src === "string" && d.src.startsWith("data:image/") && d.width > 0 && d.height > 0 ? { src: d.src, width: +d.width, height: +d.height, ...(Number.isFinite(d.angle) ? { angle: +d.angle! } : {}), ...(Array.isArray(d.offset) && d.offset.every(Number.isFinite) ? { offset: [+d.offset[0], +d.offset[1]] as [number, number] } : {}) } : undefined;
+          return color || decal ? [{ face: l.face, ...(color ? { color } : {}), ...(decal ? { decal } : {}) }] : [];
+        })
+      : undefined;
   if (Array.isArray(doc.customMaterials)) for (const m of doc.customMaterials) m.color = typeof m.color === "string" && hex.test(m.color) ? six(m.color) : "#9aa3ad";
 }
 
