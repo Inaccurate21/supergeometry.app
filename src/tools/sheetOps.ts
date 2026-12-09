@@ -1,13 +1,15 @@
-// Sheet metal tools: Flange (doc FlangeFeature; Hem is a flange bent right back) and Flat Pattern - the sheet laid
+// Sheet metal and frame tools: Flange (doc FlangeFeature; Hem is a flange bent right back) and Flat Pattern - the sheet laid
 // flat with its bend lines and bend table, saved as DXF or put in a sketch.
 
-import type { EdgeRef, FlangeFeature, SketchFeature, Vec2 } from "../doc/types";
+import type { EdgeRef, FlangeFeature, FrameFeature, PathRef, SketchFeature, Vec2 } from "../doc/types";
 import { bendRows, flatEntities, flatToDXF } from "../io/flatDxf";
 import { saveFile } from "../io/save";
 import type { FlatPattern } from "../kernel/sheetMetal";
+import type { CutRow } from "../kernel/frame";
 import { uid } from "../sketch/edit";
 import type { PanelItem } from "../ui/ui";
 import { FeatureOp } from "./featureOp";
+import { curvesSlot } from "./slots";
 import { edgeRefOf, type AppContext, type Sel } from "./tool";
 
 /** What the last flange was made with (the next starts the same). */
@@ -175,4 +177,111 @@ function preview(flat: FlatPattern): HTMLElement {
     box.appendChild(table);
   }
   return box;
+}
+
+/** What the last frame was made with (the next starts the same). */
+let lastFrame: Pick<FrameFeature, "profile" | "corner"> = { profile: { shape: "square", w: 20, h: 20, t: 2 }, corner: "mitre" };
+
+const SHAPES: { id: FrameFeature["profile"]["shape"]; label: string }[] = [
+  { id: "square", label: "Square tube" },
+  { id: "rect", label: "Rectangular tube" },
+  { id: "round", label: "Round tube" },
+  { id: "flat", label: "Flat bar" },
+  { id: "angle", label: "Angle" },
+  { id: "channel", label: "Channel" },
+  { id: "ibeam", label: "I-beam" },
+];
+
+/** A frame (doc FrameFeature): straight lines of one sketch tapped, the profile chosen, corners mitred or butted. */
+export class FrameOp extends FeatureOp<FrameFeature> {
+  readonly id = "frame";
+
+  constructor(app: AppContext, start: PathRef | null, existing?: FrameFeature) {
+    const s = start?.kind === "sketch" ? start : null;
+    super(app, { ...app.store.newIdentity("frame"), type: "frame", sketch: s?.sketch ?? "", lines: s?.entities ?? [], profile: { ...lastFrame.profile }, corner: lastFrame.corner }, existing);
+    const f = this.feature;
+    this.slots = [
+      curvesSlot(
+        app,
+        "Lines",
+        () => (f.sketch ? [{ kind: "sketch", sketch: f.sketch, entities: f.lines }] : []),
+        (paths) => {
+          // (Lines of one sketch: the last one tapped.)
+          const p = [...paths].reverse().find((x) => x.kind === "sketch") as Extract<PathRef, { kind: "sketch" }> | undefined;
+          f.sketch = p?.sketch ?? "";
+          f.lines = p?.entities ?? [];
+        },
+      ),
+    ];
+    this.active = f.lines.length ? -1 : 0;
+  }
+
+  protected hint(): string {
+    return "Tap straight lines of a sketch (lines, polylines, rectangles): a profile runs along each, cut to fit where they meet. Cut List counts the pieces.";
+  }
+
+  protected items(): PanelItem[] {
+    const f = this.feature;
+    const keep = () => (lastFrame = { profile: { ...f.profile }, corner: f.corner });
+    const on = () => (keep(), this.update());
+    const p = f.profile;
+    const items: PanelItem[] = [
+      { type: "choice", label: "Profile", options: SHAPES, value: p.shape, onChange: (id) => ((p.shape = id as typeof p.shape), keep(), this.render(), this.update()) },
+      this.num(p.shape === "round" ? "Diameter" : "Width", "profile.w", "length", { min: 0.01, onInput: on }),
+    ];
+    if (p.shape !== "round" && p.shape !== "square") items.push(this.num("Height", "profile.h", "length", { min: 0.01, onInput: on }));
+    if (p.shape !== "flat") items.push(this.num(p.shape === "square" || p.shape === "rect" || p.shape === "round" ? "Wall (0: solid)" : "Wall", "profile.t", "length", { min: 0, onInput: on }));
+    items.push({
+      type: "choice",
+      label: "Corners",
+      options: [
+        { id: "mitre", label: "Mitre" },
+        { id: "butt", label: "Butt" },
+        { id: "none", label: "None" },
+      ],
+      value: f.corner,
+      onChange: (id) => ((f.corner = id as FrameFeature["corner"]), keep(), this.render(), this.update()),
+    });
+    return items;
+  }
+
+  protected ready(): boolean {
+    return !!this.feature.sketch && this.feature.lines.length > 0;
+  }
+}
+
+/** The frames' cut list: shown, then saved as CSV. */
+export async function cutListOf(app: AppContext): Promise<void> {
+  let rows: CutRow[];
+  try {
+    rows = await app.kernel.query<CutRow[]>([...app.store.features], "cutList", {});
+  } catch (err) {
+    return app.ui.toast(`No cut list: ${err instanceof Error ? err.message : String(err)}`, "error");
+  }
+  if (!rows.length) return app.ui.toast("There is no frame to list (Create, Frame)");
+  const r = (v: number) => (Math.round(v * 10) / 10).toString();
+  const total = rows.reduce((s, x) => s + x.length * x.qty, 0);
+  const table = document.createElement("table");
+  table.style.cssText = "width:100%;border-collapse:collapse;font-size:12px";
+  const row = (cells: string[], head = false) => {
+    const tr = document.createElement("tr");
+    for (const c of cells) {
+      const td = document.createElement(head ? "th" : "td");
+      td.textContent = c;
+      td.style.cssText = "text-align:left;padding:2px 6px";
+      tr.appendChild(td);
+    }
+    table.appendChild(tr);
+  };
+  row(["Qty", "Profile", "Length", "End cuts"], true);
+  for (const x of rows) row([String(x.qty), x.profile, r(x.length), x.ends.map((a) => `${r(a)}°`).join(" / ")]);
+  const choice = await app.ui.ask("Cut List", `${rows.reduce((s, x) => s + x.qty, 0)} pieces, ${r(total)} mm in all.`, [
+    { id: "csv", label: "Save CSV", primary: true },
+    { id: "close", label: "Close" },
+  ], table);
+  if (choice === "csv") {
+    const q = (s: string) => `"${s.replace(/"/g, '""')}"`;
+    const csv = ["Qty,Profile,Length (mm),End cut 1 (deg),End cut 2 (deg)", ...rows.map((x) => [x.qty, q(x.profile), r(x.length), r(x.ends[0]), r(x.ends[1])].join(","))].join("\n");
+    saveFile(new Blob([csv + "\n"], { type: "text/csv" }), `${app.store.doc.name} - cut list.csv`);
+  }
 }

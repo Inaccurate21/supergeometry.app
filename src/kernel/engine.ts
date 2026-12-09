@@ -76,6 +76,7 @@ import { areaProperties, boxByFaces, measureArea as trueArea, measureVolume, nor
 import { coneApexV, unrollFace } from "./unroll";
 import { looseFaces, offsetFaces, ruled, stitch } from "./surfaceOps";
 import { flangeParts, flatPattern } from "./sheetMetal";
+import { cutList, frameLayout, frameSegments, memberSolid, profileFault, profileName } from "./frame";
 import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceMesh } from "./meshing";
 import { loftInLine } from "./loftAlign";
 import { hasCurveOn, hasPointEdgeIn, mendFlatFaces, plainCopies, shapesMended } from "./health";
@@ -691,6 +692,24 @@ export async function query(features: Feature[], kind: string, args: unknown): P
       const body = ctx.bodies.get(ref.body);
       if (!body) throw new Error("That body is not there");
       return unrollFace(resolveFace(body, ref));
+    }
+    case "cutList": {
+      // The frames' members, alike ones counted together (frame.ts).
+      const items: { profile: string; length: number; ends: [number, number]; body: string }[] = [];
+      for (const f of features) {
+        if (f.type !== "frame" || f.suppressed) continue;
+        const sk = ctx.sketches.get(f.sketch);
+        if (!sk) continue;
+        frameLayout(f, sk.plane, frameSegments(sk.entities, f.lines)).forEach((m, i) => {
+          const id = i ? `${f.id}:${i + 1}` : f.id;
+          const body = ctx.bodies.get(id);
+          if (!body) return;
+          // End to end: how far its corners reach along it.
+          const along = body.edges.flatMap((e) => [0, 0.25, 0.5, 0.75, 1].map((k) => dot(e.pointAt(k).toTuple() as Vec3, m.dir)));
+          items.push({ profile: profileName(f.profile), length: Math.max(...along) - Math.min(...along), ends: [m.cuts[0]?.angle ?? 0, m.cuts[1]?.angle ?? 0], body: id });
+        });
+      }
+      return cutList(items);
     }
     case "flat": {
       // {body, k?, face?}: the sheet laid flat (sheetMetal.ts); its K-factor the one given, else its last flange's.
@@ -3913,6 +3932,18 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         }
       }
       bodies.set(f.body, next);
+      return;
+    }
+
+    case "frame": {
+      const sk = ctx.sketches.get(f.sketch);
+      if (!sk) throw noSketch(f.sketch);
+      const fault = profileFault(f.profile);
+      if (fault) throw new Error(fault);
+      const segs = frameSegments(sk.entities, f.lines);
+      if (!segs.length) throw new Error("Pick straight lines of the sketch for the frame to run along");
+      // A body for each member (the first under the step's own id).
+      frameLayout(f, sk.plane, segs).forEach((m, i) => bodies.set(i ? `${f.id}:${i + 1}` : f.id, memberSolid(m, f.profile, (a, b) => fuzzyBoolean("cut", a, b))));
       return;
     }
 

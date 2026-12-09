@@ -983,6 +983,19 @@ export interface FlangeFeature extends FeatureBase {
   kFactor?: number;
 }
 
+/**
+ * A frame: a profile run along straight lines of a sketch, a body each (a member). Where two lines meet end to end
+ * the members are mitred, butted (the first runs on past the corner) or left. Tubes, bars, angles, channels, I-beams:
+ * `w` across (in the sketch's plane), `h` up out of it, `t` the wall (0 for solid bars and tubes).
+ */
+export interface FrameFeature extends FeatureBase {
+  type: "frame";
+  sketch: string;
+  lines: string[];
+  profile: { shape: "square" | "rect" | "round" | "flat" | "angle" | "channel" | "ibeam"; w: number; h: number; t: number };
+  corner: "mitre" | "butt" | "none";
+}
+
 export interface LipFeature extends FeatureBase {
   type: "lip";
   faces: FaceRef[];
@@ -1163,6 +1176,7 @@ export interface UcsFeature extends FeatureBase {
 }
 
 export type Feature =
+  | FrameFeature
   | FlangeFeature
   | UcsFeature
   | SimplifyFeature
