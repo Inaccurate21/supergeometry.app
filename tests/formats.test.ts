@@ -57,6 +57,24 @@ const bytes = async (b: Blob) => new Uint8Array(await b.arrayBuffer());
   }
 }
 
+// A part and its mirrored copy (a slicer keeps the copy as the same mesh under a mirroring transform): both come out
+// facing out, each holding its volume (the copy was inside out).
+{
+  const C = [[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0], [0, 0, 10], [10, 0, 10], [10, 10, 10], [0, 10, 10]];
+  const T = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]];
+  const mesh = `<mesh><vertices>${C.map((p) => `<vertex x="${p[0]}" y="${p[1]}" z="${p[2]}"/>`).join("")}</vertices><triangles>${T.map((t) => `<triangle v1="${t[0]}" v2="${t[1]}" v3="${t[2]}"/>`).join("")}</triangles></mesh>`;
+  const xml = `<?xml version="1.0"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><object id="1" type="model">${mesh}</object></resources>
+<build><item objectid="1" transform="1 0 0 0 1 0 0 0 1 20 0 0"/><item objectid="1" transform="-1 0 0 0 1 0 0 0 1 -20 0 0"/></build></model>`;
+  const r = await read3mf(await bytes(await zip([{ name: "3D/3dmodel.model", data: new TextEncoder().encode(xml) }])));
+  const dv = new DataView(r.bytes.buffer, r.bytes.byteOffset);
+  const vols = [0, 0];
+  for (let i = 0; i < dv.getUint32(80, true); i++) {
+    const q = [...Array(9)].map((_, k) => dv.getFloat32(84 + i * 50 + 12 + k * 4, true));
+    vols[q[0] < 0 ? 1 : 0] += (q[0] * (q[4] * q[8] - q[5] * q[7]) - q[1] * (q[3] * q[8] - q[5] * q[6]) + q[2] * (q[3] * q[7] - q[4] * q[6])) / 6;
+  }
+  check("a 3MF part and its mirrored copy: both facing out, 1,000 mm³ each", Math.abs(vols[0] - 1000) < 1e-3 && Math.abs(vols[1] - 1000) < 1e-3, vols);
+}
+
 // GLB: a valid header, the JSON chunk, a mesh per body with its colour.
 {
   const out = glb([cube, { ...cube, name: "Glass", color: "#ffffff", opacity: 0.4 }], "Project");
