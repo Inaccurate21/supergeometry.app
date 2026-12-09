@@ -603,6 +603,14 @@ function cleanLooks(doc: ProjectDoc): void {
 
 export function migrate(raw: unknown): ProjectDoc {
   const out = migrate0(raw);
+  // A list or a table the file has as null or as something else (a file written by a script or by hand): empty, as in
+  // a new project. (Kept, the app failed on it later: a change of unit with "variables": null, an insert into a
+  // project with "hidden": null.)
+  const fresh = emptyDoc() as unknown as Record<string, unknown>;
+  const mine = out as unknown as Record<string, unknown>;
+  for (const k of ["variables", "views", "hidden", "pins"]) if (!Array.isArray(mine[k])) mine[k] = fresh[k];
+  if (!mine.names || typeof mine.names !== "object" || Array.isArray(mine.names)) mine.names = fresh.names;
+  if (typeof mine.name !== "string") mine.name = fresh.name;
   cleanLooks(out);
   // One step, once: a step saved several times over (a tool's Done run again after it had closed put the same step
   // in again) is kept where it first stands - the others built nothing and only crowded History.

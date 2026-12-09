@@ -44,5 +44,18 @@ check("a U, its centroid between its arms: the U", same(u, [650]), u);
   const d = parseProject(JSON.stringify({ format: "super", version: 2, name: "p", features: [...block("b", 10, 10, 10), { id: "x", name: "Zap 01", type: "zap" }] }));
   const { errors } = await after(d.features);
   check("a step of an unknown kind is named as one the app does not know", errors.some((e) => e.startsWith("x:") && /does not know \("zap"\)/.test(e)), errors);
+  // Lists and tables written as null (a file made by a script): empty, and the project can be worked on.
+  const { keepSizes } = await import("../src/doc/unitChange");
+  const { insertProjectInto } = await import("../src/doc/insertProject");
+  const n = parseProject(JSON.stringify({ format: "super", version: 2, name: null, features: block("b", 10, 10, 10), variables: null, views: null, hidden: null, pins: null, names: null }));
+  let ok = "";
+  try {
+    keepSizes(n, "mm", "in");
+    insertProjectInto(n, parseProject(JSON.stringify({ format: "super", version: 2, features: block("c", 5, 5, 5) })), "c.super", (t) => `${t}-n`);
+    ok = "yes";
+  } catch (e) {
+    ok = (e as Error).message;
+  }
+  check("lists written as null open empty: its unit can be changed and a project inserted into it", ok === "yes" && n.variables.length === 0 && n.name === "Untitled" && n.hidden.length === 0, ok);
 }
 done();
