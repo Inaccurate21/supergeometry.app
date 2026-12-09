@@ -1953,11 +1953,19 @@ export class FreeformTool implements Tool {
   private fillFacesToPlane(faces: number[], plane: PlaneDef): void {
     // Every face of an open surface: the surface stays as it is, and the space between it and the plane is filled -
     // walls from its border straight to the plane, a flat bottom there. Closed all round, so a solid body.
-    if (new Set(faces).size === this.cage.faces.length && !isClosed(this.cage)) {
-      const border = boundaryEdges(this.cage);
-      const rims = holeLoops(this.cage, new Set(border.map(([a, b]) => cageEdgeKey(a, b))));
+    // In a shape of several pieces, the open piece whose faces are all picked (with everything picked: the one open
+    // piece). Its faces alone are copied onto the plane. (Every face of one surface beside another piece was refused
+    // as not one patch; everything picked on a surface beside a box copied the box's faces too, and fell back to a
+    // bottom of faces all run into one point.)
+    const pick = new Set(faces);
+    const piece = vertPieces(this.cage);
+    const border = boundaryEdges(this.cage);
+    const full = [...new Set(border.map(([a]) => piece[a]))].filter((p) => this.cage.faces.every((f, i) => piece[f[0]] !== p || pick.has(i)));
+    if (full.length && (pick.size === this.cage.faces.length || faces.every((f) => full.includes(piece[this.cage.faces[f][0]])))) {
+      if (full.length > 1) return this.app.ui.toast("Fill to a plane takes one surface at a time - pick the faces of one of them");
+      const rims = holeLoops(this.cage, new Set(border.filter(([a]) => piece[a] === full[0]).map(([a, b]) => cageEdgeKey(a, b))));
       if (rims.length !== 1) return this.app.ui.toast("This surface has a hole in it - fill the hole first, then Fill to a plane");
-      return this.fillRimToPlane(rims[0], plane, this.cage, "The surface", { faces: this.cage.faces, verts: this.cage.verts, toFrom: (i) => i });
+      return this.fillRimToPlane(rims[0], plane, this.cage, "The surface", { faces: this.cage.faces.filter((f) => piece[f[0]] === full[0]), verts: this.cage.verts, toFrom: (i) => i });
     }
     const drop = new Set(faces);
     // Their outline: the edges that are edges of just one of them.
