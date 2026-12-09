@@ -13,6 +13,7 @@ import { oneWindow, watchOpenedFiles } from "./ui/openFiles";
 import { showSplash } from "./ui/splash";
 showSplash();
 import { outerScrollbars } from "./ui/scrollbars";
+import { ownSelects } from "./ui/selectMenu";
 import { setupTooltips } from "./ui/tooltips";
 import { installDebug } from "./debug";
 import { addReportSection } from "./diagnostics";
@@ -38,6 +39,7 @@ keepPageWhole();
 
 // Scroll bars outside the windows, only while scrolling.
 outerScrollbars();
+ownSelects();
 
 // Files the app was opened with, or dropped on it, wait for it (src/ui/openFiles.ts); and one window at a time.
 watchOpenedFiles();
