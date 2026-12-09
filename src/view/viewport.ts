@@ -61,7 +61,7 @@ import { entityPolylines, splineHeights, splineHeightSamples } from "../sketch/c
 import { arrangement } from "../sketch/regions";
 import { CameraController, type Insets } from "./camera";
 import { AdaptiveGrid } from "./grid";
-import { analysisMaterial, curvatureOf } from "./analysis";
+import { analysisMaterial, curvatureOf, thicknessOf } from "./analysis";
 import { SCENE } from "../theme";
 
 export type PickHit =
@@ -504,7 +504,12 @@ export class Viewport {
       return;
     }
     const m = (this.anaMat ??= analysisMaterial());
-    m.uniforms.uKind.value = s.analysis === "zebra" ? 0 : s.analysis === "overhang" ? 2 : 1;
+    m.uniforms.uKind.value = s.analysis === "zebra" ? 0 : s.analysis === "overhang" ? 2 : s.analysis === "draft" ? 3 : s.analysis === "thickness" ? 4 : 1;
+    const axis = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }[s.draftPull[1] as "x" | "y" | "z"] ?? [0, 0, 1];
+    (m.uniforms.uPull.value as Vector3).set(axis[0], axis[1], axis[2]).multiplyScalar(s.draftPull[0] === "-" ? -1 : 1);
+    m.uniforms.uDraft.value = Math.sin((Math.max(0, Math.min(30, s.draftAngle)) * Math.PI) / 180);
+    m.uniforms.uThin.value = Math.max(0.01, s.thinWall);
+    m.uniforms.uThick.value = Math.max(0.02, s.thinWall * 3);
     if (s.analysis === "overhang") {
       // Printed upwards from the floor: the lowest point of what is on show is on the bed.
       let bed = Infinity;
@@ -523,6 +528,10 @@ export class Viewport {
     for (const b of this.bodies.values()) {
       const g = b.mesh.geometry;
       if (!g.getAttribute("curv")) g.setAttribute("curv", new BufferAttribute(curvatureOf(b.data.positions, b.data.normals, b.data.indices), 1));
+      // (Wall thickness: worked out the first time it is asked for, then kept with the mesh.)
+      if (!g.getAttribute("thick")) g.setAttribute("thick", new BufferAttribute(s.analysis === "thickness" ? thicknessOf(b.data.positions, b.data.normals, b.data.indices) : new Float32Array(b.data.positions.length / 3), 1));
+      else if (s.analysis === "thickness" && !g.userData.thickDone) g.setAttribute("thick", new BufferAttribute(thicknessOf(b.data.positions, b.data.normals, b.data.indices), 1));
+      if (s.analysis === "thickness") g.userData.thickDone = true;
       b.mesh.material = m;
     }
     this.dirty = true;

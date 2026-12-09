@@ -5,8 +5,10 @@
 // build without support, printing upwards from the floor).
 
 import { ShaderMaterial, UniformsLib, UniformsUtils, Vector3 } from "three";
+import { Solid } from "../assembly/contact";
+import type { Vec3 } from "../doc/types";
 
-export type Analysis = "none" | "zebra" | "curvature" | "overhang";
+export type Analysis = "none" | "zebra" | "curvature" | "overhang" | "draft" | "thickness";
 
 /**
  * Curvature at each vertex of a mesh (1/mm), from how the normals turn along
@@ -37,17 +39,51 @@ export function curvatureOf(positions: ArrayLike<number>, normals: ArrayLike<num
   return out;
 }
 
+/**
+ * How thick the body is at each vertex of its mesh (mm): straight in from the surface (against its normal) to the
+ * far side. (Infinity, written as -1: nothing there - an open surface.) `limit`: no more rays than this many
+ * vertices (a fine mesh is sampled, the rest given their nearest sampled neighbour's along the index order).
+ */
+export function thicknessOf(positions: ArrayLike<number>, normals: ArrayLike<number>, indices: ArrayLike<number>, limit = 60000): Float32Array {
+  const P = positions instanceof Float32Array ? positions : Float32Array.from(positions);
+  const I = indices instanceof Uint32Array ? indices : Uint32Array.from(indices);
+  const solid = new Solid(P, I);
+  const n = P.length / 3;
+  const out = new Float32Array(n);
+  const step = Math.max(1, Math.ceil(n / limit));
+  let last = -1;
+  for (let i = 0; i < n; i++) {
+    if (i % step) {
+      out[i] = last;
+      continue;
+    }
+    const nx = normals[3 * i];
+    const ny = normals[3 * i + 1];
+    const nz = normals[3 * i + 2];
+    const l = Math.hypot(nx, ny, nz) || 1;
+    const d: Vec3 = [-nx / l, -ny / l, -nz / l];
+    // (From a hair inside, so the face it starts on is not hit.)
+    const p: Vec3 = [P[3 * i] + d[0] * 1e-4, P[3 * i + 1] + d[1] * 1e-4, P[3 * i + 2] + d[2] * 1e-4];
+    const t = solid.firstHit(p, d, 1e-5);
+    last = out[i] = Number.isFinite(t) ? t + 1e-4 : -1;
+  }
+  return out;
+}
+
 const vertex = /* glsl */ `
 #include <clipping_planes_pars_vertex>
 attribute float curv;
+attribute float thick;
 varying vec3 vNormalW;
 varying vec3 vWorld;
 varying float vCurv;
+varying float vThick;
 void main() {
   vNormalW = normalize(mat3(modelMatrix) * normal);
   vec4 world = modelMatrix * vec4(position, 1.0);
   vWorld = world.xyz;
   vCurv = curv;
+  vThick = thick;
   vec4 mvPosition = viewMatrix * world;
   gl_Position = projectionMatrix * mvPosition;
   #include <clipping_planes_vertex>
@@ -56,7 +92,11 @@ void main() {
 
 const fragment = /* glsl */ `
 #include <clipping_planes_pars_fragment>
-uniform int uKind;        // 0 zebra, 1 curvature, 2 overhang
+uniform int uKind;        // 0 zebra, 1 curvature, 2 overhang, 3 draft, 4 thickness
+uniform vec3 uPull;       // draft: the way the mould opens
+uniform float uDraft;     // draft: the sine of the least draft wanted
+uniform float uThin;      // thickness: thinner than this is red
+uniform float uThick;     // thickness: this thick and more is blue
 uniform float uLean;      // overhang: the sine of the furthest lean from upright that prints without support
 uniform float uBed;       // overhang: the height the model stands on (what lies on it needs no support)
 uniform float uStripes;   // zebra: stripes round the view
@@ -67,6 +107,7 @@ uniform vec3 uViewDir;
 varying vec3 vNormalW;
 varying vec3 vWorld;
 varying float vCurv;
+varying float vThick;
 const float PI = 3.14159265;
 void main() {
   #include <clipping_planes_fragment>
@@ -97,6 +138,29 @@ void main() {
     col = mix(col, bad, smoothstep(uLean - w, uLean + w, down));
     col = mix(col, fine, onBed * step(0.9, down));
     col *= light;
+  } else if (uKind == 3) {
+    // Draft: faces that lean towards the way the mould opens by enough are green (they come out of one half),
+    // away from it by enough red (the other half); too near upright to come out cleanly, yellow.
+    float s = dot(N, normalize(uPull));
+    float w = max(fwidth(s), 1e-4);
+    vec3 pos = vec3(0.25, 0.78, 0.35);
+    vec3 neg = vec3(0.93, 0.22, 0.2);
+    vec3 warn = vec3(0.98, 0.82, 0.2);
+    col = mix(warn, pos, smoothstep(uDraft - w, uDraft + w, s));
+    col = mix(col, neg, smoothstep(uDraft - w, uDraft + w, -s));
+    col *= light;
+  } else if (uKind == 4) {
+    // Wall thickness: red thinner than the least, through yellow and green to blue at the comfortable thickness.
+    if (vThick < 0.0) col = vec3(0.6) * light;
+    else {
+      float t = clamp((vThick - uThin) / max(uThick - uThin, 1e-4), 0.0, 1.0);
+      vec3 c0 = vec3(0.93, 0.22, 0.2);
+      vec3 c1 = vec3(0.98, 0.82, 0.2);
+      vec3 c2 = vec3(0.25, 0.78, 0.35);
+      vec3 c3 = vec3(0.15, 0.45, 0.95);
+      col = vThick < uThin ? c0 : t < 0.5 ? mix(c1, c2, t * 2.0) : mix(c2, c3, t * 2.0 - 1.0);
+      col *= light;
+    }
   } else {
     float t = clamp(vCurv / uScale, -1.0, 1.0);
     vec3 flat_ = vec3(0.25, 0.78, 0.35);
@@ -119,6 +183,10 @@ export function analysisMaterial(): ShaderMaterial {
         uScale: { value: 0.1 },
         uLean: { value: Math.SQRT1_2 },
         uBed: { value: 0 },
+        uPull: { value: new Vector3(0, 0, 1) },
+        uDraft: { value: Math.sin(Math.PI / 180) },
+        uThin: { value: 1 },
+        uThick: { value: 3 },
         uOrtho: { value: false },
         uViewDir: { value: new Vector3(0, 0, -1) },
       },

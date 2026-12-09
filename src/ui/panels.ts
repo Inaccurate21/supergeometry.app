@@ -209,7 +209,7 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
     );
     // Surface analysis: how smoothly faces meet (zebra), how much they bend (curvature).
     host.append(heading("Analysis"));
-    for (const [id, label] of [["none", "Off"], ["zebra", "Zebra stripes"], ["curvature", "Curvature map"]] as const) {
+    for (const [id, label] of [["none", "Off"], ["zebra", "Zebra stripes"], ["curvature", "Curvature map"], ["draft", "Draft analysis"], ["thickness", "Wall thickness"]] as const) {
       // (Off is lit while the overhang check, below the line, is the one that is on: none of these three is.)
       host.append(choiceRow(label, s.analysis === id, () => (settings.set("analysis", id), refresh())));
     }
@@ -226,6 +226,21 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
         el("div", "pop-note", "Red: domed. Green: flat. Blue: hollow."),
       );
     }
+    if (s.analysis === "draft") {
+      const pulls = ["+z", "-z", "+y", "-y", "+x", "-x"] as const;
+      host.append(
+        sliderRow("Least draft", 0, 10, 0.5, s.draftAngle, (v) => settings.set("draftAngle", v), (v) => `${v}°`),
+        el("div", "pop-note", "The mould opens along:"),
+        ...pulls.map((p) => choiceRow(p.toUpperCase(), s.draftPull === p, () => (settings.set("draftPull", p), refresh()))),
+        el("div", "pop-note", "Green: leans towards the way it opens by enough. Red: away from it by enough (the other half). Yellow: too near upright to come out."),
+      );
+    }
+    if (s.analysis === "thickness") {
+      host.append(
+        sliderRow("Thinnest wall", 0.2, 10, 0.1, s.thinWall, (v) => settings.set("thinWall", +v.toFixed(1)), (v) => fmtLen(v)),
+        el("div", "pop-note", "Red: thinner than this. Yellow to green to blue: up to three times as thick. Measured straight in from each point of the surface."),
+      );
+    }
     // For printing, apart from the surface analyses: which faces lean out too far to print without support.
     host.append(el("div", "pop-rule"));
     host.append(toggleRow("Overhang check", s.analysis === "overhang", (v) => (settings.set("analysis", v ? "overhang" : "none"), ui.refreshPopover())));
@@ -235,7 +250,7 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
         el("div", "pop-note", "Red: needs support, printed upright as it stands. Yellow: close to the limit. The angle is how far a face leans out from upright."),
       );
     }
-  }, () => (settings.value.analysis === "zebra" ? "Zebra" : settings.value.analysis === "curvature" ? "Curv." : settings.value.analysis === "overhang" ? "Overhang" : ({ shaded: "Shaded", wireframe: "Wire", xray: "X-Ray" })[settings.value.shader]));
+  }, () => (settings.value.analysis === "zebra" ? "Zebra" : settings.value.analysis === "curvature" ? "Curv." : settings.value.analysis === "overhang" ? "Overhang" : settings.value.analysis === "draft" ? "Draft" : settings.value.analysis === "thickness" ? "Thick." : ({ shaded: "Shaded", wireframe: "Wire", xray: "X-Ray" })[settings.value.shader]));
 
   ui.addRight("shot", "camera", "Screenshot", () => {
     void view.screenshot({ project: store.doc.name, isolated: isolatedNames() }).then((blob) => {

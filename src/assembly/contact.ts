@@ -183,6 +183,69 @@ export class Solid {
     return (crossings & 1) === 1;
   }
 
+  /** How far along the ray from `p` (unit `d`) the first triangle is, past `from` (Infinity: none). */
+  firstHit(p: Vec3, d: Vec3, from = 1e-6): number {
+    if (!this.tris.length) return Infinity;
+    let best = Infinity;
+    const stack = [0];
+    const P = this.P;
+    const I = this.I;
+    while (stack.length) {
+      const node = stack.pop()!;
+      let t0 = 0;
+      let t1 = best;
+      for (let k = 0; k < 3; k++) {
+        if (Math.abs(d[k]) < 1e-15) {
+          if (p[k] < this.boxes[node * 6 + k] || p[k] > this.boxes[node * 6 + 3 + k]) t0 = Infinity;
+          continue;
+        }
+        const a = (this.boxes[node * 6 + k] - p[k]) / d[k];
+        const b = (this.boxes[node * 6 + 3 + k] - p[k]) / d[k];
+        t0 = Math.max(t0, Math.min(a, b));
+        t1 = Math.min(t1, Math.max(a, b));
+      }
+      if (t1 < t0) continue;
+      const a = this.kids[node * 2];
+      if (a >= 0) {
+        stack.push(a, this.kids[node * 2 + 1]);
+        continue;
+      }
+      const start = -a - 1;
+      const count = this.kids[node * 2 + 1];
+      for (let s = start; s < start + count; s++) {
+        const t = this.tris[s] * 3;
+        const i0 = I[t] * 3;
+        const i1 = I[t + 1] * 3;
+        const i2 = I[t + 2] * 3;
+        const e1x = P[i1] - P[i0];
+        const e1y = P[i1 + 1] - P[i0 + 1];
+        const e1z = P[i1 + 2] - P[i0 + 2];
+        const e2x = P[i2] - P[i0];
+        const e2y = P[i2 + 1] - P[i0 + 1];
+        const e2z = P[i2 + 2] - P[i0 + 2];
+        const px = d[1] * e2z - d[2] * e2y;
+        const py = d[2] * e2x - d[0] * e2z;
+        const pz = d[0] * e2y - d[1] * e2x;
+        const det = e1x * px + e1y * py + e1z * pz;
+        if (Math.abs(det) < 1e-14) continue;
+        const inv = 1 / det;
+        const tx = p[0] - P[i0];
+        const ty = p[1] - P[i0 + 1];
+        const tz = p[2] - P[i0 + 2];
+        const u = (tx * px + ty * py + tz * pz) * inv;
+        if (u < -1e-9 || u > 1 + 1e-9) continue;
+        const qx = ty * e1z - tz * e1y;
+        const qy = tz * e1x - tx * e1z;
+        const qz = tx * e1y - ty * e1x;
+        const v = (d[0] * qx + d[1] * qy + d[2] * qz) * inv;
+        if (v < -1e-9 || u + v > 1 + 1e-9) continue;
+        const hit = (e2x * qx + e2y * qy + e2z * qz) * inv;
+        if (hit > from && hit < best) best = hit;
+      }
+    }
+    return best;
+  }
+
   /** Inside, and not within `tol` of the surface (as far as six points round it tell). */
   deepInside(p: Vec3, tol: number): boolean {
     if (!this.inside(p)) return false;

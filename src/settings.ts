@@ -127,7 +127,12 @@ export interface Settings {
   ortho: boolean;
   shader: "shaded" | "wireframe" | "xray";
   /** Surface analysis on the bodies (Display modes): zebra stripes or a curvature map. */
-  analysis: "none" | "zebra" | "curvature" | "overhang";
+  analysis: "none" | "zebra" | "curvature" | "overhang" | "draft" | "thickness";
+  /** Draft analysis: the least draft wanted (degrees) and the way the mould opens. */
+  draftAngle: number;
+  draftPull: "+z" | "-z" | "+y" | "-y" | "+x" | "-x";
+  /** Wall thickness: thinner than this is red (mm). */
+  thinWall: number;
   /** Overhang check: how far a face may lean out from upright (degrees) before it needs support to print. */
   overhangAngle: number;
   zebraStripes: number;
@@ -409,6 +414,9 @@ const DEFAULTS: Settings = {
   shader: "shaded",
   analysis: "none",
   overhangAngle: 45,
+  draftAngle: 1,
+  draftPull: "+z",
+  thinWall: 1.2,
   zebraStripes: 16,
   zebraDirection: "vertical",
   curvatureRadius: 10,
