@@ -108,4 +108,22 @@ const toothTop = (x: number) => (f: any) => f.normal[2] > 0.99 && Math.abs(f.cen
   check("an older pick (no curve saved): still found by where it is", !r.errors.length && !!high && Math.abs(high.center[0] - 27) < 0.01, `${said(r)} ${high?.center[0]}`);
 }
 
+// A block's four upright edges bevelled in one step, and a small bevel on the top rim of the corner at (20, 20). The
+// block made taller, or wider: the small bevel stays on that corner's top. (Found by where it had been, it went to the
+// bottom rim when the block was made taller, and to another corner when it was made wider.)
+{
+  const blockAt = (w: number, h: number) => part("A", [{ id: "r", kind: "rect", center: [w / 2, w / 2], w, h: w, rotation: 0 }], h);
+  let r: any = await regenerate(blockAt(20, 10));
+  const ups = r.bodies[0].edges.filter((e: any) => Math.abs(e.dir[2]) > 0.99).map((e: any) => ({ body: "A", mid: e.mid, dir: e.dir, length: e.length, steps: e.steps, curves: e.curves }));
+  const corners: Feature = { id: "k", name: "k", type: "chamfer", radius: 3, edges: ups } as Feature;
+  r = await regenerate([...blockAt(20, 10), corners]);
+  const rim = pickEdge(r, "A", (e) => e.steps?.includes("k") && Math.abs(e.mid[2] - 10) < 0.01 && e.mid[0] > 15 && e.mid[1] > 15);
+  const small: Feature = { id: "s", name: "s", type: "chamfer", radius: 0.5, edges: [rim] } as Feature;
+  for (const [w, h] of [[20, 40], [60, 10]]) {
+    r = await regenerate([...blockAt(w, h), corners, small]);
+    const at = r.bodies[0].faces.filter((f: any) => f.step === "s").map((f: any) => f.center);
+    check(`block made ${w} wide, ${h} tall: the small bevel is still on the top of corner (${w}, ${w})`, !r.errors.length && at.length === 1 && at[0][0] > w - 3 && at[0][1] > w - 3 && at[0][2] > h - 1, `${said(r)} ${JSON.stringify(at)}`);
+  }
+}
+
 process.exit(failed ? 1 : 0);

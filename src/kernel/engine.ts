@@ -2146,6 +2146,8 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       if (!(f.radius > 0)) throw new Error(`The ${f.type === "fillet" ? (f.chord ? "width" : "radius") : "distance"} must be more than 0`);
       const byBody = new Map<string, EdgeRef[]>();
       for (const e of f.edges) byBody.set(e.body, [...(byBody.get(e.body) ?? []), e]);
+      const rounded: { name: string; pts: Vec3[] }[] = [];
+      roundedEdges.set(f.id, rounded);
       for (const [bodyId, refs] of byBody) {
         const given = need(bodies, bodyId);
         // (An edge next to nothing in length - the end of a sliver, picked with the
@@ -2195,6 +2197,11 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // An edge picked whole and since cut in pieces by a step put in before it (a notch across it): every piece,
         // not just the one by its old middle (the round went on that one alone, and nothing said so).
         edges = withPieces(body, picked, found, edges);
+        // Where each picked edge was, with the faces it lay between: to name the faces this step makes by them.
+        found.forEach((e, i) => {
+          const cs = picked[i].curves;
+          if (e && cs?.length) rounded.push({ name: `round:${capsLoose(cs).join("+")}`, pts: Array.from({ length: 9 }, (_, k) => e.pointAt(k / 8).toTuple() as Vec3) });
+        });
         const pickedAll = edges;
         // Edges with no corner along them, picked with others that have one (a face's whole outline, one side of
         // it running smoothly into a round made before): left as they are, the rest rounded. The kernel, given one
@@ -7135,6 +7142,8 @@ function holePlug(body: Shape3D, face: Face, c: Vec3, a: Vec3, r0: number): Shap
   return plug!;
 }
 
+/** Each round's or bevel's picked edges, by step: where each was, and the name its faces are given (see originsOf). */
+const roundedEdges = new Map<string, { name: string; pts: Vec3[] }[]>();
 /** Each hole pattern's copies, by step: where each one's axis runs (copy 1 first), to tell its faces apart by. */
 const holeCopies = new Map<string, { p: Vec3; d: Vec3 | null }[]>();
 
@@ -8342,6 +8351,30 @@ function edgeInfo(edge: Edge): EdgeInfo {
  * as it is, so a face trimmed or cut by later steps still says the same.
  */
 function originsOf(f: Feature, ctx: Ctx): OriginOf | undefined {
+  // A round's or a bevel's faces: named by the edge each was made on (the faces that edge lay between). Told apart
+  // only by where they were, a bevel on the top rim of a rounded corner went to the bottom rim when the block was made
+  // taller.
+  if (f.type === "fillet" || f.type === "chamfer") {
+    const rounded = roundedEdges.get(f.id);
+    if (!rounded?.length) return undefined;
+    return (face, back) => {
+      const p = face.pointOnSurface(0.5, 0.5);
+      let at = p.toTuple() as Vec3;
+      p.delete();
+      if (back) at = back(at);
+      let best: string | null = null;
+      let bd = Infinity;
+      for (const r of rounded)
+        for (let k = 0; k + 1 < r.pts.length; k++) {
+          const [a, b] = [r.pts[k], r.pts[k + 1]];
+          const ab = sub(b, a);
+          const t = Math.max(0, Math.min(1, dot(sub(at, a), ab) / (dot(ab, ab) || 1)));
+          const d = dist(at, add(a, scale(ab, t)));
+          if (d < bd) [best, bd] = [r.name, d];
+        }
+      return best;
+    };
+  }
   // A pattern's copies of a hole or of features: which copy a face is, the one whose place is nearest it ("copy:2").
   // Told apart only by where they were, a chamfer on the third hole's rim went to another hole when the spacing changed.
   if (f.type === "transform" && (f.hole || f.steps?.length)) {
