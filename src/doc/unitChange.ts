@@ -114,6 +114,16 @@ export function keepSizes(doc: ProjectDoc, from: Units, to: Units): { changed: n
   const length = (expr: string) => rewrite(expr, valueAt(expr, sFrom, old));
   for (const f of doc.features) {
     for (const [path, expr] of Object.entries(f.exprs ?? {})) if (kindOfPath(path) === "length") f.exprs![path] = length(expr);
+    // (A freeform move's own record of its formula, which History and its retype box show: the same formula as the
+    // one it follows, so written the same way. Left, it said "w + 1" where the step followed "w + 1 mm", and typed
+    // again in an inch project that was an inch. Not counted again.)
+    if (f.type === "freeform" || f.type === "freeformEdit")
+      for (const l of f.log ?? []) {
+        if (!l.expr) continue;
+        const counted = { ...out };
+        l.expr = length(l.expr);
+        Object.assign(out, counted);
+      }
     if (f.type !== "sketch") continue;
     for (const c of f.constraints ?? []) {
       if (c.expr && c.prop !== "angle" && c.prop !== "turn") c.expr = length(c.expr);

@@ -141,5 +141,22 @@ check("no change of unit: nothing rewritten", keepSizes(same, "mm", "mm").change
   check("the turn's variable stays a plain number when the unit changes", d.variables[0].expr === "15" && Math.abs(turned(d) - 30) < 1e-9, d.variables[0].expr);
 }
 
+// A freeform point moved by a formula with a plain length in it: the move's own record of its formula (its History
+// line, its retype box) says what the step follows after the unit changes - it kept "w + 1", 1 inch once retyped.
+{
+  const move = { op: "Move point", n: 1, d: 6, moves: [[0, 0, 0, 1]], key: "k", expr: "w + 1", fid: "m1" };
+  const d = {
+    format: "super", version: 2, name: "t", units: "mm",
+    variables: [{ name: "w", expr: "5" }],
+    features: [
+      { id: "f1", name: "Freeform 01", type: "freeform", cage: { verts: [[0, 0, 0]], faces: [] }, follow: [{ moves: [[0, 0, 0, 1]], distance: 6, at: 6, key: "k", id: "m1" }], exprs: { "follow.0.distance": "w + 1" }, log: [move] },
+      { id: "e1", name: "Edit Freeform 01", type: "freeformEdit", target: "f1", patch: {}, exprs: { "patch.follow.0.distance": "w / 2 + 3" }, log: [{ ...move, expr: "w / 2 + 3" }] },
+    ],
+  } as unknown as ProjectDoc;
+  keepSizes(d, "mm", "in");
+  const said = d.features.map((f) => [(f as any).log[0].expr, Object.values(f.exprs ?? {})[0]]);
+  check("a freeform move's record of its formula is the formula it follows after the unit changes", said.every(([a, b]) => a === b), JSON.stringify(said));
+}
+
 setUnits("mm");
 process.exit(failed ? 1 : 0);
