@@ -203,7 +203,7 @@ for (const [name, more, say] of [
 }
 {
   // On a plate drawn on the front plane (its faces named the other way round), every size, every head.
-  const sx = sketch("s", XZ(), [rect("r", 0, 0, 60, 40)]);
+  const sx = sketch("s", XZ(), [rect("r", 0, 0, 80, 80)]); // wider than the biggest recess (M36: 73)
   const fs: Feature[] = [sx, extrude("E", sx, 30)];
   const r: any = await regenerate(fs);
   const far = r.bodies[0].faces.find((f: any) => f.curve?.startsWith("cap:1@"));
@@ -211,9 +211,9 @@ for (const [name, more, say] of [
   const bad: string[] = [];
   for (const size of SCREW_SIZES)
     for (const head of ["none", "counterbore", "countersink"] as const) {
-      const a = await after([...fs, hole("H", faceRef("E", far), [30, far.center[1], 20], { ...holeFor(size, head), head })], "E");
+      const a = await after([...fs, hole("H", faceRef("E", far), [40, far.center[1], 40], { ...holeFor(size, head), head })], "E");
       const h = a.body ? health(a.body) : null;
-      if (!a.err && h?.healthy && volume(a.body) < 60 * 40 * 30 - PI * (size.clearance / 2) ** 2 * 30 + 1e-6) ok++;
+      if (!a.err && h?.healthy && volume(a.body) < 80 * 80 * 30 - PI * (size.clearance / 2) ** 2 * 30 + 1e-6) ok++;
       else bad.push(`${size.name} ${head}: ${a.errors}`);
     }
   check("every size with every head, through a 30 mm block on the front plane", ok === SCREW_SIZES.length * 3, bad);

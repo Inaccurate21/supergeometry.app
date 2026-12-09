@@ -19,6 +19,29 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-09",
+    version: "0.10.24.0",
+    added: [
+      "Sketch: a Collinear constraint; a badge saying how many ways the sketch can still move; reference sizes that show a length without holding it; a Smooth (G2) constraint where curves meet.",
+      "Sketch: conic arcs (Arc → Conic, with rho), curves from an equation x(t), y(t), Silhouette (a body's outline as lines and arcs, under Project) and text along a curve.",
+      "Reference images: set their size by two points and the real distance between them, and trace an image into sketch lines.",
+      "Bodies: Extrude and Revolve with a thin wall; Fillet Full round; Shell with some walls of another thickness; cosmetic threads (drawn, the body left plain); holes and threads M14-M36, fine pitch, UNC/UNF, G/NPT, tapped and dowel holes.",
+      "Bodies: own colour and decals (pictures laid on faces); Unroll to Sketch of flat, cylindrical and conical faces; surface tools (stitch, unstitch, extract, offset, ruled, trim); Simplify (small rounds off, small holes filled).",
+      "Configurations (the part's variables and switched-off steps saved under a name), linked components (a project from the list inserted and brought up to date in place) and your own coordinate systems.",
+      "Sheet metal: flanges and hems off a sheet's edges with bend radius and reliefs, a flat pattern with K-factor, bend lines and a bend table, as DXF or a sketch.",
+      "Frames (tubes, bars, angles, channels, I-beams along sketch lines, mitred or butted, with a cut list) and Mould (core and cavity round a part, shrinkage, sprue, alignment pins).",
+      "Assemblies: cylindrical, pin-slot, planar and ball joints; Motion (key poses over time, played, recorded as video, checked for parts running into each other); a gear generator; standard parts (bolts, screws, nuts, washers, bearings, dowels); ISO 286 fits with a calculator.",
+      "Analysis: stress (a simple static check with a safety factor), wall thickness, draft, curvature comb, compare two bodies or a body with how it was, and a section box.",
+      "Drawings: auxiliary views, exploded views with balloons, cropped and broken views, broken-out sections; on the model, 3D notes, datums, tolerance frames and surface finish.",
+      "Production: Split for Printing (a body cut in two with pins and holes to join it), Laser / Cut Layout (parts nested on sheets, kerf, SVG, DXF or G-code) and Print Orientation (the way up with least overhang, checked against your printer's bed).",
+      "Render: a picture of the model with soft shadows and materials, up to 4K, saved as PNG. Versions: the project kept under a name, gone back to or opened as a copy, with what changed since. Scripts: steps written in code, with examples, applied as one undo.",
+    ],
+    fixed: [
+      "Splitting a body by a cone's face, and Unroll on conical faces, no longer stop with an error.",
+      "The page for AI assistants lists every screw size the Hole tool knows.",
+    ],
+  },
+  {
     date: "2026-12-08",
     version: "0.10.23.0",
     added: [
@@ -37,22 +60,22 @@ export const UPDATES: Update[] = [
     date: "2026-12-08",
     version: "0.10.22.0",
     added: [
-      "Drawing dimensions as in Fusion, Inventor and AutoCAD: Baseline (each from the first point, stacked) and Chain (end to end) from a straight dimension; Ordinate (X and Y from an origin, below and right of the view); a distance across or up and down only (AutoCAD's DIMLINEAR) beside Aligned; Arc Length (with its arc sign).",
+      "More drawing dimensions: Baseline (each from the first point, stacked) and Chain (end to end) from a straight dimension; Ordinate (X and Y from an origin, below and right of the view); a distance across or up and down only beside Aligned; Arc Length (with its arc sign).",
       "Holes on drawings: Hole and Thread Note (a leader with its size and how many holes of that size the view has), and Hole Table (the holes tagged A1, B1… and listed with X, Y from an origin you tap, and their size; dragged where it goes).",
-      "Weld symbol (ISO 2553) under Symbols: fillet, square, V, bevel, U, plug and spot welds, on the arrow side, the other side or both, its size and length, all around and field weld. Leaders lined up in a column or a row with one (as AutoCAD's MLEADERALIGN), and stacked fractions in any text: [1/2] over a bar, [+0.1^0] without.",
+      "Weld symbol (ISO 2553) under Symbols: fillet, square, V, bevel, U, plug and spot welds, on the arrow side, the other side or both, its size and length, all around and field weld. Leaders lined up in a column or a row with one, and stacked fractions in any text: [1/2] over a bar, [+0.1^0] without.",
       "Model: Draft (Modify) tilts faces by an angle about a fixed plane, for parts that come out of a mould; Pipe (Create) makes a round tube along a path, solid or hollow, with no profile to draw.",
-      "More → Inspect, as in Fusion: Physical Properties (mass by material, volume, area, centre of mass and size of each body and all together) and Interference (which bodies run into each other and how much of them is in both; tap a pair to pick it).",
-      "Sketch: Polygon drawn three ways as in Fusion - Inscribed (to a corner), Circumscribed (to the middle of a side) or Edge (from a side's two ends).",
+      "More → Inspect: Physical Properties (mass by material, volume, area, centre of mass and size of each body and all together) and Interference (which bodies run into each other and how much of them is in both; tap a pair to pick it).",
+      "Sketch: Polygon drawn three ways - Inscribed (to a corner), Circumscribed (to the middle of a side) or Edge (from a side's two ends).",
     ],
   },
   {
     date: "2026-12-08",
     version: "0.10.21.0",
     added: [
-      "Drawing text as in AutoCAD: a note or a leader's words in several lines (Shift+Enter), bold, italic, underlined (Ctrl+B, I, U), aligned left, centre or right, in a frame (rectangle, rounded, circle), on a background mask, a note turned; symbols under the typing box (Ø ° ± ⊥ ∥ Ⓜ…), and %%c, %%d, %%p typed become Ø, °, ±.",
-      "Leaders as AutoCAD's multileaders: the landing's length (or none), where it meets the words (the middle, the top or bottom line, or underlining them), more arrows to the same words (Add leader / Remove leader), moved all together.",
-      "Revision clouds as AutoCAD's REVCLOUD: rectangular, polygonal or freehand, the arcs' length, the arcs reversed, a revision tag (the revision in a triangle by it); the corners of a polygonal one are grips.",
-      "Symbols as in Fusion and Inventor (Symbols in the tools): surface texture (ISO 1302: any process, material removed or not, roughness, process, all around), datum identifier (its letter in a box, a triangle on the feature) and feature control frame (all 14 characteristics of ISO 1101, Ø zone, datums) - each on a leader with bends, or right on the edge.",
+      "Richer drawing text: a note or a leader's words in several lines (Shift+Enter), bold, italic, underlined (Ctrl+B, I, U), aligned left, centre or right, in a frame (rectangle, rounded, circle), on a background mask, a note turned; symbols under the typing box (Ø ° ± ⊥ ∥ Ⓜ…), and %%c, %%d, %%p typed become Ø, °, ±.",
+      "Multileaders: the landing's length (or none), where it meets the words (the middle, the top or bottom line, or underlining them), more arrows to the same words (Add leader / Remove leader), moved all together.",
+      "Revision clouds: rectangular, polygonal or freehand, the arcs' length, the arcs reversed, a revision tag (the revision in a triangle by it); the corners of a polygonal one are grips.",
+      "Drawing symbols (Symbols in the tools): surface texture (ISO 1302: any process, material removed or not, roughness, process, all around), datum identifier (its letter in a box, a triangle on the feature) and feature control frame (all 14 characteristics of ISO 1101, Ø zone, datums) - each on a leader with bends, or right on the edge.",
       "Every note, leader, line, cloud and symbol: line weight and type (dashed, dotted, dash-dot, centre), Duplicate (Ctrl+D), Copy / Paste properties (as Match Properties); a dimension's right click gives its text and tolerance; ⋯ in the bar at the top shows the same list for a finger.",
     ],
   },
@@ -70,7 +93,7 @@ export const UPDATES: Update[] = [
       "File › Open on a computer: the projects as tiles in rows over most of the screen (Drum / Tiles at its top switches, and is remembered).",
       "The bar at the bottom (⚙ beside More): any tool can go on it - Insert, BIM, Variables, Section, Print / Share, Save and the rest - at its start or at its end; and it can be moved: unlocked, drag it by its handle sideways or up to the top, and lock it again.",
       "The box a size is typed into: held for a moment and dragged (a mouse: by its edge at once), it goes where you put it; a double click on its edge puts it back.",
-      "Drawing annotations as in AutoCAD: a leader and a line drawn to the pointer as it moves, a revision cloud shown as it is drawn (or dragged across); the picked one's points and middles are grips to drag (a middle makes a new bend); right click on a leader, note, line or cloud: its words, colour, text size, arrowhead, dashed, bends, reverse; Enter writes a picked leader's words again, Shift+Enter starts a new line in them.",
+      "Drawing annotations: a leader and a line drawn to the pointer as it moves, a revision cloud shown as it is drawn (or dragged across); the picked one's points and middles are grips to drag (a middle makes a new bend); right click on a leader, note, line or cloud: its words, colour, text size, arrowhead, dashed, bends, reverse; Enter writes a picked leader's words again, Shift+Enter starts a new line in them.",
       "Project tabs: dragged to put them in another order, all of one width, the open one blue; right click on a tab: send what is picked (bodies, sketches) to that project, with or without going there, paste what was copied into it, move it left or right, save it as a file, close it or the others.",
     ],
   },
@@ -120,7 +143,7 @@ export const UPDATES: Update[] = [
     added: [
       "Automatic sizes on bodies (the Sizes button at the left, or Display modes): each body's overall X, Y and Z, and its holes and shafts by their diameter, the same size counted once (\"4× Ø5\") - shown by themselves, no dimension put on.",
       "Sketch › Auto Dimension: Show sizes - every size no dimension holds yet shows in grey (a line's length, a circle's diameter, an arc's radius, a rectangle's sides); tap one and it becomes a dimension. Dimension all puts them all on at once.",
-      "Drawing › Dimensions › Auto Dimension (as in SolidWorks): every view dimensioned at once - holes by their diameter (counted), rounded corners by their radius, where the holes are, and the overall sizes; what it puts on in its options, and Remove automatic takes them off again.",
+      "Drawing › Dimensions › Auto Dimension: every view dimensioned at once - holes by their diameter (counted), rounded corners by their radius, where the holes are, and the overall sizes; what it puts on in its options, and Remove automatic takes them off again.",
       "Held where several things lie: while their list is open the model is seen through (Settings › Snapping, can be switched off), the first one lit at once; the finger that held slides onto a row - each one lit on the model - and lifted, takes it. Also with Pen only, by the finger.",
       "Thicken: the thickness dragged by an arrow on the face, as well as typed.",
       "The app on the website (and so in the Android app) now comes from GitHub: the site keeps only a start page, which takes the newest version from GitHub the first time and keeps it on the device; the site itself serves next to nothing but File › Sync & send.",
@@ -488,7 +511,7 @@ export const UPDATES: Update[] = [
     added: [
       "OSNAP when picking on a body, no tool on: with the pointer near a corner, an edge's end or middle, a round edge's centre or a flat face's middle, a mark shows on it with its name, and a click picks what it is on - the corner, the edge, the face. Edges no longer have to be hit within a few pixels. Settings → Snapping: OSNAP on bodies (Smart, All, As in the sketch, Off) and Snap points when picking; Shift leaves it out.",
       "Select Other (held still on things lying one on another): the row pointed at - or touched - lights its line, edge or face on the model or in the drawing, and a line's row says how long it is, so lines lying on one another are told apart.",
-      "A list of the variables, as Fusion's Parameters: the Variables button at the left, over the calculator, there once the project has a variable. Each has its name and its value or formula to type into right in the row (a new name is taken everywhere it is used), what it works out to, how often it is used, and a bin; New Variable at the bottom, and its tags on the model on or off.",
+      "A list of the variables: the Variables button at the left, over the calculator, there once the project has a variable. Each has its name and its value or formula to type into right in the row (a new name is taken everywhere it is used), what it works out to, how often it is used, and a bin; New Variable at the bottom, and its tags on the model on or off.",
       "More → Update has it all in one window: what the new version brings, the version running, your own update package (load one, or go back to the site's) and the Android app. Settings → App → Updates opens it.",
       "S Pen: the side button held as the pen touches the screen opens a radial menu round the pen - the tools of what is picked, or the groups of the line at the bottom (a group opens its own ring), with Undo and Fit. Settings → S Pen: Radial menu, off for the right-click menu as before. (An idea from the Inpw Pro fork.)",
       "File → Open (the projects): Import model brings a STEP, STL or other model file in as a project of its own, the open one left as it is. A project tapped that is not the open one asks: open it, or insert it into the open one. And the app starts with a moment of its name and a turning cube (Settings → Screen: Animated start). (Ideas from the Inpw Pro fork.)",
@@ -538,8 +561,8 @@ export const UPDATES: Update[] = [
     date: "2026-12-01",
     version: "0.10.8.0",
     added: [
-      "Picking as in Fusion. With a mouse or a pen a click picks that one thing alone, and Shift (or Ctrl) adds it or lets it go - on the model and in a sketch, for faces, edges, bodies, lines, points and shapes. A finger still adds with every tap. Settings > Controls: Click picks one, Shift adds.",
-      "A rectangle or polygon drawn is its sides, lines joined at the corners (a rectangle's stay square), as in Fusion: a click on one side picks that side alone, to size it, constrain it or delete it; a click inside picks the whole shape. A rectangle from before is taken apart the same way when one of its sides is clicked. Settings > Controls: Rectangles and polygons as lines.",
+      "Easier picking. With a mouse or a pen a click picks that one thing alone, and Shift (or Ctrl) adds it or lets it go - on the model and in a sketch, for faces, edges, bodies, lines, points and shapes. A finger still adds with every tap. Settings > Controls: Click picks one, Shift adds.",
+      "A rectangle or polygon drawn is its sides, lines joined at the corners (a rectangle's stay square): a click on one side picks that side alone, to size it, constrain it or delete it; a click inside picks the whole shape. A rectangle from before is taken apart the same way when one of its sides is clicked. Settings > Controls: Rectangles and polygons as lines.",
       "Edit Sketch from the model: right-click (or hold) on a face or an edge of a body, or on a sketch's shape, and Edit Sketch opens the sketch it was made from - each of them by name where it was made from several. It is first under More too.",
       "Browser: right-click (or hold) on a row for its menu - a body's Export (STEP, STL), Isolate and Create Selection Set, a sketch's Edit Sketch, and Rename, Hide or Show, Delete. Drag a row up or down (a finger: hold it first) to put the bodies and sketches in your own order; it is kept with the project and does not change History.",
       "OSNAP in Move/Rotate of a body: dragging an arrow, a square or the middle of the gimbal catches on another body's corners, edge ends and middles, round edges' centres and flat faces' middles - the body moves exactly as far as lines the gimbal up with that point - and the middle dot put somewhere lands on such a point. Its OSNAP choice is in the window (Smart, All, As in the sketch, Off); Shift while dragging leaves it out. And the Rotate box no longer shows the distance dragged along X.",
@@ -550,7 +573,7 @@ export const UPDATES: Update[] = [
     date: "2026-12-01",
     version: "0.10.7.0",
     added: [
-      "Selection sets, as Fusion's: pick faces, edges, bodies or sketch curves, then right-click (or hold) and Create Selection Set, or Save current selection in the Browser's Selection sets. The set is kept in the project under its name: a tap on it picks them all again, ↻ keeps what is picked now in it, the pencil renames it and the bin deletes it. Faces and edges are found again by what they look like, so a set still holds after the model changes.",
+      "Selection sets: pick faces, edges, bodies or sketch curves, then right-click (or hold) and Create Selection Set, or Save current selection in the Browser's Selection sets. The set is kept in the project under its name: a tap on it picks them all again, ↻ keeps what is picked now in it, the pencil renames it and the bin deletes it. Faces and edges are found again by what they look like, so a set still holds after the model changes.",
       "Export from the right-click menu (a hold on a touch screen): with bodies picked, Export > STEP or STL saves just them, named after the body.",
       "Changes from the original app (to 30 November, version 0.7.5): variables in value boxes (ƒx), at the move handle and in a sketch's dimensions (the variable's name, then Tab for its value), a search at the top of the right-click menu (S stays as it was), shortcuts of your own in Settings > Controls, the section turned with curved arrows, pocket, hole and boss faces moved as one piece, distance-from-edge boxes in a sketch on a face, and many stress-tested fixes. Measure keeps our window, and now its pins are measured again when the model changes, an angle is pinned with its arc, many faces or edges add up to a total, and the pinned list has its own undo and redo.",
     ],
@@ -671,7 +694,7 @@ export const UPDATES: Update[] = [
       "Patterns, shell, split, extrude: a circular pattern round an axis of no length no longer hangs, a shell 0 thick is refused at once, a split plane with no direction is refused in plain words, and an extrude both ways with a draft leans in on both halves.",
       "Sketch: offsetting an outline keeps its sharp corners true, and an outline moved in past where anything is left gives nothing. Rounding a corner by half a side on both its corners works; rounding by less than 0 is refused.",
       "Sweep along a spline through space, a wrap sunk to the middle of a round face, damaged joints and freeform cages: each builds or is refused in words.",
-      "Import and export: a mirrored part of a glTF file comes in the right way out and deep trees are read; a cut-short BRep file is refused instead of hanging the page; damaged zip files (FreeCAD and others) are said plainly; a USDZ export is not spoiled by one bad point.",
+      "Import and export: a mirrored part of a glTF file comes in the right way out and deep trees are read; a cut-short BRep file is refused instead of hanging the page; damaged zip files (.FCStd and others) are said plainly; a USDZ export is not spoiled by one bad point.",
       "Fillet or chamfer on several edges that meet could leave a dark slit beside the round and stray marks on it. The corner where the rounds met was built with a gap. When that happens the edges are now rounded one after another, which comes out clean, and the step says so in a note.",
       "A pinned measurement stays on the faces and edges it was pinned on. Moving or turning a face could renumber the faces of its body, and a pin then measured a different face. Pins now find their faces and edges by where they are, which way they face and how big they are.",
       "The Measure window (and the sketch constraints window) can no longer be dragged up under the bar at the top of the page. On a phone its top ended up behind the project name and the File, Items and More buttons, and every try to drag it back pressed one of them.",
@@ -683,14 +706,14 @@ export const UPDATES: Update[] = [
     date: "2026-11-28",
     version: "0.10.6.0",
     added: [
-      "Split Body as Fusion's: first the body to split, then the splitting tool - one list that takes planes, faces of any body (flat or round), sketch lines and whole bodies. Split with keeps taps to one kind (Planes, Faces, Sketch lines, Bodies), so a tap on a face doesn't take its body or a plane behind it. Extend splitting tool (on) carries a face's surface and a line's loose ends on, so they cut right through: a short rod's side cuts a round plug out, a line drawn beside the body cuts it all the way across, an L of lines takes the corner off. The tool opens at once, without asking to tap the model first; a face of another body picked before it is its tool already.",
+      "Split Body, reworked: first the body to split, then the splitting tool - one list that takes planes, faces of any body (flat or round), sketch lines and whole bodies. Split with keeps taps to one kind (Planes, Faces, Sketch lines, Bodies), so a tap on a face doesn't take its body or a plane behind it. Extend splitting tool (on) carries a face's surface and a line's loose ends on, so they cut right through: a short rod's side cuts a round plug out, a line drawn beside the body cuts it all the way across, an L of lines takes the corner off. The tool opens at once, without asking to tap the model first; a face of another body picked before it is its tool already.",
     ],
   },
   {
     date: "2026-11-28",
     version: "0.10.5.0",
     added: [
-      "Changes from the original app (to 28 November, version 0.7.3): Create's Enclosure row (Lip and Groove, Boss, Snap Fit, Rib), the overhang check for printing, History's replay and its timelapse video, AR on an iPhone and USDZ export, FreeCAD, BRep, glTF and IFC import, STEP colours, the length box beside a picked line in a sketch, and the solver's fixes. Our dimensions, Move window, OSNAP (now in Boss and Snap Fit too), selection filter and Measure stay as they were.",
+      "Changes from the original app (to 28 November, version 0.7.3): Create's Enclosure row (Lip and Groove, Boss, Snap Fit, Rib), the overhang check for printing, History's replay and its timelapse video, AR on an iPhone and USDZ export, .FCStd, BRep, glTF and IFC import, STEP colours, the length box beside a picked line in a sketch, and the solver's fixes. Our dimensions, Move window, OSNAP (now in Boss and Snap Fit too), selection filter and Measure stay as they were.",
     ],
   },
   {
@@ -722,7 +745,7 @@ export const UPDATES: Update[] = [
       "Overhang check, for printing: in Shaders, under the analyses. Faces that lean out too far to print without support turn red, ones close to the limit yellow, with the model printed upright as it stands. A slider sets how far your printer can go (45 degrees to begin with).",
       "STEP files keep colours: a body's colour is written into the STEP file with it, and a STEP file's own colours come in with its bodies. (A body with no colour was marked red in the file, and showed red in other programs: it is the app's grey now.)",
       "AR on an iPhone or iPad: More > Enter AR now works there too. The model opens in the device's own AR viewer, standing in your room at its true size. File > Export USDZ saves the same file, for AR and 3D viewers.",
-      "Import file reads four more kinds. FreeCAD documents (.FCStd): the bodies on show come in as the exact solids FreeCAD last built, each by its name, without their history. BRep files (.brep, .brp): one such shape. glTF (.glb) and IFC building models: as a mesh, in millimetres. Nothing new to tap - pick the file in File > Import file as before.",
+      "Import file reads four more kinds. .FCStd documents: the bodies on show come in as the exact solids last built in them, each by its name, without their history. BRep files (.brep, .brp): one such shape. glTF (.glb) and IFC building models: as a mesh, in millimetres. Nothing new to tap - pick the file in File > Import file as before.",
       "Sketch: pick a line that has no length set and its length shows in a box right beside it. Type the length there and press Enter; no trip down to the Length field. It becomes the line's dimension, shown on the sketch from then on.",
       "Sketch, Arc by 3 points: with an end placed on the end of a line, the bend that runs smoothly on from that line shows as a dashed yellow arc while the third point is being placed, and the pointer snaps to it (Tangent). The arc placed there stays tangent to the line; where one bend suits both lines, to both.",
       "A project inserted into another (More > Insert > Project) is kept together: its steps are one group in History and its bodies, sketches and planes one folder in Items, both named after the file. Its own folders are inside that folder, and its names, colours, hidden sketches and variables come along. One Undo takes it all out again.",
@@ -845,7 +868,7 @@ export const UPDATES: Update[] = [
     added: [
       "A tap on the arrows, the ring or the dot of picked sketch curves opens Move / Copy with its window (it picked the shape under them, its outline lit). The selection filter now holds in a sketch too: its curves, points, centres and shapes.",
       "OSNAP for a Hole's dot: Smart (the middle of the face, the middles of its edges, round centres, the face's middle lines - symmetric - and in line with other holes), All (corners too), As in the sketch, or Off.",
-      "Tool tips as in Fusion: hold the mouse or the pen over a tool for its name, key, a picture and what it does.",
+      "Tool tips: hold the mouse or the pen over a tool for its name, key, a picture and what it does.",
       "Selection filter: profiles (ready ones and your own, saved with Save as…) and the order of its list (▲ ▼).",
     ],
   },
@@ -854,7 +877,7 @@ export const UPDATES: Update[] = [
     version: "0.10.1.0",
     added: [
       "A sketch's dimension is typed into by a tap on it again on phones and with a pen: the box comes up over it, with the number pad, and a slight wobble of the finger no longer drags it away.",
-      "Dimension in a sketch (Draw → Dimension, as Fusion's Sketch Dimension): a line's length, a circle's diameter, an arc's radius, a rectangle's side, the distance between points or lines, the angle between two lines - then type the size.",
+      "Dimension in a sketch (Draw → Dimension): a line's length, a circle's diameter, an arc's radius, a rectangle's side, the distance between points or lines, the angle between two lines - then type the size.",
       "Taking the arrows or the ring of picked sketch curves opens Move / Copy with its window at once (no M needed); OK puts the move in.",
       "App settings only in More (the gear at the right keeps just the drawing's).",
     ],
@@ -863,7 +886,7 @@ export const UPDATES: Update[] = [
     date: "2026-11-25",
     version: "0.10.0.0",
     added: [
-      "Create has the solid tools in one place, as in Fusion: Extrude, Revolve, Sweep, Loft, Hole, Thread, Primitives, Press Pull, Combine, Split Body, Split Face, Shell, Fillet and Chamfer.",
+      "Create has the solid tools in one place: Extrude, Revolve, Sweep, Loft, Hole, Thread, Primitives, Press Pull, Combine, Split Body, Split Face, Shell, Fillet and Chamfer.",
       "Primitives: Box, Cylinder, Cone, Sphere, Torus and Coil (a spring) on a plane or the face picked - each a sketch and its step, so the sizes can be changed later in History.",
       "Combine: one tool for Join, Cut and Intersect, with Keep tools and New body.",
       "Press Pull: a face is offset, an edge is rounded. Split Face: a face cut by a sketch's shape on it or by edges.",
@@ -883,7 +906,7 @@ export const UPDATES: Update[] = [
     added: [
       "The Browser (top bar, at the left) took the place of Items: Document settings (units), Named views (save the view, tap one to look from it), Origin (the axes and the XY, XZ and YZ planes, each shown or hidden), then Bodies, Sketches, Construction geometry, Images and Joints.",
       "Calculator (left edge): numbers, + - × ÷ ^, brackets, √, π and the project's variables. Copy the result, paste a value, or Insert it into the box typed in last.",
-      "Measure as in Fusion: Results, Selection 1 and Selection 2, with each pick's sizes, its X, Y, Z and how far it is from each axis. Show snap points picks ends, middles, centres and quadrants. Each value can be copied (to the clipboard and the calculator) or pinned.",
+      "Measure, reworked: Results, Selection 1 and Selection 2, with each pick's sizes, its X, Y, Z and how far it is from each axis. Show snap points picks ends, middles, centres and quadrants. Each value can be copied (to the clipboard and the calculator) or pinned.",
       "Selection filter (the funnel at the left edge): pick only bodies, faces of a kind (flat, cylinders, cones, spheres), edges, vertices, centre points, sketch curves, points or shapes, or planes.",
       "Select Other: press and hold still where several things lie (a line drawn over another, an edge behind a face) and choose the one you mean from the list.",
       "Sketch: Point, Slot (centre to centre, overall, or from its centre), Ellipse by its centre, by the ends of its axis or in a box, and Break (a curve cut where another crosses it, every piece kept).",

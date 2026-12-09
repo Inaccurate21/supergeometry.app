@@ -118,6 +118,16 @@ The shape must lie on one side of the axis (touching it is fine). Draw the half 
 | M8 | 9 | 15 x 8.6 | 17 |
 | M10 | 11 | 18 x 10.6 | 21 |
 | M12 | 13.5 | 20 x 12.6 | 25 |
+| M14 | 15.5 | 24 x 14.6 | 29 |
+| M16 | 17.5 | 26 x 16.6 | 33 |
+| M18 | 20 | 30 x 18.6 | 37 |
+| M20 | 22 | 33 x 20.6 | 41 |
+| M22 | 24 | 36 x 22.6 | 45 |
+| M24 | 26 | 40 x 24.6 | 49 |
+| M27 | 30 | 46 x 27.6 | 55 |
+| M30 | 33 | 50 x 30.6 | 61 |
+| M33 | 36 | 54 x 33.6 | 67 |
+| M36 | 39 | 58 x 36.6 | 73 |
 
 For 3D printing, holes come out a little tight: adding 0.2 to 0.3 mm to `diameter` is common. Say so to the person and let them decide.
 

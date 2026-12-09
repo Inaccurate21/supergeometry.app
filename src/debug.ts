@@ -249,6 +249,7 @@ export function installDebug(app: App): void {
             out.nothing.push(`${name}: ${leaf.path} (not offered a second time)`);
             continue;
           }
+          console.debug(`sweep: ${name}: ${leaf.path}`);
           const before = snap();
           const e0 = errors.length;
           try {
