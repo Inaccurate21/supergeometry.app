@@ -3721,6 +3721,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           }
         }
       }
+      // A slab that could not be joined or cut (a round thickened in by exactly its radius: the slab's inner side a
+      // line) left the body as it was, without a word.
+      if (!(Math.abs(Math.abs(volumeOf(next)) - Math.abs(volumeOf(body))) > Math.abs(volumeOf(made)) * 1e-6)) throw new Error(WONT);
       bodies.set(f.body, next);
       return;
     }
