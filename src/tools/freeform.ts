@@ -769,7 +769,7 @@ export class FreeformTool implements Tool {
       );
     }
     if (this.fillLoop) return this.app.ui.setHint("Tap a plane or a flat face: walls go straight down to it from the hole's edge, with a flat bottom there. Esc to let go.");
-    if (this.fillFaces) return this.app.ui.setHint("Tap a plane or a flat face: the picked faces go straight down to it - walls from their outline, with a flat bottom there. Esc to let go.");
+    if (this.fillFaces) return this.app.ui.setHint("Tap a plane or a flat face: the picked faces go straight down to it - walls from their outline, with a flat bottom there. With every face of an open surface picked, the surface stays and the space under it is filled: a solid body. Esc to let go.");
     if (this.symPicking)
       return this.app.ui.setHint(
         this.symFirst === null
@@ -1069,7 +1069,7 @@ export class FreeformTool implements Tool {
         // Twice as many cage points everywhere, same shape (for finer shaping). (Not with a face or a cage point picked.)
         ...(facesPicked || pointPicked ? [] : [{ id: "refine", label: "Add detail", icon: "patternLinear" as const, run: () => this.addDetail() }]),
       ],
-      onDone: () => this.done(),
+      onDone: () => this.tick(),
       // (No Cancel, its X: it closed the edit keeping what was done, as the tick does - the same button twice.)
       enterApplies: true,
     });
@@ -1201,7 +1201,7 @@ export class FreeformTool implements Tool {
     this.app.ui.showPanel({
       title: `Freeform${n ? ` · ${n} point${n > 1 ? "s" : ""}` : ""}`,
       items,
-      onDone: () => this.done(),
+      onDone: () => this.tick(),
       // (No Cancel, its X: it closed the edit keeping what was done, as the tick does - the same button twice.)
       enterApplies: true,
     });
@@ -1237,7 +1237,7 @@ export class FreeformTool implements Tool {
         { id: "all", label: "Select all", icon: "pointer", run: () => ((this.picks = this.cage.verts.map((_, i) => ({ kind: "vert" as const, i }))), this.selectionChanged()) },
         { id: "refine", label: "Add detail", icon: "patternLinear", run: () => this.addDetail() },
       ],
-      onDone: () => this.done(),
+      onDone: () => this.tick(),
       // (No Cancel, its X: it closed the edit keeping what was done, as the tick does - the same button twice.)
       enterApplies: true,
     });
@@ -1893,6 +1893,14 @@ export class FreeformTool implements Tool {
    * one cage to shape on. One patch of faces touching each other (one outline); else it says so.
    */
   private fillFacesToPlane(faces: number[], plane: PlaneDef): void {
+    // Every face of an open surface: the surface stays as it is, and the space between it and the plane is filled -
+    // walls from its border straight to the plane, a flat bottom there. Closed all round, so a solid body.
+    if (new Set(faces).size === this.cage.faces.length && !isClosed(this.cage)) {
+      const border = boundaryEdges(this.cage);
+      const rims = holeLoops(this.cage, new Set(border.map(([a, b]) => cageEdgeKey(a, b))));
+      if (rims.length !== 1) return this.app.ui.toast("This surface has a hole in it - fill the hole first, then Fill to a plane");
+      return this.fillRimToPlane(rims[0], plane, this.cage, "The surface");
+    }
     const drop = new Set(faces);
     // Their outline: the edges that are edges of just one of them.
     const count = new Map<string, number>();
@@ -3169,7 +3177,7 @@ export class FreeformTool implements Tool {
     }
     // Still choosing where it goes: nothing to finish yet.
     if (e.key === "Enter" && this.choosingPlane) return true;
-    if (e.key === "Enter") return (this.done(), true);
+    if (e.key === "Enter") return (this.tick(), true);
     if ((e.key === "Delete" || e.key === "Backspace") && !this.face && this.picks.some((p) => p.kind === "face")) return (this.deleteSelectedFaces(), true);
     if (e.key.toLowerCase() === "a" && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
@@ -3178,6 +3186,22 @@ export class FreeformTool implements Tool {
       return true;
     }
     return false;
+  }
+
+  /**
+   * The tick. A new shape still being sized or put in place: its size and place are kept and it is there to shape
+   * straight away - its points, edges and faces to pick. The tick once more (or on anything else) saves and closes.
+   */
+  private tick(): void {
+    if (!this.existing && !this.face && !this.choosingPlane && (this.placing || this.live?.kind === "shape" || this.live?.kind === "sheet")) {
+      this.live = null;
+      this.placing = false;
+      this.picks = [];
+      this.selectionChanged();
+      this.app.ui.setHint("Now shape it: tap its points, edges or faces, then drag. The tick again makes it a body.");
+      return;
+    }
+    this.done();
   }
 
   /** Save and close; returns the body id. */
