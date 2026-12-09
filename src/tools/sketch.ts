@@ -6326,6 +6326,7 @@ export class SketchTool implements Tool {
     const out = splitAny(this.entities, id, uv, step, atTap, uid);
     if (!out) return this.app.ui.toast("Tap a curve to split it");
     const second = out.parts[out.parts.length - 1];
+    const tol = 1e-7 * Math.max(1, ...out.entities.flatMap((e) => pointsOf(e).map((p) => Math.max(Math.abs(p.at[0]), Math.abs(p.at[1])))));
     const cs = this.constraints.flatMap((c): SketchConstraint[] => {
       // A shape taken apart (or a curve turned into another kind): its old sizes and point refs no longer fit.
       if (out.exploded && (c.curves?.includes(id) || c.pts?.some((r) => r.e === id))) return [];
@@ -6333,7 +6334,12 @@ export class SketchTool implements Tool {
       if (c.type === "dim" && c.curves?.[0] === id && c.prop === "length") return [];
       // The far end now belongs to the second piece.
       const pts = c.pts?.map((r) => (r.e === id && r.p === "b" && second !== id ? { e: second, p: "b" } : r));
-      return [{ ...c, ...(pts ? { pts } : {}) }];
+      const next = { ...c, ...(pts ? { pts } : {}) };
+      // A tie that held the whole curve and no longer holds its piece goes: an Equal to another line, a pattern or
+      // mirror copy of it, a point at its middle. (They were kept, and the next drag pulled the copy or the other
+      // line to half its length.)
+      if (refsOf(next).some((r) => out.parts.includes(r)) && constraintError(out.entities, [next]) > constraintError(this.entities, [c]) + tol) return [];
+      return [next];
     });
     // The pieces stay joined end to end.
     const made = out.entities.filter((e) => out.parts.includes(e.id));
