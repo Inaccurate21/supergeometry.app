@@ -452,6 +452,8 @@ sketch. A sketch stays in view until every region of it is used.
   the gap down (or up, or across) to a plane.
 - **Freeform** - organic shapes: start from a box, sphere, cylinder or plane
   (its size and rows on the line) and pull its cage points, edges and faces.
+  The tick on a new shape keeps its size and place and leaves it open to shape
+  straight away; the tick again makes it a body.
   Tap picks the closest point, edge or face, and each tap adds to what is
   picked, as on a body - a point, then an edge, then a face, moved together
   by the gimbal; tap a picked one to let it go (tap a face again where you
@@ -520,7 +522,9 @@ sketch. A sketch stays in view until every region of it is used.
   the hole's edge to it, with a flat bottom there - a stand under a shape).
   Faces picked → **Fill to a plane…** (on any shape): tap a plane or a flat
   face and the picked faces go straight down to it - walls from their outline,
-  a flat bottom there. With anything picked, an open shape's line is the same
+  a flat bottom there. On an open surface with every face picked, or with
+  nothing picked, **Fill to a plane…** keeps the surface and fills the space
+  between it and the plane: a solid body. With anything picked, an open shape's line is the same
   as a closed one's (a hole's own tools only for its rim edges or border
   points). With nothing picked, **Thickness…** turns the open shape into a solid wall -
   drawn on the shape as you set it, Up, Down or Symmetric, and with **Round

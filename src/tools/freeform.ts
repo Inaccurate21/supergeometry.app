@@ -769,6 +769,7 @@ export class FreeformTool implements Tool {
       );
     }
     if (this.fillLoop) return this.app.ui.setHint("Tap a plane or a flat face: walls go straight down to it from the hole's edge, with a flat bottom there. Esc to let go.");
+    if (this.fillFaces && this.fillFaces.length === this.cage.faces.length && !isClosed(this.cage)) return this.app.ui.setHint("Tap a plane or a flat face: the surface stays as it is and the space between it and the plane is filled - a solid body. Esc to let go.");
     if (this.fillFaces) return this.app.ui.setHint("Tap a plane or a flat face: the picked faces go straight down to it - walls from their outline, with a flat bottom there. With every face of an open surface picked, the surface stays and the space under it is filled: a solid body. Esc to let go.");
     if (this.symPicking)
       return this.app.ui.setHint(
@@ -1029,9 +1030,21 @@ export class FreeformTool implements Tool {
     }
     // An open shape can be given a thickness to become a solid - with nothing picked. (With a point, an edge, a face or
     // everything picked, the line is as on a shape with no hole: its Thickness, the way it goes and Round edge were
-    // there with a face picked, which is not what is asked about. Fill to a plane is for what is picked - faces, or a
-    // hole's rim - not on this line: the whole surface's, which ended the edit, is gone from it.)
+    // there with a face picked, which is not what is asked about.) Fill to a plane is on this line too, for the whole
+    // surface: it stays as it is and the space under it is filled, as with every face of it picked.
     if (!isClosed(this.cage) && !this.picks.length) {
+      if (!this.live && !this.placing)
+        items.push({
+          type: "button",
+          label: "Fill to a plane…",
+          icon: "fill",
+          onClick: () => {
+            this.fillLoop = null;
+            this.fillFaces = this.cage.faces.map((_, i) => i);
+            this.app.view.setOriginPlanesVisible(true);
+            this.hint();
+          },
+        });
       items.push(
         { type: "number", label: "Thickness", value: this.thickness, kind: "length", min: 0, onInput: (v) => ((this.thickness = Math.max(0, v)), this.note("Thickness", false), this.drawThick(), this.panelHint()) },
         // (Named for what it sets - Direction, small over the way chosen: "Up" alone on the line didn't say what went
