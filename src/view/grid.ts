@@ -1,6 +1,7 @@
 import { DoubleSide, Matrix4, Mesh, PlaneGeometry, ShaderMaterial, Vector3 } from "three";
 import type { PlaneDef } from "../doc/types";
 import { planeY } from "../geom";
+import { UNIT_MM, units } from "../units";
 
 /**
  * Infinite-looking grid that adapts its spacing to the zoom level, or stays at a locked step. It lies on the ground,
@@ -16,6 +17,16 @@ export function squareFor(raw: number): number {
   const p = Math.pow(10, Math.floor(Math.log10(raw)));
   const m = raw / p;
   return (m <= 1 + 1e-9 ? 1 : m <= 5 ? 5 : 10) * p;
+}
+
+/**
+ * Where the stronger lines are, `step` the squares' size in mm and `k` the mm of the unit counted in: every ten
+ * squares (every two where they are five). In an inch project the squares are tenths of an inch and these every inch.
+ */
+export function midFor(step: number, k: number): number {
+  const s = step / k;
+  const decade = Math.pow(10, Math.round(Math.log10(s)));
+  return (Math.abs(decade - s) < s * 1e-6 ? s * 10 : Math.pow(10, Math.ceil(Math.log10(s)))) * k;
 }
 
 export class AdaptiveGrid {
@@ -88,12 +99,15 @@ export class AdaptiveGrid {
       this.step = this.lockedStep;
     } else {
       // The smallest squares at least 10 px wide; a little fainter while they are that small.
-      this.step = squareFor(worldPerPixel * 10);
+      // (In the project's unit: an inch project's squares were 1, 5 or 10 mm, and a sketch drawn on them came out
+      // 0.197 or 0.394 in.)
+      const k = UNIT_MM[units()];
+      this.step = squareFor((worldPerPixel * 10) / k) * k;
       fade = Math.max(0, Math.min(0.5, ((18 - this.step / worldPerPixel) / 8) * 0.5));
     }
     // The stronger lines: every ten of them (every 10 where the squares are 5).
-    const decade = Math.pow(10, Math.round(Math.log10(this.step)));
-    const mid = Math.abs(decade - this.step) < this.step * 1e-6 ? this.step * 10 : Math.pow(10, Math.ceil(Math.log10(this.step)));
+    // (A locked size is in mm: its stronger lines as they were.)
+    const mid = midFor(this.step, this.locked ? 1 : UNIT_MM[units()]);
     const n = new Vector3(...this.plane.normal);
     const x = new Vector3(...this.plane.xDir);
     const y = new Vector3(...planeY(this.plane));

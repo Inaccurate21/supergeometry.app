@@ -234,4 +234,27 @@ check("10 - 1/2", "length", 9.5);
 check("10-1/2", "length", 9.5);
 check("1 1/2", "length", null);
 
+// The grid a sketch snaps to: its squares in the project's unit (an inch project's were 1, 5 or 10 mm).
+{
+  const { Vector3 } = await import("three");
+  const { AdaptiveGrid } = await import("../src/view/grid");
+  const grid = new AdaptiveGrid();
+  const at = (u: "mm" | "in", perPixel: number) => {
+    setUnits(u);
+    grid.update(perPixel, new Vector3(), 100);
+    return { step: grid.step, mid: (grid as unknown as { material: { uniforms: { uMid: { value: number } } } }).material.uniforms.uMid.value };
+  };
+  for (const [perPixel, step, mid] of [[0.02, 0.254, 2.54], [0.1, 1.27, 2.54], [0.3, 12.7, 25.4], [2, 25.4, 254]] as const) {
+    const g = at("in", perPixel);
+    const ok = Math.abs(g.step - step) < 1e-9 && Math.abs(g.mid - mid) < 1e-9;
+    if (!ok) failed++;
+    console.log(ok ? "ok  " : "FAIL", `inch project, ${perPixel} mm a pixel: squares ${g.step} mm, stronger lines ${g.mid} mm (want ${step}, ${mid})`);
+  }
+  const g = at("mm", 0.3);
+  const ok = g.step === 5 && g.mid === 10;
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", `mm project: squares ${g.step} mm, stronger lines ${g.mid} mm (want 5, 10)`);
+  setUnits("mm");
+}
+
 process.exit(failed ? 1 : 0);
