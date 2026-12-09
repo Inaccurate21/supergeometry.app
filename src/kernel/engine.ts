@@ -9762,7 +9762,9 @@ function bodyList(ids: string[], bodies: Bodies, what: "tools" | "bodies", given
   const have = [...new Set(out)].filter((id) => bodies.has(id));
   const gone = new Set(out).size - have.length;
   if (!have.length) throw bodyGone(out);
-  if (gone) editNotes.push(`${gone} of the ${what === "tools" ? "bodies it used" : "bodies it named"} no longer exist - it works with the rest.`);
+  // (Those switched off said as switched off: they were said not to exist, as if deleted.)
+  const off = [...new Set(out)].filter((id) => !bodies.has(id) && madeOff(id)).length;
+  if (gone) editNotes.push(`${gone} of the ${what === "tools" ? "bodies it used" : "bodies it named"} ${off === gone ? (gone > 1 ? "are" : "is") + " switched off (the step that made " + (gone > 1 ? "them" : "it") + ") - it works with the rest. Turn " + (gone > 1 ? "them" : "it") + " back on in History." : "no longer exist - it works with the rest."}`);
   return have;
 }
 

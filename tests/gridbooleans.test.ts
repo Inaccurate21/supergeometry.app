@@ -99,4 +99,13 @@ for (const [name, B, known, left = 1] of tools) {
     say(!g.errors.length && !g.unsound.length && g.ids.join() === "A" && near(g.vol.A, VA - 2 * n * hole, 1e-6 * VA), `a grid of pegs cut from a block, its row made ${n} long: ${2 * n} holes, no peg left`, `${g.errors.join(" | ")} ${g.ids} ${((VA - g.vol.A) / hole).toFixed(3)}`);
   }
 }
+{
+  // Two pegs subtracted, the step that made one switched off: the note says it is switched off, not that it is gone.
+  const fs = [...A, ...cylinder("p1", 2, 30, 10, 10, -5), ...cylinder("p2", 2, 30, 30, 10, -5), { id: "op", name: "op", type: "boolean", op: "subtract", target: "A", tools: ["p1", "p2"] } as Feature];
+  const off = await after(fs.map((f) => (f.id === "p2" ? ({ ...f, suppressed: true } as Feature) : f)));
+  const said = off.r.notes.map((n) => n.message).join(" | ");
+  say(!off.errors.length && /switched off/.test(said) && !/no longer exist/.test(said), "a peg's step switched off: the subtract says it is switched off", said);
+  const gone = await after(fs.filter((f) => f.id !== "p2"));
+  say(/no longer exist/.test(gone.r.notes.map((n) => n.message).join()), "...deleted: it says it no longer exists", gone.r.notes.map((n) => n.message).join());
+}
 done();
