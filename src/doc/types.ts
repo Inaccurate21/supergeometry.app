@@ -469,6 +469,8 @@ export interface ShellFeature extends FeatureBase {
   /** Faces to open (removed); may be empty for a hollow closed body. */
   faces: FaceRef[];
   thickness: number;
+  /** Flat walls of another thickness (a thicker floor to screw into, a thinner lid): their outside faces, and how thick. */
+  other?: { faces: FaceRef[]; thickness: number };
 }
 
 /** Move/rotate/scale/mirror/pattern bodies. With `copy`, the originals stay. */

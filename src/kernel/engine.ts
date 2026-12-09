@@ -2907,6 +2907,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         if (square && t >= most * (1 - 1e-9)) throw new Error(`Walls ${+t.toFixed(4)} mm thick leave no room inside: the body is ${+across.toFixed(4)} mm across${most < across ? "" : ", open on one side,"} there - make them thinner than ${+most.toFixed(4)} mm`);
       }
       if (!out) throw new Error(!rough ? "Shell didn't work on this shape (try a smaller thickness)" : loose ? `${WALLS_CLASH} - or what is cut into the opened face would be left standing loose (open another face)` : WALLS_CLASH);
+      if (f.other?.faces.length && Math.abs(f.other.thickness - t) > 1e-9) out = otherWalls(body, out, f.other.faces.map((r) => resolveFace(body, r)), t, f.other.thickness);
       bodies.set(f.body, out);
       return;
     }
@@ -6338,6 +6339,34 @@ function innerByCutouts(off: any, body: Shape3D, t: number): Shape3D | null {
 }
 
 /** The body hollowed in one step, the faces removed, the walls' inside corners met sharp (not rounded). */
+/**
+ * Shell, walls of another thickness: behind each of those (flat) faces of the body as it was, the wall made `t2`
+ * thick instead of `t` - grown into the hollow (the body's own outline holding it in), or thinned from the hollow's
+ * side (only where the hollow is against it, so the walls round it are not cut).
+ */
+function otherWalls(body: Shape3D, shelled: Shape3D, faces: Face[], t: number, t2: number): Shape3D {
+  if (!(t2 > 0)) throw new Error("The other walls' thickness must be more than 0");
+  let out = shelled;
+  let hollow: Shape3D | undefined;
+  for (const face of faces) {
+    if (face.geomType !== "PLANE") throw new Error("Walls of another thickness: flat faces only");
+    const n = norm(face.normalAt().toTuple() as Vec3);
+    if (t2 > t) {
+      // The whole wall, t2 deep behind the face, within the body.
+      const slab = basicFaceExtrusion(face.clone(), new Vector(scale(n, -t2))) as Shape3D;
+      out = fuzzyBoolean("fuse", out, fuzzyBoolean("common", slab, body));
+    } else {
+      // What lies between t2 and t behind it, where the hollow is against it: the hollow moved out towards the face
+      // takes that much of the wall (to an opened face too), and none of the walls round it.
+      hollow ??= fuzzyBoolean("cut", body, shelled);
+      const slab = basicFaceExtrusion(face.clone().translate(scale(n, -t2)) as Face, new Vector(scale(n, -(t - t2)))) as Shape3D;
+      const reach = fuzzyBoolean("common", slab, hollow.clone().translate(scale(n, t - t2)) as Shape3D);
+      out = fuzzyBoolean("cut", out, reach);
+    }
+  }
+  return out;
+}
+
 function thickSolid(body: Shape3D, faces: Face[], t: number): Shape3D | null {
   const oc = getOC();
   const list = new oc.NCollection_List_TopoDS_Shape();

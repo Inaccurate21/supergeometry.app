@@ -1,7 +1,7 @@
 // Run: npx tsx tests/bodiesmore.test.ts
 // The newer body tools: thin walls, and the others added with them.
 import { after, block, check, circle, done, extrude, near, rect, sketch, volume, XY, XZ } from "./kit";
-import { edgeRefs } from "./grid";
+import { edgeRefs, faceRef } from "./grid";
 import type { Feature } from "../src/doc/types";
 
 // --- Thin: an extrude that is only a wall round its shape.
@@ -42,5 +42,24 @@ import type { Feature } from "../src/doc/types";
   const fr2 = { id: "F", name: "F", type: "fillet", edges: edgeRefs("W", (m) => Math.abs(m[2] - 10) < 1e-6), radius: 1, full: true } as Feature;
   const r2 = await after([...wide, fr2], "W");
   check("a 10 mm wall: radius 5 follows its width", !r2.err && near(volume(r2.body), 40 * (10 * 5 + (Math.PI * 25) / 2), 0.1), { e: r2.err, v: volume(r2.body) });
+}
+// --- 13: a shell with walls of another thickness -------------------------------
+{
+  const box = block("B", 20, 20, 20);
+  await after(box, "B");
+  const top = faceRef("B", (n) => n[2] > 0.9);
+  const bottom = faceRef("B", (n) => n[2] < -0.9);
+  const side = faceRef("B", (n) => n[0] > 0.9);
+  const plain = { id: "S", name: "S", type: "shell", body: "B", faces: [top], thickness: 2 } as Feature;
+  const p = await after([...box, plain], "B");
+  const v0 = 8000 - 16 * 16 * 18;
+  check("shell: plain walls 2", !p.err && near(volume(p.body), v0, 0.01), { e: p.err, v: volume(p.body) });
+  const thick = { ...plain, other: { faces: [bottom], thickness: 5 } } as Feature;
+  const a = await after([...box, thick], "B");
+  check("shell: the floor 5 thick", !a.err && near(volume(a.body), v0 + 16 * 16 * 3, 0.01), { e: a.err, v: volume(a.body) });
+  const thin = { ...plain, other: { faces: [side], thickness: 1 } } as Feature;
+  const b = await after([...box, thin], "B");
+  // The right wall thinned from 2 to 1 where it faces the hollow: 16 wide (y) by 18 high (z, above the floor).
+  check("shell: one side 1 thick", !b.err && near(volume(b.body), v0 - 16 * 18 * 1, 0.01), { e: b.err, v: volume(b.body) });
 }
 done();

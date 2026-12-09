@@ -1610,7 +1610,14 @@ export class ShellOp extends FeatureOp<ShellFeature> {
     if (!existing) this.startValue = { path: "thickness", value: start, left: 6 };
     this.original = (app.view.body(body)?.faces ?? []).map((f) => ({ body, center: f.center, normal: f.normal, area: f.area, ...(f.step ? { step: f.step } : {}), ...(f.curve ? { curve: f.curve } : {}) }));
 
-    this.slots = [facesSlot(app, "Open faces", () => this.feature.faces, (f) => (this.feature.faces = f.map((r) => this.onOriginal(r))), true)];
+    this.slots = [
+      facesSlot(app, "Open faces", () => this.feature.faces, (f) => (this.feature.faces = f.map((r) => this.onOriginal(r))), true),
+      // Flat walls made thicker (a floor to screw into) or thinner: their outside faces.
+      facesSlot(app, "Walls of another thickness", () => this.feature.other?.faces ?? [], (f) => {
+        const faces = f.map((r) => this.onOriginal(r));
+        this.feature.other = faces.length ? { faces, thickness: this.feature.other?.thickness ?? this.feature.thickness * 2 } : undefined;
+      }, true),
+    ];
     this.active = 0;
   }
 
@@ -1643,7 +1650,9 @@ export class ShellOp extends FeatureOp<ShellFeature> {
   }
 
   protected items(): PanelItem[] {
-    return [this.num("Thickness", "thickness", "length", { min: 0.0001, onInput: (v) => this.setThickness(v), inBox: true })];
+    const items = [this.num("Thickness", "thickness", "length", { min: 0.0001, onInput: (v) => this.setThickness(v), inBox: true })];
+    if (this.feature.other?.faces.length) items.push(this.num("Their thickness", "other.thickness", "length", { min: 0.0001 }));
+    return items;
   }
 
   /** The wall thickness, typed on the open face tapped last - and dragged, by the arrow that points into the body there. */
