@@ -42,7 +42,18 @@ function when(ms: number): string {
 
 /** The ways to support the project, each with room for its logo. */
 function supportBox(): HTMLElement {
+  // Folded under one button: the start screen keeps its room for the projects; a tap shows the ways to help.
+  const wrap = el("div", "library-support-wrap");
+  const open = el("button", "library-support-open");
+  open.type = "button";
+  open.append(el("span", "library-support-heart", "♥"), el("span", "", "Support the author!"));
   const box = el("div", "library-support");
+  box.hidden = true;
+  open.addEventListener("click", () => {
+    box.hidden = !box.hidden;
+    open.classList.toggle("on", !box.hidden);
+  });
+  wrap.append(open, box);
   box.append(
     el(
       "div",
@@ -81,7 +92,7 @@ function supportBox(): HTMLElement {
     row.append(b);
   }
   box.append(row);
-  return box;
+  return wrap;
 }
 
 const FULL =

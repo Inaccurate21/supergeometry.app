@@ -5673,5 +5673,14 @@
  "Motion: each pose reached evenly, smoothly or held then jumped to; play at a speed, once, round and round or there and back; a time slider; values over time saved as CSV.": "Ruch: każda poza osiągana równomiernie, płynnie albo skokiem; odtwarzanie z wybraną prędkością, raz, w pętli lub tam i z powrotem; suwak czasu; wartości w czasie zapisywane jako CSV.",
  "3D annotations: double-click (or double-tap) one to change its text, tolerance, datums or size, or to delete it.": "Adnotacje 3D: kliknij dwukrotnie (lub stuknij dwa razy), by zmienić tekst, tolerancję, bazy lub rozmiar albo ją usunąć.",
  "Linked components: the ⟳ by one lights up when its project has changed; its menu updates it or all of them, opens its project, or keeps it as this project's own steps.": "Komponenty połączone: ⟳ przy komponencie świeci, gdy jego projekt się zmienił; jego menu aktualizuje go lub wszystkie, otwiera projekt źródłowy albo zachowuje go jako własne kroki.",
- "Text: letter spacing; along a curve it can hang under the curve, stand off it by a gap and be moved along it.": "Tekst: odstęp liter; po krzywej może wisieć pod nią, stać w odstępie od niej i być przesunięty wzdłuż niej."
+ "Text: letter spacing; along a curve it can hang under the curve, stand off it by a gap and be moved along it.": "Tekst: odstęp liter; po krzywej może wisieć pod nią, stać w odstępie od niej i być przesunięty wzdłuż niej.",
+ "Support the author!": "Wesprzyj autora!",
+ "Z distance": "Odległość Z",
+ "Turn about": "Obrót wokół",
+ "Tap a point on the model or the floor": "Kliknij punkt na modelu lub na podłodze",
+ "Tap the point it should turn about: a corner, an edge's end or middle, a hole's centre (or the floor).": "Kliknij punkt, wokół którego ma się obracać: narożnik, koniec lub środek krawędzi, środek otworu (albo podłogę).",
+ "Point to point: tap the point to move from.": "Z punktu do punktu: kliknij punkt, z którego przesuwasz.",
+ "Now tap where that point should go.": "Teraz kliknij, gdzie ten punkt ma trafić.",
+ "Drag an arrow to move it or an arc to turn it, or type in Move / Copy. The middle dot is the point it turns about (Set pivot moves it).": "Przeciągnij strzałkę, by przesunąć, albo łuk, by obrócić, lub wpisz wartości w oknie Przesuń / kopiuj. Środkowa kropka to punkt obrotu (Ustaw punkt obrotu go przenosi).",
+ "Pivot Z": "Punkt obrotu Z"
 }
