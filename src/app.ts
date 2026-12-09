@@ -54,7 +54,7 @@ import { BossOp, LipOp, RibOp, SnapOp } from "./tools/enclosureOps";
 import { bodyCenter, ScaleEdgeOp, AxisOp, ConnectOp, EdgeOp, ExtrudeOp, FillOp, FillToPlaneOp, ThickenOp, ThreadOp, ImageOp, LoftOp, MidplaneOp, MoveFaceOp, PlaneOp, ReplaceFaceOp, ScaleFaceOp, ScaleOp, ScaleRefOp, scaleWay, RevolveOp, ShellOp, SplitOp, SweepOp, TransformOp } from "./tools/ops";
 import { SimplifyOp, SurfaceOp, UcsOp } from "./tools/surfaceOp";
 import { cutListOf, flatPatternOf, FlangeOp, FrameOp, MoldOp } from "./tools/sheetOps";
-import { GearOp, StdPartOp } from "./tools/mechOps";
+import { fitCalculator, GearOp, StdPartOp } from "./tools/mechOps";
 import { DraftOp, PipeOp } from "./tools/draftPipe";
 import { showInterference, showProperties } from "./ui/inspectWindow";
 import { add, dist, scale, xDirFor } from "./geom";
@@ -2224,6 +2224,7 @@ export class App implements AppContext {
           { id: "frame", label: "Frame", icon: "pipe", row: "Sheet & Frame", sub: "profiles along sketch lines", run: () => this.startFrame() },
           { id: "cutList", label: "Cut List", icon: "ruler", row: "Sheet & Frame", run: () => void cutListOf(this) },
           { id: "stdPart", label: "Standard Part", icon: "hole", row: "Mechanical", sub: "screw, nut, washer, bearing, dowel", run: () => this.setTool(new StdPartOp(this, this.pickedPlane())) },
+          { id: "fits", label: "Fits (ISO 286)", icon: "ruler", row: "Mechanical", sub: "hole and shaft limits", run: () => void fitCalculator(this) },
           { id: "gear", label: "Gear", icon: "patternCircular", row: "Mechanical", sub: "spur gear, or a meshing pair", run: () => this.setTool(new GearOp(this, null)) },
           { id: "mold", label: "Mould", icon: "split", row: "Sheet & Frame", sub: "core and cavity round a part", run: wait("Mould (tap the part)", ["face", "body"], () => this.setTool(new MoldOp(this, bodiesOf(this.selection)[0] ?? ""))) },
         ],

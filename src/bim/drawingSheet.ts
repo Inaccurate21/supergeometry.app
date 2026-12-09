@@ -1665,6 +1665,16 @@ export function overallDims(o: Opts, L: Pick<Layout, "views" | "side">): Drawing
   return out;
 }
 
+/** The size a dimension writes (model mm; null: an angle, or one with nothing to measure). */
+export function dimValue(d: DrawingDim): number | null {
+  if (d.kind === "angle") return null;
+  if ((d.kind === "radius" || d.kind === "diameter") && d.r !== undefined) return d.kind === "diameter" ? 2 * d.r : d.r;
+  if (!d.b) return null;
+  if (d.kind === "ordinate") return Math.abs(d.dir !== "v" ? d.b[0] - d.a[0] : d.a[1] - d.b[1]);
+  if ((d.kind === "length" || d.kind === "distance") && d.dir) return Math.abs(d.dir === "h" ? d.b[0] - d.a[0] : d.b[1] - d.a[1]);
+  return Math.hypot(d.b[0] - d.a[0], d.b[1] - d.a[1]);
+}
+
 /** One dimension put on by hand, on its view. */
 export function dimSVG(d: DrawingDim, p: Placed, o: Opts, color = "#000"): string {
   if ((d.kind === "length" || d.kind === "distance") && d.b && d.dir) {
@@ -1826,7 +1836,9 @@ export function dimLabel(d: DrawingDim, value: number, o: Opts, sign = ""): DimL
   const up = t?.up ?? 0;
   const down = t?.down ?? up;
   if (t?.kind === "sym") return { main: `${pre}${fmt(value)} ±${fine(up)}${post}` };
-  if (t?.kind === "dev") return { main: `${pre}${fmt(value)}`, up: `+${fine(up)}`, down: `-${fine(down)}`, tail: post };
+  // (A fit class's deviations can both be below the size, or both above: each written with its own sign.)
+  const signed = (v: number) => (Math.abs(v) < 1e-12 ? fine(0) : `${v > 0 ? "+" : "-"}${fine(Math.abs(v))}`);
+  if (t?.kind === "dev") return { main: `${pre}${fmt(value)}`, up: signed(up), down: signed(-down), tail: post };
   if (t?.kind === "limits") return { main: pre, up: fmt(value + up), down: fmt(value - down), tail: post };
   if (t?.kind === "basic") return { main: `${pre}${fmt(value)}${post}`, boxed: true };
   return { main: `${pre}${fmt(value)}${post}` };

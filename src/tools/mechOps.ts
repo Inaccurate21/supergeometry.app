@@ -3,6 +3,7 @@
 
 import type { GearFeature, PlaneDef, StdPartFeature } from "../doc/types";
 import { hasLength, sizesOf, STD_NAMES, stdName, type StdKind } from "../doc/stdParts";
+import { FITS, fitOf, zone } from "../doc/iso286";
 import type { PanelItem } from "../ui/ui";
 import { FeatureOp } from "./featureOp";
 import { planeSlot } from "./slots";
@@ -127,4 +128,59 @@ export class StdPartOp extends FeatureOp<StdPartFeature> {
   protected ready(): boolean {
     return !hasLength(this.feature.kind) || (this.feature.length ?? 0) > 0;
   }
+}
+
+let lastFit = { size: "25", fit: "H7/g6" };
+
+/** The fit calculator (ISO 286): a size and a fit, the hole's and shaft's limits and the play between them. */
+export async function fitCalculator(app: AppContext): Promise<void> {
+  const got = await app.ui.dialog(
+    "Fits (ISO 286)",
+    [
+      { key: "size", label: "Size (mm)", value: lastFit.size },
+      { key: "fit", label: "Fit (hole/shaft)", value: lastFit.fit, placeholder: "H7/g6" },
+    ],
+    `Common: ${FITS.map((f) => `${f.fit} ${f.use.toLowerCase()}`).join(", ")}. Or one zone alone (H7, g6).`,
+  );
+  if (!got) return;
+  lastFit = { size: got.size, fit: got.fit };
+  const size = Number(got.size.replace(",", "."));
+  const code = got.fit.trim();
+  const f = (v: number) => `${v > 0 ? "+" : ""}${+v.toFixed(3)}`;
+  const mm = (v: number) => (+v.toFixed(4)).toString();
+  const rows: string[][] = [];
+  let note = "";
+  if (code.includes("/")) {
+    const fit = fitOf(size, code);
+    if (!fit) return app.ui.toast("That size or fit is not in the tables (sizes to 500 mm; holes D to P, shafts d to p, grades 5 to 11)", "error");
+    const [h, s] = code.split("/");
+    rows.push(["", "Upper", "Lower", "Largest", "Smallest"]);
+    rows.push([`Hole ${h.trim()}`, f(fit.hole.upper), f(fit.hole.lower), mm(size + fit.hole.upper), mm(size + fit.hole.lower)]);
+    rows.push([`Shaft ${s.trim()}`, f(fit.shaft.upper), f(fit.shaft.lower), mm(size + fit.shaft.upper), mm(size + fit.shaft.lower)]);
+    const kind = { clearance: "Clearance fit", transition: "Transition fit", interference: "Interference fit" }[fit.kind];
+    note = `${kind}: from ${f(fit.minClearance)} to ${f(fit.maxClearance)} mm of play (less than 0: pressed in).`;
+  } else {
+    const z = zone(size, code);
+    if (!z) return app.ui.toast("That size or zone is not in the tables (sizes to 500 mm; D to P, d to p, grades 5 to 11)", "error");
+    rows.push(["", "Upper", "Lower", "Largest", "Smallest"]);
+    rows.push([`Ø${size} ${code}`, f(z.upper), f(z.lower), mm(size + z.upper), mm(size + z.lower)]);
+    note = `Ø${size} ${code}: ${f(z.upper)} / ${f(z.lower)} mm.`;
+  }
+  const table = document.createElement("table");
+  table.style.cssText = "width:100%;border-collapse:collapse;font-size:13px";
+  rows.forEach((r, i) => {
+    const tr = document.createElement("tr");
+    for (const c of r) {
+      const td = document.createElement(i ? "td" : "th");
+      td.textContent = c;
+      td.style.cssText = "text-align:left;padding:3px 6px";
+      tr.appendChild(td);
+    }
+    table.appendChild(tr);
+  });
+  const again = await app.ui.ask(`Ø${size} ${code}`, note, [
+    { id: "again", label: "Another" },
+    { id: "close", label: "Close", primary: true },
+  ], table);
+  if (again === "again") return fitCalculator(app);
 }

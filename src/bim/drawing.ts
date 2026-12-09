@@ -69,7 +69,9 @@ import {
   type Layout,
   type Opts,
   type SheetSize,
+  dimValue,
 } from "./drawingSheet";
+import { zone } from "../doc/iso286";
 
 type ToolId =
   | "length"
@@ -2485,12 +2487,24 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       ["dev", "Deviation (+ / -)"],
       ["limits", "Limits (largest / smallest)"],
       ["basic", "Basic (boxed)"],
+      ["fit", "Fit class (ISO 286)"],
     ]);
+    const fitCode = input("", "e.g. H7 or g6");
     const up = input(shown(d.tol?.up), "0");
     const down = input(shown(d.tol?.down), "same as upper");
     up.inputMode = down.inputMode = "decimal";
     const unit = angle ? "°" : o.units;
-    if (!(await form("Dimension text", [["Before the value", pre], ["After the value", post], ["Tolerance", kind], [`Upper (${unit})`, up], [`Lower (${unit})`, down]]))) return;
+    if (!(await form("Dimension text", [["Before the value", pre], ["After the value", post], ["Tolerance", kind], [`Upper (${unit})`, up], [`Lower (${unit})`, down], ["Fit class", fitCode]]))) return;
+    if (kind.value === "fit") {
+      // The zone's deviations at the dimension's own size, the class written after the value.
+      const size = dimValue(d);
+      const z = size !== null && !angle ? zone(size, fitCode.value) : null;
+      if (!z) return void app.ui.toast("Type a fit class the tables have for this size (e.g. H7, g6; sizes to 500 mm)");
+      const next: DrawingDim = { ...d, prefix: pre.value || undefined, suffix: `${post.value ? `${post.value} ` : ""}${fitCode.value.trim()}`, tol: { kind: "dev", up: z.upper, down: -z.lower } };
+      if (!next.prefix) delete next.prefix;
+      set(withDim(opts(), next));
+      return;
+    }
     const num = (s: string) => {
       const v = Number(s.trim().replace(",", "."));
       return s.trim() && Number.isFinite(v) ? Math.abs(v) * k : undefined;
