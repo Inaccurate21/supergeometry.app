@@ -1,6 +1,7 @@
 // 3D dimension annotations: a dimension line with arrowheads, an optional
 // floating input (Total/Offset + value + pin), and the layer of pinned measurements.
 
+import { pmiHTML } from "./pmi";
 import { BufferGeometry, ConeGeometry, Group, Line, LineBasicMaterial, LineDashedMaterial, LineSegments, Mesh, MeshBasicMaterial, Plane, Raycaster, Vector2, Vector3 } from "three";
 import { mergingCommits } from "../doc/store";
 import type { PinDef, Vec3 } from "../doc/types";
@@ -690,7 +691,15 @@ export class PinLayer {
     this.lines = [];
     this.ext = [];
     this.labels = this.pins.map((p, i) => {
-      if ((p.a && p.b) || (p.path && p.path.length > 1)) {
+      if (p.pmi) {
+        // A 3D annotation: a leader from the face to its label.
+        const mat = new LineBasicMaterial({ color: 0xffc857, depthTest: false, transparent: true, opacity: 0.9 });
+        const e = new LineSegments(new BufferGeometry(), mat);
+        e.renderOrder = 11;
+        this.group.add(e);
+        this.ext[i] = e;
+        this.place(i);
+      } else if ((p.a && p.b) || (p.path && p.path.length > 1)) {
         const l = new DimLine(this.view, 0x8fb4ff);
         this.group.add(l.group);
         this.lines[i] = l;
@@ -701,7 +710,8 @@ export class PinLayer {
         this.ext[i] = e;
         this.place(i);
       }
-      const tag = el("div", `pin${this.picked.has(i) ? " sel" : ""}`, p.text);
+      const tag = el("div", `pin${p.pmi ? ` pmi pmi-${p.pmi}` : ""}${this.picked.has(i) ? " sel" : ""}`, p.pmi ? "" : p.text);
+      if (p.pmi) tag.innerHTML = pmiHTML(p.pmi, p.text);
       tag.title = "Drag to move it · click to pick it (Ctrl: add), Delete removes it";
       tag.addEventListener("pointerdown", (e) => this.drag(i, tag, e));
       this.host.append(tag);
@@ -715,6 +725,11 @@ export class PinLayer {
   private place(i: number): void {
     const p = this.pins[i];
     const l = this.lines[i];
+    if (p.pmi) {
+      const o = p.off ?? [0, 0, 0];
+      this.ext[i]?.geometry.setFromPoints([new Vector3(...p.at), new Vector3(p.at[0] + o[0], p.at[1] + o[1], p.at[2] + o[2])]);
+      return;
+    }
     // (An angle's arc: drawn where it was measured.)
     if (p.path && p.path.length > 1) {
       l?.setPath(p.path);

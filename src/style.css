@@ -1955,6 +1955,36 @@ kbd.vtag-tab {
   font: 12px ui-monospace, monospace;
   white-space: nowrap;
 }
+/* 3D annotations (pmi.ts): amber, a tolerance frame's cells boxed, a datum's letter boxed on its triangle. */
+.pin.pmi {
+  border-color: rgba(255, 200, 87, 0.8);
+  color: #ffe3a3;
+}
+.pmi-frame {
+  display: inline-flex;
+  border: 1px solid currentColor;
+}
+.pmi-frame > span {
+  padding: 0 5px;
+}
+.pmi-frame > span + span {
+  border-left: 1px solid currentColor;
+}
+.pmi-datum {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.1;
+}
+.pmi-datum > span {
+  border: 1px solid currentColor;
+  padding: 0 5px;
+  font-weight: 600;
+}
+.pmi-surface sub {
+  font-size: 11px;
+  margin-left: 2px;
+}
 /* The one pointed at in Measure's list: plain to see among the others. */
 .pin.lit {
   background: #ffd23a;

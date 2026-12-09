@@ -1347,6 +1347,8 @@ export interface PinDef {
   b?: Vec3;
   /** Where its label was dragged to, from `at` (world units): the dimension line moves out with it, as in Fusion. */
   off?: Vec3;
+  /** A 3D annotation (pmi.ts), not a measurement: drawn as one, with a leader from `at`. */
+  pmi?: "note" | "datum" | "fcf" | "surface";
 }
 
 export interface ProjectDoc {

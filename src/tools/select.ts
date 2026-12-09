@@ -18,6 +18,7 @@ import { faceLookItem } from "./faceLook";
 import { unrollToSketch } from "./unrollTool";
 import { SimplifyOp, SurfaceOp, UcsOp } from "./surfaceOp";
 import { CombTool } from "./combTool";
+import { addPmi, type PmiKind } from "./pmi";
 import { CompareTool } from "./compareTool";
 import { FeaTool } from "./feaTool";
 import { FlangeOp, flatPatternOf, MoldOp } from "./sheetOps";
@@ -1105,9 +1106,37 @@ export class SelectTool implements Tool {
     // offered for a round or curved one at all, the way the body's tools aren't
     // offered for an edge: only what the face can do is listed.
     const flatOnly = new Set(["sketch", "move", "scale", "offsetFromEdge", "extrude", "plane", "loft", "faceFreeform", "split", "revolve", "sweep", "replace", "projs"]);
+    // 3D annotations on the face: where it was tapped (its middle if not), its leader out along it.
+    const pmi = (kind: PmiKind) => () => {
+      const tap = this.lastTap ? app.view.surfaceAt(this.lastTap.x, this.lastTap.y) : null;
+      const at = tap && tap.body === s.body ? tap.point : info?.center;
+      if (!at || !info) return;
+      const b = app.view.bodyList.find((x) => x.id === s.body);
+      let size = 20;
+      if (b) {
+        const lo = [Infinity, Infinity, Infinity];
+        const hi = [-Infinity, -Infinity, -Infinity];
+        for (let i = 0; i < b.positions.length; i += 3) for (let k = 0; k < 3; k++) (lo[k] = Math.min(lo[k], b.positions[i + k])), (hi[k] = Math.max(hi[k], b.positions[i + k]));
+        size = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+      }
+      void addPmi(app, kind, at, info.normal, size);
+    };
     return [
       ...editFree,
       { id: "sketch", label: "Sketch", icon: "sketch", shortcut: "S", ...needFlat, run: () => this.sketchOnFace() },
+      {
+        id: "pmi",
+        label: "3D Annotation",
+        icon: "hint",
+        disabled: !one,
+        why: "Needs one face",
+        children: [
+          { id: "pmi-note", label: "Note", icon: "hint", run: pmi("note") },
+          { id: "pmi-datum", label: "Datum", icon: "hint", run: pmi("datum") },
+          { id: "pmi-fcf", label: "Geometric Tolerance", icon: "hint", run: pmi("fcf") },
+          { id: "pmi-surface", label: "Surface Finish", icon: "hint", run: pmi("surface") },
+        ],
+      },
       // One flat face: moves just it; the rest of the body stretches to follow. Several faces of one body (a pocket's
       // walls and floor, a boss's sides and top), or a hole's round wall: moved as one piece, the old place closed up.
       group
