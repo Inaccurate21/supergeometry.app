@@ -615,6 +615,30 @@ export class Viewport {
     this.requestRender();
   }
 
+  private resultMesh: Mesh | null = null;
+
+  /** An analysis result on a body (stress analysis): its surface, coloured per corner (and moved, as it bends). */
+  setResultMesh(d: { positions: ArrayLike<number>; indices: ArrayLike<number>; colors: ArrayLike<number> } | null): void {
+    if (this.resultMesh) {
+      this.overlay.remove(this.resultMesh);
+      this.resultMesh.geometry.dispose();
+      (this.resultMesh.material as MeshStandardMaterial).dispose();
+      this.resultMesh = null;
+    }
+    if (d && d.positions.length) {
+      const g = new BufferGeometry();
+      g.setAttribute("position", new Float32BufferAttribute(Array.from(d.positions), 3));
+      g.setAttribute("color", new Float32BufferAttribute(Array.from(d.colors), 3));
+      g.setIndex(Array.from(d.indices));
+      g.computeVertexNormals();
+      const m = new Mesh(g, new MeshStandardMaterial({ vertexColors: true, roughness: 0.7, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+      m.raycast = () => {};
+      this.overlay.add(m);
+      this.resultMesh = m;
+    }
+    this.requestRender();
+  }
+
   private combLines: LineSegments | null = null;
 
   /** A curvature comb's teeth and tips (comb.ts), drawn over everything; null clears it. */

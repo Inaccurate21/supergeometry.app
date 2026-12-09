@@ -19,6 +19,7 @@ import { unrollToSketch } from "./unrollTool";
 import { SimplifyOp, SurfaceOp, UcsOp } from "./surfaceOp";
 import { CombTool } from "./combTool";
 import { CompareTool } from "./compareTool";
+import { FeaTool } from "./feaTool";
 import { FlangeOp, flatPatternOf, MoldOp } from "./sheetOps";
 import { editedStep } from "../doc/freeformEdits";
 import { arrangement } from "../sketch/regions";
@@ -1313,6 +1314,8 @@ export class SelectTool implements Tool {
       { id: "split", label: "Split Body", icon: "split", run: () => app.setTool(new SplitOp(app, bodies[0])) },
       // An open surface (a freeform sheet): filled down to a plane to make it a solid.
       { id: "moldBody", label: "Mould", icon: "split", sub: "core and cavity round it", disabled: bodies.length !== 1, why: "Needs one body", run: () => app.setTool(new MoldOp(app, bodies[0])) },
+      // How it bends and where it is stressed under a force, held at some faces.
+      { id: "fea", label: "Stress Analysis", icon: "measure", sub: "held, loaded: stress and bending", beta: true, disabled: bodies.length !== 1, why: "Needs one body", run: () => app.setTool(new FeaTool(app, bodies[0])) },
       // Against another body, or itself at an earlier step: what each has that the other hasn't.
       { id: "compare", label: "Compare", icon: "isolate", sub: "with a body or an earlier version", disabled: bodies.length !== 1, why: "Needs one body", run: () => app.setTool(new CompareTool(app, bodies[0])) },
       { id: "flat", label: "Flat Pattern", icon: "sheet", sub: "sheet metal laid flat, DXF", disabled: bodies.length !== 1, why: "Needs one body", run: () => void flatPatternOf(app, bodies[0]) },
