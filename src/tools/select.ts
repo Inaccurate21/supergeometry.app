@@ -15,6 +15,7 @@ import { featureFamily } from "../doc/featureFamily";
 import type { DeleteGeomFeature, Feature, EdgeLink, FaceFreeformFeature, FreeformFeature, EdgeRef, ExtrudeSource, FaceRef, ImageFeature, PlaneDef, PlaneFeature, SketchFeature, Vec3 } from "../doc/types";
 import { sayRounds } from "../io/insert";
 import { faceLookItem } from "./faceLook";
+import { unrollToSketch } from "./unrollTool";
 import { editedStep } from "../doc/freeformEdits";
 import { arrangement } from "../sketch/regions";
 import { projectPolyline, uid } from "../sketch/edit";
@@ -1154,6 +1155,7 @@ export class SelectTool implements Tool {
       { id: "projs", label: "Project as Sketch", icon: "project", ...needFlat, run: () => this.projectFace("select") },
       // The neighbours extend to close the gap (fillets, chamfers, holes).
       faceLookItem(app, faceRefs),
+      { id: "unroll", label: "Unroll to Sketch", icon: "project", disabled: !one || !["PLANE", "CYLINDRE", "CONE"].includes(info?.type ?? ""), why: "Needs one flat, cylindrical or conical face", run: () => ref && void unrollToSketch(app, ref) },
       { id: "delete", label: one ? "Delete Face" : "Delete Faces", icon: "trash", shortcut: "Del", run: () => this.deleteGeom(s.body, { faces: faceRefs.filter((f) => f.body === s.body) }) },
     ].filter((t) => flat || !flatOnly.has(t.id) || (t.id === "move" && group)) as ToolItem[];
   }

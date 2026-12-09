@@ -205,6 +205,8 @@ export type Request =
   | { type: "properties"; features: Feature[] }
   | { type: "interference"; features: Feature[]; bodies?: string[] }
   | { type: "sizes"; features: Feature[]; body: string }
+  /** A question asked of the bodies as the steps make them (see engine.ts query): its kind, and what it needs. */
+  | { type: "query"; features: Feature[]; kind: string; args: unknown }
   | { type: "health"; features: Feature[] }
   | { type: "drawing"; features: Feature[]; views: ViewSpec[]; bodies?: string[] }
   // Taken at once, not in turn: the rebuild `of` (its request's id) ends before its next step. That one only: not
@@ -219,6 +221,7 @@ export type Response =
   | { type: "interference"; pairs: Interference[] }
   // (Null: no such body. `volume` null: an open surface.)
   | { type: "sizes"; sizes: { volume: number | null; box: [Vec3, Vec3] } | null }
+  | { type: "query"; result: unknown }
   | { type: "health"; bodies: BodyHealth[] }
   | { type: "drawing"; views: ProjectedView[] }
   // (`fault`: the step the engine broke down on, when that is what ended it.)

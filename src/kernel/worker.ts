@@ -4,7 +4,7 @@
 import opencascade from "replicad-opencascadejs";
 import wasmUrl from "replicad-opencascadejs/wasm?url";
 import { setOC } from "replicad";
-import { askStop, bodyHealth, bodyInterference, bodyProperties, bodySizes, projectViews, errorText, exportBodies, KernelFault, rebuildBegins, rebuildEnds, regenerate, resetKernel, setOnStep, Stopped, withFreshKernel } from "./engine";
+import { askStop, bodyHealth, bodyInterference, bodyProperties, bodySizes, projectViews, query, errorText, exportBodies, KernelFault, rebuildBegins, rebuildEnds, regenerate, resetKernel, setOnStep, Stopped, withFreshKernel } from "./engine";
 import { keepVersionsWithin } from "./pastVersions";
 import type { BodyMesh, Envelope, Request, Response } from "./protocol";
 import { kernelStackTakenKB } from "./kernelErrors";
@@ -92,6 +92,9 @@ async function handle(e: MessageEvent<Envelope<Request>>): Promise<void> {
         break;
       case "interference":
         reply({ type: "interference", pairs: await withFreshKernel(load, () => bodyInterference(msg.features, msg.bodies)) });
+        break;
+      case "query":
+        reply({ type: "query", result: await withFreshKernel(load, () => query(msg.features, msg.kind, msg.args)) });
         break;
       case "sizes":
         reply({ type: "sizes", sizes: await withFreshKernel(load, () => bodySizes(msg.features, msg.body)) });

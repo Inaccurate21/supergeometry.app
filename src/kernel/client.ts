@@ -478,6 +478,14 @@ export class KernelClient {
     throw new Error(r.type === "error" ? r.message : "Could not measure the body");
   }
 
+  /** A question asked of the bodies as the steps make them (engine.ts query): unroll a face, a flat pattern, a check. */
+  async query<T>(features: Feature[], kind: string, args: unknown): Promise<T> {
+    await this.ready;
+    const r = await this.call({ type: "query", features: lean(features), kind, args });
+    if (r.type === "query") return r.result as T;
+    throw new Error(r.type === "error" ? r.message : "Could not work it out");
+  }
+
   /** Each body's health: valid, closed, solids, faces, volume (the console's sg.health()). */
   async health(features: Feature[]): Promise<BodyHealth[]> {
     await this.ready;

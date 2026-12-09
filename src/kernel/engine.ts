@@ -73,6 +73,7 @@ import { useSafeBooleans, withoutInternals } from "./safeBooleans";
 import { useReleases } from "./release";
 import { keepVersions } from "./pastVersions";
 import { areaProperties, boxByFaces, measureArea as trueArea, measureVolume, normalOnEdge, quickVolume, roughVolume, surfaceAt, volumeProperties } from "./ocFree";
+import { coneApexV, unrollFace } from "./unroll";
 import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceMesh } from "./meshing";
 import { loftInLine } from "./loftAlign";
 import { hasCurveOn, hasPointEdgeIn, mendFlatFaces, plainCopies, shapesMended } from "./health";
@@ -675,6 +676,24 @@ export async function bodyInterference(features: Feature[], only?: string[]): Pr
  * One body's volume and box, measured on the solid (Measure asks for them when a body is picked: worked out from
  * its mesh, a 20 mm round bar measured 19.988 x 19.994 and its volume 0.16% short). Null: no such body.
  */
+/**
+ * Questions asked of the bodies as the steps make them, by kind:
+ * - "unroll" {face}: the face laid flat (unroll.ts), null where it cannot be without stretching.
+ */
+export async function query(features: Feature[], kind: string, args: unknown): Promise<unknown> {
+  const { ctx } = await run(features);
+  const a = (args ?? {}) as Record<string, unknown>;
+  switch (kind) {
+    case "unroll": {
+      const ref = a.face as FaceRef;
+      const body = ctx.bodies.get(ref.body);
+      if (!body) throw new Error("That body is not there");
+      return unrollFace(resolveFace(body, ref));
+    }
+  }
+  throw new Error(`Nothing answers "${kind}"`);
+}
+
 export async function bodySizes(features: Feature[], id: string): Promise<{ volume: number | null; box: [Vec3, Vec3] } | null> {
   const { ctx } = await run(features);
   const s = ctx.bodies.get(id);
@@ -7610,11 +7629,12 @@ function carriedOn(face: Face, far: number): AnyShape {
     if (ad.IsVPeriodic()) v1 = v0 + ad.VPeriod();
     if (type === T.GeomAbs_Cylinder || type === T.GeomAbs_SurfaceOfExtrusion) [v0, v1] = [v0 - far, v1 + far];
     else if (type === T.GeomAbs_Cone) {
-      // (Not past its point: beyond it the cone turns inside out.)
-      const cone = ad.Cone() as unknown as { RefRadius(): number; SemiAngle(): number; delete(): void };
-      const apex = -cone.RefRadius() / Math.sin(cone.SemiAngle());
-      [v0, v1] = [Math.max(v0 - far, apex + (v1 - v0) * 1e-3), v1 + far];
-      cone.delete();
+      // (Not past its point: beyond it the cone turns inside out. Where its point is, from points on it - this kernel
+      // has no cone of its own to ask: it threw, and a cut by a cone's face failed.)
+      const apex = coneApexV(ad, u0, v0, v1);
+      if (apex === null) [v0, v1] = [v0 - far, v1 + far];
+      else if (apex <= v0) [v0, v1] = [Math.max(v0 - far, apex + (v1 - v0) * 1e-3), v1 + far];
+      else [v0, v1] = [v0 - far, Math.min(v1 + far, apex - (v1 - v0) * 1e-3)];
     } else if (type === T.GeomAbs_Sphere) [v0, v1] = [-Math.PI / 2, Math.PI / 2];
     else if (type !== T.GeomAbs_Torus && type !== T.GeomAbs_SurfaceOfRevolution) return face as unknown as AnyShape;
     const mk = new oc.BRepBuilderAPI_MakeFace(oc.BRep_Tool.Surface(face.wrapped), u0, u1, v0, v1, 1e-7);
