@@ -777,8 +777,8 @@ export class FreeformTool implements Tool {
       );
     }
     if (this.fillLoop) return this.app.ui.setHint("Tap a plane or a flat face: walls go straight down to it from the hole's edge, with a flat bottom there. Esc to let go.");
-    if (this.fillFaces && this.fillFaces.length === this.cage.faces.length && !isClosed(this.cage)) return this.app.ui.setHint("Tap a plane or a flat face: the surface stays as it is and the space between it and the plane is filled - a solid body. Esc to let go.");
-    if (this.fillFaces) return this.app.ui.setHint("Tap a plane or a flat face: the picked faces go straight down to it - walls from their outline, with a flat bottom there. With every face of an open surface picked, the surface stays and the space under it is filled: a solid body. Esc to let go.");
+    if (this.fillFaces && this.fillFaces.length === this.cage.faces.length && !isClosed(this.cage)) return this.app.ui.setHint("Tap a plane or a flat face: the surface stays as it is and the space between it and the plane is filled - a solid body. A face of a freeform shape works too: the flat plane lying against it where you tap. Esc to let go.");
+    if (this.fillFaces) return this.app.ui.setHint("Tap a plane or a flat face: the picked faces go straight down to it - walls from their outline, with a flat bottom there. A face of a freeform shape works too: the flat plane lying against it where you tap. With every face of an open surface picked, the surface stays and the space under it is filled: a solid body. Esc to let go.");
     if (this.symPicking)
       return this.app.ui.setHint(
         this.symFirst === null
@@ -952,7 +952,11 @@ export class FreeformTool implements Tool {
     // side by side, or at a corner - can't be bridged, and the button only said so when tapped.)
     const two = faces === 2 ? this.pickedFaces() : [];
     const apart = two.length === 2 && !this.cage.faces[two[0]].some((v) => this.cage.faces[two[1]].includes(v));
-    if (apart && !this.placing) items.push({ type: "button", label: "Bridge faces", icon: "loft", onClick: () => this.bridgeSelectedFaces() });
+    if (apart && !this.placing) {
+      // (Right after Inset: at the end of the line, past Fill to a plane and Delete, it was off a narrow screen.)
+      const at = items.findIndex((x) => x.type === "button" && x.label === "Fill to a plane…");
+      items.splice(at >= 0 ? at : items.length, 0, { type: "button", label: "Bridge faces", icon: "loft", onClick: () => this.bridgeSelectedFaces() });
+    }
     // One edge picked: a new loop of points across the faces it runs through.
     const edges = this.picks.filter((p) => p.kind === "edge");
     // Edges picked: made sharp - the surface keeps a crease along them instead of rounding over - or smooth again.
@@ -1729,7 +1733,7 @@ export class FreeformTool implements Tool {
    * The smooth surface under the pointer: how far along its ray, and which cage face that part of it is made from
    * (each cage face is one grid of the surface, in order) - null where that can't be told (off it; a Freeform Face).
    */
-  private surfaceHit(p: ToolPointer): { d: number; face: number | null } {
+  private surfaceHit(p: ToolPointer): { d: number; face: number | null; at?: Vec3 } {
     const view = this.app.view;
     const r = view.canvas.getBoundingClientRect();
     this.ray.setFromCamera(new Vector2((p.x / r.width) * 2 - 1, -(p.y / r.height) * 2 + 1), view.cam.camera);
@@ -1738,7 +1742,7 @@ export class FreeformTool implements Tool {
     const plan = this.shownPlan;
     const per = plan ? 2 * plan.n * plan.n : 0;
     const face = !this.face && plan && per && plan.grids.length === this.cage.faces.length && hit.faceIndex != null ? Math.floor(hit.faceIndex / per) : null;
-    return { d: hit.distance, face: face !== null && face < this.cage.faces.length ? face : null };
+    return { d: hit.distance, face: face !== null && face < this.cage.faces.length ? face : null, at: [hit.point.x, hit.point.y, hit.point.z] };
   }
   private ray = new Raycaster();
 
@@ -2011,8 +2015,33 @@ export class FreeformTool implements Tool {
     return null;
   }
 
+  /**
+   * Where Fill to a plane's walls go to: a plane or a flat face - or a face of a freeform shape, which is not flat:
+   * the flat plane that lies against it where it was tapped (through that point, square to the face). Another
+   * freeform body's face, or one of this cage's own (not one of those being filled).
+   */
+  private fillTargetAt(p: ToolPointer): { plane: PlaneDef; sel: Sel | null } | null {
+    const flat = this.planeAt(p);
+    if (flat) return flat;
+    const own = this.surfaceHit(p);
+    const hit = this.app.view.pick(p.x, p.y, { edges: false, vertices: false, planes: false, profiles: false, edgeTolPx: 0 });
+    if (hit?.kind === "face" && freeformBodies(this.app.store.features).has(hit.body)) {
+      const info = this.app.view.body(hit.body)?.faces[hit.face];
+      if (info && len(info.normal) > 1e-9) return { plane: { origin: info.center, xDir: xDirFor(norm(info.normal)), normal: norm(info.normal) }, sel: { kind: "face", body: hit.body, face: hit.face } };
+    }
+    if (own.face !== null && own.at && !this.fillFaces?.includes(own.face)) {
+      const n = this.faceNormalOf(own.face);
+      return { plane: { origin: own.at, xDir: xDirFor(n), normal: n }, sel: null };
+    }
+    return null;
+  }
+
   hover(p: ToolPointer | null): void {
-    if (this.choosingPlane || this.fillLoop || this.fillFaces) {
+    if (this.fillLoop || this.fillFaces) {
+      this.app.setHover(p ? (this.fillTargetAt(p)?.sel ?? null) : null);
+      return;
+    }
+    if (this.choosingPlane) {
       this.app.setHover(p ? (this.planeAt(p)?.sel ?? null) : null);
       return;
     }
@@ -2049,8 +2078,8 @@ export class FreeformTool implements Tool {
       return;
     }
     if (this.fillLoop || this.fillFaces) {
-      const at = this.planeAt(p);
-      if (!at) return this.app.ui.toast("Tap a plane or a flat face for the walls to go down to");
+      const at = this.fillTargetAt(p);
+      if (!at) return this.app.ui.toast("Tap a plane, a flat face or a face of a freeform shape for the walls to go to");
       if (this.fillFaces) return this.fillFacesToPlane(this.fillFaces, at.plane);
       return this.fillRimToPlane(this.fillLoop!, at.plane);
     }
@@ -2141,8 +2170,8 @@ export class FreeformTool implements Tool {
       // was picked already, so a face on each is two taps away from Bridge faces.
       const other = this.otherFreeformAt(p);
       if (other && this.takeIn(other)) {
-        const on = this.pickAt(p);
-        if (on) this.picks.push(on);
+        const on = this.faceAt(p);
+        if (on !== null) this.picks.push({ kind: "face", f: on });
         return this.selectionChanged();
       }
       // Empty space: deselect. With nothing selected it used to finish the
