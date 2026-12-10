@@ -1452,6 +1452,30 @@ export const DEMOS: Record<string, Demo> = {
     s.path(hel, ADD, false, false, 2.4, 7);
     s.text([4, 0, 15], "worm 26 : 1", ADD);
   },
+  bolt: (t, s) => {
+    // A plate with four holes: a bolt goes into one, then "every hole like this one" - a bolt drops into each.
+    ground(s);
+    const h = new Hand(s, t);
+    say(s, t, 0, "Bolt & Nut: the thread, the head, the nut and the holes - tap the face the head sits on...");
+    say(s, t, 0.5, "...\"In every hole like this one\": the same bolt in each hole of the pattern.");
+    s.box([-16, -16, 0], [16, 16, 4], GREY);
+    const holes: V2[] = [[10, 10], [-10, 10], [-10, -10], [10, -10]];
+    for (const [x, y] of holes) s.disc([x, y], 2, 4.02, DARK, { flat: true });
+    const tapped = h.tap(0.06, 0.2, [10, 10, 4]);
+    const all = h.tap(0.5, 0.6, [10, 10, 4]);
+    h.away(0.66);
+    const bolt = (x: number, y: number, drop: number, col: string) => {
+      const z = 4 + 14 * (1 - drop);
+      s.cyl([x, y], 1.7, z - 10, z, col);
+      s.prism(circle([x, y], 3.2, z, 6), [0, 0, 2.4], col);
+    };
+    if (tapped) bolt(10, 10, ease(span(t, 0.2, 0.36)), all ? GREY : ADD);
+    if (all)
+      holes.slice(1).forEach(([x, y], i) => {
+        const k = ease(span(t, 0.62 + i * 0.08, 0.76 + i * 0.08));
+        if (k > 0) bolt(x, y, k, k < 1 ? ADD : GREY);
+      });
+  },
   cpoint: (t, s) => {
     // A point put on a corner, then one halfway between two corners; then a plane's corner snapping to it.
     ground(s);

@@ -233,8 +233,8 @@ export class BoltOp extends FeatureOp<BoltFeature> {
 
   private changed(): void {
     const f = this.feature;
-    const { series, size, head, length, threadLength, modelled, nut, washers, grip, hole, sunk, play, left } = f;
-    lastBolt = { series, size, head, length, threadLength, modelled, nut, washers, grip, hole, sunk, play, left };
+    const { series, size, head, length, threadLength, modelled, nut, washers, grip, hole, sunk, play, left, allHoles } = f;
+    lastBolt = { series, size, head, length, threadLength, modelled, nut, washers, grip, hole, sunk, play, left, allHoles };
     f.name = boltName(f);
     this.render();
     this.update();
@@ -266,6 +266,7 @@ export class BoltOp extends FeatureOp<BoltFeature> {
       { type: "toggle", label: "Washers", value: f.washers, onChange: (v) => ((f.washers = v), this.changed()) },
       this.num("Grip (the parts' thickness)", "grip", "length", { min: 0, onInput: () => this.changed() }),
       pick("Holes in the parts", BOLT_HOLES, f.hole, (v: BoltHole) => (f.hole = v)),
+      { type: "toggle", label: "In every hole like this one (a pattern's)", value: !!f.allHoles, onChange: (v) => ((f.allHoles = v || undefined), this.changed()) },
     ];
     if (f.hole !== "none" && f.head !== "countersunk" && f.head !== "grub" && f.head !== "rod") items.push({ type: "toggle", label: "Head sunk flush (counterbore)", value: !!f.sunk, onChange: (v) => ((f.sunk = v || undefined), this.changed()) });
     items.push(this.num("Print play (on the diameter)", "play", "length", { min: 0, onInput: () => this.changed() }));

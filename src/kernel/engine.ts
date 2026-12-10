@@ -12796,7 +12796,46 @@ function patchedCorner(body: Shape3D, c: Vec3, s: number, tol: number): Shape3D 
  * the head, tapped at the end), then the bolt, the nut and the washers, each a body of its own. A thread modelled is
  * cut into a plain round (threadFace), the nut's into a hole the tapping size.
  */
+/**
+ * A bolt, and with "every hole" the same bolt in each hole like the one it stands in: the round holes square to the
+ * face, opening there, the same size (or, with none under it, a size such a bolt goes in - its tapping size up to a
+ * loose clearance) - so a pattern of holes gets a bolt each, and more when the pattern grows.
+ */
 function boltStep(f: Extract<Feature, { type: "bolt" }>, ctx: Ctx): void {
+  const plan = planBolt(f);
+  if (plan.fault) throw new Error(plan.fault);
+  const more = f.allHoles ? holesLike(f, plan.boltD, plan.size.tap, ctx) : [];
+  boltOne(f, ctx, false);
+  more.forEach((p, k) => boltOne({ ...f, id: `${f.id}:p${k + 1}`, plane: { ...f.plane, origin: p } }, ctx, true));
+  if (f.allHoles) editNotes.push(more.length ? `${more.length + 1} bolts, one in each hole.` : "No other holes like this one on that face: one bolt.");
+}
+
+/** The other holes a bolt standing at the plane's origin would go in (their axes where they open on the plane). */
+function holesLike(f: Extract<Feature, { type: "bolt" }>, boltD: number, tap: number, ctx: Ctx): Vec3[] {
+  const n = norm(f.plane.normal);
+  const o = f.plane.origin;
+  const found: { p: Vec3; r: number }[] = [];
+  for (const [id, body] of ctx.bodies) {
+    if (id.split(":")[0] === f.id) continue;
+    for (const g of body.faces) {
+      const cy = g.geomType === "CYLINDRE" ? cylinderOf(g) : null;
+      if (!cy || cy.s > 0 || Math.abs(Math.abs(dot(cy.a, n)) - 1) > 1e-6) continue;
+      // Opening at the face: its top at the plane (or a counterbore's depth below it).
+      const [lo, hi] = g.boundingBox.bounds as [Vec3, Vec3];
+      const levels = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => dot(sub([i & 1 ? hi[0] : lo[0], i & 2 ? hi[1] : lo[1], i & 4 ? hi[2] : lo[2]], o), n));
+      const top = Math.max(...levels);
+      if (top > 1e-3 || top < -1.5 * boltD) continue;
+      const p = sub(cy.c, scale(n, dot(sub(cy.c, o), n)));
+      if (!found.some((q) => len(sub(q.p, p)) < 1e-3)) found.push({ p, r: cy.r });
+    }
+  }
+  const here = found.find((q) => len(sub(q.p, o)) < 1e-3);
+  // (A counterbore's wider hole counts as the hole under it: the narrowest at each place is the one matched.)
+  const fits = (r: number) => (here ? Math.abs(r - here.r) < 1e-3 : r >= tap / 2 - 0.05 && r <= boltD * 0.7);
+  return found.filter((q) => q !== here && fits(q.r)).map((q) => q.p);
+}
+
+function boltOne(f: Extract<Feature, { type: "bolt" }>, ctx: Ctx, quiet: boolean): void {
   const plan = planBolt(f);
   if (plan.fault) throw new Error(plan.fault);
   const bodies = ctx.bodies;
@@ -12830,7 +12869,7 @@ function boltStep(f: Extract<Feature, { type: "bolt" }>, ctx: Ctx): void {
     else pts.push([0, -end]);
     const cutter = turned(pts);
     const hits = overlapping(cutter, ctx);
-    if (!hits.length) editNotes.push("The holes ran into no part: put the bolt on the face of the part it goes through.");
+    if (!hits.length && !quiet) editNotes.push("The holes ran into no part: put the bolt on the face of the part it goes through.");
     for (const hit of hits) {
       let out = checkedBoolean("cut", need(bodies, hit), cutter);
       // Tapped, with the thread modelled: the thread cut in the tapping hole of the part it ends in.
@@ -12929,6 +12968,6 @@ function boltStep(f: Extract<Feature, { type: "bolt" }>, ctx: Ctx): void {
     }
     bodies.set(`${f.id}:2`, body);
   }
-  for (const note of plan.notes) editNotes.push(note);
+  if (!quiet) for (const note of plan.notes) editNotes.push(note);
 }
 

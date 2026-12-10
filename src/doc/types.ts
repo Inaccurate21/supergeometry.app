@@ -1206,6 +1206,8 @@ export interface BoltFeature extends FeatureBase {
   sunk?: boolean;
   /** Print play, on the diameter: the bolt that much thinner and the nut's thread that much wider, half each. */
   play: number;
+  /** The same bolt in every hole like the one it stands in, on that face (a pattern's holes each get one). */
+  allHoles?: boolean;
   plane: PlaneDef;
 }
 

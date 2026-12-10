@@ -1,6 +1,6 @@
 // Bolt & Nut: sizes and fits measured out (doc/bolts.ts), and the bodies made - bolt, nut, washers, the holes in the
 // parts it holds (clearance, counterbore, countersink, tapped), threads modelled or plain.
-import { after, block, bodies, check, done, volume } from "./kit";
+import { after, block, bodies, check, circle, done, extrude, sketch, volume, XY as XYat } from "./kit";
 import { boltSizes, clearanceHole, planBolt, type BoltSpec } from "../src/doc/bolts";
 import type { Feature } from "../src/doc/types";
 
@@ -87,4 +87,23 @@ for (const head of ["button", "flange", "grub", "rod"] as const) {
   const r = await after([bolt({ series: "UNC", size: "1/4-20 UNC", nut: "square", modelled: true, length: 20, grip: 8 }, XY)], "B");
   check("1/4-20 UNC with a square nut, modelled", !r.err && volume(r.body) > 0 && bodies().has("B:2"), r.errors);
 }
+{
+  // A plate with four M8 clearance holes on a 50 square (a pattern's) and one smaller hole: a bolt in one of the four,
+  // "in every hole like this one" - four bolts, four nuts, none in the small hole; the plate's holes not touched.
+  const holes = sketch("H-s", XYat(10), [circle("h1", 25, 25, 4.5), circle("h2", -25, 25, 4.5), circle("h3", -25, -25, 4.5), circle("h4", 25, -25, 4.5), circle("h5", 0, 0, 2)]);
+  const fs = [...block("P", 80, 80, 10, [-40, -40, 0]), holes, extrude("Hc", holes, -10, "cut", { target: "P" })];
+  const plate = volume((await after(fs, "P")).body);
+  const r = await after([...fs, bolt({ allHoles: true, grip: 10, length: 20 } as never, { origin: [25, 25, 10], xDir: [1, 0, 0], normal: [0, 0, 1] })], "P");
+  const b = bodies();
+  const bolts = [...b.keys()].filter((k) => /^B(:p\d)?$/.test(k));
+  const nuts = [...b.keys()].filter((k) => /^B(:p\d)?:2$/.test(k));
+  check("every hole: four bolts and four nuts", !r.err && bolts.length === 4 && nuts.length === 4, [r.errors, [...b.keys()]]);
+  const centres = bolts.map((k) => b.get(k)!.boundingBox.center.map((v: number) => Math.round(v)).slice(0, 2).join(",")).sort();
+  check("…standing in the four holes", JSON.stringify(centres) === JSON.stringify(["-25,-25", "-25,25", "25,-25", "25,25"]), centres);
+  check("…the plate as it was (no holes of their own)", Math.abs(volume(r.body) - plate) < 1e-6, [volume(r.body), plate]);
+  check("…noted", (r.r.notes ?? []).some((n) => n.message.startsWith("4 bolts")), r.r.notes);
+  const one = await after([...fs, bolt({ grip: 10, length: 20 } as never, { origin: [25, 25, 10], xDir: [1, 0, 0], normal: [0, 0, 1] })], "P");
+  check("without it: one bolt", !one.err && ![...bodies().keys()].some((k) => k.includes(":p")));
+}
+
 done();
