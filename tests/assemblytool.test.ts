@@ -32,6 +32,7 @@ function appWith(joints: Joint[]) {
   const undo: string[] = [];
   let tool: any = null;
   let shown: Map<string, number[]> | null = null;
+  const hints: (string | null)[] = [];
   const body = (id: string) => ({ id, name: id, key: 1, positions: new Float32Array([0, 0, 0, 10, 10, 10]), normals: new Float32Array(6), indices: new Uint32Array([]), faces: [], faceGroups: [] });
   const bodies = [body("base"), body("door")];
   const app: any = {
@@ -50,7 +51,7 @@ function appWith(joints: Joint[]) {
         tool?.refresh();
       },
     },
-    ui: any,
+    ui: new Proxy({}, { get: (_t, k) => (k === "setHint" ? (h: string | null) => hints.push(h) : any) }),
     setSelection() {},
     setHover() {},
     setTool() {},
@@ -58,7 +59,7 @@ function appWith(joints: Joint[]) {
   };
   tool = new AssemblyTool(app);
   tool.enter();
-  return { app, doc, tool, moved: (id: string) => (shown?.get(id) ?? [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]).slice(12, 15) };
+  return { app, doc, tool, hint: () => hints[hints.length - 1], moved: (id: string) => (shown?.get(id) ?? [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]).slice(12, 15) };
 }
 
 // ---- a joint made another kind starts at 0, its old value not brought back
@@ -85,6 +86,19 @@ function appWith(joints: Joint[]) {
   tool.exploded = 0.3;
   tool.patch("h", { min: 0, max: 45 });
   check("Explode slid, then a joint's limits changed: still as slid", tool.exploded === 0.3, tool.exploded);
+}
+
+// ---- a joint that moves nothing says why
+{
+  const J = (id: string, type: Joint["type"]): Joint => ({ id, name: id, type, a: "base", b: "door", origin: [0, 0, 0], axis: [0, 0, 1] });
+  const { tool, hint } = appWith([J("Joint 1", "hinge"), J("Joint 2", "slide")]);
+  tool.open("Joint 2");
+  check("a second joint between the same two parts: says the first holds them", /held together already through another joint: Joint 2 does not move them/.test(hint() ?? ""), hint());
+  tool.open("Joint 1");
+  check("... the first one: how to move it", /^Drag door/.test(hint() ?? ""), hint());
+  const gone = appWith([{ ...J("Joint 1", "hinge"), b: "lid" }]);
+  gone.tool.open("Joint 1");
+  check("a joint whose part is gone: says so", /is gone/.test(gone.hint() ?? ""), gone.hint());
 }
 
 console.log(failed ? `${failed} FAILED` : "all passed");

@@ -645,7 +645,12 @@ export class AssemblyTool implements Tool {
           if (j.drive) items.push({ type: "number", label: "Ratio", value: j.drive.ratio, kind: "number", onInput: (v) => v && this.patch(j.id, { drive: { joint: j.drive!.joint, ratio: v } }) });
         }
       }
-      ui.setHint(j.type === "fixed" ? `${this.nameOf(j.a)} and ${this.nameOf(j.b)} are held together. Change its Type to let them move.` : `Drag ${this.nameOf(j.b)} to move it. Home puts every part back where it was modelled.`);
+      // A joint that moves nothing says why: a part of it gone, or the two held already through other joints (a
+      // second joint between the same two parts, the last joint of a ring). Its value typed moved nothing, no word.
+      const held = [...tree(this.liveJoints(), this.bodies, this.app.store.doc.ground).up.values()].some((u) => u.joint.id === j.id);
+      if (!present([j], this.bodies).length) ui.setHint(`A part of ${j.name} is gone (deleted, or combined into another): it holds nothing.`);
+      else if (!held) ui.setHint(`${this.nameOf(j.a)} and ${this.nameOf(j.b)} are held together already through another joint: ${j.name} does not move them.`);
+      else ui.setHint(j.type === "fixed" ? `${this.nameOf(j.a)} and ${this.nameOf(j.b)} are held together. Change its Type to let them move.` : `Drag ${this.nameOf(j.b)} to move it. Home puts every part back where it was modelled.`);
       ui.showPanel({
         title: `${j.name}: ${this.nameOf(j.a)} and ${this.nameOf(j.b)}`,
         beta: true,
