@@ -1,25 +1,33 @@
 {
- "version": "1.10.29.0",
+ "version": "1.10.30.0",
  "date": "2026-12-10",
  "notes": {
   "pl": [
-   "Szukanie poleceń (S): wpisz, do czego narzędzie służy, nie tylko jego nazwę – „otwór”, „gwint”, „druk”, „masa”… – a pod nagłówkiem pojawią się wszystkie narzędzia, które to potrafią, każde z krótką wskazówką jak. Tak samo na listach wyboru narzędzi do pasków, koła i wstęgi.",
-   "Śruba i nakrętka: śruba dowolnego rozmiaru metrycznego zwykłego lub drobnozwojnego, UNC albo UNF, z łbem sześciokątnym, imbusowym, grzybkowym, stożkowym lub z kołnierzem, wkręt dociskowy albo pręt gwintowany; gwint modelowany lub gładki, także lewy; nakrętka sześciokątna, niska, samohamowna lub kwadratowa i podkładki. Pasowanie: otwory wycięte w łączonych częściach – ciasne, normalne lub luźne albo gwintowane w ostatniej części – łeb schowany w pogłębieniu walcowym lub stożkowym oraz luz do druku podzielony między śrubę i nakrętkę.",
-   "Sześć nowych brył podstawowych: rura, graniastosłup, ostrosłup (z wierzchołkiem lub ścięty), klin, kapsuła i elipsoida – każda to szkic i jego krok, do zmiany później.",
-   "Paski boczne: przytrzymaj przycisk, a pasek się odblokuje – przeciągaj przyciski w nowej kolejności, przesuń pasek wzdłuż krawędzi, × usuwa przycisk; ✓, gdy gotowe.",
-   "Okna: zmieniaj rozmiar każdego okna za krawędzie i rogi (na ekranie dotykowym za dolne rogi); każde zapamiętuje swój rozmiar. Ustawienia → Wygląd: wyłączenie albo przywrócenie wszystkich okien do domyślnych rozmiarów.",
-   "Wstęga: Ulubione – przypnij dowolne narzędzie z listy grupy (pinezką przy nazwie) albo prawym kliknięciem na przycisku; zrób narzędzie przyciskiem grupy lub zostaw tylko na liście; przesuwaj przyciski w lewo i w prawo; nazwy grup włączane lub wyłączane; karty otwierane po wskazaniu."
+   "Paski po Twojemu: na bocznych paskach i górnym pasku każde narzędzie lub ustawienie może być przyciskiem; ich rozmiar i kolumny; po odblokowaniu uchwyt do przeciągnięcia paska do krawędzi lub gdziekolwiek; własne paski i kopie paska, by zostawić tylko część przycisków. Górny pasek mniejszy lub większy, jego przyciski w dowolnej kolejności.",
+   "Powtórz ostatnie polecenie: Enter lub prawy przycisk nad pustym miejscem (Ustawienia: własny klawisz; nad bryłą, ścianą, krawędzią lub linią prawy przycisk otwiera jej menu z narzędziami i właściwościami).",
+   "Konstrukcja → Punkt: punkt na narożniku, krawędzi, środku lub w połowie drogi między dwoma, do którego przyciągają inne narzędzia.",
+   "Fazka przez odległość i kąt, strony zamieniane jednym przyciskiem.",
+   "Produkcja: Wypełnienie - gyroid, plaster miodu lub kratka wewnątrz skorupy, z podglądem przekroju, zapisywane do STL i 3MF; Tekstura powierzchni - chropowata powierzchnia lub wypukłości z obrazu; trójkąty STL przerzedzane tam, gdzie część jest płaska.",
+   "Połączenia na wczepy i jaskółczy ogon między dwiema płytami w narożniku; Zawias giętki - rzędy nacięć, by płaska płyta się wyginała.",
+   "Mechanika: Koło łańcuchowe i łańcuch (rozmiary ISO i ANSI, długość łańcucha w ogniwach); koła zębate skośne, stożkowe i ślimakowe; sprężyny - naciskowe z końcami otwartymi, zamkniętymi lub szlifowanymi, naciągowe z zaczepami, skrętne z ramionami - z wyliczoną długością swobodną i sztywnością; kształtki rurowe - kolana pod dowolnym kątem, trójniki, redukcje, końce doczołowe lub kielichy.",
+   "Śruba i nakrętka: w każdym takim otworze jak wybrany - każdy otwór szyku dostaje śrubę, także gdy szyk się powiększy.",
+   "Analiza: momenty bezwładności we Właściwościach fizycznych; Łańcuch wymiarowy - najgorszy przypadek i statystycznie, oraz który wymiar najbardziej rozrzuca szczelinę. Rysunki: wymiary podwójne, milimetry i cale.",
+   "Zmiana nazw wielu brył naraz (wzór, numery, znajdź i zamień); luz drukarki ustawiany raz dla wszystkich narzędzi, które zostawiają szczelinę; izometryczna siatka szkicu. Każde nowe narzędzie ma swój film w przewodniku."
   ],
   "en": [
-   "Search commands (S): type what a tool is for, not only its name - \"hole\", \"thread\", \"print\", \"weight\"… - and every tool that can do it is listed under a heading, each with a word on how. The same in the lists where tools are chosen for the bars, the wheel and the ribbon.",
-   "Bolt & Nut: a screw of any metric coarse or fine, UNC or UNF size, with a hex, socket, button, countersunk or flange head, a set screw or a threaded rod; the thread modelled or plain, left-hand too; a hex, thin, lock or square nut and washers. The fit: holes cut in the parts it goes through - close, normal or loose, or tapped in the last part - the head sunk in a counterbore or a countersink, and a print play shared between the bolt and the nut.",
-   "Six more basic solids: tube, prism, pyramid (to a point or cut flat), wedge, capsule and ellipsoid - each a sketch and its step, to change later.",
-   "Side bars: hold a button and the bar comes loose - drag buttons into a new order, drag the bar along the edge, × takes one off; ✓ when done.",
-   "Windows: resize any window by its edges and corners (on a touch screen, the bottom corners); each keeps its size. Settings → Appearance: switch it off, or put every window back as it came.",
-   "Ribbon: Favourites - pin any tool from a group's list (the pin by its name) or by right-click on a button; make a tool a button of its group or only in its list; move buttons left and right; group names on or off; tabs that open when pointed at."
+   "Bars made yours: on the side bars and the top bar any tool or setting can be a button; their size and columns; after unlocking, a grip to drag a bar to an edge or anywhere; bars of your own, and copies of a bar to keep only some of its buttons. The top bar smaller or bigger, its buttons in any order.",
+   "Repeat the last command: Enter, or the right button over nothing (Settings: the key of your own; over a body, face, edge or line the right button opens its own menu with its tools and properties).",
+   "Construct → Point: a point on a corner, an edge, a centre, or halfway between two, that other tools snap to.",
+   "Chamfer by distance and angle, its sides swapped with one button.",
+   "Production: Infill - gyroid, honeycomb or grid inside a skin, seen cut open, put into the STL and 3MF; Surface Texture - fuzzy skin or bumps from an image; STL triangles thinned where the part is flat.",
+   "Finger and dovetail joints between two plates meeting at a corner; Living Hinge - rows of slots so a flat plate bends.",
+   "Mechanical: Sprocket & Chain (ISO and ANSI sizes, the chain's length in links); helical, bevel and worm gears; springs - compression with open, closed or ground ends, extension with loops, torsion with legs - their free length and rate worked out; pipe fittings - elbows at any angle, tees, reducers, butt ends or sockets.",
+   "Bolt & Nut: in every hole like the one picked - each hole of a pattern gets a bolt, and more when the pattern grows.",
+   "Analysis: moments of inertia in Physical Properties; Tolerance stack-up - worst case and statistical, and which size spreads the gap most. Drawings: dual dimensions, millimetres and inches.",
+   "Rename many bodies at once (a pattern, numbers, find and replace); the printer's play set once for every tool that leaves a gap; an isometric sketch grid. Each new tool has its video in the guide."
   ]
  },
- "zip": "supergeometry-update-1.10.29.0.zip",
+ "zip": "supergeometry-update-1.10.30.0.zip",
  "apk": "supergeometry.apk",
  "apkVersion": "0.10.17.0"
 }
