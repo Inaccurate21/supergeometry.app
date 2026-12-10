@@ -38,7 +38,9 @@ export const mirrorXf = (a: Vec2, b: Vec2): Xf => {
 /** Apply a point transform to an entity, keeping its kind where possible. */
 export function transformEntity(e: SketchEntity, xf: Xf, newId = false): SketchEntity {
   const id = newId ? uid() : e.id;
-  const base = { id, construction: e.construction };
+  // (The same curve moved keeps the side of a shape it was, a copy does not: moved along with an edge it follows, a
+  // side lost its name, and a round on its block went to another corner.)
+  const base = { id, construction: e.construction, ...(newId || e.was === undefined ? {} : { was: e.was }) };
   const o = xf([0, 0]);
   const ux = xf([1, 0]);
   const k = Math.hypot(ux[0] - o[0], ux[1] - o[1]); // uniform scale factor

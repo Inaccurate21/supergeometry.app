@@ -103,4 +103,23 @@ const pinAt = () => {
   const pulled = solve(es, [], { drag: [{ ref: { e: "ref-a", p: "a" }, to: [4, 4] }] });
   check("dragged, it stays", (pulled.entities.find((e) => e.id === "ref-a") as any).a[0] === 0);
 }
+
+// A square that was a rectangle taken apart (its lines know which side each was), 8 from the plate's side, pulled up,
+// a round on its corner at (32, 5). The plate made 60 wide: the square moves 20 with the side, and the round is on the
+// corner at (52, 5). (Moved along, its lines lost which sides they were, and the round went to the corner at (42, 5).)
+{
+  let r: any = await regenerate(plate(40));
+  const side = pickEdge(r, "A", [40, 15, 10]);
+  const P: [number, number][] = [[22, 5], [32, 5], [32, 15], [22, 15]];
+  const sq = P.map((p, i) => ({ id: `l${i}`, kind: "line", a: p, b: P[(i + 1) % 4], was: `sq:${i}` })) as SketchEntity[];
+  const joins = [0, 1, 2, 3].map((i) => ({ id: `j${i}`, type: "coincident", pts: [{ e: `l${i}`, p: "b" }, { e: `l${(i + 1) % 4}`, p: "a" }] }));
+  const sk = { id: "s", name: "s", type: "sketch", plane: ABOVE, entities: [{ id: "ref-side", kind: "line", a: [40, 0], b: [40, 30] }, ...sq], constraints: [...joins, { id: "d1", type: "distance", pts: [{ e: "l1", p: "a" }], curves: ["ref-side"], value: 8 }], links: [{ id: "ref-side", edge: side }] } as Feature;
+  const pin = { id: "pin", name: "pin", type: "extrude", source: { kind: "profile", sketch: "s", regions: arrangement(sq).regions.map(regionRef) }, distance: 5, mode: "new" } as Feature;
+  r = await regenerate([...plate(40), sk, pin]);
+  const corner = r.bodies.find((b: any) => b.id === "pin").edges.find((x: any) => Math.hypot(x.mid[0] - 32, x.mid[1] - 5, x.mid[2] - 22.5) < 0.01);
+  const round = { id: "F", name: "F", type: "fillet", radius: 2, edges: [{ body: "pin", mid: corner.mid, dir: corner.dir, length: corner.length, steps: corner.steps, curves: corner.curves }] } as Feature;
+  r = await regenerate([...plate(60), sk, pin, round]);
+  const at = r.bodies.find((b: any) => b.id === "pin")?.faces.filter((f: any) => f.step === "F").map((f: any) => f.center) ?? [];
+  check("a taken-apart square following the plate's side: its corner's round goes with it", !r.errors.length && at.length === 1 && Math.abs(at[0][0] - 51.27) < 0.1 && Math.abs(at[0][1] - 5.73) < 0.1, `${said(r)} ${JSON.stringify(at)}`);
+}
 process.exit(failed ? 1 : 0);
