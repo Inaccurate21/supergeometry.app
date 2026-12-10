@@ -264,11 +264,25 @@ export function poseWithout(pose: { values: Record<string, number>; exploded?: n
  * (switched off, or the hole deleted): the joint keeps its line where it was. (By the nearest face alone, a hole
  * moved past another one put the joint on the other hole, and a hole switched off put a hinge on the plate's end.)
  */
-export function faceOfRef(faces: readonly { center: Vec3; normal: Vec3; step?: string; curve?: string; was?: string }[], ref: FaceRef): number | null {
+export function faceOfRef(faces: readonly { center: Vec3; normal: Vec3; area?: number; step?: string; curve?: string; was?: string }[], ref: FaceRef): number | null {
   let pool = faces.map((_, i) => i);
   if (ref.step) {
     pool = pool.filter((i) => faces[i].step === ref.step || faces[i].was === ref.step);
-    if (!pool.length) return null;
+    // (None now: the face that is plainly the same one - facing the same way, its middle where it was, much the
+    // same size - as the model's own steps find it, else none.)
+    if (!pool.length) {
+      const size = Math.sqrt(ref.area) || 1;
+      let near: { i: number; score: number } | null = null;
+      faces.forEach((f, i) => {
+        const align = f.normal[0] * ref.normal[0] + f.normal[1] * ref.normal[1] + f.normal[2] * ref.normal[2];
+        const off = Math.hypot(f.center[0] - ref.center[0], f.center[1] - ref.center[1], f.center[2] - ref.center[2]) / size;
+        const grew = f.area === undefined ? 0 : Math.abs(Math.log((f.area + 1e-9) / (ref.area + 1e-9)));
+        if (align < 0.99 || off > 0.25 || grew > 0.25) return;
+        const score = off + (1 - align) * 4 + grew;
+        if (!near || score < near.score) near = { i, score };
+      });
+      return near ? (near as { i: number }).i : null;
+    }
     const same = ref.curve ? pool.filter((i) => faces[i].curve === ref.curve) : [];
     if (same.length === 1) return same[0];
     if (same.length) pool = same;

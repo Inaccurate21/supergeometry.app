@@ -277,6 +277,8 @@ const J = (id: string, type: Joint["type"], a: string, b: string, origin: Vec3, 
   check("its hole moved past the other one (20 to 50): still its own hole, not the one at 40", faceOfRef(plate(50), ref) === 1, faceOfRef(plate(50), ref));
   check("the holes switched off: no face (its line stays), not the plate's end facing the same way", faceOfRef(plate(null), ref) === null, faceOfRef(plate(null), ref));
   check("a pick saved with no step: the nearest face facing the same way, as before", faceOfRef(plate(50), { ...ref, step: undefined, curve: undefined }) === 2);
+  const restepped = plate(20).map((f) => ({ ...f, step: "Q", curve: undefined, area: f.step === "H" ? 94.2 : 100 }));
+  check("its step makes no face now, the same hole there under another step: that hole", faceOfRef(restepped, ref) === 1, faceOfRef(restepped, ref));
   // Merge history: every face is the body's own step from then on.
   const merged = (faces: ReturnType<typeof plate>) => faces.map((f) => ({ ...f, step: "P", curve: undefined }));
   const after = mergedRef(plate(50).map((f) => ({ ...f, area: 94.2 })), ref, "P");
