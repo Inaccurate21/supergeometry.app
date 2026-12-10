@@ -254,6 +254,18 @@ check("1 1/2", "length", null);
   const ok = g.step === 5 && g.mid === 10;
   if (!ok) failed++;
   console.log(ok ? "ok  " : "FAIL", `mm project: squares ${g.step} mm, stronger lines ${g.mid} mm (want 5, 10)`);
+  // Locked: at 0.1 in (the squares an inch project showed when it was locked) the stronger lines every inch, on the
+  // squares' lines (they were every 10 mm, between them); at 5 mm, a size of mm, every 10 mm as before; in a mm project
+  // at 1 and 2.5 mm, every 10 mm as before.
+  grid.locked = true;
+  const locked = ([["in", 2.54, 25.4], ["in", 5, 10], ["mm", 1, 10], ["mm", 2.5, 10]] as const).map(([u, s, want]) => {
+    grid.lockedStep = s;
+    return [at(u, 0.3).mid, want];
+  });
+  grid.locked = false;
+  const lok = locked.every(([a, b]) => Math.abs(a - b) < 1e-9);
+  if (!lok) failed++;
+  console.log(lok ? "ok  " : "FAIL", `locked grid: stronger lines ${locked.map(([a, b]) => `${a} (want ${b})`).join(", ")}`);
   setUnits("mm");
 }
 // The steps a dragged size goes in (an extrude, a round, a move): in the project's unit too.

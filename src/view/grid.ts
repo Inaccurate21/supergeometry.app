@@ -106,8 +106,12 @@ export class AdaptiveGrid {
       fade = Math.max(0, Math.min(0.5, ((18 - this.step / worldPerPixel) / 8) * 0.5));
     }
     // The stronger lines: every ten of them (every 10 where the squares are 5).
-    // (A locked size is in mm: its stronger lines as they were.)
-    const mid = midFor(this.step, this.locked ? 1 : UNIT_MM[units()]);
+    // (A locked size: counted in the project's unit when it is a round size in it, else in mm as it was. An inch
+    // project's grid locked at its 0.1 in squares had its stronger lines every 10 mm, between the squares' lines.)
+    const k = UNIT_MM[units()];
+    const s = this.step / k;
+    const lead = s / Math.pow(10, Math.floor(Math.log10(s) + 1e-9));
+    const mid = midFor(this.step, !this.locked || Math.abs(lead - 1) < 1e-6 || Math.abs(lead - 5) < 1e-6 ? k : 1);
     const n = new Vector3(...this.plane.normal);
     const x = new Vector3(...this.plane.xDir);
     const y = new Vector3(...planeY(this.plane));
