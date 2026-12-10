@@ -1095,6 +1095,56 @@ export const DEMOS: Record<string, Demo> = {
     s.text([22, 6, 16 - side / 2], `${(flip ? d : e).toFixed(1)}`, flip ? ADD : GREY);
     s.text([-15, -14, 24], `${Math.round(ang)}°`, ADD);
   },
+  infill: (t, s) => {
+    // The part cut open: a skin all round, the hollow inside crossed by a honeycomb - then a gyroid's waves.
+    ground(s);
+    const h = new Hand(s, t);
+    say(s, t, 0, "Infill: tap the part - it is made hollow inside a skin...");
+    say(s, t, 0.36, "...the hollow crossed by a honeycomb, a grid or a gyroid. Lighter, and it goes into the STL and 3MF.");
+    const picked = h.tap(0.04, 0.16, [0, 0, 16]);
+    h.tap(0.62, 0.7, [-30, 0, 4]);
+    h.away(0.76);
+    const open = picked ? span(t, 0.18, 0.34) : 0;
+    const gyroid = t > 0.66;
+    const [W, D, H, k] = [18, 12, 16, 1.6];
+    // The lower half, cut at mid height; the top half lifting off and fading.
+    const z = H / 2;
+    s.box([-W, -D, 0], [W, D, z], GREY);
+    if (open < 1) s.box([-W, -D, z + open * 10], [W, D, H + open * 10], picked ? PICK : GREY, { alpha: 1 - open });
+    if (!open) return;
+    // The cut face: the hollow dark, inside a skin k thick; the lattice's walls on it.
+    s.face([[-W + k, -D + k, z + 0.02], [W - k, -D + k, z + 0.02], [W - k, D - k, z + 0.02], [-W + k, D - k, z + 0.02]], "#20242c", { flat: true, layer: 6 });
+    const inner = (p: V2): boolean => Math.abs(p[0]) < W - k && Math.abs(p[1]) < D - k;
+    const zz = z + 0.05;
+    if (!gyroid) {
+      const c = 6;
+      const dy = (c * Math.sqrt(3)) / 2;
+      for (let r = -3; r <= 3; r++)
+        for (let q = -4; q <= 4; q++) {
+          const cx = q * c + ((r & 1) * c) / 2;
+          const cy = r * dy;
+          const pts: V[] = [];
+          for (let i = 0; i <= 6; i++) {
+            const a = (Math.PI / 3) * i + Math.PI / 6;
+            const p: V2 = [cx + (c / Math.sqrt(3)) * Math.cos(a), cy + (c / Math.sqrt(3)) * Math.sin(a)];
+            if (inner(p)) pts.push([p[0], p[1], zz]);
+            else if (pts.length > 1) (s.path(pts, ADD, false, false, 2.2, 7), pts.splice(0));
+            else pts.splice(0);
+          }
+          if (pts.length > 1) s.path(pts, ADD, false, false, 2.2, 7);
+        }
+    } else {
+      for (let r = -4; r <= 4; r++) {
+        const pts: V[] = [];
+        for (let x = -W + k; x <= W - k; x += 0.5) {
+          const y = r * 3 + 1.1 * Math.sin(x * 0.7 + r);
+          if (Math.abs(y) < D - k) pts.push([x, y, zz]);
+        }
+        if (pts.length > 1) s.path(pts, ADD, false, false, 2.2, 7);
+      }
+    }
+    s.text([0, 0, H + 6], gyroid ? "gyroid  38 %" : "honeycomb  31 %", ADD);
+  },
   cpoint: (t, s) => {
     // A point put on a corner, then one halfway between two corners; then a plane's corner snapping to it.
     ground(s);

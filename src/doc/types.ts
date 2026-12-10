@@ -1524,6 +1524,8 @@ export interface ProjectDoc {
   colors?: Record<string, string>;
   /** Surface textures for printing (by body id): put on its mesh in STL and 3MF files, the solid untouched. */
   textures?: Record<string, import("../io/texture").TextureSpec>;
+  /** Infill for printing (by body id): a hollow inside a shell, crossed by a lattice, in its STL and 3MF; the solid untouched. */
+  infills?: Record<string, import("../io/infill").InfillSpec>;
   /** See-through bodies: opacity 0–1 by body id (missing: solid). */
   opacity?: Record<string, number>;
   /** The coordinate system (a UCS step's id) Measure gives places in, beside the world's. */
