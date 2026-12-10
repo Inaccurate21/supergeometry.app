@@ -20,6 +20,18 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-10",
+    version: "1.10.29.0",
+    added: [
+      "Search commands (S): type what a tool is for, not only its name - \"hole\", \"thread\", \"print\", \"weight\"… - and every tool that can do it is listed under a heading, each with a word on how. The same in the lists where tools are chosen for the bars, the wheel and the ribbon.",
+      "Bolt & Nut: a screw of any metric coarse or fine, UNC or UNF size, with a hex, socket, button, countersunk or flange head, a set screw or a threaded rod; the thread modelled or plain, left-hand too; a hex, thin, lock or square nut and washers. The fit: holes cut in the parts it goes through - close, normal or loose, or tapped in the last part - the head sunk in a counterbore or a countersink, and a print play shared between the bolt and the nut.",
+      "Six more basic solids: tube, prism, pyramid (to a point or cut flat), wedge, capsule and ellipsoid - each a sketch and its step, to change later.",
+      "Side bars: hold a button and the bar comes loose - drag buttons into a new order, drag the bar along the edge, × takes one off; ✓ when done.",
+      "Windows: resize any window by its edges and corners (on a touch screen, the bottom corners); each keeps its size. Settings → Appearance: switch it off, or put every window back as it came.",
+      "Ribbon: Favourites - pin any tool from a group's list (the pin by its name) or by right-click on a button; make a tool a button of its group or only in its list; move buttons left and right; group names on or off; tabs that open when pointed at.",
+    ],
+  },
+  {
+    date: "2026-12-10",
     version: "1.10.28.0",
     added: [
       "Ribbon at the top (More → Customize bars, or the top bar's settings): tools in tabs and groups, its size and every tab, group and button your own. The ribbon also holds File, the open projects' tabs, the Browser, History and More, so it is one whole; while it is on, the bottom bar shows only for a tool at work.",
