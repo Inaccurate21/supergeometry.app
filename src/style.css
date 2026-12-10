@@ -13369,7 +13369,7 @@ body.d2-on #toast {
 .plot-back {
   position: fixed;
   inset: 0;
-  z-index: 65;
+  z-index: 72;
   background: rgba(0, 0, 0, 0.5);
   display: grid;
   place-items: center;
