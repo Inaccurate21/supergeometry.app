@@ -13057,7 +13057,7 @@ body.d2-on #toast {
   display: inline-block;
   width: 12px;
   height: 12px;
-  border-radius: 3px;
+  border-radius: 50%;
   border: 1px solid rgba(127, 127, 127, 0.6);
   vertical-align: middle;
   flex: none;

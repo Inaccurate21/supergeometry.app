@@ -20,6 +20,16 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-10",
+    version: "1.10.31.0",
+    added: [
+      "2D design: a 2D / 3D switch in the top bar opens a drafting space of its own - commands typed by name or short alias (L, PL, C, A, REC, POL, EL, SPL, H, T, MT, DLI, TR, EX, O, F, CHA, AR, M, CO, RO, SC, MI, S, LEN, BR, J, X, MA, AL, DIV, ME, LA…) with their options as buttons, Enter to repeat, Esc to call off; object snaps (end, middle, centre, quadrant, intersection, perpendicular, tangent, extension, nearest), ortho, polar tracking, grid and snap; picking by tap, window and crossing window, grips to drag points; copy and paste.",
+      "2D design: layers - on/off, freeze, lock, colour, linetype, lineweight, printed or not, transparency, layer states, merge and isolate; the properties of what is picked typed in; text and paragraph text, leaders, tables, every kind of dimension with its own style, hatches found from the area tapped, blocks, revision clouds, find and replace, distances, areas and lists; DXF out with layers and DXF in.",
+      "Printing: a print window for 2D design and for drawing sheets - the area (a window picked beforehand and kept, everything, what is on the screen, the limits), the paper (ISO A0-A5, B, ANSI, Legal) and which way round, fit or a scale (1:1, 1:50, 2:1 or your own), centred or moved by an offset, margins, black, grey or colour, lineweights scaled or not, non-printing layers left out, upside down, copies and a stamp; a preview, then print, PDF or SVG.",
+      "Drawings: right click a break to delete it (or all breaks of a view, a crop, broken-out sections); any text height typed for notes, leaders and dimensions - each one, or the sheet's default for new ones.",
+    ],
+  },
+  {
+    date: "2026-12-10",
     version: "1.10.30.0",
     added: [
       "Bars made yours: on the side bars and the top bar any tool or setting can be a button; their size and columns; after unlocking, a grip to drag a bar to an edge or anywhere; bars of your own, and copies of a bar to keep only some of its buttons. The top bar smaller or bigger, its buttons in any order.",

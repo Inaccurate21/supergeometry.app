@@ -93,6 +93,8 @@ export function openDraft2D(app: AppContext): void {
   if (openNow) return;
   const store = app.store;
   let aids = loadAids();
+  // (A phone: the drawing first - the side panel opens from the bar when wanted.)
+  if (window.matchMedia("(max-width: 700px)").matches) aids = { ...aids, side: "none" };
   const saveAids = () => {
     try {
       localStorage.setItem(AIDS_KEY, JSON.stringify(aids));
@@ -290,7 +292,10 @@ export function openDraft2D(app: AppContext): void {
     if (!kws?.length) return null;
     const t = typed.trim().toLowerCase();
     if (!t) return null;
-    for (const k of kws) if (k.toLowerCase() === t) return k;
+    for (const k of kws) if (k.toLowerCase() === t || kwLabel(k).toLowerCase() === t) return k;
+    // (Typed in the app's language: the start of a keyword's own name there.)
+    const own = kws.filter((k) => kwLabel(k).toLowerCase().startsWith(t) && kwLabel(k) !== k);
+    if (own.length === 1 && t.length >= 2) return own[0];
     for (const k of kws) {
       const caps = k.replace(/[^A-Z0-9]/g, "").toLowerCase();
       if (caps && caps === t && /[a-z]/.test(k.slice(1))) return k;
