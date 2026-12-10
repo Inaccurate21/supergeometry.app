@@ -2,7 +2,7 @@
 // Run: npx tsx tests/fill.test.ts
 import { measureArea } from "replicad";
 import { fillEdgeKey, type Feature, type Vec3 } from "../src/doc/types";
-import { after, check, done, line, near, sketch, XY, XZ } from "./kit";
+import { after, bodies, check, done, extrude, line, near, rect, sketch, XY, XZ } from "./kit";
 
 const area = (s: { faces: unknown[] } | undefined) => (s ? (s.faces as Parameters<typeof measureArea>[0][]).reduce((a, f) => a + measureArea(f), 0) : 0);
 const bounds = (s: { boundingBox: { bounds: [Vec3, Vec3] } } | undefined) => s?.boundingBox.bounds;
@@ -52,6 +52,26 @@ const fill = (extra: Record<string, unknown> = {}): Feature => ({ id: "F", name:
   const half = await after([...base, sides, far, { ...bridge(), edgeContinuity: Object.fromEntries(left.map((r) => [fillEdgeKey(r), "g1"])) } as Feature], "W");
   check("one edge tangent, the other touching: in between", !half.err && area(half.body) > area(g0.body) + 0.1 && area(half.body) < area(g1.body) - 0.1, { err: half.err, a: [area(g0.body), area(half.body), area(g1.body)] });
   check("G2 builds, or says to try G1", (!g2.err && area(g2.body) > area(g0.body) + 0.5) || /G1/.test(g2.err ?? ""), { err: g2.err, a: area(g2.body) });
+}
+// Two blocks' facing top edges, bridged by two lines of one sketch (tapped, they are one list of curves that do not
+// join each other): a flat 10 x 10 square between them, whichever order they were tapped in.
+{
+  const [p, q] = [sketch("p", XY(), [rect("a", 0, 0, 10, 10)]), sketch("q", XY(), [rect("b", 0, 20, 10, 30)])];
+  const blocks: Feature[] = [p, q, extrude("A", p, 5), extrude("B", q, 5)];
+  const at = (body: string, y: number) => {
+    const e = (bodies().get(body) as unknown as { edges: Parameters<typeof edgeRef>[1][] }).edges.find((x) => near(x.pointAt(0.5).toTuple()[1], y, 1e-6) && near(x.pointAt(0.5).toTuple()[2], 5, 1e-6))!;
+    return edgeRef(body, e);
+  };
+  await after(blocks);
+  const [ea, eb] = [at("A", 10), at("B", 20)];
+  const sides = sketch("l", XY(5), [line("l1", [0, 10], [0, 20]), line("l2", [10, 10], [10, 20])]);
+  for (const [name, boundary] of [
+    ["the edges, then both lines", [{ kind: "edges", edges: [ea, eb] }, { kind: "sketch", sketch: "l", entities: ["l1", "l2"] }]],
+    ["both lines, then the edges", [{ kind: "sketch", sketch: "l", entities: ["l2", "l1"] }, { kind: "edges", edges: [eb, ea] }]],
+  ] as const) {
+    const r = await after([...blocks, sides, { id: "W", name: "W", type: "fill", boundary } as unknown as Feature], "W");
+    check(`a bridge between two blocks, two lines of one sketch: ${name}`, !r.err && near(area(r.body), 100, 0.1), { err: r.err, a: area(r.body) });
+  }
 }
 
 // An open boundary says so.

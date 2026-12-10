@@ -4646,7 +4646,15 @@ function fillNetwork(f: Extract<Feature, { type: "fill" }>, ctx: Ctx): Shape3D {
   let g2 = f.continuity === "g2";
   const edgesOf = (p: PathRef): Edge[] => {
     if (p.kind === "edges") return p.edges.map((r) => resolveEdge(need(ctx.bodies, r.body), r));
-    return pathWire(p, ctx).edges;
+    try {
+      return pathWire(p, ctx).edges;
+    } catch (err) {
+      // Curves of one sketch that do not join each other (two lines bridging two bodies' edges): each its own. All
+      // the taps on one sketch are one list, and the fill was refused as not closing a loop.
+      const sketch = ctx.sketches.get(p.sketch);
+      if (isFault(err) || !sketch || p.entities.length < 2) throw err;
+      return p.entities.flatMap((e) => entitiesWire(sketch.entities, [e], sketch.plane).edges);
+    }
   };
   const fill = new oc.BRepOffsetAPI_MakeFilling(3, 15, 2, false, 1e-5, 1e-4, 0.01, 0.1, 8, 9);
   try {
