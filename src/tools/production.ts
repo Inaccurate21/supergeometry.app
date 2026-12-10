@@ -5,6 +5,7 @@
 import type { FaceRef, PrintSplitFeature, Vec3 } from "../doc/types";
 import { saveFile } from "../io/save";
 import { cutDXF, cutSVG, gcode, layout, pathLength, type CutPart, type V2 } from "../production/cutting";
+import { millGcode, millMoves, millTime, type MillMove, type MillPart } from "../production/milling";
 import { bestLays, fitsBed, rotate, type Lay } from "../production/orient";
 import { settings } from "../settings";
 import type { PanelItem } from "../ui/ui";
@@ -160,6 +161,123 @@ export class CutLayoutTool implements Tool {
       );
     }
     this.app.ui.showPanel({ title: "Laser / Cut Layout", beta: true, items, onDone: () => this.app.setTool(null) });
+  }
+
+  key(e: KeyboardEvent): boolean {
+    if (e.key !== "Escape") return false;
+    this.app.setTool(null);
+    return true;
+  }
+
+  exit(): void {
+    this.preview?.remove();
+    this.preview = null;
+    this.app.ui.showPanel(null);
+    this.app.ui.setHint(null);
+  }
+}
+
+// ---------------------------------------------------------------- Mill 2.5D
+
+/**
+ * Mill 2.5D: a part of flat steps milled from the top - its pockets cleared and finished, its outline cut round -
+ * the paths seen from above and saved as G-code. The part as it lies: Z up, its top the stock's top.
+ */
+export class MillTool implements Tool {
+  readonly id = "mill";
+  private part: (MillPart & { other: number }) | null = null;
+  private preview: HTMLDivElement | null = null;
+  private error = "";
+
+  constructor(
+    private app: AppContext,
+    private body: string,
+  ) {}
+
+  enter(): void {
+    this.app.ui.setTools([{ id: "exit", label: "Close Mill 2.5D", icon: "exit", shortcut: "Esc", run: () => this.app.setTool(null) }]);
+    this.preview = document.createElement("div");
+    this.preview.className = "cut-preview";
+    document.body.append(this.preview);
+    this.show();
+    void this.load();
+  }
+
+  private async load(): Promise<void> {
+    if (!this.body) {
+      this.error = "Tap the part to mill first";
+      return this.show();
+    }
+    try {
+      this.part = await this.app.kernel.query<MillPart & { other: number }>([...this.app.store.features], "millPart", { body: this.body });
+      this.error = "";
+    } catch (err) {
+      this.error = err instanceof Error ? err.message : String(err);
+    }
+    this.show();
+  }
+
+  /** The paths from above: clearing thin, the walls' finishing passes and the outline bolder. */
+  private svg(moves: MillMove[]): string {
+    const part = this.part!;
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (const l of [...part.outline, ...moves.map((m) => m.pts)]) for (const [x, y] of l) (x0 = Math.min(x0, x)), (y0 = Math.min(y0, y)), (x1 = Math.max(x1, x)), (y1 = Math.max(y1, y));
+    if (!Number.isFinite(x0)) return "";
+    const pad = settings.value.millSetup.tool;
+    const vb = `${x0 - pad} ${-(y1 + pad)} ${x1 - x0 + 2 * pad} ${y1 - y0 + 2 * pad}`;
+    const pathOf = (pts: V2[]) => pts.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(2)},${(-p[1]).toFixed(2)}`).join("");
+    const seen = new Set<string>();
+    const lines: string[] = [];
+    for (const m of moves) {
+      // (Each run once, whatever the depth: seen from above they lie on one another.)
+      const key = `${m.kind}:${m.pts.length}:${m.pts[0][0].toFixed(2)},${m.pts[0][1].toFixed(2)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      lines.push(`<path class="mill-${m.kind}" d="${pathOf(m.pts)}"/>`);
+    }
+    const shape = part.outline.map((l) => `<path class="mill-part" d="${pathOf([...l, l[0]])}"/>`).join("");
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet">${shape}${lines.join("")}</svg>`;
+  }
+
+  private show(): void {
+    const s = settings.value.millSetup;
+    const set = (k: keyof typeof s, v: number | boolean) => (settings.set("millSetup", { ...settings.value.millSetup, [k]: v }), this.show());
+    const plan = this.part ? millMoves(this.part, s) : null;
+    const moves = plan?.moves ?? [];
+    const t = millTime(moves, s);
+    const part = this.part;
+    this.app.ui.setHint(
+      this.error ||
+        (!part
+          ? "Reading the part…"
+          : [
+              `${part.floors.length} pocket floor${part.floors.length === 1 ? "" : "s"} · ${+(part.top - part.bottom).toFixed(2)} mm of stock · ${moves.length} passes`,
+              `Cut ${(t.cut / 1000).toFixed(2)} m · about ${Math.max(1, Math.round(t.minutes))} min`,
+              plan?.skipped ? `${plan.skipped} pocket${plan.skipped === 1 ? " is" : "s are"} too narrow for a Ø${s.tool} tool: left out` : "",
+              part.other ? `${part.other} face${part.other === 1 ? " leans or is" : "s lean or are"} curved: not 2.5D - milled only as far as the flat steps go` : "",
+              "Z up, the part's top is Z 0 of the G-code; X, Y as modelled.",
+            ]
+              .filter(Boolean)
+              .join("\n")),
+    );
+    if (this.preview) this.preview.innerHTML = part && moves.length ? this.svg(moves) : "";
+    const num = (label: string, k: "tool" | "stepDown" | "feed" | "plunge" | "rpm" | "safe", kind: "length" | "number", min = 0): PanelItem => ({ type: "number", label, value: s[k], kind, min, onInput: (v: number) => v > 0 && set(k, v) });
+    const items: PanelItem[] = [
+      num("Tool Ø", "tool", "length", 0.1),
+      num("Step down", "stepDown", "length", 0.05),
+      { type: "number", label: "Step over %", value: Math.round(s.stepOver * 100), kind: "int", min: 5, onInput: (v) => v >= 5 && v <= 95 && set("stepOver", v / 100) },
+      num("Feed (mm/min)", "feed", "number", 1),
+      num("Plunge (mm/min)", "plunge", "number", 1),
+      num("Spindle (rpm)", "rpm", "number", 1),
+      num("Clear height", "safe", "length", 0.5),
+      { type: "toggle", label: "Cut the outline", value: s.outline, onChange: (v) => set("outline", v) },
+    ];
+    if (part && moves.length)
+      items.push({ type: "button", label: "Save G-code", icon: "play", primary: true, onClick: () => saveFile(new Blob([millGcode(moves, part, s, `superGeometry mill: ${this.app.view.body(this.body)?.name ?? "part"}`)], { type: "text/plain" }), "mill.gcode") });
+    this.app.ui.showPanel({ title: "Mill 2.5D", beta: true, items, onDone: () => this.app.setTool(null) });
   }
 
   key(e: KeyboardEvent): boolean {

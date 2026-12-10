@@ -147,6 +147,8 @@ export interface Settings {
   scripts: { name: string; code: string }[];
   /** Laser / Cut Layout's last settings: sheet, gaps, kerf, machine. */
   cutSetup: { w: number; h: number; gap: number; kerf: number; power: number; feed: number; passes: number; mode: "laser" | "knife"; z: number };
+  /** 2.5D milling (Production → Mill 2.5D): the tool and how it cuts. */
+  millSetup: import("./production/milling").MillSetup;
   /** Render's own choices (render/setup.ts: RenderPrefs), kept between pictures and projects. */
   renderPrefs: Record<string, unknown>;
   /** A rectangle or a polygon drawn is its sides, lines joined at the corners (as Fusion's): one side can be picked, sized or deleted alone. */
@@ -470,6 +472,7 @@ const DEFAULTS: Settings = {
   printBed: [220, 220, 250],
   scripts: [],
   cutSetup: { w: 600, h: 400, gap: 3, kerf: 0.15, power: 1000, feed: 1200, passes: 1, mode: "laser", z: 1 },
+  millSetup: { tool: 6, stepDown: 1, stepOver: 0.45, feed: 800, plunge: 200, rpm: 12000, safe: 5, outline: true },
   renderPrefs: {},
   shapesAsLines: true,
   showGuidePoints: true,

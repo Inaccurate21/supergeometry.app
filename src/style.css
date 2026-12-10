@@ -12553,3 +12553,8 @@ body.voice-on #more-btn::after {
 .fea-time-svg .fea-cross { stroke: var(--muted); stroke-width: 1; }
 .fea-time-tip { min-height: 18px; font-size: 12px; color: var(--text); padding: 2px 4px; font-variant-numeric: tabular-nums; }
 .fea-time-table { max-height: 180px; overflow: auto; font-size: 12px; color: var(--muted); }
+/* Mill 2.5D preview: the part's outline, the clearing runs thin, the finishing passes and the outline cut bolder. */
+.cut-preview .mill-part { fill: none; stroke: var(--muted); stroke-width: 0.6; vector-effect: non-scaling-stroke; }
+.cut-preview .mill-clear { fill: none; stroke: var(--accent); stroke-width: 0.6; opacity: 0.55; vector-effect: non-scaling-stroke; }
+.cut-preview .mill-finish { fill: none; stroke: var(--accent); stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+.cut-preview .mill-outline { fill: none; stroke: var(--danger); stroke-width: 1.6; vector-effect: non-scaling-stroke; }

@@ -782,6 +782,41 @@ export async function query(features: Feature[], kind: string, args: unknown): P
       }
       return out;
     }
+    case "millPart": {
+      // {body}: what 2.5D milling needs of it, from above (Z up): its top and bottom, the faces looking up below
+      // its top (the pockets' floors, the steps) with their outlines in X, Y, and its outline (its bottom face's).
+      const body = ctx.bodies.get(a.body as string);
+      if (!body) throw new Error("That body is not there");
+      const box = body.boundingBox.bounds as [Vec3, Vec3];
+      const top = box[1][2];
+      const bottom = box[0][2];
+      const floors: { z: number; loops: [number, number][][] }[] = [];
+      let outline: [number, number][][] = [];
+      let outlineArea = 0;
+      const xy = (f: Face) => chainLoops(f.edges.map((e) => edgePoints(e).map((p) => [p[0], p[1]] as [number, number])));
+      for (const face of body.faces) {
+        if (face.geomType !== "PLANE") continue;
+        const n = norm(planeOf(face).normal);
+        const z = face.center.toTuple()[2];
+        if (n[2] > 0.999 && z < top - 1e-6) floors.push({ z, loops: xy(face) });
+        if (n[2] < -0.999 && Math.abs(z - bottom) < 1e-6) {
+          const ar = measureArea(face);
+          if (ar > outlineArea) (outlineArea = ar), (outline = xy(face));
+        }
+      }
+      // (Faces that lean or are curved: not 2.5D - said so, the flat ones milled as they are.)
+      const upright = (f: Face): boolean => {
+        // Flat and level or upright, or a round wall standing straight (a hole, a boss): 2.5D.
+        if (f.geomType === "PLANE") {
+          const nz = Math.abs(norm(planeOf(f).normal)[2]);
+          return nz < 1e-3 || nz > 0.999;
+        }
+        if (f.geomType === "CYLINDRE") return Math.abs(norm(f.normalAt().toTuple() as Vec3)[2]) < 1e-3;
+        return false;
+      };
+      const other = body.faces.filter((f) => !upright(f)).length;
+      return { top, bottom, floors, outline, other };
+    }
     case "edgePoints": {
       // {edges, n?}: points along each edge (the curvature comb samples them).
       const n = Math.max(8, Math.min(1000, (a.n as number) ?? 200));
