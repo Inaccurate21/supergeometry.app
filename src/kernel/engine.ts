@@ -86,6 +86,7 @@ import { jointPlan } from "./boxJoint";
 import { hingeSlots } from "./livingHinge";
 import { chainLinks, chainOf, chainPath, sprocketOutline, sprocketSizes } from "./sprocket";
 import { springPlan } from "./spring";
+import { fittingEnds, type FittingSpec } from "./fitting";
 import { cutList, frameLayout, frameSegments, halfSpace as slabOff, memberSolid, profileFault, profileName } from "./frame";
 import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceMesh } from "./meshing";
 import { loftInLine } from "./loftAlign";
@@ -4201,6 +4202,75 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             bodies.set(`${f.id}:3`, fuzzyBoolean("cut", prism(outer, 0.3, W - 0.3), prism(inner, -1, W + 1)) as Shape3D);
           }
         }
+        return;
+      }
+      if (f.kind === "fitting") {
+        const spec: FittingSpec = {
+          kind: f.fitting ?? "elbow",
+          D: Number(f.diameter),
+          D2: Number(f.diameter2 ?? f.diameter),
+          wall: Number(f.thick),
+          angle: Number(f.angle ?? 90),
+          bend: Number(f.bend ?? f.diameter),
+          length: Number(f.length ?? 0),
+          sockets: f.sockets ?? false,
+          depth: Number(f.depth ?? 0),
+          play: Number(f.clearance ?? 0),
+        };
+        const { ends, centreToEnd } = fittingEnds(spec);
+        const sock = spec.sockets;
+        // Outside radius and the bore through, for a pipe of outside Ø d.
+        const ro = (d: number) => d / 2 + (sock ? spec.play + spec.wall : 0);
+        const ri = (d: number) => d / 2 - spec.wall;
+        const Q = ([a, b, c]: [number, number, number]) => P(a, b, c);
+        const dirQ = ([a, b, c]: [number, number, number]) => norm(add(add(scale(x0, a), scale(y0, b)), scale(n, c)));
+        const e = 1;
+        let body: Shape3D;
+        if (spec.kind === "reducer") {
+          // A wall turned round the axis: the big end's straight, the cone, the small end's (sockets at the ends).
+          const H = ends[1].at[2];
+          const s1 = sock ? spec.depth : spec.D / 2;
+          const s2 = H - (sock ? spec.depth : spec.D2 / 2);
+          const [Ro1, Ro2, Ri1, Ri2] = [ro(spec.D), ro(spec.D2), ri(spec.D), ri(spec.D2)];
+          const [Rs1, Rs2] = sock ? [spec.D / 2 + spec.play, spec.D2 / 2 + spec.play] : [Ri1, Ri2];
+          const pts: P2[] = [[Rs1, 0], [Ro1, 0], [Ro1, s1], [Ro2, s2], [Ro2, H], [Rs2, H], ...(sock ? ([[Rs2, s2], [Ri2, s2]] as P2[]) : []), [Ri2, s2], [Ri1, s1], ...(sock ? ([[Rs1, s1]] as P2[]) : [])];
+          const clean = pts.filter((q, i) => i === 0 || Math.hypot(q[0] - pts[i - 1][0], q[1] - pts[i - 1][1]) > 1e-9);
+          body = revolution(makePolygon(clean.map(([r, z]) => P(r, 0, z))), o, n, 360) as Shape3D;
+        } else if (spec.kind === "tee") {
+          const L = spec.length;
+          const run = (r: number, grow: number) => makeCylinder(r, 2 * L + 2 * grow, P(0, 0, -grow), n) as Shape3D;
+          const branch = (r: number, grow: number) => makeCylinder(r, L + grow, P(0, 0, L), x0) as Shape3D;
+          const outer = fuzzyBoolean("fuse", run(ro(spec.D), 0), branch(ro(spec.D2), 0));
+          body = fuzzyBoolean("cut", outer, fuzzyBoolean("fuse", run(ri(spec.D), e), branch(ri(spec.D2), e)));
+        } else {
+          // Elbow: a circle swept up the first straight, round the bend, along the second.
+          const a = (spec.angle * Math.PI) / 180;
+          const L = spec.length;
+          const c: [number, number, number] = [spec.bend, 0, L];
+          const turned: [number, number, number] = [c[0] - spec.bend * Math.cos(a), 0, c[2] + spec.bend * Math.sin(a)];
+          const mid: [number, number, number] = [c[0] - spec.bend * Math.cos(a / 2), 0, c[2] + spec.bend * Math.sin(a / 2)];
+          const sweep = (r: number, grow: number) => {
+            const out = ends[1].out;
+            const pieces: Wire[] = [];
+            if (L + grow > 1e-9) pieces.push(assembleWire([makeLine(P(0, 0, -grow), P(0, 0, L))]));
+            pieces.push(assembleWire([makeThreePointArc(P(0, 0, L), Q(mid), Q(turned))]));
+            if (L + grow > 1e-9) pieces.push(assembleWire([makeLine(Q(turned), Q([turned[0] + out[0] * (L + grow), 0, turned[2] + out[2] * (L + grow)]))]));
+            const path = assembleWire(pieces);
+            return pipeAlong(assembleWire([makeCircle(r, P(0, 0, -grow), n)]), path, y0);
+          };
+          body = fuzzyBoolean("cut", sweep(ro(spec.D), 0), sweep(ri(spec.D), e));
+        }
+        if (sock && spec.kind !== "reducer") {
+          // The sockets: a bore the pipe slides into, from each end in.
+          for (const end of ends) {
+            const out = dirQ(end.out);
+            const at = Q(end.at);
+            body = fuzzyBoolean("cut", body, makeCylinder(end.r + spec.play, spec.depth + e, add(at, scale(out, e)), scale(out, -1)) as Shape3D);
+          }
+        }
+        bodies.set(f.id, body);
+        const name = spec.kind === "elbow" ? `Elbow ${+spec.angle.toFixed(1)}°` : spec.kind === "tee" ? "Tee" : "Reducer";
+        editNotes.push(`${name}: centre to end ${centreToEnd.map((v) => +v.toFixed(2)).filter((v, i, all) => all.indexOf(v) === i).join(" / ")} mm${sock ? `, sockets ${+spec.depth.toFixed(1)} deep for a Ø ${+spec.D.toFixed(2)} pipe` : ""}.`);
         return;
       }
       if (f.kind === "spring") {

@@ -1220,6 +1220,80 @@ export const DEMOS: Record<string, Demo> = {
       for (let y = -W + 2 + off; y < W - 2; y += 8) s.line(P(d, Math.max(-W + 2, y), T + 0.05), P(d, Math.min(W - 2, y + 6), T + 0.05), DARK, false, 2.2);
     }
   },
+  fitting: (t, s) => {
+    // An elbow sweeps up and round its bend, a pipe slides into its socket; then a tee, then a reducer.
+    ground(s);
+    say(s, t, 0, "Pipe Fitting: the pipe's size and wall - an elbow at any angle round its bend...");
+    say(s, t, 0.42, "...a tee, its branch the same size or smaller...");
+    say(s, t, 0.7, "...or a reducer. Butt ends, or sockets the pipe slides into.");
+    const ringAt = (c: V, d: V, r: number, col: string, w = 2) => {
+      // A circle square to d round c.
+      const a = Math.abs(d[2]) > 0.9 ? ([1, 0, 0] as V) : ([0, 0, 1] as V);
+      const u = unit(cross(d, a));
+      const v = cross(d, u);
+      const pts: V[] = [];
+      for (let i = 0; i < 28; i++) {
+        const q = (i / 28) * 2 * Math.PI;
+        pts.push(add(c, add(mul(u, r * Math.cos(q)), mul(v, r * Math.sin(q)))));
+      }
+      s.path(pts, col, false, true, w, 7);
+    };
+    const tube = (axis: (k: number) => [V, V], r: number, upTo: number, col: string, n = 18) => {
+      const left: V[] = [];
+      const right: V[] = [];
+      for (let i = 0; i <= n; i++) {
+        const k = (i / n) * upTo;
+        const [c, d] = axis(k);
+        if (i % 3 === 0 || i === n) ringAt(c, d, r, col, i === 0 || i === n ? 2.4 : 1.2);
+        const side = unit(cross(d, [0, 1, 0]));
+        left.push(add(c, mul(side, r)));
+        right.push(add(c, mul(side, -r)));
+      }
+      s.path(left, col, false, false, 2, 7);
+      s.path(right, col, false, false, 2, 7);
+    };
+    if (t < 0.42) {
+      const grow = ease(span(t, 0.03, 0.25));
+      const [L, B, r] = [6, 12, 5];
+      // Up the first straight, round a quarter bend, along the second: k from 0 to 1 over the whole axis.
+      const total = 2 * L + (B * Math.PI) / 2;
+      const axis = (k: number): [V, V] => {
+        const d = k * total;
+        if (d <= L) return [[0, 0, d], [0, 0, 1]];
+        if (d <= L + (B * Math.PI) / 2) {
+          const a = (d - L) / B;
+          return [[B - B * Math.cos(a), 0, L + B * Math.sin(a)], [Math.sin(a), 0, Math.cos(a)]];
+        }
+        const e = d - L - (B * Math.PI) / 2;
+        return [[B + e, 0, L + B], [1, 0, 0]];
+      };
+      tube(axis, r, Math.max(grow, 0.02), grow < 1 ? ADD : GREY, 30);
+      const slide = ease(span(t, 0.28, 0.38));
+      if (slide > 0) {
+        // The pipe slides into the far socket.
+        const x0 = B + L + 22 - 18 * slide;
+        tube((k) => [[x0 + k * 16, 0, L + B], [1, 0, 0]], r - 0.8, 1, BLUE, 6);
+      }
+    } else if (t < 0.7) {
+      const grow = ease(span(t, 0.45, 0.6));
+      tube((k) => [[0, 0, k * 26], [0, 0, 1]], 5, 1, grow < 1 ? ADD : GREY, 12);
+      if (grow > 0) tube((k) => [[k * 13, 0, 13], [1, 0, 0]], 4, grow, ADD, 9);
+    } else {
+      const grow = ease(span(t, 0.73, 0.88));
+      const r = (z: number) => (z < 8 ? 6 : z < 16 ? 6 - ((z - 8) / 8) * 2.5 : 3.5);
+      const n = 16;
+      const left: V[] = [];
+      const right: V[] = [];
+      for (let i = 0; i <= n; i++) {
+        const z = (i / n) * 24 * Math.max(grow, 0.02);
+        if (i % 2 === 0 || i === n) ringAt([0, 0, z], [0, 0, 1], r(z), grow < 1 ? ADD : GREY, 1.6);
+        left.push([r(z), 0, z]);
+        right.push([-r(z), 0, z]);
+      }
+      s.path(left, grow < 1 ? ADD : GREY, false, false, 2, 7);
+      s.path(right, grow < 1 ? ADD : GREY, false, false, 2, 7);
+    }
+  },
   spring: (t, s) => {
     // A compression spring grows coil by coil and is pressed by a plate, then an extension spring with its loops
     // is pulled, then a torsion spring's leg swings round.

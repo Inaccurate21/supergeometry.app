@@ -1116,7 +1116,14 @@ export interface GearFeature extends FeatureBase {
  */
 export interface GeneratorFeature extends FeatureBase {
   type: "generator";
-  kind: "knurl" | "pulley" | "hinge" | "sprocket" | "spring";
+  kind: "knurl" | "pulley" | "hinge" | "sprocket" | "spring" | "fitting";
+  /** Pipe fitting (kernel/fitting.ts; diameter: the pipe's outside Ø, thick: the wall, length: its straights, depth: a
+   *  socket's, clearance: the play round the pipe in one). */
+  fitting?: "elbow" | "tee" | "reducer";
+  diameter2?: number;
+  angle?: number;
+  bend?: number;
+  sockets?: boolean;
   /** Spring: its kind, wire, active turns, ends, a torsion spring's legs (kernel/spring.ts; diameter: the mean coil). */
   spring?: "compression" | "extension" | "torsion";
   wire?: number;

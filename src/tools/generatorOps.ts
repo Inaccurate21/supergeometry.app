@@ -9,6 +9,7 @@ import { parseOffsets } from "../sketch/sketchExtras";
 import { beltLength, knurlTeeth, pulleySizes } from "../kernel/generators";
 import { CHAINS, chainLinks, chainOf, sprocketSizes } from "../kernel/sprocket";
 import { springFault, springPlan } from "../kernel/spring";
+import { fittingEnds, fittingFault, type FittingSpec } from "../kernel/fitting";
 import type { PanelItem } from "../ui/ui";
 import { FeatureOp } from "./featureOp";
 import { planeSlot } from "./slots";
@@ -19,10 +20,11 @@ const FIRST: Record<GeneratorFeature["kind"], Partial<GeneratorFeature>> = {
   pulley: { teeth: 20, width: 7, flanges: true, hubD: 16, hubL: 6, bore: 5, teeth2: 0, centres: 80, belt: true },
   hinge: { length: 40, leaf: 15, thick: 2.4, knuckles: 5, pin: 3, clearance: 0.4 },
   spring: { spring: "compression", diameter: 12, wire: 1.5, turns: 6, pitch: 4, ends: "ground", leg: 15 },
+  fitting: { fitting: "elbow", diameter: 32, diameter2: 25, thick: 2.4, angle: 90, bend: 48, length: 25, sockets: false, depth: 22, clearance: 0.2 },
   sprocket: { chain: "08B", teeth: 17, hubD: 40, hubL: 10, bore: 12, teeth2: 0, centres: 200, belt: true },
 };
 const last: Partial<Record<GeneratorFeature["kind"], Partial<GeneratorFeature>>> = {};
-const NAMES = { knurl: "Knurl", pulley: "Pulley", hinge: "Print-in-place Hinge", sprocket: "Sprocket", spring: "Spring" };
+const NAMES = { knurl: "Knurl", pulley: "Pulley", hinge: "Print-in-place Hinge", sprocket: "Sprocket", spring: "Spring", fitting: "Pipe Fitting" };
 
 export class GeneratorOp extends FeatureOp<GeneratorFeature> {
   readonly id = "generator";
@@ -54,6 +56,8 @@ export class GeneratorOp extends FeatureOp<GeneratorFeature> {
       ? "A round grip with a knurl, standing on the plane, its middle at the plane's origin. Fuse it with a knob or a handle, or use it alone."
       : k === "pulley"
         ? "A timing pulley for a 2 mm pitch belt (as GT2), its middle at the plane's origin. With a second pulley's teeth: that one along X and the belt round both, and the belt's length to buy."
+        : k === "fitting"
+          ? "A pipe fitting standing on the plane, its first end at the plane's origin: an elbow (any angle and bend), a tee or a reducer. Butt ends to join end to end, or sockets the pipe slides into with a little play."
         : k === "spring"
           ? "A spring of round wire standing on the plane: compression (ends open, closed or ground flat), extension (a loop each end) or torsion (a leg each end). Its free length and rate are worked out (spring steel)."
           : k === "sprocket"
@@ -117,6 +121,24 @@ export class GeneratorOp extends FeatureOp<GeneratorFeature> {
           : []),
         ...(sk === "torsion" ? [this.num("Leg length", "leg", "length", { min: 0.5, onInput: on })] : []),
         { type: "chips", label: "Sizes", chips: [], empty: bad ?? (sk === "torsion" ? `${plan!.rate.toFixed(2)} N·mm per degree` : `Free length ${+plan!.free.toFixed(2)} mm, ${plan!.rate.toFixed(3)} N/mm`) },
+      ];
+    }
+    if (f.kind === "fitting") {
+      const fk = f.fitting ?? "elbow";
+      const spec: FittingSpec = { kind: fk, D: f.diameter ?? 32, D2: f.diameter2 ?? 25, wall: f.thick ?? 2.4, angle: f.angle ?? 90, bend: f.bend ?? 48, length: f.length ?? 25, sockets: f.sockets ?? false, depth: f.depth ?? 22, play: f.clearance ?? 0.2 };
+      const bad = fittingFault(spec);
+      const ce = bad ? [] : fittingEnds(spec).centreToEnd;
+      return [
+        { type: "choice", label: "Kind", value: fk, options: [{ id: "elbow", label: "Elbow", demo: "fitting" }, { id: "tee", label: "Tee", demo: "fitting" }, { id: "reducer", label: "Reducer", demo: "fitting" }], onChange: (v) => ((f.fitting = v as GeneratorFeature["fitting"]), again()) },
+        this.num(fk === "reducer" ? "Big end: pipe's outside Ø" : "Pipe's outside Ø", "diameter", "length", { min: 1, onInput: on }),
+        ...(fk === "elbow" ? [] : [this.num(fk === "tee" ? "Branch: pipe's outside Ø" : "Small end: pipe's outside Ø", "diameter2", "length", { min: 0.5, onInput: on })]),
+        this.num("Wall", "thick", "length", { min: 0.1, onInput: on }),
+        ...(fk === "elbow"
+          ? [this.num("Angle", "angle", "angle", { min: 1, onInput: on }), this.num("Bend radius (to the axis)", "bend", "length", { min: 0.5, onInput: on }), this.num("Straight past the bend", "length", "length", { min: 0, onInput: on })]
+          : [this.num(fk === "tee" ? "Centre to each end" : "Cone's length", "length", "length", { min: 0, onInput: on })]),
+        { type: "toggle", label: "Sockets (the pipe slides in)", value: f.sockets ?? false, onChange: (v: boolean) => ((f.sockets = v), again()) },
+        ...(f.sockets ? [this.num("Socket depth", "depth", "length", { min: 0.5, onInput: on }), this.num("Play round the pipe", "clearance", "length", { min: 0, onInput: on })] : []),
+        { type: "chips", label: "Sizes", chips: [], empty: bad ?? `Centre to end ${[...new Set(ce.map((v) => +v.toFixed(2)))].join(" / ")} mm` },
       ];
     }
     if (f.kind === "sprocket") {
