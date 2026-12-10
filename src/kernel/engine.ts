@@ -85,6 +85,7 @@ import { planBolt } from "../doc/bolts";
 import { jointPlan } from "./boxJoint";
 import { hingeSlots } from "./livingHinge";
 import { chainLinks, chainOf, chainPath, sprocketOutline, sprocketSizes } from "./sprocket";
+import { springPlan } from "./spring";
 import { cutList, frameLayout, frameSegments, halfSpace as slabOff, memberSolid, profileFault, profileName } from "./frame";
 import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceMesh } from "./meshing";
 import { loftInLine } from "./loftAlign";
@@ -4202,6 +4203,48 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         }
         return;
       }
+      if (f.kind === "spring") {
+        const spec = { kind: f.spring ?? "compression", D: Number(f.diameter), d: Number(f.wire), turns: Number(f.turns), pitch: Number(f.pitch), ends: f.ends ?? "ground", leg: Number(f.leg ?? 0) } as const;
+        const plan = springPlan(spec);
+        // The coil's frame: x where a helix up the normal starts (the same wherever it stands), y a quarter turn on.
+        const probe = makeHelix(1, 1, 1, [0, 0, 0], n, false);
+        const s0 = probe.startPoint.toTuple() as Vec3;
+        const ux = norm(sub(s0, scale(n, dot(s0, n))));
+        const uy = cross(n, ux);
+        const W = ([a, b, c]: [number, number, number]): Vec3 => add(o, add(add(scale(ux, a), scale(uy, b)), scale(n, c)));
+        const r = spec.d / 2;
+        const R = spec.D / 2;
+        // The wire's centre line as one path (helices, straights, the loops' arcs end to end), swept round in one
+        // go: pieces swept apart and fused met face to face and the fuse broke.
+        const edges: Wire[] = [];
+        for (const q of plan.pieces) {
+          if (q.kind === "helix") {
+            let hx = makeHelix(q.pitch, q.pitch * q.turns, R, add(o, scale(n, q.z0)), n, false);
+            if (q.angle0) hx = hx.rotate((q.angle0 * 180) / Math.PI, o, n) as Wire;
+            edges.push(hx);
+          } else if (q.kind === "line") edges.push(assembleWire([makeLine(W(q.a), W(q.b))]));
+          else edges.push(assembleWire([makeThreePointArc(W(q.a), W(q.m), W(q.b))]));
+        }
+        const path = assembleWire(edges);
+        const s0p = path.startPoint.toTuple() as Vec3;
+        const t0 = path.tangentAt(0).toTuple() as Vec3;
+        // (Held square to the axis where it can be - the extension's loops stand along it.)
+        let spring = spec.kind === "extension" ? sweepRound(assembleWire([makeCircle(r, s0p, t0)]), path) : pipeAlong(assembleWire([makeCircle(r, s0p, t0)]), path, n);
+        if (plan.ground) {
+          // Ground flat: what stands out past either end cut away.
+          const [g0, g1] = plan.ground;
+          const slab = (z: number, dir: number) => makeCylinder(R + r + 1, spec.d * 2, add(o, scale(n, z)), scale(n, dir)) as Shape3D;
+          spring = fuzzyBoolean("cut", fuzzyBoolean("cut", spring, slab(g0, -1)), slab(g1, 1));
+        }
+        bodies.set(f.id, spring);
+        const kind = spec.kind;
+        editNotes.push(
+          kind === "torsion"
+            ? `Torsion spring: ${+plan.rate.toFixed(2)} N·mm per degree (spring steel), legs ${+(((spec.turns % 1) * 360) || 360).toFixed(0)}° apart round the coil.`
+            : `${kind === "compression" ? "Compression" : "Extension"} spring: free length ${+plan.free.toFixed(2)} mm, rate ${+plan.rate.toFixed(3)} N/mm (spring steel)${plan.solid ? `, ${+plan.solid.toFixed(2)} mm pressed solid` : ""}.`,
+        );
+        return;
+      }
       if (f.kind === "sprocket") {
         const ch = chainOf(f.chain);
         const teeth = Math.round(pos(f.teeth, "The teeth"));
@@ -5934,6 +5977,26 @@ function withEndPulls(wires: Wire[], normals: Vec3[], start: "g1" | "g2" | undef
 }
 
 /** Sweep a profile along a path, keeping it square to `up` (a helix: the profile stays in planes through the axis). */
+/** A round wire swept along a path that may turn corners (a spring's legs off its coil): the frame follows the
+ *  path, the corners rounded over. */
+function sweepRound(profile: Wire, path: Wire): Shape3D {
+  const oc = getOC();
+  const builder = new oc.BRepOffsetAPI_MakePipeShell(path.wrapped);
+  try {
+    builder.SetMode(false);
+    builder.SetTransitionMode(oc.BRepBuilderAPI_TransitionMode.BRepBuilderAPI_RoundCorner);
+    builder.Add(profile.wrapped, false, false);
+    builder.Build();
+    if (!builder.IsDone()) throw new Error("The wire couldn't be swept along its path");
+    builder.MakeSolid();
+    const shape = cast(builder.Shape());
+    if (!isShape3D(shape)) throw new Error("The wire couldn't be swept along its path");
+    return shape;
+  } finally {
+    builder.delete();
+  }
+}
+
 function pipeAlong(profile: Wire, path: Wire, up: Vec3): Shape3D {
   const oc = getOC();
   const builder = new oc.BRepOffsetAPI_MakePipeShell(path.wrapped);

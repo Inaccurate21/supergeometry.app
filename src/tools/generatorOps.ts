@@ -8,6 +8,7 @@ import { toDisplay } from "../units";
 import { parseOffsets } from "../sketch/sketchExtras";
 import { beltLength, knurlTeeth, pulleySizes } from "../kernel/generators";
 import { CHAINS, chainLinks, chainOf, sprocketSizes } from "../kernel/sprocket";
+import { springFault, springPlan } from "../kernel/spring";
 import type { PanelItem } from "../ui/ui";
 import { FeatureOp } from "./featureOp";
 import { planeSlot } from "./slots";
@@ -17,10 +18,11 @@ const FIRST: Record<GeneratorFeature["kind"], Partial<GeneratorFeature>> = {
   knurl: { diameter: 20, length: 15, pitch: 1.2, depth: 0.5, pattern: "diamond", bore: 6 },
   pulley: { teeth: 20, width: 7, flanges: true, hubD: 16, hubL: 6, bore: 5, teeth2: 0, centres: 80, belt: true },
   hinge: { length: 40, leaf: 15, thick: 2.4, knuckles: 5, pin: 3, clearance: 0.4 },
+  spring: { spring: "compression", diameter: 12, wire: 1.5, turns: 6, pitch: 4, ends: "ground", leg: 15 },
   sprocket: { chain: "08B", teeth: 17, hubD: 40, hubL: 10, bore: 12, teeth2: 0, centres: 200, belt: true },
 };
 const last: Partial<Record<GeneratorFeature["kind"], Partial<GeneratorFeature>>> = {};
-const NAMES = { knurl: "Knurl", pulley: "Pulley", hinge: "Print-in-place Hinge", sprocket: "Sprocket" };
+const NAMES = { knurl: "Knurl", pulley: "Pulley", hinge: "Print-in-place Hinge", sprocket: "Sprocket", spring: "Spring" };
 
 export class GeneratorOp extends FeatureOp<GeneratorFeature> {
   readonly id = "generator";
@@ -52,7 +54,9 @@ export class GeneratorOp extends FeatureOp<GeneratorFeature> {
       ? "A round grip with a knurl, standing on the plane, its middle at the plane's origin. Fuse it with a knob or a handle, or use it alone."
       : k === "pulley"
         ? "A timing pulley for a 2 mm pitch belt (as GT2), its middle at the plane's origin. With a second pulley's teeth: that one along X and the belt round both, and the belt's length to buy."
-        : k === "sprocket"
+        : k === "spring"
+          ? "A spring of round wire standing on the plane: compression (ends open, closed or ground flat), extension (a loop each end) or torsion (a leg each end). Its free length and rate are worked out (spring steel)."
+          : k === "sprocket"
           ? "A sprocket for roller chain, its middle at the plane's origin. With a second sprocket's teeth: that one along X, the chain round both, and its length in links."
           : "A hinge printed in one go, already together: one leaf holds the pin, the other turns on it. Print it flat as it lies; the clearance is the gap between the parts that move (0.3-0.5 mm on most printers).";
   }
@@ -93,6 +97,26 @@ export class GeneratorOp extends FeatureOp<GeneratorFeature> {
         this.num("Second pulley: teeth (0: none)", "teeth2", "int", { min: 0, onInput: (v) => ((f.teeth2 = v >= 10 ? v : 0), on()) }),
         ...(t2 >= 10 ? [this.num("Between their centres", "centres", "length", { min: 1, onInput: on }), { type: "toggle", label: "The belt too", value: f.belt ?? true, onChange: (v: boolean) => ((f.belt = v), again()) } as PanelItem] : []),
         { type: "chips", label: "Sizes", chips: [], empty: `Pitch Ø ${+d1.pitchD.toFixed(2)}, outside Ø ${+d1.outsideD.toFixed(2)}${belt ? `, belt ${+belt.toFixed(1)} mm (${Math.round(belt / 2)} teeth)` : ""}` },
+      ];
+    }
+    if (f.kind === "spring") {
+      const sk = f.spring ?? "compression";
+      const spec = { kind: sk, D: f.diameter ?? 12, d: f.wire ?? 1.5, turns: f.turns ?? 6, pitch: f.pitch ?? 4, ends: f.ends ?? "ground", leg: f.leg ?? 15 };
+      const bad = springFault(spec);
+      const plan = bad ? null : springPlan(spec);
+      return [
+        { type: "choice", label: "Kind", value: sk, options: [{ id: "compression", label: "Compression", demo: "spring" }, { id: "extension", label: "Extension", demo: "spring" }, { id: "torsion", label: "Torsion", demo: "spring" }], onChange: (v) => ((f.spring = v as GeneratorFeature["spring"]), again()) },
+        this.num("Coil Ø (to the wire's middle)", "diameter", "length", { min: 0.5, onInput: on }),
+        this.num("Wire Ø", "wire", "length", { min: 0.1, onInput: on }),
+        this.num(sk === "torsion" ? "Turns (a part turn sets the legs' angle)" : "Active turns", "turns", "number", { min: 0.5, onInput: on }),
+        ...(sk === "compression"
+          ? [
+              this.num("Pitch (one turn's rise)", "pitch", "length", { min: 0.1, onInput: on }),
+              { type: "choice", label: "Ends", value: f.ends ?? "ground", options: [{ id: "open", label: "Open" }, { id: "closed", label: "Closed" }, { id: "ground", label: "Closed and ground" }], onChange: (v: string) => ((f.ends = v as GeneratorFeature["ends"]), again()) } as PanelItem,
+            ]
+          : []),
+        ...(sk === "torsion" ? [this.num("Leg length", "leg", "length", { min: 0.5, onInput: on })] : []),
+        { type: "chips", label: "Sizes", chips: [], empty: bad ?? (sk === "torsion" ? `${plan!.rate.toFixed(2)} N·mm per degree` : `Free length ${+plan!.free.toFixed(2)} mm, ${plan!.rate.toFixed(3)} N/mm`) },
       ];
     }
     if (f.kind === "sprocket") {

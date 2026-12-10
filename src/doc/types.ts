@@ -1116,7 +1116,13 @@ export interface GearFeature extends FeatureBase {
  */
 export interface GeneratorFeature extends FeatureBase {
   type: "generator";
-  kind: "knurl" | "pulley" | "hinge" | "sprocket";
+  kind: "knurl" | "pulley" | "hinge" | "sprocket" | "spring";
+  /** Spring: its kind, wire, active turns, ends, a torsion spring's legs (kernel/spring.ts; diameter: the mean coil). */
+  spring?: "compression" | "extension" | "torsion";
+  wire?: number;
+  turns?: number;
+  ends?: "open" | "closed" | "ground";
+  leg?: number;
   /** Sprocket: the roller chain's size (kernel/sprocket.ts CHAINS: "08B", "ANSI 40"...). */
   chain?: string;
   plane: PlaneDef;

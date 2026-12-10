@@ -1220,6 +1220,60 @@ export const DEMOS: Record<string, Demo> = {
       for (let y = -W + 2 + off; y < W - 2; y += 8) s.line(P(d, Math.max(-W + 2, y), T + 0.05), P(d, Math.min(W - 2, y + 6), T + 0.05), DARK, false, 2.2);
     }
   },
+  spring: (t, s) => {
+    // A compression spring grows coil by coil and is pressed by a plate, then an extension spring with its loops
+    // is pulled, then a torsion spring's leg swings round.
+    ground(s);
+    say(s, t, 0, "Spring: the coil, the wire and the turns - compression with ground ends...");
+    say(s, t, 0.4, "...extension, a loop at each end...");
+    say(s, t, 0.7, "...or torsion, a leg each end: its free length and its rate noted.");
+    const coil = (cx: number, z0: number, R: number, turns: number, rise: (k: number) => number, col: string, from = 0) => {
+      const pts: V[] = [];
+      const n = Math.max(2, Math.round(turns * 28));
+      for (let i = 0; i <= n; i++) {
+        const k = i / n;
+        const a = from + k * turns * 2 * Math.PI;
+        pts.push([cx + R * Math.cos(a), R * Math.sin(a), z0 + rise(k)]);
+      }
+      s.path(pts, col, false, false, 4.2, 7);
+      return pts;
+    };
+    if (t < 0.4) {
+      const grow = span(t, 0.03, 0.2);
+      const press = ease(span(t, 0.24, 0.34)) * (1 - ease(span(t, 0.35, 0.4)));
+      const H = 26 - 9 * press;
+      coil(0, 0, 8, 6 * ease(grow) + 0.01, (k) => k * H * ease(grow), grow < 1 ? ADD : GREY);
+      s.disc([0, 0], 10, 0, DARK, { alpha: 0.35 });
+      if (grow >= 1) s.box([-11, -11, H + 0.6], [11, 11, H + 2.4], BLUE, { alpha: 0.85 });
+    } else if (t < 0.7) {
+      const pull = ease(span(t, 0.5, 0.62));
+      const H = 16 + 12 * pull;
+      const pts = coil(0, 0, 6, 7, (k) => k * H, ADD);
+      // The loops: up from each end of the coil, a ring standing over it.
+      const loop = (z: number, up: number) => {
+        const r: V[] = [];
+        for (let i = 0; i <= 32; i++) {
+          const a = (i / 32) * 1.85 * Math.PI;
+          r.push([6 * Math.cos(a), 0, z + up * (7 + 6 * Math.sin(a))]);
+        }
+        s.path([[6, 0, z], [6, 0, z + up * 7]], ADD, false, false, 4.2, 7);
+        s.path(r, ADD, false, false, 4.2, 7);
+      };
+      loop(pts[0][2], -1);
+      loop(pts[pts.length - 1][2], 1);
+      if (pull > 0 && pull < 1) s.arrow([0, 0, H + 21], [0, 0, H + 26]);
+    } else {
+      const swing = ease(span(t, 0.8, 0.95));
+      const turns = 4.25;
+      const pts = coil(0, 0, 7, turns, (k) => k * 8, ADD);
+      const a0 = pts[0];
+      s.path([[a0[0], a0[1] - 18, a0[2]], a0], ADD, false, false, 4.2, 7);
+      const e = pts[pts.length - 1];
+      const ang = turns * 2 * Math.PI + swing * 0.9;
+      const tip: V = [7 * Math.cos(ang) - 18 * Math.sin(ang), 7 * Math.sin(ang) + 18 * Math.cos(ang), e[2]];
+      s.path([[7 * Math.cos(ang), 7 * Math.sin(ang), e[2]], tip], swing > 0 && swing < 1 ? PICK : ADD, false, false, 4.2, 7);
+    }
+  },
   sprocket: (t, s) => {
     // Two sprockets on the ground plane, the chain's rollers running round both, turning.
     ground(s);
