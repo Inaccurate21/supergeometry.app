@@ -815,6 +815,7 @@ export class EdgeOp extends FeatureOp<EdgeFeature> {
     // Chamfer: the same distance along both faces, or a different one along each.
     const fillet = f.type === "fillet";
     const two = fillet ? f.radius2 !== undefined : f.distance2 !== undefined;
+    const angled = !fillet && f.angle !== undefined;
     const word = f.chord ? "width" : "radius";
     const size = this.num(fillet ? (two ? `Start ${word}` : f.chord ? "Width" : "Radius") : two ? "Distance 1" : "Distance", "radius", "length", { min: 0.0001, onInput: (v) => this.setRadius(v), inBox: true });
     // Fillet size: the radius, or the chord - straight across the round, face to face.
@@ -871,15 +872,21 @@ export class EdgeOp extends FeatureOp<EdgeFeature> {
           : [
               { id: "equal", label: "Equal distance" },
               { id: "two", label: "Two distances" },
+              { id: "angle", label: "Distance and angle", demo: "chamferAngle" },
             ],
-        value: two ? "two" : "equal",
+        value: angled ? "angle" : two ? "two" : "equal",
         onChange: (id) => {
-          if (id === "two") {
+          if (id === "angle") {
+            f.distance2 = undefined;
+            f.angle = f.angle ?? 30;
+          } else if (id === "two") {
+            f.angle = undefined;
             if (fillet) f.radius2 = f.radius2 ?? roundSig(f.radius / 2);
             else f.distance2 = f.distance2 ?? f.radius;
           } else {
             f.distance2 = undefined;
             f.radius2 = undefined;
+            f.angle = undefined;
             f.flip = undefined;
           }
           this.render();
@@ -888,6 +895,12 @@ export class EdgeOp extends FeatureOp<EdgeFeature> {
       },
       ...sizeBy,
       size,
+      ...(angled
+        ? [
+            this.num("Angle", "angle", "angle", { min: 0.1 }),
+            { type: "button" as const, label: "Flip sides", icon: "flip" as const, onClick: () => ((f.flip = !f.flip || undefined), this.update()) },
+          ]
+        : []),
       ...(two
         ? [
             fillet ? this.num(`End ${word}`, "radius2", "length", { min: 0.0001 }) : this.num("Distance 2", "distance2", "length", { min: 0.0001 }),

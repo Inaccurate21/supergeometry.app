@@ -123,7 +123,8 @@ export type PanelItem =
   | {
       type: "choice";
       label?: string;
-      options: { id: string; label: string }[];
+      /** Each option's label, and its picture in the video guide (a scene's id), if it has its own. */
+      options: { id: string; label: string; demo?: string }[];
       value: string;
       onChange(id: string): void;
       /** Always a drop-down. */
@@ -1492,6 +1493,7 @@ export class UI {
         for (const o of it.options) {
           const b = el("button", o.id === it.value ? "active" : "", o.label);
           b.dataset.opt = `${it.label ?? ""}|${o.label}`;
+          if (o.demo) b.dataset.demo = o.demo;
           b.addEventListener("click", () => {
             if (kept) for (const x of g.querySelectorAll("button")) x.classList.toggle("active", x === b);
             it.onChange(o.id);

@@ -1070,6 +1070,31 @@ export const DEMOS: Record<string, Demo> = {
     const k = a2 ? span(t, 0.6, 0.82) : 0;
     if (k > 0) s.line([-14 - 8 * k, -9 - 5.1 * k, 10], [14 + 8 * k, 9 + 5.1 * k, 10], BLUE, true, 2.6, 6);
   },
+  chamferAngle: (t, s) => {
+    // Distance and angle: one leg the distance along the first face, the bevel leaning at the angle from it -
+    // the other leg follows (distance·tan angle on a square corner). Flip sides swaps the faces.
+    ground(s);
+    const h = new Hand(s, t);
+    say(s, t, 0, "Distance and angle: the distance runs along the first face...");
+    say(s, t, 0.4, "...the bevel leans at the angle from it. Flip sides puts the distance on the other face.");
+    const picked = h.tap(0.04, 0.16, [15, 0, 16]);
+    const k = picked ? span(t, 0.2, 0.62) : 0;
+    const ang = picked ? lerp(45, 30, k) : 45;
+    const flip = t > 0.74;
+    h.tap(0.68, 0.76, [-6, 14, 2]);
+    h.away(0.84);
+    const d = picked ? 7 : 0;
+    const e = d * Math.tan((ang * Math.PI) / 180);
+    // (The leg on the top face, the leg down the side: swapped once flipped.)
+    const [top, side] = flip ? [e, d] : [d, e];
+    const prof: [number, number][] = d ? [[0, 0], [30, 0], [30, 16 - side], [30 - top, 16], [0, 16]] : [[0, 0], [30, 0], [30, 16], [0, 16]];
+    s.prism(prof.map(([x, z]) => [x - 15, -14, z] as V), [0, 28, 0], GREY);
+    if (!d) return;
+    s.line([15 - top, -14.2, 16], [15, -14.2, 16 - side], PICK, false, 3);
+    s.text([15 - top / 2, 0, 23], `${(flip ? e : d).toFixed(1)}`, flip ? GREY : ADD);
+    s.text([22, 6, 16 - side / 2], `${(flip ? d : e).toFixed(1)}`, flip ? ADD : GREY);
+    s.text([-15, -14, 24], `${Math.round(ang)}°`, ADD);
+  },
   cpoint: (t, s) => {
     // A point put on a corner, then one halfway between two corners; then a plane's corner snapping to it.
     ground(s);

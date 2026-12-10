@@ -442,6 +442,11 @@ export function resetKernel(): void {
  * `work`, and if the engine breaks down in it: a fresh engine (`reload` loads
  * OpenCascade again) and once more, the step that did it now refused.
  */
+/** A chamfer's angle when it is Distance and Angle (strictly between 0 and 90 degrees), else null. */
+export function chamferAngle(f: { type: string; angle?: number }): number | null {
+  return f.type === "chamfer" && f.angle !== undefined && f.angle > 0 && f.angle < 90 ? f.angle : null;
+}
+
 export async function withFreshKernel<T>(reload: () => Promise<void>, work: () => Promise<T>): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
@@ -2516,7 +2521,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           }
         }
         // (Plain rounds and bevels only: the others are built on whole edges, each in its own way.)
-        const plainAsked = (f.type === "fillet" && !f.g2 && !f.chord && !(f.radius2 !== undefined && f.radius2 > 0 && Math.abs(f.radius2 - f.radius) > 1e-9)) || (f.type === "chamfer" && !(f.distance2 !== undefined && f.distance2 > 0));
+        const plainAsked = (f.type === "fillet" && !f.g2 && !f.chord && !(f.radius2 !== undefined && f.radius2 > 0 && Math.abs(f.radius2 - f.radius) > 1e-9)) || (f.type === "chamfer" && !(f.distance2 !== undefined && f.distance2 > 0) && !chamferAngle(f));
         // (Set where the round below is the kernel's own that no check passed, kept for want of any other.)
         let lastResort = false;
         // The round (or bevel) of these edges on this body, by every way there is - or the reason it can't be.
@@ -2529,6 +2534,20 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           const two = facesBeside(body, e);
           if (!two.length) throw new Error("That edge has no face beside it to measure the chamfer along");
           return two[f.flip && two.length > 1 ? 1 : 0];
+        };
+        // Distance and angle: the distance along the first face, the bevel leaning at the angle from it.
+        // (Where the kernel's own way of it fails, the second distance it comes to on a square corner.)
+        const da = chamferAngle(f);
+        const distanceAngle = (r: number) => {
+          besideTable(body);
+          try {
+            return body.chamfer((e: Edge) => (edges.some((x) => x.isSame(e)) ? { distance: r, angle: da!, selectedFace: (finder) => finder.inList([sideOf(e)]) } : null));
+          } catch (err) {
+            if (isFault(err)) throw err;
+            letGo(err);
+            const t = Math.tan((da! * Math.PI) / 180);
+            return body.chamfer((e: Edge) => (edges.some((x) => x.isSame(e)) ? { distances: [r, r * t] as [number, number], selectedFace: (finder) => finder.inList([sideOf(e)]) } : null));
+          }
         };
         const twoDistance = (r: number) => {
           // (The body's faces listed before the kernel's bevel is asked for, never first inside it: what is listed there
@@ -2546,13 +2565,13 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           });
         if (f.type === "fillet" && f.g2 && (r2 || f.chord)) throw new Error("Smooth (G2) takes one radius - set Type to Constant and Size to Radius");
         const edge = (r: number) =>
-          f.type === "fillet" && f.g2 ? g2Fillet(body, edges, r) : f.type === "fillet" ? (f.chord ? chordFillet(body, edges, r, r2 ? (r2 * r) / f.radius : r, !!f.flip) : r2 ? variable(r) : body.fillet(r, (finder) => finder.inList(edges))) : d2 ? twoDistance(r) : body.chamfer(r, (finder) => finder.inList(edges));
+          f.type === "fillet" && f.g2 ? g2Fillet(body, edges, r) : f.type === "fillet" ? (f.chord ? chordFillet(body, edges, r, r2 ? (r2 * r) / f.radius : r, !!f.flip) : r2 ? variable(r) : body.fillet(r, (finder) => finder.inList(edges))) : da ? distanceAngle(r) : d2 ? twoDistance(r) : body.chamfer(r, (finder) => finder.inList(edges));
         // What any round or bevel must be, whoever made it (the kernel, the app's own exact one, one edge after
         // another): a sound solid in one piece, and - on outside corners - no bigger than the body it was made on
         // (on inside corners, no smaller). The kernel can hand back, without a word, a shape that is none of these
         // on a body whose faces were pulled about: a round that took nearly three times what it should and was
         // not closed, a bevel that added an eighth of the body. Such a result is not taken; the next way is tried.
-        const plainKind = (f.type === "fillet" && !f.g2 && !r2 && !f.chord) || (f.type === "chamfer" && !d2);
+        const plainKind = (f.type === "fillet" && !f.g2 && !r2 && !f.chord) || (f.type === "chamfer" && !d2 && !da);
         const turns = plainKind ? edges.map((e) => edgeTurn(body, e)) : [];
         const allOut = turns.length > 0 && turns.every((k) => k === 1);
         const allIn = turns.length > 0 && turns.every((k) => k === -1);

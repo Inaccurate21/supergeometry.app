@@ -339,6 +339,8 @@ export interface EdgeFeature extends FeatureBase {
   radius: number;
   /** Chamfer, Two-Distance: the second distance (along the other face); missing: equal distances. */
   distance2?: number;
+  /** Chamfer, Distance and Angle: the bevel's angle (degrees) from the first face; the distance runs along that face. */
+  angle?: number;
   /** Chamfer, Two-Distance: the first distance goes along the other face of each edge.
    *  Fillet, Variable: the start and end radii swap ends. */
   flip?: boolean;
