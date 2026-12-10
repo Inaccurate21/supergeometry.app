@@ -7,6 +7,7 @@ import { pickFile } from "../io/insert";
 import { toDisplay } from "../units";
 import { parseOffsets } from "../sketch/sketchExtras";
 import { beltLength, knurlTeeth, pulleySizes } from "../kernel/generators";
+import { CHAINS, chainLinks, chainOf, sprocketSizes } from "../kernel/sprocket";
 import type { PanelItem } from "../ui/ui";
 import { FeatureOp } from "./featureOp";
 import { planeSlot } from "./slots";
@@ -16,9 +17,10 @@ const FIRST: Record<GeneratorFeature["kind"], Partial<GeneratorFeature>> = {
   knurl: { diameter: 20, length: 15, pitch: 1.2, depth: 0.5, pattern: "diamond", bore: 6 },
   pulley: { teeth: 20, width: 7, flanges: true, hubD: 16, hubL: 6, bore: 5, teeth2: 0, centres: 80, belt: true },
   hinge: { length: 40, leaf: 15, thick: 2.4, knuckles: 5, pin: 3, clearance: 0.4 },
+  sprocket: { chain: "08B", teeth: 17, hubD: 40, hubL: 10, bore: 12, teeth2: 0, centres: 200, belt: true },
 };
 const last: Partial<Record<GeneratorFeature["kind"], Partial<GeneratorFeature>>> = {};
-const NAMES = { knurl: "Knurl", pulley: "Pulley", hinge: "Print-in-place Hinge" };
+const NAMES = { knurl: "Knurl", pulley: "Pulley", hinge: "Print-in-place Hinge", sprocket: "Sprocket" };
 
 export class GeneratorOp extends FeatureOp<GeneratorFeature> {
   readonly id = "generator";
@@ -50,7 +52,9 @@ export class GeneratorOp extends FeatureOp<GeneratorFeature> {
       ? "A round grip with a knurl, standing on the plane, its middle at the plane's origin. Fuse it with a knob or a handle, or use it alone."
       : k === "pulley"
         ? "A timing pulley for a 2 mm pitch belt (as GT2), its middle at the plane's origin. With a second pulley's teeth: that one along X and the belt round both, and the belt's length to buy."
-        : "A hinge printed in one go, already together: one leaf holds the pin, the other turns on it. Print it flat as it lies; the clearance is the gap between the parts that move (0.3-0.5 mm on most printers).";
+        : k === "sprocket"
+          ? "A sprocket for roller chain, its middle at the plane's origin. With a second sprocket's teeth: that one along X, the chain round both, and its length in links."
+          : "A hinge printed in one go, already together: one leaf holds the pin, the other turns on it. Print it flat as it lies; the clearance is the gap between the parts that move (0.3-0.5 mm on most printers).";
   }
 
   private keep(): void {
@@ -89,6 +93,22 @@ export class GeneratorOp extends FeatureOp<GeneratorFeature> {
         this.num("Second pulley: teeth (0: none)", "teeth2", "int", { min: 0, onInput: (v) => ((f.teeth2 = v >= 10 ? v : 0), on()) }),
         ...(t2 >= 10 ? [this.num("Between their centres", "centres", "length", { min: 1, onInput: on }), { type: "toggle", label: "The belt too", value: f.belt ?? true, onChange: (v: boolean) => ((f.belt = v), again()) } as PanelItem] : []),
         { type: "chips", label: "Sizes", chips: [], empty: `Pitch Ø ${+d1.pitchD.toFixed(2)}, outside Ø ${+d1.outsideD.toFixed(2)}${belt ? `, belt ${+belt.toFixed(1)} mm (${Math.round(belt / 2)} teeth)` : ""}` },
+      ];
+    }
+    if (f.kind === "sprocket") {
+      const ch = chainOf(f.chain);
+      const s1 = sprocketSizes(f.teeth ?? 17, ch);
+      const t2 = f.teeth2 ?? 0;
+      const links = t2 >= 8 ? chainLinks(f.teeth ?? 17, t2, f.centres ?? 200, ch.p).links : 0;
+      return [
+        { type: "choice", label: "Chain", list: true, value: ch.id, options: CHAINS.map((c) => ({ id: c.id, label: `${c.id} (${c.p} mm)` })), onChange: (v) => ((f.chain = v), again()) },
+        this.num("Teeth", "teeth", "int", { min: 8, onInput: on }),
+        this.num("Hub Ø", "hubD", "length", { min: 0, onInput: on }),
+        this.num("Hub length (0: none)", "hubL", "length", { min: 0, onInput: on }),
+        this.num("Bore (0: none)", "bore", "length", { min: 0, onInput: on }),
+        this.num("Second sprocket: teeth (0: none)", "teeth2", "int", { min: 0, onInput: (v) => ((f.teeth2 = v >= 8 ? v : 0), on()) }),
+        ...(t2 >= 8 ? [this.num("Between their centres", "centres", "length", { min: 1, onInput: on }), { type: "toggle", label: "The chain too", value: f.belt ?? true, onChange: (v: boolean) => ((f.belt = v), again()) } as PanelItem] : []),
+        { type: "chips", label: "Sizes", chips: [], empty: `Pitch Ø ${+s1.pitchD.toFixed(2)}, outside Ø ${+s1.outsideD.toFixed(2)}${links ? `, chain ${links} links` : ""}` },
       ];
     }
     return [

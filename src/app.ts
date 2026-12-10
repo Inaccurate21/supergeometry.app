@@ -2321,6 +2321,7 @@ export class App implements AppContext {
           { id: "bolt", label: "Bolt & Nut", icon: "thread", row: "Mechanical", sub: "any thread, head and nut; holes that fit", run: () => this.setTool(new BoltOp(this, this.pickedPlane())) },
           { id: "fits", label: "Fits (ISO 286)", icon: "ruler", row: "Mechanical", sub: "hole and shaft limits", run: () => void fitCalculator(this) },
           { id: "gear", label: "Gear", icon: "patternCircular", row: "Mechanical", sub: "spur gear, or a meshing pair", run: () => this.setTool(new GearOp(this, null)) },
+          { id: "sprocket", label: "Sprocket & Chain", icon: "patternCircular", row: "Mechanical", sub: "roller chain sprockets (ISO / ANSI) and the chain round them", run: () => this.setTool(new GeneratorOp(this, "sprocket", this.pickedPlane())) },
           { id: "pulley", label: "Pulley & Belt", icon: "patternCircular", row: "Mechanical", sub: "timing pulleys (2 mm pitch) and the belt round them", run: () => this.setTool(new GeneratorOp(this, "pulley", this.pickedPlane())) },
           { id: "knurl", label: "Knurl", icon: "thread", row: "Mechanical", sub: "a grip: diamond or straight", run: () => this.setTool(new GeneratorOp(this, "knurl", this.pickedPlane())) },
           { id: "hinge", label: "Print-in-place Hinge", icon: "rotateAxis", row: "Production", sub: "printed in one piece, already together", run: () => this.setTool(new GeneratorOp(this, "hinge", this.pickedPlane())) },

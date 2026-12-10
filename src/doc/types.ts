@@ -1111,7 +1111,9 @@ export interface GearFeature extends FeatureBase {
  */
 export interface GeneratorFeature extends FeatureBase {
   type: "generator";
-  kind: "knurl" | "pulley" | "hinge";
+  kind: "knurl" | "pulley" | "hinge" | "sprocket";
+  /** Sprocket: the roller chain's size (kernel/sprocket.ts CHAINS: "08B", "ANSI 40"...). */
+  chain?: string;
   plane: PlaneDef;
   diameter?: number;
   length?: number;

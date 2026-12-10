@@ -1220,6 +1220,57 @@ export const DEMOS: Record<string, Demo> = {
       for (let y = -W + 2 + off; y < W - 2; y += 8) s.line(P(d, Math.max(-W + 2, y), T + 0.05), P(d, Math.min(W - 2, y + 6), T + 0.05), DARK, false, 2.2);
     }
   },
+  sprocket: (t, s) => {
+    // Two sprockets on the ground plane, the chain's rollers running round both, turning.
+    ground(s);
+    say(s, t, 0, "Sprocket & Chain: pick the chain size and the teeth...");
+    say(s, t, 0.4, "...a second sprocket's teeth and how far apart: the chain round both, and its length in links.");
+    const grow = span(t, 0.02, 0.3);
+    const two = span(t, 0.38, 0.6);
+    const run = t > 0.6 ? (t - 0.6) * 2.4 : 0;
+    const [z1, z2, C] = [14, 9, 36];
+    const p = 4.6;
+    const [r1, r2] = [p / (2 * Math.sin(Math.PI / z1)), p / (2 * Math.sin(Math.PI / z2))];
+    const gearAt = (cx: number, r: number, z: number, turn: number, k: number, col: string) => {
+      const pts: V[] = [];
+      for (let i = 0; i < z * 6; i++) {
+        const a = (i / (z * 6)) * 2 * Math.PI + turn;
+        const q = i % 6;
+        const rr = (q === 0 ? r - 0.9 : q === 3 ? r + 1.1 : r + 0.6) * k;
+        pts.push([cx + rr * Math.cos(a), rr * Math.sin(a), 0]);
+      }
+      s.prism(pts, [0, 0, 2.2], col);
+    };
+    gearAt(-C / 2, r1, z1, run, ease(grow), grow < 1 ? ADD : GREY);
+    if (two > 0) gearAt(C / 2, r2, z2, (run * z1) / z2, ease(two), two < 1 ? ADD : GREY);
+    if (two >= 1) {
+      // The rollers round both pitch circles, moving along as it turns.
+      const b = Math.asin((r1 - r2) / C);
+      const up = Math.PI / 2 + b;
+      const seg: [number, (u: number) => V][] = [
+        [r1 * (2 * Math.PI - 2 * up), (u) => [-C / 2 + r1 * Math.cos(up + u / r1), r1 * Math.sin(up + u / r1), 1.1]],
+        [Math.hypot(C, r1 - r2) * Math.cos(b), (u) => { const a: V = [-C / 2 + r1 * Math.cos(-up), r1 * Math.sin(-up), 1.1]; const e: V = [C / 2 + r2 * Math.cos(-up), r2 * Math.sin(-up), 1.1]; const k = u / (Math.hypot(C, r1 - r2) * Math.cos(b)); return [lerp(a[0], e[0], k), lerp(a[1], e[1], k), 1.1] as V; }],
+        [r2 * 2 * up, (u) => [C / 2 + r2 * Math.cos(-up + u / r2), r2 * Math.sin(-up + u / r2), 1.1]],
+        [Math.hypot(C, r1 - r2) * Math.cos(b), (u) => { const a: V = [C / 2 + r2 * Math.cos(up), r2 * Math.sin(up), 1.1]; const e: V = [-C / 2 + r1 * Math.cos(up), r1 * Math.sin(up), 1.1]; const k = u / (Math.hypot(C, r1 - r2) * Math.cos(b)); return [lerp(a[0], e[0], k), lerp(a[1], e[1], k), 1.1] as V; }],
+      ];
+      const total = seg.reduce((x, q) => x + q[0], 0);
+      const n = 2 * Math.round(total / p / 2);
+      const pts: V[] = [];
+      for (let i = 0; i < n; i++) {
+        let d = (((i * total) / n + run * r1) % total + total) % total;
+        for (const [L, f] of seg) {
+          if (d <= L) {
+            pts.push(f(d));
+            break;
+          }
+          d -= L;
+        }
+      }
+      s.path(pts, "#5c6370", false, true, 7, 7);
+      for (const q of pts) s.disc([q[0], q[1]], 0.9, 2.4, "#d0d4da");
+      s.text([0, 0, 16], `${n} links`, ADD);
+    }
+  },
   cpoint: (t, s) => {
     // A point put on a corner, then one halfway between two corners; then a plane's corner snapping to it.
     ground(s);

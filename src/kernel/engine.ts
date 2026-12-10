@@ -84,6 +84,7 @@ import { BEARING, DOWELS, HEX, SOCKET, WASHER } from "../doc/stdParts";
 import { planBolt } from "../doc/bolts";
 import { jointPlan } from "./boxJoint";
 import { hingeSlots } from "./livingHinge";
+import { chainLinks, chainOf, chainPath, sprocketOutline, sprocketSizes } from "./sprocket";
 import { cutList, frameLayout, frameSegments, halfSpace as slabOff, memberSolid, profileFault, profileName } from "./frame";
 import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceMesh } from "./meshing";
 import { loftInLine } from "./loftAlign";
@@ -4197,6 +4198,49 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             const outer = twoCircleHull(d1.outsideD / 2 + 1.0, [C, 0], d2.outsideD / 2 + 1.0);
             const inner = twoCircleHull(d1.outsideD / 2 + 0.05, [C, 0], d2.outsideD / 2 + 0.05);
             bodies.set(`${f.id}:3`, fuzzyBoolean("cut", prism(outer, 0.3, W - 0.3), prism(inner, -1, W + 1)) as Shape3D);
+          }
+        }
+        return;
+      }
+      if (f.kind === "sprocket") {
+        const ch = chainOf(f.chain);
+        const teeth = Math.round(pos(f.teeth, "The teeth"));
+        if (teeth < 8 || teeth > 150) throw new Error("A sprocket has from 8 to 150 teeth");
+        const bore = f.bore ?? 0;
+        const make = (t: number, cu: number) => {
+          const sz = sprocketSizes(t, ch);
+          if (bore >= sz.rootD - 4) throw new Error(`The bore is too big for ${t} teeth`);
+          const W = sz.width;
+          let p = prism(sprocketOutline(t, ch).map(([u, v]) => [u + cu, v] as P2), -W / 2, W / 2);
+          const hubL = f.hubL ?? 0;
+          const hubD = f.hubD ?? 0;
+          if (hubL > 0 && hubD > bore) p = fuzzyBoolean("fuse", p, round(Math.min(hubD, sz.rootD - 2) / 2, -W / 2 - hubL, -W / 2 + 0.01, cu)) as Shape3D;
+          if (bore > 0) p = fuzzyBoolean("cut", p, round(bore / 2, -W / 2 - hubL - 1, W / 2 + 1, cu)) as Shape3D;
+          return p;
+        };
+        const s1 = sprocketSizes(teeth, ch);
+        bodies.set(f.id, make(teeth, 0));
+        editNotes.push(`${ch.id}: pitch Ø ${+s1.pitchD.toFixed(2)}, outside Ø ${+s1.outsideD.toFixed(2)}, tooth width ${+s1.width.toFixed(2)}.`);
+        const t2 = Math.round(f.teeth2 ?? 0);
+        if (t2 >= 8) {
+          const C = pos(f.centres, "The distance between the sprockets");
+          const s2 = sprocketSizes(t2, ch);
+          if (C <= (s1.outsideD + s2.outsideD) / 2 + 2) throw new Error("The sprockets are too close: they touch");
+          bodies.set(`${f.id}:2`, make(t2, C));
+          const { exact, links } = chainLinks(teeth, t2, C, ch.p);
+          editNotes.push(`Chain: ${links} links (${+(links * ch.p).toFixed(1)} mm); ${+exact.toFixed(2)} pitches at this distance - ratio ${teeth}:${t2}.`);
+          if (f.belt ?? true) {
+            // The chain: its rollers evenly round both pitch circles, the plates either side as one band each.
+            const [r1, r2] = [s1.pitchD / 2, s2.pitchD / 2];
+            const h = 0.86 * ch.p;
+            const th = Math.max(0.6, 0.12 * ch.p);
+            const b = ch.b1 / 2;
+            const band = (z0: number, z1: number) => fuzzyBoolean("cut", prism(twoCircleHull(r1 + h / 2, [C, 0], r2 + h / 2), z0, z1), prism(twoCircleHull(r1 - h / 2, [C, 0], r2 - h / 2), z0 - 1, z1 + 1)) as Shape3D;
+            const rollers = chainPath(r1, r2, C, links).map(([u, v]) => round(ch.d1 / 2, -b, b, u, v));
+            const pins = chainPath(r1, r2, C, links).map(([u, v]) => round(ch.d1 * 0.36, -b - th, b + th, u, v));
+            let chain = fuzzyBoolean("fuse", band(-b - th, -b), band(b, b + th)) as Shape3D;
+            chain = fuzzyBoolean("fuse", chain, makeCompound([...rollers, ...pins]) as unknown as Shape3D) as Shape3D;
+            bodies.set(`${f.id}:3`, chain);
           }
         }
         return;
