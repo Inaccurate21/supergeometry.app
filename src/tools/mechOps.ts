@@ -206,8 +206,15 @@ export class BoltOp extends FeatureOp<BoltFeature> {
   protected hint(): string {
     const f = this.feature;
     const p = planBolt(f);
-    const bits = [p.fault ?? `${f.size}: pitch ${+p.size.pitch.toFixed(4)} mm, tap drill ${p.size.tap} mm${p.hole ? `, through hole ${+p.hole.toFixed(2)} mm` : ""}${p.recess?.kind === "bore" ? `, counterbore ${p.recess.dia} × ${p.recess.depth}` : p.recess?.kind === "sink" ? `, countersink ${p.recess.dia}` : ""}.`, ...p.notes];
-    return `Tap the flat face the head sits on: the shank goes through, the nut under the parts (Grip: how thick they are). ${bits.join(" ")}`;
+    const n = (v: number) => +v.toFixed(3);
+    let more = p.fault ?? `${f.size}: pitch ${n(p.size.pitch)} mm, tap drill ${p.size.tap} mm`;
+    if (!p.fault && p.hole) {
+      more += `; through hole ${n(p.hole)} mm`;
+      if (p.recess?.kind === "bore") more += `, counterbore ${p.recess.dia} × ${p.recess.depth}`;
+      if (p.recess?.kind === "sink") more += `, countersink ${p.recess.dia}`;
+    }
+    if (!p.fault) more += ".";
+    return `Tap the flat face the head sits on: the shank goes through, the nut under the parts (Grip: how thick they are). ${more}`;
   }
 
   private changed(): void {
