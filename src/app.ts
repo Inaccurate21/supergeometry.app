@@ -5,7 +5,7 @@ import { circleAxis } from "./tools/slots";
 import { CurvePointPlaneOp, EdgeAnglePlaneOp, FacePointPlaneOp, ThreePointPlaneOp } from "./tools/planeOps";
 import { PlanesAxisOp, TwoPointAxisOp, surfaceAxis } from "./tools/axisOps";
 import { ImprintOp, WrapOp } from "./tools/wrapOps";
-import { DocStore, parseProject } from "./doc/store";
+import { DocStore, parseProject, renameBodies } from "./doc/store";
 import { SUPPORT, openSupport, showSupport } from "./ui/support";
 import { currentProjectId, forgetProject, keepProject, libraryEntries, newProjectId, projectText, renameProject, setCurrentProject } from "./doc/library";
 import { showLibrary } from "./ui/library";
@@ -1585,14 +1585,7 @@ export class App implements AppContext {
       d.features = [...made, ...sketches];
       if (!keepVars) d.variables = [];
       d.historyGroups = undefined;
-      const re = (id: string) => renamed.get(id) ?? id;
-      const reKeys = <T,>(r: Record<string, T> | undefined) => (r ? Object.fromEntries(Object.entries(r).map(([k, x]) => [re(k), x])) : r);
-      d.names = reKeys(d.names)!;
-      d.colors = reKeys(d.colors);
-      d.opacity = reKeys(d.opacity);
-      d.materials = reKeys(d.materials);
-      d.hidden = d.hidden.map(re);
-      d.folders = d.folders?.map((f) => ({ ...f, items: f.items.map(re) }));
+      renameBodies(d, renamed);
     });
     this.ui.toast(`History merged: ${made.length} bod${made.length === 1 ? "y" : "ies"}${keepSketches ? ", the sketches kept" : ""}`);
   }
