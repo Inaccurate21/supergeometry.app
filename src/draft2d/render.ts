@@ -204,7 +204,8 @@ export function entSVG(e: Ent2D, d: Draft2D, look: Look, depth = 0, forceInk?: s
   const sw = look.lwScale !== null ? `stroke-width="${f(width)}"` : `stroke-width="${width}" vector-effect="non-scaling-stroke"`;
   const lt = e.linetype ?? layer?.linetype ?? "continuous";
   const pat = LINETYPES.find((x) => x[0] === lt)?.[2] ?? [];
-  const k = d.ltscale * (look.lwScale !== null ? 1 : 1);
+  // (Dashes are drawing units times the linetype scale; on the screen, in pixels at the zoom.)
+  const k = d.ltscale * (look.lwScale !== null ? 1 : look.px ?? 1);
   const dash = pat.length ? ` stroke-dasharray="${pat.map((v) => f(Math.max(v * k, look.lwScale !== null ? 0.05 / look.lwScale : 0.01))).join(" ")}"` : "";
   const stroke = `stroke="${ink}" ${sw}${dash} fill="none" stroke-linecap="round" stroke-linejoin="round"`;
   const pick = look.picked?.has(e.id) && depth === 0;

@@ -46,6 +46,7 @@ import { found, marked, MeasureTool, remeasured } from "./tools/measure";
 import { BimTool } from "./bim/bimTool";
 import { openSheet } from "./bim/sheet";
 import { openDrawing } from "./bim/drawing";
+import { modeSwitch, toggleDraft2D } from "./draft2d/workspace";
 import { ItemsPanel } from "./ui/items";
 import { OffsetEdgeOp } from "./tools/offsetEdge";
 import { faceFreeformTool } from "./tools/faceFreeform";
@@ -2585,6 +2586,7 @@ export class App implements AppContext {
               { id: "bimMaterials", label: "Materials", icon: "bim", sub: "a real material for each body", run: () => this.setTool(new BimTool(this)) },
               { id: "bimSheet", label: "Technical Sheet", icon: "sheet", sub: "parts list, masses, data", run: () => void openSheet(this) },
               { id: "bimDrawings", label: "Drawings", icon: "drawing", sub: "views with dimensions", run: () => void openDrawing(this) },
+              { id: "draft2d", label: "2D Design", icon: "line", sub: "drafting with layers, commands and printing", run: () => toggleDraft2D(this) },
               { id: "bimAssemblies", label: "Assemblies", icon: "assembly", sub: "joints: how the parts move", beta: true, run: () => this.setTool(new AssemblyTool(this)) },
             ],
           },
@@ -2622,6 +2624,7 @@ export class App implements AppContext {
           { id: "fit", label: "Fit the view", icon: "fit", run: () => this.fit() },
           { id: "search", label: "Search commands", icon: "search", run: () => this.searchCommands() },
           { id: "drawings", label: "Drawings", icon: "drawing", run: () => void openDrawing(this) },
+          { id: "draft2dP", label: "2D Design", icon: "line", run: () => toggleDraft2D(this) },
           { id: "sheet", label: "Technical Sheet", icon: "sheet", run: () => void openSheet(this) },
           { id: "shortcuts", label: "Keyboard shortcuts", icon: "menu", run: () => showShortcuts() },
         ],
@@ -3393,6 +3396,8 @@ export class App implements AppContext {
     // (Editable text, not an input: a phone's browser hung its autofill bar -
     // passwords, cards, addresses - over the screen for an input.)
     const name = document.getElementById("project-name") as HTMLElement;
+    // The 2D / 3D switch: 2D design (drafting with layers) over the model, or back.
+    name.after(modeSwitch(false, () => toggleDraft2D(this)));
     name.contentEditable = "plaintext-only";
     if (name.contentEditable !== "plaintext-only") name.contentEditable = "true";
     const typed = () => (name.textContent ?? "").replace(/\s+/g, " ").trim();

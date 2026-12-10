@@ -1817,7 +1817,7 @@ const ZOOM: CommandDef = {
   icon: "fit",
   hint: "E: everything, W: a window, P: the view before, or a factor (2: twice as close)",
   run: async (c) => {
-    const v = await c.ask.point("[All/Extents/Window/Previous] or a window's first corner", { keywords: ["All", "Extents", "Window", "Previous"] });
+    const v = await c.ask.point("Window's first corner [All/Extents/Window/Previous]", { keywords: ["All", "Extents", "Window", "Previous"] });
     if (v === "All" || v === "Extents") return c.view?.("extents");
     if (v === "Previous") return c.view?.("previous");
     const a = v === "Window" ? await point(c, "First corner") : isPoint(v) ? v : null;

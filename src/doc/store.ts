@@ -1,3 +1,4 @@
+import { cleanDraft } from "../draft2d/types";
 import { entityPolylines } from "../sketch/curves";
 import { arrangement, pointInRegion, regionRef } from "../sketch/regions";
 import { pointInPoly } from "../sketch/curves";
@@ -666,6 +667,7 @@ function cleanRender(r: unknown): ProjectDoc["render"] {
 export function migrate(raw: unknown): ProjectDoc {
   const out = migrate0(raw);
   cleanLooks(out);
+  if (out.draft2d !== undefined) out.draft2d = cleanDraft(out.draft2d);
   // Configurations from a file: names, values as text, step ids as text (anything else dropped).
   if (out.configurations !== undefined) {
     const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);

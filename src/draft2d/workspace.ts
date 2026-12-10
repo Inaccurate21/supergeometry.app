@@ -1,0 +1,2080 @@
+/**
+ * 2D design's workspace: the drawing on a dark field, the tools at the left,
+ * the command line and the drafting aids (grid, snap, ortho, polar, object
+ * snaps, lineweights) at the bottom, and the layers and the picked objects'
+ * properties at the right. Turned on and off by the 2D / 3D switch.
+ */
+import type { AppContext } from "../tools/tool";
+import { el, type MenuRow } from "../ui/ui";
+import { icons, type IconName } from "../ui/icons";
+import { tr } from "../i18n";
+import { add, angleOf, apply, boxOf, crossings, dist, distTo, ellipseAt, entCrossings, insertMap, mul, norm, perp, pieceNearest, piecesOf, polar, rotateAbout, snapsOf, sub, unit, type Snap, type SnapKind, type Piece } from "./geom";
+import { arc3, areaOf, pathLength } from "./ops";
+import { Cancel, describe, findCommand, parsePoint, suggest, type Ask, type CommandDef, type Ctx } from "./commands";
+import { drawingBody, draftToDXF, entSVG, extents, HATCH_NAMES, shown, type Look } from "./render";
+import { cleanDraft, DEFAULT_LAYER, entId, LINETYPES, LINEWEIGHTS, type Draft2D, type Ent2D, type Layer2D, type Linetype2D, type V2 } from "./types";
+import { openPlot, type PlotSource } from "../ui/plot";
+
+const ICON: Record<string, IconName> = {
+  LINE: "line", PLINE: "joinCurves", CIRCLE: "circle", ARC: "arc", RECTANG: "rect", POLYGON: "polygon", ELLIPSE: "ellipse", SPLINE: "spline", POINT: "sketchPoint",
+  XLINE: "construction", RAY: "construction", DONUT: "circle", SLOT: "slot", HATCH: "hatch", BLOCK: "component", INSERT: "insert", TEXT: "text", MTEXT: "text",
+  MLEADER: "leader", TABLE: "sheet", DIMLINEAR: "dimension", DIMALIGNED: "dimension", DIMANGULAR: "dimension", DIMRADIUS: "dimension", DIMDIAMETER: "dimension",
+  DIMARC: "dimension", DIMORDINATE: "dimension", DIMCONTINUE: "dimension", DIMBASELINE: "dimension", REVCLOUD: "cloud", FIND: "search", ERASE: "trash", MOVE: "move",
+  COPY: "copy", ROTATE: "rotateAxis", SCALE: "scale", MIRROR: "mirror", OFFSET: "offset", TRIM: "trim", EXTEND: "extend", FILLET: "sketchFillet", CHAMFER: "chamfer",
+  ARRAY: "patternLinear", EXPLODE: "ungroup", JOIN: "joinCurves", BREAK: "breakLine", BREAKATPOINT: "breakLine", STRETCH: "moveEdge", LENGTHEN: "extend",
+  MATCHPROP: "color", ALIGN: "alignLine", DIVIDE: "sketchPoint", MEASURE: "sketchPoint", OVERKILL: "trash", DIST: "measure", AREA: "measure", ID: "sketchPoint",
+  LIST: "menu", LAYER: "folder", LAYMCUR: "folder", LAYMCH: "folder", LAYOFF: "eyeOff", LAYFRZ: "folder", LAYLCK: "folder", LAYULK: "folder", LAYISO: "isolate",
+  LAYUNISO: "isolate", LAYON: "eye", ZOOM: "fit", PLOT: "share", DXFOUT: "file", DXFIN: "file", PROPERTIES: "options", UNDO: "undo", REDO: "redo", SELECTALL: "selectAll",
+  SELECTSIMILAR: "selectAll", UNITS: "ruler",
+};
+
+/** The tools at the left, in groups (the rest are typed). */
+const PALETTE: [string, string[]][] = [
+  ["Draw", ["LINE", "PLINE", "CIRCLE", "ARC", "RECTANG", "POLYGON", "ELLIPSE", "SPLINE", "SLOT", "XLINE", "POINT", "HATCH", "DONUT", "BLOCK", "INSERT"]],
+  ["Annotate", ["TEXT", "MTEXT", "MLEADER", "DIMLINEAR", "DIMALIGNED", "DIMANGULAR", "DIMRADIUS", "DIMDIAMETER", "DIMARC", "DIMORDINATE", "DIMCONTINUE", "DIMBASELINE", "TABLE", "REVCLOUD", "FIND"]],
+  ["Modify", ["MOVE", "COPY", "ROTATE", "SCALE", "MIRROR", "OFFSET", "TRIM", "EXTEND", "FILLET", "CHAMFER", "ARRAY", "STRETCH", "LENGTHEN", "BREAK", "JOIN", "EXPLODE", "ALIGN", "MATCHPROP", "DIVIDE", "MEASURE", "OVERKILL", "ERASE"]],
+  ["Inquiry", ["DIST", "AREA", "ID", "LIST"]],
+  ["Layers", ["LAYER", "LAYMCUR", "LAYMCH", "LAYOFF", "LAYFRZ", "LAYLCK", "LAYULK", "LAYISO", "LAYUNISO", "LAYON"]],
+];
+
+const SNAP_NAMES: [SnapKind, string][] = [
+  ["end", "Endpoint"],
+  ["mid", "Midpoint"],
+  ["cen", "Centre"],
+  ["gcen", "Geometric centre"],
+  ["quad", "Quadrant"],
+  ["int", "Intersection"],
+  ["perp", "Perpendicular"],
+  ["tan", "Tangent"],
+  ["node", "Node"],
+  ["ins", "Insertion"],
+  ["ext", "Extension"],
+  ["near", "Nearest"],
+];
+
+interface Aids {
+  grid: boolean;
+  snap: boolean;
+  ortho: boolean;
+  polar: boolean;
+  osnap: boolean;
+  lwt: boolean;
+  dyn: boolean;
+  gridStep: number;
+  snapStep: number;
+  polarDeg: number;
+  modes: SnapKind[];
+  palette: boolean;
+  side: "props" | "layers" | "none";
+}
+const AIDS_KEY = "sg.draft2d.aids";
+const defaultAids = (): Aids => ({ grid: true, snap: false, ortho: false, polar: true, osnap: true, lwt: true, dyn: true, gridStep: 10, snapStep: 1, polarDeg: 15, modes: ["end", "mid", "cen", "quad", "int", "perp", "node", "ins", "ext"], palette: true, side: "props" });
+const loadAids = (): Aids => {
+  try {
+    return { ...defaultAids(), ...JSON.parse(localStorage.getItem(AIDS_KEY) ?? "{}") };
+  } catch {
+    return defaultAids();
+  }
+};
+
+const COLORS: [string, string][] = [["#ff0000", "Red"], ["#ffff00", "Yellow"], ["#00ff00", "Green"], ["#00ffff", "Cyan"], ["#0000ff", "Blue"], ["#ff00ff", "Magenta"], ["#ffffff", "White"], ["#808080", "Grey"], ["#c0c0c0", "Light grey"], ["#ff7f00", "Orange"], ["#7f3f00", "Brown"]];
+
+let openNow: { close: () => void } | null = null;
+export const isDraft2DOpen = (): boolean => !!openNow;
+export const closeDraft2D = (): void => openNow?.close();
+
+/** Turn 2D design on (or off, when it's on). */
+export function toggleDraft2D(app: AppContext): void {
+  if (openNow) openNow.close();
+  else openDraft2D(app);
+}
+
+export function openDraft2D(app: AppContext): void {
+  if (openNow) return;
+  const store = app.store;
+  let aids = loadAids();
+  const saveAids = () => {
+    try {
+      localStorage.setItem(AIDS_KEY, JSON.stringify(aids));
+    } catch {
+      // (Private window: the aids aren't kept.)
+    }
+  };
+
+  // ---- The drawing: kept in the project (undo is the project's).
+  let cache: { raw: unknown; d: Draft2D } | null = null;
+  const doc = (): Draft2D => {
+    const raw = (store.doc as { draft2d?: unknown }).draft2d;
+    if (!cache || cache.raw !== raw) cache = { raw, d: cleanDraft(raw) };
+    return cache.d;
+  };
+  const commit = (fn: (d: Draft2D) => void) =>
+    store.commit((pd) => {
+      const d = structuredClone(cleanDraft((pd as { draft2d?: unknown }).draft2d));
+      fn(d);
+      (pd as { draft2d?: Draft2D }).draft2d = d;
+    });
+  const layerOf = (name: string) => doc().layers.find((l) => l.name === name);
+
+  // ---- The workspace
+  const back = el("div", "d2-ws");
+  const bar = el("div", "d2-bar");
+  const sw = modeSwitch(true, () => close());
+  const title = el("span", "d2-title", "2D design");
+  const layerBtn = el("button", "d2-layer-btn");
+  layerBtn.title = "The current layer: new objects go on it (tap for the list)";
+  const propLook = el("div", "d2-look");
+  const colorBtn = el("button", "text-btn d2-look-btn");
+  colorBtn.title = "Colour of new objects (ByLayer: the layer's)";
+  const ltBtn = el("button", "text-btn d2-look-btn");
+  ltBtn.title = "Linetype of new objects";
+  const lwBtn = el("button", "text-btn d2-look-btn");
+  lwBtn.title = "Lineweight of new objects";
+  propLook.append(colorBtn, ltBtn, lwBtn);
+  const undoBtn = iconBtn("undo", "Undo (Ctrl+Z)");
+  const redoBtn = iconBtn("redo", "Redo (Ctrl+Y)");
+  const layersBtn = el("button", "text-btn", "Layers");
+  const propsBtn = el("button", "text-btn", "Properties");
+  const plotBtn = el("button", "text-btn", "Print / PDF");
+  const fileBtn = el("button", "text-btn", "DXF");
+  fileBtn.title = "Save as DXF (with layers), or open a DXF file";
+  const closeBtn = el("button", "bim-close");
+  closeBtn.innerHTML = icons.close;
+  closeBtn.title = "Back to 3D";
+  bar.append(sw, title, layerBtn, propLook, undoBtn, redoBtn, layersBtn, propsBtn, plotBtn, fileBtn, closeBtn);
+
+  const work = el("div", "d2-work");
+  const palette = el("div", "d2-palette");
+  const stage = el("div", "d2-stage");
+  const side = el("div", "d2-side");
+  work.append(palette, stage, side);
+
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.classList.add("d2-svg");
+  const gGrid = document.createElementNS(NS, "g");
+  const gWorld = document.createElementNS(NS, "g");
+  const gBody = document.createElementNS(NS, "g");
+  const gPrev = document.createElementNS(NS, "g");
+  gPrev.classList.add("d2-preview");
+  gWorld.append(gBody, gPrev);
+  const gUi = document.createElementNS(NS, "g");
+  svg.append(gGrid, gWorld, gUi);
+  stage.append(svg);
+  const tip = el("div", "d2-tip");
+  tip.hidden = true;
+  stage.append(tip);
+  const viewBox = el("div", "d2-viewbtns");
+  const zExt = iconBtn("fit", "Zoom to everything (double click the wheel)");
+  const zIn = el("button", "d2-zbtn", "+");
+  const zOut = el("button", "d2-zbtn", "−");
+  viewBox.append(zIn, zOut, zExt);
+  stage.append(viewBox);
+
+  const cmd = el("div", "d2-cmd");
+  const history = el("div", "d2-history");
+  const line = el("div", "d2-cmdline");
+  const promptEl = el("span", "d2-prompt", "Command:");
+  const kwEl = el("span", "d2-kws");
+  const input = el("input", "d2-input");
+  input.spellcheck = false;
+  input.autocomplete = "off";
+  input.setAttribute("autocapitalize", "off");
+  input.placeholder = "Type a command (L, C, TR…) or coordinates";
+  const sugg = el("div", "d2-sugg");
+  sugg.hidden = true;
+  line.append(promptEl, kwEl, input);
+  cmd.append(history, line, sugg);
+
+  const status = el("div", "d2-status");
+  const coords = el("span", "d2-coords no-tr", "0, 0");
+  status.append(coords);
+  const toggles: [keyof Aids, string, string][] = [
+    ["grid", "GRID", "Grid (F7)"],
+    ["snap", "SNAP", "Snap to the grid's steps (F9)"],
+    ["ortho", "ORTHO", "Only across and up (F8; hold Shift for the other way)"],
+    ["polar", "POLAR", "Polar tracking: angles snap to steps (F10)"],
+    ["osnap", "OSNAP", "Object snaps: ends, middles, centres... (F3; right click for which)"],
+    ["lwt", "LWT", "Show lineweights"],
+    ["dyn", "DYN", "Lengths and angles by the pointer"],
+  ];
+  const toggleEls = new Map<keyof Aids, HTMLButtonElement>();
+  for (const [k, label, t] of toggles) {
+    const b = el("button", "d2-toggle no-tr", label);
+    b.title = tr(t);
+    b.addEventListener("click", () => ((aids = { ...aids, [k]: !aids[k] }), saveAids(), refreshStatus(), renderAll()));
+    b.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      aidsMenu(k, e.clientX, e.clientY);
+    });
+    toggleEls.set(k, b);
+    status.append(b);
+  }
+  const aidsSet = el("button", "d2-toggle", "⚙");
+  aidsSet.title = "Grid, snap, polar and object snap settings";
+  aidsSet.addEventListener("click", (e) => aidsMenu("osnap", e.clientX, e.clientY));
+  status.append(aidsSet);
+
+  back.append(bar, work, cmd, status);
+  document.body.append(back);
+  document.body.classList.add("d2-on");
+
+  // ---- Camera: the middle of the view (drawing units), px per unit.
+  const cam = { cx: 0, cy: 0, k: 4 };
+  let W = 800;
+  let H = 600;
+  const toScreen = (p: V2): V2 => [(p[0] - cam.cx) * cam.k + W / 2, H / 2 - (p[1] - cam.cy) * cam.k];
+  const toWorld = (x: number, y: number): V2 => [(x - W / 2) / cam.k + cam.cx, (H / 2 - y) / cam.k + cam.cy];
+  const local = (e: { clientX: number; clientY: number }): [number, number] => {
+    const r = svg.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top];
+  };
+  const prevViews: (typeof cam)[] = [];
+  const fitBox = (b: [V2, V2] | null, margin = 0.08) => {
+    if (!b) return;
+    prevViews.push({ ...cam });
+    const w = Math.max(b[1][0] - b[0][0], 1e-6);
+    const h = Math.max(b[1][1] - b[0][1], 1e-6);
+    cam.cx = (b[0][0] + b[1][0]) / 2;
+    cam.cy = (b[0][1] + b[1][1]) / 2;
+    cam.k = Math.min(W / (w * (1 + 2 * margin)), H / (h * (1 + 2 * margin)));
+    if (!Number.isFinite(cam.k) || cam.k <= 0) cam.k = 4;
+    renderAll();
+  };
+  const zoomExtents = () => fitBox(extents(doc()) ?? [[-50, -30], [150, 100]]);
+  const zoomAt = (sx: number, sy: number, f: number) => {
+    const p = toWorld(sx, sy);
+    cam.k = Math.min(1e6, Math.max(1e-6, cam.k * f));
+    const q = toWorld(sx, sy);
+    cam.cx += p[0] - q[0];
+    cam.cy += p[1] - q[1];
+    renderView();
+  };
+
+  // ---- State
+  let selection = new Set<string>();
+  let hover: string | null = null;
+  let cursor: V2 = [0, 0];
+  let cursorPx: [number, number] = [0, 0];
+  let snapNow: Snap | null = null;
+  let track: { from: V2; ang: number } | null = null;
+  let windowSel: { a: [number, number]; b: [number, number] } | null = null;
+  let hotGrip: { id: string; i: number; from: V2 } | null = null;
+  let lastCommand: CommandDef | null = null;
+  const mem: Record<string, unknown> = {};
+  /** Picks of the running command's "select objects". */
+  let picking = new Set<string>();
+  /** Points tracked for extension snaps (the ends hovered lately). */
+  let acquired: V2[] = [];
+
+  /** What the command is waiting for. */
+  type Pending =
+    | { kind: "point"; prompt: string; o: Parameters<Ask["point"]>[1]; resolve: (v: V2 | string | null) => void }
+    | { kind: "select"; prompt: string; o: Parameters<Ask["select"]>[1]; resolve: (v: Ent2D[]) => void }
+    | { kind: "pick"; prompt: string; o: Parameters<Ask["pick"]>[1]; resolve: (v: { e: Ent2D; at: V2 } | string | null) => void }
+    | { kind: "num"; prompt: string; o: Parameters<Ask["num"]>[1]; resolve: (v: number | string | null) => void }
+    | { kind: "text"; prompt: string; o: Parameters<Ask["text"]>[1]; resolve: (v: string | null) => void };
+  let pending: Pending | null = null;
+  let rejectNow: ((e: Error) => void) | null = null;
+  let running: CommandDef | null = null;
+
+  const say = (msg: string, cls = "") => {
+    const r = el("div", `d2-hline ${cls}`);
+    r.textContent = tr(msg);
+    history.append(r);
+    while (history.childElementCount > 200) history.firstElementChild?.remove();
+    history.scrollTop = history.scrollHeight;
+  };
+  /** A keyword answers when typed whole, by its capital letters (pAth: A), or by its first letter when no other has it. */
+  const keyword = (typed: string, kws: string[] | undefined): string | null => {
+    if (!kws?.length) return null;
+    const t = typed.trim().toLowerCase();
+    if (!t) return null;
+    for (const k of kws) if (k.toLowerCase() === t) return k;
+    for (const k of kws) {
+      const caps = k.replace(/[^A-Z0-9]/g, "").toLowerCase();
+      if (caps && caps === t && /[a-z]/.test(k.slice(1))) return k;
+    }
+    const first = kws.filter((k) => k[0].toLowerCase() === t);
+    if (first.length === 1 && t.length === 1) return first[0];
+    for (const k of kws) if (k.toLowerCase().startsWith(t)) return k;
+    return null;
+  };
+  const showPrompt = () => {
+    kwEl.replaceChildren();
+    if (!pending) {
+      promptEl.textContent = tr("Command:");
+      input.placeholder = tr("Type a command (L, C, TR…) or coordinates");
+      return;
+    }
+    promptEl.textContent = tr(pending.prompt.replace(/\s*\[[^\]]*\]/, "")) + ":";
+    input.placeholder = "";
+    const kws = "o" in pending && pending.o && "keywords" in pending.o ? pending.o.keywords : undefined;
+    for (const k of kws ?? []) {
+      const b = el("button", "d2-kw no-tr", kwLabel(k));
+      b.addEventListener("click", () => answerKeyword(k));
+      kwEl.append(b);
+    }
+    if (pending.kind === "text" && pending.o?.multiline) void multiText();
+  };
+  const answerKeyword = (k: string) => {
+    const p = pending;
+    if (!p) return;
+    pending = null;
+    say(`${tr(p.prompt.replace(/\s*\[[^\]]*\]/, ""))}: ${kwLabel(k)}`, "d2-echo");
+    if (p.kind === "point" || p.kind === "pick" || p.kind === "num") (p.resolve as (v: string) => void)(k);
+  };
+
+  const ask: Ask = {
+    point: (prompt, o) => new Promise((resolve) => ((pending = { kind: "point", prompt, o, resolve }), showPrompt(), renderOverlay())),
+    select: (prompt, o) =>
+      new Promise((resolve) => {
+        picking = new Set();
+        pending = { kind: "select", prompt, o, resolve };
+        showPrompt();
+        renderBody();
+      }),
+    pick: (prompt, o) => new Promise((resolve) => ((pending = { kind: "pick", prompt, o, resolve }), showPrompt(), renderOverlay())),
+    num: (prompt, o) => new Promise((resolve) => ((pending = { kind: "num", prompt, o, resolve }), showPrompt(), renderOverlay())),
+    text: (prompt, o) => new Promise((resolve) => ((pending = { kind: "text", prompt, o, resolve }), showPrompt(), renderOverlay())),
+  };
+  // A text of several lines: typed in a box of its own.
+  const multiText = async () => {
+    const p = pending;
+    if (!p || p.kind !== "text") return;
+    const box = el("div", "d2-mtext");
+    const ta = el("textarea", "d2-mtext-area");
+    ta.value = p.o?.def ?? "";
+    const ok = el("button", "text-btn primary", "OK");
+    const no = el("button", "text-btn", "Cancel");
+    const row = el("div", "d2-mtext-row");
+    row.append(no, ok);
+    box.append(el("div", "d2-mtext-title", p.prompt), ta, row);
+    stage.append(box);
+    setTimeout(() => ta.focus(), 0);
+    const finish = (v: string | null) => {
+      box.remove();
+      if (pending !== p) return;
+      pending = null;
+      p.resolve(v);
+      input.focus();
+    };
+    ok.addEventListener("click", () => finish(ta.value));
+    no.addEventListener("click", () => finish(null));
+    ta.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) finish(ta.value);
+      if (e.key === "Escape") finish(null);
+    });
+  };
+
+  const like = (): Pick<Ent2D, "layer" | "color" | "linetype" | "lineweight"> => {
+    const o: Pick<Ent2D, "layer" | "color" | "linetype" | "lineweight"> = { layer: doc().current };
+    const nc = mem.newColor as string | undefined;
+    const nl = mem.newLt as Linetype2D | undefined;
+    const nw = mem.newLw as number | undefined;
+    if (nc) o.color = nc;
+    if (nl) o.linetype = nl;
+    if (nw !== undefined) o.lineweight = nw;
+    return o;
+  };
+
+  const ctx: Ctx = {
+    ask,
+    d: doc,
+    commit: (fn) => commit(fn),
+    say: (m) => say(m),
+    like,
+    preselected: () => {
+      const d = doc();
+      const out = d.ents.filter((e) => selection.has(e.id));
+      selection = new Set();
+      renderBody();
+      return out;
+    },
+    setSelection: (ids) => ((selection = new Set(ids)), renderAll()),
+    mem,
+    view: (what, box) => {
+      if (what === "extents" || what === "all") zoomExtents();
+      else if (what === "window" && box) fitBox([[Math.min(box[0][0], box[1][0]), Math.min(box[0][1], box[1][1])], [Math.max(box[0][0], box[1][0]), Math.max(box[0][1], box[1][1])]], 0);
+      else if (what === "previous") {
+        const v = prevViews.pop();
+        if (v) Object.assign(cam, v), renderAll();
+      } else if (what === "in") zoomAt(W / 2, H / 2, 1.5);
+      else if (what === "out") zoomAt(W / 2, H / 2, 1 / 1.5);
+    },
+    open: (what) => openThing(what),
+  };
+
+  /** A command run: its prompts on the command line until it ends (or Esc). */
+  const runCommand = async (def: CommandDef) => {
+    if (running) cancel();
+    // (A command that only opens something runs beside the one running.)
+    running = def;
+    lastCommand = ["UNDO", "REDO", "PROPERTIES", "LAYER", "PLOT", "SELECTALL"].includes(def.name) ? lastCommand : def;
+    say(`${tr("Command:")} ${def.name}`, "d2-echo");
+    showHint(def.hint);
+    hotGrip = null;
+    highlightTool(def.name);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        rejectNow = reject;
+        def.run(ctx).then(resolve, reject);
+      });
+    } catch (e) {
+      if (e instanceof Cancel) say("*Cancel*", "d2-muted");
+      else {
+        console.error(e);
+        say(`${tr("Something went wrong:")} ${(e as Error).message}`, "d2-err");
+      }
+    } finally {
+      if (running === def) {
+        running = null;
+        pending = null;
+        rejectNow = null;
+        picking = new Set();
+        showPrompt();
+        highlightTool(null);
+        showHint(null);
+        renderAll();
+      }
+    }
+  };
+  const cancel = () => {
+    const r = rejectNow;
+    pending = null;
+    rejectNow = null;
+    running = null;
+    picking = new Set();
+    showPrompt();
+    highlightTool(null);
+    showHint(null);
+    r?.(new Cancel());
+    renderAll();
+  };
+  /** Enter: the command line's answer, or done, or the last command again. */
+  const enter = (typed: string) => {
+    const t = typed.trim();
+    if (!pending) {
+      if (!t) {
+        if (lastCommand && !running) void runCommand(lastCommand);
+        return;
+      }
+      const def = findCommand(t);
+      if (!def) return say(`${tr("Unknown command")} "${t}" - ${tr("type part of a name to see the list")}`, "d2-err");
+      return void runCommand(def);
+    }
+    const p = pending;
+    const kws = "o" in p && p.o && "keywords" in p.o ? p.o.keywords : undefined;
+    const kw = keyword(t, kws);
+    if (kw) return answerKeyword(kw);
+    const echo = (v: string) => say(`${tr(p.prompt.replace(/\s*\[[^\]]*\]/, ""))}: ${v}`, "d2-echo");
+    if (p.kind === "text") {
+      pending = null;
+      echo(t);
+      return p.resolve(typed.length ? typed : null);
+    }
+    if (p.kind === "point") {
+      if (!t) {
+        pending = null;
+        return p.resolve(null);
+      }
+      const base = p.o?.base ?? lastPoint;
+      const pt = parsePoint(t, base ?? null, cursor);
+      if (!pt) return say("Type a point: x,y  @dx,dy  @distance<angle  or a distance", "d2-err");
+      pending = null;
+      echo(t);
+      lastPoint = pt;
+      return p.resolve(pt);
+    }
+    if (p.kind === "num") {
+      if (!t) {
+        pending = null;
+        return p.resolve(null);
+      }
+      const v = Number(t.replace(",", "."));
+      if (!Number.isFinite(v)) return say("Type a number", "d2-err");
+      pending = null;
+      echo(t);
+      return p.resolve(p.o?.angle ? (v * Math.PI) / 180 : v);
+    }
+    if (p.kind === "select") {
+      if (t.toLowerCase() === "all") {
+        const filt = p.o?.filter ?? (() => true);
+        for (const e of doc().ents) if (shown(e, doc()) && filt(e)) picking.add(e.id);
+        renderBody();
+        return say(`${picking.size} ${tr("found")}`);
+      }
+      pending = null;
+      const d = doc();
+      const out = d.ents.filter((e) => picking.has(e.id));
+      picking = new Set();
+      echo(`${out.length}`);
+      return p.resolve(out);
+    }
+    if (p.kind === "pick") {
+      pending = null;
+      return p.resolve(null);
+    }
+  };
+  let lastPoint: V2 | null = null;
+
+  // ---- Snaps: the object snaps near the pointer, then polar / ortho, then the grid.
+  const visibleEnts = () => {
+    const d = doc();
+    return d.ents.filter((e) => shown(e, d));
+  };
+  const near = (q: V2, px: number) => {
+    const tol = px / cam.k;
+    const d = doc();
+    return visibleEnts().filter((e) => {
+      if (e.t === "xline") return distTo(e, q) <= tol;
+      const b = boxOf(e, d.blocks, d.dim);
+      return !!b && q[0] >= b[0][0] - tol && q[0] <= b[1][0] + tol && q[1] >= b[0][1] - tol && q[1] <= b[1][1] + tol;
+    });
+  };
+  const baseOf = (): V2 | null => (pending && "o" in pending && pending.o && "base" in pending.o ? (pending.o.base ?? null) : hotGrip ? hotGrip.from : null);
+  const findSnap = (q: V2): Snap | null => {
+    if (!aids.osnap) return null;
+    const ap = 12 / cam.k;
+    const modes = new Set(aids.modes);
+    const cands: Snap[] = [];
+    const ents = near(q, 14);
+    const d = doc();
+    for (const e of ents) {
+      if (e.t === "hatch") continue;
+      for (const s of snapsOf(e, d.blocks)) if (modes.has(s.kind) && dist(s.p, q) <= ap) cands.push(s);
+    }
+    if (modes.has("int")) {
+      const close = ents.filter((e) => distTo(e, q, d.blocks) <= ap && e.t !== "text" && e.t !== "hatch");
+      for (let i = 0; i < close.length; i++) for (let j = i + 1; j < close.length; j++) for (const p of entCrossings(close[i], close[j], d.blocks)) if (dist(p, q) <= ap) cands.push({ p, kind: "int" });
+    }
+    const base = baseOf();
+    if (base && (modes.has("perp") || modes.has("tan"))) {
+      for (const e of ents) {
+        for (const pc of piecesOf(e, d.blocks)) {
+          if (modes.has("perp")) {
+            const foot = perpFoot(pc, base);
+            if (foot && dist(foot, q) <= ap) cands.push({ p: foot, kind: "perp" });
+          }
+          if (modes.has("tan") && pc.k === "a") {
+            const L = dist(base, pc.c);
+            if (L > pc.r) {
+              const a0 = angleOf(sub(base, pc.c));
+              const da = Math.acos(pc.r / L);
+              for (const a of [a0 + da, a0 - da]) {
+                const t = polar(pc.c, pc.r, a);
+                if (dist(t, q) <= ap) cands.push({ p: t, kind: "tan" });
+              }
+            }
+          }
+        }
+      }
+    }
+    if (modes.has("ext")) {
+      // On a line run on past an end hovered over lately.
+      for (const e of ents.length ? ents : visibleEnts().slice(0, 0)) void e;
+      for (const a of acquired) {
+        for (const e of visibleEnts()) {
+          if (e.t !== "line") continue;
+          const end = dist(e.a, a) < 1e-9 ? e.a : dist(e.b, a) < 1e-9 ? e.b : null;
+          if (!end) continue;
+          const u = unit(sub(end, dist(e.a, a) < 1e-9 ? e.b : e.a));
+          const t = (q[0] - end[0]) * u[0] + (q[1] - end[1]) * u[1];
+          if (t <= 0) continue;
+          const p = add(end, mul(u, t));
+          if (dist(p, q) <= ap * 0.6) cands.push({ p, kind: "ext" });
+        }
+      }
+    }
+    if (!cands.length && modes.has("near")) {
+      let best: { p: V2; d: number } | null = null;
+      for (const e of ents)
+        for (const pc of piecesOf(e, d.blocks)) {
+          const n = pieceNearest(pc, q);
+          const dd = dist(n.p, q);
+          if (dd <= ap && (!best || dd < best.d)) best = { p: n.p, d: dd };
+        }
+      if (best) cands.push({ p: best.p, kind: "near" });
+    }
+    if (!cands.length) return null;
+    // The nearest, an intersection or an end before a middle when they're as near.
+    const rank: Partial<Record<SnapKind, number>> = { end: 0, int: 0, cen: 1, quad: 1, mid: 1, node: 0, ins: 0, gcen: 2, perp: 2, tan: 2, ext: 3, near: 4 };
+    cands.sort((a, b) => dist(a.p, q) + (rank[a.kind] ?? 2) * ap * 0.15 - (dist(b.p, q) + (rank[b.kind] ?? 2) * ap * 0.15));
+    return cands[0];
+  };
+  const perpFoot = (pc: Piece, b: V2): V2 | null => {
+    if (pc.k === "l") {
+      const d = sub(pc.b, pc.a);
+      const L2 = d[0] * d[0] + d[1] * d[1];
+      if (L2 < 1e-18) return null;
+      const t = ((b[0] - pc.a[0]) * d[0] + (b[1] - pc.a[1]) * d[1]) / L2;
+      if (t < -1e-9 || t > 1 + 1e-9) return null;
+      return add(pc.a, mul(d, t));
+    }
+    const u = unit(sub(b, pc.c));
+    return add(pc.c, mul(u, pc.r));
+  };
+  /** Where the pointer puts a point: snapped to an object, or along a polar angle / across and up, or to the grid. */
+  const placePoint = (raw: V2, shift = false): V2 => {
+    track = null;
+    snapNow = findSnap(raw);
+    if (snapNow) return snapNow.p;
+    const base = baseOf();
+    let p = raw;
+    if (base && (aids.ortho !== shift)) {
+      const d = sub(raw, base);
+      p = Math.abs(d[0]) >= Math.abs(d[1]) ? [raw[0], base[1]] : [base[0], raw[1]];
+      track = { from: base, ang: Math.abs(d[0]) >= Math.abs(d[1]) ? (d[0] >= 0 ? 0 : Math.PI) : d[1] >= 0 ? Math.PI / 2 : -Math.PI / 2 };
+    } else if (base && aids.polar) {
+      const d = sub(raw, base);
+      const L = Math.hypot(d[0], d[1]);
+      const a = angleOf(d);
+      const step = (aids.polarDeg * Math.PI) / 180;
+      const snapA = Math.round(a / step) * step;
+      if (L > 1e-9 && Math.abs(a - snapA) * L * cam.k < 10) {
+        let len = L * Math.cos(a - snapA);
+        if (aids.snap) len = Math.round(len / aids.snapStep) * aids.snapStep;
+        p = add(base, polar([0, 0], len, snapA));
+        track = { from: base, ang: snapA };
+        return p;
+      }
+    }
+    if (aids.snap && !track) p = [Math.round(p[0] / aids.snapStep) * aids.snapStep, Math.round(p[1] / aids.snapStep) * aids.snapStep];
+    return p;
+  };
+
+  // ---- Grips: the picked objects' points, dragged to change them.
+  type Grip = { p: V2; move: (q: V2) => Ent2D | null };
+  const gripsOf = (e: Ent2D): Grip[] => {
+    const mv = (d: V2) => moveEnt(e, d);
+    switch (e.t) {
+      case "line":
+        return [
+          { p: e.a, move: (q) => ({ ...e, a: q }) },
+          { p: e.b, move: (q) => ({ ...e, b: q }) },
+          { p: mul(add(e.a, e.b), 0.5), move: (q) => mv(sub(q, mul(add(e.a, e.b), 0.5))) },
+        ];
+      case "pline":
+        return e.pts.map((p, i): Grip => ({ p, move: (q) => ({ ...e, pts: e.pts.map((x, j) => (j === i ? q : x)) }) }));
+      case "spline":
+      case "leader":
+      case "cloud":
+        return e.pts.map((p, i): Grip => ({ p, move: (q) => ({ ...e, pts: e.pts.map((x, j) => (j === i ? q : x)) }) as Ent2D }));
+      case "circle":
+        return [{ p: e.c, move: (q) => ({ ...e, c: q }) }, ...[0, 1, 2, 3].map((k): Grip => ({ p: polar(e.c, e.r, (k * Math.PI) / 2), move: (q) => ({ ...e, r: Math.max(1e-6, dist(q, e.c)) }) }))];
+      case "arc": {
+        const s = polar(e.c, e.r, e.a0);
+        const t = polar(e.c, e.r, e.a1);
+        const m = polar(e.c, e.r, e.a0 + norm(e.a1 - e.a0) / 2);
+        const re = (a: V2, b: V2, c: V2) => {
+          const x = arc3(a, b, c);
+          return x ? { ...e, ...x } : null;
+        };
+        return [{ p: e.c, move: (q) => ({ ...e, c: q }) }, { p: s, move: (q) => re(q, m, t) }, { p: t, move: (q) => re(s, m, q) }, { p: m, move: (q) => re(s, q, t) }];
+      }
+      case "ellipse":
+        return [
+          { p: e.c, move: (q) => ({ ...e, c: q }) },
+          { p: ellipseAt(e, 0), move: (q) => ({ ...e, rx: Math.max(1e-6, dist(q, e.c)), rot: angleOf(sub(q, e.c)) }) },
+          { p: ellipseAt(e, Math.PI / 2), move: (q) => ({ ...e, ry: Math.max(1e-6, dist(q, e.c)) }) },
+        ];
+      case "dim":
+        return [{ p: e.a, move: (q) => ({ ...e, a: q }) }, { p: e.b, move: (q) => ({ ...e, b: q }) }, { p: e.at, move: (q) => ({ ...e, at: q }) }];
+      case "text":
+      case "point":
+      case "insert":
+      case "table":
+      case "image":
+        return [{ p: e.p, move: (q) => mv(sub(q, e.p)) }];
+      case "xline":
+        return [{ p: e.p, move: (q) => ({ ...e, p: q }) }];
+      default:
+        return [];
+    }
+  };
+  const moveEnt = (e: Ent2D, d: V2): Ent2D => {
+    const m: [number, number, number, number, number, number] = [1, 0, 0, 1, d[0], d[1]];
+    return mapFn(e, m);
+  };
+  // (mapEnt without importing it twice.)
+  const mapFn = (e: Ent2D, m: [number, number, number, number, number, number]): Ent2D => mapEntLocal(e, m);
+
+  // ---- Drawing on the screen
+  const look = (): Look => ({ paper: false, style: "color", lineweights: aids.lwt, lwScale: null, picked: new Set([...selection, ...picking]), px: cam.k });
+  const f = (v: number) => (Math.round(v * 100) / 100).toString();
+  const renderView = () => {
+    gWorld.setAttribute("transform", `matrix(${cam.k} 0 0 ${-cam.k} ${W / 2 - cam.cx * cam.k} ${H / 2 + cam.cy * cam.k})`);
+    renderGrid();
+    renderOverlay();
+    // (Dashes and point marks are drawn for the zoom: drawn again when it settles.)
+    clearTimeout(bodyTimer);
+    bodyTimer = window.setTimeout(renderBody, 120);
+  };
+  let bodyTimer = 0;
+  const renderBody = () => {
+    const d = doc();
+    gBody.innerHTML = drawingBody(d, look());
+    refreshSide();
+  };
+  const renderGrid = () => {
+    if (!aids.grid) return void (gGrid.innerHTML = "");
+    let step = aids.gridStep;
+    while (step * cam.k < 8) step *= 5;
+    while (step * cam.k > 400) step /= 5;
+    const [x0, y1] = toWorld(0, 0);
+    const [x1, y0] = toWorld(W, H);
+    let minor = "";
+    let major = "";
+    for (let i = Math.ceil(x0 / step); i * step <= x1; i++) {
+      const x = f(toScreen([i * step, 0])[0]);
+      (i % 5 === 0 ? (s: string) => (major += s) : (s: string) => (minor += s))(`M${x} 0V${H}`);
+    }
+    for (let j = Math.ceil(y0 / step); j * step <= y1; j++) {
+      const y = f(toScreen([0, j * step])[1]);
+      (j % 5 === 0 ? (s: string) => (major += s) : (s: string) => (minor += s))(`M0 ${y}H${W}`);
+    }
+    const o = toScreen([0, 0]);
+    gGrid.innerHTML = `<path d="${minor}" class="d2-grid-minor"/><path d="${major}" class="d2-grid-major"/><path d="M${f(o[0])} 0V${H}M0 ${f(o[1])}H${W}" class="d2-axis"/>`;
+  };
+  const marker = (s: Snap): string => {
+    const [x, y] = toScreen(s.p);
+    const r = 6;
+    const c = `class="d2-snapmark"`;
+    switch (s.kind) {
+      case "end":
+        return `<rect x="${x - r}" y="${y - r}" width="${2 * r}" height="${2 * r}" ${c}/>`;
+      case "mid":
+        return `<path d="M${x} ${y - r}L${x + r} ${y + r}L${x - r} ${y + r}Z" ${c}/>`;
+      case "cen":
+      case "gcen":
+        return `<circle cx="${x}" cy="${y}" r="${r}" ${c}/>${s.kind === "gcen" ? `<path d="M${x - 3} ${y}H${x + 3}M${x} ${y - 3}V${y + 3}" ${c}/>` : ""}`;
+      case "quad":
+        return `<path d="M${x} ${y - r}L${x + r} ${y}L${x} ${y + r}L${x - r} ${y}Z" ${c}/>`;
+      case "int":
+        return `<path d="M${x - r} ${y - r}L${x + r} ${y + r}M${x + r} ${y - r}L${x - r} ${y + r}" ${c}/>`;
+      case "perp":
+        return `<path d="M${x - r} ${y - r}V${y + r}H${x + r}M${x - r} ${y}H${x}V${y + r}" ${c}/>`;
+      case "tan":
+        return `<circle cx="${x}" cy="${y}" r="${r}" ${c}/><path d="M${x - r} ${y - r}H${x + r}" ${c}/>`;
+      case "node":
+        return `<circle cx="${x}" cy="${y}" r="${r}" ${c}/><path d="M${x - r} ${y - r}L${x + r} ${y + r}M${x + r} ${y - r}L${x - r} ${y + r}" ${c}/>`;
+      case "ins":
+        return `<path d="M${x - r} ${y - r}H${x}V${y}H${x + r}V${y + r}H${x - r}Z" ${c}/>`;
+      case "ext":
+        return `<path d="M${x - 2} ${y}H${x + 2}M${x + 5} ${y}H${x + 7}M${x - 7} ${y}H${x - 5}" ${c}/>`;
+      default:
+        return `<path d="M${x - r} ${y - r}H${x + r}L${x - r} ${y + r}H${x + r}Z" ${c}/>`;
+    }
+  };
+  const renderOverlay = () => {
+    let out = "";
+    // Tracking line, the snap mark, the grips, the selection window, the crosshair.
+    if (track) {
+      const a = toScreen(track.from);
+      const far = toScreen(add(track.from, polar([0, 0], 1e5 / cam.k, track.ang)));
+      out += `<path d="M${f(a[0])} ${f(a[1])}L${f(far[0])} ${f(far[1])}" class="d2-track"/>`;
+    }
+    const base = baseOf();
+    if (base && (pending?.kind === "point" || pending?.kind === "num" || hotGrip)) {
+      const a = toScreen(base);
+      const b = toScreen(cursor);
+      out += `<path d="M${f(a[0])} ${f(a[1])}L${f(b[0])} ${f(b[1])}" class="d2-rubber"/>`;
+    }
+    for (const a of acquired) {
+      const [x, y] = toScreen(a);
+      out += `<path d="M${x - 4} ${y}H${x + 4}M${x} ${y - 4}V${y + 4}" class="d2-acq"/>`;
+    }
+    if (!running && selection.size && selection.size <= 60) {
+      const d = doc();
+      for (const e of d.ents) {
+        if (!selection.has(e.id)) continue;
+        gripsOf(e).forEach((g, i) => {
+          const [x, y] = toScreen(g.p);
+          const hot = hotGrip && hotGrip.id === e.id && hotGrip.i === i;
+          out += `<rect x="${f(x - 4.5)}" y="${f(y - 4.5)}" width="9" height="9" class="d2-grip${hot ? " hot" : ""}"/>`;
+        });
+      }
+    }
+    if (windowSel) {
+      const [a, b] = [windowSel.a, windowSel.b];
+      const crossing = b[0] < a[0];
+      out += `<rect x="${Math.min(a[0], b[0])}" y="${Math.min(a[1], b[1])}" width="${Math.abs(b[0] - a[0])}" height="${Math.abs(b[1] - a[1])}" class="d2-window${crossing ? " crossing" : ""}"/>`;
+    }
+    if (snapNow) out += marker(snapNow);
+    const [cx, cy] = cursorPx;
+    const big = pending?.kind === "point" || pending?.kind === "num" || !!hotGrip;
+    const arm = big ? 2000 : 14;
+    const box = pending?.kind === "select" || pending?.kind === "pick" || (!running && !big) ? `<rect x="${cx - 5}" y="${cy - 5}" width="10" height="10" class="d2-pickbox"/>` : "";
+    if (inside) out += `<path d="M${cx - arm} ${cy}H${cx + arm}M${cx} ${cy - arm}V${cy + arm}" class="d2-cross"/>${box}`;
+    gUi.innerHTML = out;
+    // The preview of what the command would make.
+    let prev = "";
+    if (pending && "o" in pending && pending.o && "preview" in pending.o && pending.o.preview) {
+      try {
+        prev = pending.o.preview(cursor).map((e) => entSVG(e, doc(), { ...look(), picked: undefined }, 0, undefined)).join("");
+      } catch {
+        prev = "";
+      }
+    } else if (hotGrip) {
+      const e = doc().ents.find((x) => x.id === hotGrip!.id);
+      const g = e ? gripsOf(e)[hotGrip.i] : null;
+      const n = g?.move(cursor);
+      if (n) prev = entSVG(n, doc(), look());
+    }
+    gPrev.innerHTML = prev;
+    // The length and angle by the pointer.
+    if (aids.dyn && inside && base && big) {
+      const d = sub(cursor, base);
+      tip.hidden = false;
+      const sn = snapNow ? `${tr(SNAP_NAMES.find((x) => x[0] === snapNow!.kind)?.[1] ?? "")} · ` : "";
+      tip.textContent = `${sn}${f(Math.hypot(d[0], d[1]))} < ${f(((norm(angleOf(d)) * 180) / Math.PI) % 360)}°`;
+      tip.style.transform = `translate(${cx + 18}px, ${cy + 18}px)`;
+    } else if (inside && snapNow) {
+      tip.hidden = false;
+      tip.textContent = tr(SNAP_NAMES.find((x) => x[0] === snapNow!.kind)?.[1] ?? "");
+      tip.style.transform = `translate(${cx + 18}px, ${cy + 18}px)`;
+    } else tip.hidden = true;
+    coords.textContent = `${f(cursor[0])}, ${f(cursor[1])}`;
+  };
+  const renderAll = () => {
+    renderView();
+    clearTimeout(bodyTimer);
+    renderBody();
+  };
+  let inside = false;
+
+  // ---- Pointer
+  const hitTest = (q: V2, filter?: (e: Ent2D) => boolean): Ent2D | null => {
+    const d = doc();
+    let best: { e: Ent2D; d: number } | null = null;
+    const tol = 6 / cam.k;
+    for (const e of near(q, 8)) {
+      if (filter && !filter(e)) continue;
+      const dd = distTo(e, q, d.blocks, d.dim);
+      // (A hatch is picked by its inside only when nothing else is there.)
+      const v = e.t === "hatch" ? dd + tol * 0.5 : dd;
+      if (dd <= tol && (!best || v < best.d)) best = { e, d: v };
+    }
+    return best?.e ?? null;
+  };
+  const inWindow = (a: [number, number], b: [number, number], crossing: boolean, filter?: (e: Ent2D) => boolean): Ent2D[] => {
+    const w0 = toWorld(Math.min(a[0], b[0]), Math.max(a[1], b[1]));
+    const w1 = toWorld(Math.max(a[0], b[0]), Math.min(a[1], b[1]));
+    const d = doc();
+    const edges: Piece[] = [
+      { k: "l", a: w0, b: [w1[0], w0[1]] },
+      { k: "l", a: [w1[0], w0[1]], b: w1 },
+      { k: "l", a: w1, b: [w0[0], w1[1]] },
+      { k: "l", a: [w0[0], w1[1]], b: w0 },
+    ];
+    const inBox = (p: V2) => p[0] >= w0[0] && p[0] <= w1[0] && p[1] >= w0[1] && p[1] <= w1[1];
+    return visibleEnts().filter((e) => {
+      if (filter && !filter(e)) return false;
+      if (e.t === "xline") return crossing && piecesOf(e).some((pc) => edges.some((ed) => crossings(pc, ed).length));
+      const bb = boxOf(e, d.blocks, d.dim);
+      if (!bb) return false;
+      if (inBox(bb[0]) && inBox(bb[1])) return true;
+      if (!crossing) return false;
+      if (bb[1][0] < w0[0] || bb[0][0] > w1[0] || bb[1][1] < w0[1] || bb[0][1] > w1[1]) return false;
+      const ps = piecesOf(e, d.blocks, d.dim);
+      return ps.some((pc) => inBox(pc.k === "l" ? pc.a : polar(pc.c, pc.r, pc.a0)) || edges.some((ed) => crossings(pc, ed).length)) || (e.t === "hatch" && e.loops.some((l) => l.some(inBox)));
+    });
+  };
+  const locked = (e: Ent2D) => !!layerOf(e.layer)?.locked;
+
+  let press: { x: number; y: number; id: number; button: number; moved: boolean; pan: boolean; grip?: { id: string; i: number } } | null = null;
+  let pinch: { d: number; mid: [number, number] } | null = null;
+  const fingers = new Map<number, [number, number]>();
+  svg.addEventListener("pointerdown", (e) => {
+    input.focus({ preventScroll: true });
+    const [x, y] = local(e);
+    fingers.set(e.pointerId, [x, y]);
+    try {
+      svg.setPointerCapture(e.pointerId);
+    } catch {
+      // (Gone already.)
+    }
+    if (fingers.size === 2) {
+      const [a, b] = [...fingers.values()];
+      pinch = { d: Math.hypot(b[0] - a[0], b[1] - a[1]), mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] };
+      press = null;
+      windowSel = null;
+      return;
+    }
+    // The middle button moves the view (AutoCAD's pan); a touch on nothing too, when there's no command.
+    const pan = e.button === 1;
+    let grip: { id: string; i: number } | undefined;
+    if (!running && e.button === 0 && !hotGrip && selection.size) {
+      const d = doc();
+      for (const en of d.ents) {
+        if (!selection.has(en.id) || locked(en)) continue;
+        const gs = gripsOf(en);
+        const i = gs.findIndex((g) => {
+          const s = toScreen(g.p);
+          return Math.abs(s[0] - x) <= 7 && Math.abs(s[1] - y) <= 7;
+        });
+        if (i >= 0) {
+          grip = { id: en.id, i };
+          break;
+        }
+      }
+    }
+    press = { x, y, id: e.pointerId, button: e.button, moved: false, pan, grip };
+    if (pan) e.preventDefault();
+  });
+  svg.addEventListener("pointermove", (e) => {
+    const [x, y] = local(e);
+    inside = true;
+    if (fingers.has(e.pointerId)) fingers.set(e.pointerId, [x, y]);
+    if (pinch && fingers.size === 2) {
+      const [a, b] = [...fingers.values()];
+      const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const mid: [number, number] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      cam.cx -= (mid[0] - pinch.mid[0]) / cam.k;
+      cam.cy += (mid[1] - pinch.mid[1]) / cam.k;
+      zoomAt(mid[0], mid[1], d / Math.max(1, pinch.d));
+      pinch = { d, mid };
+      return;
+    }
+    if (press && press.id === e.pointerId) {
+      const moved = Math.hypot(x - press.x, y - press.y) > 4;
+      if (moved && !press.moved) {
+        press.moved = true;
+        // A drag on nothing with no command (or a finger): a window to pick in; the middle button: moving the view.
+        if (press.grip) {
+          const en = doc().ents.find((v) => v.id === press!.grip!.id)!;
+          hotGrip = { id: en.id, i: press.grip.i, from: gripsOf(en)[press.grip.i].p };
+        } else if (!press.pan && (pending?.kind === "select" || !running) && press.button === 0 && e.pointerType !== "touch") windowSel = { a: [press.x, press.y], b: [x, y] };
+        else if (press.button === 0 && e.pointerType === "touch" && !running) press.pan = true;
+        else if (press.button === 0 && e.pointerType === "touch") press.pan = true;
+      }
+      if (press.pan && press.moved) {
+        cam.cx -= (x - press.x) / cam.k;
+        cam.cy += (y - press.y) / cam.k;
+        press.x = x;
+        press.y = y;
+        renderView();
+        return;
+      }
+      if (windowSel) windowSel.b = [x, y];
+    }
+    cursorPx = [x, y];
+    cursor = placePoint(toWorld(x, y), e.shiftKey);
+    if (!running && !hotGrip) {
+      const h = hitTest(toWorld(x, y));
+      if ((h?.id ?? null) !== hover) {
+        hover = h?.id ?? null;
+        svg.querySelectorAll(".d2-hover").forEach((n) => n.classList.remove("d2-hover"));
+        if (hover) svg.querySelector(`[data-id="${CSS.escape(hover)}"]`)?.classList.add("d2-hover");
+      }
+    }
+    // An end hovered for a moment: tracked (extension snaps from it).
+    if (snapNow && snapNow.kind === "end" && !acquired.some((a) => dist(a, snapNow!.p) < 1e-9)) {
+      clearTimeout(acqTimer);
+      const p = snapNow.p;
+      acqTimer = window.setTimeout(() => {
+        if (snapNow && dist(snapNow.p, p) < 1e-9) acquired = [...acquired.slice(-3), p];
+      }, 600);
+    }
+    renderOverlay();
+  });
+  let acqTimer = 0;
+  svg.addEventListener("pointerleave", () => {
+    inside = false;
+    renderOverlay();
+  });
+  const up = (e: PointerEvent) => {
+    fingers.delete(e.pointerId);
+    if (fingers.size < 2) pinch = null;
+    const p = press;
+    if (!p || p.id !== e.pointerId) return;
+    press = null;
+    if (e.type === "pointercancel") return void ((windowSel = null), renderOverlay());
+    const [x, y] = local(e);
+    if (p.pan) return;
+    if (p.button === 2) return void rightClick(e);
+    if (windowSel) {
+      const crossing = windowSel.b[0] < windowSel.a[0];
+      const filt = pending?.kind === "select" ? pending.o?.filter : (en: Ent2D) => !locked(en);
+      const got = inWindow(windowSel.a, windowSel.b, crossing, filt);
+      windowSel = null;
+      if (pending?.kind === "select") {
+        for (const en of got) e.shiftKey ? picking.delete(en.id) : picking.add(en.id);
+        say(`${got.length} ${tr("found")}, ${picking.size} ${tr("total")}`, "d2-muted");
+      } else {
+        if (!e.shiftKey) selection = new Set([...selection, ...got.map((g) => g.id)]);
+        else for (const g of got) selection.delete(g.id);
+      }
+      return renderAll();
+    }
+    if (hotGrip && p.moved) return void placeGrip();
+    if (p.grip && !p.moved) {
+      // A grip tapped: it follows the pointer, the next tap puts it down.
+      const en = doc().ents.find((v) => v.id === p.grip!.id)!;
+      hotGrip = { id: en.id, i: p.grip.i, from: gripsOf(en)[p.grip.i].p };
+      return renderOverlay();
+    }
+    if (hotGrip) return void placeGrip();
+    const raw = toWorld(x, y);
+    click(raw, placePoint(raw, e.shiftKey), e);
+  };
+  svg.addEventListener("pointerup", up);
+  svg.addEventListener("pointercancel", up);
+  svg.addEventListener("contextmenu", (e) => e.preventDefault());
+  svg.addEventListener("dblclick", (e) => {
+    if (running) return;
+    const h = hitTest(toWorld(...local(e)));
+    if (h) void editObject(h);
+  });
+  svg.addEventListener("auxclick", (e) => {
+    if (e.button === 1 && e.detail === 2) zoomExtents();
+  });
+  svg.addEventListener(
+    "wheel",
+    (e) => {
+      e.preventDefault();
+      const [x, y] = local(e);
+      const unitPx = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+      if (!e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+        cam.cx += (e.deltaX * unitPx) / cam.k;
+        return renderView();
+      }
+      zoomAt(x, y, Math.exp(-e.deltaY * unitPx * (e.ctrlKey ? 0.01 : 0.0015)));
+    },
+    { passive: false },
+  );
+  const placeGrip = () => {
+    const g = hotGrip!;
+    hotGrip = null;
+    const en = doc().ents.find((v) => v.id === g.id);
+    const n = en ? gripsOf(en)[g.i]?.move(cursor) : null;
+    if (n) commit((d) => void (d.ents = d.ents.map((v) => (v.id === g.id ? n : v))));
+    renderAll();
+  };
+
+  /** A tap on the drawing: the command's point or pick, or picking objects. */
+  const click = (raw: V2, at: V2, e: PointerEvent) => {
+    const p = pending;
+    if (p?.kind === "point") {
+      pending = null;
+      lastPoint = at;
+      say(`${tr(p.prompt.replace(/\s*\[[^\]]*\]/, ""))}: ${f(at[0])}, ${f(at[1])}`, "d2-echo");
+      return p.resolve(at);
+    }
+    if (p?.kind === "num") {
+      const base = p.o?.base;
+      if (!base) return say("Type a number", "d2-err");
+      pending = null;
+      const v = p.o?.angle ? angleOf(sub(at, base)) : dist(at, base);
+      say(`${tr(p.prompt.replace(/\s*\[[^\]]*\]/, ""))}: ${f(p.o?.angle ? (v * 180) / Math.PI : v)}`, "d2-echo");
+      return p.resolve(v);
+    }
+    if (p?.kind === "pick") {
+      const h = hitTest(raw, (en) => (p.o?.any || !locked(en)) && (!p.o?.filter || p.o.filter(en)));
+      if (!h) return;
+      pending = null;
+      return p.resolve({ e: h, at: raw });
+    }
+    if (p?.kind === "select") {
+      const h = hitTest(raw, (en) => !locked(en) && (!p.o?.filter || p.o.filter(en)));
+      if (!h) {
+        // On nothing: the first corner of a window (the second tap its other corner).
+        return startTapWindow(raw);
+      }
+      if (e.shiftKey) picking.delete(h.id);
+      else picking.add(h.id);
+      if (p.o?.one) {
+        pending = null;
+        const out = [h];
+        picking = new Set();
+        return p.resolve(out);
+      }
+      return renderBody();
+    }
+    if (p) return;
+    // No command: picking (Shift: taking out).
+    const h = hitTest(raw, (en) => !locked(en));
+    if (h) {
+      if (e.shiftKey) selection.delete(h.id);
+      else selection.add(h.id);
+      renderAll();
+    } else if (selection.size && !e.shiftKey) {
+      startTapWindow(raw);
+    } else startTapWindow(raw);
+  };
+  /** A window by two taps (a finger can't drag one without moving the view). */
+  let tapWindow: [number, number] | null = null;
+  const startTapWindow = (raw: V2) => {
+    const s = toScreen(raw);
+    if (tapWindow) {
+      const a = tapWindow;
+      tapWindow = null;
+      const crossing = s[0] < a[0];
+      const filt = pending?.kind === "select" ? pending.o?.filter : (en: Ent2D) => !locked(en);
+      const got = inWindow(a, s, crossing, filt);
+      if (pending?.kind === "select") for (const en of got) picking.add(en.id);
+      else for (const g of got) selection.add(g.id);
+      windowSel = null;
+      return renderAll();
+    }
+    if (!pending && selection.size) {
+      selection = new Set();
+      renderAll();
+    }
+    tapWindow = s;
+    windowSel = { a: s, b: s };
+    const follow = (ev: PointerEvent) => {
+      if (!tapWindow) return svg.removeEventListener("pointermove", follow);
+      windowSel = { a: tapWindow, b: local(ev) };
+    };
+    svg.addEventListener("pointermove", follow);
+    renderOverlay();
+  };
+
+  // ---- The right button: Enter during a command (as AutoCAD), else a menu.
+  const rightClick = (e: PointerEvent) => {
+    if (pending) {
+      const kws = "o" in pending && pending.o && "keywords" in pending.o ? pending.o.keywords ?? [] : [];
+      const rows: (MenuRow | "-")[] = [{ label: "Enter", shortcut: "Enter", run: () => enter("") }, { label: "Cancel", shortcut: "Esc", run: () => cancel() }];
+      if (kws.length) rows.push("-", ...kws.map((k): MenuRow => ({ label: kwLabel(k), run: () => answerKeyword(k) })));
+      // (A quick right click while picking objects: Enter straight away.)
+      if (pending.kind === "select" && picking.size) return enter("");
+      return app.ui.menu(e.clientX, e.clientY, rows);
+    }
+    const h = hitTest(toWorld(...local(e)));
+    if (h && !selection.has(h.id) && !locked(h)) {
+      selection = new Set([h.id]);
+      renderAll();
+    }
+    const rows: (MenuRow | "-")[] = [];
+    if (lastCommand) rows.push({ label: `${tr("Repeat")} ${lastCommand.name}`, shortcut: "Enter", run: () => void runCommand(lastCommand!) });
+    if (selection.size) {
+      for (const n of ["ERASE", "MOVE", "COPY", "ROTATE", "SCALE", "MIRROR", "OFFSET", "ARRAY", "EXPLODE", "JOIN"]) {
+        const def = findCommand(n)!;
+        rows.push({ label: def.label, run: () => void runCommand(def) });
+      }
+      rows.push("-");
+      rows.push({ label: "Move to layer", run: () => layerPicker((l) => commit((d) => void (d.ents = d.ents.map((v) => (selection.has(v.id) ? { ...v, layer: l } : v))))) });
+      rows.push({ label: "Make its layer current", run: () => commit((d) => void (d.current = h?.layer ?? d.current)) });
+      rows.push({ label: "Select similar", run: () => openThing("selectsimilar") });
+      rows.push({ label: "Isolate (hide the others)", run: () => isolate(true) });
+      rows.push({ label: "Copy (Ctrl+C)", run: () => copySel() });
+      rows.push({ label: "Properties", run: () => openThing("props") });
+      rows.push({ label: "Deselect all", shortcut: "Esc", run: () => ((selection = new Set()), renderAll()) });
+    } else {
+      rows.push({ label: "Paste (Ctrl+V)", disabled: !clip, run: () => void paste() });
+      rows.push({ label: "Zoom to everything", run: () => zoomExtents() });
+      rows.push({ label: "Select all", shortcut: "Ctrl+A", run: () => openThing("selectall") });
+      if (hiddenIds.size) rows.push({ label: "Show the hidden objects again", run: () => isolate(false) });
+    }
+    app.ui.menu(e.clientX, e.clientY, rows);
+  };
+
+  // ---- Isolating objects (shown alone for a while): the others hidden, not changed.
+  const hiddenIds = new Set<string>();
+  const isolate = (on: boolean) => {
+    hiddenIds.clear();
+    if (on) for (const e of doc().ents) if (!selection.has(e.id)) hiddenIds.add(e.id);
+    applyHidden();
+  };
+  const applyHidden = () => {
+    const style = document.getElementById("d2-hidden-style") ?? Object.assign(document.createElement("style"), { id: "d2-hidden-style" });
+    document.head.append(style);
+    style.textContent = [...hiddenIds].map((id) => `.d2-svg [data-id="${CSS.escape(id)}"]{display:none}`).join("\n");
+  };
+
+  // ---- Copy and paste (between drawings too, and from a tab to another).
+  let clip: Ent2D[] | null = null;
+  const CLIP_KEY = "sg.draft2d.clip";
+  const copySel = () => {
+    const d = doc();
+    clip = d.ents.filter((e) => selection.has(e.id)).map((e) => structuredClone(e));
+    try {
+      localStorage.setItem(CLIP_KEY, JSON.stringify({ ents: clip, blocks: d.blocks }));
+    } catch {
+      // (Kept here only.)
+    }
+    say(`${clip.length} ${tr("copied")}`, "d2-muted");
+  };
+  const paste = async () => {
+    let blocks: Draft2D["blocks"] = {};
+    try {
+      const v = JSON.parse(localStorage.getItem(CLIP_KEY) ?? "null");
+      if (v?.ents) ((clip = v.ents), (blocks = v.blocks ?? {}));
+    } catch {
+      // (The copy here, then.)
+    }
+    if (!clip?.length) return;
+    const src = clip;
+    const bb = src.map((e) => boxOf(e)).filter((b): b is [V2, V2] => !!b);
+    const base: V2 = bb.length ? [Math.min(...bb.map((b) => b[0][0])), Math.min(...bb.map((b) => b[0][1]))] : [0, 0];
+    const def: CommandDef = {
+      name: "PASTECLIP",
+      aliases: [],
+      label: "Paste",
+      group: "Modify",
+      hint: "Pick where the copied objects go (their lower left corner)",
+      run: async (c) => {
+        const p = await c.ask.point("Insertion point", { preview: (q) => src.map((e) => ({ ...moveEnt(e, sub(q, base)), id: "_" })) });
+        if (typeof p === "string" || !p) return;
+        const names = new Set(c.d().layers.map((l) => l.name));
+        const made = src.map((e) => ({ ...moveEnt(e, sub(p, base)), id: entId(), layer: names.has(e.layer) ? e.layer : c.d().current }));
+        c.commit((d) => {
+          for (const [k, b] of Object.entries(blocks)) if (!d.blocks[k]) d.blocks[k] = b;
+          d.ents.push(...made);
+        });
+        c.setSelection(made.map((e) => e.id));
+      },
+    };
+    await runCommand(def);
+  };
+
+  // ---- Double click: the object edited in place (its text, a table's cells, a hatch's pattern).
+  const editObject = async (e: Ent2D) => {
+    if (locked(e)) return say("That object's layer is locked", "d2-err");
+    if (e.t === "text" || e.t === "leader") {
+      const r = await textDialog(tr("Edit text"), e.text, e.t === "leader" || !!(e.t === "text" && (e.width || e.text.includes("\n"))));
+      if (r === null) return;
+      commit((d) => void (d.ents = d.ents.map((v) => (v.id === e.id ? ({ ...v, text: r } as Ent2D) : v))));
+      return;
+    }
+    if (e.t === "dim") {
+      const r = await textDialog(tr("Dimension text (<> is the measured value; empty: the value)"), e.text ?? "<>", false);
+      if (r === null) return;
+      commit((d) => void (d.ents = d.ents.map((v) => (v.id === e.id ? ({ ...v, text: r === "<>" || !r ? undefined : r } as Ent2D) : v))));
+      return;
+    }
+    if (e.t === "table") {
+      const r = await textDialog(tr("Table cells: one row a line, cells parted by |"), e.cells.map((row) => row.join(" | ")).join("\n"), true);
+      if (r === null) return;
+      const rows = r.split("\n").map((l) => l.split("|").map((s) => s.trim()));
+      const cols = Math.max(...rows.map((x) => x.length));
+      const colW = Array.from({ length: cols }, (_, i) => e.colW[i] ?? e.h * 10);
+      commit((d) => void (d.ents = d.ents.map((v) => (v.id === e.id ? ({ ...v, cells: rows.map((x) => Array.from({ length: cols }, (_, i) => x[i] ?? "")), colW } as Ent2D) : v))));
+      return;
+    }
+    selection = new Set([e.id]);
+    aids.side = "props";
+    saveAids();
+    renderAll();
+  };
+  const textDialog = (title: string, value: string, multi: boolean): Promise<string | null> =>
+    new Promise((resolve) => {
+      const box = el("div", "d2-mtext");
+      const ta = multi ? el("textarea", "d2-mtext-area") : el("input", "d2-mtext-input");
+      ta.value = value;
+      const ok = el("button", "text-btn primary", "OK");
+      const no = el("button", "text-btn", "Cancel");
+      const row = el("div", "d2-mtext-row");
+      row.append(no, ok);
+      box.append(el("div", "d2-mtext-title", title), ta, row);
+      stage.append(box);
+      setTimeout(() => (ta.focus(), ta instanceof HTMLInputElement && ta.select()), 0);
+      const finish = (v: string | null) => {
+        box.remove();
+        resolve(v);
+        input.focus();
+      };
+      ok.addEventListener("click", () => finish(ta.value));
+      no.addEventListener("click", () => finish(null));
+      ta.addEventListener("keydown", (ev) => {
+        const k = ev as KeyboardEvent;
+        k.stopPropagation();
+        if (k.key === "Enter" && (!multi || k.ctrlKey || k.metaKey)) (k.preventDefault(), finish(ta.value));
+        if (k.key === "Escape") finish(null);
+      });
+    });
+
+  // ---- The palette at the left.
+  const toolBtns = new Map<string, HTMLButtonElement>();
+  const renderPalette = () => {
+    palette.replaceChildren();
+    palette.hidden = !aids.palette;
+    for (const [group, names] of PALETTE) {
+      palette.append(el("div", "d2-pgroup", group));
+      const grid = el("div", "d2-pgrid");
+      for (const n of names) {
+        const def = findCommand(n);
+        if (!def) continue;
+        const b = el("button", "d2-tool");
+        b.innerHTML = icons[ICON[def.name] ?? "pointer"] ?? "";
+        b.append(el("span", "d2-tool-label", def.label));
+        b.title = `${tr(def.label)} (${[def.name, ...def.aliases].join(", ")})\n${tr(def.hint)}`;
+        b.addEventListener("click", () => void runCommand(def));
+        toolBtns.set(def.name, b);
+        grid.append(b);
+      }
+      palette.append(grid);
+    }
+  };
+  const highlightTool = (name: string | null) => toolBtns.forEach((b, n) => b.classList.toggle("on", n === name));
+  const hintEl = el("div", "d2-hint");
+  hintEl.hidden = true;
+  stage.append(hintEl);
+  const showHint = (h: string | null) => {
+    hintEl.hidden = !h;
+    hintEl.textContent = h ? tr(h) : "";
+  };
+
+  // ---- The status bar's settings.
+  const refreshStatus = () => {
+    for (const [k, b] of toggleEls) b.classList.toggle("on", !!aids[k]);
+  };
+  const aidsMenu = (k: keyof Aids, x: number, y: number) => {
+    const rows: (MenuRow | "-")[] = [];
+    if (k === "osnap") {
+      for (const [m, name] of SNAP_NAMES)
+        rows.push({ label: name, checked: aids.modes.includes(m), run: () => ((aids = { ...aids, modes: aids.modes.includes(m) ? aids.modes.filter((v) => v !== m) : [...aids.modes, m] }), saveAids(), aidsMenu("osnap", x, y)) });
+      rows.push("-");
+    }
+    rows.push({ label: `${tr("Grid spacing")}: ${aids.gridStep}`, run: () => void askNum("Grid spacing", aids.gridStep, (v) => ((aids.gridStep = v), saveAids(), renderAll())) });
+    rows.push({ label: `${tr("Snap spacing")}: ${aids.snapStep}`, run: () => void askNum("Snap spacing", aids.snapStep, (v) => ((aids.snapStep = v), saveAids())) });
+    rows.push({ label: `${tr("Polar angle step")}: ${aids.polarDeg}°`, run: () => {}, kids: [5, 10, 15, 22.5, 30, 45, 90].map((a): MenuRow => ({ label: `${a}°`, checked: aids.polarDeg === a, run: () => ((aids.polarDeg = a), saveAids()) })) });
+    rows.push({ label: "Tools at the left", checked: aids.palette, run: () => ((aids.palette = !aids.palette), saveAids(), renderPalette()) });
+    app.ui.menu(x, y, rows);
+  };
+  const askNum = async (label: string, now: number, put: (v: number) => void) => {
+    const r = await app.ui.dialog(label, [{ key: "v", label, value: String(now) }]);
+    const v = Number(String(r?.v ?? "").replace(",", "."));
+    if (r && v > 0) put(v);
+  };
+
+  // ---- The bar: the current layer, the look of new objects.
+  const swatch = (c: string) => `<span class="d2-swatch" style="background:${c}"></span>`;
+  const refreshBar = () => {
+    const d = doc();
+    const cur = layerOf(d.current);
+    layerBtn.innerHTML = `${swatch(cur?.color ?? "#fff")}<span class="no-tr">${escapeHtml(d.current)}</span> ▾`;
+    const nc = mem.newColor as string | undefined;
+    colorBtn.innerHTML = nc ? `${swatch(nc)}` : `${swatch(cur?.color ?? "#fff")}<span>${tr("ByLayer")}</span>`;
+    const nl = mem.newLt as Linetype2D | undefined;
+    ltBtn.textContent = nl ? tr(LINETYPES.find((x) => x[0] === nl)?.[1] ?? nl) : tr("ByLayer");
+    const nw = mem.newLw as number | undefined;
+    lwBtn.textContent = nw !== undefined ? `${nw.toFixed(2)} mm` : tr("ByLayer");
+    undoBtn.disabled = !store.canUndo;
+    redoBtn.disabled = !store.canRedo;
+    layersBtn.classList.toggle("on", aids.side === "layers");
+    propsBtn.classList.toggle("on", aids.side === "props");
+  };
+  const layerPicker = (put: (name: string) => void, at?: HTMLElement) => {
+    const d = doc();
+    const r = (at ?? layerBtn).getBoundingClientRect();
+    app.ui.menu(r.left, r.bottom + 4, [
+      ...d.layers.map((l): MenuRow => ({ label: `${l.name}${l.on ? "" : ` (${tr("off")})`}${l.frozen ? ` (${tr("frozen")})` : ""}${l.locked ? " 🔒" : ""}`, checked: l.name === d.current, run: () => put(l.name) })),
+      "-",
+      { label: "New layer…", run: () => void newLayer() },
+      { label: "Layer manager…", run: () => ((aids.side = "layers"), saveAids(), refreshSide()) },
+    ]);
+  };
+  layerBtn.addEventListener("click", () => layerPicker((n) => commit((d) => void (d.current = n))));
+  colorBtn.addEventListener("click", () => {
+    const r = colorBtn.getBoundingClientRect();
+    colorMenu(r.left, r.bottom + 4, mem.newColor as string | undefined, (c) => ((mem.newColor = c), refreshBar()));
+  });
+  ltBtn.addEventListener("click", () => {
+    const r = ltBtn.getBoundingClientRect();
+    app.ui.menu(r.left, r.bottom + 4, [{ label: "ByLayer", checked: !mem.newLt, run: () => ((mem.newLt = undefined), refreshBar()) }, ...LINETYPES.map(([k, name]): MenuRow => ({ label: name, checked: mem.newLt === k, run: () => ((mem.newLt = k), refreshBar()) }))]);
+  });
+  lwBtn.addEventListener("click", () => {
+    const r = lwBtn.getBoundingClientRect();
+    app.ui.menu(r.left, r.bottom + 4, [{ label: "ByLayer", checked: mem.newLw === undefined, run: () => ((mem.newLw = undefined), refreshBar()) }, ...LINEWEIGHTS.map((w): MenuRow => ({ label: `${w.toFixed(2)} mm`, checked: mem.newLw === w, run: () => ((mem.newLw = w), refreshBar()) }))]);
+  });
+  const colorMenu = (x: number, y: number, now: string | undefined, put: (c: string | undefined) => void, byLayer = true) => {
+    const rows: MenuRow[] = [];
+    if (byLayer) rows.push({ label: "ByLayer", checked: !now, run: () => put(undefined) });
+    for (const [c, name] of COLORS) rows.push({ label: name, checked: now === c, run: () => put(c) });
+    rows.push({
+      label: "Other colour…",
+      run: () => {
+        const i = document.createElement("input");
+        i.type = "color";
+        i.value = now ?? "#ffffff";
+        i.addEventListener("change", () => put(i.value));
+        i.click();
+      },
+    });
+    app.ui.menu(x, y, rows);
+  };
+  undoBtn.addEventListener("click", () => openThing("undo"));
+  redoBtn.addEventListener("click", () => openThing("redo"));
+  layersBtn.addEventListener("click", () => ((aids.side = aids.side === "layers" ? "none" : "layers"), saveAids(), refreshSide(), refreshBar()));
+  propsBtn.addEventListener("click", () => ((aids.side = aids.side === "props" ? "none" : "props"), saveAids(), refreshSide(), refreshBar()));
+  plotBtn.addEventListener("click", () => openThing("plot"));
+  fileBtn.addEventListener("click", () => {
+    const r = fileBtn.getBoundingClientRect();
+    app.ui.menu(r.left, r.bottom + 4, [
+      { label: "Save as DXF (with layers)", run: () => openThing("dxfout") },
+      { label: "Open a DXF file into this drawing…", run: () => openThing("dxfin") },
+      { label: "Save as SVG", run: () => openThing("svgout") },
+    ]);
+  });
+  closeBtn.addEventListener("click", () => close());
+
+  // ---- The side panel: layers, or the picked objects' properties.
+  const refreshSide = () => {
+    refreshBar();
+    side.hidden = aids.side === "none";
+    if (aids.side === "layers") renderLayers();
+    else if (aids.side === "props") renderProps();
+  };
+  const newLayer = async () => {
+    const d = doc();
+    let n = 1;
+    while (d.layers.some((l) => l.name === `Layer${n}`)) n++;
+    const r = await app.ui.dialog("New layer", [{ key: "name", label: "Name", value: `Layer${n}` }]);
+    const name = r?.name?.trim();
+    if (!name) return;
+    if (doc().layers.some((l) => l.name === name)) return void app.ui.toast("There is a layer of that name already", "error");
+    commit((dd) => {
+      dd.layers.push({ name, color: "#ffffff", linetype: "continuous", lineweight: -1, on: true, frozen: false, locked: false, plot: true });
+      dd.current = name;
+    });
+  };
+  const putLayer = (name: string, patch: Partial<Layer2D>) =>
+    commit((d) => {
+      const l = d.layers.find((x) => x.name === name);
+      if (!l) return;
+      if (patch.name && patch.name !== name) {
+        if (name === DEFAULT_LAYER) return;
+        if (d.layers.some((x) => x.name === patch.name)) return;
+        for (const e of d.ents) if (e.layer === name) e.layer = patch.name;
+        for (const b of Object.values(d.blocks)) for (const e of b.ents) if (e.layer === name) e.layer = patch.name;
+        if (d.current === name) d.current = patch.name;
+      }
+      // The current layer can't be frozen or turned off (as AutoCAD asks).
+      if (name === d.current && (patch.frozen === true || patch.on === false)) {
+        if (patch.frozen) return void app.ui.toast("The current layer can't be frozen - make another current first", "error");
+      }
+      Object.assign(l, patch);
+    });
+  let layerFilter = "";
+  const renderLayers = () => {
+    const d = doc();
+    side.replaceChildren();
+    const head = el("div", "d2-side-head");
+    head.append(el("span", "d2-side-title", "Layers"));
+    const add1 = el("button", "text-btn", "New");
+    add1.title = "New layer";
+    add1.addEventListener("click", () => void newLayer());
+    const more = el("button", "text-btn", "⋯");
+    more.addEventListener("click", (e) => layerMore(e.clientX, e.clientY));
+    head.append(add1, more);
+    side.append(head);
+    const find = el("input", "d2-filter");
+    find.placeholder = tr("Filter layers…");
+    find.value = layerFilter;
+    find.addEventListener("input", () => ((layerFilter = find.value), renderLayers(), side.querySelector<HTMLInputElement>(".d2-filter")?.focus()));
+    find.addEventListener("keydown", (e) => e.stopPropagation());
+    side.append(find);
+    const table = el("div", "d2-layers");
+    const counts = new Map<string, number>();
+    for (const e of d.ents) counts.set(e.layer, (counts.get(e.layer) ?? 0) + 1);
+    for (const l of d.layers) {
+      if (layerFilter && !l.name.toLowerCase().includes(layerFilter.toLowerCase())) continue;
+      const row = el("div", `d2-layer${l.name === d.current ? " current" : ""}`);
+      const cur = el("button", "d2-lcur", l.name === d.current ? "✔" : "");
+      cur.title = tr("Make current");
+      cur.addEventListener("click", () => commit((dd) => void (dd.current = l.name)));
+      const nm = el("span", "d2-lname no-tr", l.name);
+      nm.title = `${l.name} - ${counts.get(l.name) ?? 0} ${tr("objects")} (${tr("double click to rename")})`;
+      nm.addEventListener("dblclick", async () => {
+        if (l.name === DEFAULT_LAYER) return app.ui.toast("Layer 0 can't be renamed");
+        const r = await app.ui.dialog("Rename layer", [{ key: "n", label: "Name", value: l.name }]);
+        if (r?.n?.trim()) putLayer(l.name, { name: r.n.trim() });
+      });
+      const tg = (on: boolean, icon: string, offIcon: string, t: string, run: () => void) => {
+        const b = el("button", `d2-lbtn${on ? " on" : ""}`, on ? icon : offIcon);
+        b.title = tr(t);
+        b.addEventListener("click", run);
+        return b;
+      };
+      const color = el("button", "d2-lcolor");
+      color.innerHTML = swatch(l.color);
+      color.title = tr("Colour");
+      color.addEventListener("click", (e) => colorMenu(e.clientX, e.clientY, l.color, (c) => putLayer(l.name, { color: c ?? "#ffffff" }), false));
+      const lt = el("button", "d2-lsel", LINETYPES.find((x) => x[0] === l.linetype)?.[1] ?? l.linetype);
+      lt.title = tr("Linetype");
+      lt.addEventListener("click", (e) => app.ui.menu(e.clientX, e.clientY, LINETYPES.map(([k, name]): MenuRow => ({ label: name, checked: l.linetype === k, run: () => putLayer(l.name, { linetype: k }) }))));
+      const lw = el("button", "d2-lsel no-tr", l.lineweight < 0 ? tr("Default") : l.lineweight.toFixed(2));
+      lw.title = tr("Lineweight");
+      lw.addEventListener("click", (e) => app.ui.menu(e.clientX, e.clientY, [{ label: "Default", checked: l.lineweight < 0, run: () => putLayer(l.name, { lineweight: -1 }) }, ...LINEWEIGHTS.map((w): MenuRow => ({ label: `${w.toFixed(2)} mm`, checked: l.lineweight === w, run: () => putLayer(l.name, { lineweight: w }) }))]));
+      row.append(
+        cur,
+        nm,
+        tg(l.on, "💡", "○", "On / off", () => putLayer(l.name, { on: !l.on })),
+        tg(!l.frozen, "☀", "❄", "Freeze / thaw (frozen: hidden and left out of everything)", () => putLayer(l.name, { frozen: !l.frozen })),
+        tg(!l.locked, "🔓", "🔒", "Lock / unlock (locked: seen and snapped to, not changed)", () => putLayer(l.name, { locked: !l.locked })),
+        color,
+        lt,
+        lw,
+        tg(l.plot, "🖨", "⊘", "Printed or not", () => putLayer(l.name, { plot: !l.plot })),
+      );
+      row.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        app.ui.menu(e.clientX, e.clientY, [
+          { label: "Make current", run: () => commit((dd) => void (dd.current = l.name)) },
+          { label: "Select its objects", run: () => ((selection = new Set(doc().ents.filter((v) => v.layer === l.name).map((v) => v.id))), renderAll()) },
+          { label: "Isolate (only this one on)", run: () => commit((dd) => dd.layers.forEach((x) => (x.on = x.name === l.name))) },
+          { label: "Transparency…", run: () => void askNum("Transparency (0-90 %)", l.transparency ?? 0, (v) => putLayer(l.name, { transparency: Math.min(90, Math.max(0, v)) })) },
+          { label: "Merge into another layer…", disabled: l.name === DEFAULT_LAYER, run: () => layerPicker((to) => mergeLayer(l.name, to), row) },
+          { label: "Delete layer", disabled: l.name === DEFAULT_LAYER || l.name === d.current, run: () => deleteLayer(l.name) },
+        ]);
+      });
+      table.append(row);
+    }
+    side.append(table);
+    side.append(el("div", "d2-side-note", "Right click a layer for more. Off: hidden. Frozen: hidden and left out of picking, snaps and zoom. Locked: shown, not changed."));
+  };
+  const mergeLayer = (from: string, to: string) =>
+    commit((d) => {
+      if (from === to) return;
+      for (const e of d.ents) if (e.layer === from) e.layer = to;
+      d.layers = d.layers.filter((l) => l.name !== from);
+      if (d.current === from) d.current = to;
+    });
+  const deleteLayer = (name: string) => {
+    const n = doc().ents.filter((e) => e.layer === name).length;
+    if (n) return void app.ui.toast(`${tr("The layer still has objects on it")}: ${n} - ${tr("merge it into another, or erase them first")}`, "error");
+    commit((d) => void (d.layers = d.layers.filter((l) => l.name !== name)));
+  };
+  const layerMore = (x: number, y: number) => {
+    const d = doc();
+    const states = d.layerStates ?? [];
+    app.ui.menu(x, y, [
+      { label: "All layers on and thawed", run: () => commit((dd) => dd.layers.forEach((l) => ((l.on = true), (l.frozen = false)))) },
+      { label: "Unlock all layers", run: () => commit((dd) => dd.layers.forEach((l) => (l.locked = false))) },
+      { label: "Delete layers with nothing on them", run: () => commit((dd) => void (dd.layers = dd.layers.filter((l) => l.name === DEFAULT_LAYER || l.name === dd.current || dd.ents.some((e) => e.layer === l.name)))) },
+      "-",
+      {
+        label: "Save layer state…",
+        run: async () => {
+          const r = await app.ui.dialog("Save layer state", [{ key: "n", label: "Name", value: `State ${states.length + 1}` }]);
+          const n = r?.n?.trim();
+          if (!n) return;
+          commit((dd) => void (dd.layerStates = [...(dd.layerStates ?? []).filter((s) => s.name !== n), { name: n, layers: dd.layers.map((l) => ({ name: l.name, on: l.on, frozen: l.frozen, locked: l.locked })) }]));
+        },
+      },
+      ...states.map((s): MenuRow => ({
+        label: `${tr("Restore")}: ${s.name}`,
+        run: () =>
+          commit((dd) => {
+            for (const l of dd.layers) {
+              const k = s.layers.find((v) => v.name === l.name);
+              if (k) Object.assign(l, { on: k.on, frozen: k.frozen, locked: k.locked });
+            }
+          }),
+      })),
+    ]);
+  };
+
+  /** Properties of the picked objects (one: all of its own; several: those they share). */
+  const renderProps = () => {
+    const d = doc();
+    side.replaceChildren();
+    const sel = d.ents.filter((e) => selection.has(e.id));
+    const head = el("div", "d2-side-head");
+    head.append(el("span", "d2-side-title", sel.length ? `${sel.length === 1 ? tr(KIND[sel[0].t] ?? sel[0].t) : `${sel.length} ${tr("objects")}`}` : tr("Properties")));
+    side.append(head);
+    if (!sel.length) {
+      side.append(el("div", "d2-side-note", "Nothing picked. Tap objects (or drag a window: left to right takes what is wholly inside; right to left, what it touches). Their properties show here."));
+      drawingSettings();
+      return;
+    }
+    const putAll = (fn: (e: Ent2D) => Ent2D) => commit((dd) => void (dd.ents = dd.ents.map((e) => (selection.has(e.id) && !locked(e) ? fn(e) : e))));
+    const same = <T,>(get: (e: Ent2D) => T): T | undefined => {
+      const v = get(sel[0]);
+      return sel.every((e) => JSON.stringify(get(e)) === JSON.stringify(v)) ? v : undefined;
+    };
+    const row = (label: string, ctl: HTMLElement) => {
+      const r = el("label", "d2-prop");
+      r.append(el("span", "d2-prop-k", label), ctl);
+      side.append(r);
+    };
+    const btn = (text: string, run: (b: HTMLButtonElement) => void) => {
+      const b = el("button", "d2-prop-v");
+      b.innerHTML = text;
+      b.addEventListener("click", () => run(b));
+      return b;
+    };
+    const lname = same((e) => e.layer);
+    row("Layer", btn(lname !== undefined ? `${swatch(layerOf(lname)?.color ?? "#fff")} ${escapeHtml(lname)}` : tr("*several*"), (b) => layerPicker((l) => putAll((e) => ({ ...e, layer: l })), b)));
+    const col = same((e) => e.color);
+    row("Colour", btn(col ? swatch(col) : tr(sel.every((e) => !e.color) ? "ByLayer" : "*several*"), (b) => {
+      const r = b.getBoundingClientRect();
+      colorMenu(r.left, r.bottom, col, (c) => putAll((e) => withProp(e, "color", c)));
+    }));
+    const lt = same((e) => e.linetype);
+    row("Linetype", btn(tr(lt ? LINETYPES.find((x) => x[0] === lt)?.[1] ?? lt : sel.every((e) => !e.linetype) ? "ByLayer" : "*several*"), (b) => {
+      const r = b.getBoundingClientRect();
+      app.ui.menu(r.left, r.bottom, [{ label: "ByLayer", run: () => putAll((e) => withProp(e, "linetype", undefined)) }, ...LINETYPES.map(([k, name]): MenuRow => ({ label: name, checked: lt === k, run: () => putAll((e) => withProp(e, "linetype", k)) }))]);
+    }));
+    const lw = same((e) => e.lineweight);
+    row("Lineweight", btn(lw !== undefined ? `${lw.toFixed(2)} mm` : tr(sel.every((e) => e.lineweight === undefined) ? "ByLayer" : "*several*"), (b) => {
+      const r = b.getBoundingClientRect();
+      app.ui.menu(r.left, r.bottom, [{ label: "ByLayer", run: () => putAll((e) => withProp(e, "lineweight", undefined)) }, ...LINEWEIGHTS.map((w): MenuRow => ({ label: `${w.toFixed(2)} mm`, checked: lw === w, run: () => putAll((e) => withProp(e, "lineweight", w)) }))]);
+    }));
+    // Sizes, for one object.
+    const numRow = (label: string, v: number, put: (x: number) => Ent2D | null, digits = 4) => {
+      const i = el("input", "d2-prop-in no-tr");
+      i.value = String(Math.round(v * 10 ** digits) / 10 ** digits);
+      i.inputMode = "decimal";
+      i.addEventListener("keydown", (e) => e.stopPropagation());
+      i.addEventListener("change", () => {
+        const x = Number(i.value.replace(",", "."));
+        if (!Number.isFinite(x)) return;
+        const n = put(x);
+        if (n) commit((dd) => void (dd.ents = dd.ents.map((e) => (e.id === n.id ? n : e))));
+      });
+      row(label, i);
+    };
+    const textRow = (label: string, v: string, put: (x: string) => Ent2D) => {
+      const i = el("input", "d2-prop-in no-tr");
+      i.value = v;
+      i.addEventListener("keydown", (e) => e.stopPropagation());
+      i.addEventListener("change", () => {
+        const n = put(i.value);
+        commit((dd) => void (dd.ents = dd.ents.map((e) => (e.id === n.id ? n : e))));
+      });
+      row(label, i);
+    };
+    const R = 180 / Math.PI;
+    if (sel.length === 1) {
+      const e = sel[0];
+      side.append(el("div", "d2-prop-sep", "Geometry"));
+      if (e.t === "line") {
+        numRow("Start X", e.a[0], (x) => ({ ...e, a: [x, e.a[1]] }));
+        numRow("Start Y", e.a[1], (y) => ({ ...e, a: [e.a[0], y] }));
+        numRow("End X", e.b[0], (x) => ({ ...e, b: [x, e.b[1]] }));
+        numRow("End Y", e.b[1], (y) => ({ ...e, b: [e.b[0], y] }));
+        numRow("Length", dist(e.a, e.b), (L) => (L > 0 ? { ...e, b: add(e.a, mul(unit(sub(e.b, e.a)), L)) } : null));
+        numRow("Angle", norm(angleOf(sub(e.b, e.a))) * R, (a) => ({ ...e, b: add(e.a, polar([0, 0], dist(e.a, e.b), a / R)) }));
+      } else if (e.t === "circle") {
+        numRow("Centre X", e.c[0], (x) => ({ ...e, c: [x, e.c[1]] }));
+        numRow("Centre Y", e.c[1], (y) => ({ ...e, c: [e.c[0], y] }));
+        numRow("Radius", e.r, (r) => (r > 0 ? { ...e, r } : null));
+        numRow("Diameter", 2 * e.r, (D) => (D > 0 ? { ...e, r: D / 2 } : null));
+        numRow("Circumference", 2 * Math.PI * e.r, (L) => (L > 0 ? { ...e, r: L / (2 * Math.PI) } : null));
+        numRow("Area", Math.PI * e.r * e.r, (A) => (A > 0 ? { ...e, r: Math.sqrt(A / Math.PI) } : null));
+      } else if (e.t === "arc") {
+        numRow("Centre X", e.c[0], (x) => ({ ...e, c: [x, e.c[1]] }));
+        numRow("Centre Y", e.c[1], (y) => ({ ...e, c: [e.c[0], y] }));
+        numRow("Radius", e.r, (r) => (r > 0 ? { ...e, r } : null));
+        numRow("Start angle", norm(e.a0) * R, (a) => ({ ...e, a0: a / R }));
+        numRow("End angle", norm(e.a1) * R, (a) => ({ ...e, a1: a / R }));
+        side.append(info("Arc length", pathLength(e)));
+      } else if (e.t === "pline") {
+        const closed = el("input", "");
+        closed.type = "checkbox";
+        closed.checked = !!e.closed;
+        closed.addEventListener("change", () => commit((dd) => void (dd.ents = dd.ents.map((v) => (v.id === e.id ? ({ ...v, closed: closed.checked || undefined } as Ent2D) : v)))));
+        row("Closed", closed);
+        numRow("Width", e.width ?? 0, (w) => ({ ...e, width: w > 0 ? w : undefined }));
+        side.append(info("Length", pathLength(e)));
+        const a = areaOf(e);
+        if (a) side.append(info("Area", a.area));
+        side.append(info("Points", e.pts.length, 0));
+      } else if (e.t === "text") {
+        textRow("Contents", e.text, (s) => ({ ...e, text: s }));
+        numRow("Height", e.h, (h) => (h > 0 ? { ...e, h } : null));
+        numRow("Rotation", (e.rot ?? 0) * R, (a) => ({ ...e, rot: a / R || undefined }));
+        numRow("Width (paragraph; 0: one line)", e.width ?? 0, (w) => ({ ...e, width: w > 0 ? w : undefined }));
+        const al = btn(tr(e.align === "center" ? "Centre" : e.align === "right" ? "Right" : "Left"), (b) => {
+          const r = b.getBoundingClientRect();
+          app.ui.menu(r.left, r.bottom, (["left", "center", "right"] as const).map((v): MenuRow => ({ label: v === "center" ? "Centre" : v === "right" ? "Right" : "Left", checked: (e.align ?? "left") === v, run: () => commit((dd) => void (dd.ents = dd.ents.map((x) => (x.id === e.id ? ({ ...x, align: v === "left" ? undefined : v } as Ent2D) : x)))) })));
+        });
+        row("Justify", al);
+        const bold = el("input", "");
+        bold.type = "checkbox";
+        bold.checked = !!e.bold;
+        bold.addEventListener("change", () => commit((dd) => void (dd.ents = dd.ents.map((x) => (x.id === e.id ? ({ ...x, bold: bold.checked || undefined } as Ent2D) : x)))));
+        row("Bold", bold);
+      } else if (e.t === "dim") {
+        textRow("Text (<>: the value)", e.text ?? "<>", (s) => ({ ...e, text: s === "<>" || !s ? undefined : s }));
+        numRow("Text height (0: the style's)", e.h ?? 0, (h) => ({ ...e, h: h > 0 ? h : undefined }));
+      } else if (e.t === "leader") {
+        textRow("Text", e.text, (s) => ({ ...e, text: s }));
+        numRow("Text height", e.h ?? d.textHeight, (h) => (h > 0 ? { ...e, h } : null));
+      } else if (e.t === "hatch") {
+        const pat = btn(tr(HATCH_NAMES.find((x) => x[0] === e.pattern)?.[1] ?? e.pattern), (b) => {
+          const r = b.getBoundingClientRect();
+          app.ui.menu(r.left, r.bottom, HATCH_NAMES.map(([k, name]): MenuRow => ({ label: name, checked: e.pattern === k, run: () => commit((dd) => void (dd.ents = dd.ents.map((x) => (x.id === e.id ? ({ ...x, pattern: k } as Ent2D) : x)))) })));
+        });
+        row("Pattern", pat);
+        numRow("Scale", e.scale, (s) => (s > 0 ? { ...e, scale: s } : null));
+        numRow("Angle", e.angle * R, (a) => ({ ...e, angle: a / R }));
+        side.append(info("Area", areaOf(e)?.area ?? 0));
+      } else if (e.t === "insert") {
+        side.append(info("Block", e.block));
+        numRow("X", e.p[0], (x) => ({ ...e, p: [x, e.p[1]] }));
+        numRow("Y", e.p[1], (y) => ({ ...e, p: [e.p[0], y] }));
+        numRow("Scale", e.sx, (s) => (s ? { ...e, sx: s, sy: s } : null));
+        numRow("Rotation", e.rot * R, (a) => ({ ...e, rot: a / R }));
+      } else if (e.t === "ellipse") {
+        numRow("Major radius", e.rx, (r) => (r > 0 ? { ...e, rx: r } : null));
+        numRow("Minor radius", e.ry, (r) => (r > 0 ? { ...e, ry: r } : null));
+        numRow("Rotation", e.rot * R, (a) => ({ ...e, rot: a / R }));
+      } else if (e.t === "point") {
+        numRow("X", e.p[0], (x) => ({ ...e, p: [x, e.p[1]] }));
+        numRow("Y", e.p[1], (y) => ({ ...e, p: [e.p[0], y] }));
+      } else if (e.t === "table") {
+        numRow("Text height", e.h, (h) => (h > 0 ? { ...e, h, rowH: h * 2.2 } : null));
+        side.append(el("div", "d2-side-note", "Double click the table to type in its cells."));
+      }
+      side.append(el("div", "d2-side-note no-tr", describe(e)));
+    } else {
+      const L = sel.reduce((s, e) => s + (["line", "arc", "pline", "circle", "spline", "ellipse"].includes(e.t) ? pathLength(e) : 0), 0);
+      if (L) side.append(info("Total length", L));
+      const kinds = new Map<string, number>();
+      for (const e of sel) kinds.set(e.t, (kinds.get(e.t) ?? 0) + 1);
+      side.append(el("div", "d2-side-note", [...kinds].map(([k, n]) => `${n} × ${tr(KIND[k] ?? k)}`).join(", ")));
+    }
+  };
+  const info = (label: string, v: number | string, digits = 4) => {
+    const r = el("div", "d2-prop");
+    r.append(el("span", "d2-prop-k", label), el("span", "d2-prop-info no-tr", typeof v === "number" ? String(Math.round(v * 10 ** digits) / 10 ** digits) : v));
+    return r;
+  };
+  /** With no objects picked: the drawing's own settings (text height, dimension style, linetype scale, units). */
+  const drawingSettings = () => {
+    const d = doc();
+    side.append(el("div", "d2-prop-sep", "Drawing"));
+    const put = (fn: (d: Draft2D) => void) => commit(fn);
+    const numIn = (label: string, v: number, set: (d: Draft2D, x: number) => void) => {
+      const i = el("input", "d2-prop-in no-tr");
+      i.value = String(v);
+      i.inputMode = "decimal";
+      i.addEventListener("keydown", (e) => e.stopPropagation());
+      i.addEventListener("change", () => {
+        const x = Number(i.value.replace(",", "."));
+        if (x > 0 || (x === 0 && label.includes("precision"))) put((dd) => set(dd, x));
+      });
+      const r = el("label", "d2-prop");
+      r.append(el("span", "d2-prop-k", label), i);
+      side.append(r);
+    };
+    numIn("Text height", d.textHeight, (dd, x) => (dd.textHeight = x));
+    numIn("Linetype scale", d.ltscale, (dd, x) => (dd.ltscale = x));
+    side.append(el("div", "d2-prop-sep", "Dimension style"));
+    numIn("Text height", d.dim.text, (dd, x) => (dd.dim.text = x));
+    numIn("Arrow size", d.dim.arrow, (dd, x) => (dd.dim.arrow = x));
+    numIn("Decimal places (precision)", d.dim.precision, (dd, x) => (dd.dim.precision = Math.round(x)));
+    numIn("Overall scale", d.dim.scale, (dd, x) => (dd.dim.scale = x));
+    numIn("Extension line offset", d.dim.gap, (dd, x) => (dd.dim.gap = x));
+    numIn("Extension past the line", d.dim.ext, (dd, x) => (dd.dim.ext = x));
+    const ak = el("button", "d2-prop-v", tr(ARROWS.find((a) => a[0] === d.dim.arrowKind)?.[1] ?? ""));
+    ak.addEventListener("click", (e) => app.ui.menu(e.clientX, e.clientY, ARROWS.map(([k, name]): MenuRow => ({ label: name, checked: d.dim.arrowKind === k, run: () => put((dd) => void (dd.dim.arrowKind = k)) }))));
+    const r = el("label", "d2-prop");
+    r.append(el("span", "d2-prop-k", "Arrowheads"), ak);
+    side.append(r);
+    const comma = el("input", "");
+    comma.type = "checkbox";
+    comma.checked = d.dim.comma;
+    comma.addEventListener("change", () => put((dd) => void (dd.dim.comma = comma.checked)));
+    const r2 = el("label", "d2-prop");
+    r2.append(el("span", "d2-prop-k", "Decimal comma"), comma);
+    side.append(r2);
+    const sfx = el("input", "d2-prop-in no-tr");
+    sfx.value = d.dim.suffix;
+    sfx.placeholder = "mm";
+    sfx.addEventListener("keydown", (e) => e.stopPropagation());
+    sfx.addEventListener("change", () => put((dd) => void (dd.dim.suffix = sfx.value)));
+    const r3 = el("label", "d2-prop");
+    r3.append(el("span", "d2-prop-k", "After the value"), sfx);
+    side.append(r3);
+    side.append(info("Objects", d.ents.length, 0));
+  };
+
+  // ---- Things commands open.
+  async function openThing(what: string): Promise<void> {
+    if (what === "undo") return void (store.undo(), renderAll());
+    if (what === "redo") return void (store.redo(), renderAll());
+    if (what === "layers") return void ((aids.side = "layers"), saveAids(), refreshSide());
+    if (what === "props") return void ((aids.side = "props"), saveAids(), refreshSide());
+    if (what === "units") return void ((selection = new Set()), (aids.side = "props"), saveAids(), renderAll());
+    if (what === "selectall") {
+      selection = new Set(visibleEnts().filter((e) => !locked(e)).map((e) => e.id));
+      return renderAll();
+    }
+    if (what === "selectsimilar") {
+      const d = doc();
+      const sel = d.ents.filter((e) => selection.has(e.id));
+      if (!sel.length) return say("Pick an object first", "d2-err");
+      const keys = new Set(sel.map((e) => `${e.t}|${e.layer}`));
+      selection = new Set(visibleEnts().filter((e) => keys.has(`${e.t}|${e.layer}`) && !locked(e)).map((e) => e.id));
+      say(`${selection.size} ${tr("picked")}`);
+      return renderAll();
+    }
+    if (what === "dxfout") {
+      download(new Blob([draftToDXF(doc())], { type: "application/dxf" }), `${store.doc.name || "drawing"}.dxf`);
+      return;
+    }
+    if (what === "svgout") {
+      const ex = extents(doc()) ?? [[0, 0], [100, 100]];
+      const m = 5;
+      const [w, h] = [ex[1][0] - ex[0][0] + 2 * m, ex[1][1] - ex[0][1] + 2 * m];
+      const body = drawingBody(doc(), { paper: true, style: "color", lineweights: true, lwScale: 1, plotOnly: true });
+      const s = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="#fff"/><g transform="matrix(1 0 0 -1 ${m - ex[0][0]} ${h - m + ex[0][1]})">${body}</g></svg>`;
+      download(new Blob([s], { type: "image/svg+xml" }), `${store.doc.name || "drawing"}.svg`);
+      return;
+    }
+    if (what === "dxfin") return void dxfIn();
+    if (what === "plot") return void plot();
+  }
+  const download = (blob: Blob, name: string) => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  };
+  const dxfIn = async () => {
+    const i = document.createElement("input");
+    i.type = "file";
+    i.accept = ".dxf";
+    i.addEventListener("change", async () => {
+      const file = i.files?.[0];
+      if (!file) return;
+      const { parseDXF } = await import("../io/insert");
+      const ents = parseDXF(await file.text());
+      const layer = file.name.replace(/\.dxf$/i, "").slice(0, 40) || "DXF";
+      const made: Ent2D[] = [];
+      for (const s of ents) {
+        const base = { id: entId(), layer };
+        if (s.kind === "line") made.push({ ...base, t: "line", a: s.a, b: s.b });
+        else if (s.kind === "circle") made.push({ ...base, t: "circle", c: s.center, r: s.radius });
+        else if (s.kind === "arc") {
+          const a = arc3(s.a, s.m, s.b);
+          if (a) made.push({ ...base, t: "arc", ...a });
+        } else if (s.kind === "polyline") made.push({ ...base, t: "pline", pts: s.points, ...(s.closed ? { closed: true } : {}) });
+        else if (s.kind === "spline") made.push({ ...base, t: "spline", pts: s.points, ...(s.closed ? { closed: true } : {}) });
+        else if (s.kind === "ellipse") made.push({ ...base, t: "ellipse", c: s.center, rx: s.rx, ry: s.ry, rot: s.rotation, ...(s.sweep !== undefined ? { a0: s.a0 ?? 0, a1: (s.a0 ?? 0) + s.sweep } : {}) });
+        else if (s.kind === "point") made.push({ ...base, t: "point", p: s.at });
+      }
+      commit((d) => {
+        if (!d.layers.some((l) => l.name === layer)) d.layers.push({ name: layer, color: "#ffffff", linetype: "continuous", lineweight: -1, on: true, frozen: false, locked: false, plot: true });
+        d.ents.push(...made);
+      });
+      say(`${made.length} ${tr("objects read onto the layer")} ${layer}`);
+      zoomExtents();
+    });
+    i.click();
+  };
+
+  // ---- Printing: the plot window (the area, the paper, the scale, the style).
+  const plot = () => {
+    const d = doc();
+    const src: PlotSource = {
+      title: store.doc.name || "Drawing",
+      yUp: true,
+      units: d.units,
+      extents: () => extents(doc(), true),
+      display: () => [toWorld(0, H), toWorld(W, 0)],
+      limits: () => doc().limits ?? null,
+      body: (lk) => drawingBody(doc(), { paper: true, style: lk.style, lineweights: lk.lineweights, lwScale: lk.lwScale, plotOnly: true }),
+      settings: d.plot ?? {},
+      save: (s) => commit((dd) => void (dd.plot = s)),
+      pickWindow: () => pickWindow(),
+    };
+    void openPlot(app, src);
+  };
+  /** A window picked on the drawing (two corners), for printing. */
+  const pickWindow = (): Promise<[V2, V2] | null> =>
+    new Promise((resolve) => {
+      const def: CommandDef = {
+        name: "PLOTWINDOW",
+        aliases: [],
+        label: "Print area",
+        group: "File",
+        hint: "Pick two opposite corners of the area to print",
+        run: async (c) => {
+          const a = await c.ask.point("First corner of the area to print");
+          if (typeof a === "string" || !a) return resolve(null);
+          const b = await c.ask.point("Opposite corner", { base: a, preview: (q) => [{ id: "_", layer: DEFAULT_LAYER, color: "#2f8cff", t: "pline", pts: [a, [q[0], a[1]], q, [a[0], q[1]]], closed: true, linetype: "dashed" }] });
+          if (typeof b === "string" || !b) return resolve(null);
+          resolve([a, b]);
+        },
+      };
+      void runCommand(def).then(() => resolve(null));
+    });
+
+  // ---- Keys: typed letters go to the command line (as AutoCAD), Enter and Space answer, Esc calls off.
+  const onKey = (e: KeyboardEvent) => {
+    if (!document.body.contains(back)) return;
+    const t = e.target as HTMLElement;
+    if (t !== input && t.closest?.("input, textarea, select, [contenteditable]")) return;
+    if ([...document.querySelectorAll<HTMLElement>(".ctx-menu, .dialog-back, .plot-back")].some((n) => !n.hidden && n.getClientRects().length > 0)) return;
+    const k = e.key;
+    const mod = e.ctrlKey || e.metaKey;
+    if (k === "Escape") {
+      e.preventDefault();
+      if (input.value) return void ((input.value = ""), renderSugg());
+      if (hotGrip) return void ((hotGrip = null), renderAll());
+      if (tapWindow) return void ((tapWindow = null), (windowSel = null), renderOverlay());
+      if (running) return cancel();
+      selection = new Set();
+      return renderAll();
+    }
+    if (mod && k.toLowerCase() === "z") return void (e.preventDefault(), openThing(e.shiftKey ? "redo" : "undo"));
+    if (mod && k.toLowerCase() === "y") return void (e.preventDefault(), openThing("redo"));
+    if (mod && k.toLowerCase() === "a") return void (e.preventDefault(), openThing("selectall"));
+    if (mod && k.toLowerCase() === "c") return void (e.preventDefault(), copySel());
+    if (mod && k.toLowerCase() === "v") return void (e.preventDefault(), paste());
+    if (mod && k.toLowerCase() === "p") return void (e.preventDefault(), openThing("plot"));
+    if (k === "F3" || k === "F7" || k === "F8" || k === "F9" || k === "F10" || k === "F12") {
+      e.preventDefault();
+      const key: keyof Aids = k === "F3" ? "osnap" : k === "F7" ? "grid" : k === "F8" ? "ortho" : k === "F9" ? "snap" : k === "F10" ? "polar" : "dyn";
+      aids = { ...aids, [key]: !aids[key] };
+      if (key === "ortho" && aids.ortho) aids.polar = false;
+      if (key === "polar" && aids.polar) aids.ortho = false;
+      saveAids();
+      refreshStatus();
+      say(`<${key.toUpperCase()} ${aids[key] ? tr("on") : tr("off")}>`, "d2-muted");
+      return renderOverlay();
+    }
+    if ((k === "Delete" || k === "Backspace") && !input.value && !running && selection.size) {
+      e.preventDefault();
+      const ids = [...selection].filter((id) => !locked(doc().ents.find((v) => v.id === id)!));
+      selection = new Set();
+      commit((d) => void (d.ents = d.ents.filter((v) => !ids.includes(v.id))));
+      return;
+    }
+    if (k === "Enter" || (k === " " && pending?.kind !== "text")) {
+      e.preventDefault();
+      if (sugg.dataset.pick && input.value && !pending) {
+        const v = sugg.dataset.pick;
+        input.value = "";
+        renderSugg();
+        return enter(v);
+      }
+      const v = input.value;
+      input.value = "";
+      renderSugg();
+      return enter(v);
+    }
+    if (k === "ArrowUp" && !input.value && !pending) {
+      e.preventDefault();
+      if (lastCommand) input.value = lastCommand.name;
+      return;
+    }
+    if (t !== input && k.length === 1 && !mod && !e.altKey) {
+      // (Typed anywhere: on the command line, as AutoCAD.)
+      e.preventDefault();
+      input.focus({ preventScroll: true });
+      input.value += k;
+      renderSugg();
+    }
+  };
+  window.addEventListener("keydown", onKey, true);
+  const renderSugg = () => {
+    const v = input.value;
+    delete sugg.dataset.pick;
+    if (pending || !v.trim() || /[\d@#<,]/.test(v)) return void (sugg.hidden = true);
+    const list = suggest(v);
+    sugg.hidden = !list.length;
+    sugg.replaceChildren();
+    list.forEach((c, i) => {
+      const b = el("button", `d2-sugg-row${i === 0 ? " on" : ""}`);
+      b.innerHTML = `<b class="no-tr">${c.name}</b> <span class="no-tr d2-muted">${c.aliases.join(" ")}</span> <span>${escapeHtml(tr(c.label))}</span>`;
+      b.addEventListener("click", () => {
+        input.value = "";
+        renderSugg();
+        void runCommand(c);
+      });
+      sugg.append(b);
+    });
+    if (list[0]) sugg.dataset.pick = list[0].name;
+  };
+  input.addEventListener("input", renderSugg);
+
+  // ---- Changes from anywhere (undo, another tab's paste...): drawn again.
+  const off = store.onChange(() => {
+    const d = doc();
+    // Objects gone: no longer picked.
+    const ids = new Set(d.ents.map((e) => e.id));
+    for (const id of [...selection]) if (!ids.has(id)) selection.delete(id);
+    renderAll();
+  });
+
+  const resize = new ResizeObserver(() => {
+    const r = stage.getBoundingClientRect();
+    W = Math.max(50, r.width);
+    H = Math.max(50, r.height);
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    svg.setAttribute("width", String(W));
+    svg.setAttribute("height", String(H));
+    renderAll();
+  });
+  resize.observe(stage);
+
+  zIn.addEventListener("click", () => zoomAt(W / 2, H / 2, 1.5));
+  zOut.addEventListener("click", () => zoomAt(W / 2, H / 2, 1 / 1.5));
+  zExt.addEventListener("click", () => zoomExtents());
+
+  function close() {
+    if (running) cancel();
+    window.removeEventListener("keydown", onKey, true);
+    off();
+    resize.disconnect();
+    document.getElementById("d2-hidden-style")?.remove();
+    back.remove();
+    document.body.classList.remove("d2-on");
+    openNow = null;
+    document.querySelectorAll(".mode-switch").forEach((n) => n.classList.remove("is-2d"));
+  }
+  openNow = { close };
+  document.querySelectorAll(".mode-switch").forEach((n) => n.classList.add("is-2d"));
+
+  renderPalette();
+  refreshStatus();
+  showPrompt();
+  say("2D design: type a command (L line, C circle, REC rectangle, TR trim, O offset, H hatch, LA layers…) or pick a tool. Enter repeats the last one; Esc calls one off.", "d2-muted");
+  requestAnimationFrame(() => {
+    const r = stage.getBoundingClientRect();
+    W = Math.max(50, r.width);
+    H = Math.max(50, r.height);
+    zoomExtents();
+    input.focus({ preventScroll: true });
+  });
+}
+
+/** A keyword as shown: its own translation ("2D Pattern"), else the word's. */
+const kwLabel = (k: string): string => {
+  const own = tr(`2D ${k}`);
+  return own !== `2D ${k}` ? own : tr(k);
+};
+const ARROWS: [Draft2D["dim"]["arrowKind"], string][] = [["closed", "Closed filled"], ["open", "Open"], ["tick", "Architectural tick"], ["dot", "Dot"], ["none", "None"]];
+const KIND: Record<string, string> = { line: "Line", pline: "Polyline", circle: "Circle", arc: "Arc", ellipse: "Ellipse", spline: "Spline", point: "Point", xline: "Construction line", text: "Text", dim: "Dimension", leader: "Leader", hatch: "Hatch", insert: "Block", table: "Table", cloud: "Revision cloud", image: "Picture" };
+const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const withProp = <K extends "color" | "linetype" | "lineweight">(e: Ent2D, k: K, v: Ent2D[K] | undefined): Ent2D => {
+  const n = { ...e } as Ent2D;
+  if (v === undefined) delete (n as Partial<Ent2D>)[k];
+  else (n as Ent2D)[k] = v as Ent2D[K];
+  return n;
+};
+function iconBtn(icon: IconName, title: string): HTMLButtonElement {
+  const b = el("button", "d2-ibtn");
+  b.innerHTML = icons[icon] ?? "";
+  b.title = tr(title);
+  return b;
+}
+
+/** The 2D / 3D switch (in the app's top bar and in 2D design's). */
+export function modeSwitch(is2d: boolean, toggle: () => void): HTMLElement {
+  const w = el("div", `mode-switch${is2d ? " is-2d" : ""}`);
+  w.title = tr("2D design (drafting with layers) or 3D modelling");
+  const a = el("button", "mode-3d no-tr", "3D");
+  const b = el("button", "mode-2d no-tr", "2D");
+  a.addEventListener("click", () => w.classList.contains("is-2d") && toggle());
+  b.addEventListener("click", () => !w.classList.contains("is-2d") && toggle());
+  w.append(a, b);
+  return w;
+}
+
+// (A local copy of the map, to keep this file's imports short.)
+import { mapEnt as mapEntLocal } from "./geom";
+void insertMap;
+void apply;
+void rotateAbout;
+void perp;
+void ellipseAt;

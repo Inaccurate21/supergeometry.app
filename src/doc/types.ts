@@ -1604,6 +1604,8 @@ export interface ProjectDoc {
   drawing?: DrawingOptions;
   /** BIM: the project's drawings, each its own sheet. */
   drawings?: DrawingOptions[];
+  /** 2D design: the project's 2D drawing (layers, objects, blocks, print settings). */
+  draft2d?: import("../draft2d/types").Draft2D;
   /** Assemblies: how the bodies are held together (see assembly/joints.ts). */
   joints?: import("../assembly/joints").Joint[];
   /** Assemblies: the body that stands still (missing: the first of each group of joined bodies). */
@@ -1648,6 +1650,8 @@ export interface Decal {
 export interface DrawingOptions {
   /** Which drawing of the project it is. */
   id?: string;
+  /** The print window's settings for this sheet (paper, area, scale, style). */
+  plot?: Partial<import("../ui/plotLayout").PlotSettings>;
   /** The sheet's title (missing: the project's name). */
   title?: string;
   size?: "A4" | "A3" | "A2" | "A1" | "A0" | "ANSI A" | "ANSI B" | "ANSI C" | "ANSI D" | "ANSI E";

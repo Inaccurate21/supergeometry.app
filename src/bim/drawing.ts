@@ -21,6 +21,7 @@ import { SheetCamera } from "./sheetCamera";
 import { sheetToDXF } from "../io/sheetDxf";
 import { zip } from "../io/threemf";
 import { partsList, printPage, type PartRow } from "./sheet";
+import { openPlot } from "../ui/plot";
 import {
   shapeSVG,
   arrangeDims,
@@ -3303,16 +3304,67 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   };
 
   // ---- Out: print / PDF at the paper's size, or an SVG file.
+  // (The print window: the whole sheet, or a window of it picked beforehand, on any paper, at any scale, black or grey.)
   print.addEventListener("click", () => {
-    const [W, H] = sheetSize(opts());
-    const page = document.createElement("style");
-    page.textContent = `@page { size: ${W}mm ${H}mm; margin: 0; } body.printing-drawing .bim-drawing-print svg { width: ${W}mm; height: ${H}mm; display: block; }`;
-    document.head.append(page);
-    const holder = el("div", "bim-drawing-print");
-    holder.innerHTML = sheetOut();
-    document.body.append(holder);
-    printPage("printing-drawing", holder, page);
+    const o = opts();
+    const [W, H] = sheetSize(o);
+    const paperName = o.size === "ANSI A" ? "ANSI A (Letter)" : o.size === "ANSI B" ? "ANSI B (Tabloid)" : o.size?.startsWith("ANSI") ? o.size : `ISO ${o.size ?? "A4"}`;
+    const saved = curDrawing()?.plot ?? {};
+    void openPlot(app, {
+      title: o.title,
+      yUp: false,
+      units: "mm",
+      recolor: true,
+      extents: () => [[0, 0], [W, H]],
+      limits: () => [[0, 0], [W, H]],
+      display: () => {
+        const r = stage.getBoundingClientRect();
+        const a = sheetPoint({ clientX: r.left, clientY: r.top });
+        const b = sheetPoint({ clientX: r.right, clientY: r.bottom });
+        return a && b ? [a, b] : null;
+      },
+      body: () => sheetOut().replace(/^<svg([^>]*?) width="[^"]*" height="[^"]*"/, `<svg$1 width="${W}" height="${H}"`),
+      settings: { paper: paperName, landscape: W > H, margins: 0, ...saved },
+      save: (st) => set({ plot: st }),
+      pickWindow: () => pickSheetWindow(),
+    });
   });
+  /** A window on the sheet (two corners, mm), for printing a part of it. */
+  const pickSheetWindow = (): Promise<[P2, P2] | null> =>
+    new Promise((resolve) => {
+      const shield = el("div", "bim-pickwin");
+      const box = el("div", "bim-pickwin-box");
+      const say = el("div", "bim-dhint", "Pick the first corner of the area to print (Esc: cancel)");
+      shield.append(box, say);
+      stage.append(shield);
+      let a: P2 | null = null;
+      let aPx: P2 = [0, 0];
+      const done = (v: [P2, P2] | null) => {
+        shield.remove();
+        removeEventListener("keydown", key, true);
+        resolve(v);
+      };
+      const key = (e: KeyboardEvent) => e.key === "Escape" && (e.preventDefault(), e.stopPropagation(), done(null));
+      addEventListener("keydown", key, true);
+      shield.addEventListener("pointermove", (e) => {
+        if (!a) return;
+        const r = shield.getBoundingClientRect();
+        const [x0, y0] = [aPx[0] - r.left, aPx[1] - r.top];
+        const [x1, y1] = [e.clientX - r.left, e.clientY - r.top];
+        Object.assign(box.style, { display: "block", left: `${Math.min(x0, x1)}px`, top: `${Math.min(y0, y1)}px`, width: `${Math.abs(x1 - x0)}px`, height: `${Math.abs(y1 - y0)}px` });
+      });
+      shield.addEventListener("pointerup", (e) => {
+        const q = sheetPoint(e);
+        if (!q) return;
+        if (!a) {
+          a = q;
+          aPx = [e.clientX, e.clientY];
+          say.textContent = tr("Pick the opposite corner");
+          return;
+        }
+        done([a, q]);
+      });
+    });
   svgBtn.addEventListener("click", () => {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n${sheetOut()}`], { type: "image/svg+xml" }));
