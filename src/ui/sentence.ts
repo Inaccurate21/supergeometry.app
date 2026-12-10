@@ -36,6 +36,7 @@ import { numpadInput, openNumpad } from "./numpad";
 import { selectAll } from "./textField";
 import { betaTag, el, isExpression, usable, type ToolItem, type UI } from "./ui";
 import { ALIAS, GROUP_OF, RANK } from "./toolGroups";
+import { Ribbon, type RibbonPanel, type RibbonView } from "./ribbon";
 
 export interface SentenceHost {
   readonly ui: UI;
@@ -244,6 +245,12 @@ export class Sentence {
   private viewAt: { left: number; top: number } | null = null;
   /** What was picked when the tool now running was started: the sentence still starts with it. */
   private lastPick = "";
+  /** The ribbon at the top (its setting): the tools there, this bar only for a tool at work. */
+  private readonly ribbon: Ribbon;
+  /** What the pick has of its own (Delete, Color, Whole body, let go): the ribbon's Picked group. */
+  private pickOwn: { name: string; words: Word[] } | null = null;
+  /** The view's tools as the model last had them (the ribbon's View tab, kept while a tool is at work). */
+  private viewBar: ToolItem[] = [];
 
   constructor(private readonly host: SentenceHost) {
     this.root.id = "sentence";
@@ -379,6 +386,11 @@ export class Sentence {
       this.viewAt = null;
       if (this.on) ((this.threadSig = ""), this.drawThread());
     });
+    this.ribbon = new Ribbon({
+      view: () => this.ribbonView(),
+      word: (it) => this.verb(it, "rb"),
+      all: () => this.host.allTools?.() ?? this.host.mainTools(),
+    });
     this.sync();
   }
 
@@ -441,7 +453,7 @@ export class Sentence {
       to = `${left}|${right}|${innerWidth}`;
     }
     // Moved by hand (the bar's settings): to the top, and sideways - kept on the screen.
-    const top = settings.value.barTop;
+    const top = settings.value.barTop || !!settings.value.ribbon;
     const room = Math.max(0, innerWidth / 2 - 120);
     const shift = Math.max(-room, Math.min(room, settings.value.barShift));
     this.root.classList.toggle("sn-top", top);
@@ -596,6 +608,7 @@ export class Sentence {
     // nothing said).
     const part = sel.length === 1 && sel[0].kind !== "body" && "body" in sel[0] ? sel[0].body : null;
     const also: Word[] | undefined = part ? [{ key: "s-body", kind: "button", label: "Whole body", icon: "body" as IconName, run: () => this.host.pick([{ kind: "body", body: part }]) }] : undefined;
+    this.pickOwn = sel.length ? { name, words: [{ ...subject, key: "rb-letgo", kind: "button", label: "Let go", icon: "deselect" as IconName }, ...(also ?? []), ...[...(by.get("own") ?? []), ...(by.get("more") ?? [])].map((it) => this.verb(it, "rb"))] } : null;
     return { subject, words, groups, others, more: plus, also, grouped: true, about: sel.length ? `pick:${sel.map((x) => JSON.stringify(x)).join()}` : subject.key === "s-wait" ? `wait:${subject.label}` : "make" };
   }
 
@@ -689,14 +702,17 @@ export class Sentence {
         }
         // (A tool that is on: none of them - but a shape being drawn keeps Draw, another shape a tap away.)
         if (drawing && !(shaping && g.id === "draw") && g.id !== "osnap" && g.id !== "skview") continue;
-        words.push(word);
-        if (cons) words.push(this.verb(cons));
-        if (gen) words.push(this.verb(gen));
+        // (The ribbon at the top has the groups: the line is the tool's own.)
+        if (!this.ribbon?.on) {
+          words.push(word);
+          if (cons) words.push(this.verb(cons));
+          if (gen) words.push(this.verb(gen));
+        }
         if (w.length) groups.push({ cap: g.label, words: w });
       }
       // (Delete: a tap - the curves picked, else the tool that deletes what is tapped; unless their window has it already.)
       const del = tools.find((it) => it.id === "delete");
-      if (del && offered(del) && !drawing) words.push(this.verb(del));
+      if (del && offered(del) && !drawing && !this.ribbon?.on) words.push(this.verb(del));
       if (del) placed.add(del);
       const rest = [...tools.filter((it) => !placed.has(it) && offered(it)), ...below.filter((it) => !placed.has(it))].map((it) => this.verb(it));
       // Curves picked: their Delete last on the line, after what can be done with them - not among their values.
@@ -829,8 +845,12 @@ export class Sentence {
     const b = (this.built = this.build());
     // (Out of sight, but still in its place: undo and redo stand by it, and with the line gone altogether they
     // dropped off the bottom of the screen.)
-    this.root.style.visibility = b.bare ? "hidden" : "";
-    this.root.style.pointerEvents = b.bare ? "none" : "";
+    // (The ribbon at the top holds the tools: this bar only for a tool at work - nothing picked, a pick, a sketch with
+    // no tool on are the ribbon's.)
+    const idle = this.ribbon.on && (b.about === "make" || b.about.startsWith("pick:") || b.about === "sketch:idle" || b.about === "sketch:where");
+    this.root.style.visibility = b.bare || idle ? "hidden" : "";
+    this.root.style.pointerEvents = b.bare || idle ? "none" : "";
+    document.body.classList.toggle("rb-idle", idle);
     const fresh = b.about !== this.about;
     this.about = b.about;
     // The pick, then its tool: the sentence goes on from the word it started with.
@@ -863,7 +883,7 @@ export class Sentence {
     if (fresh) this.row.scrollLeft = 0;
     // The end of the line: everything for this pick, the eraser, the tick.
     this.end.replaceChildren();
-    const extra = this.beyond(b);
+    const extra = this.ribbon.on ? [] : this.beyond(b);
     const loose = extra.flatMap((g) => g.words);
     const more = () => {
       const all = this.endButton("grid", "More", () => this.toggle({ kind: "all" }));
@@ -889,7 +909,7 @@ export class Sentence {
       this.end.append(...ones);
     } else if (extra.length) this.end.append(more());
     // The bar's own settings (model): your tools on it, one or two rows, the whole width.
-    if (this.host.mode() === "model") {
+    if (this.host.mode() === "model" && !this.ribbon.on) {
       const cfg = this.endButton("settings", "The bar: your tools on it, rows, width", () => this.barSettings());
       cfg.classList.add("sn-cfg");
       this.end.append(cfg);
@@ -959,6 +979,55 @@ export class Sentence {
     this.edges();
     this.measure();
     if (blank) this.reveal(blank);
+    this.ribbon.draw();
+  }
+
+  /** The ribbon's groups now: the model's (from the main tools, the view's, the pick's own), or a sketch's. */
+  private ribbonView(): RibbonView {
+    const { ui } = this.host;
+    const mode = this.host.mode();
+    const b = this.built;
+    const busy = b && b.about.startsWith("tool:") ? b.subject.label : null;
+    if (mode === "sketch") return { sketch: true, panels: this.ribbonSketch(), busy: null };
+    const main = this.host.mainTools();
+    const panels: RibbonPanel[] = [];
+    for (const id of ["sketch", ...GROUPS.filter((g) => g !== "sketch")]) {
+      const g = main.find((m) => m.id === id);
+      if (!g) continue;
+      const kids = usable(g.children ?? []).filter(notSep);
+      panels.push({ id, label: g.label, icon: g.icon ?? "more", words: kids.length ? spreadOut(kids).map((it) => this.verb(it, "rb")) : [this.verb(g, "rb")] });
+    }
+    if (mode === "model" && !ui.panelContent()) this.viewBar = usable(ui.shown().bar).filter(notSep);
+    panels.push({ id: "view", label: "View", icon: "eye", words: this.viewBar.map((it) => this.verb(it, "rb")).filter((w) => w.kind !== "value" || !!w.run) });
+    if (mode === "model" && this.pickOwn && this.host.selection().length) panels.push({ id: "pick", label: this.pickOwn.name, icon: "pointer", words: this.pickOwn.words, all: true });
+    return { sketch: false, panels, busy: mode === "model" && !busy ? null : (busy ?? (mode === "freeform" ? "Freeform" : "Tool")) };
+  }
+
+  /** A sketch's groups for the ribbon (as its wheel has them), Finish Sketch at the end. */
+  private ribbonSketch(): RibbonPanel[] {
+    const { column, bar } = this.host.ui.shown();
+    const items = usable(column).filter(notSep);
+    const exit = items.find((it) => it.id === "exit");
+    const panels: RibbonPanel[] = [];
+    const where = items.filter((it) => it.id.startsWith("where-"));
+    if (where.length) panels.push({ id: "sk-where", label: "Where to draw", icon: "sketch", words: where.map((it) => this.verb(it, "rb")), all: true });
+    else {
+      const select = items.find((it) => it.id === "select");
+      const tools = items.filter((it) => it !== exit && it !== select);
+      const below = usable(bar).filter(notSep);
+      const placed = new Set<ToolItem>();
+      for (const g of SK_GROUPS) {
+        const its = g.tools.map((id) => tools.find((it) => it.id === id) ?? below.find((it) => it.id === id)).filter((it): it is ToolItem => !!it);
+        if (g.id === "draw") its.push(...tools.filter((it) => it.id === "generate"));
+        if (g.id === "modify") its.push(...tools.filter((it) => it.id === "delete"));
+        for (const it of its) placed.add(it);
+        panels.push({ id: `sk-${g.id}`, label: g.label, icon: g.icon, words: its.map((it) => this.verb(it, "rb")) });
+      }
+      const rest = [...tools.filter((it) => !placed.has(it)), ...below.filter((it) => !placed.has(it))];
+      panels.push({ id: "sk-more", label: "More", icon: "more", words: rest.map((it) => this.verb(it, "rb")) });
+    }
+    if (exit?.run) panels.push({ id: "sk-finish", label: "Finish", icon: "exit", finish: true, words: [{ key: "rb-exit", kind: "button", label: "Finish Sketch", icon: "check", run: () => exit.run!() }] });
+    return panels;
   }
 
   /** How tall the line and its tag are now, for what sits over them on a phone (set only when it changed). */

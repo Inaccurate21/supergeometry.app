@@ -1,0 +1,1057 @@
+import { settings } from "../settings";
+import { tr } from "../i18n";
+import { icons, type IconName } from "./icons";
+import { toolPaths, toolPicker } from "./radial";
+import type { ToolItem } from "./ui";
+
+/**
+ * The ribbon: the tools at the top, under the top bar, in tabs and groups - each group a few big buttons and the
+ * rest in its list (its name, at the group's foot). Chosen in Customize bars › Top bar; with it on, the bar at the
+ * bottom is not there while nothing is being done (the ribbon holds the tools): it comes back, under the ribbon,
+ * only for the tool at work - its sizes, its options, its tick.
+ *
+ * All of it is yours to set: its size, names under the icons or not, how many buttons each group shows and which,
+ * the tabs - their names, order and groups - and groups of your own with any tools.
+ */
+
+export interface RibbonWord {
+  key: string;
+  label: string;
+  icon?: IconName;
+  swatch?: string;
+  glyph?: string;
+  on?: boolean;
+  run?: () => void;
+  opens?: () => void;
+  kids?: RibbonWord[];
+  off?: string;
+  soon?: boolean;
+  beta?: boolean;
+  kbd?: string;
+  kind?: string;
+}
+
+export interface RibbonPanel {
+  id: string;
+  label: string;
+  icon: IconName;
+  words: RibbonWord[];
+  /** Every one of its tools a button (the pick's own, Finish Sketch). */
+  all?: boolean;
+  finish?: boolean;
+}
+
+export interface RibbonView {
+  sketch: boolean;
+  panels: RibbonPanel[];
+  /** A tool at work: its name (the ribbon is dimmed - the tool's bar under it says what it needs). */
+  busy: string | null;
+}
+
+export interface RibbonHost {
+  view(): RibbonView;
+  /** A tool as a ribbon button (the bottom bar's own word for it). */
+  word(it: ToolItem): RibbonWord;
+  /** Every tool there is (for your own groups). */
+  all(): ToolItem[];
+}
+
+export interface RibbonTab {
+  name: string;
+  panels: string[];
+}
+
+/** The model's tabs as they come. */
+export const DEFAULT_TABS: RibbonTab[] = [
+  {
+    name: "Solid",
+    panels: [
+      "sketch",
+      "create",
+      "combine",
+      "modify",
+      "construct",
+      "transform",
+      "pick",
+    ],
+  },
+  { name: "Freeform", panels: ["freeform", "pick"] },
+  { name: "View", panels: ["view", "pick"] },
+];
+/** A sketch's groups as they come (its own tab while sketching). */
+export const SKETCH_PANELS = [
+  "sk-where",
+  "sk-draw",
+  "sk-modify",
+  "sk-transform",
+  "sk-osnap",
+  "sk-skview",
+  "sk-more",
+  "sk-finish",
+];
+/** The model's groups by id, with their names (for the window, where the tools themselves may not be at hand). */
+export const MODEL_PANELS: Record<string, string> = {
+  sketch: "Sketch",
+  create: "Create",
+  combine: "Combine",
+  modify: "Modify",
+  construct: "Construct",
+  transform: "Transform",
+  freeform: "Freeform",
+  view: "View",
+  pick: "Picked",
+};
+const SKETCH_NAMES: Record<string, string> = {
+  "sk-where": "Where to draw",
+  "sk-draw": "Draw",
+  "sk-modify": "Modify",
+  "sk-transform": "Transform",
+  "sk-osnap": "OSNAP",
+  "sk-skview": "View",
+  "sk-more": "More",
+  "sk-finish": "Finish",
+};
+const PER_SIZE = [0, 4, 3, 2];
+
+export function ribbonTabs(): RibbonTab[] {
+  const t = settings.value.ribbonTabs as RibbonTab[];
+  return t.length ? t : DEFAULT_TABS;
+}
+function sketchPanels(): string[] {
+  const s = settings.value.ribbonSketch as string[];
+  return s.length ? s : SKETCH_PANELS;
+}
+
+const h = <K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  cls: string,
+  text?: string,
+) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+};
+
+let shown: Ribbon | null = null;
+
+export class Ribbon {
+  readonly root = h("div", "");
+  private readonly tabs = h("div", "rb-tabs");
+  private readonly body = h("div", "rb-body");
+  private menu: HTMLElement | null = null;
+  private sig = "";
+  private tab = 0;
+  /** Folded: only the tabs - a tab opens its groups over the view, for one tool. */
+  private peek = false;
+  private last: RibbonView | null = null;
+
+  constructor(private readonly host: RibbonHost) {
+    shown = this;
+    this.root.id = "ribbon";
+    this.root.hidden = true;
+    this.root.append(this.tabs, this.body);
+    document.body.append(this.root);
+    for (const type of [
+      "pointerdown",
+      "pointerup",
+      "click",
+      "dblclick",
+      "wheel",
+    ] as const)
+      this.root.addEventListener(type, (e) => e.stopPropagation());
+    this.root.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      ribbonConfig();
+    });
+    // (A mouse's wheel slides the groups along when they run past the edge.)
+    this.body.addEventListener(
+      "wheel",
+      (e) => {
+        if (this.body.scrollWidth <= this.body.clientWidth + 1) return;
+        e.preventDefault();
+        this.body.scrollLeft +=
+          Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      },
+      { passive: false },
+    );
+    document.addEventListener(
+      "pointerdown",
+      (e) => {
+        const t = e.target as Node;
+        if (this.menu && !this.menu.contains(t)) this.closeMenu();
+        if (this.peek && !this.root.contains(t))
+          ((this.peek = false), this.redraw());
+      },
+      true,
+    );
+    document.addEventListener(
+      "keydown",
+      (e) => {
+        if (e.key === "Escape" && this.menu)
+          (this.closeMenu(), e.stopPropagation());
+      },
+      true,
+    );
+    const top = document.getElementById("topbar");
+    if (top) new ResizeObserver(() => this.place()).observe(top);
+    addEventListener("resize", () => this.place());
+    new ResizeObserver(() => this.place()).observe(this.root);
+    try {
+      this.tab = Number(localStorage.getItem("sg.ribbonTab")) || 0;
+    } catch {
+      // (Only where you were.)
+    }
+  }
+
+  get on(): boolean {
+    return !!settings.value.ribbon;
+  }
+
+  /** Drawn again from what there is now (only when something in it changed). */
+  draw(): void {
+    const on = this.on;
+    document.body.classList.toggle("ribbon-ui", on);
+    if (!on) {
+      if (!this.root.hidden) {
+        this.root.hidden = true;
+        this.closeMenu();
+        document.body.style.removeProperty("--rib-h");
+        document.body.style.removeProperty("--rib-hb");
+        this.sig = "";
+      }
+      return;
+    }
+    const v = (this.last = this.host.view());
+    const s = settings.value;
+    const sig = JSON.stringify([
+      v.sketch,
+      v.busy,
+      this.tab,
+      this.peek,
+      s.ribbonSize,
+      s.ribbonLabels,
+      s.ribbonPer,
+      s.ribbonFold,
+      s.ribbonTabs,
+      s.ribbonSketch,
+      s.ribbonPins,
+      s.ribbonCustom,
+      v.panels.map((p) => [
+        p.id,
+        p.label,
+        p.words.map((w) => [
+          w.key,
+          w.label,
+          w.on ? 1 : 0,
+          w.off ? 1 : 0,
+          w.kids?.length ?? 0,
+          w.kids?.some((k) => k.on) ? 1 : 0,
+        ]),
+      ]),
+    ]);
+    this.root.hidden = false;
+    if (sig === this.sig) return;
+    this.sig = sig;
+    this.render(v);
+  }
+
+  private redraw(): void {
+    this.sig = "";
+    this.draw();
+  }
+
+  /** The tabs there are now: a sketch's one, or the model's as you set them (with your own groups). */
+  private tabsNow(v: RibbonView): { name: string; panels: RibbonPanel[] }[] {
+    const by = new Map(v.panels.map((p) => [p.id, p]));
+    const own = this.ownPanels();
+    for (const p of own) by.set(p.id, p);
+    if (v.sketch)
+      return [
+        {
+          name: "Sketch",
+          panels: [
+            ...sketchPanels(),
+            ...own
+              .filter((p) =>
+                (settings.value.ribbonSketch as string[]).includes(p.id),
+              )
+              .map((p) => p.id),
+          ]
+            .map((id) => by.get(id))
+            .filter((p): p is RibbonPanel => !!p && p.words.length > 0),
+        },
+      ];
+    return ribbonTabs()
+      .map((t) => ({
+        name: t.name,
+        panels: t.panels
+          .map((id) => by.get(id))
+          .filter((p): p is RibbonPanel => !!p && p.words.length > 0),
+      }))
+      .filter((t) => t.panels.length);
+  }
+
+  /** Your own groups, their tools found among every tool there is. */
+  private ownPanels(): RibbonPanel[] {
+    const own = settings.value.ribbonCustom as {
+      id: string;
+      name: string;
+      paths: string[];
+    }[];
+    if (!own.length) return [];
+    const byPath = toolPaths(this.host.all());
+    return own.map((c) => ({
+      id: c.id,
+      label: c.name,
+      icon: "tools" as IconName,
+      all: true,
+      words: c.paths
+        .map((p) => byPath.get(p))
+        .filter((it): it is ToolItem => !!it && !it.disabled)
+        .map((it) => this.host.word(it)),
+    }));
+  }
+
+  private render(v: RibbonView): void {
+    const s = settings.value;
+    this.closeMenu();
+    const size = Math.max(1, Math.min(3, Number(s.ribbonSize) || 2));
+    this.root.className = `rb-s${size}${s.ribbonLabels ? " rb-names" : ""}${s.ribbonFold && !this.peek ? " rb-fold" : ""}${this.peek ? " rb-peek" : ""}${v.sketch ? " rb-sketch" : ""}`;
+    const tabs = this.tabsNow(v);
+    if (this.tab >= tabs.length) this.tab = 0;
+    this.tabs.replaceChildren();
+    tabs.forEach((t, i) => {
+      const b = h("button", `rb-tab${i === this.tab ? " on" : ""}`, tr(t.name));
+      b.type = "button";
+      b.addEventListener("click", () => {
+        if (s.ribbonFold) this.peek = !(this.peek && this.tab === i);
+        this.tab = i;
+        try {
+          localStorage.setItem("sg.ribbonTab", String(i));
+        } catch {
+          // (Only where you were.)
+        }
+        this.redraw();
+      });
+      this.tabs.append(b);
+    });
+    if (v.busy)
+      this.tabs.append(
+        h(
+          "span",
+          "rb-busy-name",
+          `${tr(v.busy)} - ${tr("finish it or cancel it below to pick another tool")}`,
+        ),
+      );
+    this.tabs.append(h("span", "rb-fill"));
+    const fold = h("button", "rb-tab-btn");
+    fold.type = "button";
+    fold.innerHTML = s.ribbonFold ? "▾" : "▴";
+    fold.title = tr(
+      s.ribbonFold
+        ? "Show the ribbon's groups"
+        : "Only the tabs (a tab opens its groups)",
+    );
+    fold.addEventListener(
+      "click",
+      () => (
+        (this.peek = false),
+        settings.set("ribbonFold", !s.ribbonFold),
+        this.redraw()
+      ),
+    );
+    const cfg = h("button", "rb-tab-btn");
+    cfg.type = "button";
+    cfg.innerHTML = icons.settings ?? "⚙";
+    cfg.title = tr("The ribbon: size, tabs, groups, tools");
+    cfg.addEventListener("click", () => ribbonConfig());
+    this.tabs.append(fold, cfg);
+    this.body.replaceChildren();
+    this.body.classList.toggle("rb-busy", !!v.busy);
+    this.body.title = v.busy
+      ? tr("Finish or cancel the tool at work first")
+      : "";
+    const tab = tabs[this.tab];
+    const per = Math.max(
+      1,
+      Math.min(12, Number(s.ribbonPer) || PER_SIZE[size]),
+    );
+    const pins = s.ribbonPins as Record<string, string[]>;
+    for (const p of tab?.panels ?? []) {
+      const box = h("div", `rb-panel${p.finish ? " rb-finish" : ""}`);
+      box.dataset.panel = p.id;
+      const row = h("div", "rb-tools");
+      const want =
+        p.all || p.finish
+          ? p.words
+          : pins[p.id]
+            ? pins[p.id]
+                .map((k) => p.words.find((w) => w.key === k))
+                .filter((w): w is RibbonWord => !!w)
+            : p.words.slice(0, per);
+      for (const w of want) row.append(this.button(w));
+      const cap = h("button", "rb-cap");
+      cap.type = "button";
+      cap.append(h("span", "", tr(p.label)));
+      const rest =
+        p.words.length > want.length || p.words.some((w) => w.kids?.length);
+      if (rest) cap.append(h("span", "rb-caret", "▾"));
+      cap.title = tr("Every tool of the group");
+      cap.addEventListener("click", () =>
+        rest ? this.openMenu(cap, p.words, p.label) : undefined,
+      );
+      box.append(row, cap);
+      this.body.append(box);
+    }
+    this.place();
+  }
+
+  /** A tool as a button: its icon (and name under it); one with kinds opens them. */
+  private button(w: RibbonWord): HTMLElement {
+    const b = h(
+      "button",
+      `rb-btn${w.on ? " on" : ""}${w.off || w.soon ? " off" : ""}`,
+    );
+    b.type = "button";
+    const ic = h("span", "rb-icon");
+    if (w.swatch) ic.style.background = w.swatch;
+    else if (w.glyph) ic.textContent = w.glyph;
+    else ic.innerHTML = (w.icon && icons[w.icon]) || icons.more || "";
+    b.append(ic, h("span", "rb-name", tr(w.label)));
+    if (w.kids?.length) b.append(h("span", "rb-caret", "▾"));
+    b.title = [
+      tr(w.label),
+      w.kbd ? `(${w.kbd})` : "",
+      w.off ? `- ${tr(w.off)}` : "",
+      w.soon ? `- ${tr("soon")}` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    b.dataset.key = w.key;
+    b.addEventListener("click", () => {
+      if (w.soon) return;
+      if (w.kids?.length && !(w.run && !w.kids.some((k) => k.on)))
+        return this.openMenu(
+          b,
+          w.run ? [{ ...w, kids: undefined }, ...w.kids] : w.kids,
+          w.label,
+        );
+      if (w.off) return;
+      this.act(w);
+    });
+    return b;
+  }
+
+  private act(w: RibbonWord): void {
+    this.closeMenu();
+    if (this.peek) ((this.peek = false), this.redraw());
+    w.opens?.();
+    w.run?.();
+  }
+
+  private closeMenu(): void {
+    this.menu?.remove();
+    this.menu = null;
+    this.root.querySelector(".rb-open")?.classList.remove("rb-open");
+  }
+
+  /** A group's list (or a tool's kinds): every one, a tool's kinds under it. */
+  private openMenu(
+    from: HTMLElement,
+    words: RibbonWord[],
+    title: string,
+  ): void {
+    const again = this.menu && from.classList.contains("rb-open");
+    this.closeMenu();
+    if (again) return;
+    from.classList.add("rb-open");
+    const m = h("div", "rb-menu");
+    m.append(h("div", "rb-menu-cap", tr(title)));
+    const rows = (ws: RibbonWord[], depth: number) => {
+      for (const w of ws) {
+        const r = h(
+          "button",
+          `rb-row${w.on ? " on" : ""}${w.off || w.soon ? " off" : ""}`,
+        );
+        r.type = "button";
+        r.style.paddingLeft = `${10 + depth * 18}px`;
+        const ic = h("span", "rb-icon");
+        if (w.swatch) ic.style.background = w.swatch;
+        else if (w.glyph) ic.textContent = w.glyph;
+        else ic.innerHTML = (w.icon && icons[w.icon]) || "";
+        r.append(ic, h("span", "rb-row-name", tr(w.label)));
+        if (w.kbd) r.append(h("span", "rb-kbd", w.kbd));
+        if (w.off) r.title = tr(w.off);
+        const kids = w.kids?.length ? w.kids : null;
+        if (kids && !w.run) {
+          r.classList.add("rb-head");
+          m.append(r);
+          rows(kids, depth + 1);
+          continue;
+        }
+        r.addEventListener("click", () => {
+          if (w.off || w.soon) return;
+          this.act(w);
+        });
+        m.append(r);
+        if (kids) rows(kids, depth + 1);
+      }
+    };
+    rows(words, 0);
+    m.addEventListener("pointerdown", (e) => e.stopPropagation());
+    document.body.append(m);
+    this.menu = m;
+    const r = from.getBoundingClientRect();
+    const w = m.offsetWidth;
+    m.style.left = `${Math.max(6, Math.min(innerWidth - w - 6, r.left))}px`;
+    m.style.top = `${r.bottom + 4}px`;
+    m.style.maxHeight = `${Math.max(160, innerHeight - r.bottom - 16)}px`;
+  }
+
+  /** Under the top bar; what is below it (the view cube, the browser, the bars at the sides) moves down by its height. */
+  private place(): void {
+    if (this.root.hidden) return;
+    const top = document.getElementById("topbar")?.getBoundingClientRect();
+    const t = Math.round((top?.bottom ?? 48) + 4);
+    if (this.root.style.top !== `${t}px`) this.root.style.top = `${t}px`;
+    // (Folded and opened: over the view, nothing moves for it.)
+    const hgt = this.peek ? this.tabs.offsetHeight : this.root.offsetHeight;
+    const v = `${hgt + 4}px`;
+    if (document.body.style.getPropertyValue("--rib-h") !== v)
+      document.body.style.setProperty("--rib-h", v);
+    // (Beside the top bar: from the top bar's own top down to under the ribbon.)
+    const vb = `${Math.max(0, Math.round(t + hgt + 4 - (top?.top ?? 8) - (this.peek ? hgt - this.tabs.offsetHeight : 0)))}px`;
+    if (document.body.style.getPropertyValue("--rib-hb") !== vb)
+      document.body.style.setProperty("--rib-hb", vb);
+    if (this.menu) this.closeMenu();
+  }
+
+  /** The panels as they are now (the window lists their tools). */
+  panelsNow(): RibbonPanel[] {
+    return [...(this.last ?? this.host.view()).panels, ...this.ownPanels()];
+  }
+  sketching(): boolean {
+    return !!this.last?.sketch;
+  }
+  allTools(): ToolItem[] {
+    return this.host.all();
+  }
+  refresh(): void {
+    this.redraw();
+  }
+}
+
+/** The ribbon's window: on or off, size, names, how many buttons a group shows, the tabs and their groups, your own groups. */
+export function ribbonConfig(): void {
+  document.querySelector(".bars-cfg-back")?.remove();
+  const back = h("div", "bar-cfg-back bars-cfg-back");
+  back.addEventListener("pointerdown", (e) => {
+    e.stopPropagation();
+    if (e.target === back) back.remove();
+  });
+  const panel = h("div", "radial-pick radial-look bars-cfg rb-cfg");
+  panel.addEventListener("pointerdown", (e) => e.stopPropagation());
+  back.append(panel);
+  document.body.append(back);
+  /** The tab being set (-1: a sketch's), and the group whose tools are being chosen. */
+  let tabAt = 0;
+  let tools: string | null = null;
+  const T = (s: string) => tr(s);
+  const set = (k: string, v: unknown) => {
+    settings.set(k as never, v as never);
+    shown?.refresh();
+  };
+  const tabsCopy = () =>
+    ribbonTabs().map((t) => ({ name: t.name, panels: [...t.panels] }));
+  const sw = (on: boolean, click: () => void, title = "") => {
+    const b = h("button", `bars-cfg-sw${on ? " on" : ""}`);
+    b.type = "button";
+    b.setAttribute("role", "switch");
+    b.setAttribute("aria-checked", String(on));
+    if (title) b.title = T(title);
+    b.addEventListener("click", click);
+    return b;
+  };
+  const btn = (text: string, click: () => void, cls = "text-btn") => {
+    const b = h("button", cls, T(text));
+    b.type = "button";
+    b.addEventListener("click", click);
+    return b;
+  };
+  const row = (...kids: HTMLElement[]) => {
+    const r = h("div", "radial-look-row bars-cfg-row");
+    r.append(...kids);
+    return r;
+  };
+  const name = (s: string, off = false) =>
+    h("span", `radial-look-name${off ? " off" : ""}`, T(s));
+  const own = () =>
+    settings.value.ribbonCustom as {
+      id: string;
+      name: string;
+      paths: string[];
+    }[];
+  const label = (id: string) =>
+    MODEL_PANELS[id] ??
+    SKETCH_NAMES[id] ??
+    own().find((c) => c.id === id)?.name ??
+    id;
+
+  const draw = () => {
+    panel.replaceChildren();
+    const s = settings.value;
+    const head = h("div", "radial-pick-head");
+    head.append(
+      h(
+        "div",
+        "radial-look-title",
+        tools
+          ? `${T(label(tools))}: ${T("buttons on the ribbon")}`
+          : T("Ribbon"),
+      ),
+    );
+    head.append(
+      btn(
+        tools ? "Back" : "Done",
+        () => (tools ? ((tools = null), draw()) : back.remove()),
+        "text-btn primary",
+      ),
+    );
+    panel.append(head);
+    const body = h("div", "radial-pick-list");
+    panel.append(body);
+    if (tools) return drawTools(body, tools);
+
+    body.append(
+      row(
+        sw(!!s.ribbon, () => (set("ribbon", !s.ribbon), draw())),
+        name("Ribbon at the top - instead of the bar at the bottom"),
+      ),
+    );
+    body.append(
+      h(
+        "div",
+        "radial-look-note",
+        T(
+          "With the ribbon on, the bar at the bottom shows only while a tool is at work: its sizes, options and tick, under the ribbon.",
+        ),
+      ),
+    );
+    const seg = h("div", "seg");
+    for (const [n, t] of [
+      [1, "Small"],
+      [2, "Medium"],
+      [3, "Large"],
+    ] as [number, string][]) {
+      const b = btn(
+        t,
+        () => (set("ribbonSize", n), draw()),
+        `seg-btn${(Number(s.ribbonSize) || 2) === n ? " on" : ""}`,
+      );
+      seg.append(b);
+    }
+    body.append(row(name("Size"), seg));
+    body.append(
+      row(
+        sw(
+          !!s.ribbonLabels,
+          () => (set("ribbonLabels", !s.ribbonLabels), draw()),
+        ),
+        name("Names under the icons"),
+      ),
+    );
+    body.append(
+      row(
+        sw(!!s.ribbonFold, () => (set("ribbonFold", !s.ribbonFold), draw())),
+        name("Folded: only the tabs (a tab opens its groups over the view)"),
+      ),
+    );
+    const per = Number(s.ribbonPer) || PER_SIZE[Number(s.ribbonSize) || 2];
+    const minus = btn(
+      "−",
+      () => (set("ribbonPer", Math.max(1, per - 1)), draw()),
+      "text-btn bars-cfg-mv",
+    );
+    const plus = btn(
+      "+",
+      () => (set("ribbonPer", Math.min(12, per + 1)), draw()),
+      "text-btn bars-cfg-mv",
+    );
+    body.append(
+      row(
+        name("Buttons in a group (the rest in its list)"),
+        minus,
+        h("span", "rb-cfg-n", String(per)),
+        plus,
+      ),
+    );
+
+    // The tabs: one chosen at a time - its name, its place, its groups.
+    body.append(h("div", "radial-pick-group", T("Tabs")));
+    const tabs = tabsCopy();
+    const pick = h("div", "seg rb-cfg-tabs");
+    tabs.forEach((t, i) =>
+      pick.append(
+        btn(
+          t.name,
+          () => ((tabAt = i), draw()),
+          `seg-btn${tabAt === i ? " on" : ""}`,
+        ),
+      ),
+    );
+    pick.append(
+      btn(
+        "Sketch",
+        () => ((tabAt = -1), draw()),
+        `seg-btn${tabAt === -1 ? " on" : ""}`,
+      ),
+    );
+    pick.append(
+      btn(
+        "+ Tab",
+        () => {
+          tabs.push({ name: T("New tab"), panels: [] });
+          set("ribbonTabs", tabs);
+          tabAt = tabs.length - 1;
+          draw();
+        },
+        "seg-btn",
+      ),
+    );
+    body.append(pick);
+    if (tabAt >= tabs.length) tabAt = 0;
+    if (tabAt >= 0) {
+      const t = tabs[tabAt];
+      const input = h("input", "rb-cfg-name") as HTMLInputElement;
+      input.value = T(t.name);
+      input.addEventListener("change", () => {
+        t.name = input.value.trim() || t.name;
+        set("ribbonTabs", tabs);
+        draw();
+      });
+      const mv = (d: number, g: string) =>
+        btn(
+          g,
+          () => {
+            const j = tabAt + d;
+            if (j < 0 || j >= tabs.length) return;
+            [tabs[tabAt], tabs[j]] = [tabs[j], tabs[tabAt]];
+            set("ribbonTabs", tabs);
+            tabAt = j;
+            draw();
+          },
+          "text-btn bars-cfg-mv",
+        );
+      const del = btn(
+        "✕",
+        () => {
+          if (tabs.length < 2) return;
+          tabs.splice(tabAt, 1);
+          set("ribbonTabs", tabs);
+          tabAt = 0;
+          draw();
+        },
+        "text-btn bars-cfg-mv",
+      );
+      del.title = T("Remove the tab (its groups stay in the others)");
+      body.append(row(name("Name"), input, mv(-1, "←"), mv(1, "→"), del));
+      const ids = [
+        ...t.panels,
+        ...[...Object.keys(MODEL_PANELS), ...own().map((c) => c.id)].filter(
+          (id) => !t.panels.includes(id),
+        ),
+      ];
+      groupRows(
+        body,
+        ids,
+        t.panels,
+        (next) => ((t.panels = next), set("ribbonTabs", tabs)),
+      );
+    } else {
+      const now = sketchPanels();
+      const ids = [
+        ...now,
+        ...[...SKETCH_PANELS, ...own().map((c) => c.id)].filter(
+          (id) => !now.includes(id),
+        ),
+      ];
+      groupRows(body, ids, now, (next) => set("ribbonSketch", next));
+    }
+    body.append(
+      row(
+        name("A group of your own, with any tools"),
+        btn("+ Group", () => {
+          const id = `c${Date.now().toString(36)}`;
+          set("ribbonCustom", [
+            ...own(),
+            { id, name: T("My tools"), paths: [] },
+          ]);
+          if (tabAt >= 0) {
+            const ts = tabsCopy();
+            ts[tabAt].panels.unshift(id);
+            set("ribbonTabs", ts);
+          } else set("ribbonSketch", [id, ...sketchPanels()]);
+          tools = id;
+          draw();
+        }),
+      ),
+    );
+    body.append(
+      row(
+        name("Every setting of the ribbon as it came"),
+        btn("As at first", () => {
+          for (const [k, v] of [
+            ["ribbonTabs", []],
+            ["ribbonSketch", []],
+            ["ribbonPins", {}],
+            ["ribbonCustom", []],
+            ["ribbonSize", 2],
+            ["ribbonLabels", true],
+            ["ribbonPer", 0],
+            ["ribbonFold", false],
+          ] as [string, unknown][])
+            set(k, v);
+          tabAt = 0;
+          draw();
+        }),
+      ),
+    );
+    body.append(
+      h(
+        "div",
+        "radial-look-note",
+        T(
+          "Right-click the ribbon, or hold it, to open this window. A tool not on the ribbon is still in its group's list, on the wheel and in Search.",
+        ),
+      ),
+    );
+  };
+
+  /** A tab's groups: a switch each (on that tab or not), ↑ ↓ for its place, and its tools. */
+  const groupRows = (
+    body: HTMLElement,
+    ids: string[],
+    on: string[],
+    put: (next: string[]) => void,
+  ) => {
+    ids.forEach((id) => {
+      const shownNow = on.includes(id);
+      const i = on.indexOf(id);
+      const moves = h("div", "bar-cfg-btns");
+      const mv = (d: number, g: string) => {
+        const b = btn(
+          g,
+          () => {
+            const next = [...on];
+            [next[i], next[i + d]] = [next[i + d], next[i]];
+            put(next);
+            draw();
+          },
+          "text-btn bars-cfg-mv",
+        );
+        b.disabled = !shownNow || i + d < 0 || i + d >= on.length;
+        return b;
+      };
+      moves.append(
+        mv(-1, "↑"),
+        mv(1, "↓"),
+        btn("Tools…", () => ((tools = id), draw()), "text-btn"),
+      );
+      const custom = own().find((c) => c.id === id);
+      if (custom) {
+        const del = btn(
+          "✕",
+          () => {
+            set(
+              "ribbonCustom",
+              own().filter((c) => c.id !== id),
+            );
+            put(on.filter((x) => x !== id));
+            draw();
+          },
+          "text-btn bars-cfg-mv",
+        );
+        del.title = T("Remove your group");
+        moves.append(del);
+      }
+      body.append(
+        row(
+          sw(
+            shownNow,
+            () => (
+              put(shownNow ? on.filter((x) => x !== id) : [...on, id]),
+              draw()
+            ),
+          ),
+          name(label(id), !shownNow),
+          moves,
+        ),
+      );
+    });
+  };
+
+  /** A group's tools: which are buttons on the ribbon (the rest in its list), in what order; your own group's name and tools. */
+  const drawTools = (body: HTMLElement, id: string) => {
+    const custom = own().find((c) => c.id === id);
+    if (custom) {
+      const input = h("input", "rb-cfg-name") as HTMLInputElement;
+      input.value = custom.name;
+      input.addEventListener("change", () => {
+        set(
+          "ribbonCustom",
+          own().map((c) =>
+            c.id === id ? { ...c, name: input.value.trim() || c.name } : c,
+          ),
+        );
+      });
+      body.append(row(name("Name"), input));
+      // Its tools in order: ↑ ↓ to move one, ✕ to take it out; Choose… for the list of every tool.
+      const byPath = toolPaths(shown?.allTools() ?? []);
+      const paths = custom.paths;
+      const put = (next: string[]) => (
+        set(
+          "ribbonCustom",
+          own().map((c) => (c.id === id ? { ...c, paths: next } : c)),
+        ),
+        draw()
+      );
+      paths.forEach((path, i) => {
+        const it = byPath.get(path);
+        const ic = h("span", "rb-icon");
+        ic.innerHTML = (it?.icon && icons[it.icon as IconName]) || "";
+        const moves = h("div", "bar-cfg-btns");
+        for (const [d, g] of [
+          [-1, "↑"],
+          [1, "↓"],
+        ] as [number, string][]) {
+          const b = btn(
+            g,
+            () => {
+              const next = [...paths];
+              [next[i], next[i + d]] = [next[i + d], next[i]];
+              put(next);
+            },
+            "text-btn bars-cfg-mv",
+          );
+          b.disabled = i + d < 0 || i + d >= paths.length;
+          moves.append(b);
+        }
+        moves.append(
+          btn(
+            "✕",
+            () => put(paths.filter((_, j) => j !== i)),
+            "text-btn bars-cfg-mv",
+          ),
+        );
+        body.append(row(ic, name(it?.label ?? path, !it), moves));
+      });
+      if (!paths.length)
+        body.append(
+          h(
+            "div",
+            "radial-look-note",
+            T("No tools in it yet: Choose… adds them."),
+          ),
+        );
+      body.append(
+        row(
+          name("Its tools"),
+          btn("Choose…", () => {
+            panel.remove();
+            toolPicker(
+              back,
+              shown?.allTools() ?? [],
+              () => own().find((c) => c.id === id)?.paths ?? [],
+              (next) =>
+                set(
+                  "ribbonCustom",
+                  own().map((c) => (c.id === id ? { ...c, paths: next } : c)),
+                ),
+              () => (back.append(panel), draw()),
+              "In your group",
+            );
+          }),
+        ),
+      );
+      return;
+    }
+    const p = shown?.panelsNow().find((x) => x.id === id);
+    if (!p) {
+      body.append(
+        h(
+          "div",
+          "radial-look-note",
+          T(
+            id.startsWith("sk-")
+              ? "Open a sketch to choose this group's buttons: its tools are there."
+              : "This group has no tools now (Picked: pick something first).",
+          ),
+        ),
+      );
+      return;
+    }
+    const s = settings.value;
+    const per = Number(s.ribbonPer) || PER_SIZE[Number(s.ribbonSize) || 2];
+    const pins = { ...(s.ribbonPins as Record<string, string[]>) };
+    const now = pins[id] ?? p.words.slice(0, per).map((w) => w.key);
+    const words = [
+      ...now
+        .map((k) => p.words.find((w) => w.key === k))
+        .filter((w): w is RibbonWord => !!w),
+      ...p.words.filter((w) => !now.includes(w.key)),
+    ];
+    const put = (next: string[]) => {
+      pins[id] = next;
+      set("ribbonPins", pins);
+      draw();
+    };
+    words.forEach((w) => {
+      const on = now.includes(w.key);
+      const i = now.indexOf(w.key);
+      const moves = h("div", "bar-cfg-btns");
+      for (const [d, g] of [
+        [-1, "↑"],
+        [1, "↓"],
+      ] as [number, string][]) {
+        const b = btn(
+          g,
+          () => {
+            const next = [...now];
+            [next[i], next[i + d]] = [next[i + d], next[i]];
+            put(next);
+          },
+          "text-btn bars-cfg-mv",
+        );
+        b.disabled = !on || i + d < 0 || i + d >= now.length;
+        moves.append(b);
+      }
+      const ic = h("span", "rb-icon");
+      ic.innerHTML = (w.icon && icons[w.icon]) || "";
+      body.append(
+        row(
+          sw(
+            on,
+            () => put(on ? now.filter((k) => k !== w.key) : [...now, w.key]),
+            on ? "A button on the ribbon" : "Only in the group's list",
+          ),
+          ic,
+          name(w.label, !on),
+          moves,
+        ),
+      );
+    });
+    body.append(
+      row(
+        name("This group as it came"),
+        btn("As at first", () => {
+          delete pins[id];
+          set("ribbonPins", pins);
+          draw();
+        }),
+      ),
+    );
+  };
+  draw();
+}

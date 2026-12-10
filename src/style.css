@@ -14,7 +14,8 @@
   --safe-l: env(safe-area-inset-left, 0px);
   --safe-r: env(safe-area-inset-right, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
-  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-t0: env(safe-area-inset-top, 0px);
+  --safe-t: var(--safe-t0);
   color-scheme: dark;
 }
 
@@ -102,7 +103,7 @@ kbd {
 
 #topbar {
   position: fixed;
-  top: calc(8px + var(--safe-t));
+  top: calc(8px + var(--safe-t0));
   left: calc(8px + var(--safe-l));
   display: flex;
   align-items: center;
@@ -1042,7 +1043,7 @@ body.panel-open .tool.active::before,
 
 #viewcube-host {
   position: fixed;
-  top: calc(10px + var(--safe-t));
+  top: calc(10px + var(--safe-tb));
   right: calc(74px + var(--safe-r));
   z-index: 5;
 }
@@ -1078,7 +1079,7 @@ body.panel-open .tool.active::before,
 
 #right-col {
   position: fixed;
-  top: calc(8px + var(--safe-t));
+  top: calc(8px + var(--safe-tb));
   right: calc(8px + var(--safe-r));
   display: flex;
   flex-direction: column;
@@ -2170,7 +2171,7 @@ kbd.vtag-tab {
 /* History docks at the right edge; the right column, cube and popovers slide left of it. */
 #history {
   position: fixed;
-  top: calc(8px + var(--safe-t));
+  top: calc(8px + var(--safe-tb));
   right: calc(8px + var(--safe-r));
   bottom: calc(8px + var(--safe-b));
   width: 250px;
@@ -4226,7 +4227,7 @@ body.history-open #viewcube-host {
 /* Phones sideways: use the full height. */
 @media (max-height: 500px) {
   .help-panel {
-    top: calc(8px + var(--safe-t));
+    top: calc(8px + var(--safe-tb));
     max-height: calc(100vh - 16px - var(--safe-t) - var(--safe-bh, var(--safe-b)));
   }
 }
@@ -4902,7 +4903,7 @@ html[data-screen="phone"] .numpad .np-grip {
    camera (that's what the top inset is). */
 html[data-screen="phone"] body.is-fullscreen {
   --safe-b: 4px;
-  --safe-t: max(0px, calc(env(safe-area-inset-top, 0px) - 14px));
+  --safe-t0: max(0px, calc(env(safe-area-inset-top, 0px) - 14px));
 }
 /* Full screen on tablets (or opened from the home screen): the same - the home
    bar's inset left an empty strip along the bottom. */
@@ -5271,7 +5272,7 @@ html[data-screen="phone"] #panel.as-list kbd {
    cube below the top bar (it sat beside Items / More), Working… under the hint. */
 @media (min-width: 721px) and (min-height: 501px) {
   #items {
-    top: calc(8px + var(--safe-t));
+    top: calc(8px + var(--safe-tb));
   }
   #viewcube-host,
   html body.history-open #viewcube-host {
@@ -9040,7 +9041,7 @@ a.pop-row {
    (src/android.ts) - its window gives the page no safe-area insets of its own. */
 html.android-app body,
 html.android-app body.is-fullscreen {
-  --safe-t: var(--native-safe-t, 0px);
+  --safe-t0: var(--native-safe-t, 0px);
   --safe-l: var(--native-safe-l, 0px);
   --safe-r: var(--native-safe-r, 0px);
 }
@@ -10903,7 +10904,8 @@ button.auto-size {
 }
 
 /* The bar moved by hand (its settings): at the top, with its lists opening under it; its handle while unlocked. */
-#sentence.sn-top {
+#sentence.sn-top,
+html[data-screen="phone"] #sentence.sn-top {
   bottom: auto;
   top: calc(var(--safe-t, 0px) + 58px);
   flex-direction: column-reverse;
@@ -12026,5 +12028,372 @@ html.android-app #topbar.tight .project-name {
   html body #topbar .project-name {
     min-width: 40px;
     flex: 0 1 auto;
+  }
+}
+
+/* ------------------------------------------------------------ ribbon */
+/* (The tools at the top, under the top bar, in tabs and groups: src/ui/ribbon.ts. With it on, all that was under the
+   top bar moves down by its height - --rib-h, set as it is drawn - and the bar at the bottom shows only for a tool at
+   work, under the ribbon.) */
+body {
+  --safe-t: calc(var(--safe-t0) + var(--rib-h, 0px));
+  /* (What sits beside the top bar - History, the right bar, Items on a tablet - goes under the ribbon: further.) */
+  --safe-tb: calc(var(--safe-t0) + var(--rib-hb, 0px));
+}
+:root {
+  --safe-tb: var(--safe-t0);
+}
+/* (The bars at the sides, in the middle of the height: lower by the ribbon's height, clear of Items under it.) */
+body.ribbon-ui #left-col,
+body.ribbon-ui #right-col {
+  margin-top: calc(var(--rib-h, 0px) / 2);
+}
+body.ribbon-ui.items-open #left-col {
+  margin-top: var(--rib-h, 0px);
+}
+/* (Finish Sketch: always in sight at the ribbon's end, the groups sliding under it.) */
+.rb-panel.rb-finish {
+  position: sticky;
+  right: 0;
+  background: var(--chrome-solid);
+  border-left: 1px solid var(--line);
+  margin-left: auto;
+}
+#ribbon[hidden] {
+  display: none;
+}
+#ribbon {
+  position: fixed;
+  left: calc(8px + var(--safe-l));
+  right: calc(8px + var(--safe-r));
+  z-index: 34;
+  display: flex;
+  flex-direction: column;
+  background: var(--chrome-solid);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--text);
+  user-select: none;
+  -webkit-user-select: none;
+  --rb-icon: 22px;
+  --rb-btn: 50px;
+  --rb-name: 11px;
+}
+#ribbon.rb-s1 {
+  --rb-icon: 17px;
+  --rb-btn: 40px;
+  --rb-name: 10px;
+}
+#ribbon.rb-s3 {
+  --rb-icon: 28px;
+  --rb-btn: 64px;
+  --rb-name: 12px;
+}
+.rb-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  min-height: 26px;
+  padding: 0 4px;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.rb-tabs::-webkit-scrollbar {
+  display: none;
+}
+.rb-fold .rb-tabs {
+  border-bottom: 0;
+}
+.rb-tab {
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 4px 10px 3px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.rb-tab:hover {
+  color: var(--text);
+}
+.rb-tab.on {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+.rb-sketch .rb-tab.on {
+  color: var(--accent);
+}
+.rb-busy-name {
+  align-self: center;
+  font-size: 11px;
+  color: var(--muted);
+  margin-left: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.rb-fill {
+  flex: 1;
+}
+.rb-tab-btn {
+  font: inherit;
+  font-size: 12px;
+  background: none;
+  border: 0;
+  color: var(--muted);
+  width: 28px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex: none;
+}
+.rb-tab-btn:hover {
+  color: var(--text);
+}
+.rb-tab-btn svg {
+  width: 15px;
+  height: 15px;
+}
+.rb-body {
+  display: flex;
+  align-items: stretch;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  padding: 2px 0 0;
+}
+.rb-body::-webkit-scrollbar {
+  display: none;
+}
+.rb-fold .rb-body {
+  display: none;
+}
+.rb-peek .rb-body {
+  position: absolute;
+  top: 100%;
+  left: -1px;
+  right: -1px;
+  margin-top: 2px;
+  background: var(--chrome-solid);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+.rb-body.rb-busy {
+  opacity: 0.38;
+  pointer-events: none;
+}
+.rb-panel {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  padding: 0 3px;
+  border-right: 1px solid var(--line);
+}
+.rb-panel:last-child {
+  border-right: 0;
+}
+.rb-tools {
+  display: flex;
+  align-items: stretch;
+  gap: 1px;
+  flex: 1;
+}
+.rb-btn {
+  font: inherit;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: var(--rb-btn);
+  max-width: calc(var(--rb-btn) * 1.7);
+  padding: 4px 4px 3px;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  color: var(--text);
+  cursor: pointer;
+}
+#ribbon:not(.rb-names) .rb-btn {
+  min-width: calc(var(--rb-icon) + 14px);
+  padding: 5px;
+}
+.rb-btn:hover,
+.rb-btn.rb-open {
+  background: rgba(255, 255, 255, 0.07);
+}
+.rb-btn.on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.rb-btn.off {
+  opacity: 0.4;
+}
+.rb-icon {
+  width: var(--rb-icon);
+  height: var(--rb-icon);
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 3px;
+  font-size: calc(var(--rb-icon) * 0.75);
+  line-height: 1;
+}
+.rb-icon svg {
+  width: 100%;
+  height: 100%;
+}
+.rb-name {
+  font-size: var(--rb-name);
+  line-height: 1.15;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.rb-btn.on .rb-name,
+.rb-btn:hover .rb-name {
+  color: inherit;
+}
+#ribbon:not(.rb-names) .rb-name {
+  display: none;
+}
+.rb-btn > .rb-caret {
+  position: absolute;
+  right: 2px;
+  bottom: 1px;
+  font-size: 8px;
+  color: var(--muted);
+}
+.rb-cap {
+  font: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-radius: 3px;
+  padding: 1px 6px 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.rb-cap:hover,
+.rb-cap.rb-open {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+}
+.rb-caret {
+  font-size: 8px;
+}
+.rb-finish .rb-btn {
+  color: var(--accent);
+}
+.rb-menu {
+  position: fixed;
+  z-index: 3000;
+  min-width: 200px;
+  max-width: min(320px, calc(100vw - 12px));
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--chrome-solid);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  color: var(--text);
+}
+.rb-menu-cap {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 4px 10px 6px;
+}
+.rb-row {
+  font: inherit;
+  font-size: 13px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  --rb-icon: 18px;
+}
+.rb-row:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+.rb-row.on {
+  color: var(--accent);
+}
+.rb-row.off {
+  opacity: 0.4;
+}
+.rb-row.rb-head {
+  cursor: default;
+  color: var(--muted);
+  font-size: 12px;
+}
+.rb-row.rb-head:hover {
+  background: none;
+}
+.rb-row-name {
+  flex: 1;
+}
+.rb-kbd {
+  font-size: 11px;
+  color: var(--muted);
+}
+body.rb-idle #sentence-thread {
+  display: none;
+}
+.rb-cfg .rb-icon {
+  --rb-icon: 18px;
+}
+.rb-cfg-n {
+  min-width: 22px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.rb-cfg-tabs {
+  margin: 4px 12px 6px;
+  display: flex;
+  flex-wrap: wrap;
+}
+.rb-cfg-name {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+}
+/* (The ribbon on: the bar for a tool at work is under it, at the top - undo and the guide text keep the bottom edge.) */
+@media (max-width: 720px) and (orientation: portrait) {
+  html[data-screen="phone"] body.sentence-ui.ribbon-ui #undo-dock {
+    bottom: calc(8px + var(--safe-b)) !important;
   }
 }

@@ -1,5 +1,6 @@
 import { settings } from "../settings";
 import { tr } from "../i18n";
+import { ribbonConfig } from "./ribbon";
 
 /**
  * The bars around the view, set as you like (More › Customize bars, or a right-click / long press on a bar): which
@@ -164,6 +165,19 @@ export function editBars(host: BarsHost, first: Which = "left"): void {
     }
     const body = el("div", "radial-pick-list");
     const k = KEYS[which];
+    // The ribbon: the tools at the top, under this bar, instead of the bar at the bottom.
+    if (which === "top") {
+      const row = el("div", "radial-look-row bars-cfg-row");
+      const on = !!settings.value.ribbon;
+      const sw = el("button", `bars-cfg-sw${on ? " on" : ""}`);
+      sw.setAttribute("role", "switch");
+      sw.setAttribute("aria-checked", String(on));
+      sw.addEventListener("click", () => (set("ribbon", !on), draw()));
+      const more = el("button", "text-btn", "Ribbon…");
+      more.addEventListener("click", () => (back.remove(), ribbonConfig()));
+      row.append(sw, el("span", "radial-look-name", "Ribbon: the tools at the top (instead of the bar at the bottom)"), more);
+      body.append(row);
+    }
     const list = ordered(which, entries());
     const hide = settings.value[k.hide] as string[];
     list.forEach((e, i) => {

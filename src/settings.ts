@@ -92,6 +92,17 @@ export interface Settings {
   rightRailShift: number;
   topBarOrder: string[];
   topBarHide: string[];
+  /** The ribbon at the top instead of the bar at the bottom (src/ui/ribbon.ts), and how it is set. */
+  ribbon: boolean;
+  ribbonSize: number;
+  ribbonLabels: boolean;
+  /** Buttons a group shows (0: as many as its size has room for). */
+  ribbonPer: number;
+  ribbonFold: boolean;
+  ribbonTabs: { name: string; panels: string[] }[];
+  ribbonSketch: string[];
+  ribbonPins: Record<string, string[]>;
+  ribbonCustom: { id: string; name: string; paths: string[] }[];
   /** File → Open's projects: a drum that turns (a phone), tiles in rows over most of the screen (a computer), or by the screen. */
   libraryLayout: "auto" | "wheel" | "tiles";
   /** The drawing sheet's colours on the screen: as the app's theme, white paper, dark, blueprint, or one's own two. */
@@ -411,6 +422,15 @@ const DEFAULTS: Settings = {
   rightRailShift: 0,
   topBarOrder: [],
   topBarHide: [],
+  ribbon: false,
+  ribbonSize: 2,
+  ribbonLabels: true,
+  ribbonPer: 0,
+  ribbonFold: false,
+  ribbonTabs: [],
+  ribbonSketch: [],
+  ribbonPins: {},
+  ribbonCustom: [],
   libraryLayout: "auto",
   sheetLook: "theme",
   touchHold: "radial",
