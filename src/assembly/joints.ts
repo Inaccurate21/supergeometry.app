@@ -250,6 +250,31 @@ export function solve(joints: Joint[], bodies: string[], values: Record<string, 
   return out;
 }
 
+/**
+ * The face a joint was picked by, among a body's faces as they are now: one the same step made, from the same
+ * sketch curve where that is known, else the nearest facing the same way. Null where that step makes no face now
+ * (switched off, or the hole deleted): the joint keeps its line where it was. (By the nearest face alone, a hole
+ * moved past another one put the joint on the other hole, and a hole switched off put a hinge on the plate's end.)
+ */
+export function faceOfRef(faces: readonly { center: Vec3; normal: Vec3; step?: string; curve?: string; was?: string }[], ref: FaceRef): number | null {
+  let pool = faces.map((_, i) => i);
+  if (ref.step) {
+    pool = pool.filter((i) => faces[i].step === ref.step || faces[i].was === ref.step);
+    if (!pool.length) return null;
+    const same = ref.curve ? pool.filter((i) => faces[i].curve === ref.curve) : [];
+    if (same.length === 1) return same[0];
+    if (same.length) pool = same;
+  }
+  let best: { i: number; d: number } | null = null;
+  for (const i of pool) {
+    const f = faces[i];
+    if (f.normal[0] * ref.normal[0] + f.normal[1] * ref.normal[1] + f.normal[2] * ref.normal[2] < 0.99) continue;
+    const d = Math.hypot(f.center[0] - ref.center[0], f.center[1] - ref.center[1], f.center[2] - ref.center[2]);
+    if (!best || d < best.d) best = { i, d };
+  }
+  return best ? best.i : null;
+}
+
 /** What a face gives a joint: a line (a round face's axis; a flat face's normal through its middle), or nothing. */
 export interface PickLine {
   origin: Vec3;

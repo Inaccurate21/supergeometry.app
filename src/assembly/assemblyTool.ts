@@ -13,9 +13,9 @@ import type { PanelItem } from "../ui/ui";
 import type { ToolPointer } from "../view/input";
 import { axisDrag } from "../tools/handles";
 import { roundAxis } from "../tools/select";
-import { faceIndexOf, faceRefOf, type AppContext, type Tool } from "../tools/tool";
+import { faceRefOf, type AppContext, type Tool } from "../tools/tool";
 import { inverse, penetrates, Solid } from "./contact";
-import { apply, driverOf, effective, JOINT_NAMES, newJointName, present, propose, solve, threadFor, tree, mul, turn, turnAxis, type Joint, type JointType, type Mat4, type PickLine } from "./joints";
+import { apply, driverOf, effective, faceOfRef, JOINT_NAMES, newJointName, present, propose, solve, threadFor, tree, mul, turn, turnAxis, type Joint, type JointType, type Mat4, type PickLine } from "./joints";
 
 interface Pick {
   body: string;
@@ -146,10 +146,16 @@ export class AssemblyTool implements Tool {
 
   // ------------------------------------------------------------------ what is shown
 
+  /** The face a joint was picked by, as the model is now (null: gone). */
+  private faceOf(r: FaceRef): number | null {
+    const faces = this.app.view.body(r.body)?.faces;
+    return faces ? faceOfRef(faces, r) : null;
+  }
+
   /** A joint with its line where the faces it was picked by are now (the model changed since: it follows them). */
   private live(j: Joint): Joint {
     if (!j.refA) return j;
-    const i = faceIndexOf(this.app, j.refA);
+    const i = this.faceOf(j.refA);
     const line = i === null ? null : this.pickOf(j.refA.body, i).line;
     if (!line) return j;
     const flipped = dot(norm(line.dir), norm(j.axis)) < 0;
@@ -444,7 +450,7 @@ export class AssemblyTool implements Tool {
     delete this.values[j.id];
     // (Its thread by the faces it was picked by, as they are now, and its line there.)
     const picked = (r: FaceRef | undefined) => {
-      const i = r ? faceIndexOf(this.app, r) : null;
+      const i = r ? this.faceOf(r) : null;
       return r && i !== null ? [{ body: r.body, face: i }] : [];
     };
     const thread = type === "screw" ? this.threadOf(j.a, j.b, [...picked(j.refA), ...picked(j.refB)], this.live(j)) : undefined;

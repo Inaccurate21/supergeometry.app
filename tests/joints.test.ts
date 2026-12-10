@@ -2,7 +2,7 @@
 // Assemblies: where bodies are when their joints move. A joint's value is how far it is from where the bodies were
 // modelled; all at 0 is the model as built.
 import type { Vec3 } from "../src/doc/types";
-import { apply, driverOf, effective, newJointName, present, propose, solve, threadFor, tree, turnAxis, type Joint } from "../src/assembly/joints";
+import { apply, driverOf, effective, faceOfRef, newJointName, present, propose, solve, threadFor, tree, turnAxis, type Joint } from "../src/assembly/joints";
 
 let failed = 0;
 const check = (name: string, ok: boolean, info: unknown = "") => {
@@ -264,6 +264,19 @@ const J = (id: string, type: Joint["type"], a: string, b: string, origin: Vec3, 
   const named = (...ns: string[]) => ns.map((name) => ({ name }));
   check("the first: Joint 1; after two: Joint 3", newJointName([]) === "Joint 1" && newJointName(named("Joint 1", "Joint 2")) === "Joint 3");
   check("Joint 1 deleted, Joint 2 left: the next is Joint 3, not a second Joint 2", newJointName(named("Joint 2")) === "Joint 3", newJointName(named("Joint 2")));
+}
+
+// ---- the face a joint was picked by, after the model changed: the same hole, never another face
+{
+  const x: Vec3 = [1, 0, 0];
+  const plate = (h1: number | null) => [
+    { center: [60, 10, 2.5] as Vec3, normal: x, step: "P", curve: "r:1" },
+    ...(h1 === null ? [] : [{ center: [h1, 10, 2.5] as Vec3, normal: x, step: "H", curve: "c1:0" }, { center: [40, 10, 2.5] as Vec3, normal: x, step: "H", curve: "c2:0" }]),
+  ];
+  const ref = { body: "P", center: [20, 10, 2.5] as Vec3, normal: x, area: 94.2, step: "H", curve: "c1:0" };
+  check("its hole moved past the other one (20 to 50): still its own hole, not the one at 40", faceOfRef(plate(50), ref) === 1, faceOfRef(plate(50), ref));
+  check("the holes switched off: no face (its line stays), not the plate's end facing the same way", faceOfRef(plate(null), ref) === null, faceOfRef(plate(null), ref));
+  check("a pick saved with no step: the nearest face facing the same way, as before", faceOfRef(plate(50), { ...ref, step: undefined, curve: undefined }) === 2);
 }
 
 console.log(failed ? `${failed} FAILED` : "all passed");
