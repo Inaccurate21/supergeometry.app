@@ -821,7 +821,8 @@ export class EdgeOp extends FeatureOp<EdgeFeature> {
       value: f.g2 ? "g2" : "round",
       onChange: (id) => {
         f.g2 = id === "g2" || undefined;
-        if (f.g2) ((f.radius2 = undefined), (f.chord = undefined), (f.flip = undefined));
+        // (A formula for the end radius goes too: kept, it put the end radius back at the next change.)
+        if (f.g2) ((f.radius2 = undefined), (f.chord = undefined), (f.flip = undefined), this.setExpr("radius2", null));
         this.render();
         this.update();
       },
@@ -868,6 +869,10 @@ export class EdgeOp extends FeatureOp<EdgeFeature> {
             f.distance2 = undefined;
             f.radius2 = undefined;
             f.flip = undefined;
+            // (The second size's formula goes too: kept, a variable "Distance 2" came back at the next change and the
+            // bevel was two distances again.)
+            this.setExpr("distance2", null);
+            this.setExpr("radius2", null);
           }
           this.render();
           this.update();
