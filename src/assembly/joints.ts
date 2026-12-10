@@ -283,6 +283,18 @@ export function faceOfRef(faces: readonly { center: Vec3; normal: Vec3; step?: s
   return best ? best.i : null;
 }
 
+/**
+ * A joint's face pick once Merge history has made the body one step of its own (`id`, the body's id from then on):
+ * the face as it is now, made by that step. A face gone already stays gone. (Still naming the step that was merged
+ * away, the pick found no face, and the joint's line went back to where it was when the joint was made.)
+ */
+export function mergedRef(faces: readonly { center: Vec3; normal: Vec3; area: number; step?: string; curve?: string; was?: string }[] | undefined, ref: FaceRef, id: string): FaceRef {
+  const i = faces ? faceOfRef(faces, ref) : null;
+  if (i === null) return { ...ref, body: id };
+  const f = faces![i];
+  return { body: id, center: f.center, normal: f.normal, area: f.area, step: id };
+}
+
 /** What a face gives a joint: a line (a round face's axis; a flat face's normal through its middle), or nothing. */
 export interface PickLine {
   origin: Vec3;

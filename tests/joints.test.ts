@@ -2,7 +2,7 @@
 // Assemblies: where bodies are when their joints move. A joint's value is how far it is from where the bodies were
 // modelled; all at 0 is the model as built.
 import type { Vec3 } from "../src/doc/types";
-import { apply, driverOf, effective, faceOfRef, newJointName, present, propose, solve, threadFor, tree, turnAxis, type Joint } from "../src/assembly/joints";
+import { apply, driverOf, effective, faceOfRef, mergedRef, newJointName, present, propose, solve, threadFor, tree, turnAxis, type Joint } from "../src/assembly/joints";
 
 let failed = 0;
 const check = (name: string, ok: boolean, info: unknown = "") => {
@@ -277,6 +277,11 @@ const J = (id: string, type: Joint["type"], a: string, b: string, origin: Vec3, 
   check("its hole moved past the other one (20 to 50): still its own hole, not the one at 40", faceOfRef(plate(50), ref) === 1, faceOfRef(plate(50), ref));
   check("the holes switched off: no face (its line stays), not the plate's end facing the same way", faceOfRef(plate(null), ref) === null, faceOfRef(plate(null), ref));
   check("a pick saved with no step: the nearest face facing the same way, as before", faceOfRef(plate(50), { ...ref, step: undefined, curve: undefined }) === 2);
+  // Merge history: every face is the body's own step from then on.
+  const merged = (faces: ReturnType<typeof plate>) => faces.map((f) => ({ ...f, step: "P", curve: undefined }));
+  const after = mergedRef(plate(50).map((f) => ({ ...f, area: 94.2 })), ref, "P");
+  check("merged with its hole moved to 50: still that hole, not the one at 40 nor none", faceOfRef(merged(plate(50)), after) === 1 && faceOfRef(merged(plate(50)), ref) === null, after);
+  check("merged with its hole switched off: still none", faceOfRef(merged(plate(null)), mergedRef(plate(null).map((f) => ({ ...f, area: 1 })), ref, "P")) === null);
 }
 
 console.log(failed ? `${failed} FAILED` : "all passed");
