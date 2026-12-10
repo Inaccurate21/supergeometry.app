@@ -92,6 +92,31 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
       host.append(stepRow);
       const gridNote = el("div", "pop-note", s.gridLocked ? "The squares stay this size at any zoom, and a sketch snaps to them. Switch the lock off for a grid that follows the zoom." : `The grid follows the zoom (now ${fmtStep(view.grid.step)} a square), and a sketch snaps to the squares shown. Lock it to keep them as they are now.`);
       host.append(gridNote);
+      // A sketch's grid: squares, or isometric (to draw a part as it is seen from a corner).
+      host.append(
+        choiceRow("Sketch grid: squares", s.sketchGrid !== "iso", () => (settings.set("sketchGrid", "square"), refresh())),
+        choiceRow("Sketch grid: isometric (30°, 90°, 150°)", s.sketchGrid === "iso", () => (settings.set("sketchGrid", "iso"), refresh()), "sk-isoGrid"),
+      );
+      // The printer's play, one for every tool that leaves a gap: Bolt & Nut, Lip, Snap, Split for printing, Hinge.
+      host.append(heading("3D printer"));
+      const play = (label: string, key: "printPlay" | "printPlayMoving") => {
+        const row = el("label", "pop-row");
+        row.append(el("span", "", label));
+        const f = textField("pop-input");
+        f.inputMode = "decimal";
+        f.value = String(s[key]);
+        f.addEventListener("change", () => {
+          const v = Number(f.value.replace(",", "."));
+          if (v >= 0 && v < 5) settings.set(key, v);
+        });
+        row.append(f);
+        return row;
+      };
+      host.append(
+        play("Play between parts that fit (mm)", "printPlay"),
+        play("Play between parts that move (mm)", "printPlayMoving"),
+        el("div", "pop-note", "New bolts and nuts, lips, snaps, split pins and hinges start with these gaps. Print a test piece once and set what your printer needs: 0.1-0.3 mm for a fit, 0.3-0.5 mm for parts that turn."),
+      );
       // Not locked, the size follows the zoom while this is open: the row, the box and the note say the squares'
       // size as it is now. They said the size it was when the window opened.
       if (!s.gridLocked) {
@@ -606,6 +631,10 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
               return b;
             })(),
             el("div", "pop-note", "Hold a tool on the wheel (or tap ✎ in its middle) to edit it: drag a tool onto another to swap them, × takes one off, + adds one."),
+            // The right mouse button: its menu (with Repeat first), or over nothing the last command again at once.
+            heading("Right mouse button"),
+            segRow("Over nothing", settings.value.repeatOnRight ? "repeat" : "menu", [["menu", "Menu"], ["repeat", "Repeat the last command"]], (v) => settings.set("repeatOnRight", v === "repeat")),
+            el("div", "pop-note", "Over a body, a face, an edge or a line the right button always opens its own menu: its tools and properties. Repeat has a key of its own too (Enter, set in Keyboard shortcuts)."),
             // Touch: what a finger held, a double tap dragged, two and three fingers tapped do.
             heading("Touch"),
             segRow("Hold a finger still", settings.value.touchHold, [["radial", "Radial menu"], ["menu", "Menu & search"]], (v) => settings.set("touchHold", v)),
@@ -794,8 +823,9 @@ function segRow<T extends string>(label: string, now: T, opts: [T, string][], se
   return row;
 }
 
-function choiceRow(label: string, active: boolean, run: () => void): HTMLElement {
+function choiceRow(label: string, active: boolean, run: () => void, demo?: string): HTMLElement {
   const row = el("button", `pop-row choice-row${active ? " active" : ""}`, label);
+  if (demo) row.dataset.demo = demo;
   row.addEventListener("click", run);
   return row;
 }

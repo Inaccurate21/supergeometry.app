@@ -4,6 +4,7 @@ import { modelSnapAt } from "./modelSnap";
 import { tr } from "../i18n";
 import { choicesAt, showChoices } from "./selectOther";
 import { shownKey } from "../ui/keymap";
+import { keyOf, showKey } from "../keys";
 import { AssemblyTool } from "../assembly/assemblyTool";
 import { QuickActions, type QuickKind, type QuickPlace } from "./quickActions";
 import { circleAxis } from "./slots";
@@ -585,7 +586,15 @@ export class SelectTool implements Tool {
       const r = this.app.view.canvas.getBoundingClientRect();
       return this.app.openRadialAt(r.left + p.x, r.top + p.y);
     }
+    // Over a thing not picked, with nothing picked: it is picked, and the menu is its own (its tools, its properties).
+    const under = this.app.selection.length ? null : hitToSel(this.pickAt(p));
+    if (under) this.app.setSelection([under]);
+    // Over nothing (Settings › Controls: the right button repeats): the last command again, no menu.
+    else if (!this.app.selection.length && p.type === "mouse" && settings.value.repeatOnRight && this.app.repeatCommand?.()) return;
     const rows: (MenuRow | "-")[] = [];
+    // The last command, first: as a drawing program's "Repeat LINE".
+    const again = this.app.repeatable?.();
+    if (again && !this.app.selection.length) rows.push({ label: `${tr("Repeat")}: ${tr(again)}`, shortcut: keyOf("repeat") ? showKey(keyOf("repeat")) : undefined, run: () => void this.app.repeatCommand?.(), demo: "ui-repeat" }, "-");
     if (this.app.selection.length) {
       // Its tools by group, as the line at the bottom has them (Create, Modify, Transform...): each group folded
       // away under its name, opened by a tap - every tool in one list ran off the screen for a face.
@@ -631,6 +640,9 @@ export class SelectTool implements Tool {
       if (ids.length) rows.push({ label: "Reveal in Items", run: () => this.app.revealInItems(ids) });
       // Kept under a name, to pick again from the Browser in one tap (as Fusion's Create Selection Set).
       if (this.app.saveSelectionSet) rows.push({ label: "Create Selection Set", run: () => void this.app.saveSelectionSet!() });
+      // Two bodies or more: renamed together (a pattern, numbers, find and replace).
+      const many = bodiesOf(this.app.selection);
+      if (many.length > 1 && this.app.renameBodies) rows.push({ label: `${tr("Rename")} ${many.length} ${tr("bodies")}…`, run: () => void this.app.renameBodies!(many), demo: "renameBodies" });
       // A body picked: its file, straight from here (a hold on a phone).
       const bodies = bodiesOf(this.app.selection);
       if (bodies.length && this.app.exportPicked)

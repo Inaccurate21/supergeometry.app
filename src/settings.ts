@@ -111,6 +111,11 @@ export interface Settings {
   /** The top bar: how big (1: as it comes), the logo as the icon alone. */
   topBarZoom: number;
   topBarCompact: boolean;
+  /** The printer's play: the gap left between parts that fit together (a bolt's hole, a lip, a snap, a pin), and between parts printed together that move (a hinge). */
+  printPlay: number;
+  printPlayMoving: number;
+  /** A sketch's grid: squares, or an isometric one (lines at 30°, 90° and 150°) to draw parts as seen in isometric. */
+  sketchGrid: "square" | "iso";
   /** The right mouse button over nothing repeats the last command (over a thing: its menu, as always). */
   repeatOnRight: boolean;
   /** Bars of your own (or a copy of one of the bars, to keep some of its buttons). */
@@ -488,6 +493,9 @@ const DEFAULTS: Settings = {
   topBarZoom: 1,
   topBarCompact: false,
   repeatOnRight: false,
+  printPlay: 0.2,
+  printPlayMoving: 0.4,
+  sketchGrid: "square",
   ownBars: [],
   ribbon: false,
   ribbonSize: 2,

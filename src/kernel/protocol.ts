@@ -127,6 +127,8 @@ export interface BodyProps {
   center: Vec3;
   /** Its box: lowest corner, highest corner. */
   box: [Vec3, Vec3];
+  /** Its inertia tensor about its centre of mass, along X, Y, Z, at a density of 1 (mm^5), row by row; worked out on its mesh. */
+  inertia?: number[];
 }
 
 /**

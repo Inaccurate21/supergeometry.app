@@ -1,6 +1,7 @@
 // Parts made from a few numbers (doc GeneratorFeature): a knurled grip, a timing pulley (or two with their belt),
 // a hinge printed in one piece - and supports for printing a part (doc SupportsFeature).
 
+import { settings } from "../settings";
 import type { GeneratorFeature, PlaneDef, SupportsFeature, TransformFeature, Vec3 } from "../doc/types";
 import { pickFile } from "../io/insert";
 import { toDisplay } from "../units";
@@ -30,6 +31,8 @@ export class GeneratorOp extends FeatureOp<GeneratorFeature> {
         type: "generator",
         kind,
         ...FIRST[kind],
+        // (The printer's play for parts that move, as set once in Settings.)
+        ...(kind === "hinge" ? { clearance: settings.value.printPlayMoving } : {}),
         ...last[kind],
         plane: plane ?? { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] },
       } as GeneratorFeature,

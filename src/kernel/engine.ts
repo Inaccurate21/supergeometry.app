@@ -72,6 +72,7 @@ import { applyPlan, boundaryEdges, cachedPlan, cageParts, deleteFaces, facePiece
 import { useSafeBooleans, withoutInternals } from "./safeBooleans";
 import { useReleases } from "./release";
 import { keepVersions } from "./pastVersions";
+import { meshInertia } from "./inertia";
 import { areaProperties, boxByFaces, measureArea as trueArea, measureVolume, normalOnEdge, quickVolume, roughVolume, surfaceAt, volumeProperties } from "./ocFree";
 import { coneApexV, unrollFace } from "./unroll";
 import { looseFaces, offsetFaces, ruled, stitch } from "./surfaceOps";
@@ -641,7 +642,18 @@ export async function bodyProperties(features: Feature[]): Promise<BodyProps[]> 
       area = 0;
     }
     const [lo, hi] = s.boundingBox.bounds as [Vec3, Vec3];
-    return { id, name: names.get(id) ?? id, volume, area, center, box: [lo, hi] };
+    let inertia: number[] | undefined;
+    if (volume > 0)
+      try {
+        // (On a mesh fine for its size; scaled to the solid's own volume, so the chords' small loss is made up.)
+        const diag = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+        const m = s.mesh({ tolerance: Math.max(diag * 2e-4, 1e-4), angularTolerance: 0.1 });
+        const got = meshInertia(m.vertices, m.triangles);
+        if (got.volume > 0) inertia = got.tensor.map((x) => (x * volume) / got.volume);
+      } catch {
+        inertia = undefined;
+      }
+    return { id, name: names.get(id) ?? id, volume, area, center, box: [lo, hi], inertia };
   });
 }
 

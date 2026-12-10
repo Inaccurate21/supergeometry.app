@@ -29,7 +29,7 @@ export class PrintSplitOp extends FeatureOp<PrintSplitFeature> {
     const normal: Vec3 = [0, 0, 0];
     normal[k] = 1;
     const origin = [0, 1, 2].map((i) => (Number.isFinite(lo[i]) ? (lo[i] + hi[i]) / 2 : 0)) as Vec3;
-    super(app, { ...app.store.newIdentity("printSplit"), type: "printSplit", body, plane: { origin, normal, xDir: k === 0 ? [0, 1, 0] : [1, 0, 0] }, pins: 2, pinDiameter: 5, pinDepth: 8, clearance: 0.2, pinBodies: true }, existing);
+    super(app, { ...app.store.newIdentity("printSplit"), type: "printSplit", body, plane: { origin, normal, xDir: k === 0 ? [0, 1, 0] : [1, 0, 0] }, pins: 2, pinDiameter: 5, pinDepth: 8, clearance: settings.value.printPlay, pinBodies: true }, existing);
     const f = this.feature;
     this.slots = [
       {

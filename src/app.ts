@@ -56,6 +56,8 @@ import { SimplifyOp, SurfaceOp, UcsOp } from "./tools/surfaceOp";
 import { cutListOf, flatPatternOf, FlangeOp, FrameOp, MoldOp } from "./tools/sheetOps";
 import { CutLayoutTool, MillTool, PrintOrientTool, PrintSplitOp } from "./tools/production";
 import { installOwnBars, setBarSource } from "./ui/ownBars";
+import { lastCommand, remembering, repeatLast } from "./ui/repeat";
+import { newNames } from "./doc/batchRename";
 import { BoltOp, fitCalculator, GearOp, StdPartOp } from "./tools/mechOps";
 import { GeneratorOp, ListPatternOp, SupportsOp } from "./tools/generatorOps";
 import { backupAll, present, restoreAll, toggleVoice, workspaces } from "./ui/extras";
@@ -2214,7 +2216,12 @@ export class App implements AppContext {
     return !this.result?.bodies.length && this.view.profileCount > 0;
   }
 
+  /** The menus' tools, each remembering itself when run (Repeat: Enter, or the right button over nothing). */
   mainTools(): ToolItem[] {
+    return remembering(this.menuTools(), "model");
+  }
+
+  private menuTools(): ToolItem[] {
     // (Marked: it asks for a pick after it is tapped. The sentence bar leaves those out - there the pick comes first.)
     const wait = (label: string, accepts: Sel["kind"][], run: () => void) =>
       Object.assign(
@@ -2577,6 +2584,7 @@ export class App implements AppContext {
           { id: "save", label: "Save", icon: "file", run: () => void this.saveProject() },
           { id: "saveAs", label: "Save as…", icon: "file", run: () => void this.saveProjectAs() },
           { id: "versions", label: "Versions", icon: "file", run: () => void this.versions() },
+          { id: "renameBodies", label: "Rename bodies…", icon: "rename", sub: "many at once: a pattern, numbers, find and replace", run: () => void this.renameBodies() },
           { id: "render", label: "Render", icon: "eye", sub: "photographs: shots, gallery, turntable", run: () => this.setTool(new RenderTool(this)) },
           { id: "undo", label: "Undo", icon: "undo", run: () => this.undo() },
           { id: "redo", label: "Redo", icon: "redo", run: () => this.redo() },
@@ -2761,12 +2769,59 @@ export class App implements AppContext {
       case "fullscreen":
         toggleFullscreen();
         return true;
+      case "repeat":
+        // (Only with nothing at work - in a tool, Enter is the tool's own: OK, the next step. A button with the
+        // focus takes Enter as its own press.)
+        if (document.activeElement?.tagName === "BUTTON") return false;
+        return this.repeatCommand();
       case "selectThrough":
         this.view.setSelectThrough(!this.view.selectThrough);
         this.ui.toast(this.view.selectThrough ? "Select Through on: edges and sketches behind the faces can be picked" : "Select Through off");
         return true;
     }
     return false;
+  }
+
+  /** The last command run again (in a sketch, its last drawing tool): true if there was one and nothing was at work. */
+  repeatCommand(): boolean {
+    const sketch = this.tool instanceof SketchTool ? this.tool : null;
+    if (sketch ? !sketch.idle() : this.tool !== this.selectTool || this.selectTool.waiting) return false;
+    const name = repeatLast(sketch ? "sketch" : "model");
+    if (!name) return false;
+    this.ui.toast(`${tr("Repeat")}: ${tr(name)}`);
+    return true;
+  }
+
+  /**
+   * Many bodies renamed at once (the picked ones, or every body with none picked): a pattern with {name} and {n},
+   * numbers from a start by a step with zeros in front, and a piece of text replaced first (src/doc/batchRename.ts).
+   */
+  async renameBodies(ids?: string[]): Promise<void> {
+    const picked = ids ?? bodiesOf(this.selection);
+    const list = (picked.length ? picked : this.view.shownBodies).filter((id) => this.view.body(id));
+    if (!list.length) return void this.ui.toast("No bodies to rename");
+    const names = list.map((id) => this.store.doc.names[id] ?? this.view.body(id)!.name);
+    const v = await this.ui.dialog(
+      `${tr("Rename")} ${list.length} ${tr(list.length === 1 ? "body" : "bodies")}`,
+      [
+        { key: "pattern", label: "New name ({name} the name now, {n} a number)", value: "{name}" },
+        { key: "start", label: "Numbers from", value: "1" },
+        { key: "step", label: "Counted by", value: "1" },
+        { key: "digits", label: "Digits (zeros in front)", value: "1" },
+        { key: "find", label: "Find in the names", value: "" },
+        { key: "replace", label: "Replace with", value: "" },
+      ],
+      `${tr("Now")}: ${names.slice(0, 3).join(", ")}${names.length > 3 ? "…" : ""}`,
+    );
+    if (!v) return;
+    const next = newNames(names, { pattern: v.pattern, start: Number(v.start) || 0, step: Number(v.step) || 1, digits: Number(v.digits) || 1, find: v.find, replace: v.replace });
+    this.store.commit((d) => (d.names = { ...(d.names ?? {}), ...Object.fromEntries(list.map((id, i) => [id, next[i]])) }));
+    this.ui.toast(`${tr("Renamed")}: ${next.slice(0, 3).join(", ")}${next.length > 3 ? "…" : ""}`);
+  }
+
+  /** What Repeat would run now (for the right-click menu's first row). */
+  repeatable(): string | null {
+    return lastCommand(this.tool instanceof SketchTool ? "sketch" : "model")?.label ?? null;
   }
 
   /** Has this tool of the menus been given a shortcut of its own (or none)? Its own key is then not its any more. */

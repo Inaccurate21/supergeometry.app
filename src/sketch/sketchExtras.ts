@@ -255,6 +255,27 @@ export function polarSnap(p: Vec2, c: Vec2, rStep: number, aDeg: number): Vec2 {
   return [c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)];
 }
 
+/**
+ * The isometric grid's point nearest p: the corners of triangles of side `step`, upright lines a triangle's height
+ * apart and lines at 30° and 150° through the origin's corner.
+ */
+export function isoSnap(p: Vec2, step: number): Vec2 {
+  const c = Math.cos(Math.PI / 6);
+  const at = (i: number, j: number): Vec2 => [i * step * c, i * step * 0.5 + j * step];
+  const i0 = p[0] / (step * c);
+  let best: Vec2 = at(Math.round(i0), 0);
+  let d = Infinity;
+  for (const i of [Math.floor(i0), Math.ceil(i0)]) {
+    const j0 = (p[1] - i * step * 0.5) / step;
+    for (const j of [Math.floor(j0), Math.ceil(j0)]) {
+      const q = at(i, j);
+      const dq = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (dq < d) (d = dq), (best = q);
+    }
+  }
+  return best;
+}
+
 // ------------------------------------------------------------ four corners straightened
 
 /** The 3×3 projective map (row by row, the last 1) taking each of `from`'s four points to `to`'s. */

@@ -2944,6 +2944,7 @@ Object.assign(DEMOS, {
     say(s, t, 0, "Physical Properties: tap a body...");
     const on = h.tap(0.06, 0.24, add([-8, 0, 12], mul(RIGHT, -8)));
     say(s, t, 0.3, "...its mass, volume, surface area and centre of mass, by its material.");
+    say(s, t, 0.8, "...and its moments of inertia: about the centre, the principal ones and their axes.");
     h.away(0.34);
     s.moved((p) => add(p, mul(RIGHT, -8)), () => {
       s.box([-18, -8, 0], [2, 8, 12], on && t < 0.34 ? PICK : GREY);
@@ -2956,12 +2957,16 @@ Object.assign(DEMOS, {
     s.line(add(c, [0, 0, -4]), add(c, [0, 0, 4]), PICK, false, 1.6, 9);
     spot(s, c);
     const q = onCard(add(mul(RIGHT, 21), [0, 0, 10]));
-    card(s, q, -8 * k, -12 * k, 8 * k, 12 * k);
+    card(s, q, -12 * k, -12 * k, 12 * k, 12 * k);
     if (k > 0.95) {
-      const rows = ["PLA", "41 g", "33 cm³", "62 cm²"];
+      const rows = ["PLA", "41 g", "33 cm³", "62 cm²", "I 5.1 kg·mm²"];
       rows.forEach((r, i) => {
-        if (t > 0.52 + i * 0.07) s.text(q(0, 8.2 - i * 5.5), r, i ? "#fff" : PICK, "rgba(0,0,0,0)");
+        if (t > 0.52 + i * 0.07) s.text(q(0, 8.2 - i * 4.4), r, i === 4 ? ADD : i ? "#fff" : PICK, "rgba(0,0,0,0)");
       });
+      // (The principal axes, through the centre of mass.)
+      const a = span(t, 0.8, 0.95);
+      if (a > 0) s.arrow(c, add(c, [0, 0, 10 * a]), ADD);
+      if (a > 0) s.arrow(c, add(c, mul(RIGHT, 8 * a)), ADD);
     }
   },
   interference: (t: number, s: Scene) => {
@@ -3086,6 +3091,33 @@ Object.assign(DEMOS, {
     if (shown) s.text(q(2, 10), shown, "#ffffff", "rgba(0,0,0,0)");
     if (copied) s.text(q(0, 18), "36 - copied", ADD);
   },
+  "ui-repeat": (t: number, s: Scene) => {
+    // A post extruded; then Enter (or the right button over nothing) - Extrude again, on the next circle.
+    ground(s);
+    const h = new Hand(s, t);
+    say(s, t, 0, "Extrude done...");
+    say(s, t, 0.34, "...Enter, or the right button over nothing: Repeat - the same tool again, for the next one.");
+    s.box([-14, -9, 0], [14, 9, 4], GREY);
+    s.cyl([-7, 0], 3, 4, 13, GREY);
+    const again = h.tap(0.36, 0.5, [8, 12, 4]);
+    if (again && t < 0.62) s.text([8, 12, 10], "Repeat: Extrude", ADD);
+    const k = again ? span(t, 0.62, 0.86) : 0;
+    h.away(0.9);
+    if (k < 0.02) s.path(circle([7, 0], 3, 4.02, 24), PICK, false, true, 2, 7);
+    else s.cyl([7, 0], 3, 4, 4 + 9 * k, k > 0.98 ? GREY : ADD);
+  },
+  renameBodies: (t: number, s: Scene) => {
+    // Three legs picked, one pattern typed: each gets its new name and number at once.
+    ground(s);
+    say(s, t, 0, "Rename bodies: pick them, type a pattern - {n} counts up...");
+    say(s, t, 0.5, "...and every one is renamed at once: Leg 1, Leg 2, Leg 3.");
+    const done = t > 0.5;
+    [-12, 0, 12].forEach((x, i) => {
+      s.box([x - 3, -3, 0], [x + 3, 3, 12], t > 0.12 ? PICK : GREY);
+      s.text([x, 0, 17], done ? `Leg ${i + 1}` : `Body ${i + 4}`, done ? ADD : "#1d2433");
+    });
+    if (t > 0.22 && !done) s.text([0, -14, 0], "Leg {n}", "#ffffff", "#2b2e35");
+  },
   "ui-bars": (t: number, s: Scene) => {
     // A side bar of four buttons: one held and dragged lower, then the whole bar by its grip to the other edge.
     say(s, t, 0, "Hold a button: the bar comes loose - drag the button to its new place, + adds any tool or setting.");
@@ -3126,6 +3158,33 @@ Object.assign(DEMOS, {
     if (w > 0.02) {
       const r = 5 * w;
       ink(s, [...arcPts([9, 0], r, -90, 90, 12), ...arcPts([-9, 0], r, 90, 270, 12)], INK, true);
+    }
+  },
+  "sk-isoGrid": (t: number, s: Scene) => {
+    // The isometric grid: lines upright and at 30° and 150°; a box's outline drawn corner to corner on it.
+    pad(s);
+    say(s, t, 0, "Isometric grid: lines upright and at 30° and 150° - the pointer jumps to their crossings...");
+    say(s, t, 0.55, "...so a box's three faces are drawn corner to corner, true to scale.");
+    const c = Math.cos(Math.PI / 6), st = 4;
+    const at = (i: number, j: number): V => p2(i * st * c, i * st * 0.5 + j * st - 4);
+    for (let i = -4; i <= 4; i++) ink(s, [p2(i * st * c, -14), p2(i * st * c, 14)], "#9fb6dd", false, 0.8);
+    for (let j = -6; j <= 6; j++) {
+      const y = j * st - 4;
+      for (const m of [Math.tan(Math.PI / 6), -Math.tan(Math.PI / 6)]) {
+        // (Kept on the pad: from where it comes in to where it goes out.)
+        const xs = [(-14.5 - y) / m, (14.5 - y) / m].sort((a, b) => a - b);
+        const x0 = Math.max(-16, xs[0]), x1 = Math.min(16, xs[1]);
+        if (x1 > x0) ink(s, [p2(x0, y + m * x0), p2(x1, y + m * x1)], "#9fb6dd", false, 0.8);
+      }
+    }
+    const h = new Hand(s, t);
+    const box = [at(0, 0), at(2, -1), at(2, 1), at(0, 2), at(-2, 1), at(-2, -1), at(0, 0)];
+    const k = h.tap(0.08, 0.16, box[0]) ? h.drag(0.2, 0.8, box[0], box[6]) : 0;
+    h.away(0.88);
+    if (k > 0.01) ink(s, part(box, k), PICK);
+    if (k > 0.98) {
+      ink(s, [at(0, 0), at(0, 2)], PICK);
+      box.slice(0, 6).forEach((q) => spot(s, q));
     }
   },
   "sk-point": (t: number, s: Scene) => {

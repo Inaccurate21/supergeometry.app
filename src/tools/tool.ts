@@ -49,6 +49,12 @@ export interface Tool extends PointerHandler {
 export interface AppContext {
   /** The radial menu at a point of the window (client px). */
   openRadialAt?(x: number, y: number): void;
+  /** The last command run again (Enter, the right button over nothing): true if it was. */
+  repeatCommand?(): boolean;
+  /** Many bodies renamed at once. */
+  renameBodies?(ids?: string[]): Promise<void>;
+  /** What that would run now. */
+  repeatable?(): string | null;
   /** Copy the picked bodies and sketches, for this tab or another (src/doc/clip.ts). */
   copyPicked?(): Promise<void>;
   /** The picked bodies and sketches made a component (one Items folder that is copied as one). */

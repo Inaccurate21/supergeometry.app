@@ -4,6 +4,7 @@
 // it springs into. (Both are put down on a flat face and moved like a hole: placedOp.ts.) Lip: a raised band along
 // a rim, and the groove for it in the other half. Rib: lines of a sketch made a thin wall.
 
+import { settings } from "../settings";
 import type { BossFeature, FaceRef, LipFeature, PathRef, RibFeature, SnapFeature, Vec3 } from "../doc/types";
 import { BOSS_SIZES, bossFor, bossSize } from "../doc/bossSizes";
 import { dot, sub } from "../geom";
@@ -102,7 +103,7 @@ export class SnapOp extends PlacedOp<SnapFeature> {
   readonly id = "snap";
 
   constructor(app: AppContext, face: FaceRef, at: Vec3, tolPx = 12, existing?: SnapFeature) {
-    const start = { length: 8, width: 5, thickness: 1.6, overhang: 1.2, hookHeight: 2, clearance: 0.2 };
+    const start = { length: 8, width: 5, thickness: 1.6, overhang: 1.2, hookHeight: 2, clearance: settings.value.printPlay };
     super(app, { ...app.store.newIdentity("snap"), type: "snap", face, at, kind: "hook", angle: 0, ...(lastSnap ?? start) }, tolPx, existing);
   }
 
@@ -168,7 +169,7 @@ export class LipOp extends FeatureOp<LipFeature> {
     // (Half the wall wide, to start with: the wall is about the rim's area over the length round it.)
     const wall = faces[0] ? wallOf(app, faces[0]) : 0;
     const width = wall > 0 ? Math.max(0.4, Math.round(wall * 5) / 10) : 1;
-    const start = lastLip ? { ...lastLip, kind: "groove" as const } : { kind: "lip" as const, side: "inside" as const, width, height: Math.max(1, Math.round(width * 3) / 2), clearance: 0.2 };
+    const start = lastLip ? { ...lastLip, kind: "groove" as const } : { kind: "lip" as const, side: "inside" as const, width, height: Math.max(1, Math.round(width * 3) / 2), clearance: settings.value.printPlay };
     super(app, { ...app.store.newIdentity("lip"), type: "lip", faces, ...start }, existing);
     this.slots = [facesSlot(app, "Rim", () => this.feature.faces, (f) => (this.feature.faces = f))];
     this.active = 0;

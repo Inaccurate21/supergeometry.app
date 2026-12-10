@@ -25,6 +25,8 @@ export class AdaptiveGrid {
   step = 1;
   locked = false;
   lockedStep = 1;
+  /** Isometric (a sketch's, as set): lines upright and at 30° and 150°, a triangle's side apart, instead of squares. */
+  iso = false;
   private plane: PlaneDef = { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] };
   private material: ShaderMaterial;
 
@@ -41,6 +43,7 @@ export class AdaptiveGrid {
         uRadius: { value: 100 },
         // Quad centre (u, v) on the plane and its size: turns quad coords into plane coords.
         uLocal: { value: [0, 0, 1] },
+        uIso: { value: 0 },
       },
       vertexShader: /* glsl */ `
         uniform vec3 uLocal;
@@ -55,8 +58,17 @@ export class AdaptiveGrid {
         uniform float uFade;
         uniform vec2 uCenter;
         uniform float uRadius;
+        uniform float uIso;
         varying vec2 vUv;
+        float line1(float q, float h) {
+          return 1.0 - min(abs(fract(q / h - 0.5) - 0.5) / fwidth(q / h), 1.0);
+        }
         float lines(vec2 p, float s) {
+          if (uIso > 0.5) {
+            // Three families a triangle's height apart: upright, at 30 and at 150 degrees.
+            float h = s * 0.8660254;
+            return max(max(line1(p.x, h), line1(dot(p, vec2(-0.5, 0.8660254)), h)), line1(dot(p, vec2(0.5, 0.8660254)), h));
+          }
           vec2 g = abs(fract(p / s - 0.5) - 0.5) / fwidth(p / s);
           return 1.0 - min(min(g.x, g.y), 1.0);
         }
@@ -118,5 +130,6 @@ export class AdaptiveGrid {
     this.material.uniforms.uCenter.value = [cu, cv];
     this.material.uniforms.uRadius.value = size / 2;
     this.material.uniforms.uLocal.value = [cu, cv, size];
+    this.material.uniforms.uIso.value = this.iso ? 1 : 0;
   }
 }

@@ -82,11 +82,12 @@ import type { ToolPointer } from "../view/input";
 import { dotMaterial, sketchToWorld, snapGlyphMaterial, type SnapGlyph } from "../view/viewport";
 import { FILL_KINDS, FILL_PREFIX, fillCurves, fillUnit, refill, regionAt, withoutFills } from "../sketch/fill";
 import { applyRepeats } from "../sketch/repeat";
-import { offsetSides, openEndCount, parsePointList, pastedCurves, patternAlong, polarSnap, smallGaps, spiralPoints } from "../sketch/sketchExtras";
+import { isoSnap, offsetSides, openEndCount, parsePointList, pastedCurves, patternAlong, polarSnap, smallGaps, spiralPoints } from "../sketch/sketchExtras";
 import { pickFile } from "../io/insert";
 import { sketchApart, type Clip, type ClipSketch } from "../doc/clip";
 import { edgeRefOf, edgesOfFace, hitToSel, sourceFrame, sourcesOf, type AppContext, type Sel, type Tool } from "./tool";
 import { showGuide } from "../ui/toolDemo";
+import { remembering } from "../ui/repeat";
 
 export type SketchKind = Kind;
 type Kind =
@@ -788,6 +789,7 @@ export class SketchTool implements Tool {
     document.body.classList.remove("sketching", "sketch-compact");
     this.app.view.setOriginPlanesVisible(false);
     this.app.view.grid.setPlane(GROUND);
+    this.app.view.grid.iso = false;
     this.app.view.cam.setOrtho(this.prevOrtho);
     this.app.ui.showPanel(null);
     this.app.ui.setLabel(0, 0, null);
@@ -1239,6 +1241,8 @@ export class SketchTool implements Tool {
 
   /** The polar grid drawn faintly (when it is on): rings and spokes round the origin, as far as the view reaches. */
   private polarRails(): void {
+    // (The grid as a sketch has it: squares, or isometric.)
+    this.app.view.grid.iso = settings.value.sketchGrid === "iso";
     if (!settings.value.sketchPolar || !this.plane) return;
     const view = this.app.view;
     const reach = view.cam.worldPerPixel(view.height) * Math.max(view.height, 800);
@@ -1752,7 +1756,7 @@ export class SketchTool implements Tool {
     const icons: Partial<Record<Kind, string>> = { ellipse: "ellipse", slot: "slot", rect: "rect", trim: "trim", arc: "arc", circle: "circle", fillet: "sketchFillet", bodyDraw: "bodyDraw", split: "splitLine" };
     const variant = <T extends string>(kind: Kind, key: "rect" | "spline" | "trim" | "arc" | "circle" | "corner" | "ellipse" | "slot" | "split" | "polygon" | "project", options: [T, string, string?][]): ToolItem[] =>
       options.map(([v, l, s]) => ({ id: `${kind}-${v}`, label: l, ...(s ? { brief: s } : {}), icon: icons[kind] ?? "spline", active: memory[key] === v, run: () => (((memory as unknown as Record<string, string>)[key] = v), storeVariants(), this.setKind(kind)) }) as ToolItem);
-    app.ui.setTools([
+    app.ui.setTools(remembering([
       exit,
       // (No Other plane for a new empty sketch: Exit leaves nothing behind, and Sketch again goes where it is wanted.)
       { id: "---1", label: "", icon: "line" },
@@ -1851,7 +1855,7 @@ export class SketchTool implements Tool {
       { id: "skv-grid", label: "Show grid", icon: "grid", active: settings.value.showGrid, run: () => (settings.set("showGrid", !settings.value.showGrid), this.updateMenu()) } as ToolItem,
       { id: "osnap-all", label: "All on", icon: "magnet", run: () => (settings.set("osnap", Object.fromEntries(OSNAP_LIST.map(([k]) => [k, true])) as unknown as Osnap), this.updateMenu()) } as ToolItem,
       { id: "osnap-none", label: "All off", icon: "magnet", run: () => (settings.set("osnap", Object.fromEntries(OSNAP_LIST.map(([k]) => [k, false])) as unknown as Osnap), this.updateMenu()) } as ToolItem,
-    ]);
+    ], "sketch"));
     // With curves selected the button shows (and flips) their type; otherwise the type of new curves.
     const sel = this.entities.filter((e) => this.selected.has(e.id));
     const isCons = sel.length ? sel.every((e) => e.construction) : this.construction;
@@ -4361,6 +4365,11 @@ export class SketchTool implements Tool {
   }
 
   /** Right-click: end the current chain/shape (and keep what's drawn). */
+  /** Nothing at work: no drawing tool on, nothing half done or picked (Repeat may start the last tool). */
+  idle(): boolean {
+    return this.kind === "select" && !this.pts.length && !this.filletEdit && !(this.edit.offsetOf || this.edit.extendFrom || this.edit.alignFrom || this.edit.filletFrom || this.edit.pivot || this.edit.picking || this.edit.refA) && !this.selConstraint && this.selected.size === 0 && this.selPts.length === 0;
+  }
+
   context(p?: ToolPointer): void {
     // 3D Sketch: the line under way ends there - the tool stays on, the next tap starts another.
     if (this.kind === "bodyDraw" && (this.bd || this.bdClosed)) {
@@ -4379,6 +4388,8 @@ export class SketchTool implements Tool {
       const pending = !!this.filletEdit || !!(this.edit.offsetOf || this.edit.extendFrom || this.edit.alignFrom || this.edit.filletFrom || this.edit.pivot || this.edit.picking || this.edit.refA) || !!this.selConstraint || this.selected.size > 0 || this.selPts.length > 0;
       if (!pending) {
         if (this.kind !== "select") return this.setKind("select");
+        // (Set so in Settings › Controls: over nothing, the last drawing tool again - as a drawing program's right button.)
+        if (settings.value.repeatOnRight && this.app.repeatCommand?.()) return;
         return this.app.setTool(null);
       }
       if (this.filletEdit) this.cancelFillet();
@@ -5104,7 +5115,12 @@ export class SketchTool implements Tool {
       const step = view.grid.step;
       const g = (v: number) => Math.round(v / step) * step;
       const only = used[0]?.L;
-      if (!only) out.uv = [g(out.uv[0]), g(out.uv[1])];
+      // (The isometric grid, as set: its triangles' corners.)
+      if (!only && settings.value.sketchGrid === "iso") out.uv = isoSnap(out.uv, step);
+      else if (!only) out.uv = [g(out.uv[0]), g(out.uv[1])];
+      else if (settings.value.sketchGrid === "iso") {
+        // (Along a guide the isometric grid has no steps that line up: the point stays where it is on it.)
+      }
       // (Along a level or upright line - a guide straight across from a point, a line itself, its extension - the
       // grid's steps along it. The extension of a level line had none: it wins over the guide from the line's end for
       // 400 px, and the point slid freely along that first stretch.)

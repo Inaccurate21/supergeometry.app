@@ -1,6 +1,7 @@
 // Mechanical parts: spur gears (doc GearFeature) - a gear, or a pair that mesh - and standard parts (screws, nuts,
 // washers, bearings, dowels: doc StdPartFeature).
 
+import { settings } from "../settings";
 import type { BoltFeature, GearFeature, PlaneDef, StdPartFeature } from "../doc/types";
 import { BOLT_HEADS, BOLT_HOLES, BOLT_NUTS, BOLT_SERIES, boltName, boltSizes, planBolt, type BoltHead, type BoltHole, type BoltNut, type BoltSeries } from "../doc/bolts";
 import { hasLength, sizesOf, STD_NAMES, stdName, type StdKind } from "../doc/stdParts";
@@ -191,7 +192,8 @@ export class BoltOp extends FeatureOp<BoltFeature> {
         washers: false,
         grip: 0,
         hole: "none",
-        play: 0,
+        // (The printer's play, as set once for every tool that leaves a gap.)
+        play: settings.value.printPlay,
         ...lastBolt,
         plane: plane ?? { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] },
       } as BoltFeature,

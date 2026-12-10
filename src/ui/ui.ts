@@ -92,6 +92,8 @@ export interface MenuRow {
    * second one tapped closes the first).
    */
   kids?: MenuRow[];
+  /** Its picture in the video guide (a scene's id). */
+  demo?: string;
 }
 
 export type PanelItem =
@@ -964,6 +966,7 @@ export class UI {
         b.setAttribute("role", r.checked === undefined ? "menuitem" : "menuitemcheckbox");
         if (r.checked !== undefined) b.setAttribute("aria-checked", String(r.checked));
         b.disabled = !!r.disabled;
+        if (r.demo) b.dataset.demo = r.demo;
         b.append(el("span", "ctx-tick", r.checked ? "✓" : ""), el("span", "ctx-label", r.label), el("span", "ctx-key", r.shortcut ?? ""));
         b.addEventListener("click", (e) => {
           e.stopPropagation();

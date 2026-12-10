@@ -16,6 +16,7 @@ export interface KeyAction {
 export const KEY_ACTIONS: KeyAction[] = [
   { id: "toolbox", label: "Favourite tools and search", key: "s", group: "General" },
   { id: "search", label: "Search commands", key: "x", group: "General" },
+  { id: "repeat", label: "Repeat the last command", key: "enter", group: "General" },
   { id: "measure", label: "Measure", key: "d", group: "General" },
   { id: "calculator", label: "Calculator", key: "", group: "General" },
   { id: "filter", label: "Selection filter", key: "", group: "General" },
