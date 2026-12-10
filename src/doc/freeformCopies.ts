@@ -160,6 +160,13 @@ export function detachFreeformCopy(doc: ProjectDoc, bodyId: string, newId: strin
   if (doc.opacity) out.opacity = Object.fromEntries(Object.entries(doc.opacity).map(([k, v]) => [renameIn(`"${k}"`, bodyId, newId).slice(1, -1), v]));
   if (doc.folders) out.folders = rename(doc.folders);
   if (doc.historyGroups) out.historyGroups = doc.historyGroups.map((g) => ({ ...g, steps: g.steps.flatMap((s) => (s !== t.id ? [s] : left.length ? [s, newId] : [newId])) }));
+  // Its joints, the body standing still, the drawings it is on and the measurements pinned to it go with it too
+  // (they named the copy by its old id: once it was edited, its joints held nothing and it left the drawings).
+  if (doc.joints) out.joints = rename(doc.joints);
+  if (doc.ground) out.ground = rename(doc.ground);
+  if (doc.drawings) out.drawings = rename(doc.drawings);
+  if (doc.drawing) out.drawing = rename(doc.drawing);
+  if (doc.pins) out.pins = rename(doc.pins);
   // The copy's name in Items stays what it was.
   if (!out.names?.[newId] && doc.names?.[bodyId]) out.names = { ...out.names, [newId]: doc.names[bodyId] };
   return { doc: out, id: newId };

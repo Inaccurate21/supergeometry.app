@@ -19,4 +19,20 @@ const tracked = freeformBodies(features).get("mv:ff:0")!.feature as { thickness?
 const doc: ProjectDoc = { ...emptyDoc(), features };
 const own = detachFreeformCopy(doc, "mv:ff:0", "ff2")!.doc.features.find((f) => f.id === "ff2") as { thickness?: number; symmetry?: unknown };
 check("the copy, as tracked and made its own freeform, is as the engine built it: no thickness, no symmetry", built.thickness === undefined && !built.symmetry && tracked.thickness === undefined && !tracked.symmetry && own.thickness === undefined && !own.symmetry, { built, tracked: [tracked.thickness, !!tracked.symmetry], own: [own.thickness, !!own.symmetry] });
+
+// A copy with a hinge to its original, standing still, on a drawing and with a measurement pinned to it: made its
+// own freeform (as editing it does), all of these name it by its new id.
+const held = {
+  ...doc,
+  joints: [{ id: "j", name: "Hinge 01", type: "hinge", a: "ff", b: "mv:ff:0", origin: [0, 0, 0], axis: [0, 0, 1], refB: { body: "mv:ff:0", center: [0, 0, 0], normal: [0, 0, 1], area: 1 } }],
+  ground: "mv:ff:0",
+  drawings: [{ id: "d1", bodies: ["ff", "mv:ff:0"] }],
+  pins: [{ text: "10 mm", at: [0, 0, 0], of: [{ kind: "body", body: "mv:ff:0" }] }],
+} as unknown as ProjectDoc;
+const moved = detachFreeformCopy(held, "mv:ff:0", "ff2")!.doc;
+check(
+  "a copy made its own freeform keeps its joint, its place as the body standing still, its drawing and its pinned measurement",
+  moved.joints?.[0].b === "ff2" && moved.joints?.[0].refB?.body === "ff2" && moved.joints?.[0].a === "ff" && moved.ground === "ff2" && JSON.stringify(moved.drawings?.[0].bodies) === '["ff","ff2"]' && moved.pins[0].of?.[0].body === "ff2",
+  { joints: moved.joints, ground: moved.ground, drawings: moved.drawings, pins: moved.pins },
+);
 done();
