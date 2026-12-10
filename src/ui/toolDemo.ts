@@ -1913,6 +1913,39 @@ export const DEMOS: Record<string, Demo> = {
       }
     }
   },
+  // 2D design: a dark drafting field; a rectangle drawn by commands, a circle snapped to its middle, one corner
+  // trimmed away, the layers' colours; then a window picked and printed black on a white sheet.
+  draft2d: (t, s) => {
+    const o = add(mul(RIGHT, -39), mul(UP, -21));
+    const q = (x: number, y: number): V => add(o, add(mul(RIGHT, 1.5 * x), mul(UP, 1.5 * y)));
+    say(s, t, 0, "Switch to 2D: draw by typing commands (L, C, TR…) or with the tools.");
+    say(s, t, 0.36, "Layers keep the colours, linetypes and widths; snaps catch ends and centres.");
+    say(s, t, 0.7, "Print: pick a window, a paper and a scale - black, grey or in colour.");
+    s.face([q(0, 0), q(52, 0), q(52, 30), q(0, 30)], "#1e2126", { flat: true, layer: 1 });
+    const printing = span(t, 0.72, 0.9);
+    const ink = (c: string) => (printing > 0.5 ? "#111827" : c);
+    if (printing > 0.5) s.face([q(4, 2), q(48, 2), q(48, 28), q(4, 28)], "#f4f6fa", { flat: true, layer: 2 });
+    // The rectangle, side by side as it's drawn.
+    const r = span(t, 0.04, 0.28);
+    const corners: V[] = [q(8, 6), q(44, 6), q(44, 24), q(8, 24), q(8, 6)];
+    const shown = Math.floor(r * 4 + 1e-9);
+    if (r > 0) s.path(corners.slice(0, Math.min(5, shown + 1)), ink("#f4f6fa"), false, false, 1.6, 6);
+    // The circle snapped to the middle, on the red layer.
+    const c = span(t, 0.3, 0.5);
+    if (c > 0) {
+      const n = Math.max(3, Math.round(40 * c));
+      s.path(Array.from({ length: n + 1 }, (_, i) => q(26 + 7 * Math.cos((i / 40) * Math.PI * 2), 15 + 7 * Math.sin((i / 40) * Math.PI * 2))), ink("#ff6b6b"), false, false, 1.6, 6);
+      if (c < 0.3) s.face([q(25, 14), q(27, 14), q(27, 16), q(25, 16)], "#ffd43b", { flat: true, layer: 8 });
+    }
+    // A centreline on its own layer (dashed, green).
+    if (span(t, 0.5, 0.6) > 0) s.line(q(14, 15), q(38, 15), ink("#51cf66"), true, 1.1, 6);
+    // The window to print (dashed blue), while picking it.
+    const w = span(t, 0.62, 0.72);
+    if (w > 0 && printing < 0.5) s.path([q(6, 4), q(6 + 40 * w, 4), q(6 + 40 * w, 4 + 22 * w), q(6, 4 + 22 * w), q(6, 4)], "#4d8bff", true, false, 1.2, 8);
+    // The command line.
+    const typed = t < 0.3 ? "REC 0,0 @36,18" : t < 0.5 ? "C  (centre: snapped)" : t < 0.62 ? "LA  Centre" : "PLOT  window 1:2";
+    s.text(q(14, -3), typed, "#8ec5ff");
+  },
   bimAssemblies: (t, s) => {
     ground(s);
     const h = new Hand(s, t);
@@ -4340,6 +4373,7 @@ const SAME: Record<string, string> = {
   insert: "file",
   bim: "bimMaterials",
   drawing: "bimDrawings",
+  draft2dP: "draft2d",
   material: "bimMaterials",
   "sk-skv": "sk-skview",
   "ui-constraints": "sk-c-horizontal",

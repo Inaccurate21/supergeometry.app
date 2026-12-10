@@ -307,7 +307,7 @@ export function openDraft2D(app: AppContext): void {
       input.placeholder = tr("Type a command (L, C, TR…) or coordinates");
       return;
     }
-    promptEl.textContent = tr(pending.prompt.replace(/\s*\[[^\]]*\]/, "")) + ":";
+    promptEl.textContent = trPrompt(pending.prompt) + ":";
     input.placeholder = "";
     const kws = "o" in pending && pending.o && "keywords" in pending.o ? pending.o.keywords : undefined;
     for (const k of kws ?? []) {
@@ -321,7 +321,7 @@ export function openDraft2D(app: AppContext): void {
     const p = pending;
     if (!p) return;
     pending = null;
-    say(`${tr(p.prompt.replace(/\s*\[[^\]]*\]/, ""))}: ${kwLabel(k)}`, "d2-echo");
+    say(`${trPrompt(p.prompt)}: ${kwLabel(k)}`, "d2-echo");
     if (p.kind === "point" || p.kind === "pick" || p.kind === "num") (p.resolve as (v: string) => void)(k);
   };
 
@@ -468,7 +468,7 @@ export function openDraft2D(app: AppContext): void {
     const kws = "o" in p && p.o && "keywords" in p.o ? p.o.keywords : undefined;
     const kw = keyword(t, kws);
     if (kw) return answerKeyword(kw);
-    const echo = (v: string) => say(`${tr(p.prompt.replace(/\s*\[[^\]]*\]/, ""))}: ${v}`, "d2-echo");
+    const echo = (v: string) => say(`${trPrompt(p.prompt)}: ${v}`, "d2-echo");
     if (p.kind === "text") {
       pending = null;
       echo(t);
@@ -1059,7 +1059,7 @@ export function openDraft2D(app: AppContext): void {
     if (p?.kind === "point") {
       pending = null;
       lastPoint = at;
-      say(`${tr(p.prompt.replace(/\s*\[[^\]]*\]/, ""))}: ${f(at[0])}, ${f(at[1])}`, "d2-echo");
+      say(`${trPrompt(p.prompt)}: ${f(at[0])}, ${f(at[1])}`, "d2-echo");
       return p.resolve(at);
     }
     if (p?.kind === "num") {
@@ -1067,7 +1067,7 @@ export function openDraft2D(app: AppContext): void {
       if (!base) return say("Type a number", "d2-err");
       pending = null;
       const v = p.o?.angle ? angleOf(sub(at, base)) : dist(at, base);
-      say(`${tr(p.prompt.replace(/\s*\[[^\]]*\]/, ""))}: ${f(p.o?.angle ? (v * 180) / Math.PI : v)}`, "d2-echo");
+      say(`${trPrompt(p.prompt)}: ${f(p.o?.angle ? (v * 180) / Math.PI : v)}`, "d2-echo");
       return p.resolve(v);
     }
     if (p?.kind === "pick") {
@@ -2038,6 +2038,18 @@ export function openDraft2D(app: AppContext): void {
   });
 }
 
+/**
+ * A prompt in the app's language, without its [keywords] (they're buttons): whole, or its words and the default or
+ * hint in brackets after them each on their own ("Radius <5>", "Point (Enter: done)").
+ */
+export function trPrompt(prompt: string): string {
+  const q = prompt.replace(/\s*\[[^\]]*\]/, "").trim();
+  const whole = tr(q);
+  if (whole !== q) return whole;
+  const m = /^(.*?)(\s*[<(].*)$/.exec(q);
+  if (!m || !m[1]) return whole;
+  return tr(m[1]) + m[2].replace(/\(([^)]*)\)/g, (_a, x: string) => `(${tr(x)})`);
+}
 /** A keyword as shown: its own translation ("2D Pattern"), else the word's. */
 const kwLabel = (k: string): string => {
   const own = tr(`2D ${k}`);

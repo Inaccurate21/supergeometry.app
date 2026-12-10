@@ -224,6 +224,11 @@ export const PURPOSES: Purpose[] = [
     tools: ["Drawings", "Create Drawing", "Technical Sheet", "Dimension", "Auto Dimension", "3D Annotation", "Geometric Tolerance", "Surface Finish", "Print / Share"],
   },
   {
+    name: "2D drafting with layers",
+    words: ["2d", "kresl", "rysowa", "draft", "warstw", "layer", "plan", "rzut", "szkic plask", "deska", "dwg", "dxf", "polilin", "kreskow", "hatch", "wydruk", "plot", "drukow"],
+    tools: ["2D Design|lines, arcs, layers, commands typed by name", "Drawings|views of the 3D model", "Sketch|a profile for a 3D body"],
+  },
+  {
     name: "Pictures and renders",
     words: ["zdjec", "foto", "render", "wizual", "obraz", "picture", "photo", "image", "prezent", "obrot 360", "turntabl", "kolor", "color", "colour", "wyglad", "look"],
     tools: ["Render", "Color", "Material", "Image on plane", "Reference Image"],
