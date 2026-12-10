@@ -1271,6 +1271,59 @@ export const DEMOS: Record<string, Demo> = {
       s.text([0, 0, 16], `${n} links`, ADD);
     }
   },
+  gearKinds: (t, s) => {
+    // Helical (teeth leaning, the mate the other hand), bevel (shafts at 90°, teeth to one apex), worm and wheel.
+    ground(s);
+    const phase = t < 0.34 ? 0 : t < 0.67 ? 1 : 2;
+    say(s, t, 0, "Helical: the teeth lean at the helix angle - quieter; the mating gear leans the other way.");
+    say(s, t, 0.34, "Bevel: two gears on shafts at 90°, their teeth running to one point.");
+    say(s, t, 0.67, "Worm and wheel: a big reduction (teeth : threads) in one step, at right angles.");
+    const spin = t * 6;
+    const star = (cx: number, cy: number, r: number, z: number, turn: number, z0: number): V[] => {
+      const pts: V[] = [];
+      for (let i = 0; i < z * 4; i++) {
+        const a = (i / (z * 4)) * 2 * Math.PI + turn;
+        const rr = i % 4 === 0 || i % 4 === 1 ? r + 1 : r - 0.9;
+        pts.push([cx + rr * Math.cos(a), cy + rr * Math.sin(a), z0]);
+      }
+      return pts;
+    };
+    if (phase === 0) {
+      const gear = (cx: number, r: number, z: number, turn: number, lean: number, col: string) => {
+        s.prism(star(cx, 0, r, z, turn, 0), [0, 0, 6], col);
+        // (The lean: each tooth's line up the face, turned as it rises.)
+        for (let i = 0; i < z; i++) {
+          const a = (i / z) * 2 * Math.PI + turn + (0.5 / (z * 4)) * 2 * Math.PI;
+          s.line([cx + (r + 1.05) * Math.cos(a), (r + 1.05) * Math.sin(a), 0.1], [cx + (r + 1.05) * Math.cos(a + lean), (r + 1.05) * Math.sin(a + lean), 5.9], DARK, false, 1.2);
+        }
+      };
+      gear(-9, 9, 18, spin / 9, 0.25, GREY);
+      gear(9.5, 7, 14, -spin / 7 + 0.1, -0.32, ADD);
+      s.text([0, 0, 13], "helical", ADD);
+      return;
+    }
+    if (phase === 1) {
+      // The first lying flat (a cone of three steps), the second standing, its axis along X.
+      const cone = (turn: number, col: string) => {
+        for (let k = 0; k < 3; k++) s.prism(star(0, 0, 10 - k * 1.6, 18, turn, k * 1.4), [0, 0, 1.4], col);
+      };
+      s.moved((p) => [p[0] - 4, p[1], p[2]], () => cone(spin / 10, GREY));
+      s.moved((p) => [-4 + 11.5 + -p[2] * 1, p[1], 11 + p[0]], () => cone(-spin / 10 + 0.17, ADD));
+      s.text([0, -14, 18], "bevel 90°", ADD);
+      return;
+    }
+    // The wheel lying flat; the worm across it along Y, at its edge, a helix wound round it.
+    s.prism(star(-4, 0, 11, 26, spin / 26, 0), [0, 0, 5], GREY);
+    const wx = 10.5;
+    s.moved((p) => [wx + p[0], p[2] - 12, 2.5 + p[1]], () => s.cyl([0, 0], 2.4, 0, 24, ADD));
+    const hel: V[] = [];
+    for (let i = 0; i <= 240; i++) {
+      const a = (i / 240) * 2 * Math.PI * 8 + spin;
+      hel.push([wx + 3.3 * Math.cos(a), -12 + (24 * i) / 240, 2.5 + 3.3 * Math.sin(a)]);
+    }
+    s.path(hel, ADD, false, false, 2.4, 7);
+    s.text([4, 0, 15], "worm 26 : 1", ADD);
+  },
   cpoint: (t, s) => {
     // A point put on a corner, then one halfway between two corners; then a plane's corner snapping to it.
     ground(s);
@@ -4086,6 +4139,7 @@ Object.assign(DEMOS, {
 
 /** Tools that go by another's picture. */
 const SAME: Record<string, string> = {
+  gear: "gearKinds",
   offsetFromEdge: "offsetEdge",
   plane: "offset",
   planePerp: "perp",

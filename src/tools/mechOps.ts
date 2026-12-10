@@ -7,6 +7,7 @@ import { BOLT_HEADS, BOLT_HOLES, BOLT_NUTS, BOLT_SERIES, boltName, boltSizes, pl
 import { hasLength, sizesOf, STD_NAMES, stdName, type StdKind } from "../doc/stdParts";
 import { FITS, fitOf, zone } from "../doc/iso286";
 import type { PanelItem } from "../ui/ui";
+import { bevelSizes, wormSizes } from "../kernel/gear";
 import { FeatureOp } from "./featureOp";
 import { planeSlot } from "./slots";
 import type { AppContext } from "./tool";
@@ -49,13 +50,18 @@ export class GearOp extends FeatureOp<GearFeature> {
 
   protected items(): PanelItem[] {
     const f = this.feature;
-    const keep = () => (lastGear = { kind: f.kind, module: f.module, teeth: f.teeth, pressureAngle: f.pressureAngle, width: f.width, bore: f.bore, backlash: f.backlash, mate: f.mate, rim: f.rim, back: f.back });
+    const keep = () => (lastGear = { kind: f.kind, module: f.module, teeth: f.teeth, pressureAngle: f.pressureAngle, width: f.width, bore: f.bore, backlash: f.backlash, mate: f.mate, rim: f.rim, back: f.back, helix: f.helix, starts: f.starts, q: f.q });
     const on = () => (keep(), this.update());
     const kind = f.kind ?? "spur";
     const m = f.module;
     const d = (m * f.teeth) / 2;
-    const sizes =
-      kind === "rack"
+    const ws = kind === "worm" ? wormSizes(m, Math.max(1, Math.round(f.starts ?? 1)), f.q ?? 10, f.teeth) : null;
+    const bs = kind === "bevel" ? bevelSizes(m, f.teeth, f.mate || f.teeth) : null;
+    const sizes = ws
+      ? `Worm Ø ${+ws.d1.toFixed(3)} (pitch), lead ${+ws.lead.toFixed(3)}, lead angle ${+((ws.gamma * 180) / Math.PI).toFixed(2)}°, centres ${+ws.centres.toFixed(3)}, ratio ${f.teeth}:${Math.max(1, Math.round(f.starts ?? 1))}`
+      : bs
+        ? `Pitch Ø ${+(2 * d).toFixed(3)}, cone ${+((bs.delta1 * 180) / Math.PI).toFixed(2)}°, cone distance ${+bs.cone.toFixed(3)}, face width at most ${+bs.face.toFixed(2)}`
+        : kind === "rack"
         ? `Length ${+(Math.PI * m * f.teeth).toFixed(3)}, pitch ${+(Math.PI * m).toFixed(3)}${f.mate ? `, a gear turn moves it ${+(Math.PI * m * f.mate).toFixed(3)}` : ""}`
         : kind === "internal"
           ? `Pitch Ø ${+(2 * d).toFixed(3)}, tips Ø ${+(2 * d - 2 * m).toFixed(3)}, roots Ø ${+(2 * d + 2.5 * m).toFixed(3)}${f.mate ? `, centres ${+((m * (f.teeth - f.mate)) / 2).toFixed(3)}` : ""}`
@@ -69,12 +75,16 @@ export class GearOp extends FeatureOp<GearFeature> {
           { id: "spur", label: "Outside teeth" },
           { id: "internal", label: "Ring (teeth inside)" },
           { id: "rack", label: "Rack (straight)" },
+          { id: "bevel", label: "Bevel (shafts at 90°)", demo: "gearKinds" },
+          { id: "worm", label: "Worm and wheel", demo: "gearKinds" },
         ],
         onChange: (v) => {
           f.kind = v === "spur" ? undefined : (v as GearFeature["kind"]);
           if (v === "internal" && f.teeth < 30) f.teeth = 48;
           if (v === "internal" && f.mate && f.mate > f.teeth - 8) f.mate = Math.max(6, f.teeth - 24);
           if (v === "rack" && !f.mate) f.mate = 16;
+          if (v === "worm" && f.teeth < 20) f.teeth = 30;
+          if (v === "bevel" && !f.mate) f.mate = f.teeth;
           on();
           this.render();
           this.setHint();
@@ -84,12 +94,14 @@ export class GearOp extends FeatureOp<GearFeature> {
       this.num(kind === "rack" ? "Teeth along it" : "Teeth", "teeth", "int", { min: kind === "rack" ? 1 : 6, onInput: on }),
       this.num("Pressure angle", "pressureAngle", "angle", { onInput: on }),
       this.num("Width", "width", "length", { min: 0.01, onInput: on }),
-      ...(kind === "spur" ? [this.num("Bore (0: none)", "bore", "length", { min: 0, onInput: on })] : []),
+      ...(kind === "spur" ? [this.num("Helix angle (0: straight)", "helix", "angle", { onInput: on })] : []),
+      ...(kind === "worm" ? [this.num("Worm threads (starts)", "starts", "int", { min: 1, onInput: on }), this.num("Worm Ø in modules (q)", "q", "number", { min: 3, onInput: on })] : []),
+      ...(kind === "spur" || kind === "bevel" || kind === "worm" ? [this.num("Bore (0: none)", "bore", "length", { min: 0, onInput: on })] : []),
       ...(kind === "internal" ? [this.num("Outside Ø (0: 2 modules of rim)", "rim", "length", { min: 0, onInput: on })] : []),
       ...(kind === "rack" ? [this.num("Bar under the teeth (0: 2 modules)", "back", "length", { min: 0, onInput: on })] : []),
       this.num("Backlash", "backlash", "length", { min: 0, onInput: on }),
       this.num(kind === "rack" ? "Gear's turn (moves the rack)" : "Turn", "turn", "angle", { onInput: on }),
-      this.num(kind === "internal" ? "Gear inside: teeth (0: none)" : kind === "rack" ? "Gear on it: teeth (0: none)" : "Mating gear teeth (0: none)", "mate", "int", { min: 0, onInput: (v) => ((f.mate = v >= 6 ? v : undefined), on()) }),
+      ...(kind === "worm" ? [] : [this.num(kind === "internal" ? "Gear inside: teeth (0: none)" : kind === "rack" ? "Gear on it: teeth (0: none)" : "Mating gear teeth (0: none)", "mate", "int", { min: 0, onInput: (v) => ((f.mate = v >= 6 ? v : undefined), on()) })]),
       { type: "chips", label: "Sizes", chips: [], empty: sizes },
     ];
   }

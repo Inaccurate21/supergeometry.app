@@ -79,7 +79,7 @@ import { looseFaces, offsetFaces, ruled, stitch } from "./surfaceOps";
 import { flangeParts, flatPattern } from "./sheetMetal";
 import { chainLoops, pinSpots } from "../production/cutting";
 import { beltLength, knuckleSpans, knurlOutline, knurlTeeth, pulleyOutline, pulleySizes, supportSpots, twoCircleHull, type P2 } from "./generators";
-import { centreDistance, gearFault, gearOutline, internalCutter, internalDistance, meshTurn, rackOutline, ringRoot } from "./gear";
+import { bevelSizes, centreDistance, gearFault, gearOutline, helicalTwist, internalCutter, internalDistance, meshTurn, rackOutline, ringRoot, wormSizes } from "./gear";
 import { BEARING, DOWELS, HEX, SOCKET, WASHER } from "../doc/stdParts";
 import { planBolt } from "../doc/bolts";
 import { jointPlan } from "./boxJoint";
@@ -4392,6 +4392,18 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         if (f.bore > 0) g = fuzzyBoolean("cut", g, makeCylinder(f.bore / 2, f.width + 2, sub(centre, n), n) as Shape3D);
         return g;
       };
+      // A helical gear: the outline turned a little more at each section up its width, lofted through them.
+      const helical = (teeth: number, centre: Vec3, deg: number, helix: number): Shape3D => {
+        const tw = (helicalTwist(f.module, teeth, f.width, helix) * 180) / Math.PI;
+        const steps = Math.max(2, Math.ceil(Math.abs(tw) / 6));
+        const o = gearOutline({ ...one, teeth });
+        const wires = Array.from({ length: steps + 1 }, (_, i) => makePolygon(o.map(placed(add(centre, scale(n, (f.width * i) / steps)), deg + (tw * i) / steps))).outerWire());
+        let g = loft(wires, { ruled: false }) as Shape3D;
+        const rf = (f.module * teeth) / 2 - 1.25 * f.module;
+        if (f.bore > 0 && f.bore / 2 >= rf - f.module * 0.5) throw new Error("The bore is too big for the gear: it reaches its teeth");
+        if (f.bore > 0) g = fuzzyBoolean("cut", g, makeCylinder(f.bore / 2, f.width + 2, sub(centre, n), n) as Shape3D);
+        return g;
+      };
       const turn = f.turn ?? 0;
       if (kind === "internal") {
         // A ring: a disc its outside size, the cutter (an outside gear's shape, its teeth the ring's gaps) taken out.
@@ -4424,8 +4436,84 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         } else editNotes.push(`Rack ${+(f.teeth * p).toFixed(3)} mm long, ${f.teeth} teeth ${+p.toFixed(3)} mm apart.`);
         return;
       }
-      bodies.set(f.id, make(f.teeth, f.plane.origin, turn));
-      if (f.mate) {
+      if (kind === "bevel") {
+        // Two bevel gears, shafts square: the teeth taper to the apex they share. The first's back face on the plane,
+        // its axis up the normal; the second beside it, its axis along X, back face out at the first's pitch circle.
+        const z2 = f.mate || f.teeth;
+        const bs = bevelSizes(f.module, f.teeth, z2);
+        const b = Math.min(f.width, bs.face);
+        if (b < f.width - 1e-9) editNotes.push(`Face width held to ${+b.toFixed(2)} mm (a third of the cone distance).`);
+        const cone = (teeth: number, delta: number, centre: Vec3, axis: Vec3, X: Vec3, deg: number): Shape3D => {
+          const Y = cross(axis, X);
+          const k = (bs.cone - b) / bs.cone;
+          const t = (deg * Math.PI) / 180;
+          const at = (sc: number, w: number) => ([u, v]: [number, number]): Vec3 => {
+            const [p, q] = [u * Math.cos(t) - v * Math.sin(t), u * Math.sin(t) + v * Math.cos(t)];
+            return add(add(centre, scale(axis, w)), add(scale(X, p * sc), scale(Y, q * sc)));
+          };
+          const o = gearOutline({ ...one, teeth });
+          let g = loft([makePolygon(o.map(at(1, 0))).outerWire(), makePolygon(o.map(at(k, b * Math.cos(delta)))).outerWire()], { ruled: true }) as Shape3D;
+          const rf = (f.module * teeth) / 2 - 1.25 * f.module;
+          if (f.bore > 0) {
+            if (f.bore / 2 >= rf * k - f.module * 0.5) throw new Error("The bore is too big for the gear: it reaches its teeth");
+            g = fuzzyBoolean("cut", g, makeCylinder(f.bore / 2, b + 2, sub(centre, axis), axis) as Shape3D);
+          }
+          return g;
+        };
+        bodies.set(f.id, cone(f.teeth, bs.delta1, f.plane.origin, n, x0, turn));
+        if (f.mate) {
+          const c2 = add(f.plane.origin, add(scale(n, bs.r2), scale(x0, bs.r1)));
+          bodies.set(`${f.id}:2`, cone(z2, bs.delta2, c2, scale(x0, -1), scale(n, -1), 180 / z2 - (turn * f.teeth) / z2));
+        }
+        editNotes.push(`Bevel pair ${f.teeth}:${z2}, pitch cones ${+((bs.delta1 * 180) / Math.PI).toFixed(2)}° and ${+((bs.delta2 * 180) / Math.PI).toFixed(2)}°, cone distance ${+bs.cone.toFixed(2)} mm.`);
+        return;
+      }
+      if (kind === "worm") {
+        // The wheel on the plane (a helical gear leaning at the worm's lead angle); the worm across it along Y, its
+        // axis at the wheel's mid-width, the centre distance out along X.
+        const ws = wormSizes(f.module, Math.max(1, Math.round(f.starts ?? 1)), f.q ?? 10, f.teeth);
+        const starts = Math.max(1, Math.round(f.starts ?? 1));
+        if (!(ws.d1 > 2.5 * f.module + 0.5)) throw new Error("The worm is too thin for its module (a bigger diameter quotient)");
+        bodies.set(f.id, helical(f.teeth, f.plane.origin, turn, (ws.gamma * 180) / Math.PI));
+        const m = f.module;
+        const [rf, ra, rp] = [ws.d1 / 2 - 1.25 * m, ws.d1 / 2 + m, ws.d1 / 2];
+        const L = ws.length;
+        const a = y0;
+        const mid = add(f.plane.origin, add(scale(x0, ws.centres), scale(n, f.width / 2)));
+        const tan = Math.tan((f.pressureAngle * Math.PI) / 180);
+        const hw = (r: number) => Math.max(0.05 * m, (Math.PI * m) / 4 - (r - rp) * tan);
+        const turns = Math.ceil(L / ws.lead) + 3;
+        let worm = makeCylinder(rf + 0.05 * m, L, sub(mid, scale(a, L / 2)), a) as Shape3D;
+        // In mesh: the thread facing the wheel sits in the wheel's gap there, at its mid-width. (A helix's start
+        // looks the same way whatever its centre; it winds anticlockwise round its axis as it rises.)
+        const probe = makeHelix(ws.lead, ws.lead, rp, [0, 0, 0], a, false);
+        const u0 = norm(sub(probe.startPoint.toTuple() as Vec3, scale(a, dot(probe.startPoint.toTuple() as Vec3, a))));
+        const facing = Math.atan2(dot(scale(x0, -1), cross(a, u0)), dot(scale(x0, -1), u0));
+        const midTurn = turn + (helicalTwist(m, f.teeth, f.width, (ws.gamma * 180) / Math.PI) * 90) / Math.PI;
+        const gapAt = (((midTurn + 180 / f.teeth) * Math.PI) / 180) * ((m * f.teeth) / 2);
+        const pitch = Math.PI * m;
+        const t0 = -(L / 2 + 2 * ws.lead) + (ws.lead * facing) / (2 * Math.PI);
+        const shift = (((gapAt - t0) % pitch) + pitch) % pitch;
+        for (let s = 0; s < starts; s++) {
+          const base = sub(mid, scale(a, L / 2 + 2 * ws.lead - shift - s * pitch));
+          const helix = makeHelix(ws.lead, ws.lead * turns, rp, base, a, false);
+          const r0 = sub(helix.startPoint.toTuple() as Vec3, base);
+          const ur = norm(sub(r0, scale(a, dot(r0, a))));
+          const at = (rr: number, t: number): Vec3 => add(add(base, scale(a, t)), scale(ur, rr));
+          const thread = pipeAlong(makePolygon([at(rf - 0.2 * m, -hw(rf - 0.2 * m)), at(ra, -hw(ra)), at(ra, hw(ra)), at(rf - 0.2 * m, hw(rf - 0.2 * m))]).outerWire(), helix, a);
+          worm = fuzzyBoolean("fuse", worm, fuzzyBoolean("common", thread, makeCylinder(ra + 0.1, L, sub(mid, scale(a, L / 2)), a) as Shape3D));
+        }
+        bodies.set(`${f.id}:2`, worm);
+        editNotes.push(`Worm ${starts}-start, Ø ${+ws.d1.toFixed(2)} (pitch), lead ${+ws.lead.toFixed(3)} mm, lead angle ${+((ws.gamma * 180) / Math.PI).toFixed(2)}°; ratio ${f.teeth}:${starts}, centres ${+ws.centres.toFixed(3)} mm apart.`);
+        return;
+      }
+      const hx = f.helix ?? 0;
+      bodies.set(f.id, hx ? helical(f.teeth, f.plane.origin, turn, hx) : make(f.teeth, f.plane.origin, turn));
+      if (f.mate && hx) {
+        const d = centreDistance(f.module, f.teeth, f.mate);
+        bodies.set(`${f.id}:2`, helical(f.mate, add(f.plane.origin, scale(x0, d)), meshTurn(f.mate) - (turn * f.teeth) / f.mate, -hx));
+        editNotes.push(`Ratio ${f.mate}:${f.teeth}, centres ${+d.toFixed(3)} mm apart; helix ${hx}° (the mate the other hand).`);
+      } else if (f.mate) {
         const d = centreDistance(f.module, f.teeth, f.mate);
         // (Turned with the first: its teeth stay in the first's gaps.)
         bodies.set(`${f.id}:2`, make(f.mate, add(f.plane.origin, scale(x0, d)), meshTurn(f.mate) - (turn * f.teeth) / f.mate));

@@ -124,3 +124,30 @@ export function rackOutline(g: Omit<GearSpec, "teeth">, count: number, back: num
     return Math.hypot(q[0] - n[0], q[1] - n[1]) > 1e-9;
   });
 }
+
+/** A helical gear's twist across its width (radians): the teeth lean `helix` degrees on the pitch circle. */
+export function helicalTwist(m: number, z: number, width: number, helix: number): number {
+  return (width * Math.tan((helix * Math.PI) / 180)) / ((m * z) / 2);
+}
+
+/**
+ * A pair of bevel gears, shafts square to each other: each one's pitch cone angle (radians), the cone distance (from
+ * the apex to the pitch circles), the pitch radii, and the face width that suits (a third of the cone distance).
+ */
+export function bevelSizes(m: number, z1: number, z2: number): { delta1: number; delta2: number; cone: number; r1: number; r2: number; face: number } {
+  const delta1 = Math.atan2(z1, z2);
+  const [r1, r2] = [(m * z1) / 2, (m * z2) / 2];
+  const cone = Math.hypot(r1, r2);
+  return { delta1, delta2: Math.PI / 2 - delta1, cone, r1, r2, face: cone / 3 };
+}
+
+/**
+ * A worm and its wheel: the worm's pitch diameter (`q` modules: its diameter quotient), its lead (one turn's advance:
+ * `starts` threads a module's circular pitch apart), lead angle (radians), the centre distance, and a worm long
+ * enough to mesh with the wheel all through.
+ */
+export function wormSizes(m: number, starts: number, q: number, z2: number): { d1: number; lead: number; gamma: number; centres: number; length: number } {
+  const d1 = q * m;
+  const lead = starts * Math.PI * m;
+  return { d1, lead, gamma: Math.atan2(starts * m, d1), centres: (d1 + m * z2) / 2, length: (11 + 0.06 * z2) * m };
+}
