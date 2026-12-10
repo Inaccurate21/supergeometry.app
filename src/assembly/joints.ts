@@ -61,7 +61,7 @@ export interface Joint {
   /** A screw's thread is left-handed: a turn one way moves it the other way along its axis from a right-hand one. */
   left?: boolean;
   /** It follows another joint: its value is that one's, times `ratio` (a gear: minus the teeth's ratio). */
-  drive?: { joint: string; ratio: number };
+  drive?: { joint: string; ratio: number; /** A cam: the follower's lift (mm) for each degree the cam is turned, 0 to 359 - read off the cam's outline (camTable). */ cam?: number[] };
   /** A pin-slot's slot: the way the pin slides (square to the line; missing: the line's own X across it). */
   slot?: Vec3;
   /** The faces it was picked by, so its line follows them when the model changes. */
@@ -195,7 +195,7 @@ export function effective(joints: Joint[], values: Record<string, number>, bodie
     // (A ratio that is not a number follows nothing: the joint's own value. Nor does a joint made Fixed since: it
     // never moves, and the one that followed it stood still whatever it was dragged or typed to.)
     const d = j.drive && depth < 32 && Number.isFinite(j.drive.ratio) ? leader(by, j) : undefined;
-    let v = j.type === "fixed" ? 0 : d && d.id !== j.id ? clamp(j, of(d, depth + 1) * j.drive!.ratio) : clamp(j, values[j.id] ?? 0);
+    let v = j.type === "fixed" ? 0 : d && d.id !== j.id ? clamp(j, j.drive!.cam ? camAt(j.drive!.cam, of(d, depth + 1)) : of(d, depth + 1) * j.drive!.ratio) : clamp(j, values[j.id] ?? 0);
     const r = range.get(j.id);
     if (r && j.type !== "fixed" && !(d && d.id !== j.id)) {
       // (Where its followers let it go, within its own limits too. Limits that leave no room between them: each
@@ -223,7 +223,8 @@ export function driverOf(joints: Joint[], id: string): { joint: Joint; ratio: nu
   let ratio = 1;
   for (let i = 0; j && i < 32; i++) {
     const d = j.drive && Number.isFinite(j.drive.ratio) ? leader(by, j) : undefined;
-    if (!d || d.id === j.id) return { joint: j, ratio };
+    // (A cam's follower is moved by the cam's outline, not in step with it: dragged, it moves nothing.)
+    if (!d || d.id === j.id || j.drive?.cam) return { joint: j, ratio };
     ratio *= j.drive!.ratio;
     j = d;
   }
@@ -486,3 +487,37 @@ export function newJointName(joints: readonly { name: string }[]): string {
 }
 
 export const JOINT_NAMES: Record<JointType, string> = { fixed: "Fixed", hinge: "Hinge", slide: "Slide", screw: "Screw", cylinder: "Cylindrical", pinSlot: "Pin-slot", planar: "Planar", ball: "Ball" };
+
+/**
+ * A cam's lift table: the cam (the body `cam` turns, its mesh's points) turned a degree at a time round its joint,
+ * and how far its outline reaches along the follower's way `dir` each time - the furthest point that way when the
+ * follower is beyond the cam that way (`side` 1), the nearest when it is on the near side (-1), as a flat-faced
+ * follower pressed onto it sees it. Measured from where it is as modelled (0°), so the follower starts where it was.
+ */
+export function camTable(points: ArrayLike<number>, cam: Joint, dir: Vec3, side: 1 | -1): number[] {
+  const d = unit(dir);
+  const reach = (deg: number): number => {
+    const m = motion(cam, deg);
+    let best = side > 0 ? -Infinity : Infinity;
+    for (let i = 0; i + 2 < points.length; i += 3) {
+      const q = apply(m, [points[i], points[i + 1], points[i + 2]]);
+      const v = q[0] * d[0] + q[1] * d[1] + q[2] * d[2];
+      if (side > 0 ? v > best : v < best) best = v;
+    }
+    return best;
+  };
+  const base = reach(0);
+  const out: number[] = [];
+  for (let k = 0; k < 360; k++) out.push(+(reach(k) - base).toFixed(5));
+  return out;
+}
+
+/** The lift at a turn of `deg` degrees (any number of turns, either way), between the table's whole degrees. */
+export function camAt(table: number[], deg: number): number {
+  if (!table.length || !Number.isFinite(deg)) return 0;
+  const n = table.length;
+  const x = (((deg % 360) + 360) % 360) * (n / 360);
+  const i = Math.floor(x) % n;
+  const t = x - Math.floor(x);
+  return table[i] + (table[(i + 1) % n] - table[i]) * t;
+}

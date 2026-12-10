@@ -17,7 +17,7 @@ import { faceIndexOf, faceRefOf, type AppContext, type Tool } from "../tools/too
 import { inverse, penetrates, Solid } from "./contact";
 import { duration, firstContact, motionCsv, nextAt, playTime, sorted, valuesAt, type MotionKey } from "./motion";
 import { saveFile } from "../io/save";
-import { across, apply, driverOf, effective, EXTRA, turnsFirst, JOINT_NAMES, newJointName, present, propose, solve, threadFor, tree, mul, turn, turnAxis, type Joint, type JointType, type Mat4, type PickLine } from "./joints";
+import { across, apply, camTable, driverOf, effective, EXTRA, turnsFirst, JOINT_NAMES, newJointName, present, propose, solve, threadFor, tree, mul, turn, turnAxis, type Joint, type JointType, type Mat4, type PickLine } from "./joints";
 
 interface Pick {
   body: string;
@@ -199,6 +199,29 @@ export class AssemblyTool implements Tool {
       }
     }
     return solve(this.liveJoints(), bodies, this.values, this.app.store.doc.ground, this.exploded > 0 ? { factor: this.exploded * 0.8, centers, sizes } : undefined);
+  }
+
+  /**
+   * A cam and its follower: the slide `j` follows hinge `lead` through the outline of the part the hinge turns -
+   * its lift read off that part's mesh for every degree (a flat-faced follower pressed onto it).
+   */
+  private makeCam(j: Joint, lead: Joint): void {
+    // (The cam is the hinge's part that the slide's part isn't.)
+    const camBody = lead.b === j.a || lead.b === j.b ? lead.a : lead.b;
+    const follower = j.b === camBody ? j.a : j.b;
+    const cam = this.solid(camBody);
+    const fol = this.solid(follower);
+    if (!cam || !fol) return this.app.ui.toast("The cam or its follower isn't shown", "error");
+    const mid = (x: Solid) => [0, 1, 2].map((k) => (x.lo[k] + x.hi[k]) / 2) as Vec3;
+    const a = mid(cam);
+    const b = mid(fol);
+    const side = (b[0] - a[0]) * j.axis[0] + (b[1] - a[1]) * j.axis[1] + (b[2] - a[2]) * j.axis[2] >= 0 ? 1 : -1;
+    const camJoint = lead.b === camBody ? lead : { ...lead, axis: scale(lead.axis, -1) };
+    // (The slide moves its second part along its line: when the follower is its first, the other way round.)
+    const table = camTable(cam.corners, camJoint, j.axis, side).map((v) => (follower === j.b ? v : -v));
+    const rise = Math.max(...table) - Math.min(...table);
+    this.patch(j.id, { drive: { joint: lead.id, ratio: 1, cam: table } });
+    this.app.ui.toast(rise > 1e-6 ? `Cam: the follower rises and falls ${fmtLen(rise)} a turn` : "That part is round about its axis: the follower doesn't move");
   }
 
   private solid(body: string): Solid | null {
@@ -764,7 +787,11 @@ export class AssemblyTool implements Tool {
         items.push({ type: "button", label: "Flip", icon: "flip", onClick: () => this.patch(j.id, { axis: scale(j.axis, -1) }) });
         if (others.length) {
           items.push({ type: "choice", label: "Follows", list: true, options: [{ id: "", label: "Nothing" }, ...others.map((x) => ({ id: x.id, label: x.name }))], value: j.drive?.joint ?? "", onChange: (id) => this.patch(j.id, { drive: id ? { joint: id, ratio: j.drive?.ratio ?? 1 } : undefined }) });
-          if (j.drive) items.push({ type: "number", label: "Ratio", value: j.drive.ratio, kind: "number", onInput: (v) => v && this.patch(j.id, { drive: { joint: j.drive!.joint, ratio: v } }) });
+          const lead = j.drive ? joints.find((x) => x.id === j.drive!.joint) : undefined;
+          // A slide following a hinge: a cam and its follower - the slide rides on the turning part's outline.
+          if (j.drive && j.type === "slide" && lead?.type === "hinge")
+            items.push({ type: "toggle", label: "Cam (rides on its outline)", value: !!j.drive.cam, onChange: (on) => (on ? this.makeCam(j, lead) : this.patch(j.id, { drive: { joint: j.drive!.joint, ratio: j.drive!.ratio } })) });
+          if (j.drive && !j.drive.cam) items.push({ type: "number", label: "Ratio", value: j.drive.ratio, kind: "number", onInput: (v) => v && this.patch(j.id, { drive: { joint: j.drive!.joint, ratio: v } }) });
         }
       }
       ui.setHint(j.type === "fixed" ? `${this.nameOf(j.a)} and ${this.nameOf(j.b)} are held together. Change its Type to let them move.` : `Drag ${this.nameOf(j.b)} to move it. Home puts every part back where it was modelled.`);

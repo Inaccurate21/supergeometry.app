@@ -70,4 +70,17 @@ const gen = (extra: Record<string, unknown>) => ({ id: "G", name: "G", type: "ge
   const c = bodies().get("P:B:2")!.boundingBox.bounds;
   check("…the last 40, 40, 5 off", Math.abs(c[0][0] - 40) < 1e-6 && Math.abs(c[0][2] - 5) < 1e-6, c);
 }
+{
+  // A cam: an off-centre disc (radius 10, its middle 3 off the axis) turning about Z; a follower above it along +X.
+  const { camTable, camAt, effective } = await import("../src/assembly/joints");
+  const pts: number[] = [];
+  for (let k = 0; k < 360; k++) pts.push(3 + 10 * Math.cos((k * Math.PI) / 180), 10 * Math.sin((k * Math.PI) / 180), 0);
+  const hinge = { id: "h", name: "h", type: "hinge" as const, a: "G", b: "C", origin: [0, 0, 0] as [number, number, number], axis: [0, 0, 1] as [number, number, number] };
+  const t = camTable(pts, hinge, [1, 0, 0], 1);
+  check("cam: no lift at 0°, down 6 at 180° (the eccentric's whole throw)", Math.abs(t[0]) < 1e-9 && Math.abs(t[180] + 6) < 0.02, [t[0], t[90], t[180]]);
+  check("between degrees, and past a turn", Math.abs(camAt(t, 540) - t[180]) < 1e-9 && Math.abs(camAt(t, 90.5) - (t[90] + t[91]) / 2) < 1e-9);
+  const slide = { id: "s", name: "s", type: "slide" as const, a: "G", b: "F", origin: [13, 0, 0] as [number, number, number], axis: [1, 0, 0] as [number, number, number], drive: { joint: "h", ratio: 1, cam: t } };
+  const v = effective([hinge, slide], { h: 180 });
+  check("the follower follows the cam's turn", Math.abs(v.s - t[180]) < 1e-9, v);
+}
 done();
