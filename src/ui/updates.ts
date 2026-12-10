@@ -20,6 +20,22 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-10",
+    version: "1.10.30.0",
+    added: [
+      "Bars made yours: on the side bars and the top bar any tool or setting can be a button; their size and columns; after unlocking, a grip to drag a bar to an edge or anywhere; bars of your own, and copies of a bar to keep only some of its buttons. The top bar smaller or bigger, its buttons in any order.",
+      "Repeat the last command: Enter, or the right button over nothing (Settings: the key of your own; over a body, face, edge or line the right button opens its own menu with its tools and properties).",
+      "Construct → Point: a point on a corner, an edge, a centre, or halfway between two, that other tools snap to.",
+      "Chamfer by distance and angle, its sides swapped with one button.",
+      "Production: Infill - gyroid, honeycomb or grid inside a skin, seen cut open, put into the STL and 3MF; Surface Texture - fuzzy skin or bumps from an image; STL triangles thinned where the part is flat.",
+      "Finger and dovetail joints between two plates meeting at a corner; Living Hinge - rows of slots so a flat plate bends.",
+      "Mechanical: Sprocket & Chain (ISO and ANSI sizes, the chain's length in links); helical, bevel and worm gears; springs - compression with open, closed or ground ends, extension with loops, torsion with legs - their free length and rate worked out; pipe fittings - elbows at any angle, tees, reducers, butt ends or sockets.",
+      "Bolt & Nut: in every hole like the one picked - each hole of a pattern gets a bolt, and more when the pattern grows.",
+      "Analysis: moments of inertia in Physical Properties; Tolerance stack-up - worst case and statistical, and which size spreads the gap most. Drawings: dual dimensions, millimetres and inches.",
+      "Rename many bodies at once (a pattern, numbers, find and replace); the printer's play set once for every tool that leaves a gap; an isometric sketch grid. Each new tool has its video in the guide.",
+    ],
+  },
+  {
+    date: "2026-12-10",
     version: "1.10.29.0",
     added: [
       "Search commands (S): type what a tool is for, not only its name - \"hole\", \"thread\", \"print\", \"weight\"… - and every tool that can do it is listed under a heading, each with a word on how. The same in the lists where tools are chosen for the bars, the wheel and the ribbon.",
