@@ -19,6 +19,26 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-10",
+    version: "1.10.28.0",
+    added: [
+      "Ribbon at the top (More → Customize bars, or the top bar's settings): tools in tabs and groups, its size and every tab, group and button your own. The ribbon also holds File, the open projects' tabs, the Browser, History and More, so it is one whole; while it is on, the bottom bar shows only for a tool at work.",
+      "Sketch: Close Gaps joins ends that nearly meet; Offset Sides moves chosen sides of a closed shape by their own distances; Pattern on Path puts copies along a curve; Spiral (even or logarithmic); Points from a List (typed or CSV); a polar grid to snap to; symmetry about a point.",
+      "Copy and paste curves from one sketch into another (or the same one) with their constraints; the pasted curves are picked, ready to move.",
+      "Image: Straighten from 4 corners - tap the corners of a photographed sheet and it becomes a flat, square-on picture.",
+      "Pattern from a List (CSV): copies of bodies at X, Y, Z offsets typed or read from a file.",
+      "Generated parts: knurl on a cylinder, timing pulleys with their belt, a print-in-place hinge; Print Supports shows where a print needs support.",
+      "Assembly: Cam - a slide that rides on the outline of the part a hinge turns.",
+      "Stress Analysis: Load over time - a force profile (typed or CSV) gives the stress and the safety factor at every moment, charted against yield, with a table.",
+      "Production: Mill 2.5D - pockets cleared and their walls finished, the outline cut round, saved as G-code, with the time it takes.",
+      "More: back up all projects to one file and restore them; Present (saved views one after another, full screen); voice commands; workspaces (bar layouts kept by name). Materials: what a print costs - filament, electricity and the printer's time, each price your own.",
+    ],
+    fixed: [
+      "Phone: More is no longer pushed off the top bar.",
+      "Stress Analysis: the faces held still are named so, not like bug fixes; the rigid joint likewise.",
+    ],
+  },
+  {
     date: "2026-12-09",
     version: "1.10.27.0",
     added: [
