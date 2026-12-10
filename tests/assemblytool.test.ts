@@ -18,6 +18,8 @@ export async function load(url, ctx, next) {
 );
 const any: any = new Proxy(function () {}, { get: (_t, k) => (k === Symbol.toPrimitive ? () => "" : k === "then" ? undefined : any), apply: () => any, construct: () => any, set: () => true });
 for (const k of ["document", "window", "localStorage", "navigator", "matchMedia", "requestAnimationFrame", "HTMLElement", "getComputedStyle", "self", "location"]) if (!(k in globalThis)) (globalThis as any)[k] = any;
+// (This fork's assembly tool reaches the diagnostics log, which names the version.)
+(globalThis as any).__APP_VERSION__ = "test";
 const { AssemblyTool } = await import("../src/assembly/assemblyTool");
 
 let failed = 0;
