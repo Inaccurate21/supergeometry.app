@@ -72,6 +72,14 @@ function appWith(joints: Joint[]) {
   check("a hinge at 90 degrees made a slide: at 0, not slid 90 mm", !doc.pose && !tool.values.h && Math.hypot(...at) < 1e-9, { pose: doc.pose, at });
 }
 
+// ---- Explode slid, then another tool picked from the bar (not Exit Assemblies): kept
+{
+  const { doc, tool } = appWith([{ id: "h", name: "Joint 1", type: "hinge", a: "base", b: "door", origin: [0, 0, 0], axis: [0, 0, 1] }]);
+  tool.exploded = 0.6;
+  tool.exit();
+  check("Explode slid to 60%, another tool picked: the project keeps it", doc.pose?.exploded === 0.6, doc.pose);
+}
+
 // ---- a joint that moves nothing says why
 {
   const J = (id: string, type: Joint["type"]): Joint => ({ id, name: id, type, a: "base", b: "door", origin: [0, 0, 0], axis: [0, 0, 1] });

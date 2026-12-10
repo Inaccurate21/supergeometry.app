@@ -110,7 +110,9 @@ export class AssemblyTool implements Tool {
   }
 
   exit(): void {
-    // (The parts stay as they were left: the app shows the project's pose while nothing is being worked on.)
+    // (The parts stay as they were left: the app shows the project's pose while nothing is being worked on. Kept
+    // first, as Exit Assemblies does: another tool picked from the bar lost an Explode slid and not kept yet.)
+    this.save();
     this.dropAxis();
     this.app.ui.showPanel(null);
     this.app.ui.setHint(null);
