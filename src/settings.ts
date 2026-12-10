@@ -103,6 +103,14 @@ export interface Settings {
   ribbonSketch: string[];
   ribbonPins: Record<string, string[]>;
   ribbonCustom: { id: string; name: string; paths: string[] }[];
+  /** Tools pinned from any list to the ribbon's Favourites group (a tool's path, or key:… for a pick's own). */
+  ribbonFavs: string[];
+  /** Favourites at the start of every tab (else only the first). */
+  ribbonFavsEvery: boolean;
+  /** The groups' names under them (off: only a small ▾ to open each group's list). */
+  ribbonCaps: boolean;
+  /** With a mouse: pointing at a tab opens it. */
+  ribbonHoverTabs: boolean;
   /** Workspaces (src/ui/extras.ts): the bars, the ribbon and the wheel kept under a name; the one in use. */
   workspaces: { name: string; data: Partial<Settings> }[];
   workspace: string;
@@ -149,6 +157,10 @@ export interface Settings {
   cutSetup: { w: number; h: number; gap: number; kerf: number; power: number; feed: number; passes: number; mode: "laser" | "knife"; z: number };
   /** 2.5D milling (Production → Mill 2.5D): the tool and how it cuts. */
   millSetup: import("./production/milling").MillSetup;
+  /** Windows sized by pulling their edges and corners. */
+  winResize: boolean;
+  /** Each kind of window's size, as last pulled to (width, height in px). */
+  winSizes: Record<string, [number, number]>;
   /** Render's own choices (render/setup.ts: RenderPrefs), kept between pictures and projects. */
   renderPrefs: Record<string, unknown>;
   /** A rectangle or a polygon drawn is its sides, lines joined at the corners (as Fusion's): one side can be picked, sized or deleted alone. */
@@ -447,6 +459,10 @@ const DEFAULTS: Settings = {
   ribbonSketch: [],
   ribbonPins: {},
   ribbonCustom: [],
+  ribbonFavs: [],
+  ribbonFavsEvery: true,
+  ribbonCaps: true,
+  ribbonHoverTabs: false,
   workspaces: [],
   workspace: "",
   printPrice: 90,
@@ -473,6 +489,8 @@ const DEFAULTS: Settings = {
   scripts: [],
   cutSetup: { w: 600, h: 400, gap: 3, kerf: 0.15, power: 1000, feed: 1200, passes: 1, mode: "laser", z: 1 },
   millSetup: { tool: 6, stepDown: 1, stepOver: 0.45, feed: 800, plunge: 200, rpm: 12000, safe: 5, outline: true },
+  winResize: true,
+  winSizes: {},
   renderPrefs: {},
   shapesAsLines: true,
   showGuidePoints: true,

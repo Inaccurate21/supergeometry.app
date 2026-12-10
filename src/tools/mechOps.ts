@@ -1,7 +1,8 @@
 // Mechanical parts: spur gears (doc GearFeature) - a gear, or a pair that mesh - and standard parts (screws, nuts,
 // washers, bearings, dowels: doc StdPartFeature).
 
-import type { GearFeature, PlaneDef, StdPartFeature } from "../doc/types";
+import type { BoltFeature, GearFeature, PlaneDef, StdPartFeature } from "../doc/types";
+import { BOLT_HEADS, BOLT_HOLES, BOLT_NUTS, BOLT_SERIES, boltName, boltSizes, planBolt, type BoltHead, type BoltHole, type BoltNut, type BoltSeries } from "../doc/bolts";
 import { hasLength, sizesOf, STD_NAMES, stdName, type StdKind } from "../doc/stdParts";
 import { FITS, fitOf, zone } from "../doc/iso286";
 import type { PanelItem } from "../ui/ui";
@@ -161,6 +162,97 @@ export class StdPartOp extends FeatureOp<StdPartFeature> {
 
   protected ready(): boolean {
     return !hasLength(this.feature.kind) || (this.feature.length ?? 0) > 0;
+  }
+}
+
+let lastBolt: Partial<BoltFeature> = {};
+
+/**
+ * Bolt & Nut (doc BoltFeature): the thread (series and size), the head, how long, how much of it threaded, the thread
+ * modelled or plain; a nut and washers; and the fit - the holes in the parts it goes through, the head sunk, the
+ * play a printed pair wants. On a plane or the flat face tapped: the head on it, the shank through the parts.
+ */
+export class BoltOp extends FeatureOp<BoltFeature> {
+  readonly id = "bolt";
+
+  constructor(app: AppContext, plane: PlaneDef | null, existing?: BoltFeature) {
+    super(
+      app,
+      {
+        ...app.store.newIdentity("bolt"),
+        type: "bolt",
+        series: "M",
+        size: "M8",
+        head: "hex",
+        length: 30,
+        threadLength: 0,
+        modelled: false,
+        nut: "hex",
+        washers: false,
+        grip: 0,
+        hole: "none",
+        play: 0,
+        ...lastBolt,
+        plane: plane ?? { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] },
+      } as BoltFeature,
+      existing,
+    );
+    const f = this.feature;
+    if (!existing) f.name = boltName(f);
+    this.slots = [planeSlot(app, "Head sits on", () => f.plane, (p) => (f.plane = p))];
+    this.active = plane ? -1 : 0;
+  }
+
+  protected hint(): string {
+    const f = this.feature;
+    const p = planBolt(f);
+    const bits = [p.fault ?? `${f.size}: pitch ${+p.size.pitch.toFixed(4)} mm, tap drill ${p.size.tap} mm${p.hole ? `, through hole ${+p.hole.toFixed(2)} mm` : ""}${p.recess?.kind === "bore" ? `, counterbore ${p.recess.dia} × ${p.recess.depth}` : p.recess?.kind === "sink" ? `, countersink ${p.recess.dia}` : ""}.`, ...p.notes];
+    return `Tap the flat face the head sits on: the shank goes through, the nut under the parts (Grip: how thick they are). ${bits.join(" ")}`;
+  }
+
+  private changed(): void {
+    const f = this.feature;
+    const { series, size, head, length, threadLength, modelled, nut, washers, grip, hole, sunk, play, left } = f;
+    lastBolt = { series, size, head, length, threadLength, modelled, nut, washers, grip, hole, sunk, play, left };
+    f.name = boltName(f);
+    this.render();
+    this.update();
+  }
+
+  protected items(): PanelItem[] {
+    const f = this.feature;
+    const pick = <T extends string>(label: string, list: { id: T; label: string }[], value: T, set: (v: T) => void): PanelItem => ({
+      type: "choice",
+      label,
+      list: true,
+      options: list.map((o) => ({ id: o.id, label: o.label })),
+      value,
+      onChange: (id) => (set(id as T), this.changed()),
+    });
+    const items: PanelItem[] = [
+      pick("Thread", BOLT_SERIES, f.series, (v: BoltSeries) => {
+        f.series = v;
+        const sizes = boltSizes(v);
+        if (!sizes.some((x) => x.name === f.size)) f.size = (sizes.find((x) => x.d >= 6) ?? sizes[0]).name;
+      }),
+      pick("Size", boltSizes(f.series).map((x) => ({ id: x.name, label: `${x.name}  ·  ${+x.pitch.toFixed(3)}` })), f.size, (v) => (f.size = v)),
+      pick("Head", BOLT_HEADS, f.head, (v: BoltHead) => (f.head = v)),
+      this.num(f.head === "countersunk" ? "Length (with the head)" : "Length (under the head)", "length", "length", { min: 0.1, onInput: () => this.changed() }),
+      this.num("Threaded (0: all of it)", "threadLength", "length", { min: 0, onInput: () => this.changed() }),
+      { type: "toggle", label: "Thread modelled (slower; plain: a smooth round)", value: f.modelled, onChange: (v) => ((f.modelled = v), this.changed()) },
+      { type: "toggle", label: "Left-hand thread", value: !!f.left, onChange: (v) => ((f.left = v || undefined), this.changed()) },
+      pick("Nut", BOLT_NUTS, f.hole === "tapped" ? "none" : f.nut, (v: BoltNut) => (f.nut = v)),
+      { type: "toggle", label: "Washers", value: f.washers, onChange: (v) => ((f.washers = v), this.changed()) },
+      this.num("Grip (the parts' thickness)", "grip", "length", { min: 0, onInput: () => this.changed() }),
+      pick("Holes in the parts", BOLT_HOLES, f.hole, (v: BoltHole) => (f.hole = v)),
+    ];
+    if (f.hole !== "none" && f.head !== "countersunk" && f.head !== "grub" && f.head !== "rod") items.push({ type: "toggle", label: "Head sunk flush (counterbore)", value: !!f.sunk, onChange: (v) => ((f.sunk = v || undefined), this.changed()) });
+    items.push(this.num("Print play (on the diameter)", "play", "length", { min: 0, onInput: () => this.changed() }));
+    return items;
+  }
+
+  protected ready(): boolean {
+    return !planBolt(this.feature).fault;
   }
 }
 

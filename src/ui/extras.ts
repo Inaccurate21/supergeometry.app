@@ -318,6 +318,13 @@ export const WORKSPACE_KEYS = [
   "ribbonSketch",
   "ribbonPins",
   "ribbonCustom",
+  "ribbonFavs",
+  "ribbonFavsEvery",
+  "ribbonCaps",
+  "ribbonHoverTabs",
+  "leftRailShift",
+  "rightRailShift",
+  "winSizes",
 ] as const satisfies readonly (keyof Settings)[];
 
 export type Workspace = { name: string; data: Partial<Settings> };
@@ -326,7 +333,7 @@ export type Workspace = { name: string; data: Partial<Settings> };
 const PRESETS: Workspace[] = [
   { name: "As it came", data: {} },
   { name: "3D printing", data: { barTools: ["create/printOrient", "create/printSplit", "create/supports", "create/hinge", "create/knurl"], barToolsRight: [] } },
-  { name: "Mechanical", data: { barTools: ["create/gear", "create/pulley", "create/stdPart", "create/fits", "create/hole", "create/threadC"], barToolsRight: [] } },
+  { name: "Mechanical", data: { barTools: ["create/gear", "create/pulley", "create/stdPart", "create/bolt", "create/fits", "create/hole", "create/threadC"], barToolsRight: [] } },
   { name: "Ribbon (desktop)", data: { ribbon: true, ribbonSize: 2, ribbonLabels: true } },
   { name: "Ribbon, small (tablet)", data: { ribbon: true, ribbonSize: 1, ribbonLabels: false } },
 ];
@@ -353,6 +360,13 @@ const DEFAULTS: Partial<Settings> = {
   ribbonSketch: [],
   ribbonPins: {},
   ribbonCustom: [],
+  ribbonFavs: [],
+  ribbonFavsEvery: true,
+  ribbonCaps: true,
+  ribbonHoverTabs: false,
+  leftRailShift: 0,
+  rightRailShift: 0,
+  winSizes: {},
 };
 
 function snapshot(): Partial<Settings> {

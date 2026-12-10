@@ -1119,6 +1119,34 @@ export interface StdPartFeature extends FeatureBase {
   plane: PlaneDef;
 }
 
+/**
+ * Bolt & Nut (doc/bolts.ts): a screw of a thread size from the tables (metric coarse or fine, UNC, UNF), its head,
+ * its thread modelled or plain, a nut and washers, and the fit - the play a printed pair needs, and the holes it
+ * goes through in the parts (close, normal, loose, or tapped in the last one; the head sunk in a counterbore). The
+ * head sits on the plane, the shank goes down the other side of it, through the parts `grip` thick, the nut under
+ * them. Bodies: the bolt (its id), the nut (id:2), the washers (id:3 under the head, id:4 over the nut).
+ */
+export interface BoltFeature extends FeatureBase {
+  type: "bolt";
+  series: import("./bolts").BoltSeries;
+  size: string;
+  head: import("./bolts").BoltHead;
+  length: number;
+  /** How much of it is threaded, from its end; 0: all of it. */
+  threadLength: number;
+  modelled: boolean;
+  left?: boolean;
+  nut: import("./bolts").BoltNut;
+  washers: boolean;
+  /** How thick the parts it holds are: the nut goes under them. */
+  grip: number;
+  hole: import("./bolts").BoltHole;
+  sunk?: boolean;
+  /** Print play, on the diameter: the bolt that much thinner and the nut's thread that much wider, half each. */
+  play: number;
+  plane: PlaneDef;
+}
+
 export interface LipFeature extends FeatureBase {
   type: "lip";
   faces: FaceRef[];
@@ -1302,6 +1330,7 @@ export interface UcsFeature extends FeatureBase {
 
 export type Feature =
   | StdPartFeature
+  | BoltFeature
   | GearFeature
   | GeneratorFeature
   | SupportsFeature

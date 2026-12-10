@@ -23,11 +23,18 @@ for (const [kind, s, want] of [
   ["sphere", { dia: 10 }, (4 / 3) * PI * 125],
   ["torus", { dia: 30, tube: 6 }, 2 * PI * PI * 15 * 9],
   ["coil", { dia: 20, wire: 2, pitch: 4, turns: 3 }, PI * 1 * 2 * PI * 10 * 3],
+  ["tube", { dia: 20, inner: 14, h: 10 }, PI * (100 - 49) * 10],
+  ["prism", { sides: 6, dia: 20, h: 10 }, ((3 * Math.sqrt(3)) / 2) * 100 * 10],
+  ["pyramid", { sides: 4, dia: 20, top: 0, h: 12 }, (200 * 12) / 3],
+  ["wedge", { w: 30, d: 20, h: 15, top: 0 }, ((30 * 15) / 2) * 20],
+  ["wedge", { w: 30, d: 20, h: 15, top: 5 }, ((30 * (15 + 5)) / 2) * 20],
+  ["capsule", { dia: 10, h: 30 }, PI * 25 * 20 + (4 / 3) * PI * 125],
+  ["ellipsoid", { dia: 30, h: 18 }, (4 / 3) * PI * 15 * 15 * 9],
 ] as [string, Record<string, number>, number][]) {
   const m = await make(kind, s);
   check(`${kind}: one body, no errors`, !m.errors?.length && m.r.bodies?.length === 1, m.errors);
   const v = volume(m.body);
-  check(`${kind}: volume ${want.toFixed(1)}`, Math.abs(v - want) / want < (kind === "coil" ? 0.03 : 1e-3), v);
+  check(`${kind}: volume ${want.toFixed(1)}`, Math.abs(v - want) / want < (kind === "coil" ? 0.03 : kind === "pyramid" ? 0.005 : 1e-3), v);
 }
 {
   const m = await make("cylinder", { dia: 10, h: 10 }, XZ, [5, 7], 3);

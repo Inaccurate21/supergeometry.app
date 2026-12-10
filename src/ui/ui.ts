@@ -15,6 +15,7 @@ import { says } from "../i18n";
 import { log } from "../diagnostics";
 import { settings } from "../settings";
 import { applyRightBar, applyTopBar, editBars, hiddenOn, ordered, shiftBar, type BarEntry } from "./barsEdit";
+import { arrangeable } from "./barArrange";
 
 export interface ToolItem {
   id: string;
@@ -235,6 +236,16 @@ export class UI {
     // (On the top bar: not over the project's name, where the text's own menu is, nor inside an open menu.)
     cfg("topbar", "top", (t) => !t.closest("#project-name, .menu"));
     applyTopBar();
+    // Hold a button of a side bar: the bar comes loose to drag its buttons into another order, or itself along the edge.
+    const leftCol = document.getElementById("left-col");
+    if (leftCol)
+      arrangeable(leftCol, { which: "left", all: () => ordered("left", this.leftAll).map((it) => it.id), apply: () => this.applyBars(), openWindow: () => this.editBars("left") });
+    arrangeable(this.rightCol, {
+      which: "right",
+      all: () => ordered("right", Array.from(this.rightCol.querySelectorAll<HTMLElement>(":scope > [data-right]")).map((b) => ({ id: b.dataset.right! }))).map((e) => e.id),
+      apply: () => this.applyBars(),
+      openWindow: () => this.editBars("right"),
+    });
     window.addEventListener("resize", () => {
       shiftBar(document.getElementById("left-col")!, settings.value.leftRailShift);
       shiftBar(this.rightCol, settings.value.rightRailShift);

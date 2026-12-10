@@ -9,6 +9,7 @@ import { el, type ToolItem } from "./ui";
 import { tr } from "../i18n";
 import { comboOf, KEY_ACTIONS, keyOf, setKey, showKey } from "../keys";
 import { shownKey } from "./keymap";
+import { purposesFor, purposeTools } from "./purposes";
 
 export interface Listed {
   label: string;
@@ -114,7 +115,7 @@ export function openCommandSearch(offered: () => ToolItem[], main: () => ToolIte
     box.style.top = `${Math.max(8, Math.min(window.innerHeight - 440, near.y - 24))}px`;
   }
   const input = textField("cmd-input");
-  input.placeholder = "Search commands…";
+  input.placeholder = "Command, or what it is for…";
   input.setAttribute("aria-label", "Search commands");
   const list = el("div", "cmd-list");
   list.setAttribute("role", "listbox");
@@ -133,11 +134,20 @@ export function openCommandSearch(offered: () => ToolItem[], main: () => ToolIte
   };
   let shown: Listed[] = [];
   let at = 0;
+  // (Found by what they are for: from here on in `shown`, under a heading; each with its note on how.)
+  let forFrom = -1;
+  let forHead = "";
+  const how = new Map<Listed, string>();
 
   const paint = () => {
     list.innerHTML = "";
-    if (!shown.length) list.append(el("div", "cmd-empty", input.value.trim() ? "No command by that name" : "Type a command's name"));
+    if (!shown.length) list.append(el("div", "cmd-empty", input.value.trim() ? "No command by that name or for that" : "Type a command's name, or what it is for (hole, thread, print…)"));
     shown.forEach((x, i) => {
+      if (i === forFrom) {
+        const h = el("div", "cmd-purpose");
+        h.append(el("span", "cmd-purpose-k", forFrom ? "Also for that" : "Tools for that"), el("span", "cmd-purpose-v", forHead));
+        list.append(h);
+      }
       const row = el("button", `cmd-row${i === at ? " on" : ""}${x.item.disabled ? " off" : ""}`);
       row.type = "button";
       row.setAttribute("role", "option");
@@ -145,7 +155,8 @@ export function openCommandSearch(offered: () => ToolItem[], main: () => ToolIte
       const words = el("span", "cmd-words");
       words.append(el("span", "cmd-label", x.label));
       const where = x.path.split(" › ").slice(0, -1).map((w) => tr(w)).join(" › ");
-      if (where || x.item.disabled) words.append(el("span", "cmd-where", x.item.disabled ? (x.item.why ?? "Not now") : where));
+      const note = how.get(x);
+      if (where || note || x.item.disabled) words.append(el("span", "cmd-where", x.item.disabled ? (x.item.why ?? "Not now") : note ? `${tr(note)}${where ? ` · ${where}` : ""}` : where));
       row.append(words);
       const key = shownKey(x.label, x.item.shortcut, document.body.classList.contains("sketching"));
       if (key) row.append(el("kbd", "cmd-key", key));
@@ -178,14 +189,33 @@ export function openCommandSearch(offered: () => ToolItem[], main: () => ToolIte
       const last = recent().flatMap((p) => (byPath.has(p) && !fav.some((f) => f.path === p) ? [byPath.get(p)!] : []));
       const here = flatten(offered()).filter((x) => x.item.run && !last.some((l) => l.path === x.path) && !fav.some((f) => f.path === x.path));
       shown = [...fav, ...last, ...here].slice(0, 16);
+      forFrom = -1;
+      how.clear();
     } else {
-      shown = items
+      const named = items
         // (By its name as shown - Polish too - or as written in the code.)
         .map((x) => ({ x, s: Math.max(score(q, tr(x.label)) ?? -Infinity, score(q, x.label) ?? -Infinity, (score(q, x.path.split(" › ").map((w) => tr(w)).join(" › ")) ?? -Infinity) - 2, (score(q, x.path) ?? -Infinity) - 2) }))
         .filter((r) => r.s > -Infinity)
         .sort((a, b) => Number(!!a.x.item.disabled) - Number(!!b.x.item.disabled) || b.s - a.s || a.x.path.length - b.x.path.length)
-        .slice(0, 12)
         .map((r) => r.x);
+      // By what it is for ("otwór": every tool that makes a hole), each tool once.
+      const want = purposeTools(q);
+      const seen = new Set<string>();
+      const forIt = items
+        .filter((x) => want.has(x.label.toLowerCase()))
+        .sort((a, b) => want.get(a.label.toLowerCase())!.at - want.get(b.label.toLowerCase())!.at || Number(!!a.item.disabled) - Number(!!b.item.disabled) || a.path.length - b.path.length)
+        .filter((x) => !seen.has(x.label.toLowerCase()) && !!seen.add(x.label.toLowerCase()));
+      how.clear();
+      for (const x of forIt) how.set(x, want.get(x.label.toLowerCase())!.how);
+      if (forIt.length) {
+        const top = named.filter((x) => !seen.has(x.label.toLowerCase())).slice(0, forIt.length > 8 ? 3 : 5);
+        shown = [...top, ...forIt].slice(0, 24);
+        forFrom = top.length;
+        forHead = purposesFor(q).map((p) => tr(p.name)).join(" · ");
+      } else {
+        shown = named.slice(0, 12);
+        forFrom = -1;
+      }
     }
     at = Math.max(0, shown.findIndex((x) => !x.item.disabled));
     paint();

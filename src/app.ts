@@ -55,7 +55,7 @@ import { bodyCenter, ScaleEdgeOp, AxisOp, ConnectOp, EdgeOp, ExtrudeOp, FillOp, 
 import { SimplifyOp, SurfaceOp, UcsOp } from "./tools/surfaceOp";
 import { cutListOf, flatPatternOf, FlangeOp, FrameOp, MoldOp } from "./tools/sheetOps";
 import { CutLayoutTool, MillTool, PrintOrientTool, PrintSplitOp } from "./tools/production";
-import { fitCalculator, GearOp, StdPartOp } from "./tools/mechOps";
+import { BoltOp, fitCalculator, GearOp, StdPartOp } from "./tools/mechOps";
 import { GeneratorOp, ListPatternOp, SupportsOp } from "./tools/generatorOps";
 import { backupAll, present, restoreAll, toggleVoice, workspaces } from "./ui/extras";
 import { DraftOp, PipeOp } from "./tools/draftPipe";
@@ -2097,6 +2097,8 @@ export class App implements AppContext {
         return this.setTool(new SupportsOp(this, f.body, f));
       case "stdPart":
         return this.setTool(new StdPartOp(this, f.plane, f));
+      case "bolt":
+        return this.setTool(new BoltOp(this, f.plane, f));
       case "frame":
         return this.setTool(new FrameOp(this, { kind: "sketch", sketch: f.sketch, entities: f.lines }, f));
       case "fill":
@@ -2284,6 +2286,7 @@ export class App implements AppContext {
           { id: "frame", label: "Frame", icon: "pipe", row: "Sheet & Frame", sub: "profiles along sketch lines", run: () => this.startFrame() },
           { id: "cutList", label: "Cut List", icon: "ruler", row: "Sheet & Frame", run: () => void cutListOf(this) },
           { id: "stdPart", label: "Standard Part", icon: "hole", row: "Mechanical", sub: "screw, nut, washer, bearing, dowel", run: () => this.setTool(new StdPartOp(this, this.pickedPlane())) },
+          { id: "bolt", label: "Bolt & Nut", icon: "thread", row: "Mechanical", sub: "any thread, head and nut; holes that fit", run: () => this.setTool(new BoltOp(this, this.pickedPlane())) },
           { id: "fits", label: "Fits (ISO 286)", icon: "ruler", row: "Mechanical", sub: "hole and shaft limits", run: () => void fitCalculator(this) },
           { id: "gear", label: "Gear", icon: "patternCircular", row: "Mechanical", sub: "spur gear, or a meshing pair", run: () => this.setTool(new GearOp(this, null)) },
           { id: "pulley", label: "Pulley & Belt", icon: "patternCircular", row: "Mechanical", sub: "timing pulleys (2 mm pitch) and the belt round them", run: () => this.setTool(new GeneratorOp(this, "pulley", this.pickedPlane())) },

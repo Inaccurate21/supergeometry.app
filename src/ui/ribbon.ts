@@ -237,6 +237,10 @@ export class Ribbon {
       s.ribbonSketch,
       s.ribbonPins,
       s.ribbonCustom,
+      s.ribbonFavs,
+      s.ribbonFavsEvery,
+      s.ribbonCaps,
+      s.ribbonHoverTabs,
       v.panels.map((p) => [
         p.id,
         p.label,
@@ -263,6 +267,65 @@ export class Ribbon {
 
   /** The tabs there are now: a sketch's one, or the model's as you set them (with your own groups). */
   private tabsNow(v: RibbonView): { name: string; panels: RibbonPanel[] }[] {
+    const tabs = this.tabsBare(v);
+    // Favourites (tools pinned from any list) first: on every tab, or on the first only.
+    const fav = this.favPanel(v);
+    if (fav && tabs.length) {
+      const every = v.sketch || settings.value.ribbonFavsEvery !== false;
+      return tabs.map((t, i) => (every || i === 0 ? { ...t, panels: [fav, ...t.panels] } : t));
+    }
+    if (fav) return [{ name: "Favourites", panels: [fav] }];
+    return tabs;
+  }
+
+  /** Every tool there is by its place in the menus. */
+  private byPath(): Map<string, ToolItem> {
+    return toolPaths(this.host.all());
+  }
+
+  /** What a ribbon word is kept as among the favourites: its tool's path, or its key when it is not among every tool (the pick's own, a sketch's). */
+  private favOf(key: string): string {
+    const id = key.replace(/^rb-/, "");
+    for (const [p, it] of this.byPath()) if (it.id === id) return p;
+    return `key:${key}`;
+  }
+
+  private favs(): string[] {
+    return (settings.value.ribbonFavs as string[]) ?? [];
+  }
+
+  /** The Favourites group: the pinned tools that can be reached now (a model tool's not while sketching). */
+  private favPanel(v: RibbonView): RibbonPanel | null {
+    const favs = this.favs();
+    if (!favs.length) return null;
+    const byPath = this.byPath();
+    const find = (k: string, ws: RibbonWord[]): RibbonWord | undefined => {
+      for (const w of ws) {
+        if (w.key === k) return w;
+        const f = w.kids && find(k, w.kids);
+        if (f) return f;
+      }
+      return undefined;
+    };
+    const words = favs
+      .map((p) => {
+        if (p.startsWith("key:")) {
+          const k = p.slice(4);
+          for (const pn of v.panels) {
+            const f = find(k, pn.words);
+            if (f) return f;
+          }
+          return undefined;
+        }
+        if (v.sketch) return undefined;
+        const it = byPath.get(p);
+        return it ? this.host.word(it) : undefined;
+      })
+      .filter((w): w is RibbonWord => !!w);
+    return words.length ? { id: "favs", label: "Favourites", icon: "pin", all: true, words } : null;
+  }
+
+  private tabsBare(v: RibbonView): { name: string; panels: RibbonPanel[] }[] {
     const by = new Map(v.panels.map((p) => [p.id, p]));
     const own = this.ownPanels();
     for (const p of own) by.set(p.id, p);
@@ -317,7 +380,7 @@ export class Ribbon {
     const s = settings.value;
     this.closeMenu();
     const size = Math.max(1, Math.min(3, Number(s.ribbonSize) || 2));
-    this.root.className = `rb-s${size}${s.ribbonLabels ? " rb-names" : ""}${s.ribbonFold && !this.peek ? " rb-fold" : ""}${this.peek ? " rb-peek" : ""}${v.sketch ? " rb-sketch" : ""}`;
+    this.root.className = `rb-s${size}${s.ribbonLabels ? " rb-names" : ""}${s.ribbonFold && !this.peek ? " rb-fold" : ""}${this.peek ? " rb-peek" : ""}${v.sketch ? " rb-sketch" : ""}${s.ribbonCaps === false ? " rb-nocaps" : ""}`;
     const tabs = this.tabsNow(v);
     if (this.tab >= tabs.length) this.tab = 0;
     this.tabs.replaceChildren();
@@ -334,6 +397,13 @@ export class Ribbon {
         }
         this.redraw();
       });
+      // (With a mouse, and if set so: pointing at a tab a moment opens it.)
+      let hover = 0;
+      b.addEventListener("pointerenter", (e) => {
+        if (e.pointerType !== "mouse" || !s.ribbonHoverTabs || i === this.tab || s.ribbonFold) return;
+        hover = window.setTimeout(() => ((this.tab = i), this.redraw()), 260);
+      });
+      b.addEventListener("pointerleave", () => clearTimeout(hover));
       this.tabs.append(b);
     });
     if (v.busy)
@@ -390,7 +460,8 @@ export class Ribbon {
                 .map((k) => p.words.find((w) => w.key === k))
                 .filter((w): w is RibbonWord => !!w)
             : p.words.slice(0, per);
-      for (const w of want) row.append(this.button(w));
+      this.shownKeys.set(p.id, want.map((w) => w.key));
+      for (const w of want) row.append(this.button(w, p));
       const cap = h("button", "rb-cap");
       cap.type = "button";
       cap.append(h("span", "", tr(p.label)));
@@ -399,7 +470,7 @@ export class Ribbon {
       if (rest) cap.append(h("span", "rb-caret", "▾"));
       cap.title = tr("Every tool of the group");
       cap.addEventListener("click", () =>
-        rest ? this.openMenu(cap, p.words, p.label) : undefined,
+        rest ? this.openMenu(cap, p.words, p.label, p) : undefined,
       );
       box.append(row, cap);
       this.body.append(box);
@@ -408,7 +479,10 @@ export class Ribbon {
   }
 
   /** A tool as a button: its icon (and name under it); one with kinds opens them. */
-  private button(w: RibbonWord): HTMLElement {
+  /** What each group shows as buttons now (to pin one more, or take one off). */
+  private readonly shownKeys = new Map<string, string[]>();
+
+  private button(w: RibbonWord, p?: RibbonPanel): HTMLElement {
     const b = h(
       "button",
       `rb-btn${w.on ? " on" : ""}${w.off || w.soon ? " off" : ""}`,
@@ -429,6 +503,12 @@ export class Ribbon {
       .filter(Boolean)
       .join(" ");
     b.dataset.key = w.key;
+    // Right-click (a long press on a touch screen): pin it, take it off, move it.
+    b.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.pinMenu(b, w, p);
+    });
     b.addEventListener("click", () => {
       if (w.soon) return;
       if (w.kids?.length && !(w.run && !w.kids.some((k) => k.on)))
@@ -436,6 +516,7 @@ export class Ribbon {
           b,
           w.run ? [{ ...w, kids: undefined }, ...w.kids] : w.kids,
           w.label,
+          p,
         );
       if (w.off) return;
       this.act(w);
@@ -450,6 +531,72 @@ export class Ribbon {
     w.run?.();
   }
 
+  private toggleFav(key: string): void {
+    const f = this.favOf(key);
+    const favs = this.favs();
+    settings.set("ribbonFavs", favs.includes(f) ? favs.filter((x) => x !== f) : [...favs, f]);
+    this.sig = "";
+    this.draw();
+  }
+
+  /** A tool's own small menu: Favourites, a button of its group or only in its list, moved left or right. */
+  private pinMenu(anchor: HTMLElement, w: RibbonWord, p?: RibbonPanel): void {
+    document.querySelector(".rb-pinmenu")?.remove();
+    const m = h("div", "rb-menu rb-pinmenu");
+    m.append(h("div", "rb-menu-cap", tr(w.label)));
+    const item = (label: string, run: () => void, off = false) => {
+      const r = h("button", `rb-row${off ? " off" : ""}`);
+      r.type = "button";
+      r.append(h("span", "rb-row-name", tr(label)));
+      r.addEventListener("click", () => {
+        if (off) return;
+        m.remove();
+        run();
+      });
+      m.append(r);
+    };
+    const f = this.favOf(w.key);
+    const favs = this.favs();
+    const isFav = favs.includes(f);
+    item(isFav ? "Take it off the Favourites" : "Pin it to the Favourites (on every tab)", () => this.toggleFav(w.key));
+    const pins = { ...(settings.value.ribbonPins as Record<string, string[]>) };
+    const setList = (list: string[]) => {
+      if (p?.id === "favs") settings.set("ribbonFavs", list);
+      else if (p) settings.set("ribbonPins", { ...pins, [p.id]: list });
+      this.redraw();
+    };
+    if (p && p.id !== "favs" && !p.all && !p.finish) {
+      const base = pins[p.id] ?? this.shownKeys.get(p.id) ?? [];
+      const on = base.includes(w.key);
+      item(on ? "Only in the group's list (not a button)" : `A button in ${tr(p.label)}`, () => setList(on ? base.filter((k) => k !== w.key) : [...base, w.key]));
+    }
+    // Moved along: among the Favourites, or among its group's buttons.
+    const list = p?.id === "favs" ? favs : p && !p.all ? (pins[p.id] ?? this.shownKeys.get(p.id) ?? []) : [];
+    const me = p?.id === "favs" ? f : w.key;
+    const at = list.indexOf(me);
+    if (at >= 0 && list.length > 1) {
+      const swap = (d: number) => {
+        const next = [...list];
+        [next[at], next[at + d]] = [next[at + d], next[at]];
+        setList(next);
+      };
+      item("Move left", () => swap(-1), at === 0);
+      item("Move right", () => swap(1), at === list.length - 1);
+    }
+    item("Ribbon settings…", () => ribbonConfig());
+    m.addEventListener("pointerdown", (e) => e.stopPropagation());
+    document.body.append(m);
+    const r = anchor.getBoundingClientRect();
+    m.style.left = `${Math.max(6, Math.min(innerWidth - m.offsetWidth - 6, r.left))}px`;
+    m.style.top = `${Math.min(innerHeight - m.offsetHeight - 6, r.bottom + 4)}px`;
+    const away = (e: PointerEvent) => {
+      if (m.contains(e.target as Node)) return;
+      m.remove();
+      document.removeEventListener("pointerdown", away, true);
+    };
+    setTimeout(() => document.addEventListener("pointerdown", away, true), 0);
+  }
+
   private closeMenu(): void {
     this.menu?.remove();
     this.menu = null;
@@ -461,6 +608,7 @@ export class Ribbon {
     from: HTMLElement,
     words: RibbonWord[],
     title: string,
+    panel?: RibbonPanel,
   ): void {
     const again = this.menu && from.classList.contains("rb-open");
     this.closeMenu();
@@ -493,6 +641,22 @@ export class Ribbon {
         r.addEventListener("click", () => {
           if (w.off || w.soon) return;
           this.act(w);
+        });
+        // A pin on each: tap it to put the tool among the Favourites on the ribbon (again: take it off); right-click for more.
+        const fav = this.favs().includes(this.favOf(w.key));
+        const pin = h("span", `rb-pin${fav ? " on" : ""}`);
+        pin.innerHTML = icons.pin ?? "📌";
+        pin.title = tr(fav ? "Take it off the Favourites" : "Pin it to the ribbon (Favourites)");
+        pin.addEventListener("click", (e) => {
+          e.stopPropagation();
+          this.toggleFav(w.key);
+          pin.classList.toggle("on", this.favs().includes(this.favOf(w.key)));
+        });
+        r.append(pin);
+        r.addEventListener("contextmenu", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.pinMenu(r, w, panel);
         });
         m.append(r);
         if (kids) rows(kids, depth + 1);
@@ -679,6 +843,40 @@ export function ribbonConfig(): void {
         sw(!!s.ribbonFold, () => (set("ribbonFold", !s.ribbonFold), draw())),
         name("Folded: only the tabs (a tab opens its groups over the view)"),
       ),
+    );
+    body.append(
+      row(
+        sw(s.ribbonCaps !== false, () => (set("ribbonCaps", s.ribbonCaps === false), draw())),
+        name("Group names under the groups (off: a small ▾ opens each group's list)"),
+      ),
+      row(
+        sw(!!s.ribbonHoverTabs, () => (set("ribbonHoverTabs", !s.ribbonHoverTabs), draw())),
+        name("With a mouse: pointing at a tab opens it"),
+      ),
+    );
+    // Favourites: tools pinned from any list (the pin by each tool in a group's list, or a right-click on a button).
+    const favN = (s.ribbonFavs as string[]).length;
+    body.append(
+      row(
+        name(favN ? `Favourites (${favN})` : "Favourites"),
+        btn("Choose…", () => {
+          panel.remove();
+          toolPicker(
+            back,
+            shown?.allTools() ?? [],
+            () => (settings.value.ribbonFavs as string[]).filter((x) => !x.startsWith("key:")),
+            (next) => set("ribbonFavs", [...next, ...(settings.value.ribbonFavs as string[]).filter((x) => x.startsWith("key:"))]),
+            () => (back.append(panel), draw()),
+            "In Favourites",
+          );
+        }),
+        btn("Clear", () => (set("ribbonFavs", []), draw())),
+      ),
+      row(
+        sw(s.ribbonFavsEvery !== false, () => (set("ribbonFavsEvery", s.ribbonFavsEvery === false), draw())),
+        name("Favourites at the start of every tab (off: only the first)"),
+      ),
+      h("div", "radial-look-note", T("Pin a tool from any group's list with the pin by its name, or right-click (hold) a button on the ribbon: pin it, make it a button of its group or only in its list, move it left or right.")),
     );
     const per = Number(s.ribbonPer) || PER_SIZE[Number(s.ribbonSize) || 2];
     const minus = btn(

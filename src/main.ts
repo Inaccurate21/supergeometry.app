@@ -9,6 +9,7 @@ import "./android";
 import "./penButton";
 import "./style.css";
 import { App } from "./app";
+import { installWindowResize } from "./ui/winResize";
 import { oneWindow, watchOpenedFiles } from "./ui/openFiles";
 import { showSplash } from "./ui/splash";
 showSplash();
@@ -53,6 +54,8 @@ oneWindow({
 (window as unknown as { supergeometry: App }).supergeometry = app;
 // And sg: read and work the app from the console (sg.help()).
 installDebug(app);
+// Every window sized by its edges and corners, the size kept.
+installWindowResize();
 
 // The diagnostic report (Settings → Diagnostics): what the project is made of (no content), and how the app is set.
 addReportSection(() => {

@@ -1,4 +1,4 @@
-// The window for Create → Box, Cylinder, Cone, Sphere, Torus, Coil (the steps it makes: src/doc/primitives.ts).
+// The window for Create → Box, Cylinder, Cone, Sphere, Torus, Coil, Tube, Prism, Pyramid, Wedge, Capsule, Ellipsoid (the steps it makes: src/doc/primitives.ts).
 
 import type { PlaneDef, Vec3 } from "../doc/types";
 import { PLANES, PRIMITIVES, primitiveSteps, SIZES, type PrimitiveKind } from "../doc/primitives";
@@ -14,6 +14,9 @@ function fault(kind: PrimitiveKind, s: Record<string, number>): string | null {
   if (kind === "torus" && !(s.tube < s.dia)) return "The tube must be thinner than the ring is across";
   if (kind === "coil" && !(s.wire < s.dia)) return "The wire must be thinner than the coil is across";
   if (kind === "coil" && !(s.pitch > s.wire)) return "The pitch must be more than the wire's diameter (or the turns run into each other)";
+  if (kind === "tube" && !(s.inner < s.dia)) return "The inside must be smaller than the outside";
+  if ((kind === "prism" || kind === "pyramid") && !(Number.isInteger(s.sides) && s.sides >= 3 && s.sides <= 64)) return "Sides: a whole number from 3 to 64";
+  if (kind === "capsule" && !(s.h >= s.dia)) return "The length must be at least the diameter (its two round ends)";
   return null;
 }
 

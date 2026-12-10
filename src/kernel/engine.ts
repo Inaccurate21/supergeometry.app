@@ -80,6 +80,7 @@ import { chainLoops, pinSpots } from "../production/cutting";
 import { beltLength, knuckleSpans, knurlOutline, knurlTeeth, pulleyOutline, pulleySizes, supportSpots, twoCircleHull, type P2 } from "./generators";
 import { centreDistance, gearFault, gearOutline, internalCutter, internalDistance, meshTurn, rackOutline, ringRoot } from "./gear";
 import { BEARING, DOWELS, HEX, SOCKET, WASHER } from "../doc/stdParts";
+import { planBolt } from "../doc/bolts";
 import { cutList, frameLayout, frameSegments, halfSpace as slabOff, memberSolid, profileFault, profileName } from "./frame";
 import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceMesh } from "./meshing";
 import { loftInLine } from "./loftAlign";
@@ -4277,6 +4278,11 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         }
       }
       bodies.set(f.id, part);
+      return;
+    }
+
+    case "bolt": {
+      boltStep(f, ctx);
       return;
     }
 
@@ -12447,3 +12453,145 @@ function patchedCorner(body: Shape3D, c: Vec3, s: number, tol: number): Shape3D 
     fill.delete();
   }
 }
+
+/**
+ * Bolt & Nut (doc BoltFeature): first the holes in the parts it goes through (a counterbore or a countersink round
+ * the head, tapped at the end), then the bolt, the nut and the washers, each a body of its own. A thread modelled is
+ * cut into a plain round (threadFace), the nut's into a hole the tapping size.
+ */
+function boltStep(f: Extract<Feature, { type: "bolt" }>, ctx: Ctx): void {
+  const plan = planBolt(f);
+  if (plan.fault) throw new Error(plan.fault);
+  const bodies = ctx.bodies;
+  const n = norm(f.plane.normal);
+  const x0 = norm(f.plane.xDir);
+  const y0 = cross(n, x0);
+  const o = f.plane.origin;
+  const at = (h: number) => add(o, scale(n, h));
+  const pitch = plan.size.pitch;
+  const round = (r: number, z0: number, z1: number) => makeCylinder(r, z1 - z0, at(z0), n) as Shape3D;
+  const poly = (R: number, k: number, z0: number, z1: number, turn = 0) => {
+    const pts = Array.from({ length: k }, (_, i) => add(at(z0), add(scale(x0, R * Math.cos(turn + (i * 2 * Math.PI) / k)), scale(y0, R * Math.sin(turn + (i * 2 * Math.PI) / k)))));
+    return basicFaceExtrusion(makePolygon(pts), new Vector(scale(n, z1 - z0))) as Shape3D;
+  };
+  const hex = (s: number, z0: number, z1: number) => poly(s / Math.sqrt(3), 6, z0, z1);
+  // (An outline as (out from the axis, along it), turned round the axis.)
+  const turned = (pts: [number, number][]) => revolution(makePolygon(pts.map(([r, z]) => add(at(z), scale(x0, r)))), o, n, 360) as Shape3D;
+  const ring = (inner: number, outer: number, z0: number, z1: number) => turned([[inner / 2, z0], [outer / 2, z0], [outer / 2, z1], [inner / 2, z1]]);
+
+  // 1. The holes, in whatever the bolt runs into (before it is there to run into).
+  if (plan.hole) {
+    const Rh = plan.hole / 2;
+    const over = 0.02;
+    const end = plan.tap ? f.grip : f.grip > 0 ? f.grip + 0.05 : -plan.bottom + 0.05;
+    const pts: [number, number][] = [[0, over]];
+    if (plan.recess?.kind === "bore") pts.push([plan.recess.dia / 2, over], [plan.recess.dia / 2, -plan.recess.depth], [Rh, -plan.recess.depth]);
+    else if (plan.recess?.kind === "sink") pts.push([plan.recess.dia / 2, over], [plan.recess.dia / 2, 0], [Rh, -(plan.recess.dia / 2 - Rh)]);
+    else pts.push([Rh, over]);
+    pts.push([Rh, -end]);
+    if (plan.tap) pts.push([plan.tap / 2, -end], [plan.tap / 2, plan.bottom - 0.3 * pitch], [0, plan.bottom - 0.3 * pitch]);
+    else pts.push([0, -end]);
+    const cutter = turned(pts);
+    const hits = overlapping(cutter, ctx);
+    if (!hits.length) editNotes.push("The holes ran into no part: put the bolt on the face of the part it goes through.");
+    for (const hit of hits) {
+      let out = checkedBoolean("cut", need(bodies, hit), cutter);
+      // Tapped, with the thread modelled: the thread cut in the tapping hole of the part it ends in.
+      if (plan.tap && f.modelled) {
+        const face = out.faces.find((g) => {
+          const cy = g.geomType === "CYLINDRE" ? cylinderOf(g) : null;
+          return !!cy && cy.s < 0 && Math.abs(cy.r - plan.tap! / 2) < 1e-4 && Math.abs(Math.abs(dot(norm(cy.a), n)) - 1) < 1e-6 && len(cross(sub(cy.c, o), n)) < 1e-4;
+        });
+        if (face)
+          try {
+            out = threadFace(out, face, pitch, !!f.left);
+          } catch (e) {
+            editNotes.push(`The tapped hole's thread didn't cut (${(e as Error).message}): it is a plain hole the tapping size.`);
+          }
+      }
+      ctx.freeforms.delete(hit);
+      if (isEmpty(out)) bodies.delete(hit);
+      else bodies.set(hit, out);
+    }
+  }
+
+  // 2. The bolt: head, plain shank, threaded end.
+  const h = plan.head;
+  const r = plan.boltD / 2;
+  const hb = plan.headBase;
+  const parts: Shape3D[] = [];
+  let top = plan.shankTop;
+  if (h) {
+    switch (f.head) {
+      case "hex":
+        parts.push(hex(h.across, hb, hb + h.height));
+        top = hb + h.height;
+        break;
+      case "flange":
+        parts.push(round(h.flange! / 2, hb, hb + h.flangeT!), hex(h.across, hb + h.flangeT!, hb + h.flangeT! + h.height));
+        top = hb + h.flangeT! + h.height;
+        break;
+      case "socket":
+        parts.push(round(h.across / 2, hb, hb + h.height));
+        top = hb + h.height;
+        break;
+      case "button": {
+        const a = h.across / 2;
+        const R = (a * a + h.height * h.height) / (2 * h.height);
+        parts.push(fuzzyBoolean("common", round(a, hb, hb + h.height), makeSphere(R).translate(at(hb + h.height - R)) as Shape3D));
+        top = hb + h.height;
+        break;
+      }
+      case "countersunk":
+        parts.push(turned([[0, 0], [h.across / 2, 0], [r, -h.height], [0, -h.height]]));
+        top = 0;
+        break;
+      case "grub":
+        top = 0;
+        break;
+    }
+  }
+  if (plan.threadTop < plan.shankTop - 1e-9) parts.push(round(r, plan.threadTop, plan.shankTop));
+  // The threaded end, its tip chamfered 45° to the thread's root.
+  const tipC = Math.min(0.6 * pitch, (plan.threadTop - plan.bottom) / 3);
+  let threaded = turned([[0, plan.bottom], [r - tipC, plan.bottom], [r, plan.bottom + tipC], [r, plan.threadTop], [0, plan.threadTop]]);
+  if (f.modelled) {
+    const face = threaded.faces.find((g) => g.geomType === "CYLINDRE");
+    try {
+      if (!face) throw new Error("no round face");
+      threaded = threadFace(threaded, face, pitch, !!f.left);
+    } catch (e) {
+      editNotes.push(`The thread didn't cut (${(e as Error).message}): the bolt is plain.`);
+    }
+  }
+  let bolt = parts.length ? fuseAll([...parts, threaded]) : threaded;
+  // The hex key's socket.
+  if (h?.key && (f.head === "socket" || f.head === "button" || f.head === "countersunk" || f.head === "grub")) bolt = fuzzyBoolean("cut", bolt, hex(h.key, top - h.keyDepth!, top + 1));
+  bodies.set(f.id, bolt);
+
+  // 3. The nut and the washers.
+  const w = plan.washer;
+  if (w && f.head !== "countersunk" && f.head !== "grub" && f.head !== "rod") bodies.set(`${f.id}:3`, ring(w.inner, w.outer, hb - w.t, hb));
+  const nut = plan.nut;
+  if (nut) {
+    const nt = plan.nutTop;
+    if (w) bodies.set(`${f.id}:4`, ring(w.inner, w.outer, nt, nt + w.t));
+    let body = f.nut === "square" ? poly((nut.across / 2) * Math.SQRT2, 4, nt - nut.height, nt, Math.PI / 4) : hex(nut.across, nt - nut.height, nt);
+    if (nut.collar) body = fuzzyBoolean("fuse", body, round(nut.collarAcross! / 2, nt - nut.height - nut.collar, nt - nut.height + 1e-3));
+    const z0 = nt - nut.height - (nut.collar ?? 0) - 1;
+    const bore = (f.modelled ? plan.nutD - pitch : plan.nutD) / 2;
+    body = fuzzyBoolean("cut", body, round(bore, z0, nt + 1));
+    if (f.modelled) {
+      const face = body.faces.find((g) => g.geomType === "CYLINDRE" && (cylinderOf(g)?.s ?? 1) < 0 && Math.abs((cylinderOf(g)?.r ?? 0) - bore) < 1e-4);
+      try {
+        if (!face) throw new Error("no hole");
+        body = threadFace(body, face, pitch, !!f.left);
+      } catch (e) {
+        editNotes.push(`The nut's thread didn't cut (${(e as Error).message}): its hole is plain.`);
+      }
+    }
+    bodies.set(`${f.id}:2`, body);
+  }
+  for (const note of plan.notes) editNotes.push(note);
+}
+

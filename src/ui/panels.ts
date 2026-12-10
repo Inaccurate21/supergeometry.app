@@ -199,6 +199,12 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
     }
     host.append(heading("Options"));
     host.append(toggleRow("Show edges", s.showEdges, (v) => settings.set("showEdges", v)), toggleRow("Show hidden edges", s.showHiddenEdges, (v) => settings.set("showHiddenEdges", v)));
+    // Windows pulled to a size by their edges and corners (kept for each kind of window).
+    const sized = Object.keys(s.winSizes ?? {}).length;
+    const back = el("button", "text-btn", sized ? `All windows as they came (${sized})` : "All windows as they came");
+    back.disabled = !sized;
+    back.addEventListener("click", () => (settings.set("winSizes", {}), location.reload()));
+    host.append(toggleRow("Resize windows by their edges and corners", s.winResize, (v) => settings.set("winResize", v)), back);
     // Automatic sizes (as SolidWorks' auto dimensions): shown by themselves, no dimension put on by hand.
     host.append(
       heading("Automatic sizes"),

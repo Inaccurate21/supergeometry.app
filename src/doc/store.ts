@@ -83,6 +83,7 @@ export const LABELS: Record<FeatureType, string> = {
   generator: "Generated Part",
   supports: "Print Supports",
   stdPart: "Standard Part",
+  bolt: "Bolt & Nut",
 };
 
 /** Steps still being tried out: shown with a BETA tag wherever they appear. */

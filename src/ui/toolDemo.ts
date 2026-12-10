@@ -2747,7 +2747,7 @@ const onCard = (o: V) => (x: number, y: number): V => add(o, add(mul(RIGHT, x), 
 const card = (s: Scene, q: (x: number, y: number) => V, x0: number, y0: number, x1: number, y1: number, color = "#2b2e35", layer = 7) =>
   s.face([q(x0, y0), q(x1, y0), q(x1, y1), q(x0, y1)], color, { flat: true, layer });
 /** A primitive stood on a plane: tapped where it goes, then grown to its size. */
-const primitive = (kind: "box" | "cylinder" | "cone" | "sphere" | "torus" | "coil"): Demo => (t, s) => {
+const primitive = (kind: "box" | "cylinder" | "cone" | "sphere" | "torus" | "coil" | "tube" | "prism" | "pyramid" | "wedge" | "capsule" | "ellipsoid"): Demo => (t, s) => {
   ground(s);
   const h = new Hand(s, t);
   say(s, t, 0, "Tap a plane or a flat face to stand it on.");
@@ -2761,6 +2761,12 @@ const primitive = (kind: "box" | "cylinder" | "cone" | "sphere" | "torus" | "coi
   else if (kind === "cylinder") s.cyl([0, 0], 9, 0, 18 * k, ADD);
   else if (kind === "cone") s.lathe([[0, 0], [10, 0], [0, 20 * k]], 0, 360, ADD, 30);
   else if (kind === "sphere") s.moved((q) => mul(q, k), () => lump(s, [10, 10, 10], 1, 1, ADD));
+  else if (kind === "tube") s.lathe([[6, 0], [9, 0], [9, 18 * k], [6, 18 * k], [6, 0]], 0, 360, ADD, 28);
+  else if (kind === "prism") s.lathe([[0, 0], [10, 0], [10, 18 * k], [0, 18 * k]], 0, 360, ADD, 6);
+  else if (kind === "pyramid") s.lathe([[0, 0], [12, 0], [0, 18 * k]], 0, 360, ADD, 4);
+  else if (kind === "wedge") s.lathe([[0, 0], [11, 0], [0, 16 * k]], 0, 360, ADD, 3);
+  else if (kind === "capsule") s.lathe(Array.from({ length: 15 }, (_, i) => { const a = (i / 14) * Math.PI; return [6 * Math.sin(a), 6 + 18 * k * (a > Math.PI / 2 ? 0 : 1) - 6 * Math.cos(a)] as V2; }), 0, 360, ADD, 24);
+  else if (kind === "ellipsoid") s.lathe(Array.from({ length: 13 }, (_, i) => { const a = (i / 12) * Math.PI; return [12 * Math.sin(a), 7 * k * (1 - Math.cos(a))] as V2; }), 0, 360, ADD, 28);
   else if (kind === "torus") s.lathe(Array.from({ length: 13 }, (_, i) => [11 + 4.5 * Math.cos((i / 12) * 2 * Math.PI), 4.5 + 4.5 * k * Math.sin((i / 12) * 2 * Math.PI)] as V2), 0, 360, ADD, 28, {}, [11, 4.5]);
   else {
     const pts: V[] = [];
@@ -2925,6 +2931,12 @@ Object.assign(DEMOS, {
   "prim-sphere": primitive("sphere"),
   "prim-torus": primitive("torus"),
   "prim-coil": primitive("coil"),
+  "prim-tube": primitive("tube"),
+  "prim-prism": primitive("prism"),
+  "prim-pyramid": primitive("pyramid"),
+  "prim-wedge": primitive("wedge"),
+  "prim-capsule": primitive("capsule"),
+  "prim-ellipsoid": primitive("ellipsoid"),
   // ---------------------------------------------------------------- Inspect
   massProps: (t: number, s: Scene) => {
     ground(s);

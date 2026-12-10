@@ -6,6 +6,7 @@
 // (1npw/supergeometry.app), made over for this app's tools. Settings → S Pen: Radial menu.
 
 import { icons, type IconName } from "./icons";
+import { purposeTools } from "./purposes";
 import type { ToolItem } from "./ui";
 import { el } from "./ui";
 import { tr } from "../i18n";
@@ -136,6 +137,8 @@ export function toolPicker(host: HTMLElement, all: ToolItem[], get: () => string
   };
   const fill = () => {
     const q = search.value.trim().toLowerCase();
+    // (Or by what it is for: "otwór" lists every tool that makes a hole.)
+    const forIt = purposeTools(q);
     const on = new Set(get().map(keyOf));
     list.replaceChildren();
     const toggle = (k: string, path: string) => {
@@ -163,7 +166,7 @@ export function toolPicker(host: HTMLElement, all: ToolItem[], get: () => string
         else {
           // (A tool in two groups is listed in both, as in the menus; found by its name as shown - Polish too - or in English.)
           const words = [it.label, tr(it.label), it.sub ?? "", it.sub ? tr(it.sub) : ""].join(" ").toLowerCase();
-          if (q && !words.includes(q)) continue;
+          if (q && !words.includes(q) && !forIt.has(it.label.toLowerCase())) continue;
           rows.push(row(path, it));
         }
       }
