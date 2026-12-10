@@ -41,7 +41,7 @@ export const SCENE = {
   sketchStrong: theme === "light" ? 0x000000 : 0xffffff,
 };
 
-if (typeof document !== "undefined") {
+if (typeof document !== "undefined" && document.documentElement) {
   document.documentElement.dataset.theme = theme;
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#f4f5f7" : theme === "amoled" ? "#000000" : "#1f2125");
 }
@@ -92,4 +92,4 @@ function applyAccent(c: string): void {
   window.dispatchEvent(new CustomEvent("sg-accent", { detail: c }));
 }
 
-if (typeof document !== "undefined") applyAccent(accent());
+if (typeof document !== "undefined" && document.documentElement) applyAccent(accent());
