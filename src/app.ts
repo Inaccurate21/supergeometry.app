@@ -56,6 +56,7 @@ import { SimplifyOp, SurfaceOp, UcsOp } from "./tools/surfaceOp";
 import { cutListOf, flatPatternOf, FlangeOp, FrameOp, MoldOp } from "./tools/sheetOps";
 import { CutLayoutTool, PrintOrientTool, PrintSplitOp } from "./tools/production";
 import { fitCalculator, GearOp, StdPartOp } from "./tools/mechOps";
+import { GeneratorOp, SupportsOp } from "./tools/generatorOps";
 import { backupAll, present, restoreAll, toggleVoice, workspaces } from "./ui/extras";
 import { DraftOp, PipeOp } from "./tools/draftPipe";
 import { showInterference, showProperties } from "./ui/inspectWindow";
@@ -2090,6 +2091,10 @@ export class App implements AppContext {
         return this.setTool(new PrintSplitOp(this, f.body, f));
       case "gear":
         return this.setTool(new GearOp(this, f.plane, f));
+      case "generator":
+        return this.setTool(new GeneratorOp(this, f.kind, f.plane, f));
+      case "supports":
+        return this.setTool(new SupportsOp(this, f.body, f));
       case "stdPart":
         return this.setTool(new StdPartOp(this, f.plane, f));
       case "frame":
@@ -2280,6 +2285,10 @@ export class App implements AppContext {
           { id: "stdPart", label: "Standard Part", icon: "hole", row: "Mechanical", sub: "screw, nut, washer, bearing, dowel", run: () => this.setTool(new StdPartOp(this, this.pickedPlane())) },
           { id: "fits", label: "Fits (ISO 286)", icon: "ruler", row: "Mechanical", sub: "hole and shaft limits", run: () => void fitCalculator(this) },
           { id: "gear", label: "Gear", icon: "patternCircular", row: "Mechanical", sub: "spur gear, or a meshing pair", run: () => this.setTool(new GearOp(this, null)) },
+          { id: "pulley", label: "Pulley & Belt", icon: "patternCircular", row: "Mechanical", sub: "timing pulleys (2 mm pitch) and the belt round them", run: () => this.setTool(new GeneratorOp(this, "pulley", this.pickedPlane())) },
+          { id: "knurl", label: "Knurl", icon: "thread", row: "Mechanical", sub: "a grip: diamond or straight", run: () => this.setTool(new GeneratorOp(this, "knurl", this.pickedPlane())) },
+          { id: "hinge", label: "Print-in-place Hinge", icon: "rotateAxis", row: "Production", sub: "printed in one piece, already together", run: () => this.setTool(new GeneratorOp(this, "hinge", this.pickedPlane())) },
+          { id: "supports", label: "Print Supports", icon: "pipe", row: "Production", sub: "columns under what overhangs", run: wait("Print Supports (tap the part)", ["face", "body"], () => this.setTool(new SupportsOp(this, bodiesOf(this.selection)[0] ?? ""))) },
           { id: "mold", label: "Mould", icon: "split", row: "Sheet & Frame", sub: "core and cavity round a part", run: wait("Mould (tap the part)", ["face", "body"], () => this.setTool(new MoldOp(this, bodiesOf(this.selection)[0] ?? ""))) },
           // Making it: a printer too small, a laser cutter, which way up to print.
           { id: "printSplit", label: "Split for Printing", icon: "split", row: "Production", sub: "two halves with pins", run: wait("Split for Printing (tap the part)", ["face", "body"], () => this.setTool(new PrintSplitOp(this, bodiesOf(this.selection)[0] ?? ""))) },

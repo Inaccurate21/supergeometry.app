@@ -1055,6 +1055,56 @@ export interface GearFeature extends FeatureBase {
 }
 
 /**
+ * Parts made from a few numbers (Create › Mechanical / Production), each on a plane - its middle at the plane's
+ * origin, up its normal:
+ * - knurl: a round grip, straight or diamond knurled, `diameter` across and `length` long, teeth `pitch` apart and
+ *   `depth` deep, a `bore` through it;
+ * - pulley: a timing pulley for a 2 mm pitch belt, `teeth` round it, `width` for the belt, flanges each side, a hub
+ *   (`hubD` across, `hubL` long) and a `bore`; with `teeth2`, a second pulley `centres` apart along X and the belt
+ *   round both (`belt`);
+ * - hinge: a hinge printed in one piece, already together: two leaves `leaf` wide and `thick` thick, `knuckles`
+ *   along its `length` (X), the pin `pin` across, everything that moves `clearance` apart.
+ */
+export interface GeneratorFeature extends FeatureBase {
+  type: "generator";
+  kind: "knurl" | "pulley" | "hinge";
+  plane: PlaneDef;
+  diameter?: number;
+  length?: number;
+  pitch?: number;
+  depth?: number;
+  pattern?: "straight" | "diamond";
+  bore?: number;
+  teeth?: number;
+  width?: number;
+  flanges?: boolean;
+  hubD?: number;
+  hubL?: number;
+  teeth2?: number;
+  centres?: number;
+  belt?: boolean;
+  leaf?: number;
+  thick?: number;
+  knuckles?: number;
+  pin?: number;
+  clearance?: number;
+}
+
+/**
+ * Supports for printing a part (a body of their own, made to print with it and broken off after): a column under
+ * each face that overhangs more than `angle` from the vertical, `spacing` apart, `column` across with a `tip` where
+ * it touches the part - down to the bed (the part's lowest point) or to the part below.
+ */
+export interface SupportsFeature extends FeatureBase {
+  type: "supports";
+  body: string;
+  angle: number;
+  spacing: number;
+  column: number;
+  tip: number;
+}
+
+/**
  * A standard part (doc/stdParts.ts): a screw, nut, washer, ball bearing or dowel of a size from the tables. It sits
  * on the plane: a screw's head on it, its shank down the other side of it (into the hole); a nut, washer or bearing
  * on it, its middle at the plane's origin.
@@ -1251,6 +1301,8 @@ export interface UcsFeature extends FeatureBase {
 export type Feature =
   | StdPartFeature
   | GearFeature
+  | GeneratorFeature
+  | SupportsFeature
   | MoldFeature
   | PrintSplitFeature
   | FrameFeature

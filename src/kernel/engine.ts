@@ -77,6 +77,7 @@ import { coneApexV, unrollFace } from "./unroll";
 import { looseFaces, offsetFaces, ruled, stitch } from "./surfaceOps";
 import { flangeParts, flatPattern } from "./sheetMetal";
 import { chainLoops, pinSpots } from "../production/cutting";
+import { beltLength, knuckleSpans, knurlOutline, knurlTeeth, pulleyOutline, pulleySizes, supportSpots, twoCircleHull, type P2 } from "./generators";
 import { centreDistance, gearFault, gearOutline, internalCutter, internalDistance, meshTurn, rackOutline, ringRoot } from "./gear";
 import { BEARING, DOWELS, HEX, SOCKET, WASHER } from "../doc/stdParts";
 import { cutList, frameLayout, frameSegments, halfSpace as slabOff, memberSolid, profileFault, profileName } from "./frame";
@@ -4036,6 +4037,141 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         }
       }
       bodies.set(f.body, next);
+      return;
+    }
+
+    case "generator": {
+      const n = norm(f.plane.normal);
+      const x0 = norm(f.plane.xDir);
+      const y0 = cross(n, x0);
+      const o = f.plane.origin;
+      const P = (u: number, v: number, w = 0): Vec3 => add(o, add(add(scale(x0, u), scale(y0, v)), scale(n, w)));
+      const prism = (pts: P2[], z0: number, z1: number) => basicFaceExtrusion(makePolygon(pts.map(([u, v]) => P(u, v, z0))), new Vector(scale(n, z1 - z0))) as Shape3D;
+      const round = (r: number, z0: number, z1: number, cu = 0, cv = 0) => makeCylinder(r, z1 - z0, P(cu, cv, z0), n) as Shape3D;
+      const pos = (v: number | undefined, what: string) => {
+        if (!(Number(v) > 0)) throw new Error(`${what} must be more than 0`);
+        return Number(v);
+      };
+      if (f.kind === "knurl") {
+        const D = pos(f.diameter, "The diameter");
+        const L = pos(f.length, "The length");
+        const pitch = pos(f.pitch, "The pitch");
+        const depth = pos(f.depth, "The depth");
+        if (depth >= D / 4) throw new Error("The knurl is too deep for the diameter");
+        const bore = f.bore ?? 0;
+        if (bore >= D - 2 * depth - 0.4) throw new Error("The bore is too big: it reaches the knurl");
+        const teeth = knurlTeeth(D, pitch);
+        const outline = knurlOutline(D / 2, teeth, depth);
+        let part: Shape3D;
+        if ((f.pattern ?? "diamond") === "straight") part = prism(outline, 0, L);
+        else {
+          // Diamond: two knurls twisted opposite ways (30° to the axis), where both are.
+          const twist = (sign: number) => {
+            const total = Math.min(Math.PI * 0.9, (L * Math.tan(Math.PI / 6)) / (D / 2)) * sign;
+            const steps = Math.max(2, Math.ceil(Math.abs(total) / 0.12));
+            const wires = Array.from({ length: steps + 1 }, (_, i) => {
+              const a = (total * i) / steps;
+              const z = (L * i) / steps;
+              return makePolygon(outline.map(([u, v]) => P(u * Math.cos(a) - v * Math.sin(a), u * Math.sin(a) + v * Math.cos(a), z))).outerWire();
+            });
+            return loft(wires, { ruled: true }) as Shape3D;
+          };
+          try {
+            part = fuzzyBoolean("common", twist(1), twist(-1)) as Shape3D;
+            if (!part || !part.faces.length) throw new Error("empty");
+          } catch {
+            part = prism(outline, 0, L);
+            editNotes.push("The diamond knurl could not be made at these sizes: it is straight.");
+          }
+        }
+        if (bore > 0) part = fuzzyBoolean("cut", part, round(bore / 2, -1, L + 1)) as Shape3D;
+        editNotes.push(`${teeth} teeth round it.`);
+        bodies.set(f.id, part);
+        return;
+      }
+      if (f.kind === "pulley") {
+        const teeth = Math.round(pos(f.teeth, "The teeth"));
+        if (teeth < 10 || teeth > 200) throw new Error("A pulley has from 10 to 200 teeth");
+        const W = pos(f.width, "The width");
+        const bore = f.bore ?? 0;
+        const make = (t: number, cu: number) => {
+          const { outsideD } = pulleySizes(t);
+          if (bore >= outsideD - 2) throw new Error(`The bore is too big for ${t} teeth`);
+          let p = prism(pulleyOutline(t).map(([u, v]) => [u + cu, v] as P2), 0, W);
+          if (f.flanges ?? true) {
+            p = fuzzyBoolean("fuse", p, round(outsideD / 2 + 1.5, -1, 0, cu)) as Shape3D;
+            p = fuzzyBoolean("fuse", p, round(outsideD / 2 + 1.5, W, W + 1, cu)) as Shape3D;
+          }
+          const hubL = f.hubL ?? 0;
+          const hubD = f.hubD ?? 0;
+          const base = f.flanges ?? true ? -1 : 0;
+          if (hubL > 0 && hubD > bore) p = fuzzyBoolean("fuse", p, round(hubD / 2, base - hubL, base + 0.01, cu)) as Shape3D;
+          if (bore > 0) p = fuzzyBoolean("cut", p, round(bore / 2, base - hubL - 1, W + 2, cu)) as Shape3D;
+          return p;
+        };
+        bodies.set(f.id, make(teeth, 0));
+        const t2 = Math.round(f.teeth2 ?? 0);
+        if (t2 >= 10) {
+          const C = pos(f.centres, "The distance between the pulleys");
+          const d1 = pulleySizes(teeth);
+          const d2 = pulleySizes(t2);
+          if (C <= (d1.outsideD + d2.outsideD) / 2 + 3) throw new Error("The pulleys are too close: they touch");
+          bodies.set(`${f.id}:2`, make(t2, C));
+          const L = beltLength(d1.pitchD, d2.pitchD, C);
+          editNotes.push(`Belt (2 mm pitch): ${+L.toFixed(1)} mm, ${+(L / 2).toFixed(1)} teeth - a closed belt of ${Math.round(L / 2)} teeth (${Math.round(L / 2) * 2} mm) fits; ratio ${teeth}:${t2}.`);
+          if (f.belt ?? true) {
+            const outer = twoCircleHull(d1.outsideD / 2 + 1.0, [C, 0], d2.outsideD / 2 + 1.0);
+            const inner = twoCircleHull(d1.outsideD / 2 + 0.05, [C, 0], d2.outsideD / 2 + 0.05);
+            bodies.set(`${f.id}:3`, fuzzyBoolean("cut", prism(outer, 0.3, W - 0.3), prism(inner, -1, W + 1)) as Shape3D);
+          }
+        }
+        return;
+      }
+      // A hinge printed in one piece: leaf A with its knuckles and the pin, leaf B with its knuckles round the pin.
+      const L = pos(f.length, "The length");
+      const w = pos(f.leaf, "The leaf's width");
+      const t = pos(f.thick, "The thickness");
+      const dp = pos(f.pin, "The pin");
+      const c = pos(f.clearance, "The clearance");
+      const Do = Math.max(t, dp + 2 * Math.max(1.2, c + 0.8));
+      const spans = knuckleSpans(L, f.knuckles ?? 5, c);
+      if (spans.some(([a, b]) => b - a < 1.5)) throw new Error("Too many knuckles for the length");
+      const along = (r: number, a: number, b: number) => makeCylinder(r, b - a, P(a, 0, Do / 2), x0) as Shape3D;
+      let A = prism([[0, -w], [L, -w], [L, 0], [0, 0]], 0, t);
+      let B = prism([[0, 0], [L, 0], [L, w], [0, w]], 0, t);
+      spans.forEach(([a, b], i) => {
+        const clear = along(Do / 2 + c, a - c / 2, b + c / 2);
+        if (i % 2 === 0) B = fuzzyBoolean("cut", B, clear) as Shape3D;
+        else A = fuzzyBoolean("cut", A, clear) as Shape3D;
+      });
+      spans.forEach(([a, b], i) => {
+        if (i % 2 === 0) A = fuzzyBoolean("fuse", A, along(Do / 2, a, b)) as Shape3D;
+        else B = fuzzyBoolean("fuse", B, along(Do / 2, a, b)) as Shape3D;
+      });
+      A = fuzzyBoolean("fuse", A, along(dp / 2, 0, L)) as Shape3D;
+      B = fuzzyBoolean("cut", B, along(dp / 2 + c, -1, L + 1)) as Shape3D;
+      bodies.set(f.id, A);
+      bodies.set(`${f.id}:2`, B);
+      editNotes.push(`Print it flat as it lies, both leaves at once: ${+c.toFixed(2)} mm between the parts that move.`);
+      return;
+    }
+
+    case "supports": {
+      const body = need(bodies, f.body);
+      if (!(f.spacing > 0.5)) throw new Error("The supports must be at least 0.5 mm apart");
+      if (!(f.column > 0 && f.tip > 0)) throw new Error("The columns and their tips need a size");
+      const m = body.mesh({ tolerance: 0.1, angularTolerance: 0.35 });
+      const spots = supportSpots(m.vertices, m.triangles, f.angle, f.spacing);
+      if (!spots.length) throw new Error(`Nothing on it overhangs more than ${f.angle}°: it needs no supports`);
+      const parts: Shape3D[] = [];
+      for (const { top, foot } of spots) {
+        const h = top[2] - foot;
+        const tip = Math.min(1.2, h * 0.35);
+        parts.push(makeCylinder(f.column / 2, h - tip, [top[0], top[1], foot], [0, 0, 1]) as Shape3D);
+        parts.push(makeCylinder(f.tip / 2, tip, [top[0], top[1], top[2] - tip], [0, 0, 1]) as Shape3D);
+      }
+      bodies.set(f.id, makeCompound(parts) as unknown as Shape3D);
+      editNotes.push(`${spots.length} supports${spots.length >= 800 ? " (the most there can be: make them further apart)" : ""}.`);
       return;
     }
 
