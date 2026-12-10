@@ -103,6 +103,16 @@ export interface Settings {
   ribbonSketch: string[];
   ribbonPins: Record<string, string[]>;
   ribbonCustom: { id: string; name: string; paths: string[] }[];
+  /** Workspaces (src/ui/extras.ts): the bars, the ribbon and the wheel kept under a name; the one in use. */
+  workspaces: { name: string; data: Partial<Settings> }[];
+  workspace: string;
+  /** What a printed part costs (Materials' print estimate): filament per kg, the printer's power and time. */
+  printPrice: number;
+  printCurrency: string;
+  printFlow: number;
+  printWatts: number;
+  printKwh: number;
+  printHourly: number;
   /** File → Open's projects: a drum that turns (a phone), tiles in rows over most of the screen (a computer), or by the screen. */
   libraryLayout: "auto" | "wheel" | "tiles";
   /** The drawing sheet's colours on the screen: as the app's theme, white paper, dark, blueprint, or one's own two. */
@@ -431,6 +441,14 @@ const DEFAULTS: Settings = {
   ribbonSketch: [],
   ribbonPins: {},
   ribbonCustom: [],
+  workspaces: [],
+  workspace: "",
+  printPrice: 90,
+  printCurrency: "zł",
+  printFlow: 8,
+  printWatts: 120,
+  printKwh: 1.1,
+  printHourly: 0,
   libraryLayout: "auto",
   sheetLook: "theme",
   touchHold: "radial",

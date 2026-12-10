@@ -245,3 +245,17 @@ export function printEstimate(m: MaterialDef, volumeMM3: number, areaMM2: number
 
 /** A plastic one prints from a reel (FDM): its printed mass is worth showing. */
 export const printable = (m: MaterialDef | undefined): boolean => !!m && m.category === "Plastic" && !/resin|rubber|silicone|epoxy|ptfe|hdpe|ldpe|pvc/i.test(`${m.id} ${m.name}`);
+
+/**
+ * What a printed part costs: the filament (its mass at the price of a kilogram), the electricity over the print's
+ * time, and the printer's own time if it is charged by the hour. The time from the plastic's volume and how much the
+ * printer lays down a second (mm³/s - about 8 on an ordinary printer, 20 and more on a fast one), plus a tenth for
+ * moves between lines: an estimate, as the material's is.
+ */
+export function printCost(kg: number, plasticMM3: number, o: { pricePerKg: number; flow: number; watts: number; perKwh: number; perHour: number }): { hours: number; filament: number; energy: number; machine: number; total: number } {
+  const hours = o.flow > 0 ? (plasticMM3 / o.flow / 3600) * 1.1 : 0;
+  const filament = kg * Math.max(0, o.pricePerKg);
+  const energy = (hours * Math.max(0, o.watts)) / 1000 * Math.max(0, o.perKwh);
+  const machine = hours * Math.max(0, o.perHour);
+  return { hours, filament, energy, machine, total: filament + energy + machine };
+}

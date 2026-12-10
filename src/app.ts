@@ -56,6 +56,7 @@ import { SimplifyOp, SurfaceOp, UcsOp } from "./tools/surfaceOp";
 import { cutListOf, flatPatternOf, FlangeOp, FrameOp, MoldOp } from "./tools/sheetOps";
 import { CutLayoutTool, PrintOrientTool, PrintSplitOp } from "./tools/production";
 import { fitCalculator, GearOp, StdPartOp } from "./tools/mechOps";
+import { backupAll, present, restoreAll, toggleVoice, workspaces } from "./ui/extras";
 import { DraftOp, PipeOp } from "./tools/draftPipe";
 import { showInterference, showProperties } from "./ui/inspectWindow";
 import { dist, dot, len, scale, sub, xDirFor } from "./geom";
@@ -2908,6 +2909,32 @@ export class App implements AppContext {
     const moreItem = (id: string, fn: () => void) => on(id, () => ((more.hidden = true), fn()));
     moreItem("m-settings", () => openAppSettings());
     moreItem("m-bars", () => this.ui.editBars());
+    moreItem("m-workspaces", () => workspaces(() => this.ui.applyBars()));
+    moreItem("m-present", () =>
+      present({
+        views: () => this.store.doc.views,
+        restore: (v) => this.view.cam.restore(v),
+        orbit: (dx) => (this.view.cam.orbit(dx, 0), this.view.requestRender()),
+        fit: () => this.fit(),
+      }),
+    );
+    moreItem("m-voice", () =>
+      toggleVoice({
+        tools: () => this.allTools(),
+        toast: (t, k) => this.ui.toast(t, k),
+        words: () => ({
+          Undo: () => this.undo(),
+          Redo: () => this.redo(),
+          "Fit the view": () => this.fit(),
+          Done: () => document.querySelector<HTMLButtonElement>("#sentence .sn-done")?.click(),
+          OK: () => document.querySelector<HTMLButtonElement>("#sentence .sn-done")?.click(),
+          Cancel: () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+          "Stop listening": () => toggleVoice({ tools: () => [], toast: (t) => this.ui.toast(t), words: () => ({}) }),
+        }),
+      }),
+    );
+    on("m-backup", () => ((menu.hidden = true), void backupAll((t, k) => this.ui.toast(t, k))));
+    on("m-restore", () => ((menu.hidden = true), void restoreAll((t, k) => this.ui.toast(t, k), () => undefined)));
     // Fullscreen (the label follows the state; Esc also leaves it).
     const fs = document.getElementById("m-fullscreen")!;
     const doc = document as Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => void };

@@ -12453,3 +12453,90 @@ html body #ribbon #topbar {
   height: 30px;
   line-height: 30px;
 }
+
+/* Presenting (More › Present): the model alone - every bar and panel away, a few buttons at the bottom that fade. */
+body.presenting #topbar,
+body.presenting #ribbon,
+body.presenting #sentence,
+body.presenting #sentence-thread,
+body.presenting #left-col,
+body.presenting #right-col,
+body.presenting #items,
+body.presenting #history,
+body.presenting #undo-dock,
+body.presenting #viewcube-host,
+body.presenting #ai-btn,
+body.presenting #hint,
+body.presenting #warn,
+body.presenting #pins,
+body.presenting #tabs-bar {
+  display: none !important;
+}
+.present-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(18px + var(--safe-b));
+  transform: translateX(-50%);
+  z-index: 4000;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  background: var(--chrome-solid);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--text);
+  transition: opacity 0.6s;
+}
+.present-bar.faded {
+  opacity: 0;
+}
+.present-bar.faded:hover {
+  opacity: 1;
+}
+.present-btn {
+  font: inherit;
+  min-width: 36px;
+  height: 34px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  font-size: 15px;
+}
+.present-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.present-btn.on {
+  color: var(--accent);
+}
+.present-name {
+  font-size: 13px;
+  color: var(--muted);
+  padding: 0 10px;
+  white-space: nowrap;
+}
+/* Listening for voice commands: a red dot on More, where they are switched off. */
+body.voice-on #more-btn::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--danger);
+  vertical-align: middle;
+}
+.ws-now {
+  color: var(--accent);
+}
+.bim-cost-in {
+  width: 76px;
+  font: inherit;
+  padding: 3px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+}

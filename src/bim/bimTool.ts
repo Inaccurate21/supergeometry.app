@@ -12,7 +12,7 @@ import { caretToEnd, textField } from "../ui/textField";
 import { icons } from "../ui/icons";
 import type { ToolPointer } from "../view/input";
 import { hitToSel, type AppContext, type Sel, type Tool } from "../tools/tool";
-import { allMaterials, assignMaterial, fmtMass, fmtVolume, massOf, MATERIAL_CLASSES, materialOf, materialRows, printable, printEstimate } from "./materials";
+import { allMaterials, assignMaterial, fmtMass, fmtVolume, massOf, MATERIAL_CLASSES, materialOf, materialRows, printable, printCost, printEstimate } from "./materials";
 import { settings } from "../settings";
 
 export { fmtArea, fmtMass, fmtVolume } from "./materials";
@@ -317,6 +317,42 @@ export class BimTool implements Tool {
         slider("Infill", s0.printInfill, 0, 1, 0.05, (v) => `${Math.round(v * 100)}%`, (v) => settings.set("printInfill", v)),
         slider("Walls", s0.printWalls, 0.4, 4, 0.4, (v) => `${v.toFixed(1)} mm`, (v) => settings.set("printWalls", v)),
       );
+      // What it costs: filament, electricity, the printer's time - each price yours to set.
+      let plastic = 0;
+      for (const id of printed) {
+        const p = this.props.get(id)!;
+        const shell = Math.min(p.volume, p.area * s0.printWalls);
+        plastic += shell + Math.max(0, p.volume - shell) * s0.printInfill;
+      }
+      const c = printCost(kg, plastic, { pricePerKg: s0.printPrice, flow: s0.printFlow, watts: s0.printWatts, perKwh: s0.printKwh, perHour: s0.printHourly });
+      const cur = s0.printCurrency || "";
+      const money = (v: number) => `${v.toFixed(2)} ${cur}`.trim();
+      const hm = `${Math.floor(c.hours)} h ${String(Math.round((c.hours % 1) * 60)).padStart(2, "0")} min`;
+      pr.append(el("div", "bim-print-head", `Cost ≈ ${money(c.total)} · time ≈ ${hm}`), el("div", "bim-sub", `Filament ${money(c.filament)} · electricity ${money(c.energy)}${c.machine ? ` · printer ${money(c.machine)}` : ""}`));
+      const field = (label: string, key: "printPrice" | "printFlow" | "printWatts" | "printKwh" | "printHourly", unit: string) => {
+        const row = el("label", "bim-print-row");
+        const input = document.createElement("input");
+        input.type = "number";
+        input.min = "0";
+        input.step = "any";
+        input.value = String(s0[key]);
+        input.className = "bim-cost-in";
+        input.addEventListener("change", () => {
+          const v = Number(input.value.replace(",", "."));
+          if (Number.isFinite(v) && v >= 0) settings.set(key, v);
+          this.render();
+        });
+        row.append(el("span", "", label), input, el("span", "bim-print-val", unit));
+        return row;
+      };
+      const curIn = document.createElement("input");
+      curIn.value = cur;
+      curIn.className = "bim-cost-in";
+      curIn.maxLength = 4;
+      curIn.addEventListener("change", () => (settings.set("printCurrency", curIn.value.trim()), this.render()));
+      const curRow = el("label", "bim-print-row");
+      curRow.append(el("span", "", "Currency"), curIn, el("span", "bim-print-val", ""));
+      pr.append(field("Filament price", "printPrice", `${cur}/kg`), field("Printer lays down", "printFlow", "mm³/s"), field("Printer's power", "printWatts", "W"), field("Electricity", "printKwh", `${cur}/kWh`), field("Printer's time", "printHourly", `${cur}/h`), curRow);
       left.append(pr);
     }
 
