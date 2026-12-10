@@ -109,14 +109,14 @@ export class GeneratorOp extends FeatureOp<GeneratorFeature> {
       const bad = springFault(spec);
       const plan = bad ? null : springPlan(spec);
       return [
-        { type: "choice", label: "Kind", value: sk, options: [{ id: "compression", label: "Compression", demo: "spring" }, { id: "extension", label: "Extension", demo: "spring" }, { id: "torsion", label: "Torsion", demo: "spring" }], onChange: (v) => ((f.spring = v as GeneratorFeature["spring"]), again()) },
+        { type: "choice", label: "Kind", value: sk, options: [{ id: "compression", label: "Compression", demo: "spring" }, { id: "extension", label: "Extension (loops)", demo: "spring" }, { id: "torsion", label: "Torsion (legs)", demo: "spring" }], onChange: (v) => ((f.spring = v as GeneratorFeature["spring"]), again()) },
         this.num("Coil Ø (to the wire's middle)", "diameter", "length", { min: 0.5, onInput: on }),
         this.num("Wire Ø", "wire", "length", { min: 0.1, onInput: on }),
         this.num(sk === "torsion" ? "Turns (a part turn sets the legs' angle)" : "Active turns", "turns", "number", { min: 0.5, onInput: on }),
         ...(sk === "compression"
           ? [
               this.num("Pitch (one turn's rise)", "pitch", "length", { min: 0.1, onInput: on }),
-              { type: "choice", label: "Ends", value: f.ends ?? "ground", options: [{ id: "open", label: "Open" }, { id: "closed", label: "Closed" }, { id: "ground", label: "Closed and ground" }], onChange: (v: string) => ((f.ends = v as GeneratorFeature["ends"]), again()) } as PanelItem,
+              { type: "choice", label: "Ends", value: f.ends ?? "ground", options: [{ id: "open", label: "Open ends" }, { id: "closed", label: "Closed ends" }, { id: "ground", label: "Closed and ground" }], onChange: (v: string) => ((f.ends = v as GeneratorFeature["ends"]), again()) } as PanelItem,
             ]
           : []),
         ...(sk === "torsion" ? [this.num("Leg length", "leg", "length", { min: 0.5, onInput: on })] : []),
