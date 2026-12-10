@@ -1487,4 +1487,7 @@ export interface OutlineOffset {
    * those that join end to end as one run, their corners kept (several edges, not the whole loop).
    */
   also?: Vec2[];
+  /** With `also`: a closed one (a hole's rim) grows or shrinks as the first does. Missing (made before this was so):
+   *  the side is told by the middle of them all, and two holes side by side went different ways. */
+  ownWay?: boolean;
 }

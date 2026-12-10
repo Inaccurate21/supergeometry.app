@@ -1150,9 +1150,10 @@ export function offsetChain(entities: SketchEntity[], id: string, d: number): Sk
  * Several curves offset together by `d`, the first the way it would go alone. Those that join end to end go as one
  * run - trimmed or carried on to meet again at their corners, as a whole outline's are (offsetChain) - and a run
  * apart from the first goes to the same side of the lot as the first did (towards the middle of them all, or away
- * from it). What would collapse is left out.
+ * from it). What would collapse is left out. `ownWay`: a closed shape apart from a first closed one grows or shrinks
+ * as the first did (false: by the middle of them all, as outline offsets saved before this did).
  */
-export function offsetSeveral(picked: SketchEntity[], d: number): SketchEntity[] {
+export function offsetSeveral(picked: SketchEntity[], d: number, ownWay = true): SketchEntity[] {
   const list = picked.filter((e, i) => picked.findIndex((x) => x.id === e.id) === i);
   if (!list.length) return [];
   // (Dashed ones join runs like the others: whether what comes out is dashed is the caller's to say.)
@@ -1196,8 +1197,19 @@ export function offsetSeveral(picked: SketchEntity[], d: number): SketchEntity[]
     return Math.abs(dd) < Math.abs(d) * 1e-6 ? 0 : Math.sign(dd);
   };
   const lead = away(first, out);
+  // A closed shape on its own (a circle, a rectangle) apart from a first one that is too: it grows or shrinks as the
+  // first did. (Told by the middle of them all, two circles side by side, offset 2, were one 2 bigger and the other
+  // 2 smaller.)
+  const shut = (es: SketchEntity[]) => es.length === 1 && isShut(es[0]);
+  const size = (es: SketchEntity[]) => Math.abs(signedArea(entityPrims(es[0]).flatMap((p) => samplePrim(p, 0, 1).slice(0, -1))));
+  const grows = ownWay && shut(first) && out.length === 1 && shut(out) ? Math.sign(size(out) - size(first)) : 0;
   for (const run of rest) {
     const [a, b] = [make(run, run[0].id, d), make(run, run[0].id, -d)];
+    if (grows && shut(run)) {
+      const way = (m: SketchEntity[]) => (m.length === 1 && shut(m) ? Math.sign(size(m) - size(run)) : 0);
+      out = [...out, ...(way(a) === grows ? a : way(b) === grows ? b : [])];
+      continue;
+    }
     out = [...out, ...(lead && b.length && away(run, b) === lead && away(run, a) !== lead ? b : a.length ? a : b)];
   }
   return out;
@@ -1486,6 +1498,10 @@ function offsetPolyline(e: Extract<SketchEntity, { kind: "polyline" }>, d: numbe
   }
   return null;
 }
+
+/** A curve that closes on itself, whole (a circle, a rectangle, a closed spline). */
+const isShut = (e: SketchEntity): boolean =>
+  e.kind === "circle" || e.kind === "rect" || e.kind === "polygon" || (e.kind === "ellipse" && e.sweep === undefined) || ((e.kind === "polyline" || e.kind === "spline") && !!e.closed);
 
 function signedArea(p: Vec2[]): number {
   let a = 0;
@@ -2280,7 +2296,7 @@ export function outlineOffsetCurves(boundary: SketchEntity[], links: OutlineOffs
     if (!seed) continue;
     let made: SketchEntity[] = [];
     // (Several edges picked one by one: together, the ones that join as one run.)
-    if (o.single && o.also?.length) made = offsetSeveral([seed, ...o.also.map(nearest).filter((e): e is SketchEntity => !!e)], o.distance);
+    if (o.single && o.also?.length) made = offsetSeveral([seed, ...o.also.map(nearest).filter((e): e is SketchEntity => !!e)], o.distance, !!o.ownWay);
     else if (!o.single && (seed.kind === "line" || seed.kind === "arc" || (seed.kind === "spline" && !seed.closed) || (seed.kind === "ellipse" && seed.sweep !== undefined))) made = offsetChain(boundary, seed.id, o.distance)?.slice(boundary.length) ?? [];
     else {
       const one = offsetEntity(seed, o.distance);

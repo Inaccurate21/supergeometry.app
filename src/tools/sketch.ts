@@ -7028,7 +7028,7 @@ export class SketchTool implements Tool {
     // (Of the face's own outline: Edge is just the edge tapped, Chain the whole loop it is part of.)
     if (id?.startsWith("bnd-") && this.edit.offsetAt) {
       const also = this.offsetExtras().map((m) => m.at);
-      return outlineOffsetCurves(this.outline, [{ id: "new", distance: memory.offset, at: this.edit.offsetAt, ...(memory.offsetMode === "edge" ? { single: true, ...(also.length ? { also } : {}) } : {}) }]);
+      return outlineOffsetCurves(this.outline, [{ id: "new", distance: memory.offset, at: this.edit.offsetAt, ...(memory.offsetMode === "edge" ? { single: true, ...(also.length ? { also, ownWay: true } : {}) } : {}) }]);
     }
     // (Of an offset of the face's edge: that edge offset again, this much further than the first.)
     if (id?.startsWith("lnk-") && this.edit.offsetLink) {
@@ -7329,7 +7329,7 @@ export class SketchTool implements Tool {
     // Of the face's outline: kept as a link to it, not as curves of their own.
     if (this.edit.offsetOf?.startsWith("bnd-") && this.edit.offsetAt) {
       const also = this.offsetExtras().map((m) => m.at);
-      const link = { id: uid(), distance: memory.offset, at: this.edit.offsetAt, ...(memory.offsetMode === "edge" ? { single: true, ...(also.length ? { also } : {}) } : {}) };
+      const link = { id: uid(), distance: memory.offset, at: this.edit.offsetAt, ...(memory.offsetMode === "edge" ? { single: true, ...(also.length ? { also, ownWay: true } : {}) } : {}) };
       // (Nothing drawn on it yet: the sketch is made with the offset in it - one step.)
       if (!this.sketchId) {
         const f: SketchFeature = { ...(this.pending ?? this.app.store.newIdentity("sketch")), type: "sketch", plane: this.plane!, attachedTo: this.attachedTo, onPlane: this.onPlane, entities: [], constraints: [], outlineOffsets: [link] };

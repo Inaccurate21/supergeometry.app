@@ -83,5 +83,24 @@ const L = line("l", [0, 30], [0, 0]);
   const whole = lines(outlineOffsetCurves(outline, [{ id: "o", distance: -5, at: [20, 0] }]));
   check("  the whole loop (Chain): as before, four lines", whole.length === 4, whole.length);
 }
+{
+  // Circles side by side (r 5 at x -20, 0, 20) offset together: each grows by 2 as the first does, or each shrinks.
+  // (Told by the middle of them all, the one at x 20 went the other way.)
+  const C = (id: string, x: number): SketchEntity => ({ id, kind: "circle", center: [x, 0], radius: 5 });
+  const radii = (es: SketchEntity[]) => es.map((e) => (e.kind === "circle" ? e.radius : NaN));
+  for (const [d, r] of [[2, 7], [-2, 3]]) {
+    const made = radii(offsetSeveral([C("a", -20), C("b", 0), C("c", 20)], d));
+    check(`three circles in a row, ${d}: all r ${r}`, made.length === 3 && made.every((x) => near(x, r, 1e-9)), made);
+  }
+  const rect = { id: "q", kind: "rect", center: [40, 0], w: 10, h: 10, rotation: 0 } as SketchEntity;
+  const mixed = offsetSeveral([C("a", -20), rect], 2);
+  check("  a circle and a square beside it, 2: both bigger", mixed.length === 2 && near(radii(mixed)[0], 7, 1e-9) && mixed[1].kind === "rect" && near(mixed[1].w, 14, 1e-9), mixed);
+  // On a face's outline, two holes' rims: tapped now, both grow; a link saved before (no ownWay) builds as it did.
+  const rims = [C("bnd-a", -20), C("bnd-b", 20)];
+  const now = radii(outlineOffsetCurves(rims, [{ id: "o", distance: 2, at: [-25, 0], single: true, also: [[15, 0]], ownWay: true }]));
+  check("  two holes' rims on a face, 2: both r 7", now.length === 2 && now.every((x) => near(x, 7, 1e-9)), now);
+  const was = radii(outlineOffsetCurves(rims, [{ id: "o", distance: 2, at: [-25, 0], single: true, also: [[15, 0]] }]));
+  check("  ... a link saved before: as it was built", was.length === 2 && near(was[0], 7, 1e-9) && near(was[1], 3, 1e-9), was);
+}
 
 done();
