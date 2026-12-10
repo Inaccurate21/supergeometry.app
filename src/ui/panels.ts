@@ -117,6 +117,30 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
         play("Play between parts that move (mm)", "printPlayMoving"),
         el("div", "pop-note", "New bolts and nuts, lips, snaps, split pins and hinges start with these gaps. Print a test piece once and set what your printer needs: 0.1-0.3 mm for a fit, 0.3-0.5 mm for parts that turn."),
       );
+      // STL files lighter: their triangles thinned out where the surface is flat or nearly so.
+      const keepRow = segRow(
+        "STL: triangles kept",
+        String(s.stlKeep),
+        [
+          ["1", "All"],
+          ["0.5", "50%"],
+          ["0.25", "25%"],
+          ["0.1", "10%"],
+        ],
+        (v) => settings.set("stlKeep", Number(v)),
+      );
+      keepRow.dataset.demo = "stlDecimate";
+      const most = el("label", "pop-row");
+      most.append(el("span", "", "STL: a point moved at most (mm)"));
+      const mf = textField("pop-input");
+      mf.inputMode = "decimal";
+      mf.value = String(s.stlMost);
+      mf.addEventListener("change", () => {
+        const v = Number(mf.value.replace(",", "."));
+        if (v > 0 && v < 10) settings.set("stlMost", v);
+      });
+      most.append(mf);
+      host.append(keepRow, most, el("div", "pop-note", "Fewer triangles where the surface is flat or gently curved; edges, corners and small details stay. A smaller file for a slicer or for sending."));
       // Not locked, the size follows the zoom while this is open: the row, the box and the note say the squares'
       // size as it is now. They said the size it was when the window opened.
       if (!s.gridLocked) {

@@ -64,6 +64,7 @@ import { backupAll, present, restoreAll, toggleVoice, workspaces } from "./ui/ex
 import { DraftOp, PipeOp } from "./tools/draftPipe";
 import { showInterference, showProperties } from "./ui/inspectWindow";
 import { showStackup } from "./ui/stackWindow";
+import { decimate, stlOf } from "./io/decimate";
 import { dist, dot, len, scale, sub, xDirFor } from "./geom";
 import { entityWorldPolylines } from "./sketch/curves";
 import { FreeformTool } from "./tools/freeform";
@@ -4418,7 +4419,17 @@ export class App implements AppContext {
     if (!take.length) return this.ui.toast("Nothing to export");
     try {
       this.ui.setStatus(`Exporting ${bodies.length ? `${bodies.length} bod${bodies.length > 1 ? "ies" : "y"} as ` : ""}${format.toUpperCase()}…`);
-      const blob = await this.kernel.export(this.store.doc.features, format, take, this.store.doc.colors, this.store.doc.names);
+      let blob = await this.kernel.export(this.store.doc.features, format, take, this.store.doc.colors, this.store.doc.names);
+      const keep = settings.value.stlKeep;
+      if (format === "stl" && keep < 1) {
+        // Lighter: each body's mesh thinned out (the shape held to within the distance set), written here.
+        const meshes = JSON.parse(await (await this.kernel.export(this.store.doc.features, "mesh", take)).text()) as { positions: number[]; indices: number[] }[];
+        const before = meshes.reduce((n, m) => n + m.indices.length / 3, 0);
+        const thin = meshes.map((m) => decimate(m, keep, settings.value.stlMost));
+        const after = thin.reduce((n, m) => n + m.indices.length / 3, 0);
+        blob = new Blob([stlOf(thin) as BlobPart], { type: "application/sla" });
+        this.ui.toast(`STL: ${after.toLocaleString()} triangles of ${before.toLocaleString()}`);
+      }
       await this.deliver(blob, `${this.exportName(take)}.${format === "step" ? "step" : "stl"}`, how);
     } catch (err) {
       this.ui.toast(`Export failed: ${(err as Error).message}`, "error");

@@ -114,6 +114,10 @@ export interface Settings {
   /** The printer's play: the gap left between parts that fit together (a bolt's hole, a lip, a snap, a pin), and between parts printed together that move (a hinge). */
   printPlay: number;
   printPlayMoving: number;
+  /** STL files simplified: about this share of the triangles kept (1: all, as meshed). */
+  stlKeep: number;
+  /** …and no point moved further than this from the surface (mm). */
+  stlMost: number;
   /** A sketch's grid: squares, or an isometric one (lines at 30°, 90° and 150°) to draw parts as seen in isometric. */
   sketchGrid: "square" | "iso";
   /** The right mouse button over nothing repeats the last command (over a thing: its menu, as always). */
@@ -495,6 +499,8 @@ const DEFAULTS: Settings = {
   repeatOnRight: false,
   printPlay: 0.2,
   printPlayMoving: 0.4,
+  stlKeep: 1,
+  stlMost: 0.05,
   sketchGrid: "square",
   ownBars: [],
   ribbon: false,

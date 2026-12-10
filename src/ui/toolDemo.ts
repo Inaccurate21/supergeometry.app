@@ -3000,6 +3000,30 @@ Object.assign(DEMOS, {
     s.text(q(0, 7.6), "50.8", "#1d2433", "rgba(0,0,0,0)");
     if (t > 0.5) s.text(q(0, 2.4), "[2″]", "#178a4a", "rgba(0,0,0,0)");
   },
+  stlDecimate: (t: number, s: Scene) => {
+    // A plate's top, meshed finely, its triangles thinned out where it is flat - its rounded end keeps its own.
+    ground(s);
+    say(s, t, 0, "STL triangles kept: a part meshed finely has many triangles where it is flat...");
+    say(s, t, 0.45, "...thinned out there, the rounded end kept as it was: a smaller file, the same shape.");
+    s.box([-16, -8, 0], [8, 8, 4], GREY);
+    s.cyl([8, 0], 8, 0, 4, GREY);
+    const k = span(t, 0.45, 0.8);
+    const n = Math.max(1, Math.round(lerp(12, 1, k)));
+    const W = "#1d2433";
+    // (The flat top: a grid of triangles, fewer as it goes.)
+    for (let i = 0; i <= n; i++) {
+      const x = -16 + (24 * i) / n;
+      s.line([x, -8, 4.02], [x, 8, 4.02], W, false, 0.6, 5);
+    }
+    for (let j = 0; j <= Math.max(1, Math.round(n / 2)); j++) {
+      const y = -8 + (16 * j) / Math.max(1, Math.round(n / 2));
+      s.line([-16, y, 4.02], [8, y, 4.02], W, false, 0.6, 5);
+    }
+    for (let i = 0; i < n; i++) s.line([-16 + (24 * i) / n, -8, 4.02], [-16 + (24 * (i + 1)) / n, 8, 4.02], W, false, 0.6, 5);
+    // (The round end: its fan of triangles stays.)
+    for (let a = -90; a <= 90; a += 15) s.line([8, 0, 4.02], [8 + 8 * Math.cos((a * Math.PI) / 180), 8 * Math.sin((a * Math.PI) / 180), 4.02], PICK, false, 0.6, 5);
+    s.text([0, 0, 12], k > 0.98 ? "1 214 ▲" : `${Math.round(lerp(4860, 1214, k))} ▲`, k > 0.98 ? ADD : "#ffffff");
+  },
   interference: (t: number, s: Scene) => {
     ground(s);
     const h = new Hand(s, t);
