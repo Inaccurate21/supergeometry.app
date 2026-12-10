@@ -1,0 +1,265 @@
+// 2D design's commands run as on the command line: each answer typed or picked in turn (scripted here).
+import { COMMANDS, Cancel, findCommand, parsePoint, suggest, type Ask, type Ctx } from "../src/draft2d/commands";
+import { areaOf, pathLength } from "../src/draft2d/ops";
+import { draftToDXF, drawingBody, extents, hatchSegments } from "../src/draft2d/render";
+import { emptyDraft, type Draft2D, type Ent2D, type V2 } from "../src/draft2d/types";
+
+let failed = 0;
+let passed = 0;
+const check = (name: string, ok: boolean, info: unknown = "") => {
+  ok ? passed++ : failed++;
+  console.log(ok ? "ok  " : "FAIL", name, typeof info === "string" ? info : JSON.stringify(info));
+};
+const near = (a: number, b: number, t = 1e-6) => Math.abs(a - b) <= t;
+
+/** A command run with its answers given in order: points [x,y], words, numbers, objects ({pick: id, at}), null (Enter). */
+async function run(d: Draft2D, cmd: string, answers: unknown[], pre: string[] = []): Promise<{ d: Draft2D; said: string[] }> {
+  const said: string[] = [];
+  let doc = structuredClone(d);
+  let preIds = pre;
+  const next = (what: string) => {
+    if (!answers.length) throw new Error(`no answer left for: ${what}`);
+    return answers.shift();
+  };
+  const ent = (id: string) => doc.ents.find((e) => e.id === id)!;
+  const ask: Ask = {
+    point: async (prompt) => next(prompt) as V2 | string | null,
+    select: async (prompt) => {
+      const v = next(prompt);
+      if (v === null) return [];
+      return (v as string[]).map(ent);
+    },
+    pick: async (prompt) => {
+      const v = next(prompt) as { pick: string; at: V2 } | string | null;
+      if (v === null || typeof v === "string") return v;
+      return { e: ent(v.pick), at: v.at };
+    },
+    num: async (prompt) => next(prompt) as number | string | null,
+    text: async (prompt) => next(prompt) as string | null,
+  };
+  const mem: Record<string, unknown> = {};
+  const c: Ctx = {
+    ask,
+    d: () => doc,
+    commit: (fn) => {
+      const n = structuredClone(doc);
+      fn(n);
+      doc = n;
+    },
+    say: (m) => said.push(m),
+    like: () => ({ layer: doc.current }),
+    preselected: () => {
+      const out = preIds.map(ent);
+      preIds = [];
+      return out;
+    },
+    setSelection: () => {},
+    mem,
+  };
+  const def = findCommand(cmd)!;
+  try {
+    await def.run(c);
+  } catch (e) {
+    if (!(e instanceof Cancel)) throw e;
+    said.push("*Cancel*");
+  }
+  if (answers.length) said.push(`(${answers.length} answers left over)`);
+  return { d: doc, said };
+}
+const only = <T extends Ent2D["t"]>(d: Draft2D, t: T) => d.ents.filter((e) => e.t === t) as (Ent2D & { t: T })[];
+
+// ---- Typed points
+{
+  check("x,y", JSON.stringify(parsePoint("10,20", null, null)) === "[10,20]");
+  check("@dx,dy from the last point", JSON.stringify(parsePoint("@5,-5", [10, 10], null)) === "[15,5]");
+  const p = parsePoint("@10<90", [0, 0], null)!;
+  check("@d<angle", near(p[0], 0) && near(p[1], 10), p);
+  const q = parsePoint("25", [0, 0], [3, 4])!;
+  check("a lone distance along the pointer's way", near(q[0], 15) && near(q[1], 20), q);
+  check("words aren't points", parsePoint("abc", [0, 0], null) === null);
+  check("decimal comma with a semicolon", JSON.stringify(parsePoint("1,5;2,5", null, null)) === "[1.5,2.5]");
+}
+
+// ---- Command names
+{
+  check("aliases: L is LINE, TR is TRIM, O is OFFSET", findCommand("l")?.name === "LINE" && findCommand("TR")?.name === "TRIM" && findCommand("o")?.name === "OFFSET");
+  check("an underscore before a name is fine", findCommand("_line")?.name === "LINE");
+  check("suggestions for 'DIM'", suggest("DIM").some((c) => c.name === "DIMLINEAR"));
+  const names = new Set<string>();
+  let dup = "";
+  for (const c of COMMANDS) for (const n of [c.name, ...c.aliases]) {
+    if (names.has(n)) dup = n;
+    names.add(n);
+  }
+  check("no name or alias used twice", !dup, dup);
+  check("every command has a how-to", COMMANDS.every((c) => c.hint.length > 10));
+}
+
+const base = emptyDraft();
+
+// ---- Draw
+{
+  const { d } = await run(base, "L", [[0, 0], [10, 0], [10, 10], "Close"]);
+  check("LINE: three lines, closed back", only(d, "line").length === 3);
+  const { d: d2 } = await run(base, "L", [[0, 0], [10, 0], [10, 10], "Undo", [0, 10], null]);
+  check("LINE: Undo takes the last one back", only(d2, "line").length === 2 && only(d2, "line")[1].b[0] === 0);
+  const { d: d3 } = await run(base, "PL", [[0, 0], [10, 0], "Arc", [10, 10], "Line", [0, 10], "Close"]);
+  const pl = only(d3, "pline")[0];
+  check("PLINE with an arc: closed, one bulge", !!pl && !!pl.closed && (pl.bulge?.filter((g) => g).length ?? 0) === 1, pl);
+  check("…the arc tangent to the line before (a half circle)", !!pl && near(Math.abs(pl.bulge![1]), 1, 1e-9), pl?.bulge);
+  const { d: d4 } = await run(base, "C", [[5, 5], 3]);
+  check("CIRCLE by centre and radius", only(d4, "circle")[0]?.r === 3);
+  const { d: d5 } = await run(base, "C", [[5, 5], "Diameter", 8]);
+  check("CIRCLE by diameter", only(d5, "circle")[0]?.r === 4);
+  const { d: d6 } = await run(base, "C", ["3P", [10, 0], [0, 10], [-10, 0]]);
+  check("CIRCLE through 3 points", near(only(d6, "circle")[0]?.r, 10));
+  const { d: d7 } = await run(base, "A", [[10, 0], [0, 10], [-10, 0]]);
+  check("ARC through 3 points: half a circle", near(pathLength(only(d7, "arc")[0]), Math.PI * 10));
+  const { d: d8 } = await run(base, "REC", [[0, 0], [20, 10]]);
+  check("RECTANG: 20 × 10", near(areaOf(only(d8, "pline")[0])!.area, 200));
+  const { d: d9 } = await run(base, "REC", ["Fillet", 2, [0, 0], [20, 10]]);
+  check("RECTANG with rounded corners", near(areaOf(only(d9, "pline")[0])!.area, 200 - (4 - Math.PI) * 4, 1e-6));
+  const { d: d10 } = await run(base, "POL", [6, [0, 0], [10, 0]]);
+  check("POLYGON: a hexagon", only(d10, "pline")[0]?.pts.length === 6);
+  const { d: d11 } = await run(base, "EL", [[0, 0], [10, 0], 5]);
+  check("ELLIPSE", only(d11, "ellipse")[0]?.rx === 10 && only(d11, "ellipse")[0]?.ry === 5);
+  const { d: d12 } = await run(base, "SPL", [[0, 0], [5, 5], [10, 0], null]);
+  check("SPLINE through 3 points", only(d12, "spline")[0]?.pts.length === 3);
+  const { d: d13 } = await run(base, "XL", ["Horizontal", [0, 5], null]);
+  check("XLINE level", only(d13, "xline")[0]?.d[1] === 0);
+  const { d: d14 } = await run(base, "SLOT", [[0, 0], [20, 0], 6]);
+  check("SLOT 20 apart, 6 wide", near(areaOf(only(d14, "pline")[0])!.area, 20 * 6 + Math.PI * 9, 1e-6));
+  const { d: d15 } = await run(base, "TEXT", [[0, 0], 5, 0, "Hello", "World", null]);
+  const ts = only(d15, "text");
+  check("TEXT: two lines, 5 high, one under the other", ts.length === 2 && ts[0].h === 5 && ts[1].p[1] < ts[0].p[1], ts);
+  check("…and the height kept for the next text", d15.textHeight === 5);
+  const { d: d16 } = await run(base, "MT", [[0, 0], [50, -20], "A paragraph of text that wraps"]);
+  check("MTEXT: wraps at the box's width", only(d16, "text")[0]?.width === 50);
+  const { d: d17 } = await run(base, "LE", [[0, 0], [10, 10], null, "Note"]);
+  check("LEADER with its text", only(d17, "leader")[0]?.text === "Note");
+  const { d: d18 } = await run(base, "TABLE", [3, 4, [0, 0]]);
+  check("TABLE 3 × 4", only(d18, "table")[0]?.cells.length === 4 && only(d18, "table")[0]?.cells[0].length === 3);
+}
+
+// ---- Dimensions
+{
+  const { d } = await run(base, "DLI", [[0, 0], [30, 10], [15, 20]]);
+  const dim = only(d, "dim")[0];
+  check("DIMLINEAR placed above: measures across (30)", dim?.dir === "h", dim);
+  const { d: d2 } = await run(base, "DAL", [[0, 0], [30, 40], [0, 50]]);
+  check("DIMALIGNED", only(d2, "dim")[0]?.kind === "aligned");
+  const withLine: Draft2D = { ...base, ents: [{ id: "a", layer: "0", t: "line", a: [0, 0], b: [10, 0] }, { id: "b", layer: "0", t: "line", a: [0, 0], b: [0, 10] }, { id: "c", layer: "0", t: "circle", c: [50, 50], r: 5 }] };
+  const { d: d3 } = await run(withLine, "DAN", [{ pick: "a", at: [8, 0] }, { pick: "b", at: [0, 8] }, [5, 5]]);
+  check("DIMANGULAR between two lines", only(d3, "dim")[0]?.kind === "angular");
+  const { d: d4 } = await run(withLine, "DDI", [{ pick: "c", at: [55, 50] }, [60, 60]]);
+  check("DIMDIAMETER on a circle", only(d4, "dim")[0]?.kind === "diameter");
+  const { d: d5 } = await run(base, "DLI", [[0, 0], [10, 0], [5, 5]]);
+  const { d: d6 } = await run(d5, "DCO", [{ pick: only(d5, "dim")[0].id, at: [5, 5] }, [20, 0], [35, 0], null]);
+  check("DIMCONTINUE: two more in the chain", only(d6, "dim").length === 3 && only(d6, "dim")[2].a[0] === 20);
+}
+
+// ---- Modify
+{
+  const sq: Draft2D = { ...base, ents: [{ id: "h", layer: "0", t: "line", a: [0, 0], b: [20, 0] }, { id: "v1", layer: "0", t: "line", a: [5, -5], b: [5, 5] }, { id: "v2", layer: "0", t: "line", a: [15, -5], b: [15, 5] }] };
+  const { d } = await run(sq, "TR", [null, { pick: "h", at: [10, 0] }, null]);
+  check("TRIM (every object an edge): the middle gone", only(d, "line").length === 4, only(d, "line").length);
+  const { d: d2 } = await run({ ...base, ents: [{ id: "s", layer: "0", t: "line", a: [0, 0], b: [3, 0] }, { id: "w", layer: "0", t: "line", a: [10, -5], b: [10, 5] }] }, "EX", [null, { pick: "s", at: [2.5, 0] }, null]);
+  check("EXTEND to the wall", only(d2, "line").some((l) => l.b[0] === 10));
+  const { d: d3 } = await run(sq, "O", [2, { pick: "h", at: [10, 0] }, [10, 5], null]);
+  check("OFFSET 2 up", only(d3, "line").some((l) => near(l.a[1], 2) && near(l.b[1], 2)));
+  const { d: d4 } = await run(sq, "M", [[0, 0], [100, 0]], ["h"]);
+  check("MOVE the picked line 100 across", only(d4, "line").find((l) => l.id === "h")!.a[0] === 100);
+  const { d: d5 } = await run(sq, "CO", [[0, 0], [0, 10], [0, 20], null], ["h"]);
+  check("COPY twice", only(d5, "line").length === 5);
+  const { d: d6 } = await run(sq, "RO", [[0, 0], Math.PI / 2], ["h"]);
+  const r = only(d6, "line").find((l) => l.id === "h")!;
+  check("ROTATE 90° about the origin", near(r.b[0], 0) && near(r.b[1], 20), r);
+  const { d: d7 } = await run(sq, "SC", [[0, 0], 2], ["h"]);
+  check("SCALE ×2", only(d7, "line").find((l) => l.id === "h")!.b[0] === 40);
+  const { d: d8 } = await run(sq, "MI", [[0, 0], [0, 10], null], ["v1"]);
+  check("MIRROR keeps the original, adds its image", only(d8, "line").length === 4 && only(d8, "line").some((l) => near(l.a[0], -5)));
+  const corner: Draft2D = { ...base, ents: [{ id: "a", layer: "0", t: "line", a: [0, 0], b: [10, 0] }, { id: "b", layer: "0", t: "line", a: [12, 2], b: [12, 10] }] };
+  const { d: d9 } = await run(corner, "F", ["Radius", 2, { pick: "a", at: [5, 0] }, { pick: "b", at: [12, 8] }]);
+  check("FILLET r 2: an arc added", only(d9, "arc").length === 1 && near(only(d9, "arc")[0].r, 2));
+  const { d: d10 } = await run(corner, "CHA", ["Distance", 1, 1, { pick: "a", at: [5, 0] }, { pick: "b", at: [12, 8] }]);
+  check("CHAMFER 1 × 1: a line added", only(d10, "line").length === 3);
+  const { d: d11 } = await run(sq, "AR", ["Rectangular", 2, 3, 10, 30], ["v1"]);
+  check("ARRAY 2 × 3: 5 copies", only(d11, "line").length === 3 + 5);
+  const { d: d12 } = await run(sq, "AR", ["Polar", [0, 0], 4, 360, null], ["v1"]);
+  check("ARRAY polar 4: 3 copies", only(d12, "line").length === 3 + 3);
+  const box: Draft2D = { ...base, ents: [{ id: "r", layer: "0", t: "pline", pts: [[0, 0], [10, 0], [10, 10], [0, 10]], closed: true }] };
+  const { d: d13 } = await run(box, "X", [], ["r"]);
+  check("EXPLODE a rectangle: 4 lines", only(d13, "line").length === 4 && !only(d13, "pline").length);
+  const { d: d14 } = await run(d13, "J", [], only(d13, "line").map((l) => l.id));
+  check("JOIN them back: one closed polyline", only(d14, "pline").length === 1 && !!only(d14, "pline")[0].closed);
+  const { d: d15 } = await run(sq, "BR", [{ pick: "h", at: [8, 0] }, [12, 0]]);
+  check("BREAK a gap 8-12 out of the line", only(d15, "line").length === 4);
+  const { d: d16 } = await run(box, "S", [[8, -1], [12, 11], [0, 0], [5, 0]]);
+  check("STRETCH the right side 5 on", near(areaOf(only(d16, "pline")[0])!.area, 150));
+  const { d: d17 } = await run(sq, "LEN", ["DElta", 5, { pick: "h", at: [19, 0] }, null]);
+  check("LENGTHEN by 5", only(d17, "line").find((l) => l.id === "h")!.b[0] === 25);
+  const { d: d18 } = await run(sq, "E", [], ["v1", "v2"]);
+  check("ERASE two", only(d18, "line").length === 1);
+  const dup: Draft2D = { ...base, ents: [...sq.ents, { id: "h2", layer: "0", t: "line", a: [20, 0], b: [0, 0] }] };
+  const { d: d19 } = await run(dup, "OK", [null]);
+  check("OVERKILL: the line drawn twice (backwards) deleted", only(d19, "line").length === 3);
+  const { d: d20 } = await run(sq, "DIV", [{ pick: "h", at: [1, 0] }, 4]);
+  check("DIVIDE in 4: 3 points", only(d20, "point").length === 3);
+  const { d: d21 } = await run({ ...sq, layers: [...sq.layers, { ...sq.layers[0], name: "Walls", color: "#ff0000" }], ents: [...sq.ents, { id: "w", layer: "Walls", t: "line", a: [0, 9], b: [1, 9], color: "#00ff00" }] }, "MA", [{ pick: "w", at: [0, 9] }, { pick: "h", at: [5, 0] }, null]);
+  const mh = only(d21, "line").find((l) => l.id === "h")!;
+  check("MATCHPROP: the layer and colour copied", mh.layer === "Walls" && mh.color === "#00ff00");
+}
+
+// ---- Hatch, blocks, layers
+{
+  const box: Draft2D = { ...base, ents: [{ id: "r", layer: "0", t: "pline", pts: [[0, 0], [10, 0], [10, 10], [0, 10]], closed: true }, { id: "c", layer: "0", t: "circle", c: [5, 5], r: 2 }] };
+  const { d, said } = await run(box, "H", [[1, 1], null]);
+  const h = only(d, "hatch")[0];
+  check("HATCH by a point inside: an outline and the island", !!h && h.loops.length === 2, said);
+  check("…its area the square's less the circle's", !!h && near(areaOf(h)!.area, 100 - Math.PI * 4, 0.1), h && areaOf(h));
+  check("hatch lines inside only", hatchSegments(h.loops, "ansi31", 1, 0).every(([a, b]) => [a, b].every((p) => p[0] >= -1e-6 && p[0] <= 10 + 1e-6)));
+  const { said: s2 } = await run(base, "H", [[1, 1], null]);
+  check("HATCH where nothing is closed: said so", s2.some((s) => s.includes("No closed area")));
+  const { d: d2 } = await run(box, "B", ["Bolt", [5, 5]], ["c"]);
+  check("BLOCK: the circle made a block, put in where it was", !!d2.blocks.Bolt && only(d2, "insert").length === 1 && !only(d2, "circle").length);
+  const { d: d3 } = await run(d2, "I", ["Bolt", "Scale", 2, [20, 20], null]);
+  check("INSERT it again at twice the size", only(d3, "insert").length === 2 && only(d3, "insert")[1].sx === 2);
+  const lay: Draft2D = { ...base, ents: [{ id: "a", layer: "Hidden", t: "line", a: [0, 0], b: [1, 0] }, { id: "b", layer: "Text", t: "line", a: [0, 1], b: [1, 1] }] };
+  const { d: d4 } = await run(lay, "LAYISO", [], ["a"]);
+  check("LAYISO: only that layer on", d4.layers.filter((l) => l.on).map((l) => l.name).join() === "Hidden");
+  const { d: d5 } = await run(lay, "LAYMCUR", [{ pick: "b", at: [0, 1] }]);
+  check("LAYMCUR: Text current", d5.current === "Text");
+  const { d: d6 } = await run(lay, "LAYMCH", [{ pick: "b", at: [0, 1] }], ["a"]);
+  check("LAYMCH: moved to Text", d6.ents.find((e) => e.id === "a")!.layer === "Text");
+  const locked: Draft2D = { ...lay, layers: lay.layers.map((l) => (l.name === "Hidden" ? { ...l, locked: true } : l)) };
+  const { d: d7 } = await run(locked, "E", [], ["a", "b"]);
+  check("ERASE leaves objects on a locked layer", d7.ents.some((e) => e.id === "a") && !d7.ents.some((e) => e.id === "b"));
+  const { said: s3 } = await run(base, "DI", [[0, 0], [3, 4]]);
+  check("DIST says 5", s3.some((s) => s.startsWith("Distance = 5,")), s3);
+  const { said: s4 } = await run(box, "AREA", ["Object", { pick: "r", at: [0, 5] }]);
+  check("AREA of an object: 100", s4.some((s) => s.startsWith("Area = 100,")), s4);
+  const txt: Draft2D = { ...base, ents: [{ id: "t", layer: "0", t: "text", p: [0, 0], text: "Steel plate", h: 3 }] };
+  const { d: d8 } = await run(txt, "FIND", ["Steel", "Alu"]);
+  check("FIND and replace", (d8.ents[0] as any).text === "Alu plate");
+}
+
+// ---- Drawn and saved
+{
+  const d: Draft2D = { ...base, ents: [{ id: "a", layer: "Hidden", t: "line", a: [0, 0], b: [100, 50] }, { id: "t", layer: "Text", t: "text", p: [0, 0], text: "A&B", h: 3 }, { id: "c", layer: "Construction", t: "circle", c: [0, 0], r: 200 }] };
+  const ex = extents(d)!;
+  check("extents: everything shown", ex[1][0] === 200);
+  check("extents for printing: a layer not printed left out", extents(d, true)![1][0] === 100, extents(d, true));
+  const body = drawingBody(d, { paper: true, style: "mono", lineweights: true, lwScale: 1 });
+  check("on paper in mono: black", body.includes('stroke="#000000"') && !body.includes("#00c8ff"));
+  check("the Hidden layer dashed", /stroke-dasharray/.test(body));
+  check("text escaped", body.includes("A&amp;B"));
+  const off = drawingBody({ ...d, layers: d.layers.map((l) => (l.name === "Hidden" ? { ...l, on: false } : l)) }, { paper: false, style: "color", lineweights: false, lwScale: null });
+  check("a layer turned off isn't drawn", !off.includes('data-id="a"'));
+  const dxf = draftToDXF(d);
+  check("DXF: its layers in the table", /\n  2\nHidden\n/.test(dxf) && /\nLAYER\n/.test(dxf));
+  check("DXF: the line on its layer", /LINE\n  8\nHidden/.test(dxf));
+  check("DXF: ends with EOF", dxf.trimEnd().endsWith("EOF"));
+}
+
+console.log(failed ? `${failed} failed, ${passed} passed` : `all ${passed} passed`);
+process.exit(failed ? 1 : 0);
