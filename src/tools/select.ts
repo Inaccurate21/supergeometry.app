@@ -1955,7 +1955,7 @@ function perpTo(d: Vec3): Vec3 {
 }
 
 function label(s: Sel, n: number): string {
-  const base = { face: "face", edge: "edge", vertex: "corner", body: "body", profile: "shape", curve: "line", point: "point", image: "image", plane: "plane", axis: "axis", origin: "origin" }[s.kind];
+  const base = { face: "face", edge: "edge", vertex: "corner", body: "body", profile: "shape", curve: "line", point: "point", image: "image", plane: "plane", axis: "axis", cpoint: "point", origin: "origin" }[s.kind];
   return n === 1 ? base : base === "body" ? "bodies" : base === "axis" ? "axes" : `${base}s`;
 }
 

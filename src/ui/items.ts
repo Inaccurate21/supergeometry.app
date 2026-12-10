@@ -130,7 +130,7 @@ export class ItemsPanel {
     const sig = JSON.stringify([
       d.hidden, d.names, d.folders, d.browserOrder, this.h.isolated(), d.units, d.views, d.selectionSets?.map((x) => [x.id, x.name, x.items.length]), d.sections?.map((x) => [x.id, x.name]), d.joints?.map((j) => [j.id, j.name]), settings.value.showAxes, settings.value.showOriginPlanes, settings.value.originPlanes, [...this.checked], this.picking, this.moving, [...this.collapsed], [...this.selectedIds], this.used,
       result?.bodies.map((b) => [b.id, b.name]),
-      d.features.filter((f) => ["sketch", "plane", "axis", "image"].includes(f.type)).map((f) => [f.id, f.name, f.type]),
+      d.features.filter((f) => ["sketch", "plane", "axis", "cpoint", "image"].includes(f.type)).map((f) => [f.id, f.name, f.type]),
     ]);
     if (sig === this.shown) return;
     this.shown = sig;
@@ -149,7 +149,7 @@ export class ItemsPanel {
       Bodies: bodies.map((b) => ({ id: b.id, name: names[b.id] ?? b.name, icon: "body" as IconName, open: () => this.h.selectBody(b.id), remove: () => this.h.deleteBody(b.id), extra: iso && !iso.includes(b.id) ? " isolated-out" : "", isBody: true })),
       // Greyed while something else is isolated (they're hidden until Isolate is off).
       Sketches: of("sketch").map((s) => ({ id: s.id, name: s.name, icon: "sketch" as IconName, open: () => this.h.editSketch(s.id), remove: () => this.h.deleteFeature(s.id), extra: iso && !iso.includes(s.id) ? " isolated-out" : "" })),
-      "Construction geometry": [...of("plane"), ...of("axis")].map((c) => ({ id: c.id, name: c.name, icon: (c.type === "plane" ? PLANE_ICON[(c as { kind?: string }).kind ?? "offset"] ?? "plane" : AXIS_ICON[(c as { kind?: string }).kind ?? ""] ?? "axis") as IconName, open: () => this.h.selectPlane(c.id), remove: () => this.h.deleteFeature(c.id), extra: iso && !iso.includes(c.id) ? " isolated-out" : "" })),
+      "Construction geometry": [...of("plane"), ...of("axis"), ...of("cpoint")].map((c) => ({ id: c.id, name: c.name, icon: (c.type === "plane" ? PLANE_ICON[(c as { kind?: string }).kind ?? "offset"] ?? "plane" : c.type === "cpoint" ? "point" : AXIS_ICON[(c as { kind?: string }).kind ?? ""] ?? "axis") as IconName, open: () => this.h.selectPlane(c.id), remove: () => this.h.deleteFeature(c.id), extra: iso && !iso.includes(c.id) ? " isolated-out" : "" })),
       Images: of("image").map((i) => ({ id: i.id, name: i.name, icon: "image" as IconName, open: () => this.h.selectImage(i.id), remove: () => this.h.deleteFeature(i.id) })),
       Joints: (d.joints ?? []).map((j) => ({ id: j.id, name: j.name, icon: "assembly" as IconName, open: () => this.h.openJoints(), remove: () => this.store.commit((x) => (x.joints = (x.joints ?? []).filter((y) => y.id !== j.id))) })),
     };

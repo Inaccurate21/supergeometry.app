@@ -564,6 +564,14 @@ export interface AxisFeature extends FeatureBase {
 
 export type AxisKind = "face" | "edge" | "round" | "2pt" | "planes";
 
+/** A construction point (Construct → Point): a place to snap to, measure from, build planes and axes through. */
+export interface ConstructPointFeature extends FeatureBase {
+  type: "cpoint";
+  at: Vec3;
+  /** What it was put on (its icon): anywhere, a corner, a centre, an edge's middle, between two points. */
+  kind?: "free" | "corner" | "centre" | "mid" | "between";
+}
+
 /** A body imported from a file. The file content travels inside the project. */
 export interface ImportFeature extends FeatureBase {
   type: "import";
@@ -1377,6 +1385,7 @@ export type Feature =
   | SplitFeature
   | PlaneFeature
   | AxisFeature
+  | ConstructPointFeature
   | ImportFeature
   | ImageFeature;
 export type FeatureType = Feature["type"];
@@ -1511,6 +1520,8 @@ export interface ProjectDoc {
   historyGroups?: HistoryGroup[];
   /** Body colours (by body id), "#rrggbb"; missing = the default grey. */
   colors?: Record<string, string>;
+  /** Surface textures for printing (by body id): put on its mesh in STL and 3MF files, the solid untouched. */
+  textures?: Record<string, import("../io/texture").TextureSpec>;
   /** See-through bodies: opacity 0–1 by body id (missing: solid). */
   opacity?: Record<string, number>;
   /** The coordinate system (a UCS step's id) Measure gives places in, beside the world's. */

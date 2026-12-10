@@ -51,7 +51,8 @@ export function modelSnapAt(app: AppContext, hit: PickHit | null, x: number, y: 
   const c: ModelSnap[] = [];
   let of: ModelSnap["of"];
   const add = (at: Vec3 | null | undefined, what: string, on: boolean) => on && at && c.push({ at, what, ...(of ? { of } : {}) });
-  if (hit.kind === "vertex") add(app.view.vertexOf(hit.body, hit.vertex), "On a corner", true);
+  if (hit.kind === "cpoint") add(app.view.cpointOf(hit.id), "On a construction point", true);
+  else if (hit.kind === "vertex") add(app.view.vertexOf(hit.body, hit.vertex), "On a corner", true);
   else if (hit.kind === "edge") {
     of = { body: hit.body, edge: hit.edge };
     const e = app.view.body(hit.body)?.edges[hit.edge];

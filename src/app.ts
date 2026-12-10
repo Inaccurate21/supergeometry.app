@@ -64,7 +64,16 @@ import { backupAll, present, restoreAll, toggleVoice, workspaces } from "./ui/ex
 import { DraftOp, PipeOp } from "./tools/draftPipe";
 import { showInterference, showProperties } from "./ui/inspectWindow";
 import { showStackup } from "./ui/stackWindow";
+import { ConstructPointOp } from "./tools/axisOps";
 import { decimate, stlOf } from "./io/decimate";
+import { textured, type TextureSpec } from "./io/texture";
+import { showTexture } from "./ui/textureWindow";
+
+/** A body's print mesh as it goes into a file: thinned out as set (STL), then its texture on it. */
+function printReady(m: { positions: number[]; indices: number[] }, tex: TextureSpec | undefined, keep = settings.value.stlKeep): { positions: number[]; indices: number[] } {
+  const thin = keep < 1 ? decimate(m, keep, settings.value.stlMost) : m;
+  return tex ? textured(thin, tex) : thin;
+}
 import { dist, dot, len, scale, sub, xDirFor } from "./geom";
 import { entityWorldPolylines } from "./sketch/curves";
 import { FreeformTool } from "./tools/freeform";
@@ -431,7 +440,7 @@ export class App implements AppContext {
       applySelectionSet: (id) => this.applySelectionSet(id),
       updateSelectionSet: (id) => this.updateSelectionSet(id),
       renameSelectionSet: (id) => void this.renameSelectionSet(id),
-      selectPlane: (id) => this.togglePick({ kind: "plane", id }),
+      selectPlane: (id) => this.togglePick(this.store.doc.features.find((f) => f.id === id)?.type === "cpoint" ? { kind: "cpoint", id } : { kind: "plane", id }),
       deleteBody: (id) => this.store.add({ ...this.store.newIdentity("delete"), type: "delete", bodies: [id] }),
       deleteFeature: (id) => {
         // (As from History: a tool at work on what goes - the sketch being drawn in - is closed first.)
@@ -1658,6 +1667,7 @@ export class App implements AppContext {
     this.selection = this.selection.filter((s) => {
       if (s.kind === "profile" || s.kind === "curve" || s.kind === "point") return !!this.sketchFeature(s.sketch) || features.some((f) => f.id === s.sketch);
       if (s.kind === "plane" || s.kind === "axis") return !!this.view.planeOf(s.id) || !!this.view.axisOf(s.id);
+      if (s.kind === "cpoint") return !!this.view.cpointOf(s.id);
       if (s.kind === "image") return features.some((f) => f.id === s.id);
       if (s.kind === "origin") return true;
       const b = this.view.body(s.body);
@@ -1699,7 +1709,7 @@ export class App implements AppContext {
     const hidden = new Set(this.store.doc.hidden);
     // Isolating: only what's isolated (or was made since) shows.
     const shown = (id: string) => !hidden.has(id) && (!this.isolated || this.isolated.includes(id));
-    this.view.setConstruction(r.planes.filter((p) => shown(p.id)), r.axes.filter((a) => shown(a.id)));
+    this.view.setConstruction(r.planes.filter((p) => shown(p.id)), r.axes.filter((a) => shown(a.id) && a.kind !== "point"), r.axes.filter((a) => shown(a.id) && a.kind === "point"));
     this.view.setImages(features.filter((f): f is ImageFeature => f.type === "image" && !f.suppressed && !f.rolledBack && shown(f.id)));
   }
 
@@ -2311,6 +2321,7 @@ export class App implements AppContext {
           { id: "printSplit", label: "Split for Printing", icon: "split", row: "Production", sub: "two halves with pins", run: wait("Split for Printing (tap the part)", ["face", "body"], () => this.setTool(new PrintSplitOp(this, bodiesOf(this.selection)[0] ?? ""))) },
           { id: "mill", label: "Mill 2.5D", icon: "hole", row: "Production", sub: "pockets and outline as G-code for a CNC mill", run: wait("Mill 2.5D (tap the part)", ["face", "body"], () => this.setTool(new MillTool(this, bodiesOf(this.selection)[0] ?? ""))) },
           { id: "cutLayout", label: "Laser / Cut Layout", icon: "sheet", row: "Production", sub: "flat parts on sheets, SVG, DXF, G-code", run: wait("Laser / Cut Layout (tap the flat parts)", ["face", "body"], () => this.setTool(new CutLayoutTool(this, { bodies: bodiesOf(this.selection) }))) },
+          { id: "texture", label: "Surface Texture", icon: "thread", row: "Production", sub: "fuzzy skin or bumps from an image, in the print file", run: wait("Surface Texture (tap the part)", ["face", "body"], () => showTexture(this, bodiesOf(this.selection)[0] ?? "")) },
           { id: "printOrient", label: "Print Orientation", icon: "rotateAxis", row: "Production", sub: "least support, fits the bed", run: wait("Print Orientation (tap the part)", ["face", "body"], () => this.setTool(new PrintOrientTool(this, bodiesOf(this.selection)[0] ?? ""))) },
         ],
       },
@@ -2485,6 +2496,8 @@ export class App implements AppContext {
               { id: "axisPlanes", label: "Intersection of 2 Planes", short: "2 Planes", icon: "axisPlanes" as const, run: () => this.setTool(new PlanesAxisOp(this)) },
             ],
           },
+          // A point to snap to, measure from, put a plane or an axis through: anywhere, on a corner, a centre, between two.
+          { id: "cpoint", label: "Point", icon: "point" as const, sub: "a construction point to snap to", run: () => this.setTool(new ConstructPointOp(this)) },
         ],
       },
       {
@@ -4397,7 +4410,10 @@ export class App implements AppContext {
       const names = this.store.doc.names ?? {};
       const blob = await exportThreeMF(
         bodies.map((b) => {
-          const m = fine.find((x) => x.id === b.id);
+          const m0 = fine.find((x) => x.id === b.id);
+          // (Its texture on it, if it has one.)
+          const tx = this.store.doc.textures?.[b.id];
+          const m = m0 && tx ? printReady(m0, tx, 1) : m0;
           return { name: names[b.id] ?? b.name, positions: m ? new Float32Array(m.positions) : b.positions, indices: m ? new Uint32Array(m.indices) : b.indices, color: this.store.doc.colors?.[b.id] };
         }),
         this.store.doc.name,
@@ -4421,14 +4437,16 @@ export class App implements AppContext {
       this.ui.setStatus(`Exporting ${bodies.length ? `${bodies.length} bod${bodies.length > 1 ? "ies" : "y"} as ` : ""}${format.toUpperCase()}…`);
       let blob = await this.kernel.export(this.store.doc.features, format, take, this.store.doc.colors, this.store.doc.names);
       const keep = settings.value.stlKeep;
-      if (format === "stl" && keep < 1) {
-        // Lighter: each body's mesh thinned out (the shape held to within the distance set), written here.
-        const meshes = JSON.parse(await (await this.kernel.export(this.store.doc.features, "mesh", take)).text()) as { positions: number[]; indices: number[] }[];
+      const tex = this.store.doc.textures ?? {};
+      if (format === "stl" && (keep < 1 || take.some((id) => tex[id]))) {
+        // Lighter (each body's mesh thinned out, the shape held to within the distance set) and textured as set:
+        // written here, from the bodies' print meshes.
+        const meshes = JSON.parse(await (await this.kernel.export(this.store.doc.features, "mesh", take)).text()) as { id: string; positions: number[]; indices: number[] }[];
         const before = meshes.reduce((n, m) => n + m.indices.length / 3, 0);
-        const thin = meshes.map((m) => decimate(m, keep, settings.value.stlMost));
-        const after = thin.reduce((n, m) => n + m.indices.length / 3, 0);
-        blob = new Blob([stlOf(thin) as BlobPart], { type: "application/sla" });
-        this.ui.toast(`STL: ${after.toLocaleString()} triangles of ${before.toLocaleString()}`);
+        const done = meshes.map((m) => printReady(m, tex[m.id]));
+        const after = done.reduce((n, m) => n + m.indices.length / 3, 0);
+        blob = new Blob([stlOf(done) as BlobPart], { type: "application/sla" });
+        if (keep < 1) this.ui.toast(`STL: ${after.toLocaleString()} triangles of ${before.toLocaleString()}`);
       }
       await this.deliver(blob, `${this.exportName(take)}.${format === "step" ? "step" : "stl"}`, how);
     } catch (err) {

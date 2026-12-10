@@ -3443,6 +3443,11 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       ctx.axes.set(f.id, { id: f.id, name: f.name, plane: { origin: f.origin, normal: norm(f.dir), xDir: xDirFor(norm(f.dir)) } });
       return;
 
+    // (Kept with the axes, told apart by its kind: the view draws it as a point.)
+    case "cpoint":
+      ctx.axes.set(f.id, { id: f.id, name: f.name, plane: { origin: f.at, normal: [0, 0, 1], xDir: [1, 0, 0] }, kind: "point" });
+      return;
+
     case "import": {
       const rounding = f.format === "stl" && !!f.round;
       const cacheKey = rounding ? `round:${f.data}` : f.data;

@@ -47,6 +47,7 @@ export const LABELS: Record<FeatureType, string> = {
   split: "Split",
   plane: "Plane",
   axis: "Axis",
+  cpoint: "Point",
   import: "Import",
   image: "Image",
   deleteGeom: "Delete",

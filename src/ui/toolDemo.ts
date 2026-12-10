@@ -1070,6 +1070,22 @@ export const DEMOS: Record<string, Demo> = {
     const k = a2 ? span(t, 0.6, 0.82) : 0;
     if (k > 0) s.line([-14 - 8 * k, -9 - 5.1 * k, 10], [14 + 8 * k, 9 + 5.1 * k, 10], BLUE, true, 2.6, 6);
   },
+  cpoint: (t, s) => {
+    // A point put on a corner, then one halfway between two corners; then a plane's corner snapping to it.
+    ground(s);
+    const h = new Hand(s, t);
+    s.box([-14, -9, 0], [14, 9, 10], GREY);
+    say(s, t, 0, "Construct Point: tap a corner, an edge, a centre - a point that stays there...");
+    say(s, t, 0.45, "...or two places: it goes halfway between. Other tools snap to it.");
+    const a1 = h.tap(0.08, 0.26, [-14, -9, 10]);
+    const b1 = h.tap(0.5, 0.64, [14, -9, 10]);
+    const b2 = h.tap(0.68, 0.8, [14, 9, 10]);
+    h.away(0.86);
+    const dot = (p: V, c = "#ffb454") => s.face(circle([0, 0], 1.3, 0, 12).map((q) => add(p, add(mul(RIGHT, q[0]), mul(UP, q[1])))), c, { flat: true, layer: 8 });
+    if (a1) dot([-14, -9, 10.1]);
+    if (b1 && !b2) spot(s, [14, -9, 10.1]);
+    if (b2) dot([14, 0, 10.1]), s.text([14, 0, 16], "½", ADD);
+  },
   axisPlanes: (t, s) => {
     ground(s);
     const h = new Hand(s, t);
@@ -3023,6 +3039,26 @@ Object.assign(DEMOS, {
     // (The round end: its fan of triangles stays.)
     for (let a = -90; a <= 90; a += 15) s.line([8, 0, 4.02], [8 + 8 * Math.cos((a * Math.PI) / 180), 8 * Math.sin((a * Math.PI) / 180), 4.02], PICK, false, 0.6, 5);
     s.text([0, 0, 12], k > 0.98 ? "1 214 ▲" : `${Math.round(lerp(4860, 1214, k))} ▲`, k > 0.98 ? ADD : "#ffffff");
+  },
+  texture: (t: number, s: Scene) => {
+    // A smooth block, then its sides roughened point by point: a fuzzy skin, the bottom left flat on the bed.
+    ground(s);
+    const h = new Hand(s, t);
+    say(s, t, 0, "Surface Texture: tap the part - fuzzy skin, or bumps from a picture...");
+    say(s, t, 0.5, "...shown on it as you set it, and put into the STL and 3MF files; the bottom stays flat.");
+    const on = h.tap(0.06, 0.2, [0, -8, 8]);
+    h.away(0.3);
+    s.box([-12, -8, 0], [12, 8, 12], on && t < 0.3 ? PICK : GREY);
+    const k = span(t, 0.32, 0.7);
+    if (k <= 0) return;
+    // (Specks over the sides and the top: more of them as it goes.)
+    const n = Math.round(160 * k);
+    for (let i = 0; i < n; i++) {
+      const r1 = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1, r2 = Math.abs(Math.sin(i * 78.233) * 12543.21) % 1, side = i % 3;
+      const p: V = side === 0 ? [-12 + 24 * r1, -8.05, 12 * r2] : side === 1 ? [12.05, -8 + 16 * r1, 12 * r2] : [-12 + 24 * r1, -8 + 16 * r2, 12.05];
+      const d = 0.6;
+      s.line(p, side === 0 ? add(p, [d, 0, d]) : side === 1 ? add(p, [0, d, d]) : add(p, [d, d, 0]), i % 2 ? "#ffffff" : "#5b6270", false, 1.3, 6);
+    }
   },
   interference: (t: number, s: Scene) => {
     ground(s);

@@ -68,6 +68,7 @@ export type PickHit =
   | { kind: "face"; body: string; face: number; point: Vec3 }
   | { kind: "edge"; body: string; edge: number; point: Vec3 }
   | { kind: "vertex"; body: string; vertex: number; point: Vec3 }
+  | { kind: "cpoint"; id: string; point: Vec3 }
   | { kind: "profile"; sketch: string; region: number; point: Vec3 }
   | { kind: "curve"; sketch: string; entity: string; point: Vec3 }
   | { kind: "point"; sketch: string; entity: string; p: string; point: Vec3 }
@@ -88,6 +89,8 @@ export type Highlight =
   | { kind: "image"; id: string }
   | { kind: "plane"; id: string }
   | { kind: "axis"; id: string }
+  /** A construction point (Construct → Point). */
+  | { kind: "cpoint"; id: string }
   | { kind: "origin" };
 
 const WORLD_AXIS_DIRS: Record<string, Vec3> = { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] };
@@ -249,6 +252,16 @@ export class Viewport {
   private curveLines: { sketch: string; entity: string; pts: Vector3[] }[] = [];
   private planeMeshes: Mesh[] = [];
   private axisLines: { id: string; a: Vector3; b: Vector3 }[] = [];
+  /** Construction points (Construct → Point): where each is. */
+  private cpoints: { id: string; at: Vec3 }[] = [];
+  /** Where a construction point is. */
+  cpointOf(id: string): Vec3 | undefined {
+    return this.cpoints.find((p) => p.id === id)?.at;
+  }
+  /** Every construction point shown (for snapping to them). */
+  get constructionPoints(): readonly { id: string; at: Vec3 }[] {
+    return this.cpoints;
+  }
   private raycaster = new Raycaster();
   private dirty = true;
   private light = new DirectionalLight(0xffffff, 1.6);
@@ -1331,8 +1344,9 @@ export class Viewport {
 
   // ------------------------------------------------ construction + images
 
-  setConstruction(planes: ConstructionInfo[], axes: ConstructionInfo[]): void {
+  setConstruction(planes: ConstructionInfo[], axes: ConstructionInfo[], points: ConstructionInfo[] = []): void {
     this.construction = { planes, axes };
+    this.cpoints = points.map((p) => ({ id: p.id, at: p.plane.origin }));
     this.rebuildPlanes();
   }
 
@@ -1391,6 +1405,13 @@ export class Viewport {
       line.computeLineDistances();
       this.constructionGroup.add(line);
       this.axisLines.push({ id: a.id, a: o.clone().addScaledVector(d, -L), b: o.clone().addScaledVector(d, L) });
+    }
+    // Construction points: dots seen through the bodies, the axes' colour.
+    if (this.cpoints.length) {
+      const g = new BufferGeometry().setFromPoints(this.cpoints.map((p) => new Vector3(...p.at)));
+      const dots = new Points(g, dotMaterial({ color: 0xffb454, size: 9, depthTest: false }));
+      dots.renderOrder = 61;
+      this.constructionGroup.add(dots);
     }
     this.dirty = true;
   }
@@ -1708,6 +1729,14 @@ export class Viewport {
       if (h.kind === "axis") {
         const a = this.axisLines.find((x) => x.id === h.id) ?? this.worldAxisLine(h.id);
         if (a) fatLines([...a.a.toArray(), ...a.b.toArray()], color);
+        return;
+      }
+      if (h.kind === "cpoint") {
+        // (A cross over it, a few pixels each way.)
+        const c = this.cpointOf(h.id);
+        if (!c) return;
+        const r = this.cam.worldPerPixel(this.height) * 9;
+        fatLines([c[0] - r, c[1], c[2], c[0] + r, c[1], c[2], c[0], c[1] - r, c[2], c[0], c[1] + r, c[2], c[0], c[1], c[2] - r, c[0], c[1], c[2] + r], color);
         return;
       }
       const b = this.bodies.get(h.body);
@@ -2042,6 +2071,11 @@ export class Viewport {
       const hit = this.raycaster.intersectObjects(this.imageMeshes, false)[0];
       if (hit && hit.distance <= faceDist) return { kind: "image", id: hit.object.userData.image, point: hit.point.toArray() as Vec3 };
     }
+    if (axes)
+      for (const c of this.cpoints) {
+        const sp = this.toScreen(new Vector3(...c.at));
+        if (sp && Math.hypot(sp[0] - x, sp[1] - y) < edgeTolPx + 3) return { kind: "cpoint", id: c.id, point: [...c.at] as Vec3 };
+      }
     if (axes) {
       // World axes in short pieces: a far end behind the camera has no screen position.
       const world: { id: string; a: Vector3; b: Vector3 }[] = [];

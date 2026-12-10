@@ -87,6 +87,7 @@ export function filterHit(view: Viewport, h: PickHit | null): PickHit | null {
       return s.profiles ? h : null;
     case "plane":
     case "axis":
+    case "cpoint":
       return s.planes ? h : null;
     default:
       return h;

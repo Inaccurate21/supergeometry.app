@@ -5,7 +5,7 @@
 // one tap each: started from the wheel with the pick, see app.ts.)
 // The axis is worked out from the picks and kept, like the planes.
 
-import type { AxisFeature, AxisKind, PlaneDef, Vec3 } from "../doc/types";
+import type { AxisFeature, AxisKind, ConstructPointFeature, PlaneDef, Vec3 } from "../doc/types";
 import { add, cross, dot, len, norm, scale, sub } from "../geom";
 import type { PanelItem } from "../ui/ui";
 import { FeatureOp } from "./featureOp";
@@ -147,4 +147,33 @@ function solve3(A: number[], b: Vec3): Vec3 | null {
   if (Math.abs(D) < 1e-12) return null;
   const col = (k: number) => A.map((v, i) => (i % 3 === k ? b[Math.floor(i / 3)] : v));
   return [det(col(0)) / D, det(col(1)) / D, det(col(2)) / D];
+}
+
+/**
+ * Construct → Point: a construction point, where a tap puts it - on a corner, an edge's end or middle, a round edge's
+ * centre, a face's middle (as the model's snaps offer them), or typed; a second tap puts it halfway between the two.
+ */
+export class ConstructPointOp extends FeatureOp<ConstructPointFeature> {
+  readonly id = "cpoint";
+  private pts: (Vec3 | null)[] = [null, null];
+  constructor(app: AppContext, existing?: ConstructPointFeature) {
+    super(app, existing ?? { ...app.store.newIdentity("cpoint", "Point"), type: "cpoint", at: [0, 0, 0], kind: "free" }, existing);
+    if (existing) this.pts[0] = existing.at;
+    this.slots = [
+      pointSlot(app, "Where", () => this.pts[0], (p) => ((this.pts[0] = p), this.sync())),
+      { ...pointSlot(app, "Halfway to (optional)", () => this.pts[1], (p) => ((this.pts[1] = p), this.sync())), filled: () => true },
+    ];
+  }
+  private sync(): void {
+    const [a, b] = this.pts;
+    if (!a) return;
+    this.feature.at = b ? scale(add(a, b), 0.5) : a;
+    this.feature.kind = b ? "between" : "free";
+  }
+  protected hint(): string {
+    return "Tap where the point goes - a corner, an edge, a centre - or type X / Y / Z. Tap a second point to put it halfway between.";
+  }
+  protected items(): PanelItem[] {
+    return [this.num("X", "at.0", "length"), this.num("Y", "at.1", "length"), this.num("Z", "at.2", "length")];
+  }
 }
