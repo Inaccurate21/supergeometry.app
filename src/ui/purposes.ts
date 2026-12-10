@@ -91,9 +91,9 @@ export const PURPOSES: Purpose[] = [
   },
   {
     name: "Mass, volume, centre of mass",
-    words: ["mas", "wag", "ciezar", "objeto", "volum", "weight", "srodek ciez", "centr", "pole powierzch", "area"],
+    words: ["mas", "wag", "ciezar", "objeto", "volum", "weight", "srodek ciez", "centr", "pole powierzch", "area", "bezwladn", "inerti", "moment"],
     not: ["maszyn", "maska"],
-    tools: ["Physical Properties", "Materials", "Material", "Technical Sheet"],
+    tools: ["Physical Properties|with the moments of inertia", "Materials", "Material", "Technical Sheet"],
   },
   {
     name: "Strength and bending",
@@ -102,24 +102,29 @@ export const PURPOSES: Purpose[] = [
   },
   {
     name: "Gears and belts",
-    words: ["zeb", "kol", "gear", "przekladn", "pulley", "pas", "belt", "naped", "drive", "zebat"],
-    not: ["kolor", "kolumn", "kolek", "kolk", "pasow", "pask"],
-    tools: ["Gear", "Pulley & Belt", "Assemblies|make them turn together"],
+    words: ["zeb", "kol", "gear", "przekladn", "pulley", "pas", "belt", "naped", "drive", "zebat", "lancuch", "chain", "sprocket", "slimak", "worm", "stozk", "bevel", "skosn", "helical"],
+    not: ["kolor", "kolumn", "kolek", "kolk", "pasow", "pask", "kolan", "lancuch wym"],
+    tools: ["Gear|spur, helical, bevel, worm", "Sprocket & Chain", "Pulley & Belt", "Assemblies|make them turn together"],
   },
   {
     name: "Springs, spirals, helices",
     words: ["sprezyn", "spring", "coil", "helis", "heli", "spiral", "slimak", "zwoj", "zwin"],
-    tools: ["Coil", "Spiral", "Thread", "Sweep|a shape along a helix"],
+    tools: ["Spring|compression, extension, torsion - with its rate", "Coil", "Spiral", "Thread", "Sweep|a shape along a helix"],
   },
   {
     name: "3D printing",
-    words: ["druk", "print", "drukar", "3d", "stl", "3mf", "podpor", "support", "warstw", "layer", "filament", "stol", "bed"],
-    tools: ["Print Orientation", "Print Supports", "Split for Printing", "Print-in-place Hinge", "Snap Fit", "Materials|what a print costs", "Print / Share|save as STL / 3MF", "Shell"],
+    words: ["druk", "print", "drukar", "3d", "stl", "3mf", "podpor", "support", "warstw", "layer", "filament", "stol", "bed", "wypelni", "infill", "gyroid", "plaster", "honeycomb", "tekstur", "texture", "fuzzy", "chropow"],
+    tools: ["Infill (gyroid, honeycomb)", "Surface Texture|fuzzy skin or bumps from a picture", "Print Orientation", "Print Supports", "Split for Printing", "Print-in-place Hinge", "Snap Fit", "Materials|what a print costs", "Print / Share|save as STL / 3MF", "Shell"],
   },
   {
     name: "CNC, laser, cutting out",
     words: ["cnc", "frez", "mill", "laser", "plazm", "plasma", "gcod", "g-cod", "wycin", "wypal", "ploter", "dxf", "svg", "nesting", "rozkroj"],
     tools: ["Mill 2.5D", "Laser / Cut Layout", "Flat Pattern", "Cut List", "Unroll to Sketch"],
+  },
+  {
+    name: "Plates joined at a corner",
+    words: ["wczep", "jaskolcz", "dovetail", "finger", "box joint", "stolar", "skrzyn", "pudel", "box", "polaczen plyt", "sklejk", "plywood"],
+    tools: ["Finger / Dovetail Joint", "Living Hinge|a bend in a cut plate", "Laser / Cut Layout"],
   },
   {
     name: "Sheet metal",
@@ -134,8 +139,8 @@ export const PURPOSES: Purpose[] = [
   },
   {
     name: "Tubes, pipes, wires",
-    words: ["rur", "pipe", "tube", "przewod", "kabel", "wire", "cable", "drut", "wez", "hose", "porecz", "rail"],
-    tools: ["Pipe", "Sweep", "Frame", "Coil"],
+    words: ["rur", "pipe", "tube", "przewod", "kabel", "wire", "cable", "drut", "wez", "hose", "porecz", "rail", "kolan", "elbow", "trojnik", "tee", "redukc", "reducer", "ksztaltk", "fitting", "kielich", "instalac"],
+    tools: ["Pipe Fitting|an elbow, a tee, a reducer", "Pipe", "Sweep", "Frame", "Coil"],
   },
   {
     name: "Frames from profiles",
@@ -155,7 +160,7 @@ export const PURPOSES: Purpose[] = [
   {
     name: "Hinges, clips, things that move",
     words: ["zawias", "hinge", "przegub", "zatrzask", "clip", "snap", "wcisk", "ruch", "mechan", "motion", "animac", "suwak", "slider", "polaczen ruch"],
-    tools: ["Print-in-place Hinge", "Snap Fit", "Joint", "Assemblies", "Interference"],
+    tools: ["Print-in-place Hinge", "Living Hinge|slots so a plate bends", "Snap Fit", "Joint", "Assemblies", "Interference"],
   },
   {
     name: "Screw posts and ribs",
@@ -165,7 +170,7 @@ export const PURPOSES: Purpose[] = [
   {
     name: "Lids and fits",
     words: ["pokryw", "wieko", "lid", "przylg", "lip", "pasow", "toleran", "luz", "fit", "clearanc", "spasow", "ciasn", "wcisk", "press fit"],
-    tools: ["Lip", "Fits (ISO 286)", "Snap Fit", "Bolt & Nut|holes that fit the screw", "Hole", "Offset Face|a little play on a face", "Shell"],
+    tools: ["Lip", "Fits (ISO 286)", "Tolerance stack-up|the gap at the end of a chain of sizes", "Snap Fit", "Bolt & Nut|holes that fit the screw", "Hole", "Offset Face|a little play on a face", "Shell"],
   },
   {
     name: "Bend or wrap onto a surface",
@@ -262,12 +267,12 @@ export const PURPOSES: Purpose[] = [
   {
     name: "Planes and axes to work from",
     words: ["plaszczyzn", "plane", "os ", "osi", "axis", "uklad wsp", "coordinat", "datum", "baz", "odniesien", "reference"],
-    tools: ["Plane", "Offset Plane", "Midplane", "Through 3 Points", "Axis", "Coordinate System", "Datum"],
+    tools: ["Point|a construction point", "Plane", "Offset Plane", "Midplane", "Through 3 Points", "Axis", "Coordinate System", "Datum"],
   },
   {
     name: "Automate steps",
-    words: ["makr", "macro", "skrypt", "script", "automat", "powtorz", "batch", "seria"],
-    tools: ["Scripts", "From a List (CSV)", "Points from a List", "Configurations"],
+    words: ["makr", "macro", "skrypt", "script", "automat", "powtorz", "batch", "seria", "nazw", "renam", "repeat"],
+    tools: ["Repeat the last command|Enter or the right button", "Rename bodies…|many at once", "Scripts", "From a List (CSV)", "Points from a List", "Configurations"],
   },
 ];
 
