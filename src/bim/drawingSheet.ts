@@ -76,6 +76,9 @@ export function drawingOptions(doc: ProjectDoc) {
     precision: o.precision ?? 2,
     anglePrecision: o.anglePrecision ?? 1,
     comma: o.comma ?? false,
+    dual: o.dual,
+    dualUnits: (o.dualUnits ?? ((o.units ?? (appUnits === "ft" ? "in" : appUnits)) === "in" ? "mm" : "in")) as "mm" | "cm" | "m" | "in",
+    dualPrecision: o.dualPrecision,
     lines: { visible: o.lines?.visible ?? 0.5, hidden: o.lines?.hidden ?? 0.25, dims: o.lines?.dims ?? 0.25, center: o.lines?.center ?? 0.25, section: o.lines?.section ?? 0.18 },
     balloons: o.balloons ?? true,
     balloonAt: o.balloonAt ?? {},
@@ -112,6 +115,11 @@ export function lengthText(mm: number, o: Opts): string {
   if (t.includes(".")) t = t.replace(/0+$/, "").replace(/\.$/, "");
   if (t === "-0") t = "0";
   return o.comma ? t.replace(".", ",") : t;
+}
+
+/** A length (mm) in the drawing's second unit, for dual dimensions: its own decimals (3 in inches, else 2). */
+export function dualText(mm: number, o: Opts): string {
+  return lengthText(mm, { ...o, units: o.dualUnits, precision: o.dualPrecision ?? (o.dualUnits === "in" ? 3 : 2) });
 }
 
 /** An angle (radians) as the drawing writes it: degrees, its decimals, its decimal mark. */
@@ -744,14 +752,22 @@ export interface DimLabel {
   down?: string;
   tail?: string;
   boxed?: boolean;
+  /** Dual dimensions, under it: the same in the second unit. */
+  alt?: string;
 }
 const labelOf = (l: string | DimLabel): DimLabel => (typeof l === "string" ? { main: l } : l);
-const labelWidth = (l: DimLabel, size: number) =>
+const labelWidth = (l: DimLabel, size: number): number =>
+  l.alt ? Math.max(labelWidth({ ...l, alt: undefined }, size), textWidth(l.alt, size * 0.85)) :
   textWidth(l.main, size) + (l.up || l.down ? Math.max(textWidth(l.up ?? "", size * 0.7), textWidth(l.down ?? "", size * 0.7)) + 0.8 : 0) + textWidth(l.tail ?? "", size);
 
 /** A dimension's text, its middle at (x, y) (its baseline), turned `angle` degrees. */
 function labelSVG(x: number, y: number, label: string | DimLabel, size: number, color: string, angle = 0): string {
   const l = labelOf(label);
+  if (l.alt) {
+    // (The second unit under the line, the first over it: each centred.)
+    const out = labelSVG(x, y, { ...l, alt: undefined }, size, color) + text(x, y + size * 1.45, l.alt, size * 0.85, { anchor: "middle", fill: color });
+    return angle ? `<g transform="rotate(${f(angle)} ${f(x)} ${f(y)})">${out}</g>` : out;
+  }
   if (!l.up && !l.down && !l.boxed && !l.tail) return text(x, y, l.main, size, { anchor: "middle", angle, fill: color });
   const w = labelWidth(l, size);
   const x0 = x - w / 2;
@@ -1891,6 +1907,19 @@ export function angleBetween(c: [number, number], a: [number, number], b: [numbe
 
 /** A dimension's text: its value (a length in mm, or an angle), what goes before and after it, its tolerance. */
 export function dimLabel(d: DrawingDim, value: number, o: Opts, sign = ""): DimLabel {
+  const one = dimLabelOne(d, value, o, sign);
+  if (!o.dual || d.kind === "angle" || sign === "⌒" || o.dualUnits === o.units) return one;
+  // Dual dimensions: the size again in the second unit (its tolerance too, as limits when it has one).
+  const t = d.tol;
+  const up = t?.up ?? 0;
+  const down = t?.down ?? up;
+  const pre = `${d.prefix ?? ""}${sign}`;
+  const two = !t || t.kind === "basic" ? `${pre}${dualText(value, o)}` : t.kind === "sym" ? `${pre}${dualText(value, o)} ±${dualText(up, o)}` : `${pre}${dualText(value - down, o)}–${dualText(value + up, o)}`;
+  const unit = o.dualUnits === "in" ? "″" : ` ${o.dualUnits}`;
+  if (o.dual === "below") return { ...one, alt: `[${two}${unit}]` };
+  return one.up || one.down ? { ...one, tail: `${one.tail ?? ""} [${two}${unit}]` } : { ...one, main: `${one.main} [${two}${unit}]` };
+}
+function dimLabelOne(d: DrawingDim, value: number, o: Opts, sign = ""): DimLabel {
   const angle = d.kind === "angle";
   const fmt = (v: number) => (angle ? angleText(v, o) : lengthText(v, o));
   // Tolerances to a thousandth whatever the drawing's precision (no trailing zeros).

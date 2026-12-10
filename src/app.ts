@@ -63,6 +63,7 @@ import { GeneratorOp, ListPatternOp, SupportsOp } from "./tools/generatorOps";
 import { backupAll, present, restoreAll, toggleVoice, workspaces } from "./ui/extras";
 import { DraftOp, PipeOp } from "./tools/draftPipe";
 import { showInterference, showProperties } from "./ui/inspectWindow";
+import { showStackup } from "./ui/stackWindow";
 import { dist, dot, len, scale, sub, xDirFor } from "./geom";
 import { entityWorldPolylines } from "./sketch/curves";
 import { FreeformTool } from "./tools/freeform";
@@ -2529,6 +2530,7 @@ export class App implements AppContext {
             children: [
               { id: "massProps", label: "Physical Properties", icon: "massProps", sub: "mass, volume, area, centre of mass", run: () => void showProperties(this) },
               { id: "interference", label: "Interference", icon: "interference", sub: "bodies that run into each other", run: () => void showInterference(this) },
+              { id: "stackup", label: "Tolerance stack-up", icon: "ruler", sub: "worst case and statistical, of a chain of sizes", run: () => showStackup() },
             ],
           },
           {

@@ -2969,6 +2969,37 @@ Object.assign(DEMOS, {
       if (a > 0) s.arrow(c, add(c, mul(RIGHT, 8 * a)), ADD);
     }
   },
+  stackup: (t: number, s: Scene) => {
+    // A housing with a part and a spacer in it: their sizes wobble within their limits, and the gap left with them.
+    ground(s);
+    say(s, t, 0, "Tolerance stack-up: type the chain of sizes - the housing adds, what sits in it takes away...");
+    say(s, t, 0.5, "...the gap at the end: its worst case, its statistical range, and which size spreads it most.");
+    const w = Math.sin(t * Math.PI * 6) * (t > 0.2 ? 1 : 0);
+    s.box([-20, -6, 0], [-18, 6, 8], GREY);
+    s.box([18, -6, 0], [20, 6, 8], GREY);
+    s.box([-20, -6, -2], [20, 6, 0], GREY);
+    const a = 15 + 1.2 * w, b = 17 - 1.2 * Math.cos(t * Math.PI * 5);
+    s.box([-18, -5, 0], [-18 + a, 5, 7], PICK);
+    s.box([-18 + a, -5, 0], [-18 + a + b, 5, 6], "#6b8fd6");
+    const g0 = -18 + a + b;
+    if (t > 0.3) {
+      s.arrow([g0, 0, 9], [18, 0, 9], ADD);
+      s.arrow([18, 0, 9], [g0, 0, 9], ADD);
+      s.text([(g0 + 18) / 2, 0, 13], `${(18 - g0).toFixed(1)}`, ADD);
+    }
+  },
+  dualDims: (t: number, s: Scene) => {
+    // A drawing's dimension: millimetres over the line, then the same in inches under it.
+    say(s, t, 0, "Dual dimensions: every length in millimetres...");
+    say(s, t, 0.45, "...and in inches too - in brackets after it, or under the line.");
+    const q = onCard([0, 0, 8]);
+    card(s, q, -18, -12, 18, 12, "#f4f1e8", -1);
+    s.path([q(-12, -9), q(12, -9), q(12, -1), q(-12, -1)], "#1d2433", false, true, 1.6, 2);
+    s.path([q(-12, 5), q(12, 5)], "#1d2433", false, false, 0.8, 2);
+    for (const x of [-12, 12]) s.path([q(x, -0.4), q(x, 6.4)], "#1d2433", false, false, 0.8, 2);
+    s.text(q(0, 7.6), "50.8", "#1d2433", "rgba(0,0,0,0)");
+    if (t > 0.5) s.text(q(0, 2.4), "[2″]", "#178a4a", "rgba(0,0,0,0)");
+  },
   interference: (t: number, s: Scene) => {
     ground(s);
     const h = new Hand(s, t);

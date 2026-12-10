@@ -12899,3 +12899,78 @@ body.headset .own-bar {
 .text-btn.danger {
   color: var(--danger, #e5484d);
 }
+
+/* Tolerance stack-up. */
+.stack-win {
+  width: 360px;
+}
+.stack-row {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  margin: 3px 0;
+}
+.stack-in {
+  min-width: 0;
+  background: var(--field, rgba(127, 127, 127, 0.12));
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 6px;
+  font: inherit;
+}
+.stack-name {
+  flex: 1 1 40%;
+}
+.stack-text {
+  flex: 1 1 60%;
+  font-variant-numeric: tabular-nums;
+}
+.stack-row.bad .stack-text {
+  border-color: #e5534b;
+}
+.stack-sign {
+  width: 28px;
+  font-weight: 700;
+}
+.stack-must {
+  align-items: center;
+  margin: 6px 0;
+}
+.stack-must .stack-in {
+  width: 64px;
+}
+.stack-ok .inspect-value {
+  color: var(--ok, #3fb950);
+}
+.stack-bad .inspect-value {
+  color: #e5534b;
+}
+.stack-shares {
+  margin-top: 6px;
+  border-top: 1px solid var(--line);
+  padding-top: 4px;
+}
+.stack-share {
+  display: grid;
+  grid-template-columns: 30% 1fr auto;
+  gap: 6px;
+  align-items: center;
+  padding: 1px 0;
+}
+.stack-share-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stack-bar-back {
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(127, 127, 127, 0.2);
+  overflow: hidden;
+}
+.stack-bar {
+  display: block;
+  height: 100%;
+  background: var(--accent, #4c8dff);
+}

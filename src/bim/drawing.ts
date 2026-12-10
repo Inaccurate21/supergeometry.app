@@ -2926,8 +2926,9 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     props.innerHTML = "";
     const o = opts();
     const section = (title: string) => props.append(el("div", "bim-props-h", title));
-    const row = (label: string, control: HTMLElement) => {
+    const row = (label: string, control: HTMLElement, demo?: string) => {
       const r = el("label", "bim-props-row");
+      if (demo) r.dataset.demo = demo;
       r.append(el("span", "", label), control);
       props.append(r);
     };
@@ -3112,6 +3113,32 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
         (v) => set({ comma: v === "comma" || undefined }),
       ),
     );
+    row(
+      "Dual dimensions",
+      choose(
+        o.dual ?? "off",
+        [
+          ["off", "Off"],
+          ["after", "After, in brackets"],
+          ["below", "Under the line"],
+        ],
+        (v) => set({ dual: v === "off" ? undefined : (v as "after" | "below") }),
+      ),
+      "dualDims",
+    );
+    if (o.dual)
+      row(
+        "Second unit",
+        choose(
+          o.dualUnits,
+          [
+            ["in", "Inch"],
+            ["mm", "Millimetre"],
+            ["cm", "Centimetre"],
+          ],
+          (v) => set({ dualUnits: v as Opts["dualUnits"] }),
+        ),
+      );
     row(
       "Arrowheads",
       choose(

@@ -1601,6 +1601,12 @@ export interface DrawingOptions {
   /** Decimals shown in angles. */
   anglePrecision?: number;
   comma?: boolean;
+  /** Dual dimensions: each length also in a second unit - after it in brackets, or under it. */
+  dual?: "after" | "below";
+  /** The second unit (missing: inches on a metric drawing, millimetres on one in inches). */
+  dualUnits?: "mm" | "cm" | "m" | "in";
+  /** Decimals of the second unit (missing: 3 in inches, 2 otherwise). */
+  dualPrecision?: number;
   /** Line widths, mm. */
   lines?: { visible?: number; hidden?: number; dims?: number; center?: number; section?: number };
   balloons?: boolean;
