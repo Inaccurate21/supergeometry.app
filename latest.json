@@ -1,49 +1,19 @@
 {
- "version": "1.10.31.0",
+ "version": "1.10.32.0",
  "date": "2026-12-10",
  "notes": {
   "pl": [
-   "Projektowanie 2D: przełącznik 2D / 3D w górnym pasku otwiera osobną przestrzeń kreślarską - polecenia wpisywane nazwą lub skrótem (L, PL, C, A, REC, POL, EL, SPL, H, T, MT, DLI, TR, EX, O, F, CHA, AR, M, CO, RO, SC, MI, S, LEN, BR, J, X, MA, AL, DIV, ME, LA…) z opcjami jako przyciskami, Enter powtarza, Esc przerywa; przyciąganie do obiektów (koniec, środek, centrum, kwadrant, przecięcie, prostopadle, stycznie, przedłużenie, najbliższy), ortho, śledzenie biegunowe, siatka i skok; wybór dotknięciem, oknem i oknem przecinającym, uchwyty do przeciągania punktów; kopiuj i wklej.",
-   "Projektowanie 2D: warstwy - włączanie, zamrażanie, blokowanie, kolor, rodzaj i grubość linii, drukowana lub nie, przezroczystość, stany warstw, scalanie i izolowanie; właściwości zaznaczonych obiektów wpisywane wprost; tekst jedno- i wielowierszowy, odnośniki, tabele, wszystkie rodzaje wymiarów z własnym stylem, kreskowanie obszaru wskazanego dotknięciem, bloki, chmurki rewizji, znajdź i zamień, odległości, pola i listy; zapis DXF z warstwami i wczytywanie DXF.",
-   "Drukowanie: okno wydruku dla projektowania 2D i arkuszy rysunków - obszar (okno wskazane wcześniej i zapamiętane, wszystko, to co na ekranie, granice), papier (ISO A0-A5, B, ANSI, Legal) i orientacja, dopasowanie lub skala (1:1, 1:50, 2:1 lub własna), wyśrodkowanie lub przesunięcie, marginesy, czarno, w odcieniach szarości lub w kolorze, grubości linii skalowane lub nie, pomijanie warstw niedrukowanych, do góry nogami, kopie i pieczątka; podgląd, potem druk, PDF lub SVG.",
-   "Rysunki: prawy klik na przerwaniu, by je usunąć (lub wszystkie przerwania widoku, przycięcie, przekroje cząstkowe); dowolna wpisana wysokość tekstu dla notatek, odnośników i wymiarów - każdego z osobna lub domyślna arkusza dla nowych.",
-   "Fazka lub zaokrąglenie przełączone z powrotem na jeden rozmiar zostaje przy jednym rozmiarze, gdy drugi rozmiar był zmienną.",
-   "Wypełnienie może połączyć dwie części dwiema osobnymi liniami narysowanymi w jednym szkicu.",
-   "Odsunięcie krawędzi od zaokrąglonego narożnika lub brzegu krążka mówi, gdy odległość jest większa, niż krzywa pozwala.",
-   "Szkice z jednym bardzo szczegółowym obrysem, np. zaimportowanym konturem, znowu działają.",
-   "Szkic: odsunięcie kilku okręgów lub prostokątów naraz powiększa lub zmniejsza je wszystkie jednakowo.",
-   "Szkic: rozbity prostokąt, który jest przesuwany lub przesuwa się z krawędzią bryły, zachowuje zaokrąglenia i kroki zbudowane na ścianach jego bryły.",
-   "Projekty calowe: pierwsze wyciągnięcie nowego projektu zaczyna od okrągłego wymiaru w calach, a zablokowana siatka zachowuje mocniejsze linie co cal.",
-   "Edycja kopii formy swobodnej zachowuje jej połączenia, rysunki i przypięte do niej pomiary.",
-   "Scalanie historii zachowuje połączenia i rysunki kopii szyku oraz części po podziale.",
-   "Bryły wstawionego projektu zachowują własny materiał tego projektu i swoją masę.",
-   "Usunięcie kroku z historii zapomina też nazwy, kolory i miejsca w folderach jego brył, więc zapisany plik już nie rośnie.",
-   "Złożenia: połączenie wybrane na otworze zostaje na tym otworze, gdy otwory są przesuwane, wyłączane lub historia jest scalana.",
-   "Złożenia: połączenie zmienione na inny rodzaj zaczyna od 0 zamiast skakać, a połączenie, które nie może ruszyć swoich części, mówi dlaczego.",
-   "Złożenia: rozstrzelenie zostaje po wybraniu innego narzędzia."
+   "Projektowanie 2D: narzędzia na wstążce u góry na komputerze (Rysuj, Modyfikuj, Opisy, Warstwy, Zapytania, Widok), po lewej na telefonie; nie ma już wiersza poleceń - pytanie narzędzia i jego opcje jako przyciski nad rysunkiem, a nazwa narzędzia wpisana w dowolnym miejscu je znajduje.",
+   "Projektowanie 2D rysuje jak szkic: linię klika się punkt po punkcie, jej długość i kąt wpisuje w pola przy wskaźniku (Tab między nimi, Enter stawia punkt), ponowny klik w pierwszy punkt zamyka kształt; dwuklik, prawy klik albo Gotowe kończy, a narzędzia rysowania zostają włączone do następnego kształtu, aż do Esc.",
+   "Projektowanie 2D na telefonie: pola długości i kąta czekają pod pytaniem, z dala od palca; dotknięcie pytania pokazuje, jak działa narzędzie."
   ],
   "en": [
-   "2D design: a 2D / 3D switch in the top bar opens a drafting space of its own - commands typed by name or short alias (L, PL, C, A, REC, POL, EL, SPL, H, T, MT, DLI, TR, EX, O, F, CHA, AR, M, CO, RO, SC, MI, S, LEN, BR, J, X, MA, AL, DIV, ME, LA…) with their options as buttons, Enter to repeat, Esc to call off; object snaps (end, middle, centre, quadrant, intersection, perpendicular, tangent, extension, nearest), ortho, polar tracking, grid and snap; picking by tap, window and crossing window, grips to drag points; copy and paste.",
-   "2D design: layers - on/off, freeze, lock, colour, linetype, lineweight, printed or not, transparency, layer states, merge and isolate; the properties of what is picked typed in; text and paragraph text, leaders, tables, every kind of dimension with its own style, hatches found from the area tapped, blocks, revision clouds, find and replace, distances, areas and lists; DXF out with layers and DXF in.",
-   "Printing: a print window for 2D design and for drawing sheets - the area (a window picked beforehand and kept, everything, what is on the screen, the limits), the paper (ISO A0-A5, B, ANSI, Legal) and which way round, fit or a scale (1:1, 1:50, 2:1 or your own), centred or moved by an offset, margins, black, grey or colour, lineweights scaled or not, non-printing layers left out, upside down, copies and a stamp; a preview, then print, PDF or SVG.",
-   "Drawings: right click a break to delete it (or all breaks of a view, a crop, broken-out sections); any text height typed for notes, leaders and dimensions - each one, or the sheet's default for new ones.",
-   "A bevel or round switched back to one size stays one size when its second size was a variable.",
-   "Fill can bridge two parts using two separate lines drawn in one sketch.",
-   "Offset Edge from a rounded corner or a disc's rim says when the distance is more than the curve can take.",
-   "Sketches with one very detailed outline, such as an imported contour, work again.",
-   "Sketch: offsetting several circles or rectangles at once grows or shrinks them all alike.",
-   "Sketch: a rectangle taken apart that is moved, or moves with a body's edge, keeps the rounds and steps built on its block's faces.",
-   "Inch projects: the first extrude of a new project starts at a round size in inches, and a locked grid keeps its stronger lines every inch.",
-   "Editing a copy of a freeform keeps its joints, its drawings and the measurements pinned to it.",
-   "Merge history keeps the joints and drawings of pattern copies and split pieces.",
-   "An inserted project's bodies keep a material of that project's own, and their mass.",
-   "Deleting a step from History also forgets its bodies' names, colours and folder places, so the saved file no longer grows.",
-   "Assemblies: a joint picked on a hole stays on that hole when holes are moved, switched off or the history is merged.",
-   "Assemblies: a joint changed to another kind starts at 0 instead of jumping, and a joint that cannot move its parts says why.",
-   "Assemblies: Explode is kept when another tool is picked."
+   "2D design: the tools on a ribbon at the top on a computer (Draw, Modify, Annotate, Layers, Inquiry, View), at the left on a phone; no command line any more - a tool's question and its options as buttons over the drawing, and a tool's name typed anywhere finds it.",
+   "2D design draws as a sketch does: a line is clicked point after point, its length and angle typed in boxes by the pointer (Tab between them, Enter to place), the first point clicked again closes the shape; a double click, a right click or Done ends it, and drawing tools stay on for the next shape until Esc.",
+   "2D design on a phone: the length and angle boxes wait under the question, out of the finger's way; a tap on the question shows how the tool works."
   ]
  },
- "zip": "supergeometry-update-1.10.31.0.zip",
+ "zip": "supergeometry-update-1.10.32.0.zip",
  "apk": "supergeometry.apk",
  "apkVersion": "0.10.17.0"
 }
