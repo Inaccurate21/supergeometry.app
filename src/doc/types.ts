@@ -1701,6 +1701,10 @@ export interface DrawingOptions {
   shapes?: DrawingShape[];
   /** How long an arrowhead is, mm on the paper (missing: 3). */
   arrowSize?: number;
+  /** How tall the dimensions' text is, mm on the paper (missing: 3.5); a dimension's own size wins. */
+  dimText?: number;
+  /** How tall new notes' and leaders' text is, mm on the paper (missing: 3.5), as AutoCAD's current text height. */
+  textHeight?: number;
   /** The arrowheads' kind (missing: filled). */
   arrowStyle?: ArrowStyle;
   sections?: DrawingSection[];
@@ -1954,6 +1958,8 @@ export interface DrawingDim extends DimText {
   minmax?: { min: [[number, number], [number, number]]; max: [[number, number], [number, number]] };
   /** A min-max distance showing the farthest. */
   max?: boolean;
+  /** How tall its text is, mm on the paper (missing: the sheet's dimension text height). */
+  size?: number;
 }
 
 /** A note on the sheet (mm on the paper). */

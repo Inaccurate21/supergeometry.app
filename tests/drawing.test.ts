@@ -224,6 +224,16 @@ const o2 = drawingOptions(ddoc);
 check("a length dimension says 60", dimSVG({ id: "d1", view: "top", kind: "length", a: side!.a, b: side!.b, offset: 8 }, tp2, o2).includes(">60<"));
 check("a diameter says Ø16, a radius R8", dimSVG({ id: "d2", view: "top", kind: "diameter", a: [0, 0], c: circle!.c, r: 8, offset: 6 }, tp2, o2).includes(">Ø16<") && dimSVG({ id: "d3", view: "top", kind: "radius", a: [0, 0], c: circle!.c, r: 8, offset: 6 }, tp2, o2).includes(">R8<"));
 {
+  // Text heights: the sheet's for every dimension, a dimension's own over it (as AutoCAD's DIMTXT and a text override).
+  const fs = (svg: string) => Number(/font-size="([\d.]+)"/.exec(svg)?.[1]);
+  const base = { id: "d1", view: "top", kind: "length" as const, a: side!.a, b: side!.b, offset: 8 };
+  check("dimension text 3.5 mm by default", fs(dimSVG(base, tp2, o2)) === 3.5, String(fs(dimSVG(base, tp2, o2))));
+  check("dimension text the sheet's height", fs(dimSVG(base, tp2, { ...o2, dimText: 5 })) === 5);
+  check("a dimension's own height wins", fs(dimSVG({ ...base, size: 7 }, tp2, { ...o2, dimText: 5 })) === 7);
+  check("a diameter's text the sheet's height", fs(dimSVG({ id: "d2", view: "top", kind: "diameter", a: [0, 0], c: circle!.c, r: 8, offset: 6 }, tp2, { ...o2, dimText: 2.5 })) === 2.5);
+  check("the height doesn't stay for the next one", fs(dimSVG(base, tp2, o2)) === 3.5);
+}
+{
   // Arranged by the book: two short ones side by side in the first row, 10 mm
   // out; the long one over them, 7 mm further; a tiny one's value past its end;
   // a diameter's leader out past the view.

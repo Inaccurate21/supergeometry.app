@@ -96,6 +96,8 @@ export function drawingOptions(doc: ProjectDoc) {
     shapes: o.shapes ?? [],
     holeTables: o.holeTables ?? [],
     arrowSize: o.arrowSize ?? 3,
+    dimText: o.dimText ?? 3.5,
+    textHeight: o.textHeight,
     arrowStyle: (o.arrowStyle ?? "filled") as ArrowStyle,
     viewEdits: o.viewEdits ?? {},
   };
@@ -1179,6 +1181,19 @@ export function shapeSVG(s: DrawingShape, width: number, color = "#000", sel = f
   return out;
 }
 
+/** How tall the text of the dimension being drawn is (mm on the paper): set by dimSVG for each one. */
+let DIM_H = 3.5;
+/** Dimension text drawn `h` mm tall while `run` draws. */
+export function withDimText<T>(h: number, run: () => T): T {
+  const was = DIM_H;
+  DIM_H = h > 0 ? h : 3.5;
+  try {
+    return run();
+  } finally {
+    DIM_H = was;
+  }
+}
+
 /**
  * A dimension between two points on the paper, its line `offset` mm off to
  * the left of a→b (negative: to the right), with extension lines and the
@@ -1201,7 +1216,7 @@ export function linearDim(A: [number, number], B: [number, number], offset: numb
   if (ang <= -90.01) ang += 180;
   const t = (ang * Math.PI) / 180;
   // The value slid along: past an end, the dimension line runs on under it.
-  const half = labelWidth(labelOf(label), 3.5) / 2 + 1;
+  const half = labelWidth(labelOf(label), DIM_H) / 2 + 1;
   if (Math.abs(slide) > L / 2 - half) {
     const k = slide > 0 ? 1 : -1;
     const from = k > 0 ? db : da;
@@ -1209,7 +1224,7 @@ export function linearDim(A: [number, number], B: [number, number], offset: numb
     if (reach > 0) out += `<path d="M${f(from[0])} ${f(from[1])}L${f(from[0] + u[0] * k * reach)} ${f(from[1] + u[1] * k * reach)}" ${thin}/>`;
   }
   const mid = [(da[0] + db[0]) / 2 + u[0] * slide + Math.sin(t) * 1.2, (da[1] + db[1]) / 2 + u[1] * slide - Math.cos(t) * 1.2];
-  return out + labelSVG(mid[0], mid[1], label, 3.5, color, ang);
+  return out + labelSVG(mid[0], mid[1], label, DIM_H, color, ang);
 }
 
 /**
@@ -1242,7 +1257,7 @@ export function angleDim(C: [number, number], A: [number, number], B: [number, n
   out += arrow(P1[0], P1[1], sg * Math.sin(a1), -sg * Math.cos(a1), color);
   out += arrow(P2[0], P2[1], -sg * Math.sin(a2), sg * Math.cos(a2), color);
   const m = at(a1 + t / 2, R + 3);
-  return out + labelSVG(m[0], m[1] + 1.2, label, 3.5, color);
+  return out + labelSVG(m[0], m[1] + 1.2, label, DIM_H, color);
 }
 
 /** A radius or diameter: a leader through the centre to the circle, the value on a shoulder outside it. */
@@ -1253,13 +1268,13 @@ export function circleDim(c: [number, number], r: number, angle: number, offset:
   const end = at(r + Math.max(2, offset));
   const start = diameter ? at(-r) : c;
   const thin = `stroke="${color}" stroke-width="${width}" fill="none"`;
-  const w = labelWidth(labelOf(label), 3.5) + 2;
+  const w = labelWidth(labelOf(label), DIM_H) + 2;
   const right = d[0] >= 0;
   const sh = [end[0] + (right ? w : -w), end[1]];
   let out = `<path d="M${f(start[0])} ${f(start[1])}L${f(end[0])} ${f(end[1])}L${f(sh[0])} ${f(sh[1])}" ${thin}/>`;
   out += arrow(tip[0], tip[1], d[0], d[1], color);
   if (diameter) out += arrow(start[0], start[1], -d[0], -d[1], color);
-  return out + labelSVG((end[0] + sh[0]) / 2, end[1] - 1.2, label, 3.5, color);
+  return out + labelSVG((end[0] + sh[0]) / 2, end[1] - 1.2, label, DIM_H, color);
 }
 
 /** The projection method symbol (ISO 5456-2): a truncated cone, then its end view. */
@@ -1602,7 +1617,7 @@ export function arrangeDims(dims: DrawingDim[], L: Pick<Layout, "views">, o: Opt
         out.set(d.id, { ...d, offset: (Math.sign(d.offset) || 1) * DIM_FIRST, slide: undefined });
         continue;
       }
-      const tw = labelWidth(labelOf(dimLabel(d, Math.hypot(d.b[0] - d.a[0], d.b[1] - d.a[1]), o)), 3.5);
+      const tw = labelWidth(labelOf(dimLabel(d, Math.hypot(d.b[0] - d.a[0], d.b[1] - d.a[1]), o)), d.size ?? o.dimText ?? 3.5);
       // Too short for its value between the arrows: the value just past b's end.
       const slide = len < tw + 8 ? len / 2 + tw / 2 + 4 : 0;
       const k = horiz ? 0 : 1;
@@ -1758,6 +1773,10 @@ export function dimValue(d: DrawingDim, gaps?: Placed["gaps"]): number | null {
 
 /** One dimension put on by hand, on its view. */
 export function dimSVG(d: DrawingDim, p: Placed, o: Opts, color = "#000"): string {
+  return withDimText(d.size ?? o.dimText ?? 3.5, () => dimDrawn(d, p, o, color));
+}
+
+function dimDrawn(d: DrawingDim, p: Placed, o: Opts, color: string): string {
   if ((d.kind === "length" || d.kind === "distance") && d.b && d.dir) {
     // Across or up and down only (as AutoCAD's DIMLINEAR): the line square to that way, b's extension line long enough to reach it.
     const A = toPaper(p, d.a);
@@ -1791,13 +1810,13 @@ export function dimSVG(d: DrawingDim, p: Placed, o: Opts, color = "#000"): strin
       out += `<path d="M${f(B[0] + u[0])} ${f(B[1] + u[1])}L${f(E[0])} ${f(E[1])}" stroke="${color}" stroke-width="${o.lines.dims}" fill="none"/>`;
     }
     const label = dimLabel(d, Math.abs(value) < 1e-9 ? 0 : Math.abs(value), o);
-    const w = labelWidth(label, 3.5);
+    const w = labelWidth(label, DIM_H);
     if (h) {
       const up = d.offset >= 0;
-      return out + labelSVG(E[0] + 1.2, E[1] + (up ? -1 - w / 2 : 1 + w / 2), label, 3.5, color, -90);
+      return out + labelSVG(E[0] + 1.2, E[1] + (up ? -1 - w / 2 : 1 + w / 2), label, DIM_H, color, -90);
     }
     const right = d.offset >= 0;
-    return out + labelSVG(E[0] + (right ? 1 + w / 2 : -1 - w / 2), E[1] + 1.2, label, 3.5, color);
+    return out + labelSVG(E[0] + (right ? 1 + w / 2 : -1 - w / 2), E[1] + 1.2, label, DIM_H, color);
   }
   if (d.kind === "arclen" && d.c && d.b) {
     // An arc's length (ISO 129: the arc sign before it), on an arc round it with lines out from its ends.

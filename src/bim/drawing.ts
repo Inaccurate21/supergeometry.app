@@ -672,7 +672,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   /** The fingers (or the mouse) down on the paper, where they are (px). */
   const fingers = new Map<number, [number, number]>();
   let pinch: { d: number; mid: [number, number] } | null = null;
-  let pan: { id: number; x: number; y: number; moved: boolean; deselect: boolean; ann?: string; cx?: number; cy?: number } | null = null;
+  let pan: { id: number; x: number; y: number; moved: boolean; deselect: boolean; ann?: string; cx?: number; cy?: number; right?: boolean } | null = null;
   /** A revision cloud drawn by a press dragged across (a finger has no hover): its first corner put down at the press. */
   let cloudPress: { id: number; x: number; y: number } | null = null;
   /** How the next revision cloud is drawn (a box, a polygon, freehand), and how long its arcs are. */
@@ -730,6 +730,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       startPan(e, false);
       const ann = e.button === 2 ? (e.target as Element).closest?.("[data-ann]")?.getAttribute("data-ann") : null;
       if (pan && ann) Object.assign(pan, { ann, cx: e.clientX, cy: e.clientY });
+      else if (pan && e.button === 2) Object.assign(pan, { right: true, cx: e.clientX, cy: e.clientY });
       return;
     }
     const q = sheetPoint(e);
@@ -1007,6 +1008,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       pan = null;
       paper.classList.remove("panning");
       if (!p.moved && p.ann && e.type === "pointerup") return annMenu(p.ann, p.cx ?? e.clientX, p.cy ?? e.clientY);
+      if (!p.moved && p.right && e.type === "pointerup" && !tool) return void viewMenu(p.cx ?? e.clientX, p.cy ?? e.clientY);
       if (!p.moved && p.deselect && selected) (selected = null), render();
       return;
     }
@@ -1152,7 +1154,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     const id = annId("shape");
     const o = opts();
     if (sym) return void addSymbol(sym, pts);
-    set({ shapes: [...o.shapes, { id, kind, pts, ...(kind === "cloud" && cloudArc !== 5 ? { arc: cloudArc } : {}) }] });
+    set({ shapes: [...o.shapes, { id, kind, pts, ...(kind === "cloud" && cloudArc !== 5 ? { arc: cloudArc } : {}), ...(kind === "leader" && o.textHeight ? { size: o.textHeight } : {}) }] });
     if (kind === "leader" && ask) {
       const E = pts[pts.length - 1];
       const [cx, cy] = clientOf(E);
@@ -1855,7 +1857,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       if (keep) {
         const o = opts();
         if (edit) set({ notes: t ? o.notes.map((n) => (n.id === edit.id ? { ...n, text: t } : n)) : o.notes.filter((n) => n.id !== edit.id) });
-        else if (t) set({ notes: [...o.notes, { id: annId("note"), x: q[0], y: q[1], text: t, ...(to ? { to } : {}) }] });
+        else if (t) set({ notes: [...o.notes, { id: annId("note"), x: q[0], y: q[1], text: t, ...(to ? { to } : {}), ...(o.textHeight ? { size: o.textHeight } : {}) }] });
       }
       if (tool === "note") startTool(null);
     };
@@ -1872,7 +1874,20 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
 
   /** The colours a note, a leader, a line or a cloud can have (as AutoCAD's first ones). */
   const COLORS: [string, string][] = [["", "Black"], ["#d32f2f", "Red"], ["#f57c00", "Orange"], ["#c9a400", "Yellow"], ["#2e7d32", "Green"], ["#00838f", "Cyan"], ["#1565c0", "Blue"], ["#8e24aa", "Magenta"], ["#757575", "Grey"]];
-  const LEADER_SIZES = [2.5, 3.5, 5, 7, 10];
+  const LEADER_SIZES = [1.8, 2.5, 3.5, 5, 7, 10, 14];
+  /** A text height typed in (as AutoCAD's: any height, mm on the paper). */
+  const askHeight = async (now: number, apply: (v: number) => void) => {
+    const r = await app.ui.dialog("Text height", [{ key: "h", label: "Height (mm on the paper)", value: String(now) }], "Any height from 0.5 to 100 mm.");
+    if (!r) return;
+    const v = Number(String(r.h).replace(",", "."));
+    if (!(v >= 0.5 && v <= 100)) return app.ui.toast("Type a height from 0.5 to 100 mm", "error");
+    apply(Math.round(v * 100) / 100);
+  };
+  /** The heights to pick from, with the one it has (if its own) and a typed one. */
+  const heightRows = (now: number, apply: (v: number) => void): MenuRow[] => {
+    const list = LEADER_SIZES.includes(now) ? LEADER_SIZES : [...LEADER_SIZES, now].sort((a, b) => a - b);
+    return [...list.map((v): MenuRow => ({ label: `${v} mm`, checked: Math.abs(v - now) < 1e-6, run: () => apply(v) })), { label: "Other height…", run: () => void askHeight(now, apply) }];
+  };
   /** Pick a colour of one's own (the system's colour window). */
   const ownColor = (now: string | undefined, put: (c: string) => void) => {
     const i = el("input", "") as HTMLInputElement;
@@ -2010,6 +2025,82 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
    * go on it, as AutoCAD's): its words and how they look, colour, line weight and type, arrowhead, landing, more
    * arrows, a cloud's arcs and tag, duplicate, match properties, delete. A dimension: its text and tolerance.
    */
+  /**
+   * The break of a view under the tap (its pair of zigzag lines), as the view's
+   * own list has it: the view and which of its breaks.
+   */
+  const breakAt = (q: P2): { view: string; index: number } | null => {
+    if (!layout) return null;
+    const o = opts();
+    for (const p of layout.views) {
+      const breaks = o.viewEdits[p.id]?.breaks;
+      if (!breaks?.length || !p.gaps?.length) continue;
+      const r = extent(p);
+      if (q[0] < r.x0 - 3 || q[0] > r.x1 + 3 || q[1] < r.y0 - 3 || q[1] > r.y1 + 3) continue;
+      const v = fromPaper(p, q);
+      let best: { index: number; d: number } | null = null;
+      for (const g of p.gaps) {
+        const a: P2 = [v[0], v[1]];
+        a[g.axis] = g.at;
+        const d = Math.hypot(...(sub2(toPaper(p, a), q) as [number, number]));
+        if (d > tolerance() * 1.5 + 1.5) continue;
+        // Where it is in the view as it was before the breaks: the break that holds it.
+        const raw = rawPoint(p.id, a)[g.axis];
+        const index = breaks.findIndex((b) => (b.dir === "v" ? 0 : 1) === g.axis && raw >= Math.min(b.from, b.to) - 1e-6 && raw <= Math.max(b.from, b.to) + 1e-6);
+        if (index >= 0 && (!best || d < best.d)) best = { index, d };
+      }
+      if (best) return { view: p.id, index: best.index };
+    }
+    return null;
+  };
+  /** A view's edits put back as given (none left: the view as it was). */
+  const putEdits = (id: string, patch: Partial<NonNullable<DrawingOptions["viewEdits"]>[string]>) => {
+    const o = opts();
+    const next = { ...(o.viewEdits[id] ?? {}), ...patch };
+    for (const k of Object.keys(next) as (keyof typeof next)[]) {
+      const v = next[k];
+      if (v === undefined || (Array.isArray(v) && !v.length)) delete next[k];
+    }
+    const all = { ...o.viewEdits, [id]: next };
+    if (!Object.keys(next).length) delete all[id];
+    set({ viewEdits: Object.keys(all).length ? all : undefined });
+  };
+  /**
+   * The right button let go on the sheet, on nothing of its own: on a break of a view,
+   * what can be done to the break (take it away, or all of them); on a view, its
+   * crop, breaks and broken-out sections taken away.
+   */
+  const viewMenu = (cx: number, cy: number) => {
+    const q = sheetPoint({ clientX: cx, clientY: cy });
+    if (!q || !layout) return;
+    const o = opts();
+    const brk = breakAt(q);
+    const rows: (MenuRow | "-")[] = [];
+    let id = brk?.view;
+    if (brk) {
+      const list = o.viewEdits[brk.view]?.breaks ?? [];
+      rows.push({ label: "Delete break", shortcut: "Del", run: () => putEdits(brk.view, { breaks: list.filter((_, k) => k !== brk.index) }) });
+      if (list.length > 1) rows.push({ label: "Delete all breaks of this view", run: () => putEdits(brk.view, { breaks: undefined }) });
+    } else {
+      const hit = freePick(q);
+      id = hit?.view;
+    }
+    if (!id) return;
+    const e = opts().viewEdits[id] ?? {};
+    if (!brk && e.breaks?.length) rows.push({ label: e.breaks.length > 1 ? "Delete all breaks of this view" : "Delete break", run: () => putEdits(id!, { breaks: undefined }) });
+    if (e.crop) rows.push({ label: "Delete crop", run: () => putEdits(id!, { crop: undefined }) });
+    if (e.brokenOut?.length) rows.push({ label: "Delete broken-out sections", run: () => putEdits(id!, { brokenOut: undefined }) });
+    if (!brk) {
+      if (rows.length) rows.push("-");
+      rows.push({ label: "Break view", run: () => startTool("breakView") });
+      rows.push({ label: "Crop view", run: () => startTool("crop") });
+    }
+    selected = `view:${id}`;
+    render();
+    app.ui.menu(cx, cy, rows);
+  };
+  /** A dimension's own text height (the sheet's: back to it). */
+  const putDimSize = (d: DrawingDim, v: number) => set(withDim(opts(), { ...d, size: Math.abs(v - (opts().dimText ?? 3.5)) < 1e-6 ? undefined : v }));
   const annMenu = (id: string, x: number, y: number) => {
     const o = opts();
     const sh = o.shapes.find((v) => v.id === id);
@@ -2021,6 +2112,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     if (dim) {
       return app.ui.menu(x, y, [
         { label: "Text and tolerance…", run: () => void editDim(dim) },
+        { label: "Text height", run: () => {}, kids: heightRows(dim.size ?? o.dimText ?? 3.5, (v) => putDimSize(dim, v)) },
         "-",
         { label: "Delete", shortcut: "Del", run: () => removeSelected() },
       ]);
@@ -2062,7 +2154,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     });
     if (words || (sh && SYMBOL_TOOLS.includes(sh.kind as ToolId)) || sh?.tag) {
       const size = it.size ?? 3.5;
-      rows.push({ label: "Text size", run: () => {}, kids: LEADER_SIZES.map((v): MenuRow => ({ label: `${v} mm`, checked: Math.abs(v - size) < 1e-6, run: () => put({ size: v }) })) });
+      rows.push({ label: "Text size", run: () => {}, kids: heightRows(size, (v) => put({ size: v })) });
     }
     if (words) {
       // As AutoCAD's text editor: bold, italic, underline, justification, a frame, a background mask.
@@ -2430,10 +2522,12 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
         col.addEventListener("change", () => (col.value === "own" ? ownColor(s.color, (c) => put({ color: c })) : put({ color: col.value || undefined })));
         hint.append(col);
         if (s.kind === "leader") {
-          const sz = select(String(s.size ?? 3.5), LEADER_SIZES.map((v): [string, string] => [String(v), `${v} mm`]));
+          const now = s.size ?? 3.5;
+          const list = LEADER_SIZES.includes(now) ? LEADER_SIZES : [...LEADER_SIZES, now].sort((a, b) => a - b);
+          const sz = select(String(now), [...list.map((v): [string, string] => [String(v), `${v} mm`]), ["own", "Other height…"]]);
           sz.classList.add("bim-dim-arrow");
           sz.title = "Text size";
-          sz.addEventListener("change", () => put({ size: Number(sz.value) }));
+          sz.addEventListener("change", () => (sz.value === "own" ? void askHeight(now, (v) => put({ size: v })).then(() => render()) : put({ size: Number(sz.value) })));
           hint.append(sz);
         }
         const dashedNow = (s.linetype ?? (s.dashed ? "dashed" : undefined)) === "dashed";
@@ -2597,9 +2691,14 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     const fitCode = input("", "e.g. H7 or g6");
     const up = input(shown(d.tol?.up), "0");
     const down = input(shown(d.tol?.down), "same as upper");
-    up.inputMode = down.inputMode = "decimal";
+    const height = input(String(d.size ?? o.dimText ?? 3.5), "3.5");
+    up.inputMode = down.inputMode = height.inputMode = "decimal";
     const unit = angle ? "°" : o.units;
-    if (!(await form("Dimension text", [["Before the value", pre], ["After the value", post], ["Tolerance", kind], [`Upper (${unit})`, up], [`Lower (${unit})`, down], ["Fit class", fitCode]]))) return;
+    if (!(await form("Dimension text", [["Before the value", pre], ["After the value", post], ["Text height (mm)", height], ["Tolerance", kind], [`Upper (${unit})`, up], [`Lower (${unit})`, down], ["Fit class", fitCode]]))) return;
+    const h = Number(height.value.trim().replace(",", "."));
+    const ownSize = h >= 0.5 && h <= 100 && Math.abs(h - (o.dimText ?? 3.5)) > 1e-6 ? Math.round(h * 100) / 100 : undefined;
+    d = { ...d, size: ownSize };
+    if (d.size === undefined) delete d.size;
     if (kind.value === "fit") {
       // The zone's deviations at the dimension's own size, the class written after the value.
       const size = dimValue(d, layout?.views.find((x) => x.id === d.view)?.gaps);
@@ -3153,6 +3252,29 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
         (v) => set({ arrowStyle: v === "filled" ? undefined : (v as Opts["arrowStyle"]) }),
       ),
     );
+    {
+      const now = o.dimText ?? 3.5;
+      const list = LEADER_SIZES.includes(now) ? LEADER_SIZES : [...LEADER_SIZES, now].sort((a, b) => a - b);
+      const OWN = -1;
+      const tnow = o.textHeight ?? 3.5;
+      const tlist = LEADER_SIZES.includes(tnow) ? LEADER_SIZES : [...LEADER_SIZES, tnow].sort((a, b) => a - b);
+      row(
+        "Text height (new notes)",
+        choose(
+          tnow,
+          [...tlist.map((n) => [n, `${String(n).replace(".", o.comma ? "," : ".")} mm`] as [number, string]), [OWN, "Other height…"]],
+          (v) => (v === OWN ? void askHeight(tnow, (h) => set({ textHeight: h === 3.5 ? undefined : h })).then(() => renderProps()) : set({ textHeight: v === 3.5 ? undefined : v })),
+        ),
+      );
+      row(
+        "Dimension text height",
+        choose(
+          now,
+          [...list.map((n) => [n, `${String(n).replace(".", o.comma ? "," : ".")} mm`] as [number, string]), [OWN, "Other height…"]],
+          (v) => (v === OWN ? void askHeight(now, (h) => set({ dimText: h === 3.5 ? undefined : h })).then(() => renderProps()) : set({ dimText: v === 3.5 ? undefined : v })),
+        ),
+      );
+    }
     row(
       "Arrow size",
       choose(
