@@ -1045,6 +1045,22 @@ export interface BoxJointFeature extends FeatureBase {
   angle?: number;
 }
 
+/**
+ * A living hinge: rows of staggered slots cut through a plate across a band (see kernel/livingHinge.ts). The plane
+ * lies on the face, its origin the band's middle, its X along the slots, its normal out of the plate.
+ */
+export interface LivingHingeFeature extends FeatureBase {
+  type: "livingHinge";
+  body: string;
+  plane: PlaneDef;
+  length: number;
+  width: number;
+  slot: number;
+  bridge: number;
+  pitch: number;
+  kerf: number;
+}
+
 export interface PrintSplitFeature extends FeatureBase {
   type: "printSplit";
   body: string;
@@ -1363,6 +1379,7 @@ export type Feature =
   | MoldFeature
   | PrintSplitFeature
   | BoxJointFeature
+  | LivingHingeFeature
   | FrameFeature
   | FlangeFeature
   | UcsFeature

@@ -1178,6 +1178,48 @@ export const DEMOS: Record<string, Demo> = {
       );
     }
   },
+  livingHinge: (t, s) => {
+    // A flat plate: rows of staggered slots cut across its middle, then it bends there.
+    ground(s);
+    const h = new Hand(s, t);
+    say(s, t, 0, "Living Hinge: tap the plate's flat face...");
+    say(s, t, 0.3, "...rows of slots, each row offset from the next, are cut across its middle...");
+    say(s, t, 0.66, "...and the plate bends there. Band width, slot length, bridge, row spacing, cut width.");
+    const picked = h.tap(0.04, 0.16, [0, 0, 2]);
+    h.away(0.24);
+    const rows = picked ? Math.floor(9 * span(t, 0.28, 0.6)) : 0;
+    const th = ((picked ? ease(span(t, 0.66, 0.92)) : 0) * Math.PI) / 2.2;
+    const [B, W, T] = [7, 15, 2];
+    // Along the plate: flat to -B, then an arc of length 2B turning by th, then flat again.
+    const R = th > 1e-3 ? (2 * B) / th : Infinity;
+    const at = (d: number): { p: [number, number]; a: number } => {
+      if (d <= -B) return { p: [d, 0], a: 0 };
+      const sArc = Math.min(d + B, 2 * B);
+      const a = R === Infinity ? 0 : sArc / R;
+      const base: [number, number] = R === Infinity ? [-B + sArc, 0] : [-B + R * Math.sin(a), R * (1 - Math.cos(a))];
+      const rest = d + B - sArc;
+      return { p: [base[0] + rest * Math.cos(a), base[1] + rest * Math.sin(a)], a };
+    };
+    const P = (d: number, y: number, up = 0): V => {
+      const { p, a } = at(d);
+      return [p[0] - up * Math.sin(a), y, p[1] + up * Math.cos(a)];
+    };
+    const piece = (d0: number, d1: number, c: string) => {
+      const m = (d0 + d1) / 2;
+      const a = at(m).a;
+      s.prism([P(d0, -W, 0), P(d1, -W, 0), P(d1, W, 0), P(d0, W, 0)], [-T * Math.sin(a), 0, T * Math.cos(a)], c);
+    };
+    const col = picked && !rows ? PICK : GREY;
+    piece(-30, -B, col);
+    for (let i = 0; i < 7; i++) piece(-B + (i * 2 * B) / 7, -B + ((i + 1) * 2 * B) / 7, col);
+    piece(B, 24, col);
+    // The slots: rows across the band (along y), every other row offset half a step.
+    for (let r = 0; r < rows; r++) {
+      const d = -B + 0.8 + r * 1.55;
+      const off = r % 2 ? 4 : 0;
+      for (let y = -W + 2 + off; y < W - 2; y += 8) s.line(P(d, Math.max(-W + 2, y), T + 0.05), P(d, Math.min(W - 2, y + 6), T + 0.05), DARK, false, 2.2);
+    }
+  },
   cpoint: (t, s) => {
     // A point put on a corner, then one halfway between two corners; then a plane's corner snapping to it.
     ground(s);

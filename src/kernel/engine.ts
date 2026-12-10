@@ -83,6 +83,7 @@ import { centreDistance, gearFault, gearOutline, internalCutter, internalDistanc
 import { BEARING, DOWELS, HEX, SOCKET, WASHER } from "../doc/stdParts";
 import { planBolt } from "../doc/bolts";
 import { jointPlan } from "./boxJoint";
+import { hingeSlots } from "./livingHinge";
 import { cutList, frameLayout, frameSegments, halfSpace as slabOff, memberSolid, profileFault, profileName } from "./frame";
 import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceMesh } from "./meshing";
 import { loftInLine } from "./loftAlign";
@@ -4404,6 +4405,23 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const kept = fuzzyBoolean("common", solid(plan.keepA), ov);
       bodies.set(f.a, fuzzyBoolean("cut", A, fuzzyBoolean("cut", ov, kept)));
       bodies.set(f.b, fuzzyBoolean("cut", B, grown));
+      return;
+    }
+    case "livingHinge": {
+      const body = need(bodies, f.body);
+      if (!(len(f.plane.normal) > 1e-9)) throw new Error("Tap the plate's flat face");
+      const n = norm(f.plane.normal);
+      const X = norm(f.plane.xDir);
+      const Y = cross(n, X);
+      const [lo, hi] = body.boundingBox.bounds as [Vec3, Vec3];
+      const deep = len(sub(hi, lo)) + 2;
+      const at = (u: number, v: number): Vec3 => add(f.plane.origin, add(add(scale(X, u), scale(Y, v)), n));
+      const k = f.kerf / 2;
+      const slots = hingeSlots(f).map((q) => basicFaceExtrusion(makePolygon([at(q.u0, q.v - k), at(q.u1, q.v - k), at(q.u1, q.v + k), at(q.u0, q.v + k)]), new Vector(scale(n, -deep))) as Shape3D);
+      if (!slots.length) throw new Error("No slot fits in the band: a wider band, or shorter slots");
+      const cut = fuzzyBoolean("cut", body, makeCompound(slots) as unknown as Shape3D);
+      if (isEmpty(cut)) throw new Error("The slots took the whole plate");
+      bodies.set(f.body, cut);
       return;
     }
     case "printSplit": {
