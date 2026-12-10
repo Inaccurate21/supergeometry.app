@@ -348,6 +348,17 @@ export class DocStore {
       const still = new Set(d.features.flatMap(used));
       const free = gone ? used(gone).filter((s) => !still.has(s)) : [];
       if (free.length) d.hidden = d.hidden.filter((h) => !free.includes(h));
+      // What was said of the bodies it made - names, colours, see-through, materials, hidden, folders - goes with
+      // them (a body's id is its step's, or holds it: "split:2", "pattern:body:0"; ids are never given again). They
+      // stayed in the project for good, a line more in the file for each body ever deleted this way.
+      const its = (k: string) => k.split(":").includes(id);
+      const drop = <T>(r: Record<string, T> | undefined) => (r && Object.keys(r).some(its) ? Object.fromEntries(Object.entries(r).filter(([k]) => !its(k))) : r);
+      d.names = drop(d.names)!;
+      d.colors = drop(d.colors);
+      d.opacity = drop(d.opacity);
+      d.materials = drop(d.materials);
+      if (d.hidden.some(its)) d.hidden = d.hidden.filter((h) => !its(h));
+      if (d.folders?.some((f) => f.items.some(its))) d.folders = d.folders.map((f) => ({ ...f, items: f.items.filter((x) => !its(x)) }));
     });
   }
 
