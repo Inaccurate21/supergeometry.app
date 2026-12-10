@@ -486,7 +486,7 @@ export function newJointName(joints: readonly { name: string }[]): string {
   return `Joint ${n}`;
 }
 
-export const JOINT_NAMES: Record<JointType, string> = { fixed: "Fixed", hinge: "Hinge", slide: "Slide", screw: "Screw", cylinder: "Cylindrical", pinSlot: "Pin-slot", planar: "Planar", ball: "Ball" };
+export const JOINT_NAMES: Record<JointType, string> = { fixed: "Rigid", hinge: "Hinge", slide: "Slide", screw: "Screw", cylinder: "Cylindrical", pinSlot: "Pin-slot", planar: "Planar", ball: "Ball" };
 
 /**
  * A cam's lift table: the cam (the body `cam` turns, its mesh's points) turned a degree at a time round its joint,

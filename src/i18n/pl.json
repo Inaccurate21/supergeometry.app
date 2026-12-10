@@ -5983,5 +5983,21 @@
  "{0} pockets are too narrow for a Ø{1} tool: left out": "{0} {#0:kieszeń jest za wąska|kieszenie są za wąskie|kieszeni jest za wąskich} dla narzędzia Ø{1}: {#0:pominięta|pominięte|pominiętych}",
  "{0} face leans or is curved: not 2.5D - milled only as far as the flat steps go": "{0} ściana jest pochylona lub zakrzywiona: to nie 2.5D - frezowane tylko w zakresie płaskich stopni",
  "{0} faces lean or are curved: not 2.5D - milled only as far as the flat steps go": "{0} {#0:ściana jest pochylona lub zakrzywiona|ściany są pochylone lub zakrzywione|ścian jest pochylonych lub zakrzywionych}: to nie 2.5D - frezowane tylko w zakresie płaskich stopni",
- "Z up, the part's top is Z 0 of the G-code; X, Y as modelled.": "Z do góry, wierzch części to Z 0 w G-code; X, Y jak w modelu."
+ "Z up, the part's top is Z 0 of the G-code; X, Y as modelled.": "Z do góry, wierzch części to Z 0 w G-code; X, Y jak w modelu.",
+ "Held fixed": "Utwierdzone",
+ "Rigid": "Sztywne",
+ "Von Mises stress: up to": "Naprężenie zredukowane (von Mises): do",
+ "without the sharpest corners": "bez najostrzejszych naroży",
+ "Moves up to": "Przemieszczenie do",
+ "Safety factor": "Współczynnik bezpieczeństwa",
+ "it yields!": "uplastycznia się!",
+ "little margin": "mały zapas",
+ "Blue 0 → red": "Niebieski 0 → czerwony",
+ "bricks": "komórek",
+ "not fully converged": "niecałkiem zbieżne",
+ "loose bricks left out": "luźnych komórek pominięto",
+ "core and cavity round it": "rdzeń i gniazdo wokół niej",
+ "with a body or an earlier version": "z bryłą lub wcześniejszą wersją",
+ "two halves with pins": "dwie połówki z kołkami",
+ "sew surfaces together": "zszyj powierzchnie"
 }

@@ -121,11 +121,11 @@ export class FeaTool implements Tool {
     const r = this.result;
     const mat = MATERIALS.find((m) => m.name === this.material) ?? MATERIALS[0];
     const items: import("../ui/ui").PanelItem[] = [
-      { type: "slot", label: "Fixed", value: this.fixed.length ? `${this.fixed.length} face${this.fixed.length > 1 ? "s" : ""}` : "Tap faces held still", active: this.picking === "fixed", filled: this.fixed.length > 0, onClick: () => ((this.picking = "fixed"), this.show()) },
+      { type: "slot", label: "Held fixed", value: this.fixed.length ? `${this.fixed.length} face${this.fixed.length > 1 ? "s" : ""}` : "Tap faces held still", active: this.picking === "fixed", filled: this.fixed.length > 0, onClick: () => ((this.picking = "fixed"), this.show()) },
       { type: "slot", label: "Force on", value: this.loaded.length ? `${this.loaded.length} face${this.loaded.length > 1 ? "s" : ""}` : "Tap faces pushed or pulled", active: this.picking === "loaded", filled: this.loaded.length > 0, onClick: () => ((this.picking = "loaded"), this.show()) },
       { type: "number", label: "Force (N)", value: this.force, kind: "number", min: 0, onInput: (v) => (this.force = v) },
       { type: "choice", label: "Direction", list: true, options: DIRS, value: this.dir, onChange: (v) => ((this.dir = v as Dir), this.show()) },
-      { type: "choice", label: "Material", list: true, options: MATERIALS.map((m) => ({ id: m.name, label: `${m.name} · E ${m.E >= 10000 ? `${(m.E / 1000).toFixed(0)} GPa` : `${m.E} MPa`} · yield ${m.yield} MPa` })), value: this.material, onChange: (v) => ((this.material = v), this.show()) },
+      { type: "choice", label: "Material", list: true, options: MATERIALS.map((m) => ({ id: m.name, label: `${tr(m.name)} · E ${m.E >= 10000 ? `${(m.E / 1000).toFixed(0)} GPa` : `${m.E} MPa`} · ${tr("yield")} ${m.yield} MPa` })), value: this.material, onChange: (v) => ((this.material = v), this.show()) },
       { type: "choice", label: "Mesh", options: MESHES, value: this.cells, onChange: (v) => ((this.cells = v), this.show()) },
       { type: "button", label: this.progress !== null ? `Solving… ${Math.round(this.progress * 100)}%` : r ? "Solve again" : "Solve", icon: "play", primary: true, onClick: () => this.solve() },
     ];
@@ -138,11 +138,12 @@ export class FeaTool implements Tool {
         { type: "button", label: "Clear the result", icon: "trash", onClick: () => ((this.result = null), this.app.view.setResultMesh(null), this.app.view.setGhost(false), this.show()) },
       );
       const safe = r.safety;
+      // (Each line put together from pieces translated on their own: the numbers in them change.)
       const lines = [
-        `Von Mises stress: up to ${r.maxStress.toFixed(1)} MPa (${r.stress99.toFixed(1)} MPa without the sharpest corners)`,
-        `Moves up to ${r.maxDisplacement < 0.01 ? r.maxDisplacement.toExponential(2) : r.maxDisplacement.toFixed(3)} mm`,
-        `Safety factor ${Number.isFinite(safe) ? safe.toFixed(2) : "∞"} (yield ${mat.yield} MPa)${safe < 1 ? " - it yields!" : safe < 1.5 ? " - little margin" : ""}`,
-        `${this.showing === "stress" ? `Blue 0 → red ${r.stress99.toFixed(1)} MPa` : `Blue 0 → red ${r.maxDisplacement.toPrecision(3)} mm`} · ${r.cells} bricks${r.converged ? "" : " · not fully converged"}${r.loose ? ` · ${r.loose} loose bricks left out` : ""}`,
+        `${tr("Von Mises stress: up to")} ${r.maxStress.toFixed(1)} MPa (${r.stress99.toFixed(1)} MPa ${tr("without the sharpest corners")})`,
+        `${tr("Moves up to")} ${r.maxDisplacement < 0.01 ? r.maxDisplacement.toExponential(2) : r.maxDisplacement.toFixed(3)} mm`,
+        `${tr("Safety factor")} ${Number.isFinite(safe) ? safe.toFixed(2) : "∞"} (${tr("yield")} ${mat.yield} MPa)${safe < 1 ? ` - ${tr("it yields!")}` : safe < 1.5 ? ` - ${tr("little margin")}` : ""}`,
+        `${this.showing === "stress" ? `${tr("Blue 0 → red")} ${r.stress99.toFixed(1)} MPa` : `${tr("Blue 0 → red")} ${r.maxDisplacement.toPrecision(3)} mm`} · ${r.cells} ${tr("bricks")}${r.converged ? "" : ` · ${tr("not fully converged")}`}${r.loose ? ` · ${r.loose} ${tr("loose bricks left out")}` : ""}`,
       ];
       this.app.ui.setHint(lines.join("\n"));
     } else this.app.ui.setHint(this.picking === "fixed" ? "Tap the faces that are held still (bolted, clamped, standing on)." : "Tap the faces the force acts on, then set the force and Solve.");
@@ -290,11 +291,16 @@ function loadChart(o: OverTime, yieldMPa: number): void {
   const H = 240;
   const L = 48;
   const R = 12;
-  const T = 14;
+  const T = 24;
   const B = 30;
   const t0 = o.points[0].t;
   const t1 = o.points[o.points.length - 1].t;
-  const top = Math.max(o.peak.stress, yieldMPa) * 1.1 || 1;
+  // Round steps up the side (1, 2, 2.5 or 5 × a power of ten), the top a whole number of them.
+  const want = (Math.max(o.peak.stress, yieldMPa) * 1.08 || 1) / 4;
+  const mag = 10 ** Math.floor(Math.log10(want));
+  const step = ([1, 2, 2.5, 5, 10].find((k) => k * mag >= want) ?? 10) * mag;
+  const steps = Math.ceil((Math.max(o.peak.stress, yieldMPa) * 1.08 || 1) / step);
+  const top = step * steps;
   const X = (t: number) => L + ((t - t0) / (t1 - t0 || 1)) * (W - L - R);
   const Y = (v: number) => T + (1 - v / top) * (H - T - B);
   const ns = "http://www.w3.org/2000/svg";
@@ -309,14 +315,14 @@ function loadChart(o: OverTime, yieldMPa: number): void {
     return e;
   };
   // Recessive grid and axis labels: four steps up, the ends of time along.
-  for (let i = 0; i <= 4; i++) {
-    const v = (top * i) / 4;
+  for (let i = 0; i <= steps; i++) {
+    const v = step * i;
     add("line", { x1: L, x2: W - R, y1: Y(v), y2: Y(v), class: "fea-grid" });
-    add("text", { x: L - 6, y: Y(v) + 4, "text-anchor": "end", class: "fea-axis" }, v.toFixed(v < 10 ? 1 : 0));
+    add("text", { x: L - 6, y: Y(v) + 4, "text-anchor": "end", class: "fea-axis" }, String(+v.toFixed(2)));
   }
   add("text", { x: L, y: H - 8, class: "fea-axis" }, `${+t0.toFixed(3)} s`);
   add("text", { x: W - R, y: H - 8, "text-anchor": "end", class: "fea-axis" }, `${+t1.toFixed(3)} s`);
-  add("text", { x: 4, y: T + 4, class: "fea-axis" }, "MPa");
+  add("text", { x: L - 6, y: 11, "text-anchor": "end", class: "fea-axis" }, "MPa");
   // Yield: a dashed reference line, labelled in text ink.
   add("line", { x1: L, x2: W - R, y1: Y(yieldMPa), y2: Y(yieldMPa), class: "fea-yield" });
   add("text", { x: W - R - 4, y: Y(yieldMPa) - 5, "text-anchor": "end", class: "fea-label" }, `${tr("yield")} ${yieldMPa} MPa`);
@@ -352,11 +358,12 @@ function loadChart(o: OverTime, yieldMPa: number): void {
   sum.textContent = `${tr("Peak")}: ${o.peak.stress.toFixed(1)} MPa ${tr("at")} ${+o.peak.t.toFixed(3)} s · ${tr("least safety factor")} ${Number.isFinite(safe) ? safe.toFixed(2) : "∞"}${o.overYield > 0 ? ` · ${tr("over yield for")} ${+o.overYield.toFixed(3)} s` : ""}`;
   // The numbers as a table too.
   const table = document.createElement("details");
+  table.className = "fea-time-more";
   const sumEl = document.createElement("summary");
   sumEl.textContent = tr("As a table");
   const pre = document.createElement("pre");
   pre.className = "fea-time-table";
-  pre.textContent = ["s\tN\tMPa\tsafety", ...o.points.map((p) => `${+p.t.toFixed(4)}\t${+p.force.toFixed(2)}\t${p.stress.toFixed(2)}\t${Number.isFinite(p.safety) ? p.safety.toFixed(2) : "∞"}`)].join("\n");
+  pre.textContent = [`s\tN\tMPa\t${tr("safety")}`, ...o.points.map((p) => `${+p.t.toFixed(4)}\t${+p.force.toFixed(2)}\t${p.stress.toFixed(2)}\t${Number.isFinite(p.safety) ? p.safety.toFixed(2) : "∞"}`)].join("\n");
   table.append(sumEl, pre);
   panel.append(head, svg, tip, sum, table);
   document.body.append(back);
