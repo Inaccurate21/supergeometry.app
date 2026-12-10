@@ -79,7 +79,9 @@ export function stepAffine(op: TransformFeature["op"]): Affine | null {
 export function freeformBodies(features: readonly Feature[], upto = features.length): Map<string, { feature: FreeformFeature; m: Affine }> {
   const out = new Map<string, { feature: FreeformFeature; m: Affine }>();
   for (const f of features.slice(0, upto)) {
-    if (f.suppressed) continue;
+    // (A step past the breakpoint is off, as the engine has it: a move there took a shape joined in Edit Freeform
+    // to where that move would put it.)
+    if (f.suppressed || f.rolledBack) continue;
     if (f.type === "freeform") {
       out.set(f.id, { feature: f, m: ID });
       continue;
@@ -158,9 +160,33 @@ export function detachFreeformCopy(doc: ProjectDoc, bodyId: string, newId: strin
   if (doc.opacity) out.opacity = Object.fromEntries(Object.entries(doc.opacity).map(([k, v]) => [renameIn(`"${k}"`, bodyId, newId).slice(1, -1), v]));
   if (doc.folders) out.folders = rename(doc.folders);
   if (doc.historyGroups) out.historyGroups = doc.historyGroups.map((g) => ({ ...g, steps: g.steps.flatMap((s) => (s !== t.id ? [s] : left.length ? [s, newId] : [newId])) }));
+  // Its joints, the body standing still, the drawings it is on and the measurements pinned to it go with it too
+  // (they named the copy by its old id: once it was edited, its joints held nothing and it left the drawings).
+  if (doc.joints) out.joints = rename(doc.joints);
+  if (doc.ground) out.ground = rename(doc.ground);
+  if (doc.drawings) out.drawings = rename(doc.drawings);
+  if (doc.drawing) out.drawing = rename(doc.drawing);
+  if (doc.pins) out.pins = rename(doc.pins);
   // The copy's name in Items stays what it was.
   if (!out.names?.[newId] && doc.names?.[bodyId]) out.names = { ...out.names, [newId]: doc.names[bodyId] };
   return { doc: out, id: newId };
+}
+
+/**
+ * Where a freeform's body stands: the move, scale (even or per axis) and mirror steps after it that move the body
+ * itself, as the map from where its cage is kept to where the body is, and back. Edit Freeform shows the cage there.
+ * (A per-axis scale was left out: a stretched shape's cage showed at its old size. Steps past the breakpoint were
+ * taken in: the cage showed where a move after the breakpoint would put it, away from the body.)
+ */
+export function placementOf(features: readonly Feature[], id: string): { fwd: (v: Vec3) => Vec3; inv: (v: Vec3) => Vec3 } {
+  let m = ID;
+  for (const f of features.slice(features.findIndex((g) => g.id === id) + 1)) {
+    if (f.type !== "transform" || f.suppressed || f.rolledBack || f.copy || !f.bodies.includes(id)) continue;
+    const step = stepAffine(f.op);
+    if (step) m = then(m, step);
+  }
+  const back = invertAffine(m);
+  return { fwd: (v) => applyAffine(m, v), inv: (v) => applyAffine(back, v) };
 }
 
 /** The map that undoes m. */

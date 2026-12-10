@@ -2,7 +2,7 @@
 // Run: npx tsx tests/sketchtools.test.ts [fuzzRounds] [seed]
 import type { SketchEntity, Vec2 } from "../src/doc/types";
 import { arcFrom3, closestOnPrim, entityPrims, evalPrim } from "../src/sketch/curves";
-import { alignLine, explode, extend, filletCorner, filletEnds, joinCollinear, joinEnds, offsetChain, offsetEntity, splitAny, splitEntity, transformEntity, trim, uid } from "../src/sketch/edit";
+import { alignLine, chamferCorner, explode, extend, filletCorner, filletEnds, joinCollinear, joinEnds, offsetChain, offsetEntity, splitAny, splitEntity, transformEntity, trim, uid } from "../src/sketch/edit";
 import { mirrorXf, rotateXf, scaleXf } from "../src/sketch/edit";
 import { arrangement } from "../src/sketch/regions";
 import { pointsOf } from "../src/sketch/constraints";
@@ -143,6 +143,12 @@ const check = (name: string, ok: boolean, why = "") => {
   check("split: arc halves meet and stay on the circle", Math.hypot(p.b[0] - q.a[0], p.b[1] - q.a[1]) < 1e-12 && Math.abs(c1.r - 10) < 1e-9 && Math.abs(c2.r - 10) < 1e-9);
   const circ = splitAny([C([0, 0], 5, "c")], "c", [5, 0], 1, true, uid)!;
   check("split: circle becomes two arcs", circ.entities.length === 2 && circ.entities.every((e) => e.kind === "arc"));
+  // A whole 40 x 16 ellipse: two halves of it, on it exactly, the shape's area as it was (502.65 by hand).
+  const ell: SketchEntity = { id: "e", kind: "ellipse", center: [0, 0], rx: 20, ry: 8, rotation: 0.3 };
+  const es = splitAny([ell], "e", [20 * Math.cos(0.3), 20 * Math.sin(0.3)], 1, true, uid)!;
+  const off = Math.max(...es.entities.flatMap((x) => entityPrims(x)).flatMap((pr) => Array.from({ length: 41 }, (_, i) => closestOnPrim(entityPrims(ell)[0], evalPrim(pr, i / 40)).d)));
+  const ra = arrangement(es.entities).regions;
+  check("split: a whole ellipse becomes two halves of it, the curve not moved", es.entities.length === 2 && es.entities.every((x) => x.kind === "ellipse") && off < 1e-9 && ra.length === 1 && Math.abs(ra[0].area - arrangement([ell]).regions[0].area) < 1e-6, `${es.entities.map((x) => x.kind)} off ${off}`);
 }
 
 // --------------------------------------------------------------- fillet
@@ -174,6 +180,13 @@ const check = (name: string, ok: boolean, why = "") => {
   check("fillet: two arcs meeting can be filleted", !!filletCorner(aa, [0, 0], 1, 1e-6));
   const big = filletCorner(la, [0, 10], 500, 1e-6);
   check("fillet: line–arc fillet too big for the curves is refused", big === null);
+  // A D shape with a construction line drawn first from its corner: the round goes between the line and the arc,
+  // the construction line stays as it was, and the shape stays closed.
+  const d = [{ ...L([10, 0], [0, -20], "c"), construction: true }, L([-10, 0], [10, 0], "dl"), { id: "da", kind: "arc", a: [10, 0], m: [0, 10], b: [-10, 0] } as SketchEntity];
+  const fd = filletCorner(d, [10, 0], 2, 1e-6);
+  const cl = fd?.find((e) => e.id === "c") as any;
+  check("fillet: line meeting an arc, a construction line at the corner too", !!fd && arrangement(fd).regions.length === 1 && cl?.a[0] === 10 && cl?.a[1] === 0, fd ? JSON.stringify(cl) : "refused");
+  check("chamfer: line meeting an arc with a construction line there is not cut between the lines", chamferCorner(d, [10, 0], 2, 1e-6) === null);
 }
 
 // --------------------------------------------------------------- offset
@@ -257,7 +270,7 @@ const check = (name: string, ok: boolean, why = "") => {
 
 // --------------------------------------------- chamfer, centre arcs
 {
-  const { chamferCorner, chamferEnds, chamferConstraints, centreArc, filletConstraints } = await import("../src/sketch/edit");
+  const { chamferEnds, chamferConstraints, centreArc, filletConstraints } = await import("../src/sketch/edit");
   const { solve, constraintError } = await import("../src/sketch/constraints");
   const es = [L([0, 0], [20, 0], "h"), L([20, 0], [20, 20], "v")];
   const ch = chamferCorner(es, [20, 0], 3, 1e-6)!;

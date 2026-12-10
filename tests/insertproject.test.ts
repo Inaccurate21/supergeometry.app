@@ -85,4 +85,17 @@ check("this project's own body is in no inserted folder", !mine.folders!.slice(1
   const ids = new Set(into.historyGroups!.map((g) => g.id));
   check("its own groups come in as groups, its other steps in one named after the file, every group id its own", show === "Mine:-1-1 grouped:01 Q part:23 R part:45" && ids.size === 4 && into.historyGroups![0].id === "g1", show);
 }
+// A project whose body is made of a material of its own: the material comes in with it (one of that id already
+// here stays as it is).
+{
+  const into = empty("host");
+  into.customMaterials = [{ id: "mine", name: "Mine", category: "Plastic", color: "#112233", density: 1000 }] as ProjectDoc["customMaterials"];
+  const other = empty("cast");
+  other.features = block("slab", 10, 10, 10);
+  other.materials = { slab: "resin-x" };
+  other.customMaterials = [{ id: "resin-x", name: "Resin X", category: "Plastic", color: "#445566", density: 1500 }, { id: "mine", name: "Theirs", category: "Plastic", color: "#000000", density: 9 }] as ProjectDoc["customMaterials"];
+  insertProjectInto(into, other, "cast.super", newId);
+  const slab = Object.keys(into.materials ?? {})[0];
+  check("an inserted body made of the other project's own material keeps it (and its density)", !!slab && into.customMaterials?.find((m) => m.id === into.materials![slab])?.density === 1500 && into.customMaterials?.find((m) => m.id === "mine")?.name === "Mine" && into.customMaterials.length === 2, into.customMaterials);
+}
 done();

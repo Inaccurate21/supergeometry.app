@@ -234,4 +234,51 @@ check("10 - 1/2", "length", 9.5);
 check("10-1/2", "length", 9.5);
 check("1 1/2", "length", null);
 
+// The grid a sketch snaps to: its squares in the project's unit (an inch project's were 1, 5 or 10 mm).
+{
+  const { Vector3 } = await import("three");
+  const { AdaptiveGrid } = await import("../src/view/grid");
+  const grid = new AdaptiveGrid();
+  const at = (u: "mm" | "in", perPixel: number) => {
+    setUnits(u);
+    grid.update(perPixel, new Vector3(), 100);
+    return { step: grid.step, mid: (grid as unknown as { material: { uniforms: { uMid: { value: number } } } }).material.uniforms.uMid.value };
+  };
+  for (const [perPixel, step, mid] of [[0.02, 0.254, 2.54], [0.1, 1.27, 2.54], [0.3, 12.7, 25.4], [2, 25.4, 254]] as const) {
+    const g = at("in", perPixel);
+    const ok = Math.abs(g.step - step) < 1e-9 && Math.abs(g.mid - mid) < 1e-9;
+    if (!ok) failed++;
+    console.log(ok ? "ok  " : "FAIL", `inch project, ${perPixel} mm a pixel: squares ${g.step} mm, stronger lines ${g.mid} mm (want ${step}, ${mid})`);
+  }
+  const g = at("mm", 0.3);
+  const ok = g.step === 5 && g.mid === 10;
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", `mm project: squares ${g.step} mm, stronger lines ${g.mid} mm (want 5, 10)`);
+  // Locked: at 0.1 in (the squares an inch project showed when it was locked) the stronger lines every inch, on the
+  // squares' lines (they were every 10 mm, between them); at 5 mm, a size of mm, every 10 mm as before; in a mm project
+  // at 1 and 2.5 mm, every 10 mm as before.
+  grid.locked = true;
+  const locked = ([["in", 2.54, 25.4], ["in", 5, 10], ["mm", 1, 10], ["mm", 2.5, 10]] as const).map(([u, s, want]) => {
+    grid.lockedStep = s;
+    return [at(u, 0.3).mid, want];
+  });
+  grid.locked = false;
+  const lok = locked.every(([a, b]) => Math.abs(a - b) < 1e-9);
+  if (!lok) failed++;
+  console.log(lok ? "ok  " : "FAIL", `locked grid: stronger lines ${locked.map(([a, b]) => `${a} (want ${b})`).join(", ")}`);
+  setUnits("mm");
+}
+// The steps a dragged size goes in (an extrude, a round, a move): in the project's unit too.
+{
+  const { niceStep } = await import("../src/geom");
+  for (const [u, raw, want] of [["in", 1, 1.27], ["in", 10, 12.7], ["in", 40, 25.4], ["mm", 1, 1], ["mm", 4, 5]] as const) {
+    setUnits(u);
+    const got = niceStep(raw);
+    const ok = Math.abs(got - want) < 1e-9;
+    if (!ok) failed++;
+    console.log(ok ? "ok  " : "FAIL", `${u} project, a drag step near ${raw} mm: ${got} mm (want ${want})`);
+  }
+  setUnits("mm");
+}
+
 process.exit(failed ? 1 : 0);

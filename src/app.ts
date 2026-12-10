@@ -10,7 +10,7 @@ import { circleAxis } from "./tools/slots";
 import { CurvePointPlaneOp, EdgeAnglePlaneOp, FacePointPlaneOp, ThreePointPlaneOp } from "./tools/planeOps";
 import { PlanesAxisOp, TwoPointAxisOp, surfaceAxis } from "./tools/axisOps";
 import { ImprintOp, WrapOp } from "./tools/wrapOps";
-import { DocStore, newId, parseProject } from "./doc/store";
+import { DocStore, newId, parseProject, renameBodies } from "./doc/store";
 import { breakLink, insertLinked, staleLinks, updateLinked } from "./doc/linkedComponent";
 import { SUPPORT, openSupport, showSupport } from "./ui/support";
 import { currentProjectId, forgetProject, keepProject, libraryEntries, newProjectId, projectText, renameProject, setCurrentProject } from "./doc/library";
@@ -25,7 +25,7 @@ import { initAssistant } from "./ui/assistant";
 import { favs, findAction, flatten, openCommandSearch, showShortcuts } from "./ui/commands";
 import { appKey, customKeys, KeyRunner, strokeOf, type KeyCommand } from "./ui/keymap";
 import { setKeySource, showKeys } from "./ui/keysWindow";
-import type { EdgeFeature, EdgeRef, ExtrudeFeature, ExtrudeSource, Feature, FillToPlaneFeature, ThickenFeature, FreeformEditFeature, FreeformFeature, ImageFeature, LoftFeature, PathRef, PinDef, PinOf, PlaneDef, PlaneFeature, ProjectDoc, SelectionSet, RevolveFeature, ShellFeature, SketchEntity, SketchFeature, SplitFeature, SweepFeature, TransformFeature, Units, Vec3 } from "./doc/types";
+import type { EdgeFeature, EdgeRef, ExtrudeFeature, FaceRef, ExtrudeSource, Feature, FillToPlaneFeature, ThickenFeature, FreeformEditFeature, FreeformFeature, ImageFeature, LoftFeature, PathRef, PinDef, PinOf, PlaneDef, PlaneFeature, ProjectDoc, SelectionSet, RevolveFeature, ShellFeature, SketchEntity, SketchFeature, SplitFeature, SweepFeature, TransformFeature, Units, Vec3 } from "./doc/types";
 import { emptyDoc } from "./doc/types";
 import { editedStep, reopenWhyNot, retypeMove } from "./doc/freeformEdits";
 import { DragTyping } from "./tools/dragTyping";
@@ -92,6 +92,7 @@ import { Vector3 } from "three";
 import { SketchTool, sketchSides, sketchVariant } from "./tools/sketch";
 import { Tutorial, type TutorialHost } from "./ui/tutorial";
 import { AssemblyTool } from "./assembly/assemblyTool";
+import { mergedRef } from "./assembly/joints";
 import { definedCurves } from "./sketch/constraints";
 import { keepSizes } from "./doc/unitChange";
 import { bodiesOf, edgeRefOf, edgesOfFace, faceIndexOf, faceRefOf, sameSel, sourceFrame, sourcesOf, type AppContext, type Sel, type Tool } from "./tools/tool";
@@ -1649,7 +1650,7 @@ export class App implements AppContext {
     if (r.whole && features === this.store.doc.features) {
       const whole = r.whole;
       this.store.adopt((d) => {
-        for (const f of d.features) if ((f.type === "boolean" || f.type === "delete") && whole[f.id] && !f.whole) f.whole = whole[f.id];
+        for (const f of d.features) if ((f.type === "boolean" || f.type === "delete" || f.type === "transform" || f.type === "split") && whole[f.id] && !f.whole) f.whole = whole[f.id];
       });
       features = this.store.doc.features;
     }
@@ -1998,14 +1999,10 @@ export class App implements AppContext {
       d.features = [...made, ...sketches];
       if (!keepVars) d.variables = [];
       d.historyGroups = undefined;
-      const re = (id: string) => renamed.get(id) ?? id;
-      const reKeys = <T,>(r: Record<string, T> | undefined) => (r ? Object.fromEntries(Object.entries(r).map(([k, x]) => [re(k), x])) : r);
-      d.names = reKeys(d.names)!;
-      d.colors = reKeys(d.colors);
-      d.opacity = reKeys(d.opacity);
-      d.materials = reKeys(d.materials);
-      d.hidden = d.hidden.map(re);
-      d.folders = d.folders?.map((f) => ({ ...f, items: f.items.map(re) }));
+      // The faces the joints were picked by, as they are now, made by the body's own step from here on.
+      const merged = (r: FaceRef | undefined) => (r ? mergedRef(this.view.body(r.body)?.faces, r, renamed.get(r.body) ?? r.body) : r);
+      d.joints = d.joints?.map((j) => ({ ...j, refA: merged(j.refA), refB: merged(j.refB) }));
+      renameBodies(d, renamed);
     });
     this.ui.toast(`History merged: ${made.length} bod${made.length === 1 ? "y" : "ies"}${keepSketches ? ", the sketches kept" : ""}`);
   }
@@ -4288,9 +4285,12 @@ export class App implements AppContext {
       if (!document.getElementById("items")?.classList.contains("open")) this.items.toggle(true);
       return;
     }
-    if (!sk.entities.length) return this.ui.toast("That sketch is empty");
+    // A sketch on a face: the face's outline and its offsets with its own curves, as its shapes are made of them. (They
+    // were left out: a plate's holes came without the plate, and a lip drawn as an offset of the rim was "empty".)
+    const curves = this.sketchCurves(sk.id);
+    if (!curves.length) return this.ui.toast("That sketch is empty");
     // (SVG: for a laser cutter, a plotter, a drawing program - millimetres, the page just round the drawing.)
-    const file = as === "svg" ? new Blob([sketchToSVG(sk.entities, `${this.store.doc.name} - ${sk.name}`)], { type: "image/svg+xml" }) : new Blob([sketchToDXF(sk.entities)], { type: "application/dxf" });
+    const file = as === "svg" ? new Blob([sketchToSVG(curves, `${this.store.doc.name} - ${sk.name}`)], { type: "image/svg+xml" }) : new Blob([sketchToDXF(curves)], { type: "application/dxf" });
     void this.deliver(file, `${this.store.doc.name} - ${sk.name}.${as}`, how);
     this.ui.toast(`Exported “${sk.name}” as ${as.toUpperCase()}`);
   }

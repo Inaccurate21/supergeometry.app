@@ -121,7 +121,7 @@ function refreshRefs(f: Extract<Feature, { type: "sketch" }>, all: Feature[]): S
     const src = from.entities.find((x) => x.id === ref.entity);
     if (!src || Math.abs(dot(from.plane.normal, f.plane.normal)) < 1 - 1e-9) return e;
     changed = true;
-    return { ...transformEntity(src, (uv) => toPlane(f.plane, toWorld(from.plane, uv))), id: e.id, ...(e.construction ? { construction: true } : { construction: undefined }) } as SketchEntity;
+    return { ...transformEntity(src, (uv) => toPlane(f.plane, toWorld(from.plane, uv)), true), id: e.id, ...(e.construction ? { construction: true } : { construction: undefined }) } as SketchEntity;
   });
   return changed ? out : null;
 }

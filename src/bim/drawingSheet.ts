@@ -1721,6 +1721,13 @@ export function putDrawing(doc: ProjectDoc, id: string, next: DrawingOptions | n
   delete doc.drawing;
 }
 
+/**
+ * A sheet's SVG with its own ids (the area views are cut to, hatching, details' circles) made its own with `tag`:
+ * sheets printed together are in one page, where an id is found in the first sheet that has it (the second sheet's
+ * views were cut to the first one's area).
+ */
+export const ownIds = (svg: string, tag: string) => svg.replace(/(\sid="|url\(#)([^")]+)/g, (_, k: string, id: string) => `${k}${id}-${tag}`);
+
 /** Is this one of the overall sizes (made by the drawing, not put on by hand)? */
 export const isOverall = (id: string) => id.startsWith("overall-");
 

@@ -124,10 +124,14 @@ export function offsetCurveOnFace(body: BodyMesh, face: number, plane: PlaneDef,
   const span = Math.max(...tris.flat().map((p) => Math.hypot(p[0] - tris[0][0][0], p[1] - tris[0][0][1])), 1e-6);
   // Which way is onto the face: the side where more of the curve lands on it.
   const on = (x: SketchEntity | null) => (x ? entityPolylines(x).flat().filter((p) => inside(tris, p, span * 1e-6)).length : -1);
-  const k = Math.abs(d) || 1;
+  // (Tried nearer where one side closes up at that distance: a rounded corner's arc, r 5, 6 in, was then the arc
+  // r 11 on the side away from the face, and the corner's arc 5 in a point.)
+  let k = Math.abs(d) || 1;
+  for (let i = 0; i < 30 && (!offsetEntity(e, k) || !offsetEntity(e, -k)); i++) k /= 2;
   const into = on(offsetEntity(e, k)) >= on(offsetEntity(e, -k)) ? 1 : -1;
   const made = d ? offsetEntity(e, into * d) : e;
-  if (!made) return "At that distance the curve closes up: make it smaller";
+  const run = (x: SketchEntity) => entityPolylines(x).reduce((s, pl) => pl.reduce((t, p, j) => (j ? t + Math.hypot(p[0] - pl[j - 1][0], p[1] - pl[j - 1][1]) : t), s), 0);
+  if (!made || run(made) < size * 1e-6) return "At that distance the curve closes up: make it smaller";
   // The double arrow: on the curve, beside the edge's middle.
   const foot2 = toPlane(plane, mid3);
   const pts = entityPolylines(made).flat();

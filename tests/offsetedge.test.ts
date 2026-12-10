@@ -106,6 +106,8 @@ const edgeBy = (b: BodyMesh, test: (e: BodyMesh["edges"][number]) => boolean) =>
   const c = offsetCurveOnFace(b, top, b.faces[top].plane!, edgePoints(b, k), "CIRCLE", b.edges[k].mid, 2);
   const e = typeof c === "string" ? null : (c.entity as any);
   check("a disc's top rim (r 10), 2 on its top: the circle inside it, r 8", !!e && e.kind === "circle" && near(e.radius, 8, 1e-4), typeof c === "string" ? c : JSON.stringify(e));
+  // Further in than its radius: it closes up (it was the circle r 21 round the outside of the disc).
+  check("...11 on its top: closes up, said", typeof offsetCurveOnFace(b, top, b.faces[top].plane!, edgePoints(b, k), "CIRCLE", b.edges[k].mid, 11) === "string");
 }
 {
   // A rounded corner: a 40 x 30 plate, its front right upright edge rounded r 6; the arc on the top face, 2 in.
@@ -117,6 +119,14 @@ const edgeBy = (b: BodyMesh, test: (e: BodyMesh["edges"][number]) => boolean) =>
   const c = k < 0 ? "no arc" : offsetCurveOnFace(b, top, b.faces[top].plane!, edgePoints(b, k), "CIRCLE", b.edges[k].mid, 2);
   const e = typeof c === "string" ? null : (c.entity as any);
   check("a rounded corner's arc (r 6) on the top, 2 in: an arc", !!e && e.kind === "arc", typeof c === "string" ? c : JSON.stringify(e));
+  // 2 in from r 6: r 4 (the circle through its two ends and middle).
+  const [A, M, B] = e ? [e.a, e.m, e.b] : [[0, 0], [0, 0], [0, 0]];
+  const side = (p: number[], q: number[]) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  const twice = Math.abs((M[0] - A[0]) * (B[1] - A[1]) - (B[0] - A[0]) * (M[1] - A[1]));
+  check("...r 4", !!e && near((side(A, M) * side(M, B) * side(A, B)) / (2 * twice), 4, 1e-3), JSON.stringify(e));
+  // As far in as the round's radius, or further: it closes up (it was a point, and past it the arc r 12 off the face).
+  for (const d of [6, 7, 9])
+    check(`...${d} in: closes up, said`, typeof offsetCurveOnFace(b, top, b.faces[top].plane!, edgePoints(b, k), "CIRCLE", b.edges[k].mid, d) === "string");
 }
 
 // The made sketch splits the face: two regions to extrude.

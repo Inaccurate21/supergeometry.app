@@ -23,7 +23,9 @@ export function repeatCountNow(entities: SketchEntity[], r: SketchRepeat): numbe
 
 /** The pattern's copies and their links, for its originals as they are now. */
 export function repeatCurves(entities: SketchEntity[], r: SketchRepeat): { curves: SketchEntity[]; links: SketchConstraint[] } {
-  const src = r.src.map((id) => entities.find((e) => e.id === id)).filter((e): e is SketchEntity => !!e);
+  // (Each copy named by its original's place in the pattern's list, also when one before it was deleted: the copies
+  // of the others were renamed one down, and what was tied to a copy went to another curve's copy.)
+  const src = r.src.map((id) => entities.find((e) => e.id === id));
   const n = Math.max(1, Math.min(REPEAT_MOST, Math.round(r.count)));
   const curves: SketchEntity[] = [];
   const links: SketchConstraint[] = [];
@@ -31,6 +33,7 @@ export function repeatCurves(entities: SketchEntity[], r: SketchRepeat): { curve
   const turn = (r.angle ?? 0) / (full ? n : Math.max(1, n - 1));
   for (let k = 1; k < n; k++) {
     src.forEach((e, i) => {
+      if (!e) return;
       const id = `${REPEAT_PREFIX}${r.id}-${k}-${i}`;
       const xf = r.kind === "linear" ? translateXf(r.step![0] * k, r.step![1] * k) : rotateXf(r.at!, (turn * k * Math.PI) / 180);
       curves.push({ ...transformEntity(e, xf, true), id });

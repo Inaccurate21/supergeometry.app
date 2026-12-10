@@ -86,6 +86,31 @@ const imports = (s: { doc: { features: Feature[] } }) => s.doc.features.filter((
 }
 const { DocStore } = await import("../src/doc/store.ts?page=3");
 {
+  // A step deleted from History: what was said of the bodies it made goes with them (it stayed in the file for good);
+  // what is said of the other bodies stays, and undo brings it all back as it was.
+  const s = new DocStore();
+  s.add(ext("e1", 10));
+  s.add(ext("e2", 10));
+  s.commit((d) => {
+    d.names = { e1: "Base", e2: "Lid", "e2:1": "Lid piece", "pat:e2:0": "Lid copy" };
+    d.colors = { e1: "#ff0000", e2: "#00ff00", "pat:e2:0": "#0000ff" };
+    d.opacity = { e2: 0.5 };
+    d.materials = { e2: "pla", e1: "abs" };
+    d.hidden = ["e2:1", "e1"];
+    d.folders = [{ id: "f", name: "Parts", items: ["e1", "e2", "pat:e2:0"] }];
+  });
+  const kept = JSON.stringify(s.doc);
+  s.remove("e2");
+  const d = s.doc;
+  check(
+    "a step deleted: its bodies' names, colours, see-through, materials, hidden and folder places go too, the other body's stay",
+    JSON.stringify(d.names) === '{"e1":"Base"}' && JSON.stringify(d.colors) === '{"e1":"#ff0000"}' && JSON.stringify(d.opacity) === "{}" && JSON.stringify(d.materials) === '{"e1":"abs"}' && d.hidden.join() === "e1" && d.folders?.[0].items.join() === "e1",
+    { names: d.names, colors: d.colors, opacity: d.opacity, materials: d.materials, hidden: d.hidden, folders: d.folders },
+  );
+  s.undo();
+  check("...and undo brings them all back as they were", JSON.stringify(s.doc) === kept);
+}
+{
   const s = new DocStore();
   s.commit((d) => (d.variables = [{ name: "w", expr: "10" }]));
   s.add(ext("e1", 0, "w*2"));

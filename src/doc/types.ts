@@ -15,6 +15,12 @@ interface EntityBase {
   id: string;
   /** Construction geometry is drawn dashed and never forms regions. */
   construction?: boolean;
+  /**
+   * A side of a rectangle, polygon or outline since taken apart into lines (a corner rounded, a corner dragged): which
+   * side it was ("r:1": the shape's id and the side's number). The faces made from it keep that name, so the steps
+   * built on them still find them.
+   */
+  was?: string;
 }
 
 export type SketchEntity = EntityBase &
@@ -501,6 +507,12 @@ export interface TransformFeature extends FeatureBase {
    * or on a copy is done on the others too; unlinked, each side is worked on by itself from here on.)
    */
   unlinked?: boolean;
+  /**
+   * Patterns it moved or copied whole (`<pattern step>:<original body>`): the original and every copy there was
+   * when it was made. They stay whole when that pattern's count changes. Worked out by the engine the first time it
+   * runs (see bodyList).
+   */
+  whole?: string[];
   op:
     | { kind: "move"; translate: Vec3; rotate?: { origin: Vec3; axis: Vec3; angle: number } }
     /** `ref`: scaled by reference - the two points picked (center is the first), the distance typed between them. */
@@ -532,6 +544,12 @@ export interface SplitFeature extends FeatureBase {
   extend?: boolean;
   /** What the tool's taps were kept to (the window's choice; nothing for the kernel). */
   by?: "auto" | "planes" | "faces" | "bodies" | "sketch";
+  /**
+   * Patterns it was cut with whole (`<pattern step>:<original body>`): the original and every copy there was when it
+   * was made. They stay whole when that pattern's count changes. Worked out by the engine the first time it runs
+   * (see bodyList).
+   */
+  whole?: string[];
 }
 
 /** Construction plane. Optionally follows a face (offset along its normal). */
@@ -2122,4 +2140,7 @@ export interface OutlineOffset {
    * those that join end to end as one run, their corners kept (several edges, not the whole loop).
    */
   also?: Vec2[];
+  /** With `also`: a closed one (a hole's rim) grows or shrinks as the first does. Missing (made before this was so):
+   *  the side is told by the middle of them all, and two holes side by side went different ways. */
+  ownWay?: boolean;
 }

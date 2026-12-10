@@ -596,7 +596,18 @@ export function faceTriangles(face: Face, size: number): { vertices: Float32Arra
 
 /** Meshes as one binary STL file (each triangle with its own flat normal, as a slicer reads it). */
 export function binarySTL(meshes: FaceMesh[]): Uint8Array {
-  const count = meshes.reduce((n, m) => n + m.triangles.length / 3, 0);
+  // A triangle with two corners on one point is left out (a ball's mesh has one at each pole, where its seam meets
+  // it): it holds nothing, and slicers counted each as an error in the file and said they had repaired it. Its
+  // neighbours still meet each other along its one real side, so the skin stays closed. (As the file holds them:
+  // to single precision.)
+  const f32 = new Float32Array(9);
+  const keep = (p: FaceMesh["vertices"], a: number, b: number, c: number) => {
+    for (const [j, i] of [a, b, c].entries()) for (let x = 0; x < 3; x++) f32[j * 3 + x] = p[i + x];
+    const same = (u: number, v: number) => f32[u] === f32[v] && f32[u + 1] === f32[v + 1] && f32[u + 2] === f32[v + 2];
+    return !same(0, 3) && !same(3, 6) && !same(0, 6);
+  };
+  let count = 0;
+  for (const m of meshes) for (let k = 0; k < m.triangles.length; k += 3) if (keep(m.vertices, m.triangles[k] * 3, m.triangles[k + 1] * 3, m.triangles[k + 2] * 3)) count++;
   const out = new Uint8Array(84 + count * 50);
   const view = new DataView(out.buffer);
   // (80 bytes of heading, never starting "solid": readers take that for the text kind.)
@@ -607,6 +618,7 @@ export function binarySTL(meshes: FaceMesh[]): Uint8Array {
     const p = m.vertices;
     for (let k = 0; k < m.triangles.length; k += 3) {
       const [a, b, c] = [m.triangles[k] * 3, m.triangles[k + 1] * 3, m.triangles[k + 2] * 3];
+      if (!keep(p, a, b, c)) continue;
       const [ux, uy, uz] = [p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]];
       const [vx, vy, vz] = [p[c] - p[a], p[c + 1] - p[a + 1], p[c + 2] - p[a + 2]];
       let [nx, ny, nz] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];

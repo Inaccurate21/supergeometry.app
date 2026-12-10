@@ -10,6 +10,17 @@ import { after, block, bodies, check, circle, done, extrude, sketch, volume, XY 
 const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
 const text = (s: string) => new TextEncoder().encode(s);
 
+// ---------------------------------------------------------------- STL with a corner that is not a number
+// (Already in a project, or come in some other way: the kernel's reader never came back from it.)
+{
+  const bin = new Uint8Array(84 + 50);
+  const dv = new DataView(bin.buffer);
+  dv.setUint32(80, 1, true);
+  [NaN, 0, 0, 1, 0, 0, 0, 1, 0].forEach((x, k) => dv.setFloat32(96 + k * 4, x, true));
+  const r = await after([{ id: "nan", name: "nan", type: "import", format: "stl", fileName: "nan.stl", data: b64(bin), apart: true, round: true } as Feature]);
+  check("an STL with a corner that is not a number: refused with a message, no hang", r.errors.some((e) => /not numbers/.test(e)) && bodies().size === 0, r.errors);
+}
+
 // ---------------------------------------------------------------- BRep
 // A block with a hole through it, written as BRep text and read back: the same solid, to the last digit.
 const s2 = sketch("s2", XY(), [circle("c", 20, 15, 5)]);
@@ -166,5 +177,13 @@ const guiXml = `<?xml version='1.0' encoding='utf-8'?><Document SchemaVersion="1
   const { errors } = await after([f, { id: "sp", name: "sp", type: "split", body: "h", plane: { origin: [0, 0, 3], normal: [0, 0, 1], xDir: [1, 0, 0] } } as unknown as Feature]);
   const vs = [...bodies().values()].map((b) => volume(b)).sort((a, b) => a - b);
   check("…split across it: 1200 and 5800 mm3", !errors.length && vs.length === 2 && Math.abs(vs[0] - 1200) < 1e-6 && Math.abs(vs[1] - 5800) < 1e-6, `${vs} ${errors.join("; ")}`);
+  // Two separate cubes written inside out, or one of them so (not a void: neither is inside the other): two solids
+  // of 1000 mm3 each. (They came in as loose faces, with no volume or a negative one.)
+  for (const [name, tris] of [["both", [...box(10, [0, 0, 0], true), ...box(10, [20, 0, 0], true)]], ["one", [...box(10, [0, 0, 0]), ...box(10, [20, 0, 0], true)]]] as const) {
+    const g = { id: "c", name: "c.stl", type: "import", format: "stl", fileName: "c.stl", data: b64(stlOfTriangles(tris as unknown as number[][][])), apart: true, round: true } as unknown as Feature;
+    const r = await after([g]);
+    const got = [...bodies().values()].map((b) => `${b.constructor.name} ${volume(b).toFixed(3)}`);
+    check(`two separate cubes, ${name} inside out: two solids of 1000 mm3`, !r.errors.length && got.length === 2 && got.every((x) => x === "Solid 1000.000"), `${got} ${r.errors.join("; ")}`);
+  }
 }
 done();

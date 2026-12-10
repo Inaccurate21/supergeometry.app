@@ -61,6 +61,41 @@ const tetra = (d: Vec3) => {
   check("between two blocks: their facing sides' corners joined - a solid of 12000 across the gap, sound", !errors.length && !!h && h.healthy && Math.abs(h.volume - 12000) < 1e-3 && g!.faces.length === 6, { errors, v: h?.volume, faces: g?.faces.length });
 }
 {
+  // A frame as a wireframe on the top: a box 30 x 30 x 5 with a 10 x 10 hole through it, the hole's four walls drawn.
+  // Its top and bottom each a square in a square: a ring, the inner square the hole. Both were filled, so it came out
+  // a solid block of 4500 and the inner walls a loose surface. Now a frame of 4000, ten faces. A square drawn on the
+  // top with no walls still lies in the top face.
+  const box = (x0: number, y0: number, z0: number, w: number, h: number): SketchEntity[] => {
+    const c = (x: number, y: number, z: number): Vec3 => [x0 + x * w, y0 + y * w, z0 + z * h];
+    const sq = (z: number) => [c(0, 0, z), c(1, 0, z), c(1, 1, z), c(0, 1, z)];
+    return [...[0, 1].flatMap((z) => sq(z).map((p, i, all) => straight(p, all[(i + 1) % 4]))), ...sq(0).map((p, i) => straight(p, sq(1)[i]))];
+  };
+  const { errors } = await after([...block("b", 40, 30, 20), sk([...box(5, 0, 20, 30, 5), ...box(15, 10, 20, 10, 5)]), gen], "b");
+  const g = bodies().get("g");
+  const h = g && health(g);
+  check("a frame's wireframe with a hole through: a solid of 4000, ten faces, nothing loose", !errors.length && !!h && h.healthy && Math.abs(h.volume - 4000) < 1e-3 && g!.faces.length === 10 && !bodies().has("g:surface"), { errors, v: h?.volume, faces: g?.faces.length, loose: bodies().has("g:surface") });
+  const q: Vec3[] = [[15, 10, 25], [25, 10, 25], [25, 20, 25], [15, 20, 25]];
+  const { errors: e2 } = await after([...block("b", 40, 30, 20), sk([...box(5, 0, 20, 30, 5), ...q.map((p, i) => straight(p, q[(i + 1) % 4]))]), gen], "b");
+  const h2 = bodies().get("g") && health(bodies().get("g")!);
+  check("the same box with only a square drawn on its top: a solid block of 4500", !e2.length && !!h2 && h2.healthy && Math.abs(h2.volume - 4500) < 1e-3, { errors: e2, v: h2?.volume });
+}
+{
+  // A house on the top: a box 20 x 20 x 10 drawn whole (its top square too), a roof 5 high on it - 5000. The top
+  // square is a wall inside it, its lines across the gable ends inside those faces. Each corner a hair off (as taps
+  // on a face's picture land), the skin was sewn through that square by chance and no solid came out. Now the house,
+  // the square left over as a surface.
+  const off = (p: Vec3): Vec3 => p.map((v, k) => v + 2e-5 * Math.sin(p[0] * 7.3 + p[1] * 3.1 + p[2] * 5.7 + k * 2.2)) as Vec3;
+  const b = (x: number, y: number, z: number) => off([10 + x, 5 + y, 20 + z]);
+  const [A, B, C, D] = [b(0, 0, 0), b(20, 0, 0), b(20, 20, 0), b(0, 20, 0)];
+  const [A2, B2, C2, D2] = [b(0, 0, 10), b(20, 0, 10), b(20, 20, 10), b(0, 20, 10)];
+  const [R1, R2] = [b(10, 0, 15), b(10, 20, 15)];
+  const pairs: [Vec3, Vec3][] = [[A, B], [B, C], [C, D], [D, A], [A, A2], [B, B2], [C, C2], [D, D2], [A2, B2], [B2, C2], [C2, D2], [D2, A2], [A2, R1], [R1, B2], [D2, R2], [R2, C2], [R1, R2]];
+  const { errors } = await after([...block("b", 40, 30, 20), sk(pairs.map(([p, q]) => straight(p, q))), gen], "b");
+  const g = bodies().get("g");
+  const h = g && health(g);
+  check("a house drawn as a box with a roof on it, its corners a hair off: a solid of 5000, seven faces", !errors.length && !!h && h.healthy && Math.abs(h.volume - 5000) < 1e-2 && g!.faces.length === 7, { errors, v: h?.volume, faces: g?.faces.length });
+}
+{
   const { errors } = await after([...block("b", 40, 30, 20), sk([straight([0, 0, 20], [40, 0, 20]), straight([40, 0, 20], [40, 30, 20])]), gen], "b");
   check("lines that close nothing: the step says so", errors.some((e) => /no closed shape/.test(e)), { errors });
 }

@@ -7,6 +7,7 @@ import { cageToShape } from "../src/kernel/freeform";
 import { evalSurface, interpolateGrid } from "../src/freeform/bspline";
 import { detachFreeformCopy, freeformBodies } from "../src/doc/freeformCopies";
 import { connectEdges } from "../src/doc/freeformConnect";
+import { applyFreeformEdits, cageKey } from "../src/doc/freeformEdits";
 import { borderEdgeMids } from "../src/freeform/cage";
 import { emptyDoc, type Feature } from "../src/doc/types";
 
@@ -241,6 +242,86 @@ const checks: [string, () => string][] = [
     const bad = connectEdges(doc, [{ body: "s", mid: left.at }, { body: "s", mid: right.at }, { body: "s", mid: mids.find((m) => m.at[0] > 19 && m.at[1] < 0)!.at }]);
     assert.ok("error" in bad);
     return `${ff.cage.faces.length} faces; uneven: ${"error" in bad ? bad.error : ""}`;
+  }],
+  ["connect: the sharp edges of both surfaces stay sharp", () => {
+    const sheet = (x: number) => {
+      const c = planeCage([40, 40], 2, [x, 0, 0]);
+      // The middle line across, sharp.
+      return { ...c, creases: [[3, 4], [4, 5]] as [number, number][] };
+    };
+    const a = sheet(0);
+    const b = sheet(60);
+    const doc = { ...emptyDoc(), features: [{ id: "a", name: "A", type: "freeform", cage: a, surface: true }, { id: "b", name: "B", type: "freeform", cage: b, surface: true }] as Feature[] };
+    const at = (c: typeof a, body: string, x: number) => borderEdgeMids(c).filter((m) => Math.abs(m.at[0] - x) < 1e-6).map((m) => ({ body, mid: m.at }));
+    const out = connectEdges(doc, [...at(a, "a", 20), ...at(b, "b", 40)]);
+    assert.ok("doc" in out, "error" in out ? out.error : "");
+    const merged = out.doc.features.find((f) => f.id === out.body) as Extract<Feature, { type: "freeform" }>;
+    assert.equal(merged.cage.creases?.length, 4, "sharp edges of the two surfaces joined");
+    const one = connectEdges({ ...doc, features: [doc.features[0]] }, [...at(a, "a", 20), ...at(a, "a", -20)]);
+    assert.ok("doc" in one, "error" in one ? one.error : "");
+    assert.equal((one.doc.features[0] as Extract<Feature, { type: "freeform" }>).cage.creases?.length, 2, "sharp edges of one surface made a tube");
+    return `${merged.cage.creases?.length} sharp edges kept`;
+  }],
+  ["connect: a surface with a thickness joined to a later one without keeps its thickness, on its side", () => {
+    const out: string[] = [];
+    for (const mirrored of [false, true]) {
+      const a = planeCage([40, 40], 2, mirrored ? [60, 0, 0] : [0, 0, 0]);
+      const b = planeCage([40, 40], 2, [60, 0, 0]);
+      const features = [
+        { id: "a", name: "A", type: "freeform", cage: a, surface: true, thickness: 2, thickSide: "down" },
+        // (Mirrored across x = 30: from 40..80 to -20..20, its faces then run the other way round.)
+        ...(mirrored ? [{ id: "m", name: "Mirror", type: "transform", bodies: ["a"], copy: false, op: { kind: "mirror", plane: { origin: [30, 0, 0], normal: [1, 0, 0], xDir: [0, 1, 0] } } }] : []),
+        { id: "b", name: "B", type: "freeform", cage: b, surface: true },
+      ] as Feature[];
+      const doc = { ...emptyDoc(), features };
+      const mids = (c: typeof a, body: string, x: number, flip: boolean) => borderEdgeMids(c).map((m) => [flip ? 60 - m.at[0] : m.at[0], m.at[1], m.at[2]] as [number, number, number]).filter((p) => Math.abs(p[0] - x) < 1e-6).map((mid) => ({ body, mid }));
+      const r = connectEdges(doc, [...mids(a, "a", 20, mirrored), ...mids(b, "b", 40, false)]);
+      assert.ok("doc" in r, "error" in r ? r.error : "");
+      const merged = r.doc.features.find((f) => f.id === r.body) as Extract<Feature, { type: "freeform" }>;
+      assert.equal(merged.thickness, 2, "thickness of the earlier surface");
+      // Down on the earlier one as it was built: on the joined one, the same side.
+      assert.equal(merged.thickSide, "down", "its side");
+      out.push(`${mirrored ? "mirrored" : "plain"}: ${merged.thickness} ${merged.thickSide}`);
+    }
+    return out.join(", ");
+  }],
+  ["connect: the later surface's wall stays on its side when its faces are turned round to join up (or the other is mirrored)", () => {
+    const out: string[] = [];
+    for (const [what, mirrored, down] of [["wound the other way", false, true], ["beside a mirrored one", true, false], ["both", true, true]] as const) {
+      const a = planeCage([40, 40], 2, mirrored ? [60, 0, 0] : [0, 0, 0]);
+      const b = planeCage([40, 40], 2, [60, 0, 0]);
+      // (Its faces wound looking down: Up puts its wall under it.)
+      if (down) b.faces = b.faces.map((f) => [f[0], f[3], f[2], f[1]]);
+      const features = [
+        { id: "a", name: "A", type: "freeform", cage: a, surface: true },
+        ...(mirrored ? [{ id: "m", name: "Mirror", type: "transform", bodies: ["a"], copy: false, op: { kind: "mirror", plane: { origin: [30, 0, 0], normal: [1, 0, 0], xDir: [0, 1, 0] } } }] : []),
+        { id: "b", name: "B", type: "freeform", cage: b, surface: true, thickness: 2, thickSide: "up" },
+      ] as Feature[];
+      const mids = (c: typeof a, body: string, x: number, flip: boolean) => borderEdgeMids(c).map((m) => [flip ? 60 - m.at[0] : m.at[0], m.at[1], m.at[2]] as [number, number, number]).filter((p) => Math.abs(p[0] - x) < 1e-6).map((mid) => ({ body, mid }));
+      const r = connectEdges({ ...emptyDoc(), features }, [...mids(a, "a", 20, mirrored), ...mids(b, "b", 40, false)]);
+      assert.ok("doc" in r, "error" in r ? r.error : "");
+      const merged = r.doc.features.find((f) => f.id === r.body) as Extract<Feature, { type: "freeform" }>;
+      // Which way its faces look now, at one of its own (the first face of B, after A's 4 faces and 9 points).
+      const f = merged.cage.faces.find((q) => q.every((v) => v >= 9))!;
+      const [p, q, w, t] = f.map((v) => merged.cage.verts[v]);
+      const nz = (w[0] - p[0]) * (t[1] - q[1]) - (w[1] - p[1]) * (t[0] - q[0]);
+      const below = (nz > 0) === (merged.thickSide === "down");
+      assert.equal(below, down, `${what}: the wall ${down ? "under" : "over"} it as before`);
+      out.push(`${what}: ${merged.thickSide}`);
+    }
+    return out.join(", ");
+  }],
+  ["connect: a point moved by a variable stays where the variable put it", () => {
+    const c = planeCage([40, 40], 2);
+    // The middle point up by a variable: 10 now, 0 when the cage was kept.
+    const f = { id: "s", name: "S", type: "freeform", cage: c, surface: true, follow: [{ moves: [[4, 0, 0, 1]], distance: 10, at: 0, key: cageKey(c), id: "m1" }] };
+    const doc = { ...emptyDoc(), features: [f] as Feature[] };
+    const mids = borderEdgeMids(c).filter((m) => Math.abs(Math.abs(m.at[0]) - 20) < 1e-6).map((m) => ({ body: "s", mid: m.at }));
+    const out = connectEdges(doc, mids);
+    assert.ok("doc" in out, "error" in out ? out.error : "");
+    const merged = applyFreeformEdits(out.doc.features)[0] as Extract<Feature, { type: "freeform" }>;
+    assert.equal(merged.cage.verts[4][2], 10, "the middle point's height after Connect");
+    return `middle point at z = ${merged.cage.verts[4][2]}`;
   }],
 ];
 

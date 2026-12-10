@@ -107,4 +107,26 @@ const thick = { ...sheet, thickness: 2 } as Feature;
 await same("a sheet made 2 thick by an edit", [sheet], [sheet, { id: "e1", name: "e1", type: "freeformEdit", target: "ff", patch: { thickness: 2 } } as Feature], [thick]);
 const th = await cold([thick]);
 check("... 2 thick: 40 x 40 x 2", near(vol(th.p), 3200, 1), th.p);
+
+// Where Edit Freeform shows the cage: where the body is. A per-axis scale counts (a stretched shape's cage showed at
+// its old size); a move past the breakpoint does not (the cage showed 50 mm away from the body).
+{
+  const { placementOf } = await import("../src/doc/freeformCopies");
+  const box20 = { id: "A", name: "A", type: "freeform", cage: boxCage([20, 20, 20], 1) } as Feature;
+  const span = (fs: Feature[]) => {
+    const pts = (box20 as unknown as { cage: Cage }).cage.verts.map(placementOf(fs, "A").fwd);
+    return [0, 1, 2].map((k) => [Math.min(...pts.map((p) => p[k])), Math.max(...pts.map((p) => p[k]))]);
+  };
+  const stretch = { id: "T", name: "T", type: "transform", bodies: ["A"], op: { kind: "scaleXYZ", center: [0, 0, 0], factors: [2, 1, 1] } } as unknown as Feature;
+  const s = span([box20, stretch]);
+  check("a freeform stretched 2x along X: its cage shown 40 wide, 20 deep", near(s[0][0], -20) && near(s[0][1], 20) && near(s[1][1], 10), s);
+  const back = placementOf([box20, stretch], "A");
+  check("... and kept where it was made", near(back.inv(back.fwd([3, 4, 5]))[0], 3) && near(back.inv([20, 0, 0])[0], 10));
+  const later = { id: "M", name: "M", type: "transform", bodies: ["A"], rolledBack: true, op: { kind: "move", translate: [50, 0, 0] } } as unknown as Feature;
+  const r = span([box20, later]);
+  check("a move of it past the breakpoint: the cage shown where the body is", near(r[0][0], -10) && near(r[0][1], 10), r);
+  const { freeformBodies } = await import("../src/doc/freeformCopies");
+  const m = freeformBodies([box20, later]).get("A")?.m;
+  check("... and the shape placed there when it is joined to another", !!m && near(m[3], 0), m);
+}
 done();

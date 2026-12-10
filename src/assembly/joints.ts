@@ -315,6 +315,65 @@ export function solve(joints: Joint[], bodies: string[], values: Record<string, 
   return out;
 }
 
+/** An assembly's pose with one joint's value gone (back at 0); none left and not pulled apart: no pose. */
+export function poseWithout(pose: { values: Record<string, number>; exploded?: number } | undefined, id: string): { values: Record<string, number>; exploded?: number } | undefined {
+  if (!pose) return undefined;
+  const values = { ...pose.values };
+  delete values[id];
+  return Object.keys(values).length || (pose.exploded ?? 0) > 0 ? { ...pose, values } : undefined;
+}
+
+/**
+ * The face a joint was picked by, among a body's faces as they are now: one the same step made, from the same
+ * sketch curve where that is known, else the nearest facing the same way. Null where that step makes no face now
+ * (switched off, or the hole deleted): the joint keeps its line where it was. (By the nearest face alone, a hole
+ * moved past another one put the joint on the other hole, and a hole switched off put a hinge on the plate's end.)
+ */
+export function faceOfRef(faces: readonly { center: Vec3; normal: Vec3; area?: number; step?: string; curve?: string; was?: string }[], ref: FaceRef): number | null {
+  let pool = faces.map((_, i) => i);
+  if (ref.step) {
+    pool = pool.filter((i) => faces[i].step === ref.step || faces[i].was === ref.step);
+    // (None now: the face that is plainly the same one - facing the same way, its middle where it was, much the
+    // same size - as the model's own steps find it, else none.)
+    if (!pool.length) {
+      const size = Math.sqrt(ref.area) || 1;
+      let near: { i: number; score: number } | null = null;
+      faces.forEach((f, i) => {
+        const align = f.normal[0] * ref.normal[0] + f.normal[1] * ref.normal[1] + f.normal[2] * ref.normal[2];
+        const off = Math.hypot(f.center[0] - ref.center[0], f.center[1] - ref.center[1], f.center[2] - ref.center[2]) / size;
+        const grew = f.area === undefined ? 0 : Math.abs(Math.log((f.area + 1e-9) / (ref.area + 1e-9)));
+        if (align < 0.99 || off > 0.25 || grew > 0.25) return;
+        const score = off + (1 - align) * 4 + grew;
+        if (!near || score < near.score) near = { i, score };
+      });
+      return near ? (near as { i: number }).i : null;
+    }
+    const same = ref.curve ? pool.filter((i) => faces[i].curve === ref.curve) : [];
+    if (same.length === 1) return same[0];
+    if (same.length) pool = same;
+  }
+  let best: { i: number; d: number } | null = null;
+  for (const i of pool) {
+    const f = faces[i];
+    if (f.normal[0] * ref.normal[0] + f.normal[1] * ref.normal[1] + f.normal[2] * ref.normal[2] < 0.99) continue;
+    const d = Math.hypot(f.center[0] - ref.center[0], f.center[1] - ref.center[1], f.center[2] - ref.center[2]);
+    if (!best || d < best.d) best = { i, d };
+  }
+  return best ? best.i : null;
+}
+
+/**
+ * A joint's face pick once Merge history has made the body one step of its own (`id`, the body's id from then on):
+ * the face as it is now, made by that step. A face gone already stays gone. (Still naming the step that was merged
+ * away, the pick found no face, and the joint's line went back to where it was when the joint was made.)
+ */
+export function mergedRef(faces: readonly { center: Vec3; normal: Vec3; area: number; step?: string; curve?: string; was?: string }[] | undefined, ref: FaceRef, id: string): FaceRef {
+  const i = faces ? faceOfRef(faces, ref) : null;
+  if (i === null) return { ...ref, body: id };
+  const f = faces![i];
+  return { body: id, center: f.center, normal: f.normal, area: f.area, step: id };
+}
+
 /** What a face gives a joint: a line (a round face's axis; a flat face's normal through its middle), or nothing. */
 export interface PickLine {
   origin: Vec3;

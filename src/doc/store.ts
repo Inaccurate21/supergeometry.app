@@ -366,6 +366,17 @@ export class DocStore {
       const still = new Set(d.features.flatMap(used));
       const free = gone ? used(gone).filter((s) => !still.has(s)) : [];
       if (free.length) d.hidden = d.hidden.filter((h) => !free.includes(h));
+      // What was said of the bodies it made - names, colours, see-through, materials, hidden, folders - goes with
+      // them (a body's id is its step's, or holds it: "split:2", "pattern:body:0"; ids are never given again). They
+      // stayed in the project for good, a line more in the file for each body ever deleted this way.
+      const its = (k: string) => k.split(":").includes(id);
+      const drop = <T>(r: Record<string, T> | undefined) => (r && Object.keys(r).some(its) ? Object.fromEntries(Object.entries(r).filter(([k]) => !its(k))) : r);
+      d.names = drop(d.names)!;
+      d.colors = drop(d.colors);
+      d.opacity = drop(d.opacity);
+      d.materials = drop(d.materials);
+      if (d.hidden.some(its)) d.hidden = d.hidden.filter((h) => !its(h));
+      if (d.folders?.some((f) => f.items.some(its))) d.folders = d.folders.map((f) => ({ ...f, items: f.items.filter((x) => !its(x)) }));
     });
   }
 
@@ -590,6 +601,31 @@ export function newId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
+/**
+ * Bodies given new ids (Merge history: a pattern's copy or a split piece becomes a step of its own): what is said
+ * of each - its name, colour, see-through, material, hidden, folder - goes to its new id, and so do the joints that
+ * hold it, the body standing still, the drawings it is on and the measurements pinned to it. (Those last four kept
+ * the old ids: a merged planet gear's hinge held nothing.)
+ */
+export function renameBodies(d: ProjectDoc, renamed: ReadonlyMap<string, string>): void {
+  const re = (id: string) => renamed.get(id) ?? id;
+  const reKeys = <T>(r: Record<string, T> | undefined) => (r ? Object.fromEntries(Object.entries(r).map(([k, x]) => [re(k), x])) : r);
+  d.names = reKeys(d.names)!;
+  d.colors = reKeys(d.colors);
+  d.opacity = reKeys(d.opacity);
+  d.materials = reKeys(d.materials);
+  d.hidden = d.hidden.map(re);
+  d.folders = d.folders?.map((f) => ({ ...f, items: f.items.map(re) }));
+  if (!renamed.size) return;
+  const face = <T extends { body: string } | undefined>(r: T): T => (r ? { ...r, body: re(r.body) } : r);
+  d.joints = d.joints?.map((j) => ({ ...j, a: re(j.a), b: re(j.b), refA: face(j.refA), refB: face(j.refB) }));
+  if (d.ground) d.ground = re(d.ground);
+  const drawn = <T extends { bodies?: string[] }>(o: T): T => (o.bodies ? { ...o, bodies: o.bodies.map(re) } : o);
+  d.drawings = d.drawings?.map(drawn);
+  if (d.drawing) d.drawing = drawn(d.drawing);
+  d.pins = d.pins?.map((p) => (p.of ? { ...p, of: p.of.map(face) } : p));
+}
+
 export function parseProject(text: string): ProjectDoc {
   let raw: unknown;
   try {
@@ -666,6 +702,14 @@ function cleanRender(r: unknown): ProjectDoc["render"] {
 
 export function migrate(raw: unknown): ProjectDoc {
   const out = migrate0(raw);
+  // A list or a table the file has as null or as something else (a file written by a script or by hand): empty, as in
+  // a new project. (Kept, the app failed on it later: a change of unit with "variables": null, an insert into a
+  // project with "hidden": null.)
+  const fresh = emptyDoc() as unknown as Record<string, unknown>;
+  const mine = out as unknown as Record<string, unknown>;
+  for (const k of ["variables", "views", "hidden", "pins"]) if (!Array.isArray(mine[k])) mine[k] = fresh[k];
+  if (!mine.names || typeof mine.names !== "object" || Array.isArray(mine.names)) mine.names = fresh.names;
+  if (typeof mine.name !== "string") mine.name = fresh.name;
   cleanLooks(out);
   if (out.draft2d !== undefined) out.draft2d = cleanDraft(out.draft2d);
   // Configurations from a file: names, values as text, step ids as text (anything else dropped).

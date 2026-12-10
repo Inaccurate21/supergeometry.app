@@ -76,4 +76,26 @@ await check("10-point star prism", [sketch("s", star), extrude("b", "s", star, 1
   console.log(ok ? "ok  " : "FAIL", "ball with its one face picked: hollow, sealed, with a note", `vol ${v.toFixed(0)} (${want.toFixed(0)})`, r.errors.map((e) => e.message).join("; "));
 }
 
+// A box 20 x 20 x 10 hollowed with its top open, and its inside corner at (20, 20) rounded. The box made 60 x 60 (or
+// moved along): the round stays in that corner. (Found by where it had been, it went to the corner at the origin.)
+{
+  const box = (w: number, x0 = 0) => {
+    const es = [{ id: "r", kind: "polyline", points: [[x0, 0], [x0 + w, 0], [x0 + w, w], [x0, w]], closed: true }];
+    return [sketch("s", es), extrude("E", "s", es, 10)];
+  };
+  let r = await regenerate(box(20));
+  const top = r.bodies[0].faces.find((f) => f.normal[2] > 0.99)!;
+  const sh = { id: "sh", name: "sh", type: "shell", body: "E", faces: [{ body: "E", center: top.center, normal: top.normal, area: top.area, step: top.step, curve: top.curve }], thickness: 2 } as Feature;
+  r = await regenerate([...box(20), sh]);
+  const e = r.bodies[0].edges.find((x) => x.steps?.join() === "sh" && Math.abs(x.dir[2]) > 0.99 && x.mid[0] > 15 && x.mid[1] > 15)!;
+  const round = { id: "f", name: "f", type: "fillet", radius: 1, edges: [{ body: "E", mid: e.mid, dir: e.dir, length: e.length, steps: e.steps, curves: e.curves }] } as Feature;
+  for (const [w, x0] of [[60, 0], [20, 30]]) {
+    r = await regenerate([...box(w, x0), sh, round]);
+    const at = r.bodies[0].faces.filter((f) => f.step === "f").map((f) => f.center);
+    const ok = !r.errors.length && at.length === 1 && at[0][0] > x0 + w - 4 && at[0][1] > w - 4;
+    if (!ok) failed++;
+    console.log(ok ? "ok  " : "FAIL", `box ${w} wide at x ${x0}: the inside round is still in the corner at (${x0 + w}, ${w})`, JSON.stringify(at), r.errors.map((x) => x.message).join("; "));
+  }
+}
+
 process.exit(failed ? 1 : 0);

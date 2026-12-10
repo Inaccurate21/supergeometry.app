@@ -268,6 +268,21 @@ for (const [name, features, describe] of tests) {
   console.log(ok ? "ok  " : "FAIL", "revolve: its axis line deleted, a note says so", said(gone), gone.errors.map((e) => e.message).join());
 }
 
+// A revolve round a construction axis that was moved after it was picked: switched off or deleted, the revolve
+// turns round where that axis was when picked - said in a note (it was quiet, and the body jumped).
+{
+  const box = { id: "b", kind: "polyline", points: [[0, 10], [20, 10], [20, 30], [0, 30]], closed: true };
+  const AX = { id: "AX", name: "Axis", type: "axis", origin: [-10, 0, 0], dir: [1, 0, 0] } as Feature;
+  const rev = (axis: Feature[]) => [sketch("rv", XY, [box]), ...axis, { id: "rev", name: "Revolve", type: "revolve", source: { kind: "profile", sketch: "rv", regions: regions([box]) }, axis: { origin: [-10, -5, 0], dir: [1, 0, 0], ref: { kind: "axis", feature: "AX" } }, angle: 360, mode: "new" } as Feature];
+  const said = (r: Awaited<ReturnType<typeof regenerate>>) => (r.notes ?? []).map((n) => n.message).join(" ");
+  const on = await regenerate(rev([AX]));
+  const off = await regenerate(rev([{ ...AX, suppressed: true } as Feature]));
+  const gone = await regenerate(rev([]));
+  const ok = !on.errors.length && !/axis it turns round/.test(said(on)) && /axis it turns round is switched off/.test(said(off)) && /axis it turns round is gone/.test(said(gone)) && !off.errors.length && !gone.errors.length;
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", "revolve: its construction axis switched off or deleted, a note says so", said(off), "|", said(gone));
+}
+
 // Extruding a ring drawn from a body's own edge (a hair off its surface) still cuts through it.
 {
   const ringBody = [{ id: "r1", kind: "rect", center: [60, 65], w: 60, h: 50, rotation: 0 }];

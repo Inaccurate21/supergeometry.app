@@ -95,7 +95,9 @@ export function fillCurves(entities: SketchEntity[], fill: SketchFill): { curves
         const v = vm + k * step;
         // (Zigzag and waves swing `size` either side of their row.)
         const swing = fill.kind === "zigzag" || fill.kind === "waves" ? size / 2 : 0;
-        if (v + swing <= v0 || v - swing >= v1) continue;
+        // (A row on the shape's own side is no row: on a turned square it came out a hair inside, a line on its edge.)
+        const eps = reach * 1e-9;
+        if (v + swing <= v0 + eps || v - swing >= v1 - eps) continue;
         if (fill.kind === "lines" || fill.kind === "cross") {
           if (!clipped({ t: "line", a: P(u0 - pad, v), b: P(u1 + pad, v), src: "" })) return { curves: [], tooMany: true };
           continue;

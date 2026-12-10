@@ -4,13 +4,13 @@
 //   STL - STEP - 3MF - GLB - one body of several - the project file itself.
 // (A sketch as DXF and SVG, and a drawing's sheet: dxf, svgexport and drawing tests.)
 import { readFileSync } from "node:fs";
-import { after, block, bodies, check, done, near, volume } from "./kit";
+import { after, block, bodies, check, done, line, near, profile, sketch, volume, XZ } from "./kit";
 import { parseProject } from "../src/doc/store";
 import { resolveDoc } from "../src/doc/params";
 import { exportBodies } from "../src/kernel/engine";
 import { glb, read3mf, unzip } from "../src/io/formats";
 import { exportThreeMF } from "../src/io/threemf";
-import type { Feature, ProjectDoc } from "../src/doc/types";
+import type { Feature, ProjectDoc, SketchEntity } from "../src/doc/types";
 import type { Shape3D } from "replicad";
 
 const doc = JSON.parse(readFileSync(new URL("./fixtures/flange-variables.json", import.meta.url), "utf8")) as ProjectDoc;
@@ -76,6 +76,22 @@ const bytesOf = async (b: Blob) => new Uint8Array(await b.arrayBuffer());
   check("STL: millimetres, where the model is (the flange 160 across, the block out at 200 to 220)", near(stl.lo[0], -80, 0.02) && near(stl.hi[0], 220, 1e-3) && near(stl.lo[2], 0, 1e-3) && near(stl.hi[2], 65, 1e-3), `${stl.lo.map((v) => v.toFixed(2))} .. ${stl.hi.map((v) => v.toFixed(2))}`);
   const one = measure(readSTL(await bytesOf(await exportBodies(features, "stl", ["Block"]))));
   check("STL of one chosen body: that body alone (the block: 12 triangles, 1,000 mm³)", one.tris === 12 && near(one.vol, 1000, 1e-3) && one.open === 0, `${one.tris} triangles, ${one.vol}`);
+}
+
+// ---- STL of a ball: its mesh meets itself at each pole, where a triangle had two corners on one point (slicers
+// counted those as errors they repaired). None left, still closed, still the ball's volume.
+{
+  const half = sketch("half", XZ(), [line("hl", [0, -10], [0, 10]), { id: "ha", kind: "arc", a: [0, 10], m: [10, 0], b: [0, -10] } as SketchEntity]);
+  const ball: Feature[] = [half, { id: "Ball", name: "Ball", type: "revolve", source: profile("half", (half as any).entities), axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, angle: 360, mode: "new" } as Feature];
+  await after(ball);
+  const m = readSTL(await bytesOf(await exportBodies(ball, "stl")));
+  let flat = 0;
+  for (let k = 0; k < m.p.length; k += 9) {
+    const same = (i: number, j: number) => m.p[k + i] === m.p[k + j] && m.p[k + i + 1] === m.p[k + j + 1] && m.p[k + i + 2] === m.p[k + j + 2];
+    if (same(0, 3) || same(3, 6) || same(0, 6)) flat++;
+  }
+  const x = measure(m);
+  check("STL of a ball: no triangle with two corners on one point, closed, its volume", flat === 0 && x.open === 0 && sameVolume(x.vol, (4 / 3) * Math.PI * 1000), `${flat} such triangles, ${x.open} sides unmatched, ${x.vol.toFixed(2)}`);
 }
 
 // ---- STEP: read back in as a model, it is the same solids

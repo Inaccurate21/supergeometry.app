@@ -62,9 +62,31 @@ export function stlTriangles(bytes: Uint8Array): Float64Array | null {
 }
 
 /**
+ * Whether an STL file has a corner that is not a number (NaN, infinity, a damaged figure): the kernel's reader went
+ * round for ever on one, and the engine with it.
+ */
+export function stlBadPoint(bytes: Uint8Array): boolean {
+  if (bytes.length >= 84) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const n = view.getUint32(80, true);
+    if (84 + n * 50 === bytes.length) {
+      for (let i = 0; i < n; i++) for (let k = 0; k < 9; k++) if (!Number.isFinite(view.getFloat32(84 + i * 50 + 12 + k * 4, true))) return true;
+      return false;
+    }
+  }
+  // (A text file's corner lines only: "vertex" in its name is no corner.)
+  const re = /^[ \t]*vertex[ \t]+(\S+)[ \t]+(\S+)[ \t]+(\S+)/gim;
+  const text = new TextDecoder().decode(bytes);
+  for (let m = re.exec(text); m; m = re.exec(text)) if (![m[1], m[2], m[3]].every((x) => Number.isFinite(Number(x)))) return true;
+  return false;
+}
+
+/**
  * A mesh's separate parts (triangles that share no corner with the others), each as its own triangles - a file may
- * hold a box and its lid. Null when one of them is inside-out (the inner skin of a hollow: not a part of its own)
- * or there are a great many (loose crumbs: not a file this reads part by part).
+ * hold a box and its lid. A part inside-out and apart from the others (a file written with its triangles the wrong
+ * way round) is turned the right way out. Null when an inside-out one lies within another (the inner skin of a
+ * hollow: not a part of its own), one holds nothing, or there are a great many (loose crumbs: not a file this reads
+ * part by part).
  */
 export function meshParts(tris: Float64Array): Float64Array[] | null {
   const nt = tris.length / 9;
@@ -99,19 +121,33 @@ export function meshParts(tris: Float64Array): Float64Array[] | null {
   }
   if (groups.size === 1) return [tris];
   if (groups.size > 64) return null;
-  const out: Float64Array[] = [];
+  const out: { part: Float64Array; volume: number; lo: number[]; hi: number[] }[] = [];
   for (const list of groups.values()) {
     const part = new Float64Array(list.length * 9);
     let volume = 0;
+    const lo = [Infinity, Infinity, Infinity];
+    const hi = [-Infinity, -Infinity, -Infinity];
     list.forEach((t, k) => {
       const p = tris.subarray(t * 9, t * 9 + 9);
       part.set(p, k * 9);
       volume += (p[0] * (p[4] * p[8] - p[5] * p[7]) - p[1] * (p[3] * p[8] - p[5] * p[6]) + p[2] * (p[3] * p[7] - p[4] * p[6])) / 6;
+      for (let i = 0; i < 9; i++) (lo[i % 3] = Math.min(lo[i % 3], p[i])), (hi[i % 3] = Math.max(hi[i % 3], p[i]));
     });
-    if (!(volume > 0)) return null;
-    out.push(part);
+    if (!(volume > 0) && !(volume < 0)) return null;
+    out.push({ part, volume, lo, hi });
   }
-  return out;
+  // (Inside-out parts were all taken for a hollow's inner skins, and the file came in as loose faces: two cubes written
+  // the wrong way round, or one of them so. Where no part lies within another, each is a part of its own.)
+  if (out.some((o) => o.volume < 0)) {
+    const within = (a: (typeof out)[0], b: (typeof out)[0]) => [0, 1, 2].every((k) => b.lo[k] <= a.lo[k] && a.hi[k] <= b.hi[k]);
+    if (out.some((a) => out.some((b) => a !== b && within(a, b)))) return null;
+    for (const o of out) {
+      if (o.volume > 0) continue;
+      const p = o.part;
+      for (let k = 0; k < p.length; k += 9) for (let j = 3; j < 6; j++) [p[k + j], p[k + j + 3]] = [p[k + j + 3], p[k + j]];
+    }
+  }
+  return out.map((o) => o.part);
 }
 
 /** The widest turn between two strips of one cylinder: twelve sides and up. */

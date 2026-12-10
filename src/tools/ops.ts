@@ -832,7 +832,8 @@ export class EdgeOp extends FeatureOp<EdgeFeature> {
       onChange: (id) => {
         f.g2 = id === "g2" || undefined;
         f.full = id === "full" || undefined;
-        if (f.g2 || f.full) ((f.radius2 = undefined), (f.chord = undefined), (f.flip = undefined), (f.setback = undefined));
+        // (A formula for the end radius goes too: kept, it put the end radius back at the next change.)
+        if (f.g2 || f.full) ((f.radius2 = undefined), (f.chord = undefined), (f.flip = undefined), (f.setback = undefined), this.setExpr("radius2", null));
         if (f.full) this.app.ui.toast("Full round: tap the face to round away (a rib's top) - its radius is half the width between its sides");
         this.render();
         this.update();
@@ -888,6 +889,10 @@ export class EdgeOp extends FeatureOp<EdgeFeature> {
             f.radius2 = undefined;
             f.angle = undefined;
             f.flip = undefined;
+            // (The second size's formula goes too: kept, a variable "Distance 2" came back at the next change and the
+            // bevel was two distances again.)
+            this.setExpr("distance2", null);
+            this.setExpr("radius2", null);
           }
           this.render();
           this.update();
@@ -2055,6 +2060,8 @@ export class TransformOp extends FeatureOp<TransformFeature> {
     const i = bs.indexOf(id);
     if (i >= 0 && bs.length === 1) return true;
     this.feature.bodies = i >= 0 ? bs.filter((b) => b !== id) : [...bs, id];
+    // (Worked out again for the bodies as now picked.)
+    this.feature.whole = undefined;
     this.app.setSelection(this.feature.bodies.map((body) => ({ kind: "body" as const, body })));
     this.app.ui.toast(`${this.feature.bodies.length} bodies`);
     this.render();
@@ -4378,6 +4385,8 @@ export class SplitOp extends FeatureOp<SplitFeature> {
         f.body = b;
         // (It can't be cut with itself as a whole.)
         if (f.tools?.includes(b)) f.tools = f.tools.filter((t) => t !== b);
+        // (Worked out again for the bodies as now picked.)
+        f.whole = undefined;
         return true;
       },
     };
@@ -4413,7 +4422,7 @@ export class SplitOp extends FeatureOp<SplitFeature> {
         return [
           ...["XY", "XZ", "YZ"].map((id) => ({ label: id, apply: () => ((f.planes = toggle(f.planes, app.view.planeOf(id)!, near)), light({ kind: "plane", id } as Sel)) })),
           ...app.view.construction.planes.map((c) => ({ label: c.name, apply: () => ((f.planes = toggle(f.planes, c.plane, near)), light({ kind: "plane", id: c.id } as Sel)) })),
-          ...(count() ? [{ label: "Clear", apply: () => ((f.planes = f.faces = f.tools = f.curves = undefined), clearLights()) }] : []),
+          ...(count() ? [{ label: "Clear", apply: () => ((f.planes = f.faces = f.tools = f.curves = f.whole = undefined), clearLights()) }] : []),
         ];
       },
       shows: () => this.shown,
@@ -4453,6 +4462,7 @@ export class SplitOp extends FeatureOp<SplitFeature> {
         if (k === "bodies" || (hit as { kind: string }).kind === "body") {
           if (b === f.body) return false;
           f.tools = toggle(f.tools, b, (x, y) => x === y);
+          f.whole = undefined;
           light({ kind: "body", body: b } as Sel);
           return true;
         }

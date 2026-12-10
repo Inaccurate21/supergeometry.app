@@ -110,9 +110,13 @@ export async function read3mf(bytes: Uint8Array): Promise<{ format: "step" | "st
   const add = (id: string, m: M, depth: number) => {
     const o = objects.get(id);
     if (!o || depth > 16) return;
+    // A placing that mirrors (slicers keep a mirrored part so: its mesh as it was, a mirroring transform) turns the
+    // triangles inside out: each is taken the other way round, so it still faces out. (Inside out, a file of a part
+    // and its mirrored copy came in as loose faces with no volume.)
+    const det = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
     for (const [a, b, c] of o.t) {
       if (![a, b, c].every((k) => Number.isInteger(k) && k >= 0 && k < o.v.length)) continue;
-      tris.push([a, b, c].map((k) => apply(m, o.v[k]).map((x) => x * o.unit)));
+      tris.push((det < 0 ? [a, c, b] : [a, b, c]).map((k) => apply(m, o.v[k]).map((x) => x * o.unit)));
     }
     for (const p of o.parts) add(p.id, compose(p.m, m), depth + 1);
   };

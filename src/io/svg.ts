@@ -8,7 +8,8 @@
 
 import type { SketchEntity, Vec2 } from "../doc/types";
 import { uid } from "../sketch/edit";
-import { entityPrims, samplePrim, type Prim } from "../sketch/curves";
+import { entityCorners, entityPrims, samplePrim, splinePoints, type Prim } from "../sketch/curves";
+import { ellipseSegs } from "./dxf";
 
 /** 2D affine map [a b c d e f]: x' = a x + c y + e, y' = b x + d y + f (SVG's matrix order). */
 type M = [number, number, number, number, number, number];
@@ -570,14 +571,27 @@ export function sketchToSVG(entities: SketchEntity[], title = "Sketch"): string 
       return `<path d="M${pt(at(p.a0))} A${f(p.r)} ${f(p.r)} 0 ${Math.abs(p.sweep) > Math.PI ? 1 : 0} ${p.sweep > 0 ? 0 : 1} ${pt(at(p.a0 + p.sweep))}"/>`;
     }
     const closed = p.t === "spline" ? p.closed : Math.abs(Math.abs(p.sweep) - TAU) < 1e-9;
-    let pts = samplePrim(p, 0, 1, p.t === "spline" ? Math.max(64, p.pts.length * 16) : 128);
+    // (A spline from its own spans, 128 points each: the 16 it is shown with put a 400 mm curve 0.3 mm off.)
+    let pts = p.t === "spline" && p.ctrl ? splinePoints(p.ctrl.points, p.ctrl.closed, p.ctrl.mode, 128) : samplePrim(p, 0, 1, p.t === "ellipse" ? ellipseSegs(p) : 128);
     if (closed && pts.length > 1) pts = pts.slice(0, -1);
     pts.forEach(see);
     return `<path d="M${pts.map(pt).join(" L")}${closed ? " Z" : ""}"/>`;
   };
   const solid: string[] = [];
   const construction: string[] = [];
-  for (const e of entities) for (const p of entityPrims(e)) (e.construction ? construction : solid).push(draw(p));
+  for (const e of entities) {
+    const ps = entityPrims(e);
+    // A rectangle, polygon or polyline: one path, closed when it is (its sides were loose lines, a shape a laser
+    // cutter's or a drawing program's fill could not take).
+    if ((e.kind === "rect" || e.kind === "polygon" || e.kind === "polyline") && ps.length > 1) {
+      const pts = entityCorners(e);
+      pts.forEach(see);
+      const shut = e.kind !== "polyline" || e.closed;
+      (e.construction ? construction : solid).push(`<path d="M${pts.map(pt).join(" L")}${shut ? " Z" : ""}"/>`);
+      continue;
+    }
+    for (const p of ps) (e.construction ? construction : solid).push(draw(p));
+  }
   if (!Number.isFinite(lo[0])) [lo, hi] = [[0, 0], [1, 1]];
   const pad = Math.max(1, Math.max(hi[0] - lo[0], hi[1] - lo[1]) * 0.02);
   const w = hi[0] - lo[0] + pad * 2;

@@ -4,7 +4,7 @@
 // it, touching a wall from inside, a corner edge lying on a wall. Each result
 // held to its exact volume - V(A u B) + V(A n B) = V(A) + V(B), V(A - B) =
 // V(A) - V(A n B) - and to being a sound solid.
-import { block, cylinder, done, extrude, poly, sketch, XY } from "./kit";
+import { after, block, cylinder, done, extrude, poly, sketch, XY } from "./kit";
 import { build, near, say } from "./grid";
 import type { Feature } from "../src/doc/types";
 
@@ -69,5 +69,44 @@ for (const [name, B, known, left = 1] of tools) {
   // Intersect of bodies apart from each other says why nothing came out.
   const apart = await build([...A, ...block("F", 40, 30, 20, [200, 0, 0]), { id: "op", name: "op", type: "boolean", op: "intersect", target: "A", tools: ["F"] } as Feature]);
   say(/overlap/.test(apart.errors.join()), "intersect: bodies apart, told to make them overlap", apart.errors.join(" | "));
+}
+{
+  // A row of three blocks side by side (a pattern 40 apart), the original joined with both copies: the row made
+  // longer or shorter, every block of it is still joined (the new ones were left loose).
+  const row = (count: number): Feature => ({ id: "P", name: "P", type: "transform", bodies: ["A"], copy: true, op: { kind: "linear", dir: [1, 0, 0], spacing: 40, count } }) as Feature;
+  const join = { id: "op", name: "op", type: "boolean", op: "union", target: "A", tools: ["P:A:0", "P:A:1"] } as Feature;
+  const made = await after([...A, row(3), join]);
+  say(JSON.stringify(made.r.whole?.op) === JSON.stringify(["P:A"]), "union of a row's original with all its copies: told it used the row whole", JSON.stringify(made.r.whole));
+  const kept = { ...join, whole: made.r.whole?.op } as Feature;
+  for (const n of [4, 2]) {
+    const g = await build([...A, row(n), kept]);
+    say(!g.errors.length && !g.unsound.length && g.ids.join() === "A" && near(g.vol.A, n * VA), `...the row made ${n} long: one body, ${n} blocks`, `${g.errors.join(" | ")} ${g.ids} ${g.vol.A}`);
+  }
+}
+{
+  // A grid of pegs (r 3, through the block): a row of 3 along x, 10 apart, the whole row patterned again 10 along y.
+  // Every peg subtracted. The row made longer or shorter: a hole for every peg of both rows (the second row's new
+  // peg was left standing).
+  const peg = cylinder("pg", 3, 30, 5, 5, -5);
+  const row = (count: number): Feature => ({ id: "P", name: "P", type: "transform", bodies: ["pg"], copy: true, op: { kind: "linear", dir: [1, 0, 0], spacing: 10, count } }) as Feature;
+  const grid = { id: "Q", name: "Q", type: "transform", bodies: ["pg", "P:pg:0", "P:pg:1"], copy: true, op: { kind: "linear", dir: [0, 1, 0], spacing: 10, count: 2 } } as Feature;
+  const cut = { id: "op", name: "op", type: "boolean", op: "subtract", target: "A", tools: ["pg", "P:pg:0", "P:pg:1", "Q:pg:0", "Q:P:pg:0:0", "Q:P:pg:1:0"] } as Feature;
+  const made = await after([...A, ...peg, row(3), grid, cut]);
+  const kept = [grid, cut].map((f) => ({ ...f, whole: made.r.whole?.[f.id] }) as Feature);
+  const hole = Math.PI * 9 * 20;
+  for (const n of [4, 2]) {
+    const g = await build([...A, ...peg, row(n), ...kept]);
+    say(!g.errors.length && !g.unsound.length && g.ids.join() === "A" && near(g.vol.A, VA - 2 * n * hole, 1e-6 * VA), `a grid of pegs cut from a block, its row made ${n} long: ${2 * n} holes, no peg left`, `${g.errors.join(" | ")} ${g.ids} ${((VA - g.vol.A) / hole).toFixed(3)}`);
+  }
+}
+{
+  // Two pegs subtracted, the step that made one switched off: the note says it is switched off, not that it is gone.
+  const fs = [...A, ...cylinder("p1", 2, 30, 10, 10, -5), ...cylinder("p2", 2, 30, 30, 10, -5), { id: "op", name: "op", type: "boolean", op: "subtract", target: "A", tools: ["p1", "p2"] } as Feature];
+  const off = await after(fs.map((f) => (f.id === "p2" ? ({ ...f, suppressed: true } as Feature) : f)));
+  const said = off.r.notes.map((n) => n.message).join(" | ");
+  say(!off.errors.length && /switched off/.test(said) && !/no longer exist/.test(said), "a peg's step switched off: the subtract says it is switched off", said);
+  const gone = await after(fs.filter((f) => f.id !== "p2"));
+  // (One of them: "1 of the bodies it used no longer exists", not "exist".)
+  say(/1 of the bodies it used no longer exists - /.test(gone.r.notes.map((n) => n.message).join()), "...deleted: it says it no longer exists", gone.r.notes.map((n) => n.message).join());
 }
 done();

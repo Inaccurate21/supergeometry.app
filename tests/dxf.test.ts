@@ -35,3 +35,28 @@ const { parseDXF } = await import("../src/io/insert");
 const back = parseDXF(text);
 assert.ok(back.length >= 8, `read back ${back.length}`);
 console.log("ok   DXF reads back in:", back.length, "curves");
+{
+  // A 400 mm spline: the polyline's points within 0.01 mm of the curve (it was 0.28 mm off, 16 points a span).
+  const { splinePoints } = await import("../src/sketch/curves");
+  const pts: [number, number][] = [[0, 0], [200, 150], [400, 0]];
+  const l = sketchToDXF([{ id: "s", kind: "spline", points: pts, closed: false, mode: "fit" }]).split("\n");
+  const verts: [number, number][] = [];
+  l.forEach((t, k) => t === "VERTEX" && verts.push([Number(l[k + 4]), Number(l[k + 6])]));
+  const off = (p: [number, number]) => Math.min(...verts.slice(1).map((b, i) => {
+    const a = verts[i];
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+  }));
+  const worst = Math.max(...splinePoints(pts, false, "fit", 1000).map(off));
+  assert.ok(worst < 0.01, `a long spline ${worst.toFixed(4)} mm off`);
+  console.log("ok   a long spline: within 0.01 mm of the curve", worst.toFixed(4));
+  // A 600 x 200 ellipse likewise (it was 0.09 mm off, 128 points round).
+  const e = sketchToDXF([{ id: "e", kind: "ellipse", center: [0, 0], rx: 300, ry: 100, rotation: 0 }]).split(String.fromCharCode(10));
+  verts.length = 0;
+  e.forEach((t, k) => t === "VERTEX" && verts.push([Number(e[k + 4]), Number(e[k + 6])]));
+  verts.push(verts[0]);
+  const ell = Math.max(...Array.from({ length: 4000 }, (_, i): [number, number] => [300 * Math.cos((i / 4000) * 2 * Math.PI), 100 * Math.sin((i / 4000) * 2 * Math.PI)]).map(off));
+  assert.ok(ell < 0.01, `a big ellipse ${ell.toFixed(4)} mm off`);
+  console.log("ok   a big ellipse: within 0.01 mm of the curve", ell.toFixed(4));
+}

@@ -67,4 +67,22 @@ for (const arm of [80, 110]) {
   check("planes that miss it say so", !!r.err, r.err);
 }
 
+// Split with a whole pattern of thin slabs (1 thick, 20 apart from x = 20): its count changed, the slices follow.
+// (A longer row cut no more slices; a shorter one failed, saying a body no longer exists.)
+{
+  const row = (count: number): Feature => ({ id: "P", name: "P", type: "transform", bodies: ["K"], copy: true, op: { kind: "linear", dir: [1, 0, 0], spacing: 20, count } }) as Feature;
+  const slab = block("K", 1, 40, 40, [20, -10, -10]);
+  const s = split({ plane: XY(0), noPlane: true, tools: ["K", "P:K:0", "P:K:1"] });
+  const made = await after([...bar, ...slab, row(3), s]);
+  check("a whole pattern of slabs: the split is told it used it whole", !made.err && JSON.stringify(made.r.whole?.S) === JSON.stringify(["P:K"]), { err: made.err, whole: made.r.whole });
+  const kept = { ...s, whole: made.r.whole?.S } as Feature;
+  for (const n of [4, 2]) {
+    const r = await after([...bar, ...slab, row(n), kept]);
+    const pieces = [...bodies().keys()].filter((id) => id === "bar" || id === "S" || id.startsWith("S:"));
+    const total = pieces.reduce((t, id) => t + volume(bodies().get(id)), 0);
+    // n slabs: n + 1 pieces between them and n inside them.
+    check(`...the row made ${n} long: ${2 * n + 1} pieces, adding up to the bar`, !r.err && pieces.length === 2 * n + 1 && near(total, 40000, 1e-3), { err: r.err, n: pieces.length, total });
+  }
+}
+
 done();

@@ -35,6 +35,12 @@ check("a point in the rectangle is in a closed shape; one outside is in none", !
   const got = fillCurves(R, fill("cross"))!;
   const arr = arrangement([...R, ...got.curves]);
   check("crossed lines 5 apart: three one way, seven the other, 32 squares of 25 mm²", got.curves.length === 10 && arr.regions.length === 32 && arr.regions.every((r) => near(r.area, 25, 1e-6)), `${got.curves.length} lines, ${arr.regions.length} regions`);
+  // A 20 mm square turned, crossed lines 5 apart turned with it: three each way, no line on the square's own sides.
+  for (const deg of [30, 45, 90, 17]) {
+    const sq: SketchEntity = { id: "s", kind: "rect", center: [3, -2], w: 20, h: 20, rotation: (deg * Math.PI) / 180 };
+    const t = fillCurves([sq], fill("cross", { at: [3.1, -1.9], angle: deg }))!;
+    check(`  a square turned ${deg} degrees, the lines turned with it: six lines of 20`, t.curves.length === 6 && t.curves.every((e) => e.kind === "line" && near(Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]), 20, 1e-6)), `${t.curves.length} lines`);
+  }
 }
 // ---- in a circle: the ends on the circle exactly
 {

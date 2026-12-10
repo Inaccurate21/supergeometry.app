@@ -74,6 +74,8 @@ export function insertProjectInto(doc: ProjectDoc, given: ProjectDoc, name: stri
     for (const [id, v] of Object.entries(from)) to[key(id)] = v;
   }
   doc.hidden = [...new Set([...doc.hidden, ...(src.hidden ?? []).map(key)])];
+  // Its own materials, where its bodies are made of them (without them its bodies had no material, so no mass).
+  for (const m of src.customMaterials ?? []) if (!doc.customMaterials?.some((x) => x.id === m.id)) (doc.customMaterials ??= []).push({ ...m });
 
   // History: one group of them all - or, where the other project has groups of its own, those as they were (under new
   // ids) and its steps in none of them in groups named after the file. (Groups do not hold groups: its own were lost.)

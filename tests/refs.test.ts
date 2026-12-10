@@ -7,6 +7,7 @@ import opencascade from "replicad-opencascadejs";
 import { setOC, type Shape3D } from "replicad";
 import { debugBodies, regenerate } from "../src/kernel/engine";
 import { arrangement, regionRef } from "../src/sketch/regions";
+import { filletCorner } from "../src/sketch/edit";
 import type { Feature, PlaneDef } from "../src/doc/types";
 
 setOC(await (opencascade as unknown as () => Promise<any>)());
@@ -106,6 +107,65 @@ const toothTop = (x: number) => (f: any) => f.normal[2] > 0.99 && Math.abs(f.cen
   r = await regenerate([...combPart(22), boss]);
   const high = r.bodies[0].faces.find((f: any) => f.normal[2] > 0.99 && Math.abs(f.center[2] - 45) < 0.01);
   check("an older pick (no curve saved): still found by where it is", !r.errors.length && !!high && Math.abs(high.center[0] - 27) < 0.01, `${said(r)} ${high?.center[0]}`);
+}
+
+// A block's four upright edges bevelled in one step, and a small bevel on the top rim of the corner at (20, 20). The
+// block made taller, or wider: the small bevel stays on that corner's top. (Found by where it had been, it went to the
+// bottom rim when the block was made taller, and to another corner when it was made wider.)
+{
+  const blockAt = (w: number, h: number) => part("A", [{ id: "r", kind: "rect", center: [w / 2, w / 2], w, h: w, rotation: 0 }], h);
+  let r: any = await regenerate(blockAt(20, 10));
+  const ups = r.bodies[0].edges.filter((e: any) => Math.abs(e.dir[2]) > 0.99).map((e: any) => ({ body: "A", mid: e.mid, dir: e.dir, length: e.length, steps: e.steps, curves: e.curves }));
+  const corners: Feature = { id: "k", name: "k", type: "chamfer", radius: 3, edges: ups } as Feature;
+  r = await regenerate([...blockAt(20, 10), corners]);
+  const rim = pickEdge(r, "A", (e) => e.steps?.includes("k") && Math.abs(e.mid[2] - 10) < 0.01 && e.mid[0] > 15 && e.mid[1] > 15);
+  const small: Feature = { id: "s", name: "s", type: "chamfer", radius: 0.5, edges: [rim] } as Feature;
+  for (const [w, h] of [[20, 40], [60, 10]]) {
+    r = await regenerate([...blockAt(w, h), corners, small]);
+    const at = r.bodies[0].faces.filter((f: any) => f.step === "s").map((f: any) => f.center);
+    check(`block made ${w} wide, ${h} tall: the small bevel is still on the top of corner (${w}, ${w})`, !r.errors.length && at.length === 1 && at[0][0] > w - 3 && at[0][1] > w - 3 && at[0][2] > h - 1, `${said(r)} ${JSON.stringify(at)}`);
+  }
+}
+
+// Turned about Z: a washer (a ring 5 to 15 out, 3 thick), and a knob (a body 30 across and 12 tall, a stem on top)
+// whose profile's line along the axis was drawn first. A round on the top outer rim; then made taller: the round stays
+// on the top rim. (The flat faces square to the axis had no name, or all the axis line's: their rims were told apart
+// only by where they had been, and the round went to the bottom rim.)
+{
+  const turned = (pts: [number, number][], first = 0) => {
+    const ls = pts.map((p, i) => ({ id: `l${i}`, kind: "line", a: p, b: pts[(i + 1) % pts.length] }));
+    const es = [...ls.slice(first), ...ls.slice(0, first)];
+    return [
+      { id: "sT", name: "sT", type: "sketch", plane: XZ, entities: es } as Feature,
+      { id: "T", name: "T", type: "revolve", source: { kind: "profile", sketch: "sT", regions: arrangement(es as any).regions.map(regionRef) }, axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, angle: 360, mode: "new" } as Feature,
+    ];
+  };
+  const washer = (h: number) => turned([[5, 0], [15, 0], [15, h], [5, h]]);
+  const knob = (h: number) => turned([[0, 0], [15, 0], [15, h], [5, h], [5, h + 8], [0, h + 8]], 5);
+  for (const [name, part, h0, h1] of [["washer", washer, 3, 10], ["knob", knob, 12, 30]] as const) {
+    let r: any = await regenerate(part(h0));
+    const rim = pickEdge(r, "T", (e) => Math.abs(e.mid[2] - h0) < 0.01 && e.length > 60);
+    const round: Feature = { id: "rr", name: "rr", type: "fillet", radius: 1, edges: [rim] } as Feature;
+    r = await regenerate([...part(h1), round]);
+    const at = r.bodies[0].faces.filter((f: any) => f.step === "rr").map((f: any) => f.center[2]);
+    check(`a turned ${name} made ${h1} tall: the round is still on its top outer rim`, !r.errors.length && at.length === 1 && at[0] > h1 - 1.5, `${said(r)} at z ${at}`);
+  }
+}
+
+// A block from a rectangle 20 x 20, a round on the top edge of its side at x = 20. A corner of the rectangle then
+// rounded in the sketch (it comes apart into lines) and the block made 60 wide: the round is on the side at x = 60.
+// (The lines had new names, so the round was found by where it had been: the far side, nearer than x = 60.)
+{
+  const r0 = [{ id: "r", kind: "rect", center: [10, 10], w: 20, h: 20, rotation: 0 }];
+  const sR = { id: "sR", name: "sR", type: "sketch", plane: XY, entities: r0 } as Feature;
+  const R = { id: "R", name: "R", type: "extrude", source: { kind: "profile", sketch: "sR", regions: arrangement(r0 as any).regions.map(regionRef) }, distance: 10, mode: "new" } as Feature;
+  let r: any = await regenerate([sR, R]);
+  const side = pickEdge(r, "R", (e) => Math.abs(e.mid[0] - 20) < 0.01 && Math.abs(e.mid[2] - 10) < 0.01);
+  const round: Feature = { id: "rd", name: "rd", type: "fillet", radius: 1, edges: [side] } as Feature;
+  const lines = (filletCorner(r0 as any, [0, 0], 2, 0.1) ?? []).map((x: any) => (x.kind === "line" ? { ...x, a: [x.a[0] > 19 ? 60 : x.a[0], x.a[1]], b: [x.b[0] > 19 ? 60 : x.b[0], x.b[1]] } : x));
+  r = await regenerate([{ ...sR, entities: lines } as Feature, R, round]);
+  const at = r.bodies[0].faces.filter((f: any) => f.step === "rd").map((f: any) => f.center);
+  check("a corner of the rectangle rounded, the block made 60 wide: the round is on the side at x = 60", !r.errors.length && at.length === 1 && Math.abs(at[0][0] - 60) < 1, `${said(r)} ${JSON.stringify(at)}`);
 }
 
 process.exit(failed ? 1 : 0);

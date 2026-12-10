@@ -32,14 +32,13 @@ const box = (s: { boundingBox: { bounds: [Vec3, Vec3] } } | undefined) => s?.bou
   check("up to a plane below goes down", !down.err && near(volume(down.body), 400 * 3, 1e-3) && near(box(down.body)![0][2], -3, 1e-6), { err: down.err, v: volume(down.body) });
 }
 
-// A block's top face cut as deep as the block, the distance typed either way: the cut goes into the block both times
-// (typed positive, it once went up out of it and said it missed) - and as it would leave nothing of the block, it is
-// refused with a word saying so (it took the block away without one).
+// A block's top face cut as deep as the block, the distance typed either way: both times it goes into the block (typed
+// positive, the cut went up out of it and said it missed), and as nothing of the block would be left, it says so.
 {
   const top: FaceRef = { body: "B", center: [10, 10, 10], normal: [0, 0, 1], area: 400 };
   for (const d of [10, -10]) {
     const r = await after([...block("B", 20, 20, 10), { id: "E", name: "E", type: "extrude", source: { kind: "face", face: top }, distance: d, mode: "cut", target: "B" } as Feature], "B");
-    check(`a top face cut ${d} deep, the block's whole thickness, is refused`, /nothing of it would be left/.test(r.err ?? ""), { err: r.err, v: volume(r.body), notes: r.r.notes });
+    check(`a top face cut ${d} deep would take the block away: refused in words`, /as deep as the body is thick/.test(r.err ?? "") && near(volume(r.body), 4000, 1e-6), { err: r.err, v: volume(r.body), notes: r.r.notes });
   }
 }
 
@@ -122,6 +121,42 @@ async function faceRef(fs: Feature[], bodyId: string, pick: (c: Vec3, n: Vec3) =
   const joined = await after([...block("B", 20, 20, 10), onTop, extrude("E", onTop, 5, "join", { target: "B" })], "B");
   check("one standing on it says nothing", !joined.err && !(joined.r.notes ?? []).length, joined.r.notes);
   check("intersect with nothing in both is refused", /overlaps no body/.test(none.err ?? "") && near(volume(none.body), 4000, 1e-6), { err: none.err, v: volume(none.body) });
+}
+
+// Through all adding or joining (a pin from below a plate, through it): it ends at the far side of the last body in its
+// way. It ran on about 60 past the plate's top.
+{
+  const pin = sketch("p", XY(-5), [circle("pc", 10, 10, 2)]);
+  const join = await after([...block("B", 20, 20, 10), pin, extrude("E", pin, 1, "join", { target: "B", extent: "through" })], "B");
+  check("a pin joined through all ends at the plate's top", !join.err && near(volume(join.body), 4000 + Math.PI * 4 * 5, 1e-6) && near(box(join.body)![1][2], 10, 1e-6), { err: join.err, v: volume(join.body), b: box(join.body) });
+  const two = await after([...block("B", 20, 20, 10), ...block("C", 20, 20, 3, [0, 0, 20]), pin, extrude("E", pin, 1, "new", { extent: "through" })], "E");
+  check("a new pin through two plates ends at the top one's top", !two.err && near(volume(two.body), Math.PI * 4 * 28, 1e-6), { err: two.err, v: volume(two.body), b: box(two.body) });
+  const mid = sketch("m", XY(5), [circle("mc", 10, 10, 2)]);
+  const both = await after([...block("B", 20, 20, 10), mid, extrude("E", mid, 1, "new", { extent: "through", symmetric: true })], "E");
+  check("a new pin through all both ways from the middle: as tall as the plate", !both.err && near(volume(both.body), Math.PI * 4 * 10, 1e-6), { err: both.err, v: volume(both.body), b: box(both.body) });
+  // Up out of the plate's top, with no body that way: said (a tower 70 high was made), the plate kept.
+  const top: FaceRef = { body: "B", center: [10, 10, 10], normal: [0, 0, 1], area: 400 };
+  const onTop = { ...sketch("t", XY(10), [circle("tc", 10, 10, 2)]), attachedTo: top } as Feature;
+  for (const [what, fs] of [
+    ["a circle on the top joined", [onTop, extrude("E", onTop, 1, "join", { target: "B", extent: "through" })]],
+    ["the top face itself joined", [{ id: "E", name: "E", type: "extrude", source: { kind: "face", face: top }, distance: 1, mode: "join", target: "B", extent: "through" } as Feature]],
+  ] as [string, Feature[]][]) {
+    const out = await after([...block("B", 20, 20, 10), ...fs], "B");
+    check(`${what} through all, out of the top: refused in words`, /none that way/.test(out.err ?? "") && near(volume(out.body), 4000, 1e-6), { err: out.err, v: volume(out.body), b: box(out.body) });
+  }
+}
+
+// A cut drawn bigger than the body, through all: the body is gone, and it says so (it vanished without a word) - aimed
+// at the body or at whatever it runs into. A cut that leaves some of it says nothing.
+{
+  const big = sketch("g", XY(20), [rect("gr", -5, -5, 25, 25)]);
+  for (const target of ["B", undefined]) {
+    const r = await after([...block("B", 20, 20, 10), big, extrude("E", big, -1, "cut", { target, extent: "through" })], "B");
+    check(`a cut bigger than the block, through all${target ? "" : ", no body named"}: the block gone, said`, !r.err && !r.body && (r.r.notes ?? []).some((n) => /whole body/.test(n.message)), r.r.notes);
+  }
+  const small = sketch("g", XY(20), [rect("gr", 5, 5, 15, 15)]);
+  const r = await after([...block("B", 20, 20, 10), small, extrude("E", small, -1, "cut", { target: "B", extent: "through" })], "B");
+  check("a smaller one: a square hole, nothing said", !r.err && near(volume(r.body), 3000, 1e-6) && !(r.r.notes ?? []).length, r.r.notes);
 }
 
 done();

@@ -13,7 +13,7 @@ import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import type { FaceFreeformFeature, Feature, FreeformEditFeature, FreeformFeature, FreeformFollow, FreeformLog, PlaneDef, TransformFeature, Vec3 } from "../doc/types";
 import { applyFreeformEdits, cageKey, carryChange, pointsAfter } from "../doc/freeformEdits";
-import { applyAffine, freeformBodies } from "../doc/freeformCopies";
+import { applyAffine, freeformBodies, placementOf } from "../doc/freeformCopies";
 import { mergingCommits } from "../doc/store";
 import { isExpression } from "../ui/ui";
 import { faceCage, facesNormal, liftOnto, onCorners, toFaces } from "../freeform/faceGrid";
@@ -238,6 +238,8 @@ export class FreeformTool implements Tool {
   }
   /** Moves applied to the body later in History: the cage is shown (and edited) where the body is. */
   private place: Placement = { fwd: (v) => v, inv: (v) => v };
+  /** The place mirrors the shape: the cage's faces are turned round while it is edited, and back as it is kept. */
+  private turned = false;
   private surfaceSheet = false;
   private thickness = 0;
   private thickSide: "up" | "down" | "both" = "up";
@@ -348,7 +350,11 @@ export class FreeformTool implements Tool {
       this.existing = from.feature;
       this.place = placementOf(app.store.features, from.feature.id);
       const c = structuredClone(from.feature.cage);
-      this.cage = { faces: c.faces, verts: c.verts.map(this.place.fwd), ...(c.creases ? { creases: c.creases } : {}) };
+      // Mirrored by its moves: its faces turned round too, so they face out of the shape where it is shown. (Kept as
+      // they were, they faced into it there: Extrude pushed faces in, and the wall of a Thickness was drawn on the
+      // other side from where the body has it.)
+      this.turned = mirrors(this.place.fwd);
+      this.cage = { faces: this.turned ? c.faces.map(turnFace) : c.faces, verts: c.verts.map(this.place.fwd), ...(c.creases ? { creases: c.creases } : {}) };
       // Its moves that follow a variable (those made for this very cage), each with its variable or formula.
       const key = cageKey(c);
       this.follows = (from.feature.follow ?? []).flatMap((fo, k) => {
@@ -498,7 +504,7 @@ export class FreeformTool implements Tool {
     this.picks = [];
     const inv = this.place.inv;
     const after = this.cage.verts.map(inv);
-    const cage = { faces: structuredClone(this.cage.faces), verts: after, ...(this.cage.creases?.length ? { creases: structuredClone(this.cage.creases) } : {}) };
+    const cage = { faces: this.turned ? this.cage.faces.map(turnFace) : structuredClone(this.cage.faces), verts: after, ...(this.cage.creases?.length ? { creases: structuredClone(this.cage.creases) } : {}) };
     const id = this.keep.edit ?? this.existing?.id;
     const log = structuredClone(this.log);
     if (id)
@@ -1953,11 +1959,19 @@ export class FreeformTool implements Tool {
   private fillFacesToPlane(faces: number[], plane: PlaneDef): void {
     // Every face of an open surface: the surface stays as it is, and the space between it and the plane is filled -
     // walls from its border straight to the plane, a flat bottom there. Closed all round, so a solid body.
-    if (new Set(faces).size === this.cage.faces.length && !isClosed(this.cage)) {
-      const border = boundaryEdges(this.cage);
-      const rims = holeLoops(this.cage, new Set(border.map(([a, b]) => cageEdgeKey(a, b))));
+    // In a shape of several pieces, the open piece whose faces are all picked (with everything picked: the one open
+    // piece). Its faces alone are copied onto the plane. (Every face of one surface beside another piece was refused
+    // as not one patch; everything picked on a surface beside a box copied the box's faces too, and fell back to a
+    // bottom of faces all run into one point.)
+    const pick = new Set(faces);
+    const piece = vertPieces(this.cage);
+    const border = boundaryEdges(this.cage);
+    const full = [...new Set(border.map(([a]) => piece[a]))].filter((p) => this.cage.faces.every((f, i) => piece[f[0]] !== p || pick.has(i)));
+    if (full.length && (pick.size === this.cage.faces.length || faces.every((f) => full.includes(piece[this.cage.faces[f][0]])))) {
+      if (full.length > 1) return this.app.ui.toast("Fill to a plane takes one surface at a time - pick the faces of one of them");
+      const rims = holeLoops(this.cage, new Set(border.filter(([a]) => piece[a] === full[0]).map(([a, b]) => cageEdgeKey(a, b))));
       if (rims.length !== 1) return this.app.ui.toast("This surface has a hole in it - fill the hole first, then Fill to a plane");
-      return this.fillRimToPlane(rims[0], plane, this.cage, "The surface", { faces: this.cage.faces, verts: this.cage.verts, toFrom: (i) => i });
+      return this.fillRimToPlane(rims[0], plane, this.cage, "The surface", { faces: this.cage.faces.filter((f) => piece[f[0]] === full[0]), verts: this.cage.verts, toFrom: (i) => i });
     }
     const drop = new Set(faces);
     // Their outline: the edges that are edges of just one of them.
@@ -2232,13 +2246,11 @@ export class FreeformTool implements Tool {
       return false;
     }
     const fwd = (v: Vec3) => applyAffine(ff.m, v);
-    // (Mirrored an odd number of times, a shape's faces run the other way round: both the same way in one cage.)
-    const turned = (fn: (v: Vec3) => Vec3) => {
-      const o = fn([0, 0, 0]);
-      return dot(sub(fn([1, 0, 0]), o), cross(sub(fn([0, 1, 0]), o), sub(fn([0, 0, 1]), o))) < 0;
-    };
-    const flip = turned(fwd) !== turned(this.place.fwd);
-    const c = (applyFreeformEdits([ff.feature])[0] as FreeformFeature).cage;
+    // (Mirrored an odd number of times, a shape's faces run the other way round: turned back, to face out where it is,
+    // as this cage's do.)
+    const flip = mirrors(fwd);
+    const fb = applyFreeformEdits([ff.feature])[0] as FreeformFeature;
+    const c = fb.cage;
     const piece: Cage = {
       verts: c.verts.map(fwd),
       faces: c.faces.map((f) => (flip ? [f[0], f[3], f[2], f[1]] : [f[0], f[1], f[2], f[3]]) as Cage["faces"][number]),
@@ -2246,6 +2258,14 @@ export class FreeformTool implements Tool {
     };
     this.remember();
     this.cage = addCage(this.cage, piece).cage;
+    // A surface with a thickness taken into a shape that has none: its thickness comes with it (it was kept as a bare
+    // surface, no longer a solid). One thickness for the whole shape: this one's, when it has one.
+    const ft = fb.thickness ?? 0;
+    if (!(this.thickness > 0) && ft > 0) {
+      this.thickness = ft;
+      this.thickSide = fb.thickSide ?? "up";
+      this.thickRound = fb.thickRound ?? false;
+    }
     this.taken.push(id);
     this.note(`Join ${ff.feature.name}`, false);
     this.hideTaken();
@@ -3394,7 +3414,7 @@ export class FreeformTool implements Tool {
       return f.face.body;
     }
     // Stored where it was made: later move steps in History still apply on top.
-    const cage = { faces: structuredClone(this.cage.faces), verts: this.cage.verts.map(this.place.inv), ...(this.cage.creases?.length ? { creases: structuredClone(this.cage.creases) } : {}) };
+    const cage = { faces: this.turned ? this.cage.faces.map(turnFace) : structuredClone(this.cage.faces), verts: this.cage.verts.map(this.place.inv), ...(this.cage.creases?.length ? { creases: structuredClone(this.cage.creases) } : {}) };
     const open = !isClosed(cage);
     const local = (s: Mirror) => {
       const o = this.place.inv(s.origin);
@@ -3634,42 +3654,6 @@ interface Placement {
   inv(v: Vec3): Vec3;
 }
 
-/**
- * Where later History steps put this body: moves, scales and mirrors that
- * act on it (not copies). `inv` undoes them, to store edits in the cage's own place.
- */
-function placementOf(features: readonly Feature[], id: string): Placement {
-  const i = features.findIndex((f) => f.id === id);
-  const steps = features
-    .slice(i + 1)
-    .filter((f): f is TransformFeature => f.type === "transform" && !f.suppressed && !f.copy && f.bodies.includes(id) && ["move", "scale", "mirror"].includes(f.op.kind));
-  const turn = (p: Vec3, o: Vec3, axis: Vec3, deg: number): Vec3 => {
-    const k = norm(axis);
-    const v = sub(p, o);
-    const t = (deg * Math.PI) / 180;
-    return add(o, add(add(scale(v, Math.cos(t)), scale(cross(k, v), Math.sin(t))), scale(k, dot(k, v) * (1 - Math.cos(t)))));
-  };
-  const reflect = (p: Vec3, o: Vec3, n: Vec3): Vec3 => {
-    const k = norm(n);
-    return sub(p, scale(k, 2 * dot(sub(p, o), k)));
-  };
-  const apply = (op: TransformFeature["op"], p: Vec3, back: boolean): Vec3 => {
-    if (op.kind === "move") {
-      const r = op.rotate;
-      if (!back) return add(r && r.angle ? turn(p, r.origin, r.axis, r.angle) : p, op.translate);
-      const q = sub(p, op.translate);
-      return r && r.angle ? turn(q, r.origin, r.axis, -r.angle) : q;
-    }
-    if (op.kind === "scale") return add(op.center, scale(sub(p, op.center), back ? 1 / op.factor : op.factor));
-    if (op.kind === "mirror") return reflect(p, op.plane.origin, op.plane.normal);
-    return p;
-  };
-  return {
-    fwd: (v) => steps.reduce((p, f) => apply(f.op, p, false), v),
-    inv: (v) => [...steps].reverse().reduce((p, f) => apply(f.op, p, true), v),
-  };
-}
-
 /** The smooth surface's face outlines (each cage face's grid border), as line segment indices, shared edges once. */
 function faceBorders(plan: SubdivPlan): Uint32Array {
   const seen = new Set<string>();
@@ -3716,3 +3700,12 @@ function besideCage(base: Cage, made: Cage): Cage {
   const d: Vec3 = [b[0][1] - m[0][0] + (m[0][1] - m[0][0]) * 0.25, (b[1][0] + b[1][1]) / 2 - (m[1][0] + m[1][1]) / 2, b[2][0] - m[2][0]];
   return { ...made, verts: made.verts.map((v) => [v[0] + d[0], v[1] + d[1], v[2] + d[2]] as Vec3) };
 }
+
+/** Does this map mirror (turn a shape inside out)? */
+function mirrors(fn: (v: Vec3) => Vec3): boolean {
+  const o = fn([0, 0, 0]);
+  return dot(sub(fn([1, 0, 0]), o), cross(sub(fn([0, 1, 0]), o), sub(fn([0, 0, 1]), o))) < 0;
+}
+
+/** A cage face the other way round. */
+const turnFace = (f: Cage["faces"][number]): Cage["faces"][number] => [f[0], f[3], f[2], f[1]];

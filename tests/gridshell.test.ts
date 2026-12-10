@@ -232,4 +232,32 @@ for (const r of [2, 1, 0.5, 0.2]) {
   const grown = (12 * 12 - (4 - Math.PI)) * 7 + (100 + 40 * (Math.PI / 4) + (2 / 3) * Math.PI);
   say(sound(b) && near(b.vol.A, 23200 - (38 * 28 * 19 - grown), 3e-4), "...its bottom opened instead: walls round the pocket too", `${told(b)} want ${(23200 - (38 * 28 * 19 - grown)).toFixed(1)}`);
 }
+
+// A body of two solids apart (two circles pulled up as one body, a block a slot cut in two): each piece shelled on its
+// own with the faces picked on it (one with none picked hollowed sealed). Two round pieces were refused, "try a smaller
+// thickness", at any thickness.
+{
+  const s = sketch("s", XY(), [circle("c", 0, 0, 5), circle("d", 20, 0, 5)]);
+  const P = [s, extrude("A", s, 10)];
+  const can = (t: number, open: boolean) => 250 * Math.PI - Math.PI * (5 - t) ** 2 * (open ? 10 - t : 10 - 2 * t);
+  for (const t of [1, 2]) {
+    await build(P, { A: 2 });
+    const t1 = faceRef("A", (n, c) => n[2] > 0.99 && c[0] < 5);
+    const t2 = faceRef("A", (n, c) => n[2] > 0.99 && c[0] > 15);
+    const both = await build([...P, shell("A", [t1, t2], t)], { A: 2 });
+    say(sound(both) && near(both.vol.A, 2 * can(t, true), 3e-4), `two cylinders as one body, both tops open, walls ${t}: two cups`, `${told(both)} want ${(2 * can(t, true)).toFixed(2)}`);
+    const one = await build([...P, shell("A", [t1], t)], { A: 0 });
+    say(sound(one) && near(one.vol.A, can(t, true) + can(t, false), 3e-4), `...one top open, walls ${t}: a cup, the other hollowed sealed`, `${told(one)} want ${(can(t, true) + can(t, false)).toFixed(2)}`);
+    const sealed = await build([...P, shell("A", [], t)], { A: 0 });
+    say(sound(sealed) && near(sealed.vol.A, 2 * can(t, false), 3e-4), `...none open, walls ${t}: both hollowed sealed`, `${told(sealed)} want ${(2 * can(t, false)).toFixed(2)}`);
+  }
+  const sl = sketch("sl", XY(20), [rect("r", 18, -5, 22, 35)]);
+  const Q = [...A, sl, extrude("X", sl, -1, "cut", { target: "A", extent: "through" })];
+  await build(Q, { A: 2 });
+  const b1 = faceRef("A", (n, c) => n[2] < -0.99 && c[0] < 10);
+  const b2 = faceRef("A", (n, c) => n[2] < -0.99 && c[0] > 30);
+  const g = await build([...Q, shell("A", [b1, b2], 2)], { A: 2 });
+  const half = 18 * 30 * 20 - 14 * 26 * 18;
+  say(sound(g) && near(g.vol.A, 2 * half, 3e-4), "a block a slot cut in two, both bottoms open, walls 2: two hollow halves", `${told(g)} want ${2 * half}`);
+}
 done();

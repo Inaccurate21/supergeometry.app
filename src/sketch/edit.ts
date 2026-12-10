@@ -38,7 +38,9 @@ export const mirrorXf = (a: Vec2, b: Vec2): Xf => {
 /** Apply a point transform to an entity, keeping its kind where possible. */
 export function transformEntity(e: SketchEntity, xf: Xf, newId = false): SketchEntity {
   const id = newId ? uid() : e.id;
-  const base = { id, construction: e.construction };
+  // (The same curve moved keeps the side of a shape it was, a copy does not: moved along with an edge it follows, a
+  // side lost its name, and a round on its block went to another corner.)
+  const base = { id, construction: e.construction, ...(newId || e.was === undefined ? {} : { was: e.was }) };
   const o = xf([0, 0]);
   const ux = xf([1, 0]);
   const k = Math.hypot(ux[0] - o[0], ux[1] - o[1]); // uniform scale factor
@@ -115,7 +117,7 @@ export function guidePoints(e: SketchEntity): { p: Vec2; kind: "end" | "mid" | "
 /** Turn rects/polygons/polylines into separate lines (needed before trimming one side). */
 export function explode(e: SketchEntity): SketchEntity[] {
   if (e.kind !== "rect" && e.kind !== "polygon" && e.kind !== "polyline") return [e];
-  return entityPrims(e).map((p) => ({ id: uid(), kind: "line", a: (p as { a: Vec2 }).a, b: (p as { b: Vec2 }).b, construction: e.construction }));
+  return entityPrims(e).map((p, i) => ({ id: uid(), kind: "line", a: (p as { a: Vec2 }).a, b: (p as { b: Vec2 }).b, construction: e.construction, was: `${e.id}:${i}` }));
 }
 
 /**
@@ -135,7 +137,7 @@ export function explodeJoined(
   if (e.kind !== "rect" && e.kind !== "polygon") return null;
   const k = entityCorners(e);
   const n = k.length;
-  const lines: SketchEntity[] = k.map((a, i) => ({ id: newId(), kind: "line", a, b: k[(i + 1) % n], ...(e.construction ? { construction: true } : {}) }));
+  const lines: SketchEntity[] = k.map((a, i) => ({ id: newId(), kind: "line", a, b: k[(i + 1) % n], was: `${e.id}:${i}`, ...(e.construction ? { construction: true } : {}) }));
   const sid = (i: number) => lines[((i % n) + n) % n].id;
   const ref = (r: { e: string; p: string }) => {
     if (r.e !== e.id) return r;
@@ -760,7 +762,8 @@ export function splitEntity(entities: SketchEntity[], id: string, newId: string,
     if (at && L2 > 0) t = ((at[0] - e.a[0]) * d[0] + (at[1] - e.a[1]) * d[1]) / L2;
     if (!(t > 1e-6 && t < 1 - 1e-6)) return null;
     const m: Vec2 = [e.a[0] + d[0] * t, e.a[1] + d[1] * t];
-    return entities.flatMap((x) => (x.id === id ? [{ ...e, b: m }, { ...e, id: newId, a: m }] : [x]));
+    // (The new piece is not the side the first one was.)
+    return entities.flatMap((x) => (x.id === id ? [{ ...e, b: m }, { ...e, id: newId, a: m, was: undefined }] : [x]));
   }
   if (e.kind === "arc") {
     const c = arcFrom3(e.a, e.m, e.b);
@@ -907,6 +910,16 @@ export function splitAny(entities: SketchEntity[], id: string, at: Vec2, step: n
     const n = newId();
     const pieces = [{ ...pieceEntity(prim, 0, T, e.construction), id }, { ...pieceEntity(prim, T, 1, e.construction), id: n }];
     return { entities: entities.flatMap((x) => (x.id === id ? pieces : [x])), parts: [id, n], exploded: e.kind === "spline" };
+  }
+  // A whole ellipse: two halves of it, exactly, meeting at the split point and opposite it, as a circle splits.
+  // (It became a spline through 12 of its points, 0.4 off a 40 x 16 one.)
+  if (e.kind === "ellipse" && e.sweep === undefined) {
+    const prim = entityPrims(e)[0];
+    const T = closestOnPrim(prim, P).t;
+    const U = T < 0.5 ? T + 0.5 : T - 0.5;
+    const n = newId();
+    const halves = [{ ...pieceEntity(prim, T, T + 0.5, e.construction), id }, { ...pieceEntity(prim, U, U + 0.5, e.construction), id: n }];
+    return { entities: entities.flatMap((x) => (x.id === id ? halves : [x])), parts: [id, n], exploded: true };
   }
   if (e.kind === "ellipse" || e.kind === "spline") {
     // An ellipse becomes a smooth closed spline through 12 of its points first.
@@ -1197,9 +1210,10 @@ export function offsetChain(entities: SketchEntity[], id: string, d: number): Sk
  * Several curves offset together by `d`, the first the way it would go alone. Those that join end to end go as one
  * run - trimmed or carried on to meet again at their corners, as a whole outline's are (offsetChain) - and a run
  * apart from the first goes to the same side of the lot as the first did (towards the middle of them all, or away
- * from it). What would collapse is left out.
+ * from it). What would collapse is left out. `ownWay`: a closed shape apart from a first closed one grows or shrinks
+ * as the first did (false: by the middle of them all, as outline offsets saved before this did).
  */
-export function offsetSeveral(picked: SketchEntity[], d: number): SketchEntity[] {
+export function offsetSeveral(picked: SketchEntity[], d: number, ownWay = true): SketchEntity[] {
   const list = picked.filter((e, i) => picked.findIndex((x) => x.id === e.id) === i);
   if (!list.length) return [];
   // (Dashed ones join runs like the others: whether what comes out is dashed is the caller's to say.)
@@ -1243,8 +1257,19 @@ export function offsetSeveral(picked: SketchEntity[], d: number): SketchEntity[]
     return Math.abs(dd) < Math.abs(d) * 1e-6 ? 0 : Math.sign(dd);
   };
   const lead = away(first, out);
+  // A closed shape on its own (a circle, a rectangle) apart from a first one that is too: it grows or shrinks as the
+  // first did. (Told by the middle of them all, two circles side by side, offset 2, were one 2 bigger and the other
+  // 2 smaller.)
+  const shut = (es: SketchEntity[]) => es.length === 1 && isShut(es[0]);
+  const size = (es: SketchEntity[]) => Math.abs(signedArea(entityPrims(es[0]).flatMap((p) => samplePrim(p, 0, 1).slice(0, -1))));
+  const grows = ownWay && shut(first) && out.length === 1 && shut(out) ? Math.sign(size(out) - size(first)) : 0;
   for (const run of rest) {
     const [a, b] = [make(run, run[0].id, d), make(run, run[0].id, -d)];
+    if (grows && shut(run)) {
+      const way = (m: SketchEntity[]) => (m.length === 1 && shut(m) ? Math.sign(size(m) - size(run)) : 0);
+      out = [...out, ...(way(a) === grows ? a : way(b) === grows ? b : [])];
+      continue;
+    }
     out = [...out, ...(lead && b.length && away(run, b) === lead && away(run, a) !== lead ? b : a.length ? a : b)];
   }
   return out;
@@ -1536,6 +1561,10 @@ function offsetPolyline(e: Extract<SketchEntity, { kind: "polyline" }>, d: numbe
   return null;
 }
 
+/** A curve that closes on itself, whole (a circle, a rectangle, a closed spline). */
+const isShut = (e: SketchEntity): boolean =>
+  e.kind === "circle" || e.kind === "rect" || e.kind === "polygon" || (e.kind === "ellipse" && e.sweep === undefined) || ((e.kind === "polyline" || e.kind === "spline") && !!e.closed);
+
 function signedArea(p: Vec2[]): number {
   let a = 0;
   for (let i = 0, j = p.length - 1; i < p.length; j = i++) a += (p[j][0] + p[i][0]) * (p[j][1] - p[i][1]);
@@ -1556,6 +1585,11 @@ function cornerPair<T extends { e: { construction?: boolean } }>(ends: T[]): T[]
   return drawn.length >= 2 ? drawn : ends;
 }
 
+/** A drawn arc ends at the corner. */
+function drawnArcAt(list: SketchEntity[], at: Vec2, tol: number): boolean {
+  return list.some((e) => e.kind === "arc" && !e.construction && [e.a, e.b].some((p) => Math.hypot(p[0] - at[0], p[1] - at[1]) < tol));
+}
+
 /**
  * Round the corner nearest `at` where two lines meet. Rects/polygons are
  * turned into lines first. Returns null if no corner is near.
@@ -1565,7 +1599,9 @@ export function filletCorner(entities: SketchEntity[], at: Vec2, radius: number,
   const lines = list.filter((e): e is Extract<SketchEntity, { kind: "line" }> => e.kind === "line");
   const ends: { e: (typeof lines)[number]; end: "a" | "b" }[] = [];
   for (const e of lines) for (const end of ["a", "b"] as const) if (Math.hypot(e[end][0] - at[0], e[end][1] - at[1]) < tol) ends.push({ e, end });
-  if (ends.length < 2) return roundCorner(list, at, radius, tol);
+  // (One drawn line and a drawn arc, with a construction line ending there too: the line and the arc are the corner.
+  // The round went between the construction line and the line, and the outline was left open.)
+  if (ends.length < 2 || (ends.filter((x) => !x.e.construction).length < 2 && drawnArcAt(list, at, tol))) return roundCorner(list, at, radius, tol);
   if (!(radius > 0)) return null;
   // The outline's two lines, not a construction line that ends at the corner too (a rectangle's diagonal drawn before
   // it: the round was put between the diagonal and one side, and the outline left open).
@@ -1606,8 +1642,8 @@ function roundCorner(list: SketchEntity[], at: Vec2, radius: number, tol: number
   type End = { e: Extract<SketchEntity, { kind: "line" | "arc" }>; end: "a" | "b" };
   const ends: End[] = [];
   for (const e of list) if (e.kind === "line" || e.kind === "arc") for (const end of ["a", "b"] as const) if (Math.hypot(e[end][0] - at[0], e[end][1] - at[1]) < tol) ends.push({ e, end });
-  if (ends.length < 2 || ends[0].e === ends[1].e || !(radius > 0)) return null;
-  const [P, Q] = ends;
+  const [P, Q] = cornerPair(ends);
+  if (!P || !Q || P.e === Q.e || !(radius > 0)) return null;
   const corner = P.e[P.end];
   const k1 = carrierOf(P.e);
   const k2 = carrierOf(Q.e);
@@ -2288,6 +2324,8 @@ export function chamferCorner(entities: SketchEntity[], at: Vec2, dist: number, 
   const ends: { e: LineE; end: "a" | "b" }[] = [];
   for (const e of list) if (e.kind === "line") for (const end of ["a", "b"] as const) if (Math.hypot(e[end][0] - at[0], e[end][1] - at[1]) < tol) ends.push({ e, end });
   if (ends.length < 2 || !(dist > 0)) return null;
+  // (One drawn line meeting a drawn arc: no straight cut is made there, not one between the line and a construction line.)
+  if (ends.filter((x) => !x.e.construction).length < 2 && drawnArcAt(list, at, tol)) return null;
   // (The outline's two lines first, as for a round.)
   const [p, q] = cornerPair(ends);
   const corner = p.e[p.end];
@@ -2368,7 +2406,7 @@ export function outlineOffsetCurves(boundary: SketchEntity[], links: OutlineOffs
     if (!seed) continue;
     let made: SketchEntity[] = [];
     // (Several edges picked one by one: together, the ones that join as one run.)
-    if (o.single && o.also?.length) made = offsetSeveral([seed, ...o.also.map(nearest).filter((e): e is SketchEntity => !!e)], o.distance);
+    if (o.single && o.also?.length) made = offsetSeveral([seed, ...o.also.map(nearest).filter((e): e is SketchEntity => !!e)], o.distance, !!o.ownWay);
     else if (!o.single && (seed.kind === "line" || seed.kind === "arc" || (seed.kind === "spline" && !seed.closed) || (seed.kind === "ellipse" && seed.sweep !== undefined))) made = offsetChain(boundary, seed.id, o.distance)?.slice(boundary.length) ?? [];
     else {
       const one = offsetEntity(seed, o.distance);

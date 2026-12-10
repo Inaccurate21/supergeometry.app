@@ -1,6 +1,7 @@
 ﻿// Small vector / plane helpers shared by the UI and the kernel worker.
 
 import type { PlaneDef, Vec2, Vec3 } from "./doc/types";
+import { UNIT_MM, units } from "./units";
 
 export const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 export const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -59,11 +60,14 @@ export function originOnPlane(p: PlaneDef): PlaneDef {
   return { ...p, origin: [n[0] * k, n[1] * k, n[2] * k] };
 }
 
-/** A default size: `v` rounded to two significant figures (217.4 -> 220, 0.0347 -> 0.035). */
-export function roundSig(v: number, sig = 2): number {
+/**
+ * A default size: `v` rounded to two significant figures (217.4 -> 220, 0.0347 -> 0.035), in the project's unit (an
+ * inch project's pattern spacing or corner round started at 24 or 2 mm, 0.945 or 0.079 in).
+ */
+export function roundSig(v: number, sig = 2, k = UNIT_MM[units()]): number {
   if (!Number.isFinite(v) || v === 0) return v;
-  const p = Math.pow(10, Math.floor(Math.log10(Math.abs(v))) - sig + 1);
-  return Math.round(v / p) * p;
+  const p = Math.pow(10, Math.floor(Math.log10(Math.abs(v / k))) - sig + 1);
+  return Math.round(v / k / p) * p * k;
 }
 
 /**
@@ -80,21 +84,29 @@ export function patternSpacing(extent: number, fallback = 10): number {
  * (A fillet started at 1 mm whatever it was on: on an edge a metre long it could not be seen, and looked as if
  * nothing had happened.) `fallback` when there is no size to go by.
  */
-export function startSize(extent: number, share: number, fallback: number): number {
-  const v = extent * share;
-  return Number.isFinite(v) && v > 1e-9 ? Number(v.toPrecision(1)) : fallback;
+export function startSize(extent: number, share: number, fallback: number, k = UNIT_MM[units()]): number {
+  // (Round in the project's unit: in an inch project a round started at 2 mm, 0.079 in.)
+  const v = (extent * share) / k;
+  if (Number.isFinite(v) && v > 1e-9) return Number(v.toPrecision(1)) * k;
+  // (Nothing to go by: the fallback, round in the unit too. The first extrude of a new inch project started at 10 mm,
+  // 0.394 in.)
+  return k !== 1 && fallback > 0 ? Number((fallback / k).toPrecision(1)) * k : fallback;
 }
 
 /** The next round size down (1, 2, 5 and tens of them): what a tool tries when the size it started with did not fit. */
-export function smallerSize(v: number): number {
+export function smallerSize(v: number, k = UNIT_MM[units()]): number {
   if (!(v > 0)) return v;
-  const p = Math.pow(10, Math.floor(Math.log10(v) + 1e-9));
-  const m = v / p;
-  return Number(((m > 5.0001 ? 5 : m > 2.0001 ? 2 : m > 1.0001 ? 1 : 0.5) * p).toPrecision(1));
+  const p = Math.pow(10, Math.floor(Math.log10(v / k) + 1e-9));
+  const m = v / k / p;
+  return Number(((m > 5.0001 ? 5 : m > 2.0001 ? 2 : m > 1.0001 ? 1 : 0.5) * p).toPrecision(1)) * k;
 }
 
-export function niceStep(raw: number): number {
-  const p = Math.pow(10, Math.floor(Math.log10(raw)));
-  const m = raw / p;
-  return (m < 2 ? 1 : m < 7 ? 5 : 10) * p;
+/**
+ * The step a drag goes in (mm), about `raw` mm: 1, 5 or 10 times a power of ten of the project's unit. (In mm alone:
+ * in an inch project a dragged extrude or round came to 0.197 or 0.394 in.)
+ */
+export function niceStep(raw: number, k = UNIT_MM[units()]): number {
+  const p = Math.pow(10, Math.floor(Math.log10(raw / k)));
+  const m = raw / k / p;
+  return (m < 2 ? 1 : m < 7 ? 5 : 10) * p * k;
 }

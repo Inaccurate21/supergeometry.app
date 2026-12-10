@@ -6982,7 +6982,11 @@ export class SketchTool implements Tool {
       if (!ok) continue;
       // Both points now on the same line end: nothing left to hold together.
       if (pts.length === 2 && pts[0].e === pts[1].e && pts[0].p === pts[1].p) continue;
-      cons.push(c.pts ? { ...c, pts } : c);
+      const next = c.pts ? { ...c, pts } : c;
+      // A tie the longer line no longer meets goes: an Equal to another line, a pattern or mirror copy of it. (They
+      // were kept, and the next rebuild stretched the other line or the copy to the joined length.)
+      if (refsOf(next).includes(id) && constraintError(out.entities, [next]) > constraintError(this.entities, [c]) + tol) continue;
+      cons.push(next);
     }
     this.commit(out.entities, cons);
   }
@@ -7266,6 +7270,7 @@ export class SketchTool implements Tool {
     const out = splitAny(this.entities, id, uv, step, atTap, uid);
     if (!out) return this.app.ui.toast("Tap a curve to split it");
     const second = out.parts[out.parts.length - 1];
+    const tol = 1e-7 * Math.max(1, ...out.entities.flatMap((e) => pointsOf(e).map((p) => Math.max(Math.abs(p.at[0]), Math.abs(p.at[1])))));
     const cs = this.constraints.flatMap((c): SketchConstraint[] => {
       // A shape taken apart (or a curve turned into another kind): its old sizes and point refs no longer fit.
       if (out.exploded && (c.curves?.includes(id) || c.pts?.some((r) => r.e === id))) return [];
@@ -7273,7 +7278,12 @@ export class SketchTool implements Tool {
       if (c.type === "dim" && c.curves?.[0] === id && c.prop === "length") return [];
       // The far end now belongs to the second piece.
       const pts = c.pts?.map((r) => (r.e === id && r.p === "b" && second !== id ? { e: second, p: "b" } : r));
-      return [{ ...c, ...(pts ? { pts } : {}) }];
+      const next = { ...c, ...(pts ? { pts } : {}) };
+      // A tie that held the whole curve and no longer holds its piece goes: an Equal to another line, a pattern or
+      // mirror copy of it, a point at its middle. (They were kept, and the next drag pulled the copy or the other
+      // line to half its length.)
+      if (refsOf(next).some((r) => out.parts.includes(r)) && constraintError(out.entities, [next]) > constraintError(this.entities, [c]) + tol) return [];
+      return [next];
     });
     // The pieces stay joined end to end.
     const made = out.entities.filter((e) => out.parts.includes(e.id));
@@ -8108,7 +8118,10 @@ export class SketchTool implements Tool {
       return;
     }
     // A pattern's copies stay linked to their originals: change one, and the copies follow.
-    const links = this.patternLinks(results);
+    // (Made for every copy, then those not added left out: a copy already there took its place in the order, and the
+    // copies after it were tied to the wrong originals - the next drag pulled them onto each other.)
+    const copyIds = new Set(results.map((e) => e.id));
+    const links = this.patternLinks(made).filter((c) => copyIds.has(c.curves![1]));
     // So do mirrored copies: each stays its original's mirror image across the line it was flipped over.
     if (this.kind === "mirror" && keepOriginals && ml) {
       const sel = this.entities.filter((e) => this.selected.has(e.id));
@@ -8261,7 +8274,7 @@ export class SketchTool implements Tool {
     // (Of the face's own outline: Edge is just the edge tapped, Chain the whole loop it is part of.)
     if (id?.startsWith("bnd-") && this.edit.offsetAt) {
       const also = this.offsetExtras().map((m) => m.at);
-      return outlineOffsetCurves(this.outline, [{ id: "new", distance: memory.offset, at: this.edit.offsetAt, ...(memory.offsetMode === "edge" ? { single: true, ...(also.length ? { also } : {}) } : {}) }]);
+      return outlineOffsetCurves(this.outline, [{ id: "new", distance: memory.offset, at: this.edit.offsetAt, ...(memory.offsetMode === "edge" ? { single: true, ...(also.length ? { also, ownWay: true } : {}) } : {}) }]);
     }
     // (Of an offset of the face's edge: that edge offset again, this much further than the first.)
     if (id?.startsWith("lnk-") && this.edit.offsetLink) {
@@ -8562,7 +8575,7 @@ export class SketchTool implements Tool {
     // Of the face's outline: kept as a link to it, not as curves of their own.
     if (this.edit.offsetOf?.startsWith("bnd-") && this.edit.offsetAt) {
       const also = this.offsetExtras().map((m) => m.at);
-      const link = { id: uid(), distance: memory.offset, at: this.edit.offsetAt, ...(memory.offsetMode === "edge" ? { single: true, ...(also.length ? { also } : {}) } : {}) };
+      const link = { id: uid(), distance: memory.offset, at: this.edit.offsetAt, ...(memory.offsetMode === "edge" ? { single: true, ...(also.length ? { also, ownWay: true } : {}) } : {}) };
       // (Nothing drawn on it yet: the sketch is made with the offset in it - one step.)
       if (!this.sketchId) {
         const f: SketchFeature = { ...(this.pending ?? this.app.store.newIdentity("sketch")), type: "sketch", plane: this.plane!, attachedTo: this.attachedTo, onPlane: this.onPlane, entities: [], constraints: [], outlineOffsets: [link] };

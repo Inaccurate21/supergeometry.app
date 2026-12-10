@@ -13,11 +13,11 @@ import type { PanelItem } from "../ui/ui";
 import type { ToolPointer } from "../view/input";
 import { axisDrag } from "../tools/handles";
 import { roundAxis } from "../tools/select";
-import { faceIndexOf, faceRefOf, type AppContext, type Tool } from "../tools/tool";
+import { faceRefOf, type AppContext, type Tool } from "../tools/tool";
 import { inverse, penetrates, Solid } from "./contact";
 import { duration, firstContact, motionCsv, nextAt, playTime, sorted, valuesAt, type MotionKey } from "./motion";
 import { saveFile } from "../io/save";
-import { across, apply, camTable, driverOf, effective, EXTRA, turnsFirst, JOINT_NAMES, newJointName, present, propose, solve, threadFor, tree, mul, turn, turnAxis, type Joint, type JointType, type Mat4, type PickLine } from "./joints";
+import { across, apply, camTable, driverOf, effective, EXTRA, faceOfRef, turnsFirst, JOINT_NAMES, newJointName, poseWithout, present, propose, solve, threadFor, tree, mul, turn, turnAxis, type Joint, type JointType, type Mat4, type PickLine } from "./joints";
 
 interface Pick {
   body: string;
@@ -118,7 +118,9 @@ export class AssemblyTool implements Tool {
   }
 
   exit(): void {
-    // (The parts stay as they were left: the app shows the project's pose while nothing is being worked on.)
+    // (The parts stay as they were left: the app shows the project's pose while nothing is being worked on. Kept
+    // first, as Exit Assemblies does: another tool picked from the bar lost an Explode slid and not kept yet.)
+    this.save();
     this.dropAxis();
     this.app.ui.showPanel(null);
     this.app.ui.setHint(null);
@@ -155,10 +157,16 @@ export class AssemblyTool implements Tool {
 
   // ------------------------------------------------------------------ what is shown
 
+  /** The face a joint was picked by, as the model is now (null: gone). */
+  private faceOf(r: FaceRef): number | null {
+    const faces = this.app.view.body(r.body)?.faces;
+    return faces ? faceOfRef(faces, r) : null;
+  }
+
   /** A joint with its line where the faces it was picked by are now (the model changed since: it follows them). */
   private live(j: Joint): Joint {
     if (!j.refA) return j;
-    const i = faceIndexOf(this.app, j.refA);
+    const i = this.faceOf(j.refA);
     const line = i === null ? null : this.pickOf(j.refA.body, i).line;
     if (!line) return j;
     const flipped = dot(norm(line.dir), norm(j.axis)) < 0;
@@ -478,14 +486,24 @@ export class AssemblyTool implements Tool {
     delete this.values[`${j.id}:3`];
     // (Its thread by the faces it was picked by, as they are now, and its line there.)
     const picked = (r: FaceRef | undefined) => {
-      const i = r ? faceIndexOf(this.app, r) : null;
+      const i = r ? this.faceOf(r) : null;
       return r && i !== null ? [{ body: r.body, face: i }] : [];
     };
     const thread = type === "screw" ? this.threadOf(j.a, j.b, [...picked(j.refA), ...picked(j.refB)], this.live(j)) : undefined;
     const pitch = type === "screw" ? (j.pitch ?? thread?.pitch ?? 1.5) : undefined;
     const left = type === "screw" ? (j.left ?? (thread?.left || undefined)) : undefined;
-    // (Limits are in the joint's own measure - degrees or mm: another kind of joint starts without them.)
-    this.patch(j.id, { type, pitch, left, min: undefined, max: undefined, ...(type === "fixed" ? { drive: undefined } : {}) });
+    // (Limits are in the joint's own measure - degrees or mm: another kind of joint starts without them. Its value
+    // goes in the same step: kept in the project, it came back as the model was shown again, and a hinge at 90
+    // degrees made a slide went 90 mm.)
+    this.app.store.commit((d) => {
+      const x = d.joints?.find((y) => y.id === j.id);
+      if (x) Object.assign(x, { type, pitch, left, min: undefined, max: undefined, ...(type === "fixed" ? { drive: undefined } : {}) });
+      const pose = poseWithout(d.pose, j.id);
+      if (pose) d.pose = pose;
+      else delete d.pose;
+    });
+    this.show();
+    this.render();
   }
 
   private setValue(j: Joint, v: number): void {
@@ -794,7 +812,12 @@ export class AssemblyTool implements Tool {
           if (j.drive && !j.drive.cam) items.push({ type: "number", label: "Ratio", value: j.drive.ratio, kind: "number", onInput: (v) => v && this.patch(j.id, { drive: { joint: j.drive!.joint, ratio: v } }) });
         }
       }
-      ui.setHint(j.type === "fixed" ? `${this.nameOf(j.a)} and ${this.nameOf(j.b)} are held together. Change its Type to let them move.` : `Drag ${this.nameOf(j.b)} to move it. Home puts every part back where it was modelled.`);
+      // A joint that moves nothing says why: a part of it gone, or the two held already through other joints (a
+      // second joint between the same two parts, the last joint of a ring). Its value typed moved nothing, no word.
+      const held = [...tree(this.liveJoints(), this.bodies, this.app.store.doc.ground).up.values()].some((u) => u.joint.id === j.id);
+      if (!present([j], this.bodies).length) ui.setHint(`A part of ${j.name} is gone (deleted, or combined into another): it holds nothing.`);
+      else if (!held) ui.setHint(`${this.nameOf(j.a)} and ${this.nameOf(j.b)} are held together already through another joint: ${j.name} does not move them.`);
+      else ui.setHint(j.type === "fixed" ? `${this.nameOf(j.a)} and ${this.nameOf(j.b)} are held together. Change its Type to let them move.` : `Drag ${this.nameOf(j.b)} to move it. Home puts every part back where it was modelled.`);
       ui.showPanel({
         title: `${j.name}: ${this.nameOf(j.a)} and ${this.nameOf(j.b)}`,
         beta: true,

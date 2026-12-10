@@ -116,4 +116,18 @@ const box = (s: Shape3D | undefined) => s?.boundingBox.bounds.map((p) => p.map((
     check(`a ball's face thickened ${t}: refused saying it is the whole skin, Shell or Scale instead`, /whole skin/.test(r.err ?? "") && /Shell/.test(r.err ?? "") && !/folds into itself/.test(r.err ?? ""), r.err);
   }
 }
+{
+  // A block's top edge rounded 3, the round thickened in: by 2, a quarter ring of 3 to 1 cut away; by exactly 3 the
+  // step went through and left the body as it was; it says the thickness does not fit now.
+  const base = block("E", 40, 30, 20);
+  const fil = { id: "fi", name: "Fillet", type: "fillet", edges: [{ body: "E", mid: [20, 0, 20], dir: [1, 0, 0], length: 40 }], radius: 3 } as Feature;
+  const r0 = await after([...base, fil], "E");
+  const rnd = r0.r.bodies[0].faces.find((f) => f.type === "CYLINDRE")!;
+  const ref = { body: "E", center: rnd.center, normal: rnd.normal, area: rnd.area } as FaceRef;
+  const v0 = health(r0.body as Shape3D).volume;
+  const two = await after([...base, fil, th({ body: "E", faces: [ref], thickness: -2 })], "E");
+  check("a round of 3 thickened -2: a quarter ring of 3 to 1 cut away", !two.err && near(health(two.body as Shape3D).volume, v0 - (Math.PI / 4) * 8 * 40, 1e-3), two.err ?? health(two.body as Shape3D).volume);
+  const three = await after([...base, fil, th({ body: "E", faces: [ref], thickness: -3 })], "E");
+  check("thickened -3, its whole radius: refused, not the body left as it was", /doesn't fit/.test(three.err ?? ""), three.err ?? health(three.body as Shape3D).volume);
+}
 done();

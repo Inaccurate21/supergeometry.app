@@ -164,4 +164,34 @@ check("taps without steps (older projects) still build", !o.msg && Math.abs(vol(
 }
 
 
+// A sketch drawn on a construction plane that follows a face: the plane switched off or deleted, the sketch stays where
+// it was drawn - said in a note (it was quiet, and a block made taller since left the sketch inside it).
+{
+  const sq = [{ id: "q", kind: "polyline", points: [[0, 0], [40, 0], [40, 30], [0, 30]], closed: true }];
+  const ci = [{ id: "c", kind: "circle", center: [20, 15], radius: 5 }];
+  const P1 = { id: "P1", name: "Plane 01", type: "plane", plane: { ...XY, origin: [0, 0, 10] }, face: { body: "b", center: [20, 15, 10], normal: [0, 0, 1], area: 1200 }, offset: 5 };
+  const steps = (plane: any[]) => [
+    { id: "s1", name: "Sketch 01", type: "sketch", plane: XY, entities: sq },
+    { id: "b", name: "Extrude 01", type: "extrude", source: { kind: "profile", sketch: "s1", regions: regs(sq) }, distance: 20, mode: "new" },
+    ...plane,
+    { id: "s2", name: "Sketch 02", type: "sketch", plane: { ...XY, origin: [0, 0, 15] }, onPlane: "P1", entities: ci },
+  ];
+  const said = (r: any) => (r.notes ?? []).filter((n: any) => n.featureId === "s2").map((n: any) => n.message).join(" ");
+  const on = await regenerate(steps([P1]) as any);
+  const off = await regenerate(steps([{ ...P1, suppressed: true }]) as any);
+  const gone = await regenerate(steps([]) as any);
+  check("a sketch on a plane: on, no note; plane off or deleted, a note says it stays where it was drawn", !said(on) && /plane this sketch was drawn on is switched off/.test(said(off)) && /plane this sketch was drawn on is gone/.test(said(gone)), [said(on), said(off), said(gone)].join(" | "));
+  // The plane's own face: its body switched off, the plane stays where it was made - said too.
+  const saidP = (r: any) => (r.notes ?? []).filter((n: any) => n.featureId === "P1").map((n: any) => n.message).join(" ");
+  const bodyOff = await regenerate(steps([P1]).map((f: any) => (f.id === "b" ? { ...f, suppressed: true } : f)) as any);
+  check("a plane on a face: the face's body switched off, a note says the plane stays where it was made", !saidP(on) && /body of the face this plane was made from is switched off/.test(saidP(bodyOff)), saidP(bodyOff));
+  // A sketch drawn on the block's top: the block switched off or deleted, said as a face that is gone is.
+  const onFace = (body: any[]) => [...body, { id: "s3", name: "Sketch 03", type: "sketch", plane: { ...XY, origin: [0, 0, 10] }, attachedTo: { body: "b", center: [20, 15, 10], normal: [0, 0, 1], area: 1200 }, entities: ci }];
+  const saidS = (r: any) => (r.notes ?? []).filter((n: any) => n.featureId === "s3").map((n: any) => n.message).join(" ");
+  const fOn = await regenerate(onFace(steps([]).slice(0, 2)) as any);
+  const fOff = await regenerate(onFace(steps([]).slice(0, 2).map((f: any) => (f.id === "b" ? { ...f, suppressed: true } : f))) as any);
+  const fGone = await regenerate(onFace(steps([]).slice(0, 1)) as any);
+  check("a sketch on a face: its body switched off or deleted, a note says so", !saidS(fOn) && /switched off: it stays where it was/.test(saidS(fOff)) && /drawn on is gone: it stays where it was/.test(saidS(fGone)), [saidS(fOn), saidS(fOff), saidS(fGone)].join(" | "));
+}
+
 process.exit(failed ? 1 : 0);
