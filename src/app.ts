@@ -70,6 +70,7 @@ import { textured, type TextureSpec } from "./io/texture";
 import { showTexture } from "./ui/textureWindow";
 import { infilled, type InfillSpec } from "./io/infill";
 import { showInfill } from "./ui/infillWindow";
+import { BoxJointOp } from "./tools/boxJointOp";
 
 /** A body's print mesh as it goes into a file: thinned out as set (STL), then its texture on it, then its infill inside. */
 function printReady(m: { positions: number[]; indices: number[] }, tex: TextureSpec | undefined, keep = settings.value.stlKeep, fill?: InfillSpec): { positions: number[]; indices: number[] } {
@@ -2110,6 +2111,8 @@ export class App implements AppContext {
         return this.setTool(new MoldOp(this, f.body, f));
       case "printSplit":
         return this.setTool(new PrintSplitOp(this, f.body, f));
+      case "boxJoint":
+        return this.setTool(new BoxJointOp(this, f.a, f.b, f));
       case "gear":
         return this.setTool(new GearOp(this, f.plane, f));
       case "generator":
@@ -2324,6 +2327,7 @@ export class App implements AppContext {
           { id: "printSplit", label: "Split for Printing", icon: "split", row: "Production", sub: "two halves with pins", run: wait("Split for Printing (tap the part)", ["face", "body"], () => this.setTool(new PrintSplitOp(this, bodiesOf(this.selection)[0] ?? ""))) },
           { id: "mill", label: "Mill 2.5D", icon: "hole", row: "Production", sub: "pockets and outline as G-code for a CNC mill", run: wait("Mill 2.5D (tap the part)", ["face", "body"], () => this.setTool(new MillTool(this, bodiesOf(this.selection)[0] ?? ""))) },
           { id: "cutLayout", label: "Laser / Cut Layout", icon: "sheet", row: "Production", sub: "flat parts on sheets, SVG, DXF, G-code", run: wait("Laser / Cut Layout (tap the flat parts)", ["face", "body"], () => this.setTool(new CutLayoutTool(this, { bodies: bodiesOf(this.selection) }))) },
+          { id: "boxJoint", label: "Finger / Dovetail Joint", icon: "connect", row: "Production", sub: "two plates meeting at a corner, cut to fit into each other", run: () => this.setTool(new BoxJointOp(this, bodiesOf(this.selection)[0] ?? "", bodiesOf(this.selection)[1] ?? "")) },
           { id: "texture", label: "Surface Texture", icon: "surfaceTexture", row: "Production", sub: "fuzzy skin or bumps from an image, in the print file", run: wait("Surface Texture (tap the part)", ["face", "body"], () => showTexture(this, bodiesOf(this.selection)[0] ?? "")) },
           { id: "infill", label: "Infill (gyroid, honeycomb)", icon: "grid", row: "Production", sub: "a hollow inside a shell, crossed by a lattice, in the print file", run: wait("Infill (tap the part)", ["face", "body"], () => showInfill(this, bodiesOf(this.selection)[0] ?? "")) },
           { id: "printOrient", label: "Print Orientation", icon: "rotateAxis", row: "Production", sub: "least support, fits the bed", run: wait("Print Orientation (tap the part)", ["face", "body"], () => this.setTool(new PrintOrientTool(this, bodiesOf(this.selection)[0] ?? ""))) },

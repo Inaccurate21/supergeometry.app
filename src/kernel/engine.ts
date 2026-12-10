@@ -82,6 +82,7 @@ import { beltLength, knuckleSpans, knurlOutline, knurlTeeth, pulleyOutline, pull
 import { centreDistance, gearFault, gearOutline, internalCutter, internalDistance, meshTurn, rackOutline, ringRoot } from "./gear";
 import { BEARING, DOWELS, HEX, SOCKET, WASHER } from "../doc/stdParts";
 import { planBolt } from "../doc/bolts";
+import { jointPlan } from "./boxJoint";
 import { cutList, frameLayout, frameSegments, halfSpace as slabOff, memberSolid, profileFault, profileName } from "./frame";
 import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceMesh } from "./meshing";
 import { loftInLine } from "./loftAlign";
@@ -4388,6 +4389,23 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       return;
     }
 
+    case "boxJoint": {
+      const A = need(bodies, f.a);
+      const B = need(bodies, f.b);
+      if (f.a === f.b) throw new Error("Pick two different bodies");
+      if (!(f.clearance >= 0)) throw new Error("The clearance can't be less than 0");
+      const ang = f.kind === "dovetail" ? (f.angle ?? 10) : 0;
+      if (!(ang >= 0 && ang < 45)) throw new Error("A dovetail's angle is from 0 to 45 degrees");
+      const ov = fuzzyBoolean("common", A, B);
+      if (isEmpty(ov) || !(Math.abs(volumeOf(ov)) > 1e-9)) throw new Error("The two bodies must overlap where they meet: model each one reaching through the corner");
+      const plan = jointPlan(ov.boundingBox.bounds as [Vec3, Vec3], A.boundingBox.bounds as [Vec3, Vec3], f.count, f.clearance, ang);
+      const solid = (list: { pts: Vec3[]; along: Vec3 }[]): Shape3D => list.map((q) => basicFaceExtrusion(makePolygon(q.pts), new Vector(q.along)) as Shape3D).reduce((x, y) => fuzzyBoolean("fuse", x, y));
+      const grown = fuzzyBoolean("common", solid(plan.cutB), ov);
+      const kept = fuzzyBoolean("common", solid(plan.keepA), ov);
+      bodies.set(f.a, fuzzyBoolean("cut", A, fuzzyBoolean("cut", ov, kept)));
+      bodies.set(f.b, fuzzyBoolean("cut", B, grown));
+      return;
+    }
     case "printSplit": {
       const body = need(bodies, f.body);
       if (!(len(f.plane.normal) > 1e-9)) throw new Error("Pick the plane to split it on");

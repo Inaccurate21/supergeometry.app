@@ -1145,6 +1145,39 @@ export const DEMOS: Record<string, Demo> = {
     }
     s.text([0, 0, H + 6], gyroid ? "gyroid  38 %" : "honeycomb  31 %", ADD);
   },
+  boxJoint: (t, s) => {
+    // Two plates overlapping at a corner; the overlap cut into fingers taken in turn by each; pulled apart to show them.
+    ground(s);
+    const h = new Hand(s, t);
+    say(s, t, 0, "Tap two plates that overlap at the corner...");
+    say(s, t, 0.4, "...the overlap is cut into fingers, taken in turn by each. Dovetails lean, so it comes apart one way only.");
+    const a = h.tap(0.04, 0.16, [12.5, 8, 12]);
+    const b = h.tap(0.2, 0.32, [-8, -7.5, 12]);
+    h.away(0.4);
+    const cut = b ? span(t, 0.38, 0.5) : 0;
+    const e = b ? 7 * ease(span(t, 0.56, 0.8)) : 0;
+    const n = 5;
+    const H = 15;
+    const sl = H / n;
+    const dove = t > 0.86;
+    // Plate A runs off along +y (moved +y when pulled apart), plate B along +x.
+    s.moved((p) => add(p, [0, e, 0]), () => s.box([10, -5, 0], [15, 15, H], a ? PICK : GREY));
+    s.moved((p) => add(p, [-e, 0, 0]), () => s.box([-15, -10, 0], [10, -5, H], b ? "#7f9ccc" : "#8f96a3"));
+    if (!cut) {
+      s.box([10, -10, 0], [15, -5, H], CUT, { alpha: 0.55 });
+      return;
+    }
+    for (let i = 0; i < n; i++) {
+      const mine = i % 2 === 0;
+      const z0 = i * sl;
+      const go: V = mine ? [0, e, 0] : [-e, 0, 0];
+      const lean = dove ? 0.9 : 0;
+      s.moved(
+        (p) => add(p, go),
+        () => s.prism([[10, -10, z0 - (mine ? 0 : lean)], [10, -10, z0 + sl + (mine ? 0 : lean)], [10, -5, z0 + sl + (mine ? lean : 0)], [10, -5, z0 - (mine ? lean : 0)]].map((q) => q as V), [5, 0, 0], mine ? (a ? PICK : GREY) : "#7f9ccc", { alpha: cut }),
+      );
+    }
+  },
   cpoint: (t, s) => {
     // A point put on a corner, then one halfway between two corners; then a plane's corner snapping to it.
     ground(s);

@@ -1029,6 +1029,22 @@ export interface MoldFeature extends FeatureBase {
  * with round holes for alignment pins on the cut faces of both: the first part stays the body, the second is
  * `${id}`, and `pinBodies` adds the pins themselves (`${id}:2`…) to print with them.
  */
+/**
+ * Finger or dovetail joint between two plates that overlap where they meet: the overlap cut into `count` pieces
+ * along its length, taken in turn by each; dovetails lean at `angle` (the first plate's tails widen to its end).
+ */
+export interface BoxJointFeature extends FeatureBase {
+  type: "boxJoint";
+  a: string;
+  b: string;
+  kind: "finger" | "dovetail";
+  count: number;
+  /** The gap left between the two (mm), split between both sides of each finger. */
+  clearance: number;
+  /** Dovetail: degrees from square (missing: 10). */
+  angle?: number;
+}
+
 export interface PrintSplitFeature extends FeatureBase {
   type: "printSplit";
   body: string;
@@ -1346,6 +1362,7 @@ export type Feature =
   | SupportsFeature
   | MoldFeature
   | PrintSplitFeature
+  | BoxJointFeature
   | FrameFeature
   | FlangeFeature
   | UcsFeature
