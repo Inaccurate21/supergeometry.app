@@ -55,6 +55,7 @@ import { bodyCenter, ScaleEdgeOp, AxisOp, ConnectOp, EdgeOp, ExtrudeOp, FillOp, 
 import { SimplifyOp, SurfaceOp, UcsOp } from "./tools/surfaceOp";
 import { cutListOf, flatPatternOf, FlangeOp, FrameOp, MoldOp } from "./tools/sheetOps";
 import { CutLayoutTool, MillTool, PrintOrientTool, PrintSplitOp } from "./tools/production";
+import { installOwnBars, setBarSource } from "./ui/ownBars";
 import { BoltOp, fitCalculator, GearOp, StdPartOp } from "./tools/mechOps";
 import { GeneratorOp, ListPatternOp, SupportsOp } from "./tools/generatorOps";
 import { backupAll, present, restoreAll, toggleVoice, workspaces } from "./ui/extras";
@@ -200,6 +201,9 @@ export class App implements AppContext {
     });
     setCalculatorToast((t) => this.ui.toast(t));
     onCalculator((on) => document.querySelector('[data-left="calculator"]')?.classList.toggle("on", on));
+    // The bars made yours: any tool, setting or menu command on them, bars of your own (src/ui/ownBars.ts).
+    setBarSource(this.ui, () => this.allTools());
+    requestAnimationFrame(() => installOwnBars());
     this.sentence = new Sentence({
       ui: this.ui,
       view: this.view,

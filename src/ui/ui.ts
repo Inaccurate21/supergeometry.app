@@ -16,6 +16,7 @@ import { log } from "../diagnostics";
 import { settings } from "../settings";
 import { applyRightBar, applyTopBar, editBars, hiddenOn, ordered, shiftBar, type BarEntry } from "./barsEdit";
 import { arrangeable } from "./barArrange";
+import { applyOwn, layoutRail, pickInto, railExtras, railMover } from "./ownBars";
 
 export interface ToolItem {
   id: string;
@@ -238,14 +239,32 @@ export class UI {
     applyTopBar();
     // Hold a button of a side bar: the bar comes loose to drag its buttons into another order, or itself along the edge.
     const leftCol = document.getElementById("left-col");
-    if (leftCol)
-      arrangeable(leftCol, { which: "left", all: () => ordered("left", this.leftAll).map((it) => it.id), apply: () => this.applyBars(), openWindow: () => this.editBars("left") });
-    arrangeable(this.rightCol, {
-      which: "right",
-      all: () => ordered("right", Array.from(this.rightCol.querySelectorAll<HTMLElement>(":scope > [data-right]")).map((b) => ({ id: b.dataset.right! }))).map((e) => e.id),
+    const railHost = (w: "left" | "right", ids: () => string[]) => ({
+      attr: w,
+      all: () => ids(),
+      setOrder: (o: string[]) => settings.set(w === "left" ? "leftRailOrder" : "rightRailOrder", o),
+      remove: (id: string) => {
+        const ek = w === "left" ? "leftRailExtra" : "rightRailExtra";
+        const hk = w === "left" ? "leftRailHide" : "rightRailHide";
+        // (One you added: off the bar for good; one of the app's: taken off, Customize bars brings it back.)
+        if (id.startsWith("+")) settings.set(ek, settings.value[ek].filter((p) => `+${p}` !== id));
+        else settings.set(hk, [...settings.value[hk], id]);
+        return true;
+      },
+      add: () => {
+        const ek = w === "left" ? "leftRailExtra" : "rightRailExtra";
+        pickInto(() => settings.value[ek], (p) => settings.set(ek, p), "On the bar");
+      },
       apply: () => this.applyBars(),
-      openWindow: () => this.editBars("right"),
+      openWindow: () => this.editBars(w),
+      moveBar: railMover(w),
     });
+    const withExtras = (w: "left" | "right", ids: string[]) => ordered(w, [...ids, ...(w === "left" ? settings.value.leftRailExtra : settings.value.rightRailExtra).map((p) => `+${p}`)].map((id) => ({ id }))).map((e) => e.id);
+    if (leftCol) arrangeable(leftCol, railHost("left", () => withExtras("left", this.leftAll.map((it) => it.id))));
+    arrangeable(
+      this.rightCol,
+      railHost("right", () => withExtras("right", Array.from(this.rightCol.querySelectorAll<HTMLElement>(":scope > [data-right]")).map((b) => b.dataset.right!).filter((id) => !id.startsWith("+")))),
+    );
     window.addEventListener("resize", () => {
       shiftBar(document.getElementById("left-col")!, settings.value.leftRailShift);
       shiftBar(this.rightCol, settings.value.rightRailShift);
@@ -517,7 +536,7 @@ export class UI {
     const items = ordered("left", all).filter((it) => !hiddenOn("left", it.id));
     shiftBar(host, settings.value.leftRailShift);
     this.leftItems = items;
-    const sig = items.map((it) => `${it.id}|${it.active ? 1 : 0}|${it.disabled ? 1 : 0}|${it.pulse ? 1 : 0}`).join();
+    const sig = items.map((it) => `${it.id}|${it.active ? 1 : 0}|${it.disabled ? 1 : 0}|${it.pulse ? 1 : 0}`).join() + settings.value.leftRailExtra.join();
     if (sig === this.leftSig) return;
     this.leftSig = sig;
     host.replaceChildren(
@@ -535,7 +554,10 @@ export class UI {
         });
         return b;
       }),
+      // (And the tools and settings you added to it.)
+      ...railExtras("left"),
     );
+    layoutRail("left");
   }
   private leftItems: ToolItem[] = [];
   private leftAll: ToolItem[] = [];
@@ -546,10 +568,11 @@ export class UI {
     this.showLeft();
     applyRightBar();
     applyTopBar();
+    applyOwn();
   }
 
   /** Customize bars: which buttons each bar shows, their order, and where the side bars stand. */
-  editBars(first: "left" | "right" | "top" = "left"): void {
+  editBars(first: string = "left"): void {
     const label = (b: HTMLElement) => (b.querySelector(".right-label")?.textContent?.trim() || b.title.replace(/\s*\(.*$/, "")).trim();
     editBars(
       {
@@ -686,7 +709,17 @@ export class UI {
       (b as HTMLButtonElement & { refresh?: () => void }).refresh = () => (l.textContent = label());
       (b as HTMLButtonElement & { refresh?: () => void }).refresh!();
     }
-    b.addEventListener("click", () => {
+    b.addEventListener("click", () => this.openRight(id, b, !!place));
+    (place?.host ?? this.rightCol).append(b);
+    if (!place) applyRightBar();
+    return b;
+  }
+
+  /** A right bar's window, opened from its button (or from a copy of it on a bar of yours: beside that one). */
+  openRight(id: string, b: HTMLElement, cube = false): void {
+    const open = this.rightEntries.get(id)?.open;
+    if (!open) return;
+    {
       // Popovers stay open until their button is clicked again.
       if (this.popoverOwner === id) return this.closePopover();
       this.popoverOwner = id;
@@ -697,17 +730,14 @@ export class UI {
       this.popoverFill();
       if (!this.popover.childElementCount) return this.closePopover();
       this.popover.hidden = false;
-      this.popoverAt = { button: b, cube: !!place };
+      this.popoverAt = { button: b, cube };
       this.placePopover();
       document.querySelectorAll(".pop-open").forEach((x) => x.classList.remove("pop-open", "pulse"));
       // (Lit and pulsing while its window is open, as the buttons at the left edge are while they are on.)
       b.classList.add("pop-open", "pulse");
       // Things placed beside the right column (the constraint column) move over.
       window.dispatchEvent(new Event("resize"));
-    });
-    (place?.host ?? this.rightCol).append(b);
-    if (!place) applyRightBar();
-    return b;
+    }
   }
 
   refreshRight(): void {

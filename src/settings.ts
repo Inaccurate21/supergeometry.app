@@ -92,6 +92,29 @@ export interface Settings {
   rightRailShift: number;
   topBarOrder: string[];
   topBarHide: string[];
+  /** The bars' grips shown (Unlocked): drag a side bar, or one of your own, anywhere, or to an edge to dock it. */
+  barsUnlocked: boolean;
+  /** How big each side bar's buttons are (1: as they come), their names under the icons, one column or two. */
+  leftRailZoom: number;
+  rightRailZoom: number;
+  leftRailLabels: boolean;
+  rightRailLabels: boolean;
+  leftRailCols: number;
+  rightRailCols: number;
+  /** A side bar moved off its edge: where it stands ([left, top] px; [] at its edge). */
+  leftRailAt: number[];
+  rightRailAt: number[];
+  /** Tools and settings you added to a bar (paths, as the bottom bar's own tools). */
+  leftRailExtra: string[];
+  rightRailExtra: string[];
+  topBarExtra: string[];
+  /** The top bar: how big (1: as it comes), the logo as the icon alone. */
+  topBarZoom: number;
+  topBarCompact: boolean;
+  /** The right mouse button over nothing repeats the last command (over a thing: its menu, as always). */
+  repeatOnRight: boolean;
+  /** Bars of your own (or a copy of one of the bars, to keep some of its buttons). */
+  ownBars: OwnBar[];
   /** The ribbon at the top instead of the bar at the bottom (src/ui/ribbon.ts), and how it is set. */
   ribbon: boolean;
   ribbonSize: number;
@@ -450,6 +473,22 @@ const DEFAULTS: Settings = {
   rightRailShift: 0,
   topBarOrder: [],
   topBarHide: [],
+  barsUnlocked: false,
+  leftRailZoom: 1,
+  rightRailZoom: 1,
+  leftRailLabels: true,
+  rightRailLabels: true,
+  leftRailCols: 1,
+  rightRailCols: 1,
+  leftRailAt: [],
+  rightRailAt: [],
+  leftRailExtra: [],
+  rightRailExtra: [],
+  topBarExtra: [],
+  topBarZoom: 1,
+  topBarCompact: false,
+  repeatOnRight: false,
+  ownBars: [],
   ribbon: false,
   ribbonSize: 2,
   ribbonLabels: true,
@@ -539,6 +578,24 @@ const DEFAULTS: Settings = {
   wheelReverse: false,
   version: 7,
 };
+
+/** A bar of your own: its buttons (tool paths), where it stands and how it looks. */
+export interface OwnBar {
+  id: string;
+  name: string;
+  items: string[];
+  /** At an edge (left, right: a column; top, bottom: a row) or anywhere (float). */
+  dock: "left" | "right" | "top" | "bottom" | "float";
+  /** Its place: left and top in px (at an edge, only the one along it counts). */
+  x: number;
+  y: number;
+  /** A column (else a row) where it floats. */
+  vertical: boolean;
+  zoom: number;
+  labels: boolean;
+  cols: number;
+  hidden?: boolean;
+}
 
 type Listener = (s: Settings) => void;
 

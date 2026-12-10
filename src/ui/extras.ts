@@ -325,6 +325,21 @@ export const WORKSPACE_KEYS = [
   "leftRailShift",
   "rightRailShift",
   "winSizes",
+  "barsUnlocked",
+  "leftRailZoom",
+  "rightRailZoom",
+  "leftRailLabels",
+  "rightRailLabels",
+  "leftRailCols",
+  "rightRailCols",
+  "leftRailAt",
+  "rightRailAt",
+  "leftRailExtra",
+  "rightRailExtra",
+  "topBarExtra",
+  "topBarZoom",
+  "topBarCompact",
+  "ownBars",
 ] as const satisfies readonly (keyof Settings)[];
 
 export type Workspace = { name: string; data: Partial<Settings> };
@@ -367,6 +382,21 @@ const DEFAULTS: Partial<Settings> = {
   leftRailShift: 0,
   rightRailShift: 0,
   winSizes: {},
+  barsUnlocked: false,
+  leftRailZoom: 1,
+  rightRailZoom: 1,
+  leftRailLabels: true,
+  rightRailLabels: true,
+  leftRailCols: 1,
+  rightRailCols: 1,
+  leftRailAt: [],
+  rightRailAt: [],
+  leftRailExtra: [],
+  rightRailExtra: [],
+  topBarExtra: [],
+  topBarZoom: 1,
+  topBarCompact: false,
+  ownBars: [],
 };
 
 function snapshot(): Partial<Settings> {

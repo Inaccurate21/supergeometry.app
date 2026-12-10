@@ -3086,6 +3086,31 @@ Object.assign(DEMOS, {
     if (shown) s.text(q(2, 10), shown, "#ffffff", "rgba(0,0,0,0)");
     if (copied) s.text(q(0, 18), "36 - copied", ADD);
   },
+  "ui-bars": (t: number, s: Scene) => {
+    // A side bar of four buttons: one held and dragged lower, then the whole bar by its grip to the other edge.
+    say(s, t, 0, "Hold a button: the bar comes loose - drag the button to its new place, + adds any tool or setting.");
+    say(s, t, 0.5, "Unlocked: drag the bar by its grip - to an edge, or anywhere.");
+    const q0 = onCard([0, 0, 8]);
+    const h = new Hand(s, t);
+    const move = t > 0.5 ? h.drag(0.58, 0.84, q0(-14, 13), q0(12, 13)) : 0;
+    const q = (x: number, y: number) => q0(x + 26 * move, y);
+    // (The screen behind it.)
+    card(s, q0, -22, -15, 22, 15, "#1d2027", -2);
+    card(s, q, -18, -12, -10, 14, "#2b2e35", -1);
+    const loose = t > 0.12 && t < 0.5;
+    if (loose) s.path([q(-18.5, -12.5), q(-9.5, -12.5), q(-9.5, 14.5), q(-18.5, 14.5)], ADD, true, true, 1.2, 8);
+    // Grip dots at the top.
+    for (const dx of [-15.5, -14, -12.5]) card(s, q, dx, 12, dx + 0.8, 12.8, "#9aa2b0", 1);
+    const held = h.tap(0.04, 0.12, q0(-14, 6.5));
+    const k = held && t < 0.5 ? h.drag(0.18, 0.4, q0(-14, 6.5), q0(-14, -3.5)) : t >= 0.5 ? 1 : 0;
+    const slots = [6.5, 1.5, -3.5, -8.5];
+    const colors = [PICK, "#6b7280", "#6b7280", "#6b7280"];
+    // (The first goes to the third place; the two under it come up one each.)
+    const yOf = (i: number) => (i === 0 ? lerp(slots[0], slots[2], k) : i === 1 || i === 2 ? lerp(slots[i], slots[i - 1], k) : slots[i]);
+    colors.forEach((c, i) => card(s, q, -16.5, yOf(i) - 1.8, -11.5, yOf(i) + 1.8, c, 2));
+    if (loose) s.text(q(-14, -12), "+", ADD);
+    if (t > 0.86) s.text(q0(12, -14), "docked", ADD);
+  },
   // ---------------------------------------------------------------- a sketch's
   "sk-slot": (t: number, s: Scene) => {
     pad(s);
@@ -4229,7 +4254,8 @@ const buttonAt = (target: EventTarget | null): HTMLElement | null =>
 function pictureOf(el: HTMLElement): { d: { demo: Demo; ms: number }; name: string } | null {
   const said = el.getAttribute("aria-label") ?? (el as HTMLElement & { word?: { label?: string } }).word?.label ?? ((el.dataset.left ?? el.dataset.right) ? el.title.replace(/ ?[(:].*$/, "") : "");
   // (A button at the side of the screen - Isolate, Fit, Display - by its own id, whatever tool is in use.)
-  const side = el.dataset.left ?? el.dataset.right;
+  // (One you put on a bar - by its tool's own picture - has data-demo.)
+  const side = el.dataset.demo ? undefined : (el.dataset.left ?? el.dataset.right);
   const d = side ? (DEMOS[SAME[`ui-${side}`] ?? `ui-${side}`] ? { demo: DEMOS[SAME[`ui-${side}`] ?? `ui-${side}`], ms: 0 } : null) : demoFor(el.dataset.tool ?? el.dataset.demo ?? el.dataset.key ?? "", said);
   return d ? { d, name: said || (el.textContent ?? "").replace(/[\u25be\u203a]/g, "").trim() } : null;
 }

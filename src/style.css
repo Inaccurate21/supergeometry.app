@@ -12594,7 +12594,9 @@ body.voice-on #more-btn::after {
   outline-offset: 2px;
 }
 .bar-arranging > [data-left],
-.bar-arranging > [data-right] {
+.bar-arranging > [data-right],
+.bar-arranging > [data-top],
+.bar-arranging > [data-own] {
   position: relative;
   transition: transform 0.14s ease;
   touch-action: none;
@@ -12614,9 +12616,15 @@ body.voice-on #more-btn::after {
   color: var(--muted);
   font-size: 13px;
   letter-spacing: -2px;
-  cursor: ns-resize;
+  cursor: move;
   touch-action: none;
   user-select: none;
+}
+#topbar > .bar-arr-grip,
+.own-bar:not(.own-vert) > .bar-arr-grip {
+  height: auto;
+  width: 18px;
+  align-self: stretch;
 }
 .bar-arr-done {
   min-height: 30px;
@@ -12717,4 +12725,177 @@ body.voice-on #more-btn::after {
 }
 .rb-panel[data-panel="favs"] .rb-cap {
   color: var(--accent);
+}
+
+/* The bars made yours (src/ui/ownBars.ts): any size, names or not, one column or two, a grip while unlocked, moved
+   anywhere (floating) or docked at an edge; bars of your own. */
+#left-col > *,
+#right-col > *,
+.own-bar > * {
+  zoom: var(--bar-zoom, 1);
+}
+.bar-nolabels .right-label {
+  display: none;
+}
+.bar-nolabels > .right-btn {
+  min-height: 36px;
+}
+#left-col.bar-cols-2,
+#right-col.bar-cols-2,
+.own-bar.own-vert.bar-cols-2 {
+  display: grid !important;
+  grid-template-columns: repeat(2, auto);
+}
+.own-bar:not(.own-vert).bar-cols-2 {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(2, auto);
+}
+.bar-cols-2 > .bar-grip,
+.bar-cols-2 > .bar-arr-grip,
+.bar-cols-2 > .bar-arr-done {
+  grid-column: 1 / -1;
+}
+.own-bar:not(.own-vert).bar-cols-2 > .bar-grip,
+.own-bar:not(.own-vert).bar-cols-2 > .bar-arr-grip,
+.own-bar:not(.own-vert).bar-cols-2 > .bar-arr-done {
+  grid-column: auto;
+  grid-row: 1 / -1;
+}
+html body #left-col.bar-float.bar-float,
+html body #right-col.bar-float.bar-float,
+.own-bar.bar-dragging {
+  left: var(--fx) !important;
+  top: var(--fy) !important;
+  right: auto !important;
+  bottom: auto !important;
+  transform: none !important;
+  translate: none !important;
+}
+html body #left-col.bar-float.bar-float,
+html body #right-col.bar-float.bar-float {
+  visibility: visible;
+  max-height: calc(100vh - 16px);
+}
+.bar-dragging {
+  opacity: 0.88;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  transition: none !important;
+}
+.bar-dragging[data-near="left"],
+.bar-dragging[data-near="right"],
+.bar-dragging[data-near="top"],
+.bar-dragging[data-near="bottom"] {
+  outline: 2px dashed var(--accent);
+  outline-offset: 3px;
+}
+.own-bar {
+  position: fixed;
+  z-index: 11;
+  display: flex;
+  gap: 2px;
+  background: var(--chrome);
+  border-radius: var(--radius);
+  padding: 4px;
+}
+.own-bar.own-vert {
+  flex-direction: column;
+}
+.own-bar[hidden],
+body.presenting .own-bar,
+body.headset .own-bar {
+  display: none !important;
+}
+.bar-grip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 18px;
+  min-width: 18px;
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  border-radius: 6px;
+  order: -2;
+}
+.bar-grip:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--accent);
+}
+.bar-grip svg {
+  width: 16px;
+  height: 16px;
+}
+#left-col > .bar-grip svg,
+#right-col > .bar-grip svg,
+.own-vert > .bar-grip svg {
+  transform: rotate(90deg);
+}
+.bar-arranging > .bar-grip {
+  display: none;
+}
+.own-btn.dim {
+  opacity: 0.45;
+}
+.own-glyph {
+  font-size: 18px;
+  line-height: 20px;
+}
+.own-bar:not(.own-vert) > .right-btn {
+  width: auto;
+  min-width: 54px;
+  padding: 0 4px;
+}
+#topbar > * {
+  zoom: var(--top-zoom, 1);
+}
+#topbar.top-compact .brand {
+  width: auto;
+}
+#topbar.top-compact .brand-name {
+  display: none;
+}
+.top-own {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+  min-height: 36px;
+}
+.top-own svg {
+  width: 20px;
+  height: 20px;
+}
+.top-own .right-label {
+  display: none;
+}
+.top-own.on {
+  color: var(--accent);
+}
+.bars-cfg-val {
+  min-width: 44px;
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.bars-cfg-name {
+  flex: 1;
+  min-width: 0;
+  background: var(--field, rgba(255, 255, 255, 0.06));
+  color: inherit;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.12));
+  border-radius: 7px;
+  padding: 6px 8px;
+  font: inherit;
+}
+.bars-cfg-acts {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.bars-cfg-tabs {
+  flex-wrap: wrap;
+}
+.text-btn.danger {
+  color: var(--danger, #e5484d);
 }
