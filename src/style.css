@@ -12064,6 +12064,7 @@ body.ribbon-ui.items-open #left-col {
 }
 #ribbon {
   position: fixed;
+  top: calc(6px + var(--safe-t0));
   left: calc(8px + var(--safe-l));
   right: calc(8px + var(--safe-r));
   z-index: 34;
@@ -12396,4 +12397,59 @@ body.rb-idle #sentence-thread {
   html[data-screen="phone"] body.sentence-ui.ribbon-ui #undo-dock {
     bottom: calc(8px + var(--safe-b)) !important;
   }
+}
+
+/* The top bar inside the ribbon (its first row): File, the projects' tabs, Browser, History, More - flat, as the
+   ribbon's own, one whole with it. */
+.rb-head {
+  display: flex;
+  min-width: 0;
+  border-bottom: 1px solid var(--line);
+}
+html body #ribbon #topbar {
+  position: relative !important;
+  left: auto !important;
+  top: auto !important;
+  right: auto !important;
+  max-width: none !important;
+  width: 100%;
+  min-width: 0;
+  transform: none !important;
+  padding: 3px 4px;
+  gap: 2px;
+  background: none;
+  box-shadow: none;
+  border: 0;
+  z-index: auto;
+}
+#ribbon #topbar .text-btn,
+#ribbon #topbar .brand,
+#ribbon #topbar .project-name {
+  background: transparent;
+  box-shadow: none;
+  border-color: transparent;
+  min-height: 30px;
+}
+#ribbon #topbar .text-btn:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+#ribbon #topbar .project-name {
+  background: rgba(255, 255, 255, 0.04);
+}
+#ribbon #topbar .brand {
+  width: auto;
+  min-width: 0;
+  font-size: 15px;
+  padding: 0 8px;
+}
+#ribbon #topbar .menu {
+  z-index: 3000;
+}
+#ribbon #topbar .brand {
+  line-height: 30px;
+  margin-right: 2px;
+}
+#ribbon #topbar .project-name {
+  height: 30px;
+  line-height: 30px;
 }

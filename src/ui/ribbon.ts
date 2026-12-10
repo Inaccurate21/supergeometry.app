@@ -139,6 +139,9 @@ export class Ribbon {
   readonly root = h("div", "");
   private readonly tabs = h("div", "rb-tabs");
   private readonly body = h("div", "rb-body");
+  /** The top bar itself, inside the ribbon while it is on (File, the projects' tabs, Browser, History, More): one whole. */
+  private readonly head = h("div", "rb-head");
+  private topHome: { parent: Node; next: Node | null } | null = null;
   private menu: HTMLElement | null = null;
   private sig = "";
   private tab = 0;
@@ -150,17 +153,12 @@ export class Ribbon {
     shown = this;
     this.root.id = "ribbon";
     this.root.hidden = true;
-    this.root.append(this.tabs, this.body);
+    this.root.append(this.head, this.tabs, this.body);
     document.body.append(this.root);
-    for (const type of [
-      "pointerdown",
-      "pointerup",
-      "click",
-      "dblclick",
-      "wheel",
-    ] as const)
-      this.root.addEventListener(type, (e) => e.stopPropagation());
+    for (const type of ["dblclick", "wheel"] as const) this.root.addEventListener(type, (e) => e.stopPropagation());
     this.root.addEventListener("contextmenu", (e) => {
+      // (The top bar's own part of it: its own window, Customize bars.)
+      if (this.head.contains(e.target as Node)) return;
       e.preventDefault();
       e.stopPropagation();
       ribbonConfig();
@@ -213,6 +211,7 @@ export class Ribbon {
   draw(): void {
     const on = this.on;
     document.body.classList.toggle("ribbon-ui", on);
+    this.dock(on);
     if (!on) {
       if (!this.root.hidden) {
         this.root.hidden = true;
@@ -511,20 +510,33 @@ export class Ribbon {
   }
 
   /** Under the top bar; what is below it (the view cube, the browser, the bars at the sides) moves down by its height. */
+  /** The top bar moved into the ribbon (its first row) while it is on, and back to its place when it is off. */
+  private dock(on: boolean): void {
+    const bar = document.getElementById("topbar");
+    if (!bar) return;
+    if (on && bar.parentNode !== this.head) {
+      this.topHome = { parent: bar.parentNode!, next: bar.nextSibling };
+      this.head.append(bar);
+      // (The camera's gap on an Android phone is worked out again for the bar where it is now.)
+      dispatchEvent(new Event("resize"));
+    } else if (!on && bar.parentNode === this.head && this.topHome) {
+      this.topHome.parent.insertBefore(bar, this.topHome.next);
+      this.topHome = null;
+      dispatchEvent(new Event("resize"));
+    }
+  }
+
   private place(): void {
     if (this.root.hidden) return;
-    const top = document.getElementById("topbar")?.getBoundingClientRect();
-    const t = Math.round((top?.bottom ?? 48) + 4);
-    if (this.root.style.top !== `${t}px`) this.root.style.top = `${t}px`;
-    // (Folded and opened: over the view, nothing moves for it.)
-    const hgt = this.peek ? this.tabs.offsetHeight : this.root.offsetHeight;
-    const v = `${hgt + 4}px`;
-    if (document.body.style.getPropertyValue("--rib-h") !== v)
-      document.body.style.setProperty("--rib-h", v);
-    // (Beside the top bar: from the top bar's own top down to under the ribbon.)
-    const vb = `${Math.max(0, Math.round(t + hgt + 4 - (top?.top ?? 8) - (this.peek ? hgt - this.tabs.offsetHeight : 0)))}px`;
-    if (document.body.style.getPropertyValue("--rib-hb") !== vb)
-      document.body.style.setProperty("--rib-hb", vb);
+    const r = this.root.getBoundingClientRect();
+    // (Its top is the top bar's place - the stylesheet's; what was under the top bar, at 52, and what was beside it,
+    // at 8, both go under the ribbon. Folded and opened: over the view, nothing moves for it.)
+    const base = r.top - 8;
+    const bottom = this.peek ? this.body.getBoundingClientRect().top - 2 : r.bottom;
+    const v = `${Math.max(0, Math.round(bottom + 4 - 52 - base))}px`;
+    if (document.body.style.getPropertyValue("--rib-h") !== v) document.body.style.setProperty("--rib-h", v);
+    const vb = `${Math.max(0, Math.round(bottom + 4 - 8 - base))}px`;
+    if (document.body.style.getPropertyValue("--rib-hb") !== vb) document.body.style.setProperty("--rib-hb", vb);
     if (this.menu) this.closeMenu();
   }
 
