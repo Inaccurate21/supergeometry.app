@@ -386,7 +386,18 @@ function computePrims(prims: Prim[]): Arrangement {
 
   // ---- components (union-find over nodes)
   const parent = nodes.map((_, i) => i);
-  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  // (Round a loop, not calling itself: an outline of 20000 points joined end to end was a chain that deep, and the
+  // sketch's shapes could not be worked out at all.)
+  const find = (i: number): number => {
+    let r = i;
+    while (parent[r] !== r) r = parent[r];
+    while (parent[i] !== r) {
+      const up = parent[i];
+      parent[i] = r;
+      i = up;
+    }
+    return r;
+  };
   for (const pc of pieces) parent[find(pc.n0)] = find(pc.n1);
   const comp = (c: { hs: number[] }) => find(from(c.hs[0]));
 

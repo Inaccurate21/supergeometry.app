@@ -85,4 +85,19 @@ for (const [name, es, expected] of cases) {
     console.log(ok ? "ok  " : "FAIL", name, `${arr.regions.length} regions, ${Math.round(ms)} ms`);
   }
 }
+{
+  // One outline of 20000 points (a contour from a drawing): its shape is found (it ran out of stack).
+  const n = 20000;
+  const points = Array.from({ length: n }, (_, i): [number, number] => [50 * Math.cos((2 * Math.PI * i) / n), 50 * Math.sin((2 * Math.PI * i) / n)]);
+  let area = NaN;
+  try {
+    area = arrangement([{ id: "p", kind: "polyline", closed: true, points }]).regions.reduce((s, r) => s + r.area, 0);
+  } catch {
+    // (Below: no area.)
+  }
+  const want = (n / 2) * 2500 * Math.sin((2 * Math.PI) / n);
+  const ok = Math.abs(area - want) < 1e-6 * want;
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", "an outline of 20000 points: one shape", `${area} (${want})`);
+}
 process.exit(failed ? 1 : 0);
