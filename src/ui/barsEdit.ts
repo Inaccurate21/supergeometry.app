@@ -53,19 +53,44 @@ export function topEntries(): BarEntry[] {
   return out;
 }
 
-/** The top bar as set: its children's order and the ones taken off. */
+/**
+ * The top bar's parts, each the run of elements that go together: the project's name with the tabs on either side
+ * of it (and the phone's tabs button), File with its menu, and so on. Moved as a whole.
+ */
+function topGroups(bar: HTMLElement): Map<string, HTMLElement[]> {
+  topEntries();
+  const groups = new Map<string, HTMLElement[]>();
+  let current = "";
+  for (const c of Array.from(bar.children) as HTMLElement[]) {
+    if (c.classList.contains("hole-gap")) continue;
+    if (c.dataset.top) current = c.dataset.top;
+    // (What has no id of its own - the tabs, Enter VR - goes with the part before it; the tabs before the name, with it.)
+    else if (!current || c.classList.contains("tab-pre")) current = c.classList.contains("tab-pre") ? "project" : current || "brand";
+    if (!groups.has(current)) groups.set(current, []);
+    groups.get(current)!.push(c);
+  }
+  return groups;
+}
+
+/**
+ * The top bar as set: its parts in your order (the elements themselves moved, so what reads the bar from left to
+ * right - the Android app's gap for the camera, the tabs - sees it as it is shown), and the ones taken off.
+ */
 export function applyTopBar(): void {
   const bar = document.getElementById("topbar");
   if (!bar) return;
-  const list = ordered("top", topEntries());
-  list.forEach((e, i) => {
-    const c = bar.querySelector<HTMLElement>(`:scope > [data-top="${e.id}"]`);
-    if (!c) return;
-    c.style.order = String(i);
-    c.classList.toggle("bar-off", !e.fixed && hiddenOn("top", e.id));
-  });
-  // (What has no place in the list - Enter VR - stays at the end.)
-  for (const c of Array.from(bar.children) as HTMLElement[]) if (!c.dataset.top) c.style.order = String(list.length);
+  const entries = topEntries();
+  for (const e of entries) bar.querySelector<HTMLElement>(`:scope > [data-top="${e.id}"]`)?.classList.toggle("bar-off", !e.fixed && hiddenOn("top", e.id));
+  // (Nothing of yours set: left as the app makes it.)
+  if (!(settings.value.topBarOrder as string[]).length) return;
+  const want = ordered("top", entries).map((e) => e.id);
+  const groups = topGroups(bar);
+  const now = [...groups.keys()].filter((k) => want.includes(k));
+  if (now.join() === want.filter((k) => groups.has(k)).join()) return;
+  // (The camera's gap is worked out again once the bar has changed.)
+  bar.querySelector(":scope > .hole-gap")?.remove();
+  for (const id of want) for (const el of groups.get(id) ?? []) bar.append(el);
+  for (const [id, els] of groups) if (!want.includes(id)) for (const el of els) bar.append(el);
 }
 
 /** The right bar as set: order, the ones taken off, moved up or down. */

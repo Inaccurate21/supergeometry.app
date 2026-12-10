@@ -12006,3 +12006,25 @@ body.sn-open #sentence {
 .accent-sw.on::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 2px solid var(--text); }
 html[data-theme="light"] .accent-sw { filter: invert(1) hue-rotate(180deg); }
 html[data-theme="light"] .accent-sw.on::after { border-color: #000; }
+
+/* The Android app, a camera hole in the middle of the top: the top bar's buttons made tighter when they would
+   not fit beside it otherwise (src/android.ts). */
+html.android-app #topbar.tight .text-btn {
+  padding-left: 4px !important;
+  padding-right: 4px !important;
+  font-size: 12.5px;
+}
+html.android-app #topbar.tight {
+  gap: 2px;
+}
+html.android-app #topbar.tight .project-name {
+  padding-left: 6px !important;
+  padding-right: 18px !important;
+}
+/* Narrow phones: the name gives way (down to a stub) before More is pushed off the screen. */
+@media (max-width: 430px) {
+  html body #topbar .project-name {
+    min-width: 40px;
+    flex: 0 1 auto;
+  }
+}

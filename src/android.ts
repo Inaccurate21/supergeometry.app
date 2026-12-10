@@ -58,6 +58,7 @@ if (native) {
     if (nm) nm.style.maxWidth = nm.style.minWidth = "";
     const br = b.querySelector<HTMLElement>(".brand");
     if (br) br.style.display = "";
+    b.classList.remove("tight");
     if (!insets) return;
     const [, , , , w, hl, , hr, hb] = insets;
     if (!(hr > hl)) return;
@@ -78,20 +79,27 @@ if (native) {
     const vw = window.visualViewport?.width ?? innerWidth;
     const gap = document.createElement("span");
     gap.className = "hole-gap";
-    gap.style.cssText = `flex:none;width:${Math.round(right - left + 2 * PAD)}px;height:1px`;
+    const wide = `${Math.round(right - left + 2 * PAD)}px`;
+    const narrow = `${Math.round(right - left + 6)}px`;
+    gap.style.cssText = `flex:none;width:${wide};height:1px`;
     /** The gap before kids[at], the bar moved under the hole, the name narrowed (the icon hidden) to fit: how far it still sticks out. */
     const fit = (at: number) => {
       if (name) name.style.maxWidth = name.style.minWidth = "";
       if (brand) brand.style.display = "";
+      b.classList.remove("tight");
+      gap.style.width = wide;
       kids[at].before(gap);
       let over = 0;
       // (The name stops getting narrower at its padding: then the icon goes.)
       let lastName = Infinity;
-      for (let i = 0; i < 8; i++) {
+      for (let i = 0; i < 12; i++) {
         b.style.setProperty("--hole-shift", "0px");
         const g = gap.getBoundingClientRect();
         b.style.setProperty("--hole-shift", `${Math.round(centre - (g.left + g.right) / 2)}px`);
-        const r = b.getBoundingClientRect();
+        // (Where the buttons are, not the bar's own box: held to the screen's width, it stays on it while the
+        // buttons run out past its end - More was then off the screen and nothing was narrowed.)
+        const shown = ([...b.children] as HTMLElement[]).map((c) => c.getBoundingClientRect()).filter((q) => q.width > 0);
+        const r = shown.length ? { left: Math.min(...shown.map((q) => q.left)), right: Math.max(...shown.map((q) => q.right)) } : b.getBoundingClientRect();
         over = Math.max(0, 6 - r.left, r.right - (vw - 6));
         if (!over) break;
         const nw = name?.getBoundingClientRect().width ?? 0;
@@ -100,6 +108,10 @@ if (native) {
           name.style.minWidth = "0";
           name.style.maxWidth = `${Math.max(24, nw - 2 * over)}px`;
         } else if (brand && brand.style.display !== "none") brand.style.display = "none";
+        // (Last: the buttons themselves made tighter, rather than More off the screen.)
+        else if (!b.classList.contains("tight")) b.classList.add("tight");
+        // (And then the margin either side of the hole made narrower.)
+        else if (gap.style.width !== narrow) gap.style.width = narrow;
         else break;
       }
       return over;
