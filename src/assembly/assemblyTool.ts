@@ -37,6 +37,8 @@ export class AssemblyTool implements Tool {
   private values: Record<string, number> = {};
   /** 0 to 1: how far the bodies are pulled apart. */
   private exploded = 0;
+  /** The project's pose as it was last read or kept here (a different one since: undone or redone). */
+  private posed = "null";
   private mode: "list" | "add" | "edit" = "list";
   private first: Pick | null = null;
   private editing: string | null = null;
@@ -85,6 +87,7 @@ export class AssemblyTool implements Tool {
     // Where the parts were left.
     this.values = { ...(this.app.store.doc.pose?.values ?? {}) };
     this.exploded = this.app.store.doc.pose?.exploded ?? 0;
+    this.posed = JSON.stringify(this.app.store.doc.pose ?? null);
     const s = this.start;
     this.start = undefined;
     if (s && s.a.body !== s.b.body) this.make(this.pickOf(s.a.body, s.a.face), this.pickOf(s.b.body, s.b.face));
@@ -98,6 +101,7 @@ export class AssemblyTool implements Tool {
     for (const j of this.joints) if (Math.abs(this.values[j.id] ?? 0) > 1e-9) values[j.id] = this.values[j.id];
     const pose = Object.keys(values).length || this.exploded > 0 ? { values, ...(this.exploded > 0 ? { exploded: this.exploded } : {}) } : undefined;
     if (JSON.stringify(pose) === JSON.stringify(this.app.store.doc.pose)) return;
+    this.posed = JSON.stringify(pose ?? null);
     this.app.store.commit((d) => {
       if (pose) d.pose = pose;
       else delete d.pose;
@@ -130,6 +134,10 @@ export class AssemblyTool implements Tool {
   refresh(): void {
     // (A pose undone or redone: the parts go where the project has them.)
     if (!this.dragging) this.values = { ...(this.app.store.doc.pose?.values ?? {}) };
+    // (How far they are pulled apart too, where the pose itself was undone or redone: it stayed as it was, and the
+    // next save wrote it over what Undo brought back. A slide of Explode not kept yet stays while a joint changes.)
+    const now = JSON.stringify(this.app.store.doc.pose ?? null);
+    if (!this.dragging && now !== this.posed) (this.exploded = this.app.store.doc.pose?.exploded ?? 0), (this.posed = now);
     this.show();
     this.render();
   }

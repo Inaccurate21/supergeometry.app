@@ -71,5 +71,21 @@ function appWith(joints: Joint[]) {
   check("a hinge at 90 degrees made a slide: at 0, not slid 90 mm", !doc.pose && !tool.values.h && Math.hypot(...at) < 1e-9, { pose: doc.pose, at });
 }
 
+// ---- Undo brings back how far the parts were pulled apart, and leaving keeps it
+{
+  const { app, doc, tool } = appWith([{ id: "h", name: "Joint 1", type: "hinge", a: "base", b: "door", origin: [0, 0, 0], axis: [0, 0, 1] }]);
+  tool.exploded = 0.5;
+  tool.save();
+  tool.home();
+  app.store.undo();
+  check("exploded half way, Home, Undo: shown half way again", tool.exploded === 0.5, tool.exploded);
+  tool.leave();
+  check("... and leaving keeps it so", doc.pose?.exploded === 0.5, doc.pose);
+  // (An Explode slide not kept yet stays while a joint is changed.)
+  tool.exploded = 0.3;
+  tool.patch("h", { min: 0, max: 45 });
+  check("Explode slid, then a joint's limits changed: still as slid", tool.exploded === 0.3, tool.exploded);
+}
+
 console.log(failed ? `${failed} FAILED` : "all passed");
 process.exit(failed ? 1 : 0);
