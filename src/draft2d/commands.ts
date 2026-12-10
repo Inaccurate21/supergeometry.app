@@ -116,7 +116,7 @@ const LINE: CommandDef = {
   label: "Line",
   group: "Draw",
   icon: "line",
-  hint: "Pick points one after another; Enter ends, C closes, U takes the last back",
+  hint: "Click points one after another (type a length, Tab for the angle). Click the first point again to close; double click, right click or Done ends",
   run: async (c) => {
     const first = await point(c, "First point");
     const pts: V2[] = [first];
@@ -141,6 +141,11 @@ const LINE: CommandDef = {
       }
       if (!isPoint(p)) continue;
       if (dist(p, at) < 1e-12) continue;
+      // Back on the first point: the shape closed, and the line done (as a sketch's line).
+      if (pts.length >= 3 && dist(p, pts[0]) < 1e-9) {
+        change(c, [], [{ id: entId(), ...c.like(), t: "line", a: at, b: pts[0] }]);
+        break;
+      }
       const e: Ent2D = { id: entId(), ...c.like(), t: "line", a: at, b: p };
       change(c, [], [e]);
       made.push(e.id);
@@ -155,7 +160,7 @@ const PLINE: CommandDef = {
   label: "Polyline",
   group: "Draw",
   icon: "polyline",
-  hint: "Pick points; A switches to arcs, L back to lines, C closes, W sets its width, Enter ends",
+  hint: "Click points; Arc and Line switch what comes next, the first point again closes it; double click, right click or Done ends",
   run: async (c) => {
     const pts: V2[] = [await point(c, "Start point")];
     const bulge: number[] = [];
@@ -207,6 +212,11 @@ const PLINE: CommandDef = {
           if (arcs) bulge.push(arcBulgeTo(at, pts[0]));
           closed = true;
         }
+        break;
+      } else if (isPoint(p) && pts.length >= 3 && dist(p, pts[0]) < 1e-9) {
+        // Back on the start: closed, and done.
+        if (arcs) bulge.push(arcBulgeTo(at, pts[0]));
+        closed = true;
         break;
       } else if (isPoint(p) && dist(p, at) > 1e-12) {
         bulge.push(arcs ? arcBulgeTo(at, p) : 0);

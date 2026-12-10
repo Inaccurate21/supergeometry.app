@@ -20,6 +20,15 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-10",
+    version: "1.10.32.0",
+    added: [
+      "2D design: the tools on a ribbon at the top on a computer (Draw, Modify, Annotate, Layers, Inquiry, View), at the left on a phone; no command line any more - a tool's question and its options as buttons over the drawing, and a tool's name typed anywhere finds it.",
+      "2D design draws as a sketch does: a line is clicked point after point, its length and angle typed in boxes by the pointer (Tab between them, Enter to place), the first point clicked again closes the shape; a double click, a right click or Done ends it, and drawing tools stay on for the next shape until Esc.",
+      "2D design on a phone: the length and angle boxes wait under the question, out of the finger's way; a tap on the question shows how the tool works.",
+    ],
+  },
+  {
+    date: "2026-12-10",
     version: "1.10.31.0",
     added: [
       "2D design: a 2D / 3D switch in the top bar opens a drafting space of its own - commands typed by name or short alias (L, PL, C, A, REC, POL, EL, SPL, H, T, MT, DLI, TR, EX, O, F, CHA, AR, M, CO, RO, SC, MI, S, LEN, BR, J, X, MA, AL, DIV, ME, LA…) with their options as buttons, Enter to repeat, Esc to call off; object snaps (end, middle, centre, quadrant, intersection, perpendicular, tangent, extension, nearest), ortho, polar tracking, grid and snap; picking by tap, window and crossing window, grips to drag points; copy and paste.",

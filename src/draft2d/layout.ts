@@ -1,0 +1,57 @@
+/**
+ * 2D design's tools as they are laid out: the ribbon's tabs and groups (a computer's), and which tools stay on after
+ * a shape is done - as the 3D sketch's drawing tools do, until Esc or another tool.
+ */
+
+/** Tabs, each with its groups of commands (the first of a group a big button). */
+export const RIBBON: [string, [string, string[]][]][] = [
+  [
+    "Draw",
+    [
+      ["Lines", ["LINE", "PLINE", "SPLINE", "XLINE", "RAY", "POINT"]],
+      ["Shapes", ["RECTANG", "CIRCLE", "ARC", "POLYGON", "ELLIPSE", "SLOT", "DONUT"]],
+      ["Fill and blocks", ["HATCH", "BLOCK", "INSERT"]],
+    ],
+  ],
+  [
+    "Modify",
+    [
+      ["Move", ["MOVE", "COPY", "ROTATE", "SCALE", "MIRROR", "ALIGN", "STRETCH"]],
+      ["Change", ["TRIM", "EXTEND", "OFFSET", "FILLET", "CHAMFER", "LENGTHEN", "BREAK", "BREAKATPOINT", "JOIN", "EXPLODE"]],
+      ["More", ["ARRAY", "DIVIDE", "MEASURE", "MATCHPROP", "OVERKILL", "ERASE"]],
+    ],
+  ],
+  [
+    "Annotate",
+    [
+      ["Dimensions", ["DIMLINEAR", "DIMALIGNED", "DIMANGULAR", "DIMRADIUS", "DIMDIAMETER", "DIMARC", "DIMORDINATE", "DIMCONTINUE", "DIMBASELINE"]],
+      ["Text", ["MTEXT", "TEXT", "MLEADER", "TABLE", "REVCLOUD", "FIND"]],
+    ],
+  ],
+  [
+    "Layers",
+    [
+      ["Layers", ["LAYER", "LAYMCUR", "LAYMCH", "LAYISO", "LAYUNISO", "LAYOFF", "LAYON", "LAYFRZ", "LAYLCK", "LAYULK"]],
+      ["Look", ["MATCHPROP", "PROPERTIES"]],
+    ],
+  ],
+  [
+    "Inquiry",
+    [["Measure", ["DIST", "AREA", "ID", "LIST"]]],
+  ],
+  [
+    "View",
+    [
+      ["Zoom", ["ZOOM"]],
+      ["Select", ["SELECTALL", "SELECTSIMILAR"]],
+      ["Drawing", ["UNITS", "UNDO", "REDO"]],
+      ["Output", ["PLOT", "DXFOUT", "DXFIN"]],
+    ],
+  ],
+];
+
+/** Tools that start again when a shape is done (Esc, or Enter at their first point, puts them away). */
+export const STICKY = new Set([
+  "LINE", "PLINE", "SPLINE", "XLINE", "RAY", "POINT", "RECTANG", "CIRCLE", "ARC", "POLYGON", "ELLIPSE", "SLOT", "DONUT", "HATCH",
+  "TEXT", "MTEXT", "MLEADER", "REVCLOUD", "DIMLINEAR", "DIMALIGNED", "DIMANGULAR", "DIMRADIUS", "DIMDIAMETER", "DIMARC", "DIMORDINATE",
+]);

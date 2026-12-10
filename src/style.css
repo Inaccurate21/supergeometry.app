@@ -13140,20 +13140,6 @@ body.d2-on #toast {
   font-size: 12px;
   white-space: nowrap;
 }
-.d2-hint {
-  position: absolute;
-  left: 50%;
-  top: 8px;
-  transform: translateX(-50%);
-  max-width: min(560px, calc(100% - 24px));
-  padding: 5px 12px;
-  border-radius: 8px;
-  background: rgba(20, 22, 26, 0.85);
-  color: #dfe3ea;
-  font-size: 12.5px;
-  pointer-events: none;
-  text-align: center;
-}
 .d2-viewbtns { position: absolute; right: 8px; bottom: 8px; display: flex; flex-direction: column; gap: 4px; }
 .d2-viewbtns > button,
 .d2-zbtn {
@@ -13238,68 +13224,193 @@ body.d2-on #toast {
 }
 .d2-prop-info { font-variant-numeric: tabular-nums; }
 .d2-prop-sep { font-weight: 600; margin: 12px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
-.d2-cmd {
-  position: relative;
-  background: #15171b;
-  border-top: 1px solid var(--line);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+/* The tools on a ribbon (a computer's): tabs, then groups of buttons - the first one big. */
+.d2-ribbon { background: var(--chrome-solid); border-bottom: 1px solid var(--line); flex: none; }
+.d2-ribbon[hidden] { display: none; }
+.d2-rtabs { display: flex; gap: 2px; padding: 3px calc(8px + var(--safe-r)) 0 calc(8px + var(--safe-l)); overflow-x: auto; scrollbar-width: none; }
+.d2-rtab {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  padding: 5px 12px;
+  border-radius: 7px 7px 0 0;
+  font: inherit;
   font-size: 12.5px;
+  cursor: pointer;
+  white-space: nowrap;
 }
-.d2-history { max-height: 72px; overflow-y: auto; padding: 4px calc(10px + var(--safe-r)) 0 calc(10px + var(--safe-l)); color: #b9c0cc; user-select: text; }
-.d2-hline { white-space: pre-wrap; line-height: 1.45; }
-.d2-echo { color: #8fa3bf; }
-.d2-muted { color: #7b8494; }
-.d2-err { color: #ff8787; }
-.d2-cmdline { display: flex; align-items: center; gap: 6px; padding: 4px calc(10px + var(--safe-r)) 6px calc(10px + var(--safe-l)); flex-wrap: wrap; }
-.d2-prompt { color: #e9ecef; white-space: nowrap; }
-.d2-kws { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.d2-rtab:hover { color: var(--text); }
+.d2-rtab.on { color: var(--text); background: rgba(127, 127, 127, 0.14); box-shadow: inset 0 -2px 0 var(--accent); }
+.d2-rbody { display: flex; gap: 0; padding: 4px calc(8px + var(--safe-r)) 2px calc(8px + var(--safe-l)); overflow-x: auto; scrollbar-width: thin; background: rgba(127, 127, 127, 0.06); }
+.d2-rgroup { display: flex; flex-direction: column; padding: 0 8px; border-right: 1px solid var(--line); flex: none; }
+.d2-rgroup:last-child { border-right: 0; }
+.d2-ritems { display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, 24px); gap: 1px 2px; align-items: center; }
+.d2-rgname { font-size: 10px; color: var(--muted); text-align: center; padding-top: 2px; white-space: nowrap; }
+.d2-rbtn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 6px 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.d2-rbtn svg { width: 16px; height: 16px; flex: none; }
+.d2-rbtn.big { grid-row: 1 / span 3; height: 74px; flex-direction: column; justify-content: center; gap: 4px; padding: 2px 8px; min-width: 58px; }
+.d2-rbtn.big svg { width: 28px; height: 28px; }
+.d2-rbtn:hover { background: rgba(127, 127, 127, 0.18); }
+.d2-rbtn.on { background: var(--accent); color: #fff; }
+
+/* What a tool asks: at the top of the drawing, its options as buttons. */
+.d2-ask {
+  position: absolute;
+  left: 50%;
+  top: 8px;
+  transform: translateX(-50%);
+  max-width: min(680px, calc(100% - 24px));
+  padding: 6px 10px 7px;
+  border-radius: 10px;
+  background: rgba(24, 27, 32, 0.94);
+  border: 1px solid #343b47;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  color: #e9ecef;
+  text-align: center;
+  z-index: 3;
+}
+.d2-ask[hidden] { display: none; }
+.d2-ask-text { font-weight: 600; font-size: 13.5px; }
+.d2-ask-hint { color: #9aa4b2; font-size: 12px; margin-top: 2px; line-height: 1.35; }
+.d2-ask-hint[hidden] { display: none; }
+.d2-ask-btns { display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; margin-top: 6px; }
+.d2-ask-btns:empty { display: none; }
 .d2-kw {
   border: 1px solid #3b4250;
   background: #222730;
-  color: #8ec5ff;
-  border-radius: 5px;
-  padding: 1px 7px;
+  color: #cfe3ff;
+  border-radius: 7px;
+  padding: 3px 11px;
+  min-height: 28px;
   cursor: pointer;
   font: inherit;
+  font-size: 12.5px;
 }
 .d2-kw:hover { background: #2c3340; }
-.d2-input {
-  flex: 1;
-  min-width: 140px;
+.d2-kw.d2-done { background: var(--accent); border-color: transparent; color: #fff; }
+.d2-kw.d2-cancel { color: #c9ced6; }
+.d2-ask-in {
+  min-width: 220px;
   min-height: 28px;
+  border: 1px solid #4d8bff;
+  border-radius: 7px;
+  background: #15171b;
+  color: #fff;
+  padding: 0 8px;
+  font: inherit;
+}
+/* What a tool says: under the question, for a while. */
+.d2-msgs { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); margin-top: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; z-index: 2; max-width: min(640px, calc(100% - 24px)); }
+.d2-ask:not([hidden]) ~ .d2-msgs { top: auto; bottom: 52px; }
+.d2-msg {
+  pointer-events: auto;
+  padding: 5px 12px;
+  border-radius: 8px;
+  background: rgba(20, 22, 26, 0.9);
+  color: #dfe3ea;
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  user-select: text;
+  cursor: pointer;
+  transition: opacity 0.35s;
+}
+.d2-msg.gone { opacity: 0; }
+.d2-msg.d2-muted { color: #aab2bf; }
+.d2-msg.d2-err { color: #ffb3b3; border: 1px solid rgba(255, 107, 107, 0.45); }
+/* The sizes by the pointer (length and angle, X and Y), typed into while drawing. */
+.d2-dyn {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 2px 1px 6px;
+  border-radius: 6px;
+  background: rgba(20, 22, 26, 0.92);
+  border: 1px solid #4a5160;
+  z-index: 3;
+  cursor: text;
+}
+.d2-dyn[hidden] { display: none; }
+.d2-dyn-lab { color: #9aa4b2; font-size: 11px; white-space: nowrap; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+.d2-dyn-in {
+  width: 64px;
+  height: 22px;
   border: 0;
   outline: none;
   background: transparent;
   color: #fff;
-  font: inherit;
+  font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  padding: 0 3px;
 }
-.d2-sugg {
+.d2-dyn.on { border-color: #4d8bff; box-shadow: 0 0 0 2px rgba(77, 139, 255, 0.3); }
+.d2-dyn.held { border-color: #ffd43b; }
+.d2-dyn.held .d2-dyn-in { color: #ffe066; }
+.d2-dyn.bad { border-color: #ff6b6b; }
+.d2-angarc { fill: none; stroke: rgba(255, 255, 255, 0.55); stroke-width: 1; }
+.d2-angref { fill: none; stroke: rgba(255, 255, 255, 0.3); stroke-width: 1; stroke-dasharray: 3 3; }
+/* A tool found by its name typed. */
+.d2-find {
   position: absolute;
-  bottom: 100%;
-  left: calc(10px + var(--safe-l));
-  min-width: 300px;
-  max-width: calc(100% - 20px);
+  left: 0;
+  top: 0;
+  width: 250px;
   background: var(--chrome-solid);
   border: 1px solid var(--line);
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  border-radius: 9px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   overflow: hidden;
-  z-index: 5;
+  z-index: 4;
 }
-.d2-sugg[hidden] { display: none; }
-.d2-sugg-row {
-  display: block;
+.d2-find[hidden] { display: none; }
+.d2-find-in {
   width: 100%;
-  text-align: left;
+  height: 32px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  padding: 0 10px;
+  font: inherit;
+  font-size: 13px;
+  box-sizing: border-box;
+}
+.d2-find-list { max-height: 220px; overflow-y: auto; }
+.d2-find-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
   border: 0;
   background: none;
   color: var(--text);
-  padding: 5px 10px;
+  padding: 6px 10px;
   cursor: pointer;
   font: inherit;
+  font-size: 12.5px;
+  text-align: left;
 }
-.d2-sugg-row.on,
-.d2-sugg-row:hover { background: rgba(77, 139, 255, 0.2); }
+.d2-find-row.on,
+.d2-find-row:hover { background: rgba(77, 139, 255, 0.2); }
+.d2-find-sub { color: var(--muted); font-size: 11px; font-family: ui-monospace, Menlo, Consolas, monospace; }
+.d2-find-none { padding: 8px 10px; color: var(--muted); font-size: 12px; }
 .d2-status {
   display: flex;
   align-items: center;
@@ -13358,9 +13469,14 @@ body.d2-on #toast {
   .d2-work { position: relative; }
   .d2-palette { width: 50px; }
   .d2-pgrid { grid-template-columns: 1fr; }
-  .d2-history { max-height: 48px; }
   .d2-title, .d2-look { display: none; }
   .d2-svg { cursor: default; }
+  .d2-ask { padding: 5px 8px 6px; max-width: calc(100% - 16px); }
+  .d2-ask-text { cursor: pointer; }
+  .d2-ask-text::after { content: " ⓘ"; color: #9aa4b2; font-weight: 400; }
+  .d2-ask:not(.open) .d2-ask-hint { display: none; }
+  .d2-ask-btns { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; }
+  .d2-ask-btns > * { flex: none; }
 }
 @media (pointer: coarse) {
   .d2-svg { cursor: default; }

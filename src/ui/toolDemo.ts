@@ -1913,23 +1913,57 @@ export const DEMOS: Record<string, Demo> = {
       }
     }
   },
-  // 2D design: a dark drafting field; a rectangle drawn by commands, a circle snapped to its middle, one corner
-  // trimmed away, the layers' colours; then a window picked and printed black on a white sheet.
+  // 2D design: a dark drafting field under a ribbon of tools; Line picked, its sides drawn as a sketch's are - the
+  // length and the angle typed in boxes by the pointer - and closed on the first point; a circle snapped to its
+  // middle, the layers' colours; then a window picked and printed black on a white sheet.
   draft2d: (t, s) => {
     const o = add(mul(RIGHT, -39), mul(UP, -21));
     const q = (x: number, y: number): V => add(o, add(mul(RIGHT, 1.5 * x), mul(UP, 1.5 * y)));
-    say(s, t, 0, "Switch to 2D: draw by typing commands (L, C, TR…) or with the tools.");
+    const box = (x0: number, y0: number, x1: number, y1: number, c: string, layer = 9) =>
+      s.face([q(x0, y0), q(x1, y0), q(x1, y1), q(x0, y1)], c, { flat: true, layer });
+    say(s, t, 0, "Switch to 2D: the tools are on a ribbon. Pick Line and click points, as in a sketch.");
+    say(s, t, 0.12, "Type the length, Tab, the angle: boxes by the pointer. The first point again closes the shape.");
     say(s, t, 0.36, "Layers keep the colours, linetypes and widths; snaps catch ends and centres.");
     say(s, t, 0.7, "Print: pick a window, a paper and a scale - black, grey or in colour.");
     s.face([q(0, 0), q(52, 0), q(52, 30), q(0, 30)], "#1e2126", { flat: true, layer: 1 });
+    // The ribbon: tabs and a row of tools, Line lit while it's in use.
+    box(0, 30, 52, 36, "#262a31", 1);
+    const lineOn = t > 0.04 && t < 0.3;
+    const circleOn = t >= 0.3 && t < 0.5;
+    box(1, 31, 6, 35, lineOn ? "#3b82f6" : "#323844");
+    box(7, 31, 12, 35, circleOn ? "#3b82f6" : "#323844");
+    for (let i = 0; i < 5; i++) box(13 + i * 5.2, 31, 17.4 + i * 5.2, 35, "#323844");
+    s.line(q(2, 31.8), q(5, 34.2), "#f4f6fa", false, 1.2, 10);
+    s.path(Array.from({ length: 17 }, (_, i) => q(9.5 + 1.4 * Math.cos((i / 16) * Math.PI * 2), 33 + 1.4 * Math.sin((i / 16) * Math.PI * 2))), "#f4f6fa", false, false, 1.1, 10);
     const printing = span(t, 0.72, 0.9);
     const ink = (c: string) => (printing > 0.5 ? "#111827" : c);
     if (printing > 0.5) s.face([q(4, 2), q(48, 2), q(48, 28), q(4, 28)], "#f4f6fa", { flat: true, layer: 2 });
-    // The rectangle, side by side as it's drawn.
+    // The rectangle, side by side: each with its length and angle in boxes, then back onto the first point.
     const r = span(t, 0.04, 0.28);
-    const corners: V[] = [q(8, 6), q(44, 6), q(44, 24), q(8, 24), q(8, 6)];
-    const shown = Math.floor(r * 4 + 1e-9);
-    if (r > 0) s.path(corners.slice(0, Math.min(5, shown + 1)), ink("#f4f6fa"), false, false, 1.6, 6);
+    const corners: [number, number][] = [[8, 6], [44, 6], [44, 24], [8, 24], [8, 6]];
+    const sides = ["36", "18", "36", "18"];
+    const angles = ["0°", "90°", "180°", "270°"];
+    const k = r * 4;
+    const done = Math.min(4, Math.floor(k + 1e-9));
+    if (r > 0) s.path(corners.slice(0, done + 1).map(([x, y]) => q(x, y)), ink("#f4f6fa"), false, false, 1.6, 6);
+    if (r > 0 && done < 4) {
+      // The side under way: rubber band to the pointer, and the two boxes.
+      const [ax, ay] = corners[done];
+      const [bx, by] = corners[done + 1];
+      const f = Math.min(1, (k - done) * 1.6);
+      const px = ax + (bx - ax) * f;
+      const py = ay + (by - ay) * f;
+      s.line(q(ax, ay), q(px, py), "#8ec5ff", true, 1.2, 7);
+      const mx = (ax + px) / 2 + (ay === by ? 0 : bx > 30 ? 4 : -4);
+      const my = (ay + py) / 2 + (ay === by ? (ay < 15 ? -3 : 3) : 0);
+      const typed = k - done > 0.35;
+      box(mx - 3, my - 1.3, mx + 3, my + 1.3, typed ? "#4b3d0e" : "#15181d", 11);
+      s.text(q(mx, my), typed ? sides[done] : String(Math.round(Math.hypot(px - ax, py - ay))), typed ? "#ffd43b" : "#e9ecef");
+      const gx = ax + (ax < 30 ? 4 : -4);
+      const gy = ay + (ay < 15 ? 3 : -3);
+      box(gx - 3, gy - 1.3, gx + 3, gy + 1.3, "#15181d", 11);
+      s.text(q(gx, gy), angles[done], "#e9ecef");
+    }
     // The circle snapped to the middle, on the red layer.
     const c = span(t, 0.3, 0.5);
     if (c > 0) {
@@ -1942,9 +1976,6 @@ export const DEMOS: Record<string, Demo> = {
     // The window to print (dashed blue), while picking it.
     const w = span(t, 0.62, 0.72);
     if (w > 0 && printing < 0.5) s.path([q(6, 4), q(6 + 40 * w, 4), q(6 + 40 * w, 4 + 22 * w), q(6, 4 + 22 * w), q(6, 4)], "#4d8bff", true, false, 1.2, 8);
-    // The command line.
-    const typed = t < 0.3 ? "REC 0,0 @36,18" : t < 0.5 ? "C  (centre: snapped)" : t < 0.62 ? "LA  Centre" : "PLOT  window 1:2";
-    s.text(q(14, -3), typed, "#8ec5ff");
   },
   bimAssemblies: (t, s) => {
     ground(s);

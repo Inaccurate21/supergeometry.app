@@ -107,6 +107,14 @@ const base = emptyDraft();
   const pl = only(d3, "pline")[0];
   check("PLINE with an arc: closed, one bulge", !!pl && !!pl.closed && (pl.bulge?.filter((g) => g).length ?? 0) === 1, pl);
   check("…the arc tangent to the line before (a half circle)", !!pl && near(Math.abs(pl.bulge![1]), 1, 1e-9), pl?.bulge);
+  // As a sketch's line: the first point clicked again closes the shape and ends it (no answers left over).
+  const { d: dc, said: sc } = await run(base, "L", [[0, 0], [10, 0], [10, 10], [0, 0]]);
+  check("LINE: the first point again closes it and ends", only(dc, "line").length === 3 && !sc.some((m) => m.includes("left over")), sc);
+  const { d: dn } = await run(base, "L", [[0, 0], [10, 0], [0, 0], null]);
+  check("LINE: back onto the first point after one line doesn't close (two lines)", only(dn, "line").length === 2);
+  const { d: dp, said: sp } = await run(base, "PL", [[0, 0], [10, 0], [10, 10], [0, 0]]);
+  const plc = only(dp, "pline")[0];
+  check("PLINE: the first point again closes it", !!plc?.closed && plc.pts.length === 3 && !sp.some((m) => m.includes("left over")), plc);
   const { d: d4 } = await run(base, "C", [[5, 5], 3]);
   check("CIRCLE by centre and radius", only(d4, "circle")[0]?.r === 3);
   const { d: d5 } = await run(base, "C", [[5, 5], "Diameter", 8]);
