@@ -87,7 +87,10 @@ export function patternSpacing(extent: number, fallback = 10): number {
 export function startSize(extent: number, share: number, fallback: number, k = UNIT_MM[units()]): number {
   // (Round in the project's unit: in an inch project a round started at 2 mm, 0.079 in.)
   const v = (extent * share) / k;
-  return Number.isFinite(v) && v > 1e-9 ? Number(v.toPrecision(1)) * k : fallback;
+  if (Number.isFinite(v) && v > 1e-9) return Number(v.toPrecision(1)) * k;
+  // (Nothing to go by: the fallback, round in the unit too. The first extrude of a new inch project started at 10 mm,
+  // 0.394 in.)
+  return k !== 1 && fallback > 0 ? Number((fallback / k).toPrecision(1)) * k : fallback;
 }
 
 /** The next round size down (1, 2, 5 and tens of them): what a tool tries when the size it started with did not fit. */

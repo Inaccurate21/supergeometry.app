@@ -16,6 +16,12 @@ check("nothing to go by: the fallback", startSize(0, 0.1, 1) === 1 && startSize(
   const inch = [startSize(20, 0.1, 1), startSize(254, 0.1, 1), smallerSize(25.4), smallerSize(12.7)].map((v) => +(v / 25.4).toFixed(9));
   setUnits("mm");
   check("inch project: start sizes 0.08 and 1 in, then down through 0.5 and 0.2 in", inch.join() === "0.08,1,0.5,0.2", inch);
+  // Nothing to go by (the first extrude of a new project, no bodies yet): the fallback round in inches too, 0.4 and
+  // 0.04 in (it was 10 mm, 0.394 in). In mm it is the fallback as given.
+  setUnits("in");
+  const none = [startSize(0, 0.25, 10), startSize(0, 0.1, 1)].map((v) => +(v / 25.4).toFixed(9));
+  setUnits("mm");
+  check("inch project, nothing to go by: 0.4 and 0.04 in; mm: 10 and 1", none.join() === "0.4,0.04" && startSize(0, 0.25, 10) === 10 && startSize(0, 0.1, 1) === 1, none);
   // A pattern's first spacing and a sketch corner's first round, too (24 mm and 2 mm were 0.945 and 0.079 in).
   const { patternSpacing, roundSig } = await import("../src/geom");
   setUnits("in");
