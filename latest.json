@@ -1,37 +1,25 @@
 {
- "version": "1.10.28.0",
+ "version": "1.10.29.0",
  "date": "2026-12-10",
  "notes": {
   "pl": [
-   "Wstążka u góry (Więcej → Dostosuj paski albo ustawienia górnego paska): narzędzia w kartach i grupach, jej rozmiar i każda karta, grupa i przycisk do ułożenia po swojemu. Wstążka mieści też Plik, karty otwartych projektów, Przeglądarkę, Historię i Więcej, więc jest jedną całością; gdy jest włączona, dolny pasek pokazuje się tylko przy pracy narzędzia.",
-   "Szkic: Zamknij szczeliny łączy końce, które prawie się stykają; Odsuń boki przesuwa wybrane boki zamkniętego kształtu, każdy o swoją odległość; Szyk po ścieżce układa kopie wzdłuż krzywej; Spirala (równa lub logarytmiczna); Punkty z listy (wpisane lub z CSV); siatka biegunowa do przyciągania; symetria względem punktu.",
-   "Kopiowanie i wklejanie krzywych z jednego szkicu do innego (lub tego samego) razem z wiązaniami; wklejone krzywe są zaznaczone i gotowe do przesunięcia.",
-   "Obraz: Wyprostuj z 4 narożników - stuknij narożniki sfotografowanej kartki, a stanie się płaskim obrazem widzianym na wprost.",
-   "Szyk z listy (CSV): kopie brył w przesunięciach X, Y, Z wpisanych lub wczytanych z pliku.",
-   "Części generowane: radełkowanie na walcu, koła zębate pasowe z paskiem, zawias drukowany w całości; Podpory wydruku pokazują, gdzie wydruk potrzebuje podparcia.",
-   "Złożenie: Krzywka - suwak, który jedzie po obrysie części obracanej przez zawias.",
-   "Analiza naprężeń: Obciążenie w czasie - profil siły (wpisany lub z CSV) daje naprężenie i współczynnik bezpieczeństwa w każdej chwili, na wykresie z granicą plastyczności i w tabeli.",
-   "Produkcja: Frezowanie 2.5D - kieszenie wybrane, ich ściany wykończone, obrys wycięty dookoła, zapis jako G-code razem z czasem obróbki.",
-   "Więcej: kopia zapasowa wszystkich projektów do jednego pliku i ich przywracanie; Prezentuj (zapisane widoki jeden po drugim, na pełnym ekranie); polecenia głosowe; obszary robocze (układy pasków zapisane pod nazwą). Materiały: koszt wydruku - filament, prąd i czas drukarki, każda cena według Ciebie.",
-   "Telefon: Więcej nie wypada już poza górny pasek.",
-   "Analiza naprężeń: ściany utwierdzone mają właściwą nazwę zamiast „Poprawione”; podobnie złącze sztywne."
+   "Szukanie poleceń (S): wpisz, do czego narzędzie służy, nie tylko jego nazwę – „otwór”, „gwint”, „druk”, „masa”… – a pod nagłówkiem pojawią się wszystkie narzędzia, które to potrafią, każde z krótką wskazówką jak. Tak samo na listach wyboru narzędzi do pasków, koła i wstęgi.",
+   "Śruba i nakrętka: śruba dowolnego rozmiaru metrycznego zwykłego lub drobnozwojnego, UNC albo UNF, z łbem sześciokątnym, imbusowym, grzybkowym, stożkowym lub z kołnierzem, wkręt dociskowy albo pręt gwintowany; gwint modelowany lub gładki, także lewy; nakrętka sześciokątna, niska, samohamowna lub kwadratowa i podkładki. Pasowanie: otwory wycięte w łączonych częściach – ciasne, normalne lub luźne albo gwintowane w ostatniej części – łeb schowany w pogłębieniu walcowym lub stożkowym oraz luz do druku podzielony między śrubę i nakrętkę.",
+   "Sześć nowych brył podstawowych: rura, graniastosłup, ostrosłup (z wierzchołkiem lub ścięty), klin, kapsuła i elipsoida – każda to szkic i jego krok, do zmiany później.",
+   "Paski boczne: przytrzymaj przycisk, a pasek się odblokuje – przeciągaj przyciski w nowej kolejności, przesuń pasek wzdłuż krawędzi, × usuwa przycisk; ✓, gdy gotowe.",
+   "Okna: zmieniaj rozmiar każdego okna za krawędzie i rogi (na ekranie dotykowym za dolne rogi); każde zapamiętuje swój rozmiar. Ustawienia → Wygląd: wyłączenie albo przywrócenie wszystkich okien do domyślnych rozmiarów.",
+   "Wstęga: Ulubione – przypnij dowolne narzędzie z listy grupy (pinezką przy nazwie) albo prawym kliknięciem na przycisku; zrób narzędzie przyciskiem grupy lub zostaw tylko na liście; przesuwaj przyciski w lewo i w prawo; nazwy grup włączane lub wyłączane; karty otwierane po wskazaniu."
   ],
   "en": [
-   "Ribbon at the top (More → Customize bars, or the top bar's settings): tools in tabs and groups, its size and every tab, group and button your own. The ribbon also holds File, the open projects' tabs, the Browser, History and More, so it is one whole; while it is on, the bottom bar shows only for a tool at work.",
-   "Sketch: Close Gaps joins ends that nearly meet; Offset Sides moves chosen sides of a closed shape by their own distances; Pattern on Path puts copies along a curve; Spiral (even or logarithmic); Points from a List (typed or CSV); a polar grid to snap to; symmetry about a point.",
-   "Copy and paste curves from one sketch into another (or the same one) with their constraints; the pasted curves are picked, ready to move.",
-   "Image: Straighten from 4 corners - tap the corners of a photographed sheet and it becomes a flat, square-on picture.",
-   "Pattern from a List (CSV): copies of bodies at X, Y, Z offsets typed or read from a file.",
-   "Generated parts: knurl on a cylinder, timing pulleys with their belt, a print-in-place hinge; Print Supports shows where a print needs support.",
-   "Assembly: Cam - a slide that rides on the outline of the part a hinge turns.",
-   "Stress Analysis: Load over time - a force profile (typed or CSV) gives the stress and the safety factor at every moment, charted against yield, with a table.",
-   "Production: Mill 2.5D - pockets cleared and their walls finished, the outline cut round, saved as G-code, with the time it takes.",
-   "More: back up all projects to one file and restore them; Present (saved views one after another, full screen); voice commands; workspaces (bar layouts kept by name). Materials: what a print costs - filament, electricity and the printer's time, each price your own.",
-   "Phone: More is no longer pushed off the top bar.",
-   "Stress Analysis: the faces held still are named so, not like bug fixes; the rigid joint likewise."
+   "Search commands (S): type what a tool is for, not only its name - \"hole\", \"thread\", \"print\", \"weight\"… - and every tool that can do it is listed under a heading, each with a word on how. The same in the lists where tools are chosen for the bars, the wheel and the ribbon.",
+   "Bolt & Nut: a screw of any metric coarse or fine, UNC or UNF size, with a hex, socket, button, countersunk or flange head, a set screw or a threaded rod; the thread modelled or plain, left-hand too; a hex, thin, lock or square nut and washers. The fit: holes cut in the parts it goes through - close, normal or loose, or tapped in the last part - the head sunk in a counterbore or a countersink, and a print play shared between the bolt and the nut.",
+   "Six more basic solids: tube, prism, pyramid (to a point or cut flat), wedge, capsule and ellipsoid - each a sketch and its step, to change later.",
+   "Side bars: hold a button and the bar comes loose - drag buttons into a new order, drag the bar along the edge, × takes one off; ✓ when done.",
+   "Windows: resize any window by its edges and corners (on a touch screen, the bottom corners); each keeps its size. Settings → Appearance: switch it off, or put every window back as it came.",
+   "Ribbon: Favourites - pin any tool from a group's list (the pin by its name) or by right-click on a button; make a tool a button of its group or only in its list; move buttons left and right; group names on or off; tabs that open when pointed at."
   ]
  },
- "zip": "supergeometry-update-1.10.28.0.zip",
+ "zip": "supergeometry-update-1.10.29.0.zip",
  "apk": "supergeometry.apk",
  "apkVersion": "0.10.17.0"
 }
