@@ -1247,9 +1247,9 @@ export class SketchTool implements Tool {
     const R = rings * step;
     const mat = new LineBasicMaterial({ color: 0x6f8fb0, transparent: true, opacity: 0.35, depthTest: false });
     for (let i = 1; i <= rings; i++) {
-      const pts: Vec3[] = [];
-      for (let k = 0; k <= 96; k++) pts.push(sketchToWorld(this.plane, [i * step * Math.cos((k / 96) * Math.PI * 2), i * step * Math.sin((k / 96) * Math.PI * 2)], 0.01) as unknown as Vec3);
-      const l = new Line(new BufferGeometry().setFromPoints(pts as never), mat);
+      const pts: ReturnType<typeof sketchToWorld>[] = [];
+      for (let k = 0; k <= 96; k++) pts.push(sketchToWorld(this.plane, [i * step * Math.cos((k / 96) * Math.PI * 2), i * step * Math.sin((k / 96) * Math.PI * 2)], 0.01));
+      const l = new Line(new BufferGeometry().setFromPoints(pts), mat);
       l.renderOrder = 1;
       this.overlays.push(l);
       view.overlay.add(l);
@@ -1257,7 +1257,7 @@ export class SketchTool implements Tool {
     const n = Math.min(360, Math.round(360 / settings.value.polarSpokes));
     for (let k = 0; k < n; k++) {
       const a = (k * settings.value.polarSpokes * Math.PI) / 180;
-      const l = new Line(new BufferGeometry().setFromPoints([sketchToWorld(this.plane, [0, 0], 0.01), sketchToWorld(this.plane, [R * Math.cos(a), R * Math.sin(a)], 0.01)] as never), mat);
+      const l = new Line(new BufferGeometry().setFromPoints([sketchToWorld(this.plane, [0, 0], 0.01), sketchToWorld(this.plane, [R * Math.cos(a), R * Math.sin(a)], 0.01)]), mat);
       l.renderOrder = 1;
       this.overlays.push(l);
       view.overlay.add(l);
@@ -1280,7 +1280,7 @@ export class SketchTool implements Tool {
       // (On a plane facing the same way: where they lay in space; else where they lay on their own sketch.)
       const same = Math.abs(dot(s.plane.normal, this.plane.normal)) > 0.999999;
       const here = this.plane;
-      const xf = same ? (q: Vec2): Vec2 => toPlane(here, sketchToWorld(s.plane, q) as unknown as Vec3) : undefined;
+      const xf = same ? (q: Vec2): Vec2 => toPlane(here, toWorld(s.plane, q)) : undefined;
       const p = pastedCurves(s.entities, s.constraints ?? [], uid, xf);
       made.push(...p.entities);
       cs.push(...p.constraints);
