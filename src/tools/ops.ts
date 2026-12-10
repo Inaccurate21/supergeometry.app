@@ -5,8 +5,9 @@ import type { ThreadFeature } from "../doc/types";
 import { fillEdgeKey } from "../doc/types";
 import { defaultPitch, sizesFor, threadLabel, threadSize } from "../kernel/threads";
 import type { ThinSide } from "../doc/types";
-import type { AxisFeature, AxisKind, AxisRef, ConnectFeature, EdgeFeature, EdgeRef, ExtrudeFeature, ExtrudeSource, FaceRef, FillFeature, FillToPlaneFeature, ThickenFeature, ImageFeature, LoftFeature, MoveFaceFeature, PathRef, PlaneDef, PlaneFeature, ReplaceFaceFeature, RevolveFeature, ScaleFaceFeature, ShellFeature, SketchFeature, SplitFeature, SweepFeature, TransformFeature, Vec3 } from "../doc/types";
+import type { AxisFeature, AxisKind, AxisRef, ConnectFeature, EdgeFeature, EdgeRef, ExtrudeFeature, ExtrudeSource, FaceRef, FillFeature, FillToPlaneFeature, ThickenFeature, ImageFeature, LoftFeature, MoveFaceFeature, PathRef, PlaneDef, PlaneFeature, ReplaceFaceFeature, RevolveFeature, ScaleFaceFeature, ShellFeature, SketchFeature, SplitFeature, SweepFeature, TransformFeature, Vec2, Vec3 } from "../doc/types";
 import { FRONT, GROUND, RIGHT, add, cross, dist, dot, len, norm, niceStep, patternSpacing, roundSig, scale, startSize, sub, xDirFor } from "../geom";
+import { applyH, homography } from "../sketch/sketchExtras";
 import type { PanelItem, ToolItem } from "../ui/ui";
 import { QuickActions } from "./quickActions";
 import { evaluate, fmtLen } from "../units";
@@ -2142,6 +2143,8 @@ export class TransformOp extends FeatureOp<TransformFeature> {
 
   protected items(): PanelItem[] {
     const o = this.feature.op;
+    // (A pattern from a list has its own tool: ListPatternOp.)
+    if (o.kind === "points") return [];
     const up = () => this.update();
     const copyToggle: PanelItem = { type: "toggle", label: "Copy", value: this.feature.copy, onChange: (v) => ((this.feature.copy = v), this.render(), up()) };
     // With Copy on: Link keeps the copy connected to its original (a freeform
@@ -3805,11 +3808,25 @@ export class ImageOp extends FeatureOp<ImageFeature> {
   private calib: Vec3[] | null = null;
 
   protected hint(): string {
+    if (this.corners) return `Tap the four corners of something square on the photo (a sheet of paper, a tile, a door): ${this.corners.length} of 4.`;
     if (this.calib) return this.calib.length ? "Now tap the second point (the other end of the known length)." : "Tap two points on the image a known distance apart (the ends of a ruler, a door's width…).";
     return "Drag the arrows to place the image. Its width and how see-through it is are on the line.";
   }
 
+  /** Straighten: the four corners tapped so far (null: not straightening). */
+  private corners: Vec3[] | null = null;
+
   tap(p: ToolPointer): void {
+    if (this.corners) {
+      const at = this.app.view.rayToPlane(p.x, p.y, this.feature.plane);
+      if (!at) return;
+      this.corners.push(at);
+      if (this.corners.length < 4) return this.render();
+      const four = this.corners;
+      this.corners = null;
+      this.render();
+      return void this.straighten(four);
+    }
     if (!this.calib) return super.tap(p);
     const at = this.app.view.rayToPlane(p.x, p.y, this.feature.plane);
     if (!at) return;
@@ -3850,6 +3867,117 @@ export class ImageOp extends FeatureOp<ImageFeature> {
     const sk: SketchFeature = { ...this.app.store.newIdentity("sketch"), name: `${f.name} traced`, type: "sketch", plane, entities: es };
     this.app.store.add(sk);
     this.app.ui.toast(`Traced: ${es.length} curves in a new sketch`);
+  }
+
+  /**
+   * The photo straightened: four corners of something rectangular in it (taken at a slant) and its real size, and
+   * the picture is drawn again as if seen square on - that rectangle at its size, the rest round it as far as it
+   * goes (up to the rectangle's own size out on each side), on the same plane.
+   */
+  private async straighten(four: Vec3[]): Promise<void> {
+    const f = this.feature;
+    const x = norm(f.plane.xDir);
+    const y = cross(norm(f.plane.normal), x);
+    const img = new Image();
+    img.src = f.src;
+    try {
+      await img.decode();
+    } catch {
+      return this.app.ui.toast("The image can't be read", "error");
+    }
+    const W = img.naturalWidth;
+    const H = img.naturalHeight;
+    // Pixels of the four taps; in order round, the top left one first (as the photo lies).
+    const px = four.map((w) => {
+      const d = sub(w, f.plane.origin);
+      return [(dot(d, x) / f.width + 0.5) * W, (0.5 - dot(d, y) / f.height) * H] as Vec2;
+    });
+    const cx = px.reduce((a, q) => a + q[0], 0) / 4;
+    const cy = px.reduce((a, q) => a + q[1], 0) / 4;
+    const order = [0, 1, 2, 3].sort((a, b) => Math.atan2(px[a][1] - cy, px[a][0] - cx) - Math.atan2(px[b][1] - cy, px[b][0] - cx));
+    const first = order.reduce((m, i, k) => (px[i][0] + px[i][1] < px[order[m]][0] + px[order[m]][1] ? k : m), 0);
+    const ring = [0, 1, 2, 3].map((k) => order[(first + k) % 4]);
+    const q = ring.map((i) => px[i]);
+    const mmPer = f.width / W;
+    const guessW = ((Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) + Math.hypot(q[2][0] - q[3][0], q[2][1] - q[3][1])) / 2) * mmPer;
+    const guessH = ((Math.hypot(q[3][0] - q[0][0], q[3][1] - q[0][1]) + Math.hypot(q[2][0] - q[1][0], q[2][1] - q[1][1])) / 2) * mmPer;
+    const got = await this.app.ui.dialog(
+      "Straighten image",
+      [
+        { key: "w", label: "Real width (top side)", value: fmtLen(guessW) },
+        { key: "h", label: "Real height (left side)", value: fmtLen(guessH) },
+      ],
+      "The real size of the rectangle tapped (an A4 sheet: 210 × 297). The photo is drawn again seen square on, at that size.",
+    );
+    if (!got) return;
+    const rw = evaluate(got.w);
+    const rh = evaluate(got.h);
+    if (!(rw && rw > 0 && rh && rh > 0)) return this.app.ui.toast("Those sizes can't be read", "error");
+    const rect: Vec2[] = [[0, 0], [rw, 0], [rw, -rh], [0, -rh]];
+    const toMm = homography(q, rect);
+    const toPx = homography(rect, q);
+    if (!toMm || !toPx) return this.app.ui.toast("Those four points don't make a shape (three in a line?)", "error");
+    // How far the picture reaches, seen square on (no further than the rectangle's size out on each side: a
+    // photo with the horizon in it would reach for ever).
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let y0 = Infinity;
+    let y1 = -Infinity;
+    for (const c of [[0, 0], [W, 0], [W, H], [0, H]] as Vec2[]) {
+      const m = applyH(toMm, c);
+      if (!Number.isFinite(m[0]) || !Number.isFinite(m[1])) continue;
+      x0 = Math.min(x0, m[0]);
+      x1 = Math.max(x1, m[0]);
+      y0 = Math.min(y0, m[1]);
+      y1 = Math.max(y1, m[1]);
+    }
+    x0 = Math.max(x0, -rw);
+    x1 = Math.min(x1, 2 * rw);
+    y0 = Math.max(y0, -2 * rh);
+    y1 = Math.min(y1, rh);
+    if (!(x1 > x0 && y1 > y0)) return this.app.ui.toast("That can't be straightened", "error");
+    const bw = x1 - x0;
+    const bh = y1 - y0;
+    const k = 1600 / Math.max(bw, bh);
+    const ow = Math.max(1, Math.round(bw * k));
+    const oh = Math.max(1, Math.round(bh * k));
+    const src = document.createElement("canvas");
+    src.width = W;
+    src.height = H;
+    const sg = src.getContext("2d", { willReadFrequently: true });
+    const out = document.createElement("canvas");
+    out.width = ow;
+    out.height = oh;
+    const og = out.getContext("2d");
+    if (!sg || !og) return;
+    sg.drawImage(img, 0, 0);
+    const from = sg.getImageData(0, 0, W, H).data;
+    const to = og.createImageData(ow, oh);
+    for (let j = 0; j < oh; j++)
+      for (let i = 0; i < ow; i++) {
+        const [sx, sy] = applyH(toPx, [x0 + (i + 0.5) / k, y1 - (j + 0.5) / k]);
+        const ix = Math.floor(sx);
+        const iy = Math.floor(sy);
+        if (!(ix >= 0 && iy >= 0 && ix < W && iy < H)) continue;
+        const a = (iy * W + ix) * 4;
+        const b = (j * ow + i) * 4;
+        to.data[b] = from[a];
+        to.data[b + 1] = from[a + 1];
+        to.data[b + 2] = from[a + 2];
+        to.data[b + 3] = from[a + 3];
+      }
+    og.putImageData(to, 0, 0);
+    // The rectangle's top left corner stays where it was tapped.
+    const tl = four[ring[0]];
+    f.src = out.toDataURL("image/png");
+    f.width = bw;
+    f.height = bh;
+    this.aspect = bh / bw;
+    f.plane = { ...f.plane, origin: add(add(tl, scale(x, (x0 + x1) / 2)), scale(y, (y0 + y1) / 2)) };
+    this.onDraftChanged();
+    this.update();
+    this.render();
+    this.app.ui.toast(`Straightened: ${fmtLen(rw)} × ${fmtLen(rh)} seen square on`);
   }
 
   /** The image scaled about `a` so that a to b is the length typed. */
@@ -3896,6 +4024,8 @@ export class ImageOp extends FeatureOp<ImageFeature> {
       { type: "number", label: "Fade %", value: Math.round((1 - this.feature.opacity) * 100), kind: "int", min: 0, onInput: (v) => ((this.feature.opacity = 1 - Math.min(95, Math.max(0, v)) / 100), this.update()) },
       // To its real size: two points tapped on it, and how far apart they really are.
       { type: "button", label: this.calib ? "Cancel calibrating" : "Calibrate (2 points)…", icon: "measure", onClick: () => ((this.calib = this.calib ? null : []), this.render()) },
+      // A photo taken at a slant seen square on: four corners of something rectangular in it, and its real size.
+      { type: "button", label: this.corners ? "Cancel straightening" : "Straighten (4 corners)…", icon: "align", onClick: () => ((this.corners = this.corners ? null : []), (this.calib = null), this.render()) },
       // Its dark shapes as a sketch of their outlines, on the image, at its size.
       { type: "button", label: "Trace to sketch", icon: "sketch", onClick: () => void this.traceToSketch() },
     ];

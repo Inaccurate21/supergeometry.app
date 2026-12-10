@@ -1,7 +1,10 @@
 // Parts made from a few numbers (doc GeneratorFeature): a knurled grip, a timing pulley (or two with their belt),
 // a hinge printed in one piece - and supports for printing a part (doc SupportsFeature).
 
-import type { GeneratorFeature, PlaneDef, SupportsFeature } from "../doc/types";
+import type { GeneratorFeature, PlaneDef, SupportsFeature, TransformFeature, Vec3 } from "../doc/types";
+import { pickFile } from "../io/insert";
+import { toDisplay } from "../units";
+import { parseOffsets } from "../sketch/sketchExtras";
 import { beltLength, knurlTeeth, pulleySizes } from "../kernel/generators";
 import type { PanelItem } from "../ui/ui";
 import { FeatureOp } from "./featureOp";
@@ -139,5 +142,74 @@ export class SupportsOp extends FeatureOp<SupportsFeature> {
 
   protected ready(): boolean {
     return !!this.feature.body;
+  }
+}
+
+/**
+ * Pattern from a List: a copy of the picked bodies moved by each X, Y, Z of a list (a CSV - from a file or the
+ * clipboard), from where they are: holes drilled where a drawing says, parts laid out as a spreadsheet has them.
+ */
+export class ListPatternOp extends FeatureOp<TransformFeature> {
+  readonly id = "listPattern";
+
+  constructor(app: AppContext, bodies: string[], existing?: TransformFeature) {
+    super(app, { ...app.store.newIdentity("transform", "Pattern from a List"), type: "transform", bodies, copy: true, op: { kind: "points", offsets: [] } } as TransformFeature, existing);
+    const f = this.feature;
+    this.slots = [
+      {
+        label: "Bodies",
+        describe: () => (f.bodies.length ? f.bodies.map((b) => app.view.body(b)?.name ?? "Body").join(", ") : "Tap the bodies"),
+        filled: () => f.bodies.length > 0,
+        pick: { profiles: false, planes: false, axes: false },
+        shows: () => f.bodies.map((body) => ({ kind: "body" as const, body })),
+        accept: (hit) => {
+          if (hit.kind !== "face" && hit.kind !== "edge") return false;
+          f.bodies = f.bodies.includes(hit.body) ? f.bodies.filter((b) => b !== hit.body) : [...f.bodies, hit.body];
+          return true;
+        },
+      },
+    ];
+    this.active = f.bodies.length ? -1 : 0;
+  }
+
+  protected hint(): string {
+    return "A copy for each line of a list: X, Y and Z (Z may be left out) - how far from where the bodies are now. A CSV from a file or the clipboard, split by commas, semicolons or tabs; a heading line is skipped.";
+  }
+
+  private async load(fromClip: boolean): Promise<void> {
+    let text = "";
+    try {
+      if (fromClip) text = await navigator.clipboard.readText();
+      else {
+        const file = await pickFile(".csv,.txt,.tsv,text/csv,text/plain");
+        if (!file) return;
+        text = await file.text();
+      }
+    } catch {
+      return this.app.ui.toast("The clipboard can't be read here: save the list as a file and pick it", "error");
+    }
+    const k = 1 / toDisplay(1);
+    const offsets = parseOffsets(text).map((p) => p.map((v) => v * k) as Vec3);
+    if (!offsets.length) return this.app.ui.toast("No points in that (X, Y, Z a line)", "error");
+    const op = this.feature.op;
+    if (op.kind === "points") op.offsets = offsets;
+    this.update();
+    this.render();
+    this.app.ui.toast(`${offsets.length} copies from the list`);
+  }
+
+  protected items(): PanelItem[] {
+    const op = this.feature.op;
+    const n = op.kind === "points" ? op.offsets.length : 0;
+    return [
+      { type: "chips", label: "Copies", chips: [], empty: n ? `${n} from the list` : "No list yet" },
+      { type: "button", label: "List from a file…", icon: "file", primary: !n, onClick: () => void this.load(false) },
+      { type: "button", label: "List from the clipboard", icon: "paste", onClick: () => void this.load(true) },
+    ];
+  }
+
+  protected ready(): boolean {
+    const op = this.feature.op;
+    return this.feature.bodies.length > 0 && op.kind === "points" && op.offsets.length > 0;
   }
 }

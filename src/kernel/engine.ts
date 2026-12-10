@@ -8234,6 +8234,11 @@ function transform(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void {
         for (let k = 1; k < op.count; k++) results.push(body.clone().rotate(step * k, ax.origin, ax.dir));
         break;
       }
+      case "points":
+        if (!op.offsets.length) throw new Error("The list has no points");
+        patternCount(op.offsets.length + 1);
+        for (const d of op.offsets) results.push(body.clone().translate(d));
+        break;
     }
     };
     if (op.kind === "scaleXYZ") make();
@@ -8242,6 +8247,7 @@ function transform(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void {
     const rigid = (k: number): Affine | null => {
       if (op.kind === "move" || op.kind === "mirror") return opAffine(op);
       if (op.kind === "linear") return affineFrom((p) => add(p, scale(norm(op.dir), op.spacing * (k + 1))));
+      if (op.kind === "points") return affineFrom((p) => add(p, op.offsets[k]));
       if (op.kind === "circular") {
         const ax = resolveAxis(op.axis, ctx);
         const full = Math.abs(Math.abs(op.angle) - 360) < 1e-6;
@@ -8260,7 +8266,7 @@ function transform(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void {
       // (Its faces are still the steps' that made them: see movedTags.)
       movedTags(body, s, f.id, m);
     });
-    const isPattern = op.kind === "linear" || op.kind === "circular";
+    const isPattern = op.kind === "linear" || op.kind === "circular" || op.kind === "points";
     // Linked: the copies and what they were made from are a group (one already of a group: its copies join it);
     // each stands where its move put it. A linked body moved, turned, mirrored or scaled evenly stands somewhere
     // else in its group; stretched, it is no longer the others' shape, and leaves it.

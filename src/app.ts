@@ -56,7 +56,7 @@ import { SimplifyOp, SurfaceOp, UcsOp } from "./tools/surfaceOp";
 import { cutListOf, flatPatternOf, FlangeOp, FrameOp, MoldOp } from "./tools/sheetOps";
 import { CutLayoutTool, PrintOrientTool, PrintSplitOp } from "./tools/production";
 import { fitCalculator, GearOp, StdPartOp } from "./tools/mechOps";
-import { GeneratorOp, SupportsOp } from "./tools/generatorOps";
+import { GeneratorOp, ListPatternOp, SupportsOp } from "./tools/generatorOps";
 import { backupAll, present, restoreAll, toggleVoice, workspaces } from "./ui/extras";
 import { DraftOp, PipeOp } from "./tools/draftPipe";
 import { showInterference, showProperties } from "./ui/inspectWindow";
@@ -2123,6 +2123,7 @@ export class App implements AppContext {
       case "plane":
         return this.setTool(new PlaneOp(this, f.plane, f.face, f as PlaneFeature));
       case "transform": {
+        if (f.op.kind === "points") return this.setTool(new ListPatternOp(this, f.bodies, f as TransformFeature));
         if (f.op.kind === "scale" && f.op.ref) return this.setTool(new ScaleRefOp(this, f.bodies, f as TransformFeature));
         if (f.op.kind === "scale" || f.op.kind === "scaleXYZ") return this.setTool(new ScaleOp(this, f.op.kind === "scaleXYZ", f.bodies, f as TransformFeature));
         return this.setTool(new TransformOp(this, f.op.kind, f.bodies, f as TransformFeature));
@@ -2402,6 +2403,7 @@ export class App implements AppContext {
             children: [
               { id: "linear", label: "Linear", icon: "patternLinear", run: transform("linear", "Pattern – Linear") },
               { id: "circular", label: "Circular", icon: "patternCircular", run: transform("circular", "Pattern – Circular") },
+              { id: "listPattern", label: "From a List (CSV)", icon: "file", run: () => this.setTool(new ListPatternOp(this, bodiesOf(this.selection))) },
             ],
           },
         ],
@@ -3610,6 +3612,11 @@ export class App implements AppContext {
 
   /** Ctrl+C: the picked bodies and sketches - in a sketch, that sketch. */
   async copyPicked(): Promise<void> {
+    const curves = this.tool.copyCurves?.();
+    if (curves) {
+      setClipboard({ from: this.store.doc.name, bodies: [], sketches: [curves], components: [] });
+      return this.ui.toast(`Copied ${curves.entities.length} ${curves.entities.length === 1 ? "curve" : "curves"} - Ctrl+V in a sketch pastes them into it, constraints and all`);
+    }
     const { bodies, sketches } = this.pickedParts();
     if (!bodies.length && !sketches.length) return this.ui.toast("Pick bodies or a sketch to copy, then Ctrl+C (or Copy in its menu)");
     await this.copyThese(bodies, sketches);
@@ -3710,6 +3717,8 @@ export class App implements AppContext {
   paste(): void {
     const c = clipboard();
     if (!c) return this.ui.toast("Nothing copied yet: pick bodies or a sketch and Ctrl+C (in any tab)");
+    // In a sketch: the copied curves into it (a sketch's, with their constraints).
+    if (this.tool.pasteCurves?.(c)) return;
     if (this.tool !== this.selectTool) this.setTool(null);
     this.store.commit((d) => void pasteInto(d, c));
     this.ui.toast(`Pasted ${clipSize(c)}${c.from && c.from !== this.store.doc.name ? ` from ${c.from}` : ""}`);

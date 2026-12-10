@@ -58,4 +58,16 @@ const gen = (extra: Record<string, unknown>) => ({ id: "G", name: "G", type: "ge
   const r = await after([...join, sup], "S");
   check("supports under the overhang", !r.err && volume(r.body) > 0, [r.err, r.errors]);
 }
+{
+  // Pattern from a list: a 10 mm cube, copies at three offsets.
+  const { parseOffsets } = await import("../src/sketch/sketchExtras");
+  const offs = parseOffsets("x;y;z\n20;0\n0\t30\t0\n40,40,5");
+  check("offsets read (Z optional)", JSON.stringify(offs) === JSON.stringify([[20, 0, 0], [0, 30, 0], [40, 40, 5]]), offs);
+  const pat = { id: "P", name: "P", type: "transform", bodies: ["B"], copy: true, op: { kind: "points", offsets: offs } } as unknown as Feature;
+  const r = await after([...block("B", 10, 10, 10), pat]);
+  const all = [...bodies().keys()];
+  check("three copies from the list", !r.err && all.filter((k) => k.startsWith("P:B:")).length === 3, [r.err, all]);
+  const c = bodies().get("P:B:2")!.boundingBox.bounds;
+  check("…the last 40, 40, 5 off", Math.abs(c[0][0] - 40) < 1e-6 && Math.abs(c[0][2] - 5) < 1e-6, c);
+}
 done();

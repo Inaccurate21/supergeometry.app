@@ -154,6 +154,10 @@ export interface Settings {
   showGuidePoints: boolean;
   showSnapHints: boolean;
   gridLocked: boolean;
+  /** Sketch: points snap to a polar grid round the origin (rings `polarRing` apart, spokes every `polarSpokes`°). */
+  sketchPolar: boolean;
+  polarRing: number;
+  polarSpokes: number;
   /** Grid step (mm) used when the grid is locked. */
   gridStep: number;
   showGrid: boolean;
@@ -471,6 +475,9 @@ const DEFAULTS: Settings = {
   showGuidePoints: true,
   showSnapHints: true,
   gridLocked: false,
+  sketchPolar: false,
+  polarRing: 10,
+  polarSpokes: 15,
   gridStep: 1,
   showGrid: true,
   showAxes: true,

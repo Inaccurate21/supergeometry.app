@@ -208,11 +208,11 @@ const WAY_END = 130;
 
 const SK_GROUPS: { id: string; label: string; icon: IconName; tools: string[] }[] = [
   // (Construction near the end: the switch for the lines drawn next. 3D Sketch last: a way of drawing of its own, not on the sketch's plane.)
-  { id: "draw", label: "Draw", icon: "line", tools: ["line", "rect", "circle", "arc", "spline", "polygon", "ellipse", "slot", "point", "dimension", "text", "project", "fill", "construction", "bodyDraw"] },
-  { id: "modify", label: "Modify", icon: "trim", tools: ["trim", "fillet", "offset", "extend", "break", "split", "align"] },
-  { id: "transform", label: "Transform", icon: "transform", tools: ["move", "mirror", "rotate", "pattern", "scale"] },
+  { id: "draw", label: "Draw", icon: "line", tools: ["line", "rect", "circle", "arc", "spline", "polygon", "ellipse", "slot", "point", "dimension", "text", "spiral", "pointsList", "project", "fill", "construction", "bodyDraw"] },
+  { id: "modify", label: "Modify", icon: "trim", tools: ["trim", "fillet", "offset", "offsetSides", "extend", "break", "split", "align", "closeGaps"] },
+  { id: "transform", label: "Transform", icon: "transform", tools: ["move", "mirror", "rotate", "pattern", "patternPath", "scale"] },
   // Object snaps, each on or off (as AutoCAD's OSNAP): src/tools/sketch.ts puts them in the sketch's column.
-  { id: "skview", label: "View", icon: "eye", tools: ["skv-normal", "skv-ghost", "skv-hidden", "skv-pick", "skv-region", "skv-dims", "skv-marks", "skv-grid"] },
+  { id: "skview", label: "View", icon: "eye", tools: ["skv-normal", "skv-ghost", "skv-hidden", "skv-pick", "skv-region", "skv-dims", "skv-marks", "skv-grid", "skv-polar"] },
   { id: "osnap", label: "OSNAP", icon: "magnet", tools: ["osnap-endpoint", "osnap-midpoint", "osnap-center", "osnap-quadrant", "osnap-intersection", "osnap-nearest", "osnap-extension", "osnap-perpendicular", "osnap-parallel", "osnap-tangent", "osnap-tracking", "osnap-all", "osnap-none"] },
 ];
 

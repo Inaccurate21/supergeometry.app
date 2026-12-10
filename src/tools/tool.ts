@@ -17,6 +17,10 @@ export interface Tool extends PointerHandler {
   readonly id: string;
   /** Sketch being edited, so the viewport can draw it as active. */
   readonly activeSketch?: string;
+  /** Ctrl+C in a sketch with curves picked: just those (null: copy as usual). */
+  copyCurves?(): import("../doc/clip").ClipSketch | null;
+  /** Ctrl+V in a sketch: the copied curves put into it (false: paste as usual). */
+  pasteCurves?(c: import("../doc/clip").Clip): boolean;
   /** Feature being created/edited (highlighted in History). */
   readonly editingId?: string;
   enter?(): void;

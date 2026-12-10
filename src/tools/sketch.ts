@@ -82,6 +82,9 @@ import type { ToolPointer } from "../view/input";
 import { dotMaterial, sketchToWorld, snapGlyphMaterial, type SnapGlyph } from "../view/viewport";
 import { FILL_KINDS, FILL_PREFIX, fillCurves, fillUnit, refill, regionAt, withoutFills } from "../sketch/fill";
 import { applyRepeats } from "../sketch/repeat";
+import { offsetSides, openEndCount, parsePointList, pastedCurves, patternAlong, polarSnap, smallGaps, spiralPoints } from "../sketch/sketchExtras";
+import { pickFile } from "../io/insert";
+import { sketchApart, type Clip, type ClipSketch } from "../doc/clip";
 import { edgeRefOf, edgesOfFace, hitToSel, sourceFrame, sourcesOf, type AppContext, type Sel, type Tool } from "./tool";
 import { showGuide } from "../ui/toolDemo";
 
@@ -1052,6 +1055,243 @@ export class SketchTool implements Tool {
     return this.selected.size ? touchingEnds(this.entities, this.constraints, this.selected) : [];
   }
 
+  /** A length typed in a dialog (an expression too), or null with a word said why. */
+  private lenOf(text: string | undefined, what: string, positive = true): number | null {
+    const v = text === undefined ? null : evaluate(text);
+    if (v === null || !Number.isFinite(v) || (positive && v <= 0)) {
+      this.app.ui.toast(`${what}: that can't be read`, "error");
+      return null;
+    }
+    return v;
+  }
+
+  /** Close Gaps: ends joined to nothing, closer than a distance asked for, pulled together and joined. */
+  private async closeGaps(): Promise<void> {
+    const open = openEndCount(this.entities, this.constraints);
+    if (!open) return this.app.ui.toast("No open ends: every end is joined to another");
+    const got = await this.app.ui.dialog("Close Gaps", [{ key: "tol", label: "Gaps up to", value: fmtLen(0.5) }], `${open} ${open === 1 ? "end is" : "ends are"} joined to nothing. Those closer than this to another are pulled together (halfway each) and joined with Coincident.`);
+    if (!got) return;
+    const tol = this.lenOf(got.tol, "Gaps up to");
+    if (tol === null) return;
+    const gaps = smallGaps(this.entities, this.constraints, tol);
+    if (!gaps.length) return this.app.ui.toast(`No gaps up to ${fmtLen(tol)}: ${open} open ${open === 1 ? "end" : "ends"}, further apart`);
+    const cs = gaps.map(({ a, b }): SketchConstraint => ({ id: uid(), type: "coincident", pts: [a, b] }));
+    const r = addForUser(this.entities, this.constraints, cs, undefined);
+    if (!r.ok) return this.app.ui.toast("The gaps can't be closed: the sketch's constraints hold the ends apart", "error");
+    this.commit(r.result.entities, r.constraints);
+    const left = openEndCount(r.result.entities, r.constraints);
+    const widest = Math.max(...gaps.map((g) => g.d));
+    this.app.ui.toast(`Closed ${gaps.length} ${gaps.length === 1 ? "gap" : "gaps"} (the widest ${fmtLen(widest)})${left ? `; ${left} open ${left === 1 ? "end" : "ends"} left` : "; nothing left open"}`);
+  }
+
+  /** Offset Sides: the outline of the picked line, each side by its own distance. */
+  private async offsetSidesAsk(): Promise<void> {
+    const pick = this.pickedCurves().find((e) => e.kind === "line");
+    if (!pick) return this.app.ui.toast("Pick a line of the outline first");
+    const chain = connectedChain(this.entities, pick.id);
+    if (!chain) return;
+    const n = chain.links.length;
+    if (chain.links.some((l) => this.entities.find((e) => e.id === l.id)?.kind !== "line")) return this.app.ui.toast("Offset Sides is for outlines of straight lines (Offset Edge does curves)", "error");
+    const shown = Math.min(n, 12);
+    const fields = Array.from({ length: shown }, (_, i) => ({ key: `d${i}`, label: `${tr("Side")} ${i + 1}${i === shown - 1 && n > shown ? ` – ${n}` : ""}`, value: fmtLen(2) }));
+    const got = await this.app.ui.dialog("Offset Sides", fields, chain.closed ? "From the picked line round the outline: how far each side moves out (minus: in). The sides are lit in turn as they are listed." : "From one end of the chain to the other: how far each line moves to its left (minus: right).");
+    if (!got) return;
+    const d: number[] = [];
+    for (let i = 0; i < shown; i++) {
+      const v = this.lenOf(got[`d${i}`], `${tr("Side")} ${i + 1}`, false);
+      if (v === null) return;
+      d.push(v);
+    }
+    // (The chain is walked from its own start: the distances follow it, the picked line's first when it is closed.)
+    const at = chain.closed ? chain.links.findIndex((l) => l.id === pick.id) : 0;
+    const per = chain.links.map((_, i) => d[Math.min((i - at + n) % n, d.length - 1)]);
+    const made = offsetSides(this.entities, pick.id, per, uid);
+    if (!made) return;
+    const all = [...this.entities, ...made];
+    const joins = touchingEnds(all, this.constraints, new Set(made.map((e) => e.id))).filter(([a, b]) => made.some((e) => e.id === a.e) && made.some((e) => e.id === b.e));
+    this.commit(all, [...this.constraints, ...joins.map(([a, b]): SketchConstraint => ({ id: uid(), type: "coincident", pts: [a, b] }))]);
+    this.app.ui.toast(`Offset ${made.length} sides`);
+  }
+
+  /** Pattern on Path: the picked curves copied along the one picked last. */
+  private async patternPathAsk(): Promise<void> {
+    const picked = this.pickedCurves();
+    if (picked.length < 2) return this.app.ui.toast("Pick the curves to copy, then the path last (a line, an arc, a curve)");
+    const path = picked[picked.length - 1];
+    const what = picked.slice(0, -1);
+    const got = await this.app.ui.dialog(
+      "Pattern on Path",
+      [
+        { key: "n", label: "Count (with the first)", value: "5" },
+        { key: "gap", label: "Apart (empty: spread over the path)", value: "" },
+        { key: "turn", label: "Turn with the path", value: "1", check: true },
+      ],
+      "Copies from where the path is nearest to the picked curves, on along it.",
+    );
+    if (!got) return;
+    const count = Math.round(Number(got.n));
+    if (!(count >= 2 && count <= 500)) return this.app.ui.toast("From 2 to 500 copies", "error");
+    const gap = got.gap?.trim() ? this.lenOf(got.gap, "Apart") : undefined;
+    if (gap === null) return;
+    const made = patternAlong(path, what, count, { spacing: gap, turn: got.turn === "1", newId: uid });
+    if (!made.length) return this.app.ui.toast("No copies fit on the path", "error");
+    this.commit([...this.entities, ...made]);
+    this.app.ui.toast(`${made.length / what.length + 1} along the path (${made.length} curves made)`);
+  }
+
+  /** Spiral: a flat spiral round a point, as a curve through its points. */
+  private async spiralAsk(): Promise<void> {
+    const c = this.selPts.length ? pointOf(this.entities.find((e) => e.id === this.selPts[0].e)!, this.selPts[0].p) : null;
+    const got = await this.app.ui.dialog(
+      "Spiral",
+      [
+        { key: "x", label: "Centre X", value: fmtLen(c?.[0] ?? 0) },
+        { key: "y", label: "Centre Y", value: fmtLen(c?.[1] ?? 0) },
+        { key: "r", label: "Start radius", value: fmtLen(5) },
+        { key: "p", label: "Gap between turns", value: fmtLen(3) },
+        { key: "t", label: "Turns", value: "4" },
+        { key: "a", label: "Start angle °", value: "0" },
+        { key: "log", label: "Widening (each turn so many times the last: the gap is the factor)", value: "", check: true },
+        { key: "cw", label: "Clockwise", value: "", check: true },
+      ],
+      "A clock spring, a groove, a coil to cut: the gap between its turns the same, or growing.",
+    );
+    if (!got) return;
+    const x = this.lenOf(got.x, "Centre X", false);
+    const y = this.lenOf(got.y, "Centre Y", false);
+    const r = this.lenOf(got.r, "Start radius", false);
+    const log = got.log === "1";
+    const p = log ? Number(got.p.replace(",", ".")) : this.lenOf(got.p, "Gap between turns");
+    const turns = Number(got.t.replace(",", "."));
+    if (x === null || y === null || r === null || p === null) return;
+    if (!(turns > 0 && turns <= 200)) return this.app.ui.toast("Turns: more than 0, up to 200", "error");
+    if (log && !(p > 0 && r > 0)) return this.app.ui.toast("A widening spiral needs a start radius and a factor above 0", "error");
+    const pts = spiralPoints([x, y], r, p, turns, Number(got.a) || 0, log ? "log" : "even", got.cw === "1");
+    this.commit([...this.entities, { id: uid(), kind: "spline", points: pts, closed: false, mode: "fit", ...(this.construction ? { construction: true } : {}) } as SketchEntity]);
+    this.app.ui.toast(`Spiral: ${turns} turns`);
+  }
+
+  /** Points from a List: X, Y read from a CSV (a file, or the clipboard) - a curve, a line or points through them. */
+  private async pointsListAsk(): Promise<void> {
+    const got = await this.app.ui.dialog(
+      "Points from a List",
+      [
+        { key: "as", label: "As (curve, lines, points)", value: "curve" },
+        { key: "close", label: "Closed", value: "", check: true },
+        { key: "clip", label: "From the clipboard (else a file)", value: "", check: true },
+      ],
+      "One point a line, X and Y split by a comma, a semicolon or a tab (a heading line is skipped). Values in the sketch's units.",
+    );
+    if (!got) return;
+    let text = "";
+    try {
+      if (got.clip === "1") text = await navigator.clipboard.readText();
+      else {
+        const f = await pickFile(".csv,.txt,.tsv,text/csv,text/plain");
+        if (!f) return;
+        text = await f.text();
+      }
+    } catch {
+      return this.app.ui.toast("The clipboard can't be read here: save the points as a file and pick it", "error");
+    }
+    // (Read in the units shown: a list in inches, with the units set to inches, comes in at its size.)
+    const k = 1 / toDisplay(1);
+    const pts = parsePointList(text).map(([px, py]) => [px * k, py * k] as Vec2);
+    if (pts.length < (got.as === "points" ? 1 : 2)) return this.app.ui.toast("No points in that (X, Y a line)", "error");
+    const closed = got.close === "1";
+    const kind = (got.as ?? "").trim().toLowerCase();
+    const cons = this.construction ? { construction: true } : {};
+    const made: SketchEntity[] = kind.startsWith("point") || kind.startsWith("punkt")
+      ? pts.map((at) => ({ id: uid(), kind: "point", at, ...cons }) as SketchEntity)
+      : kind.startsWith("line") || kind.startsWith("lini")
+        ? [{ id: uid(), kind: "polyline", points: pts, closed, ...cons } as SketchEntity]
+        : [{ id: uid(), kind: "spline", points: pts, closed, mode: "fit", ...cons } as SketchEntity];
+    this.commit([...this.entities, ...made]);
+    this.app.ui.toast(`${pts.length} points read`);
+  }
+
+  /** The polar grid: on with its sizes asked, or off. */
+  private async polarAsk(): Promise<void> {
+    if (settings.value.sketchPolar) {
+      settings.set("sketchPolar", false);
+      this.clearOverlays();
+      return this.updateMenu();
+    }
+    const got = await this.app.ui.dialog(
+      "Polar grid snap",
+      [
+        { key: "r", label: "Rings apart", value: fmtLen(settings.value.polarRing) },
+        { key: "a", label: "Spokes every °", value: String(settings.value.polarSpokes) },
+      ],
+      "Points snap to where the rings round the sketch's origin cross the spokes out from it: holes on a bolt circle, a dial.",
+    );
+    if (!got) return;
+    const r = this.lenOf(got.r, "Rings apart");
+    const a = Number(got.a.replace(",", "."));
+    if (r === null) return;
+    if (!(a > 0 && a <= 180)) return this.app.ui.toast("Spokes: every 0 to 180°", "error");
+    settings.set("polarRing", r);
+    settings.set("polarSpokes", a);
+    settings.set("sketchPolar", true);
+    this.clearOverlays();
+    this.updateMenu();
+  }
+
+  /** The polar grid drawn faintly (when it is on): rings and spokes round the origin, as far as the view reaches. */
+  private polarRails(): void {
+    if (!settings.value.sketchPolar || !this.plane) return;
+    const view = this.app.view;
+    const reach = view.cam.worldPerPixel(view.height) * Math.max(view.height, 800);
+    const step = settings.value.polarRing;
+    const rings = Math.min(60, Math.ceil(reach / step));
+    const R = rings * step;
+    const mat = new LineBasicMaterial({ color: 0x6f8fb0, transparent: true, opacity: 0.35, depthTest: false });
+    for (let i = 1; i <= rings; i++) {
+      const pts: Vec3[] = [];
+      for (let k = 0; k <= 96; k++) pts.push(sketchToWorld(this.plane, [i * step * Math.cos((k / 96) * Math.PI * 2), i * step * Math.sin((k / 96) * Math.PI * 2)], 0.01) as unknown as Vec3);
+      const l = new Line(new BufferGeometry().setFromPoints(pts as never), mat);
+      l.renderOrder = 1;
+      this.overlays.push(l);
+      view.overlay.add(l);
+    }
+    const n = Math.min(360, Math.round(360 / settings.value.polarSpokes));
+    for (let k = 0; k < n; k++) {
+      const a = (k * settings.value.polarSpokes * Math.PI) / 180;
+      const l = new Line(new BufferGeometry().setFromPoints([sketchToWorld(this.plane, [0, 0], 0.01), sketchToWorld(this.plane, [R * Math.cos(a), R * Math.sin(a)], 0.01)] as never), mat);
+      l.renderOrder = 1;
+      this.overlays.push(l);
+      view.overlay.add(l);
+    }
+  }
+
+  /** Ctrl+C in a sketch with curves picked: just those, with the constraints among them. */
+  copyCurves(): ClipSketch | null {
+    if (!this.selected.size || !this.plane || !this.sketch) return null;
+    const es = this.entities.filter((e) => this.selected.has(e.id));
+    return sketchApart({ ...this.sketch, constraints: this.constraints }, this.plane, es);
+  }
+
+  /** Ctrl+V in a sketch: the copied sketches' curves put into this one, with their constraints, picked to move. */
+  pasteCurves(c: Clip): boolean {
+    if (this.phase !== "draw" || !this.plane || !c.sketches.length) return false;
+    const made: SketchEntity[] = [];
+    const cs: SketchConstraint[] = [];
+    for (const s of c.sketches) {
+      // (On a plane facing the same way: where they lay in space; else where they lay on their own sketch.)
+      const same = Math.abs(dot(s.plane.normal, this.plane.normal)) > 0.999999;
+      const here = this.plane;
+      const xf = same ? (q: Vec2): Vec2 => toPlane(here, sketchToWorld(s.plane, q) as unknown as Vec3) : undefined;
+      const p = pastedCurves(s.entities, s.constraints ?? [], uid, xf);
+      made.push(...p.entities);
+      cs.push(...p.constraints);
+    }
+    this.commit([...this.entities, ...made], [...this.constraints, ...cs]);
+    this.selected = new Set(made.map((e) => e.id));
+    this.selectionChanged();
+    this.app.ui.toast(`Pasted ${made.length} ${made.length === 1 ? "curve" : "curves"} into the sketch (picked: Move takes them)`);
+    return true;
+  }
+
 
   /** The list of constraints, while its window is open. */
   private cList: { refresh(): void; close(): void } | null = null;
@@ -1553,6 +1793,8 @@ export class SketchTool implements Tool {
         ],
       }),
       t("text", "Text", "text"),
+      { id: "spiral", label: "Spiral", icon: "spline", sub: "flat, even or widening", run: () => void this.spiralAsk() } as ToolItem,
+      { id: "pointsList", label: "Points from a List", icon: "sketchPoint", sub: "a CSV of X, Y: a curve or a line through them", run: () => void this.pointsListAsk() } as ToolItem,
       t("project", memory.project === "silhouette" ? "Silhouette" : "Project", "project", "P", { sub: memory.project === "silhouette" ? "a body's outline" : "Edges", children: variant("project", "project", [["edges", "Project edges", "edges and curves tapped"], ["silhouette", "Silhouette", "the outline of a body, seen square to the sketch"]]) }),
       t("offset", "Offset Edge", "offset", "O"),
       t("fill", "Fill Pattern", "hatch", undefined, { sub: "lines or shapes in a closed shape" }),
@@ -1571,6 +1813,10 @@ export class SketchTool implements Tool {
       t("split", memory.split === "point" ? "Break at Point" : "Split", "splitLine", undefined, { sub: memory.split === "point" ? "where you tap" : "at the middle", children: variant("split", "split", [["middle", "Split (at the middle)"], ["point", "Break at Point"]]) }),
       t("break", "Break", "breakLine"),
       t("join", "Join", "joinCurves"),
+      // Ends that just miss each other pulled together and joined: a drawing brought in from elsewhere, closed.
+      { id: "closeGaps", label: "Close Gaps", icon: "connect", sub: "ends that just miss", run: () => void this.closeGaps() } as ToolItem,
+      // An outline offset with a distance of its own for each side (a frame wider at the bottom).
+      { id: "offsetSides", label: "Offset Sides", icon: "offset", sub: "each side its own distance", run: () => void this.offsetSidesAsk() } as ToolItem,
       t("move", "Move/Rotate", "move", "M"),
       // Turned about a point tapped (a tie rod a quarter way round the axis
       // centre): the code had it, the menu didn't.
@@ -1584,6 +1830,8 @@ export class SketchTool implements Tool {
         sub: memory.pattern === "patternLinear" ? "Linear" : "Circular",
         children: (["patternLinear", "patternCircular"] as const).map((k) => ({ id: k, label: k === "patternLinear" ? "Linear" : "Circular", icon: k, active: memory.pattern === k, run: () => ((memory.pattern = k), this.setKind(k)) })),
       },
+      // Copies along a curve (the curve picked last): evenly, or so far apart, turned with it or not.
+      { id: "patternPath", label: "Pattern on Path", icon: "spline", sub: "copies along a curve", run: () => void this.patternPathAsk() } as ToolItem,
       // A 3D Sketch: its closed shapes made geometry - a solid where they close all round (beside Draw on the line).
       ...(this.kind === "bodyDraw" || this.entities.some((e) => e.kind === "spline" && !!e.on) ? [{ id: "generate", label: "Generate Geometry", icon: "generate", beta: true, run: () => this.generateGeometry() } as ToolItem] : []),
       // With curves selected, Delete removes them right away; else it's the tap-to-delete tool.
@@ -1599,6 +1847,7 @@ export class SketchTool implements Tool {
       { id: "skv-marks", label: "Show constraints", icon: "constraints", active: settings.value.showConstraintMarks, run: () => (settings.set("showConstraintMarks", !settings.value.showConstraintMarks), this.updateMenu()) } as ToolItem,
       // The curves' curvature combs (the picked ones; none picked: all of them).
       { id: "skv-comb", label: "Curvature comb", icon: "spline", active: this.combOn, run: () => ((this.combOn = !this.combOn), this.drawCombs(), this.updateMenu()) } as ToolItem,
+      { id: "skv-polar", label: "Polar grid snap", icon: "grid", active: settings.value.sketchPolar, run: () => void this.polarAsk() } as ToolItem,
       { id: "skv-grid", label: "Show grid", icon: "grid", active: settings.value.showGrid, run: () => (settings.set("showGrid", !settings.value.showGrid), this.updateMenu()) } as ToolItem,
       { id: "osnap-all", label: "All on", icon: "magnet", run: () => (settings.set("osnap", Object.fromEntries(OSNAP_LIST.map(([k]) => [k, true])) as unknown as Osnap), this.updateMenu()) } as ToolItem,
       { id: "osnap-none", label: "All off", icon: "magnet", run: () => (settings.set("osnap", Object.fromEntries(OSNAP_LIST.map(([k]) => [k, false])) as unknown as Osnap), this.updateMenu()) } as ToolItem,
@@ -4659,6 +4908,8 @@ export class SketchTool implements Tool {
       for (const e of this.boundary) for (const g of guidePoints(e)) if (g.kind === "mid" ? o.midpoint : o.endpoint) cands.push({ p: g.p, label: g.kind === "mid" ? "Midpoint" : "Edge point" });
       if (o.endpoint) for (const q of this.pts) cands.push({ p: q, label: "Point" });
     }
+    // The polar grid (its setting): the crossing of a ring and a spoke nearest the pointer.
+    if (settings.value.sketchPolar) cands.push({ p: polarSnap(raw, [0, 0], settings.value.polarRing, settings.value.polarSpokes), label: "Polar grid" });
     if (s.points3d && settings.value.sketchModelPick && settings.value.sketchBodies !== "hidden") {
       for (const b of view.bodyList) {
         for (const e of b.edges) {
@@ -6379,6 +6630,7 @@ export class SketchTool implements Tool {
     this.overlays = [];
     this.app.view.requestRender();
     if (!this.gone && this.phase === "draw" && this.plane && this.sketchId) this.overlapRails();
+    if (!this.gone && this.phase === "draw") this.polarRails();
   }
   /** The tool has been put down: nothing more is drawn for it. */
   private gone = false;

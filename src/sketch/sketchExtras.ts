@@ -1,0 +1,306 @@
+// Sketch helpers, pure math: small gaps between ends closed, a flat spiral, points read from a list (CSV), copies
+// along a curve, an outline offset by a distance of its own for each side, the polar grid's points, a picture
+// straightened from four corners (a homography), and curves pasted into a sketch with new ids.
+
+import type { PointRef, SketchConstraint, SketchEntity, Vec2, Vec3 } from "../doc/types";
+import { entityPrims, evalPrim, primSegments } from "./curves";
+import { pointsOf } from "./constraints";
+import { connectedChain, rotateXf, transformEntity, type Xf } from "./edit";
+
+const dist = (a: Vec2, b: Vec2) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+// ------------------------------------------------------------ small gaps
+
+/** The ends of the open curves (a line's, an arc's, an open spline's or polyline's, an ellipse part's). */
+function endsOf(e: SketchEntity): { p: string; at: Vec2 }[] {
+  if (e.construction) return [];
+  const all = pointsOf(e);
+  if (e.kind === "line" || e.kind === "arc" || (e.kind === "ellipse" && e.sweep !== undefined)) return all.filter((q) => q.p === "a" || q.p === "b");
+  if ((e.kind === "spline" || e.kind === "polyline") && !e.closed && e.points.length > 1) return [all[0], all[all.length - 1]];
+  return [];
+}
+
+/** The ends joined to nothing: no other point of a curve on them, no Coincident holding them. */
+function lonelyEnds(entities: SketchEntity[], constraints: SketchConstraint[]): { ref: PointRef; at: Vec2 }[] {
+  const ends = entities.flatMap((e) => endsOf(e).map((q) => ({ ref: { e: e.id, p: q.p } as PointRef, at: q.at })));
+  let size = 1;
+  for (const q of ends) size = Math.max(size, Math.abs(q.at[0]), Math.abs(q.at[1]));
+  const touch = size * 1e-7;
+  const key = (r: PointRef) => `${r.e}:${r.p}`;
+  const held = new Set<string>();
+  for (const c of constraints) if (c.type === "coincident" && c.pts) for (const p of c.pts) held.add(key(p));
+  // (Every point of every curve: an end lying on a rectangle's corner is joined too.)
+  const others = entities.flatMap((e) => pointsOf(e).map((q) => ({ e: e.id, p: q.p, at: q.at })));
+  return ends.filter((q) => !held.has(key(q.ref)) && !others.some((o) => !(o.e === q.ref.e && o.p === q.ref.p) && dist(o.at, q.at) <= touch));
+}
+
+/** How many ends are joined to nothing (an outline that closes has none). */
+export function openEndCount(entities: SketchEntity[], constraints: SketchConstraint[]): number {
+  return lonelyEnds(entities, constraints).length;
+}
+
+/**
+ * Ends joined to nothing that have another such end within `tol`: the pairs, nearest first, each end in one pair.
+ * Those are the small gaps - a drawing brought in from elsewhere, a line that just missed - that keep an outline
+ * from being closed.
+ */
+export function smallGaps(entities: SketchEntity[], constraints: SketchConstraint[], tol: number): { a: PointRef; b: PointRef; d: number }[] {
+  const lonely = lonelyEnds(entities, constraints);
+  const key = (r: PointRef) => `${r.e}:${r.p}`;
+  const pairs: { a: PointRef; b: PointRef; d: number }[] = [];
+  for (let i = 0; i < lonely.length; i++)
+    for (let j = i + 1; j < lonely.length; j++) {
+      const A = lonely[i];
+      const B = lonely[j];
+      // (A curve's own two ends: only an open spline or polyline, which closes so.)
+      if (A.ref.e === B.ref.e) {
+        const e = entities.find((x) => x.id === A.ref.e);
+        if (!(e && (e.kind === "spline" || e.kind === "polyline") && e.points.length > 2)) continue;
+      }
+      const d = dist(A.at, B.at);
+      if (d <= tol) pairs.push({ a: A.ref, b: B.ref, d });
+    }
+  pairs.sort((x, y) => x.d - y.d);
+  const used = new Set<string>();
+  return pairs.filter((p) => {
+    if (used.has(key(p.a)) || used.has(key(p.b))) return false;
+    used.add(key(p.a));
+    used.add(key(p.b));
+    return true;
+  });
+}
+
+// ------------------------------------------------------------ spiral
+
+/**
+ * A flat spiral round `c`: from radius r0 out (or in) by `pitch` each turn, `turns` times round, starting at
+ * `startDeg`, anticlockwise unless `cw`. Archimedean (the gap between turns the same: a clock spring, a groove) or
+ * logarithmic (each turn `pitch` times the one before: a shell). The points for a fitted spline, 16 a turn at least.
+ */
+export function spiralPoints(c: Vec2, r0: number, pitch: number, turns: number, startDeg = 0, kind: "even" | "log" = "even", cw = false): Vec2[] {
+  const n = Math.max(8, Math.ceil(turns * 16));
+  const s = cw ? -1 : 1;
+  const out: Vec2[] = [];
+  for (let i = 0; i <= n; i++) {
+    const t = (turns * i) / n;
+    const r = kind === "log" ? r0 * Math.pow(Math.max(pitch, 1e-6), t) : r0 + pitch * t;
+    const a = (startDeg * Math.PI) / 180 + s * t * 2 * Math.PI;
+    out.push([c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)]);
+  }
+  return out;
+}
+
+// ------------------------------------------------------------ points from a list
+
+/**
+ * Points from text: one a line, X and Y split by a comma, a semicolon, a tab or spaces (a decimal comma when the
+ * values are split by semicolons or tabs). Lines that aren't two numbers (a heading) are skipped. A third number
+ * (Z) is ignored.
+ */
+export function parsePointList(text: string): Vec2[] {
+  const out: Vec2[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const parts = /[;\t]/.test(line) ? line.split(/[;\t]+/).map((x) => x.trim().replace(",", ".")) : line.split(/[,\s]+/);
+    const nums = parts.filter((x) => x !== "").map(Number);
+    if (nums.length < 2 || !Number.isFinite(nums[0]) || !Number.isFinite(nums[1])) continue;
+    out.push([nums[0], nums[1]]);
+  }
+  return out;
+}
+
+/** X, Y, Z a line (Z left out: 0), split by commas, semicolons, tabs or spaces; lines that aren't numbers skipped. */
+export function parseOffsets(text: string): Vec3[] {
+  const out: Vec3[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const parts = /[;\t]/.test(line) ? line.split(/[;\t]+/).map((x) => x.trim().replace(",", ".")) : line.split(/[,\s]+/);
+    const nums = parts.filter((x) => x !== "").map(Number);
+    if (nums.length < 2 || !nums.slice(0, Math.min(3, nums.length)).every(Number.isFinite)) continue;
+    out.push([nums[0], nums[1], nums.length > 2 ? nums[2] : 0]);
+  }
+  return out;
+}
+
+// ------------------------------------------------------------ along a curve
+
+/** The curve as a run of points with the length walked to each. */
+function walkOf(path: SketchEntity): { pts: Vec2[]; at: number[]; closed: boolean } {
+  const pts: Vec2[] = [];
+  for (const p of entityPrims(path)) {
+    const n = Math.max(primSegments(p), 1) * 4;
+    for (let i = pts.length ? 1 : 0; i <= n; i++) pts.push(evalPrim(p, i / n));
+  }
+  const at = [0];
+  for (let i = 1; i < pts.length; i++) at.push(at[i - 1] + dist(pts[i - 1], pts[i]));
+  const closed = pts.length > 2 && dist(pts[0], pts[pts.length - 1]) < 1e-6 * Math.max(1, at[at.length - 1]);
+  return { pts, at, closed };
+}
+
+function pointAt(w: { pts: Vec2[]; at: number[] }, s: number): { p: Vec2; ang: number } {
+  const L = w.at[w.at.length - 1];
+  s = Math.max(0, Math.min(L, s));
+  let i = 1;
+  while (i < w.at.length - 1 && w.at[i] < s) i++;
+  const a = w.pts[i - 1];
+  const b = w.pts[i];
+  const span = w.at[i] - w.at[i - 1] || 1;
+  const u = (s - w.at[i - 1]) / span;
+  return { p: [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u], ang: Math.atan2(b[1] - a[1], b[0] - a[0]) };
+}
+
+/**
+ * Copies of `picked` along `path`: `count` in all (the picked ones the first), from where the path is nearest to
+ * them on along it, evenly over its whole length (a closed path: all round it), or `spacing` apart when given.
+ * `turn`: each copy turned with the path, as a bead on a wire; else only moved. The copies, with new ids.
+ */
+export function patternAlong(path: SketchEntity, picked: SketchEntity[], count: number, opts: { spacing?: number; turn?: boolean; newId: () => string }): SketchEntity[] {
+  if (count < 2 || !picked.length) return [];
+  const w = walkOf(path);
+  const L = w.at[w.at.length - 1];
+  if (!(L > 0)) return [];
+  // The picked curves' middle, and the path's nearest point to it.
+  const pts = picked.flatMap((e) => pointsOf(e).map((q) => q.at));
+  const mid: Vec2 = [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
+  let s0 = 0;
+  let best = Infinity;
+  for (let i = 0; i < w.pts.length; i++) {
+    const d = dist(w.pts[i], mid);
+    if (d < best) (best = d), (s0 = w.at[i]);
+  }
+  const start = pointAt(w, s0);
+  const left = w.closed ? L : L - s0;
+  const step = opts.spacing && opts.spacing > 0 ? opts.spacing : w.closed ? L / count : left / (count - 1);
+  const out: SketchEntity[] = [];
+  for (let i = 1; i < count; i++) {
+    let s = s0 + step * i;
+    if (w.closed) s = ((s % L) + L) % L;
+    else if (s > L + 1e-9) break;
+    const here = pointAt(w, s);
+    const dx = here.p[0] - start.p[0];
+    const dy = here.p[1] - start.p[1];
+    const turn = opts.turn ? here.ang - start.ang : 0;
+    const rot = rotateXf(here.p, turn);
+    const xf: Xf = (p) => rot([p[0] + dx, p[1] + dy]);
+    for (const e of picked) out.push({ ...transformEntity(e, xf), id: opts.newId() });
+  }
+  return out;
+}
+
+// ------------------------------------------------------------ offset, side by side
+
+/**
+ * An outline of straight lines (a chain: joined end to end) offset with a distance for each line, in the chain's
+ * order: each line moved out by its own, the corners where the moved lines meet again. Outward for a closed
+ * outline (a positive distance; negative: inward); for an open one, to the left of the way the chain runs. The
+ * new lines (new ids), or null when the chain has something that isn't a line.
+ */
+export function offsetSides(entities: SketchEntity[], id: string, dists: number[], newId: () => string): SketchEntity[] | null {
+  const chain = connectedChain(entities, id);
+  if (!chain) return null;
+  const byId = new Map(entities.map((e) => [e.id, e]));
+  const lines: [Vec2, Vec2][] = [];
+  for (const l of chain.links) {
+    const e = byId.get(l.id);
+    if (e?.kind !== "line") return null;
+    lines.push(l.reversed ? [e.b, e.a] : [e.a, e.b]);
+  }
+  let side = 1;
+  if (chain.closed) {
+    let area = 0;
+    for (const [a, b] of lines) area += a[0] * b[1] - b[0] * a[1];
+    // (Anticlockwise: left is inward, so outward is right.)
+    side = area > 0 ? -1 : 1;
+  }
+  const moved = lines.map(([a, b], i) => {
+    const d = (dists[i] ?? dists[dists.length - 1] ?? 0) * side;
+    const len = dist(a, b) || 1;
+    const n: Vec2 = [-(b[1] - a[1]) / len, (b[0] - a[0]) / len];
+    return [
+      [a[0] + n[0] * d, a[1] + n[1] * d],
+      [b[0] + n[0] * d, b[1] + n[1] * d],
+    ] as [Vec2, Vec2];
+  });
+  const meet = (p: [Vec2, Vec2], q: [Vec2, Vec2]): Vec2 | null => {
+    const r: Vec2 = [p[1][0] - p[0][0], p[1][1] - p[0][1]];
+    const s: Vec2 = [q[1][0] - q[0][0], q[1][1] - q[0][1]];
+    const den = r[0] * s[1] - r[1] * s[0];
+    if (Math.abs(den) < 1e-12) return null;
+    const t = ((q[0][0] - p[0][0]) * s[1] - (q[0][1] - p[0][1]) * s[0]) / den;
+    return [p[0][0] + r[0] * t, p[0][1] + r[1] * t];
+  };
+  const n = moved.length;
+  const ends = moved.map((m) => [m[0], m[1]] as [Vec2, Vec2]);
+  for (let i = 0; i < n; i++) {
+    const j = i + 1;
+    if (j >= n && !chain.closed) break;
+    const k = j % n;
+    const c = meet(moved[i], moved[k]);
+    if (c) (ends[i][1] = c), (ends[k][0] = c);
+  }
+  return ends.map(([a, b]) => ({ id: newId(), kind: "line", a, b }) as SketchEntity);
+}
+
+// ------------------------------------------------------------ polar grid
+
+/** The nearest point of a polar grid round `c`: rings `rStep` apart, spokes every `aDeg`. */
+export function polarSnap(p: Vec2, c: Vec2, rStep: number, aDeg: number): Vec2 {
+  const dx = p[0] - c[0];
+  const dy = p[1] - c[1];
+  const r = Math.round(Math.hypot(dx, dy) / rStep) * rStep;
+  const step = (aDeg * Math.PI) / 180;
+  const a = Math.round(Math.atan2(dy, dx) / step) * step;
+  return [c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)];
+}
+
+// ------------------------------------------------------------ four corners straightened
+
+/** The 3×3 projective map (row by row, the last 1) taking each of `from`'s four points to `to`'s. */
+export function homography(from: Vec2[], to: Vec2[]): number[] | null {
+  const A: number[][] = [];
+  for (let i = 0; i < 4; i++) {
+    const [x, y] = from[i];
+    const [u, v] = to[i];
+    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y, u]);
+    A.push([0, 0, 0, x, y, 1, -v * x, -v * y, v]);
+  }
+  // Gauss-Jordan, with the largest pivot.
+  for (let c = 0; c < 8; c++) {
+    let p = c;
+    for (let r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    if (Math.abs(A[p][c]) < 1e-12) return null;
+    [A[c], A[p]] = [A[p], A[c]];
+    for (let r = 0; r < 8; r++) {
+      if (r === c) continue;
+      const k = A[r][c] / A[c][c];
+      for (let j = c; j < 9; j++) A[r][j] -= k * A[c][j];
+    }
+  }
+  return [...A.map((r, i) => r[8] / r[i]), 1];
+}
+
+export function applyH(h: number[], p: Vec2): Vec2 {
+  const w = h[6] * p[0] + h[7] * p[1] + h[8];
+  return [(h[0] * p[0] + h[1] * p[1] + h[2]) / w, (h[3] * p[0] + h[4] * p[1] + h[5]) / w];
+}
+
+// ------------------------------------------------------------ paste into a sketch
+
+/** Copied curves and their constraints, with new ids (theirs kept apart from the sketch's own), moved by `xf`. */
+export function pastedCurves(entities: SketchEntity[], constraints: SketchConstraint[], newId: () => string, xf?: Xf): { entities: SketchEntity[]; constraints: SketchConstraint[] } {
+  const ids = new Map(entities.map((e) => [e.id, newId()]));
+  const es = entities.map((e) => ({ ...(xf ? transformEntity(e, xf) : structuredClone(e)), id: ids.get(e.id)! }));
+  const ok = (c: SketchConstraint) => (c.curves ?? []).every((id) => ids.has(id)) && (c.pts ?? []).every((p) => ids.has(p.e));
+  const cs = constraints.filter(ok).map((c) => {
+    const { expr: _e, atExpr: _a, ...rest } = c as SketchConstraint & { atExpr?: unknown };
+    const out: SketchConstraint = { ...structuredClone(rest), id: newId() };
+    if (c.curves) out.curves = c.curves.map((id) => ids.get(id)!);
+    if (c.pts) out.pts = c.pts.map((p) => ({ ...p, e: ids.get(p.e)! }));
+    // (A lock holds a point where it was: moved with it.)
+    if (xf && c.type === "fix" && c.at) out.at = xf(c.at);
+    return out;
+  });
+  return { entities: es, constraints: cs };
+}

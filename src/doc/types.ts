@@ -507,7 +507,9 @@ export interface TransformFeature extends FeatureBase {
     | { kind: "scaleXYZ"; center: Vec3; factors: Vec3 }
     | { kind: "mirror"; plane: PlaneDef }
     | { kind: "linear"; dir: Vec3; spacing: number; count: number }
-    | { kind: "circular"; axis: AxisRef; count: number; angle: number };
+    | { kind: "circular"; axis: AxisRef; count: number; angle: number }
+    /** A pattern from a list (a CSV): a copy moved by each offset (X, Y, Z from where the body is). */
+    | { kind: "points"; offsets: Vec3[] };
 }
 
 export interface SplitFeature extends FeatureBase {
