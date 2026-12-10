@@ -458,7 +458,9 @@ function residuals(c: SketchConstraint, get: Lookup): number[] {
       return [a[0] - (e.a[0] + e.b[0]) / 2, a[1] - (e.a[1] + e.b[1]) / 2];
     }
     case "symmetric": {
-      const [a, b] = (c.pts ?? []).map(P);
+      const [a, b, o] = (c.pts ?? []).map(P);
+      // About a point (three points, no line): the third is halfway between the other two.
+      if (c.pts?.length === 3 && !c.curves?.length) return a && b && o ? [a[0] + b[0] - 2 * o[0], a[1] + b[1] - 2 * o[1]] : [];
       const e = E(0);
       if (!a || !b || e?.kind !== "line") return [];
       const m: Vec2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
@@ -1406,7 +1408,8 @@ export function applicable(type: ConstraintType, pts: PointRef[], curves: Sketch
     case "midpoint":
       return pts.length === 1 && lines.length === 1 && curves.length === 1;
     case "symmetric":
-      return pts.length === 2 && lines.length === 1 && curves.length === 1;
+      // About a line (two points and the line), or about a point (three points: the last picked is the middle).
+      return (pts.length === 2 && lines.length === 1 && curves.length === 1) || (pts.length === 3 && !curves.length);
     case "distance":
       return (pts.length === 2 && !curves.length) || (pts.length === 1 && lines.length === 1 && curves.length === 1) || (!pts.length && lines.length === 2 && curves.length === 2);
     case "fix":

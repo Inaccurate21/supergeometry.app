@@ -135,6 +135,7 @@ function holds(c: SketchConstraint, es: SketchEntity[]): boolean | null {
       return Math.hypot(pts[0][0] - (l.a[0] + l.b[0]) / 2, pts[0][1] - (l.a[1] + l.b[1]) / 2) < TOL;
     }
     case "symmetric": {
+      if (pts.length === 3) return Math.hypot(pts[0][0] + pts[1][0] - 2 * pts[2][0], pts[0][1] + pts[1][1] - 2 * pts[2][1]) < TOL;
       const l = cv[0] as Extract<SketchEntity, { kind: "line" }>;
       const d = dir(l)!;
       const n = Math.hypot(...d);
@@ -209,6 +210,10 @@ for (const k1 of KINDS)
       // two points about a line
       const l = make("line", "L");
       if (applicable("symmetric", [pa, pb], [l])) run(`symmetric ${k1}+${k2}`, [a, b, l], { id: id(), type: "symmetric", pts: [pa, pb], curves: ["L"] });
+      // two points about a third (a sketch point)
+      const o = { id: "O", kind: "point", at: [5, -5] } as SketchEntity;
+      const pc = { e: "O", p: "c" };
+      if (applicable("symmetric", [pa, pb, pc], [])) run(`symmetric ${k1}+${k2} about a point`, [a, b, o], { id: id(), type: "symmetric", pts: [pa, pb, pc] });
     }
 
 for (const k of KINDS)
