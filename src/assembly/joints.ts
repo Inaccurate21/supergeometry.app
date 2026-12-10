@@ -250,6 +250,14 @@ export function solve(joints: Joint[], bodies: string[], values: Record<string, 
   return out;
 }
 
+/** An assembly's pose with one joint's value gone (back at 0); none left and not pulled apart: no pose. */
+export function poseWithout(pose: { values: Record<string, number>; exploded?: number } | undefined, id: string): { values: Record<string, number>; exploded?: number } | undefined {
+  if (!pose) return undefined;
+  const values = { ...pose.values };
+  delete values[id];
+  return Object.keys(values).length || (pose.exploded ?? 0) > 0 ? { ...pose, values } : undefined;
+}
+
 /**
  * The face a joint was picked by, among a body's faces as they are now: one the same step made, from the same
  * sketch curve where that is known, else the nearest facing the same way. Null where that step makes no face now

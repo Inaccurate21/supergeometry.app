@@ -1,0 +1,75 @@
+// Run: npx tsx tests/assemblytool.test.ts
+// Assemblies in the app: the tool itself on a stand-in app, its store committing at once and the tool shown the
+// project again after each change, as the app does. What the pose is after a joint is changed, undone or redone.
+import { register } from "node:module";
+import type { Joint } from "../src/assembly/joints";
+
+// (The tool reaches the sketch's fonts and the page as it loads: stand-ins are enough here.)
+register(
+  "data:text/javascript," +
+    encodeURIComponent(`export async function resolve(s, c, n) {
+  if (s === "opentype.js") return { url: "data:text/javascript,export const parse = () => null; export default {}", shortCircuit: true };
+  return n(s, c);
+}
+export async function load(url, ctx, next) {
+  if (/\\.(woff2?|ttf|otf|css|png|svg)($|[?])/.test(url)) return { format: "module", source: "export default ''", shortCircuit: true };
+  return next(url, ctx);
+}`),
+);
+const any: any = new Proxy(function () {}, { get: (_t, k) => (k === Symbol.toPrimitive ? () => "" : k === "then" ? undefined : any), apply: () => any, construct: () => any, set: () => true });
+for (const k of ["document", "window", "localStorage", "navigator", "matchMedia", "requestAnimationFrame", "HTMLElement", "getComputedStyle", "self", "location"]) if (!(k in globalThis)) (globalThis as any)[k] = any;
+const { AssemblyTool } = await import("../src/assembly/assemblyTool");
+
+let failed = 0;
+const check = (name: string, ok: boolean, info: unknown = "") => {
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", name, info);
+};
+
+/** A stand-in app with two bodies and the joints given; Undo puts the project back a step. */
+function appWith(joints: Joint[]) {
+  const doc: any = { features: [], joints };
+  const undo: string[] = [];
+  let tool: any = null;
+  let shown: Map<string, number[]> | null = null;
+  const body = (id: string) => ({ id, name: id, key: 1, positions: new Float32Array([0, 0, 0, 10, 10, 10]), normals: new Float32Array(6), indices: new Uint32Array([]), faces: [], faceGroups: [] });
+  const bodies = [body("base"), body("door")];
+  const app: any = {
+    view: { body: (id: string) => bodies.find((b) => b.id === id), bodyList: bodies, isHidden: () => false, setPoses: (p: any) => (shown = p), overlay: { add() {}, remove() {} }, requestRender() {} },
+    store: {
+      doc,
+      commit(f: (d: any) => void) {
+        undo.push(JSON.stringify(doc));
+        f(doc);
+        tool?.refresh();
+      },
+      undo() {
+        const was = JSON.parse(undo.pop()!);
+        for (const k of Object.keys(doc)) delete doc[k];
+        Object.assign(doc, was);
+        tool?.refresh();
+      },
+    },
+    ui: any,
+    setSelection() {},
+    setHover() {},
+    setTool() {},
+    bottomTools: () => [],
+  };
+  tool = new AssemblyTool(app);
+  tool.enter();
+  return { app, doc, tool, moved: (id: string) => (shown?.get(id) ?? [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]).slice(12, 15) };
+}
+
+// ---- a joint made another kind starts at 0, its old value not brought back
+{
+  const { doc, tool, moved } = appWith([{ id: "h", name: "Joint 1", type: "hinge", a: "base", b: "door", origin: [0, 0, 0], axis: [0, 0, 1], min: 0, max: 90 }]);
+  tool.setValue(doc.joints[0], 90);
+  tool.save();
+  tool.setType(doc.joints[0], "slide");
+  const at = moved("door");
+  check("a hinge at 90 degrees made a slide: at 0, not slid 90 mm", !doc.pose && !tool.values.h && Math.hypot(...at) < 1e-9, { pose: doc.pose, at });
+}
+
+console.log(failed ? `${failed} FAILED` : "all passed");
+process.exit(failed ? 1 : 0);

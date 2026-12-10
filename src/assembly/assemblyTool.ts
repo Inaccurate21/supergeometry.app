@@ -15,7 +15,7 @@ import { axisDrag } from "../tools/handles";
 import { roundAxis } from "../tools/select";
 import { faceRefOf, type AppContext, type Tool } from "../tools/tool";
 import { inverse, penetrates, Solid } from "./contact";
-import { apply, driverOf, effective, faceOfRef, JOINT_NAMES, newJointName, present, propose, solve, threadFor, tree, mul, turn, turnAxis, type Joint, type JointType, type Mat4, type PickLine } from "./joints";
+import { apply, driverOf, effective, faceOfRef, JOINT_NAMES, newJointName, poseWithout, present, propose, solve, threadFor, tree, mul, turn, turnAxis, type Joint, type JointType, type Mat4, type PickLine } from "./joints";
 
 interface Pick {
   body: string;
@@ -456,8 +456,18 @@ export class AssemblyTool implements Tool {
     const thread = type === "screw" ? this.threadOf(j.a, j.b, [...picked(j.refA), ...picked(j.refB)], this.live(j)) : undefined;
     const pitch = type === "screw" ? (j.pitch ?? thread?.pitch ?? 1.5) : undefined;
     const left = type === "screw" ? (j.left ?? (thread?.left || undefined)) : undefined;
-    // (Limits are in the joint's own measure - degrees or mm: another kind of joint starts without them.)
-    this.patch(j.id, { type, pitch, left, min: undefined, max: undefined, ...(type === "fixed" ? { drive: undefined } : {}) });
+    // (Limits are in the joint's own measure - degrees or mm: another kind of joint starts without them. Its value
+    // goes in the same step: kept in the project, it came back as the model was shown again, and a hinge at 90
+    // degrees made a slide went 90 mm.)
+    this.app.store.commit((d) => {
+      const x = d.joints?.find((y) => y.id === j.id);
+      if (x) Object.assign(x, { type, pitch, left, min: undefined, max: undefined, ...(type === "fixed" ? { drive: undefined } : {}) });
+      const pose = poseWithout(d.pose, j.id);
+      if (pose) d.pose = pose;
+      else delete d.pose;
+    });
+    this.show();
+    this.render();
   }
 
   private setValue(j: Joint, v: number): void {
