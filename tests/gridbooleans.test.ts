@@ -106,6 +106,7 @@ for (const [name, B, known, left = 1] of tools) {
   const said = off.r.notes.map((n) => n.message).join(" | ");
   say(!off.errors.length && /switched off/.test(said) && !/no longer exist/.test(said), "a peg's step switched off: the subtract says it is switched off", said);
   const gone = await after(fs.filter((f) => f.id !== "p2"));
-  say(/no longer exist/.test(gone.r.notes.map((n) => n.message).join()), "...deleted: it says it no longer exists", gone.r.notes.map((n) => n.message).join());
+  // (One of them: "1 of the bodies it used no longer exists", not "exist".)
+  say(/1 of the bodies it used no longer exists - /.test(gone.r.notes.map((n) => n.message).join()), "...deleted: it says it no longer exists", gone.r.notes.map((n) => n.message).join());
 }
 done();
