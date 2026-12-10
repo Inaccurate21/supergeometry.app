@@ -6,6 +6,9 @@ import { cellNear, displacementAt, heat, MATERIALS, type FeaInput, type FeaResul
 import type { BodyMesh } from "../kernel/protocol";
 import type { ToolPointer } from "../view/input";
 import type { AppContext, Sel, Tool } from "./tool";
+import { overTime, parseProfile, type OverTime } from "./feaTime";
+import { pickFile } from "../io/insert";
+import { tr } from "../i18n";
 
 type Dir = "in" | "out" | "+x" | "-x" | "+y" | "-y" | "+z" | "-z";
 
@@ -130,6 +133,8 @@ export class FeaTool implements Tool {
       items.push(
         { type: "choice", label: "Show", options: [{ id: "stress", label: "Stress" }, { id: "displacement", label: "Displacement" }], value: this.showing, onChange: (v) => ((this.showing = v as "stress"), this.draw(), this.show()) },
         { type: "slider", label: "Bend shown ×", value: this.exaggerate, min: 0, max: 5, step: 0.1, show: (v) => (v ? `×${v.toFixed(1)}` : "off"), onInput: (v) => ((this.exaggerate = v), this.draw()) },
+        // The force changing over time: the stress at every moment, from this one solve (it is linear).
+        { type: "button", label: "Load over time…", icon: "play", onClick: () => void this.loadOverTime() },
         { type: "button", label: "Clear the result", icon: "trash", onClick: () => ((this.result = null), this.app.view.setResultMesh(null), this.app.view.setGhost(false), this.show()) },
       );
       const safe = r.safety;
@@ -142,6 +147,31 @@ export class FeaTool implements Tool {
       this.app.ui.setHint(lines.join("\n"));
     } else this.app.ui.setHint(this.picking === "fixed" ? "Tap the faces that are held still (bolted, clamped, standing on)." : "Tap the faces the force acts on, then set the force and Solve.");
     this.app.ui.showPanel({ title: "Stress Analysis", beta: true, items, onDone: () => this.app.setTool(null) });
+  }
+
+  /** A profile of the force over time (typed, or a CSV file): the stress and the safety factor at every moment, charted. */
+  private async loadOverTime(): Promise<void> {
+    const r = this.result;
+    if (!r) return;
+    const mat = MATERIALS.find((m) => m.name === this.material) ?? MATERIALS[0];
+    const got = await this.app.ui.dialog(
+      "Load over time",
+      [
+        { key: "p", label: "Seconds : newtons, …", value: `0:0, 1:${this.force}, 2:${Math.round(this.force * 1.5)}, 3:${this.force}, 4:0` },
+        { key: "file", label: "From a file instead (CSV: seconds, newtons)", value: "", check: true },
+      ],
+      `Solved at ${this.force} N: stress goes up and down with the force, so the same result gives it at every moment.`,
+    );
+    if (!got) return;
+    let text = got.p;
+    if (got.file === "1") {
+      const f = await pickFile(".csv,.txt,.tsv,text/csv,text/plain");
+      if (!f) return;
+      text = await f.text();
+    }
+    const o = overTime(parseProfile(text), this.force, r.maxStress, mat.yield);
+    if (!o || o.points.length < 2) return this.app.ui.toast("No profile in that: two moments at least (seconds and newtons)", "error");
+    loadChart(o, mat.yield);
   }
 
   private solve(): void {
@@ -235,4 +265,99 @@ export class FeaTool implements Tool {
     this.app.ui.showPanel(null);
     this.app.ui.setHint(null);
   }
+}
+
+/** The chart of the greatest stress over the profile, with the yield line - in a window of its own. */
+function loadChart(o: OverTime, yieldMPa: number): void {
+  document.querySelector(".fea-time-back")?.remove();
+  const back = document.createElement("div");
+  back.className = "bar-cfg-back fea-time-back";
+  back.addEventListener("pointerdown", (e) => e.target === back && back.remove());
+  const panel = document.createElement("div");
+  panel.className = "radial-pick radial-look fea-time";
+  back.append(panel);
+  const head = document.createElement("div");
+  head.className = "radial-pick-head";
+  const title = document.createElement("div");
+  title.className = "radial-look-title";
+  title.textContent = tr("Greatest stress over time");
+  const done = document.createElement("button");
+  done.className = "text-btn primary";
+  done.textContent = tr("Done");
+  done.addEventListener("click", () => back.remove());
+  head.append(title, done);
+  const W = 520;
+  const H = 240;
+  const L = 48;
+  const R = 12;
+  const T = 14;
+  const B = 30;
+  const t0 = o.points[0].t;
+  const t1 = o.points[o.points.length - 1].t;
+  const top = Math.max(o.peak.stress, yieldMPa) * 1.1 || 1;
+  const X = (t: number) => L + ((t - t0) / (t1 - t0 || 1)) * (W - L - R);
+  const Y = (v: number) => T + (1 - v / top) * (H - T - B);
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("class", "fea-time-svg");
+  const add = (tag: string, attrs: Record<string, string | number>, text?: string) => {
+    const e = document.createElementNS(ns, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+    if (text !== undefined) e.textContent = text;
+    svg.append(e);
+    return e;
+  };
+  // Recessive grid and axis labels: four steps up, the ends of time along.
+  for (let i = 0; i <= 4; i++) {
+    const v = (top * i) / 4;
+    add("line", { x1: L, x2: W - R, y1: Y(v), y2: Y(v), class: "fea-grid" });
+    add("text", { x: L - 6, y: Y(v) + 4, "text-anchor": "end", class: "fea-axis" }, v.toFixed(v < 10 ? 1 : 0));
+  }
+  add("text", { x: L, y: H - 8, class: "fea-axis" }, `${+t0.toFixed(3)} s`);
+  add("text", { x: W - R, y: H - 8, "text-anchor": "end", class: "fea-axis" }, `${+t1.toFixed(3)} s`);
+  add("text", { x: 4, y: T + 4, class: "fea-axis" }, "MPa");
+  // Yield: a dashed reference line, labelled in text ink.
+  add("line", { x1: L, x2: W - R, y1: Y(yieldMPa), y2: Y(yieldMPa), class: "fea-yield" });
+  add("text", { x: W - R - 4, y: Y(yieldMPa) - 5, "text-anchor": "end", class: "fea-label" }, `${tr("yield")} ${yieldMPa} MPa`);
+  add("path", { d: o.points.map((p, i) => `${i ? "L" : "M"}${X(p.t).toFixed(1)},${Y(p.stress).toFixed(1)}`).join(""), class: "fea-line" });
+  // The peak, marked and labelled.
+  add("circle", { cx: X(o.peak.t), cy: Y(o.peak.stress), r: 4, class: "fea-peak" });
+  // Hover: a crosshair and the value at that moment.
+  const cross = add("line", { x1: 0, x2: 0, y1: T, y2: H - B, class: "fea-cross", visibility: "hidden" });
+  const dot = add("circle", { cx: 0, cy: 0, r: 4, class: "fea-peak", visibility: "hidden" });
+  const tip = document.createElement("div");
+  tip.className = "fea-time-tip";
+  svg.addEventListener("pointermove", (e) => {
+    const box = svg.getBoundingClientRect();
+    const x = ((e.clientX - box.left) / box.width) * W;
+    const t = t0 + ((x - L) / (W - L - R)) * (t1 - t0);
+    const near = o.points.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a));
+    cross.setAttribute("x1", String(X(near.t)));
+    cross.setAttribute("x2", String(X(near.t)));
+    dot.setAttribute("cx", String(X(near.t)));
+    dot.setAttribute("cy", String(Y(near.stress)));
+    cross.setAttribute("visibility", "visible");
+    dot.setAttribute("visibility", "visible");
+    tip.textContent = `${+near.t.toFixed(3)} s · ${+near.force.toFixed(1)} N · ${near.stress.toFixed(1)} MPa · ${tr("safety")} ${Number.isFinite(near.safety) ? near.safety.toFixed(2) : "∞"}`;
+  });
+  svg.addEventListener("pointerleave", () => {
+    cross.setAttribute("visibility", "hidden");
+    dot.setAttribute("visibility", "hidden");
+    tip.textContent = "";
+  });
+  const sum = document.createElement("div");
+  sum.className = "radial-look-note";
+  const safe = o.peak.safety;
+  sum.textContent = `${tr("Peak")}: ${o.peak.stress.toFixed(1)} MPa ${tr("at")} ${+o.peak.t.toFixed(3)} s · ${tr("least safety factor")} ${Number.isFinite(safe) ? safe.toFixed(2) : "∞"}${o.overYield > 0 ? ` · ${tr("over yield for")} ${+o.overYield.toFixed(3)} s` : ""}`;
+  // The numbers as a table too.
+  const table = document.createElement("details");
+  const sumEl = document.createElement("summary");
+  sumEl.textContent = tr("As a table");
+  const pre = document.createElement("pre");
+  pre.className = "fea-time-table";
+  pre.textContent = ["s\tN\tMPa\tsafety", ...o.points.map((p) => `${+p.t.toFixed(4)}\t${+p.force.toFixed(2)}\t${p.stress.toFixed(2)}\t${Number.isFinite(p.safety) ? p.safety.toFixed(2) : "∞"}`)].join("\n");
+  table.append(sumEl, pre);
+  panel.append(head, svg, tip, sum, table);
+  document.body.append(back);
 }
