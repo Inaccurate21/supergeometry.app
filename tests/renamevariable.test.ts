@@ -55,4 +55,20 @@ check("its own name in other capitals is allowed", nameProblem(doc, "count", "Co
   const logs = d.features.map((f) => (f as unknown as { log: { expr: string }[] }).log[0].expr);
   check("a freeform move's own record of its formula says the new name", logs.join() === "width,width + 1", logs);
 }
+// ---- The Variables window, OK pressed with nothing changed: the project as it was, nothing to undo. (A value saved
+// with no space before its unit, "10mm", came back "10 mm": a step to undo, and the whole model made again.)
+{
+  (globalThis as { window?: unknown }).window ??= { setTimeout: () => 0, clearTimeout: () => undefined };
+  const { DocStore } = await import("../src/doc/store");
+  const { editVariables } = await import("../src/io/insert");
+  for (const units of ["mm", "in"] as const) {
+    const store = new DocStore();
+    store.openDoc({ ...store.doc, units, variables: [{ name: "w", expr: "10mm" }, { name: "t", expr: "-.5mm" }, { name: "h", expr: "2 in" }, { name: "d", expr: "w*2" }, { name: "a", expr: "30 deg" }] });
+    const before = JSON.stringify(store.doc);
+    let asked = 0;
+    const app = { store, ui: { dialog: async (_t: string, fields: { key: string; value: string }[]) => (asked++ ? null : Object.fromEntries(fields.map((f) => [f.key, f.value]))), toast: () => {} } };
+    await editVariables(app as never);
+    check(`${units} project: the Variables window, OK with nothing changed: nothing changes, no undo step`, JSON.stringify(store.doc) === before && !store.canUndo, store.doc.variables);
+  }
+}
 done();
