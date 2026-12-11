@@ -56,7 +56,7 @@ import { AssemblyTool } from "./assembly/assemblyTool";
 import { mergedRef } from "./assembly/joints";
 import { definedCurves } from "./sketch/constraints";
 import { keepSizes } from "./doc/unitChange";
-import { bodiesOf, edgeRefOf, edgesOfFace, faceRefOf, sameSel, sourceFrame, sourcesOf, type AppContext, type Sel, type Tool } from "./tools/tool";
+import { bodiesOf, edgeRefOf, edgesOfFace, faceRefOf, samePickIn, sameSel, sourceFrame, sourcesOf, type AppContext, type Sel, type Tool } from "./tools/tool";
 import { isLoop, loopParent } from "./sketch/loopPlanes";
 import { builtFor, builtKey, keepBuilt } from "./doc/built";
 import { setupRightColumn } from "./ui/panels";
@@ -1103,8 +1103,10 @@ export class App implements AppContext {
     if (r && this.timelapse.state !== "idle") r = null;
     if (r) {
       const own = features === this.store.doc.features;
+      // (The model was on screen: what is picked on it is found again on the new one.)
+      const from = this.result === this.made;
       this.made = r;
-      this.apply(r, features);
+      this.apply(r, features, from);
       this.builtOnce = true;
       this.quietBuild = false;
       clearInterval(this.quietWatch);
@@ -1242,7 +1244,11 @@ export class App implements AppContext {
   /** Sketches the engine moved the curves of (they follow a body): those curves, by the sketch as it was sent. */
   private solved = new WeakMap<Feature, SketchEntity[]>();
 
-  private apply(r: RegenResult, features: readonly Feature[]): void {
+  private apply(r: RegenResult, features: readonly Feature[], from = false): void {
+    // The bodies and corners picked on, as they were (a pick's face or edge number is of the model it was made on).
+    const was = from ? new Map(this.selection.flatMap((s) => (s.kind === "face" || s.kind === "edge" || s.kind === "vertex" ? [[s.body, this.view.body(s.body)] as const] : []))) : null;
+    const corner = (s: Sel) => (s.kind === "vertex" ? this.view.vertexOf(s.body, s.vertex) : undefined);
+    const corners = was ? this.selection.map(corner) : [];
     this.result = r;
     this.solved = new WeakMap();
     if (r.sketchEntities) {
@@ -1284,6 +1290,26 @@ export class App implements AppContext {
     this.applyVisibility();
     this.refreshConstruction(features);
     this.refreshSketches(features);
+    // A model made again (a step undone, changed or added): each face, edge and corner picked is found on it again,
+    // or let go. (A body whose mesh is the same keeps them as they are.)
+    if (was?.size)
+      this.selection = this.selection.flatMap((s, k): Sel[] => {
+        const old = "body" in s ? was.get(s.body) : undefined;
+        const now = "body" in s ? this.view.body(s.body) : undefined;
+        if (!old || !now || old === now || old.key === now.key) return [s];
+        if (s.kind === "face" || s.kind === "edge") {
+          const i = samePickIn(old, now, s);
+          return i < 0 ? [] : [s.kind === "face" ? { ...s, face: i } : { ...s, edge: i }];
+        }
+        if (s.kind !== "vertex") return [s];
+        const p = corners[k];
+        if (!p) return [];
+        for (let i = 0; ; i++) {
+          const q = this.view.vertexOf(s.body, i);
+          if (!q) return [];
+          if (Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) < 1e-4) return [{ ...s, vertex: i }];
+        }
+      });
     // Drop selections that point at geometry that no longer exists.
     this.selection = this.selection.filter((s) => {
       if (s.kind === "profile" || s.kind === "curve" || s.kind === "point") return !!this.sketchFeature(s.sketch) || features.some((f) => f.id === s.sketch);

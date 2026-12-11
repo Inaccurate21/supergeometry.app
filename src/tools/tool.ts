@@ -1,7 +1,7 @@
 import type { DocStore } from "../doc/store";
 import type { EdgeRef, ExtrudeSource, FaceRef, Feature, PinDef, PlaneDef, SketchEntity, SketchFeature, Vec3 } from "../doc/types";
 import type { KernelClient } from "../kernel/client";
-import type { RegenResult } from "../kernel/protocol";
+import type { BodyMesh, EdgeInfo, FaceInfo, RegenResult } from "../kernel/protocol";
 import { arrangement, materialRegions, pointInRegion, onPlane, type Region, regionRef } from "../sketch/regions";
 import { pointInPoly } from "../sketch/curves";
 import type { MenuRow, ToolItem, UI } from "../ui/ui";
@@ -130,6 +130,32 @@ export function oppositeFace(app: AppContext, body: string, face: number): { dis
   }
   if (best === null) return null;
   return { distance: best, point: [f.center[0] - f.normal[0] * best, f.center[1] - f.normal[1] * best, f.center[2] - f.normal[2] * best] };
+}
+
+/**
+ * A face, edge or corner picked on a body as it was, found on the body as it is now (a step undone or changed under
+ * it): its number there, or -1 when it is not there any more. The same place first; else the face or edge the same
+ * step made from the same curve, or the one flat face on the same plane, when only one is. (The pick kept its number only: after Undo took a round away, the
+ * round's pick was the body's back face, and Delete Face then took that.)
+ */
+export function samePickIn(was: BodyMesh, now: BodyMesh, s: { kind: "face"; face: number } | { kind: "edge"; edge: number }): number {
+  const near = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 1e-4;
+  const along = (a: Vec3, b: Vec3, either: boolean) => (either ? Math.abs : (x: number) => x)(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) > 1 - 1e-6;
+  const pick = <T,>(list: T[], i: number, same: (x: T) => boolean, named: (x: T) => boolean): number => {
+    if (list[i] && same(list[i])) return i;
+    const at = list.findIndex(same);
+    if (at >= 0) return at;
+    const by = list.flatMap((x, j) => (named(x) ? [j] : []));
+    return by.length === 1 ? by[0] : -1;
+  };
+  if (s.kind === "face") {
+    const o = was.faces[s.face];
+    if (!o) return -1;
+    return pick<FaceInfo>(now.faces, s.face, (f) => f.type === o.type && near(f.center, o.center) && along(f.normal, o.normal, false) && Math.abs(f.area - o.area) <= 1e-6 * Math.max(1, o.area), (f) => (!!o.step && !!o.curve && f.step === o.step && f.curve === o.curve) || (!!o.plane && !!f.plane && along(f.normal, o.normal, false) && Math.abs((f.center[0] - o.center[0]) * o.normal[0] + (f.center[1] - o.center[1]) * o.normal[1] + (f.center[2] - o.center[2]) * o.normal[2]) < 1e-4));
+  }
+  const o = was.edges[s.edge];
+  if (!o) return -1;
+  return pick<EdgeInfo>(now.edges, s.edge, (e) => e.type === o.type && near(e.mid, o.mid) && along(e.dir, o.dir, true) && Math.abs(e.length - o.length) < 1e-4, (e) => !!o.steps?.length && !!o.curves?.length && e.steps?.join() === o.steps.join() && e.curves?.join() === o.curves.join());
 }
 
 export function sameSel(a: Sel, b: Sel): boolean {
