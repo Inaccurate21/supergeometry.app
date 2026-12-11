@@ -180,7 +180,7 @@ export class FreeformTool implements Tool {
     if (this.face) return this.note(this.dragLabel(dr));
     // (Each its own line, a turn and a scale too - with how it was done, to open it again from History. Two scales one
     // after the other were one line, ×2.)
-    const entry: FreeformLog[number] = { op: this.dragLabel(dr), n: 1, key: cageKey(this.cage) };
+    const entry: FreeformLog[number] = { op: this.dragLabel(dr), n: 1, key: this.keptKey() };
     if (u) {
       entry.d = dot(dr.d, u);
       entry.moves = this.unitMoves(dr, u, entry.d);
@@ -189,6 +189,15 @@ export class FreeformTool implements Tool {
     this.logOf.set(dr, this.log.length - 1);
     this.syncLog(dr);
     this.syncG(dr);
+  }
+
+  /**
+   * The key of the cage as Done keeps it, which a move's line and a variable's moves are matched against. (A shape
+   * mirrored by a later step is edited with its faces turned round: keyed as shown, a variable typed there was dropped
+   * at Done, and its moves could not be typed again from History.)
+   */
+  private keptKey(): string {
+    return cageKey(this.turned ? { verts: this.cage.verts, faces: this.cage.faces.map(turnFace) } : this.cage);
   }
 
   /** A drag's line after its value or its variable changed (typed in its box). */
@@ -2990,7 +2999,7 @@ export class FreeformTool implements Tool {
     // (Moved one unit that way and back to the value: what each point did is its share.)
     const moves = this.unitMoves(dr, u, v);
     const id = `m${Date.now().toString(36)}${Math.round(Math.random() * 1e6).toString(36)}`;
-    if (moves.length) this.follows.push({ fo: { moves, distance: v, at: v, key: cageKey(this.cage), id }, expr: e, drag: dr });
+    if (moves.length) this.follows.push({ fo: { moves, distance: v, at: v, key: this.keptKey(), id }, expr: e, drag: dr });
   }
 
   /**
@@ -3022,7 +3031,7 @@ export class FreeformTool implements Tool {
       this.dragging = was;
     }
     const id = `s${Date.now().toString(36)}${Math.round(Math.random() * 1e6).toString(36)}`;
-    if (moves.length) this.follows.push({ fo: { moves, distance: v, at: v, key: cageKey(this.cage), id }, expr: e, drag: dr });
+    if (moves.length) this.follows.push({ fo: { moves, distance: v, at: v, key: this.keptKey(), id }, expr: e, drag: dr });
   }
 
   dragKey(e: KeyboardEvent): boolean {
