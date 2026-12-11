@@ -64,7 +64,8 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
       input.value = String(s.gridLocked ? s.gridStep : +view.grid.step.toPrecision(6));
       input.addEventListener("change", () => {
         const v = Number(input.value);
-        if (v > 0) settings.set("gridStep", v);
+        // (Not a size: "1e999" was kept as no size at all, and every point drawn on the grid went to no place.)
+        if (v > 0 && Number.isFinite(v)) settings.set("gridStep", v);
       });
       stepRow.append(input);
       host.append(stepRow);
