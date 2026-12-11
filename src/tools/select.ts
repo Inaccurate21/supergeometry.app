@@ -1677,13 +1677,16 @@ export class SelectTool implements Tool {
       return;
     }
     const f: DeleteGeomFeature = { ...this.app.store.newIdentity("deleteGeom"), type: "deleteGeom", body, faces: what.faces ?? [], edges: what.edges ?? [], vertices: what.vertices ?? [] };
-    this.app.setSelection([]);
+    // (Refused: what was picked stays picked, for another tool. It was let go before the try, and had to be picked again.)
     this.app.preview([...this.app.store.features, f]).then((r) => {
       const err = r?.errors.find((e) => e.featureId === f.id);
       if (err) {
         this.app.ui.toast(err.message);
         this.app.preview([...this.app.store.features]);
-      } else this.app.store.add(f);
+      } else {
+        this.app.setSelection([]);
+        this.app.store.add(f);
+      }
     });
   }
 
