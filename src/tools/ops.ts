@@ -3167,7 +3167,7 @@ export class ScaleEdgeOp extends FeatureOp<MoveFaceFeature> {
   private gimbal: Gimbal;
   private axis: Vec3;
   private length: number;
-  private dragging: { from: ToolPointer; k0: number; r0: number } | null = null;
+  private dragging: { from: ToolPointer; k0: number; r0: number; exprs?: Record<string, string> } | null = null;
   private typing = new DragTyping(this.app);
 
   constructor(app: AppContext, edge: EdgeRef, existing?: MoveFaceFeature) {
@@ -3201,6 +3201,8 @@ export class ScaleEdgeOp extends FeatureOp<MoveFaceFeature> {
         onInput: (v) => {
           if (!(v > 0) || !(this.length > 0)) return;
           this.feature.scale = v / this.length;
+          // (The scale is a number now: a formula left on it put the old one back at the tick.)
+          this.setExpr("scale", null);
           this.app.ui.updatePanelValues([this.factor, v]);
           this.update();
         },
@@ -3224,7 +3226,7 @@ export class ScaleEdgeOp extends FeatureOp<MoveFaceFeature> {
   down(p: ToolPointer): boolean {
     if (!this.gimbal.hit(p)) return false;
     const c = this.app.view.toScreen(this.gimbal.origin);
-    this.dragging = { from: p, k0: this.factor, r0: c ? Math.max(24, Math.hypot(p.x - c[0], p.y - c[1])) : 60 };
+    this.dragging = { from: p, k0: this.factor, r0: c ? Math.max(24, Math.hypot(p.x - c[0], p.y - c[1])) : 60, exprs: this.feature.exprs };
     return true;
   }
 
@@ -3242,6 +3244,7 @@ export class ScaleEdgeOp extends FeatureOp<MoveFaceFeature> {
     const view = this.app.view;
     let f = (dr.r0 + axisDrag(view, this.gimbal.origin, this.axis, dr.from, p) / view.cam.worldPerPixel(view.height)) / dr.r0;
     f = Math.max(0.01, p.shift ? f : Math.round(f * 100) / 100);
+    this.setExpr("scale", null);
     this.setFactor(dr.k0 * f);
     const t = this.dragTarget();
     if (t) this.typing.box(p, `\u00d7${this.factor.toFixed(2)}`, t);
@@ -3260,10 +3263,10 @@ export class ScaleEdgeOp extends FeatureOp<MoveFaceFeature> {
     return {
       kind: "number",
       apply: (v) => {
-        if (v > 0) this.setFactor(v);
+        if (v > 0) (this.setExpr("scale", null), this.setFactor(v));
       },
       commit: () => ((this.dragging = null), this.done()),
-      cancel: () => this.setFactor(dr.k0),
+      cancel: () => ((this.feature.exprs = dr.exprs), this.setFactor(dr.k0)),
     };
   }
 
@@ -3285,7 +3288,7 @@ export class ScaleFaceOp extends FeatureOp<ScaleFaceFeature> {
   readonly id = "scaleFace";
   private gimbal: Gimbal;
   private axes: Vec3[];
-  private dragging: { part: GimbalPart; from: ToolPointer; k0: [number, number]; r0: number } | null = null;
+  private dragging: { part: GimbalPart; from: ToolPointer; k0: [number, number]; r0: number; exprs?: Record<string, string> } | null = null;
   private typing = new DragTyping(this.app);
 
   constructor(app: AppContext, face: FaceRef, plane: PlaneDef, existing?: ScaleFaceFeature) {
@@ -3334,7 +3337,7 @@ export class ScaleFaceOp extends FeatureOp<ScaleFaceFeature> {
     if (!part) return false;
     const c = this.app.view.toScreen(this.gimbal.origin);
     const r0 = c ? Math.max(24, Math.hypot(p.x - c[0], p.y - c[1])) : 60;
-    this.dragging = { part, from: p, k0: [...this.feature.factors] as [number, number], r0 };
+    this.dragging = { part, from: p, k0: [...this.feature.factors] as [number, number], r0, exprs: this.feature.exprs };
     return true;
   }
 
@@ -3353,6 +3356,7 @@ export class ScaleFaceOp extends FeatureOp<ScaleFaceFeature> {
     const k: [number, number] = [...dr.k0];
     if (dr.part.kind === "axis") k[dr.part.i as 0 | 1] = dr.k0[dr.part.i as 0 | 1] * f;
     else ((k[0] = dr.k0[0] * f), (k[1] = dr.k0[1] * f));
+    this.unlinkFactors(k);
     this.feature.factors = k;
     this.app.ui.updatePanelValues(k);
     this.update();
@@ -3363,6 +3367,11 @@ export class ScaleFaceOp extends FeatureOp<ScaleFaceFeature> {
     this.dragging = null;
     this.typing.reset();
     this.app.ui.setLabel(0, 0, null);
+  }
+
+  /** Dragged or typed by a handle: the factors it changes are numbers now (a formula left on one put it back at the tick). */
+  private unlinkFactors(k: [number, number]): void {
+    for (let i = 0; i < 2; i++) if (Math.abs(k[i] - this.feature.factors[i]) > 1e-12) this.setExpr(`factors.${i}`, null);
   }
 
   /** What a typed value does to the part being dragged (typed during the drag, or in its value box after). */
@@ -3376,12 +3385,13 @@ export class ScaleFaceOp extends FeatureOp<ScaleFaceFeature> {
         const k: [number, number] = [...dr.k0];
         if (dr.part.kind === "axis") k[dr.part.i as 0 | 1] = v;
         else ((k[0] = v), (k[1] = v));
+        this.unlinkFactors(k);
         this.feature.factors = k;
         this.app.ui.updatePanelValues(k);
         this.update();
       },
       commit: () => ((this.dragging = null), this.done()),
-      cancel: () => ((this.feature.factors = dr.k0), this.update()),
+      cancel: () => ((this.feature.exprs = dr.exprs), (this.feature.factors = dr.k0), this.update()),
     };
   }
 
