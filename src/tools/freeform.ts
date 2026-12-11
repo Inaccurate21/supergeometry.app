@@ -37,6 +37,8 @@ type Pick = { kind: "vert"; i: number } | { kind: "edge"; e: [number, number] } 
 type Drag = { part: GimbalPart; from: ToolPointer; base: Vec3[]; center: Vec3; d: Vec3; ang: number; k: Vec3; r0: number; along?: Vec3; soft?: Map<number, number>; pivot0?: Vec3 | null };
 /** A move that follows a variable (kept with the shape), the drag that made it, and the variable or formula. */
 type Follow = { fo: FreeformFollow; expr: string; drag?: Drag };
+/** An open shape's thickness, the way it goes and whether its edge is rounded. */
+type Thick = { thickness: number; thickSide: "up" | "down" | "both"; thickRound: boolean };
 
 /**
  * The step just taken, still being adjusted with sliders in the card (no
@@ -148,8 +150,8 @@ export class FreeformTool implements Tool {
   /** The last tap that picked a face (tap there again: the face behind it). */
   private lastFaceTap: { x: number; y: number; t: number; f: number } | null = null;
   /** Cage changes made in this edit, for Undo/Redo. */
-  private past: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog; placing?: boolean; taken?: string[] }[] = [];
-  private future: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog; placing?: boolean; taken?: string[] }[] = [];
+  private past: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog; placing?: boolean; taken?: string[]; thick?: Thick }[] = [];
+  private future: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog; placing?: boolean; taken?: string[]; thick?: Thick }[] = [];
   /** What this edit has done so far, for History (as a sketch's steps): Move face, Turn 2 faces, Add detail… */
   private log: FreeformLog = [];
 
@@ -3084,10 +3086,13 @@ export class FreeformTool implements Tool {
   private remember(): void {
     this.live = null;
     this.symCache = null;
-    this.past.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log), placing: this.placing, taken: this.taken.slice() });
+    this.past.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log), placing: this.placing, taken: this.taken.slice(), thick: this.thickNow() });
     if (this.past.length > 100) this.past.shift();
     this.future = [];
     this.app.refreshUndo();
+  }
+  private thickNow(): Thick {
+    return { thickness: this.thickness, thickSide: this.thickSide, thickRound: this.thickRound };
   }
   get canUndo(): boolean {
     return this.past.length > 0;
@@ -3099,7 +3104,7 @@ export class FreeformTool implements Tool {
     const prev = !this.dragging && this.past.pop();
     if (!prev) return false;
     this.live = null;
-    this.future.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log), placing: this.placing, taken: this.taken.slice() });
+    this.future.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log), placing: this.placing, taken: this.taken.slice(), thick: this.thickNow() });
     this.restore(prev);
     return true;
   }
@@ -3107,15 +3112,18 @@ export class FreeformTool implements Tool {
     const next = !this.dragging && this.future.pop();
     if (!next) return false;
     this.live = null;
-    this.past.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log), placing: this.placing, taken: this.taken.slice() });
+    this.past.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log), placing: this.placing, taken: this.taken.slice(), thick: this.thickNow() });
     this.restore(next);
     return true;
   }
-  private restore(st: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog; placing?: boolean; taken?: string[] }): void {
+  private restore(st: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog; placing?: boolean; taken?: string[]; thick?: Thick }): void {
     this.cage = st.cage;
     if (st.taken && st.taken.join() !== this.taken.join()) {
       this.taken = st.taken;
       this.hideTaken();
+      // (A shape taken in brings its thickness to one that had none: taken out again, that goes too. It stayed, and
+      // Done gave the surface a thickness it never had.)
+      if (st.thick) ({ thickness: this.thickness, thickSide: this.thickSide, thickRound: this.thickRound } = st.thick);
     }
     this.picks = st.picks;
     // (Whether a piece was still being put in place then. Undo straight after Add left that on with nothing to
