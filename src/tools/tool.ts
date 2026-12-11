@@ -1,5 +1,5 @@
 import type { DocStore } from "../doc/store";
-import type { EdgeRef, ExtrudeSource, FaceRef, Feature, PinDef, PlaneDef, SketchEntity, SketchFeature, Vec3 } from "../doc/types";
+import type { EdgeRef, ExtrudeSource, FaceRef, Feature, PinDef, PlaneDef, SketchEntity, SketchFeature, Vec2, Vec3 } from "../doc/types";
 import type { KernelClient } from "../kernel/client";
 import type { BodyMesh, EdgeInfo, FaceInfo, RegenResult } from "../kernel/protocol";
 import { arrangement, materialRegions, pointInRegion, onPlane, type Region, regionRef } from "../sketch/regions";
@@ -156,6 +156,15 @@ export function samePickIn(was: BodyMesh, now: BodyMesh, s: { kind: "face"; face
   const o = was.edges[s.edge];
   if (!o) return -1;
   return pick<EdgeInfo>(now.edges, s.edge, (e) => e.type === o.type && near(e.mid, o.mid) && along(e.dir, o.dir, true) && Math.abs(e.length - o.length) < 1e-4, (e) => !!o.steps?.length && !!o.curves?.length && e.steps?.join() === o.steps.join() && e.curves?.join() === o.curves.join());
+}
+
+/**
+ * The shapes of a sketch as it is now, and which of them holds a point (a shape's number, or -1): a shape picked
+ * before Undo took a curve away kept its number, so it was another shape, or none - Extrude then opened with nothing.
+ */
+export function profileHolding(regions: Region[], p: Vec2, was: number): number {
+  const holds = (r: Region | undefined) => !!r && pointInPoly(p, r.outer.poly) && !r.holes.some((h) => pointInPoly(p, h.poly));
+  return holds(regions[was]) ? was : regions.findIndex(holds);
 }
 
 export function sameSel(a: Sel, b: Sel): boolean {

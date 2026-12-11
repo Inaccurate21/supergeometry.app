@@ -15,7 +15,7 @@ import { initAssistant } from "./ui/assistant";
 import { findAction, flatten, openCommandSearch, showShortcuts } from "./ui/commands";
 import { appKey, customKeys, KeyRunner, strokeOf, type KeyCommand } from "./ui/keymap";
 import { setKeySource, showKeys } from "./ui/keysWindow";
-import type { EdgeFeature, EdgeRef, ExtrudeFeature, FaceRef, ExtrudeSource, Feature, FillToPlaneFeature, ThickenFeature, FreeformEditFeature, FreeformFeature, ImageFeature, LoftFeature, PathRef, PinDef, PinOf, PlaneDef, PlaneFeature, ProjectDoc, RevolveFeature, ShellFeature, SketchEntity, SketchFeature, SplitFeature, SweepFeature, TransformFeature, Units, Vec3 } from "./doc/types";
+import type { EdgeFeature, EdgeRef, ExtrudeFeature, FaceRef, ExtrudeSource, Feature, FillToPlaneFeature, ThickenFeature, FreeformEditFeature, FreeformFeature, ImageFeature, LoftFeature, PathRef, PinDef, PinOf, PlaneDef, PlaneFeature, ProjectDoc, RevolveFeature, ShellFeature, SketchEntity, SketchFeature, SplitFeature, SweepFeature, TransformFeature, Units, Vec2, Vec3 } from "./doc/types";
 import { emptyDoc } from "./doc/types";
 import { editedStep, reopenWhyNot, retypeMove } from "./doc/freeformEdits";
 import { DragTyping } from "./tools/dragTyping";
@@ -56,7 +56,7 @@ import { AssemblyTool } from "./assembly/assemblyTool";
 import { mergedRef } from "./assembly/joints";
 import { definedCurves } from "./sketch/constraints";
 import { keepSizes } from "./doc/unitChange";
-import { bodiesOf, edgeRefOf, edgesOfFace, faceRefOf, samePickIn, sameSel, sourceFrame, sourcesOf, type AppContext, type Sel, type Tool } from "./tools/tool";
+import { bodiesOf, edgeRefOf, edgesOfFace, faceRefOf, profileHolding, samePickIn, sameSel, sourceFrame, sourcesOf, type AppContext, type Sel, type Tool } from "./tools/tool";
 import { isLoop, loopParent } from "./sketch/loopPlanes";
 import { builtFor, builtKey, keepBuilt } from "./doc/built";
 import { setupRightColumn } from "./ui/panels";
@@ -68,7 +68,7 @@ import { Sentence } from "./ui/sentence";
 import { Ghost } from "./tools/ghost";
 import { onGuideOff, setDemoMode, showGuide } from "./ui/toolDemo";
 import { ADDED, REMOVED } from "./tools/changeOutline";
-import { arrangement, drawnRegions, materialRegions } from "./sketch/regions";
+import { arrangement, drawnRegions, materialRegions, pointInRegion, type Region } from "./sketch/regions";
 import { evaluate, isValue, setUnits, setVariables, fmtLen, toDisplay, trim } from "./units";
 import { InputRouter } from "./view/input";
 import { pickTolerance } from "./device";
@@ -413,7 +413,17 @@ export class App implements AppContext {
     this.view.setPoses(this.tool === this.selectTool && !this.selection.length ? AssemblyTool.posesOf(this) : null);
   }
 
+  /** Where each sketch shape picked is (a point inside it), to find it again when the sketch changes under it. */
+  private profileAt = new WeakMap<Sel, Vec2 | null>();
+
   setSelection(sel: Sel[]): void {
+    const shapes = new Map<string, Region[]>();
+    for (const s of sel) {
+      if (s.kind !== "profile" || this.profileAt.has(s)) continue;
+      if (!shapes.has(s.sketch)) shapes.set(s.sketch, arrangement(this.sketchCurves(s.sketch)).regions);
+      const r = shapes.get(s.sketch)![s.region];
+      this.profileAt.set(s, r ? pointInRegion(r) : null);
+    }
     this.selection = sel;
     this.showPose();
     this.refreshHighlights();
@@ -1310,6 +1320,21 @@ export class App implements AppContext {
           if (Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) < 1e-4) return [{ ...s, vertex: i }];
         }
       });
+    // So is each sketch shape picked (its sketch changed - a curve undone - numbers its shapes again).
+    if (from && this.selection.some((s) => s.kind === "profile")) {
+      const shapes = new Map<string, Region[]>();
+      this.selection = this.selection.flatMap((s): Sel[] => {
+        const p = s.kind === "profile" ? this.profileAt.get(s) : undefined;
+        if (s.kind !== "profile" || !p || !features.some((f) => f.id === s.sketch)) return [s];
+        if (!shapes.has(s.sketch)) shapes.set(s.sketch, arrangement(this.sketchCurves(s.sketch)).regions);
+        const i = profileHolding(shapes.get(s.sketch)!, p, s.region);
+        if (i < 0) return [];
+        if (i === s.region) return [s];
+        const n = { ...s, region: i };
+        this.profileAt.set(n, p);
+        return [n];
+      });
+    }
     // Drop selections that point at geometry that no longer exists.
     this.selection = this.selection.filter((s) => {
       if (s.kind === "profile" || s.kind === "curve" || s.kind === "point") return !!this.sketchFeature(s.sketch) || features.some((f) => f.id === s.sketch);
