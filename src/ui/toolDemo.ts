@@ -1921,8 +1921,8 @@ export const DEMOS: Record<string, Demo> = {
     const q = (x: number, y: number): V => add(o, add(mul(RIGHT, 1.5 * x), mul(UP, 1.5 * y)));
     const box = (x0: number, y0: number, x1: number, y1: number, c: string, layer = 9) =>
       s.face([q(x0, y0), q(x1, y0), q(x1, y1), q(x0, y1)], c, { flat: true, layer });
-    say(s, t, 0, "Switch to 2D: the tools are on a ribbon. Pick Line and click points, as in a sketch.");
-    say(s, t, 0.12, "Type the length, Tab, the angle: boxes by the pointer. The first point again closes the shape.");
+    say(s, t, 0, "Switch to 2D: the tools are on a ribbon. Pick Rectangle and click two corners, as in a sketch.");
+    say(s, t, 0.12, "Its width is asked at once - all selected, the number pad open: type, Enter, then the height.");
     say(s, t, 0.36, "Layers keep the colours, linetypes and widths; snaps catch ends and centres.");
     say(s, t, 0.7, "Print: pick a window, a paper and a scale - black, grey or in colour.");
     s.face([q(0, 0), q(52, 0), q(52, 30), q(0, 30)], "#1e2126", { flat: true, layer: 1 });
@@ -1933,46 +1933,48 @@ export const DEMOS: Record<string, Demo> = {
     box(1, 31, 6, 35, lineOn ? "#3b82f6" : "#323844");
     box(7, 31, 12, 35, circleOn ? "#3b82f6" : "#323844");
     for (let i = 0; i < 5; i++) box(13 + i * 5.2, 31, 17.4 + i * 5.2, 35, "#323844");
-    s.line(q(2, 31.8), q(5, 34.2), "#f4f6fa", false, 1.2, 10);
+    s.path([q(2, 31.8), q(5, 31.8), q(5, 34.2), q(2, 34.2), q(2, 31.8)], "#f4f6fa", false, false, 1.2, 10);
     s.path(Array.from({ length: 17 }, (_, i) => q(9.5 + 1.4 * Math.cos((i / 16) * Math.PI * 2), 33 + 1.4 * Math.sin((i / 16) * Math.PI * 2))), "#f4f6fa", false, false, 1.1, 10);
     const printing = span(t, 0.72, 0.9);
     const ink = (c: string) => (printing > 0.5 ? "#111827" : c);
     if (printing > 0.5) s.face([q(4, 2), q(48, 2), q(48, 28), q(4, 28)], "#f4f6fa", { flat: true, layer: 2 });
-    // The rectangle, side by side: each with its length and angle in boxes, then back onto the first point.
+    // The rectangle: two clicks, then its width asked (all selected, the number pad open), Enter, then its height.
     const r = span(t, 0.04, 0.28);
-    const corners: [number, number][] = [[8, 6], [44, 6], [44, 24], [8, 24], [8, 6]];
-    const sides = ["36", "18", "36", "18"];
-    const angles = ["0°", "90°", "180°", "270°"];
-    const k = r * 4;
-    const done = Math.min(4, Math.floor(k + 1e-9));
-    if (r > 0) s.path(corners.slice(0, done + 1).map(([x, y]) => q(x, y)), ink("#f4f6fa"), false, false, 1.6, 6);
-    if (r > 0 && done < 4) {
-      // The side under way: rubber band to the pointer, and the two boxes.
-      const [ax, ay] = corners[done];
-      const [bx, by] = corners[done + 1];
-      const f = Math.min(1, (k - done) * 1.6);
-      const px = ax + (bx - ax) * f;
-      const py = ay + (by - ay) * f;
-      s.line(q(ax, ay), q(px, py), "#8ec5ff", true, 1.2, 7);
-      const mx = (ax + px) / 2 + (ay === by ? 0 : bx > 30 ? 4 : -4);
-      const my = (ay + py) / 2 + (ay === by ? (ay < 15 ? -3 : 3) : 0);
-      const typed = k - done > 0.35;
-      box(mx - 3, my - 1.3, mx + 3, my + 1.3, typed ? "#4b3d0e" : "#15181d", 11);
-      s.text(q(mx, my), typed ? sides[done] : String(Math.round(Math.hypot(px - ax, py - ay))), typed ? "#ffd43b" : "#e9ecef");
-      const gx = ax + (ax < 30 ? 4 : -4);
-      const gy = ay + (ay < 15 ? 3 : -3);
-      box(gx - 3, gy - 1.3, gx + 3, gy + 1.3, "#15181d", 11);
-      s.text(q(gx, gy), angles[done], "#e9ecef");
+    if (r > 0) {
+      const drag = Math.min(1, r / 0.3);
+      const wTyped = r > 0.5;
+      const hTyped = r > 0.85;
+      const w = wTyped ? 36 : 6 + 22 * drag;
+      const h = hTyped ? 18 : 4 + 9 * drag;
+      // (Drawn at 0.7 so the number pad fits beside it.)
+      const W = w * 0.7;
+      const H = h * 0.7;
+      const rc: [number, number][] = [[5, 7], [5 + W, 7], [5 + W, 7 + H], [5, 7 + H], [5, 7]];
+      s.path(rc.map(([x, y]) => q(x, y)), hTyped && r > 0.95 ? ink("#f4f6fa") : "#8ec5ff", r <= 0.95, false, 1.6, 6);
+      if (r > 0.3 && r <= 0.95) {
+        // The boxes: width by the bottom side, height by the right one; the one asked lit, its value selected.
+        const onW = !wTyped;
+        const bx = (x: number, y: number, v: string, on: boolean, typed: boolean) => {
+          box(x - 3.4, y - 1.3, x + 3.4, y + 1.3, on ? "#1d4ed8" : "#15181d", 11);
+          if (on && !typed) box(x - 2.2, y - 0.8, x + 2.2, y + 0.8, "#2f6fd6", 12);
+          s.text(q(x, y), v, on ? "#ffffff" : "#e9ecef");
+        };
+        bx(5 + W / 2, 4, wTyped ? "36" : String(Math.round(w)), onW, r > 0.42);
+        bx(5 + W + 4.5, 7 + H / 2, hTyped ? "18" : String(Math.round(h)), !onW, r > 0.75);
+        // The number pad, beside the drawing.
+        box(38, 9, 51, 27, "#2a2f38", 13);
+        for (let row = 0; row < 4; row++) for (let col = 0; col < 3; col++) box(39 + col * 4, 23.5 - row * 4.3, 42 + col * 4, 26 - row * 4.3, "#3a414d", 14);
+      }
     }
     // The circle snapped to the middle, on the red layer.
     const c = span(t, 0.3, 0.5);
     if (c > 0) {
       const n = Math.max(3, Math.round(40 * c));
-      s.path(Array.from({ length: n + 1 }, (_, i) => q(26 + 7 * Math.cos((i / 40) * Math.PI * 2), 15 + 7 * Math.sin((i / 40) * Math.PI * 2))), ink("#ff6b6b"), false, false, 1.6, 6);
-      if (c < 0.3) s.face([q(25, 14), q(27, 14), q(27, 16), q(25, 16)], "#ffd43b", { flat: true, layer: 8 });
+      s.path(Array.from({ length: n + 1 }, (_, i) => q(17.6 + 4.5 * Math.cos((i / 40) * Math.PI * 2), 13.3 + 4.5 * Math.sin((i / 40) * Math.PI * 2))), ink("#ff6b6b"), false, false, 1.6, 6);
+      if (c < 0.3) s.face([q(16.6, 12.3), q(18.6, 12.3), q(18.6, 14.3), q(16.6, 14.3)], "#ffd43b", { flat: true, layer: 8 });
     }
     // A centreline on its own layer (dashed, green).
-    if (span(t, 0.5, 0.6) > 0) s.line(q(14, 15), q(38, 15), ink("#51cf66"), true, 1.1, 6);
+    if (span(t, 0.5, 0.6) > 0) s.line(q(2, 13.3), q(33, 13.3), ink("#51cf66"), true, 1.1, 6);
     // The window to print (dashed blue), while picking it.
     const w = span(t, 0.62, 0.72);
     if (w > 0 && printing < 0.5) s.path([q(6, 4), q(6 + 40 * w, 4), q(6 + 40 * w, 4 + 22 * w), q(6, 4 + 22 * w), q(6, 4)], "#4d8bff", true, false, 1.2, 8);

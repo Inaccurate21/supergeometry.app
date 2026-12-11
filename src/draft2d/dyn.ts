@@ -5,8 +5,17 @@
  */
 import type { V2 } from "./types";
 
-/** Which two values the boxes hold: from a base point, length and angle (degrees); with none, X and Y; or one number. */
-export type DynMode = "polar" | "xy" | "num";
+/**
+ * Which two values the boxes hold: from a base point, length and angle (degrees); with none, X and Y; a rectangle's
+ * width and height from its first corner (`wh`, along its own axes when turned); or one number.
+ */
+export type DynMode = "polar" | "xy" | "wh" | "num";
+
+/** The way across and the way up for a rectangle turned by `turn` (radians). */
+const axes = (turn: number): [V2, V2] => [
+  [Math.cos(turn), Math.sin(turn)],
+  [-Math.sin(turn), Math.cos(turn)],
+];
 
 /** The values typed and held (an angle in degrees). */
 export interface DynLocks {
@@ -30,8 +39,18 @@ export function dynNumber(text: string): number | null {
 }
 
 /** The point the boxes make with the pointer at `cursor` (`base`: the point before it, for length and angle). */
-export function dynPoint(mode: DynMode, cursor: V2, locks: DynLocks, base?: V2 | null): V2 {
+export function dynPoint(mode: DynMode, cursor: V2, locks: DynLocks, base?: V2 | null, turn = 0): V2 {
   if (mode === "xy" || !base) return [locks.a ?? cursor[0], locks.b ?? cursor[1]];
+  if (mode === "wh") {
+    // A size typed: that wide (or high), on the side of the first corner the pointer is.
+    const [u, v] = axes(turn);
+    const d: V2 = [cursor[0] - base[0], cursor[1] - base[1]];
+    const w0 = d[0] * u[0] + d[1] * u[1];
+    const h0 = d[0] * v[0] + d[1] * v[1];
+    const w = locks.a !== undefined ? (w0 < 0 ? -1 : 1) * locks.a : w0;
+    const h = locks.b !== undefined ? (h0 < 0 ? -1 : 1) * locks.b : h0;
+    return [base[0] + u[0] * w + v[0] * h, base[1] + u[1] * w + v[1] * h];
+  }
   const d: V2 = [cursor[0] - base[0], cursor[1] - base[1]];
   const ang = locks.b !== undefined ? (locks.b * Math.PI) / 180 : Math.atan2(d[1], d[0]);
   const dir: V2 = [Math.cos(ang), Math.sin(ang)];
@@ -41,8 +60,13 @@ export function dynPoint(mode: DynMode, cursor: V2, locks: DynLocks, base?: V2 |
 }
 
 /** The values the boxes show for the pointer at `cursor` (what isn't typed follows it). */
-export function dynShown(mode: DynMode, cursor: V2, base?: V2 | null): [number, number] {
+export function dynShown(mode: DynMode, cursor: V2, base?: V2 | null, turn = 0): [number, number] {
   if (mode === "xy" || !base) return [cursor[0], cursor[1]];
+  if (mode === "wh") {
+    const [u, v] = axes(turn);
+    const d: V2 = [cursor[0] - base[0], cursor[1] - base[1]];
+    return [Math.abs(d[0] * u[0] + d[1] * u[1]), Math.abs(d[0] * v[0] + d[1] * v[1])];
+  }
   const d: V2 = [cursor[0] - base[0], cursor[1] - base[1]];
   const deg = (Math.atan2(d[1], d[0]) * 180) / Math.PI;
   return [Math.hypot(d[0], d[1]), ((deg % 360) + 360) % 360];

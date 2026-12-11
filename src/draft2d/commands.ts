@@ -20,7 +20,7 @@ export class Cancel extends Error {
 /** What a command asks for, as the screen (or a test) answers it. */
 export interface Ask {
   /** A point (picked or typed), a keyword (one of `keywords`, typed or chosen), or null (Enter: done). */
-  point(prompt: string, o?: { base?: V2; preview?: (p: V2) => Ent2D[]; keywords?: string[]; none?: boolean }): Promise<V2 | string | null>;
+  point(prompt: string, o?: { base?: V2; preview?: (p: V2) => Ent2D[]; keywords?: string[]; none?: boolean; size?: "wh"; turn?: number }): Promise<V2 | string | null>;
   /** Objects (picked one by one or in a window; Enter: done). Those picked before the command, if any. */
   select(prompt: string, o?: { one?: boolean; filter?: (e: Ent2D) => boolean }): Promise<Ent2D[]>;
   /** One object, and where on it it was picked (null: Enter). */
@@ -342,7 +342,8 @@ const RECTANG: CommandDef = {
       const ctr = add(A, add(mul(u, w / 2), mul(v, h / 2)));
       return rectangle(sub(ctr, [Math.abs(w) / 2, Math.abs(h) / 2]), add(ctr, [Math.abs(w) / 2, Math.abs(h) / 2]), c.like(), fil, cha, rot);
     };
-    const b = await point(c, "Other corner", { base: A, preview: (q) => [make(corner(q))] });
+    // (Its size asked as a width and a height, along its own sides.)
+    const b = await point(c, "Other corner", { base: A, size: "wh", turn: rot, preview: (q) => [make(corner(q))] });
     if (Math.abs(b[0] - A[0]) < 1e-12 && Math.abs(b[1] - A[1]) < 1e-12) return;
     change(c, [], [{ ...make(b), id: entId() }]);
   },

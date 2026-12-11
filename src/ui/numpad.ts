@@ -303,6 +303,9 @@ class Numpad {
       }
       return;
     }
+    // (A mouse: selected for real, and lit too - the box may not have the focus, and an unfocused selection
+    // doesn't show: the value looked as if it would be added to, not typed over.)
+    t?.classList.toggle("np-all", this.selStart !== this.selEnd);
     try {
       this.target?.setSelectionRange(this.selStart, this.selEnd);
     } catch {

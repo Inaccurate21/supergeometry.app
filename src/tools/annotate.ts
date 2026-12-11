@@ -106,6 +106,8 @@ export interface DimWidgetOptions {
   /** Text to restore into the input (when another tool takes over while typing). */
   typed?: string;
   focus?: boolean;
+  /** With focus: the whole value selected, so what is typed replaces it (as the number pad does). */
+  selectAll?: boolean;
   /** Draw the dimension as a solid line of this colour (it *is* the geometry, e.g. a line being drawn). */
   solidColor?: number;
   /**
@@ -270,6 +272,7 @@ export class DimWidget {
         // unless it opened because keys were typed: then the keyboard carries on in it.
         if (settings.value.numpad && opts.typed === undefined) return openNumpad(this.input);
         this.input.focus();
+        if (opts.selectAll) return this.input.select();
         const n = this.input.value.length;
         this.input.setSelectionRange(n, n);
       }, 0);

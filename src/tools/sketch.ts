@@ -23,7 +23,7 @@ import { buildConstraints, CONSTRAINT_BUTTONS, constraintGlyph, ConstraintGlyphs
 import { OSNAP_LIST, settings, type Osnap } from "../settings";
 import type { AutoTag } from "../ui/autoSizes";
 import { isCoarse, screenClass } from "../device";
-import { arcFrom3, closestOnPrim, entityPolylines, entityPrims, evalPrim, splineHeights } from "../sketch/curves";
+import { arcFrom3, closestOnPrim, entityCorners, entityPolylines, entityPrims, evalPrim, splineHeights } from "../sketch/curves";
 import { conicSpline, equationSpline } from "../sketch/equation";
 import { silhouetteCurves } from "../sketch/silhouette";
 import {
@@ -2280,6 +2280,11 @@ export class SketchTool implements Tool {
    * picked; a circle drawn by eye is nearly always given its size next.)
    */
   private freshCircle: string | null = null;
+  /**
+   * A rectangle or polygon just drawn with no size typed: its sizes asked one after another in a box by the side
+   * each is (the number pad open, the value selected to type over): Enter takes it and moves to the next.
+   */
+  private freshSteps: { id: string; steps: { prop: string; label: string; side?: number }[]; i: number } | null = null;
   private closePickBox(): void {
     this.pickBox?.widget.dispose();
     this.pickBox = null;
@@ -2294,7 +2299,8 @@ export class SketchTool implements Tool {
   }
   private pickBoxNow(): void {
     const can = this.kind === "select" && this.phase === "draw" && !!this.plane && !this.selPts.length;
-    if (this.selected.size || !can) this.freshCircle = null;
+    if (this.selected.size || !can) (this.freshCircle = null), (this.freshSteps = null);
+    if (this.freshSteps && this.freshStepBox()) return;
     const id = can ? (this.selected.size === 1 ? [...this.selected][0] : !this.selected.size ? this.freshCircle : null) : null;
     const l = id && !id.startsWith(LINKED) ? this.entities.find((e) => e.id === id) : null;
     // (The circle just drawn: its diameter the same way. A circle picked later has its own diameter box already.)
@@ -2308,6 +2314,9 @@ export class SketchTool implements Tool {
             value: 2 * l.radius,
             boxAt: "beyond",
             noLine: true,
+            // (Ready to type: the number pad open on it, the value selected.)
+            focus: true,
+            selectAll: true,
             onInput: (v, text) => {
               if (v > 0) box.typed = { v, text };
             },
@@ -2346,6 +2355,80 @@ export class SketchTool implements Tool {
     // Beside the line a quarter of the way along it: its middle is where the arrows to move it are.
     this.pickBox.widget.set(w(l.a), w([(l.a[0] + l.b[0]) / 2, (l.a[1] + l.b[1]) / 2]));
     if (!this.pickBox.typed) this.pickBox.widget.setValue(len);
+  }
+  /**
+   * Where the size being asked runs, what it is now, and the curve and size it is kept as. (A rectangle drawn as
+   * lines - Settings - is its sides: its width the first side's length, its height the second's.)
+   */
+  private freshStepAt(id: string, st: { prop: string; side?: number }): { id: string; prop: string; a: Vec2; b: Vec2; v: number } | null {
+    const e = this.entities.find((x) => x.id === id);
+    if (e?.kind === "rect") {
+      const c = entityCorners(e);
+      return st.prop === "w" ? { id, prop: "w", a: c[0], b: c[1], v: e.w } : { id, prop: "h", a: c[1], b: c[2], v: e.h };
+    }
+    if (e?.kind === "polygon" && st.prop === "radius") return { id, prop: "radius", a: e.center, b: entityCorners(e)[0], v: e.radius };
+    if (!e && st.side !== undefined) {
+      const l = this.entities.find((x) => (x as { was?: string }).was === `${id}:${st.side}`);
+      if (l?.kind === "line") return { id: l.id, prop: "length", a: l.a, b: l.b, v: Math.hypot(l.b[0] - l.a[0], l.b[1] - l.a[1]) };
+    }
+    return null;
+  }
+  /** The box of the size asked now (false: there's none to ask). */
+  private freshStepBox(): boolean {
+    const fs = this.freshSteps!;
+    const st = fs.steps[fs.i];
+    const at = st && this.freshStepAt(fs.id, st);
+    if (!at) {
+      this.freshSteps = null;
+      return false;
+    }
+    const key = `${fs.id}#${fs.i}`;
+    if (this.pickBox?.id !== key) {
+      this.closePickBox();
+      const box: NonNullable<SketchTool["pickBox"]> = {
+        id: key,
+        typed: null,
+        widget: new DimWidget(this.app.view, {
+          value: at.v,
+          boxAt: "side",
+          focus: true,
+          selectAll: true,
+          onInput: (v, text) => {
+            if (v > 0) box.typed = { v, text };
+          },
+          onCommit: () => this.applyFreshStep(),
+        }),
+      };
+      this.pickBox = box;
+    }
+    const w = (q: Vec2) => sketchToWorld(this.plane!, q, 0.02).toArray() as Vec3;
+    this.pickBox.widget.set(w(at.a), w(at.b));
+    if (!this.pickBox.typed) this.pickBox.widget.setValue(at.v);
+    return true;
+  }
+  /** Enter in a fresh shape's size box: that size kept (a driving dimension), then the next one asked. */
+  private applyFreshStep(): void {
+    const fs = this.freshSteps;
+    const b = this.pickBox;
+    if (!fs || !b) return;
+    const st = fs.steps[fs.i];
+    const at = this.freshStepAt(fs.id, st);
+    if (b.typed && at) {
+      const { v, text } = b.typed;
+      b.typed = null;
+      const next = setDim(this.constraints, at.id, at.prop, v, isExpression(text) ? text.trim() : null);
+      const res = sizeStrict(this.entities, next.filter((c) => this.constraints.includes(c)), next.filter((c) => !this.constraints.includes(c)), [at.id]);
+      if (!res.ok) {
+        this.refreshPickBox();
+        return this.refused();
+      }
+      this.opLabel = st.label;
+      this.commit(res.result.entities, res.constraints);
+    }
+    fs.i++;
+    if (fs.i >= fs.steps.length) this.freshSteps = null;
+    this.closePickBox();
+    this.refreshPickBox();
   }
   private applyPickBox(): void {
     const b = this.pickBox;
@@ -2973,8 +3056,9 @@ export class SketchTool implements Tool {
     this.pen = p.type === "pen";
     this.lastPointer = p.type;
     // (The diameter box of a circle just drawn: something else pressed, and it goes.)
-    if (this.freshCircle) {
+    if (this.freshCircle || this.freshSteps) {
       this.freshCircle = null;
+      this.freshSteps = null;
       this.refreshPickBox();
     }
     if (this.phase !== "draw") return false;
@@ -5362,29 +5446,55 @@ export class SketchTool implements Tool {
    * Touch screens (numpad on): after a line's second tap, its length in a box
    * by it - type it on the numpad; the line keeps its direction.
    */
-  private lineBox: { id: string; widget: DimWidget; value: number; edited: boolean; expr?: string } | null = null;
+  private lineBox: { id: string; widget: DimWidget; value: number; edited: boolean; expr?: string; mode: "len" | "ang" } | null = null;
 
-  private showLineBox(id: string): void {
+  /** The line's length box (`len`), or - Enter in it - its angle's (`ang`, degrees from the sketch's X axis). */
+  private showLineBox(id: string, mode: "len" | "ang" = "len"): void {
     this.closeLineBox();
     const l = this.entities.find((e) => e.id === id);
     if (l?.kind !== "line" || !this.plane) return;
     const len = Math.hypot(l.b[0] - l.a[0], l.b[1] - l.a[1]);
+    const ang = ((((Math.atan2(l.b[1] - l.a[1], l.b[0] - l.a[0]) * 180) / Math.PI) % 360) + 360) % 360;
     const widget = new DimWidget(this.app.view, {
-      value: len,
+      value: mode === "len" ? len : ang,
+      angle: mode === "ang",
       // Beside it; a short line's box goes behind its start (it covered the
       // corner where the next line starts: the tap there went into the box).
       boxAt: "clear",
       focus: true,
+      selectAll: true,
       onInput: (v, text) => {
-        if (v <= 0) return;
-        this.resizeLine(id, v);
+        if (mode === "len" && v <= 0) return;
+        if (mode === "len") this.resizeLine(id, v);
+        else this.turnLine(id, v);
         // A formula (with variables) stays linked to them.
         this.lineBox!.expr = isExpression(text) ? text.trim() : undefined;
       },
-      onCommit: () => this.closeLineBox(),
+      // Enter on the length: the angle next (as a rectangle's second side follows its first).
+      onCommit: () => (mode === "len" ? this.showLineBox(id, "ang") : this.closeLineBox()),
     });
-    this.lineBox = { id, widget, value: len, edited: false };
+    this.lineBox = { id, widget, value: mode === "len" ? len : ang, edited: false, mode };
     this.placeLineBox();
+  }
+
+  /** Live: the line turned to the typed angle about its start; the chain carries on from its new end. */
+  private turnLine(id: string, deg: number): void {
+    const l = this.entities.find((e) => e.id === id);
+    if (l?.kind !== "line" || !this.sketchId) return;
+    const L = Math.hypot(l.b[0] - l.a[0], l.b[1] - l.a[1]);
+    const t = (deg * Math.PI) / 180;
+    const nb: Vec2 = [l.a[0] + Math.cos(t) * L, l.a[1] + Math.sin(t) * L];
+    const last = this.pts[this.pts.length - 1];
+    if (last && samePt(last, l.b)) this.pts[this.pts.length - 1] = nb;
+    const sid = this.sketchId;
+    this.app.store.transient((doc) => {
+      const f = doc.features.find((x) => x.id === sid);
+      if (f?.type === "sketch") f.entities = f.entities.map((e) => (e.id === id ? { ...l, b: nb } : e));
+    });
+    this.lineBox!.value = deg;
+    this.lineBox!.edited = true;
+    this.placeLineBox();
+    this.refreshPreview();
   }
 
   private placeLineBox(): void {
@@ -5425,10 +5535,12 @@ export class SketchTool implements Tool {
     if (l?.kind !== "line") return;
     // Nothing typed: nothing to record.
     if (!b.edited) return;
-    const len = Math.hypot(l.b[0] - l.a[0], l.b[1] - l.a[1]);
-    const cs = this.constraints.filter((c) => !(c.type === "dim" && c.prop === "length" && c.curves?.length === 1 && c.curves[0] === b.id));
-    this.opLabel = "Line length";
-    this.commit(this.entities, [...cs, { id: uid(), type: "dim", curves: [b.id], prop: "length", value: len, ...(b.expr ? { expr: b.expr } : {}) }]);
+    const prop = b.mode === "len" ? "length" : "angle";
+    const value = b.mode === "len" ? Math.hypot(l.b[0] - l.a[0], l.b[1] - l.a[1]) : b.value;
+    // (An angle typed: the line isn't held level or upright any more.)
+    const cs = this.constraints.filter((c) => !(c.type === "dim" && c.prop === prop && c.curves?.length === 1 && c.curves[0] === b.id) && !(b.mode === "ang" && (c.type === "horizontal" || c.type === "vertical") && c.curves?.length === 1 && c.curves[0] === b.id));
+    this.opLabel = b.mode === "len" ? "Line length" : "Line angle";
+    this.commit(this.entities, [...cs, { id: uid(), type: "dim", curves: [b.id], prop, value, ...(b.expr ? { expr: b.expr } : {}) }]);
   }
 
   /** The snapped first point sits on a line the new line (to `end`) runs alongside. */
@@ -5659,6 +5771,11 @@ export class SketchTool implements Tool {
           // (A circle with no size typed: its diameter box beside it, to type now.)
           if (e.kind === "circle" && !cs.some((c) => c.type === "dim")) {
             this.freshCircle = e.id;
+            this.refreshPickBox();
+          }
+          // (A rectangle: its width, Enter, its height; a polygon: its radius.)
+          if ((e.kind === "rect" || e.kind === "polygon") && !cs.some((c) => c.type === "dim")) {
+            this.freshSteps = { id: e.id, i: 0, steps: e.kind === "rect" ? [{ prop: "w", label: "Rectangle width", side: 0 }, { prop: "h", label: "Rectangle height", side: 1 }] : [{ prop: "radius", label: "Polygon radius" }] };
             this.refreshPickBox();
           }
           return;

@@ -50,6 +50,18 @@ const nearP = (p: number[], q: number[], t = 1e-9) => near(p[0], q[0], t) && nea
   check("no minus zero", dynFormat(-0.00001) === "0");
 }
 
+// ---- A rectangle's other corner: its width and height (along the rectangle when it's turned)
+{
+  const eq = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-9;
+  check("wh: nothing typed is the cursor", eq(dynPoint("wh", [7, -3], {}, [1, 1]), [7, -3]));
+  check("wh: width 50 height 25 towards the cursor", eq(dynPoint("wh", [10, 10], { a: 50, b: 25 }, [0, 0]), [50, 25]));
+  check("wh: signs follow the cursor", eq(dynPoint("wh", [-3, -4], { a: 50, b: 25 }, [0, 0]), [-50, -25]));
+  check("wh: width alone keeps the height", eq(dynPoint("wh", [10, 4], { a: 50 }, [0, 0]), [50, 4]));
+  const q = dynPoint("wh", [0, 10], { a: 10, b: 20 }, [0, 0], Math.PI / 2);
+  check("wh: turned 90°, width goes up", eq(q, [-20, 10]), q);
+  check("wh shown: sizes, never negative", eq(dynShown("wh", [-30, 12], [0, 0]), [30, 12]));
+}
+
 // ---- The ribbon and the tools that stay on
 {
   const names = new Set(COMMANDS.map((c) => c.name));

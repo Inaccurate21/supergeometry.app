@@ -17,6 +17,7 @@ import { openPlot, type PlotSource } from "../ui/plot";
 import { dynFormat, dynNumber, dynPoint, dynShown, type DynLocks, type DynMode } from "./dyn";
 import { RIBBON, STICKY } from "./layout";
 import { typedInto } from "../ui/valueBoxes";
+import { closeNumpadOn, numpadInput, openNumpad } from "../ui/numpad";
 
 const ICON: Record<string, IconName> = {
   LINE: "line", PLINE: "joinCurves", CIRCLE: "circle", ARC: "arc", RECTANG: "rect", POLYGON: "polygon", ELLIPSE: "ellipse", SPLINE: "spline", POINT: "sketchPoint",
@@ -209,6 +210,8 @@ export function openDraft2D(app: AppContext): void {
     i.inputMode = "decimal";
     i.spellcheck = false;
     i.autocomplete = "off";
+    // (The app's own number pad, when it's on: no phone keyboard over half the drawing.)
+    numpadInput(i);
     const unit = el("span", "d2-dyn-unit no-tr");
     w.append(lab, i, unit);
     w.hidden = true;
@@ -400,7 +403,19 @@ export function openDraft2D(app: AppContext): void {
     askBtns.append(no);
     if (pending.kind === "text" && pending.o?.multiline) void multiText();
   };
-  const answerKeyword = (k: string) => {
+  const answerKeyword = (k: string): void => {
+    if (tent) {
+      // Undo: the point asked about isn't put down; anything else (Close, Arc…) comes after it.
+      if (/^undo$/i.test(k)) resetDyn();
+      else {
+        settleTent();
+        return void window.setTimeout(() => {
+          const q = pending;
+          const kws = q && "o" in q && q.o && "keywords" in q.o ? q.o.keywords ?? [] : [];
+          if (kws.includes(k)) answerKeyword(k);
+        }, 0);
+      }
+    }
     const p = pending;
     if (!p) return;
     pending = null;
@@ -539,8 +554,13 @@ export function openDraft2D(app: AppContext): void {
     renderAll();
   };
   /** Enter: the command line's answer, or done, or the last command again. */
-  const enter = (typed: string) => {
+  const enter = (typed: string): void => {
     const t = typed.trim();
+    // Done while a size is asked: the point first, then Done.
+    if (tent && !t) {
+      settleTent();
+      return void window.setTimeout(() => enter(""), 0);
+    }
     if (!pending) {
       if (!t) {
         if (lastCommand && !running) void runCommand(lastCommand);
@@ -609,12 +629,20 @@ export function openDraft2D(app: AppContext): void {
   let dynLocks: DynLocks = {};
   let dynFocus: "a" | "b" | null = null;
   const dynMode = (): DynMode | null => {
-    if (pending?.kind === "point") return pending.o?.base ? "polar" : "xy";
+    if (pending?.kind === "point") return pending.o?.base ? (pending.o.size === "wh" ? "wh" : "polar") : "xy";
     if (pending?.kind === "num") return "num";
     return null;
   };
   const dynBase = (): V2 | null => (pending?.kind === "point" || pending?.kind === "num" ? (pending.o?.base ?? null) : null);
+  const dynTurn = (): number => (pending?.kind === "point" ? (pending.o?.turn ?? 0) : 0);
   const dynOf = (w: "a" | "b") => (w === "a" ? dynA : dynB);
+  /**
+   * A point clicked with a size to it (a line's end, a rectangle's other corner, a radius): put there for now, and
+   * its sizes asked in turn - the length (width) in a box, the value selected and the number pad open; Enter takes
+   * it and moves to the angle (height); Enter there puts the point down. A click elsewhere (or Esc) keeps it as it
+   * was clicked, and that click goes on as the next one.
+   */
+  let tent: { at: V2; box: "a" | "b" } | null = null;
   /** The values held, with what is being typed counted at once. */
   const locksNow = (): DynLocks => {
     const l = { ...dynLocks };
@@ -630,16 +658,71 @@ export function openDraft2D(app: AppContext): void {
   /** Where a point goes with the pointer at q: as the boxes hold it. */
   const placed = (q: V2): V2 => {
     const m = dynMode();
-    return m && m !== "num" && dynHeld() ? dynPoint(m, q, locksNow(), dynBase()) : q;
+    const src = tent?.at ?? q;
+    return m && m !== "num" && dynHeld() ? dynPoint(m, src, locksNow(), dynBase(), dynTurn()) : src;
   };
   const resetDyn = () => {
     dynLocks = {};
     dynFocus = null;
+    tent = null;
     for (const b of [dynA, dynB]) {
       b.i.value = "";
-      b.w.classList.remove("on", "held", "bad");
+      b.w.classList.remove("on", "held", "bad", "typing");
       if (document.activeElement === b.i) b.i.blur();
+      closeNumpadOn(b.i);
     }
+  };
+  /** Sizes are asked after a click here: a point with one before it (or a number from one), the boxes on. */
+  const tentOK = (): boolean => !!aids.dyn && (pending?.kind === "point" || pending?.kind === "num") && !!pending.o?.base;
+  /** The box of the size asked now: its value selected (typed over), the number pad open on it. */
+  const openBox = (w: "a" | "b") => {
+    if (!tent) return;
+    tent.box = w;
+    renderOverlay();
+    const b = dynOf(w);
+    const o = dynOf(w === "a" ? "b" : "a");
+    o.w.classList.remove("on");
+    b.w.hidden = false;
+    b.w.classList.remove("typing", "bad");
+    b.w.classList.add("on");
+    dynFocus = w;
+    b.i.focus({ preventScroll: true });
+    b.i.select();
+    openNumpad(b.i);
+  };
+  const startTent = (at: V2) => {
+    resetDyn();
+    tent = { at, box: "a" };
+    openBox("a");
+  };
+  /** The number a click at `at` gives a number prompt (a distance, or an angle in radians, from its base). */
+  const numAt = (at: V2): number | null => {
+    const p = pending;
+    if (p?.kind !== "num" || !p.o?.base) return null;
+    return p.o.angle ? angleOf(sub(at, p.o.base)) : dist(at, p.o.base);
+  };
+  /** The point (or number) asked about put down, with what was typed in its boxes. */
+  const settleTent = (): boolean => {
+    const t = tent;
+    if (!t) return false;
+    const p = pending;
+    if (p?.kind === "point") {
+      const m = dynMode();
+      const pt = m && m !== "num" && Object.keys(dynLocks).length ? dynPoint(m, t.at, dynLocks, dynBase(), dynTurn()) : t.at;
+      resolvePoint(pt);
+      return true;
+    }
+    if (p?.kind === "num") {
+      const typed = dynLocks.a;
+      const v = typed !== undefined ? (p.o?.angle ? (typed * Math.PI) / 180 : typed) : numAt(t.at);
+      resetDyn();
+      if (v === null) return true;
+      pending = null;
+      p.resolve(v);
+      return true;
+    }
+    resetDyn();
+    return true;
   };
   const focusDyn = (w: "a" | "b", first: string | null) => {
     const b = dynOf(w);
@@ -673,6 +756,16 @@ export function openDraft2D(app: AppContext): void {
   const dynEnter = (w: "a" | "b") => {
     const m = dynMode();
     const b = dynOf(w);
+    if (tent) {
+      // What was typed holds (left as it was: the size as clicked); the length on to the angle, then put down.
+      if (b.w.classList.contains("typing")) {
+        const v = dynNumber(b.i.value);
+        if (v === null) return void b.w.classList.add("bad");
+        dynLocks[w] = v;
+      }
+      if (w === "a" && m !== "num") return openBox("b");
+      return void settleTent();
+    }
     const text = b.i.value.trim();
     if (m !== "num" && /[@<#]/.test(text)) {
       const pt = parsePoint(text, dynBase() ?? lastPoint, cursor);
@@ -708,6 +801,8 @@ export function openDraft2D(app: AppContext): void {
       b.w.classList.add("on");
     });
     b.i.addEventListener("blur", () => {
+      // (A size being asked keeps its box lit - the number pad types into it without the focus.)
+      if (tent) return;
       b.w.classList.remove("on", "typing");
       if (dynFocus === w) {
         holdFrom(w);
@@ -718,6 +813,8 @@ export function openDraft2D(app: AppContext): void {
     b.i.addEventListener("input", () => {
       b.w.classList.add("typing");
       b.w.classList.toggle("bad", !!b.i.value.trim() && dynNumber(b.i.value) === null && !/[@<#]/.test(b.i.value));
+      // (Asked after a click: what is typed shows on the drawing at once.)
+      if (tent) holdFrom(w);
       renderOverlay();
     });
     b.i.addEventListener("keydown", (e) => {
@@ -725,12 +822,15 @@ export function openDraft2D(app: AppContext): void {
       if (e.key === "Enter") return void (e.preventDefault(), dynEnter(w));
       if (e.key === "Tab") {
         e.preventDefault();
+        if (tent) return void (dynMode() !== "num" && openBox(w === "a" ? "b" : "a"));
         holdFrom(w);
         if (dynMode() !== "num") focusDyn(w === "a" ? "b" : "a", null);
         return;
       }
       if (e.key === "Escape") {
         e.preventDefault();
+        // (Asked after a click: kept as clicked.)
+        if (tent) return void settleTent();
         if (b.i.value.trim()) {
           b.i.value = "";
           delete dynLocks[w];
@@ -1073,7 +1173,7 @@ export function openDraft2D(app: AppContext): void {
   const renderDyn = (at: V2) => {
     const m = dynMode();
     // The first point is clicked (no X/Y boxes in the way); from it on, the length (mm) and angle (°) follow.
-    const show = !!m && (dynFocus !== null || dynHeld() || (aids.dyn && inside && (m === "num" || (m === "polar" && !!dynBase()))));
+    const show = !!m && (!!tent || dynFocus !== null || dynHeld() || (aids.dyn && inside && (m === "num" || ((m === "polar" || m === "wh") && !!dynBase()))));
     dynA.w.hidden = !show;
     dynB.w.hidden = !show || m === "num";
     if (!show || !m) return;
@@ -1086,7 +1186,7 @@ export function openDraft2D(app: AppContext): void {
     };
     const value = (b: typeof dynA, w: "a" | "b", v: number) => {
       b.w.classList.toggle("held", dynLocks[w] !== undefined);
-      if (document.activeElement !== b.i) b.i.value = dynFormat(dynLocks[w] ?? Math.round(v * 100) / 100);
+      if (document.activeElement !== b.i && !b.w.classList.contains("typing")) b.i.value = dynFormat(dynLocks[w] ?? Math.round(v * 100) / 100);
     };
     const [px, py] = cursorPx;
     // With a finger the boxes would sit under it (and catch the tap): they wait in a row under the question.
@@ -1111,7 +1211,7 @@ export function openDraft2D(app: AppContext): void {
       put(dynA, ...(docked(1, 0) ?? [px + 70, py + 30]));
       return;
     }
-    const [va, vb] = dynShown(m, at, base);
+    const [va, vb] = dynShown(m, at, base, dynTurn());
     value(dynA, "a", va);
     value(dynB, "b", vb);
     if (m === "xy" || !base) {
@@ -1122,13 +1222,33 @@ export function openDraft2D(app: AppContext): void {
       put(dynB, ...(docked(2, 1) ?? [px + 64, py + 58]));
       return;
     }
-    dynA.lab.textContent = tr("Length");
-    dynB.lab.textContent = tr("Angle");
+    const wh = m === "wh";
+    dynA.lab.textContent = tr(wh ? "Width" : "Length");
+    dynB.lab.textContent = tr(wh ? "Height" : "Angle");
     dynA.unit.textContent = "mm";
-    dynB.unit.textContent = "°";
+    dynB.unit.textContent = wh ? "mm" : "°";
     if (touchy) {
       put(dynA, ...docked(2, 0)!);
       put(dynB, ...docked(2, 1)!);
+      return;
+    }
+    if (wh) {
+      // The width by the middle of the side across, the height by the side up - each outside the rectangle.
+      const t = dynTurn();
+      const u: V2 = [Math.cos(t), Math.sin(t)];
+      const d = sub(at, base);
+      const c1 = add(base, mul(u, d[0] * u[0] + d[1] * u[1]));
+      const mid = toScreen(add(base, mul(d, 0.5)));
+      const outside = (p: V2, q: V2): [number, number] => {
+        const a = toScreen(p);
+        const b = toScreen(q);
+        const m2: [number, number] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        const away: [number, number] = [m2[0] - mid[0], m2[1] - mid[1]];
+        const L = Math.hypot(...away) || 1;
+        return [m2[0] + (away[0] / L) * 24, m2[1] + (away[1] / L) * 24];
+      };
+      put(dynA, ...outside(base, c1));
+      put(dynB, ...outside(c1, at));
       return;
     }
     // The length by the middle of the line, off to one side; the angle by its start.
@@ -1348,6 +1468,10 @@ export function openDraft2D(app: AppContext): void {
   svg.addEventListener("contextmenu", (e) => e.preventDefault());
   svg.addEventListener("dblclick", (e) => {
     // A double click ends the shape under way (a line's points, a polyline).
+    if (tent) {
+      settleTent();
+      return void window.setTimeout(() => pending?.kind === "point" && pending.o?.none && enter(""), 0);
+    }
     if (pending?.kind === "point" && pending.o?.none) return enter("");
     if (running) return;
     const h = hitTest(toWorld(...local(e)));
@@ -1380,9 +1504,23 @@ export function openDraft2D(app: AppContext): void {
   };
 
   /** A tap on the drawing: the command's point or pick, or picking objects. */
-  const click = (raw: V2, at: V2, e: PointerEvent) => {
+  const click = (raw: V2, at: V2, e: PointerEvent): void => {
+    if (tent) {
+      // A size being asked: the point is kept (as typed, or as clicked) - and a click elsewhere goes on as the
+      // next one (the next line's end, the next rectangle's corner).
+      const same = Math.hypot(...(sub(toScreen(tent.at), toScreen(at)) as [number, number])) < 6;
+      settleTent();
+      if (!same) window.setTimeout(() => click(raw, placePoint(raw, e.shiftKey), e), 0);
+      return;
+    }
     const p = pending;
-    if (p?.kind === "point") return resolvePoint(placed(at));
+    // (A point snapped to something - an end, a centre - is exactly there: no size to ask.)
+    const snapped = !!snapNow && snapNow.kind !== "near";
+    if (p?.kind === "point") {
+      const q = placed(at);
+      if (tentOK() && !dynHeld() && !snapped) return startTent(q);
+      return resolvePoint(q);
+    }
     if (p?.kind === "num") {
       const typed = locksNow().a;
       if (typed !== undefined) {
@@ -1392,6 +1530,7 @@ export function openDraft2D(app: AppContext): void {
       }
       const base = p.o?.base;
       if (!base) return focusDyn("a", null);
+      if (tentOK() && !snapped) return startTent(at);
       pending = null;
       const v = p.o?.angle ? angleOf(sub(at, base)) : dist(at, base);
       say(`${trPrompt(p.prompt)}: ${f(p.o?.angle ? (v * 180) / Math.PI : v)}`, "d2-echo");
@@ -1460,7 +1599,11 @@ export function openDraft2D(app: AppContext): void {
   };
 
   // ---- The right button: Enter during a command (as AutoCAD), else a menu.
-  const rightClick = (e: PointerEvent) => {
+  const rightClick = (e: PointerEvent): void => {
+    if (tent) {
+      settleTent();
+      return void window.setTimeout(() => rightClick(e), 0);
+    }
     // A right click finishes what is under way (a line's points, the objects picked), as Done.
     if ((pending?.kind === "point" && pending.o?.none) || (pending?.kind === "select" && picking.size)) return enter("");
     if (pending) {
@@ -2333,6 +2476,7 @@ export function openDraft2D(app: AppContext): void {
     if (k === "Escape") {
       e.preventDefault();
       if (!finder.hidden) return closeFinder();
+      if (tent) return void settleTent();
       if (dynHeld()) return void (resetDyn(), renderOverlay());
       if (hotGrip) return void ((hotGrip = null), renderAll());
       if (tapWindow) return void ((tapWindow = null), (windowSel = null), renderOverlay());
@@ -2366,6 +2510,7 @@ export function openDraft2D(app: AppContext): void {
     }
     if (k === "Enter" || k === " ") {
       e.preventDefault();
+      if (tent) return dynEnter(tent.box);
       if (pending?.kind === "point" && dynHeld()) return resolvePoint(placed(cursor));
       return enter("");
     }
@@ -2374,6 +2519,15 @@ export function openDraft2D(app: AppContext): void {
     const m = dynMode();
     if (m && /^[0-9.,\-+(@#<]$/.test(k)) {
       e.preventDefault();
+      if (tent) {
+        const b = dynOf(tent.box);
+        b.i.value = k;
+        b.w.classList.add("typing");
+        holdFrom(tent.box);
+        b.i.focus({ preventScroll: true });
+        b.i.setSelectionRange(1, 1);
+        return renderOverlay();
+      }
       return focusDyn(m !== "num" && dynLocks.a !== undefined ? "b" : "a", k);
     }
     if (/\S/.test(k)) {
