@@ -1954,7 +1954,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       if (parallel) {
         const src = sourceFaces(f.source, ctx);
         const facing = place ? norm(spine.tangentAt(dist(src[0].face.center.toTuple() as Vec3, spine.startPoint.toTuple() as Vec3) <= dist(src[0].face.center.toTuple() as Vec3, spine.endPoint.toTuple() as Vec3) ? 0 : 1).toTuple() as Vec3) : norm(src[0]?.normal ?? [0, 0, 1]);
-        if (runsAcross(spine, facing) > 0.02) throw new Error("Facing the same way, the profile slides along its own plane on part of this path and has no thickness there - turn the profile to face along that part, or set Orientation to Normal to path");
+        // (Or where the path turns back past square to the profile - round a ring, round a U: the profile slides through
+        // its own plane there and the sweep folds back over itself. It was said as the body turning inside out.)
+        if (runsAcross(spine, facing) > 0.02 || turnsBack(spine, facing)) throw new Error("Facing the same way, the profile slides along its own plane on part of this path and has no thickness there - turn the profile to face along that part, or set Orientation to Normal to path");
       }
       // One profile along one path is one solid. Round a sharp corner of the
       // path a profile that changes size, or turns as it goes, came out in two
@@ -10466,6 +10468,22 @@ function runsAcross(spine: Wire, facing: Vec3): number {
     total += L;
   }
   return total > 0 ? across / total : 0;
+}
+
+/** Does the path run with `facing` on one part and against it on another (it turns back past square to it)? */
+function turnsBack(spine: Wire, facing: Vec3): boolean {
+  let fore = false;
+  let back = false;
+  // (Along the path the way it runs: a curve's own direction may be the other way.)
+  const pts = wirePoints(spine);
+  for (let k = 0; k + 1 < pts.length; k++) {
+    const step = sub(pts[k + 1], pts[k]);
+    if (len(step) < 1e-9) continue;
+    const d = dot(norm(step), facing);
+    if (d > 0.005) fore = true;
+    if (d < -0.005) back = true;
+  }
+  return fore && back;
 }
 
 /** Does a path have a sharp corner (two of its edges meeting at an angle)? */
