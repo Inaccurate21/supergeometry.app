@@ -418,6 +418,10 @@ export class DocStore {
     this.transientBase = null;
     this.undoStack = [];
     this.redoStack = [];
+    // The big values the last project's undo steps held (its imports, its images): nothing refers to them now. They
+    // stayed in memory until the page was reloaded, megabytes more for each project opened.
+    bigById.clear();
+    idOfBig.clear();
     this.lastMerge = null;
     this.untouched = true;
     this.changed();

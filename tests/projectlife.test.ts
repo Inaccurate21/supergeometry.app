@@ -232,4 +232,30 @@ async function tab() {
   }
 }
 
+{
+  // Projects with big imports opened one after another: each one left's imports stayed in memory (held for undo steps
+  // that were gone), 20 MB more for each project here.
+  const { setFlagsFromString } = await import("node:v8");
+  const { runInNewContext } = await import("node:vm");
+  setFlagsFromString("--expose-gc");
+  const gc = runInNewContext("gc") as () => void;
+  const heap = () => (gc(), process.memoryUsage().heapUsed / 1e6);
+  kv().clear();
+  const t = await tab();
+  const before = heap();
+  for (let p = 0; p < 4; p++) {
+    t.store.add({ ...stl(`mesh${p}`, 0), data: String.fromCharCode(97 + p).repeat(20_000_000) });
+    t.store.add(ext("e1"));
+    t.store.add(ext("e2"));
+    await tick(3000);
+    await t.call("newProject");
+    await tick(3000);
+    kv().clear();
+  }
+  const grew = heap() - before;
+  check("four projects with 20 MB imports opened one after another: their imports are not all kept in memory", grew < 30, `${grew.toFixed(0)} MB`);
+  t.store.undo();
+  check("...and undo in the new project reaches none of their steps", t.store.doc.features.length === 0 && !t.store.canUndo);
+}
+
 done();
