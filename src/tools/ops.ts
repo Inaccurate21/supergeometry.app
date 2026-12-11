@@ -8,7 +8,7 @@ import type { AxisFeature, AxisKind, AxisRef, ConnectFeature, EdgeFeature, EdgeR
 import { FRONT, GROUND, RIGHT, add, cross, dot, len, norm, niceStep, patternSpacing, roundSig, scale, startSize, sub, xDirFor } from "../geom";
 import type { PanelItem, ToolItem } from "../ui/ui";
 import { QuickActions } from "./quickActions";
-import { evaluate, fmtLen } from "../units";
+import { UNIT_MM, evaluate, fmtLen, units } from "../units";
 import type { ToolPointer } from "../view/input";
 import { FeatureOp, type Slot } from "./featureOp";
 import { axisDrag, Handle } from "./handles";
@@ -1765,7 +1765,7 @@ export class TransformOp extends FeatureOp<TransformFeature> {
         : kind === "mirror"
           ? { kind: "mirror", plane: { origin: [0, 0, 0], xDir: [0, 1, 0], normal: [1, 0, 0] } }
           : kind === "linear"
-            ? { kind: "linear", dir: [1, 0, 0], spacing: (hole || steps?.length) && holeR ? Math.max(1, Math.round(holeR * 3 * 100) / 100) : patternSpacing(bodyExtent(app, bodies, [1, 0, 0]), 20), count: 3 }
+            ? { kind: "linear", dir: [1, 0, 0], spacing: (hole || steps?.length) && holeR ? holeSpacing(holeR) : patternSpacing(bodyExtent(app, bodies, [1, 0, 0]), 20), count: 3 }
             : kind === "circular"
               ? { kind: "circular", axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, count: 6, angle: 360 }
               : { kind: "move", translate: [0, 0, 0], rotate: { origin: center, axis: [0, 0, 1], angle: 0 } };
@@ -3523,6 +3523,14 @@ export function gimbalFrame(x: Vec3, z: Vec3): Vec3[] {
   // (Square to X, Y and Z, whichever way round: theirs, as it was.)
   const world = frame.every((a) => a.some((c) => Math.abs(Math.abs(c) - 1) < 1e-9));
   return world ? GIMBAL_AXES : frame;
+}
+
+/**
+ * A hole pattern's first spacing: three times the hole's radius, to a hundredth of the project's unit (in an inch
+ * project it was to a hundredth of a millimetre, 0.201 in), and at least 1 mm.
+ */
+function holeSpacing(r: number, k = UNIT_MM[units()]): number {
+  return Math.max(1, (Math.round(((r * 3) / k) * 100) / 100) * k);
 }
 
 /** How far the bodies reach along a direction (their size that way). */

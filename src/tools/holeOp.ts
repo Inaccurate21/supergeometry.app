@@ -6,9 +6,9 @@
 
 import type { FaceRef, HoleFeature, Vec3 } from "../doc/types";
 import { headSizes, holeFor, holeScrew, screwSize, SCREW_SIZES, sinkDepth } from "../doc/holeSizes";
-import { dot } from "../geom";
+import { dot, roundSig } from "../geom";
 import type { PanelItem } from "../ui/ui";
-import { fmtLen } from "../units";
+import { UNIT_MM, fmtLen, units } from "../units";
 import { PlacedOp } from "./placedOp";
 import type { AppContext } from "./tool";
 
@@ -27,7 +27,8 @@ export class HoleOp extends PlacedOp<HoleFeature> {
 
   constructor(app: AppContext, face: FaceRef, at: Vec3, tolPx = 12, existing?: HoleFeature) {
     const size = screwSize("M3")!;
-    super(app, { ...app.store.newIdentity("hole"), type: "hole", face, at, ...(lastHole ?? { ...holeFor(size, "none"), head: "none", through: true, depth: 10 }) }, tolPx, existing);
+    // (10 mm deep to start, 0.4 in in an inch project: it was 10 mm there too, 0.394 in.)
+    super(app, { ...app.store.newIdentity("hole"), type: "hole", face, at, ...(lastHole ?? { ...holeFor(size, "none"), head: "none", through: true, depth: roundSig(10, 1) }) }, tolPx, existing);
   }
 
   /** The hole's own wall is round about where it is. */
@@ -91,7 +92,10 @@ export class HoleOp extends PlacedOp<HoleFeature> {
     if (f.through || f.head === "none") return;
     const recess = f.head === "counterbore" ? f.headDepth : sinkDepth(f);
     if (f.depth > recess) return;
-    f.depth = Math.ceil(recess + f.diameter);
+    // (To a whole mm, or a hundredth of an inch: in an inch project it was whole mm, 0.709 in.)
+    const k = UNIT_MM[units()];
+    const step = Math.pow(10, Math.floor(Math.log10(1 / k) + 1e-9)) * k;
+    f.depth = Math.ceil((recess + f.diameter) / step - (k === 1 ? 0 : 1e-9)) * step;
     // (No longer what a formula for it said: kept, the formula's depth came back at the tick, too shallow for the head.)
     this.setExpr("depth", null);
   }
