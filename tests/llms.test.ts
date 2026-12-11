@@ -335,6 +335,16 @@ const build = async (features: unknown[], body: string) => after(features as Fea
   const whole = app.store.doc;
   check("sg.make of a whole project into the empty one: its units, names and colours too", r.ok && whole.units === "in" && whole.names.plate === "Base" && whole.colors?.plate === "#ff0000" && whole.name === "Whole", { units: whole.units, names: whole.names, colors: whole.colors });
   (await import("../src/units")).setUnits("mm");
+  // Steps written without an id, one of them then removed: the next such step was refused as "already a step with
+  // the id" fillet2, an id it had not given.
+  app.store.doc = emptyDoc();
+  await sg.make(plate());
+  const ups = app.view.bodyList[0].edges.filter((e: any) => e.type === "LINE" && Math.abs(e.end[2] - e.start[2]) > 5).map((e: any) => ({ body: "plate", mid: e.mid, dir: [0, 0, 1], length: 6 }));
+  await sg.add({ type: "fillet", radius: 2, edges: [ups[0]] }, { type: "fillet", radius: 2, edges: [ups[1]] });
+  await sg.remove("fillet1");
+  said = "";
+  try { r = await sg.add({ type: "fillet", radius: 2, edges: [ups[2]] }); } catch (e) { said = (e as Error).message; }
+  check("a step without an id after one was removed: added, with an id of its own", !said && r.ok && new Set(app.store.doc.features.map((f: any) => f.id)).size === 4, said || app.store.doc.features.map((f: any) => f.id));
   // A sketch's plane with a normal two long (or [1, 1, 0] for 45 degrees): every extrude of it came out that many
   // times its distance.
   app.store.doc = emptyDoc();

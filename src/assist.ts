@@ -426,7 +426,11 @@ export function assistMethods(app: App, idle: () => Promise<boolean>) {
       checkStep(s, i + 1, ids, shown, types, curves);
       const label = s.type[0].toUpperCase() + s.type.slice(1);
       let n = taken.filter((f) => f.type === s.type).length + 1;
-      const id = typeof s.id === "string" && s.id ? s.id : `${s.type}${n}`;
+      // (One made up for a step written without one: past those taken. A step removed from the middle left its number
+      // to the next, and the next such step was refused as "already a step with the id" it had not given.)
+      let free = n;
+      while (taken.some((f) => f.id === `${s.type}${free}`)) free++;
+      const id = typeof s.id === "string" && s.id ? s.id : `${s.type}${free}`;
       if (taken.some((f) => f.id === id)) throw new Error(`Step ${i + 1}: there is already a step with the id "${id}". Use sg.change("${id}", {...}) to change it, or another id.`);
       ids.set(id, s.type);
       if (s.type === "sketch" && Object.keys(s).every((k) => PLAIN_SKETCH.has(k) || (k === "boundary" && !(s.boundary as unknown[] | undefined)?.length))) curves.set(id, new Set((s.entities as Loose[]).map((e) => e.id as string)));
