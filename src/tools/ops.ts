@@ -4109,6 +4109,17 @@ export class ThickenOp extends FeatureOp<ThickenFeature> {
     if (!existing) this.keepAll(app.view.body(body));
   }
 
+  enter(): void {
+    // Faces it thickened that are gone (it said "pick the face again"): dropped, so the faces tapped now are used.
+    // (Kept, the step went on failing on them whatever was picked.)
+    const gone = this.existing && !this.surface ? goneRefs(this.app, this.feature.faces ?? [], this.feature.id) : [];
+    if (gone.length) {
+      this.feature.faces = (this.feature.faces ?? []).filter((f) => !gone.includes(f));
+      this.app.ui.toast(`${gone.length} of its faces ${gone.length > 1 ? "are" : "is"} gone - tap the faces to thicken now`);
+    }
+    super.enter();
+  }
+
   private keepAll(m: BodyMesh | undefined): void {
     if (!m) return;
     if (this.surface) m.faces.forEach((_, i) => this.keepFace(`all:${i}`, m, i));
