@@ -2904,7 +2904,7 @@ export class ScaleOp extends FeatureOp<TransformFeature> {
 
   readonly id = "scale";
   private gimbal: Gimbal;
-  private dragging: { part: GimbalPart; from: ToolPointer; k0: Vec3; r0: number } | null = null;
+  private dragging: { part: GimbalPart; from: ToolPointer; k0: Vec3; r0: number; exprs?: Record<string, string> } | null = null;
   private typing = new DragTyping(this.app);
 
   constructor(
@@ -2932,6 +2932,13 @@ export class ScaleOp extends FeatureOp<TransformFeature> {
     else if (o.kind === "scale") o.factor = k[0];
     this.app.ui.updatePanelValues(this.xyz ? k : [k[0]]);
     this.update();
+  }
+
+  /** Dragged or typed by the handle: the factors it changes are numbers now (a formula left on one put it back at the tick). */
+  private dragFactors(k: Vec3): void {
+    const was = this.factors;
+    for (let i = 0; i < 3; i++) if (Math.abs(k[i] - was[i]) > 1e-12) this.setExpr(this.xyz ? `op.factors.${i}` : "op.factor", null);
+    this.setFactors(k);
   }
 
   protected hint(): string {
@@ -2966,7 +2973,7 @@ export class ScaleOp extends FeatureOp<TransformFeature> {
     const c = this.app.view.toScreen(this.gimbal.origin);
     // Distance of the press from the centre on screen = "factor 1" for this drag.
     const r0 = c ? Math.max(24, Math.hypot(p.x - c[0], p.y - c[1])) : 60;
-    this.dragging = { part, from: p, k0: [...this.factors] as Vec3, r0 };
+    this.dragging = { part, from: p, k0: [...this.factors] as Vec3, r0, exprs: this.feature.exprs };
     this.gimbal.setHot(part);
     return true;
   }
@@ -2990,7 +2997,7 @@ export class ScaleOp extends FeatureOp<TransformFeature> {
     const k = [...dr.k0] as Vec3;
     if (dr.part.kind === "axis" && this.xyz) k[dr.part.i] = dr.k0[dr.part.i] * f;
     else for (let i = 0; i < 3; i++) k[i] = dr.k0[i] * f;
-    this.setFactors(k);
+    this.dragFactors(k);
     this.boxAt(p, `×${(dr.part.kind === "axis" && this.xyz ? k[dr.part.i] : k[0]).toFixed(2)}`);
   }
 
@@ -3012,10 +3019,10 @@ export class ScaleOp extends FeatureOp<TransformFeature> {
         const k = [...dr.k0] as Vec3;
         if (dr.part.kind === "axis" && this.xyz) k[dr.part.i] = v;
         else k.fill(v);
-        this.setFactors(k);
+        this.dragFactors(k);
       },
       commit: () => ((this.dragging = null), this.gimbal.setHot(null), this.done()),
-      cancel: () => this.setFactors(dr.k0),
+      cancel: () => ((this.feature.exprs = dr.exprs), this.setFactors(dr.k0)),
     };
   }
 
