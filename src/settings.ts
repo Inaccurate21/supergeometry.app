@@ -218,6 +218,17 @@ const DEFAULTS: Settings = {
   version: 7,
 };
 
+/** The settings that are one of a few words, and those words. */
+const CHOICES: Partial<Record<keyof Settings, readonly string[]>> = {
+  shader: ["shaded", "wireframe", "xray"],
+  analysis: ["none", "zebra", "curvature", "overhang"],
+  zebraDirection: ["vertical", "horizontal"],
+  sketchAnchor: ["first", "last"],
+  degrees: ["decimal", "fractional"],
+};
+/** The numbers that are sizes or counts: more than 0. */
+const POSITIVE = new Set<keyof Settings>(["gridStep", "zebraStripes", "curvatureRadius", "overhangAngle"]);
+
 type Listener = (s: Settings) => void;
 
 class SettingsStore {
@@ -233,6 +244,21 @@ class SettingsStore {
     }
     // (Saved as something other than settings - null in a damaged store: the usual ones. Null stopped the app.)
     if (!saved || typeof saved !== "object" || Array.isArray(saved)) saved = {};
+    // One setting saved as something it can't be (null, a word for a number, a mode the app doesn't have): that one
+    // is its usual value. (A grid size of null or 0 put every point drawn on the locked grid at no place at all.)
+    const raw = saved as Record<string, unknown>;
+    for (const k of Object.keys(DEFAULTS) as (keyof Settings)[]) {
+      const v = raw[k];
+      const d = DEFAULTS[k];
+      if (v === undefined) continue;
+      const ok =
+        typeof v === typeof d &&
+        (typeof v !== "number" || (Number.isFinite(v) && (!POSITIVE.has(k) || v > 0))) &&
+        (typeof v !== "string" || !CHOICES[k] || CHOICES[k]!.includes(v)) &&
+        (typeof v !== "object" || (!!v && !Array.isArray(v)));
+      if (!ok) delete raw[k];
+    }
+    if (raw.snap) raw.snap = Object.fromEntries(Object.entries(raw.snap as Record<string, unknown>).filter(([k, v]) => k in DEFAULTS.snap && typeof v === "boolean"));
     this.value = { ...DEFAULTS, ...saved, snap: { ...DEFAULTS.snap, ...(saved.snap ?? {}) } };
     // The overhang check is a look at the model before printing, not a way of working: off each time the app is
     // opened, whatever it was left as. (Left on, the next visit began with every model in red and grey.)
