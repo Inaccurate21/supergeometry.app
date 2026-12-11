@@ -6443,8 +6443,69 @@ function withHoles(src: ExtrudeSource, ctx: Ctx, make: (w: Wire, outer: Wire) =>
     const body = make(w, w);
     const cuts = (holes[i] ?? []).map((h) => make(h, w));
     // (`round`: along a path that closes on itself. Each hole is then a tube closed on itself inside the body.)
-    return cuts.length ? ((round && voided(body, cuts)) || body.cut(fuseAll(cuts))) : body;
+    // (Along an open path: put together from the faces where that works, see hollowed.)
+    return cuts.length ? ((round ? voided(body, cuts) : hollowed(body, cuts)) || body.cut(fuseAll(cuts))) : body;
   });
+}
+
+/**
+ * A profile with holes swept along an open path (a tube): the outline's sweep with each hole's sweep taken out, put
+ * together from their faces - the outline's sides, each hole's sides turned inside out, and the two ends with the
+ * holes' ends in them. Cut out, a tube along a path through space (a 3D sketch's spline) took 15 s, and one wound
+ * round as a coil was refused as leaving nothing solid. Null: not that (a hole's two ends not found on the
+ * outline's ends, or the volume not the outline's less the holes').
+ */
+function hollowed(body: Shape3D, tubes: Shape3D[]): Shape3D | null {
+  const oc = getOC();
+  try {
+    const tol = sizeOf(body) * 1e-7 + 1e-9;
+    const ends = body.faces.filter((f) => f.geomType === "PLANE");
+    const holes: Wire[][] = ends.map(() => []);
+    const sides: Face[] = [];
+    for (const t of tubes) {
+      let found = 0;
+      for (const g of t.faces) {
+        if (g.geomType === "PLANE") {
+          const pg = planeOf(g);
+          const k = ends.findIndex((F) => {
+            const pf = planeOf(F);
+            return Math.abs(dot(pf.normal, pg.normal)) > 1 - 1e-9 && Math.abs(dot(sub(pg.origin, pf.origin), pf.normal)) < tol && measureArea(g) < measureArea(F);
+          });
+          if (k >= 0) {
+            holes[k].push(g.clone().outerWire());
+            found++;
+            continue;
+          }
+        }
+        sides.push(cast(g.wrapped.Reversed()) as Face);
+      }
+      if (found !== 2) return null;
+    }
+    const faces = body.faces.map((f) => {
+      const k = ends.findIndex((F) => F.isSame(f));
+      if (k < 0 || !holes[k].length) return f;
+      // (The holes' ends face the same way as the outline's: their outlines run its way round, so set as holes, turned.)
+      const mk = new oc.BRepBuilderAPI_MakeFace(f.clone().outerWire().wrapped, true);
+      const fix = new oc.ShapeFix_Face();
+      try {
+        for (const w of [...f.clone().innerWires(), ...holes[k]]) mk.Add(w.wrapped);
+        fix.Init(mk.Face());
+        fix.Perform(new oc.Message_ProgressRange());
+        fix.FixOrientation();
+        return cast(fix.Face()) as Face;
+      } finally {
+        fix.delete();
+        mk.delete();
+      }
+    });
+    const out = makeSolid([...faces, ...sides]) as unknown as Shape3D;
+    const want = Math.abs(volumeOf(body)) - tubes.reduce((sum, t) => sum + Math.abs(volumeOf(t)), 0);
+    const ok = want > 0 && shapeValid(out) && subShapes(out, "SOLID").length === 1 && !openEdges(out).length && Math.abs(Math.abs(volumeOf(out)) - want) <= want * 1e-5;
+    return ok ? out : null;
+  } catch (err) {
+    if (isFault(err)) throw err;
+    return null;
+  }
 }
 
 /**
