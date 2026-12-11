@@ -19,6 +19,14 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-11",
+    version: "1.10.33.0",
+    fixed: [
+      "2D design: with a drawing tool, a drag draws - where the finger or the mouse goes down is one point, where it lifts the next (two fingers move the view).",
+      "2D design: the boxes by the line show the length in mm and the angle in degrees, and only after the first point - the first point is just clicked, with no X/Y to fill in; the side panel says how the tool in use works instead of how to pick.",
+    ],
+  },
+  {
     date: "2026-12-10",
     version: "1.10.32.0",
     added: [

@@ -13347,6 +13347,7 @@ body.d2-on #toast {
   cursor: text;
 }
 .d2-dyn[hidden] { display: none; }
+.d2-dyn-unit { color: #9aa4b2; font-size: 11px; }
 .d2-dyn-lab { color: #9aa4b2; font-size: 11px; white-space: nowrap; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
 .d2-dyn-in {
   width: 64px;

@@ -209,9 +209,10 @@ export function openDraft2D(app: AppContext): void {
     i.inputMode = "decimal";
     i.spellcheck = false;
     i.autocomplete = "off";
-    w.append(lab, i);
+    const unit = el("span", "d2-dyn-unit no-tr");
+    w.append(lab, i, unit);
     w.hidden = true;
-    return { w, lab, i };
+    return { w, lab, i, unit };
   };
   const dynA = dynBox("d2-dyn-a");
   const dynB = dynBox("d2-dyn-b");
@@ -496,6 +497,7 @@ export function openDraft2D(app: AppContext): void {
     showHint(def.hint);
     hotGrip = null;
     highlightTool(def.name);
+    if (aids.side === "props" && !selection.size) renderProps();
     let ended = false;
     try {
       await new Promise<void>((resolve, reject) => {
@@ -517,6 +519,7 @@ export function openDraft2D(app: AppContext): void {
         showPrompt();
         highlightTool(null);
         showHint(null);
+        if (aids.side === "props" && !selection.size) renderProps();
         renderAll();
       }
     }
@@ -1069,7 +1072,8 @@ export function openDraft2D(app: AppContext): void {
   /** The boxes by the pointer: where they are, and what they show (what is typed, or the pointer's own). */
   const renderDyn = (at: V2) => {
     const m = dynMode();
-    const show = !!m && (dynFocus !== null || dynHeld() || (aids.dyn && inside));
+    // The first point is clicked (no X/Y boxes in the way); from it on, the length (mm) and angle (°) follow.
+    const show = !!m && (dynFocus !== null || dynHeld() || (aids.dyn && inside && (m === "num" || (m === "polar" && !!dynBase()))));
     dynA.w.hidden = !show;
     dynB.w.hidden = !show || m === "num";
     if (!show || !m) return;
@@ -1082,7 +1086,7 @@ export function openDraft2D(app: AppContext): void {
     };
     const value = (b: typeof dynA, w: "a" | "b", v: number) => {
       b.w.classList.toggle("held", dynLocks[w] !== undefined);
-      if (document.activeElement !== b.i) b.i.value = dynFormat(dynLocks[w] ?? v);
+      if (document.activeElement !== b.i) b.i.value = dynFormat(dynLocks[w] ?? Math.round(v * 100) / 100);
     };
     const [px, py] = cursorPx;
     // With a finger the boxes would sit under it (and catch the tap): they wait in a row under the question.
@@ -1091,10 +1095,15 @@ export function openDraft2D(app: AppContext): void {
       const r = stage.getBoundingClientRect();
       const q = askBar.hidden ? null : askBar.getBoundingClientRect();
       const y = (q ? q.bottom - r.top : 0) + 24;
-      return [r.width / 2 + (i - (n - 1) / 2) * 112, y];
+      // Side by side, centred, by their real widths.
+      const ws = [dynA.w.offsetWidth || 120, dynB.w.offsetWidth || 120].slice(0, n);
+      const total = ws.reduce((a, b) => a + b, 0) + 8 * (n - 1);
+      const left = r.width / 2 - total / 2 + ws.slice(0, i).reduce((a, b) => a + b + 8, 0);
+      return [left + ws[i] / 2, y];
     };
     if (m === "num") {
       const p = pending as Extract<Pending, { kind: "num" }>;
+      dynA.unit.textContent = p.o?.angle ? "°" : "mm";
       dynA.lab.textContent = trPrompt(p.prompt).replace(/\s*[<(].*$/, "");
       const live = base ? (p.o?.angle ? ((Math.atan2(at[1] - base[1], at[0] - base[0]) * 180) / Math.PI + 360) % 360 : dist(at, base)) : p.o?.def !== undefined ? (p.o.angle ? (p.o.def * 180) / Math.PI : p.o.def) : NaN;
       if (Number.isFinite(live)) value(dynA, "a", live);
@@ -1108,12 +1117,15 @@ export function openDraft2D(app: AppContext): void {
     if (m === "xy" || !base) {
       dynA.lab.textContent = "X";
       dynB.lab.textContent = "Y";
+      dynA.unit.textContent = dynB.unit.textContent = "mm";
       put(dynA, ...(docked(2, 0) ?? [px + 64, py + 28]));
       put(dynB, ...(docked(2, 1) ?? [px + 64, py + 58]));
       return;
     }
-    dynA.lab.textContent = "↔";
-    dynB.lab.textContent = "∠";
+    dynA.lab.textContent = tr("Length");
+    dynB.lab.textContent = tr("Angle");
+    dynA.unit.textContent = "mm";
+    dynB.unit.textContent = "°";
     if (touchy) {
       put(dynA, ...docked(2, 0)!);
       put(dynB, ...docked(2, 1)!);
@@ -1251,6 +1263,11 @@ export function openDraft2D(app: AppContext): void {
           const en = doc().ents.find((v) => v.id === press!.grip!.id)!;
           hotGrip = { id: en.id, i: press.grip.i, from: gripsOf(en)[press.grip.i].p };
         } else if (!press.pan && (pending?.kind === "select" || !running) && press.button === 0 && e.pointerType !== "touch") windowSel = { a: [press.x, press.y], b: [x, y] };
+        else if (!press.pan && press.button === 0 && running && pending?.kind === "point") {
+          // A drag with a drawing tool draws (as in a sketch): where it started is a point, where it ends the next.
+          const raw = toWorld(press.x, press.y);
+          click(raw, placePoint(raw, false), e);
+        }
         else if (press.button === 0 && e.pointerType === "touch" && !running) press.pan = true;
         else if (press.button === 0 && e.pointerType === "touch") press.pan = true;
       }
@@ -1923,7 +1940,8 @@ export function openDraft2D(app: AppContext): void {
     head.append(el("span", "d2-side-title", sel.length ? `${sel.length === 1 ? tr(KIND[sel[0].t] ?? sel[0].t) : `${sel.length} ${tr("objects")}`}` : tr("Properties")));
     side.append(head);
     if (!sel.length) {
-      side.append(el("div", "d2-side-note", "Nothing picked. Tap objects (or drag a window: left to right takes what is wholly inside; right to left, what it touches). Their properties show here."));
+      if (running) side.append(el("div", "d2-side-note", `${tr(running.label)}: ${tr("click or drag to draw; the length and the angle are typed in mm and degrees in the boxes by the line. Esc puts the tool away.")}`));
+      else side.append(el("div", "d2-side-note", "Nothing picked. Tap objects (or drag a window: left to right takes what is wholly inside; right to left, what it touches). Their properties show here."));
       drawingSettings();
       return;
     }

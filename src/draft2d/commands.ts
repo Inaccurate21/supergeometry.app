@@ -116,7 +116,7 @@ const LINE: CommandDef = {
   label: "Line",
   group: "Draw",
   icon: "line",
-  hint: "Click points one after another (type a length, Tab for the angle). Click the first point again to close; double click, right click or Done ends",
+  hint: "Click points one after another, or drag from one to the next; after the first point type the length in mm, Tab, the angle. Click the first point again to close; double click, right click or Done ends",
   run: async (c) => {
     const first = await point(c, "First point");
     const pts: V2[] = [first];
