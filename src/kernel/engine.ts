@@ -1457,7 +1457,9 @@ async function run(features: Feature[], saved = false) {
           entry.error = kernelRefusal(f.type, err) ?? errorText(err);
           // A body swept round a sharp corner of its path (a bent rod, rounded or mitred there) can't be hollowed, at any
           // thickness: "try a smaller thickness" or "a thinner wall" was all that was said.
-          if (f.type === "shell" && sweptRoundCorner(ctx.bodies.get(f.body), ctx)) entry.error = SHELL_SWEEP_CORNER;
+          // (A ring swept so: said plainly, not told to sweep a ring, which it is.)
+          const swept = f.type === "shell" ? sweptRoundCorner(ctx.bodies.get(f.body), ctx) : null;
+          if (swept) entry.error = sweptRing(features.find((g) => g.id === swept), ctx) ? SHELL_RING_CORNER : SHELL_SWEEP_CORNER;
           letGo(err);
           const sketches = f.type === "sketch" ? new Noted("sketches", ctx.sketches) : ctx.sketches;
           if (f.type === "sketch") Map.prototype.set.call(sketches, f.id, { ...f, boundary: [] });
@@ -5246,12 +5248,24 @@ const STRETCHED_SHELL =
 const SHELL_LOOSE = "Opening this face would leave what is cut into it (a pocket, a blind hole) standing loose from the rest - open another face";
 const SHELL_SWEEP_CORNER = "Shell can't hollow a sweep round a sharp corner of its path - sweep a ring instead (a circle with a smaller circle inside it as the profile), or round the corner in the path's sketch";
 
-/** A body made by a sweep whose path has a sharp corner. */
-function sweptRoundCorner(body: Shape3D | undefined, ctx: Ctx): boolean {
-  if (!body) return false;
+const SHELL_RING_CORNER = "Shell can't hollow a sweep round a sharp corner of its path - this one is hollow already, its profile a ring";
+
+/** A body made by a sweep whose path has a sharp corner: that sweep's step (null: none). */
+function sweptRoundCorner(body: Shape3D | undefined, ctx: Ctx): string | null {
+  if (!body) return null;
   const steps = new Set(faceSteps(body) ?? []);
-  for (const [id, spine] of ctx.sweeps) if (steps.has(id) && sharpCorners(spine)) return true;
-  return false;
+  for (const [id, spine] of ctx.sweeps) if (steps.has(id) && sharpCorners(spine)) return id;
+  return null;
+}
+
+/** Is this a sweep of a profile with a hole in it (a ring)? */
+function sweptRing(f: Feature | undefined, ctx: Ctx): boolean {
+  if (f?.type !== "sweep") return false;
+  try {
+    return sourceFaces(f.source, ctx).some(({ face }) => face.clone().innerWires().length > 0);
+  } catch {
+    return false;
+  }
 }
 
 const WALLS_CLASH =
