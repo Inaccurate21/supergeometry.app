@@ -35,4 +35,14 @@ check("every body hidden, nothing picked: nothing to export", exportBodies(B, []
   const want = ["CON_.stl", "nul_.stl", "Com1_.lid.stl", "Lid.stl", "Lid 2.stl", "Lid 3.stl", "a-b.stl", "x".repeat(100) + ".stl", "x".repeat(100) + " 2.stl", "Body.stl", "Console.stl"];
   check("each body's own file: reserved names get a _, ends and long names trimmed, all different", got.join() === want.join(), got.map((g) => (g.length > 30 ? g.length : g)).join(" | "));
 }
+// The other downloads (a sketch's DXF and SVG, the ZIP of each body, a drawing's SVG, the timelapse) take the same
+// cleaner: a project called "Lid 1/2" went to the browser as it was. A project opened from a file called just ".super"
+// is Untitled (it had no name).
+{
+  const { fileNameOf, projectNameOf } = await import("../src/doc/exportName");
+  check("a download's name: / \\ : * ? \" < > | are dashes", fileNameOf('Lid 1/2 - A\\B: "x" <y> | z*?') === "Lid 1-2 - A-B- -x- -y- - z-", fileNameOf('Lid 1/2 - A\\B: "x" <y> | z*?'));
+  check("...nothing left: the fallback", fileNameOf("  ") === "Untitled" && fileNameOf("", "Drawing") === "Drawing");
+  check("a project opened from \".super\": Untitled; from \"Box.super\": Box", projectNameOf(".super") === "Untitled" && projectNameOf("Box.super") === "Box" && projectNameOf("Old.TESSEL") === "Old");
+}
+
 done();

@@ -1,4 +1,4 @@
-import { eachFileName, exportBodies, exportName } from "./doc/exportName";
+import { eachFileName, exportBodies, exportName, fileNameOf, projectNameOf } from "./doc/exportName";
 import { nameProblem, renameVariable } from "./doc/renameVariable";
 import { isTouchDevice } from "./device";
 import { circleAxis } from "./tools/slots";
@@ -249,7 +249,7 @@ export class App implements AppContext {
       onExit: () => this.view.xrMode(false),
       // A photo taken in AR: to the share sheet where the device has one for pictures (it is taken to be sent),
       // else saved as a file.
-      picture: (blob) => void this.deliver(blob, `${this.store.doc.name} in AR.jpg`, "share"),
+      picture: (blob) => void this.deliver(blob, `${fileNameOf(`${this.store.doc.name} in AR`)}.jpg`, "share"),
     }));
     // In the top bar, where it's seen, in a headset; under More on a phone or tablet (when its browser can show AR); never on a computer.
     const vrBtn = document.getElementById("vr-btn")!;
@@ -1041,7 +1041,7 @@ export class App implements AppContext {
     }
     if (!blob) return;
     if (rec.ext !== "mp4") this.ui.toast("This browser records WebM, not MP4: saved as .webm");
-    await this.deliver(blob, `${this.store.doc.name} timelapse.${rec.ext}`, "download");
+    await this.deliver(blob, `${fileNameOf(`${this.store.doc.name} timelapse`)}.${rec.ext}`, "download");
   }
 
   /** The steps (and variables) the model on the screen was asked for, as text; and how many askings are under way. */
@@ -3103,7 +3103,7 @@ export class App implements AppContext {
       if (!file) return;
       try {
         const doc = parseProject(await file.text());
-        doc.name = file.name.replace(/\.(super|tessel)$/i, "");
+        doc.name = projectNameOf(file.name);
         // A project of its own in the library (the open one is kept as it was).
         await this.switchProject(doc, newProjectId());
       } catch (err) {
@@ -3132,7 +3132,7 @@ export class App implements AppContext {
     if (!curves.length) return this.ui.toast("That sketch is empty");
     // (SVG: for a laser cutter, a plotter, a drawing program - millimetres, the page just round the drawing.)
     const file = as === "svg" ? new Blob([sketchToSVG(curves, `${this.store.doc.name} - ${sk.name}`)], { type: "image/svg+xml" }) : new Blob([sketchToDXF(curves)], { type: "application/dxf" });
-    void this.deliver(file, `${this.store.doc.name} - ${sk.name}.${as}`, how);
+    void this.deliver(file, `${fileNameOf(`${this.store.doc.name} - ${sk.name}`)}.${as}`, how);
     this.ui.toast(`Exported “${sk.name}” as ${as.toUpperCase()}`);
   }
 
@@ -3249,7 +3249,7 @@ export class App implements AppContext {
         files.push({ name: fileName(b.id, b.name), data: new Uint8Array(await blob.arrayBuffer()) });
       }
       const out = await zip(files);
-      await this.deliver(new Blob([out], { type: "application/zip" }), `${this.store.doc.name} - ${bodies.length} ${bodies.length === 1 ? "body" : "bodies"}.zip`, "download");
+      await this.deliver(new Blob([out], { type: "application/zip" }), `${fileNameOf(`${this.store.doc.name} - ${bodies.length} ${bodies.length === 1 ? "body" : "bodies"}`)}.zip`, "download");
       this.ui.toast(`${bodies.length} ${bodies.length === 1 ? "body" : "bodies"}, each its own ${format.toUpperCase()} file, in a ZIP`);
     } catch (err) {
       this.ui.toast(`Export failed: ${(err as Error).message}`, "error");

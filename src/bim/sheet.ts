@@ -7,6 +7,7 @@
 // It prints (or saves as a PDF from the print window) and its parts list
 // downloads as a spreadsheet (CSV).
 
+import { fileNameOf } from "../doc/exportName";
 import type { ProjectInfo } from "../doc/types";
 import type { BodyProps } from "../kernel/protocol";
 import { el } from "../ui/ui";
@@ -133,7 +134,7 @@ export async function openSheet(app: AppContext): Promise<void> {
     ];
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csvText(lines)], { type: "text/csv;charset=utf-8" }));
-    a.download = `${app.store.doc.name || "project"} - parts list.csv`;
+    a.download = `${fileNameOf(`${app.store.doc.name || "project"} - parts list`)}.csv`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   });
