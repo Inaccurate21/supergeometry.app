@@ -742,6 +742,7 @@ export class Ribbon {
       this.dockExtra(bar);
     } else if (!on && bar.parentNode === this.head && this.topHome) {
       this.extra.remove();
+      this.syncMore(false);
       bar.querySelector<HTMLElement>("#more-btn")?.closest<HTMLElement>(".menu-wrap")?.removeAttribute("hidden");
       this.topHome.parent.insertBefore(bar, this.topHome.next);
       this.topHome = null;
@@ -769,6 +770,7 @@ export class Ribbon {
         this.extra.append(b);
       }
       new ResizeObserver(() => this.fitExtra()).observe(bar);
+      bar.querySelector("#more-btn")?.addEventListener("click", () => this.syncMore(this.extra.isConnected));
     }
     wrap.before(this.extra);
     this.paintExtra();
@@ -804,6 +806,29 @@ export class Ribbon {
     // (More keeps what is not here - GitHub, Support, the version - so it stays, at the end, after them.)
     if (wrap) wrap.hidden = false;
     for (let i = kids.length - 1 - cut; i >= 0 && over(); i--) kids[i].hidden = true;
+    this.syncMore(true);
+  }
+
+  /** What stands on the bar is not listed again in More; dividers left with nothing between them go too. */
+  private syncMore(docked: boolean): void {
+    const shown = new Set(docked ? (Array.from(this.extra.children) as HTMLElement[]).filter((k) => !k.hidden).map((k) => k.dataset.of) : []);
+    const menu = document.getElementById("more-menu");
+    if (!menu) return;
+    for (const [id] of MORE_OUT) document.getElementById(id)?.classList.toggle("rb-out", shown.has(id));
+    const seen = (e: Element) => !(e as HTMLElement).hidden && !e.classList.contains("rb-out");
+    let before = false;
+    let lastHr: Element | null = null;
+    for (const e of Array.from(menu.children)) {
+      if (e.tagName === "HR") {
+        e.classList.toggle("rb-out", !before);
+        if (before) lastHr = e;
+        before = false;
+      } else if (seen(e) && !e.classList.contains("menu-sub")) {
+        before = true;
+        lastHr = null;
+      }
+    }
+    lastHr?.classList.add("rb-out");
   }
 
   private place(): void {

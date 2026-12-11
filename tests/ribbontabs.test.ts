@@ -41,9 +41,13 @@ for (const b of BANDS) ok(DEFAULT_TABS.some((t) => t.panels.includes(b.id)), `${
 // The kinds of work are set out once over tabs saved before them.
 ok(TABS_KIND >= 2, "tabs saved before are set aside once");
 // More's things on the top bar: each one More holds.
+const css0 = () => readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
 const out = [...ribbon.matchAll(/\["(m-[a-z]+)", "/g)].map((m) => m[1]);
 ok(out.length >= 10, "More's things brought out");
 for (const id of out) ok(html.includes(`id="${id}"`), `${id} is in More`);
+// What the bar shows is not listed again in More.
+ok(/syncMore\(true\)/.test(ribbon) && /syncMore\(false\)/.test(ribbon), "More drops what the bar shows, and gets it back when undocked");
+ok(css0().includes("#more-menu > .rb-out { display: none !important; }"), "More's doubled items are hidden");
 // Flush with the window: the ribbon's box in the stylesheet starts at the top and runs edge to edge.
 const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
 const box = css.slice(css.indexOf("#ribbon {\n  position: fixed;"), css.indexOf("}", css.indexOf("#ribbon {\n  position: fixed;")));

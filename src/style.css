@@ -13686,3 +13686,5 @@ body.d2-on #toast {
 .rb-extra .rb-x.on {
   color: var(--accent);
 }
+/* (Things the ribbon's top bar shows itself are not listed again in More.) */
+#more-menu > .rb-out { display: none !important; }
