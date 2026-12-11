@@ -2194,7 +2194,10 @@ export class FreeformTool implements Tool {
       // Another freeform shape tapped: it is taken into this edit, and what was tapped on it is picked - with what
       // was picked already, so a face on each is two taps away from Bridge faces.
       const other = this.otherFreeformAt(p);
-      if (other && this.takeIn(other)) {
+      if (other) {
+        // (Refused - it is used by another step: that is said, and stays said. "Nothing picked" came straight after it,
+        // in its place.)
+        if (!this.takeIn(other)) return;
         const on = this.faceAt(p);
         if (on !== null) this.picks.push({ kind: "face", f: on });
         return this.selectionChanged();
