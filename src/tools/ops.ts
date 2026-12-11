@@ -3110,6 +3110,8 @@ export class ScaleRefOp extends FeatureOp<TransformFeature> {
     const o = this.feature.op;
     if (o.kind !== "scale" || !(v > 0) || this.d0 < 1e-9) return;
     o.factor = v / this.d0;
+    // (The factor is a number now: a formula left on it put the old factor back at the tick.)
+    this.setExpr("op.factor", null);
     this.app.ui.updatePanelValues([v, o.factor]);
     this.update();
   }
