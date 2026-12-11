@@ -149,6 +149,10 @@ export class DocStore {
       if (plan.keep && saved) await keepAside(saved, plan.keep);
     }
     this.projectId = id;
+    // The open project's copy is there but not on the list of projects (the list damaged, or written by another tab
+    // at that moment): it opens, and goes back on the list. An empty project opened in its place, and its first
+    // change was saved over that copy.
+    if (from === "none" && id && (await projectText(id))) from = "library";
     const text = from === "autosave" ? saved : from === "library" && id ? await projectText(id) : null;
     if (text) {
       try {

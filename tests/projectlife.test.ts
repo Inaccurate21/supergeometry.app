@@ -214,4 +214,22 @@ async function tab() {
   check("two tabs change the list at once: every change is in it (X deleted, W and Z new), each with its project", ids === "W,Y,Z" && listed().every((id) => kv().has(`project:${id}`)), ids);
 }
 
+{
+  // The open project's copy kept, but not on the list of projects (the list damaged, or another project's only):
+  // an empty project opened under its id, and its first change went over that copy.
+  for (const list of ["{damaged", JSON.stringify([{ id: "Q", name: "Q", modified: 1, size: 1 }])]) {
+    kv().clear();
+    const was = JSON.stringify({ format: "super", version: 2, name: "X", features: [ext("x1")] });
+    kv().set("library", list);
+    kv().set("library-current", "X");
+    kv().set("project:X", was);
+    const t = await tab();
+    const opened = steps(JSON.stringify(t.store.doc));
+    t.store.add(ext("x2"));
+    await tick(3000);
+    await t.call("showProjects");
+    check(`the open project's copy not on the list (${list.slice(0, 9)}): it opens, its work is kept, and it is listed again`, opened === "x1" && t.app.projectId === "X" && steps(kv().get("project:X")) === "x1,x2" && listed().includes("X"), { opened, x: steps(kv().get("project:X")), listed: listed() });
+  }
+}
+
 done();
