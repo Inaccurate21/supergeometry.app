@@ -3891,7 +3891,7 @@ export class SketchTool implements Tool {
         return this.tapCurve(p, (id) => this.commit(this.entities.filter((e) => e.id !== id)));
       case "trim":
         if (memory.trim === "join") return this.tapCurve(p, (id, uv) => this.tapJoin(id, uv));
-        return this.tapCurve(p, (id, uv) => this.commitEdit(this.trimHere(this.entities, id, uv)));
+        return this.tapCurve(p, (id, uv) => this.tapTrim(id, uv));
       case "align":
         return this.tapCurve(p, (id, uv) => this.tapAlign(id, uv));
       case "extend":
@@ -5935,6 +5935,32 @@ export class SketchTool implements Tool {
     this.commit(entities, carryConstraints(this.entities, entities, this.constraints));
   }
 
+  /**
+   * A pattern that follows a count, after an edit of the curves it is made of: each original swapped for what `swap`
+   * gives (its pieces, or itself when only its shape changed), and the copies made again from them. Null: no pattern
+   * is made of a curve `swap` names. (A trimmed curve's second piece was left out, and a rectangle trimmed or rounded
+   * took its pattern with it: the copies stayed as they were and no longer followed the count.)
+   */
+  private followRepeats(entities: SketchEntity[], cs: SketchConstraint[], swap: (id: string) => string[] | undefined): { entities: SketchEntity[]; constraints: SketchConstraint[]; repeats: SketchRepeat[] } | null {
+    const reps = this.sketch?.repeats;
+    if (!reps?.some((r) => r.src.some((s) => swap(s)))) return null;
+    const repeats = reps.map((r) => (r.src.some((s) => swap(s)) ? { ...r, src: r.src.flatMap((s) => swap(s) ?? [s]) } : r)).filter((r) => r.src.length);
+    const again = applyRepeats(entities, cs, repeats, true);
+    return { entities: again?.entities ?? entities, constraints: again?.constraints ?? cs, repeats };
+  }
+
+  /** Trim: the piece tapped goes; a pattern made of the curve is made of what is left of it. */
+  private tapTrim(id: string, uv: Vec2): void {
+    const next = this.trimHere(this.entities, id, uv);
+    const cs = carryConstraints(this.entities, next, this.constraints);
+    const had = new Set(this.entities.map((e) => e.id));
+    const made = next.filter((e) => !had.has(e.id)).map((e) => e.id);
+    const kept = next.some((e) => e.id === id) ? [id] : [];
+    const out = this.followRepeats(next, cs, (s) => (s === id ? [...kept, ...made] : undefined));
+    if (out) return this.commit(out.entities, out.constraints, [], this.sketch?.fills, out.repeats);
+    this.commit(next, cs);
+  }
+
   private commit(entities: SketchEntity[], constraints: SketchConstraint[] = this.constraints, follow: EdgeLink[] = [], fills: SketchFill[] | undefined = this.sketch?.fills, repeats: SketchRepeat[] | undefined = this.sketch?.repeats): void {
     // (A pattern that follows a count, all its originals deleted: it is no more - its copies stay as plain curves.)
     if (repeats?.length) repeats = repeats.filter((r) => r.src.some((id) => entities.some((e) => e.id === id)));
@@ -7615,7 +7641,14 @@ export class SketchTool implements Tool {
           if (x !== y && samePt(x.b, y.a)) cs = [...cs, { id: uid(), type: "coincident", pts: [{ e: x.id, p: "b" }, { e: y.id, p: "a" }] }];
     }
     // One undo step for the whole fillet; the arc stays tangent and joined to its lines.
-    this.commit(this.entities, memory.corner === "chamfer" ? chamferConstraints(this.entities, cs, fe.baseIds) : filletConstraints(this.entities, cs, fe.baseIds));
+    const tied = memory.corner === "chamfer" ? chamferConstraints(this.entities, cs, fe.baseIds) : filletConstraints(this.entities, cs, fe.baseIds);
+    // A pattern made of a curve rounded here: of its new shape (a rectangle's: its sides and the round), copies again.
+    const was = new Map(fe.base.map((e) => [e.id, JSON.stringify(e)]));
+    const made = this.entities.filter((e) => !fe.baseIds.has(e.id)).map((e) => e.id);
+    const changed = new Set(this.entities.filter((e) => was.has(e.id) && was.get(e.id) !== JSON.stringify(e)).map((e) => e.id));
+    const out = this.followRepeats(this.entities, tied, (s) => (gone.has(s) ? made : changed.has(s) ? [s] : undefined));
+    if (out) this.commit(out.entities, out.constraints, [], this.sketch?.fills, out.repeats);
+    else this.commit(this.entities, tied);
     this.setHint();
     // The card shows the size just used (it may have been typed in the box on the corner).
     this.updatePanel();
