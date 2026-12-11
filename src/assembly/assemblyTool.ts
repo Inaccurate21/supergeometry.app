@@ -655,12 +655,18 @@ export class AssemblyTool implements Tool {
             label: "Delete joint",
             icon: "trash",
             run: () => {
-              this.change((js) => {
+              // (Its value goes from the pose in the same step: kept apart, a deleted joint took two Undos to bring back.)
+              delete this.values[j.id];
+              this.app.store.commit((d) => {
+                const js = d.joints ?? [];
                 const i = js.findIndex((x) => x.id === j.id);
                 if (i >= 0) js.splice(i, 1);
                 for (const x of js) if (x.drive?.joint === j.id) delete x.drive;
+                if (!js.length) delete d.joints;
+                const pose = poseWithout(d.pose, j.id);
+                if (pose) d.pose = pose;
+                else delete d.pose;
               });
-              delete this.values[j.id];
               this.toList();
             },
           },
