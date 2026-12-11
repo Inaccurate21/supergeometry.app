@@ -283,6 +283,7 @@ const build = async (features: unknown[], body: string) => after(features as Fea
     ["a rectangle 0 wide", plate({}, { w: 0 }), `"entities.0.w"`],
     ["a plane's height that is not a number", [sk("s", [R()], "XY@ten"), plate()[1]], `No plane "XY@ten"`],
     ["a round's radius with its unit", [...plate(), { type: "fillet", radius: "2mm", edges: [{ body: "plate", mid: [30, 20, 3], dir: [0, 0, 1], length: 6 }] }], `Step 3 (fillet): "radius"`],
+    ["a plane that faces no way", [sk("s", [R()], { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 0] }), plate()[1]], `Step 1 ("s", sketch): "plane.normal" must have a length`],
     ["an edge without its direction", [...plate(), { type: "fillet", radius: 2, edges: [{ body: "plate", mid: [30, 20, 3], length: 6 }] }], `Step 3 (fillet): "edges.0.dir"`],
     ["a hole at a point of two numbers", [...plate(), { type: "hole", face: top, at: [10, 10], size: "M4" }], `Step 3 (hole): "at"`],
     ["a shell's wall as text", [...plate(), { type: "shell", body: "plate", thickness: "2", faces: [] }], `Step 3 (shell): "thickness"`],
@@ -334,6 +335,14 @@ const build = async (features: unknown[], body: string) => after(features as Fea
   const whole = app.store.doc;
   check("sg.make of a whole project into the empty one: its units, names and colours too", r.ok && whole.units === "in" && whole.names.plate === "Base" && whole.colors?.plate === "#ff0000" && whole.name === "Whole", { units: whole.units, names: whole.names, colors: whole.colors });
   (await import("../src/units")).setUnits("mm");
+  // A sketch's plane with a normal two long (or [1, 1, 0] for 45 degrees): every extrude of it came out that many
+  // times its distance.
+  app.store.doc = emptyDoc();
+  r = await sg.make([sk("s", [R()], { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 2] }), plate()[1]]);
+  check("a plane's normal written two long: the plate is still 6 thick", r.ok && near(r.bodies[0].volume, 14400, 1e-6) && near(r.bodies[0].size[2], 6, 1e-6), r);
+  app.store.doc = emptyDoc();
+  r = await sg.make([sk("s", [R()], { origin: [0, 0, 0], xDir: [0, 0, 1], normal: [1, 1, 0] }), plate()[1]]);
+  check("... a plane at 45 degrees written [1, 1, 0]: 6 thick too", r.ok && near(r.bodies[0].volume, 14400, 1e-3), r);
   // Variables held to what the Variables window takes: a name like "2x", "my var" or "pi", a value like "abc", was
   // set and answered ok - a variable no formula could use.
   for (const [v, says] of [[{ "2x": 5 }, "Names use letters"], [{ "my var": 5 }, "Names use letters"], [{ pi: 3 }, "Names use letters"], [{ t: "abc" }, `"t" cannot be "abc"`], [{ a: "b", b: "a" }, "cannot be"]] as const) {

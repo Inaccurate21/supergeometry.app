@@ -167,6 +167,13 @@ export function fullStep(step: Loose, was?: Loose): Loose {
     return { ...p, origin: p.normal.map((n) => n * d) };
   };
   if (typeof s.plane === "string") s.plane = planeOf(s.plane);
+  // A sketch's plane written with directions not one long: made so. (Its normal [0, 0, 2] - or [1, 1, 0] for a plane
+  // at 45 degrees - made every extrude of the sketch that many times longer than its distance.)
+  const unit = (v: unknown) => {
+    const l = Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number") ? Math.hypot(...(v as number[])) : 0;
+    return l > 0 && Math.abs(l - 1) > 1e-12 ? (v as number[]).map((x) => x / l) : v;
+  };
+  if (s.type === "sketch" && obj(s.plane)) s.plane = { ...s.plane, xDir: unit(s.plane.xDir), normal: unit(s.plane.normal) };
   // A mirror's plane the same short way as a sketch's.
   const op = s.op as Loose | undefined;
   if (s.type === "transform" && op && typeof op === "object" && op.kind === "mirror" && typeof op.plane === "string") s.op = { ...op, plane: planeOf(op.plane) };
@@ -265,6 +272,7 @@ export function checkStep(s: Loose, at: number, steps: Map<string, string>, bodi
   const plane = (v: unknown, field: string) => {
     if (!obj(v)) no(field, `must be "XY", "XZ", "YZ" (or "XY@10") or { origin, xDir, normal }`, v);
     for (const k of ["origin", "xDir", "normal"]) vector(v as Loose, k, `${field}.${k}`);
+    if (!(Math.hypot(...((v as Loose).normal as number[])) > 0)) no(`${field}.normal`, "must have a length (it is the way the plane faces)", (v as Loose).normal);
   };
   const axis = (v: unknown, field: string) => {
     if (!obj(v)) no(field, "must be { origin: [x, y, z], dir: [x, y, z] }", v);
