@@ -154,7 +154,7 @@ const CURVE_NEEDS: Record<string, [string, "p" | "n" | "ps"][]> = {
 };
 const point = (v: unknown) => Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === "number" && Number.isFinite(x));
 
-export function fullStep(step: Loose): Loose {
+export function fullStep(step: Loose, was?: Loose): Loose {
   const s: Loose = { ...step };
   const planeOf = (text: string) => {
     const [name, at] = text.split("@");
@@ -189,16 +189,33 @@ export function fullStep(step: Loose): Loose {
       if (bad.length) throw new Error(`Sketch "${s.id ?? s.name ?? ""}": the ${e.kind} "${e.id ?? ""}" needs ${need.map(([k, t]) => `${k}${t === "p" ? " [x, y]" : t === "n" ? " (a number)" : " [[x, y], ...]"}`).join(", ")}${e.kind === "arc" ? " (a: start, m: any point on it, b: end)" : ""}.`);
     }
   }
-  if (s.type === "extrude" && s.mode === undefined) s.mode = "new";
-  if (s.type === "hole") {
-    const head = (s.head as "none" | "counterbore" | "countersink" | undefined) ?? "none";
-    const screw = screwSize(s.size as string | undefined);
-    if (s.size !== undefined && !screw) throw new Error(`No screw size "${s.size}": M2, M2.5, M3, M4, M5, M6, M8, M10, M12 (or give "diameter").`);
-    const sizes = screw ? holeFor(screw, head) : typeof s.diameter === "number" ? { diameter: s.diameter, ...headFor(s.diameter, head) } : null;
+  // `was`: the step a change is made to - what the change does not give is its own, not a default. (sg.change of a
+  // cut's distance made it a new body; of a hole's place, it was refused for want of a size; of its size, its
+  // counterbore and its depth went.)
+  if (s.type === "extrude" && s.mode === undefined && !was) s.mode = "new";
+  if (s.type === "hole" && (!was || ["size", "diameter", "head", "depth", "through"].some((k) => k in s))) {
+    const w = was ?? {};
+    const head = (s.head as "none" | "counterbore" | "countersink" | undefined) ?? (w.head as "none" | "counterbore" | "countersink" | undefined) ?? "none";
+    // (A diameter given alone is no screw's.)
+    const named = (s.size ?? (s.diameter !== undefined ? undefined : w.size)) as string | undefined;
+    const screw = screwSize(named);
+    if (named !== undefined && !screw) throw new Error(`No screw size "${named}": M2, M2.5, M3, M4, M5, M6, M8, M10, M12 (or give "diameter").`);
+    const diameter = s.diameter ?? (screw ? undefined : w.diameter);
+    const sizes = screw ? holeFor(screw, head) : typeof diameter === "number" ? { diameter, ...headFor(diameter, head) } : null;
     if (!sizes) throw new Error(`A hole needs "size" (like "M4") or "diameter".`);
-    const face = s.face as { center?: number[] } | undefined;
-    const through = s.through ?? s.depth === undefined;
-    Object.assign(s, { head, through, depth: s.depth ?? 10, ...sizes, ...(s.diameter !== undefined ? { diameter: s.diameter } : {}), ...(s.headDiameter !== undefined ? { headDiameter: s.headDiameter } : {}), ...(s.headDepth !== undefined ? { headDepth: s.headDepth } : {}), at: s.at ?? face?.center });
+    const face = (s.face ?? w.face) as { center?: number[] } | undefined;
+    const through = s.through ?? (s.depth !== undefined ? false : was ? w.through : true);
+    const keep = was && !["size", "diameter", "head"].some((k) => k in s);
+    Object.assign(s, {
+      head,
+      through,
+      depth: s.depth ?? w.depth ?? 10,
+      ...(keep ? {} : { size: screw ? screw.name : undefined, ...sizes }),
+      ...(s.diameter !== undefined ? { diameter: s.diameter } : {}),
+      ...(s.headDiameter !== undefined ? { headDiameter: s.headDiameter } : {}),
+      ...(s.headDepth !== undefined ? { headDepth: s.headDepth } : {}),
+      at: s.at ?? w.at ?? face?.center,
+    });
   }
   return s;
 }
@@ -495,7 +512,7 @@ export function assistMethods(app: App, idle: () => Promise<boolean>) {
         const at = d.features.findIndex((x) => x.id === id);
         const f = d.features[at] as unknown as Loose;
         const was = structuredClone(f);
-        const full = fullStep({ ...patch, type: f.type });
+        const full = fullStep({ ...patch, type: f.type }, was);
         for (const [k, v] of Object.entries(full)) {
           if (k === "type" || k === "id") continue;
           setAt(f, k, v);

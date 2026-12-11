@@ -310,6 +310,22 @@ const build = async (features: unknown[], body: string) => after(features as Fea
   check("sg.change refuses a distance with its unit, and the step keeps its 6", said.includes(`"distance"`) && (app.store.doc.features[1] as any).distance === 6, said);
   r = await sg.change("plate", { distance: 8 });
   check("sg.change of the distance to 8: a plate 8 thick", r.ok && near(r.bodies[0].volume, 19200, 1e-6), r);
+  // A change leaves what it does not give as the step has it. A cut made deeper became a body of its own (the short
+  // form's "no mode: new"); a hole moved was refused for want of a size, and one given another size lost its
+  // counterbore and its depth.
+  const stepOf = (id: string) => app.store.doc.features.find((f: any) => f.id === id);
+  r = await sg.add(sk("s3", [{ id: "c", kind: "circle", center: [0, 0], radius: 5 }], "XY@8"), { id: "pocket", type: "extrude", source: { sketch: "s3", regions: ["c"] }, distance: -3, mode: "cut", target: "plate" });
+  r = await sg.change("pocket", { distance: -4 });
+  check("sg.change of a cut's distance: still a cut, 4 deep", r.ok && stepOf("pocket").mode === "cut" && r.bodies.length === 2 && near(r.bodies[0].volume, 19200 - Math.PI * 100, 1e-3), r);
+  const top8 = { body: "plate", center: [0, 0, 8], normal: [0, 0, 1], area: 2400 - Math.PI * 25 };
+  r = await sg.add({ id: "h", type: "hole", face: top8, at: [20, 10, 8], size: "M4", head: "counterbore", depth: 6 });
+  r = await sg.change("h", { at: [-20, 10, 8] });
+  check("sg.change of a hole's place: moved, its size, counterbore and depth kept", r.ok && JSON.stringify(stepOf("h").at) === "[-20,10,8]" && stepOf("h").size === "M4" && stepOf("h").head === "counterbore" && stepOf("h").depth === 6 && stepOf("h").through === false, stepOf("h"));
+  r = await sg.change("h", { size: "M5" });
+  const h5 = stepOf("h");
+  check("sg.change of a hole's size to M5: M5's sizes, still a counterbore 6 deep where it was", r.ok && h5.diameter === 5.5 && h5.headDiameter === 10 && h5.headDepth === 5.4 && h5.head === "counterbore" && h5.depth === 6 && !h5.through && JSON.stringify(h5.at) === "[-20,10,8]", h5);
+  r = await sg.change("h", { diameter: 5 });
+  check("... then a diameter of 5: no screw's size any more", r.ok && stepOf("h").diameter === 5 && stepOf("h").size === undefined && stepOf("h").head === "counterbore", stepOf("h"));
   // The page's complete examples pass the same checks, step by step.
   const types = new Set(Object.keys(LABELS));
   for (const [name, { doc }] of built) {
