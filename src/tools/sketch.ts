@@ -6355,6 +6355,14 @@ export class SketchTool implements Tool {
     // (The steps that use the curve in a path: every piece of it from now on, in the same step.)
     const sid = this.sketchId;
     if (sid) this.alsoFeatures = (fs) => followSplit(fs, sid, id, out.parts);
+    // A pattern that follows a count, made of the curve split: made of its pieces now, and its copies made again from
+    // them. (It kept only the first piece: the copies lost their ties, and the next count made copies of half the curve.)
+    const reps = this.sketch?.repeats;
+    if (reps?.some((r) => r.src.includes(id))) {
+      const repeats = reps.map((r) => (r.src.includes(id) ? { ...r, src: r.src.flatMap((s) => (s === id ? out.parts : [s])) } : r));
+      const again = applyRepeats(out.entities, cs, repeats, true);
+      return this.commit(again?.entities ?? out.entities, again?.constraints ?? cs, [], this.sketch?.fills, repeats);
+    }
     this.commit(out.entities, cs);
   }
 
