@@ -6236,13 +6236,17 @@ export class SketchTool implements Tool {
     const next = joinEnds(all, first, { id, at: uv });
     if (!next) return this.app.ui.toast("These can't meet (parallel, or the circles don't cross)");
     const closed = next.find((x) => x.id === first.id)?.kind === "circle";
-    // The ends now touch: keep them together.
-    const keep =
-      !closed && endA && endB && !first.id.startsWith("bnd-") && !id.startsWith("bnd-")
-        ? [...this.constraints, { id: uid(), type: "coincident" as const, pts: [{ e: first.id, p: endA }, { e: id, p: endB }] }]
-        : this.constraints;
+    // The ends now touch: keep them together. (Of a line, the end that went there: the other one, when the picked
+    // end would have run past it.)
+    const na = next.find((x) => x.id === first.id);
+    const nb = next.find((x) => x.id === id);
+    const met = (x: SketchEntity | undefined, y: SketchEntity | undefined, end: "a" | "b" | null | undefined) => (x?.kind === "line" && y?.kind === "line" && end && !pointsOf(y).some((q) => samePt(q.at, x[end])) ? (end === "a" ? "b" : "a") : end);
+    const ea = met(na, nb, endA);
+    const eb = met(nb, na, endB);
+    // (Put on after the others are carried over: carried with them, it was dropped as a tie on points that moved.)
+    const join: SketchConstraint[] = !closed && ea && eb && !first.id.startsWith("bnd-") && !id.startsWith("bnd-") ? [{ id: uid(), type: "coincident", pts: [{ e: first.id, p: ea }, { e: id, p: eb }] }] : [];
     const ents = this.withoutBoundary(next);
-    this.commit(ents, carryConstraints(this.entities, ents, keep));
+    this.commit(ents, [...carryConstraints(this.entities, ents, this.constraints), ...join]);
   }
 
   /** Modify tools: a tap on a curve uses it; on empty space it cancels, then goes back to Select. */
