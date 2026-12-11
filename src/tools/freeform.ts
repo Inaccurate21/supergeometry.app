@@ -889,6 +889,10 @@ export class FreeformTool implements Tool {
         options: [{ id: "move", label: "Move" }, { id: "turn", label: "Turn" }, ...(one ? [] : [{ id: "scaleU", label: "Scale: Uniform" }, { id: "scaleXYZ", label: "Scale: X Y Z" }])],
         value: this.xform === "scale" ? (this.scaleUniform ? "scaleU" : "scaleXYZ") : this.xform,
         onChange: (v) => {
+          // (The value box the last drag left is that drag's - a move's, a turn's: it goes. A move's box typed into
+          // after Scale was chosen moved the points, but its line in History said a scale by 1, and opened from there it
+          // was one.)
+          if (this.after) this.closeBox();
           if (v === "scaleU" || v === "scaleXYZ") ((this.xform = "scale"), (this.scaleUniform = v === "scaleU"));
           else this.xform = v as typeof this.xform;
           this.panel();
