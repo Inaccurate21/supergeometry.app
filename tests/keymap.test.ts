@@ -187,4 +187,16 @@ reset();
   check("Select Through given none: none shown, not its old Ctrl+Shift+S", appKey("app:through", "Ctrl+Shift+S") === undefined);
 }
 reset();
+// ---- Shortcuts kept on the device that can't be given (a damaged store): left out when read, the others kept. (Escape
+// given to Fillet ran Fillet in every tool, and closed nothing; a digit ran its command instead of being typed.)
+{
+  const kept: Record<string, string> = { "sg.keys": JSON.stringify({ "tool:Modify › Fillet": "Escape", "tool:Modify › Shell": "5", "tool:Create › Extrude": "G", "sketch:Line": "" }) };
+  (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => kept[k] ?? null, setItem: (k: string, v: string) => (kept[k] = v), removeItem: (k: string) => delete kept[k] };
+  const fresh = await import("../src/ui/keymap.ts?damaged");
+  const all = fresh.customKeys.all;
+  check("kept shortcuts read: Escape and a digit left out, a letter and 'none' kept", JSON.stringify(all) === JSON.stringify({ "tool:Create › Extrude": "G", "sketch:Line": "" }), all);
+  const ranHere: string[] = [];
+  const r = new fresh.KeyRunner(() => cmds.map((c) => ({ ...c, run: () => (ranHere.push(c.id), true) })), () => "model");
+  check("Escape and 5 pressed: no command runs", r.press("Escape") === null && r.press("5") === null && !ranHere.length, ranHere);
+}
 done();
