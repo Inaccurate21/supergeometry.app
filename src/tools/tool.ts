@@ -98,9 +98,14 @@ export interface AppContext {
 export function faceIndexOf(app: AppContext, ref: FaceRef): number | null {
   const faces = app.view.body(ref.body)?.faces ?? [];
   let best: { i: number; d: number } | null = null;
+  // The face by its name, when it still has one (the step that made it, and which of its faces): a tray's floor split
+  // by a rib has its middle far from where it was, and the nearest face facing the same way was the bottom of a
+  // boss's hole above it - a hole or boss on the floor, opened again, was moved about on the wrong level.
+  const named = !!ref.step && !!ref.curve && faces.some((f) => f.step === ref.step && f.curve === ref.curve);
   faces.forEach((f, i) => {
     const align = f.normal[0] * ref.normal[0] + f.normal[1] * ref.normal[1] + f.normal[2] * ref.normal[2];
     if (align < 0.99) return;
+    if (named && !(f.step === ref.step && f.curve === ref.curve)) return;
     const d = Math.hypot(f.center[0] - ref.center[0], f.center[1] - ref.center[1], f.center[2] - ref.center[2]);
     if (!best || d < best.d) best = { i, d };
   });
