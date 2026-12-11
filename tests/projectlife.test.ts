@@ -258,4 +258,26 @@ async function tab() {
   check("...and undo in the new project reaches none of their steps", t.store.doc.features.length === 0 && !t.store.canUndo);
 }
 
+{
+  // What says which builds are kept, damaged (null): deleting a project in File → Open threw half way (its card
+  // stayed), and no build was kept from then on.
+  for (const bad of ["null", "5"]) {
+    kv().clear();
+    ls.set("supergeometry.built.v1", bad);
+    const t = await tab();
+    t.store.add(ext("a"));
+    await t.call("newProject");
+    const old = listed()[0];
+    await t.call("showProjects");
+    let err = "";
+    try {
+      await (globalThis as any).__lib[2].remove(old);
+    } catch (e) {
+      err = String(e);
+    }
+    check(`builds kept saved as ${bad}: a project deleted in File → Open goes, with nothing thrown`, !err && !listed().includes(old) && !kv().has(`project:${old}`), err);
+  }
+  ls.delete("supergeometry.built.v1");
+}
+
 done();
