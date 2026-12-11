@@ -90,7 +90,10 @@ export class HoleOp extends PlacedOp<HoleFeature> {
     const f = this.feature;
     if (f.through || f.head === "none") return;
     const recess = f.head === "counterbore" ? f.headDepth : sinkDepth(f);
-    if (!(f.depth > recess)) f.depth = Math.ceil(recess + f.diameter);
+    if (f.depth > recess) return;
+    f.depth = Math.ceil(recess + f.diameter);
+    // (No longer what a formula for it said: kept, the formula's depth came back at the tick, too shallow for the head.)
+    this.setExpr("depth", null);
   }
 
   private changed(panel = false): void {
