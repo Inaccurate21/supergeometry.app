@@ -118,6 +118,9 @@ export class ItemsPanel {
       Images: of("image").map((i) => ({ id: i.id, name: i.name, icon: "image" as IconName, open: () => this.h.selectImage(i.id), remove: () => this.h.deleteFeature(i.id) })),
     };
     const byId = new Map(Object.values(rows).flat().map((r) => [r.id, r]));
+    // Ticks of what is gone (undone, deleted, or of the project open before) don't count: the bar offered a folder of
+    // them, and the folder made in another project held that one's bodies.
+    for (const id of this.checked) if (!byId.has(id)) this.checked.delete(id);
 
     // Each kind folds away under its heading (a long list of sketches and
     // planes buried the bodies).
