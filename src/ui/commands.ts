@@ -62,9 +62,11 @@ export function score(query: string, text: string): number | null {
 
 /** The commands used last (first: the latest), remembered on this device. */
 const RECENT = "sg.recentCommands";
-function recent(): string[] {
+export function recent(): string[] {
   try {
-    return JSON.parse(localStorage.getItem(RECENT) ?? "[]") as string[];
+    // (A damaged value - not a list, or not of names - is none: read as it was, the search threw each time it opened.)
+    const got: unknown = JSON.parse(localStorage.getItem(RECENT) ?? "[]");
+    return Array.isArray(got) ? got.filter((p): p is string => typeof p === "string") : [];
   } catch {
     return [];
   }
