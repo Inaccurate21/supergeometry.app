@@ -684,6 +684,15 @@ export function joinEnds(entities: SketchEntity[], first: { id: string; at: Vec2
   const to = cands.reduce((m, q) => (cost(q) < cost(m) ? q : m), cands[0]);
   // A spline carries on to the meeting point (it becomes its new end point).
   const reach = (e: SketchEntity, end: "a" | "b"): SketchEntity => {
+    // A line whose picked end would run past its other end to get there (the line to reach, tapped on its far half):
+    // its other end goes instead. (The line was turned round onto itself, and the corner at its far end came apart.)
+    if (e.kind === "line") {
+      const p = e[end];
+      const o = e[end === "a" ? "b" : "a"];
+      const d: Vec2 = [o[0] - p[0], o[1] - p[1]];
+      const L2 = d[0] * d[0] + d[1] * d[1];
+      if (L2 > 0 && (to[0] - p[0]) * d[0] + (to[1] - p[1]) * d[1] > L2 * (1 + 1e-9)) end = end === "a" ? "b" : "a";
+    }
     if (e.kind !== "spline") return moveEnd(e, end, to);
     return { ...e, points: end === "a" ? [to, ...e.points] : [...e.points, to] };
   };

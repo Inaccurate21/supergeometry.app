@@ -89,6 +89,13 @@ const checks: [string, () => void][] = [
     assert.ok(Math.hypot(a.b[0] - meet[0], a.b[1] - meet[1]) < 1e-6 && Math.hypot(l.b[0] - meet[0], l.b[1] - meet[1]) < 1e-6, JSON.stringify([a.b, l.b]));
     assert.ok(Math.abs(Math.hypot(...(a.m as [number, number])) - 10) < 1e-6 && a.m[1] > 0, "mid stays on the circle, upper side");
   }],
+  ["join: the line to reach tapped on its far half grows at its near end, not turned round", () => {
+    const es: SketchEntity[] = [{ id: "h", kind: "line", a: [0, 0], b: [20, 0] }, { id: "v", kind: "line", a: [25, 12], b: [25, 20] }];
+    const out = joinEnds(es, { id: "v", at: [25, 13] }, { id: "h", at: [5, 0] })!;
+    const h = out.find((e) => e.id === "h") as any;
+    const v = out.find((e) => e.id === "v") as any;
+    assert.deepEqual([h.a, h.b, v.a, v.b], [[0, 0], [25, 0], [25, 0], [25, 20]]);
+  }],
   ["both halves of one arc close it into a circle", () => {
     const es: SketchEntity[] = [{ id: "a", kind: "arc", a: [10, 0], m: [0, 10], b: [-10, 0] }];
     const out = joinEnds(es, { id: "a", at: [9, 3] }, { id: "a", at: [-9, 3] })!;
