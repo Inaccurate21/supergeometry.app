@@ -339,7 +339,8 @@ export function checkStep(s: Loose, at: number, steps: Map<string, string>, bodi
     case "fillet":
     case "chamfer":
       number(s, "radius", "radius", false, (x) => x > 0, "a number more than 0 (mm)");
-      refs(s.edges, "edges", [["body", ""], ["mid", ""]]);
+      // (Its direction too: an edge without one passed, and the step said its saved values were damaged.)
+      refs(s.edges, "edges", [["body", ""], ["mid", ""], ["dir", ""]]);
       break;
     case "hole":
       face(s.face, "face");

@@ -283,6 +283,7 @@ const build = async (features: unknown[], body: string) => after(features as Fea
     ["a rectangle 0 wide", plate({}, { w: 0 }), `"entities.0.w"`],
     ["a plane's height that is not a number", [sk("s", [R()], "XY@ten"), plate()[1]], `No plane "XY@ten"`],
     ["a round's radius with its unit", [...plate(), { type: "fillet", radius: "2mm", edges: [{ body: "plate", mid: [30, 20, 3], dir: [0, 0, 1], length: 6 }] }], `Step 3 (fillet): "radius"`],
+    ["an edge without its direction", [...plate(), { type: "fillet", radius: 2, edges: [{ body: "plate", mid: [30, 20, 3], length: 6 }] }], `Step 3 (fillet): "edges.0.dir"`],
     ["a hole at a point of two numbers", [...plate(), { type: "hole", face: top, at: [10, 10], size: "M4" }], `Step 3 (hole): "at"`],
     ["a shell's wall as text", [...plate(), { type: "shell", body: "plate", thickness: "2", faces: [] }], `Step 3 (shell): "thickness"`],
     ["a shell with no faces list", [...plate(), { type: "shell", body: "plate", thickness: 2 }], `"faces"`],
