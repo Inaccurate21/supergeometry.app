@@ -3,7 +3,7 @@
 // live in the browser's storage for this site: More → Update leaves
 // them alone; clearing the site's data in the browser's settings removes them.
 
-import { idbDel, idbGet, idbSet } from "./store";
+import { idbDel, idbGet, idbSet, idbUpdate } from "./store";
 import { forgetBuilt } from "./built";
 
 export interface LibraryEntry {
@@ -27,18 +27,26 @@ export function newProjectId(): string {
 
 /** The projects, newest first. */
 export async function libraryEntries(): Promise<LibraryEntry[]> {
+  return readIndex(await idbGet(INDEX));
+}
+function readIndex(text: string | null): LibraryEntry[] {
   try {
-    const list = JSON.parse((await idbGet(INDEX)) ?? "[]") as LibraryEntry[];
+    const list = JSON.parse(text ?? "[]") as LibraryEntry[];
     return Array.isArray(list) ? list.sort((a, b) => b.modified - a.modified) : [];
   } catch {
     return [];
   }
 }
 
-/** The index is read, changed and written back one change at a time. */
+/**
+ * The index is read, changed and written back one change at a time, in one write: two tabs that changed it at the
+ * same moment (a project deleted in one while another was kept in the other, or both tabs put away as the browser
+ * closed) each wrote back the list as they had read it, and one change was lost - a new project left off the list, a
+ * deleted one back on it with nothing behind it.
+ */
 let queue: Promise<unknown> = Promise.resolve();
 function editIndex(fn: (list: LibraryEntry[]) => LibraryEntry[]): Promise<boolean> {
-  const run = queue.then(async () => idbSet(INDEX, JSON.stringify(fn(await libraryEntries()))));
+  const run = queue.then(() => idbUpdate(INDEX, (text) => JSON.stringify(fn(readIndex(text)))));
   queue = run.catch(() => undefined);
   return run;
 }

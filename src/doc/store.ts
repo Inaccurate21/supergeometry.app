@@ -757,6 +757,33 @@ export async function idbSetAll(pairs: [string, string][]): Promise<boolean> {
   });
 }
 
+/**
+ * A key read, changed and written back in one write: another tab's write cannot come between the reading and the
+ * writing. `change` is given what is there (null: nothing). False: not written.
+ */
+export async function idbUpdate(key: string, change: (was: string | null) => string): Promise<boolean> {
+  const d = await db();
+  if (!d) return true;
+  return new Promise<boolean>((resolve) => {
+    try {
+      const t = d.transaction("kv", "readwrite");
+      const s = t.objectStore("kv");
+      const req = s.get(key);
+      req.onsuccess = () => {
+        try {
+          s.put(change((req.result as string) ?? null), key);
+        } catch {
+          t.abort();
+        }
+      };
+      t.oncomplete = () => resolve(true);
+      t.onerror = t.onabort = () => resolve(false);
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
 export async function idbDel(key: string): Promise<void> {
   const d = await db();
   if (!d) return;

@@ -199,4 +199,19 @@ async function tab() {
   check("...and with room again, New project keeps it and opens a new one", t.app.projectId !== id && steps(kv().get(`project:${id}`)) === "mesh,e1" && listed().includes(id), { listed: listed() });
 }
 
+{
+  // Two tabs change the list of projects at the same moment: a project deleted in one while another is kept in the
+  // other, both tabs put away as the browser closes. Each read the list, then wrote it back as it had read it.
+  const one = await import("../src/doc/library.ts?tab=1");
+  const two = await import("../src/doc/library.ts?tab=2");
+  const doc = (n: string) => JSON.stringify({ format: "super", version: 2, name: n, features: [ext(n)] });
+  kv().clear();
+  await one.keepProject("X", "X", doc("X"));
+  await one.keepProject("Y", "Y", doc("Y"));
+  await Promise.all([one.forgetProject("X"), two.keepProject("Z", "Z", doc("Z"))]);
+  await Promise.all([one.keepProject("Y", "Y", doc("Y")), two.keepProject("W", "W", doc("W"))]);
+  const ids = listed().sort().join();
+  check("two tabs change the list at once: every change is in it (X deleted, W and Z new), each with its project", ids === "W,Y,Z" && listed().every((id) => kv().has(`project:${id}`)), ids);
+}
+
 done();
