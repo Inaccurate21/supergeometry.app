@@ -58,11 +58,14 @@ export function setCurrentProject(id: string): Promise<boolean> {
  */
 export async function keepProject(id: string, name: string, text: string, thumb?: string): Promise<boolean> {
   if (!(await idbSet(docKey(id), text))) return false;
-  await editIndex((list) => {
+  const listed = await editIndex((list) => {
     const was = list.find((e) => e.id === id);
     const entry: LibraryEntry = { id, name, modified: Date.now(), thumb: thumb ?? was?.thumb, size: text.length };
     return [entry, ...list.filter((e) => e.id !== id)];
   });
+  // (The list could not be written, its new picture too big for what is left: a project not on it yet is not kept,
+  // as far as File → Open shows.)
+  if (!listed && !(await libraryEntries()).some((e) => e.id === id)) return false;
   askToKeepStorage();
   return true;
 }

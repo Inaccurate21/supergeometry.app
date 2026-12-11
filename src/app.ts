@@ -2828,7 +2828,7 @@ export class App implements AppContext {
    */
   private async newProject(): Promise<void> {
     const was = this.store.features.length ? this.store.doc.name : null;
-    await this.switchProject(emptyDoc(), newProjectId());
+    if (!(await this.switchProject(emptyDoc(), newProjectId()))) return;
     if (was) this.ui.toast(`“${was}” is kept in File → Open`);
     // The first minute makes something: a new project opens in a sketch on the floor with Line on, as every new
     // sketch does - tap, tap, back to the start: a shape; Exit pulses, the shape is pulled up.
@@ -2876,14 +2876,18 @@ export class App implements AppContext {
     }
   }
 
-  /** The open project into the library: with a new picture of the view now and then (it costs a moment). */
-  private async keepInLibrary(text: string, picture = false): Promise<void> {
+  /**
+   * The open project into the library: with a new picture of the view now and then (it costs a moment). False: it
+   * could not be written (the device's storage full), and the copy there is not this one.
+   */
+  private async keepInLibrary(text: string, picture = false): Promise<boolean> {
     const id = this.projectId;
-    if (!id || (!this.projectKept && !this.store.features.length)) return;
+    if (!id || (!this.projectKept && !this.store.features.length)) return true;
     // A new picture: opening the gallery, leaving the project, or the app going to the background.
     const snap = picture || document.visibilityState === "hidden";
     this.projectKept = true;
-    await keepProject(id, this.store.doc.name, text, snap ? this.viewPicture() : undefined);
+    if (await keepProject(id, this.store.doc.name, text, snap ? this.viewPicture() : undefined)) return true;
+    return (await projectText(id)) === text && (await libraryEntries()).some((e) => e.id === id);
   }
 
   /** A small picture of the model (as the view looks at it, framed to fit), for the library. */
@@ -2895,8 +2899,20 @@ export class App implements AppContext {
     }
   }
 
-  /** Close the open project (it's kept, with a fresh picture) and open another. */
-  private async switchProject(doc: ProjectDoc, id: string): Promise<void> {
+  /**
+   * Close the open project (it's kept, with a fresh picture) and open another. False: the open one could not be
+   * kept, and it stays open.
+   */
+  private async switchProject(doc: ProjectDoc, id: string): Promise<boolean> {
+    this.setTool(null);
+    this.setSection(null);
+    this.isolate(null);
+    // The device's storage full: the open project's newest work could not go into its copy in the library. It was
+    // left all the same, the next project's autosave went over that work, and New project said it was kept.
+    if (this.projectId && !(await this.keepInLibrary(JSON.stringify(this.store.doc), true))) {
+      void this.ui.ask("This project could not be kept", "This device's storage is full, so its newest changes could not be kept here. It stays open: save it as a file (File → Save), or delete projects you no longer need in File → Open, then try again.", [{ id: "ok", label: "OK", primary: true }]);
+      return false;
+    }
     // A project with a mesh in it far over what can be brought in (saved before files were checked on the way
     // in, or made elsewhere): that step is switched off as it opens, and it is said - built, it would run the
     // page out of memory, and at every start after.
@@ -2906,10 +2922,6 @@ export class App implements AppContext {
       for (const f of doc.features) if (big.includes(f.id)) f.suppressed = true;
       void this.ui.ask("A file in this project is too big to build", `${names.join(", ")} has far more triangles than can be brought in (up to ${MESH_MAX.toLocaleString("en-US")}). Its step is switched off so that the project opens: it is still in History.`, [{ id: "ok", label: "OK", primary: true }]);
     }
-    this.setTool(null);
-    this.setSection(null);
-    this.isolate(null);
-    if (this.projectId) await this.keepInLibrary(JSON.stringify(this.store.doc), true);
     const kept = (await libraryEntries()).some((e) => e.id === id);
     await setCurrentProject(id);
     // The id and the document change together: an autosave due meanwhile went to the old project.
@@ -2930,6 +2942,7 @@ export class App implements AppContext {
     // A new one starts from the default view (not looking up from below, as the last was left).
     if (!doc.features.length) this.view.cam.iso();
     setTimeout(() => this.fit(), 400);
+    return true;
   }
 
   /** File → Open: the projects kept on this device, and Open file… for any other. */
