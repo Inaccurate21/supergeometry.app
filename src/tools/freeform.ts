@@ -2183,6 +2183,7 @@ export class FreeformTool implements Tool {
       return;
     }
     this.lastFaceTap = null;
+    const wasLive = !!this.live;
     this.live = null;
     // A tap while placing: they'd rather edit right away.
     if (this.placing) {
@@ -2207,6 +2208,8 @@ export class FreeformTool implements Tool {
       // half made. Done, or a double-tap on empty space, finishes.
       if (this.picks.length) return ((this.picks = []), this.selectionChanged());
       this.app.ui.toast("Nothing picked. Done (or a double-tap on empty space) finishes the shape");
+      // (A step's sliders still on the line - Extrude's Length, Inset - did nothing any more: the line as it is now.)
+      if (wasLive) (this.panel(), this.hint());
       return;
     }
     const key = JSON.stringify(hit);
