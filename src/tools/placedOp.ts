@@ -111,6 +111,9 @@ export abstract class PlacedOp<F extends Feature & OnFace> extends FeatureOp<F> 
     });
     this.snaps = holeSnaps(app.store.doc.features, app.store.doc.hidden ?? [], this.on, this.out, size0, (id) => app.sketchPlane(id));
     this.placed.at = this.flatten(this.placed.at);
+    // (Where it was saved, when that is where it is made: worked out again, it came out a hair off, and opening the
+    // step and closing it with nothing changed left an undo step that did nothing.)
+    if (existing && dist(this.placed.at, existing.at) < 1e-9 * Math.max(1, size0)) this.placed.at = existing.at;
     if (!existing) this.place(this.placed.at, Math.max(CATCH_PX, tolPx));
     else this.hold();
   }
