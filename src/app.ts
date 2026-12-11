@@ -1290,10 +1290,15 @@ export class App implements AppContext {
     if (this.isolated) {
       // Made while isolating (a copy, a new sketch or plane): it belongs with what's shown.
       if (this.known) for (const id of now) if (!this.known.has(id)) this.isolated.push(id);
-      this.isolated = this.isolated.filter((id) => now.has(id));
-      if (!this.isolated.some((id) => r.bodies.some((b) => b.id === id))) this.isolated = null;
+      // (A body gone for a while stays on the list, so a step undone and done again brings it back as it was. A body
+      // left out of isolating, its step undone and done again, came back shown with the isolated ones. And a preview
+      // in which the isolated body failed for a moment - a size typed as 0 - ended isolating for good: only the
+      // project as it is ends it.)
+      if (features === this.store.doc.features && !this.isolated.some((id) => r.bodies.some((b) => b.id === id))) this.isolated = null;
     }
-    this.known = now;
+    // (Everything there has been since isolating: one undone and done again is not new.)
+    if (this.known && this.isolated) for (const id of now) this.known.add(id);
+    else this.known = now;
     this.view.setBodies(r.bodies);
     this.showPins();
     if (features === this.store.doc.features && this.store.doc.pins.length) this.keepPinTrack();
