@@ -96,21 +96,21 @@ const KINDS: { id: SnapFeature["kind"]; label: string }[] = [
 ];
 
 /** The sizes used last: a slot made after a hook is that hook's slot. */
-let lastSnap: Pick<SnapFeature, "length" | "width" | "thickness" | "overhang" | "hookHeight" | "clearance"> | null = null;
+let lastSnap: Required<Pick<SnapFeature, "length" | "width" | "thickness" | "overhang" | "hookHeight" | "clearance">> | null = null;
+const SNAP_START = { length: 8, width: 5, thickness: 1.6, overhang: 1.2, hookHeight: 2, clearance: 0.2 };
 
 export class SnapOp extends PlacedOp<SnapFeature> {
   readonly id = "snap";
 
   constructor(app: AppContext, face: FaceRef, at: Vec3, tolPx = 12, existing?: SnapFeature) {
-    const start = { length: 8, width: 5, thickness: 1.6, overhang: 1.2, hookHeight: 2, clearance: 0.2 };
-    super(app, { ...app.store.newIdentity("snap"), type: "snap", face, at, kind: "hook", angle: 0, ...(lastSnap ?? start) }, tolPx, existing);
+    super(app, { ...app.store.newIdentity("snap"), type: "snap", face, at, kind: "hook", angle: 0, ...(lastSnap ?? SNAP_START) }, tolPx, existing);
   }
 
   protected hint(): string {
     const f = this.feature;
     const what =
       f.kind === "hook"
-        ? `A hook ${fmtLen(f.length)} up the arm, sticking out ${fmtLen(f.overhang)}. Turn sets which way it faces`
+        ? `A hook ${fmtLen(f.length ?? 0)} up the arm, sticking out ${fmtLen(f.overhang)}. Turn sets which way it faces`
         : `The slot for a hook ${fmtLen(f.width)} wide and ${fmtLen(f.hookHeight)} tall, ${fmtLen(f.clearance)} of room all round. Turn sets which way it lies`;
     return `${what}. ${this.where()}`;
   }
@@ -122,7 +122,7 @@ export class SnapOp extends PlacedOp<SnapFeature> {
 
   protected items(): PanelItem[] {
     const f = this.feature;
-    const items: PanelItem[] = [{ type: "choice", label: "Make", options: KINDS, value: f.kind, lead: true, onChange: (id) => ((f.kind = id as SnapFeature["kind"]), this.changed(true)) }];
+    const items: PanelItem[] = [{ type: "choice", label: "Make", options: KINDS, value: f.kind, lead: true, onChange: (id) => this.setKind(id as SnapFeature["kind"]) }];
     if (f.kind === "hook") items.push(this.num("Length", "length", "length", { min: 0.01, onInput: () => this.changed() }), this.num("Thickness", "thickness", "length", { min: 0.01, onInput: () => this.changed() }));
     items.push(
       this.num("Width", "width", "length", { min: 0.01, onInput: () => this.changed() }),
@@ -138,9 +138,33 @@ export class SnapOp extends PlacedOp<SnapFeature> {
     return items;
   }
 
+  /** The arm's sizes (and their formulas) while a slot is being made: back if it is made a hook again. */
+  private arm: { length?: number; thickness?: number; exprs: Record<string, string> } | null = null;
+
+  /**
+   * Hook or slot. A slot has no arm: the hook's length and thickness go from it (kept, they were saved with the slot
+   * though they did nothing), and a hook is never through.
+   */
+  private setKind(kind: SnapFeature["kind"]): void {
+    const f = this.feature;
+    if (kind === f.kind) return;
+    const keys = ["length", "thickness"] as const;
+    if (kind === "slot") {
+      this.arm = { length: f.length, thickness: f.thickness, exprs: Object.fromEntries(keys.flatMap((k) => (f.exprs?.[k] ? [[k, f.exprs[k]]] : []))) };
+      for (const k of keys) (delete f[k], this.setExpr(k, null));
+    } else {
+      f.length = f.length ?? this.arm?.length ?? lastSnap?.length ?? SNAP_START.length;
+      f.thickness = f.thickness ?? this.arm?.thickness ?? lastSnap?.thickness ?? SNAP_START.thickness;
+      for (const k of keys) if (this.arm?.exprs[k]) this.setExpr(k, this.arm.exprs[k]);
+      delete f.through;
+    }
+    f.kind = kind;
+    this.changed(true);
+  }
+
   private changed(panel = false): void {
     const f = this.feature;
-    lastSnap = { length: f.length, width: f.width, thickness: f.thickness, overhang: f.overhang, hookHeight: f.hookHeight, clearance: f.clearance };
+    lastSnap = { length: f.length ?? this.arm?.length ?? lastSnap?.length ?? SNAP_START.length, width: f.width, thickness: f.thickness ?? this.arm?.thickness ?? lastSnap?.thickness ?? SNAP_START.thickness, overhang: f.overhang, hookHeight: f.hookHeight, clearance: f.clearance };
     if (panel) this.render();
     this.update();
     if (!panel) this.setHint();

@@ -131,7 +131,7 @@ export function snapFault(f: SnapFeature): string | null {
   if (!(f.width > 0)) return "The width must be more than 0";
   if (!(f.hookHeight > 0)) return "The hook's height must be more than 0";
   if (!(f.overhang > 0)) return "The hook's overhang must be more than 0";
-  if (f.kind === "hook" && !(f.length > 0 && f.thickness > 0)) return "The arm's length and thickness must be more than 0";
+  if (f.kind === "hook" && !((f.length ?? 0) > 0 && (f.thickness ?? 0) > 0)) return "The arm's length and thickness must be more than 0";
   if (!(f.clearance >= 0)) return "The clearance cannot be less than 0";
   return null;
 }
@@ -191,8 +191,8 @@ export function snapOn(body: Shape3D, f: SnapFeature, at: Vec3, out: Vec3): Shap
     if (!(measureVolume(body) - measureVolume(made) > 1e-9)) throw new Error("The slot is off the body there: nothing to cut into. Drag it onto the face.");
     return made;
   }
-  const t = f.thickness;
-  const L = f.length;
+  const t = f.thickness ?? 0;
+  const L = f.length ?? 0;
   const o = f.overhang;
   const hh = f.hookHeight;
   if (!inside(body, [sub(at, scale(out, Math.max(1e-3, t * 0.02)))])[0]) throw new Error("The hook is off the body there: drag it onto the face.");

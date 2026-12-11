@@ -1141,6 +1141,11 @@ export class EdgeOp extends FeatureOp<EdgeFeature> {
     if (kind !== this.feature.type) {
       this.feature.type = kind;
       this.feature.name = this.names[kind];
+      // The other kind's own sizes go with it (a bevel kept a round's end radius, chord, smooth blend and corner
+      // setback, and a round a bevel's second distance, saved with the step though they did nothing).
+      const f = this.feature;
+      const theirs = kind === "chamfer" ? (["radius2", "chord", "g2", "setback"] as const) : (["distance2"] as const);
+      for (const k of theirs) (delete f[k], this.setExpr(k, null));
       this.render();
     }
     this.typedInto("radius", "");

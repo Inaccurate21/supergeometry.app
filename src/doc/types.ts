@@ -881,9 +881,9 @@ export interface SnapFeature extends FeatureBase, OnFace {
   type: "snap";
   kind: "hook" | "slot";
   /** The arm: how long to the hook's underside, how wide, how thick. */
-  length: number;
+  length?: number;
   width: number;
-  thickness: number;
+  thickness?: number;
   /** The hook: how far it sticks out past the arm, how tall. */
   overhang: number;
   hookHeight: number;
