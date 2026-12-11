@@ -6197,6 +6197,8 @@ export class SketchTool implements Tool {
       if (!ok) continue;
       // Both points now on the same line end: nothing left to hold together.
       if (pts.length === 2 && pts[0].e === pts[1].e && pts[0].p === pts[1].p) continue;
+      // Nor an end held on the line it is now the end of (the second line's end was held on the first one's run).
+      if (c.type === "coincident" && pts.length === 1 && c.curves?.length === 1 && c.curves[0] === pts[0].e) continue;
       const next = c.pts ? { ...c, pts } : c;
       // A tie the longer line no longer meets goes: an Equal to another line, a pattern or mirror copy of it. (They
       // were kept, and the next rebuild stretched the other line or the copy to the joined length.)
