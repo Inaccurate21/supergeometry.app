@@ -1925,6 +1925,7 @@ export const DEMOS: Record<string, Demo> = {
     say(s, t, 0.12, "Its width is asked at once - all selected, the number pad open: type, Enter, then the height.");
     say(s, t, 0.36, "Layers keep the colours, linetypes and widths; snaps catch ends and centres.");
     say(s, t, 0.5, "Home tab, Properties: colour, linetype and lineweight, each with a sample - ByLayer, or its own.");
+    say(s, t, 0.6, "Properties and Layers are palettes: docked at the right, or dragged off by their title bar to float anywhere.");
     say(s, t, 0.7, "Print: pick a window, a paper and a scale - black, grey or in colour.");
     s.face([q(0, 0), q(52, 0), q(52, 30), q(0, 30)], "#1e2126", { flat: true, layer: 1 });
     // The ribbon: tabs and a row of tools, Line lit while it's in use.
@@ -1984,6 +1985,14 @@ export const DEMOS: Record<string, Demo> = {
     }
     // A centreline on its own layer (dashed, green).
     if (span(t, 0.5, 0.6) > 0) s.line(q(2, 13.3), q(33, 13.3), ink("#51cf66"), true, 1.1, 6);
+    // A palette pulled off the side: a small window with a title bar, floating over the drawing.
+    const pal = span(t, 0.6, 0.7);
+    if (pal > 0 && pal < 1) {
+      const px = 52 - 14 * Math.min(1, pal * 2.5);
+      box(px - 12, 10, px, 26, "#262a31", 12);
+      box(px - 12, 24, px, 26, "#3b82f6", 13);
+      for (let i = 0; i < 4; i++) box(px - 11, 20.5 - i * 2.6, px - 1, 21.8 - i * 2.6, "#323844", 13);
+    }
     // The window to print (dashed blue), while picking it.
     const w = span(t, 0.62, 0.72);
     if (w > 0 && printing < 0.5) s.path([q(6, 4), q(6 + 40 * w, 4), q(6 + 40 * w, 4 + 22 * w), q(6, 4 + 22 * w), q(6, 4)], "#4d8bff", true, false, 1.2, 8);

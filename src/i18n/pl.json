@@ -7172,5 +7172,9 @@
  "2D design: favourite tools - right click a tool to add it; they are on Home, at the top of the tools on a phone, and under the right click on the drawing.": "Projektowanie 2D: ulubione narzędzia - prawy klik na narzędziu dodaje je; są na karcie Początek, na górze listy narzędzi w telefonie i pod prawym przyciskiem na rysunku.",
  "2D design: the object snaps' window shows each snap's mark on a small example, with what it catches.": "Projektowanie 2D: okno przyciągania do obiektów pokazuje znacznik każdego trybu na małym przykładzie i opis, co łapie.",
  "2D design: while a size is typed, the number pad waits in a corner, not over the rectangle and its second box.": "Projektowanie 2D: przy wpisywaniu wymiaru klawiatura numeryczna czeka w rogu, a nie na prostokącie i jego drugim polu.",
- "2D design: a selection window half-made before a tool no longer takes the tool's first click.": "Projektowanie 2D: rozpoczęte przed narzędziem okno zaznaczania nie przejmuje już pierwszego kliknięcia narzędzia."
+ "2D design: a selection window half-made before a tool no longer takes the tool's first click.": "Projektowanie 2D: rozpoczęte przed narzędziem okno zaznaczania nie przejmuje już pierwszego kliknięcia narzędzia.",
+ "Dock at the right": "Zadokuj po prawej",
+ "Float (drag the title bar anywhere)": "Odepnij (przeciągnij pasek tytułu w dowolne miejsce)",
+ "Properties and Layers are palettes: docked at the right, or dragged off by their title bar to float anywhere.": "Właściwości i Warstwy to palety: zadokowane po prawej albo odciągnięte za pasek tytułu, pływają w dowolnym miejscu.",
+ "2D design: Properties and Layers are palettes of their own - both can be open, docked at the right one over the other, or pulled off by the title bar to float anywhere and sized by the corner (the pin switches; where they were is kept).": "Projektowanie 2D: Właściwości i Warstwy to osobne palety - mogą być otwarte obie naraz, zadokowane po prawej jedna pod drugą albo odciągnięte za pasek tytułu jako pływające okna z rozmiarem zmienianym za róg (przycisk przypinki przełącza; położenie jest zapamiętywane)."
 }

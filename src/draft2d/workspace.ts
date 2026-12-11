@@ -59,6 +59,10 @@ const LAYER_ICONS: Record<string, string> = (() => {
   };
 })();
 
+/** A palette's pin: float it (a window coming off), dock it (into the right side). */
+const FLOAT_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="13" height="13" rx="2"/><path d="M10 4H20V14"/><path d="M20 4L12 12"/></svg>`;
+const DOCK_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4V20"/><path d="M8 12H12M10 10L12 12L10 14"/></svg>`;
+
 /** What the side panel says while a drawing tool is at work (the rest: as a line). */
 const TOOL_NOTE: Record<string, string> = {
   RECTANG: "click one corner, then the other: its width is asked at once (all selected, type over it), Enter, then its height. Esc puts the tool away.",
@@ -112,15 +116,27 @@ interface Aids {
   polarDeg: number;
   modes: SnapKind[];
   palette: boolean;
-  side: "props" | "layers" | "none";
+  /** (Before the palettes: which one the side panel showed.) */
+  side?: "props" | "layers" | "none";
+  /** The Properties and Layers palettes: each open or not, docked at the right or floating where it was put. */
+  pals?: Record<PalName, PalState>;
   /** The tools on a ribbon at the top (unset: on a computer yes, on a phone at the left). */
   ribbon?: boolean;
   ribbonTab?: string;
   /** Tools put on the Favourites panel (right click on a tool). */
   favs?: string[];
 }
+type PalName = "props" | "layers";
+interface PalState {
+  open: boolean;
+  float: boolean;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
 const AIDS_KEY = "sg.draft2d.aids";
-const defaultAids = (): Aids => ({ grid: true, snap: false, ortho: false, polar: true, osnap: true, lwt: true, dyn: true, gridStep: 10, snapStep: 1, polarDeg: 15, modes: ["end", "mid", "cen", "quad", "int", "perp", "node", "ins", "ext"], palette: true, side: "props" });
+const defaultAids = (): Aids => ({ grid: true, snap: false, ortho: false, polar: true, osnap: true, lwt: true, dyn: true, gridStep: 10, snapStep: 1, polarDeg: 15, modes: ["end", "mid", "cen", "quad", "int", "perp", "node", "ins", "ext"], palette: true });
 const loadAids = (): Aids => {
   try {
     return { ...defaultAids(), ...JSON.parse(localStorage.getItem(AIDS_KEY) ?? "{}") };
@@ -147,7 +163,12 @@ export function openDraft2D(app: AppContext): void {
   let aids = loadAids();
   // (A phone: the drawing first - the side panel opens from the bar when wanted.)
   const phone = window.matchMedia("(max-width: 700px)").matches;
-  if (phone) aids = { ...aids, side: "none" };
+  // The palettes: from the old one-panel setting the first time.
+  if (!aids.pals) {
+    const pal = (n: PalName, x: number): PalState => ({ open: (aids.side ?? "props") === n, float: false, x, y: 120, w: 320, h: 420 });
+    aids = { ...aids, pals: { props: pal("props", 80), layers: pal("layers", 420) } };
+  }
+  if (phone) aids = { ...aids, pals: { props: { ...aids.pals!.props, open: false }, layers: { ...aids.pals!.layers, open: false } } };
   const useRibbon = () => aids.ribbon ?? !phone;
   const saveAids = () => {
     try {
@@ -661,7 +682,7 @@ export function openDraft2D(app: AppContext): void {
     windowSel = null;
     tapWindow = null;
     highlightTool(def.name);
-    if (aids.side === "props" && !selection.size) renderProps();
+    if (palOpen("props") && !selection.size) renderProps();
     let ended = false;
     try {
       await new Promise<void>((resolve, reject) => {
@@ -683,7 +704,7 @@ export function openDraft2D(app: AppContext): void {
         showPrompt();
         highlightTool(null);
         showHint(null);
-        if (aids.side === "props" && !selection.size) renderProps();
+        if (palOpen("props") && !selection.size) renderProps();
         renderAll();
       }
     }
@@ -1877,8 +1898,7 @@ export function openDraft2D(app: AppContext): void {
       return;
     }
     selection = new Set([e.id]);
-    aids.side = "props";
-    saveAids();
+    showPal("props");
     renderAll();
   };
   const textDialog = (title: string, value: string, multi: boolean): Promise<string | null> =>
@@ -2134,8 +2154,8 @@ export function openDraft2D(app: AppContext): void {
     for (const r of [...lookRefresh]) r();
     undoBtn.disabled = !store.canUndo;
     redoBtn.disabled = !store.canRedo;
-    layersBtn.classList.toggle("on", aids.side === "layers");
-    propsBtn.classList.toggle("on", aids.side === "props");
+    layersBtn.classList.toggle("on", palOpen("layers"));
+    propsBtn.classList.toggle("on", palOpen("props"));
   };
   const layerPicker = (put: (name: string) => void, at?: HTMLElement) => {
     const d = doc();
@@ -2144,7 +2164,7 @@ export function openDraft2D(app: AppContext): void {
       ...d.layers.map((l): MenuRow => ({ label: `${l.name}${l.on ? "" : ` (${tr("off")})`}${l.frozen ? ` (${tr("frozen")})` : ""}${l.locked ? " 🔒" : ""}`, checked: l.name === d.current, run: () => put(l.name) })),
       "-",
       { label: "New layer…", run: () => void newLayer() },
-      { label: "Layer manager…", run: () => ((aids.side = "layers"), saveAids(), refreshSide()) },
+      { label: "Layer manager…", run: () => showPal("layers") },
     ]);
   };
   layerBtn.addEventListener("click", () => layerPicker((n) => commit((d) => void (d.current = n))));
@@ -2229,8 +2249,8 @@ export function openDraft2D(app: AppContext): void {
   };
   undoBtn.addEventListener("click", () => openThing("undo"));
   redoBtn.addEventListener("click", () => openThing("redo"));
-  layersBtn.addEventListener("click", () => ((aids.side = aids.side === "layers" ? "none" : "layers"), saveAids(), refreshSide(), refreshBar()));
-  propsBtn.addEventListener("click", () => ((aids.side = aids.side === "props" ? "none" : "props"), saveAids(), refreshSide(), refreshBar()));
+  layersBtn.addEventListener("click", () => setPal("layers", { open: !palOpen("layers") }));
+  propsBtn.addEventListener("click", () => setPal("props", { open: !palOpen("props") }));
   plotBtn.addEventListener("click", () => openThing("plot"));
   fileBtn.addEventListener("click", () => {
     const r = fileBtn.getBoundingClientRect();
@@ -2242,12 +2262,133 @@ export function openDraft2D(app: AppContext): void {
   });
   closeBtn.addEventListener("click", () => close());
 
-  // ---- The side panel: layers, or the picked objects' properties.
+  // ---- The palettes: Properties and Layers, each on its own - docked at the right (one over the other when both
+  // are), or floating over the drawing where it was dragged, and sized by its corner. A palette's title bar: drag it
+  // off the side to float it, to the right edge to dock it again; double click it, or its pin, to switch; × closes.
+  const palOpen = (n: PalName) => !!aids.pals?.[n].open;
+  const pals = {} as Record<PalName, { w: HTMLElement; body: HTMLElement; pin: HTMLButtonElement }>;
+  const PAL_TITLE: Record<PalName, string> = { props: "Properties", layers: "Layers" };
+  const makePal = (n: PalName) => {
+    const w = el("div", "d2-pal");
+    w.dataset.pal = n;
+    const head = el("div", "d2-pal-head");
+    const pin = el("button", "d2-pal-btn");
+    const x = el("button", "d2-pal-btn");
+    x.innerHTML = icons.close;
+    x.title = tr("Close");
+    head.append(el("span", "d2-pal-title", PAL_TITLE[n]), pin, x);
+    const body = el("div", "d2-pal-body");
+    const grip = el("div", "d2-pal-grip");
+    w.append(head, body, grip);
+    pin.addEventListener("click", () => setPal(n, { float: !aids.pals![n].float }));
+    x.addEventListener("click", () => setPal(n, { open: false }));
+    head.addEventListener("dblclick", (e) => e.target === pin || e.target === x || setPal(n, { float: !aids.pals![n].float }));
+    // Dragging the title bar: a floating palette moves; a docked one comes off once pulled a little way.
+    head.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || (e.target as HTMLElement).closest(".d2-pal-btn")) return;
+      const st = aids.pals![n];
+      const wr = work.getBoundingClientRect();
+      const r = w.getBoundingClientRect();
+      const from = { x: e.clientX, y: e.clientY, ox: r.left - wr.left, oy: r.top - wr.top };
+      let moving = st.float;
+      head.setPointerCapture(e.pointerId);
+      const move = (ev: PointerEvent) => {
+        const dx = ev.clientX - from.x;
+        const dy = ev.clientY - from.y;
+        if (!moving) {
+          if (Math.hypot(dx, dy) < 24) return;
+          moving = true;
+          setPal(n, { float: true, x: from.ox + dx, y: from.oy + dy, w: Math.min(r.width, 360), h: Math.min(r.height, 460) }, false);
+        }
+        const p = aids.pals![n];
+        p.x = Math.round(Math.max(0, Math.min(wr.width - 80, from.ox + dx)));
+        p.y = Math.round(Math.max(0, Math.min(wr.height - 40, from.oy + dy)));
+        w.style.left = `${p.x}px`;
+        w.style.top = `${p.y}px`;
+        // (Near the right edge: shown where it would dock.)
+        work.classList.toggle("d2-dock-hint", ev.clientX > wr.right - 48);
+      };
+      const up = (ev: PointerEvent) => {
+        head.removeEventListener("pointermove", move);
+        head.removeEventListener("pointerup", up);
+        head.removeEventListener("pointercancel", up);
+        work.classList.remove("d2-dock-hint");
+        if (!moving) return;
+        if (ev.clientX > wr.right - 48) setPal(n, { float: false });
+        else saveAids();
+      };
+      head.addEventListener("pointermove", move);
+      head.addEventListener("pointerup", up);
+      head.addEventListener("pointercancel", up);
+    });
+    // Sized by its corner (a floating one).
+    grip.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      const p = aids.pals![n];
+      const from = { x: e.clientX, y: e.clientY, w: w.offsetWidth, h: w.offsetHeight };
+      grip.setPointerCapture(e.pointerId);
+      const move = (ev: PointerEvent) => {
+        p.w = Math.round(Math.max(220, from.w + ev.clientX - from.x));
+        p.h = Math.round(Math.max(160, from.h + ev.clientY - from.y));
+        w.style.width = `${p.w}px`;
+        w.style.height = `${p.h}px`;
+      };
+      const up = () => {
+        grip.removeEventListener("pointermove", move);
+        grip.removeEventListener("pointerup", up);
+        saveAids();
+      };
+      grip.addEventListener("pointermove", move);
+      grip.addEventListener("pointerup", up);
+    });
+    // (A floating palette tapped comes to the front.)
+    w.addEventListener("pointerdown", () => w.classList.contains("float") && work.append(w));
+    pals[n] = { w, body, pin };
+  };
+  makePal("props");
+  makePal("layers");
+  const lBody = pals.layers.body;
+  const pBody = pals.props.body;
+  /** A palette changed (opened, closed, floated, docked, moved): kept, and laid out again. */
+  const setPal = (n: PalName, patch: Partial<PalState>, save = true) => {
+    aids = { ...aids, pals: { ...aids.pals!, [n]: { ...aids.pals![n], ...patch } } };
+    if (save) saveAids();
+    refreshSide();
+  };
+  const showPal = (n: PalName) => setPal(n, { open: true });
+  const layoutPals = () => {
+    const wr = work.getBoundingClientRect();
+    for (const n of ["props", "layers"] as PalName[]) {
+      const st = aids.pals![n];
+      const { w, pin } = pals[n];
+      pin.innerHTML = st.float ? DOCK_ICON : FLOAT_ICON;
+      pin.title = tr(st.float ? "Dock at the right" : "Float (drag the title bar anywhere)");
+      w.classList.toggle("float", st.float);
+      if (!st.open) {
+        w.remove();
+        continue;
+      }
+      if (st.float) {
+        // (Kept on screen when the window got smaller.)
+        const x = Math.max(0, Math.min(Math.max(0, wr.width - 120), st.x));
+        const y = Math.max(0, Math.min(Math.max(0, wr.height - 60), st.y));
+        Object.assign(w.style, { left: `${x}px`, top: `${y}px`, width: `${st.w}px`, height: `${st.h}px` });
+        if (w.parentElement !== work) work.append(w);
+      } else {
+        Object.assign(w.style, { left: "", top: "", width: "", height: "" });
+        if (w.parentElement !== side) side.append(w);
+      }
+    }
+    // Docked: Properties first, Layers under it.
+    if (pals.props.w.parentElement === side && pals.layers.w.parentElement === side) side.append(pals.props.w, pals.layers.w);
+    side.hidden = !side.childElementCount;
+  };
+  window.addEventListener("resize", () => back.isConnected && layoutPals());
   const refreshSide = () => {
+    layoutPals();
     refreshBar();
-    side.hidden = aids.side === "none";
-    if (aids.side === "layers") renderLayers();
-    else if (aids.side === "props") renderProps();
+    if (palOpen("layers")) renderLayers();
+    if (palOpen("props")) renderProps();
   };
   const newLayer = async () => {
     const d = doc();
@@ -2282,22 +2423,22 @@ export function openDraft2D(app: AppContext): void {
   let layerFilter = "";
   const renderLayers = () => {
     const d = doc();
-    side.replaceChildren();
+    lBody.replaceChildren();
     const head = el("div", "d2-side-head");
-    head.append(el("span", "d2-side-title", "Layers"));
+    head.append(el("span", "d2-side-title", ""));
     const add1 = el("button", "text-btn", "New");
     add1.title = "New layer";
     add1.addEventListener("click", () => void newLayer());
     const more = el("button", "text-btn", "⋯");
     more.addEventListener("click", (e) => layerMore(e.clientX, e.clientY));
     head.append(add1, more);
-    side.append(head);
+    lBody.append(head);
     const find = el("input", "d2-filter");
     find.placeholder = tr("Filter layers…");
     find.value = layerFilter;
-    find.addEventListener("input", () => ((layerFilter = find.value), renderLayers(), side.querySelector<HTMLInputElement>(".d2-filter")?.focus()));
+    find.addEventListener("input", () => ((layerFilter = find.value), renderLayers(), lBody.querySelector<HTMLInputElement>(".d2-filter")?.focus()));
     find.addEventListener("keydown", (e) => e.stopPropagation());
-    side.append(find);
+    lBody.append(find);
     const table = el("div", "d2-layers");
     const counts = new Map<string, number>();
     for (const e of d.ents) counts.set(e.layer, (counts.get(e.layer) ?? 0) + 1);
@@ -2354,8 +2495,8 @@ export function openDraft2D(app: AppContext): void {
       });
       table.append(row);
     }
-    side.append(table);
-    side.append(el("div", "d2-side-note", "Right click a layer for more. Off: hidden. Frozen: hidden and left out of picking, snaps and zoom. Locked: shown, not changed."));
+    lBody.append(table);
+    lBody.append(el("div", "d2-side-note", "Right click a layer for more. Off: hidden. Frozen: hidden and left out of picking, snaps and zoom. Locked: shown, not changed."));
   };
   const mergeLayer = (from: string, to: string) =>
     commit((d) => {
@@ -2402,14 +2543,15 @@ export function openDraft2D(app: AppContext): void {
   /** Properties of the picked objects (one: all of its own; several: those they share). */
   const renderProps = () => {
     const d = doc();
-    side.replaceChildren();
+    pBody.replaceChildren();
     const sel = d.ents.filter((e) => selection.has(e.id));
     const head = el("div", "d2-side-head");
-    head.append(el("span", "d2-side-title", sel.length ? `${sel.length === 1 ? tr(KIND[sel[0].t] ?? sel[0].t) : `${sel.length} ${tr("objects")}`}` : tr("Properties")));
-    side.append(head);
+    // (What is picked, as its heading; nothing picked: the palette's own title says it.)
+    head.append(el("span", "d2-side-title", sel.length ? `${sel.length === 1 ? tr(KIND[sel[0].t] ?? sel[0].t) : `${sel.length} ${tr("objects")}`}` : ""));
+    if (sel.length) pBody.append(head);
     if (!sel.length) {
-      if (running) side.append(el("div", "d2-side-note", `${tr(running.label)}: ${tr(TOOL_NOTE[running.name] ?? "click or drag to draw; the length and the angle are typed in mm and degrees in the boxes by the line. Esc puts the tool away.")}`));
-      else side.append(el("div", "d2-side-note", "Nothing picked. Tap objects (or drag a window: left to right takes what is wholly inside; right to left, what it touches). Their properties show here."));
+      if (running) pBody.append(el("div", "d2-side-note", `${tr(running.label)}: ${tr(TOOL_NOTE[running.name] ?? "click or drag to draw; the length and the angle are typed in mm and degrees in the boxes by the line. Esc puts the tool away.")}`));
+      else pBody.append(el("div", "d2-side-note", "Nothing picked. Tap objects (or drag a window: left to right takes what is wholly inside; right to left, what it touches). Their properties show here."));
       drawingSettings();
       return;
     }
@@ -2421,7 +2563,7 @@ export function openDraft2D(app: AppContext): void {
     const row = (label: string, ctl: HTMLElement) => {
       const r = el("label", "d2-prop");
       r.append(el("span", "d2-prop-k", label), ctl);
-      side.append(r);
+      pBody.append(r);
     };
     const btn = (text: string, run: (b: HTMLButtonElement) => void) => {
       const b = el("button", "d2-prop-v");
@@ -2473,7 +2615,7 @@ export function openDraft2D(app: AppContext): void {
     const R = 180 / Math.PI;
     if (sel.length === 1) {
       const e = sel[0];
-      side.append(el("div", "d2-prop-sep", "Geometry"));
+      pBody.append(el("div", "d2-prop-sep", "Geometry"));
       if (e.t === "line") {
         numRow("Start X", e.a[0], (x) => ({ ...e, a: [x, e.a[1]] }));
         numRow("Start Y", e.a[1], (y) => ({ ...e, a: [e.a[0], y] }));
@@ -2494,7 +2636,7 @@ export function openDraft2D(app: AppContext): void {
         numRow("Radius", e.r, (r) => (r > 0 ? { ...e, r } : null));
         numRow("Start angle", norm(e.a0) * R, (a) => ({ ...e, a0: a / R }));
         numRow("End angle", norm(e.a1) * R, (a) => ({ ...e, a1: a / R }));
-        side.append(info("Arc length", pathLength(e)));
+        pBody.append(info("Arc length", pathLength(e)));
       } else if (e.t === "pline") {
         const closed = el("input", "");
         closed.type = "checkbox";
@@ -2502,10 +2644,10 @@ export function openDraft2D(app: AppContext): void {
         closed.addEventListener("change", () => commit((dd) => void (dd.ents = dd.ents.map((v) => (v.id === e.id ? ({ ...v, closed: closed.checked || undefined } as Ent2D) : v)))));
         row("Closed", closed);
         numRow("Width", e.width ?? 0, (w) => ({ ...e, width: w > 0 ? w : undefined }));
-        side.append(info("Length", pathLength(e)));
+        pBody.append(info("Length", pathLength(e)));
         const a = areaOf(e);
-        if (a) side.append(info("Area", a.area));
-        side.append(info("Points", e.pts.length, 0));
+        if (a) pBody.append(info("Area", a.area));
+        pBody.append(info("Points", e.pts.length, 0));
       } else if (e.t === "text") {
         textRow("Contents", e.text, (s) => ({ ...e, text: s }));
         numRow("Height", e.h, (h) => (h > 0 ? { ...e, h } : null));
@@ -2535,9 +2677,9 @@ export function openDraft2D(app: AppContext): void {
         row("Pattern", pat);
         numRow("Scale", e.scale, (s) => (s > 0 ? { ...e, scale: s } : null));
         numRow("Angle", e.angle * R, (a) => ({ ...e, angle: a / R }));
-        side.append(info("Area", areaOf(e)?.area ?? 0));
+        pBody.append(info("Area", areaOf(e)?.area ?? 0));
       } else if (e.t === "insert") {
-        side.append(info("Block", e.block));
+        pBody.append(info("Block", e.block));
         numRow("X", e.p[0], (x) => ({ ...e, p: [x, e.p[1]] }));
         numRow("Y", e.p[1], (y) => ({ ...e, p: [e.p[0], y] }));
         numRow("Scale", e.sx, (s) => (s ? { ...e, sx: s, sy: s } : null));
@@ -2551,15 +2693,15 @@ export function openDraft2D(app: AppContext): void {
         numRow("Y", e.p[1], (y) => ({ ...e, p: [e.p[0], y] }));
       } else if (e.t === "table") {
         numRow("Text height", e.h, (h) => (h > 0 ? { ...e, h, rowH: h * 2.2 } : null));
-        side.append(el("div", "d2-side-note", "Double click the table to type in its cells."));
+        pBody.append(el("div", "d2-side-note", "Double click the table to type in its cells."));
       }
-      side.append(el("div", "d2-side-note no-tr", describe(e)));
+      pBody.append(el("div", "d2-side-note no-tr", describe(e)));
     } else {
       const L = sel.reduce((s, e) => s + (["line", "arc", "pline", "circle", "spline", "ellipse"].includes(e.t) ? pathLength(e) : 0), 0);
-      if (L) side.append(info("Total length", L));
+      if (L) pBody.append(info("Total length", L));
       const kinds = new Map<string, number>();
       for (const e of sel) kinds.set(e.t, (kinds.get(e.t) ?? 0) + 1);
-      side.append(el("div", "d2-side-note", [...kinds].map(([k, n]) => `${n} × ${tr(KIND[k] ?? k)}`).join(", ")));
+      pBody.append(el("div", "d2-side-note", [...kinds].map(([k, n]) => `${n} × ${tr(KIND[k] ?? k)}`).join(", ")));
     }
   };
   const info = (label: string, v: number | string, digits = 4) => {
@@ -2570,7 +2712,7 @@ export function openDraft2D(app: AppContext): void {
   /** With no objects picked: the drawing's own settings (text height, dimension style, linetype scale, units). */
   const drawingSettings = () => {
     const d = doc();
-    side.append(el("div", "d2-prop-sep", "Drawing"));
+    pBody.append(el("div", "d2-prop-sep", "Drawing"));
     const put = (fn: (d: Draft2D) => void) => commit(fn);
     const numIn = (label: string, v: number, set: (d: Draft2D, x: number) => void) => {
       const i = el("input", "d2-prop-in no-tr");
@@ -2583,11 +2725,11 @@ export function openDraft2D(app: AppContext): void {
       });
       const r = el("label", "d2-prop");
       r.append(el("span", "d2-prop-k", label), i);
-      side.append(r);
+      pBody.append(r);
     };
     numIn("Text height", d.textHeight, (dd, x) => (dd.textHeight = x));
     numIn("Linetype scale", d.ltscale, (dd, x) => (dd.ltscale = x));
-    side.append(el("div", "d2-prop-sep", "Dimension style"));
+    pBody.append(el("div", "d2-prop-sep", "Dimension style"));
     numIn("Text height", d.dim.text, (dd, x) => (dd.dim.text = x));
     numIn("Arrow size", d.dim.arrow, (dd, x) => (dd.dim.arrow = x));
     numIn("Decimal places (precision)", d.dim.precision, (dd, x) => (dd.dim.precision = Math.round(x)));
@@ -2598,14 +2740,14 @@ export function openDraft2D(app: AppContext): void {
     ak.addEventListener("click", (e) => app.ui.menu(e.clientX, e.clientY, ARROWS.map(([k, name]): MenuRow => ({ label: name, checked: d.dim.arrowKind === k, run: () => put((dd) => void (dd.dim.arrowKind = k)) }))));
     const r = el("label", "d2-prop");
     r.append(el("span", "d2-prop-k", "Arrowheads"), ak);
-    side.append(r);
+    pBody.append(r);
     const comma = el("input", "");
     comma.type = "checkbox";
     comma.checked = d.dim.comma;
     comma.addEventListener("change", () => put((dd) => void (dd.dim.comma = comma.checked)));
     const r2 = el("label", "d2-prop");
     r2.append(el("span", "d2-prop-k", "Decimal comma"), comma);
-    side.append(r2);
+    pBody.append(r2);
     const sfx = el("input", "d2-prop-in no-tr");
     sfx.value = d.dim.suffix;
     sfx.placeholder = "mm";
@@ -2613,17 +2755,17 @@ export function openDraft2D(app: AppContext): void {
     sfx.addEventListener("change", () => put((dd) => void (dd.dim.suffix = sfx.value)));
     const r3 = el("label", "d2-prop");
     r3.append(el("span", "d2-prop-k", "After the value"), sfx);
-    side.append(r3);
-    side.append(info("Objects", d.ents.length, 0));
+    pBody.append(r3);
+    pBody.append(info("Objects", d.ents.length, 0));
   };
 
   // ---- Things commands open.
   async function openThing(what: string): Promise<void> {
     if (what === "undo") return void (store.undo(), renderAll());
     if (what === "redo") return void (store.redo(), renderAll());
-    if (what === "layers") return void ((aids.side = "layers"), saveAids(), refreshSide());
-    if (what === "props") return void ((aids.side = "props"), saveAids(), refreshSide());
-    if (what === "units") return void ((selection = new Set()), (aids.side = "props"), saveAids(), renderAll());
+    if (what === "layers") return void showPal("layers");
+    if (what === "props") return void showPal("props");
+    if (what === "units") return void ((selection = new Set()), showPal("props"), renderAll());
     if (what === "selectall") {
       selection = new Set(visibleEnts().filter((e) => !locked(e)).map((e) => e.id));
       return renderAll();

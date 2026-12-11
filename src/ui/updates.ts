@@ -26,6 +26,7 @@ export const UPDATES: Update[] = [
       "2D design: a block window - its name, a picture of it, and whether its objects turn into it, stay or go; Insert block shows the blocks drawn small, to pick one.",
       "2D design: favourite tools - right click a tool to add it; they are on Home, at the top of the tools on a phone, and under the right click on the drawing.",
       "2D design: the object snaps' window shows each snap's mark on a small example, with what it catches.",
+      "2D design: Properties and Layers are palettes of their own - both can be open, docked at the right one over the other, or pulled off by the title bar to float anywhere and sized by the corner (the pin switches; where they were is kept).",
     ],
     fixed: [
       "2D design: while a size is typed, the number pad waits in a corner, not over the rectangle and its second box.",
