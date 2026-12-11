@@ -1533,7 +1533,20 @@ export class SelectTool implements Tool {
   }
 
   private splitWith(plane: PlaneDef, exceptBody?: string): void {
-    const body = this.app.view.bodyList.find((b) => b.id !== exceptBody)?.id;
+    // The body the plane goes through, of those shown (the first body in the list was taken: from a face of one of
+    // two bodies, the other one, which the face's plane often misses - refused at once, no way to pick the other).
+    const others = this.app.view.bodyList.filter((b) => b.id !== exceptBody);
+    const crosses = (b: (typeof others)[number]) => {
+      const n = plane.normal, o = plane.origin, p = b.positions;
+      let lo = Infinity, hi = -Infinity;
+      for (let i = 0; i < p.length; i += 3) {
+        const d = (p[i] - o[0]) * n[0] + (p[i + 1] - o[1]) * n[1] + (p[i + 2] - o[2]) * n[2];
+        lo = Math.min(lo, d);
+        hi = Math.max(hi, d);
+      }
+      return lo < -1e-4 && hi > 1e-4;
+    };
+    const body = (others.find((b) => !this.app.view.isHidden(b.id) && crosses(b)) ?? others[0])?.id;
     if (body) this.app.setTool(new SplitOp(this.app, body, undefined, plane));
   }
 
