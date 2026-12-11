@@ -9,18 +9,15 @@ import { add, angleOf, apply, dist, mapEnt, mirrorIn, moveBy, mul, norm, perp, p
 import { arc3, areaOf, arrayPath, arrayPolar, arrayRect, chamfer, circle3, cutOut, along, donut, explode, extend, fillet, filletPolyline, join, lengthen, offset, pathLength, pointsAlong, polygon, rectangle, replaceText, slot, splitAt, stretch, totalLength, trim } from "./ops";
 import { regionAt } from "./region";
 import { DEFAULT_LAYER, entId, type Draft2D, type Ent2D, type HatchPattern, type V2 } from "./types";
+import { Cancel, change, editable, isPoint, number, objects, point } from "./askers";
+import { MORE_COMMANDS } from "./more";
 
-/** A command was called off (Esc). */
-export class Cancel extends Error {
-  constructor() {
-    super("cancelled");
-  }
-}
+export { Cancel };
 
 /** What a command asks for, as the screen (or a test) answers it. */
 export interface Ask {
   /** A point (picked or typed), a keyword (one of `keywords`, typed or chosen), or null (Enter: done). */
-  point(prompt: string, o?: { base?: V2; preview?: (p: V2) => Ent2D[]; keywords?: string[]; none?: boolean; size?: "wh"; turn?: number }): Promise<V2 | string | null>;
+  point(prompt: string, o?: { base?: V2; preview?: (p: V2) => Ent2D[]; keywords?: string[]; none?: boolean; size?: "wh" | "wh2"; turn?: number }): Promise<V2 | string | null>;
   /** Objects (picked one by one or in a window; Enter: done). Those picked before the command, if any. */
   select(prompt: string, o?: { one?: boolean; filter?: (e: Ent2D) => boolean }): Promise<Ent2D[]>;
   /** One object, and where on it it was picked (null: Enter). */
@@ -68,49 +65,8 @@ export interface CommandDef {
   hint: string;
 }
 
-const isPoint = (v: unknown): v is V2 => Array.isArray(v) && v.length === 2 && typeof v[0] === "number";
 const R2D = 180 / Math.PI;
 const fmt = (v: number) => (Math.round(v * 10000) / 10000).toString();
-
-/** A copy of the drawing's objects with some replaced, some removed, some added. */
-function change(c: Ctx, remove: string[], addE: Ent2D[], replace: Ent2D[] = []) {
-  c.commit((d) => {
-    const gone = new Set(remove);
-    const rep = new Map(replace.map((e) => [e.id, e]));
-    d.ents = d.ents.filter((e) => !gone.has(e.id)).map((e) => rep.get(e.id) ?? e);
-    d.ents.push(...addE);
-  });
-}
-
-/** May an object be changed (its layer not locked)? */
-const editable = (d: Draft2D) => (e: Ent2D) => !d.layers.find((l) => l.name === e.layer)?.locked;
-
-/** The objects to work on: those picked before, or picked now. */
-async function objects(c: Ctx, prompt = "Select objects"): Promise<Ent2D[]> {
-  const pre = c.preselected().filter(editable(c.d()));
-  if (pre.length) return pre;
-  const got = await c.ask.select(prompt, { filter: editable(c.d()) });
-  return got;
-}
-
-/** A point, insisting (keywords and Enter are an error here unless allowed). */
-async function point(c: Ctx, prompt: string, o: Parameters<Ask["point"]>[1] = {}): Promise<V2> {
-  for (;;) {
-    const p = await c.ask.point(prompt, o);
-    if (isPoint(p)) return p;
-    if (p === null) throw new Cancel();
-    c.say("Pick or type a point (x,y  @dx,dy  @distance<angle)");
-  }
-}
-async function number(c: Ctx, prompt: string, def?: number, base?: V2, angle = false): Promise<number> {
-  for (;;) {
-    const v = await c.ask.num(def !== undefined ? `${prompt} <${fmt(angle ? def * R2D : def)}>` : prompt, { def, base, angle });
-    if (typeof v === "number") return v;
-    if (v === null && def !== undefined) return def;
-    if (v === null) throw new Cancel();
-    c.say("Type a number");
-  }
-}
 
 // ------------------------------------------------------------------ Draw
 
@@ -1932,6 +1888,7 @@ export const COMMANDS: CommandDef[] = [
   simple("SELECTALL", ["ALL"], "Select all", "View", "select", "Every object you can change, picked", "selectall"),
   simple("SELECTSIMILAR", ["SS"], "Select similar", "View", "select", "Objects like the picked ones (same kind and layer), picked", "selectsimilar"),
   simple("UNITS", ["UN"], "Units and styles", "View", "ruler", "Units, text height, dimension style, linetype scale", "units"),
+  ...MORE_COMMANDS,
 ];
 
 /** A command by its name or an alias (any case). */

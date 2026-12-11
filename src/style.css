@@ -13107,7 +13107,8 @@ body.d2-on #toast {
 .d2-tool.on { background: var(--accent); color: #fff; }
 .d2-tool-label { display: none; }
 .d2-stage { position: relative; flex: 1; min-width: 0; overflow: hidden; background: #1e2126; touch-action: none; }
-.d2-svg { position: absolute; inset: 0; display: block; cursor: none; touch-action: none; }
+.d2-svg { position: absolute; inset: 0; display: block; cursor: default; touch-action: none; }
+.d2-svg.d2-crossy { cursor: none; }
 .d2-grid-minor { stroke: rgba(255, 255, 255, 0.05); stroke-width: 1; fill: none; }
 .d2-grid-major { stroke: rgba(255, 255, 255, 0.11); stroke-width: 1; fill: none; }
 .d2-axis { stroke: rgba(120, 170, 255, 0.25); stroke-width: 1; fill: none; }
@@ -13289,6 +13290,27 @@ body.d2-on #toast {
 .d2-rbtn:hover { background: rgba(127, 127, 127, 0.18); }
 .d2-rbtn.on { background: var(--accent); color: #fff; }
 .d2-rgroup.icons .d2-rbtn:not(.big) .d2-rlab { display: none; }
+/* Arranging the tools: each a handle to drag, × to take it off; where it would go, marked. */
+.d2-ribbon.arranging .d2-rbtn[data-ii], .d2-palette.arranging .d2-tool[data-ii] { position: relative; cursor: grab; outline: 1px dashed rgba(127, 127, 127, 0.45); outline-offset: -1px; touch-action: none; }
+.d2-rx { position: absolute; top: -4px; right: -4px; width: 15px; height: 15px; border-radius: 50%; background: #c0392b; color: #fff; font-size: 11px; line-height: 15px; text-align: center; cursor: pointer; z-index: 1; }
+.d2-rbtn.dragging, .d2-tool.dragging { opacity: 0.35; }
+.d2-drag-ghost { position: fixed; z-index: 200; pointer-events: none; opacity: 0.9; background: var(--chrome-solid); border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4); }
+.drop-before { box-shadow: inset 3px 0 0 var(--accent) !important; }
+.drop-after { box-shadow: inset -3px 0 0 var(--accent) !important; }
+.d2-ribbon .d2-rbtn:not(.big).drop-before { box-shadow: inset 0 3px 0 var(--accent) !important; }
+.d2-ribbon .d2-rbtn:not(.big).drop-after { box-shadow: inset 0 -3px 0 var(--accent) !important; }
+.drop-into { background: rgba(127, 127, 127, 0.2); border-radius: 6px; }
+.d2-ribbon.arranging .d2-ritems { min-width: 60px; min-height: 74px; }
+.d2-rgtools { display: flex; gap: 1px; justify-content: center; margin-bottom: 2px; }
+.d2-rgtool { height: 18px; min-width: 18px; padding: 0 3px; border: 0; border-radius: 4px; background: rgba(127, 127, 127, 0.14); color: var(--text); font-size: 11px; line-height: 18px; cursor: pointer; }
+.d2-rgtool:hover { background: rgba(127, 127, 127, 0.3); }
+.d2-arrange { display: flex; gap: 6px; align-items: center; margin-left: auto; padding: 0 4px 2px; flex: none; }
+.d2-arrange .text-btn { padding: 3px 10px; font-size: 12px; }
+.d2-rtab-edit { margin-left: auto; opacity: 0.7; }
+.d2-palette.arranging { width: 190px; }
+.d2-palette.arranging .d2-pgrid { grid-template-columns: repeat(4, 1fr); min-height: 30px; }
+.d2-palette.arranging .d2-pgroup { display: flex; flex-direction: column; gap: 2px; }
+.d2-palette .d2-arrange { flex-wrap: wrap; margin: 4px 0; padding: 0; }
 .d2-rgroup.icons .d2-rbtn:not(.big) { padding: 0 5px; }
 .d2-rnote { grid-row: 1 / span 3; max-width: 150px; white-space: normal; font-size: 11px; color: var(--muted); line-height: 1.3; }
 /* Home's panels: the current layer and its tools; colour, linetype and lineweight, each named, with a sample. */

@@ -10,12 +10,13 @@ import { icons, type IconName } from "../ui/icons";
 import { tr } from "../i18n";
 import { add, angleOf, apply, boxOf, crossings, dist, distTo, ellipseAt, entCrossings, insertMap, mul, norm, perp, pieceNearest, piecesOf, polar, rotateAbout, snapsOf, sub, unit, type Snap, type SnapKind, type Piece } from "./geom";
 import { arc3, areaOf, pathLength } from "./ops";
-import { Cancel, describe, findCommand, parsePoint, suggest, type Ask, type CommandDef, type Ctx } from "./commands";
+import { Cancel, COMMANDS, describe, findCommand, parsePoint, suggest, type Ask, type CommandDef, type Ctx } from "./commands";
 import { drawingBody, draftToDXF, entSVG, extents, HATCH_NAMES, shown, type Look } from "./render";
 import { cleanDraft, DEFAULT_LAYER, entId, LINETYPES, LINEWEIGHTS, type Draft2D, type Ent2D, type Layer2D, type Linetype2D, type V2 } from "./types";
 import { openPlot, type PlotSource } from "../ui/plot";
 import { dynFormat, dynNumber, dynPoint, dynShown, type DynLocks, type DynMode } from "./dyn";
 import { RIBBON, STICKY } from "./layout";
+import { MORE_ICONS } from "./more";
 import { typedInto } from "../ui/valueBoxes";
 import { closeNumpadOn, numpadInput, openNumpad } from "../ui/numpad";
 
@@ -34,9 +35,9 @@ const ICON: Record<string, IconName> = {
 
 /** The tools at the left, in groups (the rest are typed). */
 const PALETTE: [string, string[]][] = [
-  ["Draw", ["LINE", "PLINE", "CIRCLE", "ARC", "RECTANG", "POLYGON", "ELLIPSE", "SPLINE", "SLOT", "XLINE", "POINT", "HATCH", "DONUT", "BLOCK", "INSERT"]],
-  ["Annotate", ["TEXT", "MTEXT", "MLEADER", "DIMLINEAR", "DIMALIGNED", "DIMANGULAR", "DIMRADIUS", "DIMDIAMETER", "DIMARC", "DIMORDINATE", "DIMCONTINUE", "DIMBASELINE", "TABLE", "REVCLOUD", "FIND"]],
-  ["Modify", ["MOVE", "COPY", "ROTATE", "SCALE", "MIRROR", "OFFSET", "TRIM", "EXTEND", "FILLET", "CHAMFER", "ARRAY", "STRETCH", "LENGTHEN", "BREAK", "JOIN", "EXPLODE", "ALIGN", "MATCHPROP", "DIVIDE", "MEASURE", "OVERKILL", "ERASE"]],
+  ["Draw", ["LINE", "PLINE", "CIRCLE", "ARC", "RECTANG", "POLYGON", "ELLIPSE", "SPLINE", "SLOT", "XLINE", "POINT", "HATCH", "DONUT", "BLOCK", "INSERT", "RECTCEN", "RECT3P", "CIRCLE2P", "CIRCLE3P", "CIRCLETTR", "ARCCEN", "ARCTAN", "TANLINE", "SLOTOVERALL", "SLOTCEN", "ARCSLOT", "CONIC", "SPIRAL", "EQUATION", "PTLIST"]],
+  ["Annotate", ["TEXT", "MTEXT", "MLEADER", "DIMLINEAR", "DIMALIGNED", "DIMANGULAR", "DIMRADIUS", "DIMDIAMETER", "DIMARC", "DIMORDINATE", "DIMCONTINUE", "DIMBASELINE", "TABLE", "REVCLOUD", "FIND", "CENTERMARK", "CENTERLINE"]],
+  ["Modify", ["MOVE", "COPY", "ROTATE", "SCALE", "MIRROR", "OFFSET", "TRIM", "EXTEND", "FILLET", "CHAMFER", "ARRAY", "STRETCH", "LENGTHEN", "BREAK", "JOIN", "EXPLODE", "ALIGN", "MATCHPROP", "DIVIDE", "MEASURE", "OVERKILL", "OFFSETBOTH", "CLOSEGAPS", "ERASE"]],
   ["Inquiry", ["DIST", "AREA", "ID", "LIST"]],
   ["Layers", ["LAYER", "LAYMCUR", "LAYMCH", "LAYOFF", "LAYFRZ", "LAYLCK", "LAYULK", "LAYISO", "LAYUNISO", "LAYON"]],
 ];
@@ -125,6 +126,12 @@ interface Aids {
   ribbonTab?: string;
   /** Tools put on the Favourites panel (right click on a tool). */
   favs?: string[];
+  /** The ribbon as arranged by hand (unset: as it comes). */
+  layout?: [string, [string, string[]][]][];
+  /** The tools at the left as arranged by hand (unset: as they come). */
+  palLayout?: [string, string[]][];
+  /** The drafting crosshair and pick box in place of the plain pointer. */
+  cross?: boolean;
 }
 type PalName = "props" | "layers";
 interface PalState {
@@ -799,12 +806,14 @@ export function openDraft2D(app: AppContext): void {
   let dynLocks: DynLocks = {};
   let dynFocus: "a" | "b" | null = null;
   const dynMode = (): DynMode | null => {
-    if (pending?.kind === "point") return pending.o?.base ? (pending.o.size === "wh" ? "wh" : "polar") : "xy";
+    if (pending?.kind === "point") return pending.o?.base ? (pending.o.size === "wh" || pending.o.size === "wh2" ? "wh" : "polar") : "xy";
     if (pending?.kind === "num") return "num";
     return null;
   };
   const dynBase = (): V2 | null => (pending?.kind === "point" || pending?.kind === "num" ? (pending.o?.base ?? null) : null);
   const dynTurn = (): number => (pending?.kind === "point" ? (pending.o?.turn ?? 0) : 0);
+  /** (A rectangle from its centre: its width and height are twice the way to the corner.) */
+  const dynK = (): number => (pending?.kind === "point" && pending.o?.size === "wh2" ? 2 : 1);
   const dynOf = (w: "a" | "b") => (w === "a" ? dynA : dynB);
   /**
    * A point clicked with a size to it (a line's end, a rectangle's other corner, a radius): put there for now, and
@@ -829,7 +838,7 @@ export function openDraft2D(app: AppContext): void {
   const placed = (q: V2): V2 => {
     const m = dynMode();
     const src = tent?.at ?? q;
-    return m && m !== "num" && dynHeld() ? dynPoint(m, src, locksNow(), dynBase(), dynTurn()) : src;
+    return m && m !== "num" && dynHeld() ? dynPoint(m, src, locksNow(), dynBase(), dynTurn(), dynK()) : src;
   };
   const resetDyn = () => {
     dynLocks = {};
@@ -878,7 +887,7 @@ export function openDraft2D(app: AppContext): void {
     const p = pending;
     if (p?.kind === "point") {
       const m = dynMode();
-      const pt = m && m !== "num" && Object.keys(dynLocks).length ? dynPoint(m, t.at, dynLocks, dynBase(), dynTurn()) : t.at;
+      const pt = m && m !== "num" && Object.keys(dynLocks).length ? dynPoint(m, t.at, dynLocks, dynBase(), dynTurn(), dynK()) : t.at;
       resolvePoint(pt);
       return true;
     }
@@ -1309,11 +1318,15 @@ export function openDraft2D(app: AppContext): void {
       out += `<rect x="${Math.min(a[0], b[0])}" y="${Math.min(a[1], b[1])}" width="${Math.abs(b[0] - a[0])}" height="${Math.abs(b[1] - a[1])}" class="d2-window${crossing ? " crossing" : ""}"/>`;
     }
     if (snapNow) out += marker(snapNow);
-    const [cx, cy] = cursorPx;
-    const big = pending?.kind === "point" || pending?.kind === "num" || !!hotGrip;
-    const arm = big ? 2000 : 14;
-    const box = pending?.kind === "select" || pending?.kind === "pick" || (!running && !big) ? `<rect x="${cx - 5}" y="${cy - 5}" width="10" height="10" class="d2-pickbox"/>` : "";
-    if (inside) out += `<path d="M${cx - arm} ${cy}H${cx + arm}M${cx} ${cy - arm}V${cy + arm}" class="d2-cross"/>${box}`;
+    // The pointer: the plain one, as in the 3D sketch (the drafting crosshair and pick box only when asked for).
+    svg.classList.toggle("d2-crossy", !!aids.cross);
+    if (aids.cross && inside) {
+      const [cx, cy] = cursorPx;
+      const big = pending?.kind === "point" || pending?.kind === "num" || !!hotGrip;
+      const arm = big ? 2000 : 14;
+      const box = pending?.kind === "select" || pending?.kind === "pick" || (!running && !big) ? `<rect x="${cx - 5}" y="${cy - 5}" width="10" height="10" class="d2-pickbox"/>` : "";
+      out += `<path d="M${cx - arm} ${cy}H${cx + arm}M${cx} ${cy - arm}V${cy + arm}" class="d2-cross"/>${box}`;
+    }
     gUi.innerHTML = out;
     // The preview of what the command would make.
     let prev = "";
@@ -1334,7 +1347,7 @@ export function openDraft2D(app: AppContext): void {
     if (inside && snapNow) {
       tip.hidden = false;
       tip.textContent = tr(SNAP_NAMES.find((x) => x[0] === snapNow!.kind)?.[1] ?? "");
-      tip.style.transform = `translate(${cx + 16}px, ${cy - 30}px)`;
+      tip.style.transform = `translate(${cursorPx[0] + 16}px, ${cursorPx[1] - 30}px)`;
     } else tip.hidden = true;
     renderDyn(at);
     coords.textContent = `${f(at[0])}, ${f(at[1])}`;
@@ -1381,7 +1394,7 @@ export function openDraft2D(app: AppContext): void {
       put(dynA, ...(docked(1, 0) ?? [px + 70, py + 30]));
       return;
     }
-    const [va, vb] = dynShown(m, at, base, dynTurn());
+    const [va, vb] = dynShown(m, at, base, dynTurn(), dynK());
     value(dynA, "a", va);
     value(dynB, "b", vb);
     if (m === "xy" || !base) {
@@ -1929,38 +1942,201 @@ export function openDraft2D(app: AppContext): void {
 
   // ---- The tools: a ribbon at the top (a computer's), or a column at the left (a phone's).
   const toolBtns = new Map<string, HTMLButtonElement[]>();
-  const toolButton = (def: CommandDef, cls: string, label: boolean) => {
+  /** Where a tool button stands, for arranging: the ribbon's or the left column's group, and its place in it. */
+  type Slot = { where: "ribbon" | "palette"; gi: number; ii: number };
+  const toolButton = (def: CommandDef, cls: string, label: boolean, slot?: Slot) => {
     const b = el("button", cls);
-    b.innerHTML = LAYER_ICONS[def.name] ?? icons[ICON[def.name] ?? "pointer"] ?? "";
+    b.innerHTML = LAYER_ICONS[def.name] ?? MORE_ICONS[def.name] ?? icons[ICON[def.name] ?? "pointer"] ?? "";
     if (label) b.append(el("span", "d2-rlab", def.label));
     else b.append(el("span", "d2-tool-label", def.label));
     b.title = `${tr(def.label)} (${[def.name, ...def.aliases].join(", ")})\n${tr(def.hint)}`;
+    if (slot) Object.assign(b.dataset, { where: slot.where, gi: String(slot.gi), ii: String(slot.ii), name: def.name });
     b.addEventListener("click", () => {
+      // (Arranging: a tap moves nothing and runs nothing.)
+      if (arranging) return;
       // (The tool at work, tapped again: put away.)
       if (running === def) return cancel();
       void runCommand(def);
     });
     b.addEventListener("contextmenu", (e) => {
       e.preventDefault();
-      toolMenu(def, e.clientX, e.clientY);
+      toolMenu(def, e.clientX, e.clientY, slot);
     });
+    if (slot && arranging) {
+      const x = el("span", "d2-rx", "×");
+      x.title = tr("Take off");
+      x.addEventListener("pointerdown", (e) => e.stopPropagation());
+      x.addEventListener("click", (e) => {
+        e.stopPropagation();
+        editGroups(slot.where, (gs) => void gs[slot.gi][1].splice(slot.ii, 1));
+      });
+      b.append(x);
+      b.addEventListener("pointerdown", (e) => dragTool(e, b, slot));
+    }
     toolBtns.set(def.name, [...(toolBtns.get(def.name) ?? []), b]);
     return b;
+  };
+
+  // ---- Arranging the tools: drag them to another place or group, take them off, add any tool, groups of your own.
+  let arranging = false;
+  const ribbonNow = (): [string, [string, string[]][]][] => aids.layout ?? RIBBON;
+  const paletteNow = (): [string, string[]][] => aids.palLayout ?? PALETTE;
+  /** The groups being arranged: the ribbon's open tab, or the left column's. */
+  const groupsOf = (where: "ribbon" | "palette"): [string, string[]][] => (where === "ribbon" ? (ribbonNow().find((t) => t[0] === aids.ribbonTab) ?? ribbonNow()[0])[1] : paletteNow());
+  const editGroups = (where: "ribbon" | "palette", fn: (gs: [string, string[]][]) => void) => {
+    if (where === "ribbon") {
+      const layout = structuredClone(ribbonNow());
+      const tab = layout.find((t) => t[0] === aids.ribbonTab) ?? layout[0];
+      fn(tab[1]);
+      aids = { ...aids, layout };
+    } else {
+      const gs = structuredClone(paletteNow());
+      fn(gs);
+      aids = { ...aids, palLayout: gs };
+    }
+    saveAids();
+    renderTools();
+  };
+  const startArranging = (on = true) => {
+    arranging = on;
+    if (on) cancel();
+    renderTools();
+    if (on) say("Arranging the tools: drag a tool to another place or group, × takes it off, + adds one. Done when ready.");
+  };
+  /** Every tool, by its kind, to add to a group (those already in it ticked). */
+  const addToolMenu = (where: "ribbon" | "palette", gi: number, x: number, y: number) => {
+    const have = new Set(groupsOf(where)[gi]?.[1] ?? []);
+    const kinds: CommandDef["group"][] = ["Draw", "Modify", "Annotate", "Layers", "Inquiry", "View", "File"];
+    app.ui.menu(x, y, kinds.map((k): MenuRow => ({
+      label: k,
+      run: () => {},
+      kids: COMMANDS.filter((c) => c.group === k).map((c): MenuRow => ({ label: tr(c.label), checked: have.has(c.name), run: () => editGroups(where, (gs) => void (have.has(c.name) ? (gs[gi][1] = gs[gi][1].filter((n) => n !== c.name)) : gs[gi][1].push(c.name))) })),
+    })));
+  };
+  /** A group's own buttons while arranging: move it left or right, rename, add a tool, delete it. */
+  const groupTools = (where: "ribbon" | "palette", gi: number, name: string) => {
+    const row = el("div", "d2-rgtools");
+    const btn = (t: string, tip: string, fn: (e: MouseEvent) => void) => {
+      const b = el("button", "d2-rgtool", t);
+      b.title = tr(tip);
+      b.addEventListener("click", (e) => (e.stopPropagation(), fn(e)));
+      row.append(b);
+    };
+    const n = groupsOf(where).length;
+    if (gi > 0) btn(where === "ribbon" ? "◀" : "▲", "Move the group back", () => editGroups(where, (gs) => void gs.splice(gi - 1, 0, ...gs.splice(gi, 1))));
+    if (gi < n - 1) btn(where === "ribbon" ? "▶" : "▼", "Move the group on", () => editGroups(where, (gs) => void gs.splice(gi + 1, 0, ...gs.splice(gi, 1))));
+    if (!name.startsWith("@")) {
+      btn("+", "Add a tool", (e) => addToolMenu(where, gi, e.clientX, e.clientY));
+      btn("✎", "Rename the group", () => void textDialog(tr("Group name"), tr(name), false).then((v) => v && v.trim() && editGroups(where, (gs) => void (gs[gi][0] = v.trim()))));
+    }
+    btn("🗑", "Delete the group", () => editGroups(where, (gs) => void gs.splice(gi, 1)));
+    return row;
+  };
+  /** A tool dragged while arranging: where it is let go (before or after another tool, or into a group) it goes. */
+  const dragTool = (e: PointerEvent, b: HTMLElement, from: Slot) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    let ghostEl: HTMLElement | null = null;
+    let mark: HTMLElement | null = null;
+    let to: Slot | null = null;
+    const clear = () => mark?.classList.remove("drop-before", "drop-after", "drop-into");
+    const move = (ev: PointerEvent) => {
+      if (!ghostEl && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
+      if (!ghostEl) {
+        ghostEl = b.cloneNode(true) as HTMLElement;
+        ghostEl.className = `${b.className} d2-drag-ghost`;
+        document.body.append(ghostEl);
+        b.classList.add("dragging");
+      }
+      ghostEl.style.left = `${ev.clientX + 8}px`;
+      ghostEl.style.top = `${ev.clientY + 8}px`;
+      clear();
+      to = null;
+      const under = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
+      const over = under?.closest<HTMLElement>("[data-ii]");
+      if (over && over.dataset.where === from.where) {
+        const r = over.getBoundingClientRect();
+        const after = from.where === "ribbon" && !over.classList.contains("big") ? ev.clientY > r.top + r.height / 2 || ev.clientX > r.left + r.width * 0.75 : ev.clientX > r.left + r.width / 2;
+        to = { where: from.where, gi: +over.dataset.gi!, ii: +over.dataset.ii! + (after ? 1 : 0) };
+        mark = over;
+        over.classList.add(after ? "drop-after" : "drop-before");
+        return;
+      }
+      const box = under?.closest<HTMLElement>("[data-drop]");
+      if (box && box.dataset.where === from.where) {
+        const gi = +box.dataset.drop!;
+        to = { where: from.where, gi, ii: groupsOf(from.where)[gi]?.[1].length ?? 0 };
+        mark = box;
+        box.classList.add("drop-into");
+      }
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      ghostEl?.remove();
+      clear();
+      b.classList.remove("dragging");
+      if (!ghostEl || !to) return;
+      const t = to;
+      editGroups(from.where, (gs) => {
+        const [name] = gs[from.gi][1].splice(from.ii, 1);
+        let at = t.ii;
+        if (t.gi === from.gi && from.ii < at) at--;
+        gs[t.gi][1].splice(at, 0, name);
+      });
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  };
+  /** The bar shown while arranging: a new group, back as it came, done. */
+  const arrangeBar = (where: "ribbon" | "palette") => {
+    const bar = el("div", "d2-arrange");
+    const mk = (t: string, cls: string, fn: () => void) => {
+      const b = el("button", cls, t);
+      b.addEventListener("click", fn);
+      bar.append(b);
+    };
+    mk("New group", "text-btn", () => void textDialog(tr("Group name"), tr("My tools"), false).then((v) => v && v.trim() && editGroups(where, (gs) => void gs.push([v.trim(), []]))));
+    mk("As it came", "text-btn", () => {
+      aids = where === "ribbon" ? { ...aids, layout: undefined } : { ...aids, palLayout: undefined };
+      saveAids();
+      renderTools();
+    });
+    mk("Done", "text-btn primary", () => startArranging(false));
+    return bar;
   };
   const renderPalette = () => {
     palette.replaceChildren();
     palette.hidden = useRibbon() || !aids.palette;
+    palette.classList.toggle("arranging", arranging);
     if (palette.hidden) return;
+    if (arranging) palette.append(arrangeBar("palette"));
     const favs = aids.favs ?? [];
-    for (const [group, names] of favs.length ? [["Favourites", favs] as [string, string[]], ...PALETTE] : PALETTE) {
-      palette.append(el("div", "d2-pgroup", group));
+    if (favs.length && !arranging) {
+      palette.append(el("div", "d2-pgroup", "Favourites"));
       const grid = el("div", "d2-pgrid");
-      for (const n of names) {
+      for (const n of favs) {
         const def = findCommand(n);
         if (def) grid.append(toolButton(def, "d2-tool", false));
       }
       palette.append(grid);
     }
+    paletteNow().forEach(([group, names], gi) => {
+      const head = el("div", "d2-pgroup", group);
+      if (arranging) head.append(groupTools("palette", gi, group));
+      palette.append(head);
+      const grid = el("div", "d2-pgrid");
+      Object.assign(grid.dataset, { drop: String(gi), where: "palette" });
+      names.forEach((n, ii) => {
+        const def = findCommand(n);
+        if (def) grid.append(toolButton(def, "d2-tool", false, { where: "palette", gi, ii }));
+      });
+      palette.append(grid);
+    });
   };
   /** The ribbon's look panel: colour, linetype, lineweight - each a row with its name, a sample and its value. */
   const lookRows = () => {
@@ -1998,10 +2174,13 @@ export function openDraft2D(app: AppContext): void {
     renderTools();
   };
   /** A tool's right click: favourite or not, run it. */
-  const toolMenu = (def: CommandDef, x: number, y: number) =>
+  const toolMenu = (def: CommandDef, x: number, y: number, slot?: Slot) =>
     app.ui.menu(x, y, [
       { label: isFav(def.name) ? "Remove from favourites" : "Add to favourites", run: () => toggleFav(def.name) },
       { label: tr(def.label), run: () => void runCommand(def) },
+      "-",
+      ...(slot ? [{ label: "Take off here", run: () => editGroups(slot.where, (gs) => void gs[slot.gi][1].splice(slot.ii, 1)) } as MenuRow] : []),
+      { label: arranging ? "Done arranging" : "Arrange the tools…", run: () => startArranging(!arranging) },
     ]);
   /** Too wide for the screen: group by group (the least used first), the small tools lose their names - icons only. */
   const fitRibbon = () => {
@@ -2026,23 +2205,35 @@ export function openDraft2D(app: AppContext): void {
     // (The ribbon has the layer and the look on Home: not twice, in the bar too.)
     back.classList.toggle("d2-has-ribbon", !ribbon.hidden);
     if (ribbon.hidden) return;
-    const now = RIBBON.find((t) => t[0] === aids.ribbonTab) ?? RIBBON[0];
+    const all = ribbonNow();
+    const now = all.find((t) => t[0] === aids.ribbonTab) ?? all[0];
+    ribbon.classList.toggle("arranging", arranging);
     const tabs = el("div", "d2-rtabs");
-    for (const [name] of RIBBON) {
+    for (const [name] of all) {
       const t = el("button", `d2-rtab${name === now[0] ? " on" : ""}`, name);
       t.addEventListener("click", () => ((aids.ribbonTab = name), saveAids(), renderTools()));
       tabs.append(t);
     }
+    if (arranging) tabs.append(arrangeBar("ribbon"));
+    else {
+      const ed = el("button", "d2-rtab d2-rtab-edit", "✎");
+      ed.title = tr("Arrange the tools…");
+      ed.addEventListener("click", () => startArranging(true));
+      tabs.append(ed);
+    }
     const body = el("div", "d2-rbody");
-    for (const [gname, names] of now[1]) {
+    now[1].forEach(([gname, names], gi) => {
       const g = el("div", "d2-rgroup");
       const items = el("div", "d2-ritems");
+      Object.assign(items.dataset, { drop: String(gi), where: "ribbon" });
       // (Modify on Home: many tools, all small - as a row of three-high columns.)
       const big = !(now[0] === "Home" && (gname === "Modify" || gname === "Annotation"));
       names.forEach((n, i) => {
         const def = findCommand(n);
-        if (def) items.append(toolButton(def, i === 0 && big ? "d2-rbtn big" : "d2-rbtn", true));
+        if (def) items.append(toolButton(def, i === 0 && big ? "d2-rbtn big" : "d2-rbtn", true, { where: "ribbon", gi, ii: i }));
       });
+      if (arranging && !names.length && !gname.startsWith("@")) items.append(el("div", "d2-rnote", "Drag tools here, or +"));
+      if (arranging) g.append(groupTools("ribbon", gi, gname));
       if (gname === "@layers") {
         g.append(layersPanel(), el("div", "d2-rgname", "Layers"));
       } else if (gname === "@props") {
@@ -2060,7 +2251,7 @@ export function openDraft2D(app: AppContext): void {
       } else g.append(items, el("div", "d2-rgname", gname));
       g.dataset.group = gname;
       body.append(g);
-    }
+    });
     ribbon.append(tabs, body);
     fitRibbon();
   };
@@ -2090,6 +2281,8 @@ export function openDraft2D(app: AppContext): void {
     rows.push({ label: `${tr("Polar angle step")}: ${aids.polarDeg}°`, run: () => {}, kids: [5, 10, 15, 22.5, 30, 45, 90].map((a): MenuRow => ({ label: `${a}°`, checked: aids.polarDeg === a, run: () => ((aids.polarDeg = a), saveAids()) })) });
     rows.push({ label: "Tools on a ribbon at the top", checked: useRibbon(), run: () => ((aids.ribbon = !useRibbon()), saveAids(), renderTools()) });
     rows.push({ label: "Tools at the left", checked: !useRibbon() && aids.palette, run: () => ((aids.palette = useRibbon() || !aids.palette), (aids.ribbon = false), saveAids(), renderTools()) });
+    rows.push({ label: "Arrange the tools…", run: () => startArranging(true) });
+    rows.push({ label: "Drafting crosshair (instead of the pointer)", checked: !!aids.cross, run: () => ((aids.cross = !aids.cross), saveAids(), renderAll()) });
     app.ui.menu(x, y, rows);
   };
   /**

@@ -22,8 +22,10 @@ export const RIBBON: [string, [string, string[]][]][] = [
   [
     "Draw",
     [
-      ["Lines", ["LINE", "PLINE", "SPLINE", "XLINE", "RAY", "POINT"]],
-      ["Shapes", ["RECTANG", "CIRCLE", "ARC", "POLYGON", "ELLIPSE", "SLOT", "DONUT"]],
+      ["Lines", ["LINE", "PLINE", "XLINE", "RAY", "TANLINE", "POINT", "PTLIST"]],
+      ["Rectangles and circles", ["RECTANG", "RECTCEN", "RECT3P", "CIRCLE", "CIRCLE2P", "CIRCLE3P", "CIRCLETTR", "DONUT"]],
+      ["Arcs and curves", ["ARC", "ARCCEN", "ARCTAN", "SPLINE", "ELLIPSE", "CONIC", "SPIRAL", "EQUATION"]],
+      ["Shapes", ["POLYGON", "SLOT", "SLOTOVERALL", "SLOTCEN", "ARCSLOT"]],
       ["Fill and blocks", ["HATCH", "BLOCK", "INSERT"]],
     ],
   ],
@@ -31,7 +33,7 @@ export const RIBBON: [string, [string, string[]][]][] = [
     "Modify",
     [
       ["Move", ["MOVE", "COPY", "ROTATE", "SCALE", "MIRROR", "ALIGN", "STRETCH"]],
-      ["Change", ["TRIM", "EXTEND", "OFFSET", "FILLET", "CHAMFER", "LENGTHEN", "BREAK", "BREAKATPOINT", "JOIN", "EXPLODE"]],
+      ["Change", ["TRIM", "EXTEND", "OFFSET", "OFFSETBOTH", "FILLET", "CHAMFER", "LENGTHEN", "BREAK", "BREAKATPOINT", "JOIN", "CLOSEGAPS", "EXPLODE"]],
       ["More", ["ARRAY", "DIVIDE", "MEASURE", "MATCHPROP", "OVERKILL", "ERASE"]],
     ],
   ],
@@ -40,6 +42,7 @@ export const RIBBON: [string, [string, string[]][]][] = [
     [
       ["Dimensions", ["DIMLINEAR", "DIMALIGNED", "DIMANGULAR", "DIMRADIUS", "DIMDIAMETER", "DIMARC", "DIMORDINATE", "DIMCONTINUE", "DIMBASELINE"]],
       ["Text", ["MTEXT", "TEXT", "MLEADER", "TABLE", "REVCLOUD", "FIND"]],
+      ["Centres", ["CENTERMARK", "CENTERLINE"]],
     ],
   ],
   [
@@ -67,5 +70,6 @@ export const RIBBON: [string, [string, string[]][]][] = [
 /** Tools that start again when a shape is done (Esc, or Enter at their first point, puts them away). */
 export const STICKY = new Set([
   "LINE", "PLINE", "SPLINE", "XLINE", "RAY", "POINT", "RECTANG", "CIRCLE", "ARC", "POLYGON", "ELLIPSE", "SLOT", "DONUT", "HATCH",
+  "RECTCEN", "RECT3P", "CIRCLE2P", "CIRCLE3P", "CIRCLETTR", "ARCCEN", "ARCTAN", "SLOTOVERALL", "SLOTCEN", "ARCSLOT", "SPIRAL", "CONIC", "TANLINE", "CENTERMARK", "CENTERLINE",
   "TEXT", "MTEXT", "MLEADER", "REVCLOUD", "DIMLINEAR", "DIMALIGNED", "DIMANGULAR", "DIMRADIUS", "DIMDIAMETER", "DIMARC", "DIMORDINATE",
 ]);

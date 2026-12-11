@@ -27,6 +27,9 @@ export const UPDATES: Update[] = [
       "2D design: favourite tools - right click a tool to add it; they are on Home, at the top of the tools on a phone, and under the right click on the drawing.",
       "2D design: the object snaps' window shows each snap's mark on a small example, with what it catches.",
       "2D design: Properties and Layers are palettes of their own - both can be open, docked at the right one over the other, or pulled off by the title bar to float anywhere and sized by the corner (the pin switches; where they were is kept).",
+      "2D design: the 3D sketch's drawing tools - rectangles from the centre and by three points, circles through two or three points and touching two objects, centre and tangent arcs, overall, centre and arc slots, a spiral, a curve from formulas, a conic, points from a list, a line touching two circles, close gaps, offset to both sides, centre marks and centre lines.",
+      "2D design: arrange the tools as you like - the pencil on the ribbon (or right click a tool): drag a tool to another place or group, × takes it off, + adds any tool, groups of your own; on a phone the same for the tools at the left.",
+      "2D design: a plain pointer, as in the 3D sketch, instead of the drafting crosshair and pick box (the crosshair stays in the status bar's settings for whoever wants it).",
     ],
     fixed: [
       "2D design: while a size is typed, the number pad waits in a corner, not over the rectangle and its second box.",

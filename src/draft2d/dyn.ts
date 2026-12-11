@@ -39,7 +39,8 @@ export function dynNumber(text: string): number | null {
 }
 
 /** The point the boxes make with the pointer at `cursor` (`base`: the point before it, for length and angle). */
-export function dynPoint(mode: DynMode, cursor: V2, locks: DynLocks, base?: V2 | null, turn = 0): V2 {
+/** (`k`: the sizes typed are k times the way from the base - 2 for a rectangle from its centre.) */
+export function dynPoint(mode: DynMode, cursor: V2, locks: DynLocks, base?: V2 | null, turn = 0, k = 1): V2 {
   if (mode === "xy" || !base) return [locks.a ?? cursor[0], locks.b ?? cursor[1]];
   if (mode === "wh") {
     // A size typed: that wide (or high), on the side of the first corner the pointer is.
@@ -47,8 +48,8 @@ export function dynPoint(mode: DynMode, cursor: V2, locks: DynLocks, base?: V2 |
     const d: V2 = [cursor[0] - base[0], cursor[1] - base[1]];
     const w0 = d[0] * u[0] + d[1] * u[1];
     const h0 = d[0] * v[0] + d[1] * v[1];
-    const w = locks.a !== undefined ? (w0 < 0 ? -1 : 1) * locks.a : w0;
-    const h = locks.b !== undefined ? (h0 < 0 ? -1 : 1) * locks.b : h0;
+    const w = locks.a !== undefined ? ((w0 < 0 ? -1 : 1) * locks.a) / k : w0;
+    const h = locks.b !== undefined ? ((h0 < 0 ? -1 : 1) * locks.b) / k : h0;
     return [base[0] + u[0] * w + v[0] * h, base[1] + u[1] * w + v[1] * h];
   }
   const d: V2 = [cursor[0] - base[0], cursor[1] - base[1]];
@@ -60,12 +61,12 @@ export function dynPoint(mode: DynMode, cursor: V2, locks: DynLocks, base?: V2 |
 }
 
 /** The values the boxes show for the pointer at `cursor` (what isn't typed follows it). */
-export function dynShown(mode: DynMode, cursor: V2, base?: V2 | null, turn = 0): [number, number] {
+export function dynShown(mode: DynMode, cursor: V2, base?: V2 | null, turn = 0, k = 1): [number, number] {
   if (mode === "xy" || !base) return [cursor[0], cursor[1]];
   if (mode === "wh") {
     const [u, v] = axes(turn);
     const d: V2 = [cursor[0] - base[0], cursor[1] - base[1]];
-    return [Math.abs(d[0] * u[0] + d[1] * u[1]), Math.abs(d[0] * v[0] + d[1] * v[1])];
+    return [k * Math.abs(d[0] * u[0] + d[1] * u[1]), k * Math.abs(d[0] * v[0] + d[1] * v[1])];
   }
   const d: V2 = [cursor[0] - base[0], cursor[1] - base[1]];
   const deg = (Math.atan2(d[1], d[0]) * 180) / Math.PI;

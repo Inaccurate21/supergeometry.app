@@ -1927,6 +1927,7 @@ export const DEMOS: Record<string, Demo> = {
     say(s, t, 0.5, "Home tab, Properties: colour, linetype and lineweight, each with a sample - ByLayer, or its own.");
     say(s, t, 0.6, "Properties and Layers are palettes: docked at the right, or dragged off by their title bar to float anywhere.");
     say(s, t, 0.7, "Print: pick a window, a paper and a scale - black, grey or in colour.");
+    say(s, t, 0.9, "The pencil on the ribbon arranges the tools: drag one to another place or group. The 3D sketch's tools are here too: rectangles from the centre, tangent arcs and circles, slots, spirals.");
     s.face([q(0, 0), q(52, 0), q(52, 30), q(0, 30)], "#1e2126", { flat: true, layer: 1 });
     // The ribbon: tabs and a row of tools, Line lit while it's in use.
     box(0, 30, 52, 36, "#262a31", 1);
@@ -1934,7 +1935,16 @@ export const DEMOS: Record<string, Demo> = {
     const circleOn = t >= 0.3 && t < 0.5;
     box(1, 31, 6, 35, lineOn ? "#3b82f6" : "#323844");
     box(7, 31, 12, 35, circleOn ? "#3b82f6" : "#323844");
-    for (let i = 0; i < 4; i++) box(13 + i * 5.2, 31, 17.4 + i * 5.2, 35, "#323844");
+    // Arranging (at the end): each tool outlined, the fourth dragged to the front - the others make room.
+    const arr = t >= 0.9;
+    const mv = span(t, 0.92, 0.98);
+    for (let i = 0; i < 4; i++) {
+      const slot = !arr ? i : i === 3 ? 3 - 3 * mv : i + mv;
+      const x = 13 + slot * 5.2;
+      box(x, 31, x + 4.4, 35, arr && i === 3 && mv < 1 ? "#3b82f6" : "#323844", i === 3 ? 11 : 9);
+      if (arr) s.path([q(x, 31), q(x + 4.4, 31), q(x + 4.4, 35), q(x, 35), q(x, 31)], "#9aa4b2", true, false, 0.8, 12);
+    }
+    if (arr) box(50, 34.6, 51.6, 35.8, "#3b82f6", 12);
     // The Properties panel: colour, linetype, lineweight - each a row with its sample; lit while the centreline's
     // look is set (green, dashed, thin).
     const propsOn = t >= 0.5 && t < 0.62;
