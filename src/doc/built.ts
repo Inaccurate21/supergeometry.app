@@ -78,7 +78,10 @@ export async function builtFor(project: string, key: string): Promise<RegenResul
 const INDEX = "supergeometry.built.v1";
 function readIndex(): Record<string, number> {
   try {
-    return JSON.parse(localStorage.getItem(INDEX) ?? "{}") as Record<string, number>;
+    // (Kept as something else - null in a damaged store: none kept. Read as it was, deleting a project in File → Open
+    // stopped half way, and no build was kept again.)
+    const ix = JSON.parse(localStorage.getItem(INDEX) ?? "{}") as Record<string, number> | null;
+    return ix && typeof ix === "object" && !Array.isArray(ix) ? ix : {};
   } catch {
     return {};
   }

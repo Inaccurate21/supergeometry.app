@@ -6,6 +6,7 @@
 // undoes like any other change. The sheet itself is made in drawingSheet.ts.
 
 import { threadLabel } from "../kernel/threads";
+import { fileNameOf } from "../doc/exportName";
 import type { DimText, DrawingDim, DrawingMark, DrawingNote, DrawingOptions, DrawingShape, GdtKind, LineType, ProjectDoc, ProjectInfo, ViewOrient } from "../doc/types";
 import type { ProjectedView, ViewSpec } from "../kernel/protocol";
 import { icons, type IconName } from "../ui/icons";
@@ -2467,8 +2468,15 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
         far.value = String(Math.round(Math.abs(d.offset) * 10) / 10);
         far.title = "How far out from what it measures (mm on the paper)";
         far.addEventListener("change", () => {
-          const v = Number(far.value);
-          if (!(v > 0)) return;
+          // (A comma as the decimal mark is read as a point, as in the tolerance boxes. Not a size on the sheet: said,
+          // and the box shows the distance again. "1e999" was kept as no distance at all, and the dimension was saved
+          // without one.)
+          const v = Number(far.value.trim().replace(",", "."));
+          const most = Math.max(...sheetSize(opts()));
+          if (!(v > 0 && v <= most)) {
+            far.value = String(Math.round(Math.abs(d.offset) * 10) / 10);
+            return app.ui.toast(`The distance is a size above 0 and at most ${most} (mm on the paper)`);
+          }
           set(withDim(o, { ...d, offset: (d.kind === "length" || d.kind === "distance" ? Math.sign(d.offset) || 1 : 1) * v }));
         });
         far.addEventListener("keydown", (e) => e.stopPropagation());
@@ -3369,7 +3377,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   svgBtn.addEventListener("click", () => {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n${sheetOut()}`], { type: "image/svg+xml" }));
-    a.download = `${opts().title} - drawing.svg`;
+    a.download = `${fileNameOf(`${opts().title} - drawing`)}.svg`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   });
@@ -3429,7 +3437,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     const sheets = await allSheets("Print");
     if (sheets?.length) printSheets(sheets);
   };
-  const fileName = (t: string) => t.replace(/[\\/:*?"<>|]+/g, "-").trim() || "Drawing";
+  const fileName = (t: string) => fileNameOf(t, "Drawing");
   const download = (blob: Blob, file: string) => {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);

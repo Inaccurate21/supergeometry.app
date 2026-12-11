@@ -9,6 +9,21 @@ export function exportBodies(all: readonly { id: string }[], chosen: readonly st
 }
 
 /**
+ * A file's name (without its ending) from a text: signs a file name cannot have (/ \ : * ? " < > |) are dashes, and
+ * with nothing left, `fallback`. (Some downloads went to the browser as they were: a project called "Lid 1/2".)
+ */
+export function fileNameOf(text: string, fallback = "Untitled"): string {
+  // (Signs or dots alone - "???", "..." - are no name: they made a file called "-.super" or "....super".)
+  const name = text.replace(/[\\/:*?"<>|]+/g, "-").trim();
+  return /^[-.\s]*$/.test(name) ? fallback : name;
+}
+
+/** A project opened from a file: named after the file, without its ending (a file called just ".super": Untitled). */
+export function projectNameOf(file: string): string {
+  return file.replace(/\.(super|tessel)$/i, "").trim() || "Untitled";
+}
+
+/**
  * The name of an exported file (without its ending), from the bodies in it (`ids`; none given: all of them).
  *
  * One body: its own name - by itself in a project that has no name yet, after the project's name otherwise (left out
@@ -18,7 +33,7 @@ export function exportName(project: string, bodies: { id: string; name: string }
   const out = ids.length ? bodies.filter((b) => ids.includes(b.id)) : bodies;
   // (Signs a file name cannot have are dashes, in the project's name too, and a backslash with them: they were kept
   // there, and a project called "Lid 1/2" or a body "A\B" went to the browser as they were.)
-  const safe = (t: string) => t.replace(/[\\/:*?"<>|]+/g, "-").trim();
+  const safe = (t: string) => fileNameOf(t, "");
   const p = safe(project);
   const untitled = !p || /^untitled$/i.test(p);
   if (out.length !== 1) return p || "Untitled";

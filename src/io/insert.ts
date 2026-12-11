@@ -373,7 +373,9 @@ export async function editVariables(app: AppContext): Promise<void> {
     if (!v) return;
     if (list.length) {
       // Shown without the unit in use ("220"): a plain number keeps the unit it had.
-      const next = list.filter((x) => v[x.name]?.trim()).map((x) => ({ name: x.name, expr: withUnitOf(v[x.name], x.expr) }));
+      // (A value left as shown is kept as it was: "10mm" came back "10 mm", and OK with nothing changed was a step to
+      // undo and the whole model made again.)
+      const next = list.filter((x) => v[x.name]?.trim()).map((x) => ({ name: x.name, expr: v[x.name].trim() === bareExpr(x.expr) ? x.expr : withUnitOf(v[x.name], x.expr) }));
       setVariables(next);
       // (An angle - "30 deg" - is a value too: it was refused as a length.)
       const bad = next.find((x) => evaluate(x.expr) === null && evaluate(x.expr, "angle") === null);

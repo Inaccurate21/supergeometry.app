@@ -542,6 +542,8 @@ export class SelectTool implements Tool {
     // No body in the box: the closed shapes of the sketches in it (an imported drawing's hundreds of shapes,
     // picked one tap at a time before - "I tried click drag release around them all").
     if (kind === "all" && !picked.length) for (const pr of view.profileList()) if (takes(pr.points.length, (i) => pr.points[i])) picked.push({ kind: "profile", sketch: pr.sketch, region: pr.region });
+    // (Adding, and the box caught nothing: what was picked stays. It was all let go.)
+    if (add && !picked.length) return;
     const k = picked[0]?.kind ?? (kind === "all" ? "body" : kind);
     const base = add ? this.app.selection.filter((s) => s.kind === k) : [];
     this.app.setSelection([...base, ...picked.filter((s) => !base.some((x) => sameSel(x, s)))]);
@@ -1175,7 +1177,8 @@ export class SelectTool implements Tool {
       { id: "fillet", label: "Fillet", icon: "fillet", shortcut: "F", run: () => this.edgesOfFaces("fillet") },
       { id: "chamfer", label: "Chamfer", icon: "chamfer", run: () => this.edgesOfFaces("chamfer") },
       { id: "extrude", label: "Extrude", icon: "extrude", ...needFlat, run: () => src && app.setTool(new ExtrudeOp(app, src, undefined, "new")) },
-      { id: "shell", label: "Shell", icon: "shell", run: () => app.setTool(new ShellOp(app, s.body, faceRefs)) },
+      // (The open faces of the first face's body: a face of another body picked too was taken as a face gone.)
+      { id: "shell", label: "Shell", icon: "shell", run: () => app.setTool(new ShellOp(app, s.body, faceRefs.filter((r) => r.body === s.body))) },
       { id: "thick", label: "Thicken", icon: "thicken", run: () => app.setTool(new ThickenOp(app, s.body, faceRefs.filter((r) => r.body === s.body))) },
       axis
         ? { id: "axis", label: "Axis – Cylinder", icon: "axisRound", run: () => app.setTool(new AxisOp(app, axis.origin, axis.dir, undefined, "round")) }
@@ -1785,7 +1788,20 @@ export class SelectTool implements Tool {
   }
 
   private splitWith(plane: PlaneDef, exceptBody?: string): void {
-    const body = this.app.view.bodyList.find((b) => b.id !== exceptBody)?.id;
+    // The body the plane goes through, of those shown (the first body in the list was taken: from a face of one of
+    // two bodies, the other one, which the face's plane often misses - refused at once, no way to pick the other).
+    const others = this.app.view.bodyList.filter((b) => b.id !== exceptBody);
+    const crosses = (b: (typeof others)[number]) => {
+      const n = plane.normal, o = plane.origin, p = b.positions;
+      let lo = Infinity, hi = -Infinity;
+      for (let i = 0; i < p.length; i += 3) {
+        const d = (p[i] - o[0]) * n[0] + (p[i + 1] - o[1]) * n[1] + (p[i + 2] - o[2]) * n[2];
+        lo = Math.min(lo, d);
+        hi = Math.max(hi, d);
+      }
+      return lo < -1e-4 && hi > 1e-4;
+    };
+    const body = (others.find((b) => !this.app.view.isHidden(b.id) && crosses(b)) ?? others[0])?.id;
     if (body) this.app.setTool(new SplitOp(this.app, body, undefined, plane));
   }
 
@@ -1915,13 +1931,16 @@ export class SelectTool implements Tool {
       return;
     }
     const f: DeleteGeomFeature = { ...this.app.store.newIdentity("deleteGeom"), type: "deleteGeom", body, faces: what.faces ?? [], edges: what.edges ?? [], vertices: what.vertices ?? [] };
-    this.app.setSelection([]);
+    // (Refused: what was picked stays picked, for another tool. It was let go before the try, and had to be picked again.)
     this.app.preview([...this.app.store.features, f]).then((r) => {
       const err = r?.errors.find((e) => e.featureId === f.id);
       if (err) {
         this.app.ui.toast(err.message);
         this.app.preview([...this.app.store.features]);
-      } else this.app.store.add(f);
+      } else {
+        this.app.setSelection([]);
+        this.app.store.add(f);
+      }
     });
   }
 

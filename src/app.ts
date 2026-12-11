@@ -3,7 +3,7 @@ import { readLink, showSync } from "./ui/syncWindow";
 import { penAct, penButtonSettings, type PenPlace, type PenTap } from "./penButton";
 import { AutoSizes } from "./ui/autoSizes";
 import { attachLoupe } from "./ui/loupe";
-import { eachFileName, exportBodies, exportName } from "./doc/exportName";
+import { eachFileName, exportBodies, exportName, fileNameOf, projectNameOf } from "./doc/exportName";
 import { nameProblem, renameVariable } from "./doc/renameVariable";
 import { isTouchDevice } from "./device";
 import { circleAxis } from "./tools/slots";
@@ -25,7 +25,7 @@ import { initAssistant } from "./ui/assistant";
 import { favs, findAction, flatten, openCommandSearch, showShortcuts } from "./ui/commands";
 import { appKey, customKeys, KeyRunner, strokeOf, type KeyCommand } from "./ui/keymap";
 import { setKeySource, showKeys } from "./ui/keysWindow";
-import type { EdgeFeature, EdgeRef, ExtrudeFeature, FaceRef, ExtrudeSource, Feature, FillToPlaneFeature, ThickenFeature, FreeformEditFeature, FreeformFeature, ImageFeature, LoftFeature, PathRef, PinDef, PinOf, PlaneDef, PlaneFeature, ProjectDoc, SelectionSet, RevolveFeature, ShellFeature, SketchEntity, SketchFeature, SplitFeature, SweepFeature, TransformFeature, Units, Vec3 } from "./doc/types";
+import type { EdgeFeature, EdgeRef, ExtrudeFeature, FaceRef, ExtrudeSource, Feature, FillToPlaneFeature, ThickenFeature, FreeformEditFeature, FreeformFeature, ImageFeature, LoftFeature, PathRef, PinDef, PinOf, PlaneDef, PlaneFeature, ProjectDoc, SelectionSet, RevolveFeature, ShellFeature, SketchEntity, SketchFeature, SplitFeature, SweepFeature, TransformFeature, Units, Vec2, Vec3 } from "./doc/types";
 import { emptyDoc } from "./doc/types";
 import { editedStep, reopenWhyNot, retypeMove } from "./doc/freeformEdits";
 import { DragTyping } from "./tools/dragTyping";
@@ -95,7 +95,7 @@ import { AssemblyTool } from "./assembly/assemblyTool";
 import { mergedRef } from "./assembly/joints";
 import { definedCurves } from "./sketch/constraints";
 import { keepSizes } from "./doc/unitChange";
-import { bodiesOf, edgeRefOf, edgesOfFace, faceIndexOf, faceRefOf, sameSel, sourceFrame, sourcesOf, type AppContext, type Sel, type Tool } from "./tools/tool";
+import { bodiesOf, edgeRefOf, edgesOfFace, faceIndexOf, faceRefOf, profileHolding, samePickIn, sameSel, sourceFrame, sourcesOf, type AppContext, type Sel, type Tool } from "./tools/tool";
 import { isLoop, loopParent } from "./sketch/loopPlanes";
 import { builtFor, builtKey, keepBuilt } from "./doc/built";
 import { openAppSettings, setupRightColumn } from "./ui/panels";
@@ -112,7 +112,7 @@ import { Sentence } from "./ui/sentence";
 import { Ghost } from "./tools/ghost";
 import { onGuideOff, setDemoMode, showGuide } from "./ui/toolDemo";
 import { ADDED, REMOVED } from "./tools/changeOutline";
-import { arrangement, drawnRegions, materialRegions } from "./sketch/regions";
+import { arrangement, drawnRegions, materialRegions, pointInRegion, type Region } from "./sketch/regions";
 import { evaluate, isValue, setUnits, setVariables, fmtLen, toDisplay, trim, valueAt } from "./units";
 import { InputRouter } from "./view/input";
 import { pickTolerance } from "./device";
@@ -330,7 +330,7 @@ export class App implements AppContext {
       onExit: () => this.view.xrMode(false),
       // A photo taken in AR: to the share sheet where the device has one for pictures (it is taken to be sent),
       // else saved as a file.
-      picture: (blob) => void this.deliver(blob, `${this.store.doc.name} in AR.jpg`, "share"),
+      picture: (blob) => void this.deliver(blob, `${fileNameOf(`${this.store.doc.name} in AR`)}.jpg`, "share"),
     }));
     // In the top bar, where it's seen, in a headset; under More on a phone or tablet (when its browser can show AR); never on a computer.
     const vrBtn = document.getElementById("vr-btn")!;
@@ -536,7 +536,17 @@ export class App implements AppContext {
     this.view.setPoses(this.tool === this.selectTool && !this.selection.length ? AssemblyTool.posesOf(this) : null);
   }
 
+  /** Where each sketch shape picked is (a point inside it), to find it again when the sketch changes under it. */
+  private profileAt = new WeakMap<Sel, Vec2 | null>();
+
   setSelection(sel: Sel[]): void {
+    const shapes = new Map<string, Region[]>();
+    for (const s of sel) {
+      if (s.kind !== "profile" || this.profileAt.has(s)) continue;
+      if (!shapes.has(s.sketch)) shapes.set(s.sketch, arrangement(this.sketchCurves(s.sketch)).regions);
+      const r = shapes.get(s.sketch)![s.region];
+      this.profileAt.set(s, r ? pointInRegion(r) : null);
+    }
     this.selection = sel;
     this.showPose();
     this.refreshHighlights();
@@ -1401,7 +1411,7 @@ export class App implements AppContext {
     }
     if (!blob) return;
     if (rec.ext !== "mp4") this.ui.toast("This browser records WebM, not MP4: saved as .webm");
-    await this.deliver(blob, `${this.store.doc.name} timelapse.${rec.ext}`, "download");
+    await this.deliver(blob, `${fileNameOf(`${this.store.doc.name} timelapse`)}.${rec.ext}`, "download");
   }
 
   /** The steps (and variables) the model on the screen was asked for, as text; and how many askings are under way. */
@@ -1478,8 +1488,10 @@ export class App implements AppContext {
     if (r && this.timelapse.state !== "idle") r = null;
     if (r) {
       const own = features === this.store.doc.features;
+      // (The model was on screen: what is picked on it is found again on the new one.)
+      const from = this.result === this.made;
       this.made = r;
-      this.apply(r, features);
+      this.apply(r, features, from);
       this.builtOnce = true;
       this.quietBuild = false;
       clearInterval(this.quietWatch);
@@ -1626,7 +1638,11 @@ export class App implements AppContext {
     this.view.setFaceLooks(looks);
   }
 
-  private apply(r: RegenResult, features: readonly Feature[]): void {
+  private apply(r: RegenResult, features: readonly Feature[], from = false): void {
+    // The bodies and corners picked on, as they were (a pick's face or edge number is of the model it was made on).
+    const was = from ? new Map(this.selection.flatMap((s) => (s.kind === "face" || s.kind === "edge" || s.kind === "vertex" ? [[s.body, this.view.body(s.body)] as const] : []))) : null;
+    const corner = (s: Sel) => (s.kind === "vertex" ? this.view.vertexOf(s.body, s.vertex) : undefined);
+    const corners = was ? this.selection.map(corner) : [];
     this.result = r;
     this.solved = new WeakMap();
     if (r.sketchEntities) {
@@ -1658,10 +1674,15 @@ export class App implements AppContext {
     if (this.isolated) {
       // Made while isolating (a copy, a new sketch or plane): it belongs with what's shown.
       if (this.known) for (const id of now) if (!this.known.has(id)) this.isolated.push(id);
-      this.isolated = this.isolated.filter((id) => now.has(id));
-      if (!this.isolated.some((id) => r.bodies.some((b) => b.id === id))) this.isolated = null;
+      // (A body gone for a while stays on the list, so a step undone and done again brings it back as it was. A body
+      // left out of isolating, its step undone and done again, came back shown with the isolated ones. And a preview
+      // in which the isolated body failed for a moment - a size typed as 0 - ended isolating for good: only the
+      // project as it is ends it.)
+      if (features === this.store.doc.features && !this.isolated.some((id) => r.bodies.some((b) => b.id === id))) this.isolated = null;
     }
-    this.known = now;
+    // (Everything there has been since isolating: one undone and done again is not new.)
+    if (this.known && this.isolated) for (const id of now) this.known.add(id);
+    else this.known = now;
     this.view.setBodies(r.bodies);
     this.view.setMarks(r.marks ?? []);
     this.showFaceLooks();
@@ -1670,6 +1691,41 @@ export class App implements AppContext {
     this.applyVisibility();
     this.refreshConstruction(features);
     this.refreshSketches(features);
+    // A model made again (a step undone, changed or added): each face, edge and corner picked is found on it again,
+    // or let go. (A body whose mesh is the same keeps them as they are.)
+    if (was?.size)
+      this.selection = this.selection.flatMap((s, k): Sel[] => {
+        const old = "body" in s ? was.get(s.body) : undefined;
+        const now = "body" in s ? this.view.body(s.body) : undefined;
+        if (!old || !now || old === now || old.key === now.key) return [s];
+        if (s.kind === "face" || s.kind === "edge") {
+          const i = samePickIn(old, now, s);
+          return i < 0 ? [] : [s.kind === "face" ? { ...s, face: i } : { ...s, edge: i }];
+        }
+        if (s.kind !== "vertex") return [s];
+        const p = corners[k];
+        if (!p) return [];
+        for (let i = 0; ; i++) {
+          const q = this.view.vertexOf(s.body, i);
+          if (!q) return [];
+          if (Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) < 1e-4) return [{ ...s, vertex: i }];
+        }
+      });
+    // So is each sketch shape picked (its sketch changed - a curve undone - numbers its shapes again).
+    if (from && this.selection.some((s) => s.kind === "profile")) {
+      const shapes = new Map<string, Region[]>();
+      this.selection = this.selection.flatMap((s): Sel[] => {
+        const p = s.kind === "profile" ? this.profileAt.get(s) : undefined;
+        if (s.kind !== "profile" || !p || !features.some((f) => f.id === s.sketch)) return [s];
+        if (!shapes.has(s.sketch)) shapes.set(s.sketch, arrangement(this.sketchCurves(s.sketch)).regions);
+        const i = profileHolding(shapes.get(s.sketch)!, p, s.region);
+        if (i < 0) return [];
+        if (i === s.region) return [s];
+        const n = { ...s, region: i };
+        this.profileAt.set(n, p);
+        return [n];
+      });
+    }
     // Drop selections that point at geometry that no longer exists.
     this.selection = this.selection.filter((s) => {
       if (s.kind === "profile" || s.kind === "curve" || s.kind === "point") return !!this.sketchFeature(s.sketch) || features.some((f) => f.id === s.sketch);
@@ -3556,7 +3612,7 @@ export class App implements AppContext {
    */
   private async newProject(): Promise<void> {
     const was = this.store.features.length ? this.store.doc.name : null;
-    await this.switchProject(emptyDoc(), newProjectId());
+    if (!(await this.switchProject(emptyDoc(), newProjectId()))) return;
     if (was) this.ui.toast(`“${was}” stays open in its tab`);
     // The first minute makes something: a new project opens in a sketch on the floor with Line on, as every new
     // sketch does - tap, tap, back to the start: a shape; Exit pulses, the shape is pulled up.
@@ -3629,14 +3685,18 @@ export class App implements AppContext {
     }
   }
 
-  /** The open project into the library: with a new picture of the view now and then (it costs a moment). */
-  private async keepInLibrary(text: string, picture = false): Promise<void> {
+  /**
+   * The open project into the library: with a new picture of the view now and then (it costs a moment). False: it
+   * could not be written (the device's storage full), and the copy there is not this one.
+   */
+  private async keepInLibrary(text: string, picture = false): Promise<boolean> {
     const id = this.projectId;
-    if (!id || (!this.projectKept && !this.store.features.length)) return;
+    if (!id || (!this.projectKept && !this.store.features.length)) return true;
     // A new picture: opening the gallery, leaving the project, or the app going to the background.
     const snap = picture || document.visibilityState === "hidden";
     this.projectKept = true;
-    await keepProject(id, this.store.doc.name, text, snap ? this.viewPicture() : undefined);
+    if (await keepProject(id, this.store.doc.name, text, snap ? this.viewPicture() : undefined)) return true;
+    return (await projectText(id)) === text && (await libraryEntries()).some((e) => e.id === id);
   }
 
   /** More → Scripts: steps made by a few lines of code, added together. */
@@ -3843,8 +3903,24 @@ export class App implements AppContext {
     this.ui.toast(`Component ${name}: in the Browser, its copy button copies it whole for any tab`);
   }
 
-  /** Close the open project (it's kept, with a fresh picture) and open another. */
-  private async switchProject(doc: ProjectDoc, id: string): Promise<void> {
+  /**
+   * Close the open project (it's kept, with a fresh picture) and open another. False: the open one could not be
+   * kept, and it stays open.
+   */
+  private async switchProject(doc: ProjectDoc, id: string): Promise<boolean> {
+    const was = this.projectId;
+    const wasEmpty = !this.projectKept && !this.store.features.length;
+    this.setTool(null);
+    this.setSection(null);
+    // (The cut Section View remembers is of this project: tapped in the next one, it brought this one's back.)
+    this.lastSection = null;
+    this.isolate(null);
+    // The device's storage full: the open project's newest work could not go into its copy in the library. It was
+    // left all the same, the next project's autosave went over that work, and New project said it was kept.
+    if (this.projectId && !(await this.keepInLibrary(JSON.stringify(this.store.doc), true))) {
+      void this.ui.ask("This project could not be kept", "This device's storage is full, so its newest changes could not be kept here. It stays open: save it as a file (File → Save), or delete projects you no longer need in File → Open, then try again.", [{ id: "ok", label: "OK", primary: true }]);
+      return false;
+    }
     // A project with a mesh in it far over what can be brought in (saved before files were checked on the way
     // in, or made elsewhere): that step is switched off as it opens, and it is said - built, it would run the
     // page out of memory, and at every start after.
@@ -3854,12 +3930,6 @@ export class App implements AppContext {
       for (const f of doc.features) if (big.includes(f.id)) f.suppressed = true;
       void this.ui.ask("A file in this project is too big to build", `${names.join(", ")} has far more triangles than can be brought in (up to ${MESH_MAX.toLocaleString("en-US")}). Its step is switched off so that the project opens: it is still in History.`, [{ id: "ok", label: "OK", primary: true }]);
     }
-    this.setTool(null);
-    this.setSection(null);
-    this.isolate(null);
-    const was = this.projectId;
-    const wasEmpty = !this.projectKept && !this.store.features.length;
-    if (this.projectId) await this.keepInLibrary(JSON.stringify(this.store.doc), true);
     const kept = (await libraryEntries()).some((e) => e.id === id);
     await setCurrentProject(id);
     // The id and the document change together: an autosave due meanwhile went to the old project.
@@ -3883,6 +3953,7 @@ export class App implements AppContext {
     // In a tab of its own (the one left stays open in its tab).
     this.tabs.opened(id, was, wasEmpty);
     void this.sayStaleLinks();
+    return true;
   }
 
   /** File → Open: the projects kept on this device, and Open file… for any other. */
@@ -4117,7 +4188,7 @@ export class App implements AppContext {
   private async openKept(id: string): Promise<void> {
     const text = await projectText(id);
     // (A tab of a new project that had nothing in it yet: it was not kept - it opens empty again.)
-    if (!text && this.tabs.list().includes(id)) return this.switchProject(emptyDoc(), id);
+    if (!text && this.tabs.list().includes(id)) return void (await this.switchProject(emptyDoc(), id));
     if (!text) return this.ui.toast("That project couldn't be read", "error");
     try {
       await this.switchProject(parseProject(text), id);
@@ -4127,6 +4198,9 @@ export class App implements AppContext {
   }
 
   private async downloadKept(id: string): Promise<void> {
+    // The open one as it is now: its copy in the library is from when the window opened (a name given to it there
+    // since came out as the old one, in the file's name and in it).
+    if (id === this.projectId) return this.save();
     const text = await projectText(id);
     const e = (await libraryEntries()).find((x) => x.id === id);
     if (text && e) download(new Blob([text], { type: "application/json" }), `${exportName(e.name, [], {})}.super`);
@@ -4254,12 +4328,13 @@ export class App implements AppContext {
     try {
       if (/\.(super|tessel|json)$/i.test(file.name)) {
         const doc = parseProject(await file.text());
-        doc.name = name;
+        doc.name = projectNameOf(name);
         const id = newProjectId();
         // (Its file: Save writes over it.)
         const h = fileHandles.get(file);
         if (h) linkTarget(id, { handle: h, name: h.name || file.name });
-        return await this.switchProject(doc, id);
+        await this.switchProject(doc, id);
+        return;
       }
       const doc = await importAsProject(this, file);
       if (!doc) return;
@@ -4291,7 +4366,7 @@ export class App implements AppContext {
     if (!curves.length) return this.ui.toast("That sketch is empty");
     // (SVG: for a laser cutter, a plotter, a drawing program - millimetres, the page just round the drawing.)
     const file = as === "svg" ? new Blob([sketchToSVG(curves, `${this.store.doc.name} - ${sk.name}`)], { type: "image/svg+xml" }) : new Blob([sketchToDXF(curves)], { type: "application/dxf" });
-    void this.deliver(file, `${this.store.doc.name} - ${sk.name}.${as}`, how);
+    void this.deliver(file, `${fileNameOf(`${this.store.doc.name} - ${sk.name}`)}.${as}`, how);
     this.ui.toast(`Exported “${sk.name}” as ${as.toUpperCase()}`);
   }
 
@@ -4408,7 +4483,7 @@ export class App implements AppContext {
         files.push({ name: fileName(b.id, b.name), data: new Uint8Array(await blob.arrayBuffer()) });
       }
       const out = await zip(files);
-      await this.deliver(new Blob([out], { type: "application/zip" }), `${this.store.doc.name} - ${bodies.length} ${bodies.length === 1 ? "body" : "bodies"}.zip`, "download");
+      await this.deliver(new Blob([out], { type: "application/zip" }), `${fileNameOf(`${this.store.doc.name} - ${bodies.length} ${bodies.length === 1 ? "body" : "bodies"}`)}.zip`, "download");
       this.ui.toast(`${bodies.length} ${bodies.length === 1 ? "body" : "bodies"}, each its own ${format.toUpperCase()} file, in a ZIP`);
     } catch (err) {
       this.ui.toast(`Export failed: ${(err as Error).message}`, "error");

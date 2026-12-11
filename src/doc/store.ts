@@ -167,6 +167,10 @@ export class DocStore {
       if (plan.keep && saved) await keepAside(saved, plan.keep);
     }
     this.projectId = id;
+    // The open project's copy is there but not on the list of projects (the list damaged, or written by another tab
+    // at that moment): it opens, and goes back on the list. An empty project opened in its place, and its first
+    // change was saved over that copy.
+    if (from === "none" && id && (await projectText(id))) from = "library";
     const text = from === "autosave" ? saved : from === "library" && id ? await projectText(id) : null;
     if (text) {
       try {
@@ -432,6 +436,10 @@ export class DocStore {
     this.transientBase = null;
     this.undoStack = [];
     this.redoStack = [];
+    // The big values the last project's undo steps held (its imports, its images): nothing refers to them now. They
+    // stayed in memory until the page was reloaded, megabytes more for each project opened.
+    bigById.clear();
+    idOfBig.clear();
     this.lastMerge = null;
     this.untouched = true;
     this.changed();
@@ -823,6 +831,33 @@ export async function idbSetAll(pairs: [string, string][]): Promise<boolean> {
       const t = d.transaction("kv", "readwrite");
       for (const [key, value] of pairs) t.objectStore("kv").put(value, key);
       // (A refused write was taken as done: the project was marked saved, and its newest work lost at the next start.)
+      t.oncomplete = () => resolve(true);
+      t.onerror = t.onabort = () => resolve(false);
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+/**
+ * A key read, changed and written back in one write: another tab's write cannot come between the reading and the
+ * writing. `change` is given what is there (null: nothing). False: not written.
+ */
+export async function idbUpdate(key: string, change: (was: string | null) => string): Promise<boolean> {
+  const d = await db();
+  if (!d) return true;
+  return new Promise<boolean>((resolve) => {
+    try {
+      const t = d.transaction("kv", "readwrite");
+      const s = t.objectStore("kv");
+      const req = s.get(key);
+      req.onsuccess = () => {
+        try {
+          s.put(change((req.result as string) ?? null), key);
+        } catch {
+          t.abort();
+        }
+      };
       t.oncomplete = () => resolve(true);
       t.onerror = t.onabort = () => resolve(false);
     } catch {

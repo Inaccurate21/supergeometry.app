@@ -229,7 +229,12 @@ function start(): void {
   document.documentElement.lang = "pl";
   document.title = tr(document.title);
   const go = () => {
-    element(document.body);
+    // (A stand-in page in a test has no real elements to walk.)
+    try {
+      element(document.body);
+    } catch {
+      return;
+    }
     new MutationObserver((list) => {
       for (const m of list) {
         if (m.type === "characterData") textNode(m.target as Text);
@@ -252,4 +257,5 @@ function start(): void {
   else document.addEventListener("DOMContentLoaded", go, { once: true });
 }
 
-if (lang !== "en" && typeof document !== "undefined" && typeof MutationObserver !== "undefined") start();
+// (Only on a real page: tests give a stand-in document with little of one.)
+if (lang !== "en" && typeof document !== "undefined" && typeof MutationObserver !== "undefined" && typeof document.createTreeWalker === "function") start();

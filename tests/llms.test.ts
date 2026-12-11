@@ -283,6 +283,8 @@ const build = async (features: unknown[], body: string) => after(features as Fea
     ["a rectangle 0 wide", plate({}, { w: 0 }), `"entities.0.w"`],
     ["a plane's height that is not a number", [sk("s", [R()], "XY@ten"), plate()[1]], `No plane "XY@ten"`],
     ["a round's radius with its unit", [...plate(), { type: "fillet", radius: "2mm", edges: [{ body: "plate", mid: [30, 20, 3], dir: [0, 0, 1], length: 6 }] }], `Step 3 (fillet): "radius"`],
+    ["a plane that faces no way", [sk("s", [R()], { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 0] }), plate()[1]], `Step 1 ("s", sketch): "plane.normal" must have a length`],
+    ["an edge without its direction", [...plate(), { type: "fillet", radius: 2, edges: [{ body: "plate", mid: [30, 20, 3], length: 6 }] }], `Step 3 (fillet): "edges.0.dir"`],
     ["a hole at a point of two numbers", [...plate(), { type: "hole", face: top, at: [10, 10], size: "M4" }], `Step 3 (hole): "at"`],
     ["a shell's wall as text", [...plate(), { type: "shell", body: "plate", thickness: "2", faces: [] }], `Step 3 (shell): "thickness"`],
     ["a shell with no faces list", [...plate(), { type: "shell", body: "plate", thickness: 2 }], `"faces"`],
@@ -310,6 +312,57 @@ const build = async (features: unknown[], body: string) => after(features as Fea
   check("sg.change refuses a distance with its unit, and the step keeps its 6", said.includes(`"distance"`) && (app.store.doc.features[1] as any).distance === 6, said);
   r = await sg.change("plate", { distance: 8 });
   check("sg.change of the distance to 8: a plate 8 thick", r.ok && near(r.bodies[0].volume, 19200, 1e-6), r);
+  // A change leaves what it does not give as the step has it. A cut made deeper became a body of its own (the short
+  // form's "no mode: new"); a hole moved was refused for want of a size, and one given another size lost its
+  // counterbore and its depth.
+  const stepOf = (id: string) => app.store.doc.features.find((f: any) => f.id === id);
+  r = await sg.add(sk("s3", [{ id: "c", kind: "circle", center: [0, 0], radius: 5 }], "XY@8"), { id: "pocket", type: "extrude", source: { sketch: "s3", regions: ["c"] }, distance: -3, mode: "cut", target: "plate" });
+  r = await sg.change("pocket", { distance: -4 });
+  check("sg.change of a cut's distance: still a cut, 4 deep", r.ok && stepOf("pocket").mode === "cut" && r.bodies.length === 2 && near(r.bodies[0].volume, 19200 - Math.PI * 100, 1e-3), r);
+  const top8 = { body: "plate", center: [0, 0, 8], normal: [0, 0, 1], area: 2400 - Math.PI * 25 };
+  r = await sg.add({ id: "h", type: "hole", face: top8, at: [20, 10, 8], size: "M4", head: "counterbore", depth: 6 });
+  r = await sg.change("h", { at: [-20, 10, 8] });
+  check("sg.change of a hole's place: moved, its size, counterbore and depth kept", r.ok && JSON.stringify(stepOf("h").at) === "[-20,10,8]" && stepOf("h").size === "M4" && stepOf("h").head === "counterbore" && stepOf("h").depth === 6 && stepOf("h").through === false, stepOf("h"));
+  r = await sg.change("h", { size: "M5" });
+  const h5 = stepOf("h");
+  check("sg.change of a hole's size to M5: M5's sizes, still a counterbore 6 deep where it was", r.ok && h5.diameter === 5.5 && h5.headDiameter === 10 && h5.headDepth === 5.4 && h5.head === "counterbore" && h5.depth === 6 && !h5.through && JSON.stringify(h5.at) === "[-20,10,8]", h5);
+  r = await sg.change("h", { diameter: 5 });
+  check("... then a diameter of 5: no screw's size any more", r.ok && stepOf("h").diameter === 5 && stepOf("h").size === undefined && stepOf("h").head === "counterbore", stepOf("h"));
+  // A whole project given to sg.make while the open one is empty: all of it, as when it opens as a new one (its
+  // units, body names and colours were dropped).
+  app.store.doc = emptyDoc();
+  r = await sg.make({ format: "super", version: 2, name: "Whole", units: "in", names: { plate: "Base" }, colors: { plate: "#ff0000" }, features: plate() });
+  const whole = app.store.doc;
+  check("sg.make of a whole project into the empty one: its units, names and colours too", r.ok && whole.units === "in" && whole.names.plate === "Base" && whole.colors?.plate === "#ff0000" && whole.name === "Whole", { units: whole.units, names: whole.names, colors: whole.colors });
+  (await import("../src/units")).setUnits("mm");
+  // Steps written without an id, one of them then removed: the next such step was refused as "already a step with
+  // the id" fillet2, an id it had not given.
+  app.store.doc = emptyDoc();
+  await sg.make(plate());
+  const ups = app.view.bodyList[0].edges.filter((e: any) => e.type === "LINE" && Math.abs(e.end[2] - e.start[2]) > 5).map((e: any) => ({ body: "plate", mid: e.mid, dir: [0, 0, 1], length: 6 }));
+  await sg.add({ type: "fillet", radius: 2, edges: [ups[0]] }, { type: "fillet", radius: 2, edges: [ups[1]] });
+  await sg.remove("fillet1");
+  said = "";
+  try { r = await sg.add({ type: "fillet", radius: 2, edges: [ups[2]] }); } catch (e) { said = (e as Error).message; }
+  check("a step without an id after one was removed: added, with an id of its own", !said && r.ok && new Set(app.store.doc.features.map((f: any) => f.id)).size === 4, said || app.store.doc.features.map((f: any) => f.id));
+  // A sketch's plane with a normal two long (or [1, 1, 0] for 45 degrees): every extrude of it came out that many
+  // times its distance.
+  app.store.doc = emptyDoc();
+  r = await sg.make([sk("s", [R()], { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 2] }), plate()[1]]);
+  check("a plane's normal written two long: the plate is still 6 thick", r.ok && near(r.bodies[0].volume, 14400, 1e-6) && near(r.bodies[0].size[2], 6, 1e-6), r);
+  app.store.doc = emptyDoc();
+  r = await sg.make([sk("s", [R()], { origin: [0, 0, 0], xDir: [0, 0, 1], normal: [1, 1, 0] }), plate()[1]]);
+  check("... a plane at 45 degrees written [1, 1, 0]: 6 thick too", r.ok && near(r.bodies[0].volume, 14400, 1e-3), r);
+  // Variables held to what the Variables window takes: a name like "2x", "my var" or "pi", a value like "abc", was
+  // set and answered ok - a variable no formula could use.
+  for (const [v, says] of [[{ "2x": 5 }, "Names use letters"], [{ "my var": 5 }, "Names use letters"], [{ pi: 3 }, "Names use letters"], [{ t: "abc" }, `"t" cannot be "abc"`], [{ a: "b", b: "a" }, "cannot be"]] as const) {
+    const before = JSON.stringify(app.store.doc.variables);
+    let said = "";
+    try { await sg.vars(v); } catch (e) { said = (e as Error).message; }
+    check(`sg.vars refuses ${JSON.stringify(v)}, saying why, and sets nothing`, said.includes(says) && JSON.stringify(app.store.doc.variables) === before, said);
+  }
+  r = await sg.vars({ t: "6 mm", w: "t * 2" });
+  check("sg.vars: a size with its unit and a formula of another are taken", r.ok && app.store.doc.variables.length === 2, app.store.doc.variables);
   // The page's complete examples pass the same checks, step by step.
   const types = new Set(Object.keys(LABELS));
   for (const [name, { doc }] of built) {

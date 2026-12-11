@@ -724,8 +724,12 @@ export abstract class FeatureOp<F extends Feature> implements Tool {
       return;
     }
     this.finished = true;
-    if (this.existing) this.app.store.update(this.feature.id, this.feature);
-    else {
+    if (this.existing) {
+      // What the tool took off the step goes from the saved step too (a pattern's Link switched off, a hole's screw
+      // size let go of). It was merged into the step as saved, and the old value came back at the tick.
+      const gone = Object.keys(this.existing).filter((k) => !(k in this.feature));
+      this.app.store.update(this.feature.id, { ...this.feature, ...Object.fromEntries(gone.map((k) => [k, undefined])) });
+    } else {
       // A new solid from sketches: the sketches step out of the way (the eye in Items brings them back).
       const f = this.feature as Feature;
       // An extrude: its sketch is hidden straight away (tap the eye to bring it

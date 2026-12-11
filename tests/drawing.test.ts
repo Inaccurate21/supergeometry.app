@@ -576,6 +576,14 @@ check("they sit on the rectangle around the view", spots.every((s) => s.y === 0 
     ids(drawnParts(on, ["b", "x"])) === "b" && ids(drawnParts(on, undefined)) === "a,b,c" && ids(drawnParts(on, [])) === "a,b,c" && drawnParts(on, ["x", "y"]).length === 0,
   );
 }
+{
+  // Control characters in a title, the title block fields, a note or a body's name: left out of the sheet (XML has
+  // no place for them; the saved SVG would not open). The rest is kept as typed.
+  const odd = "R&D <v2> \u0007bell\u0001 \u00e9 \u{1F600}";
+  const d = { ...emptyDoc(), name: "x", info: { author: odd, number: odd, revision: odd, company: odd }, drawing: { title: odd, titleBlock: "block" as const, notes: [{ id: "n", x: 20, y: 20, text: odd }] } };
+  const s = drawingSVG({ doc: d, views, parts: parts.map((p) => ({ ...p, name: odd })), date: new Date() }).svg;
+  check("odd characters in the title block, a note and a part's name: no control characters in the sheet, the rest escaped", !/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(s) && s.includes("R&amp;D &lt;v2&gt; bell \u00e9 \u{1F600}"));
+}
 
 if (failed) {
   console.log(`${failed} failed`);

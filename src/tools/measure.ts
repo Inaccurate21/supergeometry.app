@@ -9,7 +9,7 @@ import type { BodyMesh } from "../kernel/protocol";
 import { copyText, numberIn, sendToCalculator } from "../ui/calculator";
 import { icons } from "../ui/icons";
 import { el } from "../ui/ui";
-import { fmtLen, trim, UNIT_MM, UNIT_LABEL, units } from "../units";
+import { trim, UNIT_MM, UNIT_LABEL, units } from "../units";
 import type { ToolPointer } from "../view/input";
 import { filterHit, filterOptions } from "./selFilter";
 import { hitToSel, sameSel, type AppContext, type Sel, type Tool } from "./tool";
@@ -469,7 +469,7 @@ export class Measurer {
     const faces = sels.flatMap((s) => (s.kind === "face" ? [view.body(s.body)?.faces[s.face]] : [])).filter((f): f is NonNullable<typeof f> => !!f);
     if (faces.length > 1) out.push({ name: "Total area", value: fmtArea(faces.reduce((s, f) => s + f.area, 0)), at: middle(faces.map((f) => f.center)) });
     const edges = sels.flatMap((s) => (s.kind === "edge" ? [view.body(s.body)?.edges[s.edge]] : [])).filter((e): e is NonNullable<typeof e> => !!e);
-    if (edges.length > 1) out.push({ name: "Total length", value: fmtLen(edges.reduce((s, e) => s + e.length, 0)), at: middle(edges.map((e) => e.mid)) });
+    if (edges.length > 1) out.push({ name: "Total length", value: lenText(edges.reduce((s, e) => s + e.length, 0)), at: middle(edges.map((e) => e.mid)) });
     return out;
   }
 
@@ -482,15 +482,15 @@ export class Measurer {
     const m0 = this.nearestToo ? ((a.pieces && b.pieces ? nearest(a.pieces(), b.pieces()) : null) ?? closestPair(a.points(), b.points())) : null;
     // (A face with no triangles, a curve with no points: no nearest distance, only their centres'.)
     const m = m0 && Number.isFinite(m0.d) && m0.p && m0.q ? m0 : null;
-    if (m) out.push({ name: "Distance", value: fmtLen(m.d), at: mid(m.p, m.q), a: m.p, b: m.q });
-    if (!m || dist(a.anchor, b.anchor) - m.d > 1e-6) out.push({ name: "Distance (centres)", value: fmtLen(dist(a.anchor, b.anchor)), at: mid(a.anchor, b.anchor), a: a.anchor, b: b.anchor });
+    if (m) out.push({ name: "Distance", value: lenText(m.d), at: mid(m.p, m.q), a: m.p, b: m.q });
+    if (!m || dist(a.anchor, b.anchor) - m.d > 1e-6) out.push({ name: "Distance (centres)", value: lenText(dist(a.anchor, b.anchor)), at: mid(a.anchor, b.anchor), a: a.anchor, b: b.anchor });
     if (a.dir && b.dir) out.push(angleRow(this.ctx.view, a, b, sa, sb));
     if (this.deltas) {
       const d = sub(b.anchor, a.anchor);
       ["X", "Y", "Z"].forEach((n, i) => {
         const end = [...a.anchor] as Vec3;
         end[i] = b.anchor[i];
-        out.push({ name: `Δ${n}`, value: fmtLen(Math.abs(d[i])), at: mid(a.anchor, end), a: a.anchor, b: end });
+        out.push({ name: `Δ${n}`, value: lenText(Math.abs(d[i])), at: mid(a.anchor, end), a: a.anchor, b: end });
       });
     }
     return out;
@@ -568,31 +568,31 @@ export class Measurer {
       const l = len(d) || 1;
       dir = [d[0] / l, d[1] / l, d[2] / l];
       anchor = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
-      rows.push({ name: "Length", value: fmtLen(len(d)), at: anchor, a, b });
+      rows.push({ name: "Length", value: lenText(len(d)), at: anchor, a, b });
       const ang = (Math.atan2(e.b[1] - e.a[1], e.b[0] - e.a[0]) * 180) / Math.PI;
       rows.push({ name: "Angle to X", value: `${trim(((ang % 180) + 180) % 180, 2)}°`, at: anchor });
     } else if (e.kind === "circle") {
       anchor = w(e.center);
       const a = w([e.center[0] - e.radius, e.center[1]]);
       const b = w([e.center[0] + e.radius, e.center[1]]);
-      rows.push({ name: "Diameter", value: `Ø ${fmtLen(2 * e.radius)}`, at: anchor, a, b });
-      rows.push({ name: "Radius", value: `R ${fmtLen(e.radius)}`, at: b, a: anchor, b });
-      rows.push({ name: "Circumference", value: fmtLen(2 * Math.PI * e.radius), at: b });
+      rows.push({ name: "Diameter", value: `Ø ${lenText(2 * e.radius)}`, at: anchor, a, b });
+      rows.push({ name: "Radius", value: `R ${lenText(e.radius)}`, at: b, a: anchor, b });
+      rows.push({ name: "Circumference", value: lenText(2 * Math.PI * e.radius), at: b });
       rows.push({ name: "Area", value: fmtArea(Math.PI * e.radius * e.radius), at: anchor });
       rows.push(...this.placeRows(anchor, "Centre"));
     } else if (e.kind === "arc" && pts.length >= 3) {
-      rows.push({ name: "Length", value: fmtLen(length), at: mid });
+      rows.push({ name: "Length", value: lenText(length), at: mid });
       const r = circumradius(w(e.a), w(e.m), w(e.b));
-      if (r) rows.push({ name: "Radius", value: `R ${fmtLen(r)}`, at: mid });
+      if (r) rows.push({ name: "Radius", value: `R ${lenText(r)}`, at: mid });
       const c = circumcentre(w(e.a), w(e.m), w(e.b));
       if (c) rows.push(...this.placeRows(c, "Centre"));
     } else if (e.kind === "rect") {
       anchor = w(e.center);
-      rows.push({ name: "Width × height", value: `${trim(e.w / u, 3)} × ${fmtLen(e.h)}`, at: anchor });
-      rows.push({ name: "Perimeter", value: fmtLen(length), at: anchor });
+      rows.push({ name: "Width × height", value: `${trim(e.w / u, 3)} × ${lenText(e.h)}`, at: anchor });
+      rows.push({ name: "Perimeter", value: lenText(length), at: anchor });
       rows.push({ name: "Area", value: fmtArea(e.w * e.h), at: anchor });
       rows.push(...this.placeRows(anchor, "Centre"));
-    } else rows.push({ name: "Length", value: fmtLen(length), at: mid });
+    } else rows.push({ name: "Length", value: lenText(length), at: mid });
     const segs = (): Pieces => {
       const c: number[] = [];
       for (const pl of polys) for (let i = 1; i < pl.length; i++) c.push(...w(pl[i - 1]), ...w(pl[i]));
@@ -619,8 +619,8 @@ export class Measurer {
       if (f.round) {
         const r = f.round.r;
         const across = acrossCylinder(b, s.face, r, f.round.hole, f.center);
-        rows.push({ name: f.round.hole ? "Diameter · hole" : "Diameter", value: `Ø ${fmtLen(2 * r)}`, at: across?.mid ?? f.center, ...(across ? { a: across.a, b: across.b } : {}) });
-        rows.push({ name: "Radius", value: `R ${fmtLen(r)}`, at: across?.b ?? f.center, ...(across ? { a: across.mid, b: across.b } : {}) });
+        rows.push({ name: f.round.hole ? "Diameter · hole" : "Diameter", value: `Ø ${lenText(2 * r)}`, at: across?.mid ?? f.center, ...(across ? { a: across.a, b: across.b } : {}) });
+        rows.push({ name: "Radius", value: `R ${lenText(r)}`, at: across?.b ?? f.center, ...(across ? { a: across.mid, b: across.b } : {}) });
       }
       rows.push(...this.placeRows(f.center, "Centre"));
       return { what: `Face picked · ${niceType(f.type)}`, rows, anchor: f.center, points: () => facePoints(b, s.face), pieces: () => trianglesOf(b, g?.start ?? 0, g?.count ?? 0), dir: f.plane ? f.normal : undefined };
@@ -629,13 +629,13 @@ export class Measurer {
       const e = b.edges[s.edge];
       const g = b.edgeGroups.find((x) => x.edge === s.edge);
       const pts = edgePoints(b, g);
-      const rows: Row[] = [{ name: "Length", value: fmtLen(e.length), at: e.mid, ...(e.type === "LINE" ? { a: e.start, b: e.end } : {}) }];
+      const rows: Row[] = [{ name: "Length", value: lenText(e.length), at: e.mid, ...(e.type === "LINE" ? { a: e.start, b: e.end } : {}) }];
       let centre: Vec3 | null = null;
       if (e.type === "CIRCLE" && pts.length >= 3) {
         const [p0, p1, p2] = [pts[0], pts[Math.floor(pts.length / 3)], pts[Math.floor((2 * pts.length) / 3)]];
         const r = circumradius(p0, p1, p2);
         centre = circumcentre(p0, p1, p2);
-        if (r) rows.push({ name: "Radius", value: `R ${fmtLen(r)}`, at: e.mid }, { name: "Diameter", value: `Ø ${fmtLen(2 * r)}`, at: e.mid });
+        if (r) rows.push({ name: "Radius", value: `R ${lenText(r)}`, at: e.mid }, { name: "Diameter", value: `Ø ${lenText(2 * r)}`, at: e.mid });
       }
       rows.push(...this.placeRows(centre ?? e.mid, centre ? "Centre" : "Middle"));
       return { what: `Edge picked · ${niceType(e.type)}`, rows, anchor: centre ?? e.mid, points: () => pts, pieces: () => (g ? kept(b.edgePositions, b.edgePositions, `e${g.start}:${g.count}`, () => linePieces(b.edgePositions, g.start, g.count)) : prepare({ k: 2, c: new Float64Array(0) })), dir: e.type === "LINE" ? e.dir : undefined };
@@ -652,7 +652,7 @@ export class Measurer {
     return {
       what: "Body picked",
       rows: [
-        { name: "Size (X × Y × Z)", value: `${trim((max[0] - min[0]) / UNIT_MM[units()], 3)} × ${trim((max[1] - min[1]) / UNIT_MM[units()], 3)} × ${fmtLen(max[2] - min[2])}`, at: center },
+        { name: "Size (X × Y × Z)", value: `${figures((max[0] - min[0]) / UNIT_MM[units()])} × ${figures((max[1] - min[1]) / UNIT_MM[units()])} × ${lenText(max[2] - min[2])}`, at: center },
         { name: "Surface area", value: fmtArea(area), at: center },
         // (Not closed - a mesh with a hole, a sheet: it holds no volume; the figure worked out for it meant nothing.)
         { name: "Volume", value: b.openEdges?.length ? "none - it is not closed" : fmtVolume(volume), at: center },
@@ -815,6 +815,11 @@ export function marked(view: Viewport, s: PinOf): PinOf {
     const e = b.edges[s.edge];
     return { ...bare, at: e.mid, dir: e.dir, size: e.length };
   }
+  // (A point too, by where it is: points are numbered anew when the body changes anywhere.)
+  if (s.kind === "vertex" && s.vertex !== undefined) {
+    const v = view.vertexOf(s.body, s.vertex);
+    if (v) return { ...bare, at: v };
+  }
   return bare;
 }
 
@@ -827,6 +832,20 @@ export function marked(view: Viewport, s: PinOf): PinOf {
 export function found(view: Viewport, o: PinOf): PinOf | null {
   const b = view.body(o.body);
   if (!b) return null;
+  // A point: the body's point nearest where it was, if one is near. By its number alone, a round put on another edge
+  // of the block numbered the points anew, and a pin from a corner measured from another corner.
+  if (o.kind === "vertex") {
+    if (!o.at) return marked(view, o);
+    let best = { i: -1, d: Infinity };
+    for (let i = 0; ; i++) {
+      const v = view.vertexOf(o.body, i);
+      if (!v) break;
+      const d = dist(v, o.at);
+      if (d < best.d) best = { i, d };
+    }
+    if (best.i < 0 || best.d > 0.1 * span(b)) return null;
+    return marked(view, { ...o, vertex: best.i });
+  }
   if (o.kind !== "face" && o.kind !== "edge") return o;
   // (A pin from before it kept these: by its number, and marked from here on.)
   if (!o.at || !o.dir || o.size === undefined) return marked(view, o);
@@ -1499,6 +1518,14 @@ function volume(p: Float32Array, indices: Uint32Array): number {
     v += (p[a] * (p[c + 1] * p[d + 2] - p[c + 2] * p[d + 1]) - p[a + 1] * (p[c] * p[d + 2] - p[c + 2] * p[d]) + p[a + 2] * (p[c] * p[d + 1] - p[c + 1] * p[d])) / 6;
   }
   return Math.abs(v);
+}
+
+/**
+ * A length in the project's unit: three decimals, or three figures below 1 (a 0.3 mm gap in a project in metres said
+ * 0 m, in feet 0.001 ft). What is less than a millionth of a mm is 0: two faces that touch, not 1e-9.
+ */
+function lenText(mm: number): string {
+  return `${Math.abs(mm) < 1e-6 ? "0" : figures(mm / UNIT_MM[units()])} ${UNIT_LABEL[units()]}`;
 }
 
 function fmtArea(mm2: number): string {

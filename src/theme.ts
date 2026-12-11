@@ -92,4 +92,4 @@ function applyAccent(c: string): void {
   window.dispatchEvent(new CustomEvent("sg-accent", { detail: c }));
 }
 
-if (typeof document !== "undefined" && document.documentElement) applyAccent(accent());
+if (typeof document !== "undefined" && typeof document.documentElement?.style?.removeProperty === "function") applyAccent(accent());

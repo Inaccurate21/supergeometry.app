@@ -154,6 +154,9 @@ export class ItemsPanel {
       Joints: (d.joints ?? []).map((j) => ({ id: j.id, name: j.name, icon: "assembly" as IconName, open: () => this.h.openJoints(), remove: () => this.store.commit((x) => (x.joints = (x.joints ?? []).filter((y) => y.id !== j.id))) })),
     };
     const byId = new Map(Object.values(rows).flat().map((r) => [r.id, r]));
+    // Ticks of what is gone (undone, deleted, or of the project open before) don't count: the bar offered a folder of
+    // them, and the folder made in another project held that one's bodies.
+    for (const id of this.checked) if (!byId.has(id)) this.checked.delete(id);
 
     // Each kind folds away under its heading (a long list of sketches and
     // planes buried the bodies).

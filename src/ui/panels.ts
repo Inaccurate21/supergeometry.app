@@ -6,6 +6,7 @@
 // app open them.)
 
 import { customCount, showKeys } from "./keysWindow";
+import { fileNameOf } from "../doc/exportName";
 import { newViewName, type SavedView, type Units, type Vec3 } from "../doc/types";
 import type { DocStore } from "../doc/store";
 import { MOUSE_PRESETS, mousePreset, settings, type Settings } from "../settings";
@@ -86,7 +87,8 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
       input.value = String(s.gridLocked ? s.gridStep : +view.grid.step.toPrecision(6));
       input.addEventListener("change", () => {
         const v = Number(input.value);
-        if (v > 0) settings.set("gridStep", v);
+        // (Not a size: "1e999" was kept as no size at all, and every point drawn on the grid went to no place.)
+        if (v > 0 && Number.isFinite(v)) settings.set("gridStep", v);
       });
       stepRow.append(input);
       host.append(stepRow);
@@ -312,7 +314,7 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
       if (!blob) return;
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = `${store.doc.name} ${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.png`;
+      a.download = `${fileNameOf(`${store.doc.name} ${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}`)}.png`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
       ui.toast("Screenshot saved");

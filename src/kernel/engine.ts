@@ -1771,6 +1771,11 @@ async function run(features: Feature[], saved = false) {
           }
           // (The kernel's own error: what it says chooses the words, where they tell more; then it is let go.)
           entry.error = kernelRefusal(f.type, err) ?? errorText(err);
+          // A body swept round a sharp corner of its path (a bent rod, rounded or mitred there) can't be hollowed, at any
+          // thickness: "try a smaller thickness" or "a thinner wall" was all that was said.
+          // (A ring swept so: said plainly, not told to sweep a ring, which it is.)
+          const swept = f.type === "shell" ? sweptRoundCorner(ctx.bodies.get(f.body), ctx) : null;
+          if (swept) entry.error = sweptRing(features.find((g) => g.id === swept), ctx) ? SHELL_RING_CORNER : SHELL_SWEEP_CORNER;
           letGo(err);
           const sketches = f.type === "sketch" ? new Noted("sketches", ctx.sketches) : ctx.sketches;
           if (f.type === "sketch") Map.prototype.set.call(sketches, f.id, { ...f, boundary: [] });
@@ -2276,7 +2281,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       if (parallel) {
         const src = sourceFaces(f.source, ctx);
         const facing = place ? norm(spine.tangentAt(dist(src[0].face.center.toTuple() as Vec3, spine.startPoint.toTuple() as Vec3) <= dist(src[0].face.center.toTuple() as Vec3, spine.endPoint.toTuple() as Vec3) ? 0 : 1).toTuple() as Vec3) : norm(src[0]?.normal ?? [0, 0, 1]);
-        if (runsAcross(spine, facing) > 0.02) throw new Error("Facing the same way, the profile slides along its own plane on part of this path and has no thickness there - turn the profile to face along that part, or set Orientation to Normal to path");
+        // (Or where the path turns back past square to the profile - round a ring, round a U: the profile slides through
+        // its own plane there and the sweep folds back over itself. It was said as the body turning inside out.)
+        if (runsAcross(spine, facing) > 0.02 || turnsBack(spine, facing)) throw new Error("Facing the same way, the profile slides along its own plane on part of this path and has no thickness there - turn the profile to face along that part, or set Orientation to Normal to path");
       }
       // One profile along one path is one solid. Round a sharp corner of the
       // path a profile that changes size, or turns as it goes, came out in two
@@ -6213,6 +6220,14 @@ function threadTarget(body: Shape3D, f: Extract<Feature, { type: "thread" }>): F
   } catch {
     // Never a round face (a flat one picked): threadFace says threads go on round faces.
     if (!f.round) return resolveFace(body, f.face);
+    // The very face picked, made by the same step from the same sketch circle, only much wider or narrower now: an
+    // M10 shank's circle made 4 across said the face the thread was cut on was gone.
+    const steps = f.face.step && f.face.curve ? faceSteps(body) : undefined;
+    const origins = steps ? faceOrigins(body) : undefined;
+    if (steps && origins) {
+      const same = body.faces.filter((g, i) => steps[i] === f.face.step && origins[i] === f.face.curve && g.geomType === "CYLINDRE" && (cylinderOf(g)?.s ?? 0) < 0 === f.round!.hole);
+      if (same.length === 1) return same[0];
+    }
     throw new Error(f.round.hole ? "The hole it was cut in is gone" : "The round face it was cut on is gone");
   }
 }
@@ -6526,6 +6541,28 @@ const STRETCHED_SHELL =
 
 /** A shell in pieces: what was cut into the opened face hung from that face alone. */
 const SHELL_LOOSE = "Opening this face would leave what is cut into it (a pocket, a blind hole) standing loose from the rest - open another face";
+const SHELL_SWEEP_CORNER = "Shell can't hollow a sweep round a sharp corner of its path - sweep a ring instead (a circle with a smaller circle inside it as the profile), or round the corner in the path's sketch";
+
+const SHELL_RING_CORNER = "Shell can't hollow a sweep round a sharp corner of its path - this one is hollow already, its profile a ring";
+
+/** A body made by a sweep whose path has a sharp corner: that sweep's step (null: none). */
+function sweptRoundCorner(body: Shape3D | undefined, ctx: Ctx): string | null {
+  if (!body) return null;
+  const steps = new Set(faceSteps(body) ?? []);
+  for (const [id, spine] of ctx.sweeps) if (steps.has(id) && sharpCorners(spine)) return id;
+  return null;
+}
+
+/** Is this a sweep of a profile with a hole in it (a ring)? */
+function sweptRing(f: Feature | undefined, ctx: Ctx): boolean {
+  if (f?.type !== "sweep") return false;
+  try {
+    return sourceFaces(f.source, ctx).some(({ face }) => face.clone().innerWires().length > 0);
+  } catch {
+    return false;
+  }
+}
+
 const WALLS_CLASH =
   "Walls this thick don't fit everywhere: somewhere two faces are closer together than two walls (a hole near a side, a pocket near a hole), and their walls would run into each other - try a thinner wall";
 
@@ -7790,8 +7827,69 @@ function withHoles(src: ExtrudeSource, ctx: Ctx, make: (w: Wire, outer: Wire) =>
     const body = make(w, w);
     const cuts = (holes[i] ?? []).map((h) => make(h, w));
     // (`round`: along a path that closes on itself. Each hole is then a tube closed on itself inside the body.)
-    return cuts.length ? ((round && voided(body, cuts)) || body.cut(fuseAll(cuts))) : body;
+    // (Along an open path: put together from the faces where that works, see hollowed.)
+    return cuts.length ? ((round ? voided(body, cuts) : hollowed(body, cuts)) || body.cut(fuseAll(cuts))) : body;
   });
+}
+
+/**
+ * A profile with holes swept along an open path (a tube): the outline's sweep with each hole's sweep taken out, put
+ * together from their faces - the outline's sides, each hole's sides turned inside out, and the two ends with the
+ * holes' ends in them. Cut out, a tube along a path through space (a 3D sketch's spline) took 15 s, and one wound
+ * round as a coil was refused as leaving nothing solid. Null: not that (a hole's two ends not found on the
+ * outline's ends, or the volume not the outline's less the holes').
+ */
+function hollowed(body: Shape3D, tubes: Shape3D[]): Shape3D | null {
+  const oc = getOC();
+  try {
+    const tol = sizeOf(body) * 1e-7 + 1e-9;
+    const ends = body.faces.filter((f) => f.geomType === "PLANE");
+    const holes: Wire[][] = ends.map(() => []);
+    const sides: Face[] = [];
+    for (const t of tubes) {
+      let found = 0;
+      for (const g of t.faces) {
+        if (g.geomType === "PLANE") {
+          const pg = planeOf(g);
+          const k = ends.findIndex((F) => {
+            const pf = planeOf(F);
+            return Math.abs(dot(pf.normal, pg.normal)) > 1 - 1e-9 && Math.abs(dot(sub(pg.origin, pf.origin), pf.normal)) < tol && measureArea(g) < measureArea(F);
+          });
+          if (k >= 0) {
+            holes[k].push(g.clone().outerWire());
+            found++;
+            continue;
+          }
+        }
+        sides.push(cast(g.wrapped.Reversed()) as Face);
+      }
+      if (found !== 2) return null;
+    }
+    const faces = body.faces.map((f) => {
+      const k = ends.findIndex((F) => F.isSame(f));
+      if (k < 0 || !holes[k].length) return f;
+      // (The holes' ends face the same way as the outline's: their outlines run its way round, so set as holes, turned.)
+      const mk = new oc.BRepBuilderAPI_MakeFace(f.clone().outerWire().wrapped, true);
+      const fix = new oc.ShapeFix_Face();
+      try {
+        for (const w of [...f.clone().innerWires(), ...holes[k]]) mk.Add(w.wrapped);
+        fix.Init(mk.Face());
+        fix.Perform(new oc.Message_ProgressRange());
+        fix.FixOrientation();
+        return cast(fix.Face()) as Face;
+      } finally {
+        fix.delete();
+        mk.delete();
+      }
+    });
+    const out = makeSolid([...faces, ...sides]) as unknown as Shape3D;
+    const want = Math.abs(volumeOf(body)) - tubes.reduce((sum, t) => sum + Math.abs(volumeOf(t)), 0);
+    const ok = want > 0 && shapeValid(out) && subShapes(out, "SOLID").length === 1 && !openEdges(out).length && Math.abs(Math.abs(volumeOf(out)) - want) <= want * 1e-5;
+    return ok ? out : null;
+  } catch (err) {
+    if (isFault(err)) throw err;
+    return null;
+  }
 }
 
 /**
@@ -8322,6 +8420,31 @@ function asCylinder(face: Face, cyl: { c: Vec3; a: Vec3; r: number }, size: numb
   }
 }
 
+/** A flat face rebuilt without its seam (see flatFaces): its other edges in loops, the biggest one outside. Null if they don't close up or it isn't the same face. */
+function seamlessFace(f: Face, seam: Edge[], tol: number): Face | null {
+  const left = f.edges.filter((e) => !seam.some((x) => x.isSame(e)));
+  const pt = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
+  const loops: Wire[] = [];
+  while (left.length) {
+    const run = [left.shift()!];
+    const start = pt(run[0].startPoint);
+    let end = pt(run[0].endPoint);
+    while (dist(start, end) > tol * 100) {
+      const k = left.findIndex((e) => dist(pt(e.startPoint), end) <= tol * 100 || dist(pt(e.endPoint), end) <= tol * 100);
+      if (k < 0) return null;
+      const [e] = left.splice(k, 1);
+      end = dist(pt(e.startPoint), end) <= tol * 100 ? pt(e.endPoint) : pt(e.startPoint);
+      run.push(e);
+    }
+    loops.push(assembleWire(run));
+  }
+  if (!loops.length) return null;
+  const across = (w: Wire) => len(sub(...(w.boundingBox.bounds as [Vec3, Vec3])));
+  loops.sort((a, b) => across(b) - across(a));
+  const out = makeFace(loops[0], loops.slice(1));
+  return Math.abs(measureArea(out) - measureArea(f)) <= Math.max(1e-9, measureArea(f) * 1e-6) ? out : null;
+}
+
 /**
  * Faces that are flat but not stored as planes - a straight side swept round
  * an arc is a "surface of revolution" - made planes: they merge with the flat
@@ -8338,9 +8461,14 @@ function flatFaces(s: Shape3D): Shape3D {
     if (f.geomType === "PLANE" || f.geomType === "CYLINDRE") return f;
     try {
       if (isFlat(f, tol)) {
+        // A flat face that runs round to meet itself (the top of a square swept round a closed path) has its seam, a
+        // line across it, twice in its outline. Made flat with that line still in, the line had a face on one side
+        // only: the ring was refused as torn open. Made from the curves round it alone.
+        const oc = getOC();
+        const seam = f.edges.filter((e) => oc.BRep_Tool.IsClosed(e.wrapped, f.wrapped));
         // (outerWire uses up the face it is asked of.)
-        const flat = makeFace(f.clone().outerWire(), f.clone().innerWires());
-        if (flat.geomType !== "PLANE") return f;
+        const flat = seam.length ? seamlessFace(f, seam, tol) : makeFace(f.clone().outerWire(), f.clone().innerWires());
+        if (!flat || flat.geomType !== "PLANE") return f;
         changed = true;
         return flat;
       }
@@ -8359,7 +8487,7 @@ function flatFaces(s: Shape3D): Shape3D {
   try {
     const solid = makeSolid(faces) as unknown as Shape3D;
     const v = Math.abs(volumeOf(s));
-    if (!shapeValid(solid) || Math.abs(Math.abs(volumeOf(solid)) - v) > Math.max(1e-9, v * 1e-6)) return s;
+    if (!shapeValid(solid) || Math.abs(Math.abs(volumeOf(solid)) - v) > Math.max(1e-9, v * 1e-6) || openEdges(solid).length > openEdges(s).length) return s;
     return unify(solid, size) as Shape3D;
   } catch {
     return s;
@@ -11831,6 +11959,22 @@ function runsAcross(spine: Wire, facing: Vec3): number {
     total += L;
   }
   return total > 0 ? across / total : 0;
+}
+
+/** Does the path run with `facing` on one part and against it on another (it turns back past square to it)? */
+function turnsBack(spine: Wire, facing: Vec3): boolean {
+  let fore = false;
+  let back = false;
+  // (Along the path the way it runs: a curve's own direction may be the other way.)
+  const pts = wirePoints(spine);
+  for (let k = 0; k + 1 < pts.length; k++) {
+    const step = sub(pts[k + 1], pts[k]);
+    if (len(step) < 1e-9) continue;
+    const d = dot(norm(step), facing);
+    if (d > 0.005) fore = true;
+    if (d < -0.005) back = true;
+  }
+  return fore && back;
 }
 
 /** Does a path have a sharp corner (two of its edges meeting at an angle)? */

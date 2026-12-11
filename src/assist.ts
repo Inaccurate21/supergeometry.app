@@ -12,6 +12,8 @@ import type { BodyMesh } from "./kernel/protocol";
 import { LABELS, parseProject } from "./doc/store";
 import { newProjectId } from "./doc/library";
 import { headFor, holeFor, screwSize } from "./doc/holeSizes";
+import { nameProblem } from "./doc/renameVariable";
+import { isValue, setVariables } from "./units";
 
 type V3 = [number, number, number];
 type Loose = Record<string, unknown>;
@@ -154,7 +156,7 @@ const CURVE_NEEDS: Record<string, [string, "p" | "n" | "ps"][]> = {
 };
 const point = (v: unknown) => Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === "number" && Number.isFinite(x));
 
-export function fullStep(step: Loose): Loose {
+export function fullStep(step: Loose, was?: Loose): Loose {
   const s: Loose = { ...step };
   const planeOf = (text: string) => {
     const [name, at] = text.split("@");
@@ -165,6 +167,13 @@ export function fullStep(step: Loose): Loose {
     return { ...p, origin: p.normal.map((n) => n * d) };
   };
   if (typeof s.plane === "string") s.plane = planeOf(s.plane);
+  // A sketch's plane written with directions not one long: made so. (Its normal [0, 0, 2] - or [1, 1, 0] for a plane
+  // at 45 degrees - made every extrude of the sketch that many times longer than its distance.)
+  const unit = (v: unknown) => {
+    const l = Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number") ? Math.hypot(...(v as number[])) : 0;
+    return l > 0 && Math.abs(l - 1) > 1e-12 ? (v as number[]).map((x) => x / l) : v;
+  };
+  if (s.type === "sketch" && obj(s.plane)) s.plane = { ...s.plane, xDir: unit(s.plane.xDir), normal: unit(s.plane.normal) };
   // A mirror's plane the same short way as a sketch's.
   const op = s.op as Loose | undefined;
   if (s.type === "transform" && op && typeof op === "object" && op.kind === "mirror" && typeof op.plane === "string") s.op = { ...op, plane: planeOf(op.plane) };
@@ -189,16 +198,33 @@ export function fullStep(step: Loose): Loose {
       if (bad.length) throw new Error(`Sketch "${s.id ?? s.name ?? ""}": the ${e.kind} "${e.id ?? ""}" needs ${need.map(([k, t]) => `${k}${t === "p" ? " [x, y]" : t === "n" ? " (a number)" : " [[x, y], ...]"}`).join(", ")}${e.kind === "arc" ? " (a: start, m: any point on it, b: end)" : ""}.`);
     }
   }
-  if (s.type === "extrude" && s.mode === undefined) s.mode = "new";
-  if (s.type === "hole") {
-    const head = (s.head as "none" | "counterbore" | "countersink" | undefined) ?? "none";
-    const screw = screwSize(s.size as string | undefined);
-    if (s.size !== undefined && !screw) throw new Error(`No screw size "${s.size}": M2, M2.5, M3, M4, M5, M6, M8, M10, M12 (or give "diameter").`);
-    const sizes = screw ? holeFor(screw, head) : typeof s.diameter === "number" ? { diameter: s.diameter, ...headFor(s.diameter, head) } : null;
+  // `was`: the step a change is made to - what the change does not give is its own, not a default. (sg.change of a
+  // cut's distance made it a new body; of a hole's place, it was refused for want of a size; of its size, its
+  // counterbore and its depth went.)
+  if (s.type === "extrude" && s.mode === undefined && !was) s.mode = "new";
+  if (s.type === "hole" && (!was || ["size", "diameter", "head", "depth", "through"].some((k) => k in s))) {
+    const w = was ?? {};
+    const head = (s.head as "none" | "counterbore" | "countersink" | undefined) ?? (w.head as "none" | "counterbore" | "countersink" | undefined) ?? "none";
+    // (A diameter given alone is no screw's.)
+    const named = (s.size ?? (s.diameter !== undefined ? undefined : w.size)) as string | undefined;
+    const screw = screwSize(named);
+    if (named !== undefined && !screw) throw new Error(`No screw size "${named}": M2, M2.5, M3, M4, M5, M6, M8, M10, M12 (or give "diameter").`);
+    const diameter = s.diameter ?? (screw ? undefined : w.diameter);
+    const sizes = screw ? holeFor(screw, head) : typeof diameter === "number" ? { diameter, ...headFor(diameter, head) } : null;
     if (!sizes) throw new Error(`A hole needs "size" (like "M4") or "diameter".`);
-    const face = s.face as { center?: number[] } | undefined;
-    const through = s.through ?? s.depth === undefined;
-    Object.assign(s, { head, through, depth: s.depth ?? 10, ...sizes, ...(s.diameter !== undefined ? { diameter: s.diameter } : {}), ...(s.headDiameter !== undefined ? { headDiameter: s.headDiameter } : {}), ...(s.headDepth !== undefined ? { headDepth: s.headDepth } : {}), at: s.at ?? face?.center });
+    const face = (s.face ?? w.face) as { center?: number[] } | undefined;
+    const through = s.through ?? (s.depth !== undefined ? false : was ? w.through : true);
+    const keep = was && !["size", "diameter", "head"].some((k) => k in s);
+    Object.assign(s, {
+      head,
+      through,
+      depth: s.depth ?? w.depth ?? 10,
+      ...(keep ? {} : { size: screw ? screw.name : undefined, ...sizes }),
+      ...(s.diameter !== undefined ? { diameter: s.diameter } : {}),
+      ...(s.headDiameter !== undefined ? { headDiameter: s.headDiameter } : {}),
+      ...(s.headDepth !== undefined ? { headDepth: s.headDepth } : {}),
+      at: s.at ?? w.at ?? face?.center,
+    });
   }
   return s;
 }
@@ -246,6 +272,7 @@ export function checkStep(s: Loose, at: number, steps: Map<string, string>, bodi
   const plane = (v: unknown, field: string) => {
     if (!obj(v)) no(field, `must be "XY", "XZ", "YZ" (or "XY@10") or { origin, xDir, normal }`, v);
     for (const k of ["origin", "xDir", "normal"]) vector(v as Loose, k, `${field}.${k}`);
+    if (!(Math.hypot(...((v as Loose).normal as number[])) > 0)) no(`${field}.normal`, "must have a length (it is the way the plane faces)", (v as Loose).normal);
   };
   const axis = (v: unknown, field: string) => {
     if (!obj(v)) no(field, "must be { origin: [x, y, z], dir: [x, y, z] }", v);
@@ -320,7 +347,8 @@ export function checkStep(s: Loose, at: number, steps: Map<string, string>, bodi
     case "fillet":
     case "chamfer":
       number(s, "radius", "radius", false, (x) => x > 0, "a number more than 0 (mm)");
-      refs(s.edges, "edges", [["body", ""], ["mid", ""]]);
+      // (Its direction too: an edge without one passed, and the step said its saved values were damaged.)
+      refs(s.edges, "edges", [["body", ""], ["mid", ""], ["dir", ""]]);
       break;
     case "hole":
       face(s.face, "face");
@@ -398,7 +426,11 @@ export function assistMethods(app: App, idle: () => Promise<boolean>) {
       checkStep(s, i + 1, ids, shown, types, curves);
       const label = s.type[0].toUpperCase() + s.type.slice(1);
       let n = taken.filter((f) => f.type === s.type).length + 1;
-      const id = typeof s.id === "string" && s.id ? s.id : `${s.type}${n}`;
+      // (One made up for a step written without one: past those taken. A step removed from the middle left its number
+      // to the next, and the next such step was refused as "already a step with the id" it had not given.)
+      let free = n;
+      while (taken.some((f) => f.id === `${s.type}${free}`)) free++;
+      const id = typeof s.id === "string" && s.id ? s.id : `${s.type}${free}`;
       if (taken.some((f) => f.id === id)) throw new Error(`Step ${i + 1}: there is already a step with the id "${id}". Use sg.change("${id}", {...}) to change it, or another id.`);
       ids.set(id, s.type);
       if (s.type === "sketch" && Object.keys(s).every((k) => PLAIN_SKETCH.has(k) || (k === "boundary" && !(s.boundary as unknown[] | undefined)?.length))) curves.set(id, new Set((s.entities as Loose[]).map((e) => e.id as string)));
@@ -468,6 +500,11 @@ export function assistMethods(app: App, idle: () => Promise<boolean>) {
       const doc = parseProject(JSON.stringify({ format: "super", version: 2, ...given, name: name ?? (given.name as string) ?? "Untitled", features: list }));
       if (!features().length) {
         app.store.commit((d) => {
+          // (A whole project: all of it, as when it opens as a new one - its units, body names and colours went.)
+          if (!Array.isArray(steps)) {
+            const { name: _name, ...rest } = doc;
+            Object.assign(d, rest);
+          }
           d.features = doc.features;
           d.variables = doc.variables;
           if (name ?? given.name) d.name = doc.name;
@@ -495,7 +532,7 @@ export function assistMethods(app: App, idle: () => Promise<boolean>) {
         const at = d.features.findIndex((x) => x.id === id);
         const f = d.features[at] as unknown as Loose;
         const was = structuredClone(f);
-        const full = fullStep({ ...patch, type: f.type });
+        const full = fullStep({ ...patch, type: f.type }, was);
         for (const [k, v] of Object.entries(full)) {
           if (k === "type" || k === "id") continue;
           setAt(f, k, v);
@@ -531,6 +568,25 @@ export function assistMethods(app: App, idle: () => Promise<boolean>) {
 
     /** Set variables: sg.vars({ t: 6, w: "t * 10" }). A new name is added; null deletes one. */
     async vars(values: Record<string, number | string | null>) {
+      // Each held to what the Variables window takes, before anything is set: a name like "2x", "my var" or "pi",
+      // or a value like "abc", was set and answered ok - a variable no formula could use.
+      const was = app.store.doc.variables ?? [];
+      const next = [...was];
+      for (const [name, v] of Object.entries(values)) {
+        const i = next.findIndex((x) => x.name === name);
+        if (v === null) {
+          if (i >= 0) next.splice(i, 1);
+          continue;
+        }
+        const problem = i >= 0 ? null : nameProblem({ ...app.store.doc, variables: next }, "", name);
+        if (problem) throw new Error(`sg.vars: no variable "${name}": ${problem}.`);
+        if (i >= 0) next[i] = { ...next[i], expr: String(v) };
+        else next.push({ name, expr: String(v) });
+      }
+      setVariables(next);
+      const bad = next.find((x) => x.name in values && !isValue(x.expr));
+      setVariables(was);
+      if (bad) throw new Error(`sg.vars: "${bad.name}" cannot be ${JSON.stringify(bad.expr)}: give a number, a size with its unit ("6 mm", "30 deg"), or a formula of numbers and other variables ("t * 2").`);
       app.store.commit((d) => {
         const list = [...(d.variables ?? [])];
         for (const [name, v] of Object.entries(values)) {

@@ -140,4 +140,27 @@ check("…the screw: its free end chamfered, nothing at the head", cones.length 
   const nutShare = share(rn1.bodies.find((b: any) => b.id === "nut"), 2.5);
   check("M10 × 1.5 teeth at the pitch diameter: half a pitch each, screw and nut (they fit)", Math.abs(screwShare - 0.5) < 0.02 && Math.abs(nutShare - 0.5) < 0.02 && screwShare + nutShare <= 1.01, `screw ${screwShare} nut ${nutShare}`);
 }
+
+// A threaded shank, and a threaded hole, whose sketch circle is then made much smaller or bigger: the thread follows
+// the face. (An M10 shank made 4 or 24 across said the face the thread was cut on was gone.)
+{
+  const rod = (r: number, hole: boolean): any[] => {
+    const es = hole ? [{ id: "o", kind: "polyline", points: [[-15, -15], [15, -15], [15, 15], [-15, 15]], closed: true }, { id: "c", kind: "circle", center: [0, 0], radius: r }] : [{ id: "c", kind: "circle", center: [0, 0], radius: r }];
+    const rs = regs(es).filter((g: any) => (hole ? g.a > 4 * r * r : true));
+    return [{ id: "rs", name: "Sketch", type: "sketch", plane: XY, entities: es }, { id: "rod", name: "Rod", type: "extrude", source: { kind: "profile", sketch: "rs", regions: rs }, distance: 20, mode: "new" }];
+  };
+  const bad: string[] = [];
+  for (const hole of [false, true]) {
+    const r0: any = await regenerate(rod(hole ? 4.25 : 5, hole));
+    const fc = r0.bodies[0].faces.find((f: any) => f.type === "CYLINDRE");
+    const th = { id: "rt", name: "Thread", type: "thread", face: { body: "rod", center: fc.center, normal: fc.normal, area: fc.area, step: fc.step, curve: fc.curve }, pitch: 1.5, round: { r: hole ? 4.25 : 5, hole } };
+    for (const r of hole ? [2, 9] : [2, 12]) {
+      const plain = Math.abs(measureVolume((await regenerate(rod(r, hole)), debugBodies().get("rod")!)));
+      const rr: any = await regenerate([...rod(r, hole), th]);
+      const s = debugBodies().get("rod")!;
+      if (rr.errors.length || !isHealthy(healthOf(s)) || !(Math.abs(Math.abs(measureVolume(s)) - plain) > 10)) bad.push(`${hole ? "hole" : "shank"} r ${r}: ${rr.errors.map((e: any) => e.message).join()}`);
+    }
+  }
+  check("a threaded shank or hole made much narrower or wider: still threaded", !bad.length, bad.join("; "));
+}
 process.exit(failed ? 1 : 0);

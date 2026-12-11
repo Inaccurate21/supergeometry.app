@@ -48,7 +48,9 @@ export function refused(combo: string): string | null {
 function load(): Record<string, string> {
   try {
     const v = JSON.parse(localStorage.getItem(STORE) ?? "{}") as unknown;
-    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([, x]) => typeof x === "string")) as Record<string, string>;
+    // (Keys that can't be given, kept all the same in a damaged store - Escape, Enter, a digit: they ran the command
+    // in every tool, and Escape closed nothing, a typed value lost its digit.)
+    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([, x]) => typeof x === "string" && !(x && refused(x)))) as Record<string, string>;
   } catch {
     // (No storage, or not what was kept: the app's own shortcuts.)
   }

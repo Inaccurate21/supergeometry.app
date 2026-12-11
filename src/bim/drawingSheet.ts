@@ -564,7 +564,9 @@ export const moveKey = (id: string) => (id === "left" || id === "right" ? "side"
 // ---- Drawing the sheet (SVG, mm)
 
 const f = (n: number) => String(Math.round(n * 100) / 100);
-const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+// (Control characters, pasted into a title or a note or brought in with a body's name, are dropped: XML has no place
+// for them, and the saved SVG would not open.)
+const esc = (t: string) => t.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const FONT = `font-family="Arial, Helvetica, sans-serif"`;
 const SEL = "#1a73e8";
 

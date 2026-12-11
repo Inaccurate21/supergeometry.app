@@ -10,14 +10,14 @@ import { FRONT, GROUND, RIGHT, add, cross, dist, dot, len, norm, niceStep, patte
 import { applyH, homography } from "../sketch/sketchExtras";
 import type { PanelItem, ToolItem } from "../ui/ui";
 import { QuickActions } from "./quickActions";
-import { evaluate, fmtLen } from "../units";
+import { UNIT_MM, evaluate, fmtLen, units } from "../units";
 import type { ToolPointer } from "../view/input";
 import { FeatureOp, type Slot } from "./featureOp";
 import { modelSnapAt } from "./modelSnap";
 import { settings } from "../settings";
 import { tr } from "../i18n";
 import { axisDrag, Handle } from "./handles";
-import { axisSlot, chainThrough, curvesSlot, directionSlot, faceOfName, facesSlot, pathSlot, planeSlot, pointSlot, sectionsSlot } from "./slots";
+import { axisSlot, chainThrough, curvesSlot, directionSlot, faceOfName, facesSlot, pathEmpty, pathSlot, planeSlot, pointSlot, sectionsSlot } from "./slots";
 import { drawnOnBody, edgeRefOf, edgesOfFace, faceIndexOf, faceRefOf, goneRefs, oppositeFace, sourceFrame, targetOf, type AppContext, type Sel } from "./tool";
 import { SketchTool } from "./sketch";
 import { screenClass } from "../device";
@@ -437,6 +437,9 @@ export class ExtrudeOp extends FeatureOp<ExtrudeFeature> {
     // face faces out of it: a hole "through all" went off into the air, cut nothing).
     // (So does Auto on a body's face: up off it, Through all only made a tower 350 high.)
     if (ext === "through" && !this.throughFlipped && (!f.distance || this.throughInto(f.mode))) f.distance = this.throughInto(f.mode) ? -1 : 1;
+    // (Through all keeps only the way of the distance: a formula left on it put its own way back at the tick, and
+    // Flip direction was lost - the cut went into the other body than the one shown.)
+    if (ext === "through") this.setExpr("distance", null);
     this.onDraftChanged();
     this.render();
     this.update();
@@ -1164,6 +1167,11 @@ export class EdgeOp extends FeatureOp<EdgeFeature> {
     if (kind !== this.feature.type) {
       this.feature.type = kind;
       this.feature.name = this.names[kind];
+      // The other kind's own sizes go with it (a bevel kept a round's end radius, chord, smooth blend and corner
+      // setback, and a round a bevel's second distance, saved with the step though they did nothing).
+      const f = this.feature;
+      const theirs = kind === "chamfer" ? (["radius2", "chord", "g2", "setback"] as const) : (["distance2"] as const);
+      for (const k of theirs) (delete f[k], this.setExpr(k, null));
       this.render();
     }
     this.typedInto("radius", "");
@@ -1569,7 +1577,8 @@ export class LoftOp extends FeatureOp<LoftFeature> {
 
   /** The optional guide: a curve the body follows from profile to profile. */
   private guideSlot() {
-    return { ...pathSlot(this.app, () => this.feature.guide ?? null, (p) => (this.feature.guide = p)), label: "Centre line" };
+    // (Its last curve tapped again: no centre line, not one of nothing.)
+    return { ...pathSlot(this.app, () => this.feature.guide ?? null, (p) => (this.feature.guide = pathEmpty(p) ? undefined : p)), label: "Centre line" };
   }
 
   protected hint(): string {
@@ -1830,7 +1839,7 @@ export class TransformOp extends FeatureOp<TransformFeature> {
         : kind === "mirror"
           ? { kind: "mirror", plane: { origin: [0, 0, 0], xDir: [0, 1, 0], normal: [1, 0, 0] } }
           : kind === "linear"
-            ? { kind: "linear", dir: [1, 0, 0], spacing: (hole || steps?.length) && holeR ? Math.max(1, Math.round(holeR * 3 * 100) / 100) : patternSpacing(bodyExtent(app, bodies, [1, 0, 0]), 20), count: 3 }
+            ? { kind: "linear", dir: [1, 0, 0], spacing: (hole || steps?.length) && holeR ? holeSpacing(holeR) : patternSpacing(bodyExtent(app, bodies, [1, 0, 0]), 20), count: 3 }
             : kind === "circular"
               ? { kind: "circular", axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, count: 6, angle: 360 }
               : { kind: "move", translate: [0, 0, 0], rotate: { origin: center, axis: [0, 0, 1], angle: 0 } };
@@ -3190,7 +3199,7 @@ export class ScaleOp extends FeatureOp<TransformFeature> {
 
   readonly id = "scale";
   private gimbal: Gimbal;
-  private dragging: { part: GimbalPart; from: ToolPointer; k0: Vec3; r0: number } | null = null;
+  private dragging: { part: GimbalPart; from: ToolPointer; k0: Vec3; r0: number; exprs?: Record<string, string> } | null = null;
   private typing = new DragTyping(this.app);
 
   constructor(
@@ -3218,6 +3227,13 @@ export class ScaleOp extends FeatureOp<TransformFeature> {
     else if (o.kind === "scale") o.factor = k[0];
     this.app.ui.updatePanelValues(this.xyz ? k : [k[0]]);
     this.update();
+  }
+
+  /** Dragged or typed by the handle: the factors it changes are numbers now (a formula left on one put it back at the tick). */
+  private dragFactors(k: Vec3): void {
+    const was = this.factors;
+    for (let i = 0; i < 3; i++) if (Math.abs(k[i] - was[i]) > 1e-12) this.setExpr(this.xyz ? `op.factors.${i}` : "op.factor", null);
+    this.setFactors(k);
   }
 
   protected hint(): string {
@@ -3252,7 +3268,7 @@ export class ScaleOp extends FeatureOp<TransformFeature> {
     const c = this.app.view.toScreen(this.gimbal.origin);
     // Distance of the press from the centre on screen = "factor 1" for this drag.
     const r0 = c ? Math.max(24, Math.hypot(p.x - c[0], p.y - c[1])) : 60;
-    this.dragging = { part, from: p, k0: [...this.factors] as Vec3, r0 };
+    this.dragging = { part, from: p, k0: [...this.factors] as Vec3, r0, exprs: this.feature.exprs };
     this.gimbal.setHot(part);
     return true;
   }
@@ -3276,7 +3292,7 @@ export class ScaleOp extends FeatureOp<TransformFeature> {
     const k = [...dr.k0] as Vec3;
     if (dr.part.kind === "axis" && this.xyz) k[dr.part.i] = dr.k0[dr.part.i] * f;
     else for (let i = 0; i < 3; i++) k[i] = dr.k0[i] * f;
-    this.setFactors(k);
+    this.dragFactors(k);
     this.boxAt(p, `×${(dr.part.kind === "axis" && this.xyz ? k[dr.part.i] : k[0]).toFixed(2)}`);
   }
 
@@ -3298,10 +3314,10 @@ export class ScaleOp extends FeatureOp<TransformFeature> {
         const k = [...dr.k0] as Vec3;
         if (dr.part.kind === "axis" && this.xyz) k[dr.part.i] = v;
         else k.fill(v);
-        this.setFactors(k);
+        this.dragFactors(k);
       },
       commit: () => ((this.dragging = null), this.gimbal.setHot(null), this.done()),
-      cancel: () => this.setFactors(dr.k0),
+      cancel: () => ((this.feature.exprs = dr.exprs), this.setFactors(dr.k0)),
     };
   }
 
@@ -3396,6 +3412,8 @@ export class ScaleRefOp extends FeatureOp<TransformFeature> {
     const o = this.feature.op;
     if (o.kind !== "scale" || !(v > 0) || this.d0 < 1e-9) return;
     o.factor = v / this.d0;
+    // (The factor is a number now: a formula left on it put the old factor back at the tick.)
+    this.setExpr("op.factor", null);
     this.app.ui.updatePanelValues([v, o.factor]);
     this.update();
   }
@@ -3444,7 +3462,7 @@ export class ScaleEdgeOp extends FeatureOp<MoveFaceFeature> {
   private gimbal: Gimbal;
   private axis: Vec3;
   private length: number;
-  private dragging: { from: ToolPointer; k0: number; r0: number } | null = null;
+  private dragging: { from: ToolPointer; k0: number; r0: number; exprs?: Record<string, string> } | null = null;
   private typing = new DragTyping(this.app);
 
   constructor(app: AppContext, edge: EdgeRef, existing?: MoveFaceFeature) {
@@ -3478,6 +3496,8 @@ export class ScaleEdgeOp extends FeatureOp<MoveFaceFeature> {
         onInput: (v) => {
           if (!(v > 0) || !(this.length > 0)) return;
           this.feature.scale = v / this.length;
+          // (The scale is a number now: a formula left on it put the old one back at the tick.)
+          this.setExpr("scale", null);
           this.app.ui.updatePanelValues([this.factor, v]);
           this.update();
         },
@@ -3501,7 +3521,7 @@ export class ScaleEdgeOp extends FeatureOp<MoveFaceFeature> {
   down(p: ToolPointer): boolean {
     if (!this.gimbal.hit(p)) return false;
     const c = this.app.view.toScreen(this.gimbal.origin);
-    this.dragging = { from: p, k0: this.factor, r0: c ? Math.max(24, Math.hypot(p.x - c[0], p.y - c[1])) : 60 };
+    this.dragging = { from: p, k0: this.factor, r0: c ? Math.max(24, Math.hypot(p.x - c[0], p.y - c[1])) : 60, exprs: this.feature.exprs };
     return true;
   }
 
@@ -3519,6 +3539,7 @@ export class ScaleEdgeOp extends FeatureOp<MoveFaceFeature> {
     const view = this.app.view;
     let f = (dr.r0 + axisDrag(view, this.gimbal.origin, this.axis, dr.from, p) / view.cam.worldPerPixel(view.height)) / dr.r0;
     f = Math.max(0.01, p.shift ? f : Math.round(f * 100) / 100);
+    this.setExpr("scale", null);
     this.setFactor(dr.k0 * f);
     const t = this.dragTarget();
     if (t) this.typing.box(p, `\u00d7${this.factor.toFixed(2)}`, t);
@@ -3537,10 +3558,10 @@ export class ScaleEdgeOp extends FeatureOp<MoveFaceFeature> {
     return {
       kind: "number",
       apply: (v) => {
-        if (v > 0) this.setFactor(v);
+        if (v > 0) (this.setExpr("scale", null), this.setFactor(v));
       },
       commit: () => ((this.dragging = null), this.done()),
-      cancel: () => this.setFactor(dr.k0),
+      cancel: () => ((this.feature.exprs = dr.exprs), this.setFactor(dr.k0)),
     };
   }
 
@@ -3562,7 +3583,7 @@ export class ScaleFaceOp extends FeatureOp<ScaleFaceFeature> {
   readonly id = "scaleFace";
   private gimbal: Gimbal;
   private axes: Vec3[];
-  private dragging: { part: GimbalPart; from: ToolPointer; k0: [number, number]; r0: number } | null = null;
+  private dragging: { part: GimbalPart; from: ToolPointer; k0: [number, number]; r0: number; exprs?: Record<string, string> } | null = null;
   private typing = new DragTyping(this.app);
 
   constructor(app: AppContext, face: FaceRef, plane: PlaneDef, existing?: ScaleFaceFeature) {
@@ -3611,7 +3632,7 @@ export class ScaleFaceOp extends FeatureOp<ScaleFaceFeature> {
     if (!part) return false;
     const c = this.app.view.toScreen(this.gimbal.origin);
     const r0 = c ? Math.max(24, Math.hypot(p.x - c[0], p.y - c[1])) : 60;
-    this.dragging = { part, from: p, k0: [...this.feature.factors] as [number, number], r0 };
+    this.dragging = { part, from: p, k0: [...this.feature.factors] as [number, number], r0, exprs: this.feature.exprs };
     return true;
   }
 
@@ -3630,6 +3651,7 @@ export class ScaleFaceOp extends FeatureOp<ScaleFaceFeature> {
     const k: [number, number] = [...dr.k0];
     if (dr.part.kind === "axis") k[dr.part.i as 0 | 1] = dr.k0[dr.part.i as 0 | 1] * f;
     else ((k[0] = dr.k0[0] * f), (k[1] = dr.k0[1] * f));
+    this.unlinkFactors(k);
     this.feature.factors = k;
     this.app.ui.updatePanelValues(k);
     this.update();
@@ -3640,6 +3662,11 @@ export class ScaleFaceOp extends FeatureOp<ScaleFaceFeature> {
     this.dragging = null;
     this.typing.reset();
     this.app.ui.setLabel(0, 0, null);
+  }
+
+  /** Dragged or typed by a handle: the factors it changes are numbers now (a formula left on one put it back at the tick). */
+  private unlinkFactors(k: [number, number]): void {
+    for (let i = 0; i < 2; i++) if (Math.abs(k[i] - this.feature.factors[i]) > 1e-12) this.setExpr(`factors.${i}`, null);
   }
 
   /** What a typed value does to the part being dragged (typed during the drag, or in its value box after). */
@@ -3653,12 +3680,13 @@ export class ScaleFaceOp extends FeatureOp<ScaleFaceFeature> {
         const k: [number, number] = [...dr.k0];
         if (dr.part.kind === "axis") k[dr.part.i as 0 | 1] = v;
         else ((k[0] = v), (k[1] = v));
+        this.unlinkFactors(k);
         this.feature.factors = k;
         this.app.ui.updatePanelValues(k);
         this.update();
       },
       commit: () => ((this.dragging = null), this.done()),
-      cancel: () => ((this.feature.factors = dr.k0), this.update()),
+      cancel: () => ((this.feature.exprs = dr.exprs), (this.feature.factors = dr.k0), this.update()),
     };
   }
 
@@ -3784,6 +3812,14 @@ export function gimbalFrame(x: Vec3, z: Vec3): Vec3[] {
   // (Square to X, Y and Z, whichever way round: theirs, as it was.)
   const world = frame.every((a) => a.some((c) => Math.abs(Math.abs(c) - 1) < 1e-9));
   return world ? GIMBAL_AXES : frame;
+}
+
+/**
+ * A hole pattern's first spacing: three times the hole's radius, to a hundredth of the project's unit (in an inch
+ * project it was to a hundredth of a millimetre, 0.201 in), and at least 1 mm.
+ */
+function holeSpacing(r: number, k = UNIT_MM[units()]): number {
+  return Math.max(1, (Math.round(((r * 3) / k) * 100) / 100) * k);
 }
 
 /** How far the bodies reach along a direction (their size that way). */
@@ -4039,7 +4075,11 @@ export class ImageOp extends FeatureOp<ImageFeature> {
       { type: "choice", label: "On", options: [{ id: "floor", label: "Floor" }, { id: "front", label: "Front" }, { id: "side", label: "Side" }], value: on, onChange: (id) => (place(u0, v0, { floor: GROUND, front: FRONT, side: RIGHT }[id as "floor"]), this.render()) },
       { type: "number", label: "X", value: u0, kind: "length", onInput: (v) => place(v, dot(this.feature.plane.origin, cross(this.feature.plane.normal, this.feature.plane.xDir))) },
       { type: "number", label: "Y", value: v0, kind: "length", onInput: (v) => place(dot(this.feature.plane.origin, this.feature.plane.xDir), v) },
-      this.num("Width", "width", "length", { min: 0.001, onInput: (v) => ((this.feature.height = v * this.aspect), this.update()) }),
+      {
+        ...(this.num("Width", "width", "length", { min: 0.001, onInput: (v) => ((this.feature.height = v * this.aspect), this.update()) }) as Extract<PanelItem, { type: "number" }>),
+        // (A width that follows a variable: the height follows it too. It stayed, and the picture was squashed.)
+        onExpr: (e: string | null) => (this.setExpr("width", e), this.setExpr("height", e ? `(${e}) * ${this.aspect}` : null)),
+      },
       // Fade, as a body's: how see-through, in % (0 = solid; stored as an opacity).
       { type: "number", label: "Fade %", value: Math.round((1 - this.feature.opacity) * 100), kind: "int", min: 0, onInput: (v) => ((this.feature.opacity = 1 - Math.min(95, Math.max(0, v)) / 100), this.update()) },
       // To its real size: two points tapped on it, and how far apart they really are.
@@ -4548,7 +4588,8 @@ export class ConnectOp extends FeatureOp<ConnectFeature> {
     });
     // A curve for the bridge to follow (a spline drawn from one face to the
     // other), if there is one: without, it bows from face to face by Bend.
-    const guide = pathSlot(app, () => this.feature.guide ?? null, (p) => (this.feature.guide = p));
+    // (Its last curve tapped again: no guide, the bridge bows by Bend again - not a guide of nothing, which failed.)
+    const guide = pathSlot(app, () => this.feature.guide ?? null, (p) => (this.feature.guide = pathEmpty(p) ? undefined : p));
     this.slots = [slot(0, "From"), slot(1, "To"), { ...guide, label: "Guide", describe: () => (this.feature.guide ? guide.describe() : "None - tap a sketch curve for the bridge to follow") }];
   }
 
@@ -4690,6 +4731,17 @@ export class ThickenOp extends FeatureOp<ThickenFeature> {
     // (A step made before, opened again: the body shown has the slab on it already - its faces as they were come
     // with the bodies before the step, a moment later: onBefore.)
     if (!existing) this.keepAll(app.view.body(body));
+  }
+
+  enter(): void {
+    // Faces it thickened that are gone (it said "pick the face again"): dropped, so the faces tapped now are used.
+    // (Kept, the step went on failing on them whatever was picked.)
+    const gone = this.existing && !this.surface ? goneRefs(this.app, this.feature.faces ?? [], this.feature.id) : [];
+    if (gone.length) {
+      this.feature.faces = (this.feature.faces ?? []).filter((f) => !gone.includes(f));
+      this.app.ui.toast(`${gone.length} of its faces ${gone.length > 1 ? "are" : "is"} gone - tap the faces to thicken now`);
+    }
+    super.enter();
   }
 
   private keepAll(m: BodyMesh | undefined): void {

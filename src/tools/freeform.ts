@@ -37,6 +37,8 @@ type Pick = { kind: "vert"; i: number } | { kind: "edge"; e: [number, number] } 
 type Drag = { part: GimbalPart; from: ToolPointer; base: Vec3[]; center: Vec3; d: Vec3; ang: number; k: Vec3; r0: number; along?: Vec3; soft?: Map<number, number>; pivot0?: Vec3 | null };
 /** A move that follows a variable (kept with the shape), the drag that made it, and the variable or formula. */
 type Follow = { fo: FreeformFollow; expr: string; drag?: Drag };
+/** An open shape's thickness, the way it goes and whether its edge is rounded. */
+type Thick = { thickness: number; thickSide: "up" | "down" | "both"; thickRound: boolean };
 
 /**
  * The step just taken, still being adjusted with sliders in the card (no
@@ -148,8 +150,8 @@ export class FreeformTool implements Tool {
   /** The last tap that picked a face (tap there again: the face behind it). */
   private lastFaceTap: { x: number; y: number; t: number; f: number } | null = null;
   /** Cage changes made in this edit, for Undo/Redo. */
-  private past: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog; placing?: boolean; taken?: string[] }[] = [];
-  private future: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog; placing?: boolean; taken?: string[] }[] = [];
+  private past: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog; placing?: boolean; taken?: string[]; thick?: Thick }[] = [];
+  private future: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog; placing?: boolean; taken?: string[]; thick?: Thick }[] = [];
   /** What this edit has done so far, for History (as a sketch's steps): Move face, Turn 2 faces, Add detail… */
   private log: FreeformLog = [];
 
@@ -180,7 +182,7 @@ export class FreeformTool implements Tool {
     if (this.face) return this.note(this.dragLabel(dr));
     // (Each its own line, a turn and a scale too - with how it was done, to open it again from History. Two scales one
     // after the other were one line, ×2.)
-    const entry: FreeformLog[number] = { op: this.dragLabel(dr), n: 1, key: cageKey(this.cage) };
+    const entry: FreeformLog[number] = { op: this.dragLabel(dr), n: 1, key: this.keptKey() };
     if (u) {
       entry.d = dot(dr.d, u);
       entry.moves = this.unitMoves(dr, u, entry.d);
@@ -189,6 +191,15 @@ export class FreeformTool implements Tool {
     this.logOf.set(dr, this.log.length - 1);
     this.syncLog(dr);
     this.syncG(dr);
+  }
+
+  /**
+   * The key of the cage as Done keeps it, which a move's line and a variable's moves are matched against. (A shape
+   * mirrored by a later step is edited with its faces turned round: keyed as shown, a variable typed there was dropped
+   * at Done, and its moves could not be typed again from History.)
+   */
+  private keptKey(): string {
+    return cageKey(this.turned ? { verts: this.cage.verts, faces: this.cage.faces.map(turnFace) } : this.cage);
   }
 
   /** A drag's line after its value or its variable changed (typed in its box). */
@@ -878,6 +889,10 @@ export class FreeformTool implements Tool {
         options: [{ id: "move", label: "Move" }, { id: "turn", label: "Turn" }, ...(one ? [] : [{ id: "scaleU", label: "Scale: Uniform" }, { id: "scaleXYZ", label: "Scale: X Y Z" }])],
         value: this.xform === "scale" ? (this.scaleUniform ? "scaleU" : "scaleXYZ") : this.xform,
         onChange: (v) => {
+          // (The value box the last drag left is that drag's - a move's, a turn's: it goes. A move's box typed into
+          // after Scale was chosen moved the points, but its line in History said a scale by 1, and opened from there it
+          // was one.)
+          if (this.after) this.closeBox();
           if (v === "scaleU" || v === "scaleXYZ") ((this.xform = "scale"), (this.scaleUniform = v === "scaleU"));
           else this.xform = v as typeof this.xform;
           this.panel();
@@ -2172,6 +2187,7 @@ export class FreeformTool implements Tool {
       return;
     }
     this.lastFaceTap = null;
+    const wasLive = !!this.live;
     this.live = null;
     // A tap while placing: they'd rather edit right away.
     if (this.placing) {
@@ -2183,7 +2199,10 @@ export class FreeformTool implements Tool {
       // Another freeform shape tapped: it is taken into this edit, and what was tapped on it is picked - with what
       // was picked already, so a face on each is two taps away from Bridge faces.
       const other = this.otherFreeformAt(p);
-      if (other && this.takeIn(other)) {
+      if (other) {
+        // (Refused - it is used by another step: that is said, and stays said. "Nothing picked" came straight after it,
+        // in its place.)
+        if (!this.takeIn(other)) return;
         const on = this.faceAt(p);
         if (on !== null) this.picks.push({ kind: "face", f: on });
         return this.selectionChanged();
@@ -2193,6 +2212,8 @@ export class FreeformTool implements Tool {
       // half made. Done, or a double-tap on empty space, finishes.
       if (this.picks.length) return ((this.picks = []), this.selectionChanged());
       this.app.ui.toast("Nothing picked. Done (or a double-tap on empty space) finishes the shape");
+      // (A step's sliders still on the line - Extrude's Length, Inset - did nothing any more: the line as it is now.)
+      if (wasLive) (this.panel(), this.hint());
       return;
     }
     const key = JSON.stringify(hit);
@@ -2990,7 +3011,7 @@ export class FreeformTool implements Tool {
     // (Moved one unit that way and back to the value: what each point did is its share.)
     const moves = this.unitMoves(dr, u, v);
     const id = `m${Date.now().toString(36)}${Math.round(Math.random() * 1e6).toString(36)}`;
-    if (moves.length) this.follows.push({ fo: { moves, distance: v, at: v, key: cageKey(this.cage), id }, expr: e, drag: dr });
+    if (moves.length) this.follows.push({ fo: { moves, distance: v, at: v, key: this.keptKey(), id }, expr: e, drag: dr });
   }
 
   /**
@@ -3022,7 +3043,7 @@ export class FreeformTool implements Tool {
       this.dragging = was;
     }
     const id = `s${Date.now().toString(36)}${Math.round(Math.random() * 1e6).toString(36)}`;
-    if (moves.length) this.follows.push({ fo: { moves, distance: v, at: v, key: cageKey(this.cage), id }, expr: e, drag: dr });
+    if (moves.length) this.follows.push({ fo: { moves, distance: v, at: v, key: this.keptKey(), id }, expr: e, drag: dr });
   }
 
   dragKey(e: KeyboardEvent): boolean {
@@ -3075,10 +3096,13 @@ export class FreeformTool implements Tool {
   private remember(): void {
     this.live = null;
     this.symCache = null;
-    this.past.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log), placing: this.placing, taken: this.taken.slice() });
+    this.past.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log), placing: this.placing, taken: this.taken.slice(), thick: this.thickNow() });
     if (this.past.length > 100) this.past.shift();
     this.future = [];
     this.app.refreshUndo();
+  }
+  private thickNow(): Thick {
+    return { thickness: this.thickness, thickSide: this.thickSide, thickRound: this.thickRound };
   }
   get canUndo(): boolean {
     return this.past.length > 0;
@@ -3090,7 +3114,7 @@ export class FreeformTool implements Tool {
     const prev = !this.dragging && this.past.pop();
     if (!prev) return false;
     this.live = null;
-    this.future.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log), placing: this.placing, taken: this.taken.slice() });
+    this.future.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log), placing: this.placing, taken: this.taken.slice(), thick: this.thickNow() });
     this.restore(prev);
     return true;
   }
@@ -3098,15 +3122,18 @@ export class FreeformTool implements Tool {
     const next = !this.dragging && this.future.pop();
     if (!next) return false;
     this.live = null;
-    this.past.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log), placing: this.placing, taken: this.taken.slice() });
+    this.past.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log), placing: this.placing, taken: this.taken.slice(), thick: this.thickNow() });
     this.restore(next);
     return true;
   }
-  private restore(st: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog; placing?: boolean; taken?: string[] }): void {
+  private restore(st: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog; placing?: boolean; taken?: string[]; thick?: Thick }): void {
     this.cage = st.cage;
     if (st.taken && st.taken.join() !== this.taken.join()) {
       this.taken = st.taken;
       this.hideTaken();
+      // (A shape taken in brings its thickness to one that had none: taken out again, that goes too. It stayed, and
+      // Done gave the surface a thickness it never had.)
+      if (st.thick) ({ thickness: this.thickness, thickSide: this.thickSide, thickRound: this.thickRound } = st.thick);
     }
     this.picks = st.picks;
     // (Whether a piece was still being put in place then. Undo straight after Add left that on with nothing to

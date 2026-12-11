@@ -27,7 +27,7 @@ let saveTimer = 0;
 
 function save(): void {
   if (saveTimer) return;
-  saveTimer = window.setTimeout(() => {
+  saveTimer = +setTimeout(() => {
     saveTimer = 0;
     try {
       localStorage.setItem(KEY, JSON.stringify(lines));
@@ -68,7 +68,7 @@ export function clearLog(): void {
 // ------------------------------------------------------------ what is caught by itself
 
 if (typeof window !== "undefined") {
-  log("info", `--- start ${new Date(started).toISOString()} · version ${__APP_VERSION__} · ${location.href}`);
+  log("info", `--- start ${new Date(started).toISOString()} · version ${typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "?"} · ${location.href}`);
   for (const level of ["error", "warn"] as const) {
     const orig = console[level].bind(console);
     console[level] = (...a: unknown[]) => {

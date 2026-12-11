@@ -1,7 +1,7 @@
 import type { DocStore } from "../doc/store";
-import type { EdgeRef, ExtrudeSource, FaceRef, Feature, PinDef, PlaneDef, SketchEntity, SketchFeature, Vec3 } from "../doc/types";
+import type { EdgeRef, ExtrudeSource, FaceRef, Feature, PinDef, PlaneDef, SketchEntity, SketchFeature, Vec2, Vec3 } from "../doc/types";
 import type { KernelClient } from "../kernel/client";
-import type { RegenResult } from "../kernel/protocol";
+import type { BodyMesh, EdgeInfo, FaceInfo, RegenResult } from "../kernel/protocol";
 import { arrangement, materialRegions, pointInRegion, onPlane, type Region, regionRef } from "../sketch/regions";
 import { pointInPoly } from "../sketch/curves";
 import type { MenuRow, ToolItem, UI } from "../ui/ui";
@@ -122,9 +122,14 @@ export interface AppContext {
 export function faceIndexOf(app: AppContext, ref: FaceRef): number | null {
   const faces = app.view.body(ref.body)?.faces ?? [];
   let best: { i: number; d: number } | null = null;
+  // The face by its name, when it still has one (the step that made it, and which of its faces): a tray's floor split
+  // by a rib has its middle far from where it was, and the nearest face facing the same way was the bottom of a
+  // boss's hole above it - a hole or boss on the floor, opened again, was moved about on the wrong level.
+  const named = !!ref.step && !!ref.curve && faces.some((f) => f.step === ref.step && f.curve === ref.curve);
   faces.forEach((f, i) => {
     const align = f.normal[0] * ref.normal[0] + f.normal[1] * ref.normal[1] + f.normal[2] * ref.normal[2];
     if (align < 0.99) return;
+    if (named && !(f.step === ref.step && f.curve === ref.curve)) return;
     const d = Math.hypot(f.center[0] - ref.center[0], f.center[1] - ref.center[1], f.center[2] - ref.center[2]);
     if (!best || d < best.d) best = { i, d };
   });
@@ -149,6 +154,83 @@ export function oppositeFace(app: AppContext, body: string, face: number): { dis
   }
   if (best === null) return null;
   return { distance: best, point: [f.center[0] - f.normal[0] * best, f.center[1] - f.normal[1] * best, f.center[2] - f.normal[2] * best] };
+}
+
+/**
+ * A face, edge or corner picked on a body as it was, found on the body as it is now (a step undone or changed under
+ * it): its number there, or -1 when it is not there any more. The same place first; else the face or edge the same
+ * step made from the same curve, or the one flat face on the same plane, when only one is. (The pick kept its number only: after Undo took a round away, the
+ * round's pick was the body's back face, and Delete Face then took that.)
+ */
+export function samePickIn(was: BodyMesh, now: BodyMesh, s: { kind: "face"; face: number } | { kind: "edge"; edge: number }): number {
+  const near = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 1e-4;
+  const along = (a: Vec3, b: Vec3, either: boolean) => (either ? Math.abs : (x: number) => x)(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) > 1 - 1e-6;
+  const pick = <T,>(list: T[], i: number, same: (x: T) => boolean, named: (x: T, j: number) => boolean): number => {
+    if (list[i] && same(list[i])) return i;
+    const at = list.findIndex(same);
+    if (at >= 0) return at;
+    const by = list.flatMap((x, j) => (named(x, j) ? [j] : []));
+    return by.length === 1 ? by[0] : -1;
+  };
+  if (s.kind === "face") {
+    const o = was.faces[s.face];
+    if (!o) return -1;
+    // (A flat face on the same plane only where the face picked was: the floor of a pocket undone went to the floor
+    // of another pocket as deep, and Delete Face then took that one.)
+    // (Where it was: points of its own triangles. Its middle alone let go of a face with a hole there, a washer's top.)
+    const spots = o.plane ? spotsOf(was, s.face) : [];
+    return pick<FaceInfo>(now.faces, s.face, (f) => f.type === o.type && near(f.center, o.center) && along(f.normal, o.normal, false) && Math.abs(f.area - o.area) <= 1e-6 * Math.max(1, o.area), (f, j) => (!!o.step && !!o.curve && f.step === o.step && f.curve === o.curve) || (!!o.plane && !!f.plane && along(f.normal, o.normal, false) && Math.abs((f.center[0] - o.center[0]) * o.normal[0] + (f.center[1] - o.center[1]) * o.normal[1] + (f.center[2] - o.center[2]) * o.normal[2]) < 1e-4 && spots.some((q) => meshHolds(now, j, q, o.normal))));
+  }
+  const o = was.edges[s.edge];
+  if (!o) return -1;
+  return pick<EdgeInfo>(now.edges, s.edge, (e) => e.type === o.type && near(e.mid, o.mid) && along(e.dir, o.dir, true) && Math.abs(e.length - o.length) < 1e-4, (e) => !!o.steps?.length && !!o.curves?.length && e.steps?.join() === o.steps.join() && e.curves?.join() === o.curves.join());
+}
+
+/** Points of a face: its middle, and the middles of up to 16 of its triangles as drawn, spread over them. */
+function spotsOf(m: BodyMesh, face: number): Vec3[] {
+  const g = m.faceGroups?.find((x) => x.face === face);
+  const out: Vec3[] = [m.faces[face].center];
+  if (g) {
+    const P = m.positions;
+    const I = m.indices;
+    const every = 3 * Math.max(1, Math.floor(g.count / 3 / 16));
+    for (let k = g.start; k + 2 < g.start + g.count && out.length < 17; k += every) {
+      const [a, b, c] = [I[k], I[k + 1], I[k + 2]];
+      out.push([0, 1, 2].map((i) => (P[3 * a + i] + P[3 * b + i] + P[3 * c + i]) / 3) as Vec3);
+    }
+  }
+  return out;
+}
+
+/** Does a face of the body, as its triangles are drawn, cover this point (on its plane, `n` its normal)? */
+function meshHolds(m: BodyMesh, face: number, p: Vec3, n: Vec3): boolean {
+  const g = m.faceGroups?.find((x) => x.face === face);
+  if (!g) return false;
+  const P = m.positions;
+  const I = m.indices;
+  const at = (k: number): Vec3 => [P[3 * I[k]], P[3 * I[k] + 1], P[3 * I[k] + 2]];
+  const turn = (u: Vec3, v: Vec3, w: Vec3) => ((v[1] - u[1]) * (w[2] - u[2]) - (v[2] - u[2]) * (w[1] - u[1])) * n[0] + ((v[2] - u[2]) * (w[0] - u[0]) - (v[0] - u[0]) * (w[2] - u[2])) * n[1] + ((v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0])) * n[2];
+  for (let k = g.start; k + 2 < g.start + g.count; k += 3) {
+    const a = at(k);
+    const b = at(k + 1);
+    const c = at(k + 2);
+    const whole = turn(a, b, c);
+    const eps = 1e-6 * Math.abs(whole) + 1e-12;
+    const s1 = turn(a, b, p) * Math.sign(whole);
+    const s2 = turn(b, c, p) * Math.sign(whole);
+    const s3 = turn(c, a, p) * Math.sign(whole);
+    if (whole !== 0 && s1 >= -eps && s2 >= -eps && s3 >= -eps) return true;
+  }
+  return false;
+}
+
+/**
+ * The shapes of a sketch as it is now, and which of them holds a point (a shape's number, or -1): a shape picked
+ * before Undo took a curve away kept its number, so it was another shape, or none - Extrude then opened with nothing.
+ */
+export function profileHolding(regions: Region[], p: Vec2, was: number): number {
+  const holds = (r: Region | undefined) => !!r && pointInPoly(p, r.outer.poly) && !r.holes.some((h) => pointInPoly(p, h.poly));
+  return holds(regions[was]) ? was : regions.findIndex(holds);
 }
 
 export function sameSel(a: Sel, b: Sel): boolean {

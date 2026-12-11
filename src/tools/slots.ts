@@ -199,6 +199,11 @@ export function directionSlot(app: AppContext, label: string, get: () => Vec3 | 
 }
 
 /** Sweep path: sketch curves (one sketch) or body edges. */
+/** No path, or one with no curves or edges left in it. */
+export function pathEmpty(p: PathRef | null | undefined): boolean {
+  return !p || (p.kind === "sketch" ? !p.entities.length : !p.edges.length);
+}
+
 export function pathSlot(app: AppContext, get: () => PathRef | null, set: (p: PathRef) => void): Slot {
   return {
     label: "Path",
@@ -208,7 +213,9 @@ export function pathSlot(app: AppContext, get: () => PathRef | null, set: (p: Pa
       if (!p) return "Tap curves or edges";
       return p.kind === "sketch" ? `${p.entities.length} curve${p.entities.length > 1 ? "s" : ""}` : `${p.edges.length} edge${p.edges.length > 1 ? "s" : ""}`;
     },
-    filled: () => !!get(),
+    // (Its last curve or edge tapped again, out: nothing is picked. It counted as picked, and a sweep was made along
+    // nothing and failed with "empty wire".)
+    filled: () => !pathEmpty(get()),
     pick: { profiles: false, curves: true, planes: false, axes: false },
     shows: () => {
       const p = get();

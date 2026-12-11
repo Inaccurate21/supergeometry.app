@@ -35,6 +35,7 @@ function appWith(joints: Joint[]) {
   let tool: any = null;
   let shown: Map<string, number[]> | null = null;
   const hints: (string | null)[] = [];
+  let panel: any = null;
   const body = (id: string) => ({ id, name: id, key: 1, positions: new Float32Array([0, 0, 0, 10, 10, 10]), normals: new Float32Array(6), indices: new Uint32Array([]), faces: [], faceGroups: [] });
   const bodies = [body("base"), body("door")];
   const app: any = {
@@ -53,7 +54,7 @@ function appWith(joints: Joint[]) {
         tool?.refresh();
       },
     },
-    ui: new Proxy({}, { get: (_t, k) => (k === "setHint" ? (h: string | null) => hints.push(h) : any) }),
+    ui: new Proxy({}, { get: (_t, k) => (k === "setHint" ? (h: string | null) => hints.push(h) : k === "showPanel" ? (p: any) => (panel = p) : any) }),
     setSelection() {},
     setHover() {},
     setTool() {},
@@ -61,7 +62,7 @@ function appWith(joints: Joint[]) {
   };
   tool = new AssemblyTool(app);
   tool.enter();
-  return { app, doc, tool, hint: () => hints[hints.length - 1], moved: (id: string) => (shown?.get(id) ?? [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]).slice(12, 15) };
+  return { app, doc, tool, steps: () => undo.length, panel: () => panel, hint: () => hints[hints.length - 1], moved: (id: string) => (shown?.get(id) ?? [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]).slice(12, 15) };
 }
 
 // ---- a joint made another kind starts at 0, its old value not brought back
@@ -93,6 +94,20 @@ function appWith(joints: Joint[]) {
   const gone = appWith([{ ...J("Joint 1", "hinge"), b: "lid" }]);
   gone.tool.open("Joint 1");
   check("a joint whose part is gone: says so", /is gone/.test(gone.hint() ?? ""), gone.hint());
+}
+
+// ---- a joint deleted (its part turned, the pose kept): one undo step brings it back, turned as it was
+{
+  const { app, doc, tool, steps, panel } = appWith([{ id: "h", name: "Joint 1", type: "hinge", a: "base", b: "door", origin: [0, 0, 0], axis: [0, 0, 1], min: 0, max: 90 }]);
+  tool.setValue(doc.joints[0], 45);
+  tool.save();
+  tool.open("h");
+  const n = steps();
+  panel().actions.find((a: any) => a.id === "delete").run();
+  const made = steps() - n;
+  const gone = !doc.joints && !doc.pose;
+  app.store.undo();
+  check("a turned joint deleted: one undo step, and Undo brings the joint back at 45", made === 1 && gone && doc.joints?.length === 1 && doc.pose?.values?.h === 45, { made, joints: doc.joints, pose: doc.pose });
 }
 
 console.log(failed ? `${failed} FAILED` : "all passed");
