@@ -2540,7 +2540,8 @@ export class SketchTool implements Tool {
     // gimbal grabbed on the press took every tap near it - with a point picked
     // by mistake, Move/Rotate could select nothing (Apply (0)).
     if (this.kind === "select") return false;
-    if (this.kind === "scale" && this.startScaleDrag(p)) return true;
+    // (Not while a reference point is wanted: the gimbal sits on the middle of what is picked, and took that tap.)
+    if (this.kind === "scale" && !this.edit.picking && this.startScaleDrag(p)) return true;
     // Spline > Draw: the press starts a pencil stroke (a mouse's right / middle drag still turns / moves the view).
     if (this.kind === "spline" && memory.spline === "draw") return this.startStroke(p);
     // Arc with both ends placed: a drag anywhere bends it (no need to hit a spot).
