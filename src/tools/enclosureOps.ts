@@ -12,7 +12,7 @@ import { fmtLen } from "../units";
 import { FeatureOp } from "./featureOp";
 import { PlacedOp } from "./placedOp";
 import { facesSlot, pathSlot } from "./slots";
-import type { AppContext } from "./tool";
+import { goneRefs, type AppContext } from "./tool";
 
 // ------------------------------------------------------------------ boss
 
@@ -172,6 +172,17 @@ export class LipOp extends FeatureOp<LipFeature> {
     super(app, { ...app.store.newIdentity("lip"), type: "lip", faces, ...start }, existing);
     this.slots = [facesSlot(app, "Rim", () => this.feature.faces, (f) => (this.feature.faces = f))];
     this.active = 0;
+  }
+
+  enter(): void {
+    // A rim that is gone (it said "pick the face again"): dropped, so the rim tapped now is used. (Kept, the step went
+    // on failing on it whatever was picked.)
+    const gone = this.existing ? goneRefs(this.app, this.feature.faces, this.feature.id) : [];
+    if (gone.length) {
+      this.feature.faces = this.feature.faces.filter((f) => !gone.includes(f));
+      this.app.ui.toast(`${gone.length} of its rim faces ${gone.length > 1 ? "are" : "is"} gone - tap the rim to put the ${this.feature.kind} on now`);
+    }
+    super.enter();
   }
 
   protected hint(): string {
