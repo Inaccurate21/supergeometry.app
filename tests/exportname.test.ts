@@ -42,6 +42,8 @@ check("every body hidden, nothing picked: nothing to export", exportBodies(B, []
   const { fileNameOf, projectNameOf } = await import("../src/doc/exportName");
   check("a download's name: / \\ : * ? \" < > | are dashes", fileNameOf('Lid 1/2 - A\\B: "x" <y> | z*?') === "Lid 1-2 - A-B- -x- -y- - z-", fileNameOf('Lid 1/2 - A\\B: "x" <y> | z*?'));
   check("...nothing left: the fallback", fileNameOf("  ") === "Untitled" && fileNameOf("", "Drawing") === "Drawing");
+  // A name of signs alone ("???", "/", "...") left a dash or dots: a file called "-.super" or "....super".
+  check("a name of signs or dots alone: the fallback; a name in another script kept", fileNameOf("???") === "Untitled" && fileNameOf("...") === "Untitled" && fileNameOf(" / ") === "Untitled" && fileNameOf("箱") === "箱" && fileNameOf("A-1") === "A-1", [fileNameOf("???"), fileNameOf("..."), fileNameOf(" / ")]);
   check("a project opened from \".super\": Untitled; from \"Box.super\": Box", projectNameOf(".super") === "Untitled" && projectNameOf("Box.super") === "Box" && projectNameOf("Old.TESSEL") === "Old");
 }
 

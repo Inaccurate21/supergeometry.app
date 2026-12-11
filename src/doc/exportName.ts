@@ -13,7 +13,9 @@ export function exportBodies(all: readonly { id: string }[], chosen: readonly st
  * with nothing left, `fallback`. (Some downloads went to the browser as they were: a project called "Lid 1/2".)
  */
 export function fileNameOf(text: string, fallback = "Untitled"): string {
-  return text.replace(/[\\/:*?"<>|]+/g, "-").trim() || fallback;
+  // (Signs or dots alone - "???", "..." - are no name: they made a file called "-.super" or "....super".)
+  const name = text.replace(/[\\/:*?"<>|]+/g, "-").trim();
+  return /^[-.\s]*$/.test(name) ? fallback : name;
 }
 
 /** A project opened from a file: named after the file, without its ending (a file called just ".super": Untitled). */
