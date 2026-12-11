@@ -20,6 +20,17 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-11",
+    version: "1.10.35.0",
+    added: [
+      "Ribbon: the model's tools in tabs, one for each kind of work - Project, Sketch, Solid, Surface, Sheet Metal, Assembly, Analysis, Drawing, Production - each with its own groups.",
+      "Ribbon: More's things (settings, bars, workspaces, present, fullscreen, update, offline, video guide...) stand on the top bar beside File, as many as it has room for; More keeps them all.",
+    ],
+    fixed: [
+      "Ribbon: it runs flush with the window's top edge and both sides, one band with the top bar.",
+    ],
+  },
+  {
+    date: "2026-12-11",
     version: "1.10.34.0",
     added: [
       "2D design: a Home tab on the ribbon - drawing and changing tools, the layers (the current one and the layer tools), Properties (colour, linetype and lineweight, each named, with a sample of it; of the objects picked, or of the next ones drawn) and blocks.",

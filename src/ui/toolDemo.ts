@@ -3709,6 +3709,32 @@ Object.assign(DEMOS, {
     });
     if (t > 0.22 && !done) s.text([0, -14, 0], "Leg {n}", "#ffffff", "#2b2e35");
   },
+  "ui-ribbon": (t: number, s: Scene) => {
+    // The ribbon across the top edge: the top bar with More's things on it, then the tabs - one kind of work each -
+    // and the groups of the one picked. A tab tapped: its groups come up.
+    say(s, t, 0, "The ribbon runs across the top: one tab for each kind of work - Sketch, Solid, Sheet Metal, Assembly...");
+    say(s, t, 0.55, "...and More's own things (settings, bars, fullscreen) stand on the bar above it.");
+    const q = onCard([0, 0, 8]);
+    const h = new Hand(s, t);
+    card(s, q, -24, -15, 24, 15, "#1d2027", -2);
+    // (The band: flush with the top and both sides.)
+    card(s, q, -24, 6, 24, 15, "#262a31", -1);
+    card(s, q, -24, 11.6, 24, 15, "#2f343c", 0);
+    const tabs = ["Sketch", "Solid", "Sheet Metal"];
+    const tapped = h.tap(0.3, 0.42, q(11, 9.6));
+    const on = tapped ? 2 : 1;
+    tabs.forEach((n, i) => {
+      const x = -15 + i * 13;
+      if (i === on) card(s, q, x - 5, 8.9, x + 5, 9.3, ADD, 2);
+      s.text(q(x, 10.2), tr(n), i === on ? "#ffffff" : "#9aa2b0", undefined, true);
+    });
+    // The groups of the open tab: a few buttons each.
+    const n = on === 2 ? 3 : 5;
+    for (let i = 0; i < n; i++) card(s, q, -22 + i * 5, 6.6, -18.5 + i * 5, 8.6, on === 2 ? "#6b7280" : PICK, 2);
+    // More's things on the top bar.
+    if (t > 0.55) ["⚙", "▭", "⛶"].forEach((g, i) => s.text(q(8 + i * 5, 13.3), g, ADD, undefined, true));
+    h.away(0.5);
+  },
   "ui-bars": (t: number, s: Scene) => {
     // A side bar of four buttons: one held and dragged lower, then the whole bar by its grip to the other edge.
     say(s, t, 0, "Hold a button: the bar comes loose - drag the button to its new place, + adds any tool or setting.");

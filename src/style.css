@@ -12089,17 +12089,21 @@ body.ribbon-ui.items-open #left-col {
 #ribbon[hidden] {
   display: none;
 }
+/* (Flush with the window's top and both its sides: one band across, as the title bar above it.) */
 #ribbon {
   position: fixed;
-  top: calc(6px + var(--safe-t0));
-  left: calc(8px + var(--safe-l));
-  right: calc(8px + var(--safe-r));
+  top: var(--safe-t0);
+  left: 0;
+  right: 0;
+  padding-left: var(--safe-l);
+  padding-right: var(--safe-r);
   z-index: 34;
   display: flex;
   flex-direction: column;
   background: var(--chrome-solid);
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
   color: var(--text);
   user-select: none;
   -webkit-user-select: none;
@@ -12133,26 +12137,32 @@ body.ribbon-ui.items-open #left-col {
 .rb-fold .rb-tabs {
   border-bottom: 0;
 }
+/* The tabs: one kind of work each, named as words (not shouted); the open one lit, underlined in the accent. */
 .rb-tab {
   font: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--muted);
   background: none;
   border: 0;
-  border-bottom: 2px solid transparent;
-  padding: 4px 10px 3px;
+  border-radius: 7px 7px 0 0;
+  box-shadow: inset 0 -2px 0 transparent;
+  padding: 7px 16px 6px;
+  margin: 3px 1px 0;
   cursor: pointer;
   white-space: nowrap;
 }
 .rb-tab:hover {
   color: var(--text);
+  background: rgba(127, 127, 127, 0.08);
 }
 .rb-tab.on {
   color: var(--text);
-  border-bottom-color: var(--accent);
+  font-weight: 700;
+  background: rgba(127, 127, 127, 0.12);
+  box-shadow: inset 0 -2px 0 var(--accent);
 }
 .rb-sketch .rb-tab.on {
   color: var(--accent);
@@ -13654,3 +13664,25 @@ body.d2-on #toast {
 .bim-pickwin { position: absolute; inset: 0; z-index: 8; cursor: crosshair; touch-action: none; }
 .bim-pickwin .bim-dhint { display: block; }
 .bim-pickwin-box { position: absolute; display: none; border: 1.5px dashed #2f8cff; background: rgba(47, 140, 255, 0.12); pointer-events: none; }
+
+/* More's things on the top bar while the ribbon is on (it has the room): plain words; the switches lit when on. */
+.rb-extra {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  flex: none;
+  margin-left: 6px;
+  padding-left: 8px;
+  border-left: 1px solid var(--line);
+}
+.rb-extra .rb-x {
+  flex: none;
+  white-space: nowrap;
+}
+.rb-extra .rb-x[hidden] {
+  display: none;
+}
+.rb-extra .rb-x.on {
+  color: var(--accent);
+}

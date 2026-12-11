@@ -132,6 +132,8 @@ export interface Settings {
   ribbonPer: number;
   ribbonFold: boolean;
   ribbonTabs: { name: string; panels: string[] }[];
+  /** Which way the ribbon's tabs came when they were last set aside (see TABS_KIND). */
+  ribbonTabsKind: number;
   ribbonSketch: string[];
   ribbonPins: Record<string, string[]>;
   ribbonCustom: { id: string; name: string; paths: string[] }[];
@@ -509,6 +511,7 @@ const DEFAULTS: Settings = {
   ribbonPer: 0,
   ribbonFold: false,
   ribbonTabs: [],
+  ribbonTabsKind: 0,
   ribbonSketch: [],
   ribbonPins: {},
   ribbonCustom: [],

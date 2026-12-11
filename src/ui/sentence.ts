@@ -36,7 +36,7 @@ import { numpadInput, openNumpad } from "./numpad";
 import { selectAll } from "./textField";
 import { betaTag, el, isExpression, usable, type ToolItem, type UI } from "./ui";
 import { ALIAS, GROUP_OF, RANK } from "./toolGroups";
-import { Ribbon, type RibbonPanel, type RibbonView } from "./ribbon";
+import { BANDS, Ribbon, type RibbonPanel, type RibbonView } from "./ribbon";
 
 export interface SentenceHost {
   readonly ui: UI;
@@ -996,6 +996,21 @@ export class Sentence {
       if (!g) continue;
       const kids = usable(g.children ?? []).filter(notSep);
       panels.push({ id, label: g.label, icon: g.icon ?? "more", words: kids.length ? spreadOut(kids).map((it) => this.verb(it, "rb")) : [this.verb(g, "rb")] });
+    }
+    // The groups of one kind of work: their tools found by id wherever the menus keep them.
+    const byId = new Map<string, ToolItem>();
+    const index = (its: ToolItem[]) => {
+      for (const it of its) {
+        if (!notSep(it)) continue;
+        if (!byId.has(it.id)) byId.set(it.id, it);
+        if (it.children) index(it.children);
+      }
+    };
+    index(main);
+    index(this.host.allTools?.() ?? []);
+    for (const band of BANDS) {
+      const its = usable(band.tools.map((id) => byId.get(id)).filter((it): it is ToolItem => !!it));
+      if (its.length) panels.push({ id: band.id, label: band.label, icon: band.icon, per: Math.min(6, its.length), words: its.map((it) => this.verb(it, "rb")) });
     }
     if (mode === "model" && !ui.panelContent()) this.viewBar = usable(ui.shown().bar).filter(notSep);
     panels.push({ id: "view", label: "View", icon: "eye", words: this.viewBar.map((it) => this.verb(it, "rb")).filter((w) => w.kind !== "value" || !!w.run) });

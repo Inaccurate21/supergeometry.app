@@ -38,6 +38,8 @@ export interface RibbonPanel {
   words: RibbonWord[];
   /** Every one of its tools a button (the pick's own, Finish Sketch). */
   all?: boolean;
+  /** How many of its tools are buttons as it comes (else the ribbon's own number for its size). */
+  per?: number;
   finish?: boolean;
 }
 
@@ -61,23 +63,47 @@ export interface RibbonTab {
   panels: string[];
 }
 
-/** The model's tabs as they come. */
-export const DEFAULT_TABS: RibbonTab[] = [
-  {
-    name: "Solid",
-    panels: [
-      "sketch",
-      "create",
-      "combine",
-      "modify",
-      "construct",
-      "transform",
-      "pick",
-    ],
-  },
-  { name: "Freeform", panels: ["freeform", "pick"] },
-  { name: "View", panels: ["view", "pick"] },
+/**
+ * The model's groups made of tools by their ids, wherever the menus keep them (Create, More, the view's, the project's):
+ * so a tab can be one kind of work - a sketch, a solid, a sheet, an assembly, what is made of it.
+ */
+export const BANDS: { id: string; label: string; icon: IconName; tools: string[] }[] = [
+  { id: "p-file", label: "File", icon: "file", tools: ["save", "saveAs", "printShare", "versionsM", "configsM", "renameBodies", "scripts"] },
+  { id: "p-insert", label: "Insert", icon: "insert", tools: ["file", "project", "image", "refImage", "browser"] },
+  { id: "p-edit", label: "Edit", icon: "undo", tools: ["undo", "redo", "search", "shortcuts", "fit"] },
+  { id: "sk-ref", label: "Reference", icon: "image", tools: ["image", "refImage", "file"] },
+  { id: "s-create", label: "Create", icon: "extrude", tools: ["extrude", "revolve", "sweep", "loft", "pipe", "hole", "threadC", "primitives", "pressPull"] },
+  { id: "s-case", label: "Enclosure", icon: "lip", tools: ["lip", "boss", "snap", "rib"] },
+  { id: "su-surf", label: "Surface", icon: "fill", tools: ["fix", "thick", "offsetFace", "offsetEdge", "replace", "splitFace", "wrap"] },
+  { id: "sm-sheet", label: "Sheet Metal", icon: "sheet", tools: ["flangeC", "hemC", "flatC"] },
+  { id: "sm-frame", label: "Frame", icon: "pipe", tools: ["frame", "cutList"] },
+  { id: "sm-mold", label: "Mould", icon: "split", tools: ["mold"] },
+  { id: "as-joints", label: "Joints", icon: "assembly", tools: ["bimAssemblies"] },
+  { id: "as-parts", label: "Parts", icon: "hole", tools: ["stdPart", "bolt", "fits"] },
+  { id: "as-drive", label: "Mechanical", icon: "patternCircular", tools: ["gear", "sprocket", "pulley", "spring", "fitting", "knurl", "hinge"] },
+  { id: "an-measure", label: "Measure", icon: "measure", tools: ["measure", "section", "sectionBox", "autoSizes", "isolate"] },
+  { id: "an-inspect", label: "Inspect", icon: "massProps", tools: ["massProps", "interference", "stackup"] },
+  { id: "an-tools", label: "Utilities", icon: "calculator", tools: ["calculator", "variables", "selFilter"] },
+  { id: "dr-docs", label: "Documents", icon: "drawing", tools: ["bimDrawings", "draft2d", "bimSheet"] },
+  { id: "dr-look", label: "Look", icon: "eye", tools: ["bimMaterials", "renderM"] },
+  { id: "pr-print", label: "3D Printing", icon: "rotateAxis", tools: ["printOrient", "printSplit", "supports", "infill", "texture"] },
+  { id: "pr-cut", label: "Cutting & Milling", icon: "sheet", tools: ["cutLayout", "mill", "boxJoint", "livingHinge"] },
+  { id: "pr-out", label: "Output", icon: "share", tools: ["printShare"] },
 ];
+/** The model's tabs as they come: one kind of work each. */
+export const DEFAULT_TABS: RibbonTab[] = [
+  { name: "Project", panels: ["p-file", "p-insert", "p-edit", "view", "pick"] },
+  { name: "Sketch", panels: ["sketch", "construct", "sk-ref", "pick"] },
+  { name: "Solid", panels: ["sketch", "s-create", "modify", "s-case", "combine", "transform", "construct", "pick"] },
+  { name: "Surface", panels: ["freeform", "su-surf", "pick"] },
+  { name: "Sheet Metal", panels: ["sm-sheet", "sm-frame", "sm-mold", "pick"] },
+  { name: "Assembly", panels: ["as-joints", "as-parts", "as-drive", "pick"] },
+  { name: "Analysis", panels: ["an-measure", "an-inspect", "an-tools", "pick"] },
+  { name: "Drawing", panels: ["dr-docs", "dr-look", "pick"] },
+  { name: "Production", panels: ["pr-print", "pr-cut", "pr-out", "pick"] },
+];
+/** Which way the tabs came: saved tabs from before the kinds of work are set aside once (they were the old three). */
+export const TABS_KIND = 2;
 /** A sketch's groups as they come (its own tab while sketching). */
 export const SKETCH_PANELS = [
   "sk-where",
@@ -100,6 +126,7 @@ export const MODEL_PANELS: Record<string, string> = {
   freeform: "Freeform",
   view: "View",
   pick: "Picked",
+  ...Object.fromEntries(BANDS.map((b) => [b.id, b.label])),
 };
 const SKETCH_NAMES: Record<string, string> = {
   "sk-where": "Where to draw",
@@ -135,6 +162,23 @@ const h = <K extends keyof HTMLElementTagNameMap>(
 
 let shown: Ribbon | null = null;
 
+/** More's items brought out onto the top bar while the ribbon is on (by their ids in More). */
+const MORE_OUT: [string, string][] = [
+  ["m-settings", "App settings"],
+  ["m-bars", "Customize bars…"],
+  ["m-workspaces", "Workspaces…"],
+  ["m-present", "Present"],
+  ["m-voice", "Voice commands"],
+  ["m-fullscreen", "Fullscreen"],
+  ["m-update", "Update"],
+  ["m-offline", "Offline mode"],
+  ["m-hints", "Video guide"],
+  ["m-tutorial", "Tutorial"],
+  ["m-help", "Help"],
+  ["m-feedback", "Feedback"],
+  ["m-about", "About"],
+];
+
 export class Ribbon {
   readonly root = h("div", "");
   private readonly tabs = h("div", "rb-tabs");
@@ -142,6 +186,8 @@ export class Ribbon {
   /** The top bar itself, inside the ribbon while it is on (File, the projects' tabs, Browser, History, More): one whole. */
   private readonly head = h("div", "rb-head");
   private topHome: { parent: Node; next: Node | null } | null = null;
+  /** What More holds, as buttons of their own on the top bar while the ribbon is on (it has the room). */
+  private readonly extra = h("div", "rb-extra");
   private menu: HTMLElement | null = null;
   private sig = "";
   private tab = 0;
@@ -196,6 +242,15 @@ export class Ribbon {
     if (top) new ResizeObserver(() => this.place()).observe(top);
     addEventListener("resize", () => this.place());
     new ResizeObserver(() => this.place()).observe(this.root);
+    if ((Number(settings.value.ribbonTabsKind) || 0) < TABS_KIND) {
+      settings.set("ribbonTabs", []);
+      settings.set("ribbonTabsKind", TABS_KIND);
+      try {
+        localStorage.setItem("sg.ribbonTab", "2");
+      } catch {
+        // (Only where you were.)
+      }
+    }
     try {
       this.tab = Number(localStorage.getItem("sg.ribbonTab")) || 0;
     } catch {
@@ -435,6 +490,7 @@ export class Ribbon {
     cfg.type = "button";
     cfg.innerHTML = icons.settings ?? "⚙";
     cfg.title = tr("The ribbon: size, tabs, groups, tools");
+    cfg.dataset.demo = "ui-ribbon";
     cfg.addEventListener("click", () => ribbonConfig());
     this.tabs.append(fold, cfg);
     this.body.replaceChildren();
@@ -459,7 +515,7 @@ export class Ribbon {
             ? pins[p.id]
                 .map((k) => p.words.find((w) => w.key === k))
                 .filter((w): w is RibbonWord => !!w)
-            : p.words.slice(0, per);
+            : p.words.slice(0, Math.max(per, p.per ?? 0));
       this.shownKeys.set(p.id, want.map((w) => w.key));
       for (const w of want) row.append(this.button(w, p));
       const cap = h("button", "rb-cap");
@@ -683,11 +739,71 @@ export class Ribbon {
       this.head.append(bar);
       // (The camera's gap on an Android phone is worked out again for the bar where it is now.)
       dispatchEvent(new Event("resize"));
+      this.dockExtra(bar);
     } else if (!on && bar.parentNode === this.head && this.topHome) {
+      this.extra.remove();
+      bar.querySelector<HTMLElement>("#more-btn")?.closest<HTMLElement>(".menu-wrap")?.removeAttribute("hidden");
       this.topHome.parent.insertBefore(bar, this.topHome.next);
       this.topHome = null;
       dispatchEvent(new Event("resize"));
     }
+  }
+
+  /** More's own things laid out on the top bar, before More (which keeps them all, and the rest). */
+  private dockExtra(bar: HTMLElement): void {
+    const wrap = bar.querySelector<HTMLElement>("#more-btn")?.closest<HTMLElement>(".menu-wrap");
+    if (!wrap) return;
+    if (!this.extra.childElementCount) {
+      for (const [id, label] of MORE_OUT) {
+        const b = h("button", "text-btn rb-x", tr(label));
+        b.type = "button";
+        b.dataset.of = id;
+        const src = document.getElementById(id);
+        const soon = src?.querySelector(".menu-soon")?.textContent?.trim();
+        b.title = src?.title || (soon ? `${tr(label)} - ${soon}` : tr(label));
+        b.addEventListener("click", () => {
+          document.getElementById(id)?.click();
+          for (const m of Array.from(document.querySelectorAll<HTMLElement>("#more-menu, #file-menu"))) m.hidden = true;
+          setTimeout(() => this.paintExtra(), 50);
+        });
+        this.extra.append(b);
+      }
+      new ResizeObserver(() => this.fitExtra()).observe(bar);
+    }
+    wrap.before(this.extra);
+    this.paintExtra();
+    requestAnimationFrame(() => this.fitExtra());
+  }
+
+  /** The switches among them (Offline, Video guide) shown on or off as More's are. */
+  private paintExtra(): void {
+    for (const b of Array.from(this.extra.children) as HTMLElement[]) {
+      const src = document.getElementById(b.dataset.of ?? "");
+      if (src?.classList.contains("menu-toggle")) b.classList.toggle("on", src.classList.contains("on"));
+    }
+  }
+
+  /** As many as the bar has room for, from the first; More is there only when some are left out. */
+  private fitExtra(): void {
+    const bar = this.extra.parentElement;
+    if (!bar) return;
+    const kids = Array.from(this.extra.children) as HTMLElement[];
+    const wrap = bar.querySelector<HTMLElement>("#more-btn")?.closest<HTMLElement>(".menu-wrap");
+    for (const k of kids) k.hidden = false;
+    if (wrap) wrap.hidden = true;
+    // (Too many also when they squeeze the project's name or its tabs: those keep room to be read.)
+    const squeezed = () =>
+      Array.from(bar.querySelectorAll<HTMLElement>("#project-name, .tab-strip, .tab-strip .tab, .mode-switch, .text-btn:not(.rb-x)")).some(
+        (e) =>
+          e.offsetParent !== null &&
+          e.clientWidth < (e.id === "project-name" ? Math.min(e.scrollWidth, 150) : e.classList.contains("tab") ? Math.min(e.scrollWidth, 110) : e.scrollWidth) - 1,
+      );
+    const over = () => bar.scrollWidth > bar.clientWidth + 1 || squeezed();
+    let cut = 0;
+    for (let i = kids.length - 1; i >= 0 && over(); i--, cut++) kids[i].hidden = true;
+    // (More keeps what is not here - GitHub, Support, the version - so it stays, at the end, after them.)
+    if (wrap) wrap.hidden = false;
+    for (let i = kids.length - 1 - cut; i >= 0 && over(); i--) kids[i].hidden = true;
   }
 
   private place(): void {
