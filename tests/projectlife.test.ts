@@ -300,4 +300,19 @@ async function tab() {
   check("the open project renamed in File → Open and downloaded there: the file has its new name, inside too", name === "Bracket.super" && inside === "Bracket", { name, inside });
 }
 
+{
+  // Section View turned off in one project, then another opened: tapping Section View there brought back the cut of
+  // the first.
+  kv().clear();
+  const t = await tab();
+  for (const m of ["setSection", "toggleSection"]) t.app[m] = (App.prototype as any)[m];
+  Object.assign(t.app, { section: null, lastSection: null, selection: [], refreshTools() {} });
+  t.app.setSection({ plane: { origin: [0, 0, 5], xDir: [1, 0, 0], normal: [0, 0, 1] }, offset: 3, flipped: false });
+  t.app.toggleSection();
+  const kept = !!t.app.lastSection;
+  await t.call("switchProject", { format: "super", version: 2, name: "Other", units: "mm", features: [], variables: [], pins: [], hidden: [], names: {} }, "other");
+  t.app.toggleSection();
+  check("Section View off, another project opened, Section View on: no cut of the first project's", kept && t.app.section === null, t.app.section);
+}
+
 done();

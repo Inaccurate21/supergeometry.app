@@ -2911,6 +2911,8 @@ export class App implements AppContext {
   private async switchProject(doc: ProjectDoc, id: string): Promise<boolean> {
     this.setTool(null);
     this.setSection(null);
+    // (The cut Section View remembers is of this project: tapped in the next one, it brought this one's back.)
+    this.lastSection = null;
     this.isolate(null);
     // The device's storage full: the open project's newest work could not go into its copy in the library. It was
     // left all the same, the next project's autosave went over that work, and New project said it was kept.
