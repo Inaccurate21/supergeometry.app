@@ -112,7 +112,8 @@ const area = (pts: [number, number][]) => Math.abs(pts.reduce((s, p, i) => s + p
       else say(fine(g, ar * rise), `sweep ${np} along ${nq}, facing the same way`, told(g, ar * rise));
       // Ending at half size: the size runs evenly from 1 to 1/2 - 7/12 of the plain sweep.
       g = await sweep({ scale: 0.5 });
-      if (sharp && np !== "a circle") say(/sharp corner/.test(g.errors.join()), `sweep ${np} along ${nq}, ending at half size: not round a sharp corner - said so`, told(g, null));
+      // (A circle or a ring: round the corner it stays one sound body - a ring, the circle's sweep less the hole's.)
+      if (sharp && !round) say(/sharp corner/.test(g.errors.join()), `sweep ${np} along ${nq}, ending at half size: not round a sharp corner - said so`, told(g, null));
       else say(fine(g, plain !== null ? (plain * 7) / 12 : null), `sweep ${np} along ${nq}, ending at half size`, told(g, plain !== null ? (plain * 7) / 12 : null));
       // Twisted a quarter turn: the same volume (the profile turns about its own middle).
       g = await sweep({ twist: 90 });
