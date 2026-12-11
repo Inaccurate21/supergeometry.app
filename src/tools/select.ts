@@ -968,7 +968,8 @@ export class SelectTool implements Tool {
       { id: "fillet", label: "Fillet", icon: "fillet", shortcut: "F", run: () => this.edgesOfFaces("fillet") },
       { id: "chamfer", label: "Chamfer", icon: "chamfer", run: () => this.edgesOfFaces("chamfer") },
       { id: "extrude", label: "Extrude", icon: "extrude", ...needFlat, run: () => src && app.setTool(new ExtrudeOp(app, src, undefined, "new")) },
-      { id: "shell", label: "Shell", icon: "shell", run: () => app.setTool(new ShellOp(app, s.body, faceRefs)) },
+      // (The open faces of the first face's body: a face of another body picked too was taken as a face gone.)
+      { id: "shell", label: "Shell", icon: "shell", run: () => app.setTool(new ShellOp(app, s.body, faceRefs.filter((r) => r.body === s.body))) },
       { id: "thick", label: "Thicken", icon: "thicken", run: () => app.setTool(new ThickenOp(app, s.body, faceRefs.filter((r) => r.body === s.body))) },
       axis
         ? { id: "axis", label: "Axis – Cylinder", icon: "axisRound", run: () => app.setTool(new AxisOp(app, axis.origin, axis.dir, undefined, "round")) }
