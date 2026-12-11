@@ -5,7 +5,7 @@ import { cross, dist, dot, len, sub } from "../geom";
 import type { BodyMesh } from "../kernel/protocol";
 import { icons } from "../ui/icons";
 import { el } from "../ui/ui";
-import { fmtLen, trim, UNIT_MM, UNIT_LABEL, units } from "../units";
+import { trim, UNIT_MM, UNIT_LABEL, units } from "../units";
 import type { ToolPointer } from "../view/input";
 import { hitToSel, sameSel, type AppContext, type Sel, type Tool } from "./tool";
 
@@ -550,8 +550,8 @@ export function measureRows(view: Viewport, items: Sel[], deltas: boolean, stric
       const [a, b] = info;
       // (Two points: one distance, not the same one twice under two names.)
       const m = nearestToo && !items.every((s) => s.kind === "vertex") ? nearest(a.pieces(), b.pieces()) : null;
-      if (m) out.push({ name: NEAREST, value: fmtLen(m.d), at: mid(m.p, m.q), a: m.p, b: m.q });
-      out.push({ name: "Distance (centers)", value: fmtLen(dist(a.anchor, b.anchor)), at: mid(a.anchor, b.anchor), a: a.anchor, b: b.anchor });
+      if (m) out.push({ name: NEAREST, value: lenText(m.d), at: mid(m.p, m.q), a: m.p, b: m.q });
+      out.push({ name: "Distance (centers)", value: lenText(dist(a.anchor, b.anchor)), at: mid(a.anchor, b.anchor), a: a.anchor, b: b.anchor });
       // (Two edges: their angle next - it is what two edges are picked for.)
       if (angle && edgePair) out.push(angle);
     }
@@ -560,7 +560,7 @@ export function measureRows(view: Viewport, items: Sel[], deltas: boolean, stric
     if (faces.length > 1) out.push({ name: `Total surface area · ${faces.length} faces`, value: fmtArea(faces.reduce((s, f) => s + f.area, 0)), at: middle(faces.map((f) => f.center)) });
     // ...and so do edges.
     const edges = items.flatMap((s) => (s.kind === "edge" ? [view.body(s.body)?.edges[s.edge]] : [])).filter((e): e is NonNullable<typeof e> => !!e);
-    if (edges.length > 1) out.push({ name: `Total length · ${edges.length} edges`, value: fmtLen(edges.reduce((s, e) => s + e.length, 0)), at: middle(edges.map((e) => e.mid)) });
+    if (edges.length > 1) out.push({ name: `Total length · ${edges.length} edges`, value: lenText(edges.reduce((s, e) => s + e.length, 0)), at: middle(edges.map((e) => e.mid)) });
     // Each thing's own sizes - with many picked, not its area or its length again (those are in the totals).
     const first = (d: Described) => d.rows.filter((r) => /^(Volume|Surface area)/.test(r.name));
     for (const d of info) if (faces.length <= 1) out.push(...first(d));
@@ -572,7 +572,7 @@ export function measureRows(view: Viewport, items: Sel[], deltas: boolean, stric
         ["X", "Y", "Z"].forEach((n, i) => {
           const end = [...a.anchor] as Vec3;
           end[i] = b.anchor[i];
-          out.push({ name: `Δ${n}`, value: fmtLen(Math.abs(d[i])), at: mid(a.anchor, end), a: a.anchor, b: end });
+          out.push({ name: `Δ${n}`, value: lenText(Math.abs(d[i])), at: mid(a.anchor, end), a: a.anchor, b: end });
         });
       }
       if (angle && !edgePair) out.push(angle);
@@ -603,8 +603,8 @@ function describe(view: Viewport, s: Sel, deltas: boolean): Described | null {
       if (f.round) {
         const r = f.round.r;
         const across = acrossCylinder(b, s.face, r, f.round.hole, f.center);
-        rows.push({ name: f.round.hole ? "Diameter · hole" : "Diameter", value: `Ø ${fmtLen(2 * r)}`, at: across?.mid ?? f.center, ...(across ? { a: across.a, b: across.b } : {}) });
-        rows.push({ name: "Radius", value: `R ${fmtLen(r)}`, at: across?.b ?? f.center, ...(across ? { a: across.mid, b: across.b } : {}) });
+        rows.push({ name: f.round.hole ? "Diameter · hole" : "Diameter", value: `Ø ${lenText(2 * r)}`, at: across?.mid ?? f.center, ...(across ? { a: across.a, b: across.b } : {}) });
+        rows.push({ name: "Radius", value: `R ${lenText(r)}`, at: across?.b ?? f.center, ...(across ? { a: across.mid, b: across.b } : {}) });
       }
       return { rows, anchor: f.center, pieces: () => trianglesOf(b, g?.start ?? 0, g?.count ?? 0), dir: f.plane ? f.normal : undefined };
     }
@@ -613,12 +613,12 @@ function describe(view: Viewport, s: Sel, deltas: boolean): Described | null {
       if (!e) return null;
       const g = b.edgeGroups.find((x) => x.edge === s.edge);
       const pts = edgePoints(b, g);
-      const rows: Row[] = [{ name: `Length · ${niceType(e.type)}`, value: fmtLen(e.length), at: e.mid, ...(e.type === "LINE" ? { a: e.start, b: e.end } : {}) }];
+      const rows: Row[] = [{ name: `Length · ${niceType(e.type)}`, value: lenText(e.length), at: e.mid, ...(e.type === "LINE" ? { a: e.start, b: e.end } : {}) }];
       let anchor = e.mid;
       if (e.type === "CIRCLE" && pts.length >= 3) {
         const three: [Vec3, Vec3, Vec3] = [pts[0], pts[Math.floor(pts.length / 3)], pts[Math.floor((2 * pts.length) / 3)]];
         const r = circumradius(...three);
-        if (r) rows.push({ name: "Diameter", value: fmtLen(2 * r), at: e.mid }, { name: "Radius", value: fmtLen(r), at: e.mid });
+        if (r) rows.push({ name: "Diameter", value: lenText(2 * r), at: e.mid }, { name: "Radius", value: lenText(r), at: e.mid });
         // (A whole circle is measured from its centre - two pins' top circles 30 apart are 30 apart, not rim to rim.)
         const c = circumcentre(...three);
         if (c && dist(e.start, e.end) < 1e-6 * (1 + e.length)) anchor = c;
@@ -638,7 +638,7 @@ function describe(view: Viewport, s: Sel, deltas: boolean): Described | null {
         // 40 mm cube with two triangles missing showed 21,340 mm³.)
         { name: "Volume", value: b.openEdges?.length ? "none - it is not closed" : fmtVolume(volume), at: center },
         { name: "Surface area", value: fmtArea(area), at: center },
-        { name: "Size (X × Y × Z)", value: `${trim((max[0] - min[0]) / UNIT_MM[units()], 3)} × ${trim((max[1] - min[1]) / UNIT_MM[units()], 3)} × ${fmtLen(max[2] - min[2])}`, at: center },
+        { name: "Size (X × Y × Z)", value: `${figures((max[0] - min[0]) / UNIT_MM[units()])} × ${figures((max[1] - min[1]) / UNIT_MM[units()])} × ${lenText(max[2] - min[2])}`, at: center },
       ],
       anchor: center,
       pieces: () => trianglesOf(b, 0, b.indices.length),
@@ -1268,6 +1268,14 @@ function volume(p: Float32Array, indices: Uint32Array): number {
     v += (p[a] * (p[c + 1] * p[d + 2] - p[c + 2] * p[d + 1]) - p[a + 1] * (p[c] * p[d + 2] - p[c + 2] * p[d]) + p[a + 2] * (p[c] * p[d + 1] - p[c + 1] * p[d])) / 6;
   }
   return Math.abs(v);
+}
+
+/**
+ * A length in the project's unit: three decimals, or three figures below 1 (a 0.3 mm gap in a project in metres said
+ * 0 m, in feet 0.001 ft). What is less than a millionth of a mm is 0: two faces that touch, not 1e-9.
+ */
+function lenText(mm: number): string {
+  return `${Math.abs(mm) < 1e-6 ? "0" : figures(mm / UNIT_MM[units()])} ${UNIT_LABEL[units()]}`;
 }
 
 function fmtArea(mm2: number): string {

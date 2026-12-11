@@ -297,4 +297,19 @@ const near = (a: number, b: number, tol = 1e-3) => Math.abs(a - b) < tol;
   const { view: v3 } = await viewWith([...block("A", 20, 20, 10), { id: "f", name: "f", type: "fillet", radius: 3, edges: [{ body: "A", mid: [20, 20, 5], dir: [0, 0, 1], length: 10 }, { body: "A", mid: [20, 10, 10], dir: [0, 1, 0], length: 20 }, { body: "A", mid: [10, 20, 10], dir: [1, 0, 0], length: 20 }] }, ...block("B", 10, 10, 10, [40, 0, 0])]);
   check("... its corner rounded away: the pin's pick is gone, not another corner", remeasured(v3, pin as any) === null, remeasured(v3, pin as any)?.text);
 }
+// Small lengths in a project in metres or feet: a 0.3 mm gap said 0 m. Three figures below 1, as areas and volumes.
+{
+  const { setUnits } = await import("../src/units");
+  const { view } = await viewOf([...block("A", 10, 10, 10), ...block("B", 10, 10, 10, [10.3, 0, 0])]);
+  const all = (u: any) => {
+    setUnits(u);
+    const r = measureRows(view, [{ kind: "body", body: "A" }, { kind: "body", body: "B" }] as any, false);
+    setUnits("mm");
+    return r.find((x) => x.name === "Minimum distance")?.value;
+  };
+  const got = [all("m"), all("ft"), all("in"), all("mm")];
+  check("a 0.3 mm gap: 0.0003 m, 0.000984 ft, 0.0118 in, 0.3 mm (it said 0 m and 0.001 ft)", JSON.stringify(got) === JSON.stringify(["0.0003 m", "0.000984 ft", "0.0118 in", "0.3 mm"]), got);
+  const { view: v2 } = await viewOf([...block("A", 10, 10, 10), ...block("B", 10, 10, 10, [10, 0, 0])]);
+  check("... two blocks that touch: 0 mm", measureRows(v2, [{ kind: "body", body: "A" }, { kind: "body", body: "B" }] as any, false).find((x) => x.name === "Minimum distance")?.value === "0 mm");
+}
 done();
