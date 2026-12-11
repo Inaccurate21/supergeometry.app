@@ -1,19 +1,21 @@
 {
- "version": "1.10.32.0",
- "date": "2026-12-10",
+ "version": "1.10.33.0",
+ "date": "2026-12-11",
  "notes": {
   "pl": [
-   "Projektowanie 2D: narzędzia na wstążce u góry na komputerze (Rysuj, Modyfikuj, Opisy, Warstwy, Zapytania, Widok), po lewej na telefonie; nie ma już wiersza poleceń - pytanie narzędzia i jego opcje jako przyciski nad rysunkiem, a nazwa narzędzia wpisana w dowolnym miejscu je znajduje.",
-   "Projektowanie 2D rysuje jak szkic: linię klika się punkt po punkcie, jej długość i kąt wpisuje w pola przy wskaźniku (Tab między nimi, Enter stawia punkt), ponowny klik w pierwszy punkt zamyka kształt; dwuklik, prawy klik albo Gotowe kończy, a narzędzia rysowania zostają włączone do następnego kształtu, aż do Esc.",
-   "Projektowanie 2D na telefonie: pola długości i kąta czekają pod pytaniem, z dala od palca; dotknięcie pytania pokazuje, jak działa narzędzie."
+   "Wymiary pytane zaraz po narysowaniu: gdy kształt zostanie wyklikany, otwiera się pole z jego pierwszym wymiarem, z całą wartością zaznaczoną i otwartą klawiaturą numeryczną - wpisz, Enter i przechodzi do następnego wymiaru (szerokość, potem wysokość prostokąta; długość, potem kąt linii; promień okręgu; promień wielokąta); w projektowaniu 2D i w szkicach.",
+   "Szkic: po długości linii pyta o jej kąt, wpisywany w stopniach.",
+   "Projektowanie 2D: z narzędziem rysowania przeciągnięcie rysuje - miejsce, gdzie palec albo mysz dotknie, to jeden punkt, a miejsce, gdzie się podniesie, to następny (dwa palce przesuwają widok).",
+   "Projektowanie 2D: pola przy linii pokazują długość w mm i kąt w stopniach, i to dopiero po pierwszym punkcie - pierwszy punkt po prostu się klika, bez wpisywania X/Y; panel boczny mówi, jak działa włączone narzędzie, zamiast jak zaznaczać."
   ],
   "en": [
-   "2D design: the tools on a ribbon at the top on a computer (Draw, Modify, Annotate, Layers, Inquiry, View), at the left on a phone; no command line any more - a tool's question and its options as buttons over the drawing, and a tool's name typed anywhere finds it.",
-   "2D design draws as a sketch does: a line is clicked point after point, its length and angle typed in boxes by the pointer (Tab between them, Enter to place), the first point clicked again closes the shape; a double click, a right click or Done ends it, and drawing tools stay on for the next shape until Esc.",
-   "2D design on a phone: the length and angle boxes wait under the question, out of the finger's way; a tap on the question shows how the tool works."
+   "Sizes asked right after drawing: once a shape is clicked to size, a box with its first size opens, the value all selected and the number pad open - type it, Enter, and it moves on to the next size (a rectangle's width then height, a line's length then angle, a circle's radius, a polygon's radius); in 2D design and in sketches.",
+   "Sketch: a line's length is followed by its angle, typed in degrees.",
+   "2D design: with a drawing tool, a drag draws - where the finger or the mouse goes down is one point, where it lifts the next (two fingers move the view).",
+   "2D design: the boxes by the line show the length in mm and the angle in degrees, and only after the first point - the first point is just clicked, with no X/Y to fill in; the side panel says how the tool in use works instead of how to pick."
   ]
  },
- "zip": "supergeometry-update-1.10.32.0.zip",
+ "zip": "supergeometry-update-1.10.33.0.zip",
  "apk": "supergeometry.apk",
  "apkVersion": "0.10.17.0"
 }
