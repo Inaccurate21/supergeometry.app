@@ -6975,6 +6975,31 @@ function asCylinder(face: Face, cyl: { c: Vec3; a: Vec3; r: number }, size: numb
   }
 }
 
+/** A flat face rebuilt without its seam (see flatFaces): its other edges in loops, the biggest one outside. Null if they don't close up or it isn't the same face. */
+function seamlessFace(f: Face, seam: Edge[], tol: number): Face | null {
+  const left = f.edges.filter((e) => !seam.some((x) => x.isSame(e)));
+  const pt = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
+  const loops: Wire[] = [];
+  while (left.length) {
+    const run = [left.shift()!];
+    const start = pt(run[0].startPoint);
+    let end = pt(run[0].endPoint);
+    while (dist(start, end) > tol * 100) {
+      const k = left.findIndex((e) => dist(pt(e.startPoint), end) <= tol * 100 || dist(pt(e.endPoint), end) <= tol * 100);
+      if (k < 0) return null;
+      const [e] = left.splice(k, 1);
+      end = dist(pt(e.startPoint), end) <= tol * 100 ? pt(e.endPoint) : pt(e.startPoint);
+      run.push(e);
+    }
+    loops.push(assembleWire(run));
+  }
+  if (!loops.length) return null;
+  const across = (w: Wire) => len(sub(...(w.boundingBox.bounds as [Vec3, Vec3])));
+  loops.sort((a, b) => across(b) - across(a));
+  const out = makeFace(loops[0], loops.slice(1));
+  return Math.abs(measureArea(out) - measureArea(f)) <= Math.max(1e-9, measureArea(f) * 1e-6) ? out : null;
+}
+
 /**
  * Faces that are flat but not stored as planes - a straight side swept round
  * an arc is a "surface of revolution" - made planes: they merge with the flat
@@ -6991,9 +7016,14 @@ function flatFaces(s: Shape3D): Shape3D {
     if (f.geomType === "PLANE" || f.geomType === "CYLINDRE") return f;
     try {
       if (isFlat(f, tol)) {
+        // A flat face that runs round to meet itself (the top of a square swept round a closed path) has its seam, a
+        // line across it, twice in its outline. Made flat with that line still in, the line had a face on one side
+        // only: the ring was refused as torn open. Made from the curves round it alone.
+        const oc = getOC();
+        const seam = f.edges.filter((e) => oc.BRep_Tool.IsClosed(e.wrapped, f.wrapped));
         // (outerWire uses up the face it is asked of.)
-        const flat = makeFace(f.clone().outerWire(), f.clone().innerWires());
-        if (flat.geomType !== "PLANE") return f;
+        const flat = seam.length ? seamlessFace(f, seam, tol) : makeFace(f.clone().outerWire(), f.clone().innerWires());
+        if (!flat || flat.geomType !== "PLANE") return f;
         changed = true;
         return flat;
       }
@@ -7012,7 +7042,7 @@ function flatFaces(s: Shape3D): Shape3D {
   try {
     const solid = makeSolid(faces) as unknown as Shape3D;
     const v = Math.abs(volumeOf(s));
-    if (!shapeValid(solid) || Math.abs(Math.abs(volumeOf(solid)) - v) > Math.max(1e-9, v * 1e-6)) return s;
+    if (!shapeValid(solid) || Math.abs(Math.abs(volumeOf(solid)) - v) > Math.max(1e-9, v * 1e-6) || openEdges(solid).length > openEdges(s).length) return s;
     return unify(solid, size) as Shape3D;
   } catch {
     return s;
