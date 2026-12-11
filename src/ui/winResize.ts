@@ -19,6 +19,7 @@ const SEL = [
   ".calc",
   ".render-studio",
   ".cut-preview",
+  ".d2-osnap",
 ].join(",");
 
 /** (Classes that say what a window is made of or how it stands now, not which window it is.) */

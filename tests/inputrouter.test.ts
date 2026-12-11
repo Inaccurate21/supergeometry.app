@@ -131,5 +131,24 @@ function router() {
   check("two fingers tapped together: a two-finger tap", taps === 2, `fingerTap(${taps})`);
 }
 
+// A mouse's box whose letting go never came (released off the window): the next move with no button down, or the
+// next press, lets it go - the view is not left stuck until Esc.
+{
+  const { log, h, marquee } = router();
+  fire("pointerdown", { pointerId: 1, pointerType: "mouse", clientX: 100, clientY: 100, timeStamp: 0 });
+  fire("pointermove", { pointerId: 1, pointerType: "mouse", clientX: 220, clientY: 180, timeStamp: 400 });
+  fire("pointermove", { pointerId: 1, pointerType: "mouse", clientX: 230, clientY: 185, timeStamp: 450 });
+  check("a mouse drag on nothing begins a box", h.boxing, log.join(", "));
+  fire("pointermove", { pointerId: 1, pointerType: "mouse", clientX: 240, clientY: 190, timeStamp: 900, buttons: 0 });
+  check("moved with no button down: the box is called off", !h.boxing && marquee() && log.includes("boxCancel"), log.join(", "));
+  const two = router();
+  fire("pointerdown", { pointerId: 1, pointerType: "mouse", clientX: 100, clientY: 100, timeStamp: 0 });
+  fire("pointermove", { pointerId: 1, pointerType: "mouse", clientX: 220, clientY: 180, timeStamp: 400 });
+  fire("pointermove", { pointerId: 1, pointerType: "mouse", clientX: 230, clientY: 185, timeStamp: 450 });
+  fire("pointerdown", { pointerId: 2, pointerType: "mouse", clientX: 300, clientY: 300, timeStamp: 2000 });
+  fire("pointerup", { pointerId: 2, pointerType: "mouse", clientX: 300, clientY: 300, timeStamp: 2050 });
+  check("a new press after a lost one: the old let go, the new one a tap", !two.h.boxing && two.log.includes("tap"), two.log.join(", "));
+}
+
 console.log(failed ? `${failed} failed` : "all passed");
 process.exit(failed ? 1 : 0);

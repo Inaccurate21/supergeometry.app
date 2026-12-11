@@ -24,7 +24,8 @@ export const RIBBON: [string, [string, string[]][]][] = [
     [
       ["Lines", ["LINE", "PLINE", "XLINE", "RAY", "TANLINE", "POINT", "PTLIST"]],
       ["Rectangles and circles", ["RECTANG", "RECTCEN", "RECT3P", "CIRCLE", "CIRCLE2P", "CIRCLE3P", "CIRCLETTR", "DONUT"]],
-      ["Arcs and curves", ["ARC", "ARCCEN", "ARCTAN", "SPLINE", "ELLIPSE", "CONIC", "SPIRAL", "EQUATION"]],
+      ["Arcs", ["ARC", "ARCCEN", "ARCTAN", "ARCSER", "ARCSEA"]],
+      ["Curves", ["SPLINE", "BLEND", "ELLIPSE", "CONIC", "SPIRAL", "EQUATION"]],
       ["Shapes", ["POLYGON", "SLOT", "SLOTOVERALL", "SLOTCEN", "ARCSLOT"]],
       ["Fill and blocks", ["HATCH", "BLOCK", "INSERT"]],
     ],
@@ -35,6 +36,7 @@ export const RIBBON: [string, [string, string[]][]][] = [
       ["Move", ["MOVE", "COPY", "ROTATE", "SCALE", "MIRROR", "ALIGN", "STRETCH"]],
       ["Change", ["TRIM", "EXTEND", "OFFSET", "OFFSETBOTH", "FILLET", "CHAMFER", "LENGTHEN", "BREAK", "BREAKATPOINT", "JOIN", "CLOSEGAPS", "EXPLODE"]],
       ["More", ["ARRAY", "DIVIDE", "MEASURE", "MATCHPROP", "OVERKILL", "ERASE"]],
+      ["Draw order", ["DRAWORDER", "TEXTTOFRONT", "HATCHTOBACK"]],
     ],
   ],
   [
@@ -70,6 +72,6 @@ export const RIBBON: [string, [string, string[]][]][] = [
 /** Tools that start again when a shape is done (Esc, or Enter at their first point, puts them away). */
 export const STICKY = new Set([
   "LINE", "PLINE", "SPLINE", "XLINE", "RAY", "POINT", "RECTANG", "CIRCLE", "ARC", "POLYGON", "ELLIPSE", "SLOT", "DONUT", "HATCH",
-  "RECTCEN", "RECT3P", "CIRCLE2P", "CIRCLE3P", "CIRCLETTR", "ARCCEN", "ARCTAN", "SLOTOVERALL", "SLOTCEN", "ARCSLOT", "SPIRAL", "CONIC", "TANLINE", "CENTERMARK", "CENTERLINE",
+  "RECTCEN", "RECT3P", "CIRCLE2P", "CIRCLE3P", "CIRCLETTR", "ARCCEN", "ARCTAN", "ARCSER", "ARCSEA", "SLOTOVERALL", "SLOTCEN", "ARCSLOT", "SPIRAL", "CONIC", "TANLINE", "CENTERMARK", "CENTERLINE",
   "TEXT", "MTEXT", "MLEADER", "REVCLOUD", "DIMLINEAR", "DIMALIGNED", "DIMANGULAR", "DIMRADIUS", "DIMDIAMETER", "DIMARC", "DIMORDINATE",
 ]);

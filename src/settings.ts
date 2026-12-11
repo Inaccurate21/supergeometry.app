@@ -195,6 +195,8 @@ export interface Settings {
   winResize: boolean;
   /** Each kind of window's size, as last pulled to (width, height in px). */
   winSizes: Record<string, [number, number]>;
+  /** Where each kind of window was moved to (by its title bar), kept for the next time it opens. */
+  winPos: Record<string, [number, number]>;
   /** Render's own choices (render/setup.ts: RenderPrefs), kept between pictures and projects. */
   renderPrefs: Record<string, unknown>;
   /** A rectangle or a polygon drawn is its sides, lines joined at the corners (as Fusion's): one side can be picked, sized or deleted alone. */
@@ -547,6 +549,7 @@ const DEFAULTS: Settings = {
   millSetup: { tool: 6, stepDown: 1, stepOver: 0.45, feed: 800, plunge: 200, rpm: 12000, safe: 5, outline: true },
   winResize: true,
   winSizes: {},
+  winPos: {},
   renderPrefs: {},
   shapesAsLines: true,
   showGuidePoints: true,

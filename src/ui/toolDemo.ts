@@ -3735,6 +3735,33 @@ Object.assign(DEMOS, {
     if (t > 0.55) ["⚙", "▭", "⛶"].forEach((g, i) => s.text(q(8 + i * 5, 13.3), g, ADD, undefined, true));
     h.away(0.5);
   },
+  "ui-ribbon-arrange": (t: number, s: Scene) => {
+    // The ribbon's ✎ tapped: its buttons come loose (× on each) - one dragged along its group to a new place, another
+    // taken off with ×; ✓ (or Esc, or a tap off the ribbon) when done.
+    say(s, t, 0, "Tap ✎ on the ribbon (or right-click it: Arrange the tools...): drag a button to its new place...");
+    say(s, t, 0.55, "...× takes one off; ✓, Esc or a tap off the ribbon when done.");
+    const q = onCard([0, 0, 8]);
+    const h = new Hand(s, t);
+    card(s, q, -24, -15, 24, 15, "#1d2027", -2);
+    card(s, q, -24, 4, 24, 15, "#262a31", -1);
+    const loose = h.tap(0.04, 0.12, q(20, 12.6)) && t < 0.92;
+    s.text(q(20, 12.6), loose ? "✓" : "✎", loose ? ADD : "#9aa2b0", undefined, true);
+    const k = loose ? h.drag(0.18, 0.45, q(-20, 8), q(-7, 8)) : t >= 0.92 ? 1 : 0;
+    const gone = loose && h.tap(0.6, 0.7, q(1.6, 10.2));
+    const xs = [-20, -15, -10, -5, 0];
+    // (The first goes to the third place; the two after it move up one each.)
+    const xOf = (i: number) => (i === 0 ? lerp(xs[0], xs[2], k) : i === 1 || i === 2 ? lerp(xs[i], xs[i - 1], k) : xs[i]);
+    xs.forEach((_, i) => {
+      if (i === 4 && (gone || t >= 0.92)) return;
+      const x = xOf(i);
+      card(s, q, x - 2, 6.3, x + 2, 9.7, i === 0 ? PICK : "#6b7280", 2);
+      if (loose) {
+        s.path([q(x - 2.3, 6), q(x + 2.3, 6), q(x + 2.3, 10), q(x - 2.3, 10)], ADD, true, true, 0.8, 8);
+        s.text(q(x + 1.6, 10.2), "×", CUT, undefined, true);
+      }
+    });
+    h.away(0.94);
+  },
   "ui-bars": (t: number, s: Scene) => {
     // A side bar of four buttons: one held and dragged lower, then the whole bar by its grip to the other edge.
     say(s, t, 0, "Hold a button: the bar comes loose - drag the button to its new place, + adds any tool or setting.");

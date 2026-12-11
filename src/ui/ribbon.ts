@@ -71,24 +71,24 @@ export const BANDS: { id: string; label: string; icon: IconName; tools: string[]
   { id: "p-file", label: "File", icon: "file", tools: ["save", "saveAs", "printShare", "versionsM", "configsM", "renameBodies", "scripts"] },
   { id: "p-insert", label: "Insert", icon: "insert", tools: ["file", "project", "image", "refImage", "browser"] },
   { id: "p-edit", label: "Edit", icon: "undo", tools: ["undo", "redo", "search", "shortcuts", "fit"] },
-  { id: "sk-ref", label: "Reference", icon: "image", tools: ["image", "refImage", "file"] },
+  { id: "sk-ref", label: "Reference", icon: "image", tools: ["image", "refImage", "file", "project", "measure"] },
   { id: "s-create", label: "Create", icon: "extrude", tools: ["extrude", "revolve", "sweep", "loft", "pipe", "hole", "threadC", "primitives", "pressPull"] },
   { id: "s-case", label: "Enclosure", icon: "lip", tools: ["lip", "boss", "snap", "rib"] },
   { id: "su-surf", label: "Surface", icon: "fill", tools: ["fix", "thick", "offsetFace", "offsetEdge", "replace", "splitFace", "wrap"] },
-  { id: "sm-sheet", label: "Sheet Metal", icon: "sheet", tools: ["flangeC", "hemC", "flatC"] },
-  { id: "sm-frame", label: "Frame", icon: "pipe", tools: ["frame", "cutList"] },
-  { id: "sm-mold", label: "Mould", icon: "split", tools: ["mold"] },
-  { id: "as-joints", label: "Joints", icon: "assembly", tools: ["bimAssemblies"] },
+  { id: "sm-sheet", label: "Sheet Metal", icon: "sheet", tools: ["flangeC", "hemC", "flatC", "thick", "shellC", "splitBodyC", "pressPull"] },
+  { id: "sm-frame", label: "Frame", icon: "pipe", tools: ["frame", "cutList", "pipe", "sweep"] },
+  { id: "sm-mold", label: "Mould", icon: "split", tools: ["mold", "draft", "split", "offsetFace"] },
+  { id: "as-joints", label: "Joints", icon: "assembly", tools: ["bimAssemblies", "move", "rotate", "mirror", "pattern", "interference"] },
   { id: "as-parts", label: "Parts", icon: "hole", tools: ["stdPart", "bolt", "fits"] },
   { id: "as-drive", label: "Mechanical", icon: "patternCircular", tools: ["gear", "sprocket", "pulley", "spring", "fitting", "knurl", "hinge"] },
   { id: "an-measure", label: "Measure", icon: "measure", tools: ["measure", "section", "sectionBox", "autoSizes", "isolate"] },
   { id: "an-inspect", label: "Inspect", icon: "massProps", tools: ["massProps", "interference", "stackup"] },
-  { id: "an-tools", label: "Utilities", icon: "calculator", tools: ["calculator", "variables", "selFilter"] },
-  { id: "dr-docs", label: "Documents", icon: "drawing", tools: ["bimDrawings", "draft2d", "bimSheet"] },
-  { id: "dr-look", label: "Look", icon: "eye", tools: ["bimMaterials", "renderM"] },
+  { id: "an-tools", label: "Utilities", icon: "calculator", tools: ["calculator", "variables", "varList", "selFilter", "scripts"] },
+  { id: "dr-docs", label: "Documents", icon: "drawing", tools: ["bimDrawings", "drawings", "draft2d", "bimSheet", "section"] },
+  { id: "dr-look", label: "Look", icon: "eye", tools: ["bimMaterials", "renderM", "texture", "isolate"] },
   { id: "pr-print", label: "3D Printing", icon: "rotateAxis", tools: ["printOrient", "printSplit", "supports", "infill", "texture"] },
   { id: "pr-cut", label: "Cutting & Milling", icon: "sheet", tools: ["cutLayout", "mill", "boxJoint", "livingHinge"] },
-  { id: "pr-out", label: "Output", icon: "share", tools: ["printShare"] },
+  { id: "pr-out", label: "Output", icon: "share", tools: ["printShare", "share", "saveAs"] },
 ];
 /** The model's tabs as they come: one kind of work each. */
 export const DEFAULT_TABS: RibbonTab[] = [
@@ -194,6 +194,8 @@ export class Ribbon {
   /** Folded: only the tabs - a tab opens its groups over the view, for one tool. */
   private peek = false;
   private last: RibbonView | null = null;
+  /** Arranging the tools on the ribbon itself: drag a button along its group (or into Favourites), × takes it off. */
+  private arranging = false;
 
   constructor(private readonly host: RibbonHost) {
     shown = this;
@@ -207,7 +209,7 @@ export class Ribbon {
       if (this.head.contains(e.target as Node)) return;
       e.preventDefault();
       e.stopPropagation();
-      ribbonConfig();
+      this.areaMenu(e.clientX, e.clientY);
     });
     // (A mouse's wheel slides the groups along when they run past the edge.)
     this.body.addEventListener(
@@ -241,6 +243,15 @@ export class Ribbon {
     const top = document.getElementById("topbar");
     if (top) new ResizeObserver(() => this.place()).observe(top);
     addEventListener("resize", () => this.place());
+    // (The window wider or narrower: laid out again, so the groups show as many tools as there is room for.)
+    let lastW = innerWidth;
+    let again = 0;
+    addEventListener("resize", () => {
+      if (Math.abs(innerWidth - lastW) < 40) return;
+      lastW = innerWidth;
+      clearTimeout(again);
+      again = window.setTimeout(() => this.redraw(), 150);
+    });
     new ResizeObserver(() => this.place()).observe(this.root);
     if ((Number(settings.value.ribbonTabsKind) || 0) < TABS_KIND) {
       settings.set("ribbonTabs", []);
@@ -435,7 +446,7 @@ export class Ribbon {
     const s = settings.value;
     this.closeMenu();
     const size = Math.max(1, Math.min(3, Number(s.ribbonSize) || 2));
-    this.root.className = `rb-s${size}${s.ribbonLabels ? " rb-names" : ""}${s.ribbonFold && !this.peek ? " rb-fold" : ""}${this.peek ? " rb-peek" : ""}${v.sketch ? " rb-sketch" : ""}${s.ribbonCaps === false ? " rb-nocaps" : ""}`;
+    this.root.className = `rb-s${size}${s.ribbonLabels ? " rb-names" : ""}${s.ribbonFold && !this.peek ? " rb-fold" : ""}${this.peek ? " rb-peek" : ""}${v.sketch ? " rb-sketch" : ""}${s.ribbonCaps === false ? " rb-nocaps" : ""}${this.arranging ? " rb-arranging" : ""}`;
     const tabs = this.tabsNow(v);
     if (this.tab >= tabs.length) this.tab = 0;
     this.tabs.replaceChildren();
@@ -492,7 +503,12 @@ export class Ribbon {
     cfg.title = tr("The ribbon: size, tabs, groups, tools");
     cfg.dataset.demo = "ui-ribbon";
     cfg.addEventListener("click", () => ribbonConfig());
-    this.tabs.append(fold, cfg);
+    const arr = h("button", `rb-tab-btn rb-arr-btn${this.arranging ? " on" : ""}`, this.arranging ? "✓" : "✎");
+    arr.type = "button";
+    arr.title = tr(this.arranging ? "Done arranging" : "Arrange the tools…");
+    arr.dataset.demo = "ui-ribbon-arrange";
+    arr.addEventListener("click", () => this.setArranging(!this.arranging));
+    this.tabs.append(arr, fold, cfg);
     this.body.replaceChildren();
     this.body.classList.toggle("rb-busy", !!v.busy);
     this.body.title = v.busy
@@ -504,6 +520,8 @@ export class Ribbon {
       Math.min(12, Number(s.ribbonPer) || PER_SIZE[size]),
     );
     const pins = s.ribbonPins as Record<string, string[]>;
+    /** Groups that may show more of their tools when the tab has room to spare (not those pinned by hand). */
+    const growing: { p: RibbonPanel; row: HTMLElement; n: number }[] = [];
     for (const p of tab?.panels ?? []) {
       const box = h("div", `rb-panel${p.finish ? " rb-finish" : ""}`);
       box.dataset.panel = p.id;
@@ -518,6 +536,7 @@ export class Ribbon {
             : p.words.slice(0, Math.max(per, p.per ?? 0));
       this.shownKeys.set(p.id, want.map((w) => w.key));
       for (const w of want) row.append(this.button(w, p));
+      if (!this.arranging && !p.all && !p.finish && !pins[p.id] && want.length < p.words.length) growing.push({ p, row, n: want.length });
       const cap = h("button", "rb-cap");
       cap.type = "button";
       cap.append(h("span", "", tr(p.label)));
@@ -531,7 +550,35 @@ export class Ribbon {
       box.append(row, cap);
       this.body.append(box);
     }
+    this.grow(growing);
     this.place();
+  }
+
+  /**
+   * A tab with room to spare (few groups on a wide screen): its groups show more of their tools, one more each in turn,
+   * as long as the ribbon has room for them - no empty half of the ribbon while tools wait in the lists.
+   */
+  private grow(growing: { p: RibbonPanel; row: HTMLElement; n: number }[]): void {
+    const body = this.body;
+    if (!growing.length || !body.isConnected || !body.clientWidth) return;
+    const fits = () => body.scrollWidth <= body.clientWidth + 1;
+    if (!fits()) return;
+    for (let more = true; more; ) {
+      more = false;
+      for (const g of growing) {
+        if (g.n >= g.p.words.length) continue;
+        const b = this.button(g.p.words[g.n], g.p);
+        g.row.append(b);
+        if (!fits()) {
+          b.remove();
+          g.n = g.p.words.length;
+          continue;
+        }
+        g.n++;
+        more = true;
+        this.shownKeys.set(g.p.id, g.p.words.slice(0, g.n).map((w) => w.key));
+      }
+    }
   }
 
   /** A tool as a button: its icon (and name under it); one with kinds opens them. */
@@ -565,7 +612,9 @@ export class Ribbon {
       e.stopPropagation();
       this.pinMenu(b, w, p);
     });
-    b.addEventListener("click", () => {
+    if (this.arranging && p && !p.finish && (p.id === "favs" || !p.all)) this.arrangeButton(b, w, p);
+    b.addEventListener("click", (e) => {
+      if (this.arranging) return void e.preventDefault();
       if (w.soon) return;
       if (w.kids?.length && !(w.run && !w.kids.some((k) => k.on)))
         return this.openMenu(
@@ -578,6 +627,121 @@ export class Ribbon {
       this.act(w);
     });
     return b;
+  }
+
+  /** Arranging on or off (Esc or a tap off the ribbon ends it too). */
+  setArranging(on: boolean): void {
+    if (this.arranging === on) return;
+    this.arranging = on;
+    if (on) {
+      const off = (e: Event) => {
+        if (e instanceof KeyboardEvent ? e.key !== "Escape" : this.root.contains(e.target as Node) || (e.target as Element).closest?.(".rb-menu, .dialog")) return;
+        document.removeEventListener("pointerdown", off, true);
+        document.removeEventListener("keydown", off, true);
+        this.setArranging(false);
+      };
+      setTimeout(() => {
+        document.addEventListener("pointerdown", off, true);
+        document.addEventListener("keydown", off, true);
+      }, 0);
+    }
+    this.redraw();
+  }
+  isArranging(): boolean {
+    return this.arranging;
+  }
+
+  /** Right-click on the ribbon (not on a tool): arrange the tools here, or the ribbon's settings. */
+  private areaMenu(x: number, y: number): void {
+    document.querySelector(".rb-pinmenu")?.remove();
+    const m = h("div", "rb-menu rb-pinmenu");
+    const item = (label: string, run: () => void) => {
+      const r = h("button", "rb-row");
+      r.type = "button";
+      r.append(h("span", "rb-row-name", tr(label)));
+      r.addEventListener("click", () => (m.remove(), run()));
+      m.append(r);
+    };
+    item(this.arranging ? "Done arranging" : "Arrange the tools…", () => this.setArranging(!this.arranging));
+    item("Ribbon settings…", () => ribbonConfig());
+    m.addEventListener("pointerdown", (e) => e.stopPropagation());
+    document.body.append(m);
+    m.style.left = `${Math.max(6, Math.min(innerWidth - m.offsetWidth - 6, x))}px`;
+    m.style.top = `${Math.max(6, Math.min(innerHeight - m.offsetHeight - 6, y))}px`;
+    const away = (e: PointerEvent) => {
+      if (m.contains(e.target as Node)) return;
+      m.remove();
+      document.removeEventListener("pointerdown", away, true);
+    };
+    setTimeout(() => document.addEventListener("pointerdown", away, true), 0);
+  }
+
+  /** A group's buttons as kept: Favourites' paths, or the group's pinned keys. */
+  private setKeys(p: RibbonPanel, keys: string[]): void {
+    if (p.id === "favs") settings.set("ribbonFavs", keys.map((k) => this.favOf(k)));
+    else settings.set("ribbonPins", { ...(settings.value.ribbonPins as Record<string, string[]>), [p.id]: keys });
+    this.redraw();
+  }
+
+  /** While arranging: × on the button, and dragged along its group (or dropped on Favourites). */
+  private arrangeButton(b: HTMLElement, w: RibbonWord, p: RibbonPanel): void {
+    b.classList.add("rb-arr");
+    const keysOf = (row: Element) => Array.from(row.querySelectorAll<HTMLElement>(":scope > [data-key]")).map((x) => x.dataset.key!).filter(Boolean);
+    const x = h("span", "rb-arr-x", "×");
+    x.title = tr("Take off here");
+    x.addEventListener("pointerdown", (e) => e.stopPropagation());
+    x.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const row = b.parentElement;
+      if (!row) return;
+      if (p.id === "favs") return this.toggleFav(w.key);
+      this.setKeys(p, keysOf(row).filter((k) => k !== w.key));
+    });
+    b.append(x);
+    b.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      const row = b.parentElement;
+      if (!row) return;
+      e.preventDefault();
+      const x0 = e.clientX;
+      const y0 = e.clientY;
+      let moving = false;
+      const move = (ev: PointerEvent) => {
+        if (!moving && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
+        moving = true;
+        b.classList.add("rb-dragging");
+        b.style.translate = `${ev.clientX - x0}px ${ev.clientY - y0}px`;
+      };
+      const up = (ev: PointerEvent) => {
+        window.removeEventListener("pointermove", move, true);
+        window.removeEventListener("pointerup", up, true);
+        b.style.translate = "";
+        b.classList.remove("rb-dragging");
+        if (!moving) return;
+        const under = document.elementsFromPoint(ev.clientX, ev.clientY).find((n) => n !== b && !b.contains(n) && (n as HTMLElement).closest?.(".rb-panel"));
+        const panel = (under as HTMLElement | undefined)?.closest<HTMLElement>(".rb-panel");
+        if (!panel) return;
+        if (panel.dataset.panel === "favs" && p.id !== "favs") {
+          if (!this.favs().includes(this.favOf(w.key))) this.toggleFav(w.key);
+          return;
+        }
+        if (panel.dataset.panel !== p.id) return; // (A tool stays in its own group, or goes to Favourites.)
+        const others = Array.from(row.querySelectorAll<HTMLElement>(":scope > [data-key]")).filter((o) => o !== b);
+        let at = others.length;
+        for (let i = 0; i < others.length; i++) {
+          const r = others[i].getBoundingClientRect();
+          if (ev.clientX < r.left + r.width / 2) {
+            at = i;
+            break;
+          }
+        }
+        const keys = others.map((o) => o.dataset.key!);
+        keys.splice(at, 0, w.key);
+        this.setKeys(p, keys);
+      };
+      window.addEventListener("pointermove", move, true);
+      window.addEventListener("pointerup", up, true);
+    });
   }
 
   private act(w: RibbonWord): void {
@@ -639,6 +803,7 @@ export class Ribbon {
       item("Move left", () => swap(-1), at === 0);
       item("Move right", () => swap(1), at === list.length - 1);
     }
+    item(this.arranging ? "Done arranging" : "Arrange the tools…", () => this.setArranging(!this.arranging));
     item("Ribbon settings…", () => ribbonConfig());
     m.addEventListener("pointerdown", (e) => e.stopPropagation());
     document.body.append(m);

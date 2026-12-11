@@ -584,7 +584,162 @@ const CENTERLINE: CommandDef = {
   },
 };
 
-export const MORE_COMMANDS: CommandDef[] = [RECTCEN, RECT3P, CIRCLE2P, CIRCLE3P, CIRCLETTR, ARCCEN, ARCTAN, SLOTOVERALL, SLOTCEN, ARCSLOT, SPIRAL, EQUATION, CONIC, PTLIST, TANLINE, CLOSEGAPS, OFFSETBOTH, CENTERMARK, CENTERLINE];
+/** The arc from a to b, turning anticlockwise, of radius r (r < 0: the long way round), or null if r is too short. */
+export function arcEndsRadius(a: V2, b: V2, r: number, like: Pick<Ent2D, "layer" | "color" | "linetype" | "lineweight">): Ent2D | null {
+  const half = dist(a, b) / 2;
+  const R = Math.abs(r);
+  if (half < 1e-12 || R < half - 1e-9) return null;
+  const h = Math.sqrt(Math.max(0, R * R - half * half)) * (r < 0 ? -1 : 1);
+  const c = add(mul(add(a, b), 0.5), mul(perp(unit(sub(b, a))), h));
+  return { id: entId(), ...like, t: "arc", c, r: R, a0: norm(angleOf(sub(a, c))), a1: norm(angleOf(sub(b, c))) };
+}
+
+/** The arc from a to b sweeping `sweep` radians anticlockwise (0 to 2π), or null. */
+export function arcEndsAngle(a: V2, b: V2, sweep: number, like: Pick<Ent2D, "layer" | "color" | "linetype" | "lineweight">): Ent2D | null {
+  const half = dist(a, b) / 2;
+  if (half < 1e-12 || !(sweep > 1e-9 && sweep < TAU - 1e-9)) return null;
+  const R = half / Math.sin(sweep / 2);
+  const h = half / Math.tan(sweep / 2);
+  const c = add(mul(add(a, b), 0.5), mul(perp(unit(sub(b, a))), h));
+  return { id: entId(), ...like, t: "arc", c, r: Math.abs(R), a0: norm(angleOf(sub(a, c))), a1: norm(angleOf(sub(b, c))) };
+}
+
+/** A smooth curve joining two ends, p1 and p2, each d the way its object leaves that end outwards (points along it). */
+export function blendPoints(p1: V2, d1: V2, p2: V2, d2: V2, n = 9): V2[] {
+  const k = dist(p1, p2) / 3;
+  const c1 = add(p1, mul(unit(d1), k));
+  const c2 = add(p2, mul(unit(d2), k));
+  return Array.from({ length: n }, (_, i) => {
+    const t = i / (n - 1);
+    const u = 1 - t;
+    return add(add(mul(p1, u * u * u), mul(c1, 3 * u * u * t)), add(mul(c2, 3 * u * t * t), mul(p2, t * t * t)));
+  });
+}
+
+const ARCSER: CommandDef = {
+  name: "ARCSER",
+  aliases: ["ASER"],
+  label: "Arc: start, end, radius",
+  group: "Draw",
+  icon: "arc",
+  hint: "Pick its two ends, then its radius (anticlockwise from the start; a minus radius goes the long way round)",
+  run: async (c) => {
+    const a = await point(c, "Start point");
+    const b = await point(c, "End point", { base: a });
+    const r = await number(c, "Radius (minus: the long way round)", Math.round(dist(a, b) * 0.75 * 1000) / 1000, b);
+    const e = arcEndsRadius(a, b, r, c.like());
+    if (!e) return c.say("The radius is less than half the distance between the ends: no arc");
+    change(c, [], [e]);
+  },
+};
+
+const ARCSEA: CommandDef = {
+  name: "ARCSEA",
+  aliases: ["ASEA"],
+  label: "Arc: start, end, angle",
+  group: "Draw",
+  icon: "arc",
+  hint: "Pick its two ends, then the angle it sweeps (anticlockwise from the start)",
+  run: async (c) => {
+    const a = await point(c, "Start point");
+    const b = await point(c, "End point", { base: a });
+    const deg = await number(c, "Included angle (degrees)", (c.mem.arcSweep as number) ?? 90);
+    c.mem.arcSweep = deg;
+    const e = arcEndsAngle(a, b, (deg * Math.PI) / 180, c.like());
+    if (!e) return c.say("The angle is more than 0 and less than 360");
+    change(c, [], [e]);
+  },
+};
+
+const BLEND: CommandDef = {
+  name: "BLEND",
+  aliases: ["BLE"],
+  label: "Blend curve",
+  group: "Draw",
+  icon: "spline",
+  hint: "Pick near the end of one line, arc or curve, then near the end of another: a smooth curve joins them",
+  run: async (c) => {
+    const one = await c.ask.pick("End of the first line, arc or curve", { filter: (e) => !!freeEnd(e, [0, 0]) });
+    if (!one || typeof one === "string") throw new Cancel();
+    const e1 = freeEnd(one.e, one.at);
+    if (!e1) return c.say("That has no free end");
+    const two = await c.ask.pick("End of the second", { filter: (e) => !!freeEnd(e, [0, 0]) });
+    if (!two || typeof two === "string") throw new Cancel();
+    const e2 = freeEnd(two.e, two.at);
+    if (!e2) return c.say("That has no free end");
+    if (dist(e1.p, e2.p) < 1e-9) return c.say("The ends already meet");
+    // (Each control point out along the way its object leaves its end, so the curve carries on from both smoothly.)
+    change(c, [], [{ id: entId(), ...c.like(), t: "spline", pts: blendPoints(e1.p, e1.dir, e2.p, e2.dir) }]);
+  },
+};
+
+/** The objects in their new drawing order: `ids` brought to the front or sent to the back, or put just above or under `ref`. */
+export function reorder(ents: Ent2D[], ids: Set<string>, how: "front" | "back" | "above" | "under", ref?: Set<string>): Ent2D[] {
+  const moved = ents.filter((e) => ids.has(e.id));
+  const rest = ents.filter((e) => !ids.has(e.id));
+  if (how === "front") return [...rest, ...moved];
+  if (how === "back") return [...moved, ...rest];
+  const at = (ix: number[]) => (how === "above" ? Math.max(...ix) + 1 : Math.min(...ix));
+  const refIx = rest.map((e, i) => (ref?.has(e.id) ? i : -1)).filter((i) => i >= 0);
+  if (!refIx.length) return ents;
+  const k = at(refIx);
+  return [...rest.slice(0, k), ...moved, ...rest.slice(k)];
+}
+
+/** The order as it is drawn now (hatches and pictures under the rest), so that a change by hand starts from what is seen. */
+export function shownOrder(ents: Ent2D[]): Ent2D[] {
+  const under = (e: Ent2D) => e.t === "image" || e.t === "hatch";
+  return [...ents.filter(under), ...ents.filter((e) => !under(e))];
+}
+
+const DRAWORDER: CommandDef = {
+  name: "DRAWORDER",
+  aliases: ["DR"],
+  label: "Draw order",
+  group: "Modify",
+  icon: "layers",
+  hint: "Pick objects, then Front, Back, Above or Under (another object): which is drawn over which",
+  run: async (c) => {
+    const os = await objects(c);
+    if (!os.length) return;
+    const k = await c.ask.point("Which way [Front/Back/Above objects/Under objects] <Front>", { keywords: ["Front", "Back", "Above", "Under"], none: true });
+    const how = k === "Back" ? "back" : k === "Above" ? "above" : k === "Under" ? "under" : "front";
+    let ref: Set<string> | undefined;
+    if (how === "above" || how === "under") {
+      const r = await c.ask.select(how === "above" ? "Objects to go above" : "Objects to go under");
+      if (!r.length) return;
+      ref = new Set(r.map((e) => e.id));
+    }
+    const ids = new Set(os.map((e) => e.id));
+    c.commit((d) => {
+      d.ents = reorder(d.ordered ? d.ents : shownOrder(d.ents), ids, how, ref);
+      d.ordered = true;
+    });
+    c.setSelection([...ids]);
+  },
+};
+
+/** Text and dimensions, or hatches, brought over or sent under everything else at once. */
+const orderAll = (name: string, label: string, hint: string, pick: (e: Ent2D) => boolean, how: "front" | "back"): CommandDef => ({
+  name,
+  aliases: [],
+  label,
+  group: "Modify",
+  icon: "layers",
+  hint,
+  run: async (c) => {
+    const ids = new Set(c.d().ents.filter(pick).map((e) => e.id));
+    if (!ids.size) return c.say("There are none in the drawing");
+    c.commit((d) => {
+      d.ents = reorder(d.ordered ? d.ents : shownOrder(d.ents), ids, how);
+      d.ordered = true;
+    });
+  },
+});
+const TEXTTOFRONT = orderAll("TEXTTOFRONT", "Text and dimensions to the front", "Every text, dimension and leader drawn over the rest", (e) => e.t === "text" || e.t === "dim" || e.t === "leader" || e.t === "table", "front");
+const HATCHTOBACK = orderAll("HATCHTOBACK", "Hatches to the back", "Every hatch drawn under the rest", (e) => e.t === "hatch", "back");
+
+export const MORE_COMMANDS: CommandDef[] = [DRAWORDER, TEXTTOFRONT, HATCHTOBACK, ARCSER, ARCSEA, BLEND, RECTCEN, RECT3P, CIRCLE2P, CIRCLE3P, CIRCLETTR, ARCCEN, ARCTAN, SLOTOVERALL, SLOTCEN, ARCSLOT, SPIRAL, EQUATION, CONIC, PTLIST, TANLINE, CLOSEGAPS, OFFSETBOTH, CENTERMARK, CENTERLINE];
 
 /** The new tools' own pictures (24×24, drawn in the line colour). */
 export const MORE_ICONS: Record<string, string> = (() => {

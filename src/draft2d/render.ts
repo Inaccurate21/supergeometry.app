@@ -330,6 +330,8 @@ export function extents(d: Draft2D, plotOnly = false): [V2, V2] | null {
 export function drawingBody(d: Draft2D, look: Look, only?: (e: Ent2D) => boolean): string {
   // Hatches and pictures first (under the lines), then the rest in order.
   const list = d.ents.filter((e) => shown(e, d, look.plotOnly) && (!only || only(e)));
+  // (Its order set by hand - Draw order: drawn just as listed, the last on top.)
+  if (d.ordered) return list.map((e) => entSVG(e, d, look)).join("");
   const under = list.filter((e) => e.t === "image" || e.t === "hatch");
   const over = list.filter((e) => e.t !== "image" && e.t !== "hatch");
   return [...under, ...over].map((e) => entSVG(e, d, look)).join("");

@@ -157,6 +157,8 @@ export interface Draft2D {
   views?: { name: string; c: V2; h: number }[];
   /** Layer states: which layers were on, frozen, locked - kept under a name. */
   layerStates?: { name: string; layers: Pick<Layer2D, "name" | "on" | "frozen" | "locked">[] }[];
+  /** Drawn exactly in the objects' order (set once the draw order is changed by hand); unset: hatches and pictures under the rest. */
+  ordered?: boolean;
 }
 
 export const DEFAULT_LAYER = "0";

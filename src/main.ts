@@ -10,6 +10,7 @@ import "./penButton";
 import "./style.css";
 import { App } from "./app";
 import { installWindowResize } from "./ui/winResize";
+import { installWindowMove } from "./ui/winMove";
 import { oneWindow, watchOpenedFiles } from "./ui/openFiles";
 import { showSplash } from "./ui/splash";
 showSplash();
@@ -56,6 +57,7 @@ oneWindow({
 installDebug(app);
 // Every window sized by its edges and corners, the size kept.
 installWindowResize();
+installWindowMove();
 
 // The diagnostic report (Settings → Diagnostics): what the project is made of (no content), and how the app is set.
 addReportSection(() => {

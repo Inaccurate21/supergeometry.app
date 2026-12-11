@@ -171,6 +171,10 @@ export class InputRouter {
     });
     el.addEventListener("pointerup", (e) => this.onUp(e));
     el.addEventListener("pointercancel", (e) => this.onCancel(e));
+    // (The window left mid-press - another app, a dialog: whatever was held is let go.)
+    window.addEventListener?.("blur", () => {
+      for (const [id, t] of [...this.pointers]) this.onCancel({ pointerId: id, pointerType: t.type } as PointerEvent);
+    });
     el.addEventListener("pointerleave", (e) => {
       // A hover still queued for the next frame would bring back what this clears.
       this.hoverAt = null;
@@ -202,6 +206,9 @@ export class InputRouter {
     // Palm rejection: while the pen touches the screen, ignore fingers.
     if (type === "touch" && this.penDown) return;
     if (type === "pen") (this.penDown = true), (this.penSeen = true);
+    // A mouse (or pen) press whose letting go never came (released off the window, over a menu, the app left a moment):
+    // let go of it now - else it stays as held, and the view seems stuck until Esc.
+    if (type !== "touch") for (const [id, old] of [...this.pointers]) if (old.type !== "touch" && id !== e.pointerId) this.onCancel({ pointerId: id, pointerType: old.type } as PointerEvent);
     try {
       this.view.canvas.setPointerCapture(e.pointerId);
     } catch {
@@ -318,7 +325,10 @@ export class InputRouter {
   private onMove(e: PointerEvent): void {
     this.lastPointerMove = e.timeStamp;
     const [x, y] = this.local(e);
-    const t = this.pointers.get(e.pointerId);
+    const t0 = this.pointers.get(e.pointerId);
+    // (A mouse moved with no button down while it is still taken as pressed: its letting go was missed.)
+    if (t0 && e.pointerType === "mouse" && e.buttons === 0) return this.onCancel(e);
+    const t = t0;
     if (!t) {
       // A pen hovering while the hand rests on the screen: the palm's touch is let go (it is no gesture), so the
       // pen's hover still shows what it is over.

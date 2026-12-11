@@ -151,7 +151,7 @@ export function toolPicker(host: HTMLElement, all: ToolItem[], get: () => string
       const r = el("button", `radial-pick-row${on.has(k) ? " on" : ""}`);
       r.type = "button";
       const ic = el("span", "radial-icon");
-      ic.innerHTML = icons[it.icon as IconName] ?? "";
+      ic.innerHTML = it.svg ?? icons[it.icon as IconName] ?? "";
       r.append(ic, el("span", "radial-pick-name", it.label), el("span", "radial-pick-tick", on.has(k) ? "✓" : "+"));
       r.title = on.has(k) ? onName : it.label;
       r.addEventListener("click", () => toggle(k, path));
@@ -268,7 +268,7 @@ export function openRadial(x: number, y: number, items: ToolItem[], own?: Radial
     b.style.left = `${size / 2 + Math.cos(a) * r}px`;
     b.style.top = `${size / 2 + Math.sin(a) * r}px`;
     const ic = el("span", "radial-icon");
-    ic.innerHTML = icons[it.icon as IconName] ?? "";
+    ic.innerHTML = it.svg ?? icons[it.icon as IconName] ?? "";
     b.append(ic, el("span", "radial-label", it.label));
     b.title = it.label;
     if (it.children?.length && !it.run) b.append(el("span", "radial-kids", "›"));

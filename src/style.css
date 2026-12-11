@@ -13021,6 +13021,9 @@ body.d2-on #toast {
   z-index: 85;
 }
 .d2-ws {
+  /* (2D design covers the 3D ribbon: the room kept under it for the 3D ribbon is not kept here.) */
+  --safe-t: var(--safe-t0);
+  --safe-tb: var(--safe-t0);
   position: fixed;
   inset: 0;
   z-index: 60;
@@ -13178,6 +13181,12 @@ body.d2-on #toast {
   user-select: text;
 }
 .d2-side[hidden] { display: none; }
+.d2-side { position: relative; }
+/* Its left edge pulled: wider or narrower (double click: as it came); the line between two docked palettes moved. */
+.d2-side-edge { position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; cursor: ew-resize; z-index: 3; touch-action: none; }
+.d2-side-edge:hover, .d2-side-split:hover { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+.d2-side-split { flex: none; height: 6px; margin: -3px 0; position: relative; z-index: 2; cursor: ns-resize; touch-action: none; }
+.d2-side-split + .d2-pal { border-top: 1px solid var(--line); }
 /* The palettes (Properties, Layers): docked one over the other, or floating windows. */
 .d2-pal { display: flex; flex-direction: column; min-height: 0; flex: 1 1 0; font-size: 13px; }
 .d2-pal + .d2-pal { border-top: 1px solid var(--line); }
@@ -13216,7 +13225,7 @@ body.d2-on #toast {
 .d2-layers { display: flex; flex-direction: column; gap: 2px; }
 .d2-layer {
   display: grid;
-  grid-template-columns: 18px minmax(64px, 1fr) repeat(3, 22px) 20px 50px 38px 22px;
+  grid-template-columns: 18px minmax(64px, 1fr) repeat(4, 22px) 20px 50px 38px 22px;
   align-items: center;
   gap: 2px;
   padding: 2px 3px;
@@ -13235,7 +13244,11 @@ body.d2-on #toast {
 }
 .d2-layer button:hover { background: rgba(127, 127, 127, 0.18); }
 .d2-lbtn:not(.on) { opacity: 0.6; }
-.d2-lname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: default; }
+.d2-lname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: text; }
+.d2-lname-edit { min-width: 0; height: 24px; padding: 0 5px; border-radius: 5px; border: 1px solid var(--accent); background: var(--bg); color: var(--text); font: inherit; font-size: 13px; }
+.d2-layer button.d2-lren { opacity: 0.55; }
+.d2-layer button.d2-lren:hover { opacity: 1; }
+.d2-layer button.d2-lren:disabled { opacity: 0.15; cursor: default; }
 .d2-lsel { font-size: 11px !important; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .d2-prop { display: grid; grid-template-columns: 44% 56%; align-items: center; gap: 6px; margin: 3px 0; }
 .d2-prop-k { color: var(--muted); font-size: 12px; }
@@ -13688,3 +13701,52 @@ body.d2-on #toast {
 }
 /* (Things the ribbon's top bar shows itself are not listed again in More.) */
 #more-menu > .rb-out { display: none !important; }
+
+/* 2D design's tools coloured by what they do, so they are told apart at a glance (the light theme turns them over
+   with everything else, hue kept); a tool at work is white on the accent as before. */
+.d2-ws { --t-draw: #5aa9ff; --t-modify: #ffaf45; --t-annotate: #62d58a; --t-inquiry: #45d0c4; --t-view: #aeb7c3; --t-file: #aeb7c3; --t-layer: #c49cff; --t-lay-iso: #62d58a; --t-lay-off: #8d96a1; --t-lay-on: #ffd84a; --t-lay-frz: #7fdcff; --t-lay-lck: #ff9a52; --t-lay-ulk: #ffcf8f; --t-erase: #ff6b6b; --t-order: #f08cd6; }
+.d2-ws [data-tone="draw"] svg { color: var(--t-draw); }
+.d2-ws [data-tone="modify"] svg { color: var(--t-modify); }
+.d2-ws [data-tone="annotate"] svg { color: var(--t-annotate); }
+.d2-ws [data-tone="inquiry"] svg { color: var(--t-inquiry); }
+.d2-ws [data-tone="view"] svg, .d2-ws [data-tone="file"] svg { color: var(--t-view); }
+.d2-ws [data-tone="layers"] svg, .d2-ws [data-tone="layer"] svg { color: var(--t-layer); }
+.d2-ws [data-tone="lay-iso"] svg { color: var(--t-lay-iso); }
+.d2-ws [data-tone="lay-off"] svg { color: var(--t-lay-off); }
+.d2-ws [data-tone="lay-on"] svg { color: var(--t-lay-on); }
+.d2-ws [data-tone="lay-frz"] svg { color: var(--t-lay-frz); }
+.d2-ws [data-tone="lay-lck"] svg { color: var(--t-lay-lck); }
+.d2-ws [data-tone="lay-ulk"] svg { color: var(--t-lay-ulk); }
+.d2-ws [data-tone="erase"] svg { color: var(--t-erase); }
+.d2-ws [data-tone="order"] svg { color: var(--t-order); }
+.d2-ws .on[data-tone] svg { color: #fff; }
+
+/* Windows moved by their title bar (ui/winMove.ts): the bar says so; while moving, nothing in it is selected. */
+.wm-on > .sel-filter-head, .wm-on > .library-head, .wm-on > .d2-osnap-head, .wm-on > .radial-pick-head { cursor: grab; touch-action: none; }
+.wm-moving, .wm-moving * { cursor: grabbing !important; user-select: none !important; }
+/* Panels and windows made narrower: their text and icons get smaller to fit, as far as stays readable (step by step,
+   by the panel's own width - container queries), before anything is cut short. */
+#items, #history, .sel-filter, .d2-pal, .d2-side { container-type: inline-size; }
+@container (max-width: 300px) {
+  .d2-layer { grid-template-columns: 16px minmax(52px, 1fr) repeat(4, 20px) 18px 44px 34px 20px; }
+  .d2-prop { grid-template-columns: 46% 54%; }
+}
+@container (max-width: 230px) {
+  .items-row, .items-name, .sel-filter-row, .d2-pal-body, .d2-layer, .d2-prop, #history li { font-size: 12px; }
+  .items-row svg, .items-row .icon-btn svg, .sel-filter svg, .d2-pal svg { width: 14px; height: 14px; }
+  .items-row .icon-btn, .d2-layer button { min-width: 20px; }
+  .d2-layer { grid-template-columns: 16px minmax(48px, 1fr) repeat(4, 19px) 18px 42px 32px 19px; }
+}
+@container (max-width: 190px) {
+  .items-row, .items-name, .sel-filter-row, .d2-pal-body, .d2-layer, .d2-prop, #history li { font-size: 11px; }
+  .items-row svg, .items-row .icon-btn svg, .sel-filter svg, .d2-pal svg { width: 12px; height: 12px; }
+  .items-row { padding-top: 2px; padding-bottom: 2px; }
+  .d2-layer { grid-template-columns: 14px minmax(40px, 1fr) repeat(4, 17px) 16px 36px 28px 17px; gap: 1px; }
+}
+
+/* The 3D ribbon arranged on itself: buttons wobble a little, × takes one off, a dragged one floats. */
+#ribbon.rb-arranging .rb-arr { position: relative; cursor: grab; outline: 1px dashed color-mix(in srgb, var(--accent, #4aa3ff) 70%, transparent); outline-offset: -2px; touch-action: none; }
+#ribbon.rb-arranging .rb-arr.rb-dragging { z-index: 50; cursor: grabbing; opacity: 0.85; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); }
+#ribbon .rb-arr-x { position: absolute; top: -2px; right: -2px; width: 16px; height: 16px; border-radius: 50%; background: #d9534f; color: #fff; font-size: 12px; line-height: 16px; text-align: center; cursor: pointer; }
+#ribbon .rb-arr-btn.on { color: #62d58a; }
+#ribbon.rb-arranging .rb-body { overflow: visible; }

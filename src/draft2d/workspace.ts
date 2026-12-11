@@ -5,7 +5,9 @@
  * bottom, and the layers and the picked objects' properties at the right. Turned on and off by the 2D / 3D switch.
  */
 import type { AppContext } from "../tools/tool";
-import { el, type MenuRow } from "../ui/ui";
+import { el, type MenuRow, type ToolItem } from "../ui/ui";
+import { closeRadial, openRadial, radialOpen } from "../ui/radial";
+import { settings } from "../settings";
 import { icons, type IconName } from "../ui/icons";
 import { tr } from "../i18n";
 import { add, angleOf, apply, boxOf, crossings, dist, distTo, ellipseAt, entCrossings, insertMap, mul, norm, perp, pieceNearest, piecesOf, polar, rotateAbout, snapsOf, sub, unit, type Snap, type SnapKind, type Piece } from "./geom";
@@ -16,7 +18,8 @@ import { cleanDraft, DEFAULT_LAYER, entId, LINETYPES, LINEWEIGHTS, type Draft2D,
 import { openPlot, type PlotSource } from "../ui/plot";
 import { dynFormat, dynNumber, dynPoint, dynShown, type DynLocks, type DynMode } from "./dyn";
 import { RIBBON, STICKY } from "./layout";
-import { MORE_ICONS } from "./more";
+import { MORE_ICONS, reorder, shownOrder } from "./more";
+import { resizeTarget, type Edge } from "../ui/winResizeMath";
 import { typedInto } from "../ui/valueBoxes";
 import { closeNumpadOn, numpadInput, openNumpad } from "../ui/numpad";
 
@@ -35,9 +38,9 @@ const ICON: Record<string, IconName> = {
 
 /** The tools at the left, in groups (the rest are typed). */
 const PALETTE: [string, string[]][] = [
-  ["Draw", ["LINE", "PLINE", "CIRCLE", "ARC", "RECTANG", "POLYGON", "ELLIPSE", "SPLINE", "SLOT", "XLINE", "POINT", "HATCH", "DONUT", "BLOCK", "INSERT", "RECTCEN", "RECT3P", "CIRCLE2P", "CIRCLE3P", "CIRCLETTR", "ARCCEN", "ARCTAN", "TANLINE", "SLOTOVERALL", "SLOTCEN", "ARCSLOT", "CONIC", "SPIRAL", "EQUATION", "PTLIST"]],
+  ["Draw", ["LINE", "PLINE", "CIRCLE", "ARC", "RECTANG", "POLYGON", "ELLIPSE", "SPLINE", "SLOT", "XLINE", "POINT", "HATCH", "DONUT", "BLOCK", "INSERT", "RECTCEN", "RECT3P", "CIRCLE2P", "CIRCLE3P", "CIRCLETTR", "ARCCEN", "ARCTAN", "ARCSER", "ARCSEA", "BLEND", "TANLINE", "SLOTOVERALL", "SLOTCEN", "ARCSLOT", "CONIC", "SPIRAL", "EQUATION", "PTLIST"]],
   ["Annotate", ["TEXT", "MTEXT", "MLEADER", "DIMLINEAR", "DIMALIGNED", "DIMANGULAR", "DIMRADIUS", "DIMDIAMETER", "DIMARC", "DIMORDINATE", "DIMCONTINUE", "DIMBASELINE", "TABLE", "REVCLOUD", "FIND", "CENTERMARK", "CENTERLINE"]],
-  ["Modify", ["MOVE", "COPY", "ROTATE", "SCALE", "MIRROR", "OFFSET", "TRIM", "EXTEND", "FILLET", "CHAMFER", "ARRAY", "STRETCH", "LENGTHEN", "BREAK", "JOIN", "EXPLODE", "ALIGN", "MATCHPROP", "DIVIDE", "MEASURE", "OVERKILL", "OFFSETBOTH", "CLOSEGAPS", "ERASE"]],
+  ["Modify", ["MOVE", "COPY", "ROTATE", "SCALE", "MIRROR", "OFFSET", "TRIM", "EXTEND", "FILLET", "CHAMFER", "ARRAY", "STRETCH", "LENGTHEN", "BREAK", "JOIN", "EXPLODE", "ALIGN", "MATCHPROP", "DIVIDE", "MEASURE", "OVERKILL", "OFFSETBOTH", "CLOSEGAPS", "DRAWORDER", "TEXTTOFRONT", "HATCHTOBACK", "ERASE"]],
   ["Inquiry", ["DIST", "AREA", "ID", "LIST"]],
   ["Layers", ["LAYER", "LAYMCUR", "LAYMCH", "LAYOFF", "LAYFRZ", "LAYLCK", "LAYULK", "LAYISO", "LAYUNISO", "LAYON"]],
 ];
@@ -59,6 +62,12 @@ const LAYER_ICONS: Record<string, string> = (() => {
     LAYUNISO: svg(`${stack}<path d="M3 16.5L12 21L21 16.5"/>`),
   };
 })();
+
+/** The layer tools' colours, each its own: the bulb yellow, frost blue, the lock amber... (the rest: by their group). */
+const TONE: Record<string, string> = {
+  LAYER: "layer", LAYMCUR: "layer", LAYMCH: "layer", LAYISO: "lay-iso", LAYUNISO: "lay-iso", LAYOFF: "lay-off", LAYON: "lay-on",
+  LAYFRZ: "lay-frz", LAYLCK: "lay-lck", LAYULK: "lay-ulk", ERASE: "erase", DRAWORDER: "order", TEXTTOFRONT: "order", HATCHTOBACK: "order",
+};
 
 /** A palette's pin: float it (a window coming off), dock it (into the right side). */
 const FLOAT_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="13" height="13" rx="2"/><path d="M10 4H20V14"/><path d="M20 4L12 12"/></svg>`;
@@ -132,6 +141,10 @@ interface Aids {
   palLayout?: [string, string[]][];
   /** The drafting crosshair and pick box in place of the plain pointer. */
   cross?: boolean;
+  /** The docked palettes' width, pulled by their left edge (unset: as it comes). */
+  sideW?: number;
+  /** Docked one over the other: Properties' share of the height (0.15-0.85; unset: half each). */
+  split?: number;
 }
 type PalName = "props" | "layers";
 interface PalState {
@@ -1728,8 +1741,9 @@ export function openDraft2D(app: AppContext): void {
     if (p?.kind === "select") {
       const h = hitTest(raw, (en) => !locked(en) && (!p.o?.filter || p.o.filter(en)));
       if (!h) {
-        // On nothing: the first corner of a window (the second tap its other corner).
-        return startTapWindow(raw);
+        // On nothing: with a finger, the first corner of a window (the second tap its other corner); a mouse or a
+        // pen drags its window, so a click on nothing is only that (no window left hanging on the cursor).
+        return e.pointerType === "touch" || tapWindow ? startTapWindow(raw) : undefined;
       }
       if (e.shiftKey) picking.delete(h.id);
       else picking.add(h.id);
@@ -1748,9 +1762,12 @@ export function openDraft2D(app: AppContext): void {
       if (e.shiftKey) selection.delete(h.id);
       else selection.add(h.id);
       renderAll();
-    } else if (selection.size && !e.shiftKey) {
-      startTapWindow(raw);
-    } else startTapWindow(raw);
+    } else if (e.pointerType === "touch" || tapWindow) startTapWindow(raw);
+    else if (selection.size && !e.shiftKey) {
+      // (A mouse's click on nothing lets go of what was picked - its window is dragged.)
+      selection = new Set();
+      renderAll();
+    }
   };
   /** A window by two taps (a finger can't drag one without moving the view). */
   let tapWindow: [number, number] | null = null;
@@ -1783,6 +1800,8 @@ export function openDraft2D(app: AppContext): void {
 
   // ---- The right button: Enter during a command (as AutoCAD), else a menu.
   const rightClick = (e: PointerEvent): void => {
+    // (A window begun by a tap: a right click lets go of it, as Esc.)
+    if (tapWindow) return void ((tapWindow = null), (windowSel = null), renderOverlay());
     if (tent) {
       settleTent();
       return void window.setTimeout(() => rightClick(e), 0);
@@ -1815,6 +1834,19 @@ export function openDraft2D(app: AppContext): void {
       rows.push({ label: "Make its layer current", run: () => commit((d) => void (d.current = h?.layer ?? d.current)) });
       rows.push({ label: "Select similar", run: () => openThing("selectsimilar") });
       rows.push({ label: "Isolate (hide the others)", run: () => isolate(true) });
+      // Which is drawn over which (as Draw order): the picked ones over or under all the rest.
+      const order = (how: "front" | "back") => {
+        const ids = new Set(selection);
+        commit((d) => {
+          d.ents = reorder(d.ordered ? d.ents : shownOrder(d.ents), ids, how);
+          d.ordered = true;
+        });
+      };
+      rows.push({ label: "Draw order", run: () => {}, kids: [
+        { label: "Bring to front", run: () => order("front") },
+        { label: "Send to back", run: () => order("back") },
+        { label: "Above or under objects…", run: () => void runCommand(findCommand("DRAWORDER")!) },
+      ] });
       rows.push({ label: "Copy (Ctrl+C)", run: () => copySel() });
       rows.push({ label: "Properties", run: () => openThing("props") });
       rows.push({ label: "Deselect all", shortcut: "Esc", run: () => ((selection = new Set()), renderAll()) });
@@ -1947,6 +1979,8 @@ export function openDraft2D(app: AppContext): void {
   const toolButton = (def: CommandDef, cls: string, label: boolean, slot?: Slot) => {
     const b = el("button", cls);
     b.innerHTML = LAYER_ICONS[def.name] ?? MORE_ICONS[def.name] ?? icons[ICON[def.name] ?? "pointer"] ?? "";
+    // Its colour by what it does (drawing, changing, notes, layers...), each layer tool its own - told apart at a glance.
+    b.dataset.tone = TONE[def.name] ?? def.group.toLowerCase();
     if (label) b.append(el("span", "d2-rlab", def.label));
     else b.append(el("span", "d2-tool-label", def.label));
     b.title = `${tr(def.label)} (${[def.name, ...def.aliases].join(", ")})\n${tr(def.hint)}`;
@@ -2274,7 +2308,8 @@ export function openDraft2D(app: AppContext): void {
   };
   const aidsMenu = (k: keyof Aids, x: number, y: number) => {
     const rows: (MenuRow | "-")[] = [];
-    if (k === "osnap") return osnapWindow();
+    // (OSNAP's right click opens its window, and a second one closes it again.)
+    if (k === "osnap") return snapWin?.isConnected ? void (snapWin.remove(), (snapWin = null)) : osnapWindow();
     rows.push({ label: "Object snaps…", run: () => osnapWindow() });
     rows.push({ label: `${tr("Grid spacing")}: ${aids.gridStep}`, run: () => void askNum("Grid spacing", aids.gridStep, (v) => ((aids.gridStep = v), saveAids(), renderAll())) });
     rows.push({ label: `${tr("Snap spacing")}: ${aids.snapStep}`, run: () => void askNum("Snap spacing", aids.snapStep, (v) => ((aids.snapStep = v), saveAids())) });
@@ -2514,32 +2549,93 @@ export function openDraft2D(app: AppContext): void {
       head.addEventListener("pointerup", up);
       head.addEventListener("pointercancel", up);
     });
-    // Sized by its corner (a floating one).
-    grip.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      const p = aids.pals![n];
-      const from = { x: e.clientX, y: e.clientY, w: w.offsetWidth, h: w.offsetHeight };
-      grip.setPointerCapture(e.pointerId);
-      const move = (ev: PointerEvent) => {
-        p.w = Math.round(Math.max(220, from.w + ev.clientX - from.x));
-        p.h = Math.round(Math.max(160, from.h + ev.clientY - from.y));
-        w.style.width = `${p.w}px`;
-        w.style.height = `${p.h}px`;
-      };
-      const up = () => {
-        grip.removeEventListener("pointermove", move);
-        grip.removeEventListener("pointerup", up);
-        saveAids();
-      };
-      grip.addEventListener("pointermove", move);
-      grip.addEventListener("pointerup", up);
+    // Sized by any edge or corner (a floating one): the side taken follows the pointer, the opposite one stays. The
+    // pointer is followed on the whole page (it may be pulled well past the window, wider and taller as well as in).
+    const edgeOf = (ev: PointerEvent): Edge | null => {
+      if (!w.classList.contains("float")) return null;
+      const r = w.getBoundingClientRect();
+      const m = ev.pointerType === "mouse" ? 7 : 16;
+      const n = ev.clientY < r.top + m;
+      const so = ev.clientY > r.bottom - m - (ev.target === grip ? 10 : 0);
+      const we = ev.clientX < r.left + m;
+      const ea = ev.clientX > r.right - m - (ev.target === grip ? 10 : 0);
+      const e = `${n ? "n" : so ? "s" : ""}${we ? "w" : ea ? "e" : ""}`;
+      return (e || null) as Edge | null;
+    };
+    const CUR: Record<Edge, string> = { n: "ns-resize", s: "ns-resize", e: "ew-resize", w: "ew-resize", ne: "nesw-resize", sw: "nesw-resize", nw: "nwse-resize", se: "nwse-resize" };
+    w.addEventListener("pointermove", (ev) => {
+      if (ev.buttons) return;
+      const e = edgeOf(ev);
+      w.style.cursor = e ? CUR[e] : "";
     });
+    w.addEventListener(
+      "pointerdown",
+      (ev) => {
+        if (ev.button !== 0) return;
+        const edge = edgeOf(ev);
+        if (!edge) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        const p = aids.pals![n];
+        const wr = work.getBoundingClientRect();
+        const r0 = { left: w.offsetLeft, top: w.offsetTop, width: w.offsetWidth, height: w.offsetHeight };
+        const x0 = ev.clientX;
+        const y0 = ev.clientY;
+        const move = (m: PointerEvent) => {
+          const b = resizeTarget(r0, edge, m.clientX - x0, m.clientY - y0, { minW: 220, minH: 160, maxW: wr.width - 4, maxH: wr.height - 4 });
+          Object.assign(p, { x: Math.round(Math.max(0, b.left)), y: Math.round(Math.max(0, b.top)), w: Math.round(b.width), h: Math.round(b.height) });
+          Object.assign(w.style, { left: `${p.x}px`, top: `${p.y}px`, width: `${p.w}px`, height: `${p.h}px` });
+        };
+        const up = () => {
+          removeEventListener("pointermove", move, true);
+          removeEventListener("pointerup", up, true);
+          removeEventListener("pointercancel", up, true);
+          saveAids();
+        };
+        addEventListener("pointermove", move, true);
+        addEventListener("pointerup", up, true);
+        addEventListener("pointercancel", up, true);
+      },
+      true,
+    );
     // (A floating palette tapped comes to the front.)
     w.addEventListener("pointerdown", () => w.classList.contains("float") && work.append(w));
     pals[n] = { w, body, pin };
   };
   makePal("props");
   makePal("layers");
+  // The docked palettes made wider or narrower by their left edge, and the line between two docked ones moved.
+  const sideEdge = el("div", "d2-side-edge");
+  sideEdge.title = tr("Drag: wider or narrower");
+  const sideSplit = el("div", "d2-side-split");
+  sideSplit.title = tr("Drag: more room for one or the other");
+  const dragLine = (h: HTMLElement, onMove: (m: PointerEvent, r: DOMRect) => void) =>
+    h.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const r = side.getBoundingClientRect();
+      const move = (m: PointerEvent) => onMove(m, r);
+      const up = () => {
+        removeEventListener("pointermove", move, true);
+        removeEventListener("pointerup", up, true);
+        removeEventListener("pointercancel", up, true);
+        saveAids();
+        renderAll();
+      };
+      addEventListener("pointermove", move, true);
+      addEventListener("pointerup", up, true);
+      addEventListener("pointercancel", up, true);
+    });
+  dragLine(sideEdge, (m, r) => {
+    aids.sideW = Math.round(Math.max(240, Math.min(innerWidth * 0.6, r.right - m.clientX)));
+    side.style.width = `${aids.sideW}px`;
+  });
+  dragLine(sideSplit, (m, r) => {
+    aids.split = Math.max(0.15, Math.min(0.85, (m.clientY - r.top) / r.height));
+    layoutPals();
+  });
+  sideEdge.addEventListener("dblclick", () => ((aids.sideW = undefined), (side.style.width = ""), saveAids()));
   const lBody = pals.layers.body;
   const pBody = pals.props.body;
   /** A palette changed (opened, closed, floated, docked, moved): kept, and laid out again. */
@@ -2572,9 +2668,16 @@ export function openDraft2D(app: AppContext): void {
         if (w.parentElement !== side) side.append(w);
       }
     }
-    // Docked: Properties first, Layers under it.
-    if (pals.props.w.parentElement === side && pals.layers.w.parentElement === side) side.append(pals.props.w, pals.layers.w);
-    side.hidden = !side.childElementCount;
+    // Docked: Properties first, Layers under it (the line between them pulled up or down shares the height).
+    const both = pals.props.w.parentElement === side && pals.layers.w.parentElement === side;
+    if (both) side.append(pals.props.w, sideSplit, pals.layers.w);
+    else sideSplit.remove();
+    const k = aids.split ?? 0.5;
+    pals.props.w.style.flex = both ? `${k} 1 0` : "";
+    pals.layers.w.style.flex = both ? `${1 - k} 1 0` : "";
+    if (aids.sideW) side.style.width = `${Math.round(Math.min(aids.sideW, Math.max(240, innerWidth * 0.6)))}px`;
+    side.prepend(sideEdge);
+    side.hidden = !side.querySelector(".d2-pal");
   };
   window.addEventListener("resize", () => back.isConnected && layoutPals());
   const refreshSide = () => {
@@ -2614,7 +2717,10 @@ export function openDraft2D(app: AppContext): void {
       Object.assign(l, patch);
     });
   let layerFilter = "";
+  /** Each listed layer's rename in its place (F2: the current one's). */
+  const renamers = new Map<string, () => void>();
   const renderLayers = () => {
+    renamers.clear();
     const d = doc();
     lBody.replaceChildren();
     const head = el("div", "d2-side-head");
@@ -2643,11 +2749,38 @@ export function openDraft2D(app: AppContext): void {
       cur.addEventListener("click", () => commit((dd) => void (dd.current = l.name)));
       const nm = el("span", "d2-lname no-tr", l.name);
       nm.title = `${l.name} - ${counts.get(l.name) ?? 0} ${tr("objects")} (${tr("double click to rename")})`;
-      nm.addEventListener("dblclick", async () => {
+      // Renamed in its place: double click (or right click → Rename, or F2 on the current one), Enter keeps it, Esc not.
+      const rename = () => {
         if (l.name === DEFAULT_LAYER) return app.ui.toast("Layer 0 can't be renamed");
-        const r = await app.ui.dialog("Rename layer", [{ key: "n", label: "Name", value: l.name }]);
-        if (r?.n?.trim()) putLayer(l.name, { name: r.n.trim() });
-      });
+        const inp = el("input", "d2-lname-edit no-tr");
+        inp.value = l.name;
+        let done = false;
+        const finish = (keep: boolean) => {
+          if (done) return;
+          done = true;
+          const v = inp.value.trim();
+          if (keep && v && v !== l.name) {
+            if (doc().layers.some((x) => x.name === v)) return void (app.ui.toast(`${tr("There is a layer of that name already")}: ${v}`, "error"), renderLayers());
+            return putLayer(l.name, { name: v });
+          }
+          renderLayers();
+        };
+        inp.addEventListener("keydown", (e) => {
+          e.stopPropagation();
+          if (e.key === "Enter") finish(true);
+          if (e.key === "Escape") finish(false);
+        });
+        inp.addEventListener("blur", () => finish(true));
+        nm.replaceWith(inp);
+        inp.focus();
+        inp.select();
+      };
+      renamers.set(l.name, rename);
+      nm.addEventListener("dblclick", rename);
+      const ren = el("button", "d2-lbtn d2-lren", "✎");
+      ren.title = tr("Rename layer");
+      ren.disabled = l.name === DEFAULT_LAYER;
+      ren.addEventListener("click", rename);
       const tg = (on: boolean, icon: string, offIcon: string, t: string, run: () => void) => {
         const b = el("button", `d2-lbtn${on ? " on" : ""}`, on ? icon : offIcon);
         b.title = tr(t);
@@ -2667,6 +2800,7 @@ export function openDraft2D(app: AppContext): void {
       row.append(
         cur,
         nm,
+        ren,
         tg(l.on, "💡", "○", "On / off", () => putLayer(l.name, { on: !l.on })),
         tg(!l.frozen, "☀", "❄", "Freeze / thaw (frozen: hidden and left out of everything)", () => putLayer(l.name, { frozen: !l.frozen })),
         tg(!l.locked, "🔓", "🔒", "Lock / unlock (locked: seen and snapped to, not changed)", () => putLayer(l.name, { locked: !l.locked })),
@@ -2679,6 +2813,7 @@ export function openDraft2D(app: AppContext): void {
         e.preventDefault();
         app.ui.menu(e.clientX, e.clientY, [
           { label: "Make current", run: () => commit((dd) => void (dd.current = l.name)) },
+          { label: "Rename layer", shortcut: "F2", disabled: l.name === DEFAULT_LAYER, run: rename },
           { label: "Select its objects", run: () => ((selection = new Set(doc().ents.filter((v) => v.layer === l.name).map((v) => v.id))), renderAll()) },
           { label: "Isolate (only this one on)", run: () => commit((dd) => dd.layers.forEach((x) => (x.on = x.name === l.name))) },
           { label: "Transparency…", run: () => void askNum("Transparency (0-90 %)", l.transparency ?? 0, (v) => putLayer(l.name, { transparency: Math.min(90, Math.max(0, v)) })) },
@@ -3133,8 +3268,11 @@ export function openDraft2D(app: AppContext): void {
     if ([...document.querySelectorAll<HTMLElement>(".ctx-menu, .dialog-back, .plot-back")].some((n) => !n.hidden && n.getClientRects().length > 0)) return;
     const k = e.key;
     const mod = e.ctrlKey || e.metaKey;
+    // (2D design's keys are its own: the 3D model's - S's wheel of 3D tools, its shortcuts - do not run as well.)
+    e.stopPropagation();
     if (k === "Escape") {
       e.preventDefault();
+      if (radialOpen()) return closeRadial();
       if (!finder.hidden) return closeFinder();
       if (tent) return void settleTent();
       if (dynHeld()) return void (resetDyn(), renderOverlay());
@@ -3150,6 +3288,7 @@ export function openDraft2D(app: AppContext): void {
     if (mod && k.toLowerCase() === "c") return void (e.preventDefault(), copySel());
     if (mod && k.toLowerCase() === "v") return void (e.preventDefault(), paste());
     if (mod && k.toLowerCase() === "p") return void (e.preventDefault(), openThing("plot"));
+    if (k === "F2" && renamers.has(doc().current) && lBody.isConnected && lBody.getClientRects().length) return void (e.preventDefault(), renamers.get(doc().current)!());
     if (k === "F3" || k === "F7" || k === "F8" || k === "F9" || k === "F10" || k === "F12") {
       e.preventDefault();
       const key: keyof Aids = k === "F3" ? "osnap" : k === "F7" ? "grid" : k === "F8" ? "ortho" : k === "F9" ? "snap" : k === "F10" ? "polar" : "dyn";
@@ -3175,6 +3314,17 @@ export function openDraft2D(app: AppContext): void {
       return enter("");
     }
     if (mod || e.altKey || k.length !== 1) return;
+    // S: the wheel of 2D tools at the pointer (the favourites, or the everyday ones); a letter typed on while it is
+    // open goes on to the command search ("SC" - Scale), so typed commands still work.
+    if (radialOpen() && /\S/.test(k)) {
+      e.preventDefault();
+      closeRadial();
+      return openFinder(`s${k}`);
+    }
+    if (k.toLowerCase() === "s" && !running && finder.hidden && settings.value.sOpensRadial) {
+      e.preventDefault();
+      return openWheel2D();
+    }
     // A size: into the box by the pointer (the length first, then the angle; X then Y).
     const m = dynMode();
     if (m && /^[0-9.,\-+(@#<]$/.test(k)) {
@@ -3196,6 +3346,27 @@ export function openDraft2D(app: AppContext): void {
     }
   };
   window.addEventListener("keydown", onKey, true);
+  /** Where the mouse was last over 2D design (S opens the wheel there). */
+  let lastAt: [number, number] = [innerWidth / 2, innerHeight / 2];
+  back.addEventListener("pointermove", (e) => (lastAt = [e.clientX, e.clientY]));
+  const WHEEL_2D = ["LINE", "PLINE", "CIRCLE", "ARC", "RECTANG", "SPLINE", "MOVE", "COPY", "TRIM", "OFFSET", "MTEXT", "ERASE"];
+  const wheelItem = (def: CommandDef): ToolItem => ({
+    id: `d2-${def.name}`,
+    label: def.label,
+    icon: "pointer",
+    svg: LAYER_ICONS[def.name] ?? MORE_ICONS[def.name] ?? icons[ICON[def.name] ?? "pointer"] ?? "",
+    run: () => void runCommand(def),
+  });
+  function openWheel2D(): void {
+    const names = aids.favs?.length ? aids.favs : WHEEL_2D;
+    const items = names.map((n) => findCommand(n)).filter((d): d is CommandDef => !!d).map(wheelItem);
+    const extra: ToolItem[] = [
+      { id: "d2-undo", label: "Undo", icon: "undo", run: () => void openThing("undo") },
+      { id: "d2-fit", label: "Zoom to everything", short: "Fit", icon: "fit", run: () => zoomExtents() },
+      { id: "d2-find", label: "Search", icon: "search", run: () => openFinder("") },
+    ];
+    openRadial(lastAt[0], lastAt[1], items, undefined, extra);
+  }
 
   // ---- Changes from anywhere (undo, another tab's paste...): drawn again.
   const off = store.onChange(() => {

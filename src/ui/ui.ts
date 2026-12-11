@@ -22,6 +22,8 @@ export interface ToolItem {
   id: string;
   label: string;
   icon: IconName;
+  /** Its own drawing instead of a named icon (2D design's tools on the wheel). */
+  svg?: string;
   /** Small second line, e.g. the current variant ("Diagonal"). */
   sub?: string;
   /** A shorter name for the wheel, where a long one runs over the button ("Perpendicular to Edge at Point": "Square to Edge"). */

@@ -3,6 +3,7 @@ import { COMMANDS, Cancel, findCommand, parsePoint, suggest, type Ask, type Ctx 
 import { areaOf, pathLength } from "../src/draft2d/ops";
 import { draftToDXF, drawingBody, extents, hatchSegments } from "../src/draft2d/render";
 import { emptyDraft, type Draft2D, type Ent2D, type V2 } from "../src/draft2d/types";
+import { arcEndsAngle, arcEndsRadius, blendPoints, reorder, shownOrder } from "../src/draft2d/more";
 
 let failed = 0;
 let passed = 0;
@@ -138,10 +139,13 @@ const base = emptyDraft();
   check("XLINE level", only(d13, "xline")[0]?.d[1] === 0);
   const { d: d14 } = await run(base, "SLOT", [[0, 0], [20, 0], 6]);
   check("SLOT 20 apart, 6 wide", near(areaOf(only(d14, "pline")[0])!.area, 20 * 6 + Math.PI * 9, 1e-6));
-  const { d: d15 } = await run(base, "TEXT", [[0, 0], 5, 0, "Hello", "World", null]);
+  const { d: d15 } = await run(base, "TEXT", ["Height", 5, [0, 0], "Hello", "World", null]);
   const ts = only(d15, "text");
   check("TEXT: two lines, 5 high, one under the other", ts.length === 2 && ts[0].h === 5 && ts[1].p[1] < ts[0].p[1], ts);
   check("…and the height kept for the next text", d15.textHeight === 5);
+  // No height and angle asked by default: a point, then the words, at the drawing's height and level.
+  const { d: d15b } = await run(base, "TEXT", [[0, 0], "Level", null]);
+  check("TEXT: straight to the words, level, at the drawing's height", only(d15b, "text")[0]?.text === "Level" && !only(d15b, "text")[0]?.rot && only(d15b, "text")[0]?.h === base.textHeight);
   const { d: d16 } = await run(base, "MT", [[0, 0], [50, -20], "A paragraph of text that wraps"]);
   check("MTEXT: wraps at the box's width", only(d16, "text")[0]?.width === 50);
   const { d: d17 } = await run(base, "LE", [[0, 0], [10, 10], null, "Note"]);
@@ -359,6 +363,50 @@ const base = emptyDraft();
   const { d: d19 } = await run(par, "CENTERLINE", [{ pick: "p1", at: [5, 0] }, { pick: "p2", at: [5, 10] }]);
   const cl = only(d19, "line").find((l) => l.linetype === "center")!;
   check("CENTERLINE: halfway between, along them (one drawn the other way)", !!cl && near(cl.a[1], 5) && near(cl.b[1], 5) && cl.a[0] < 0 && cl.b[0] > 20, cl);
+}
+
+// ---- Arcs by their ends, a blend curve, the drawing order
+{
+  const L = { layer: "0" };
+  const onIt = (a: Ent2D & { t: "arc" }, p: V2) => near(Math.hypot(p[0] - a.c[0], p[1] - a.c[1]), a.r, 1e-9);
+  const r1 = arcEndsRadius([0, 0], [10, 0], 5, L) as Ent2D & { t: "arc" };
+  check("arc by two ends and a radius of half their distance: a half circle, centre between them", !!r1 && near(r1.r, 5) && near(r1.c[0], 5) && near(r1.c[1], 0), r1);
+  const r2 = arcEndsRadius([0, 0], [10, 0], 8, L) as Ent2D & { t: "arc" };
+  const r3 = arcEndsRadius([0, 0], [10, 0], -8, L) as Ent2D & { t: "arc" };
+  check("arc by radius: both ends on it; a minus radius puts the centre on the other side", onIt(r2, [0, 0]) && onIt(r2, [10, 0]) && r2.c[1] > 0 && r3.c[1] < 0, [r2, r3]);
+  check("arc by radius too small for its ends: none", arcEndsRadius([0, 0], [10, 0], 4, L) === null);
+  const g = arcEndsAngle([0, 0], [10, 0], Math.PI / 2, L) as Ent2D & { t: "arc" };
+  check("arc by an angle of 90°: radius half the chord over sin 45°", near(g.r, 5 / Math.sin(Math.PI / 4)) && onIt(g, [0, 0]) && onIt(g, [10, 0]), g);
+  check("arc by an angle of 0 or 360: none", arcEndsAngle([0, 0], [10, 0], 0, L) === null && arcEndsAngle([0, 0], [10, 0], 2 * Math.PI, L) === null);
+  const { d: da } = await run(base, "ASER", [[0, 0], [10, 0], 5]);
+  check("ARCSER draws the arc", only(da, "arc").length === 1 && near(only(da, "arc")[0].r, 5));
+  const { said: sa } = await run(base, "ASER", [[0, 0], [10, 0], 2]);
+  check("ARCSER with too small a radius says so", sa.some((m) => /less than half/.test(m)), sa);
+  const { d: db } = await run(base, "ASEA", [[0, 0], [0, 10], 180]);
+  check("ARCSEA 180°: a half circle", near(only(db, "arc")[0]?.r ?? 0, 5), only(db, "arc"));
+  const bp = blendPoints([0, 0], [1, 0], [10, 10], [0, -1]);
+  check("blend: from the first end to the second", near(bp[0][0], 0) && near(bp[bp.length - 1][1], 10));
+  check("blend: leaves the first end along its way (x grows first, y little)", bp[1][0] > 0 && bp[1][1] < bp[1][0]);
+  const lines: Draft2D = { ...base, ents: [
+    { id: "l1", layer: "0", t: "line", a: [-10, 0], b: [0, 0] },
+    { id: "l2", layer: "0", t: "line", a: [10, 10], b: [10, 20] },
+  ] };
+  const { d: dbl } = await run(lines, "BLE", [{ pick: "l1", at: [-1, 0] }, { pick: "l2", at: [10, 11] }]);
+  const sp = only(dbl, "spline")[0];
+  check("BLEND joins the two free ends with a curve", !!sp && near(sp.pts[0][0], 0) && near(sp.pts[sp.pts.length - 1][1], 10), sp);
+  const ids = (es: Ent2D[]) => es.map((e) => e.id).join("");
+  const es = ["a", "b", "c", "d"].map((id) => ({ id, layer: "0", t: "line", a: [0, 0], b: [1, 1] }) as Ent2D);
+  check("reorder: to the front", ids(reorder(es, new Set(["a"]), "front")) === "bcda");
+  check("reorder: to the back", ids(reorder(es, new Set(["d"]), "back")) === "dabc");
+  check("reorder: above another", ids(reorder(es, new Set(["a"]), "above", new Set(["c"]))) === "bcad");
+  check("reorder: under another", ids(reorder(es, new Set(["d"]), "under", new Set(["b"]))) === "adbc");
+  const h: Ent2D[] = [es[0], { id: "h", layer: "0", t: "hatch", loops: [], pattern: "solid" } as unknown as Ent2D];
+  check("the order as shown: hatches first", ids(shownOrder(h)) === "ha");
+  const four: Draft2D = { ...base, ents: es };
+  const { d: dor } = await run(four, "DR", [["a"], "Under", ["c"]]);
+  check("DRAWORDER Under: drawn just under the other, and the order kept as set", ids(dor.ents) === "bacd" && dor.ordered === true, ids(dor.ents));
+  const { d: dtf } = await run({ ...base, ents: [{ id: "t", layer: "0", t: "text", at: [0, 0], text: "x", h: 2 } as unknown as Ent2D, ...es] }, "TEXTTOFRONT", []);
+  check("TEXTTOFRONT: the text drawn last", dtf.ents[dtf.ents.length - 1].id === "t", ids(dtf.ents));
 }
 
 console.log(failed ? `${failed} failed, ${passed} passed` : `all ${passed} passed`);

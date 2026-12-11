@@ -524,22 +524,27 @@ const TEXT: CommandDef = {
   label: "Text",
   group: "Annotate",
   icon: "text",
-  hint: "Pick where it starts, its height and turn, then type it (each Enter: a new line below; Enter on an empty line ends)",
+  hint: "Pick where it starts, then type it (each Enter: a new line below; Enter on an empty line ends). Its height is the drawing's text height; Height or Rotate at the first prompt change them",
   run: async (c) => {
     let align: "left" | "center" | "right" = (c.mem.textAlign as "left") ?? "left";
+    // (No height and turn asked every time - a text is mostly level, at the drawing's height: asked only when wanted.)
+    let h = c.d().textHeight;
+    let rot = (((c.mem.textRot as number) ?? 0) * Math.PI) / 180;
     let p: V2 | null = null;
     while (!p) {
-      const q = await c.ask.point(`Start point [Justify] (${align})`, { keywords: ["Justify"] });
+      const q = await c.ask.point(`Start point [Justify/Height/Rotate] (${align}, ${fmt(h)}${rot ? `, ${fmt((rot * 180) / Math.PI)}°` : ""})`, { keywords: ["Justify", "Height", "Rotate"] });
       if (q === "Justify") {
         const j = await c.ask.point("Justify [Left/Center/Right]", { keywords: ["Left", "Center", "Right"] });
         if (j === "Left" || j === "Center" || j === "Right") align = c.mem.textAlign = j.toLowerCase() as typeof align;
+      } else if (q === "Height") {
+        h = await number(c, "Height", h);
+        c.commit((d) => void (d.textHeight = h));
+      } else if (q === "Rotate") {
+        rot = ((await number(c, "Rotation angle (degrees)", (rot * 180) / Math.PI)) * Math.PI) / 180;
+        c.mem.textRot = (rot * 180) / Math.PI;
       } else if (isPoint(q)) p = q;
       else throw new Cancel();
     }
-    const h = await number(c, "Height", c.d().textHeight, p);
-    c.commit((d) => void (d.textHeight = h));
-    const rot = ((await number(c, "Rotation angle (degrees)", (c.mem.textRot as number) ?? 0)) * Math.PI) / 180;
-    c.mem.textRot = (rot * 180) / Math.PI;
     let at = p;
     for (;;) {
       const s = await c.ask.text("Text (Enter on an empty line: done)");
