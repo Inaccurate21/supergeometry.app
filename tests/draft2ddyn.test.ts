@@ -80,8 +80,10 @@ const nearP = (p: number[], q: number[], t = 1e-9) => near(p[0], q[0], t) && nea
   }
   check("every ribbon tool is a command", !missing.length, missing);
   check("none twice in one tab", !twice, twice);
-  check("tabs: Draw first, then Modify", RIBBON[0][0] === "Draw" && RIBBON[1][0] === "Modify");
-  check("every group has tools", RIBBON.every(([, g]) => g.length && g.every(([, c]) => c.length)));
+  check("tabs: Home first, then Draw and Modify", RIBBON[0][0] === "Home" && RIBBON[1][0] === "Draw" && RIBBON[2][0] === "Modify");
+  check("every group has tools (panels '@…' may not)", RIBBON.every(([, g]) => g.length && g.every(([n, c]) => c.length || n.startsWith("@"))));
+  const home = RIBBON[0][1].map(([n]) => n);
+  check("Home has the layers, the look and the favourites", ["@layers", "@props", "@favs"].every((n) => home.includes(n)), home);
   check("the drawing tools are all on the ribbon", ["LINE", "PLINE", "CIRCLE", "ARC", "RECTANG", "TRIM", "OFFSET", "DIMLINEAR", "MTEXT"].every((c) => seen.has(c)));
   const badSticky = [...STICKY].filter((c) => !names.has(c));
   check("tools that stay on are commands", !badSticky.length, badSticky);

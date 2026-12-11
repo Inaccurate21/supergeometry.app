@@ -41,6 +41,49 @@ const PALETTE: [string, string[]][] = [
   ["Layers", ["LAYER", "LAYMCUR", "LAYMCH", "LAYOFF", "LAYFRZ", "LAYLCK", "LAYULK", "LAYISO", "LAYUNISO", "LAYON"]],
 ];
 
+/** The layer tools' own pictures: a stack of layers, and what each does to it. */
+const LAYER_ICONS: Record<string, string> = (() => {
+  const svg = (inner: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
+  const stack = `<path d="M12 4L21 8.5L12 13L3 8.5Z"/><path d="M3 12.5L12 17L21 12.5" opacity="0.6"/>`;
+  return {
+    LAYER: svg(`${stack}<path d="M3 16.5L12 21L21 16.5" opacity="0.4"/>`),
+    LAYMCUR: svg(`${stack}<path d="M17 15V21M14.5 18.5L17 21L19.5 18.5"/>`),
+    LAYMCH: svg(`${stack}<path d="M15 14L20 19M15 14V18M15 14H19"/>`),
+    LAYOFF: svg(`${stack}<path d="M4 20L20 4"/>`),
+    LAYON: svg(`${stack}<circle cx="18" cy="18" r="2.2"/>`),
+    LAYFRZ: svg(`${stack}<path d="M18 14V22M14.5 16L21.5 20M21.5 16L14.5 20"/>`),
+    LAYLCK: svg(`${stack}<rect x="14.5" y="17" width="7" height="5" rx="1"/><path d="M16 17V15.5a2 2 0 0 1 4 0V17"/>`),
+    LAYULK: svg(`${stack}<rect x="14.5" y="17" width="7" height="5" rx="1"/><path d="M16 17V15.5a2 2 0 0 1 4 0"/>`),
+    LAYISO: svg(`<path d="M12 4L21 8.5L12 13L3 8.5Z" fill="currentColor" fill-opacity="0.35"/><path d="M3 12.5L12 17L21 12.5" opacity="0.3" stroke-dasharray="2 2"/>`),
+    LAYUNISO: svg(`${stack}<path d="M3 16.5L12 21L21 16.5"/>`),
+  };
+})();
+
+/** What the side panel says while a drawing tool is at work (the rest: as a line). */
+const TOOL_NOTE: Record<string, string> = {
+  RECTANG: "click one corner, then the other: its width is asked at once (all selected, type over it), Enter, then its height. Esc puts the tool away.",
+  CIRCLE: "click the centre, then a point on it: its radius is asked at once - type it, Enter. Esc puts the tool away.",
+  POLYGON: "click the centre, then a corner: its size is asked at once - type it, Enter. Esc puts the tool away.",
+  BLOCK: "pick the objects (or have them picked before), then the base point: a window asks the block's name.",
+  INSERT: "pick the block in its window, then click where it goes (S: its scale, R: its turn). Esc puts the tool away.",
+};
+
+/** What each object snap does, in a few words (its window). */
+const SNAP_SAYS: Partial<Record<SnapKind, string>> = {
+  end: "the nearest end of a line or an arc",
+  mid: "the middle of a line or an arc",
+  cen: "the centre of a circle, an arc or an ellipse",
+  gcen: "the centre of a closed polyline",
+  quad: "a circle's top, bottom, left or right",
+  int: "where two objects cross",
+  perp: "square to the object, from the last point",
+  tan: "touching a circle or an arc, from the last point",
+  node: "a point object",
+  ins: "where a block or a text is put",
+  ext: "on along a line past its end",
+  near: "the nearest place on any object",
+};
+
 const SNAP_NAMES: [SnapKind, string][] = [
   ["end", "Endpoint"],
   ["mid", "Midpoint"],
@@ -73,6 +116,8 @@ interface Aids {
   /** The tools on a ribbon at the top (unset: on a computer yes, on a phone at the left). */
   ribbon?: boolean;
   ribbonTab?: string;
+  /** Tools put on the Favourites panel (right click on a tool). */
+  favs?: string[];
 }
 const AIDS_KEY = "sg.draft2d.aids";
 const defaultAids = (): Aids => ({ grid: true, snap: false, ortho: false, polar: true, osnap: true, lwt: true, dyn: true, gridStep: 10, snapStep: 1, polarDeg: 15, modes: ["end", "mid", "cen", "quad", "int", "perp", "node", "ins", "ext"], palette: true, side: "props" });
@@ -134,14 +179,8 @@ export function openDraft2D(app: AppContext): void {
   const title = el("span", "d2-title", "2D design");
   const layerBtn = el("button", "d2-layer-btn");
   layerBtn.title = "The current layer: new objects go on it (tap for the list)";
+  // (Colour, linetype and lineweight: filled in below, by lookButton.)
   const propLook = el("div", "d2-look");
-  const colorBtn = el("button", "text-btn d2-look-btn");
-  colorBtn.title = "Colour of new objects (ByLayer: the layer's)";
-  const ltBtn = el("button", "text-btn d2-look-btn");
-  ltBtn.title = "Linetype of new objects";
-  const lwBtn = el("button", "text-btn d2-look-btn");
-  lwBtn.title = "Lineweight of new objects";
-  propLook.append(colorBtn, ltBtn, lwBtn);
   const undoBtn = iconBtn("undo", "Undo (Ctrl+Z)");
   const redoBtn = iconBtn("redo", "Redo (Ctrl+Y)");
   const layersBtn = el("button", "text-btn", "Layers");
@@ -212,6 +251,8 @@ export function openDraft2D(app: AppContext): void {
     i.autocomplete = "off";
     // (The app's own number pad, when it's on: no phone keyboard over half the drawing.)
     numpadInput(i);
+    // (Its number pad in a corner - of the side panel, else of the drawing - not over the shape being sized.)
+    i.dataset.npDock = ".d2-side, .d2-stage";
     const unit = el("span", "d2-dyn-unit no-tr");
     w.append(lab, i, unit);
     w.hidden = true;
@@ -248,7 +289,7 @@ export function openDraft2D(app: AppContext): void {
   }
   const aidsSet = el("button", "d2-toggle", "⚙");
   aidsSet.title = "Grid, snap, polar and object snap settings";
-  aidsSet.addEventListener("click", (e) => aidsMenu("osnap", e.clientX, e.clientY));
+  aidsSet.addEventListener("click", (e) => aidsMenu("grid", e.clientX, e.clientY));
   status.append(aidsSet);
 
   back.append(bar, ribbon, work, status);
@@ -501,6 +542,111 @@ export function openDraft2D(app: AppContext): void {
       else if (what === "out") zoomAt(W / 2, H / 2, 1 / 1.5);
     },
     open: (what) => openThing(what),
+    blockForm: (o) => blockForm(o),
+    pickBlock: (names, now) => pickBlock(names, now),
+  };
+
+  // ---- Blocks: the window that makes one, and the one that picks one to put in - each drawn small.
+  /** Objects drawn small (an SVG `size` px across), fitted with a margin. */
+  const thumb = (ents: Ent2D[], size: number): string => {
+    const d = doc();
+    const ex = extents({ ...d, ents });
+    if (!ex) return `<svg class="d2-thumb" viewBox="0 0 10 10" width="${size}" height="${size}"></svg>`;
+    const w = Math.max(ex[1][0] - ex[0][0], 1e-6);
+    const h = Math.max(ex[1][1] - ex[0][1], 1e-6);
+    const m = Math.max(w, h) * 0.08;
+    const k = size / (Math.max(w, h) + 2 * m);
+    const body = ents.map((e) => entSVG(e, d, { ...look(), lineweights: false, picked: new Set(), px: k })).join("");
+    return `<svg class="d2-thumb" viewBox="${ex[0][0] - m} ${-ex[1][1] - m} ${w + 2 * m} ${h + 2 * m}" width="${size}" height="${size}"><g transform="scale(1 -1)">${body}</g></svg>`;
+  };
+  /** A window over the drawing: Enter takes it, Esc (or the cross) drops it. */
+  const modal = (title: string, fill: (box: HTMLElement, done: (ok: boolean) => void) => void): Promise<boolean> =>
+    new Promise((resolve) => {
+      const shade = el("div", "d2-modal-back");
+      const box = el("div", "d2-modal");
+      const head = el("div", "d2-modal-head");
+      const x = el("button", "bim-close");
+      x.innerHTML = icons.close;
+      head.append(el("div", "d2-modal-title", title), x);
+      const inner = el("div", "d2-modal-body");
+      box.append(head, inner);
+      shade.append(box);
+      back.append(shade);
+      let over = false;
+      const done = (ok: boolean) => {
+        if (over) return;
+        over = true;
+        shade.remove();
+        resolve(ok);
+      };
+      x.addEventListener("click", () => done(false));
+      shade.addEventListener("pointerdown", (e) => e.target === shade && done(false));
+      box.addEventListener("keydown", (e) => {
+        e.stopPropagation();
+        if (e.key === "Escape") done(false);
+        if (e.key === "Enter" && !(e.target instanceof HTMLTextAreaElement)) done(true);
+      });
+      fill(inner, done);
+    });
+  const blockForm: NonNullable<Ctx["blockForm"]> = async (o) => {
+    let after: "block" | "keep" | "delete" = (mem.blockAfter as typeof after) ?? "block";
+    const name = el("input", "d2-modal-in no-tr");
+    name.value = o.name;
+    name.spellcheck = false;
+    const ok = await modal(tr("Make a block"), (box, done) => {
+      const top = el("div", "d2-block-top");
+      const pv = el("div", "d2-block-pv");
+      pv.innerHTML = thumb(o.ents, 132);
+      const right = el("div", "d2-block-fields");
+      const nl = el("label", "d2-modal-row");
+      nl.append(el("span", "", "Name"), name);
+      const warn = el("div", "d2-modal-warn", "A block by this name is there already: it will be made again, and every copy of it changes.");
+      const check = () => (warn.hidden = !o.names.includes(name.value.trim()));
+      name.addEventListener("input", check);
+      check();
+      right.append(nl, warn, el("div", "d2-modal-note no-tr", `${o.ents.length} ${tr("objects")} · ${tr("Base point")}: ${dynFormat(Math.round(o.base[0] * 100) / 100)}, ${dynFormat(Math.round(o.base[1] * 100) / 100)}`));
+      top.append(pv, right);
+      const opts = el("div", "d2-block-after");
+      opts.append(el("div", "d2-modal-sub", "The objects picked:"));
+      for (const [k, label] of [["block", "Turn them into the block"], ["keep", "Leave them as they are"], ["delete", "Delete them"]] as const) {
+        const r = el("label", "d2-modal-radio");
+        const i = el("input", "");
+        i.type = "radio";
+        i.name = "d2-block-after";
+        i.checked = after === k;
+        i.addEventListener("change", () => (after = k));
+        r.append(i, el("span", "", label));
+        opts.append(r);
+      }
+      const foot = el("div", "d2-modal-foot");
+      const cancelB = el("button", "text-btn", "Cancel");
+      cancelB.addEventListener("click", () => done(false));
+      const okB = el("button", "text-btn primary", "Make the block");
+      okB.addEventListener("click", () => done(true));
+      foot.append(cancelB, okB);
+      box.append(top, opts, foot);
+      window.setTimeout(() => (name.focus(), name.select()), 0);
+    });
+    if (!ok || !name.value.trim()) return null;
+    mem.blockAfter = after;
+    return { name: name.value.trim(), after };
+  };
+  const pickBlock: NonNullable<Ctx["pickBlock"]> = async (names, now) => {
+    let got: string | null = null;
+    const d = doc();
+    const ok = await modal(tr("Insert block"), (box, done) => {
+      const grid = el("div", "d2-block-grid");
+      for (const n of names) {
+        const t = el("button", `d2-block-tile${n === now ? " on" : ""}`);
+        t.innerHTML = thumb(d.blocks[n].ents, 88);
+        t.append(el("span", "no-tr", n));
+        t.title = `${n} (${d.blocks[n].ents.length} ${tr("objects")})`;
+        t.addEventListener("click", () => ((got = n), done(true)));
+        grid.append(t);
+      }
+      box.append(el("div", "d2-modal-sub", "Pick the block to put in (then where it goes: S scale, R turn):"), grid);
+    });
+    return ok ? (got ?? now ?? names[0]) : null;
   };
 
   /** A command run: its prompts on the command line until it ends (or Esc). */
@@ -511,6 +657,9 @@ export function openDraft2D(app: AppContext): void {
     lastCommand = ["UNDO", "REDO", "PROPERTIES", "LAYER", "PLOT", "SELECTALL"].includes(def.name) ? lastCommand : def;
     showHint(def.hint);
     hotGrip = null;
+    // (A window half-dragged before the tool: dropped - the next click is the tool's.)
+    windowSel = null;
+    tapWindow = null;
     highlightTool(def.name);
     if (aids.side === "props" && !selection.size) renderProps();
     let ended = false;
@@ -1619,6 +1768,9 @@ export function openDraft2D(app: AppContext): void {
     }
     const rows: (MenuRow | "-")[] = [];
     if (lastCommand) rows.push({ label: `${tr("Repeat")} ${lastCommand.name}`, shortcut: "Enter", run: () => void runCommand(lastCommand!) });
+    // The favourite tools, folded under one row (right click a tool on the ribbon to add it).
+    const favDefs = (aids.favs ?? []).map((n) => findCommand(n)).filter((d): d is CommandDef => !!d);
+    rows.push({ label: "Favourites", run: () => {}, kids: favDefs.length ? favDefs.map((d): MenuRow => ({ label: d.label, run: () => void runCommand(d) })) : [{ label: "Right click a tool: Add to favourites", disabled: true, run: () => {} }] });
     if (selection.size) {
       for (const n of ["ERASE", "MOVE", "COPY", "ROTATE", "SCALE", "MIRROR", "OFFSET", "ARRAY", "EXPLODE", "JOIN"]) {
         const def = findCommand(n)!;
@@ -1759,7 +1911,7 @@ export function openDraft2D(app: AppContext): void {
   const toolBtns = new Map<string, HTMLButtonElement[]>();
   const toolButton = (def: CommandDef, cls: string, label: boolean) => {
     const b = el("button", cls);
-    b.innerHTML = icons[ICON[def.name] ?? "pointer"] ?? "";
+    b.innerHTML = LAYER_ICONS[def.name] ?? icons[ICON[def.name] ?? "pointer"] ?? "";
     if (label) b.append(el("span", "d2-rlab", def.label));
     else b.append(el("span", "d2-tool-label", def.label));
     b.title = `${tr(def.label)} (${[def.name, ...def.aliases].join(", ")})\n${tr(def.hint)}`;
@@ -1768,6 +1920,10 @@ export function openDraft2D(app: AppContext): void {
       if (running === def) return cancel();
       void runCommand(def);
     });
+    b.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      toolMenu(def, e.clientX, e.clientY);
+    });
     toolBtns.set(def.name, [...(toolBtns.get(def.name) ?? []), b]);
     return b;
   };
@@ -1775,7 +1931,8 @@ export function openDraft2D(app: AppContext): void {
     palette.replaceChildren();
     palette.hidden = useRibbon() || !aids.palette;
     if (palette.hidden) return;
-    for (const [group, names] of PALETTE) {
+    const favs = aids.favs ?? [];
+    for (const [group, names] of favs.length ? [["Favourites", favs] as [string, string[]], ...PALETTE] : PALETTE) {
       palette.append(el("div", "d2-pgroup", group));
       const grid = el("div", "d2-pgrid");
       for (const n of names) {
@@ -1785,9 +1942,69 @@ export function openDraft2D(app: AppContext): void {
       palette.append(grid);
     }
   };
+  /** The ribbon's look panel: colour, linetype, lineweight - each a row with its name, a sample and its value. */
+  const lookRows = () => {
+    const rows = el("div", "d2-rlook");
+    rows.append(lookButton("color", "d2-rlook-btn", true), lookButton("linetype", "d2-rlook-btn", true), lookButton("lineweight", "d2-rlook-btn", true));
+    return rows;
+  };
+  /** The ribbon's layers panel: the current layer to pick, and the layer tools under it. */
+  const layersPanel = () => {
+    const box = el("div", "d2-rlayers");
+    const cur = el("button", "d2-rlayer-cur");
+    const paint = () => {
+      if (!cur.isConnected && cur.dataset.on) return void lookRefresh.delete(paint);
+      cur.dataset.on = "1";
+      const d = doc();
+      const l = layerOf(d.current);
+      cur.innerHTML = `${swatch(l?.color ?? "#fff")}<span class="no-tr">${escapeHtml(d.current)}</span><span class="d2-look-arrow">▾</span>`;
+    };
+    cur.title = tr("The current layer: new objects go on it (tap for the list)");
+    cur.addEventListener("click", () => layerPicker((n) => commit((d) => void (d.current = n)), cur));
+    lookRefresh.add(paint);
+    paint();
+    const tools = el("div", "d2-rlayer-tools");
+    for (const n of ["LAYER", "LAYMCUR", "LAYMCH", "LAYISO", "LAYUNISO", "LAYOFF", "LAYON", "LAYFRZ", "LAYLCK", "LAYULK"]) {
+      const def = findCommand(n);
+      if (def) tools.append(toolButton(def, n === "LAYER" ? "d2-rbtn d2-rbtn-wide" : "d2-rbtn d2-rbtn-icon", n === "LAYER"));
+    }
+    box.append(cur, tools);
+    return box;
+  };
+  const isFav = (n: string) => (aids.favs ?? []).includes(n);
+  const toggleFav = (n: string) => {
+    aids = { ...aids, favs: isFav(n) ? (aids.favs ?? []).filter((x) => x !== n) : [...(aids.favs ?? []), n] };
+    saveAids();
+    renderTools();
+  };
+  /** A tool's right click: favourite or not, run it. */
+  const toolMenu = (def: CommandDef, x: number, y: number) =>
+    app.ui.menu(x, y, [
+      { label: isFav(def.name) ? "Remove from favourites" : "Add to favourites", run: () => toggleFav(def.name) },
+      { label: tr(def.label), run: () => void runCommand(def) },
+    ]);
+  /** Too wide for the screen: group by group (the least used first), the small tools lose their names - icons only. */
+  const fitRibbon = () => {
+    const body = ribbon.querySelector<HTMLElement>(".d2-rbody");
+    if (!body) return;
+    const groups = [...body.querySelectorAll<HTMLElement>(".d2-rgroup")];
+    groups.forEach((g) => g.classList.remove("icons"));
+    const order = ["Annotation", "Block", "@favs", "Modify", "Draw"];
+    const rank = (g: HTMLElement) => {
+      const i = order.indexOf(g.dataset.group ?? "");
+      return i < 0 ? order.length + (groups.length - groups.indexOf(g)) : i;
+    };
+    for (const g of [...groups].sort((a, b) => rank(a) - rank(b))) {
+      if (body.scrollWidth <= body.clientWidth + 1) break;
+      g.classList.add("icons");
+    }
+  };
+  window.addEventListener("resize", () => back.isConnected && fitRibbon());
   const renderRibbon = () => {
     ribbon.replaceChildren();
     ribbon.hidden = !useRibbon();
+    // (The ribbon has the layer and the look on Home: not twice, in the bar too.)
+    back.classList.toggle("d2-has-ribbon", !ribbon.hidden);
     if (ribbon.hidden) return;
     const now = RIBBON.find((t) => t[0] === aids.ribbonTab) ?? RIBBON[0];
     const tabs = el("div", "d2-rtabs");
@@ -1800,14 +2017,32 @@ export function openDraft2D(app: AppContext): void {
     for (const [gname, names] of now[1]) {
       const g = el("div", "d2-rgroup");
       const items = el("div", "d2-ritems");
+      // (Modify on Home: many tools, all small - as a row of three-high columns.)
+      const big = !(now[0] === "Home" && (gname === "Modify" || gname === "Annotation"));
       names.forEach((n, i) => {
         const def = findCommand(n);
-        if (def) items.append(toolButton(def, i === 0 ? "d2-rbtn big" : "d2-rbtn", true));
+        if (def) items.append(toolButton(def, i === 0 && big ? "d2-rbtn big" : "d2-rbtn", true));
       });
-      g.append(items, el("div", "d2-rgname", gname));
+      if (gname === "@layers") {
+        g.append(layersPanel(), el("div", "d2-rgname", "Layers"));
+      } else if (gname === "@props") {
+        const box = el("div", "d2-rpanel");
+        box.append(items, lookRows());
+        g.append(box, el("div", "d2-rgname", "Properties"));
+      } else if (gname === "@favs") {
+        const favs = aids.favs ?? [];
+        for (const n of favs) {
+          const def = findCommand(n);
+          if (def) items.append(toolButton(def, "d2-rbtn", true));
+        }
+        if (!favs.length) items.append(el("div", "d2-rnote", "Right click a tool: Add to favourites"));
+        g.append(items, el("div", "d2-rgname", "Favourites"));
+      } else g.append(items, el("div", "d2-rgname", gname));
+      g.dataset.group = gname;
       body.append(g);
     }
     ribbon.append(tabs, body);
+    fitRibbon();
   };
   const renderTools = () => {
     toolBtns.clear();
@@ -1828,17 +2063,61 @@ export function openDraft2D(app: AppContext): void {
   };
   const aidsMenu = (k: keyof Aids, x: number, y: number) => {
     const rows: (MenuRow | "-")[] = [];
-    if (k === "osnap") {
-      for (const [m, name] of SNAP_NAMES)
-        rows.push({ label: name, checked: aids.modes.includes(m), run: () => ((aids = { ...aids, modes: aids.modes.includes(m) ? aids.modes.filter((v) => v !== m) : [...aids.modes, m] }), saveAids(), aidsMenu("osnap", x, y)) });
-      rows.push("-");
-    }
+    if (k === "osnap") return osnapWindow();
+    rows.push({ label: "Object snaps…", run: () => osnapWindow() });
     rows.push({ label: `${tr("Grid spacing")}: ${aids.gridStep}`, run: () => void askNum("Grid spacing", aids.gridStep, (v) => ((aids.gridStep = v), saveAids(), renderAll())) });
     rows.push({ label: `${tr("Snap spacing")}: ${aids.snapStep}`, run: () => void askNum("Snap spacing", aids.snapStep, (v) => ((aids.snapStep = v), saveAids())) });
     rows.push({ label: `${tr("Polar angle step")}: ${aids.polarDeg}°`, run: () => {}, kids: [5, 10, 15, 22.5, 30, 45, 90].map((a): MenuRow => ({ label: `${a}°`, checked: aids.polarDeg === a, run: () => ((aids.polarDeg = a), saveAids()) })) });
     rows.push({ label: "Tools on a ribbon at the top", checked: useRibbon(), run: () => ((aids.ribbon = !useRibbon()), saveAids(), renderTools()) });
     rows.push({ label: "Tools at the left", checked: !useRibbon() && aids.palette, run: () => ((aids.palette = useRibbon() || !aids.palette), (aids.ribbon = false), saveAids(), renderTools()) });
     app.ui.menu(x, y, rows);
+  };
+  /**
+   * The object snaps' window: each snap with its mark drawn on a small example (a line's end, a circle's centre…),
+   * its name and what it catches; a tap turns it on or off. OSNAP itself, and all on / all off, at the top.
+   */
+  let snapWin: HTMLElement | null = null;
+  const osnapWindow = () => {
+    snapWin?.remove();
+    const w = el("div", "d2-osnap");
+    snapWin = w;
+    const head = el("div", "d2-osnap-head");
+    const on = el("label", "d2-osnap-on");
+    const onBox = el("input", "");
+    onBox.type = "checkbox";
+    onBox.checked = aids.osnap;
+    onBox.addEventListener("change", () => ((aids = { ...aids, osnap: onBox.checked }), saveAids(), refreshStatus()));
+    on.append(onBox, el("span", "", "Object snap on (F3)"));
+    const x = el("button", "bim-close");
+    x.innerHTML = icons.close;
+    x.addEventListener("click", () => ((snapWin = null), w.remove()));
+    head.append(el("div", "d2-osnap-title", "Object snaps"), x);
+    const grid = el("div", "d2-osnap-grid");
+    const paint = () => {
+      grid.replaceChildren();
+      for (const [m, name] of SNAP_NAMES) {
+        const t = el("button", `d2-osnap-tile${aids.modes.includes(m) ? " on" : ""}`);
+        t.innerHTML = snapIcon(m);
+        const txt = el("span", "d2-osnap-txt");
+        txt.append(el("b", "", name), el("small", "", SNAP_SAYS[m] ?? ""));
+        t.append(txt);
+        t.addEventListener("click", () => {
+          aids = { ...aids, modes: aids.modes.includes(m) ? aids.modes.filter((v) => v !== m) : [...aids.modes, m] };
+          saveAids();
+          paint();
+        });
+        grid.append(t);
+      }
+    };
+    paint();
+    const foot = el("div", "d2-osnap-foot");
+    const all = el("button", "text-btn", "Select all");
+    all.addEventListener("click", () => ((aids = { ...aids, modes: SNAP_NAMES.map((n) => n[0]) }), saveAids(), paint()));
+    const none = el("button", "text-btn", "Clear all");
+    none.addEventListener("click", () => ((aids = { ...aids, modes: [] }), saveAids(), paint()));
+    foot.append(all, none);
+    w.append(head, on, grid, foot);
+    back.append(w);
   };
   const askNum = async (label: string, now: number, put: (v: number) => void) => {
     const r = await app.ui.dialog(label, [{ key: "v", label, value: String(now) }]);
@@ -1852,12 +2131,7 @@ export function openDraft2D(app: AppContext): void {
     const d = doc();
     const cur = layerOf(d.current);
     layerBtn.innerHTML = `${swatch(cur?.color ?? "#fff")}<span class="no-tr">${escapeHtml(d.current)}</span> ▾`;
-    const nc = mem.newColor as string | undefined;
-    colorBtn.innerHTML = nc ? `${swatch(nc)}` : `${swatch(cur?.color ?? "#fff")}<span>${tr("ByLayer")}</span>`;
-    const nl = mem.newLt as Linetype2D | undefined;
-    ltBtn.textContent = nl ? tr(LINETYPES.find((x) => x[0] === nl)?.[1] ?? nl) : tr("ByLayer");
-    const nw = mem.newLw as number | undefined;
-    lwBtn.textContent = nw !== undefined ? `${nw.toFixed(2)} mm` : tr("ByLayer");
+    for (const r of [...lookRefresh]) r();
     undoBtn.disabled = !store.canUndo;
     redoBtn.disabled = !store.canRedo;
     layersBtn.classList.toggle("on", aids.side === "layers");
@@ -1874,18 +2148,69 @@ export function openDraft2D(app: AppContext): void {
     ]);
   };
   layerBtn.addEventListener("click", () => layerPicker((n) => commit((d) => void (d.current = n))));
-  colorBtn.addEventListener("click", () => {
-    const r = colorBtn.getBoundingClientRect();
-    colorMenu(r.left, r.bottom + 4, mem.newColor as string | undefined, (c) => ((mem.newColor = c), refreshBar()));
-  });
-  ltBtn.addEventListener("click", () => {
-    const r = ltBtn.getBoundingClientRect();
-    app.ui.menu(r.left, r.bottom + 4, [{ label: "ByLayer", checked: !mem.newLt, run: () => ((mem.newLt = undefined), refreshBar()) }, ...LINETYPES.map(([k, name]): MenuRow => ({ label: name, checked: mem.newLt === k, run: () => ((mem.newLt = k), refreshBar()) }))]);
-  });
-  lwBtn.addEventListener("click", () => {
-    const r = lwBtn.getBoundingClientRect();
-    app.ui.menu(r.left, r.bottom + 4, [{ label: "ByLayer", checked: mem.newLw === undefined, run: () => ((mem.newLw = undefined), refreshBar()) }, ...LINEWEIGHTS.map((w): MenuRow => ({ label: `${w.toFixed(2)} mm`, checked: mem.newLw === w, run: () => ((mem.newLw = w), refreshBar()) }))]);
-  });
+  // ---- The look - colour, linetype, lineweight: of the objects picked, or (nothing picked) of the next ones drawn.
+  // Each shown with what it is (its name), a sample (the colour, the dashes, the width) and its value.
+  type LookKey = "color" | "linetype" | "lineweight";
+  const MEM_OF: Record<LookKey, string> = { color: "newColor", linetype: "newLt", lineweight: "newLw" };
+  const LOOK_NAME: Record<LookKey, string> = { color: "Colour", linetype: "Linetype", lineweight: "Lineweight" };
+  const lookRefresh = new Set<() => void>();
+  const lookNow = (k: LookKey): { v: string | number | undefined; several: boolean; picked: boolean } => {
+    const sel = doc().ents.filter((e) => selection.has(e.id));
+    if (!sel.length) return { v: mem[MEM_OF[k]] as string | number | undefined, several: false, picked: false };
+    const v0 = sel[0][k];
+    const several = sel.some((e) => e[k] !== v0);
+    return { v: several ? undefined : v0, several, picked: true };
+  };
+  const setLook = (k: LookKey, v: string | number | undefined) => {
+    if (selection.size) commit((d) => void (d.ents = d.ents.map((e) => (selection.has(e.id) && !locked(e) ? withProp(e, k, v as never) : e))));
+    else {
+      if (v === undefined) delete mem[MEM_OF[k]];
+      else mem[MEM_OF[k]] = v;
+      refreshBar();
+    }
+  };
+  /** The sample: the colour itself, the linetype's dashes, the lineweight's width (ByLayer: the current layer's). */
+  const lookSample = (k: LookKey, v: string | number | undefined): string => {
+    const ly = layerOf(doc().current);
+    if (k === "color") return swatch((v as string | undefined) ?? ly?.color ?? "#fff");
+    if (k === "linetype") {
+      const pat = LINETYPES.find((x) => x[0] === ((v as string | undefined) ?? ly?.linetype ?? "continuous"))?.[2] ?? [];
+      const dash = pat.length ? ` stroke-dasharray="${pat.map((x) => Math.max(1.5, Math.abs(x) * 2.2)).join(" ")}"` : "";
+      return `<svg class="d2-lsample" viewBox="0 0 36 10"><path d="M1 5H35" stroke="currentColor" stroke-width="1.4"${dash}/></svg>`;
+    }
+    const w = (v as number | undefined) ?? ly?.lineweight ?? 0.25;
+    return `<svg class="d2-lsample" viewBox="0 0 36 10"><path d="M1 5H35" stroke="currentColor" stroke-width="${Math.min(8, Math.max(0.8, w * 5)).toFixed(2)}"/></svg>`;
+  };
+  const lookText = (k: LookKey, n: { v: string | number | undefined; several: boolean }): string => {
+    if (n.several) return tr("*several*");
+    if (n.v === undefined) return tr("ByLayer");
+    if (k === "color") return tr(COLORS.find((c) => c[0] === n.v)?.[1] ?? String(n.v));
+    if (k === "linetype") return tr(LINETYPES.find((x) => x[0] === n.v)?.[1] ?? String(n.v));
+    return `${(n.v as number).toFixed(2)} mm`;
+  };
+  const lookMenu = (k: LookKey, at: HTMLElement) => {
+    const r = at.getBoundingClientRect();
+    const now = lookNow(k).v;
+    if (k === "color") return colorMenu(r.left, r.bottom + 4, now as string | undefined, (c) => setLook("color", c));
+    if (k === "linetype") return app.ui.menu(r.left, r.bottom + 4, [{ label: "ByLayer", checked: now === undefined, run: () => setLook("linetype", undefined) }, ...LINETYPES.map(([lt, name]): MenuRow => ({ label: name, checked: now === lt, run: () => setLook("linetype", lt) }))]);
+    app.ui.menu(r.left, r.bottom + 4, [{ label: "ByLayer", checked: now === undefined, run: () => setLook("lineweight", undefined) }, ...LINEWEIGHTS.map((w): MenuRow => ({ label: `${w.toFixed(2)} mm`, checked: now === w, run: () => setLook("lineweight", w) }))]);
+  };
+  /** A look's button: its name (`named`), the sample and the value ▾. */
+  const lookButton = (k: LookKey, cls: string, named: boolean) => {
+    const b = el("button", cls);
+    const paint = () => {
+      if (!b.isConnected && b.dataset.on) return void lookRefresh.delete(paint);
+      b.dataset.on = "1";
+      const n = lookNow(k);
+      b.innerHTML = `${named ? `<span class="d2-look-k">${escapeHtml(tr(LOOK_NAME[k]))}</span>` : ""}${lookSample(k, n.v)}<span class="d2-look-v">${escapeHtml(lookText(k, n))}</span><span class="d2-look-arrow">▾</span>`;
+      b.title = `${tr(LOOK_NAME[k])}: ${tr(n.picked ? "of the objects picked" : "of the next objects drawn")} (${tr("ByLayer")}: ${tr("as their layer has it")})`;
+    };
+    b.addEventListener("click", () => lookMenu(k, b));
+    lookRefresh.add(paint);
+    paint();
+    return b;
+  };
+  propLook.append(lookButton("color", "text-btn d2-look-btn", false), lookButton("linetype", "text-btn d2-look-btn", false), lookButton("lineweight", "text-btn d2-look-btn", false));
   const colorMenu = (x: number, y: number, now: string | undefined, put: (c: string | undefined) => void, byLayer = true) => {
     const rows: MenuRow[] = [];
     if (byLayer) rows.push({ label: "ByLayer", checked: !now, run: () => put(undefined) });
@@ -2083,7 +2408,7 @@ export function openDraft2D(app: AppContext): void {
     head.append(el("span", "d2-side-title", sel.length ? `${sel.length === 1 ? tr(KIND[sel[0].t] ?? sel[0].t) : `${sel.length} ${tr("objects")}`}` : tr("Properties")));
     side.append(head);
     if (!sel.length) {
-      if (running) side.append(el("div", "d2-side-note", `${tr(running.label)}: ${tr("click or drag to draw; the length and the angle are typed in mm and degrees in the boxes by the line. Esc puts the tool away.")}`));
+      if (running) side.append(el("div", "d2-side-note", `${tr(running.label)}: ${tr(TOOL_NOTE[running.name] ?? "click or drag to draw; the length and the angle are typed in mm and degrees in the boxes by the line. Esc puts the tool away.")}`));
       else side.append(el("div", "d2-side-note", "Nothing picked. Tap objects (or drag a window: left to right takes what is wholly inside; right to left, what it touches). Their properties show here."));
       drawingSettings();
       return;
@@ -2639,3 +2964,62 @@ void apply;
 void rotateAbout;
 void perp;
 void ellipseAt;
+
+/** A snap's mark (as drawn while drawing, in yellow) on a small example of what it catches, 32 px. */
+function snapIcon(k: SnapKind): string {
+  const g = `fill="none" stroke="currentColor" stroke-width="1.3" opacity="0.55"`;
+  const m = `fill="none" stroke="#ffd43b" stroke-width="1.8"`;
+  const sq = (x: number, y: number) => `<rect x="${x - 4}" y="${y - 4}" width="8" height="8" ${m}/>`;
+  let geo = "";
+  let mark = "";
+  switch (k) {
+    case "end":
+      geo = `<path d="M4 26L24 10" ${g}/>`;
+      mark = sq(24, 10);
+      break;
+    case "mid":
+      geo = `<path d="M3 24L29 8" ${g}/>`;
+      mark = `<path d="M16 11L20.5 19H11.5Z" ${m}/>`;
+      break;
+    case "cen":
+      geo = `<circle cx="16" cy="16" r="11" ${g}/>`;
+      mark = `<circle cx="16" cy="16" r="4" ${m}/>`;
+      break;
+    case "gcen":
+      geo = `<path d="M5 25L9 6L27 9L25 26Z" ${g}/>`;
+      mark = `<circle cx="16" cy="16" r="4" ${m}/><path d="M13 16H19M16 13V19" ${m}/>`;
+      break;
+    case "quad":
+      geo = `<circle cx="16" cy="18" r="11" ${g}/>`;
+      mark = `<path d="M16 3L20 7L16 11L12 7Z" ${m}/>`;
+      break;
+    case "int":
+      geo = `<path d="M4 26L28 6M4 6L28 26" ${g}/>`;
+      mark = `<path d="M12 12L20 20M20 12L12 20" ${m}/>`;
+      break;
+    case "perp":
+      geo = `<path d="M3 24H29M16 4V24" ${g}/>`;
+      mark = `<path d="M12 16V24M12 20H16" ${m}/>`;
+      break;
+    case "tan":
+      geo = `<circle cx="16" cy="19" r="9" ${g}/><path d="M2 10H30" ${g}/>`;
+      mark = `<circle cx="16" cy="10" r="4" ${m}/><path d="M12 6H20" ${m}/>`;
+      break;
+    case "node":
+      geo = `<circle cx="16" cy="16" r="1.5" fill="currentColor" opacity="0.55"/>`;
+      mark = `<circle cx="16" cy="16" r="5" ${m}/><path d="M12.5 12.5L19.5 19.5M19.5 12.5L12.5 19.5" ${m}/>`;
+      break;
+    case "ins":
+      geo = `<text x="15" y="26" font-size="13" fill="currentColor" opacity="0.55" font-family="sans-serif">A</text>`;
+      mark = `<path d="M9 22H13V18H17V26H9Z" ${m}/>`;
+      break;
+    case "ext":
+      geo = `<path d="M3 24L16 14" ${g}/><path d="M16 14L29 4" ${g} stroke-dasharray="2 2"/>`;
+      mark = `<path d="M20 11L22 9.5M24.5 7.6L26.5 6" ${m}/>`;
+      break;
+    default:
+      geo = `<path d="M3 22C10 6 22 26 29 10" ${g}/>`;
+      mark = `<path d="M12 12H20L12 20H20Z" ${m}/>`;
+  }
+  return `<svg class="d2-snapicon" viewBox="0 0 32 32" width="32" height="32">${geo}${mark}</svg>`;
+}

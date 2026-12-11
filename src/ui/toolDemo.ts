@@ -1924,6 +1924,7 @@ export const DEMOS: Record<string, Demo> = {
     say(s, t, 0, "Switch to 2D: the tools are on a ribbon. Pick Rectangle and click two corners, as in a sketch.");
     say(s, t, 0.12, "Its width is asked at once - all selected, the number pad open: type, Enter, then the height.");
     say(s, t, 0.36, "Layers keep the colours, linetypes and widths; snaps catch ends and centres.");
+    say(s, t, 0.5, "Home tab, Properties: colour, linetype and lineweight, each with a sample - ByLayer, or its own.");
     say(s, t, 0.7, "Print: pick a window, a paper and a scale - black, grey or in colour.");
     s.face([q(0, 0), q(52, 0), q(52, 30), q(0, 30)], "#1e2126", { flat: true, layer: 1 });
     // The ribbon: tabs and a row of tools, Line lit while it's in use.
@@ -1932,7 +1933,15 @@ export const DEMOS: Record<string, Demo> = {
     const circleOn = t >= 0.3 && t < 0.5;
     box(1, 31, 6, 35, lineOn ? "#3b82f6" : "#323844");
     box(7, 31, 12, 35, circleOn ? "#3b82f6" : "#323844");
-    for (let i = 0; i < 5; i++) box(13 + i * 5.2, 31, 17.4 + i * 5.2, 35, "#323844");
+    for (let i = 0; i < 4; i++) box(13 + i * 5.2, 31, 17.4 + i * 5.2, 35, "#323844");
+    // The Properties panel: colour, linetype, lineweight - each a row with its sample; lit while the centreline's
+    // look is set (green, dashed, thin).
+    const propsOn = t >= 0.5 && t < 0.62;
+    box(34.4, 30.6, 51.4, 35.4, propsOn ? "#1d4ed8" : "#2a2f38");
+    for (let i = 0; i < 3; i++) box(35, 31 + i * 1.45, 51, 32.2 + i * 1.45, "#323844", 10);
+    box(46, 34.05, 47, 34.85, propsOn ? "#51cf66" : "#f4f6fa", 11);
+    s.line(q(44, 33.17), q(49.5, 33.17), "#f4f6fa", propsOn, 1, 11);
+    s.line(q(44, 31.6), q(49.5, 31.6), "#f4f6fa", false, propsOn ? 0.8 : 2, 11);
     s.path([q(2, 31.8), q(5, 31.8), q(5, 34.2), q(2, 34.2), q(2, 31.8)], "#f4f6fa", false, false, 1.2, 10);
     s.path(Array.from({ length: 17 }, (_, i) => q(9.5 + 1.4 * Math.cos((i / 16) * Math.PI * 2), 33 + 1.4 * Math.sin((i / 16) * Math.PI * 2))), "#f4f6fa", false, false, 1.1, 10);
     const printing = span(t, 0.72, 0.9);

@@ -51,6 +51,10 @@ export interface Ctx {
   view?: (what: "extents" | "window" | "all" | "previous" | "in" | "out", box?: [V2, V2]) => void;
   /** Open the plot window, the layer manager, a file... (things the screen shows). */
   open?: (what: string, arg?: unknown) => void | Promise<void>;
+  /** The block window: its name, what becomes of the objects (null: cancelled). */
+  blockForm?: (o: { name: string; ents: Ent2D[]; base: V2; names: string[] }) => Promise<{ name: string; after: "block" | "keep" | "delete" } | null>;
+  /** The blocks to pick one from, each drawn small (null: none picked). */
+  pickBlock?: (names: string[], now?: string) => Promise<string | null>;
 }
 
 export interface CommandDef {
@@ -925,21 +929,27 @@ const BLOCK: CommandDef = {
   label: "Make block",
   group: "Draw",
   icon: "block",
-  hint: "Name it, pick its base point and its objects: they become one block, put in where they were",
+  hint: "Pick its objects, then its base point: a window asks its name and what becomes of the objects",
   run: async (c) => {
-    const name = (await c.ask.text("Block name"))?.trim();
-    if (!name) throw new Cancel();
+    const os = await objects(c, "Select objects for the block");
+    if (!os.length) throw new Cancel();
+    const base = await point(c, "Base point (where the block is held when put in)");
+    const names = Object.keys(c.d().blocks);
+    let n = names.length + 1;
+    while (names.includes(`Block${n}`)) n++;
+    const f = c.blockForm ? await c.blockForm({ name: `Block${n}`, ents: os, base, names }) : { name: ((await c.ask.text("Block name", { def: `Block${n}` })) ?? "").trim() || `Block${n}`, after: "block" as const };
+    if (!f || !f.name.trim()) throw new Cancel();
+    const name = f.name.trim();
     if (c.d().blocks[name]) c.say(`The block ${name} is made again`);
-    const base = await point(c, "Base point");
-    const os = await objects(c);
-    if (!os.length) return;
     const ids = new Set(os.map((e) => e.id));
     const ins: Ent2D = { id: entId(), ...c.like(), t: "insert", block: name, p: base, sx: 1, sy: 1, rot: 0 };
     c.commit((d) => {
       d.blocks[name] = { base, ents: os.map((e) => ({ ...e })) };
-      d.ents = d.ents.filter((e) => !ids.has(e.id));
-      d.ents.push(ins);
+      if (f.after !== "keep") d.ents = d.ents.filter((e) => !ids.has(e.id));
+      if (f.after === "block") d.ents.push(ins);
     });
+    if (f.after === "block") c.setSelection([ins.id]);
+    c.say(`Block ${name}: ${os.length} objects`);
   },
 };
 
@@ -953,7 +963,10 @@ const INSERT: CommandDef = {
   run: async (c) => {
     const names = Object.keys(c.d().blocks);
     if (!names.length) return c.say("No blocks in this drawing yet - make one with BLOCK");
-    const name = (await c.ask.text(`Block name (${names.join(", ")})`, { def: (c.mem.insName as string) ?? names[0] }))?.trim() || (c.mem.insName as string) || names[0];
+    const name = c.pickBlock
+      ? await c.pickBlock(names, (c.mem.insName as string) ?? undefined)
+      : (await c.ask.text(`Block name (${names.join(", ")})`, { def: (c.mem.insName as string) ?? names[0] }))?.trim() || (c.mem.insName as string) || names[0];
+    if (!name) throw new Cancel();
     if (!c.d().blocks[name]) return c.say(`No block named ${name}`);
     c.mem.insName = name;
     let s = (c.mem.insS as number) ?? 1;

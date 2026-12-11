@@ -327,6 +327,18 @@ class Numpad {
     if (!t) return;
     const spot = savedSpots()[screenClass()];
     if (spot) return this.moveTo(spot.x, spot.y);
+    // A box that names where its pad goes (2D design: a corner of the side panel, else of the drawing): there,
+    // bottom right - not over the shape the box sizes.
+    const dock = t.dataset.npDock
+      ?.split(",")
+      .map((q) => document.querySelector<HTMLElement>(q.trim()))
+      .map((e) => e?.getBoundingClientRect())
+      .find((r) => r && r.width > 120 && r.height > 120);
+    if (dock) {
+      const w = this.el.offsetWidth;
+      const h = this.el.offsetHeight;
+      return this.moveTo(dock.right - w - 12, dock.bottom - h - 12);
+    }
     // (A value at the top of a pick's card, its buttons under it: below the whole card, not over the buttons.)
     const r = (t.closest(".quick-actions") ?? t).getBoundingClientRect();
     const w = this.el.offsetWidth;

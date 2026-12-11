@@ -5,6 +5,20 @@
 
 /** Tabs, each with its groups of commands (the first of a group a big button). */
 export const RIBBON: [string, [string, string[]][]][] = [
+  // The everyday tab: drawing, changing, notes, and - as panels, not tools - the layers, the look (colour, linetype,
+  // lineweight) and the favourites. A group named "@…" is such a panel (its tools, if any, beside it).
+  [
+    "Home",
+    [
+      ["Draw", ["LINE", "PLINE", "CIRCLE", "ARC", "RECTANG", "POLYGON", "ELLIPSE", "SPLINE", "HATCH"]],
+      ["Modify", ["MOVE", "COPY", "SCALE", "ROTATE", "MIRROR", "OFFSET", "TRIM", "FILLET", "ERASE"]],
+      ["Annotation", ["MTEXT", "DIMLINEAR", "MLEADER"]],
+      ["@layers", []],
+      ["@props", ["MATCHPROP"]],
+      ["Block", ["BLOCK", "INSERT"]],
+      ["@favs", []],
+    ],
+  ],
   [
     "Draw",
     [

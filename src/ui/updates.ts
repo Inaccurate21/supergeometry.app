@@ -20,6 +20,20 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-11",
+    version: "1.10.34.0",
+    added: [
+      "2D design: a Home tab on the ribbon - drawing and changing tools, the layers (the current one and the layer tools), Properties (colour, linetype and lineweight, each named, with a sample of it; of the objects picked, or of the next ones drawn) and blocks.",
+      "2D design: a block window - its name, a picture of it, and whether its objects turn into it, stay or go; Insert block shows the blocks drawn small, to pick one.",
+      "2D design: favourite tools - right click a tool to add it; they are on Home, at the top of the tools on a phone, and under the right click on the drawing.",
+      "2D design: the object snaps' window shows each snap's mark on a small example, with what it catches.",
+    ],
+    fixed: [
+      "2D design: while a size is typed, the number pad waits in a corner, not over the rectangle and its second box.",
+      "2D design: a selection window half-made before a tool no longer takes the tool's first click.",
+    ],
+  },
+  {
+    date: "2026-12-11",
     version: "1.10.33.0",
     added: [
       "Sizes asked right after drawing: once a shape is clicked to size, a box with its first size opens, the value all selected and the number pad open - type it, Enter, and it moves on to the next size (a rectangle's width then height, a line's length then angle, a circle's radius, a polygon's radius); in 2D design and in sketches.",

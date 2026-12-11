@@ -13,7 +13,7 @@ const check = (name: string, ok: boolean, info: unknown = "") => {
 const near = (a: number, b: number, t = 1e-6) => Math.abs(a - b) <= t;
 
 /** A command run with its answers given in order: points [x,y], words, numbers, objects ({pick: id, at}), null (Enter). */
-async function run(d: Draft2D, cmd: string, answers: unknown[], pre: string[] = []): Promise<{ d: Draft2D; said: string[] }> {
+async function run(d: Draft2D, cmd: string, answers: unknown[], pre: string[] = [], extra: Partial<Ctx> = {}): Promise<{ d: Draft2D; said: string[] }> {
   const said: string[] = [];
   let doc = structuredClone(d);
   let preIds = pre;
@@ -55,6 +55,7 @@ async function run(d: Draft2D, cmd: string, answers: unknown[], pre: string[] = 
     },
     setSelection: () => {},
     mem,
+    ...extra,
   };
   const def = findCommand(cmd)!;
   try {
@@ -228,8 +229,22 @@ const base = emptyDraft();
   check("hatch lines inside only", hatchSegments(h.loops, "ansi31", 1, 0).every(([a, b]) => [a, b].every((p) => p[0] >= -1e-6 && p[0] <= 10 + 1e-6)));
   const { said: s2 } = await run(base, "H", [[1, 1], null]);
   check("HATCH where nothing is closed: said so", s2.some((s) => s.includes("No closed area")));
-  const { d: d2 } = await run(box, "B", ["Bolt", [5, 5]], ["c"]);
+  const { d: d2 } = await run(box, "B", [[5, 5], "Bolt"], ["c"]);
   check("BLOCK: the circle made a block, put in where it was", !!d2.blocks.Bolt && only(d2, "insert").length === 1 && !only(d2, "circle").length);
+  // The block window: its name, and the objects kept as they were, or deleted.
+  let asked: { name: string; ents: number; base: V2 } | null = null;
+  const form = (after: "block" | "keep" | "delete"): Partial<Ctx> => ({
+    blockForm: async (o) => ((asked = { name: o.name, ents: o.ents.length, base: o.base }), { name: "Nut", after }),
+  });
+  const { d: k1 } = await run(box, "B", [[1, 2]], ["c", "r"], form("keep"));
+  check("BLOCK window: asked with a free name, the objects and the base point", !!asked && asked!.name === "Block1" && asked!.ents === 2 && asked!.base[0] === 1, asked);
+  check("…keep: the objects stay, no copy put in", !!k1.blocks.Nut && k1.ents.length === 2 && !only(k1, "insert").length);
+  const { d: k2 } = await run(box, "B", [[1, 2]], ["c"], form("delete"));
+  check("…delete: the circle gone, nothing put in", !!k2.blocks.Nut && !only(k2, "circle").length && !only(k2, "insert").length);
+  const { d: k3, said: ks } = await run(box, "B", [[1, 2]], ["c"], { blockForm: async () => null });
+  check("…cancelled: nothing changed", !Object.keys(k3.blocks).length && only(k3, "circle").length === 1 && ks.includes("*Cancel*"));
+  const { d: k4 } = await run(d2, "I", [[30, 30], null], [], { pickBlock: async (names) => names[0] });
+  check("INSERT: the block picked in its window, then put in", only(k4, "insert").length === 2 && only(k4, "insert")[1].block === "Bolt");
   const { d: d3 } = await run(d2, "I", ["Bolt", "Scale", 2, [20, 20], null]);
   check("INSERT it again at twice the size", only(d3, "insert").length === 2 && only(d3, "insert")[1].sx === 2);
   const lay: Draft2D = { ...base, ents: [{ id: "a", layer: "Hidden", t: "line", a: [0, 0], b: [1, 0] }, { id: "b", layer: "Text", t: "line", a: [0, 1], b: [1, 1] }] };
