@@ -485,6 +485,11 @@ export function assistMethods(app: App, idle: () => Promise<boolean>) {
       const doc = parseProject(JSON.stringify({ format: "super", version: 2, ...given, name: name ?? (given.name as string) ?? "Untitled", features: list }));
       if (!features().length) {
         app.store.commit((d) => {
+          // (A whole project: all of it, as when it opens as a new one - its units, body names and colours went.)
+          if (!Array.isArray(steps)) {
+            const { name: _name, ...rest } = doc;
+            Object.assign(d, rest);
+          }
           d.features = doc.features;
           d.variables = doc.variables;
           if (name ?? given.name) d.name = doc.name;

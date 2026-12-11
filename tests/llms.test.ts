@@ -326,6 +326,13 @@ const build = async (features: unknown[], body: string) => after(features as Fea
   check("sg.change of a hole's size to M5: M5's sizes, still a counterbore 6 deep where it was", r.ok && h5.diameter === 5.5 && h5.headDiameter === 10 && h5.headDepth === 5.4 && h5.head === "counterbore" && h5.depth === 6 && !h5.through && JSON.stringify(h5.at) === "[-20,10,8]", h5);
   r = await sg.change("h", { diameter: 5 });
   check("... then a diameter of 5: no screw's size any more", r.ok && stepOf("h").diameter === 5 && stepOf("h").size === undefined && stepOf("h").head === "counterbore", stepOf("h"));
+  // A whole project given to sg.make while the open one is empty: all of it, as when it opens as a new one (its
+  // units, body names and colours were dropped).
+  app.store.doc = emptyDoc();
+  r = await sg.make({ format: "super", version: 2, name: "Whole", units: "in", names: { plate: "Base" }, colors: { plate: "#ff0000" }, features: plate() });
+  const whole = app.store.doc;
+  check("sg.make of a whole project into the empty one: its units, names and colours too", r.ok && whole.units === "in" && whole.names.plate === "Base" && whole.colors?.plate === "#ff0000" && whole.name === "Whole", { units: whole.units, names: whole.names, colors: whole.colors });
+  (await import("../src/units")).setUnits("mm");
   // The page's complete examples pass the same checks, step by step.
   const types = new Set(Object.keys(LABELS));
   for (const [name, { doc }] of built) {
