@@ -12,7 +12,7 @@ import { evaluate, fmtLen } from "../units";
 import type { ToolPointer } from "../view/input";
 import { FeatureOp, type Slot } from "./featureOp";
 import { axisDrag, Handle } from "./handles";
-import { axisSlot, chainThrough, curvesSlot, directionSlot, faceOfName, facesSlot, pathSlot, planeSlot, pointSlot, sectionsSlot } from "./slots";
+import { axisSlot, chainThrough, curvesSlot, directionSlot, faceOfName, facesSlot, pathEmpty, pathSlot, planeSlot, pointSlot, sectionsSlot } from "./slots";
 import { drawnOnBody, edgeRefOf, edgesOfFace, faceIndexOf, faceRefOf, goneRefs, oppositeFace, sourceFrame, targetOf, type AppContext, type Sel } from "./tool";
 import { SketchTool } from "./sketch";
 import { screenClass } from "../device";
@@ -1507,7 +1507,8 @@ export class LoftOp extends FeatureOp<LoftFeature> {
 
   /** The optional guide: a curve the body follows from profile to profile. */
   private guideSlot() {
-    return { ...pathSlot(this.app, () => this.feature.guide ?? null, (p) => (this.feature.guide = p)), label: "Centre line" };
+    // (Its last curve tapped again: no centre line, not one of nothing.)
+    return { ...pathSlot(this.app, () => this.feature.guide ?? null, (p) => (this.feature.guide = pathEmpty(p) ? undefined : p)), label: "Centre line" };
   }
 
   protected hint(): string {
@@ -3969,7 +3970,8 @@ export class ConnectOp extends FeatureOp<ConnectFeature> {
     });
     // A curve for the bridge to follow (a spline drawn from one face to the
     // other), if there is one: without, it bows from face to face by Bend.
-    const guide = pathSlot(app, () => this.feature.guide ?? null, (p) => (this.feature.guide = p));
+    // (Its last curve tapped again: no guide, the bridge bows by Bend again - not a guide of nothing, which failed.)
+    const guide = pathSlot(app, () => this.feature.guide ?? null, (p) => (this.feature.guide = pathEmpty(p) ? undefined : p));
     this.slots = [slot(0, "From"), slot(1, "To"), { ...guide, label: "Guide", describe: () => (this.feature.guide ? guide.describe() : "None - tap a sketch curve for the bridge to follow") }];
   }
 
