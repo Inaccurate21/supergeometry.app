@@ -392,6 +392,11 @@ export function marked(view: Viewport, s: PinOf): PinOf {
     const e = b.edges[s.edge];
     return { ...bare, at: e.mid, dir: e.dir, size: e.length };
   }
+  // (A point too, by where it is: points are numbered anew when the body changes anywhere.)
+  if (s.kind === "vertex" && s.vertex !== undefined) {
+    const v = view.vertexOf(s.body, s.vertex);
+    if (v) return { ...bare, at: v };
+  }
   return bare;
 }
 
@@ -404,6 +409,20 @@ export function marked(view: Viewport, s: PinOf): PinOf {
 export function found(view: Viewport, o: PinOf): PinOf | null {
   const b = view.body(o.body);
   if (!b) return null;
+  // A point: the body's point nearest where it was, if one is near. By its number alone, a round put on another edge
+  // of the block numbered the points anew, and a pin from a corner measured from another corner.
+  if (o.kind === "vertex") {
+    if (!o.at) return marked(view, o);
+    let best = { i: -1, d: Infinity };
+    for (let i = 0; ; i++) {
+      const v = view.vertexOf(o.body, i);
+      if (!v) break;
+      const d = dist(v, o.at);
+      if (d < best.d) best = { i, d };
+    }
+    if (best.i < 0 || best.d > 0.1 * span(b)) return null;
+    return marked(view, { ...o, vertex: best.i });
+  }
   if (o.kind !== "face" && o.kind !== "edge") return o;
   // (A pin from before it kept these: by its number, and marked from here on.)
   if (!o.at || !o.dir || o.size === undefined) return marked(view, o);

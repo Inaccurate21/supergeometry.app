@@ -275,4 +275,26 @@ const near = (a: number, b: number, tol = 1e-3) => Math.abs(a - b) < tol;
   const { view: v2, by: by2 } = await viewOf(block("C", 10, 10, 10));
   check("... a closed block still 1000 mm³", measureRows(v2, [{ kind: "body", body: [...by2.keys()][0] }] as any, false).find((r) => r.name === "Volume")?.value === "1000 mm³");
 }
+// A pin from a corner of one block to a corner of another: a round put on another edge of the first numbers its
+// points anew. It measured from another corner (24.495 for 22.361).
+{
+  const { marked } = await import("../src/tools/measure");
+  const { uniqueEnds } = await import("../src/view/corners");
+  const viewWith = async (fs: any[]) => {
+    const { by, view } = await viewOf(fs);
+    view.vertexOf = (b: string, i: number) => (by.get(b) ? uniqueEnds(by.get(b).edges)[i]?.toArray() : undefined);
+    return { by, view };
+  };
+  const base = [...block("A", 20, 20, 10), ...block("B", 10, 10, 10, [40, 0, 0])];
+  const { view } = await viewWith(base);
+  const corner = (b: string, p: number[]) => { for (let i = 0; ; i++) { const v = view.vertexOf(b, i); if (!v) return -1; if (v.every((x: number, k: number) => near(x, p[k]))) return i; } };
+  const items: any[] = [{ kind: "vertex", body: "A", vertex: corner("A", [20, 20, 10]) }, { kind: "vertex", body: "B", vertex: corner("B", [40, 10, 10]) }];
+  const rows = measureRows(view, items, false);
+  const pin = { name: "Distance (centers)", of: items.map((o) => marked(view, o)), nth: 0, text: rows[0].value, at: rows[0].at };
+  const { view: v2 } = await viewWith([...base, { id: "f", name: "f", type: "fillet", radius: 2, edges: [{ body: "A", mid: [0, 0, 5], dir: [0, 0, 1], length: 10 }] }]);
+  const again = remeasured(v2, pin as any);
+  check("a pin between two corners, another edge then rounded: still 22.361 between the same corners", again?.text === "22.361 mm", again?.text);
+  const { view: v3 } = await viewWith([...block("A", 20, 20, 10), { id: "f", name: "f", type: "fillet", radius: 3, edges: [{ body: "A", mid: [20, 20, 5], dir: [0, 0, 1], length: 10 }, { body: "A", mid: [20, 10, 10], dir: [0, 1, 0], length: 20 }, { body: "A", mid: [10, 20, 10], dir: [1, 0, 0], length: 20 }] }, ...block("B", 10, 10, 10, [40, 0, 0])]);
+  check("... its corner rounded away: the pin's pick is gone, not another corner", remeasured(v3, pin as any) === null, remeasured(v3, pin as any)?.text);
+}
 done();
