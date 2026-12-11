@@ -429,6 +429,9 @@ export class ExtrudeOp extends FeatureOp<ExtrudeFeature> {
     // face faces out of it: a hole "through all" went off into the air, cut nothing).
     // (So does Auto on a body's face: up off it, Through all only made a tower 350 high.)
     if (ext === "through" && !this.throughFlipped && (!f.distance || this.throughInto(f.mode))) f.distance = this.throughInto(f.mode) ? -1 : 1;
+    // (Through all keeps only the way of the distance: a formula left on it put its own way back at the tick, and
+    // Flip direction was lost - the cut went into the other body than the one shown.)
+    if (ext === "through") this.setExpr("distance", null);
     this.onDraftChanged();
     this.render();
     this.update();
