@@ -153,11 +153,29 @@ export function samePickIn(was: BodyMesh, now: BodyMesh, s: { kind: "face"; face
     if (!o) return -1;
     // (A flat face on the same plane only where the face picked was: the floor of a pocket undone went to the floor
     // of another pocket as deep, and Delete Face then took that one.)
-    return pick<FaceInfo>(now.faces, s.face, (f) => f.type === o.type && near(f.center, o.center) && along(f.normal, o.normal, false) && Math.abs(f.area - o.area) <= 1e-6 * Math.max(1, o.area), (f, j) => (!!o.step && !!o.curve && f.step === o.step && f.curve === o.curve) || (!!o.plane && !!f.plane && along(f.normal, o.normal, false) && Math.abs((f.center[0] - o.center[0]) * o.normal[0] + (f.center[1] - o.center[1]) * o.normal[1] + (f.center[2] - o.center[2]) * o.normal[2]) < 1e-4 && meshHolds(now, j, o.center, o.normal)));
+    // (Where it was: points of its own triangles. Its middle alone let go of a face with a hole there, a washer's top.)
+    const spots = o.plane ? spotsOf(was, s.face) : [];
+    return pick<FaceInfo>(now.faces, s.face, (f) => f.type === o.type && near(f.center, o.center) && along(f.normal, o.normal, false) && Math.abs(f.area - o.area) <= 1e-6 * Math.max(1, o.area), (f, j) => (!!o.step && !!o.curve && f.step === o.step && f.curve === o.curve) || (!!o.plane && !!f.plane && along(f.normal, o.normal, false) && Math.abs((f.center[0] - o.center[0]) * o.normal[0] + (f.center[1] - o.center[1]) * o.normal[1] + (f.center[2] - o.center[2]) * o.normal[2]) < 1e-4 && spots.some((q) => meshHolds(now, j, q, o.normal))));
   }
   const o = was.edges[s.edge];
   if (!o) return -1;
   return pick<EdgeInfo>(now.edges, s.edge, (e) => e.type === o.type && near(e.mid, o.mid) && along(e.dir, o.dir, true) && Math.abs(e.length - o.length) < 1e-4, (e) => !!o.steps?.length && !!o.curves?.length && e.steps?.join() === o.steps.join() && e.curves?.join() === o.curves.join());
+}
+
+/** Points of a face: its middle, and the middles of up to 16 of its triangles as drawn, spread over them. */
+function spotsOf(m: BodyMesh, face: number): Vec3[] {
+  const g = m.faceGroups?.find((x) => x.face === face);
+  const out: Vec3[] = [m.faces[face].center];
+  if (g) {
+    const P = m.positions;
+    const I = m.indices;
+    const every = 3 * Math.max(1, Math.floor(g.count / 3 / 16));
+    for (let k = g.start; k + 2 < g.start + g.count && out.length < 17; k += every) {
+      const [a, b, c] = [I[k], I[k + 1], I[k + 2]];
+      out.push([0, 1, 2].map((i) => (P[3 * a + i] + P[3 * b + i] + P[3 * c + i]) / 3) as Vec3);
+    }
+  }
+  return out;
 }
 
 /** Does a face of the body, as its triangles are drawn, cover this point (on its plane, `n` its normal)? */
