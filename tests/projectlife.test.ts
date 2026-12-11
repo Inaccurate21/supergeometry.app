@@ -9,6 +9,7 @@ register(
     encodeURIComponent(`export async function resolve(s, c, n) {
   if (s === "opentype.js") return { url: "data:text/javascript,export const parse = () => null; export default {}", shortCircuit: true };
   if ((s === "./ui/library" || s === "./ui/library.ts") && c.parentURL && c.parentURL.includes("/src/app.ts")) return { url: "data:text/javascript,export function showLibrary(...a){ globalThis.__lib = a; }", shortCircuit: true };
+  if ((s === "./io/save" || s === "./io/save.ts") && c.parentURL && c.parentURL.includes("/src/app.ts")) return { url: "data:text/javascript,export function saveFile(b, n){ (globalThis.__saved ??= []).push([n, b]); }", shortCircuit: true };
   return n(s, c);
 }
 export async function load(url, ctx, next) {
@@ -150,11 +151,11 @@ const listed = () => (JSON.parse(kv().get("library") ?? "[]") as { id: string; n
 async function tab() {
   const store = new DocStore();
   const log = { toasts: [] as string[], asks: [] as string[] };
-  const own = new Set(["switchProject", "newProject", "attachLibrary", "keepInLibrary", "showProjects", "openKept", "open", "viewPicture", "tutorialOffered"]);
+  const own = new Set(["downloadKept", "save", "deliver", "switchProject", "newProject", "attachLibrary", "keepInLibrary", "showProjects", "openKept", "open", "viewPicture", "tutorialOffered"]);
   const app: any = new Proxy(
     {
       store,
-      ui: new Proxy({ toast: (s: string) => log.toasts.push(s), ask: async (t: string) => (log.asks.push(t), "ok") }, { get: (t, k) => (k in t ? (t as any)[k] : any) }),
+      ui: new Proxy({ toast: (s: string) => log.toasts.push(s), ask: async (t: string) => (log.asks.push(t), "ok"), dialog: async () => app.answer }, { get: (t, k) => (k in t ? (t as any)[k] : any) }),
       view: new Proxy({ snapshot: () => "data:image/jpeg;base64," + "P".repeat(2000), cam: any }, { get: (t, k) => (k in t ? (t as any)[k] : any) }),
       kernel: { running: false, newProject() {}, stop: async () => {} },
       updates: { check() {} },
@@ -278,6 +279,25 @@ async function tab() {
     check(`builds kept saved as ${bad}: a project deleted in File → Open goes, with nothing thrown`, !err && !listed().includes(old) && !kv().has(`project:${old}`), err);
   }
   ls.delete("supergeometry.built.v1");
+}
+
+{
+  // The open project renamed in File → Open, then its Download tapped there: the file had the old name, and the
+  // project in it was as it was when the window opened.
+  kv().clear();
+  const t = await tab();
+  t.store.add(ext("a"));
+  await tick(500);
+  await t.call("showProjects");
+  const act = (globalThis as any).__lib[2];
+  t.app.answer = { name: "Bracket" };
+  await act.rename(t.app.projectId, "Untitled");
+  (globalThis as any).__saved = [];
+  act.download(t.app.projectId);
+  await turns();
+  const [name, blob] = (globalThis as any).__saved[0] ?? [];
+  const inside = blob ? JSON.parse(await blob.text()).name : null;
+  check("the open project renamed in File → Open and downloaded there: the file has its new name, inside too", name === "Bracket.super" && inside === "Bracket", { name, inside });
 }
 
 done();

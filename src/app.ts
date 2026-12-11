@@ -3033,6 +3033,9 @@ export class App implements AppContext {
   }
 
   private async downloadKept(id: string): Promise<void> {
+    // The open one as it is now: its copy in the library is from when the window opened (a name given to it there
+    // since came out as the old one, in the file's name and in it).
+    if (id === this.projectId) return this.save();
     const text = await projectText(id);
     const e = (await libraryEntries()).find((x) => x.id === id);
     if (text && e) download(new Blob([text], { type: "application/json" }), `${exportName(e.name, [], {})}.super`);
