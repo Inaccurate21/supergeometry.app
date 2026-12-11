@@ -4923,6 +4923,14 @@ function threadTarget(body: Shape3D, f: Extract<Feature, { type: "thread" }>): F
   } catch {
     // Never a round face (a flat one picked): threadFace says threads go on round faces.
     if (!f.round) return resolveFace(body, f.face);
+    // The very face picked, made by the same step from the same sketch circle, only much wider or narrower now: an
+    // M10 shank's circle made 4 across said the face the thread was cut on was gone.
+    const steps = f.face.step && f.face.curve ? faceSteps(body) : undefined;
+    const origins = steps ? faceOrigins(body) : undefined;
+    if (steps && origins) {
+      const same = body.faces.filter((g, i) => steps[i] === f.face.step && origins[i] === f.face.curve && g.geomType === "CYLINDRE" && (cylinderOf(g)?.s ?? 0) < 0 === f.round!.hole);
+      if (same.length === 1) return same[0];
+    }
     throw new Error(f.round.hole ? "The hole it was cut in is gone" : "The round face it was cut on is gone");
   }
 }
