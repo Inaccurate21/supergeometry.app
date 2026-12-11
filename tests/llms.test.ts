@@ -333,6 +333,16 @@ const build = async (features: unknown[], body: string) => after(features as Fea
   const whole = app.store.doc;
   check("sg.make of a whole project into the empty one: its units, names and colours too", r.ok && whole.units === "in" && whole.names.plate === "Base" && whole.colors?.plate === "#ff0000" && whole.name === "Whole", { units: whole.units, names: whole.names, colors: whole.colors });
   (await import("../src/units")).setUnits("mm");
+  // Variables held to what the Variables window takes: a name like "2x", "my var" or "pi", a value like "abc", was
+  // set and answered ok - a variable no formula could use.
+  for (const [v, says] of [[{ "2x": 5 }, "Names use letters"], [{ "my var": 5 }, "Names use letters"], [{ pi: 3 }, "Names use letters"], [{ t: "abc" }, `"t" cannot be "abc"`], [{ a: "b", b: "a" }, "cannot be"]] as const) {
+    const before = JSON.stringify(app.store.doc.variables);
+    let said = "";
+    try { await sg.vars(v); } catch (e) { said = (e as Error).message; }
+    check(`sg.vars refuses ${JSON.stringify(v)}, saying why, and sets nothing`, said.includes(says) && JSON.stringify(app.store.doc.variables) === before, said);
+  }
+  r = await sg.vars({ t: "6 mm", w: "t * 2" });
+  check("sg.vars: a size with its unit and a formula of another are taken", r.ok && app.store.doc.variables.length === 2, app.store.doc.variables);
   // The page's complete examples pass the same checks, step by step.
   const types = new Set(Object.keys(LABELS));
   for (const [name, { doc }] of built) {

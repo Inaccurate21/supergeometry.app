@@ -12,6 +12,8 @@ import type { BodyMesh } from "./kernel/protocol";
 import { LABELS, parseProject } from "./doc/store";
 import { newProjectId } from "./doc/library";
 import { headFor, holeFor, screwSize } from "./doc/holeSizes";
+import { nameProblem } from "./doc/renameVariable";
+import { isValue, setVariables } from "./units";
 
 type V3 = [number, number, number];
 type Loose = Record<string, unknown>;
@@ -553,6 +555,25 @@ export function assistMethods(app: App, idle: () => Promise<boolean>) {
 
     /** Set variables: sg.vars({ t: 6, w: "t * 10" }). A new name is added; null deletes one. */
     async vars(values: Record<string, number | string | null>) {
+      // Each held to what the Variables window takes, before anything is set: a name like "2x", "my var" or "pi",
+      // or a value like "abc", was set and answered ok - a variable no formula could use.
+      const was = app.store.doc.variables ?? [];
+      const next = [...was];
+      for (const [name, v] of Object.entries(values)) {
+        const i = next.findIndex((x) => x.name === name);
+        if (v === null) {
+          if (i >= 0) next.splice(i, 1);
+          continue;
+        }
+        const problem = i >= 0 ? null : nameProblem({ ...app.store.doc, variables: next }, "", name);
+        if (problem) throw new Error(`sg.vars: no variable "${name}": ${problem}.`);
+        if (i >= 0) next[i] = { ...next[i], expr: String(v) };
+        else next.push({ name, expr: String(v) });
+      }
+      setVariables(next);
+      const bad = next.find((x) => x.name in values && !isValue(x.expr));
+      setVariables(was);
+      if (bad) throw new Error(`sg.vars: "${bad.name}" cannot be ${JSON.stringify(bad.expr)}: give a number, a size with its unit ("6 mm", "30 deg"), or a formula of numbers and other variables ("t * 2").`);
       app.store.commit((d) => {
         const list = [...(d.variables ?? [])];
         for (const [name, v] of Object.entries(values)) {
