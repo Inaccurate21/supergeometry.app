@@ -141,21 +141,45 @@ export function oppositeFace(app: AppContext, body: string, face: number): { dis
 export function samePickIn(was: BodyMesh, now: BodyMesh, s: { kind: "face"; face: number } | { kind: "edge"; edge: number }): number {
   const near = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 1e-4;
   const along = (a: Vec3, b: Vec3, either: boolean) => (either ? Math.abs : (x: number) => x)(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) > 1 - 1e-6;
-  const pick = <T,>(list: T[], i: number, same: (x: T) => boolean, named: (x: T) => boolean): number => {
+  const pick = <T,>(list: T[], i: number, same: (x: T) => boolean, named: (x: T, j: number) => boolean): number => {
     if (list[i] && same(list[i])) return i;
     const at = list.findIndex(same);
     if (at >= 0) return at;
-    const by = list.flatMap((x, j) => (named(x) ? [j] : []));
+    const by = list.flatMap((x, j) => (named(x, j) ? [j] : []));
     return by.length === 1 ? by[0] : -1;
   };
   if (s.kind === "face") {
     const o = was.faces[s.face];
     if (!o) return -1;
-    return pick<FaceInfo>(now.faces, s.face, (f) => f.type === o.type && near(f.center, o.center) && along(f.normal, o.normal, false) && Math.abs(f.area - o.area) <= 1e-6 * Math.max(1, o.area), (f) => (!!o.step && !!o.curve && f.step === o.step && f.curve === o.curve) || (!!o.plane && !!f.plane && along(f.normal, o.normal, false) && Math.abs((f.center[0] - o.center[0]) * o.normal[0] + (f.center[1] - o.center[1]) * o.normal[1] + (f.center[2] - o.center[2]) * o.normal[2]) < 1e-4));
+    // (A flat face on the same plane only where the face picked was: the floor of a pocket undone went to the floor
+    // of another pocket as deep, and Delete Face then took that one.)
+    return pick<FaceInfo>(now.faces, s.face, (f) => f.type === o.type && near(f.center, o.center) && along(f.normal, o.normal, false) && Math.abs(f.area - o.area) <= 1e-6 * Math.max(1, o.area), (f, j) => (!!o.step && !!o.curve && f.step === o.step && f.curve === o.curve) || (!!o.plane && !!f.plane && along(f.normal, o.normal, false) && Math.abs((f.center[0] - o.center[0]) * o.normal[0] + (f.center[1] - o.center[1]) * o.normal[1] + (f.center[2] - o.center[2]) * o.normal[2]) < 1e-4 && meshHolds(now, j, o.center, o.normal)));
   }
   const o = was.edges[s.edge];
   if (!o) return -1;
   return pick<EdgeInfo>(now.edges, s.edge, (e) => e.type === o.type && near(e.mid, o.mid) && along(e.dir, o.dir, true) && Math.abs(e.length - o.length) < 1e-4, (e) => !!o.steps?.length && !!o.curves?.length && e.steps?.join() === o.steps.join() && e.curves?.join() === o.curves.join());
+}
+
+/** Does a face of the body, as its triangles are drawn, cover this point (on its plane, `n` its normal)? */
+function meshHolds(m: BodyMesh, face: number, p: Vec3, n: Vec3): boolean {
+  const g = m.faceGroups?.find((x) => x.face === face);
+  if (!g) return false;
+  const P = m.positions;
+  const I = m.indices;
+  const at = (k: number): Vec3 => [P[3 * I[k]], P[3 * I[k] + 1], P[3 * I[k] + 2]];
+  const turn = (u: Vec3, v: Vec3, w: Vec3) => ((v[1] - u[1]) * (w[2] - u[2]) - (v[2] - u[2]) * (w[1] - u[1])) * n[0] + ((v[2] - u[2]) * (w[0] - u[0]) - (v[0] - u[0]) * (w[2] - u[2])) * n[1] + ((v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0])) * n[2];
+  for (let k = g.start; k + 2 < g.start + g.count; k += 3) {
+    const a = at(k);
+    const b = at(k + 1);
+    const c = at(k + 2);
+    const whole = turn(a, b, c);
+    const eps = 1e-6 * Math.abs(whole) + 1e-12;
+    const s1 = turn(a, b, p) * Math.sign(whole);
+    const s2 = turn(b, c, p) * Math.sign(whole);
+    const s3 = turn(c, a, p) * Math.sign(whole);
+    if (whole !== 0 && s1 >= -eps && s2 >= -eps && s3 >= -eps) return true;
+  }
+  return false;
 }
 
 /**
