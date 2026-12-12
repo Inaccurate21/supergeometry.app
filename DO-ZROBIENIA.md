@@ -15,3 +15,13 @@ Lista zmian zgłoszonych przez właściciela. Zmieniamy dopiero po jego zgodzie.
 10. 2D: Właściwości zaznaczonego obiektu jak w programach CAD - np. odnośnik z opisem: wielkość i rodzaj strzałki, kolor itd. do zmiany PO ZAZNACZENIU (teraz tylko jako ustawienia dla następnych, gdy nic nie zaznaczone).
 11. 2D: więcej opcji chmurki rewizyjnej.
 12. 2D: przyciski w przesuwanych okienkach czasem nie reagują na kliknięcie.
+13. 2D: wymiarowanie bez pytania o kąt i bez wpisywania długości - wymiar ma wynikać z tego, co się wskaże (linia, okrąg, dwa punkty), jak w programach CAD.
+14. 2D: szybkie mierzenie jak QUICKMEASURE w programach CAD (pokazuje odległości/wymiary pod kursorem); obecne „Zapytania” poprawić - bez ciągłych pytań o kąty.
+15. 2D (i ogólnie przy wpisywaniu): po wpisaniu długości NIE przełączać samemu na kąt - przejście do kąta tylko ręcznie klawiszem TAB.
+16. 2D: kropka-wskaźnik przy kursorze, gdy wybrane jest narzędzie (jak w 3D).
+17. Przycinanie (2D i 3D): wyróżnić dokładnie ten fragment, który zostanie ucięty, zanim się kliknie.
+18. 2D: podświetlanie obiektów pod kursorem także przy wybranym narzędziu (jak bez narzędzia).
+19. 2D: karta „Wstaw” na wstążce z jej narzędziami (bloki, obrazy, odnośniki zewnętrzne itd.).
+20. 2D: więcej narzędzi pomiarowych (szybki pomiar, odległość, promień, kąt, pole) - powiązane z punktem 14.
+21. Profile/style: własne czcionki opisowe (style tekstu) i zapamiętywane style wymiarów.
+22. 2D: dodaj/usuń linię odniesienia w odnośniku wielokrotnym (add/remove leader); Grupa z opcjami (grupuj, rozgrupuj, dodaj/usuń z grupy, nazwa, wybieranie grupy).
