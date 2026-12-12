@@ -436,5 +436,37 @@ const base = emptyDraft();
   check("TRIM preview: nothing crossing, nothing lit", trimmedPart(a, [], [8, 0]) === null);
 }
 
+// ---- Groups and leader arrows (list item 22)
+{
+  const w: Draft2D = { ...base, ents: [{ id: "a", layer: "0", t: "line", a: [0, 0], b: [10, 0] }, { id: "b", layer: "0", t: "line", a: [0, 0], b: [0, 10] }, { id: "L", layer: "0", t: "leader", pts: [[0, 0], [10, 10], [15, 10]], text: "x" }] };
+  const g = await run(w, "GROUP", [["a", "b"], "Uchwyt"]);
+  const gid = g.d.ents[0].group;
+  check("GROUP: both objects carry the group", !!gid && g.d.ents[1].group === gid && g.d.groups?.[gid!]?.name === "Uchwyt", g.d.groups);
+  const u = await run(g.d, "UNGROUP", [["a"]]);
+  check("UNGROUP: the group gone from both", !u.d.ents[0].group && !u.d.ents[1].group && !Object.keys(u.d.groups ?? {}).length);
+  const ge = await run(g.d, "GROUPEDIT", [{ pick: "a", at: [5, 0] }, "Selectable", null]);
+  check("GROUPEDIT Selectable: off", ge.d.groups?.[gid!]?.selectable === false);
+  const la = await run(w, "LEADERADD", [{ pick: "L", at: [5, 5] }, [20, 0], [30, 0], null]);
+  const L = only(la.d, "leader")[0];
+  check("LEADERADD: two more arrows", L.more?.length === 2, L.more);
+  const lr = await run(la.d, "LEADERREMOVE", [{ pick: "L", at: [5, 5] }, [21, 0], null]);
+  check("LEADERREMOVE: the nearest arrow taken off", only(lr.d, "leader")[0].more?.length === 1 && only(lr.d, "leader")[0].more![0][0][0] === 30);
+  const c = await run(w, "CONSTRUCTION", [["a"]]);
+  check("CONSTRUCTION: a line turned into a construction line", c.d.ents[0].layer === "Construction");
+  const c2 = await run(c.d, "CONSTRUCTION", [["a"]]);
+  check("CONSTRUCTION again: back", c2.d.ents[0].layer === "0");
+}
+
+// ---- Revision cloud options (list item 11)
+{
+  const w: Draft2D = { ...base, ents: [{ id: "c", layer: "0", t: "circle", c: [0, 0], r: 20 }] };
+  const a = await run(w, "REVCLOUD", ["Circle", [0, 0], [10, 0]]);
+  check("REVCLOUD Circle: a round cloud", only(a.d, "cloud").length === 1 && only(a.d, "cloud")[0].pts.length >= 8);
+  const b = await run(w, "REVCLOUD", ["Object", { pick: "c", at: [20, 0] }, "No"]);
+  check("REVCLOUD Object: round the circle, the circle gone", only(b.d, "cloud").length === 1 && only(b.d, "circle").length === 0);
+  const r = await run(w, "REVCLOUD", ["Inverted", [0, 0], [10, 10]]);
+  check("REVCLOUD Inverted: arcs turned in", only(r.d, "cloud")[0]?.inv === true);
+}
+
 console.log(failed ? `${failed} failed, ${passed} passed` : `all ${passed} passed`);
 process.exit(failed ? 1 : 0);

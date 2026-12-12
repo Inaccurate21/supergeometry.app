@@ -5,6 +5,7 @@
  * bottom, and the layers and the picked objects' properties at the right. Turned on and off by the 2D / 3D switch.
  */
 import { isPoint } from "./askers";
+import { BUILTIN_FONTS, ownFonts, pickFontFile } from "./fonts";
 import type { AppContext } from "../tools/tool";
 import { el, type MenuRow, type ToolItem } from "../ui/ui";
 import { closeRadial, openRadial, radialOpen } from "../ui/radial";
@@ -434,6 +435,15 @@ export function openDraft2D(app: AppContext): void {
 
   // ---- State
   let selection = new Set<string>();
+  /** The objects picked with these: the rest of each one's group (a group that is selectable). */
+  const withGroups = (ids: Iterable<string>): string[] => {
+    const d = doc();
+    const out = new Set(ids);
+    const gs = new Set<string>();
+    for (const e of d.ents) if (out.has(e.id) && e.group && d.groups?.[e.group]?.selectable !== false) gs.add(e.group);
+    if (gs.size) for (const e of d.ents) if (e.group && gs.has(e.group) && !locked(e)) out.add(e.id);
+    return [...out];
+  };
   let hover: string | null = null;
   let cursor: V2 = [0, 0];
   let cursorPx: [number, number] = [0, 0];
@@ -847,6 +857,14 @@ export function openDraft2D(app: AppContext): void {
     const kw = keyword(t, kws);
     if (kw) return answerKeyword(kw);
     const echo = (v: string) => say(`${trPrompt(p.prompt)}: ${v}`, "d2-echo");
+    // Picking objects, and a tool's name typed: that tool instead.
+    if ((p.kind === "pick" || p.kind === "select") && t) {
+      const other = findCommand(t);
+      if (other) {
+        void cancel();
+        return void window.setTimeout(() => void runCommand(other), 0);
+      }
+    }
     if (p.kind === "text") {
       pending = null;
       echo(t);
@@ -1748,11 +1766,11 @@ export function openDraft2D(app: AppContext): void {
       const got = inWindow(windowSel.a, windowSel.b, crossing, filt);
       windowSel = null;
       if (pending?.kind === "select") {
-        for (const en of got) e.shiftKey ? picking.delete(en.id) : picking.add(en.id);
+        for (const id of withGroups(got.map((g) => g.id))) e.shiftKey ? picking.delete(id) : picking.add(id);
         say(`${got.length} ${tr("found")}, ${picking.size} ${tr("total")}`, "d2-muted");
       } else {
-        if (!e.shiftKey) selection = new Set([...selection, ...got.map((g) => g.id)]);
-        else for (const g of got) selection.delete(g.id);
+        if (!e.shiftKey) selection = new Set([...selection, ...withGroups(got.map((g) => g.id))]);
+        else for (const id of withGroups(got.map((g) => g.id))) selection.delete(id);
       }
       return renderAll();
     }
@@ -1863,8 +1881,7 @@ export function openDraft2D(app: AppContext): void {
         // pen drags its window, so a click on nothing is only that (no window left hanging on the cursor).
         return e.pointerType === "touch" || tapWindow ? startTapWindow(raw) : undefined;
       }
-      if (e.shiftKey) picking.delete(h.id);
-      else picking.add(h.id);
+      for (const id of p.o?.one ? [h.id] : withGroups([h.id])) e.shiftKey ? picking.delete(id) : picking.add(id);
       if (p.o?.one) {
         pending = null;
         const out = [h];
@@ -1877,8 +1894,7 @@ export function openDraft2D(app: AppContext): void {
     // No command: picking (Shift: taking out).
     const h = hitTest(raw, (en) => !locked(en));
     if (h) {
-      if (e.shiftKey) selection.delete(h.id);
-      else selection.add(h.id);
+      for (const id of withGroups([h.id])) e.shiftKey ? selection.delete(id) : selection.add(id);
       renderAll();
     } else if (e.pointerType === "touch" || tapWindow) startTapWindow(raw);
     else if (selection.size && !e.shiftKey) {
@@ -1897,8 +1913,8 @@ export function openDraft2D(app: AppContext): void {
       const crossing = s[0] < a[0];
       const filt = pending?.kind === "select" ? pending.o?.filter : (en: Ent2D) => !locked(en);
       const got = inWindow(a, s, crossing, filt);
-      if (pending?.kind === "select") for (const en of got) picking.add(en.id);
-      else for (const g of got) selection.add(g.id);
+      if (pending?.kind === "select") for (const id of withGroups(got.map((g) => g.id))) picking.add(id);
+      else for (const id of withGroups(got.map((g) => g.id))) selection.add(id);
       windowSel = null;
       return renderAll();
     }
@@ -3033,6 +3049,7 @@ export function openDraft2D(app: AppContext): void {
     if (sel.length) pBody.append(head);
     if (!sel.length) {
       if (running) pBody.append(el("div", "d2-side-note", `${tr(running.label)}: ${tr(TOOL_NOTE[running.name] ?? "click or drag to draw; the length and the angle are typed in mm and degrees in the boxes by the line. Esc puts the tool away.")}`));
+      if (running?.name === "HATCH") hatchSettings();
       else pBody.append(el("div", "d2-side-note", "Nothing picked. Tap objects (or drag a window: left to right takes what is wholly inside; right to left, what it touches). Their properties show here."));
       drawingSettings();
       return;
@@ -3095,6 +3112,33 @@ export function openDraft2D(app: AppContext): void {
       row(label, i);
     };
     const R = 180 / Math.PI;
+    // A text's, a dimension's or a leader's face: the drawing faces, one's own, or a font file added.
+    const fontRow = (e: Ent2D & { font?: string }) => {
+      const now = e.font ?? "";
+      const name = BUILTIN_FONTS.find((x) => x[1] === now)?.[0] ?? now;
+      row("Font", btn(escapeHtml(tr(name || "Drafting (ISO)")), (b) => {
+        const r = b.getBoundingClientRect();
+        const set = (fam: string) => commit((dd) => void (dd.ents = dd.ents.map((x) => (x.id === e.id ? ({ ...x, font: fam || undefined } as Ent2D) : x))));
+        app.ui.menu(r.left, r.bottom, [
+          ...BUILTIN_FONTS.map(([label, fam]): MenuRow => ({ label, checked: now === fam, run: () => set(fam) })),
+          ...ownFonts().map((fam): MenuRow => ({ label: fam, checked: now === fam, run: () => set(fam) })),
+          "-",
+          { label: "Add a font file (.ttf, .otf)…", run: () => void pickFontFile().then((fam) => fam && set(fam)) },
+        ]);
+      }));
+    };
+    // A dimension's or a leader's arrows: its own size and kind, or the dimension style's.
+    const arrowRows = (e: Ent2D & { t: "dim" | "leader" }) => {
+      numRow("Arrow size (0: the style's)", e.arrow ?? 0, (a) => ({ ...e, arrow: a > 0 ? a : undefined }));
+      const k = e.arrowKind;
+      row("Arrowhead", btn(tr(k ? ARROWS.find((a) => a[0] === k)?.[1] ?? k : "As the style"), (b) => {
+        const r = b.getBoundingClientRect();
+        app.ui.menu(r.left, r.bottom, [
+          { label: "As the style", checked: !k, run: () => commit((dd) => void (dd.ents = dd.ents.map((x) => (x.id === e.id ? ({ ...x, arrowKind: undefined } as Ent2D) : x)))) },
+          ...ARROWS.map(([ak, name]): MenuRow => ({ label: name, checked: k === ak, run: () => commit((dd) => void (dd.ents = dd.ents.map((x) => (x.id === e.id ? ({ ...x, arrowKind: ak } as Ent2D) : x)))) })),
+        ]);
+      }));
+    };
     if (sel.length === 1) {
       const e = sel[0];
       pBody.append(el("div", "d2-prop-sep", "Geometry"));
@@ -3145,12 +3189,23 @@ export function openDraft2D(app: AppContext): void {
         bold.checked = !!e.bold;
         bold.addEventListener("change", () => commit((dd) => void (dd.ents = dd.ents.map((x) => (x.id === e.id ? ({ ...x, bold: bold.checked || undefined } as Ent2D) : x)))));
         row("Bold", bold);
+        const ital = el("input", "");
+        ital.type = "checkbox";
+        ital.checked = !!e.italic;
+        ital.addEventListener("change", () => commit((dd) => void (dd.ents = dd.ents.map((x) => (x.id === e.id ? ({ ...x, italic: ital.checked || undefined } as Ent2D) : x)))));
+        row("Italic", ital);
+        fontRow(e);
       } else if (e.t === "dim") {
         textRow("Text (<>: the value)", e.text ?? "<>", (s) => ({ ...e, text: s === "<>" || !s ? undefined : s }));
         numRow("Text height (0: the style's)", e.h ?? 0, (h) => ({ ...e, h: h > 0 ? h : undefined }));
+        arrowRows(e);
+        fontRow(e);
       } else if (e.t === "leader") {
         textRow("Text", e.text, (s) => ({ ...e, text: s }));
         numRow("Text height", e.h ?? d.textHeight, (h) => (h > 0 ? { ...e, h } : null));
+        arrowRows(e);
+        fontRow(e);
+        pBody.append(info("Arrows", 1 + (e.more?.length ?? 0), 0));
       } else if (e.t === "hatch") {
         const pat = btn(tr(HATCH_NAMES.find((x) => x[0] === e.pattern)?.[1] ?? e.pattern), (b) => {
           const r = b.getBoundingClientRect();
@@ -3173,6 +3228,14 @@ export function openDraft2D(app: AppContext): void {
       } else if (e.t === "point") {
         numRow("X", e.p[0], (x) => ({ ...e, p: [x, e.p[1]] }));
         numRow("Y", e.p[1], (y) => ({ ...e, p: [e.p[0], y] }));
+      } else if (e.t === "cloud") {
+        numRow("Arc length", e.arc, (a) => (a > 0 ? { ...e, arc: a } : null));
+        const inv = el("input", "");
+        inv.type = "checkbox";
+        inv.checked = !!e.inv;
+        inv.addEventListener("change", () => commit((dd) => void (dd.ents = dd.ents.map((x) => (x.id === e.id ? ({ ...x, inv: inv.checked || undefined } as Ent2D) : x)))));
+        row("Arcs turned in", inv);
+        pBody.append(info("Corners", e.pts.length, 0));
       } else if (e.t === "table") {
         numRow("Text height", e.h, (h) => (h > 0 ? { ...e, h, rowH: h * 2.2 } : null));
         pBody.append(el("div", "d2-side-note", "Double click the table to type in its cells."));
@@ -3185,6 +3248,37 @@ export function openDraft2D(app: AppContext): void {
       for (const e of sel) kinds.set(e.t, (kinds.get(e.t) ?? 0) + 1);
       pBody.append(el("div", "d2-side-note", [...kinds].map(([k, n]) => `${n} × ${tr(KIND[k] ?? k)}`).join(", ")));
     }
+  };
+  /** Hatch at work: its pattern (each drawn small), scale and angle - changed while picking, the preview following. */
+  const hatchSettings = () => {
+    pBody.append(el("div", "d2-prop-sep", "Hatch"));
+    const grid = el("div", "d2-hatch-grid");
+    const sq: V2[] = [[0, 0], [10, 0], [10, 10], [0, 10]];
+    for (const [k, name] of HATCH_NAMES) {
+      const b = el("button", `d2-hatch-sw${mem.hPat === k || (!mem.hPat && k === "ansi31") ? " on" : ""}`);
+      b.title = tr(name);
+      const body = entSVG({ id: "_", layer: "0", t: "hatch", loops: [sq], pattern: k, scale: 0.5, angle: 0 } as Ent2D, doc(), { ...look(), picked: undefined }, 0, undefined);
+      b.innerHTML = `<svg viewBox="-0.5 -10.5 11 11" width="34" height="34"><g transform="scale(1 -1)">${body}<rect x="0" y="0" width="10" height="10" fill="none" stroke="currentColor" stroke-width="0.4"/></g></svg>`;
+      b.append(el("span", "d2-hatch-name", name));
+      b.addEventListener("click", () => ((mem.hPat = k), renderProps(), renderOverlay()));
+      grid.append(b);
+    }
+    pBody.append(grid);
+    const num = (label: string, v: number, set: (x: number) => void) => {
+      const r = el("label", "d2-prop");
+      const i = el("input", "d2-prop-in no-tr");
+      i.value = String(Math.round(v * 1000) / 1000);
+      i.inputMode = "decimal";
+      i.addEventListener("keydown", (e) => e.stopPropagation());
+      i.addEventListener("change", () => {
+        const x = Number(i.value.replace(",", "."));
+        if (Number.isFinite(x)) set(x), renderOverlay();
+      });
+      r.append(el("span", "d2-prop-k", label), i);
+      pBody.append(r);
+    };
+    num("Scale", (mem.hScale as number) ?? 1, (x) => x > 0 && (mem.hScale = x));
+    num("Angle", (((mem.hAng as number) ?? 0) * 180) / Math.PI, (x) => (mem.hAng = (x * Math.PI) / 180));
   };
   const info = (label: string, v: number | string, digits = 4) => {
     const r = el("div", "d2-prop");
@@ -3212,6 +3306,42 @@ export function openDraft2D(app: AppContext): void {
     numIn("Text height", d.textHeight, (dd, x) => (dd.textHeight = x));
     numIn("Linetype scale", d.ltscale, (dd, x) => (dd.ltscale = x));
     pBody.append(el("div", "d2-prop-sep", "Dimension style"));
+    // Named styles: this drawing's and the ones kept in this browser (for every drawing) - picked, saved, deleted.
+    {
+      const lib = dimLibrary();
+      const all = { ...lib, ...(d.dimStyles ?? {}) };
+      const now = d.dimStyleName && all[d.dimStyleName] && JSON.stringify(all[d.dimStyleName]) === JSON.stringify(d.dim) ? d.dimStyleName : null;
+      const r = el("label", "d2-prop");
+      const b = el("button", "d2-prop-v no-tr", now ?? tr("(unsaved)"));
+      b.addEventListener("click", (e) => {
+        e.preventDefault();
+        const rr = b.getBoundingClientRect();
+        app.ui.menu(rr.left, rr.bottom, [
+          ...Object.keys(all).sort().map((n): MenuRow => ({ label: n, checked: n === now, run: () => put((dd) => ((dd.dim = { ...dd.dim, ...all[n] }), (dd.dimStyleName = n))) })),
+          ...(Object.keys(all).length ? ["-" as const] : []),
+          {
+            label: "Save the current style as…",
+            run: async () => {
+              const name = ((await textDialog(tr("Style name"), now ?? "ISO-25", false)) ?? "").trim();
+              if (!name) return;
+              saveDimLibrary({ ...dimLibrary(), [name]: { ...doc().dim } });
+              put((dd) => ((dd.dimStyles = { ...(dd.dimStyles ?? {}), [name]: { ...dd.dim } }), (dd.dimStyleName = name)));
+            },
+          },
+          ...(now ? [{ label: `${tr("Delete")} "${now}"`, run: () => {
+            const l = dimLibrary();
+            delete l[now];
+            saveDimLibrary(l);
+            put((dd) => {
+              if (dd.dimStyles) delete dd.dimStyles[now];
+              dd.dimStyleName = undefined;
+            });
+          } } as MenuRow] : []),
+        ]);
+      });
+      r.append(el("span", "d2-prop-k", "Style"), b);
+      pBody.append(r);
+    }
     numIn("Text height", d.dim.text, (dd, x) => (dd.dim.text = x));
     numIn("Arrow size", d.dim.arrow, (dd, x) => (dd.dim.arrow = x));
     numIn("Decimal places (precision)", d.dim.precision, (dd, x) => (dd.dim.precision = Math.round(x)));
@@ -3631,6 +3761,24 @@ const kwLabel = (k: string): string => {
   return own !== `2D ${k}` ? own : tr(k);
 };
 const ARROWS: [Draft2D["dim"]["arrowKind"], string][] = [["closed", "Closed filled"], ["open", "Open"], ["tick", "Architectural tick"], ["dot", "Dot"], ["none", "None"]];
+/** Dimension styles kept in this browser for every drawing (by name). */
+const DIMLIB_KEY = "sg.d2.dimstyles";
+const dimLibrary = (): Record<string, Draft2D["dim"]> => {
+  try {
+    const v = JSON.parse(localStorage.getItem(DIMLIB_KEY) ?? "{}");
+    return v && typeof v === "object" ? v : {};
+  } catch {
+    return {};
+  }
+};
+const saveDimLibrary = (l: Record<string, Draft2D["dim"]>) => {
+  try {
+    localStorage.setItem(DIMLIB_KEY, JSON.stringify(l));
+  } catch {
+    // (No room: kept in the drawing only.)
+  }
+};
+
 const KIND: Record<string, string> = { line: "Line", pline: "Polyline", circle: "Circle", arc: "Arc", ellipse: "Ellipse", spline: "Spline", point: "Point", xline: "Construction line", text: "Text", dim: "Dimension", leader: "Leader", hatch: "Hatch", insert: "Block", table: "Table", cloud: "Revision cloud", image: "Picture" };
 const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const withProp = <K extends "color" | "linetype" | "lineweight">(e: Ent2D, k: K, v: Ent2D[K] | undefined): Ent2D => {

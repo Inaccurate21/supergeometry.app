@@ -524,28 +524,77 @@ const REVCLOUD: CommandDef = {
   label: "Revision cloud",
   group: "Annotate",
   icon: "cloud",
-  hint: "Two opposite corners of the area to mark (P: its corners one by one)",
+  hint: "Two opposite corners of the area to mark - or P its corners one by one, F drawn freehand, C round, O round an object; A the arcs' length, I arcs turned in",
   run: async (c) => {
     const arc = (c.mem.cloudArc as number) ?? Math.max(c.d().textHeight * 2, 2);
-    const p = await c.ask.point("First corner [Polygonal/Arc length]", { keywords: ["Polygonal", "Arc length"] });
+    const inv = !!c.mem.cloudInv;
+    const cloud = (pts: V2[], id = "_"): Ent2D => ({ id, ...c.like(), t: "cloud", pts, arc, ...(inv ? { inv: true } : {}) });
+    const p = await c.ask.point(`First corner [Polygonal/Freehand/Circle/Object/Arc length/Inverted${inv ? " (on)" : ""}]`, { keywords: ["Polygonal", "Freehand", "Circle", "Object", "Arc length", "Inverted"], free: true });
     if (p === "Arc length") {
       c.mem.cloudArc = await number(c, "Arc length", arc);
       return REVCLOUD.run(c);
     }
+    if (p === "Inverted") {
+      c.mem.cloudInv = !inv;
+      c.say(!inv ? "Arcs turned in" : "Arcs bulging out");
+      return REVCLOUD.run(c);
+    }
     if (p === "Polygonal") {
-      const pts: V2[] = [await point(c, "First point")];
+      const pts: V2[] = [await point(c, "First point", { free: true })];
       for (;;) {
-        const q = await c.ask.point("Next point (Enter: close)", { base: pts[pts.length - 1], none: true, preview: (x) => [{ id: "_", ...c.like(), t: "cloud", pts: [...pts, x], arc }] });
+        const q = await c.ask.point("Next point (Enter: close)", { base: pts[pts.length - 1], none: true, free: true, preview: (x) => [cloud([...pts, x])] });
         if (!isPoint(q)) break;
         pts.push(q);
       }
-      if (pts.length >= 3) change(c, [], [{ id: entId(), ...c.like(), t: "cloud", pts, arc }]);
+      if (pts.length >= 3) change(c, [], [cloud(pts, entId())]);
+      return;
+    }
+    if (p === "Freehand") {
+      // Points as the pointer goes (an arc's length apart); a click near the start closes it.
+      const pts: V2[] = [await point(c, "Start (then move round the area; click to close)", { free: true })];
+      for (;;) {
+        const q = await c.ask.point("Move round the area (click or Enter: close)", {
+          none: true,
+          free: true,
+          preview: (x) => {
+            if (dist(x, pts[pts.length - 1]) >= arc) pts.push(x);
+            return [cloud([...pts, x])];
+          },
+        });
+        if (isPoint(q) && dist(q, pts[pts.length - 1]) > arc * 0.3) pts.push(q);
+        break;
+      }
+      if (pts.length >= 3) change(c, [], [cloud(pts, entId())]);
+      return;
+    }
+    if (p === "Circle") {
+      const C = await point(c, "Centre", { free: true });
+      const ring = (r: number): V2[] => {
+        const n = Math.max(8, Math.round((2 * Math.PI * r) / Math.max(arc, 1e-3)));
+        return Array.from({ length: n }, (_, i) => polar(C, r, (i / n) * 2 * Math.PI));
+      };
+      const q = await point(c, "Radius", { base: C, preview: (x) => (dist(x, C) > 1e-9 ? [cloud(ring(dist(x, C)))] : []) });
+      if (dist(q, C) > 1e-9) change(c, [], [cloud(ring(dist(q, C)), entId())]);
+      return;
+    }
+    if (p === "Object") {
+      const o = await c.ask.pick("Pick a closed polyline, a rectangle, a circle or a polygon", { filter: (e) => e.t === "circle" || (e.t === "pline" && !!e.closed) || e.t === "spline" });
+      if (!o || typeof o === "string") throw new Cancel();
+      const e = o.e;
+      let pts: V2[] = [];
+      if (e.t === "pline") pts = e.pts;
+      else if (e.t === "circle") {
+        const n = Math.max(8, Math.round((2 * Math.PI * e.r) / Math.max(arc, 1e-3)));
+        pts = Array.from({ length: n }, (_, i) => polar(e.c, e.r, (i / n) * 2 * Math.PI));
+      } else pts = pointsAlong(e, 64);
+      const keep = await c.ask.point("Keep the object? [Yes/No]", { keywords: ["Yes", "No"], none: true, free: true });
+      change(c, keep === "No" ? [e.id] : [], [cloud(pts, entId())]);
       return;
     }
     if (!isPoint(p)) throw new Cancel();
     const box = (q: V2): V2[] => [p, [q[0], p[1]], q, [p[0], q[1]]];
-    const q = await point(c, "Opposite corner", { base: p, preview: (x) => [{ id: "_", ...c.like(), t: "cloud", pts: box(x), arc }] });
-    change(c, [], [{ id: entId(), ...c.like(), t: "cloud", pts: box(q), arc }]);
+    const q = await point(c, "Opposite corner", { base: p, free: true, preview: (x) => [cloud(box(x))] });
+    change(c, [], [cloud(box(q), entId())]);
   },
 };
 
@@ -859,35 +908,38 @@ const HATCH: CommandDef = {
   icon: "hatch",
   hint: "Pick inside closed areas (islands inside are left out); P chooses the pattern, S its scale, A its angle, O: pick closed objects instead",
   run: async (c) => {
-    let pattern = (c.mem.hPat as HatchPattern) ?? "ansi31";
-    let scale = (c.mem.hScale as number) ?? 1;
-    let angle = (c.mem.hAng as number) ?? 0;
+    // (The pattern, scale and angle as kept - the side panel changes them while picking, and the preview follows.)
+    c.mem.hPat ??= "ansi31";
+    c.mem.hScale ??= 1;
+    c.mem.hAng ??= 0;
+    const now = () => ({ pattern: c.mem.hPat as HatchPattern, scale: c.mem.hScale as number, angle: c.mem.hAng as number });
     const loopsAll: V2[][][] = [];
     const visible = () => c.d().ents.filter((e) => {
       const l = c.d().layers.find((x) => x.name === e.layer);
       return !l || (l.on && !l.frozen);
     });
     for (;;) {
-      const p = await c.ask.point(`Pick inside an area [Pattern/Scale/Angle/Objects] (${pattern}, ${fmt(scale)}, ${fmt(angle * R2D)}°; Enter: done)`, {
+      const p = await c.ask.point(`Pick inside an area [Pattern/Scale/Angle/Objects] (Enter: done)`, {
         keywords: ["Pattern", "Scale", "Angle", "Objects"],
         none: true,
+        free: true,
         preview: (q) => {
           const r = regionAt(visible(), q, c.d().blocks);
-          return r ? [{ id: "_", ...c.like(), t: "hatch", loops: r, pattern, scale, angle }] : [];
+          return r ? [{ id: "_", ...c.like(), t: "hatch", loops: r, ...now() }] : [];
         },
       });
       if (p === null) break;
       if (p === "Pattern") {
         const s = await c.ask.point("Pattern [Solid/Ansi31/Ansi32/Ansi37/Cross/Dots/Brick/Honey/Earth/Steel]", { keywords: ["Solid", "Ansi31", "Ansi32", "Ansi37", "Cross", "Dots", "Brick", "Honey", "Earth", "Steel"] });
-        if (typeof s === "string") pattern = c.mem.hPat = s.toLowerCase() as HatchPattern;
+        if (typeof s === "string") c.mem.hPat = s.toLowerCase() as HatchPattern;
         continue;
       }
       if (p === "Scale") {
-        scale = c.mem.hScale = await number(c, "Pattern scale", scale);
+        c.mem.hScale = await number(c, "Pattern scale", now().scale);
         continue;
       }
       if (p === "Angle") {
-        angle = c.mem.hAng = ((await number(c, "Pattern angle (degrees)", angle * R2D)) * Math.PI) / 180;
+        c.mem.hAng = ((await number(c, "Pattern angle (degrees)", now().angle * R2D)) * Math.PI) / 180;
         continue;
       }
       if (p === "Objects") {
@@ -908,7 +960,7 @@ const HATCH: CommandDef = {
     change(
       c,
       [],
-      loopsAll.map((loops) => ({ id: entId(), ...like, t: "hatch", loops, pattern, scale, angle })),
+      loopsAll.map((loops) => ({ id: entId(), ...like, t: "hatch", loops, ...now() })),
     );
   },
 };
@@ -1613,6 +1665,155 @@ const FIND: CommandDef = {
   },
 };
 
+// ------------------------------------------------------------------ Groups and leader arrows
+
+const GROUP: CommandDef = {
+  name: "GROUP",
+  aliases: ["G"],
+  label: "Group",
+  group: "Modify",
+  icon: "component",
+  hint: "Select objects, then a name: picking one of them picks them all (Ungroup, or Group edit for its options)",
+  run: async (c) => {
+    const pre = c.preselected();
+    const s = pre.length ? pre : await objects(c, "Select objects to group");
+    if (s.length < 2) return c.say("A group needs two objects or more");
+    const n = Object.keys(c.d().groups ?? {}).length + 1;
+    const name = ((await c.ask.text("Group name", { def: `Group ${n}` })) ?? "").trim() || `Group ${n}`;
+    const id = `g${entId()}`;
+    const ids = new Set(s.map((e) => e.id));
+    c.commit((d) => {
+      d.groups = { ...(d.groups ?? {}), [id]: { name, selectable: true } };
+      d.ents = d.ents.map((e) => (ids.has(e.id) ? { ...e, group: id } : e));
+    });
+    c.setSelection([...ids]);
+    c.say(`"${name}": ${s.length} objects`);
+  },
+};
+
+/** What is left of the groups once objects leave them: a group of one or none is gone. */
+const tidyGroups = (d: Draft2D) => {
+  const count = new Map<string, number>();
+  for (const e of d.ents) if (e.group) count.set(e.group, (count.get(e.group) ?? 0) + 1);
+  for (const e of d.ents) if (e.group && (count.get(e.group) ?? 0) < 2) delete e.group;
+  for (const g of Object.keys(d.groups ?? {})) if ((count.get(g) ?? 0) < 2) delete d.groups![g];
+};
+
+const UNGROUP: CommandDef = {
+  name: "UNGROUP",
+  aliases: ["UNG"],
+  label: "Ungroup",
+  group: "Modify",
+  icon: "ungroup",
+  hint: "Select a group's objects: the group goes, the objects stay",
+  run: async (c) => {
+    const pre = c.preselected();
+    const s = pre.length ? pre : await objects(c, "Select the groups to break up");
+    const gs = new Set(s.map((e) => e.group).filter((g): g is string => !!g));
+    if (!gs.size) return c.say("None of those is in a group");
+    c.commit((d) => {
+      d.ents = d.ents.map((e) => (e.group && gs.has(e.group) ? { ...e, group: undefined } : e));
+      tidyGroups(d);
+    });
+    c.say(`${gs.size} group(s) broken up`);
+  },
+};
+
+const GROUPEDIT: CommandDef = {
+  name: "GROUPEDIT",
+  aliases: ["GE"],
+  label: "Group edit",
+  group: "Modify",
+  icon: "component",
+  hint: "Pick an object of a group, then: Add or Remove objects, Rename it, or switch Selectable (one picks all) on or off",
+  run: async (c) => {
+    const o = await c.ask.pick("Pick an object of the group", { filter: (e) => !!e.group });
+    if (!o || typeof o === "string" || !o.e.group) throw new Cancel();
+    const gid = o.e.group;
+    for (;;) {
+      const g = c.d().groups?.[gid];
+      if (!g) return;
+      const k = await c.ask.point(`"${g.name}" [Add/Remove/Rename/Selectable] (Enter: done)`, { keywords: ["Add", "Remove", "Rename", "Selectable"], none: true, free: true });
+      if (k === "Add") {
+        const s = await objects(c, "Objects to add");
+        const ids = new Set(s.map((e) => e.id));
+        c.commit((d) => {
+          d.ents = d.ents.map((e) => (ids.has(e.id) ? { ...e, group: gid } : e));
+          tidyGroups(d);
+        });
+      } else if (k === "Remove") {
+        const s = await c.ask.select("Objects to take out of it", { filter: (e) => e.group === gid });
+        const ids = new Set(s.map((e) => e.id));
+        c.commit((d) => {
+          d.ents = d.ents.map((e) => (ids.has(e.id) ? { ...e, group: undefined } : e));
+          tidyGroups(d);
+        });
+      } else if (k === "Rename") {
+        const name = ((await c.ask.text("New name", { def: g.name })) ?? "").trim();
+        if (name) c.commit((d) => void (d.groups![gid] = { ...d.groups![gid], name }));
+      } else if (k === "Selectable") {
+        c.commit((d) => void (d.groups![gid] = { ...d.groups![gid], selectable: !g.selectable }));
+        c.say(!g.selectable ? "Picking one picks the whole group" : "Each object picked on its own");
+      } else return;
+    }
+  },
+};
+
+const LEADERADD: CommandDef = {
+  name: "LEADERADD",
+  aliases: ["AIMLEADERADD", "LEA"],
+  label: "Add leader arrow",
+  group: "Annotate",
+  icon: "leader",
+  hint: "Pick a leader, then where more arrows point (each joins it where it bends to the text; Enter: done)",
+  run: async (c) => {
+    const o = await c.ask.pick("Pick a leader", { filter: (e) => e.t === "leader" });
+    if (!o || typeof o === "string" || o.e.t !== "leader") throw new Cancel();
+    const id = o.e.id;
+    for (;;) {
+      const L = c.d().ents.find((e) => e.id === id) as (Ent2D & { t: "leader" }) | undefined;
+      if (!L) return;
+      const join = L.pts[Math.max(0, L.pts.length - 2)];
+      const p = await c.ask.point("Arrow point (Enter: done)", { none: true, free: true, preview: (q) => [{ ...L, id: "_", more: [...(L.more ?? []), [q]] }] });
+      if (!isPoint(p)) return;
+      if (dist(p, join) < 1e-9) continue;
+      c.commit((d) => void (d.ents = d.ents.map((e) => (e.id === id && e.t === "leader" ? { ...e, more: [...(e.more ?? []), [p]] } : e))));
+    }
+  },
+};
+
+const LEADERREMOVE: CommandDef = {
+  name: "LEADERREMOVE",
+  aliases: ["AIMLEADERREMOVE", "LR"],
+  label: "Remove leader arrow",
+  group: "Annotate",
+  icon: "leader",
+  hint: "Pick a leader, then the arrows to take off (the nearest to each pick; the text keeps one)",
+  run: async (c) => {
+    const o = await c.ask.pick("Pick a leader", { filter: (e) => e.t === "leader" && !!e.more?.length });
+    if (!o || typeof o === "string" || o.e.t !== "leader") throw new Cancel();
+    const id = o.e.id;
+    for (;;) {
+      const L = c.d().ents.find((e) => e.id === id) as (Ent2D & { t: "leader" }) | undefined;
+      if (!L || !L.more?.length) return;
+      const p = await c.ask.point("Arrow to take off (Enter: done)", { none: true, free: true });
+      if (!isPoint(p)) return;
+      // The arrows' tips: the first one's, then the others'.
+      const tips = [L.pts[0], ...L.more.map((a) => a[0])];
+      let best = 0;
+      tips.forEach((t, i) => dist(t, p) < dist(tips[best], p) && (best = i));
+      c.commit((d) => void (d.ents = d.ents.map((e) => {
+        if (e.id !== id || e.t !== "leader" || !e.more?.length) return e;
+        if (best > 0) return { ...e, more: e.more.filter((_, i) => i !== best - 1) };
+        // The first arrow off: the next one takes its place (its tip to where the leader bends).
+        const [next, ...rest] = e.more;
+        const join = e.pts[Math.max(0, e.pts.length - 2)];
+        return { ...e, pts: [...next, join, ...e.pts.slice(Math.max(1, e.pts.length - 1))], more: rest.length ? rest : undefined };
+      })));
+    }
+  },
+};
+
 // ------------------------------------------------------------------ Inquiry
 
 const DIST: CommandDef = {
@@ -2045,6 +2246,11 @@ export const COMMANDS: CommandDef[] = [
   MEASUREC,
   OVERKILL,
   DIST,
+  GROUP,
+  UNGROUP,
+  GROUPEDIT,
+  LEADERADD,
+  LEADERREMOVE,
   QMEASURE,
   MEASURERADIUS,
   MEASUREANGLE,

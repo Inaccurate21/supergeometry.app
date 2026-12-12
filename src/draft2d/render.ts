@@ -175,8 +175,9 @@ function plinePath(e: { pts: V2[]; bulge?: number[]; closed?: boolean }): string
 }
 
 /** Text in a y-up drawing: put upright again where it stands. */
-function textSVG(p: V2, s: string, h: number, rot: number, anchor: "start" | "middle" | "end", fill: string, extra = ""): string {
-  return `<text transform="translate(${f(p[0])} ${f(p[1])}) scale(1 -1) rotate(${f((-rot * 180) / Math.PI)})" font-size="${f(h)}" font-family="'osifont','ISOCPEUR','Arial Narrow',Arial,sans-serif" text-anchor="${anchor}" fill="${fill}" stroke="none"${extra}>${esc(s)}</text>`;
+function textSVG(p: V2, s: string, h: number, rot: number, anchor: "start" | "middle" | "end", fill: string, extra = "", font?: string): string {
+  const fam = `${font ? `'${esc(font.replace(/'/g, ""))}',` : ""}'osifont','ISOCPEUR','Arial Narrow',Arial,sans-serif`;
+  return `<text transform="translate(${f(p[0])} ${f(p[1])}) scale(1 -1) rotate(${f((-rot * 180) / Math.PI)})" font-size="${f(h)}" font-family="${fam}" text-anchor="${anchor}" fill="${fill}" stroke="none"${extra}>${esc(s)}</text>`;
 }
 
 /** An arrowhead at p pointing along d. */
@@ -222,7 +223,7 @@ export function entSVG(e: Ent2D, d: Draft2D, look: Look, depth = 0, forceInk?: s
       return wrap(`<circle cx="${f(e.c[0])}" cy="${f(e.c[1])}" r="${f(e.r)}" ${stroke}/>`);
     case "arc":
     case "cloud":
-      return wrap(`<path d="${piecesPath(e.t === "arc" ? piecesOf(e) : cloudPieces(e.pts, e.arc))}" ${stroke}/>`);
+      return wrap(`<path d="${piecesPath(e.t === "arc" ? piecesOf(e) : cloudPieces(e.pts, e.arc, e.inv))}" ${stroke}/>`);
     case "ellipse": {
       if (e.a0 === undefined) return wrap(`<ellipse cx="${f(e.c[0])}" cy="${f(e.c[1])}" rx="${f(e.rx)}" ry="${f(e.ry)}" transform="rotate(${f((e.rot * 180) / Math.PI)} ${f(e.c[0])} ${f(e.c[1])})" ${stroke}/>`);
       const s = ellipseAt(e, e.a0);
@@ -248,27 +249,35 @@ export function entSVG(e: Ent2D, d: Draft2D, look: Look, depth = 0, forceInk?: s
       const lines = textLines(e);
       const anchor = e.align === "center" ? "middle" : e.align === "right" ? "end" : "start";
       const extra = `${e.bold ? ' font-weight="bold"' : ""}${e.italic ? ' font-style="italic"' : ""}`;
-      return wrap(lines.map((s, i) => textSVG(add(e.p, polar([0, 0], -i * e.h * 1.6, (e.rot ?? 0) + Math.PI / 2)), s, e.h, e.rot ?? 0, anchor, ink, extra)).join(""));
+      return wrap(lines.map((s, i) => textSVG(add(e.p, polar([0, 0], -i * e.h * 1.6, (e.rot ?? 0) + Math.PI / 2)), s, e.h, e.rot ?? 0, anchor, ink, extra, e.font)).join(""));
     }
     case "dim": {
       const st = d.dim;
       const dd = dimDrawn(e, st);
-      const a = st.arrow * (st.scale || 1);
+      const a = (e.arrow ?? st.arrow) * (st.scale || 1);
       let out = dd.lines.map(([p, q]) => `<path d="M${f(p[0])} ${f(p[1])}L${f(q[0])} ${f(q[1])}" ${stroke}/>`).join("");
       if (dd.arcs.length) out += `<path d="${piecesPath(dd.arcs)}" ${stroke}/>`;
-      out += dd.arrows.map((x) => arrowSVG(x.p, x.d, a, st.arrowKind, ink, sw)).join("");
-      out += textSVG(dd.text.p, dd.text.s, dd.text.h, dd.text.rot, e.kind === "radius" || e.kind === "diameter" || e.kind === "ordinate" ? "start" : "middle", ink);
+      out += dd.arrows.map((x) => arrowSVG(x.p, x.d, a, e.arrowKind ?? st.arrowKind, ink, sw)).join("");
+      out += textSVG(dd.text.p, dd.text.s, dd.text.h, dd.text.rot, e.kind === "radius" || e.kind === "diameter" || e.kind === "ordinate" ? "start" : "middle", ink, "", e.font);
       return wrap(out);
     }
     case "leader": {
       const h = e.h ?? d.textHeight;
-      const a = d.dim.arrow * (d.dim.scale || 1);
+      const a = (e.arrow ?? d.dim.arrow) * (d.dim.scale || 1);
       let out = `<path d="${e.pts.map((p, i) => `${i ? "L" : "M"}${f(p[0])} ${f(p[1])}`).join("")}" ${stroke}/>`;
-      if (e.pts.length >= 2) out += arrowSVG(e.pts[0], unit(sub(e.pts[0], e.pts[1])), a, d.dim.arrowKind === "none" ? "closed" : d.dim.arrowKind, ink, sw);
+      if (e.pts.length >= 2) out += arrowSVG(e.pts[0], unit(sub(e.pts[0], e.pts[1])), a, e.arrowKind ?? (d.dim.arrowKind === "none" ? "closed" : d.dim.arrowKind), ink, sw);
+      // (More arrows: from their tips to where the first one bends to the text.)
+      const join = e.pts[Math.max(0, e.pts.length - 2)];
+      for (const arm of e.more ?? []) {
+        if (!arm.length) continue;
+        const path = [...arm, join];
+        out += `<path d="${path.map((p, i) => `${i ? "L" : "M"}${f(p[0])} ${f(p[1])}`).join("")}" ${stroke}/>`;
+        out += arrowSVG(path[0], unit(sub(path[0], path[1])), a, e.arrowKind ?? (d.dim.arrowKind === "none" ? "closed" : d.dim.arrowKind), ink, sw);
+      }
       const E = e.pts[e.pts.length - 1];
       const right = e.pts.length < 2 || E[0] >= e.pts[e.pts.length - 2][0];
       const lines = e.text.split("\n");
-      out += lines.map((s, i) => textSVG(add(E, [right ? h * 0.5 : -h * 0.5, -h * 0.35 - i * h * 1.6]), s, h, 0, right ? "start" : "end", ink)).join("");
+      out += lines.map((s, i) => textSVG(add(E, [right ? h * 0.5 : -h * 0.5, -h * 0.35 - i * h * 1.6]), s, h, 0, right ? "start" : "end", ink, "", e.font)).join("");
       return wrap(out);
     }
     case "hatch": {

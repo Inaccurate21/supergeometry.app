@@ -50,6 +50,15 @@ export interface Base2D {
   color?: string;
   linetype?: Linetype2D;
   lineweight?: number;
+  /** The group it belongs to (picking one picks them all, while the group is selectable). */
+  group?: string;
+}
+
+/** A named group of objects. */
+export interface Group2D {
+  name: string;
+  /** Picking one picks the whole group (off: each on its own). */
+  selectable: boolean;
 }
 
 export type HatchPattern = "solid" | "ansi31" | "ansi32" | "ansi37" | "cross" | "dots" | "brick" | "honey" | "earth" | "steel";
@@ -71,9 +80,9 @@ export type Ent2D =
   /** Text: one line, or a paragraph wrapped at `width` (mtext). */
   | (Base2D & { t: "text"; p: V2; text: string; h: number; rot?: number; align?: "left" | "center" | "right"; width?: number; bold?: boolean; italic?: boolean; font?: string })
   /** A dimension: linear (h/v), aligned, angular (vertex c, arms to a and b), radius / diameter (centre c, a on the circle); its line through `at`. */
-  | (Base2D & { t: "dim"; kind: "linear" | "aligned" | "angular" | "radius" | "diameter" | "arclen" | "ordinate"; a: V2; b: V2; c?: V2; at: V2; dir?: "h" | "v"; text?: string; h?: number })
+  | (Base2D & { t: "dim"; kind: "linear" | "aligned" | "angular" | "radius" | "diameter" | "arclen" | "ordinate"; a: V2; b: V2; c?: V2; at: V2; dir?: "h" | "v"; text?: string; h?: number; /** Its own arrows (unset: the dimension style's). */ arrow?: number; arrowKind?: DimStyle2D["arrowKind"]; font?: string })
   /** A leader: an arrow from pts[0] along its points, its text at the last. */
-  | (Base2D & { t: "leader"; pts: V2[]; text: string; h?: number })
+  | (Base2D & { t: "leader"; pts: V2[]; text: string; h?: number; /** More arrows, each from its tip to where the first one bends to the text. */ more?: V2[][]; arrow?: number; arrowKind?: DimStyle2D["arrowKind"]; font?: string })
   /** A hatch: its outlines (the first outer, the rest holes) filled with a pattern. */
   | (Base2D & { t: "hatch"; loops: V2[][]; pattern: HatchPattern; scale: number; angle: number; fill?: string })
   /** A block put in: the block's objects moved to p, scaled and turned. */
@@ -81,7 +90,7 @@ export type Ent2D =
   /** A table: rows and columns of text (as a parts list or a schedule). */
   | (Base2D & { t: "table"; p: V2; cells: string[][]; colW: number[]; rowH: number; h: number })
   /** A revision cloud round its points. */
-  | (Base2D & { t: "cloud"; pts: V2[]; arc: number })
+  | (Base2D & { t: "cloud"; pts: V2[]; arc: number; /** The arcs turned in (bulging inwards). */ inv?: boolean })
   /** A picture under the drawing (a scanned plan to trace). */
   | (Base2D & { t: "image"; p: V2; w: number; hgt: number; src: string; fade?: number });
 
@@ -159,6 +168,11 @@ export interface Draft2D {
   layerStates?: { name: string; layers: Pick<Layer2D, "name" | "on" | "frozen" | "locked">[] }[];
   /** Drawn exactly in the objects' order (set once the draw order is changed by hand); unset: hatches and pictures under the rest. */
   ordered?: boolean;
+  /** Groups by id (their objects carry the id). */
+  groups?: Record<string, Group2D>;
+  /** Dimension styles kept by name, and the one in use. */
+  dimStyles?: Record<string, DimStyle2D>;
+  dimStyleName?: string;
 }
 
 export const DEFAULT_LAYER = "0";

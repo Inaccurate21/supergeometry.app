@@ -315,14 +315,14 @@ export function dimDrawn(e: Ent2D & { t: "dim" }, st: DimStyle2D): DimDrawn {
 }
 
 /** The outline of a revision cloud: arcs bulging out between points about `arc` apart. */
-export function cloudPieces(pts: V2[], arc: number): Piece[] {
+export function cloudPieces(pts: V2[], arc: number, inv = false): Piece[] {
   const out: Piece[] = [];
   const n = pts.length;
   if (n < 2) return out;
   // Anticlockwise outline: the arcs bulge out (to the right of each run).
   let area = 0;
   for (let i = 0; i < n; i++) area += cross(pts[i], pts[(i + 1) % n]);
-  const g = area > 0 ? -0.4 : 0.4;
+  const g = (area > 0 ? -0.4 : 0.4) * (inv ? -1 : 1);
   for (let i = 0; i < n; i++) {
     const a = pts[i];
     const b = pts[(i + 1) % n];
@@ -408,6 +408,8 @@ export function piecesOf(e: Ent2D, blocks: Record<string, Block2D> = {}, st?: Di
     }
     case "leader": {
       const out: Piece[] = e.pts.slice(1).map((b, i) => ({ k: "l", a: e.pts[i], b }));
+      const J = e.pts[Math.max(0, e.pts.length - 2)];
+      for (const arm of e.more ?? []) [...arm, J].slice(1).forEach((b, i) => out.push({ k: "l", a: arm[i] ?? J, b }));
       const E = e.pts[e.pts.length - 1];
       const h = e.h ?? 2.5;
       const right = e.pts.length < 2 || E[0] >= e.pts[e.pts.length - 2][0];
@@ -435,7 +437,7 @@ export function piecesOf(e: Ent2D, blocks: Record<string, Block2D> = {}, st?: Di
       return out;
     }
     case "cloud":
-      return cloudPieces(e.pts, e.arc);
+      return cloudPieces(e.pts, e.arc, e.inv);
     case "image":
       return [
         { k: "l", a: e.p, b: [e.p[0] + e.w, e.p[1]] },
@@ -671,7 +673,7 @@ export function mapEnt(e: Ent2D, m: M2): Ent2D {
     case "dim":
       return { ...e, a: T(e.a), b: T(e.b), at: T(e.at), ...(e.c ? { c: T(e.c) } : {}), ...(e.h ? { h: e.h * s } : {}), ...(e.kind === "linear" && Math.abs(Math.sin(turn)) > 1e-6 ? { kind: "aligned" as const } : {}) };
     case "leader":
-      return { ...e, pts: e.pts.map(T), ...(e.h ? { h: e.h * s } : {}) };
+      return { ...e, pts: e.pts.map(T), ...(e.more ? { more: e.more.map((a) => a.map(T)) } : {}), ...(e.h ? { h: e.h * s } : {}) };
     case "hatch":
       return { ...e, loops: e.loops.map((l) => l.map(T)), scale: e.scale * s, angle: e.angle + (flips ? 0 : turn) };
     case "insert":

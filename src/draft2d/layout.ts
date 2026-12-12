@@ -45,6 +45,7 @@ export const RIBBON: [string, [string, string[]][]][] = [
       ["Change", ["TRIM", "EXTEND", "OFFSET", "OFFSETBOTH", "FILLET", "CHAMFER", "LENGTHEN", "BREAK", "BREAKATPOINT", "JOIN", "CLOSEGAPS", "EXPLODE"]],
       ["More", ["ARRAY", "DIVIDE", "MEASURE", "MATCHPROP", "OVERKILL", "ERASE"]],
       ["Draw order", ["DRAWORDER", "TEXTTOFRONT", "HATCHTOBACK"]],
+      ["Groups", ["GROUP", "UNGROUP", "GROUPEDIT"]],
     ],
   ],
   [
@@ -52,6 +53,7 @@ export const RIBBON: [string, [string, string[]][]][] = [
     [
       ["Dimensions", ["DIMLINEAR", "DIMALIGNED", "DIMANGULAR", "DIMRADIUS", "DIMDIAMETER", "DIMARC", "DIMORDINATE", "DIMCONTINUE", "DIMBASELINE"]],
       ["Text", ["MTEXT", "TEXT", "MLEADER", "TABLE", "REVCLOUD", "FIND"]],
+      ["Leaders", ["LEADERADD", "LEADERREMOVE"]],
       ["Centres", ["CENTERMARK", "CENTERLINE"]],
     ],
   ],

@@ -13562,6 +13562,11 @@ body.d2-on #toast {
   overflow-x: auto;
   scrollbar-width: none;
 }
+.d2-hatch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 4px; padding: 4px 0 8px; }
+.d2-hatch-sw { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 2px; border-radius: 6px; border: 1px solid transparent; background: none; color: var(--text); cursor: pointer; }
+.d2-hatch-sw:hover { background: var(--hover, rgba(127,127,127,0.15)); }
+.d2-hatch-sw.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.d2-hatch-name { font-size: 10px; color: var(--muted); }
 .d2-has-variants { position: relative; }
 .d2-variant { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; display: grid; place-items: center; font-size: 9px; line-height: 1; color: var(--muted); border-radius: 3px; cursor: pointer; }
 .d2-rbtn:not(.big) > .d2-variant, .d2-tool > .d2-variant { position: static; flex: none; margin-left: -2px; align-self: center; }

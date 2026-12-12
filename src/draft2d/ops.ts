@@ -596,7 +596,7 @@ export function explode(e: Ent2D, blocks: Record<string, Block2D> = {}, st?: Dim
     case "pline":
       return plinePieces(e).map(P);
     case "cloud":
-      return cloudPieces(e.pts, e.arc).map(P);
+      return cloudPieces(e.pts, e.arc, e.inv).map(P);
     case "insert": {
       const b = blocks[e.block];
       if (!b) return null;
