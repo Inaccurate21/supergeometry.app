@@ -101,4 +101,21 @@ const pattern = (hole: unknown, op: unknown, extra: Record<string, unknown> = {}
     check(`holes ${spacing} apart: the chamfer is still on the third hole (x = ${x})`, !r.errors.length && at.length === 1 && Math.abs(at[0] - x) < 3.5, `${at} ${r.errors.map((m) => m.message)}`);
   }
 }
+{
+  // A threaded hole (M10, 1.5 pitch) in an 8 thick plate, three in a row and two round an axis: each copy is
+  // threaded too, taking as much as the first one's thread took (its copies were plain holes).
+  const plate8 = [...block("p", 80, 20, 8), ...cylinder("pin", 4.25, 8, 10, 10, 0), cut("bore", "p", "pin")];
+  const r0 = await regenerate(structuredClone(plate8));
+  const fc = r0.bodies[0].faces.find((f) => f.round?.hole)!;
+  const ref = { body: "p", center: fc.center, normal: fc.normal, area: fc.area, step: fc.step, curve: fc.curve };
+  const thr = { id: "t", name: "Thread", type: "thread", face: ref, pitch: 1.5, round: { r: 4.25, hole: true } } as unknown as Feature;
+  await after([...plate8, thr]);
+  const plain = 80 * 20 * 8 - Math.PI * 4.25 ** 2 * 8;
+  const one = plain - volume(B("p"));
+  for (const [what, op] of [["three in a row 25 apart", { kind: "linear", dir: [1, 0, 0], spacing: 25, count: 3 }], ["two round an axis", { kind: "circular", axis: { origin: [40, 10, 0], dir: [0, 0, 1] }, count: 2, angle: 360 }]] as const) {
+    const r = await after([...plate8, thr, { id: "hp", name: "P", type: "transform", bodies: ["p"], copy: false, hole: ref, op } as unknown as Feature]);
+    const threads = (80 * 20 * 8 - volume(B("p")) - op.count * Math.PI * 4.25 ** 2 * 8) / one;
+    check(`a threaded hole, ${what}: a thread's worth cut for each, sound`, !r.errors.length && Math.abs(threads - op.count) < 0.05 && health(B("p")!).healthy, `${threads.toFixed(3)} threads ${r.errors.join("; ")}`);
+  }
+}
 done();

@@ -7343,7 +7343,13 @@ function holePattern(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void
   if (!cy || cy.s >= 0) throw new Error("Pick the round wall of a hole to repeat the hole");
   patternCount(op.count);
   const a = norm(cy.a);
-  const plug = holePlug(body, face, cy.c, a, cy.r);
+  // A threaded hole: the hole as it was before its thread was cut is repeated, and each copy threaded as it is. (Its
+  // wall is then only the strips between the turns: a copy was a plain hole, and not even as deep.)
+  const along = (t: ThreadCut) => len(cross(norm(t.a), a)) < 1e-6 && len(cross(sub(cy.c, t.c), norm(t.a))) < Math.max(1e-6, cy.r * 1e-5);
+  const thread = [...threadsCut.values()].find((t) => t.body === id && t.inside && Math.abs(t.r - cy.r) < Math.max(1e-6, cy.r * 1e-4) && along(t));
+  const plain = thread?.step ? ctx.made.get(thread.step)?.find((x) => x.body === id)?.before : undefined;
+  const plainFace = plain && thread ? plain.faces.find((g) => g.geomType === "CYLINDRE" && ((q) => !!q && q.s < 0 && Math.abs(q.r - thread.r) < Math.max(1e-6, q.r * 1e-4) && len(cross(norm(q.a), a)) < 1e-6 && len(cross(sub(q.c, thread.c), a)) < Math.max(1e-6, q.r * 1e-5))(cylinderOf(g))) : undefined;
+  const plug = plain && plainFace ? holePlug(plain, plainFace, cy.c, a, cy.r) : holePlug(body, face, cy.c, a, cy.r);
   let step: (k: number) => Affine;
   if (op.kind === "linear") {
     if (Math.abs(op.spacing) < 1e-9 || len(op.dir) < 1e-12) throw new Error("The spacing is zero: the holes would all be in one place");
@@ -7362,10 +7368,20 @@ function holePattern(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void
   for (let k = 1; k < op.count; k++) {
     const m = step(k);
     copies.push({ p: applyAffine(m, cy.c), d: norm(sub(applyAffine(m, add(cy.c, a)), applyAffine(m, cy.c))) });
-    const next = out.cut(shapeThrough(plug, step(k))) as Shape3D;
+    let next = out.cut(shapeThrough(plug, step(k))) as Shape3D;
     if (isEmpty(next)) throw new Error("That pattern would cut the whole body away");
     // (A place off the body: nothing to cut there - said, and the others made.)
-    if (Math.abs(quickVolume(next) - quickVolume(out)) <= Math.abs(quickVolume(out)) * 1e-9) missed++;
+    const off = Math.abs(quickVolume(next) - quickVolume(out)) <= Math.abs(quickVolume(out)) * 1e-9;
+    if (off) missed++;
+    if (thread && plainFace && !off) {
+      // The copy's wall, threaded along the same stretch of its axis as the first (where its turns start round it is
+      // left free: on a copy turned round, the first one's start fell on the wall's seam and the cut failed).
+      const tc = applyAffine(m, thread.c);
+      const ta = norm(sub(applyAffine(m, add(thread.c, thread.a)), tc));
+      const walls = next.faces.filter((g) => g.geomType === "CYLINDRE" && ((q) => !!q && q.s < 0 && Math.abs(q.r - thread.r) < Math.max(1e-6, q.r * 1e-4) && len(cross(norm(q.a), ta)) < 1e-6 && len(cross(sub(q.c, tc), ta)) < Math.max(1e-6, q.r * 1e-5))(cylinderOf(g)));
+      const wall = walls.sort((p, q) => trueArea(q) - trueArea(p))[0];
+      if (wall) next = threadFace(next, wall, thread.pitch, thread.left, { t0: thread.t0, t1: thread.t1, c: tc, a: ta }, undefined, thread.starts ?? 1);
+    }
     out = next;
   }
   // (A count of 1: no copies, as said in its note - not "none on the body".)
