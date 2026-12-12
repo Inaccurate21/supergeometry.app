@@ -205,6 +205,8 @@ export function pathEmpty(p: PathRef | null | undefined): boolean {
 }
 
 export function pathSlot(app: AppContext, get: () => PathRef | null, set: (p: PathRef) => void): Slot {
+  // The body edges tapped into it, to show them picked (a path of edges showed nothing as picked).
+  const tapped = new Map<string, Sel>();
   return {
     label: "Path",
     multi: true,
@@ -221,7 +223,7 @@ export function pathSlot(app: AppContext, get: () => PathRef | null, set: (p: Pa
       const p = get();
       if (!p) return [];
       if (p.kind === "sketch") return p.entities.map((entity) => ({ kind: "curve", sketch: p.sketch, entity }) as Sel);
-      return [];
+      return p.edges.flatMap((e) => tapped.get(JSON.stringify(e)) ?? []);
     },
     accept(hit) {
       const p = get();
@@ -243,7 +245,10 @@ export function pathSlot(app: AppContext, get: () => PathRef | null, set: (p: Pa
       if (hit.kind === "edge") {
         const ref = edgeRefOf(app, hit);
         if (!ref) return false;
-        const edges: EdgeRef[] = p?.kind === "edges" ? [...p.edges, ref] : [ref];
+        // (Tapped again, it is left out, as a curve is: it was put in the path twice, and the sweep failed.)
+        const same = (e: EdgeRef) => JSON.stringify(e) === JSON.stringify(ref);
+        const edges: EdgeRef[] = p?.kind === "edges" ? (p.edges.some(same) ? p.edges.filter((e) => !same(e)) : [...p.edges, ref]) : [ref];
+        tapped.set(JSON.stringify(ref), { kind: "edge", body: hit.body, edge: hit.edge });
         set({ kind: "edges", edges });
         return true;
       }
@@ -259,13 +264,15 @@ export function pathSlot(app: AppContext, get: () => PathRef | null, set: (p: Pa
  */
 export function curvesSlot(app: AppContext, label: string, get: () => PathRef[], set: (p: PathRef[]) => void, optional = false): Slot {
   const count = () => get().reduce((n, p) => n + (p.kind === "sketch" ? p.entities.length : p.edges.length), 0);
+  // The body edges tapped into it, to show them picked (they showed nothing as picked).
+  const tapped = new Map<string, Sel>();
   return {
     label,
     multi: true,
     describe: () => (count() ? `${count()} curve${count() > 1 ? "s" : ""}` : optional ? "None" : "Tap curves or edges"),
     filled: () => optional || count() > 0,
     pick: { profiles: false, curves: true, planes: false, axes: false },
-    shows: () => get().flatMap((p) => (p.kind === "sketch" ? p.entities.map((entity) => ({ kind: "curve", sketch: p.sketch, entity }) as Sel) : [])),
+    shows: () => get().flatMap((p) => (p.kind === "sketch" ? p.entities.map((entity) => ({ kind: "curve", sketch: p.sketch, entity }) as Sel) : p.edges.flatMap((e) => tapped.get(JSON.stringify(e)) ?? []))),
     get presets() {
       return count() ? [{ label: "Clear", apply: () => set([]) }] : [];
     },
@@ -282,6 +289,7 @@ export function curvesSlot(app: AppContext, label: string, get: () => PathRef[],
       if (hit.kind === "edge") {
         const ref = edgeRefOf(app, hit);
         if (!ref) return false;
+        tapped.set(JSON.stringify(ref), { kind: "edge", body: hit.body, edge: hit.edge });
         // One path per body (its face is found from its own body).
         const i = paths.findIndex((p) => p.kind === "edges" && p.edges[0]?.body === ref.body);
         if (i < 0) return set([...paths, { kind: "edges", edges: [ref] }]), true;
@@ -316,12 +324,20 @@ export function facesSlot(app: AppContext, label: string, get: () => FaceRef[], 
       const ref = faceRefOf(app, hit);
       if (!ref) return false;
       const i = picked.findIndex((s) => s.kind === "face" && s.body === hit.body && s.face === hit.face);
-      if (i >= 0) {
-        picked.splice(i, 1);
-        set(get().filter((_, k) => k !== i));
-      } else {
-        picked.push({ kind: "face", body: hit.body, face: hit.face });
-        set([...get(), ref]);
+      // A face in the list already, tapped again, comes out of it - told by where it is, as the tool keeps it. (By its
+      // place in the taps made here, the faces the tool was opened with not counted: the wrong face came out, and one
+      // it was opened with was put in a second time.)
+      const before = get();
+      set([...before, ref]);
+      const after = get();
+      if (after.length > before.length) {
+        const added = after[after.length - 1];
+        const near = Math.max(1, Math.sqrt(added.area ?? 1)) * 1e-5;
+        const j = after.slice(0, -1).findIndex((r) => r.body === added.body && dot(r.normal, added.normal) > 0.9999 && len(sub(r.center, added.center)) < near);
+        if (j >= 0) {
+          set(after.filter((_, k) => k !== j && k !== after.length - 1));
+          if (i >= 0) picked.splice(i, 1);
+        } else if (i < 0) picked.push({ kind: "face", body: hit.body, face: hit.face });
       }
       return true;
     },

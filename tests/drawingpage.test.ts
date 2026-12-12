@@ -209,7 +209,7 @@ const drag = async (a: [number, number], b: [number, number], o: { ann?: string;
   await settle(3);
 };
 const key = (k: string, extra: any = {}) => {
-  const e = { key: k, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, target: { closest: () => null }, preventDefault() {}, stopPropagation() { this.stopped = true; }, stopped: false, ...extra };
+  const e = { key: k, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, target: { closest: () => null }, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; }, stopped: false, prevented: false, ...extra };
   for (const f of winKeys()) f(e);
   return e;
 };
@@ -271,4 +271,163 @@ for (const [typed, want] of [["12", 12], ["0", null], ["-5", null], ["1e999", nu
   check(`Distance typed "${typed}": ${want ?? `refused with words, kept ${was}`}`, ok, [now, toasts.slice(told), far().value]);
 }
 check("the project as saved has every distance a number", !JSON.stringify(store.doc).includes(":null"));
+
+// ---- A dimension's tolerance typed as "1e999": said, and nothing changed (it was dropped without a word, the
+// dimension saved with no tolerance).
+{
+  const tolerance = async (upper: string) => {
+    button(sheet, "Text and tolerance").click();
+    await settle(2);
+    const back = dialogOpen();
+    const field = (label: string) => tree(back).find((x: any) => x.classList?.contains("dialog-field") && x.text().startsWith(label));
+    const control = (label: string) => field(label).children.find((c: any) => typeof c === "object" && !c.classList?.contains("field-label"));
+    control("Tolerance").value = "sym";
+    control("Upper").value = upper;
+    const told = toasts.length;
+    answer(true);
+    await settle(3);
+    return { tol: opts().dims.find((d: any) => d.id === d0.id)!.tol, said: toasts.slice(told) };
+  };
+  const huge = await tolerance("1e999");
+  check('tolerance typed "1e999": refused with words, no tolerance made', !huge.tol && huge.said.length === 1 && /not a size/.test(huge.said[0]), huge);
+  const fine = await tolerance("0,1");
+  check('tolerance typed "0,1": ± 0.1', fine.tol?.kind === "sym" && Math.abs((fine.tol?.up ?? 0) - 0.1) < 1e-9 && !fine.said.length, fine);
+}
+
+// ---- Ctrl+Z inside the drawing undoes a modelling step too: the views are drawn again from the model as it is now
+// (they stayed as they were, showing what had been undone, until the drawing was opened again).
+{
+  const holes = () => drawn.get("top").bodies.flatMap((b: any) => b.edges).filter((e: any) => "c" in e).length;
+  const h2 = kit.sketch("h2", kit.XY(10), [kit.circle("c2", 70, 20, 5)]);
+  store.commit((d: any) => d.features.push(h2, kit.extrude("H2", h2, -10, "cut", { target: "E" })));
+  await rebuild();
+  await settle(20);
+  check("a second hole made: the sheet's top view has two", holes() === 2, holes());
+  const withTwo = html();
+  store.undo();
+  await rebuild();
+  await settle(20);
+  check("Ctrl+Z: the hole undone, the top view drawn again with one", holes() === 1 && html() !== withTwo, holes());
+  store.redo();
+  await rebuild();
+  await settle(20);
+  check("Ctrl+Shift+Z: the hole back on the sheet", holes() === 2 && html() === withTwo, holes());
+  store.undo();
+  await rebuild();
+  await settle(20);
+}
+
+// ---- Keys typed into the workspace's typing boxes (editable text, not inputs) are the box's: an F, a 0, a minus or a
+// plus zoomed the sheet instead, and Backspace deleted what was picked on the sheet.
+{
+  const inBox = { closest: () => null, isContentEditable: true, tagName: "SPAN" };
+  key("Escape");
+  await settle(2);
+  await tap(DS.toPaper(placed("front"), d0.a), { ann: d0.id });
+  const dims = opts().dims.length;
+  const bs = key("Backspace", { target: inBox });
+  await settle(2);
+  check("Backspace in the title box with a dimension picked: the dimension stays", opts().dims.length === dims && !bs.prevented, opts().dims.length);
+  key("Escape");
+  tool("Note");
+  await tap([300, 40]);
+  const box = tree(sheet).find((x: any) => x.classList.contains("bim-note-input"));
+  check("a note box is open", !!box);
+  for (const k of ["f", "F", "0", "-", "+", "="]) {
+    const e = key(k, { target: inBox });
+    check(`"${k}" typed into the note: the note's, not a zoom`, !e.prevented, e.prevented);
+  }
+  box.fire("keydown", { key: "Escape" });
+  await settle(2);
+}
+
+// ---- The workspace's keys are its own: the model's shortcuts behind it are not run from here (a letter opened a
+// modelling tool behind the sheet, Delete with nothing picked on it deleted the bodies picked in the model). Undo,
+// redo and save are still the app's.
+{
+  check("the sheet is open, nothing picked, no tool on", !!sheetEl() && /Drag a dimension/.test(tree(sheet).find((x: any) => x.classList.contains("bim-dhint"))?.text() ?? ""));
+  for (const [k, extra, passed] of [["Delete", {}, false], ["Backspace", {}, false], ["e", {}, false], ["x", {}, false], ["a", { ctrlKey: true }, false], ["z", { ctrlKey: true }, true], ["Z", { ctrlKey: true, shiftKey: true }, true], ["y", { ctrlKey: true }, true], ["s", { metaKey: true }, true]] as [string, any, boolean][]) {
+    const e = key(k, extra);
+    check(`${extra.ctrlKey ? "Ctrl+" : extra.metaKey ? "Cmd+" : ""}${k} on the sheet: ${passed ? "passed on to the app" : "kept from the model behind"}`, e.stopped === !passed, e.stopped);
+  }
+  const onSelect = { closest: (s: string) => (s === "select" ? {} : null) };
+  const e = key("a", { target: onSelect });
+  check("a letter on a Properties list: kept from the model behind, left to the list", e.stopped && !e.prevented, e);
+  const inDialog = key("Escape", { target: { closest: (s: string) => (s.includes(".dialog") ? {} : null) } });
+  check("Escape in one of the workspace's windows: left to the window", !inDialog.stopped && !inDialog.prevented && !!sheetEl(), inDialog);
+}
+
+// ---- Drags broken off: a system cancel, Escape and Ctrl+Z in the middle of a note's drag take the drag back (the
+// note stayed where the drag broke off; after Ctrl+Z the release put back what was undone). A finger's tap with a
+// tool on is the tool's when it lifts: the first finger of a pinch put a dimension on.
+{
+  const note = (text: string, at: [number, number]) => {
+    tool("Note");
+    ev("pointerdown", at[0], at[1]);
+    ev("pointerup", at[0], at[1]);
+    const box = tree(sheet).find((x: any) => x.classList.contains("bim-note-input"));
+    box.value = text;
+    box.fire("keydown", { key: "Enter" });
+  };
+  note("A", [300, 40]);
+  await settle(2);
+  note("B", [300, 80]);
+  await settle(2);
+  const B = () => opts().notes.find((n: any) => n.text === "B");
+  check("two notes on the sheet", opts().notes.length === 2 && !!B(), opts().notes);
+  const half = (o: { id?: number } = {}) => {
+    pid++;
+    const id = o.id ?? pid;
+    ev("pointerdown", 300, 80, { ann: B()!.id, id });
+    for (let i = 1; i <= 3; i++) ev("pointermove", 300 + 10 * i, 80, { ann: B()!.id, id });
+    return id;
+  };
+  const steps = () => (store as any).undoStack?.length ?? JSON.stringify(store.doc).length;
+  {
+    const was = steps();
+    const id = half();
+    ev("pointercancel", 330, 80, { ann: B()!.id, id });
+    await settle(3);
+    check("a note's drag cut short by the system: the note stays where it was, nothing saved", B()!.x === 300 && steps() === was, [B(), steps(), was]);
+  }
+  {
+    const id = half();
+    const e = key("Escape");
+    ev("pointerup", 330, 80, { ann: B()!.id, id });
+    await settle(3);
+    check("Escape in the middle of a note's drag: the note goes back", B()!.x === 300 && e.prevented, B());
+  }
+  {
+    const id = half();
+    const e = key("z", { ctrlKey: true });
+    if (!e.stopped) store.undo();
+    ev("pointerup", 330, 80, { ann: B()!.id, id });
+    await settle(3);
+    check("Ctrl+Z in the middle of a note's drag: only the drag is taken back (note B stays, at its place)", B()?.x === 300 && opts().notes.length === 2, opts().notes);
+  }
+  {
+    const id = half();
+    ev("pointerup", 330, 80, { ann: B()!.id, id });
+    await settle(3);
+    check("a whole drag still moves the note", Math.abs(B()!.x - 330) < 1e-6, B());
+  }
+  {
+    tool("Note");
+    const touch = (type: string, x: number, y: number, id: number) => paper().fire(type, { pointerId: id, button: 0, clientX: x, clientY: y, pointerType: "touch", target: target() });
+    const boxes = () => tree(sheet).filter((x: any) => x.classList.contains("bim-note-input")).length;
+    touch("pointerdown", 200, 150, 91);
+    touch("pointerdown", 260, 150, 92);
+    touch("pointermove", 240, 150, 92);
+    touch("pointerup", 240, 150, 92);
+    touch("pointerup", 200, 150, 91);
+    await settle(2);
+    check("a pinch with the Note tool on: no note box opened where the first finger came down", boxes() === 0, boxes());
+    touch("pointerdown", 200, 150, 93);
+    touch("pointerup", 200, 150, 93);
+    await settle(2);
+    check("  a finger's tap with the tool on still opens the note box", boxes() === 1, boxes());
+    tree(sheet).find((x: any) => x.classList.contains("bim-note-input"))?.fire("keydown", { key: "Escape" });
+    await settle(2);
+  }
+}
 done();

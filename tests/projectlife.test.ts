@@ -202,6 +202,26 @@ async function tab() {
   await tick(3000);
   check("...and with room again, New project keeps it and opens a new one", t.app.projectId !== id && steps(kv().get(`project:${id}`)) === "mesh,e1" && listed().includes(id), { listed: listed() });
 }
+{
+  // A project that can never fit on the device: New project and Open were refused every time. A way out is offered,
+  // in words that say its newest changes are lost; taken, the new project opens.
+  kv().clear();
+  const t = await tab();
+  idb.quota = 350_000;
+  t.store.add(stl("mesh", 400_000));
+  t.store.add(ext("e1"));
+  await tick(3000);
+  const id = t.app.projectId;
+  let offered: { id: string; label: string }[] = [];
+  let note = "";
+  t.app.ui.ask = async (_t: string, n: string, choices: { id: string; label: string }[]) => ((note = n), (offered = choices), offered.find((c) => /leave/i.test(c.label))?.id ?? "ok");
+  await t.call("newProject");
+  await tick(3000);
+  idb.quota = Infinity;
+  const leave = offered.find((c) => /leave/i.test(c.label));
+  check("a project too big to keep: leaving it anyway is offered, saying its newest changes are lost", !!leave && /lost/.test(leave.label + note) && offered.length === 2, offered);
+  check("...and taken, the new project opens (no word that the old one is kept)", t.app.projectId !== id && !t.store.features.length && !t.log.toasts.some((s) => /is kept/.test(s)), { id: t.app.projectId, toasts: t.log.toasts });
+}
 
 {
   // Two tabs change the list of projects at the same moment: a project deleted in one while another is kept in the
@@ -316,6 +336,49 @@ async function tab() {
   await t.call("switchProject", { format: "super", version: 2, name: "Other", units: "mm", features: [], variables: [], pins: [], hidden: [], names: {} }, "other");
   t.app.toggleSection();
   check("Section View off, another project opened, Section View on: no cut of the first project's", kept && t.app.section === null, t.app.section);
+}
+
+{
+  // A project's build still under way (or still waiting for the engine to start) when another project is opened,
+  // and finished all the same: its bodies were shown in the project now open until that one's own were built, and
+  // the new project was taken for built (it was not shown as it was last built, meanwhile).
+  kv().clear();
+  const t = await tab();
+  t.store.add(ext("a"));
+  let answer!: (r: unknown) => void;
+  const shown: unknown[] = [];
+  Object.assign(t.app, {
+    regenerate: (App.prototype as any).regenerate,
+    opened: 0,
+    regenerating: 0,
+    builtOnce: false,
+    builtFiles: new Set(),
+    timelapse: { state: "idle" },
+    result: null,
+    made: null,
+    apply: (r: unknown) => shown.push(r),
+    keepBuiltSoon() {},
+    kernel: { running: false, newProject() {}, stop: async () => {}, regenerate: () => new Promise((done) => (answer = done)) },
+  });
+  const building = t.app.regenerate();
+  await t.call("switchProject", { format: "super", version: 2, name: "Other", units: "mm", features: [], variables: [], pins: [], hidden: [], names: {} }, "other");
+  answer({ bodies: [{ id: "a" }] });
+  await building;
+  check("a build of the project left, finished after another was opened: not shown in it, nor taken for its build", shown.length === 0 && t.app.builtOnce === false, { shown: shown.length, builtOnce: t.app.builtOnce });
+  // The same for a tool's try of the project left (its tool closed as the other opened).
+  t.app.preview = (App.prototype as any).preview;
+  const trying = t.app.preview([]);
+  await t.call("switchProject", { format: "super", version: 2, name: "Third", units: "mm", features: [], variables: [], pins: [], hidden: [], names: {} }, "third");
+  answer({ bodies: [{ id: "a" }] });
+  check("...and a tool's try of it: not shown either", (await trying) === null && shown.length === 0, shown.length);
+}
+
+{
+  // A project saved with the first, brighter body colours shows their softer versions: its files are written with
+  // those too (they had the bright ones).
+  const shown = (App.prototype as any).shownColors.call({ store: { doc: { colors: { a: "#e05a4f", b: "#123456" } } } });
+  const none = (App.prototype as any).shownColors.call({ store: { doc: {} } });
+  check("an old project's bright colour is written to files as the softer one it is shown as; other colours as they are", shown.a === "#b9726b" && shown.b === "#123456" && none === undefined, shown);
 }
 
 done();

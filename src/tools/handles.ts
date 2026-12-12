@@ -323,3 +323,57 @@ export function axisDrag(view: Viewport, origin: Vec3, dir: Vec3, from: ToolPoin
   const towardYou = dot3(d, eye) < 0 ? 1 : -1;
   return -dy * wpp * towardYou;
 }
+
+/**
+ * The factor a scale handle along `dir` out of `origin` is pulled to, from `from` to `to`: the point of the axis under
+ * the finger stays under it (factor 1 where it was taken). (By the pixels along the axis over the press's pixels from
+ * the centre, an axis seen at a slant scaled up to twice as fast as the finger went.) `r0px`: the press's distance
+ * from the centre on screen, for a press (almost) on the centre.
+ */
+export function axisFactor(view: Viewport, origin: Vec3, dir: Vec3, from: ToolPointer, to: ToolPointer, r0px: number): number {
+  const wpp = view.cam.worldPerPixel(view.height);
+  const c = view.toScreen(new Vector3(...origin));
+  const reach = c ? axisDrag(view, origin, dir, { ...from, x: c[0], y: c[1] }, from) : 0;
+  const d = axisDrag(view, origin, dir, from, to);
+  return reach > wpp * 8 ? (reach + d) / reach : (r0px + d / wpp) / r0px;
+}
+
+/**
+ * How far round `axis` (through `center`) the pointer has turned a ring from `from` to `to`, in degrees (-180 to
+ * 180): by the points under the pointer on the plane across the axis, so the ring's point under the finger stays
+ * under it seen at a slant too. (By the angle round the centre on screen, the ring turned half as far as the finger
+ * seen at 30 degrees.) Seen nearly edge on: by that angle on screen, the way the ring faces the eye.
+ */
+export function ringTurn(view: Viewport, center: Vec3, axis: Vec3, from: ToolPointer, to: ToolPointer): number {
+  const al = Math.hypot(axis[0], axis[1], axis[2]) || 1;
+  const a = new Vector3(axis[0] / al, axis[1] / al, axis[2] / al);
+  const c = new Vector3(...center);
+  const s = view.toScreen(c);
+  // (Edge on or not is told by the ring's centre, the same for the whole drag. Told by each point under the finger,
+  // the turn jumped by up to 140 degrees as the finger crossed from one way to the other, a ring seen 10 to 25
+  // degrees from edge on.)
+  const flat = !s || Math.abs(new Vector3(...view.pointerRay(s[0], s[1]).d).dot(a)) < 0.15;
+  const on = (p: ToolPointer): Vector3 | null => {
+    const r = view.pointerRay(p.x, p.y);
+    const d = new Vector3(...r.d);
+    const f = d.dot(a);
+    const o = new Vector3(...r.o);
+    const t = Math.abs(f) > 1e-9 ? c.clone().sub(o).dot(a) / f : -1;
+    // Past the plane's horizon (the ray never meets it ahead): the way the plane runs off there, where the point met
+    // ran off to as the finger came up to it.
+    const w = t > 0 ? o.addScaledVector(d, t).sub(c) : d.addScaledVector(a, -f);
+    return w.length() > 1e-12 ? w : null;
+  };
+  const u = flat ? null : on(from);
+  const v = flat ? null : on(to);
+  let deg: number;
+  if (u && v) deg = (Math.atan2(u.clone().cross(v).dot(a), u.dot(v)) * 180) / Math.PI;
+  else {
+    if (!s) return 0;
+    const ang = (q: { x: number; y: number }) => Math.atan2(q.y - s[1], q.x - s[0]);
+    // Screen y points down, so a turn counter-clockwise on screen is a negative atan2 change.
+    const facing = new Vector3(...view.pointerRay(s[0], s[1]).d).dot(a) < 0 ? 1 : -1;
+    deg = ((-(ang(to) - ang(from)) * 180) / Math.PI) * facing;
+  }
+  return ((deg + 540) % 360) - 180;
+}

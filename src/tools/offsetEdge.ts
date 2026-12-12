@@ -11,7 +11,7 @@
 
 import type { PlaneDef, SketchFeature, Vec3 } from "../doc/types";
 import type { BodyMesh } from "../kernel/protocol";
-import { add, dot, len, niceStep, norm, roundSig, scale, sub } from "../geom";
+import { add, dot, len, niceStep, norm, roundSig, scale, stepFrom, sub } from "../geom";
 import type { PanelItem } from "../ui/ui";
 import { fmtLen } from "../units";
 import type { ToolPointer } from "../view/input";
@@ -57,6 +57,8 @@ export class OffsetEdgeOp extends FeatureOp<SketchFeature> {
   private edges: EdgePick[] = [];
   private way: Way = lastWay;
   private face: FacePick | null = null;
+  /** The face tapped, by body and number (what Undo inside the tool puts back: see restored). */
+  private faceAt: { body: string; face: number } | null = null;
   private distance = 5;
   private typed = false;
   /** Why there's no line (the edge across the face, the line off it). */
@@ -80,6 +82,18 @@ export class OffsetEdgeOp extends FeatureOp<SketchFeature> {
     if (start) this.way = "single";
     this.setSlots();
     this.finishWhenPicked = false;
+    // (Undo inside the tool takes back the edges, the face, the way and the distance with the lines: left as they
+    // were, a distance taken back by Undo still showed the new value, and the line was made at the old one.)
+    this.undoKeeps = ["edges", "faceAt", "way", "distance", "typed"];
+  }
+
+  protected restored(): void {
+    const at = this.faceAt;
+    const body = at ? this.app.view.body(at.body) : undefined;
+    const plane = at ? body?.faces[at.face]?.plane : undefined;
+    this.face = at && body && plane ? { body, face: at.face, plane, sel: { kind: "face", body: at.body, face: at.face } } : null;
+    this.setSlots();
+    this.sync();
   }
 
   /** Single: the edges, then the face. Chain: the face only (its outline is the chain). */
@@ -147,6 +161,7 @@ export class OffsetEdgeOp extends FeatureOp<SketchFeature> {
     const plane = body?.faces[face]?.plane;
     if (!body || !plane) return false;
     this.face = { body, face, plane, sel: { kind: "face", body: id, face } };
+    this.faceAt = { body: id, face };
     const ref = faceRefOf(this.app, { body: id, face });
     if (ref) this.feature.attachedTo = ref;
     this.feature.plane = plane;
@@ -278,7 +293,7 @@ export class OffsetEdgeOp extends FeatureOp<SketchFeature> {
     if (this.typing.active) return;
     const raw = dr.d0 + axisDrag(this.app.view, add(dr.foot, scale(dr.out, dr.d0)), dr.out, dr.from, p);
     const step = niceStep(this.app.view.cam.worldPerPixel(this.app.view.height) * 4);
-    this.setDistance(Math.round(raw / step) * step);
+    this.setDistance(stepFrom(raw, dr.d0, step));
     this.app.ui.setLabel(p.x, p.y, `${fmtLen(this.distance)}  · type a value`);
   }
 

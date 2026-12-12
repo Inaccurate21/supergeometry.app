@@ -23,12 +23,12 @@ import { applyPlan, archBridge, planeCage, roundWallCage, borderChains, cachedPl
 import { add, cross, dot, len, niceStep, norm, scale, sub, xDirFor } from "../geom";
 import type { PanelItem } from "../ui/ui";
 import { fmtLen } from "../units";
-import type { ToolPointer } from "../view/input";
+import { TAP_SLOP, type ToolPointer } from "../view/input";
 import { dotMaterial, planeMarkMaterial, PLANE_MARK_SIZE } from "../view/viewport";
 import { isCoarse } from "../device";
 import { DragTyping, type DragTypingTarget } from "./dragTyping";
 import { Gimbal, GIMBAL_AXES, SCALE_PARTS, type GimbalPart } from "./gimbal";
-import { axisDrag } from "./handles";
+import { axisDrag, axisFactor, ringTurn } from "./handles";
 import { gimbalFrame } from "./ops";
 import type { AppContext, Sel, Tool } from "./tool";
 
@@ -122,6 +122,9 @@ export class FreeformTool implements Tool {
   private pivot: Vec3 | null = null;
   /** The middle dot is being dragged (to put the gimbal somewhere), and what it is over. */
   private pivotDrag = false;
+  /** Where the press on the middle dot was, and whether it has been dragged off it since. */
+  private pivotFrom: ToolPointer | null = null;
+  private pivotMoved = false;
   private pivotOn: Pick | null = null;
   /** The drag let go last: its value box stays where it was, and a value typed there does that drag again, to it. */
   private after: Drag | null = null;
@@ -150,8 +153,8 @@ export class FreeformTool implements Tool {
   /** The last tap that picked a face (tap there again: the face behind it). */
   private lastFaceTap: { x: number; y: number; t: number; f: number } | null = null;
   /** Cage changes made in this edit, for Undo/Redo. */
-  private past: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog; placing?: boolean; taken?: string[]; thick?: Thick }[] = [];
-  private future: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog; placing?: boolean; taken?: string[]; thick?: Thick }[] = [];
+  private past: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog; placing?: boolean; taken?: string[]; thick?: Thick; syms?: Mirror[] }[] = [];
+  private future: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog; placing?: boolean; taken?: string[]; thick?: Thick; syms?: Mirror[] }[] = [];
   /** What this edit has done so far, for History (as a sketch's steps): Move face, Turn 2 faces, Add detail… */
   private log: FreeformLog = [];
 
@@ -1079,10 +1082,11 @@ export class FreeformTool implements Tool {
           },
         });
       items.push(
-        { type: "number", label: "Thickness", value: this.thickness, kind: "length", min: 0, onInput: (v) => ((this.thickness = Math.max(0, v)), this.note("Thickness", false), this.drawThick(), this.panelHint()) },
+        { type: "number", label: "Thickness", value: this.thickness, kind: "length", min: 0, onInput: (v) => (this.rememberSetting("Thickness"), (this.thickness = Math.max(0, v)), this.note("Thickness", false), this.drawThick(), this.panelHint()) },
         // (Named for what it sets - Direction, small over the way chosen: "Up" alone on the line didn't say what went
         // up, and the name alone didn't say which way.)
         { type: "choice", label: "Direction", options: [{ id: "up", label: "Up" }, { id: "down", label: "Down" }, { id: "both", label: "Symmetric" }], value: this.thickSide, onChange: (v) => {
+            this.rememberSetting("Direction");
             this.thickSide = v as typeof this.thickSide;
             // A side picked with no thickness yet makes it solid (2 thick), not nothing.
             if (!(this.thickness > 0)) this.thickness = 2;
@@ -1096,6 +1100,7 @@ export class FreeformTool implements Tool {
           label: "Round edge",
           value: this.thickRound,
           onChange: (on: boolean) => {
+            this.rememberSetting("Round edge");
             this.thickRound = on;
             this.note(on ? "Round edge" : "Square edge", false);
             this.drawThick();
@@ -1218,6 +1223,7 @@ export class FreeformTool implements Tool {
         id: "round",
         label: this.thickRound ? "Round edge ✓" : "Round edge",
         run: () => {
+          this.rememberSetting("Round edge");
           this.thickRound = !this.thickRound;
           this.note(this.thickRound ? "Round edge" : "Square edge", false);
           this.drawThick();
@@ -1595,13 +1601,16 @@ export class FreeformTool implements Tool {
       ];
     if (l.kind === "shape") {
       const round = l.prim !== "box";
+      // A ring's tube at most half its diameter across, so it has its hole: thicker, the ring passed through itself
+      // (red, and Done refused) - a diameter typed under twice the thickness takes the thickness down with it.
+      const tube = (d: number, t: number) => (l.prim === "torus" ? Math.min(t, d * 0.5) : t);
       const out: PanelItem[] = [
-        { type: "number", label: round ? "Diameter" : "Width", value: l.size[0], kind: "length", min: 0.01, onInput: (v) => (this.setLive({ size: round ? [v, v, l.prim === "sphere" ? v : l.size[2]] : [v, l.size[1], l.size[2]] }), this.frameSoon()) },
+        { type: "number", label: round ? "Diameter" : "Width", value: l.size[0], kind: "length", min: 0.01, onInput: (v) => (this.setLive({ size: round ? [v, v, l.prim === "sphere" ? v : tube(v, l.size[2])] : [v, l.size[1], l.size[2]] }), l.prim === "torus" && this.app.ui.updatePanelValues([v, tube(v, l.size[2])]), this.frameSoon()) },
       ];
       if (l.prim === "box") out.push({ type: "number", label: "Depth", value: l.size[1], kind: "length", min: 0.01, onInput: (v) => (this.setLive({ size: [l.size[0], v, l.size[2]] }), this.frameSoon()) });
       // A ring: how thick its tube is, and how many faces round the tube.
       if (l.prim === "torus") {
-        out.push({ type: "number", label: "Thickness", value: l.size[2], kind: "length", min: 0.01, onInput: (v) => (this.setLive({ size: [l.size[0], l.size[1], Math.min(v, l.size[0] * 0.98)] }), this.frameSoon()) });
+        out.push({ type: "number", label: "Thickness", value: l.size[2], kind: "length", min: 0.01, onInput: (v) => (this.setLive({ size: [l.size[0], l.size[1], tube(l.size[0], v)] }), this.frameSoon()) });
         out.push({ type: "slider", label: "Rows", value: l.rows, min: 2, max: 6, step: 1, onInput: (v) => this.setLive({ rows: v }) });
       } else if (l.prim !== "sphere") {
         out.push({ type: "number", label: "Height", value: l.size[2], kind: "length", min: 0.01, onInput: (v) => (this.setLive({ size: [l.size[0], l.size[1], v] }), this.frameSoon()) });
@@ -2447,6 +2456,8 @@ export class FreeformTool implements Tool {
     if (part.kind === "center" && this.xform === "move") {
       if (this.after) this.closeBox();
       this.pivotDrag = true;
+      this.pivotFrom = p;
+      this.pivotMoved = false;
       this.pivotOn = null;
       this.gimbal.setHot(part);
       return true;
@@ -2509,7 +2520,7 @@ export class FreeformTool implements Tool {
     if (this.xform === "scale" && (part.kind === "axis" || part.kind === "center")) {
       const c = view.toScreen(dr.center);
       if (!c) return;
-      let f = part.kind === "axis" ? (dr.r0 + axisDrag(view, dr.center, this.axes[part.i], dr.from, p) / view.cam.worldPerPixel(view.height)) / dr.r0 : Math.hypot(p.x - c[0], p.y - c[1]) / dr.r0;
+      let f = part.kind === "axis" ? axisFactor(view, dr.center, this.axes[part.i], dr.from, p, dr.r0) : Math.hypot(p.x - c[0], p.y - c[1]) / dr.r0;
       f = Math.max(0.01, p.shift ? f : Math.round(f * 100) / 100);
       this.scaleBy(part.kind === "axis" && !this.scaleUniform ? ([0, 1, 2].map((i) => (i === part.i ? f : 1)) as Vec3) : [f, f, f]);
       this.boxAt(p, `×${f.toFixed(2)}`);
@@ -2531,12 +2542,8 @@ export class FreeformTool implements Tool {
       this.boxAt(p, fmtLen(len(dr.d)));
     } else if (part.kind === "ring") {
       const axis = this.axes[part.i];
-      const c = view.toScreen(dr.center);
-      if (!c) return;
-      const ang = (q: { x: number; y: number }) => Math.atan2(q.y - c[1], q.x - c[0]);
-      const facing = dot(axis, view.cam.viewDir().toArray() as Vec3) < 0 ? 1 : -1;
-      let deg = ((-(ang(p) - ang(dr.from)) * 180) / Math.PI) * facing;
-      deg = ((deg + 540) % 360) - 180;
+      if (!view.toScreen(dr.center)) return;
+      const deg = ringTurn(view, dr.center, axis, dr.from, p);
       const total = p.shift ? deg : Math.round(deg);
       this.apply([0, 0, 0], total);
       this.boxAt(p, `${total}°`);
@@ -2548,6 +2555,11 @@ export class FreeformTool implements Tool {
     const view = this.app.view;
     const g = this.gimbal;
     if (!g) return;
+    // (A hand's tremble on the dot is no drag of it: as far as a tap may roll elsewhere in the app, a finger's 10 px.
+    // At 4 for all, a finger's tap there to let go of the pick moved the dot instead.)
+    const f = this.pivotFrom;
+    if (!this.pivotMoved && f && Math.hypot(p.x - f.x, p.y - f.y) < (TAP_SLOP[f.type] ?? 4)) return;
+    this.pivotMoved = true;
     const hit = this.pickAt(p);
     const V = this.cage.verts;
     let at: Vec3 | null = null;
@@ -2654,6 +2666,7 @@ export class FreeformTool implements Tool {
       this.app.ui.toast("At that angle to the mirror there the images would repeat without end - pick a plane square to it (or at 45 or 60 degrees)", "error");
       return false;
     }
+    this.rememberSetting("Symmetry");
     this.syms = all;
     this.symCache = null;
     this.note("Symmetry", false);
@@ -2815,6 +2828,7 @@ export class FreeformTool implements Tool {
 
   /** Symmetry off: every plane gone. */
   private symOff(): void {
+    if (this.syms.length) this.rememberSetting("Symmetry off");
     this.syms = [];
     this.symCache = null;
     this.drawSymPlane();
@@ -2876,10 +2890,48 @@ export class FreeformTool implements Tool {
     this.app.view.requestRender();
   }
 
+  /**
+   * A second finger came down (to turn or zoom the view): the drag begun on the gimbal or the picked faces is taken
+   * back, and nothing is tapped. (Let go as a drop, a press on the gimbal that had not moved yet picked or unpicked
+   * what lay under it, and one that had kept its half move as a change.)
+   */
+  breakOff(): void {
+    if (this.pivotDrag) {
+      this.pivotDrag = false;
+      this.pivotFrom = null;
+      this.pivotOn = null;
+      this.hovered = null;
+      this.app.ui.setLabel(0, 0, null);
+      this.gimbal?.setHot(null);
+      this.drawMarks();
+      return;
+    }
+    if (!this.dragging) return;
+    this.dragging = null;
+    this.typing.reset();
+    this.typing.hideBox();
+    this.app.ui.setLabel(0, 0, null);
+    this.gimbal?.setHot(null);
+    // (The press kept the shape as it was, as a step to undo: that is where it goes back to.)
+    const prev = this.past.pop();
+    if (prev) this.restore(prev);
+    this.placeGimbal();
+  }
+
   /** `keep`: the value box stays (let go of the drag); Enter typed into it finishes it, box and all. */
   up(_p?: ToolPointer, keep = true): void {
     if (this.pivotDrag) {
       this.pivotDrag = false;
+      // Pressed and let go without dragging it: a tap on what is under it, as on the gimbal's other parts. (The dot
+      // sits on what is picked - a point, the middle of an edge or a face - and a tap there to let go of it, or for
+      // the face behind, did nothing.)
+      const from = this.pivotFrom;
+      this.pivotFrom = null;
+      if (!this.pivotMoved && from) {
+        this.gimbal?.setHot(null);
+        if (this.pickAt(from)) this.tap(from);
+        return;
+      }
       this.app.ui.setLabel(0, 0, null);
       this.hovered = null;
       this.drawMarks();
@@ -3096,11 +3148,23 @@ export class FreeformTool implements Tool {
   private remember(): void {
     this.live = null;
     this.symCache = null;
-    this.past.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log), placing: this.placing, taken: this.taken.slice(), thick: this.thickNow() });
+    this.past.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log), placing: this.placing, taken: this.taken.slice(), thick: this.thickNow(), syms: this.syms.slice() });
     if (this.past.length > 100) this.past.shift();
     this.future = [];
     this.app.refreshUndo();
   }
+  /**
+   * Keep things as they are before a setting changes (Thickness, Direction, Round edge, a mirror): Undo goes back to
+   * it. A new shape's size boxes stay. A value typed on in the same box is the same step.
+   */
+  private rememberSetting(what: string): void {
+    if (this.settingStep?.what === what && this.settingStep.at === this.past.length) return;
+    const live = this.live;
+    this.remember();
+    this.live = live;
+    this.settingStep = what === "Thickness" ? { what, at: this.past.length } : null;
+  }
+  private settingStep: { what: string; at: number } | null = null;
   private thickNow(): Thick {
     return { thickness: this.thickness, thickSide: this.thickSide, thickRound: this.thickRound };
   }
@@ -3114,7 +3178,10 @@ export class FreeformTool implements Tool {
     const prev = !this.dragging && this.past.pop();
     if (!prev) return false;
     this.live = null;
-    this.future.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log), placing: this.placing, taken: this.taken.slice(), thick: this.thickNow() });
+    // (A Thickness typed after this is a step of its own, not more of the one typed before: it was, and Redo then
+    // brought back what was undone over it.)
+    this.settingStep = null;
+    this.future.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log), placing: this.placing, taken: this.taken.slice(), thick: this.thickNow(), syms: this.syms.slice() });
     this.restore(prev);
     return true;
   }
@@ -3122,18 +3189,25 @@ export class FreeformTool implements Tool {
     const next = !this.dragging && this.future.pop();
     if (!next) return false;
     this.live = null;
-    this.past.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log), placing: this.placing, taken: this.taken.slice(), thick: this.thickNow() });
+    this.settingStep = null;
+    this.past.push({ cage: structuredClone(this.cage), picks: structuredClone(this.picks), follows: this.follows.slice(), log: structuredClone(this.log), placing: this.placing, taken: this.taken.slice(), thick: this.thickNow(), syms: this.syms.slice() });
     this.restore(next);
     return true;
   }
-  private restore(st: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog; placing?: boolean; taken?: string[]; thick?: Thick }): void {
+  private restore(st: { cage: Cage; picks: Pick[]; follows?: Follow[]; log?: FreeformLog; placing?: boolean; taken?: string[]; thick?: Thick; syms?: Mirror[] }): void {
     this.cage = st.cage;
     if (st.taken && st.taken.join() !== this.taken.join()) {
       this.taken = st.taken;
       this.hideTaken();
-      // (A shape taken in brings its thickness to one that had none: taken out again, that goes too. It stayed, and
-      // Done gave the surface a thickness it never had.)
-      if (st.thick) ({ thickness: this.thickness, thickSide: this.thickSide, thickRound: this.thickRound } = st.thick);
+    }
+    // (A shape taken in brings its thickness to one that had none: taken out again, that goes too. It stayed, and
+    // Done gave the surface a thickness it never had. The thickness, its way and its edge, and the mirrors, are as they
+    // were too: they were not taken back by Undo.)
+    if (st.thick) ({ thickness: this.thickness, thickSide: this.thickSide, thickRound: this.thickRound } = st.thick);
+    if (st.syms) {
+      this.syms = st.syms.slice();
+      this.symCache = null;
+      this.drawSymPlane();
     }
     this.picks = st.picks;
     // (Whether a piece was still being put in place then. Undo straight after Add left that on with nothing to
@@ -3389,6 +3463,16 @@ export class FreeformTool implements Tool {
       if (this.addBase) return (this.stopAddPlane(), true);
       if (this.fillLoop || this.fillFaces) return (this.endFillPick(), true);
       if (this.symPicking) return (this.stopSymPick(), true);
+      // A shape being put in place (all of it picked): let go, where it is, to shape - as a tap does. (Its picks went
+      // and it stayed in placing, with only Select on the line.)
+      if (this.placing && this.picks.length) {
+        this.live = null;
+        this.placing = false;
+        this.picks = [];
+        this.selectionChanged();
+        this.app.ui.setHint("Now shape it: tap its points, edges or faces, then drag. The tick makes it a body.");
+        return true;
+      }
       if (this.picks.length) ((this.picks = []), this.selectionChanged());
       else this.cancel();
       return true;
@@ -3399,11 +3483,16 @@ export class FreeformTool implements Tool {
     if ((e.key === "Delete" || e.key === "Backspace") && !this.face && this.picks.some((p) => p.kind === "face")) return (this.deleteSelectedFaces(), true);
     if (e.key.toLowerCase() === "a" && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
-      this.picks = this.cage.verts.map((_, i) => ({ kind: "vert" as const, i }));
-      this.selectionChanged();
-      return true;
+      return this.selectAll();
     }
     return false;
+  }
+
+  /** Ctrl+A: every point of the cage. (The app takes Ctrl+A before the tool's keys: it asks for this.) */
+  selectAll(): boolean {
+    this.picks = this.cage.verts.map((_, i) => ({ kind: "vert" as const, i }));
+    this.selectionChanged();
+    return true;
   }
 
   /**

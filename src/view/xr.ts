@@ -313,6 +313,8 @@ interface Hand {
   hits: XRHitTestSource | null;
   /** The controller the room scan was asked for. */
   asked: XRInputSource | null;
+  /** Takes this hand's listeners off its controller (the browser keeps the same controller from one visit to the next). */
+  off: () => void;
 }
 
 export class VRMode {
@@ -389,7 +391,20 @@ export class VRMode {
 
   async enter(): Promise<void> {
     const xr = xrSystem();
-    if (!xr || this.session) return;
+    // (A second tap while the first is still starting: that one goes on. It asked for a session too, was refused,
+    // took the phone's Exit and photo buttons away from the one starting and said AR can't be shown.)
+    if (!xr || this.session || this.starting) return;
+    this.starting = true;
+    try {
+      await this.start(xr);
+    } finally {
+      this.starting = false;
+    }
+  }
+
+  private starting = false;
+
+  private async start(xr: XRSystemLike): Promise<void> {
     // Passthrough first (the model in your real room), else a plain dark room.
     let session: XRSession | null = null;
     this.passthrough = false;
@@ -536,7 +551,15 @@ export class VRMode {
     const wheel = new Wheel();
     ray.add(wheel.board.mesh);
     this.room.add(ray);
-    const hand: Hand = { side: i === 0 ? "right" : "left", ray, line, wheel, squeezing: false, grabFrom: null, was: [false, false], heldSince: 0, hits: null, asked: null };
+    // (Each listener is taken off at leaving: left on, the next visit's trigger also ran the last visit's, so a tap on
+    // a wheel button moved the model to the ring as well.)
+    const offs: (() => void)[] = [];
+    const on = (type: string, fn: (e: unknown) => void) => {
+      const r = ray as unknown as { addEventListener(t: string, f: (e: unknown) => void): void; removeEventListener(t: string, f: (e: unknown) => void): void };
+      r.addEventListener(type, fn);
+      offs.push(() => r.removeEventListener(type, fn));
+    };
+    const hand: Hand = { side: i === 0 ? "right" : "left", ray, line, wheel, squeezing: false, grabFrom: null, was: [false, false], heldSince: 0, hits: null, asked: null, off: () => offs.forEach((f) => f()) };
     // The card rides above the right hand, the scale above the left (which hand is which comes with the controller).
     const placeCard = () => {
       if (hand.side === "right") {
@@ -549,24 +572,24 @@ export class VRMode {
         this.tape.board.mesh.rotation.x = -0.6;
       }
     };
-    ray.addEventListener("connected", (e) => {
+    on("connected", (e) => {
       const src = (e as unknown as { data?: XRInputSource }).data;
       if (src?.handedness === "left" || src?.handedness === "right") hand.side = src.handedness;
       placeCard();
     });
-    ray.addEventListener("disconnected", () => {
+    on("disconnected", () => {
       hand.hits?.cancel();
       hand.hits = null;
       hand.asked = null;
     });
     placeCard();
     this.hands.push(hand);
-    ray.addEventListener("selectstart", () => this.trigger(hand));
-    ray.addEventListener("squeezestart", () => {
+    on("selectstart", () => this.trigger(hand));
+    on("squeezestart", () => {
       hand.squeezing = true;
       this.startGrab();
     });
-    ray.addEventListener("squeezeend", () => {
+    on("squeezeend", () => {
       hand.squeezing = false;
       this.startGrab();
     });
@@ -1061,6 +1084,7 @@ export class VRMode {
     for (const h of this.hands) {
       h.hits?.cancel();
       h.asked = null;
+      h.off();
       h.ray.removeFromParent();
       h.line.geometry.dispose();
     }

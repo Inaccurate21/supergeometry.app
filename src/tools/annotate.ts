@@ -18,6 +18,15 @@ let newVariable: ((value: string) => Promise<string | null>) | null = null;
 export function dimVariables(create: (value: string) => Promise<string | null>): void {
   newVariable = create;
 }
+/** Saying why Enter was refused in a value box (the app says how: a message). */
+let refused: ((words: string) => void) | null = null;
+export function dimRefusals(say: (words: string) => void): void {
+  refused = say;
+}
+/** Why Enter was refused in another value box by the model (a pattern's count), said the same way. */
+export function sayRefused(words: string): void {
+  refused?.(words);
+}
 
 /** Dashed line a→b with screen-constant arrowheads at both ends. */
 class DimLine {
@@ -204,7 +213,16 @@ export class DimWidget {
     });
     this.input.addEventListener("keydown", (e) => {
       e.stopPropagation();
-      if (e.key === "Enter") opts.onCommit?.();
+      if (e.key === "Enter") {
+        // A box left red (a typo, or emptied) is not finished with: the step kept the last value the box could read on
+        // the way, and "25 mn" made a 25 m step (from "25 m"). Said, and the tool stays open.
+        const text = this.input.value.trim();
+        if (opts.onInput && evaluate(text, this.angle ? "angle" : "length") === null) {
+          this.input.classList.add("invalid");
+          return refused?.(text ? `"${text}" is not ${this.angle ? "an angle" : "a size"}: type a number, a formula or a variable` : `Type ${this.angle ? "an angle" : "a size"} first`);
+        }
+        opts.onCommit?.();
+      }
       if (e.key === "Escape") this.input.blur();
     });
     this.box.append(this.input, el("span", "dim-unit", this.angle ? "°" : UNIT_LABEL[units()]));
@@ -589,6 +607,8 @@ export class PinLayer {
   /** How wide each label is (measured once: this runs every frame). */
   private widths: number[] = [];
   private visible = true;
+  /** The pins of bodies all hidden (by Items or by isolating): not shown, value nor line. */
+  private off: boolean[] = [];
   private host = document.getElementById("pins")!;
   /** The pinned measurements picked (a click on one; Ctrl/Shift+click adds; a box drawn round them): Delete removes them. */
   private picked = new Set<number>();
@@ -685,7 +705,7 @@ export class PinLayer {
     ];
   }
 
-  set(pins: PinDef[], visible: boolean): void {
+  set(pins: PinDef[], visible: boolean, off: boolean[] = []): void {
     this.lines.forEach((l) => (this.group.remove(l.group), l.dispose()));
     this.ext.forEach((l) => (this.group.remove(l), l.geometry.dispose()));
     this.labels.forEach((l) => l.remove());
@@ -693,6 +713,7 @@ export class PinLayer {
     if (pins.length !== this.pins.length) this.picked.clear();
     this.pins = pins.map((p) => ({ ...p }));
     this.visible = visible;
+    this.off = off;
     this.widths = [];
     this.lines = [];
     this.ext = [];
@@ -707,6 +728,7 @@ export class PinLayer {
         this.place(i);
       } else if ((p.a && p.b) || (p.path && p.path.length > 1)) {
         const l = new DimLine(this.view, 0x8fb4ff);
+        l.group.visible = !off[i];
         this.group.add(l.group);
         this.lines[i] = l;
         const mat = new LineBasicMaterial({ color: 0x8fb4ff, depthTest: false, transparent: true, opacity: 0.8 });
@@ -855,7 +877,7 @@ export class PinLayer {
       const s = this.view.toScreen([p.at[0] + o[0], p.at[1] + o[1], p.at[2] + o[2]]);
       const tag = this.labels[i];
       // (The one pointed at shows even with the pinned ones switched off: that is how to tell which it is.)
-      tag.hidden = (!this.visible && i !== this.litAt) || !s;
+      tag.hidden = ((!this.visible || !!this.off[i]) && i !== this.litAt) || !s;
       if (!s || tag.hidden) return;
       const w = (this.widths[i] ||= tag.offsetWidth || 60);
       let y = s[1];

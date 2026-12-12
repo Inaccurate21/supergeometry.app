@@ -65,6 +65,8 @@ export class CameraController {
 
   orbit(dxPx: number, dyPx: number): void {
     this.animation = null;
+    // (Where the turning centre is on screen, to keep it there.)
+    const at = this.pivot ? this.pivot.clone().applyMatrix4(this.camera.matrixWorldInverse) : null;
     this.endFlat();
     // A rolled view (by hand, by the view cube's arrows, to face a tilted plane) comes level again as it is turned:
     // over its first moves, not at a jump.
@@ -87,6 +89,15 @@ export class CameraController {
       this.target.copy(this.pivot).add(rel);
     }
     this.update();
+    // A rolled view coming level turns about the middle of the screen: the turning centre went round it, the model
+    // swinging away from under the finger. It is moved back sideways to where it was on screen (its depth is the same).
+    if (at && this.pivot) {
+      const now = this.pivot.clone().applyMatrix4(this.camera.matrixWorldInverse);
+      const right = new Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0);
+      const up = new Vector3().setFromMatrixColumn(this.camera.matrixWorld, 1);
+      this.target.addScaledVector(right, now.x - at.x).addScaledVector(up, now.y - at.y);
+      this.update();
+    }
   }
 
   /** Pan so the scene follows the pointer. */
@@ -102,8 +113,9 @@ export class CameraController {
   /** factor < 1 zooms in. `toward` keeps that world point under the pointer. */
   zoom(factor: number, toward?: Vector3): void {
     this.animation = null;
-    // 0.001 mm … 1 000 000 mm scenes.
-    const newDist = MathUtils.clamp(this.distance * factor, 0.005, 5e6);
+    // 0.001 mm … 1 000 000 mm scenes. (A view fitted to a model bigger or smaller than that zooms on from there: a
+    // zoom out from a 4 km site plan jumped in to 5 km away, a zoom in on a speck jumped out.)
+    const newDist = MathUtils.clamp(this.distance * factor, Math.min(0.005, this.distance), Math.max(5e6, this.distance));
     // A point far off (the ground at the horizon, a bad hit) would fling the
     // target away: zoom straight in instead.
     if (toward && (!Number.isFinite(toward.x + toward.y + toward.z) || toward.distanceTo(this.target) > this.distance * 20)) toward = undefined;
@@ -245,13 +257,21 @@ export class CameraController {
         const sy = (1 - v.dot(up) / (depth * tanV)) / 2;
         x0 = Math.min(x0, sx), x1 = Math.max(x1, sx), y0 = Math.min(y0, sy), y1 = Math.max(y1, sy);
       }
+      // A box that spans less on screen than the least size it is given across (a point, a line seen end on): framed
+      // as first worked out. (Corrected, it spanned nothing however close: the view was taken ever closer, to 1e-64 mm,
+      // or past the line's near end.)
+      if (x1 - x0 < (s * 0.02) / (near * tanH) && y1 - y0 < (s * 0.02) / (near * tanV)) break;
       const k = Math.max((x1 - x0) / (fw / 1.12), (y1 - y0) / (fh / 1.12), 1e-6, noZoomIn ? to.distance / dest.distance : 0);
       const dx = (x0 + x1) / 2 - fx, dy = (y0 + y1) / 2 - fy;
       if (Math.abs(k - 1) < 0.01 && Math.abs(dx) < 0.002 && Math.abs(dy) < 0.002) break;
       // The extremes are mostly the near corners: they move by the shift over their own depth.
       dest.target.addScaledVector(right, dx * 2 * near * tanH).addScaledVector(up, -dy * 2 * near * tanV);
-      dest.distance *= k;
+      // (In perspective the nearest corners are what grow and shrink on screen: the view goes nearer or farther by their
+      // depth, not by the whole distance. Scaled by the whole distance, a tall post seen from the top was thrown
+      // kilometres away, or the camera put inside it, and a ruler seen from a little below was left small.)
+      dest.distance += (k - 1) * (this.ortho ? dest.distance : near);
     }
+    if (noZoomIn) dest.distance = Math.max(dest.distance, to.distance);
     if (animate) this.go(dest);
     else this.applyState(dest);
   }
@@ -288,7 +308,8 @@ export class CameraController {
   }
 
   savedView(name: string): SavedView {
-    return { name, target: this.target.toArray() as Vec3, distance: this.distance, azimuth: this.azimuth, elevation: this.elevation, ortho: this.ortho };
+    // (A view rotated 90 degrees keeps its turn: it came back level.)
+    return { name, target: this.target.toArray() as Vec3, distance: this.distance, azimuth: this.azimuth, elevation: this.elevation, ortho: this.ortho, ...(this.roll ? { roll: this.roll } : {}) };
   }
 
   /**
@@ -316,9 +337,11 @@ export class CameraController {
   static readonly FOV = FOV;
 
   restore(v: SavedView): void {
-    this.flatForNow = false;
-    this.ortho = v.ortho;
-    this.go({ target: new Vector3(...v.target), distance: v.distance, azimuth: v.azimuth, elevation: v.elevation, roll: 0 });
+    // Saved flat: flat until it is turned, as a view of the cube's is. (It stayed flat when turned, and went to
+    // perspective at the next change to the model, turned or not.) Orthographic chosen in Settings stays so.
+    if (v.ortho) this.flatUntilTurned();
+    else this.endFlat();
+    this.go({ target: new Vector3(...v.target), distance: v.distance, azimuth: v.azimuth, elevation: v.elevation, roll: Number.isFinite(v.roll) ? v.roll! : 0 });
   }
 
   /** Where the view is heading now, to come back to with `back` (a view cube double tap undoes its first tap's turn). */

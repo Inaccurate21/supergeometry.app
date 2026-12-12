@@ -44,7 +44,8 @@ function googleFramed(path: string, q: URLSearchParams): string {
 export function pageFor(text: string): { src: string; shown: string; video?: "youtube" | "vimeo" } | { refuse: string; shown: string; open?: string } {
   let t = text.trim();
   if (!t) return { refuse: "Type a page's address or words to search for (Google), or paste a video's link (YouTube, Vimeo).", shown: "" };
-  if (!/^[a-z][a-z0-9+.-]*:/i.test(t)) {
+  // (An address with a port and no "https://" - example.com:8080 - is not a scheme of its own.)
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(t) || /^[\w-]+(\.[\w-]+)+:\d+([/?#]|$)/.test(t)) {
     // Words, not an address: searched with Google, in the form of it that may be shown inside a page.
     if (/\s/.test(t) || !/\.[a-z]{2,}/i.test(t)) return { src: googleFramed("/search", new URLSearchParams({ q: t })), shown: t };
     t = `https://${t}`;
@@ -57,16 +58,21 @@ export function pageFor(text: string): { src: string; shown: string; video?: "yo
   }
   if (u.protocol !== "https:" && u.protocol !== "http:") return { refuse: "Only web pages (http, https) open here.", shown: text };
   const host = u.hostname.replace(/^(www|m|music)\./, "");
+  // (YouTube's own host and its parts: another site whose name merely ends in "youtube.com" is not it.)
+  const youTube = host === "youtube.com" || host.endsWith(".youtube.com");
   // A YouTube video (watch, youtu.be, shorts, live, embed): its own player, which may be shown in a page.
   const yt =
-    host === "youtu.be" ? u.pathname.slice(1).split("/")[0] : host.endsWith("youtube.com") ? (u.searchParams.get("v") ?? u.pathname.match(/^\/(?:shorts|live|embed|v)\/([\w-]{6,})/)?.[1] ?? null) : null;
+    host === "youtu.be" ? u.pathname.slice(1).split("/")[0] : youTube ? (u.searchParams.get("v") ?? u.pathname.match(/^\/(?:shorts|live|embed|v)\/([\w-]{6,})/)?.[1] ?? null) : null;
   if (yt && /^[\w-]{6,}$/.test(yt)) {
-    const start = parseInt(u.searchParams.get("t") ?? u.searchParams.get("start") ?? "", 10);
+    // Where to start: seconds (90, 90s) or hours, minutes and seconds (1m30s, 1h2m3s), in the link or after #t=.
+    const at = u.searchParams.get("t") ?? u.searchParams.get("start") ?? new URLSearchParams(u.hash.slice(1)).get("t") ?? "";
+    const hms = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/.exec(at.trim());
+    const start = hms ? Number(hms[1] ?? 0) * 3600 + Number(hms[2] ?? 0) * 60 + Number(hms[3] ?? 0) : parseInt(at, 10);
     const list = u.searchParams.get("list");
     const q = new URLSearchParams({ autoplay: "1", rel: "0", ...(start > 0 ? { start: String(start) } : {}), ...(list ? { list } : {}) });
     return { src: `https://www.youtube.com/embed/${yt}?${q}`, shown: u.href, video: "youtube" };
   }
-  if (host.endsWith("youtube.com"))
+  if (youTube)
     return {
       refuse: "YouTube won't show its pages inside another page. Find the video in a tab of its own, then copy its link (Share › Copy) and paste it here: it plays in this window, full screen too.",
       shown: u.href,
@@ -111,9 +117,14 @@ export class WebWindow {
     try {
       const raw = localStorage.getItem(KEY);
       if (raw) {
-        const k = JSON.parse(raw) as Saved;
+        const k = JSON.parse(raw) as Partial<Saved>;
         // (Kept as parts of the screen: a phone turned, a window resized since.)
-        this.s = { ...this.s, ...k, x: k.x * innerWidth, y: k.y * innerHeight };
+        const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : NaN);
+        const at = { x: n(k.x) * innerWidth, y: n(k.y) * innerHeight, w: n(k.w), h: n(k.h) };
+        // (A place or size that isn't a number: the window opens where a new one does. It opened nowhere in
+        // particular and could not be dragged, and an address that isn't text stopped it opening.)
+        const sound = Object.values(at).every(Number.isFinite);
+        this.s = { url: typeof k.url === "string" ? k.url : "", ...(sound ? at : { x: 0, y: 0, w: 0, h: 0 }), min: k.min === true, open: k.open === true };
       }
     } catch {
       // nothing kept

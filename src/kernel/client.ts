@@ -26,6 +26,14 @@ export class KernelClient {
   private regenQueued: { features: Feature[]; saved: boolean; resolve: (r: RegenResult | null) => void } | null = null;
   /** The last answer's meshes by key: the worker sends a mesh once, then just its key. */
   private meshes = new Map<number, BodyMesh>();
+  /**
+   * Every engine counts its mesh keys from 1, and the view keeps what it drew for a body whose key is the same: a
+   * fresh engine (after Stop, after the engine died, a spare swapped in) gave a changed body the key the old engine
+   * had given it before, and the old shape stayed on screen. The page's keys are the engine's plus this, new for
+   * each engine.
+   */
+  private keyBase = 0;
+  private static engines = 0;
 
   /**
    * The engine's memory never shrinks: what a step frees is used again by
@@ -151,22 +159,60 @@ export class KernelClient {
   };
 
   private start(): void {
+    // (None can be started: see watchDeath.)
+    if (this.dead) {
+      this.ready = Promise.reject(new Error(KernelClient.DEAD));
+      this.ready.catch(() => {});
+      return;
+    }
     // A fresh worker sends every mesh again.
     this.meshes = new Map();
+    this.keyBase = ++KernelClient.engines * 2 ** 32;
     this.worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
     this.worker.onmessage = this.handler;
-    // The engine died without an answer (out of memory, a fault outside any step): what waits on it would wait for
-    // ever, and "Working…" with it. Everything waiting ends, and a fresh engine is started.
+    this.watchDeath(this.worker);
     const worker = this.worker;
+    this.ready = this.call({ type: "init" }).then((r) => {
+      if (r.type === "error") throw new Error(r.message);
+      this.up.add(worker);
+      this.deadStarts = 0;
+    });
+    // (Nobody may be waiting for this one: a refusal is not left unhandled.)
+    this.ready.catch(() => {});
+  }
+
+  /** Engines that answered that they were ready. */
+  private up = new WeakSet<Worker>();
+  /** Engines in a row that died before they were ready. */
+  private deadStarts = 0;
+  /** No engine can be started (see watchDeath): every call ends at once, with DEAD. */
+  private dead = false;
+  static DEAD = "The geometry engine could not be started";
+  /** Told when no engine can be started (the page must be loaded again). */
+  onDead: (() => void) | null = null;
+
+  /**
+   * The engine died without an answer (out of memory, a fault outside any step): what waits on it would wait for
+   * ever, and "Working…" with it. Everything waiting ends, and a fresh engine is started. (A spare swapped in is
+   * watched the same: it was not, and an engine that died after a swap left the page working for good.)
+   */
+  private watchDeath(worker: Worker): void {
     worker.onerror = (e) => {
       if (worker !== this.worker) return;
+      // Three engines in a row that died before they were ready (the engine's file could not be loaded: offline
+      // with it not kept, or a browser that cannot run it): no more are started. One was started after another
+      // without end, each saying the engine had stopped and was started again.
+      if (!this.up.has(worker) && ++this.deadStarts >= 3) {
+        console.error(`${KernelClient.DEAD}:`, e.message);
+        this.dead = true;
+        this.hardStop();
+        this.onDead?.();
+        return;
+      }
       console.error("The geometry engine stopped:", e.message);
       this.hardStop();
       this.onLost?.();
     };
-    this.ready = this.call({ type: "init" }).then((r) => {
-      if (r.type === "error") throw new Error(r.message);
-    });
   }
 
   /** A spare engine, given the last saved project (and the last preview): it's ready to take over. */
@@ -178,6 +224,12 @@ export class KernelClient {
     let n = 0;
     const waiting = new Map<number, (r: Response) => void>();
     worker.onmessage = (e: MessageEvent<Envelope<Response>>) => waiting.get(e.data.id)?.(e.data.msg);
+    // A spare that dies while it gets ready is let go: another is got ready when it is needed. (It stayed the spare,
+    // never ready, and no other was ever started: the engine in use grew on for the rest of the session.)
+    worker.onerror = () => {
+      worker.terminate();
+      if (this.spare === spare) this.spare = null;
+    };
     const ask = (msg: Request) =>
       new Promise<Response>((resolve) => {
         waiting.set(++n, resolve);
@@ -218,9 +270,12 @@ export class KernelClient {
     this.worker.terminate();
     this.worker = s.worker;
     this.worker.onmessage = this.handler;
+    this.watchDeath(this.worker);
+    this.up.add(this.worker);
     this.ready = Promise.resolve();
     // It sends meshes it already sent (to us, while warming) as keys only.
-    this.meshes = new Map(s.bodies.map((b) => [b.key, b]));
+    const base = (this.keyBase = ++KernelClient.engines * 2 ** 32);
+    this.meshes = new Map(s.bodies.map((b) => [base + b.key, { ...b, key: base + b.key }]));
   }
 
   /**
@@ -309,6 +364,7 @@ export class KernelClient {
   }
 
   private call(msg: Request): Promise<Response> {
+    if (this.dead) return Promise.resolve({ type: "error", message: KernelClient.DEAD } as Response);
     const id = this.nextId++;
     if (this.pending.size === 0) this.onBusy?.(true);
     return new Promise((resolve) => {
@@ -437,8 +493,9 @@ export class KernelClient {
   /** Meshes sent as their key only (unchanged bodies): the ones the page has. */
   private withMeshes(result: RegenResult): RegenResult {
     const bodies = result.bodies.map((b) => {
-      if (!(b as { same?: boolean }).same) return b;
-      const had = this.meshes.get(b.key)!;
+      const key = this.keyBase + b.key;
+      if (!(b as { same?: boolean }).same) return { ...b, key };
+      const had = this.meshes.get(key)!;
       // (The same object when nothing about it changed: the view keeps what it drew.)
       return had.id === b.id && had.name === b.name ? had : { ...had, id: b.id, name: b.name };
     });

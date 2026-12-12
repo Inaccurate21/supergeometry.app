@@ -126,12 +126,14 @@ class Numpad {
       b.textContent = k;
       b.className = cls || (k === "↵" ? "np-enter" : k === "ƒx" ? "np-fx" : "");
       let downId: number | null = null;
+      let downAt = [0, 0];
       // Keep the focus where it is (and stop iOS from zooming, selecting or
       // sending the tap anywhere else).
       b.addEventListener("pointerdown", (e) => {
         e.preventDefault();
         e.stopPropagation();
         downId = e.pointerId;
+        downAt = [e.clientX, e.clientY];
         b.classList.add("down");
       });
       b.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
@@ -141,6 +143,13 @@ class Numpad {
         b.classList.remove("down");
         if (downId !== e.pointerId) return;
         downId = null;
+        // Slid off the key and let go there: no key. (A finger's touch stays with the key it pressed - its lift comes
+        // here wherever it is, and no leaving below - so the key was typed all the same.)
+        // (A finger rolling as it taps, pressed near the key's edge, still types it: as on the model, under 10 px from
+        // where it came down is a tap. It typed nothing, lifted 7 px past the edge of a phone's 40 px key.)
+        const r = b.getBoundingClientRect();
+        const off = e.clientX < r.left - 6 || e.clientX > r.right + 6 || e.clientY < r.top - 6 || e.clientY > r.bottom + 6;
+        if (off && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) >= 10) return;
         this.press(k);
       });
       b.addEventListener("pointercancel", () => ((downId = null), b.classList.remove("down")));
@@ -192,6 +201,20 @@ class Numpad {
         // click, which was taken for a caret placed by hand: the first key added to the number instead of typing
         // it over.)
         else if (t instanceof HTMLInputElement && t === this.target && !t.dataset.scrubbed && performance.now() - this.openedAt > 450) requestAnimationFrame(() => this.takeCaret(t));
+      },
+      true,
+    );
+    // Typed into by a keyboard while the pad is open on the box (a mouse's selection typed over by the box itself): the
+    // pad's next key adds to that, at the box's caret. (It still typed the whole number over.)
+    document.addEventListener(
+      "input",
+      (e) => {
+        const t = this.target;
+        if (!e.isTrusted || !t || e.target !== t) return;
+        this.fresh = false;
+        this.minusFirst = false;
+        t.classList.remove("np-all");
+        if (t.selectionStart !== null) [this.selStart, this.selEnd] = [t.selectionStart, t.selectionEnd ?? t.selectionStart];
       },
       true,
     );
@@ -355,6 +378,9 @@ class Numpad {
     // The box went away (its tool finished): nothing to type into.
     if (!t || !t.isConnected) return this.close();
     let v = t.value;
+    // (A keyboard used beside the pad moved the box's caret - typed there, or arrows: the pad's keys go there too. They
+    // went where the pad's last key was: 5, then 1 and 2 typed on the keyboard, then 3 on the pad gave 132.)
+    if (!this.fresh && this.selStart === this.selEnd && document.activeElement === t && t.selectionStart !== null && t.selectionStart === t.selectionEnd) this.selStart = this.selEnd = t.selectionStart;
     let s = Math.min(this.selStart, v.length);
     let e = Math.min(this.selEnd, v.length);
     // First key after opening: a digit or point types over the number (a
@@ -370,6 +396,7 @@ class Numpad {
     // still flips the sign.)
     if (this.minusFirst && (k === "." || /^\d$/.test(k))) [v, s, e] = ["-", 1, 1];
     this.minusFirst = this.fresh && k === "−" && !this.fx;
+    const wasFresh = this.fresh;
     if (k !== "↵") {
       this.fresh = false;
       typedInto(t);
@@ -387,9 +414,13 @@ class Numpad {
     } else if (k === "−" && this.fx) {
       put("-");
     } else if (k === "−") {
-      // Flip the sign of the whole value.
-      v = v.startsWith("-") ? v.slice(1) : `-${v}`;
-      s = e = v.length;
+      // Flip the sign of the whole value. (A caret put in the number stays where it was in it: it went to the end, and
+      // the next key went there.)
+      const neg = v.startsWith("-");
+      v = neg ? v.slice(1) : `-${v}`;
+      const d = neg ? -1 : 1;
+      if (wasFresh) s = e = v.length;
+      else [s, e] = [Math.max(0, s + d), Math.max(0, e + d)];
     } else if (k === "↵") {
       // Only now does the value count: the box hears it, then Enter.
       t.dispatchEvent(new Event("input", { bubbles: true }));
@@ -419,6 +450,8 @@ class Numpad {
       return;
     } else if (k === "×") put("*");
     else if (k === "+" || k === "/") put(k);
+    // A second point in one number is not typed (a comma is one too): 2.5 then . and 3 gave 2.5.3, not a number.
+    else if (k === "." && /[.,]/.test((/[\d.,]*$/.exec(v.slice(0, s))?.[0] ?? "") + (/^[\d.,]*/.exec(v.slice(e))?.[0] ?? ""))) return;
     else put(k);
     t.value = v;
     this.selStart = s;

@@ -54,7 +54,7 @@ import { openDrawing } from "../bim/drawing";
 import { EdgeAnglePlaneOp } from "./planeOps";
 import { ImprintOp, ProjectSketchOp, WrapOp } from "./wrapOps";
 import { materialOf } from "../bim/materials";
-import { bodiesOf, edgeRefOf, faceRefOf, hitToSel, oppositeFace, sameSel, sourceFrame, sourcesOf, viewMenu, type AppContext, type Sel, type Tool } from "./tool";
+import { bodiesOf, edgeRefOf, edgesOfFace, faceRefOf, hitToSel, oppositeFace, sameSel, sourceFrame, sourcesOf, viewMenu, type AppContext, type Sel, type Tool } from "./tool";
 
 /** How faded an opacity is, as the Fade list names it ("40%"). */
 const seeThrough = (opacity: number) => `${Math.round((1 - opacity) * 100)}%`;
@@ -773,7 +773,8 @@ export class SelectTool implements Tool {
         this.copyToggle = new CopyToggle(this.app.view, () => g.origin);
       }
     } else if (first.kind === "edge") {
-      const all = this.edgeRefs();
+      // (Not on a round face's seam: nothing there to round.)
+      const all = sel.flatMap((x) => (x.kind === "edge" && !this.app.view.body(x.body)?.edges[x.edge]?.seam ? [edgeRefOf(this.app, x)!].filter(Boolean) : []));
       const e = all[all.length - 1];
       // An edge's most likely next step is rounding it: the fillet's dot is
       // ready to drag, and a number typed is the radius. Moving a straight
@@ -1234,9 +1235,13 @@ export class SelectTool implements Tool {
     // view) and its list stays open - the selection's edge numbers then point at the preview's
     // edges, and "Drag / type" picked two other edges (rounding the valve's creases failed).
     const picked = this.edgeRefs();
+    // What can be rounded: not a round face's seam (no corner there - the step said an edge it was built on is gone).
+    const seam = (x: Sel) => x.kind === "edge" && !!app.view.body(x.body)?.edges[x.edge]?.seam;
+    const roundable = this.app.selection.flatMap((x) => (x.kind === "edge" && !seam(x) ? [edgeRefOf(app, x)!].filter(Boolean) : []));
+    const seams = !roundable.length ? { disabled: true, why: "Needs an edge with a corner: a seam is where a round face starts and ends" } : {};
     // (The edge picked last first: the tool's dot and its size are at that one.)
     const refs = () => {
-      const all = picked.map((r) => ({ ...r }));
+      const all = roundable.map((r) => ({ ...r }));
       return all.length > 1 ? [all[all.length - 1], ...all.slice(0, -1)] : all;
     };
     const ref = picked[0];
@@ -1253,8 +1258,8 @@ export class SelectTool implements Tool {
           }
         : {};
     return [
-      { id: "fillet", label: "Fillet", icon: "fillet", shortcut: "F", active: true, run: () => app.setTool(new EdgeOp(app, "fillet", refs())), ...sized("fillet") },
-      { id: "chamfer", label: "Chamfer", icon: "chamfer", shortcut: "C", run: () => app.setTool(new EdgeOp(app, "chamfer", refs())), ...sized("chamfer") },
+      { id: "fillet", label: "Fillet", icon: "fillet", shortcut: "F", active: true, run: () => app.setTool(new EdgeOp(app, "fillet", refs())), ...sized("fillet"), ...seams },
+      { id: "chamfer", label: "Chamfer", icon: "chamfer", shortcut: "C", run: () => app.setTool(new EdgeOp(app, "chamfer", refs())), ...sized("chamfer"), ...seams },
       // A line on a face, parallel to this edge (the face is tapped next).
       // (Round too: the same curve beside it.)
       // Sheet metal: a flange bent up off the edge (a hem: folded right back).
@@ -1661,7 +1666,10 @@ export class SelectTool implements Tool {
           ? Math.abs((p[0] - f.center[0]) * f.normal[0] + (p[1] - f.center[1]) * f.normal[1] + (p[2] - f.center[2]) * f.normal[2]) < 1e-5
           : !!ax && Math.abs(len(cross(sub(p, ax.origin), ax.dir)) - r) < Math.max(1e-4, r * 1e-4);
       if (!f.plane && !ax) continue;
+      // (Only the face's own edges: a second boss's top at the same height, on that plane too, was rounded with it.)
+      const own = new Set(edgesOfFace(this.app, s.body, s.face));
       b.edges.forEach((e, i) => {
+        if (own.size && !own.has(i)) return;
         // A round face's seam (a straight line along it) is no edge to round.
         if (ax && e.type === "LINE") return;
         if ([e.start, e.end, e.mid].every(onFace)) refs.push(edgeRefOf(this.app, { body: s.body, edge: i })!);
@@ -1673,7 +1681,9 @@ export class SelectTool implements Tool {
 
   /** Fillet/chamfer every edge of the bodies. */
   private edgesOfBodies(kind: "fillet" | "chamfer", bodies: string[]): void {
-    const refs = bodies.flatMap((body) => (this.app.view.body(body)?.edges ?? []).map((_, edge) => edgeRefOf(this.app, { body, edge })!).filter(Boolean));
+    // (Not a round face's seam: no corner there, and the step said an edge it was built on is gone - a cylinder
+    // picked, Fillet failed.)
+    const refs = bodies.flatMap((body) => (this.app.view.body(body)?.edges ?? []).flatMap((e, edge) => (e.seam ? [] : [edgeRefOf(this.app, { body, edge })!])).filter(Boolean));
     if (!refs.length) return this.app.ui.toast("That body has no edges to round");
     this.app.setTool(new EdgeOp(this.app, kind, refs));
   }
@@ -1807,20 +1817,30 @@ export class SelectTool implements Tool {
 
   private deleteProfiles(): void {
     const sel = this.app.selection.filter((s): s is Extract<Sel, { kind: "profile" }> => s.kind === "profile");
-    const sk = sel[0] && this.app.store.find<SketchFeature>(sel[0].sketch);
-    if (!sk) return;
-    const arr = arrangement(this.app.sketchCurves(sk.id));
-    // Remove curves that only bound the selected regions (face outline curves aren't the sketch's).
-    const used = new Map<string, Set<number>>();
-    arr.regions.forEach((r) => {
-      for (const loop of [r.outer, ...r.holes]) for (const ref of loop.pieces) {
-        const src = arr.prims[arr.pieces[ref.piece].prim].src;
-        used.set(src, (used.get(src) ?? new Set()).add(r.index));
-      }
+    // Each sketch's own shapes picked, from each sketch. (Shapes of two sketches picked: the first sketch lost the
+    // shapes with the other's numbers, and the other sketch kept its own.)
+    const out = new Map<string, SketchFeature["entities"]>();
+    for (const id of new Set(sel.map((s) => s.sketch))) {
+      const sk = this.app.store.find<SketchFeature>(id);
+      if (!sk) continue;
+      const arr = arrangement(this.app.sketchCurves(sk.id));
+      // Remove curves that only bound the selected regions (face outline curves aren't the sketch's).
+      const used = new Map<string, Set<number>>();
+      arr.regions.forEach((r) => {
+        for (const loop of [r.outer, ...r.holes]) for (const ref of loop.pieces) {
+          const src = arr.prims[arr.pieces[ref.piece].prim].src;
+          used.set(src, (used.get(src) ?? new Set()).add(r.index));
+        }
+      });
+      const chosen = new Set(sel.filter((s) => s.sketch === id).map((s) => s.region));
+      const doomed = [...used].filter(([, rs]) => [...rs].every((r) => chosen.has(r))).map(([id]) => id);
+      out.set(id, sk.entities.filter((e) => !doomed.includes(e.id)));
+    }
+    if (!out.size) return;
+    // (One undo step for them all.)
+    this.app.store.commit((d) => {
+      d.features = d.features.map((f) => (f.type === "sketch" && out.has(f.id) ? { ...f, entities: out.get(f.id)! } : f));
     });
-    const chosen = new Set(sel.map((s) => s.region));
-    const doomed = [...used].filter(([, rs]) => [...rs].every((r) => chosen.has(r))).map(([id]) => id);
-    this.app.store.update(sk.id, { entities: sk.entities.filter((e) => !doomed.includes(e.id)) });
     this.app.setSelection([]);
   }
 

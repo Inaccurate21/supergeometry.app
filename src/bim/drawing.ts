@@ -6,7 +6,7 @@
 // undoes like any other change. The sheet itself is made in drawingSheet.ts.
 
 import { threadLabel } from "../kernel/threads";
-import { fileNameOf } from "../doc/exportName";
+import { fileNameOf, projectFileName } from "../doc/exportName";
 import type { DimText, DrawingDim, DrawingMark, DrawingNote, DrawingOptions, DrawingShape, GdtKind, LineType, ProjectDoc, ProjectInfo, ViewOrient } from "../doc/types";
 import type { ProjectedView, ViewSpec } from "../kernel/protocol";
 import { icons, type IconName } from "../ui/icons";
@@ -481,12 +481,20 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   close.addEventListener("click", shut);
 
   // ---- Kernel: the views of the bodies drawn.
+  /** The model the views are drawn from (its steps, variables and hidden bodies), and which drawing of them is the latest. */
+  const modelKey = () => JSON.stringify([store.doc.features, store.doc.variables, store.doc.hidden]);
+  let drawnFrom = "";
+  let loading = 0;
   const load = async () => {
+    const gen = ++loading;
+    drawnFrom = modelKey();
     paper.innerHTML = "";
     const status = el("div", "bim-sub", "Measuring the bodies…");
     paper.append(status);
     try {
-      allParts = partsList(app, await measureBodies(app));
+      const props = await measureBodies(app);
+      if (gen !== loading) return;
+      allParts = partsList(app, props);
       parts = drawnParts(allParts, opts().bodies);
       if (!parts.length && allParts.length) {
         // (Made for bodies that were all deleted or hidden since: every body was drawn instead.)
@@ -510,11 +518,13 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       for (const [i, v] of list.entries()) {
         status.textContent = `Drawing the views: ${i + 1} of ${list.length}…`;
         got.push(...(await app.kernel.drawing(store.doc.features as never, [v], parts.map((p) => p.id))));
+        if (gen !== loading) return;
       }
       views = new Map(got.map((v) => [v.id, v]));
       drawnAs.clear();
       for (const v of list) drawnAs.set(v.id, JSON.stringify(v));
     } catch (err) {
+      if (gen !== loading) return;
       paper.innerHTML = "";
       paper.append(el("div", "bim-sub", `The views could not be drawn: ${err instanceof Error ? err.message : String(err)}`));
       return;
@@ -648,7 +658,11 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     return out;
   };
   const off = store.onChange(() => {
-    if (!draft) render();
+    if (draft) return;
+    // The model changed under the sheet (Ctrl+Z here undoes a modelling step too): its views drawn again. They were
+    // left as they were, showing what had been undone until the drawing was opened again.
+    if (drawnFrom && modelKey() !== drawnFrom) return void load();
+    render();
   });
 
   // ---- Where the pointer is on the paper (mm)
@@ -696,6 +710,14 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   let series: { base: DrawingDim; last: P2; n: number } | null = null;
   /** Properties copied from one (as AutoCAD's Match Properties), to put on others. */
   let propClip: Partial<DrawingShape & DrawingNote> | null = null;
+  /** A finger's tap with a tool on, waiting for the finger to lift (a second finger down makes it a pinch, no tap). */
+  let fingerTap: { id: number; q: P2; e: PointerEvent; at: [number, number] } | null = null;
+  /** The drag taken back: what it held stays where it was. */
+  const dropDrag = () => {
+    drag = null;
+    draft = null;
+    render();
+  };
   const pair = (): [[number, number], [number, number]] => {
     const [a, b] = [...fingers.values()];
     return [a, b];
@@ -715,12 +737,9 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     }
     if (fingers.size >= 2) {
       // A second finger: no dragging of what the first one held; the two zoom and move the sheet.
-      if (drag) {
-        drag = null;
-        draft = null;
-        render();
-      }
+      if (drag) dropDrag();
       pan = null;
+      fingerTap = null;
       const [a, b] = pair();
       pinch = { d: Math.hypot(b[0] - a[0], b[1] - a[1]), mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] };
       cancelAnimationFrame(glide);
@@ -788,6 +807,9 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
         return render();
       }
       if (tool === "cloud" && cloudMode === "rect" && !shapePts.length) cloudPress = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      // (A finger's tap is the tool's when it lifts: the first finger of a pinch put a pick or a dimension where it
+      // came down.)
+      if (e.pointerType === "touch") return void (fingerTap = { id: e.pointerId, q, e, at: local(e) });
       return void useTool(q, e);
     }
     const t = e.target as Element;
@@ -834,6 +856,8 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   });
   paper.addEventListener("pointermove", (e) => {
     if (fingers.has(e.pointerId)) fingers.set(e.pointerId, local(e));
+    // (A finger slid away from where it came down: no tap.)
+    if (fingerTap && e.pointerId === fingerTap.id && Math.hypot(local(e)[0] - fingerTap.at[0], local(e)[1] - fingerTap.at[1]) >= 10) fingerTap = null;
     // A mouse or pen over the sheet with a tool on: what a tap would take lights up.
     if (freehand === e.pointerId && tool === "cloud") {
       const q = sheetPoint(e);
@@ -982,6 +1006,12 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   });
   const endDrag = (e: PointerEvent) => {
     fingers.delete(e.pointerId);
+    if (fingerTap && e.pointerId === fingerTap.id) {
+      const t = fingerTap;
+      fingerTap = null;
+      if (tool && e.type !== "pointercancel") useTool(t.q, t.e);
+      return;
+    }
     if (pinch) {
       // The pinch is over once a finger lifts (the other doesn't start a drag).
       if (fingers.size < 2) pinch = null;
@@ -1016,6 +1046,9 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       return;
     }
     if (!drag || e.pointerId !== drag.id) return;
+    // Cut short by the system (a call, a swipe from the edge): the drag is taken back and a tap is no tap. (What was
+    // dragged stayed where the drag broke off, and a dimension pressed with a tool on gave the tool a pick.)
+    if (e.type === "pointercancel") return dropDrag();
     const moved = drag.moved;
     const tap = drag.tap;
     drag = null;
@@ -2636,6 +2669,9 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     new Promise((resolve) => {
       const back = el("div", "dialog-back over-sheet");
       const box = el("form", "dialog");
+      // (A tap beside its boxes: the focus stays in the window, and Escape closes it - it went to the page, and Escape
+      // there closed the sheet under it.)
+      box.tabIndex = -1;
       box.append(el("div", "panel-title", title));
       if (note) box.append(el("div", "dialog-note", note));
       const list = el("div", "dialog-list");
@@ -2724,6 +2760,12 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       return s.trim() && Number.isFinite(v) ? Math.abs(v) * k : undefined;
     };
     const t = kind.value as NonNullable<DimText["tol"]>["kind"] | "none";
+    // A tolerance typed that is not a number ("1e999", "abc"): said, and nothing changed, as the Distance box does. (It
+    // was dropped without a word, the dimension saved with no tolerance.)
+    if (t !== "none") {
+      const bad = ([["Upper", up], ["Lower", down]] as const).find(([, box]) => box.value.trim() && num(box.value) === undefined);
+      if (bad) return app.ui.toast(`${bad[0]} tolerance: "${bad[1].value.trim()}" is not a size - type a number such as 0.1. Nothing was changed.`);
+    }
     const next: DrawingDim = { ...d, prefix: pre.value || undefined, suffix: post.value || undefined, tol: t === "none" ? undefined : { kind: t, up: num(up.value), down: num(down.value) } };
     for (const key of ["prefix", "suffix", "tol"] as const) if (next[key] === undefined) delete next[key];
     set(withDim(opts(), next));
@@ -2765,8 +2807,27 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   };
 
   const onKey = (e: KeyboardEvent) => {
-    // (Not while writing: a leader's words, a note - Enter and Shift+Enter are theirs.)
-    if ((e.target as HTMLElement).closest?.("input, select, textarea, [contenteditable]:not([contenteditable='false'])")) return;
+    // (Typing boxes are editable text, not inputs: an F, a 0, a minus or a plus typed into a note, the title or a
+    // dimension's Distance zoomed the sheet instead, and Backspace there deleted what was picked on the sheet.)
+    const into = e.target as HTMLElement;
+    if (into.closest?.("input, textarea, .dialog") || into.isContentEditable) return;
+    // The rest is the workspace's: the model's own keys behind it are not run from here (a letter opened a modelling
+    // tool behind the sheet, Delete with nothing picked on it deleted the bodies picked in the model). Undo, redo and
+    // save still are.
+    if (!((e.ctrlKey || e.metaKey) && /^[zys]$/i.test(e.key))) e.stopPropagation();
+    // In the middle of a drag: Escape, or Ctrl+Z once it has moved, takes back the drag alone. (It went on, and the
+    // release put it down: after Escape where it was let go, after Ctrl+Z with what was undone back again.) Undo or
+    // redo with nothing moved yet ends the drag and is the app's as ever.
+    if (drag) {
+      const undo = (e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key);
+      if (e.key === "Escape" || (undo && drag.moved && e.key.toLowerCase() === "z" && !e.shiftKey)) {
+        e.preventDefault();
+        e.stopPropagation();
+        return dropDrag();
+      }
+      if (undo) dropDrag();
+    }
+    if (into.closest?.("select")) return;
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
@@ -3377,7 +3438,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   svgBtn.addEventListener("click", () => {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n${sheetOut()}`], { type: "image/svg+xml" }));
-    a.download = `${fileNameOf(`${opts().title} - drawing`)}.svg`;
+    a.download = `${projectFileName(opts().title, "drawing")}.svg`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   });

@@ -172,6 +172,14 @@ export abstract class FeatureOp<F extends Feature> implements Tool {
   protected ready(): boolean {
     return this.slots.every((s) => s.filled());
   }
+  /**
+   * Everything picked and still not ready: the value that stops it, said (null: nothing changed, the tool just closes).
+   * By default a size whose box takes only more than 0 that is 0 (a formula can give it).
+   */
+  protected whyNotReady(): string | null {
+    const bad = this.items().find((i) => i.type === "number" && (i.min ?? 0) > 0 && !(i.value > 0));
+    return bad?.type === "number" ? `${bad.label} must be more than 0` : null;
+  }
   /** Extra panel buttons. */
   protected actions(): ToolItem[] {
     return [];
@@ -190,7 +198,8 @@ export abstract class FeatureOp<F extends Feature> implements Tool {
     this.render();
     this.update();
     this.app.ui.focusPanel();
-    this.steps = [JSON.stringify(this.feature)];
+    this.steps = [this.snapshot()];
+    this.atPress = this.steps[0];
     this.redos = [];
     window.addEventListener("pointerdown", this.onDown, true);
     window.addEventListener("pointerup", this.onUp, true);
@@ -207,17 +216,55 @@ export abstract class FeatureOp<F extends Feature> implements Tool {
   private held = false;
   private settle = 0;
   private restoring = false;
-  private onDown = (): void => void (this.held = true);
+  private onDown = (e: PointerEvent): void => {
+    // (The first finger, the mouse or the pen: a second finger coming down mid-drag is not where the drag began. Nor
+    // is a finger while the pen or the mouse is held - one tapping Undo: it is the first touch all the same, and the
+    // drag was taken back only to where it was then.)
+    if (e.isPrimary !== false && !(this.held && e.pointerType !== this.pressType)) {
+      this.atPress = this.snapshot();
+      this.pressType = e.pointerType;
+    }
+    this.held = true;
+  };
+  /** The kind of pointer whose press `atPress` was taken at. */
+  private pressType = "";
+  /**
+   * The draft as it was when the press that drags a handle came down (the tool's own opening, for a drag that opened
+   * the tool).
+   */
+  private atPress: string | null = null;
+
+  /**
+   * A second finger came down mid-drag, or the system took the touch: the drag is let go and taken back, the draft as
+   * it was when the press began. (The half-dragged value stayed in the tool, and Done kept it.)
+   */
+  breakOff(): void {
+    (this as { up?(): void }).up?.();
+    if (this.atPress && this.atPress !== this.snapshot()) this.restore(this.atPress);
+  }
   private onUp = (): void => {
     this.held = false;
     // (After the tool's own handlers for this lift have run.)
     window.setTimeout(() => this.record(), 0);
   };
 
+  /**
+   * The tool's own fields that hold what was picked beside the draft (an axis, a plane, a direction - the draft has
+   * a stand-in until then): Undo inside the tool puts them back with the draft. (Left as they were, an undone pick
+   * still showed as picked, and the step was made with the stand-in: a split along the XY plane, a turn about Z.)
+   */
+  protected undoKeeps: string[] = [];
+
+  /** The draft, and those fields, as a step. */
+  private snapshot(): string {
+    const self = this as unknown as Record<string, unknown>;
+    return JSON.stringify([this.feature, Object.fromEntries(this.undoKeeps.map((k) => [k, self[k] ?? null]))]);
+  }
+
   /** What the draft is now, as a step - if it differs from the last one. */
   private record(): void {
     if (this.restoring || !this.steps.length) return;
-    const now = JSON.stringify(this.feature);
+    const now = this.snapshot();
     if (now === this.steps[this.steps.length - 1]) return;
     this.steps.push(now);
     if (this.steps.length > 100) this.steps.shift();
@@ -237,8 +284,12 @@ export abstract class FeatureOp<F extends Feature> implements Tool {
     this.restoring = true;
     try {
       const f = this.feature as unknown as Record<string, unknown>;
+      const [draft, kept] = JSON.parse(step) as [Record<string, unknown>, Record<string, unknown>];
       for (const k of Object.keys(f)) delete f[k];
-      Object.assign(f, JSON.parse(step));
+      Object.assign(f, draft);
+      Object.assign(this, kept);
+      // (A pick taken back: the slot waits for it again, as it did.)
+      if (!this.slots[this.active]) this.active = this.slots.findIndex((s) => !s.filled());
       this.restored();
       this.render();
       this.update();
@@ -453,7 +504,7 @@ export abstract class FeatureOp<F extends Feature> implements Tool {
       if (slot.rejectHint) this.app.ui.toast(slot.rejectHint);
       return;
     }
-    if (!slot.multi) this.active = this.slots.findIndex((s, i) => i > this.active && !s.filled());
+    if (!slot.multi) this.active = this.nextEmpty();
     this.render();
     if (this.finishWhenPicked && this.ready()) return void this.finishIfOk();
     this.update();
@@ -467,7 +518,7 @@ export abstract class FeatureOp<F extends Feature> implements Tool {
   pickBody(id: string): boolean {
     const slot = this.slots[this.active];
     if (!slot || !slot.accept({ kind: "body", body: id, point: [0, 0, 0] } as unknown as PickHit)) return false;
-    if (!slot.multi) this.active = this.slots.findIndex((s, i) => i > this.active && !s.filled());
+    if (!slot.multi) this.active = this.nextEmpty();
     this.render();
     if (this.finishWhenPicked && this.ready()) {
       void this.finishIfOk();
@@ -490,6 +541,30 @@ export abstract class FeatureOp<F extends Feature> implements Tool {
       this.app.ui.toast(err);
       return;
     }
+    this.error = null;
+    this.done();
+  }
+
+  /**
+   * The step shows an error: Done, the tick and Enter do not put it in. The draft as it is now is built once more
+   * first - the error may be of a preview already overtaken (a value just typed): built, the step is finished after
+   * all; not, the error is said and the tool stays open. (A step that could not be built was put in, error and all.)
+   */
+  protected heldByError(): boolean {
+    if (!this.error) return false;
+    void this.recheck();
+    return true;
+  }
+  private rechecking = false;
+  private async recheck(): Promise<void> {
+    if (this.rechecking) return;
+    this.rechecking = true;
+    const r = await this.app.preview(this.featuresWith());
+    this.rechecking = false;
+    if (this.gone || this.finished) return;
+    const err = r ? (r.errors.find((e) => e.featureId === this.feature.id)?.message ?? null) : this.error;
+    if (err !== this.error) ((this.error = err), this.setHint(), this.app.ui.doneChanged?.());
+    if (err) return void this.app.ui.toast(err);
     this.done();
   }
 
@@ -525,6 +600,7 @@ export abstract class FeatureOp<F extends Feature> implements Tool {
       items: [...slotItems, ...this.osnapItems(), ...this.items()],
       actions: this.actions(),
       onDone: () => this.done(),
+      doneOff: () => (this.ready() ? this.error : null),
       onCancel: () => this.cancel(),
     });
     this.showSlotHighlights();
@@ -534,7 +610,16 @@ export abstract class FeatureOp<F extends Feature> implements Tool {
 
   private advance(): void {
     const s = this.slots[this.active];
-    if (s && !s.multi) this.active = this.slots.findIndex((x, i) => i > this.active && !x.filled());
+    if (s && !s.multi) this.active = this.nextEmpty();
+  }
+
+  /**
+   * The slot to wait in after one took its pick: the next empty one, else an empty one before it. (A second slot
+   * tapped and filled first left the first empty with nothing waiting: a tap on the model did nothing.)
+   */
+  private nextEmpty(): number {
+    const after = this.slots.findIndex((x, i) => i > this.active && !x.filled());
+    return after >= 0 ? after : this.slots.findIndex((x) => !x.filled());
   }
 
   private showSlotHighlights(): void {
@@ -589,7 +674,9 @@ export abstract class FeatureOp<F extends Feature> implements Tool {
     }
     this.app.preview(list!).then((r) => {
       shown(r);
+      const had = this.error;
       this.error = r?.errors.find((e) => e.featureId === this.feature.id)?.message ?? null;
+      if (this.error !== had) this.app.ui.doneChanged?.();
       const s = this.startValue;
       if (this.error && s && !this.existing && s.left > 0 && this.asked === mine && Math.abs(Number(getPath(this.feature as Feature, s.path))) === s.value) {
         const sign = Number(getPath(this.feature as Feature, s.path)) < 0 ? -1 : 1;
@@ -718,11 +805,18 @@ export abstract class FeatureOp<F extends Feature> implements Tool {
     if (this.finished) return;
     if (!this.ready()) {
       const missing = this.slots.find((s) => !s.filled());
-      // Nothing left to pick means nothing changed: just close the tool.
-      if (!missing) return this.app.setTool(null);
+      // Nothing left to pick means nothing changed: just close the tool. A value it cannot be built with (a thickness
+      // of 0): said, and the tool stays open to change it. (It closed without a word.)
+      if (!missing) {
+        const why = this.whyNotReady();
+        if (!why) return this.app.setTool(null);
+        this.app.ui.toast(why);
+        return;
+      }
       this.app.ui.toast("Finish picking first: " + missing.label);
       return;
     }
+    if (this.heldByError()) return;
     this.finished = true;
     if (this.existing) {
       // What the tool took off the step goes from the saved step too (a pattern's Link switched off, a hole's screw

@@ -66,7 +66,7 @@ export type PointAt = { x: number; y: number; type: ToolPointer["type"]; pressed
 // (A pencil's tip slides on the glass as it lands, as a finger rolls: it has a finger's room - it had 6.)
 // (A pencil has more again, 14: its hard tip slides further on glass than a finger's pad rolls, and a tap made in
 // passing - the hand already on its way - was still taken for a drag now and then.)
-const TAP_SLOP = { mouse: 4, pen: 14, touch: 10 };
+export const TAP_SLOP = { mouse: 4, pen: 14, touch: 10 };
 /**
  * A tap that slipped: a pencil or a finger down and up again this quickly (ms), never further than this (px) from
  * where it landed, is a tap all the same - though it went past the room above and began to turn the view or draw a
@@ -119,10 +119,27 @@ export class InputRouter {
   get dragging(): boolean {
     return this.mode === "captured";
   }
+  /** The tool holding the drag has been told of a move since the press. */
+  private moved = false;
 
   /** The drag was finished from the keyboard: ignore the rest until release. */
   endDrag(): void {
     if (this.mode === "captured") this.mode = "ended";
+  }
+
+  /**
+   * Something else is done meanwhile (Undo tapped with another finger): the drag a tool holds is broken off. True when
+   * the tool took the drag back (it has a break-off of its own), false when it was let go or there was none, or it
+   * had not moved yet. (A handle pressed and held still, then Ctrl+Z: the press was ended and nothing undone.)
+   */
+  breakDrag(): boolean {
+    if (this.mode !== "captured") return false;
+    const t = [...this.pointers.values()][0];
+    const back = !!this.handler.breakOff && this.moved;
+    if (this.handler.breakOff) this.handler.breakOff();
+    else if (t) this.handler.up?.(this.tp(t));
+    this.mode = "ended";
+    return back;
   }
   private marquee = document.createElement("div");
   private modifiers = false;
@@ -179,7 +196,10 @@ export class InputRouter {
       // A hover still queued for the next frame would bring back what this clears.
       this.hoverAt = null;
       if (this.mode === "idle") this.pointAt?.(null);
-      if (e.pointerType !== "touch" && this.mode === "idle") this.handler.hover?.(null);
+      if (e.pointerType !== "touch" && this.mode === "idle") {
+        this.lit = false;
+        this.handler.hover?.(null);
+      }
     });
     el.addEventListener("contextmenu", (e) => e.preventDefault());
     el.addEventListener("wheel", (e) => this.onWheel(e), { passive: false });
@@ -203,9 +223,25 @@ export class InputRouter {
 
   private onDown(e: PointerEvent): void {
     const type = e.pointerType as ToolPointer["type"];
+    // Down already: its release never came (a dialog opened, the window was left mid-drag). What it began ends first,
+    // as if the system had taken it - the tool was pressed again with its last drag still going.
+    if (this.pointers.has(e.pointerId)) this.onCancel(e);
     // Palm rejection: while the pen touches the screen, ignore fingers.
     if (type === "touch" && this.penDown) return;
-    if (type === "pen") (this.penDown = true), (this.penSeen = true);
+    // A finger after the mouse (a touch screen with a mouse too): what the mouse lit goes dark. (It stayed lit until
+    // the mouse moved.)
+    if (type === "touch" && this.lit) {
+      this.lit = false;
+      this.hoverAt = null;
+      this.handler.hover?.(null);
+    }
+    if (type === "pen") {
+      this.penDown = true;
+      this.penSeen = true;
+      // A palm already resting when the pen lands: let go of it as if the system had taken it - the pen is what
+      // draws. (The pen was ignored: its stroke turned the view or drew a box, and the palm lifted was a tap.)
+      for (const q of [...this.pointers.values()]) if (q.type === "touch") this.onCancel({ pointerId: q.id, pointerType: "touch" } as PointerEvent);
+    }
     // A mouse (or pen) press whose letting go never came (released off the window, over a menu, the app left a moment):
     // let go of it now - else it stays as held, and the view seems stuck until Esc.
     if (type !== "touch") for (const [id, old] of [...this.pointers]) if (old.type !== "touch" && id !== e.pointerId) this.onCancel({ pointerId: id, pointerType: old.type } as PointerEvent);
@@ -255,6 +291,7 @@ export class InputRouter {
     this.finger = type === "touch" && this.penOnly();
     if (!this.finger && this.handler.down?.(this.tp(t))) {
       this.mode = "captured";
+      this.moved = false;
       this.point(t, true);
       return;
     }
@@ -313,6 +350,7 @@ export class InputRouter {
       if (this.hoverAt && this.mode === "idle") {
         // Hovering (not a tap): picks skip the slower near-miss search.
         this.view.hovering = true;
+        this.lit = true;
         try {
           this.handler.hover?.(this.hoverAt);
         } finally {
@@ -376,6 +414,7 @@ export class InputRouter {
         }
         if (this.handler.dragStart?.({ ...this.tp(t), x: t.x0, y: t.y0 })) {
           this.mode = "captured";
+          this.moved = true;
           this.handler.drag?.(this.tp(t));
           return;
         }
@@ -402,6 +441,7 @@ export class InputRouter {
         return;
       }
       case "captured":
+        this.moved = true;
         this.handler.drag?.(this.tp(t));
         this.point(t, true);
         return;
@@ -433,7 +473,12 @@ export class InputRouter {
           return;
         }
         const s = this.pinchState();
-        if (!s || !this.lastPinch) return;
+        if (!s) return;
+        // (One of three fingers lifted: the two left go on from where they are. They did nothing until all were lifted.)
+        if (!this.lastPinch) {
+          this.lastPinch = s;
+          return;
+        }
         this.view.cam.pan(s.cx - this.lastPinch.cx, s.cy - this.lastPinch.cy, this.view.height);
         if (s.d > 0 && this.lastPinch.d > 0) {
           this.view.cam.zoom(this.lastPinch.d / s.d, this.view.worldUnder(s.cx, s.cy));
@@ -533,7 +578,12 @@ export class InputRouter {
     if (t && this.many) this.many.moved = true;
     if (this.pointers.size === 0) {
       this.pointAt?.(null);
-      if (this.mode === "captured" && t) this.handler.up?.(this.tp(t));
+      // (The system took the touch - a pulled-down notification, another app: the drag is broken off as for a second
+      // finger, nothing placed. It was let go where the finger was, a half-done move kept.)
+      if (this.mode === "captured" && t) {
+        if (this.handler.breakOff) this.handler.breakOff();
+        else this.handler.up?.(this.tp(t));
+      }
       if (this.mode === "box") this.boxOff();
       this.mode = "idle";
       this.many = null;
@@ -552,6 +602,8 @@ export class InputRouter {
   private navBase: "orbit" | "pan" | "zoom" | null = null;
   private hoverAt: ToolPointer | null = null;
   private hoverFrame = 0;
+  /** A mouse or a pen hovering has lit something (see `hover`). */
+  private lit = false;
 
   /** The view when a drag began to turn it (for a tap that slipped). */
   private slipFrom: ReturnType<Viewport["cam"]["mark"]> | null = null;
@@ -595,7 +647,10 @@ export class InputRouter {
     if (e.ctrlKey || !isTrackpadPan(e)) {
       // Mouse wheel, or trackpad pinch (reported as ctrl+wheel).
       // (The wheel's way round is a setting; a trackpad's pinch is not a wheel.)
-      const factor = Math.exp(e.deltaY * (e.ctrlKey ? 0.01 : settings.value.wheelReverse ? -0.0015 : 0.0015));
+      // (A wheel that counts in lines - Firefox's - or in pages: the pixels a wheel that counts in pixels gives for the
+      // same turn, 100 a notch of 3 lines. Taken as pixels, a notch zoomed half a percent there.)
+      const px = e.deltaY * (e.deltaMode === 1 ? 100 / 3 : e.deltaMode === 2 ? this.view.height : 1);
+      const factor = Math.exp(px * (e.ctrlKey ? 0.01 : settings.value.wheelReverse ? -0.0015 : 0.0015));
       this.view.cam.zoom(factor, this.view.worldUnder(x, y));
     } else {
       this.view.cam.pan(-e.deltaX, -e.deltaY, this.view.height);

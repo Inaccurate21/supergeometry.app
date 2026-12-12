@@ -7,7 +7,7 @@
 // It prints (or saves as a PDF from the print window) and its parts list
 // downloads as a spreadsheet (CSV).
 
-import { fileNameOf } from "../doc/exportName";
+import { projectFileName } from "../doc/exportName";
 import type { ProjectInfo } from "../doc/types";
 import type { BodyProps } from "../kernel/protocol";
 import { el } from "../ui/ui";
@@ -108,7 +108,14 @@ export async function openSheet(app: AppContext): Promise<void> {
     window.removeEventListener("keydown", onKey, true);
   };
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === "Escape") (e.preventDefault(), e.stopPropagation(), shut());
+    // (Taken away by another sheet opened in its place: its keys go with it.)
+    if (!back.isConnected) return void window.removeEventListener("keydown", onKey, true);
+    if (e.key === "Escape") return void (e.preventDefault(), e.stopPropagation(), shut());
+    // The rest stay on the sheet: the model's keys behind it are not run (Delete deleted the picked body, X opened
+    // the command search over the sheet). Its own boxes still get theirs, and Save still saves.
+    const into = e.target as HTMLElement;
+    if (into.isContentEditable || into.closest?.("input, textarea, select")) return;
+    if (!((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s")) e.stopPropagation();
   };
   window.addEventListener("keydown", onKey, true);
   close.addEventListener("click", shut);
@@ -134,7 +141,7 @@ export async function openSheet(app: AppContext): Promise<void> {
     ];
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csvText(lines)], { type: "text/csv;charset=utf-8" }));
-    a.download = `${fileNameOf(`${app.store.doc.name || "project"} - parts list`)}.csv`;
+    a.download = `${projectFileName(app.store.doc.name || "project", "parts list")}.csv`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   });

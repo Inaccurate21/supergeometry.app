@@ -1,5 +1,5 @@
 import type { PlaneDef, Vec3 } from "../doc/types";
-import { add, cross, dot, niceStep, norm, scale, sub } from "../geom";
+import { add, cross, dot, niceStep, norm, scale, stepFrom, sub } from "../geom";
 import { fmtLen } from "../units";
 import { tr } from "../i18n";
 import type { ToolPointer } from "../view/input";
@@ -334,8 +334,17 @@ export class SectionTool implements Tool {
     const base = add(s.plane.origin, scale(s.plane.normal, this.dragging.o0));
     const raw = this.dragging.o0 + axisDrag(this.app.view, base, s.plane.normal, this.dragging.from, p);
     const step = niceStep(this.app.view.cam.worldPerPixel(this.app.view.height) * 4);
-    this.setOffset(Math.round(raw / step) * step);
+    this.setOffset(stepFrom(raw, this.dragging.o0, step));
     this.app.ui.setLabel(p.x, p.y - (p.type === "touch" ? 72 : 0), fmtLen(this.app.section!.offset));
+  }
+
+  /** A second finger came down mid-drag, or the system took the touch: the cut goes back to where the drag began. */
+  breakOff(): void {
+    if (this.turning) {
+      this.app.setSection(this.turning.s0);
+      this.placeHandle();
+    } else if (this.dragging) this.setOffset(this.dragging.o0);
+    this.up();
   }
 
   up(): void {

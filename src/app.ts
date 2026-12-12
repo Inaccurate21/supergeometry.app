@@ -3,7 +3,7 @@ import { readLink, showSync } from "./ui/syncWindow";
 import { penAct, penButtonSettings, type PenPlace, type PenTap } from "./penButton";
 import { AutoSizes } from "./ui/autoSizes";
 import { attachLoupe } from "./ui/loupe";
-import { eachFileName, exportBodies, exportName, fileNameOf, projectNameOf } from "./doc/exportName";
+import { eachFileName, exportBodies, exportName, fileNameOf, projectFileName, projectNameOf } from "./doc/exportName";
 import { nameProblem, renameVariable } from "./doc/renameVariable";
 import { isTouchDevice } from "./device";
 import { circleAxis } from "./tools/slots";
@@ -26,7 +26,7 @@ import { favs, findAction, flatten, openCommandSearch, showShortcuts } from "./u
 import { appKey, customKeys, KeyRunner, strokeOf, type KeyCommand } from "./ui/keymap";
 import { setKeySource, showKeys } from "./ui/keysWindow";
 import type { EdgeFeature, EdgeRef, ExtrudeFeature, FaceRef, ExtrudeSource, Feature, FillToPlaneFeature, ThickenFeature, FreeformEditFeature, FreeformFeature, ImageFeature, LoftFeature, PathRef, PinDef, PinOf, PlaneDef, PlaneFeature, ProjectDoc, SelectionSet, RevolveFeature, ShellFeature, SketchEntity, SketchFeature, SplitFeature, SweepFeature, TransformFeature, Units, Vec2, Vec3 } from "./doc/types";
-import { emptyDoc } from "./doc/types";
+import { bodyColor, emptyDoc } from "./doc/types";
 import { editedStep, reopenWhyNot, retypeMove } from "./doc/freeformEdits";
 import { DragTyping } from "./tools/dragTyping";
 import { createVariable, importAsProject, insertFile, insertImage, acceptFor, MESH_MAX } from "./io/insert";
@@ -41,8 +41,8 @@ import { freeformBodies } from "./doc/freeformCopies";
 import { KernelClient } from "./kernel/client";
 import type { ExportFormat, RegenResult } from "./kernel/protocol";
 import { settings } from "./settings";
-import { dimVariables, PinLayer } from "./tools/annotate";
-import { found, marked, MeasureTool, remeasured } from "./tools/measure";
+import { dimRefusals, dimVariables, PinLayer } from "./tools/annotate";
+import { found, gonePin, marked, MeasureTool, remeasured } from "./tools/measure";
 import { BimTool } from "./bim/bimTool";
 import { openSheet } from "./bim/sheet";
 import { openDrawing } from "./bim/drawing";
@@ -92,7 +92,7 @@ import { Vector3 } from "three";
 import { SketchTool, sketchSides, sketchVariant } from "./tools/sketch";
 import { Tutorial, type TutorialHost } from "./ui/tutorial";
 import { AssemblyTool } from "./assembly/assemblyTool";
-import { mergedRef } from "./assembly/joints";
+import { mergedRef, mirroredSince } from "./assembly/joints";
 import { definedCurves } from "./sketch/constraints";
 import { keepSizes } from "./doc/unitChange";
 import { bodiesOf, edgeRefOf, edgesOfFace, faceIndexOf, faceRefOf, profileHolding, samePickIn, sameSel, sourceFrame, sourcesOf, type AppContext, type Sel, type Tool } from "./tools/tool";
@@ -289,6 +289,7 @@ export class App implements AppContext {
       this.ui.toast("The geometry engine stopped and was started again - the last change may need doing again", "error");
       void this.regenerate();
     };
+    this.kernel.onDead = () => this.ui.toast("The geometry engine could not be started. Check the connection, then reload the page.", "error");
     const cube = new ViewCube(this.view);
     document.getElementById("viewcube-host")!.append(cube.el);
     // The orbit centre button sits at the cube's bottom left (Views at its bottom right).
@@ -330,7 +331,7 @@ export class App implements AppContext {
       onExit: () => this.view.xrMode(false),
       // A photo taken in AR: to the share sheet where the device has one for pictures (it is taken to be sent),
       // else saved as a file.
-      picture: (blob) => void this.deliver(blob, `${fileNameOf(`${this.store.doc.name} in AR`)}.jpg`, "share"),
+      picture: (blob) => void this.deliver(blob, `${projectFileName(this.store.doc.name, "in AR", " ")}.jpg`, "share"),
     }));
     // In the top bar, where it's seen, in a headset; under More on a phone or tablet (when its browser can show AR); never on a computer.
     const vrBtn = document.getElementById("vr-btn")!;
@@ -391,6 +392,7 @@ export class App implements AppContext {
     this.ui.variableNames = () => this.store.doc.variables.map((v) => v.name);
     numpadVariables({ names: () => this.store.doc.variables.map((v) => v.name), create: (value) => createVariable(this, value) });
     dimVariables((value) => createVariable(this, value));
+    dimRefusals((words) => this.ui.toast(words));
     settings.onChange(() => this.showPins());
     // Quick buttons switched on or off (Settings): the tool in use shows its own, or takes them away, at once.
     let quick = settings.value.quickButtons;
@@ -455,13 +457,7 @@ export class App implements AppContext {
         this.store.remove(id);
       },
       selectImage: (id) => this.togglePick({ kind: "image", id }),
-      rename: async (id, current, isBody) => {
-        const v = await this.ui.dialog("Rename", [{ key: "name", label: "Name", value: current }]);
-        const name = v?.name.trim();
-        if (!name) return;
-        if (isBody) this.store.commit((d) => (d.names = { ...(d.names ?? {}), [id]: name }));
-        else this.store.update(id, { name });
-      },
+      rename: (id, current, isBody) => this.renameItem(id, current, isBody),
       askName: async (title, current) => (await this.ui.dialog(title, [{ key: "name", label: "Name", value: current }]))?.name.trim() || null,
       isolated: () => this.isolatedWithSketches(),
       deselect: () => {
@@ -479,6 +475,9 @@ export class App implements AppContext {
     this.ui.recordButton(false, () => void this.recordTimelapse());
     window.addEventListener("keydown", (e) => e.key === "Escape" && this.timelapse.exit());
     window.addEventListener("keydown", (e) => this.onKey(e));
+    // (The button a press landed on: Space and Enter do not click it again - see onKey. Space clicks on its release.)
+    window.addEventListener("pointerdown", (e) => (this.clickedButton = (e.target as Element | null)?.closest?.("button") ?? null), true);
+    window.addEventListener("keyup", (e) => e.key === " " && this.clickedByPointer(e) && e.preventDefault());
     this.view.canvas.addEventListener("pointermove", (e) => {
       const r = this.view.canvas.getBoundingClientRect();
       this.pointerAt = [e.clientX - r.left, e.clientY - r.top];
@@ -580,7 +579,16 @@ export class App implements AppContext {
     x.className = "icon-btn library-close";
     x.title = "Close";
     x.innerHTML = icons.close;
-    const close = () => back.remove();
+    // (Its keys are its own while it is open: Escape closes it. They reached the model behind it instead - Delete
+    // deleted the picked body - and Escape only let go of the pick.)
+    const onKey = (e: KeyboardEvent) => {
+      if (!back.isConnected) return window.removeEventListener("keydown", onKey, true);
+      if (e.key === "Escape") (e.preventDefault(), close());
+      // (Ctrl+S still saves the project, as with any window open.)
+      if (!((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "s")) e.stopPropagation();
+    };
+    const close = () => (back.remove(), window.removeEventListener("keydown", onKey, true));
+    window.addEventListener("keydown", onKey, true);
     x.addEventListener("click", close);
     head.append(title, x);
     const check = document.createElement("div");
@@ -610,7 +618,6 @@ export class App implements AppContext {
     box.append(head, check, row);
     back.append(box);
     back.addEventListener("pointerdown", (e) => e.target === back && close());
-    box.addEventListener("keydown", (e) => e.key === "Escape" && close());
     document.body.append(back);
     try {
       const health = await this.kernel.health(this.store.doc.features);
@@ -625,11 +632,13 @@ export class App implements AppContext {
         d.textContent = text;
         check.append(d);
       };
-      if (!bodies.length) line("Nothing to print yet: there is no solid body.", false);
+      // (Every body hidden: said so. It said there was no body at all.)
+      if (!bodies.length) line(health.length ? "Nothing to print: every body is hidden." : "Nothing to print yet: there is no solid body.", false);
       else if (!bad.length) line(bodies.length === 1 ? "Ready to print: the body is closed and solid." : `Ready to print: all ${bodies.length} bodies are closed and solid.`, true);
       for (const h of bad) {
         const why = [h.openEdges ? "it is not closed (open edges)" : "", h.thin ? "it has hair-thin faces" : "", h.pinched ? "parts of it only touch along an edge" : "", h.solids > 1 ? `it is ${h.solids} separate pieces` : "", !h.valid ? "its shape has a fault" : ""].filter(Boolean);
-        line(`${h.name}: ${why.join(", ") || "it may not print as it is"}. Modify, Fix, Repair Body may mend it.`, false);
+        // (By the name it has in Items: a body renamed there was called by its step's name.)
+        line(`${this.store.doc.names?.[h.id] ?? h.name}: ${why.join(", ") || "it may not print as it is"}. Modify, Fix, Repair Body may mend it.`, false);
       }
       if (bodies.length) {
         const lo = [Infinity, Infinity, Infinity];
@@ -780,7 +789,9 @@ export class App implements AppContext {
 
   /** Thread the selected round face (a shank or a hole). */
   startThread(): void {
-    let s = this.selection[0];
+    // (The pick made last: with an edge picked, then a round face, the line is the face's - its first pick, the
+    // edge, was taken, and Thread said to tap a round face.)
+    let s = this.selection[this.selection.length - 1];
     // A round edge (a hole's rim): the round face of the same radius it bounds.
     if (s?.kind === "edge") {
       const body = this.view.body(s.body);
@@ -834,7 +845,8 @@ export class App implements AppContext {
 
   /** A hole, a boss or a snap fit: on the flat face picked, where it was tapped. */
   private startOnFace(what: "hole" | "boss" | "snap"): void {
-    const s = this.selection[0];
+    // (The face picked last, as the line is for: see startThread.)
+    const s = this.selection[this.selection.length - 1];
     const info = s?.kind === "face" ? this.view.body(s.body)?.faces[s.face] : undefined;
     const ref = s?.kind === "face" ? faceRefOf(this, s) : null;
     if (s?.kind !== "face" || !info?.plane || !ref) {
@@ -914,9 +926,11 @@ export class App implements AppContext {
     // were when the project last kept them.)
     const out = src.map((p) => {
       const last = this.pinTrack.get(p);
+      // (Not built yet, on opening: as kept, not gone.)
+      if (!this.result) return p;
       const now = remeasured(this.view, last ? { ...p, of: last } : p);
       if (now?.of) this.pinTrack.set(p, now.of);
-      return now ?? p;
+      return now ?? gonePin(p);
     });
     this.pinsNow = { src, result: this.result, units: this.store.doc.units, out };
     return out;
@@ -1138,6 +1152,17 @@ export class App implements AppContext {
   }
 
   /** Give a variable another name, everywhere it is used. What is wrong with the name, or null: done. */
+  /** Items' Rename: a body's own name, or a step's name in History. */
+  private async renameItem(id: string, current: string, isBody: boolean): Promise<void> {
+    const v = await this.ui.dialog("Rename", [{ key: "name", label: "Name", value: current }]);
+    const name = v?.name.trim();
+    // (OK with the name as it was: nothing changes. A body's automatic name was stored as a name of its own, and it
+    // no longer followed its step's name.)
+    if (!name || name === current.trim()) return;
+    if (isBody) this.store.commit((d) => (d.names = { ...(d.names ?? {}), [id]: name }));
+    else this.store.update(id, { name });
+  }
+
   renameVar(from: string, to: string): string | null {
     // (Tried on a copy: the name is taken everywhere it is used, or not at all.)
     const trial = structuredClone(this.store.doc);
@@ -1171,10 +1196,13 @@ export class App implements AppContext {
 
   private showPins(): void {
     // (Only when they changed: this runs with every model made, a drag's previews too.)
-    const key = JSON.stringify([this.pins, settings.value.showPinned]);
+    // A pin of bodies that are all hidden (in Items, or left out by isolating) is hidden with them. (Its value and
+    // line stayed in the air where the body had been.)
+    const off = this.pins.map((p) => !!p.of?.length && p.of.every((o) => this.view.isHidden(o.body)));
+    const key = JSON.stringify([this.pins, settings.value.showPinned, off]);
     if (key === this.pinsShown) return;
     this.pinsShown = key;
-    this.pinLayer.set(this.pins, settings.value.showPinned);
+    this.pinLayer.set(this.pins, settings.value.showPinned, off);
   }
 
   /** Bodies and features seen at the last rebuild: anything new while isolating joins the isolated set. */
@@ -1222,6 +1250,7 @@ export class App implements AppContext {
     const hidden = new Set(this.store.doc.hidden);
     if (this.isolated) for (const b of this.result?.bodies ?? []) if (!this.isolated.includes(b.id)) hidden.add(b.id);
     this.view.setHidden(hidden);
+    this.showPins();
   }
 
   sketchPlane(id: string): PlaneDef | undefined {
@@ -1321,7 +1350,10 @@ export class App implements AppContext {
   private afterStop: Feature[] | null = null;
 
   async preview(features: Feature[]): Promise<RegenResult | null> {
+    const opened = this.opened;
     const r = await this.kernel.regenerate(features);
+    // (A tool's try of the project left, answered after another was opened: not shown over that one.)
+    if (this.opened !== opened) return null;
     if (r) this.apply(r, features);
     return r;
   }
@@ -1411,7 +1443,7 @@ export class App implements AppContext {
     }
     if (!blob) return;
     if (rec.ext !== "mp4") this.ui.toast("This browser records WebM, not MP4: saved as .webm");
-    await this.deliver(blob, `${fileNameOf(`${this.store.doc.name} timelapse`)}.${rec.ext}`, "download");
+    await this.deliver(blob, `${projectFileName(this.store.doc.name, "timelapse")}.${rec.ext}`, "download");
   }
 
   /** The steps (and variables) the model on the screen was asked for, as text; and how many askings are under way. */
@@ -1465,6 +1497,7 @@ export class App implements AppContext {
 
   private async regenerate(): Promise<void> {
     const features = this.store.doc.features;
+    const opened = this.opened;
     // (A change asked for while the project just opened is built behind what is shown: it is waited for - said so.)
     this.endQuiet();
     this.regenerating++;
@@ -1486,6 +1519,9 @@ export class App implements AppContext {
     // (Asked for before History's Play began, answered during it: not shown over the stage on show. Play ends by
     // asking again.)
     if (r && this.timelapse.state !== "idle") r = null;
+    // (Asked for in the project open before another was opened, and finished all the same: that project's bodies
+    // were shown in this one until its own were built, and it was taken for built here.)
+    if (r && this.opened !== opened) r = null;
     if (r) {
       const own = features === this.store.doc.features;
       // (The model was on screen: what is picked on it is found again on the new one.)
@@ -1585,6 +1621,8 @@ export class App implements AppContext {
 
   /** The project has been built once since it was opened; the files in it that have been built. */
   private builtOnce = false;
+  /** How many times another project has been opened (a build asked for before that is not this project's). */
+  private opened = 0;
   private builtFiles = new Set<string>();
 
   /**
@@ -2028,7 +2066,7 @@ export class App implements AppContext {
     const made: Feature[] = [];
     const renamed = new Map<string, string>();
     for (const b of bodies) {
-      const blob = await this.kernel.export(features, "step", [b.id], this.store.doc.colors);
+      const blob = await this.kernel.export(features, "step", [b.id], this.shownColors());
       const bytes = new Uint8Array(await blob.arrayBuffer());
       let bin = "";
       for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -2057,7 +2095,8 @@ export class App implements AppContext {
       d.historyGroups = undefined;
       // The faces the joints were picked by, as they are now, made by the body's own step from here on.
       const merged = (r: FaceRef | undefined) => (r ? mergedRef(this.view.body(r.body)?.faces, r, renamed.get(r.body) ?? r.body) : r);
-      d.joints = d.joints?.map((j) => ({ ...j, refA: merged(j.refA), refB: merged(j.refB) }));
+      // (Mirrored since it was made: turned the mirrored way for good, the mirror steps being gone.)
+      d.joints = d.joints?.map((j) => ({ ...j, refA: merged(j.refA), refB: merged(j.refB), ...(j.mirrors ? { ...mirroredSince(j, features), mirrors: [] } : {}) }));
       renameBodies(d, renamed);
     });
     this.ui.toast(`History merged: ${made.length} bod${made.length === 1 ? "y" : "ies"}${keepSketches ? ", the sketches kept" : ""}`);
@@ -2301,6 +2340,10 @@ export class App implements AppContext {
     const wait = (label: string, accepts: Sel["kind"][], run: () => void) =>
       Object.assign(
         () => {
+          // (From the command search in a sketch or another tool: that one closes first, as it does for the tools that
+          // start at once. It stayed open, the guide asked for a pick its taps could not give, and the tool started
+          // on a tap long after it was closed.)
+          if (this.tool !== this.selectTool) this.setTool(null);
           this.selectTool.waitFor(label, accepts, run);
           this.selectTool.refresh();
         },
@@ -2718,7 +2761,19 @@ export class App implements AppContext {
     ];
   }
 
+  /** The button the last press landed on (null once Tab moves the focus). */
+  private clickedButton: Element | null = null;
+  /** The key went to a button that has the focus because it was clicked or tapped, not reached with Tab. */
+  private clickedByPointer(e: KeyboardEvent): boolean {
+    return !!this.clickedButton && e.target === this.clickedButton && (e.target as HTMLElement).tagName === "BUTTON";
+  }
+
   private onKey(e: KeyboardEvent): void {
+    if (e.key === "Tab") this.clickedButton = null;
+    // Space or Enter with the focus left on a button clicked with the mouse (Undo): not that button again - the key is
+    // the page's, as if nothing had the focus. (A stray Space pressed Undo a second time.) A button reached with Tab
+    // still takes them.
+    if ((e.key === " " || e.key === "Enter") && this.clickedByPointer(e)) e.preventDefault();
     // Typing while holding a drag sets an exact value; Enter applies it and finishes.
     // (Checked first: a panel field may still have focus from before the drag.)
     if (this.input.dragging && this.tool.dragKey?.(e)) {
@@ -2728,10 +2783,32 @@ export class App implements AppContext {
       return;
     }
     const target = e.target as HTMLElement;
-    if (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable) return;
+    if (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable) {
+      // (Ctrl+S with the cursor in a size box saves the project too: it opened the browser's own Save Page window.)
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") (e.preventDefault(), this.save());
+      return;
+    }
+    // A drop-down list keeps the keys it uses itself (a letter to find an item, the arrows, Space): in a sketch, T on
+    // a pattern's Between / Total list switched to Trim and Backspace there deleted the picked curves. Enter, Escape,
+    // a number and Ctrl keys still go on.
+    if (target.tagName === "SELECT" && !e.ctrlKey && !e.metaKey && !e.altKey && ((e.key.length === 1 && !/^[0-9.,-]$/.test(e.key)) || /^(Arrow|Page|Home$|End$|Backspace$|Delete$)/.test(e.key))) return;
+    // A window open over the model: no key acts on the model behind it. (A window of fields whose text was tapped
+    // beside its boxes lost the keys to the model: Backspace there deleted the picked body.)
+    if (document.querySelector(".dialog-back")) {
+      // (Ctrl+S alone still saves the project: it went to the browser's own Save Page window.)
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "s") (e.preventDefault(), this.save());
+      return;
+    }
+    // Help open: Escape is its own, it closes it (its listener) and nothing else. (It let go of the pick or closed the
+    // tool under it as well.)
+    if (e.key === "Escape" && this.help?.isOpen) return;
     // Shortcuts set by hand (Settings > Controls > Custom) come first: one runs its command, the start of a longer
     // one waits for the rest, and the app's own key of a command that was given another does nothing.
-    const stroke = this.input.dragging ? null : strokeOf(e);
+    // (Not a letter typed as a sketch's text straight after placing it, or into a size typed while drawing: with Line
+    // given K, "Kettle" switched to Line at the K and lost the l, Line's old key; with Spline given Q, "25 in" lost
+    // its i.)
+    const asText = this.tool instanceof SketchTool && this.tool.takesText && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey;
+    const stroke = this.input.dragging || asText ? null : strokeOf(e);
     if (stroke && this.keyRunner.press(stroke)) {
       e.preventDefault();
       return;
@@ -2919,6 +2996,9 @@ export class App implements AppContext {
   /** Where the pointer was last over the view (Space zooms to the face there). */
   private pointerAt: [number, number] | null = null;
 
+  /** The help card (Escape closes it alone while it is open). */
+  private help: HelpPanel | null = null;
+
   private keyRunner = new KeyRunner(
     () => this.keyCommands(),
     () => (this.tool instanceof SketchTool ? "sketch" : this.tool === this.selectTool ? "model" : "other"),
@@ -3039,6 +3119,9 @@ export class App implements AppContext {
       [[-1, 0, 0], [0, -1, 0]],
     ];
     const [normal, xDir] = views[n - 2];
+    // (In perspective: seen flat until the view is turned by hand, as from the view cube and the Views list. The keys
+    // left it in perspective.)
+    cam.flatUntilTurned();
     cam.lookAlong(normal, xDir);
   }
 
@@ -3145,7 +3228,7 @@ export class App implements AppContext {
       current: () => ({ id: this.projectId, name: this.store.doc.name }),
       names: async () => new Map((await libraryEntries()).map((e) => [e.id, e.name])),
       open: (id) => this.openKept(id),
-      newTab: () => this.newProject(),
+      newTab: async () => void (await this.newProject()),
       menu: (x, y, rows) => this.ui.menu(x, y, rows),
       picked: () => {
         const { bodies, sketches } = this.pickedParts();
@@ -3224,7 +3307,7 @@ export class App implements AppContext {
     document.getElementById("more-btn")!.addEventListener("click", () => (inst.hidden = !install.available));
     moreItem("m-install", () => install.offer(true));
     // Help: a panel explaining every button (toggle it from More → Help).
-    const help = new HelpPanel();
+    const help = (this.help = new HelpPanel());
     moreItem("m-help", () => help.toggle());
     // The guide text (what to tap next): on or off.
     // (Each a switch on its row - they said On or Off in words.)
@@ -3265,7 +3348,11 @@ export class App implements AppContext {
       bodies: () => this.view.bodyList.map((b) => b.id),
       eye: () => this.view.cam.camera.position,
       newProject: () => this.newProject(),
-      setUp: () => (sketchVariant("circle", "center"), sketchSides(6)),
+      setUp: () => {
+        const circle = sketchVariant("circle", "center");
+        const sides = sketchSides(6);
+        return () => (circle && sketchVariant("circle", circle), sketchSides(sides));
+      },
       closePanels: () => (this.ui.toggleHistory(false), this.items.toggle(false)),
       zoomTo: (mm, px) => {
         const now = this.view.cam.worldPerPixel(this.view.height);
@@ -3530,6 +3617,10 @@ export class App implements AppContext {
    * throw the whole cage edit away and undo the step before it too.
    */
   private undo(): void {
+    // (A drag still going - Undo tapped with another finger, or Ctrl+Z with the button held: it is broken off first.
+    // Its let-go put back what the undo had just taken away.) A tool that takes the drag back itself: that is the
+    // undo, all of it. (Edit Freeform took back the drag and then the edit before it as well.)
+    if (this.input.breakDrag()) return this.updateUndo();
     if (this.tool.undo) {
       if (!this.tool.undo()) this.ui.toast("Nothing to undo in this edit yet (Cancel leaves it unchanged)");
       return this.updateUndo();
@@ -3541,6 +3632,7 @@ export class App implements AppContext {
     this.store.undo();
   }
   private redo(): void {
+    this.input.breakDrag();
     if (this.tool.redo) {
       this.tool.redo();
       return this.updateUndo();
@@ -3610,13 +3702,16 @@ export class App implements AppContext {
    * first. Then the app checks for a newer version and, if there is one,
    * clears its cached files and reloads - a new project starts on the latest.
    */
-  private async newProject(): Promise<void> {
+  /** A new, empty project opened: false where the open one could not be kept, and it stays open. */
+  private async newProject(): Promise<boolean> {
     const was = this.store.features.length ? this.store.doc.name : null;
-    if (!(await this.switchProject(emptyDoc(), newProjectId()))) return;
-    if (was) this.ui.toast(`“${was}” stays open in its tab`);
+    if (!(await this.switchProject(emptyDoc(), newProjectId()))) return false;
+    if (was && !this.leftUnkept) this.ui.toast(`“${was}” stays open in its tab`);
     // The first minute makes something: a new project opens in a sketch on the floor with Line on, as every new
     // sketch does - tap, tap, back to the start: a shape; Exit pulses, the shape is pulled up.
     if (!this.store.features.length && this.tool === this.selectTool) this.setTool(new SketchTool(this, { plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, kind: "line" }));
+    // (Updates come only from this app's own releases - More > Update; nothing is taken here.)
+    return true;
   }
 
   // ------------------------------------------------------------ library
@@ -3636,6 +3731,8 @@ export class App implements AppContext {
   private keptAt = Date.now();
   /** The open project has an entry in the library (an empty new one doesn't, yet). */
   private projectKept = false;
+  /** The last project left could not be kept and was left anyway (its newest changes lost). */
+  private leftUnkept = false;
 
   /** Startup: the open project is the library's current one (work from before the library is kept now). */
   private async attachLibrary(): Promise<void> {
@@ -3917,9 +4014,19 @@ export class App implements AppContext {
     this.isolate(null);
     // The device's storage full: the open project's newest work could not go into its copy in the library. It was
     // left all the same, the next project's autosave went over that work, and New project said it was kept.
+    // (A way out all the same: a project that can never fit on the device kept New project and Open refused for good.)
+    this.leftUnkept = false;
     if (this.projectId && !(await this.keepInLibrary(JSON.stringify(this.store.doc), true))) {
-      void this.ui.ask("This project could not be kept", "This device's storage is full, so its newest changes could not be kept here. It stays open: save it as a file (File → Save), or delete projects you no longer need in File → Open, then try again.", [{ id: "ok", label: "OK", primary: true }]);
-      return false;
+      const go = await this.ui.ask(
+        "This project could not be kept",
+        "This device's storage is full, so its newest changes could not be kept here. Stay in it and save it as a file (File → Save), or delete projects you no longer need in File → Open, then try again. Or leave it anyway: its newest changes are then lost.",
+        [
+          { id: "stay", label: "Stay in this project", primary: true },
+          { id: "leave", label: "Leave it, losing its newest changes" },
+        ],
+      );
+      if (go !== "leave") return false;
+      this.leftUnkept = true;
     }
     // A project with a mesh in it far over what can be brought in (saved before files were checked on the way
     // in, or made elsewhere): that step is switched off as it opens, and it is said - built, it would run the
@@ -3934,6 +4041,7 @@ export class App implements AppContext {
     await setCurrentProject(id);
     // The id and the document change together: an autosave due meanwhile went to the old project.
     this.projectId = id;
+    this.opened++;
     this.projectKept = kept;
     // (Its first build is one that may be too much: marked, as at the start.)
     this.builtOnce = false;
@@ -4366,8 +4474,17 @@ export class App implements AppContext {
     if (!curves.length) return this.ui.toast("That sketch is empty");
     // (SVG: for a laser cutter, a plotter, a drawing program - millimetres, the page just round the drawing.)
     const file = as === "svg" ? new Blob([sketchToSVG(curves, `${this.store.doc.name} - ${sk.name}`)], { type: "image/svg+xml" }) : new Blob([sketchToDXF(curves)], { type: "application/dxf" });
-    void this.deliver(file, `${fileNameOf(`${this.store.doc.name} - ${sk.name}`)}.${as}`, how);
+    void this.deliver(file, `${projectFileName(this.store.doc.name, fileNameOf(sk.name, "Sketch"))}.${as}`, how);
     this.ui.toast(`Exported “${sk.name}” as ${as.toUpperCase()}`);
+  }
+
+  /**
+   * The bodies' colours as they are shown, for the files written: a project saved with the first, brighter colours
+   * shows their softer versions, and its files had the bright ones.
+   */
+  private shownColors(): Record<string, string> | undefined {
+    const c = this.store.doc.colors;
+    return c && Object.fromEntries(Object.entries(c).map(([id, hex]) => [id, bodyColor(hex) ?? hex]));
   }
 
   /** The bodies to export (chosen, else shown) with their fine meshes - for GLB. */
@@ -4378,7 +4495,7 @@ export class App implements AppContext {
       const b = this.result?.bodies.find((x) => x.id === id);
       const m = fine.find((x) => x.id === id);
       if (!b) return [];
-      return [{ name: names[id] ?? b.name, positions: m ? new Float32Array(m.positions) : b.positions, indices: m ? new Uint32Array(m.indices) : b.indices, color: this.store.doc.colors?.[id], opacity: this.store.doc.opacity?.[id] }];
+      return [{ name: names[id] ?? b.name, positions: m ? new Float32Array(m.positions) : b.positions, indices: m ? new Uint32Array(m.indices) : b.indices, color: this.shownColors()?.[id], opacity: this.store.doc.opacity?.[id] }];
     });
   }
 
@@ -4478,12 +4595,12 @@ export class App implements AppContext {
         if (format === "glb") blob = new Blob([glb(await this.fineMeshes([b.id]), names[b.id] ?? b.name) as BlobPart]);
         else if (format === "3mf") {
           const [m] = await this.fineMeshes([b.id]);
-          blob = await exportThreeMF([m], m.name, await this.kernel.export(this.store.doc.features, "step", [b.id], this.store.doc.colors, this.store.doc.names));
-        } else blob = await this.kernel.export(this.store.doc.features, format, [b.id], this.store.doc.colors, this.store.doc.names);
+          blob = await exportThreeMF([m], m.name, await this.kernel.export(this.store.doc.features, "step", [b.id], this.shownColors(), this.store.doc.names));
+        } else blob = await this.kernel.export(this.store.doc.features, format, [b.id], this.shownColors(), this.store.doc.names);
         files.push({ name: fileName(b.id, b.name), data: new Uint8Array(await blob.arrayBuffer()) });
       }
       const out = await zip(files);
-      await this.deliver(new Blob([out], { type: "application/zip" }), `${fileNameOf(`${this.store.doc.name} - ${bodies.length} ${bodies.length === 1 ? "body" : "bodies"}`)}.zip`, "download");
+      await this.deliver(new Blob([out], { type: "application/zip" }), `${projectFileName(this.store.doc.name, `${bodies.length} ${bodies.length === 1 ? "body" : "bodies"}`)}.zip`, "download");
       this.ui.toast(`${bodies.length} ${bodies.length === 1 ? "body" : "bodies"}, each its own ${format.toUpperCase()} file, in a ZIP`);
     } catch (err) {
       this.ui.toast(`Export failed: ${(err as Error).message}`, "error");
@@ -4499,7 +4616,7 @@ export class App implements AppContext {
     if (!bodies.length) return this.ui.toast("Nothing to export");
     try {
       this.ui.setStatus("Exporting 3MF…");
-      const step = await this.kernel.export(this.store.doc.features, "step", bodies.map((b) => b.id), this.store.doc.colors, this.store.doc.names);
+      const step = await this.kernel.export(this.store.doc.features, "step", bodies.map((b) => b.id), this.shownColors(), this.store.doc.names);
       // A fine mesh, as for STL (the view's is coarse: round faces came out faceted in the slicer).
       const fine = JSON.parse(await (await this.kernel.export(this.store.doc.features, "mesh", bodies.map((b) => b.id))).text()) as { id: string; positions: number[]; indices: number[] }[];
       const names = this.store.doc.names ?? {};
@@ -4510,7 +4627,7 @@ export class App implements AppContext {
           const tx = this.store.doc.textures?.[b.id];
           const fl = this.store.doc.infills?.[b.id];
           const m = m0 && (tx || fl) ? printReady(m0, tx, 1, fl) : m0;
-          return { name: names[b.id] ?? b.name, positions: m ? new Float32Array(m.positions) : b.positions, indices: m ? new Uint32Array(m.indices) : b.indices, color: this.store.doc.colors?.[b.id] };
+          return { name: names[b.id] ?? b.name, positions: m ? new Float32Array(m.positions) : b.positions, indices: m ? new Uint32Array(m.indices) : b.indices, color: this.shownColors()?.[b.id] };
         }),
         this.store.doc.name,
         step,
@@ -4531,7 +4648,7 @@ export class App implements AppContext {
     if (!take.length) return this.ui.toast("Nothing to export");
     try {
       this.ui.setStatus(`Exporting ${bodies.length ? `${bodies.length} bod${bodies.length > 1 ? "ies" : "y"} as ` : ""}${format.toUpperCase()}…`);
-      let blob = await this.kernel.export(this.store.doc.features, format, take, this.store.doc.colors, this.store.doc.names);
+      let blob = await this.kernel.export(this.store.doc.features, format, take, this.shownColors(), this.store.doc.names);
       const keep = settings.value.stlKeep;
       const tex = this.store.doc.textures ?? {};
       const fills = this.store.doc.infills ?? {};

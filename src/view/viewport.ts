@@ -776,6 +776,8 @@ export class Viewport {
     if (!this.poses && !moved?.size) return;
     this.poses = moved?.size ? moved : null;
     this.applyPoses();
+    // (A section's caps and outlines go with the bodies: they stayed where the bodies were modelled.)
+    if (this.clip) this.placeCaps();
     this.requestRender();
   }
 
@@ -1171,7 +1173,8 @@ export class Viewport {
 
   /** Each cap plane onto the cut (big enough to cover its body), and the cut's outline. */
   private placeCaps(): void {
-    const clip = this.clip;
+    // (In the headset view: the page's cut, as the caps are in the model's own place.)
+    const clip = this.xrClip && this.clip ? this.xrClip : this.clip;
     for (const b of this.bodies.values()) {
       if (b.outline) {
         this.capGroup.remove(b.outline);
@@ -1182,15 +1185,21 @@ export class Viewport {
       const g = b.mesh.geometry;
       if (!g.boundingSphere) g.computeBoundingSphere();
       const sph = g.boundingSphere!;
-      b.cap.position.copy(clip.projectPoint(sph.center, new Vector3()));
+      // A body shown moved (an assembly's pose) is cut where it is shown: its cap and outline go there too. They
+      // stayed where it was modelled, the cut face hollow and its outline drawn in the air.
+      const pm = this.poses?.get(b.data.id);
+      const pose = pm ? new Matrix4().fromArray(pm) : null;
+      b.cap.position.copy(clip.projectPoint(pose ? sph.center.clone().applyMatrix4(pose) : sph.center, new Vector3()));
       b.cap.quaternion.setFromUnitVectors(new Vector3(0, 0, 1), clip.normal);
       b.cap.scale.setScalar(sph.radius * 2.2 + 1);
       b.cap.updateMatrixWorld();
       // The outline: where the cut crosses each triangle.
       const pos = g.getAttribute("position").array as ArrayLike<number>;
       const idx = g.getIndex()!.array as ArrayLike<number>;
-      const n = clip.normal;
-      const k = clip.constant;
+      // (Moved: the cut found in the body's own place, the outline then drawn through its move.)
+      const local = pose ? clip.clone().applyMatrix4(pose.clone().invert()) : clip;
+      const n = local.normal;
+      const k = local.constant;
       const dist = (i: number) => n.x * pos[3 * i] + n.y * pos[3 * i + 1] + n.z * pos[3 * i + 2] + k;
       const seg: number[] = [];
       for (let t = 0; t < idx.length; t += 3) {
@@ -1215,6 +1224,10 @@ export class Viewport {
       this.outlineMat ??= this.lineMaterial(COLORS.edge, 3, true);
       const line = new LineSegments2(lg, this.outlineMat);
       line.renderOrder = 1000;
+      if (pose) {
+        line.matrixAutoUpdate = false;
+        line.matrix.copy(pose);
+      }
       line.visible = !this.hiddenIds.has(b.data.id);
       this.capGroup.add(line);
       b.outline = line;
@@ -1857,19 +1870,31 @@ export class Viewport {
   /** The per-frame work a headset frame needs too (handles kept their size, and so on). */
   xrFrame(): void {
     this.frameHooks.forEach((f) => f());
+    // A section cut follows the model into the room (cuts are in the world's place, the model moved and scaled
+    // there): it cut the room at the page's millimetres, the model shown whole or not at all.
+    if (this.clip && this.xrClip) {
+      this.scene.updateWorldMatrix(true, false);
+      this.clip.copy(this.xrClip).applyMatrix4(this.scene.matrixWorld);
+    }
   }
 
   /** What the headset leaves out (and the page had shown), to put back after. */
   private xrHidden: Object3D[] = [];
+  /** The section cut as the page has it, while the headset view moves it with the model. */
+  private xrClip: Plane | null = null;
 
   /** In the headset only the bodies show (no grid, axes, sketches, planes or highlights); back on the page, as it was. */
   xrMode(on: boolean): void {
     if (on) {
       this.xrHidden = [this.grid.mesh, this.axesGroup, this.imageGroup, this.constructionGroup, this.sketchGroup, this.highlightGroup, this.overlay].filter((o) => o.visible);
       for (const o of this.xrHidden) o.visible = false;
+      this.xrClip = this.clip?.clone() ?? null;
     } else {
       for (const o of this.xrHidden) o.visible = true;
       this.xrHidden = [];
+      // (The cut back where the page has it.)
+      if (this.clip && this.xrClip) this.clip.copy(this.xrClip);
+      this.xrClip = null;
       this.grid.mesh.visible = settings.value.showGrid;
     }
     this.dirty = true;
@@ -2352,6 +2377,9 @@ export class Viewport {
     g.drawImage(this.canvas, 0, 0);
     // Sized like the app's own name at the top (scaled to the picture's pixels).
     const px = this.canvas.width / Math.max(1, this.canvas.clientWidth);
+    // The pinned measurements' values, where they are on screen. (They are page text over the view: the picture had
+    // their lines and arrows and no values.)
+    pinLabels(g, this.canvas.getBoundingClientRect(), px);
     const pad = 14 * px;
     const icon = 26 * px;
     const font = (weight: number, size: number) => `${weight} ${size * px}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
@@ -2399,6 +2427,37 @@ export class Viewport {
   get sketchList(): SketchView[] {
     return this.sketches;
   }
+}
+
+/**
+ * The pinned measurements' labels shown now (page elements over the view, see PinLayer) drawn into a picture of the
+ * view: `at` is where the view is on the page, `px` the picture's pixels to the page's.
+ */
+export function pinLabels(g: CanvasRenderingContext2D, at: { left: number; top: number }, px: number): void {
+  for (const tag of document.querySelectorAll<HTMLElement>("#pins .pin")) {
+    if (tag.hidden || !tag.textContent) continue;
+    const r = tag.getBoundingClientRect();
+    if (!r.width || !r.height) continue;
+    const s = getComputedStyle(tag);
+    const x = (r.left - at.left) * px;
+    const y = (r.top - at.top) * px;
+    const w = r.width * px;
+    const h = r.height * px;
+    g.fillStyle = s.backgroundColor;
+    g.strokeStyle = s.borderTopColor;
+    g.lineWidth = px;
+    g.beginPath();
+    if (g.roundRect) g.roundRect(x, y, w, h, 6 * px);
+    else g.rect(x, y, w, h);
+    g.fill();
+    g.stroke();
+    g.fillStyle = s.color;
+    g.font = `${s.fontWeight} ${parseFloat(s.fontSize) * px}px ${s.fontFamily}`;
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText(tag.textContent, x + w / 2, y + h / 2);
+  }
+  g.textAlign = "left";
 }
 
 /** Matrix taking sketch-local (u, v, w) into world space. */

@@ -6,7 +6,7 @@ import { fillEdgeKey } from "../doc/types";
 import { defaultPitch, sizesFor, threadLabel, threadSize } from "../kernel/threads";
 import type { ThinSide } from "../doc/types";
 import type { AxisFeature, AxisKind, AxisRef, ConnectFeature, EdgeFeature, EdgeRef, ExtrudeFeature, ExtrudeSource, FaceRef, FillFeature, FillToPlaneFeature, ThickenFeature, ImageFeature, LoftFeature, MoveFaceFeature, PathRef, PlaneDef, PlaneFeature, ReplaceFaceFeature, RevolveFeature, ScaleFaceFeature, ShellFeature, SketchFeature, SplitFeature, SweepFeature, TransformFeature, Vec2, Vec3 } from "../doc/types";
-import { FRONT, GROUND, RIGHT, add, cross, dist, dot, len, norm, niceStep, patternSpacing, roundSig, scale, startSize, sub, xDirFor } from "../geom";
+import { FRONT, GROUND, RIGHT, add, cross, dist, dot, len, norm, niceStep, patternSpacing, roundSig, scale, startSize, stepFrom, sub, xDirFor } from "../geom";
 import { applyH, homography } from "../sketch/sketchExtras";
 import type { PanelItem, ToolItem } from "../ui/ui";
 import { QuickActions } from "./quickActions";
@@ -16,7 +16,7 @@ import { FeatureOp, type Slot } from "./featureOp";
 import { modelSnapAt } from "./modelSnap";
 import { settings } from "../settings";
 import { tr } from "../i18n";
-import { axisDrag, Handle } from "./handles";
+import { axisDrag, axisFactor, Handle, ringTurn } from "./handles";
 import { axisSlot, chainThrough, curvesSlot, directionSlot, faceOfName, facesSlot, pathEmpty, pathSlot, planeSlot, pointSlot, sectionsSlot } from "./slots";
 import { drawnOnBody, edgeRefOf, edgesOfFace, faceIndexOf, faceRefOf, goneRefs, oppositeFace, sourceFrame, targetOf, type AppContext, type Sel } from "./tool";
 import { SketchTool } from "./sketch";
@@ -632,7 +632,9 @@ export class ExtrudeOp extends FeatureOp<ExtrudeFeature> {
     const raw = d0 + axisDrag(this.app.view, add(this.frame.base, scale(this.frame.normal, d0)), this.frame.normal, from, p);
     const step = niceStep(this.app.view.cam.worldPerPixel(this.app.view.height) * 4);
     this.typedInto("distance", "");
-    this.setDistance(Math.round(raw / step) * step);
+    // (Total: the whole thickness shown is what lands on round steps - a 12.7 plate's top dragged said 26.7.)
+    const under = this.measure === "total" && this.thick ? this.thick.distance : 0;
+    this.setDistance(stepFrom(raw + under, d0 + under, step) - under);
     this.app.ui.setLabel(p.x, p.y, `${this.measure === "total" && this.thick ? "Total " : ""}${fmtLen(this.shown())}  · type a value`);
   }
 
@@ -1175,7 +1177,7 @@ export class EdgeOp extends FeatureOp<EdgeFeature> {
       this.render();
     }
     this.typedInto("radius", "");
-    this.setRadius(Math.max(step, Math.round(Math.abs(raw) / step) * step));
+    this.setRadius(r0 && Math.abs(raw - r0) < step / 2 ? Math.abs(r0) : Math.max(step, Math.round(Math.abs(raw) / step) * step));
     this.app.ui.setLabel(p.x, p.y, `${kind === "fillet" ? "Fillet" : "Chamfer"} ${fmtLen(this.feature.radius)}  · type a value`);
   }
 
@@ -1239,6 +1241,7 @@ export class RevolveOp extends FeatureOp<RevolveFeature> {
   constructor(app: AppContext, source: ExtrudeSource, existing?: RevolveFeature) {
     super(app, { ...app.store.newIdentity("revolve"), type: "revolve", source, axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, angle: 360, mode: "auto", target: targetOf(app, source) }, existing);
     this.axisSet = !!existing;
+    this.undoKeeps = ["axisSet"];
     this.moreRegions = true;
     this.slots = [axisSlot(app, "Axis", () => (this.axisSet ? this.feature.axis : null), (a) => ((this.feature.axis = a), (this.axisSet = true)))];
   }
@@ -1327,7 +1330,7 @@ export class RevolveOp extends FeatureOp<RevolveFeature> {
     const raw = dr.t0 + axisDrag(this.app.view, add(this.axisBase(), scale(d, dr.t0)), d, dr.from, p);
     const step = niceStep(this.app.view.cam.worldPerPixel(this.app.view.height) * 4);
     this.typedInto("travel", "");
-    this.setTravel(Math.round(raw / step) * step);
+    this.setTravel(stepFrom(raw, dr.t0, step));
     this.app.ui.setLabel(p.x, p.y, `Travel ${fmtLen(this.feature.travel ?? 0)}  · type a value`);
   }
 
@@ -1397,6 +1400,7 @@ export class SweepOp extends FeatureOp<SweepFeature> {
   constructor(app: AppContext, source: ExtrudeSource, existing?: SweepFeature) {
     super(app, { ...app.store.newIdentity("sweep"), type: "sweep", source, path: { kind: "sketch", sketch: "", entities: [] }, mode: "auto", target: targetOf(app, source) }, existing);
     if (existing) this.path = existing.path;
+    this.undoKeeps = ["path"];
     this.moreRegions = true;
     this.slots = [pathSlot(app, () => this.path, (p) => ((this.path = p), (this.feature.path = p)))];
   }
@@ -1472,6 +1476,14 @@ export class LoftOp extends FeatureOp<LoftFeature> {
     super(app, { ...app.store.newIdentity("loft"), type: "loft", sections, ruled: false, mode: "new" }, existing);
     this.extra = { guide: !!existing?.guide, rails: !!existing?.rails?.length, conns: !!existing?.connections?.length };
     this.slots = this.makeSlots(initial);
+    // (Undo inside the tool takes back a centre line, guide curves or connections opened or closed with the draft:
+    // left as they were, guide curves brought back by Undo were built but not shown, and Straight sides was offered.)
+    this.undoKeeps = ["extra", "pending"];
+  }
+
+  protected restored(): void {
+    this.slots = this.makeSlots();
+    if (!this.slots[this.active]) this.active = this.slots.length > 1 ? this.slots.length - 1 : -1;
   }
 
   private makeSlots(initial: Sel[] = []): Slot[] {
@@ -1713,7 +1725,7 @@ export class ShellOp extends FeatureOp<ShellFeature> {
     const step = niceStep(this.app.view.cam.worldPerPixel(this.app.view.height) * 4);
     this.typedInto("thickness", "");
     // (A wall has some thickness: never less than a step.)
-    this.setThickness(Math.max(step, Math.round(raw / step) * step));
+    this.setThickness(Math.max(step, stepFrom(raw, dr.t0, step)));
     this.app.ui.setLabel(p.x, p.y, `Wall ${fmtLen(this.feature.thickness)}  · type a value`);
   }
 
@@ -1832,6 +1844,9 @@ export class TransformOp extends FeatureOp<TransformFeature> {
     /** A mirror or a pattern of features (faces of theirs picked): these steps' work is repeated in the body, not the body. */
     steps?: string[],
   ) {
+    // (A new Move starts as the Copy switch by its gimbal was left: the switch was lit and the panel said Copy off,
+    // and the body itself was moved.)
+    if (kind === "move" && !existing && copyMode.on) copy = true;
     const center = pivot ?? bodyCenter(app, bodies);
     const op: TransformFeature["op"] =
       kind === "scale"
@@ -1853,6 +1868,7 @@ export class TransformOp extends FeatureOp<TransformFeature> {
       if (o.kind === "circular") this.axis = o.axis;
       if (o.kind === "move" && o.rotate) this.axis = { origin: o.rotate.origin, dir: o.rotate.axis };
     }
+    this.undoKeeps = ["dir", "axis", "plane", "from", "to"];
     if (kind === "mirror") this.slots = [planeSlot(app, "Mirror plane", () => this.plane, (p) => ((this.plane = p), ((this.feature.op as { plane: PlaneDef }).plane = p)))];
     if (kind === "linear")
       this.slots = [directionSlot(app, "Direction", () => this.dir, (d) => ((this.dir = norm(d)), this.applyDir()))];
@@ -2106,6 +2122,7 @@ export class TransformOp extends FeatureOp<TransformFeature> {
     const f = this.feature;
     const copied = f.copy && this.ready() && !this.existing && (this.kind === "move" || this.kind === "rotate" || this.kind === "translate" || this.kind === "mirror" || this.kind === "scale");
     if (!copied) return super.done();
+    if (this.heldByError()) return;
     if (f.link) f.link = true;
     else delete f.link;
     // Unlinked copies of freeforms: freeforms of their own (editing one leaves the other alone).
@@ -2175,7 +2192,8 @@ export class TransformOp extends FeatureOp<TransformFeature> {
     // (A pattern from a list has its own tool: ListPatternOp.)
     if (o.kind === "points") return [];
     const up = () => this.update();
-    const copyToggle: PanelItem = { type: "toggle", label: "Copy", value: this.feature.copy, onChange: (v) => ((this.feature.copy = v), this.render(), up()) };
+    // (Move's Copy is the switch by its gimbal too, kept for the next tool: switched here, the switch stayed as it was.)
+    const copyToggle: PanelItem = { type: "toggle", label: "Copy", value: this.feature.copy, onChange: (v) => (this.kind === "move" && ((copyMode.on = v), this.copyToggle?.paint()), (this.feature.copy = v), this.render(), up()) };
     // With Copy on: Link keeps the copy connected to its original (a freeform
     // copy then changes when either is shaped); off, it is a body of its own.
     const link: PanelItem = {
@@ -2564,7 +2582,7 @@ export class TransformOp extends FeatureOp<TransformFeature> {
       const raw = pd.v0 + axisDrag(this.app.view, add(this.center, scale(this.dir, pd.v0)), this.dir, pd.from, p);
       const step = niceStep(this.app.view.cam.worldPerPixel(this.app.view.height) * 4);
       this.typedInto("op.spacing", "");
-      this.setSpacing(Math.round(raw / step) * step || step);
+      this.setSpacing(stepFrom(raw, pd.v0, step) || step);
       this.app.ui.setLabel(p.x, p.y, `${fmtLen(o.spacing)} apart  · type a value`);
       return;
     }
@@ -2632,7 +2650,8 @@ export class TransformOp extends FeatureOp<TransformFeature> {
       // back to 0 at each new one), in steps of that.
       const dir = this.axes[part.i];
       const was = dot(dr.t0, dir);
-      const total = snap(was + axisDrag(view, dr.center, dir, dr.from, p));
+      const raw = was + axisDrag(view, dr.center, dir, dr.from, p);
+      const total = p.shift ? raw : stepFrom(raw, was, step);
       o.translate = add(offAxis(dr.t0, dir), scale(dir, total));
       this.boxAt(p, fmtLen(total));
     } else if (part.kind === "plane" || part.kind === "center") {
@@ -2648,13 +2667,8 @@ export class TransformOp extends FeatureOp<TransformFeature> {
       this.boxAt(p, fmtLen(len(sub(o.translate, dr.t0))));
     } else {
       const axis = this.axes[part.i];
-      const c = view.toScreen(dr.center);
-      if (!c) return;
-      const ang = (q: { x: number; y: number }) => Math.atan2(q.y - c[1], q.x - c[0]);
-      // Screen y points down, so a visual counter-clockwise turn is a negative atan2 change.
-      const facing = dot(axis, view.cam.viewDir().toArray() as Vec3) < 0 ? 1 : -1;
-      let deg = (-(ang(p) - ang(dr.from)) * 180) / Math.PI * facing;
-      deg = ((deg + 540) % 360) - 180;
+      if (!view.toScreen(dr.center)) return;
+      const deg = ringTurn(view, dr.center, axis, dr.from, p);
       const total = p.shift ? dr.a0 + deg : Math.round((dr.a0 + deg) / 5) * 5;
       o.rotate = { origin: this.center, axis, angle: total };
       this.boxAt(p, `${Math.round(total * 10) / 10}°`);
@@ -3079,7 +3093,8 @@ export class MoveFaceOp extends FeatureOp<MoveFaceFeature> {
     if (part.kind === "axis") {
       // (How far from where it started, as a body's: see TransformOp.)
       const dir = this.axes[part.i];
-      const total = snap(dot(dr.t0, dir) + axisDrag(view, dr.center, dir, dr.from, p));
+      const raw = dot(dr.t0, dir) + axisDrag(view, dr.center, dir, dr.from, p);
+      const total = p.shift ? raw : stepFrom(raw, dot(dr.t0, dir), step);
       f.translate = add(offAxis(dr.t0, dir), scale(dir, total));
       this.boxAt(p, fmtLen(total));
     } else if (part.kind === "center") {
@@ -3103,12 +3118,8 @@ export class MoveFaceOp extends FeatureOp<MoveFaceFeature> {
     } else if (part.kind === "ring") {
       // (A group turns about its own way, whichever way round the arrow along it points.)
       const axis = f.faces && f.axis ? norm(f.axis) : this.axes[part.i];
-      const c = view.toScreen(dr.center);
-      if (!c) return;
-      const ang = (q: { x: number; y: number }) => Math.atan2(q.y - c[1], q.x - c[0]);
-      const facing = dot(axis, view.cam.viewDir().toArray() as Vec3) < 0 ? 1 : -1;
-      let deg = ((-(ang(p) - ang(dr.from)) * 180) / Math.PI) * facing;
-      deg = ((deg + 540) % 360) - 180;
+      if (!view.toScreen(dr.center)) return;
+      const deg = ringTurn(view, dr.center, axis, dr.from, p);
       const total = p.shift ? dr.a0 + deg : Math.round(dr.a0 + deg);
       f.rotate = { origin: this.center, axis, angle: total };
       this.boxAt(p, `${Math.round(total * 10) / 10}°`);
@@ -3192,6 +3203,14 @@ export class MoveFaceOp extends FeatureOp<MoveFaceFeature> {
  * The factor follows the drag: the handle's distance from the centre, relative
  * to where it started.
  */
+/**
+ * A scale factor dragged from k0 by f: to the hundredth its box shows (from 1.37, pulled by 1.3, it stored 1.781
+ * under a box that said 1.78). Not pulled off it, or with Shift held: k0 times f, as it is.
+ */
+function dragFactor(k0: number, f: number, free: boolean): number {
+  return free || f === 1 ? k0 * f : Math.max(0.01, Math.round(k0 * f * 100) / 100);
+}
+
 export class ScaleOp extends FeatureOp<TransformFeature> {
   protected shapeBeforeApart(): boolean {
     return true;
@@ -3283,15 +3302,13 @@ export class ScaleOp extends FeatureOp<TransformFeature> {
     if (!c) return;
     let f: number;
     if (dr.part.kind === "axis") {
-      // Along the axis on screen: how far the handle has been pulled out or pushed in.
-      const pxPerUnit = view.cam.worldPerPixel(view.height);
-      const along = axisDrag(view, this.gimbal.origin, GIMBAL_AXES[dr.part.i], dr.from, p) / pxPerUnit;
-      f = (dr.r0 + along) / dr.r0;
+      // Along the axis: how far the handle has been pulled out or pushed in.
+      f = axisFactor(view, this.gimbal.origin, GIMBAL_AXES[dr.part.i], dr.from, p, dr.r0);
     } else f = Math.hypot(p.x - c[0], p.y - c[1]) / dr.r0;
     f = Math.max(0.01, p.shift ? f : Math.round(f * 100) / 100);
     const k = [...dr.k0] as Vec3;
-    if (dr.part.kind === "axis" && this.xyz) k[dr.part.i] = dr.k0[dr.part.i] * f;
-    else for (let i = 0; i < 3; i++) k[i] = dr.k0[i] * f;
+    if (dr.part.kind === "axis" && this.xyz) k[dr.part.i] = dragFactor(dr.k0[dr.part.i], f, p.shift);
+    else for (let i = 0; i < 3; i++) k[i] = dragFactor(dr.k0[i], f, p.shift);
     this.dragFactors(k);
     this.boxAt(p, `×${(dr.part.kind === "axis" && this.xyz ? k[dr.part.i] : k[0]).toFixed(2)}`);
   }
@@ -3375,6 +3392,7 @@ export class ScaleRefOp extends FeatureOp<TransformFeature> {
     super(app, { ...app.store.newIdentity("transform", "Scale"), type: "transform", bodies, copy: false, op: { kind: "scale", center: [0, 0, 0], factor: 1 } }, existing);
     const o = this.feature.op;
     if (o.kind === "scale" && o.ref) [this.a, this.b] = o.ref;
+    this.undoKeeps = ["a", "b"];
     this.slots = [
       pointSlot(app, "First point (stays put)", () => this.a, (p) => ((this.a = p), this.placed())),
       pointSlot(app, "Second point", () => this.b, (p) => ((this.b = p), this.placed())),
@@ -3537,10 +3555,10 @@ export class ScaleEdgeOp extends FeatureOp<MoveFaceFeature> {
     this.typing.track(p);
     if (this.typing.active) return;
     const view = this.app.view;
-    let f = (dr.r0 + axisDrag(view, this.gimbal.origin, this.axis, dr.from, p) / view.cam.worldPerPixel(view.height)) / dr.r0;
+    let f = axisFactor(view, this.gimbal.origin, this.axis, dr.from, p, dr.r0);
     f = Math.max(0.01, p.shift ? f : Math.round(f * 100) / 100);
     this.setExpr("scale", null);
-    this.setFactor(dr.k0 * f);
+    this.setFactor(dragFactor(dr.k0, f, p.shift));
     const t = this.dragTarget();
     if (t) this.typing.box(p, `\u00d7${this.factor.toFixed(2)}`, t);
   }
@@ -3645,12 +3663,12 @@ export class ScaleFaceOp extends FeatureOp<ScaleFaceFeature> {
     const c = view.toScreen(this.gimbal.origin);
     if (!c) return;
     let f: number;
-    if (dr.part.kind === "axis") f = (dr.r0 + axisDrag(view, this.gimbal.origin, this.axes[dr.part.i], dr.from, p) / view.cam.worldPerPixel(view.height)) / dr.r0;
+    if (dr.part.kind === "axis") f = axisFactor(view, this.gimbal.origin, this.axes[dr.part.i], dr.from, p, dr.r0);
     else f = Math.hypot(p.x - c[0], p.y - c[1]) / dr.r0;
     f = Math.max(0.01, p.shift ? f : Math.round(f * 100) / 100);
     const k: [number, number] = [...dr.k0];
-    if (dr.part.kind === "axis") k[dr.part.i as 0 | 1] = dr.k0[dr.part.i as 0 | 1] * f;
-    else ((k[0] = dr.k0[0] * f), (k[1] = dr.k0[1] * f));
+    if (dr.part.kind === "axis") k[dr.part.i as 0 | 1] = dragFactor(dr.k0[dr.part.i as 0 | 1], f, p.shift);
+    else ((k[0] = dragFactor(dr.k0[0], f, p.shift)), (k[1] = dragFactor(dr.k0[1], f, p.shift)));
     this.unlinkFactors(k);
     this.feature.factors = k;
     this.app.ui.updatePanelValues(k);
@@ -3863,6 +3881,14 @@ export class ImageOp extends FeatureOp<ImageFeature> {
   /** Calibrate: the two points tapped on the image so far (null: not calibrating). */
   private calib: Vec3[] | null = null;
 
+  /** The arrows and ring on the plane the image now stands on (they stayed on the old one: an arrow there moved it not at all). */
+  private standGimbal(): void {
+    const p = this.feature.plane;
+    this.gimbal.dispose();
+    this.gimbal = new Gimbal(this.app.view, { axes: [p.xDir, cross(p.normal, p.xDir), p.normal], parts: IN_PLANE });
+    this.gimbal.setCenter(p.origin);
+  }
+
   protected hint(): string {
     if (this.corners) return `Tap the four corners of something square on the photo (a sheet of paper, a tile, a door): ${this.corners.length} of 4.`;
     if (this.calib) return this.calib.length ? "Now tap the second point (the other end of the known length)." : "Tap two points on the image a known distance apart (the ends of a ruler, a door's width…).";
@@ -4061,20 +4087,26 @@ export class ImageOp extends FeatureOp<ImageFeature> {
     // stand up on the front plane at its real size - dragging couldn't turn it
     // off the floor, nor put it anywhere exactly.
     const pl = this.feature.plane;
-    const on = ([["floor", GROUND], ["front", FRONT], ["side", RIGHT]] as const).find(([, q]) => Math.abs(dot(q.normal, pl.normal)) > 0.999)?.[0] ?? "";
-    const y = cross(pl.normal, pl.xDir);
-    const place = (u: number, v: number, base = pl) => {
-      const yy = cross(base.normal, base.xDir);
-      this.feature.plane = { ...base, origin: add(add(scale(base.xDir, u), scale(yy, v)), scale(base.normal, dot(pl.origin, pl.normal) * (base === pl ? 1 : 0))) };
+    const mains = { floor: GROUND, front: FRONT, side: RIGHT };
+    const on = (Object.entries(mains) as [keyof typeof mains, PlaneDef][]).find(([, q]) => Math.abs(dot(q.normal, pl.normal)) > 0.999)?.[0] ?? "";
+    // X and Y run along the main plane's own directions (a turned image's middle stays where it reads), else the image's.
+    const main = on ? mains[on] : pl;
+    const mx = main.xDir;
+    const my = cross(main.normal, main.xDir);
+    const place = (u: number, v: number, base?: PlaneDef) => {
+      const cur = this.feature.plane;
+      this.feature.plane = base
+        ? { ...base, origin: add(scale(base.xDir, u), scale(cross(base.normal, base.xDir), v)) }
+        : { ...cur, origin: add(add(scale(mx, u), scale(my, v)), scale(main.normal, dot(cur.origin, main.normal))) };
       this.onDraftChanged();
       this.update();
     };
-    const u0 = dot(pl.origin, pl.xDir);
-    const v0 = dot(pl.origin, y);
+    const u0 = dot(pl.origin, mx);
+    const v0 = dot(pl.origin, my);
     return [
-      { type: "choice", label: "On", options: [{ id: "floor", label: "Floor" }, { id: "front", label: "Front" }, { id: "side", label: "Side" }], value: on, onChange: (id) => (place(u0, v0, { floor: GROUND, front: FRONT, side: RIGHT }[id as "floor"]), this.render()) },
-      { type: "number", label: "X", value: u0, kind: "length", onInput: (v) => place(v, dot(this.feature.plane.origin, cross(this.feature.plane.normal, this.feature.plane.xDir))) },
-      { type: "number", label: "Y", value: v0, kind: "length", onInput: (v) => place(dot(this.feature.plane.origin, this.feature.plane.xDir), v) },
+      { type: "choice", label: "On", options: [{ id: "floor", label: "Floor" }, { id: "front", label: "Front" }, { id: "side", label: "Side" }], value: on, onChange: (id) => (place(dot(this.feature.plane.origin, mx), dot(this.feature.plane.origin, my), mains[id as "floor"]), this.standGimbal(), this.render()) },
+      { type: "number", label: "X", value: u0, kind: "length", onInput: (v) => place(v, dot(this.feature.plane.origin, my)) },
+      { type: "number", label: "Y", value: v0, kind: "length", onInput: (v) => place(dot(this.feature.plane.origin, mx), v) },
       {
         ...(this.num("Width", "width", "length", { min: 0.001, onInput: (v) => ((this.feature.height = v * this.aspect), this.update()) }) as Extract<PanelItem, { type: "number" }>),
         // (A width that follows a variable: the height follows it too. It stayed, and the picture was squashed.)
@@ -4093,6 +4125,11 @@ export class ImageOp extends FeatureOp<ImageFeature> {
 
   protected onDraftChanged(): void {
     this.gimbal.setCenter(this.feature.plane.origin);
+  }
+
+  /** Undo in the tool, or a drag taken back: the arrows on the plane the image is on again (they stayed on the other). */
+  protected restored(): void {
+    this.standGimbal();
   }
 
   exit(): void {
@@ -4117,11 +4154,8 @@ export class ImageOp extends FeatureOp<ImageFeature> {
     const view = this.app.view;
     const pl = { ...this.feature.plane, origin: dr.origin };
     if (dr.part.kind === "ring") {
-      const c = view.toScreen(dr.origin);
-      if (!c) return;
-      const ang = (q: { x: number; y: number }) => Math.atan2(q.y - c[1], q.x - c[0]);
-      const facing = dot(pl.normal, view.cam.viewDir().toArray() as Vec3) < 0 ? 1 : -1;
-      const a = -(ang(p) - ang(dr.from)) * facing;
+      if (!view.toScreen(dr.origin)) return;
+      const a = (ringTurn(view, dr.origin, pl.normal, dr.from, p) * Math.PI) / 180;
       const y = cross(pl.normal, dr.xDir);
       this.feature.plane = { ...this.feature.plane, xDir: norm(add(scale(dr.xDir, Math.cos(a)), scale(y, Math.sin(a)))) };
     } else {
@@ -4139,8 +4173,12 @@ export class ImageOp extends FeatureOp<ImageFeature> {
   }
 
   up(): void {
+    const dragged = !!this.dragging;
     this.dragging = null;
     this.gimbal.setHot(null);
+    // (The X and Y boxes and the On choice show where it is now, and work from there: they kept the place from
+    // before the drag, and a value typed after it put the image back there, unturned.)
+    if (dragged) this.render();
   }
 }
 
@@ -4192,7 +4230,7 @@ export class PlaneMoveOp extends FeatureOp<PlaneFeature> {
   }
 
   protected items(): PanelItem[] {
-    return [{ type: "toggle", label: "Copy", value: this.copy, onChange: (v) => ((this.copy = copyMode.on = v), this.render(), this.update()) }];
+    return [{ type: "toggle", label: "Copy", value: this.copy, onChange: (v) => ((this.copy = copyMode.on = v), this.copyToggle.paint(), this.render(), this.update()) }];
   }
 
   protected ready(): boolean {
@@ -4250,6 +4288,7 @@ export class PlaneMoveOp extends FeatureOp<PlaneFeature> {
 
   protected done(): void {
     if (!this.ready()) return this.app.setTool(null);
+    if (this.heldByError()) return;
     const f = this.copy ? this.copied() : this.feature;
     if (this.copy) this.app.store.add(f);
     else this.app.store.update(f.id, f);
@@ -4302,7 +4341,8 @@ export class PlaneMoveOp extends FeatureOp<PlaneFeature> {
     if (part.kind === "axis") {
       // (How far from where it started, as a body's: see TransformOp.)
       this.moved = [...dr.t0] as Vec3;
-      this.moved[part.i] = snap(dr.t0[part.i] + axisDrag(view, at, ax[part.i], dr.from, p));
+      const raw = dr.t0[part.i] + axisDrag(view, at, ax[part.i], dr.from, p);
+      this.moved[part.i] = p.shift ? raw : stepFrom(raw, dr.t0[part.i], step);
       this.boxAt(p, fmtLen(this.moved[part.i]));
     } else if (part.kind === "plane" || part.kind === "center") {
       // In the square's plane (the screen's for the centre).
@@ -4316,13 +4356,8 @@ export class PlaneMoveOp extends FeatureOp<PlaneFeature> {
       this.boxAt(p, fmtLen(len(sub(this.moved, dr.t0))));
     } else {
       const axis = ax[part.i];
-      const c = view.toScreen(at);
-      if (!c) return;
-      const ang = (q: { x: number; y: number }) => Math.atan2(q.y - c[1], q.x - c[0]);
-      // Screen y points down, so a visual counter-clockwise turn is a negative atan2 change.
-      const facing = dot(axis, view.cam.viewDir().toArray() as Vec3) < 0 ? 1 : -1;
-      let deg = ((-(ang(p) - ang(dr.from)) * 180) / Math.PI) * facing;
-      deg = ((deg + 540) % 360) - 180;
+      if (!view.toScreen(at)) return;
+      const deg = ringTurn(view, at, axis, dr.from, p);
       const a0 = dr.turned?.angle ?? 0;
       this.turned = { axis, angle: p.shift ? a0 + deg : Math.round((a0 + deg) / 5) * 5 };
       this.boxAt(p, `${Math.round(this.turned.angle * 10) / 10}°`);
@@ -4598,6 +4633,14 @@ export class ConnectOp extends FeatureOp<ConnectFeature> {
     return !!this.feature.faces[0] && !!this.feature.faces[1];
   }
 
+  /** From and To the same face: refused at the tick in the panel's words, the tool open (it saved the failing step). */
+  protected done(): void {
+    const [a, b] = this.feature.faces;
+    const same = !!a && !!b && a.body === b.body && Math.hypot(...sub(a.center, b.center)) < 1e-6 && dot(a.normal, b.normal) > 1 - 1e-9;
+    if (same) return void this.app.ui.toast("Pick two different faces to connect");
+    super.done();
+  }
+
   protected hint(): string {
     return this.feature.guide
       ? "The bridge runs along the guide from face to face. Size: how big it is against the faces."
@@ -4690,6 +4733,7 @@ export class FillToPlaneOp extends FeatureOp<FillToPlaneFeature> {
   constructor(app: AppContext, body: string, existing?: FillToPlaneFeature, plane?: PlaneDef) {
     super(app, { ...app.store.newIdentity("fillToPlane"), type: "fillToPlane", body, plane: plane ?? { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] } }, existing);
     this.plane = existing?.plane ?? plane ?? null;
+    this.undoKeeps = ["plane"];
     this.slots = [planeSlot(app, "Fill to", () => this.plane, (p) => ((this.plane = p), (this.feature.plane = p)))];
   }
 
@@ -4977,6 +5021,10 @@ export class ThickenOp extends FeatureOp<ThickenFeature> {
   protected ready(): boolean {
     return Math.abs(this.feature.thickness) > 1e-6 && (this.surface || !!this.feature.faces?.length);
   }
+
+  protected whyNotReady(): string | null {
+    return Math.abs(this.feature.thickness) > 1e-6 ? null : "The thickness must be more or less than 0";
+  }
 }
 
 // ------------------------------------------------------------------ thread
@@ -5101,6 +5149,7 @@ export class PlaneOp extends FeatureOp<PlaneFeature> {
     super(app, { ...app.store.newIdentity("plane"), type: "plane", kind: "offset", plane: base ?? { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, face, offset: 10 }, existing);
     if (!existing && !face) this.feature.shown = shown ?? (base ? squareOf(app, base) : undefined);
     this.base = existing ? existing.plane : base;
+    this.undoKeeps = ["base"];
     this.ownOffset = !existing;
     if (!existing) this.feature.offset = this.startOffset(face);
     // Being edited: not from itself, nor from a plane made after it (that
@@ -5195,7 +5244,7 @@ export class PlaneOp extends FeatureOp<PlaneFeature> {
     const raw = dr.d0 + axisDrag(this.app.view, add(b.origin, scale(b.normal, dr.d0)), b.normal, dr.from, p);
     const step = niceStep(this.app.view.cam.worldPerPixel(this.app.view.height) * 4);
     this.typedInto("offset", "");
-    this.setOffset(Math.round(raw / step) * step);
+    this.setOffset(stepFrom(raw, dr.d0, step));
     this.app.ui.setLabel(p.x, p.y, `${fmtLen(this.feature.offset)}  · type a value`);
   }
 
@@ -5240,6 +5289,7 @@ export class MidplaneOp extends FeatureOp<PlaneFeature> {
       if (m) this.feature.plane = m;
       else if (this.a && this.b) this.app.ui.toast("The two planes must be parallel");
     };
+    this.undoKeeps = ["a", "b"];
     this.slots = [
       planeSlot(app, "First", () => this.a, (p, f) => ((this.a = p), (faces[0] = f), apply())),
       planeSlot(app, "Second", () => this.b, (p, f) => ((this.b = p), (faces[1] = f), apply())),

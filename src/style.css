@@ -2757,6 +2757,9 @@ body.items-open #bottom-left {
   flex: none;
 }
 /* The fields: as tall as the screen allows, then they scroll (with a bar always shown). */
+form.dialog:focus {
+  outline: none;
+}
 form.dialog {
   max-height: calc(100dvh - 24px - var(--safe-t) - var(--safe-bh, var(--safe-b)));
 }
@@ -7476,6 +7479,12 @@ body.sentence-ui #panel:not(:has(.text-input)) {
 }
 .sn-end-btn.sn-done:hover {
   background: color-mix(in srgb, var(--accent) 85%, #fff);
+}
+/* Off: the step shows an error (a tap says why). */
+.sn-end-btn.sn-done.off,
+.sn-end-btn.sn-done.off:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.4);
 }
 .sn-end-btn.sn-all.on {
   background: var(--accent-soft);

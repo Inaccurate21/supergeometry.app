@@ -71,7 +71,7 @@ import { DragTyping } from "./dragTyping";
 import { DimWidget } from "./annotate";
 import { closedShape, edgeGaps, enclosing, gapCentre, gapThatWay } from "../sketch/edgeGaps";
 import { PatternBox } from "./patternBox";
-import { axisDrag, Handle } from "./handles";
+import { axisDrag, Handle, ringTurn } from "./handles";
 import { ExtrudeOp, LoftOp, RevolveOp, SweepOp } from "./ops";
 import { splitRegions } from "./select";
 import { CopyToggle, copyMode } from "./copyToggle";
@@ -81,7 +81,7 @@ import { showConstraintList, type ConstraintRow } from "./constraintList";
 import type { ToolPointer } from "../view/input";
 import { dotMaterial, sketchToWorld, snapGlyphMaterial, type SnapGlyph } from "../view/viewport";
 import { FILL_KINDS, FILL_PREFIX, fillCurves, fillUnit, refill, regionAt, withoutFills } from "../sketch/fill";
-import { applyRepeats } from "../sketch/repeat";
+import { applyRepeats, REPEAT_MOST } from "../sketch/repeat";
 import { isoSnap, offsetSides, openEndCount, parsePointList, pastedCurves, patternAlong, polarSnap, smallGaps, spiralPoints } from "../sketch/sketchExtras";
 import { pickFile } from "../io/insert";
 import { sketchApart, type Clip, type ClipSketch } from "../doc/clip";
@@ -243,16 +243,20 @@ try {
 } catch {
   /* nothing saved, or no storage */
 }
-/** A tool's way of drawing set from outside (the tutorial's rectangle is drawn corner to corner). */
-export function sketchVariant(tool: string, way: string): void {
-  if (!VARIANTS[tool]?.includes(way)) return;
+/** A tool's way of drawing set from outside (the tutorial's circle is drawn from its centre). Gives the way it had. */
+export function sketchVariant(tool: string, way: string): string | undefined {
+  const was = (memory as unknown as Record<string, string>)[tool];
+  if (!VARIANTS[tool]?.includes(way)) return was;
   (memory as unknown as Record<string, string>)[tool] = way;
   storeVariants();
+  return was;
 }
 
-/** How many sides Polygon draws, set from outside (the tutorial's bolt head is a hexagon). */
-export function sketchSides(n: number): void {
+/** How many sides Polygon draws, set from outside (the tutorial's bolt head is a hexagon). Gives the number it had. */
+export function sketchSides(n: number): number {
+  const was = memory.sides;
   memory.sides = n;
+  return was;
 }
 
 function storeVariants(): void {
@@ -2723,7 +2727,7 @@ export class SketchTool implements Tool {
           tell();
         };
         items.push(
-          { type: "number", label: "Count", value: this.edit.count, kind: "int", min: 2, expr: this.edit.countExpr, onExpr: (e) => (this.edit.countExpr = e ?? undefined), onInput: (v) => ((this.edit.count = v), this.patTotal ? total(this.patTotal) : (this.refreshPreview(), tell())) },
+          { type: "number", label: "Count", value: this.edit.count, kind: "int", min: 2, expr: this.edit.countExpr, onExpr: (e) => (this.edit.countExpr = e ?? undefined), onInput: (v) => ((this.edit.count = this.patCount(v)), this.patTotal ? total(this.patTotal) : (this.refreshPreview(), tell())) },
           // Each from the values as they are now (not as when the panel opened:
           // a spacing typed after the direction used to put the old direction back).
           { type: "number", label: "Spacing", value: spacing, kind: "length", onInput: (v) => ((this.patTotal = 0), setPolar(v, nowDeg()), tell()) },
@@ -2737,7 +2741,7 @@ export class SketchTool implements Tool {
       case "rotate":
         items.push(
           { type: "slot", label: k === "rotate" ? "Turn around" : "Center", value: this.edit.pivot ? `${trimNum(this.edit.pivot[0])}, ${trimNum(this.edit.pivot[1])}` : k === "patternCircular" ? "Tap the centre" : "Tap a point", active: this.edit.picking === "pivot" || this.wantsCentre, filled: !!this.edit.pivot, onClick: () => ((this.edit.picking = "pivot"), this.updatePanel()) },
-          ...(k === "patternCircular" ? [{ type: "number", label: "Count", value: this.edit.count, kind: "int", min: 2, expr: this.edit.countExpr, onExpr: (e: string | null) => (this.edit.countExpr = e ?? undefined), onInput: (v: number) => ((this.edit.count = v), this.refreshPreview()) } as PanelItem] : []),
+          ...(k === "patternCircular" ? [{ type: "number", label: "Count", value: this.edit.count, kind: "int", min: 2, expr: this.edit.countExpr, onExpr: (e: string | null) => (this.edit.countExpr = e ?? undefined), onInput: (v: number) => ((this.edit.count = this.patCount(v)), this.refreshPreview()) } as PanelItem] : []),
           k === "patternCircular"
             ? { type: "number", label: "Angle", value: this.edit.patAngle, kind: "angle", onInput: (v) => ((this.edit.patAngle = v), this.refreshPreview()) }
             : { type: "number", label: "Angle", value: this.edit.angle, kind: "angle", onInput: (v) => ((this.edit.angle = v), this.refreshPreview()) },
@@ -3159,6 +3163,32 @@ export class SketchTool implements Tool {
       this.stroke = null;
       this.clearOverlays();
     }
+    // Picked points, curves or the gimbal being dragged, or a Trim swipe: the sketch as it was before it, no step. (It
+    // stayed half moved in the project, kept when the sketch was closed, and the tool went on as if still dragging.)
+    if (this.sdrag || this.swipe) {
+      this.sdrag = null;
+      this.swipe = null;
+      this.dragBase = null;
+      this.dropOn = null;
+      this.app.store.cancelLive();
+      this.app.setHover(null);
+      this.gimbal?.setHot(null);
+      this.refreshGimbal();
+    }
+    // The pattern's or the scale's arrows, the offset's, an arc's bend: let go, nothing placed. (They went on
+    // following the next finger to touch.)
+    if (this.patDrag) {
+      this.patDrag.moved = true;
+      this.endPatternDrag();
+    }
+    if (this.scaleDrag) {
+      this.edit.factor = this.scaleDrag.f0;
+      this.app.ui.updatePanelValues([this.edit.factor]);
+      this.scaleDrag = null;
+      this.refreshGimbal();
+    }
+    if (this.offsetGrip) this.offsetGrip.dragging = false;
+    this.arcBend = null;
     // The first point was being dragged out: it isn't placed either.
     if (this.dragging && !this.pressPlace && this.pts.length === 1) this.pts = [];
     this.pressPlace = false;
@@ -3957,7 +3987,7 @@ export class SketchTool implements Tool {
     }
     if (dr.kind === "lift") {
       const view = this.app.view;
-      const step = niceStepOf(view.cam.worldPerPixel(view.height) * 4);
+      const step = this.moveStep();
       const raw = axisDrag(view, dr.origin, this.plane!.normal, dr.from, p);
       const dz = p.shift ? raw : Math.round(raw / step) * step;
       this.liftPoints(dr.pts, dz);
@@ -3994,15 +4024,12 @@ export class SketchTool implements Tool {
     if (this.typing.active) return;
     const view = this.app.view;
     const plane = this.plane!;
-    const step = niceStepOf(view.cam.worldPerPixel(view.height) * 4);
+    const step = this.moveStep();
     const snap = (v: number) => (p.shift ? v : Math.round(v / step) * step);
     if (dr.part.kind === "ring") {
-      const c = view.toScreen(sketchToWorld(plane, dr.center));
-      if (!c) return;
-      const ang = (q: { x: number; y: number }) => Math.atan2(q.y - c[1], q.x - c[0]);
-      const facing = dot(plane.normal, view.cam.viewDir().toArray() as Vec3) < 0 ? 1 : -1;
-      let deg = ((-(ang(p) - ang(dr.from)) * 180) / Math.PI) * facing;
-      deg = ((deg + 540) % 360) - 180;
+      const c = sketchToWorld(plane, dr.center).toArray() as Vec3;
+      if (!view.toScreen(c)) return;
+      const deg = ringTurn(view, c, plane.normal, dr.from, p);
       const snapped = p.shift ? deg : Math.round(deg / 5) * 5;
       this.applyGimbal([0, 0], (snapped * Math.PI) / 180);
       this.app.ui.setLabel(p.x, p.y, `${snapped}°  · type a value`);
@@ -4016,6 +4043,16 @@ export class SketchTool implements Tool {
     else d = this.moveSnap(dr.refs, a, p, this.edit.moveFrom) ?? this.snapDrop(dr.refs, [snap(d[0]), snap(d[1])], p);
     this.applyGimbal(d, 0);
     this.app.ui.setLabel(p.x, p.y, this.dropOn ? "Joins here" : this.cursor?.label ? `${this.cursor.label} · ${fmtLen(Math.hypot(...d))}` : `${fmtLen(Math.hypot(...d))}  · type a value`);
+  }
+
+  /**
+   * How far a drag of the gimbal's arrows or of the arrow off the plane goes at a time: the grid's size where it is
+   * locked (Settings), else a round step for the zoom. (It went by the zoom with the grid locked too: what was moved
+   * left the grid's lines.)
+   */
+  private moveStep(): number {
+    const view = this.app.view;
+    return settings.value.gridLocked && settings.value.gridStep > 0 ? settings.value.gridStep : niceStepOf(view.cam.worldPerPixel(view.height) * 4);
   }
 
   /** Move the gimbal's selection by d (sketch units) and/or rotate it about its centre. */
@@ -4688,6 +4725,14 @@ export class SketchTool implements Tool {
     if (!s) return;
     this.cursor = s;
     this.addPoint(s.uv, count);
+  }
+
+  /**
+   * Text placed, its box not focused yet, or a size being typed while drawing (25 in, 2*wall): a letter typed now is
+   * the text's (see key), not a shortcut.
+   */
+  get takesText(): boolean {
+    return (this.kind === "text" && this.pts.length === 1) || (!!this._typing?.active && this.phase === "draw" && this.pts.length > 0 && !this.dragging);
   }
 
   key(e: KeyboardEvent): boolean {
@@ -6210,6 +6255,16 @@ export class SketchTool implements Tool {
     this.showPatternBox();
   }
 
+  /**
+   * A pattern's count as typed: no more copies than a count from a variable makes (said when more is typed). 200000
+   * typed (a key held a moment too long) made the tool throw on each redraw, and a few thousand made the page crawl.
+   */
+  private patCount(v: number): number {
+    if (v <= REPEAT_MOST) return v;
+    this.app.ui.toast(`Up to ${REPEAT_MOST} copies in a sketch pattern: ${REPEAT_MOST} it is`);
+    return REPEAT_MOST;
+  }
+
   /** Count and spacing, typed right where the pattern is. */
   private showPatternBox(): void {
     const c = this.selectionCentre();
@@ -6223,7 +6278,7 @@ export class SketchTool implements Tool {
       measure: this.patMeasure,
       onChange: (v) => {
         this.patMeasure = v.measure;
-        this.edit.count = v.count;
+        this.edit.count = this.patCount(v.count);
         const each = v.measure === "total" ? v.spacing / Math.max(1, v.count - 1) : v.spacing;
         const L = Math.hypot(this.edit.dx, this.edit.dy) || 1;
         const dir: Vec2 = L > 1e-12 && spacing > 1e-12 ? [this.edit.dx / L, this.edit.dy / L] : [Math.cos(this.patAng), Math.sin(this.patAng)];
@@ -7501,9 +7556,10 @@ export class SketchTool implements Tool {
     // Mirror: with something selected, the next line tapped (even one of the
     // selection) is the mirror axis - Shift+tap adds to the selection instead.
     // (Anything else tapped joins the selection: on a phone, with no Shift, a
-    // second circle to mirror was refused as "not a straight line".)
+    // second circle to mirror was refused as "not a straight line".) A line of the selection is the axis too (a shape
+    // across its own side: the tap let that side go); only the one line picked, tapped again, is let go.
     const tappedLine = c && [...this.entities, ...this.boundary].find((x) => x.id === c.id && x.kind === "line");
-    if (c && this.kind === "mirror" && this.selected.size && !p.shift && count < 2 && tappedLine?.kind === "line" && !this.selected.has(c.id)) {
+    if (c && this.kind === "mirror" && this.selected.size && !p.shift && count < 2 && tappedLine?.kind === "line" && !(this.selected.has(c.id) && this.selected.size === 1)) {
       this.edit.mirrorLine = [tappedLine.a, tappedLine.b];
       return this.applyTransform();
     }
@@ -8330,6 +8386,22 @@ export class SketchTool implements Tool {
       if (this.edit.refA) this.edit.factor = 1;
       this.edit.refA = this.edit.refB = undefined;
       if (this.edit.picking === "refA" || this.edit.picking === "refB") this.edit.picking = undefined;
+    }
+    // Turned or mirrored where they are: a tie on the moved curves alone that held before and no longer does - a line
+    // held level or upright, a line's or an ellipse's angle - is let go (an angle kept, at what it is now). (They were
+    // kept, and the next solve turned the curves back: an outline turned 30 degrees came back square to the axes, and
+    // another size.)
+    if (!keepOriginals && this.kind !== "scale") {
+      const moved = new Set(results.map((e) => e.id));
+      const now = [...base, ...results];
+      const tol = 1e-7 * Math.max(1, ...now.flatMap((e) => pointsOf(e).map((q) => Math.max(Math.abs(q.at[0]), Math.abs(q.at[1])))));
+      cons = cons.flatMap((c): SketchConstraint[] => {
+        const on = refsOf(c);
+        if (!on.length || !on.every((id) => moved.has(id)) || constraintError(now, [c]) <= constraintError(this.entities, [c]) + tol) return [c];
+        const e = c.type === "dim" && c.prop && c.curves?.length === 1 ? now.find((x) => x.id === c.curves![0]) : undefined;
+        const v = e ? sizeOfFn(e, c.prop!) : null;
+        return v !== null ? [{ ...c, value: v, expr: undefined }] : [];
+      });
     }
     this.commit([...base, ...results], [...cons, ...links]);
     // Moved point to point: done with those two points (the next move takes new ones).

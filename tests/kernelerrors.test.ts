@@ -192,6 +192,131 @@ const errorOf = (r: any, id: string) => r.errors.find((e: any) => e.featureId ==
   await client.regenerate(fs, true);
   await new Promise((done) => setTimeout(done, 50));
   check("...the spare counted from what the project's own build took on it", FakeEngine.made.length === 2 && (client as any).worker === spare, FakeEngine.made.length);
+  // The spare, swapped in, dies in the middle of a build: the build ends and a fresh engine takes over (the page
+  // stayed working for good: nothing watched the swapped-in engine).
+  {
+    const quiet = console.error;
+    console.error = () => {};
+    let lost = 0;
+    client.onLost = () => lost++;
+    spare.gone = true;
+    const building = client.regenerate(fs, true);
+    await new Promise((done) => setTimeout(done, 20));
+    (spare as any).onerror?.({ message: "out of memory" });
+    const r = await Promise.race([building, new Promise((done) => setTimeout(() => done("waiting"), 500))]);
+    await new Promise((done) => setTimeout(done, 50));
+    console.error = quiet;
+    client.onLost = null;
+    check("a swapped-in engine that dies: the build waiting on it ends, a fresh engine is started, the page not left working", r === null && lost === 1 && (client as any).worker === FakeEngine.made[2] && !client.busy, { r, lost, engines: FakeEngine.made.length, busy: client.busy });
+  }
+  // A spare that dies while it gets ready is let go, and another is got ready when needed.
+  {
+    const now = FakeEngine.made[2];
+    now.stackKB = 10;
+    await client.regenerate(fs, true);
+    now.stackKB = 10 + KernelClient.KERNEL_STACK_SPARE_KB + 1;
+    const hold = FakeEngine.prototype.postMessage;
+    // (The spare never answers: it dies before it is ready.)
+    let dying: any = null;
+    FakeEngine.prototype.postMessage = function (this: any, data: any) {
+      if (this !== now) return void (dying = this);
+      return hold.call(this, data);
+    };
+    await client.regenerate(fs, true);
+    await new Promise((done) => setTimeout(done, 20));
+    dying?.onerror?.({ message: "out of memory" });
+    FakeEngine.prototype.postMessage = hold;
+    const before = FakeEngine.made.length;
+    await client.regenerate(fs, true);
+    await new Promise((done) => setTimeout(done, 50));
+    check("a spare that dies while it gets ready: another is got ready and swapped in", !!dying && FakeEngine.made.length === before + 1 && (client as any).worker === FakeEngine.made[before], { engines: FakeEngine.made.length - before });
+  }
+}
+// ---------------------------------------------------------------- the page: mesh keys of a fresh engine
+// Each engine counts its mesh keys from 1, and the view keeps what it drew for a body with the same key: a fresh
+// engine's changed body must not come under the key the old engine gave the old shape.
+{
+  class KeyEngine {
+    static made: KeyEngine[] = [];
+    onmessage: ((e: { data: unknown }) => void) | null = null;
+    onerror: ((e: unknown) => void) | null = null;
+    key = 1;
+    sent = new Set<number>();
+    gone = false;
+    hold = false;
+    constructor() {
+      KeyEngine.made.push(this);
+    }
+    postMessage(data: { id: number; msg: { type: string; features?: { size?: number }[] } }) {
+      setTimeout(() => {
+        if (this.gone) return;
+        const { id, msg } = data;
+        if (msg.type === "init") return this.onmessage?.({ data: { id, msg: { type: "ready" } } });
+        if (msg.type !== "regenerate" || this.hold) return;
+        const size = msg.features![0].size!;
+        // (The engine's way: a new key for a new shape, the key alone for one the page has.)
+        const k = size === (this as any).lastSize ? (this as any).lastKey : this.key++;
+        const same = this.sent.has(k);
+        (this as any).lastSize = size;
+        (this as any).lastKey = k;
+        this.sent = new Set([k]);
+        const body = same ? { id: "B1", name: "Body", key: k, same: true } : { id: "B1", name: "Body", key: k, size };
+        this.onmessage?.({ data: { id, msg: { type: "regenerated", result: { bodies: [body], sketchPlanes: {}, sketchBoundaries: {}, planes: [], axes: [], errors: [], ms: 0, memoryMB: 50, kernelStackKB: 5 } } } });
+      }, 0);
+    }
+    terminate() {
+      this.gone = true;
+    }
+  }
+  (globalThis as any).Worker = KeyEngine;
+  const { KernelClient } = await import("../src/kernel/client");
+  const quiet = console.error;
+  console.error = () => {};
+  const client = new KernelClient();
+  await client.ready;
+  const at = (size: number) => [{ id: "b", name: "Block", type: "box", size }] as unknown as Feature[];
+  const a = await client.regenerate(at(10), true);
+  const again = await client.regenerate(at(10), true);
+  // The block made 20 long; the engine dies on it and a fresh one builds it.
+  KeyEngine.made[0].hold = true;
+  const lost = client.regenerate(at(20), true);
+  await new Promise((done) => setTimeout(done, 10));
+  KeyEngine.made[0].onerror?.({ message: "out of memory" });
+  await lost;
+  const b = await client.regenerate(at(20), true);
+  console.error = quiet;
+  const was = a!.bodies[0] as any, now = b!.bodies[0] as any;
+  check("an unchanged body keeps its key and mesh on the same engine", again!.bodies[0] === was);
+  check("a fresh engine's changed body comes under a key the old shape never had", KeyEngine.made.length === 2 && now.size === 20 && now.key !== was.key, { was: was.key, now: now.key });
+}
+// ---------------------------------------------------------------- the page: an engine that cannot be started
+// Each engine dies before it is ready (its file could not be loaded): a few are tried, then no more, it is said, and
+// what is asked of the engine ends at once. (One was started after another without end, each saying it had stopped.)
+{
+  let made = 0;
+  class DeadEngine {
+    onmessage: unknown = null;
+    onerror: ((e: unknown) => void) | null = null;
+    constructor() {
+      made++;
+      setTimeout(() => this.onerror?.({ message: "could not load" }), 1);
+    }
+    postMessage() {}
+    terminate() {}
+  }
+  (globalThis as any).Worker = DeadEngine;
+  const { KernelClient } = await import("../src/kernel/client");
+  const quiet = console.error;
+  console.error = () => {};
+  const client = new KernelClient();
+  let lost = 0;
+  let dead = 0;
+  client.onLost = () => lost++;
+  client.onDead = () => dead++;
+  await new Promise((done) => setTimeout(done, 300));
+  const r = await Promise.race([client.regenerate(project(), true), new Promise((done) => setTimeout(() => done("waiting"), 200))]);
+  console.error = quiet;
+  check("an engine that never starts: three tried, then said once; a build ends at once with nothing, the page not left working", made === 3 && lost === 2 && dead === 1 && r === null && !client.busy, { made, lost, dead, r, busy: client.busy });
 }
 // ---------------------------------------------------------------- the page: a round with no end, and one slept through
 // An engine that says it began the round and answers when told to (never, for a round with no end). The page gives

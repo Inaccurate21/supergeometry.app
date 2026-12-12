@@ -7,7 +7,7 @@ import { emptyDoc } from "../doc/types";
 import { GROUND } from "../geom";
 import { uid } from "../sketch/edit";
 import type { AppContext } from "../tools/tool";
-import { bareExpr, evaluate, fmtLen, RESERVED, setVariables, withUnitOf } from "../units";
+import { bareExpr, evaluate, fmtLen, loopOf, RESERVED, setVariables, withUnitOf } from "../units";
 import { namesIn } from "../doc/varAnchors";
 import { nameProblem, renameVariable } from "../doc/renameVariable";
 import { DIALOG_ACTION } from "../ui/dialogAction";
@@ -197,7 +197,7 @@ export async function insertFile(app: AppContext, chosen?: File): Promise<void> 
     if (ext === "glb" || ext === "gltf" || ext === "ifc") {
       app.ui.setStatus(`Reading ${file.name}…`);
       const more = await import("./moreFormats");
-      const tris = ext === "ifc" ? await (await import("./ifc")).ifcTriangles(bytes, MESH_MAX) : more.gltfTriangles(bytes);
+      const tris = ext === "ifc" ? await (await import("./ifc")).ifcTriangles(bytes, MESH_MAX) : more.gltfTriangles(bytes, MESH_MAX);
       app.ui.setStatus(null);
       if (tris.length > MESH_MAX)
         return app.ui.toast(`Could not insert ${file.name}: it has ${many(tris.length)} triangles, more than can be brought in (up to ${many(MESH_MAX)}).`, "error");
@@ -383,6 +383,10 @@ export async function editVariables(app: AppContext): Promise<void> {
         setVariables(list);
         // (Said as it is: another variable still uses the one being deleted.)
         const lost = list.filter((x) => !next.some((y) => y.name === x.name)).find((x) => new RegExp(`(^|[^A-Za-z0-9_])${x.name}($|[^A-Za-z0-9_])`).test(bad.expr));
+        // (A variable that uses itself through others: which ones, round the loop. It was "isn't a valid value".)
+        // (The loop itself, even where the first value that cannot be read only uses one of its variables.)
+        const loop = lost ? null : (next.map((x) => loopOf(x.name, next)).find((l) => l) ?? null);
+        if (loop) return app.ui.toast(`${loop[0]} uses itself: ${loop.join(" uses ")}. ${loop.length === 2 ? "Change its formula" : `Change one of ${loop.length > 3 ? "them" : "the two"}`} so it no longer goes round`, "error");
         return app.ui.toast(lost ? `${bad.name} uses ${lost.name} (${bad.name} = ${bad.expr}): change ${bad.name} first` : `"${bad.expr}" isn't a valid value for ${bad.name}`, "error");
       }
       // Deleted while steps still use it: they keep the sizes they have now, as
@@ -718,6 +722,9 @@ export function objToStl(text: string): Uint8Array {
   const v: number[][] = [];
   const tris: number[][] = [];
   let skipped = 0;
+  // (Past the most a mesh may have, triangles are only counted: a file of millions was made into a list and an STL
+  // first, some 600 MB for three million, before it was refused for its size.)
+  let over = 0;
   // (A line ended by a backslash goes on on the next, as the format allows: a face so written lost its last points.)
   for (const line of text.replace(/\\[ \t]*\r?\n/g, " ").split(/\r?\n/)) {
     const p = line.trim().split(/\s+/);
@@ -734,9 +741,10 @@ export function objToStl(text: string): Uint8Array {
         skipped++;
         continue;
       }
-      for (let k = 1; k + 1 < idx.length; k++) tris.push([idx[0], idx[k], idx[k + 1]]);
+      for (let k = 1; k + 1 < idx.length; k++) (tris.length < MESH_MAX ? tris.push([idx[0], idx[k], idx[k + 1]]) : over++);
     }
   }
+  if (over) throw new Error(`it has ${many(tris.length + over)} triangles, more than can be brought in (up to ${many(MESH_MAX)}). Thin it out in a mesh program first.`);
   if (!tris.length) throw new Error(skipped ? "The OBJ file's faces use points that are missing or broken (a damaged file?)" : "No faces in the OBJ file");
   const buf = new ArrayBuffer(84 + tris.length * 50);
   const dv = new DataView(buf);

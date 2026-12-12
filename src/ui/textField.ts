@@ -82,7 +82,7 @@ export function textField(className = "", opts: { multiline?: boolean } = {}): T
   f.spellcheck = false;
   let max = 0;
   const read = () => {
-    const t = multi ? f.innerText : (f.textContent ?? "");
+    const t = (multi ? f.innerText : null) ?? f.textContent ?? "";
     return multi ? t.replace(/\n$/, "") : t.replace(/\s*\n\s*/g, " ");
   };
   Object.defineProperties(f, {

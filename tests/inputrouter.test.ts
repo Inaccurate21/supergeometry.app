@@ -150,5 +150,132 @@ function router() {
   check("a new press after a lost one: the old let go, the new one a tap", !two.h.boxing && two.log.includes("tap"), two.log.join(", "));
 }
 
+/** The camera's calls written down (zoom factors to 4 places). */
+const camLog = () => {
+  const out: string[] = [];
+  Object.assign(cam, {
+    pan: (dx: number, dy: number) => (dx || dy) && out.push(`pan ${+dx.toFixed(2)},${+dy.toFixed(2)}`),
+    zoom: (f: number) => out.push(`zoom ${+f.toFixed(4)}`),
+    orbit: (dx: number, dy: number) => out.push(`orbit ${dx},${dy}`),
+  });
+  return out;
+};
+
+// Three fingers moving the view, one lifted: the two left still pinch and pan.
+{
+  router();
+  const out = camLog();
+  const t = (type: string, id: number, x: number, y: number, ms: number) => fire(type, { pointerId: id, pointerType: "touch", clientX: x, clientY: y, timeStamp: ms });
+  t("pointerdown", 1, 100, 100, 0);
+  t("pointerdown", 2, 300, 100, 10);
+  t("pointerdown", 3, 200, 300, 20);
+  t("pointermove", 1, 80, 100, 100);
+  t("pointermove", 2, 320, 100, 110);
+  t("pointerup", 3, 200, 300, 200);
+  out.length = 0;
+  t("pointermove", 1, 60, 100, 300);
+  t("pointermove", 2, 340, 100, 310);
+  t("pointermove", 1, 40, 100, 320);
+  check("three fingers, one lifted: the other two still zoom the view", out.some((s) => s.startsWith("zoom") && parseFloat(s.slice(5)) < 1), out.join(", "));
+}
+
+// A wheel notch counted in lines (Firefox: 3 lines) zooms as far as one counted in pixels (100 px); a page as far as
+// the view's height in pixels.
+{
+  router();
+  const out = camLog();
+  const w = (deltaY: number, deltaMode: number) => fire("wheel", { clientX: 400, clientY: 300, deltaX: 0, deltaY, deltaMode, buttons: 0 });
+  w(100, 0);
+  w(3, 1);
+  w(1, 2);
+  w(600, 0);
+  check("a wheel notch in lines zooms as one in pixels, a page as its pixels", out[0] === out[1] && out[2] === out[3] && out[0] !== "zoom 1", out.join(", "));
+}
+
+// A drag a tool holds, taken by the system (pointercancel): broken off as for a second finger, not let go as a drop.
+{
+  router();
+  const r = new InputRouter(view);
+  const log: string[] = [];
+  r.handler = { down: () => true, drag: () => log.push("drag"), up: () => log.push("up"), breakOff: () => log.push("breakOff") };
+  fire("pointerdown", { pointerId: 1, pointerType: "touch", clientX: 100, clientY: 100, timeStamp: 0 });
+  fire("pointermove", { pointerId: 1, pointerType: "touch", clientX: 150, clientY: 100, timeStamp: 50 });
+  fire("pointercancel", { pointerId: 1, pointerType: "touch", clientX: 150, clientY: 100, timeStamp: 60 });
+  check("a held drag cancelled by the system is broken off, not dropped", log.join() === "drag,breakOff" && !r.dragging, log.join(", "));
+}
+
+// A palm resting on the screen before the pen lands: the pen's stroke is the tool's, and the palm lifted is no tap.
+{
+  router();
+  const r = new InputRouter(view);
+  const log: string[] = [];
+  const out = camLog();
+  r.handler = { down: (p: any) => (log.push(`down ${p.type}`), p.type === "pen"), drag: (p: any) => log.push(`drag ${p.type}`), up: (p: any) => log.push(`up ${p.type}`), tap: (p: any) => log.push(`tap ${p.type}`) };
+  fire("pointerdown", { pointerId: 1, pointerType: "touch", clientX: 500, clientY: 500, timeStamp: 0 });
+  fire("pointerdown", { pointerId: 2, pointerType: "pen", clientX: 100, clientY: 100, timeStamp: 400 });
+  fire("pointermove", { pointerId: 2, pointerType: "pen", clientX: 150, clientY: 100, timeStamp: 450 });
+  fire("pointermove", { pointerId: 1, pointerType: "touch", clientX: 520, clientY: 500, timeStamp: 460 });
+  fire("pointerup", { pointerId: 2, pointerType: "pen", clientX: 150, clientY: 100, timeStamp: 500 });
+  fire("pointerup", { pointerId: 1, pointerType: "touch", clientX: 520, clientY: 500, timeStamp: 900 });
+  check("a palm resting, then a pen stroke: the stroke is the tool's, the view still", log.join() === "down touch,down pen,drag pen,up pen" && !out.length, `${log.join(", ")} | ${out.join(", ")}`);
+}
+
+// A mouse drag whose release never came (a dialog, the window left), then a press again: the old drag is broken off
+// before the tool is pressed again.
+{
+  router();
+  const r = new InputRouter(view);
+  const log: string[] = [];
+  r.handler = { down: () => (log.push("down"), true), drag: () => log.push("drag"), up: () => log.push("up"), breakOff: () => log.push("breakOff") };
+  fire("pointerdown", { pointerId: 1, pointerType: "mouse", clientX: 100, clientY: 100, timeStamp: 0 });
+  fire("pointermove", { pointerId: 1, pointerType: "mouse", clientX: 150, clientY: 100, timeStamp: 50 });
+  fire("pointerdown", { pointerId: 1, pointerType: "mouse", clientX: 300, clientY: 300, timeStamp: 900 });
+  check("a drag whose release was lost, pressed again: broken off first", log.join() === "down,drag,breakOff,down", log.join(", "));
+}
+
+// The mouse lit a face (hover), then a finger taps elsewhere on the touch screen: what the mouse lit goes dark.
+{
+  router();
+  const r = new InputRouter(view);
+  const log: string[] = [];
+  r.handler = { hover: (p: any) => log.push(p ? "lit" : "dark"), tap: () => log.push("tap") };
+  fire("pointermove", { pointerId: 1, pointerType: "mouse", clientX: 100, clientY: 100, buttons: 0, timeStamp: 0 });
+  await new Promise((ok) => setTimeout(ok, 5));
+  fire("pointerdown", { pointerId: 2, pointerType: "touch", clientX: 300, clientY: 300, timeStamp: 500 });
+  fire("pointerup", { pointerId: 2, pointerType: "touch", clientX: 300, clientY: 300, timeStamp: 560 });
+  check("lit by the mouse, then a finger's tap: dark before the tap", log.join() === "lit,dark,tap", log.join(", "));
+}
+
+// Undo while a tool holds a drag (tapped with another finger, or Ctrl+Z with the button held): the app breaks the drag
+// off first; the rest of that touch is ignored until it lifts.
+{
+  router();
+  const r = new InputRouter(view);
+  const log: string[] = [];
+  r.handler = { down: () => (log.push("down"), true), drag: () => log.push("drag"), up: () => log.push("up"), breakOff: () => log.push("breakOff") };
+  fire("pointerdown", { pointerId: 1, pointerType: "touch", clientX: 100, clientY: 100, timeStamp: 0 });
+  fire("pointermove", { pointerId: 1, pointerType: "touch", clientX: 150, clientY: 100, timeStamp: 50 });
+  r.breakDrag();
+  fire("pointermove", { pointerId: 1, pointerType: "touch", clientX: 180, clientY: 100, timeStamp: 80 });
+  fire("pointerup", { pointerId: 1, pointerType: "touch", clientX: 180, clientY: 100, timeStamp: 100 });
+  check("a drag broken off from outside: told once, the rest of the touch ignored", log.join() === "down,drag,breakOff" && !r.dragging, log.join(", "));
+}
+// A handle pressed but not moved yet, then Ctrl+Z: the press is ended, and the undo goes on to the step before. (It
+// only ended the press: the undo was spent on a drag that had changed nothing.) Moved, the drag is the undo.
+{
+  router();
+  const r = new InputRouter(view);
+  const log: string[] = [];
+  r.handler = { down: () => (log.push("down"), true), drag: () => log.push("drag"), up: () => log.push("up"), breakOff: () => log.push("breakOff") };
+  fire("pointerdown", { pointerId: 1, pointerType: "mouse", clientX: 100, clientY: 100, timeStamp: 0 });
+  const still = r.breakDrag();
+  fire("pointerup", { pointerId: 1, pointerType: "mouse", clientX: 100, clientY: 100, timeStamp: 100 });
+  fire("pointerdown", { pointerId: 1, pointerType: "mouse", clientX: 100, clientY: 100, timeStamp: 200 });
+  fire("pointermove", { pointerId: 1, pointerType: "mouse", clientX: 130, clientY: 100, timeStamp: 250 });
+  const moved = r.breakDrag();
+  fire("pointerup", { pointerId: 1, pointerType: "mouse", clientX: 130, clientY: 100, timeStamp: 300 });
+  check("pressed and held still: broken off, the undo goes on; moved: the drag is the undo", !still && moved && log.join() === "down,breakOff,down,drag,breakOff", `${still} ${moved} ${log.join(", ")}`);
+}
+
 console.log(failed ? `${failed} failed` : "all passed");
 process.exit(failed ? 1 : 0);
