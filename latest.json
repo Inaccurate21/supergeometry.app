@@ -1,19 +1,35 @@
 {
- "version": "1.10.35.0",
- "date": "2026-12-11",
+ "version": "1.10.36.0",
+ "date": "2026-12-12",
  "notes": {
   "pl": [
-   "Wstążka: narzędzia modelu w kartach, po jednej na każdy rodzaj pracy - Projekt, Szkic, Bryła, Powierzchnia, Blacha, Złożenie, Analiza, Rysunek, Produkcja - każda z własnymi grupami.",
-   "Wstążka: rzeczy z menu Więcej (ustawienia, paski, obszary robocze, prezentacja, pełny ekran, aktualizacja, tryb offline, przewodnik wideo...) stoją na górnym pasku obok Pliku - tyle, ile się zmieści; Więcej nadal ma je wszystkie.",
-   "Wstążka: przylega do górnej krawędzi okna i obu boków, jednym pasem z górnym paskiem."
+   "Wstążka: rozmieszczanie narzędzi - ołówek obok kart (albo prawy klik na wstążce): przeciągnij narzędzie w inne miejsce w grupie lub do Ulubionych, × je usuwa, Esc albo ptaszek kończy.",
+   "Wstążka: więcej narzędzi w grupach, które miały na nie miejsce (blacha, ramy, formy, złącza, analiza, rysunek, wygląd, wyjście).",
+   "Projekt 2D: Kolejność rysowania - obiekty na wierzch, pod spód, nad lub pod wybranym obiektem; teksty i wymiary na wierzch, kreskowania pod spód.",
+   "Projekt 2D: więcej łuków i krzywych - łuk z końców i promienia albo kąta oraz krzywa przejściowa płynnie łącząca dwa obiekty.",
+   "Projekt 2D: zmiana nazwy warstwy, a narzędzia mają własne kolory, żeby łatwo je rozróżnić.",
+   "Okna: każde okno przesuwa się za pasek tytułu, nie chowa się pod wstążką i otwiera się tam, gdzie je zostawiono; okno ustawień zamyka drugi prawy klik.",
+   "Zaznaczanie już się nie blokuje za kursorem: w 2D kliknięcie w puste miejsce tylko odznacza, a w 3D przycisk puszczony poza oknem zostaje zwolniony.",
+   "Projekt 2D: klawisz S pokazuje jedno koło narzędzi, bez podwójnych skrótów i listy.",
+   "Projekt 2D: narzędzie tekstu nie pyta już o kąt.",
+   "Wąskie okna: teksty i ikony wstążki zmniejszają się, by się zmieścić, a okno znów rośnie po powiększeniu.",
+   "Więcej: lista nie powtarza tego, co jest na górnym pasku, ani narzędzi po dwa razy."
   ],
   "en": [
-   "Ribbon: the model's tools in tabs, one for each kind of work - Project, Sketch, Solid, Surface, Sheet Metal, Assembly, Analysis, Drawing, Production - each with its own groups.",
-   "Ribbon: More's things (settings, bars, workspaces, present, fullscreen, update, offline, video guide...) stand on the top bar beside File, as many as it has room for; More keeps them all.",
-   "Ribbon: it runs flush with the window's top edge and both sides, one band with the top bar."
+   "Ribbon: arrange the tools - the pencil beside the tabs (or right click the ribbon): drag a tool to another place in its group or onto Favourites, × takes it off, Esc or the tick ends it.",
+   "Ribbon: more tools in the groups that had room for them (sheet metal, frames, moulds, joints, analysis, drawing, look, output).",
+   "2D design: Draw order - bring objects to the front, send them to the back, above or under a picked object; texts and dimensions to the front, hatches to the back.",
+   "2D design: more arcs and curves - an arc from its ends and radius or angle, and a blend curve joining two objects smoothly.",
+   "2D design: rename a layer, and the tools have colours of their own so each is told apart.",
+   "Windows: every window moves by its title bar, stays below the ribbon, and opens where it was left; the settings window closes with a second right click.",
+   "Selection no longer gets stuck following the pointer: in 2D a click on empty space just clears the selection, and in 3D a button let go outside the window is let go.",
+   "2D design: the S key shows one wheel of tools, without doubled shortcuts and a list.",
+   "2D design: the text tool no longer asks for an angle.",
+   "Narrow windows: the ribbon's texts and icons get smaller to fit, and a window grows back when made bigger.",
+   "More: its list no longer repeats what stands on the top bar, nor tools twice."
   ]
  },
- "zip": "supergeometry-update-1.10.35.0.zip",
+ "zip": "supergeometry-update-1.10.36.0.zip",
  "apk": "supergeometry.apk",
  "apkVersion": "0.10.17.0"
 }
