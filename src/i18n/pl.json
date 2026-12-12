@@ -7376,5 +7376,16 @@
  "There are none in the drawing": "Nie ma takich na rysunku",
  "Tools…": "Narzędzia…",
  "Tap ✎ on the ribbon (or right-click it: Arrange the tools...): drag a button to its new place...": "Stuknij ✎ na wstążce (albo kliknij ją prawym: Rozmieść narzędzia...): przeciągnij przycisk na nowe miejsce...",
- "...× takes one off; ✓, Esc or a tap off the ribbon when done.": "...× usuwa przycisk; ✓, Esc lub stuknięcie poza wstążką kończy."
+ "...× takes one off; ✓, Esc or a tap off the ribbon when done.": "...× usuwa przycisk; ✓, Esc lub stuknięcie poza wstążką kończy.",
+ "Ribbon: arrange the tools - the pencil beside the tabs (or right click the ribbon): drag a tool to another place in its group or onto Favourites, × takes it off, Esc or the tick ends it.": "Wstążka: rozmieszczanie narzędzi - ołówek obok kart (albo prawy klik na wstążce): przeciągnij narzędzie w inne miejsce w grupie lub do Ulubionych, × je usuwa, Esc albo ptaszek kończy.",
+ "Ribbon: more tools in the groups that had room for them (sheet metal, frames, moulds, joints, analysis, drawing, look, output).": "Wstążka: więcej narzędzi w grupach, które miały na nie miejsce (blacha, ramy, formy, złącza, analiza, rysunek, wygląd, wyjście).",
+ "2D design: Draw order - bring objects to the front, send them to the back, above or under a picked object; texts and dimensions to the front, hatches to the back.": "Projekt 2D: Kolejność rysowania - obiekty na wierzch, pod spód, nad lub pod wybranym obiektem; teksty i wymiary na wierzch, kreskowania pod spód.",
+ "2D design: more arcs and curves - an arc from its ends and radius or angle, and a blend curve joining two objects smoothly.": "Projekt 2D: więcej łuków i krzywych - łuk z końców i promienia albo kąta oraz krzywa przejściowa płynnie łącząca dwa obiekty.",
+ "2D design: rename a layer, and the tools have colours of their own so each is told apart.": "Projekt 2D: zmiana nazwy warstwy, a narzędzia mają własne kolory, żeby łatwo je rozróżnić.",
+ "Windows: every window moves by its title bar, stays below the ribbon, and opens where it was left; the settings window closes with a second right click.": "Okna: każde okno przesuwa się za pasek tytułu, nie chowa się pod wstążką i otwiera się tam, gdzie je zostawiono; okno ustawień zamyka drugi prawy klik.",
+ "Selection no longer gets stuck following the pointer: in 2D a click on empty space just clears the selection, and in 3D a button let go outside the window is let go.": "Zaznaczanie już się nie blokuje za kursorem: w 2D kliknięcie w puste miejsce tylko odznacza, a w 3D przycisk puszczony poza oknem zostaje zwolniony.",
+ "2D design: the S key shows one wheel of tools, without doubled shortcuts and a list.": "Projekt 2D: klawisz S pokazuje jedno koło narzędzi, bez podwójnych skrótów i listy.",
+ "2D design: the text tool no longer asks for an angle.": "Projekt 2D: narzędzie tekstu nie pyta już o kąt.",
+ "Narrow windows: the ribbon's texts and icons get smaller to fit, and a window grows back when made bigger.": "Wąskie okna: teksty i ikony wstążki zmniejszają się, by się zmieścić, a okno znów rośnie po powiększeniu.",
+ "More: its list no longer repeats what stands on the top bar, nor tools twice.": "Więcej: lista nie powtarza tego, co jest na górnym pasku, ani narzędzi po dwa razy."
 }

@@ -19,6 +19,25 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-12",
+    version: "1.10.36.0",
+    added: [
+      "Ribbon: arrange the tools - the pencil beside the tabs (or right click the ribbon): drag a tool to another place in its group or onto Favourites, \u00d7 takes it off, Esc or the tick ends it.",
+      "Ribbon: more tools in the groups that had room for them (sheet metal, frames, moulds, joints, analysis, drawing, look, output).",
+      "2D design: Draw order - bring objects to the front, send them to the back, above or under a picked object; texts and dimensions to the front, hatches to the back.",
+      "2D design: more arcs and curves - an arc from its ends and radius or angle, and a blend curve joining two objects smoothly.",
+      "2D design: rename a layer, and the tools have colours of their own so each is told apart.",
+      "Windows: every window moves by its title bar, stays below the ribbon, and opens where it was left; the settings window closes with a second right click.",
+    ],
+    fixed: [
+      "Selection no longer gets stuck following the pointer: in 2D a click on empty space just clears the selection, and in 3D a button let go outside the window is let go.",
+      "2D design: the S key shows one wheel of tools, without doubled shortcuts and a list.",
+      "2D design: the text tool no longer asks for an angle.",
+      "Narrow windows: the ribbon's texts and icons get smaller to fit, and a window grows back when made bigger.",
+      "More: its list no longer repeats what stands on the top bar, nor tools twice.",
+    ],
+  },
+  {
     date: "2026-12-11",
     version: "1.10.35.0",
     added: [
