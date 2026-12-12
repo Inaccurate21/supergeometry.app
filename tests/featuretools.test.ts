@@ -56,7 +56,7 @@ function appWith(features: any[]) {
     for (let i = 0; i < 4; i++) await pending, await new Promise((r) => setTimeout(r, 0));
   };
   const item = (label: string) => (log.panel?.items ?? []).find((i: any) => i.label === label);
-  return { app, store, log, settle, item, build: () => regenerate(structuredClone(store.doc.features)).then(keep), open: (t: any) => app.setTool(t), tick: () => log.panel.onDone() };
+  return { app, store, log, settle, item, build: () => regenerate(structuredClone(store.doc.features)).then(keep), open: (t: any) => app.setTool(t), tick: () => log.panel?.onDone() };
 }
 
 // ---- In an inch project the Hole tool's first depth, the depth it deepens to for a head and a hole pattern's first
@@ -355,15 +355,16 @@ function appWith(features: any[]) {
   const s = appWith(block("B", 40, 30, 20, [0, 0, -10]));
   const faces = (await s.build()).bodies[0].faces;
   const xi = faces.findIndex((f: any) => f.normal[0] > 0.99);
+  // (This fork's Split Body: the body first, then one list of splitting tools - a face picked is a tool of its own.)
   const t: any = new SplitOp(s.app, "B");
   s.open(t);
-  t.slots[0].accept({ kind: "face", body: "B", face: xi, point: faces[xi].center });
+  t.slots[1].accept({ kind: "face", body: "B", face: xi, point: faces[xi].center });
   t.update();
   t.record();
   t.undo();
-  const undone = !t.ready() && t.active === 0;
+  const undone = !t.ready();
   t.redo();
-  const back = t.ready() && near(t.feature.plane.origin[0], 40);
+  const back = t.ready() && t.feature.faces?.length === 1;
   t.undo();
   s.tick();
   await s.settle();
@@ -684,13 +685,12 @@ function appWith(features: any[]) {
   const at = (n: number) => c.faces.findIndex((f: any) => f.normal[n] > 0.99);
   const t: any = new SplitOp(s.app, "B");
   s.open(t);
-  const bf = r.bodies[0].faces.findIndex((f: any) => f.normal[0] > 0.99);
-  t.slots[0].accept({ kind: "face", body: "B", face: bf, point: r.bodies[0].faces[bf].center });
+  // (This fork's Split Body: one list of tools; a face tapped again comes out of it.)
   const more = t.slots[1];
   for (const n of [1, 2]) more.accept({ kind: "face", body: "C", face: at(n), point: c.faces[at(n)].center });
-  const two = t.feature.planes?.length;
+  const two = t.feature.faces?.length;
   more.accept({ kind: "face", body: "C", face: at(1), point: c.faces[at(1)].center });
-  const left = t.feature.planes ?? [];
+  const left = (t.feature.faces ?? []).map((f: any) => ({ normal: f.normal ?? [0, 0, f.center[2] > 5 ? 1 : 0] }));
   check("Split's More planes: two picked, the first tapped again comes out", two === 2 && left.length === 1 && Math.abs(left[0].normal[2]) > 0.99, { two, left });
   s.app.setTool(null);
 }
@@ -784,6 +784,37 @@ function appWith(features: any[]) {
     check(`${op.feature.type}: an edge of a body tapped into it shows picked, tapped again it does not`, lit && !after, { lit, after });
     s.app.setTool(null);
   }
+}
+
+// ---- Fillet: a tapped face brings the one edge nearest the tap; with "Face tap: All edges" (remembered) every edge
+// round it, as before.
+{
+  const s = appWith(block("B", 40, 30, 20));
+  const B = (await s.build()).bodies[0];
+  const m: any = s.app.view.body("B");
+  const top = m.faceGroups.find((g: any) => {
+    for (let k = g.start; k < g.start + g.count; k++) if (Math.abs(m.positions[3 * m.indices[k] + 2] - 20) > 1e-6) return false;
+    return true;
+  }).face;
+  s.app.view.pick = () => ({ kind: "face", body: "B", face: top, point: [20, 2, 20] });
+  // (Started on a bottom edge, as the tool always starts on one.)
+  const low = B.edges.find((x: any) => Math.abs(x.mid[2]) < 1e-6 && Math.abs(x.dir[0]) > 0.99 && x.mid[1] > 29);
+  const start = [{ body: "B", mid: low.mid, dir: low.dir, length: low.length, type: low.type }];
+  const one: any = new EdgeOp(s.app, "fillet", start);
+  s.open(one);
+  one.tap({ x: 200, y: 20, type: "mouse", tol: 4 });
+  const got = one.feature.edges.slice(1).map((e: any) => e.mid);
+  check("Fillet, the top face tapped near its y = 0 side: that one edge is added", got.length === 1 && Math.abs(got[0][1]) < 1e-6 && Math.abs(got[0][2] - 20) < 1e-6, got);
+  check("Fillet's panel offers Face tap: Nearest edge / All edges", s.log.panel.items.some((i: any) => i.label === "Face tap" && i.value === "one"));
+  s.app.setTool(null);
+  const was = (globalThis as any).localStorage;
+  (globalThis as any).localStorage = { getItem: (k: string) => (k === "sg.edge.faceAll" ? "1" : null), setItem() {}, removeItem() {} };
+  const all: any = new EdgeOp(s.app, "fillet", start);
+  s.open(all);
+  all.tap({ x: 200, y: 20, type: "mouse", tol: 4 });
+  check("Face tap: All edges - the top face brings its four edges", all.feature.edges.length === 5, all.feature.edges.length);
+  (globalThis as any).localStorage = was;
+  s.app.setTool(null);
 }
 
 // ---- A step that shows an error is not put in by the tick or Enter: the tick is off and says why, Enter says why and

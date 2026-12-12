@@ -20,6 +20,32 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-12",
+    version: "1.10.37.0",
+    added: [
+      "2D design: a command line on the bottom bar - click it and type commands, points and options; the toggle is in the aids menu.",
+      "2D design: kinds of a tool from its arrow - circle, arc, rectangle, ellipse, slot, line, dimension, fillet, trim, offset and measure each show their variants, and the last one used stays on the button.",
+      "2D design: construction lines, orange and dashed - draw them straight away or turn picked objects into construction lines and back.",
+      "2D design: dimensions follow what you click - a line, a circle, an arc or two points - without asking for an angle or a length.",
+      "2D design: Quick measure shows lengths, radii and distances under the pointer; also Measure radius, angle and total length, and the inquiry tools no longer ask for angles.",
+      "2D design: Hatch settings with a preview of the patterns, scale and angle; a finished hatch is changed in its properties.",
+      "2D design: properties of the picked object - arrow size and kind, font, colour and more for dimensions, leaders and texts.",
+      "2D design: more revision cloud options - by corners, freehand, round, around an object, arc length and arcs turned in.",
+      "2D design: an Insert tab (blocks, pictures, references, tables, texts), groups with options, and arrows added to or taken off a leader.",
+      "2D design: your own fonts for texts and saved dimension styles.",
+      "2D design: the part a trim will cut off is shown before you click (also in a 3D sketch), objects light up under the pointer while a tool is on, and a dot marks the point being placed.",
+      "Zoom per notch of the mouse wheel, in 3D and 2D (Settings).",
+      "Fillet and chamfer: a tapped face brings its nearest edge; All edges is a choice in the panel.",
+    ],
+    fixed: [
+      "2D design: Move and the other tools take what is already picked.",
+      "Layers: the names are in your language everywhere, and the three dots of the layers window open its menu.",
+      "2D design: a typed length no longer jumps to the angle by itself - Tab does.",
+      "Buttons in windows that move answer every click.",
+      "Sketch: a trimmed or rounded rectangle in a pattern keeps its pattern following the count.",
+    ],
+  },
+  {
+    date: "2026-12-12",
     version: "1.10.36.0",
     added: [
       "Ribbon: arrange the tools - the pencil beside the tabs (or right click the ribbon): drag a tool to another place in its group or onto Favourites, \u00d7 takes it off, Esc or the tick ends it.",

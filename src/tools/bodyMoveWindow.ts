@@ -54,7 +54,7 @@ export class BodyMoveWindow {
 
   /** Drawn again from the host's values (not under a number being typed: only then its own box is left alone). */
   draw(): void {
-    const typing = this.box.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement;
+    const typing = this.box.contains(document.activeElement) && (document.activeElement as HTMLElement | null)?.tagName === "INPUT";
     if (typing) return;
     const h = this.host;
     const d = this.box;

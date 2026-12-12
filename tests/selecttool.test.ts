@@ -292,7 +292,7 @@ function appWith(features: any[]) {
     let closed = 0;
     const other = { id: "sketch", exit: () => closed++ };
     s.app.tool = other;
-    flatAll(App.prototype.mainTools.call(s.app)).find((i: any) => i.label === label).run();
+    flatAll((App.prototype as any).menuTools.call(s.app)).find((i: any) => i.label === label).run();
     await s.settle();
     check(`${label} from the command search with a sketch open: the sketch closes, ${label} waits for its pick`, s.tool === s.app.selectTool && closed === 1 && s.app.selectTool.waiting === label, { tool: s.tool?.id, closed, waiting: s.app.selectTool.waiting });
     s.app.selectTool.key?.({ key: "Escape", preventDefault() {}, stopPropagation() {} });

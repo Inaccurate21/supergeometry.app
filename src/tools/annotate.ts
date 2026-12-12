@@ -627,7 +627,7 @@ export class PinLayer {
     view.overlay.add(this.group);
     view.frameHooks.add(() => this.layout());
     // A press on the view elsewhere lets them go.
-    view.canvas.addEventListener("pointerdown", (e) => !e.ctrlKey && !e.shiftKey && !e.metaKey && this.pick([]));
+    view.canvas?.addEventListener("pointerdown", (e) => !e.ctrlKey && !e.shiftKey && !e.metaKey && this.pick([]));
   }
 
   /** Some picked? */

@@ -2,7 +2,7 @@
 
 Lista zmian zgłoszonych przez właściciela. Zmieniamy dopiero po jego zgodzie.
 
-## Zgłoszone 2026-12-12
+## Zgłoszone 2026-12-12 - ZROBIONE w 1.10.37.0 (wszystkie 22)
 1. 2D: po zaznaczeniu obiektów i wybraniu Przesuń trzeba zaznaczać jeszcze raz - ma od razu brać zaznaczone.
 2. Zaokrąglenie: domyślnie jedna krawędź, z opcją „wszystkie krawędzie”.
 3. Warstwy: nazwy w okienku warstw są po angielsku, a na liście we wstążce po polsku - ma być po polsku wszędzie.

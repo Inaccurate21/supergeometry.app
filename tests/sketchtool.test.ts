@@ -458,6 +458,8 @@ for (const how of ["trim", "trim rectangle", "fillet rectangle"]) {
   await A.settle();
   A.toolItem("patternLinear").run();
   A.click(rect ? 40 : 20, rect ? 25 : 2);
+  // This fork picks one curve per tap (a tap does not take the whole rectangle), so the other sides are tapped too.
+  if (rect) (A.click(44, 22), A.click(41, 20), A.click(41, 30));
   A.type("Count", 3, "n");
   A.type("Spacing", 30);
   A.type("Direction", 0);

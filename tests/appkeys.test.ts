@@ -348,9 +348,14 @@ const pickB = () => h.pick([{ kind: "body", body: "B" }]);
   check("keys under the Technical Sheet: the body is still there, nothing opened over it", bodies() === "B" && !body.querySelector(".cmd-search") && body.querySelectorAll(".dialog-back").length === 0, [bodies(), body.children.map((c: any) => c.className)]);
   let saved = 0;
   const save = app.save;
+  // (This fork's Ctrl+S is File > Save - over the project's own file, else Save as: either counts.)
+  const saveProject = (app as any).saveProject;
   app.save = () => saved++;
+  (app as any).saveProject = async () => void saved++;
   press("s", { ctrlKey: true });
+  await h.settle();
   app.save = save;
+  (app as any).saveProject = saveProject;
   check("Ctrl+S under the Technical Sheet still saves", saved === 1);
   press("Escape");
   check("Escape closes the Technical Sheet and leaves the pick", !body.querySelector(".bim-sheet") && app.selection.length === 1);

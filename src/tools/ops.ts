@@ -769,6 +769,22 @@ function edgeStartSize(app: AppContext, edges: EdgeRef[]): number {
   return startSize(Number.isFinite(ref) ? ref : 0, 0.1, 1);
 }
 
+/** Fillet / Chamfer: a tapped face brings its one edge nearest the tap (default) or all its edges. Remembered. */
+function faceTapAll(): boolean {
+  try {
+    return localStorage.getItem("sg.edge.faceAll") === "1";
+  } catch {
+    return false;
+  }
+}
+function setFaceTapAll(on: boolean): void {
+  try {
+    localStorage.setItem("sg.edge.faceAll", on ? "1" : "0");
+  } catch {
+    /* private mode: kept for this session only by the default */
+  }
+}
+
 export class EdgeOp extends FeatureOp<EdgeFeature> {
   readonly id: string;
   private handle: Handle;
@@ -844,7 +860,17 @@ export class EdgeOp extends FeatureOp<EdgeFeature> {
         this.update();
       },
     };
-    if (fillet && f.g2) return [blend, size];
+    const faceTap: PanelItem = {
+      type: "choice",
+      label: "Face tap",
+      options: [
+        { id: "one", label: "Nearest edge" },
+        { id: "all", label: "All edges" },
+      ],
+      value: faceTapAll() ? "all" : "one",
+      onChange: (id) => setFaceTapAll(id === "all"),
+    };
+    if (fillet && f.g2) return [blend, size, faceTap];
     // (Full round: its size is the width of the face rounded away - nothing to type.)
     if (fillet && f.full) return [blend];
     const sizeBy: PanelItem[] = fillet
@@ -919,6 +945,7 @@ export class EdgeOp extends FeatureOp<EdgeFeature> {
         : []),
       // (Setback is for a corner where three rounded edges meet: offered once three are picked, or while it is set.)
       ...(fillet && ((f.edges?.length ?? 0) >= 3 || (f.setback ?? 0) > 0) ? [this.num("Corner setback", "setback", "length", { min: 0 })] : []),
+      faceTap,
     ];
   }
 
@@ -1003,9 +1030,15 @@ export class EdgeOp extends FeatureOp<EdgeFeature> {
     // corner arcs of their rounds as edges to round too.)
     const own = (steps?: string[]) => !!steps?.includes(this.feature.id);
     if (hit.kind === "face") {
-      const refs = edgesOfFace(this.app, hit.body, hit.face)
-        .filter((k) => !this.app.view.body(hit.body)?.edges[k]?.seam)
-        .flatMap((k) => edgeRefOf(this.app, { body: hit.body, edge: k }) ?? []);
+      let ks = edgesOfFace(this.app, hit.body, hit.face).filter((k) => !this.app.view.body(hit.body)?.edges[k]?.seam);
+      // One edge by default: the face's edge nearest the finger. All of them only with "Face tap: All edges"
+      // (or for a full round, which takes the face itself).
+      if (!faceTapAll() && !this.feature.full && ks.length > 1) {
+        const shownEdges = this.app.view.body(hit.body)?.edges ?? [];
+        const d = (k: number) => (shownEdges[k] ? this.screenDist(shownEdges[k], p.x, p.y) : Infinity);
+        ks = [ks.reduce((a, b) => (d(b) < d(a) ? b : a))];
+      }
+      const refs = ks.flatMap((k) => edgeRefOf(this.app, { body: hit.body, edge: k }) ?? []);
       const at = (r: EdgeRef) => this.feature.edges.findIndex((e) => e.body === r.body && Math.hypot(...sub(e.mid, r.mid)) < 1e-6);
       if (!refs.length) return;
       // The face tapped again, as its preview shows it - its edges rounded

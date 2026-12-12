@@ -44,6 +44,9 @@ function googleFramed(path: string, q: URLSearchParams): string {
 export function pageFor(text: string): { src: string; shown: string; video?: "youtube" | "vimeo" } | { refuse: string; shown: string; open?: string } {
   let t = text.trim();
   if (!t) return { refuse: "Type a page's address or words to search for (Google), or paste a video's link (YouTube, Vimeo).", shown: "" };
+  // (A scheme with tabs or line breaks inside it - "java<Tab>script:" - is still that scheme: a browser drops them.)
+  const bare = t.replace(/[\t\n\r]/g, "");
+  if (/^[a-z][a-z0-9+.-]*:/i.test(bare) && !/^https?:/i.test(bare) && !/^[\w-]+(\.[\w-]+)+:\d+([/?#]|$)/.test(bare)) return { refuse: "Only web pages (http, https) open here.", shown: text };
   // (An address with a port and no "https://" - example.com:8080 - is not a scheme of its own.)
   if (!/^[a-z][a-z0-9+.-]*:/i.test(t) || /^[\w-]+(\.[\w-]+)+:\d+([/?#]|$)/.test(t)) {
     // Words, not an address: searched with Google, in the form of it that may be shown inside a page.

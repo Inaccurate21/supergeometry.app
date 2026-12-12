@@ -6887,7 +6887,7 @@ export class SketchTool implements Tool {
   private followRepeats(entities: SketchEntity[], cs: SketchConstraint[], swap: (id: string) => string[] | undefined): { entities: SketchEntity[]; constraints: SketchConstraint[]; repeats: SketchRepeat[] } | null {
     const reps = this.sketch?.repeats;
     if (!reps?.some((r) => r.src.some((s) => swap(s)))) return null;
-    const repeats = reps.map((r) => (r.src.some((s) => swap(s)) ? { ...r, src: r.src.flatMap((s) => swap(s) ?? [s]) } : r)).filter((r) => r.src.length);
+    const repeats = reps.map((r) => (r.src.some((s) => swap(s)) ? { ...r, src: [...new Set(r.src.flatMap((s) => swap(s) ?? [s]))] } : r)).filter((r) => r.src.length);
     const again = applyRepeats(entities, cs, repeats, true);
     return { entities: again?.entities ?? entities, constraints: again?.constraints ?? cs, repeats };
   }
@@ -9136,7 +9136,8 @@ export class SketchTool implements Tool {
     const was = new Map(fe.base.map((e) => [e.id, JSON.stringify(e)]));
     const made = this.entities.filter((e) => !fe.baseIds.has(e.id)).map((e) => e.id);
     const changed = new Set(this.entities.filter((e) => was.has(e.id) && was.get(e.id) !== JSON.stringify(e)).map((e) => e.id));
-    const out = this.followRepeats(this.entities, tied, (s) => (gone.has(s) ? made : changed.has(s) ? [s] : undefined));
+    // Sides that were already lines are only shortened: the round joins the pattern with them.
+    const out = this.followRepeats(this.entities, tied, (s) => (gone.has(s) ? made : changed.has(s) ? [s, ...made] : undefined));
     if (out) this.commit(out.entities, out.constraints, [], this.sketch?.fills, out.repeats);
     else this.commit(this.entities, tied);
     this.setHint();
