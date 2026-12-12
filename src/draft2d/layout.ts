@@ -31,14 +31,6 @@ export const RIBBON: [string, [string, string[]][]][] = [
     ],
   ],
   [
-    "Insert",
-    [
-      ["Block", ["INSERT", "BLOCK"]],
-      ["Reference", ["IMAGEATTACH", "DXFIN"]],
-      ["Content", ["TABLE", "MTEXT", "MLEADER", "PTLIST", "POINT"]],
-    ],
-  ],
-  [
     "Modify",
     [
       ["Move", ["MOVE", "COPY", "ROTATE", "SCALE", "MIRROR", "ALIGN", "STRETCH"]],
@@ -46,6 +38,14 @@ export const RIBBON: [string, [string, string[]][]][] = [
       ["More", ["ARRAY", "DIVIDE", "MEASURE", "MATCHPROP", "OVERKILL", "ERASE"]],
       ["Draw order", ["DRAWORDER", "TEXTTOFRONT", "HATCHTOBACK"]],
       ["Groups", ["GROUP", "UNGROUP", "GROUPEDIT"]],
+    ],
+  ],
+  [
+    "Insert",
+    [
+      ["Block", ["INSERT", "BLOCK"]],
+      ["Reference", ["IMAGEATTACH", "DXFIN"]],
+      ["Content", ["TABLE", "MTEXT", "MLEADER", "PTLIST", "POINT"]],
     ],
   ],
   [
