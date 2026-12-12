@@ -38,6 +38,21 @@ const ICON: Record<string, IconName> = {
   SELECTSIMILAR: "selectAll", UNITS: "ruler",
 };
 
+/** Tools with kinds: the family's first tool names the button, the rest are its kinds (chosen by its ▾). */
+const FAMILIES: Record<string, string[]> = {
+  CIRCLE: ["CIRCLE", "CIRCLE2P", "CIRCLE3P", "CIRCLETTR", "DONUT"],
+  ARC: ["ARC", "ARCCEN", "ARCTAN", "ARCSER", "ARCSEA"],
+  RECTANG: ["RECTANG", "RECTCEN", "RECT3P", "POLYGON"],
+  ELLIPSE: ["ELLIPSE", "CONIC"],
+  SLOT: ["SLOT", "SLOTOVERALL", "SLOTCEN", "ARCSLOT"],
+  LINE: ["LINE", "XLINE", "RAY", "TANLINE", "CONSTRUCTION"],
+  DIMLINEAR: ["DIMLINEAR", "DIMALIGNED", "DIMANGULAR", "DIMRADIUS", "DIMDIAMETER", "DIMARC", "DIMORDINATE", "DIMCONTINUE", "DIMBASELINE"],
+  FILLET: ["FILLET", "CHAMFER"],
+  TRIM: ["TRIM", "EXTEND"],
+  OFFSET: ["OFFSET", "OFFSETBOTH"],
+  DIST: ["DIST", "QMEASURE", "MEASURERADIUS", "MEASUREANGLE", "MEASURELENGTH", "AREA"],
+};
+
 /** The tools at the left, in groups (the rest are typed). */
 const PALETTE: [string, string[]][] = [
   ["Draw", ["LINE", "PLINE", "CIRCLE", "ARC", "RECTANG", "POLYGON", "ELLIPSE", "SPLINE", "SLOT", "XLINE", "POINT", "HATCH", "DONUT", "BLOCK", "INSERT", "RECTCEN", "RECT3P", "CIRCLE2P", "CIRCLE3P", "CIRCLETTR", "ARCCEN", "ARCTAN", "ARCSER", "ARCSEA", "BLEND", "TANLINE", "SLOTOVERALL", "SLOTCEN", "ARCSLOT", "CONIC", "SPIRAL", "EQUATION", "PTLIST"]],
@@ -143,6 +158,10 @@ interface Aids {
   palLayout?: [string, string[]][];
   /** The drafting crosshair and pick box in place of the plain pointer. */
   cross?: boolean;
+  /** A tool with kinds (Circle: centre, 2 points, 3 points...): the kind its button runs, as last chosen. */
+  variant?: Record<string, string>;
+  /** The command line on the bar at the bottom (unset: shown). */
+  noCmd?: boolean;
   /** The docked palettes' width, pulled by their left edge (unset: as it comes). */
   sideW?: number;
   /** Docked one over the other: Properties' share of the height (0.15-0.85; unset: half each). */
@@ -337,7 +356,47 @@ export function openDraft2D(app: AppContext): void {
   aidsSet.addEventListener("click", (e) => aidsMenu("grid", e.clientX, e.clientY));
   status.append(aidsSet);
 
-  back.append(bar, ribbon, work, status);
+  // The command line, on the bar at the bottom: idle until clicked (keys go to the drawing till then); a tool's name,
+  // a point, a size or an option typed and Enter - and what was said lately above it while it is in use.
+  const cmdWrap = el("label", "d2-cmd");
+  const cmdIn = el("input", "d2-cmd-in no-tr");
+  cmdIn.spellcheck = false;
+  cmdIn.autocomplete = "off";
+  cmdIn.setAttribute("autocapitalize", "off");
+  cmdWrap.append(el("span", "d2-cmd-mark no-tr", ">_"), cmdIn);
+  const cmdLog = el("div", "d2-cmd-log no-tr");
+  cmdLog.hidden = true;
+  const said: string[] = [];
+  const cmdPlace = () => {
+    cmdIn.placeholder = pending ? `${trPrompt(pending.prompt)}` : tr("Type a command (click here first)");
+  };
+  const cmdHistory = () => {
+    cmdLog.replaceChildren(...said.slice(-12).map((m) => el("div", "d2-cmd-row", m)));
+    cmdLog.scrollTop = cmdLog.scrollHeight;
+  };
+  cmdIn.addEventListener("focus", () => (cmdHistory(), (cmdLog.hidden = !said.length), cmdPlace()));
+  cmdIn.addEventListener("blur", () => window.setTimeout(() => document.activeElement !== cmdIn && (cmdLog.hidden = true), 120));
+  cmdIn.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Escape") {
+      e.preventDefault();
+      cmdIn.value = "";
+      if (running) void cancel();
+      return cmdIn.blur();
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const t = cmdIn.value;
+      cmdIn.value = "";
+      said.push(`> ${t}`);
+      enter(t);
+      window.setTimeout(() => (cmdPlace(), cmdHistory(), (cmdLog.hidden = !said.length)), 0);
+    }
+  });
+  const showCmd = () => (cmdWrap.hidden = !!aids.noCmd);
+  status.insertBefore(cmdWrap, status.children[1] ?? null);
+  showCmd();
+  back.append(bar, ribbon, work, status, cmdLog);
   document.body.append(back);
   document.body.classList.add("d2-on");
 
@@ -402,6 +461,9 @@ export function openDraft2D(app: AppContext): void {
 
   const say = (msg: string, cls = "") => {
     // (What was answered isn't said again: it's on the drawing.)
+    said.push(tr(msg));
+    if (said.length > 200) said.splice(0, said.length - 200);
+    if (!cmdLog.hidden) cmdHistory();
     if (cls === "d2-echo") return;
     const r = el("div", `d2-msg ${cls}`);
     r.textContent = tr(msg);
@@ -443,6 +505,7 @@ export function openDraft2D(app: AppContext): void {
   };
   const showPrompt = () => {
     closeFinder();
+    cmdPlace();
     resetDyn();
     askBtns.replaceChildren();
     if (!pending) {
@@ -796,6 +859,12 @@ export function openDraft2D(app: AppContext): void {
       }
       const base = p.o?.base ?? lastPoint;
       const pt = parsePoint(t, base ?? null, cursor);
+      // A tool's name instead (a tool that starts again was waiting for its next shape): that tool, then.
+      const other = !pt ? findCommand(t) : null;
+      if (other) {
+        void cancel();
+        return void window.setTimeout(() => void runCommand(other), 0);
+      }
       if (!pt) return say("Type a point: x,y  @dx,dy  @distance<angle  or a distance", "d2-err");
       pending = null;
       echo(t);
@@ -2025,7 +2094,10 @@ export function openDraft2D(app: AppContext): void {
   const toolBtns = new Map<string, HTMLButtonElement[]>();
   /** Where a tool button stands, for arranging: the ribbon's or the left column's group, and its place in it. */
   type Slot = { where: "ribbon" | "palette"; gi: number; ii: number };
-  const toolButton = (def: CommandDef, cls: string, label: boolean, slot?: Slot) => {
+  const toolButton = (head: CommandDef, cls: string, label: boolean, slot?: Slot) => {
+    // A tool with kinds: the kind chosen last (its own button keeps the family's place), and ▾ for the others.
+    const fam = FAMILIES[head.name];
+    const def = (fam && aids.variant?.[head.name] && fam.includes(aids.variant[head.name]) ? findCommand(aids.variant[head.name]) : null) ?? head;
     const b = el("button", cls);
     b.innerHTML = LAYER_ICONS[def.name] ?? MORE_ICONS[def.name] ?? icons[ICON[def.name] ?? "pointer"] ?? "";
     // Its colour by what it does (drawing, changing, notes, layers...), each layer tool its own - told apart at a glance.
@@ -2033,7 +2105,37 @@ export function openDraft2D(app: AppContext): void {
     if (label) b.append(el("span", "d2-rlab", def.label));
     else b.append(el("span", "d2-tool-label", def.label));
     b.title = `${tr(def.label)} (${[def.name, ...def.aliases].join(", ")})\n${tr(def.hint)}`;
-    if (slot) Object.assign(b.dataset, { where: slot.where, gi: String(slot.gi), ii: String(slot.ii), name: def.name });
+    if (slot) Object.assign(b.dataset, { where: slot.where, gi: String(slot.gi), ii: String(slot.ii), name: head.name });
+    if (fam && !arranging) {
+      const v = el("span", "d2-variant", "▾");
+      v.title = tr("Other kinds");
+      const open = (e: Event) => {
+        e.stopPropagation();
+        e.preventDefault();
+        const r = b.getBoundingClientRect();
+        app.ui.menu(r.left, r.bottom + 2, fam.map((n) => findCommand(n)).filter((c): c is CommandDef => !!c).map((c) => ({
+          label: `${c.name === def.name ? "● " : ""}${tr(c.label)}`,
+          run: () => {
+            aids.variant = { ...(aids.variant ?? {}), [head.name]: c.name };
+            saveAids();
+            renderRibbon();
+            renderPalette();
+            void runCommand(c);
+          },
+        })));
+      };
+      v.addEventListener("pointerdown", (e) => e.stopPropagation());
+      v.addEventListener("click", open);
+      // (A mouse resting on the arrow for a moment opens the kinds too.)
+      let hoverT = 0;
+      v.addEventListener("pointerenter", (e) => {
+        if (e.pointerType !== "mouse") return;
+        hoverT = window.setTimeout(() => open(e), 650);
+      });
+      v.addEventListener("pointerleave", () => clearTimeout(hoverT));
+      b.classList.add("d2-has-variants");
+      b.append(v);
+    }
     b.addEventListener("click", () => {
       // (Arranging: a tap moves nothing and runs nothing.)
       if (arranging) return;
@@ -2062,7 +2164,7 @@ export function openDraft2D(app: AppContext): void {
 
   // ---- Arranging the tools: drag them to another place or group, take them off, add any tool, groups of your own.
   let arranging = false;
-  const ribbonNow = (): [string, [string, string[]][]][] => aids.layout ?? RIBBON;
+  const ribbonNow = (): [string, [string, string[]][]][] => (aids.layout ? [...aids.layout, ...RIBBON.filter((t) => !aids.layout!.some((u) => u[0] === t[0]))] : RIBBON);
   const paletteNow = (): [string, string[]][] => aids.palLayout ?? PALETTE;
   /** The groups being arranged: the ribbon's open tab, or the left column's. */
   const groupsOf = (where: "ribbon" | "palette"): [string, string[]][] => (where === "ribbon" ? (ribbonNow().find((t) => t[0] === aids.ribbonTab) ?? ribbonNow()[0])[1] : paletteNow());
@@ -2367,6 +2469,7 @@ export function openDraft2D(app: AppContext): void {
     rows.push({ label: "Tools at the left", checked: !useRibbon() && aids.palette, run: () => ((aids.palette = useRibbon() || !aids.palette), (aids.ribbon = false), saveAids(), renderTools()) });
     rows.push({ label: "Arrange the tools…", run: () => startArranging(true) });
     rows.push({ label: "Drafting crosshair (instead of the pointer)", checked: !!aids.cross, run: () => ((aids.cross = !aids.cross), saveAids(), renderAll()) });
+    rows.push({ label: "Command line on the bottom bar", checked: !aids.noCmd, run: () => ((aids.noCmd = !aids.noCmd), saveAids(), showCmd()) });
     app.ui.menu(x, y, rows);
   };
   /**
