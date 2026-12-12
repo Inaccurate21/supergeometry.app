@@ -7,7 +7,7 @@ import { peekSegs } from "./ghost";
 import { settings } from "../settings";
 import { BODY_COLORS, BODY_OPACITY, DEFAULT_BODY_COLOR, bodyColor } from "../doc/types";
 import { featureFamily } from "../doc/featureFamily";
-import { colorOf, opacityOf } from "../doc/madeFrom";
+import { colorOf, inherited, opacityOf, takeOwn } from "../doc/madeFrom";
 import type { DeleteGeomFeature, Feature, EdgeLink, FaceFreeformFeature, FreeformFeature, EdgeRef, ExtrudeSource, FaceRef, ImageFeature, PlaneDef, PlaneFeature, SketchFeature, Vec3 } from "../doc/types";
 import { sayRounds } from "../io/insert";
 import { editedStep } from "../doc/freeformEdits";
@@ -1162,7 +1162,7 @@ export class SelectTool implements Tool {
         id: "color",
         label: "Color",
         icon: "color",
-        sub: BODY_COLORS.find((c) => c.hex === bodyColor(colorOf(app.store.doc, bodies[0])))?.name ?? (colorOf(app.store.doc, bodies[0]) ? "Custom" : "Grey"),
+        sub: BODY_COLORS.find((c) => c.hex === bodyColor(colorOf(app.store.doc, bodies[0])))?.name ?? (colorOf(app.store.doc, bodies[0]) && bodyColor(colorOf(app.store.doc, bodies[0])) !== DEFAULT_BODY_COLOR ? "Custom" : "Grey"),
         children: [...BODY_COLORS.map((c, i): ToolItem => ({
           id: `color-${i}`,
           label: c.name,
@@ -1173,8 +1173,8 @@ export class SelectTool implements Tool {
           run: () =>
             app.store.commit((d) => {
               const colors = { ...(d.colors ?? {}) };
-              const off = bodies.every((b) => bodyColor(colors[b]) === c.hex);
-              for (const b of bodies) if (off) delete colors[b];
+              const off = bodies.every((b) => bodyColor(inherited(colors, d.features, b)) === c.hex);
+              for (const b of bodies) if (off) takeOwn(colors, d.features, b, DEFAULT_BODY_COLOR);
               else colors[b] = c.hex;
               d.colors = colors;
             }),
@@ -1183,7 +1183,7 @@ export class SelectTool implements Tool {
         // couldn't give what a model made by code had.
         ((): ToolItem => {
           const now = bodyColor(colorOf(app.store.doc, bodies[0]));
-          const custom = !!now && !BODY_COLORS.some((c) => c.hex === now);
+          const custom = !!now && now !== DEFAULT_BODY_COLOR && !BODY_COLORS.some((c) => c.hex === now);
           return {
             id: "color-custom",
             label: "Custom…",
@@ -1223,7 +1223,7 @@ export class SelectTool implements Tool {
           run: () =>
             app.store.commit((d) => {
               const op = { ...(d.opacity ?? {}) };
-              for (const b of bodies) if (o.value >= 1) delete op[b];
+              for (const b of bodies) if (o.value >= 1) takeOwn(op, d.features, b, 1);
               else op[b] = o.value;
               d.opacity = op;
             }),
@@ -1236,7 +1236,7 @@ export class SelectTool implements Tool {
             app.store.commit((d) => {
               const v = Math.round(Math.min(95, Math.max(0, pct)));
               const op = { ...(d.opacity ?? {}) };
-              for (const b of bodies) if (v <= 0) delete op[b];
+              for (const b of bodies) if (v <= 0) takeOwn(op, d.features, b, 1);
               else op[b] = (100 - v) / 100;
               d.opacity = op;
             });

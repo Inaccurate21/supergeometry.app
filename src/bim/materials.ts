@@ -13,7 +13,7 @@
 // insulation's compressive strength is the stress that squeezes it by 10 %.
 
 import type { MaterialDef, ProjectDoc } from "../doc/types";
-import { inherited } from "../doc/madeFrom";
+import { inherited, takeOwn } from "../doc/madeFrom";
 import { trim, UNIT_LABEL, UNIT_MM, units } from "../units";
 
 export const MATERIAL_CLASSES = ["Metal", "Plastic", "Composite", "Concrete & masonry", "Wood", "Glass & stone", "Ceramic & other", "Insulation & boards"] as const;
@@ -218,14 +218,15 @@ export function assignMaterial(d: ProjectDoc, bodies: string[], m: MaterialDef |
   const colors = { ...(d.colors ?? {}) };
   const opacity = { ...(d.opacity ?? {}) };
   for (const b of bodies) {
+    // (A split piece or a copy: none of its own is "" where the body it came from has one.)
     if (!m) {
-      delete materials[b];
+      takeOwn(materials, d.features, b, "");
       continue;
     }
     materials[b] = m.id;
     colors[b] = m.color;
     if (m.opacity !== undefined) opacity[b] = m.opacity;
-    else delete opacity[b];
+    else takeOwn(opacity, d.features, b, 1);
   }
   d.materials = materials;
   d.colors = colors;

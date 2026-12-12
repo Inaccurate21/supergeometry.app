@@ -38,6 +38,17 @@ export function inherited<T>(map: Record<string, T> | undefined, features: reado
   return undefined;
 }
 
+/**
+ * A body's own value taken away (back to grey, solid, no material): where it would then show the value of the body it
+ * was made from, the plain one is written as its own. (A copy of a red body stayed red, and one of a faded body stayed
+ * faded, whatever was tapped.)
+ */
+export function takeOwn<T>(map: Record<string, T>, features: readonly Feature[], id: string, plain: T): void {
+  delete map[id];
+  const from = inherited(map, features, id);
+  if (from !== undefined && from !== plain) map[id] = plain;
+}
+
 /** A table with each of these bodies' value filled in from the body it was made from, where it has none of its own. */
 export function inheritedAll<T>(map: Record<string, T> | undefined, features: readonly Feature[], ids: readonly string[]): Record<string, T> {
   const out: Record<string, T> = { ...(map ?? {}) };
