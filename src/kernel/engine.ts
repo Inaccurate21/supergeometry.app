@@ -6439,11 +6439,26 @@ function withoutPosts(body: Shape3D, shell: Shape3D, open: Face[], kept: Face[],
     }
     if (!posts.length) return null;
     let cut = fuseAll(posts);
-    for (const g of kept) cut = cut.cut(basicFaceExtrusion(g.clone() as Face, new Vector(scale(normal(g), -t))) as Shape3D) as Shape3D;
+    // What lies within a wall's thickness of a kept face's plane is kept, not only what lies behind the face itself: a
+    // wall's end that meets the opened faces slantwise reaches past the face. (A notch was cut from the corner of a
+    // slanted end wall of a block opened top, bottom, front and back.)
+    const [[x0, y0, z0], [x1, y1, z1]] = body.boundingBox.bounds as [Vec3, Vec3];
+    const R = 2 * Math.hypot(x1 - x0, y1 - y0, z1 - z0) + 1;
+    for (const g of kept) {
+      const n = normal(g);
+      const c = g.center.toTuple() as Vec3;
+      const u = norm(cross(n, Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]));
+      const v = cross(n, u);
+      const sq = makePolygon([add(c, add(scale(u, R), scale(v, R))), add(c, add(scale(u, -R), scale(v, R))), add(c, add(scale(u, -R), scale(v, -R))), add(c, add(scale(u, R), scale(v, -R)))]);
+      cut = cut.cut(basicFaceExtrusion(sq, new Vector(scale(n, -t))) as Shape3D) as Shape3D;
+    }
     if (isEmpty(cut)) return null;
     const out = shell.cut(cut) as Shape3D;
     const v0 = Math.abs(volumeOf(shell));
     if (isEmpty(out) || !shapeValid(out) || !(Math.abs(volumeOf(out)) < v0 * (1 - 1e-9))) return null;
+    // (Posts of another shape than these - at a sharp corner of a slanted block - leave pieces of them touching along
+    // an edge only: the shell is then left as it was, posts and all, not made a body that is not sound.)
+    if (pinchedEdges(out) > pinchedEdges(shell)) return null;
     return out;
   } catch {
     return null;

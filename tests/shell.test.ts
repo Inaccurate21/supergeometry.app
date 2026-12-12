@@ -120,4 +120,28 @@ await check("10-point star prism", [sketch("s", star), extrude("b", "s", star, 1
   }
 }
 
+// A block 40 long with slanted ends opened top, bottom, front and back: the two slanted end walls, whole (a notch was
+// cut from a corner of each, top and bottom). A parallelogram block with every side opened: whatever is left is sound
+// (pieces of its corner posts were left touching the plates along an edge only).
+{
+  const { debugBodies, healthReport } = await import("../src/kernel/engine");
+  const es = [{ id: "r", kind: "polyline", points: [[0, 0], [40, 0], [50, 20], [10, 20]], closed: true }];
+  const feats = [sketch("s", es), extrude("E", "s", es, 10)];
+  const r0 = await regenerate(feats);
+  const ref = (f: any) => ({ body: "E", center: f.center, normal: f.normal, area: f.area, step: f.step, curve: f.curve });
+  const cases: [string, (f: any) => boolean, number][] = [
+    ["slanted ends kept, the rest opened: the two end walls whole", (f) => Math.abs(f.normal[2]) > 0.99 || Math.abs(Math.abs(f.normal[1]) - 1) < 1e-9, 2 * 20 * Math.sqrt(5) * 10],
+    ["every side of a parallelogram block opened: a sound body", (f) => Math.abs(f.normal[2]) < 1e-6, 0],
+  ];
+  for (const [name, open, want] of cases) {
+    const r = await regenerate([...feats, { id: "sh", name: "sh", type: "shell", body: "E", faces: r0.bodies[0].faces.filter(open).map(ref), thickness: 2 } as Feature]);
+    const b = r.bodies.find((x) => x.id === "E");
+    const h = healthReport("E", "E", debugBodies().get("E")!);
+    const v = b ? volume(b) : NaN;
+    const ok = !r.errors.length && h.healthy && (!want || Math.abs(v - want) < want * 1e-4);
+    if (!ok) failed++;
+    console.log(ok ? "ok  " : "FAIL", name, `${v.toFixed(2)}${want ? ` for ${want.toFixed(2)}` : ""}`, `pinched ${h.pinched}`, r.errors.map((x) => x.message).join("; "));
+  }
+}
+
 process.exit(failed ? 1 : 0);
