@@ -13,6 +13,7 @@
 // insulation's compressive strength is the stress that squeezes it by 10 %.
 
 import type { MaterialDef, ProjectDoc } from "../doc/types";
+import { inherited } from "../doc/madeFrom";
 import { trim, UNIT_LABEL, UNIT_MM, units } from "../units";
 
 export const MATERIAL_CLASSES = ["Metal", "Plastic", "Composite", "Concrete & masonry", "Wood", "Glass & stone", "Ceramic & other", "Insulation & boards"] as const;
@@ -135,7 +136,8 @@ export function allMaterials(doc: ProjectDoc): MaterialDef[] {
 
 /** The material given to a body (undefined: none yet). */
 export function materialOf(doc: ProjectDoc, body: string): MaterialDef | undefined {
-  const id = doc.materials?.[body];
+  // (A split piece or a mirror or pattern copy with none of its own: the body's it came from.)
+  const id = inherited(doc.materials, doc.features, body);
   return id ? allMaterials(doc).find((m) => m.id === id) : undefined;
 }
 

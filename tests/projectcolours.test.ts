@@ -31,4 +31,34 @@ check(
     merged.joints?.[0].b === "import-a" && merged.joints?.[0].a === "sun" && merged.joints?.[0].refB?.body === "import-a" && merged.ground === "import-b" && merged.drawings?.[0].bodies?.join() === "sun,import-a" && merged.pins[0].of?.[0].body === "import-a",
   { joints: merged.joints, ground: merged.ground, drawings: merged.drawings, pins: merged.pins },
 );
+{
+  // A block named "Lid", red, half see-through, of PLA: split by two planes, its first piece mirrored and the block
+  // patterned three in a row. Every piece after the first and every copy looks like it and is called "Lid 2", "Lid 3"...
+  // A copy given a colour and a name of its own keeps them. (They came out grey, solid, of no material, "Body 4".)
+  const { after, block } = await import("./kit");
+  const { inheritedAll, inheritedName, writeInherited } = await import("../src/doc/madeFrom");
+  const { materialOf } = await import("../src/bim/materials");
+  const { emptyDoc } = await import("../src/doc/types");
+  const features: any[] = [
+    ...block("L", 60, 20, 10),
+    { id: "sp", name: "Split", type: "split", body: "L", plane: { origin: [20, 0, 0], normal: [1, 0, 0], xDir: [0, 1, 0] }, planes: [{ origin: [40, 0, 0], normal: [1, 0, 0], xDir: [0, 1, 0] }] },
+    { id: "mi", name: "Mirror", type: "transform", bodies: ["sp"], copy: true, op: { kind: "mirror", plane: { origin: [0, 0, 0], normal: [0, 1, 0], xDir: [1, 0, 0] } } },
+    { id: "row", name: "Pattern", type: "transform", bodies: ["L"], copy: false, op: { kind: "linear", dir: [0, 0, 1], spacing: 20, count: 3 } },
+  ];
+  const r = await after(features);
+  const ids = r.r.bodies.map((b) => b.id);
+  const d: any = { ...emptyDoc(), features, names: { L: "Lid", "row:L:1": "Spare" }, colors: { L: "#ff0000", "row:L:1": "#00ff00" }, opacity: { L: 0.5 }, materials: { L: "pla" } };
+  const colors = inheritedAll(d.colors, features, ids);
+  const names = Object.fromEntries(ids.map((id) => [id, d.names[id] ?? inheritedName(d.names, features, id) ?? "?"]));
+  const others = ids.filter((id) => id !== "L" && id !== "row:L:1");
+  check("pieces and copies take the body's colour, see-through and material; a copy coloured itself keeps its own", !r.errors.length && others.length >= 4 && others.every((id) => colors[id] === "#ff0000" && inheritedAll(d.opacity, features, ids)[id] === 0.5 && materialOf(d, id)?.id === "pla") && colors["row:L:1"] === "#00ff00", { ids, colors, errors: r.errors });
+  check("...and a name made from its name: pieces Lid 2 and Lid 3, the mirror of Lid 2 Lid 2 2, the pattern's Lid 2 and Spare", JSON.stringify(names) === JSON.stringify(Object.fromEntries(ids.map((id) => [id, ({ L: "Lid", sp: "Lid 2", "sp:2": "Lid 3", "mi:sp:0": "Lid 2 2", "row:L:0": "Lid 2", "row:L:1": "Spare" } as Record<string, string>)[id] ?? "?"]))), names);
+  // Merge history: written in as their own, the steps that made them gone.
+  const m = structuredClone(d);
+  writeInherited(m, ids);
+  m.features = [];
+  check("merged: each keeps the colour, material and name it had", others.every((id) => m.colors[id] === "#ff0000" && m.materials[id] === "pla" && m.names[id] === names[id]) && m.names["row:L:1"] === "Spare", { colors: m.colors, names: m.names });
+  // A body with no name or colour given: its pieces and copies have none from it either.
+  check("a body given nothing: its pieces and copies are as before", ids.every((id) => inheritedName({}, features, id) === undefined && inheritedAll({}, features, ids)[id] === undefined));
+}
 done();

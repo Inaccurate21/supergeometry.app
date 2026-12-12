@@ -7,6 +7,7 @@
 
 import type { Feature, FreeformFeature, ProjectDoc, TransformFeature, Vec3 } from "./types";
 import { applyFreeformEdits } from "./freeformEdits";
+import { writeInherited } from "./madeFrom";
 
 /** x' = A x + t as rows [a00 a01 a02 t0, …]. */
 export type Affine = number[];
@@ -128,6 +129,10 @@ export function detachFreeformCopy(doc: ProjectDoc, bodyId: string, newId: strin
   const i = doc.features.findIndex((f) => f.id === tid);
   const t = doc.features[i] as TransformFeature | undefined;
   if (!t || t.type !== "transform" || !t.copy || t.link || !t.bodies.includes(src)) return null;
+  // (What the copy took from its body - colour, see-through, material, name - its own from here on: it is no longer
+  // that step's copy.)
+  doc = { ...doc };
+  writeInherited(doc, [bodyId]);
   const ff = freeformBodies(doc.features, i + 1).get(bodyId);
   if (!ff) return null;
   const flip = det(ff.m) < 0;
