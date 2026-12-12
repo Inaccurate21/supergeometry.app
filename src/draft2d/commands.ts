@@ -5,10 +5,10 @@
  * buttons, from their names and short aliases typed (L, C, TR...), and from
  * the tests (with the answers scripted).
  */
-import { add, angleOf, apply, dist, mapEnt, mirrorIn, moveBy, mul, norm, perp, polar, rotateAbout, scaleAbout, sub, sweepOf, TAU, unit, type M2, snapsOf, boxOf, dimDrawn } from "./geom";
-import { arc3, areaOf, arrayPath, arrayPolar, arrayRect, chamfer, circle3, cutOut, along, donut, explode, extend, fillet, filletPolyline, join, lengthen, offset, pathLength, pointsAlong, polygon, rectangle, replaceText, slot, splitAt, stretch, totalLength, trim } from "./ops";
+import { add, angleOf, apply, dist, distTo, mapEnt, mirrorIn, moveBy, mul, norm, perp, polar, rotateAbout, scaleAbout, sub, sweepOf, TAU, unit, type M2, snapsOf, boxOf, dimDrawn } from "./geom";
+import { arc3, areaOf, arrayPath, arrayPolar, arrayRect, chamfer, circle3, cutOut, along, donut, explode, extend, fillet, filletPolyline, join, lengthen, offset, pathLength, pointsAlong, polygon, rectangle, replaceText, slot, splitAt, stretch, totalLength, trim, trimmedPart } from "./ops";
 import { regionAt } from "./region";
-import { DEFAULT_LAYER, entId, type Draft2D, type Ent2D, type HatchPattern, type V2 } from "./types";
+import { CONSTRUCTION_LAYER, DEFAULT_LAYER, emptyDraft, entId, type Draft2D, type Ent2D, type HatchPattern, type V2 } from "./types";
 import { Cancel, change, editable, isPoint, number, objects, point } from "./askers";
 import { MORE_COMMANDS } from "./more";
 
@@ -17,11 +17,11 @@ export { Cancel };
 /** What a command asks for, as the screen (or a test) answers it. */
 export interface Ask {
   /** A point (picked or typed), a keyword (one of `keywords`, typed or chosen), or null (Enter: done). */
-  point(prompt: string, o?: { base?: V2; preview?: (p: V2) => Ent2D[]; keywords?: string[]; none?: boolean; size?: "wh" | "wh2"; turn?: number }): Promise<V2 | string | null>;
+  point(prompt: string, o?: { base?: V2; preview?: (p: V2) => Ent2D[]; keywords?: string[]; none?: boolean; size?: "wh" | "wh2"; turn?: number; /** No length and angle asked: the point is where it is clicked. */ free?: boolean; /** A click on such an object (not on a snap point) gives "#id@x,y". */ objects?: (e: Ent2D) => boolean }): Promise<V2 | string | null>;
   /** Objects (picked one by one or in a window; Enter: done). Those picked before the command, if any. */
   select(prompt: string, o?: { one?: boolean; filter?: (e: Ent2D) => boolean }): Promise<Ent2D[]>;
   /** One object, and where on it it was picked (null: Enter). */
-  pick(prompt: string, o?: { filter?: (e: Ent2D) => boolean; keywords?: string[]; any?: boolean }): Promise<{ e: Ent2D; at: V2 } | string | null>;
+  pick(prompt: string, o?: { filter?: (e: Ent2D) => boolean; keywords?: string[]; any?: boolean; /** Drawn over the object under the pointer (what picking it there would do). */ preview?: (e: Ent2D, at: V2) => Ent2D[] }): Promise<{ e: Ent2D; at: V2 } | string | null>;
   /** A number (typed, or two points' distance when `base` is given), a keyword, or null (Enter: the default). */
   num(prompt: string, o?: { def?: number; base?: V2; keywords?: string[]; angle?: boolean }): Promise<number | string | null>;
   /** Words typed (null: Enter with nothing). */
@@ -42,6 +42,8 @@ export interface Ctx {
   preselected(): Ent2D[];
   /** Picked again afterwards (what a command made or changed). */
   setSelection(ids: string[]): void;
+  /** How big one screen pixel is in the drawing (for "near the pointer"). */
+  pxSize?: () => number;
   /** Settings a command keeps between runs (the fillet radius, the offset distance...). */
   mem: Record<string, unknown>;
   /** Zoom / view requests and anything the screen does itself. */
@@ -402,6 +404,37 @@ const POINT: CommandDef = {
   },
 };
 
+/** Construction lines (orange, dashed, not plotted - as the 3D sketch's): objects turned into them and back, or drawing them switched on. */
+const CONSTRUCTION: CommandDef = {
+  name: "CONSTRUCTION",
+  aliases: ["CONS", "CONSTR"],
+  label: "Construction line toggle",
+  group: "Draw",
+  icon: "construction",
+  hint: "Select objects to turn them into construction lines (or back) - or Enter: what you draw next is construction (again: normal)",
+  run: async (c) => {
+    const pre = c.preselected();
+    const s = pre.length ? pre : await c.ask.select("Objects to turn into construction lines or back (Enter: draw construction lines)");
+    const ensure = (d: Draft2D) => {
+      if (!d.layers.some((l) => l.name === CONSTRUCTION_LAYER)) d.layers.push({ ...emptyDraft().layers.find((l) => l.name === CONSTRUCTION_LAYER)! });
+    };
+    if (!s.length) {
+      c.mem.consMode = !c.mem.consMode;
+      if (c.mem.consMode && !c.d().layers.some((l) => l.name === CONSTRUCTION_LAYER)) c.commit(ensure);
+      return c.say(c.mem.consMode ? "Drawing construction lines (CONSTRUCTION again: normal lines)" : "Drawing normal lines");
+    }
+    const back = s.every((e) => e.layer === CONSTRUCTION_LAYER);
+    const ids = new Set(s.map((e) => e.id));
+    const to = back ? (c.d().current === CONSTRUCTION_LAYER ? DEFAULT_LAYER : c.d().current) : CONSTRUCTION_LAYER;
+    c.commit((d) => {
+      ensure(d);
+      d.ents = d.ents.map((e) => (ids.has(e.id) ? ({ ...e, layer: to, color: undefined, linetype: undefined } as Ent2D) : e));
+    });
+    c.say(back ? `${s.length} back to normal lines` : `${s.length} turned into construction lines`);
+    c.setSelection([...ids]);
+  },
+};
+
 const XLINE: CommandDef = {
   name: "XLINE",
   aliases: ["XL"],
@@ -625,10 +658,19 @@ const DIMS = (name: string, aliases: string[], label: string, kind: "linear" | "
   run: async (c) => {
     let a: V2;
     let b: V2;
-    const p = await c.ask.point("First extension line origin (Enter: pick an object)", { none: true });
-    if (p === null) {
-      const o = await c.ask.pick("Pick a line, an arc or a circle", { filter: (e) => ["line", "pline", "arc", "circle"].includes(e.t) });
-      if (!o || typeof o === "string") throw new Cancel();
+    const dimmable = (e: Ent2D) => ["line", "pline", "arc", "circle"].includes(e.t);
+    const p = await c.ask.point("First extension line origin, or click an object (Enter: pick an object)", { none: true, free: true, objects: dimmable });
+    const clicked = typeof p === "string" ? /^#(.+)@(.+),(.+)$/.exec(p) : null;
+    if (p === null || clicked) {
+      let o: { e: Ent2D; at: V2 } | null = null;
+      if (clicked) {
+        const en = c.d().ents.find((x) => x.id === clicked[1]);
+        if (en) o = { e: en, at: [Number(clicked[2]), Number(clicked[3])] };
+      } else {
+        const q = await c.ask.pick("Pick a line, an arc or a circle", { filter: dimmable });
+        if (q && typeof q !== "string") o = q;
+      }
+      if (!o) throw new Cancel();
       const e = o.e;
       if (e.t === "line") [a, b] = [e.a, e.b];
       else if (e.t === "circle") [a, b] = [sub(e.c, [e.r, 0]), add(e.c, [e.r, 0])];
@@ -649,10 +691,10 @@ const DIMS = (name: string, aliases: string[], label: string, kind: "linear" | "
       } else throw new Cancel();
     } else if (isPoint(p)) {
       a = p;
-      b = await point(c, "Second extension line origin", { base: a });
+      b = await point(c, "Second extension line origin", { base: a, free: true });
     } else throw new Cancel();
     const mk = (at: V2): Ent2D => ({ id: "_", ...c.like(), t: "dim", kind, a, b, at });
-    const at = await point(c, "Dimension line location", { preview: (q) => [mk(q)] });
+    const at = await point(c, "Dimension line location", { preview: (q) => [mk(q)], free: true });
     const e = { ...mk(at), id: entId() } as Ent2D & { t: "dim" };
     if (kind === "linear") {
       const d = dimDrawn(e, c.d().dim);
@@ -701,7 +743,7 @@ const DIMANGULAR: CommandDef = {
       B = add(C, mul(unit(sub(o2.at, C)), Math.max(dist(l2.a, C), dist(l2.b, C))));
     }
     const mk = (at: V2): Ent2D => ({ id: "_", ...c.like(), t: "dim", kind: "angular", a: A, b: B, c: C, at });
-    const at = await point(c, "Arc location", { preview: (q) => [mk(q)] });
+    const at = await point(c, "Arc location", { preview: (q) => [mk(q)], free: true });
     change(c, [], [{ ...mk(at), id: entId() }]);
   },
 };
@@ -718,7 +760,7 @@ const DIMR = (name: string, aliases: string[], label: string, kind: "radius" | "
     if (!o || typeof o === "string") throw new Cancel();
     const e = o.e as Ent2D & { t: "arc" | "circle" };
     const mk = (at: V2): Ent2D => ({ id: "_", ...c.like(), t: "dim", kind, c: e.c, a: add(e.c, mul(unit(sub(at, e.c)), e.r)), b: e.c, at });
-    const at = await point(c, "Dimension line location", { preview: (q) => [mk(q)] });
+    const at = await point(c, "Dimension line location", { preview: (q) => [mk(q)], free: true });
     change(c, [], [{ ...mk(at), id: entId() }]);
   },
 });
@@ -737,7 +779,7 @@ const DIMARC: CommandDef = {
     if (!o || typeof o === "string" || o.e.t !== "arc") throw new Cancel();
     const e = o.e;
     const mk = (at: V2): Ent2D => ({ id: "_", ...c.like(), t: "dim", kind: "arclen", c: e.c, a: polar(e.c, e.r, e.a0), b: polar(e.c, e.r, e.a1), at });
-    const at = await point(c, "Arc location", { preview: (q) => [mk(q)] });
+    const at = await point(c, "Arc location", { preview: (q) => [mk(q)], free: true });
     change(c, [], [{ ...mk(at), id: entId() }]);
   },
 };
@@ -1175,7 +1217,19 @@ const TRIMEXT = (name: string, aliases: string[], label: string, ext: boolean): 
     let edges: Ent2D[] = pre.length ? pre : await c.ask.select(ext ? "Select boundaries (Enter: every object)" : "Select cutting edges (Enter: every object)");
     const all = !edges.length;
     for (;;) {
-      const o = await c.ask.pick(ext ? "Object to extend (Enter: done) [Undo]" : "Object to trim (Enter: done) [Undo]", { filter: editable(c.d()), keywords: ["Undo"] });
+      const boundsNow = () => {
+        const d = c.d();
+        return all ? d.ents.filter((e) => {
+          const l = d.layers.find((x) => x.name === e.layer);
+          return !l || (l.on && !l.frozen);
+        }) : edges.map((e) => d.ents.find((x) => x.id === e.id) ?? e);
+      };
+      // The part a pick there would cut away (or the run it would add), lit up under the pointer.
+      const preview = (e: Ent2D, at: V2): Ent2D[] => {
+        const x = ext ? extend(e, boundsNow(), at, c.d().blocks) : trimmedPart(e, boundsNow(), at, c.d().blocks);
+        return x ? [{ ...x, id: "_", color: ext ? "#2fbf71" : "#ff4d4f", linetype: ext ? x.linetype : "dashed", lineweight: 0.6 } as Ent2D] : [];
+      };
+      const o = await c.ask.pick(ext ? "Object to extend (Enter: done) [Undo]" : "Object to trim (Enter: done) [Undo]", { filter: editable(c.d()), keywords: ["Undo"], preview });
       if (o === "Undo") {
         c.open?.("undo");
         continue;
@@ -1570,7 +1624,7 @@ const DIST: CommandDef = {
   hint: "Pick two points: the distance between them, its angle and how far across and up",
   run: async (c) => {
     const a = await point(c, "First point");
-    const b = await point(c, "Second point", { base: a, preview: (q) => [{ id: "_", layer: DEFAULT_LAYER, color: "#2f8cff", t: "line", a, b: q }] });
+    const b = await point(c, "Second point", { base: a, free: true, preview: (q) => [{ id: "_", layer: DEFAULT_LAYER, color: "#2f8cff", t: "line", a, b: q }] });
     const d = sub(b, a);
     c.say(`Distance = ${fmt(dist(a, b))},  Angle = ${fmt(norm(angleOf(d)) * R2D)}°,  ΔX = ${fmt(d[0])},  ΔY = ${fmt(d[1])}`);
   },
@@ -1584,7 +1638,7 @@ const AREA: CommandDef = {
   icon: "area",
   hint: "Pick corners round the area (Enter: done) - or O: a closed object - or I: inside an area",
   run: async (c) => {
-    const p = await c.ask.point("First corner [Object/Inside]", { keywords: ["Object", "Inside"] });
+    const p = await c.ask.point("First corner [Object/Inside]", { keywords: ["Object", "Inside"], free: true });
     if (p === "Object") {
       const o = await c.ask.pick("Select a closed object");
       if (!o || typeof o === "string") throw new Cancel();
@@ -1592,7 +1646,7 @@ const AREA: CommandDef = {
       return c.say(a ? `Area = ${fmt(a.area)},  Perimeter = ${fmt(a.perimeter)}` : "That object isn't closed");
     }
     if (p === "Inside") {
-      const q = await point(c, "Pick inside the area");
+      const q = await point(c, "Pick inside the area", { free: true });
       const r = regionAt(c.d().ents, q, c.d().blocks);
       if (!r) return c.say("No closed area round that point");
       const a = areaOf({ id: "_", layer: "0", t: "hatch", loops: r, pattern: "solid", scale: 1, angle: 0 })!;
@@ -1601,7 +1655,7 @@ const AREA: CommandDef = {
     if (!isPoint(p)) throw new Cancel();
     const pts: V2[] = [p];
     for (;;) {
-      const q = await c.ask.point("Next corner (Enter: done)", { base: pts[pts.length - 1], none: true, preview: (x) => [{ id: "_", layer: DEFAULT_LAYER, color: "#2f8cff", t: "pline", pts: [...pts, x], closed: true }] });
+      const q = await c.ask.point("Next corner (Enter: done)", { base: pts[pts.length - 1], none: true, free: true, preview: (x) => [{ id: "_", layer: DEFAULT_LAYER, color: "#2f8cff", t: "pline", pts: [...pts, x], closed: true }] });
       if (!isPoint(q)) break;
       pts.push(q);
     }
@@ -1619,8 +1673,128 @@ const ID: CommandDef = {
   icon: "point",
   hint: "Pick a point: its X and Y",
   run: async (c) => {
-    const p = await point(c, "Point");
+    const p = await point(c, "Point", { free: true });
     c.say(`X = ${fmt(p[0])},  Y = ${fmt(p[1])}`);
+  },
+};
+
+/** The object nearest the pointer (within a few pixels), for measuring as it moves. */
+const nearEnt = (c: Ctx, q: V2, ok: (e: Ent2D) => boolean = () => true): Ent2D | null => {
+  const tol = 8 * (c.pxSize?.() ?? 1);
+  let best: Ent2D | null = null;
+  let bd = tol;
+  for (const e of c.d().ents) {
+    if (!ok(e)) continue;
+    const d = distTo(e, q, c.d().blocks);
+    if (d < bd) (bd = d), (best = e);
+  }
+  return best;
+};
+/** What an object measures, as dimensions drawn for the moment (and in words). */
+const measureMarks = (c: Ctx, e: Ent2D, q: V2): { ents: Ent2D[]; words: string } => {
+  const look = { layer: DEFAULT_LAYER, color: "#2f8cff" };
+  const off = 6 * (c.pxSize?.() ?? 1) * 4;
+  if (e.t === "line") {
+    const n = mul(perp(unit(sub(e.b, e.a))), off);
+    const at = add(mul(add(e.a, e.b), 0.5), n);
+    const d = sub(e.b, e.a);
+    return { ents: [{ id: "_", ...look, t: "dim", kind: "aligned", a: e.a, b: e.b, at }], words: `Length = ${fmt(dist(e.a, e.b))},  Angle = ${fmt(norm(angleOf(d)) * R2D)}°,  ΔX = ${fmt(d[0])},  ΔY = ${fmt(d[1])}` };
+  }
+  if (e.t === "circle") {
+    return { ents: [{ id: "_", ...look, t: "dim", kind: "diameter", c: e.c, a: add(e.c, mul(unit(sub(q, e.c)), e.r)), b: e.c, at: add(e.c, mul(unit(sub(q, e.c)), e.r + off)) }], words: `Radius = ${fmt(e.r)},  Diameter = ${fmt(2 * e.r)},  Perimeter = ${fmt(2 * Math.PI * e.r)},  Area = ${fmt(Math.PI * e.r * e.r)}` };
+  }
+  if (e.t === "arc") {
+    const sw = sweepOf(e.a0, e.a1);
+    return { ents: [{ id: "_", ...look, t: "dim", kind: "radius", c: e.c, a: add(e.c, mul(unit(sub(q, e.c)), e.r)), b: e.c, at: add(e.c, mul(unit(sub(q, e.c)), e.r + off)) }], words: `Radius = ${fmt(e.r)},  Angle = ${fmt(sw * R2D)}°,  Arc length = ${fmt(e.r * sw)}` };
+  }
+  const len = totalLength([e]);
+  const a = areaOf(e);
+  return { ents: [], words: [len ? `Length = ${fmt(len)}` : "", a ? `Area = ${fmt(a.area)},  Perimeter = ${fmt(a.perimeter)}` : ""].filter(Boolean).join(",  ") || "Nothing to measure on that" };
+};
+
+const QMEASURE: CommandDef = {
+  name: "QMEASURE",
+  aliases: ["QM", "QUICKMEASURE"],
+  label: "Quick measure",
+  group: "Inquiry",
+  icon: "measure",
+  hint: "Move over the drawing: what is under the pointer is measured as you go; a click writes it down (Esc: done)",
+  run: async (c) => {
+    for (;;) {
+      const p = await c.ask.point("Move over objects (click: write it down, Enter or Esc: done)", {
+        none: true,
+        free: true,
+        preview: (q) => {
+          const e = nearEnt(c, q);
+          return e ? measureMarks(c, e, q).ents : [];
+        },
+      });
+      if (!isPoint(p)) return;
+      const e = nearEnt(c, p);
+      c.say(e ? measureMarks(c, e, p).words : `X = ${fmt(p[0])},  Y = ${fmt(p[1])}`);
+    }
+  },
+};
+
+const MEASURERADIUS: CommandDef = {
+  name: "MEASURERADIUS",
+  aliases: ["MRA"],
+  label: "Measure radius",
+  group: "Inquiry",
+  icon: "measure",
+  hint: "Pick an arc or a circle: its radius, diameter and length",
+  run: async (c) => {
+    const o = await c.ask.pick("Pick an arc or a circle", { filter: (e) => e.t === "arc" || e.t === "circle", any: true });
+    if (!o || typeof o === "string") throw new Cancel();
+    c.say(measureMarks(c, o.e, o.at).words);
+  },
+};
+
+const MEASUREANGLE: CommandDef = {
+  name: "MEASUREANGLE",
+  aliases: ["MAN"],
+  label: "Measure angle",
+  group: "Inquiry",
+  icon: "angle",
+  hint: "Pick two lines - or Enter and three points (the corner in the middle): the angle between",
+  run: async (c) => {
+    const o1 = await c.ask.pick("Pick a line (Enter: three points)", { filter: (e) => e.t === "line", any: true });
+    let A: V2, C: V2, B: V2;
+    if (o1 === null) {
+      A = await point(c, "First point", { free: true });
+      C = await point(c, "Corner", { free: true });
+      B = await point(c, "Last point", { free: true });
+    } else {
+      if (typeof o1 === "string") throw new Cancel();
+      const o2 = await c.ask.pick("Pick the second line", { filter: (e) => e.t === "line", any: true });
+      if (!o2 || typeof o2 === "string") throw new Cancel();
+      const l1 = o1.e as Ent2D & { t: "line" };
+      const l2 = o2.e as Ent2D & { t: "line" };
+      const d1 = sub(l1.b, l1.a);
+      const d2 = sub(l2.b, l2.a);
+      const den = d1[0] * d2[1] - d1[1] * d2[0];
+      if (Math.abs(den) < 1e-12) return c.say("The lines are parallel: 0°");
+      const t = ((l2.a[0] - l1.a[0]) * d2[1] - (l2.a[1] - l1.a[1]) * d2[0]) / den;
+      C = add(l1.a, mul(d1, t));
+      A = o1.at;
+      B = o2.at;
+    }
+    let ang = Math.abs(norm(angleOf(sub(B, C)) - angleOf(sub(A, C))));
+    if (ang > Math.PI) ang = 2 * Math.PI - ang;
+    c.say(`Angle = ${fmt(ang * R2D)}°  (the other way ${fmt(360 - ang * R2D)}°)`);
+  },
+};
+
+const MEASURELENGTH: CommandDef = {
+  name: "MEASURELENGTH",
+  aliases: ["LENGTHS"],
+  label: "Total length",
+  group: "Inquiry",
+  icon: "measure",
+  hint: "Select objects: their lengths added up (and how many)",
+  run: async (c) => {
+    const s = await objects(c, "Select the objects to add up");
+    c.say(`Total length = ${fmt(totalLength(s))}  (${s.length})`);
   },
 };
 
@@ -1816,6 +1990,7 @@ const simple = (name: string, aliases: string[], label: string, group: CommandDe
 
 export const COMMANDS: CommandDef[] = [
   LINE,
+  CONSTRUCTION,
   PLINE,
   CIRCLE,
   ARC,
@@ -1870,6 +2045,10 @@ export const COMMANDS: CommandDef[] = [
   MEASUREC,
   OVERKILL,
   DIST,
+  QMEASURE,
+  MEASURERADIUS,
+  MEASUREANGLE,
+  MEASURELENGTH,
   AREA,
   ID,
   LIST,
@@ -1887,6 +2066,7 @@ export const COMMANDS: CommandDef[] = [
   simple("PLOT", ["PRINT"], "Print", "File", "print", "Print or save as PDF: the area, paper, scale and style", "plot"),
   simple("DXFOUT", [], "Save DXF", "File", "file", "The drawing as a DXF file, with its layers", "dxfout"),
   simple("DXFIN", [], "Open DXF", "File", "file", "A DXF file's lines, arcs and circles brought into this drawing", "dxfin"),
+  simple("IMAGEATTACH", ["IAT", "IMAGE"], "Picture", "Draw", "image", "A picture from a file put into the drawing: its corner, then how wide", "image"),
   simple("PROPERTIES", ["PR", "CH", "MO"], "Properties", "View", "menu", "The picked objects' properties: layer, colour, sizes", "props"),
   simple("UNDO", ["U"], "Undo", "View", "undo", "The last change taken back", "undo"),
   simple("REDO", [], "Redo", "View", "redo", "The change taken back put back", "redo"),

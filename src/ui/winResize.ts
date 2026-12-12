@@ -123,7 +123,7 @@ export function installWindowResize(): void {
     (e) => {
       if (e.pointerType !== "mouse" || e.buttons || !settings.value.winResize) return;
       const el = windowAt(e.target);
-      const edge = el && !(e.target as HTMLElement).closest("input, textarea, select") ? edgeAt(el, e.clientX, e.clientY, false) : null;
+      const edge = el && !(e.target as HTMLElement).closest("button, input, textarea, select, a, [contenteditable]") ? edgeAt(el, e.clientX, e.clientY, false) : null;
       if (hoverEl && hoverEl !== el) hoverEl.style.cursor = "";
       hoverEl = el;
       if (el) el.style.cursor = edge ? CURSOR[edge] : "";
@@ -140,8 +140,9 @@ export function installWindowResize(): void {
       if (!el) return;
       const t = e.target as HTMLElement;
       const touch = e.pointerType !== "mouse";
-      // (A button, a field or a list's scroll bar in the corner is used as it is.)
-      if (touch && t.closest("button, input, textarea, select, a, [contenteditable]")) return;
+      // (A button, a field or a list's scroll bar by an edge or in a corner is used as it is - with a mouse too: a
+      // window's × in its corner was taken for the corner, and the click came to nothing.)
+      if (t.closest("button, input, textarea, select, a, [contenteditable]")) return;
       const edge = edgeAt(el, e.clientX, e.clientY, touch);
       if (!edge) return;
       e.preventDefault();

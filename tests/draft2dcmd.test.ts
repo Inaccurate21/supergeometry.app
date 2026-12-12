@@ -1,6 +1,6 @@
 // 2D design's commands run as on the command line: each answer typed or picked in turn (scripted here).
 import { COMMANDS, Cancel, findCommand, parsePoint, suggest, type Ask, type Ctx } from "../src/draft2d/commands";
-import { areaOf, pathLength } from "../src/draft2d/ops";
+import { areaOf, pathLength, trimmedPart } from "../src/draft2d/ops";
 import { draftToDXF, drawingBody, extents, hatchSegments } from "../src/draft2d/render";
 import { emptyDraft, type Draft2D, type Ent2D, type V2 } from "../src/draft2d/types";
 import { arcEndsAngle, arcEndsRadius, blendPoints, reorder, shownOrder } from "../src/draft2d/more";
@@ -407,6 +407,33 @@ const base = emptyDraft();
   check("DRAWORDER Under: drawn just under the other, and the order kept as set", ids(dor.ents) === "bacd" && dor.ordered === true, ids(dor.ents));
   const { d: dtf } = await run({ ...base, ents: [{ id: "t", layer: "0", t: "text", at: [0, 0], text: "x", h: 2 } as unknown as Ent2D, ...es] }, "TEXTTOFRONT", []);
   check("TEXTTOFRONT: the text drawn last", dtf.ents[dtf.ents.length - 1].id === "t", ids(dtf.ents));
+}
+
+// ---- Measuring (list items 13, 14, 20)
+{
+  const w: Draft2D = { ...base, ents: [{ id: "a", layer: "0", t: "line", a: [0, 0], b: [30, 40] }, { id: "b", layer: "0", t: "line", a: [0, 0], b: [10, 0] }, { id: "c", layer: "0", t: "circle", c: [50, 50], r: 5 }] };
+  const { d } = await run(w, "DIMLINEAR", ["#a@15,20", [40, 20]]);
+  const dm = only(d, "dim")[0];
+  check("DIMLINEAR: a click on a line takes the line (no length asked)", !!dm && dm.a[0] === 0 && dm.b[0] === 30, dm);
+  const q = await run(w, "QMEASURE", [[15, 20], [55, 50], null], [], { pxSize: () => 1 });
+  check("QMEASURE: the line under the pointer measured", q.said[0].startsWith("Length = 50"), q.said);
+  check("QMEASURE: a circle's radius and diameter", q.said[1].includes("Diameter = 10"), q.said);
+  const r = await run(w, "MEASURERADIUS", [{ pick: "c", at: [55, 50] }]);
+  check("MEASURERADIUS", r.said[0].startsWith("Radius = 5"), r.said);
+  const an = await run(w, "MEASUREANGLE", [{ pick: "a", at: [30, 40] }, { pick: "b", at: [10, 0] }]);
+  check("MEASUREANGLE: two lines", an.said[0].startsWith("Angle = 53.13"), an.said);
+  const an3 = await run(w, "MEASUREANGLE", [null, [10, 0], [0, 0], [0, 10]]);
+  check("MEASUREANGLE: three points", an3.said[0].startsWith("Angle = 90°"), an3.said);
+  const ln = await run(w, "MEASURELENGTH", [["a", "b"]]);
+  check("MEASURELENGTH: added up", ln.said[0].startsWith("Total length = 60"), ln.said);
+}
+
+{
+  const a: Ent2D = { id: "a", layer: "0", t: "line", a: [0, 0], b: [10, 0] };
+  const cut: Ent2D = { id: "k", layer: "0", t: "line", a: [4, -5], b: [4, 5] };
+  const p = trimmedPart(a, [cut], [8, 0]) as Ent2D & { t: "line" };
+  check("TRIM preview: exactly the part cut away", !!p && p.t === "line" && Math.min(p.a[0], p.b[0]) === 4 && Math.max(p.a[0], p.b[0]) === 10, p);
+  check("TRIM preview: nothing crossing, nothing lit", trimmedPart(a, [], [8, 0]) === null);
 }
 
 console.log(failed ? `${failed} failed, ${passed} passed` : `all ${passed} passed`);

@@ -650,13 +650,19 @@ export class InputRouter {
       // (A wheel that counts in lines - Firefox's - or in pages: the pixels a wheel that counts in pixels gives for the
       // same turn, 100 a notch of 3 lines. Taken as pixels, a notch zoomed half a percent there.)
       const px = e.deltaY * (e.deltaMode === 1 ? 100 / 3 : e.deltaMode === 2 ? this.view.height : 1);
-      const factor = Math.exp(px * (e.ctrlKey ? 0.01 : settings.value.wheelReverse ? -0.0015 : 0.0015));
+      const factor = Math.exp(px * (e.ctrlKey ? 0.01 : wheelRate()));
       this.view.cam.zoom(factor, this.view.worldUnder(x, y));
     } else {
       this.view.cam.pan(-e.deltaX, -e.deltaY, this.view.height);
     }
     this.view.requestRender();
   }
+}
+
+/** How much a pixel of the wheel zooms: the zoom factor setting (50: as it always was), the way round as set. */
+export function wheelRate(): number {
+  const z = Math.min(100, Math.max(3, Number(settings.value.zoomFactor) || 50));
+  return (settings.value.wheelReverse ? -0.0015 : 0.0015) * (z / 50);
 }
 
 /** Trackpads send pixel deltas with horizontal components; wheels send lines or big steps. */

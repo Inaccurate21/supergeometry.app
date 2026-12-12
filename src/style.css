@@ -13134,6 +13134,7 @@ body.d2-on #toast {
 .d2-grid-minor { stroke: rgba(255, 255, 255, 0.05); stroke-width: 1; fill: none; }
 .d2-grid-major { stroke: rgba(255, 255, 255, 0.11); stroke-width: 1; fill: none; }
 .d2-axis { stroke: rgba(120, 170, 255, 0.25); stroke-width: 1; fill: none; }
+.d2-svg .d2-tipdot { fill: var(--accent, #2f8cff); stroke: #fff; stroke-width: 1px; pointer-events: none; }
 .d2-svg .d2-hover { filter: drop-shadow(0 0 2px #6cb4ff); }
 .d2-svg .d2-hover path,
 .d2-svg .d2-hover line,

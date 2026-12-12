@@ -169,6 +169,34 @@ export function trim(e: Ent2D, cutters: Ent2D[], q: V2, blocks: Record<string, B
   if (lo <= 1e-9 && hi >= L - 1e-9) return null;
   return cutOut(e, lo, hi);
 }
+/** TRIM's preview: the very part that a pick at q would cut away (none: nothing crosses it there). */
+export function trimmedPart(e: Ent2D, cutters: Ent2D[], q: V2, blocks: Record<string, Block2D> = {}): Ent2D | null {
+  const L = pathLength(e);
+  if (!(L > 0)) return null;
+  const s = along(e, q);
+  const xs = crossAlong(e, cutters, blocks).filter((x) => x > 1e-7 && x < L - 1e-7 || isClosed(e));
+  if (!xs.length) return null;
+  const like = propsOf(e);
+  let lo: number;
+  let hi: number;
+  if (isClosed(e)) {
+    if (xs.length < 2 && e.t === "circle") return null;
+    const below = xs.filter((x) => x <= s);
+    const above = xs.filter((x) => x > s);
+    lo = below.length ? below[below.length - 1] : xs[xs.length - 1] - L;
+    hi = above.length ? above[0] : xs[0] + L;
+    if (e.t === "circle") return { id: "_", ...like, t: "arc", c: e.c, r: e.r, a0: norm(lo / e.r), a1: norm(hi / e.r) };
+    const ps = walksOf(e);
+    const part = lo < 0 ? [...pathRange(ps, lo + L, L), ...pathRange(ps, 0, hi)] : hi > L ? [...pathRange(ps, lo, L), ...pathRange(ps, 0, hi - L)] : pathRange(ps, lo, hi);
+    return fromPieces(part, like);
+  }
+  const below = xs.filter((x) => x < s);
+  const above = xs.filter((x) => x > s);
+  lo = below.length ? below[below.length - 1] : 0;
+  hi = above.length ? above[0] : L;
+  if (lo <= 1e-9 && hi >= L - 1e-9) return null;
+  return fromPieces(pathRange(walksOf(e), lo, hi), like);
+}
 /** A closed object kept from `from` round to `to` (the rest cut away across its start). */
 function reopen(e: Ent2D, from: number, to: number, L: number): Ent2D[] {
   const like = propsOf(e);

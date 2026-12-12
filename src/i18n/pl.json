@@ -7501,5 +7501,6 @@
  "Count: \"{0}\" is not a count - type a whole number, 2 or more": "Liczba: „{0}” to nie liczba - wpisz liczbę całkowitą, 2 lub więcej",
  "{0} tolerance: \"{1}\" is not a size - type a number such as 0.1. Nothing was changed.": "Tolerancja {0}: „{1}” to nie rozmiar - wpisz liczbę, np. 0.1. Nic nie zmieniono.",
  "Gone (was {0})": "Zniknął (był {0})",
- "Zoom to fit": "Dopasuj widok"
+ "Zoom to fit": "Dopasuj widok",
+ "Pick a tool, or type its name (L line, C circle, REC rectangle, TR trim…). While drawing, type a length and Enter; Tab for the angle; Esc puts the tool away.": "Wybierz narzędzie albo wpisz jego nazwę (L linia, C okrąg, REC prostokąt, TR utnij…). Podczas rysowania wpisz długość i Enter; Tab przechodzi do kąta; Esc odkłada narzędzie."
 }

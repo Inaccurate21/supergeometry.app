@@ -22,12 +22,20 @@ export const RIBBON: [string, [string, string[]][]][] = [
   [
     "Draw",
     [
-      ["Lines", ["LINE", "PLINE", "XLINE", "RAY", "TANLINE", "POINT", "PTLIST"]],
+      ["Lines", ["LINE", "PLINE", "CONSTRUCTION", "XLINE", "RAY", "TANLINE", "POINT", "PTLIST"]],
       ["Rectangles and circles", ["RECTANG", "RECTCEN", "RECT3P", "CIRCLE", "CIRCLE2P", "CIRCLE3P", "CIRCLETTR", "DONUT"]],
       ["Arcs", ["ARC", "ARCCEN", "ARCTAN", "ARCSER", "ARCSEA"]],
       ["Curves", ["SPLINE", "BLEND", "ELLIPSE", "CONIC", "SPIRAL", "EQUATION"]],
       ["Shapes", ["POLYGON", "SLOT", "SLOTOVERALL", "SLOTCEN", "ARCSLOT"]],
       ["Fill and blocks", ["HATCH", "BLOCK", "INSERT"]],
+    ],
+  ],
+  [
+    "Insert",
+    [
+      ["Block", ["INSERT", "BLOCK"]],
+      ["Reference", ["IMAGEATTACH", "DXFIN"]],
+      ["Content", ["TABLE", "MTEXT", "MLEADER", "PTLIST", "POINT"]],
     ],
   ],
   [
@@ -56,7 +64,7 @@ export const RIBBON: [string, [string, string[]][]][] = [
   ],
   [
     "Inquiry",
-    [["Measure", ["DIST", "AREA", "ID", "LIST"]]],
+    [["Measure", ["QMEASURE", "DIST", "MEASURERADIUS", "MEASUREANGLE", "MEASURELENGTH"]], ["Information", ["AREA", "ID", "LIST"]]],
   ],
   [
     "View",

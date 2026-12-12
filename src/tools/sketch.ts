@@ -7279,6 +7279,7 @@ export class SketchTool implements Tool {
   /** Dashed preview of what the second Extend/Fillet pick would make. */
   private previewJoin(c: { id: string; uv: Vec2 } | null): void {
     this.clearPreviewJoin();
+    if (this.kind === "trim" && memory.trim === "cut" && c && this.plane && !this.swipe) return this.previewTrim(c);
     const first = this.kind === "extend" ? this.edit.extendFrom : this.kind === "fillet" ? this.edit.filletFrom : undefined;
     if (!first || !c || !this.plane) return;
     const all = [...this.entities, ...this.boundary];
@@ -7295,6 +7296,60 @@ export class SketchTool implements Tool {
         this.joinPreview.push(line);
         this.app.view.overlay.add(line);
       }
+    this.app.view.requestRender();
+  }
+
+  /** Trim: the very piece a tap there would cut away, red and dashed under the pointer. */
+  private previewTrim(c: { id: string; uv: Vec2 }): void {
+    const before = this.entities.find((e) => e.id === c.id);
+    if (!before) return;
+    let after: SketchEntity[];
+    try {
+      after = this.trimHere(this.entities, c.id, c.uv);
+    } catch {
+      return;
+    }
+    const old = new Map(this.entities.map((e) => [e.id, JSON.stringify(e)]));
+    const kept = after.filter((e) => old.get(e.id) !== JSON.stringify(e)).flatMap((e) => entityPolylines(e));
+    const near = (q: Vec2): number => {
+      let m = Infinity;
+      for (const poly of kept)
+        for (let i = 0; i + 1 < poly.length; i++) {
+          const a = poly[i];
+          const b = poly[i + 1];
+          const dx = b[0] - a[0];
+          const dy = b[1] - a[1];
+          const L = dx * dx + dy * dy;
+          const t = L > 0 ? Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / L)) : 0;
+          m = Math.min(m, Math.hypot(q[0] - a[0] - t * dx, q[1] - a[1] - t * dy));
+        }
+      return m;
+    };
+    const wpp = this.app.view.cam.worldPerPixel(this.app.view.height);
+    const tol = Math.max(wpp * 1.5, 1e-6);
+    const runs: Vec2[][] = [];
+    for (const poly of entityPolylines(before)) {
+      // (Finer steps along long straight runs, so the cut ends land close to where they are.)
+      const fine: Vec2[] = [];
+      for (let i = 0; i + 1 < poly.length; i++) {
+        const n = Math.max(1, Math.ceil(Math.hypot(poly[i + 1][0] - poly[i][0], poly[i + 1][1] - poly[i][1]) / (wpp * 3)));
+        for (let k = 0; k < n; k++) fine.push([poly[i][0] + ((poly[i + 1][0] - poly[i][0]) * k) / n, poly[i][1] + ((poly[i + 1][1] - poly[i][1]) * k) / n]);
+      }
+      if (poly.length) fine.push(poly[poly.length - 1]);
+      let run: Vec2[] = [];
+      for (const q of fine) {
+        if (near(q) > tol) run.push(q);
+        else if (run.length) (run.length > 1 && runs.push(run), (run = []));
+      }
+      if (run.length > 1) runs.push(run);
+    }
+    for (const poly of runs) {
+      const line = new Line(new BufferGeometry().setFromPoints(poly.map((q) => sketchToWorld(this.plane!, q, 0.04))), new LineDashedMaterial({ color: 0xff4d4f, dashSize: wpp * 5, gapSize: wpp * 3, depthTest: false }));
+      line.computeLineDistances();
+      line.renderOrder = 11;
+      this.joinPreview.push(line);
+      this.app.view.overlay.add(line);
+    }
     this.app.view.requestRender();
   }
 

@@ -282,6 +282,8 @@ export interface Settings {
   mouse: string;
   /** The wheel rolled forward zooms out (it zooms in otherwise). */
   wheelReverse: boolean;
+  /** How much one notch of the wheel zooms, 3-100 (50: as before; higher zooms more), in 3D and 2D. */
+  zoomFactor: number;
 }
 
 export type MouseNav = "orbit" | "pan" | "zoom";
@@ -596,6 +598,7 @@ const DEFAULTS: Settings = {
   direct: true,
   mouse: "default",
   wheelReverse: false,
+  zoomFactor: 50,
   version: 7,
 };
 

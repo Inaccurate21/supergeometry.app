@@ -194,6 +194,7 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
       host.append(el("div", "pop-note", now.text));
       host.append(heading("Wheel"));
       host.append(toggleRow("Forward zooms out", s.wheelReverse, (v) => settings.set("wheelReverse", v)));
+      host.append(sliderRow("Zoom per notch (3D and 2D)", 3, 100, 1, s.zoomFactor ?? 50, (v) => settings.set("zoomFactor", v), (v) => String(v)));
       host.append(el("div", "pop-note", "Always: the wheel zooms where the pointer is, a plain right drag turns the view, Alt + left drag turns it too (a trackpad), and a left drag on empty space draws a box to select with."));
     }
     // Shortcuts of one's own: a window with every command and its keys.

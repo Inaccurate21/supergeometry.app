@@ -162,6 +162,8 @@ export interface Draft2D {
 }
 
 export const DEFAULT_LAYER = "0";
+/** The layer construction lines go on (orange, dashed, not plotted). */
+export const CONSTRUCTION_LAYER = "Construction";
 
 export function emptyDraft(): Draft2D {
   return {
@@ -173,7 +175,7 @@ export function emptyDraft(): Draft2D {
       { name: "Dimensions", color: "#40e040", linetype: "continuous", lineweight: 0.18, on: true, frozen: false, locked: false, plot: true },
       { name: "Text", color: "#ffff40", linetype: "continuous", lineweight: 0.25, on: true, frozen: false, locked: false, plot: true },
       { name: "Hatch", color: "#a0a0a0", linetype: "continuous", lineweight: 0.13, on: true, frozen: false, locked: false, plot: true },
-      { name: "Construction", color: "#ff40ff", linetype: "continuous", lineweight: -1, on: true, frozen: false, locked: false, plot: false },
+      { name: "Construction", color: "#f26b00", linetype: "dashed", lineweight: -1, on: true, frozen: false, locked: false, plot: false },
     ],
     current: DEFAULT_LAYER,
     ents: [],
@@ -191,6 +193,8 @@ export function cleanDraft(raw: unknown): Draft2D {
   if (!raw || typeof raw !== "object") return base;
   const r = raw as Partial<Draft2D>;
   const layers = Array.isArray(r.layers) && r.layers.length ? r.layers.filter((l) => l && typeof l.name === "string").map((l) => ({ ...base.layers[0], ...l })) : base.layers;
+  // (Construction lines are orange and dashed, as the 3D sketch's - the old magenta default brought in line.)
+  for (const l of layers) if (l.name === CONSTRUCTION_LAYER && l.color === "#ff40ff" && l.linetype === "continuous") Object.assign(l, { color: "#f26b00", linetype: "dashed" });
   if (!layers.some((l) => l.name === DEFAULT_LAYER)) layers.unshift(base.layers[0]);
   const names = new Set(layers.map((l) => l.name));
   const ents = Array.isArray(r.ents) ? r.ents.filter((e) => e && typeof e.t === "string" && typeof e.id === "string").map((e) => (names.has(e.layer) ? e : { ...e, layer: DEFAULT_LAYER })) : [];
