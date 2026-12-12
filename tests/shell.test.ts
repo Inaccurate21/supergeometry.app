@@ -98,4 +98,26 @@ await check("10-point star prism", [sketch("s", star), extrude("b", "s", star, 1
   }
 }
 
+// A block with all four sides opened: the top and the bottom plates, each as thick as the wall, and nothing between
+// them (a post was left at each corner, joining them). A hexagon's six sides the same.
+{
+  const cases: [string, any[], number][] = [
+    ["block 40 x 30 x 20, walls 2", [{ id: "r", kind: "polyline", points: [[0, 0], [40, 0], [40, 30], [0, 30]], closed: true }], 2 * 40 * 30 * 2],
+    ["block 10 x 10 x 20, walls 1", [{ id: "r", kind: "polyline", points: [[0, 0], [10, 0], [10, 10], [0, 10]], closed: true }], 2 * 10 * 10 * 1],
+    ["hexagon 20 across, walls 2", [{ id: "p", kind: "polygon", center: [0, 0], radius: 10, sides: 6, angle: 0 }], 2 * ((3 * Math.sqrt(3)) / 2) * 100 * 2],
+  ];
+  for (const [name, es, want] of cases) {
+    const feats = [sketch("s", es), extrude("E", "s", es, 20)];
+    const r0 = await regenerate(feats);
+    const sides = r0.bodies[0].faces.filter((f) => Math.abs(f.normal[2]) < 1e-6).map((f) => ({ body: "E", center: f.center, normal: f.normal, area: f.area, step: f.step, curve: f.curve }));
+    const t = name.includes("walls 1") ? 1 : 2;
+    const r = await regenerate([...feats, { id: "sh", name: "sh", type: "shell", body: "E", faces: sides, thickness: t } as Feature]);
+    const b = r.bodies.find((x) => x.id === "E");
+    const v = b ? volume(b) : NaN;
+    const ok = !r.errors.length && Math.abs(v - want) < want * 1e-3 && !!b && b.openEdges.length === 0;
+    if (!ok) failed++;
+    console.log(ok ? "ok  " : "FAIL", `${name}, every side opened: two plates, no corner posts`, `${v.toFixed(1)} for ${want.toFixed(1)}`, r.errors.map((x) => x.message).join("; "));
+  }
+}
+
 process.exit(failed ? 1 : 0);

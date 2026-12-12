@@ -1369,7 +1369,7 @@ async function run(features: Feature[], saved = false) {
               const inPlace = f.type === "extrude" && f.source.kind === "face" && f.mode !== "new" && f.target === f.source.face.body;
               let kept: Shape3D | null;
               try {
-                kept = guardEdit(before, after, !NO_SPLIT.has(f.type) && !inPlace, f.type !== "fillet" && f.type !== "chamfer");
+                kept = guardEdit(before, after, (!NO_SPLIT.has(f.type) || (f.type === "shell" && shellsApart.has(f.id))) && !inPlace, f.type !== "fillet" && f.type !== "chamfer");
               } catch (err) {
                 // Rounds or chamfers that tear the body open ran into each other (a
                 // cookie cutter's 1.2 wall, both its top edges rounded 1): a flat face
@@ -2899,6 +2899,12 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         if (square && t >= most * (1 - 1e-9)) throw new Error(`Walls ${+t.toFixed(4)} mm thick leave no room inside: the body is ${+across.toFixed(4)} mm across${most < across ? "" : ", open on one side,"} there - make them thinner than ${+most.toFixed(4)} mm`);
       }
       if (!out) throw new Error(!rough ? "Shell didn't work on this shape (try a smaller thickness)" : loose ? `${WALLS_CLASH} - or what is cut into the opened face would be left standing loose (open another face)` : WALLS_CLASH);
+      // (What stood between two opened faces taken away, the walls left may be apart: the top and bottom plates of a
+      // block with every side opened. Allowed to come apart then.)
+      const apart = withoutPosts(body, out, faces, kept, t);
+      if (apart) shellsApart.add(f.id);
+      else shellsApart.delete(f.id);
+      out = apart ?? out;
       bodies.set(f.body, out);
       return;
     }
@@ -6392,6 +6398,58 @@ function thickSolid(body: Shape3D, faces: Face[], t: number): Shape3D | null {
  * it (its outline shrunk by t, pushed through the skin). `cutouts`: the body
  * offset inward is put together from what is cut out of it (innerByCutouts).
  */
+/**
+ * A shell with what stands where two opened flat faces meet taken away: the part within a wall's thickness of both,
+ * behind none of the faces kept. (Every side of a block opened, a post was left at each corner joining the top and
+ * bottom plates.) Null where there is nothing such, or a kept face is not flat (behind it cannot be told so simply).
+ */
+/** Shell steps whose walls were let come apart (see withoutPosts). */
+const shellsApart = new Set<string>();
+
+function withoutPosts(body: Shape3D, shell: Shape3D, open: Face[], kept: Face[], t: number): Shape3D | null {
+  if (open.length < 2 || !kept.length || kept.some((g) => g.geomType !== "PLANE") || open.some((g) => g.geomType !== "PLANE")) return null;
+  const normal = (g: Face) => norm(g.normalAt().toTuple() as Vec3);
+  const posts: Shape3D[] = [];
+  try {
+    for (const e of body.edges) {
+      if (e.geomType !== "LINE") continue;
+      const two = open.filter((g) => g.edges.some((x) => x.isSame(e)));
+      if (two.length !== 2) continue;
+      const s = e.startPoint.toTuple() as Vec3;
+      const d = sub(e.endPoint.toTuple() as Vec3, s);
+      const L = len(d);
+      if (!(L > 1e-9)) continue;
+      const dir = scale(d, 1 / L);
+      const [na, nb] = two.map(normal);
+      // Into each face, square to the edge (its middle is that way).
+      const into = (g: Face, n: Vec3) => {
+        const u = norm(cross(dir, n));
+        return dot(u, sub(g.center.toTuple() as Vec3, s)) < 0 ? scale(u, -1) : u;
+      };
+      const ua = into(two[0], na);
+      const ub = into(two[1], nb);
+      // (Only where the body is on the inside of both: an inside corner leaves nothing standing.)
+      const ka = -dot(ua, nb);
+      const kb = -dot(ub, na);
+      if (!(ka > 1e-6 && kb > 1e-6)) continue;
+      const pa = scale(ua, t / ka);
+      const pb = scale(ub, t / kb);
+      const foot = makePolygon([s, add(s, pa), add(add(s, pa), pb), add(s, pb)]);
+      posts.push(basicFaceExtrusion(foot, new Vector(d)) as Shape3D);
+    }
+    if (!posts.length) return null;
+    let cut = fuseAll(posts);
+    for (const g of kept) cut = cut.cut(basicFaceExtrusion(g.clone() as Face, new Vector(scale(normal(g), -t))) as Shape3D) as Shape3D;
+    if (isEmpty(cut)) return null;
+    const out = shell.cut(cut) as Shape3D;
+    const v0 = Math.abs(volumeOf(shell));
+    if (isEmpty(out) || !shapeValid(out) || !(Math.abs(volumeOf(out)) < v0 * (1 - 1e-9))) return null;
+    return out;
+  } catch {
+    return null;
+  }
+}
+
 function shellByOffset(body: Shape3D, faces: Face[], t: number, cutouts = false): Shape3D | null {
   const oc = getOC();
   const off = new oc.BRepOffsetAPI_MakeOffsetShape();
