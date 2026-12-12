@@ -72,6 +72,57 @@ export function inheritedName(names: Record<string, string> | undefined, feature
   return base === undefined ? undefined : `${base} ${up.n}`;
 }
 
+/**
+ * The names these bodies' pieces and copies take (see inheritedName), none the same as another body's. A split piece
+ * and a pattern copy of one body were both "Lid 2". Where two would be the same, or one is the name of another body,
+ * the first in this order keeps it and the others take the next number free ("Lid 4"). Names a person gave, and taken
+ * names that clash with nothing, stay as they are. `others`: the names the other bodies show (the engine's "Body 3").
+ */
+export function inheritedNames(names: Record<string, string> | undefined, features: readonly Feature[], ids: readonly string[], others: readonly string[] = []): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!names) return out;
+  const raw = new Map<string, { from: string; n: number; depth: number }>();
+  for (const id of ids) {
+    if (Object.prototype.hasOwnProperty.call(names, id)) continue;
+    let depth = 0;
+    for (let at = id; depth <= 50; depth++) {
+      const up = madeFrom(features, at);
+      if (!up) break;
+      if (Object.prototype.hasOwnProperty.call(names, up.from)) {
+        raw.set(id, { ...madeFrom(features, id)!, depth });
+        break;
+      }
+      at = up.from;
+    }
+  }
+  const taken = new Set<string>(others);
+  for (const id of ids) if (Object.prototype.hasOwnProperty.call(names, id)) taken.add(names[id]);
+  const nameOf = (id: string): string | undefined => names[id] ?? out[id] ?? inheritedName(names, features, id);
+  // (Nearest first: a copy of a piece is named from that piece's final name.)
+  const order = [...raw.keys()].sort((a, b) => raw.get(a)!.depth - raw.get(b)!.depth);
+  for (let depth = 0, i = 0; i < order.length; depth++) {
+    const level: string[] = [];
+    while (i < order.length && raw.get(order[i])!.depth === depth) level.push(order[i++]);
+    const want = new Map(level.map((id) => [id, `${nameOf(raw.get(id)!.from)} ${raw.get(id)!.n}`]));
+    const all = new Set(want.values());
+    for (const id of ids) {
+      if (!want.has(id)) continue;
+      const w = want.get(id)!;
+      if (!taken.has(w)) {
+        out[id] = w;
+        taken.add(w);
+        continue;
+      }
+      const base = nameOf(raw.get(id)!.from);
+      let n = raw.get(id)!.n + 1;
+      while (taken.has(`${base} ${n}`) || all.has(`${base} ${n}`)) n++;
+      out[id] = `${base} ${n}`;
+      taken.add(out[id]);
+    }
+  }
+  return out;
+}
+
 /** A body's colour, see-through and material as shown: its own, else those of the body it was made from. */
 export function colorOf(doc: ProjectDoc, id: string): string | undefined {
   return inherited(doc.colors, doc.features, id);
@@ -89,10 +140,5 @@ export function writeInherited(d: ProjectDoc, ids: readonly string[]): void {
   if (d.colors) d.colors = inheritedAll(d.colors, f, ids);
   if (d.opacity) d.opacity = inheritedAll(d.opacity, f, ids);
   if (d.materials) d.materials = inheritedAll(d.materials, f, ids);
-  const names = { ...d.names };
-  for (const id of ids) {
-    const n = inheritedName(d.names, f, id);
-    if (n !== undefined) names[id] = n;
-  }
-  d.names = names;
+  d.names = { ...d.names, ...inheritedNames(d.names, f, ids) };
 }

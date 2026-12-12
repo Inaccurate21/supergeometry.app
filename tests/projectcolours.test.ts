@@ -36,7 +36,7 @@ check(
   // patterned three in a row. Every piece after the first and every copy looks like it and is called "Lid 2", "Lid 3"...
   // A copy given a colour and a name of its own keeps them. (They came out grey, solid, of no material, "Body 4".)
   const { after, block } = await import("./kit");
-  const { inheritedAll, inheritedName, writeInherited } = await import("../src/doc/madeFrom");
+  const { inheritedAll, inheritedName, inheritedNames, writeInherited } = await import("../src/doc/madeFrom");
   const { materialOf } = await import("../src/bim/materials");
   const { emptyDoc } = await import("../src/doc/types");
   const features: any[] = [
@@ -49,10 +49,20 @@ check(
   const ids = r.r.bodies.map((b) => b.id);
   const d: any = { ...emptyDoc(), features, names: { L: "Lid", "row:L:1": "Spare" }, colors: { L: "#ff0000", "row:L:1": "#00ff00" }, opacity: { L: 0.5 }, materials: { L: "pla" } };
   const colors = inheritedAll(d.colors, features, ids);
-  const names = Object.fromEntries(ids.map((id) => [id, d.names[id] ?? inheritedName(d.names, features, id) ?? "?"]));
+  const taken = inheritedNames(d.names, features, ids);
+  const names = Object.fromEntries(ids.map((id) => [id, d.names[id] ?? taken[id] ?? "?"]));
   const others = ids.filter((id) => id !== "L" && id !== "row:L:1");
   check("pieces and copies take the body's colour, see-through and material; a copy coloured itself keeps its own", !r.errors.length && others.length >= 4 && others.every((id) => colors[id] === "#ff0000" && inheritedAll(d.opacity, features, ids)[id] === 0.5 && materialOf(d, id)?.id === "pla") && colors["row:L:1"] === "#00ff00", { ids, colors, errors: r.errors });
-  check("...and a name made from its name: pieces Lid 2 and Lid 3, the mirror of Lid 2 Lid 2 2, the pattern's Lid 2 and Spare", JSON.stringify(names) === JSON.stringify(Object.fromEntries(ids.map((id) => [id, ({ L: "Lid", sp: "Lid 2", "sp:2": "Lid 3", "mi:sp:0": "Lid 2 2", "row:L:0": "Lid 2", "row:L:1": "Spare" } as Record<string, string>)[id] ?? "?"]))), names);
+  // (The split's second piece and the pattern's first copy were both "Lid 2": the copy, later, takes the next free.)
+  check("...and a name made from its name: pieces Lid 2 and Lid 3, the mirror of Lid 2 Lid 2 2, the pattern's Lid 4 and Spare", JSON.stringify(names) === JSON.stringify(Object.fromEntries(ids.map((id) => [id, ({ L: "Lid", sp: "Lid 2", "sp:2": "Lid 3", "mi:sp:0": "Lid 2 2", "row:L:0": "Lid 4", "row:L:1": "Spare" } as Record<string, string>)[id] ?? "?"]))), names);
+  check("no two bodies share a name", new Set(Object.values(names)).size === ids.length, names);
+  // A body a person named "Lid 3": the piece that would be Lid 3 is Lid 5 and the copy Lid 4; names that clash with
+  // nothing stay.
+  const own = { L: "Lid", "row:L:1": "Lid 3" };
+  const t2 = inheritedNames(own, features, ids);
+  check("a name a person gave is kept and nothing else takes it", t2.sp === "Lid 2" && t2["sp:2"] === "Lid 4" && t2["row:L:0"] === "Lid 5" && t2["mi:sp:0"] === "Lid 2 2" && !("row:L:1" in t2), t2);
+  // The engine's name of another body counts too.
+  check("an engine name of another body is not taken", inheritedNames({ L: "Lid" }, features, ["L", "sp"], ["Lid 2"]).sp === "Lid 3");
   // Merge history: written in as their own, the steps that made them gone.
   const m = structuredClone(d);
   writeInherited(m, ids);

@@ -54,7 +54,7 @@ import { SketchTool, sketchSides, sketchVariant } from "./tools/sketch";
 import { Tutorial, type TutorialHost } from "./ui/tutorial";
 import { AssemblyTool } from "./assembly/assemblyTool";
 import { mergedRef, mirroredSince } from "./assembly/joints";
-import { inheritedAll, inheritedName, opacityOf, writeInherited } from "./doc/madeFrom";
+import { inheritedAll, inheritedName, inheritedNames, opacityOf, writeInherited } from "./doc/madeFrom";
 import { definedCurves } from "./sketch/constraints";
 import { keepSizes } from "./doc/unitChange";
 import { bodiesOf, edgeRefOf, edgesOfFace, faceRefOf, profileHolding, samePickIn, sameSel, sourceFrame, sourcesOf, type AppContext, type Sel, type Tool } from "./tools/tool";
@@ -995,11 +995,9 @@ export class App implements AppContext {
     const bodies = this.result?.bodies ?? [];
     const ids = bodies.map((b) => b.id);
     this.view.setBodyColors(inheritedAll(d.colors, steps, ids), inheritedAll(d.opacity, steps, ids));
-    for (const b of bodies) {
-      const own = engineNames.get(b) ?? b.name;
-      engineNames.set(b, own);
-      b.name = inheritedName(d.names, steps, b.id) ?? own;
-    }
+    for (const b of bodies) if (!engineNames.has(b)) engineNames.set(b, b.name);
+    const taken = inheritedNames(d.names, steps, ids, bodies.filter((b) => !d.names?.[b.id] && inheritedName(d.names, steps, b.id) === undefined).map((b) => engineNames.get(b)!));
+    for (const b of bodies) b.name = taken[b.id] ?? engineNames.get(b)!;
   }
 
   async preview(features: Feature[]): Promise<RegenResult | null> {
@@ -3276,12 +3274,8 @@ export class App implements AppContext {
   /** The names given to bodies, and those split pieces and copies take from the body they came from (see showLooks). */
   private shownNames(): Record<string, string> {
     const d = this.store.doc;
-    const out = { ...d.names };
-    for (const b of this.result?.bodies ?? []) {
-      const n = inheritedName(d.names, d.features, b.id);
-      if (n !== undefined) out[b.id] = n;
-    }
-    return out;
+    const bodies = this.result?.bodies ?? [];
+    return { ...d.names, ...inheritedNames(d.names, d.features, bodies.map((b) => b.id), bodies.filter((b) => !d.names?.[b.id] && inheritedName(d.names, d.features, b.id) === undefined).map((b) => b.name)) };
   }
   private shownColors(): Record<string, string> | undefined {
     const d = this.store.doc;
