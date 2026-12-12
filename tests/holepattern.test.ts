@@ -118,4 +118,24 @@ const pattern = (hole: unknown, op: unknown, extra: Record<string, unknown> = {}
     check(`a threaded hole, ${what}: a thread's worth cut for each, sound`, !r.errors.length && Math.abs(threads - op.count) < 0.05 && health(B("p")!).healthy, `${threads.toFixed(3)} threads ${r.errors.join("; ")}`);
   }
 }
+{
+  // Six threaded holes round the middle of a 120 square plate, right and left hand, one and two starts: each copy
+  // threaded, a thread's worth each, sound and quick. (Right-handed, the step was refused as damaging the body; each
+  // copy was threaded on the whole body as it grew, 20 copies took two minutes.)
+  const plate = [...block("q", 120, 120, 8), ...cylinder("pin", 4.25, 10, 60, 20, -1), cut("bore", "q", "pin")];
+  const r0 = await regenerate(structuredClone(plate));
+  const fc = r0.bodies[0].faces.find((f) => f.round?.hole)!;
+  const ref = { body: "q", center: fc.center, normal: fc.normal, area: fc.area, step: fc.step, curve: fc.curve };
+  const op = { kind: "circular", axis: { origin: [60, 60, 0], dir: [0, 0, 1] }, count: 6, angle: 360 };
+  for (const [what, extra] of [["right hand", {}], ["left hand", { left: true }], ["two starts", { starts: 2 }]] as const) {
+    const thr = { id: "t", name: "Thread", type: "thread", face: ref, pitch: 1.5, round: { r: 4.25, hole: true }, ...extra } as unknown as Feature;
+    await after([...plate, thr]);
+    const one = 120 * 120 * 8 - Math.PI * 4.25 ** 2 * 8 - volume(B("q"));
+    const t0 = Date.now();
+    const r = await after([...plate, thr, { id: "hp", name: "P", type: "transform", bodies: ["q"], copy: false, hole: ref, op } as unknown as Feature]);
+    const ms = Date.now() - t0;
+    const threads = (120 * 120 * 8 - volume(B("q")) - 6 * Math.PI * 4.25 ** 2 * 8) / one;
+    check(`six threaded holes round an axis, ${what}: a thread's worth cut for each, sound, in ${(ms / 1000).toFixed(1)} s`, !r.errors.length && Math.abs(threads - 6) < 0.05 && health(B("q")!).healthy && ms < 15000, `${threads.toFixed(3)} threads ${r.errors.join("; ")}`);
+  }
+}
 done();

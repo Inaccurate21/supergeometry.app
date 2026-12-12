@@ -4953,7 +4953,30 @@ function threadTarget(body: Shape3D, f: Extract<Feature, { type: "thread" }>): F
 /** A thread's starts as a whole number from 1 to 8 (missing, or nonsense: 1). */
 const threadStarts = (n: number | undefined): number => (Number.isFinite(n) ? Math.max(1, Math.min(8, Math.round(n!))) : 1);
 
-export function threadFace(body: Shape3D, face: Face, pitch: number, left = false, like?: { t0: number; t1: number; anchor?: number; phase?: number; shallow?: number; c?: Vec3; a?: Vec3 }, used?: { phase?: number }, starts = 1): Shape3D {
+/**
+ * What a thread cut did, kept to cut the same thread again elsewhere: the points its checks looked at (the rings
+ * that must have the body under the groove's floor, the spots past each end and whether they were free), the groove
+ * it cut and the chamfer rings it took off the free ends.
+ */
+type ThreadPlan = { under: Vec3[][]; ends: { at: Vec3[]; free: boolean }[]; rings: Shape3D[] };
+/** Is none of these spots in the body? (Not known: no.) */
+function spotsFree(body: Shape3D, at: Vec3[]): boolean {
+  try {
+    return !insideOf(body, at, true).some(Boolean);
+  } catch {
+    return false;
+  }
+}
+/** Is some spot of this ring in the body? (Not known: yes.) */
+function ringUnder(body: Shape3D, ring: Vec3[]): boolean {
+  try {
+    return insideOf(body, ring, true).some(Boolean);
+  } catch {
+    return true;
+  }
+}
+
+export function threadFace(body: Shape3D, face: Face, pitch: number, left = false, like?: { t0: number; t1: number; anchor?: number; phase?: number; shallow?: number; c?: Vec3; a?: Vec3 }, used?: { phase?: number; cut?: Shape3D }, starts = 1, plan?: ThreadPlan): Shape3D {
   if (face.geomType !== "CYLINDRE") throw new Error("Threads go on round faces (a shank or a hole)");
   if (!(pitch > 0)) throw new Error("The pitch must be more than 0");
   // (Finer than any standard thread: it failed with "try a slightly different pitch".)
@@ -5015,13 +5038,8 @@ export function threadFace(body: Shape3D, face: Face, pitch: number, left = fals
         const th = (j * Math.PI) / 4;
         ring.push(add(add(cy.c, scale(a, t0 + ((t1 - t0) * k) / 6)), add(scale(side, rr * Math.cos(th)), scale(side2, rr * Math.sin(th)))));
       }
-      let under = true;
-      try {
-        under = insideOf(body, ring, true).some(Boolean);
-      } catch {
-        // (Not known: cut as before.)
-      }
-      if (!under) throw new Error("The thread's groove would cut right through the wall here - make the wall thicker or the pitch finer");
+      plan?.under.push(ring);
+      if (!ringUnder(body, ring)) throw new Error("The thread's groove would cut right through the wall here - make the wall thicker or the pitch finer");
     }
   }
   const freeAt = (t: number, way: number): boolean => {
@@ -5031,11 +5049,9 @@ export function threadFace(body: Shape3D, face: Face, pitch: number, left = fals
       const th = (k * Math.PI) / 3;
       at.push(add(add(cy.c, scale(a, t + way * 0.3 * pitch)), add(scale(side, rr * Math.cos(th)), scale(side2, rr * Math.sin(th)))));
     }
-    try {
-      return !insideOf(body, at, true).some(Boolean);
-    } catch {
-      return false;
-    }
+    const free = spotsFree(body, at);
+    plan?.ends.push({ at, free });
+    return free;
   };
   const res = threadCut(body, face, cy, a, pitch, left, inside, depth, tip, mouth, hm, t0, t1, like?.phase, used, like?.anchor, starts, flat);
   if (res) {
@@ -5048,9 +5064,11 @@ export function threadFace(body: Shape3D, face: Face, pitch: number, left = fals
       if (!freeAt(t, way)) continue;
       const n = specks(r);
       for (const more of [0, 0.1, 0.25]) {
-        const c = threadEndChamfer(r, cy.c, a, side, cy.r, tip, out, t, way, pitch, more);
+        const took: { ring?: Shape3D } = {};
+        const c = threadEndChamfer(r, cy.c, a, side, cy.r, tip, out, t, way, pitch, more, took);
         if (c && specks(c) <= n) {
           r = c;
+          if (took.ring) plan?.rings.push(took.ring);
           break;
         }
       }
@@ -5066,7 +5084,7 @@ export function threadFace(body: Shape3D, face: Face, pitch: number, left = fals
  * root (in to the minor diameter of a shank, out to the major of a hole), so
  * the groove's stopped end is cut away. Null when the cut goes wrong.
  */
-function threadEndChamfer(body: Shape3D, c: Vec3, a: Vec3, side: Vec3, r: number, tip: number, out: number, t: number, way: number, pitch: number, more = 0): Shape3D | null {
+function threadEndChamfer(body: Shape3D, c: Vec3, a: Vec3, side: Vec3, r: number, tip: number, out: number, t: number, way: number, pitch: number, more = 0, took?: { ring?: Shape3D }): Shape3D | null {
   try {
     const e = (0.5 + more) * pitch;
     const air = r + out * e;
@@ -5084,6 +5102,7 @@ function threadEndChamfer(body: Shape3D, c: Vec3, a: Vec3, side: Vec3, r: number
     // It takes a little (no more than the ring holds, at most the body's own share of it).
     const most = Math.abs(measureVolume(ring));
     if (!Number.isFinite(v) || !(v < v0) || v0 - v > most || subShapes(res, "SOLID").length !== subShapes(body, "SOLID").length) return null;
+    if (took) took.ring = ring;
     return res;
   } catch {
     return null;
@@ -5133,7 +5152,7 @@ function threadCut(
   t0: number,
   t1: number,
   only?: number,
-  used?: { phase?: number },
+  used?: { phase?: number; cut?: Shape3D },
   anchor?: number,
   starts = 1,
   flat = 0,
@@ -5236,7 +5255,10 @@ function threadCut(
       try {
         const res = fuzzy ? fuzzyBoolean("cut", body, cut) : body.cut(cut);
         if (ok(res, cut)) {
-          if (used) used.phase = phase;
+          if (used) {
+            used.phase = phase;
+            used.cut = cut;
+          }
           return res;
         }
       } catch {
@@ -7435,28 +7457,114 @@ function holePattern(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void
     turnsApart(turn, op.count, "holes");
     step = (k) => affineFrom((p) => rotateAbout(p, ax.origin, ax.dir, turn * k));
   }
-  let out = body;
-  let missed = 0;
-  const copies: { p: Vec3; d: Vec3 | null }[] = [];
-  for (let k = 1; k < op.count; k++) {
-    const m = step(k);
-    copies.push({ p: applyAffine(m, cy.c), d: norm(sub(applyAffine(m, add(cy.c, a)), applyAffine(m, cy.c))) });
-    let next = out.cut(shapeThrough(plug, step(k))) as Shape3D;
-    if (isEmpty(next)) throw new Error("That pattern would cut the whole body away");
-    // (A place off the body: nothing to cut there - said, and the others made.)
-    const off = Math.abs(quickVolume(next) - quickVolume(out)) <= Math.abs(quickVolume(out)) * 1e-9;
-    if (off) missed++;
-    if (thread && plainFace && !off) {
-      // The copy's wall, threaded along the same stretch of its axis as the first (where its turns start round it is
-      // left free: on a copy turned round, the first one's start fell on the wall's seam and the cut failed).
-      const tc = applyAffine(m, thread.c);
-      const ta = norm(sub(applyAffine(m, add(thread.c, thread.a)), tc));
-      const walls = next.faces.filter((g) => g.geomType === "CYLINDRE" && ((q) => !!q && q.s < 0 && Math.abs(q.r - thread.r) < Math.max(1e-6, q.r * 1e-4) && len(cross(norm(q.a), ta)) < 1e-6 && len(cross(sub(q.c, tc), ta)) < Math.max(1e-6, q.r * 1e-5))(cylinderOf(g)));
-      const wall = walls.sort((p, q) => trueArea(q) - trueArea(p))[0];
-      if (wall) next = threadFace(next, wall, thread.pitch, thread.left, { t0: thread.t0, t1: thread.t1, c: tc, a: ta }, undefined, thread.starts ?? 1);
+  // A copy's threaded wall: where its thread's axis runs, and its round wall in `s` (the biggest such face).
+  const axisOf = (m: Affine) => {
+    const tc = applyAffine(m, thread!.c);
+    return { tc, ta: norm(sub(applyAffine(m, add(thread!.c, thread!.a)), tc)) };
+  };
+  const wallOf = (s: Shape3D, m: Affine) => {
+    const { tc, ta } = axisOf(m);
+    const walls = s.faces.filter((g) => g.geomType === "CYLINDRE" && ((q) => !!q && q.s < 0 && Math.abs(q.r - thread!.r) < Math.max(1e-6, q.r * 1e-4) && len(cross(norm(q.a), ta)) < 1e-6 && len(cross(sub(q.c, tc), ta)) < Math.max(1e-6, q.r * 1e-5))(cylinderOf(g)));
+    return walls.sort((p, q) => trueArea(q) - trueArea(p))[0];
+  };
+  // The copies cut one by one; with `threadEach`, each threaded as soon as it is cut.
+  const cutCopies = (threadEach: boolean) => {
+    let out = body;
+    let missed = 0;
+    const copies: { p: Vec3; d: Vec3 | null }[] = [];
+    const hits: number[] = [];
+    for (let k = 1; k < op.count; k++) {
+      const m = step(k);
+      copies.push({ p: applyAffine(m, cy.c), d: norm(sub(applyAffine(m, add(cy.c, a)), applyAffine(m, cy.c))) });
+      let next = out.cut(shapeThrough(plug, step(k))) as Shape3D;
+      if (isEmpty(next)) throw new Error("That pattern would cut the whole body away");
+      // (A place off the body: nothing to cut there - said, and the others made.)
+      const off = Math.abs(quickVolume(next) - quickVolume(out)) <= Math.abs(quickVolume(out)) * 1e-9;
+      if (off) missed++;
+      else hits.push(k);
+      if (threadEach && thread && plainFace && !off) {
+        // The copy's wall, threaded along the same stretch of its axis as the first (where its turns start round it is
+        // left free: on a copy turned round, the first one's start fell on the wall's seam and the cut failed).
+        const wall = wallOf(next, m);
+        if (wall) next = threadFace(next, wall, thread.pitch, thread.left, { t0: thread.t0, t1: thread.t1, c: axisOf(m).tc, a: axisOf(m).ta }, undefined, thread.starts ?? 1);
+      }
+      out = next;
     }
-    out = next;
+    return { out, missed, copies, hits };
+  };
+  // Threaded copies the quick way: the first copy on the body threaded, its groove and end rings then moved to each
+  // other copy and cut from the body together. (Each copy was threaded on the whole body as it grew: 20 copies took over two
+  // minutes, plain holes a second.) Only where every copy sits as the first one does - its whole wall there, the
+  // body under its groove, its ends free or not alike; else null, and they are threaded one by one.
+  const threadAtOnce = (s: Shape3D, hits: number[]): Shape3D | null => {
+    if (!thread || !plainFace || !hits.length) return s;
+    try {
+      const area = trueArea(plainFace);
+      for (const k of hits) {
+        const w = wallOf(s, step(k));
+        if (!w || Math.abs(trueArea(w) - area) > area * 1e-5) return null;
+      }
+      const j = hits[0];
+      const plan: ThreadPlan = { under: [], ends: [], rings: [] };
+      const used: { phase?: number; cut?: Shape3D } = {};
+      const { tc, ta } = axisOf(step(j));
+      const first = threadFace(s, wallOf(s, step(j))!, thread.pitch, thread.left, { t0: thread.t0, t1: thread.t1, c: tc, a: ta }, used, thread.starts ?? 1, plan);
+      if (!used.cut || hits.length === 1) return used.cut ? first : null;
+      const grooves: Shape3D[] = [];
+      const rings: Shape3D[] = [];
+      for (const k of hits.slice(1)) {
+        // (Copy j moved onto copy k: both kinds of pattern step by the same move each time.)
+        const m = step(k - j);
+        const at = (p: Vec3) => applyAffine(m, p);
+        // (Asked of the body round this copy only, a box well past the spots: asked of the whole body, with the first
+        // hole's thread in it, each spot took 30 ms.)
+        const spots = [...plan.under.flat(), ...plan.ends.flatMap((e) => e.at)].map(at);
+        const pad = thread.pitch * 2 + thread.r;
+        const lo = [0, 1, 2].map((i) => Math.min(...spots.map((p) => p[i])) - pad) as Vec3;
+        const hi = [0, 1, 2].map((i) => Math.max(...spots.map((p) => p[i])) + pad) as Vec3;
+        let near = s;
+        try {
+          const piece = s.intersect(makeBox(lo, hi) as Shape3D) as Shape3D;
+          if (!isEmpty(piece)) near = piece;
+        } catch (err) {
+          if (isFault(err)) throw err;
+        }
+        if (!plan.under.every((ring) => ringUnder(near, ring.map(at)))) return null;
+        if (plan.ends.some((e) => spotsFree(near, e.at.map(at)) !== e.free)) return null;
+        grooves.push(shapeThrough(used.cut, m));
+        for (const r of plan.rings) rings.push(shapeThrough(r, m));
+      }
+      // Each copy takes as much as the first one's thread did.
+      const each = Math.abs(volumeOf(s)) - Math.abs(volumeOf(first));
+      const want = each * (hits.length - 1);
+      const right = (r: Shape3D) => Math.abs(Math.abs(volumeOf(first)) - Math.abs(volumeOf(r)) - want) < want * 0.005;
+      const cutBy = (from: Shape3D, tools: Shape3D[]): Shape3D | null => {
+        const all = makeCompound(tools) as unknown as Shape3D;
+        for (const fuzzy of [true, false]) {
+          try {
+            const next = fuzzy ? fuzzyBoolean("cut", from, all) : (from.cut(all) as Shape3D);
+            if (subShapes(next, "SOLID").length === subShapes(from, "SOLID").length) return next;
+          } catch (err) {
+            if (isFault(err)) throw err;
+          }
+        }
+        return null;
+      };
+      // (Grooves in one cut, the end rings in another: a ring overlaps its own groove.)
+      let out = cutBy(first, grooves);
+      if (out && rings.length) out = cutBy(out, rings);
+      return out && right(out) ? out : null;
+    } catch (err) {
+      if (isFault(err)) throw err;
+      return null;
+    }
+  };
+  let made = cutCopies(false);
+  if (thread && plainFace) {
+    const quick = threadAtOnce(made.out, made.hits);
+    made = quick ? { ...made, out: quick } : cutCopies(true);
   }
+  const { out, missed, copies } = made;
   // (A count of 1: no copies, as said in its note - not "none on the body".)
   if (op.count > 1 && missed === op.count - 1) throw new Error("None of those holes is on the body - check the direction and the spacing");
   if (missed) editNotes.push(`${missed} of the ${op.count - 1} new holes ${missed === 1 ? "is" : "are"} off the body: nothing was cut there.`);
