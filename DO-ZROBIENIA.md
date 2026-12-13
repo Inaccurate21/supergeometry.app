@@ -39,3 +39,13 @@ Lista zmian zgłoszonych przez właściciela. Zmieniamy dopiero po jego zgodzie.
 26. Otwieranie plików DWG (właściciel 13.12 zmienił wcześniejszą zasadę „bez DWG”): przez otwartą bibliotekę LibreDWG (GNU, GPLv3 - zgodna z naszą AGPL v3) w wersji dla przeglądarki, ładowaną dopiero przy otwieraniu DWG; wczytanie do trybu 2D jak DXF; tylko odczyt (zapis zostaje w DXF); jasny komunikat, czego nie dało się wczytać. Licencję i autorów LibreDWG dopisać do THIRD-PARTY-NOTICES.md. Bez zamkniętych bibliotek i bez logo innych programów.
 27. 2D, wiersz poleceń: podpowiadanie poleceń podczas pisania jak w programach CAD - lista pasujących poleceń i aliasów pod/nad wierszem (strzałki + Enter/Tab wybiera, klik też), także opcji bieżącego pytania.
 28. 2D, wiersz poleceń: polecenie ZOOMFACTOR (ustawia powiększenie na skok kółka - to samo ustawienie co suwak w Ustawieniach) - wpisane teraz nie działa.
+
+## Zgłoszone 2026-12-13 (wieczór)
+29. 2D Przytnij jak w programach CAD (tryb szybki): BEZ wybierania krawędzi tnących i bez potwierdzania. Najechanie na fragment od razu pokazuje (czerwona przerywana), co zostanie ucięte - przecięcia liczone ze wszystkimi liniami (zwykłymi, przerywanymi, konstrukcyjnymi itd.); klik ucina. Do tego „nożyczki”: przeciągnięcie linii/ścieżki przez kilka fragmentów ucina wszystkie przecięte, z podglądem w trakcie. To samo dla Przedłuż (podgląd przedłużenia na zielono). Krawędzie tnące tylko jako opcja.
+30. Szkic 3D, Przytnij: podświetlać fragment, który zostanie ucięty, zanim się kliknie (właściciel nie widzi podświetlenia - sprawdzić w przeglądarce na PC).
+31. Koło skrótów (S) w szkicu nie daje się edytować (poza szkicem się da) - ma się dać edytować także w szkicu i dodawać narzędzia szkicu (np. Przytnij).
+32. 2D Przedłuż w ogóle nie działa - naprawić (razem z punktem 29).
+33. 2D Przerwij pyta o kąt - niepotrzebne; ma pytać tylko o obiekt i punkt(y) przerwania.
+34. 2D Odsunięcie: prościej - zaznaczam linie (albo są już zaznaczone), wpisuję wartość, strona wynika z położenia kursora (podgląd na żywo), klik/Enter = OK. Bez kolejnych pytań „Przez punkt / Zachowaj / Anuluj” przy każdym użyciu.
+35. Okienko z pytaniem przy narzędziach (pasek pytania 2D i podobne panele): może zostać jako podpowiedź, ale przebudować styl (mniejsze, nie zasłania, np. lekki pasek przy kursorze lub na dole) i NIE wymagać klikania „Gotowe” ani wybierania opcji, żeby narzędzie działało - wartości domyślne przyjmowane same, klikanie w rysunek i pisanie działa od razu, opcje tylko gdy ktoś chce.
+36. 3D Przesuń: wartości w okienku (przesunięcie/kąt) mają się zmieniać na bieżąco podczas przeciągania uchwytu.
