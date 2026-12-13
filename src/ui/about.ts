@@ -2,6 +2,7 @@
 // the app (it's the same file), less the lines that only make sense on GitHub.
 
 import readme from "../../README.md?raw";
+import notices from "../../THIRD-PARTY-NOTICES.md?raw";
 import { icons } from "./icons";
 import { el } from "./ui";
 
@@ -12,7 +13,9 @@ function aboutText(): string {
   return readme
     .split(/\r?\n/)
     .filter((l) => !/^👉\s*\*\*Open it/.test(l) && !/docs\/(ARCHITECTURE|FEATURES)\.md/.test(l))
-    .join("\n");
+    .join("\n")
+    // Other authors' code and its licenses, after the README (its own file: the README stays as it is upstream).
+    .concat("\n\n---\n\n", notices.replace(/^# /m, "## "));
 }
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
