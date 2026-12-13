@@ -25,3 +25,10 @@ Lista zmian zgłoszonych przez właściciela. Zmieniamy dopiero po jego zgodzie.
 20. 2D: więcej narzędzi pomiarowych (szybki pomiar, odległość, promień, kąt, pole) - powiązane z punktem 14.
 21. Profile/style: własne czcionki opisowe (style tekstu) i zapamiętywane style wymiarów.
 22. 2D: dodaj/usuń linię odniesienia w odnośniku wielokrotnym (add/remove leader); Grupa z opcjami (grupuj, rozgrupuj, dodaj/usuń z grupy, nazwa, wybieranie grupy).
+
+## Zgłoszone 2026-12-13
+23. Zamiana siatki (STL/OBJ/3MF) na bryłę CAD: przenieść silnik mesh2cad z projektu Meshmelt (camchatt/meshmelt) do programu - przepisany na TypeScript, liczony w workerze OpenCascade.
+    - Wolno brać tylko części z otwartą licencją: folder `mesh2cad/` (MIT, © 2026 gregfranco) i `recovery/thread_kernel.py` (Apache-2.0, z cq_warehouse). Ich teksty licencji i informacje o autorach trzeba dołączyć do programu (np. w O programie → Licencje).
+    - Reszty Meshmelt (interfejs, `converter_app`, pozostałe pliki `recovery/`) NIE kopiujemy - „wszelkie prawa zastrzeżone”; można się tylko wzorować na pomysłach, pisząc własny kod.
+    - Śledzenie zmian autora: codziennie o 19:00 (czas polski) sprawdzane są nowe zmiany w `mesh2cad/` i `recovery/thread_kernel.py`; nowe pozycje dopisywane są tutaj i czekają na zgodę.
+    - Ostatnio sprawdzony stan Meshmelt: 9689633 (2026-12-10, RC23).
