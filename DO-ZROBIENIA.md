@@ -32,3 +32,8 @@ Lista zmian zgłoszonych przez właściciela. Zmieniamy dopiero po jego zgodzie.
     - Reszty Meshmelt (interfejs, `converter_app`, pozostałe pliki `recovery/`) NIE kopiujemy - „wszelkie prawa zastrzeżone”; można się tylko wzorować na pomysłach, pisząc własny kod.
     - Śledzenie zmian autora: codziennie ok. 19:00 (czas polski), razem ze sprawdzaniem superGeometry, sprawdzane są nowe zmiany w `mesh2cad/` i `recovery/thread_kernel.py`; nowe pozycje dopisywane są tutaj i czekają na zgodę.
     - Ostatnio sprawdzony stan Meshmelt: 9689633 (2026-12-10, RC23).
+
+## Zgłoszone 2026-12-13 (po wydaniu 1.10.37.0, test na PC)
+24. Okienko warstw (2D): trzy kropki dalej nic nie robią; przycisk „Nowe” i inne opcje też nie działają, nie da się nawet zamknąć okienka. (Punkty 4 i 12 nie zadziałały u właściciela - sprawdzić w prawdziwej przeglądarce na PC, nie tylko w testach.)
+25. 2D: Przesuń dalej nie bierze już zaznaczonych obiektów (punkt 1 nie zadziałał u właściciela, wersja 1.10.37.0 na PC).
+26. Pytanie o otwieranie plików DWG - odpowiedź w rozmowie; czeka na decyzję właściciela.
