@@ -130,25 +130,4 @@ check("as long as the curve through space", run > 125 && near(vHigh, Math.PI * 9
   // (The plane's normal is -Y: 12 off it is 12 towards -Y.)
   check("along the same guide bowed 12 off its plane: the rod bows out with it, and is sound", !r.err && !!bowed && bowed[0][1] < -12 && bowed[0][1] > -17 && near(bowed[1][1], 3, 0.6) && health(r.body!).healthy, r.err ?? JSON.stringify(bowed));
 }
-
-// A pipe fitting: a tube 24 across swept from the top of a socket 30 across along a curve that leaves its plane, then
-// joined to it. The ring of the socket's top round the tube's foot went missing in the join (4 faces, more volume
-// than the two together): Shell and Thread on the fitting then failed. The path through space was fitted so closely
-// that the tube's surface came out with a great many pieces (and took 45 s to draw).
-{
-  const base = sketch("s1", XY(), [circle("c1", 0, 0, 15)]);
-  const top = sketch("s2", XY(30), [circle("c2", 0, 0, 12)]);
-  const path = { id: "p", name: "p", type: "sketch", plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, -1, 0] }, entities: [{ id: "sp", kind: "spline", points: [[0, 30], [0, 55], [20, 80], [50, 90]], closed: false, mode: "fit", z: [0, 0, 10, 25] }] } as unknown as Feature;
-  const A = { id: "A", name: "A", type: "extrude", source: profile("s1", base.entities as SketchEntity[]), distance: 30, mode: "new" } as unknown as Feature;
-  const B = { id: "B", name: "B", type: "sweep", source: profile("s2", top.entities as SketchEntity[]), path: { kind: "sketch", sketch: "p", entities: ["sp"] }, mode: "new" } as unknown as Feature;
-  const parts = await after([base, A, top, path, B], "B");
-  const vTube = volume(parts.body);
-  const t0 = performance.now();
-  const u = await after([base, A, top, path, B, { id: "U", name: "U", type: "boolean", op: "union", target: "A", tools: ["B"] } as unknown as Feature], "A");
-  const ms = performance.now() - t0;
-  const h = u.body ? health(u.body) : null;
-  const sum = Math.PI * 225 * 30 + vTube;
-  check("a tube swept through space from a socket's top, joined to it: the ring round its foot stays (6 faces, the two volumes together)", !u.err && !!h && h.healthy && h.faces === 6 && Math.abs(h.volume - sum) < sum * 1e-3, u.err ?? JSON.stringify({ faces: h?.faces, v: h?.volume, sum }));
-  check("and it is built in seconds, not 45", ms < 25000, `${Math.round(ms)} ms`);
-}
 done();

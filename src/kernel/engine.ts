@@ -90,7 +90,7 @@ import { bossFault, bossOn, lipFault, lipOn, offsetFlat, outlinesAsBefore, ribFa
 import { meshFlatFaces, meshModel, meshParts, stlBadPoint, stlTriangles, type MeshModel, type MeshCylinder, type MeshFace, type MeshStandIn } from "./meshRound";
 import { holeFromLines } from "../doc/holeSizes";
 import { anchorOf, freeformFaces, meshViews, mergeRuns, straightRun as flatRun, viewEdge } from "./viewLines";
-import { endToEnd, entitiesWire, pathFitAsBefore, pathOf, regionFaces, regionHoleWires, regionWire, withFittedSplines } from "./sketchGeom";
+import { endToEnd, entitiesWire, pathOf, regionFaces, regionHoleWires, regionWire, withFittedSplines } from "./sketchGeom";
 import { stretchShape } from "./stretch";
 import { clearOf, facesNear, farFrom, meshMade } from "./nearFaces";
 import { imprint, onFace as linesOnFace, seenFrom, wrapOnto } from "./wrap";
@@ -1548,7 +1548,6 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
   // A step made before the engine's generation 1 is built the way it was then (see ENGINE_GEN).
   const NEW1 = genOf(f) >= 1;
   outlinesAsBefore(!NEW1);
-  pathFitAsBefore(!NEW1);
   switch (f.type) {
     case "sketch": {
       const plane = f.attachedTo ? followFace(f, bodies) : f.onPlane ? followPlane(f, ctx) : f.plane;
