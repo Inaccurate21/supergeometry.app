@@ -322,6 +322,15 @@ for (const r of [2, 1, 0.5, 0.2]) {
   const mid = 6 - 5 / Math.SQRT2;
   const ok = sound(g) && g.vol.A < sealed - 100 && g.vol.A > sealed - (Math.PI / 4) * (36 - 16) * 26 && !solidAt([mid, mid, 15]) && solidAt([1, 25, 15]) && solidAt([35, 1, 15]) && solidAt([mid, mid, 1]) && solidAt([mid, mid, 29]);
   say(ok, "a box with rounded corners, one corner's round opened, walls 2: open there, the walls and floor kept", `${told(g)} sealed ${sealed.toFixed(2)}`);
+  // Its bottom and that corner opened: open below and at the corner down to the floor, no strip of wall left along
+  // the bottom of the corner. (A strip stood there, and the shell was refused.)
+  const bottom = faceRef("A", (n) => n[2] < -0.99);
+  const b = await build([...P, shell("A", [bottom, corner], 2)]);
+  const B = bodies().get("A")!;
+  const solidB = (p: [number, number, number]) => Math.abs(measureVolume(B.clone().intersect(makeBox([p[0] - 0.1, p[1] - 0.1, p[2] - 0.1], [p[0] + 0.1, p[1] + 0.1, p[2] + 0.1])))) > 1e-6;
+  const m1 = 6 - 5.5 / Math.SQRT2;
+  const okb = sound(b) && !solidB([m1, m1, 0.5]) && !solidB([m1, m1, 15]) && !solidB([35, 25, 1]) && solidB([1, 25, 15]) && solidB([35, 25, 29]) && solidB([35, 1, 15]);
+  say(okb, "...its bottom and that corner opened, walls 2: open below and at the corner, the other walls kept", told(b));
 }
 // ------------------------------------------------------------ a floor between walls opened
 // A tray 50 x 40 x 20, walls and floor 2, its floor opened with walls 1.2: the floor is thinner from above or it is

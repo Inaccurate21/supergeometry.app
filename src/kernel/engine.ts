@@ -6645,7 +6645,28 @@ function shellByOffset(body: Shape3D, faces: Face[], t: number, cutouts = false,
       for (let i = 0; i < faces.length; i++)
         for (let k = i + 1; k < faces.length; k++)
           for (const e of faces[i].edges) {
-            if (e.geomType !== "LINE" || !faces[k].edges.some((x) => x.isSame(e))) continue;
+            if (!faces[k].edges.some((x) => x.isSame(e))) continue;
+            // (Along a curved edge, a flat bottom meeting a rounded corner: the square between the two pieces swept
+            // along the edge. Left open, a strip of wall stood along the bottom of the corner.)
+            if (e.geomType !== "LINE") {
+              let pipe: InstanceType<typeof oc.BRepOffsetAPI_MakePipe> | null = null;
+              const progress = new oc.Message_ProgressRange();
+              try {
+                const spine = assembleWire([e.clone()]);
+                const p0 = spine.startPoint.toTuple() as Vec3;
+                const [na, nb] = [faces[i], faces[k]].map((g) => scale(norm(g.normalAt(p0).toTuple() as Vec3), 2 * t));
+                pipe = new oc.BRepOffsetAPI_MakePipe(spine.wrapped, makePolygon([p0, add(p0, na), add(add(p0, na), nb), add(p0, nb)]).wrapped);
+                pipe.Build(progress);
+                const piece = pipe.IsDone() ? cast(pipe.Shape()) : null;
+                if (piece && isShape3D(piece) && Math.abs(volumeOf(piece)) > 0) grown = grown.fuse(piece) as Shape3D;
+              } catch (err) {
+                if (isFault(err)) throw err;
+              } finally {
+                pipe?.delete();
+                progress.delete();
+              }
+              continue;
+            }
             const [na, nb] = [faces[i], faces[k]].map((g) => scale(norm(g.normalAt().toTuple() as Vec3), 2 * t));
             const p0 = e.startPoint.toTuple() as Vec3;
             const along = sub(e.endPoint.toTuple() as Vec3, p0);
