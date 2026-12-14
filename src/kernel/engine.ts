@@ -2821,7 +2821,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // (The quick checks first: measuring the volume of a way that came out
       // wrong took 6.6 s in a split box's shell, the hair-thin faces that
       // turned it down a fifth of a second.)
-      const good = (s: Shape3D | null): s is Shape3D => !!s && shapeValid(s) && openEdges(s).length <= gaps && fine(s) && hollowed(s) && wallsStand(body, s, kept, t) && hollowInside(body, s, kept, t) && (!faces.length || openedHollow(body, s, kept, t));
+      const good = (s: Shape3D | null): s is Shape3D => !!s && shapeValid(s) && openEdges(s).length <= gaps && fine(s) && hollowed(s) && wallsStand(body, s, kept, t) && hollowInside(body, s, kept, t) && (!faces.length || openedHollow(body, s, kept, t, faces));
       // The ways there are, in turn: in one step (no face picked: that gives
       // only the inner core back - a battery case came out solid); hollowed
       // with an offset copy of the body, the openings cut through (many-faced
@@ -5857,7 +5857,7 @@ function hollowInside(body: Shape3D, shell: Shape3D, kept: Face[], t: number): b
  * offsetting the whole body is empty there, and the body came back only a sliver lighter, as a shell. (The check
  * above asks only spots well clear of every face, the opened ones too.)
  */
-function openedHollow(body: Shape3D, shell: Shape3D, kept: Face[], t: number): boolean {
+function openedHollow(body: Shape3D, shell: Shape3D, kept: Face[], t: number, opened: Face[] = []): boolean {
   if (!kept.length || !(t > 0)) return true;
   const oc = getOC();
   const d = new oc.BRepExtrema_DistShapeShape();
@@ -5865,14 +5865,25 @@ function openedHollow(body: Shape3D, shell: Shape3D, kept: Face[], t: number): b
     const every = Math.ceil(kept.length / 40);
     const at: Vec3[] = [];
     const past: Vec3[] = [];
+    const far: number[] = [];
     for (const [i, g] of kept.entries()) {
       if (i % every) continue;
       for (const { p, n } of spotsOn(body, g, 3))
         for (const k of [1.6, 2.5]) {
           at.push(sub(p, scale(n, k * t)));
           past.push(add(p, scale(n, t / 50)));
+          far.push(1.5 * t);
         }
     }
+    // Just behind each opened face too: a wall 3 thick opened with walls 2 is a recess 1 deep. (Made by growing the
+    // opened face out and hollowing that, a box with ribs inside came back with its front shut and its boss hollow.)
+    for (const g of opened.slice(0, 40))
+      for (const { p, n } of spotsOn(body, g, 3))
+        for (const k of [0.25, 0.6, 1]) {
+          at.push(sub(p, scale(n, k * t)));
+          past.push(add(p, scale(n, t / 50)));
+          far.push(1.2 * t);
+        }
     if (!at.length) return true;
     const seen = keptCrossings();
     const inBody = insideAlong(body, at, past, true, t, seen);
@@ -5882,7 +5893,7 @@ function openedHollow(body: Shape3D, shell: Shape3D, kept: Face[], t: number): b
       if (!inBody[k]) continue;
       d.LoadS2(makeVertex(q).wrapped);
       d.Perform();
-      if (d.IsDone() && d.Value() > 1.5 * t) keep.push(k);
+      if (d.IsDone() && d.Value() > far[k]) keep.push(k);
     }
     return !insideAlong(shell, keep.map((k) => at[k]), keep.map((k) => past[k]), false, t, seen).some(Boolean);
   } catch {

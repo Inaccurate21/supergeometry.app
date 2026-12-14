@@ -338,4 +338,21 @@ for (const r of [2, 1, 0.5, 0.2]) {
   const ok = g.errors.length ? !g.unsound.length && near(g.vol.A, 50 * 40 * 20 - 46 * 36 * 18, 1e-6) : sound(g) && [[1.7, 20, 1.6], [48.3, 20, 1.6], [25, 1.7, 1.6], [25, 38.3, 1.6]].every((p) => solidAt(p as [number, number, number]));
   say(ok, "a tray's floor opened, walls 1.2: the walls keep their feet", told(g));
 }
+// ------------------------------------------------------------ a box with a boss inside, its front opened
+// A box 60 x 40 x 25 open at the top, walls and floor 3, two ribs and a boss 8 across on its floor, its front opened with walls 2:
+// a recess 1 deep in the front, or refused. (It came back with the front shut and only the boss hollowed.)
+{
+  const s = sketch("s", XY(), [rect("r", 0, 0, 60, 40)]);
+  const h = sketch("h", XY(25), [rect("hr", 3, 3, 57, 37)]);
+  const k = sketch("k", XY(3), [rect("a", 20, 3, 22, 37), rect("b", 38, 3, 40, 37), circle("c", 10, 20, 4)]);
+  const B = [s, extrude("A", s, 25), h, extrude("H", h, -22, "cut", { target: "A" }), k, extrude("K", k, 12, "join", { target: "A" })];
+  await build(B);
+  const front = faceRef("A", (n, c) => n[1] < -0.99 && Math.abs(c[1]) < 1e-6);
+  const g = await build([...B, shell("A", [front], 2)]);
+  const A = bodies().get("A")!;
+  const solidAt = (p: [number, number, number]) => Math.abs(measureVolume(A.clone().intersect(makeBox([p[0] - 0.1, p[1] - 0.1, p[2] - 0.1], [p[0] + 0.1, p[1] + 0.1, p[2] + 0.1])))) > 1e-6;
+  const V = 60 * 40 * 25 - 54 * 34 * 22 + (Math.PI * 16 + 2 * 2 * 34) * 12;
+  const ok = g.errors.length ? !g.unsound.length && near(g.vol.A, V, 1e-6) : sound(g) && !solidAt([30, 0.4, 12]) && solidAt([30, 1.6, 12]);
+  say(ok, "a box with ribs and a boss inside, its front opened, walls 2: a recess in the front or refused", told(g));
+}
 done();
