@@ -12509,14 +12509,14 @@ function blendFlaw(body: Shape3D, made: Shape3D, most: number | null = null, sho
     // ("grew" - it stands out past the body's own exact box. The result's own box is only the first look: the
     // kernel's box of a face can be of more of the surface than the face takes up. What settles it is points along
     // the result's edges, and where none of those is out, the result as it would be drawn.)
-    // (An exact box takes most of the time of this look, so the result's is worked out only for the faces whose quick
-    // box - never smaller than the exact one - is not inside already: a few rounded faces, often none.)
+    // (An exact box takes most of the time of this look, so the result's is worked out only for the faces and edges
+    // whose quick box - never smaller than the exact one - is not inside already: a few rounded faces, often none.)
     const was = exactBox(body);
     const slackOf = (w: [Vec3, Vec3]) => Math.max(0.05, 5e-4 * dist(w[0], w[1]));
     const within = (q: [Vec3, Vec3] | null) => !!was && !!q && [0, 1, 2].every((k) => q[0][k] >= was[0][k] - slackOf(was) && q[1][k] <= was[1][k] + slackOf(was));
     let now: [Vec3, Vec3] | null = null;
     if (was && !within(roughBox(made)))
-      for (const fc of made.faces) {
+      for (const fc of [...made.faces, ...made.edges]) {
         if (within(roughBox(fc))) continue;
         const x = exactBox(fc);
         if (!x) {
