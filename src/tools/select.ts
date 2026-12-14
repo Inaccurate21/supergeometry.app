@@ -1654,7 +1654,7 @@ export class SelectTool implements Tool {
     const f = this.app.store.find<FreeformFeature>(body);
     if (f?.type === "freeform") return editedStep<FreeformFeature>(this.app.store.features, f.id);
     const id = this.app.store.newIdentity("freeform").id;
-    const out = detachFreeformCopy(this.app.store.doc, body, id);
+    const out = detachFreeformCopy(this.app.store.doc, body, id, (this.app.result?.bodies ?? []).filter((b) => b.id !== body).map((b) => b.name));
     if (!out) return freeformBodies(this.app.store.features).get(body)?.feature;
     this.app.store.commit((d) => {
       d.features = out.doc.features;

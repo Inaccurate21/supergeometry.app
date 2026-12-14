@@ -68,6 +68,18 @@ check(
   writeInherited(m, ids);
   m.features = [];
   check("merged: each keeps the colour, material and name it had", others.every((id) => m.colors[id] === "#ff0000" && m.materials[id] === "pla" && m.names[id] === names[id]) && m.names["row:L:1"] === "Spare", { colors: m.colors, names: m.names });
+  // Two mirror copies of a freeform called Lid, each made a freeform of its own as it is made: Lid 2 and Lid 3. (Both
+  // were written in as Lid 2.) A name another body shows is not taken either.
+  {
+    const { detachFreeformCopy } = await import("../src/doc/freeformCopies");
+    const { planeCage } = await import("../src/freeform/cage");
+    const mir = (id: string) => ({ id, name: "Mirror", type: "transform", bodies: ["ff"], copy: true, op: { kind: "mirror", plane: { origin: [0, 0, 0], normal: [1, 0, 0], xDir: [0, 1, 0] } } });
+    let fd: any = { ...emptyDoc(), features: [{ id: "ff", name: "Freeform", type: "freeform", cage: planeCage([60, 60], 4), surface: true }], names: { ff: "Lid" } };
+    fd = detachFreeformCopy({ ...fd, features: [...fd.features, mir("m1")] }, "m1:ff:0", "ff2")!.doc;
+    fd = detachFreeformCopy({ ...fd, features: [...fd.features, mir("m2")] }, "m2:ff:0", "ff3", ["Lid", "Lid 2", "Lid 3"])!.doc;
+    fd = detachFreeformCopy({ ...fd, features: [...fd.features, mir("m3")] }, "m3:ff:0", "ff4")!.doc;
+    check("mirror copies of a freeform Lid made freeforms of their own: Lid 2, then the next names no body has", fd.names.ff2 === "Lid 2" && fd.names.ff3 === "Lid 4" && fd.names.ff4 === "Lid 3", fd.names);
+  }
   // A body with no name or colour given: its pieces and copies have none from it either.
   check("a body given nothing: its pieces and copies are as before", ids.every((id) => inheritedName({}, features, id) === undefined && inheritedAll({}, features, ids)[id] === undefined));
 }

@@ -1870,7 +1870,7 @@ export class TransformOp extends FeatureOp<TransformFeature> {
       for (const b of f.bodies) {
         const body = `${f.id}:${b}:0`;
         if (!tracked.has(body)) continue;
-        const out = detachFreeformCopy(doc, body, this.app.store.newIdentity("freeform").id + ids.size);
+        const out = detachFreeformCopy(doc, body, this.app.store.newIdentity("freeform").id + ids.size, (this.app.result?.bodies ?? []).filter((b) => b.id !== body).map((b) => b.name));
         if (out) ((doc = out.doc), ids.set(body, out.id));
       }
     }

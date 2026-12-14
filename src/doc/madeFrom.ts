@@ -133,12 +133,13 @@ export function opacityOf(doc: ProjectDoc, id: string): number | undefined {
 
 /**
  * The project with what its pieces and copies take from their bodies written in as their own (for when the steps
- * that made them go: Merge history, a freeform copy made a body of its own).
+ * that made them go: Merge history, a freeform copy made a body of its own). `others`: the names the other bodies
+ * show, none of which a name written here may be.
  */
-export function writeInherited(d: ProjectDoc, ids: readonly string[]): void {
+export function writeInherited(d: ProjectDoc, ids: readonly string[], others: readonly string[] = []): void {
   const f = d.features;
   if (d.colors) d.colors = inheritedAll(d.colors, f, ids);
   if (d.opacity) d.opacity = inheritedAll(d.opacity, f, ids);
   if (d.materials) d.materials = inheritedAll(d.materials, f, ids);
-  d.names = { ...d.names, ...inheritedNames(d.names, f, ids) };
+  d.names = { ...d.names, ...inheritedNames(d.names, f, ids, others) };
 }
