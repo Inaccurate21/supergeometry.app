@@ -1,6 +1,7 @@
 // 3D dimension annotations: a dimension line with arrowheads, an optional
 // floating input (Total/Offset + value + pin), and the layer of pinned measurements.
 
+import { typedInto, typesOver } from "../ui/valueBoxes";
 import { BufferGeometry, ConeGeometry, Group, Line, LineBasicMaterial, LineDashedMaterial, Mesh, MeshBasicMaterial, Vector3 } from "three";
 import { mergingCommits } from "../doc/store";
 import type { PinDef, Vec3 } from "../doc/types";
@@ -361,11 +362,15 @@ export class DimWidget {
     this.box.hidden = false;
     // (Typed into as it is moved - the card made again under it: it is still typed into after.)
     const typing = document.activeElement === this.input ? [this.input.selectionStart, this.input.selectionEnd] : null;
+    // (And its next key adds to what was typed, as before the move: coming back into the box made it a box just come
+    // to, whose first key types its number over - 5 then 0 typed gave 0, where the 5 had turned the step the other way.)
+    const adding = !!typing && !typesOver(this.input);
     if (parent) parent.prepend(this.box);
     else document.body.append(this.box);
     if (typing) {
       this.input.focus({ preventScroll: true });
       if (typing[0] !== null) this.input.setSelectionRange(typing[0], typing[1]);
+      if (adding) typedInto(this.input);
     }
     this.layout();
   }

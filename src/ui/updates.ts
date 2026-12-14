@@ -41,6 +41,7 @@ export const UPDATES: Update[] = [
       "Shell opens a part that is thinner than two walls behind the opened face, and no longer hollows under the walls when a floor between walls is opened.",
       "Shell refuses with a reason, instead of leaving an opened face shut or showing corners that poke out.",
       "A lip inside the round opening of a hollowed loft is made, and an outside lip on a rim that stops at a post is refused with the reason.",
+      "Typing 50 into the size box on the model gives 50: the 0 no longer took the place of the 5 when the 5 alone turned the step the other way.",
       "Ctrl+Z after typing a value into a held handle takes back only that value.",
       "The number pad types a decimal point after a comma inside max() and min().",
       "Mirror and pattern copies of a freeform body no longer share a name.",
