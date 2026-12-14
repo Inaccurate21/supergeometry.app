@@ -66,11 +66,13 @@ const [[x0, y0, z0], [x1, y1, z1]] = body("Base").boundingBox.bounds;
 const rF = (2 * (a0 + FL)) / SQ3;
 check("the cutter: the flange's corners across X, its flats across Y, 15 high", near(x0, -rF, 1e-3) && near(x1, rF, 1e-3) && near(y0, -(a0 + FL), 1e-3) && near(y1, a0 + FL, 1e-3) && near(z0, 0, 1e-4) && near(z1, H, 1e-4), body("Base").boundingBox.bounds);
 
-// Rounds more than half the wall run into each other: refused in words, not patched.
+// Rounds more than half the wall run into each other: the wall's top is rounded right over, half the wall, and a note
+// says so.
 {
   const big = steps.map((f) => (f.id === "Round" ? { ...f, radius: 1 } : f)) as Feature[];
-  const { errors } = await after(big);
-  check("rounds 1 on a 1.2 wall: too big for it, said so", errors.length === 1 && /too big|too narrow/.test(errors[0]), errors);
+  const { errors, r } = await after(big);
+  const note = (r.notes ?? []).filter((n) => n.featureId === "Round").map((n) => n.message).join(" ");
+  check("rounds 1 on a 1.2 wall: too big for it - made as large as the wall allows (0.6), and said so", errors.length === 0 && /as large as the wall allows \(0\.6\)/.test(note) && health(body("Base"), "Base").healthy, `${errors} ${note}`);
   await after(steps);
 }
 

@@ -41,7 +41,8 @@ const run = async (fs: any[]) => {
   r = await run([...block, { id: "f", name: "f", type: "chamfer", radius: 4, edges: [e(4, H), e(-4, H)] }]);
   check("…chamfered 4 mm both sides (a roof ridge)", !r.msg && Math.abs(vol("b") - (L * W * H - 2 * 8 * L)) < 0.05, `${r.msg} ${vol("b").toFixed(2)}`);
   r = await run([...block, { id: "f", name: "f", type: "fillet", radius: 5, edges: [e(4, H), e(-4, H)] }]);
-  check("…5 mm still says it doesn't fit", /doesn't fit/.test(r.msg), r.msg);
+  // (More than half the block: made as large as it allows - the same round top - with a note.)
+  check("…5 mm: more than there is room for - the top rounded right over, as 4 mm", !r.msg && Math.abs(vol("b") - round) < 0.01, `${r.msg} ${vol("b").toFixed(2)} want ${round.toFixed(2)}`);
 }
 
 // --- The box.

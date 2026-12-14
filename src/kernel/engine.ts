@@ -2790,7 +2790,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           // allows - the wall's top rounded right over, half its thickness - which is what such a pick is after.
           // Said in a note, with the size.
           const fit = why instanceof Error && /too narrow for both/.test(why.message) && plainAsked && f.type === "fillet" && !widestOnWall ? rimsFit(body, edges, f.radius) : null;
-          if (fit !== null && fit > 1e-3 && fit < f.radius) {
+          // (Not where the wall allows less than an eighth of what was asked: 5 asked on a plate 1 thick is not a
+          // round of 0.5 meant - the size, or the thickness, is what is off, and the refusal says so.)
+          if (fit !== null && fit > 1e-3 && fit < f.radius && fit >= f.radius / 8) {
             const notesAt = editNotes.length;
             widestOnWall = true;
             try {
@@ -2798,6 +2800,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
               one.set(bodyId, given);
               await apply({ ...f, edges: refs, radius: fit }, { ...ctx, bodies: one });
               const got = one.get(bodyId)!;
+              if (!shapeValid(got) || !isHealthy(healthOf(got)) || blendFlaw(body, got, null, true)) throw new Error("not a body to keep");
               bodies.set(bodyId, got);
               editNotes.push(`The round was made as large as the wall allows (${+fit.toFixed(3)}): both rims of a wall were picked, and it is too thin for two rounds of ${+f.radius.toFixed(3)}.`);
               continue;
