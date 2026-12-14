@@ -3,7 +3,7 @@
 Lista zmian zgłoszonych przez właściciela. Zmieniamy dopiero po jego zgodzie.
 
 ## Zgłoszone 2026-12-12 - ZROBIONE w 1.10.37.0 (wszystkie 22)
-> Sprawdzone ponownie 14.12 w prawdziwej przeglądarce (`tests/browser/recheck-1-22.real.mjs`). W 1.10.37.0 naprawdę nie działały punkty 1, 2, 4, 8, 11, 12, 13, 17 i 22 - poprawione, czekają na sprawdzenie (szczegóły niżej, w sekcji „Ponowne sprawdzenie 1–22").
+> Sprawdzone ponownie 14.12 w prawdziwej przeglądarce (`tests/browser/recheck-1-22.real.mjs`). W 1.10.37.0 naprawdę nie działały punkty 1, 2, 4, 8, 11, 12, 13, 17 i 22 - poprawione w 1.10.38.0, czekają na sprawdzenie (szczegóły niżej, w sekcji „Ponowne sprawdzenie 1–22").
 1. 2D: po zaznaczeniu obiektów i wybraniu Przesuń trzeba zaznaczać jeszcze raz - ma od razu brać zaznaczone.
 2. Zaokrąglenie: domyślnie jedna krawędź, z opcją „wszystkie krawędzie”.
 3. Warstwy: nazwy w okienku warstw są po angielsku, a na liście we wstążce po polsku - ma być po polsku wszędzie.
@@ -53,7 +53,7 @@ Lista zmian zgłoszonych przez właściciela. Zmieniamy dopiero po jego zgodzie.
 
 > Punkty 24, 25 i 29–36 przekazane innemu agentowi 14.12 – szczegóły, wskazówki do kodu i plan testów w ZADANIE-DLA-AGENTA.md.
 
-## Wykonane 2026-12-14 (punkty 24, 25, 29–36) - czeka na sprawdzenie i zgodę na wydanie 1.10.38.0
+## Wykonane 2026-12-14 (punkty 24, 25, 29–36) - WYDANE w 1.10.38.0 (14.12, za zgodą właściciela); czeka na sprawdzenie przez właściciela
 
 Wszystko sprawdzone prawdziwą myszą i klawiaturą w Chromium 1600×900 (skrypty w `tests/browser/`, opis w `tests/browser/README.md`), na serwerze deweloperskim i na zbudowanej wersji (`npm run build`). Oba testy 2D (okienka, narzędzia) przechodzą też w Firefoksie. Ten sam test puszczony na kodzie sprzed zmian pokazuje, co nie działało - w obu przeglądarkach tak samo.
 
