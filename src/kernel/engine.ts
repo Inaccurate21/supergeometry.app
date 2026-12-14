@@ -2859,10 +2859,15 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             let tries = 0;
             let built: { keep: number[]; shape: Shape3D; notes: string[] } | null = null;
             const notesAt = editNotes.length;
+            // (How long a try takes: the last one's time, and before any, the time the whole pick took to fail.)
+            let each = since - began;
             const builds = async (keep: number[], last = false): Promise<boolean> => {
-              // (The eighth try is kept for the halves that built apart, put together.)
-              if (!keep.length || tries >= (last ? 8 : 7) || performance.now() - since > (last ? 7500 : 5000)) return false;
+              // (The eighth try is kept for the halves that built apart, put together. And none is started that
+              // would not be done within the five seconds, going by the one before: on two crossing bars each
+              // try took seconds, and a step that was refused at once was refused after twelve.)
+              if (!keep.length || tries >= (last ? 8 : 7) || performance.now() - since + each > (last ? 7500 : 5000)) return false;
               tries++;
+              const from = performance.now();
               leavingOut = true;
               try {
                 const one = new Map(bodies);
@@ -2879,6 +2884,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
                 if (isFault(err)) throw err;
                 return false;
               } finally {
+                each = performance.now() - from;
                 leavingOut = false;
                 editNotes.length = notesAt;
                 stepEdges.length = 0;
