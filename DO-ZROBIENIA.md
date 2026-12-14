@@ -92,3 +92,5 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
   - `mouse` („the shell in under 30 s") - próg szybkości, jak uprzedza ZADANIE-DLA-AGENTA.md (tu 51 s).
   - `mutate` (jedno „SLOW": zmiana w kroku 71 zaworu liczy się 36 s) - identycznie na kodzie sprzed zmian (35 s).
   - `simmechanism` („120 teeth on the driven gear") - próg 30 s: 31,8 s przy czterech testach naraz, 29,9 s na kodzie sprzed zmian puszczonym osobno.
+
+> 14.12: punkty 23, 26, 27, 28 przekazane agentowi – ZADANIE-DLA-AGENTA-2.md; potem testy wszystkich narzędzi partiami po 50 – ZADANIE-TESTY-NARZEDZI.md (postęp w TESTY-NARZEDZI.md).
