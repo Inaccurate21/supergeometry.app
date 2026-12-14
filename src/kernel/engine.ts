@@ -2821,7 +2821,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // (The quick checks first: measuring the volume of a way that came out
       // wrong took 6.6 s in a split box's shell, the hair-thin faces that
       // turned it down a fifth of a second.)
-      const good = (s: Shape3D | null): s is Shape3D => !!s && shapeValid(s) && openEdges(s).length <= gaps && fine(s) && hollowed(s) && wallsStand(body, s, kept, t) && hollowInside(body, s, kept, t) && (!faces.length || openedHollow(body, s, kept, t, faces));
+      const good = (s: Shape3D | null): s is Shape3D => !!s && shapeValid(s) && openEdges(s).length <= gaps && fine(s) && hollowed(s) && wallsStand(body, s, kept, t) && hollowInside(body, s, kept, t) && (!faces.length || openedHollow(body, s, kept, t));
       // The ways there are, in turn: in one step (no face picked: that gives
       // only the inner core back - a battery case came out solid); hollowed
       // with an offset copy of the body, the openings cut through (many-faced
@@ -6653,7 +6653,11 @@ function shellByOffset(body: Shape3D, faces: Face[], t: number, cutouts = false,
             grown = grown.fuse(basicFaceExtrusion(makePolygon([p0, add(p0, na), add(add(p0, na), nb), add(p0, nb)]), new Vector(along)) as Shape3D) as Shape3D;
           }
       const inner = offsetSolid(off, unify(grown), -t);
-      return inner ? (body.cut(inner) as Shape3D) : null;
+      if (!inner) return null;
+      const out = body.cut(inner) as Shape3D;
+      // (This way only: hollow just behind each opened face too, see below.)
+      const kept = body.faces.filter((g) => !faces.some((h) => h.isSame(g)));
+      return openedHollow(body, out, kept, t, faces) ? out : null;
     }
     const src = unify(body);
     const inner = cutouts ? innerByCutouts(off, src, t) : offsetSolid(off, src, -t);
