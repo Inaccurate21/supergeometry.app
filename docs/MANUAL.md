@@ -324,7 +324,9 @@ sketch. A sketch stays in view until every region of it is used.
   of lines and arcs; tap a piece again to drop it). **Loft** - blend between
   profiles.
 - **Shell** - hollow a body; tapped faces become openings (Clear empties the
-  list).
+  list). A round face can be opened too, such as a box's rounded corner. With
+  every side of a block opened, the top and bottom plates are left. On a body whose bosses were made by a
+  pattern, a face opened on one boss is opened on all of them.
 - **Offset Edge** (an edge picked), or **Offset from Edge** (a flat face picked) - lines on a flat face at a
   distance from its edges, made as a sketch on the face (they split it into shapes to extrude or cut).
   **Single**: tap one edge or several - a line alongside each straight one, right across the face, all at the
@@ -397,6 +399,7 @@ sketch. A sketch stays in view until every region of it is used.
   side by itself from then on); tap it again to link them. Pattern - Linear and Pattern - Circular repeat a feature the
   same way. With the whole body picked (double-tap), Mirror and the patterns
   work on the body, as before.
+  A pattern of a threaded hole (its wall picked) makes threaded holes.
 - A body that stands at an angle: in Move/Rotate, drag the gimbal's middle
   dot onto a straight edge, a corner or a flat face of it and the gimbal turns
   to point that part's way - its arrows then move the body along that edge or
@@ -562,6 +565,8 @@ sketch. A sketch stays in view until every region of it is used.
   Axes from a face or edge, or along X / Y / Z through a point you type.
 - **Colour** - six soft colours or **Custom…** for any colour; and
   **Fade**, how see-through a body is.
+  Split pieces and mirror or pattern copies take their body's colour, see-through, material and name
+  (Lid 2, Lid 3) until they are given their own.
 - **Section View** - cut the view (not the part) to look inside; the cut
   shows as a solid face with a thick outline. **Place Plane** on the line
   puts a construction plane where the cut is (to sketch on or split with).
