@@ -100,9 +100,27 @@ export type ExtrudeSource =
   | { kind: "profile"; sketch: string; regions: RegionRef[] }
   | { kind: "face"; face: FaceRef };
 
+/**
+ * The engine's generation: raised by one each time a fix makes some step build a different shape than it did.
+ * A step keeps the generation it was made with, so a project saved earlier builds the shapes it always built,
+ * and only steps made from then on get the new way.
+ */
+export const ENGINE_GEN = 1;
+
+/** The generation a step builds with: its own, or today's for one not yet put in a project (a tool's preview). */
+export const genOf = (f: { gen?: number } | null | undefined): number => (typeof f?.gen === "number" ? f.gen : ENGINE_GEN);
+
+/** Whether a step is to be built the way the engine has built since generation `n`. */
+export const since = (f: { gen?: number } | null | undefined, n: number): boolean => genOf(f) >= n;
+
 interface FeatureBase {
   id: string;
   name: string;
+  /**
+   * The engine generation this step was made with (see ENGINE_GEN). Steps of projects saved before generations
+   * were kept have 0. Changing a step leaves it as it is.
+   */
+  gen?: number;
   /** Suppressed features are skipped during regeneration. */
   suppressed?: boolean;
   /**

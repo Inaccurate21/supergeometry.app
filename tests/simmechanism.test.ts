@@ -579,7 +579,7 @@ console.log(editLog.join("\n"));
   check("the app takes back in the STL it writes of each body (the threaded ones too)", !tooBig.length, tooBig);
   const doc = { ...emptyDoc(), name: "Mechanism", features: fs, joints, ground: "base", pose: { values: { crank: 90 } } } as ProjectDoc;
   const opened = parseProject(JSON.stringify(doc));
-  check("the project saved and opened: every step and joint as it was", JSON.stringify(opened.features) === JSON.stringify(fs) && JSON.stringify(opened.joints) === JSON.stringify(joints) && opened.ground === "base" && opened.pose?.values.crank === 90, "");
+  check("the project saved and opened: every step and joint as it was", JSON.stringify(opened.features.map(({ gen: _gen, ...f }: any) => f)) === JSON.stringify(fs) && JSON.stringify(opened.joints) === JSON.stringify(joints) && opened.ground === "base" && opened.pose?.values.crank === 90, "");
   const again = await regen(opened.features as Feature[]);
   check("  built again: every body exactly as before", sameAs0(again), say(again));
 }

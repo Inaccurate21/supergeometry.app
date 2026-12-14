@@ -4,7 +4,7 @@ import { pointInPoly } from "../sketch/curves";
 import { groupsWithGaps } from "./historyGroups";
 import { resolveDoc } from "./params";
 import { currentProjectId, keepProject, libraryEntries, newProjectId, projectText } from "./library";
-import { emptyDoc, type Feature, type FeatureType, type ProjectDoc, type SketchEntity } from "./types";
+import { emptyDoc, ENGINE_GEN, type Feature, type FeatureType, type ProjectDoc, type SketchEntity } from "./types";
 
 /** While set, commits made under the same key join into one undo step. */
 let mergeKey: object | null = null;
@@ -268,6 +268,7 @@ export class DocStore {
     const before = this.transientBase ?? pack(this.doc);
     const next = unpack(pack(this.doc));
     mutate(next);
+    stampGen(next, this.doc);
     // With a breakpoint: what's after it stays last, so a new step goes in at the breakpoint.
     if (next.features.some((f) => f.rolledBack)) {
       next.features = [...next.features.filter((f) => !f.rolledBack), ...next.features.filter((f) => f.rolledBack)];
@@ -309,6 +310,7 @@ export class DocStore {
     this.transientBase ??= pack(this.doc);
     const next = unpack(pack(this.doc));
     mutate(next);
+    stampGen(next, this.doc);
     this.untouched = false;
     this.doc = next;
     this.listeners.forEach((fn) => fn());
@@ -322,6 +324,7 @@ export class DocStore {
   adopt(mutate: (doc: ProjectDoc) => void): void {
     const next = unpack(pack(this.doc));
     mutate(next);
+    stampGen(next, this.doc);
     this.doc = next;
     this.changed(false);
   }
@@ -653,6 +656,19 @@ function cleanLooks(doc: ProjectDoc): void {
   if (Array.isArray(doc.customMaterials)) for (const m of doc.customMaterials) m.color = typeof m.color === "string" && hex.test(m.color) ? six(m.color) : "#9aa3ad";
 }
 
+/**
+ * Steps put in or changed keep their engine generation: one that was there keeps the one it had (a tool that
+ * writes a step afresh when it is changed leaves it out), a new one gets today's.
+ */
+function stampGen(next: ProjectDoc, was: ProjectDoc): void {
+  let had: Map<string, number | undefined> | null = null;
+  for (const f of next.features) {
+    if (typeof f.gen === "number") continue;
+    had ??= new Map(was.features.map((o) => [o.id, o.gen]));
+    f.gen = had.get(f.id) ?? ENGINE_GEN;
+  }
+}
+
 export function migrate(raw: unknown): ProjectDoc {
   const out = migrate0(raw);
   // A list or a table the file has as null or as something else (a file written by a script or by hand): empty, as in
@@ -668,6 +684,8 @@ export function migrate(raw: unknown): ProjectDoc {
   // in again) is kept where it first stands - the others built nothing and only crowded History.
   const seen = new Set<string>();
   out.features = out.features.filter((f) => !seen.has(f.id) && !!seen.add(f.id));
+  // A step saved before steps kept their engine generation builds as the engine built then.
+  for (const f of out.features) if (f && typeof f === "object" && !(typeof f.gen === "number" && f.gen >= 0 && Number.isFinite(f.gen))) f.gen = 0;
   // 3D Sketch draws lines between points, the body left as it is: steps that split a body's faces along its lines, and
   // Raise / Sink's, from projects saved while they were tried, are taken out. (A sketch's own list of what was done in
   // it said Body draw for 3D Sketch then.)
