@@ -1,6 +1,8 @@
 // Run: npx tsx tests/blendsmore.test.ts - rounds and bevels on more of the parts people print: what was refused, or
 // built wrong, or brought the engine down, where there is room for the round or a plain way to run it out.
 //
+// - A bevel on a face's outline with inside and outside corners: the corner where the two meet was closed with a
+//   rounded patch, a blob on a flat bevel that stood out past the body's own faces. Rounds only get that patch.
 // - A round on a bore's rim wider than the ring of wall round it (a hinge barrel's bore): the engine broke down.
 //   The app's own round is made, cutting on through the ring's far edge.
 import { regenerate } from "../src/kernel/engine";
@@ -62,6 +64,16 @@ async function part(name: string) {
   /** How far the body reaches past the box it had. */
   const grew = (box: number[][]) => Math.max(...[0, 1, 2].map((k) => Math.max(h0.box[0][k] - box[0][k], box[1][k] - h0.box[1][k])));
   return { edges, at, outline, blend, grew, h0 };
+}
+
+// ---------------------------------------------------------------- a bevel where inside and outside corners meet
+{
+  const p = await part("bracket");
+  const top = p.outline([29, -15, 8]);
+  for (const size of [0.4, 1]) {
+    const a = await p.blend("chamfer", top, size);
+    check(`a bracket's foot plate, its top's whole outline bevelled ${size}: flat bevels, nothing standing out past the body`, top.length === 5 && a.ok && p.grew(a.box) < 1e-6 && a.faces === 15, { got: a.err ?? a.dv, faces: a.faces, grew: p.grew(a.box) });
+  }
 }
 
 // ---------------------------------------------------------------- a round wider than the ring round a bore

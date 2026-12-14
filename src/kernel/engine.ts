@@ -2461,6 +2461,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
                   // Where an inside edge and outside ones end in one point, the two rounds are left meeting in a
                   // pointed crease: that corner cut out and closed with one smooth patch. (Kept only where every
                   // such corner takes its patch: a body with some corners patched and some not reads as broken.)
+                  // (Rounds only. Two bevels meet in flat faces and plain edges as they are; a rounded patch there
+                  // is a blob on a flat bevel, and stood out past the body's own faces.)
+                  if (f.type === "fillet")
                   try {
                     const P3 = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
                     const tolC = sizeOf(body) * 1e-6;
