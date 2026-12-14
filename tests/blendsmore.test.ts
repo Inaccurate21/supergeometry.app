@@ -1,0 +1,81 @@
+// Run: npx tsx tests/blendsmore.test.ts - rounds and bevels on more of the parts people print: what was refused, or
+// built wrong, or brought the engine down, where there is room for the round or a plain way to run it out.
+//
+// - A round on a bore's rim wider than the ring of wall round it (a hinge barrel's bore): the engine broke down.
+//   The app's own round is made, cutting on through the ring's far edge.
+import { regenerate } from "../src/kernel/engine";
+import type { Feature } from "../src/doc/types";
+import { bodies, check, circle, done, extrude, health, rect, sketch, XY, XZ } from "./kit";
+import { PARTS } from "./blendparts";
+import type { Shape3D } from "replicad";
+
+type E = { mid: number[]; dir: number[]; length: number; start: number[]; end: number[]; type: string; seam?: boolean; steps?: string[]; curves?: string[] };
+const d = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const cut = (id: string, s: Feature, by: number) => extrude(id, s, by, "cut", { target: "E" });
+const join = (id: string, s: Feature, by: number) => extrude(id, s, by, "join", { target: "E" });
+
+const MORE: Record<string, () => Feature[]> = {
+  ...PARTS,
+  // A plate with a barrel along its edge, bored: 2.4 of wall round the bore.
+  hinge: () => {
+    const s = sketch("s", XY(), [rect("r", 0, 0, 40, 30)]);
+    const c = sketch("c", XZ(), [circle("c", 0, 0, 4)]);
+    const h = sketch("h", XZ(), [circle("h", 0, 0, 1.6)]);
+    return [s, extrude("E", s, 4), c, join("C", c, -30), h, cut("H", h, -30)];
+  },
+};
+
+/** A part built, and a way to try one more step on it. */
+async function part(name: string) {
+  const base = MORE[name]();
+  const r0: any = await regenerate(base);
+  const b0 = r0.bodies[0];
+  const id: string = b0.id;
+  const shape = bodies().get(id) as Shape3D;
+  const h0 = health(shape);
+  const edges: E[] = b0.edges.filter((e: E) => !e.seam);
+  const at = (p: number[]) => edges.slice().sort((a, b) => d(a.mid, p) - d(b.mid, p))[0];
+  /** The edges round the face whose middle is nearest `p`. */
+  const outline = (p: number[]): E[] => {
+    const fi = (b0.faces as { center: number[] }[]).map((f, i) => [d(f.center, p), i]).sort((a, b) => a[0] - b[0])[0][1];
+    const es: E[] = [];
+    for (const fe of shape.faces[fi].edges) {
+      const m = fe.pointAt(0.5).toTuple();
+      const best = edges.slice().sort((a, b) => d(a.mid, m) - d(b.mid, m))[0];
+      if (best && d(best.mid, m) < 1e-4 && !es.includes(best)) es.push(best);
+    }
+    return es;
+  };
+  const blend = async (type: "fillet" | "chamfer", es: E[], radius: number) => {
+    let r: any;
+    try {
+      r = await regenerate([...base, { id: "X", name: "X", type, edges: es.map((e) => ({ body: id, mid: e.mid, dir: e.dir, length: e.length, steps: e.steps, curves: e.curves })), radius } as Feature]);
+    } catch (err) {
+      return { err: String(err), ok: false, dv: NaN, faces: 0, note: "", box: h0.box };
+    }
+    const err: string | undefined = r.errors.find((e: any) => e.featureId === "X")?.message;
+    const s = bodies().get(id) as Shape3D | undefined;
+    const h = !err && s ? health(s) : null;
+    const note: string = (r.notes ?? []).filter((e: any) => e.featureId === "X").map((e: any) => e.message).join(" | ");
+    return { err, ok: !err && !!h?.healthy, dv: h ? h.volume - h0.volume : NaN, faces: h?.faces ?? 0, note, box: h?.box ?? h0.box };
+  };
+  /** How far the body reaches past the box it had. */
+  const grew = (box: number[][]) => Math.max(...[0, 1, 2].map((k) => Math.max(h0.box[0][k] - box[0][k], box[1][k] - h0.box[1][k])));
+  return { edges, at, outline, blend, grew, h0 };
+}
+
+// ---------------------------------------------------------------- a round wider than the ring round a bore
+{
+  const p = await part("hinge");
+  const rim = p.at([0, 30, 1.6]);
+  const small = await p.blend("fillet", [rim], 2.3);
+  check("a hinge barrel's bore (2.4 of wall round it), its rim rounded 2.3: made as ever", small.ok && small.dv < 0 && small.note === "", small.err ?? small.note);
+  let last = small.dv;
+  for (const size of [2.45, 2.5, 3]) {
+    const a = await p.blend("fillet", [rim], size);
+    check(`... rounded ${size}: made, cutting on through the barrel's side (the engine broke down)`, a.ok && a.dv < last && p.grew(a.box) < 1e-6 && /too big for a face beside it/.test(a.note), a.err ?? [a.dv, a.note]);
+    last = a.dv;
+  }
+}
+
+done();

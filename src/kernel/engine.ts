@@ -2226,6 +2226,11 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         }
         // (Plain rounds and bevels only: the others are built on whole edges, each in its own way.)
         const plainAsked = (f.type === "fillet" && !f.g2 && !f.chord && !(f.radius2 !== undefined && f.radius2 > 0 && Math.abs(f.radius2 - f.radius) > 1e-9)) || (f.type === "chamfer" && !(f.distance2 !== undefined && f.distance2 > 0));
+        // A plain round on a closed edge - a bore's rim - wider than the flat ring round it nearly all the way round:
+        // not asked of the kernel. It has no face there to run the round out on, and asked all the same it broke
+        // down (a hinge barrel's bore, 2.4 of wall round it, its rim rounded 2.5). The app's own round is made instead.
+        const ringTooNarrow = (b: Shape3D, list: Edge[]): boolean =>
+          plainAsked && f.type === "fillet" && list.some((e) => e.geomType === "CIRCLE" && dist(e.startPoint.toTuple() as Vec3, e.endPoint.toTuple() as Vec3) < 1e-7 && overrun(b, [e], f.radius, false) >= 0.75);
         // (Set where the round below is the kernel's own that no check passed, kept for want of any other.)
         let lastResort = false;
         // The round (or bevel) of these edges on this body, by every way there is - or the reason it can't be.
@@ -2287,7 +2292,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // before the next edge is worked on it.)
         const one = (b: Shape3D, list: Edge[]): Shape3D => {
           let last: unknown = null;
-          for (const k of [...(plainKind && takesWholeFace(b, list, f.radius, f.type === "chamfer") ? [] : [1]), 1 - 1e-6, 1 - 1e-5, 1 - 1e-4, 1 - 1e-3]) {
+          for (const k of ringTooNarrow(b, list) ? [] : [...(plainKind && takesWholeFace(b, list, f.radius, f.type === "chamfer") ? [] : [1]), 1 - 1e-6, 1 - 1e-5, 1 - 1e-4, 1 - 1e-3]) {
             try {
               const r = f.radius * k;
               const got = flatSplinesPlain((f.type === "fillet" ? b.fillet(r, (finder) => finder.inList(list)) : b.chamfer(r, (finder) => finder.inList(list))) as Shape3D);
@@ -2336,6 +2341,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           const plain = plainKind;
           // (Exactly a face's whole width: not asked of the kernel - see takesWholeFace. A hair less, below.)
           if (plain && takesWholeFace(body, edges, f.radius, f.type === "chamfer")) throw new Error("kernel: the whole width of a face");
+          if (ringTooNarrow(body, edges)) throw new Error("kernel: wider than the face all round");
           const runs = plain ? edgesApart(body, edges) : null;
           result = (runs && oneAfterAnother(body, runs, (b, list) => (f.type === "fillet" ? b.fillet(f.radius, (finder) => finder.inList(list)) : b.chamfer(f.radius, (finder) => finder.inList(list))) as Shape3D)) ?? edge(f.radius);
         } catch (err) {
@@ -2354,7 +2360,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           // size makes those.)
           // (Each of the smaller sizes makes rounds that none of the others makes, so all of them are asked, in that
           // order, the likeliest first.)
-          for (const k of noEdgesToRound(err) ? [] : [1 - 1e-6, 1 - 1e-5, 1 - 1e-4, 1 - 1e-3, 1 - 3e-3]) {
+          for (const k of noEdgesToRound(err) || ringTooNarrow(body, edges) ? [] : [1 - 1e-6, 1 - 1e-5, 1 - 1e-4, 1 - 1e-3, 1 - 3e-3]) {
             if (k === 1 - 3e-3 && plainKind && !takesWholeFace(body, edges, f.radius, f.type === "chamfer", 1e-2)) break;
             try {
               result = edge(f.radius * k);
@@ -2682,7 +2688,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         };
         let result: Shape3D | null = null;
         let seamless = false;
-        const away = plainAsked ? seamsAway(body, edges) : null;
+        const away = plainAsked && !ringTooNarrow(body, edges) ? seamsAway(body, edges) : null;
         if (away && !kernelClean())
           try {
             const made = attempt(away.body, away.edges);
@@ -2720,7 +2726,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           const setback = f.type === "fillet" && (f.setback ?? 0) > 0;
           const run = plainAsked && !setback && (why || lastResort) ? smoothRun(body, edges, (e) => !smoothEdge(body, e)) : null;
           const bevel = f.type === "chamfer";
-          if (run && !edges.every((e) => smoothEdge(body, e)) && !roundsCollide(body, run, f.radius, bevel))
+          if (run && !edges.every((e) => smoothEdge(body, e)) && !roundsCollide(body, run, f.radius, bevel) && !ringTooNarrow(body, run))
             try {
               const r = takesWholeFace(body, run, f.radius, bevel) ? f.radius * (1 - 1e-6) : f.radius;
               const turns = edges.map((e) => edgeTurn(body, e));
@@ -11445,9 +11451,18 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean): 
         ? makeBezierCurve([A, add(O, scale(u1, 0.7 * d)), add(O, scale(u1, 0.4 * d)), add(O, scale(u2, 0.4 * d)), add(O, scale(u2, 0.7 * d)), B])
         : makeThreePointArc(A, add(O, scale(bis, r / Math.sin(phi / 2) - r)), B);
     const curve = mkCurve();
-    const outB = add(B, scale(n2, back * d));
-    const outO = add(O, scale(add(n1, n2), back * d));
-    const outA = add(A, scale(n1, back * d));
+    // (Round a circle, not pushed as far as the axis: a section that crosses it cannot be spun round it - a bore of
+    // radius 1.6, its rim rounded 2.5.)
+    const pushed = (n: Vec3): number => {
+      if (!axis) return d;
+      const toAxis = sub(axis.c, at);
+      const radial = sub(toAxis, scale(axis.dir, dot(toAxis, axis.dir)));
+      return dot(scale(n, back), radial) > 1e-9 ? Math.min(d, 0.5 * len(radial)) : d;
+    };
+    const [d1, d2] = [pushed(n1), pushed(n2)];
+    const outB = add(B, scale(n2, back * d2));
+    const outO = add(add(O, scale(n1, back * d1)), scale(n2, back * d2));
+    const outA = add(A, scale(n1, back * d1));
     const wire = assembleWire([curve, makeLine(B, outB), makeLine(outB, outO), makeLine(outO, outA), makeLine(outA, A)]);
     const section = makeFace(wire);
     const tool = (axis ? revolution(section, axis.c, axis.dir, 360) : basicFaceExtrusion(section, new Vector(scale(t, length + 2 * ext)))) as Shape3D;
@@ -11818,6 +11833,47 @@ function takesWholeFace(body: Shape3D, edges: Edge[], r: number, bevel: boolean,
     if (isFault(err)) throw err;
   }
   return false;
+}
+
+/**
+ * How far a round (or bevel) runs past the flat faces beside its edges: of the points along a picked edge, the
+ * largest share that lie nearer another edge of one of its flat faces (one it does not touch, and that is not
+ * picked too) than the blend takes of that face. 0: it fits on its faces all along. 1: a face is narrower than the
+ * blend from end to end (the ring round a bore, a wall's top).
+ */
+function overrun(body: Shape3D, edges: Edge[], r: number, bevel: boolean): number {
+  if (edges.length > 64) return 0;
+  let most = 0;
+  try {
+    const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
+    const ends = edgeEnds();
+    const meet = (a: Edge, b: Edge) => ends(a).some((p) => ends(b).some((q) => dist(p, q) < 1e-6 * Math.max(1, a.length)));
+    const table = besideTable(body);
+    for (const a of edges) {
+      const two = facesBeside(body, a);
+      if (two.length !== 2) continue;
+      const at = P(a.pointAt(0.5));
+      const [n1, n2] = two.map((fc) => norm(P(fc.normalAt(at))));
+      const turn = Math.acos(Math.max(-1, Math.min(1, dot(n1, n2))));
+      const need = bevel ? r : r * Math.tan(Math.min(turn, Math.PI * 0.9) / 2);
+      if (!(need > 0)) continue;
+      for (const [k, fc] of table.faces.entries()) {
+        if (fc.geomType !== "PLANE" || !table.edges[k].some((x) => x.isSame(a))) continue;
+        const others = table.edges[k].filter((b) => !b.isSame(a) && !meet(a, b) && !edges.some((x) => x.isSame(b)) && edgesApartBy(a, b) < need);
+        if (!others.length) continue;
+        const N = 16;
+        let past = 0;
+        for (let i = 0; i < N; i++) {
+          const p = P(a.pointAt((i + 0.5) / N));
+          if (others.some((b) => pointToEdge(p, b) < need * (1 - 1e-6))) past++;
+        }
+        most = Math.max(most, past / N);
+      }
+    }
+  } catch (err) {
+    if (isFault(err)) throw err;
+  }
+  return most;
 }
 
 /** The flat faces next to a face, across its edges (not `but`) where the body hardly turns: the other half of a side whose corner was dragged. */
