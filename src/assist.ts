@@ -8,6 +8,7 @@
 // whole list. `sg.guide` gives one part of the reference (public/llms-full.txt), not all of it.
 import type { App } from "./app";
 import type { Feature, ProjectDoc } from "./doc/types";
+import { ENGINE_GEN } from "./doc/types";
 import type { BodyMesh } from "./kernel/protocol";
 import { LABELS, parseProject } from "./doc/store";
 import { newProjectId } from "./doc/library";
@@ -437,7 +438,10 @@ export function assistMethods(app: App, idle: () => Promise<boolean>) {
       ids.set(id, s.type);
       if (s.type === "sketch" && Object.keys(s).every((k) => PLAIN_SKETCH.has(k) || (k === "boundary" && !(s.boundary as unknown[] | undefined)?.length))) curves.set(id, new Set((s.entities as Loose[]).map((e) => e.id as string)));
       while (taken.some((f) => f.name === `${label} ${String(n).padStart(2, "0")}`)) n++;
-      const f = { ...s, id, name: typeof s.name === "string" && s.name ? s.name : `${label} ${String(n).padStart(2, "0")}` } as unknown as Feature;
+      // (A step written here is made now, so it builds the current way: read in without this, it counted as a step
+      // of a project saved long ago and was built the way the engine built then. One that names its own stays.)
+      const gen = typeof s.gen === "number" && s.gen >= 0 && Number.isFinite(s.gen) ? s.gen : ENGINE_GEN;
+      const f = { ...s, id, gen, name: typeof s.name === "string" && s.name ? s.name : `${label} ${String(n).padStart(2, "0")}` } as unknown as Feature;
       taken.push(f);
       return f;
     });
