@@ -73,6 +73,8 @@ export interface Settings {
   radialLabels: boolean;
   /** Tools brought from More to the radial menu's first screen where it is not your own (a sketch's, a tool's): by id, first first. */
   radialFront: string[];
+  /** The radial menu in a sketch: your own tools on it (paths, "trim", "arc/arc-center"; none: the sketch's tools as they come). */
+  radialSketch: string[];
   /** The bottom bar: your own tools on it (paths, "create/extrude"), one or two rows, and wider (the whole width). */
   barTools: string[];
   barRows: 1 | 2;
@@ -473,6 +475,7 @@ const DEFAULTS: Settings = {
   radialSize: "m",
   radialLabels: true,
   radialFront: [],
+  radialSketch: [],
   barTools: [],
   barRows: 1,
   barWide: false,

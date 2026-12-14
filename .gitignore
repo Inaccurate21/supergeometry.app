@@ -3,6 +3,8 @@ dist/
 *.log
 .wrangler/
 shots/
+# Pictures and reports written by the real browser tests (tests/browser/*.real.mjs)
+test-shots/
 supergeometry-update-*.zip
 .netlify/
 netlify-site/

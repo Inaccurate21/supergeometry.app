@@ -19,6 +19,32 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-14",
+    version: "1.10.38.0",
+    added: [
+      "2D design: Trim and Extend work at once - nothing to pick first. The part under the pointer shows red (what Extend would add: green), a click does it, and the tool stays on. Every line, arc, circle and polyline is a cutting edge; cutting edges of your own are an option.",
+      "2D design: scissors - drag across several parts with Trim or Extend on and all of them are cut (or run on) at once. Shift turns Trim into Extend and back.",
+      "2D design: Offset is simpler - pick the lines (or have them picked), the distance is in a box by the pointer with the last value ready to type over, the copy follows the pointer's side, a click or Enter puts it down, and the tool stays on. Through a point and Both sides are options.",
+      "2D design: what a tool asks is a light line over the bottom bar, not a window: it does not cover the drawing or take clicks, nothing on it has to be pressed, and each option shows the letter that chooses it.",
+      "Sketch: the wheel of shortcuts (S) in a sketch is your own too - edit it with the pencil in its middle or by holding a tool, and add Trim, Extend, Offset and the rest.",
+      "Video guide: Trim, Extend and Offset of 2D design show how they work when the pointer rests on them.",
+    ],
+    fixed: [
+      "2D design: Move, Copy, Rotate and Mirror are done with the click that says where - no size is asked after it; Mirror keeps the originals without asking.",
+      "2D design: every button of a floating Layers or Properties window answers - New, the three dots and its menu, the layer switches, the close button - and the first click after typing a value is no longer lost. A floating Layers window is wide enough to show all its switches.",
+      "2D design: Extend works; Break asks only for the object and where the gap ends, with no length or angle.",
+      "2D design: a click on the middle of a line or on a circle's quarter point dimensions it; a linear dimension placed beside the middle of a line measures the line, not 0.",
+      "2D design: a hatch is picked by a click inside it; its pattern, scale and angle are named so in Properties.",
+      "2D design: a revision cloud by its corners no longer stops after two points; taking one object out of a group no longer removes the whole group.",
+      "2D design: typing an option's letter picks that option first, and measuring results are in your language.",
+      "2D design: a click on what was typed lately on the command line goes to the drawing under it.",
+      "Sketch: Trim shows the piece it would cut in red before you click.",
+      "Sketch: Move / Copy window - the distances and the angle follow the handle while you drag it and stay at where you let go; a number typed is the whole distance.",
+      "Move / Copy window for bodies: the first click on a button after typing a value is no longer lost.",
+      "Fillet and chamfer: the tap on a face that starts the tool takes its nearest edge too, and the Face tap choice shows what was chosen.",
+    ],
+  },
+  {
     date: "2026-12-12",
     version: "1.10.37.0",
     added: [

@@ -785,6 +785,36 @@ function setFaceTapAll(on: boolean): void {
   }
 }
 
+/** How far a point of the screen is from an edge as it shows there (a straight edge: from all its length; a round one: from its middle). */
+function edgeScreenDist(app: AppContext, e: { mid: Vec3; dir: Vec3; length?: number }, x: number, y: number): number {
+  const view = app.view;
+  const d = norm(e.dir);
+  const half = (e.length ?? 0) / 2;
+  const straight = Math.abs(len(e.dir)) > 0 && half > 0;
+  const a = view.toScreen(straight ? sub(e.mid, scale(d, half)) : e.mid);
+  const b = view.toScreen(straight ? add(e.mid, scale(d, half)) : e.mid);
+  if (!a || !b) return Infinity;
+  const [vx, vy] = [b[0] - a[0], b[1] - a[1]];
+  const l2 = vx * vx + vy * vy;
+  const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - a[0]) * vx + (y - a[1]) * vy) / l2)) : 0;
+  return Math.hypot(x - (a[0] + t * vx), y - (a[1] + t * vy));
+}
+
+/**
+ * Fillet / Chamfer begun by a tap on a face: the one edge of that face nearest the tap - as a face tapped while the
+ * tool is on gives (see "Face tap"). Null: all the face's edges (Face tap: All edges - or a face with one edge).
+ * (The tap that began the tool took all four edges of the face whatever the setting said: only the taps after it
+ * went by it.)
+ */
+export function faceTapEdge(app: AppContext, body: string, face: number, x: number, y: number): number | null {
+  if (faceTapAll()) return null;
+  const shown = app.view.body(body)?.edges ?? [];
+  const ks = edgesOfFace(app, body, face).filter((k) => shown[k] && !shown[k].seam);
+  if (ks.length < 2) return null;
+  const d = (k: number) => edgeScreenDist(app, shown[k], x, y);
+  return ks.reduce((a, b) => (d(b) < d(a) ? b : a));
+}
+
 export class EdgeOp extends FeatureOp<EdgeFeature> {
   readonly id: string;
   private handle: Handle;
@@ -868,7 +898,8 @@ export class EdgeOp extends FeatureOp<EdgeFeature> {
         { id: "all", label: "All edges" },
       ],
       value: faceTapAll() ? "all" : "one",
-      onChange: (id) => setFaceTapAll(id === "all"),
+      // (Shown as chosen at once: the line went on saying the other one until something else redrew it.)
+      onChange: (id) => (setFaceTapAll(id === "all"), this.render()),
     };
     if (fillet && f.g2) return [blend, size, faceTap];
     // (Full round: its size is the width of the face rounded away - nothing to type.)
@@ -1143,17 +1174,7 @@ export class EdgeOp extends FeatureOp<EdgeFeature> {
 
   /** How far (px) a screen point is from an edge drawn as the line through its middle along its direction. */
   private screenDist(e: { mid: Vec3; dir: Vec3; length?: number }, x: number, y: number): number {
-    const view = this.app.view;
-    const d = norm(e.dir);
-    const half = (e.length ?? 0) / 2;
-    const straight = Math.abs(len(e.dir)) > 0 && half > 0;
-    const a = view.toScreen(straight ? sub(e.mid, scale(d, half)) : e.mid);
-    const b = view.toScreen(straight ? add(e.mid, scale(d, half)) : e.mid);
-    if (!a || !b) return Infinity;
-    const [vx, vy] = [b[0] - a[0], b[1] - a[1]];
-    const l2 = vx * vx + vy * vy;
-    const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - a[0]) * vx + (y - a[1]) * vy) / l2)) : 0;
-    return Math.hypot(x - (a[0] + t * vx), y - (a[1] + t * vy));
+    return edgeScreenDist(this.app, e, x, y);
   }
 
   private edgeSels(): Sel[] {

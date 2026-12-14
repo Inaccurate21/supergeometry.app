@@ -15,7 +15,7 @@ import { icons, type IconName } from "../ui/icons";
 import { tr } from "../i18n";
 import { add, angleOf, apply, boxOf, crossings, dist, distTo, ellipseAt, entCrossings, insertMap, mul, norm, perp, pieceNearest, piecesOf, polar, rotateAbout, snapsOf, sub, unit, type Snap, type SnapKind, type Piece } from "./geom";
 import { arc3, areaOf, pathLength } from "./ops";
-import { Cancel, COMMANDS, describe, findCommand, parsePoint, suggest, type Ask, type CommandDef, type Ctx } from "./commands";
+import { Cancel, COMMANDS, describe, findCommand, parsePoint, suggest, type Ask, type CommandDef, type Ctx, type Fenced, type Picked } from "./commands";
 import { drawingBody, draftToDXF, entSVG, extents, HATCH_NAMES, shown, type Look } from "./render";
 import { cleanDraft, CONSTRUCTION_LAYER, DEFAULT_LAYER, entId, LINETYPES, LINEWEIGHTS, type Draft2D, type Ent2D, type Layer2D, type Linetype2D, type V2 } from "./types";
 import { openPlot, type PlotSource } from "../ui/plot";
@@ -62,6 +62,9 @@ const PALETTE: [string, string[]][] = [
   ["Inquiry", ["QMEASURE", "DIST", "MEASURERADIUS", "MEASUREANGLE", "MEASURELENGTH", "AREA", "ID", "LIST"]],
   ["Layers", ["LAYER", "LAYMCUR", "LAYMCH", "LAYOFF", "LAYFRZ", "LAYLCK", "LAYULK", "LAYISO", "LAYUNISO", "LAYON"]],
 ];
+
+/** Tools with a moving picture of their own in the video guide (shown with the pointer resting on the tool). */
+const GUIDE: Record<string, string> = { TRIM: "d2-trim", EXTEND: "d2-extend", OFFSET: "d2-offset" };
 
 /** The layer tools' own pictures: a stack of layers, and what each does to it. */
 const LAYER_ICONS: Record<string, string> = (() => {
@@ -177,6 +180,8 @@ interface PalState {
   w: number;
   h: number;
 }
+/** The least a floating palette is wide: a layer's row with all its switches in sight (it was cut off at the right). */
+const PAL_MIN_W: Record<PalName, number> = { props: 260, layers: 360 };
 const AIDS_KEY = "sg.draft2d.aids";
 const defaultAids = (): Aids => ({ grid: true, snap: false, ortho: false, polar: true, osnap: true, lwt: true, dyn: true, gridStep: 10, snapStep: 1, polarDeg: 15, modes: ["end", "mid", "cen", "quad", "int", "perp", "node", "ins", "ext"], palette: true });
 const loadAids = (): Aids => {
@@ -207,7 +212,7 @@ export function openDraft2D(app: AppContext): void {
   const phone = window.matchMedia("(max-width: 700px)").matches;
   // The palettes: from the old one-panel setting the first time.
   if (!aids.pals) {
-    const pal = (n: PalName, x: number): PalState => ({ open: (aids.side ?? "props") === n, float: false, x, y: 120, w: 320, h: 420 });
+    const pal = (n: PalName, x: number): PalState => ({ open: (aids.side ?? "props") === n, float: false, x, y: 120, w: Math.max(320, PAL_MIN_W[n] + 40), h: 420 });
     aids = { ...aids, pals: { props: pal("props", 80), layers: pal("layers", 420) } };
   }
   if (phone) aids = { ...aids, pals: { props: { ...aids.pals!.props, open: false }, layers: { ...aids.pals!.layers, open: false } } };
@@ -286,13 +291,17 @@ export function openDraft2D(app: AppContext): void {
   viewBox.append(zIn, zOut, zExt);
   stage.append(viewBox);
 
-  // What a tool asks, at the top of the drawing: its words, its options as buttons, Done and Cancel.
+  // What a tool asks: a light line over the bottom bar - the tool, its question, its options as small buttons (each
+  // with the letter that chooses it), and under them how the tool is used. Only a hint: nothing on it has to be
+  // pressed for the tool to work (a click on the drawing and typing work at once, Enter or the right button takes
+  // what is offered), and a click on the line itself goes to the drawing under it.
   const askBar = el("div", "d2-ask");
   askBar.hidden = true;
+  const askTool = el("span", "d2-ask-tool");
   const askText = el("div", "d2-ask-text");
   const askHint = el("div", "d2-ask-hint");
   const askBtns = el("div", "d2-ask-btns");
-  askBar.append(askText, askHint, askBtns);
+  askBar.append(askTool, askText, askBtns, askHint);
   // On a phone the hint folds away; a tap on the question shows it.
   askText.addEventListener("click", () => askBar.classList.toggle("open"));
   // What a tool says (a distance, an area, what went wrong): for a while, under it.
@@ -455,14 +464,21 @@ export function openDraft2D(app: AppContext): void {
   const mem: Record<string, unknown> = {};
   /** Picks of the running command's "select objects". */
   let picking = new Set<string>();
+  /** A path being dragged across the drawing for the running command (TRIM's scissors): its points so far. */
+  let fence: V2[] | null = null;
+  /** Shift held (a pick with Shift does the other thing: TRIM extends, EXTEND trims). */
+  let shiftDown = false;
   /** Points tracked for extension snaps (the ends hovered lately). */
   let acquired: V2[] = [];
 
+  /** What a pick may ask for (with or without a path dragged). */
+  type PickOpts = NonNullable<Parameters<Ask["pick"]>[1]> & { fence?: (path: V2[], shift: boolean) => Ent2D[] };
   /** What the command is waiting for. */
   type Pending =
     | { kind: "point"; prompt: string; o: Parameters<Ask["point"]>[1]; resolve: (v: V2 | string | null) => void }
     | { kind: "select"; prompt: string; o: Parameters<Ask["select"]>[1]; resolve: (v: Ent2D[]) => void }
-    | { kind: "pick"; prompt: string; o: Parameters<Ask["pick"]>[1]; resolve: (v: { e: Ent2D; at: V2 } | string | null) => void }
+    | { kind: "pick"; prompt: string; o: PickOpts | undefined; resolve: (v: Picked | Fenced | string | null) => void }
+    | { kind: "side"; prompt: string; o: Parameters<Ask["side"]>[1]; value: number; resolve: (v: { p: V2; value: number } | string | null) => void }
     | { kind: "num"; prompt: string; o: Parameters<Ask["num"]>[1]; resolve: (v: number | string | null) => void }
     | { kind: "text"; prompt: string; o: Parameters<Ask["text"]>[1]; resolve: (v: string | null) => void };
   let pending: Pending | null = null;
@@ -510,6 +526,7 @@ export function openDraft2D(app: AppContext): void {
     if (p.kind === "point") return p.o?.none ? "Done" : null;
     if (p.kind === "select") return "Done";
     if (p.kind === "pick") return "Done";
+    if (p.kind === "side") return "OK";
     if (p.kind === "num") return p.o?.def !== undefined ? `${tr("Keep")} ${dynFormat(p.o.angle ? (p.o.def * 180) / Math.PI : p.o.def)}` : null;
     return null;
   };
@@ -524,14 +541,21 @@ export function openDraft2D(app: AppContext): void {
     }
     askBar.hidden = false;
     askText.textContent = trPrompt(pending.prompt);
+    // (The tool's name before its question - unless the question begins with it.)
+    askTool.textContent = running && !askText.textContent.startsWith(tr(running.label)) ? tr(running.label) : "";
     askHint.textContent = hintNow ? tr(hintNow) : "";
     askHint.hidden = !hintNow;
     const kws = "o" in pending && pending.o && "keywords" in pending.o ? pending.o.keywords : undefined;
-    for (const k of kws ?? []) {
-      const b = el("button", "d2-kw no-tr", kwLabel(k));
-      b.addEventListener("click", () => answerKeyword(k));
+    /** A small button with the key that does the same beside its words. */
+    const chip = (cls: string, words: string, key: string, run: () => void) => {
+      const b = el("button", `d2-kw no-tr ${cls}`);
+      b.append(el("span", "d2-kw-t no-tr", words));
+      if (key) b.append(el("kbd", "d2-kw-k no-tr", key));
+      b.addEventListener("click", run);
       askBtns.append(b);
-    }
+      return b;
+    };
+    for (const k of kws ?? []) chip("", kwLabel(k), kwKey(k, kws ?? []), () => answerKeyword(k));
     if (pending.kind === "text" && !pending.o?.multiline) {
       const p = pending;
       const i = el("input", "d2-ask-in no-tr");
@@ -550,16 +574,8 @@ export function openDraft2D(app: AppContext): void {
       window.setTimeout(() => (i.focus(), i.select()), 0);
     }
     const done = doneWord();
-    if (done) {
-      const b = el("button", "d2-kw d2-done", done);
-      b.title = tr("Enter, a right click or a double click");
-      b.addEventListener("click", () => enter(""));
-      askBtns.append(b);
-    }
-    const no = el("button", "d2-kw d2-cancel", "Cancel");
-    no.title = "Esc";
-    no.addEventListener("click", () => cancel());
-    askBtns.append(no);
+    if (done) chip("d2-done", tr(done), "Enter", () => enter("")).title = tr("Enter, a right click or a double click");
+    chip("d2-cancel", tr("Cancel"), "Esc", () => cancel());
     if (pending.kind === "text" && pending.o?.multiline) void multiText();
   };
   const answerKeyword = (k: string): void => {
@@ -579,7 +595,7 @@ export function openDraft2D(app: AppContext): void {
     if (!p) return;
     pending = null;
     say(`${trPrompt(p.prompt)}: ${kwLabel(k)}`, "d2-echo");
-    if (p.kind === "point" || p.kind === "pick" || p.kind === "num") (p.resolve as (v: string) => void)(k);
+    if (p.kind === "point" || p.kind === "pick" || p.kind === "num" || p.kind === "side") (p.resolve as (v: string) => void)(k);
   };
 
   const ask: Ask = {
@@ -591,7 +607,14 @@ export function openDraft2D(app: AppContext): void {
         showPrompt();
         renderBody();
       }),
-    pick: (prompt, o) => new Promise((resolve) => ((pending = { kind: "pick", prompt, o, resolve }), showPrompt(), renderOverlay())),
+    pick: ((prompt: string, o?: PickOpts) => new Promise<Picked | Fenced | string | null>((resolve) => ((pending = { kind: "pick", prompt, o, resolve }), (fence = null), showPrompt(), renderOverlay()))) as Ask["pick"],
+    side: (prompt, o) =>
+      new Promise((resolve) => {
+        pending = { kind: "side", prompt, o, value: o.def, resolve };
+        showPrompt();
+        openSide();
+        renderOverlay();
+      }),
     num: (prompt, o) => new Promise((resolve) => ((pending = { kind: "num", prompt, o, resolve }), showPrompt(), renderOverlay())),
     text: (prompt, o) => new Promise((resolve) => ((pending = { kind: "text", prompt, o, resolve }), showPrompt(), renderOverlay())),
   };
@@ -858,7 +881,7 @@ export function openDraft2D(app: AppContext): void {
     if (kw) return answerKeyword(kw);
     const echo = (v: string) => say(`${trPrompt(p.prompt)}: ${v}`, "d2-echo");
     // Picking objects, and a tool's name typed: that tool instead.
-    if ((p.kind === "pick" || p.kind === "select") && t) {
+    if ((p.kind === "pick" || p.kind === "select" || p.kind === "side") && t) {
       const other = findCommand(t);
       if (other) {
         void cancel();
@@ -918,8 +941,49 @@ export function openDraft2D(app: AppContext): void {
       pending = null;
       return p.resolve(null);
     }
+    if (p.kind === "side") {
+      // A number typed: the distance (the side still to be shown); a point typed: there; nothing: where the pointer is.
+      if (t && p.o.value !== false && !/[,@<#]/.test(t)) {
+        const v = dynNumber(t);
+        if (v === null) return say("Type a number", "d2-err");
+        p.value = v;
+        dynA.i.value = dynFormat(v);
+        echo(t);
+        return renderOverlay();
+      }
+      const pt = t ? parsePoint(t, lastPoint, cursor) : cursor;
+      if (!pt) return say("Type a point: x,y  @dx,dy  @distance<angle  or a distance", "d2-err");
+      return resolveSide(pt);
+    }
   };
   let lastPoint: V2 | null = null;
+  /** A point with a number beside it given: the point, and the number as the box has it. */
+  const resolveSide = (pt: V2) => {
+    const p = pending;
+    if (p?.kind !== "side") return;
+    pending = null;
+    lastPoint = pt;
+    const value = p.value;
+    resetDyn();
+    p.resolve({ p: pt, value });
+  };
+  /** Its box: in use from the start, the value in it selected - typed over or left as it is. */
+  const openSide = () => {
+    const p = pending;
+    if (p?.kind !== "side" || p.o.value === false) return;
+    dynA.w.hidden = false;
+    dynA.w.classList.remove("typing", "bad", "held");
+    dynA.i.value = dynFormat(p.value);
+    // (After the press that started the tool has had its click: the focus stays in the box.)
+    window.setTimeout(() => {
+      if (pending !== p) return;
+      dynFocus = "a";
+      dynA.w.classList.add("on");
+      dynA.i.focus({ preventScroll: true });
+      dynA.i.select();
+      openNumpad(dynA.i);
+    }, 0);
+  };
 
   // ---- The sizes by the pointer: what is typed into a box holds, the pointer gives the rest.
   let dynLocks: DynLocks = {};
@@ -972,7 +1036,9 @@ export function openDraft2D(app: AppContext): void {
     }
   };
   /** Sizes are asked after a click here: a point with one before it (or a number from one), the boxes on. */
-  const tentOK = (): boolean => !!aids.dyn && (pending?.kind === "point" || pending?.kind === "num") && !!pending.o?.base;
+  // (Not where the tool says the point is just where it is clicked - a dimension's second point, a cloud's corners:
+  // a size was asked there all the same, in a box that could not be answered, and the tool stood still.)
+  const tentOK = (): boolean => !!aids.dyn && ((pending?.kind === "point" && !pending.o?.free) || pending?.kind === "num") && !!pending.o?.base;
   /** The box of the size asked now: its value selected (typed over), the number pad open on it. */
   const openBox = (w: "a" | "b") => {
     if (!tent) return;
@@ -1105,6 +1171,8 @@ export function openDraft2D(app: AppContext): void {
     b.i.addEventListener("blur", () => {
       // (A size being asked keeps its box lit - the number pad types into it without the focus.)
       if (tent) return;
+      // (A number kept beside a point stays in its box as it is.)
+      if (pending?.kind === "side") return void ((dynFocus = null), b.w.classList.remove("on"));
       b.w.classList.remove("on", "typing");
       if (dynFocus === w) {
         holdFrom(w);
@@ -1113,6 +1181,12 @@ export function openDraft2D(app: AppContext): void {
       renderOverlay();
     });
     b.i.addEventListener("input", () => {
+      if (pending?.kind === "side") {
+        const v = dynNumber(b.i.value);
+        b.w.classList.toggle("bad", v === null && !!b.i.value.trim());
+        if (v !== null) pending.value = v;
+        return renderOverlay();
+      }
       b.w.classList.add("typing");
       b.w.classList.toggle("bad", !!b.i.value.trim() && dynNumber(b.i.value) === null && !/[@<#]/.test(b.i.value));
       // (Asked after a click: what is typed shows on the drawing at once.)
@@ -1121,6 +1195,14 @@ export function openDraft2D(app: AppContext): void {
     });
     b.i.addEventListener("keydown", (e) => {
       e.stopPropagation();
+      if (pending?.kind === "side") {
+        // Enter: the copy goes where the pointer is, at the distance in the box. A letter: an option or another tool.
+        if (e.key === "Enter") return void (e.preventDefault(), b.w.classList.contains("bad") || resolveSide(cursor));
+        if (e.key === "Escape") return void (e.preventDefault(), cancel());
+        if (e.key === "Tab") return void e.preventDefault();
+        if (/^[a-zA-Z]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) (e.preventDefault(), openFinder(e.key));
+        return;
+      }
       if (e.key === "Enter") return void (e.preventDefault(), dynEnter(w));
       if (e.key === "Tab") {
         e.preventDefault();
@@ -1441,6 +1523,7 @@ export function openDraft2D(app: AppContext): void {
       out += `<rect x="${Math.min(a[0], b[0])}" y="${Math.min(a[1], b[1])}" width="${Math.abs(b[0] - a[0])}" height="${Math.abs(b[1] - a[1])}" class="d2-window${crossing ? " crossing" : ""}"/>`;
     }
     if (snapNow) out += marker(snapNow);
+    if (fence && fence.length > 1) out += `<path d="M${fence.map((q) => toScreen(q).map(f).join(" ")).join("L")}" class="d2-fence"/>`;
     // The pointer: the plain one, as in the 3D sketch (the drafting crosshair and pick box only when asked for).
     svg.classList.toggle("d2-crossy", !!aids.cross);
     if (aids.cross && inside) {
@@ -1451,7 +1534,7 @@ export function openDraft2D(app: AppContext): void {
       out += `<path d="M${cx - arm} ${cy}H${cx + arm}M${cx} ${cy - arm}V${cy + arm}" class="d2-cross"/>${box}`;
     }
     // A tool running: a dot where the next point lands (as the 3D sketch's tool pointer).
-    if (running && !aids.cross && inside && (pending?.kind === "point" || pending?.kind === "num")) {
+    if (running && !aids.cross && inside && (pending?.kind === "point" || pending?.kind === "num" || pending?.kind === "side")) {
       const [dx, dy] = toScreen(at);
       out += `<circle cx="${f(dx)}" cy="${f(dy)}" r="3" class="d2-tipdot"/>`;
     }
@@ -1464,13 +1547,26 @@ export function openDraft2D(app: AppContext): void {
       } catch {
         prev = "";
       }
+    } else if (pending?.kind === "pick" && fence && pending.o?.fence) {
+      // A path being dragged across the drawing: every part it crosses, as it would go (or grow).
+      try {
+        prev = pending.o.fence(fence, shiftDown).map((e) => entSVG(e, doc(), { ...look(), picked: undefined }, 0, undefined)).join("");
+      } catch {
+        prev = "";
+      }
     } else if (pending?.kind === "pick" && pending.o?.preview && inside) {
       // What picking the object under the pointer would do (TRIM: the very part cut away).
       const pk = pending;
       const q = toWorld(cursorPx[0], cursorPx[1]);
       const h = hitTest(q, (en) => (pk.o?.any || !locked(en)) && (!pk.o?.filter || pk.o.filter(en)));
       try {
-        if (h) prev = pk.o!.preview!(h, q).map((e) => entSVG(e, doc(), { ...look(), picked: undefined }, 0, undefined)).join("");
+        if (h) prev = pk.o!.preview!(h, q, shiftDown).map((e) => entSVG(e, doc(), { ...look(), picked: undefined }, 0, undefined)).join("");
+      } catch {
+        prev = "";
+      }
+    } else if (pending?.kind === "side" && pending.o.preview && inside) {
+      try {
+        prev = pending.o.preview(at, pending.value).map((e) => entSVG(e, doc(), { ...look(), picked: undefined }, 0, undefined)).join("");
       } catch {
         prev = "";
       }
@@ -1492,6 +1588,22 @@ export function openDraft2D(app: AppContext): void {
   };
   /** The boxes by the pointer: where they are, and what they show (what is typed, or the pointer's own). */
   const renderDyn = (at: V2) => {
+    if (pending?.kind === "side") {
+      // One box, there from the start (by the pointer; before the pointer is over the drawing: at its top).
+      const on = pending.o.value !== false;
+      dynA.w.hidden = !on;
+      dynB.w.hidden = true;
+      if (!on) return;
+      dynA.lab.textContent = tr(pending.o.label);
+      dynA.unit.textContent = "mm";
+      if (document.activeElement !== dynA.i) dynA.i.value = dynFormat(pending.value);
+      const r0 = stage.getBoundingClientRect();
+      const w0 = dynA.w.offsetWidth || 120;
+      const h0 = dynA.w.offsetHeight || 26;
+      const [x0, y0] = inside ? [cursorPx[0] + 18, cursorPx[1] + 22] : [r0.width / 2 - w0 / 2, 54];
+      dynA.w.style.transform = `translate(${f(Math.max(4, Math.min(r0.width - w0 - 4, x0)))}px, ${f(Math.max(4, Math.min(r0.height - h0 - 4, y0)))}px)`;
+      return;
+    }
     const m = dynMode();
     // The first point is clicked (no X/Y boxes in the way); from it on, the length (mm) and angle (°) follow.
     const show = !!m && (!!tent || dynFocus !== null || dynHeld() || (aids.dyn && inside && (m === "num" || ((m === "polar" || m === "wh") && !!dynBase()))));
@@ -1515,7 +1627,8 @@ export function openDraft2D(app: AppContext): void {
       if (!touchy) return null;
       const r = stage.getBoundingClientRect();
       const q = askBar.hidden ? null : askBar.getBoundingClientRect();
-      const y = (q ? q.bottom - r.top : 0) + 24;
+      // (Under the question - or over it, where the question is at the bottom of the drawing.)
+      const y = q && q.top - r.top > r.height / 2 ? q.top - r.top - 24 : (q ? q.bottom - r.top : 0) + 24;
       // Side by side, centred, by their real widths.
       const ws = [dynA.w.offsetWidth || 120, dynB.w.offsetWidth || 120].slice(0, n);
       const total = ws.reduce((a, b) => a + b, 0) + 8 * (n - 1);
@@ -1704,6 +1817,8 @@ export function openDraft2D(app: AppContext): void {
           const en = doc().ents.find((v) => v.id === press!.grip!.id)!;
           hotGrip = { id: en.id, i: press.grip.i, from: gripsOf(en)[press.grip.i].p };
         } else if (!press.pan && (pending?.kind === "select" || !running) && press.button === 0 && e.pointerType !== "touch") windowSel = { a: [press.x, press.y], b: [x, y] };
+        // A drag while a tool waits for a part to be picked (TRIM, EXTEND): the scissors - a path across the drawing.
+        else if (!press.pan && press.button === 0 && pending?.kind === "pick" && pending.o?.fence && e.pointerType !== "touch") fence = [toWorld(press.x, press.y)];
         else if (!press.pan && press.button === 0 && running && pending?.kind === "point") {
           // A drag with a drawing tool draws (as in a sketch): where it started is a point, where it ends the next.
           const raw = toWorld(press.x, press.y);
@@ -1721,7 +1836,13 @@ export function openDraft2D(app: AppContext): void {
         return;
       }
       if (windowSel) windowSel.b = [x, y];
+      if (fence) {
+        // (A point of the path every few pixels: it bends where the hand does.)
+        const last = toScreen(fence[fence.length - 1]);
+        if (Math.hypot(x - last[0], y - last[1]) >= 5) fence.push(toWorld(x, y));
+      }
     }
+    shiftDown = e.shiftKey;
     cursorPx = [x, y];
     cursor = placePoint(toWorld(x, y), e.shiftKey);
     if (!hotGrip) {
@@ -1756,17 +1877,29 @@ export function openDraft2D(app: AppContext): void {
     const p = press;
     if (!p || p.id !== e.pointerId) return;
     press = null;
-    if (e.type === "pointercancel") return void ((windowSel = null), renderOverlay());
+    if (e.type === "pointercancel") return void ((windowSel = null), (fence = null), renderOverlay());
     const [x, y] = local(e);
     if (p.pan) return;
     if (p.button === 2) return void rightClick(e);
+    if (fence) {
+      const path = fence;
+      fence = null;
+      const pk = pending;
+      // (Hardly moved: a click with a shaky hand, not a path - it goes on as the click it was.)
+      const far = path.reduce((m, q) => Math.max(m, Math.hypot(...(sub(toScreen(q), [p.x, p.y]) as [number, number]))), 0);
+      if (pk?.kind === "pick" && pk.o?.fence && far >= 8) {
+        pending = null;
+        return pk.resolve({ fence: [...path, toWorld(x, y)], shift: e.shiftKey });
+      }
+      renderOverlay();
+    }
     if (windowSel) {
       const crossing = windowSel.b[0] < windowSel.a[0];
       const filt = pending?.kind === "select" ? pending.o?.filter : (en: Ent2D) => !locked(en);
       const got = inWindow(windowSel.a, windowSel.b, crossing, filt);
       windowSel = null;
       if (pending?.kind === "select") {
-        for (const id of withGroups(got.map((g) => g.id))) e.shiftKey ? picking.delete(id) : picking.add(id);
+        for (const id of pending.o?.apart ? got.map((g) => g.id) : withGroups(got.map((g) => g.id))) e.shiftKey ? picking.delete(id) : picking.add(id);
         say(`${got.length} ${tr("found")}, ${picking.size} ${tr("total")}`, "d2-muted");
       } else {
         if (!e.shiftKey) selection = new Set([...selection, ...withGroups(got.map((g) => g.id))]);
@@ -1840,8 +1973,10 @@ export function openDraft2D(app: AppContext): void {
     // (A point snapped to something - an end, a centre - is exactly there: no size to ask.)
     const snapped = !!snapNow && snapNow.kind !== "near";
     if (p?.kind === "point") {
-      // An object clicked (not a snap point on it): the command takes the object.
-      if (p.o?.objects && !snapped) {
+      // An object clicked (not a point of it to measure from - an end, a crossing, a centre): the command takes the
+      // object. Its middle and a circle's quarter points are the object too - where a line or a circle is most often
+      // clicked (the click gave a point, and a dimension of the line never came).
+      if (p.o?.objects && (!snapped || snapNow?.kind === "mid" || snapNow?.kind === "quad")) {
         const h = hitTest(raw, (en) => !locked(en) && p.o!.objects!(en));
         if (h) {
           pending = null;
@@ -1850,7 +1985,7 @@ export function openDraft2D(app: AppContext): void {
         }
       }
       const q = placed(at);
-      if (tentOK() && !dynHeld() && !snapped) return startTent(q);
+      if (tentOK() && !dynHeld() && !snapped && !p.o?.now) return startTent(q);
       return resolvePoint(q);
     }
     if (p?.kind === "num") {
@@ -1862,7 +1997,7 @@ export function openDraft2D(app: AppContext): void {
       }
       const base = p.o?.base;
       if (!base) return focusDyn("a", null);
-      if (tentOK() && !snapped) return startTent(at);
+      if (tentOK() && !snapped && !p.o?.now) return startTent(at);
       pending = null;
       const v = p.o?.angle ? angleOf(sub(at, base)) : dist(at, base);
       say(`${trPrompt(p.prompt)}: ${f(p.o?.angle ? (v * 180) / Math.PI : v)}`, "d2-echo");
@@ -1872,8 +2007,9 @@ export function openDraft2D(app: AppContext): void {
       const h = hitTest(raw, (en) => (p.o?.any || !locked(en)) && (!p.o?.filter || p.o.filter(en)));
       if (!h) return;
       pending = null;
-      return p.resolve({ e: h, at: raw });
+      return p.resolve({ e: h, at: raw, shift: e.shiftKey });
     }
+    if (p?.kind === "side") return resolveSide(at);
     if (p?.kind === "select") {
       const h = hitTest(raw, (en) => !locked(en) && (!p.o?.filter || p.o.filter(en)));
       if (!h) {
@@ -1881,7 +2017,7 @@ export function openDraft2D(app: AppContext): void {
         // pen drags its window, so a click on nothing is only that (no window left hanging on the cursor).
         return e.pointerType === "touch" || tapWindow ? startTapWindow(raw) : undefined;
       }
-      for (const id of p.o?.one ? [h.id] : withGroups([h.id])) e.shiftKey ? picking.delete(id) : picking.add(id);
+      for (const id of p.o?.one || p.o?.apart ? [h.id] : withGroups([h.id])) e.shiftKey ? picking.delete(id) : picking.add(id);
       if (p.o?.one) {
         pending = null;
         const out = [h];
@@ -1913,7 +2049,7 @@ export function openDraft2D(app: AppContext): void {
       const crossing = s[0] < a[0];
       const filt = pending?.kind === "select" ? pending.o?.filter : (en: Ent2D) => !locked(en);
       const got = inWindow(a, s, crossing, filt);
-      if (pending?.kind === "select") for (const id of withGroups(got.map((g) => g.id))) picking.add(id);
+      if (pending?.kind === "select") for (const id of pending.o?.apart ? got.map((g) => g.id) : withGroups(got.map((g) => g.id))) picking.add(id);
       else for (const id of withGroups(got.map((g) => g.id))) selection.add(id);
       windowSel = null;
       return renderAll();
@@ -1942,6 +2078,8 @@ export function openDraft2D(app: AppContext): void {
     }
     // A right click finishes what is under way (a line's points, the objects picked), as Done.
     if ((pending?.kind === "point" && pending.o?.none) || (pending?.kind === "select" && picking.size)) return enter("");
+    // (A tool that goes on part after part - TRIM, OFFSET - is ended, a number left as it is is taken, the same way.)
+    if (pending?.kind === "pick" || pending?.kind === "side" || (pending?.kind === "num" && pending.o?.def !== undefined)) return enter("");
     if (pending) {
       const kws = "o" in pending && pending.o && "keywords" in pending.o ? pending.o.keywords ?? [] : [];
       const rows: (MenuRow | "-")[] = [{ label: doneWord() ?? "Enter", shortcut: "Enter", run: () => enter("") }, { label: "Cancel", shortcut: "Esc", run: () => cancel() }];
@@ -2121,6 +2259,7 @@ export function openDraft2D(app: AppContext): void {
     if (label) b.append(el("span", "d2-rlab", def.label));
     else b.append(el("span", "d2-tool-label", def.label));
     b.title = `${tr(def.label)} (${[def.name, ...def.aliases].join(", ")})\n${tr(def.hint)}`;
+    if (GUIDE[def.name] && !arranging) ((b.dataset.demo = GUIDE[def.name]), b.setAttribute("aria-label", def.label));
     if (slot) Object.assign(b.dataset, { where: slot.where, gi: String(slot.gi), ii: String(slot.ii), name: head.name });
     if (fam && !arranging) {
       const v = el("span", "d2-variant", "▾");
@@ -2694,7 +2833,7 @@ export function openDraft2D(app: AppContext): void {
         if (!moving) {
           if (Math.hypot(dx, dy) < 24) return;
           moving = true;
-          setPal(n, { float: true, x: from.ox + dx, y: from.oy + dy, w: Math.min(r.width, 360), h: Math.min(r.height, 460) }, false);
+          setPal(n, { float: true, x: from.ox + dx, y: from.oy + dy, w: Math.max(PAL_MIN_W[n], Math.min(r.width, 420)), h: Math.min(r.height, 460) }, false);
         }
         const p = aids.pals![n];
         p.x = Math.round(Math.max(0, Math.min(wr.width - 80, from.ox + dx)));
@@ -2752,7 +2891,7 @@ export function openDraft2D(app: AppContext): void {
         const x0 = ev.clientX;
         const y0 = ev.clientY;
         const move = (m: PointerEvent) => {
-          const b = resizeTarget(r0, edge, m.clientX - x0, m.clientY - y0, { minW: 220, minH: 160, maxW: wr.width - 4, maxH: wr.height - 4 });
+          const b = resizeTarget(r0, edge, m.clientX - x0, m.clientY - y0, { minW: Math.min(PAL_MIN_W[n], wr.width - 4), minH: 160, maxW: wr.width - 4, maxH: wr.height - 4 });
           Object.assign(p, { x: Math.round(Math.max(0, b.left)), y: Math.round(Math.max(0, b.top)), w: Math.round(b.width), h: Math.round(b.height) });
           Object.assign(w.style, { left: `${p.x}px`, top: `${p.y}px`, width: `${p.w}px`, height: `${p.h}px` });
         };
@@ -2768,9 +2907,14 @@ export function openDraft2D(app: AppContext): void {
       },
       true,
     );
-    // (A floating palette tapped comes to the front.)
-    w.addEventListener("pointerdown", () => w.classList.contains("float") && work.append(w));
+    // A floating palette tapped comes to the front - by its place in the stack, never by being put into the page
+    // again: a thing taken out and put back between the press and the release is given no click, and every button
+    // of a floating palette (New, ⋯, the layer switches, its own ×) did nothing.
+    w.addEventListener("pointerdown", () => w.classList.contains("float") && palToFront(n), true);
     pals[n] = { w, body, pin };
+  };
+  const palToFront = (n: PalName) => {
+    for (const k of ["props", "layers"] as PalName[]) if (pals[k]) pals[k].w.style.zIndex = k === n && aids.pals![k].float ? "9" : "";
   };
   makePal("props");
   makePal("layers");
@@ -2820,9 +2964,15 @@ export function openDraft2D(app: AppContext): void {
     for (const n of ["props", "layers"] as PalName[]) {
       const st = aids.pals![n];
       const { w, pin } = pals[n];
-      pin.innerHTML = st.float ? DOCK_ICON : FLOAT_ICON;
-      pin.title = tr(st.float ? "Dock at the right" : "Float (drag the title bar anywhere)");
+      // (Laid out again with every drawing of the page: nothing is touched that is as it should be already - a
+      // button whose picture is put in again, or a palette put into the page again, while it is pressed gets no click.)
+      if (pin.dataset.float !== String(st.float)) {
+        pin.dataset.float = String(st.float);
+        pin.innerHTML = st.float ? DOCK_ICON : FLOAT_ICON;
+        pin.title = tr(st.float ? "Dock at the right" : "Float (drag the title bar anywhere)");
+      }
       w.classList.toggle("float", st.float);
+      if (!st.float) w.style.zIndex = "";
       if (!st.open) {
         w.remove();
         continue;
@@ -2831,7 +2981,8 @@ export function openDraft2D(app: AppContext): void {
         // (Kept on screen when the window got smaller.)
         const x = Math.max(0, Math.min(Math.max(0, wr.width - 120), st.x));
         const y = Math.max(0, Math.min(Math.max(0, wr.height - 60), st.y));
-        Object.assign(w.style, { left: `${x}px`, top: `${y}px`, width: `${st.w}px`, height: `${st.h}px` });
+        // (One kept narrower than its rows - from before - is as wide as they need.)
+        Object.assign(w.style, { left: `${x}px`, top: `${y}px`, width: `${Math.max(Math.min(PAL_MIN_W[n], wr.width - 8), st.w)}px`, height: `${st.h}px` });
         if (w.parentElement !== work) work.append(w);
       } else {
         Object.assign(w.style, { left: "", top: "", width: "", height: "" });
@@ -2840,18 +2991,63 @@ export function openDraft2D(app: AppContext): void {
     }
     // Docked: Properties first, Layers under it (the line between them pulled up or down shares the height).
     const both = pals.props.w.parentElement === side && pals.layers.w.parentElement === side;
-    if (both) side.append(pals.props.w, sideSplit, pals.layers.w);
-    else sideSplit.remove();
+    if (both) {
+      const order = [...side.children].filter((c) => c !== sideEdge);
+      if (order[0] !== pals.props.w || order[1] !== sideSplit || order[2] !== pals.layers.w) side.append(pals.props.w, sideSplit, pals.layers.w);
+    } else if (sideSplit.isConnected) sideSplit.remove();
     const k = aids.split ?? 0.5;
     pals.props.w.style.flex = both ? `${k} 1 0` : "";
     pals.layers.w.style.flex = both ? `${1 - k} 1 0` : "";
     if (aids.sideW) side.style.width = `${Math.round(Math.min(aids.sideW, Math.max(240, innerWidth * 0.6)))}px`;
-    side.prepend(sideEdge);
+    if (side.firstElementChild !== sideEdge) side.prepend(sideEdge);
     side.hidden = !side.querySelector(".d2-pal");
   };
   window.addEventListener("resize", () => back.isConnected && layoutPals());
+  /**
+   * A button of the workspace held down (in a palette, on the bar, on the ribbon), until its click has been given:
+   * what the palettes and the bar show is not built again under it. The drawing is drawn again for many reasons - a
+   * value typed in Properties is taken the moment another button is pressed - and a button built again between the
+   * press and the release is another button: the click was lost, and the button seemed dead "now and then".
+   */
+  let uiHeld = false;
+  let uiStale = false;
+  const uiFlush = () => {
+    if (!uiStale || uiHeld) return;
+    uiStale = false;
+    if (back.isConnected) refreshSide();
+  };
+  const uiRelease = () => {
+    if (!uiHeld) return;
+    uiHeld = false;
+    uiFlush();
+  };
+  back.addEventListener(
+    "pointerdown",
+    (e) => {
+      const t = e.target as Element | null;
+      uiHeld = e.button === 0 && !!t && !svg.contains(t) && !!t.closest?.("button, .d2-pal, .d2-bar, .d2-ribbon, .d2-status");
+    },
+    true,
+  );
+  // (The click itself: its own handlers find the palettes free to build what they change - what was put off comes after them.)
+  back.addEventListener(
+    "click",
+    () => {
+      if (!uiHeld) return;
+      uiHeld = false;
+      if (uiStale) window.setTimeout(uiFlush, 0);
+    },
+    true,
+  );
+  const uiUp = () => window.setTimeout(uiRelease, 0);
+  window.addEventListener("pointerup", uiUp, true);
+  window.addEventListener("pointercancel", uiUp, true);
+  // (Let go outside the window: the next move with no button down says so.)
+  back.addEventListener("pointermove", (e) => uiHeld && !e.buttons && uiRelease(), true);
   const refreshSide = () => {
     layoutPals();
+    if (uiHeld) return void (uiStale = true);
+    uiStale = false;
     refreshBar();
     if (palOpen("layers")) renderLayers();
     if (palOpen("props")) renderProps();
@@ -2887,6 +3083,8 @@ export function openDraft2D(app: AppContext): void {
       Object.assign(l, patch);
     });
   let layerFilter = "";
+  /** The layers listed again - after the press, when a button of the workspace is held (see uiHeld). */
+  const redrawLayers = () => (uiHeld ? void (uiStale = true) : renderLayers());
   /** Each listed layer's rename in its place (F2: the current one's). */
   const renamers = new Map<string, () => void>();
   const renderLayers = () => {
@@ -2930,10 +3128,11 @@ export function openDraft2D(app: AppContext): void {
           done = true;
           const v = inp.value.trim();
           if (keep && v && v !== l.name) {
-            if (doc().layers.some((x) => x.name === v)) return void (app.ui.toast(`${tr("There is a layer of that name already")}: ${v}`, "error"), renderLayers());
+            if (doc().layers.some((x) => x.name === v)) return void (app.ui.toast(`${tr("There is a layer of that name already")}: ${v}`, "error"), redrawLayers());
             return putLayer(l.name, { name: v });
           }
-          renderLayers();
+          // (The name left by pressing another button of the palette: that button is not built again under the press.)
+          redrawLayers();
         };
         inp.addEventListener("keydown", (e) => {
           e.stopPropagation();
@@ -3048,7 +3247,8 @@ export function openDraft2D(app: AppContext): void {
     head.append(el("span", "d2-side-title", sel.length ? `${sel.length === 1 ? tr(KIND[sel[0].t] ?? sel[0].t) : `${sel.length} ${tr("objects")}`}` : ""));
     if (sel.length) pBody.append(head);
     if (!sel.length) {
-      if (running) pBody.append(el("div", "d2-side-note", `${tr(running.label)}: ${tr(TOOL_NOTE[running.name] ?? "click or drag to draw; the length and the angle are typed in mm and degrees in the boxes by the line. Esc puts the tool away.")}`));
+      // (A drawing tool: how drawing goes; any other tool: its own few words - not "click or drag to draw".)
+      if (running) pBody.append(el("div", "d2-side-note", `${tr(running.label)}: ${tr(TOOL_NOTE[running.name] ?? (running.group === "Draw" ? "click or drag to draw; the length and the angle are typed in mm and degrees in the boxes by the line. Esc puts the tool away." : running.hint))}`));
       if (running?.name === "HATCH") hatchSettings();
       else pBody.append(el("div", "d2-side-note", "Nothing picked. Tap objects (or drag a window: left to right takes what is wholly inside; right to left, what it touches). Their properties show here."));
       drawingSettings();
@@ -3211,9 +3411,10 @@ export function openDraft2D(app: AppContext): void {
           const r = b.getBoundingClientRect();
           app.ui.menu(r.left, r.bottom, HATCH_NAMES.map(([k, name]): MenuRow => ({ label: name, checked: e.pattern === k, run: () => commit((dd) => void (dd.ents = dd.ents.map((x) => (x.id === e.id ? ({ ...x, pattern: k } as Ent2D) : x)))) })));
         });
-        row("Pattern", pat);
-        numRow("Scale", e.scale, (s) => (s > 0 ? { ...e, scale: s } : null));
-        numRow("Angle", e.angle * R, (a) => ({ ...e, angle: a / R }));
+        // ("Pattern" alone is an array of copies in other languages.)
+        row("Hatch pattern", pat);
+        numRow("Pattern scale", e.scale, (s) => (s > 0 ? { ...e, scale: s } : null));
+        numRow("Pattern angle", e.angle * R, (a) => ({ ...e, angle: a / R }));
         pBody.append(info("Area", areaOf(e)?.area ?? 0));
       } else if (e.t === "insert") {
         pBody.append(info("Block", e.block));
@@ -3277,8 +3478,9 @@ export function openDraft2D(app: AppContext): void {
       r.append(el("span", "d2-prop-k", label), i);
       pBody.append(r);
     };
-    num("Scale", (mem.hScale as number) ?? 1, (x) => x > 0 && (mem.hScale = x));
-    num("Angle", (((mem.hAng as number) ?? 0) * 180) / Math.PI, (x) => (mem.hAng = (x * Math.PI) / 180));
+    // (Named for what they are: "Scale" alone is the Scale tool's name, and read as that in other languages.)
+    num("Pattern scale", (mem.hScale as number) ?? 1, (x) => x > 0 && (mem.hScale = x));
+    num("Pattern angle", (((mem.hAng as number) ?? 0) * 180) / Math.PI, (x) => (mem.hAng = (x * Math.PI) / 180));
   };
   const info = (label: string, v: number | string, digits = 4) => {
     const r = el("div", "d2-prop");
@@ -3538,9 +3740,12 @@ export function openDraft2D(app: AppContext): void {
     findIn.focus({ preventScroll: true });
   };
   const closeFinder = () => {
+    const was = !finder.hidden;
     finder.hidden = true;
     findIn.value = "";
     if (document.activeElement === findIn) findIn.blur();
+    // (The box of a number kept beside a point takes the keys again.)
+    if (was && pending?.kind === "side" && pending.o.value !== false) window.setTimeout(() => pending?.kind === "side" && (dynA.i.focus({ preventScroll: true }), dynA.i.select()), 0);
   };
   const renderFind = () => {
     const t = findIn.value.trim();
@@ -3549,7 +3754,9 @@ export function openDraft2D(app: AppContext): void {
     if (t) {
       const best = keyword(t, kws);
       const lower = t.toLowerCase();
-      const opts = kws.filter((k) => k === best || k.toLowerCase().startsWith(lower) || kwLabel(k).toLowerCase().startsWith(lower));
+      // (The option the letters typed choose comes first - Enter takes it. It stood where the tool lists it: in a
+      // language where other options' names begin with the same letter, Enter took one of those instead.)
+      const opts = [...(best ? [best] : []), ...kws.filter((k) => k !== best && (k.toLowerCase().startsWith(lower) || kwLabel(k).toLowerCase().startsWith(lower)))];
       for (const k of opts) found.push({ label: kwLabel(k), sub: tr("option"), run: () => answerKeyword(k) });
       for (const c of suggest(t)) found.push({ label: tr(c.label), sub: [c.name, ...c.aliases].join(" "), run: () => void runCommand(c) });
     }
@@ -3650,6 +3857,15 @@ export function openDraft2D(app: AppContext): void {
       e.preventDefault();
       return openWheel2D();
     }
+    // A number kept beside a point (OFFSET's distance), its box out of focus: the digit starts it again.
+    if (pending?.kind === "side" && pending.o.value !== false && /^[0-9.,\-+(]$/.test(k)) {
+      e.preventDefault();
+      dynA.i.value = k;
+      dynA.i.focus({ preventScroll: true });
+      dynA.i.setSelectionRange(1, 1);
+      dynA.i.dispatchEvent(new Event("input"));
+      return;
+    }
     // A size: into the box by the pointer (the length first, then the angle; X then Y).
     const m = dynMode();
     if (m && /^[0-9.,\-+(@#<]$/.test(k)) {
@@ -3671,6 +3887,13 @@ export function openDraft2D(app: AppContext): void {
     }
   };
   window.addEventListener("keydown", onKey, true);
+  const onShift = (e: KeyboardEvent) => {
+    if (e.key !== "Shift" || shiftDown === (e.type === "keydown")) return;
+    shiftDown = e.type === "keydown";
+    if (pending?.kind === "pick" && back.isConnected) renderOverlay();
+  };
+  window.addEventListener("keydown", onShift, true);
+  window.addEventListener("keyup", onShift, true);
   /** Where the mouse was last over 2D design (S opens the wheel there). */
   let lastAt: [number, number] = [innerWidth / 2, innerHeight / 2];
   back.addEventListener("pointermove", (e) => (lastAt = [e.clientX, e.clientY]));
@@ -3720,6 +3943,10 @@ export function openDraft2D(app: AppContext): void {
   function close() {
     if (running) cancel();
     window.removeEventListener("keydown", onKey, true);
+    window.removeEventListener("keydown", onShift, true);
+    window.removeEventListener("keyup", onShift, true);
+    window.removeEventListener("pointerup", uiUp, true);
+    window.removeEventListener("pointercancel", uiUp, true);
     off();
     resize.disconnect();
     document.getElementById("d2-hidden-style")?.remove();
@@ -3755,6 +3982,13 @@ export function trPrompt(prompt: string): string {
   if (!m || !m[1]) return whole;
   return tr(m[1]) + m[2].replace(/\(([^)]*)\)/g, (_a, x: string) => `(${tr(x)})`);
 }
+/** The letters that choose an option when typed (Close: C, pAth: A, First point: F) - none when another option has the same. */
+const kwKey = (k: string, kws: string[]): string => {
+  const caps = (x: string) => x.replace(/[^A-Z0-9]/g, "");
+  const own = caps(k);
+  if (!own || !/[a-z]/.test(k.slice(1))) return "";
+  return kws.filter((x) => caps(x) === own).length === 1 ? own : "";
+};
 /** A keyword as shown: its own translation ("2D Pattern"), else the word's. */
 const kwLabel = (k: string): string => {
   const own = tr(`2D ${k}`);

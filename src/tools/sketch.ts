@@ -19,6 +19,7 @@ import { Gimbal, IN_PLANE, type GimbalPart } from "./gimbal";
 import { choiceMenu, curvesNear } from "./selectOther";
 import { combNote, combsOf, sketchCurvePoints } from "./combTool";
 import { tr } from "../i18n";
+import { SCENE } from "../theme";
 import { buildConstraints, CONSTRAINT_BUTTONS, constraintGlyph, ConstraintGlyphs, dimOf, distanceOf, equalKept, existingConstraints, letGoOfMoved, setDim, takenOff } from "./sketchConstraints";
 import { OSNAP_LIST, settings, type Osnap } from "../settings";
 import type { AutoTag } from "../ui/autoSizes";
@@ -383,6 +384,10 @@ type Spot = { p: Vec3; body: string };
 export class SketchTool implements Tool {
   readonly id = "sketch";
   private phase: "plane" | "draw";
+  /** Being drawn in (its tools are on the line) - not still waiting for where to draw. */
+  get drawing(): boolean {
+    return this.phase === "draw";
+  }
   private kind: Kind = "line";
   private sketchId: string | null;
   private plane: PlaneDef | null;
@@ -483,7 +488,7 @@ export class SketchTool implements Tool {
   /** Live edit of geometry: dragging points/curves, or the sketch gimbal. */
   private sdrag:
     | { kind: "points"; from: Vec2; refs: DragRef[] }
-    | { kind: "gimbal"; part: GimbalPart; from: ToolPointer; refs: DragRef[]; center: Vec2; last: { d: Vec2; ang: number } }
+    | { kind: "gimbal"; part: GimbalPart; from: ToolPointer; refs: DragRef[]; center: Vec2; last: { d: Vec2; ang: number }; /** Move: how far the curves had come before this drag (see moveDone). */ before: { d: Vec2; ang: number } }
     | { kind: "pivot"; line: string }
     /** Points of a spline pulled off the sketch's plane (the gimbal's third arrow): each one's height as it began. */
     | { kind: "lift"; from: ToolPointer; origin: Vec3; pts: { e: string; i: number; z0: number }[]; dz: number }
@@ -747,6 +752,9 @@ export class SketchTool implements Tool {
     this.bdMat = null;
     if (this.overlapMat) this.app.view.releaseLineMaterial(this.overlapMat);
     this.overlapMat = null;
+    this.clearPreviewJoin();
+    for (const m of [this.trimMaskMat, this.trimCutMat]) if (m) this.app.view.releaseLineMaterial(m);
+    this.trimMaskMat = this.trimCutMat = null;
     this.clearQuick();
     this.closePickBox();
     this.dropOffsetGrip();
@@ -824,6 +832,8 @@ export class SketchTool implements Tool {
     this.showSelection();
     this.refreshConstraintUI();
     this.refreshGapDims();
+    // (Move's numbers are counted from where the curves were picked: undone or done again, they are counted anew.)
+    if (this.kind === "move" && this.phase === "draw" && !this.sdrag) this.showMoved();
   }
 
   private listening = false;
@@ -1961,7 +1971,7 @@ export class SketchTool implements Tool {
     if (kind === "patternCircular" || kind === "rotate") this.edit.pivot = undefined;
     // Move starts from nothing (it shared ΔX with the linear pattern's spacing:
     // an ellipse only meant to be turned 20° also moved 10 across).
-    if (kind === "move") ((this.edit.dx = 0), (this.edit.dy = 0), (this.edit.moveRot = 0));
+    if (kind === "move") ((this.edit.dx = 0), (this.edit.dy = 0), (this.edit.moveRot = 0), (this.moveDone = null));
     // A linear pattern starts with its first copy just clear of the selection.
     if (kind === "patternLinear") this.autoPatternSpacing();
     // Text, no size typed yet: a twentieth of the height of what the view shows (10 mm letters on a sketch two
@@ -2674,9 +2684,10 @@ export class SketchTool implements Tool {
         );
         items.push(
           // Exact moves (dragging is all a finger can do otherwise).
-          { type: "number", label: "ΔX", value: this.edit.dx, kind: "length", onInput: (v) => ((this.edit.dx = v), this.refreshPreview()) },
-          { type: "number", label: "ΔY", value: this.edit.dy, kind: "length", onInput: (v) => ((this.edit.dy = v), this.refreshPreview()) },
-          { type: "number", label: "Rotate", value: this.edit.moveRot, kind: "angle", onInput: (v) => ((this.edit.moveRot = v), this.refreshPreview()) },
+          // (Counted, as the window's, from where the curves were picked: see moveDone.)
+          { type: "number", label: "ΔX", value: this.moveTotals().dx, kind: "length", onInput: (v) => ((this.edit.dx = v - this.movedSoFar().d[0]), this.refreshPreview()) },
+          { type: "number", label: "ΔY", value: this.moveTotals().dy, kind: "length", onInput: (v) => ((this.edit.dy = v - this.movedSoFar().d[1]), this.refreshPreview()) },
+          { type: "number", label: "Rotate", value: this.moveTotals().rot, kind: "angle", onInput: (v) => ((this.edit.moveRot = v - this.movedSoFar().ang), this.refreshPreview()) },
           { type: "toggle", label: "Copy", value: this.edit.copy, onChange: (v) => ((this.edit.copy = v), this.updatePanel()) },
           apply(`Apply (${selCount})`, () => this.applyTransform()),
         );
@@ -3880,7 +3891,7 @@ export class SketchTool implements Tool {
     const refs = this.joinCorners(this.dragRefs(this.selected, this.selPts));
     if (!refs.length) return false;
     const c = toPlane(this.plane!, this.gimbal.origin);
-    this.sdrag = { kind: "gimbal", part, from: p, refs, center: c, last: { d: [0, 0], ang: 0 } };
+    this.sdrag = { kind: "gimbal", part, from: p, refs, center: c, last: { d: [0, 0], ang: 0 }, before: this.movedSoFar() };
     this.startDragSnap(refs);
     this.gimbal.setHot(part);
     return true;
@@ -4079,6 +4090,46 @@ export class SketchTool implements Tool {
       this.clearOverlays();
       this.drawGhosts(this.dragBase.filter((e) => this.selected.has(e.id)), 0xc9d3e6);
     }
+    // Move / Rotate: its window and the line at the bottom say how far, as it goes.
+    if (this.kind === "move") this.showMoved();
+  }
+
+  /**
+   * Move / Rotate: how far the picked curves have come by the handle since they were picked - across, up, and turned
+   * (degrees). The numbers of its window and of the line at the bottom are counted from there: a handle dragged, they
+   * follow it as it goes and stay at where it was let go; a number typed is where the curves are to be, in all. Kept
+   * with what the curves were when it was noted: changed any other way since (undone, other curves picked), it is
+   * nothing again.
+   */
+  private moveDone: { sig: string; d: Vec2; ang: number } | null = null;
+  private moveSig(): string {
+    return `${JSON.stringify(this.entities.filter((e) => this.selected.has(e.id)))}|${JSON.stringify(this.selPts)}`;
+  }
+  private movedSoFar(): { d: Vec2; ang: number } {
+    const m = this.moveDone;
+    return m && this.kind === "move" && m.sig === this.moveSig() ? { d: m.d, ang: m.ang } : { d: [0, 0], ang: 0 };
+  }
+  /** A handle let go in Move: what it did is added to how far the curves have come. */
+  private noteMoved(before: { d: Vec2; ang: number }, last: { d: Vec2; ang: number }): void {
+    if (this.kind !== "move") return void (this.moveDone = null);
+    this.moveDone = { sig: this.moveSig(), d: [before.d[0] + last.d[0], before.d[1] + last.d[1]], ang: before.ang + (last.ang * 180) / Math.PI };
+  }
+  /** The numbers Move shows: how far the curves have come, the drag under way, and what is typed to go further. */
+  private moveTotals(): { dx: number; dy: number; rot: number } {
+    const dr = this.sdrag?.kind === "gimbal" ? this.sdrag : null;
+    const done = dr ? dr.before : this.movedSoFar();
+    const tidy = (v: number) => (Math.abs(v) < 1e-9 ? 0 : v);
+    return { dx: tidy(done.d[0] + (dr?.last.d[0] ?? 0) + this.edit.dx), dy: tidy(done.d[1] + (dr?.last.d[1] ?? 0) + this.edit.dy), rot: tidy(done.ang + (dr ? (dr.last.ang * 180) / Math.PI : 0) + this.edit.moveRot) };
+  }
+  /** Those numbers put into the window's boxes and the line's as they are (a box being typed in is left alone). */
+  private showMoved(): void {
+    const t = this.moveTotals();
+    this.moveDlg?.querySelectorAll<HTMLInputElement>("input[data-k]").forEach((i) => {
+      if (document.activeElement === i) return;
+      const k = i.dataset.k as "dx" | "dy" | "rot";
+      i.value = trimNum(k === "rot" ? t.rot : toDisplay(t[k]), 4);
+    });
+    this.app.ui.updatePanelValues([t.dx, t.dy, t.rot]);
   }
 
   /** Live: pull the given points to new places; constraints keep the rest consistent. */
@@ -4214,6 +4265,7 @@ export class SketchTool implements Tool {
       this.updatePanel();
       return this.refreshGimbal();
     }
+    const gdrag = this.sdrag?.kind === "gimbal" ? this.sdrag : null;
     // The point moved from goes along with the curves (the gimbal stays on it); a target set before is done with.
     if (this.sdrag?.kind === "gimbal" && this.edit.moveFrom && !copyMode.on) {
       const [dx, dy] = this.sdrag.last.d;
@@ -4240,7 +4292,10 @@ export class SketchTool implements Tool {
       this.selected = new Set(copies.map((e) => e.id));
       this.selPts = [];
       this.gimbal?.setHot(null);
-      return this.selectionChanged();
+      this.selectionChanged();
+      // (Move's numbers: how far the copy is from what it was copied from.)
+      if (gdrag) (this.noteMoved(gdrag.before, gdrag.last), this.updatePanel());
+      return;
     }
     if (this.sdrag?.kind === "pivot") {
       this.sdrag = null;
@@ -4267,6 +4322,8 @@ export class SketchTool implements Tool {
     // One undo step for the whole drag.
     this.gimbal?.setHot(null);
     this.refreshGimbal();
+    // Move's numbers stay at where the handle was let go.
+    if (gdrag && this.kind === "move") (this.noteMoved(gdrag.before, gdrag.last), this.updatePanel());
   }
 
   /** The sketch gimbal sits at the centre of the selection (Select tool only). */
@@ -7343,17 +7400,39 @@ export class SketchTool implements Tool {
       }
       if (run.length > 1) runs.push(run);
     }
-    for (const poly of runs) {
-      const line = new Line(new BufferGeometry().setFromPoints(poly.map((q) => sketchToWorld(this.plane!, q, 0.04))), new LineDashedMaterial({ color: 0xff4d4f, dashSize: wpp * 5, gapSize: wpp * 3, depthTest: false }));
+    // Drawn wide and over the line's own highlight: a hair-thin line under the wide lit one was not seen at all.
+    // First a band in the view's own colour that hides the line there, then the red dashes on it - the piece reads
+    // as going, the rest of the line as staying.
+    const at: number[] = [];
+    for (const poly of runs) for (let i = 0; i + 1 < poly.length; i++) at.push(...sketchToWorld(this.plane!, poly[i], 0.04).toArray(), ...sketchToWorld(this.plane!, poly[i + 1], 0.04).toArray());
+    if (!at.length) return;
+    // (Drawn with the see-through things, as the sketch's own lines are: those come after everything else, whatever
+    // its order - and the sketch's line lay over its own preview.)
+    if (!this.trimMaskMat) {
+      this.trimMaskMat = this.app.view.lineMaterial(SCENE.background, 8);
+      this.trimMaskMat.transparent = true;
+    }
+    if (!this.trimCutMat) {
+      this.trimCutMat = this.app.view.lineMaterial(0xff4d4f, 3.5);
+      this.trimCutMat.transparent = true;
+      this.trimCutMat.dashed = true;
+    }
+    this.trimCutMat.dashSize = wpp * 8;
+    this.trimCutMat.gapSize = wpp * 5;
+    for (const [mat, order] of [[this.trimMaskMat, 11], [this.trimCutMat, 12]] as const) {
+      const line = new LineSegments2(new LineSegmentsGeometry().setPositions(at), mat);
       line.computeLineDistances();
-      line.renderOrder = 11;
+      line.renderOrder = order;
       this.joinPreview.push(line);
       this.app.view.overlay.add(line);
     }
     this.app.view.requestRender();
   }
+  /** Trim's preview: the band that hides the line where it would be cut, and the red dashes on it. */
+  private trimMaskMat: LineMaterial | null = null;
+  private trimCutMat: LineMaterial | null = null;
 
-  private joinPreview: Line[] = [];
+  private joinPreview: (Line | LineSegments2)[] = [];
   /** With the next commit, in the same step: what the other steps become (see followSplit). */
   private alsoFeatures: (<T extends { id: string }>(fs: T[]) => T[]) | null = null;
 
@@ -8092,9 +8171,12 @@ export class SketchTool implements Tool {
       row("From", btn(this.edit.picking === "moveFrom" ? "Tap a point…" : at(this.edit.moveFrom) || "Tap a point", this.edit.picking === "moveFrom", () => this.pickMovePoint("moveFrom")));
       row("To", btn(this.edit.picking === "moveTo" ? "Tap a point…" : at(this.edit.moveTo) || "Tap a point", this.edit.picking === "moveTo", () => this.pickMovePoint(this.edit.moveFrom ? "moveTo" : "moveFrom")));
     }
-    row("X distance", num(this.edit.dx, "length", (v) => (this.edit.dx = v)));
-    row("Y distance", num(this.edit.dy, "length", (v) => (this.edit.dy = v)));
-    row("Angle", num(this.edit.moveRot, "angle", (v) => (this.edit.moveRot = v)));
+    // (How far in all: what the handle has done and what is typed to go further - a number typed is where to, in all.)
+    const tot = this.moveTotals();
+    const keyed = (i: HTMLInputElement, k: "dx" | "dy" | "rot") => ((i.dataset.k = k), i);
+    row("X distance", keyed(num(tot.dx, "length", (v) => (this.edit.dx = v - this.movedSoFar().d[0])), "dx"));
+    row("Y distance", keyed(num(tot.dy, "length", (v) => (this.edit.dy = v - this.movedSoFar().d[1])), "dy"));
+    row("Angle", keyed(num(tot.rot, "angle", (v) => (this.edit.moveRot = v - this.movedSoFar().ang)), "rot"));
     const copy = document.createElement("input");
     copy.type = "checkbox";
     copy.checked = this.edit.copy;

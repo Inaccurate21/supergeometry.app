@@ -197,6 +197,148 @@ export function trimmedPart(e: Ent2D, cutters: Ent2D[], q: V2, blocks: Record<st
   if (lo <= 1e-9 && hi >= L - 1e-9) return null;
   return fromPieces(pathRange(walksOf(e), lo, hi), like);
 }
+/**
+ * TRIM worked out: the stretch of `e` that a pick at q takes away, as distances along it. On a closed object the
+ * stretch may start below 0 or end past its length (it goes round the start). `whole`: nothing crosses it there, so
+ * all of it is what would go. Null: not a thing with a path to cut.
+ */
+export function trimSpan(e: Ent2D, cutters: Ent2D[], q: V2, blocks: Record<string, Block2D> = {}): { lo: number; hi: number; whole: boolean } | null {
+  const L = pathLength(e);
+  if (!(L > 1e-9)) return null;
+  const s = along(e, q);
+  const closed = isClosed(e);
+  const xs = crossAlong(e, cutters, blocks).filter((x) => closed || (x > 1e-7 && x < L - 1e-7));
+  if (closed) {
+    // (One crossing on a closed path parts nothing from nothing: the whole of it.)
+    if (xs.length < 2 || xs[xs.length - 1] - xs[0] < 1e-7) return { lo: 0, hi: L, whole: true };
+    const below = xs.filter((x) => x <= s);
+    const above = xs.filter((x) => x > s);
+    return { lo: below.length ? below[below.length - 1] : xs[xs.length - 1] - L, hi: above.length ? above[0] : xs[0] + L, whole: false };
+  }
+  const below = xs.filter((x) => x < s);
+  const above = xs.filter((x) => x > s);
+  const lo = below.length ? below[below.length - 1] : 0;
+  const hi = above.length ? above[0] : L;
+  return { lo, hi, whole: lo <= 1e-9 && hi >= L - 1e-9 };
+}
+
+/** The stretch of `e` from lo to hi along it as an object of its own (what TRIM shows before it cuts; see trimSpan for lo and hi). */
+export function spanPart(e: Ent2D, lo: number, hi: number): Ent2D | null {
+  const L = pathLength(e);
+  if (!(L > 1e-9)) return null;
+  if (hi - lo >= L - 1e-9) return { ...e, id: "_" };
+  const like = propsOf(e);
+  if (e.t === "circle") return { id: "_", ...like, t: "arc", c: e.c, r: e.r, a0: norm(lo / e.r), a1: norm(hi / e.r) };
+  const ps = walksOf(e);
+  const part = lo < 0 ? [...pathRange(ps, lo + L, L), ...pathRange(ps, 0, hi)] : hi > L ? [...pathRange(ps, lo, L), ...pathRange(ps, 0, hi - L)] : pathRange(ps, lo, hi);
+  const out = fromPieces(part, like);
+  return out ? { ...out, id: "_" } : null;
+}
+
+/**
+ * An object with several stretches taken out of it at once - each as trimSpan gives it, all measured along the
+ * object as it is now (cut one after another they would each be measured along what the last cut left). What is
+ * left of it: none, one or several objects.
+ */
+export function cutOutMany(e: Ent2D, cuts: [number, number][]): Ent2D[] {
+  if (e.t === "ellipse" || e.t === "spline") {
+    // (As short straight runs: a polyline - as cutOut has them.)
+    const pts = e.t === "spline" ? splinePoints(e.pts, e.closed) : piecesOf(e).map((p) => pieceStart(p)).concat(e.a0 === undefined ? [] : [ellipseAt(e, e.a1 ?? 0)]);
+    return cutOutMany({ ...e, t: "pline", pts, closed: isClosed(e) } as Ent2D, cuts);
+  }
+  const like = propsOf(e);
+  const ps = walksOf(e);
+  const L = ps.reduce((s, w) => s + pieceLen(w.p), 0);
+  if (!(L > 1e-9)) return [e];
+  const closed = isClosed(e);
+  // Each cut inside 0…L (one round a closed object's start: as two), then those that touch as one.
+  const flat: [number, number][] = [];
+  for (const c of cuts) {
+    let [a, b] = c[0] <= c[1] ? c : [c[1], c[0]];
+    if (b - a >= L - 1e-9) return [];
+    if (!closed) {
+      flat.push([Math.max(0, a), Math.min(L, b)]);
+      continue;
+    }
+    while (a < 0) (a += L), (b += L);
+    while (a >= L) (a -= L), (b -= L);
+    if (b > L) flat.push([a, L], [0, b - L]);
+    else flat.push([a, b]);
+  }
+  flat.sort((x, y) => x[0] - y[0]);
+  const gone: [number, number][] = [];
+  for (const c of flat) {
+    if (c[1] - c[0] <= 1e-9) continue;
+    const last = gone[gone.length - 1];
+    if (last && c[0] <= last[1] + 1e-9) last[1] = Math.max(last[1], c[1]);
+    else gone.push([c[0], c[1]]);
+  }
+  if (!gone.length) return [e];
+  const keeps: [number, number][] = [];
+  let at = 0;
+  for (const [a, b] of gone) {
+    if (a - at > 1e-9) keeps.push([at, a]);
+    at = b;
+  }
+  if (L - at > 1e-9) keeps.push([at, L]);
+  const out: Ent2D[] = [];
+  const put = (x: Ent2D | null) => {
+    if (!x) return;
+    // (An arc's pieces are of its own circle exactly.)
+    if (e.t === "arc" && x.t === "arc") Object.assign(x, { c: e.c, r: e.r });
+    out.push(x);
+  };
+  // A closed object kept across its start: its last stretch and its first are one piece.
+  if (closed && keeps.length >= 2 && keeps[0][0] <= 1e-9 && keeps[keeps.length - 1][1] >= L - 1e-9) {
+    const first = keeps.shift()!;
+    const last = keeps.pop()!;
+    if (e.t === "circle") put({ id: entId(), ...like, t: "arc", c: e.c, r: e.r, a0: norm(last[0] / e.r), a1: norm(first[1] / e.r) });
+    else put(fromPieces([...pathRange(ps, last[0], L), ...pathRange(ps, 0, first[1])], like));
+  }
+  for (const [a, b] of keeps) put(fromPieces(pathRange(ps, a, b), like));
+  return out;
+}
+
+/** EXTEND's preview: only the run that `longer` (what extend made of `e`) adds to it. */
+export function extensionOf(e: Ent2D, longer: Ent2D): Ent2D | null {
+  const like = propsOf(e);
+  if (e.t === "line" && longer.t === "line") {
+    if (!near(e.b, longer.b, 1e-9)) return { id: "_", ...like, t: "line", a: e.b, b: longer.b };
+    if (!near(e.a, longer.a, 1e-9)) return { id: "_", ...like, t: "line", a: longer.a, b: e.a };
+    return null;
+  }
+  if (e.t === "arc" && longer.t === "arc") {
+    if (Math.abs(norm(longer.a1 - e.a1)) > 1e-9 && Math.abs(norm(longer.a1 - e.a1) - TAU) > 1e-9) return { id: "_", ...like, t: "arc", c: e.c, r: e.r, a0: e.a1, a1: longer.a1 };
+    if (Math.abs(norm(e.a0 - longer.a0)) > 1e-9 && Math.abs(norm(e.a0 - longer.a0) - TAU) > 1e-9) return { id: "_", ...like, t: "arc", c: e.c, r: e.r, a0: longer.a0, a1: e.a0 };
+    return null;
+  }
+  if (e.t === "pline" && longer.t === "pline" && e.pts.length === longer.pts.length) {
+    const n = e.pts.length - 1;
+    if (!near(e.pts[n], longer.pts[n], 1e-9)) return { id: "_", ...like, t: "line", a: e.pts[n], b: longer.pts[n] };
+    if (!near(e.pts[0], longer.pts[0], 1e-9)) return { id: "_", ...like, t: "line", a: longer.pts[0], b: e.pts[0] };
+  }
+  return null;
+}
+
+/**
+ * Where a path dragged across the drawing (TRIM's and EXTEND's "scissors") crosses the objects: each object with
+ * each place it is crossed at, in the order the path meets them.
+ */
+export function fenceHits(ents: Ent2D[], path: V2[], blocks: Record<string, Block2D> = {}): { e: Ent2D; at: V2 }[] {
+  const out: { e: Ent2D; at: V2 }[] = [];
+  for (let i = 0; i + 1 < path.length; i++) {
+    const a = path[i];
+    const b = path[i + 1];
+    if (dist(a, b) < 1e-12) continue;
+    const seg: Piece = { k: "l", a, b };
+    const here: { e: Ent2D; at: V2; t: number }[] = [];
+    for (const e of ents) for (const p of piecesOf(e, blocks)) for (const x of crossings(p, seg)) here.push({ e, at: x, t: dist(a, x) });
+    here.sort((x, y) => x.t - y.t);
+    for (const h of here) out.push({ e: h.e, at: h.at });
+  }
+  return out;
+}
+
 /** A closed object kept from `from` round to `to` (the rest cut away across its start). */
 function reopen(e: Ent2D, from: number, to: number, L: number): Ent2D[] {
   const like = propsOf(e);

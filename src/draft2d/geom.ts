@@ -206,6 +206,19 @@ export const fmtNum = (v: number, precision: number, comma = false): string => {
 };
 
 /** Where a dimension's lines go and what it says, at its style. */
+/**
+ * Which way a linear dimension measures - across ("h") or up ("v") - by where its line is put: over or under the
+ * two points (anywhere between them) it measures across; beside them, up. Off a corner of their box: the way the
+ * pointer is further out; inside the box: by the way from their middle. (It went by the way from the middle alone:
+ * a line 80 long with its dimension put 15 under it and 20 off its middle was measured up - "0".)
+ */
+export function linearDir(a: V2, b: V2, at: V2): "h" | "v" {
+  const outX = Math.max(0, Math.min(a[0], b[0]) - at[0], at[0] - Math.max(a[0], b[0]));
+  const outY = Math.max(0, Math.min(a[1], b[1]) - at[1], at[1] - Math.max(a[1], b[1]));
+  if (Math.abs(outX - outY) > 1e-12) return outY > outX ? "h" : "v";
+  return Math.abs(at[1] - (a[1] + b[1]) / 2) > Math.abs(at[0] - (a[0] + b[0]) / 2) ? "h" : "v";
+}
+
 export function dimDrawn(e: Ent2D & { t: "dim" }, st: DimStyle2D): DimDrawn {
   const k = st.scale || 1;
   const h = (e.h ?? st.text) * k;
@@ -224,7 +237,7 @@ export function dimDrawn(e: Ent2D & { t: "dim" }, st: DimStyle2D): DimDrawn {
     let u: V2;
     if (e.kind === "aligned") u = unit(sub(e.b, e.a));
     else {
-      const dir = e.dir ?? (Math.abs(e.at[1] - (e.a[1] + e.b[1]) / 2) > Math.abs(e.at[0] - (e.a[0] + e.b[0]) / 2) ? "h" : "v");
+      const dir = e.dir ?? linearDir(e.a, e.b, e.at);
       u = dir === "h" ? [1, 0] : [0, 1];
     }
     const n = perp(u);
@@ -470,10 +483,15 @@ export function boxOf(e: Ent2D, blocks: Record<string, Block2D> = {}, st?: DimSt
   return Number.isFinite(lo[0]) ? [lo, hi] : null;
 }
 
-/** How far a point is from an object (inside a text's box, a table, a solid hatch: 0). */
+/** How far a point is from an object (inside a text's box, a table, a picture, a hatch: 0). */
 export function distTo(e: Ent2D, q: V2, blocks: Record<string, Block2D> = {}, st?: DimStyle2D): number {
-  if (e.t === "text" || (e.t === "hatch" && e.pattern === "solid") || e.t === "table" || e.t === "image") {
-    const poly = e.t === "text" ? textBox(e) : e.t === "hatch" ? e.loops[0] : (() => {
+  // A hatch of any pattern is where it is drawn - inside its outline, outside its islands. (Only a solid one was:
+  // a hatch of lines could be taken by its outline alone, which is the outline of the shape it fills - that shape
+  // was picked instead, and the hatch could not be picked at all to change it.)
+  if (e.t === "hatch") {
+    if (e.loops.filter((l) => inPoly(q, l)).length % 2 === 1) return 0;
+  } else if (e.t === "text" || e.t === "table" || e.t === "image") {
+    const poly = e.t === "text" ? textBox(e) : (() => {
       const b = boxOf(e, blocks, st)!;
       return [b[0], [b[1][0], b[0][1]], b[1], [b[0][0], b[1][1]]] as V2[];
     })();

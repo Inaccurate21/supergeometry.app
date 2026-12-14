@@ -1,0 +1,53 @@
+# Real browser tests
+
+The app driven as a person drives it: a real mouse and a real keyboard in a real browser (Chromium, by Playwright),
+on a computer's screen (1600 x 900, no touch). No function of the app is called and nothing is clicked by
+`el.click()`: every click is `page.mouse` at a point of the screen, and before it the point is checked with
+`document.elementFromPoint` - the button must really be what is under the pointer there. What happened is read off
+the page (the drawing's own SVG, the windows) or, for the 3D view, off the pixels of a screenshot.
+
+They are run by hand, not with the `tests/*.test.ts` scripts.
+
+## Running them
+
+```
+npm install --no-save playwright      # once (not a dependency of the app)
+npx playwright install chromium       # once
+
+npm run build && npx vite preview --port 5179 --host 127.0.0.1     # the app, in one terminal
+node tests/browser/24-palettes.real.mjs                            # a test, in another
+```
+
+`npx vite --port 5179 --host 127.0.0.1` (the dev server) works as well. Another address: `SG_URL=http://...`.
+
+Another browser: `SG_BROWSER=firefox` (after `npx playwright install firefox`) - each has its own ways with clicks
+and focus, and what is dead in one may answer in another. The two 2D tests run in Firefox as they are; the 3D one
+reads colours off the picture and is tuned for Chromium.
+
+Each test prints `PASS` / `FAIL` a step, writes a picture of every step and a report (`<name>.json`) into
+`test-shots/` (not kept in git), and ends with code 1 when a step failed or the page reported an error
+(`pageerror`, `console.error`). The browser has no window: nothing shows on the screen while they run.
+
+| File | What it goes through |
+|---|---|
+| `24-palettes.real.mjs` | The Layers and Properties palettes of 2D design, docked and floating - every button; the Object snaps window; a dialog moved; the print window; the two block windows |
+| `2d-tools.real.mjs` | 2D design's tools: Move and the others on what is picked already, Trim and Extend (the part lit, the scissors), Break, Offset, the question line, and 14 tools gone through without one press on it |
+| `3d.real.mjs` | Sketch: Trim lighting the piece it would cut, the wheel of shortcuts (S) edited and kept, Move's window following the handle; the same window for bodies |
+| `recheck-1-22.real.mjs` | The 22 points of release 1.10.37.0, each as its table says |
+
+## Two runs side by side
+
+`SG_TAG=before` adds `-before` to the report's and the pictures' names, `SG_SKIP=4,12` leaves steps out - to run
+the same steps against the code as it was (served at another port) and compare:
+
+```
+SG_URL=http://127.0.0.1:5180/ SG_TAG=before node tests/browser/2d-tools.real.mjs
+```
+
+## Writing one
+
+`lib.mjs` has what they share: `open()` (the browser and the page, with the page's errors collected), `start()` /
+`start2D()` (the start window and the tutorial question closed by real clicks), `click()` / `clickAt()` / `drag()`
+(real, and checked), `clickW()` / `hoverW()` / `dragW()` (at a point of the 2D drawing), `cmd()` (typed on the
+command line), `d2()` (what 2D design shows now) and `suite()` (the steps and the report). `png.mjs` reads a
+screenshot's pixels.

@@ -36,6 +36,7 @@ async function run(d: Draft2D, cmd: string, answers: unknown[], pre: string[] = 
       return { e: ent(v.pick), at: v.at };
     },
     num: async (prompt) => next(prompt) as number | string | null,
+    side: async (prompt) => next(prompt) as { p: V2; value: number } | string | null,
     text: async (prompt) => next(prompt) as string | null,
   };
   const mem: Record<string, unknown> = {};
@@ -174,11 +175,11 @@ const base = emptyDraft();
 // ---- Modify
 {
   const sq: Draft2D = { ...base, ents: [{ id: "h", layer: "0", t: "line", a: [0, 0], b: [20, 0] }, { id: "v1", layer: "0", t: "line", a: [5, -5], b: [5, 5] }, { id: "v2", layer: "0", t: "line", a: [15, -5], b: [15, 5] }] };
-  const { d } = await run(sq, "TR", [null, { pick: "h", at: [10, 0] }, null]);
+  const { d } = await run(sq, "TR", [{ pick: "h", at: [10, 0] }, null]);
   check("TRIM (every object an edge): the middle gone", only(d, "line").length === 4, only(d, "line").length);
-  const { d: d2 } = await run({ ...base, ents: [{ id: "s", layer: "0", t: "line", a: [0, 0], b: [3, 0] }, { id: "w", layer: "0", t: "line", a: [10, -5], b: [10, 5] }] }, "EX", [null, { pick: "s", at: [2.5, 0] }, null]);
+  const { d: d2 } = await run({ ...base, ents: [{ id: "s", layer: "0", t: "line", a: [0, 0], b: [3, 0] }, { id: "w", layer: "0", t: "line", a: [10, -5], b: [10, 5] }] }, "EX", [{ pick: "s", at: [2.5, 0] }, null]);
   check("EXTEND to the wall", only(d2, "line").some((l) => l.b[0] === 10));
-  const { d: d3 } = await run(sq, "O", [2, { pick: "h", at: [10, 0] }, [10, 5], null]);
+  const { d: d3 } = await run(sq, "O", [["h"], { p: [10, 5], value: 2 }, null]);
   check("OFFSET 2 up", only(d3, "line").some((l) => near(l.a[1], 2) && near(l.b[1], 2)));
   const { d: d4 } = await run(sq, "M", [[0, 0], [100, 0]], ["h"]);
   check("MOVE the picked line 100 across", only(d4, "line").find((l) => l.id === "h")!.a[0] === 100);
@@ -189,7 +190,7 @@ const base = emptyDraft();
   check("ROTATE 90° about the origin", near(r.b[0], 0) && near(r.b[1], 20), r);
   const { d: d7 } = await run(sq, "SC", [[0, 0], 2], ["h"]);
   check("SCALE ×2", only(d7, "line").find((l) => l.id === "h")!.b[0] === 40);
-  const { d: d8 } = await run(sq, "MI", [[0, 0], [0, 10], null], ["v1"]);
+  const { d: d8 } = await run(sq, "MI", [[0, 0], [0, 10]], ["v1"]);
   check("MIRROR keeps the original, adds its image", only(d8, "line").length === 4 && only(d8, "line").some((l) => near(l.a[0], -5)));
   const corner: Draft2D = { ...base, ents: [{ id: "a", layer: "0", t: "line", a: [0, 0], b: [10, 0] }, { id: "b", layer: "0", t: "line", a: [12, 2], b: [12, 10] }] };
   const { d: d9 } = await run(corner, "F", ["Radius", 2, { pick: "a", at: [5, 0] }, { pick: "b", at: [12, 8] }]);

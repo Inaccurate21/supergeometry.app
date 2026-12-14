@@ -52,7 +52,7 @@ import { OffsetEdgeOp } from "./tools/offsetEdge";
 import { faceFreeformTool } from "./tools/faceFreeform";
 import { HoleOp } from "./tools/holeOp";
 import { BossOp, LipOp, RibOp, SnapOp } from "./tools/enclosureOps";
-import { bodyCenter, ScaleEdgeOp, AxisOp, ConnectOp, EdgeOp, ExtrudeOp, FillOp, FillToPlaneOp, ThickenOp, ThreadOp, ImageOp, LoftOp, MidplaneOp, MoveFaceOp, PlaneOp, ReplaceFaceOp, ScaleFaceOp, ScaleOp, ScaleRefOp, scaleWay, RevolveOp, ShellOp, SplitOp, SweepOp, TransformOp } from "./tools/ops";
+import { bodyCenter, faceTapEdge, ScaleEdgeOp, AxisOp, ConnectOp, EdgeOp, ExtrudeOp, FillOp, FillToPlaneOp, ThickenOp, ThreadOp, ImageOp, LoftOp, MidplaneOp, MoveFaceOp, PlaneOp, ReplaceFaceOp, ScaleFaceOp, ScaleOp, ScaleRefOp, scaleWay, RevolveOp, ShellOp, SplitOp, SweepOp, TransformOp } from "./tools/ops";
 import { SimplifyOp, SurfaceOp, UcsOp } from "./tools/surfaceOp";
 import { cutListOf, flatPatternOf, FlangeOp, FrameOp, MoldOp } from "./tools/sheetOps";
 import { CutLayoutTool, MillTool, PrintOrientTool, PrintSplitOp } from "./tools/production";
@@ -483,6 +483,11 @@ export class App implements AppContext {
       this.pointerAt = [e.clientX - r.left, e.clientY - r.top];
     });
     this.view.canvas.addEventListener("pointerleave", () => (this.pointerAt = null));
+    // (Where the model was last pressed: a face picked there, then Fillet from the line, rounds its edge nearest that press.)
+    this.view.canvas.addEventListener("pointerdown", (e) => {
+      const r = this.view.canvas.getBoundingClientRect();
+      this.pressedAt = [e.clientX - r.left, e.clientY - r.top];
+    });
     // A phone may drop the page once it's in the background: save now, undo steps included.
     document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && void this.store.flush());
     window.addEventListener("pagehide", () => void this.store.flush());
@@ -1085,8 +1090,29 @@ export class App implements AppContext {
     const inSelect = this.tool === this.selectTool;
     const picked = inSelect && settings.value.radialPicked && this.selection.length ? this.selectTool.radialItems() : [];
     if (picked.length) return openRadial(x, y, picked, undefined, extra);
+    // In a sketch: a wheel of the sketch's own tools, edited as the model's is (✎, or a tool held) - Trim, Extend,
+    // Offset and the rest put on it by +. (It was the sketch's tools as they come, with nothing to edit.)
+    if (this.tool instanceof SketchTool && this.tool.drawing && this.ui.currentTools().length) return openRadial(x, y, [], this.radialOwnSketch());
     if (!inSelect) return openRadial(x, y, this.ui.currentTools().length ? this.ui.currentTools() : this.mainTools(), undefined, extra);
     openRadial(x, y, [], this.radialOwn());
+  }
+
+  /**
+   * The wheel of a sketch: your own tools of the sketch (Settings keep them apart from the model's wheel); none set -
+   * the sketch's tools as they come, those brought to the first screen first. Editing it begins with what its first
+   * screen shows (not with every tool of a sketch at once), and + lists them all.
+   */
+  private radialOwnSketch(): RadialOwn {
+    const front = settings.value.radialFront;
+    const rank = (it: ToolItem) => {
+      const k = front.indexOf(it.id);
+      return k < 0 ? front.length : k;
+    };
+    const all = [...[...this.ui.currentTools()].sort((a, b) => rank(a) - rank(b)), ...this.radialExtras()];
+    const byId = toolPaths(all);
+    const first = [12, 20, 25][settings.value.radialRings - 1] - 1;
+    const paths = uniquePaths(settings.value.radialSketch.filter((p) => byId.has(p)), byId);
+    return { paths, all, defaults: () => usableIds(all).slice(0, first), save: (p) => settings.set("radialSketch", uniquePaths(p, byId)) };
   }
 
   /** The buttons the wheel has besides the tools: Undo, Fit, Search. */
@@ -2319,11 +2345,29 @@ export class App implements AppContext {
     let seams = 0;
     for (const s of this.selection) {
       if (s.kind === "edge" && seam(s.body, s.edge)) seams++;
-      const refs = s.kind === "edge" ? (seam(s.body, s.edge) ? [] : [edgeRefOf(this, s)]) : s.kind === "face" ? edgesOfFace(this, s.body, s.face).filter((k) => !seam(s.body, k)).map((k) => edgeRefOf(this, { body: s.body, edge: k })) : [];
+      const refs = s.kind === "edge" ? (seam(s.body, s.edge) ? [] : [edgeRefOf(this, s)]) : s.kind === "face" ? this.faceEdgesFor(s.body, s.face).filter((k) => !seam(s.body, k)).map((k) => edgeRefOf(this, { body: s.body, edge: k })) : [];
       for (const r of refs) if (r && !have(r)) out.push(r);
     }
     if (seams) this.ui.toast("That line is a seam - where a round face starts and ends, no corner there to round or chamfer. Tap a real edge.");
     return out;
+  }
+
+  /**
+   * The edges of a picked face that Fillet or Chamfer begins with: the one nearest where the face was tapped - the
+   * pointer on it now, or where the model was last pressed - unless "Face tap: All edges" is set; then, or when that
+   * place is not on this face any more (the view turned since, several things picked), all of them.
+   */
+  private faceEdgesFor(body: string, face: number): number[] {
+    const all = edgesOfFace(this, body, face);
+    if (this.selection.length !== 1) return all;
+    for (const at of [this.pointerAt, this.pressedAt]) {
+      if (!at) continue;
+      const hit = this.view.pick(at[0], at[1], { edges: false, vertices: false, planes: false, profiles: false });
+      if (hit?.kind !== "face" || hit.body !== body || hit.face !== face) continue;
+      const k = faceTapEdge(this, body, face, at[0], at[1]);
+      return k === null ? all : [k];
+    }
+    return all;
   }
 
   firstShape(): boolean {
@@ -2995,6 +3039,8 @@ export class App implements AppContext {
 
   /** Where the pointer was last over the view (Space zooms to the face there). */
   private pointerAt: [number, number] | null = null;
+  /** Where the model was last pressed (the view's own pixels). */
+  private pressedAt: [number, number] | null = null;
 
   /** The help card (Escape closes it alone while it is open). */
   private help: HelpPanel | null = null;

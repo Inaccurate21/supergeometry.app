@@ -40,23 +40,74 @@ let keptAt: { x: number; y: number } | null = null;
 
 export class BodyMoveWindow {
   private box = el("div", "sk-move-dlg body-move-dlg");
+  /** What the window holds (its rows and which buttons are on): built again only when this changes. */
+  private shape = "";
+  /** A button of the window held down, until its click has been given (see draw). */
+  private held = false;
+  private stale = false;
+  private readonly release = () =>
+    window.setTimeout(() => {
+      this.held = false;
+      if (this.stale && this.box.isConnected) this.draw();
+    }, 0);
 
   constructor(private host: BodyMoveHost) {
     document.body.append(this.box);
     if (keptAt) Object.assign(this.box.style, { left: `${keptAt.x}px`, top: `${keptAt.y}px`, right: "auto" });
     this.box.addEventListener("pointerdown", (e) => e.stopPropagation());
+    this.box.addEventListener("pointerdown", (e) => void (this.held = e.button === 0), true);
+    window.addEventListener("pointerup", this.release, true);
+    window.addEventListener("pointercancel", this.release, true);
     this.draw();
   }
 
   dispose(): void {
+    window.removeEventListener("pointerup", this.release, true);
+    window.removeEventListener("pointercancel", this.release, true);
     this.box.remove();
   }
 
-  /** Drawn again from the host's values (not under a number being typed: only then its own box is left alone). */
-  draw(): void {
-    const typing = this.box.contains(document.activeElement) && (document.activeElement as HTMLElement | null)?.tagName === "INPUT";
-    if (typing) return;
+  /** A length or an angle as its box shows it. */
+  private text(value: number, kind: "length" | "angle"): string {
+    return trimNum(kind === "length" ? toDisplay(value) : value, 4);
+  }
+  private place(q: Vec3 | null): string {
+    return q ? q.map((c) => trimNum(toDisplay(c))).join(", ") : "";
+  }
+
+  /**
+   * The numbers as they are now, put into the boxes that are there - while a handle is dragged this is all that
+   * happens, many times a second. The box being typed in is left alone; every other one follows.
+   */
+  private values(): void {
     const h = this.host;
+    const now: Record<string, number> = { px: h.pivot[0], py: h.pivot[1], pz: h.pivot[2], dx: h.delta[0], dy: h.delta[1], dz: h.delta[2], ang: h.angle };
+    this.box.querySelectorAll<HTMLInputElement>("input[data-k]").forEach((i) => {
+      if (document.activeElement === i) return;
+      const v = this.text(now[i.dataset.k!], i.dataset.k === "ang" ? "angle" : "length");
+      if (i.value !== v) i.value = v;
+    });
+    const pivot = this.box.querySelector<HTMLElement>("[data-k=pivot]");
+    if (pivot && h.picking !== "pivot" && h.pivotSet && pivot.textContent !== this.place(h.pivot)) pivot.textContent = this.place(h.pivot);
+  }
+
+  /**
+   * Drawn from the host's values. Its rows and buttons are built again only when what it holds changes (the kind of
+   * move, what is being picked, the axis...): a handle dragged changes only numbers, and those are put into the boxes
+   * as they are (see values). Never built again under a number being typed, nor under a button being pressed - a
+   * button built again between the press and the release is another button, and its click was lost (a value typed
+   * is taken the moment another button is pressed).
+   */
+  draw(): void {
+    const h = this.host;
+    const shape = JSON.stringify([h.bodies, h.mode, h.picking, h.pivotSet, h.axis, h.copy, this.place(h.from), this.place(h.to)]);
+    const typing = this.box.contains(document.activeElement) && (document.activeElement as HTMLElement | null)?.tagName === "INPUT" && (document.activeElement as HTMLInputElement).type !== "checkbox";
+    if (shape === this.shape || typing || this.held) {
+      this.stale = shape !== this.shape;
+      return this.values();
+    }
+    this.shape = shape;
+    this.stale = false;
     const d = this.box;
     d.replaceChildren();
     const head = el("div", "sk-move-head");
@@ -90,11 +141,12 @@ export class BodyMoveWindow {
       b.addEventListener("click", run);
       return b;
     };
-    const num = (value: number, kind: "length" | "angle", set: (v: number) => void) => {
+    const num = (key: string, value: number, kind: "length" | "angle", set: (v: number) => void) => {
       const i = document.createElement("input");
       i.className = "sk-move-num";
       i.inputMode = "decimal";
-      i.value = trimNum(kind === "length" ? toDisplay(value) : value, 4);
+      i.dataset.k = key;
+      i.value = this.text(value, kind);
       i.addEventListener("keydown", (e) => {
         e.stopPropagation();
         if (e.key === "Enter") i.blur();
@@ -106,7 +158,7 @@ export class BodyMoveWindow {
       });
       return i;
     };
-    const at = (q: Vec3 | null) => (q ? q.map((c) => trimNum(toDisplay(c))).join(", ") : "");
+    const at = (q: Vec3 | null) => this.place(q);
     row("Objects", el("span", "sk-move-val", `${h.bodies} ${h.bodies === 1 ? "body" : "bodies"}`));
     row(
       "Type",
@@ -114,22 +166,22 @@ export class BodyMoveWindow {
       btn("Point to point", h.mode === "p2p", () => h.setMode("p2p")),
     );
     if (h.mode === "free") {
-      row(
-        "Pivot",
-        btn(h.picking === "pivot" ? "Tap a point…" : h.pivotSet ? at(h.pivot) : "Set pivot", h.picking === "pivot", () => h.pick(h.picking === "pivot" ? null : "pivot")),
-        btn("Centre", false, () => h.centre()),
-      );
-      if (h.pivotSet || h.picking === "pivot") (["X", "Y", "Z"] as const).forEach((l, i) => row(`Pivot ${l}`, num(h.pivot[i], "length", (v) => h.setPivot(i as 0 | 1 | 2, v))));
+      const pivot = btn(h.picking === "pivot" ? "Tap a point…" : h.pivotSet ? at(h.pivot) : "Set pivot", h.picking === "pivot", () => h.pick(h.picking === "pivot" ? null : "pivot"));
+      pivot.dataset.k = "pivot";
+      // (A place, not words to put into another language.)
+      if (h.picking !== "pivot" && h.pivotSet) pivot.classList.add("no-tr");
+      row("Pivot", pivot, btn("Centre", false, () => h.centre()));
+      if (h.pivotSet || h.picking === "pivot") (["X", "Y", "Z"] as const).forEach((l, i) => row(`Pivot ${l}`, num(`p${"xyz"[i]}`, h.pivot[i], "length", (v) => h.setPivot(i as 0 | 1 | 2, v))));
     } else {
       row("From", btn(h.picking === "from" ? "Tap a point…" : at(h.from) || "Tap a point", h.picking === "from", () => h.pick("from")));
       row("To", btn(h.picking === "to" ? "Tap a point…" : at(h.to) || "Tap a point", h.picking === "to", () => h.pick(h.from ? "to" : "from")));
     }
-    (["X", "Y", "Z"] as const).forEach((l, i) => row(`${l} distance`, num(h.delta[i], "length", (v) => h.setDelta(i as 0 | 1 | 2, v))));
+    (["X", "Y", "Z"] as const).forEach((l, i) => row(`${l} distance`, num(`d${"xyz"[i]}`, h.delta[i], "length", (v) => h.setDelta(i as 0 | 1 | 2, v))));
     row(
       "Turn about",
       ...(["x", "y", "z"] as const).map((a) => btn(a.toUpperCase(), h.axis === a, () => h.setAxis(a))),
     );
-    row("Angle", num(h.angle, "angle", (v) => h.setAngle(v)));
+    row("Angle", num("ang", h.angle, "angle", (v) => h.setAngle(v)));
     const copy = document.createElement("input");
     copy.type = "checkbox";
     copy.checked = h.copy;

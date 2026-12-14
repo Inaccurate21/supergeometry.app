@@ -5,8 +5,8 @@
  * buttons, from their names and short aliases typed (L, C, TR...), and from
  * the tests (with the answers scripted).
  */
-import { add, angleOf, apply, dist, distTo, mapEnt, mirrorIn, moveBy, mul, norm, perp, polar, rotateAbout, scaleAbout, sub, sweepOf, TAU, unit, type M2, snapsOf, boxOf, dimDrawn } from "./geom";
-import { arc3, areaOf, arrayPath, arrayPolar, arrayRect, chamfer, circle3, cutOut, along, donut, explode, extend, fillet, filletPolyline, join, lengthen, offset, pathLength, pointsAlong, polygon, rectangle, replaceText, slot, splitAt, stretch, totalLength, trim, trimmedPart } from "./ops";
+import { add, angleOf, apply, dist, distTo, mapEnt, mirrorIn, moveBy, mul, norm, perp, polar, rotateAbout, scaleAbout, sub, sweepOf, TAU, unit, type M2, snapsOf, boxOf, dimDrawn, linearDir } from "./geom";
+import { arc3, areaOf, arrayPath, arrayPolar, arrayRect, chamfer, circle3, cutOut, cutOutMany, along, donut, explode, extend, extensionOf, fenceHits, fillet, filletPolyline, join, lengthen, offset, pathLength, pointsAlong, polygon, rectangle, replaceText, slot, spanPart, splitAt, stretch, totalLength, trimSpan } from "./ops";
 import { regionAt } from "./region";
 import { CONSTRUCTION_LAYER, DEFAULT_LAYER, emptyDraft, entId, type Draft2D, type Ent2D, type HatchPattern, type V2 } from "./types";
 import { Cancel, change, editable, isPoint, number, objects, point } from "./askers";
@@ -17,15 +17,45 @@ export { Cancel };
 /** What a command asks for, as the screen (or a test) answers it. */
 export interface Ask {
   /** A point (picked or typed), a keyword (one of `keywords`, typed or chosen), or null (Enter: done). */
-  point(prompt: string, o?: { base?: V2; preview?: (p: V2) => Ent2D[]; keywords?: string[]; none?: boolean; size?: "wh" | "wh2"; turn?: number; /** No length and angle asked: the point is where it is clicked. */ free?: boolean; /** A click on such an object (not on a snap point) gives "#id@x,y". */ objects?: (e: Ent2D) => boolean }): Promise<V2 | string | null>;
+  point(prompt: string, o?: { base?: V2; preview?: (p: V2) => Ent2D[]; keywords?: string[]; none?: boolean; size?: "wh" | "wh2"; turn?: number; /** No length and angle asked: the point is where it is clicked. */ free?: boolean; /** A click puts the point down at once (where something is moved to): the length and the angle can still be typed before it, they are not asked after it. */ now?: boolean; /** A click on such an object (not on a snap point) gives "#id@x,y". */ objects?: (e: Ent2D) => boolean }): Promise<V2 | string | null>;
   /** Objects (picked one by one or in a window; Enter: done). Those picked before the command, if any. */
-  select(prompt: string, o?: { one?: boolean; filter?: (e: Ent2D) => boolean }): Promise<Ent2D[]>;
-  /** One object, and where on it it was picked (null: Enter). */
-  pick(prompt: string, o?: { filter?: (e: Ent2D) => boolean; keywords?: string[]; any?: boolean; /** Drawn over the object under the pointer (what picking it there would do). */ preview?: (e: Ent2D, at: V2) => Ent2D[] }): Promise<{ e: Ent2D; at: V2 } | string | null>;
+  select(prompt: string, o?: { one?: boolean; filter?: (e: Ent2D) => boolean; /** Each object picked on its own, one of a group too (what is taken out of a group: picked as a group, all of it went and the group with it). */ apart?: boolean }): Promise<Ent2D[]>;
+  /**
+   * One object, and where on it it was picked (null: Enter). With `fence`, a drag across the drawing gives the path
+   * dragged instead (TRIM's scissors): what it would do is drawn while it is dragged.
+   */
+  pick(prompt: string, o: PickAsk & { fence: (path: V2[], shift: boolean) => Ent2D[] }): Promise<Picked | Fenced | string | null>;
+  pick(prompt: string, o?: PickAsk): Promise<Picked | string | null>;
   /** A number (typed, or two points' distance when `base` is given), a keyword, or null (Enter: the default). */
-  num(prompt: string, o?: { def?: number; base?: V2; keywords?: string[]; angle?: boolean }): Promise<number | string | null>;
+  num(prompt: string, o?: { def?: number; base?: V2; keywords?: string[]; angle?: boolean; /** A click gives the number at once (see point's `now`). */ now?: boolean }): Promise<number | string | null>;
+  /**
+   * A point with a number kept beside it in a box by the pointer - the box in use from the start, its value (`def`)
+   * selected: typed over, or left as it is. The side an offset goes to, and how far. A click gives the point clicked;
+   * Enter the point the pointer is at. `value: false`: the box is not shown (the point alone says it).
+   */
+  side(prompt: string, o: { label: string; def: number; value?: boolean; preview?: (p: V2, value: number) => Ent2D[]; keywords?: string[] }): Promise<{ p: V2; value: number } | string | null>;
   /** Words typed (null: Enter with nothing). */
   text(prompt: string, o?: { def?: string; multiline?: boolean }): Promise<string | null>;
+}
+
+/** What a pick may ask for. */
+export interface PickAsk {
+  filter?: (e: Ent2D) => boolean;
+  keywords?: string[];
+  any?: boolean;
+  /** Drawn over the object under the pointer (what picking it there would do; `shift`: with Shift held). */
+  preview?: (e: Ent2D, at: V2, shift: boolean) => Ent2D[];
+}
+/** An object picked, and where on it (`shift`: with Shift held). */
+export interface Picked {
+  e: Ent2D;
+  at: V2;
+  shift?: boolean;
+}
+/** A path dragged across the drawing. */
+export interface Fenced {
+  fence: V2[];
+  shift?: boolean;
 }
 
 export interface Ctx {
@@ -748,8 +778,8 @@ const DIMS = (name: string, aliases: string[], label: string, kind: "linear" | "
     if (kind === "linear") {
       const d = dimDrawn(e, c.d().dim);
       void d;
-      // As placed: across or up and down, as the pointer went.
-      e.dir = Math.abs(at[1] - (a[1] + b[1]) / 2) > Math.abs(at[0] - (a[0] + b[0]) / 2) ? "h" : "v";
+      // As placed: across or up and down, by where its line was put (as it was shown while placing it).
+      e.dir = linearDir(a, b, at);
     }
     change(c, [], [e]);
     c.mem.lastDim = e.id;
@@ -1075,16 +1105,16 @@ const MOVECOPY = (name: string, aliases: string[], label: string, copy: boolean)
     base = p;
     const pv = (q: V2) => os.map((e) => ({ ...mapEnt(e, moveBy(sub(q, base))), id: "_" }));
     if (!copy) {
-      const q = await point(c, "Second point", { base, preview: pv });
+      const q = await point(c, "Second point", { base, now: true, preview: pv });
       change(c, [], [], os.map((e) => mapEnt(e, moveBy(sub(q, base)))));
       return;
     }
     const made: string[] = [];
     for (;;) {
-      const q = await c.ask.point("Second point [Array] (Enter: done)", { base, keywords: ["Array"], none: true, preview: pv });
+      const q = await c.ask.point("Second point [Array] (Enter: done)", { base, now: true, keywords: ["Array"], none: true, preview: pv });
       if (q === "Array") {
         const n = Math.round(await number(c, "How many in the row (with the first)", 3));
-        const to = await point(c, "Second point (the next one in the row)", { base, preview: pv });
+        const to = await point(c, "Second point (the next one in the row)", { base, now: true, preview: pv });
         const d = sub(to, base);
         const out: Ent2D[] = [];
         for (let i = 1; i < n; i++) for (const e of os) out.push({ ...mapEnt(e, moveBy(mul(d, i))), id: entId() });
@@ -1114,7 +1144,7 @@ const ROTATE: CommandDef = {
     const base = await point(c, "Base point");
     let keep = false;
     for (;;) {
-      const v = await c.ask.num(`Rotation angle [Copy/Reference]${keep ? " (copy)" : ""}`, { base, angle: true, keywords: ["Copy", "Reference"] });
+      const v = await c.ask.num(`Rotation angle [Copy/Reference]${keep ? " (copy)" : ""}`, { base, angle: true, now: true, keywords: ["Copy", "Reference"] });
       let a: number;
       if (v === "Copy") {
         keep = !keep;
@@ -1175,17 +1205,32 @@ const MIRROR: CommandDef = {
   label: "Mirror",
   group: "Modify",
   icon: "mirror",
-  hint: "Pick what to mirror, two points of the mirror line, then whether to keep the originals (text stays readable)",
+  hint: "Pick what to mirror, then two points of the mirror line. The originals stay (E before the second point: they go); text stays readable",
   run: async (c) => {
     const os = await objects(c);
     if (!os.length) return;
     const a = await point(c, "First point of the mirror line");
     const m = (b: V2): M2 => mirrorIn(a, b);
-    const b = await point(c, "Second point", { base: a, preview: (q) => (dist(q, a) > 1e-9 ? os.map((e) => ({ ...mirrorEnt(e, m(q)), id: "_" })) : []) });
-    const v = await c.ask.point("Erase the originals? [Yes/No] <No>", { keywords: ["Yes", "No"], none: true });
-    const out = os.map((e) => ({ ...mirrorEnt(e, m(b)), id: entId() }));
-    if (v === "Yes") change(c, os.map((e) => e.id), out);
-    else change(c, [], out);
+    // (Nothing asked after the line: the originals are kept unless said otherwise before its second point.)
+    let erase = false;
+    for (;;) {
+      const b = await c.ask.point(erase ? "Second point of the mirror line (the originals go) [Keep originals]" : "Second point of the mirror line [Erase originals]", {
+        base: a,
+        now: true,
+        keywords: [erase ? "Keep originals" : "Erase originals"],
+        preview: (q) => (dist(q, a) > 1e-9 ? os.map((e) => ({ ...mirrorEnt(e, m(q)), id: "_" })) : []),
+      });
+      if (b === "Erase originals" || b === "Keep originals") {
+        erase = b === "Erase originals";
+        continue;
+      }
+      if (!isPoint(b)) throw new Cancel();
+      if (dist(b, a) < 1e-9) continue;
+      const out = os.map((e) => ({ ...mirrorEnt(e, m(b)), id: entId() }));
+      if (erase) change(c, os.map((e) => e.id), out);
+      else change(c, [], out);
+      return;
+    }
   },
 };
 /** Mirrored, its text still reading the right way (as MIRRTEXT 0). */
@@ -1203,41 +1248,83 @@ function mirrorEnt(e: Ent2D, m: M2): Ent2D {
   return out;
 }
 
+/** What OFFSET can copy to one side. */
+const OFFSETS = ["line", "arc", "circle", "pline", "ellipse", "spline", "xline"];
 const OFFSET: CommandDef = {
   name: "OFFSET",
   aliases: ["O"],
   label: "Offset",
   group: "Modify",
   icon: "offset",
-  hint: "Type the distance (or T: through a point), pick an object, then the side; again and again, Enter ends",
+  hint: "Pick the lines (or have them picked before), Enter; the distance is in the box - type another or leave it; move to the side it goes and click. T: through a point, B: both sides",
   run: async (c) => {
-    const last = c.mem.offD as number | undefined;
-    const v = await c.ask.num(last !== undefined ? `Offset distance [Through] <${fmt(last)}>` : "Offset distance [Through]", { keywords: ["Through"], def: last });
-    const through = v === "Through";
-    let d = 0;
-    if (!through) {
-      if (typeof v === "number") d = v;
-      else if (v === null && last !== undefined) d = last;
-      else throw new Cancel();
-      if (!(d > 0)) return c.say("The distance must be more than 0");
-      c.mem.offD = d;
-    }
+    const can = (e: Ent2D) => OFFSETS.includes(e.t) && editable(c.d())(e);
+    let through = false;
+    let both = false;
+    // What is picked already is what is offset; else the lines are picked now (Enter ends the picking).
+    let os = c.preselected().filter(can);
     for (;;) {
-      const o = await c.ask.pick("Object to offset (Enter: done)", { filter: (e) => ["line", "arc", "circle", "pline", "ellipse", "spline", "xline"].includes(e.t) && editable(c.d())(e) });
-      if (!o || typeof o === "string") return;
-      const side = await point(c, through ? "Through point" : "Side to offset to", {
-        preview: (q) => {
-          const dd = through ? distToEnt(o.e, q) : d;
-          const x = offset(o.e, dd, q);
-          return x ? [{ ...x, id: "_" }] : [];
-        },
+      if (!os.length) {
+        os = await c.ask.select("Objects to offset (Enter: done)", { filter: can });
+        if (!os.length) return;
+      }
+      const picked = os;
+      // (The distance of the last time, or 5 the first time: there in the box to type over or leave.)
+      const last = (c.mem.offD as number) > 0 ? (c.mem.offD as number) : 5;
+      const made = (p: V2, v: number): Ent2D[] =>
+        picked.flatMap((e) => {
+          const dd = through ? distToEnt(e, p) : v;
+          if (!(dd > 0)) return [];
+          const one = offset(e, dd, p);
+          if (!one) return [];
+          if (!both) return [one];
+          // The other side too: from a point just past the object, the way from the pointer to it.
+          const foot = sidePoint(e, p);
+          const twin = dist(p, foot) > 1e-12 ? offset(e, dd, add(foot, mul(unit(sub(foot, p)), Math.max(1e-6, dd * 1e-3)))) : null;
+          return twin ? [one, twin] : [one];
+        });
+      const words = [through ? "Distance" : "Through", both ? "One side" : "Both sides"];
+      const r = await c.ask.side(`${through ? "Point the copy goes through" : "Side to offset to"}${both ? " (both sides)" : ""} [${words.join("/")}]`, {
+        label: "Distance",
+        def: last,
+        value: !through,
+        keywords: words,
+        preview: (p, v) => made(p, v).map((x) => ({ ...x, id: "_" })),
       });
-      const dd = through ? distToEnt(o.e, side) : d;
-      const x = offset(o.e, dd, side);
-      if (!x) c.say("That can't be offset so far");
-      else change(c, [], [x]);
+      if (r === "Through" || r === "Distance") {
+        through = r === "Through";
+        continue;
+      }
+      if (r === "Both sides" || r === "One side") {
+        both = r === "Both sides";
+        continue;
+      }
+      if (!r || typeof r === "string") return;
+      if (!through) {
+        if (!(r.value > 0)) {
+          c.say("The distance must be more than 0");
+          continue;
+        }
+        c.mem.offD = r.value;
+      }
+      const out = made(r.p, r.value);
+      if (!out.length) c.say("That can't be offset so far");
+      else change(c, [], out);
+      // The tool stays on: the next lines, the same distance.
+      os = [];
     }
   },
+};
+/** The point of an object's path nearest q (what "the other side of it" is measured through). */
+const sidePoint = (e: Ent2D, q: V2): V2 => {
+  if (e.t === "circle" || e.t === "arc") return add(e.c, mul(unit(dist(q, e.c) > 1e-12 ? sub(q, e.c) : [1, 0]), e.r));
+  if (e.t === "line" || e.t === "xline") {
+    const a = e.t === "line" ? e.a : e.p;
+    const u = unit(e.t === "line" ? sub(e.b, e.a) : e.d);
+    return add(a, mul(u, (q[0] - a[0]) * u[0] + (q[1] - a[1]) * u[1]));
+  }
+  const ps = pointsAlong(e, 400);
+  return ps.reduce((b, p) => (dist(p, q) < dist(b, q) ? p : b), ps[0] ?? q);
 };
 const distToEnt = (e: Ent2D, q: V2) => {
   const s = along(e, q);
@@ -1256,57 +1343,146 @@ const distToEnt = (e: Ent2D, q: V2) => {
   return Math.min(...ps.map((p) => dist(p, q)));
 };
 
-/** TRIM / EXTEND: the edges (Enter: everything), then the parts picked one by one. */
-const TRIMEXT = (name: string, aliases: string[], label: string, ext: boolean): CommandDef => ({
+/** What can be cut or run on, and what cuts: lines of every linetype and layer (construction ones too), arcs, circles, polylines, curves - not texts, dimensions or hatches. */
+const CUTTABLE = ["line", "arc", "circle", "pline", "ellipse", "spline"];
+const CUTTERS = [...CUTTABLE, "xline", "insert"];
+/** A preview as TRIM shows it: the part that goes - red and dashed over a mask that hides the line under it. */
+const asCut = (x: Ent2D): Ent2D[] => [{ ...x, id: "_cutmask" } as Ent2D, { ...x, id: "_cut" } as Ent2D];
+/** A preview as EXTEND shows it: the run added, green. */
+const asAdd = (x: Ent2D): Ent2D[] => [{ ...x, id: "_add" } as Ent2D];
+
+/**
+ * TRIM / EXTEND, the quick way: nothing to choose first - every object of the drawing is a cutting edge (a
+ * boundary). The part under the pointer shows as it would go (red, dashed) or grow (green); a click does it; a drag
+ * across the drawing does it to every part the path crosses ("scissors"). Shift, or the option, turns Trim into
+ * Extend and back. The tool stays on until Enter or Esc. Cutting edges of one's own choosing are an option (and are
+ * taken from what was picked before the tool).
+ */
+const TRIMEXT = (name: string, aliases: string[], label: string, ext0: boolean): CommandDef => ({
   name,
   aliases,
   label,
   group: "Modify",
-  icon: ext ? "extend" : "trim",
-  hint: ext ? "Pick the boundaries (Enter: everything), then the ends to run on to them" : "Pick the cutting edges (Enter: everything), then the parts to cut away; Shift-pick extends instead",
+  icon: ext0 ? "extend" : "trim",
+  hint: ext0
+    ? "Point at the end of a line: the run it would add shows green, a click adds it. Drag across several to run them all on. Shift: trim instead. Enter or Esc ends"
+    : "Point at a part: what would be cut shows red, a click cuts it. Drag across several to cut them all. Shift: extend instead. Enter or Esc ends",
   run: async (c) => {
     const pre = c.preselected();
-    let edges: Ent2D[] = pre.length ? pre : await c.ask.select(ext ? "Select boundaries (Enter: every object)" : "Select cutting edges (Enter: every object)");
-    const all = !edges.length;
+    /** The edges chosen (null: every object - the quick way). */
+    let edges: Ent2D[] | null = pre.length ? pre : null;
+    let ext = ext0;
+    const shownNow = () => {
+      const d = c.d();
+      return d.ents.filter((e) => {
+        const l = d.layers.find((x) => x.name === e.layer);
+        return !l || (l.on && !l.frozen);
+      });
+    };
+    const bounds = () => {
+      const d = c.d();
+      return edges ? edges.map((e) => d.ents.find((x) => x.id === e.id) ?? e) : shownNow().filter((e) => CUTTERS.includes(e.t));
+    };
+    const blocks = () => c.d().blocks;
+    const can = (e: Ent2D) => CUTTABLE.includes(e.t) && editable(c.d())(e);
+    /** What a click at `at` on `e` would take away: the object's id and the stretches (or all of it). */
+    const span = (e: Ent2D, at: V2) => {
+      const sp = trimSpan(e, bounds(), at, blocks());
+      // (Cutting edges of one's own, and none crosses it there: left alone. The quick way: nothing crosses it - all of it goes.)
+      return !sp || (sp.whole && edges) ? null : sp;
+    };
+    /** Every part a path dragged across the drawing would take away, by object. */
+    const fenced = (path: V2[]) => {
+      const by = new Map<string, { e: Ent2D; whole: boolean; cuts: [number, number][] }>();
+      for (const h of fenceHits(shownNow().filter(can), path, blocks())) {
+        const sp = span(h.e, h.at);
+        if (!sp) continue;
+        const g = by.get(h.e.id) ?? { e: h.e, whole: false, cuts: [] };
+        if (sp.whole) g.whole = true;
+        else g.cuts.push([sp.lo, sp.hi]);
+        by.set(h.e.id, g);
+      }
+      return [...by.values()];
+    };
+    /** Every line a path dragged across the drawing would run on, each as it would be after (its end nearest the path). */
+    const fencedLonger = (path: V2[]) => {
+      const now = new Map<string, { from: Ent2D; to: Ent2D }>();
+      for (const h of fenceHits(shownNow().filter(can), path, blocks())) {
+        const cur = now.get(h.e.id)?.to ?? h.e;
+        const x = extend(cur, bounds(), h.at, blocks());
+        if (x) now.set(h.e.id, { from: h.e, to: x });
+      }
+      return [...now.values()];
+    };
     for (;;) {
-      const boundsNow = () => {
-        const d = c.d();
-        return all ? d.ents.filter((e) => {
-          const l = d.layers.find((x) => x.name === e.layer);
-          return !l || (l.on && !l.frozen);
-        }) : edges.map((e) => d.ents.find((x) => x.id === e.id) ?? e);
-      };
-      // The part a pick there would cut away (or the run it would add), lit up under the pointer.
-      const preview = (e: Ent2D, at: V2): Ent2D[] => {
-        const x = ext ? extend(e, boundsNow(), at, c.d().blocks) : trimmedPart(e, boundsNow(), at, c.d().blocks);
-        return x ? [{ ...x, id: "_", color: ext ? "#2fbf71" : "#ff4d4f", linetype: ext ? x.linetype : "dashed", lineweight: 0.6 } as Ent2D] : [];
-      };
-      const o = await c.ask.pick(ext ? "Object to extend (Enter: done) [Undo]" : "Object to trim (Enter: done) [Undo]", { filter: editable(c.d()), keywords: ["Undo"], preview });
+      const prompt = ext
+        ? `Extend: click the end of a line, or drag across several${edges ? " (to the boundaries picked)" : ""} [Trim/Boundaries/Undo]`
+        : `Trim: click a part, or drag across several${edges ? " (at the cutting edges picked)" : ""} [Extend/Cutting edges/Undo]`;
+      const o = await c.ask.pick(prompt, {
+        filter: can,
+        keywords: ext ? ["Trim", "Boundaries", "Undo"] : ["Extend", "Cutting edges", "Undo"],
+        preview: (e, at, shift) => {
+          if (ext !== shift) {
+            const x = extend(e, bounds(), at, blocks());
+            const run = x ? extensionOf(e, x) : null;
+            return run ? asAdd(run) : [];
+          }
+          const sp = span(e, at);
+          const part = sp ? spanPart(e, sp.lo, sp.hi) : null;
+          return part ? asCut(part) : [];
+        },
+        fence: (path, shift) => {
+          if (ext !== shift) return fencedLonger(path).flatMap(({ from, to }) => { const run = extensionOf(from, to); return run ? asAdd(run) : []; });
+          return fenced(path).flatMap((g) => (g.whole ? asCut({ ...g.e }) : g.cuts.flatMap(([lo, hi]) => { const part = spanPart(g.e, lo, hi); return part ? asCut(part) : []; })));
+        },
+      });
       if (o === "Undo") {
         c.open?.("undo");
         continue;
       }
+      if (o === "Extend" || o === "Trim") {
+        ext = o === "Extend";
+        continue;
+      }
+      if (o === "Cutting edges" || o === "Boundaries") {
+        const s = await c.ask.select(ext ? "Select boundaries (Enter: every object)" : "Select cutting edges (Enter: every object)");
+        edges = s.length ? s : null;
+        continue;
+      }
       if (!o || typeof o === "string") return;
-      const d = c.d();
-      const vis = d.ents.filter((e) => {
-        const l = d.layers.find((x) => x.name === e.layer);
-        return !l || (l.on && !l.frozen);
-      });
-      const bounds = all ? vis : edges.map((e) => d.ents.find((x) => x.id === e.id) ?? e);
-      if (ext) {
-        const x = extend(o.e, bounds, o.at, d.blocks);
-        if (!x) c.say("It doesn't reach a boundary that way");
-        else change(c, [], [], [x]);
-      } else {
-        const x = trim(o.e, bounds, o.at, d.blocks);
-        if (!x) {
-          c.say("Nothing crosses it there - erase it with ERASE");
+      const extending = ext !== !!o.shift;
+      /** (The edges themselves may have been cut: the new pieces take their place.) */
+      const swap = (gone: string[], put: Ent2D[]) => {
+        if (edges && edges.some((e) => gone.includes(e.id))) edges = [...edges.filter((e) => !gone.includes(e.id)), ...put];
+      };
+      if ("fence" in o) {
+        if (extending) {
+          const xs = fencedLonger(o.fence);
+          if (xs.length) change(c, [], [], xs.map((x) => x.to));
+          else c.say("Nothing there reaches a boundary that way");
           continue;
         }
-        change(c, [o.e.id], x);
-        // (The edges themselves may have been cut: the new pieces take their place.)
-        if (!all && edges.some((e) => e.id === o.e.id)) edges = [...edges.filter((e) => e.id !== o.e.id), ...x];
+        const gs = fenced(o.fence);
+        if (!gs.length) continue;
+        const put = gs.flatMap((g) => (g.whole ? [] : cutOutMany(g.e, g.cuts)));
+        change(c, gs.map((g) => g.e.id), put);
+        swap(gs.map((g) => g.e.id), put);
+        continue;
       }
+      if (extending) {
+        const x = extend(o.e, bounds(), o.at, blocks());
+        if (!x) c.say("It doesn't reach a boundary that way");
+        else change(c, [], [], [x]);
+        continue;
+      }
+      const sp = span(o.e, o.at);
+      if (!sp) {
+        c.say("Nothing crosses it there - erase it with ERASE");
+        continue;
+      }
+      const put = sp.whole ? [] : cutOutMany(o.e, [[sp.lo, sp.hi]]);
+      change(c, [o.e.id], put);
+      swap([o.e.id], put);
     }
   },
 });
@@ -1463,16 +1639,22 @@ const BREAK: CommandDef = {
   label: "Break",
   group: "Modify",
   icon: "break",
-  hint: "Pick the object where the gap starts, then where it ends (the same point: split in two there)",
+  hint: "Click the object where the gap starts, then where it ends: the part between shows red (the same place twice: split in two there). F: the first place chosen again",
   run: async (c) => {
     const o = await c.ask.pick("Select the object (where the gap starts)", { filter: (e) => ["line", "arc", "circle", "pline", "ellipse", "spline"].includes(e.t) && editable(c.d())(e) });
     if (!o || typeof o === "string") throw new Cancel();
-    const q = await c.ask.point("Second break point [First point] (@: the same point)", { keywords: ["First point"], base: o.at });
+    // (Only places on the object are asked for: no length and no angle by the pointer.)
+    const gap = (from: V2) => (q: V2): Ent2D[] => {
+      const [s0, s1] = [along(o.e, from), along(o.e, q)];
+      const part = Math.abs(s1 - s0) > 1e-9 ? spanPart(o.e, Math.min(s0, s1), Math.max(s0, s1)) : null;
+      return part ? asCut(part) : [];
+    };
+    const q = await c.ask.point("Second break point [First point] (@: the same point)", { keywords: ["First point"], free: true, preview: gap(o.at) });
     let a = o.at;
     let b: V2;
     if (q === "First point") {
-      a = await point(c, "First break point");
-      b = await point(c, "Second break point", { base: a });
+      a = await point(c, "First break point", { free: true });
+      b = await point(c, "Second break point", { free: true, preview: gap(a) });
     } else if (isPoint(q)) b = q;
     else throw new Cancel();
     const s0 = along(o.e, a);
@@ -1488,11 +1670,11 @@ const BREAKATPOINT: CommandDef = {
   label: "Break at point",
   group: "Modify",
   icon: "break",
-  hint: "Pick the object, then the point to split it at",
+  hint: "Click the object, then the place to split it at",
   run: async (c) => {
     const o = await c.ask.pick("Select the object", { filter: (e) => ["line", "arc", "pline", "spline"].includes(e.t) && editable(c.d())(e) });
     if (!o || typeof o === "string") throw new Cancel();
-    const p = await point(c, "Break point");
+    const p = await point(c, "Break point", { free: true });
     change(c, [o.e.id], splitAt(o.e, p));
   },
 };
@@ -1742,7 +1924,7 @@ const GROUPEDIT: CommandDef = {
           tidyGroups(d);
         });
       } else if (k === "Remove") {
-        const s = await c.ask.select("Objects to take out of it", { filter: (e) => e.group === gid });
+        const s = await c.ask.select("Objects to take out of it", { filter: (e) => e.group === gid, apart: true });
         const ids = new Set(s.map((e) => e.id));
         c.commit((d) => {
           d.ents = d.ents.map((e) => (ids.has(e.id) ? { ...e, group: undefined } : e));

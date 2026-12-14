@@ -13235,7 +13235,7 @@ body.d2-on #toast {
 .d2-layers { display: flex; flex-direction: column; gap: 2px; }
 .d2-layer {
   display: grid;
-  grid-template-columns: 18px minmax(64px, 1fr) repeat(4, 22px) 20px 50px 38px 22px;
+  grid-template-columns: 18px minmax(56px, 1fr) repeat(4, 22px) 20px 50px 38px 22px;
   align-items: center;
   gap: 2px;
   padding: 2px 3px;
@@ -13407,55 +13407,80 @@ body.d2-on #toast {
 .d2-block-tile.on, .d2-block-tile:hover { border-color: var(--accent); }
 .d2-thumb { display: block; }
 
-/* What a tool asks: at the top of the drawing, its options as buttons. */
+/* What a tool asks: a light line over the bottom bar - a hint, not a window. See-through, small, and not in the
+   way: a click on it goes to the drawing under it (only its small option buttons take clicks), and nothing on it
+   has to be pressed for the tool to work. */
 .d2-ask {
   position: absolute;
-  left: 50%;
-  top: 8px;
-  transform: translateX(-50%);
-  max-width: min(680px, calc(100% - 24px));
-  padding: 6px 10px 7px;
-  border-radius: 10px;
-  background: rgba(24, 27, 32, 0.94);
-  border: 1px solid #343b47;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
-  color: #e9ecef;
-  text-align: center;
+  left: 0;
+  right: 0;
+  bottom: 8px;
+  width: fit-content;
+  margin: 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 1px 8px;
+  max-width: min(900px, calc(100% - 150px));
+  padding: 3px 10px 4px;
+  border-radius: 8px;
+  background: rgba(20, 23, 28, 0.58);
+  border: 1px solid rgba(120, 132, 150, 0.2);
+  color: #dfe3ea;
+  font-size: 12.5px;
+  line-height: 1.5;
+  pointer-events: none;
   z-index: 3;
 }
 .d2-ask[hidden] { display: none; }
-.d2-ask-text { font-weight: 600; font-size: 13.5px; }
-.d2-ask-hint { color: #9aa4b2; font-size: 12px; margin-top: 2px; line-height: 1.35; }
+.d2-ask-tool { color: #8fb4ff; font-weight: 600; }
+.d2-ask-tool:empty { display: none; }
+.d2-ask-text { font-weight: 600; }
+.d2-ask-hint { flex-basis: 100%; max-width: 100%; text-align: center; color: #9aa4b2; font-size: 11px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .d2-ask-hint[hidden] { display: none; }
-.d2-ask-btns { display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; margin-top: 6px; }
+.d2-ask-btns { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .d2-ask-btns:empty { display: none; }
 .d2-kw {
-  border: 1px solid #3b4250;
-  background: #222730;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid rgba(120, 132, 150, 0.32);
+  background: rgba(34, 39, 48, 0.72);
   color: #cfe3ff;
-  border-radius: 7px;
-  padding: 3px 11px;
-  min-height: 28px;
+  border-radius: 6px;
+  padding: 0 7px;
+  min-height: 20px;
   cursor: pointer;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 11.5px;
+  line-height: 1.4;
 }
-.d2-kw:hover { background: #2c3340; }
-.d2-kw.d2-done { background: var(--accent); border-color: transparent; color: #fff; }
+.d2-kw:hover { background: #2c3340; border-color: #4d8bff; }
+.d2-kw-k { font: 10px ui-monospace, Menlo, Consolas, monospace; color: #9aa4b2; border: 1px solid rgba(120, 132, 150, 0.4); border-radius: 3px; padding: 0 3px; }
+.d2-kw.d2-done { color: #bfe8cc; }
 .d2-kw.d2-cancel { color: #c9ced6; }
 .d2-ask-in {
+  pointer-events: auto;
   min-width: 220px;
-  min-height: 28px;
+  min-height: 24px;
   border: 1px solid #4d8bff;
-  border-radius: 7px;
+  border-radius: 6px;
   background: #15171b;
   color: #fff;
   padding: 0 8px;
   font: inherit;
 }
+/* What TRIM would take away (red, dashed, over a mask that hides the line under it), what EXTEND would add (green),
+   and the path of the scissors dragged across the drawing. */
+.d2-preview:has([data-id="_cut"]), .d2-preview:has([data-id="_add"]) { opacity: 1; }
+.d2-preview [data-id="_cutmask"] > * { stroke: #1e2126 !important; stroke-width: 5px !important; stroke-dasharray: none !important; fill: none !important; vector-effect: non-scaling-stroke !important; }
+.d2-preview [data-id="_cut"] > * { stroke: #ff4d4f !important; stroke-width: 2.5px !important; stroke-dasharray: 7 5 !important; stroke-linecap: butt !important; fill: none !important; vector-effect: non-scaling-stroke !important; }
+.d2-preview [data-id="_add"] > * { stroke: #2fbf71 !important; stroke-width: 2.5px !important; stroke-dasharray: none !important; fill: none !important; vector-effect: non-scaling-stroke !important; }
+.d2-fence { fill: none; stroke: #ffd43b; stroke-width: 1.5; stroke-dasharray: 4 3; pointer-events: none; }
 /* What a tool says: under the question, for a while. */
 .d2-msgs { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); margin-top: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; z-index: 2; max-width: min(640px, calc(100% - 24px)); }
-.d2-ask:not([hidden]) ~ .d2-msgs { top: auto; bottom: 52px; }
 .d2-msg {
   pointer-events: auto;
   padding: 5px 12px;
@@ -13579,6 +13604,8 @@ body.d2-on #toast {
 .d2-cmd:focus-within { box-shadow: 0 0 0 1.5px var(--accent); }
 .d2-cmd-log { position: absolute; left: 160px; bottom: 36px; width: min(520px, calc(100% - 180px)); max-height: 180px; overflow-y: auto; padding: 6px 8px; border-radius: 8px; background: var(--chrome-solid); border: 1px solid var(--line); box-shadow: 0 6px 20px rgba(0,0,0,0.3); font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; color: var(--text); z-index: 30; }
 .d2-cmd-log[hidden] { display: none; }
+/* (What was said lately is only read: a click on it goes to the drawing under it - it took the first click after a command was typed.) */
+.d2-cmd-log { pointer-events: none; }
 .d2-cmd-row { white-space: pre-wrap; }
 .d2-coords { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; min-width: 150px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .d2-toggle {
@@ -13630,7 +13657,12 @@ body.d2-on #toast {
   .d2-pgrid { grid-template-columns: 1fr; }
   .d2-title, .d2-look { display: none; }
   .d2-svg { cursor: default; }
-  .d2-ask { padding: 5px 8px 6px; max-width: calc(100% - 16px); }
+  .d2-ask { display: block; top: 8px; bottom: auto; left: 50%; right: auto; width: auto; margin: 0; transform: translateX(-50%); text-align: center; pointer-events: auto; background: rgba(24, 27, 32, 0.94); padding: 5px 8px 6px; max-width: calc(100% - 16px); }
+  .d2-ask-tool { display: none; }
+  .d2-ask-hint { white-space: normal; }
+  .d2-ask-btns { display: flex; margin-top: 6px; }
+  .d2-kw { min-height: 28px; padding: 3px 11px; font-size: 12.5px; }
+  .d2-ask:not([hidden]) ~ .d2-msgs { top: auto; bottom: 52px; }
   .d2-ask-text { cursor: pointer; }
   .d2-ask-text::after { content: " ⓘ"; color: #9aa4b2; font-weight: 400; }
   .d2-ask:not(.open) .d2-ask-hint { display: none; }

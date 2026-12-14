@@ -2666,15 +2666,82 @@ Object.assign(DEMOS, {
   "sk-trim": (t: number, s: Scene) => {
     pad(s);
     const h = new Hand(s, t);
-    say(s, t, 0, "Tap the piece of a line to cut away...");
+    say(s, t, 0, "Point at the piece of a line to cut away: it shows red and dashed. Tap it...");
     const on = h.tap(0.1, 0.36, p2(11, 0));
     say(s, t, 0.42, "...it goes, back to where it crosses another. Or swipe across several.");
     h.away(0.46);
     ink(s, [p2(4, -11), p2(4, 11)]);
     const gone = on ? span(t, 0.38, 0.6) : 0;
     ink(s, [p2(-15, 0), p2(4, 0)]);
-    if (gone < 1) s.path([p2(4, 0), p2(15, 0)], on ? CUT : INK, false, false, 2.6, 6);
+    // (The pointer over it, before the tap: the very piece that would go, lit.)
+    const lit = t > 0.26;
+    if (gone < 1) s.path([p2(4, 0), p2(15, 0)], on || lit ? CUT : INK, lit && !on, false, 2.6, 6);
     if (on && gone >= 1) spot(s, p2(4, 0));
+  },
+  // 2D design's Trim: nothing to choose first - the part under the pointer shows as it would go and a click cuts it;
+  // a drag across several parts (the scissors) cuts them all.
+  "d2-trim": (t: number, s: Scene) => {
+    pad(s);
+    const h = new Hand(s, t);
+    say(s, t, 0, "Point at a part: what would be cut shows red - nothing to choose first. A click cuts it.");
+    const cut = h.tap(0.08, 0.26, p2(4, -6));
+    say(s, t, 0.34, "Or drag across several parts: all of them are cut at once.");
+    const k = t > 0.36 ? h.drag(0.48, 0.7, p2(-12, 7), p2(12, 7)) : 0;
+    say(s, t, 0.78, "Shift: the line is run on instead. Enter or Esc puts the tool away.");
+    h.away(0.8);
+    const done = t >= 0.73;
+    ink(s, [p2(-15, 2), p2(15, 2)]);
+    ink(s, [p2(-15, -6), p2(0, -6)]);
+    ink(s, [p2(8, -6), p2(15, -6)]);
+    if (!cut) s.path([p2(0, -6), p2(8, -6)], t > 0.16 ? CUT : INK, t > 0.16, false, 2.6, 6);
+    for (const x of [-8, 0, 8]) {
+      ink(s, [p2(x, -11), p2(x, 2)]);
+      const crossed = k > 0 && -12 + 24 * k > x;
+      if (!done) s.path([p2(x, 2), p2(x, 11)], crossed ? CUT : INK, crossed, false, crossed ? 2.6 : 2.2, 6);
+    }
+    if (k > 0 && !done) s.path([p2(-12, 7), p2(-12 + 24 * k, 7)], PICK, true, false, 1.4, 7);
+  },
+  // 2D design's Extend: the run a line would add shows green under the pointer, a click adds it; a drag across
+  // several lines runs them all on.
+  "d2-extend": (t: number, s: Scene) => {
+    pad(s);
+    const h = new Hand(s, t);
+    say(s, t, 0, "Point at the end of a line: the run it would add shows green - nothing to choose first. A click adds it.");
+    const on = h.tap(0.08, 0.28, p2(-3, -6));
+    say(s, t, 0.36, "Or drag across several lines: each runs on to what it meets first.");
+    const k = t > 0.38 ? h.drag(0.5, 0.7, p2(-4, -2), p2(-4, 10)) : 0;
+    say(s, t, 0.78, "Shift: the part is cut instead. Enter or Esc puts the tool away.");
+    h.away(0.8);
+    const done = t >= 0.73;
+    ink(s, [p2(10, -11), p2(10, 11)]);
+    ink(s, [p2(-15, -6), p2(-2, -6)]);
+    if (on) ink(s, [p2(-2, -6), p2(10, -6)]);
+    else if (t > 0.16) s.path([p2(-2, -6), p2(10, -6)], ADD, true, false, 2.6, 6);
+    for (const y of [2, 7]) {
+      ink(s, [p2(-15, y), p2(-2, y)]);
+      const crossed = k > 0 && -2 + 12 * k > y;
+      if (done) ink(s, [p2(-2, y), p2(10, y)]);
+      else if (crossed) s.path([p2(-2, y), p2(10, y)], ADD, true, false, 2.6, 6);
+    }
+    if (k > 0 && !done) s.path([p2(-4, -2), p2(-4, -2 + 12 * k)], PICK, true, false, 1.4, 7);
+  },
+  // 2D design's Offset: the lines picked, the distance in a box by the pointer (typed over or left), the copy on the
+  // pointer's side as it moves - a click puts it down.
+  "d2-offset": (t: number, s: Scene) => {
+    pad(s);
+    const h = new Hand(s, t);
+    say(s, t, 0, "Pick the lines (or have them picked before), then Enter.");
+    const on = h.tap(0.08, 0.24, p2(-4, -3));
+    say(s, t, 0.3, "The distance is in the box by the pointer - type another, or leave it. The copy follows the pointer's side.");
+    const put = on && h.tap(0.46, 0.66, p2(3, 7));
+    say(s, t, 0.74, "A click puts it down. The tool stays on: the next lines, the same distance.");
+    h.away(0.8);
+    ink(s, [p2(-13, -3), p2(13, -3)], on && !put ? PICK : INK);
+    // (Which side the pointer is on, once it has left the line.)
+    const up = h.pos[1] > -2;
+    if (put) ink(s, [p2(-13, 2), p2(13, 2)]);
+    else if (on && t > 0.5 && up) s.path([p2(-13, 2), p2(13, 2)], ADD, true, false, 2.2, 6);
+    if (on && !put && t > 0.3) s.text([h.pos[0] + 4.5, h.pos[1] - 2.5, Z], "5 mm", "#93c5fd");
   },
   "sk-extend": (t: number, s: Scene) => {
     pad(s);

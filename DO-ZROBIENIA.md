@@ -3,6 +3,7 @@
 Lista zmian zgłoszonych przez właściciela. Zmieniamy dopiero po jego zgodzie.
 
 ## Zgłoszone 2026-12-12 - ZROBIONE w 1.10.37.0 (wszystkie 22)
+> Sprawdzone ponownie 14.12 w prawdziwej przeglądarce (`tests/browser/recheck-1-22.real.mjs`). W 1.10.37.0 naprawdę nie działały punkty 1, 2, 4, 8, 11, 12, 13, 17 i 22 - poprawione, czekają na sprawdzenie (szczegóły niżej, w sekcji „Ponowne sprawdzenie 1–22").
 1. 2D: po zaznaczeniu obiektów i wybraniu Przesuń trzeba zaznaczać jeszcze raz - ma od razu brać zaznaczone.
 2. Zaokrąglenie: domyślnie jedna krawędź, z opcją „wszystkie krawędzie”.
 3. Warstwy: nazwy w okienku warstw są po angielsku, a na liście we wstążce po polsku - ma być po polsku wszędzie.
@@ -34,20 +35,60 @@ Lista zmian zgłoszonych przez właściciela. Zmieniamy dopiero po jego zgodzie.
     - Ostatnio sprawdzony stan Meshmelt: 9689633 (2026-12-10, RC23).
 
 ## Zgłoszone 2026-12-13 (po wydaniu 1.10.37.0, test na PC)
-24. Okienko warstw (2D): trzy kropki dalej nic nie robią; przycisk „Nowe” i inne opcje też nie działają, nie da się nawet zamknąć okienka. (Punkty 4 i 12 nie zadziałały u właściciela - sprawdzić w prawdziwej przeglądarce na PC, nie tylko w testach.)
-25. 2D: Przesuń dalej nie bierze już zaznaczonych obiektów (punkt 1 nie zadziałał u właściciela, wersja 1.10.37.0 na PC).
+24. **ZROBIONE (czeka na sprawdzenie).** Okienko warstw (2D): trzy kropki dalej nic nie robią; przycisk „Nowe” i inne opcje też nie działają, nie da się nawet zamknąć okienka. (Punkty 4 i 12 nie zadziałały u właściciela - sprawdzić w prawdziwej przeglądarce na PC, nie tylko w testach.)
+25. **ZROBIONE (czeka na sprawdzenie).** 2D: Przesuń dalej nie bierze już zaznaczonych obiektów (punkt 1 nie zadziałał u właściciela, wersja 1.10.37.0 na PC).
 26. Otwieranie plików DWG (właściciel 13.12 zmienił wcześniejszą zasadę „bez DWG”): przez otwartą bibliotekę LibreDWG (GNU, GPLv3 - zgodna z naszą AGPL v3) w wersji dla przeglądarki, ładowaną dopiero przy otwieraniu DWG; wczytanie do trybu 2D jak DXF; tylko odczyt (zapis zostaje w DXF); jasny komunikat, czego nie dało się wczytać. Licencję i autorów LibreDWG dopisać do THIRD-PARTY-NOTICES.md. Bez zamkniętych bibliotek i bez logo innych programów.
 27. 2D, wiersz poleceń: podpowiadanie poleceń podczas pisania jak w programach CAD - lista pasujących poleceń i aliasów pod/nad wierszem (strzałki + Enter/Tab wybiera, klik też), także opcji bieżącego pytania.
 28. 2D, wiersz poleceń: polecenie ZOOMFACTOR (ustawia powiększenie na skok kółka - to samo ustawienie co suwak w Ustawieniach) - wpisane teraz nie działa.
 
 ## Zgłoszone 2026-12-13 (wieczór)
-29. 2D Przytnij jak w programach CAD (tryb szybki): BEZ wybierania krawędzi tnących i bez potwierdzania. Najechanie na fragment od razu pokazuje (czerwona przerywana), co zostanie ucięte - przecięcia liczone ze wszystkimi liniami (zwykłymi, przerywanymi, konstrukcyjnymi itd.); klik ucina. Do tego „nożyczki”: przeciągnięcie linii/ścieżki przez kilka fragmentów ucina wszystkie przecięte, z podglądem w trakcie. To samo dla Przedłuż (podgląd przedłużenia na zielono). Krawędzie tnące tylko jako opcja.
-30. Szkic 3D, Przytnij: podświetlać fragment, który zostanie ucięty, zanim się kliknie (właściciel nie widzi podświetlenia - sprawdzić w przeglądarce na PC).
-31. Koło skrótów (S) w szkicu nie daje się edytować (poza szkicem się da) - ma się dać edytować także w szkicu i dodawać narzędzia szkicu (np. Przytnij).
-32. 2D Przedłuż w ogóle nie działa - naprawić (razem z punktem 29).
-33. 2D Przerwij pyta o kąt - niepotrzebne; ma pytać tylko o obiekt i punkt(y) przerwania.
-34. 2D Odsunięcie: prościej - zaznaczam linie (albo są już zaznaczone), wpisuję wartość, strona wynika z położenia kursora (podgląd na żywo), klik/Enter = OK. Bez kolejnych pytań „Przez punkt / Zachowaj / Anuluj” przy każdym użyciu.
-35. Okienko z pytaniem przy narzędziach (pasek pytania 2D i podobne panele): może zostać jako podpowiedź, ale przebudować styl (mniejsze, nie zasłania, np. lekki pasek przy kursorze lub na dole) i NIE wymagać klikania „Gotowe” ani wybierania opcji, żeby narzędzie działało - wartości domyślne przyjmowane same, klikanie w rysunek i pisanie działa od razu, opcje tylko gdy ktoś chce.
-36. 3D Przesuń: wartości w okienku (przesunięcie/kąt) mają się zmieniać na bieżąco podczas przeciągania uchwytu.
+29. **ZROBIONE (czeka na sprawdzenie).** 2D Przytnij jak w programach CAD (tryb szybki): BEZ wybierania krawędzi tnących i bez potwierdzania. Najechanie na fragment od razu pokazuje (czerwona przerywana), co zostanie ucięte - przecięcia liczone ze wszystkimi liniami (zwykłymi, przerywanymi, konstrukcyjnymi itd.); klik ucina. Do tego „nożyczki”: przeciągnięcie linii/ścieżki przez kilka fragmentów ucina wszystkie przecięte, z podglądem w trakcie. To samo dla Przedłuż (podgląd przedłużenia na zielono). Krawędzie tnące tylko jako opcja.
+30. **ZROBIONE (czeka na sprawdzenie).** Szkic 3D, Przytnij: podświetlać fragment, który zostanie ucięty, zanim się kliknie (właściciel nie widzi podświetlenia - sprawdzić w przeglądarce na PC).
+31. **ZROBIONE (czeka na sprawdzenie).** Koło skrótów (S) w szkicu nie daje się edytować (poza szkicem się da) - ma się dać edytować także w szkicu i dodawać narzędzia szkicu (np. Przytnij).
+32. **ZROBIONE (czeka na sprawdzenie).** 2D Przedłuż w ogóle nie działa - naprawić (razem z punktem 29).
+33. **ZROBIONE (czeka na sprawdzenie).** 2D Przerwij pyta o kąt - niepotrzebne; ma pytać tylko o obiekt i punkt(y) przerwania.
+34. **ZROBIONE (czeka na sprawdzenie).** 2D Odsunięcie: prościej - zaznaczam linie (albo są już zaznaczone), wpisuję wartość, strona wynika z położenia kursora (podgląd na żywo), klik/Enter = OK. Bez kolejnych pytań „Przez punkt / Zachowaj / Anuluj” przy każdym użyciu.
+35. **ZROBIONE (czeka na sprawdzenie).** Okienko z pytaniem przy narzędziach (pasek pytania 2D i podobne panele): może zostać jako podpowiedź, ale przebudować styl (mniejsze, nie zasłania, np. lekki pasek przy kursorze lub na dole) i NIE wymagać klikania „Gotowe” ani wybierania opcji, żeby narzędzie działało - wartości domyślne przyjmowane same, klikanie w rysunek i pisanie działa od razu, opcje tylko gdy ktoś chce.
+36. **ZROBIONE (czeka na sprawdzenie).** 3D Przesuń: wartości w okienku (przesunięcie/kąt) mają się zmieniać na bieżąco podczas przeciągania uchwytu.
 
 > Punkty 24, 25 i 29–36 przekazane innemu agentowi 14.12 – szczegóły, wskazówki do kodu i plan testów w ZADANIE-DLA-AGENTA.md.
+
+## Wykonane 2026-12-14 (punkty 24, 25, 29–36) - czeka na sprawdzenie i zgodę na wydanie 1.10.38.0
+
+Wszystko sprawdzone prawdziwą myszą i klawiaturą w Chromium 1600×900 (skrypty w `tests/browser/`, opis w `tests/browser/README.md`), na serwerze deweloperskim i na zbudowanej wersji (`npm run build`). Oba testy 2D (okienka, narzędzia) przechodzą też w Firefoksie. Ten sam test puszczony na kodzie sprzed zmian pokazuje, co nie działało - w obu przeglądarkach tak samo.
+
+- **24** - przyczyna: pływające okienko przy każdym naciśnięciu było wyjmowane ze strony i wkładane z powrotem („na wierzch"), a przeglądarka nie daje kliknięcia przyciskowi, który w międzyczasie zniknął ze strony. Testy klikające przez `el.click()` tego nie widziały. Teraz okienko idzie na wierzch bez przekładania, a zawartość palet nie jest przebudowywana pod wciśniętym przyciskiem (to było „czasem nie reagują" z punktu 12: pierwsze kliknięcie po wpisaniu wartości przepadało). Pływające okienko warstw jest też szersze - ostatni przełącznik („drukowana") był ucięty za krawędzią. Przed: 24 z 51 kroków, po: 51 z 51.
+- **25** - zaznaczenie było brane (od razu pytał o punkt bazowy), ale po kliknięciu punktu docelowego obiekty nie przesuwały się: narzędzie czekało jeszcze na wpisanie długości. Teraz Przesuń, Kopiuj, Obróć i Lustro kończą się kliknięciem miejsca. Lustro nie pyta już „Usunąć oryginały?" (opcja E przed drugim punktem).
+- **29, 32** - Przytnij i Przedłuż bez wybierania krawędzi: fragment pod kursorem czerwony przerywany (przedłużenie zielone), klik wykonuje, narzędzie zostaje; „nożyczki" (przeciągnięcie przez kilka fragmentów) tną lub przedłużają wszystkie naraz (jeden krok Cofnij); Shift albo litera E/T przełącza Przytnij ↔ Przedłuż; linia bez przecięć znika cała; „Krawędzie tnące" zostają jako opcja (C). Krawędzią tnącą jest każda linia (także przerywana i konstrukcyjna), łuk, okrąg, polilinia - nie teksty, wymiary i kreskowania.
+- **30** - podgląd był rysowany, ale jako linia grubości 1 piksela pod grubym podświetleniem całej linii - nie było go widać. Teraz gruby, czerwony, przerywany, nad linią.
+- **31** - koło w szkicu ma własny, edytowalny zestaw (ołówek na środku albo przytrzymanie narzędzia; „+" pokazuje wszystkie narzędzia szkicu). Zapamiętywane osobno od koła modelu (nowe ustawienie `radialSketch`, domyślnie puste = narzędzia szkicu jak dotąd).
+- **33** - Przerwij: tylko obiekt i punkt(y), bez pól długości/kąta; fragment do usunięcia pokazany na czerwono. Przerwij w punkcie: obiekt i jeden punkt.
+- **34** - Odsunięcie: linie (zaznaczone wcześniej albo klikane, Enter kończy wybór) → pole odległości od razu aktywne z ostatnią wartością zaznaczoną (pierwszy raz 5) → podgląd po stronie kursora → klik albo Enter → narzędzie zostaje. „Przez punkt" (T) i „Obie strony" (B) jako opcje.
+- **35** - pytanie narzędzia to lekki, półprzezroczysty pasek nad dolnym paskiem; kliknięcie w niego trafia w rysunek, niczego nie trzeba na nim klikać, przy opcjach widać literę skrótu. Prawy przycisk = Enter. 14 narzędzi z listy przechodzi bez jednego kliknięcia w pasek.
+- **36** - okienko „Przesuń / kopiuj" dla brył działało na żywo; nie działało to samo okienko **w szkicu** (pola stały na 0 także po puszczeniu). Teraz odległości i kąt idą za uchwytem, zostają na wartości końcowej, a wpisana liczba oznacza całe przesunięcie. W okienku dla brył poprawione gubienie pierwszego kliknięcia po wpisaniu wartości.
+
+### Ponowne sprawdzenie 1–22 (wydanie 1.10.37.0)
+Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione przy okazji (czekają na sprawdzenie):
+- **1** = 25, **4** i **12** = 24, **17** = 29/30.
+- **2** - opcja „Najbliższa krawędź" działała dopiero od drugiego stuknięcia: stuknięcie w ścianę, którym zaczyna się zaokrąglanie, brało wszystkie cztery krawędzie. Do tego po wybraniu „Wszystkie krawędzie" pasek dalej pokazywał „Najbliższa krawędź".
+- **8** - kreskowania ze wzorem nie dało się zaznaczyć kliknięciem w środek (tylko po obrysie, który pokrywa się z kształtem); we Właściwościach wiersze nazywały się „Skaluj" i „Szyk" zamiast „Skala wzoru" i „Wzór kreskowania".
+- **11** - chmurka „po narożnikach" zatrzymywała się po dwóch punktach (otwierało się pole rozmiaru, którego nie dało się zatwierdzić).
+- **13** - kliknięcie w środek linii (albo punkt ćwiartkowy okręgu) dawało punkt zamiast wymiaru obiektu; wymiar liniowy postawiony z boku środka linii pokazywał „0".
+- **20** - wyniki pomiaru promienia, kąta i sumy długości były po angielsku.
+- **22** - „usuń z grupy" usuwało całą grupę (kliknięcie jednego obiektu zaznaczało wszystkie); komunikaty grup po angielsku.
+- Dodatkowo: wpisanie litery opcji i Enter wybierało czasem inną opcję (po polsku kilka nazw zaczyna się tą samą literą) - teraz pierwsza jest ta, którą wybiera litera.
+
+## Propozycje (nie robione - do decyzji właściciela)
+- **Klawiatura numeryczna na ekranie przy myszy**: przy każdym polu rozmiaru (także na PC) otwiera się klawiatura numeryczna i potrafi zasłonić rysunek albo paletę. Propozycja: na komputerze z myszą domyślnie wyłączona (Ustawienia → Ekran → „Klawiatura numeryczna na ekranie").
+- **Narzędzia rysunkowe zostają włączone po narysowaniu** (jak w szkicu 3D): żeby coś zaznaczyć, trzeba najpierw nacisnąć Esc - kliknięcie obiektu zaczyna nowy kształt. To może wyglądać jak „nie da się zaznaczyć". Propozycja: po zakończeniu kształtu klawiszem Enter/prawym przyciskiem odkładać narzędzie, albo pozwolić zaznaczać ramką, gdy narzędzie czeka na pierwszy punkt.
+- **Odsuń na obie strony** (osobne narzędzie pod ▾) pyta jeszcze po staremu o odległość - ujednolicić z nowym Odsunięciem.
+- **Przewodnik wideo w 2D**: sceny mają teraz Przytnij, Przedłuż i Odsunięcie; pozostałe narzędzia 2D mają tylko podpowiedź tekstową.
+- **Okienko Przesuń w szkicu po Cofnij**: liczniki przesunięcia liczą od nowa (od zera), bo nie wiadomo, ile z dotychczasowej drogi cofnięto.
+- **Koło skrótów w trybie 2D** (S) pokazuje ulubione albo stały zestaw - nie ma edycji na kole jak w 3D i w szkicu.
+- **Etykiety po polsku**: „Scale" i „Pattern" tłumaczą się jako „Skaluj" i „Szyk" wszędzie, gdzie są rzeczownikiem; poprawione tylko przy kreskowaniu - warto przejrzeć pozostałe miejsca.
+- **Testy realne 3D w drugiej przeglądarce**: testy 2D przechodzą w Chromium i w Firefoksie (`SG_BROWSER=firefox`); test 3D czyta kolory z obrazu i jest dostrojony tylko do Chromium. Nie sprawdzano Safari ani ekranów dotykowych.
+- **Testy automatyczne zgłaszające błąd na tym komputerze - żaden nie pochodzi z tych zmian** (pełny zestaw 14.12: 377 z 381 skryptów przechodzi; silnik geometrii nie był ruszany):
+  - `ribbontabs` („the ribbon is flush with the top and both sides") - test szuka w `style.css` tekstu z końcem linii `\n`; kopia robocza w Windows ma `\r\n` (git `autocrlf`). Z końcami linii jak w repozytorium przechodzi (216/0), na kodzie sprzed zmian zachowuje się tak samo. Propozycja: czytać plik z `.replace(/\r\n/g, "\n")`.
+  - `mouse` („the shell in under 30 s") - próg szybkości, jak uprzedza ZADANIE-DLA-AGENTA.md (tu 51 s).
+  - `mutate` (jedno „SLOW": zmiana w kroku 71 zaworu liczy się 36 s) - identycznie na kodzie sprzed zmian (35 s).
+  - `simmechanism` („120 teeth on the driven gear") - próg 30 s: 31,8 s przy czterech testach naraz, 29,9 s na kodzie sprzed zmian puszczonym osobno.
