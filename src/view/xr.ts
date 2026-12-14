@@ -1085,6 +1085,10 @@ export class VRMode {
       h.asked = null;
       h.off();
       h.ray.removeFromParent();
+      // (Its line and wheel off the controller too: the browser keeps the same one, and the next visit showed two lines
+      // and the last visit's wheel beside its own.)
+      h.line.removeFromParent();
+      h.wheel.board.mesh.removeFromParent();
       h.line.geometry.dispose();
     }
     this.hands = [];

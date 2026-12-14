@@ -127,7 +127,11 @@ const host = (handheld: boolean) => ({
   // (The browser keeps the same controller from one visit to the next: the last visit's listeners left on it ran too,
   // so a tap on a wheel button also moved the model to where the ring was.)
   check("the second visit: each controller listens once (trigger, grip, connect)", ["selectstart", "squeezestart", "squeezeend", "connected", "disconnected"].every((t) => count(t) === 1), ["selectstart", "squeezestart", "connected"].map(count));
+  // (Its pointing line and its wheel were left on it too: a second visit showed two lines and an old wheel.)
+  const kids = (controllers[0] as Group).children.filter((c) => c !== (vr as any).card?.mesh && c !== (vr as any).tape?.board?.mesh).length;
+  check("the second visit: each controller holds one line and one wheel", kids === 2, kids);
   await browser.active!.end();
+  check("left: nothing of this visit stays on the controllers", (controllers[0] as Group).children.length === 0, (controllers[0] as Group).children.length);
   check("left: nothing listens on the controllers", ["selectstart", "squeezestart", "connected"].every((t) => count(t) === 0) && !vr.active);
 }
 
