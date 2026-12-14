@@ -15,6 +15,8 @@
 //   exact round or bevel is taken instead, or the same step a hair smaller, or the step is refused with what is wrong.
 // - Both rims of a thin wall rounded more than half its thickness were refused: the wall's top is now rounded right
 //   over, as big as the wall allows, with a note.
+// - A pick of several edges that failed on a few of them was refused whole: the rest is now built, the edges left out
+//   said in a note and handed on (their lines) for the page to show; so is the edge at fault of a step refused.
 // - "Too big for the faces around that edge" said nothing of what would fit: it now says how much room the flat face
 //   beside the edge has, where that is less than what was asked.
 import { regenerate } from "../src/kernel/engine";
@@ -113,7 +115,7 @@ async function part(name: string) {
     try {
       r = await regenerate([...base, { id: "X", name: "X", type, edges: es.map((e) => ({ body: id, mid: e.mid, dir: e.dir, length: e.length, steps: e.steps, curves: e.curves })), radius } as Feature]);
     } catch (err) {
-      return { err: String(err), ok: false, dv: NaN, faces: 0, note: "", box: h0.box, short: NaN };
+      return { err: String(err), ok: false, dv: NaN, faces: 0, note: "", box: h0.box, short: NaN, shown: 0 };
     }
     const err: string | undefined = r.errors.find((e: any) => e.featureId === "X")?.message;
     const s = bodies().get(id) as Shape3D | undefined;
@@ -121,7 +123,9 @@ async function part(name: string) {
     const note: string = (r.notes ?? []).filter((e: any) => e.featureId === "X").map((e: any) => e.message).join(" | ");
     // (The shortest edge of the result: one far under a thousandth is what is left of a face taken all but a hair.)
     const short = !err && s ? Math.min(...s.edges.map((e) => e.length).filter((l) => l > 1e-9)) : NaN;
-    return { err, ok: !err && !!h?.healthy, dv: h ? h.volume - h0.volume : NaN, faces: h?.faces ?? 0, note, box: h?.box ?? h0.box, short };
+    // (The edges the step's error or note is about, handed on for the page to show: how many.)
+    const shown: number = [...(r.errors ?? []), ...(r.notes ?? [])].filter((e: any) => e.featureId === "X").reduce((n: number, e: any) => n + (e.edges?.length ?? 0), 0);
+    return { err, ok: !err && !!h?.healthy, dv: h ? h.volume - h0.volume : NaN, faces: h?.faces ?? 0, note, box: h?.box ?? h0.box, short, shown };
   };
   /** How far the body reaches past the box it had. */
   const grew = (box: number[][]) => Math.max(...[0, 1, 2].map((k) => Math.max(h0.box[0][k] - box[0][k], box[1][k] - h0.box[1][k])));
@@ -258,6 +262,28 @@ async function part(name: string) {
   check("... one rim rounded 0.5: as asked, no such note", one.ok && !/wall allows/.test(one.note), one.err ?? one.note);
   const b = await p.blend("chamfer", rims, 2);
   check("... both rims bevelled 2: refused as too narrow for both", !b.ok && /too narrow for both/.test(b.err ?? ""), b.err ?? b.dv);
+}
+
+// ---------------------------------------------------------------- a pick that fails on a few edges: the rest built
+{
+  const c = await part("channel");
+  // A U channel 40 long, walls 1.2: both rims of one wall's top and the outer bottom edge, rounded 2. The rims have
+  // no room; the bottom edge takes (1 - pi / 4) x 2 x 2 along its 40.
+  const rims = [c.at([0, -20, 20]), c.at([1.2, -20, 20])];
+  const low = c.at([30, -20, 0]);
+  const want = (1 - Math.PI / 4) * 4 * 40;
+  const a = await c.blend("fillet", [...rims, low], 2);
+  check("a channel's two wall rims and a bottom edge rounded 2: the bottom edge rounded, the rims left out and said so", a.ok && Math.abs(a.dv + want) < 0.05 && /2 edges were left out: there is no room beside them/.test(a.note), a.err ?? `${a.dv} want ${-want} ${a.note}`);
+  check("... the two edges left out are handed on to be shown", a.shown === 2, a.shown);
+  const b = await c.blend("chamfer", [...rims, low], 2);
+  check("... bevelled 2: the same, a wedge of 80 off the bottom edge", b.ok && Math.abs(b.dv + 80) < 0.05 && /2 edges were left out/.test(b.note) && b.shown === 2, b.err ?? `${b.dv} ${b.note}`);
+  // (A pick that builds whole: nothing left out, nothing shown.)
+  const whole = await c.blend("fillet", [low, c.at([0, -20, 0])], 2);
+  check("... both bottom edges rounded 2: built whole, no word of edges left out", whole.ok && Math.abs(whole.dv + 2 * want) < 0.05 && !/left out/.test(whole.note) && whole.shown === 0, whole.err ?? `${whole.dv} ${whole.note}`);
+  // (Refused outright: the edge at fault is handed on.)
+  const t = await part("tube");
+  const r = await t.blend("chamfer", [t.at([-8, 0, 24])], 20);
+  check("a pipe's rim bevelled 20: refused, and the edge handed on to be shown", !r.ok && r.shown === 1, r.err ?? r.shown);
 }
 
 done();

@@ -1360,6 +1360,9 @@ export class App implements AppContext {
     this.shownSteps = features;
     this.showLooks();
     this.view.setBodies(r.bodies);
+    // The edges the open step's error or note is about (a round's edges left out, the edge it has no room beside): lit.
+    const openStep = this.tool.editingId;
+    if (openStep) this.view.setFaultEdges([...r.errors, ...(r.notes ?? [])].filter((e) => e.featureId === openStep).flatMap((e) => e.edges ?? []));
     this.showPins();
     if (features === this.store.doc.features && this.store.doc.pins.length) this.keepPinTrack();
     this.applyVisibility();

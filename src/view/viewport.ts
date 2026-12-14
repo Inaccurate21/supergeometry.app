@@ -659,6 +659,22 @@ export class Viewport {
     this.bodiesGroup.add(l);
   }
 
+  /**
+   * The edges a step's error or note is about (a round's edges left out, the edge it has no room beside), lit in the
+   * open-edge red over the model: points along each. They go with the model they were drawn on (see setBodies).
+   */
+  setFaultEdges(lines: [number, number, number][][]): void {
+    const seg: number[] = [];
+    for (const l of lines) for (let i = 0; i + 1 < l.length; i++) seg.push(...l[i], ...l[i + 1]);
+    if (!seg.length) return;
+    const mat = this.lineMaterial(OPEN_EDGE, 4, true);
+    this.openMats.push(mat);
+    const line = new LineSegments2(new LineSegmentsGeometry().setPositions(seg), mat);
+    line.renderOrder = 3;
+    this.bodiesGroup.add(line);
+    this.requestRender();
+  }
+
   // ------------------------------------------------------- hidden/isolate
 
   private hiddenIds = new Set<string>();

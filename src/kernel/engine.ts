@@ -240,6 +240,8 @@ interface CacheEntry {
   error?: string;
   /** Worked, but had to give something up (shown on the step in History). */
   note?: string;
+  /** The edges its error or its note is about (a round's edges left out, or the ones it has no room beside): points along each. */
+  edges?: Vec3[][];
   /** Which of its faces a face is (see provenance.ts): for steps made from a sketch. */
   origin?: OriginOf;
   /**
@@ -1296,6 +1298,7 @@ async function run(features: Feature[], saved = false) {
         entry.reads = reads;
         try {
           editNotes.length = 0;
+          stepEdges.length = 0;
           sameSizesAgain();
           if (crashed.has(key)) throw new Error(crashed.get(key));
           if (refusedIds.has(f.id)) throw new Error(stuckIds.has(f.id) ? stuckText(f) : faultText(f, ctx));
@@ -1447,6 +1450,7 @@ async function run(features: Feature[], saved = false) {
             if (did.length) Map.prototype.set.call(out.made, f.id, did);
           }
           if (editNotes.length) entry.note = [...new Set(editNotes)].join(" ");
+          if (stepEdges.length) entry.edges = stepEdges.slice();
           // Anything but a move/scale changing a freeform body makes it an ordinary body.
           if (f.type !== "freeform" && f.type !== "transform") for (const id of [...out.freeforms.keys()]) if (out.bodies.get(id) !== ctx.bodies.get(id)) out.freeforms.delete(id);
         } catch (err) {
@@ -1458,6 +1462,7 @@ async function run(features: Feature[], saved = false) {
           }
           // (The kernel's own error: what it says chooses the words, where they tell more; then it is let go.)
           entry.error = kernelRefusal(f.type, err) ?? errorText(err);
+          if (stepEdges.length) entry.edges = stepEdges.slice();
           // A body swept round a sharp corner of its path (a bent rod, rounded or mitred there) can't be hollowed, at any
           // thickness: "try a smaller thickness" or "a thinner wall" was all that was said.
           // (A ring swept so: said plainly, not told to sweep a ring, which it is.)
@@ -1494,8 +1499,8 @@ async function run(features: Feature[], saved = false) {
     if (entry.scaled) threadsScaled.set(f.id, entry.scaled);
     else threadsScaled.delete(f.id);
     if (entry.origin) origins.set(f.id, entry.origin);
-    if (entry.error) errors.push({ featureId: f.id, message: entry.error });
-    if (entry.note && !entry.error) notes.push({ featureId: f.id, message: entry.note });
+    if (entry.error) errors.push({ featureId: f.id, message: entry.error, ...(entry.edges ? { edges: entry.edges } : {}) });
+    if (entry.note && !entry.error) notes.push({ featureId: f.id, message: entry.note, ...(entry.edges ? { edges: entry.edges } : {}) });
     ctx = entry.ctx;
     next.push(entry);
   }
@@ -2811,6 +2816,99 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
               widestOnWall = false;
               roundedEdges.set(f.id, rounded);
             }
+          }
+          // Refused, with more than one edge picked: the edges at fault are looked for and the others built, so a
+          // pick of twenty edges is not lost to two of them. First the ones with no room beside them, by measure
+          // (a flat face beside one narrower than the size, or two either side of a face too narrow for both);
+          // then, where that does not build either, by halves. Each try is the whole step over again on fewer
+          // edges, so no more than eight of them and five seconds. The edges left out are said in a note and
+          // handed on (stepEdges) for the page to show. Only here, where the step failed: one that builds whole
+          // never comes this way. (And only where every picked edge is a line, an arc or an ellipse between flat and
+          // plainly round faces: asked over and over for rounds along freeform faces and thread flanks, the kernel
+          // broke down altogether on one pick in ten - a refusal is better than that.)
+          const plainPick = () =>
+            edges.every((e) => ["LINE", "CIRCLE", "ELLIPSE"].includes(e.geomType) && facesBeside(body, e).every((fc) => ["PLANE", "CYLINDRE", "CONE", "SPHERE", "TORUS"].includes(fc.geomType)));
+          if (why && plainAsked && !leavingOut && !widestOnWall && !nudgingBlend && picked.length > 1 && plainPick()) {
+            const since = performance.now();
+            const bevel = f.type === "chamfer";
+            const lineOf = (e: Edge): Vec3[] => Array.from({ length: 9 }, (_, k) => e.pointAt(k / 8).toTuple() as Vec3);
+            const narrow = new Set<number>();
+            try {
+              const paired = roundsCollide(body, edges, f.radius, bevel) ? rimsPaired(body, edges, f.radius, bevel) : null;
+              found.forEach((e, i) => {
+                if (e && (paired?.has(e) || roomBeside(body, [e], f.radius, bevel) !== null)) narrow.add(i);
+              });
+            } catch (err) {
+              if (isFault(err)) throw err;
+            }
+            const all = picked.map((_, i) => i).filter((i) => !!found[i]);
+            let tries = 0;
+            let built: { keep: number[]; shape: Shape3D; notes: string[] } | null = null;
+            const notesAt = editNotes.length;
+            const builds = async (keep: number[]): Promise<boolean> => {
+              if (!keep.length || tries >= 8 || performance.now() - since > 5000) return false;
+              tries++;
+              leavingOut = true;
+              try {
+                const one = new Map(bodies);
+                one.set(bodyId, given);
+                await apply({ ...f, edges: keep.map((i) => picked[i]) }, { ...ctx, bodies: one });
+                const got = one.get(bodyId)!;
+                if (got === given) return false;
+                // (Held to more than a whole pick is: sound, and no edge too short to see whatever the faces
+                // beside it - what is built in place of a refusal must not be a body to refuse later.)
+                if (!shapeValid(got) || !isHealthy(healthOf(got)) || subShapes(got, "SOLID").length !== subShapes(body, "SOLID").length || blendFlaw(body, got, null, true)) return false;
+                if (!built || keep.length > built.keep.length) built = { keep, shape: got, notes: editNotes.slice(notesAt) };
+                return true;
+              } catch (err) {
+                if (isFault(err)) throw err;
+                return false;
+              } finally {
+                leavingOut = false;
+                editNotes.length = notesAt;
+                stepEdges.length = 0;
+                roundedEdges.set(f.id, rounded);
+              }
+            };
+            const rest = all.filter((i) => !narrow.has(i));
+            let byMeasure = false;
+            if (narrow.size && rest.length) byMeasure = await builds(rest);
+            // (The edges with no room stay out: of a wall's two rims, neither is built alone in the other's place.
+            // Where every picked edge is one of those, the step is refused as it was.)
+            if (!byMeasure && rest.length > 1) {
+              // By halves: the most edges of `list` that build together, as far as the tries go.
+              const most = async (list: number[]): Promise<number[]> => {
+                if (list.length < 2) return [];
+                const half = list.length >> 1;
+                const [a, b] = [list.slice(0, half), list.slice(half)];
+                const [okA, okB] = [await builds(a), await builds(b)];
+                const kept = [...(okA ? a : await most(a)), ...(okB ? b : await most(b))];
+                return kept;
+              };
+              const kept = await most(rest);
+              // (The halves that build apart, together: one more try, unless that is one already made.)
+              if (kept.length && !(built as { keep: number[] } | null)?.keep.every((i) => kept.includes(i) && (built as any).keep.length === kept.length)) await builds(kept);
+            }
+            const done = built as { keep: number[]; shape: Shape3D; notes: string[] } | null;
+            if (done) {
+              const out = all.filter((i) => !done.keep.includes(i));
+              bodies.set(bodyId, done.shape);
+              editNotes.push(...done.notes);
+              const n = out.length;
+              const kind = f.type === "fillet" ? "round" : "bevel";
+              editNotes.push(
+                byMeasure
+                  ? `${n} edge${n > 1 ? "s were" : " was"} left out: there is no room beside ${n > 1 ? "them" : "it"} for a ${kind} of ${+f.radius.toFixed(3)}. The other${done.keep.length > 1 ? "s were" : " was"} ${kind === "round" ? "rounded" : "bevelled"}.`
+                  : `${n} edge${n > 1 ? "s were" : " was"} left out: the ${kind} could not be built along ${n > 1 ? "them" : "it"} at ${+f.radius.toFixed(3)}. The other${done.keep.length > 1 ? "s were" : " was"} ${kind === "round" ? "rounded" : "bevelled"}.`,
+              );
+              for (const i of out) stepEdges.push(lineOf(found[i]!));
+              continue;
+            }
+            // (Refused all the same: the edges with no room beside them are the ones to show.)
+            for (const i of narrow) stepEdges.push(lineOf(found[i]!));
+          } else if (why && plainAsked && !leavingOut && !widestOnWall && !nudgingBlend && edges.length === 1) {
+            // (One edge, refused: that is the one to show.)
+            stepEdges.push(Array.from({ length: 9 }, (_, k) => edges[0].pointAt(k / 8).toTuple() as Vec3));
           }
           if (why) throw why;
         }
@@ -11982,8 +12080,52 @@ function roundsCollide(body: Shape3D, edges: Edge[], r: number, bevel: boolean):
   return false;
 }
 
+/** The edges the step being built has an error or a note about (see CacheEntry.edges): points along each. */
+const stepEdges: Vec3[][] = [];
+/** Set while a round or bevel is tried on fewer of its edges (see the step's leaving out): not done twice over. */
+let leavingOut = false;
+
 /** Set while a round on both rims of a thin wall is built at the size the wall allows: not done twice over. */
 let widestOnWall = false;
+
+/** The picked edges that lie two either side of one flat face too narrow for both (see roundsCollide). */
+function rimsPaired(body: Shape3D, edges: Edge[], r: number, bevel: boolean): Set<Edge> {
+  const paired = new Set<Edge>();
+  if (edges.length < 2 || edges.length > 64) return paired;
+  try {
+    const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
+    const takes = (e: Edge): number => {
+      const two = facesBeside(body, e);
+      if (two.length !== 2) return 0;
+      if (bevel) return r;
+      const at = P(e.pointAt(0.5));
+      const [n1, n2] = two.map((fc) => norm(P(fc.normalAt(at))));
+      const turn = Math.acos(Math.max(-1, Math.min(1, dot(n1, n2))));
+      return r * Math.tan(Math.min(turn, Math.PI * 0.9) / 2);
+    };
+    const ends = edgeEnds();
+    const meet = (a: Edge, b: Edge) => ends(a).some((p) => ends(b).some((q) => dist(p, q) < 1e-6 * Math.max(1, a.length)));
+    const table = besideTable(body);
+    for (const [k, fc] of table.faces.entries()) {
+      if (fc.geomType !== "PLANE") continue;
+      const on = edges.filter((e) => table.edges[k].some((x) => x.isSame(e)));
+      for (let i = 0; i < on.length; i++)
+        for (let j = i + 1; j < on.length; j++) {
+          const [a, b] = [on[i], on[j]];
+          if (meet(a, b)) continue;
+          const need = takes(a) + takes(b);
+          if (!(need > 0)) continue;
+          let close = 0;
+          const N = 9;
+          for (let q = 0; q < N; q++) if (pointToEdge(P(a.pointAt((q + 0.5) / N)), b) < need * (1 - 1e-4)) close++;
+          if (close > N / 2) paired.add(a).add(b);
+        }
+    }
+  } catch (err) {
+    if (isFault(err)) throw err;
+  }
+  return paired;
+}
 
 /**
  * The biggest round that two picked edges on either side of one flat face leave room for (see roundsCollide):
