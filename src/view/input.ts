@@ -106,6 +106,15 @@ export class InputRouter {
   /** The tool holding the drag has been told of a move since the press. */
   private moved = false;
 
+  /**
+   * A key the tool holding the drag used (a value typed while the handle is held): that changed the drag as a move
+   * does. (Pressed and held still, a value typed, then Ctrl+Z: the typed value was taken back and the step before
+   * undone too.)
+   */
+  keyed(): void {
+    if (this.mode === "captured") this.moved = true;
+  }
+
   /** The drag was finished from the keyboard: ignore the rest until release. */
   endDrag(): void {
     if (this.mode === "captured") this.mode = "ended";

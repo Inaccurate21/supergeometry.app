@@ -256,6 +256,13 @@ const camLog = () => {
   const moved = r.breakDrag();
   fire("pointerup", { pointerId: 1, pointerType: "mouse", clientX: 130, clientY: 100, timeStamp: 300 });
   check("pressed and held still: broken off, the undo goes on; moved: the drag is the undo", !still && moved && log.join() === "down,breakOff,down,drag,breakOff", `${still} ${moved} ${log.join(", ")}`);
+  // Held still but a value typed into it: the typed value is the drag, and the undo. (It was taken back and the step
+  // before undone as well.)
+  fire("pointerdown", { pointerId: 1, pointerType: "mouse", clientX: 100, clientY: 100, timeStamp: 400 });
+  r.keyed();
+  const typed = r.breakDrag();
+  fire("pointerup", { pointerId: 1, pointerType: "mouse", clientX: 100, clientY: 100, timeStamp: 500 });
+  check("pressed, held still, a value typed: the drag is the undo", typed, typed);
 }
 
 console.log(failed ? `${failed} failed` : "all passed");

@@ -2210,6 +2210,7 @@ export class App implements AppContext {
     // Typing while holding a drag sets an exact value; Enter applies it and finishes.
     // (Checked first: a panel field may still have focus from before the drag.)
     if (this.input.dragging && this.tool.dragKey?.(e)) {
+      this.input.keyed();
       e.preventDefault();
       (document.activeElement as HTMLElement | null)?.blur?.();
       if (e.key === "Enter") this.input.endDrag();

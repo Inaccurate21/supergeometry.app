@@ -538,4 +538,16 @@ const pickB = () => h.pick([{ kind: "body", body: "B" }]);
   app.input = was;
   h.app.setTool(null);
 }
+// A value typed while a handle is held: the router is told, so a Ctrl+Z after it takes back that value only.
+{
+  const was = app.input;
+  const told: string[] = [];
+  h.app.setTool({ id: "stand-in", enter() {}, exit() {}, dragKey: (e: any) => /^\d$/.test(e.key) });
+  app.input = { dragging: true, breakDrag: () => false, keyed: () => told.push("keyed"), endDrag() {} };
+  press("5");
+  await h.settle();
+  check("a digit typed while a handle is held counts as a change of the drag", told.join() === "keyed", told);
+  app.input = was;
+  h.app.setTool(null);
+}
 done();
