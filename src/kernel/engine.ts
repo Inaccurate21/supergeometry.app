@@ -12446,8 +12446,31 @@ function roomBeside(body: Shape3D, edges: Edge[], r: number, bevel: boolean): nu
 /** Set while a round or bevel is tried again a hair smaller or bigger (see the step's last look): not done twice over. */
 let nudgingBlend = false;
 
+/** A shape's box the quick way: never smaller than its exact box (it is of its surfaces' control points), often larger. */
+function roughBox(shape: AnyShape): [Vec3, Vec3] | null {
+  const oc = getOC();
+  const box = new oc.Bnd_Box();
+  try {
+    oc.BRepBndLib.Add(shape.wrapped, box, false);
+    if (box.IsVoid()) return null;
+    const [a, b] = [box.CornerMin(), box.CornerMax()];
+    const got: [Vec3, Vec3] = [
+      [a.X(), a.Y(), a.Z()],
+      [b.X(), b.Y(), b.Z()],
+    ];
+    a.delete();
+    b.delete();
+    return [...got[0], ...got[1]].every(Number.isFinite) ? got : null;
+  } catch (err) {
+    if (isFault(err)) throw err;
+    return null;
+  } finally {
+    box.delete();
+  }
+}
+
 /** A shape's exact box, [low corner, high corner] (the quick one is too big round curved faces); null where it has none. */
-function exactBox(shape: Shape3D): [Vec3, Vec3] | null {
+function exactBox(shape: AnyShape): [Vec3, Vec3] | null {
   const oc = getOC();
   const box = new oc.Bnd_Box();
   try {
@@ -12486,11 +12509,27 @@ function blendFlaw(body: Shape3D, made: Shape3D, most: number | null = null, sho
     // ("grew" - it stands out past the body's own exact box. The result's own box is only the first look: the
     // kernel's box of a face can be of more of the surface than the face takes up. What settles it is points along
     // the result's edges, and where none of those is out, the result as it would be drawn.)
-    const [was, now] = [exactBox(body), exactBox(made)];
+    // (An exact box takes most of the time of this look, so the result's is worked out only for the faces whose quick
+    // box - never smaller than the exact one - is not inside already: a few rounded faces, often none.)
+    const was = exactBox(body);
+    const slackOf = (w: [Vec3, Vec3]) => Math.max(0.05, 5e-4 * dist(w[0], w[1]));
+    const within = (q: [Vec3, Vec3] | null) => !!was && !!q && [0, 1, 2].every((k) => q[0][k] >= was[0][k] - slackOf(was) && q[1][k] <= was[1][k] + slackOf(was));
+    let now: [Vec3, Vec3] | null = null;
+    if (was && !within(roughBox(made)))
+      for (const fc of made.faces) {
+        if (within(roughBox(fc))) continue;
+        const x = exactBox(fc);
+        if (!x) {
+          now = exactBox(made);
+          break;
+        }
+        const sofar: [Vec3, Vec3] = now ?? x;
+        now = [[0, 1, 2].map((k) => Math.min(sofar[0][k], x[0][k])) as Vec3, [0, 1, 2].map((k) => Math.max(sofar[1][k], x[1][k])) as Vec3];
+      }
     if (was && now) {
       // (Past it by more than a round along freeform faces is off as a matter of course: a drill housing 130 long,
       // its foot's edges rounded 2, came out 0.036 lower than its flat bottom.)
-      const slack = Math.max(0.05, 5e-4 * dist(was[0], was[1]));
+      const slack = slackOf(was);
       const out = (p: ArrayLike<number>, o = 0) => [0, 1, 2].some((k) => p[o + k] < was[0][k] - slack || p[o + k] > was[1][k] + slack);
       if (out(now[0]) || out(now[1])) {
         for (const e of made.edges) {
