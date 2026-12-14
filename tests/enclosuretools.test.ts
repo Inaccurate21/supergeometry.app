@@ -263,4 +263,19 @@ const rib = (sk: Feature, ids: string[], more: Record<string, unknown> = {}): Fe
   const l = await after([...S, { id: "L", name: "L", type: "lip", faces: [faceRef("E", ring)], kind: "lip", side: "inside", width: 1, height: 1.5, clearance: 0.2 } as Feature], "E");
   check("a lip inside the round opening of a hollowed loft: a band 1 wide round it", !l.err && near(volume(l.body) - volume(s.body), PI * ((r + 1) ** 2 - r * r) * 1.5, 0.5) && health(l.body!).healthy, `${l.errors} ${volume(l.body) - volume(s.body)} want ${PI * ((r + 1) ** 2 - r * r) * 1.5}`);
 }
+// ---------------------------------------------------------------- a rim stopped by a boss at both ends
+// A plate 60 x 40 x 10 with a post 24 across standing over its left edge, hollowed from the top 2 thick: its rim runs
+// from the post round to the post. An outside lip on it is refused in words. (It was run along the inside of the
+// wall as well, the whole rim raised.)
+{
+  const s = sketch("bs", XY(), [rect("br", 0, 0, 60, 40)]);
+  const c = sketch("bc", XY(), [circle("bcc", 0, 20, 12)]);
+  const P: Feature[] = [s, extrude("E", s, 10), c, extrude("BP", c, 22, "join", { target: "E" })];
+  const top = facing((await after(P, "E")).r, [0, 0, 1]).sort((a: any, b: any) => b.area - a.area)[0];
+  const S = [...P, { id: "S", name: "S", type: "shell", body: "E", faces: [faceRef("E", top)], thickness: 2 } as Feature];
+  const sr: any = (await after(S, "E")).r;
+  const ring = facing(sr, [0, 0, 1]).filter((f: any) => near(f.center[2], 10, 1e-6));
+  const l = await after([...S, { id: "L", name: "L", type: "lip", faces: ring.map((f: any) => faceRef("E", f)), kind: "lip", side: "outside", width: 1, height: 1.5, clearance: 0.2 } as Feature], "E");
+  check("an outside lip on a rim stopped by a post at both ends: refused in words", !!l.err && /all the way round/.test(l.err), `${l.err} ${volume(l.body)}`);
+}
 done();

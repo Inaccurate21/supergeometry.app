@@ -332,7 +332,10 @@ export function lipOn(body: Shape3D, faces: Face[], f: LipFeature, notes?: strin
           const deep = walls.length ? Math.max(...walls.map(below)) : 0;
           const reach = Math.min(body.boundingBox.width + body.boundingBox.height + body.boundingBox.depth, deep > 1e-6 ? deep : Infinity);
           const column = (g: Face): Shape3D => basicFaceExtrusion(g.translate(scale(n, -reach)), new Vector(scale(n, reach + h))) as Shape3D;
-          const past = column(wider).cut(column(face.clone())) as Shape3D;
+          // (From a little way out from the outline: the ring's inside on the walls themselves, the kernel found
+          // nothing past a rim stopped by a boss at both ends, and a lip was run along the inside of the wall too.)
+          const near = moved(face.clone().outerWire(), e / 4, true);
+          const past = column(wider).cut(column(near ?? face.clone())) as Shape3D;
           if (measureVolume(past.intersect(body) as Shape3D) > e * e * 1e-2)
             throw new Error(`The rim must go all the way round at one height for an outside ${groove ? "groove" : "lip"}: this face stops at a step or a wall. Tap a rim that closes on itself.`);
         }
