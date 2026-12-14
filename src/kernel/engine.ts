@@ -1224,6 +1224,7 @@ async function run(features: Feature[], saved = false) {
   let ctx: Ctx = fork({ bodies: new Map(), sketches: new Map(), planes: new Map(), axes: new Map(), freeforms: new Map(), sweeps: new Map(), links: new Map(), made: new Map(), repeats: new Map() });
   // The steps built on one side of a mirror or a pattern of features (what they do is matched on the other sides).
   const sides = featureLinks(features);
+  linkedSides = sides;
   switchedOff = new Set(features.filter((f) => f.suppressed).map((f) => f.id));
   const off = [...switchedOff].sort().join();
   // The steps as last rebuilt (by step, wherever in the list they are now).
@@ -1410,7 +1411,9 @@ async function run(features: Feature[], saved = false) {
           }
           // Built on one side of a mirror or a pattern of features: the same on its other sides.
           const linked = sides.get(f.id);
-          if (linked?.length) {
+          // (Not a shell: it hollows the whole body, and its faces opened on the other sides are opened with it - see
+          // linkedOpenings. What it took away, moved to each other side and cut again, cut through walls there.)
+          if (linked?.length && f.type !== "shell") {
             reading = reads;
             try {
               matchSides(ctx, out, linked);
@@ -2754,7 +2757,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // (0 thick: the kernel was asked for walls of nothing and worked at it for over 20 minutes.)
       if (!(Math.abs(f.thickness) > 1e-6)) throw new Error("The wall thickness must be more than 0");
       const body = need(bodies, f.body);
-      let faces = f.faces.map((r) => resolveFace(body, r));
+      let faces = linkedOpenings(f, body, f.faces.map((r) => resolveFace(body, r)), ctx);
       shellSources.set(f.id, wallSources(body));
       // Every face picked (a ball's one round face) leaves no wall to keep: hollow it sealed instead.
       if (faces.length && body.faces.every((g) => faces.some((h) => h.isSame(g)))) {
@@ -6425,6 +6428,49 @@ function thickSolid(body: Shape3D, faces: Face[], t: number): Shape3D | null {
  * behind none of the faces kept. (Every side of a block opened, a post was left at each corner joining the top and
  * bottom plates.) Null where there is nothing such, or a kept face is not flat (behind it cannot be told so simply).
  */
+/** The steps built on one side of a mirror or a pattern of features, of the rebuild under way (see featureLinks). */
+let linkedSides = new Map<string, { repeat: string; side: "original" | "copy" }[]>();
+
+/**
+ * A shell built on one side of a mirror or a pattern of features: a face it opens there is opened on the other sides
+ * too, so they stay alike (one boss's top opened, every boss of the row is open). A face with no like face on every
+ * other side is opened alone.
+ */
+function linkedOpenings(f: { id: string; body: string }, body: Shape3D, faces: Face[], ctx: Ctx): Face[] {
+  const out = [...faces];
+  for (const { repeat } of linkedSides.get(f.id) ?? []) {
+    const rep = ctx.repeats.get(repeat);
+    if (!rep || rep.body !== f.body) continue;
+    const all = [AFFINE_ID, ...rep.maps];
+    const tol = Math.max(1e-7, sizeOf(body) * 1e-6);
+    const like = (c: Vec3, n: Vec3, area: number) =>
+      body.faces.find((g) => dist(g.center.toTuple() as Vec3, c) < tol * 10 && dot(norm(g.normalAt().toTuple() as Vec3), n) > 1 - 1e-6 && Math.abs(measureArea(g) - area) < Math.max(tol, area * 1e-6));
+    for (const g of faces) {
+      const c = g.center.toTuple() as Vec3;
+      const n = norm(g.normalAt().toTuple() as Vec3);
+      const area = measureArea(g);
+      // Which side it is on: the one from which every other side has a face like it.
+      for (const from of all) {
+        const back = affineInverse(from);
+        if (!back) continue;
+        const found: Face[] = [];
+        for (const to of all) {
+          if (to === from) continue;
+          const m = affineThen(back, to);
+          const mc = applyAffine(m, c);
+          const there = like(mc, norm(sub(applyAffine(m, add(c, n)), mc)), area * Math.abs(affineDet(m)) ** (2 / 3));
+          if (!there) break;
+          found.push(there);
+        }
+        if (found.length !== all.length - 1) continue;
+        for (const h of found) if (!out.some((x) => x.isSame(h))) out.push(h);
+        break;
+      }
+    }
+  }
+  return out;
+}
+
 /** Shell steps whose walls were let come apart (see withoutPosts). */
 const shellsApart = new Set<string>();
 

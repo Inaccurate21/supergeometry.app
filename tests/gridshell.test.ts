@@ -9,6 +9,8 @@
 import { block, circle, cylinder, done, extrude, poly, rect, sketch, XY, XZ } from "./kit";
 import { arrangement, regionRef } from "../src/sketch/regions";
 import { build, edgeRefs, faceRef, near, say } from "./grid";
+import { after, bodies } from "./kit";
+import { measureArea } from "replicad";
 import type { Feature, SketchEntity } from "../src/doc/types";
 
 const shell = (body: string, faces: any[], thickness: number): Feature => ({ id: "S", name: "S", type: "shell", body, faces, thickness }) as Feature;
@@ -259,5 +261,27 @@ for (const r of [2, 1, 0.5, 0.2]) {
   const g = await build([...Q, shell("A", [b1, b2], 2)], { A: 2 });
   const half = 18 * 30 * 20 - 14 * 26 * 18;
   say(sound(g) && near(g.vol.A, 2 * half, 3e-4), "a block a slot cut in two, both bottoms open, walls 2: two hollow halves", `${told(g)} want ${2 * half}`);
+}
+// ------------------------------------------------------------ a row of bosses made by a pattern of features
+// One boss's top opened: every boss of the row is opened alike, whichever is picked, as the same row drawn as four
+// bosses is with all four tops opened. (What the shell took away was moved to the copies and cut again there: three
+// tops opened of four, the ones depending on which was picked, and walls cut through.)
+{
+  const s = sketch("s", XY(), [rect("r", 0, 0, 90, 30)]);
+  const b = sketch("b", XY(5), [circle("c", 12, 15, 5)]);
+  const row = [s, extrude("A", s, 5), b, extrude("B", b, 8, "join", { target: "A" }), { id: "RP", name: "RP", type: "transform", bodies: ["A"], copy: true, steps: ["B"], op: { kind: "linear", dir: [1, 0, 0], spacing: 22, count: 4 } } as Feature];
+  const b4 = sketch("b", XY(5), [12, 34, 56, 78].map((x, k) => circle(`c${k}`, x, 15, 5)));
+  const drawn = [s, extrude("A", s, 5), b4, extrude("B", b4, 8, "join", { target: "A" })];
+  await build(drawn);
+  const tops = [12, 34, 56, 78].map((x) => faceRef("A", (n, c) => n[2] > 0.99 && Math.abs(c[0] - x) < 1e-6 && c[2] > 12));
+  const want = (await build([...drawn, shell("A", tops, 1)])).vol.A;
+  for (const x of [12, 56, 78]) {
+    // (As the app picks it: with the step that made it, which ties the shell to the pattern.)
+    const m = (await after(row)).r.bodies[0].faces.find((f) => f.normal[2] > 0.99 && Math.abs(f.center[0] - x) < 1e-6 && f.center[2] > 12)!;
+    const top = { body: "A", center: m.center, normal: m.normal, area: m.area, step: m.step };
+    const g = await build([...row, shell("A", [top], 1)]);
+    const rings = bodies().get("A")!.faces.filter((f) => f.geomType === "PLANE" && f.center.z > 12.9 && near(measureArea(f), 9 * Math.PI, 1e-6)).length;
+    say(sound(g) && rings === 4 && near(g.vol.A, want, 1e-6), `a row of four bosses made by a pattern, the top at x ${x} opened: all four open alike`, `${told(g)} rings ${rings} want ${want.toFixed(2)}`);
+  }
 }
 done();
