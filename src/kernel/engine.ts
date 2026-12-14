@@ -2209,7 +2209,6 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         }
         let edges = found.filter((e): e is Edge => !!e);
         if (!edges.length) throw new Error(EDGE_GONE);
-        const began = performance.now();
         // An edge picked whole and since cut in pieces by a step put in before it (a notch across it): every piece,
         // not just the one by its old middle (the round went on that one alone, and nothing said so).
         edges = withPieces(body, picked, found, edges);
@@ -2835,7 +2834,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           // pick of twenty edges is not lost to two of them. First the ones with no room beside them, by measure
           // (a flat face beside one narrower than the size, or two either side of a face too narrow for both);
           // then, where that does not build either, by halves. Each try is the whole step over again on fewer
-          // edges, so no more than eight of them and five seconds. The edges left out are said in a note and
+          // edges, so no more than eight of them. The edges left out are said in a note and
           // handed on (stepEdges) for the page to show. Only here, where the step failed: one that builds whole
           // never comes this way. (And only where every picked edge is a line, an arc or an ellipse between flat and
           // plainly round faces: asked over and over for rounds along freeform faces and thread flanks, the kernel
@@ -2843,7 +2842,6 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           const plainPick = () =>
             edges.every((e) => ["LINE", "CIRCLE", "ELLIPSE"].includes(e.geomType) && facesBeside(body, e).every((fc) => ["PLANE", "CYLINDRE", "CONE", "SPHERE", "TORUS"].includes(fc.geomType)));
           if (why && plainAsked && !leavingOut && !widestOnWall && !nudgingBlend && picked.length > 1 && plainPick()) {
-            const since = performance.now();
             const bevel = f.type === "chamfer";
             const lineOf = (e: Edge): Vec3[] => Array.from({ length: 9 }, (_, k) => e.pointAt(k / 8).toTuple() as Vec3);
             const narrow = new Set<number>();
@@ -2859,15 +2857,12 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             let tries = 0;
             let built: { keep: number[]; shape: Shape3D; notes: string[] } | null = null;
             const notesAt = editNotes.length;
-            // (How long a try takes: the last one's time, and before any, the time the whole pick took to fail.)
-            let each = since - began;
             const builds = async (keep: number[], last = false): Promise<boolean> => {
-              // (The eighth try is kept for the halves that built apart, put together. And none is started that
-              // would not be done within the five seconds, going by the one before: on two crossing bars each
-              // try took seconds, and a step that was refused at once was refused after twelve.)
-              if (!keep.length || tries >= (last ? 8 : 7) || performance.now() - since + each > (last ? 7500 : 5000)) return false;
+              // (The eighth try is kept for the halves that built apart, put together. Counted, never timed: a
+              // limit in seconds would leave out more edges on a slow phone than on the computer the project
+              // was made on, and the same project must build the same body everywhere.)
+              if (!keep.length || tries >= (last ? 8 : 7)) return false;
               tries++;
-              const from = performance.now();
               leavingOut = true;
               try {
                 const one = new Map(bodies);
@@ -2884,7 +2879,6 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
                 if (isFault(err)) throw err;
                 return false;
               } finally {
-                each = performance.now() - from;
                 leavingOut = false;
                 editNotes.length = notesAt;
                 stepEdges.length = 0;
@@ -3014,8 +3008,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             }
           // (A hair's edge left: the same step a little smaller, then a little bigger - two thousandths, nothing to
           // see or measure on a print - where that leaves the face a real strip or takes it whole.)
-          // (Not where the step has taken seconds already: each of the two is the whole step over again.)
-          if (!instead && flaw === "tiny" && plainAsked && !nudgingBlend && performance.now() - began < 2500)
+          // (Whatever time the step has taken: tried on a quick computer only, the same project would be built
+          // there and refused on a slow phone.)
+          if (!instead && flaw === "tiny" && plainAsked && !nudgingBlend)
             for (const k of [1 - 2e-3, 1 + 2e-3]) {
               const notesAt = editNotes.length;
               nudgingBlend = true;
