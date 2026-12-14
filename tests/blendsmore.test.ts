@@ -13,6 +13,8 @@
 // - A result the kernel calls sound but that is wrong - an edge too short to see left behind, a face standing out past
 //   the body, a pinched edge, far more taken than the edges account for - was handed over as built. The app's own
 //   exact round or bevel is taken instead, or the same step a hair smaller, or the step is refused with what is wrong.
+// - "Too big for the faces around that edge" said nothing of what would fit: it now says how much room the flat face
+//   beside the edge has, where that is less than what was asked.
 import { regenerate } from "../src/kernel/engine";
 import type { Feature } from "../src/doc/types";
 import { bodies, check, circle, done, extrude, health, poly, profile, rect, sketch, XY, XZ, YZ } from "./kit";
@@ -73,6 +75,13 @@ const MORE: Record<string, () => Feature[]> = {
     const bs = [{ id: "a", kind: "arc", a: [0, 8], m: [12, 20], b: [0, 32] } as unknown as SketchEntity, poly("l", [[0, 32], [0, 8]], false)];
     const ball = { id: "S", name: "S", type: "revolve", source: profile("b", bs), axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, angle: 360, mode: "new" } as unknown as Feature;
     return [s, extrude("E", s, 16), c, extrude("C", c, 56), sketch("b", XZ(), bs), ball, { id: "U", name: "U", type: "boolean", op: "union", target: "E", tools: ["C", "S"] } as unknown as Feature];
+  },
+  // A pipe 1.5 thick standing on a flange, bored through.
+  tube: () => {
+    const s = sketch("s", XY(), [circle("f", 0, 0, 16)]);
+    const t = sketch("t", XY(4), [circle("t", 0, 0, 8)]);
+    const h = sketch("h", XY(24), [circle("h", 0, 0, 6.5)]);
+    return [s, extrude("E", s, 4), t, join("T", t, 20), h, cut("H", h, -24)];
   },
 };
 
@@ -219,6 +228,17 @@ async function part(name: string) {
   const foot = l.outline([15, 7.5, 0]);
   const g = await l.blend("fillet", foot, 2.5);
   check("a loft's bottom outline rounded 2.5: nothing standing out past the body - built within its box, or refused with those words", g.ok ? l.grew(g.box) < 0.03 : /standing past|too short to build on|doesn't fit/.test(g.err ?? ""), g.err ?? l.grew(g.box));
+}
+
+// ---------------------------------------------------------------- a refusal that says what would fit
+{
+  const p = await part("tube");
+  // The pipe's top outer rim: its flat top is a ring 1.5 wide.
+  const rim = p.at([-8, 0, 24]);
+  for (const type of ["fillet", "chamfer"] as const) {
+    const a = await p.blend(type, [rim], 20);
+    check(`a pipe 1.5 thick, its top's outer rim ${type === "fillet" ? "rounded" : "bevelled"} 20: refused, and told the face beside it has room for about 1.5`, !a.ok && /doesn't fit here/.test(a.err ?? "") && /room for about 1\.5\./.test(a.err ?? ""), a.err ?? a.dv);
+  }
 }
 
 done();

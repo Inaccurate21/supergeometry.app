@@ -2697,7 +2697,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           // No corner there at all: the faces either side run smoothly into each other (the lines between a
           // freeform's patches, where a round already ends). Said as that - "too big" sent people to try smaller.
           if (edges.every((e) => smoothEdge(body, e))) throw new Error(`${edges.length > 1 ? "Those edges are" : "That edge is"} smooth already: the faces either side run into each other with no corner to ${f.type === "fillet" ? "round" : "cut"}. Pick an edge with a corner.`);
-          throw new Error(`That ${f.type} doesn't fit here - the ${what} is too big for the faces around ${edges.length > 1 ? "those edges" : "that edge"}. Try a smaller ${what}.`);
+          // (With the size a face beside the edges has room for, where a flat one is narrower than what was asked.)
+          const fits = plainKind ? roomBeside(body, edges, f.radius, f.type === "chamfer") : null;
+          const upTo = fits === null ? "" : ` A face beside ${edges.length > 1 ? "them" : "it"} has room for about ${+(fits >= 1 ? fits.toFixed(1) : fits.toPrecision(2))}.`;
+          throw new Error(`That ${f.type} doesn't fit here - the ${what} is too big for the faces around ${edges.length > 1 ? "those edges" : "that edge"}. Try a smaller ${what}.${upTo}`);
         }
         return result;
         };
@@ -11997,6 +12000,44 @@ function takesWholeFace(body: Shape3D, edges: Edge[], r: number, bevel: boolean,
     if (isFault(err)) throw err;
   }
   return false;
+}
+
+/**
+ * The biggest round (or bevel) the flat faces beside the picked edges have room for, about, where that is less than
+ * `r` - else null. Along each picked edge, how near another edge of one of its flat faces comes (one it does not
+ * touch, and that is not picked too): a bevel can be that wide, a round as big as leaves the face there. Said with
+ * a refusal, so the next size tried is one that may fit; worked out only then.
+ */
+function roomBeside(body: Shape3D, edges: Edge[], r: number, bevel: boolean): number | null {
+  if (edges.length > 64) return null;
+  let least = Infinity;
+  try {
+    const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
+    const ends = edgeEnds();
+    const meet = (a: Edge, b: Edge) => ends(a).some((p) => ends(b).some((q) => dist(p, q) < 1e-6 * Math.max(1, a.length)));
+    const table = besideTable(body);
+    for (const a of edges) {
+      const two = facesBeside(body, a);
+      if (two.length !== 2) continue;
+      const at = P(a.pointAt(0.5));
+      const [n1, n2] = two.map((fc) => norm(P(fc.normalAt(at))));
+      const turn = Math.acos(Math.max(-1, Math.min(1, dot(n1, n2))));
+      const per = bevel ? 1 : Math.tan(Math.min(turn, Math.PI * 0.9) / 2);
+      if (!(per > 1e-6)) continue;
+      const need = r * per;
+      for (const [k, fc] of table.faces.entries()) {
+        if (fc.geomType !== "PLANE" || !table.edges[k].some((x) => x.isSame(a))) continue;
+        const others = table.edges[k].filter((b) => !b.isSame(a) && !meet(a, b) && !edges.some((x) => x.isSame(b)) && edgesApartBy(a, b) < need);
+        for (let i = 0; i < 8 && others.length; i++) {
+          const p = P(a.pointAt((i + 0.5) / 8));
+          for (const b of others) least = Math.min(least, pointToEdge(p, b) / per);
+        }
+      }
+    }
+  } catch (err) {
+    if (isFault(err)) throw err;
+  }
+  return least < r * (1 - 1e-6) && least > 1e-4 ? least : null;
 }
 
 /** Set while a round or bevel is tried again a hair smaller or bigger (see the step's last look): not done twice over. */
