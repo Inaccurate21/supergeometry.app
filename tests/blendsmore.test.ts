@@ -10,9 +10,13 @@
 // - A boss whose side just reaches the plate's side: its foot (two arcs that meet there) took no round and no bevel
 //   at any size. Made by the app, run out at the plate's side; one arc picked, the other is taken with it.
 // - A round built by the app where nothing is too big was said to be "too big for a face beside it".
+// - A result the kernel calls sound but that is wrong - an edge too short to see left behind, a face standing out past
+//   the body, a pinched edge, far more taken than the edges account for - was handed over as built. The app's own
+//   exact round or bevel is taken instead, or the same step a hair smaller, or the step is refused with what is wrong.
 import { regenerate } from "../src/kernel/engine";
 import type { Feature } from "../src/doc/types";
-import { bodies, check, circle, done, extrude, health, poly, rect, sketch, XY, XZ } from "./kit";
+import { bodies, check, circle, done, extrude, health, poly, profile, rect, sketch, XY, XZ, YZ } from "./kit";
+import type { SketchEntity } from "../src/doc/types";
 import { PARTS } from "./blendparts";
 import type { Shape3D } from "replicad";
 
@@ -47,6 +51,29 @@ const MORE: Record<string, () => Feature[]> = {
     const s = sketch("s", XZ(), [poly("u", [[0, 0], [30, 0], [30, 20], [28.8, 20], [28.8, 1.2], [1.2, 1.2], [1.2, 20], [0, 20]])]);
     return [s, extrude("E", s, 40)];
   },
+  // A screw boss on a plate, four ribs 2.5 wide running into it.
+  ribboss: () => {
+    const s = sketch("s", XY(), [rect("r", 0, 0, 60, 60)]);
+    const c = sketch("c", XY(4), [circle("c", 30, 30, 7)]);
+    const r = sketch("r", XY(4), [rect("r1", 8, 28.75, 52, 31.25), rect("r2", 28.75, 8, 31.25, 52)]);
+    const h = sketch("h", XY(24), [circle("h", 30, 30, 2.5)]);
+    return [s, extrude("E", s, 4), c, join("B", c, 20), r, join("R", r, 12), h, cut("H", h, -16)];
+  },
+  // A hollow box, a screw post run into its corner: 0.43 of the post's top left between the wall and the post's hole.
+  casebox: () => {
+    const s = sketch("s", XY(), [rect("r", 0, 0, 60, 40)]);
+    const p = sketch("p", XY(2), [circle("b", 5, 5, 4)]);
+    const h = sketch("h", XY(16), [circle("b", 5, 5, 1.5)]);
+    return [s, extrude("E", s, 22), { id: "Sh", name: "Sh", type: "shell", body: "E", faces: [{ body: "E", center: [30, 20, 22], normal: [0, 0, 1], area: 2400 }], thickness: 2 } as Feature, p, join("P", p, 14), h, cut("H", h, -10)];
+  },
+  // A block, a round bar lying across it and a ball, run into each other and joined.
+  prims: () => {
+    const s = sketch("s", XY(), [rect("r", -20, -15, 20, 15)]);
+    const c = sketch("c", YZ(-28), [circle("c", 0, 16, 9)]);
+    const bs = [{ id: "a", kind: "arc", a: [0, 8], m: [12, 20], b: [0, 32] } as unknown as SketchEntity, poly("l", [[0, 32], [0, 8]], false)];
+    const ball = { id: "S", name: "S", type: "revolve", source: profile("b", bs), axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, angle: 360, mode: "new" } as unknown as Feature;
+    return [s, extrude("E", s, 16), c, extrude("C", c, 56), sketch("b", XZ(), bs), ball, { id: "U", name: "U", type: "boolean", op: "union", target: "E", tools: ["C", "S"] } as unknown as Feature];
+  },
 };
 
 /** A part built, and a way to try one more step on it. */
@@ -75,13 +102,15 @@ async function part(name: string) {
     try {
       r = await regenerate([...base, { id: "X", name: "X", type, edges: es.map((e) => ({ body: id, mid: e.mid, dir: e.dir, length: e.length, steps: e.steps, curves: e.curves })), radius } as Feature]);
     } catch (err) {
-      return { err: String(err), ok: false, dv: NaN, faces: 0, note: "", box: h0.box };
+      return { err: String(err), ok: false, dv: NaN, faces: 0, note: "", box: h0.box, short: NaN };
     }
     const err: string | undefined = r.errors.find((e: any) => e.featureId === "X")?.message;
     const s = bodies().get(id) as Shape3D | undefined;
     const h = !err && s ? health(s) : null;
     const note: string = (r.notes ?? []).filter((e: any) => e.featureId === "X").map((e: any) => e.message).join(" | ");
-    return { err, ok: !err && !!h?.healthy, dv: h ? h.volume - h0.volume : NaN, faces: h?.faces ?? 0, note, box: h?.box ?? h0.box };
+    // (The shortest edge of the result: one far under a thousandth is what is left of a face taken all but a hair.)
+    const short = !err && s ? Math.min(...s.edges.map((e) => e.length).filter((l) => l > 1e-9)) : NaN;
+    return { err, ok: !err && !!h?.healthy, dv: h ? h.volume - h0.volume : NaN, faces: h?.faces ?? 0, note, box: h?.box ?? h0.box, short };
   };
   /** How far the body reaches past the box it had. */
   const grew = (box: number[][]) => Math.max(...[0, 1, 2].map((k) => Math.max(h0.box[0][k] - box[0][k], box[1][k] - h0.box[1][k])));
@@ -156,6 +185,40 @@ async function part(name: string) {
   const top = p.outline([30, 21.5, 8]);
   const a = await p.blend("fillet", top, 1);
   check("... the plate's top, its whole outline rounded 1: made, sound", top.length === 7 && a.ok && p.grew(a.box) < 1e-6, a.err ?? a.note);
+}
+
+// ---------------------------------------------------------------- wrong bodies the kernel calls sound
+{
+  const p = await part("ribboss");
+  // A rib's top edge, the rib 2.5 wide and 44 long less the boss: a round of 2.5 takes its top's whole width.
+  const top = p.at([15.56, 28.75, 16]);
+  for (const type of ["fillet", "chamfer"] as const) {
+    const a = await p.blend(type, [top], 2.5);
+    check(`a rib 2.5 wide, its top edge ${type === "fillet" ? "rounded" : "bevelled"} 2.5: made, with no edge too short to see left behind (one of 0.0000025 was)`, a.ok && a.dv < 0 && a.short > 1e-3, a.err ?? [a.dv, a.short]);
+  }
+  const c = await part("casebox");
+  // The inside edge between the wall and the post's top, 5.29 long: a round of 0.4 fills 5.29 x 0.4 x 0.4 x (1 - pi/4).
+  const inside = c.at([5, 2, 16]);
+  const r = await c.blend("fillet", [inside], 0.4);
+  check("a post run into a box's corner, the edge between its top and the wall rounded 0.4: a round's fill, about 0.18 (a square step of 1.04 was built)", r.ok && r.dv > 0.1 && r.dv < 0.25, r.err ?? r.dv);
+  const b = await c.blend("chamfer", [inside], 0.4);
+  check("... bevelled 0.4: a wedge of about 0.42 (1.3 was added)", b.ok && b.dv > 0.3 && b.dv < 0.5, b.err ?? b.dv);
+  const q = await part("prims");
+  // The block's end edge beside the bar, 6 long: a bevel of 11.17 is a wedge of 0.5 x 11.17 x 11.17 x 6 = 374.3.
+  const end = q.at([20, -12, 16]);
+  const e = await q.blend("chamfer", [end], 11.17);
+  check("a block with a bar lying on it, the 6 of its end edge beside the bar bevelled 11.17: a wedge of 374 (the whole end was cut off, bar and all: 2238)", e.err !== undefined || (e.ok && e.dv < -300 && e.dv > -450), e.err ?? e.dv);
+  // (The last look does not take a round that runs on along a smooth outline for one that took too much.)
+  const rb = await part("roundedbox");
+  const low = await rb.blend("fillet", [rb.at([25, 0, 0])], 1);
+  check("a box with rounded corners, one straight bottom edge rounded 1: the round runs on all the way round the bottom, 35.4 (not that one edge alone)", low.ok && low.dv < -33 && low.dv > -37, low.err ?? low.dv);
+  const floor = await rb.blend("fillet", [rb.at([25, 2.5, 2.5])], 1);
+  check("... one straight edge inside along the floor rounded 1: all the way round the floor, 32", floor.ok && floor.dv > 30 && floor.dv < 34, floor.err ?? floor.dv);
+  const l = await part("loft");
+  // The loft's bottom face, its whole outline: the kernel's round of 2.5 stood 0.26 out past the body.
+  const foot = l.outline([15, 7.5, 0]);
+  const g = await l.blend("fillet", foot, 2.5);
+  check("a loft's bottom outline rounded 2.5: nothing standing out past the body - built within its box, or refused with those words", g.ok ? l.grew(g.box) < 0.03 : /standing past|too short to build on|doesn't fit/.test(g.err ?? ""), g.err ?? l.grew(g.box));
 }
 
 done();

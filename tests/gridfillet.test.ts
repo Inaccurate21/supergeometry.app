@@ -74,17 +74,19 @@ for (const setback of [4, 6]) {
   const refusal = /doesn't fit|too big|smaller|hair-thin/i;
   for (const r of [1, 4, 9, 9.999, 10]) {
     // A rim rounded: what is between the corner and the arc (area q r^2, its middle r (10 - 3 pi) / (12 - 3 pi) in from the corner), turned round the axis.
+    // (A hair under the cylinder's radius, where it is made: it may be made two thousandths smaller, with a note.)
+    const hair = r >= 9.999 ? 1e-2 : 3e-4;
     const cg = (r * (10 - 3 * Math.PI)) / (12 - 3 * Math.PI);
     const one = q * r * r * 2 * Math.PI * (10 - cg);
     for (const [which, edges, n] of [["top rim", rims.filter((e) => e.mid[2] > 10), 1], ["both rims", rims, 2]] as const) {
       let g = await build([...C, { id: "F", name: "F", type: "fillet", edges, radius: r } as Feature]);
       const refused = g.errors.length > 0 && refusal.test(g.errors.join());
-      say((r >= 9.999 && refused) || (!g.errors.length && !g.unsound.length && near(g.vol.C, VC - n * one, 3e-4)), `fillet ${r} on a cylinder's ${which}`, `${g.errors.join(" | ")} ${g.unsound} got ${g.vol.C?.toFixed(2)} want ${(VC - n * one).toFixed(2)}`);
+      say((r >= 9.999 && refused) || (!g.errors.length && !g.unsound.length && near(g.vol.C, VC - n * one, hair)), `fillet ${r} on a cylinder's ${which}`, `${g.errors.join(" | ")} ${g.unsound} got ${g.vol.C?.toFixed(2)} want ${(VC - n * one).toFixed(2)}`);
       // Chamfered: a triangle r by r, its middle r / 3 in from the corner.
       const cone = (r * r * 0.5) * 2 * Math.PI * (10 - r / 3);
       g = await build([...C, { id: "F", name: "F", type: "chamfer", edges, radius: r } as Feature]);
       const refused2 = g.errors.length > 0 && refusal.test(g.errors.join());
-      say((r >= 9.999 && refused2) || (!g.errors.length && !g.unsound.length && near(g.vol.C, VC - n * cone, 3e-4)), `chamfer ${r} on a cylinder's ${which}`, `${g.errors.join(" | ")} ${g.unsound} got ${g.vol.C?.toFixed(2)} want ${(VC - n * cone).toFixed(2)}`);
+      say((r >= 9.999 && refused2) || (!g.errors.length && !g.unsound.length && near(g.vol.C, VC - n * cone, hair)), `chamfer ${r} on a cylinder's ${which}`, `${g.errors.join(" | ")} ${g.unsound} got ${g.vol.C?.toFixed(2)} want ${(VC - n * cone).toFixed(2)}`);
     }
   }
 }
