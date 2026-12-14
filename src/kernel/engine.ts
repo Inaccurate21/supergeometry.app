@@ -2821,10 +2821,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // (The quick checks first: measuring the volume of a way that came out
       // wrong took 6.6 s in a split box's shell, the hair-thin faces that
       // turned it down a fifth of a second.)
-      // (Nor corners that are a long way off: a box with a ball-shaped pocket under a channel, its top opened, came back
-      // with two corners a third of a mm off, the picture of it poking out of the top.)
-      const slack = Math.max(sizeOf(body) * 1e-3, looseness(body) * 1.05);
-      const good = (s: Shape3D | null): s is Shape3D => !!s && shapeValid(s) && openEdges(s).length <= gaps && looseness(s) <= slack && fine(s) && hollowed(s) && wallsStand(body, s, kept, t) && hollowInside(body, s, kept, t) && (!faces.length || openedHollow(body, s, kept, t));
+      const good = (s: Shape3D | null): s is Shape3D => !!s && shapeValid(s) && openEdges(s).length <= gaps && fine(s) && hollowed(s) && wallsStand(body, s, kept, t) && hollowInside(body, s, kept, t) && (!faces.length || openedHollow(body, s, kept, t));
       // The ways there are, in turn: in one step (no face picked: that gives
       // only the inner core back - a battery case came out solid); hollowed
       // with an offset copy of the body, the openings cut through (many-faced
@@ -6679,6 +6676,9 @@ function shellByOffset(body: Shape3D, faces: Face[], t: number, cutouts = false,
       const inner = offsetSolid(off, unify(grown), -t);
       if (!inner) return null;
       const out = body.cut(inner) as Shape3D;
+      // (Nor corners that are a long way off: a box with a ball-shaped pocket under a channel, its top opened, came
+      // back this way with two corners a third of a mm off, the picture of it poking out of the top.)
+      if (looseness(out) > Math.max(sizeOf(body) * 1e-3, looseness(body) * 1.05)) return null;
       // (This way only: hollow just behind each opened face too, see below.)
       const kept = body.faces.filter((g) => !faces.some((h) => h.isSame(g)));
       return openedHollow(body, out, kept, t, faces) ? out : null;

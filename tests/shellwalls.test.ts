@@ -85,4 +85,16 @@ for (const t of [1.6, 1.2]) {
   check("a block with a ball pocket, its top opened, walls 2: refused or nothing past the top", r.errors.length > 0 || hi < 20.01, { errors: r.errors.map((e: any) => e.message), hi });
 }
 
+// A block with a round bar through it, slanted, hollowed from below 1.2 thick: built, as it was before the check
+// above came in (its corners are loose, but its walls stand).
+{
+  const { PARTS } = await import("./blendparts");
+  const { regenerate } = await import("../src/kernel/engine");
+  const P = PARTS.xcyl();
+  const r0: any = await regenerate(structuredClone(P));
+  const bottom = r0.bodies[0].faces.find((f: any) => f.type === "PLANE" && f.normal[2] < -0.99);
+  const r: any = await regenerate(structuredClone([...P, { id: "S", name: "S", type: "shell", body: r0.bodies[0].id, thickness: 1.2, faces: [{ body: r0.bodies[0].id, center: bottom.center, normal: bottom.normal, area: bottom.area, step: bottom.step }] } as Feature]));
+  check("a block with a slanted round bar, hollowed from below 1.2 thick: built", !r.errors.length, r.errors.map((e: any) => e.message));
+}
+
 done();
