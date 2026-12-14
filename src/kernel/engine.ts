@@ -6587,6 +6587,21 @@ function shellByOffset(body: Shape3D, faces: Face[], t: number, cutouts = false,
   try {
     if (through) {
       if (!faces.length) return null;
+      // (Only where each opened face meets its neighbours at an outside corner or smoothly. A floor between walls
+      // grown upwards filled the space beside the walls, and the hollow went in under their feet.)
+      for (const g of faces)
+        for (const e of g.edges) {
+          let spots: Vec3[] = [];
+          try {
+            const m = e.pointAt(0.5).toTuple() as Vec3;
+            const n = norm(g.normalAt(m).toTuple() as Vec3);
+            const d = norm(cross(e.tangentAt(0.5).toTuple() as Vec3, n));
+            spots = [add(m, scale(add(n, d), t / 4)), add(m, scale(sub(n, d), t / 4))];
+          } catch {
+            // (A point of an edge, at a pole: nothing beside it.)
+          }
+          if (spots.length && insideOf(body, spots).some(Boolean)) return null;
+        }
       let grown: Shape3D = body;
       // (A round face opened, a box's rounded corner: a piece two walls thick grown out of it, the side it grows on
       // the one that adds to the body.)

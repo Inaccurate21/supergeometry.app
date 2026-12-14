@@ -323,4 +323,19 @@ for (const r of [2, 1, 0.5, 0.2]) {
   const ok = sound(g) && g.vol.A < sealed - 100 && g.vol.A > sealed - (Math.PI / 4) * (36 - 16) * 26 && !solidAt([mid, mid, 15]) && solidAt([1, 25, 15]) && solidAt([35, 1, 15]) && solidAt([mid, mid, 1]) && solidAt([mid, mid, 29]);
   say(ok, "a box with rounded corners, one corner's round opened, walls 2: open there, the walls and floor kept", `${told(g)} sealed ${sealed.toFixed(2)}`);
 }
+// ------------------------------------------------------------ a floor between walls opened
+// A tray 50 x 40 x 20, walls and floor 2, its floor opened with walls 1.2: the floor is thinner from above or it is
+// refused, but the walls keep their feet. (The hollow went in under the walls, a slot 0.8 tall round the floor.)
+{
+  const s = sketch("s", XY(), [rect("r", 0, 0, 50, 40)]);
+  const h = sketch("h", XY(20), [rect("hr", 2, 2, 48, 38)]);
+  const T = [s, extrude("A", s, 20), h, extrude("H", h, -18, "cut", { target: "A" })];
+  await build(T);
+  const floor = faceRef("A", (n, c) => n[2] > 0.99 && Math.abs(c[2] - 2) < 1e-6);
+  const g = await build([...T, shell("A", [floor], 1.2)]);
+  const A = bodies().get("A")!;
+  const solidAt = (p: [number, number, number]) => Math.abs(measureVolume(A.clone().intersect(makeBox([p[0] - 0.1, p[1] - 0.1, p[2] - 0.1], [p[0] + 0.1, p[1] + 0.1, p[2] + 0.1])))) > 1e-6;
+  const ok = g.errors.length ? !g.unsound.length && near(g.vol.A, 50 * 40 * 20 - 46 * 36 * 18, 1e-6) : sound(g) && [[1.7, 20, 1.6], [48.3, 20, 1.6], [25, 1.7, 1.6], [25, 38.3, 1.6]].every((p) => solidAt(p as [number, number, number]));
+  say(ok, "a tray's floor opened, walls 1.2: the walls keep their feet", told(g));
+}
 done();
