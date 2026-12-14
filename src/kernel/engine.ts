@@ -2821,7 +2821,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // (The quick checks first: measuring the volume of a way that came out
       // wrong took 6.6 s in a split box's shell, the hair-thin faces that
       // turned it down a fifth of a second.)
-      const good = (s: Shape3D | null): s is Shape3D => !!s && shapeValid(s) && openEdges(s).length <= gaps && fine(s) && hollowed(s) && wallsStand(body, s, kept, t) && hollowInside(body, s, kept, t);
+      const good = (s: Shape3D | null): s is Shape3D => !!s && shapeValid(s) && openEdges(s).length <= gaps && fine(s) && hollowed(s) && wallsStand(body, s, kept, t) && hollowInside(body, s, kept, t) && (!faces.length || openedHollow(body, s, kept, t));
       // The ways there are, in turn: in one step (no face picked: that gives
       // only the inner core back - a battery case came out solid); hollowed
       // with an offset copy of the body, the openings cut through (many-faced
@@ -2852,6 +2852,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // cut-out grown on its own: where two of them are closer than two walls
         // (a pocket 1.7 mm from a hole, 1 mm walls) offsetting the whole body fails.
         () => shellByOffset(body, faces, t, true),
+        // ...and the body first carried on out through each opened face (two walls), so the hollow made by offsetting
+        // it reaches out through the opening: where the body behind an opened face is thinner than two walls, the
+        // hollow of the body offset as it is was empty there.
+        () => shellByOffset(body, faces, t, false, true),
       ];
       let out: Shape3D | null = null;
       // (Hollow, but torn or broken: put right below, if nothing better comes -
@@ -5845,6 +5849,50 @@ function hollowInside(body: Shape3D, shell: Shape3D, kept: Face[], t: number): b
   }
 }
 
+/**
+ * Is a shell with faces opened hollow where it is thin? Behind each kept face, a wall and a half to two and a half
+ * walls deep: a spot in the body and further than a wall and a half from every face kept (past the sharpest inside
+ * corner a wall can have) lies in no wall, so it must be empty. Where the body is thinner than two walls behind an
+ * opened face (an upright 5 mm thick, opened at its front, 3 mm walls: a 2 mm deep recess), the hollow made by
+ * offsetting the whole body is empty there, and the body came back only a sliver lighter, as a shell. (The check
+ * above asks only spots well clear of every face, the opened ones too.)
+ */
+function openedHollow(body: Shape3D, shell: Shape3D, kept: Face[], t: number): boolean {
+  if (!kept.length || !(t > 0)) return true;
+  const oc = getOC();
+  const d = new oc.BRepExtrema_DistShapeShape();
+  try {
+    const every = Math.ceil(kept.length / 40);
+    const at: Vec3[] = [];
+    const past: Vec3[] = [];
+    for (const [i, g] of kept.entries()) {
+      if (i % every) continue;
+      for (const { p, n } of spotsOn(body, g, 3))
+        for (const k of [1.6, 2.5]) {
+          at.push(sub(p, scale(n, k * t)));
+          past.push(add(p, scale(n, t / 50)));
+        }
+    }
+    if (!at.length) return true;
+    const seen = keptCrossings();
+    const inBody = insideAlong(body, at, past, true, t, seen);
+    d.LoadS1(makeCompound(kept.map((g) => g.clone()) as never).wrapped);
+    const keep: number[] = [];
+    for (const [k, q] of at.entries()) {
+      if (!inBody[k]) continue;
+      d.LoadS2(makeVertex(q).wrapped);
+      d.Perform();
+      if (d.IsDone() && d.Value() > 1.5 * t) keep.push(k);
+    }
+    return !insideAlong(shell, keep.map((k) => at[k]), keep.map((k) => past[k]), false, t, seen).some(Boolean);
+  } catch {
+    // Can't tell: the usual checks speak for it.
+    return true;
+  } finally {
+    d.delete();
+  }
+}
+
 /** A shell's own checks, as the Shell step asks them of each way it tries (for tests): a wall behind every face kept, and hollow inside. */
 export function shellChecks(body: Shape3D, shell: Shape3D, kept: Face[], t: number): { walls: boolean; hollow: boolean } {
   return { walls: wallsStand(body, shell, kept, t), hollow: hollowInside(body, shell, kept, t) };
@@ -6533,10 +6581,29 @@ function withoutPosts(body: Shape3D, shell: Shape3D, open: Face[], kept: Face[],
   }
 }
 
-function shellByOffset(body: Shape3D, faces: Face[], t: number, cutouts = false): Shape3D | null {
+function shellByOffset(body: Shape3D, faces: Face[], t: number, cutouts = false, through = false): Shape3D | null {
   const oc = getOC();
   const off = new oc.BRepOffsetAPI_MakeOffsetShape();
   try {
+    if (through) {
+      if (!faces.length || faces.some((g) => g.geomType !== "PLANE")) return null;
+      let grown: Shape3D = body;
+      for (const g of faces) grown = grown.fuse(basicFaceExtrusion(g.clone(), new Vector(scale(norm(g.normalAt().toTuple() as Vec3), 2 * t))) as Shape3D) as Shape3D;
+      // (Two opened faces meeting at an outside corner: the notch between their two pieces filled, else a wall stood
+      // along that corner, as a post.)
+      for (let i = 0; i < faces.length; i++)
+        for (let k = i + 1; k < faces.length; k++)
+          for (const e of faces[i].edges) {
+            if (e.geomType !== "LINE" || !faces[k].edges.some((x) => x.isSame(e))) continue;
+            const [na, nb] = [faces[i], faces[k]].map((g) => scale(norm(g.normalAt().toTuple() as Vec3), 2 * t));
+            const p0 = e.startPoint.toTuple() as Vec3;
+            const along = sub(e.endPoint.toTuple() as Vec3, p0);
+            if (Math.abs(dot(norm(cross(na, nb)), norm(along))) < 1 - 1e-6) continue;
+            grown = grown.fuse(basicFaceExtrusion(makePolygon([p0, add(p0, na), add(add(p0, na), nb), add(p0, nb)]), new Vector(along)) as Shape3D) as Shape3D;
+          }
+      const inner = offsetSolid(off, unify(grown), -t);
+      return inner ? (body.cut(inner) as Shape3D) : null;
+    }
     const src = unify(body);
     const inner = cutouts ? innerByCutouts(off, src, t) : offsetSolid(off, src, -t);
     if (!inner) return null;

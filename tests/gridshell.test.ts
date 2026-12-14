@@ -284,4 +284,26 @@ for (const r of [2, 1, 0.5, 0.2]) {
     say(sound(g) && rings === 4 && near(g.vol.A, want, 1e-6), `a row of four bosses made by a pattern, the top at x ${x} opened: all four open alike`, `${told(g)} rings ${rings} want ${want.toFixed(2)}`);
   }
 }
+// ------------------------------------------------------------ thinner than two walls behind the opened face
+// A plate 60 x 40 x 6 with an upright 60 x 5 x 30 along its front edge: walls of 3 leave no hollow inside the upright
+// or the plate, only behind an opened face. Opened at the front: a 2 deep recess in it with a rim of 3; at the bottom:
+// the plate hollowed 3 deep from below. Each came out a sliver lighter, nearly solid, taken for a shell.
+{
+  const s = sketch("s", XY(), [rect("r", 0, 0, 60, 40)]);
+  const w = sketch("w", XY(6), [rect("w", 0, 0, 60, 5)]);
+  const P = [s, extrude("A", s, 6), w, extrude("W", w, 30, "join", { target: "A" })];
+  await build(P);
+  const front = faceRef("A", (n) => n[1] < -0.99);
+  const bottom = faceRef("A", (n) => n[2] < -0.99);
+  const V = 60 * 40 * 6 + 60 * 5 * 30;
+  const f = await build([...P, shell("A", [front], 3)]);
+  say(sound(f) && near(f.vol.A, V - 54 * 30 * 2, 1e-6), "a plate with an upright, its front opened, walls 3: a 2 deep recess", `${told(f)} want ${V - 54 * 30 * 2}`);
+  const b = await build([...P, shell("A", [bottom], 3)]);
+  say(sound(b) && near(b.vol.A, V - 54 * 34 * 3, 1e-6), "...its bottom opened, walls 3: the plate hollowed from below", `${told(b)} want ${V - 54 * 34 * 3}`);
+  // Both opened: the recess and the hollow from below meet, the hollow's inside corner where they do round (a wall's
+  // reach round the upright's back edge) or square.
+  const yz = [2 * 33 + 32 * 3 + (18 - (9 * Math.PI) / 4), 2 * 33 + 32 * 3 + 9];
+  const fb = await build([...P, shell("A", [front, bottom], 3)]);
+  say(sound(fb) && yz.some((a) => near(fb.vol.A, V - 54 * a, 1e-6)), "...its front and bottom opened, walls 3", `${told(fb)} want ${yz.map((a) => (V - 54 * a).toFixed(2))}`);
+}
 done();
