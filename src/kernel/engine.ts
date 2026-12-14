@@ -2584,7 +2584,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
                 const wedge = wedgeTaken();
                 if (sane(exact) && looseness(exact) <= Math.max(sizeOf(body) * 5e-4, looseness(body) * 1.05) && wedge > 0 && v0 - v2 > 0.6 * wedge && v0 - v2 < 1.5 * wedge) {
                   result = exact;
-                  editNotes.push("The bevel was cut exactly by the app: the kernel could not make it here.");
+                  editNotes.push(overrun(body, edges, f.radius, true) > 0 ? "The bevel was too big for a face beside it, so it cuts on through that face's far edge." : "The bevel was cut exactly by the app: the kernel could not make it here.");
                   break;
                 }
               } catch (err) {
@@ -2666,6 +2666,30 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           result = asGiven;
           lastResort = true;
         }
+        // A bevel nothing above has made - on an inside corner the kernel will not bevel, on a round edge between a
+        // flat face and a cylinder (a bore's rim, a boss's foot), or wider than a face beside it: built from its own
+        // section as the app's round is, so it cuts on through that face's far edge. (A hole 2 from a plate's side
+        // took a round of 2.5 on its rim, and a bevel of 2.5 was refused.) Outside edges alone or inside ones
+        // alone, and only what takes the right way about what such a bevel takes: no more than its wedges (half as
+        // much again along a round edge, whose wedge is longer on one side), and no less than half of them unless
+        // a face beside it is narrower than the bevel.
+        // (Also in place of the kernel's own that no check passed, where that one is not whole.)
+        if ((!result || (lastResort && !isHealthy(healthOf(result)))) && f.type === "chamfer" && plainKind && (turns.every((t) => t === 1) || turns.every((t) => t === -1)))
+          try {
+            const exact = flatSplinesPlain(blendFillet(body, edges, f.radius, false, true));
+            const [v0, v2] = [volumeOf(body), volumeOf(exact)].map(Math.abs);
+            const taken = turns[0] === 1 ? v0 - v2 : v2 - v0;
+            const wedge = wedgeTaken();
+            const past = overrun(body, edges, f.radius, true) > 0;
+            const most = edges.every((e) => e.geomType === "LINE") ? 1.05 : 1.5;
+            if (sane(exact) && wedge > 0 && taken > 0 && taken < most * wedge && (past || taken > 0.5 * wedge) && pinchedEdges(exact) <= pinchedEdges(body) && hairThin(exact) <= hairThin(body) && looseness(exact) <= Math.max(sizeOf(body) * 5e-4, looseness(body) * 1.05)) {
+              result = exact;
+              lastResort = false;
+              editNotes.push(past ? "The bevel was too big for a face beside it, so it cuts on through that face's far edge." : "The bevel was cut exactly by the app: the kernel could not make it here.");
+            }
+          } catch (err) {
+            if (isFault(err)) throw err;
+          }
         if (result && f.type === "fillet" && !f.g2 && (f.setback ?? 0) > 0) result = setbackCorners(result, edges, f.setback!, f.radius * Math.max(1, r2 ? r2 / f.radius : 1));
         if (!result) {
           const what = f.type === "fillet" ? "radius" : "distance";
@@ -11373,11 +11397,12 @@ function g2Fillet(body: Shape3D, edges: Edge[], r: number): Shape3D {
 
 /**
  * Rounds built from their own cross-section (see g2Fillet): `smooth`, the G2
- * Bezier; otherwise a true circular arc. Made with booleans, the round trims
+ * Bezier; otherwise a true circular arc - or, with `bevel`, a straight line `r` from the edge along each face (a
+ * bevel built the same way). Made with booleans, the round trims
  * whatever it runs into: a round too big for the face beside it cuts on
  * through that face's far edge, still exactly round (overflow, keep surface).
  */
-function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean): Shape3D {
+function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean, bevel = false): Shape3D {
   const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
   const made: { tool: Shape3D; convex: boolean; along: Vec3 | null; again?: Vec3; filled?: Vec3 }[] = [];
   // The straight inside edges picked, with their ends: where two of them meet end to end (a groove turning a
@@ -11442,7 +11467,8 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean): 
     const cosA = Math.max(-1, Math.min(1, dot(u1, u2)));
     const phi = Math.acos(cosA);
     if (phi > Math.PI - 1e-3) throw new Error("The faces meet almost flat there: there's no corner to blend");
-    const d = r / Math.tan(phi / 2);
+    // (A bevel: its distance along each face. A round: where it leaves the faces.)
+    const d = bevel ? r : r / Math.tan(phi / 2);
     // The corner's section, pushed past the faces on the side away from the blend (no faces lying on faces).
     const back = convex ? 1 : -1;
     const ext = axis ? 0 : Math.max(d, length * 0.02);
@@ -11452,7 +11478,9 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean): 
     // The round's middle: on the bisector, a radius short of its centre.
     const bis = norm(add(u1, u2));
     const mkCurve = () =>
-      smooth
+      bevel
+        ? makeLine(A, B)
+        : smooth
         ? makeBezierCurve([A, add(O, scale(u1, 0.7 * d)), add(O, scale(u1, 0.4 * d)), add(O, scale(u2, 0.4 * d)), add(O, scale(u2, 0.7 * d)), B])
         : makeThreePointArc(A, add(O, scale(bis, r / Math.sin(phi / 2) - r)), B);
     const curve = mkCurve();

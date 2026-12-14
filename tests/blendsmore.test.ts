@@ -5,10 +5,12 @@
 //   rounded patch, a blob on a flat bevel that stood out past the body's own faces. Rounds only get that patch.
 // - A round on a bore's rim wider than the ring of wall round it (a hinge barrel's bore): the engine broke down.
 //   The app's own round is made, cutting on through the ring's far edge.
+// - A bevel wider than a face beside it, or on an inside corner the kernel will not bevel, or on a round rim that
+//   runs off the plate's side: refused where the same round was made. Built from its own section, as the round is.
 // - A round built by the app where nothing is too big was said to be "too big for a face beside it".
 import { regenerate } from "../src/kernel/engine";
 import type { Feature } from "../src/doc/types";
-import { bodies, check, circle, done, extrude, health, rect, sketch, XY, XZ } from "./kit";
+import { bodies, check, circle, done, extrude, health, poly, rect, sketch, XY, XZ } from "./kit";
 import { PARTS } from "./blendparts";
 import type { Shape3D } from "replicad";
 
@@ -25,6 +27,17 @@ const MORE: Record<string, () => Feature[]> = {
     const c = sketch("c", XZ(), [circle("c", 0, 0, 4)]);
     const h = sketch("h", XZ(), [circle("h", 0, 0, 1.6)]);
     return [s, extrude("E", s, 4), c, join("C", c, -30), h, cut("H", h, -30)];
+  },
+  // A plate with a blind hole 2 from one side and 3 from another.
+  nearhole: () => {
+    const s = sketch("s", XY(), [rect("r", 0, 0, 60, 40)]);
+    const h = sketch("h", XY(8), [circle("c", 54, 7, 4)]);
+    return [s, extrude("E", s, 8), h, cut("H", h, -4)];
+  },
+  // A U channel, its walls 1.2 thick.
+  channel: () => {
+    const s = sketch("s", XZ(), [poly("u", [[0, 0], [30, 0], [30, 20], [28.8, 20], [28.8, 1.2], [1.2, 1.2], [1.2, 20], [0, 20]])]);
+    return [s, extrude("E", s, 40)];
   },
 };
 
@@ -91,6 +104,27 @@ async function part(name: string) {
     check(`... rounded ${size}: made, cutting on through the barrel's side (the engine broke down)`, a.ok && a.dv < last && p.grew(a.box) < 1e-6 && /too big for a face beside it/.test(a.note), a.err ?? [a.dv, a.note]);
     last = a.dv;
   }
+}
+
+// ---------------------------------------------------------------- bevels built from their own section
+{
+  const p = await part("nearhole");
+  const rim = p.at([50, 7, 8]);
+  const fits = await p.blend("chamfer", [rim], 1.9);
+  check("a hole 2 from a plate's side, its rim bevelled 1.9: made as ever", fits.ok && fits.dv < 0 && fits.note === "", fits.err ?? fits.note);
+  let last = fits.dv;
+  for (const size of [2, 2.5, 3.5]) {
+    const a = await p.blend("chamfer", [rim], size);
+    check(`... bevelled ${size}: made, cut off at the plate's side`, a.ok && a.dv < last && p.grew(a.box) < 1e-6, a.err ?? [a.dv, a.note]);
+    last = a.dv;
+  }
+  const c = await part("channel");
+  // The inside corner along the channel's floor, 40 long: a bevel of 1 there adds a wedge of 0.5 x 1 x 1 x 40.
+  const floor = await c.blend("chamfer", [c.at([1.2, -20, 1.2])], 1);
+  check("a channel's inside floor corner bevelled 1: a wedge of 20 added", floor.ok && Math.abs(floor.dv - 20) < 1e-6, floor.err ?? floor.dv);
+  // The wall's outer top edge, the wall 1.2 thick: a bevel of 2.5 cuts on through the wall's inner face.
+  const wall = await c.blend("chamfer", [c.at([0, -20, 20])], 2.5);
+  check("... its wall's outer top edge (1.2 thick) bevelled 2.5: made, cutting on through the wall, and said", wall.ok && wall.dv < 0 && c.grew(wall.box) < 1e-6 && /too big for a face beside it/.test(wall.note), wall.err ?? [wall.dv, wall.note]);
 }
 
 done();
