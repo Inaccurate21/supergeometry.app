@@ -69,4 +69,20 @@ for (const t of [1.6, 1.2]) {
   check(`${t} thick: hollow inside`, first.hollow && again.hollow, { first, again });
 }
 
+// A block 50 x 40 x 20 with a ball pocket under a round channel, its top behind the channel opened, walls 2: refused,
+// or open with every corner where it should be. (It came back with two corners a third of a mm off, the picture of
+// the body poking out of its top.)
+{
+  const { PARTS } = await import("./blendparts");
+  const { regenerate } = await import("../src/kernel/engine");
+  const P = PARTS.ball();
+  const r0: any = await regenerate(structuredClone(P));
+  const top = r0.bodies[0].faces.find((f: any) => f.type === "PLANE" && f.normal[2] > 0.99 && f.center[1] > 5);
+  const r: any = await regenerate(structuredClone([...P, { id: "S", name: "S", type: "shell", body: "E", thickness: 2, faces: [{ body: "E", center: top.center, normal: top.normal, area: top.area, step: top.step }] } as Feature]));
+  const b = r.bodies[0];
+  let hi = -Infinity;
+  for (let i = 2; i < b.positions.length; i += 3) hi = Math.max(hi, b.positions[i]);
+  check("a block with a ball pocket, its top opened, walls 2: refused or nothing past the top", r.errors.length > 0 || hi < 20.01, { errors: r.errors.map((e: any) => e.message), hi });
+}
+
 done();
