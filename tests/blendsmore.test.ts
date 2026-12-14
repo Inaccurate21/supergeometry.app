@@ -13,6 +13,8 @@
 // - A result the kernel calls sound but that is wrong - an edge too short to see left behind, a face standing out past
 //   the body, a pinched edge, far more taken than the edges account for - was handed over as built. The app's own
 //   exact round or bevel is taken instead, or the same step a hair smaller, or the step is refused with what is wrong.
+// - Both rims of a thin wall rounded more than half its thickness were refused: the wall's top is now rounded right
+//   over, as big as the wall allows, with a note.
 // - "Too big for the faces around that edge" said nothing of what would fit: it now says how much room the flat face
 //   beside the edge has, where that is less than what was asked.
 import { regenerate } from "../src/kernel/engine";
@@ -239,6 +241,23 @@ async function part(name: string) {
     const a = await p.blend(type, [rim], 20);
     check(`a pipe 1.5 thick, its top's outer rim ${type === "fillet" ? "rounded" : "bevelled"} 20: refused, and told the face beside it has room for about 1.5`, !a.ok && /doesn't fit here/.test(a.err ?? "") && /room for about 1\.5\./.test(a.err ?? ""), a.err ?? a.dv);
   }
+}
+
+// ---------------------------------------------------------------- both rims of a thin wall: rounded right over
+{
+  const p = await part("tube");
+  // The pipe's top, a ring 1.5 wide: its outer and inner rim rounded 2 is the top rounded right over, 0.75 - a
+  // half circle on the wall. What that takes: (1.5 x 0.75 - half a circle of 0.75) round the wall's middle, 7.25.
+  const rims = [p.at([-8, 0, 24]), p.at([-6.5, 0, 24])];
+  const want = (1.5 * 0.75 - (Math.PI * 0.75 * 0.75) / 2) * 2 * Math.PI * 7.25;
+  const a = await p.blend("fillet", rims, 2);
+  check("a pipe 1.5 thick, both rims of its top rounded 2: the top rounded right over (0.75), with a note saying so", a.ok && Math.abs(a.dv + want) < 0.05 && /as large as the wall allows \(0\.75\)/.test(a.note), a.err ?? `${a.dv} want ${-want} ${a.note}`);
+  check("... and nothing of the flat top left as a sliver", a.ok && a.short > 1e-2, a.short);
+  // (One rim alone, and a bevel on both: as before.)
+  const one = await p.blend("fillet", [rims[0]], 0.5);
+  check("... one rim rounded 0.5: as asked, no such note", one.ok && !/wall allows/.test(one.note), one.err ?? one.note);
+  const b = await p.blend("chamfer", rims, 2);
+  check("... both rims bevelled 2: refused as too narrow for both", !b.ok && /too narrow for both/.test(b.err ?? ""), b.err ?? b.dv);
 }
 
 done();

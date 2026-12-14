@@ -2786,6 +2786,29 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
                 if (isFault(err)) throw err;
               }
           }
+          // Refused as both rims of a wall thinner than two rounds, and no other way made it: made as big as the wall
+          // allows - the wall's top rounded right over, half its thickness - which is what such a pick is after.
+          // Said in a note, with the size.
+          const fit = why instanceof Error && /too narrow for both/.test(why.message) && plainAsked && f.type === "fillet" && !widestOnWall ? rimsFit(body, edges, f.radius) : null;
+          if (fit !== null && fit > 1e-3 && fit < f.radius) {
+            const notesAt = editNotes.length;
+            widestOnWall = true;
+            try {
+              const one = new Map(bodies);
+              one.set(bodyId, given);
+              await apply({ ...f, edges: refs, radius: fit }, { ...ctx, bodies: one });
+              const got = one.get(bodyId)!;
+              bodies.set(bodyId, got);
+              editNotes.push(`The round was made as large as the wall allows (${+fit.toFixed(3)}): both rims of a wall were picked, and it is too thin for two rounds of ${+f.radius.toFixed(3)}.`);
+              continue;
+            } catch (err) {
+              if (isFault(err)) throw err;
+              editNotes.length = notesAt;
+            } finally {
+              widestOnWall = false;
+              roundedEdges.set(f.id, rounded);
+            }
+          }
           if (why) throw why;
         }
         let made = flatSplinesPlain(result!);
@@ -11954,6 +11977,65 @@ function roundsCollide(body: Shape3D, edges: Edge[], r: number, bevel: boolean):
     if (isFault(err)) throw err;
   }
   return false;
+}
+
+/** Set while a round on both rims of a thin wall is built at the size the wall allows: not done twice over. */
+let widestOnWall = false;
+
+/**
+ * The biggest round that two picked edges on either side of one flat face leave room for (see roundsCollide):
+ * where a pair would take more than the face is wide, the radius at which the two just meet - half the wall at
+ * square corners. The least over all such pairs; null where none collide or it cannot be told. Null too where
+ * some picked edge is not one of such a pair, nor the short end of a wall between two: a plate's whole outline with one narrow land in it is not a wall's
+ * two rims, and its rounds are not all to be made as small as that land.
+ */
+function rimsFit(body: Shape3D, edges: Edge[], r: number): number | null {
+  if (edges.length < 2 || edges.length > 64) return null;
+  let fit: number | null = null;
+  const paired = new Set<Edge>();
+  try {
+    const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
+    // (What a round of radius 1 takes of the face beside its edge.)
+    const takes = (e: Edge): number => {
+      const two = facesBeside(body, e);
+      if (two.length !== 2) return 0;
+      const at = P(e.pointAt(0.5));
+      const [n1, n2] = two.map((fc) => norm(P(fc.normalAt(at))));
+      const turn = Math.acos(Math.max(-1, Math.min(1, dot(n1, n2))));
+      return Math.tan(Math.min(turn, Math.PI * 0.9) / 2);
+    };
+    const ends = edgeEnds();
+    const meet = (a: Edge, b: Edge) => ends(a).some((p) => ends(b).some((q) => dist(p, q) < 1e-6 * Math.max(1, a.length)));
+    const table = besideTable(body);
+    for (const [k, fc] of table.faces.entries()) {
+      if (fc.geomType !== "PLANE") continue;
+      const on = edges.filter((e) => table.edges[k].some((x) => x.isSame(e)));
+      for (let i = 0; i < on.length; i++)
+        for (let j = i + 1; j < on.length; j++) {
+          const [a, b] = [on[i], on[j]];
+          if (meet(a, b)) continue;
+          const per = takes(a) + takes(b);
+          if (!(per > 0)) continue;
+          // (How far apart the two run, along most of their length: the middle one of nine distances.)
+          const N = 9;
+          const apart: number[] = [];
+          for (let q = 0; q < N; q++) apart.push(pointToEdge(P(a.pointAt((q + 0.5) / N)), b));
+          apart.sort((x, y) => x - y);
+          if (!(apart[(N - 1) / 2] < r * per * (1 - 1e-4))) continue;
+          // (The nearest they come: the round fits all along.)
+          const room = apart[0] / per;
+          if (fit === null || room < fit) fit = room;
+          paired.add(a).add(b);
+        }
+    }
+    // (But for the short edges across a wall's end, between its two rims.)
+    const pairs = [...paired];
+    if (fit !== null && edges.some((e) => !paired.has(e) && takes(e) > 1e-3 && !(e.length <= 3 * fit! && pairs.some((x) => meet(e, x))))) return null;
+  } catch (err) {
+    if (isFault(err)) throw err;
+    return null;
+  }
+  return fit;
 }
 
 /**
