@@ -223,18 +223,30 @@ export function offsetFlat(w: Wire, d: number, kind: "arc" | "intersection", n?:
 
 /** The outline moved out (`grow`) or in by `d` in its plane: of the two ways the kernel can move it, the bigger or the smaller. */
 function moved(w: Wire, d: number, grow: boolean, n?: Vec3): Face | null {
-  let best: { face: Face; area: number } | null = null;
-  for (const s of [d, -d]) {
-    try {
-      const face = makeFace(offsetFlat(w, s, "intersection", n));
-      const area = measureArea(face);
-      if (!(area > 0)) continue;
-      if (!best || (grow ? area > best.area : area < best.area)) best = { face, area };
-    } catch {
-      // (Moved in past its middle: nothing left that way.)
-    }
+  // (Only a way that really grew or shrank it counts, and the corners met round where they cannot be met sharp: the
+  // opening of a hollowed loft, a ring of fitted curves, moved out with sharp corners came back as nothing, the way in
+  // was taken as the bigger, and a lip inside it "came out with nothing in it".)
+  let a0 = 0;
+  try {
+    a0 = Math.abs(measureArea(makeFace(w.clone())));
+  } catch {
+    // (No face to measure: either way counts.)
   }
-  return best?.face ?? null;
+  for (const kind of ["intersection", "arc"] as const) {
+    let best: { face: Face; area: number } | null = null;
+    for (const s of [d, -d]) {
+      try {
+        const face = makeFace(offsetFlat(w, s, kind, n));
+        const area = measureArea(face);
+        if (!(area > 0) || (a0 > 0 && (grow ? !(area > a0) : !(area < a0)))) continue;
+        if (!best || (grow ? area > best.area : area < best.area)) best = { face, area };
+      } catch {
+        // (Moved in past its middle: nothing left that way.)
+      }
+    }
+    if (best) return best.face;
+  }
+  return null;
 }
 
 /**

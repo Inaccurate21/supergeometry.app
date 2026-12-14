@@ -246,4 +246,21 @@ const rib = (sk: Feature, ids: string[], more: Record<string, unknown> = {}): Fe
   const b = await after([...tray, s2, rib(s2, ["l"])], "B");
   check("lines inside the body: refused, in words", !!b.err && /inside the body/.test(b.err), b.err);
 }
+// ---------------------------------------------------------------- a lip inside a round opening of fitted curves
+// A loft from a 30 square to a 10 round, hollowed from the top 2 thick: its opening is a ring of fitted curves. A lip
+// 1 wide inside it is a band round the opening, 1.5 tall. (Moved out with sharp corners the ring came back as
+// nothing, the way in was taken, and the lip "came out with nothing in it".)
+{
+  const a = [rect("r", -15, -15, 15, 15)];
+  const b = [circle("c", 0, 0, 10)];
+  const { profile } = await import("./kit");
+  const L: Feature[] = [sketch("la", XY(), a), sketch("lb", XY(30), b), { id: "E", name: "E", type: "loft", sections: [profile("la", a), profile("lb", b)], ruled: false, mode: "new" } as Feature];
+  const top = facing((await after(L, "E")).r, [0, 0, 1]).find((f: any) => near(f.center[2], 30, 1e-6));
+  const S = [...L, { id: "S", name: "S", type: "shell", body: "E", faces: [faceRef("E", top)], thickness: 2 } as Feature];
+  const s = await after(S, "E");
+  const ring = facing(s.r, [0, 0, 1]).find((f: any) => near(f.center[2], 30, 1e-6));
+  const r = Math.sqrt((PI * 100 - ring.area) / PI);
+  const l = await after([...S, { id: "L", name: "L", type: "lip", faces: [faceRef("E", ring)], kind: "lip", side: "inside", width: 1, height: 1.5, clearance: 0.2 } as Feature], "E");
+  check("a lip inside the round opening of a hollowed loft: a band 1 wide round it", !l.err && near(volume(l.body) - volume(s.body), PI * ((r + 1) ** 2 - r * r) * 1.5, 0.5) && health(l.body!).healthy, `${l.errors} ${volume(l.body) - volume(s.body)} want ${PI * ((r + 1) ** 2 - r * r) * 1.5}`);
+}
 done();
