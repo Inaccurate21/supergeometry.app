@@ -2565,7 +2565,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
               if (!sane(exact) || pinchedEdges(exact) > pinchedEdges(body)) broken = true;
               else {
                 result = exact;
-                editNotes.push(wrong ? "The round was built exactly by the app: the kernel's own came out broken here." : "The round was too big for a face beside it, so it cuts on through that face's far edge (still exactly round).");
+                // (Said as too big only where it is: an outline with inside and outside corners, rounded 0.4 with
+                // 5 of room on every face, was said to be too big for a face beside it.)
+                editNotes.push(wrong ? "The round was built exactly by the app: the kernel's own came out broken here." : overrun(body, edges, f.radius, false) > 0 ? "The round was too big for a face beside it, so it cuts on through that face's far edge (still exactly round)." : "The round was built exactly by the app: the kernel could not make it here.");
               }
             } catch (err) {
               if (isFault(err)) throw err;

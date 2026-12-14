@@ -5,6 +5,7 @@
 //   rounded patch, a blob on a flat bevel that stood out past the body's own faces. Rounds only get that patch.
 // - A round on a bore's rim wider than the ring of wall round it (a hinge barrel's bore): the engine broke down.
 //   The app's own round is made, cutting on through the ring's far edge.
+// - A round built by the app where nothing is too big was said to be "too big for a face beside it".
 import { regenerate } from "../src/kernel/engine";
 import type { Feature } from "../src/doc/types";
 import { bodies, check, circle, done, extrude, health, rect, sketch, XY, XZ } from "./kit";
@@ -74,6 +75,8 @@ async function part(name: string) {
     const a = await p.blend("chamfer", top, size);
     check(`a bracket's foot plate, its top's whole outline bevelled ${size}: flat bevels, nothing standing out past the body`, top.length === 5 && a.ok && p.grew(a.box) < 1e-6 && a.faces === 15, { got: a.err ?? a.dv, faces: a.faces, grew: p.grew(a.box) });
   }
+  const b = await p.blend("fillet", top, 0.4);
+  check("... rounded 0.4: made, and not said to be too big for a face", b.ok && b.dv < 0 && !/too big/.test(b.note), b.err ?? b.note);
 }
 
 // ---------------------------------------------------------------- a round wider than the ring round a bore
