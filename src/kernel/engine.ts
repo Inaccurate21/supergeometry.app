@@ -54,7 +54,7 @@ import type {
   SketchFeature,
   Vec3,
 } from "../doc/types";
-import { fillEdgeKey } from "../doc/types";
+import { fillEdgeKey, genOf } from "../doc/types";
 import { applyFreeformEdits } from "../doc/freeformEdits";
 import { facesNormal } from "../freeform/faceGrid";
 import { add, cross, dist, dot, len, norm, scale, sub, toWorld, xDirFor } from "../geom";
@@ -2230,12 +2230,14 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           }
         }
         // (Plain rounds and bevels only: the others are built on whole edges, each in its own way.)
+        const NEW = genOf(f) >= 1;
+        blendNow = NEW;
         const plainAsked = (f.type === "fillet" && !f.g2 && !f.chord && !(f.radius2 !== undefined && f.radius2 > 0 && Math.abs(f.radius2 - f.radius) > 1e-9)) || (f.type === "chamfer" && !(f.distance2 !== undefined && f.distance2 > 0));
         // A plain round on a closed edge - a bore's rim - wider than the flat ring round it nearly all the way round:
         // not asked of the kernel. It has no face there to run the round out on, and asked all the same it broke
         // down (a hinge barrel's bore, 2.4 of wall round it, its rim rounded 2.5). The app's own round is made instead.
         const ringTooNarrow = (b: Shape3D, list: Edge[]): boolean =>
-          plainAsked && f.type === "fillet" && list.some((e) => e.geomType === "CIRCLE" && dist(e.startPoint.toTuple() as Vec3, e.endPoint.toTuple() as Vec3) < 1e-7 && overrun(b, [e], f.radius, false) >= 0.75);
+          NEW && plainAsked && f.type === "fillet" && list.some((e) => e.geomType === "CIRCLE" && dist(e.startPoint.toTuple() as Vec3, e.endPoint.toTuple() as Vec3) < 1e-7 && overrun(b, [e], f.radius, false) >= 0.75);
         // (Set where the round below is the kernel's own that no check passed, kept for want of any other.)
         let lastResort = false;
         // The round (or bevel) of these edges on this body, by every way there is - or the reason it can't be.
@@ -2468,7 +2470,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
                   // such corner takes its patch: a body with some corners patched and some not reads as broken.)
                   // (Rounds only. Two bevels meet in flat faces and plain edges as they are; a rounded patch there
                   // is a blob on a flat bevel, and stood out past the body's own faces.)
-                  if (f.type === "fillet")
+                  if (f.type === "fillet" || !NEW)
                   try {
                     const P3 = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
                     const tolC = sizeOf(body) * 1e-6;
@@ -2679,7 +2681,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // much again along a round edge, whose wedge is longer on one side), and no less than half of them unless
         // a face beside it is narrower than the bevel.
         // (Also in place of the kernel's own that no check passed, where that one is not whole.)
-        if ((!result || (lastResort && !isHealthy(healthOf(result)))) && f.type === "chamfer" && plainKind && (turns.every((t) => t === 1) || turns.every((t) => t === -1)))
+        if (NEW && (!result || (lastResort && !isHealthy(healthOf(result)))) && f.type === "chamfer" && plainKind && (turns.every((t) => t === 1) || turns.every((t) => t === -1)))
           try {
             const exact = flatSplinesPlain(blendFillet(body, edges, f.radius, false, true));
             const [v0, v2] = [volumeOf(body), volumeOf(exact)].map(Math.abs);
@@ -2772,7 +2774,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             // the edges that turn the way the picked ones do: the plate's own top edge runs on smoothly from the
             // foot where they touch, and is an outside corner where the foot is an inside one.)
             const alike = run.filter((e) => edges.some((x) => x.isSame(e)) || turns.includes(edgeTurn(body, e)));
-            const ways: [Edge[], () => Shape3D][] = [...(ringTooNarrow(body, run) ? [] : [[run, () => (bevel ? body.chamfer(r, (finder) => finder.inList(run)) : body.fillet(r, (finder) => finder.inList(run))) as Shape3D] as [Edge[], () => Shape3D]]), ...(alike.length > edges.length ? [[alike, () => flatSplinesPlain(blendFillet(body, alike, f.radius, false, bevel))] as [Edge[], () => Shape3D]] : [])];
+            const ways: [Edge[], () => Shape3D][] = [...(ringTooNarrow(body, run) ? [] : [[run, () => (bevel ? body.chamfer(r, (finder) => finder.inList(run)) : body.fillet(r, (finder) => finder.inList(run))) as Shape3D] as [Edge[], () => Shape3D]]), ...(NEW && alike.length > edges.length ? [[alike, () => flatSplinesPlain(blendFillet(body, alike, f.radius, false, bevel))] as [Edge[], () => Shape3D]] : [])];
             for (const [run, way] of ways)
               try {
                 const all = way();
@@ -2793,7 +2795,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           // Refused as both rims of a wall thinner than two rounds, and no other way made it: made as big as the wall
           // allows - the wall's top rounded right over, half its thickness - which is what such a pick is after.
           // Said in a note, with the size.
-          const fit = why instanceof Error && /too narrow for both/.test(why.message) && plainAsked && f.type === "fillet" && !widestOnWall ? rimsFit(body, edges, f.radius) : null;
+          const fit = NEW && why instanceof Error && /too narrow for both/.test(why.message) && plainAsked && f.type === "fillet" && !widestOnWall ? rimsFit(body, edges, f.radius) : null;
           // (Not where the wall allows less than an eighth of what was asked: 5 asked on a plate 1 thick is not a
           // round of 0.5 meant - the size, or the thickness, is what is off, and the refusal says so.)
           if (fit !== null && fit > 1e-3 && fit < f.radius && fit >= f.radius / 8) {
@@ -2803,6 +2805,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
               const one = new Map(bodies);
               one.set(bodyId, given);
               await apply({ ...f, edges: refs, radius: fit }, { ...ctx, bodies: one });
+              blendNow = NEW;
               const got = one.get(bodyId)!;
               if (!shapeValid(got) || !isHealthy(healthOf(got)) || blendFlaw(body, got, null, true)) throw new Error("not a body to keep");
               bodies.set(bodyId, got);
@@ -2819,7 +2822,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           // Refused, and it is one straight edge between a flat face and a cylinder that runs along it (a flat
           // milled on a shaft, a bar lying in a block): the round or bevel has one cross-section all along, so
           // it is built from that - see sectionBlend. It gets the last look below like any other.
-          if (why && plainAsked && !f.g2 && edges.length === 1 && edges[0].geomType === "LINE")
+          if (NEW && why && plainAsked && !f.g2 && edges.length === 1 && edges[0].geomType === "LINE")
             try {
               const own = sectionBlend(body, edges[0], f.radius, f.type === "chamfer");
               if (own && shapeValid(own) && isHealthy(healthOf(own)) && subShapes(own, "SOLID").length === subShapes(body, "SOLID").length && pinchedEdges(own) <= pinchedEdges(body)) {
@@ -2841,7 +2844,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           // broke down altogether on one pick in ten - a refusal is better than that.)
           const plainPick = () =>
             edges.every((e) => ["LINE", "CIRCLE", "ELLIPSE"].includes(e.geomType) && facesBeside(body, e).every((fc) => ["PLANE", "CYLINDRE", "CONE", "SPHERE", "TORUS"].includes(fc.geomType)));
-          if (why && plainAsked && !leavingOut && !widestOnWall && !nudgingBlend && picked.length > 1 && plainPick()) {
+          if (NEW && why && plainAsked && !leavingOut && !widestOnWall && !nudgingBlend && picked.length > 1 && plainPick()) {
             const bevel = f.type === "chamfer";
             const lineOf = (e: Edge): Vec3[] => Array.from({ length: 9 }, (_, k) => e.pointAt(k / 8).toTuple() as Vec3);
             const narrow = new Set<number>();
@@ -2868,6 +2871,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
                 const one = new Map(bodies);
                 one.set(bodyId, given);
                 await apply({ ...f, edges: keep.map((i) => picked[i]) }, { ...ctx, bodies: one });
+                blendNow = NEW;
                 const got = one.get(bodyId)!;
                 if (got === given) return false;
                 // (Held to more than a whole pick is: sound, and no edge too short to see whatever the faces
@@ -2924,7 +2928,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             }
             // (Refused all the same: the edges with no room beside them are the ones to show.)
             for (const i of narrow) stepEdges.push(lineOf(found[i]!));
-          } else if (why && plainAsked && !leavingOut && !widestOnWall && !nudgingBlend && edges.length === 1) {
+          } else if (NEW && why && plainAsked && !leavingOut && !widestOnWall && !nudgingBlend && edges.length === 1) {
             // (One edge, refused: that is the one to show.)
             stepEdges.push(Array.from({ length: 9 }, (_, k) => edges[0].pointAt(k / 8).toTuple() as Vec3));
           }
@@ -2981,7 +2985,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // kernel's rounds along freeform faces end in short edges as a matter of course - a mouse's rim, a drill
         // housing's edges - and later steps are built on those every day.)
         const shortToo = edges.every((e) => facesBeside(body, e).every((fc) => ["PLANE", "CYLINDRE", "CONE", "SPHERE", "TORUS", "EXTRUSION_SURFACE", "REVOLUTION_SURFACE"].includes(fc.geomType)));
-        const flaw = blendFlaw(body, made, most, shortToo);
+        const flaw = NEW ? blendFlaw(body, made, most, shortToo) : null;
         if (flaw) {
           let instead: Shape3D | null = null;
           if (plainAsked)
@@ -3018,6 +3022,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
                 const one = new Map(bodies);
                 one.set(bodyId, given);
                 await apply({ ...f, edges: refs, radius: f.radius * k }, { ...ctx, bodies: one });
+                blendNow = NEW;
                 const got = one.get(bodyId)!;
                 // (The same shape a hair smaller or bigger: what it takes within a fiftieth of what the first took.)
                 const [v0, v1, v2] = [body, made, got].map((sh) => Math.abs(volumeOf(sh)));
@@ -11715,7 +11720,7 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean, b
       axis = { c, dir: n };
       at = p0;
       t = norm(cross(n, sub(p0, c)));
-    } else if (!smooth && e.geomType === "CIRCLE" && kinds.includes("PLANE") && kinds.includes("CYLINDRE")) {
+    } else if (blendNow && !smooth && e.geomType === "CIRCLE" && kinds.includes("PLANE") && kinds.includes("CYLINDRE")) {
       // A whole circle in pieces (a boss whose side just reaches the plate's side: its foot is two arcs that meet
       // there), every piece picked and between the same two faces: worked as the one circle it is.
       const [p0, p1, p2] = [0.5, 0.25, 0.75].map((u) => P(e.pointAt(u)));
@@ -11777,7 +11782,7 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean, b
     // (Round a circle, not pushed as far as the axis: a section that crosses it cannot be spun round it - a bore of
     // radius 1.6, its rim rounded 2.5.)
     const pushed = (n: Vec3): number => {
-      if (!axis) return d;
+      if (!axis || !blendNow) return d;
       const toAxis = sub(axis.c, at);
       const radial = sub(toAxis, scale(axis.dir, dot(toAxis, axis.dir)));
       return dot(scale(n, back), radial) > 1e-9 ? Math.min(d, 0.5 * len(radial)) : d;
@@ -12267,6 +12272,11 @@ function sectionBlend(body: Shape3D, e: Edge, r: number, bevel: boolean): Shape3
 
 /** The edges the step being built has an error or a note about (see CacheEntry.edges): points along each. */
 const stepEdges: Vec3[][] = [];
+/**
+ * Whether the round or bevel being built is a step of generation 1 on (see ENGINE_GEN): those are built the ways
+ * added then, earlier ones as they always were.
+ */
+let blendNow = true;
 /** Set while a round or bevel is tried on fewer of its edges (see the step's leaving out): not done twice over. */
 let leavingOut = false;
 
