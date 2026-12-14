@@ -2755,24 +2755,33 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           const setback = f.type === "fillet" && (f.setback ?? 0) > 0;
           const run = plainAsked && !setback && (why || lastResort) ? smoothRun(body, edges, (e) => !smoothEdge(body, e)) : null;
           const bevel = f.type === "chamfer";
-          if (run && !edges.every((e) => smoothEdge(body, e)) && !roundsCollide(body, run, f.radius, bevel) && !ringTooNarrow(body, run))
-            try {
-              const r = takesWholeFace(body, run, f.radius, bevel) ? f.radius * (1 - 1e-6) : f.radius;
-              const turns = edges.map((e) => edgeTurn(body, e));
-              const v0 = Math.abs(volumeOf(body));
-              const all = (bevel ? body.chamfer(r, (finder) => finder.inList(run)) : body.fillet(r, (finder) => finder.inList(run))) as Shape3D;
-              const v1 = Math.abs(volumeOf(all));
-              const side = turns.every((t) => t === 1) ? v1 < v0 : turns.every((t) => t === -1) ? v1 > v0 : true;
-              if (side && isHealthy(healthOf(all)) && subShapes(all, "SOLID").length === subShapes(body, "SOLID").length && looseness(all) <= Math.max(sizeOf(body) * 1e-4, looseness(body) * 1.05)) {
-                const n = run.length - edges.length;
-                editNotes.length = notesBefore;
-                editNotes.push(`The ${bevel ? "bevel" : "round"} was carried on along ${n} more edge${n > 1 ? "s" : ""} that ${n > 1 ? "run" : "runs"} on smoothly from ${edges.length > 1 ? "those" : "the one"} picked: it could not stop where they meet.`);
-                result = all;
-                why = null;
+          if (run && !edges.every((e) => smoothEdge(body, e)) && !roundsCollide(body, run, f.radius, bevel)) {
+            const r = takesWholeFace(body, run, f.radius, bevel) ? f.radius * (1 - 1e-6) : f.radius;
+            const turns = edges.map((e) => edgeTurn(body, e));
+            const v0 = Math.abs(volumeOf(body));
+            // (The kernel's own; and where that is not made or not clean, the app's own exact one - a boss whose side
+            // just reaches the plate's side: its foot is two arcs, and one of them was picked. That one only along
+            // the edges that turn the way the picked ones do: the plate's own top edge runs on smoothly from the
+            // foot where they touch, and is an outside corner where the foot is an inside one.)
+            const alike = run.filter((e) => edges.some((x) => x.isSame(e)) || turns.includes(edgeTurn(body, e)));
+            const ways: [Edge[], () => Shape3D][] = [...(ringTooNarrow(body, run) ? [] : [[run, () => (bevel ? body.chamfer(r, (finder) => finder.inList(run)) : body.fillet(r, (finder) => finder.inList(run))) as Shape3D] as [Edge[], () => Shape3D]]), ...(alike.length > edges.length ? [[alike, () => flatSplinesPlain(blendFillet(body, alike, f.radius, false, bevel))] as [Edge[], () => Shape3D]] : [])];
+            for (const [run, way] of ways)
+              try {
+                const all = way();
+                const v1 = Math.abs(volumeOf(all));
+                const side = turns.every((t) => t === 1) ? v1 < v0 : turns.every((t) => t === -1) ? v1 > v0 : true;
+                if (side && isHealthy(healthOf(all)) && subShapes(all, "SOLID").length === subShapes(body, "SOLID").length && looseness(all) <= Math.max(sizeOf(body) * 1e-4, looseness(body) * 1.05)) {
+                  const n = run.length - edges.length;
+                  editNotes.length = notesBefore;
+                  editNotes.push(`The ${bevel ? "bevel" : "round"} was carried on along ${n} more edge${n > 1 ? "s" : ""} that ${n > 1 ? "run" : "runs"} on smoothly from ${edges.length > 1 ? "those" : "the one"} picked: it could not stop where they meet.`);
+                  result = all;
+                  why = null;
+                  break;
+                }
+              } catch (err) {
+                if (isFault(err)) throw err;
               }
-            } catch (err) {
-              if (isFault(err)) throw err;
-            }
+          }
           if (why) throw why;
         }
         let made = flatSplinesPlain(result!);
@@ -11404,6 +11413,8 @@ function g2Fillet(body: Shape3D, edges: Edge[], r: number): Shape3D {
  */
 function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean, bevel = false): Shape3D {
   const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
+  // (Arcs taken already as part of a whole circle, see below.)
+  const taken = new Set<Edge>();
   const made: { tool: Shape3D; convex: boolean; along: Vec3 | null; again?: Vec3; filled?: Vec3 }[] = [];
   // The straight inside edges picked, with their ends: where two of them meet end to end (a groove turning a
   // corner), their fills are mitred into each other there - see below.
@@ -11421,6 +11432,7 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean, b
   }
   for (const e of edges) {
     stillAtIt();
+    if (taken.has(e)) continue;
     const two = facesBeside(body, e);
     if (two.length < 2) throw new Error("That edge has a face on one side only: there's nothing to round across");
     const [fa, fb] = two;
@@ -11444,6 +11456,28 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean, b
       const ac = sub(p2, p0);
       const abXac = cross(ab, ac);
       const c = add(p0, scale(add(scale(cross(abXac, ab), dot(ac, ac)), scale(cross(ac, abXac), dot(ab, ab))), 1 / (2 * dot(abXac, abXac))));
+      axis = { c, dir: n };
+      at = p0;
+      t = norm(cross(n, sub(p0, c)));
+    } else if (!smooth && e.geomType === "CIRCLE" && kinds.includes("PLANE") && kinds.includes("CYLINDRE")) {
+      // A whole circle in pieces (a boss whose side just reaches the plate's side: its foot is two arcs that meet
+      // there), every piece picked and between the same two faces: worked as the one circle it is.
+      const [p0, p1, p2] = [0.5, 0.25, 0.75].map((u) => P(e.pointAt(u)));
+      const n = norm(cross(sub(p1, p0), sub(p2, p0)));
+      const ab = sub(p1, p0);
+      const ac = sub(p2, p0);
+      const abXac = cross(ab, ac);
+      const c = add(p0, scale(add(scale(cross(abXac, ab), dot(ac, ac)), scale(cross(ac, abXac), dot(ab, ab))), 1 / (2 * dot(abXac, abXac))));
+      const R = dist(p0, c);
+      const tolC = Math.max(1e-7, R * 1e-6);
+      const pieces = edges.filter((x) => {
+        if (x.geomType !== "CIRCLE" || taken.has(x)) return false;
+        if (![0, 0.5, 1].every((u) => Math.abs(dist(P(x.pointAt(u)), c) - R) < tolC && Math.abs(dot(sub(P(x.pointAt(u)), c), n)) < tolC)) return false;
+        const fs = facesBeside(body, x);
+        return fs.length === 2 && fs.every((g) => two.some((h) => h.isSame(g)));
+      });
+      if (Math.abs(pieces.reduce((sum, x) => sum + x.length, 0) - 2 * Math.PI * R) > 1e-5 * R) throw new Error("unsupported edge");
+      for (const x of pieces) taken.add(x);
       axis = { c, dir: n };
       at = p0;
       t = norm(cross(n, sub(p0, c)));

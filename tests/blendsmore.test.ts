@@ -7,6 +7,8 @@
 //   The app's own round is made, cutting on through the ring's far edge.
 // - A bevel wider than a face beside it, or on an inside corner the kernel will not bevel, or on a round rim that
 //   runs off the plate's side: refused where the same round was made. Built from its own section, as the round is.
+// - A boss whose side just reaches the plate's side: its foot (two arcs that meet there) took no round and no bevel
+//   at any size. Made by the app, run out at the plate's side; one arc picked, the other is taken with it.
 // - A round built by the app where nothing is too big was said to be "too big for a face beside it".
 import { regenerate } from "../src/kernel/engine";
 import type { Feature } from "../src/doc/types";
@@ -27,6 +29,12 @@ const MORE: Record<string, () => Feature[]> = {
     const c = sketch("c", XZ(), [circle("c", 0, 0, 4)]);
     const h = sketch("h", XZ(), [circle("h", 0, 0, 1.6)]);
     return [s, extrude("E", s, 4), c, join("C", c, -30), h, cut("H", h, -30)];
+  },
+  // A boss whose side just reaches the plate's side.
+  bosstan: () => {
+    const s = sketch("s", XY(), [rect("r", 0, 0, 60, 40)]);
+    const c = sketch("c", XY(8), [circle("c", 30, 10, 10)]);
+    return [s, extrude("E", s, 8), c, join("B", c, 12)];
   },
   // A plate with a blind hole 2 from one side and 3 from another.
   nearhole: () => {
@@ -125,6 +133,29 @@ async function part(name: string) {
   // The wall's outer top edge, the wall 1.2 thick: a bevel of 2.5 cuts on through the wall's inner face.
   const wall = await c.blend("chamfer", [c.at([0, -20, 20])], 2.5);
   check("... its wall's outer top edge (1.2 thick) bevelled 2.5: made, cutting on through the wall, and said", wall.ok && wall.dv < 0 && c.grew(wall.box) < 1e-6 && /too big for a face beside it/.test(wall.note), wall.err ?? [wall.dv, wall.note]);
+}
+
+// ---------------------------------------------------------------- a boss that just reaches the plate's side
+{
+  const p = await part("bosstan");
+  const foot = [p.at([37.071, 2.929, 8]), p.at([22.929, 17.071, 8])];
+  // A fill all round the boss, less what the plate's side cuts off: a little under (1 - pi/4) r^2 x 2 pi (10 + r/4.5).
+  for (const size of [0.4, 1, 2.5]) {
+    const full = (1 - Math.PI / 4) * size * size * 2 * Math.PI * (10 + size / 4.5);
+    const a = await p.blend("fillet", foot, size);
+    check(`a boss that just reaches the plate's side, its foot rounded ${size}: a fill of a little under ${full.toFixed(2)}, run out at the side`, a.ok && a.dv > full * 0.85 && a.dv < full && p.grew(a.box) < 1e-6, a.err ?? a.dv);
+    const one = await p.blend("fillet", [foot[1]], size);
+    check(`... one of its two arcs picked: the same, the other arc taken with it, and said`, one.ok && Math.abs(one.dv - a.dv) < 1e-6 && /carried on along 1 more edge/.test(one.note), one.err ?? [one.dv, one.note]);
+  }
+  for (const size of [0.4, 1, 2.5]) {
+    const full = 0.5 * size * size * 2 * Math.PI * (10 + size / 3);
+    const a = await p.blend("chamfer", foot, size);
+    check(`... bevelled ${size}: a fill of a little under ${full.toFixed(2)}`, a.ok && a.dv > full * 0.85 && a.dv < full && p.grew(a.box) < 1e-6, a.err ?? a.dv);
+  }
+  // The plate's top, its whole outline (the foot with the plate's four top edges - the front one in two pieces).
+  const top = p.outline([30, 21.5, 8]);
+  const a = await p.blend("fillet", top, 1);
+  check("... the plate's top, its whole outline rounded 1: made, sound", top.length === 7 && a.ok && p.grew(a.box) < 1e-6, a.err ?? a.note);
 }
 
 done();
