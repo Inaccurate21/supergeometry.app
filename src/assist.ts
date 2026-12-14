@@ -572,6 +572,8 @@ export function assistMethods(app: App, idle: () => Promise<boolean>) {
     async vars(values: Record<string, number | string | null>) {
       // Each held to what the Variables window takes, before anything is set: a name like "2x", "my var" or "pi",
       // or a value like "abc", was set and answered ok - a variable no formula could use.
+      // (Not given names and values at all: said so. sg.vars(null) answered with the language's own words.)
+      if (!values || typeof values !== "object" || Array.isArray(values)) throw new Error('sg.vars: give the variables as names and values, as in sg.vars({ t: 6, w: "t * 10" }).');
       const was = app.store.doc.variables ?? [];
       const next = [...was];
       for (const [name, v] of Object.entries(values)) {
@@ -764,7 +766,9 @@ export function assistMethods(app: App, idle: () => Promise<boolean>) {
       const text = await (await fetch("./llms-teach.txt")).text();
       const parts = text.split(/\n(?=## Lesson \d+)/);
       if (lesson === undefined) return parts[0].trim();
-      const hit = parts.find((p) => new RegExp(`^## Lesson ${lesson}\\b`).test(p));
+      // (A lesson is a whole number: sg.teach("(") answered with the language's own words about a pattern.)
+      if (!Number.isInteger(Number(lesson)) || String(lesson).trim() === "") return `No lesson ${JSON.stringify(lesson)}: give its number. There are ${parts.length - 1}: await sg.teach() lists them.`;
+      const hit = parts.find((p) => new RegExp(`^## Lesson ${Number(lesson)}\\b`).test(p));
       return hit ? hit.trim() : `No lesson ${lesson}. There are ${parts.length - 1}: await sg.teach() lists them.`;
     },
 
@@ -777,6 +781,8 @@ export function assistMethods(app: App, idle: () => Promise<boolean>) {
       const parts = text.split(/\n(?=#{2,4} |\*\*[A-Z][^*\n]*\*\*(?: \([^\n]*\))?\n)/);
       const titles = parts.map((p) => p.split("\n")[0].replace(/^#+\s*/, "").replace(/\*\*/g, ""));
       if (!topic) return `Parts: ${titles.slice(1).join(" | ")}. sg.guide("<a word of one>") gives it.`;
+      // (A word, as text: a number or a list answered with the language's own words.)
+      if (typeof topic !== "string") return `Give a word of a part's heading, as text: sg.guide("hole"). Parts: ${titles.slice(1).join(" | ")}.`;
       const word = topic.toLowerCase();
       // The part that begins with the word, if there is one ("hole": the Hole step, not the example with holes in it).
       const first = parts.filter((_, i) => i > 0 && titles[i].toLowerCase().startsWith(word));

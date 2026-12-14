@@ -373,6 +373,21 @@ const build = async (features: unknown[], body: string) => after(features as Fea
   }
   r = await sg.vars({ t: "6 mm", w: "t * 2" });
   check("sg.vars: a size with its unit and a formula of another are taken", r.ok && app.store.doc.variables.length === 2, app.store.doc.variables);
+  // Odd arguments get a plain answer, not the language's own words ("Cannot convert undefined or null to object",
+  // "toLowerCase is not a function", "Invalid regular expression").
+  {
+    const said: string[] = [];
+    try { await sg.vars(null as any); } catch (e) { said.push((e as Error).message); }
+    const was = (globalThis as any).fetch;
+    (globalThis as any).fetch = async (u: string) => ({ text: async () => (/teach/.test(u) ? "How to teach.\n## Lesson 1 A box\nTap Box.\n## Lesson 2 A hole\nTap Hole." : "# Ref\n## Hole\nA hole.\n## Shell\nA shell.") });
+    try {
+      said.push(await sg.guide(5 as any), await sg.teach("(" as any), await sg.teach("2" as any));
+    } catch (e) {
+      said.push(`threw: ${(e as Error).message}`);
+    }
+    (globalThis as any).fetch = was;
+    check("sg.vars(null), sg.guide(5), sg.teach(\"(\"): plain answers; sg.teach(\"2\") is lesson 2", said.length === 4 && said[0].startsWith("sg.vars: give") && said[1].startsWith("Give a word") && said[2].startsWith('No lesson "("') && said[3].startsWith("## Lesson 2"), said);
+  }
   // The page's complete examples pass the same checks, step by step.
   const types = new Set(Object.keys(LABELS));
   for (const [name, { doc }] of built) {
