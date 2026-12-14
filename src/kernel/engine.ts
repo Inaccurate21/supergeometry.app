@@ -2859,8 +2859,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             let tries = 0;
             let built: { keep: number[]; shape: Shape3D; notes: string[] } | null = null;
             const notesAt = editNotes.length;
-            const builds = async (keep: number[]): Promise<boolean> => {
-              if (!keep.length || tries >= 8 || performance.now() - since > 5000) return false;
+            const builds = async (keep: number[], last = false): Promise<boolean> => {
+              // (The eighth try is kept for the halves that built apart, put together.)
+              if (!keep.length || tries >= (last ? 8 : 7) || performance.now() - since > (last ? 7500 : 5000)) return false;
               tries++;
               leavingOut = true;
               try {
@@ -2901,9 +2902,12 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
               };
               const kept = await most(rest);
               // (The halves that build apart, together: one more try, unless that is one already made.)
-              if (kept.length && !(built as { keep: number[] } | null)?.keep.every((i) => kept.includes(i) && (built as any).keep.length === kept.length)) await builds(kept);
+              if (kept.length && !(built as { keep: number[] } | null)?.keep.every((i) => kept.includes(i) && (built as any).keep.length === kept.length)) await builds(kept, true);
             }
-            const done = built as { keep: number[]; shape: Shape3D; notes: string[] } | null;
+            let done = built as { keep: number[]; shape: Shape3D; notes: string[] } | null;
+            // (Found by halves, with no reason to give, and more edges left out than built: that is not the step
+            // that was asked for with a few edges missing - refused as it was.)
+            if (done && !byMeasure && all.length - done.keep.length > done.keep.length) done = null;
             if (done) {
               const out = all.filter((i) => !done.keep.includes(i));
               bodies.set(bodyId, done.shape);
