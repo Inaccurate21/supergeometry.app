@@ -49,3 +49,5 @@ Lista zmian zgłoszonych przez właściciela. Zmieniamy dopiero po jego zgodzie.
 34. 2D Odsunięcie: prościej - zaznaczam linie (albo są już zaznaczone), wpisuję wartość, strona wynika z położenia kursora (podgląd na żywo), klik/Enter = OK. Bez kolejnych pytań „Przez punkt / Zachowaj / Anuluj” przy każdym użyciu.
 35. Okienko z pytaniem przy narzędziach (pasek pytania 2D i podobne panele): może zostać jako podpowiedź, ale przebudować styl (mniejsze, nie zasłania, np. lekki pasek przy kursorze lub na dole) i NIE wymagać klikania „Gotowe” ani wybierania opcji, żeby narzędzie działało - wartości domyślne przyjmowane same, klikanie w rysunek i pisanie działa od razu, opcje tylko gdy ktoś chce.
 36. 3D Przesuń: wartości w okienku (przesunięcie/kąt) mają się zmieniać na bieżąco podczas przeciągania uchwytu.
+
+> Punkty 24, 25 i 29–36 przekazane innemu agentowi 14.12 – szczegóły, wskazówki do kodu i plan testów w ZADANIE-DLA-AGENTA.md.
