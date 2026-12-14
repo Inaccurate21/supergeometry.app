@@ -17,6 +17,8 @@
 //   over, as big as the wall allows, with a note.
 // - A pick of several edges that failed on a few of them was refused whole: the rest is now built, the edges left out
 //   said in a note and handed on (their lines) for the page to show; so is the edge at fault of a step refused.
+// - The straight edge between a flat face and a round bar lying along it took no round and no bevel near the size
+//   that still fits (the kernel failed, or left a wrong body): built from its cross-section, the same all along.
 // - "Too big for the faces around that edge" said nothing of what would fit: it now says how much room the flat face
 //   beside the edge has, where that is less than what was asked.
 import { regenerate } from "../src/kernel/engine";
@@ -284,6 +286,38 @@ async function part(name: string) {
   const t = await part("tube");
   const r = await t.blend("chamfer", [t.at([-8, 0, 24])], 20);
   check("a pipe's rim bevelled 20: refused, and the edge handed on to be shown", !r.ok && r.shown === 1, r.err ?? r.shown);
+}
+
+// ---------------------------------------------------------------- the straight edge between a flat face and a bar lying on it
+{
+  const p = await part("prims");
+  // The bar (9 round, its middle line on the block's top) meets the top along straight edges that end at the ball.
+  // A round of 5.1 there, seen end on: an arc touching the top and the bar, its middle 5.1 over the top and 14.1
+  // from the bar's middle line. What it fills: the triangle bar's middle - arc's foot - arc's middle, less the
+  // bar's slice of it and the arc's own. It runs a little way into the ball, so a little less than that is added.
+  const R = 9;
+  const fill = (r: number) => {
+    const y = Math.sqrt((R + r) * (R + r) - r * r);
+    const th = Math.atan2(r, y);
+    return (y * r) / 2 - (R * R * th) / 2 - (r * r * (Math.PI / 2 - th)) / 2;
+  };
+  // A bevel of 5.1: 5.1 along the top, and to the point of the bar 5.1 from the edge; the triangle less the bar's bulge.
+  const wedge = (r: number) => {
+    const a = 2 * Math.asin(r / (2 * R));
+    return (r * R * Math.sin(a)) / 2 - (R * R * (a - Math.sin(a))) / 2;
+  };
+  for (const y of [9, -9]) {
+    const e = p.at([13.43, y, 16]);
+    const a = await p.blend("fillet", [e], 5.1);
+    const want = fill(5.1) * e.length;
+    check(`a bar lying on a block, the straight edge between them (y ${y}) rounded 5.1: built, as much added as its section along the edge`, a.ok && a.dv <= want + 1e-3 && a.dv > want - 0.6 && p.grew(a.box) < 1e-6 && !(a.short < 1e-3), a.err ?? `${a.dv} of ${want}, ${a.note}`);
+    const b = await p.blend("chamfer", [e], 5.1);
+    const wantB = wedge(5.1) * e.length;
+    check(`... bevelled 5.1: built the same way`, b.ok && b.dv <= wantB + 1e-3 && b.dv > wantB - 3.5 && p.grew(b.box) < 1e-6 && !(b.short < 1e-3), b.err ?? `${b.dv} of ${wantB}, ${b.note}`);
+  }
+  // (Small, where the kernel builds it: the same section, run on a little way round the ball at the edge's end.)
+  const s = await p.blend("fillet", [p.at([13.43, 9, 16])], 2);
+  check("... rounded 2: as before, the same measure", s.ok && Math.abs(s.dv - fill(2) * p.at([13.43, 9, 16]).length) < 0.3 && !s.note, s.err ?? s.dv);
 }
 
 done();

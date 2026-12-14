@@ -2817,6 +2817,20 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
               roundedEdges.set(f.id, rounded);
             }
           }
+          // Refused, and it is one straight edge between a flat face and a cylinder that runs along it (a flat
+          // milled on a shaft, a bar lying in a block): the round or bevel has one cross-section all along, so
+          // it is built from that - see sectionBlend. It gets the last look below like any other.
+          if (why && plainAsked && !f.g2 && edges.length === 1 && edges[0].geomType === "LINE")
+            try {
+              const own = sectionBlend(body, edges[0], f.radius, f.type === "chamfer");
+              if (own && shapeValid(own) && isHealthy(healthOf(own)) && subShapes(own, "SOLID").length === subShapes(body, "SOLID").length && pinchedEdges(own) <= pinchedEdges(body)) {
+                result = own;
+                why = null;
+                editNotes.push(`The ${f.type === "fillet" ? "round was built" : "bevel was cut"} exactly by the app: the kernel could not make it here.`);
+              }
+            } catch (err) {
+              if (isFault(err)) throw err;
+            }
           // Refused, with more than one edge picked: the edges at fault are looked for and the others built, so a
           // pick of twenty edges is not lost to two of them. First the ones with no room beside them, by measure
           // (a flat face beside one narrower than the size, or two either side of a face too narrow for both);
@@ -2973,6 +2987,18 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
               // (The same round: what it takes within a twentieth of what the kernel's took.)
               // (Or, where the kernel's took far too much, whatever is within what the edges account for.)
               if (isHealthy(healthOf(exact)) && subShapes(exact, "SOLID").length === subShapes(body, "SOLID").length && !blendFlaw(body, exact, most, shortToo) && (flaw === "much" || Math.abs(v2 - v1) <= 0.05 * Math.abs(v1 - v0) + 1e-9 * v0)) instead = exact;
+            } catch (err) {
+              if (isFault(err)) throw err;
+            }
+          // (One straight edge between a flat face and a cylinder along it: from its cross-section, see sectionBlend.
+          // What that adds or takes is checked there against the section itself, so it is not held to the kernel's.)
+          if (!instead && plainAsked && !f.g2 && edges.length === 1 && edges[0].geomType === "LINE")
+            try {
+              const own = sectionBlend(body, edges[0], f.radius, f.type === "chamfer");
+              if (own) {
+                const exact = flatSplinesPlain(own);
+                if (isHealthy(healthOf(exact)) && subShapes(exact, "SOLID").length === subShapes(body, "SOLID").length && !blendFlaw(body, exact, most, shortToo)) instead = exact;
+              }
             } catch (err) {
               if (isFault(err)) throw err;
             }
@@ -12078,6 +12104,155 @@ function roundsCollide(body: Shape3D, edges: Edge[], r: number, bevel: boolean):
     if (isFault(err)) throw err;
   }
   return false;
+}
+
+/**
+ * A round (or, with `bevel`, a bevel) along one straight edge between a flat face and a cylinder whose axis runs
+ * along the edge, built from its cross-section: square to the edge the flat face is a line and the cylinder a
+ * circle, the same all along, so the round is an arc touching both - its centre `r` from the line and `r` from the
+ * circle - and what it takes (an outside corner) or fills (an inside one) is the piece between the edge, the arc
+ * and the two faces, pushed along the edge. A bevel: a straight line from `r` along the flat face to the point of
+ * the cylinder `r` from the edge. Cut, it takes whatever it runs into, as the app's other rounds do; filled, it is
+ * made only where its foot lies on the two faces or in the body. It ends square at the edge's ends. Null where it
+ * is not that kind of edge or has no such arc.
+ */
+function sectionBlend(body: Shape3D, e: Edge, r: number, bevel: boolean): Shape3D | null {
+  const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
+  const two = facesBeside(body, e);
+  if (two.length !== 2 || e.geomType !== "LINE") return null;
+  const flat = two.find((fc) => fc.geomType === "PLANE");
+  const round = two.find((fc) => fc.geomType === "CYLINDRE");
+  if (!flat || !round) return null;
+  const turn = edgeTurn(body, e);
+  if (turn === 0) return null;
+  const [a, b] = [P(e.startPoint), P(e.endPoint)];
+  const L = dist(a, b);
+  if (!(L > 1e-7)) return null;
+  const d = norm(sub(b, a));
+  const m = P(e.pointAt(0.5));
+  const nP = norm(P(flat.normalAt(m)));
+  const nC = norm(P(round.normalAt(m)));
+  if (Math.abs(dot(nP, d)) > 1e-6 || Math.abs(dot(nC, d)) > 1e-6) return null;
+  // The section's own two directions, square to the edge; a point of it in space, at the edge's start.
+  const ex = nP;
+  const ey = norm(cross(d, nP));
+  const to2 = (v: Vec3): [number, number] => [dot(v, ex), dot(v, ey)];
+  const at = (q: [number, number]): Vec3 => add(a, add(scale(ex, q[0]), scale(ey, q[1])));
+  // Into each face from the edge, square to it (the way that stays on the face).
+  const into = (fc: Face, n: Vec3): Vec3 => {
+    let u = norm(cross(n, d));
+    const probe = Math.max(1e-4, L * 1e-3);
+    const q = makeVertex(add(m, scale(u, probe)));
+    if (distanceBetween(fc, q) > probe * 0.5) u = scale(u, -1);
+    q.delete();
+    return u;
+  };
+  const uP = to2(into(flat, nP));
+  const uC = to2(into(round, nC));
+  // The cylinder's circle in the section: its centre lies along the face's normal from any point of it, so where
+  // the normals at two points cross. (Which side of the face it is on: a boss, or a hole.)
+  const n0 = to2(nC);
+  let c: [number, number] | null = null;
+  let boss = true;
+  for (const [u, v] of [[0.5, 0.5], [0.3, 0.3], [0.7, 0.7], [0.2, 0.8], [0.8, 0.2]]) {
+    const q3 = round.pointOnSurface(u, v);
+    const q = to2(sub(P(q3), m));
+    const n1 = to2(norm(P(round.normalAt(P(q3)))));
+    q3.delete();
+    const det = n0[0] * -n1[1] + n1[0] * n0[1];
+    if (Math.abs(det) < 1e-3) continue;
+    // (m + t n0 = q + k n1, m at the section's origin.)
+    const t = (q[0] * -n1[1] + n1[0] * q[1]) / det;
+    if (!(Math.abs(t) > 1e-7)) continue;
+    c = [t * n0[0], t * n0[1]];
+    boss = t < 0;
+    break;
+  }
+  if (!c) return null;
+  const R = Math.hypot(c[0], c[1]);
+  const s = boss ? 1 : -1;
+  const unit = (v: [number, number]): [number, number] => {
+    const l = Math.hypot(v[0], v[1]);
+    return [v[0] / l, v[1] / l];
+  };
+  let t1: [number, number];
+  let t2: [number, number];
+  let mid: [number, number] | null = null;
+  if (bevel) {
+    // `r` along the flat face, and on the cylinder the point `r` from the edge, straight across (as the kernel
+    // measures a bevel's distance on a round face).
+    if (!(r < 2 * R * 0.99)) return null;
+    const ang = 2 * Math.asin(r / (2 * R));
+    if (!(ang < Math.PI * 0.9)) return null;
+    t1 = [uP[0] * r, uP[1] * r];
+    const from: [number, number] = [-c[0], -c[1]];
+    const way = from[0] * uC[1] - from[1] * uC[0] > 0 ? 1 : -1;
+    const [co, si] = [Math.cos(way * ang), Math.sin(way * ang)];
+    t2 = [c[0] + from[0] * co - from[1] * si, c[1] + from[0] * si + from[1] * co];
+  } else {
+    // The arc's centre: `r` from the line, on the body's side at an outside corner; and from the circle's centre
+    // the cylinder's radius less `r` (inside the body of a boss) or more.
+    const rho = R - turn * s * r;
+    if (!(rho > 1e-7)) return null;
+    // (The line is where x = 0 here: ex is the flat face's normal.)
+    const x = -turn * r;
+    const under = rho * rho - (x - c[0]) * (x - c[0]);
+    if (!(under >= 0)) return null;
+    const ys = [c[1] + Math.sqrt(under), c[1] - Math.sqrt(under)];
+    // (Of the two, the one on the flat face's side of the edge, nearest it.)
+    const on = ys.filter((y) => y * uP[1] > 0).sort((p1, p2) => Math.abs(p1) - Math.abs(p2));
+    if (!on.length) return null;
+    const fc: [number, number] = [x, on[0]];
+    t1 = [0, fc[1]];
+    const w = unit([fc[0] - c[0], fc[1] - c[1]]);
+    t2 = [c[0] + R * w[0], c[1] + R * w[1]];
+    const toEdge = unit([-fc[0], -fc[1]]);
+    mid = [fc[0] + r * toEdge[0], fc[1] + r * toEdge[1]];
+    // (The arc must end on the cylinder's side of the edge.)
+    if ((t2[0] * uC[0] + t2[1] * uC[1]) <= 0) return null;
+  }
+  if (Math.hypot(t1[0], t1[1]) < 1e-7 || Math.hypot(t2[0], t2[1]) < 1e-7 || Math.hypot(t1[0] - t2[0], t1[1] - t2[1]) < 1e-7) return null;
+  // Along the cylinder back to the edge: the short way round.
+  const back = unit([t2[0] / 2 - c[0], t2[1] / 2 - c[1]]);
+  const midC: [number, number] = [c[0] + R * back[0], c[1] + R * back[1]];
+  const wire = assembleWire([
+    makeLine(at([0, 0]), at(t1)),
+    mid ? makeThreePointArc(at(t1), at(mid), at(t2)) : makeLine(at(t1), at(t2)),
+    makeThreePointArc(at(t2), at(midC), at([0, 0])),
+  ]);
+  const section = makeFace(wire);
+  const ideal = measureArea(section) * L;
+  const tool = basicFaceExtrusion(section, new Vector(scale(d, L))) as Shape3D;
+  const v0 = Math.abs(volumeOf(body));
+  let made: Shape3D;
+  if (turn === 1) {
+    made = body.cut(tool) as Shape3D;
+    const took = v0 - Math.abs(volumeOf(made));
+    // (No more than the piece itself, and something: it lies in the body.)
+    if (!(took > 1e-9 * v0) || took > ideal * (1 + 1e-6) + 1e-9) return null;
+  } else {
+    // Filled only where the piece's foot lies on the two faces all along, or inside the body (a ball the bar runs
+    // into: filled up to it): past a face's far edge, or over a hole in it, the piece would stand out in the open.
+    const half = (q: [number, number]): [number, number] => [q[0] / 2, q[1] / 2];
+    const foot: [[number, number], Face][] = [[t1, flat], [half(t1), flat], [t2, round], [midC, round]];
+    const loose: Vec3[] = [];
+    for (let k = 0; k <= 8; k++) {
+      const along = scale(d, L * (0.02 + (0.96 * k) / 8));
+      for (const [q, fc] of foot) {
+        const p3 = add(at(q), along);
+        const vtx = makeVertex(p3);
+        const off = distanceBetween(fc, vtx);
+        vtx.delete();
+        if (off > Math.max(1e-6, r * 1e-5)) loose.push(p3);
+      }
+    }
+    if (loose.length && insideOf(body, loose).some((inn) => !inn)) return null;
+    made = body.fuse(tool) as Shape3D;
+    const added = Math.abs(volumeOf(made)) - v0;
+    // (No more than the piece itself, and something: the rest of it is in the body already.)
+    if (!(added > 1e-9 * v0) || added > ideal * (1 + 1e-6) + 1e-9) return null;
+  }
+  return made;
 }
 
 /** The edges the step being built has an error or a note about (see CacheEntry.edges): points along each. */
