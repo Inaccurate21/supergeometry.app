@@ -156,6 +156,12 @@ export function regionHoleWires(entities: SketchEntity[], plane: PlaneDef, ref: 
 }
 
 /** A wire along sketch entities (open or closed), used as a sweep path. */
+/** Set while a step made before the engine's generation 1 is built: a curve through space is fitted as closely as it was then. */
+let fitBefore = false;
+export function pathFitAsBefore(on: boolean): void {
+  fitBefore = on;
+}
+
 export function entitiesWire(entities: SketchEntity[], ids: string[], plane: PlaneDef): Wire {
   const edges: Edge[] = [];
   for (const id of ids) {
@@ -175,7 +181,7 @@ export function entitiesWire(entities: SketchEntity[], ids: string[], plane: Pla
       if (pts.length >= 3 && run > 1e-9) {
         // (Within a hundred-thousandth of its length. Fitted to a millionth, the curve came out in so many pieces that a
         // tube swept along it took 45 s to draw, and joined to the face it starts on it lost the ring round its foot.)
-        edges.push(makeBSplineApproximation(pts, { tolerance: Math.max(1e-6, run * 1e-5), degMax: 5, degMin: 3 }));
+        edges.push(makeBSplineApproximation(pts, { tolerance: Math.max(1e-6, run * (fitBefore ? 1e-6 : 1e-5)), degMax: 5, degMin: 3 }));
         continue;
       }
       // (A spline of two points: a straight line through space - it fell through to the flat curve, heights lost.)

@@ -86,11 +86,11 @@ import { coneOf, cylinderOf, deleteFace,
  deleteFaces as deleteBodyFaces, editNotes, freeformFace, sameSizesAgain, sheetFace, sheetFaces, hasBlends, inFlatFace, looseBox, offsetFace, onFace as pointOnFace, planeOf, replaceFacePlane, CLOSES, SIDES_MEET, sizeOf, unify } from "./faceEdit";
 import { threadDepth } from "./threads";
 import { faceMiddle, holeCutter, holeFault, roundCentre } from "./hole";
-import { bossFault, bossOn, lipFault, lipOn, offsetFlat, ribFault, ribOn, snapFault, snapOn } from "./enclosure";
+import { bossFault, bossOn, lipFault, lipOn, offsetFlat, outlinesAsBefore, ribFault, ribOn, snapFault, snapOn } from "./enclosure";
 import { meshFlatFaces, meshModel, meshParts, stlBadPoint, stlTriangles, type MeshModel, type MeshCylinder, type MeshFace, type MeshStandIn } from "./meshRound";
 import { holeFromLines } from "../doc/holeSizes";
 import { anchorOf, freeformFaces, meshViews, mergeRuns, straightRun as flatRun, viewEdge } from "./viewLines";
-import { endToEnd, entitiesWire, pathOf, regionFaces, regionHoleWires, regionWire, withFittedSplines } from "./sketchGeom";
+import { endToEnd, entitiesWire, pathFitAsBefore, pathOf, regionFaces, regionHoleWires, regionWire, withFittedSplines } from "./sketchGeom";
 import { stretchShape } from "./stretch";
 import { clearOf, facesNear, farFrom, meshMade } from "./nearFaces";
 import { imprint, onFace as linesOnFace, seenFrom, wrapOnto } from "./wrap";
@@ -1416,7 +1416,7 @@ async function run(features: Feature[], saved = false) {
           const linked = sides.get(f.id);
           // (Not a shell: it hollows the whole body, and its faces opened on the other sides are opened with it - see
           // linkedOpenings. What it took away, moved to each other side and cut again, cut through walls there.)
-          if (linked?.length && f.type !== "shell") {
+          if (linked?.length && !(f.type === "shell" && genOf(f) >= 1)) {
             reading = reads;
             try {
               matchSides(ctx, out, linked);
@@ -1545,6 +1545,10 @@ async function run(features: Feature[], saved = false) {
 
 async function apply(f: Feature, ctx: Ctx): Promise<void> {
   const { bodies } = ctx;
+  // A step made before the engine's generation 1 is built the way it was then (see ENGINE_GEN).
+  const NEW1 = genOf(f) >= 1;
+  outlinesAsBefore(!NEW1);
+  pathFitAsBefore(!NEW1);
   switch (f.type) {
     case "sketch": {
       const plane = f.attachedTo ? followFace(f, bodies) : f.onPlane ? followPlane(f, ctx) : f.plane;
@@ -3062,7 +3066,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // (0 thick: the kernel was asked for walls of nothing and worked at it for over 20 minutes.)
       if (!(Math.abs(f.thickness) > 1e-6)) throw new Error("The wall thickness must be more than 0");
       const body = need(bodies, f.body);
-      let faces = linkedOpenings(f, body, f.faces.map((r) => resolveFace(body, r)), ctx);
+      let faces = NEW1 ? linkedOpenings(f, body, f.faces.map((r) => resolveFace(body, r)), ctx) : f.faces.map((r) => resolveFace(body, r));
       shellSources.set(f.id, wallSources(body));
       // Every face picked (a ball's one round face) leaves no wall to keep: hollow it sealed instead.
       if (faces.length && body.faces.every((g) => faces.some((h) => h.isSame(g)))) {
@@ -3126,7 +3130,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // (The quick checks first: measuring the volume of a way that came out
       // wrong took 6.6 s in a split box's shell, the hair-thin faces that
       // turned it down a fifth of a second.)
-      const good = (s: Shape3D | null): s is Shape3D => !!s && shapeValid(s) && openEdges(s).length <= gaps && fine(s) && hollowed(s) && wallsStand(body, s, kept, t) && hollowInside(body, s, kept, t) && (!faces.length || openedHollow(body, s, kept, t));
+      const good = (s: Shape3D | null): s is Shape3D => !!s && shapeValid(s) && openEdges(s).length <= gaps && fine(s) && hollowed(s) && wallsStand(body, s, kept, t) && hollowInside(body, s, kept, t) && (!NEW1 || !faces.length || openedHollow(body, s, kept, t));
       // The ways there are, in turn: in one step (no face picked: that gives
       // only the inner core back - a battery case came out solid); hollowed
       // with an offset copy of the body, the openings cut through (many-faced
@@ -3160,7 +3164,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // ...and the body first carried on out through each opened face (two walls), so the hollow made by offsetting
         // it reaches out through the opening: where the body behind an opened face is thinner than two walls, the
         // hollow of the body offset as it is was empty there.
-        () => shellByOffset(body, faces, t, false, true),
+        () => (NEW1 ? shellByOffset(body, faces, t, false, true) : null),
       ];
       let out: Shape3D | null = null;
       // (Hollow, but torn or broken: put right below, if nothing better comes -
@@ -3213,7 +3217,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       if (!out) throw new Error(!rough ? "Shell didn't work on this shape (try a smaller thickness)" : loose ? `${WALLS_CLASH} - or what is cut into the opened face would be left standing loose (open another face)` : WALLS_CLASH);
       // (What stood between two opened faces taken away, the walls left may be apart: the top and bottom plates of a
       // block with every side opened. Allowed to come apart then.)
-      const apart = withoutPosts(body, out, faces, kept, t);
+      const apart = NEW1 ? withoutPosts(body, out, faces, kept, t) : null;
       if (apart) shellsApart.add(f.id);
       else shellsApart.delete(f.id);
       out = apart ?? out;
@@ -7938,7 +7942,7 @@ function holePattern(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void
   // A threaded hole: the hole as it was before its thread was cut is repeated, and each copy threaded as it is. (Its
   // wall is then only the strips between the turns: a copy was a plain hole, and not even as deep.)
   const along = (t: ThreadCut) => len(cross(norm(t.a), a)) < 1e-6 && len(cross(sub(cy.c, t.c), norm(t.a))) < Math.max(1e-6, cy.r * 1e-5);
-  const thread = [...threadsCut.values()].find((t) => t.body === id && t.inside && Math.abs(t.r - cy.r) < Math.max(1e-6, cy.r * 1e-4) && along(t));
+  const thread = genOf(f) < 1 ? undefined : [...threadsCut.values()].find((t) => t.body === id && t.inside && Math.abs(t.r - cy.r) < Math.max(1e-6, cy.r * 1e-4) && along(t));
   const plain = thread?.step ? ctx.made.get(thread.step)?.find((x) => x.body === id)?.before : undefined;
   const plainFace = plain && thread ? plain.faces.find((g) => g.geomType === "CYLINDRE" && ((q) => !!q && q.s < 0 && Math.abs(q.r - thread.r) < Math.max(1e-6, q.r * 1e-4) && len(cross(norm(q.a), a)) < 1e-6 && len(cross(sub(q.c, thread.c), a)) < Math.max(1e-6, q.r * 1e-5))(cylinderOf(g))) : undefined;
   const plug = plain && plainFace ? holePlug(plain, plainFace, cy.c, a, cy.r) : holePlug(body, face, cy.c, a, cy.r);

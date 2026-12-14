@@ -1,7 +1,7 @@
 // Split pieces and mirror or pattern copies look like the body they came from: its colour, see-through, material,
 // and a name made from its own name. What a piece or a copy was given itself stays its own.
 
-import type { Feature, ProjectDoc } from "./types";
+import { genOf, type Feature, type ProjectDoc } from "./types";
 
 /**
  * The body a split piece (after the first) or a mirror or pattern copy was made from, and its number among them (the
@@ -11,6 +11,8 @@ export function madeFrom(features: readonly Feature[], id: string): { from: stri
   const parts = id.split(":");
   const f = features.find((x) => x.id === parts[0]);
   if (!f) return null;
+  // (The pieces and copies of a step made before this was so look as they did: their own, or plain.)
+  if (genOf(f) < 1) return null;
   if (f.type === "split") {
     // (The second piece is the step's own id, the third `<step>:2`, and so on.)
     if (parts.length === 1) return { from: f.body, n: 2 };

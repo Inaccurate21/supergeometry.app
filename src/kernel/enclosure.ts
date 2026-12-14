@@ -221,8 +221,28 @@ export function offsetFlat(w: Wire, d: number, kind: "arc" | "intersection", n?:
   return Math.abs(shift) > 1e-9 ? (out.translate(scale(normal, shift)) as Wire) : out;
 }
 
+/** Set while a step made before the engine's generation 1 is built: outlines are moved the way they were then. */
+let asBefore = false;
+export function outlinesAsBefore(on: boolean): void {
+  asBefore = on;
+}
+
 /** The outline moved out (`grow`) or in by `d` in its plane: of the two ways the kernel can move it, the bigger or the smaller. */
 function moved(w: Wire, d: number, grow: boolean, n?: Vec3): Face | null {
+  if (asBefore) {
+    let best: { face: Face; area: number } | null = null;
+    for (const s of [d, -d]) {
+      try {
+        const face = makeFace(offsetFlat(w, s, "intersection", n));
+        const area = measureArea(face);
+        if (!(area > 0)) continue;
+        if (!best || (grow ? area > best.area : area < best.area)) best = { face, area };
+      } catch {
+        // (Moved in past its middle: nothing left that way.)
+      }
+    }
+    return best?.face ?? null;
+  }
   // (Only a way that really grew or shrank it counts, and the corners met round where they cannot be met sharp: the
   // opening of a hollowed loft, a ring of fitted curves, moved out with sharp corners came back as nothing, the way in
   // was taken as the bigger, and a lip inside it "came out with nothing in it".)
@@ -334,7 +354,7 @@ export function lipOn(body: Shape3D, faces: Face[], f: LipFeature, notes?: strin
           const column = (g: Face): Shape3D => basicFaceExtrusion(g.translate(scale(n, -reach)), new Vector(scale(n, reach + h))) as Shape3D;
           // (From a little way out from the outline: the ring's inside on the walls themselves, the kernel found
           // nothing past a rim stopped by a boss at both ends, and a lip was run along the inside of the wall too.)
-          const near = moved(face.clone().outerWire(), e / 4, true);
+          const near = asBefore ? null : moved(face.clone().outerWire(), e / 4, true);
           const past = column(wider).cut(column(near ?? face.clone())) as Shape3D;
           if (measureVolume(past.intersect(body) as Shape3D) > e * e * 1e-2)
             throw new Error(`The rim must go all the way round at one height for an outside ${groove ? "groove" : "lip"}: this face stops at a step or a wall. Tap a rim that closes on itself.`);
