@@ -2834,10 +2834,11 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           } catch (err) {
             if (isFault(err)) throw err;
           }
-        // (The short edges looked for only where the faces beside the picked edges are flat or plainly round: the
+        // (The short edges looked for only where the faces beside the picked edges are flat, plainly round, or a
+        // drawn curve pushed straight out or turned round an axis: the
         // kernel's rounds along freeform faces end in short edges as a matter of course - a mouse's rim, a drill
         // housing's edges - and later steps are built on those every day.)
-        const shortToo = edges.every((e) => facesBeside(body, e).every((fc) => ["PLANE", "CYLINDRE", "CONE", "SPHERE", "TORUS"].includes(fc.geomType)));
+        const shortToo = edges.every((e) => facesBeside(body, e).every((fc) => ["PLANE", "CYLINDRE", "CONE", "SPHERE", "TORUS", "EXTRUSION_SURFACE", "REVOLUTION_SURFACE"].includes(fc.geomType)));
         const flaw = blendFlaw(body, made, most, shortToo);
         if (flaw) {
           let instead: Shape3D | null = null;
@@ -12102,18 +12103,22 @@ function blendFlaw(body: Shape3D, made: Shape3D, most: number | null = null, sho
         }
       }
     }
-    const least = (sh: Shape3D): number => {
+    // (The shortest edge, and how many have no length at all without being a cone's tip or a ball's pole.)
+    const least = (sh: Shape3D): [number, number] => {
       let m = Infinity;
+      let none = 0;
       for (const e of sh.edges) {
         if (getOC().BRep_Tool.Degenerated(e.wrapped)) continue;
         const l = e.length;
-        if (l > 1e-9 && l < m) m = l;
+        if (l <= 1e-9) none++;
+        else if (l < m) m = l;
       }
-      return m;
+      return [m, none];
     };
     if (shortToo) {
-      const short = least(made);
-      if (short < 2e-3 && short < 0.5 * least(body)) return "tiny";
+      const [short, none] = least(made);
+      const [short0, none0] = least(body);
+      if (none > none0 || (short < 2e-3 && short < 0.5 * short0)) return "tiny";
     }
   } catch (err) {
     if (isFault(err)) throw err;
