@@ -17,6 +17,25 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-14",
+    added: [
+      "Fillet and Chamfer: when some of the edges you picked have no room for the size, the others are built anyway. A note in History says how many were left out, and those edges show in red while the step is open.",
+      "Both rims of a thin wall can be rounded together: asked for more than half the wall, the top is rounded right over, and a note gives the size used.",
+      "A bevel wider than the face beside it now cuts on through that face, as a round already did: the rim of a hole near a plate's side, a boss's foot.",
+      "A round or bevel on the straight edge where a flat face meets a round bar is built: a flat milled on a shaft, a bar lying in a block.",
+      "A refused round or bevel says about how big a size the face beside it has room for, and its edge shows in red.",
+      "Projects remember which version of the app made each step. When a later version builds a tool's shape in a better way, your older projects keep the shapes they had.",
+    ],
+    fixed: [
+      "Two bevels meeting at a corner with an inside and an outside edge no longer get a rounded blob there.",
+      "A round or bevel that came out standing past the part, cutting off far more than its edges, or leaving edges too short to see is built another way or refused with the reason, instead of handing a damaged part to the next step.",
+      "A round as big as a face is wide, which used to leave a hair of that face, is made two thousandths smaller or bigger, with a note.",
+      "Rounding the rim of a hole with only a narrow ring of wall round it no longer breaks the engine.",
+      "A round on one of the two arcs of a boss that just touches the plate's side is built.",
+      "Rounds and bevels are a little faster on parts with many faces.",
+    ],
+  },
+  {
     date: "2026-12-12",
     fixed: [
       "Fingers: lifting one of three fingers no longer freezes the view, and a drag cut short by the phone itself, or by a second finger in a sketch or in Edit Freeform, no longer places or keeps anything.",

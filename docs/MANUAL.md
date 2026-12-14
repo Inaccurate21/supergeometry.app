@@ -338,6 +338,12 @@ sketch. A sketch stays in view until every region of it is used.
 - **Fillet / Chamfer** - tap edges, drag the dot (outward rounds, inward
   bevels) or type a size in the box on the model; variables work too. A
   fillet that can't be made leaves the edge sharp with a note in History.
+  Where only some of the picked edges have no room for the size, the others
+  are built: the note says how many were left out, and they show in red
+  while the step is open. Both rims of a thin wall picked with more than
+  half the wall asked for: the top is rounded right over, at half the wall.
+  A round or bevel wider than the face beside it cuts on through that
+  face's far edge. A refusal says about how big a size has room.
   On a faceted body (flat faces only) with every edge picked, the whole body
   is rounded as a ball rolling over it leaves it: corners where five or six
   edges meet, and folds that go inwards, come out whole.
