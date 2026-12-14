@@ -6586,9 +6586,34 @@ function shellByOffset(body: Shape3D, faces: Face[], t: number, cutouts = false,
   const off = new oc.BRepOffsetAPI_MakeOffsetShape();
   try {
     if (through) {
-      if (!faces.length || faces.some((g) => g.geomType !== "PLANE")) return null;
+      if (!faces.length) return null;
       let grown: Shape3D = body;
-      for (const g of faces) grown = grown.fuse(basicFaceExtrusion(g.clone(), new Vector(scale(norm(g.normalAt().toTuple() as Vec3), 2 * t))) as Shape3D) as Shape3D;
+      // (A round face opened, a box's rounded corner: a piece two walls thick grown out of it, the side it grows on
+      // the one that adds to the body.)
+      const outOf = (g: Face): Shape3D | null => {
+        if (g.geomType === "PLANE") return basicFaceExtrusion(g.clone(), new Vector(scale(norm(g.normalAt().toTuple() as Vec3), 2 * t))) as Shape3D;
+        const builder = new oc.TopoDS_Builder();
+        const sheet = new oc.TopoDS_Shell();
+        builder.MakeShell(sheet);
+        builder.Add(sheet, g.clone().wrapped);
+        builder.delete();
+        const v0 = Math.abs(volumeOf(body));
+        for (const side of ["up", "down"] as const) {
+          try {
+            const piece = thickenSheet(sheet, { thickness: 2 * t, side });
+            const v = Math.abs(volumeOf(piece));
+            if (v > 0 && Math.abs(volumeOf(body.fuse(piece) as Shape3D)) > v0 + v * (1 - 1e-3)) return piece;
+          } catch (err) {
+            if (isFault(err)) throw err;
+          }
+        }
+        return null;
+      };
+      for (const g of faces) {
+        const piece = outOf(g);
+        if (!piece) return null;
+        grown = grown.fuse(piece) as Shape3D;
+      }
       // (Two opened faces meeting at an outside corner: the notch between their two pieces filled, else a wall stood
       // along that corner, as a post.)
       for (let i = 0; i < faces.length; i++)
