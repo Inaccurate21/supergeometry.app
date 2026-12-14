@@ -320,4 +320,12 @@ async function part(name: string) {
   check("... rounded 2: as before, the same measure", s.ok && Math.abs(s.dv - fill(2) * p.at([13.43, 9, 16]).length) < 0.3 && !s.note, s.err ?? s.dv);
 }
 
+// (A screw post run into a hollow box's corner: 0.35 of the wall is left between the post and the corner. Rounded 1
+// along the post's foot on the wall, the gap would be filled up whole with no round to see: refused, with the room.)
+{
+  const c = await part("casebox");
+  const r = await c.blend("fillet", [c.at([2.35, 2, 9])], 1);
+  check("a post run into a box's corner, the sliver of wall beside it rounded 1: refused (the gap was filled up whole and called a round)", !r.ok && /room for about/.test(r.err ?? ""), r.err ?? r.dv);
+}
+
 done();

@@ -12251,6 +12251,11 @@ function sectionBlend(body: Shape3D, e: Edge, r: number, bevel: boolean): Shape3
       }
     }
     if (loose.length && insideOf(body, loose).some((inn) => !inn)) return null;
+    // And only where the round itself is there to see along the edge: a gap narrower than the round (a post run
+    // into a box's corner, the sliver of room left between it and the wall) would be filled up whole, with no
+    // round left on it - that is not the round that was asked for.
+    const face2: [number, number] = mid ?? [(t1[0] + t2[0]) / 2, (t1[1] + t2[1]) / 2];
+    if (insideOf(body, [0.15, 0.3, 0.5, 0.7, 0.85].map((k) => add(at(face2), scale(d, L * k)))).some((inn) => inn)) return null;
     made = body.fuse(tool) as Shape3D;
     const added = Math.abs(volumeOf(made)) - v0;
     // (No more than the piece itself, and something: the rest of it is in the body already.)
