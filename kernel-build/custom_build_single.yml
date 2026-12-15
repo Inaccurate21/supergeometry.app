@@ -265,6 +265,13 @@ mainBuild:
   - symbol: Geom_Circle
   - symbol: Geom_Ellipse
   - symbol: Geom_Line
+  - symbol: Geom_Conic
+  - symbol: gp_Lin
+  - symbol: NCollection_BaseSequence
+  - symbol: NCollection_BaseMap
+  - symbol: BRepClass_FClassifier
+  - symbol: BRepClass3d_SClassifier
+  - symbol: TopTools_IndexedMapOfShape
   # ---- (end of what was added)
   - symbol: BRepToolsWrapper
   - symbol: GeomToolsWrapper
