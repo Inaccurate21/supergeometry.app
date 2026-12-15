@@ -5,6 +5,7 @@
 // an arched door, three arched windows a side, arched belfry openings and a
 // round window in the back gable, cut into the walls. Two bodies: the stone
 // (walls, gable, tower) and the roof (roof, spire, cross).
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { measureVolume, setOC } from "replicad";
 import { writeFileSync } from "node:fs";

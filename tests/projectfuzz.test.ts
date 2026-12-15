@@ -7,6 +7,7 @@
 // earlier History steps deleted or changed, the project saved and loaded,
 // exported. After every step: every body a clean solid, a saved-and-loaded
 // project rebuilding to exactly the same bodies, nothing thrown.
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { measureArea, setOC, type Shape3D } from "replicad";
 import { debugBodies, exportBodies, regenerate } from "../src/kernel/engine";

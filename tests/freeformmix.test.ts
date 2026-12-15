@@ -11,6 +11,7 @@
 // Volumes are checked against each other, not against hand-worked numbers:
 //   V(A ∪ B) + V(A ∩ B) = V(A) + V(B),  V(A − B) = V(A) − V(A ∩ B).
 // Every accepted step must leave valid, closed solids.
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { getOC, measureVolume, setOC, type Shape3D } from "replicad";
 import { debugBodies, regenerate, shapeValid } from "../src/kernel/engine";

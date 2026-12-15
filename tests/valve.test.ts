@@ -22,6 +22,7 @@
 //     handle turned a quarter round the stem's axis (parallel to the pipe:
 //     open).
 // x runs along the pipe, z up the stem; the ball's centre is at the origin.
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { getOC, makeVertex, measureArea, measureVolume, setOC } from "replicad";
 import { readFileSync, writeFileSync } from "node:fs";

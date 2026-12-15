@@ -1,6 +1,7 @@
 // Run: npx tsx tests/stretch.test.ts - Scale X / Y / Z on ordinary bodies
 // (not just freeforms): a box, a cylinder, a filleted box, a box with a hole
 // through it, a sphere - each one clean solid, its size and volume stretched.
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { getOC, makeBaseBox, makeCylinder, makeSphere, setOC } from "replicad";
 import { stretchShape } from "../src/kernel/stretch";

@@ -4,6 +4,7 @@
 // cuts an S-shaped path in more than one place and only the first was tried,
 // and the cutting disc was far wider than the tube (on a tight bend it folded
 // over itself, or bit into the tube's next turn: "break into pieces").
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { measureArea, measureVolume, setOC } from "replicad";
 import { readFileSync } from "node:fs";

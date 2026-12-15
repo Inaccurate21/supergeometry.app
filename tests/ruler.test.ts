@@ -2,6 +2,7 @@
 // with its scale cut into the top: a tick every mm (4 mm long, 6 at each half
 // centimetre, 9 at each centimetre, 0.3 wide) and the numbers 0–15, engraved
 // 0.6 mm deep. The text is the app's own (same font, same layout).
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { measureVolume, setOC } from "replicad";
 import { readFileSync, writeFileSync } from "node:fs";

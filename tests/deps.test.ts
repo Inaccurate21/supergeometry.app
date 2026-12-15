@@ -5,6 +5,7 @@
 // rebuild that follows - most steps put back as they were - must give exactly
 // what building the whole project from nothing gives: the same bodies, the
 // same volumes and faces, the same steps failing with the same words.
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { measureVolume, setOC, type Shape3D } from "replicad";
 import { readFileSync } from "node:fs";

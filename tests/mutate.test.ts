@@ -8,6 +8,7 @@
 //   - be refused, with a message a person can read (no engine words), or
 //   - leave every body it changed a valid, closed solid with a real volume,
 // and never crash the engine, or take minutes.
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { measureVolume, setOC, type Shape3D } from "replicad";
 import { readFileSync, appendFileSync, writeFileSync } from "node:fs";

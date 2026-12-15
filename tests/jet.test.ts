@@ -4,6 +4,7 @@
 // trace, Import (an STL sensor pod) and Repair, Delete Face, Delete (a body),
 // Scale per axis, Revolve with travel (a coil), Sweep along a model edge, a
 // thickened Freeform sheet, a polyline, sketch constraints driven by variables.
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { makeBaseBox, measureArea, measureVolume, setOC } from "replicad";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";

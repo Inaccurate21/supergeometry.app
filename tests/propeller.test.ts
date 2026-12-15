@@ -10,6 +10,7 @@
 //     surface runs into a cylinder), the blade tips trimmed by a revolved
 //     ring (Intersect), a bore with a keyway, the nose threaded for its nut.
 // The shaft runs along z; the blades stand out along y (and round).
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { measureArea, setOC } from "replicad";
 import { measureVolume, volumeProperties } from "../src/kernel/ocFree";

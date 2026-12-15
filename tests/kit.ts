@@ -6,6 +6,7 @@
 //   const { body, err } = await after(fs, "E");
 //   check("a 10 x 10 x 5 block", !err && Math.abs(volume(body) - 500) < 1e-6);
 //   done();
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { measureVolume, setOC, type Shape3D } from "replicad";
 import { debugBodies, healthReport, regenerate } from "../src/kernel/engine";

@@ -4,6 +4,7 @@
 // the tip, left open), a handle on the back (an inset face arched round and
 // bridged to another), all given a 2 mm wall inwards. The way it's done with the
 // Freeform tool: Delete faces, Inset, Extrude face + gimbal, Bridge holes, Thickness.
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { measureVolume, setOC } from "replicad";
 import { writeFileSync } from "node:fs";

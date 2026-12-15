@@ -3,6 +3,7 @@
 // every state; damaged project files; big projects (an imported model inside).
 (globalThis as any).window ??= globalThis;
 const { DocStore, migrate, parseProject } = await import("../src/doc/store");
+import "./clock";
 import type { Feature } from "../src/doc/types";
 
 let failed = 0;

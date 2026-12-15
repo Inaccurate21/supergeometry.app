@@ -6,6 +6,7 @@
 // Pattern Linear / Circular, Mirror, Move / Rotate, Scale; Offset Face, Scale
 // Face, Replace Face; planes (offset, midplane), an axis; Freeform (a carry
 // handle) and Fill to Plane (a soft dome on the base).
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { measureArea, measureVolume, setOC } from "replicad";
 import { readFileSync, writeFileSync } from "node:fs";

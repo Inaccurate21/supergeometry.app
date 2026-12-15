@@ -3,6 +3,7 @@
 // A thread that only just overlaps the core it's joined to used to come out
 // wrong without a word from OpenCascade (then 22 s of repair and a misleading
 // message); it's now caught by the joined volume and said plainly.
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { measureVolume, setOC } from "replicad";
 import { debugBodies, regenerate } from "../src/kernel/engine";

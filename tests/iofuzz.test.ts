@@ -5,6 +5,7 @@
 const { parseDXF, objToStl, unreadable } = await import("../src/io/insert");
 const { parseSVG } = await import("../src/io/svg");
 const { sketchToDXF } = await import("../src/io/dxf");
+import "./clock";
 import type { SketchEntity } from "../src/doc/types";
 
 let failed = 0;

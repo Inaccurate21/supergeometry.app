@@ -8,6 +8,7 @@
 //   Coils ×10 (copper): wedges with their windings grooved in.
 //   Lens (clear): a disc with a domed face.
 // Lying flat on the print bed: z up, the front facing up.
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { measureArea, measureVolume, setOC } from "replicad";
 import { writeFileSync } from "node:fs";

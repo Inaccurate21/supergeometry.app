@@ -1,6 +1,7 @@
 // Break-it test for sketch constraints: random sketches, random constraints,
 // extreme values and long drags, checked after every step.
 // Run: npx tsx tests/constraintbreak.test.ts [scenarios] [steps] [seed]
+import "./clock";
 import { createRequire } from "node:module";
 import type { PointRef, SketchConstraint, SketchEntity, Vec2 } from "../src/doc/types";
 import { addStrict, applicable, constraintError, pointOf, pointsOf, followDrag, refsOf, setValueStrict, sizeOf, solve } from "../src/sketch/constraints";

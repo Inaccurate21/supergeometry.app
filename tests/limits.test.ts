@@ -1,6 +1,7 @@
 // Run: npx tsx tests/limits.test.ts
 // Values a person might type by mistake: each step stops at once with a
 // message that says what is wrong (or works), never a freeze or a mystery.
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { setOC } from "replicad";
 import { regenerate } from "../src/kernel/engine";
