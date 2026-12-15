@@ -3871,6 +3871,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         for (const [id, other] of [...bodies]) {
           if (id === f.face.body || holeMeets(other, at, into, f.diameter / 2) === null) continue;
           const cut = other.cut(holeCutter(f, at, into, depth, Math.max(1e-3, f.diameter * 0.01))) as Shape3D;
+          // (A body the hole takes in whole - a pin under it, narrower than the hole: the step was refused with "That
+          // edit would leave nothing solid", of a body with its hole drilled.)
+          if (volumeOf(other) > 1e-9 && (isEmpty(cut) || !(Math.abs(volumeOf(cut)) > Math.abs(volumeOf(other)) * 1e-6))) throw new Error(HOLE_TAKES_BODY);
           if (volumeOf(other) - volumeOf(cut) > 1e-9) bodies.set(id, cut);
         }
       }
@@ -10409,6 +10412,8 @@ function holeMeets(body: Shape3D, at: Vec3, into: Vec3, r: number): number | nul
 
 /** A step that took the whole body away. */
 const NOTHING_LEFT = "That edit would leave nothing solid";
+/** A hole through all bodies that would drill one of them away whole. */
+const HOLE_TAKES_BODY = "Another body in the hole's way fits inside the hole, so drilling it would take all of it away - move it, make the hole smaller, or turn All bodies off";
 function guardEdit(before: Shape3D | undefined, after: Shape3D, mayPart: boolean, mendTears = true, small = false): Shape3D | null {
   // (The kernel's handles to the solids looked at, each holding its solid: let go of once done.)
   const held: { delete(): void }[] = [];

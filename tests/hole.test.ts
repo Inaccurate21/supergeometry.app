@@ -249,4 +249,13 @@ for (const [name, more, say] of [
   check("... where only the first two are under it: those two", !miss.r.errors.length && near(miss.v[1], V2 - PI * R * R * 6, 1e-6) && near(miss.v[2], V3, 1e-9), miss.v);
 }
 
+{
+  // All bodies, a pin under the hole narrower than it: drilling would take the pin away whole. Said as that (it was
+  // "That edit would leave nothing solid", of the plate with its hole).
+  const sp = sketch("sp", XY(-8), [circle("cp", 10, 10, 1)]);
+  const r = await regenerate([...plate(), sp, extrude("P", sp, 4), hole("H", top, [10, 10, 10], { all: true })]);
+  const say = r.errors.map((e: any) => e.message).join("; ");
+  check("All bodies, a pin under the hole that fits inside it: refused, saying the pin would be drilled away", /fits inside the hole/.test(say), say);
+}
+
 done();
