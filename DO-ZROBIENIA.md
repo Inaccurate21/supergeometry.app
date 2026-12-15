@@ -32,7 +32,10 @@ Lista zmian zgłoszonych przez właściciela. Zmieniamy dopiero po jego zgodzie.
     - Wolno brać tylko części z otwartą licencją: folder `mesh2cad/` (MIT, © 2026 gregfranco) i `recovery/thread_kernel.py` (Apache-2.0, z cq_warehouse). Teksty licencji i dane autorów są już w programie (13.12): plik THIRD-PARTY-NOTICES.md, folder licenses/ i koniec okna Więcej → O programie.
     - Reszty Meshmelt (interfejs, `converter_app`, pozostałe pliki `recovery/`) NIE kopiujemy - „wszelkie prawa zastrzeżone”; można się tylko wzorować na pomysłach, pisząc własny kod.
     - Śledzenie zmian autora: codziennie ok. 19:00 (czas polski), razem ze sprawdzaniem superGeometry, sprawdzane są nowe zmiany w `mesh2cad/` i `recovery/thread_kernel.py`; nowe pozycje dopisywane są tutaj i czekają na zgodę.
-    - Ostatnio sprawdzony stan Meshmelt: 9689633 (2026-12-10, RC23).
+    - Ostatnio sprawdzony stan Meshmelt: 54d72db (2026-12-15, „RC26 preview”). Licencje bez zmian.
+    - Zmiany 15.12 (9689633 → 54d72db), czekają na zgodę:
+      - `mesh2cad/brep.py`: nowa naprawa przecinających się krawędzi przycięcia (`_crossing_trim_chains`, `_prepare_trim_support_edges`, `_source_uv_edge`, `_repair_trim_parameters`) - gdy dopasowane krawędzie dwóch ścian się krzyżują, rzutuje tylko dotknięte wierzchołki na prawdziwą powierzchnię i synchronizuje krzywe parametryczne wspólnej krawędzi. WARTO przenieść do `src/mesh2cad/brep.ts` (mniej ścian odrzucanych przy zszywaniu).
+      - `mesh2cad/segment.py`: plik przeformatowany; merytorycznie USUNIĘTO raportowanie postępu i podawanie gotowych punktów do dopasowań (wygląda na podgląd zbudowany ze starszego kodu). NIE przenosić - nasz `segment.ts` ma własny postęp i anulowanie.
 
 ## Zgłoszone 2026-12-13 (po wydaniu 1.10.37.0, test na PC)
 24. **ZROBIONE (czeka na sprawdzenie).** Okienko warstw (2D): trzy kropki dalej nic nie robią; przycisk „Nowe” i inne opcje też nie działają, nie da się nawet zamknąć okienka. (Punkty 4 i 12 nie zadziałały u właściciela - sprawdzić w prawdziwej przeglądarce na PC, nie tylko w testach.)
