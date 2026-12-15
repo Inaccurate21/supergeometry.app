@@ -148,5 +148,35 @@ function sound(name: string, s: ReturnType<typeof solid>, volume: number, tol = 
   check("dome: a sphere's face and a flat one, the rim a circle", s.faces === 2 && s.kinds.Sphere === 1 && s.kinds.Plane === 1 && s.report.edges.circle === 1, [s.kinds, s.report.edges]);
 }
 
+// Edges that cross in a face's (u, v) (Meshmelt 2026-12-15): made again from the mesh as straight lines in (u, v) of
+// the face's own surface - so they lie on it - with its corners moved onto it no farther than a fitted curve's ends
+// may be. The pieces are checked on a cylinder: a sound build asks for no repair at all.
+{
+  const m = revolve([[5, 0], [5, 20]], 48).mesh();
+  const seg = new Segmenter(m);
+  const regions = flagUnresolved(seg, seg.run());
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const b: any = new Builder(oc, m, regions, seg.tol);
+  b.build();
+  check("trim repair: a sound cylinder asks for none", !b.report.trim_boundary_repairs && !b.report.trim_vertex_projections, b.report.trim_boundary_repairs ?? "");
+  const ri = regions.findIndex((r) => r.kind === "cylinder");
+  const cid = b.chains.findIndex((c: { regions: number[] }) => c.regions.includes(ri));
+  check("trim repair: the cylinder and one of its rims found", ri >= 0 && cid >= 0, [ri, cid]);
+  const [lo, hi] = b.chains[cid].verts as number[];
+  b.trimSupportOf.set(cid, ri);
+  b.prepareTrimSupport(new Set([cid]));
+  const moved = (b.report.trim_vertex_projections ?? []) as { displacement_mm: number; allowed_mm: number }[];
+  check("trim repair: the rim's corners moved onto the cylinder within the allowance", moved.length > 0 && moved.every((x) => x.displacement_mm <= x.allowed_mm + 1e-9), moved.slice(0, 3));
+  const e = b.segEdge(Math.min(lo, hi), Math.max(lo, hi));
+  let onSurface = false;
+  if (e) {
+    const c = new oc.BRepAdaptor_Curve(e);
+    const p = c.Value((c.FirstParameter() + c.LastParameter()) / 2);
+    onSurface = Math.abs(Math.hypot(p.X(), p.Y()) - 5) < 1e-3;
+  }
+  check("trim repair: a segment of it is an edge lying on the cylinder (its middle 5 from the axis)", onSurface);
+  b.dispose();
+}
+
 console.log(failed ? `${failed} failed, ${passed} passed` : `all ${passed} passed`);
 process.exit(failed ? 1 : 0);

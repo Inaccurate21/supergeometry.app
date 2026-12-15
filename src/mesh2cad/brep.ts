@@ -67,6 +67,12 @@ export interface BuildReport {
   sew_tol: number;
   free_edges: number;
   faces_after_merge?: number;
+  /** Faces whose fitted edges crossed in their own (u, v): those edges were made again from the mesh, on the face's true surface. */
+  trim_boundary_repairs?: { region: number; kind: string; chains: number[] }[];
+  /** Mesh corners moved onto that surface for it (each within the allowance a fitted curve's ends already have). */
+  trim_vertex_projections?: { region: number; vertex: number; displacement_mm: number; allowed_mm: number }[];
+  /** Shared edges so made, their two faces' (u, v) curves brought into step. */
+  trim_parameter_repairs?: { chain: number; before_tolerance_mm: number; after_tolerance_mm: number; allowed_tolerance_mm: number }[];
 }
 
 export interface BuildOptions {
@@ -105,6 +111,17 @@ export class Builder {
   private sagCache = new Map<number, number>();
   private geoSnap: { e: Shape; g: EdgeGeo | null }[] = [];
   private tree: MeshDistance | null = null;
+  /** The vertices as they were before any was moved onto a repaired edge's surface: what faces are checked against. */
+  private V0: V3[] = [];
+  /** Chains whose edges crossed in a face's (u, v): made polylines next round, on that face's surface. */
+  private trimRequests = new Set<number>();
+  /** Which region's surface each such chain is laid on. */
+  private trimSupportOf = new Map<number, number>();
+  /** Mesh segments ("lo,hi") made as straight lines in (u, v) of a region's surface, not as plain 3D lines. */
+  private trimSupportEdges = new Map<string, number>();
+  /** Where each moved vertex started (the allowance is counted from there). */
+  private trimOrigins = new Map<number, V3>();
+  private trimParamDone = new Set<number>();
   private vertexFaces: number[][] | null = null;
   /** Kernel objects made along the way, freed by dispose() (the solid built is not among them). */
   private garbage: Shape[] = [];
@@ -212,8 +229,11 @@ export class Builder {
     const key = `${lo},${hi}`;
     let e = this.segEdges.get(key);
     if (e === undefined) {
-      const mk = this.g(new this.oc.BRepBuilderAPI_MakeEdge(this.vertex(lo), this.vertex(hi)));
-      e = mk.IsDone() ? mk.Edge() : null;
+      const support = this.trimSupportEdges.get(key);
+      if (support === undefined) {
+        const mk = this.g(new this.oc.BRepBuilderAPI_MakeEdge(this.vertex(lo), this.vertex(hi)));
+        e = mk.IsDone() ? mk.Edge() : null;
+      } else e = this.sourceUvEdge(lo, hi, support);
       this.segEdges.set(key, e);
     }
     if (!e) return null;
@@ -893,7 +913,20 @@ export class Builder {
     this.g(new oc.BRepMesh_IncrementalMesh(face, defl, false, 0.2, true));
     const loc = this.g(new oc.TopLoc_Location());
     const tri = oc.BRep_Tool.Triangulation(face, loc, 0);
-    if (!tri || tri.IsNull?.()) return true;
+    if (!tri || tri.IsNull?.() || tri.NbTriangles() === 0) {
+      // A face can be sound to the checker and still have edges that cross in its own (u, v): it cannot be
+      // meshed, so it is not taken. Those edges are made again from the mesh, on this face's true surface, for
+      // both faces that share them; if that fails too, the face falls back to its facets.
+      const crossings = this.crossingTrimChains(face, ri);
+      if (crossings.size) {
+        for (const cid of crossings) {
+          this.trimRequests.add(cid);
+          this.trimSupportOf.set(cid, ri);
+        }
+        (this.report.trim_boundary_repairs ??= []).push({ region: ri, kind: this.regions[ri].kind, chains: [...crossings].sort((x, y) => x - y) });
+      }
+      return false;
+    }
     const node = (j: number): V3 => {
       const q = tri.Node(j);
       const p: V3 = [q.X(), q.Y(), q.Z()];
@@ -910,10 +943,169 @@ export class Builder {
       pts.push([(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3]);
     }
     // (One tree for the whole mesh.)
-    this.tree ??= new MeshDistance(this.V, this.F);
+    // (Against the mesh as it came: corners moved onto a repaired edge's surface do not move the reference.)
+    this.tree ??= new MeshDistance(this.V0, this.F);
     let worst = 0;
     for (const p of pts) worst = Math.max(worst, this.tree.squared(p));
     return Math.sqrt(worst) <= thr;
+  }
+
+  /** The fitted edges of a face's loops that cross another of them in (u, v) - anywhere but at a shared end. */
+  private crossingTrimChains(face: Shape, ri: number): Set<number> {
+    const oc = this.oc;
+    const cands: { cid: number; c: Shape; ends: Shape[] }[] = [];
+    for (const loop of this.loops.get(ri) ?? [])
+      for (const [cid] of loop) {
+        if (this.polyChains.has(cid)) continue;
+        const edge = this.edges.get(cid);
+        if (!edge) continue;
+        try {
+          const r = oc.BRep_Tool.CurveOnSurface(edge, face, 0, 0, false);
+          const curve = r.returnValue;
+          if (!curve || curve.IsNull?.()) continue;
+          const t = this.g(new oc.Geom2d_TrimmedCurve(curve, r.First, r.Last, true, true));
+          cands.push({ cid, c: t, ends: [this.g(t.Value(r.First)), this.g(t.Value(r.Last))] });
+        } catch {
+          continue;
+        }
+      }
+    const out = new Set<number>();
+    const tol = 1e-7;
+    for (let i = 0; i < cands.length; i++)
+      for (let j = 0; j < i; j++) {
+        const a = cands[i];
+        const b = cands[j];
+        if (a.cid === b.cid) continue;
+        try {
+          const hits = this.g(new oc.Geom2dAPI_InterCurveCurve(a.c, b.c, tol));
+          let crossed = hits.NbSegments() > 0;
+          for (let k = 1; k <= hits.NbPoints() && !crossed; k++) {
+            const p = this.g(hits.Point(k));
+            const atEnd = (ends: Shape[]) => Math.min(...ends.map((q) => p.Distance(q))) <= tol;
+            if (!(atEnd(a.ends) && atEnd(b.ends))) crossed = true;
+          }
+          if (crossed) {
+            out.add(a.cid);
+            out.add(b.cid);
+          }
+        } catch {
+          continue;
+        }
+      }
+    return out;
+  }
+
+  /**
+   * The corners of chains about to be laid on a face's surface are moved onto it - each no farther than the
+   * allowance a fitted curve's ends already have (10 × the curve tolerance). A chain that would need more is left a
+   * plain polyline.
+   */
+  private prepareTrimSupport(chains: Set<number>): void {
+    const oc = this.oc;
+    const budget = 10 * this.ctol;
+    for (const cid of [...chains].sort((x, y) => x - y)) {
+      const ri = this.trimSupportOf.get(cid);
+      if (ri === undefined) continue;
+      const { surf } = this.surface(ri);
+      const vids = [...new Set(this.chains[cid].verts)];
+      const moved: [number, V3][] = [];
+      let ok = true;
+      for (const vid of vids) {
+        const origin = this.trimOrigins.get(vid) ?? this.V[vid];
+        const proj = this.g(new oc.GeomAPI_ProjectPointOnSurf(this.P(this.V[vid]), surf));
+        if (proj.NbPoints() === 0) {
+          ok = false;
+          break;
+        }
+        const uv = proj.LowerDistanceParameters();
+        const q = this.g(surf.Value(uv.U, uv.V));
+        const after: V3 = [q.X(), q.Y(), q.Z()];
+        const move = Math.hypot(after[0] - origin[0], after[1] - origin[1], after[2] - origin[2]);
+        if (move > budget + 1e-9) {
+          ok = false;
+          break;
+        }
+        moved.push([vid, after]);
+      }
+      if (!ok) continue;
+      for (const [vid, after] of moved) {
+        const origin = this.trimOrigins.get(vid) ?? [...this.V[vid]] as V3;
+        this.trimOrigins.set(vid, origin);
+        const move = Math.hypot(after[0] - origin[0], after[1] - origin[1], after[2] - origin[2]);
+        this.V[vid] = after;
+        const v = this.vtx.get(vid);
+        if (v) this.B.UpdateVertex(v, this.P(after), Math.max(oc.BRep_Tool.Tolerance(v), 2 * move));
+        (this.report.trim_vertex_projections ??= []).push({ region: ri, vertex: vid, displacement_mm: move, allowed_mm: budget });
+      }
+      const v = this.chains[cid].verts;
+      for (let i = 0; i + 1 < v.length; i++) {
+        const key = `${Math.min(v[i], v[i + 1])},${Math.max(v[i], v[i + 1])}`;
+        this.trimSupportEdges.set(key, ri);
+        this.segEdges.delete(key);
+      }
+    }
+  }
+
+  /** A mesh segment as a straight line in (u, v) of a region's surface: it cannot overshoot, and lies on the surface. */
+  private sourceUvEdge(lo: number, hi: number, ri: number): Shape | null {
+    const oc = this.oc;
+    const { surf } = this.surface(ri);
+    const uv: [number, number][] = [];
+    for (const vid of [lo, hi]) {
+      const proj = this.g(new oc.GeomAPI_ProjectPointOnSurf(this.P(this.V[vid]), surf));
+      if (proj.NbPoints() === 0) return null;
+      const p = proj.LowerDistanceParameters();
+      uv.push([p.U, p.V]);
+    }
+    // (Across a periodic seam: the short way round.)
+    if (surf.IsUPeriodic()) {
+      const T = surf.UPeriod();
+      uv[1][0] -= Math.round((uv[1][0] - uv[0][0]) / T) * T;
+    }
+    if (surf.IsVPeriodic()) {
+      const T = surf.VPeriod();
+      uv[1][1] -= Math.round((uv[1][1] - uv[0][1]) / T) * T;
+    }
+    const d = Math.hypot(uv[1][0] - uv[0][0], uv[1][1] - uv[0][1]);
+    if (d < 1e-12) return null;
+    try {
+      const line = this.g(new oc.Geom2d_Line(this.g(new oc.gp_Pnt2d(uv[0][0], uv[0][1])), this.g(new oc.gp_Dir2d(uv[1][0] - uv[0][0], uv[1][1] - uv[0][1]))));
+      const seg = this.g(new oc.Geom2d_TrimmedCurve(line, 0, d, true, true));
+      const mk = this.g(new oc.BRepBuilderAPI_MakeEdge(seg, surf, this.vertex(lo), this.vertex(hi)));
+      if (!mk.IsDone()) return null;
+      const e = mk.Edge();
+      if (!oc.BRepLib.BuildCurve3d(e, 1e-9)) return null;
+      return e;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Repaired shared edges, once both faces own them: their two (u, v) curves brought into step with the 3D one. */
+  private repairTrimParameters(): void {
+    const oc = this.oc;
+    const chains = new Set((this.report.trim_boundary_repairs ?? []).flatMap((r) => r.chains));
+    for (const cid of [...chains].sort((x, y) => x - y)) {
+      if (!this.polyChains.has(cid)) continue;
+      const owners = this.chains[cid].regions.filter((r) => r >= 0);
+      if (!owners.length) continue;
+      const budget = Math.min(...owners.map((r) => Math.max(20 * this.ctol, 2 * this.sag(r) + 10 * this.ctol)));
+      for (const edge of this.chainEdges(cid, true) ?? []) {
+        const key = this.hash(edge);
+        if (this.trimParamDone.has(key)) continue;
+        this.trimParamDone.add(key);
+        const before = oc.BRep_Tool.Tolerance(edge);
+        try {
+          this.B.SameParameter(edge, false);
+          oc.BRepLib.SameParameter(edge, 1e-7);
+        } catch {
+          continue;
+        }
+        const after = oc.BRep_Tool.Tolerance(edge);
+        // (Over the allowance: sewing finds the gap and the face falls back to its facets, as any other.)
+        (this.report.trim_parameter_repairs ??= []).push({ chain: cid, before_tolerance_mm: before, after_tolerance_mm: after, allowed_tolerance_mm: budget });
+      }
+    }
   }
 
   /** An edge's 3D curve, its range and three points on it: enough to notice an edit made in place, and undo it. */
@@ -1271,6 +1463,13 @@ export class Builder {
     this.edgeKind = new Map();
     this.segEdges = new Map();
     this.polyChains = new Set();
+    this.V0 = this.V.map((p) => [...p] as V3);
+    this.tree = null;
+    this.trimRequests = new Set();
+    this.trimSupportOf = new Map();
+    this.trimSupportEdges = new Map();
+    this.trimOrigins = new Map();
+    this.trimParamDone = new Set();
     const chainsOf = new Map<number, Set<number>>();
     for (const [ri, loops] of this.loops) for (const loop of loops) for (const [cid] of loop) (chainsOf.get(ri) ?? chainsOf.set(ri, new Set()).get(ri)!).add(cid);
     const regionsOfChain = new Map<number, Set<number>>();
@@ -1289,22 +1488,39 @@ export class Builder {
           this.check();
           const [f, why] = this.makeFace(ri);
           if (!f) {
-            failed.add(ri);
-            whyFailed.set(ri, why);
+            // (Its edges crossed in its own (u, v) and are being made again on its surface: tried again, not given up.)
+            const asked = [...(chainsOf.get(ri) ?? [])].some((cid) => this.trimRequests.has(cid));
+            if (!asked) {
+              failed.add(ri);
+              whyFailed.set(ri, why);
+            }
             built.delete(ri);
           } else built.set(ri, f);
         }
         const newPoly = new Set<number>();
         for (const ri of failed) for (const cid of chainsOf.get(ri) ?? []) if (!this.polyChains.has(cid)) newPoly.add(cid);
+        for (const cid of this.trimRequests) if (!this.polyChains.has(cid)) newPoly.add(cid);
+        this.trimRequests.clear();
         if (!newPoly.size) return;
+        this.prepareTrimSupport(newPoly);
         const next = new Set<number>();
         for (const cid of newPoly) {
           this.polyChains.add(cid);
           this.edges.delete(cid);
           for (const rj of regionsOfChain.get(cid) ?? []) if (!failed.has(rj)) next.add(rj);
+          // (A region whose own crossing asked for it is built again too.)
+          const own = this.trimSupportOf.get(cid);
+          if (own !== undefined && !failed.has(own)) next.add(own);
         }
         todo = [...next].sort((x, y) => x - y);
       }
+      // (Rounds used up with a face still waiting on a repair: it falls back to its facets.)
+      this.regions.forEach((_, ri) => {
+        if (!built.has(ri) && !failed.has(ri)) {
+          failed.add(ri);
+          whyFailed.set(ri, "trim repair");
+        }
+      });
     };
 
     emit("build_edges", `Constructing ${this.chains.length} shared boundary curves`);
@@ -1316,6 +1532,7 @@ export class Builder {
     let shape: Shape = null;
     for (let attempt = 0; attempt < 10; attempt++) {
       this.check();
+      this.repairTrimParameters();
       emit("build_sew", `Assembling and sewing BRep, pass ${attempt + 1}`);
       const faces: Shape[] = [];
       const owners: number[] = [];
