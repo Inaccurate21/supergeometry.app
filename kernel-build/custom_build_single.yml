@@ -273,6 +273,7 @@ mainBuild:
   - symbol: BRepClass3d_SClassifier
   - symbol: TopTools_IndexedMapOfShape
   # ---- (end of what was added)
+  - symbol: Mesh2CadTools
   - symbol: BRepToolsWrapper
   - symbol: GeomToolsWrapper
   - symbol: ReplicadShapeHasher
@@ -305,3 +306,4 @@ additionalCppFiles:
 - wrappers/edge-mesh-extractor.cpp
 - wrappers/brep-io.cpp
 - wrappers/geom2d-io.cpp
+- wrappers/mesh2cad-tools.cpp
