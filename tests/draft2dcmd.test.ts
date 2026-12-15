@@ -469,6 +469,29 @@ const base = emptyDraft();
   check("REVCLOUD Inverted: arcs turned in", only(r.d, "cloud")[0]?.inv === true);
 }
 
+// ---- The command line's list: what fits the words typed, the best first.
+{
+  const names = (w: string, o?: Parameters<typeof suggest>[2], n = 8) => suggest(w, n, o).map((c) => c.name);
+  check("TR: TRIM, whose short name it is, comes first", names("tr")[0] === "TRIM", names("tr"));
+  check("L: LINE first (its short name), then those that begin with L", names("l")[0] === "LINE" && names("l").slice(1, 4).every((x) => { const c = findCommand(x)!; return c.name.startsWith("L") || c.aliases.some((a) => a.startsWith("L")); }), names("l"));
+  check("CIR: CIRCLE, then its kinds", names("cir")[0] === "CIRCLE" && names("cir")[1] === "CIRCLE2P", names("cir"));
+  check("what Enter would run is the first: C is CIRCLE, not COPY", names("c")[0] === findCommand("c")!.name);
+  const rank = names("tr", undefined, 200);
+  check("those that begin with the word come before those that only hold it", rank.indexOf("TRIM") < rank.indexOf("STRETCH") && rank.includes("STRETCH"), rank.slice(0, 6));
+  check("no more than asked for", names("e", undefined, 5).length === 5 && names("e", undefined, 3).length === 3);
+  check("nothing typed: no list", names("").length === 0 && names("   ").length === 0);
+  check("a leading underscore is not part of the name", names("_line")[0] === "LINE");
+  check("no command fits: an empty list", names("qqqq").length === 0);
+  const plain = names("ci");
+  const lately = names("ci", { recent: ["CIRCLE3P", "MOVE", "CIRCLE2P"] });
+  check("of those that fit alike, the one used lately comes first", plain[0] === "CIRCLE" && lately[0] === "CIRCLE3P" && lately[1] === "CIRCLE2P" && lately[2] === "CIRCLE", { plain, lately });
+  check("a better fit still comes before one used lately", names("tr", { recent: ["STRETCH"] })[0] === "TRIM");
+  const pl = (c: { name: string; label: string }) => (c.name === "TRIM" ? "Przytnij" : c.name === "MOVE" ? "Przesuń" : c.label);
+  const inPolish = names("prz", { label: pl });
+  check("a command is found by its name in the app's language too", inPolish.includes("TRIM") && inPolish.includes("MOVE"), inPolish);
+  check("its own name and short names still come before the name in the app's language", names("m", { label: () => "Mmm" })[0] === "MOVE");
+}
+
 // ---- ZOOMFACTOR: the zoom per notch of the wheel from the command line - the setting the slider in Settings moves.
 {
   let kept = 50;

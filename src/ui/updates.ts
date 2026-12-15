@@ -22,6 +22,8 @@ export const UPDATES: Update[] = [
     date: "2026-12-15",
     version: "1.10.39.0",
     added: [
+      "2D design: the command line suggests as you type - a list of the commands that fit, by name and short name, with each one's picture and its name in your language. The arrows move in it, Tab or Enter takes one, so does a click; Esc puts the list away. While a tool asks, its options are in the list too, and what you used lately comes first.",
+      "2D design: on an empty command line the arrow up brings back what was typed before.",
       "2D design: ZOOMFACTOR (or ZF) on the command line sets how far one notch of the mouse wheel zooms, 3 to 100 - the same setting as the slider in Settings, for 2D and 3D alike.",
     ],
   },

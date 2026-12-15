@@ -13607,6 +13607,20 @@ body.d2-on #toast {
 /* (What was said lately is only read: a click on it goes to the drawing under it - it took the first click after a command was typed.) */
 .d2-cmd-log { pointer-events: none; }
 .d2-cmd-row { white-space: pre-wrap; }
+/* What fits the words typed on the command line: a list over it, the best first (placed and sized by the script, to
+   stay over the line and inside the screen). */
+.d2-cmd-sug { position: absolute; left: 160px; bottom: 36px; width: 360px; max-height: 340px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; padding: 4px; border-radius: 8px; background: var(--chrome-solid); border: 1px solid var(--line); box-shadow: 0 6px 20px rgba(0,0,0,0.3); z-index: 31; }
+.d2-cmd-sug[hidden] { display: none; }
+.d2-sug-row { display: grid; grid-template-columns: 20px auto auto minmax(0, 1fr); align-items: center; gap: 8px; flex: none; min-height: 28px; padding: 3px 8px; border: 0; border-radius: 6px; background: none; color: var(--text); font: 12px ui-monospace, Menlo, Consolas, monospace; text-align: left; cursor: pointer; }
+.d2-sug-row.on,
+.d2-sug-row:hover { background: rgba(77, 139, 255, 0.2); }
+.d2-sug-row.on { box-shadow: inset 2px 0 0 var(--accent); }
+.d2-sug-ico { width: 18px; height: 18px; display: grid; place-items: center; color: var(--text); }
+.d2-sug-ico svg { width: 16px; height: 16px; }
+.d2-sug-name { font-weight: 700; }
+.d2-sug-short { color: var(--muted); }
+.d2-sug-label { justify-self: end; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: inherit; color: var(--muted); }
+.d2-sug-row.opt .d2-sug-name { font-weight: 600; }
 .d2-coords { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; min-width: 150px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .d2-toggle {
   min-height: 26px;

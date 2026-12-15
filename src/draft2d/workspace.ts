@@ -26,6 +26,10 @@ import { resizeTarget, type Edge } from "../ui/winResizeMath";
 import { typedInto } from "../ui/valueBoxes";
 import { closeNumpadOn, numpadInput, openNumpad } from "../ui/numpad";
 
+/** The commands run lately, the latest first, and the lines typed (kept while the page is open: 2D design left and come back to finds them). */
+const recentCommands: string[] = [];
+const typedLines: string[] = [];
+
 const ICON: Record<string, IconName> = {
   LINE: "line", PLINE: "joinCurves", CIRCLE: "circle", ARC: "arc", RECTANG: "rect", POLYGON: "polygon", ELLIPSE: "ellipse", SPLINE: "spline", POINT: "sketchPoint",
   XLINE: "construction", RAY: "construction", DONUT: "circle", SLOT: "slot", HATCH: "hatch", BLOCK: "component", INSERT: "insert", TEXT: "text", MTEXT: "text",
@@ -384,29 +388,184 @@ export function openDraft2D(app: AppContext): void {
     cmdLog.replaceChildren(...said.slice(-12).map((m) => el("div", "d2-cmd-row", m)));
     cmdLog.scrollTop = cmdLog.scrollHeight;
   };
-  cmdIn.addEventListener("focus", () => (cmdHistory(), (cmdLog.hidden = !said.length), cmdPlace()));
-  cmdIn.addEventListener("blur", () => window.setTimeout(() => document.activeElement !== cmdIn && (cmdLog.hidden = true), 120));
+  // What is typed brings a list of what fits, over the line: the options of the question being asked, then the
+  // commands - by name and short name, the best first (see suggest). The arrows move in it, Tab or Enter takes the
+  // one lit, a click takes any; Esc puts the list away and leaves the tool at work.
+  interface Sug {
+    /** A command's name, or "" for an option of the question. */
+    name: string;
+    title: string;
+    short: string;
+    label: string;
+    svg: string;
+    run: () => void;
+  }
+  const cmdSug = el("div", "d2-cmd-sug no-tr");
+  cmdSug.hidden = true;
+  cmdSug.setAttribute("role", "listbox");
+  let sugs: Sug[] = [];
+  let sugAt = 0;
+  /** An arrow has moved in the list: Enter then takes the one lit, whatever was typed. */
+  let sugMoved = false;
+  /** Where in what was typed before the arrows are (-1: not looking through it). */
+  let typedAt = -1;
+  /** A word, not a point or a number (those are never a command's name). */
+  const wordy = (t: string) => /^[_.']*\p{L}[\p{L}\p{N}_-]*$/u.test(t);
+  const askedWords = (): string[] => (pending && "o" in pending && pending.o && "keywords" in pending.o ? (pending.o.keywords ?? []) : []);
+  /** A tool's name is taken where a tool may begin: with none at work, or one that waits for a point or objects. */
+  const toolsFit = () => !pending || pending.kind === "point" || pending.kind === "pick" || pending.kind === "select" || pending.kind === "side";
+  const sugsFor = (typed: string): Sug[] => {
+    const t = typed.trim();
+    if (!t || !wordy(t) || pending?.kind === "text") return [];
+    const out: Sug[] = [];
+    const kws = askedWords();
+    const best = keyword(t, kws);
+    const lower = t.toLowerCase();
+    for (const k of [...(best ? [best] : []), ...kws.filter((x) => x !== best && (x.toLowerCase().startsWith(lower) || kwLabel(x).toLowerCase().startsWith(lower)))])
+      out.push({ name: "", title: kwLabel(k), short: kwKey(k, kws), label: tr("option"), svg: "", run: () => answerKeyword(k) });
+    const options = out.length;
+    if (toolsFit())
+      for (const c of suggest(t, 8, { recent: recentCommands, label: (x) => tr(x.label) }))
+        out.push({
+          name: c.name,
+          title: c.name,
+          short: c.aliases.join(" "),
+          label: tr(c.label),
+          svg: LAYER_ICONS[c.name] ?? MORE_ICONS[c.name] ?? icons[ICON[c.name] ?? "pointer"] ?? "",
+          run: () => {
+            // (One at work gives way first, as when its name is typed whole.)
+            if (running) {
+              void cancel();
+              window.setTimeout(() => void runCommand(c), 0);
+            } else void runCommand(c);
+          },
+        });
+    // The first row is what Enter does: where the word is no option as it stands but a tool's very name, that tool
+    // comes before the options that only begin with it.
+    if (!best && options && out[options]?.name && out[options].name === findCommand(t)?.name) out.unshift(...out.splice(options, 1));
+    return out;
+  };
+  const drawSugs = () => {
+    cmdSug.replaceChildren(
+      ...sugs.map((x, i) => {
+        const b = el("button", `d2-sug-row${i === sugAt ? " on" : ""}${x.name ? "" : " opt"}`);
+        b.type = "button";
+        b.setAttribute("role", "option");
+        b.setAttribute("aria-selected", String(i === sugAt));
+        if (x.name) b.dataset.name = x.name;
+        const ico = el("span", "d2-sug-ico");
+        ico.innerHTML = x.svg;
+        b.append(ico, el("span", "d2-sug-name", x.title), el("span", "d2-sug-short", x.short), el("span", "d2-sug-label", x.label));
+        // (The line keeps the keys: a press on a row does not take them away.)
+        b.addEventListener("pointerdown", (e) => e.preventDefault());
+        b.addEventListener("click", () => takeSug(x));
+        return b;
+      }),
+    );
+    cmdSug.hidden = !sugs.length;
+    if (sugs.length) {
+      // Over the line, as wide as it (never narrower than a row needs), and inside the screen.
+      const at = cmdWrap.getBoundingClientRect();
+      const all = back.getBoundingClientRect();
+      const w = Math.min(Math.max(at.width, 320), all.width - 12);
+      cmdSug.style.width = `${w}px`;
+      cmdSug.style.left = `${Math.max(6, Math.min(at.left - all.left, all.width - w - 6))}px`;
+      cmdSug.style.bottom = `${all.bottom - at.top + 6}px`;
+      cmdSug.style.maxHeight = `${Math.max(90, Math.min(340, at.top - all.top - 70))}px`;
+      cmdSug.children[sugAt]?.scrollIntoView({ block: "nearest" });
+    }
+    // (What was said lately gives its place to the list, and has it back when the list goes.)
+    cmdLog.hidden = !!sugs.length || !said.length || document.activeElement !== cmdIn;
+  };
+  const showSugs = () => {
+    sugs = sugsFor(cmdIn.value);
+    sugAt = 0;
+    sugMoved = false;
+    drawSugs();
+  };
+  const hideSugs = () => {
+    sugs = [];
+    sugMoved = false;
+    drawSugs();
+  };
+  const afterLine = () => window.setTimeout(() => (cmdPlace(), cmdHistory(), (cmdLog.hidden = !said.length || !!sugs.length || document.activeElement !== cmdIn)), 0);
+  const remember = (t: string) => {
+    if (t.trim() && typedLines[typedLines.length - 1] !== t.trim()) typedLines.push(t.trim());
+    if (typedLines.length > 60) typedLines.shift();
+    typedAt = -1;
+  };
+  const takeSug = (x: Sug) => {
+    const word = x.name || x.title;
+    cmdIn.value = "";
+    hideSugs();
+    said.push(`> ${word}`);
+    remember(x.name || "");
+    x.run();
+    afterLine();
+    cmdIn.focus({ preventScroll: true });
+  };
+  /** Is what was typed understood as it stands (a command's name or short name, an option, "all" while picking)? */
+  const asTyped = (t: string): boolean => !!findCommand(t) || !!keyword(t, askedWords()) || (pending?.kind === "select" && t.trim().toLowerCase() === "all");
+  cmdIn.addEventListener("input", () => ((typedAt = -1), showSugs()));
+  cmdIn.addEventListener("focus", () => (cmdHistory(), cmdPlace(), showSugs()));
+  cmdIn.addEventListener("blur", () => window.setTimeout(() => document.activeElement !== cmdIn && ((cmdLog.hidden = true), hideSugs()), 120));
   cmdIn.addEventListener("keydown", (e) => {
     e.stopPropagation();
     if (e.key === "Escape") {
       e.preventDefault();
+      // The list first: it goes, with what was typed - the tool stays at work and the line keeps the keys.
+      if (sugs.length) {
+        cmdIn.value = "";
+        typedAt = -1;
+        return hideSugs();
+      }
       cmdIn.value = "";
       if (running) void cancel();
       return cmdIn.blur();
     }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const up = e.key === "ArrowUp";
+      // An empty line (or one being looked through): what was typed before, the latest first.
+      if ((!cmdIn.value || typedAt >= 0) && typedLines.length) {
+        e.preventDefault();
+        typedAt = typedAt < 0 ? (up ? typedLines.length - 1 : -1) : typedAt + (up ? -1 : 1);
+        if (typedAt >= typedLines.length) typedAt = -1;
+        if (typedAt < -1 || (up && typedAt === -1)) typedAt = 0;
+        cmdIn.value = typedAt < 0 ? "" : typedLines[typedAt];
+        const keep = typedAt;
+        showSugs();
+        typedAt = keep;
+        return;
+      }
+      if (sugs.length) {
+        e.preventDefault();
+        sugAt = (sugAt + (up ? sugs.length - 1 : 1)) % sugs.length;
+        sugMoved = true;
+        drawSugs();
+      }
+      return;
+    }
+    if (e.key === "Tab" && sugs.length) {
+      e.preventDefault();
+      return takeSug(sugs[sugAt]);
+    }
     if (e.key === "Enter") {
       e.preventDefault();
       const t = cmdIn.value;
+      // The one lit by the arrows; else what was typed, when that is understood as it stands; else the first that fits.
+      if (sugs.length && (sugMoved || !asTyped(t))) return takeSug(sugs[sugAt]);
       cmdIn.value = "";
+      hideSugs();
       said.push(`> ${t}`);
+      remember(t);
       enter(t);
-      window.setTimeout(() => (cmdPlace(), cmdHistory(), (cmdLog.hidden = !said.length)), 0);
+      afterLine();
     }
   });
   const showCmd = () => (cmdWrap.hidden = !!aids.noCmd);
   status.insertBefore(cmdWrap, status.children[1] ?? null);
   showCmd();
-  back.append(bar, ribbon, work, status, cmdLog);
+  back.append(bar, ribbon, work, status, cmdLog, cmdSug);
   document.body.append(back);
   document.body.classList.add("d2-on");
 
@@ -515,6 +674,10 @@ export function openDraft2D(app: AppContext): void {
     }
     const first = kws.filter((k) => k[0].toLowerCase() === t);
     if (first.length === 1 && t.length === 1) return first[0];
+    // (One letter in the app's language: the only option whose name there begins with it - where the letter is no
+    // other option's own. "z" while Line asks is Zamknij, not the tool whose short name Z is: an option of the tool
+    // at work comes before another tool.)
+    if (t.length === 1 && own.length === 1 && !kws.some((k) => k !== own[0] && (k[0].toLowerCase() === t || k.replace(/[^A-Z0-9]/g, "").toLowerCase() === t))) return own[0];
     for (const k of kws) if (k.toLowerCase().startsWith(t)) return k;
     return null;
   };
@@ -804,6 +967,8 @@ export function openDraft2D(app: AppContext): void {
     // (A command that only opens something runs beside the one running.)
     running = def;
     lastCommand = ["UNDO", "REDO", "PROPERTIES", "LAYER", "PLOT", "SELECTALL"].includes(def.name) ? lastCommand : def;
+    // (The command line's list puts what was used lately first among those that fit alike.)
+    recentCommands.splice(0, recentCommands.length, def.name, ...recentCommands.filter((n) => n !== def.name).slice(0, 29));
     showHint(def.hint);
     hotGrip = null;
     // (A window half-dragged before the tool: dropped - the next click is the tool's.)

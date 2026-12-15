@@ -38,7 +38,7 @@ Lista zmian zgłoszonych przez właściciela. Zmieniamy dopiero po jego zgodzie.
 24. **ZROBIONE (czeka na sprawdzenie).** Okienko warstw (2D): trzy kropki dalej nic nie robią; przycisk „Nowe” i inne opcje też nie działają, nie da się nawet zamknąć okienka. (Punkty 4 i 12 nie zadziałały u właściciela - sprawdzić w prawdziwej przeglądarce na PC, nie tylko w testach.)
 25. **ZROBIONE (czeka na sprawdzenie).** 2D: Przesuń dalej nie bierze już zaznaczonych obiektów (punkt 1 nie zadziałał u właściciela, wersja 1.10.37.0 na PC).
 26. Otwieranie plików DWG (właściciel 13.12 zmienił wcześniejszą zasadę „bez DWG”): przez otwartą bibliotekę LibreDWG (GNU, GPLv3 - zgodna z naszą AGPL v3) w wersji dla przeglądarki, ładowaną dopiero przy otwieraniu DWG; wczytanie do trybu 2D jak DXF; tylko odczyt (zapis zostaje w DXF); jasny komunikat, czego nie dało się wczytać. Licencję i autorów LibreDWG dopisać do THIRD-PARTY-NOTICES.md. Bez zamkniętych bibliotek i bez logo innych programów.
-27. 2D, wiersz poleceń: podpowiadanie poleceń podczas pisania jak w programach CAD - lista pasujących poleceń i aliasów pod/nad wierszem (strzałki + Enter/Tab wybiera, klik też), także opcji bieżącego pytania.
+27. **ZROBIONE (czeka na sprawdzenie).** 2D, wiersz poleceń: podpowiadanie poleceń podczas pisania jak w programach CAD - lista pasujących poleceń i aliasów pod/nad wierszem (strzałki + Enter/Tab wybiera, klik też), także opcji bieżącego pytania.
 28. **ZROBIONE (czeka na sprawdzenie).** 2D, wiersz poleceń: polecenie ZOOMFACTOR (ustawia powiększenie na skok kółka - to samo ustawienie co suwak w Ustawieniach) - wpisane teraz nie działa.
 
 ## Zgłoszone 2026-12-13 (wieczór)

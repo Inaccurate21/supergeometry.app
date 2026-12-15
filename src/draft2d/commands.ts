@@ -2504,14 +2504,35 @@ export function findCommand(word: string): CommandDef | undefined {
   return COMMANDS.find((c) => c.name === w) ?? COMMANDS.find((c) => c.aliases.includes(w));
 }
 
-/** Commands whose name or alias begins with what's been typed (for the command line's suggestions). */
-export function suggest(word: string, n = 8): CommandDef[] {
-  const w = word.trim().toUpperCase();
+/**
+ * The commands that fit what has been typed, the best first (the command line's list, and the finder's): the one
+ * the word is the very name or short name of - what Enter runs - then those whose name or short name begins with
+ * it, then those called so in the app's language (`label`: a command's name there), then those that only hold it
+ * somewhere. Of two that fit alike, the one used more lately comes first (`recent`: names, the latest first).
+ */
+export function suggest(word: string, n = 8, o: { recent?: string[]; label?: (c: CommandDef) => string } = {}): CommandDef[] {
+  const w = word.trim().toUpperCase().replace(/^[_.']+/, "");
   if (!w) return [];
-  const exact = COMMANDS.filter((c) => c.aliases.includes(w) || c.name === w);
-  const starts = COMMANDS.filter((c) => !exact.includes(c) && (c.name.startsWith(w) || c.aliases.some((a) => a.startsWith(w))));
-  const label = COMMANDS.filter((c) => !exact.includes(c) && !starts.includes(c) && c.label.toUpperCase().includes(w));
-  return [...exact, ...starts, ...label].slice(0, n);
+  const first = findCommand(w);
+  const own = (c: CommandDef) => (o.label ? o.label(c).toUpperCase() : "");
+  const rank = (c: CommandDef): number => {
+    if (c === first) return 0;
+    if (c.name === w || c.aliases.includes(w)) return 1;
+    if (c.name.startsWith(w) || c.aliases.some((a) => a.startsWith(w))) return 2;
+    const names = [own(c), c.label.toUpperCase()];
+    if (names.some((x) => x.startsWith(w))) return 3;
+    if (c.name.includes(w) || c.aliases.some((a) => a.includes(w)) || names.some((x) => x.includes(w))) return 4;
+    return -1;
+  };
+  const lately = (c: CommandDef) => {
+    const i = o.recent ? o.recent.indexOf(c.name) : -1;
+    return i < 0 ? Infinity : i;
+  };
+  return COMMANDS.map((c, i) => ({ c, i, r: rank(c), l: lately(c) }))
+    .filter((x) => x.r >= 0)
+    .sort((a, b) => a.r - b.r || a.l - b.l || a.i - b.i)
+    .slice(0, n)
+    .map((x) => x.c);
 }
 
 /**
