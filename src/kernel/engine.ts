@@ -2058,6 +2058,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           }
         }
         // Twisted: the profile's sideways direction follows a curve wound round the path.
+        // (Round a sharp corner of the path a turning profile that isn't round never came out as one sound solid: it
+        // was refused after the kernel worked at it for a second or more each way it was tried - over a minute in all,
+        // or never finishing round a rectangle. Said before it is tried.)
+        if (corners && genOf(f) >= 2) throw cornerTrouble();
         if (dist(spine.startPoint.toTuple() as Vec3, spine.endPoint.toTuple() as Vec3) < 1e-6 * Math.max(1, len(sub(...(spine.boundingBox.bounds as [Vec3, Vec3])))) && !twistClosesUp(w, outer, spine, twist))
           throw new Error(`Round a closed path the profile's end meets its start: a twist of ${Math.round(twist * 1000) / 1000}° leaves it turned against itself there - use a twist that turns it onto itself (a square: a multiple of 90; any shape: 360)`);
         const reach = Math.max(1, len(sub(...(outer.boundingBox.bounds as [Vec3, Vec3]))));

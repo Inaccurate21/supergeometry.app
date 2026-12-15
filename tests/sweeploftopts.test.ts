@@ -364,5 +364,14 @@ const sq = sketch("q", YZ(), [poly("r", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
   }
 }
 
+// The square twisted a whole turn round the L path's sharp corner: it can't come out as one sound solid, and the
+// kernel worked at it for over a minute before it was refused. Refused at once, saying why.
+{
+  const t0 = Date.now();
+  const s = await after([path, sq, sweep("S", sq, { twist: 360 })], "S");
+  const ms = Date.now() - t0;
+  check("a square twisted round a sharp corner: refused within 5 s, saying it can't get round the corner", !!s.err && /sharp corner/.test(s.err) && ms < 5000, { err: s.err, ms });
+}
+
 void XZ;
 done();
