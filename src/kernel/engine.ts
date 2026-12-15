@@ -2237,7 +2237,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       if (genOf(f) >= 2 && !f.guide && !f.closed && !f.rails?.length && !f.connections?.length) {
         const [lo, hi] = shape.boundingBox.bounds as [Vec3, Vec3];
         const size = Math.max(1e-9, len(sub(hi, lo)));
-        if (Math.abs(quickVolume(shape)) < size ** 3 * 1e-6) throw new Error("The loft folds through itself between these profiles and has no inside - turn the profiles to face the same way, or add one between them");
+        if (Math.abs(quickVolume(shape)) < size ** 3 * 1e-9) throw new Error("The loft folds through itself between these profiles and has no inside - turn the profiles to face the same way, or add one between them");
       }
       combine(f.id, f.mode, f.target, shape, false, ctx);
       return;
