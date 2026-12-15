@@ -3389,8 +3389,8 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             // (One it can't grow: said at once - see grownThreaded.)
             const t = grownThreaded(s, by, toolIds[tools.indexOf(s)] ?? (s === target ? f.target : ""), ctx.made);
             if (typeof t === "string") throw new Error(t);
-            g = t ?? grownBy(s, by) ?? undefined;
-            if (!g) throw new Error(NOT_CLEAR.replace("@", String(+by.toFixed(4))));
+            g = t ?? grownBy(s, by, genOf(f) >= 2) ?? undefined;
+            if (!g) throw new Error((grewShort ? NOT_GROWN : NOT_CLEAR).replace("@", String(+by.toFixed(4))));
             grown.set(s, (grown.get(s) ?? new Map()).set(by, g));
           }
           return g.map((x) => x.clone());
@@ -6375,7 +6375,7 @@ export function shellChecks(body: Shape3D, shell: Shape3D, kept: Face[], t: numb
  * A shape offset by `by` (outward, or inward when negative) as a solid: with
  * sharp corners where its offset faces meet, else round ones. Null: no go.
  */
-function offsetSolid(off: any, shape: Shape3D, by: number): Shape3D | null {
+function offsetSolid(off: any, shape: Shape3D, by: number, ok?: (got: Shape3D) => boolean): Shape3D | null {
   const oc = getOC();
   for (const join of [oc.GeomAbs_JoinType.GeomAbs_Intersection, oc.GeomAbs_JoinType.GeomAbs_Arc]) {
     const progress = new oc.Message_ProgressRange();
@@ -6387,7 +6387,10 @@ function offsetSolid(off: any, shape: Shape3D, by: number): Shape3D | null {
       // shape itself - class names are renamed in the app's build, so a
       // constructor.name test never matched there and the cut came out null.)
       if (got.wrapped.ShapeType() === oc.TopAbs_ShapeEnum.TopAbs_SHELL) got = makeSolid([got as never]);
-      if (Math.abs(quickVolume(got as Shape3D)) > 0) return tightenEdges(got as Shape3D);
+      if (Math.abs(quickVolume(got as Shape3D)) > 0) {
+        const tight = tightenEdges(got as Shape3D);
+        if (!ok || ok(tight)) return tight;
+      }
     } catch (err) {
       if (isFault(err)) throw err;
     } finally {
@@ -6403,15 +6406,22 @@ function offsetSolid(off: any, shape: Shape3D, by: number): Shape3D | null {
  * a time: the kernel's offset of a body in two pieces (a peg cut into two
  * stubs) fails. Null: no go.
  */
-function grownBy(s: Shape3D, by: number): Shape3D[] | null {
+/** The last grownBy came back with nothing because the kernel's grown body left part of the body out. */
+let grewShort = false;
+function grownBy(s: Shape3D, by: number, holds = false): Shape3D[] | null {
   const oc = getOC();
   const off = new oc.BRepOffsetAPI_MakeOffsetShape();
   try {
     const parts = subShapes(s, "SOLID");
     const out: Shape3D[] = [];
     for (const x of parts.length > 1 ? parts.map((p) => cast(p) as Shape3D) : [s]) {
-      const g = offsetSolid(off, unify(x), by);
-      const v = g ? Math.abs(measureVolume(g)) : 0, v0 = Math.abs(measureVolume(x));
+      // (`holds`: only a grown body with all of the body inside it. Round a plate with raised letters joined on, the
+      // kernel's offset came back sound but without some of the letters' sides: a clearance cut left the other body
+      // touching the letters, or half the clearance off them.)
+      const v0 = Math.abs(measureVolume(x));
+      grewShort = false;
+      const g = offsetSolid(off, unify(x), by, holds && by > 0 ? (got) => !(grewShort = Math.abs(measureVolume(x.cut(got))) > v0 * 1e-6) : undefined);
+      const v = g ? Math.abs(measureVolume(g)) : 0;
       if (!g || !(by > 0 ? v > v0 : v < v0 && v > 0)) return null;
       out.push(g);
     }
@@ -6524,6 +6534,8 @@ function threadsOn(s: Shape3D, bodyId: string): { cuts: ThreadCut[]; flanks: boo
 
 /** A clearance that can't be kept round a body, or round a thread (`@`: the clearance). */
 const NOT_CLEAR = "Couldn't keep @ mm clear round one of the bodies - try a smaller clearance";
+/** A body the kernel can't grow evenly for a clearance, at any size (raised letters on a plate). */
+const NOT_GROWN = "Couldn't keep @ mm clear round one of the bodies: some of its shapes (raised letters, fine detail) can't be grown evenly - cut from that body instead, or set the clearance to 0";
 const THREAD_SCALED = "Couldn't keep @ mm clear round the thread on one of the bodies: it was scaled after the thread was cut. Scale it first, then cut the thread";
 const THREAD_SHALLOW = "Couldn't keep @ mm clear round the thread on one of the bodies: that is more than the thread is deep - try a smaller clearance";
 const THREAD_SHORT = "Couldn't keep @ mm clear round the thread on one of the bodies: part of it was cut off or split away after the thread was cut. Do that first, then cut the thread";

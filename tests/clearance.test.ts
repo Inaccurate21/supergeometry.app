@@ -131,4 +131,28 @@ if (await run("from both", { clearance: 0.2, cutFrom: "all" })) {
   check("one that cuts says nothing", !into.err && near(volume(into.body), 192, 1e-6) && !(into.r.notes ?? []).length, into.r.notes);
 }
 
+// Raised letters joined on a plate, a block lying over them, cut from the block with a clearance: the kernel grows the
+// plate without some of the letters' sides. The block was left touching the letters (cut from it) or half the
+// clearance off them (cut from both), with no word; now it says it can't keep that clearance. A step saved before
+// keeps what it built.
+{
+  const { readFileSync } = await import("node:fs");
+  const opentype = (await import("opentype.js")).default as unknown as { parse(b: ArrayBuffer): unknown };
+  const { textOutlines } = await import("../src/sketch/textLayout");
+  const file = readFileSync("node_modules/@fontsource/roboto/files/roboto-latin-700-normal.woff");
+  const font = opentype.parse(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer);
+  const letters = textOutlines(font as never, "SG 76", [30, 5], 10, 0, "center").map((e, i) => ({ ...e, id: `t${i}` }));
+  const t = sketch("t", XY(4), letters as never);
+  const textPlate: Feature[] = [...block("plate", 60, 20, 4), t, { ...extrude("T", t, 1.5), mode: "join", target: "plate" } as Feature];
+  const lid = block("peg", 80, 50, 2, [20, -5, 4.5]);
+  for (const cutFrom of ["tools", "all"] as const) {
+    const s = await after([...textPlate, ...lid, cut({ clearance: 0.5, cutFrom })]);
+    check(`raised letters, clearance 0.5 cut from ${cutFrom === "tools" ? "the block" : "both"}: said it can't be kept, not a smaller gap`, s.errors.length === 1 && /Couldn't keep 0.5 mm clear round one of the bodies: some of its shapes \(raised letters/.test(s.errors[0]), s.errors);
+  }
+  const old = await after([...textPlate, ...lid, { ...cut({ clearance: 0.5, cutFrom: "tools" }), gen: 1 } as Feature]);
+  check("...a step saved before builds as it did", !old.errors.length && near(V("peg"), 7932.758, 1e-3), { e: old.errors, v: old.errors.length ? 0 : V("peg") });
+  const body = await after([...textPlate, ...lid, cut({ clearance: 0.5, keepTools: true })]);
+  check("...cut from the plate (the block grown): 0.5 apart", !body.errors.length && near(gap(B("plate"), B("peg")), 0.5, 1e-6), body.errors);
+}
+
 done();
