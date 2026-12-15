@@ -8,6 +8,7 @@ import { buildMesh, type Mesh } from "../src/mesh2cad/mesh";
 import { Segmenter, flagUnresolved, Cancelled, type Region } from "../src/mesh2cad/segment";
 import { Cone, Cylinder, Plane, Sphere, Torus, fitPlane, fitSphere, fitRevolution, lm } from "../src/mesh2cad/fit";
 import { cross, dot, eighSym, norm, solve, sub, unit, type V3 } from "../src/mesh2cad/linalg";
+import { boundaryChains, fitChain } from "../src/mesh2cad/boundary";
 
 let failed = 0;
 let passed = 0;
@@ -328,6 +329,54 @@ function scaleN(r: Region): V3 {
     threw = e instanceof Cancelled;
   }
   check("called off: the work stops", threw);
+}
+
+// ---------------------------------------------------------------- the boundaries between the regions
+{
+  const triRegion = (m: Mesh, regions: Region[]) => {
+    const t = new Int32Array(m.F.length).fill(-1);
+    regions.forEach((r, i) => r.tris!.forEach((x) => (t[x] = i)));
+    return t;
+  };
+  {
+    const m = box(10, 20, 30).mesh();
+    const { regions } = split(m);
+    const b = boundaryChains(m.F, triRegion(m, regions), m.V.length);
+    check("a box: twelve edges between its faces, eight corners", b.chains.length === 12 && b.corner.size === 8 && b.chains.every((c) => !c.closed && c.verts.length === 2), [b.chains.length, b.corner.size]);
+    check("each face: one loop of four edges", regions.every((_, i) => b.loops.get(i)?.length === 1 && b.loops.get(i)![0].length === 4));
+    const uses = new Map<number, number>();
+    for (const ls of b.loops.values()) for (const l of ls) for (const [c] of l) uses.set(c, (uses.get(c) ?? 0) + 1);
+    check("each edge is used by exactly two faces, once forwards and once backwards", [...uses.values()].every((n) => n === 2) && b.chains.every((_, c) => [...b.loops.values()].flat(2).filter((u) => (u as unknown as [number, boolean])[0] === c).length === 2));
+    check("each loop goes round: where one edge ends the next begins", [...b.loops.values()].flat().every((l) => l.every(([c, f], i) => {
+      const end = (u: [number, boolean], last: boolean) => { const v = b.chains[u[0]].verts; return (u[1] ? last : !last) ? v[v.length - 1] : v[0]; };
+      return end([c, f], true) === end(l[(i + 1) % l.length], false);
+    })));
+  }
+  {
+    const m = revolve([[5, 0], [5, 20]], 48).mesh();
+    const { regions } = split(m);
+    const b = boundaryChains(m.F, triRegion(m, regions), m.V.length);
+    const cyl = regions.findIndex((r) => r.kind === "cylinder");
+    check("a cylinder: two rims, each a closed chain of 48 vertices, no corners", b.chains.length === 2 && b.chains.every((c) => c.closed && c.verts.length === 49) && b.corner.size === 0, b.chains.map((c) => c.verts.length));
+    check("its side has two loops, each end one", b.loops.get(cyl)?.length === 2 && regions.every((_, i) => i === cyl || b.loops.get(i)?.length === 1));
+    const pts = b.chains[0].verts.slice(0, -1).map((v) => m.V[v]);
+    const shape = fitChain(pts, true, 1e-6);
+    check("a rim's points are a circle of radius 5 about the axis", shape.kind === "circle" && near(shape.R, 5, 1e-9) && Math.hypot(shape.c[0], shape.c[1]) < 1e-9 && near(Math.abs(shape.n[2]), 1, 1e-9), shape);
+  }
+  {
+    const m = boxWithHole(20, 15, 6, 32).mesh();
+    const { regions } = split(m);
+    const b = boundaryChains(m.F, triRegion(m, regions), m.V.length);
+    check("a box with a hole: its twelve edges and the hole's two rims", b.chains.length === 14 && b.chains.filter((c) => c.closed).length === 2 && b.corner.size === 8, [b.chains.length, b.corner.size]);
+    const two = regions.map((_, i) => b.loops.get(i)?.length ?? 0).filter((n) => n === 2).length;
+    check("the top, the bottom and the hole's wall have two loops each", two === 3, regions.map((_, i) => b.loops.get(i)?.length));
+    const side = b.chains.find((c) => !c.closed && c.verts.length === 9)!;
+    check("an edge of the top: nine vertices in a line", !!side && fitChain(side.verts.map((v) => m.V[v]), false, 1e-6).kind === "line");
+  }
+  check("two points are a line; points on no line or circle are neither", fitChain([[0, 0, 0], [1, 2, 3]], false, 1e-6).kind === "line" && fitChain([[0, 0, 0], [1, 0, 0], [2, 1, 0], [3, 0, 2], [4, 5, 1]], false, 1e-6).kind === "spline");
+  const arc: V3[] = [0, 0.3, 0.7, 1.1, 1.6].map((t): V3 => [10 + 4 * Math.cos(t), 4 * Math.sin(t), 7]);
+  const sh = fitChain(arc, false, 1e-6);
+  check("points of an arc: its circle", sh.kind === "circle" && near(sh.R, 4, 1e-9) && near(sh.c[0], 10, 1e-9) && near(sh.c[2], 7, 1e-9), sh);
 }
 
 // ---------------------------------------------------------------- how long a big mesh takes
