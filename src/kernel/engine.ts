@@ -2034,8 +2034,12 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // (Round a closed path a profile that changes size ends where it started at another size: a ring came out inside
       // out and was refused as that, a disc gave a body whose end face lay over its start face.)
       if (loop && scaled && genOf(f) >= 2) throw new Error("Round a closed path the profile's end meets its start, so it can't change size on the way - set End size back to 100%, or leave a gap in the path");
-      // The curve wound round the path that a twisted outline was swept with: its holes are swept with the same.
-      let guideUsed: [number, number] | null = null;
+      // Which of the curves wound round the path below (see `ways`) a twisted profile is swept with: its outline and
+      // its holes all with the same one, tried in turn. (Each wire picked its own: a hole the first one failed on was
+      // swept with another, turned a little differently from its outline - cutting it out then took over a minute and
+      // tore the body open, where it used to be refused at once.) `windFailed`: that curve gave no body to keep.
+      let way = 0;
+      let windFailed = false;
       const made = () => withHoles(f.source, ctx, (w0, outer0) => {
         const w = place ? place(w0) : w0;
         const outer = place ? place(outer0) : outer0;
@@ -2110,28 +2114,33 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           const slack = props.area * Math.max(1, k) * off * turning + about * 0.1;
           return Math.abs(Math.abs(quickVolume(got)) - about) <= slack;
         };
-        let failed: unknown = null;
-        for (const way of guideUsed ? [guideUsed, ...ways.filter((x) => x !== guideUsed)] : ways) {
-          try {
-            const got = wound(way);
-            // (A step saved before this check keeps what it built.)
-            if ((genOf(f) >= 2 || way !== ways[0]) && !fits(got)) {
-              failed ??= new Error("Could not sweep");
-              continue;
-            }
-            guideUsed = way;
-            return got;
-          } catch (err) {
-            if (isFault(err)) throw err;
-            failed ??= err;
-          }
+        try {
+          const got = wound(ways[way]);
+          // (A step saved before this check keeps what it built.)
+          if ((genOf(f) >= 2 || way > 0) && !fits(got)) throw new Error("Could not sweep");
+          return got;
+        } catch (err) {
+          if (!isFault(err)) windFailed = true;
+          throw err;
         }
-        if (failed instanceof Error && /Could not sweep/.test(failed.message)) throw new Error("The twist didn't build along this path - try a smoother path (no sharp corners) or less twist");
-        throw failed;
       }, loop);
       let parts: Shape3D[];
       try {
-        parts = made();
+        let first: unknown = null;
+        for (;;) {
+          try {
+            windFailed = false;
+            parts = made();
+            break;
+          } catch (err) {
+            if (!windFailed || isFault(err)) throw err;
+            first ??= err;
+            if (++way >= 6) {
+              if (first instanceof Error && /Could not sweep/.test(first.message)) throw new Error("The twist didn't build along this path - try a smoother path (no sharp corners) or less twist");
+              throw first;
+            }
+          }
+        }
       } catch (err) {
         if (!corners || isFault(err) || (err instanceof Error && /sharp corner/.test(err.message))) throw err;
         throw cornerTrouble();

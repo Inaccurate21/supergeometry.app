@@ -328,6 +328,36 @@ const sq = sketch("q", YZ(), [poly("r", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
   }
 }
 
+// A 6 x 6 square with a 1.5 x 2 hole off its middle, twisted 45 degrees along a spline through space: the hole was
+// swept with another of the curves wound round the path than its outline (the first failed on it), cutting it out
+// took over a minute, and the sweep was refused as tearing the body open. Outline and hole now go with one curve:
+// built in seconds, its volume the profile's area times the path's length.
+// Two squares side by side twisted 90 round an arc, made before: each built as it was (the second had taken the
+// first one's curve, a little off what it built).
+{
+  const wave = sketch("wp", XY(), [{ id: "wa", kind: "spline", points: [[0, 0], [20, 10], [40, -10], [60, 0]], closed: false, mode: "fit", z: [0, 10, 20, 15] } as never]);
+  const spine = entitiesWire((wave as { entities: never }).entities, ["wa"], XY());
+  let run = 0;
+  for (let i = 1, prev = spine.edges[0].pointAt(0).toTuple() as Vec3; i <= 4000; i++) {
+    const q = spine.edges[0].pointAt(i / 4000).toTuple() as Vec3;
+    run += dist(prev, q);
+    prev = q;
+  }
+  const d = spine.edges[0].tangentAt(0).toTuple() as Vec3;
+  const t: Vec3 = [d[0] / Math.hypot(...d), d[1] / Math.hypot(...d), d[2] / Math.hypot(...d)];
+  const h = Math.hypot(t[0], t[1]);
+  const holed = sketch("wq", { origin: [0, 0, 0], normal: t, xDir: [-t[1] / h, t[0] / h, 0] }, [poly("wr", [[-3, -3], [3, -3], [3, 3], [-3, 3]]), poly("wh", [[0.5, -1], [2, -1], [2, 1], [0.5, 1]])]);
+  const outline = regions(holed).reduce((a, b) => (Math.abs(b.a) > Math.abs(a.a) ? b : a));
+  const t0 = performance.now();
+  const s = await after([wave, holed, { id: "W", name: "W", type: "sweep", source: { kind: "profile", sketch: "wq", regions: [outline] }, path: { kind: "sketch", sketch: "wp", entities: ["wa"] }, mode: "new", twist: 45 } as Feature], "W");
+  const ms = performance.now() - t0;
+  check("a square with a hole off its middle twisted 45 along a spline through space: built within 20 s, 33 x its length", !s.err && ms < 20000 && health(s.body!).healthy && near(volume(s.body), 33 * run, 33 * run * 0.01), { err: s.err, ms, v: volume(s.body), want: 33 * run });
+  const arc = sketch("ap", XY(), [{ id: "aa", kind: "arc", a: [0, 0], m: [30 * Math.SQRT1_2, 30 - 30 * Math.SQRT1_2], b: [30, 30] } as never]);
+  const two = sketch("aq", YZ(), [poly("a1", [[-3, -3], [-0.5, -3], [-0.5, 3], [-3, 3]]), poly("a2", [[1, -2], [4, -2], [4, 1], [1, 1]])]);
+  const old = await after([arc, two, { id: "A", name: "A", type: "sweep", source: { kind: "profile", sketch: "aq", regions: regions(two) }, path: { kind: "sketch", sketch: "ap", entities: ["aa"] }, mode: "new", twist: 90, gen: 1 } as Feature], "A");
+  check("...two squares twisted 90 round an arc, made before: built as they were", !old.err && near(volume(old.body), 1130.2257878556, 1e-6), { err: old.err, v: volume(old.body) });
+}
+
 // A 3 x 1.5 ellipse round the L path's corner with round corners: the round corner's faces did not meet the sides and
 // the sweep was refused, where a circle built. One sound solid, its volume by hand: the ellipse's area times the legs,
 // plus the outer half turned a quarter round the corner (Pappus), less the inner halves where the legs overlap.
