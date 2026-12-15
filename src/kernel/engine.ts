@@ -1419,6 +1419,23 @@ async function run(features: Feature[], saved = false) {
                 // centre line picked as its guide, it builds.
                 if (f.type === "loft" && f.closed && !f.guide && !isFault(err) && /tear the body open/.test(errorText(err)))
                   throw new Error("These profiles can't be carried round a closed loop by themselves - draw the loop's centre line through them and pick it as the Centre line");
+                // A Union of bodies that only touch (a ring standing in a hollow box, its round side against the inner
+                // walls): the kernel's join came out inside out, and that was what was said. Said as what it is.
+                if (f.type === "boolean" && f.op === "union" && genOf(f) >= 2 && !isFault(err) && /inside out/.test(errorText(err))) {
+                  const t = ctx.bodies.get(f.target);
+                  let touch = false;
+                  try {
+                    touch = !!t && f.tools.every((id) => {
+                      const b = ctx.bodies.get(id);
+                      if (!b) return true;
+                      const common = t.intersect(b);
+                      return isEmpty(common) || !(Math.abs(quickVolume(common)) > Math.min(Math.abs(volumeOf(t)), Math.abs(volumeOf(b))) * 1e-6);
+                    });
+                  } catch (again) {
+                    if (isFault(again)) throw again;
+                  }
+                  throw new Error(touch ? UNION_TOUCH : "Joining these didn't work out - the shapes only just overlap here: let them overlap more");
+                }
                 if (f.type !== "shell" || isFault(err)) throw err;
                 if (before && stretchedUnevenly(f.id, id, before)) throw new Error(STRETCHED_SHELL);
                 throw new Error(/break the body into pieces/.test(errorText(err)) ? SHELL_LOOSE : WALLS_CLASH);
@@ -7538,6 +7555,8 @@ const PINCHED_CUT = "This cut only just reaches the body's side: the body is lef
 export const AUTO_CUT_INSIDE = "Auto cut this out of the body it starts inside - what reaches past that body isn't added. To add it (a branch, a boss), pick Add.";
 const MISSED_CUT = "This cut doesn't reach the body, so nothing was cut - check which way it goes (Flip), or make it longer.";
 // (A body cut away whole vanished, and nothing said why.)
+/** A Union of bodies that touch but have no space in common. */
+const UNION_TOUCH = "These bodies only touch (along a line or at a point), so they can't be joined into one - move one a little so they overlap";
 /** A Subtract that would take all of a body away. */
 const CUT_WHOLE = "The result is empty: the bodies cut away take in all of the body, so nothing of it is left - move them, or make them smaller";
 const WHOLE_CUT = "This cut takes in the whole body, so nothing of it is left - make the cut smaller, or check what it goes through.";

@@ -4,7 +4,8 @@
 // it, touching a wall from inside, a corner edge lying on a wall. Each result
 // held to its exact volume - V(A u B) + V(A n B) = V(A) + V(B), V(A - B) =
 // V(A) - V(A n B) - and to being a sound solid.
-import { after, block, cylinder, done, extrude, poly, sketch, XY } from "./kit";
+import { after, block, cylinder, done, extrude, poly, profile, rect, sketch, XY } from "./kit";
+import { PARTS } from "./blendparts";
 import { build, near, say } from "./grid";
 import type { Feature } from "../src/doc/types";
 
@@ -123,4 +124,18 @@ for (const [name, B, known, left = 1] of tools) {
   // (One of them: "1 of the bodies it used no longer exists", not "exist".)
   say(/1 of the bodies it used no longer exists - /.test(gone.r.notes.map((n) => n.message).join()), "...deleted: it says it no longer exists", gone.r.notes.map((n) => n.message).join());
 }
+// A ring standing in a hollowed box, its round side against two inner walls: Union is refused (they only touch along
+// lines), and said as that - not as the body turning inside out. A step saved before says what it said.
+{
+  const box = PARTS.roundedbox();
+  const es = [rect("rr", 12.5, 12.5, 17.5, 26)];
+  const ring = sketch("rg-s", { origin: [25, 20, 0], xDir: [1, 0, 0], normal: [0, -1, 0] }, es);
+  const rings = [ring, { id: "R", name: "R", type: "revolve", source: profile("rg-s", es), axis: { origin: [25, 20, 0], dir: [0, 0, 1] }, angle: 360, mode: "new" } as Feature];
+  const join = { id: "op", name: "op", type: "boolean", op: "union", target: "E", tools: ["R"] } as Feature;
+  const g = await build([...box, ...rings, join]);
+  say(g.errors.length === 1 && /only touch \(along a line or at a point\)/.test(g.errors[0]) && !/inside out/.test(g.errors[0]), "a ring touching a hollow box's inner walls, joined: said they only touch", g.errors.join(" | "));
+  const old = await build([...box, ...rings, { ...join, gen: 1 } as Feature]);
+  say(old.errors.length === 1 && /inside out/.test(old.errors[0]), "...a step saved before says what it said", old.errors.join(" | "));
+}
+
 done();
