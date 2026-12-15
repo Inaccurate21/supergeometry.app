@@ -28,7 +28,7 @@ import {
   makeFace,
   cast,
   makePolygon,
-  makeSolid,
+  makeSolid as weldSolid,
   measureArea,
   measureDistanceBetween,
   ProjectionCamera,
@@ -96,6 +96,20 @@ import { clearOf, facesNear, farFrom, meshMade } from "./nearFaces";
 import { imprint, onFace as linesOnFace, seenFrom, wrapOnto } from "./wrap";
 import { featureLinks } from "../doc/featureFamily";
 import type { BodyHealth, BodyMesh, BodyProps, ProjectedView, ViewBody, ViewEdge, ViewSpec, ConstructionInfo, EdgeInfo, ExportFormat, FaceInfo, FeatureError, RegenResult } from "./protocol";
+
+/**
+ * A solid of faces and shells. Faces that did not close into one shell (a tube along a path with sharp corners, its
+ * hole's sides run into the outline's) reached the kernel as a compound, which it cannot take: the engine broke
+ * down and was started again, and the step was refused for that. Now a plain error the callers turn into another way.
+ */
+function makeSolid(faces: Parameters<typeof weldSolid>[0]): ReturnType<typeof weldSolid> {
+  try {
+    return weldSolid(faces);
+  } catch (err) {
+    if (err instanceof Error && /BindingError/.test(`${err.name} ${err.message}`) && /SolidFromShell/.test(err.message)) throw new Error("Could not make a solid of faces and shells");
+    throw err;
+  }
+}
 
 type Bodies = Map<string, Shape3D>;
 type SketchState = SketchFeature & { boundary: SketchEntity[] };

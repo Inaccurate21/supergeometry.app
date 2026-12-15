@@ -202,5 +202,24 @@ const sweep = (path: Feature, ids: string[], more: Record<string, unknown> = {},
   const offTop = await after([...cyl, ...w([rect("r", -5, 15, 5, 30)], 1)], "Y");
   check("wrap a shape that runs off the top of the face: refused in words, or a sound solid", sane(offTop), `${offTop.err} ${volume(offTop.body) - base}`);
 }
+// A ring (a circle with a hole) swept along a path through space with sharp corners: the faces of the outline's and the
+// hole's sweeps did not close into one shell, and making a solid of them broke the engine down (it was started again
+// and the sweep refused). Now the hole is cut out the other way: the tube, its volume the outline's tube less the
+// hole's, each a cylinder per leg, a ball's wedge round each corner's outside, less the legs' overlap inside.
+{
+  const p3 = sketch("p", XY(), [
+    { id: "a", kind: "spline", points: [[0, 0], [30, 0]], closed: false, mode: "fit", z: [0, 0] },
+    { id: "b", kind: "spline", points: [[30, 0], [30, 20]], closed: false, mode: "fit", z: [0, 20] },
+    { id: "c", kind: "spline", points: [[30, 20], [0, 20]], closed: false, mode: "fit", z: [20, 20] },
+  ] as SketchEntity[]);
+  const ring = [circle("o", 0, 0, 3), circle("i", 0, 0, 1.5)];
+  const rs = sketch("q", { origin: [0, 0, 0], normal: [1, 0, 0], xDir: [0, 1, 0] }, ring);
+  const src = profile("q", ring, (regions) => [regions.reduce((a, b) => (Math.abs(b.a) > Math.abs(a.a) ? b : a))]);
+  const r = await after([p3, rs, { id: "S", name: "S", type: "sweep", source: src, path: { kind: "sketch", sketch: "p", entities: ["a", "b", "c"] }, mode: "new" } as Feature], "S");
+  const L = 60 + Math.hypot(20, 20);
+  const corner = 2 * ((2 / 3) * (PI / 2) - (4 / 3) * Math.tan(PI / 4));
+  const tube = (q: number) => PI * q * q * L + corner * q ** 3;
+  check("a ring swept along a path through space with sharp corners: a tube, the outline's less the hole's", !r.err && sound(r.body) && near(volume(r.body), tube(3) - tube(1.5), 0.01), `${volume(r.body)} ${tube(3) - tube(1.5)} ${r.errors}`);
+}
 check(`the whole file in reasonable time`, performance.now() - t0 < 600000, `${((performance.now() - t0) / 1000).toFixed(0)} s`);
 done();
