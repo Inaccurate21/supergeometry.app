@@ -63,5 +63,18 @@ check("the earlier one again, after the new one was built: still refused", /does
   check("made now: built, and what was left out or made smaller is said", !now.msg && !!now.notes && vol("b") < before - 1e-3, `${now.msg} | ${now.notes} | ${vol("b")} ${before}`);
 }
 
+// A tool's preview has no generation (today's); the step put in at the tick has today's written in. It is the same
+// step, taken as built - it was built all over again, as long as the preview had taken.
+{
+  const { ENGINE_GEN } = await import("../src/doc/types");
+  const f = { id: "f", name: "f", type: "fillet", radius: 1, edges: [e(4, H), e(-4, H)] };
+  await run([...block, f]);
+  const shown = debugBodies().get("b");
+  await run([...block, { ...f, gen: ENGINE_GEN }]);
+  check("a new step put in at the tick is taken as its preview built it, not built again", debugBodies().get("b") === shown && !!shown);
+  await run([...block, { ...f, gen: 0 }]);
+  check("... one of an earlier generation is built for itself", debugBodies().get("b") !== shown);
+}
+
 console.log(failed ? `${failed} failed, ${passed} passed` : `all ${passed} passed`);
 process.exit(failed ? 1 : 0);

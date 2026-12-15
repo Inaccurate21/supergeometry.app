@@ -54,7 +54,7 @@ import type {
   SketchFeature,
   Vec3,
 } from "../doc/types";
-import { fillEdgeKey, genOf } from "../doc/types";
+import { ENGINE_GEN, fillEdgeKey, genOf } from "../doc/types";
 import { applyFreeformEdits } from "../doc/freeformEdits";
 import { facesNormal } from "../freeform/faceGrid";
 import { add, cross, dist, dot, len, norm, scale, sub, toWorld, xDirFor } from "../geom";
@@ -1249,7 +1249,9 @@ async function run(features: Feature[], saved = false) {
     // grew with the square of the project (an import's megabytes in each one).
     // (A step's `whole` is what it worked out the first time, taken in by the
     // page: not a change to build again for.)
-    const text = JSON.stringify((f.type === "boolean" || f.type === "delete") && f.whole ? { ...f, whole: undefined } : f, shortBig);
+    // (Nor a step's engine generation where it is today's: a tool's preview has none, and builds today's way. The
+    // step put in at the tick has it, and was built all over again - a Shell of half a minute took a minute.)
+    const text = JSON.stringify(((f.type === "boolean" || f.type === "delete") && f.whole) || f.gen === ENGINE_GEN ? { ...f, ...((f.type === "boolean" || f.type === "delete") && f.whole ? { whole: undefined } : {}), ...(f.gen === ENGINE_GEN ? { gen: undefined } : {}) } : f, shortBig);
     const json = `${hash53(text, 3)}.${text.length}`;
     key = chainKey(key, text);
     let cached: CacheEntry | undefined = !hit || refusedIds.has(f.id) ? undefined : cache[i]?.key === key ? cache[i] : savedCache[i]?.key === key ? savedCache[i] : alsoCache[i]?.key === key ? alsoCache[i] : partCache[i]?.key === key ? partCache[i] : pastCaches.find((p) => p[i]?.key === key)?.[i];
