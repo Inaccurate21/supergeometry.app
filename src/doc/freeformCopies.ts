@@ -7,6 +7,7 @@
 
 import type { Feature, FreeformFeature, ProjectDoc, TransformFeature, Vec3 } from "./types";
 import { applyFreeformEdits } from "./freeformEdits";
+import { writeInherited } from "./madeFrom";
 
 /** x' = A x + t as rows [a00 a01 a02 t0, …]. */
 export type Affine = number[];
@@ -119,15 +120,21 @@ function renameIn(text: string, old: string, now: string): string {
  * Turn a freeform body made by a copy step into its own freeform feature (in
  * the copy step's place). Later steps that use the copy use the new feature.
  * Returns the new features and the new body id (null when it isn't a
- * freeform copy).
+ * freeform copy). `shown`: the names the other bodies show now.
  */
-export function detachFreeformCopy(doc: ProjectDoc, bodyId: string, newId: string): { doc: ProjectDoc; id: string } | null {
+export function detachFreeformCopy(doc: ProjectDoc, bodyId: string, newId: string, shown: readonly string[] = []): { doc: ProjectDoc; id: string } | null {
   const [tid, ...rest] = bodyId.split(":");
   if (rest.length < 2) return null;
   const src = rest.slice(0, -1).join(":");
   const i = doc.features.findIndex((f) => f.id === tid);
   const t = doc.features[i] as TransformFeature | undefined;
   if (!t || t.type !== "transform" || !t.copy || t.link || !t.bodies.includes(src)) return null;
+  // (What the copy took from its body - colour, see-through, material, name - its own from here on: it is no longer
+  // that step's copy.)
+  doc = { ...doc };
+  // (Not a name another body has: given to it, or shown by it. Two mirror copies of a freeform called Lid were both
+  // written in as Lid 2.)
+  writeInherited(doc, [bodyId], [...shown, ...Object.entries(doc.names ?? {}).filter(([id]) => id !== bodyId).map(([, n]) => n)]);
   const ff = freeformBodies(doc.features, i + 1).get(bodyId);
   if (!ff) return null;
   const flip = det(ff.m) < 0;

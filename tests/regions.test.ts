@@ -1,7 +1,7 @@
 // Run: npx tsx tests/regions.test.ts
 import assert from "node:assert/strict";
 import type { SketchEntity } from "../src/doc/types";
-import { arrangement } from "../src/sketch/regions";
+import { arrangement, regionRef, resolveRegion } from "../src/sketch/regions";
 
 const rect = (id: string, cx: number, cy: number, w: number, h: number): SketchEntity => ({ id, kind: "rect", center: [cx, cy], w, h, rotation: 0 });
 const line = (id: string, a: [number, number], b: [number, number]): SketchEntity => ({ id, kind: "line", a, b });
@@ -99,5 +99,82 @@ for (const [name, es, expected] of cases) {
   const ok = Math.abs(area - want) < 1e-6 * want;
   if (!ok) failed++;
   console.log(ok ? "ok  " : "FAIL", "an outline of 20000 points: one shape", `${area} (${want})`);
+}
+{
+  // Three overlapping circles, the middle piece picked, then one circle moved 2 mm up: the middle piece is still the
+  // one found (its stretch of one circle no longer ran over that circle's start, and it was taken for another piece).
+  const C = (id: string, x: number, y: number): SketchEntity => ({ id, kind: "circle", center: [x, y], radius: 10 });
+  const inside = (r: { outer: { poly: [number, number][] } }, q: [number, number]) => {
+    let c = false;
+    const P = r.outer.poly;
+    for (let i = 0, j = P.length - 1; i < P.length; j = i++) if (P[i][1] > q[1] !== P[j][1] > q[1] && q[0] < ((P[j][0] - P[i][0]) * (q[1] - P[i][1])) / (P[j][1] - P[i][1]) + P[i][0]) c = !c;
+    return c;
+  };
+  const before = arrangement([C("a", 0, 0), C("b", 10, 0), C("c", 5, 8.66)]);
+  const ref = regionRef(before.regions.find((r) => inside(r, [5, 2.9]))!);
+  for (const [name, es, q] of [
+    ["one circle moved 2 mm up", [C("a", 0, 0), C("b", 10, 0), C("c", 5, 10.66)], [5, 4]],
+    ["all turned 30 degrees", [C("a", 0, 0), C("b", 8.66, 5), C("c", 0, 10)], [3, 4.6]],
+  ] as [string, SketchEntity[], [number, number]][]) {
+    const got = resolveRegion(arrangement(es), ref);
+    const ok = !!got && inside(got, q);
+    if (!ok) failed++;
+    console.log(ok ? "ok  " : "FAIL", `the middle of three circles, ${name}: still the middle`, got?.centroid);
+  }
+}
+{
+  // Two overlapping circles, each of the three pieces picked, then the whole sketch turned half round: each pick is
+  // still its own piece (the lens's stretch of each circle came to where a crescent's had been).
+  const C = (id: string, x: number, y: number): SketchEntity => ({ id, kind: "circle", center: [x, y], radius: 10 });
+  const at = (r: { centroid: [number, number] }) => r.centroid.map((v) => Math.round(v)).join(",");
+  const before = arrangement([C("a", 0, 0), C("b", 12, 0)]);
+  const turned = arrangement([C("a", 0, 0), C("b", -12, 0)]);
+  for (const r of before.regions) {
+    const got = resolveRegion(turned, regionRef(r));
+    const want = `${-Math.round(r.centroid[0])},${-Math.round(r.centroid[1])}`.replace("-0", "0");
+    const ok = !!got && at(got).replace("-0", "0") === want;
+    if (!ok) failed++;
+    console.log(ok ? "ok  " : "FAIL", `two circles turned half round: the piece at ${at(r)} is now at ${want}`, got && at(got));
+  }
+  // The right crescent picked, then the right circle deleted: the piece is gone (it was taken to be the left circle,
+  // which it lay outside of). The left crescent with the right circle deleted is the left circle.
+  const right = before.regions.find((r) => r.centroid[0] > 12)!;
+  const left = before.regions.find((r) => r.centroid[0] < 0)!;
+  const alone = arrangement([C("a", 0, 0)]);
+  const gone = resolveRegion(alone, regionRef(right));
+  const kept = resolveRegion(alone, regionRef(left));
+  const ok = gone === null && kept !== null;
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", "two circles, the right one deleted: its crescent is gone, the left crescent is the left circle", gone?.centroid, kept?.centroid);
+}
+{
+  // Two rings round one centre cut by a strip: the upper half of the outer ring picked, then the outer circle moved a
+  // little. Still that half ring (its middle is outside it, and it was taken to lie inside the inner circle too, so a
+  // piece of the inner disc was found).
+  const C = (id: string, x: number, y: number, r: number): SketchEntity => ({ id, kind: "circle", center: [x, y], radius: r });
+  const holds = (r: { outer: { poly: [number, number][] }; holes: { poly: [number, number][] }[] }, q: [number, number]) => {
+    const inP = (P: [number, number][]) => {
+      let c = false;
+      for (let i = 0, j = P.length - 1; i < P.length; j = i++) if (P[i][1] > q[1] !== P[j][1] > q[1] && q[0] < ((P[j][0] - P[i][0]) * (q[1] - P[i][1])) / (P[j][1] - P[i][1]) + P[i][0]) c = !c;
+      return c;
+    };
+    return inP(r.outer.poly) && !r.holes.some((h) => inP(h.poly));
+  };
+  const before = arrangement([C("a", 0, 0, 8), C("b", 0, 0, 14), rect("r", 1, 0, 60, 4)]);
+  const half = before.regions.find((r) => holds(r, [0, 11]))!;
+  const ref = regionRef(half);
+  const got = resolveRegion(arrangement([C("a", 0, 0, 8), C("b", 0.8, 0.5, 14), rect("r", 1, 0, 60, 4)]), ref);
+  let ok = JSON.stringify(ref.i) === "[false,true,false]" && !!got && holds(got, [0, 11]);
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", "half of a ring cut by a strip, the outer circle moved: still the half ring", ref.i, got?.centroid);
+  // A pick saved before picks knew which curves they lie inside (no i) is found as it always was: three circles, the
+  // middle picked, one moved 2 mm up.
+  const T = (id: string, x: number, y: number) => C(id, x, y, 10);
+  const three = arrangement([T("a", 0, 0), T("b", 10, 0), T("c", 5, 8.66)]);
+  const { i: _i, ...saved } = regionRef(three.regions.find((r) => holds(r, [5, 2.9]))!);
+  const old = resolveRegion(arrangement([T("a", 0, 0), T("b", 10, 0), T("c", 5, 10.66)]), saved);
+  ok = !!old && Math.abs(old.area - 72.0554) < 1e-3 && old.centroid[1] < 0;
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", "a pick saved before, the middle of three circles, one moved: found as before", old?.area, old?.centroid);
 }
 process.exit(failed ? 1 : 0);

@@ -2467,10 +2467,11 @@ export function renameRegionCurves(features: Feature[], sketch: string, rename: 
       for (const g of r.regions as RegionRef[]) {
         if (!g.k?.some((id) => rename.has(id))) continue;
         // Sorted as before (the places along each curve go with it).
-        const pairs = g.k.map((id, i) => ({ id: rename.get(id) ?? id, s: g.s?.[i] }));
+        const pairs = g.k.map((id, i) => ({ id: rename.get(id) ?? id, s: g.s?.[i], i: g.i?.[i] }));
         pairs.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
         g.k = pairs.map((p) => p.id);
         if (g.s?.length === pairs.length) g.s = pairs.map((p) => p.s!);
+        if (g.i?.length === pairs.length) g.i = pairs.map((p) => p.i!);
         changed = true;
       }
     }

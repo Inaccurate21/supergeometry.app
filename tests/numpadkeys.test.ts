@@ -142,6 +142,14 @@ check("a key pressed by its edge and slid 12 px off: nothing typed", input.value
   press(".");
   press("5");
   check("the first point is: 8.5", box.value === "8.5", box.value);
+  // In max(...) a comma parts the values: a point after it is the next value's own. (max(1,2.5) could not be typed.)
+  box.value = "max(1,2";
+  box.selectionStart = box.selectionEnd = 7;
+  press(".");
+  press("5");
+  check("max(1,2 then . and 5: max(1,2.5", box.value === "max(1,2.5", box.value);
+  press(".");
+  check("  a second point in 2.5 there: not typed", box.value === "max(1,2.5", box.value);
   g.document.activeElement = null;
 }
 

@@ -13,6 +13,7 @@ import { peekSegs } from "./ghost";
 import { settings } from "../settings";
 import { BODY_COLORS, BODY_OPACITY, DEFAULT_BODY_COLOR, bodyColor } from "../doc/types";
 import { featureFamily } from "../doc/featureFamily";
+import { colorOf, inherited, opacityOf, takeOwn } from "../doc/madeFrom";
 import type { DeleteGeomFeature, Feature, EdgeLink, FaceFreeformFeature, FreeformFeature, EdgeRef, ExtrudeSource, FaceRef, ImageFeature, PlaneDef, PlaneFeature, SketchFeature, Vec3 } from "../doc/types";
 import { sayRounds } from "../io/insert";
 import { meshStepOf, startMeshSolid } from "./meshSolidTool";
@@ -1416,19 +1417,19 @@ export class SelectTool implements Tool {
         id: "color",
         label: "Color",
         icon: "color",
-        sub: BODY_COLORS.find((c) => c.hex === bodyColor((app.store.doc.colors ?? {})[bodies[0]]))?.name ?? ((app.store.doc.colors ?? {})[bodies[0]] ? "Custom" : "Grey"),
+        sub: BODY_COLORS.find((c) => c.hex === bodyColor(colorOf(app.store.doc, bodies[0])))?.name ?? (colorOf(app.store.doc, bodies[0]) && bodyColor(colorOf(app.store.doc, bodies[0])) !== DEFAULT_BODY_COLOR ? "Custom" : "Grey"),
         children: [...BODY_COLORS.map((c, i): ToolItem => ({
           id: `color-${i}`,
           label: c.name,
           icon: "color",
           swatch: c.hex,
-          active: bodyColor((app.store.doc.colors ?? {})[bodies[0]]) === c.hex,
+          active: bodyColor(colorOf(app.store.doc, bodies[0])) === c.hex,
           // (Tapped again while lit: back to the grey every body has to start with.)
           run: () =>
             app.store.commit((d) => {
               const colors = { ...(d.colors ?? {}) };
-              const off = bodies.every((b) => bodyColor(colors[b]) === c.hex);
-              for (const b of bodies) if (off) delete colors[b];
+              const off = bodies.every((b) => bodyColor(inherited(colors, d.features, b)) === c.hex);
+              for (const b of bodies) if (off) takeOwn(colors, d.features, b, DEFAULT_BODY_COLOR);
               else colors[b] = c.hex;
               d.colors = colors;
             }),
@@ -1436,8 +1437,8 @@ export class SelectTool implements Tool {
         // Any colour (a dark lamp base, a brass shade): the seven soft ones
         // couldn't give what a model made by code had.
         ((): ToolItem => {
-          const now = bodyColor((app.store.doc.colors ?? {})[bodies[0]]);
-          const custom = !!now && !BODY_COLORS.some((c) => c.hex === now);
+          const now = bodyColor(colorOf(app.store.doc, bodies[0]));
+          const custom = !!now && now !== DEFAULT_BODY_COLOR && !BODY_COLORS.some((c) => c.hex === now);
           return {
             id: "color-custom",
             label: "Custom…",
@@ -1468,29 +1469,29 @@ export class SelectTool implements Tool {
         label: "Fade",
         inOrder: true,
         icon: "color",
-        sub: BODY_OPACITY.find((o) => o.value === ((app.store.doc.opacity ?? {})[bodies[0]] ?? 1))?.name ?? seeThrough((app.store.doc.opacity ?? {})[bodies[0]] ?? 1),
+        sub: BODY_OPACITY.find((o) => o.value === (opacityOf(app.store.doc, bodies[0]) ?? 1))?.name ?? seeThrough(opacityOf(app.store.doc, bodies[0]) ?? 1),
         children: [...BODY_OPACITY.map((o, i): ToolItem => ({
           id: `opacity-${i}`,
           label: o.name,
           icon: "color",
-          active: ((app.store.doc.opacity ?? {})[bodies[0]] ?? 1) === o.value,
+          active: (opacityOf(app.store.doc, bodies[0]) ?? 1) === o.value,
           run: () =>
             app.store.commit((d) => {
               const op = { ...(d.opacity ?? {}) };
-              for (const b of bodies) if (o.value >= 1) delete op[b];
+              for (const b of bodies) if (o.value >= 1) takeOwn(op, d.features, b, 1);
               else op[b] = o.value;
               d.opacity = op;
             }),
         })),
         // Any amount: typed in, as how see-through (40 = 40%).
         ((): ToolItem => {
-          const now = (app.store.doc.opacity ?? {})[bodies[0]] ?? 1;
+          const now = opacityOf(app.store.doc, bodies[0]) ?? 1;
           const custom = !BODY_OPACITY.some((o) => o.value === now);
           const put = (pct: number) =>
             app.store.commit((d) => {
               const v = Math.round(Math.min(95, Math.max(0, pct)));
               const op = { ...(d.opacity ?? {}) };
-              for (const b of bodies) if (v <= 0) delete op[b];
+              for (const b of bodies) if (v <= 0) takeOwn(op, d.features, b, 1);
               else op[b] = (100 - v) / 100;
               d.opacity = op;
             });
@@ -1908,7 +1909,7 @@ export class SelectTool implements Tool {
     const f = this.app.store.find<FreeformFeature>(body);
     if (f?.type === "freeform") return editedStep<FreeformFeature>(this.app.store.features, f.id);
     const id = this.app.store.newIdentity("freeform").id;
-    const out = detachFreeformCopy(this.app.store.doc, body, id);
+    const out = detachFreeformCopy(this.app.store.doc, body, id, (this.app.result?.bodies ?? []).filter((b) => b.id !== body).map((b) => b.name));
     if (!out) return freeformBodies(this.app.store.features).get(body)?.feature;
     this.app.store.commit((d) => {
       d.features = out.doc.features;

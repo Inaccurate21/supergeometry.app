@@ -282,4 +282,43 @@ for (const [name, fn] of checks) {
       }
 }
 
+{
+  // A box 20 x 10 with a corner rounded 3: a radius the corner has room for is taken; 12, more than the box is high,
+  // is refused where the height is held (the round at the bottom left: the right side keeps its size) and otherwise
+  // met with the box grown - never with a side run backwards past its far end, the outline folded over itself.
+  const box = [L("s0", [0, 0], [20, 0]), L("s1", [20, 0], [20, 10]), L("s2", [20, 10], [0, 10]), L("s3", [0, 10], [0, 0])];
+  const cs: SketchConstraint[] = [coin("s0", "b", "s1", "a"), coin("s1", "b", "s2", "a"), coin("s2", "b", "s3", "a"), coin("s3", "b", "s0", "a"), { id: "h0", type: "horizontal", curves: ["s0"] }, { id: "h2", type: "horizontal", curves: ["s2"] }, { id: "v1", type: "vertical", curves: ["s1"] }, { id: "v3", type: "vertical", curves: ["s3"] }, { id: "d0", type: "dim", curves: ["s0"], prop: "length", value: 20 }, { id: "d1", type: "dim", curves: ["s1"], prop: "length", value: 10 }];
+  for (const at of [[0, 0], [20, 10]] as [number, number][]) {
+    const out = filletCorner(box, at, 3, 0.01)!;
+    const tied = filletConstraints(out, cs, new Set(box.map((e) => e.id)));
+    const s = solve(out, tied);
+    const rd = tied.find((c) => c.type === "dim" && c.prop === "radius")!;
+    const fits = setValueStrict(s.entities, tied, rd.id, 9);
+    const folds = setValueStrict(s.entities, tied, rd.id, 12);
+    const arc = fits?.result.entities.find((e) => e.kind === "arc") as Extract<SketchEntity, { kind: "arc" }> | undefined;
+    const r9 = arc ? arcFrom3(arc.a, arc.m, arc.b)?.r : undefined;
+    const backwards = (es: SketchEntity[]) => es.some((e, i) => { const f = s.entities[i]; return e.kind === "line" && f.kind === "line" && (e.b[0] - e.a[0]) * (f.b[0] - f.a[0]) + (e.b[1] - e.a[1]) * (f.b[1] - f.a[1]) < 0; });
+    const good = !!fits && r9 !== undefined && Math.abs(r9 - 9) < 1e-6 && (at[0] === 0 ? folds === null : !folds || !backwards(folds.result.entities));
+    if (!good) failed++;
+    console.log(good ? "ok  " : "FAIL", `a round at the box's corner ${at}: radius 9 taken, radius 12 never folds the outline`, good ? "" : JSON.stringify({ r9, folds: folds?.result.entities }));
+  }
+}
+{
+  // A stepped outline 10 wide at the bottom and 4 at the top: the bottom typed 3, narrower than the top. The step
+  // turns the other way (a 1 mm overhang) and the size is taken - the outline does not cross itself. (It was refused.)
+  const P: [number, number][] = [[0, 0], [10, 0], [10, 5], [4, 5], [4, 10], [0, 10]];
+  const es = P.map((p, i) => L("ABCDEF"[i], p, P[(i + 1) % P.length]));
+  const cs: SketchConstraint[] = [
+    ...es.map((e, i) => coin(e.id, "b", es[(i + 1) % es.length].id, "a")),
+    ...["A", "C", "E"].map((id): SketchConstraint => ({ id: "h" + id, type: "horizontal", curves: [id] })),
+    ...["B", "D", "F"].map((id): SketchConstraint => ({ id: "v" + id, type: "vertical", curves: [id] })),
+    ...([["A", 10], ["B", 5], ["E", 4], ["F", 10]] as [string, number][]).map(([id, v]): SketchConstraint => ({ id: "d" + id, type: "dim", curves: [id], prop: "length", value: v })),
+  ];
+  const r = setValueStrict(es, cs, "dA", 3);
+  const c = r?.result.entities.find((e) => e.id === "C") as Extract<SketchEntity, { kind: "line" }> | undefined;
+  const ok = !!c && Math.abs(c.b[0] - c.a[0] - 1) < 1e-6;
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", "a stepped outline's bottom typed narrower than its top: taken, the step turned the other way", c && [c.a, c.b]);
+}
+
 process.exit(failed ? 1 : 0);

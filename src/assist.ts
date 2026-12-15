@@ -8,6 +8,7 @@
 // whole list. `sg.guide` gives one part of the reference (public/llms-full.txt), not all of it.
 import type { App } from "./app";
 import type { Feature, ProjectDoc } from "./doc/types";
+import { ENGINE_GEN } from "./doc/types";
 import type { BodyMesh } from "./kernel/protocol";
 import { LABELS, parseProject } from "./doc/store";
 import { newProjectId } from "./doc/library";
@@ -437,7 +438,10 @@ export function assistMethods(app: App, idle: () => Promise<boolean>) {
       ids.set(id, s.type);
       if (s.type === "sketch" && Object.keys(s).every((k) => PLAIN_SKETCH.has(k) || (k === "boundary" && !(s.boundary as unknown[] | undefined)?.length))) curves.set(id, new Set((s.entities as Loose[]).map((e) => e.id as string)));
       while (taken.some((f) => f.name === `${label} ${String(n).padStart(2, "0")}`)) n++;
-      const f = { ...s, id, name: typeof s.name === "string" && s.name ? s.name : `${label} ${String(n).padStart(2, "0")}` } as unknown as Feature;
+      // (A step written here is made now, so it builds the current way: read in without this, it counted as a step
+      // of a project saved long ago and was built the way the engine built then. One that names its own stays.)
+      const gen = typeof s.gen === "number" && s.gen >= 0 && Number.isFinite(s.gen) ? s.gen : ENGINE_GEN;
+      const f = { ...s, id, gen, name: typeof s.name === "string" && s.name ? s.name : `${label} ${String(n).padStart(2, "0")}` } as unknown as Feature;
       taken.push(f);
       return f;
     });
@@ -572,6 +576,8 @@ export function assistMethods(app: App, idle: () => Promise<boolean>) {
     async vars(values: Record<string, number | string | null>) {
       // Each held to what the Variables window takes, before anything is set: a name like "2x", "my var" or "pi",
       // or a value like "abc", was set and answered ok - a variable no formula could use.
+      // (Not given names and values at all: said so. sg.vars(null) answered with the language's own words.)
+      if (!values || typeof values !== "object" || Array.isArray(values)) throw new Error('sg.vars: give the variables as names and values, as in sg.vars({ t: 6, w: "t * 10" }).');
       const was = app.store.doc.variables ?? [];
       const next = [...was];
       for (const [name, v] of Object.entries(values)) {
@@ -700,7 +706,7 @@ export function assistMethods(app: App, idle: () => Promise<boolean>) {
           case "shell":
             return `shell, walls ${n(g.thickness as number)}, ${(g.faces as unknown[] | undefined)?.length ?? 0} face(s) open`;
           case "hole":
-            return `hole ${g.size ?? n(g.diameter as number)}${g.head && g.head !== "none" ? `, ${g.head}` : ""}${g.through ? ", through" : `, ${n(g.depth as number)} deep`} at ${(g.at as number[]).map(n).join(", ")}${g.centered ? " (middle of the face)" : ""}`;
+            return `hole ${g.size ?? n(g.diameter as number)}${g.head && g.head !== "none" ? `, ${g.head}` : ""}${g.through ? ", through" : `, ${n(g.depth as number)} deep`}${g.all ? ", all bodies in its way" : ""} at ${(g.at as number[]).map(n).join(", ")}${g.centered ? " (middle of the face)" : ""}`;
           case "boolean":
             return `${g.op} of ${g.target} with ${(g.tools as string[]).join(", ")}`;
           case "transform": {
@@ -764,7 +770,9 @@ export function assistMethods(app: App, idle: () => Promise<boolean>) {
       const text = await (await fetch("./llms-teach.txt")).text();
       const parts = text.split(/\n(?=## Lesson \d+)/);
       if (lesson === undefined) return parts[0].trim();
-      const hit = parts.find((p) => new RegExp(`^## Lesson ${lesson}\\b`).test(p));
+      // (A lesson is a whole number: sg.teach("(") answered with the language's own words about a pattern.)
+      if (!Number.isInteger(Number(lesson)) || String(lesson).trim() === "") return `No lesson ${JSON.stringify(lesson)}: give its number. There are ${parts.length - 1}: await sg.teach() lists them.`;
+      const hit = parts.find((p) => new RegExp(`^## Lesson ${Number(lesson)}\\b`).test(p));
       return hit ? hit.trim() : `No lesson ${lesson}. There are ${parts.length - 1}: await sg.teach() lists them.`;
     },
 
@@ -777,6 +785,8 @@ export function assistMethods(app: App, idle: () => Promise<boolean>) {
       const parts = text.split(/\n(?=#{2,4} |\*\*[A-Z][^*\n]*\*\*(?: \([^\n]*\))?\n)/);
       const titles = parts.map((p) => p.split("\n")[0].replace(/^#+\s*/, "").replace(/\*\*/g, ""));
       if (!topic) return `Parts: ${titles.slice(1).join(" | ")}. sg.guide("<a word of one>") gives it.`;
+      // (A word, as text: a number or a list answered with the language's own words.)
+      if (typeof topic !== "string") return `Give a word of a part's heading, as text: sg.guide("hole"). Parts: ${titles.slice(1).join(" | ")}.`;
       const word = topic.toLowerCase();
       // The part that begins with the word, if there is one ("hole": the Hole step, not the example with holes in it).
       const first = parts.filter((_, i) => i > 0 && titles[i].toLowerCase().startsWith(word));

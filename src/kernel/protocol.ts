@@ -78,6 +78,8 @@ export interface ConstructionInfo {
 export interface FeatureError {
   featureId: string;
   message: string;
+  /** The edges it is about (a round's edges left out, or the ones it has no room beside): points along each, for the page to show. */
+  edges?: Vec3[][];
 }
 
 export interface RegenResult {

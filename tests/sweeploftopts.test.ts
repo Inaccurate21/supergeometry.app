@@ -5,6 +5,7 @@ import { dist } from "../src/geom";
 import { after, block, check, circle, done, health, line, near, poly, rect, sketch, volume, XY, XZ, YZ } from "./kit";
 import { arrangement, regionRef } from "../src/sketch/regions";
 import { followSplit, splitAny } from "../src/sketch/edit";
+import { entitiesWire } from "../src/kernel/sketchGeom";
 
 const regions = (sk: Feature) => arrangement((sk as { entities: never }).entities).regions.map(regionRef);
 const bounds = (s: { boundingBox: { bounds: [Vec3, Vec3] } } | undefined) => s?.boundingBox.bounds;
@@ -304,6 +305,125 @@ const sq = sketch("q", YZ(), [poly("r", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
   check("parallel round a closed circle: says the profile slides along its own plane", !!r.err && /own plane/.test(r.err), r.err);
   const k = await after([kinked, sq, flat(kinked, ["pa", "pb"])], "P");
   check("parallel along a path with a line drawn backwards: built, 36 x 80", !k.err && near(volume(k.body), 36 * 80, 1e-2), { err: k.err, v: volume(k.body) });
+}
+
+// A 4 x 6 profile twisted 45 or 90 degrees along a wavy spline: the kernel failed with the curve it twists by for some
+// twists and not others (90 refused, 360 built), and the sweep was refused. Another way of that curve is tried: built,
+// its volume the profile's area times the path's length.
+{
+  const wave = sketch("wp", XY(), [{ id: "wa", kind: "spline", points: [[0, 0], [20, 10], [40, -10], [60, 0]], closed: false, mode: "fit" } as never]);
+  const spine = entitiesWire((wave as { entities: never }).entities, ["wa"], XY());
+  let run = 0;
+  for (let i = 1, prev = spine.edges[0].pointAt(0).toTuple() as Vec3; i <= 4000; i++) {
+    const q = spine.edges[0].pointAt(i / 4000).toTuple() as Vec3;
+    run += dist(prev, q);
+    prev = q;
+  }
+  const d = spine.edges[0].tangentAt(0).toTuple() as Vec3;
+  const t: Vec3 = [d[0] / Math.hypot(...d), d[1] / Math.hypot(...d), d[2] / Math.hypot(...d)];
+  const box = sketch("wq", { origin: [0, 0, 0], normal: t, xDir: [-t[1], t[0], 0] }, [poly("wr", [[-2, -3], [2, -3], [2, 3], [-2, 3]])]);
+  for (const twist of [45, 90]) {
+    const s = await after([wave, box, { id: "W", name: "W", type: "sweep", source: { kind: "profile", sketch: "wq", regions: regions(box) }, path: { kind: "sketch", sketch: "wp", entities: ["wa"] }, mode: "new", twist } as Feature], "W");
+    check(`a 4 x 6 profile twisted ${twist} along a wavy spline: built, 24 x its length`, !s.err && health(s.body!).healthy && near(volume(s.body), 24 * run, 24 * run * 0.01), { err: s.err, v: volume(s.body), want: 24 * run });
+  }
+}
+
+// A 6 x 6 square with a 1.5 x 2 hole off its middle, twisted 45 degrees along a spline through space: the hole was
+// swept with another of the curves wound round the path than its outline (the first failed on it), cutting it out
+// took over a minute, and the sweep was refused as tearing the body open. Outline and hole now go with one curve:
+// built in seconds, its volume the profile's area times the path's length.
+// Two squares side by side twisted 90 round an arc, made before: each built as it was (the second had taken the
+// first one's curve, a little off what it built).
+{
+  const wave = sketch("wp", XY(), [{ id: "wa", kind: "spline", points: [[0, 0], [20, 10], [40, -10], [60, 0]], closed: false, mode: "fit", z: [0, 10, 20, 15] } as never]);
+  const spine = entitiesWire((wave as { entities: never }).entities, ["wa"], XY());
+  let run = 0;
+  for (let i = 1, prev = spine.edges[0].pointAt(0).toTuple() as Vec3; i <= 4000; i++) {
+    const q = spine.edges[0].pointAt(i / 4000).toTuple() as Vec3;
+    run += dist(prev, q);
+    prev = q;
+  }
+  const d = spine.edges[0].tangentAt(0).toTuple() as Vec3;
+  const t: Vec3 = [d[0] / Math.hypot(...d), d[1] / Math.hypot(...d), d[2] / Math.hypot(...d)];
+  const h = Math.hypot(t[0], t[1]);
+  const holed = sketch("wq", { origin: [0, 0, 0], normal: t, xDir: [-t[1] / h, t[0] / h, 0] }, [poly("wr", [[-3, -3], [3, -3], [3, 3], [-3, 3]]), poly("wh", [[0.5, -1], [2, -1], [2, 1], [0.5, 1]])]);
+  const outline = regions(holed).reduce((a, b) => (Math.abs(b.a) > Math.abs(a.a) ? b : a));
+  const t0 = performance.now();
+  const s = await after([wave, holed, { id: "W", name: "W", type: "sweep", source: { kind: "profile", sketch: "wq", regions: [outline] }, path: { kind: "sketch", sketch: "wp", entities: ["wa"] }, mode: "new", twist: 45 } as Feature], "W");
+  const ms = performance.now() - t0;
+  check("a square with a hole off its middle twisted 45 along a spline through space: built within 20 s, 33 x its length", !s.err && ms < 20000 && health(s.body!).healthy && near(volume(s.body), 33 * run, 33 * run * 0.01), { err: s.err, ms, v: volume(s.body), want: 33 * run });
+  const arc = sketch("ap", XY(), [{ id: "aa", kind: "arc", a: [0, 0], m: [30 * Math.SQRT1_2, 30 - 30 * Math.SQRT1_2], b: [30, 30] } as never]);
+  const two = sketch("aq", YZ(), [poly("a1", [[-3, -3], [-0.5, -3], [-0.5, 3], [-3, 3]]), poly("a2", [[1, -2], [4, -2], [4, 1], [1, 1]])]);
+  const old = await after([arc, two, { id: "A", name: "A", type: "sweep", source: { kind: "profile", sketch: "aq", regions: regions(two) }, path: { kind: "sketch", sketch: "ap", entities: ["aa"] }, mode: "new", twist: 90, gen: 1 } as Feature], "A");
+  check("...two squares twisted 90 round an arc, made before: built as they were", !old.err && near(volume(old.body), 1130.2257878556, 1e-6), { err: old.err, v: volume(old.body) });
+}
+
+// A 6 x 6 square twisted 45 degrees along the same spline through space came out 3% too small (the first curve wound
+// round the path tilts it), and the volume check, a tenth either way, kept it. Another curve gives it right: kept.
+// Made before, it builds as it did.
+{
+  const wave = sketch("wp", XY(), [{ id: "wa", kind: "spline", points: [[0, 0], [20, 10], [40, -10], [60, 0]], closed: false, mode: "fit", z: [0, 10, 20, 15] } as never]);
+  const spine = entitiesWire((wave as { entities: never }).entities, ["wa"], XY());
+  let run = 0;
+  for (let i = 1, prev = spine.edges[0].pointAt(0).toTuple() as Vec3; i <= 4000; i++) {
+    const q = spine.edges[0].pointAt(i / 4000).toTuple() as Vec3;
+    run += dist(prev, q);
+    prev = q;
+  }
+  const d = spine.edges[0].tangentAt(0).toTuple() as Vec3;
+  const t: Vec3 = [d[0] / Math.hypot(...d), d[1] / Math.hypot(...d), d[2] / Math.hypot(...d)];
+  const h = Math.hypot(t[0], t[1]);
+  const box = sketch("wq", { origin: [0, 0, 0], normal: t, xDir: [-t[1] / h, t[0] / h, 0] }, [poly("wr", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
+  const step = { id: "W", name: "W", type: "sweep", source: { kind: "profile", sketch: "wq", regions: regions(box) }, path: { kind: "sketch", sketch: "wp", entities: ["wa"] }, mode: "new", twist: 45 } as Feature;
+  const s = await after([wave, box, step], "W");
+  check("a 6 x 6 square twisted 45 along a spline through space: 36 x its length, to a half percent", !s.err && health(s.body!).healthy && near(volume(s.body), 36 * run, 36 * run * 0.005), { err: s.err, v: volume(s.body), want: 36 * run });
+  const old = await after([wave, box, { ...step, gen: 1 } as Feature], "W");
+  check("...made before: built as it was", !old.err && near(volume(old.body), 2760.3105, 0.01), { err: old.err, v: volume(old.body) });
+}
+
+// A 3 x 1.5 ellipse round the L path's corner with round corners: the round corner's faces did not meet the sides and
+// the sweep was refused, where a circle built. One sound solid, its volume by hand: the ellipse's area times the legs,
+// plus the outer half turned a quarter round the corner (Pappus), less the inner halves where the legs overlap.
+{
+  const ell = sketch("e", YZ(), [{ id: "ee", kind: "ellipse", center: [0, 0], rx: 3, ry: 1.5, rotation: 0 } as never]);
+  const s = await after([path, ell, sweep("S", ell)], "S");
+  const a = s.body ? -bounds(s.body)![0][1] : 3;
+  const b = 4.5 / a;
+  const want = Math.PI * 4.5 * 80 + (Math.PI / 2) * ((2 * a * a * b) / 3) - (4 / 3) * a * a * b;
+  const h = s.body ? health(s.body) : null;
+  check("an ellipse round the L path's corner: one sound solid, volume by hand", !s.err && !!h?.healthy && near(h.volume, want, want * 1e-3), { err: s.err, v: h?.volume, want });
+}
+
+// A flat 10 mm square and a standing one beside it, turned square to each other: the loft's sides crossed through each
+// other on the way and it came out as a body of no volume, kept with no word. Said instead.
+{
+  const flat = sketch("pa", XY(), [rect("ra", -5, -5, 5, 5)]);
+  const stand = sketch("pb", YZ(30), [rect("rb", -5, 25, 5, 35)]);
+  for (const ruled of [true, false]) {
+    const s = await after([flat, stand, { id: "L", name: "L", type: "loft", sections: [flat, stand].map((k) => ({ kind: "profile", sketch: k.id, regions: regions(k) })), ruled, mode: "new" } as Feature], "L");
+    check(`squares turned square to each other, ${ruled ? "straight" : "smooth"} sides: refused, not a body of no volume`, !!s.err && /folds through itself/.test(s.err), { err: s.err, v: s.body ? health(s.body).volume : null });
+  }
+}
+
+// A disc and a ring swept round a whole circle growing to twice their size: the end meets the start at another size.
+// The ring was refused as turning the body inside out, the disc built with its end face lying over its start face.
+// Both are said as what they are.
+{
+  const loop = sketch("cp", XY(), [circle("cc", 0, 20, 20)]);
+  for (const [name, es] of [["disc", [circle("d1", 0, 0, 2)]], ["ring", [circle("d1", 0, 0, 3), circle("d2", 0, 0, 1.5)]]] as const) {
+    const prof = sketch("cq", YZ(), [...es]);
+    const s = await after([loop, prof, { id: "S", name: "S", type: "sweep", source: { kind: "profile", sketch: "cq", regions: regions(prof).slice(0, 1) }, path: { kind: "sketch", sketch: "cp", entities: ["cc"] }, mode: "new", scale: 2 } as Feature], "S");
+    check(`a ${name} growing round a whole circle: refused as its end meeting its start at another size`, !!s.err && /can't change size/.test(s.err), { err: s.err });
+  }
+}
+
+// The square twisted a whole turn round the L path's sharp corner: it can't come out as one sound solid, and the
+// kernel worked at it for over a minute before it was refused. Refused at once, saying why.
+{
+  const t0 = Date.now();
+  const s = await after([path, sq, sweep("S", sq, { twist: 360 })], "S");
+  const ms = Date.now() - t0;
+  check("a square twisted round a sharp corner: refused within 5 s, saying it can't get round the corner", !!s.err && /sharp corner/.test(s.err) && ms < 5000, { err: s.err, ms });
 }
 
 void XZ;

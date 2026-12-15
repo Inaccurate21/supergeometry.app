@@ -131,7 +131,7 @@ async function part(name: string, more: Feature[] = []) {
     check(`a tray with walls 2 thick, each outer rim edge, ${type} 2 (the wall's whole thickness): all four, alike`, got.every((g) => g.ok) && near(got[0].dv, got[2].dv, 1e-3) && near(got[1].dv, got[3].dv, 1e-3) && got[0].dv < -40, got.map((g) => g.err ?? +g.dv.toFixed(3)));
   }
   const both = await p.blend("fillet", [p.at([25, 0, 20]), p.at([25, 2, 20])], 2);
-  check("... both rims of one wall 2 each: refused, and why", !!both.err && /too narrow for both/.test(both.err), both.err ?? "done");
+  check("... both rims of one wall 2 each: the wall's top rounded right over (1), with a note saying so", both.ok && /as large as the wall allows \(1\)/.test(both.note), both.err ?? both.note);
   // The whole outline of an inner wall face (its rim edge, the two upright inner edges, the inner bottom edge) at
   // 2.5, more than the wall is thick: the fills stay inside the tray. (They stood half a millimetre out through
   // three outer walls and the bottom, 360 mm3 more than the tray had.)

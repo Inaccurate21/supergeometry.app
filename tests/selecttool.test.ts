@@ -390,4 +390,24 @@ function appWith(features: any[]) {
   check("a shape of each of two sketches picked, Delete: those two gone, the others kept, one undo brings both back", one && ids("S1") === "a,a2" && ids("S2") === "b,b2", { S1: ids("S1"), S2: ids("S2") });
 }
 
+// ---- A pattern copy of an orange, half faded block of PLA: its lit colour tapped makes it grey, Fade None makes it
+// solid, its material taken off leaves it none. (It took them from the block again: it stayed orange, faded, PLA.)
+{
+  const { BODY_COLORS, DEFAULT_BODY_COLOR, bodyColor } = await import("../src/doc/types");
+  const { colorOf, opacityOf } = await import("../src/doc/madeFrom");
+  const { materialOf, assignMaterial } = await import("../src/bim/materials");
+  const s = appWith([...block("L", 20, 20, 10), { id: "row", name: "Pattern", type: "transform", bodies: ["L"], copy: false, op: { kind: "linear", dir: [1, 0, 0], spacing: 30, count: 3 } }]);
+  s.store.doc = { ...s.store.doc, colors: { L: BODY_COLORS[1].hex }, opacity: { L: 0.5 }, materials: { L: "pla" } } as any;
+  await s.build();
+  s.app.setSelection([{ kind: "body", body: "row:L:0" }]);
+  const lit = !!s.act("color-1")?.active;
+  s.act("color-1").run();
+  s.act("opacity-0").run();
+  s.store.commit((d: any) => assignMaterial(d, ["row:L:0"], null));
+  const c = bodyColor(colorOf(s.store.doc, "row:L:0"));
+  check("a copy's lit colour tapped: grey; Fade None: solid; material taken off: none; the block and the other copy as they were", lit && c === DEFAULT_BODY_COLOR && opacityOf(s.store.doc, "row:L:0") === 1 && !materialOf(s.store.doc, "row:L:0") && colorOf(s.store.doc, "row:L:1") === BODY_COLORS[1].hex && opacityOf(s.store.doc, "row:L:1") === 0.5 && materialOf(s.store.doc, "row:L:1")?.id === "pla" && materialOf(s.store.doc, "L")?.id === "pla", { lit, c, o: opacityOf(s.store.doc, "row:L:0"), m: materialOf(s.store.doc, "row:L:0")?.id });
+  s.app.setSelection([{ kind: "body", body: "row:L:0" }]);
+  check("...and its colour then reads Grey, not Custom", s.act("color")?.sub === "Grey" && !s.act("color-custom")?.active, s.act("color")?.sub);
+}
+
 done();

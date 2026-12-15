@@ -21,7 +21,7 @@ const HEADS: { id: Head; label: string }[] = [
 ];
 
 /** The hole made last: the next one starts as the same screw, head and depth (four of them are one choice, not four). */
-let lastHole: Pick<HoleFeature, "size" | "diameter" | "head" | "headDiameter" | "headDepth" | "through" | "depth" | "chamfer" | "tipAngle" | "fit" | "thread"> | null = null;
+let lastHole: Pick<HoleFeature, "size" | "diameter" | "head" | "headDiameter" | "headDepth" | "through" | "depth" | "chamfer" | "tipAngle" | "fit" | "thread" | "all"> | null = null;
 
 const FITS: { id: NonNullable<HoleFeature["fit"]>; label: string }[] = [
   { id: "clearance", label: "Screw through" },
@@ -48,7 +48,7 @@ export class HoleOp extends PlacedOp<HoleFeature> {
     const f = this.feature;
     const screw = holeScrew(f);
     const kind = f.fit === "tap" && f.thread ? `${f.thread.name} tapped hole (drill ${fmtLen(f.diameter)})` : f.fit === "dowel" ? `Hole for a ${fmtLen(f.diameter)} dowel pin (H7)` : screw ? `${screw} hole` : `Hole ${fmtLen(f.diameter)} across`;
-    const what = `${kind}${f.head === "none" ? "" : `, ${f.head}`}${f.through ? ", right through" : `, ${fmtLen(f.depth)} deep`}`;
+    const what = `${kind}${f.head === "none" ? "" : `, ${f.head}`}${f.through ? ", right through" : `, ${fmtLen(f.depth)} deep`}${f.all ? ", all bodies in its way" : ""}`;
     return `${what}. ${this.where()}`;
   }
 
@@ -79,6 +79,8 @@ export class HoleOp extends PlacedOp<HoleFeature> {
       items.push({ type: "choice", label: "Bottom", options: [{ id: "flat", label: "Flat" }, { id: "drill", label: "Drill point" }], value: f.tipAngle ? "drill" : "flat", onChange: (id) => ((f.tipAngle = id === "drill" ? 118 : 0), this.changed(true)) });
       if (f.tipAngle) items.push(this.num("Point angle", "tipAngle", "angle", { min: 1, onInput: () => this.changed() }));
     }
+    // (Only where there is another body to drill: one part alone has nothing to ask.)
+    if (f.all || this.app.view.bodyList.length > 1) items.push({ type: "toggle", label: "All bodies", value: !!f.all, onChange: (v) => (v ? (f.all = true) : delete f.all, this.changed(true)) });
     return items;
   }
 
@@ -151,7 +153,7 @@ export class HoleOp extends PlacedOp<HoleFeature> {
     const f = this.feature;
     // (A diameter typed over a tapped hole's drill: no longer that thread's.)
     if (f.fit === "tap" && f.thread && Math.abs((threadSize(f.thread.name)?.tap ?? 0) - f.diameter) > 1e-9) delete f.thread;
-    lastHole = { ...(f.size ? { size: f.size } : {}), ...(f.fit ? { fit: f.fit } : {}), ...(f.thread ? { thread: f.thread } : {}), diameter: f.diameter, head: f.head, headDiameter: f.headDiameter, headDepth: f.headDepth, through: f.through, depth: f.depth, chamfer: f.chamfer, tipAngle: f.tipAngle };
+    lastHole = { ...(f.size ? { size: f.size } : {}), ...(f.fit ? { fit: f.fit } : {}), ...(f.thread ? { thread: f.thread } : {}), diameter: f.diameter, head: f.head, headDiameter: f.headDiameter, headDepth: f.headDepth, through: f.through, ...(f.all ? { all: true } : {}), depth: f.depth, chamfer: f.chamfer, tipAngle: f.tipAngle };
     if (panel) this.render();
     this.update();
     if (!panel) this.setHint();

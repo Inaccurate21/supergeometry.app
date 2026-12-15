@@ -9,6 +9,8 @@
 import { block, circle, cylinder, done, extrude, poly, rect, sketch, XY, XZ } from "./kit";
 import { arrangement, regionRef } from "../src/sketch/regions";
 import { build, edgeRefs, faceRef, near, say } from "./grid";
+import { after, bodies } from "./kit";
+import { makeBox, measureArea, measureVolume } from "replicad";
 import type { Feature, SketchEntity } from "../src/doc/types";
 
 const shell = (body: string, faces: any[], thickness: number): Feature => ({ id: "S", name: "S", type: "shell", body, faces, thickness }) as Feature;
@@ -259,5 +261,107 @@ for (const r of [2, 1, 0.5, 0.2]) {
   const g = await build([...Q, shell("A", [b1, b2], 2)], { A: 2 });
   const half = 18 * 30 * 20 - 14 * 26 * 18;
   say(sound(g) && near(g.vol.A, 2 * half, 3e-4), "a block a slot cut in two, both bottoms open, walls 2: two hollow halves", `${told(g)} want ${2 * half}`);
+}
+// ------------------------------------------------------------ a row of bosses made by a pattern of features
+// One boss's top opened: every boss of the row is opened alike, whichever is picked, as the same row drawn as four
+// bosses is with all four tops opened. (What the shell took away was moved to the copies and cut again there: three
+// tops opened of four, the ones depending on which was picked, and walls cut through.)
+{
+  const s = sketch("s", XY(), [rect("r", 0, 0, 90, 30)]);
+  const b = sketch("b", XY(5), [circle("c", 12, 15, 5)]);
+  const row = [s, extrude("A", s, 5), b, extrude("B", b, 8, "join", { target: "A" }), { id: "RP", name: "RP", type: "transform", bodies: ["A"], copy: true, steps: ["B"], op: { kind: "linear", dir: [1, 0, 0], spacing: 22, count: 4 } } as Feature];
+  const b4 = sketch("b", XY(5), [12, 34, 56, 78].map((x, k) => circle(`c${k}`, x, 15, 5)));
+  const drawn = [s, extrude("A", s, 5), b4, extrude("B", b4, 8, "join", { target: "A" })];
+  await build(drawn);
+  const tops = [12, 34, 56, 78].map((x) => faceRef("A", (n, c) => n[2] > 0.99 && Math.abs(c[0] - x) < 1e-6 && c[2] > 12));
+  const want = (await build([...drawn, shell("A", tops, 1)])).vol.A;
+  for (const x of [12, 56, 78]) {
+    // (As the app picks it: with the step that made it, which ties the shell to the pattern.)
+    const m = (await after(row)).r.bodies[0].faces.find((f) => f.normal[2] > 0.99 && Math.abs(f.center[0] - x) < 1e-6 && f.center[2] > 12)!;
+    const top = { body: "A", center: m.center, normal: m.normal, area: m.area, step: m.step };
+    const g = await build([...row, shell("A", [top], 1)]);
+    const rings = bodies().get("A")!.faces.filter((f) => f.geomType === "PLANE" && f.center.z > 12.9 && near(measureArea(f), 9 * Math.PI, 1e-6)).length;
+    say(sound(g) && rings === 4 && near(g.vol.A, want, 1e-6), `a row of four bosses made by a pattern, the top at x ${x} opened: all four open alike`, `${told(g)} rings ${rings} want ${want.toFixed(2)}`);
+  }
+}
+// ------------------------------------------------------------ thinner than two walls behind the opened face
+// A plate 60 x 40 x 6 with an upright 60 x 5 x 30 along its front edge: walls of 3 leave no hollow inside the upright
+// or the plate, only behind an opened face. Opened at the front: a 2 deep recess in it with a rim of 3; at the bottom:
+// the plate hollowed 3 deep from below. Each came out a sliver lighter, nearly solid, taken for a shell.
+{
+  const s = sketch("s", XY(), [rect("r", 0, 0, 60, 40)]);
+  const w = sketch("w", XY(6), [rect("w", 0, 0, 60, 5)]);
+  const P = [s, extrude("A", s, 6), w, extrude("W", w, 30, "join", { target: "A" })];
+  await build(P);
+  const front = faceRef("A", (n) => n[1] < -0.99);
+  const bottom = faceRef("A", (n) => n[2] < -0.99);
+  const V = 60 * 40 * 6 + 60 * 5 * 30;
+  const f = await build([...P, shell("A", [front], 3)]);
+  say(sound(f) && near(f.vol.A, V - 54 * 30 * 2, 1e-6), "a plate with an upright, its front opened, walls 3: a 2 deep recess", `${told(f)} want ${V - 54 * 30 * 2}`);
+  const b = await build([...P, shell("A", [bottom], 3)]);
+  say(sound(b) && near(b.vol.A, V - 54 * 34 * 3, 1e-6), "...its bottom opened, walls 3: the plate hollowed from below", `${told(b)} want ${V - 54 * 34 * 3}`);
+  // Both opened: the recess and the hollow from below meet, the hollow's inside corner where they do round (a wall's
+  // reach round the upright's back edge) or square.
+  const yz = [2 * 33 + 32 * 3 + (18 - (9 * Math.PI) / 4), 2 * 33 + 32 * 3 + 9];
+  const fb = await build([...P, shell("A", [front, bottom], 3)]);
+  say(sound(fb) && yz.some((a) => near(fb.vol.A, V - 54 * a, 1e-6)), "...its front and bottom opened, walls 3", `${told(fb)} want ${yz.map((a) => (V - 54 * a).toFixed(2))}`);
+}
+// ------------------------------------------------------------ a round face opened
+// A box 70 x 50 x 30 with its upright corners rounded 6, walls 2, one corner's round opened: the walls stop short of
+// it, the box open there from floor to ceiling. It was refused, "try a smaller thickness".
+{
+  const s = sketch("s", XY(), [rect("r", 0, 0, 70, 50)]);
+  const ups = [[0, 0], [70, 0], [70, 50], [0, 50]].map(([x, y]) => ({ body: "A", mid: [x, y, 15], dir: [0, 0, 1], length: 30 }));
+  const P = [s, extrude("A", s, 30), { id: "F", name: "F", type: "fillet", edges: ups, radius: 6 } as Feature];
+  await build(P);
+  const corner = faceRef("A", (n, c) => c[0] < 3 && c[1] < 3 && Math.abs(n[2]) < 1e-6);
+  const sealed = (await build([...P, shell("A", [], 2)])).vol.A;
+  const g = await build([...P, shell("A", [corner], 2)]);
+  const A = bodies().get("A")!;
+  const solidAt = (p: [number, number, number]) => Math.abs(measureVolume(A.clone().intersect(makeBox([p[0] - 0.1, p[1] - 0.1, p[2] - 0.1], [p[0] + 0.1, p[1] + 0.1, p[2] + 0.1])))) > 1e-6;
+  const mid = 6 - 5 / Math.SQRT2;
+  const ok = sound(g) && g.vol.A < sealed - 100 && g.vol.A > sealed - (Math.PI / 4) * (36 - 16) * 26 && !solidAt([mid, mid, 15]) && solidAt([1, 25, 15]) && solidAt([35, 1, 15]) && solidAt([mid, mid, 1]) && solidAt([mid, mid, 29]);
+  say(ok, "a box with rounded corners, one corner's round opened, walls 2: open there, the walls and floor kept", `${told(g)} sealed ${sealed.toFixed(2)}`);
+  // Its bottom and that corner opened: open below and at the corner down to the floor, no strip of wall left along
+  // the bottom of the corner. (A strip stood there, and the shell was refused.)
+  const bottom = faceRef("A", (n) => n[2] < -0.99);
+  const b = await build([...P, shell("A", [bottom, corner], 2)]);
+  const B = bodies().get("A")!;
+  const solidB = (p: [number, number, number]) => Math.abs(measureVolume(B.clone().intersect(makeBox([p[0] - 0.1, p[1] - 0.1, p[2] - 0.1], [p[0] + 0.1, p[1] + 0.1, p[2] + 0.1])))) > 1e-6;
+  const m1 = 6 - 5.5 / Math.SQRT2;
+  const okb = sound(b) && !solidB([m1, m1, 0.5]) && !solidB([m1, m1, 15]) && !solidB([35, 25, 1]) && solidB([1, 25, 15]) && solidB([35, 25, 29]) && solidB([35, 1, 15]);
+  say(okb, "...its bottom and that corner opened, walls 2: open below and at the corner, the other walls kept", told(b));
+}
+// ------------------------------------------------------------ a floor between walls opened
+// A tray 50 x 40 x 20, walls and floor 2, its floor opened with walls 1.2: the floor is thinner from above or it is
+// refused, but the walls keep their feet. (The hollow went in under the walls, a slot 0.8 tall round the floor.)
+{
+  const s = sketch("s", XY(), [rect("r", 0, 0, 50, 40)]);
+  const h = sketch("h", XY(20), [rect("hr", 2, 2, 48, 38)]);
+  const T = [s, extrude("A", s, 20), h, extrude("H", h, -18, "cut", { target: "A" })];
+  await build(T);
+  const floor = faceRef("A", (n, c) => n[2] > 0.99 && Math.abs(c[2] - 2) < 1e-6);
+  const g = await build([...T, shell("A", [floor], 1.2)]);
+  const A = bodies().get("A")!;
+  const solidAt = (p: [number, number, number]) => Math.abs(measureVolume(A.clone().intersect(makeBox([p[0] - 0.1, p[1] - 0.1, p[2] - 0.1], [p[0] + 0.1, p[1] + 0.1, p[2] + 0.1])))) > 1e-6;
+  const ok = g.errors.length ? !g.unsound.length && near(g.vol.A, 50 * 40 * 20 - 46 * 36 * 18, 1e-6) : sound(g) && [[1.7, 20, 1.6], [48.3, 20, 1.6], [25, 1.7, 1.6], [25, 38.3, 1.6]].every((p) => solidAt(p as [number, number, number]));
+  say(ok, "a tray's floor opened, walls 1.2: the walls keep their feet", told(g));
+}
+// ------------------------------------------------------------ a box with a boss inside, its front opened
+// A box 60 x 40 x 25 open at the top, walls and floor 3, two ribs and a boss 8 across on its floor, its front opened with walls 2:
+// a recess 1 deep in the front, or refused. (It came back with the front shut and only the boss hollowed.)
+{
+  const s = sketch("s", XY(), [rect("r", 0, 0, 60, 40)]);
+  const h = sketch("h", XY(25), [rect("hr", 3, 3, 57, 37)]);
+  const k = sketch("k", XY(3), [rect("a", 20, 3, 22, 37), rect("b", 38, 3, 40, 37), circle("c", 10, 20, 4)]);
+  const B = [s, extrude("A", s, 25), h, extrude("H", h, -22, "cut", { target: "A" }), k, extrude("K", k, 12, "join", { target: "A" })];
+  await build(B);
+  const front = faceRef("A", (n, c) => n[1] < -0.99 && Math.abs(c[1]) < 1e-6);
+  const g = await build([...B, shell("A", [front], 2)]);
+  const A = bodies().get("A")!;
+  const solidAt = (p: [number, number, number]) => Math.abs(measureVolume(A.clone().intersect(makeBox([p[0] - 0.1, p[1] - 0.1, p[2] - 0.1], [p[0] + 0.1, p[1] + 0.1, p[2] + 0.1])))) > 1e-6;
+  const V = 60 * 40 * 25 - 54 * 34 * 22 + (Math.PI * 16 + 2 * 2 * 34) * 12;
+  const ok = g.errors.length ? !g.unsound.length && near(g.vol.A, V, 1e-6) : sound(g) && !solidAt([30, 0.4, 12]) && solidAt([30, 1.6, 12]);
+  say(ok, "a box with ribs and a boss inside, its front opened, walls 2: a recess in the front or refused", told(g));
 }
 done();

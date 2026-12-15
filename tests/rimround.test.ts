@@ -33,7 +33,9 @@ for (const wall of [1, 2, 0.8]) {
   const b = await after([...base, F(wall * 0.3)], "R");
   check(`... and ${(wall * 0.3).toFixed(2)}, with room to spare`, !b.err && health(b.body!).healthy && volume(b.body) < V, b.err ?? "");
   const c = await after([...base, F(wall * 0.75)], "R");
-  check(`... ${(wall * 0.75).toFixed(2)}, more than the rim has room for: refused in words, the bowl as it was`, !!c.err && Math.abs(volume(c.body) - V) < 1e-6, c.err ?? "made");
+  // (More than half the wall: made as large as the wall allows - the same round rim - and a note says so.)
+  const said = (c.r.notes ?? []).some((n) => /as large as the wall allows/.test(n.message));
+  check(`... ${(wall * 0.75).toFixed(2)}, more than the rim has room for: the round rim of half the wall, with a note`, !c.err && said && health(c.body!).healthy && Math.abs(V - volume(c.body) - off) < off * 0.05, `${c.err ?? ""} took ${(V - volume(c.body)).toFixed(3)} want ${off.toFixed(3)}`);
 }
 
 done();

@@ -37,6 +37,8 @@ export interface Region {
   curves: string[];
   /** For each of those, where along that curve the outline runs (its pieces' middles, averaged). */
   spots: number[];
+  /** For each of those, whether the region is inside it (it is a closed curve, and the region within it). */
+  inside: boolean[];
 }
 
 export interface Arrangement {
@@ -73,7 +75,7 @@ export function onPlane(e: SketchEntity): boolean {
 }
 
 export function regionRef(r: Region): RegionRef {
-  return { c: r.centroid, a: r.area, k: r.curves, s: r.spots };
+  return { c: r.centroid, a: r.area, k: r.curves, s: r.spots, ...(r.inside?.some((v) => v) ? { i: r.inside } : {}) };
 }
 
 /**
@@ -91,17 +93,70 @@ export function resolveRegion(arr: Arrangement, ref: RegionRef): Region | null {
     // Several outlined by the same curves (a circle's half inside a strip and
     // the half outside it): which stretch of those curves, then size, then place.
     if (same.length === 1) return same[0];
+    // Inside the same ones of those curves: the half turn of a whole sketch put the lens's stretch of each circle
+    // where a crescent's had been, and the crescent was taken for it.
+    if (same.length > 1 && ref.i?.length === ref.k.length) {
+      const inSame = same.filter((r) => r.inside?.length === ref.i!.length && r.inside.every((v, j) => v === ref.i![j]));
+      if (inSame.length === 1) return inSame[0];
+      if (inSame.length > 1) same.splice(0, same.length, ...inSame);
+    }
     if (same.length > 1) {
-      const along = (r: Region) => (ref.s?.length === r.spots.length ? r.spots.reduce((t, v, i) => t + Math.abs(v - ref.s![i]), 0) : 0);
+      // (Round a whole circle, ellipse or closed spline a place is the same a turn on: the middle of a region moved a
+      // little, its stretch of circle now not over the circle's start, read 0.1 where it had read 1.1 - a turn away,
+      // and three overlapping circles' middle, one circle moved 2 mm, came out as another of the seven pieces.)
+      const loop = ref.k.map((id) => {
+        const ps = arr.prims.filter((p) => p.src === id);
+        return ps.length === 1 && isClosedPrim(ps[0]);
+      });
+      // (Only for picks that know which curves they lie inside, made from when this was so: a pick saved before is
+      // found as it always was.)
+      const gap = (v: number, w: number, i: number) => {
+        const d = Math.abs(v - w);
+        if (!loop[i] || !ref.i) return d;
+        const f = d - Math.floor(d);
+        return Math.min(f, 1 - f);
+      };
+      const along = (r: Region) => (ref.s?.length === r.spots.length ? r.spots.reduce((t, v, i) => t + gap(v, ref.s![i], i), 0) : 0);
       return same.reduce((a, b) => (along(b) * 10 + sizeScore(b, ref) + score(b) * 0.1 < along(a) * 10 + sizeScore(a, ref) + score(a) * 0.1 ? b : a));
     }
   }
+  // Not one outside a curve the picked one was inside, or inside one it was outside: a crescent of two circles, the
+  // other circle deleted, was "found" as the whole of the circle it lay outside of.
+  // (A curve that no longer closes on itself says nothing: a closed outline opened was no longer inside anything, and
+  // the piece in it, still outlined by it and the curves crossing it, was thrown out.)
+  const turns = new Map<string, number>();
+  const closes = (id: string) => {
+    if (!turns.has(id)) turns.set(id, curveTurn(arr.prims, id));
+    return turns.get(id) !== 0;
+  };
+  const against = (r: Region) =>
+    !!ref.i && ref.k?.length === ref.i.length && r.curves.some((id, j) => {
+      const k = ref.k!.indexOf(id);
+      return k >= 0 && r.inside?.[j] !== undefined && r.inside[j] !== ref.i![k] && closes(id);
+    });
   let best: { r: Region; s: number } | null = null;
   for (const r of arr.regions) {
+    if (against(r)) continue;
     const s = score(r);
     if (!best || s < best.s) best = { r, s };
   }
   return best && best.s < 3 ? best.r : null;
+}
+
+/** The signed area a curve closing on itself goes round (by its own way along), 0 for one that does not close. */
+function curveTurn(prims: Prim[], id: string, ks?: number[]): number {
+  const pts: Vec2[] = [];
+  for (const k of ks ?? prims.flatMap((p, k) => (p.src === id ? [k] : []))) pts.push(...samplePrim(prims[k], 0, 1));
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of pts) {
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  const tol = Math.hypot(x1 - x0, y1 - y0) * 5e-6;
+  const shut = pts.length > 3 && Math.abs(pts[0][0] - pts[pts.length - 1][0]) < tol && Math.abs(pts[0][1] - pts[pts.length - 1][1]) < tol;
+  return shut ? polyArea(pts) : 0;
 }
 
 const sizeScore = (r: Region, ref: RegionRef) => Math.abs(Math.log((r.area + 1e-12) / (ref.a + 1e-12)));
@@ -471,8 +526,39 @@ function computePrims(prims: Prim[]): Arrangement {
       const ps = loopPieces.filter((p) => prims[p.prim].src === id);
       return ps.reduce((t, p) => t + primOrdinal[p.prim] + (p.t0 + p.t1) / 2, 0) / ps.length;
     });
-    return { index, outer, holes: inner, area, centroid: [cx / area, cy / area], curves, spots };
+    return { index, outer, holes: inner, area, centroid: [cx / area, cy / area], curves, spots, inside: [] as boolean[] };
   });
+  // Which of its curves each region is inside: each curve that closes on itself, followed round as one outline.
+  // Told by the side of the curve the region lies on (a region is on the left of its outline and of its holes as
+  // they are followed round), not by a point of it tested against the curve: a ring's half or a crescent has its
+  // middle outside it, and the point taken in its place lay a hair inside its edge - inside the circle beside it too,
+  // where the circle's own outline is drawn a little further out than the piece of it round the region, and the pick
+  // was then held for a piece within that circle.
+  const byCurve = new Map<string, number[]>();
+  prims.forEach((p, k) => {
+    const id = p.src ?? "";
+    const list = byCurve.get(id);
+    if (list) list.push(k);
+    else byCurve.set(id, [k]);
+  });
+  const turnOf = new Map<string, number>();
+  const turn = (id: string) => {
+    if (turnOf.has(id)) return turnOf.get(id)!;
+    const a = curveTurn(prims, id, byCurve.get(id) ?? []);
+    turnOf.set(id, a);
+    return a;
+  };
+  for (const r of regions) {
+    const sides = new Map<string, boolean>();
+    for (const l of [r.outer, ...r.holes]) for (const lp of l.pieces) {
+      const id = prims[pieces[lp.piece].prim].src ?? "";
+      if (!sides.has(id)) sides.set(id, !lp.reversed);
+    }
+    r.inside = r.curves.map((id) => {
+      const a = turn(id);
+      return a !== 0 && (a > 0) === sides.get(id);
+    });
+  }
   return { prims, nodes, pieces, regions, drawn };
 }
 

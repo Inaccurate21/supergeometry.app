@@ -98,4 +98,81 @@ await check("10-point star prism", [sketch("s", star), extrude("b", "s", star, 1
   }
 }
 
+// A block with all four sides opened: the top and the bottom plates, each as thick as the wall, and nothing between
+// them (a post was left at each corner, joining them). A hexagon's six sides the same.
+{
+  const cases: [string, any[], number][] = [
+    ["block 40 x 30 x 20, walls 2", [{ id: "r", kind: "polyline", points: [[0, 0], [40, 0], [40, 30], [0, 30]], closed: true }], 2 * 40 * 30 * 2],
+    ["block 10 x 10 x 20, walls 1", [{ id: "r", kind: "polyline", points: [[0, 0], [10, 0], [10, 10], [0, 10]], closed: true }], 2 * 10 * 10 * 1],
+    ["hexagon 20 across, walls 2", [{ id: "p", kind: "polygon", center: [0, 0], radius: 10, sides: 6, angle: 0 }], 2 * ((3 * Math.sqrt(3)) / 2) * 100 * 2],
+  ];
+  for (const [name, es, want] of cases) {
+    const feats = [sketch("s", es), extrude("E", "s", es, 20)];
+    const r0 = await regenerate(feats);
+    const sides = r0.bodies[0].faces.filter((f) => Math.abs(f.normal[2]) < 1e-6).map((f) => ({ body: "E", center: f.center, normal: f.normal, area: f.area, step: f.step, curve: f.curve }));
+    const t = name.includes("walls 1") ? 1 : 2;
+    const r = await regenerate([...feats, { id: "sh", name: "sh", type: "shell", body: "E", faces: sides, thickness: t } as Feature]);
+    const b = r.bodies.find((x) => x.id === "E");
+    const v = b ? volume(b) : NaN;
+    const ok = !r.errors.length && Math.abs(v - want) < want * 1e-3 && !!b && b.openEdges.length === 0;
+    if (!ok) failed++;
+    console.log(ok ? "ok  " : "FAIL", `${name}, every side opened: two plates, no corner posts`, `${v.toFixed(1)} for ${want.toFixed(1)}`, r.errors.map((x) => x.message).join("; "));
+  }
+}
+
+// A block 40 long with slanted ends opened top, bottom, front and back: the two slanted end walls, whole (a notch was
+// cut from a corner of each, top and bottom). A parallelogram block with every side opened: whatever is left is sound
+// (pieces of its corner posts were left touching the plates along an edge only).
+{
+  const { debugBodies, healthReport } = await import("../src/kernel/engine");
+  const es = [{ id: "r", kind: "polyline", points: [[0, 0], [40, 0], [50, 20], [10, 20]], closed: true }];
+  const feats = [sketch("s", es), extrude("E", "s", es, 10)];
+  const r0 = await regenerate(feats);
+  const ref = (f: any) => ({ body: "E", center: f.center, normal: f.normal, area: f.area, step: f.step, curve: f.curve });
+  const cases: [string, (f: any) => boolean, number][] = [
+    ["slanted ends kept, the rest opened: the two end walls whole", (f) => Math.abs(f.normal[2]) > 0.99 || Math.abs(Math.abs(f.normal[1]) - 1) < 1e-9, 2 * 20 * Math.sqrt(5) * 10],
+    ["every side of a parallelogram block opened: a sound body", (f) => Math.abs(f.normal[2]) < 1e-6, 0],
+  ];
+  for (const [name, open, want] of cases) {
+    const r = await regenerate([...feats, { id: "sh", name: "sh", type: "shell", body: "E", faces: r0.bodies[0].faces.filter(open).map(ref), thickness: 2 } as Feature]);
+    const b = r.bodies.find((x) => x.id === "E");
+    const h = healthReport("E", "E", debugBodies().get("E")!);
+    const v = b ? volume(b) : NaN;
+    const ok = !r.errors.length && h.healthy && (!want || Math.abs(v - want) < want * 1e-4);
+    if (!ok) failed++;
+    console.log(ok ? "ok  " : "FAIL", name, `${v.toFixed(2)}${want ? ` for ${want.toFixed(2)}` : ""}`, `pinched ${h.pinched}`, r.errors.map((x) => x.message).join("; "));
+  }
+}
+
+// Every side opened of a body with round sides (a cylinder, a D, a block with rounded corners): the top and bottom
+// plates, as a block's are. They were refused as if something cut into the body would be left loose. A step made
+// before this (generation 1) is refused as it was, in words that say what happens.
+{
+  const { debugBodies, healthReport } = await import("../src/kernel/engine");
+  const D = [
+    { id: "a", kind: "arc", a: [0, -15], m: [15, 0], b: [0, 15] },
+    { id: "l", kind: "polyline", points: [[0, 15], [-20, 15], [-20, -15], [0, -15]], closed: false },
+  ];
+  const cases: [string, any[], number][] = [
+    ["a cylinder 15 round", [{ id: "c", kind: "circle", center: [0, 0], radius: 15 }], Math.PI * 225],
+    ["a D, half round", D, (Math.PI * 225) / 2 + 600],
+  ];
+  for (const [name, es, area] of cases) {
+    const feats = [sketch("s", es), extrude("E", "s", es, 12)];
+    const r0 = await regenerate(feats);
+    const sides = r0.bodies[0].faces.filter((f) => Math.abs(f.normal[2]) < 1e-6).map((f) => ({ body: "E", center: f.center, normal: f.normal, area: f.area, step: f.step, curve: f.curve }));
+    const want = 2 * area * 2;
+    const r = await regenerate([...feats, { id: "sh", name: "sh", type: "shell", body: "E", faces: sides, thickness: 2, gen: 2 } as Feature]);
+    const h = healthReport("E", "E", debugBodies().get("E")!);
+    const ok = !r.errors.length && h.healthy && Math.abs(h.volume - want) < want * 1e-6;
+    if (!ok) failed++;
+    console.log(ok ? "ok  " : "FAIL", `${name}, every side opened: the two plates`, `${h.volume.toFixed(2)} for ${want.toFixed(2)}`, r.errors.map((x) => x.message).join("; "));
+    const old = await regenerate([...feats, { id: "sh", name: "sh", type: "shell", body: "E", faces: sides, thickness: 2, gen: 1 } as Feature]);
+    const said = old.errors.map((x) => x.message).join("; ");
+    const ok1 = /two loose plates/.test(said);
+    if (!ok1) failed++;
+    console.log(ok1 ? "ok  " : "FAIL", `${name}, the same step made before: refused as it was, saying the plates come apart`, said);
+  }
+}
+
 process.exit(failed ? 1 : 0);

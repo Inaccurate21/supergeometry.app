@@ -28,7 +28,7 @@ import {
   makeFace,
   cast,
   makePolygon,
-  makeSolid,
+  makeSolid as weldSolid,
   measureArea,
   measureDistanceBetween,
   ProjectionCamera,
@@ -55,7 +55,7 @@ import type {
   ThinSide,
   Vec3,
 } from "../doc/types";
-import { fillEdgeKey } from "../doc/types";
+import { ENGINE_GEN, fillEdgeKey, genOf } from "../doc/types";
 import { applyFreeformEdits } from "../doc/freeformEdits";
 import { facesNormal } from "../freeform/faceGrid";
 import { add, cross, dist, dot, len, norm, scale, sub, toWorld, xDirFor } from "../geom";
@@ -102,7 +102,7 @@ import { coneOf, cylinderOf, deleteFace,
  deleteFaces as deleteBodyFaces, editNotes, freeformFace, sameSizesAgain, sheetFace, sheetFaces, hasBlends, inFlatFace, looseBox, offsetFace, onFace as pointOnFace, planeOf, replaceFacePlane, CLOSES, SIDES_MEET, sizeOf, unify } from "./faceEdit";
 import { threadDepth } from "./threads";
 import { faceMiddle, holeCutter, holeFault, roundCentre } from "./hole";
-import { bossFault, bossOn, faceOffset, lipFault, lipOn, offsetFlat, ribFault, ribOn, snapFault, snapOn } from "./enclosure";
+import { bossFault, bossOn, faceOffset, lipFault, lipOn, offsetFlat, outlinesAsBefore, ribFault, ribOn, snapFault, snapOn } from "./enclosure";
 import { meshFlatFaces, meshModel, meshParts, stlBadPoint, stlTriangles, type MeshModel, type MeshCylinder, type MeshFace, type MeshStandIn } from "./meshRound";
 import { holeFromLines } from "../doc/holeSizes";
 import { anchorOf, freeformFaces, meshViews, mergeRuns, straightRun as flatRun, viewEdge } from "./viewLines";
@@ -112,6 +112,20 @@ import { clearOf, facesNear, farFrom, meshMade } from "./nearFaces";
 import { imprint, onFace as linesOnFace, seenFrom, wrapOnto } from "./wrap";
 import { featureLinks } from "../doc/featureFamily";
 import type { BodyHealth, BodyMesh, BodyProps, Interference, ProjectedView, ViewBody, ViewEdge, ViewSpec, ConstructionInfo, EdgeInfo, ExportFormat, FaceInfo, FeatureError, RegenResult } from "./protocol";
+
+/**
+ * A solid of faces and shells. Faces that did not close into one shell (a tube along a path with sharp corners, its
+ * hole's sides run into the outline's) reached the kernel as a compound, which it cannot take: the engine broke
+ * down and was started again, and the step was refused for that. Now a plain error the callers turn into another way.
+ */
+function makeSolid(faces: Parameters<typeof weldSolid>[0]): ReturnType<typeof weldSolid> {
+  try {
+    return weldSolid(faces);
+  } catch (err) {
+    if (err instanceof Error && /BindingError/.test(`${err.name} ${err.message}`) && /SolidFromShell/.test(err.message)) throw new Error("Could not make a solid of faces and shells");
+    throw err;
+  }
+}
 
 type Bodies = Map<string, Shape3D>;
 type SketchState = SketchFeature & { boundary: SketchEntity[] };
@@ -258,6 +272,8 @@ interface CacheEntry {
   error?: string;
   /** Worked, but had to give something up (shown on the step in History). */
   note?: string;
+  /** The edges its error or its note is about (a round's edges left out, or the ones it has no room beside): points along each. */
+  edges?: Vec3[][];
   /** Which of its faces a face is (see provenance.ts): for steps made from a sketch. */
   origin?: OriginOf;
   /**
@@ -1540,6 +1556,7 @@ async function run(features: Feature[], saved = false) {
   let ctx: Ctx = fork({ bodies: new Map(), sketches: new Map(), planes: new Map(), axes: new Map(), freeforms: new Map(), sweeps: new Map(), links: new Map(), made: new Map(), repeats: new Map() });
   // The steps built on one side of a mirror or a pattern of features (what they do is matched on the other sides).
   const sides = featureLinks(features);
+  linkedSides = sides;
   switchedOff = new Set(features.filter((f) => f.suppressed).map((f) => f.id));
   const off = [...switchedOff].sort().join();
   // The steps as last rebuilt (by step, wherever in the list they are now).
@@ -1562,7 +1579,9 @@ async function run(features: Feature[], saved = false) {
     // grew with the square of the project (an import's megabytes in each one).
     // (A step's `whole` is what it worked out the first time, taken in by the
     // page: not a change to build again for.)
-    const text = JSON.stringify((f.type === "boolean" || f.type === "delete") && f.whole ? { ...f, whole: undefined } : f, shortBig);
+    // (Nor a step's engine generation where it is today's: a tool's preview has none, and builds today's way. The
+    // step put in at the tick has it, and was built all over again - a Shell of half a minute took a minute.)
+    const text = JSON.stringify(((f.type === "boolean" || f.type === "delete") && f.whole) || f.gen === ENGINE_GEN ? { ...f, ...((f.type === "boolean" || f.type === "delete") && f.whole ? { whole: undefined } : {}), ...(f.gen === ENGINE_GEN ? { gen: undefined } : {}) } : f, shortBig);
     const json = `${hash53(text, 3)}.${text.length}`;
     key = chainKey(key, text);
     let cached: CacheEntry | undefined = !hit || refusedIds.has(f.id) ? undefined : cache[i]?.key === key ? cache[i] : savedCache[i]?.key === key ? savedCache[i] : alsoCache[i]?.key === key ? alsoCache[i] : partCache[i]?.key === key ? partCache[i] : pastCaches.find((p) => p[i]?.key === key)?.[i];
@@ -1611,6 +1630,7 @@ async function run(features: Feature[], saved = false) {
         entry.reads = reads;
         try {
           editNotes.length = 0;
+          stepEdges.length = 0;
           sameSizesAgain();
           if (crashed.has(key)) throw new Error(crashed.get(key));
           if (refusedIds.has(f.id)) throw new Error(stuckIds.has(f.id) ? stuckText(f) : faultText(f, ctx));
@@ -1685,7 +1705,7 @@ async function run(features: Feature[], saved = false) {
               const inPlace = f.type === "extrude" && f.source.kind === "face" && f.mode !== "new" && f.target === f.source.face.body;
               let kept: Shape3D | null;
               try {
-                kept = guardEdit(before, after, !NO_SPLIT.has(f.type) && !inPlace, f.type !== "fillet" && f.type !== "chamfer");
+                kept = guardEdit(before, after, (!NO_SPLIT.has(f.type) || (f.type === "shell" && shellsApart.has(f.id))) && !inPlace, f.type !== "fillet" && f.type !== "chamfer", (f.type === "boolean" && f.op === "intersect") || ((f.type === "extrude" || f.type === "revolve") && f.mode === "intersect"));
               } catch (err) {
                 // Rounds or chamfers that tear the body open ran into each other (a
                 // cookie cutter's 1.2 wall, both its top edges rounded 1): a flat face
@@ -1715,6 +1735,23 @@ async function run(features: Feature[], saved = false) {
                 // centre line picked as its guide, it builds.
                 if (f.type === "loft" && f.closed && !f.guide && !isFault(err) && /tear the body open/.test(errorText(err)))
                   throw new Error("These profiles can't be carried round a closed loop by themselves - draw the loop's centre line through them and pick it as the Centre line");
+                // A Union of bodies that only touch (a ring standing in a hollow box, its round side against the inner
+                // walls): the kernel's join came out inside out, and that was what was said. Said as what it is.
+                if (f.type === "boolean" && f.op === "union" && genOf(f) >= 2 && !isFault(err) && /inside out/.test(errorText(err))) {
+                  const t = ctx.bodies.get(f.target);
+                  let touch = false;
+                  try {
+                    touch = !!t && f.tools.every((id) => {
+                      const b = ctx.bodies.get(id);
+                      if (!b) return true;
+                      const common = t.intersect(b);
+                      return isEmpty(common) || !(Math.abs(quickVolume(common)) > Math.min(Math.abs(volumeOf(t)), Math.abs(volumeOf(b))) * 1e-6);
+                    });
+                  } catch (again) {
+                    if (isFault(again)) throw again;
+                  }
+                  throw new Error(touch ? UNION_TOUCH : "Joining these didn't work out - the shapes only just overlap here: let them overlap more");
+                }
                 if (f.type !== "shell" || isFault(err)) throw err;
                 if (before && stretchedUnevenly(f.id, id, before)) throw new Error(STRETCHED_SHELL);
                 throw new Error(/break the body into pieces/.test(errorText(err)) ? SHELL_LOOSE : WALLS_CLASH);
@@ -1726,7 +1763,9 @@ async function run(features: Feature[], saved = false) {
           }
           // Built on one side of a mirror or a pattern of features: the same on its other sides.
           const linked = sides.get(f.id);
-          if (linked?.length) {
+          // (Not a shell: it hollows the whole body, and its faces opened on the other sides are opened with it - see
+          // linkedOpenings. What it took away, moved to each other side and cut again, cut through walls there.)
+          if (linked?.length && !(f.type === "shell" && genOf(f) >= 1)) {
             reading = reads;
             try {
               matchSides(ctx, out, linked);
@@ -1760,6 +1799,7 @@ async function run(features: Feature[], saved = false) {
             if (did.length) Map.prototype.set.call(out.made, f.id, did);
           }
           if (editNotes.length) entry.note = [...new Set(editNotes)].join(" ");
+          if (stepEdges.length) entry.edges = stepEdges.slice();
           // Anything but a move/scale changing a freeform body makes it an ordinary body.
           if (f.type !== "freeform" && f.type !== "transform") for (const id of [...out.freeforms.keys()]) if (out.bodies.get(id) !== ctx.bodies.get(id)) out.freeforms.delete(id);
         } catch (err) {
@@ -1771,6 +1811,7 @@ async function run(features: Feature[], saved = false) {
           }
           // (The kernel's own error: what it says chooses the words, where they tell more; then it is let go.)
           entry.error = kernelRefusal(f.type, err) ?? errorText(err);
+          if (stepEdges.length) entry.edges = stepEdges.slice();
           // A body swept round a sharp corner of its path (a bent rod, rounded or mitred there) can't be hollowed, at any
           // thickness: "try a smaller thickness" or "a thinner wall" was all that was said.
           // (A ring swept so: said plainly, not told to sweep a ring, which it is.)
@@ -1807,8 +1848,8 @@ async function run(features: Feature[], saved = false) {
     if (entry.scaled) threadsScaled.set(f.id, entry.scaled);
     else threadsScaled.delete(f.id);
     if (entry.origin) origins.set(f.id, entry.origin);
-    if (entry.error) errors.push({ featureId: f.id, message: entry.error });
-    if (entry.note && !entry.error) notes.push({ featureId: f.id, message: entry.note });
+    if (entry.error) errors.push({ featureId: f.id, message: entry.error, ...(entry.edges ? { edges: entry.edges } : {}) });
+    if (entry.note && !entry.error) notes.push({ featureId: f.id, message: entry.note, ...(entry.edges ? { edges: entry.edges } : {}) });
     ctx = entry.ctx;
     next.push(entry);
   }
@@ -1862,6 +1903,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
     }
   }
   const { bodies } = ctx;
+  // A step made before the engine's generation 1 is built the way it was then (see ENGINE_GEN).
+  const NEW1 = genOf(f) >= 1;
+  outlinesAsBefore(!NEW1);
   switch (f.type) {
     case "sketch": {
       const plane = f.attachedTo ? followFace(f, bodies) : f.onPlane ? followPlane(f, ctx) : f.plane;
@@ -2312,6 +2356,19 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       };
       // (With holes - a tube: each wire's sweep may be sound and the one cut from the other still not.)
       const loop = dist(spine.startPoint.toTuple() as Vec3, spine.endPoint.toTuple() as Vec3) < 1e-6 * Math.max(1, len(sub(...(spine.boundingBox.bounds as [Vec3, Vec3]))));
+      // (Round a closed path a profile that changes size ends where it started at another size: a ring came out inside
+      // out and was refused as that, a disc gave a body whose end face lay over its start face.)
+      if (loop && scaled && genOf(f) >= 2) throw new Error("Round a closed path the profile's end meets its start, so it can't change size on the way - set End size back to 100%, or leave a gap in the path");
+      // Which of the curves wound round the path below (see `ways`) a twisted profile is swept with: its outline and
+      // its holes all with the same one, tried in turn. (Each wire picked its own: a hole the first one failed on was
+      // swept with another, turned a little differently from its outline - cutting it out then took over a minute and
+      // tore the body open, where it used to be refused at once.) `windFailed`: that curve gave no body to keep.
+      let way = 0;
+      let windFailed = false;
+      // (First, an outline's volume within a hundredth of its figure: one curve gave a square twisted 45 degrees along a
+      // spline through space 3% too little, kept by the check below, where another gave it right. None that close:
+      // each again, within a tenth. Not with an End size, whose growth along the path the figure only roughly follows.)
+      let tight = genOf(f) >= 2 && !scaled;
       const made = () => withHoles(f.source, ctx, (w0, outer0) => {
         const w = place ? place(w0) : w0;
         const outer = place ? place(outer0) : outer0;
@@ -2326,7 +2383,21 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // plainly it stays a true cylinder (twisted, a spline with a winding seam that threads couldn't use).
         if (!twisted || roundAboutPath(w, spine)) {
           try {
-            return whole(flatFaces(genericSweep(w, spine, { frenet: false, transitionMode: corner, law }) as Shape3D));
+            const got = whole(flatFaces(genericSweep(w, spine, { frenet: false, transitionMode: corner, law }) as Shape3D));
+            // (An ellipse carried round a sharp corner of the path came out with the round corner's faces not meeting
+            // its sides - a body open along the corner, refused - where a circle or a near-round ellipse built. The
+            // same ellipse as a smooth curve laid through its points, within a ten-thousandth of a millimetre, goes
+            // round; kept only where it gives one sound solid.)
+            if (genOf(f) >= 2 && corner === "round" && !shapeValid(got) && w.edges.some((e) => e.geomType === "ELLIPSE") && sharpCorners(spine)) {
+              try {
+                const smooth = assembleWire(w.edges.map((e) => (e.geomType === "ELLIPSE" ? ellipseAsSpline(e) : e)));
+                const again = flatFaces(genericSweep(smooth, spine, { frenet: false, transitionMode: corner, law }) as Shape3D);
+                if (shapeValid(again) && subShapes(again, "SOLID").length === 1) return again;
+              } catch (again) {
+                if (isFault(again)) throw again;
+              }
+            }
+            return got;
           } catch (err) {
             // (Along some curves through space - a spline climbing as it winds - the kernel cannot work out the
             // corrected frame at all: the path's own frame, where it gives one sound solid, is the sweep.)
@@ -2337,19 +2408,72 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           }
         }
         // Twisted: the profile's sideways direction follows a curve wound round the path.
+        // (Round a sharp corner of the path a turning profile that isn't round never came out as one sound solid: it
+        // was refused after the kernel worked at it for a second or more each way it was tried - over a minute in all,
+        // or never finishing round a rectangle. Said before it is tried.)
+        if (corners && genOf(f) >= 2) throw cornerTrouble();
         if (dist(spine.startPoint.toTuple() as Vec3, spine.endPoint.toTuple() as Vec3) < 1e-6 * Math.max(1, len(sub(...(spine.boundingBox.bounds as [Vec3, Vec3])))) && !twistClosesUp(w, outer, spine, twist))
           throw new Error(`Round a closed path the profile's end meets its start: a twist of ${Math.round(twist * 1000) / 1000}° leaves it turned against itself there - use a twist that turns it onto itself (a square: a multiple of 90; any shape: 360)`);
         const reach = Math.max(1, len(sub(...(outer.boundingBox.bounds as [Vec3, Vec3]))));
+        const wound = ([r, n]: [number, number]) => whole(flatFaces(genericSweep(w, spine, { auxiliarySpine: twistGuide(spine, twist, r, n), transitionMode: "right", law }) as Shape3D));
+        // (The kernel's sweep along the curve wound round the path failed for some distances out and some numbers of
+        // points on it and not others - a square twisted 90 degrees along a wavy path was refused - or, worse, gave a
+        // body a hundred times too big, said nothing of. Each gives the same turn of the profile: a few are tried, the
+        // first whose volume is the profile's area carried along the path is kept, and its holes are swept the same way.
+        // Turning does not change the volume; a profile off the path's centre changes it by at most its offset times
+        // how far the path turns.)
+        const bend = tightestBend(spine);
+        const ways: [number, number][] = [[reach, 0], [reach, 201], [Math.min(reach, bend / 4), 0], [Math.min(reach, bend / 4), 201], [reach / 3, 0], [reach / 3, 201]];
+        const fits = (got: Shape3D): boolean => {
+          const pts = wirePoints(spine);
+          let length = 0;
+          let turning = 0;
+          for (let i = 1; i < pts.length; i++) {
+            length += dist(pts[i], pts[i - 1]);
+            if (i > 1) {
+              const a = norm(sub(pts[i - 1], pts[i - 2]));
+              const b = norm(sub(pts[i], pts[i - 1]));
+              turning += Math.acos(Math.max(-1, Math.min(1, dot(a, b))));
+            }
+          }
+          const props = areaProperties(makeFace(w.clone()));
+          const off = Math.min(...pts.map((p) => dist(p, props.center)));
+          const f = scaled ? (1 + k + k * k) / 3 : 1;
+          const about = props.area * length * f;
+          const slack = props.area * Math.max(1, k) * off * turning + about * (tight && w0 === outer0 ? 0.01 : 0.1);
+          return Math.abs(Math.abs(quickVolume(got)) - about) <= slack;
+        };
         try {
-          return whole(flatFaces(genericSweep(w, spine, { auxiliarySpine: twistGuide(spine, twist, reach), transitionMode: "right", law }) as Shape3D));
+          const got = wound(ways[way]);
+          // (A step saved before this check keeps what it built.)
+          if ((genOf(f) >= 2 || way > 0) && !fits(got)) throw new Error("Could not sweep");
+          return got;
         } catch (err) {
-          if (err instanceof Error && /Could not sweep/.test(err.message)) throw new Error("The twist didn't build along this path - try a smoother path (no sharp corners) or less twist");
+          if (!isFault(err)) windFailed = true;
           throw err;
         }
       }, loop);
       let parts: Shape3D[];
       try {
-        parts = made();
+        let first: unknown = null;
+        for (;;) {
+          try {
+            windFailed = false;
+            parts = made();
+            break;
+          } catch (err) {
+            if (!windFailed || isFault(err)) throw err;
+            first ??= err;
+            if (++way >= 6 && tight) {
+              tight = false;
+              way = 0;
+            }
+            if (way >= 6) {
+              if (first instanceof Error && /Could not sweep/.test(first.message)) throw new Error("The twist didn't build along this path - try a smoother path (no sharp corners) or less twist");
+              throw first;
+            }
+          }
+        }
       } catch (err) {
         if (!corners || isFault(err) || (err instanceof Error && /sharp corner/.test(err.message))) throw err;
         throw cornerTrouble();
@@ -2465,6 +2589,15 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         if (isEmpty(out) || !shapeValid(out)) throw new Error("The holes of these profiles can't be lofted together");
         shape = out;
       }
+      // (Two profiles turned square to each other, a flat square and a standing one beside it: the sides joining them
+      // crossed through each other on the way and the loft came out as a body of no volume at all, kept with no word.)
+      // (Only straight between the profiles: one along a curve can measure no volume as made and still be sound once
+      // checked over.)
+      if (genOf(f) >= 2 && !f.guide && !f.closed && !f.rails?.length && !f.connections?.length) {
+        const [lo, hi] = shape.boundingBox.bounds as [Vec3, Vec3];
+        const size = Math.max(1e-9, len(sub(hi, lo)));
+        if (Math.abs(quickVolume(shape)) < size ** 3 * 1e-9) throw new Error("The loft folds through itself between these profiles and has no inside - turn the profiles to face the same way, or add one between them");
+      }
       combine(f.id, f.mode, f.target, shape, false, ctx);
       return;
     }
@@ -2554,7 +2687,14 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           }
         }
         // (Plain rounds and bevels only: the others are built on whole edges, each in its own way.)
+        const NEW = genOf(f) >= 1;
+        blendNow = NEW;
         const plainAsked = (f.type === "fillet" && !f.g2 && !f.chord && !(f.radius2 !== undefined && f.radius2 > 0 && Math.abs(f.radius2 - f.radius) > 1e-9)) || (f.type === "chamfer" && !(f.distance2 !== undefined && f.distance2 > 0) && !chamferAngle(f));
+        // A plain round on a closed edge - a bore's rim - wider than the flat ring round it nearly all the way round:
+        // not asked of the kernel. It has no face there to run the round out on, and asked all the same it broke
+        // down (a hinge barrel's bore, 2.4 of wall round it, its rim rounded 2.5). The app's own round is made instead.
+        const ringTooNarrow = (b: Shape3D, list: Edge[]): boolean =>
+          NEW && plainAsked && f.type === "fillet" && list.some((e) => e.geomType === "CIRCLE" && dist(e.startPoint.toTuple() as Vec3, e.endPoint.toTuple() as Vec3) < 1e-7 && overrun(b, [e], f.radius, false) >= 0.75);
         // (Set where the round below is the kernel's own that no check passed, kept for want of any other.)
         let lastResort = false;
         // The round (or bevel) of these edges on this body, by every way there is - or the reason it can't be.
@@ -2630,7 +2770,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // before the next edge is worked on it.)
         const one = (b: Shape3D, list: Edge[]): Shape3D => {
           let last: unknown = null;
-          for (const k of [...(plainKind && takesWholeFace(b, list, f.radius, f.type === "chamfer") ? [] : [1]), 1 - 1e-6, 1 - 1e-5, 1 - 1e-4, 1 - 1e-3]) {
+          for (const k of ringTooNarrow(b, list) ? [] : [...(plainKind && takesWholeFace(b, list, f.radius, f.type === "chamfer") ? [] : [1]), 1 - 1e-6, 1 - 1e-5, 1 - 1e-4, 1 - 1e-3]) {
             try {
               const r = f.radius * k;
               const got = flatSplinesPlain((f.type === "fillet" ? b.fillet(r, (finder) => finder.inList(list)) : b.chamfer(r, (finder) => finder.inList(list))) as Shape3D);
@@ -2679,6 +2819,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           const plain = plainKind;
           // (Exactly a face's whole width: not asked of the kernel - see takesWholeFace. A hair less, below.)
           if (plain && takesWholeFace(body, edges, f.radius, f.type === "chamfer")) throw new Error("kernel: the whole width of a face");
+          if (ringTooNarrow(body, edges)) throw new Error("kernel: wider than the face all round");
           const runs = plain ? edgesApart(body, edges) : null;
           result = (runs && oneAfterAnother(body, runs, (b, list) => (f.type === "fillet" ? b.fillet(f.radius, (finder) => finder.inList(list)) : b.chamfer(f.radius, (finder) => finder.inList(list))) as Shape3D)) ?? edge(f.radius);
         } catch (err) {
@@ -2697,7 +2838,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           // size makes those.)
           // (Each of the smaller sizes makes rounds that none of the others makes, so all of them are asked, in that
           // order, the likeliest first.)
-          for (const k of noEdgesToRound(err) ? [] : [1 - 1e-6, 1 - 1e-5, 1 - 1e-4, 1 - 1e-3, 1 - 3e-3]) {
+          for (const k of noEdgesToRound(err) || ringTooNarrow(body, edges) ? [] : [1 - 1e-6, 1 - 1e-5, 1 - 1e-4, 1 - 1e-3, 1 - 3e-3]) {
             if (k === 1 - 3e-3 && plainKind && !takesWholeFace(body, edges, f.radius, f.type === "chamfer", 1e-2)) break;
             try {
               result = edge(f.radius * k);
@@ -2798,6 +2939,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
                   // Where an inside edge and outside ones end in one point, the two rounds are left meeting in a
                   // pointed crease: that corner cut out and closed with one smooth patch. (Kept only where every
                   // such corner takes its patch: a body with some corners patched and some not reads as broken.)
+                  // (Rounds only. Two bevels meet in flat faces and plain edges as they are; a rounded patch there
+                  // is a blob on a flat bevel, and stood out past the body's own faces.)
+                  if (f.type === "fillet" || !NEW)
                   try {
                     const P3 = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
                     const tolC = sizeOf(body) * 1e-6;
@@ -2899,7 +3043,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
               if (!sane(exact) || pinchedEdges(exact) > pinchedEdges(body)) broken = true;
               else {
                 result = exact;
-                editNotes.push(wrong ? "The round was built exactly by the app: the kernel's own came out broken here." : "The round was too big for a face beside it, so it cuts on through that face's far edge (still exactly round).");
+                // (Said as too big only where it is: an outline with inside and outside corners, rounded 0.4 with
+                // 5 of room on every face, was said to be too big for a face beside it.)
+                editNotes.push(wrong ? "The round was built exactly by the app: the kernel's own came out broken here." : overrun(body, edges, f.radius, false) > 0 ? "The round was too big for a face beside it, so it cuts on through that face's far edge (still exactly round)." : "The round was built exactly by the app: the kernel could not make it here.");
               }
             } catch (err) {
               if (isFault(err)) throw err;
@@ -2916,7 +3062,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
                 const wedge = wedgeTaken();
                 if (sane(exact) && looseness(exact) <= Math.max(sizeOf(body) * 5e-4, looseness(body) * 1.05) && wedge > 0 && v0 - v2 > 0.6 * wedge && v0 - v2 < 1.5 * wedge) {
                   result = exact;
-                  editNotes.push("The bevel was cut exactly by the app: the kernel could not make it here.");
+                  editNotes.push(overrun(body, edges, f.radius, true) > 0 ? "The bevel was too big for a face beside it, so it cuts on through that face's far edge." : "The bevel was cut exactly by the app: the kernel could not make it here.");
                   break;
                 }
               } catch (err) {
@@ -2998,13 +3144,40 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           result = asGiven;
           lastResort = true;
         }
+        // A bevel nothing above has made - on an inside corner the kernel will not bevel, on a round edge between a
+        // flat face and a cylinder (a bore's rim, a boss's foot), or wider than a face beside it: built from its own
+        // section as the app's round is, so it cuts on through that face's far edge. (A hole 2 from a plate's side
+        // took a round of 2.5 on its rim, and a bevel of 2.5 was refused.) Outside edges alone or inside ones
+        // alone, and only what takes the right way about what such a bevel takes: no more than its wedges (half as
+        // much again along a round edge, whose wedge is longer on one side), and no less than half of them unless
+        // a face beside it is narrower than the bevel.
+        // (Also in place of the kernel's own that no check passed, where that one is not whole.)
+        if (NEW && (!result || (lastResort && !isHealthy(healthOf(result)))) && f.type === "chamfer" && plainKind && (turns.every((t) => t === 1) || turns.every((t) => t === -1)))
+          try {
+            const exact = flatSplinesPlain(blendFillet(body, edges, f.radius, false, true));
+            const [v0, v2] = [volumeOf(body), volumeOf(exact)].map(Math.abs);
+            const taken = turns[0] === 1 ? v0 - v2 : v2 - v0;
+            const wedge = wedgeTaken();
+            const past = overrun(body, edges, f.radius, true) > 0;
+            const most = edges.every((e) => e.geomType === "LINE") ? 1.05 : 1.5;
+            if (sane(exact) && wedge > 0 && taken > 0 && taken < most * wedge && (past || taken > 0.5 * wedge) && pinchedEdges(exact) <= pinchedEdges(body) && hairThin(exact) <= hairThin(body) && looseness(exact) <= Math.max(sizeOf(body) * 5e-4, looseness(body) * 1.05)) {
+              result = exact;
+              lastResort = false;
+              editNotes.push(past ? "The bevel was too big for a face beside it, so it cuts on through that face's far edge." : "The bevel was cut exactly by the app: the kernel could not make it here.");
+            }
+          } catch (err) {
+            if (isFault(err)) throw err;
+          }
         if (result && f.type === "fillet" && !f.g2 && (f.setback ?? 0) > 0) result = setbackCorners(result, edges, f.setback!, f.radius * Math.max(1, r2 ? r2 / f.radius : 1));
         if (!result) {
           const what = f.type === "fillet" ? "radius" : "distance";
           // No corner there at all: the faces either side run smoothly into each other (the lines between a
           // freeform's patches, where a round already ends). Said as that - "too big" sent people to try smaller.
           if (edges.every((e) => smoothEdge(body, e))) throw new Error(`${edges.length > 1 ? "Those edges are" : "That edge is"} smooth already: the faces either side run into each other with no corner to ${f.type === "fillet" ? "round" : "cut"}. Pick an edge with a corner.`);
-          throw new Error(`That ${f.type} doesn't fit here - the ${what} is too big for the faces around ${edges.length > 1 ? "those edges" : "that edge"}. Try a smaller ${what}.`);
+          // (With the size a face beside the edges has room for, where a flat one is narrower than what was asked.)
+          const fits = plainKind ? roomBeside(body, edges, f.radius, f.type === "chamfer") : null;
+          const upTo = fits === null ? "" : ` A face beside ${edges.length > 1 ? "them" : "it"} has room for about ${+(fits >= 1 ? fits.toFixed(1) : fits.toPrecision(2))}.`;
+          throw new Error(`That ${f.type} doesn't fit here - the ${what} is too big for the faces around ${edges.length > 1 ? "those edges" : "that edge"}. Try a smaller ${what}.${upTo}`);
         }
         return result;
         };
@@ -3025,7 +3198,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         };
         let result: Shape3D | null = null;
         let seamless = false;
-        const away = plainAsked ? seamsAway(body, edges) : null;
+        const away = plainAsked && !ringTooNarrow(body, edges) ? seamsAway(body, edges) : null;
         if (away && !kernelClean())
           try {
             const made = attempt(away.body, away.edges);
@@ -3063,24 +3236,203 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           const setback = f.type === "fillet" && (f.setback ?? 0) > 0;
           const run = plainAsked && !setback && (why || lastResort) ? smoothRun(body, edges, (e) => !smoothEdge(body, e)) : null;
           const bevel = f.type === "chamfer";
-          if (run && !edges.every((e) => smoothEdge(body, e)) && !roundsCollide(body, run, f.radius, bevel))
+          if (run && !edges.every((e) => smoothEdge(body, e)) && !roundsCollide(body, run, f.radius, bevel)) {
+            const r = takesWholeFace(body, run, f.radius, bevel) ? f.radius * (1 - 1e-6) : f.radius;
+            const turns = edges.map((e) => edgeTurn(body, e));
+            const v0 = Math.abs(volumeOf(body));
+            // (The kernel's own; and where that is not made or not clean, the app's own exact one - a boss whose side
+            // just reaches the plate's side: its foot is two arcs, and one of them was picked. That one only along
+            // the edges that turn the way the picked ones do: the plate's own top edge runs on smoothly from the
+            // foot where they touch, and is an outside corner where the foot is an inside one.)
+            const alike = run.filter((e) => edges.some((x) => x.isSame(e)) || turns.includes(edgeTurn(body, e)));
+            const ways: [Edge[], () => Shape3D][] = [...(ringTooNarrow(body, run) ? [] : [[run, () => (bevel ? body.chamfer(r, (finder) => finder.inList(run)) : body.fillet(r, (finder) => finder.inList(run))) as Shape3D] as [Edge[], () => Shape3D]]), ...(NEW && alike.length > edges.length ? [[alike, () => flatSplinesPlain(blendFillet(body, alike, f.radius, false, bevel))] as [Edge[], () => Shape3D]] : [])];
+            for (const [run, way] of ways)
+              try {
+                const all = way();
+                const v1 = Math.abs(volumeOf(all));
+                const side = turns.every((t) => t === 1) ? v1 < v0 : turns.every((t) => t === -1) ? v1 > v0 : true;
+                if (side && isHealthy(healthOf(all)) && subShapes(all, "SOLID").length === subShapes(body, "SOLID").length && looseness(all) <= Math.max(sizeOf(body) * 1e-4, looseness(body) * 1.05)) {
+                  const n = run.length - edges.length;
+                  editNotes.length = notesBefore;
+                  editNotes.push(`The ${bevel ? "bevel" : "round"} was carried on along ${n} more edge${n > 1 ? "s" : ""} that ${n > 1 ? "run" : "runs"} on smoothly from ${edges.length > 1 ? "those" : "the one"} picked: it could not stop where they meet.`);
+                  result = all;
+                  why = null;
+                  break;
+                }
+              } catch (err) {
+                if (isFault(err)) throw err;
+              }
+          }
+          // Refused as both rims of a wall thinner than two rounds, and no other way made it: made as big as the wall
+          // allows - the wall's top rounded right over, half its thickness - which is what such a pick is after.
+          // Said in a note, with the size.
+          const fit = NEW && why instanceof Error && /too narrow for both/.test(why.message) && plainAsked && f.type === "fillet" && !widestOnWall ? rimsFit(body, edges, f.radius) : null;
+          // (Not where the wall allows less than an eighth of what was asked: 5 asked on a plate 1 thick is not a
+          // round of 0.5 meant - the size, or the thickness, is what is off, and the refusal says so.)
+          if (fit !== null && fit > 1e-3 && fit < f.radius && fit >= f.radius / 8) {
+            const notesAt = editNotes.length;
+            widestOnWall = true;
             try {
-              const r = takesWholeFace(body, run, f.radius, bevel) ? f.radius * (1 - 1e-6) : f.radius;
-              const turns = edges.map((e) => edgeTurn(body, e));
-              const v0 = Math.abs(volumeOf(body));
-              const all = (bevel ? body.chamfer(r, (finder) => finder.inList(run)) : body.fillet(r, (finder) => finder.inList(run))) as Shape3D;
-              const v1 = Math.abs(volumeOf(all));
-              const side = turns.every((t) => t === 1) ? v1 < v0 : turns.every((t) => t === -1) ? v1 > v0 : true;
-              if (side && isHealthy(healthOf(all)) && subShapes(all, "SOLID").length === subShapes(body, "SOLID").length && looseness(all) <= Math.max(sizeOf(body) * 1e-4, looseness(body) * 1.05)) {
-                const n = run.length - edges.length;
-                editNotes.length = notesBefore;
-                editNotes.push(`The ${bevel ? "bevel" : "round"} was carried on along ${n} more edge${n > 1 ? "s" : ""} that ${n > 1 ? "run" : "runs"} on smoothly from ${edges.length > 1 ? "those" : "the one"} picked: it could not stop where they meet.`);
-                result = all;
+              const one = new Map(bodies);
+              one.set(bodyId, given);
+              await apply({ ...f, edges: refs, radius: fit }, { ...ctx, bodies: one });
+              blendNow = NEW;
+              const got = one.get(bodyId)!;
+              if (!shapeValid(got) || !isHealthy(healthOf(got)) || blendFlaw(body, got, null, true)) throw new Error("not a body to keep");
+              bodies.set(bodyId, got);
+              editNotes.push(`The round was made as large as the wall allows (${+fit.toFixed(3)}): both rims of a wall were picked, and it is too thin for two rounds of ${+f.radius.toFixed(3)}.`);
+              continue;
+            } catch (err) {
+              if (isFault(err)) throw err;
+              editNotes.length = notesAt;
+            } finally {
+              widestOnWall = false;
+              roundedEdges.set(f.id, rounded);
+            }
+          }
+          // Refused, and it is one straight edge between a flat face and a cylinder that runs along it (a flat
+          // milled on a shaft, a bar lying in a block): the round or bevel has one cross-section all along, so
+          // it is built from that - see sectionBlend. It gets the last look below like any other.
+          if (NEW && why && plainAsked && !f.g2 && edges.length === 1 && edges[0].geomType === "LINE")
+            try {
+              const own = sectionBlend(body, edges[0], f.radius, f.type === "chamfer");
+              if (own && shapeValid(own) && isHealthy(healthOf(own)) && subShapes(own, "SOLID").length === subShapes(body, "SOLID").length && pinchedEdges(own) <= pinchedEdges(body)) {
+                result = own;
                 why = null;
+                editNotes.push(`The ${f.type === "fillet" ? "round was built" : "bevel was cut"} exactly by the app: the kernel could not make it here.`);
               }
             } catch (err) {
               if (isFault(err)) throw err;
             }
+          // Refused, with more than one edge picked: the edges at fault are looked for and the others built, so a
+          // pick of twenty edges is not lost to two of them. First the ones with no room beside them, by measure
+          // (a flat face beside one narrower than the size, or two either side of a face too narrow for both);
+          // then, where that does not build either, by halves. Each try is the whole step over again on fewer
+          // edges, so no more than eight of them. The edges left out are said in a note and
+          // handed on (stepEdges) for the page to show. Only here, where the step failed: one that builds whole
+          // never comes this way. (And only where every picked edge is a line, an arc or an ellipse between flat and
+          // plainly round faces: asked over and over for rounds along freeform faces and thread flanks, the kernel
+          // broke down altogether on one pick in ten - a refusal is better than that.)
+          const plainPick = () =>
+            edges.every((e) => ["LINE", "CIRCLE", "ELLIPSE"].includes(e.geomType) && facesBeside(body, e).every((fc) => ["PLANE", "CYLINDRE", "CONE", "SPHERE", "TORUS"].includes(fc.geomType)));
+          if (NEW && why && plainAsked && !leavingOut && !widestOnWall && !nudgingBlend && picked.length > 1 && plainPick()) {
+            const bevel = f.type === "chamfer";
+            const lineOf = (e: Edge): Vec3[] => Array.from({ length: 9 }, (_, k) => e.pointAt(k / 8).toTuple() as Vec3);
+            const narrow = new Set<number>();
+            try {
+              const paired = roundsCollide(body, edges, f.radius, bevel) ? rimsPaired(body, edges, f.radius, bevel) : null;
+              found.forEach((e, i) => {
+                if (e && (paired?.has(e) || roomBeside(body, [e], f.radius, bevel) !== null)) narrow.add(i);
+              });
+            } catch (err) {
+              if (isFault(err)) throw err;
+            }
+            const all = picked.map((_, i) => i).filter((i) => !!found[i]);
+            let tries = 0;
+            let built: { keep: number[]; shape: Shape3D; notes: string[] } | null = null;
+            const notesAt = editNotes.length;
+            const builds = async (keep: number[], last = false): Promise<boolean> => {
+              // (The eighth try is kept for the halves that built apart, put together. Counted, never timed: a
+              // limit in seconds would leave out more edges on a slow phone than on the computer the project
+              // was made on, and the same project must build the same body everywhere.)
+              if (!keep.length || tries >= (last ? 8 : 7)) return false;
+              tries++;
+              leavingOut = true;
+              try {
+                const one = new Map(bodies);
+                one.set(bodyId, given);
+                await apply({ ...f, edges: keep.map((i) => picked[i]) }, { ...ctx, bodies: one });
+                blendNow = NEW;
+                const got = one.get(bodyId)!;
+                if (got === given) return false;
+                // (Held to more than a whole pick is: sound, and no edge too short to see whatever the faces
+                // beside it - what is built in place of a refusal must not be a body to refuse later.)
+                if (!shapeValid(got) || !isHealthy(healthOf(got)) || subShapes(got, "SOLID").length !== subShapes(body, "SOLID").length || blendFlaw(body, got, null, true)) return false;
+                if (!built || keep.length > built.keep.length) built = { keep, shape: got, notes: editNotes.slice(notesAt) };
+                return true;
+              } catch (err) {
+                if (isFault(err)) throw err;
+                return false;
+              } finally {
+                leavingOut = false;
+                editNotes.length = notesAt;
+                stepEdges.length = 0;
+                roundedEdges.set(f.id, rounded);
+              }
+            };
+            const rest = all.filter((i) => !narrow.has(i));
+            let byMeasure = false;
+            if (narrow.size && rest.length) byMeasure = await builds(rest);
+            // (The edges with no room stay out: of a wall's two rims, neither is built alone in the other's place.
+            // Where every picked edge is one of those, the step is refused as it was.)
+            if (!byMeasure && rest.length > 1) {
+              // By halves: the most edges of `list` that build together, as far as the tries go.
+              const most = async (list: number[]): Promise<number[]> => {
+                if (list.length < 2) return [];
+                const half = list.length >> 1;
+                const [a, b] = [list.slice(0, half), list.slice(half)];
+                const [okA, okB] = [await builds(a), await builds(b)];
+                const kept = [...(okA ? a : await most(a)), ...(okB ? b : await most(b))];
+                return kept;
+              };
+              const kept = await most(rest);
+              // (The halves that build apart, together: one more try, unless that is one already made.)
+              if (kept.length && !(built as { keep: number[] } | null)?.keep.every((i) => kept.includes(i) && (built as any).keep.length === kept.length)) await builds(kept, true);
+            }
+            let done = built as { keep: number[]; shape: Shape3D; notes: string[] } | null;
+            // (Found by halves, with no reason to give, and more edges left out than built: that is not the step
+            // that was asked for with a few edges missing - refused as it was.)
+            if (done && !byMeasure && all.length - done.keep.length > done.keep.length) done = null;
+            if (done) {
+              const out = all.filter((i) => !done.keep.includes(i));
+              bodies.set(bodyId, done.shape);
+              editNotes.push(...done.notes);
+              const n = out.length;
+              const kind = f.type === "fillet" ? "round" : "bevel";
+              // Those left out all both rims of thin walls: they are rounded right over too, as they are when picked
+              // alone, on the body the others were rounded on. (They were left out, the rest rounded, and the note
+              // said there was no room - a wall's two rims and a channel's bottom edge picked together.)
+              const wall = genOf(f) >= 2 && byMeasure && f.type === "fillet" ? rimsFit(body, out.map((i) => found[i]!), f.radius) : null;
+              if (wall !== null && wall > 1e-3 && wall < f.radius && wall >= f.radius / 8) {
+                const notesAt2 = editNotes.length;
+                widestOnWall = true;
+                leavingOut = true;
+                try {
+                  const one = new Map(bodies);
+                  await apply({ ...f, edges: out.map((i) => picked[i]), radius: wall }, { ...ctx, bodies: one });
+                  blendNow = NEW;
+                  const got = one.get(bodyId)!;
+                  if (got === done.shape || !shapeValid(got) || !isHealthy(healthOf(got)) || subShapes(got, "SOLID").length !== subShapes(body, "SOLID").length || blendFlaw(done.shape, got, null, true)) throw new Error("not a body to keep");
+                  bodies.set(bodyId, got);
+                  editNotes.length = notesAt2;
+                  const k = done.keep.length;
+                  editNotes.push(`The rims of the wall were rounded right over, as large as the wall allows (${+wall.toFixed(3)}): it is too thin for two rounds of ${+f.radius.toFixed(3)}. The other${k > 1 ? "s were" : " was"} rounded at ${+f.radius.toFixed(3)}.`);
+                  continue;
+                } catch (err) {
+                  if (isFault(err)) throw err;
+                  editNotes.length = notesAt2;
+                  bodies.set(bodyId, done.shape);
+                } finally {
+                  widestOnWall = false;
+                  leavingOut = false;
+                  stepEdges.length = 0;
+                  roundedEdges.set(f.id, rounded);
+                }
+              }
+              editNotes.push(
+                byMeasure
+                  ? `${n} edge${n > 1 ? "s were" : " was"} left out: there is no room beside ${n > 1 ? "them" : "it"} for a ${kind} of ${+f.radius.toFixed(3)}. The other${done.keep.length > 1 ? "s were" : " was"} ${kind === "round" ? "rounded" : "bevelled"}.`
+                  : `${n} edge${n > 1 ? "s were" : " was"} left out: the ${kind} could not be built along ${n > 1 ? "them" : "it"} at ${+f.radius.toFixed(3)}. The other${done.keep.length > 1 ? "s were" : " was"} ${kind === "round" ? "rounded" : "bevelled"}.`,
+              );
+              for (const i of out) stepEdges.push(lineOf(found[i]!));
+              continue;
+            }
+            // (Refused all the same: the edges with no room beside them are the ones to show.)
+            for (const i of narrow) stepEdges.push(lineOf(found[i]!));
+          } else if (NEW && why && plainAsked && !leavingOut && !widestOnWall && !nudgingBlend && edges.length === 1) {
+            // (One edge, refused: that is the one to show.)
+            stepEdges.push(Array.from({ length: 9 }, (_, k) => edges[0].pointAt(k / 8).toTuple() as Vec3));
+          }
           if (why) throw why;
         }
         let made = flatSplinesPlain(result!);
@@ -3091,6 +3443,129 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           } catch (err) {
             if (isFault(err)) throw err;
           }
+        // The last look at what is handed over. A body that reaches past the one it was made on, or with an edge
+        // too short to see that the body did not have, is a wrong body the kernel calls sound: the app's own exact
+        // round or bevel is taken in its place where that comes out without either (a rib 2.5 wide, its top edge
+        // rounded 2.5: the kernel's, asked a hair less, left edges 0.0000025 long), and else the step is refused
+        // with what is wrong. A refusal can be acted on; a wrong body is found out later, when another step fails.
+        // (And one that takes or adds far more than its edges account for, where that is plain to work out - straight
+        // edges between flat faces: twice each corner's own section along it, and half a cube of the size for where
+        // each ends. A block's end edge, 6 of it free beside a bar lying on the block, bevelled 11: the whole end was
+        // cut off, bar and all.)
+        let most: number | null = null;
+        if (plainAsked && edges.every((e) => e.geomType === "LINE"))
+          try {
+            let sum = 0;
+            let plain = true;
+            for (const e of edges) {
+              const two = facesBeside(body, e);
+              const ends = [e.startPoint.toTuple() as Vec3, e.endPoint.toTuple() as Vec3];
+              const along = norm(sub(ends[1], ends[0]));
+              const tolE = 1e-6 * Math.max(1, e.length);
+              // (Nothing running smoothly on from either end, straight or curved, that was not picked too: the kernel
+              // carries a round along such an edge, and what it takes is then more than the picked edges'.)
+              const runsOn = body.edges.some((x) => {
+                if (getOC().BRep_Tool.Degenerated(x.wrapped) || edges.some((y) => y.isSame(x))) return false;
+                const xs = [x.startPoint.toTuple() as Vec3, x.endPoint.toTuple() as Vec3];
+                return xs.some((q, at) => ends.some((p) => dist(p, q) < tolE) && Math.abs(dot(norm(x.tangentAt(at).toTuple() as Vec3), along)) > 0.99);
+              });
+              if (runsOn || two.length !== 2 || !two.every((fc) => fc.geomType === "PLANE") || edgeTurn(body, e) === 0) {
+                plain = false;
+                break;
+              }
+              const [n1, n2] = two.map((fc) => norm(fc.normalAt(e.pointAt(0.5)).toTuple() as Vec3));
+              const phi = Math.acos(Math.max(-1, Math.min(1, dot(n1, n2))));
+              sum += e.length * f.radius * f.radius * (f.type === "fillet" ? Math.tan(phi / 2) - phi / 2 : 0.5 * Math.sin(phi));
+            }
+            if (plain && Number.isFinite(sum) && sum > 0) most = 2 * sum + 0.5 * edges.length * Math.pow(f.radius, 3);
+          } catch (err) {
+            if (isFault(err)) throw err;
+          }
+        // (The short edges looked for only where the faces beside the picked edges are flat, plainly round, or a
+        // drawn curve pushed straight out or turned round an axis: the
+        // kernel's rounds along freeform faces end in short edges as a matter of course - a mouse's rim, a drill
+        // housing's edges - and later steps are built on those every day.)
+        const shortToo = edges.every((e) => facesBeside(body, e).every((fc) => ["PLANE", "CYLINDRE", "CONE", "SPHERE", "TORUS", "EXTRUSION_SURFACE", "REVOLUTION_SURFACE"].includes(fc.geomType)));
+        const flaw = NEW ? blendFlaw(body, made, most, shortToo) : null;
+        if (flaw) {
+          let instead: Shape3D | null = null;
+          if (plainAsked)
+            try {
+              const exact = flatSplinesPlain(blendFillet(body, edges, f.radius, false, f.type === "chamfer"));
+              const [v0, v1, v2] = [body, made, exact].map((sh) => Math.abs(volumeOf(sh)));
+              // (The same round: what it takes within a twentieth of what the kernel's took.)
+              // (Or, where the kernel's took far too much, whatever is within what the edges account for.)
+              if (isHealthy(healthOf(exact)) && subShapes(exact, "SOLID").length === subShapes(body, "SOLID").length && !blendFlaw(body, exact, most, shortToo) && (flaw === "much" || Math.abs(v2 - v1) <= 0.05 * Math.abs(v1 - v0) + 1e-9 * v0)) instead = exact;
+            } catch (err) {
+              if (isFault(err)) throw err;
+            }
+          // (One straight edge between a flat face and a cylinder along it: from its cross-section, see sectionBlend.
+          // What that adds or takes is checked there against the section itself, so it is not held to the kernel's.)
+          if (!instead && plainAsked && !f.g2 && edges.length === 1 && edges[0].geomType === "LINE")
+            try {
+              const own = sectionBlend(body, edges[0], f.radius, f.type === "chamfer");
+              if (own) {
+                const exact = flatSplinesPlain(own);
+                if (isHealthy(healthOf(exact)) && subShapes(exact, "SOLID").length === subShapes(body, "SOLID").length && !blendFlaw(body, exact, most, shortToo)) instead = exact;
+              }
+            } catch (err) {
+              if (isFault(err)) throw err;
+            }
+          // (A hair's edge left: the same step a little smaller, then a little bigger - two thousandths, nothing to
+          // see or measure on a print - where that leaves the face a real strip or takes it whole.)
+          // (Whatever time the step has taken: tried on a quick computer only, the same project would be built
+          // there and refused on a slow phone.)
+          // (Generation 2 on: how the hair's length goes with the size, for each of the two tries - see below.)
+          const NEW2 = genOf(f) >= 2;
+          const hairOf = (sh: Shape3D): number => Math.min(...sh.edges.filter((e) => !getOC().BRep_Tool.Degenerated(e.wrapped)).map((e) => e.length).filter((l) => l > 1e-9));
+          const hairs: number[] = [];
+          if (!instead && flaw === "tiny" && plainAsked && !nudgingBlend)
+            for (const k of [1 - 2e-3, 1 + 2e-3]) {
+              const notesAt = editNotes.length;
+              nudgingBlend = true;
+              try {
+                const one = new Map(bodies);
+                one.set(bodyId, given);
+                await apply({ ...f, edges: refs, radius: f.radius * k }, { ...ctx, bodies: one });
+                blendNow = NEW;
+                const got = one.get(bodyId)!;
+                if (NEW2 && got !== given) hairs.push(hairOf(got) / hairOf(made) / k);
+                // (The same shape a hair smaller or bigger: what it takes within a fiftieth of what the first took.)
+                const [v0, v1, v2] = [body, made, got].map((sh) => Math.abs(volumeOf(sh)));
+                if (!blendFlaw(body, got, most, shortToo) && Math.abs(v2 - v1) <= 0.02 * Math.abs(v1 - v0)) {
+                  instead = got;
+                  editNotes.push(`The ${f.type === "fillet" ? "round" : "bevel"} was made a hair ${k < 1 ? "smaller" : "bigger"} (${+(f.radius * k).toFixed(4)}): at exactly ${+f.radius.toFixed(4)} it takes all but a hair of a face beside it.`);
+                }
+              } catch (err) {
+                if (isFault(err)) throw err;
+                editNotes.length = notesAt;
+              } finally {
+                nudgingBlend = false;
+                roundedEdges.set(f.id, rounded);
+              }
+              if (instead) break;
+            }
+          // A short edge that grows and shrinks with the size, in step with it, is not what is left of a face taken all
+          // but a hair: it is where bevels on faces that do not meet square come together at a corner (a wall leaning
+          // 3 degrees, every edge of its side bevelled 1, leaves edges 0.002 long there at any size). The body is as
+          // asked, and was refused with "try a slightly bigger or smaller distance", which never helped.
+          if (!instead && NEW2 && flaw === "tiny" && hairs.length === 2 && hairs.every((q) => Math.abs(q - 1) < 2e-4)) instead = made;
+          // (Inside those two tries: the body built, hair and all, for the try to measure.)
+          if (!instead && NEW2 && flaw === "tiny" && nudgingBlend) instead = made;
+          if (!instead) {
+            const what = f.type === "fillet" ? "radius" : "distance";
+            throw new Error(
+              flaw === "grew"
+                ? `That ${f.type} came out standing past the body's own faces here - try a smaller ${what}, or fewer edges at once.`
+                : flaw === "pinched"
+                ? `That ${f.type} would leave the body pinched to nothing along an edge - try a smaller ${what}.`
+                : flaw === "much"
+                ? `That ${f.type} came out ${f.type === "fillet" ? "changing" : "cutting"} far more than ${edges.length > 1 ? "those edges" : "that edge"} - it runs into something at ${edges.length > 1 ? "their" : "its"} end. Try a smaller ${what}.`
+                : `That ${f.type} takes all but a hair of a face beside it, which leaves edges too short to build on - try a slightly bigger or smaller ${what}.`,
+            );
+          }
+          made = instead;
+        }
         bodies.set(bodyId, made);
       }
       return;
@@ -3100,7 +3575,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // (0 thick: the kernel was asked for walls of nothing and worked at it for over 20 minutes.)
       if (!(Math.abs(f.thickness) > 1e-6)) throw new Error("The wall thickness must be more than 0");
       const body = need(bodies, f.body);
-      let faces = f.faces.map((r) => resolveFace(body, r));
+      let faces = NEW1 ? linkedOpenings(f, body, f.faces.map((r) => resolveFace(body, r)), ctx) : f.faces.map((r) => resolveFace(body, r));
       shellSources.set(f.id, wallSources(body));
       // Every face picked (a ball's one round face) leaves no wall to keep: hollow it sealed instead.
       if (faces.length && body.faces.every((g) => faces.some((h) => h.isSame(g)))) {
@@ -3164,7 +3639,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // (The quick checks first: measuring the volume of a way that came out
       // wrong took 6.6 s in a split box's shell, the hair-thin faces that
       // turned it down a fifth of a second.)
-      const good = (s: Shape3D | null): s is Shape3D => !!s && shapeValid(s) && openEdges(s).length <= gaps && fine(s) && hollowed(s) && wallsStand(body, s, kept, t) && hollowInside(body, s, kept, t);
+      const good = (s: Shape3D | null): s is Shape3D => !!s && shapeValid(s) && openEdges(s).length <= gaps && fine(s) && hollowed(s) && wallsStand(body, s, kept, t) && hollowInside(body, s, kept, t) && (!NEW1 || !faces.length || openedHollow(body, s, kept, t));
       // The ways there are, in turn: in one step (no face picked: that gives
       // only the inner core back - a battery case came out solid); hollowed
       // with an offset copy of the body, the openings cut through (many-faced
@@ -3195,6 +3670,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // cut-out grown on its own: where two of them are closer than two walls
         // (a pocket 1.7 mm from a hole, 1 mm walls) offsetting the whole body fails.
         () => shellByOffset(body, faces, t, true),
+        // ...and the body first carried on out through each opened face (two walls), so the hollow made by offsetting
+        // it reaches out through the opening: where the body behind an opened face is thinner than two walls, the
+        // hollow of the body offset as it is was empty there.
+        () => (NEW1 ? shellByOffset(body, faces, t, false, true) : null),
       ];
       let out: Shape3D | null = null;
       // (Hollow, but torn or broken: put right below, if nothing better comes -
@@ -3245,6 +3724,22 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         if (square && t >= most * (1 - 1e-9)) throw new Error(`Walls ${+t.toFixed(4)} mm thick leave no room inside: the body is ${+across.toFixed(4)} mm across${most < across ? "" : ", open on one side,"} there - make them thinner than ${+most.toFixed(4)} mm`);
       }
       if (!out) throw new Error(!rough ? "Shell didn't work on this shape (try a smaller thickness)" : loose ? `${WALLS_CLASH} - or what is cut into the opened face would be left standing loose (open another face)` : WALLS_CLASH);
+      // (What stood between two opened faces taken away, the walls left may be apart: the top and bottom plates of a
+      // block with every side opened. Allowed to come apart then.)
+      const apart = NEW1 ? withoutPosts(body, out, faces, kept, t) : null;
+      // (Every side of a body with round sides opened - a cylinder, a D, a block with rounded corners: the walls come
+      // out as the top and bottom plates, apart, with no posts to take away. They were refused with "what is cut into
+      // it would be left standing loose", of a body with nothing cut into it.)
+      const plates =
+        !apart &&
+        NEW1 &&
+        distinctCount(out.wrapped, "SOLID") > distinctCount(body.wrapped, "SOLID") &&
+        kept.every((g) => g.geomType === "PLANE") &&
+        Math.abs(Math.abs(volumeOf(out)) - kept.reduce((n, g) => n + measureArea(g) * t, 0)) <= 1e-6 * Math.abs(volumeOf(out));
+      if (plates && genOf(f) < 2) throw new Error("Opening every side leaves the top and bottom as two loose plates - keep a side closed");
+      if (apart || plates) shellsApart.add(f.id);
+      else shellsApart.delete(f.id);
+      out = apart ?? out;
       if (f.other?.faces.length && Math.abs(f.other.thickness - t) > 1e-9) out = otherWalls(body, out, f.other.faces.map((r) => resolveFace(body, r)), t, f.other.thickness);
       bodies.set(f.body, out);
       return;
@@ -3281,8 +3776,30 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           }
           return g.map((x) => x.clone());
         };
+        // A body cut away whole, or all but dust: said, the same either way. (Cut exactly away it was refused as "The
+        // result is empty"; cut away but for a sliver a hundred-thousandth of a mm thin, the body was gone with no
+        // word, or kept as that sliver when the body cut was kept.)
+        const cut = (body: Shape3D, by: Shape3D[]): Shape3D => {
+          let o: Shape3D;
+          try {
+            o = cutAway(body, by);
+          } catch (err) {
+            if (genOf(f) >= 2 && !isFault(err) && errorText(err) === "The result is empty") throw new Error(CUT_WHOLE);
+            throw err;
+          }
+          if (genOf(f) >= 2 && (isEmpty(o) || !(Math.abs(volumeOf(o)) > Math.abs(volumeOf(body)) * 1e-6))) throw new Error(CUT_WHOLE);
+          return o;
+        };
+        // Two bodies the clearance was kept between: as far apart as it says, within a hundredth. (Round a plate with
+        // raised letters joined on, the kernel's grown body came back sound but without some of the letters' sides: the
+        // other body was left touching the letters, or half the clearance off them, with no word.)
+        const apart = (a: Shape3D, b: Shape3D) => {
+          if (genOf(f) < 2 || !(gap > 0) || isEmpty(a) || isEmpty(b)) return;
+          if (measureDistanceBetween(a, b) < gap * 0.99) throw new Error(NOT_GROWN.replace("@", String(+gap.toFixed(4))));
+        };
         if (from === "body") {
-          const out = cutAway(target, tools.flatMap((t) => grow(t, gap)));
+          const out = cut(target, tools.flatMap((t) => grow(t, gap)));
+          for (const t of tools) apart(out, t);
           // Nothing cut (the bodies only touch it, or are apart from it): said - they were taken away and the body
           // stayed as it was, without a word.
           if (Math.abs(volumeOf(out) - volumeOf(target)) <= Math.abs(volumeOf(target)) * 1e-9) editNotes.push(SUBTRACT_MISSED);
@@ -3293,7 +3810,8 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         }
         // The others give way: each cut by the body, grown by the gap.
         if (from === "tools") {
-          const outs = tools.map((t) => cutAway(t, grow(target, gap)));
+          const outs = tools.map((t) => cut(t, grow(target, gap)));
+          for (const o of outs) apart(o, target);
           outs.forEach((o, k) => bodies.set(toolIds[k], o));
           return;
         }
@@ -3322,8 +3840,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             }
             if (!isEmpty(early)) by.push(early);
           }
-          return by.length ? cutAway(b, by) : b;
+          return by.length ? cut(b, by) : b;
         });
+        for (let i = 0; i < now.length; i++) for (let j = i + 1; j < now.length; j++) apart(now[i], now[j]);
         now.forEach((s, k) => bodies.set(ids[k], s));
         return;
       }
@@ -3343,6 +3862,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         const before = f.op === "union" ? solids(target) + solids(tool) : 0;
         const prev = target;
         target = f.op === "union" ? target.fuse(tool) : f.op === "subtract" ? target.cut(tool) : target.intersect(tool);
+        // (Intersect with several bodies: nothing left in common after one of them is the empty result. The next one
+        // found no solid in it and said one of them was an open surface.)
+        if (f.op === "intersect" && (isEmpty(target) || !solids(target))) throw new Error("The result is empty: no space is inside all of these bodies at once - move them so they overlap");
         // A join that leaves a gap (a coil wound round a hollowed cowl: one
         // edge left open where the two met): the tolerant join closes it.
         if (f.op === "union") {
@@ -3762,6 +4284,8 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         const [lo, hi] = body.boundingBox.bounds as [Vec3, Vec3];
         depth = 0;
         for (const x of [lo[0], hi[0]]) for (const y of [lo[1], hi[1]]) for (const z of [lo[2], hi[2]]) depth = Math.max(depth, dot(sub([x, y, z], at), into));
+        // (Through every body in its way: past the far side of the farthest one the hole's line runs by.)
+        if (f.all) for (const [id, other] of bodies) if (id !== f.face.body && holeMeets(other, at, into, f.diameter / 2)) depth = Math.max(depth, holeMeets(other, at, into, f.diameter / 2)!);
         depth += Math.max(1, f.diameter);
       }
       const fault = holeFault(f, depth);
@@ -3773,6 +4297,18 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       if (!(volumeOf(body) - volumeOf(made) > 1e-9)) throw new Error("The hole is off the body there: nothing to drill into. Drag it onto the face.");
       if (pinchedEdges(made) > pinchedEdges(body)) editNotes.push(PINCHED_CUT);
       bodies.set(f.face.body, made);
+      // The other bodies in its way are drilled too (three parts stacked, one screw through them all: the hole stopped
+      // at the first part's far side, and each of the others wanted a hole of its own, lined up by hand).
+      if (f.all) {
+        for (const [id, other] of [...bodies]) {
+          if (id === f.face.body || holeMeets(other, at, into, f.diameter / 2) === null) continue;
+          const cut = other.cut(holeCutter(f, at, into, depth, Math.max(1e-3, f.diameter * 0.01))) as Shape3D;
+          // (A body the hole takes in whole - a pin under it, narrower than the hole: the step was refused with "That
+          // edit would leave nothing solid", of a body with its hole drilled.)
+          if (volumeOf(other) > 1e-9 && (isEmpty(cut) || !(Math.abs(volumeOf(cut)) > Math.abs(volumeOf(other)) * 1e-6))) throw new Error(HOLE_TAKES_BODY);
+          if (volumeOf(other) - volumeOf(cut) > 1e-9) bodies.set(id, cut);
+        }
+      }
       return;
     }
 
@@ -6242,7 +6778,30 @@ function threadTarget(body: Shape3D, f: Extract<Feature, { type: "thread" }>): F
 /** A thread's starts as a whole number from 1 to 8 (missing, or nonsense: 1). */
 const threadStarts = (n: number | undefined): number => (Number.isFinite(n) ? Math.max(1, Math.min(8, Math.round(n!))) : 1);
 
-export function threadFace(body: Shape3D, face: Face, pitch: number, left = false, like?: { t0: number; t1: number; anchor?: number; phase?: number; shallow?: number; c?: Vec3; a?: Vec3 }, used?: { phase?: number }, starts = 1): Shape3D {
+/**
+ * What a thread cut did, kept to cut the same thread again elsewhere: the points its checks looked at (the rings
+ * that must have the body under the groove's floor, the spots past each end and whether they were free), the groove
+ * it cut and the chamfer rings it took off the free ends.
+ */
+type ThreadPlan = { under: Vec3[][]; ends: { at: Vec3[]; free: boolean }[]; rings: Shape3D[] };
+/** Is none of these spots in the body? (Not known: no.) */
+function spotsFree(body: Shape3D, at: Vec3[]): boolean {
+  try {
+    return !insideOf(body, at, true).some(Boolean);
+  } catch {
+    return false;
+  }
+}
+/** Is some spot of this ring in the body? (Not known: yes.) */
+function ringUnder(body: Shape3D, ring: Vec3[]): boolean {
+  try {
+    return insideOf(body, ring, true).some(Boolean);
+  } catch {
+    return true;
+  }
+}
+
+export function threadFace(body: Shape3D, face: Face, pitch: number, left = false, like?: { t0: number; t1: number; anchor?: number; phase?: number; shallow?: number; c?: Vec3; a?: Vec3 }, used?: { phase?: number; cut?: Shape3D }, starts = 1, plan?: ThreadPlan): Shape3D {
   if (face.geomType !== "CYLINDRE") throw new Error("Threads go on round faces (a shank or a hole)");
   if (!(pitch > 0)) throw new Error("The pitch must be more than 0");
   // (Finer than any standard thread: it failed with "try a slightly different pitch".)
@@ -6304,13 +6863,8 @@ export function threadFace(body: Shape3D, face: Face, pitch: number, left = fals
         const th = (j * Math.PI) / 4;
         ring.push(add(add(cy.c, scale(a, t0 + ((t1 - t0) * k) / 6)), add(scale(side, rr * Math.cos(th)), scale(side2, rr * Math.sin(th)))));
       }
-      let under = true;
-      try {
-        under = insideOf(body, ring, true).some(Boolean);
-      } catch {
-        // (Not known: cut as before.)
-      }
-      if (!under) throw new Error("The thread's groove would cut right through the wall here - make the wall thicker or the pitch finer");
+      plan?.under.push(ring);
+      if (!ringUnder(body, ring)) throw new Error("The thread's groove would cut right through the wall here - make the wall thicker or the pitch finer");
     }
   }
   const freeAt = (t: number, way: number): boolean => {
@@ -6320,11 +6874,9 @@ export function threadFace(body: Shape3D, face: Face, pitch: number, left = fals
       const th = (k * Math.PI) / 3;
       at.push(add(add(cy.c, scale(a, t + way * 0.3 * pitch)), add(scale(side, rr * Math.cos(th)), scale(side2, rr * Math.sin(th)))));
     }
-    try {
-      return !insideOf(body, at, true).some(Boolean);
-    } catch {
-      return false;
-    }
+    const free = spotsFree(body, at);
+    plan?.ends.push({ at, free });
+    return free;
   };
   const res = threadCut(body, face, cy, a, pitch, left, inside, depth, tip, mouth, hm, t0, t1, like?.phase, used, like?.anchor, starts, flat);
   if (res) {
@@ -6337,9 +6889,11 @@ export function threadFace(body: Shape3D, face: Face, pitch: number, left = fals
       if (!freeAt(t, way)) continue;
       const n = specks(r);
       for (const more of [0, 0.1, 0.25]) {
-        const c = threadEndChamfer(r, cy.c, a, side, cy.r, tip, out, t, way, pitch, more);
+        const took: { ring?: Shape3D } = {};
+        const c = threadEndChamfer(r, cy.c, a, side, cy.r, tip, out, t, way, pitch, more, took);
         if (c && specks(c) <= n) {
           r = c;
+          if (took.ring) plan?.rings.push(took.ring);
           break;
         }
       }
@@ -6355,7 +6909,7 @@ export function threadFace(body: Shape3D, face: Face, pitch: number, left = fals
  * root (in to the minor diameter of a shank, out to the major of a hole), so
  * the groove's stopped end is cut away. Null when the cut goes wrong.
  */
-function threadEndChamfer(body: Shape3D, c: Vec3, a: Vec3, side: Vec3, r: number, tip: number, out: number, t: number, way: number, pitch: number, more = 0): Shape3D | null {
+function threadEndChamfer(body: Shape3D, c: Vec3, a: Vec3, side: Vec3, r: number, tip: number, out: number, t: number, way: number, pitch: number, more = 0, took?: { ring?: Shape3D }): Shape3D | null {
   try {
     const e = (0.5 + more) * pitch;
     const air = r + out * e;
@@ -6373,6 +6927,7 @@ function threadEndChamfer(body: Shape3D, c: Vec3, a: Vec3, side: Vec3, r: number
     // It takes a little (no more than the ring holds, at most the body's own share of it).
     const most = Math.abs(measureVolume(ring));
     if (!Number.isFinite(v) || !(v < v0) || v0 - v > most || subShapes(res, "SOLID").length !== subShapes(body, "SOLID").length) return null;
+    if (took) took.ring = ring;
     return res;
   } catch {
     return null;
@@ -6422,7 +6977,7 @@ function threadCut(
   t0: number,
   t1: number,
   only?: number,
-  used?: { phase?: number },
+  used?: { phase?: number; cut?: Shape3D },
   anchor?: number,
   starts = 1,
   flat = 0,
@@ -6525,7 +7080,10 @@ function threadCut(
       try {
         const res = fuzzy ? fuzzyBoolean("cut", body, cut) : body.cut(cut);
         if (ok(res, cut)) {
-          if (used) used.phase = phase;
+          if (used) {
+            used.phase = phase;
+            used.cut = cut;
+          }
           return res;
         }
       } catch {
@@ -7109,6 +7667,61 @@ function hollowInside(body: Shape3D, shell: Shape3D, kept: Face[], t: number): b
   }
 }
 
+/**
+ * Is a shell with faces opened hollow where it is thin? Behind each kept face, a wall and a half to two and a half
+ * walls deep: a spot in the body and further than a wall and a half from every face kept (past the sharpest inside
+ * corner a wall can have) lies in no wall, so it must be empty. Where the body is thinner than two walls behind an
+ * opened face (an upright 5 mm thick, opened at its front, 3 mm walls: a 2 mm deep recess), the hollow made by
+ * offsetting the whole body is empty there, and the body came back only a sliver lighter, as a shell. (The check
+ * above asks only spots well clear of every face, the opened ones too.)
+ */
+function openedHollow(body: Shape3D, shell: Shape3D, kept: Face[], t: number, opened: Face[] = []): boolean {
+  if (!kept.length || !(t > 0)) return true;
+  const oc = getOC();
+  const d = new oc.BRepExtrema_DistShapeShape();
+  try {
+    const every = Math.ceil(kept.length / 40);
+    const at: Vec3[] = [];
+    const past: Vec3[] = [];
+    const far: number[] = [];
+    for (const [i, g] of kept.entries()) {
+      if (i % every) continue;
+      for (const { p, n } of spotsOn(body, g, 3))
+        for (const k of [1.6, 2.5]) {
+          at.push(sub(p, scale(n, k * t)));
+          past.push(add(p, scale(n, t / 50)));
+          far.push(1.5 * t);
+        }
+    }
+    // Just behind each opened face too: a wall 3 thick opened with walls 2 is a recess 1 deep. (Made by growing the
+    // opened face out and hollowing that, a box with ribs inside came back with its front shut and its boss hollow.)
+    for (const g of opened.slice(0, 40))
+      for (const { p, n } of spotsOn(body, g, 3))
+        for (const k of [0.25, 0.6, 1]) {
+          at.push(sub(p, scale(n, k * t)));
+          past.push(add(p, scale(n, t / 50)));
+          far.push(1.2 * t);
+        }
+    if (!at.length) return true;
+    const seen = keptCrossings();
+    const inBody = insideAlong(body, at, past, true, t, seen);
+    d.LoadS1(makeCompound(kept.map((g) => g.clone()) as never).wrapped);
+    const keep: number[] = [];
+    for (const [k, q] of at.entries()) {
+      if (!inBody[k]) continue;
+      d.LoadS2(makeVertex(q).wrapped);
+      d.Perform();
+      if (d.IsDone() && d.Value() > far[k]) keep.push(k);
+    }
+    return !insideAlong(shell, keep.map((k) => at[k]), keep.map((k) => past[k]), false, t, seen).some(Boolean);
+  } catch {
+    // Can't tell: the usual checks speak for it.
+    return true;
+  } finally {
+    d.delete();
+  }
+}
+
 /** A shell's own checks, as the Shell step asks them of each way it tries (for tests): a wall behind every face kept, and hollow inside. */
 export function shellChecks(body: Shape3D, shell: Shape3D, kept: Face[], t: number): { walls: boolean; hollow: boolean } {
   return { walls: wallsStand(body, shell, kept, t), hollow: hollowInside(body, shell, kept, t) };
@@ -7267,6 +7880,8 @@ function threadsOn(s: Shape3D, bodyId: string): { cuts: ThreadCut[]; flanks: boo
 
 /** A clearance that can't be kept round a body, or round a thread (`@`: the clearance). */
 const NOT_CLEAR = "Couldn't keep @ mm clear round one of the bodies - try a smaller clearance";
+/** A body the kernel can't grow evenly for a clearance, at any size (raised letters on a plate). */
+const NOT_GROWN = "Couldn't keep @ mm clear round one of the bodies: some of its shapes (raised letters, fine detail) can't be grown evenly - cut from that body instead, or set the clearance to 0";
 const THREAD_SCALED = "Couldn't keep @ mm clear round the thread on one of the bodies: it was scaled after the thread was cut. Scale it first, then cut the thread";
 const THREAD_SHALLOW = "Couldn't keep @ mm clear round the thread on one of the bodies: that is more than the thread is deep - try a smaller clearance";
 const THREAD_SHORT = "Couldn't keep @ mm clear round the thread on one of the bodies: part of it was cut off or split away after the thread was cut. Do that first, then cut the thread";
@@ -7715,10 +8330,207 @@ function thickSolid(body: Shape3D, faces: Face[], t: number): Shape3D | null {
  * it (its outline shrunk by t, pushed through the skin). `cutouts`: the body
  * offset inward is put together from what is cut out of it (innerByCutouts).
  */
-function shellByOffset(body: Shape3D, faces: Face[], t: number, cutouts = false): Shape3D | null {
+/**
+ * A shell with what stands where two opened flat faces meet taken away: the part within a wall's thickness of both,
+ * behind none of the faces kept. (Every side of a block opened, a post was left at each corner joining the top and
+ * bottom plates.) Null where there is nothing such, or a kept face is not flat (behind it cannot be told so simply).
+ */
+/** The steps built on one side of a mirror or a pattern of features, of the rebuild under way (see featureLinks). */
+let linkedSides = new Map<string, { repeat: string; side: "original" | "copy" }[]>();
+
+/**
+ * A shell built on one side of a mirror or a pattern of features: a face it opens there is opened on the other sides
+ * too, so they stay alike (one boss's top opened, every boss of the row is open). A face with no like face on every
+ * other side is opened alone.
+ */
+function linkedOpenings(f: { id: string; body: string }, body: Shape3D, faces: Face[], ctx: Ctx): Face[] {
+  const out = [...faces];
+  for (const { repeat } of linkedSides.get(f.id) ?? []) {
+    const rep = ctx.repeats.get(repeat);
+    if (!rep || rep.body !== f.body) continue;
+    const all = [AFFINE_ID, ...rep.maps];
+    const tol = Math.max(1e-7, sizeOf(body) * 1e-6);
+    const like = (c: Vec3, n: Vec3, area: number) =>
+      body.faces.find((g) => dist(g.center.toTuple() as Vec3, c) < tol * 10 && dot(norm(g.normalAt().toTuple() as Vec3), n) > 1 - 1e-6 && Math.abs(measureArea(g) - area) < Math.max(tol, area * 1e-6));
+    for (const g of faces) {
+      const c = g.center.toTuple() as Vec3;
+      const n = norm(g.normalAt().toTuple() as Vec3);
+      const area = measureArea(g);
+      // Which side it is on: the one from which every other side has a face like it.
+      for (const from of all) {
+        const back = affineInverse(from);
+        if (!back) continue;
+        const found: Face[] = [];
+        for (const to of all) {
+          if (to === from) continue;
+          const m = affineThen(back, to);
+          const mc = applyAffine(m, c);
+          const there = like(mc, norm(sub(applyAffine(m, add(c, n)), mc)), area * Math.abs(affineDet(m)) ** (2 / 3));
+          if (!there) break;
+          found.push(there);
+        }
+        if (found.length !== all.length - 1) continue;
+        for (const h of found) if (!out.some((x) => x.isSame(h))) out.push(h);
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+/** Shell steps whose walls were let come apart (see withoutPosts). */
+const shellsApart = new Set<string>();
+
+function withoutPosts(body: Shape3D, shell: Shape3D, open: Face[], kept: Face[], t: number): Shape3D | null {
+  if (open.length < 2 || !kept.length || kept.some((g) => g.geomType !== "PLANE") || open.some((g) => g.geomType !== "PLANE")) return null;
+  const normal = (g: Face) => norm(g.normalAt().toTuple() as Vec3);
+  const posts: Shape3D[] = [];
+  try {
+    for (const e of body.edges) {
+      if (e.geomType !== "LINE") continue;
+      const two = open.filter((g) => g.edges.some((x) => x.isSame(e)));
+      if (two.length !== 2) continue;
+      const s = e.startPoint.toTuple() as Vec3;
+      const d = sub(e.endPoint.toTuple() as Vec3, s);
+      const L = len(d);
+      if (!(L > 1e-9)) continue;
+      const dir = scale(d, 1 / L);
+      const [na, nb] = two.map(normal);
+      // Into each face, square to the edge (its middle is that way).
+      const into = (g: Face, n: Vec3) => {
+        const u = norm(cross(dir, n));
+        return dot(u, sub(g.center.toTuple() as Vec3, s)) < 0 ? scale(u, -1) : u;
+      };
+      const ua = into(two[0], na);
+      const ub = into(two[1], nb);
+      // (Only where the body is on the inside of both: an inside corner leaves nothing standing.)
+      const ka = -dot(ua, nb);
+      const kb = -dot(ub, na);
+      if (!(ka > 1e-6 && kb > 1e-6)) continue;
+      const pa = scale(ua, t / ka);
+      const pb = scale(ub, t / kb);
+      const foot = makePolygon([s, add(s, pa), add(add(s, pa), pb), add(s, pb)]);
+      posts.push(basicFaceExtrusion(foot, new Vector(d)) as Shape3D);
+    }
+    if (!posts.length) return null;
+    let cut = fuseAll(posts);
+    // What lies within a wall's thickness of a kept face's plane is kept, not only what lies behind the face itself: a
+    // wall's end that meets the opened faces slantwise reaches past the face. (A notch was cut from the corner of a
+    // slanted end wall of a block opened top, bottom, front and back.)
+    const [[x0, y0, z0], [x1, y1, z1]] = body.boundingBox.bounds as [Vec3, Vec3];
+    const R = 2 * Math.hypot(x1 - x0, y1 - y0, z1 - z0) + 1;
+    for (const g of kept) {
+      const n = normal(g);
+      const c = g.center.toTuple() as Vec3;
+      const u = norm(cross(n, Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]));
+      const v = cross(n, u);
+      const sq = makePolygon([add(c, add(scale(u, R), scale(v, R))), add(c, add(scale(u, -R), scale(v, R))), add(c, add(scale(u, -R), scale(v, -R))), add(c, add(scale(u, R), scale(v, -R)))]);
+      cut = cut.cut(basicFaceExtrusion(sq, new Vector(scale(n, -t))) as Shape3D) as Shape3D;
+    }
+    if (isEmpty(cut)) return null;
+    const out = shell.cut(cut) as Shape3D;
+    const v0 = Math.abs(volumeOf(shell));
+    if (isEmpty(out) || !shapeValid(out) || !(Math.abs(volumeOf(out)) < v0 * (1 - 1e-9))) return null;
+    // (Posts of another shape than these - at a sharp corner of a slanted block - leave pieces of them touching along
+    // an edge only: the shell is then left as it was, posts and all, not made a body that is not sound.)
+    if (pinchedEdges(out) > pinchedEdges(shell)) return null;
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+function shellByOffset(body: Shape3D, faces: Face[], t: number, cutouts = false, through = false): Shape3D | null {
   const oc = getOC();
   const off = new oc.BRepOffsetAPI_MakeOffsetShape();
   try {
+    if (through) {
+      if (!faces.length) return null;
+      // (Only where each opened face meets its neighbours at an outside corner or smoothly. A floor between walls
+      // grown upwards filled the space beside the walls, and the hollow went in under their feet.)
+      for (const g of faces)
+        for (const e of g.edges) {
+          let spots: Vec3[] = [];
+          try {
+            const m = e.pointAt(0.5).toTuple() as Vec3;
+            const n = norm(g.normalAt(m).toTuple() as Vec3);
+            const d = norm(cross(e.tangentAt(0.5).toTuple() as Vec3, n));
+            spots = [add(m, scale(add(n, d), t / 4)), add(m, scale(sub(n, d), t / 4))];
+          } catch {
+            // (A point of an edge, at a pole: nothing beside it.)
+          }
+          if (spots.length && insideOf(body, spots).some(Boolean)) return null;
+        }
+      let grown: Shape3D = body;
+      // (A round face opened, a box's rounded corner: a piece two walls thick grown out of it, the side it grows on
+      // the one that adds to the body.)
+      const outOf = (g: Face): Shape3D | null => {
+        if (g.geomType === "PLANE") return basicFaceExtrusion(g.clone(), new Vector(scale(norm(g.normalAt().toTuple() as Vec3), 2 * t))) as Shape3D;
+        const builder = new oc.TopoDS_Builder();
+        const sheet = new oc.TopoDS_Shell();
+        builder.MakeShell(sheet);
+        builder.Add(sheet, g.clone().wrapped);
+        builder.delete();
+        const v0 = Math.abs(volumeOf(body));
+        for (const side of ["up", "down"] as const) {
+          try {
+            const piece = thickenSheet(sheet, { thickness: 2 * t, side });
+            const v = Math.abs(volumeOf(piece));
+            if (v > 0 && Math.abs(volumeOf(body.fuse(piece) as Shape3D)) > v0 + v * (1 - 1e-3)) return piece;
+          } catch (err) {
+            if (isFault(err)) throw err;
+          }
+        }
+        return null;
+      };
+      for (const g of faces) {
+        const piece = outOf(g);
+        if (!piece) return null;
+        grown = grown.fuse(piece) as Shape3D;
+      }
+      // (Two opened faces meeting at an outside corner: the notch between their two pieces filled, else a wall stood
+      // along that corner, as a post.)
+      for (let i = 0; i < faces.length; i++)
+        for (let k = i + 1; k < faces.length; k++)
+          for (const e of faces[i].edges) {
+            if (!faces[k].edges.some((x) => x.isSame(e))) continue;
+            // (Along a curved edge, a flat bottom meeting a rounded corner: the square between the two pieces swept
+            // along the edge. Left open, a strip of wall stood along the bottom of the corner.)
+            if (e.geomType !== "LINE") {
+              let pipe: InstanceType<typeof oc.BRepOffsetAPI_MakePipe> | null = null;
+              const progress = new oc.Message_ProgressRange();
+              try {
+                const spine = assembleWire([e.clone()]);
+                const p0 = spine.startPoint.toTuple() as Vec3;
+                const [na, nb] = [faces[i], faces[k]].map((g) => scale(norm(g.normalAt(p0).toTuple() as Vec3), 2 * t));
+                pipe = new oc.BRepOffsetAPI_MakePipe(spine.wrapped, makePolygon([p0, add(p0, na), add(add(p0, na), nb), add(p0, nb)]).wrapped);
+                pipe.Build(progress);
+                const piece = pipe.IsDone() ? cast(pipe.Shape()) : null;
+                if (piece && isShape3D(piece) && Math.abs(volumeOf(piece)) > 0) grown = grown.fuse(piece) as Shape3D;
+              } catch (err) {
+                if (isFault(err)) throw err;
+              } finally {
+                pipe?.delete();
+                progress.delete();
+              }
+              continue;
+            }
+            const [na, nb] = [faces[i], faces[k]].map((g) => scale(norm(g.normalAt().toTuple() as Vec3), 2 * t));
+            const p0 = e.startPoint.toTuple() as Vec3;
+            const along = sub(e.endPoint.toTuple() as Vec3, p0);
+            if (Math.abs(dot(norm(cross(na, nb)), norm(along))) < 1 - 1e-6) continue;
+            grown = grown.fuse(basicFaceExtrusion(makePolygon([p0, add(p0, na), add(add(p0, na), nb), add(p0, nb)]), new Vector(along)) as Shape3D) as Shape3D;
+          }
+      const inner = offsetSolid(off, unify(grown), -t);
+      if (!inner) return null;
+      const out = body.cut(inner) as Shape3D;
+      // (Nor corners that are a long way off: a box with a ball-shaped pocket under a channel, its top opened, came
+      // back this way with two corners a third of a mm off, the picture of it poking out of the top.)
+      if (looseness(out) > Math.max(sizeOf(body) * 1e-3, looseness(body) * 1.05)) return null;
+      // (This way only: hollow just behind each opened face too, see below.)
+      const kept = body.faces.filter((g) => !faces.some((h) => h.isSame(g)));
+      return openedHollow(body, out, kept, t, faces) ? out : null;
+    }
     const src = unify(body);
     const inner = cutouts ? innerByCutouts(off, src, t) : offsetSolid(off, src, -t);
     if (!inner) return null;
@@ -8110,6 +8922,10 @@ const PINCHED_CUT = "This cut only just reaches the body's side: the body is lef
 export const AUTO_CUT_INSIDE = "Auto cut this out of the body it starts inside - what reaches past that body isn't added. To add it (a branch, a boss), pick Add.";
 const MISSED_CUT = "This cut doesn't reach the body, so nothing was cut - check which way it goes (Flip), or make it longer.";
 // (A body cut away whole vanished, and nothing said why.)
+/** A Union of bodies that touch but have no space in common. */
+const UNION_TOUCH = "These bodies only touch (along a line or at a point), so they can't be joined into one - move one a little so they overlap";
+/** A Subtract that would take all of a body away. */
+const CUT_WHOLE = "The result is empty: the bodies cut away take in all of the body, so nothing of it is left - move them, or make them smaller";
 const WHOLE_CUT = "This cut takes in the whole body, so nothing of it is left - make the cut smaller, or check what it goes through.";
 const TARGET_GONE = "The body it was made for is gone (a later step used it up), so it went on the body it meets instead.";
 const TARGET_OFF = "The body it was made for is switched off (the step that made it), so it went on the body it meets instead.";
@@ -8690,7 +9506,13 @@ function holePattern(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void
   if (!cy || cy.s >= 0) throw new Error("Pick the round wall of a hole to repeat the hole");
   patternCount(op.count);
   const a = norm(cy.a);
-  const plug = holePlug(body, face, cy.c, a, cy.r);
+  // A threaded hole: the hole as it was before its thread was cut is repeated, and each copy threaded as it is. (Its
+  // wall is then only the strips between the turns: a copy was a plain hole, and not even as deep.)
+  const along = (t: ThreadCut) => len(cross(norm(t.a), a)) < 1e-6 && len(cross(sub(cy.c, t.c), norm(t.a))) < Math.max(1e-6, cy.r * 1e-5);
+  const thread = genOf(f) < 1 ? undefined : [...threadsCut.values()].find((t) => t.body === id && t.inside && Math.abs(t.r - cy.r) < Math.max(1e-6, cy.r * 1e-4) && along(t));
+  const plain = thread?.step ? ctx.made.get(thread.step)?.find((x) => x.body === id)?.before : undefined;
+  const plainFace = plain && thread ? plain.faces.find((g) => g.geomType === "CYLINDRE" && ((q) => !!q && q.s < 0 && Math.abs(q.r - thread.r) < Math.max(1e-6, q.r * 1e-4) && len(cross(norm(q.a), a)) < 1e-6 && len(cross(sub(q.c, thread.c), a)) < Math.max(1e-6, q.r * 1e-5))(cylinderOf(g))) : undefined;
+  const plug = plain && plainFace ? holePlug(plain, plainFace, cy.c, a, cy.r) : holePlug(body, face, cy.c, a, cy.r);
   let step: (k: number) => Affine;
   if (op.kind === "linear") {
     if (Math.abs(op.spacing) < 1e-9 || len(op.dir) < 1e-12) throw new Error("The spacing is zero: the holes would all be in one place");
@@ -8703,18 +9525,114 @@ function holePattern(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void
     turnsApart(turn, op.count, "holes");
     step = (k) => affineFrom((p) => rotateAbout(p, ax.origin, ax.dir, turn * k));
   }
-  let out = body;
-  let missed = 0;
-  const copies: { p: Vec3; d: Vec3 | null }[] = [];
-  for (let k = 1; k < op.count; k++) {
-    const m = step(k);
-    copies.push({ p: applyAffine(m, cy.c), d: norm(sub(applyAffine(m, add(cy.c, a)), applyAffine(m, cy.c))) });
-    const next = out.cut(shapeThrough(plug, step(k))) as Shape3D;
-    if (isEmpty(next)) throw new Error("That pattern would cut the whole body away");
-    // (A place off the body: nothing to cut there - said, and the others made.)
-    if (Math.abs(quickVolume(next) - quickVolume(out)) <= Math.abs(quickVolume(out)) * 1e-9) missed++;
-    out = next;
+  // A copy's threaded wall: where its thread's axis runs, and its round wall in `s` (the biggest such face).
+  const axisOf = (m: Affine) => {
+    const tc = applyAffine(m, thread!.c);
+    return { tc, ta: norm(sub(applyAffine(m, add(thread!.c, thread!.a)), tc)) };
+  };
+  const wallOf = (s: Shape3D, m: Affine) => {
+    const { tc, ta } = axisOf(m);
+    const walls = s.faces.filter((g) => g.geomType === "CYLINDRE" && ((q) => !!q && q.s < 0 && Math.abs(q.r - thread!.r) < Math.max(1e-6, q.r * 1e-4) && len(cross(norm(q.a), ta)) < 1e-6 && len(cross(sub(q.c, tc), ta)) < Math.max(1e-6, q.r * 1e-5))(cylinderOf(g)));
+    return walls.sort((p, q) => trueArea(q) - trueArea(p))[0];
+  };
+  // The copies cut one by one; with `threadEach`, each threaded as soon as it is cut.
+  const cutCopies = (threadEach: boolean) => {
+    let out = body;
+    let missed = 0;
+    const copies: { p: Vec3; d: Vec3 | null }[] = [];
+    const hits: number[] = [];
+    for (let k = 1; k < op.count; k++) {
+      const m = step(k);
+      copies.push({ p: applyAffine(m, cy.c), d: norm(sub(applyAffine(m, add(cy.c, a)), applyAffine(m, cy.c))) });
+      let next = out.cut(shapeThrough(plug, step(k))) as Shape3D;
+      if (isEmpty(next)) throw new Error("That pattern would cut the whole body away");
+      // (A place off the body: nothing to cut there - said, and the others made.)
+      const off = Math.abs(quickVolume(next) - quickVolume(out)) <= Math.abs(quickVolume(out)) * 1e-9;
+      if (off) missed++;
+      else hits.push(k);
+      if (threadEach && thread && plainFace && !off) {
+        // The copy's wall, threaded along the same stretch of its axis as the first (where its turns start round it is
+        // left free: on a copy turned round, the first one's start fell on the wall's seam and the cut failed).
+        const wall = wallOf(next, m);
+        if (wall) next = threadFace(next, wall, thread.pitch, thread.left, { t0: thread.t0, t1: thread.t1, c: axisOf(m).tc, a: axisOf(m).ta }, undefined, thread.starts ?? 1);
+      }
+      out = next;
+    }
+    return { out, missed, copies, hits };
+  };
+  // Threaded copies the quick way: the first copy on the body threaded, its groove and end rings then moved to each
+  // other copy and cut from the body together. (Each copy was threaded on the whole body as it grew: 20 copies took over two
+  // minutes, plain holes a second.) Only where every copy sits as the first one does - its whole wall there, the
+  // body under its groove, its ends free or not alike; else null, and they are threaded one by one.
+  const threadAtOnce = (s: Shape3D, hits: number[]): Shape3D | null => {
+    if (!thread || !plainFace || !hits.length) return s;
+    try {
+      const area = trueArea(plainFace);
+      for (const k of hits) {
+        const w = wallOf(s, step(k));
+        if (!w || Math.abs(trueArea(w) - area) > area * 1e-5) return null;
+      }
+      const j = hits[0];
+      const plan: ThreadPlan = { under: [], ends: [], rings: [] };
+      const used: { phase?: number; cut?: Shape3D } = {};
+      const { tc, ta } = axisOf(step(j));
+      const first = threadFace(s, wallOf(s, step(j))!, thread.pitch, thread.left, { t0: thread.t0, t1: thread.t1, c: tc, a: ta }, used, thread.starts ?? 1, plan);
+      if (!used.cut || hits.length === 1) return used.cut ? first : null;
+      const grooves: Shape3D[] = [];
+      const rings: Shape3D[] = [];
+      for (const k of hits.slice(1)) {
+        // (Copy j moved onto copy k: both kinds of pattern step by the same move each time.)
+        const m = step(k - j);
+        const at = (p: Vec3) => applyAffine(m, p);
+        // (Asked of the body round this copy only, a box well past the spots: asked of the whole body, with the first
+        // hole's thread in it, each spot took 30 ms.)
+        const spots = [...plan.under.flat(), ...plan.ends.flatMap((e) => e.at)].map(at);
+        const pad = thread.pitch * 2 + thread.r;
+        const lo = [0, 1, 2].map((i) => Math.min(...spots.map((p) => p[i])) - pad) as Vec3;
+        const hi = [0, 1, 2].map((i) => Math.max(...spots.map((p) => p[i])) + pad) as Vec3;
+        let near = s;
+        try {
+          const piece = s.intersect(makeBox(lo, hi) as Shape3D) as Shape3D;
+          if (!isEmpty(piece)) near = piece;
+        } catch (err) {
+          if (isFault(err)) throw err;
+        }
+        if (!plan.under.every((ring) => ringUnder(near, ring.map(at)))) return null;
+        if (plan.ends.some((e) => spotsFree(near, e.at.map(at)) !== e.free)) return null;
+        grooves.push(shapeThrough(used.cut, m));
+        for (const r of plan.rings) rings.push(shapeThrough(r, m));
+      }
+      // Each copy takes as much as the first one's thread did.
+      const each = Math.abs(volumeOf(s)) - Math.abs(volumeOf(first));
+      const want = each * (hits.length - 1);
+      const right = (r: Shape3D) => Math.abs(Math.abs(volumeOf(first)) - Math.abs(volumeOf(r)) - want) < want * 0.005;
+      const cutBy = (from: Shape3D, tools: Shape3D[]): Shape3D | null => {
+        const all = makeCompound(tools) as unknown as Shape3D;
+        for (const fuzzy of [true, false]) {
+          try {
+            const next = fuzzy ? fuzzyBoolean("cut", from, all) : (from.cut(all) as Shape3D);
+            if (subShapes(next, "SOLID").length === subShapes(from, "SOLID").length) return next;
+          } catch (err) {
+            if (isFault(err)) throw err;
+          }
+        }
+        return null;
+      };
+      // (Grooves in one cut, the end rings in another: a ring overlaps its own groove.)
+      let out = cutBy(first, grooves);
+      if (out && rings.length) out = cutBy(out, rings);
+      return out && right(out) ? out : null;
+    } catch (err) {
+      if (isFault(err)) throw err;
+      return null;
+    }
+  };
+  let made = cutCopies(false);
+  if (thread && plainFace) {
+    const quick = threadAtOnce(made.out, made.hits);
+    made = quick ? { ...made, out: quick } : cutCopies(true);
   }
+  const { out, missed, copies } = made;
   // (A count of 1: no copies, as said in its note - not "none on the body".)
   if (op.count > 1 && missed === op.count - 1) throw new Error("None of those holes is on the body - check the direction and the spacing");
   if (missed) editNotes.push(`${missed} of the ${op.count - 1} new holes ${missed === 1 ? "is" : "are"} off the body: nothing was cut there.`);
@@ -10893,18 +11811,41 @@ const NO_SPLIT = new Set<string>(["draft", "fillet", "chamfer", "shell", "moveFa
  */
 const EDGES_CLASH = "That size is too big here: the @ run into each other or past a face (a wall thinner than two of them?) - try a smaller one";
 
+/**
+ * How far along a hole's line (from `at`, going `into`) a body's box reaches, or null where the box is behind the
+ * hole's mouth or off to the side of its line by more than the hole is wide.
+ */
+function holeMeets(body: Shape3D, at: Vec3, into: Vec3, r: number): number | null {
+  let lo: Vec3, hi: Vec3;
+  try {
+    [lo, hi] = body.boundingBox.bounds as [Vec3, Vec3];
+  } catch {
+    return null;
+  }
+  const mid = scale(add(lo, hi), 0.5);
+  const along = dot(sub(mid, at), into);
+  const side = len(sub(sub(mid, at), scale(into, along)));
+  const half = len(sub(hi, lo)) / 2;
+  if (side > half + r) return null;
+  let far = -Infinity;
+  for (const x of [lo[0], hi[0]]) for (const y of [lo[1], hi[1]]) for (const z of [lo[2], hi[2]]) far = Math.max(far, dot(sub([x, y, z], at), into));
+  return far > 1e-9 ? far : null;
+}
+
 /** A step that took the whole body away. */
 const NOTHING_LEFT = "That edit would leave nothing solid";
-function guardEdit(before: Shape3D | undefined, after: Shape3D, mayPart: boolean, mendTears = true): Shape3D | null {
+/** A hole through all bodies that would drill one of them away whole. */
+const HOLE_TAKES_BODY = "Another body in the hole's way fits inside the hole, so drilling it would take all of it away - move it, make the hole smaller, or turn All bodies off";
+function guardEdit(before: Shape3D | undefined, after: Shape3D, mayPart: boolean, mendTears = true, small = false): Shape3D | null {
   // (The kernel's handles to the solids looked at, each holding its solid: let go of once done.)
   const held: { delete(): void }[] = [];
   try {
-    return guardEditHeld(held, before, after, mayPart, mendTears);
+    return guardEditHeld(held, before, after, mayPart, mendTears, small);
   } finally {
     for (const h of held) h.delete();
   }
 }
-function guardEditHeld(held: { delete(): void }[], before: Shape3D | undefined, after: Shape3D, mayPart: boolean, mendTears: boolean): Shape3D | null {
+function guardEditHeld(held: { delete(): void }[], before: Shape3D | undefined, after: Shape3D, mayPart: boolean, mendTears: boolean, small = false): Shape3D | null {
   const oc = getOC();
   const hold = <T extends { delete(): void }>(list: T[]): T[] => {
     held.push(...list);
@@ -10941,7 +11882,12 @@ function guardEditHeld(held: { delete(): void }[], before: Shape3D | undefined, 
   const vols = signed.map((v) => Math.abs(v));
   const total = vols.reduce((a, b) => a + b, 0);
   // All of it cut away but dust: no body left.
-  if (before && total < v0 * 1e-6) return null;
+  // (Not the common part of an intersect, which may be far smaller than the body and still a real one: a body
+  // intersected with a 0.2 mm cube inside it was gone, with no word. Only none at all is the empty result.)
+  if (before && total < v0 * 1e-6) {
+    if (!small) return null;
+    if (!(total > 1e-9)) throw new Error("The result is empty: no space is inside all of these bodies at once - move them so they overlap");
+  }
   const keep = solids.filter((_, i) => vols[i] > total * 1e-5);
   if (!keep.length) throw new Error("That edit would leave nothing solid");
   if (keep.length < solids.length) {
@@ -12260,6 +13206,14 @@ function twistClosesUp(w: Wire, outer: Wire, spine: Wire, deg: number): boolean 
   });
 }
 
+/** An ellipse (or a piece of one) as a smooth spline through its points, within a ten-thousandth of a millimetre. */
+function ellipseAsSpline(e: Edge): Edge {
+  const pts: Vec3[] = [];
+  const n = 160;
+  for (let i = 0; i <= n; i++) pts.push(e.pointAt(i / n).toTuple() as Vec3);
+  return makeBSplineApproximation(pts, { tolerance: 1e-4, degMax: 5, degMin: 3, smoothing: null });
+}
+
 /**
  * A curve wound round a sweep's path that turns `deg` degrees from start to
  * end, evenly by length, `reach` out from the path: a sweep that keeps the
@@ -12267,12 +13221,12 @@ function twistClosesUp(w: Wire, outer: Wire, spine: Wire, deg: number): boolean 
  * doesn't spin (rotation minimizing, by double reflection), so a twist of 0
  * would be the plain sweep.
  */
-function twistGuide(spine: Wire, deg: number, reach: number): Wire {
+function twistGuide(spine: Wire, deg: number, reach: number, samples = 0): Wire {
   const oc = getOC();
   const ad = new oc.BRepAdaptor_CompCurve(spine.wrapped, true);
   const u0 = ad.FirstParameter();
   const u1 = ad.LastParameter();
-  const n = Math.min(600, 64 + Math.ceil((Math.abs(deg) / 360) * 32));
+  const n = samples || Math.min(600, 64 + Math.ceil((Math.abs(deg) / 360) * 32));
   const pts: Vec3[] = [];
   for (let i = 0; i <= n; i++) {
     const p = ad.Value(u0 + ((u1 - u0) * i) / n);
@@ -12442,12 +13396,15 @@ function g2Fillet(body: Shape3D, edges: Edge[], r: number): Shape3D {
 
 /**
  * Rounds built from their own cross-section (see g2Fillet): `smooth`, the G2
- * Bezier; otherwise a true circular arc. Made with booleans, the round trims
+ * Bezier; otherwise a true circular arc - or, with `bevel`, a straight line `r` from the edge along each face (a
+ * bevel built the same way). Made with booleans, the round trims
  * whatever it runs into: a round too big for the face beside it cuts on
  * through that face's far edge, still exactly round (overflow, keep surface).
  */
-function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean): Shape3D {
+function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean, bevel = false): Shape3D {
   const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
+  // (Arcs taken already as part of a whole circle, see below.)
+  const taken = new Set<Edge>();
   const made: { tool: Shape3D; convex: boolean; along: Vec3 | null; again?: Vec3; filled?: Vec3 }[] = [];
   // The straight inside edges picked, with their ends: where two of them meet end to end (a groove turning a
   // corner), their fills are mitred into each other there - see below.
@@ -12465,6 +13422,7 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean): 
   }
   for (const e of edges) {
     stillAtIt();
+    if (taken.has(e)) continue;
     const two = facesBeside(body, e);
     if (two.length < 2) throw new Error("That edge has a face on one side only: there's nothing to round across");
     const [fa, fb] = two;
@@ -12491,6 +13449,28 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean): 
       axis = { c, dir: n };
       at = p0;
       t = norm(cross(n, sub(p0, c)));
+    } else if (blendNow && !smooth && e.geomType === "CIRCLE" && kinds.includes("PLANE") && kinds.includes("CYLINDRE")) {
+      // A whole circle in pieces (a boss whose side just reaches the plate's side: its foot is two arcs that meet
+      // there), every piece picked and between the same two faces: worked as the one circle it is.
+      const [p0, p1, p2] = [0.5, 0.25, 0.75].map((u) => P(e.pointAt(u)));
+      const n = norm(cross(sub(p1, p0), sub(p2, p0)));
+      const ab = sub(p1, p0);
+      const ac = sub(p2, p0);
+      const abXac = cross(ab, ac);
+      const c = add(p0, scale(add(scale(cross(abXac, ab), dot(ac, ac)), scale(cross(ac, abXac), dot(ab, ab))), 1 / (2 * dot(abXac, abXac))));
+      const R = dist(p0, c);
+      const tolC = Math.max(1e-7, R * 1e-6);
+      const pieces = edges.filter((x) => {
+        if (x.geomType !== "CIRCLE" || taken.has(x)) return false;
+        if (![0, 0.5, 1].every((u) => Math.abs(dist(P(x.pointAt(u)), c) - R) < tolC && Math.abs(dot(sub(P(x.pointAt(u)), c), n)) < tolC)) return false;
+        const fs = facesBeside(body, x);
+        return fs.length === 2 && fs.every((g) => two.some((h) => h.isSame(g)));
+      });
+      if (Math.abs(pieces.reduce((sum, x) => sum + x.length, 0) - 2 * Math.PI * R) > 1e-5 * R) throw new Error("unsupported edge");
+      for (const x of pieces) taken.add(x);
+      axis = { c, dir: n };
+      at = p0;
+      t = norm(cross(n, sub(p0, c)));
     } else throw new Error(smooth ? "Smooth (G2) works on straight edges between flat faces and on the round edges of cylinders - set Blend to Round for this edge" : "unsupported edge");
     const probe = Math.max(1e-4, r * 1e-3);
     // (Asked at the edge's middle: at an end that is a wall's corner, a step either way is still on the face's rim.)
@@ -12511,7 +13491,8 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean): 
     const cosA = Math.max(-1, Math.min(1, dot(u1, u2)));
     const phi = Math.acos(cosA);
     if (phi > Math.PI - 1e-3) throw new Error("The faces meet almost flat there: there's no corner to blend");
-    const d = r / Math.tan(phi / 2);
+    // (A bevel: its distance along each face. A round: where it leaves the faces.)
+    const d = bevel ? r : r / Math.tan(phi / 2);
     // The corner's section, pushed past the faces on the side away from the blend (no faces lying on faces).
     const back = convex ? 1 : -1;
     const ext = axis ? 0 : Math.max(d, length * 0.02);
@@ -12521,13 +13502,24 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean): 
     // The round's middle: on the bisector, a radius short of its centre.
     const bis = norm(add(u1, u2));
     const mkCurve = () =>
-      smooth
+      bevel
+        ? makeLine(A, B)
+        : smooth
         ? makeBezierCurve([A, add(O, scale(u1, 0.7 * d)), add(O, scale(u1, 0.4 * d)), add(O, scale(u2, 0.4 * d)), add(O, scale(u2, 0.7 * d)), B])
         : makeThreePointArc(A, add(O, scale(bis, r / Math.sin(phi / 2) - r)), B);
     const curve = mkCurve();
-    const outB = add(B, scale(n2, back * d));
-    const outO = add(O, scale(add(n1, n2), back * d));
-    const outA = add(A, scale(n1, back * d));
+    // (Round a circle, not pushed as far as the axis: a section that crosses it cannot be spun round it - a bore of
+    // radius 1.6, its rim rounded 2.5.)
+    const pushed = (n: Vec3): number => {
+      if (!axis || !blendNow) return d;
+      const toAxis = sub(axis.c, at);
+      const radial = sub(toAxis, scale(axis.dir, dot(toAxis, axis.dir)));
+      return dot(scale(n, back), radial) > 1e-9 ? Math.min(d, 0.5 * len(radial)) : d;
+    };
+    const [d1, d2] = [pushed(n1), pushed(n2)];
+    const outB = add(B, scale(n2, back * d2));
+    const outO = add(add(O, scale(n1, back * d1)), scale(n2, back * d2));
+    const outA = add(A, scale(n1, back * d1));
     const wire = assembleWire([curve, makeLine(B, outB), makeLine(outB, outO), makeLine(outO, outA), makeLine(outA, A)]);
     const section = makeFace(wire);
     const tool = (axis ? revolution(section, axis.c, axis.dir, 360) : basicFaceExtrusion(section, new Vector(scale(t, length + 2 * ext)))) as Shape3D;
@@ -12854,6 +13846,268 @@ function roundsCollide(body: Shape3D, edges: Edge[], r: number, bevel: boolean):
 }
 
 /**
+ * A round (or, with `bevel`, a bevel) along one straight edge between a flat face and a cylinder whose axis runs
+ * along the edge, built from its cross-section: square to the edge the flat face is a line and the cylinder a
+ * circle, the same all along, so the round is an arc touching both - its centre `r` from the line and `r` from the
+ * circle - and what it takes (an outside corner) or fills (an inside one) is the piece between the edge, the arc
+ * and the two faces, pushed along the edge. A bevel: a straight line from `r` along the flat face to the point of
+ * the cylinder `r` from the edge. Cut, it takes whatever it runs into, as the app's other rounds do; filled, it is
+ * made only where its foot lies on the two faces or in the body. It ends square at the edge's ends. Null where it
+ * is not that kind of edge or has no such arc.
+ */
+function sectionBlend(body: Shape3D, e: Edge, r: number, bevel: boolean): Shape3D | null {
+  const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
+  const two = facesBeside(body, e);
+  if (two.length !== 2 || e.geomType !== "LINE") return null;
+  const flat = two.find((fc) => fc.geomType === "PLANE");
+  const round = two.find((fc) => fc.geomType === "CYLINDRE");
+  if (!flat || !round) return null;
+  const turn = edgeTurn(body, e);
+  if (turn === 0) return null;
+  const [a, b] = [P(e.startPoint), P(e.endPoint)];
+  const L = dist(a, b);
+  if (!(L > 1e-7)) return null;
+  const d = norm(sub(b, a));
+  const m = P(e.pointAt(0.5));
+  const nP = norm(P(flat.normalAt(m)));
+  const nC = norm(P(round.normalAt(m)));
+  if (Math.abs(dot(nP, d)) > 1e-6 || Math.abs(dot(nC, d)) > 1e-6) return null;
+  // The section's own two directions, square to the edge; a point of it in space, at the edge's start.
+  const ex = nP;
+  const ey = norm(cross(d, nP));
+  const to2 = (v: Vec3): [number, number] => [dot(v, ex), dot(v, ey)];
+  const at = (q: [number, number]): Vec3 => add(a, add(scale(ex, q[0]), scale(ey, q[1])));
+  // Into each face from the edge, square to it (the way that stays on the face).
+  const into = (fc: Face, n: Vec3): Vec3 => {
+    let u = norm(cross(n, d));
+    const probe = Math.max(1e-4, L * 1e-3);
+    const q = makeVertex(add(m, scale(u, probe)));
+    if (distanceBetween(fc, q) > probe * 0.5) u = scale(u, -1);
+    q.delete();
+    return u;
+  };
+  const uP = to2(into(flat, nP));
+  const uC = to2(into(round, nC));
+  // The cylinder's circle in the section: its centre lies along the face's normal from any point of it, so where
+  // the normals at two points cross. (Which side of the face it is on: a boss, or a hole.)
+  const n0 = to2(nC);
+  let c: [number, number] | null = null;
+  let boss = true;
+  for (const [u, v] of [[0.5, 0.5], [0.3, 0.3], [0.7, 0.7], [0.2, 0.8], [0.8, 0.2]]) {
+    const q3 = round.pointOnSurface(u, v);
+    const q = to2(sub(P(q3), m));
+    const n1 = to2(norm(P(round.normalAt(P(q3)))));
+    q3.delete();
+    const det = n0[0] * -n1[1] + n1[0] * n0[1];
+    if (Math.abs(det) < 1e-3) continue;
+    // (m + t n0 = q + k n1, m at the section's origin.)
+    const t = (q[0] * -n1[1] + n1[0] * q[1]) / det;
+    if (!(Math.abs(t) > 1e-7)) continue;
+    c = [t * n0[0], t * n0[1]];
+    boss = t < 0;
+    break;
+  }
+  if (!c) return null;
+  const R = Math.hypot(c[0], c[1]);
+  const s = boss ? 1 : -1;
+  const unit = (v: [number, number]): [number, number] => {
+    const l = Math.hypot(v[0], v[1]);
+    return [v[0] / l, v[1] / l];
+  };
+  let t1: [number, number];
+  let t2: [number, number];
+  let mid: [number, number] | null = null;
+  if (bevel) {
+    // `r` along the flat face, and on the cylinder the point `r` from the edge, straight across (as the kernel
+    // measures a bevel's distance on a round face).
+    if (!(r < 2 * R * 0.99)) return null;
+    const ang = 2 * Math.asin(r / (2 * R));
+    if (!(ang < Math.PI * 0.9)) return null;
+    t1 = [uP[0] * r, uP[1] * r];
+    const from: [number, number] = [-c[0], -c[1]];
+    const way = from[0] * uC[1] - from[1] * uC[0] > 0 ? 1 : -1;
+    const [co, si] = [Math.cos(way * ang), Math.sin(way * ang)];
+    t2 = [c[0] + from[0] * co - from[1] * si, c[1] + from[0] * si + from[1] * co];
+  } else {
+    // The arc's centre: `r` from the line, on the body's side at an outside corner; and from the circle's centre
+    // the cylinder's radius less `r` (inside the body of a boss) or more.
+    const rho = R - turn * s * r;
+    if (!(rho > 1e-7)) return null;
+    // (The line is where x = 0 here: ex is the flat face's normal.)
+    const x = -turn * r;
+    const under = rho * rho - (x - c[0]) * (x - c[0]);
+    if (!(under >= 0)) return null;
+    const ys = [c[1] + Math.sqrt(under), c[1] - Math.sqrt(under)];
+    // (Of the two, the one on the flat face's side of the edge, nearest it.)
+    const on = ys.filter((y) => y * uP[1] > 0).sort((p1, p2) => Math.abs(p1) - Math.abs(p2));
+    if (!on.length) return null;
+    const fc: [number, number] = [x, on[0]];
+    t1 = [0, fc[1]];
+    const w = unit([fc[0] - c[0], fc[1] - c[1]]);
+    t2 = [c[0] + R * w[0], c[1] + R * w[1]];
+    const toEdge = unit([-fc[0], -fc[1]]);
+    mid = [fc[0] + r * toEdge[0], fc[1] + r * toEdge[1]];
+    // (The arc must end on the cylinder's side of the edge.)
+    if ((t2[0] * uC[0] + t2[1] * uC[1]) <= 0) return null;
+  }
+  if (Math.hypot(t1[0], t1[1]) < 1e-7 || Math.hypot(t2[0], t2[1]) < 1e-7 || Math.hypot(t1[0] - t2[0], t1[1] - t2[1]) < 1e-7) return null;
+  // Along the cylinder back to the edge: the short way round.
+  const back = unit([t2[0] / 2 - c[0], t2[1] / 2 - c[1]]);
+  const midC: [number, number] = [c[0] + R * back[0], c[1] + R * back[1]];
+  const wire = assembleWire([
+    makeLine(at([0, 0]), at(t1)),
+    mid ? makeThreePointArc(at(t1), at(mid), at(t2)) : makeLine(at(t1), at(t2)),
+    makeThreePointArc(at(t2), at(midC), at([0, 0])),
+  ]);
+  const section = makeFace(wire);
+  const ideal = measureArea(section) * L;
+  const tool = basicFaceExtrusion(section, new Vector(scale(d, L))) as Shape3D;
+  const v0 = Math.abs(volumeOf(body));
+  let made: Shape3D;
+  if (turn === 1) {
+    made = body.cut(tool) as Shape3D;
+    const took = v0 - Math.abs(volumeOf(made));
+    // (No more than the piece itself, and something: it lies in the body.)
+    if (!(took > 1e-9 * v0) || took > ideal * (1 + 1e-6) + 1e-9) return null;
+  } else {
+    // Filled only where the piece's foot lies on the two faces all along, or inside the body (a ball the bar runs
+    // into: filled up to it): past a face's far edge, or over a hole in it, the piece would stand out in the open.
+    const half = (q: [number, number]): [number, number] => [q[0] / 2, q[1] / 2];
+    const foot: [[number, number], Face][] = [[t1, flat], [half(t1), flat], [t2, round], [midC, round]];
+    const loose: Vec3[] = [];
+    for (let k = 0; k <= 8; k++) {
+      const along = scale(d, L * (0.02 + (0.96 * k) / 8));
+      for (const [q, fc] of foot) {
+        const p3 = add(at(q), along);
+        const vtx = makeVertex(p3);
+        const off = distanceBetween(fc, vtx);
+        vtx.delete();
+        if (off > Math.max(1e-6, r * 1e-5)) loose.push(p3);
+      }
+    }
+    if (loose.length && insideOf(body, loose).some((inn) => !inn)) return null;
+    // And only where the round itself is there to see along the edge: a gap narrower than the round (a post run
+    // into a box's corner, the sliver of room left between it and the wall) would be filled up whole, with no
+    // round left on it - that is not the round that was asked for.
+    const face2: [number, number] = mid ?? [(t1[0] + t2[0]) / 2, (t1[1] + t2[1]) / 2];
+    if (insideOf(body, [0.15, 0.3, 0.5, 0.7, 0.85].map((k) => add(at(face2), scale(d, L * k)))).some((inn) => inn)) return null;
+    made = body.fuse(tool) as Shape3D;
+    const added = Math.abs(volumeOf(made)) - v0;
+    // (No more than the piece itself, and something: the rest of it is in the body already.)
+    if (!(added > 1e-9 * v0) || added > ideal * (1 + 1e-6) + 1e-9) return null;
+  }
+  return made;
+}
+
+/** The edges the step being built has an error or a note about (see CacheEntry.edges): points along each. */
+const stepEdges: Vec3[][] = [];
+/**
+ * Whether the round or bevel being built is a step of generation 1 on (see ENGINE_GEN): those are built the ways
+ * added then, earlier ones as they always were.
+ */
+let blendNow = true;
+/** Set while a round or bevel is tried on fewer of its edges (see the step's leaving out): not done twice over. */
+let leavingOut = false;
+
+/** Set while a round on both rims of a thin wall is built at the size the wall allows: not done twice over. */
+let widestOnWall = false;
+
+/** The picked edges that lie two either side of one flat face too narrow for both (see roundsCollide). */
+function rimsPaired(body: Shape3D, edges: Edge[], r: number, bevel: boolean): Set<Edge> {
+  const paired = new Set<Edge>();
+  if (edges.length < 2 || edges.length > 64) return paired;
+  try {
+    const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
+    const takes = (e: Edge): number => {
+      const two = facesBeside(body, e);
+      if (two.length !== 2) return 0;
+      if (bevel) return r;
+      const at = P(e.pointAt(0.5));
+      const [n1, n2] = two.map((fc) => norm(P(fc.normalAt(at))));
+      const turn = Math.acos(Math.max(-1, Math.min(1, dot(n1, n2))));
+      return r * Math.tan(Math.min(turn, Math.PI * 0.9) / 2);
+    };
+    const ends = edgeEnds();
+    const meet = (a: Edge, b: Edge) => ends(a).some((p) => ends(b).some((q) => dist(p, q) < 1e-6 * Math.max(1, a.length)));
+    const table = besideTable(body);
+    for (const [k, fc] of table.faces.entries()) {
+      if (fc.geomType !== "PLANE") continue;
+      const on = edges.filter((e) => table.edges[k].some((x) => x.isSame(e)));
+      for (let i = 0; i < on.length; i++)
+        for (let j = i + 1; j < on.length; j++) {
+          const [a, b] = [on[i], on[j]];
+          if (meet(a, b)) continue;
+          const need = takes(a) + takes(b);
+          if (!(need > 0)) continue;
+          let close = 0;
+          const N = 9;
+          for (let q = 0; q < N; q++) if (pointToEdge(P(a.pointAt((q + 0.5) / N)), b) < need * (1 - 1e-4)) close++;
+          if (close > N / 2) paired.add(a).add(b);
+        }
+    }
+  } catch (err) {
+    if (isFault(err)) throw err;
+  }
+  return paired;
+}
+
+/**
+ * The biggest round that two picked edges on either side of one flat face leave room for (see roundsCollide):
+ * where a pair would take more than the face is wide, the radius at which the two just meet - half the wall at
+ * square corners. The least over all such pairs; null where none collide or it cannot be told. Null too where
+ * some picked edge is not one of such a pair, nor the short end of a wall between two: a plate's whole outline with one narrow land in it is not a wall's
+ * two rims, and its rounds are not all to be made as small as that land.
+ */
+function rimsFit(body: Shape3D, edges: Edge[], r: number): number | null {
+  if (edges.length < 2 || edges.length > 64) return null;
+  let fit: number | null = null;
+  const paired = new Set<Edge>();
+  try {
+    const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
+    // (What a round of radius 1 takes of the face beside its edge.)
+    const takes = (e: Edge): number => {
+      const two = facesBeside(body, e);
+      if (two.length !== 2) return 0;
+      const at = P(e.pointAt(0.5));
+      const [n1, n2] = two.map((fc) => norm(P(fc.normalAt(at))));
+      const turn = Math.acos(Math.max(-1, Math.min(1, dot(n1, n2))));
+      return Math.tan(Math.min(turn, Math.PI * 0.9) / 2);
+    };
+    const ends = edgeEnds();
+    const meet = (a: Edge, b: Edge) => ends(a).some((p) => ends(b).some((q) => dist(p, q) < 1e-6 * Math.max(1, a.length)));
+    const table = besideTable(body);
+    for (const [k, fc] of table.faces.entries()) {
+      if (fc.geomType !== "PLANE") continue;
+      const on = edges.filter((e) => table.edges[k].some((x) => x.isSame(e)));
+      for (let i = 0; i < on.length; i++)
+        for (let j = i + 1; j < on.length; j++) {
+          const [a, b] = [on[i], on[j]];
+          if (meet(a, b)) continue;
+          const per = takes(a) + takes(b);
+          if (!(per > 0)) continue;
+          // (How far apart the two run, along most of their length: the middle one of nine distances.)
+          const N = 9;
+          const apart: number[] = [];
+          for (let q = 0; q < N; q++) apart.push(pointToEdge(P(a.pointAt((q + 0.5) / N)), b));
+          apart.sort((x, y) => x - y);
+          if (!(apart[(N - 1) / 2] < r * per * (1 - 1e-4))) continue;
+          // (The nearest they come: the round fits all along.)
+          const room = apart[0] / per;
+          if (fit === null || room < fit) fit = room;
+          paired.add(a).add(b);
+        }
+    }
+    // (But for the short edges across a wall's end, between its two rims.)
+    const pairs = [...paired];
+    if (fit !== null && edges.some((e) => !paired.has(e) && takes(e) > 1e-3 && !(e.length <= 3 * fit! && pairs.some((x) => meet(e, x))))) return null;
+  } catch (err) {
+    if (isFault(err)) throw err;
+    return null;
+  }
+  return fit;
+}
+
+/**
  * A round (or bevel) that takes a flat face beside its edge exactly to that face's far edge - or two that between
  * them take exactly all of it: 2 on the rim of a wall 2 thick, 4 on both edges of a block 8 wide. The kernel, asked
  * for exactly that, at best refuses and at worst breaks down altogether (a tray's rim rounded its wall's thickness:
@@ -12898,6 +14152,209 @@ function takesWholeFace(body: Shape3D, edges: Edge[], r: number, bevel: boolean,
     if (isFault(err)) throw err;
   }
   return false;
+}
+
+/**
+ * The biggest round (or bevel) the flat faces beside the picked edges have room for, about, where that is less than
+ * `r` - else null. Along each picked edge, how near another edge of one of its flat faces comes (one it does not
+ * touch, and that is not picked too): a bevel can be that wide, a round as big as leaves the face there. Said with
+ * a refusal, so the next size tried is one that may fit; worked out only then.
+ */
+function roomBeside(body: Shape3D, edges: Edge[], r: number, bevel: boolean): number | null {
+  if (edges.length > 64) return null;
+  let least = Infinity;
+  try {
+    const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
+    const ends = edgeEnds();
+    const meet = (a: Edge, b: Edge) => ends(a).some((p) => ends(b).some((q) => dist(p, q) < 1e-6 * Math.max(1, a.length)));
+    const table = besideTable(body);
+    for (const a of edges) {
+      const two = facesBeside(body, a);
+      if (two.length !== 2) continue;
+      const at = P(a.pointAt(0.5));
+      const [n1, n2] = two.map((fc) => norm(P(fc.normalAt(at))));
+      const turn = Math.acos(Math.max(-1, Math.min(1, dot(n1, n2))));
+      const per = bevel ? 1 : Math.tan(Math.min(turn, Math.PI * 0.9) / 2);
+      if (!(per > 1e-6)) continue;
+      const need = r * per;
+      for (const [k, fc] of table.faces.entries()) {
+        if (fc.geomType !== "PLANE" || !table.edges[k].some((x) => x.isSame(a))) continue;
+        const others = table.edges[k].filter((b) => !b.isSame(a) && !meet(a, b) && !edges.some((x) => x.isSame(b)) && edgesApartBy(a, b) < need);
+        for (let i = 0; i < 8 && others.length; i++) {
+          const p = P(a.pointAt((i + 0.5) / 8));
+          for (const b of others) least = Math.min(least, pointToEdge(p, b) / per);
+        }
+      }
+    }
+  } catch (err) {
+    if (isFault(err)) throw err;
+  }
+  return least < r * (1 - 1e-6) && least > 1e-4 ? least : null;
+}
+
+/** Set while a round or bevel is tried again a hair smaller or bigger (see the step's last look): not done twice over. */
+let nudgingBlend = false;
+
+/** A shape's box the quick way: never smaller than its exact box (it is of its surfaces' control points), often larger. */
+function roughBox(shape: AnyShape): [Vec3, Vec3] | null {
+  const oc = getOC();
+  const box = new oc.Bnd_Box();
+  try {
+    oc.BRepBndLib.Add(shape.wrapped, box, false);
+    if (box.IsVoid()) return null;
+    const [a, b] = [box.CornerMin(), box.CornerMax()];
+    const got: [Vec3, Vec3] = [
+      [a.X(), a.Y(), a.Z()],
+      [b.X(), b.Y(), b.Z()],
+    ];
+    a.delete();
+    b.delete();
+    return [...got[0], ...got[1]].every(Number.isFinite) ? got : null;
+  } catch (err) {
+    if (isFault(err)) throw err;
+    return null;
+  } finally {
+    box.delete();
+  }
+}
+
+/** A shape's exact box, [low corner, high corner] (the quick one is too big round curved faces); null where it has none. */
+function exactBox(shape: AnyShape): [Vec3, Vec3] | null {
+  const oc = getOC();
+  const box = new oc.Bnd_Box();
+  try {
+    oc.BRepBndLib.AddOptimal(shape.wrapped, box, false, false);
+    if (box.IsVoid()) return null;
+    const [a, b] = [box.CornerMin(), box.CornerMax()];
+    const got: [Vec3, Vec3] = [
+      [a.X(), a.Y(), a.Z()],
+      [b.X(), b.Y(), b.Z()],
+    ];
+    a.delete();
+    b.delete();
+    return [...got[0], ...got[1]].every(Number.isFinite) ? got : null;
+  } catch (err) {
+    if (isFault(err)) throw err;
+    return null;
+  } finally {
+    box.delete();
+  }
+}
+
+/**
+ * What is wrong with a round's or a bevel's result that the kernel calls a sound solid, or null:
+ * "grew" - it reaches past the box of the body it was made on (a round or a bevel takes a corner off or fills one in:
+ * neither goes outside what the body's faces enclose - a face that stands out is one the kernel built wrong);
+ * "tiny" - it has an edge far shorter than any the body had, and too short to see (what is left of a face the round
+ * took all but a hair of: later steps fail on such edges);
+ * "much", "pinched" - see below.
+ */
+function blendFlaw(body: Shape3D, made: Shape3D, most: number | null = null, shortToo = true): "grew" | "tiny" | "much" | "pinched" | null {
+  try {
+    // ("pinched" - two of its faces meet along an edge with nothing between them, where the body had no such edge.)
+    if (pinchedEdges(made) > pinchedEdges(body)) return "pinched";
+    // ("much" - it takes or adds far more than its edges account for, where that can be told: `most`.)
+    if (most !== null && Math.abs(Math.abs(volumeOf(made)) - Math.abs(volumeOf(body))) > most) return "much";
+    // ("grew" - it stands out past the body's own exact box. The result's own box is only the first look: the
+    // kernel's box of a face can be of more of the surface than the face takes up. What settles it is points along
+    // the result's edges, and where none of those is out, the result as it would be drawn.)
+    // (An exact box takes most of the time of this look, so the result's is worked out only for the faces and edges
+    // whose quick box - never smaller than the exact one - is not inside already: a few rounded faces, often none.)
+    const was = exactBox(body);
+    const slackOf = (w: [Vec3, Vec3]) => Math.max(0.05, 5e-4 * dist(w[0], w[1]));
+    const within = (q: [Vec3, Vec3] | null) => !!was && !!q && [0, 1, 2].every((k) => q[0][k] >= was[0][k] - slackOf(was) && q[1][k] <= was[1][k] + slackOf(was));
+    let now: [Vec3, Vec3] | null = null;
+    if (was && !within(roughBox(made)))
+      for (const fc of [...made.faces, ...made.edges]) {
+        if (within(roughBox(fc))) continue;
+        const x = exactBox(fc);
+        if (!x) {
+          now = exactBox(made);
+          break;
+        }
+        const sofar: [Vec3, Vec3] = now ?? x;
+        now = [[0, 1, 2].map((k) => Math.min(sofar[0][k], x[0][k])) as Vec3, [0, 1, 2].map((k) => Math.max(sofar[1][k], x[1][k])) as Vec3];
+      }
+    if (was && now) {
+      // (Past it by more than a round along freeform faces is off as a matter of course: a drill housing 130 long,
+      // its foot's edges rounded 2, came out 0.036 lower than its flat bottom.)
+      const slack = slackOf(was);
+      const out = (p: ArrayLike<number>, o = 0) => [0, 1, 2].some((k) => p[o + k] < was[0][k] - slack || p[o + k] > was[1][k] + slack);
+      if (out(now[0]) || out(now[1])) {
+        for (const e of made.edges) {
+          if (getOC().BRep_Tool.Degenerated(e.wrapped)) continue;
+          for (const u of [0, 0.25, 0.5, 0.75]) if (out(e.pointAt(u).toTuple() as Vec3)) return "grew";
+        }
+        try {
+          const drawn = meshFaces(made, slack / 4, 0.25).vertices;
+          for (let k = 0; k < drawn.length; k += 3) if (out(drawn, k)) return "grew";
+        } finally {
+          meshOff(made);
+        }
+      }
+    }
+    // (The shortest edge, and how many have no length at all without being a cone's tip or a ball's pole.)
+    const least = (sh: Shape3D): [number, number] => {
+      let m = Infinity;
+      let none = 0;
+      for (const e of sh.edges) {
+        if (getOC().BRep_Tool.Degenerated(e.wrapped)) continue;
+        const l = e.length;
+        if (l <= 1e-9) none++;
+        else if (l < m) m = l;
+      }
+      return [m, none];
+    };
+    if (shortToo) {
+      const [short, none] = least(made);
+      const [short0, none0] = least(body);
+      if (none > none0 || (short < 2e-3 && short < 0.5 * short0)) return "tiny";
+    }
+  } catch (err) {
+    if (isFault(err)) throw err;
+  }
+  return null;
+}
+
+/**
+ * How far a round (or bevel) runs past the flat faces beside its edges: of the points along a picked edge, the
+ * largest share that lie nearer another edge of one of its flat faces (one it does not touch, and that is not
+ * picked too) than the blend takes of that face. 0: it fits on its faces all along. 1: a face is narrower than the
+ * blend from end to end (the ring round a bore, a wall's top).
+ */
+function overrun(body: Shape3D, edges: Edge[], r: number, bevel: boolean): number {
+  if (edges.length > 64) return 0;
+  let most = 0;
+  try {
+    const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
+    const ends = edgeEnds();
+    const meet = (a: Edge, b: Edge) => ends(a).some((p) => ends(b).some((q) => dist(p, q) < 1e-6 * Math.max(1, a.length)));
+    const table = besideTable(body);
+    for (const a of edges) {
+      const two = facesBeside(body, a);
+      if (two.length !== 2) continue;
+      const at = P(a.pointAt(0.5));
+      const [n1, n2] = two.map((fc) => norm(P(fc.normalAt(at))));
+      const turn = Math.acos(Math.max(-1, Math.min(1, dot(n1, n2))));
+      const need = bevel ? r : r * Math.tan(Math.min(turn, Math.PI * 0.9) / 2);
+      if (!(need > 0)) continue;
+      for (const [k, fc] of table.faces.entries()) {
+        if (fc.geomType !== "PLANE" || !table.edges[k].some((x) => x.isSame(a))) continue;
+        const others = table.edges[k].filter((b) => !b.isSame(a) && !meet(a, b) && !edges.some((x) => x.isSame(b)) && edgesApartBy(a, b) < need);
+        if (!others.length) continue;
+        const N = 16;
+        let past = 0;
+        for (let i = 0; i < N; i++) {
+          const p = P(a.pointAt((i + 0.5) / N));
+          if (others.some((b) => pointToEdge(p, b) < need * (1 - 1e-6))) past++;
+        }
+        most = Math.max(most, past / N);
+      }
+    }
+  } catch (err) {
+    if (isFault(err)) throw err;
+  }
+  return most;
 }
 
 /** The flat faces next to a face, across its edges (not `but`) where the body hardly turns: the other half of a side whose corner was dragged. */

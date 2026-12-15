@@ -238,4 +238,42 @@ for (const [name, more, say] of [
   check("... M3's own hole keeps M3's recess", JSON.stringify(headSizes({ size: "M3", diameter: 3.4 }, "counterbore")) === JSON.stringify({ headDiameter: 6.5, headDepth: 3.4 }));
 }
 
+// ---------------------------------------------------------------- all the bodies in its way
+{
+  // Three plates stacked with gaps (10 thick on top, 6 under it, 4 under that), and one off to the side.
+  const { debugBodies } = await import("../src/kernel/engine");
+  const s2 = sketch("s2", XY(-8), [rect("r2", 0, 0, 40, 30)]);
+  const s3 = sketch("s3", XY(-14), [rect("r3", 5, 5, 25, 25)]);
+  const s4 = sketch("s4", XY(-8), [rect("r4", 60, 0, 70, 10)]);
+  const stack = (): Feature[] => [...plate(), s2, extrude("E2", s2, 6), s3, extrude("E3", s3, 4), s4, extrude("E4", s4, 6)];
+  const vols = async (fs: Feature[]) => {
+    const r = await regenerate(fs);
+    const b = debugBodies();
+    return { r, v: ["E", "E2", "E3", "E4"].map((id) => volume(b.get(id))), b };
+  };
+  const V2 = 40 * 30 * 6, V3 = 20 * 20 * 4, V4 = 10 * 10 * 6;
+  const one = await vols([...stack(), hole("H", top, [10, 10, 10])]);
+  check("three plates stacked, a hole right through: only the first is drilled, as before", !one.r.errors.length && near(one.v[0], V - PI * R * R * 10, 1e-6) && near(one.v[1], V2, 1e-6) && near(one.v[2], V3, 1e-6), one.v);
+  const all = await vols([...stack(), hole("H", top, [10, 10, 10], { all: true })]);
+  check("... All bodies: right through all three", !all.r.errors.length && near(all.v[0], V - PI * R * R * 10, 1e-6) && near(all.v[1], V2 - PI * R * R * 6, 1e-6) && near(all.v[2], V3 - PI * R * R * 4, 1e-6), `${all.v} ${all.r.errors.map((e: any) => e.message)}`);
+  check("... the one off to the side is left alone, every body sound", near(all.v[3], V4, 1e-9) && ["E", "E2", "E3"].every((id) => health(all.b.get(id)!).healthy));
+  const wall2 = all.r.bodies.find((b: any) => b.id === "E3")?.faces.find((f: any) => f.round);
+  check("... the hole in the last plate is the step's own, radius 1.7", !!wall2 && wall2.round.hole && near(wall2.round.r, R) && wall2.step === "H", wall2);
+  const deep = await vols([...stack(), hole("H", top, [10, 10, 10], { all: true, through: false, depth: 15 })]);
+  check("... All bodies, 15 deep: through the first, 5 into the second (after the 2 gap, 3 of it), the third untouched", !deep.r.errors.length && near(deep.v[0], V - PI * R * R * 10, 1e-6) && near(deep.v[1], V2 - PI * R * R * 3, 1e-6) && near(deep.v[2], V3, 1e-9), `${deep.v} ${deep.r.errors.map((e: any) => e.message)}`);
+  const cb = await vols([...stack(), hole("H", top, [10, 10, 10], { all: true, head: "counterbore" })]);
+  check("... with a counterbore: the recess in the first plate only", !cb.r.errors.length && near(cb.v[0], V - PI * R * R * 10 - PI * (3.25 * 3.25 - R * R) * 3.4, 1e-6) && near(cb.v[1], V2 - PI * R * R * 6, 1e-6), cb.v);
+  const miss = await vols([...stack(), hole("H", top, [35, 28, 10], { all: true })]);
+  check("... where only the first two are under it: those two", !miss.r.errors.length && near(miss.v[1], V2 - PI * R * R * 6, 1e-6) && near(miss.v[2], V3, 1e-9), miss.v);
+}
+
+{
+  // All bodies, a pin under the hole narrower than it: drilling would take the pin away whole. Said as that (it was
+  // "That edit would leave nothing solid", of the plate with its hole).
+  const sp = sketch("sp", XY(-8), [circle("cp", 10, 10, 1)]);
+  const r = await regenerate([...plate(), sp, extrude("P", sp, 4), hole("H", top, [10, 10, 10], { all: true })]);
+  const say = r.errors.map((e: any) => e.message).join("; ");
+  check("All bodies, a pin under the hole that fits inside it: refused, saying the pin would be drilled away", /fits inside the hole/.test(say), say);
+}
+
 done();

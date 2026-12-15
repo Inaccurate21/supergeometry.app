@@ -131,4 +131,45 @@ if (await run("from both", { clearance: 0.2, cutFrom: "all" })) {
   check("one that cuts says nothing", !into.err && near(volume(into.body), 192, 1e-6) && !(into.r.notes ?? []).length, into.r.notes);
 }
 
+// Raised letters joined on a plate, a block lying over them, cut from the block with a clearance: the kernel grows the
+// plate without some of the letters' sides. The block was left touching the letters (cut from it) or half the
+// clearance off them (cut from both), with no word; now it says it can't keep that clearance. A step saved before
+// keeps what it built.
+{
+  const { readFileSync } = await import("node:fs");
+  const opentype = (await import("opentype.js")).default as unknown as { parse(b: ArrayBuffer): unknown };
+  const { textOutlines } = await import("../src/sketch/textLayout");
+  const file = readFileSync("node_modules/@fontsource/roboto/files/roboto-latin-700-normal.woff");
+  const font = opentype.parse(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer);
+  const letters = textOutlines(font as never, "SG 76", [30, 5], 10, 0, "center").map((e, i) => ({ ...e, id: `t${i}` }));
+  const t = sketch("t", XY(4), letters as never);
+  const textPlate: Feature[] = [...block("plate", 60, 20, 4), t, { ...extrude("T", t, 1.5), mode: "join", target: "plate" } as Feature];
+  const lid = block("peg", 80, 50, 2, [20, -5, 4.5]);
+  for (const cutFrom of ["tools", "all"] as const) {
+    const s = await after([...textPlate, ...lid, cut({ clearance: 0.5, cutFrom })]);
+    check(`raised letters, clearance 0.5 cut from ${cutFrom === "tools" ? "the block" : "both"}: said it can't be kept, not a smaller gap`, s.errors.length === 1 && /Couldn't keep 0.5 mm clear round one of the bodies: some of its shapes \(raised letters/.test(s.errors[0]), s.errors);
+  }
+  const old = await after([...textPlate, ...lid, { ...cut({ clearance: 0.5, cutFrom: "tools" }), gen: 1 } as Feature]);
+  check("...a step saved before builds as it did", !old.errors.length && near(V("peg"), 7932.758, 1e-3), { e: old.errors, v: old.errors.length ? 0 : V("peg") });
+  const body = await after([...textPlate, ...lid, cut({ clearance: 0.5, keepTools: true })]);
+  check("...cut from the plate (the block grown): 0.5 apart", !body.errors.length && near(gap(B("plate"), B("peg")), 0.5, 1e-6), body.errors);
+}
+
+// A Subtract that takes all of the body away but a sliver a hundred-thousandth of a mm thin: said as empty, the same
+// as one that takes it all exactly (the body was gone with no word, or kept as the sliver when it was kept).
+{
+  const wide = (x0: number) => block("peg", 11 - x0, 12, 12, [x0, -1, -1]);
+  const whole = "The result is empty: the bodies cut away take in all of the body";
+  for (const [label, x0, extra] of [["exactly", -1, {}], ["but a sliver", 1e-5, {}], ["but a sliver, the body kept", 1e-5, { keepTarget: true }], ["exactly, with a clearance", 0.3, { clearance: 0.5 }]] as [string, number, Partial<BooleanFeature>][]) {
+    const s = await after([...block("plate", 10, 10, 10), ...wide(x0), cut(extra)]);
+    check(`a subtract taking all of the body ${label}: said as empty`, s.errors.length === 1 && s.errors[0].includes(whole) && bodies().has("plate") && bodies().has("peg"), s.errors);
+  }
+  const tools = await after([...block("plate", 10, 10, 10), ...wide(1e-5), { ...cut({ cutFrom: "tools" }), target: "peg", tools: ["plate"] } as Feature]);
+  check("...cut from the tools, one cut away but a sliver: said", tools.errors.length === 1 && tools.errors[0].includes(whole), tools.errors);
+  const old = await after([...block("plate", 10, 10, 10), ...wide(1e-5), { ...cut({}), gen: 1 } as Feature]);
+  check("...a step saved before builds as it did (the body gone)", !old.errors.length && !bodies().has("plate"), old.errors);
+  const sliver = await after([...block("plate", 10, 10, 10), ...wide(5e-4), cut({})], "plate");
+  check("...a sliver a twentieth of a thousandth of the body is kept", !sliver.err && near(volume(sliver.body), 0.05, 1e-3), sliver.err);
+}
+
 done();

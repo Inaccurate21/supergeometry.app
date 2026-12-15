@@ -167,7 +167,7 @@ const bytesOf = async (b: Blob) => new Uint8Array(await b.arrayBuffer());
 {
   const saved = JSON.stringify({ ...doc, features });
   const opened = parseProject(saved);
-  check("the project saved and opened: every step and variable as it was", JSON.stringify(opened.features) === JSON.stringify(features) && JSON.stringify(opened.variables) === JSON.stringify(doc.variables) && opened.units === doc.units);
+  check("the project saved and opened: every step and variable as it was", JSON.stringify(opened.features.map(({ gen: _gen, ...f }: any) => f)) === JSON.stringify(features) && JSON.stringify(opened.variables) === JSON.stringify(doc.variables) && opened.units === doc.units);
   const again = await after(opened.features as Feature[]);
   const vols = [...bodies().values()].map((b) => volume(b as Shape3D)).sort((a, b) => a - b);
   check("  and built again: the same two bodies", !again.errors.length && near(vols[0], V.block, 1e-6) && near(vols[1], V.flange, 1e-6));

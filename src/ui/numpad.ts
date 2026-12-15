@@ -451,7 +451,8 @@ class Numpad {
     } else if (k === "×") put("*");
     else if (k === "+" || k === "/") put(k);
     // A second point in one number is not typed (a comma is one too): 2.5 then . and 3 gave 2.5.3, not a number.
-    else if (k === "." && /[.,]/.test((/[\d.,]*$/.exec(v.slice(0, s))?.[0] ?? "") + (/^[\d.,]*/.exec(v.slice(e))?.[0] ?? ""))) return;
+    // (In min(...) and max(...) a comma parts the values, as the value reader has it: max(1,2.5 could not be typed.)
+    else if (k === "." && /[.,]/.test(((c) => (new RegExp(`${c}*$`).exec(v.slice(0, s))?.[0] ?? "") + (new RegExp(`^${c}*`).exec(v.slice(e))?.[0] ?? ""))(/\b(min|max)\s*\(/i.test(v) ? "[\\d.]" : "[\\d.,]"))) return;
     else put(k);
     t.value = v;
     this.selStart = s;

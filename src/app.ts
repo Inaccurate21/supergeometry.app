@@ -94,6 +94,7 @@ import { SketchTool, sketchSides, sketchVariant } from "./tools/sketch";
 import { Tutorial, type TutorialHost } from "./ui/tutorial";
 import { AssemblyTool } from "./assembly/assemblyTool";
 import { mergedRef, mirroredSince } from "./assembly/joints";
+import { inheritedAll, inheritedName, inheritedNames, opacityOf, writeInherited } from "./doc/madeFrom";
 import { definedCurves } from "./sketch/constraints";
 import { keepSizes } from "./doc/unitChange";
 import { bodiesOf, edgeRefOf, edgesOfFace, faceIndexOf, faceRefOf, profileHolding, samePickIn, sameSel, sourceFrame, sourcesOf, type AppContext, type Sel, type Tool } from "./tools/tool";
@@ -146,6 +147,8 @@ import { editPmi } from "./tools/pmi";
 
 /** The page's own title, from index.html (it names the app for search results). */
 const PAGE_TITLE = document.title;
+/** Each body's name as the engine gave it, before one taken from the body it was made from (see showLooks). */
+const engineNames = new WeakMap<object, string>();
 
 
 /** Where the mouse was last on the page (S opens the radial menu there, the pointer over the model or not). */
@@ -168,6 +171,8 @@ export class App implements AppContext {
   readonly web = new WebWindow();
   private input: InputRouter;
   result: RegenResult | null = null;
+  /** The steps the bodies shown were made by (a tool's try of a change, or the project's). */
+  private shownSteps: readonly Feature[] | null = null;
   selection: Sel[] = [];
   section: SectionState | null = null;
   isolated: string[] | null = null;
@@ -1376,6 +1381,21 @@ export class App implements AppContext {
   /** The steps a Stop went back to: stopped again while they are rebuilt, nothing more is taken back. */
   private afterStop: Feature[] | null = null;
 
+  /**
+   * The bodies' colours and see-through shown, and their names: split pieces and mirror or pattern copies with those of
+   * the body they came from where they have none of their own (see doc/madeFrom.ts).
+   */
+  private showLooks(): void {
+    const d = this.store.doc;
+    const steps = this.shownSteps ?? d.features;
+    const bodies = this.result?.bodies ?? [];
+    const ids = bodies.map((b) => b.id);
+    this.view.setBodyColors(inheritedAll(d.colors, steps, ids), inheritedAll(d.opacity, steps, ids));
+    for (const b of bodies) if (!engineNames.has(b)) engineNames.set(b, b.name);
+    const taken = inheritedNames(d.names, steps, ids, bodies.filter((b) => !d.names?.[b.id] && inheritedName(d.names, steps, b.id) === undefined).map((b) => engineNames.get(b)!));
+    for (const b of bodies) b.name = taken[b.id] ?? engineNames.get(b)!;
+  }
+
   async preview(features: Feature[]): Promise<RegenResult | null> {
     const opened = this.opened;
     const r = await this.kernel.regenerate(features);
@@ -1390,7 +1410,7 @@ export class App implements AppContext {
     setVariables(this.store.doc.variables);
     this.ui.refreshRight();
     this.showPins();
-    this.view.setBodyColors(this.store.doc.colors ?? {}, this.store.doc.opacity ?? {});
+    this.showLooks();
     this.showFaceLooks();
     // New planes, sketches and names show in Items now, not once a long rebuild
     // has finished (a plane just made wasn't there to tap for seconds).
@@ -1748,9 +1768,14 @@ export class App implements AppContext {
     // (Everything there has been since isolating: one undone and done again is not new.)
     if (this.known && this.isolated) for (const id of now) this.known.add(id);
     else this.known = now;
+    this.shownSteps = features;
+    this.showLooks();
     this.view.setBodies(r.bodies);
     this.view.setMarks(r.marks ?? []);
     this.showFaceLooks();
+    // The edges the open step's error or note is about (a round's edges left out, the edge it has no room beside): lit.
+    const openStep = this.tool.editingId;
+    if (openStep) this.view.setFaultEdges([...r.errors, ...(r.notes ?? [])].filter((e) => e.featureId === openStep).flatMap((e) => e.edges ?? []));
     this.showPins();
     if (features === this.store.doc.features && this.store.doc.pins.length) this.keepPinTrack();
     this.applyVisibility();
@@ -2106,6 +2131,8 @@ export class App implements AppContext {
     const keepSketches = !!v.sketches;
     const keepVars = !!v.variables;
     this.store.commit((d) => {
+      // (What the pieces and copies took from the bodies they came from: their own from here on, those steps gone.)
+      writeInherited(d, bodies.map((b) => b.id));
       const sketches = keepSketches
         ? d.features.flatMap((f): Feature[] => {
             if (f.type !== "sketch" || f.rolledBack) return [];
@@ -2824,6 +2851,7 @@ export class App implements AppContext {
     // Typing while holding a drag sets an exact value; Enter applies it and finishes.
     // (Checked first: a panel field may still have focus from before the drag.)
     if (this.input.dragging && this.tool.dragKey?.(e)) {
+      this.input.keyed();
       e.preventDefault();
       (document.activeElement as HTMLElement | null)?.blur?.();
       if (e.key === "Enter") this.input.endDrag();
@@ -4538,8 +4566,15 @@ export class App implements AppContext {
    * The bodies' colours as they are shown, for the files written: a project saved with the first, brighter colours
    * shows their softer versions, and its files had the bright ones.
    */
+  /** The names given to bodies, and those split pieces and copies take from the body they came from (see showLooks). */
+  private shownNames(): Record<string, string> {
+    const d = this.store.doc;
+    const bodies = this.result?.bodies ?? [];
+    return { ...d.names, ...inheritedNames(d.names, d.features, bodies.map((b) => b.id), bodies.filter((b) => !d.names?.[b.id] && inheritedName(d.names, d.features, b.id) === undefined).map((b) => b.name)) };
+  }
   private shownColors(): Record<string, string> | undefined {
-    const c = this.store.doc.colors;
+    const d = this.store.doc;
+    const c = d.colors && inheritedAll(d.colors, d.features, this.result?.bodies.map((b) => b.id) ?? []);
     return c && Object.fromEntries(Object.entries(c).map(([id, hex]) => [id, bodyColor(hex) ?? hex]));
   }
 
@@ -4551,7 +4586,7 @@ export class App implements AppContext {
       const b = this.result?.bodies.find((x) => x.id === id);
       const m = fine.find((x) => x.id === id);
       if (!b) return [];
-      return [{ name: names[id] ?? b.name, positions: m ? new Float32Array(m.positions) : b.positions, indices: m ? new Uint32Array(m.indices) : b.indices, color: this.shownColors()?.[id], opacity: this.store.doc.opacity?.[id] }];
+      return [{ name: names[id] ?? b.name, positions: m ? new Float32Array(m.positions) : b.positions, indices: m ? new Uint32Array(m.indices) : b.indices, color: this.shownColors()?.[id], opacity: opacityOf(this.store.doc, id) }];
     });
   }
 
@@ -4651,8 +4686,8 @@ export class App implements AppContext {
         if (format === "glb") blob = new Blob([glb(await this.fineMeshes([b.id]), names[b.id] ?? b.name) as BlobPart]);
         else if (format === "3mf") {
           const [m] = await this.fineMeshes([b.id]);
-          blob = await exportThreeMF([m], m.name, await this.kernel.export(this.store.doc.features, "step", [b.id], this.shownColors(), this.store.doc.names));
-        } else blob = await this.kernel.export(this.store.doc.features, format, [b.id], this.shownColors(), this.store.doc.names);
+          blob = await exportThreeMF([m], m.name, await this.kernel.export(this.store.doc.features, "step", [b.id], this.shownColors(), this.shownNames()));
+        } else blob = await this.kernel.export(this.store.doc.features, format, [b.id], this.shownColors(), this.shownNames());
         files.push({ name: fileName(b.id, b.name), data: new Uint8Array(await blob.arrayBuffer()) });
       }
       const out = await zip(files);
@@ -4672,7 +4707,7 @@ export class App implements AppContext {
     if (!bodies.length) return this.ui.toast("Nothing to export");
     try {
       this.ui.setStatus("Exporting 3MF…");
-      const step = await this.kernel.export(this.store.doc.features, "step", bodies.map((b) => b.id), this.shownColors(), this.store.doc.names);
+      const step = await this.kernel.export(this.store.doc.features, "step", bodies.map((b) => b.id), this.shownColors(), this.shownNames());
       // A fine mesh, as for STL (the view's is coarse: round faces came out faceted in the slicer).
       const fine = JSON.parse(await (await this.kernel.export(this.store.doc.features, "mesh", bodies.map((b) => b.id))).text()) as { id: string; positions: number[]; indices: number[] }[];
       const names = this.store.doc.names ?? {};
@@ -4704,7 +4739,7 @@ export class App implements AppContext {
     if (!take.length) return this.ui.toast("Nothing to export");
     try {
       this.ui.setStatus(`Exporting ${bodies.length ? `${bodies.length} bod${bodies.length > 1 ? "ies" : "y"} as ` : ""}${format.toUpperCase()}…`);
-      let blob = await this.kernel.export(this.store.doc.features, format, take, this.shownColors(), this.store.doc.names);
+      let blob = await this.kernel.export(this.store.doc.features, format, take, this.shownColors(), this.shownNames());
       const keep = settings.value.stlKeep;
       const tex = this.store.doc.textures ?? {};
       const fills = this.store.doc.infills ?? {};

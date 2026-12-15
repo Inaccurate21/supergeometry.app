@@ -6,6 +6,7 @@
 import type { ConstraintType, PointRef, SketchConstraint, SketchEntity, Vec2 } from "../doc/types";
 import { arcFrom3, entityCorners, entityPolylines, splineSpanAt } from "./curves";
 import { mirrorXf, offsetEntity, transformEntity } from "./edit";
+import { arrangement } from "./regions";
 
 // ------------------------------------------------------------- parameters
 
@@ -1600,14 +1601,38 @@ export function roundAtCorner(entities: SketchEntity[], constraints: SketchConst
 
 /** addStrict for a size of `ids`: what is far from them held still if that can be (see farFrom), else free to move. */
 export function sizeStrict(entities: SketchEntity[], existing: SketchConstraint[], added: SketchConstraint[], ids: string[], opts: SolveOptions = {}): ReturnType<typeof addStrict> {
+  const was = entities;
   // A corner's round given a radius: put where that radius has it first, so the lines it joins stay on their lines.
   for (const c of added) if (c.type === "dim" && c.prop === "radius" && c.curves?.length === 1 && typeof c.value === "number") entities = roundAtCorner(entities, [...existing, ...added], c.curves[0], c.value);
+  // A size (not an angle) can't be met by a line turned end for end that folds the outline over itself: a round of 12
+  // on a corner of a box 10 high "fitted" with the side beside it run backwards past its other end, the round then
+  // crossing the top. (A step of an outline turned the other way is a shape like any - the bottom of a stepped
+  // profile made narrower than its top - and is taken: only one that makes the curves cross or lie over each other,
+  // so the sketch's pieces change, is not.)
+  const sizes = added.some((c) => (c.type === "dim" || c.type === "distance") && c.prop !== "angle" && c.prop !== "turn");
+  const folded = (after: SketchEntity[]) => turnedRound(was, after) && arrangement(was).regions.length !== arrangement(after).regions.length;
+  const unfolded = (r: ReturnType<typeof addStrict>) => (r.ok && sizes && folded(r.result.entities) ? { ...r, ok: false, constraints: existing } : r);
   const far = farFrom(entities, [...existing, ...added], ids);
   if (far.size) {
-    const held = addStrict(entities, existing, added, { ...opts, fixed: new Set([...(opts.fixed ?? []), ...far]) });
+    const held = unfolded(addStrict(entities, existing, added, { ...opts, fixed: new Set([...(opts.fixed ?? []), ...far]) }));
     if (held.ok) return held;
   }
-  return addStrict(entities, existing, added, opts);
+  return unfolded(addStrict(entities, existing, added, opts));
+}
+
+/** Whether a line of `before` lies end for end in `after`: along the same way, its ends the other way round. */
+function turnedRound(before: SketchEntity[], after: SketchEntity[]): boolean {
+  const now = new Map(after.map((e) => [e.id, e]));
+  return before.some((e) => {
+    const f = now.get(e.id);
+    if (e.kind !== "line" || f?.kind !== "line") return false;
+    const u = [e.b[0] - e.a[0], e.b[1] - e.a[1]];
+    const v = [f.b[0] - f.a[0], f.b[1] - f.a[1]];
+    const lu = Math.hypot(u[0], u[1]);
+    const lv = Math.hypot(v[0], v[1]);
+    if (!(lu > 1e-9) || !(lv > 1e-9)) return false;
+    return u[0] * v[0] + u[1] * v[1] < 0 && Math.abs(u[0] * v[1] - u[1] * v[0]) < 0.02 * lu * lv;
+  });
 }
 
 export function setValueStrict(entities: SketchEntity[], constraints: SketchConstraint[], id: string, value: number, expr?: string): { constraints: SketchConstraint[]; result: SolveResult } | null {
