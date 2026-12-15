@@ -35751,6 +35751,14 @@ declare class GeomToolsWrapper {
   [Symbol.dispose](): void;
 }
 
+declare class Mesh2CadTools {
+  constructor();
+  static FixFaceGently(face: TopoDS_Face, precision: number, maxTolerance: number): TopoDS_Face;
+  /** Releases the C++ object. The caller must ensure no further access. */
+  delete(): void;
+  [Symbol.dispose](): void;
+}
+
 declare class ReplicadEdgeMeshData {
   constructor();
   constructor(other: ReplicadEdgeMeshData);
@@ -36786,6 +36794,7 @@ export type { Law_Interpol };
 export type { Law_Laws };
 export type { Law_Linear };
 export type { Law_S };
+export type { Mesh2CadTools };
 export type { Message_ListOfAlert };
 export type { Message_ProgressRange };
 export type { MoniTool_TypedValue };
@@ -37409,6 +37418,7 @@ export type OpenCascadeInstance = {
   NCollection_Sequence_int: typeof NCollection_Sequence_int;
   BRepToolsWrapper: typeof BRepToolsWrapper;
   GeomToolsWrapper: typeof GeomToolsWrapper;
+  Mesh2CadTools: typeof Mesh2CadTools;
   ReplicadEdgeMeshData: typeof ReplicadEdgeMeshData;
   ReplicadEdgeMeshExtractor: typeof ReplicadEdgeMeshExtractor;
   ReplicadMeshData: typeof ReplicadMeshData;

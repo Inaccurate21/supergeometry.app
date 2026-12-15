@@ -141,5 +141,22 @@ group("A shape's faces and free edges", () => {
   check("tolerances can be limited, a shell repaired", new oc.ShapeFix_Shell().Perform !== undefined);
 });
 
+// The helper written for the mesh-to-solid engine (kernel-build/wrappers/mesh2cad-tools.cpp): a face's wires put
+// in order without its edges' own geometry being touched.
+group("A face made of loose wires on a surface, put in order gently", () => {
+  const cyl = new oc.Geom_CylindricalSurface(new oc.gp_Ax3(P(0, 0, 0), D(0, 0, 1), D(1, 0, 0)), 5);
+  const ring = (z: number) => new oc.BRepBuilderAPI_MakeWire(new oc.BRepBuilderAPI_MakeEdge(new oc.Geom_Circle(new oc.gp_Ax2(P(0, 0, z), D(0, 0, 1), D(1, 0, 0)), 5)).Edge()).Wire();
+  const b = new oc.BRep_Builder();
+  const raw = new oc.TopoDS_Face();
+  b.MakeFace(raw, cyl, 1e-7);
+  b.Add(raw, ring(0));
+  b.Add(raw, ring(10));
+  const face = oc.Mesh2CadTools.FixFaceGently(raw, 1e-4, 2e-3);
+  check("the helper is there and gives a face back", !!face && !face.IsNull());
+  const props = new oc.GProp_GProps();
+  oc.BRepGProp.SurfaceProperties(face, props, false, false);
+  check("a band of a cylinder between two circles: valid, its area 100π", new oc.BRepCheck_Analyzer(face, true, false, false).IsValid() && near(Math.abs(props.Mass()), 100 * Math.PI, 1e-6), props.Mass());
+});
+
 console.log(failed ? `${failed} failed, ${passed} passed` : `all ${passed} passed`);
 process.exit(failed ? 1 : 0);

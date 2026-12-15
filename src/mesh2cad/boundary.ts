@@ -86,7 +86,9 @@ export function boundaryChains(F: [number, number, number][], triRegion: ArrayLi
     let u = u0;
     const r = he.get(key(u, v))!;
     let t: number | undefined = heTri.get(key(u, v));
-    for (let i = 0; i < 64 && t !== undefined; i++) {
+    // (The original gives up after 64 triangles round a vertex. A flat end triangulated as a fan from one vertex of
+    // its rim has more - 94 in a test of ours - and its face was lost; no vertex has more triangles than the mesh.)
+    for (let i = 0; i <= F.length && t !== undefined; i++) {
       const [a, b, c] = F[t];
       // The third vertex: the triangle has (v, w) next.
       const w = a === u && b === v ? c : b === u && c === v ? a : b;

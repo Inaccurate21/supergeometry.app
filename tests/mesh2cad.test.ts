@@ -9,6 +9,7 @@ import { Segmenter, flagUnresolved, Cancelled, type Region } from "../src/mesh2c
 import { Cone, Cylinder, Plane, Sphere, Torus, fitPlane, fitSphere, fitRevolution, lm } from "../src/mesh2cad/fit";
 import { cross, dot, eighSym, norm, solve, sub, unit, type V3 } from "../src/mesh2cad/linalg";
 import { boundaryChains, fitChain } from "../src/mesh2cad/boundary";
+import { Soup, TAU, box, revolve, boxWithHole, roundedPlate, placed } from "./fixtures/meshShapes";
 import { coupleRevolutionSupports } from "../src/mesh2cad/couple";
 
 let failed = 0;
@@ -18,116 +19,6 @@ const check = (name: string, ok: boolean, info: unknown = "") => {
   console.log(ok ? "ok  " : "FAIL", name, typeof info === "string" ? info : JSON.stringify(info));
 };
 const near = (a: number, b: number, t = 1e-6) => Math.abs(a - b) <= t;
-
-// ---------------------------------------------------------------- meshes
-class Soup {
-  pos: number[] = [];
-  tri(a: V3, b: V3, c: V3): void {
-    this.pos.push(...a, ...b, ...c);
-  }
-  quad(a: V3, b: V3, c: V3, d: V3): void {
-    this.tri(a, b, c);
-    this.tri(a, c, d);
-  }
-  /** A flat polygon as a fan from its first corner (corners anticlockwise seen from outside). */
-  fan(p: V3[]): void {
-    for (let i = 1; i + 1 < p.length; i++) this.tri(p[0], p[i], p[i + 1]);
-  }
-  mesh(): Mesh {
-    return buildMesh(this.pos);
-  }
-}
-const TAU = Math.PI * 2;
-
-function box(w: number, d: number, h: number, at: V3 = [0, 0, 0]): Soup {
-  const s = new Soup();
-  const p = (x: number, y: number, z: number): V3 => [at[0] + x * w, at[1] + y * d, at[2] + z * h];
-  s.quad(p(0, 0, 0), p(0, 1, 0), p(1, 1, 0), p(1, 0, 0));
-  s.quad(p(0, 0, 1), p(1, 0, 1), p(1, 1, 1), p(0, 1, 1));
-  s.quad(p(0, 0, 0), p(1, 0, 0), p(1, 0, 1), p(0, 0, 1));
-  s.quad(p(1, 0, 0), p(1, 1, 0), p(1, 1, 1), p(1, 0, 1));
-  s.quad(p(1, 1, 0), p(0, 1, 0), p(0, 1, 1), p(1, 1, 1));
-  s.quad(p(0, 1, 0), p(0, 0, 0), p(0, 0, 1), p(0, 1, 1));
-  return s;
-}
-
-/** A surface of revolution about z: rings of (radius, height), each pair of rings joined by a band of facets. */
-function revolve(profile: [number, number][], n: number, capBottom = true, capTop = true): Soup {
-  const s = new Soup();
-  const ring = (r: number, z: number): V3[] => Array.from({ length: n }, (_, i): V3 => [r * Math.cos((i * TAU) / n), r * Math.sin((i * TAU) / n), z]);
-  const rings = profile.map(([r, z]) => ring(r, z));
-  for (let k = 0; k + 1 < rings.length; k++)
-    for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n;
-      s.quad(rings[k][i], rings[k][j], rings[k + 1][j], rings[k + 1][i]);
-    }
-  if (capBottom) s.fan([...rings[0]].reverse());
-  if (capTop) s.fan(rings[rings.length - 1]);
-  return s;
-}
-
-/** A box 2a × 2a × h with a round hole of radius R through it along z. */
-function boxWithHole(a: number, h: number, R: number, n: number): Soup {
-  const s = new Soup();
-  // Where the ray at each angle leaves the square: the outline, with as many points as the circle (corners among them).
-  const out = (t: number): [number, number] => {
-    const c = Math.cos(t);
-    const si = Math.sin(t);
-    const k = a / Math.max(Math.abs(c), Math.abs(si));
-    return [c * k, si * k];
-  };
-  const ang = (i: number) => (i * TAU) / n;
-  for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n;
-    const [ox0, oy0] = out(ang(i));
-    const [ox1, oy1] = out(ang(j));
-    const c0: [number, number] = [R * Math.cos(ang(i)), R * Math.sin(ang(i))];
-    const c1: [number, number] = [R * Math.cos(ang(j)), R * Math.sin(ang(j))];
-    // The top (z = h), the bottom (z = 0), the hole's wall (facing the axis), the outer wall.
-    s.quad([c0[0], c0[1], h], [ox0, oy0, h], [ox1, oy1, h], [c1[0], c1[1], h]);
-    s.quad([c0[0], c0[1], 0], [c1[0], c1[1], 0], [ox1, oy1, 0], [ox0, oy0, 0]);
-    s.quad([c0[0], c0[1], 0], [c0[0], c0[1], h], [c1[0], c1[1], h], [c1[0], c1[1], 0]);
-    s.quad([ox0, oy0, 0], [ox1, oy1, 0], [ox1, oy1, h], [ox0, oy0, h]);
-  }
-  return s;
-}
-
-/** A plate 2a × 2b × h whose four upright edges are rounded with radius r (k facets to a quarter turn). */
-function roundedPlate(a: number, b: number, h: number, r: number, k: number): Soup {
-  const s = new Soup();
-  const outline: [number, number][] = [];
-  const corners: [number, number, number][] = [
-    [a - r, b - r, 0],
-    [-(a - r), b - r, Math.PI / 2],
-    [-(a - r), -(b - r), Math.PI],
-    [a - r, -(b - r), (3 * Math.PI) / 2],
-  ];
-  for (const [cx, cy, t0] of corners) for (let i = 0; i <= k; i++) outline.push([cx + r * Math.cos(t0 + (i * Math.PI) / 2 / k), cy + r * Math.sin(t0 + (i * Math.PI) / 2 / k)]);
-  const n = outline.length;
-  for (let i = 0; i < n; i++) {
-    const p = outline[i];
-    const q = outline[(i + 1) % n];
-    s.quad([p[0], p[1], 0], [q[0], q[1], 0], [q[0], q[1], h], [p[0], p[1], h]);
-  }
-  s.fan(outline.map(([x, y]): V3 => [x, y, h]));
-  s.fan(outline.map(([x, y]): V3 => [x, y, 0]).reverse());
-  return s;
-}
-
-/** Moved and turned: nothing in the engine may lean on the axes of the file. */
-function placed(s: Soup, shift: V3, axis: V3, angle: number): Soup {
-  const u = unit(axis);
-  const c = Math.cos(angle);
-  const si = Math.sin(angle);
-  const out = new Soup();
-  for (let i = 0; i < s.pos.length; i += 3) {
-    const p: V3 = [s.pos[i], s.pos[i + 1], s.pos[i + 2]];
-    const cr = cross(u, p);
-    const d = dot(u, p);
-    out.pos.push(p[0] * c + cr[0] * si + u[0] * d * (1 - c) + shift[0], p[1] * c + cr[1] * si + u[1] * d * (1 - c) + shift[1], p[2] * c + cr[2] * si + u[2] * d * (1 - c) + shift[2]);
-  }
-  return out;
-}
 
 // ---------------------------------------------------------------- what a split is checked for
 const kinds = (rs: Region[]) => {
@@ -455,6 +346,30 @@ function scaleN(r: Region): V3 {
   const { regions } = split(m);
   const t2 = Date.now();
   check(`a turned part of ${m.F.length} triangles: two cylinders... and its cones and ends found (mesh ${t1 - t0} ms, split ${t2 - t1} ms)`, kinds(regions).cylinder === 3 && kinds(regions).cone === 2 && kinds(regions).plane === 2 && t2 - t1 < 60000, kinds(regions));
+}
+
+// ---------------------------------------------------------------- how far a point is from the mesh
+{
+  const { MeshDistance, pointTriangle2 } = await import("../src/mesh2cad/distance");
+  check("a point over a triangle's inside, by an edge and by a corner", Math.abs(pointTriangle2([0.2, 0.2, 3], [0, 0, 0], [1, 0, 0], [0, 1, 0]) - 9) < 1e-12 && Math.abs(pointTriangle2([0.5, -2, 0], [0, 0, 0], [1, 0, 0], [0, 1, 0]) - 4) < 1e-12 && Math.abs(pointTriangle2([-3, -4, 0], [0, 0, 0], [1, 0, 0], [0, 1, 0]) - 25) < 1e-12);
+  const m = box(10, 20, 30).mesh();
+  const d = new MeshDistance(m.V, m.F);
+  const c: V3 = [(m.bounds[0][0] + m.bounds[1][0]) / 2, (m.bounds[0][1] + m.bounds[1][1]) / 2, (m.bounds[0][2] + m.bounds[1][2]) / 2];
+  check("the middle of a 10 × 20 × 30 box is 5 from its surface", Math.abs(Math.sqrt(d.squared(c)) - 5) < 1e-9, Math.sqrt(d.squared(c)));
+  check("a point 7 outside a corner's face; one on the surface is at 0", Math.abs(Math.sqrt(d.squared([m.bounds[1][0] + 7, c[1], c[2]])) - 7) < 1e-9 && d.squared([m.bounds[1][0], c[1], c[2]]) < 1e-18);
+  // Against trying every triangle, on a round mesh and points all about.
+  const t = revolve([[50, 0], [50, 10], [30, 30], [30, 60], [45, 80], [45, 100]], 96).mesh();
+  const fast = new MeshDistance(t.V, t.F);
+  let worst = 0;
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
+  for (let i = 0; i < 200; i++) {
+    const p: V3 = [70 * rnd(), 70 * rnd(), 50 + 70 * rnd()];
+    let slow = Infinity;
+    for (const f of t.F) slow = Math.min(slow, pointTriangle2(p, t.V[f[0]], t.V[f[1]], t.V[f[2]]));
+    worst = Math.max(worst, Math.abs(fast.squared(p) - slow));
+  }
+  check("the tree gives what trying every triangle gives (200 points round a turned part)", worst < 1e-9, worst);
 }
 
 console.log(failed ? `${failed} failed, ${passed} passed` : `all ${passed} passed`);
