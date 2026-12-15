@@ -17,7 +17,7 @@
 //     each sound or refused in plain words, and changed back exactly as before; STEP, STL and the project file out
 //     and in; 50 random edits with a fixed seed.
 // The last few checks are small cases of what went wrong on the way: each fails until it is put right.
-import { after, block, bodies, check, circle, cylinder, done, extrude, health, line, near, poly, profile, rect, sketch, XY, XZ, YZ } from "./kit";
+import { after, block, bodies, check, circle, cylinder, done, extrude, health, line, mine, near, poly, profile, rect, sketch, XY, XZ, YZ } from "./kit";
 import { entityWorldPolylines } from "../src/sketch/curves";
 import type { Feature, Vec3 } from "../src/doc/types";
 import { cast, getOC, makeBox, type Shape3D } from "replicad";
@@ -531,6 +531,7 @@ const edits: Edit[] = [
 ];
 const editLog: string[] = [];
 for (const e of process.env.SKIP_EDITS ? [] : edits) {
+  if (!mine()) continue;
   const fx = structuredClone(fs);
   e.edit(fx);
   const g = await regen(fx);
@@ -560,6 +561,7 @@ console.log(editLog.join("\n"));
   const tooBig: string[] = [];
   const stlBad: string[] = [];
   for (const id of Object.keys(base0.vols)) {
+    if (!mine()) continue;
     const stl = await bytesOf(await exportBodies(fs, "stl", [id]));
     const tris = new DataView(stl.buffer, stl.byteOffset).getUint32(80, true);
     // (Over 60 000 triangles - the spring's 116 000 - an STL comes in as a face a triangle: minutes and a gigabyte of
@@ -623,13 +625,15 @@ console.log(editLog.join("\n"));
   let slowest = 0;
   let fx = structuredClone(fs);
   let chain: string[] = [];
+  let on = true;
   for (let i = 0; i < 50; i++) {
-    if (i % 5 === 0) { fx = structuredClone(fs); chain = []; }
+    if (i % 5 === 0) { fx = structuredClone(fs); chain = []; on = mine(); }
     const p = pickOne(params);
     let v = num(p.lo, p.hi);
     if (p.int && Number.isFinite(v) && Math.abs(v) < 1e5) v = Math.round(v);
     p.set(fx, v);
     chain.push(`${p.name} = ${v}`);
+    if (!on) continue;
     const g = await regen(fx);
     slowest = Math.max(slowest, g.ms);
     const what = chain.join(", ");
