@@ -37,6 +37,8 @@ export interface Region {
   curves: string[];
   /** For each of those, where along that curve the outline runs (its pieces' middles, averaged). */
   spots: number[];
+  /** For each of those, whether the region is inside it (it is a closed curve, and the region within it). */
+  inside: boolean[];
 }
 
 export interface Arrangement {
@@ -73,7 +75,7 @@ export function onPlane(e: SketchEntity): boolean {
 }
 
 export function regionRef(r: Region): RegionRef {
-  return { c: r.centroid, a: r.area, k: r.curves, s: r.spots };
+  return { c: r.centroid, a: r.area, k: r.curves, s: r.spots, ...(r.inside?.some((v) => v) ? { i: r.inside } : {}) };
 }
 
 /**
@@ -91,6 +93,13 @@ export function resolveRegion(arr: Arrangement, ref: RegionRef): Region | null {
     // Several outlined by the same curves (a circle's half inside a strip and
     // the half outside it): which stretch of those curves, then size, then place.
     if (same.length === 1) return same[0];
+    // Inside the same ones of those curves: the half turn of a whole sketch put the lens's stretch of each circle
+    // where a crescent's had been, and the crescent was taken for it.
+    if (same.length > 1 && ref.i?.length === ref.k.length) {
+      const inSame = same.filter((r) => r.inside?.length === ref.i!.length && r.inside.every((v, j) => v === ref.i![j]));
+      if (inSame.length === 1) return inSame[0];
+      if (inSame.length > 1) same.splice(0, same.length, ...inSame);
+    }
     if (same.length > 1) {
       // (Round a whole circle, ellipse or closed spline a place is the same a turn on: the middle of a region moved a
       // little, its stretch of circle now not over the circle's start, read 0.1 where it had read 1.1 - a turn away,
@@ -484,8 +493,25 @@ function computePrims(prims: Prim[]): Arrangement {
       const ps = loopPieces.filter((p) => prims[p.prim].src === id);
       return ps.reduce((t, p) => t + primOrdinal[p.prim] + (p.t0 + p.t1) / 2, 0) / ps.length;
     });
-    return { index, outer, holes: inner, area, centroid: [cx / area, cy / area], curves, spots };
+    return { index, outer, holes: inner, area, centroid: [cx / area, cy / area], curves, spots, inside: [] as boolean[] };
   });
+  // Which of its curves each region is inside: each curve that closes on itself, followed round as one outline.
+  const outline = new Map<string, Vec2[] | null>();
+  const outlineOf = (id: string) => {
+    if (outline.has(id)) return outline.get(id)!;
+    const pts: Vec2[] = [];
+    for (const p of prims) if (p.src === id) pts.push(...samplePrim(p, 0, 1));
+    const shut = pts.length > 3 && Math.abs(pts[0][0] - pts[pts.length - 1][0]) < eps * 50 && Math.abs(pts[0][1] - pts[pts.length - 1][1]) < eps * 50;
+    outline.set(id, shut ? pts : null);
+    return shut ? pts : null;
+  };
+  for (const r of regions) {
+    const q = pointInRegion(r);
+    r.inside = r.curves.map((id) => {
+      const o = outlineOf(id);
+      return !!o && pointInPoly(q, o);
+    });
+  }
   return { prims, nodes, pieces, regions, drawn };
 }
 

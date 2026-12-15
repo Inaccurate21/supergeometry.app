@@ -63,6 +63,12 @@ export interface RegionRef {
    * have the same curves and the same area, but not the same stretch of circle.
    */
   s?: number[];
+  /**
+   * For each of those curves, whether the region lies inside it (a closed curve's inside; false for an open one):
+   * pieces outlined by the same circles - two overlapping circles' two crescents and their lens - are told apart by
+   * this, wherever the sketch is moved or turned.
+   */
+  i?: boolean[];
 }
 
 /**

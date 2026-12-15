@@ -122,4 +122,19 @@ for (const [name, es, expected] of cases) {
     console.log(ok ? "ok  " : "FAIL", `the middle of three circles, ${name}: still the middle`, got?.centroid);
   }
 }
+{
+  // Two overlapping circles, each of the three pieces picked, then the whole sketch turned half round: each pick is
+  // still its own piece (the lens's stretch of each circle came to where a crescent's had been).
+  const C = (id: string, x: number, y: number): SketchEntity => ({ id, kind: "circle", center: [x, y], radius: 10 });
+  const at = (r: { centroid: [number, number] }) => r.centroid.map((v) => Math.round(v)).join(",");
+  const before = arrangement([C("a", 0, 0), C("b", 12, 0)]);
+  const turned = arrangement([C("a", 0, 0), C("b", -12, 0)]);
+  for (const r of before.regions) {
+    const got = resolveRegion(turned, regionRef(r));
+    const want = `${-Math.round(r.centroid[0])},${-Math.round(r.centroid[1])}`.replace("-0", "0");
+    const ok = !!got && at(got).replace("-0", "0") === want;
+    if (!ok) failed++;
+    console.log(ok ? "ok  " : "FAIL", `two circles turned half round: the piece at ${at(r)} is now at ${want}`, got && at(got));
+  }
+}
 process.exit(failed ? 1 : 0);
