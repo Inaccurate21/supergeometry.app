@@ -1,7 +1,7 @@
 // Run: npx tsx tests/regions.test.ts
 import assert from "node:assert/strict";
 import type { SketchEntity } from "../src/doc/types";
-import { arrangement } from "../src/sketch/regions";
+import { arrangement, regionRef, resolveRegion } from "../src/sketch/regions";
 
 const rect = (id: string, cx: number, cy: number, w: number, h: number): SketchEntity => ({ id, kind: "rect", center: [cx, cy], w, h, rotation: 0 });
 const line = (id: string, a: [number, number], b: [number, number]): SketchEntity => ({ id, kind: "line", a, b });
@@ -99,5 +99,27 @@ for (const [name, es, expected] of cases) {
   const ok = Math.abs(area - want) < 1e-6 * want;
   if (!ok) failed++;
   console.log(ok ? "ok  " : "FAIL", "an outline of 20000 points: one shape", `${area} (${want})`);
+}
+{
+  // Three overlapping circles, the middle piece picked, then one circle moved 2 mm up: the middle piece is still the
+  // one found (its stretch of one circle no longer ran over that circle's start, and it was taken for another piece).
+  const C = (id: string, x: number, y: number): SketchEntity => ({ id, kind: "circle", center: [x, y], radius: 10 });
+  const inside = (r: { outer: { poly: [number, number][] } }, q: [number, number]) => {
+    let c = false;
+    const P = r.outer.poly;
+    for (let i = 0, j = P.length - 1; i < P.length; j = i++) if (P[i][1] > q[1] !== P[j][1] > q[1] && q[0] < ((P[j][0] - P[i][0]) * (q[1] - P[i][1])) / (P[j][1] - P[i][1]) + P[i][0]) c = !c;
+    return c;
+  };
+  const before = arrangement([C("a", 0, 0), C("b", 10, 0), C("c", 5, 8.66)]);
+  const ref = regionRef(before.regions.find((r) => inside(r, [5, 2.9]))!);
+  for (const [name, es, q] of [
+    ["one circle moved 2 mm up", [C("a", 0, 0), C("b", 10, 0), C("c", 5, 10.66)], [5, 4]],
+    ["all turned 30 degrees", [C("a", 0, 0), C("b", 8.66, 5), C("c", 0, 10)], [3, 4.6]],
+  ] as [string, SketchEntity[], [number, number]][]) {
+    const got = resolveRegion(arrangement(es), ref);
+    const ok = !!got && inside(got, q);
+    if (!ok) failed++;
+    console.log(ok ? "ok  " : "FAIL", `the middle of three circles, ${name}: still the middle`, got?.centroid);
+  }
 }
 process.exit(failed ? 1 : 0);

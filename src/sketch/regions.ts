@@ -92,7 +92,20 @@ export function resolveRegion(arr: Arrangement, ref: RegionRef): Region | null {
     // the half outside it): which stretch of those curves, then size, then place.
     if (same.length === 1) return same[0];
     if (same.length > 1) {
-      const along = (r: Region) => (ref.s?.length === r.spots.length ? r.spots.reduce((t, v, i) => t + Math.abs(v - ref.s![i]), 0) : 0);
+      // (Round a whole circle, ellipse or closed spline a place is the same a turn on: the middle of a region moved a
+      // little, its stretch of circle now not over the circle's start, read 0.1 where it had read 1.1 - a turn away,
+      // and three overlapping circles' middle, one circle moved 2 mm, came out as another of the seven pieces.)
+      const loop = ref.k.map((id) => {
+        const ps = arr.prims.filter((p) => p.src === id);
+        return ps.length === 1 && isClosedPrim(ps[0]);
+      });
+      const gap = (v: number, w: number, i: number) => {
+        const d = Math.abs(v - w);
+        if (!loop[i]) return d;
+        const f = d - Math.floor(d);
+        return Math.min(f, 1 - f);
+      };
+      const along = (r: Region) => (ref.s?.length === r.spots.length ? r.spots.reduce((t, v, i) => t + gap(v, ref.s![i], i), 0) : 0);
       return same.reduce((a, b) => (along(b) * 10 + sizeScore(b, ref) + score(b) * 0.1 < along(a) * 10 + sizeScore(a, ref) + score(a) * 0.1 ? b : a));
     }
   }
