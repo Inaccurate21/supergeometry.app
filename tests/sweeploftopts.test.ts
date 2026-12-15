@@ -341,5 +341,16 @@ const sq = sketch("q", YZ(), [poly("r", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
   check("an ellipse round the L path's corner: one sound solid, volume by hand", !s.err && !!h?.healthy && near(h.volume, want, want * 1e-3), { err: s.err, v: h?.volume, want });
 }
 
+// A flat 10 mm square and a standing one beside it, turned square to each other: the loft's sides crossed through each
+// other on the way and it came out as a body of no volume, kept with no word. Said instead.
+{
+  const flat = sketch("pa", XY(), [rect("ra", -5, -5, 5, 5)]);
+  const stand = sketch("pb", YZ(30), [rect("rb", -5, 25, 5, 35)]);
+  for (const ruled of [true, false]) {
+    const s = await after([flat, stand, { id: "L", name: "L", type: "loft", sections: [flat, stand].map((k) => ({ kind: "profile", sketch: k.id, regions: regions(k) })), ruled, mode: "new" } as Feature], "L");
+    check(`squares turned square to each other, ${ruled ? "straight" : "smooth"} sides: refused, not a body of no volume`, !!s.err && /folds through itself/.test(s.err), { err: s.err, v: s.body ? health(s.body).volume : null });
+  }
+}
+
 void XZ;
 done();
