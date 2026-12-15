@@ -3423,8 +3423,8 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             // (One it can't grow: said at once - see grownThreaded.)
             const t = grownThreaded(s, by, toolIds[tools.indexOf(s)] ?? (s === target ? f.target : ""), ctx.made);
             if (typeof t === "string") throw new Error(t);
-            g = t ?? grownBy(s, by, genOf(f) >= 2) ?? undefined;
-            if (!g) throw new Error((grewShort ? NOT_GROWN : NOT_CLEAR).replace("@", String(+by.toFixed(4))));
+            g = t ?? grownBy(s, by) ?? undefined;
+            if (!g) throw new Error(NOT_CLEAR.replace("@", String(+by.toFixed(4))));
             grown.set(s, (grown.get(s) ?? new Map()).set(by, g));
           }
           return g.map((x) => x.clone());
@@ -3443,8 +3443,16 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           if (genOf(f) >= 2 && (isEmpty(o) || !(Math.abs(volumeOf(o)) > Math.abs(volumeOf(body)) * 1e-6))) throw new Error(CUT_WHOLE);
           return o;
         };
+        // Two bodies the clearance was kept between: as far apart as it says, within a hundredth. (Round a plate with
+        // raised letters joined on, the kernel's grown body came back sound but without some of the letters' sides: the
+        // other body was left touching the letters, or half the clearance off them, with no word.)
+        const apart = (a: Shape3D, b: Shape3D) => {
+          if (genOf(f) < 2 || !(gap > 0) || isEmpty(a) || isEmpty(b)) return;
+          if (measureDistanceBetween(a, b) < gap * 0.99) throw new Error(NOT_GROWN.replace("@", String(+gap.toFixed(4))));
+        };
         if (from === "body") {
           const out = cut(target, tools.flatMap((t) => grow(t, gap)));
+          for (const t of tools) apart(out, t);
           // Nothing cut (the bodies only touch it, or are apart from it): said - they were taken away and the body
           // stayed as it was, without a word.
           if (Math.abs(volumeOf(out) - volumeOf(target)) <= Math.abs(volumeOf(target)) * 1e-9) editNotes.push(SUBTRACT_MISSED);
@@ -3456,6 +3464,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // The others give way: each cut by the body, grown by the gap.
         if (from === "tools") {
           const outs = tools.map((t) => cut(t, grow(target, gap)));
+          for (const o of outs) apart(o, target);
           outs.forEach((o, k) => bodies.set(toolIds[k], o));
           return;
         }
@@ -3486,6 +3495,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           }
           return by.length ? cut(b, by) : b;
         });
+        for (let i = 0; i < now.length; i++) for (let j = i + 1; j < now.length; j++) apart(now[i], now[j]);
         now.forEach((s, k) => bodies.set(ids[k], s));
         return;
       }
@@ -6423,7 +6433,7 @@ export function shellChecks(body: Shape3D, shell: Shape3D, kept: Face[], t: numb
  * A shape offset by `by` (outward, or inward when negative) as a solid: with
  * sharp corners where its offset faces meet, else round ones. Null: no go.
  */
-function offsetSolid(off: any, shape: Shape3D, by: number, ok?: (got: Shape3D) => boolean): Shape3D | null {
+function offsetSolid(off: any, shape: Shape3D, by: number): Shape3D | null {
   const oc = getOC();
   for (const join of [oc.GeomAbs_JoinType.GeomAbs_Intersection, oc.GeomAbs_JoinType.GeomAbs_Arc]) {
     const progress = new oc.Message_ProgressRange();
@@ -6435,10 +6445,7 @@ function offsetSolid(off: any, shape: Shape3D, by: number, ok?: (got: Shape3D) =
       // shape itself - class names are renamed in the app's build, so a
       // constructor.name test never matched there and the cut came out null.)
       if (got.wrapped.ShapeType() === oc.TopAbs_ShapeEnum.TopAbs_SHELL) got = makeSolid([got as never]);
-      if (Math.abs(quickVolume(got as Shape3D)) > 0) {
-        const tight = tightenEdges(got as Shape3D);
-        if (!ok || ok(tight)) return tight;
-      }
+      if (Math.abs(quickVolume(got as Shape3D)) > 0) return tightenEdges(got as Shape3D);
     } catch (err) {
       if (isFault(err)) throw err;
     } finally {
@@ -6454,22 +6461,15 @@ function offsetSolid(off: any, shape: Shape3D, by: number, ok?: (got: Shape3D) =
  * a time: the kernel's offset of a body in two pieces (a peg cut into two
  * stubs) fails. Null: no go.
  */
-/** The last grownBy came back with nothing because the kernel's grown body left part of the body out. */
-let grewShort = false;
-function grownBy(s: Shape3D, by: number, holds = false): Shape3D[] | null {
+function grownBy(s: Shape3D, by: number): Shape3D[] | null {
   const oc = getOC();
   const off = new oc.BRepOffsetAPI_MakeOffsetShape();
   try {
     const parts = subShapes(s, "SOLID");
     const out: Shape3D[] = [];
     for (const x of parts.length > 1 ? parts.map((p) => cast(p) as Shape3D) : [s]) {
-      // (`holds`: only a grown body with all of the body inside it. Round a plate with raised letters joined on, the
-      // kernel's offset came back sound but without some of the letters' sides: a clearance cut left the other body
-      // touching the letters, or half the clearance off them.)
-      const v0 = Math.abs(measureVolume(x));
-      grewShort = false;
-      const g = offsetSolid(off, unify(x), by, holds && by > 0 ? (got) => !(grewShort = Math.abs(measureVolume(x.cut(got))) > v0 * 1e-6) : undefined);
-      const v = g ? Math.abs(measureVolume(g)) : 0;
+      const g = offsetSolid(off, unify(x), by);
+      const v = g ? Math.abs(measureVolume(g)) : 0, v0 = Math.abs(measureVolume(x));
       if (!g || !(by > 0 ? v > v0 : v < v0 && v > 0)) return null;
       out.push(g);
     }
