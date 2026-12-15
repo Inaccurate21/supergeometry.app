@@ -261,6 +261,10 @@ mainBuild:
   - symbol: TopExp
   - symbol: TopTools_IndexedDataMapOfShapeListOfShape
   - symbol: TopAbs_State
+  - symbol: BRepBuilderAPI_MakePolygon
+  - symbol: Geom_Circle
+  - symbol: Geom_Ellipse
+  - symbol: Geom_Line
   # ---- (end of what was added)
   - symbol: BRepToolsWrapper
   - symbol: GeomToolsWrapper
