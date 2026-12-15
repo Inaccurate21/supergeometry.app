@@ -19,6 +19,9 @@ export function madeFrom(features: readonly Feature[], id: string): { from: stri
     const k = Number(parts[1]);
     return parts.length === 2 && Number.isInteger(k) && k >= 2 ? { from: f.body, n: k + 1 } : null;
   }
+  // A Subtract or Intersect that kept the body it changed: its result is a new body, made from that one. (It came out
+  // grey, solid and "Body 4" beside a red "Lid" it was cut from.)
+  if (f.type === "boolean" && f.keepTarget && f.op !== "union" && genOf(f) >= 2) return parts.length === 1 ? { from: f.target, n: 2 } : null;
   if (f.type === "transform" && !f.hole && !f.steps?.length && (f.op.kind === "mirror" || f.op.kind === "linear" || f.op.kind === "circular")) {
     // (`<step>:<body>:<k>`: the body's id may have colons of its own.)
     if (parts.length < 3 || (f.op.kind === "mirror" && !f.copy)) return null;

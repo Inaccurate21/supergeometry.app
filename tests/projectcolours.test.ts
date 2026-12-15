@@ -82,5 +82,22 @@ check(
   }
   // A body with no name or colour given: its pieces and copies have none from it either.
   check("a body given nothing: its pieces and copies are as before", ids.every((id) => inheritedName({}, features, id) === undefined && inheritedAll({}, features, ids)[id] === undefined));
+  // A peg subtracted from the red Lid with "Keep modified body": the result, a new body, is red and "Lid 2" too; the
+  // peg keeps its own look. Made before (generation 1): as it was, plain.
+  {
+    const { cylinder } = await import("./kit");
+    const sub = (gen: number) => [...block("L", 60, 20, 10), ...cylinder("pg", 3, 20, 10, 10, -5), { id: "cut", name: "Subtract", type: "boolean", op: "subtract", target: "L", tools: ["pg"], keepTarget: true, keepTools: true, gen }];
+    const fs2 = sub(2);
+    const r2 = await after(fs2 as any);
+    const ids2 = r2.r.bodies.map((b) => b.id);
+    const dd = { L: "#ff0000" };
+    const c2 = inheritedAll(dd, fs2 as any, ids2);
+    const n2 = inheritedNames({ L: "Lid" }, fs2 as any, ids2);
+    check("Subtract keeping the body: the result looks like it and is called Lid 2, the peg stays plain", !r2.errors.length && ids2.includes("cut") && c2.cut === "#ff0000" && n2.cut === "Lid 2" && c2.pg === undefined && n2.pg === undefined, { ids2, c2, n2 });
+    const fs1 = sub(1);
+    check("...made before: as it was", inheritedAll(dd, fs1 as any, ids2).cut === undefined && inheritedNames({ L: "Lid" }, fs1 as any, ids2).cut === undefined);
+    const fs3 = sub(2).map((f: any) => (f.id === "cut" ? { ...f, keepTarget: undefined } : f));
+    check("...without keeping the body: no new body takes its look", inheritedAll(dd, fs3 as any, ["L", "cut"]).cut === undefined);
+  }
 }
 done();
