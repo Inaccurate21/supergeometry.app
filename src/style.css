@@ -1291,6 +1291,10 @@ input.np-all {
   z-index: 9;
 }
 /* The × on the guide text: hides it for good (the only part of it that takes a tap). */
+/* What a tool says in several lines (Mesh to Solid's result, Compare's volumes): each on a line of its own. */
+#hint > span {
+  white-space: pre-line;
+}
 #hint .hint-x {
   pointer-events: auto;
   margin: -6px -10px -6px 6px;

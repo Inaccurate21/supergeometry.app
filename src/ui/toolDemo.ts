@@ -1691,6 +1691,26 @@ export const DEMOS: Record<string, Demo> = {
     if (k > 0.02) s.face(gap.map((q) => add(q, [0, 0, 0.03])), ADD, { flat: true, layer: 2, alpha: k });
     if (k >= 1) s.text([0, 0, 19], "✓ solid", ADD);
   },
+  meshSolid: (t, s) => {
+    ground(s);
+    const h = new Hand(s, t);
+    // A plate with a boss, as a mesh file gives it: the boss a ring of flat strips, triangles across the flats.
+    // Made a solid: the strips are one round face, the flats whole.
+    say(s, t, 0, "Tap a body put in from a mesh file, then Mesh to Solid.");
+    const on = h.tap(0.08, 0.3, [-9, -10, 3]);
+    say(s, t, 0.38, "Its triangles become true faces: flat parts flat, holes and rounds truly round.");
+    const made = on && t > 0.62;
+    h.away(0.5);
+    s.box([-16, -10, 0], [16, 10, 6], GREY);
+    const ring = circle([5, 0], 7, 6, made ? 28 : 10);
+    s.prism(ring, [0, 0, 9], made ? ADD : GREY, { round: made });
+    if (!made) {
+      // The mesh's own triangles: one line across each flat, a fan over the boss's top.
+      s.line([-16, -10, 6.02], [-2, 10, 6.02], LINE, false, 1, 5);
+      s.line([-16, -10, 0], [16, -10, 6], LINE, false, 1, 5);
+      for (let i = 2; i < ring.length - 1; i++) s.line(add(ring[0], [0, 0, 9.02]), add(ring[i], [0, 0, 9.02]), LINE, false, 1, 5);
+    } else s.text([5, 0, 21], "✓ solid", ADD);
+  },
   replace: (t, s) => {
     ground(s);
     const h = new Hand(s, t);
@@ -4505,6 +4525,7 @@ Object.assign(DEMOS, {
 
 /** Tools that go by another's picture. */
 const SAME: Record<string, string> = {
+  meshSolidB: "meshSolid",
   gear: "gearKinds",
   offsetFromEdge: "offsetEdge",
   plane: "offset",

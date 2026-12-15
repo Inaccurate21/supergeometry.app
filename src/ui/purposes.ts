@@ -188,6 +188,11 @@ export const PURPOSES: Purpose[] = [
     tools: ["Fill", "Fill to Plane", "Fill hole", "Thicken", "Offset Surface", "Ruled Surface", "Trim Surface", "Stitch", "Unstitch", "Extract Faces", "Make Faces"],
   },
   {
+    name: "A mesh (STL, a scan) made a solid",
+    words: ["siatk", "mesh", "stl", "obj", "3mf", "skan", "scan", "trojkat", "triang", "na bryl", "to solid", "reverse", "odwrotn", "inzynieria odwr"],
+    tools: ["Mesh to Solid|true flat and round faces from a mesh's triangles", "Make Faces|flat and round faces of a mesh put in long ago", "Repair Body", "Insert|bring the mesh file in first"],
+  },
+  {
     name: "Repair or simplify",
     words: ["napraw", "repair", "fix", "heal", "uprosc", "simplif", "siatk", "mesh", "blad", "dziurawy", "szczelin", "gap"],
     tools: ["Repair Body", "Simplify", "Close Gaps", "Replace Face", "Stitch", "Make Faces"],

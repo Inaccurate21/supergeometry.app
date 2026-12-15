@@ -15,6 +15,7 @@ import { BODY_COLORS, BODY_OPACITY, DEFAULT_BODY_COLOR, bodyColor } from "../doc
 import { featureFamily } from "../doc/featureFamily";
 import type { DeleteGeomFeature, Feature, EdgeLink, FaceFreeformFeature, FreeformFeature, EdgeRef, ExtrudeSource, FaceRef, ImageFeature, PlaneDef, PlaneFeature, SketchFeature, Vec3 } from "../doc/types";
 import { sayRounds } from "../io/insert";
+import { meshStepOf, startMeshSolid } from "./meshSolidTool";
 import { faceLookItem } from "./faceLook";
 import { unrollToSketch } from "./unrollTool";
 import { SimplifyOp, SurfaceOp, UcsOp } from "./surfaceOp";
@@ -1401,6 +1402,8 @@ export class SelectTool implements Tool {
           },
         ];
       })(),
+      // A mesh made a solid of true faces: planes, cylinders, cones, spheres, tori (see mesh2cad).
+      ...(bodies.length === 1 && meshStepOf(app.store.features, bodies[0]) ? [{ id: "meshSolidB", label: "Mesh to Solid", icon: "body" as const, sub: "true faces from the mesh's triangles", run: () => startMeshSolid(app, bodies[0]) }] : []),
       // Every edge of the body rounded or bevelled (each can be taken off in the list after).
       { id: "fillet", label: "Fillet", icon: "fillet", shortcut: "F", run: () => this.edgesOfBodies("fillet", bodies) },
       { id: "chamfer", label: "Chamfer", icon: "chamfer", run: () => this.edgesOfBodies("chamfer", bodies) },

@@ -9,6 +9,8 @@ import { stlTriangles } from "../src/kernel/meshRound";
 import { meshToSolid, widestTolerance } from "../src/mesh2cad/convert";
 import { Cancelled } from "../src/mesh2cad/segment";
 import type { Feature, Vec3 } from "../src/doc/types";
+import { meshStepOf, reportLines, shortLength } from "../src/tools/meshSolidTool";
+import { tr } from "../src/i18n";
 import { bodies, block, check, circle, done, extrude, health, near, sketch, volume, XY } from "./kit";
 
 const oc = getOC() as any;
@@ -89,5 +91,57 @@ check("written as an STL: some hundreds of triangles, no round face among them",
   // One wider than the strips' own bulge: within it the rounds are flat strips, and that is what is made of them.
   const wide = meshToSolid(oc, tris, { tol: 0.02 }).report;
   check("one wider than the strips' bulge reads the rounds as flat strips: still a closed solid, of the mesh's own volume", near(wide.tol, 0.02, 1e-12) && wide.closed && !wide.faces.cylinder && wide.faces.plane > 100 && Math.abs(wide.volume - wide.meshVolume) / wide.meshVolume < 1e-9, wide);
+}
+// ---------------------------------------------------------------- more parts made here and written as STL
+{
+  const made = async (fs: Feature[]) => {
+    const r = await regenerate(fs);
+    const V = volume(bodies().get("B") as Shape3D);
+    return { errors: r.errors, V, report: meshToSolid(oc, await stlOf(fs)).report };
+  };
+  const edgeRefs = (pick: (e: any) => boolean) =>
+    (bodies().get("B") as any).edges.filter(pick).map((e: any) => ({ body: "B", mid: e.pointAt(0.5).toTuple() as Vec3, dir: e.tangentAt(0.5).toTuple() as Vec3, length: e.length as number }));
+  // A boss on the plate.
+  const bs = sketch("bs", XY(12), [circle("bc", 30, 20, 8)]);
+  const boss = await made([...plate, bs, extrude("K", bs, 10, "join")]);
+  check("a plate with a boss: seven flat faces and the boss's cylinder", !boss.errors.length && boss.report.closed && boss.report.faces.plane === 7 && boss.report.faces.cylinder === 1 && !boss.report.facetRegions && Math.abs(boss.report.volume - boss.V) / boss.V < 1e-6, boss.report);
+  // A hole whose rim is rounded: the rounding is a piece of a torus.
+  const holed = [...plate, hs, extrude("H", hs, -12, "cut")];
+  await regenerate(holed);
+  const rim = edgeRefs((e) => {
+    const m = e.pointAt(0.25).toTuple();
+    return Math.abs(m[2] - 12) < 1e-6 && Math.abs(Math.hypot(m[0] - 30, m[1] - 20) - 6) < 1e-6;
+  });
+  const torus = await made([...holed, { id: "RR", name: "RR", type: "fillet", edges: rim, radius: 2 } as Feature]);
+  check("a hole with a rounded rim: the rounding is a torus's face, the hole a cylinder", !torus.errors.length && rim.length >= 1 && torus.report.closed && torus.report.faces.torus === 1 && torus.report.faces.cylinder === 1 && torus.report.faces.plane === 6 && !torus.report.facetRegions && Math.abs(torus.report.volume - torus.V) / torus.V < 1e-6, torus.report);
+  // Every edge of the plate rounded: twelve cylinders and eight corners of a ball. The solid closes and its volume
+  // is right; by each corner's pole, where the mesh is a fan of needles, some narrow areas stay flat triangles
+  // (known: see DO-ZROBIENIA.md, item 23) - held here so that it is noticed when that changes.
+  await regenerate(plate);
+  const every = edgeRefs(() => true);
+  const ball = await made([...plate, { id: "RA", name: "RA", type: "fillet", edges: every, radius: 3 } as Feature]);
+  check("every edge rounded: a closed solid of the part's volume, twelve cylinders, the corners spheres", !ball.errors.length && every.length === 12 && ball.report.closed && ball.report.faces.cylinder === 12 && ball.report.faces.sphere >= 8 && Math.abs(ball.report.volume - ball.V) / ball.V < 1e-5, ball.report);
+  check("... with at most a fifth of its triangles left flat by the corners' poles", ball.report.facetTriangles <= 0.2 * ball.report.triangles, [ball.report.facetRegions, ball.report.facetTriangles, ball.report.triangles]);
+}
+
+// ---------------------------------------------------------------- the tool's own words
+{
+  const fs = [
+    { id: "a", name: "a", type: "import", format: "stl", fileName: "a.stl", data: "" },
+    { id: "b", name: "b", type: "import", format: "step", fileName: "b.step", data: "" },
+    ...block("B", 1, 1, 1),
+  ] as Feature[];
+  check("the tool is for a body put in from a mesh: that step is found, by the body or by a part of it", meshStepOf(fs, "a")?.id === "a" && meshStepOf(fs, "a:2")?.id === "a" && !meshStepOf(fs, "b") && !meshStepOf(fs, "B") && !meshStepOf(fs, undefined));
+  check("lengths said shortly", shortLength(0) === "0" && shortLength(0.00731) === "0.0073" && shortLength(0.0000021612) === "0.0000022" && shortLength(12.5) === "13" && shortLength(123.456) === "123.5", [shortLength(0.00731), shortLength(0.0000021612), shortLength(12.5), shortLength(123.456)]);
+  const r = { triangles: 2032, tol: 0.0000144, size: 73.1, faces: { plane: 6, cylinder: 5 }, facetRegions: 0, facetTriangles: 0, closed: true, bodies: 1, maxDeviation: 0.0000021612, volume: 27185.31, meshVolume: 27185.35, ms: 200 };
+  const lines = reportLines(r);
+  check("what was made, in words: the faces by kind, closed, the deviation, the volumes", lines.join("|") === "Faces: 6 flat faces, 5 cylinders|Closed solid: yes|Largest deviation from the mesh: 0.0000022 mm (tolerance 0.000014 mm)|Volume: 27185 mm³ (the mesh's: 27185 mm³, the same)", lines);
+  const rough = reportLines({ ...r, faces: { plane: 41, cone: 1, other: 2 }, facetRegions: 2, facetTriangles: 40, closed: false, volume: 900, meshVolume: 1000 });
+  check("... and when it went less well: triangles left flat said apart from the flat faces found, not closed, the volumes apart", rough.join("|") === "Faces: 1 flat face, 1 cone, 2 other faces|2 areas left as flat triangles (40): no true surface fitted|Closed solid: no - it is a surface with gaps|Largest deviation from the mesh: 0.0000022 mm (tolerance 0.000014 mm)|Volume: 900 mm³ (the mesh's: 1000 mm³, 10.00 % apart)", rough);
+  // In Polish (the app's language here, where there is no setting kept): every line has its words.
+  const pl = reportLines({ ...r, faces: { plane: 1, cylinder: 2, cone: 5, sphere: 1, torus: 22, other: 1 }, facetRegions: 1, facetTriangles: 0, bodies: 2 }, tr);
+  check("in Polish, the words going with their numbers", pl.join("|") === "Ściany: 1 ściana płaska, 2 walce, 5 stożków, 1 kula, 22 torusy, 1 inna ściana|1 obszar pozostał jako płaskie trójkąty (0): nie dopasowano prawdziwej powierzchni|Bryła zamknięta: tak (2 bryły)|Największe odchylenie od siatki: 0.0000022 mm (tolerancja 0.000014 mm)|Objętość: 27185 mm³ (siatki: 27185 mm³, taka sama)", pl);
+  const said = ["Learning curved surfaces: 12 of 40 search sites reviewed", "Constructing 27 shared boundary curves", "Assembling and sewing BRep, pass 2", "Making a solid of the mesh… 45 %", "Checking the solid"].map(tr);
+  check("... and what it is doing while it works", said.join("|") === "Rozpoznawanie powierzchni krzywych: sprawdzono 12 z 40 miejsc|Budowanie wspólnych krzywych granicznych: 27|Składanie i zszywanie bryły, przebieg 2|Tworzenie bryły z siatki… 45 %|Sprawdzanie bryły", said);
 }
 done();

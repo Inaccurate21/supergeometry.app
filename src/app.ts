@@ -85,6 +85,7 @@ import { entityWorldPolylines } from "./sketch/curves";
 import { FreeformTool } from "./tools/freeform";
 import { SectionBoxTool } from "./tools/sectionBox";
 import { sectionPlane, SectionTool, type SectionState } from "./tools/section";
+import { startMeshSolid } from "./tools/meshSolidTool";
 import { groupCentre, SelectTool } from "./tools/select";
 import { BooleanOp } from "./tools/booleanOp";
 import { FeatureOp, sketchesUsed } from "./tools/featureOp";
@@ -2528,6 +2529,8 @@ export class App implements AppContext {
                   this.ui.toast("Repair added to History - it notes what it fixed");
                 }),
               },
+              // A mesh put in from a file made a solid of true faces (see mesh2cad).
+              { id: "meshSolid", label: "Mesh to Solid", icon: "body", sub: "true faces from a mesh's triangles", run: wait("Mesh to Solid (tap the mesh)", ["body", "face", "edge"], () => startMeshSolid(this, bodiesOf(this.selection)[0])) },
             ],
           },
           { id: "replace", label: "Replace Face", icon: "replaceFace", run: wait("Replace Face", ["face"], () => {
