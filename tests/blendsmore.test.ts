@@ -112,10 +112,10 @@ async function part(name: string) {
     }
     return es;
   };
-  const blend = async (type: "fillet" | "chamfer", es: E[], radius: number) => {
+  const blend = async (type: "fillet" | "chamfer", es: E[], radius: number, gen?: number) => {
     let r: any;
     try {
-      r = await regenerate([...base, { id: "X", name: "X", type, edges: es.map((e) => ({ body: id, mid: e.mid, dir: e.dir, length: e.length, steps: e.steps, curves: e.curves })), radius } as Feature]);
+      r = await regenerate([...base, { id: "X", name: "X", type, edges: es.map((e) => ({ body: id, mid: e.mid, dir: e.dir, length: e.length, steps: e.steps, curves: e.curves })), radius, ...(gen !== undefined ? { gen } : {}) } as Feature]);
     } catch (err) {
       return { err: String(err), ok: false, dv: NaN, faces: 0, note: "", box: h0.box, short: NaN, shown: 0 };
     }
@@ -274,9 +274,17 @@ async function part(name: string) {
   const rims = [c.at([0, -20, 20]), c.at([1.2, -20, 20])];
   const low = c.at([30, -20, 0]);
   const want = (1 - Math.PI / 4) * 4 * 40;
-  const a = await c.blend("fillet", [...rims, low], 2);
-  check("a channel's two wall rims and a bottom edge rounded 2: the bottom edge rounded, the rims left out and said so", a.ok && Math.abs(a.dv + want) < 0.05 && /2 edges were left out: there is no room beside them/.test(a.note), a.err ?? `${a.dv} want ${-want} ${a.note}`);
+  const a = await c.blend("fillet", [...rims, low], 2, 1);
+  check("a channel's two wall rims and a bottom edge rounded 2, made before (generation 1): the bottom edge rounded, the rims left out and said so", a.ok && Math.abs(a.dv + want) < 0.05 && /2 edges were left out: there is no room beside them/.test(a.note), a.err ?? `${a.dv} want ${-want} ${a.note}`);
   check("... the two edges left out are handed on to be shown", a.shown === 2, a.shown);
+  // Made now: the rims rounded right over as well, 0.6 (half the wall), which takes (1.2 x 0.6 - half a circle of
+  // 0.6) along the 40.
+  const over = (1.2 * 0.6 - (Math.PI * 0.6 * 0.6) / 2) * 40;
+  const n = await c.blend("fillet", [...rims, low], 2);
+  check("... the same made now: the bottom edge rounded 2 and the wall's top rounded right over (0.6), one note saying both", n.ok && Math.abs(n.dv + want + over) < 0.05 && /rounded right over, as large as the wall allows \(0\.6\).*The other was rounded at 2\./.test(n.note) && !/left out/.test(n.note) && n.shown === 0, n.err ?? `${n.dv} want ${-want - over} ${n.note} ${n.shown}`);
+  // (Rounded 0.5: room for both, built whole as asked.)
+  const small = await c.blend("fillet", [...rims, low], 0.5);
+  check("... rounded 0.5: all three as asked, no note", small.ok && Math.abs(small.dv + (1 - Math.PI / 4) * 0.25 * 40 * 3) < 0.05 && !small.note, small.err ?? `${small.dv} ${small.note}`);
   const b = await c.blend("chamfer", [...rims, low], 2);
   check("... bevelled 2: the same, a wedge of 80 off the bottom edge", b.ok && Math.abs(b.dv + 80) < 0.05 && /2 edges were left out/.test(b.note) && b.shown === 2, b.err ?? `${b.dv} ${b.note}`);
   // (A pick that builds whole: nothing left out, nothing shown.)

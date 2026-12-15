@@ -2923,6 +2923,36 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
               editNotes.push(...done.notes);
               const n = out.length;
               const kind = f.type === "fillet" ? "round" : "bevel";
+              // Those left out all both rims of thin walls: they are rounded right over too, as they are when picked
+              // alone, on the body the others were rounded on. (They were left out, the rest rounded, and the note
+              // said there was no room - a wall's two rims and a channel's bottom edge picked together.)
+              const wall = genOf(f) >= 2 && byMeasure && f.type === "fillet" ? rimsFit(body, out.map((i) => found[i]!), f.radius) : null;
+              if (wall !== null && wall > 1e-3 && wall < f.radius && wall >= f.radius / 8) {
+                const notesAt2 = editNotes.length;
+                widestOnWall = true;
+                leavingOut = true;
+                try {
+                  const one = new Map(bodies);
+                  await apply({ ...f, edges: out.map((i) => picked[i]), radius: wall }, { ...ctx, bodies: one });
+                  blendNow = NEW;
+                  const got = one.get(bodyId)!;
+                  if (got === done.shape || !shapeValid(got) || !isHealthy(healthOf(got)) || subShapes(got, "SOLID").length !== subShapes(body, "SOLID").length || blendFlaw(done.shape, got, null, true)) throw new Error("not a body to keep");
+                  bodies.set(bodyId, got);
+                  editNotes.length = notesAt2;
+                  const k = done.keep.length;
+                  editNotes.push(`The rims of the wall were rounded right over, as large as the wall allows (${+wall.toFixed(3)}): it is too thin for two rounds of ${+f.radius.toFixed(3)}. The other${k > 1 ? "s were" : " was"} rounded at ${+f.radius.toFixed(3)}.`);
+                  continue;
+                } catch (err) {
+                  if (isFault(err)) throw err;
+                  editNotes.length = notesAt2;
+                  bodies.set(bodyId, done.shape);
+                } finally {
+                  widestOnWall = false;
+                  leavingOut = false;
+                  stepEdges.length = 0;
+                  roundedEdges.set(f.id, rounded);
+                }
+              }
               editNotes.push(
                 byMeasure
                   ? `${n} edge${n > 1 ? "s were" : " was"} left out: there is no room beside ${n > 1 ? "them" : "it"} for a ${kind} of ${+f.radius.toFixed(3)}. The other${done.keep.length > 1 ? "s were" : " was"} ${kind === "round" ? "rounded" : "bevelled"}.`
