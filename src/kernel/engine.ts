@@ -1375,7 +1375,7 @@ async function run(features: Feature[], saved = false) {
               const inPlace = f.type === "extrude" && f.source.kind === "face" && f.mode !== "new" && f.target === f.source.face.body;
               let kept: Shape3D | null;
               try {
-                kept = guardEdit(before, after, (!NO_SPLIT.has(f.type) || (f.type === "shell" && shellsApart.has(f.id))) && !inPlace, f.type !== "fillet" && f.type !== "chamfer");
+                kept = guardEdit(before, after, (!NO_SPLIT.has(f.type) || (f.type === "shell" && shellsApart.has(f.id))) && !inPlace, f.type !== "fillet" && f.type !== "chamfer", (f.type === "boolean" && f.op === "intersect") || ((f.type === "extrude" || f.type === "revolve") && f.mode === "intersect"));
               } catch (err) {
                 // Rounds or chamfers that tear the body open ran into each other (a
                 // cookie cutter's 1.2 wall, both its top edges rounded 1): a flat face
@@ -3371,6 +3371,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         const before = f.op === "union" ? solids(target) + solids(tool) : 0;
         const prev = target;
         target = f.op === "union" ? target.fuse(tool) : f.op === "subtract" ? target.cut(tool) : target.intersect(tool);
+        // (Intersect with several bodies: nothing left in common after one of them is the empty result. The next one
+        // found no solid in it and said one of them was an open surface.)
+        if (f.op === "intersect" && (isEmpty(target) || !solids(target))) throw new Error("The result is empty: no space is inside all of these bodies at once - move them so they overlap");
         // A join that leaves a gap (a coil wound round a hollowed cowl: one
         // edge left open where the two met): the tolerant join closes it.
         if (f.op === "union") {
@@ -10256,16 +10259,16 @@ function holeMeets(body: Shape3D, at: Vec3, into: Vec3, r: number): number | nul
 
 /** A step that took the whole body away. */
 const NOTHING_LEFT = "That edit would leave nothing solid";
-function guardEdit(before: Shape3D | undefined, after: Shape3D, mayPart: boolean, mendTears = true): Shape3D | null {
+function guardEdit(before: Shape3D | undefined, after: Shape3D, mayPart: boolean, mendTears = true, small = false): Shape3D | null {
   // (The kernel's handles to the solids looked at, each holding its solid: let go of once done.)
   const held: { delete(): void }[] = [];
   try {
-    return guardEditHeld(held, before, after, mayPart, mendTears);
+    return guardEditHeld(held, before, after, mayPart, mendTears, small);
   } finally {
     for (const h of held) h.delete();
   }
 }
-function guardEditHeld(held: { delete(): void }[], before: Shape3D | undefined, after: Shape3D, mayPart: boolean, mendTears: boolean): Shape3D | null {
+function guardEditHeld(held: { delete(): void }[], before: Shape3D | undefined, after: Shape3D, mayPart: boolean, mendTears: boolean, small = false): Shape3D | null {
   const oc = getOC();
   const hold = <T extends { delete(): void }>(list: T[]): T[] => {
     held.push(...list);
@@ -10302,7 +10305,12 @@ function guardEditHeld(held: { delete(): void }[], before: Shape3D | undefined, 
   const vols = signed.map((v) => Math.abs(v));
   const total = vols.reduce((a, b) => a + b, 0);
   // All of it cut away but dust: no body left.
-  if (before && total < v0 * 1e-6) return null;
+  // (Not the common part of an intersect, which may be far smaller than the body and still a real one: a body
+  // intersected with a 0.2 mm cube inside it was gone, with no word. Only none at all is the empty result.)
+  if (before && total < v0 * 1e-6) {
+    if (!small) return null;
+    if (!(total > 1e-9)) throw new Error("The result is empty: no space is inside all of these bodies at once - move them so they overlap");
+  }
   const keep = solids.filter((_, i) => vols[i] > total * 1e-5);
   if (!keep.length) throw new Error("That edit would leave nothing solid");
   if (keep.length < solids.length) {

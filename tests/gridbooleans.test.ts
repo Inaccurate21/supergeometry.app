@@ -41,6 +41,10 @@ const tools: [string, Feature[], number | null, number?][] = [
   // Its corner edge lies in the block's wall: the join left that edge lying across
   // the wall, bounding nothing, and was refused as "would tear the body open".
   ["a triangle prism, a corner edge on a wall", prism("B", [[0, 15], [20, 5], [20, 25]], 5, 30), 200 * 15],
+  // (A common part far smaller than the block: it was taken for dust and the block was gone, with no word.)
+  ["a box 0.2 across inside", block("B", 0.2, 0.2, 0.2, [20, 15, 10]), 0.008],
+  ["a box 0.05 across inside", block("B", 0.05, 0.05, 0.05, [20, 15, 10]), 0.05 ** 3],
+  ["a box 0.1 across, half sunk into the top", block("B", 0.1, 0.1, 0.1, [20, 15, 19.95]), 0.0005],
 ];
 
 for (const [name, B, known, left = 1] of tools) {
@@ -56,6 +60,16 @@ for (const [name, B, known, left = 1] of tools) {
   const subt = await run("subtract", left);
   if (near(vi, VA, 1e-9)) say(/empty/i.test(subt.errors.join()), `subtract: ${name} - nothing left, said so`, `${subt.errors.join(" | ")} ${JSON.stringify(subt.vol)}`);
   else say(!subt.errors.length && !subt.unsound.length && near(subt.vol.A, VA - vi), `subtract: ${name}`, `${subt.errors.join(" | ")} ${subt.unsound} got ${subt.vol.A?.toFixed(2)} want ${(VA - vi).toFixed(2)}`);
+}
+
+// Intersect with a row of pegs: the first two overlap, the third and fourth are apart from both. Nothing is inside all of them:
+// said as the empty result (it said one of them was an open surface).
+{
+  const pegs = [...cylinder("p1", 3, 30, 10, 15, -5), ...cylinder("p2", 3, 30, 14, 15, -5), ...cylinder("p3", 3, 30, 30, 15, -5), ...cylinder("p4", 3, 30, 35, 15, -5)];
+  const g = await build([...A, ...pegs, { id: "op", name: "op", type: "boolean", op: "intersect", target: "A", tools: ["p1", "p2", "p3", "p4"] } as Feature]);
+  say(/result is empty: no space is inside all of these/.test(g.errors.join()) && !/open surface/.test(g.errors.join()), "intersect with four pegs, nothing inside all of them: said as empty", g.errors.join(" | "));
+  const two = await build([...A, ...pegs.slice(0, 4), { id: "op", name: "op", type: "boolean", op: "intersect", target: "A", tools: ["p1", "p2"] } as Feature]);
+  say(!two.errors.length && two.vol.A > 0 && two.vol.A < Math.PI * 9 * 20, "...the two that overlap: their common part", `${two.errors.join(" | ")} ${two.vol.A}`);
 }
 
 // Three blocks in a row joined to the first, the far one picked before the middle one: it touches only the
