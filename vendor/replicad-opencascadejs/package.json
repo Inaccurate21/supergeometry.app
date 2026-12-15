@@ -1,0 +1,28 @@
+{
+  "name": "replicad-opencascadejs",
+  "version": "1.2.1-sg.1",
+  "description": "The app's own build of the OpenCascade kernel: replicad-opencascadejs 1.2.1 with more classes (see kernel-build/README.md)",
+  "license": "LGPL-2.1-only",
+  "type": "module",
+  "main": "./dist/replicad_single.cjs",
+  "module": "./dist/replicad_single.js",
+  "types": "./dist/replicad_single.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/replicad_single.d.ts",
+      "import": "./dist/replicad_single.js",
+      "require": "./dist/replicad_single.cjs",
+      "default": "./dist/replicad_single.js"
+    },
+    "./wasm": "./dist/replicad_single.wasm",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist/replicad_single.js",
+    "dist/replicad_single.wasm",
+    "dist/replicad_single.d.ts",
+    "dist/replicad_single.cjs",
+    "README.md",
+    "LICENSE"
+  ]
+}

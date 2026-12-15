@@ -14,6 +14,14 @@ Drawings in the DWG format (and DXF files opened in 2D design) are read by GNU L
 
 DWG is a file format of another company; this program is not affiliated with or endorsed by its owner, and uses no code or library of theirs.
 
+## The geometry kernel's build (replicad-opencascadejs)
+
+The app runs on OpenCascade Technology compiled to WebAssembly. It is built as the `replicad-opencascadejs` package builds it, from that package's own build configuration with more of the kernel's classes added to its list (`kernel-build/`; the built files are in `vendor/replicad-opencascadejs/`).
+
+- OpenCascade Technology: Copyright (c) OPEN CASCADE SAS - https://dev.opencascade.org - GNU LGPL 2.1 with the Open CASCADE exception (text in `vendor/replicad-opencascadejs/LICENSE`)
+- The build configuration and its C++ helpers (`kernel-build/custom_build_single.yml`, `kernel-build/wrappers/`): from replicad by Steve Genoud - https://github.com/sgenoud/replicad - MIT license, Copyright 2023 QuaroTech Sàrl. Changed here: classes added to the list (marked in the file).
+- Built with opencascade.js (the build image `ghcr.io/taucad/opencascade.js`), LGPL 2.1.
+
 ## mesh2cad - turning a mesh into a CAD solid
 
 The mesh-to-solid engine (being brought in) is a port of the mesh2cad engine, rewritten in TypeScript.

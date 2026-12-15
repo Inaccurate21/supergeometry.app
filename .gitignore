@@ -11,3 +11,5 @@ netlify-site/
 
 # Written by tests/threemfmesh.test.ts
 tests/fixtures/_out.3mf
+# (The app's own build of the geometry kernel is kept in the repository: see kernel-build/README.md.)
+!vendor/replicad-opencascadejs/dist/
