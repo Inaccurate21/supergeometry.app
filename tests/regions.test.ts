@@ -136,5 +136,15 @@ for (const [name, es, expected] of cases) {
     if (!ok) failed++;
     console.log(ok ? "ok  " : "FAIL", `two circles turned half round: the piece at ${at(r)} is now at ${want}`, got && at(got));
   }
+  // The right crescent picked, then the right circle deleted: the piece is gone (it was taken to be the left circle,
+  // which it lay outside of). The left crescent with the right circle deleted is the left circle.
+  const right = before.regions.find((r) => r.centroid[0] > 12)!;
+  const left = before.regions.find((r) => r.centroid[0] < 0)!;
+  const alone = arrangement([C("a", 0, 0)]);
+  const gone = resolveRegion(alone, regionRef(right));
+  const kept = resolveRegion(alone, regionRef(left));
+  const ok = gone === null && kept !== null;
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", "two circles, the right one deleted: its crescent is gone, the left crescent is the left circle", gone?.centroid, kept?.centroid);
 }
 process.exit(failed ? 1 : 0);

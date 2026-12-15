@@ -118,8 +118,16 @@ export function resolveRegion(arr: Arrangement, ref: RegionRef): Region | null {
       return same.reduce((a, b) => (along(b) * 10 + sizeScore(b, ref) + score(b) * 0.1 < along(a) * 10 + sizeScore(a, ref) + score(a) * 0.1 ? b : a));
     }
   }
+  // Not one outside a curve the picked one was inside, or inside one it was outside: a crescent of two circles, the
+  // other circle deleted, was "found" as the whole of the circle it lay outside of.
+  const against = (r: Region) =>
+    !!ref.i && ref.k?.length === ref.i.length && r.curves.some((id, j) => {
+      const k = ref.k!.indexOf(id);
+      return k >= 0 && r.inside?.[j] !== undefined && r.inside[j] !== ref.i![k];
+    });
   let best: { r: Region; s: number } | null = null;
   for (const r of arr.regions) {
+    if (against(r)) continue;
     const s = score(r);
     if (!best || s < best.s) best = { r, s };
   }
