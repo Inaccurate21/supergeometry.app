@@ -352,5 +352,17 @@ const sq = sketch("q", YZ(), [poly("r", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
   }
 }
 
+// A disc and a ring swept round a whole circle growing to twice their size: the end meets the start at another size.
+// The ring was refused as turning the body inside out, the disc built with its end face lying over its start face.
+// Both are said as what they are.
+{
+  const loop = sketch("cp", XY(), [circle("cc", 0, 20, 20)]);
+  for (const [name, es] of [["disc", [circle("d1", 0, 0, 2)]], ["ring", [circle("d1", 0, 0, 3), circle("d2", 0, 0, 1.5)]]] as const) {
+    const prof = sketch("cq", YZ(), [...es]);
+    const s = await after([loop, prof, { id: "S", name: "S", type: "sweep", source: { kind: "profile", sketch: "cq", regions: regions(prof).slice(0, 1) }, path: { kind: "sketch", sketch: "cp", entities: ["cc"] }, mode: "new", scale: 2 } as Feature], "S");
+    check(`a ${name} growing round a whole circle: refused as its end meeting its start at another size`, !!s.err && /can't change size/.test(s.err), { err: s.err });
+  }
+}
+
 void XZ;
 done();

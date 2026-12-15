@@ -2014,6 +2014,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       };
       // (With holes - a tube: each wire's sweep may be sound and the one cut from the other still not.)
       const loop = dist(spine.startPoint.toTuple() as Vec3, spine.endPoint.toTuple() as Vec3) < 1e-6 * Math.max(1, len(sub(...(spine.boundingBox.bounds as [Vec3, Vec3]))));
+      // (Round a closed path a profile that changes size ends where it started at another size: a ring came out inside
+      // out and was refused as that, a disc gave a body whose end face lay over its start face.)
+      if (loop && scaled && genOf(f) >= 2) throw new Error("Round a closed path the profile's end meets its start, so it can't change size on the way - set End size back to 100%, or leave a gap in the path");
       // The curve wound round the path that a twisted outline was swept with: its holes are swept with the same.
       let guideUsed: [number, number] | null = null;
       const made = () => withHoles(f.source, ctx, (w0, outer0) => {
