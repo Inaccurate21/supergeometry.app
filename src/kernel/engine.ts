@@ -2040,6 +2040,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // tore the body open, where it used to be refused at once.) `windFailed`: that curve gave no body to keep.
       let way = 0;
       let windFailed = false;
+      // (First, an outline's volume within a hundredth of its figure: one curve gave a square twisted 45 degrees along a
+      // spline through space 3% too little, kept by the check below, where another gave it right. None that close:
+      // each again, within a tenth. Not with an End size, whose growth along the path the figure only roughly follows.)
+      let tight = genOf(f) >= 2 && !scaled;
       const made = () => withHoles(f.source, ctx, (w0, outer0) => {
         const w = place ? place(w0) : w0;
         const outer = place ? place(outer0) : outer0;
@@ -2111,7 +2115,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           const off = Math.min(...pts.map((p) => dist(p, props.center)));
           const f = scaled ? (1 + k + k * k) / 3 : 1;
           const about = props.area * length * f;
-          const slack = props.area * Math.max(1, k) * off * turning + about * 0.1;
+          const slack = props.area * Math.max(1, k) * off * turning + about * (tight && w0 === outer0 ? 0.01 : 0.1);
           return Math.abs(Math.abs(quickVolume(got)) - about) <= slack;
         };
         try {
@@ -2135,7 +2139,11 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           } catch (err) {
             if (!windFailed || isFault(err)) throw err;
             first ??= err;
-            if (++way >= 6) {
+            if (++way >= 6 && tight) {
+              tight = false;
+              way = 0;
+            }
+            if (way >= 6) {
               if (first instanceof Error && /Could not sweep/.test(first.message)) throw new Error("The twist didn't build along this path - try a smoother path (no sharp corners) or less twist");
               throw first;
             }

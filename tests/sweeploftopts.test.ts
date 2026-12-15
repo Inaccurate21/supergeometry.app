@@ -358,6 +358,29 @@ const sq = sketch("q", YZ(), [poly("r", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
   check("...two squares twisted 90 round an arc, made before: built as they were", !old.err && near(volume(old.body), 1130.2257878556, 1e-6), { err: old.err, v: volume(old.body) });
 }
 
+// A 6 x 6 square twisted 45 degrees along the same spline through space came out 3% too small (the first curve wound
+// round the path tilts it), and the volume check, a tenth either way, kept it. Another curve gives it right: kept.
+// Made before, it builds as it did.
+{
+  const wave = sketch("wp", XY(), [{ id: "wa", kind: "spline", points: [[0, 0], [20, 10], [40, -10], [60, 0]], closed: false, mode: "fit", z: [0, 10, 20, 15] } as never]);
+  const spine = entitiesWire((wave as { entities: never }).entities, ["wa"], XY());
+  let run = 0;
+  for (let i = 1, prev = spine.edges[0].pointAt(0).toTuple() as Vec3; i <= 4000; i++) {
+    const q = spine.edges[0].pointAt(i / 4000).toTuple() as Vec3;
+    run += dist(prev, q);
+    prev = q;
+  }
+  const d = spine.edges[0].tangentAt(0).toTuple() as Vec3;
+  const t: Vec3 = [d[0] / Math.hypot(...d), d[1] / Math.hypot(...d), d[2] / Math.hypot(...d)];
+  const h = Math.hypot(t[0], t[1]);
+  const box = sketch("wq", { origin: [0, 0, 0], normal: t, xDir: [-t[1] / h, t[0] / h, 0] }, [poly("wr", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
+  const step = { id: "W", name: "W", type: "sweep", source: { kind: "profile", sketch: "wq", regions: regions(box) }, path: { kind: "sketch", sketch: "wp", entities: ["wa"] }, mode: "new", twist: 45 } as Feature;
+  const s = await after([wave, box, step], "W");
+  check("a 6 x 6 square twisted 45 along a spline through space: 36 x its length, to a half percent", !s.err && health(s.body!).healthy && near(volume(s.body), 36 * run, 36 * run * 0.005), { err: s.err, v: volume(s.body), want: 36 * run });
+  const old = await after([wave, box, { ...step, gen: 1 } as Feature], "W");
+  check("...made before: built as it was", !old.err && near(volume(old.body), 2760.3105, 0.01), { err: old.err, v: volume(old.body) });
+}
+
 // A 3 x 1.5 ellipse round the L path's corner with round corners: the round corner's faces did not meet the sides and
 // the sweep was refused, where a circle built. One sound solid, its volume by hand: the ellipse's area times the legs,
 // plus the outer half turned a quarter round the corner (Pappus), less the inner halves where the legs overlap.
