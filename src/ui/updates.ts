@@ -19,6 +19,13 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-15",
+    version: "1.10.39.0",
+    added: [
+      "2D design: ZOOMFACTOR (or ZF) on the command line sets how far one notch of the mouse wheel zooms, 3 to 100 - the same setting as the slider in Settings, for 2D and 3D alike.",
+    ],
+  },
+  {
     date: "2026-12-14",
     version: "1.10.38.0",
     added: [

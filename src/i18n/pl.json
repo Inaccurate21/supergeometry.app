@@ -7660,5 +7660,12 @@
  "Shift: the part is cut instead. Enter or Esc puts the tool away.": "Shift: fragment zostanie ucięty. Enter albo Esc odkłada narzędzie.",
  "Pick the lines (or have them picked before), then Enter.": "Wybierz linie (albo zaznacz je wcześniej), potem Enter.",
  "The distance is in the box by the pointer - type another, or leave it. The copy follows the pointer's side.": "Odległość jest w polu przy kursorze - wpisz inną albo zostaw. Kopia idzie na stronę kursora.",
- "A click puts it down. The tool stays on: the next lines, the same distance.": "Kliknięcie ją stawia. Narzędzie zostaje włączone: następne linie, ta sama odległość."
+ "A click puts it down. The tool stays on: the next lines, the same distance.": "Kliknięcie ją stawia. Narzędzie zostaje włączone: następne linie, ta sama odległość.",
+ "Zoom per notch": "Powiększenie na skok kółka",
+ "Zoom per notch of the wheel": "Powiększenie na skok kółka",
+ "3 to 100": "od 3 do 100",
+ "The zoom per notch must be from 3 to 100": "Powiększenie na skok kółka musi być od 3 do 100",
+ "Zoom per notch: {0}": "Powiększenie na skok kółka: {0}",
+ "How far one notch of the mouse wheel zooms: 3 to 100 (50: as it always was). The same as the slider in Settings, in 2D and in 3D": "Jak daleko powiększa jeden skok kółka myszy: od 3 do 100 (50: tak, jak było zawsze). To samo co suwak w Ustawieniach, w 2D i w 3D",
+ "2D design: ZOOMFACTOR (or ZF) on the command line sets how far one notch of the mouse wheel zooms, 3 to 100 - the same setting as the slider in Settings, for 2D and 3D alike.": "Projektowanie 2D: ZOOMFACTOR (albo ZF) w wierszu poleceń ustawia, jak daleko powiększa jeden skok kółka myszy, od 3 do 100 - to samo ustawienie co suwak w Ustawieniach, dla 2D i 3D."
 }

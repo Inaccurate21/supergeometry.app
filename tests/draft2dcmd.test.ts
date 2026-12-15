@@ -469,5 +469,40 @@ const base = emptyDraft();
   check("REVCLOUD Inverted: arcs turned in", only(r.d, "cloud")[0]?.inv === true);
 }
 
+// ---- ZOOMFACTOR: the zoom per notch of the wheel from the command line - the setting the slider in Settings moves.
+{
+  let kept = 50;
+  const asked: string[] = [];
+  const setting: Ctx["setting"] = (_k, v) => (v !== undefined ? (kept = v) : kept);
+  const go = async (answers: unknown[]) => {
+    const said: string[] = [];
+    const left = [...answers];
+    const c = {
+      ask: { num: async (prompt: string) => (asked.push(prompt), left.shift() as number | string | null) } as unknown as Ask,
+      say: (m: string) => said.push(m),
+      setting,
+    } as unknown as Ctx;
+    try {
+      await findCommand("ZOOMFACTOR")!.run(c);
+    } catch (e) {
+      if (!(e instanceof Cancel)) throw e;
+      said.push("*Cancel*");
+    }
+    return { said, left };
+  };
+  check("ZOOMFACTOR is a command, ZF its short name", findCommand("ZOOMFACTOR")?.name === "ZOOMFACTOR" && findCommand("zf")?.name === "ZOOMFACTOR");
+  const a = await go([20]);
+  check("ZOOMFACTOR 20: the setting is 20", kept === 20 && a.said.some((m) => m.includes("20")), a.said);
+  check("the question shows the value there is as its default", asked[0].endsWith("<50>"), asked[0]);
+  await go([null]);
+  check("Enter keeps the value", kept === 20 && asked[1].endsWith("<20>"), asked[1]);
+  const b = await go([2, 250, 99.6]);
+  check("out of 3 to 100 is said and asked again; a fraction is rounded", kept === 100 && b.said.filter((m) => m.includes("3 to 100")).length === 2 && !b.left.length, b.said);
+  const c = await go(["x"]);
+  check("anything but a number cancels, the value stays", kept === 100 && c.said.includes("*Cancel*"));
+  await go([3]);
+  check("the least is 3", kept === 3);
+}
+
 console.log(failed ? `${failed} failed, ${passed} passed` : `all ${passed} passed`);
 process.exit(failed ? 1 : 0);

@@ -76,6 +76,11 @@ export interface Ctx {
   pxSize?: () => number;
   /** Settings a command keeps between runs (the fillet radius, the offset distance...). */
   mem: Record<string, unknown>;
+  /**
+   * A setting of the app read, and with a value changed and kept as its window in Settings keeps it (the zoom per
+   * notch of the wheel, ZOOMFACTOR).
+   */
+  setting?: (key: "zoomFactor", value?: number) => number;
   /** Zoom / view requests and anything the screen does itself. */
   view?: (what: "extents" | "window" | "all" | "previous" | "in" | "out", box?: [V2, V2]) => void;
   /** Open the plot window, the layer manager, a file... (things the screen shows). */
@@ -2369,6 +2374,34 @@ const ZOOM: CommandDef = {
   },
 };
 
+/**
+ * How far one notch of the wheel zooms, from the command line: the very setting the slider in Settings moves (3 to
+ * 100; 50 is how it always was), in 2D and in 3D alike. Enter keeps the value shown.
+ */
+const ZOOMFACTOR: CommandDef = {
+  name: "ZOOMFACTOR",
+  aliases: ["ZF"],
+  label: "Zoom per notch",
+  group: "View",
+  icon: "fit",
+  hint: "How far one notch of the mouse wheel zooms: 3 to 100 (50: as it always was). The same as the slider in Settings, in 2D and in 3D",
+  run: async (c) => {
+    const now = c.setting?.("zoomFactor") ?? 50;
+    for (;;) {
+      const v = await c.ask.num(`Zoom per notch of the wheel (3 to 100) <${fmt(now)}>`, { def: now });
+      if (v === null) return;
+      if (typeof v !== "number") throw new Cancel();
+      if (!(v >= 3 && v <= 100)) {
+        c.say("The zoom per notch must be from 3 to 100");
+        continue;
+      }
+      const set = Math.round(v);
+      c.setting?.("zoomFactor", set);
+      return c.say(`Zoom per notch: ${set}`);
+    }
+  },
+};
+
 const simple = (name: string, aliases: string[], label: string, group: CommandDef["group"], icon: string, hint: string, what: string): CommandDef => ({ name, aliases, label, group, icon, hint, run: async (c) => void (await c.open?.(what)) });
 
 export const COMMANDS: CommandDef[] = [
@@ -2451,6 +2484,7 @@ export const COMMANDS: CommandDef[] = [
   LAYUNISO,
   LAYON,
   ZOOM,
+  ZOOMFACTOR,
   simple("PLOT", ["PRINT"], "Print", "File", "print", "Print or save as PDF: the area, paper, scale and style", "plot"),
   simple("DXFOUT", [], "Save DXF", "File", "file", "The drawing as a DXF file, with its layers", "dxfout"),
   simple("DXFIN", [], "Open DXF", "File", "file", "A DXF file's lines, arcs and circles brought into this drawing", "dxfin"),

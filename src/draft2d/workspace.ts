@@ -35,7 +35,7 @@ const ICON: Record<string, IconName> = {
   ARRAY: "patternLinear", EXPLODE: "ungroup", JOIN: "joinCurves", BREAK: "breakLine", BREAKATPOINT: "breakLine", STRETCH: "moveEdge", LENGTHEN: "extend",
   MATCHPROP: "color", ALIGN: "alignLine", DIVIDE: "sketchPoint", MEASURE: "sketchPoint", OVERKILL: "trash", DIST: "measure", QMEASURE: "measure", MEASURERADIUS: "measure", MEASUREANGLE: "measure", MEASURELENGTH: "measure", AREA: "measure", ID: "sketchPoint",
   LIST: "menu", LAYER: "folder", LAYMCUR: "folder", LAYMCH: "folder", LAYOFF: "eyeOff", LAYFRZ: "folder", LAYLCK: "folder", LAYULK: "folder", LAYISO: "isolate",
-  LAYUNISO: "isolate", LAYON: "eye", ZOOM: "fit", PLOT: "share", DXFOUT: "file", DXFIN: "file", PROPERTIES: "options", UNDO: "undo", REDO: "redo", SELECTALL: "selectAll",
+  LAYUNISO: "isolate", LAYON: "eye", ZOOM: "fit", ZOOMFACTOR: "fit", PLOT: "share", DXFOUT: "file", DXFIN: "file", PROPERTIES: "options", UNDO: "undo", REDO: "redo", SELECTALL: "selectAll",
   SELECTSIMILAR: "selectAll", UNITS: "ruler",
 };
 
@@ -667,6 +667,11 @@ export function openDraft2D(app: AppContext): void {
     say: (m) => say(m),
     like,
     pxSize: () => 1 / cam.k,
+    // (Kept as the slider in Settings keeps it: the same store, so that window shows it and a reload finds it.)
+    setting: (key, value) => {
+      if (value !== undefined) settings.set(key, value);
+      return Number(settings.value[key]);
+    },
     preselected: () => {
       const d = doc();
       const out = d.ents.filter((e) => selection.has(e.id));
