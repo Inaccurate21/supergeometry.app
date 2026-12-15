@@ -125,7 +125,8 @@ export default defineConfig({
   base: "./",
   define: { __APP_VERSION__: JSON.stringify(appVersion), __ENGINE_ID__: JSON.stringify(engineId()) },
   worker: { format: "es" },
-  optimizeDeps: { exclude: ["replicad-opencascadejs"] },
+  // (The geometry kernel and the DWG reader bring their own .wasm, found beside their scripts: served as they are.)
+  optimizeDeps: { exclude: ["replicad-opencascadejs", "@mlightcad/libredwg-web"] },
   build: { target: "es2022", chunkSizeWarningLimit: 4000 },
   plugins: [offlineFiles(), versionFile()],
 });

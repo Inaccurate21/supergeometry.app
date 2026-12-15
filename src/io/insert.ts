@@ -45,7 +45,7 @@ export function pickFile(accept: string): Promise<File | null> {
  */
 export const MESH_MAX = 250000;
 /** (A mesh as text is some 250 bytes a triangle; a STEP or 3MF file that large is far more than the engine reads.) */
-const FILE_MAX: Record<string, number> = { stl: 100, obj: 100, step: 40, stp: 40, "3mf": 40, brep: 40, brp: 40, fcstd: 60, glb: 100, gltf: 100, ifc: 60 };
+const FILE_MAX: Record<string, number> = { stl: 100, obj: 100, step: 40, stp: 40, "3mf": 40, brep: 40, brp: 40, fcstd: 60, glb: 100, gltf: 100, ifc: 60, dwg: 60 };
 
 /** How many triangles an STL has: said in a binary one, counted in a text one. */
 export function stlTriangleCount(bytes: Uint8Array): number {
@@ -125,7 +125,18 @@ export async function insertFile(app: AppContext, chosen?: File): Promise<void> 
     const most = FILE_MAX[ext];
     if (most && file.size > most * 1048576) return app.ui.toast(`Could not insert ${file.name}: it is ${Math.round(file.size / 1048576)} MB, more than can be brought in (up to ${most} MB for this kind of file)`, "error");
     if (ext === "dwg") {
-      app.ui.toast("DWG is a closed format. Save it as DXF (e.g. with LibreCAD or ODA File Converter, both free) and insert that.", "error");
+      // A drawing: it goes to 2D design (read there by LibreDWG, fetched when first needed - see ./dwg.ts). The app
+      // itself opens 2D design and reads it in; a document being filled for a tab of its own gets it as its drawing.
+      if (app.openDrawing) return void (await app.openDrawing(file));
+      const [{ readDrawing, mergeDrawing, readSummary }, { cleanDraft, entId }, { tr }] = await Promise.all([import("./dwg"), import("../draft2d/types"), import("../i18n")]);
+      const r = await readDrawing(await file.arrayBuffer(), file.name, entId);
+      if (!r.ents.length) throw new Error("nothing in this file could be read into the drawing");
+      app.store.commit((d) => {
+        const draft = structuredClone(cleanDraft(d.draft2d));
+        mergeDrawing(draft, r);
+        d.draft2d = draft;
+      });
+      app.ui.toast(`${file.name}: ${readSummary(r, tr)}`);
       return;
     }
     if (ext === "dxf") {
@@ -186,7 +197,7 @@ export async function insertFile(app: AppContext, chosen?: File): Promise<void> 
     }
     // (Any file can be picked on an iPad: see acceptFor.)
     if (!["step", "stp", "stl", "obj", "3mf", "glb", "gltf", "ifc"].includes(ext))
-      return app.ui.toast(`Could not insert ${file.name}: it is not a kind of file the app reads (STEP, STL, OBJ, 3MF, glTF, BRep, FreeCAD, IFC, DXF, SVG or a project)`, "error");
+      return app.ui.toast(`Could not insert ${file.name}: it is not a kind of file the app reads (STEP, STL, OBJ, 3MF, glTF, BRep, FreeCAD, IFC, DXF, DWG, SVG or a project)`, "error");
     let bytes: Uint8Array = new Uint8Array(await file.arrayBuffer());
     let format: "step" | "stl" = ext === "stl" ? "stl" : "step";
     if (ext === "obj") {
@@ -774,7 +785,7 @@ function toBase64(bytes: Uint8Array): string {
  * After the Inpw Pro fork's (1npw/supergeometry.app) import into the project library.
  */
 export async function importAsProject(app: AppContext, chosen?: File): Promise<ProjectDoc | null> {
-  const file = chosen ?? (await pickFile(".step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.ifc,.dxf,.svg,.super,.tessel"));
+  const file = chosen ?? (await pickFile(".step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.ifc,.dxf,.svg,.dwg,.super,.tessel"));
   if (!file) return null;
   const name = file.name.replace(/\.[^.]+$/, "");
   const ext = file.name.split(".").pop()?.toLowerCase();
@@ -796,5 +807,6 @@ export async function importAsProject(app: AppContext, chosen?: File): Promise<P
   const ui = Object.create(app.ui) as AppContext["ui"];
   ui.toast = ((t: string, kind?: "error") => ((failed ||= kind === "error"), kind === "error" ? app.ui.toast(t, kind) : undefined)) as AppContext["ui"]["toast"];
   await insertFile({ store, ui } as unknown as AppContext, file);
-  return !failed && doc.features.length ? doc : null;
+  // (A drawing file leaves no steps: its drawing is what came in.)
+  return !failed && (doc.features.length || doc.draft2d?.ents.length) ? doc : null;
 }

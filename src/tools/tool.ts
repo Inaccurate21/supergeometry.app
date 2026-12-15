@@ -47,6 +47,8 @@ export interface Tool extends PointerHandler {
 }
 
 export interface AppContext {
+  /** A drawing file (DWG) opened in 2D design: turned on, the file read into its drawing. */
+  openDrawing?(file: File): Promise<void>;
   /** The radial menu at a point of the window (client px). */
   openRadialAt?(x: number, y: number): void;
   /** The last command run again (Enter, the right button over nothing): true if it was. */

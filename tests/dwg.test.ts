@@ -1,0 +1,364 @@
+// Run: npx tsx tests/dwg.test.ts
+//
+// DWG (and DXF) drawings read into 2D design (src/io/dwg.ts): what the reader gives turned into the app's own
+// objects - first on a drawing written out by hand here (every kind, every corner case), then on real files read
+// by LibreDWG itself: its own two small samples (the 2000 and the 2018 formats), its example with every kind of
+// object, and a drawing of ours saved as DXF and read back.
+import { readFileSync } from "node:fs";
+import { drawingToDraft, dwgVersion, indexColor, linetypeOf, looksLikeDwg, mergeDrawing, nurbsPoints, plainText, readDrawing, readSummary, type DwgDb, type DwgEnt } from "../src/io/dwg";
+import { draftToDXF, extents } from "../src/draft2d/render";
+import { emptyDraft, type Draft2D, type Ent2D, type V2 } from "../src/draft2d/types";
+import { piecesOf, pieceLen } from "../src/draft2d/geom";
+
+let failed = 0;
+let passed = 0;
+const check = (name: string, ok: boolean, info: unknown = "") => {
+  ok ? passed++ : failed++;
+  console.log(ok ? "ok  " : "FAIL", name, typeof info === "string" ? info : JSON.stringify(info));
+};
+const near = (a: number, b: number, t = 1e-6) => Math.abs(a - b) <= t;
+const nearV = (a: V2 | undefined, b: V2, t = 1e-6) => !!a && near(a[0], b[0], t) && near(a[1], b[1], t);
+let seq = 0;
+const id = () => `t${seq++}`;
+const P = (x: number, y: number, z = 0) => ({ x, y, z });
+const E = (type: string, o: Record<string, unknown> = {}): DwgEnt => ({ type, layer: "0", colorIndex: 256, lineType: "", lineweight: 29, ...o });
+const db = (entities: DwgEnt[], o: Partial<DwgDb> & { units?: number } = {}): DwgDb => ({
+  tables: { LAYER: { entries: [{ name: "0", colorIndex: 7, lineType: "Continuous", lineweight: 31, plotFlag: 1 }] }, ...(o.tables ?? {}) },
+  header: { INSUNITS: o.units ?? 4 },
+  entities,
+});
+const only = <K extends Ent2D["t"]>(es: Ent2D[], t: K) => es.filter((e): e is Extract<Ent2D, { t: K }> => e.t === t);
+
+// ---------------------------------------------------------------- the small pieces
+{
+  check("index colours: the named ones", indexColor(1) === "#ff0000" && indexColor(2) === "#ffff00" && indexColor(3) === "#00ff00" && indexColor(4) === "#00ffff" && indexColor(5) === "#0000ff" && indexColor(6) === "#ff00ff" && indexColor(7) === "#ffffff");
+  check("index colours: the wheel (10 red, 30 orange, 50 yellow, 90 green, 130 cyan, 170 blue, 210 magenta)", indexColor(10) === "#ff0000" && indexColor(30) === "#ff7f00" && indexColor(50) === "#ffff00" && indexColor(90) === "#00ff00" && indexColor(130) === "#00ffff" && indexColor(170) === "#0000ff" && indexColor(210) === "#ff00ff", [10, 30, 50, 90, 130, 170, 210].map(indexColor));
+  check("index colours: shades and greys", indexColor(12) === "#cc0000" && indexColor(11) === "#ff7f7f" && indexColor(250) === "#333333" && indexColor(255) === "#ffffff", [12, 11, 250, 255].map(indexColor));
+  check("every index is a colour", Array.from({ length: 255 }, (_, i) => indexColor(i + 1)).every((c) => /^#[0-9a-f]{6}$/.test(c)));
+  check("linetypes by name", linetypeOf("Continuous") === "continuous" && linetypeOf("HIDDEN2") === "hidden" && linetypeOf("CENTERX2") === "center" && linetypeOf("DASHDOT") === "dashdot" && linetypeOf("PHANTOM") === "phantom" && linetypeOf("DOT2") === "dot" && linetypeOf("DASHED") === "dashed" && linetypeOf("BORDER") === "border" && linetypeOf("DIVIDE") === "divide" && linetypeOf("ACAD_ISO02W100") === "dashed");
+  check("by layer and by block are no linetype of its own", linetypeOf("ByLayer") === null && linetypeOf("BYBLOCK") === null && linetypeOf("") === null && linetypeOf(undefined) === null);
+  check("one of the file's own: dashed if it has dashes, else plain", linetypeOf("MY_LINE", true) === "dashed" && linetypeOf("MY_LINE", false) === "continuous");
+  check("paragraph codes: breaks kept, formatting dropped", plainText("{\\fArial|b0|i0;First} line\\PSecond \\H2.5;big\\~one") === "First line\nSecond big one", plainText("{\\fArial|b0|i0;First} line\\PSecond \\H2.5;big\\~one"));
+  check("special signs", plainText("%%c20 %%p0.1 45%%d") === "⌀20 ±0.1 45°" && plainText("\\U+00B0C") === "°C" && plainText("\\S1/2;") === "1/2" && plainText("a\\{b\\}") === "a{b}", [plainText("%%c20 %%p0.1 45%%d"), plainText("\\S1/2;"), plainText("a\\{b\\}")]);
+  check("a DWG file is known by how it begins", looksLikeDwg(new TextEncoder().encode("AC1032\0\0\0")) && !looksLikeDwg(new TextEncoder().encode("  0\nSECTION")) && !looksLikeDwg(new Uint8Array(3)));
+  check("its version in words", dwgVersion(new TextEncoder().encode("AC1015")) === "2000" && dwgVersion(new TextEncoder().encode("AC1032")) === "2018");
+  // A quarter circle as a rational curve: every point on it is one unit from the centre.
+  const w = Math.SQRT1_2;
+  const q = nurbsPoints([[1, 0], [1, 1], [0, 1]], [0, 0, 0, 1, 1, 1], 2, [1, w, 1]);
+  check("a curve by control points: its points are on it (a quarter circle stays round)", q.length > 8 && q.every((p) => near(Math.hypot(p[0], p[1]), 1, 1e-9)) && nearV(q[0], [1, 0]) && nearV(q[q.length - 1], [0, 1], 1e-6), q.length);
+  const s = nurbsPoints([[0, 0], [10, 0], [20, 0], [30, 0]], [], 3);
+  check("knots missing: an even, clamped curve from the first point to the last", nearV(s[0], [0, 0]) && nearV(s[s.length - 1], [30, 0], 1e-6) && s.every((p) => near(p[1], 0)));
+}
+
+// ---------------------------------------------------------------- every kind, written out by hand
+{
+  const r = drawingToDraft(
+    db(
+      [
+        E("LINE", { startPoint: P(0, 0), endPoint: P(10, 5), layer: "Walls", colorIndex: 1, lineType: "HIDDEN", lineweight: 7 }),
+        E("CIRCLE", { center: P(5, 5), radius: 2 }),
+        E("ARC", { center: P(0, 0), radius: 3, startAngle: 0, endAngle: Math.PI / 2 }),
+        E("LWPOLYLINE", { flag: 1, constantWidth: 0.5, vertices: [{ x: 0, y: 0, bulge: 0 }, { x: 4, y: 0, bulge: 1 }, { x: 4, y: 4, bulge: 0 }] }),
+        E("ELLIPSE", { center: P(1, 1), majorAxisEndPoint: P(0, 4), axisRatio: 0.5, startAngle: 0, endAngle: Math.PI }),
+        E("SPLINE", { flag: 8, degree: 3, fitPoints: [P(0, 0), P(1, 2), P(3, 1)], controlPoints: [], knots: [] }),
+        E("POINT", { position: P(7, 8) }),
+        E("XLINE", { firstPoint: P(1, 1), unitDirection: P(1, 0) }),
+        E("RAY", { firstPoint: P(2, 2), unitDirection: P(0, 1) }),
+        E("TEXT", { text: "Plain", startPoint: P(1, 2), endPoint: P(0, 0), textHeight: 3, rotation: 0, halign: 0, valign: 0 }),
+        E("TEXT", { text: "Centred", startPoint: P(1, 2), endPoint: P(9, 9), textHeight: 3, rotation: 0, halign: 1, valign: 0 }),
+        E("MTEXT", { text: "One\\PTwo", insertionPoint: P(10, 20), textHeight: 2, rectWidth: 30, attachmentPoint: 1, direction: P(1, 0) }),
+        E("SOLID", { corner1: P(0, 0), corner2: P(2, 0), corner3: P(0, 2), corner4: P(2, 2) }),
+        E("3DSOLID"),
+        E("REGION"),
+        E("REGION"),
+        E("IMAGE"),
+        E("SOMETHING_NEW"),
+        E("LINE", { startPoint: P(0, 0), endPoint: P(1, 1), isVisible: false }),
+        E("LINE", { startPoint: P(0, 0), endPoint: P(1, 1), isInPaperSpace: true }),
+        E("LINE", { startPoint: P(0, 0), endPoint: P(1, 0), colorIndex: 256, color: 0x123456 }),
+      ],
+      {
+        tables: {
+          LAYER: {
+            entries: [
+              { name: "0", colorIndex: 7, lineType: "Continuous", lineweight: 31, plotFlag: 1 },
+              { name: "Walls", colorIndex: 3, lineType: "DASHED", lineweight: 11, plotFlag: 0, frozen: true, locked: true, off: true },
+              { name: "Own", colorIndex: 256, color: 0x00c8ff, lineType: "CENTER", lineweight: 5, plotFlag: 1 },
+            ],
+          },
+          LTYPE: { entries: [{ name: "DASHED", pattern: [1, -1] }] },
+        },
+      },
+    ),
+    id,
+  );
+  const e = r.ents;
+  check("units: mm, nothing scaled", r.units === "mm" && r.scale === 1);
+  const line = only(e, "line")[0];
+  check("a line: its ends, its layer, its own colour, linetype and width", nearV(line.a, [0, 0]) && nearV(line.b, [10, 5]) && line.layer === "Walls" && line.color === "#ff0000" && line.linetype === "hidden" && line.lineweight === 0.25, line);
+  const c = only(e, "circle")[0];
+  check("a circle; by layer: no colour, linetype or width of its own", nearV(c.c, [5, 5]) && c.r === 2 && c.color === undefined && c.linetype === undefined && c.lineweight === undefined, c);
+  const a = only(e, "arc")[0];
+  check("an arc: anticlockwise from its start to its end", nearV(a.c, [0, 0]) && a.r === 3 && near(a.a0, 0) && near(a.a1, Math.PI / 2));
+  const p = only(e, "pline")[0];
+  check("a polyline: closed, its bulge and its width kept", p.closed === true && p.pts.length === 3 && p.bulge?.[1] === 1 && p.width === 0.5, p);
+  check("its arc is half a circle (bulge 1)", near(pieceLen(piecesOf(p)[1]), Math.PI * 2, 1e-9), pieceLen(piecesOf(p)[1]));
+  const el = only(e, "ellipse")[0];
+  check("an ellipse: half axes from its long axis and ratio, turned as that axis, its part kept", nearV(el.c, [1, 1]) && near(el.rx, 4) && near(el.ry, 2) && near(el.rot, Math.PI / 2) && near(el.a0 ?? -1, 0) && near(el.a1 ?? -1, Math.PI), el);
+  check("a spline through its fit points", only(e, "spline")[0].pts.length === 3 && nearV(only(e, "spline")[0].pts[1], [1, 2]));
+  check("a point", nearV(only(e, "point")[0].p, [7, 8]));
+  const xl = only(e, "xline");
+  check("a construction line and a ray", xl.length === 2 && !xl[0].ray && xl[1].ray === true && nearV(xl[1].d, [0, 1]), xl);
+  const tx = only(e, "text");
+  check("text on its baseline, left", tx[0].text === "Plain" && nearV(tx[0].p, [1, 2]) && tx[0].h === 3 && tx[0].align === undefined);
+  check("text centred: placed by its second point", tx[1].align === "center" && nearV(tx[1].p, [9, 9]));
+  check("a paragraph: its lines, from its top corner down to the first baseline, wrapped at its width", tx[2].text === "One\nTwo" && nearV(tx[2].p, [10, 18]) && tx[2].width === 30, tx[2]);
+  const so = only(e, "hatch")[0];
+  check("a filled quadrilateral: a solid hatch round its four corners in order", so.pattern === "solid" && so.loops[0].length === 4 && nearV(so.loops[0][2], [2, 2]) && nearV(so.loops[0][3], [0, 2]), so.loops[0]);
+  check("what is not read is counted by kind", r.left["3D solids"] === 1 && r.left["regions"] === 2 && r.left["raster pictures"] === 1 && r.left["other objects"] === 1 && r.left["hidden objects"] === 1 && r.left["objects on sheets (paper space)"] === 1, r.left);
+  check("a colour of its own that is no index", only(e, "line")[1].color === "#123456", only(e, "line")[1]);
+  check("what was made is counted by kind", r.made.line === 2 && r.made.text === 3 && r.made.hatch === 1, r.made);
+  const walls = r.layers.find((l) => l.name === "Walls")!;
+  check("a layer: colour by its index, dashed, 0.5 wide, off, frozen, locked, not printed", walls.color === "#00ff00" && walls.linetype === "dashed" && walls.lineweight === 0.5 && !walls.on && walls.frozen && walls.locked && !walls.plot, walls);
+  const own = r.layers.find((l) => l.name === "Own")!;
+  check("a layer with a colour of its own (no index): that very colour", own.color === "#00c8ff" && own.linetype === "center" && own.lineweight === 0.18, own);
+  check("the default width is the layer's own default", r.layers[0].lineweight === -1 && r.layers[0].on && r.layers[0].plot);
+  const txt = readSummary(r);
+  check("in words: how much, and what was left out", /^Objects read: \d+, layers: 3\. Left out: /.test(txt) && txt.includes("regions: 2") && txt.includes("3D solids: 1"), txt);
+}
+
+// ---------------------------------------------------------------- units, and a plane that looks the other way
+{
+  const r = drawingToDraft(db([E("LINE", { startPoint: P(1, 2), endPoint: P(3, 4) }), E("CIRCLE", { center: P(1, 0), radius: 2 }), E("TEXT", { text: "t", startPoint: P(0, 0), textHeight: 0.5 })], { units: 1 }), id);
+  const l = only(r.ents, "line")[0];
+  check("drawn in inches: every size 25.4 times", r.units === "inches" && r.scale === 25.4 && nearV(l.a, [25.4, 50.8]) && near(only(r.ents, "circle")[0].r, 50.8) && near(only(r.ents, "text")[0].h, 12.7), l);
+  check("said so in words", readSummary(r).includes("(drawn in inches, sized in mm)"), readSummary(r));
+  const m = drawingToDraft(db([E("LINE", { startPoint: P(1, 0), endPoint: P(2, 0) })], { units: 6 }), id);
+  check("drawn in metres: 1000 times", nearV(only(m.ents, "line")[0].b, [2000, 0]));
+  const none = drawingToDraft(db([E("LINE", { startPoint: P(1, 0), endPoint: P(2, 0) })], { units: 0 }), id);
+  check("no units in the file: as its numbers are", none.units === null && none.scale === 1 && !readSummary(none).includes("sized in mm"));
+  const f = drawingToDraft(db([E("CIRCLE", { center: P(5, 1), radius: 1, extrusionDirection: P(0, 0, -1) }), E("ARC", { center: P(5, 0), radius: 2, startAngle: 0, endAngle: Math.PI / 2, extrusionDirection: P(0, 0, -1) }), E("LWPOLYLINE", { flag: 0, vertices: [{ x: 1, y: 0, bulge: 0.5 }, { x: 3, y: 0, bulge: 0 }], extrusionDirection: P(0, 0, -1) })]), id);
+  const fa = only(f.ents, "arc")[0];
+  check("drawn on a plane facing down: mirrored left to right (a circle's centre, an arc's sweep, a polyline's bulge)", nearV(only(f.ents, "circle")[0].c, [-5, 1]) && nearV(fa.c, [-5, 0]) && near(fa.a0, Math.PI / 2) && near(fa.a1, Math.PI) && nearV(only(f.ents, "pline")[0].pts[1], [-3, 0]) && only(f.ents, "pline")[0].bulge?.[0] === -0.5, f.ents);
+}
+
+// ---------------------------------------------------------------- dimensions
+{
+  const D = (o: Record<string, unknown>) => E("DIMENSION", { name: "*D1", styleName: "S", text: "", measurement: 0, ...o });
+  const r = drawingToDraft(
+    db(
+      [
+        D({ dimensionType: 32, subDefinitionPoint1: P(0, 0), subDefinitionPoint2: P(10, 2), definitionPoint: P(10, 8), rotationAngle: 0 }),
+        D({ dimensionType: 0, subDefinitionPoint1: P(0, 0), subDefinitionPoint2: P(10, 2), definitionPoint: P(15, 2), rotationAngle: Math.PI / 2 }),
+        D({ dimensionType: 33, subDefinitionPoint1: P(0, 0), subDefinitionPoint2: P(3, 4), definitionPoint: P(2, 6) }),
+        D({ dimensionType: 4, definitionPoint: P(5, 5), centerPoint: P(8, 5), textPoint: P(10, 6) }),
+        D({ dimensionType: 3, definitionPoint: P(2, 5), centerPoint: P(8, 5), textPoint: P(10, 6), text: "<> H7", measurement: 6 }),
+        D({ dimensionType: 5, subDefinitionPoint1: P(5, 0), subDefinitionPoint2: P(0, 5), centerPoint: P(0, 0), definitionPoint: P(3, 3) }),
+        D({ dimensionType: 2, subDefinitionPoint1: P(0, 0), subDefinitionPoint2: P(5, 0), centerPoint: P(0, 0), definitionPoint: P(0, 5), arcPoint: P(2, 2) }),
+        D({ dimensionType: 0, subDefinitionPoint1: P(0, 0), subDefinitionPoint2: P(10, 2), definitionPoint: P(5, 5), rotationAngle: 0.5 }),
+        D({ dimensionType: 6, subDefinitionPoint1: P(0, 0), subDefinitionPoint2: P(1, 1), definitionPoint: P(0, 0), name: "*D2" }),
+      ],
+      {
+        tables: {
+          DIMSTYLE: { entries: [{ name: "S", DIMTXT: 3, DIMASZ: 2, DIMSCALE: 2 }] },
+          BLOCK_RECORD: {
+            entries: [
+              { name: "*D1", basePoint: P(0, 0), entities: [E("LINE", { startPoint: P(0, 0), endPoint: P(1, 0) }), E("MTEXT", { text: "9.5", insertionPoint: P(0, 1), textHeight: 1, attachmentPoint: 5 })] },
+              { name: "*D2", basePoint: P(0, 0), entities: [] },
+            ],
+          },
+        },
+      },
+    ),
+    id,
+  );
+  const d = only(r.ents, "dim");
+  check("a dimension along x: linear, across", d[0].kind === "linear" && d[0].dir === "h" && nearV(d[0].a, [0, 0]) && nearV(d[0].b, [10, 2]) && nearV(d[0].at, [10, 8]), d[0]);
+  check("its text height and arrows are the file's style's (times its scale)", d[0].h === 6 && d[0].arrow === 4);
+  check("a dimension along y: linear, up and down", d[1].kind === "linear" && d[1].dir === "v");
+  check("an aligned one", d[2].kind === "aligned" && nearV(d[2].b, [3, 4]));
+  check("a radius: its centre and the point on the circle", d[3].kind === "radius" && nearV(d[3].c, [5, 5]) && nearV(d[3].a, [8, 5]));
+  check("a diameter: its centre is half way; words typed round the measure keep the measure", d[4].kind === "diameter" && nearV(d[4].c, [5, 5]) && d[4].text === "6 H7", d[4]);
+  check("an angle by three points", d[5].kind === "angular" && nearV(d[5].c, [0, 0]) && nearV(d[5].a, [5, 0]) && nearV(d[5].b, [0, 5]));
+  check("an angle between two lines: its vertex where they meet", d[6].kind === "angular" && nearV(d[6].c, [0, 0]) && nearV(d[6].a, [5, 0]) && nearV(d[6].b, [0, 5]) && nearV(d[6].at, [2, 2]), d[6]);
+  check("seven kept as dimensions; one turned to an odd angle kept as it was drawn (its line and its text)", d.length === 7 && only(r.ents, "line").length === 1 && only(r.ents, "text").some((t) => t.text === "9.5"), r.made);
+  check("one that cannot be read at all is counted", r.left["dimensions that could not be read"] === 1, r.left);
+}
+
+// ---------------------------------------------------------------- hatches
+{
+  const r = drawingToDraft(
+    db([
+      E("HATCH", { patternName: "ANSI31", solidFill: 0, patternScale: 2, patternAngle: 0.5, boundaryPaths: [{ boundaryPathTypeFlag: 2, isClosed: true, vertices: [{ x: 0, y: 0, bulge: 0 }, { x: 10, y: 0, bulge: 0 }, { x: 10, y: 10, bulge: 0 }, { x: 0, y: 10, bulge: 0 }] }, { boundaryPathTypeFlag: 2, isClosed: true, vertices: [{ x: 4, y: 5, bulge: 1 }, { x: 6, y: 5, bulge: 1 }] }] }),
+      E("HATCH", { patternName: "SOLID", solidFill: 1, boundaryPaths: [{ boundaryPathTypeFlag: 1, edges: [{ type: 1, start: P(0, 0), end: P(4, 0) }, { type: 2, center: P(4, 2), radius: 2, startAngle: -Math.PI / 2, endAngle: Math.PI / 2, isCCW: true }, { type: 1, start: P(4, 4), end: P(0, 4) }, { type: 1, start: P(0, 4), end: P(0, 0) }] }] }),
+      E("HATCH", { patternName: "AR-BRSTD", solidFill: 0, boundaryPaths: [{ boundaryPathTypeFlag: 1, edges: [{ type: 1, start: P(0, 0), end: P(1, 0) }, { type: 1, start: P(1, 0), end: P(1, 1) }, { type: 1, start: P(1, 1), end: P(0, 0) }] }] }),
+      E("HATCH", { patternName: "ANSI31", boundaryPaths: [] }),
+    ]),
+    id,
+  );
+  const h = only(r.ents, "hatch");
+  check("a hatch: its pattern, scale and angle; its outline and its hole", h[0].pattern === "ansi31" && h[0].scale === 2 && h[0].angle === 0.5 && h[0].loops.length === 2 && h[0].loops[0].length === 4, h[0].loops.map((l) => l.length));
+  check("a round hole (two arcs) becomes points on the circle", h[0].loops[1].length >= 12 && h[0].loops[1].every((p) => near(Math.hypot(p[0] - 5, p[1] - 5), 1, 1e-9)), h[0].loops[1].length);
+  check("an outline of edges: lines and an arc, in order", h[1].pattern === "solid" && h[1].loops[0].length > 8 && nearV(h[1].loops[0][0], [0, 0]) && h[1].loops[0].some((p) => nearV(p, [6, 2], 1e-9)), h[1].loops[0].length);
+  check("a pattern we have no like of: the nearest of ours", h[2].pattern === "brick");
+  check("a hatch with no outline is counted", h.length === 3 && r.left["hatches with no outline"] === 1, r.left);
+}
+
+// ---------------------------------------------------------------- blocks
+{
+  const r = drawingToDraft(
+    db(
+      [
+        E("INSERT", { name: "Door", insertionPoint: P(10, 20), xScale: 2, yScale: 1, rotation: 0.3, columnCount: 1, rowCount: 1, layer: "A" }),
+        E("INSERT", { name: "Door", insertionPoint: P(0, 0), xScale: 1, yScale: 1, rotation: 0, columnCount: 3, rowCount: 2, columnSpacing: 10, rowSpacing: 5, attribs: [E("ATTRIB", { text: "D-01", startPoint: P(1, 1), textHeight: 2 })] }),
+        E("INSERT", { name: "*U7", insertionPoint: P(0, 0), xScale: 1, yScale: 1, rotation: 0 }),
+        E("INSERT", { name: "Loop", insertionPoint: P(0, 0), xScale: 1, yScale: 1, rotation: 0 }),
+        E("INSERT", { name: "Missing", insertionPoint: P(0, 0) }),
+        E("ATTDEF", { text: "TAG", startPoint: P(0, 0), textHeight: 2 }),
+      ],
+      {
+        tables: {
+          BLOCK_RECORD: {
+            entries: [
+              { name: "*Model_Space", entities: [] },
+              { name: "*Paper_Space", entities: [E("LINE", { startPoint: P(0, 0), endPoint: P(1, 1) }), E("VIEWPORT")] },
+              { name: "Door", basePoint: P(1, 0), entities: [E("LINE", { startPoint: P(0, 0), endPoint: P(1, 0) }), E("INSERT", { name: "Knob", insertionPoint: P(0.5, 0), xScale: 1, yScale: 1, rotation: 0 })] },
+              { name: "Knob", basePoint: P(0, 0), entities: [E("CIRCLE", { center: P(0, 0), radius: 0.1 })] },
+              { name: "*U7", basePoint: P(0, 0), entities: [E("LINE", { startPoint: P(0, 0), endPoint: P(2, 0) })] },
+              { name: "Loop", basePoint: P(0, 0), entities: [E("INSERT", { name: "Loop", insertionPoint: P(1, 1) })] },
+              { name: "Unused", basePoint: P(0, 0), entities: [E("LINE", { startPoint: P(0, 0), endPoint: P(1, 0) })] },
+            ],
+          },
+        },
+      },
+    ),
+    id,
+  );
+  const ins = only(r.ents, "insert");
+  check("a block put in: where, how big, how turned", ins[0].block === "Door" && nearV(ins[0].p, [10, 20]) && ins[0].sx === 2 && ins[0].sy === 1 && ins[0].rot === 0.3 && ins[0].layer === "A", ins[0]);
+  check("its own layer is made when the file's table has none of that name", r.layers.some((l) => l.name === "A"));
+  check("the block: its base point and its objects, one in another", nearV(r.blocks.Door.base, [1, 0]) && r.blocks.Door.ents.length === 2 && r.blocks.Door.ents[1].t === "insert" && r.blocks.Knob.ents[0].t === "circle", Object.keys(r.blocks));
+  check("put in rows and columns: one of ours for each (3 × 2)", ins.filter((i) => i.block === "Door").length === 7 && ins.some((i) => i.block === "Door" && nearV(i.p, [20, 5])));
+  check("its own values of the attributes come as texts; a definition alone in the drawing does not", only(r.ents, "text").length === 1 && only(r.ents, "text")[0].text === "D-01");
+  check("a nameless block keeps a name we can use", !!r.blocks._U7 && ins.some((i) => i.block === "_U7"));
+  check("a block that puts in itself does not loop: it has no such insert inside", !!r.blocks.Loop && r.blocks.Loop.ents.length === 0, r.blocks.Loop);
+  check("a block that is not in the file is counted", r.left["blocks that could not be read"] === 1, r.left);
+  check("blocks nobody puts in are not brought", !r.blocks.Unused);
+  check("what is on the file's sheets is counted (their frames are not)", r.left["objects on sheets (paper space)"] === 1, r.left);
+
+  // Into a drawing that has a layer and a block of those names already.
+  const d: Draft2D = emptyDraft();
+  d.layers.push({ name: "A", color: "#123456", linetype: "dashed", lineweight: 1, on: true, frozen: false, locked: false, plot: true });
+  d.blocks.Door = { base: [0, 0], ents: [{ id: "x", layer: "0", t: "circle", c: [0, 0], r: 9 }] };
+  d.blocks.Knob = structuredClone(r.blocks.Knob);
+  const before = d.ents.length;
+  mergeDrawing(d, r);
+  check("merged: a layer of the same name stays as the drawing has it", d.layers.filter((l) => l.name === "A").length === 1 && d.layers.find((l) => l.name === "A")!.color === "#123456");
+  check("merged: a different block of the same name gets a name of its own, and its inserts follow", d.blocks.Door.ents[0].t === "circle" && !!d.blocks.Door_2 && only(d.ents, "insert").filter((i) => i.block === "Door_2").length === 7 && !only(d.ents, "insert").some((i) => i.block === "Door"), Object.keys(d.blocks));
+  check("merged: the same block is not doubled", !d.blocks.Knob_2);
+  check("merged: every object came in", d.ents.length === before + r.ents.length);
+}
+
+// ---------------------------------------------------------------- real files, read by LibreDWG
+const bytes = (name: string): ArrayBuffer => {
+  const b = readFileSync(new URL(`./fixtures/dwg/${name}`, import.meta.url));
+  return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+};
+const kinds = (es: Ent2D[]) => {
+  const k: Record<string, number> = {};
+  for (const e of es) k[e.t] = (k[e.t] ?? 0) + 1;
+  return k;
+};
+{
+  const said: string[] = [];
+  for (const name of ["sample_2000.dwg", "sample_2018.dwg"]) {
+    const r = await readDrawing(bytes(name), name, id, (t) => said.push(t));
+    const k = kinds(r.ents);
+    check(`${name}: three lines, a circle, a polyline and a text`, r.ents.length === 6 && k.line === 3 && k.circle === 1 && k.pline === 1 && k.text === 1, k);
+    const layer = r.layers.find((l) => l.name === "Tavolo 1");
+    check(`${name}: its layers, the second one yellow`, r.layers.length === 2 && r.layers[0].name === "0" && layer?.color === "#ffff00" && layer.on && layer.plot, r.layers);
+    check(`${name}: drawn in mm; nothing left out`, r.units === "mm" && r.scale === 1 && !Object.keys(r.left).length, r.left);
+    const c = only(r.ents, "circle")[0];
+    check(`${name}: the circle is on the yellow layer with no colour of its own; its radius 20`, c.layer === "Tavolo 1" && c.color === undefined && near(c.r, 20, 1e-6), c);
+    const t = only(r.ents, "text")[0];
+    check(`${name}: the text's words and height`, t.text.startsWith("Jen teksto simpla") && near(t.h, 5, 1e-9), t);
+    const d = { ...emptyDraft(), layers: r.layers, ents: r.ents };
+    const ex = extents(d, true)!;
+    check(`${name}: its size (some 270 × 280 mm)`, near(ex[1][0] - ex[0][0], 270, 4) && near(ex[1][1] - ex[0][1], 280, 4), ex);
+  }
+  check("what the reader is doing is told in words", said.includes("Fetching the drawing reader (once)…") && said.includes("Reading the drawing…"), said);
+}
+{
+  const r = await readDrawing(bytes("example_2018.dwg"), "example_2018.dwg", id);
+  const k = kinds(r.ents);
+  check("the example with every kind of object: each of ours is there", ["line", "pline", "arc", "spline", "ellipse", "point", "text", "insert", "hatch", "dim", "xline"].every((t) => (k[t] ?? 0) > 0), k);
+  check("its layers with their colours", r.layers.find((l) => l.name === "Tavolo 2")?.color === "#ffff00" && r.layers.find((l) => l.name === "Tavolo 3")?.color === "#00ffff" && r.layers.find((l) => l.name === "Defpoints")?.plot === false, r.layers.map((l) => `${l.name} ${l.color}`));
+  check("its blocks, with what is in them", (r.blocks.bloko?.ents.length ?? 0) > 0 && (r.blocks.CIRKLO_PUNKTOJ?.ents.length ?? 0) > 0, Object.keys(r.blocks));
+  const dims = only(r.ents, "dim").map((d) => d.kind);
+  check("its dimensions: aligned, linear and angular kept as dimensions", dims.includes("aligned") && dims.includes("linear") && dims.includes("angular") && dims.length >= 6, dims);
+  check("what it cannot bring is said, by kind", r.left["3D solids"] === 1 && r.left["regions"] === 2 && r.left["viewports"] === 2 && r.left["multileaders"] === 1, r.left);
+  check("no object with a number that is not one", !r.ents.some((e) => /null|NaN/.test(JSON.stringify(e))) && !Object.values(r.blocks).some((b) => /null|NaN/.test(JSON.stringify(b))));
+  check("the multi-line text: its three lines", only(r.ents, "text").some((t) => t.text.split("\n").length === 3), only(r.ents, "text").map((t) => t.text.slice(0, 20)));
+  const d = { ...emptyDraft(), layers: r.layers, ents: r.ents, blocks: r.blocks };
+  check("it can be saved as DXF", draftToDXF(d).length > 10000);
+}
+
+// ---------------------------------------------------------------- a file that is no drawing
+{
+  const junk = new TextEncoder().encode("AC1032 this is not really a drawing, only its first letters are").buffer as ArrayBuffer;
+  let said = "";
+  try {
+    await readDrawing(junk, "broken.dwg", id);
+  } catch (e) {
+    said = (e as Error).message;
+  }
+  check("a damaged DWG is refused in words", said.startsWith("This DWG file could not be read"), said);
+  said = "";
+  try {
+    await readDrawing(new TextEncoder().encode("hello, I am a text file").buffer as ArrayBuffer, "notes.dwg", id);
+  } catch (e) {
+    said = (e as Error).message;
+  }
+  check("a file that only has the name of one is refused in words", said.startsWith("This is not a DWG file"), said);
+  const half = bytes("sample_2018.dwg").slice(0, 3000);
+  let threw = "";
+  let got = -1;
+  try {
+    got = (await readDrawing(half, "half.dwg", id)).ents.length;
+  } catch (e) {
+    threw = (e as Error).message;
+  }
+  check("half a file: refused in words, or what could be read - never a crash", threw.startsWith("This DWG file could not be read") || got >= 0, { threw, got });
+  // (And the reader still reads after those.)
+  check("the reader still works after them", (await readDrawing(bytes("sample_2018.dwg"), "sample_2018.dwg", id)).ents.length === 6);
+}
+
+// ---------------------------------------------------------------- our own drawing: saved as DXF, opened again
+{
+  const d = emptyDraft();
+  d.layers.push({ name: "Ściany nośne", color: "#12ab56", linetype: "dashdot", lineweight: 0.7, on: false, frozen: true, locked: true, plot: false });
+  d.ents.push(
+    { id: "a", layer: "Outlines", t: "line", a: [0, 0], b: [100, 0] },
+    { id: "b", layer: "Hidden", t: "circle", c: [50, 50], r: 20 },
+    { id: "c", layer: "Centre", t: "arc", c: [0, 0], r: 30, a0: 0.2, a1: 1.9, color: "#ff0000", linetype: "dashed", lineweight: 0.35 },
+    { id: "d", layer: "0", t: "pline", pts: [[0, 0], [40, 0], [40, 30]], bulge: [0, 0.5, 0], closed: true, color: "#8040c0" },
+    { id: "e", layer: "Text", t: "text", p: [10, 80], text: "Zażółć gęślą jaźń", h: 5 },
+    { id: "g", layer: "Ściany nośne", t: "ellipse", c: [120, 40], rx: 30, ry: 10, rot: 0.3 },
+    { id: "h", layer: "0", t: "point", p: [5, 6] },
+    { id: "i", layer: "0", t: "ellipse", c: [0, 100], rx: 20, ry: 8, rot: 0, a0: 0.5, a1: 2.5 },
+  );
+  const dxf = draftToDXF(d);
+  const back = await readDrawing(new TextEncoder().encode(dxf).buffer as ArrayBuffer, "ours.dxf", id);
+  const again: Draft2D = { ...emptyDraft(), layers: back.layers, ents: back.ents, blocks: back.blocks };
+  check("saved as DXF and opened again: the same layers, each with its colour, linetype, width and switches", JSON.stringify(again.layers) === JSON.stringify(d.layers), again.layers.filter((l, i) => JSON.stringify(l) !== JSON.stringify(d.layers[i])));
+  check("the same objects, kind by kind", JSON.stringify(kinds(again.ents)) === JSON.stringify(kinds(d.ents)), [kinds(again.ents), kinds(d.ents)]);
+  // (Whatever order its parts are in; sizes to a thousandth of a mm - a file keeps six places of a ratio.)
+  const strip = (e: Ent2D) => JSON.stringify(Object.fromEntries(Object.entries({ ...e, id: "" }).sort(([x], [y]) => (x < y ? -1 : 1))), (_k, v) => (typeof v === "number" ? Math.round(v * 1e3) / 1e3 : v));
+  const same = d.ents.map((e, i) => strip(e) === strip(again.ents[i]));
+  check("each object as it was: its place and size, layer, colour, linetype and width", same.every(Boolean), d.ents.map((e, i) => (same[i] ? null : [strip(e), strip(again.ents[i])])).filter(Boolean));
+  check("saved again it is the same file", draftToDXF(again) === dxf);
+  check("the words of the text, with their Polish letters", only(again.ents, "text")[0].text === "Zażółć gęślą jaźń", only(again.ents, "text")[0].text);
+}
+
+console.log(failed ? `${failed} failed, ${passed} passed` : `all ${passed} passed`);
+process.exit(failed ? 1 : 0);

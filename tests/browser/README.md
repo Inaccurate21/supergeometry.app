@@ -34,6 +34,8 @@ Each test prints `PASS` / `FAIL` a step, writes a picture of every step and a re
 | `2d-tools.real.mjs` | 2D design's tools: Move and the others on what is picked already, Trim and Extend (the part lit, the scissors), Break, Offset, the question line, and 14 tools gone through without one press on it |
 | `3d.real.mjs` | Sketch: Trim lighting the piece it would cut, the wheel of shortcuts (S) edited and kept, Move's window following the handle; the same window for bodies |
 | `recheck-1-22.real.mjs` | The 22 points of release 1.10.37.0, each as its table says |
+| `cmdline.real.mjs` | 2D design's command line: ZOOMFACTOR (the wheel in 2D and 3D, the slider in Settings, a reload), and the list of commands that fit what is typed (arrows, Tab, Enter, a click, Esc, a tool's options, what was used lately) |
+| `dwg.real.mjs` | DWG drawings opened in 2D design (`tests/fixtures/dwg/`): by the ribbon's button and the command, layers and colours, sizes in mm, what was left out, saved as DXF and opened again, a damaged file, File → Import file from the 3D side |
 
 ## Two runs side by side
 

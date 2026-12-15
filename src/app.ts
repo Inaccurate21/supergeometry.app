@@ -46,7 +46,7 @@ import { found, gonePin, marked, MeasureTool, remeasured } from "./tools/measure
 import { BimTool } from "./bim/bimTool";
 import { openSheet } from "./bim/sheet";
 import { openDrawing } from "./bim/drawing";
-import { modeSwitch, toggleDraft2D } from "./draft2d/workspace";
+import { modeSwitch, openDrawingFile, showDrawing, toggleDraft2D } from "./draft2d/workspace";
 import { ItemsPanel } from "./ui/items";
 import { OffsetEdgeOp } from "./tools/offsetEdge";
 import { faceFreeformTool } from "./tools/faceFreeform";
@@ -2709,7 +2709,7 @@ export class App implements AppContext {
             icon: "insert",
             children: [
               { id: "image", label: "Image on plane", icon: "image", run: () => void insertImage(this).then((f) => f && this.setTool(new ImageOp(this, f))) },
-              { id: "file", label: "File", icon: "file", sub: "STEP, STL, OBJ, 3MF, glTF, FreeCAD, BRep, IFC, DXF, SVG", run: () => void insertFile(this) },
+              { id: "file", label: "File", icon: "file", sub: "STEP, STL, OBJ, 3MF, glTF, FreeCAD, BRep, IFC, DXF, DWG, SVG", run: () => void insertFile(this) },
               { id: "project", label: "Project", icon: "file", sub: ".super", run: () => void insertFile(this) },
               { id: "refImage", label: "Reference Image", icon: "refImage", sub: "a picture in its own window, over the model", run: () => void this.refImages.open() },
               // A web page or a video in a window over the model (open already: brought up again).
@@ -4464,7 +4464,7 @@ export class App implements AppContext {
     }
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = acceptFor(".super,.tessel,application/json,.step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.ifc,.dxf,.svg");
+    input.accept = acceptFor(".super,.tessel,application/json,.step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.ifc,.dxf,.dwg,.svg");
     input.onchange = () => {
       const file = input.files?.[0];
       if (file) void this.openFileInTab(file);
@@ -4477,6 +4477,11 @@ export class App implements AppContext {
    * Every way in comes here - Open file…, a file dropped on the window, one the system opened the app with, one
    * another window of the app handed over - so it is always a tab of this app, never a second copy of it.
    */
+  /** A drawing file (DWG) put into the open project: 2D design on, the file read into its drawing (Insert → File). */
+  openDrawing(file: File): Promise<void> {
+    return openDrawingFile(this, file);
+  }
+
   private async openFileInTab(file: File): Promise<void> {
     const name = file.name.replace(/\.[^.]+$/, "");
     try {
@@ -4496,6 +4501,8 @@ export class App implements AppContext {
       // (Kept at once: a tab of a model brought in is not an empty new project.)
       await keepProject(id, doc.name, JSON.stringify(doc));
       await this.switchProject(doc, id);
+      // A drawing file (DWG): its tab opens in 2D design, the drawing in sight.
+      if (!doc.features.length && doc.draft2d?.ents.length) showDrawing(this);
     } catch (err) {
       this.ui.toast(`Could not open ${file.name}: ${(err as Error).message}`, "error");
     }

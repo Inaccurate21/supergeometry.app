@@ -1,0 +1,806 @@
+// DWG drawings (and DXF ones) opened into 2D design. The files are read by GNU LibreDWG - free software of the GNU
+// project (GPLv3 or later; see THIRD-PARTY-NOTICES.md) - compiled to WebAssembly and fetched only when such a file is
+// opened (readDrawing). What it reads is turned here into this app's own objects (drawingToDraft): lines, polylines
+// with their arcs, arcs, circles, ellipses, splines, points, texts, dimensions, hatches, blocks and their inserts, on
+// the file's layers with their colours and linetypes, sized in mm. Read only: a drawing is saved as DXF.
+
+import { bulgeArc, cross, dist, sub, TAU, pieceAt, pieceLen } from "../draft2d/geom";
+import type { Block2D, Draft2D, Ent2D, HatchPattern, Layer2D, Linetype2D, V2 } from "../draft2d/types";
+
+// ---------------------------------------------------------------- what the reader gives (only what is used of it)
+
+interface P3 {
+  x: number;
+  y: number;
+  z?: number;
+}
+/** An object of the file: its kind, and whatever that kind has. */
+export interface DwgEnt {
+  type: string;
+  layer?: string;
+  lineType?: string;
+  colorIndex?: number;
+  color?: number;
+  lineweight?: number;
+  isVisible?: boolean;
+  isInPaperSpace?: boolean;
+  extrusionDirection?: P3;
+  [k: string]: unknown;
+}
+export interface DwgLayer {
+  name: string;
+  colorIndex?: number;
+  color?: number;
+  lineType?: string;
+  frozen?: boolean;
+  off?: boolean;
+  locked?: boolean;
+  plotFlag?: number;
+  lineweight?: number;
+  /** The file's own flags of the layer (1: frozen, 4: locked). */
+  standardFlag?: number;
+}
+export interface DwgDb {
+  tables: {
+    LAYER?: { entries: DwgLayer[] };
+    LTYPE?: { entries: { name: string; pattern?: unknown[]; totalPatternLength?: number }[] };
+    BLOCK_RECORD?: { entries: { name: string; handle?: string; basePoint?: P3; entities?: DwgEnt[]; layout?: string }[] };
+    DIMSTYLE?: { entries: { name: string; DIMTXT?: number; DIMASZ?: number; DIMSCALE?: number }[] };
+  };
+  header: { INSUNITS?: number; LTSCALE?: number; ACADVER?: string; [k: string]: unknown };
+  entities: DwgEnt[];
+}
+
+// ---------------------------------------------------------------- what comes of it
+
+export interface DrawingRead {
+  layers: Layer2D[];
+  ents: Ent2D[];
+  blocks: Record<string, Block2D>;
+  /** The units the file was drawn in (null: it does not say), and what its numbers were multiplied by to give mm. */
+  units: string | null;
+  scale: number;
+  /** What was left out, counted by kind (a name to show). */
+  left: Record<string, number>;
+  /** How many objects of each of our kinds were made (blocks' own objects not counted). */
+  made: Record<string, number>;
+}
+
+/** $INSUNITS: the unit's name and how many mm it is. */
+const UNITS: Record<number, [string, number]> = {
+  1: ["inches", 25.4],
+  2: ["feet", 304.8],
+  3: ["miles", 1609344],
+  4: ["mm", 1],
+  5: ["cm", 10],
+  6: ["m", 1000],
+  7: ["km", 1e6],
+  8: ["microinches", 2.54e-5],
+  9: ["mils", 0.0254],
+  10: ["yards", 914.4],
+  13: ["microns", 0.001],
+  14: ["dm", 100],
+};
+
+/** The standard colour of an index (1 to 255) as "#rrggbb": the nine named ones, the wheel of hues, the greys. */
+export function indexColor(i: number): string {
+  const hex = (r: number, g: number, b: number) => `#${[r, g, b].map((v) => Math.floor(Math.max(0, Math.min(255, v)) + 1e-9).toString(16).padStart(2, "0")).join("")}`;
+  const named: Record<number, string> = { 1: "#ff0000", 2: "#ffff00", 3: "#00ff00", 4: "#00ffff", 5: "#0000ff", 6: "#ff00ff", 7: "#ffffff", 8: "#808080", 9: "#c0c0c0" };
+  if (named[i]) return named[i];
+  if (i >= 250) return hex(...(([51, 91, 132, 173, 214, 255].map((v) => [v, v, v])[i - 250] ?? [255, 255, 255]) as [number, number, number]));
+  if (i < 10) return "#ffffff";
+  // 10 to 249: every ten a hue 15° on (10 red, 50 yellow, 90 green...); the last digit its shade - even full, odd half
+  // as strong, and darker by pairs.
+  const hue = (Math.floor(i / 10) - 1) * 15;
+  const shade = [255, 204, 153, 127, 76][Math.floor((i % 10) / 2)];
+  const half = i % 2 === 1;
+  const c = (n: number) => {
+    const k = (n + hue / 60) % 6;
+    const v = 1 - Math.max(0, Math.min(k, 4 - k, 1));
+    return shade * (half ? 0.5 + v / 2 : v);
+  };
+  return hex(c(5), c(3), c(1));
+}
+
+const trueColor = (v: number): string => `#${(v & 0xffffff).toString(16).padStart(6, "0")}`;
+
+/** A linetype's name in the file as one of ours (null: the layer's, or the block's). */
+export function linetypeOf(name: string | undefined, dashed = false): Linetype2D | null {
+  const n = (name ?? "").trim().toUpperCase();
+  if (!n || n === "BYLAYER" || n === "BYBLOCK") return null;
+  if (n.startsWith("CONTINUOUS")) return "continuous";
+  if (n.includes("HIDDEN")) return "hidden";
+  if (n.includes("CENTER") || n.includes("CENTRE") || n === "ACAD_ISO04W100" || n === "ACAD_ISO08W100") return "center";
+  if (n.includes("PHANTOM") || n === "ACAD_ISO05W100" || n === "ACAD_ISO09W100") return "phantom";
+  if (n.includes("DASHDOT") || n === "ACAD_ISO10W100") return "dashdot";
+  if (n.includes("BORDER")) return "border";
+  if (n.includes("DIVIDE") || n === "ACAD_ISO12W100") return "divide";
+  if (n.startsWith("DOT") || n === "ACAD_ISO07W100") return "dot";
+  if (n.includes("DASH") || n.startsWith("ACAD_ISO")) return "dashed";
+  // (One of the file's own: broken into dashes if it has any, else a plain line.)
+  return dashed ? "dashed" : "continuous";
+}
+
+/** A line width as the file keeps it (an index into its series; 29 to 31: by layer, by block, the default) in mm, or null. */
+const WIDTHS = [0, 0.05, 0.09, 0.13, 0.15, 0.18, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.53, 0.6, 0.7, 0.8, 0.9, 1, 1.06, 1.2, 1.4, 1.58, 2, 2.11];
+const widthOf = (v: number | undefined): number | null => (v !== undefined && v >= 0 && v < WIDTHS.length ? WIDTHS[v] : null);
+
+/** A paragraph's text as plain words: its line breaks kept, its formatting codes dropped. */
+export function plainText(s: string): string {
+  let t = s;
+  // Stacked fractions \S1^2; or \S1/2; as 1/2.
+  t = t.replace(/\\S([^;\\^/#]*)[\^/#]([^;]*);/g, "$1/$2");
+  // Codes with a value up to a semicolon: font, height, colour, width, tracking, slant, alignment, paragraph.
+  t = t.replace(/\\[fFHhCcWwTtQqAap][^;\\]*;/g, "");
+  t = t.replace(/\\P/g, "\n").replace(/\\N/g, "\n").replace(/\\~/g, " ");
+  // Switches: underline, overline, strike-through on and off.
+  t = t.replace(/\\[LlOoKk]/g, "");
+  t = t.replace(/\\U\+([0-9A-Fa-f]{4})/g, (_m, h: string) => String.fromCharCode(parseInt(h, 16)));
+  t = t.replace(/%%[dD]/g, "°").replace(/%%[cC]/g, "⌀").replace(/%%[pP]/g, "±").replace(/%%[uUoO]/g, "").replace(/%%%/g, "%");
+  // The braces that group a run of formatting go; escaped ones are real braces (and an escaped backslash a real one).
+  t = t.replace(/\\\{/g, "\u0001").replace(/\\\}/g, "\u0002").replace(/\\\\/g, "\u0003").replace(/[{}]/g, "").replace(/\u0001/g, "{").replace(/\u0002/g, "}").replace(/\u0003/g, "\\");
+  return t.replace(/\r/g, "");
+}
+
+/** Points along a NURBS curve (its control points, knots and weights), enough of them for a smooth line through them. */
+export function nurbsPoints(ctrl: V2[], knots: number[], degree: number, weights?: number[], per = 8): V2[] {
+  const n = ctrl.length;
+  if (n < 2) return ctrl.slice();
+  const p = Math.max(1, Math.min(degree, n - 1));
+  // (Knots missing or of the wrong count: a clamped, even set.)
+  let u = knots;
+  if (u.length !== n + p + 1) {
+    u = [];
+    for (let i = 0; i < n + p + 1; i++) u.push(i <= p ? 0 : i >= n ? n - p : i - p);
+  }
+  const lo = u[p];
+  const hi = u[n];
+  if (!(hi > lo)) return ctrl.slice();
+  const at = (t: number): V2 => {
+    let k = p;
+    while (k < n - 1 && t >= u[k + 1]) k++;
+    const d: [number, number, number][] = [];
+    for (let j = 0; j <= p; j++) {
+      const w = weights?.[k - p + j] ?? 1;
+      d.push([ctrl[k - p + j][0] * w, ctrl[k - p + j][1] * w, w]);
+    }
+    for (let r = 1; r <= p; r++)
+      for (let j = p; j >= r; j--) {
+        const i = k - p + j;
+        const den = u[i + p - r + 1] - u[i];
+        const a = den > 1e-14 ? (t - u[i]) / den : 0;
+        d[j] = [d[j - 1][0] * (1 - a) + d[j][0] * a, d[j - 1][1] * (1 - a) + d[j][1] * a, d[j - 1][2] * (1 - a) + d[j][2] * a];
+      }
+    const w = d[p][2] || 1;
+    return [d[p][0] / w, d[p][1] / w];
+  };
+  const count = Math.max(8, Math.min(400, (n - p) * per));
+  const out: V2[] = [];
+  for (let i = 0; i <= count; i++) out.push(at(lo + ((hi - lo) * i) / count - (i === count ? (hi - lo) * 1e-12 : 0)));
+  return out;
+}
+
+/** A run from a to b with a bulge, as points (its start, the points between, not its end). */
+function bulgePoints(a: V2, b: V2, g: number): V2[] {
+  if (Math.abs(g) < 1e-9) return [a];
+  const piece = bulgeArc(a, b, g);
+  const L = pieceLen(piece);
+  const n = Math.max(2, Math.ceil((Math.abs(Math.atan(g)) * 4) / (Math.PI / 12)));
+  const out: V2[] = [];
+  // (bulgeArc gives the arc anticlockwise: walked backwards for a clockwise bulge.)
+  for (let i = 0; i < n; i++) out.push(pieceAt(piece, g > 0 ? (L * i) / n : L - (L * i) / n));
+  out[0] = a;
+  return out;
+}
+
+const HATCHES: [RegExp, HatchPattern][] = [
+  [/^SOLID$/, "solid"],
+  [/^ANSI32$/, "ansi32"],
+  [/^ANSI37$|^ANSI38$/, "ansi37"],
+  [/^ANSI3[1-6]$|^LINE$|^ANGLE$|^ISO|^JIS/, "ansi31"],
+  [/DOT|SAND|^AR-CONC|^AR-SAND|GRAVEL/, "dots"],
+  [/BRICK|^AR-B|BRSTONE|^AR-BRSTD/, "brick"],
+  [/HONEY|HEX/, "honey"],
+  [/EARTH|GRASS|SWAMP|MUDST/, "earth"],
+  [/STEEL|^ANSI33$/, "steel"],
+  [/CROSS|NET|SQUARE|GRID|^BOX$|^AR-HBONE|TRIANG/, "cross"],
+];
+const hatchOf = (name: string): HatchPattern => HATCHES.find(([re]) => re.test(name.toUpperCase()))?.[1] ?? "ansi31";
+
+/** What is not read, by the name it is counted under. */
+const LEFT: Record<string, string> = {
+  "3DSOLID": "3D solids",
+  BODY: "3D solids",
+  REGION: "regions",
+  SURFACE: "surfaces",
+  EXTRUDEDSURFACE: "surfaces",
+  LOFTEDSURFACE: "surfaces",
+  REVOLVEDSURFACE: "surfaces",
+  SWEPTSURFACE: "surfaces",
+  PLANESURFACE: "surfaces",
+  NURBSURFACE: "surfaces",
+  MESH: "meshes",
+  "3DFACE": "3D faces",
+  POLYFACE: "meshes",
+  IMAGE: "raster pictures",
+  WIPEOUT: "wipeouts",
+  OLE2FRAME: "embedded objects",
+  OLEFRAME: "embedded objects",
+  VIEWPORT: "viewports",
+  TOLERANCE: "geometric tolerances",
+  MLINE: "multilines",
+  HELIX: "helices",
+  LIGHT: "lights",
+  CAMERA: "cameras",
+  SECTIONOBJECT: "section planes",
+  PDFUNDERLAY: "underlays",
+  DWFUNDERLAY: "underlays",
+  DGNUNDERLAY: "underlays",
+  SHAPE: "shapes",
+  ARCALIGNEDTEXT: "texts along arcs",
+};
+
+/** The drawing the reader gave, as this app's layers, objects and blocks - in mm. */
+export function drawingToDraft(db: DwgDb, newId: () => string): DrawingRead {
+  const unit = UNITS[db.header?.INSUNITS ?? 0];
+  const k = unit ? unit[1] : 1;
+  const left: Record<string, number> = {};
+  const made: Record<string, number> = {};
+  const leave = (what: string, n = 1) => (left[what] = (left[what] ?? 0) + n);
+
+  // ---- layers
+  const dashes = new Map<string, boolean>();
+  for (const l of db.tables.LTYPE?.entries ?? []) dashes.set(l.name.toUpperCase(), !!(l.pattern?.length || l.totalPatternLength));
+  const ltype = (name: string | undefined) => linetypeOf(name, dashes.get((name ?? "").toUpperCase()) ?? false);
+  const layers: Layer2D[] = [];
+  const layerNames = new Set<string>();
+  for (const l of db.tables.LAYER?.entries ?? []) {
+    if (!l.name || layerNames.has(l.name)) continue;
+    layerNames.add(l.name);
+    const ci = Math.abs(l.colorIndex ?? 7);
+    layers.push({
+      name: l.name,
+      // (Its index, or - where the file keeps a colour of its own beside no index - that very colour.)
+      color: ci >= 1 && ci <= 255 ? indexColor(ci) : typeof l.color === "number" ? trueColor(l.color) : "#ffffff",
+      linetype: ltype(l.lineType) ?? "continuous",
+      lineweight: widthOf(l.lineweight) ?? -1,
+      // (A layer switched off is kept in files as a colour below zero too.)
+      on: !l.off && (l.colorIndex ?? 7) >= 0,
+      frozen: !!l.frozen || !!((l.standardFlag ?? 0) & 1),
+      locked: !!l.locked || !!((l.standardFlag ?? 0) & 4),
+      plot: l.plotFlag !== 0,
+    });
+  }
+  const layerOf = (e: DwgEnt): string => {
+    const name = e.layer || "0";
+    if (!layerNames.has(name)) {
+      layerNames.add(name);
+      layers.push({ name, color: "#ffffff", linetype: "continuous", lineweight: -1, on: true, frozen: false, locked: false, plot: true });
+    }
+    return name;
+  };
+
+  // ---- the parts every object has
+  const v2 = (p: P3 | undefined): V2 => [(p?.x ?? 0) * k, (p?.y ?? 0) * k];
+  /** Drawn on a plane that looks the other way (its normal down): mirrored left to right. */
+  const flipped = (e: DwgEnt) => (e.extrusionDirection?.z ?? 1) < -0.5;
+  const pt = (e: DwgEnt, p: P3 | undefined): V2 => {
+    const q = v2(p);
+    return flipped(e) ? [-q[0], q[1]] : q;
+  };
+  const base = (e: DwgEnt) => {
+    const b: { id: string; layer: string; color?: string; linetype?: Linetype2D; lineweight?: number } = { id: newId(), layer: layerOf(e) };
+    const ci = e.colorIndex;
+    if (ci !== undefined && ci >= 1 && ci <= 255) b.color = indexColor(ci);
+    else if (typeof e.color === "number" && ci !== 0) b.color = trueColor(e.color);
+    const lt = ltype(e.lineType);
+    if (lt) b.linetype = lt;
+    const w = widthOf(e.lineweight);
+    if (w !== null) b.lineweight = w;
+    return b;
+  };
+  const num = (v: unknown, d = 0): number => (typeof v === "number" && Number.isFinite(v) ? v : d);
+  const str = (v: unknown): string => (typeof v === "string" ? v : "");
+  const p3 = (v: unknown): P3 | undefined => (v && typeof v === "object" ? (v as P3) : undefined);
+  const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+
+  // ---- dimension styles (the height of the text and the arrows, as the file has them)
+  const dimStyles = new Map<string, { text: number; arrow: number }>();
+  for (const s of db.tables.DIMSTYLE?.entries ?? []) {
+    const sc = s.DIMSCALE && s.DIMSCALE > 0 ? s.DIMSCALE : 1;
+    dimStyles.set(s.name, { text: (s.DIMTXT ?? 2.5) * sc * k, arrow: (s.DIMASZ ?? 2.5) * sc * k });
+  }
+
+  // ---- blocks: made when first put in (one that puts in itself, or goes too deep, is left out)
+  const records = new Map<string, { name: string; basePoint?: P3; entities?: DwgEnt[] }>();
+  const byHandle = new Map<string, string>();
+  for (const b of db.tables.BLOCK_RECORD?.entries ?? []) {
+    records.set(b.name, b);
+    if (b.handle) byHandle.set(b.handle, b.name);
+  }
+  const blocks: Record<string, Block2D> = {};
+  const making = new Set<string>();
+  const blockName = (name: string) => name.replace(/^\*/, "_");
+  const block = (name: string): string | null => {
+    const our = blockName(name);
+    if (blocks[our]) return our;
+    const rec = records.get(name);
+    if (!rec || making.has(name) || making.size > 12) return null;
+    making.add(name);
+    const ents = (rec.entities ?? []).flatMap((e) => one(e, false));
+    making.delete(name);
+    blocks[our] = { base: v2(rec.basePoint), ents };
+    return our;
+  };
+  /** A block's objects as they are, each moved to where the block is put (dimensions and tables that are kept as their drawing). */
+  const drawn = (name: string, e: DwgEnt): Ent2D[] => {
+    const rec = records.get(name);
+    if (!rec?.entities?.length) return [];
+    const lay = layerOf(e);
+    return rec.entities.flatMap((x) => one(x, false)).map((x) => (x.layer === "0" ? { ...x, layer: lay } : x));
+  };
+
+  /** A hatch's edge as points (its start and what is between, not its end). */
+  const edgePoints = (ed: Record<string, unknown>): V2[] => {
+    const type = num(ed.type);
+    if (type === 1) return [v2(p3(ed.start))];
+    if (type === 2) {
+      const c = v2(p3(ed.center));
+      const r = num(ed.radius) * k;
+      // (Radians in the file's own form; some writers leave degrees.)
+      const deg = Math.abs(num(ed.startAngle)) > TAU + 1e-6 || Math.abs(num(ed.endAngle)) > TAU + 1e-6;
+      let a0 = deg ? (num(ed.startAngle) * Math.PI) / 180 : num(ed.startAngle);
+      let a1 = deg ? (num(ed.endAngle) * Math.PI) / 180 : num(ed.endAngle);
+      const ccw = ed.isCCW !== false;
+      if (!ccw) (a0 = -a0), (a1 = -a1);
+      let sweep = ccw ? a1 - a0 : a0 - a1;
+      while (sweep <= 1e-12) sweep += TAU;
+      const n = Math.max(2, Math.ceil(sweep / (Math.PI / 12)));
+      const out: V2[] = [];
+      for (let i = 0; i < n; i++) {
+        const a = a0 + ((ccw ? 1 : -1) * sweep * i) / n;
+        out.push([c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)]);
+      }
+      return out;
+    }
+    if (type === 3) {
+      const c = v2(p3(ed.center));
+      const m = v2(p3(ed.end));
+      const rx = Math.hypot(m[0], m[1]);
+      const ry = rx * num(ed.lengthOfMinorAxis, 1);
+      const rot = Math.atan2(m[1], m[0]);
+      const deg = Math.abs(num(ed.startAngle)) > TAU + 1e-6 || Math.abs(num(ed.endAngle)) > TAU + 1e-6;
+      const a0 = deg ? (num(ed.startAngle) * Math.PI) / 180 : num(ed.startAngle);
+      const a1 = deg ? (num(ed.endAngle) * Math.PI) / 180 : num(ed.endAngle);
+      const ccw = ed.isCCW !== false;
+      let sweep = ccw ? a1 - a0 : a0 - a1;
+      while (sweep <= 1e-12) sweep += TAU;
+      const n = Math.max(2, Math.ceil(sweep / (Math.PI / 12)));
+      const out: V2[] = [];
+      for (let i = 0; i < n; i++) {
+        const a = a0 + ((ccw ? 1 : -1) * sweep * i) / n;
+        const x = rx * Math.cos(a);
+        const y = ry * Math.sin(a);
+        out.push([c[0] + x * Math.cos(rot) - y * Math.sin(rot), c[1] + x * Math.sin(rot) + y * Math.cos(rot)]);
+      }
+      return out;
+    }
+    if (type === 4) {
+      const ctrl = list<P3 & { weight?: number }>(ed.controlPoints);
+      const fit = list<P3>(ed.fitDatum ?? ed.fitPoints);
+      if (ctrl.length >= 2) return nurbsPoints(ctrl.map((c) => v2(c)), list<number>(ed.knots), num(ed.degree, 3), ctrl.some((c) => c.weight !== undefined) ? ctrl.map((c) => c.weight ?? 1) : undefined).slice(0, -1);
+      return fit.map((c) => v2(c)).slice(0, -1);
+    }
+    return [];
+  };
+
+  /** One object of the file as ours (none, one, or several). `top`: in the drawing itself, where what is made is counted. */
+  function one(e: DwgEnt, top: boolean): Ent2D[] {
+    if (e.isVisible === false) return top ? (leave("hidden objects"), []) : [];
+    const count = (x: Ent2D[]): Ent2D[] => {
+      if (top) for (const y of x) made[y.t] = (made[y.t] ?? 0) + 1;
+      return x;
+    };
+    switch (e.type) {
+      case "LINE":
+        return count([{ ...base(e), t: "line", a: v2(p3(e.startPoint)), b: v2(p3(e.endPoint)) }]);
+      case "CIRCLE":
+        return count([{ ...base(e), t: "circle", c: pt(e, p3(e.center)), r: num(e.radius) * k }]);
+      case "ARC": {
+        let a0 = num(e.startAngle);
+        let a1 = num(e.endAngle);
+        if (flipped(e)) [a0, a1] = [Math.PI - a1, Math.PI - a0];
+        return count([{ ...base(e), t: "arc", c: pt(e, p3(e.center)), r: num(e.radius) * k, a0, a1 }]);
+      }
+      case "LWPOLYLINE":
+      case "POLYLINE2D":
+      case "POLYLINE3D": {
+        const flag = num(e.flag);
+        if (e.type !== "LWPOLYLINE" && flag & (16 | 64)) return top ? (leave("meshes"), []) : [];
+        const vs = list<P3 & { bulge?: number; flag?: number }>(e.vertices).filter((v) => !(num(v.flag) & 16));
+        if (vs.length < 2) return [];
+        const f = flipped(e) ? -1 : 1;
+        const pts = vs.map((v): V2 => [v.x * k * f, v.y * k]);
+        const bulge = vs.map((v) => num(v.bulge) * f);
+        const closed = !!(flag & 1) || !!(flag & 512);
+        const width = num(e.constantWidth) * k || (num(e.startWidth) === num(e.endWidth) ? num(e.startWidth) * k : 0);
+        return count([{ ...base(e), t: "pline", pts, ...(bulge.some((b) => Math.abs(b) > 1e-12) ? { bulge } : {}), ...(closed ? { closed: true } : {}), ...(width > 0 ? { width } : {}) }]);
+      }
+      case "ELLIPSE": {
+        const m = v2(p3(e.majorAxisEndPoint));
+        const rx = Math.hypot(m[0], m[1]);
+        if (!(rx > 0)) return [];
+        const a0 = num(e.startAngle);
+        const a1 = num(e.endAngle, TAU);
+        // (All the way round - to the few places a file keeps of 2π - or no part given at all.)
+        const whole = Math.abs(Math.abs(a1 - a0) - TAU) < 1e-3 || Math.abs(a1 - a0) < 1e-12;
+        const f = flipped(e);
+        const c = pt(e, p3(e.center));
+        const rot = f ? Math.PI - Math.atan2(m[1], m[0]) : Math.atan2(m[1], m[0]);
+        return count([{ ...base(e), t: "ellipse", c, rx, ry: rx * num(e.axisRatio, 1), rot, ...(whole ? {} : f ? { a0: -a1, a1: -a0 } : { a0, a1 }) }]);
+      }
+      case "SPLINE": {
+        const fit = list<P3>(e.fitPoints).map((p) => pt(e, p));
+        const ctrl = list<P3>(e.controlPoints).map((p) => pt(e, p));
+        const flag = num(e.flag);
+        const w = list<number>(e.weights);
+        const pts = fit.length >= 2 ? fit : nurbsPoints(ctrl, list<number>(e.knots), num(e.degree, 3), w.length === ctrl.length ? w : undefined);
+        if (pts.length < 2) return [];
+        const closed = !!(flag & 1) && dist(pts[0], pts[pts.length - 1]) < 1e-9 * (1 + Math.abs(pts[0][0]) + Math.abs(pts[0][1]));
+        return count([{ ...base(e), t: "spline", pts: closed ? pts.slice(0, -1) : pts, ...(closed || (flag & 1 && fit.length >= 2) ? { closed: true } : {}) }]);
+      }
+      case "POINT":
+        return count([{ ...base(e), t: "point", p: v2(p3(e.position)) }]);
+      case "XLINE":
+      case "RAY": {
+        const d = p3(e.unitDirection ?? e.direction ?? e.vector);
+        if (!d || (!d.x && !d.y)) return [];
+        return count([{ ...base(e), t: "xline", p: v2(p3(e.firstPoint ?? e.position ?? e.point ?? e.basePoint)), d: [d.x, d.y], ...(e.type === "RAY" ? { ray: true } : {}) }]);
+      }
+      case "TEXT":
+      case "ATTRIB":
+      case "ATTDEF": {
+        // (An attribute's definition is its text only inside a block that is not put in with its own values.)
+        if (e.type === "ATTDEF" && top) return [];
+        const text = plainText(str(typeof e.text === "object" && e.text ? (e.text as { text?: string }).text : e.text));
+        if (!text.trim()) return [];
+        const h = num(e.textHeight, 2.5) * k;
+        const hal = num(e.halign);
+        const val = num(e.valign);
+        const second = p3(e.endPoint);
+        // (Placed by its second point when it is not plain left on the baseline.)
+        const anchored = (hal === 1 || hal === 2 || hal === 4 || val > 0) && second && (second.x || second.y);
+        let p = pt(e, anchored ? second : p3(e.startPoint));
+        const rot = num(e.rotation);
+        // Our text stands on its baseline: one set by its middle or its top is moved down to it.
+        const down = val === 3 ? h : val === 2 || hal === 4 ? h / 2 : 0;
+        if (down) p = [p[0] + down * Math.sin(rot), p[1] - down * Math.cos(rot)];
+        const align = hal === 1 || hal === 4 ? "center" : hal === 2 ? "right" : undefined;
+        return count([{ ...base(e), t: "text", p, text, h, ...(rot ? { rot } : {}), ...(align ? { align } : {}) }]);
+      }
+      case "MTEXT": {
+        const text = plainText(str(e.text));
+        if (!text.trim()) return [];
+        const h = num(e.textHeight, 2.5) * k;
+        const dir = p3(e.direction);
+        const rot = dir && (dir.x || dir.y) ? Math.atan2(dir.y, dir.x) : num(e.rotation);
+        const ap = num(e.attachmentPoint, 1);
+        const width = num(e.rectWidth) * k;
+        const lines = text.split("\n").length;
+        // From where it is attached (its top, middle or bottom) down to the first line's baseline.
+        const tall = h + (lines - 1) * h * 1.6;
+        const row = Math.floor((ap - 1) / 3);
+        const down = row === 0 ? h : row === 1 ? h - tall / 2 : h - tall;
+        const p0 = v2(p3(e.insertionPoint));
+        const p: V2 = [p0[0] + down * Math.sin(rot), p0[1] - down * Math.cos(rot)];
+        const col = (ap - 1) % 3;
+        return count([{ ...base(e), t: "text", p, text, h, ...(rot ? { rot } : {}), ...(col === 1 ? { align: "center" as const } : col === 2 ? { align: "right" as const } : {}), ...(width > 0 && col === 0 ? { width } : {}) }]);
+      }
+      case "INSERT": {
+        const name = str(e.name);
+        const our = block(name);
+        if (!our) return top ? (leave("blocks that could not be read"), []) : [];
+        const out: Ent2D[] = [];
+        const p = pt(e, p3(e.insertionPoint));
+        const sx = num(e.xScale, 1) * (flipped(e) ? -1 : 1);
+        const sy = num(e.yScale, 1);
+        const rot = num(e.rotation);
+        const cols = Math.max(1, Math.min(200, num(e.columnCount, 1)));
+        const rows = Math.max(1, Math.min(200, num(e.rowCount, 1)));
+        for (let r = 0; r < rows; r++)
+          for (let c = 0; c < cols; c++) {
+            const dx = c * num(e.columnSpacing) * k;
+            const dy = r * num(e.rowSpacing) * k;
+            out.push({ ...base(e), t: "insert", block: our, p: [p[0] + dx * Math.cos(rot) - dy * Math.sin(rot), p[1] + dx * Math.sin(rot) + dy * Math.cos(rot)], sx, sy, rot });
+          }
+        // Its own values of the block's attributes: texts where they stand.
+        for (const a of list<DwgEnt>(e.attribs)) out.push(...one(a, false));
+        return count(out);
+      }
+      case "DIMENSION": {
+        const kind = num(e.dimensionType) & 7;
+        const st = dimStyles.get(str(e.styleName));
+        const b = { ...base(e), t: "dim" as const, ...(st ? { h: st.text, arrow: st.arrow } : {}) };
+        const typed = plainText(str(e.text)).trim();
+        const meas = num(e.measurement) * (kind === 2 || kind === 5 ? 1 : k);
+        const text = typed && typed !== "<>" ? { text: typed.replace(/<>/g, String(Math.round(meas * 100) / 100)) } : {};
+        const def = v2(p3(e.definitionPoint));
+        const s1 = v2(p3(e.subDefinitionPoint1));
+        const s2 = v2(p3(e.subDefinitionPoint2));
+        const c15 = v2(p3(e.centerPoint));
+        const has = (...names: string[]) => names.every((n) => p3(e[n]));
+        if (kind === 1 && has("subDefinitionPoint1", "subDefinitionPoint2")) return count([{ ...b, kind: "aligned", a: s1, b: s2, at: def, ...text }]);
+        if (kind === 0 && has("subDefinitionPoint1", "subDefinitionPoint2")) {
+          // Across or up and down as its line runs; one turned to another angle is kept as its drawing.
+          const a = ((num(e.rotationAngle) % Math.PI) + Math.PI) % Math.PI;
+          const h = a < 1e-6 || Math.PI - a < 1e-6;
+          const v = Math.abs(a - Math.PI / 2) < 1e-6;
+          if (h || v) return count([{ ...b, kind: "linear", a: s1, b: s2, at: def, dir: h ? "h" : "v", ...text }]);
+        }
+        if (kind === 4 && has("centerPoint")) return count([{ ...b, kind: "radius", c: def, a: c15, b: c15, at: v2(p3(e.textPoint)), ...text }]);
+        if (kind === 3 && has("centerPoint")) return count([{ ...b, kind: "diameter", c: [(def[0] + c15[0]) / 2, (def[1] + c15[1]) / 2], a: c15, b: def, at: v2(p3(e.textPoint)), ...text }]);
+        if (kind === 5 && has("subDefinitionPoint1", "subDefinitionPoint2", "centerPoint")) return count([{ ...b, kind: "angular", c: c15, a: s1, b: s2, at: def, ...text }]);
+        if (kind === 2 && has("subDefinitionPoint1", "subDefinitionPoint2", "centerPoint", "arcPoint")) {
+          // Between two lines (s1-s2 and c15-def): its vertex is where they meet.
+          const d1 = sub(s2, s1);
+          const d2 = sub(def, c15);
+          const den = cross(d1, d2);
+          if (Math.abs(den) > 1e-12) {
+            const t = cross(sub(c15, s1), d2) / den;
+            const c: V2 = [s1[0] + d1[0] * t, s1[1] + d1[1] * t];
+            const far = (p: V2, q: V2) => (dist(p, c) >= dist(q, c) ? p : q);
+            return count([{ ...b, kind: "angular", c, a: far(s1, s2), b: far(c15, def), at: v2(p3(e.arcPoint)), ...text }]);
+          }
+        }
+        // Any other (ordinate, one turned, one with parts missing): as it was drawn - its lines, arrows and text.
+        const as = drawn(str(e.name), e);
+        if (!as.length && top) leave("dimensions that could not be read");
+        return count(as);
+      }
+      case "HATCH": {
+        const loops: V2[][] = [];
+        for (const path of list<Record<string, unknown>>(e.boundaryPaths)) {
+          let loop: V2[] = [];
+          const vs = list<P3 & { bulge?: number }>(path.vertices);
+          if (vs.length) {
+            const ps = vs.map((v) => v2(v));
+            ps.forEach((p, i) => {
+              const last = i === ps.length - 1;
+              if (last && path.isClosed === false) return void loop.push(p);
+              loop.push(...bulgePoints(p, ps[(i + 1) % ps.length], num(vs[i].bulge)));
+            });
+          } else for (const ed of list<Record<string, unknown>>(path.edges)) loop.push(...edgePoints(ed));
+          loop = loop.filter((p, i) => i === 0 || dist(p, loop[i - 1]) > 1e-9);
+          if (loop.length >= 3) loops.push(loop);
+        }
+        if (!loops.length) return top ? (leave("hatches with no outline"), []) : [];
+        const solid = num(e.solidFill) === 1 || str(e.patternName).toUpperCase() === "SOLID";
+        return count([{ ...base(e), t: "hatch", loops, pattern: solid ? "solid" : hatchOf(str(e.patternName)), scale: Math.max(1e-6, num(e.patternScale, 1) * k), angle: num(e.patternAngle) }]);
+      }
+      case "SOLID":
+      case "TRACE": {
+        // A filled triangle or quadrilateral (its corners are kept in a Z order: 1, 2, 4, 3 goes round it).
+        const c = [e.corner1, e.corner2, e.corner4 ?? e.corner3, e.corner3].map((p) => (p3(p) ? v2(p3(p)) : null)).filter((p): p is V2 => !!p);
+        const loop = c.filter((p, i) => i === 0 || dist(p, c[i - 1]) > 1e-9);
+        if (loop.length < 3) return [];
+        return count([{ ...base(e), t: "hatch", loops: [loop], pattern: "solid", scale: 1, angle: 0 }]);
+      }
+      case "LEADER": {
+        const pts = list<P3>(e.vertices).map((p) => v2(p));
+        if (pts.length < 2) return [];
+        return count([{ ...base(e), t: "leader", pts, text: "" }]);
+      }
+      case "ACAD_TABLE":
+      case "TABLE": {
+        // A table is kept in the file as a block of its lines and texts too: that block, put where the table stands.
+        const name = str(e.name) || byHandle.get(str(e.blockRecordHandle)) || "";
+        const our = name && records.get(name)?.entities?.length ? block(name) : null;
+        if (!our) return top ? (leave("tables"), []) : [];
+        const dir = p3(e.directionVector);
+        return count([{ ...base(e), t: "insert", block: our, p: v2(p3(e.startPoint ?? e.insertionPoint)), sx: 1, sy: 1, rot: dir && (dir.x || dir.y) ? Math.atan2(dir.y, dir.x) : 0 }]);
+      }
+      case "MULTILEADER":
+      case "MLEADER":
+        return top ? (leave("multileaders"), []) : [];
+      case "SEQEND":
+      case "VERTEX":
+      case "ENDBLK":
+      case "BLOCK":
+        return [];
+      default:
+        if (top) leave(LEFT[e.type] ?? "other objects");
+        return [];
+    }
+  }
+
+  const ents: Ent2D[] = [];
+  for (const e of db.entities ?? []) {
+    if (e.isInPaperSpace) {
+      leave("objects on sheets (paper space)");
+      continue;
+    }
+    ents.push(...one(e, true));
+  }
+  // (What is on the file's sheets is not in db.entities with every reader: counted from the sheets' own records.)
+  if (!left["objects on sheets (paper space)"]) {
+    const sheets = (db.tables.BLOCK_RECORD?.entries ?? []).filter((b) => /^\*PAPER_SPACE/i.test(b.name)).reduce((n, b) => n + (b.entities ?? []).filter((x) => x.type !== "VIEWPORT").length, 0);
+    if (sheets) leave("objects on sheets (paper space)", sheets);
+  }
+  return { layers, ents, blocks, units: unit ? unit[0] : null, scale: k, left, made };
+}
+
+/**
+ * What was read put into a drawing: its layers that the drawing has not (one of the same name stays as the drawing
+ * has it), its blocks (one whose name is taken by a different block gets a name of its own) and its objects.
+ */
+export function mergeDrawing(d: Draft2D, r: DrawingRead): void {
+  const have = new Set(d.layers.map((l) => l.name));
+  for (const l of r.layers) if (!have.has(l.name)) d.layers.push({ ...l }), have.add(l.name);
+  const renamed = new Map<string, string>();
+  for (const [name, b] of Object.entries(r.blocks)) {
+    let as = name;
+    if (d.blocks[as] && JSON.stringify(d.blocks[as].ents.map(({ id: _id, ...x }) => x)) !== JSON.stringify(b.ents.map(({ id: _id, ...x }) => x))) {
+      let i = 2;
+      while (d.blocks[`${name}_${i}`]) i++;
+      as = `${name}_${i}`;
+      renamed.set(name, as);
+    }
+    if (!d.blocks[as]) d.blocks[as] = b;
+  }
+  const named = (e: Ent2D): Ent2D => (e.t === "insert" && renamed.has(e.block) ? { ...e, block: renamed.get(e.block)! } : e);
+  if (renamed.size) for (const as of renamed.values()) d.blocks[as] = { ...d.blocks[as], ents: d.blocks[as].ents.map(named) };
+  d.ents.push(...r.ents.map(named));
+}
+
+/** In words: how much was read, in what units, and what was left out (`t`: each part put into the app's language). */
+export function readSummary(r: DrawingRead, t: (s: string) => string = (s) => s): string {
+  const out = [`${t("Objects read")}: ${r.ents.length}`];
+  out.push(`${t("layers")}: ${r.layers.length}`);
+  const blocks = Object.keys(r.blocks).length;
+  if (blocks) out.push(`${t("blocks")}: ${blocks}`);
+  let s = out.join(", ");
+  if (r.units && r.scale !== 1) s += ` (${t("drawn in")} ${t(r.units)}, ${t("sized in mm")})`;
+  const left = Object.entries(r.left);
+  if (left.length) s += `. ${t("Left out")}: ${left.map(([what, n]) => `${t(what)}: ${n}`).join(", ")}`;
+  return s;
+}
+
+/**
+ * A DXF file's own words about its layers and about each object's colour and width, put into what the reader gave:
+ * read from a DXF, a layer switched off comes as a grey one that is on, its lock and its "not printed" are lost, and
+ * an object's own true colour and width do not come at all. The file is text: those few numbers are read from it.
+ * (Objects are matched one to one, in the file's order - and left as the reader gave them if the two do not agree.)
+ */
+export function dxfExtras(text: string, db: DwgDb): void {
+  if (!/^\s*0\s*\r?\n\s*SECTION/.test(text)) return;
+  const rows = text.split(/\r?\n/);
+  const pairs: [number, string][] = [];
+  for (let i = 0; i + 1 < rows.length; i += 2) pairs.push([parseInt(rows[i].trim(), 10), rows[i + 1].trim()]);
+  const name = (s: string) => s.replace(/\\U\+([0-9A-Fa-f]{4})/g, (_m, h: string) => String.fromCharCode(parseInt(h, 16)));
+  const section = (what: string): [number, number] | null => {
+    const from = pairs.findIndex((p, i) => p[0] === 2 && p[1] === what && pairs[i - 1]?.[0] === 0 && pairs[i - 1][1] === "SECTION");
+    if (from < 0) return null;
+    const to = pairs.findIndex((p, i) => i > from && p[0] === 0 && p[1] === "ENDSEC");
+    return [from + 1, to < 0 ? pairs.length : to];
+  };
+  /** The records of a run of pairs: each begins at a code 0. */
+  const records = (from: number, to: number): { type: string; codes: [number, string][] }[] => {
+    const out: { type: string; codes: [number, string][] }[] = [];
+    for (let i = from; i < to; i++) {
+      if (pairs[i][0] === 0) out.push({ type: pairs[i][1], codes: [] });
+      else out[out.length - 1]?.codes.push(pairs[i]);
+    }
+    return out;
+  };
+  const code = (r: { codes: [number, string][] }, c: number): string | undefined => r.codes.find((x) => x[0] === c)?.[1];
+  const lw = (v: string | undefined): number | undefined => {
+    if (v === undefined) return undefined;
+    const mm = Number(v) / 100;
+    if (!(mm >= 0)) return 31;
+    let best = 0;
+    WIDTHS.forEach((w, i) => Math.abs(w - mm) < Math.abs(WIDTHS[best] - mm) && (best = i));
+    return best;
+  };
+
+  const tables = section("TABLES");
+  if (tables) {
+    const recs = records(tables[0], tables[1]);
+    const start = recs.findIndex((r) => r.type === "TABLE" && code(r, 2) === "LAYER");
+    for (let i = start + 1; start >= 0 && i < recs.length && recs[i].type === "LAYER"; i++) {
+      const r = recs[i];
+      const l = db.tables.LAYER?.entries.find((x) => x.name === name(code(r, 2) ?? ""));
+      if (!l) continue;
+      const c62 = Number(code(r, 62) ?? 7);
+      const flags = Number(code(r, 70) ?? 0);
+      const own = code(r, 420);
+      l.off = c62 < 0;
+      l.frozen = !!(flags & 1);
+      l.locked = !!(flags & 4);
+      l.plotFlag = code(r, 290) === "0" ? 0 : 1;
+      l.colorIndex = own !== undefined ? 256 : Math.abs(c62) || 7;
+      if (own !== undefined) l.color = Number(own);
+      const w = lw(code(r, 370));
+      if (w !== undefined) l.lineweight = w;
+    }
+  }
+
+  const ents = section("ENTITIES");
+  if (ents) {
+    // (What belongs to the object before it - a polyline's points, a block's attributes - is not an object of its own.)
+    const recs = records(ents[0], ents[1]).filter((r) => !["VERTEX", "SEQEND", "ATTRIB"].includes(r.type));
+    const same = recs.length === db.entities.length && recs.every((r, i) => db.entities[i].type === r.type || db.entities[i].type.startsWith(r.type) || r.type.startsWith(db.entities[i].type));
+    if (same)
+      recs.forEach((r, i) => {
+        const e = db.entities[i];
+        const own = code(r, 420);
+        if (own !== undefined) (e.color = Number(own)), (e.colorIndex = 256);
+        const w = lw(code(r, 370));
+        if (w !== undefined) e.lineweight = Number(code(r, 370)) < 0 ? 29 : w;
+      });
+  }
+}
+
+// ---------------------------------------------------------------- the reader itself
+
+/** Is this a DWG file (by how it begins: "AC" and its version's number)? */
+export const looksLikeDwg = (bytes: Uint8Array): boolean => bytes.length > 6 && bytes[0] === 0x41 && bytes[1] === 0x43 && bytes[2] >= 0x30 && bytes[2] <= 0x39;
+
+/** A DWG file's version as its first six letters say it ("AC1015": the 2000 format), in words. */
+export function dwgVersion(bytes: Uint8Array): string {
+  const tag = String.fromCharCode(...bytes.slice(0, 6));
+  const known: Record<string, string> = { AC1009: "R12", AC1012: "R13", AC1014: "R14", AC1015: "2000", AC1018: "2004", AC1021: "2007", AC1024: "2010", AC1027: "2013", AC1032: "2018" };
+  return known[tag] ?? tag;
+}
+
+type Reader = { read(data: ArrayBuffer, dxf: boolean): DwgDb | null };
+let reader: Promise<Reader> | null = null;
+
+/**
+ * The reader, fetched the first time a drawing is opened (some 8 MB: not part of the app's start). `progress` is told
+ * what is going on, in words to show.
+ */
+function loadReader(progress?: (what: string) => void): Promise<Reader> {
+  reader ??= (async () => {
+    progress?.("Fetching the drawing reader (once)…");
+    const lib = await import("@mlightcad/libredwg-web");
+    // In a browser the reader's own file (.wasm) is one of the app's files, fetched now; elsewhere (a test) it is
+    // found where the package has it.
+    const wasm = typeof window !== "undefined" && typeof document !== "undefined" ? new URL("../../node_modules/@mlightcad/libredwg-web/wasm/libredwg-web.wasm", import.meta.url).href : null;
+    const dwg = lib.LibreDwg.createByWasmInstance(wasm ? await lib.createModule({ locateFile: () => wasm }) : await lib.createModule());
+    return {
+      read(data, dxf) {
+        const raw = dwg.dwg_read_data(data, dxf ? lib.Dwg_File_Type.DXF : lib.Dwg_File_Type.DWG);
+        if (!raw) return null;
+        try {
+          return dwg.convert(raw) as unknown as DwgDb;
+        } finally {
+          dwg.dwg_free(raw);
+        }
+      },
+    };
+  })();
+  // (A failed fetch is tried again the next time.)
+  reader.catch(() => (reader = null));
+  return reader;
+}
+
+/** A DWG or DXF file's bytes read into this app's objects. Throws with words to show when it cannot be read. */
+export async function readDrawing(data: ArrayBuffer, name: string, newId: () => string, progress?: (what: string) => void): Promise<DrawingRead> {
+  const bytes = new Uint8Array(data);
+  const dwg = looksLikeDwg(bytes);
+  if (!dwg && /\.dwg$/i.test(name)) throw new Error("This is not a DWG file (it does not begin as one)");
+  const lib = await loadReader(progress);
+  progress?.("Reading the drawing…");
+  // (A moment for the words to show before the page is busy reading.)
+  await new Promise((r) => setTimeout(r, 0));
+  let db: DwgDb | null = null;
+  try {
+    db = lib.read(data, !dwg);
+  } catch {
+    db = null;
+  }
+  // (A file that only begins as a drawing comes back as one with nothing in it at all.)
+  if (!db || (!(db.entities?.length ?? 0) && !(db.tables?.LAYER?.entries?.length ?? 0))) throw new Error(dwg ? "This DWG file could not be read: it may be damaged, or of a kind not read yet" : "This DXF file could not be read: it may be damaged");
+  if (!dwg) dxfExtras(new TextDecoder().decode(bytes), db);
+  return drawingToDraft(db, newId);
+}

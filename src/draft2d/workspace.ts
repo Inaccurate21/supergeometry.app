@@ -198,7 +198,7 @@ const loadAids = (): Aids => {
 
 const COLORS: [string, string][] = [["#ff0000", "Red"], ["#ffff00", "Yellow"], ["#00ff00", "Green"], ["#00ffff", "Cyan"], ["#0000ff", "Blue"], ["#ff00ff", "Magenta"], ["#ffffff", "White"], ["#808080", "Grey"], ["#c0c0c0", "Light grey"], ["#ff7f00", "Orange"], ["#7f3f00", "Brown"]];
 
-let openNow: { close: () => void } | null = null;
+let openNow: { close: () => void; read: (file: File) => Promise<void>; fit: () => void } | null = null;
 export const isDraft2DOpen = (): boolean => !!openNow;
 export const closeDraft2D = (): void => openNow?.close();
 
@@ -206,6 +206,18 @@ export const closeDraft2D = (): void => openNow?.close();
 export function toggleDraft2D(app: AppContext): void {
   if (openNow) openNow.close();
   else openDraft2D(app);
+}
+
+/** A drawing file (DXF, DWG) opened in 2D design: turned on if it is not, and the file read into its drawing. */
+export async function openDrawingFile(app: AppContext, file: File): Promise<void> {
+  openDraft2D(app);
+  await openNow?.read(file);
+}
+
+/** 2D design shown, all of its drawing in sight (a project that came with a drawing and nothing else). */
+export function showDrawing(app: AppContext): void {
+  openDraft2D(app);
+  openNow?.fit();
 }
 
 export function openDraft2D(app: AppContext): void {
@@ -2961,7 +2973,7 @@ export function openDraft2D(app: AppContext): void {
     const r = fileBtn.getBoundingClientRect();
     app.ui.menu(r.left, r.bottom + 4, [
       { label: "Save as DXF (with layers)", run: () => openThing("dxfout") },
-      { label: "Open a DXF file into this drawing…", run: () => openThing("dxfin") },
+      { label: "Open a DXF or DWG file into this drawing…", run: () => openThing("dxfin") },
       { label: "Save as SVG", run: () => openThing("svgout") },
     ]);
   });
@@ -3826,13 +3838,40 @@ export function openDraft2D(app: AppContext): void {
     });
     i.click();
   };
+  /**
+   * A DXF or DWG file read into this drawing - its layers, its blocks and its objects, sized in mm - and all of it
+   * shown. Read by LibreDWG (see src/io/dwg.ts), fetched the first time; what it says while it works and what was
+   * left out are said on the command line. A DXF it cannot read is read the plain way: its curves, onto one layer.
+   */
+  const readFile = async (file: File): Promise<void> => {
+    const said0 = (m: string, cls?: string) => say(`${file.name}: ${m}`, cls);
+    try {
+      const { readDrawing, mergeDrawing, readSummary } = await import("../io/dwg");
+      const r = await readDrawing(await file.arrayBuffer(), file.name, entId, (t) => say(tr(t), "d2-muted"));
+      if (!r.ents.length) {
+        const left = Object.entries(r.left);
+        return said0(`${tr("nothing in this file could be read into the drawing")}${left.length ? ` (${left.map(([w, n]) => `${tr(w)}: ${n}`).join(", ")})` : ""}`, "d2-err");
+      }
+      commit((d) => mergeDrawing(d, r));
+      said0(readSummary(r, tr));
+      zoomExtents();
+    } catch (e) {
+      if (/\.dxf$/i.test(file.name)) return plainDxf(file);
+      said0(tr((e as Error).message), "d2-err");
+    }
+  };
   const dxfIn = async () => {
     const i = document.createElement("input");
     i.type = "file";
-    i.accept = ".dxf";
-    i.addEventListener("change", async () => {
+    i.accept = ".dxf,.dwg";
+    i.addEventListener("change", () => {
       const file = i.files?.[0];
-      if (!file) return;
+      if (file) void readFile(file);
+    });
+    i.click();
+  };
+  const plainDxf = async (file: File): Promise<void> => {
+    {
       const { parseDXF } = await import("../io/insert");
       const ents = parseDXF(await file.text());
       const layer = file.name.replace(/\.dxf$/i, "").slice(0, 40) || "DXF";
@@ -3855,8 +3894,7 @@ export function openDraft2D(app: AppContext): void {
       });
       say(`${made.length} ${tr("objects read onto the layer")} ${layer}`);
       zoomExtents();
-    });
-    i.click();
+    }
   };
 
   // ---- Printing: the plot window (the area, the paper, the scale, the style).
@@ -4125,7 +4163,7 @@ export function openDraft2D(app: AppContext): void {
     openNow = null;
     document.querySelectorAll(".mode-switch").forEach((n) => n.classList.remove("is-2d"));
   }
-  openNow = { close };
+  openNow = { close, read: readFile, fit: () => zoomExtents() };
   document.querySelectorAll(".mode-switch").forEach((n) => n.classList.add("is-2d"));
 
   renderTools();

@@ -348,6 +348,12 @@ export function drawingBody(d: Draft2D, look: Look, only?: (e: Ent2D) => boolean
 
 // ---------------------------------------------------------------- DXF
 
+/** A colour as one number (0xRRGGBB): what a DXF file keeps beside the index when the index is not that very colour. */
+const rgbOf = (hex: string): number => parseInt(hex.replace("#", ""), 16) & 0xffffff;
+/** Is this colour not one of the indexed ones we write (so its true colour is written too)? */
+const offIndex = (hex: string): boolean => !ACI_EXACT.has(rgbOf(hex));
+const ACI_EXACT = new Set([0xff0000, 0xffff00, 0x00ff00, 0x00ffff, 0x0000ff, 0xff00ff, 0xffffff, 0x808080, 0xc0c0c0]);
+
 /** The nearest of the standard 9 drafting colours (an index), for a DXF file. */
 function aci(hex: string): number {
   const v = parseInt(hex.replace("#", ""), 16);
@@ -379,7 +385,12 @@ const LW_DXF = (mm: number) => (mm < 0 ? -3 : Math.round(mm * 100));
 /** The drawing as an ASCII DXF (its layers with colours, linetypes and widths; blocks and dimensions as their lines). */
 export function draftToDXF(d: Draft2D): string {
   const out: (string | number)[] = [];
-  const g = (code: number, v: string | number) => out.push(code, typeof v === "number" ? f(v) : v);
+  // (Words are kept in this version of the format in plain letters; any other - ś, °, ⌀ - as \U+ and its number:
+  // written as they are, another program showed them garbled, and so did this one opening its own file.)
+  const plain = (s: string) => s.replace(/[^\x20-\x7e]/g, (ch) => (ch === "\n" || ch === "\r" ? " " : `\\U+${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}`));
+  const g = (code: number, v: string | number) => out.push(code, typeof v === "number" ? f(v) : plain(v));
+  /** A ratio, a bulge or an angle in radians: to ten places (four are a tenth of a mm lost on a shape a metre across). */
+  const fine = (code: number, v: number) => out.push(code, (Math.round(v * 1e10) / 1e10).toString());
   g(0, "SECTION"), g(2, "HEADER"), g(9, "$ACADVER"), g(1, "AC1015"), g(9, "$INSUNITS"), g(70, ({ mm: 4, cm: 5, m: 6, in: 1 } as const)[d.units] ?? 4), g(9, "$LTSCALE"), g(40, d.ltscale), g(0, "ENDSEC");
   g(0, "SECTION"), g(2, "TABLES");
   g(0, "TABLE"), g(2, "LTYPE"), g(70, LINETYPES.length);
@@ -392,6 +403,8 @@ export function draftToDXF(d: Draft2D): string {
   for (const l of d.layers) {
     const flags = (l.frozen ? 1 : 0) | (l.locked ? 4 : 0);
     g(0, "LAYER"), g(2, l.name), g(70, flags), g(62, l.on ? aci(l.color) : -aci(l.color)), g(6, LT_DXF[l.linetype] ?? "CONTINUOUS"), g(290, l.plot ? 1 : 0), g(370, LW_DXF(l.lineweight));
+    // (Its very colour, where the index is only the nearest: a file opened again has the colour it was saved with.)
+    if (offIndex(l.color)) g(420, rgbOf(l.color));
   }
   g(0, "ENDTAB");
   g(0, "ENDSEC");
@@ -399,6 +412,7 @@ export function draftToDXF(d: Draft2D): string {
   const common = (e: Ent2D) => {
     g(8, e.layer);
     if (e.color) g(62, aci(e.color));
+    if (e.color && offIndex(e.color)) g(420, rgbOf(e.color));
     if (e.linetype) g(6, LT_DXF[e.linetype] ?? "CONTINUOUS");
     if (e.lineweight !== undefined) g(370, LW_DXF(e.lineweight));
   };
@@ -415,7 +429,7 @@ export function draftToDXF(d: Draft2D): string {
   const lw = (e: Ent2D, pts: V2[], bulge: number[] | undefined, closed: boolean, width?: number) => {
     g(0, "LWPOLYLINE"), common(e), g(90, pts.length), g(70, closed ? 1 : 0);
     if (width) g(43, width);
-    pts.forEach((p, i) => (g(10, p[0]), g(20, p[1]), bulge?.[i] ? g(42, bulge[i]) : 0));
+    pts.forEach((p, i) => (g(10, p[0]), g(20, p[1]), bulge?.[i] ? fine(42, bulge[i]) : 0));
   };
   const put = (e: Ent2D, depth = 0): void => {
     switch (e.t) {
@@ -428,7 +442,7 @@ export function draftToDXF(d: Draft2D): string {
         return piecesOf(e).forEach((p) => piece(e, p));
       case "ellipse": {
         const major = polar([0, 0], e.rx, e.rot);
-        g(0, "ELLIPSE"), common(e), g(10, e.c[0]), g(20, e.c[1]), g(30, 0), g(11, major[0]), g(21, major[1]), g(31, 0), g(40, e.ry / e.rx), g(41, e.a0 ?? 0), g(42, e.a1 ?? TAU);
+        g(0, "ELLIPSE"), common(e), g(10, e.c[0]), g(20, e.c[1]), g(30, 0), g(11, major[0]), g(21, major[1]), g(31, 0), fine(40, e.ry / e.rx), fine(41, e.a0 ?? 0), fine(42, e.a1 ?? TAU);
         return;
       }
       case "spline":

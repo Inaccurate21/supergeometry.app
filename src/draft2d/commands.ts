@@ -2487,7 +2487,7 @@ export const COMMANDS: CommandDef[] = [
   ZOOMFACTOR,
   simple("PLOT", ["PRINT"], "Print", "File", "print", "Print or save as PDF: the area, paper, scale and style", "plot"),
   simple("DXFOUT", [], "Save DXF", "File", "file", "The drawing as a DXF file, with its layers", "dxfout"),
-  simple("DXFIN", [], "Open DXF", "File", "file", "A DXF file's lines, arcs and circles brought into this drawing", "dxfin"),
+  simple("DXFIN", ["DWGIN"], "Open DXF / DWG", "File", "file", "A DXF or DWG file read into this drawing: its layers, blocks, lines, texts, dimensions and hatches, sized in mm. DWG is read only - save as DXF", "dxfin"),
   simple("IMAGEATTACH", ["IAT", "IMAGE"], "Picture", "Draw", "image", "A picture from a file put into the drawing: its corner, then how wide", "image"),
   simple("PROPERTIES", ["PR", "CH", "MO"], "Properties", "View", "menu", "The picked objects' properties: layer, colour, sizes", "props"),
   simple("UNDO", ["U"], "Undo", "View", "undo", "The last change taken back", "undo"),

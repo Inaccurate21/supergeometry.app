@@ -1,6 +1,18 @@
 # Other authors' code
 
-superGeometry.app is free software under the GNU AGPL v3 (see LICENSE). The parts listed here come from other authors and keep their own licenses, which allow their use in this program (MIT and Apache-2.0 are compatible with the AGPL v3). Their copyright notices are kept here.
+superGeometry.app is free software under the GNU AGPL v3 (see LICENSE). The parts listed here come from other authors and keep their own licenses, which allow their use in this program (MIT, Apache-2.0 and the GNU GPL v3 are compatible with the AGPL v3). Their copyright notices are kept here.
+
+## GNU LibreDWG - reading DWG and DXF drawings
+
+Drawings in the DWG format (and DXF files opened in 2D design) are read by GNU LibreDWG, compiled to WebAssembly. It is fetched only when such a file is opened, and it only reads: drawings are saved as DXF by this program's own code.
+
+- GNU LibreDWG: Copyright (C) 2009-2025 Free Software Foundation, Inc. - a GNU project - https://www.gnu.org/software/libredwg/ (sources: https://github.com/LibreDWG/libredwg)
+- The WebAssembly build and its JavaScript wrapper used here: `@mlightcad/libredwg-web` 0.9.11 by MLight Lee - https://github.com/mlightcad/libredwg-web (its sources, with those of the LibreDWG it is built from: https://github.com/mlightcad/libredwg, folder `bindings/javascript`)
+- License: GNU General Public License, version 3 or later (full text in `licenses/GPL-3.0.txt`). The GNU AGPL v3 this program is under allows combining with code under the GNU GPL v3 (section 13 of both licenses).
+- Used unchanged, as published in the package. The code that turns what it reads into this program's own objects (`src/io/dwg.ts`) is this program's.
+- The sample drawings in `tests/fixtures/dwg/` come from LibreDWG's own test data (see the note beside them).
+
+DWG is a file format of another company; this program is not affiliated with or endorsed by its owner, and uses no code or library of theirs.
 
 ## mesh2cad - turning a mesh into a CAD solid
 
