@@ -851,6 +851,8 @@ export interface HoleFeature extends FeatureBase {
   diameter: number;
   /** Right through the body (`depth` is not used). */
   through: boolean;
+  /** Drilled on into every other body in its way too (through: right through them all). */
+  all?: boolean;
   depth: number;
   head: "none" | "counterbore" | "countersink";
   /** The recess for the head: how wide at the mouth, and (a counterbore) how deep. */

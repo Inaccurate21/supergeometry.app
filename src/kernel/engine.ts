@@ -3651,6 +3651,8 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         const [lo, hi] = body.boundingBox.bounds as [Vec3, Vec3];
         depth = 0;
         for (const x of [lo[0], hi[0]]) for (const y of [lo[1], hi[1]]) for (const z of [lo[2], hi[2]]) depth = Math.max(depth, dot(sub([x, y, z], at), into));
+        // (Through every body in its way: past the far side of the farthest one the hole's line runs by.)
+        if (f.all) for (const [id, other] of bodies) if (id !== f.face.body && holeMeets(other, at, into, f.diameter / 2)) depth = Math.max(depth, holeMeets(other, at, into, f.diameter / 2)!);
         depth += Math.max(1, f.diameter);
       }
       const fault = holeFault(f, depth);
@@ -3662,6 +3664,15 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       if (!(volumeOf(body) - volumeOf(made) > 1e-9)) throw new Error("The hole is off the body there: nothing to drill into. Drag it onto the face.");
       if (pinchedEdges(made) > pinchedEdges(body)) editNotes.push(PINCHED_CUT);
       bodies.set(f.face.body, made);
+      // The other bodies in its way are drilled too (three parts stacked, one screw through them all: the hole stopped
+      // at the first part's far side, and each of the others wanted a hole of its own, lined up by hand).
+      if (f.all) {
+        for (const [id, other] of [...bodies]) {
+          if (id === f.face.body || holeMeets(other, at, into, f.diameter / 2) === null) continue;
+          const cut = other.cut(holeCutter(f, at, into, depth, Math.max(1e-3, f.diameter * 0.01))) as Shape3D;
+          if (volumeOf(other) - volumeOf(cut) > 1e-9) bodies.set(id, cut);
+        }
+      }
       return;
     }
 
@@ -10167,6 +10178,27 @@ const NO_SPLIT = new Set<string>(["fillet", "chamfer", "shell", "moveFace", "sca
  * step stop with a message instead of leaving a damaged body to build on.
  */
 const EDGES_CLASH = "That size is too big here: the @ run into each other or past a face (a wall thinner than two of them?) - try a smaller one";
+
+/**
+ * How far along a hole's line (from `at`, going `into`) a body's box reaches, or null where the box is behind the
+ * hole's mouth or off to the side of its line by more than the hole is wide.
+ */
+function holeMeets(body: Shape3D, at: Vec3, into: Vec3, r: number): number | null {
+  let lo: Vec3, hi: Vec3;
+  try {
+    [lo, hi] = body.boundingBox.bounds as [Vec3, Vec3];
+  } catch {
+    return null;
+  }
+  const mid = scale(add(lo, hi), 0.5);
+  const along = dot(sub(mid, at), into);
+  const side = len(sub(sub(mid, at), scale(into, along)));
+  const half = len(sub(hi, lo)) / 2;
+  if (side > half + r) return null;
+  let far = -Infinity;
+  for (const x of [lo[0], hi[0]]) for (const y of [lo[1], hi[1]]) for (const z of [lo[2], hi[2]]) far = Math.max(far, dot(sub([x, y, z], at), into));
+  return far > 1e-9 ? far : null;
+}
 
 /** A step that took the whole body away. */
 const NOTHING_LEFT = "That edit would leave nothing solid";

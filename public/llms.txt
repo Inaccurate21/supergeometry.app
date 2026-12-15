@@ -51,7 +51,7 @@ X is to the right, Y away from the viewer, Z up. A body's id is the id of the st
 { type: "fillet", radius: 5, edges: sg.ref.edges("plate", "vertical") }
 { type: "chamfer", radius: 1, edges: sg.ref.edges("plate", "top") }
 
-// A screw hole: M2 M2.5 M3 M4 M5 M6 M8 M10 M12, head "none" | "counterbore" | "countersink". Or diameter: 6. Not through: depth: 4.
+// A screw hole: M2 M2.5 M3 M4 M5 M6 M8 M10 M12, head "none" | "counterbore" | "countersink". Or diameter: 6. Not through: depth: 4. Into every other body in its way too: all: true.
 { type: "hole", face: sg.ref.faces("plate", "top")[0], at: [22, 12, 6], size: "M4" }
 
 // Hollow a body, leaving these faces open.

@@ -20,7 +20,7 @@ const HEADS: { id: Head; label: string }[] = [
 ];
 
 /** The hole made last: the next one starts as the same screw, head and depth (four of them are one choice, not four). */
-let lastHole: Pick<HoleFeature, "size" | "diameter" | "head" | "headDiameter" | "headDepth" | "through" | "depth"> | null = null;
+let lastHole: Pick<HoleFeature, "size" | "diameter" | "head" | "headDiameter" | "headDepth" | "through" | "all" | "depth"> | null = null;
 
 export class HoleOp extends PlacedOp<HoleFeature> {
   readonly id = "hole";
@@ -40,7 +40,7 @@ export class HoleOp extends PlacedOp<HoleFeature> {
   protected hint(): string {
     const f = this.feature;
     const screw = holeScrew(f);
-    const what = `${screw ? `${screw} hole` : `Hole ${fmtLen(f.diameter)} across`}${f.head === "none" ? "" : `, ${f.head}`}${f.through ? ", right through" : `, ${fmtLen(f.depth)} deep`}`;
+    const what = `${screw ? `${screw} hole` : `Hole ${fmtLen(f.diameter)} across`}${f.head === "none" ? "" : `, ${f.head}`}${f.through ? ", right through" : `, ${fmtLen(f.depth)} deep`}${f.all ? ", all bodies in its way" : ""}`;
     return `${what}. ${this.where()}`;
   }
 
@@ -59,6 +59,8 @@ export class HoleOp extends PlacedOp<HoleFeature> {
     if (f.head === "counterbore") items.push(this.num("Head depth", "headDepth", "length", { min: 0.01, onInput: () => this.changed() }));
     items.push({ type: "toggle", label: "Through", value: f.through, onChange: (v) => ((f.through = v), this.changed(true)) });
     if (!f.through) items.push(this.num("Depth", "depth", "length", { min: 0.01, onInput: () => this.changed() }));
+    // (Only where there is another body to drill: one part alone has nothing to ask.)
+    if (f.all || this.app.view.bodyList.length > 1) items.push({ type: "toggle", label: "All bodies", value: !!f.all, onChange: (v) => (v ? (f.all = true) : delete f.all, this.changed(true)) });
     return items;
   }
 
@@ -102,7 +104,7 @@ export class HoleOp extends PlacedOp<HoleFeature> {
 
   private changed(panel = false): void {
     const f = this.feature;
-    lastHole = { ...(f.size ? { size: f.size } : {}), diameter: f.diameter, head: f.head, headDiameter: f.headDiameter, headDepth: f.headDepth, through: f.through, depth: f.depth };
+    lastHole = { ...(f.size ? { size: f.size } : {}), diameter: f.diameter, head: f.head, headDiameter: f.headDiameter, headDepth: f.headDepth, through: f.through, ...(f.all ? { all: true } : {}), depth: f.depth };
     if (panel) this.render();
     this.update();
     if (!panel) this.setHint();

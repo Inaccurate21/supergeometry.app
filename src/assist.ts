@@ -702,7 +702,7 @@ export function assistMethods(app: App, idle: () => Promise<boolean>) {
           case "shell":
             return `shell, walls ${n(g.thickness as number)}, ${(g.faces as unknown[] | undefined)?.length ?? 0} face(s) open`;
           case "hole":
-            return `hole ${g.size ?? n(g.diameter as number)}${g.head && g.head !== "none" ? `, ${g.head}` : ""}${g.through ? ", through" : `, ${n(g.depth as number)} deep`} at ${(g.at as number[]).map(n).join(", ")}${g.centered ? " (middle of the face)" : ""}`;
+            return `hole ${g.size ?? n(g.diameter as number)}${g.head && g.head !== "none" ? `, ${g.head}` : ""}${g.through ? ", through" : `, ${n(g.depth as number)} deep`}${g.all ? ", all bodies in its way" : ""} at ${(g.at as number[]).map(n).join(", ")}${g.centered ? " (middle of the face)" : ""}`;
           case "boolean":
             return `${g.op} of ${g.target} with ${(g.tools as string[]).join(", ")}`;
           case "transform": {
