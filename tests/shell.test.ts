@@ -144,4 +144,35 @@ await check("10-point star prism", [sketch("s", star), extrude("b", "s", star, 1
   }
 }
 
+// Every side opened of a body with round sides (a cylinder, a D, a block with rounded corners): the top and bottom
+// plates, as a block's are. They were refused as if something cut into the body would be left loose. A step made
+// before this (generation 1) is refused as it was, in words that say what happens.
+{
+  const { debugBodies, healthReport } = await import("../src/kernel/engine");
+  const D = [
+    { id: "a", kind: "arc", a: [0, -15], m: [15, 0], b: [0, 15] },
+    { id: "l", kind: "polyline", points: [[0, 15], [-20, 15], [-20, -15], [0, -15]], closed: false },
+  ];
+  const cases: [string, any[], number][] = [
+    ["a cylinder 15 round", [{ id: "c", kind: "circle", center: [0, 0], radius: 15 }], Math.PI * 225],
+    ["a D, half round", D, (Math.PI * 225) / 2 + 600],
+  ];
+  for (const [name, es, area] of cases) {
+    const feats = [sketch("s", es), extrude("E", "s", es, 12)];
+    const r0 = await regenerate(feats);
+    const sides = r0.bodies[0].faces.filter((f) => Math.abs(f.normal[2]) < 1e-6).map((f) => ({ body: "E", center: f.center, normal: f.normal, area: f.area, step: f.step, curve: f.curve }));
+    const want = 2 * area * 2;
+    const r = await regenerate([...feats, { id: "sh", name: "sh", type: "shell", body: "E", faces: sides, thickness: 2, gen: 2 } as Feature]);
+    const h = healthReport("E", "E", debugBodies().get("E")!);
+    const ok = !r.errors.length && h.healthy && Math.abs(h.volume - want) < want * 1e-6;
+    if (!ok) failed++;
+    console.log(ok ? "ok  " : "FAIL", `${name}, every side opened: the two plates`, `${h.volume.toFixed(2)} for ${want.toFixed(2)}`, r.errors.map((x) => x.message).join("; "));
+    const old = await regenerate([...feats, { id: "sh", name: "sh", type: "shell", body: "E", faces: sides, thickness: 2, gen: 1 } as Feature]);
+    const said = old.errors.map((x) => x.message).join("; ");
+    const ok1 = /two loose plates/.test(said);
+    if (!ok1) failed++;
+    console.log(ok1 ? "ok  " : "FAIL", `${name}, the same step made before: refused as it was, saying the plates come apart`, said);
+  }
+}
+
 process.exit(failed ? 1 : 0);

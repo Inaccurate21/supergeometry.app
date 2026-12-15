@@ -3229,7 +3229,17 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // (What stood between two opened faces taken away, the walls left may be apart: the top and bottom plates of a
       // block with every side opened. Allowed to come apart then.)
       const apart = NEW1 ? withoutPosts(body, out, faces, kept, t) : null;
-      if (apart) shellsApart.add(f.id);
+      // (Every side of a body with round sides opened - a cylinder, a D, a block with rounded corners: the walls come
+      // out as the top and bottom plates, apart, with no posts to take away. They were refused with "what is cut into
+      // it would be left standing loose", of a body with nothing cut into it.)
+      const plates =
+        !apart &&
+        NEW1 &&
+        distinctCount(out.wrapped, "SOLID") > distinctCount(body.wrapped, "SOLID") &&
+        kept.every((g) => g.geomType === "PLANE") &&
+        Math.abs(Math.abs(volumeOf(out)) - kept.reduce((n, g) => n + measureArea(g) * t, 0)) <= 1e-6 * Math.abs(volumeOf(out));
+      if (plates && genOf(f) < 2) throw new Error("Opening every side leaves the top and bottom as two loose plates - keep a side closed");
+      if (apart || plates) shellsApart.add(f.id);
       else shellsApart.delete(f.id);
       out = apart ?? out;
       bodies.set(f.body, out);
