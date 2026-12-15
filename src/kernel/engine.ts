@@ -3395,8 +3395,22 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           }
           return g.map((x) => x.clone());
         };
+        // A body cut away whole, or all but dust: said, the same either way. (Cut exactly away it was refused as "The
+        // result is empty"; cut away but for a sliver a hundred-thousandth of a mm thin, the body was gone with no
+        // word, or kept as that sliver when the body cut was kept.)
+        const cut = (body: Shape3D, by: Shape3D[]): Shape3D => {
+          let o: Shape3D;
+          try {
+            o = cutAway(body, by);
+          } catch (err) {
+            if (genOf(f) >= 2 && !isFault(err) && errorText(err) === "The result is empty") throw new Error(CUT_WHOLE);
+            throw err;
+          }
+          if (genOf(f) >= 2 && (isEmpty(o) || !(Math.abs(volumeOf(o)) > Math.abs(volumeOf(body)) * 1e-6))) throw new Error(CUT_WHOLE);
+          return o;
+        };
         if (from === "body") {
-          const out = cutAway(target, tools.flatMap((t) => grow(t, gap)));
+          const out = cut(target, tools.flatMap((t) => grow(t, gap)));
           // Nothing cut (the bodies only touch it, or are apart from it): said - they were taken away and the body
           // stayed as it was, without a word.
           if (Math.abs(volumeOf(out) - volumeOf(target)) <= Math.abs(volumeOf(target)) * 1e-9) editNotes.push(SUBTRACT_MISSED);
@@ -3407,7 +3421,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         }
         // The others give way: each cut by the body, grown by the gap.
         if (from === "tools") {
-          const outs = tools.map((t) => cutAway(t, grow(target, gap)));
+          const outs = tools.map((t) => cut(t, grow(target, gap)));
           outs.forEach((o, k) => bodies.set(toolIds[k], o));
           return;
         }
@@ -3436,7 +3450,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             }
             if (!isEmpty(early)) by.push(early);
           }
-          return by.length ? cutAway(b, by) : b;
+          return by.length ? cut(b, by) : b;
         });
         now.forEach((s, k) => bodies.set(ids[k], s));
         return;
@@ -7524,6 +7538,8 @@ const PINCHED_CUT = "This cut only just reaches the body's side: the body is lef
 export const AUTO_CUT_INSIDE = "Auto cut this out of the body it starts inside - what reaches past that body isn't added. To add it (a branch, a boss), pick Add.";
 const MISSED_CUT = "This cut doesn't reach the body, so nothing was cut - check which way it goes (Flip), or make it longer.";
 // (A body cut away whole vanished, and nothing said why.)
+/** A Subtract that would take all of a body away. */
+const CUT_WHOLE = "The result is empty: the bodies cut away take in all of the body, so nothing of it is left - move them, or make them smaller";
 const WHOLE_CUT = "This cut takes in the whole body, so nothing of it is left - make the cut smaller, or check what it goes through.";
 const TARGET_GONE = "The body it was made for is gone (a later step used it up), so it went on the body it meets instead.";
 const TARGET_OFF = "The body it was made for is switched off (the step that made it), so it went on the body it meets instead.";

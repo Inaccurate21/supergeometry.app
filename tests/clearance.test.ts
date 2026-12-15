@@ -155,4 +155,21 @@ if (await run("from both", { clearance: 0.2, cutFrom: "all" })) {
   check("...cut from the plate (the block grown): 0.5 apart", !body.errors.length && near(gap(B("plate"), B("peg")), 0.5, 1e-6), body.errors);
 }
 
+// A Subtract that takes all of the body away but a sliver a hundred-thousandth of a mm thin: said as empty, the same
+// as one that takes it all exactly (the body was gone with no word, or kept as the sliver when it was kept).
+{
+  const wide = (x0: number) => block("peg", 11 - x0, 12, 12, [x0, -1, -1]);
+  const whole = "The result is empty: the bodies cut away take in all of the body";
+  for (const [label, x0, extra] of [["exactly", -1, {}], ["but a sliver", 1e-5, {}], ["but a sliver, the body kept", 1e-5, { keepTarget: true }], ["exactly, with a clearance", 0.3, { clearance: 0.5 }]] as [string, number, Partial<BooleanFeature>][]) {
+    const s = await after([...block("plate", 10, 10, 10), ...wide(x0), cut(extra)]);
+    check(`a subtract taking all of the body ${label}: said as empty`, s.errors.length === 1 && s.errors[0].includes(whole) && bodies().has("plate") && bodies().has("peg"), s.errors);
+  }
+  const tools = await after([...block("plate", 10, 10, 10), ...wide(1e-5), { ...cut({ cutFrom: "tools" }), target: "peg", tools: ["plate"] } as Feature]);
+  check("...cut from the tools, one cut away but a sliver: said", tools.errors.length === 1 && tools.errors[0].includes(whole), tools.errors);
+  const old = await after([...block("plate", 10, 10, 10), ...wide(1e-5), { ...cut({}), gen: 1 } as Feature]);
+  check("...a step saved before builds as it did (the body gone)", !old.errors.length && !bodies().has("plate"), old.errors);
+  const sliver = await after([...block("plate", 10, 10, 10), ...wide(5e-4), cut({})], "plate");
+  check("...a sliver a twentieth of a thousandth of the body is kept", !sliver.err && near(volume(sliver.body), 0.05, 1e-3), sliver.err);
+}
+
 done();
