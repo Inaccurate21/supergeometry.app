@@ -6,6 +6,7 @@
 import type { ConstraintType, PointRef, SketchConstraint, SketchEntity, Vec2 } from "../doc/types";
 import { arcFrom3, entityCorners, entityPolylines } from "./curves";
 import { mirrorXf, offsetEntity, transformEntity } from "./edit";
+import { arrangement } from "./regions";
 
 // ------------------------------------------------------------- parameters
 
@@ -1445,10 +1446,14 @@ export function sizeStrict(entities: SketchEntity[], existing: SketchConstraint[
   const was = entities;
   // A corner's round given a radius: put where that radius has it first, so the lines it joins stay on their lines.
   for (const c of added) if (c.type === "dim" && c.prop === "radius" && c.curves?.length === 1 && typeof c.value === "number") entities = roundAtCorner(entities, [...existing, ...added], c.curves[0], c.value);
-  // A size (not an angle) can't be met by a line turned end for end: a round of 12 on a corner of a box 10 high
-  // "fitted" with the side beside it run backwards past its other end, the outline folded over itself.
+  // A size (not an angle) can't be met by a line turned end for end that folds the outline over itself: a round of 12
+  // on a corner of a box 10 high "fitted" with the side beside it run backwards past its other end, the round then
+  // crossing the top. (A step of an outline turned the other way is a shape like any - the bottom of a stepped
+  // profile made narrower than its top - and is taken: only one that makes the curves cross or lie over each other,
+  // so the sketch's pieces change, is not.)
   const sizes = added.some((c) => (c.type === "dim" || c.type === "distance") && c.prop !== "angle" && c.prop !== "turn");
-  const unfolded = (r: ReturnType<typeof addStrict>) => (r.ok && sizes && turnedRound(was, r.result.entities) ? { ...r, ok: false, constraints: existing } : r);
+  const folded = (after: SketchEntity[]) => turnedRound(was, after) && arrangement(was).regions.length !== arrangement(after).regions.length;
+  const unfolded = (r: ReturnType<typeof addStrict>) => (r.ok && sizes && folded(r.result.entities) ? { ...r, ok: false, constraints: existing } : r);
   const far = farFrom(entities, [...existing, ...added], ids);
   if (far.size) {
     const held = unfolded(addStrict(entities, existing, added, { ...opts, fixed: new Set([...(opts.fixed ?? []), ...far]) }));
