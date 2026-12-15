@@ -1,0 +1,30 @@
+name: Build the geometry kernel
+# OpenCascade compiled to WebAssembly with the classes listed in kernel-build/ (see its README).
+on:
+  push:
+    paths:
+      - "kernel-build/**"
+      - ".github/workflows/kernel-build.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Link the kernel
+        working-directory: kernel-build
+        run: |
+          docker run --rm -v "$(pwd):/src" -u "$(id -u):$(id -g)" ghcr.io/taucad/opencascade.js:3.1.0-single-threaded link custom_build_single.yml
+          ls -la
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kernel
+          path: |
+            kernel-build/replicad_single.js
+            kernel-build/replicad_single.wasm
+            kernel-build/replicad_single.d.ts
+          if-no-files-found: error
+          retention-days: 30
