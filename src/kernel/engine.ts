@@ -2030,7 +2030,21 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // plainly it stays a true cylinder (twisted, a spline with a winding seam that threads couldn't use).
         if (!twisted || roundAboutPath(w, spine)) {
           try {
-            return whole(flatFaces(genericSweep(w, spine, { frenet: false, transitionMode: corner, law }) as Shape3D));
+            const got = whole(flatFaces(genericSweep(w, spine, { frenet: false, transitionMode: corner, law }) as Shape3D));
+            // (An ellipse carried round a sharp corner of the path came out with the round corner's faces not meeting
+            // its sides - a body open along the corner, refused - where a circle or a near-round ellipse built. The
+            // same ellipse as a smooth curve laid through its points, within a ten-thousandth of a millimetre, goes
+            // round; kept only where it gives one sound solid.)
+            if (genOf(f) >= 2 && corner === "round" && !shapeValid(got) && w.edges.some((e) => e.geomType === "ELLIPSE") && sharpCorners(spine)) {
+              try {
+                const smooth = assembleWire(w.edges.map((e) => (e.geomType === "ELLIPSE" ? ellipseAsSpline(e) : e)));
+                const again = flatFaces(genericSweep(smooth, spine, { frenet: false, transitionMode: corner, law }) as Shape3D);
+                if (shapeValid(again) && subShapes(again, "SOLID").length === 1) return again;
+              } catch (again) {
+                if (isFault(again)) throw again;
+              }
+            }
+            return got;
           } catch (err) {
             // (Along some curves through space - a spline climbing as it winds - the kernel cannot work out the
             // corrected frame at all: the path's own frame, where it gives one sound solid, is the sweep.)
@@ -11636,6 +11650,14 @@ function twistClosesUp(w: Wire, outer: Wire, spine: Wire, deg: number): boolean 
     const r = turned(q);
     return dense.some((d) => dist(d, r) <= tol);
   });
+}
+
+/** An ellipse (or a piece of one) as a smooth spline through its points, within a ten-thousandth of a millimetre. */
+function ellipseAsSpline(e: Edge): Edge {
+  const pts: Vec3[] = [];
+  const n = 160;
+  for (let i = 0; i <= n; i++) pts.push(e.pointAt(i / n).toTuple() as Vec3);
+  return makeBSplineApproximation(pts, { tolerance: 1e-4, degMax: 5, degMin: 3, smoothing: null });
 }
 
 /**

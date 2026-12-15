@@ -328,5 +328,18 @@ const sq = sketch("q", YZ(), [poly("r", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
   }
 }
 
+// A 3 x 1.5 ellipse round the L path's corner with round corners: the round corner's faces did not meet the sides and
+// the sweep was refused, where a circle built. One sound solid, its volume by hand: the ellipse's area times the legs,
+// plus the outer half turned a quarter round the corner (Pappus), less the inner halves where the legs overlap.
+{
+  const ell = sketch("e", YZ(), [{ id: "ee", kind: "ellipse", center: [0, 0], rx: 3, ry: 1.5, rotation: 0 } as never]);
+  const s = await after([path, ell, sweep("S", ell)], "S");
+  const a = s.body ? -bounds(s.body)![0][1] : 3;
+  const b = 4.5 / a;
+  const want = Math.PI * 4.5 * 80 + (Math.PI / 2) * ((2 * a * a * b) / 3) - (4 / 3) * a * a * b;
+  const h = s.body ? health(s.body) : null;
+  check("an ellipse round the L path's corner: one sound solid, volume by hand", !s.err && !!h?.healthy && near(h.volume, want, want * 1e-3), { err: s.err, v: h?.volume, want });
+}
+
 void XZ;
 done();
