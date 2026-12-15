@@ -5,6 +5,7 @@ import { dist } from "../src/geom";
 import { after, block, check, circle, done, health, line, near, poly, rect, sketch, volume, XY, XZ, YZ } from "./kit";
 import { arrangement, regionRef } from "../src/sketch/regions";
 import { followSplit, splitAny } from "../src/sketch/edit";
+import { entitiesWire } from "../src/kernel/sketchGeom";
 
 const regions = (sk: Feature) => arrangement((sk as { entities: never }).entities).regions.map(regionRef);
 const bounds = (s: { boundingBox: { bounds: [Vec3, Vec3] } } | undefined) => s?.boundingBox.bounds;
@@ -304,6 +305,27 @@ const sq = sketch("q", YZ(), [poly("r", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
   check("parallel round a closed circle: says the profile slides along its own plane", !!r.err && /own plane/.test(r.err), r.err);
   const k = await after([kinked, sq, flat(kinked, ["pa", "pb"])], "P");
   check("parallel along a path with a line drawn backwards: built, 36 x 80", !k.err && near(volume(k.body), 36 * 80, 1e-2), { err: k.err, v: volume(k.body) });
+}
+
+// A 4 x 6 profile twisted 45 or 90 degrees along a wavy spline: the kernel failed with the curve it twists by for some
+// twists and not others (90 refused, 360 built), and the sweep was refused. Another way of that curve is tried: built,
+// its volume the profile's area times the path's length.
+{
+  const wave = sketch("wp", XY(), [{ id: "wa", kind: "spline", points: [[0, 0], [20, 10], [40, -10], [60, 0]], closed: false, mode: "fit" } as never]);
+  const spine = entitiesWire((wave as { entities: never }).entities, ["wa"], XY());
+  let run = 0;
+  for (let i = 1, prev = spine.edges[0].pointAt(0).toTuple() as Vec3; i <= 4000; i++) {
+    const q = spine.edges[0].pointAt(i / 4000).toTuple() as Vec3;
+    run += dist(prev, q);
+    prev = q;
+  }
+  const d = spine.edges[0].tangentAt(0).toTuple() as Vec3;
+  const t: Vec3 = [d[0] / Math.hypot(...d), d[1] / Math.hypot(...d), d[2] / Math.hypot(...d)];
+  const box = sketch("wq", { origin: [0, 0, 0], normal: t, xDir: [-t[1], t[0], 0] }, [poly("wr", [[-2, -3], [2, -3], [2, 3], [-2, 3]])]);
+  for (const twist of [45, 90]) {
+    const s = await after([wave, box, { id: "W", name: "W", type: "sweep", source: { kind: "profile", sketch: "wq", regions: regions(box) }, path: { kind: "sketch", sketch: "wp", entities: ["wa"] }, mode: "new", twist } as Feature], "W");
+    check(`a 4 x 6 profile twisted ${twist} along a wavy spline: built, 24 x its length`, !s.err && health(s.body!).healthy && near(volume(s.body), 24 * run, 24 * run * 0.01), { err: s.err, v: volume(s.body), want: 24 * run });
+  }
 }
 
 void XZ;

@@ -2014,6 +2014,8 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       };
       // (With holes - a tube: each wire's sweep may be sound and the one cut from the other still not.)
       const loop = dist(spine.startPoint.toTuple() as Vec3, spine.endPoint.toTuple() as Vec3) < 1e-6 * Math.max(1, len(sub(...(spine.boundingBox.bounds as [Vec3, Vec3]))));
+      // The curve wound round the path that a twisted outline was swept with: its holes are swept with the same.
+      let guideUsed: [number, number] | null = null;
       const made = () => withHoles(f.source, ctx, (w0, outer0) => {
         const w = place ? place(w0) : w0;
         const outer = place ? place(outer0) : outer0;
@@ -2042,12 +2044,52 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         if (dist(spine.startPoint.toTuple() as Vec3, spine.endPoint.toTuple() as Vec3) < 1e-6 * Math.max(1, len(sub(...(spine.boundingBox.bounds as [Vec3, Vec3])))) && !twistClosesUp(w, outer, spine, twist))
           throw new Error(`Round a closed path the profile's end meets its start: a twist of ${Math.round(twist * 1000) / 1000}° leaves it turned against itself there - use a twist that turns it onto itself (a square: a multiple of 90; any shape: 360)`);
         const reach = Math.max(1, len(sub(...(outer.boundingBox.bounds as [Vec3, Vec3]))));
-        try {
-          return whole(flatFaces(genericSweep(w, spine, { auxiliarySpine: twistGuide(spine, twist, reach), transitionMode: "right", law }) as Shape3D));
-        } catch (err) {
-          if (err instanceof Error && /Could not sweep/.test(err.message)) throw new Error("The twist didn't build along this path - try a smoother path (no sharp corners) or less twist");
-          throw err;
+        const wound = ([r, n]: [number, number]) => whole(flatFaces(genericSweep(w, spine, { auxiliarySpine: twistGuide(spine, twist, r, n), transitionMode: "right", law }) as Shape3D));
+        // (The kernel's sweep along the curve wound round the path failed for some distances out and some numbers of
+        // points on it and not others - a square twisted 90 degrees along a wavy path was refused - or, worse, gave a
+        // body a hundred times too big, said nothing of. Each gives the same turn of the profile: a few are tried, the
+        // first whose volume is the profile's area carried along the path is kept, and its holes are swept the same way.
+        // Turning does not change the volume; a profile off the path's centre changes it by at most its offset times
+        // how far the path turns.)
+        const bend = tightestBend(spine);
+        const ways: [number, number][] = [[reach, 0], [reach, 201], [Math.min(reach, bend / 4), 0], [Math.min(reach, bend / 4), 201], [reach / 3, 0], [reach / 3, 201]];
+        const fits = (got: Shape3D): boolean => {
+          const pts = wirePoints(spine);
+          let length = 0;
+          let turning = 0;
+          for (let i = 1; i < pts.length; i++) {
+            length += dist(pts[i], pts[i - 1]);
+            if (i > 1) {
+              const a = norm(sub(pts[i - 1], pts[i - 2]));
+              const b = norm(sub(pts[i], pts[i - 1]));
+              turning += Math.acos(Math.max(-1, Math.min(1, dot(a, b))));
+            }
+          }
+          const props = areaProperties(makeFace(w.clone()));
+          const off = Math.min(...pts.map((p) => dist(p, props.center)));
+          const f = scaled ? (1 + k + k * k) / 3 : 1;
+          const about = props.area * length * f;
+          const slack = props.area * Math.max(1, k) * off * turning + about * 0.1;
+          return Math.abs(Math.abs(quickVolume(got)) - about) <= slack;
+        };
+        let failed: unknown = null;
+        for (const way of guideUsed ? [guideUsed, ...ways.filter((x) => x !== guideUsed)] : ways) {
+          try {
+            const got = wound(way);
+            // (A step saved before this check keeps what it built.)
+            if ((genOf(f) >= 2 || way !== ways[0]) && !fits(got)) {
+              failed ??= new Error("Could not sweep");
+              continue;
+            }
+            guideUsed = way;
+            return got;
+          } catch (err) {
+            if (isFault(err)) throw err;
+            failed ??= err;
+          }
         }
+        if (failed instanceof Error && /Could not sweep/.test(failed.message)) throw new Error("The twist didn't build along this path - try a smoother path (no sharp corners) or less twist");
+        throw failed;
       }, loop);
       let parts: Shape3D[];
       try {
@@ -11603,12 +11645,12 @@ function twistClosesUp(w: Wire, outer: Wire, spine: Wire, deg: number): boolean 
  * doesn't spin (rotation minimizing, by double reflection), so a twist of 0
  * would be the plain sweep.
  */
-function twistGuide(spine: Wire, deg: number, reach: number): Wire {
+function twistGuide(spine: Wire, deg: number, reach: number, samples = 0): Wire {
   const oc = getOC();
   const ad = new oc.BRepAdaptor_CompCurve(spine.wrapped, true);
   const u0 = ad.FirstParameter();
   const u1 = ad.LastParameter();
-  const n = Math.min(600, 64 + Math.ceil((Math.abs(deg) / 360) * 32));
+  const n = samples || Math.min(600, 64 + Math.ceil((Math.abs(deg) / 360) * 32));
   const pts: Vec3[] = [];
   for (let i = 0; i <= n; i++) {
     const p = ad.Value(u0 + ((u1 - u0) * i) / n);
