@@ -17,6 +17,12 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-15",
+    added: [
+      "Hole has a new switch, All bodies: the hole drills on through every body in its way. Three parts stacked get one hole through them all, lined up, as one step to move or resize. It shows on the line when the project has more than one body. This was u/DeadNightShiftNerd's idea on Reddit.",
+    ],
+  },
+  {
     date: "2026-12-14",
     added: [
       "Fillet and Chamfer: when some of the edges you picked have no room for the size, the others are built anyway. A note in History says how many were left out, and those edges show in red while the step is open.",
