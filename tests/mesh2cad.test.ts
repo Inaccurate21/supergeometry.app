@@ -9,6 +9,7 @@ import { Segmenter, flagUnresolved, Cancelled, type Region } from "../src/mesh2c
 import { Cone, Cylinder, Plane, Sphere, Torus, fitPlane, fitSphere, fitRevolution, lm } from "../src/mesh2cad/fit";
 import { cross, dot, eighSym, norm, solve, sub, unit, type V3 } from "../src/mesh2cad/linalg";
 import { boundaryChains, fitChain } from "../src/mesh2cad/boundary";
+import { coupleRevolutionSupports } from "../src/mesh2cad/couple";
 
 let failed = 0;
 let passed = 0;
@@ -377,6 +378,73 @@ function scaleN(r: Region): V3 {
   const arc: V3[] = [0, 0.3, 0.7, 1.1, 1.6].map((t): V3 => [10 + 4 * Math.cos(t), 4 * Math.sin(t), 7]);
   const sh = fitChain(arc, false, 1e-6);
   check("points of an arc: its circle", sh.kind === "circle" && near(sh.R, 4, 1e-9) && near(sh.c[0], 10, 1e-9) && near(sh.c[2], 7, 1e-9), sh);
+}
+
+// ---------------------------------------------------------------- surfaces that belong together made to agree
+{
+  /** Every coordinate rounded as a file with few decimals has it. */
+  const rounded = (s: Soup, places: number): Soup => {
+    const out = new Soup();
+    const k = 10 ** places;
+    out.pos = s.pos.map((v) => Math.round(v * k) / k);
+    return out;
+  };
+  {
+    const m = box(10, 20, 30).mesh();
+    const { seg, regions } = split(m);
+    const c = coupleRevolutionSupports(m, regions, seg.tol);
+    check("a box: its corners are put where its planes meet - and they are there already", c.report.applied && c.report.whollyPlanar && c.report.maxVertexMove < 1e-12 && c.regions.length === 6, c.report);
+    check("the regions given are not changed", regions.every((r, i) => r !== c.regions[i]) && c.V !== m.V);
+  }
+  {
+    // A box with a hole, turned, and written with five decimals: every surface a little off the others.
+    const m = rounded(placed(boxWithHole(20, 15, 6, 32), [30, -12, 5], [1, 2, 3], 0.7), 5).mesh();
+    const { seg, regions } = split(m);
+    check("coordinates rounded to five places: still six planes and a cylinder", kinds(regions).plane === 6 && kinds(regions).cylinder === 1, [kinds(regions), seg.tol]);
+    const before = regions.find((r) => r.kind === "cylinder")!.prim as Cylinder;
+    const offBefore = regions.filter((r) => r.kind === "plane").map((r) => Math.min(norm(cross((r.prim as Plane).n, before.a)), Math.abs(dot((r.prim as Plane).n, before.a))));
+    const c = coupleRevolutionSupports(m, regions, seg.tol);
+    const cyl = c.regions.find((r) => r.kind === "cylinder")!.prim as Cylinder;
+    const planes = c.regions.filter((r) => r.kind === "plane").map((r) => r.prim as Plane);
+    const along = planes.filter((p) => norm(cross(p.n, cyl.a)) < 1e-12).length;
+    const square = planes.filter((p) => Math.abs(dot(p.n, cyl.a)) < 1e-12).length;
+    check("after: the top and the bottom exactly square to the hole's axis, the four sides exactly along it", c.report.applied && along === 2 && square === 4, { along, square, offBefore: offBefore.map((v) => v.toExponential(1)) });
+    check("they were a little off before", Math.max(...offBefore) > 1e-9, offBefore);
+    check("no vertex moved by more than the tolerance, and every one lies on its planes", c.report.maxVertexMove <= seg.tol && c.regions.every((r) => !(r.prim instanceof Plane) || r.prim.maxDist([...new Set([...r.tris!].flatMap((t) => m.F[t]))].map((v) => c.V[v])) < 1e-9), c.report.maxVertexMove);
+    check("the hole keeps its radius", near(cyl.R, 6, 1e-5), cyl.R);
+  }
+  {
+    // A dome: a sphere of radius 10 cut by a plane 6 below its centre - its rim is a circle of radius 8.
+    const n = 48;
+    const rings = 12;
+    const prof: [number, number][] = [];
+    const t0 = Math.acos(-0.6);
+    for (let i = 0; i < rings; i++) prof.push([10 * Math.sin(t0 * (1 - i / rings)), 10 * Math.cos(t0 * (1 - i / rings))]);
+    const s = revolve(prof, n, true, false);
+    const top = prof[prof.length - 1];
+    for (let i = 0; i < n; i++) {
+      const a = (i * TAU) / n;
+      const b = (((i + 1) % n) * TAU) / n;
+      s.tri([0, 0, 10], [top[0] * Math.cos(a), top[0] * Math.sin(a), top[1]], [top[0] * Math.cos(b), top[0] * Math.sin(b), top[1]]);
+    }
+    const m = rounded(s, 5).mesh();
+    const { seg, regions } = split(m);
+    check("a dome: a sphere and a plane", regions.length === 2 && kinds(regions).sphere === 1 && kinds(regions).plane === 1, kinds(regions));
+    const c = coupleRevolutionSupports(m, regions, seg.tol);
+    const circle = c.report.circles[0];
+    check("its rim worked out from the two surfaces: a circle of radius 8, 6 below the centre", c.report.circles.length === 1 && near(circle.radius, 8, 1e-4) && near(Math.abs(circle.center[2]), 6, 1e-4) && near(Math.abs(circle.axis[2]), 1, 1e-9), c.report.circles);
+    const rim = [...new Set([...c.regions[0].tris!].flatMap((t) => m.F[t]))].filter((v) => Math.abs(m.V[v][2] + 6) < 1e-3);
+    const sp = c.regions.find((r) => r.kind === "sphere")!.prim as Sphere;
+    const pl = c.regions.find((r) => r.kind === "plane")!.prim as Plane;
+    check("the rim's vertices now lie on the sphere and on the plane at once", rim.length === n && rim.every((v) => Math.abs(sp.dist1(c.V[v])) < 1e-9 && Math.abs(pl.dist1(c.V[v])) < 1e-9), rim.length);
+  }
+  {
+    const m = revolve([[5, 0], [5, 20]], 48).mesh();
+    const { seg, regions } = split(m);
+    const c = coupleRevolutionSupports(m, regions, seg.tol);
+    const cyl = c.regions.find((r) => r.kind === "cylinder")!.prim as Cylinder;
+    check("a cylinder: its ends exactly square to it", c.report.applied && c.regions.filter((r) => r.kind === "plane").every((r) => norm(cross((r.prim as Plane).n, cyl.a)) < 1e-15), c.report.constrained);
+  }
 }
 
 // ---------------------------------------------------------------- how long a big mesh takes
