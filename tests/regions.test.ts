@@ -147,4 +147,34 @@ for (const [name, es, expected] of cases) {
   if (!ok) failed++;
   console.log(ok ? "ok  " : "FAIL", "two circles, the right one deleted: its crescent is gone, the left crescent is the left circle", gone?.centroid, kept?.centroid);
 }
+{
+  // Two rings round one centre cut by a strip: the upper half of the outer ring picked, then the outer circle moved a
+  // little. Still that half ring (its middle is outside it, and it was taken to lie inside the inner circle too, so a
+  // piece of the inner disc was found).
+  const C = (id: string, x: number, y: number, r: number): SketchEntity => ({ id, kind: "circle", center: [x, y], radius: r });
+  const holds = (r: { outer: { poly: [number, number][] }; holes: { poly: [number, number][] }[] }, q: [number, number]) => {
+    const inP = (P: [number, number][]) => {
+      let c = false;
+      for (let i = 0, j = P.length - 1; i < P.length; j = i++) if (P[i][1] > q[1] !== P[j][1] > q[1] && q[0] < ((P[j][0] - P[i][0]) * (q[1] - P[i][1])) / (P[j][1] - P[i][1]) + P[i][0]) c = !c;
+      return c;
+    };
+    return inP(r.outer.poly) && !r.holes.some((h) => inP(h.poly));
+  };
+  const before = arrangement([C("a", 0, 0, 8), C("b", 0, 0, 14), rect("r", 1, 0, 60, 4)]);
+  const half = before.regions.find((r) => holds(r, [0, 11]))!;
+  const ref = regionRef(half);
+  const got = resolveRegion(arrangement([C("a", 0, 0, 8), C("b", 0.8, 0.5, 14), rect("r", 1, 0, 60, 4)]), ref);
+  let ok = JSON.stringify(ref.i) === "[false,true,false]" && !!got && holds(got, [0, 11]);
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", "half of a ring cut by a strip, the outer circle moved: still the half ring", ref.i, got?.centroid);
+  // A pick saved before picks knew which curves they lie inside (no i) is found as it always was: three circles, the
+  // middle picked, one moved 2 mm up.
+  const T = (id: string, x: number, y: number) => C(id, x, y, 10);
+  const three = arrangement([T("a", 0, 0), T("b", 10, 0), T("c", 5, 8.66)]);
+  const { i: _i, ...saved } = regionRef(three.regions.find((r) => holds(r, [5, 2.9]))!);
+  const old = resolveRegion(arrangement([T("a", 0, 0), T("b", 10, 0), T("c", 5, 10.66)]), saved);
+  ok = !!old && Math.abs(old.area - 72.0554) < 1e-3 && old.centroid[1] < 0;
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", "a pick saved before, the middle of three circles, one moved: found as before", old?.area, old?.centroid);
+}
 process.exit(failed ? 1 : 0);
