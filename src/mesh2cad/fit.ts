@@ -12,9 +12,9 @@
 
 import { add, addScaled, cloudAxes, cross, dot, eighSym, lstsq, mean, norm, perpBasis, pinvSym3, scale, solve, sub, unit, type V3 } from "./linalg";
 
-export type Kind = "plane" | "cylinder" | "sphere" | "cone" | "torus";
+export type Kind = "plane" | "cylinder" | "sphere" | "cone" | "torus" | "bspline";
 /** Which surface is the simpler one, when two explain a region alike. */
-export const SIMPLICITY: Record<Kind, number> = { plane: 0, cylinder: 1, sphere: 2, cone: 3, torus: 4 };
+export const SIMPLICITY: Record<Kind, number> = { plane: 0, cylinder: 1, sphere: 2, cone: 3, torus: 4, bspline: 5 };
 
 // ----------------------------------------------------------------- primitives
 

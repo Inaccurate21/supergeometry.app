@@ -24,7 +24,7 @@ The app runs on OpenCascade Technology compiled to WebAssembly. It is built as t
 
 ## mesh2cad - turning a mesh into a CAD solid
 
-Mesh to Solid (a mesh put in from a file made a solid of true faces; the code in `src/mesh2cad/`) is a port of the mesh2cad engine, rewritten in TypeScript. Its fitting of free-form (B-spline) surfaces is not brought in: such areas stay flat triangles.
+Mesh to Solid (a mesh put in from a file made a solid of true faces; the code in `src/mesh2cad/`) is a port of the mesh2cad engine, rewritten in TypeScript. Its fitting of free-form surfaces is ported too (`src/mesh2cad/freeform.ts`): areas no plane, cylinder, cone, sphere or torus fits become B-spline faces. The thread recovery (`recovery/thread_kernel.py`, Apache-2.0) is not brought in.
 
 - Author of mesh2cad: gregfranco (Copyright (c) 2026 gregfranco)
 - The copy it was taken from: the `mesh2cad/` folder of Meshmelt by camchatt (MeshToCAD contributors) - https://github.com/camchatt/meshmelt

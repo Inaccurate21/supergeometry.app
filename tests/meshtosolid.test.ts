@@ -54,7 +54,7 @@ check("written as an STL: some hundreds of triangles, no round face among them",
   check("its volume is the part's own within 0.5 % (as is the mesh's own, near enough)", Math.abs(report.volume - V) / V < 5e-3 && Math.abs(report.meshVolume - V) / V < 0.01, [report.volume, report.meshVolume, V]);
   check("... in fact to a few millionths: the surfaces found are the part's own", Math.abs(report.volume - V) / V < 1e-5, Math.abs(report.volume - V) / V);
   check("the tolerance unset is found from the mesh, 1e-4 of its size at most; no point of the mesh is farther than that from its surface", report.tol > 0 && report.tol <= widestTolerance(report.size) + 1e-12 && near(report.size, Math.hypot(60, 40, 12), 1e-3) && report.maxDeviation <= report.tol, [report.tol, report.size, report.maxDeviation]);
-  check("it said where it was, stage by stage, and never went back", rising && stages.join(" ") === "mesh segment_axes segment_pass1 segment_pass2 segment_cleanup build_boundaries build_edges build_faces build_sew check", stages.join(" "));
+  check("it said where it was, stage by stage, and never went back", rising && stages.join(" ") === "mesh segment_axes segment_pass1 segment_pass2 segment_cleanup freeform build_boundaries build_edges build_faces build_sew check", stages.join(" "));
   const back = read(brep);
   check("the solid as text reads back whole: valid, the same volume", back.valid && near(back.volume, report.volume, 1e-6), [back.valid, back.volume]);
   // ... and as a step of the project: an import of the kernel's own form.
@@ -90,7 +90,9 @@ check("written as an STL: some hundreds of triangles, no round face among them",
   check("a tolerance given is the one used; a finer one finds the same solid", near(fine.tol, 0.001, 1e-12) && fine.closed && fine.faces.cylinder === 5 && fine.faces.plane === 6, fine);
   // One wider than the strips' own bulge: within it the rounds are flat strips, and that is what is made of them.
   const wide = meshToSolid(oc, tris, { tol: 0.02 }).report;
-  check("one wider than the strips' bulge reads the rounds as flat strips: still a closed solid, of the mesh's own volume", near(wide.tol, 0.02, 1e-12) && wide.closed && !wide.faces.cylinder && wide.faces.plane > 100 && Math.abs(wide.volume - wide.meshVolume) / wide.meshVolume < 1e-9, wide);
+  // (Some strips may be taken by a smooth face fitted within that loose tolerance: the volume stays the mesh's
+  // within a hair.)
+  check("one wider than the strips' bulge reads the rounds as flat strips: still a closed solid, of the mesh's own volume", near(wide.tol, 0.02, 1e-12) && wide.closed && !wide.faces.cylinder && wide.faces.plane > 100 && Math.abs(wide.volume - wide.meshVolume) / wide.meshVolume < 1e-4, wide);
 }
 // ---------------------------------------------------------------- more parts made here and written as STL
 {
@@ -114,14 +116,13 @@ check("written as an STL: some hundreds of triangles, no round face among them",
   });
   const torus = await made([...holed, { id: "RR", name: "RR", type: "fillet", edges: rim, radius: 2 } as Feature]);
   check("a hole with a rounded rim: the rounding is a torus's face, the hole a cylinder", !torus.errors.length && rim.length >= 1 && torus.report.closed && torus.report.faces.torus === 1 && torus.report.faces.cylinder === 1 && torus.report.faces.plane === 6 && !torus.report.facetRegions && Math.abs(torus.report.volume - torus.V) / torus.V < 1e-6, torus.report);
-  // Every edge of the plate rounded: twelve cylinders and eight corners of a ball. The solid closes and its volume
-  // is right; by each corner's pole, where the mesh is a fan of needles, some narrow areas stay flat triangles
-  // (known: see DO-ZROBIENIA.md, item 23) - held here so that it is noticed when that changes.
+  // Every edge of the plate rounded: twelve cylinders and eight corners of a ball. By each corner's pole, where the
+  // mesh is a fan of needles, the narrow wedges no ball takes become smooth faces: no flat triangles are left.
   await regenerate(plate);
   const every = edgeRefs(() => true);
   const ball = await made([...plate, { id: "RA", name: "RA", type: "fillet", edges: every, radius: 3 } as Feature]);
   check("every edge rounded: a closed solid of the part's volume, twelve cylinders, the corners spheres", !ball.errors.length && every.length === 12 && ball.report.closed && ball.report.faces.cylinder === 12 && ball.report.faces.sphere >= 8 && Math.abs(ball.report.volume - ball.V) / ball.V < 1e-5, ball.report);
-  check("... with at most a fifth of its triangles left flat by the corners' poles", ball.report.facetTriangles <= 0.2 * ball.report.triangles, [ball.report.facetRegions, ball.report.facetTriangles, ball.report.triangles]);
+  check("... and nothing left flat by the corners' poles: the wedges there are smooth faces", ball.report.facetTriangles === 0 && (ball.report.faces.freeform ?? 0) >= 1, [ball.report.facetRegions, ball.report.facetTriangles, ball.report.faces]);
 }
 
 // ---------------------------------------------------------------- the tool's own words

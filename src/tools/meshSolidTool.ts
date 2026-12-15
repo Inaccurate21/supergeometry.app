@@ -24,6 +24,7 @@ const KINDS: [string, string, string][] = [
   ["cone", "cone", "cones"],
   ["sphere", "sphere", "spheres"],
   ["torus", "torus", "tori"],
+  ["freeform", "smooth face", "smooth faces"],
   ["other", "other face", "other faces"],
 ];
 

@@ -14,6 +14,7 @@
 
 import { cross, dot, norm, perpBasis, solve, sub, unit, type V3 } from "./linalg";
 import { Cone, Cylinder, Plane, Sphere, Torus } from "./fit";
+import { BSplineSurf, toOcc } from "./freeform";
 import type { Mesh } from "./mesh";
 import { Cancelled, type Region } from "./segment";
 import { boundaryChains, fitChain, type Chain, type ChainShape, type ChainUse } from "./boundary";
@@ -80,6 +81,11 @@ export interface BuildOptions {
   progress?: (stage: string, message: string) => void;
   /** Asked now and then: true calls the work off (Cancelled is thrown). */
   cancelled?: () => boolean;
+  /**
+   * B-spline faces may carry the edge tolerance their outline needs (default). Off: the strict rule for every
+   * face - a B-spline face that would need more falls back to its facets.
+   */
+  relaxed?: boolean;
 }
 
 export class Builder {
@@ -123,6 +129,11 @@ export class Builder {
   private trimOrigins = new Map<number, V3>();
   private trimParamDone = new Set<number>();
   private vertexFaces: number[][] | null = null;
+  /** Let B-spline faces carry the edge tolerance they need (see BuildOptions.relaxed). */
+  private readonly relaxed: boolean;
+  /** B-spline faces built only thanks to that looser rule, with the tolerance they took. */
+  private relaxedUsed = new Map<number, number>();
+  private bsGapCache = new Map<number, number>();
   /** Kernel objects made along the way, freed by dispose() (the solid built is not among them). */
   private garbage: Shape[] = [];
 
@@ -131,6 +142,7 @@ export class Builder {
     this.m = mesh;
     this.tol = tol;
     this.o = o;
+    this.relaxed = o.relaxed ?? true;
     this.F = mesh.F;
     this.TC = mesh.centers;
     this.AF = mesh.areas;
@@ -246,7 +258,8 @@ export class Builder {
     if (v === undefined) {
       const reg = this.regions[ri];
       v = 0;
-      if (reg.kind !== "plane") for (const t of reg.tris ?? []) v = Math.max(v, Math.abs(reg.prim.dist1(this.TC[t])));
+      if (reg.prim instanceof BSplineSurf) v = reg.prim.err;
+      else if (reg.kind !== "plane") for (const t of reg.tris ?? []) v = Math.max(v, Math.abs(reg.prim.dist1(this.TC[t])));
       this.sagCache.set(ri, v);
     }
     return v;
@@ -261,6 +274,25 @@ export class Builder {
     if (a < 0 || b < 0) return q;
     const pa = this.regions[a].prim;
     const pb = this.regions[b].prim;
+    const bsA = pa instanceof BSplineSurf;
+    const bsB = pb instanceof BSplineSurf;
+    if (bsA && bsB) return q;
+    if (bsA || bsB) {
+      // One side analytic: the extra points are put on it (the B-spline is within its own tolerance anyway).
+      const an = bsA ? pb : pa;
+      const pts = closed ? [...q, q[0]] : [...q];
+      const out: V3[] = [pts[0]];
+      for (let i = 0; i + 1 < pts.length; i++) {
+        for (let s = 1; s < k; s++) {
+          let x = lerp3(pts[i], pts[i + 1], s / k);
+          for (let it = 0; it < 6; it++) x = add3(x, mul3(an.normal1(x), -an.dist1(x)));
+          out.push(x);
+        }
+        out.push(pts[i + 1]);
+      }
+      if (closed) out.pop();
+      return out;
+    }
     // The true edge can't stand off a mesh edge by more than the facets bulge.
     const sag = 3 * Math.max(this.sag(a), this.sag(b)) + 10 * this.ctol;
     const pts = closed ? [...q, q[0]] : [...q];
@@ -360,7 +392,7 @@ export class Builder {
     return median(c) > Math.cos((deg * Math.PI) / 180);
   }
   private analyticPair(a: number, b: number): boolean {
-    return a >= 0 && b >= 0;
+    return a >= 0 && b >= 0 && this.regions[a].kind !== "bspline" && this.regions[b].kind !== "bspline";
   }
 
   /** The edges of a boundary chain, in the direction asked for. */
@@ -532,6 +564,7 @@ export class Builder {
     const oc = this.oc;
     const reg = this.regions[ri];
     const pr = reg.prim;
+    if (pr instanceof BSplineSurf) return { surf: this.g(toOcc(oc, pr)), fr: null };
     const pts = this.pts(this.regionVerts(reg));
     if (pr instanceof Plane) return { surf: new oc.Geom_Plane(this.P(pr.o), this.D(pr.n)), fr: null };
     if (pr instanceof Sphere) {
@@ -901,7 +934,12 @@ export class Builder {
   /** The face built is sampled and checked to lie on the region's own triangles. */
   private geomOk(face: Shape, ri: number): boolean {
     const oc = this.oc;
-    let base = Math.max(3 * this.sag(ri) + 5 * this.ctol, 0.01);
+    const reg0 = this.regions[ri];
+    let base: number;
+    if (reg0.prim instanceof BSplineSurf) {
+      base = Math.max(5 * reg0.prim.err, 0.02);
+      if (this.relaxed) base = Math.max(base, 1.5 * this.bsGap(ri));
+    } else base = Math.max(3 * this.sag(ri) + 5 * this.ctol, 0.01);
     // The face's edges are true curves: near them it may stand off the mesh's polygon by the facet bulge of the
     // curved faces beside it.
     let nbSag = 0;
@@ -1205,10 +1243,17 @@ export class Builder {
     if (f) {
       // A face that only holds together by fattening its (shared) vertices and edges would spoil its neighbours
       // too: it counts as failed.
-      const lim = Math.max(20 * this.ctol, 2 * this.sag(ri) + 10 * this.ctol);
+      const strict = Math.max(20 * this.ctol, 2 * this.sag(ri) + 10 * this.ctol);
+      let lim = strict;
+      if (reg.kind === "bspline" && this.relaxed)
+        // A fitted patch and its neighbours' boundary curves really are apart by up to the neighbouring facets'
+        // bulge: the edges need that much tolerance, within reason.
+        lim = Math.max(lim, Math.min(Math.max(0.05, 1e-3 * this.m.diag), 1.5 * this.bsGap(ri) + 5 * this.ctol));
       const before = new Map<number, number>();
       for (const { s, tol } of snap) before.set(this.hash(s), tol);
       const mt = this.maxTol(f, before);
+      if (strict < mt && mt <= lim) this.relaxedUsed.set(ri, mt);
+      else this.relaxedUsed.delete(ri);
       if (mt > lim) {
         f = null;
         why = `tolerance ${mt.toExponential(1)}`;
@@ -1237,12 +1282,80 @@ export class Builder {
     return t;
   }
 
+  /** The largest distance from a B-spline region's boundary curves to its fitted surface. */
+  private bsGap(ri: number): number {
+    let gap = this.bsGapCache.get(ri);
+    if (gap !== undefined) return gap;
+    const oc = this.oc;
+    const sas = this.g(new oc.ShapeAnalysis_Surface(this.surface(ri).surf));
+    gap = 0;
+    for (const loop of this.loops.get(ri) ?? [])
+      for (const [cid] of loop) {
+        let pts: V3[];
+        if (this.polyChains.has(cid)) {
+          const vs = this.chains[cid].verts;
+          pts = [];
+          for (let i = 0; i + 1 < vs.length; i++) for (const t of [0.25, 0.5, 0.75]) pts.push(lerp3(this.V[vs[i]], this.V[vs[i + 1]], t));
+        } else {
+          const e = this.edges.get(cid);
+          if (!e) continue;
+          const c = this.g(new oc.BRepAdaptor_Curve(e));
+          const a = c.FirstParameter();
+          const b = c.LastParameter();
+          pts = [];
+          for (let i = 0; i < 16; i++) {
+            const q = c.Value(a + ((b - a) * i) / 15);
+            pts.push([q.X(), q.Y(), q.Z()]);
+            q.delete();
+          }
+        }
+        for (const p of pts) {
+          const P = this.P(p);
+          const uv = sas.ValueOfUV(P, 1e-7);
+          uv.delete();
+          gap = Math.max(gap, sas.Gap());
+        }
+      }
+    this.bsGapCache.set(ri, gap);
+    return gap;
+  }
+
+  /** A B-spline region's area on its own surface: its triangles mapped through their corners' (u, v), subdivided. */
+  private bsplineArea(reg: Region, pr: BSplineSurf, k = 3): number {
+    if (!pr.uv || !pr.vids) return this.regionArea(reg);
+    const pos = new Map<number, number>();
+    pr.vids.forEach((v, i) => pos.set(v, i));
+    const bary: [number, number][] = [];
+    const idx = new Map<string, number>();
+    for (let i = 0; i <= k; i++)
+      for (let j = 0; j <= k - i; j++) {
+        idx.set(`${i},${j}`, bary.length);
+        bary.push([i / k, j / k]);
+      }
+    const tri: [number, number, number][] = [];
+    for (let i = 0; i < k; i++)
+      for (let j = 0; j < k - i; j++) {
+        tri.push([idx.get(`${i},${j}`)!, idx.get(`${i + 1},${j}`)!, idx.get(`${i},${j + 1}`)!]);
+        if (i + j < k - 1) tri.push([idx.get(`${i + 1},${j}`)!, idx.get(`${i + 1},${j + 1}`)!, idx.get(`${i},${j + 1}`)!]);
+      }
+    let out = 0;
+    for (const t of reg.tris ?? []) {
+      const c = this.F[t].map((v) => pos.get(v));
+      if (c.some((x) => x === undefined)) return this.regionArea(reg);
+      const [a, b, d] = c.map((x) => pr.uv![x!]);
+      const X = bary.map(([u, v]) => pr.eval(a[0] * (1 - u - v) + b[0] * u + d[0] * v, a[1] * (1 - u - v) + b[1] * u + d[1] * v));
+      for (const [x, y, z] of tri) out += 0.5 * norm(cross(sub(X[y], X[x]), sub(X[z], X[x])));
+    }
+    return out;
+  }
+
   /**
    * The area the region's outline encloses on its own surface: the facets, finely subdivided and projected onto
    * the surface (a coarse fillet's facets are noticeably smaller than the fillet).
    */
   private trueArea(reg: Region): number {
     if (reg.kind === "plane") return this.regionArea(reg);
+    if (reg.prim instanceof BSplineSurf) return this.bsplineArea(reg, reg.prim);
     const k = 4;
     const pr = reg.prim;
     const bary: [number, number][] = [];
@@ -1367,13 +1480,15 @@ export class Builder {
     }
     const wires = this.wireList(ri);
     if (!wires || !wires.length) return [null, [...why, "wire"].join(" ")];
-    let f = this.wireFace(surf, wires);
+    const prec = reg.prim instanceof BSplineSurf ? Math.max(this.ctol, 2 * reg.prim.err) : undefined;
+    let f = this.wireFace(surf, wires, prec);
     const p = this.faceProblem(f, ri, ra);
     if (p !== null) {
       // The wires may describe the other side of the surface: turned round and tried again.
       const f2 = this.wireFace(
         surf,
         wires.map((w) => oc.TopoDS.Wire(w.Reversed())),
+        prec,
       );
       const p2 = this.faceProblem(f2, ri, ra);
       if (p2 === null) f = f2;
@@ -1560,6 +1675,12 @@ export class Builder {
             break;
           }
       this.report.seam_rounds = attempt;
+      if (!newly.size && this.report.solid === false) {
+        // Nothing left to point at: the loosely toleranced B-spline faces are the usual suspects - the loosest
+        // half of them made facets, and it is tried again.
+        const loose = [...this.relaxedUsed.keys()].filter((r) => !failed.has(r)).sort((x, y) => this.relaxedUsed.get(y)! - this.relaxedUsed.get(x)!);
+        for (const r of loose.slice(0, Math.max(1, Math.ceil(loose.length / 2)))) newly.add(r);
+      }
       if (!newly.size) break;
       for (const r of newly) {
         failed.add(r);
