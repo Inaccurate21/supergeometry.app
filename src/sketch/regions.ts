@@ -122,12 +122,17 @@ export function resolveRegion(arr: Arrangement, ref: RegionRef): Region | null {
   }
   // Not one outside a curve the picked one was inside, or inside one it was outside: a crescent of two circles, the
   // other circle deleted, was "found" as the whole of the circle it lay outside of.
-  // (A curve that no longer closes on itself, or does now, says nothing: a closed outline opened was no longer inside
-  // anything, and the piece in it, still outlined by it and the curves crossing it, was thrown out.)
+  // (A curve that no longer closes on itself says nothing: a closed outline opened was no longer inside anything, and
+  // the piece in it, still outlined by it and the curves crossing it, was thrown out.)
+  const turns = new Map<string, number>();
+  const closes = (id: string) => {
+    if (!turns.has(id)) turns.set(id, curveTurn(arr.prims, id));
+    return turns.get(id) !== 0;
+  };
   const against = (r: Region) =>
     !!ref.i && ref.k?.length === ref.i.length && r.curves.some((id, j) => {
       const k = ref.k!.indexOf(id);
-      return k >= 0 && r.inside?.[j] !== undefined && r.inside[j] !== ref.i![k] && curveTurn(arr.prims, id) !== 0;
+      return k >= 0 && r.inside?.[j] !== undefined && r.inside[j] !== ref.i![k] && closes(id);
     });
   let best: { r: Region; s: number } | null = null;
   for (const r of arr.regions) {
