@@ -328,4 +328,25 @@ async function part(name: string) {
   check("a post run into a box's corner, the sliver of wall beside it rounded 1: refused (the gap was filled up whole and called a round)", !r.ok && /room for about/.test(r.err ?? ""), r.err ?? r.dv);
 }
 
+// (A wall leaning 3 degrees, the four edges of its slanted side bevelled 1: where the bevels meet at its corners they
+// leave edges 0.002 long, whatever the size - not a face taken all but a hair. Refused with "try a slightly bigger or
+// smaller distance", which never helped; built from generation 2 on. What it takes: half of 1 x 1 times the sine of
+// the angle between the faces along each edge, less a third at each of the four corners where two bevels overlap.)
+{
+  const a = (3 * Math.PI) / 180;
+  const lean = 15 * Math.tan(a);
+  const s = sketch("s", XZ(), [poly("w", [[0, 0], [3 + 2 * lean, 0], [3 + lean, 15], [lean, 15]])]);
+  const base = [s, extrude("E", s, -30)];
+  const r0: any = await regenerate(base);
+  const v0 = health(bodies().get("E") as Shape3D).volume;
+  const side = r0.bodies[0].edges.filter((e: E) => Math.abs(e.mid[0] - (3 + 1.5 * lean)) < 1e-6 || (Math.abs(e.mid[1] - 15) < 1e-6 && ((Math.abs(e.mid[0] - (3 + 2 * lean)) < 1e-6 && Math.abs(e.mid[2]) < 1e-6) || (Math.abs(e.mid[0] - (3 + lean)) < 1e-6 && Math.abs(e.mid[2] - 15) < 1e-6))));
+  const want = 30 * Math.cos(a) + 15 / Math.cos(a) - 4 / 3;
+  const step = (gen: number) => ({ id: "X", name: "X", type: "chamfer", radius: 1, gen, edges: side.map((e: E) => ({ body: "E", mid: e.mid, dir: e.dir, length: e.length })) }) as unknown as Feature;
+  const r: any = await regenerate([...base, step(2)]);
+  const dv = v0 - health(bodies().get("E") as Shape3D).volume;
+  check("a wall leaning 3 degrees, the four edges of its side bevelled 1: built, what the bevels take", side.length === 4 && !r.errors.length && Math.abs(dv - want) < 0.02, `${side.length} ${r.errors.map((e: any) => e.message)} ${dv} want ${want}`);
+  const old: any = await regenerate([...base, step(1)]);
+  check("... the same step made before: refused as it was", /all but a hair/.test(old.errors.map((e: any) => e.message).join()), old.errors.map((e: any) => e.message));
+}
+
 done();

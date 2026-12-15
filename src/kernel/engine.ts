@@ -3017,6 +3017,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           // see or measure on a print - where that leaves the face a real strip or takes it whole.)
           // (Whatever time the step has taken: tried on a quick computer only, the same project would be built
           // there and refused on a slow phone.)
+          // (Generation 2 on: how the hair's length goes with the size, for each of the two tries - see below.)
+          const NEW2 = genOf(f) >= 2;
+          const hairOf = (sh: Shape3D): number => Math.min(...sh.edges.filter((e) => !getOC().BRep_Tool.Degenerated(e.wrapped)).map((e) => e.length).filter((l) => l > 1e-9));
+          const hairs: number[] = [];
           if (!instead && flaw === "tiny" && plainAsked && !nudgingBlend)
             for (const k of [1 - 2e-3, 1 + 2e-3]) {
               const notesAt = editNotes.length;
@@ -3027,6 +3031,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
                 await apply({ ...f, edges: refs, radius: f.radius * k }, { ...ctx, bodies: one });
                 blendNow = NEW;
                 const got = one.get(bodyId)!;
+                if (NEW2 && got !== given) hairs.push(hairOf(got) / hairOf(made) / k);
                 // (The same shape a hair smaller or bigger: what it takes within a fiftieth of what the first took.)
                 const [v0, v1, v2] = [body, made, got].map((sh) => Math.abs(volumeOf(sh)));
                 if (!blendFlaw(body, got, most, shortToo) && Math.abs(v2 - v1) <= 0.02 * Math.abs(v1 - v0)) {
@@ -3042,6 +3047,13 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
               }
               if (instead) break;
             }
+          // A short edge that grows and shrinks with the size, in step with it, is not what is left of a face taken all
+          // but a hair: it is where bevels on faces that do not meet square come together at a corner (a wall leaning
+          // 3 degrees, every edge of its side bevelled 1, leaves edges 0.002 long there at any size). The body is as
+          // asked, and was refused with "try a slightly bigger or smaller distance", which never helped.
+          if (!instead && NEW2 && flaw === "tiny" && hairs.length === 2 && hairs.every((q) => Math.abs(q - 1) < 2e-4)) instead = made;
+          // (Inside those two tries: the body built, hair and all, for the try to measure.)
+          if (!instead && NEW2 && flaw === "tiny" && nudgingBlend) instead = made;
           if (!instead) {
             const what = f.type === "fillet" ? "radius" : "distance";
             throw new Error(
