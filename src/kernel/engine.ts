@@ -3953,7 +3953,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const fault = holeFault(f, depth);
       if (fault) throw new Error(fault);
       if (genOf(f) >= 3) {
-        const wide = holeTooWide(body, rim, f, at, into);
+        const wide = holeTooWide(body, rim, f, at, into, depth);
         if (wide) throw new Error(wide);
       }
       // Its mouth is open: nothing of the body over it. (Put on the plate under a boss - the boss's foot is a round
@@ -13055,7 +13055,7 @@ function roughBox(shape: AnyShape): [Vec3, Vec3] | null {
  * the rod left only the thread's coil standing (an M8 screw's 9 mm hole down a 10 mm threaded rod), and the kernel
  * often failed at it with words about the body being damaged or the hole being off the body.
  */
-function holeTooWide(body: Shape3D, rim: Vec3[], f: Extract<Feature, { type: "hole" }>, at: Vec3, into: Vec3): string | null {
+function holeTooWide(body: Shape3D, rim: Vec3[], f: Extract<Feature, { type: "hole" }>, at: Vec3, into: Vec3, depth: number): string | null {
   const size = sizeOf(body);
   const off = (p: Vec3) => len(sub(sub(p, at), scale(into, dot(sub(p, at), into))));
   let far = 0;
@@ -13068,6 +13068,10 @@ function holeTooWide(body: Shape3D, rim: Vec3[], f: Extract<Feature, { type: "ho
     const core = t.r - threadDepth(t.pitch, false);
     const d = len(sub(sub(at, t.c), scale(t.a, dot(sub(at, t.c), t.a))));
     if (d >= t.r) continue;
+    // (Only where the hole reaches the thread: a recess in a bolt's head, over its threaded shank, was refused.)
+    const s0 = dot(sub(at, t.c), t.a);
+    const s1 = s0 + dot(into, t.a) * depth;
+    if (Math.max(s0, s1) <= t.t0 + size * 1e-6 || Math.min(s0, s1) >= t.t1 - size * 1e-6) continue;
     if (f.diameter / 2 >= d + core) return "The hole is wider than the rod's core under its thread, so it would cut the thread loose - use a smaller hole";
   }
   return null;

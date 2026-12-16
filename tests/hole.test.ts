@@ -277,5 +277,21 @@ for (const [name, more, say] of [
   a = await after([...thr, sized("M4", "countersink")], "R");
   check("...an M4 countersink wider than the rod: refused, saying the head is as wide as the end", !!a.err && /head is as wide as the face/.test(a.err), a.err);
 }
+{
+  // A bolt: a 10 mm threaded shank 20 long with a head 16 across and 6 tall on top. A 10 mm recess 4 deep in the head
+  // stops short of the thread: drilled (it was refused as cutting the thread loose). 8 deep it reaches the thread: refused.
+  const rs = sketch("rs", XY(), [circle("rc", 0, 0, 5)]);
+  const hs = sketch("hs", XY(20), [circle("hc", 0, 0, 8)]);
+  const bolt: Feature[] = [rs, extrude("R", rs, 20), hs, extrude("HD", hs, 6, "join", { target: "R" })];
+  const wall = (await after(bolt)).r.bodies[0].faces.find((f: any) => f.type === "CYLINDRE" && near(f.center[2], 10, 1));
+  const thr: Feature[] = [...bolt, { id: "T", name: "Thread", type: "thread", face: { body: "R", center: wall.center, normal: wall.normal, area: wall.area }, pitch: 1.5 } as Feature];
+  const x: any = await after(thr, "R");
+  const v0 = volume(x.body);
+  const end = faceRef("R", facing(x.r, [0, 0, 1]).find((f: any) => near(f.center[2], 26, 1e-6)));
+  let a = await after([...thr, hole("H", end, [0, 0, 26], { diameter: 10, through: false, depth: 4 })], "R");
+  check("a 10 mm recess 4 deep in a threaded bolt's head: drilled", !a.err && near(v0 - volume(a.body), PI * 25 * 4, 1e-3) && health(a.body!).healthy, `${a.err ?? ""} ${v0 - volume(a.body)}`);
+  a = await after([...thr, hole("H", end, [0, 0, 26], { diameter: 10, through: false, depth: 8 })], "R");
+  check("...8 deep, into the thread: refused, saying it would cut the thread loose", !!a.err && /cut the thread loose/.test(a.err), a.err);
+}
 
 done();
