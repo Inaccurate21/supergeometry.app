@@ -8407,9 +8407,68 @@ function holePattern(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void
   if (missed) editNotes.push(`${missed} of the ${op.count - 1} new holes ${missed === 1 ? "is" : "are"} off the body: nothing was cut there.`);
   const kept = guardEdit(body, out, true);
   if (!kept) throw new Error("That pattern would cut the whole body away");
+  // A Hole made with All bodies: each copy drills on into every other body in its way too, as the hole itself does.
+  // (The copies were cut in the picked body only: three plates stacked got the row of holes in one plate.)
+  const drilled = genOf(f) >= 3 ? holeCopiesThroughAll(body, face, cy.c, a, made.hits.map(step), ctx, id) : new Map<string, Shape3D>();
   holeCopies.set(f.id, copies);
   ctx.bodies.set(id, kept);
   ctx.freeforms.delete(id);
+  for (const [other, s] of drilled) {
+    ctx.bodies.set(other, s);
+    ctx.freeforms.delete(other);
+  }
+}
+
+/**
+ * The other bodies a hole pattern's copies drill, when the hole repeated was made by a Hole step with All bodies on:
+ * each copy's hole, from where it meets the face the hole was put on, on into every body in its way (through, or to
+ * the hole's depth). `places`: the moves to the copies that were cut in the picked body. Empty for any other hole.
+ */
+function holeCopiesThroughAll(body: Shape3D, face: Face, c: Vec3, a: Vec3, places: Affine[], ctx: Ctx, id: string): Map<string, Shape3D> {
+  const drilled = new Map<string, Shape3D>();
+  if (!places.length) return drilled;
+  const i = body.faces.findIndex((g) => g.isSame(face));
+  const stepId = i >= 0 ? faceSteps(body)?.[i] : undefined;
+  const hf = stepId ? runFeatures.find((g) => g.id === stepId) : undefined;
+  if (!hf || hf.type !== "hole" || !hf.all) return drilled;
+  const before = ctx.made.get(hf.id)?.find((x) => x.body === hf.face.body)?.before;
+  if (!before) return drilled;
+  let top: Face;
+  try {
+    top = resolveFace(before, hf.face, (g) => g.geomType === "PLANE");
+  } catch (err) {
+    if (isFault(err)) throw err;
+    return drilled;
+  }
+  const out = norm(top.normalAt().toTuple() as Vec3);
+  const den = dot(a, out);
+  if (Math.abs(den) < 1e-6) return drilled;
+  // Where the hole's axis meets the face, and the way into the body.
+  const at0 = add(c, scale(a, dot(sub(planeOf(top).origin, c), out) / den));
+  const into0 = scale(out, -1);
+  const r = hf.diameter / 2;
+  for (const m of places) {
+    const at = applyAffine(m, at0);
+    const into = norm(sub(applyAffine(m, add(at0, into0)), at));
+    let depth = hf.depth;
+    if (hf.through) {
+      depth = 0;
+      for (const [, s] of ctx.bodies) depth = Math.max(depth, holeMeets(s, at, into, r) ?? 0);
+      depth += Math.max(1, hf.diameter);
+    }
+    const cutter = holeCutter(hf, at, into, depth, Math.max(1e-3, hf.diameter * 0.01));
+    for (const [other, s] of [...ctx.bodies]) {
+      if (other === id) continue;
+      const now = drilled.get(other) ?? s;
+      if (holeMeets(now, at, into, r) === null) continue;
+      const cut = now.cut(cutter) as Shape3D;
+      if (!isEmpty(cut) && !booleanVolumeOk("cut", now, cutter, cut)) throw new Error(HOLE_LOST);
+      // (A body the copy takes in whole: refused as the hole itself refuses it.)
+      if (volumeOf(now) > 1e-9 && (isEmpty(cut) || !(Math.abs(volumeOf(cut)) > Math.abs(volumeOf(now)) * 1e-6))) throw new Error(HOLE_TAKES_BODY);
+      if (volumeOf(now) - volumeOf(cut) > 1e-9) drilled.set(other, cut);
+    }
+  }
+  return drilled;
 }
 
 /**

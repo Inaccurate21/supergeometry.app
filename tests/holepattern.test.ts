@@ -1,7 +1,7 @@
 // Run: npx tsx tests/holepattern.test.ts
 // A pattern started from a hole's round wall repeats the hole in its body - a hole right through, a blind one (the
 // same depth), in a row and round an axis - and does not copy the body.
-import { after, block, bodies, check, cylinder, done, health, near, volume } from "./kit";
+import { after, block, bodies, check, circle, cylinder, done, extrude, health, near, rect, sketch, volume, XY } from "./kit";
 import { regenerate } from "../src/kernel/engine";
 import type { Feature, Vec3 } from "../src/doc/types";
 import type { Shape3D } from "replicad";
@@ -137,5 +137,43 @@ const pattern = (hole: unknown, op: unknown, extra: Record<string, unknown> = {}
     const threads = (120 * 120 * 8 - volume(B("q")) - 6 * Math.PI * 4.25 ** 2 * 8) / one;
     check(`six threaded holes round an axis, ${what}: a thread's worth cut for each, sound, in ${(ms / 1000).toFixed(1)} s`, !r.errors.length && Math.abs(threads - 6) < 0.05 && health(B("q")!).healthy && ms < 15000, `${threads.toFixed(3)} threads ${r.errors.join("; ")}`);
   }
+}
+{
+  // A Hole made with All bodies through three plates stacked with gaps (40 x 30 x 10 on top, 6 thick under it, a 20
+  // square 4 thick under that), then three in a row 10 apart: each copy drills every plate in its way, as the hole
+  // does (they were cut in the top plate only). The third copy is past the small plate's side: two plates there.
+  const { holeFor, screwSize } = await import("../src/doc/holeSizes");
+  const s1 = sketch("s1", XY(), [rect("r1", 0, 0, 40, 30)]);
+  const s2 = sketch("s2", XY(-8), [rect("r2", 0, 0, 40, 30)]);
+  const s3 = sketch("s3", XY(-14), [rect("r3", 5, 5, 25, 25)]);
+  const stack: Feature[] = [s1, extrude("E", s1, 10), s2, extrude("E2", s2, 6), s3, extrude("E3", s3, 4)];
+  const r0 = await regenerate(structuredClone(stack));
+  const tf = r0.bodies.find((b) => b.id === "E")!.faces.find((f) => f.normal[2] > 0.999)!;
+  const top = { body: "E", center: tf.center, normal: tf.normal, area: tf.area, step: tf.step, curve: tf.curve };
+  const hole = (more: Record<string, unknown> = {}) => ({ id: "H", name: "H", type: "hole", face: top, at: [10, 10, 10], ...holeFor(screwSize("M3")!, "none"), through: true, depth: 5, head: "none", all: true, ...more }) as unknown as Feature;
+  const a = Math.PI * 1.7 * 1.7;
+  const row = { kind: "linear", dir: [1, 0, 0], spacing: 10, count: 3 };
+  for (const [what, more, from, want] of [
+    ["right through, picked in the top plate", {}, "E", [12000 - 3 * a * 10, 7200 - 3 * a * 6, 1600 - 2 * a * 4]],
+    ["right through, picked in the middle plate", {}, "E2", [12000 - 3 * a * 10, 7200 - 3 * a * 6, 1600 - 2 * a * 4]],
+    ["15 deep (through the top, 3 into the middle one)", { through: false, depth: 15 }, "E", [12000 - 3 * a * 10, 7200 - 3 * a * 3, 1600]],
+  ] as const) {
+    const fs = [...stack, hole(more)];
+    const w = (await regenerate(structuredClone(fs))).bodies.find((b) => b.id === from)!.faces.find((f) => f.round?.hole)!;
+    const r = await after([...fs, pattern({ body: from, center: w.center, normal: w.normal, area: w.area, step: w.step, curve: w.curve }, row, { bodies: [from] })]);
+    const v = ["E", "E2", "E3"].map((id) => volume(B(id)));
+    check(`All bodies, ${what}, three in a row: every copy drills every plate in its way, all sound`, !r.errors.length && v.every((x, i) => near(x, want[i], 1e-6)) && ["E", "E2", "E3"].every((id) => health(B(id)!).healthy), `${v.map((x) => x.toFixed(3))} for ${want.map((x) => x.toFixed(3))} ${r.errors.join("; ")}`);
+    if (from === "E" && !("through" in more)) {
+      const old = await after([...fs, { ...pattern({ body: from, center: w.center, normal: w.normal, area: w.area, step: w.step, curve: w.curve }, row, { bodies: [from] }), gen: 2 } as Feature]);
+      const ov = ["E", "E2", "E3"].map((id) => volume(B(id)));
+      check("... a pattern saved before builds as it did: the copies in the top plate only", !old.errors.length && near(ov[0], want[0], 1e-6) && near(ov[1], 7200 - a * 6, 1e-6) && near(ov[2], 1600 - a * 4, 1e-6), ov);
+    }
+  }
+  // A copy over a pin narrower than the hole: refused as the hole itself refuses it.
+  const sp = sketch("sp", XY(-30), [circle("cp", 20, 10, 1)]);
+  const fs = [...stack, sp, extrude("PN", sp, 4), hole()];
+  const w = (await regenerate(structuredClone(fs))).bodies.find((b) => b.id === "E")!.faces.find((f) => f.round?.hole)!;
+  const r = await after([...fs, pattern({ body: "E", center: w.center, normal: w.normal, area: w.area, step: w.step, curve: w.curve }, { kind: "linear", dir: [1, 0, 0], spacing: 10, count: 2 }, { bodies: ["E"] })]);
+  check("All bodies, a copy over a pin that fits inside the hole: refused, saying the pin would be drilled away", r.errors.some((e) => /fits inside the hole/.test(e)), r.errors);
 }
 done();
