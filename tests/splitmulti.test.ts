@@ -85,4 +85,21 @@ for (const arm of [80, 110]) {
   }
 }
 
+
+// An open surface (a freeform sheet, the middle raised): it has no inside to cut. Across its bump the top came back
+// closed up into a solid and the rest still reached above the plane; across it the other way it was refused as torn
+// open, and with two planes as cut by nothing. Refused alike, in words.
+{
+  const verts: number[][] = [];
+  for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) verts.push([i * 10, j * 10, i > 0 && i < 3 && j > 0 && j < 3 ? 5 : 0]);
+  const faces: number[][] = [];
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) faces.push([j * 4 + i, j * 4 + i + 1, (j + 1) * 4 + i + 1, (j + 1) * 4 + i]);
+  const sheet = { id: "bar", name: "Sheet", type: "freeform", cage: { verts, faces }, surface: true } as unknown as Feature;
+  for (const [what, extra] of [["across its bump", { plane: XY(2.3) }], ["the other way", { plane: YZ(15) }], ["with two planes", { plane: YZ(15), planes: [YZ(20)] }]] as const) {
+    const r = await after([sheet, split(extra)], "bar");
+    check(`a sheet split ${what}: refused, in words`, !!r.err && /open surface/.test(r.err) && !bodies().has("S"), r.err);
+  }
+}
+
+
 done();

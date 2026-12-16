@@ -3646,6 +3646,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
 
     case "split": {
       const body = need(bodies, f.body);
+      // An open surface (a freeform sheet) has no inside to cut: its pieces came back wrong (one closed up into a solid,
+      // the other still reaching past the plane), or the step was refused as tearing it open, or as cut by nothing.
+      if (!subShapes(body, "SOLID").length) throw new Error("Split cuts solid bodies, and this one is an open surface - give it a thickness first (Thicken), then split it");
       for (const q of [...(f.noPlane ? [] : [f.plane]), ...(f.planes ?? [])]) if (!(len(q.normal) > 1e-9) || q.normal.some((v) => !Number.isFinite(v))) throw new Error("A split plane has no direction: pick it again");
       // Several planes, or bodies, at once: every piece they cut it into. The
       // first stays the body (the biggest, or by place with two planes or
