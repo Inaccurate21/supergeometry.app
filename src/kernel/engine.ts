@@ -8265,6 +8265,9 @@ const roundedEdges = new Map<string, { name: string; pts: Vec3[] }[]>();
 /** Each hole pattern's copies, by step: where each one's axis runs (copy 1 first), to tell its faces apart by. */
 const holeCopies = new Map<string, { p: Vec3; d: Vec3 | null }[]>();
 
+/** Copies of a hole or a feature that only just touch: the body is left pinched there (see pinchedEdges). */
+const COPIES_TOUCH = "Some of the copies only just touch each other: the body is left joined along a line there, held by nothing - space them a little further apart, or closer so that they overlap.";
+
 function holePattern(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void {
   const op = f.op;
   if (op.kind !== "linear" && op.kind !== "circular") throw new Error("A hole is repeated with a pattern");
@@ -8420,6 +8423,8 @@ function holePattern(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void
   if (missed) editNotes.push(`${missed} of the ${op.count - 1} new holes ${missed === 1 ? "is" : "are"} off the body: nothing was cut there.`);
   const kept = guardEdit(body, out, true);
   if (!kept) throw new Error("That pattern would cut the whole body away");
+  // (Copies that only just touch each other or the hole: said, as a cut that only just reaches a side is.)
+  if (pinchedEdges(kept) > pinchedEdges(body)) editNotes.push(COPIES_TOUCH);
   // A Hole made with All bodies: each copy drills on into every other body in its way too, as the hole itself does.
   // (The copies were cut in the picked body only: three plates stacked got the row of holes in one plate.)
   const drilled = genOf(f) >= 3 ? holeCopiesThroughAll(body, face, cy.c, a, made.hits.map(step), ctx, id) : new Map<string, Shape3D>();
@@ -8548,6 +8553,7 @@ function featureRepeat(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): vo
     throw new Error(parts.some((p) => p.add) ? "There the feature does not touch the body: it would be a loose piece. Check the mirror plane, or the direction and the spacing." : "The copies together cut the body in pieces: space them further apart, or make fewer.");
   const kept = guardEdit(body, out, true);
   if (!kept) throw new Error("That would cut the whole body away");
+  if (pinchedEdges(kept) > pinchedEdges(body)) editNotes.push(COPIES_TOUCH);
   ctx.bodies.set(id, kept);
   ctx.freeforms.delete(id);
   ctx.repeats.set(f.id, { body: id, maps, at: middleOf(parts[0].add ?? parts[0].cut!) });

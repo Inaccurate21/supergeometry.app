@@ -185,5 +185,10 @@ const pattern = (hole: unknown, op: unknown, extra: Record<string, unknown> = {}
     const r = await after([...through, pattern(w, { kind: "circular", axis: { origin: [0, 20, z], dir: [1, 0, 0] }, count: 2, angle: 360 })]);
     check(`the hole turned over about a line along the plate's ${z ? "top" : "bottom"}: off the plate, refused in plain words, nothing dug`, r.errors.length === 1 && /None of those holes is on the body/.test(r.errors[0]), r.errors);
   }
+  // Holes 6 apart with a radius of 3 touch at one point: made, with a note that the plate is held there by a line.
+  const res = await regenerate(structuredClone([...through, pattern(w, { kind: "linear", dir: [1, 0, 0], spacing: 6, count: 3 })]));
+  check("holes that only just touch: made, a note says so", !res.errors.length && near(volume(B("A")), V - 3 * hole * 10, 1e-2) && (res.notes ?? []).some((n) => /only just touch/.test(n.message)), JSON.stringify(res.notes));
+  const apart = await regenerate(structuredClone([...through, pattern(w, { kind: "linear", dir: [1, 0, 0], spacing: 7, count: 3 })]));
+  check("... 7 apart: no such note", !apart.errors.length && !(apart.notes ?? []).some((n) => /only just touch/.test(n.message)), JSON.stringify(apart.notes));
 }
 done();
