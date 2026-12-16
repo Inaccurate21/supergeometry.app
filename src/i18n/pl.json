@@ -584,6 +584,7 @@
  "Find among {0}…": "Szukaj wśród {0}…",
  "Finish": "Zakończ",
  "Finish picking first: ": "Najpierw dokończ wybieranie:",
+ "Finish picking first: {0}": "Najpierw dokończ wybieranie: {0}",
  "Finish the shape": "Zakończ kształt",
  "First": "Pierwsza",
  "First angle": "Rzutowanie europejskie (1. kąt)",
@@ -8160,5 +8161,11 @@
  "1 curve": "1 krzywa",
  "{0} curves": "{0} {#0:krzywa|krzywe|krzywych}",
  "With the Browser open, the left bar (Isolate, Measure, Dimensions, Section, Filter, Calculator) stands under its list at the left edge instead of beside it over the model, and goes back to its place when the Browser is shut.": "Przy otwartej Przeglądarce lewy pasek (Izoluj, Pomiar, Wymiary, Przekrój, Filtr, Kalkulator) stoi pod jej listą przy lewej krawędzi zamiast obok niej na modelu i wraca na swoje miejsce po zamknięciu Przeglądarki.",
- "The tools' messages (Lip, Flange, Boss, Slot, Rib, Thread, files that cannot be opened and many more), the warnings, the Fits window's note and the standard parts' names are in your language.": "Komunikaty narzędzi (Wręg, Kołnierz, Słupek, Szczelina, Żebro, Gwint, pliki, których nie da się otworzyć, i wiele innych), ostrzeżenia, uwaga w okienku Pasowania i nazwy części znormalizowanych są w Twoim języku."
+ "The tools' messages (Lip, Flange, Boss, Slot, Rib, Thread, files that cannot be opened and many more), the warnings, the Fits window's note and the standard parts' names are in your language.": "Komunikaty narzędzi (Wręg, Kołnierz, Słupek, Szczelina, Żebro, Gwint, pliki, których nie da się otworzyć, i wiele innych), ostrzeżenia, uwaga w okienku Pasowania i nazwy części znormalizowanych są w Twoim języku.",
+ "Surface Texture: tap the model": "Chropowatość: kliknij model",
+ "Material left": "Zostaje materiału",
+ "of the body": "bryły",
+ "It goes into the STL and 3MF files; the solid itself is not changed.": "Trafia do plików STL i 3MF; sama bryła się nie zmienia.",
+ "On the body": "Na bryle",
+ "triangles": "trójkątów"
 }

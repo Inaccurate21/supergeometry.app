@@ -71,7 +71,8 @@ export function showTexture(app: AppContext, body: string): void {
     r.append(el("span", "inspect-label", tr(label)), c);
     return r;
   };
-  const note = el("div", "var-empty", "");
+  // (Put together from words already in the app's language: not translated again as a whole.)
+  const note = el("div", "var-empty no-tr", "");
   function draw(): void {
     body2.replaceChildren();
     body2.append(num("Depth (mm)", () => t.depth, (v) => (t.depth = v), 0.02, 5));

@@ -74,7 +74,8 @@ export function showInfill(app: AppContext, body: string): void {
   slide.value = String(cut * 100);
   slide.addEventListener("input", () => ((cut = Number(slide.value) / 100), show()));
   cutRow.append(el("span", "inspect-label", tr("Cut open at (preview)")), slide);
-  const note = el("div", "var-empty", "");
+  // (Put together from words already in the app's language: not translated again as a whole.)
+  const note = el("div", "var-empty no-tr", "");
   w.append(
     seg,
     num("Cell (mm)", () => s.cell, (v) => (s.cell = v), 2, 100),

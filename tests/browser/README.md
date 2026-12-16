@@ -41,6 +41,7 @@ Each test prints `PASS` / `FAIL` a step, writes a picture of every step and a re
 | `meshthread.real.mjs` | Mesh to Solid on an M10 screw (`screw-m10.stl`): the thread found and said, the shank plain, a Thread step cutting it again (the screw's own volume); Undo brings the mesh back with no Thread step |
 | `leftrail.real.mjs` | The left rail with the Browser open: under its list at the left edge (not beside it over the model); back where it was when the Browser is shut |
 | `tools-01.real.mjs` | Tool tests, batch 1 (items 1–50 of `TESTY-NARZEDZI.md`, the Create menu): each tool opened from the bottom line, used on a 20 mm box, a step made, Undo/Redo, Esc leaves nothing, no English on the screen; `SG_ONLY=3,7` runs only those. Helpers in `toolkit.mjs` |
+| `tools-02.real.mjs` | Tool tests, batch 2 (items 51–100: the rest of Create, Modify, Combine, Transform, Construct, Freeform): a box at start, each tool used on it, a step made (taps, a value, Enter or the tick), Undo/Redo, its own windows (Texture, Infill) applied and closed, no English on the screen; `SG_ONLY=63,89` runs only those |
 
 ## Two runs side by side
 

@@ -14,4 +14,9 @@ check("every common fit's use has its Polish words (the Fits window's note)", FI
 const lip = "That face does not go round an opening: tap the rim of a hollow body (or set the side to Outside).";
 check("the Lip's error on its warning line comes out Polish", tr("⚠ " + lip).startsWith("⚠ Ta ściana nie obiega otworu"), tr("⚠ " + lip));
 check("...and a flange's", tr("A flange goes on a straight edge") === "Kołnierz dodaje się na prostej krawędzi");
+// A tool waiting for its part: the whole name in Polish, not its first word by another pattern ("Surface {0}",
+// "Rotate {0}") with the rest left in English (tool tests, batch 2).
+check("Surface Texture: tap the model", tr("Surface Texture: tap the model") === "Chropowatość: kliknij model", tr("Surface Texture: tap the model"));
+check("Rotate Around Axis: tap the model", tr("Rotate Around Axis: tap the model") === "Obróć wokół osi: kliknij model", tr("Rotate Around Axis: tap the model"));
+check("Finish picking first: On face", tr("Finish picking first: On face") === "Najpierw dokończ wybieranie: Na ścianie", tr("Finish picking first: On face"));
 done();

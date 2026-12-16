@@ -8,8 +8,8 @@ import { click, clickAt, sleep } from "./lib.mjs";
 
 const esc = (s) => s.replace(/[()/.*+?[\]^$|\\]/g, "\\$&");
 
-/** A word of the bottom line (or of a menu it opened), by its text. */
-export const word = (page, name) => page.locator("button.sn-word:visible", { hasText: new RegExp(`^\\s*${esc(name)}\\s*[▾S]?\\s*$`) }).first();
+/** A word of the bottom line (or of a menu it opened), by its text (its key, ▾ or BETA after it allowed). */
+export const word = (page, name) => page.locator("button.sn-word:visible", { hasText: new RegExp(`^\\s*${esc(name)}\\s*(?:▾|BETA|[A-Z]{1,2})?\\s*$`) }).first();
 
 /** Down the bottom line's menus: Utwórz › Bryły podstawowe › Walec. */
 export async function menu(page, ...path) {
@@ -43,6 +43,8 @@ export const shown = (page) =>
       // The tool's card on the bottom line (its title, its values, the menu of a word) and the value box on the model.
       line: [...document.querySelectorAll(".sn-tag, .sn-line, .sn-sheet")].filter(vis).map((n) => n.innerText.replace(/\s+/g, " ").trim()).join(" | "),
       box: [...document.querySelectorAll(".dim-widget")].filter(vis).map((n) => n.innerText.replace(/\s+/g, " ").trim()).join(" | "),
+      // A tool's own floating window (Infill, Surface Texture, Print Orientation, Laser / Cut Layout...).
+      win: [...document.querySelectorAll(".inspect-win")].filter(vis).map((n) => n.innerText.replace(/\s+/g, " ").trim()).join(" | "),
     };
   });
 
@@ -58,6 +60,13 @@ export function english(s) {
 
 /** Esc a few times, and a dialog left open closed by its Cancel. */
 export async function calm(page) {
+  // (A tool's floating window is closed by its ×: Esc leaves it, as it leaves the Filter window.)
+  for (let i = 0; i < 3; i++) {
+    const x = page.locator(".inspect-win:visible .sel-filter-head .sel-filter-btn").first();
+    if (!(await x.count())) break;
+    await click(page, x).catch(() => {});
+    await sleep(200);
+  }
   for (let i = 0; i < 3; i++) {
     const c = page.locator(".dialog button:visible", { hasText: /^\s*(Anuluj|Zamknij)\s*$/ }).first();
     if (await c.count()) await click(page, c).catch(() => {});
@@ -131,8 +140,17 @@ export { clickAt };
 export const missed = (page) => page.evaluate(() => (globalThis.sgUntranslated?.() ?? []));
 
 /** Of the words not put into Polish since `before`, those on the screen now (in what `shown` read). */
+// (The Polish of the app, as words: a piece of a Polish label shown alone - "Swobodna" of "Swobodna forma" on two lines -
+// is not English left in.)
+import { readFileSync } from "node:fs";
+const PL_WORDS = new Set(
+  Object.values(JSON.parse(readFileSync(new URL("../../src/i18n/pl.json", import.meta.url), "utf8")))
+    .flatMap((v) => String(v).split(/[^\p{L}]+/u))
+    .filter((w) => w.length > 2),
+);
+const polish = (w) => w.split(/[^\p{L}]+/u).filter(Boolean).every((x) => PL_WORDS.has(x) && !/^(the|and|of|to|with|from)$/i.test(x));
 export async function englishShown(page, before, s) {
   const was = new Set(before);
-  const all = [s.dialog, s.panel, s.hint, s.subject, s.line, s.box].join(" | ");
-  return (await missed(page)).filter((w) => !was.has(w) && w.length > 3 && all.includes(w));
+  const all = [s.dialog, s.panel, s.hint, s.subject, s.line, s.box, s.win].join(" | ");
+  return (await missed(page)).filter((w) => !was.has(w) && w.length > 3 && all.includes(w) && !polish(w));
 }

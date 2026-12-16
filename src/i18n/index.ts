@@ -96,8 +96,9 @@ function plural(n: number, forms: string[]): string {
   return many;
 }
 
-/** The Polish of a pattern with its pieces; null when it is loose and a piece has no Polish. */
-function fill(p: Pattern, caps: string[], depth: number): string | null {
+/** The Polish of a pattern with its pieces; null when it is loose and a piece has no Polish. `whole` says whether every
+ * piece had its Polish. */
+function fill(p: Pattern, caps: string[], depth: number): { out: string; whole: boolean } | null {
   let whole = true;
   const out = p.to
     .replace(/\{#(\d+):([^}]*)\}/g, (_, i: string, forms: string) => {
@@ -110,27 +111,29 @@ function fill(p: Pattern, caps: string[], depth: number): string | null {
       if (t === piece && /[a-z]{3}/.test(piece) && piece.trim().length > 4) whole = false;
       return t;
     });
-  return p.loose && !whole ? null : out;
+  return p.loose && !whole ? null : { out, whole };
 }
 
 function lookup(core: string, depth: number): string | null {
   const hit = exact.get(core);
   if (hit !== undefined) return hit;
   if (depth > 3) return null;
-  const tryList = (list: Pattern[] | undefined) => {
-    if (!list) return null;
-    for (const p of list) {
+  // Of the patterns that fit, the one with all its pieces in Polish and the most text of its own: "{0}: tap the model"
+  // over "Surface {0}" / "Rotate {0}" on "Rotate Around Axis: tap the model", whichever list each is in.
+  let best: { out: string; whole: boolean; own: number } | null = null;
+  for (const list of [patterns.get(core.slice(0, 3)), patterns.get("")]) {
+    for (const p of list ?? []) {
       const m = p.re.exec(core);
       if (!m) continue;
       const caps: string[] = [];
       p.slots.forEach((s, i) => (caps[s] = m[i + 1]));
       // (A pattern whose pieces had no Polish either - "{0}: {1}" - gives way to the next one.)
-      const out = fill(p, caps, depth);
-      if (out !== null && out !== core) return out;
+      const got = fill(p, caps, depth);
+      if (got === null || got.out === core) continue;
+      if (!best || (got.whole && !best.whole) || (got.whole === best.whole && p.own > best.own)) best = { ...got, own: p.own };
     }
-    return null;
-  };
-  return tryList(patterns.get(core.slice(0, 3))) ?? tryList(patterns.get(""));
+  }
+  return best?.out ?? null;
 }
 
 const cache = new Map<string, string>();
@@ -178,7 +181,8 @@ export function tr(s: string): string {
   const hit = cache.get(s);
   if (hit !== undefined) return hit;
   const out = translate(s, 0);
-  if (out !== s) made.add(out);
+  // (A word the same in both - "Laser" - is in the list as itself: translated, not missed.)
+  if (out !== s || lookup(s.trim(), 0) !== null) made.add(out);
   else if (!made.has(s) && missed.size < 2000 && /[a-z]{3}/.test(s)) missed.add(s.trim());
   if (cache.size > 20000) cache.clear();
   cache.set(s, out);
