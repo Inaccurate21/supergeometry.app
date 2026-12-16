@@ -195,5 +195,26 @@ const move = (faces: any[], translate: Vec3, rotate?: object) => run({ id: "mv",
   check("the pocket's sketch moved, then the pocket turned 90: turned where it is now, the same size", !r.errors.length && Math.abs(vol() - v0) < 1e-3 && !!floor && Math.abs(floor.center[0] - 25) < 1e-6 && Math.abs(floor.center[1] - 10) < 1e-6 && Math.abs(floor.area - 160) < 1e-6, { errors: r.errors.map((e: any) => e.message ?? e), dv: vol() - v0, floor: floor?.center });
 }
 
+// ---- a counterbore moved without the hole through it: a sliver of the plate was left standing in the moved
+// counterbore where the hole had been. Refused in words now; moved with the hole's faces too, it moves whole.
+{
+  const plate: SketchEntity[] = [{ id: "b", kind: "rect", center: [35, 20], w: 70, h: 40, rotation: 0 }];
+  const cb: SketchEntity[] = [{ id: "cb", kind: "circle", center: [56, 20], radius: 7 }];
+  const th: SketchEntity[] = [{ id: "th", kind: "circle", center: [56, 20], radius: 3.5 }];
+  const T10: PlaneDef = { origin: [0, 0, 10], xDir: [1, 0, 0], normal: [0, 0, 1] };
+  const fs: Feature[] = [sk("s0", XY, plate), ex("A", "s0", plate, 10, "new"), sk("s1", T10, cb), ex("CB", "s1", cb, -4, "cut"), sk("s2", T10, th), ex("TH", "s2", th, -10, "cut")];
+  const r: any = await regenerate(fs);
+  const id = r.bodies[0].id;
+  const v = Math.abs(measureVolume(debugBodies().get(id)!));
+  const refs = (steps: string[]) => r.bodies[0].faces.filter((f: any) => steps.includes(f.step)).map((f: any) => ({ body: id, center: f.center, normal: f.normal, area: f.area }));
+  const mv = (faces: any[], gen?: number) => ({ id: "mv", name: "Move Faces", type: "moveFace", faces, axis: [0, 0, 1], translate: [0, 5, 0], ...(gen === undefined ? {} : { gen }) }) as unknown as Feature;
+  let r2: any = await regenerate([...fs, mv(refs(["CB"]))]);
+  check("a counterbore moved without its hole is refused in words", r2.errors.length === 1 && /leave a sliver behind/.test(r2.errors[0].message), r2.errors.map((e: any) => e.message));
+  r2 = await regenerate([...fs, mv(refs(["CB"]), 2)]);
+  check("...a step made before keeps what it built", !r2.errors.length && Math.abs(measureVolume(debugBodies().get(id)!)) - v > 20, r2.errors.map((e: any) => e.message));
+  r2 = await regenerate([...fs, mv(refs(["CB", "TH"]))]);
+  check("a counterbore moved with its hole: the same size", !r2.errors.length && Math.abs(Math.abs(measureVolume(debugBodies().get(id)!)) - v) < 1e-3, r2.errors.map((e: any) => e.message));
+}
+
 console.log(failed ? `${failed} FAILED` : "all ok");
 process.exit(failed ? 1 : 0);

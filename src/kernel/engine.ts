@@ -4462,7 +4462,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             }
           if (n) r = { ...r, origin: add(r.origin, scale(d, 1 / n)) };
         }
-        bodies.set(id, staysClosed(body, moveFaceGroup(body, f.faces, translate, r)));
+        bodies.set(id, staysClosed(body, moveFaceGroup(body, f.faces, translate, r, genOf(f) >= 3)));
         return;
       }
       if (f.face) {
@@ -10713,7 +10713,7 @@ function guardEditHeld(held: { delete(): void }[], before: Shape3D | undefined, 
  * their neighbours; what they made - the material the feature took away, and the material it added - is the
  * difference between the two, and it goes back in moved (and turned).
  */
-function moveFaceGroup(body: Shape3D, refs: FaceRef[], translate: Vec3, r?: { origin: Vec3; axis: Vec3; angle: number }): Shape3D {
+function moveFaceGroup(body: Shape3D, refs: FaceRef[], translate: Vec3, r?: { origin: Vec3; axis: Vec3; angle: number }, sides = false): Shape3D {
   if (len(translate) < 1e-12 && !r) return body;
   const { plain, added, removed, size } = groupParts(body, refs);
   const moved = (s: Shape3D): Shape3D => {
@@ -10722,6 +10722,20 @@ function moveFaceGroup(body: Shape3D, refs: FaceRef[], translate: Vec3, r?: { or
     if (len(translate) > 1e-12) out = out.translate(translate) as Shape3D;
     return out;
   };
+  // A piece's faces that are neither picked nor flat feet belong to something else: a hole through a counterbore that
+  // was left unpicked, the round side a shaft's flat is cut into. What lay beside them must still lie beside them
+  // where they go: else a sliver of the body was left standing in the moved counterbore, or a ring of it beside the
+  // flat, and a tiny move gave a body with faces a hair apart.
+  if (sides)
+    for (const { beside } of [...added, ...removed]) {
+      if (!beside?.at.length) continue;
+      const to = beside.at.map((p) => add(r ? rotateAbout(p, r.origin, r.axis, r.angle) : p, translate));
+      const now = insideOf(plain, to);
+      // (Counted only well clear of the body's skin: a spot a hair from it reads either way.)
+      const shells = subShapes(plain, "SHELL");
+      const off = (q: Vec3) => Math.min(...shells.map((sh: any) => pointToShape({ wrapped: sh }, q)));
+      if (now.some((x, i) => x !== beside.was[i] && off(to[i]) > size * 3e-5)) throw new Error("Something that isn't picked runs into these faces (a hole through them, or the round side they are cut into), so moving them would leave a sliver behind - pick its faces too, or move them along that side");
+    }
   // Its foot (see groupParts): a move square to the face it stands in keeps it standing in it. A pocket pushed in
   // goes deeper and stays open; a boss pulled out grows from its face (moved whole, the pocket was sealed inside the
   // body, the boss left floating).
@@ -10764,6 +10778,8 @@ function moveFaceGroup(body: Shape3D, refs: FaceRef[], translate: Vec3, r?: { or
 interface GroupPiece {
   solid: Shape3D;
   feet: { face: Face; n: Vec3 }[];
+  /** Spots just outside its other faces (neither picked nor feet), and whether each was inside the body without the group. */
+  beside?: { at: Vec3[]; was: boolean[] };
 }
 
 /**
@@ -10801,7 +10817,28 @@ function groupParts(body: Shape3D, refs: FaceRef[]): { plain: Shape3D; added: Gr
     (isEmpty(x) ? [] : subShapes(x, "SOLID").map((s: any) => cast(s) as Shape3D).filter((s) => Math.abs(quickVolume(s)) > size ** 3 * 1e-9)).map((solid) => ({
       solid,
       feet: solid.faces.flatMap((g) => (g.geomType === "PLANE" && !onPicked(pointOnFace(solid, g).p) ? [{ face: g, n: norm(planeOf(g).normal) }] : [])),
+      beside: besideOf(solid),
     }));
+  // Spots a little way out from the piece's other faces, spread over each (see moveFaceGroup).
+  const besideOf = (solid: Shape3D): GroupPiece["beside"] => {
+    const step = size * 1e-5;
+    const both: Vec3[][] = [];
+    for (const g of solid.faces) {
+      if (g.geomType === "PLANE" || onPicked(pointOnFace(solid, g).p)) continue;
+      for (let i = 0; i < 5; i++)
+        for (let j = 0; j < 5; j++) {
+          const { p, n } = surfaceAt(g, (i + 0.5) / 5, (j + 0.5) / 5);
+          const l = len(n as Vec3);
+          if (!(l > 1e-12) || pointToShape(g, p as Vec3) > tol || onPicked(p as Vec3)) continue;
+          const u = scale(n as Vec3, step / l);
+          both.push([add(p as Vec3, u), sub(p as Vec3, u)]);
+        }
+    }
+    if (!both.length) return undefined;
+    const inPiece = insideOf(solid, both.map((x) => x[0]));
+    const at = both.map((x, i) => (inPiece[i] ? x[1] : x[0]));
+    return { at, was: insideOf(plain, at) };
+  };
   const added = pieces(body.cut(plain));
   const removed = pieces(plain.cut(body));
   if (!added.length && !removed.length) throw new Error("Those faces don't make a pocket, hole or boss of their own to move - pick all of its faces");
