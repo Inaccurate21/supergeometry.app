@@ -4112,6 +4112,8 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       }
       const m = f.mode === "auto" ? "join" : f.mode;
       const size = f.size ?? 1;
+      // (A Size of 0 or less makes no bridge at all: it was blamed on the faces, with "try a smaller Size".)
+      if (!(size > 0)) throw new Error("Size must be more than 0% - it is how wide the bridge is, as a share of the faces");
       // Cut between two faces of one body: a tunnel, into the faces (else out of them).
       const inward = m === "cut" && ra.body === rb.body;
       // Cutting a face's whole outline out: the cutter a hair wider, so no sliver stays on the walls beside it.
