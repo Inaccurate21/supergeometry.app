@@ -109,6 +109,9 @@ export function bossOn(body: Shape3D, f: BossFeature, at: Vec3, out: Vec3): Shap
     }
   }
   let made = body.fuse(post) as Shape3D;
+  // A post standing wholly in solid material (put on the middle of a floor a pillar stands on) added nothing: the body
+  // stayed as it was, or got only the hole, with no word.
+  if (!(measureVolume(made) - measureVolume(body) > Math.abs(measureVolume(post)) * 1e-6)) throw new Error("The boss would stand inside solid material there (something is in its way over that spot): move it onto open space on the face.");
   if (r > 0) {
     const over = Math.max(1e-3, r * 0.02);
     // A hole deeper than the post goes on into the face under it: it must end in material there. (A post made
@@ -198,7 +201,10 @@ export function snapOn(body: Shape3D, f: SnapFeature, at: Vec3, out: Vec3): Shap
   if (!inside(body, [sub(at, scale(out, Math.max(1e-3, t * 0.02)))])[0]) throw new Error("The hook is off the body there: drag it onto the face.");
   const p = (a: number, z: number): Vec3 => add(add(add(at, scale(u, a)), scale(out, z)), scale(v, -f.width / 2));
   const arm = prism([p(-t / 2, 0), p(t / 2, 0), p(t / 2, L), p(t / 2 + o, L), p(t / 2 + o, L + hh * 0.25), p(0, L + hh), p(-t / 2, L + hh)], scale(v, f.width));
-  return body.fuse(arm) as Shape3D;
+  const made = body.fuse(arm) as Shape3D;
+  // (Standing wholly in solid material it added nothing, with no word.)
+  if (!(measureVolume(made) - measureVolume(body) > Math.abs(measureVolume(arm)) * 1e-6)) throw new Error("The hook would stand inside solid material there (something is in its way over that spot): move it onto open space on the face.");
+  return made;
 }
 
 // ------------------------------------------------------------------ lip
