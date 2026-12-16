@@ -208,10 +208,11 @@ export function wrapOnto(body: Shape3D, round: Face, src: Src, height: number, b
     const loops = [face.clone().outerWire(), ...face.clone().innerWires()].map((w) => chain(w.edges as Edge[]));
     const all = loops.flat().flatMap((e) => [0, 0.5, 1].map((t) => map(e.at(t))[0]));
     const [lo, hi] = [Math.min(...all), Math.max(...all)];
-    // (`band`, in steps made from now on: a sketch exactly the way round long, to a millionth of a mm, closes into a
-    // band. It was refused as longer than the way round.)
+    // (`band`, in steps made from now on: a sketch the way round long, to a thousandth of a mm, closes into a band.
+    // It was refused as longer than the way round; a hair shorter, its ends a hair apart, it made an unsound body,
+    // or nothing at all with no word.)
     const C = 2 * Math.PI * r;
-    const whole = band && Math.abs(hi - lo - C) <= 1e-6;
+    const whole = band && Math.abs(hi - lo - C) <= 1e-3;
     if (hi - lo > C - 1e-6 && !whole) throw new Error("The sketch is longer than the way round the face");
     const shift = lo < 0 ? C : 0;
     // (A whole band: its length made the way round exactly, so its two ends meet.)

@@ -86,10 +86,11 @@ check("longer than the way round: said so", /longer than the way round/.test(lon
 // refused as longer than the way round. A step saved before is refused as it was.
 for (const [h, want] of [[2, Math.PI * (22 * 22 - 400) * 10], [-1, -Math.PI * (400 - 19 * 19) * 10]]) {
   const c = Math.PI * 20;
-  for (const d of [0, 4e-7]) {
+  // (A hair short too, its ends 0.00001 or 0.0003 apart: it made an unsound body, or nothing at all.)
+  for (const d of [0, 4e-7, -1e-5, -3e-4]) {
     const band = await bodyAfter(wrapOf([rect("l", -c, 20, c + d, 30)], h), "C");
     const bv = band.s ? measureVolume(band.s) - vc : 0;
-    check(`a sketch exactly the way round long${d ? " (and a hair more)" : ""}, height ${h}: a band all round, sound`, !band.err && Math.abs(bv - want) < 1e-3 && isHealthy(healthOf(band.s)), band.err ?? `${bv} want ${want}`);
+    check(`a sketch exactly the way round long${d > 0 ? " (and a hair more)" : d < 0 ? ` (and ${-d} less)` : ""}, height ${h}: a band all round, sound`, !band.err && Math.abs(bv - want) < 1e-3 && isHealthy(healthOf(band.s)), band.err ?? `${bv} want ${want}`);
   }
 }
 const old = await bodyAfter(wrapOf([rect("l", -Math.PI * 20, 20, Math.PI * 20, 30)], 2).map((f: any) => (f.type === "wrap" ? { ...f, gen: 2 } : f)), "C");
