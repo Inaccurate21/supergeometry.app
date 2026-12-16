@@ -1940,7 +1940,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           const half = revolution(face, axis.origin, axis.dir, 180) as Shape3D;
           return half.fuse(half.clone().rotate(180, axis.origin, axis.dir));
         }
-        return revolution(face, axis.origin, axis.dir, f.angle) as Shape3D;
+        // (A whole turn by a hair more or less, 360.0000001 from a formula, is turned exactly once round: it was
+        // refused for hair-thin faces where the ends overlapped, and a hair less left a gap between them. Since
+        // generation 3: an older step is built as it was.)
+        return revolution(face, axis.origin, axis.dir, whole && genOf(f) >= 3 ? Math.sign(f.angle) * 360 : f.angle) as Shape3D;
       };
       // An axis square to the shape's plane (an axis up Z, the shape drawn on the floor): turned round it, the
       // shape stays in its plane and makes nothing. It was said as nothing solid left, or as the engine failing
