@@ -22,7 +22,8 @@ export const UPDATES: Update[] = [
       "A pattern of a hole made with All bodies drills every copy through all the bodies in its way. Before, only the first part was drilled.",
       "Scaling a big curved body evenly is quick: making it smaller, or the same size, is as fast as moving it. One heavy body went from 40 seconds to under a tenth of a second.",
       "Text and other curved shapes can be scaled by different amounts along X, Y and Z, and keep their exact shape. So can a turned shaft with steps.",
-      "Wrap with a sketch exactly as long as the way round closes into a band.",
+      "A tube or bar swept along a curve through space comes out smooth. Before, its surface had fine creases: it drew and exported slowly, its volume was a little off, and Shell, Split, Union and face moves on it could fail. One such part now exports in 2 seconds where it did not finish in ten minutes. Sweeps made before today are not changed; make the sweep again to get the smooth one.",
+      "Wrap with a sketch as long as the way round, or a hair short of it, closes into a band.",
       "Small text (3 to 5 mm) engraved into a big plate is made. It was refused for the very short pieces some fonts have in their letters.",
     ],
     fixed: [
