@@ -53,6 +53,25 @@ export function bossFault(f: BossFeature): string | null {
 }
 
 /**
+ * Whether a boss's foot hangs off the body all the way round: not one spot of its rim has the body under it. (A
+ * diameter far bigger than the face was taken, the post standing out over every edge of it. Half on and half off is
+ * how a corner post is placed, so that is let be.)
+ */
+export function bossOverhangs(body: Shape3D, f: BossFeature, at: Vec3, out: Vec3): boolean {
+  const R = f.diameter / 2;
+  const u = norm(xDirFor(out));
+  const v = cross(out, u);
+  const eps = Math.max(1e-3, R * 0.02);
+  // (Its middle off the body: said by the boss itself.)
+  if (!inside(body, [sub(at, scale(out, eps))])[0]) return false;
+  const rim = Array.from({ length: 36 }, (_, k) => {
+    const a = (2 * Math.PI * k) / 36;
+    return sub(add(at, add(scale(u, R * 0.98 * Math.cos(a)), scale(v, R * 0.98 * Math.sin(a)))), scale(out, eps));
+  });
+  return !inside(body, rim).some((x) => x);
+}
+
+/**
  * A post for a screw standing on a flat face at `at` (`out`: the way out of the body there), a hole down its
  * middle, and ribs round its foot that stop at a wall they meet.
  */

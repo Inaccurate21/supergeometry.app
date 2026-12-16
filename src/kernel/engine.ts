@@ -86,7 +86,7 @@ import { coneOf, cylinderOf, deleteFace,
  deleteFaces as deleteBodyFaces, editNotes, freeformFace, sameSizesAgain, sheetFace, sheetFaces, hasBlends, inFlatFace, looseBox, offsetFace, onFace as pointOnFace, planeOf, replaceFacePlane, CLOSES, SIDES_MEET, sizeOf, unify } from "./faceEdit";
 import { threadDepth } from "./threads";
 import { faceMiddle, holeCutter, holeFault, roundCentre } from "./hole";
-import { bossFault, bossOn, lipFault, lipOn, offsetFlat, outlinesAsBefore, ribFault, ribOn, snapFault, snapOn } from "./enclosure";
+import { bossFault, bossOn, bossOverhangs, lipFault, lipOn, offsetFlat, outlinesAsBefore, ribFault, ribOn, snapFault, snapOn } from "./enclosure";
 import { meshFlatFaces, meshModel, meshParts, stlBadPoint, stlTriangles, type MeshModel, type MeshCylinder, type MeshFace, type MeshStandIn } from "./meshRound";
 import { holeFromLines } from "../doc/holeSizes";
 import { anchorOf, freeformFaces, meshViews, mergeRuns, straightRun as flatRun, viewEdge } from "./viewLines";
@@ -3989,6 +3989,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const fault = f.type === "boss" ? bossFault(f) : snapFault(f);
       if (fault) throw new Error(fault);
       const at = placedAt(body, face, out, f);
+      if (f.type === "boss" && genOf(f) >= 3 && bossOverhangs(body, f, at, out)) throw new Error("The boss is wider than the face all round it, so it would hang out over every edge - make its diameter smaller");
       bodies.set(f.face.body, f.type === "boss" ? bossOn(body, f, at, out) : snapOn(body, f, at, out));
       return;
     }

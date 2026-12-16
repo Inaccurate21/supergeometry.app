@@ -68,6 +68,19 @@ const boss = (more: Record<string, unknown> = {}): Feature =>
 {
   const a = await after([...tray, boss({ at: [200, 20, 2] })], "B");
   check("off the body: refused, in words", !!a.err && /off the body/.test(a.err), a.err);
+  // Wider than its face all round (a post 30 across on the top of a pillar 12 across): it stood out over every edge
+  // with no word. Refused now; half off at a plate's corner, as a corner post is put, it still builds.
+  const { plate: pp } = await pillar();
+  const pr: any = await regenerate(pp);
+  const pilTop = faceRef("P", facing(pr, [0, 0, 1]).find((f: any) => near(f.center[2], 25, 1e-6)));
+  const w = await after([...pp, boss({ face: pilTop, at: [20, 20, 25], diameter: 30, hole: 0 })], "P");
+  check("a boss wider than its face all round: refused, in words", !!w.err && /wider than the face all round/.test(w.err), w.err);
+  const w2 = await after([...pp, boss({ face: pilTop, at: [20, 20, 25], diameter: 30, hole: 0, gen: 2 })], "P");
+  check("...a step made before keeps what it built", !w2.err, w2.err);
+  const plate3 = block("P", 40, 40, 3);
+  const top3 = faceRef("P", facing((await after(plate3, "P")).r, [0, 0, 1])[0]);
+  const corner = await after([...plate3, boss({ face: top3, at: [1, 1, 3], hole: 0 })], "P");
+  check("a boss half off a plate's corner still builds", !corner.err && health(corner.body!).healthy, corner.err);
   const b = await after([...tray, boss({ hole: 7 })], "B");
   check("a hole wider than the post: refused, in words", !!b.err && /narrower/.test(b.err), b.err);
   // Put on the middle of a plate a pillar stands on: the post would be wholly inside the pillar. It was made with no
