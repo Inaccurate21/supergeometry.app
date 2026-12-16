@@ -2048,6 +2048,28 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // (Round a closed path a profile that changes size ends where it started at another size: a ring came out inside
       // out and was refused as that, a disc gave a body whose end face lay over its start face.)
       if (loop && scaled && genOf(f) >= 2) throw new Error("Round a closed path the profile's end meets its start, so it can't change size on the way - set End size back to 100%, or leave a gap in the path");
+      // Along a smooth open path through space (not in one plane) the profile's turn round the path is carried by a
+      // curve laid beside the path that keeps that turn, as a twist does (with no twist). The kernel's own way of
+      // working it out gave a surface folded back and forth along the path, its sides meeting at an angle every few
+      // millimetres: the measured volume came out 2 to 3% over, it drew in hundreds of thousands of triangles, and
+      // rounds, cuts and joins on it went wrong. `beside`: the path's length, how far it turns, its tightest bend, and
+      // how many points the curve is worked out at; null where it isn't used (the old way).
+      let besideOf: { length: number; turning: number; bend: number; n: number; pts: Vec3[] } | null | undefined;
+      const beside = () => {
+        if (besideOf !== undefined) return besideOf;
+        besideOf = null;
+        if (genOf(f) < 3 || parallel || loop || sharpCorners(spine)) return null;
+        const pts = wirePoints(spine);
+        const bb = spine.boundingBox;
+        if (pts.length < 3 || coplanar(pts, 1e-6 * (1 + bb.width + bb.height + bb.depth))) return null;
+        let length = 0;
+        let turning = 0;
+        for (let i = 1; i < pts.length; i++) {
+          length += dist(pts[i], pts[i - 1]);
+          if (i > 1) turning += Math.acos(Math.max(-1, Math.min(1, dot(norm(sub(pts[i - 1], pts[i - 2])), norm(sub(pts[i], pts[i - 1]))))));
+        }
+        return (besideOf = { length, turning, bend: tightestBend(spine), n: Math.min(600, Math.max(64, Math.ceil(turning / (Math.PI / 16)))), pts });
+      };
       // Which of the curves wound round the path below (see `ways`) a twisted profile is swept with: its outline and
       // its holes all with the same one, tried in turn. (Each wire picked its own: a hole the first one failed on was
       // swept with another, turned a little differently from its outline - cutting it out then took over a minute and
@@ -2071,6 +2093,22 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // A circle round the path's start, square to it, is the same twisted or not (a gear's bore): swept
         // plainly it stays a true cylinder (twisted, a spline with a winding seam that threads couldn't use).
         if (!twisted || roundAboutPath(w, spine)) {
+          const by = beside();
+          if (by) {
+            // (Kept where it gives one sound solid of about the profile's area carried along the path; else the old way.)
+            try {
+              // (Laid well inside the path's tightest bend: further out than that the curve folds over itself there.)
+              const reach = Math.min(Math.max(1, len(sub(...(outer.boundingBox.bounds as [Vec3, Vec3])))), by.bend / 4);
+              const got = flatFaces(genericSweep(w, spine, { auxiliarySpine: twistGuide(spine, 0, reach, by.n), transitionMode: corner, law }) as Shape3D);
+              const props = areaProperties(makeFace(w.clone()));
+              const off = Math.min(...by.pts.map((p) => dist(p, props.center)));
+              const about = props.area * by.length * (scaled ? (1 + k + k * k) / 3 : 1);
+              const slack = props.area * Math.max(1, k) * off * by.turning + about * (scaled ? 0.05 : 0.01);
+              if (subShapes(got, "SOLID").length === 1 && shapeValid(got) && Math.abs(Math.abs(quickVolume(got)) - about) <= slack) return got;
+            } catch (err) {
+              if (isFault(err)) throw err;
+            }
+          }
           try {
             const got = whole(flatFaces(genericSweep(w, spine, { frenet: false, transitionMode: corner, law }) as Shape3D));
             // (An ellipse carried round a sharp corner of the path came out with the round corner's faces not meeting

@@ -23,7 +23,7 @@ import type { Feature, Vec3 } from "../src/doc/types";
 import { cast, getOC, makeBox, type Shape3D } from "replicad";
 import { exportBodies } from "../src/kernel/engine";
 import { parseProject } from "../src/doc/store";
-import { emptyDoc, type ProjectDoc } from "../src/doc/types";
+import { emptyDoc, ENGINE_GEN, type ProjectDoc } from "../src/doc/types";
 import { apply, effective, IDENTITY, solve, type Joint, type Mat4 } from "../src/assembly/joints";
 import { measureVolume } from "../src/kernel/ocFree";
 
@@ -579,7 +579,9 @@ console.log(editLog.join("\n"));
   check("STL out and in, body by body: each one body again, its volume within 0.5 % (a mesh of facets)", !stlBad.length, stlBad);
   console.log("STL files too big to bring back in:", tooBig.join(", ") || "none");
   check("the app takes back in the STL it writes of each body (the threaded ones too)", !tooBig.length, tooBig);
-  const doc = { ...emptyDoc(), name: "Mechanism", features: fs, joints, ground: "base", pose: { values: { crank: 90 } } } as ProjectDoc;
+  // (Saved as the app saves it: each step with the version that made it. A step with none is from a project saved
+  // before versions were kept, and builds the old way.)
+  const doc = { ...emptyDoc(), name: "Mechanism", features: fs.map((f) => ({ ...f, gen: ENGINE_GEN })), joints, ground: "base", pose: { values: { crank: 90 } } } as ProjectDoc;
   const opened = parseProject(JSON.stringify(doc));
   check("the project saved and opened: every step and joint as it was", JSON.stringify(opened.features.map(({ gen: _gen, ...f }: any) => f)) === JSON.stringify(fs) && JSON.stringify(opened.joints) === JSON.stringify(joints) && opened.ground === "base" && opened.pose?.values.crank === 90, "");
   const again = await regen(opened.features as Feature[]);

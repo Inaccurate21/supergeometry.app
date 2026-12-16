@@ -426,5 +426,66 @@ const sq = sketch("q", YZ(), [poly("r", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
   check("a square twisted round a sharp corner: refused within 5 s, saying it can't get round the corner", !!s.err && /sharp corner/.test(s.err) && ms < 5000, { err: s.err, ms });
 }
 
+// A tube (8 across) swept along a spline through space: its side smooth all along (the sides of each patch meeting
+// within a degree), its volume the circle's area times the path's length, drawn in a few thousand triangles. Its
+// surface folded back and forth along the path, meeting at up to 160 degrees: measured 0.2 to 2% off, rounds, cuts
+// and joins on it went wrong, and it drew in 217 000 triangles in 5 s. A step saved before keeps what it built.
+{
+  const { getOC } = await import("replicad");
+  const { meshFaces, meshOff } = await import("../src/kernel/meshing");
+  const prof = sketch("tp", XY(), [circle("tc", 0, 0, 4)]);
+  const route = sketch("tr", { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, -1, 0] }, [{ id: "ts", kind: "spline", points: [[0, 0], [0, 25], [20, 50], [50, 60]], closed: false, mode: "fit", z: [0, 0, 10, 25] } as never]);
+  const tube = (gen: number): Feature => ({ id: "T", name: "T", type: "sweep", source: { kind: "profile", sketch: "tp", regions: regions(prof) }, path: { kind: "sketch", sketch: "tr", entities: ["ts"] }, mode: "new", position: "start", gen }) as Feature;
+  const wire = entitiesWire((route as { entities: never }).entities, ["ts"], (route as { plane: never }).plane);
+  let length = 0;
+  for (const e of wire.edges) for (let i = 1; i <= 4000; i++) length += dist(e.pointAt((i - 1) / 4000).toTuple() as Vec3, e.pointAt(i / 4000).toTuple() as Vec3);
+  // The largest angle between the surface's normals just either side of a knot of its spline faces, in degrees.
+  const jump = (s: { faces: { geomType: string; wrapped: unknown }[] }) => {
+    const oc = getOC();
+    let worst = 0;
+    for (const f of s.faces) {
+      if (f.geomType !== "BSPLINE_SURFACE") continue;
+      const g = new oc.BRepAdaptor_Surface(f.wrapped as never, true);
+      const h = g.BSpline() as unknown as { get?: () => unknown };
+      const b = (typeof h.get === "function" ? h.get() : h) as { NbVKnots(): number; VKnot(i: number): number; D1(u: number, v: number, p: unknown, du: unknown, dv: unknown): void };
+      const [u0, u1, v0, v1] = [g.FirstUParameter(), g.LastUParameter(), g.FirstVParameter(), g.LastVParameter()];
+      const p = new oc.gp_Pnt();
+      const du = new oc.gp_Vec();
+      const dv = new oc.gp_Vec();
+      const nrm = (u: number, v: number): Vec3 => {
+        b.D1(u, v, p, du, dv);
+        const n = du.Crossed(dv);
+        const l = n.Magnitude();
+        const r: Vec3 = [n.X() / l, n.Y() / l, n.Z() / l];
+        n.delete();
+        return r;
+      };
+      const d = (v1 - v0) * 1e-7;
+      for (let i = 2; i < b.NbVKnots(); i++)
+        for (let j = 0; j < 8; j++) {
+          const u = u0 + ((u1 - u0) * (j + 0.37)) / 8;
+          const a = nrm(u, b.VKnot(i) - d);
+          const c = nrm(u, b.VKnot(i) + d);
+          worst = Math.max(worst, (Math.acos(Math.max(-1, Math.min(1, a[0] * c[0] + a[1] * c[1] + a[2] * c[2]))) * 180) / Math.PI);
+        }
+      p.delete();
+      du.delete();
+      dv.delete();
+      g.delete();
+    }
+    return worst;
+  };
+  const want = Math.PI * 16 * length;
+  const now = await after([prof, route, tube(3)], "T");
+  const m = now.body ? meshFaces(now.body, 0.1, 0.25) : null;
+  const tris = m ? m.triangles.length / 3 : 0;
+  if (now.body) meshOff(now.body);
+  check("a tube along a spline through space: sound, its side smooth (within a degree at every knot)", !now.err && health(now.body!).healthy && jump(now.body!) < 1, { err: now.err, jump: now.body && jump(now.body) });
+  check("...its volume the circle's area times the path's length (within 0.1%)", Math.abs(volume(now.body) - want) < want * 1e-3, { v: volume(now.body), want });
+  check("...drawn in under 20 000 triangles", tris > 0 && tris < 20000, tris);
+  const old = await after([prof, route, tube(2)], "T");
+  check("...a step saved before builds as it did (the folded surface)", !old.err && jump(old.body!) > 30, { err: old.err, jump: old.body && jump(old.body) });
+}
+
 void XZ;
 done();
