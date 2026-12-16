@@ -22,6 +22,7 @@ const cases: [string, any[], string][] = [
   ["pattern spacing 0", [...box, T({ kind: "linear", dir: [1, 0, 0], spacing: 0, count: 5 })], "spacing is zero"],
   ["pattern spacing 1e-6 mm (copies on top of each other)", [...box, T({ kind: "linear", dir: [1, 0, 0], spacing: 1e-6, count: 3 })], "spacing of 0.000001 mm puts the copies on top of each other"],
   ["... the same step saved before builds as it did", [...box, { ...T({ kind: "linear", dir: [1, 0, 0], spacing: 1e-6, count: 3 }), gen: 2 }], ""],
+  ["pattern count 1 with a spacing of 0.00005 (no copies to pile up): builds", [...box, T({ kind: "linear", dir: [1, 0, 0], spacing: 5e-5, count: 1 })], ""],
   ["circular pattern 20 copies over 0.00001 degrees", [...box, T({ kind: "circular", axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, count: 20, angle: 1e-5 })], "puts them on top of each other"],
   ["circular pattern angle 0", [...box, T({ kind: "circular", axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, count: 4, angle: 0 })], "angle is zero"],
   ["pattern of 5 works", [...box, T({ kind: "linear", dir: [1, 0, 0], spacing: 50, count: 5 })], ""],

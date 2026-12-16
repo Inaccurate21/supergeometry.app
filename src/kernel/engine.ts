@@ -10466,9 +10466,11 @@ function turnsApart(turn: number, count: number, what: "copies" | "holes", tiny 
 /**
  * A pattern's spacing too small to tell its copies apart: refused in steps made from now on. (A spacing of 1e-6 mm
  * piled the body copies on each other without a word, and a hole pattern said none of its holes was on the body.)
+ * (A count of 1 makes no copies: nothing to pile up, as for a turn.)
  */
 function spacedApart(f: Feature, spacing: number, what: "copies" | "holes"): void {
-  if (genOf(f) >= 3 && Math.abs(spacing) < 1e-4) throw new Error(`A spacing of ${+Math.abs(spacing).toPrecision(3)} mm puts the ${what} on top of each other - make it at least 0.0001 mm`);
+  const count = f.type === "transform" && f.op.kind === "linear" ? f.op.count : 2;
+  if (genOf(f) >= 3 && count > 1 && Math.abs(spacing) < 1e-4) throw new Error(`A spacing of ${+Math.abs(spacing).toPrecision(3)} mm puts the ${what} on top of each other - make it at least 0.0001 mm`);
 }
 
 /**
