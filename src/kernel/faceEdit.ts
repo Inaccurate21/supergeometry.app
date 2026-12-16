@@ -351,6 +351,12 @@ function regionAround(body: Shape3D, F: Face, nb: Face[], q: Vec3, L: number, pa
           if (pts.every((p) => dot(off(p), dn) > -cy.r * 1e-6)) keep.push(halfSpace({ origin: cy.c, normal: dn, xDir: xDirFor(dn) }, L));
         }
       }
+    } else if (g.geomType === "SPHERE" && (sphereOf(g)?.s ?? 0) > 0) {
+      // A ball standing in F (half sunk into a block): it carries on as the whole ball, kept or taken away as a
+      // cylinder is. (Treated as any other surface it bounded nothing: the block's top pushed down cut through the
+      // ball, and was refused as breaking the body in two. A ball-shaped dimple is carried on as Offset Face does.)
+      const sp = sphereOf(g)!;
+      (dist(q, sp.c) < sp.r ? keep : remove).push(makeSphere(sp.r).translate(sp.c) as Shape3D);
     } else if (coneOf(g)) {
       // A tapered side (a foot stepping in under a cup): it carries on as the
       // cone it is - the inside of it kept or taken away as for a cylinder.

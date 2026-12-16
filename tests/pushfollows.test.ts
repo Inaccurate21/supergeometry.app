@@ -37,4 +37,22 @@ for (const hole of [false, true]) {
     check(`${w}, first tilt ${a}: the lean about its middle line keeps the volume, its top edge out`, !errors.length && near(v, v0, 1e-6) && near(out, 10 * Math.tan(D(4)) * Math.cos(D(ang)), 0.05) && health(b).healthy, [errors, v - v0, out]);
   }
 }
+// A ball standing in a block's top (its middle 7 above the top, 15 round, its foot 8 down in the block): the top pushed
+// down 1 was refused as breaking the body in two (the cut went through the ball). Now the ball carries on whole: the
+// slab taken is the block's 40 x 40 less the ball's round between 9 and 10 up.
+{
+  const sq = sketch("sq", XY(), [rect("sr", -20, -20, 20, 20)]);
+  const arc = { id: "a", kind: "arc", a: [0, 2], m: [15, 17], b: [0, 32] } as any;
+  const es = [arc, { id: "l", kind: "polyline", points: [[0, 32], [0, 2]], closed: false } as any];
+  const ballXZ = { origin: [0, 0, 0] as Vec3, xDir: [1, 0, 0] as Vec3, normal: [0, -1, 0] as Vec3 };
+  const steps: Feature[] = [sq, { id: "E", name: "E", type: "extrude", source: profile("sq", (sq as any).entities), distance: 10, mode: "new" } as Feature, sketch("bd", ballXZ, es), { id: "D", name: "D", type: "revolve", source: profile("bd", es), axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, angle: 360, mode: "join", target: "E" } as Feature];
+  const a = await after(steps, "E");
+  const top = a.r.bodies[0].faces.find((f: any) => f.type === "PLANE" && f.normal[2] > 0.99 && near(f.center[2], 10, 1e-6))!;
+  const v0 = measureVolume(a.body!);
+  const push = () => ({ id: "M", name: "M", type: "moveFace", face: { body: "E", center: top.center, normal: top.normal, area: top.area, step: top.step, curve: top.curve }, translate: [0, 0, -1] }) as Feature;
+  const want = 1600 - Math.PI * (225 - (Math.pow(10 - 17, 3) - Math.pow(9 - 17, 3)) / 3);
+  const r = await after([...steps, push()], "E");
+  check("a block's top pushed down beside a ball standing in it: the ball stays whole", !r.err && near(v0 - measureVolume(r.body!), want, 1e-3) && health(r.body!).healthy, `${r.err} ${v0 - measureVolume(r.body!)} want ${want}`);
+}
+
 done();
