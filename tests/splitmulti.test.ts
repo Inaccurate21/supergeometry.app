@@ -1,7 +1,7 @@
 // Split Body with several planes, and with other bodies, at once.
 // Run: npx tsx tests/splitmulti.test.ts
 import type { Feature } from "../src/doc/types";
-import { after, block, bodies, check, cylinder, done, extrude, near, plane, poly, sketch, volume, XY, YZ } from "./kit";
+import { after, block, bodies, check, circle, cylinder, done, extrude, near, plane, poly, profile, rect, sketch, volume, XY, YZ } from "./kit";
 
 // A 100 × 20 × 20 bar.
 const bar = block("bar", 100, 20, 20);
@@ -101,5 +101,19 @@ for (const arm of [80, 110]) {
   }
 }
 
+// A plate 30 square with a hole 10 across in its middle, split by a plane along the very edge of the hole: one piece
+// is joined to itself along a line there (a slit no thicker than nothing). Built, but said; a plane through the hole
+// says nothing.
+{
+  const hs = sketch("hs", XY(), [rect("hr", -15, -15, 15, 15), circle("hc", 0, 0, 5)]);
+  const plate = [hs, { ...extrude("bar", hs, 10), source: profile("hs", (hs as any).entities, (rs: any[]) => rs.filter((r: any) => Math.abs(r.a) > 500)) } as Feature];
+  const said = (r: any) => (r.r.notes ?? []).map((n: any) => n.message).join(" ");
+  for (const [what, extra] of [["one plane", { plane: YZ(-5) }], ["two planes", { plane: YZ(-5), planes: [YZ(10)] }]] as const) {
+    const r = await after([...plate, split(extra)], "bar");
+    check(`a split along the edge of a hole (${what}): made, with a note`, !r.err && /very edge of a hole/.test(said(r)), { err: r.err, said: said(r) });
+  }
+  const t = await after([...plate, split({ plane: YZ(-4) })], "bar");
+  check("...through the hole: no note", !t.err && !/very edge/.test(said(t)), { err: t.err, said: said(t) });
+}
 
 done();

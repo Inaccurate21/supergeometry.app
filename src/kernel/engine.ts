@@ -3660,6 +3660,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         if (!planes.length && !tools.length) throw new Error("Pick a plane or a body to split it with");
         const pieces = splitAll(body, planes, tools);
         if (pieces.length < 2) throw new Error("Nothing it's split with cuts through the body");
+        if (pieces.reduce((n, p) => n + pinchedEdges(p), 0) > pinchedEdges(body)) editNotes.push(SPLIT_PINCHED);
         bodies.set(f.body, pieces[0]);
         pieces.slice(1).forEach((p, k) => bodies.set(k ? `${f.id}:${k + 1}` : f.id, p));
         return;
@@ -3685,6 +3686,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       }
       const [inside, outside] = [a as Shape3D, b as Shape3D];
       if (isEmpty(inside) || isEmpty(outside)) throw new Error("The plane doesn't cut through the body");
+      // (Along the very edge of a hole, the piece is left joined to itself along a line: a body with a slit no
+      // thicker than nothing, with no word.)
+      if (pinchedEdges(inside) + pinchedEdges(outside) > pinchedEdges(body)) editNotes.push(SPLIT_PINCHED);
       bodies.set(f.body, outside);
       bodies.set(f.id, inside);
       return;
@@ -7665,6 +7669,8 @@ const APART_JOIN = "This doesn't touch the body, so it was added as a piece stan
 const PINCHED = "This only touches the body along an edge, so the two hang together by nothing - let them overlap a little (start it inside the body).";
 /** A cut whose side just touches the body's side: the body is left joined along a line, by nothing. */
 const PINCHED_CUT = "This cut only just reaches the body's side: the body is left joined along a line there, held by nothing - make the cut go past that side, or stop short of it.";
+/** A split along the very edge of a hole or a round face. */
+const SPLIT_PINCHED = "The split runs along the very edge of a hole or a round face: a piece is left joined to itself along a line there, held by nothing - move the plane a little to one side.";
 
 /** A cut that took nothing away: said (a pocket drawn on the wrong side did nothing, without a word). */
 /** Auto, drawn inside a body and reaching out of it: cut, not added. */
