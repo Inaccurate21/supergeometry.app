@@ -145,9 +145,9 @@ function translate(s: string, depth: number): string {
   const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(s)!;
   const core = m[2];
   let t = lookup(core, depth);
-  // "- text", "‹  Settings", "▾ Bodies": the mark kept, the text translated.
+  // "- text", "‹  Settings", "▾ Bodies", "⚠ The two planes are parallel": the mark kept, the text translated.
   if (t === null) {
-    const b = /^([-–•‹›▾▸⌂＋+]\s*)([\s\S]+)$/.exec(core);
+    const b = /^([-–•‹›▾▸⌂＋+⚠]\s*)([\s\S]+)$/.exec(core);
     if (b) {
       const rest = lookup(b[2], depth);
       if (rest !== null) t = b[1] + rest;

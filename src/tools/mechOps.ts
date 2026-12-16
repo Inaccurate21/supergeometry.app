@@ -6,6 +6,7 @@ import type { BoltFeature, GearFeature, PlaneDef, StdPartFeature } from "../doc/
 import { BOLT_HEADS, BOLT_HOLES, BOLT_NUTS, BOLT_SERIES, boltName, boltSizes, planBolt, type BoltHead, type BoltHole, type BoltNut, type BoltSeries } from "../doc/bolts";
 import { hasLength, sizesOf, STD_NAMES, stdName, type StdKind } from "../doc/stdParts";
 import { FITS, fitOf, zone } from "../doc/iso286";
+import { tr } from "../i18n";
 import type { PanelItem } from "../ui/ui";
 import { bevelSizes, wormSizes } from "../kernel/gear";
 import { FeatureOp } from "./featureOp";
@@ -288,7 +289,8 @@ export async function fitCalculator(app: AppContext): Promise<void> {
       { key: "size", label: "Size (mm)", value: lastFit.size },
       { key: "fit", label: "Fit (hole/shaft)", value: lastFit.fit, placeholder: "H7/g6" },
     ],
-    `Common: ${FITS.map((f) => `${f.fit} ${f.use.toLowerCase()}`).join(", ")}. Or one zone alone (H7, g6).`,
+    // (Each use put into the app's language before it is joined: the note is put into it whole, by its pattern.)
+    `Common: ${FITS.map((f) => `${f.fit} ${tr(f.use).toLowerCase()}`).join(", ")}. Or one zone alone (H7, g6).`,
   );
   if (!got) return;
   lastFit = { size: got.size, fit: got.fit };

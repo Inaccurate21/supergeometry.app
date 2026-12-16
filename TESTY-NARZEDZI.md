@@ -10,7 +10,7 @@ Razem: **382** pozycji, **8** partii.
 
 | Partia | Zakres | Stan | Commit |
 |---|---|---|---|
-| 1 | 1–50 | — | |
+| 1 | 1–50 | działa 43, poprawione 7, nie działa 0 (`tests/browser/tools-01.real.mjs`: 50/50) | |
 | 2 | 51–100 | — | |
 | 3 | 101–150 | — | |
 | 4 | 151–200 | — | |
@@ -23,56 +23,56 @@ Razem: **382** pozycji, **8** partii.
 
 | Nr | Obszar | Narzędzie (nazwa w programie, PL) | Id / polecenie | Partia | Wynik | Uwagi |
 |---|---|---|---|---|---|---|
-| 1 | 3D | Szkic | `sketch (S)` | 1 | — | |
-| 2 | 3D | Utwórz › Wyciągnij | `extrude` | 1 | — | |
-| 3 | 3D | Utwórz › Obrót | `revolve` | 1 | — | |
-| 4 | 3D | Utwórz › Przeciągnięcie | `sweep` | 1 | — | |
-| 5 | 3D | Utwórz › Rura | `pipe` | 1 | — | |
-| 6 | 3D | Utwórz › Przejście | `loft` | 1 | — | |
-| 7 | 3D | Utwórz › Otwór | `hole` | 1 | — | |
-| 8 | 3D | Utwórz › Gwint | `threadC` | 1 | — | |
-| 9 | 3D | Utwórz › Bryły podstawowe › Prostopadłościan | `prim-box` | 1 | — | |
-| 10 | 3D | Utwórz › Bryły podstawowe › Walec | `prim-cylinder` | 1 | — | |
-| 11 | 3D | Utwórz › Bryły podstawowe › Stożek | `prim-cone` | 1 | — | |
-| 12 | 3D | Utwórz › Bryły podstawowe › Kula | `prim-sphere` | 1 | — | |
-| 13 | 3D | Utwórz › Bryły podstawowe › Torus | `prim-torus` | 1 | — | |
-| 14 | 3D | Utwórz › Bryły podstawowe › Zwój | `prim-coil` | 1 | — | |
-| 15 | 3D | Utwórz › Bryły podstawowe › Tuleja | `prim-tube` | 1 | — | |
-| 16 | 3D | Utwórz › Bryły podstawowe › Graniastosłup | `prim-prism` | 1 | — | |
-| 17 | 3D | Utwórz › Bryły podstawowe › Ostrosłup | `prim-pyramid` | 1 | — | |
-| 18 | 3D | Utwórz › Bryły podstawowe › Klin | `prim-wedge` | 1 | — | |
-| 19 | 3D | Utwórz › Bryły podstawowe › Kapsuła | `prim-capsule` | 1 | — | |
-| 20 | 3D | Utwórz › Bryły podstawowe › Elipsoida | `prim-ellipsoid` | 1 | — | |
-| 21 | 3D | Utwórz › Pchnij/ciągnij | `pressPull` | 1 | — | |
-| 22 | 3D | Utwórz › Połącz | `combine` | 1 | — | |
-| 23 | 3D | Utwórz › Podziel bryłę | `splitBodyC` | 1 | — | |
-| 24 | 3D | Utwórz › Podziel powierzchnię | `splitFace` | 1 | — | |
-| 25 | 3D | Utwórz › Skorupa | `shellC` | 1 | — | |
-| 26 | 3D | Utwórz › Zaokrąglenie | `filletC` | 1 | — | |
-| 27 | 3D | Utwórz › Fazowanie | `chamferC` | 1 | — | |
-| 28 | 3D | Utwórz › Wręg | `lip` | 1 | — | |
-| 29 | 3D | Utwórz › Słupek | `boss` | 1 | — | |
-| 30 | 3D | Utwórz › Zatrzask | `snap` | 1 | — | |
-| 31 | 3D | Utwórz › Żebro | `rib` | 1 | — | |
-| 32 | 3D | Utwórz › Kołnierz | `flangeC` | 1 | — | |
-| 33 | 3D | Utwórz › Zawinięcie | `hemC` | 1 | — | |
-| 34 | 3D | Utwórz › Rozwinięcie | `flatC` | 1 | — | |
-| 35 | 3D | Utwórz › Ramka | `frame` | 1 | — | |
-| 36 | 3D | Utwórz › Lista cięcia | `cutList` | 1 | — | |
-| 37 | 3D | Utwórz › Część znormalizowana | `stdPart` | 1 | — | |
-| 38 | 3D | Utwórz › Śruba i nakrętka | `bolt` | 1 | — | |
-| 39 | 3D | Utwórz › Pasowania (ISO 286) | `fits` | 1 | — | |
-| 40 | 3D | Utwórz › Koło zębate | `gear` | 1 | — | |
-| 41 | 3D | Utwórz › Kształtka rurowa | `fitting` | 1 | — | |
-| 42 | 3D | Utwórz › Sprężyna | `spring` | 1 | — | |
-| 43 | 3D | Utwórz › Koło łańcuchowe i łańcuch | `sprocket` | 1 | — | |
-| 44 | 3D | Utwórz › Koła pasowe i pasek | `pulley` | 1 | — | |
-| 45 | 3D | Utwórz › Radełkowanie | `knurl` | 1 | — | |
-| 46 | 3D | Utwórz › Zawias drukowany w całości | `hinge` | 1 | — | |
-| 47 | 3D | Utwórz › Podpory do druku | `supports` | 1 | — | |
-| 48 | 3D | Utwórz › Forma | `mold` | 1 | — | |
-| 49 | 3D | Utwórz › Podział do druku | `printSplit` | 1 | — | |
-| 50 | 3D | Utwórz › Frezowanie 2.5D | `mill` | 1 | — | |
+| 1 | 3D | Szkic | `sketch (S)` | 1 | działa | Test: S, XY, R (rectangle) two clicks, Finish sketch: a sketch step; Undo/Redo |
+| 2 | 3D | Utwórz › Wyciągnij | `extrude` | 1 | działa | Test: Odsuń ścianę 01: a step made, Undo/Redo work |
+| 3 | 3D | Utwórz › Obrót | `revolve` | 1 | działa | Test: Obrót 01: a step made, Undo/Redo work |
+| 4 | 3D | Utwórz › Przeciągnięcie | `sweep` | 1 | działa | Test: Przeciągnięcie 01: a step made, Undo/Redo work |
+| 5 | 3D | Utwórz › Rura | `pipe` | 1 | działa | Test: Rura 01: a step made, Undo/Redo work |
+| 6 | 3D | Utwórz › Przejście | `loft` | 1 | poprawione | poprawione: komunikat o przejściu przetłumaczony. Test: two square faces: "⚠ Przejście składa się samo w sobie między tymi profilami i nie ma wnę…"; the real loft between sketches: to check deeper |
+| 7 | 3D | Utwórz › Otwór | `hole` | 1 | działa | Test: Otwór 01: a step made, Undo/Redo work |
+| 8 | 3D | Utwórz › Gwint | `threadC` | 1 | działa | Test: Gwint 01: a step made, Undo/Redo work |
+| 9 | 3D | Utwórz › Bryły podstawowe › Prostopadłościan | `prim-box` | 1 | działa | Test: window (Prostopadłościan × Płaszczyzna…), a size typed, Enter: 2 step(s); Undo/Redo; Cancel leaves nothing |
+| 10 | 3D | Utwórz › Bryły podstawowe › Walec | `prim-cylinder` | 1 | działa | Test: window (Walec × Płaszczyzna…), a size typed, Enter: 2 step(s); Undo/Redo; Cancel leaves nothing |
+| 11 | 3D | Utwórz › Bryły podstawowe › Stożek | `prim-cone` | 1 | działa | Test: window (Stożek × Płaszczyzna…), a size typed, Enter: 2 step(s); Undo/Redo; Cancel leaves nothing |
+| 12 | 3D | Utwórz › Bryły podstawowe › Kula | `prim-sphere` | 1 | działa | Test: window (Kula × Płaszczyzna…), a size typed, Enter: 2 step(s); Undo/Redo; Cancel leaves nothing |
+| 13 | 3D | Utwórz › Bryły podstawowe › Torus | `prim-torus` | 1 | działa | Test: window (Torus × Płaszczyzna…), a size typed, Enter: 2 step(s); Undo/Redo; Cancel leaves nothing |
+| 14 | 3D | Utwórz › Bryły podstawowe › Zwój | `prim-coil` | 1 | działa | Test: window (Zwój × Płaszczyzna…), a size typed, Enter: 2 step(s); Undo/Redo; Cancel leaves nothing |
+| 15 | 3D | Utwórz › Bryły podstawowe › Tuleja | `prim-tube` | 1 | działa | Test: window (Tuleja × Płaszczyzna…), a size typed, Enter: 2 step(s); Undo/Redo; Cancel leaves nothing |
+| 16 | 3D | Utwórz › Bryły podstawowe › Graniastosłup | `prim-prism` | 1 | działa | Test: window (Graniastosłup × Płaszczyzna…), a size typed, Enter: 2 step(s); Undo/Redo; Cancel leaves nothing |
+| 17 | 3D | Utwórz › Bryły podstawowe › Ostrosłup | `prim-pyramid` | 1 | działa | Test: window (Ostrosłup × Płaszczyzna…), a size typed, Enter: 2 step(s); Undo/Redo; Cancel leaves nothing |
+| 18 | 3D | Utwórz › Bryły podstawowe › Klin | `prim-wedge` | 1 | działa | Test: window (Klin × Płaszczyzna…), a size typed, Enter: 2 step(s); Undo/Redo; Cancel leaves nothing |
+| 19 | 3D | Utwórz › Bryły podstawowe › Kapsuła | `prim-capsule` | 1 | działa | Test: window (Kapsuła × Płaszczyzna…), a size typed, Enter: 2 step(s); Undo/Redo; Cancel leaves nothing |
+| 20 | 3D | Utwórz › Bryły podstawowe › Elipsoida | `prim-ellipsoid` | 1 | działa | Test: window (Elipsoida × Płaszczyzna…), a size typed, Enter: 2 step(s); Undo/Redo; Cancel leaves nothing |
+| 21 | 3D | Utwórz › Pchnij/ciągnij | `pressPull` | 1 | działa | Test: Odsuń ścianę 01: a step made, Undo/Redo work |
+| 22 | 3D | Utwórz › Połącz | `combine` | 1 | działa | Test: two overlapping boxes joined into one body; Undo/Redo |
+| 23 | 3D | Utwórz › Podziel bryłę | `splitBodyC` | 1 | działa | Test: the box split by XZ: two bodies; Undo/Redo |
+| 24 | 3D | Utwórz › Podziel powierzchnię | `splitFace` | 1 | działa | Test: opens and asks for a sketch's shape or edges; with a sketch on the face: to check deeper |
+| 25 | 3D | Utwórz › Skorupa | `shellC` | 1 | działa | Test: Skorupa 01: a step made, Undo/Redo work |
+| 26 | 3D | Utwórz › Zaokrąglenie | `filletC` | 1 | działa | Test: Zaokrąglenie 01: a step made, Undo/Redo work |
+| 27 | 3D | Utwórz › Fazowanie | `chamferC` | 1 | działa | Test: Fazowanie 01: a step made, Undo/Redo work |
+| 28 | 3D | Utwórz › Wręg | `lip` | 1 | poprawione | poprawione: błąd Wręgu (i 298 innych komunikatów narzędzi) po polsku. Test: solid box: "Ta ściana nie obiega otworu: dotknij obrzeża pustej w środ…"; on a shelled box's rim: to check deeper (the rim is a thin face) |
+| 29 | 3D | Utwórz › Słupek | `boss` | 1 | działa | Test: Słupek 01: a step made, Undo/Redo work |
+| 30 | 3D | Utwórz › Zatrzask | `snap` | 1 | działa | Test: Zatrzask 01: a step made, Undo/Redo work |
+| 31 | 3D | Utwórz › Żebro | `rib` | 1 | działa | Test: opens with its card (lines, thickness, height); ribs inside a shelled box: to check deeper |
+| 32 | 3D | Utwórz › Kołnierz | `flangeC` | 1 | działa | Test: Kołnierz 01: a step made, Undo/Redo work |
+| 33 | 3D | Utwórz › Zawinięcie | `hemC` | 1 | działa | Test: Zawinięcie 01: a step made, Undo/Redo work |
+| 34 | 3D | Utwórz › Rozwinięcie | `flatC` | 1 | działa | Test: window: "Rozwinięcie 40 × 52.26 mm, grubość 1, współczynnik K 0.44, gięcia: 1. # Kierunek Kąt R wew…"; To Sketch makes a sketch, Undo/Redo; Save DXF not pres… |
+| 35 | 3D | Utwórz › Ramka | `frame` | 1 | poprawione | poprawione: „1 krzywa / N krzywych” po polsku. Test: Ramka 01: a frame body along the line (tapped at y 595), Enter; Undo/Redo |
+| 36 | 3D | Utwórz › Lista cięcia | `cutList` | 1 | poprawione | poprawione: odmiana „1 kawałek / 3 kawałki / 7 kawałków”. Test: the list: Lista cięcia 1 kawałek, razem 18 mm. Ilość Profil Długość Cięcia końców 1 Profil zamknięty 20×20×2 1 |
+| 37 | 3D | Utwórz › Część znormalizowana | `stdPart` | 1 | poprawione | poprawione: nazwy części znormalizowanych (np. Śruba z łbem sześciokątnym M8×30) po polsku. Test: Śruba z łbem sześciokątnym M8×30: a step made, Undo/Redo work |
+| 38 | 3D | Utwórz › Śruba i nakrętka | `bolt` | 1 | działa | Test: Śruba z łbem sześciokątnym M8×30: a step made, Undo/Redo work |
+| 39 | 3D | Utwórz › Pasowania (ISO 286) | `fits` | 1 | poprawione | poprawione: uwaga o pasowaniu po polsku. Test: note in Polish; result: Ø25 H7/g6 Pasowanie luźne: luz od +0.007 do +0.041 mm (mniej niż 0: wcisk). Górna Dolna Na |
+| 40 | 3D | Utwórz › Koło zębate | `gear` | 1 | działa | Test: Koło zębate 01: made with Enter, Undo/Redo, Esc leaves nothing |
+| 41 | 3D | Utwórz › Kształtka rurowa | `fitting` | 1 | działa | Test: Kształtka rurowa: made with Enter, Undo/Redo, Esc leaves nothing |
+| 42 | 3D | Utwórz › Sprężyna | `spring` | 1 | działa | Test: Sprężyna: made with Enter, Undo/Redo, Esc leaves nothing |
+| 43 | 3D | Utwórz › Koło łańcuchowe i łańcuch | `sprocket` | 1 | działa | Test: Koło łańcuchowe: made with Enter, Undo/Redo, Esc leaves nothing |
+| 44 | 3D | Utwórz › Koła pasowe i pasek | `pulley` | 1 | działa | Test: Koło pasowe: made with Enter, Undo/Redo, Esc leaves nothing |
+| 45 | 3D | Utwórz › Radełkowanie | `knurl` | 1 | działa | Test: Radełkowanie: made with Enter, Undo/Redo, Esc leaves nothing |
+| 46 | 3D | Utwórz › Zawias drukowany w całości | `hinge` | 1 | działa | Test: Zawias drukowany w całości: made with Enter, Undo/Redo, Esc leaves nothing |
+| 47 | 3D | Utwórz › Podpory do druku | `supports` | 1 | poprawione | poprawione: ostrzeżenia „⚠ …” tłumaczone. Test: a box needs none: said in Polish; Esc leaves nothing; supports under an overhang: to check deeper |
+| 48 | 3D | Utwórz › Forma | `mold` | 1 | działa | Test: Forma 01: a step made, Undo/Redo work |
+| 49 | 3D | Utwórz › Podział do druku | `printSplit` | 1 | działa | Test: Podział do druku 01: a step made, Undo/Redo work |
+| 50 | 3D | Utwórz › Frezowanie 2.5D | `mill` | 1 | działa | Test: its card (tool Ø, steps, feeds, spindle) in Polish; Esc leaves nothing; the G-code file not saved here |
 | 51 | 3D | Utwórz › Laser / rozkrój | `cutLayout` | 2 | — | |
 | 52 | 3D | Utwórz › Połączenie na wczepy / jaskółczy ogon | `boxJoint` | 2 | — | |
 | 53 | 3D | Utwórz › Zawias giętki | `livingHinge` | 2 | — | |

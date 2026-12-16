@@ -82,6 +82,11 @@ export class ItemsPanel {
     private h: ItemsHandlers,
   ) {
     document.getElementById("items-btn")!.addEventListener("click", () => this.toggle());
+    // The left bar stands under the list while it is open (where it was, at the left edge), as long as there is
+    // room for it there; only when there is not does it stand beside the list. (It stood beside it always: in front
+    // of the model, and it could not be put away under the list.) Kept so as the list grows and shrinks.
+    new ResizeObserver(() => this.placeLeftBar()).observe(this.el);
+    window.addEventListener("resize", () => this.placeLeftBar());
     // (The origin's eyes follow the settings they switch.)
     settings.onChange(() => this.render(this.last));
     document.getElementById("items-close")!.innerHTML = icons.close;
@@ -114,6 +119,22 @@ export class ItemsPanel {
     document.body.classList.toggle("items-open", on);
     // The value panel and tool column re-fit around it.
     window.dispatchEvent(new Event("resize"));
+    this.placeLeftBar();
+  }
+
+  /** The left bar under the open list when it fits between the list and the bottom row, else beside the list. */
+  private placeLeftBar(): void {
+    const bar = document.getElementById("left-col");
+    if (!bar) return;
+    const open = this.el.classList.contains("open");
+    const r = this.el.getBoundingClientRect();
+    // (Its height as it stands: zoom and how many buttons it has.)
+    const h = bar.offsetHeight;
+    const top = Math.round(r.bottom + 8);
+    // (The row at the bottom and undo/redo in its corner keep their room: about 80 px.)
+    const fits = open && r.height > 0 && h > 0 && top + h <= window.innerHeight - 80;
+    bar.classList.toggle("under-items", fits);
+    if (fits) bar.style.setProperty("--under-items", `${top}px`);
   }
 
   private get folders(): ItemFolder[] {

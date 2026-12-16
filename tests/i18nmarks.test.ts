@@ -1,0 +1,17 @@
+// Run: npx tsx tests/i18nmarks.test.ts
+//
+// Words put into the app's language (Polish here: there is no setting kept) when a mark stands before them: a
+// warning on the warning line ("⚠ …", from the tool tests, TESTY-NARZEDZI.md) as well as the marks there were.
+import { check, done } from "./kit";
+import { tr } from "../src/i18n";
+import { FITS } from "../src/doc/iso286";
+
+check("a warning with its number, after the ⚠ mark: translated, the mark kept", tr("⚠ Nothing on it overhangs more than 45°: it needs no supports") === "⚠ Nic na niej nie wisi bardziej niż 45°: nie potrzebuje podpór", tr("⚠ Nothing on it overhangs more than 45°: it needs no supports"));
+check("...one kept whole in the list still the list's own", tr("⚠ The two points are the same - pick another") === "⚠ Te dwa punkty są takie same - wybierz inny");
+check("the marks there were still work (▾ Bodies)", tr("▾ Bodies") !== "▾ Bodies" && tr("▾ Bodies").startsWith("▾ "), tr("▾ Bodies"));
+check("every common fit's use has its Polish words (the Fits window's note)", FITS.every((f) => tr(f.use) !== f.use), FITS.filter((f) => tr(f.use) === f.use).map((f) => f.use));
+// The tools' own errors (the Lip's, found by the tool tests): the ones a person reads are all in the list.
+const lip = "That face does not go round an opening: tap the rim of a hollow body (or set the side to Outside).";
+check("the Lip's error on its warning line comes out Polish", tr("⚠ " + lip).startsWith("⚠ Ta ściana nie obiega otworu"), tr("⚠ " + lip));
+check("...and a flange's", tr("A flange goes on a straight edge") === "Kołnierz dodaje się na prostej krawędzi");
+done();

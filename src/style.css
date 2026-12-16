@@ -8627,6 +8627,15 @@ body.drawing-open #left-col {
 
 /* (A list open from the line on a short screen comes up over the middle: the three step aside while it is up, as
    the right column does when there is no room for both.) */
+/* Items open, and room under it: the left bar stays at the left edge, under the list (see Items.placeLeftBar).
+   Beside the list (the rules above) only when there is no room under it. */
+body.items-open #left-col.under-items {
+  left: calc(8px + var(--safe-l)) !important;
+  top: var(--under-items) !important;
+  transform: none !important;
+  translate: none !important;
+}
+
 body.sn-crowd #left-col {
   visibility: hidden;
 }

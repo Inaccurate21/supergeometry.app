@@ -39,6 +39,8 @@ Each test prints `PASS` / `FAIL` a step, writes a picture of every step and a re
 | `meshsolid.real.mjs` | Mesh to Solid (`tests/fixtures/mesh/`): an STL file put in, the body picked, Modify › Fix › Mesh to Solid - the card, progress while it works (and the page still drawing), the result said, the solid in the project; Undo brings the mesh back; Cancel calls the work off |
 | `meshfreeform.real.mjs` | Mesh to Solid on a box with a smooth bump (`bump-box.stl`): the bump made smooth faces, nothing left as flat triangles, a closed solid |
 | `meshthread.real.mjs` | Mesh to Solid on an M10 screw (`screw-m10.stl`): the thread found and said, the shank plain, a Thread step cutting it again (the screw's own volume); Undo brings the mesh back with no Thread step |
+| `leftrail.real.mjs` | The left rail with the Browser open: under its list at the left edge (not beside it over the model); back where it was when the Browser is shut |
+| `tools-01.real.mjs` | Tool tests, batch 1 (items 1–50 of `TESTY-NARZEDZI.md`, the Create menu): each tool opened from the bottom line, used on a 20 mm box, a step made, Undo/Redo, Esc leaves nothing, no English on the screen; `SG_ONLY=3,7` runs only those. Helpers in `toolkit.mjs` |
 
 ## Two runs side by side
 
