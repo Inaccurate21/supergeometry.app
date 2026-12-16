@@ -188,5 +188,7 @@ const polish = (w) => {
 export async function englishShown(page, before, s) {
   const was = new Set(before);
   const all = [s.dialog, s.panel, s.hint, s.subject, s.line, s.box, s.win, s.page].join(" | ");
-  return (await missed(page)).filter((w) => !was.has(w) && w.length > 3 && all.includes(w) && !polish(w));
+  // (A formula - 20*cos(t), a value of a field - is no English: no spaces, signs of arithmetic.)
+  const formula = (w) => !/\s/.test(w) && /[*()+/^]/.test(w);
+  return (await missed(page)).filter((w) => !was.has(w) && w.length > 3 && all.includes(w) && !polish(w) && !formula(w));
 }

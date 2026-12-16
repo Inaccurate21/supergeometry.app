@@ -27,4 +27,6 @@ check("sheet: 2 parts", tr("2 parts") === "2 części", tr("2 parts"));
 check("rename: Zmień nazwy 2 brył…", tr("Rename {0} bodies…").replace("{0}", "2") === "Zmień nazwy 2 brył…", tr("Rename {0} bodies…"));
 check("rename: 1 body", tr("Rename 1 body") === "Zmień nazwę 1 bryły");
 check("search: what 2D drafting is for", tr("2D drafting with layers") !== "2D drafting with layers");
+// The sketch's Project kinds (tool tests, batch 4): its words are what each kind takes.
+check("sketch: Project edges' words", tr("edges and curves tapped") === "krawędzie i krzywe wskazane kliknięciem", tr("edges and curves tapped"));
 done();

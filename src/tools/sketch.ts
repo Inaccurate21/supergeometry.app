@@ -4826,6 +4826,12 @@ export class SketchTool implements Tool {
         return true;
       }
     }
+    // A corner being rounded (or cut): typing sets its radius. (With the numpad up the box has no focus of its own:
+    // the keys went nowhere, and Enter began the tool again, the fillet lost - tool tests, batch 4.)
+    if (this.filletEdit && /^[0-9.,(]$/.test(e.key)) {
+      this.filletEdit.widget.focusWith(e.key === "," ? "." : e.key);
+      return true;
+    }
     // Two things selected with a distance shown: typing sets it.
     if (this.distDim && /^[0-9.,(]$/.test(e.key)) {
       this.distDim.focusWith(e.key === "," ? "." : e.key);

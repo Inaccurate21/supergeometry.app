@@ -13,7 +13,7 @@ Razem: **382** pozycji, **8** partii.
 | 1 | 1–50 | działa 43, poprawione 7, nie działa 0 (`tests/browser/tools-01.real.mjs`: 50/50) | 81e260d |
 | 2 | 51–100 | działa 44, poprawione 6, nie działa 0 (`tests/browser/tools-02.real.mjs`: 50/50) | a41da69 |
 | 3 | 101–150 | działa 35, poprawione 13, nie działa 0, nie dotyczy 2 (`tests/browser/tools-03.real.mjs`: 50/50) | e83f8f1 |
-| 4 | 151–200 | — | |
+| 4 | 151–200 | działa 44, poprawione 6, nie działa 0 (`tests/browser/tools-04.real.mjs`: 50/50) | |
 | 5 | 201–250 | — | |
 | 6 | 251–300 | — | |
 | 7 | 301–350 | — | |
@@ -173,56 +173,56 @@ Razem: **382** pozycji, **8** partii.
 | 148 | szkic | Łuk › Krzywa stożkowa | `arc-conic` | 3 | działa | Test: Szkic › Łuk › Krzywa stożkowa: Szkic Łuk: 1 shape(s) drawn by 3 clicks; Undo takes it back |
 | 149 | szkic | Splajn › Punkty przejścia | `spline-fit` | 3 | działa | Test: Szkic › Splajn › Punkty przejścia: Szkic Splajn: 1 shape(s) drawn by 4 clicks + Enter; Undo takes it back |
 | 150 | szkic | Splajn › Punkty kontrolne | `spline-control` | 3 | działa | Test: Szkic › Splajn › Punkty kontrolne: Szkic Splajn: 1 shape(s) drawn by 4 clicks + Enter; Undo takes it back |
-| 151 | szkic | Splajn › Rysuj (odręcznie) | `spline-draw` | 4 | — | |
-| 152 | szkic | Splajn › Krzywa z równania | `spline-equation` | 4 | — | |
-| 153 | szkic | Prostokąt › Środek | `rect-center` | 4 | — | |
-| 154 | szkic | Prostokąt › Przekątna | `rect-diagonal` | 4 | — | |
-| 155 | szkic | Prostokąt › 3 punkty | `rect-3pt` | 4 | — | |
-| 156 | szkic | Okrąg › Środek | `circle-center` | 4 | — | |
-| 157 | szkic | Okrąg › 2 punkty | `circle-2pt` | 4 | — | |
-| 158 | szkic | Okrąg › 3 punkty | `circle-3pt` | 4 | — | |
-| 159 | szkic | Elipsa › Środek | `ellipse-center` | 4 | — | |
-| 160 | szkic | Elipsa › Końce osi | `ellipse-axis` | 4 | — | |
-| 161 | szkic | Elipsa › W prostokącie (2 narożniki) | `ellipse-box` | 4 | — | |
-| 162 | szkic | Szczelina › Środek do środka | `slot-cc` | 4 | — | |
-| 163 | szkic | Szczelina › Całkowita (od końca do końca) | `slot-overall` | 4 | — | |
-| 164 | szkic | Szczelina › Środek | `slot-center` | 4 | — | |
-| 165 | szkic | Punkt | `point` | 4 | — | |
-| 166 | szkic | Wymiar | `dimension` | 4 | — | |
-| 167 | szkic | Wymiaruj automatycznie › Pokaż wymiary | `autoDims-show` | 4 | — | |
-| 168 | szkic | Wymiaruj automatycznie › Zwymiaruj wszystko | `autoDims-all` | 4 | — | |
-| 169 | szkic | Wielokąt › Trójkąt | `polygon-3` | 4 | — | |
-| 170 | szkic | Wielokąt › Kwadrat | `polygon-4` | 4 | — | |
-| 171 | szkic | Wielokąt › Pięciokąt | `polygon-5` | 4 | — | |
-| 172 | szkic | Wielokąt › Sześciokąt | `polygon-6` | 4 | — | |
-| 173 | szkic | Wielokąt › Ośmiokąt | `polygon-8` | 4 | — | |
-| 174 | szkic | Wielokąt › Wpisany | `polygon-inscribed` | 4 | — | |
-| 175 | szkic | Wielokąt › Opisany | `polygon-circumscribed` | 4 | — | |
-| 176 | szkic | Wielokąt › Krawędź | `polygon-edge` | 4 | — | |
-| 177 | szkic | Tekst | `text` | 4 | — | |
-| 178 | szkic | Spirala | `spiral` | 4 | — | |
-| 179 | szkic | Punkty z listy | `pointsList` | 4 | — | |
-| 180 | szkic | Projekt › Rzutuj krawędzie | `project-edges` | 4 | — | |
-| 181 | szkic | Projekt › Sylwetka | `project-silhouette` | 4 | — | |
-| 182 | szkic | Odsuń krawędź | `offset` | 4 | — | |
-| 183 | szkic | Wypełnij wzorem | `fill` | 4 | — | |
-| 184 | szkic | Zaokrąglenie › Zaokrąglenie (okrągłe) | `fillet-round` | 4 | — | |
-| 185 | szkic | Zaokrąglenie › Fazowanie (proste) | `fillet-chamfer` | 4 | — | |
-| 186 | szkic | Lustro | `mirror` | 4 | — | |
-| 187 | szkic | Przytnij › Wytnij | `trim-cut` | 4 | — | |
-| 188 | szkic | Przytnij › Połącz linie | `trim-join` | 4 | — | |
-| 189 | szkic | Wyrównaj | `align` | 4 | — | |
-| 190 | szkic | Przedłuż | `extend` | 4 | — | |
-| 191 | szkic | Podziel › Podziel (w połowie) | `split-middle` | 4 | — | |
-| 192 | szkic | Podziel › Przerwij w punkcie | `split-point` | 4 | — | |
-| 193 | szkic | Przerwij | `break` | 4 | — | |
-| 194 | szkic | Połącz | `join` | 4 | — | |
-| 195 | szkic | Zamknij szczeliny | `closeGaps` | 4 | — | |
-| 196 | szkic | Odsuń boki | `offsetSides` | 4 | — | |
-| 197 | szkic | Przesuń/obróć | `move` | 4 | — | |
-| 198 | szkic | Obróć wokół | `rotate` | 4 | — | |
-| 199 | szkic | Skaluj | `scale` | 4 | — | |
-| 200 | szkic | Szyk › Liniowy | `patternLinear` | 4 | — | |
+| 151 | szkic | Splajn › Rysuj (odręcznie) | `spline-draw` | 4 | działa | Test: Szkic › Splajn › Rysuj (odręcznie): Szkic Splajn: a stroke dragged with the mouse - curves -1 → 1; Undo takes it back |
+| 152 | szkic | Splajn › Krzywa z równania | `spline-equation` | 4 | działa | Test: Szkic › Splajn › Krzywa z równania: Szkic Splajn: x(t), y(t) as given, OK - curves -1 → 1; Undo takes it back |
+| 153 | szkic | Prostokąt › Środek | `rect-center` | 4 | działa | Test: Szkic › Prostokąt › Środek: Szkic Prostokąt: centre, corner - curves -1 → 4; Undo takes it back |
+| 154 | szkic | Prostokąt › Przekątna | `rect-diagonal` | 4 | działa | Test: Szkic › Prostokąt › Przekątna: Szkic Prostokąt: two corners - curves -1 → 4; Undo takes it back |
+| 155 | szkic | Prostokąt › 3 punkty | `rect-3pt` | 4 | działa | Test: Szkic › Prostokąt › 3 punkty: Szkic Prostokąt: a side, then the width - curves -1 → 4; Undo takes it back |
+| 156 | szkic | Okrąg › Środek | `circle-center` | 4 | działa | Test: Szkic › Okrąg › Środek: Szkic Okrąg: centre, size - curves -1 → 1; Undo takes it back |
+| 157 | szkic | Okrąg › 2 punkty | `circle-2pt` | 4 | działa | Test: Szkic › Okrąg › 2 punkty: Szkic Okrąg: two opposite points - curves -1 → 1; Undo takes it back |
+| 158 | szkic | Okrąg › 3 punkty | `circle-3pt` | 4 | działa | Test: Szkic › Okrąg › 3 punkty: Szkic Okrąg: three points - curves -1 → 1; Undo takes it back |
+| 159 | szkic | Elipsa › Środek | `ellipse-center` | 4 | działa | Test: Szkic › Elipsa › Środek: Szkic Elipsa: centre, long side, width - curves -1 → 1; Undo takes it back |
+| 160 | szkic | Elipsa › Końce osi | `ellipse-axis` | 4 | działa | Test: Szkic › Elipsa › Końce osi: Szkic Elipsa: the axis' ends, width - curves -1 → 1; Undo takes it back |
+| 161 | szkic | Elipsa › W prostokącie (2 narożniki) | `ellipse-box` | 4 | działa | Test: Szkic › Elipsa › W prostokącie (2 narożniki): Szkic Elipsa: two corners - curves -1 → 1; Undo takes it back |
+| 162 | szkic | Szczelina › Środek do środka | `slot-cc` | 4 | działa | Test: Szkic › Szczelina › Środek do środka: Szkic Szczelina: two centres, width - curves -1 → 5; Undo takes it back |
+| 163 | szkic | Szczelina › Całkowita (od końca do końca) | `slot-overall` | 4 | działa | Test: Szkic › Szczelina › Całkowita: Szkic Szczelina: two ends, width - curves -1 → 5; Undo takes it back |
+| 164 | szkic | Szczelina › Środek | `slot-center` | 4 | działa | Test: Szkic › Szczelina › Środek: Szkic Szczelina: centre, end, width - curves -1 → 5; Undo takes it back |
+| 165 | szkic | Punkt | `point` | 4 | działa | Test: Szkic › Punkt: Szkic Punkt: a click - curves -1 → 1; Undo takes it back |
+| 166 | szkic | Wymiar | `dimension` | 4 | działa | Test: Szkic › Wymiar: Szkic Wymiar: a line tapped, the size placed, 60 typed - sizes 1 → 2; Undo takes it back |
+| 167 | szkic | Wymiaruj automatycznie › Pokaż wymiary | `autoDims-show` | 4 | poprawione | poprawione: „Wymiaruj automatycznie” nie było na dolnej linii szkicu (brak w grupie Rysuj) – dodane. Test: Szkic › Wymiaruj automatycznie › Pokaż wymiary: the sizes no dimension holds shown in grey (false → true), and hidden again |
+| 168 | szkic | Wymiaruj automatycznie › Zwymiaruj wszystko | `autoDims-all` | 4 | poprawione | poprawione: „Wymiaruj automatycznie” dodane do grupy Rysuj na dolnej linii szkicu (wcześniej niedostępne z menu). Test: Szkic › Wymiaruj automatycznie › Zwymiaruj wszystko: Szkic Linia: a rectangle, every size given a dimension - sizes 8 → 12; Undo takes it back |
+| 169 | szkic | Wielokąt › Trójkąt | `polygon-3` | 4 | działa | Test: Szkic › Wielokąt › Trójkąt: Szkic Wielokąt: two clicks - curves -1 → 3; Undo takes it back |
+| 170 | szkic | Wielokąt › Kwadrat | `polygon-4` | 4 | działa | Test: Szkic › Wielokąt › Kwadrat: Szkic Wielokąt: two clicks - curves -1 → 4; Undo takes it back |
+| 171 | szkic | Wielokąt › Pięciokąt | `polygon-5` | 4 | działa | Test: Szkic › Wielokąt › Pięciokąt: Szkic Wielokąt: two clicks - curves -1 → 5; Undo takes it back |
+| 172 | szkic | Wielokąt › Sześciokąt | `polygon-6` | 4 | działa | Test: Szkic › Wielokąt › Sześciokąt: Szkic Wielokąt: two clicks - curves -1 → 6; Undo takes it back |
+| 173 | szkic | Wielokąt › Ośmiokąt | `polygon-8` | 4 | działa | Test: Szkic › Wielokąt › Ośmiokąt: Szkic Wielokąt: two clicks - curves -1 → 8; Undo takes it back |
+| 174 | szkic | Wielokąt › Wpisany | `polygon-inscribed` | 4 | działa | Test: Szkic › Wielokąt › Wpisany: Szkic Wielokąt: two clicks - curves -1 → 8; Undo takes it back |
+| 175 | szkic | Wielokąt › Opisany | `polygon-circumscribed` | 4 | działa | Test: Szkic › Wielokąt › Opisany: Szkic Wielokąt: two clicks - curves -1 → 8; Undo takes it back |
+| 176 | szkic | Wielokąt › Krawędź | `polygon-edge` | 4 | działa | Test: Szkic › Wielokąt › Krawędź: Szkic Wielokąt: two clicks - curves -1 → 8; Undo takes it back |
+| 177 | szkic | Tekst | `text` | 4 | działa | Test: Szkic › Tekst: Szkic Tekst: a click, AB typed, Enter - curves -1 → 15; Undo takes it back |
+| 178 | szkic | Spirala | `spiral` | 4 | działa | Test: Szkic › Spirala: Szkic Linia: as given, OK - curves -1 → 1; Undo takes it back |
+| 179 | szkic | Punkty z listy | `pointsList` | 4 | działa | Test: Szkic › Punkty z listy: Szkic Linia: OK, a CSV file of 4 points picked in the file window - curves -1 → 1; Undo takes it back |
+| 180 | szkic | Projekt › Rzutuj krawędzie | `project-edges` | 4 | poprawione | poprawione: opis „edges and curves tapped” → „krawędzie i krzywe wskazane kliknięciem”. Test: Szkic › Projekt › Rzutuj krawędzie: Szkic Projekt: an edge of the box tapped - curves -1 → 1; Undo takes it back |
+| 181 | szkic | Projekt › Sylwetka | `project-silhouette` | 4 | działa | Test: Szkic › Projekt › Sylwetka: Szkic Sylwetka: the box tapped - curves -1 → 4; Undo takes it back |
+| 182 | szkic | Odsuń krawędź | `offset` | 4 | działa | Test: Szkic › Odsuń krawędź: Szkic Odsuń krawędź: a rectangle's side tapped, Enter - curves 4 → 8; Undo takes it back |
+| 183 | szkic | Wypełnij wzorem | `fill` | 4 | działa | Test: Szkic › Wypełnij wzorem: Szkic Wypełnij wzorem: inside a rectangle tapped - curves 4 → 33; Undo takes it back |
+| 184 | szkic | Zaokrąglenie › Zaokrąglenie (okrągłe) | `fillet-round` | 4 | poprawione | poprawione: promień wpisany z klawiatury po kliknięciu narożnika trafia do pola (wcześniej przy włączonej klawiaturze ekranowej cyfry nie trafiały nigdzie, a Enter uruchamiał narzędzie od nowa i zaokrąglenie przepadało). Test: Szkic › Zaokrąglenie › Zaokrąglenie (okrągłe): Szkic Zaokrąglenie: a rectangle's corner tapped, 1 typed, Enter - curves 4 → 5; Undo takes it back |
+| 185 | szkic | Zaokrąglenie › Fazowanie (proste) | `fillet-chamfer` | 4 | poprawione | poprawione: jak 184 – odległość fazy wpisana z klawiatury trafia do pola. Test: Szkic › Zaokrąglenie › Fazowanie (proste): Szkic Fazowanie: a rectangle's corner tapped, 1 typed, Enter - curves 4 → 5; Undo takes it back |
+| 186 | szkic | Lustro | `mirror` | 4 | działa | Test: Szkic › Lustro: Szkic Lustro: a line, then the line to flip it across - curves 2 → 3; Undo takes it back |
+| 187 | szkic | Przytnij › Wytnij | `trim-cut` | 4 | działa | Test: Szkic › Przytnij › Wytnij: Szkic Przytnij: two crossing lines, one's end tapped - the curves changed; Undo takes it back |
+| 188 | szkic | Przytnij › Połącz linie | `trim-join` | 4 | działa | Test: Szkic › Przytnij › Połącz linie: Szkic Przytnij: two lines in line, one tapped - curves 2 → 1; Undo takes it back |
+| 189 | szkic | Wyrównaj | `align` | 4 | działa | Test: Szkic › Wyrównaj: Szkic Wyrównaj: the line to move, then the one to line up with - the curves changed; Undo takes it back |
+| 190 | szkic | Przedłuż | `extend` | 4 | działa | Test: Szkic › Przedłuż: Szkic Przedłuż: a line's end, then the line to reach - sizes 2 → 3; Undo takes it back |
+| 191 | szkic | Podziel › Podziel (w połowie) | `split-middle` | 4 | działa | Test: Szkic › Podziel › Podziel (w połowie): Szkic Podziel: a line tapped - curves 1 → 2; Undo takes it back |
+| 192 | szkic | Podziel › Przerwij w punkcie | `split-point` | 4 | działa | Test: Szkic › Podziel › Przerwij w punkcie: Szkic Przerwij w punkcie: a line tapped where to break it - curves 1 → 2; Undo takes it back |
+| 193 | szkic | Przerwij | `break` | 4 | działa | Test: Szkic › Przerwij: Szkic Przerwij: two crossing lines, one tapped - curves 2 → 3; Undo takes it back |
+| 194 | szkic | Połącz | `join` | 4 | poprawione | poprawione: „Połącz” nie było na dolnej linii szkicu (brak w grupie Modyfikuj) – dodane. Test: Szkic › Połącz: Szkic Połącz: two lines in line, one tapped - curves 2 → 1; Undo takes it back |
+| 195 | szkic | Zamknij szczeliny | `closeGaps` | 4 | działa | Test: Szkic › Zamknij szczeliny: Szkic: two lines whose ends miss by about 2 mm, gaps up to 3 mm, OK - sizes 1 → 2; Undo takes it back |
+| 196 | szkic | Odsuń boki | `offsetSides` | 4 | działa | Test: Szkic › Odsuń boki: Szkic Linia: a rectangle's side picked, each side 2 mm, OK - curves 4 → 8; Undo takes it back |
+| 197 | szkic | Przesuń/obróć | `move` | 4 | działa | Test: Szkic › Przesuń/obróć: Szkic Przesuń: a line tapped, ΔX 10, Zastosuj - the curves changed; Undo takes it back |
+| 198 | szkic | Obróć wokół | `rotate` | 4 | działa | Test: Szkic › Obróć wokół: Szkic Obróć wokół: a line, the point to turn it about, 30 typed - sizes 1 → 0; Undo takes it back |
+| 199 | szkic | Skaluj | `scale` | 4 | działa | Test: Szkic › Skaluj: Szkic Skaluj: a line tapped, factor 2 - the curves changed; Undo takes it back |
+| 200 | szkic | Szyk › Liniowy | `patternLinear` | 4 | działa | Test: Szkic › Szyk › Liniowy: Szkic Szyk – liniowy: a line tapped, Enter - curves 1 → 3; Undo takes it back |
 | 201 | szkic | Szyk › Kołowy | `patternCircular` | 5 | — | |
 | 202 | szkic | Szyk wzdłuż ścieżki | `patternPath` | 5 | — | |
 | 203 | szkic | Usuń | `delete` | 5 | — | |
