@@ -422,7 +422,7 @@ sketch. A sketch stays in view until every region of it is used.
   and the hole has the right sizes, right through or to a depth. **All bodies**
   (shown when the project has more than one body) drills on into every body in
   the hole's way too: parts stacked on each other get one hole through them
-  all. Each size can
+  all, and a pattern of such a hole drills every copy through them all. Each size can
   be typed over (a printer that makes holes tight wants a few tenths more).
   Drag its dot to move it: it catches on the middle of the face and on the
   centre of a round edge (a boss) and stays there; anywhere else, type its two

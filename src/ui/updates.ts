@@ -17,6 +17,33 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-16",
+    added: [
+      "A pattern of a hole made with All bodies drills every copy through all the bodies in its way. Before, only the first part was drilled.",
+      "Scaling a big curved body evenly is quick: making it smaller, or the same size, is as fast as moving it. One heavy body went from 40 seconds to under a tenth of a second.",
+      "Text and other curved shapes can be scaled by different amounts along X, Y and Z, and keep their exact shape. So can a turned shaft with steps.",
+      "Wrap with a sketch exactly as long as the way round closes into a band.",
+      "Small text (3 to 5 mm) engraved into a big plate is made. It was refused for the very short pieces some fonts have in their letters.",
+    ],
+    fixed: [
+      "A Union that came back as only one of its bodies is put right: the bodies are joined one by one and each join is checked for a possible size. Intersect and Hole results are checked the same way.",
+      "A hollowed loft comes out the same every time it is built. A lip in its opening could come out with two different sizes.",
+      "A very big or very detailed body exports a print file that the app can open again.",
+      "Pushing a flat face past the far side of its body says so, instead of taking the body away without a word. A pocket's floor pushed down to the bottom still opens it right through.",
+      "A pocket, a flat or a post moved as a group could leave slivers where a face that was not picked ran into it. Such a move now asks you to pick those faces too.",
+      "Deleting a post with a hole down it no longer leaves a plug where the hole was.",
+      "A boss or snap hook put where solid material already fills its place says so instead of doing nothing. A boss wider than its face all round asks for a smaller diameter. A boss whose side just touches a wall comes out as one sound solid.",
+      "A hole as wide as the face it goes into, such as a large hole in the end of a threaded rod, says so in plain words.",
+      "A hole pattern copy that lands beside the part no longer dents it, and a pattern whose copies only just touch says so. A spacing too small to tell the copies apart is refused in plain words.",
+      "Split on an open surface asks you to give it a thickness first. A split along the very edge of a hole warns that a piece is left joined along a line.",
+      "The bottom of a block with every edge rounded can be pulled down to make it taller, and a block's top can be pushed down beside a ball standing in it.",
+      "A revolve angle that a formula works out a hair off 360 degrees makes a clean whole turn.",
+      "Joining a tiny part to a huge one no longer loses material in a hidden repair.",
+      "An old project whose imported body is made of pieces that run into each other: Combine says so and asks you to bring the file in again.",
+      "Wrap says plainly when its round face has since been tapered. Connect with a Size of 0 says the Size must be more than 0.",
+    ],
+  },
+  {
     date: "2026-12-15",
     added: [
       "Hole has a new switch, All bodies: the hole drills on through every body in its way. Three parts stacked get one hole through them all, lined up, as one step to move or resize. It shows on the line when the project has more than one body. This was u/DeadNightShiftNerd's idea on Reddit.",
