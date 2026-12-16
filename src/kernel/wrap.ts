@@ -2,7 +2,7 @@
 // faces they land on, the faces split along them) and Wrap & Emboss (a sketch's
 // shapes wrapped round a round face, raised from it or sunk into it).
 
-import { cast, draw, getOC, makeCompound, makeLine, makeVertex, type Drawing, type Edge, type Face, type Shape3D } from "replicad";
+import { cast, draw, drawRectangle, getOC, makeCompound, makeLine, makeVertex, type Drawing, type Edge, type Face, type Shape3D } from "replicad";
 import type { Vec3 } from "../doc/types";
 import { add, cross, dist, dot, norm, scale, sub } from "../geom";
 import { cylinderOf } from "./faceEdit";
@@ -157,7 +157,7 @@ function splitFaces(body: Shape3D, edges: Edge[]): Shape3D {
  * on a plane along the face's axis (touching it, or anywhere beside it): where
  * the plane is nearest the axis is where the wrap starts from.
  */
-export function wrapOnto(body: Shape3D, round: Face, src: Src, height: number): Shape3D {
+export function wrapOnto(body: Shape3D, round: Face, src: Src, height: number, band = false): Shape3D {
   if (Math.abs(height) < 1e-6) throw new Error("Height is zero");
   const cy = cylinderOf(round);
   if (!cy) throw new Error("Wrap goes on a round face (a cylinder)");
@@ -208,18 +208,31 @@ export function wrapOnto(body: Shape3D, round: Face, src: Src, height: number): 
     const loops = [face.clone().outerWire(), ...face.clone().innerWires()].map((w) => chain(w.edges as Edge[]));
     const all = loops.flat().flatMap((e) => [0, 0.5, 1].map((t) => map(e.at(t))[0]));
     const [lo, hi] = [Math.min(...all), Math.max(...all)];
-    if (hi - lo > 2 * Math.PI * r - 1e-6) throw new Error("The sketch is longer than the way round the face");
-    const shift = lo < 0 ? 2 * Math.PI * r : 0;
+    // (`band`, in steps made from now on: a sketch exactly the way round long, to a millionth of a mm, closes into a
+    // band. It was refused as longer than the way round.)
+    const C = 2 * Math.PI * r;
+    const whole = band && Math.abs(hi - lo - C) <= 1e-6;
+    if (hi - lo > C - 1e-6 && !whole) throw new Error("The sketch is longer than the way round the face");
+    const shift = lo < 0 ? C : 0;
+    // (A whole band: its length made the way round exactly, so its two ends meet.)
+    const k = whole ? C / (hi - lo) : 1;
     const m = (p: Vec3): [number, number] => {
       const q = map(p);
-      return [q[0] + shift, q[1]];
+      return [whole ? lo + shift + (q[0] - lo) * k : q[0] + shift, q[1]];
     };
     const drawings = loops.map((loop) => loopDrawing(loop, m));
     let dr = drawings[0];
     for (const h of drawings.slice(1)) dr = dr.cut(h);
-    const sk = dr.sketchOnFace(round, "original") as unknown as { faces?: () => Face; face?: () => Face };
-    const onFace = sk.faces ? sk.faces() : sk.face!();
-    solids.push(thicken(onFace, height, cy));
+    // A whole band in two halves, each half the way round, joined: wrapped in one piece its ends met in slivers.
+    const zl = Math.min(...loops.flat().flatMap((e) => [0, 0.5, 1].map((t) => map(e.at(t))[1])));
+    const zh = Math.max(...loops.flat().flatMap((e) => [0, 0.5, 1].map((t) => map(e.at(t))[1])));
+    const half = (a: number) => drawRectangle(C / 2, zh - zl + 2).translate(a + C / 4, (zl + zh) / 2);
+    const parts = whole ? [dr.intersect(half(lo + shift)), dr.intersect(half(lo + shift + C / 2))] : [dr];
+    const made = parts.map((d) => {
+      const sk = d.sketchOnFace(round, "original") as unknown as { faces?: () => Face; face?: () => Face };
+      return thicken(sk.faces ? sk.faces() : sk.face!(), height, cy);
+    });
+    solids.push(made.length > 1 ? (made[0].fuse(made[1]) as Shape3D) : made[0]);
   }
   let out = body;
   for (const s of solids) out = (height > 0 ? out.fuse(s) : out.cut(s)) as Shape3D;
