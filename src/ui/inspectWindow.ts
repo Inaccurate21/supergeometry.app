@@ -139,7 +139,8 @@ export async function showInterference(app: AppContext): Promise<void> {
   }
   if (win !== w) return;
   w.lastElementChild!.remove();
-  const name = (id: string) => app.result?.bodies.find((b) => b.id === id)?.name ?? id;
+  // (A name given by the person as it is; the app's own "Body 1" in the person's language - the line is two names in one.)
+  const name = (id: string) => app.store.doc.names?.[id] ?? tr(app.result?.bodies.find((b) => b.id === id)?.name ?? id);
   if (!pairs.length) {
     w.append(el("div", "inspect-ok", tr("No bodies run into each other.")));
     return;

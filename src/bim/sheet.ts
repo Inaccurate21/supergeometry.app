@@ -181,7 +181,8 @@ function render(app: AppContext, paper: HTMLElement, rows: PartRow[]): void {
   // ---- Parts list
   paper.append(el("h2", "bim-h", "1. Parts list"));
   const missing = rows.filter((r) => r.mass === undefined).length;
-  if (missing) paper.append(el("div", "bim-warn", `${missing === 1 ? "1 body has" : `${missing} bodies have`} no material yet: no mass for ${missing === 1 ? "it" : "them"}. Give each body a material in BIM - Materials.`));
+  // (One whole sentence each, so it goes into another language whole - not "no mass for it" left over.)
+  if (missing) paper.append(el("div", "bim-warn", missing === 1 ? "1 body has no material yet: no mass for it. Give each body a material in BIM - Materials." : `${missing} bodies have no material yet: no mass for them. Give each body a material in BIM - Materials.`));
   const u = UNIT_LABEL[units()];
   const t = el("table", "bim-table");
   const hr = el("tr", "");

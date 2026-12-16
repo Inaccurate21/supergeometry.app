@@ -646,7 +646,7 @@ export class SelectTool implements Tool {
       if (this.app.saveSelectionSet) rows.push({ label: "Create Selection Set", run: () => void this.app.saveSelectionSet!() });
       // Two bodies or more: renamed together (a pattern, numbers, find and replace).
       const many = bodiesOf(this.app.selection);
-      if (many.length > 1 && this.app.renameBodies) rows.push({ label: `${tr("Rename")} ${many.length} ${tr("bodies")}…`, run: () => void this.app.renameBodies!(many), demo: "renameBodies" });
+      if (many.length > 1 && this.app.renameBodies) rows.push({ label: tr("Rename {0} bodies…").replace("{0}", String(many.length)), run: () => void this.app.renameBodies!(many), demo: "renameBodies" });
       // A body picked: its file, straight from here (a hold on a phone).
       const bodies = bodiesOf(this.app.selection);
       if (bodies.length && this.app.exportPicked)

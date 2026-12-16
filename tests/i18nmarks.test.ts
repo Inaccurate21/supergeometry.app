@@ -19,4 +19,12 @@ check("...and a flange's", tr("A flange goes on a straight edge") === "Kołnierz
 check("Surface Texture: tap the model", tr("Surface Texture: tap the model") === "Chropowatość: kliknij model", tr("Surface Texture: tap the model"));
 check("Rotate Around Axis: tap the model", tr("Rotate Around Axis: tap the model") === "Obróć wokół osi: kliknij model", tr("Rotate Around Axis: tap the model"));
 check("Finish picking first: On face", tr("Finish picking first: On face") === "Najpierw dokończ wybieranie: Na ścianie", tr("Finish picking first: On face"));
+// The Technical Sheet's warning and total (tool tests, batch 3): whole sentences, the counts in Polish.
+check("sheet: 3 bodies without a material", tr("3 bodies have no material yet: no mass for them. Give each body a material in BIM - Materials.").startsWith("3 bryły nie mają jeszcze materiału, więc nie mają masy"), tr("3 bodies have no material yet: no mass for them. Give each body a material in BIM - Materials."));
+check("sheet: 5 parts", tr("5 parts") === "5 części", tr("5 parts"));
+check("sheet: 2 parts", tr("2 parts") === "2 części", tr("2 parts"));
+// Renaming several bodies (tool tests, batch 3): the counts in Polish.
+check("rename: Zmień nazwy 2 brył…", tr("Rename {0} bodies…").replace("{0}", "2") === "Zmień nazwy 2 brył…", tr("Rename {0} bodies…"));
+check("rename: 1 body", tr("Rename 1 body") === "Zmień nazwę 1 bryły");
+check("search: what 2D drafting is for", tr("2D drafting with layers") !== "2D drafting with layers");
 done();

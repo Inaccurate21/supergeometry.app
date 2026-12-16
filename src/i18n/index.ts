@@ -197,9 +197,12 @@ export function says(shown: string | null | undefined, en: string, start = false
 
 // ------------------------------------------------------------ the page
 
-const ATTRS = ["title", "placeholder", "aria-label", "alt"];
+// (data-placeholder: the placeholder of the app's own text fields - see ui/textField.ts.)
+const ATTRS = ["title", "placeholder", "data-placeholder", "aria-label", "alt"];
 /** What is not translated: what the person typed, code, and anything marked no-tr. */
-const SKIP = "script, style, textarea, input, code, kbd, [contenteditable=''], [contenteditable='true'], #project-name, .no-tr";
+// (The app's own text fields are contenteditable "plaintext-only": what is typed in them is the person's, never
+// translated - "Line" typed into the search box stays "Line".)
+const SKIP = "script, style, textarea, input, code, kbd, [contenteditable=''], [contenteditable='true'], [contenteditable='plaintext-only'], #project-name, .no-tr";
 
 function textNode(n: Text): void {
   const p = n.parentElement;
@@ -221,7 +224,7 @@ function attrs(e: Element): void {
 /** An element and all in it. (Titles and placeholders are translated everywhere, typed text never.) */
 function element(root: Element): void {
   attrs(root);
-  for (const e of root.querySelectorAll("[title], [placeholder], [aria-label], [alt]")) attrs(e);
+  for (const e of root.querySelectorAll("[title], [placeholder], [data-placeholder], [aria-label], [alt]")) attrs(e);
   if (root.closest(SKIP)) return;
   const walk = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
     acceptNode: (n) => (n.nodeType === 1 ? ((n as Element).matches(SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP) : NodeFilter.FILTER_ACCEPT),

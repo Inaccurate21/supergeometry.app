@@ -73,6 +73,9 @@ export function openConfigurations(host: ConfigHost): void {
     if (e.key === "Escape") close();
   });
   document.body.append(back);
+  // (The keys in the window from the start: Esc closes it before anything in it is touched.)
+  box.tabIndex = -1;
+  box.focus({ preventScroll: true });
   open = back;
   const sizes = new Map<string, { volume: number; bodies: number } | string>();
   let stepsOf: string | null = null;

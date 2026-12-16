@@ -100,6 +100,8 @@ export function openScripts(host: ScriptsHost): void {
   });
   // Tab puts in two spaces (it would leave the box).
   code.addEventListener("keydown", (e) => {
+    // (Keys typed are the script's, not the app's shortcuts - but Esc closes the window, as in any other.)
+    if (e.key === "Escape") return;
     e.stopPropagation();
     if (e.key === "Tab") {
       e.preventDefault();
@@ -162,6 +164,8 @@ export function openScripts(host: ScriptsHost): void {
       out.textContent = err instanceof Error ? err.message : String(err);
     }
     runBtn.disabled = false;
+    // (Turned off while it ran, the button lost the keys: given back, so Esc still closes the window.)
+    if (back.isConnected) runBtn.focus({ preventScroll: true });
   };
   box.append(head, pick, code, help, out, row);
   back.append(box);

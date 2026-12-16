@@ -14,7 +14,9 @@ export const word = (page, name) => page.locator("button.sn-word:visible", { has
 /** Down the bottom line's menus: Utwórz › Bryły podstawowe › Walec. */
 export async function menu(page, ...path) {
   for (const n of path) {
-    await click(page, word(page, n));
+    // (Więcej is the button at the line's end, the rest of the tools behind it.)
+    const end = page.locator("button.sn-end-btn:visible", { hasText: /^\s*Więcej\s*$/ }).first();
+    await click(page, n === "Więcej" && !(await word(page, n).count()) ? end : word(page, n));
     await sleep(380);
   }
 }
@@ -44,7 +46,13 @@ export const shown = (page) =>
       line: [...document.querySelectorAll(".sn-tag, .sn-line, .sn-sheet")].filter(vis).map((n) => n.innerText.replace(/\s+/g, " ").trim()).join(" | "),
       box: [...document.querySelectorAll(".dim-widget")].filter(vis).map((n) => n.innerText.replace(/\s+/g, " ").trim()).join(" | "),
       // A tool's own floating window (Infill, Surface Texture, Print Orientation, Laser / Cut Layout...).
-      win: [...document.querySelectorAll(".inspect-win")].filter(vis).map((n) => n.innerText.replace(/\s+/g, " ").trim()).join(" | "),
+      win: [...document.querySelectorAll(".inspect-win, .sel-filter, .calc, .measure-card")].filter(vis).map((n) => n.innerText.replace(/\s+/g, " ").trim()).join(" | "),
+      // A page over the whole screen (the Technical Sheet, 2D drafting, Render...): a layer of the body, fixed, most
+      // of the screen.
+      page: [...document.body.children]
+        .filter((n) => vis(n) && getComputedStyle(n).position === "fixed" && !n.querySelector("canvas#viewport, #panel"))
+        .filter((n) => { const r = n.getBoundingClientRect(); return r.width > innerWidth * 0.6 && r.height > innerHeight * 0.6; })
+        .map((n) => n.innerText.replace(/\s+/g, " ").trim()).join(" | "),
     };
   });
 
@@ -62,10 +70,32 @@ export function english(s) {
 export async function calm(page) {
   // (A tool's floating window is closed by its ×: Esc leaves it, as it leaves the Filter window.)
   for (let i = 0; i < 3; i++) {
-    const x = page.locator(".inspect-win:visible .sel-filter-head .sel-filter-btn").first();
+    const x = page.locator(".sel-filter:visible .sel-filter-head .sel-filter-btn, .calc:visible .calc-x", { hasText: /^\s*×?\s*$/ }).first();
     if (!(await x.count())) break;
     await click(page, x).catch(() => {});
     await sleep(200);
+  }
+  // (The web window by its ×, a page over the whole screen by its Zamknij, 2D drafting left for 3D by the 3D button.)
+  for (const sel of [".web-win:visible .web-bar button:last-child", ".bim-sheet:visible .bim-sheet-bar button:last-child", ".dialog:visible .library-close"]) {
+    const x = page.locator(sel).first();
+    if (await x.count()) await click(page, x).catch(() => {});
+  }
+  // (Two switches then: the app's, under the 2D page, and the 2D page's own - the one in sight is clicked.)
+  // (A sketch left open: Wyjdź - Esc only ends the tool in it.)
+  // (Its tool ended by the tick first, when Esc leaves it on.)
+  for (let i = 0; i < 3 && (await st(page)).tool === "sketch"; i++) {
+    await page.keyboard.press("Escape");
+    await sleep(300);
+    const out = page.locator("button.sn-exit:visible, button.sn-done:visible").first();
+    if (await out.count()) await click(page, out).catch(() => {});
+    await sleep(900);
+  }
+  const d3 = page.locator(".mode-switch.is-2d:visible button.mode-3d");
+  for (let i = (await d3.count()) - 1; i >= 0; i--) {
+    if (await click(page, d3.nth(i)).then(() => true, () => false)) {
+      await sleep(800);
+      break;
+    }
   }
   for (let i = 0; i < 3; i++) {
     const c = page.locator(".dialog button:visible", { hasText: /^\s*(Anuluj|Zamknij)\s*$/ }).first();
@@ -148,9 +178,15 @@ const PL_WORDS = new Set(
     .flatMap((v) => String(v).split(/[^\p{L}]+/u))
     .filter((w) => w.length > 2),
 );
-const polish = (w) => w.split(/[^\p{L}]+/u).filter(Boolean).every((x) => PL_WORDS.has(x) && !/^(the|and|of|to|with|from)$/i.test(x));
+// (Most of its words the app's Polish - "1 para nachodzi na siebie..." put together from Polish pieces - is not English
+// left in; "Obrót Around Axis: kliknij model" is.)
+const polish = (w) => {
+  const ws = w.split(/[^\p{L}]+/u).filter(Boolean);
+  const pl = ws.filter((x) => PL_WORDS.has(x) && !/^(the|and|of|to|with|from)$/i.test(x)).length;
+  return ws.length > 0 && (pl === ws.length || (ws.length >= 5 && pl / ws.length >= 0.8));
+};
 export async function englishShown(page, before, s) {
   const was = new Set(before);
-  const all = [s.dialog, s.panel, s.hint, s.subject, s.line, s.box, s.win].join(" | ");
+  const all = [s.dialog, s.panel, s.hint, s.subject, s.line, s.box, s.win, s.page].join(" | ");
   return (await missed(page)).filter((w) => !was.has(w) && w.length > 3 && all.includes(w) && !polish(w));
 }

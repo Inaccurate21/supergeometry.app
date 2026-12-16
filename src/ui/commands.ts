@@ -194,12 +194,13 @@ export function openCommandSearch(offered: () => ToolItem[], main: () => ToolIte
       forFrom = -1;
       how.clear();
     } else {
-      const named = items
+      const scored = items
         // (By its name as shown - Polish too - or as written in the code.)
         .map((x) => ({ x, s: Math.max(score(q, tr(x.label)) ?? -Infinity, score(q, x.label) ?? -Infinity, (score(q, x.path.split(" › ").map((w) => tr(w)).join(" › ")) ?? -Infinity) - 2, (score(q, x.path) ?? -Infinity) - 2) }))
         .filter((r) => r.s > -Infinity)
-        .sort((a, b) => Number(!!a.x.item.disabled) - Number(!!b.x.item.disabled) || b.s - a.s || a.x.path.length - b.x.path.length)
-        .map((r) => r.x);
+        .sort((a, b) => Number(!!a.x.item.disabled) - Number(!!b.x.item.disabled) || b.s - a.s || a.x.path.length - b.x.path.length);
+      const named = scored.map((r) => r.x);
+      const scoreOf = new Map(scored.map((r) => [r.x, r.s]));
       // By what it is for ("otwór": every tool that makes a hole), each tool once.
       const want = purposeTools(q);
       const seen = new Set<string>();
@@ -210,8 +211,14 @@ export function openCommandSearch(offered: () => ToolItem[], main: () => ToolIte
       how.clear();
       for (const x of forIt) how.set(x, want.get(x.label.toLowerCase())!.how);
       if (forIt.length) {
-        const top = named.filter((x) => !seen.has(x.label.toLowerCase())).slice(0, forIt.length > 8 ? 3 : 5);
-        shown = [...top, ...forIt].slice(0, 24);
+        // (The best match by name first even when it is one of the tools for it too - "Szkic" typed: Sketch, not
+        // whatever else has those letters; the other names only when they match about as well, not by a few
+        // scattered letters.)
+        const best = named[0];
+        const bestS = best ? scoreOf.get(best)! : 0;
+        const first = best && seen.has(best.label.toLowerCase()) ? [best] : [];
+        const top = [...first, ...named.filter((x) => !seen.has(x.label.toLowerCase()) && scoreOf.get(x)! >= bestS - 6).slice(0, forIt.length > 8 ? 3 : 5)];
+        shown = [...top, ...forIt.filter((x) => !first.includes(x))].slice(0, 24);
         forFrom = top.length;
         forHead = purposesFor(q).map((p) => tr(p.name)).join(" · ");
       } else {

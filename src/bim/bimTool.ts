@@ -10,6 +10,7 @@ import { bodyColor } from "../doc/types";
 import { colorOf } from "../doc/madeFrom";
 import type { BodyProps } from "../kernel/protocol";
 import { el } from "../ui/ui";
+import { tr } from "../i18n";
 import { caretToEnd, textField } from "../ui/textField";
 import { icons } from "../ui/icons";
 import type { ToolPointer } from "../view/input";
@@ -246,7 +247,7 @@ export class BimTool implements Tool {
       const dot = el("span", "bim-swatch");
       dot.style.background = bodyColor(colorOf(doc, b.id)) ?? "#b9bec7";
       const text = el("span", "bim-body-text");
-      text.append(el("span", "bim-body-name", `${i + 1}. ${doc.names?.[b.id] ?? b.name}`), el("span", "bim-sub", m ? m.name : "No material yet"));
+      text.append(el("span", "bim-body-name", `${i + 1}. ${doc.names?.[b.id] ?? tr(b.name)}`), el("span", "bim-sub", m ? m.name : "No material yet"));
       const mass = el("span", "bim-mass", m && p ? fmtMass(massOf(m, p.volume)) : p ? fmtVolume(p.volume) : "");
       row.append(dot, text, mass);
       row.addEventListener("click", () => {

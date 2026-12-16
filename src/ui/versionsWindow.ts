@@ -55,6 +55,9 @@ export async function openVersions(host: VersionsHost): Promise<void> {
   back.addEventListener("pointerdown", (e) => e.target === back && close());
   box.addEventListener("keydown", (e) => e.key === "Escape" && close());
   document.body.append(back);
+  // (The keys in the window from the start: Esc closes it before anything in it is touched, as the other windows.)
+  box.tabIndex = -1;
+  box.focus({ preventScroll: true });
 
   const btn = (label: string, run: () => void) => {
     const b = document.createElement("button");

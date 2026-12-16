@@ -3041,7 +3041,7 @@ export class App implements AppContext {
     if (!list.length) return void this.ui.toast("No bodies to rename");
     const names = list.map((id) => this.store.doc.names[id] ?? this.view.body(id)!.name);
     const v = await this.ui.dialog(
-      `${tr("Rename")} ${list.length} ${tr(list.length === 1 ? "body" : "bodies")}`,
+      list.length === 1 ? tr("Rename 1 body") : tr("Rename {0} bodies").replace("{0}", String(list.length)),
       [
         { key: "pattern", label: "New name ({name} the name now, {n} a number)", value: "{name}" },
         { key: "start", label: "Numbers from", value: "1" },
@@ -3050,7 +3050,8 @@ export class App implements AppContext {
         { key: "find", label: "Find in the names", value: "" },
         { key: "replace", label: "Replace with", value: "" },
       ],
-      `${tr("Now")}: ${names.slice(0, 3).join(", ")}${names.length > 3 ? "…" : ""}`,
+      // (The names as the Browser shows them: the app's own "Body 1" in the person's language; what is kept is unchanged.)
+      `${tr("Now")}: ${names.slice(0, 3).map((n, i) => (this.store.doc.names[list[i]] ? n : tr(n))).join(", ")}${names.length > 3 ? "…" : ""}`,
     );
     if (!v) return;
     const next = newNames(names, { pattern: v.pattern, start: Number(v.start) || 0, step: Number(v.step) || 1, digits: Number(v.digits) || 1, find: v.find, replace: v.replace });
@@ -3518,6 +3519,12 @@ export class App implements AppContext {
       if (!(e.target as HTMLElement).closest("#file-menu, #file-btn")) menu.hidden = true;
       if (!(e.target as HTMLElement).closest("#more-menu, #more-btn")) more.hidden = true;
     });
+    // (Esc closes them too, as it closes every other menu - only that, while one is open.)
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || (menu.hidden && more.hidden)) return;
+      menu.hidden = more.hidden = true;
+      e.stopPropagation();
+    }, true);
     const item = (id: string, fn: () => void) =>
       on(id, () => {
         menu.hidden = true;

@@ -8167,5 +8167,20 @@
  "of the body": "bryły",
  "It goes into the STL and 3MF files; the solid itself is not changed.": "Trafia do plików STL i 3MF; sama bryła się nie zmienia.",
  "On the body": "Na bryle",
- "triangles": "trójkątów"
+ "triangles": "trójkątów",
+ "1 body has no material yet: no mass for it. Give each body a material in BIM - Materials.": "1 bryła nie ma jeszcze materiału, więc nie ma masy. Nadaj każdej bryle materiał w BIM - Materiały.",
+ "{0} bodies have no material yet: no mass for them. Give each body a material in BIM - Materials.": "{0} {#0:bryła nie ma|bryły nie mają|brył nie ma} jeszcze materiału, więc nie {#0:ma|mają|mają} masy. Nadaj każdej bryle materiał w BIM - Materiały.",
+ "1 part": "1 część",
+ "{0} parts": "{0} {#0:część|części|części}",
+ "2. Materials": "2. Materiały",
+ "Add a size": "Dodaj wymiar",
+ "(unsaved)": "(niezapisany)",
+ "2D drafting with layers": "Rysunek 2D z warstwami",
+ "lines, arcs, layers, commands typed by name": "linie, łuki, warstwy, polecenia wpisywane nazwą",
+ "views of the 3D model": "widoki modelu 3D",
+ "a profile for a 3D body": "profil bryły 3D",
+ "Rename {0} bodies…": "Zmień nazwy {0} brył…",
+ "Rename 1 body": "Zmień nazwę 1 bryły",
+ "Rename {0} bodies": "Zmień nazwy {0} brył",
+ "Now": "Teraz"
 }

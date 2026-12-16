@@ -12,7 +12,7 @@ Razem: **382** pozycji, **8** partii.
 |---|---|---|---|
 | 1 | 1–50 | działa 43, poprawione 7, nie działa 0 (`tests/browser/tools-01.real.mjs`: 50/50) | 81e260d |
 | 2 | 51–100 | działa 44, poprawione 6, nie działa 0 (`tests/browser/tools-02.real.mjs`: 50/50) | a41da69 |
-| 3 | 101–150 | — | |
+| 3 | 101–150 | działa 35, poprawione 13, nie działa 0, nie dotyczy 2 (`tests/browser/tools-03.real.mjs`: 50/50) | |
 | 4 | 151–200 | — | |
 | 5 | 201–250 | — | |
 | 6 | 251–300 | — | |
@@ -123,56 +123,56 @@ Razem: **382** pozycji, **8** partii.
 | 98 | 3D | Swobodna forma › Kula | `ff-sphere` | 2 | działa | Test: Swobodna forma · Nowy kształt: made (Enter, or the tick), Undo/Redo, Esc leaves nothing |
 | 99 | 3D | Swobodna forma › Walec | `ff-cylinder` | 2 | działa | Test: Swobodna forma · Nowy kształt: made (Enter, or the tick), Undo/Redo, Esc leaves nothing |
 | 100 | 3D | Swobodna forma › Torus | `ff-torus` | 2 | działa | Test: Swobodna forma · Nowy kształt: made (Enter, or the tick), Undo/Redo, Esc leaves nothing |
-| 101 | 3D | Swobodna forma › Powierzchnia | `ff-plane` | 3 | — | |
-| 102 | 3D | Swobodna forma › Swobodna ściana | `faceFreeform` | 3 | — | |
-| 103 | 3D | Swobodna forma › Połącz | `connect` | 3 | — | |
-| 104 | 3D | Więcej › Sprawdź › Właściwości fizyczne | `massProps` | 3 | — | |
-| 105 | 3D | Więcej › Sprawdź › Kolizje | `interference` | 3 | — | |
-| 106 | 3D | Więcej › Sprawdź › Łańcuch wymiarowy | `stackup` | 3 | — | |
-| 107 | 3D | Więcej › Wstaw › Obraz na płaszczyźnie | `image` | 3 | — | |
-| 108 | 3D | Więcej › Wstaw › Plik | `file` | 3 | — | |
-| 109 | 3D | Więcej › Wstaw › Projekt | `project` | 3 | — | |
-| 110 | 3D | Więcej › Wstaw › Obraz referencyjny | `refImage` | 3 | — | |
-| 111 | 3D | Więcej › Wstaw › Przeglądarka | `browser` | 3 | — | |
-| 112 | 3D | Więcej › BIM › Materiały | `bimMaterials` | 3 | — | |
-| 113 | 3D | Więcej › BIM › Arkusz techniczny | `bimSheet` | 3 | — | |
-| 114 | 3D | Więcej › BIM › Rysunki | `bimDrawings` | 3 | — | |
-| 115 | 3D | Więcej › BIM › Projektowanie 2D | `draft2d` | 3 | — | |
-| 116 | 3D | Więcej › BIM › Złożenia | `bimAssemblies` | 3 | — | |
-| 117 | 3D | Więcej › Render | `renderM` | 3 | — | |
-| 118 | 3D | Więcej › Skrypty | `scripts` | 3 | — | |
-| 119 | 3D | Więcej › Wersje | `versionsM` | 3 | — | |
-| 120 | 3D | Więcej › Konfiguracje | `configsM` | 3 | — | |
-| 121 | 3D | Widok › Widok przekroju | `section` | 3 | — | |
-| 122 | 3D | Widok › Pudełko przekroju | `sectionBox` | 3 | — | |
-| 123 | 3D | Widok › Pomiar | `measure` | 3 | — | |
-| 124 | 3D | Widok › Wymiary | `autoSizes` | 3 | — | |
-| 125 | 3D | Widok › Filtr | `selFilter` | 3 | — | |
-| 126 | 3D | Widok › Kalkulator | `calculator` | 3 | — | |
-| 127 | 3D | Widok › Zmienne | `variables` | 3 | — | |
-| 128 | 3D | Widok › Izoluj | `isolate` | 3 | — | |
-| 129 | 3D | Widok › Drukuj / Udostępnij | `printShare` | 3 | — | |
-| 130 | 3D | Projekt › Zapisz | `save` | 3 | — | |
-| 131 | 3D | Projekt › Zapisz jako… | `saveAs` | 3 | — | |
-| 132 | 3D | Projekt › Wersje | `versions` | 3 | — | |
-| 133 | 3D | Projekt › Zmień nazwy brył… | `renameBodies` | 3 | — | |
-| 134 | 3D | Projekt › Render | `render` | 3 | — | |
-| 135 | 3D | Projekt › Cofnij | `undo` | 3 | — | |
-| 136 | 3D | Projekt › Ponów | `redo` | 3 | — | |
-| 137 | 3D | Projekt › Dopasuj widok | `fit` | 3 | — | |
-| 138 | 3D | Projekt › Szukaj poleceń | `search` | 3 | — | |
-| 139 | 3D | Projekt › Rysunki | `drawings` | 3 | — | |
-| 140 | 3D | Projekt › Projektowanie 2D | `draft2dP` | 3 | — | |
-| 141 | 3D | Projekt › Arkusz techniczny | `sheet` | 3 | — | |
-| 142 | 3D | Projekt › Skróty klawiszowe | `shortcuts` | 3 | — | |
-| 143 | szkic | Zakończ szkic | `exit` | 3 | — | |
-| 144 | szkic | Zaznacz | `select` | 3 | — | |
-| 145 | szkic | Linia | `line` | 3 | — | |
-| 146 | szkic | Łuk › 3 punkty | `arc-3pt` | 3 | — | |
-| 147 | szkic | Łuk › Środek | `arc-center` | 3 | — | |
-| 148 | szkic | Łuk › Krzywa stożkowa | `arc-conic` | 3 | — | |
-| 149 | szkic | Splajn › Punkty przejścia | `spline-fit` | 3 | — | |
-| 150 | szkic | Splajn › Punkty kontrolne | `spline-control` | 3 | — | |
+| 101 | 3D | Swobodna forma › Powierzchnia | `ff-plane` | 3 | działa | Test: Swobodna forma › Powierzchnia (XY, ptaszek): Swobodna powierzchnia: on XY, the tick makes it (an open surface); Undo/Redo |
+| 102 | 3D | Swobodna forma › Swobodna ściana | `faceFreeform` | 3 | działa | Test: Swobodna forma › Swobodna ściana (górna ściana): shows "Swobodna ściana BETA / KOMÓREK W POPRZEK 5 ▾ Zaznacz wszystko Dodaj sz…"; Esc leaves nothing; a cage laid on the face; Done with nothing moved makes no step |
+| 103 | 3D | Swobodna forma › Połącz | `connect` | 3 | działa | Test: Swobodna forma › Połącz (BETA): shows "Połącz 01 BETA / Z PUNKTU DO PUNKTU PROWADNICA OPERACJA Auto ▾ WYGIĘCI…"; Esc leaves nothing; two bodies' points to join: to check deeper |
+| 104 | 3D | Więcej › Sprawdź › Właściwości fizyczne | `massProps` | 3 | działa | Test: Więcej › Sprawdź › Właściwości fizyczne: shows "Właściwości fizyczne × Bryła 1 Materiał brak (Więcej → BIM → Materiały…"; its × leaves nothing; the 20 mm box: 8000 mm³ |
+| 105 | 3D | Więcej › Sprawdź › Kolizje | `interference` | 3 | poprawione | poprawione: nazwy brył w oknie Kolizji po polsku (Bryła 1 / Bryła 2). Test: Więcej › Sprawdź › Kolizje (dwie nachodzące bryły): shows "Kolizje × Bryła 1 ↔ Bryła 2 Część wspólna 2000 mm³ Gdzie 7.5 mm, 0 mm,…"; its × leaves nothing; two boxes 15 mm apart found overlapping |
+| 106 | 3D | Więcej › Sprawdź › Łańcuch wymiarowy | `stackup` | 3 | poprawione | poprawione: „Add a size” → „Dodaj wymiar”. Test: Więcej › Sprawdź › Łańcuch wymiarowy: shows "Łańcuch wymiarowy × Każdy wymiar jak na rysunku: 50 ±0.1 · 20 +0.05/-0…"; its × leaves nothing |
+| 107 | 3D | Więcej › Wstaw › Obraz na płaszczyźnie | `image` | 3 | działa | Test: Więcej › Wstaw › Obraz na płaszczyźnie: asks the system for a file (an image); none picked here, nothing left |
+| 108 | 3D | Więcej › Wstaw › Plik | `file` | 3 | działa | Test: Więcej › Wstaw › Plik: asks the system for a file (STEP, STL, DXF, DWG...); none picked here, nothing left |
+| 109 | 3D | Więcej › Wstaw › Projekt | `project` | 3 | działa | Test: Więcej › Wstaw › Projekt: asks the system for a file (a .super project); none picked here, nothing left |
+| 110 | 3D | Więcej › Wstaw › Obraz referencyjny | `refImage` | 3 | działa | Test: Więcej › Wstaw › Obraz referencyjny: asks the system for a file (an image to draw over); none picked here, nothing left |
+| 111 | 3D | Więcej › Wstaw › Przeglądarka | `browser` | 3 | działa | Test: Więcej › Wstaw › Przeglądarka: shows "Wpisz adres strony albo słowa do wyszukania (Google) lub wklej link do…"; its × leaves nothing; no page opened (nothing sent out) |
+| 112 | 3D | Więcej › BIM › Materiały | `bimMaterials` | 3 | poprawione | poprawione: nazwy brył w oknie Materiałów po polsku. Test: Więcej › BIM › Materiały: shows "BIM / Materiały Arkusz techniczny Rysunki Złożenia…"; Esc leaves nothing |
+| 113 | 3D | Więcej › BIM › Arkusz techniczny | `bimSheet` | 3 | poprawione | poprawione: ostrzeżenie o braku materiału składane z całych zdań (z liczbą brył po polsku), „1 część”/„N części”, „2. Materiały”. Test: Więcej › BIM › Arkusz techniczny: shows "Arkusz techniczny Drukuj / PDF Lista części (CSV) Zamknij PROJEKT Bez …"; Zamknij leaves nothing; the parts list of the box, 1 part, no material yet |
+| 114 | 3D | Więcej › BIM › Rysunki | `bimDrawings` | 3 | działa | Test: Więcej › BIM › Rysunki: shows "Ustawienia rysunku Wszystko to można później zmienić we Właściwościach…"; Anuluj leaves nothing; the drawing's settings; the drawing itself in its own batch |
+| 115 | 3D | Więcej › BIM › Projektowanie 2D | `draft2d` | 3 | poprawione | poprawione: „(unsaved)” → „(niezapisany)” i opisy trybów w wyszukiwarce. Test: Więcej › BIM › Projektowanie 2D: shows "3D 2D Projektowanie 2D Warstwy Właściwości Drukuj / PDF DXF Początek R…"; the 3D switch leaves nothing; 2D drafting opened; its tools in their own batch |
+| 116 | 3D | Więcej › BIM › Złożenia | `bimAssemblies` | 3 | działa | Test: Więcej › BIM › Złożenia (BETA): shows "Złożenia BETA / Dodaj złącze…"; Esc leaves nothing |
+| 117 | 3D | Więcej › Render | `renderM` | 3 | działa | Test: Więcej › Render: shows "1920 × 1080…"; Esc leaves nothing |
+| 118 | 3D | Więcej › Skrypty | `scripts` | 3 | poprawione | poprawione: Esc zamyka okno Skryptów, także zaraz po „Uruchom” (fokus wraca na przycisk). Test: Więcej › Skrypty (przykład: Uruchom): the example script (a plate with 12 holes) made 2 step(s); Esc closes the window |
+| 119 | 3D | Więcej › Wersje | `versionsM` | 3 | poprawione | poprawione: Esc zamyka okno Wersji (okno dostaje fokus po otwarciu). Test: Więcej › Wersje: shows "Wersje Zachowaj tę wersję… Brak wersji. Zachowaj jedną przed dużą zmia…"; Esc leaves nothing |
+| 120 | 3D | Więcej › Konfiguracje | `configsM` | 3 | poprawione | poprawione: Esc zamyka okno Konfiguracji (okno dostaje fokus po otwarciu). Test: Więcej › Konfiguracje: shows "Konfiguracje Wersje części w jednym projekcie: każda z własnymi wartoś…"; Esc leaves nothing |
+| 121 | 3D | Widok › Widok przekroju | `section` | 3 | działa | Test: Widok › Widok przekroju (lewy pasek: Przekrój): shows "Przekrój / …"; Esc leaves nothing; the section tool on; its card |
+| 122 | 3D | Widok › Pudełko przekroju | `sectionBox` | 3 | działa | Test: Więcej › Pudełko przekroju: shows "Pudełko przekroju / Przesuń całe pudełko X MIN -11 mm X MAX 11 mm Y MI…"; Usuń pudełko leaves nothing; the box is gone (it stays on after Esc, until removed - as it is meant to) |
+| 123 | 3D | Widok › Pomiar | `measure` | 3 | działa | Test: Widok › Pomiar (krawędź: 20 mm): an edge of the box measured: 20 mm; Esc leaves it |
+| 124 | 3D | Widok › Wymiary | `autoSizes` | 3 | działa | Test: Widok › Wymiary (włącz, wyłącz): the box's sizes shown on the model (3 × "20 mm"), the second click hides them |
+| 125 | 3D | Widok › Filtr | `selFilter` | 3 | działa | Test: Widok › Filtr: shows "Filtr wyboru Wszystko Brak × Profil… ▾ Zapisz jako… Bryły ▲ ▼ Ściany ▲…"; its × leaves nothing |
+| 126 | 3D | Widok › Kalkulator | `calculator` | 3 | działa | Test: Widok › Kalkulator (12*3+4): typed 12*3+4, Enter: 40; its × closes it |
+| 127 | 3D | Widok › Zmienne | `variables` | 3 | działa | Test: Więcej › Zmienne: shows "Zmienne / Nowa zmienna…"; Esc leaves nothing |
+| 128 | 3D | Widok › Izoluj | `isolate` | 3 | działa | Test: Widok › Izoluj (zaznaczona bryła): two boxes, one picked and isolated (bodies 2; 1 bryła ×); to check deeper what is hidden |
+| 129 | 3D | Widok › Drukuj / Udostępnij | `printShare` | 3 | działa | Test: Więcej › Drukuj / Udostępnij: shows "Drukuj / Udostępnij Gotowe do druku: bryła jest zamknięta i pełna. Roz…"; Esc leaves nothing; the files not saved here |
+| 130 | 3D | Projekt › Zapisz | `save` | 3 | nie dotyczy | nie dotyczy: menu zamyka się i przeglądarka prosi o własne okno zapisu systemu (nie do obsłużenia przez test; sprawdzane ręcznie). Esc zamyka menu Plik (poprawione). Test: Projekt › Zapisz (Plik › Zapisz): the menu closes, the system's own save window is asked for (the browser's, not usable by a test): nothing else happens; checked by hand only |
+| 131 | 3D | Projekt › Zapisz jako… | `saveAs` | 3 | nie dotyczy | nie dotyczy: jak 130 – okno zapisu systemu, sprawdzane ręcznie. Test: Projekt › Zapisz jako… (Plik): the menu closes, the system's own save window is asked for (the browser's, not usable by a test): nothing else happens; checked by hand only |
+| 132 | 3D | Projekt › Wersje | `versions` | 3 | poprawione | poprawione: Esc zamyka okno Wersji; Esc zamyka też otwarte menu Plik / Więcej. Test: Projekt › Wersje (Plik › Wersje…): shows "Wersje Zachowaj tę wersję… Brak wersji. Zachowaj jedną przed dużą zmia…"; Esc leaves nothing |
+| 133 | 3D | Projekt › Zmień nazwy brył… | `renameBodies` | 3 | poprawione | poprawione: „Zmień nazwy 2 brył…” (liczba po polsku, w menu i w tytule okna), „Teraz: Bryła 1, Bryła 2” po polsku. Test: Projekt › Zmień nazwy brył… (dwie bryły, prawy klik): shows "Zmień nazwy 2 brył Teraz: Bryła 1, Bryła 2 Nowa nazwa ({name} obecna n…"; Anuluj leaves nothing; two bodies picked, right-click › Zmień nazwy 2 brył… |
+| 134 | 3D | Projekt › Render | `render` | 3 | działa | Test: Projekt › Render: shows "1920 × 1080…"; Esc leaves nothing; the same as 117 (Więcej › Render) |
+| 135 | 3D | Projekt › Cofnij | `undo` | 3 | działa | Test: Projekt › Cofnij (przycisk): a box made, the Undo button takes it back (its sketch and its step together) |
+| 136 | 3D | Projekt › Ponów | `redo` | 3 | działa | Test: Projekt › Ponów (przycisk): a box made, Undo, then the Redo button puts it back |
+| 137 | 3D | Projekt › Dopasuj widok | `fit` | 3 | działa | Test: Projekt › Dopasuj widok (prawy pasek: Dopasuj): zoomed out, Dopasuj brings the view back round the box (camera 432,-757,514 → 18,-39,36) |
+| 138 | 3D | Projekt › Szukaj poleceń | `search` | 3 | poprawione | poprawione: podpowiedź w polu wyszukiwania przetłumaczona; najlepsze trafienie po nazwie na pierwszym miejscu; wpisywany tekst nie jest już „tłumaczony” w polu; opisy celów po polsku. Test: Projekt › Szukaj poleceń (X, „walec”, Enter): X: the search box ("Polecenie albo do czego służy…"), "walec" lists Walec, Enter opens the first one (Walec) |
+| 139 | 3D | Projekt › Rysunki | `drawings` | 3 | poprawione | poprawione: wyszukiwanie „Rysunki” daje Rysunki na pierwszym miejscu (kolejność trafień). Test: Projekt › Rysunki (przez Szukaj poleceń): shows "Ustawienia rysunku Wszystko to można później zmienić we Właściwościach…"; Anuluj leaves nothing; found by X, the same as 114 |
+| 140 | 3D | Projekt › Projektowanie 2D | `draft2dP` | 3 | działa | Test: Projekt › Projektowanie 2D (przełącznik 2D): shows "3D 2D Projektowanie 2D Warstwy Właściwości Drukuj / PDF DXF Początek R…"; the 3D switch leaves nothing; the 2D switch in the top bar, the same as 115 |
+| 141 | 3D | Projekt › Arkusz techniczny | `sheet` | 3 | poprawione | poprawione: kolejność trafień wyszukiwania (najlepsze po nazwie pierwsze). Test: Projekt › Arkusz techniczny (przez Szukaj poleceń): shows "Arkusz techniczny Drukuj / PDF Lista części (CSV) Zamknij PROJEKT Bez …"; Zamknij leaves nothing; found by X, the same as 113 |
+| 142 | 3D | Projekt › Skróty klawiszowe | `shortcuts` | 3 | działa | Test: Projekt › Skróty klawiszowe (?): shows "Skróty klawiszowe Kliknij klawisz, by go zmienić, potem naciśnij nowy …"; Esc leaves nothing |
+| 143 | szkic | Zakończ szkic | `exit` | 3 | działa | Test: Szkic › Zakończ szkic (linia, ptaszek): a line drawn, the tick (Szkic Linia) ends the sketch: a step; Undo/Redo |
+| 144 | szkic | Zaznacz | `select` | 3 | działa | Test: Szkic › Zaznacz (linia klikana): with no tool on, a click on the line picks it (1 picked); Szkic Linia |
+| 145 | szkic | Linia | `line` | 3 | działa | Test: Szkic › Linia: Szkic Linia: 1 shape(s) drawn by 2 clicks; Undo takes it back |
+| 146 | szkic | Łuk › 3 punkty | `arc-3pt` | 3 | działa | Test: Szkic › Łuk › 3 punkty: Szkic Łuk: 1 shape(s) drawn by 3 clicks; Undo takes it back |
+| 147 | szkic | Łuk › Środek | `arc-center` | 3 | działa | Test: Szkic › Łuk › Środek: Szkic Łuk: 1 shape(s) drawn by 3 clicks; Undo takes it back |
+| 148 | szkic | Łuk › Krzywa stożkowa | `arc-conic` | 3 | działa | Test: Szkic › Łuk › Krzywa stożkowa: Szkic Łuk: 1 shape(s) drawn by 3 clicks; Undo takes it back |
+| 149 | szkic | Splajn › Punkty przejścia | `spline-fit` | 3 | działa | Test: Szkic › Splajn › Punkty przejścia: Szkic Splajn: 1 shape(s) drawn by 4 clicks + Enter; Undo takes it back |
+| 150 | szkic | Splajn › Punkty kontrolne | `spline-control` | 3 | działa | Test: Szkic › Splajn › Punkty kontrolne: Szkic Splajn: 1 shape(s) drawn by 4 clicks + Enter; Undo takes it back |
 | 151 | szkic | Splajn › Rysuj (odręcznie) | `spline-draw` | 4 | — | |
 | 152 | szkic | Splajn › Krzywa z równania | `spline-equation` | 4 | — | |
 | 153 | szkic | Prostokąt › Środek | `rect-center` | 4 | — | |
