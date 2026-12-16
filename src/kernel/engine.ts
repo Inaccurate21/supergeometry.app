@@ -4099,7 +4099,21 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
 
     case "wrap": {
       const body = need(bodies, f.face.body);
-      const round = resolveFace(body, f.face, (g) => g.geomType === "CYLINDRE");
+      let round: Face;
+      try {
+        round = resolveFace(body, f.face, (g) => g.geomType === "CYLINDRE");
+      } catch (err) {
+        // The face is still there but is no longer a cylinder (the body under it given a draft or a taper): it was
+        // called gone, and to be picked again, which Wrap cannot take.
+        let now: Face | null = null;
+        try {
+          now = resolveFace(body, f.face);
+        } catch {
+          now = null;
+        }
+        if (now && now.geomType !== "CYLINDRE") throw new Error("Wrap goes on a straight round face (a cylinder), and the face it was built on is not one any more - it is tapered or curved now");
+        throw err;
+      }
       bodies.set(f.face.body, wrapOnto(body, round, sourceFaces(f.source, ctx), f.height));
       return;
     }

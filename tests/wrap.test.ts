@@ -143,4 +143,11 @@ for (const R of [20, 100]) {
   check("two shapes side by side: the side they share drawn once (7 lines)", both.length === 7 && both.every((e) => e.kind === "line"), String(both.length));
 }
 
+// The cylinder given a draft after the wrap was made: its side is a cone now, which Wrap cannot take. Said so (it was
+// called gone, to be picked again).
+{
+  const drafted = await bodyAfter([{ ...cyl[0] }, { ...cyl[1], draft: 5 } as Feature, ...wrapOf(lbl, 2).slice(2)], "C");
+  check("the cylinder drafted after the wrap: told the face is no longer a straight round one", !!drafted.err && /not one any more/.test(drafted.err), drafted.err);
+}
+
 done();
