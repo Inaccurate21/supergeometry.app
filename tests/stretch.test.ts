@@ -203,4 +203,21 @@ for (const [name, make, k] of cases) {
   }
   check("a stretch that cannot be made says so in plain words, no figures", !say || (/scale it evenly/.test(say) && !/\d/.test(say)), say);
 }
+{
+  // A revolved shaft with steps (radius 12, a waist of 8, 6 at the top) and a flat, stretched 2 along X and 1, 0.5, 3:
+  // sound, its volume times 2 and 1.5. (A step's underside came out a disc with its hole added on, not taken out, and
+  // the stretch was refused.)
+  const { PARTS } = await import("./blendparts");
+  const { measureVolume } = await import("../src/kernel/ocFree");
+  const shaft = PARTS.shaft();
+  await regenerate(structuredClone(shaft) as any);
+  const v0 = measureVolume(debugBodies().get("E")!);
+  for (const factors of [[2, 1, 1], [1, 0.5, 3]]) {
+    const r: any = await regenerate([...structuredClone(shaft), { id: "x", name: "Scale XYZ", type: "transform", bodies: ["E"], copy: false, op: { kind: "scaleXYZ", center: [0, 0, 0], factors } }] as any);
+    const s = debugBodies().get("E");
+    const want = v0 * factors[0] * factors[1] * factors[2];
+    const h = s && healthOf(s);
+    check(`a stepped shaft stretched ${factors.join(" x ")}: sound, its volume times ${want / v0}`, !r.errors.length && !!h && isHealthy(h) && Math.abs(measureVolume(s!) - want) < want * 1e-4, `${s ? measureVolume(s) : ""} want ${want} ${r.errors.map((e: any) => e.message)}`);
+  }
+}
 process.exit(failed ? 1 : 0);

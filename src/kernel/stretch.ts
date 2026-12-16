@@ -223,7 +223,10 @@ export function stretchShape(shape: Shape3D, center: Vec3, k: Vec3): Shape3D {
         // stretched the inverse way (normals go by the inverse transpose).
         const pl = s.Plane();
         const n = pl.Axis().Direction();
-        const nn: Vec3 = [n.X() / k[0], n.Y() / k[1], n.Z() / k[2]];
+        // (A plane whose own axes are left-handed faces the other way from its axis: built square to its axis, a face
+        // with a hole in it - the underside of a shaft's step - came out a disc with the hole added on, not taken out.)
+        const flip = inner.length && !pl.Position().Direct() ? -1 : 1;
+        const nn: Vec3 = [(flip * n.X()) / k[0], (flip * n.Y()) / k[1], (flip * n.Z()) / k[2]];
         const gpl = keep(new oc.gp_Pln(map(pl.Location()), keep(new oc.gp_Dir(nn[0], nn[1], nn[2]))));
         const ow = wireOf(outer);
         if (!ow) throw new Error("wire");
