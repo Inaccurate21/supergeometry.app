@@ -10,6 +10,7 @@ import { debugVolumeFits } from "../src/kernel/engine";
 import type { Feature } from "../src/doc/types";
 import type { Shape3D } from "replicad";
 import { readFileSync } from "node:fs";
+import { primitiveCage } from "../src/freeform/cage";
 
 const sa = sketch("sa", XY(0), [rect("ra", 0, 0, 10, 10)]);
 const sb = sketch("sb", XY(0), [rect("rb", 8, 8, 13, 13)]);
@@ -44,6 +45,35 @@ for (const [op, want] of [["union", 1105], ["intersect", 20], ["subtract", 980]]
   const sc = sketch("sc", XY(0), [rect("rc", 6, 6, 12, 12)]);
   const x = await after([sa, extrude("A", sa, 10), sc, extrude("C", sc, 4, "intersect", { target: "A" })], "A");
   check("an extrude set to Intersect: no error, what is in both (4 x 4 x 4)", !x.errors.length && near(volume(x.body), 64, 1e-6), [x.errors, volume(x.body)]);
+}
+
+// A Union or an Intersect that is refused for what the bodies are (one apart from the rest, nothing in all of them
+// at once): said as soon as the steps made in the old way would say it. Each join was made a second time first, the
+// same again, and a refused Intersect with a threaded body took 50 s, not 25.
+{
+  const ff = (id: string, kind: "sphere" | "box", at: [number, number, number]): Feature => ({ id, name: id, type: "freeform", cage: primitiveCage(kind, at) }) as Feature;
+  const sc = sketch("sc", XY(0), [rect("rc", 200, 0, 205, 5)]);
+  const curved = [ff("F", "sphere", [0, 0, 0]), ff("G", "box", [10, 0, 0]), ff("H", "sphere", [8, 8, 8]), sc, extrude("C", sc, 5)];
+  await after(curved);
+  let n = 0;
+  const time = async (op: "union" | "intersect", gen: number) => {
+    const t0 = performance.now();
+    const x = await after([...curved, { id: `bo${n++}`, name: "bo", type: "boolean", op, target: "F", tools: ["G", "H", "C"], gen } as Feature]);
+    return { ms: performance.now() - t0, err: x.err ?? "" };
+  };
+  for (const op of ["union", "intersect"] as const) {
+    const old: number[] = [], now: number[] = [];
+    let said = "", said3 = "";
+    for (let k = 0; k < 3; k++) {
+      const a = await time(op, 2);
+      const b = await time(op, 3);
+      old.push(a.ms);
+      now.push(b.ms);
+      [said, said3] = [a.err, b.err];
+    }
+    check(`a refused ${op} of curved bodies, one of them out of reach: refused as before, with the same words`, !!said && said === said3, [said, said3]);
+    check(`  and in about the time it took before (not twice it)`, Math.min(...now) < 1.4 * Math.min(...old), [old.map(Math.round), now.map(Math.round)]);
+  }
 }
 
 // A fan built by hand, its last extrude made 1 longer: the plain join of the hub and a pin comes back as the pin

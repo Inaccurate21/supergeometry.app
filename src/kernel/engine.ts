@@ -3513,6 +3513,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const first = target;
       const shapes = new Map(toolIds.map((t) => [t, bodies.get(t)] as const));
       let each = false;
+      // The joins of the first go, and whether the last of them got as far as being looked at: to tell whether a
+      // second go would only do them all again and stop where the first did.
+      const tried: [Shape3D, Shape3D, Shape3D][] = [];
+      let looked = true;
       for (;;) {
       try {
       let open: number | undefined;
@@ -3531,6 +3535,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         const before = f.op === "union" ? solids(target) + solids(tool) : 0;
         const prev = target;
         target = f.op === "union" ? target.fuse(tool) : f.op === "subtract" ? target.cut(tool) : target.intersect(tool);
+        if (!each) {
+          tried.push([prev, tool, target]);
+          looked = false;
+        }
         // (Intersect with several bodies: nothing left in common after one of them is the empty result. The next one
         // found no solid in it and said one of them was an open surface.)
         if (f.op === "intersect" && (isEmpty(target) || !solids(target))) throw new Error("The result is empty: no space is inside all of these bodies at once - move them so they overlap");
@@ -3560,6 +3568,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             target = other;
           }
         }
+        looked = true;
         // A join that leaves a gap (a coil wound round a hollowed cowl: one
         // edge left open where the two met): the tolerant join closes it.
         if (f.op === "union") {
@@ -3600,6 +3609,11 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       } catch (err) {
         // (A join gone wrong can stop the step further on, with words for something else: each join on its own first.)
         if (each || genOf(f) < 3 || isFault(err)) throw err;
+        // Every join so far can be what it should and the last stopped before it was looked at: a second go would
+        // only make them all again and stop the same way. Said at once. (An Intersect with a threaded body that has
+        // nothing in common with it took 50 s to say so, not 25.)
+        const kind = f.op === "union" ? "fuse" : f.op === "subtract" ? "cut" : "common";
+        if (tried.every(([p, t, r], k) => (k === tried.length - 1 && !looked) || booleanVolumeOk(kind, p, t, r, true))) throw err;
         letGo(err);
         each = true;
         target = first;
