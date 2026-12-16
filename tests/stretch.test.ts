@@ -194,6 +194,19 @@ for (const [name, make, k] of cases) {
     const h = s && healthOf(s);
     check(`text stretched ${factors.join(" x ")}: every letter there, sound, its volume times ${want / v0}`, !r.errors.length && !!h && isHealthy(h) && h.solids === 3 && Math.abs(measureVolume(s!) - want) < want * 1e-3, `${s ? measureVolume(s) : ""} want ${want} ${r.errors.map((e: any) => e.message)}`);
   }
+  // The letters' flat tops stretched exactly: each one's area twice what it was. (Fitted through points first, they
+  // came out 6e-4 too big; the splines' control points stretched give them to the last digit. Steps saved before
+  // stretch as they did.)
+  const { measureArea } = await import("replicad");
+  const tops = (s: any) => s.faces.filter((g: any) => g.geomType === "PLANE" && g.normalAt().z > 0.999).map((g: any) => measureArea(g)).sort((a: number, b: number) => a - b);
+  await regenerate(text as any);
+  const t0 = tops(debugBodies().get("b")!);
+  for (const gen of [3, 2]) {
+    await regenerate([...text, { id: "x", name: "Scale XYZ", type: "transform", gen, bodies: ["b"], copy: false, op: { kind: "scaleXYZ", center: [0, 0, 0], factors: [2, 1, 1] } }] as any);
+    const t1 = tops(debugBodies().get("b")!);
+    const off = Math.max(...t0.map((a: number, i: number) => Math.abs(t1[i] / (2 * a) - 1)));
+    check(gen === 3 ? "text stretched 2 x 1 x 1: each letter's top exactly twice its area" : "... a step saved before: fitted as it was", t1.length === 3 && (gen === 3 ? off < 1e-12 : off > 1e-5), `${off}`);
+  }
   const shaft = makeCylinder(5, 10).fuse(makeCylinder(8, 4, [0, 0, 10]));
   let say = "";
   try {

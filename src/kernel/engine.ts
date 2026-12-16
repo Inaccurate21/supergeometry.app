@@ -8712,7 +8712,7 @@ function transform(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void {
         // other body is rebuilt face by face, stretched (all three the same: a plain scale).
         if (ff) results.push(freeformShape(ff.feature, affineThen(ff.m, scaleAbout(op.center, op.factors))));
         else if (Math.abs(kx - ky) < 1e-12 && Math.abs(ky - kz) < 1e-12) results.push(body.clone().scale(kx, op.center));
-        else results.push(stretchShape(body, op.center, op.factors));
+        else results.push(stretchShape(body, op.center, op.factors, genOf(f) >= 3));
         break;
       }
       case "mirror":

@@ -27,15 +27,15 @@ function exactVolume(s: Shape3D): number {
 
 const STRETCH_FAILED = "This body couldn't be stretched by different amounts along X, Y and Z - scale it evenly, or change the sketch or step it was made from";
 
-export function stretchShape(shape: Shape3D, center: Vec3, k: Vec3): Shape3D {
+export function stretchShape(shape: Shape3D, center: Vec3, k: Vec3, exactFirst = false): Shape3D {
   const oc = getOC();
   const bb = shape.boundingBox.bounds;
   const size = Math.max(1e-9, Math.hypot(bb[1][0] - bb[0][0], bb[1][1] - bb[0][1], bb[1][2] - bb[0][2]) * Math.max(...k));
   const fitTol = size * 1e-6;
   const gc: { delete(): void }[] = [];
   const keep = <T extends { delete(): void }>(o: T): T => (gc.push(o), o);
-  // Second try (see below): splines stretched exactly, by their control points.
-  let exact = false;
+  // Second try (see below): splines stretched exactly, by their control points. (`exactFirst`: that way first.)
+  let exact = exactFirst;
   const map = (p: any): any => keep(new oc.gp_Pnt(center[0] + (p.X() - center[0]) * k[0], center[1] + (p.Y() - center[1]) * k[1], center[2] + (p.Z() - center[2]) * k[2]));
 
   // Each edge once (shared by two faces): the same new edge on both sides. (Looked up by the edge's hash: gone
@@ -323,9 +323,10 @@ export function stretchShape(shape: Shape3D, center: Vec3, k: Vec3): Shape3D {
   const sx = keep(new oc.TopExp_Explorer(shape.wrapped, oc.TopAbs_ShapeEnum.TopAbs_SOLID, oc.TopAbs_ShapeEnum.TopAbs_SHAPE));
   for (; sx.More(); sx.Next()) solids.push(sx.Current());
   try {
-    if (solids.length > 1) return makeCompound(solids.map((s) => stretchShape(cast(s) as Shape3D, center, k))) as unknown as Shape3D;
+    if (solids.length > 1) return makeCompound(solids.map((s) => stretchShape(cast(s) as Shape3D, center, k, exactFirst))) as unknown as Shape3D;
     // Fitted through points first, as before; where that does not come out right, with the splines stretched exactly.
-    // (Only then: a body that stretched before stays as it was.)
+    // (Only then: a body that stretched before stays as it was.) In steps made from now on the exact way goes first,
+    // the fitted way after it: a text letter's flat top came out 6e-4 too big in area fitted, to 2e-16 exact.
     const attempt = (): Shape3D => {
       const shells = build(shape.wrapped, false) ?? build(shape.wrapped, true);
       if (!shells) throw new Error("its faces didn't close up");
@@ -362,7 +363,7 @@ export function stretchShape(shape: Shape3D, center: Vec3, k: Vec3): Shape3D {
     try {
       return attempt();
     } catch (first) {
-      exact = true;
+      exact = !exactFirst;
       done.clear();
       try {
         return attempt();
