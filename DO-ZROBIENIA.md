@@ -81,6 +81,9 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 - **22** - „usuń z grupy" usuwało całą grupę (kliknięcie jednego obiektu zaznaczało wszystkie); komunikaty grup po angielsku.
 - Dodatkowo: wpisanie litery opcji i Enter wybierało czasem inną opcję (po polsku kilka nazw zaczyna się tą samą literą) - teraz pierwsza jest ta, którą wybiera litera.
 
+## Zgłoszone 2026-12-16
+37. **ZROBIONE (czeka na sprawdzenie).** Lewy pasek (Izoluj, Pomiar, Wymiary, Przekrój, Filtr, Kalkulator) przy otwartej Przeglądarce stał obok jej listy, na rysunku, i nie dało się go schować. Teraz stoi pod listą Przeglądarki, przy lewej krawędzi (nie przykryty i nie na wierzchu listy); obok listy tylko wtedy, gdy pod nią brakuje miejsca w oknie. Po zamknięciu Przeglądarki wraca na swoje miejsce. Test: `tests/browser/leftrail.real.mjs`.
+
 ## Wykonane 2026-12-15 (punkty 28, 27, 26) - czeka na sprawdzenie i zgodę na wydanie 1.10.39.0
 
 - **28** - `ZOOMFACTOR` (skrót `ZF`) w wierszu poleceń 2D: pyta o wartość 3–100 z bieżącą jako domyślną, zapisuje to samo ustawienie co suwak w Ustawieniach (działa od razu w 2D i 3D, zostaje po przeładowaniu). Test: `tests/browser/cmdline.real.mjs` (kroki 28.*).
