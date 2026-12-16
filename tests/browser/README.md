@@ -37,6 +37,8 @@ Each test prints `PASS` / `FAIL` a step, writes a picture of every step and a re
 | `cmdline.real.mjs` | 2D design's command line: ZOOMFACTOR (the wheel in 2D and 3D, the slider in Settings, a reload), and the list of commands that fit what is typed (arrows, Tab, Enter, a click, Esc, a tool's options, what was used lately) |
 | `dwg.real.mjs` | DWG drawings opened in 2D design (`tests/fixtures/dwg/`): by the ribbon's button and the command, layers and colours, sizes in mm, what was left out, saved as DXF and opened again, a damaged file, File → Import file from the 3D side |
 | `meshsolid.real.mjs` | Mesh to Solid (`tests/fixtures/mesh/`): an STL file put in, the body picked, Modify › Fix › Mesh to Solid - the card, progress while it works (and the page still drawing), the result said, the solid in the project; Undo brings the mesh back; Cancel calls the work off |
+| `meshfreeform.real.mjs` | Mesh to Solid on a box with a smooth bump (`bump-box.stl`): the bump made smooth faces, nothing left as flat triangles, a closed solid |
+| `meshthread.real.mjs` | Mesh to Solid on an M10 screw (`screw-m10.stl`): the thread found and said, the shank plain, a Thread step cutting it again (the screw's own volume); Undo brings the mesh back with no Thread step |
 
 ## Two runs side by side
 
