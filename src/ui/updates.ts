@@ -19,7 +19,7 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
-    date: "2026-12-15",
+    date: "2026-12-16",
     version: "1.10.39.0",
     added: [
       "Mesh to Solid: a body put in from a mesh file (STL, OBJ, 3MF, glTF) made a solid of true faces - its flat parts flat faces, its holes, pins and rounded edges true cylinders, its cones, balls and rings what they are. Pick the body, then Modify → Fix → Mesh to Solid. It says how far along it is and can be called off; after, it says what faces it made, whether the solid is closed and how far it is from the mesh. Undo brings the mesh back. Areas of no simple shape - a smooth bump, the blend at a rounded corner - become smooth faces fitted to the mesh. A screw's thread is found, its shank made plain and a Thread step put after it that cuts the thread again: seconds where its many triangles took minutes.",
@@ -31,6 +31,8 @@ export const UPDATES: Update[] = [
     ],
     fixed: [
       "2D design: a drawing saved as DXF keeps letters outside the basic alphabet (ś, °, ⌀) and each layer's and object's exact colour - opened again, here or elsewhere, it is the same drawing.",
+      "With the Browser open, the left bar (Isolate, Measure, Dimensions, Section, Filter, Calculator) stands under its list at the left edge instead of beside it over the model, and goes back to its place when the Browser is shut.",
+      "The tools' messages (Lip, Flange, Boss, Slot, Rib, Thread, files that cannot be opened and many more), the warnings, the Fits window's note and the standard parts' names are in your language.",
     ],
   },
   {

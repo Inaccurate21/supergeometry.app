@@ -8158,5 +8158,7 @@
  "this browser can't show AR": "ta przeglądarka nie potrafi wyświetlić AR",
  "outline not closed": "obrys nie jest zamknięty",
  "1 curve": "1 krzywa",
- "{0} curves": "{0} {#0:krzywa|krzywe|krzywych}"
+ "{0} curves": "{0} {#0:krzywa|krzywe|krzywych}",
+ "With the Browser open, the left bar (Isolate, Measure, Dimensions, Section, Filter, Calculator) stands under its list at the left edge instead of beside it over the model, and goes back to its place when the Browser is shut.": "Przy otwartej Przeglądarce lewy pasek (Izoluj, Pomiar, Wymiary, Przekrój, Filtr, Kalkulator) stoi pod jej listą przy lewej krawędzi zamiast obok niej na modelu i wraca na swoje miejsce po zamknięciu Przeglądarki.",
+ "The tools' messages (Lip, Flange, Boss, Slot, Rib, Thread, files that cannot be opened and many more), the warnings, the Fits window's note and the standard parts' names are in your language.": "Komunikaty narzędzi (Wręg, Kołnierz, Słupek, Szczelina, Żebro, Gwint, pliki, których nie da się otworzyć, i wiele innych), ostrzeżenia, uwaga w okienku Pasowania i nazwy części znormalizowanych są w Twoim języku."
 }
