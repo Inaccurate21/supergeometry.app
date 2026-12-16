@@ -236,5 +236,20 @@ const move = (faces: any[], translate: Vec3, rotate?: object) => run({ id: "mv",
   check("... the step saved before builds as it did", !d2.errors.length && Math.abs(v2 - Math.PI * 900 * 5 - Math.PI * 25 * 5) < 1e-6, `${v2}`);
 }
 
+// A block with a hollow sealed inside it, its upright edges rounded: Delete on the four rounds leaves the hollow. (It
+// lies within the rounds' box and joins none of the other faces, and was filled in with them.)
+{
+  const at = (z: number): PlaneDef => ({ origin: [0, 0, z], xDir: [1, 0, 0], normal: [0, 0, 1] });
+  const sq: SketchEntity[] = [{ id: "r", kind: "polyline", points: [[0, 0], [40, 0], [40, 40], [0, 40]], closed: true } as SketchEntity];
+  const hollow: SketchEntity[] = [{ id: "h", kind: "circle", center: [20, 20], radius: 6 } as SketchEntity];
+  const rounds = [0, 40].flatMap((x) => [0, 40].map((y) => ({ body: "A", mid: [x, y, 20], dir: [0, 0, 1], length: 40 })));
+  const fs = [sk("s", XY, sq), ex("A", "s", sq, 40, "new"), sk("u", at(15), hollow), ex("H", "u", hollow, 10, "cut"), { id: "F", name: "F", type: "fillet", edges: rounds, radius: 3 } as Feature];
+  const r: any = await regenerate(structuredClone(fs));
+  const picked = r.bodies[0].faces.filter((g: any) => g.step === "F").map((g: any) => ({ body: "A", center: g.center, normal: g.normal, area: g.area, step: g.step }));
+  const d: any = await regenerate([...structuredClone(fs), { id: "del", name: "Delete", type: "deleteGeom", body: "A", faces: picked, edges: [], vertices: [] } as Feature]);
+  const v = Math.abs(measureVolume(debugBodies().get("A")!));
+  check("a block's upright rounds deleted: its sealed hollow stays", picked.length === 4 && !d.errors.length && Math.abs(v - (64000 - Math.PI * 36 * 10)) < 1e-6, `${v} want ${64000 - Math.PI * 36 * 10} ${d.errors.map((e: any) => e.message)}`);
+}
+
 console.log(failed ? `${failed} FAILED` : "all ok");
 process.exit(failed ? 1 : 0);
