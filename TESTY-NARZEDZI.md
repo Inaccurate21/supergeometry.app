@@ -10,7 +10,7 @@ Razem: **382** pozycji, **8** partii.
 
 | Partia | Zakres | Stan | Commit |
 |---|---|---|---|
-| 1 | 1–50 | działa 43, poprawione 7, nie działa 0 (`tests/browser/tools-01.real.mjs`: 50/50) | |
+| 1 | 1–50 | działa 43, poprawione 7, nie działa 0 (`tests/browser/tools-01.real.mjs`: 50/50) | 81e260d |
 | 2 | 51–100 | — | |
 | 3 | 101–150 | — | |
 | 4 | 151–200 | — | |
