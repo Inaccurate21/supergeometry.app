@@ -3899,7 +3899,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // Keep the face pointing the way it pointed (outward).
       const n0 = planeOf(face).normal;
       const n = dot(plane.normal, n0) < 0 ? scale(plane.normal, -1) : plane.normal;
-      if (genOf(f) >= 3 && pastFarSide(body, plane.origin, n)) throw new Error(PAST_FAR_SIDE);
+      if (genOf(f) >= 3 && pastFarSide(body, plane.origin, n, planeOf(face))) throw new Error(PAST_FAR_SIDE);
       const put =staysClosed(body, replaceFacePlane(body, face, { origin: plane.origin, normal: n, xDir: xDirFor(n) }));
       // (A part running through the face - a big round nose poking out below a plate's bottom - can come out
       // touching the rest only along lines, with nothing said: a body every later step stumbles on.)
@@ -4542,7 +4542,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           return;
         }
         const n = turn(normal);
-        if (genOf(f) >= 3 && pastFarSide(body, move(origin), n)) throw new Error(PAST_FAR_SIDE);
+        if (genOf(f) >= 3 && pastFarSide(body, move(origin), n, { origin, normal })) throw new Error(PAST_FAR_SIDE);
         bodies.set(f.face.body, staysClosed(body, replaceFacePlane(body, face, { origin: move(origin), normal: n, xDir: xDirFor(n) })));
         return;
       }
@@ -13105,21 +13105,30 @@ const PAST_FAR_SIDE = "The face would pass the other side of the body - use a sm
 /**
  * Whether a flat face put on a plane (outward normal n) would pass the body's other side: every bit of the body lies
  * beyond the plane. The face's neighbours then closed on nothing and the face's whole slab went away without a word
- * (a plate under a boss pushed in too far: only the boss was left).
+ * (a plate under a boss pushed in too far: only the boss was left). Only for a face on the outside of the body, the
+ * whole body behind it (`was`: its plane now): a pocket's floor pushed down to the bottom or past it opens the pocket
+ * right through, as it always did.
  */
-function pastFarSide(body: Shape3D, origin: Vec3, n: Vec3): boolean {
+function pastFarSide(body: Shape3D, origin: Vec3, n: Vec3, was: { origin: Vec3; normal: Vec3 }): boolean {
+  // The body's nearest and farthest heights along u.
+  const along = (u: Vec3): [number, number, number] | null => {
+    const ax = cross(u, [0, 0, 1]);
+    const s = len(ax);
+    // Turned so u points up: the body's lowest height is its nearest point along u.
+    let c = body.clone() as Shape3D;
+    if (s > 1e-9) c = c.rotate((Math.atan2(s, u[2]) * 180) / Math.PI, [0, 0, 0], scale(ax, 1 / s)) as Shape3D;
+    else if (u[2] < 0) c = c.rotate(180, [0, 0, 0], [1, 0, 0]) as Shape3D;
+    const box = exactBox(c);
+    c.delete();
+    if (!box) return null;
+    return [box[0][2], box[1][2], Math.hypot(box[1][0] - box[0][0], box[1][1] - box[0][1], box[1][2] - box[0][2]) || 1];
+  };
   const u = norm(n);
-  const ax = cross(u, [0, 0, 1]);
-  const s = len(ax);
-  // Turned so the normal points up: the body's lowest height is its nearest point along the normal.
-  let c = body.clone() as Shape3D;
-  if (s > 1e-9) c = c.rotate((Math.atan2(s, u[2]) * 180) / Math.PI, [0, 0, 0], scale(ax, 1 / s)) as Shape3D;
-  else if (u[2] < 0) c = c.rotate(180, [0, 0, 0], [1, 0, 0]) as Shape3D;
-  const box = exactBox(c);
-  c.delete();
-  if (!box) return false;
-  const size = Math.hypot(box[1][0] - box[0][0], box[1][1] - box[0][1], box[1][2] - box[0][2]) || 1;
-  return box[0][2] >= dot(origin, u) - size * 1e-7;
+  const a = along(u);
+  if (!a || a[0] < dot(origin, u) - a[2] * 1e-7) return false;
+  const w = norm(was.normal);
+  const b = along(w);
+  return !!b && b[1] <= dot(was.origin, w) + b[2] * 1e-7;
 }
 
 /** A shape's exact box, [low corner, high corner] (the quick one is too big round curved faces); null where it has none. */

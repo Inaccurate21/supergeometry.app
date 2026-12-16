@@ -286,5 +286,15 @@ for (const [name, base, vol, ds] of holed)
     const want = W * (D - d) * H - (d === 15 ? (9 * Math.PI) / 2 : 0) * H;
     say(sound(g) && near(g.vol.A, want, 1e-6), `a front pushed in ${d}, through a hole`, `${told(g)} want ${want.toFixed(2)}`);
   }
+  // A pocket 20 x 10 and 15 deep: its floor pushed down to the bottom, or past it, opens the pocket right through (it
+  // was refused as passing the other side of the body: the floor is not on the outside of the body).
+  const pocketed = [...A, ...cutIn("p", [rect("pr", 10, 10, 30, 20)], 15)];
+  await build(pocketed);
+  const floor = topAt(H - 15);
+  for (const d of [5, 8]) {
+    g = await build([...pocketed, mv(floor, [0, 0, -d])]);
+    const want = W * D * H - 200 * H;
+    say(sound(g) && near(g.vol.A, want, 1e-6), `a pocket's floor pushed down ${d}, to the bottom or past it: the pocket right through`, `${told(g)} want ${want.toFixed(2)}`);
+  }
 }
 done();
