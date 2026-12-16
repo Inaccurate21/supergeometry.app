@@ -3,7 +3,7 @@
 // the original's, moved the same way (not meshed again - seconds on a big
 // body). Each face's triangles must still be that face: same area, same
 // middle, facing out - also mirrored, where they're turned round.
-import { check, done, sketch, rect, circle, poly, extrude, XY } from "./kit";
+import { check, done, sketch, rect, circle, poly, extrude, profile, XY, XZ } from "./kit";
 import { regenerate } from "../src/kernel/engine";
 import type { Feature, Vec3 } from "../src/doc/types";
 import type { BodyMesh } from "../src/kernel/protocol";
@@ -78,6 +78,32 @@ for (const [name, step, ids] of moves) {
   const m = r.bodies.find((b) => b.id === "E");
   check("moved, built in one go: built", !r.errors.length && !!m);
   if (m) check1("moved, built in one go", m);
+}
+
+// Scaled evenly: a mug with a swept handle keeps its mesh, scaled (its normals still one long), where meshing it
+// again would be no finer; a big body scaled up past the finest mesh size is meshed again. (Meshed again every
+// time, a tube swept along a curve took 35 s to scale, even by 1.)
+{
+  const cup = sketch("s", XY(), [circle("c", 0, 0, 40)]);
+  const hp = sketch("hp", XZ(), [circle("hc", 38, 70, 6)]);
+  const path = sketch("hpath", XZ(), [{ id: "ha", kind: "arc", a: [38, 70], m: [65, 45], b: [38, 20] } as never]);
+  const mug: Feature[] = [cup, extrude("E", cup, 90), hp, path, { id: "H", name: "H", type: "sweep", source: profile("hp", (hp as never as { entities: never[] }).entities), path: { kind: "sketch", sketch: "hpath", entities: ["ha"] }, mode: "join", target: "E" } as Feature];
+  const big = sketch("b", XY(), [circle("c", 0, 0, 100)]);
+  const tall: Feature[] = [big, extrude("E", big, 200)];
+  for (const [name, fs, k, kept] of [["mug scaled by 1", mug, 1, true], ["mug scaled by 0.5", mug, 0.5, true], ["mug scaled by 2", mug, 2, false], ["big cylinder scaled by 2", tall, 2, false]] as [string, Feature[], number, boolean][]) {
+    const was = (await regenerate(structuredClone(fs))).bodies.find((b) => b.id === "E")!;
+    const r = await regenerate([...structuredClone(fs), { id: "T", name: "T", type: "transform", bodies: ["E"], op: { kind: "scale", center: [0, 0, 0], factor: k } } as Feature]);
+    const m = r.bodies.find((b) => b.id === "E");
+    check(`${name}: built`, !r.errors.length && !!m, r.errors.map((e) => e.message).join(" | "));
+    if (!m) continue;
+    check1(name, m);
+    let off = m.positions.length === was.positions.length ? 0 : Infinity;
+    for (let i = 0; off < Infinity && i < m.positions.length; i++) off = Math.max(off, Math.abs(m.positions[i] - k * was.positions[i]));
+    let nl = 0;
+    for (let i = 0; i < m.normals.length; i += 3) nl = Math.max(nl, Math.abs(Math.hypot(m.normals[i], m.normals[i + 1], m.normals[i + 2]) - 1));
+    check(`${name}: ${kept ? "its mesh is the body's own, scaled" : "meshed again, finer"}`, kept ? off < 1e-3 : m.indices.length > was.indices.length, `${off} mm off, ${m.indices.length / 3} triangles from ${was.indices.length / 3}`);
+    check(`${name}: normals one long`, nl < 1e-4, `${nl}`);
+  }
 }
 
 done();

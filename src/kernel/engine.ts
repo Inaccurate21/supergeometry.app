@@ -8713,6 +8713,16 @@ function transform(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void {
     // (Copies mended as they were made - see mendFlatFaces - are not this body's edges in its order: each is meshed
     // for itself.)
     const sameEdges = shapesMended() === mended;
+    // Scaled evenly (not a freeform, rebuilt from its cage): the same faces and edges, its mesh this body's scaled
+    // where that is no coarser than meshing it again (see movedMesh), and its volume the factor cubed times this
+    // body's. (Meshed again, a tube swept along a curve took 35 s, even for a factor of 1.)
+    const even = op.kind === "scale" ? op.factor : op.kind === "scaleXYZ" && !ctx.freeforms.get(id) && Math.abs(op.factors[0] - op.factors[1]) < 1e-12 && Math.abs(op.factors[1] - op.factors[2]) < 1e-12 ? op.factors[0] : 0;
+    if (even > 0 && results.length === 1) {
+      const m = opAffine(op)!;
+      if (sameEdges) movedFrom.set(results[0], { from: new WeakRef(body), m, flip: false });
+      const v = volumes.get(body);
+      if (v !== undefined) volumes.set(results[0], v * even ** 3);
+    }
     results.forEach((s, k) => {
       const m = rigid(k);
       if (!m) return;
@@ -10213,11 +10223,16 @@ function movedMesh(shape: Shape3D) {
   const src = was && (meshCache.get(was) ?? drawMeshes.get(was));
   if (!mv || !src) return null;
   const { m, flip } = mv;
+  // Scaled by k: the mesh is k times as far off the faces as it was, used only where meshing it again would be no
+  // finer (k at most 1, or the tolerance growing with the body's size). Its normals are brought back to length one.
+  const k = Math.cbrt(Math.abs(affineDet(m)));
+  if (Math.abs(k - 1) > 1e-12 && k * meshTolerance(sizeOf(was)) > meshTolerance(sizeOf(shape)) * (1 + 1e-9)) return null;
   const at = (a: Float32Array, normal: boolean) => {
     const out = new Float32Array(a.length);
+    const d = normal && Math.abs(k - 1) > 1e-12 ? 1 / k : 1;
     for (let i = 0; i < a.length; i += 3) {
       const [x, y, z] = [a[i], a[i + 1], a[i + 2]];
-      for (let r = 0; r < 3; r++) out[i + r] = m[r * 4] * x + m[r * 4 + 1] * y + m[r * 4 + 2] * z + (normal ? 0 : m[r * 4 + 3]);
+      for (let r = 0; r < 3; r++) out[i + r] = (m[r * 4] * x + m[r * 4 + 1] * y + m[r * 4 + 2] * z) * d + (normal ? 0 : m[r * 4 + 3]);
     }
     return out;
   };
@@ -10233,13 +10248,14 @@ function movedMesh(shape: Shape3D) {
   };
 }
 
+/** How far a body's mesh may be off its faces, by its size. (Never finer than 1/50 000 of its size: a 100 m arc at 0.1 mm is millions of triangles.) */
+const meshTolerance = (diag: number) => Math.max(Math.min(0.1, Math.max(0.001, diag * 0.0008)), diag * 2e-5);
+
 function meshLines(shape: Shape3D, fresh = false): { m: ReturnType<typeof meshFaces>; e: ReturnType<typeof meshEdgeLines>; moved?: true } {
   const moved = fresh ? null : movedMesh(shape);
   if (moved) return { ...moved, moved: true };
   // (About its size is enough for how fine to draw it: the exact box of a curved body takes up to a second.)
-  const diag = sizeOf(shape);
-  // (Never finer than 1/50 000 of its size: a 100 m arc at 0.1 mm is millions of triangles.)
-  const tolerance = Math.max(Math.min(0.1, Math.max(0.001, diag * 0.0008)), diag * 2e-5);
+  const tolerance = meshTolerance(sizeOf(shape));
   const angularTolerance = 0.25;
   const m = meshFaces(shape, tolerance, angularTolerance);
   const e = meshEdgeLines(shape, tolerance, angularTolerance);
