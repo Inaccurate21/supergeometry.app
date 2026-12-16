@@ -37,6 +37,9 @@ const boss = (more: Record<string, unknown> = {}): Feature =>
   const a = await after([...tray, boss()], "B");
   check("a boss on the floor: a post 6 across and 10 tall, a 2.5 hole 8 deep", !a.err && near(volume(a.body), V + PI * 9 * 10 - PI * 1.25 * 1.25 * 8, 1e-5), `${volume(a.body) - V} ${a.errors}`);
   check("... one sound solid", health(a.body!).healthy, health(a.body!));
+  // (Its side just touching a wall, 3 from it: one sound solid, the post a hair wider so it joins the wall. It was unsound.)
+  const w = await after([...tray, boss({ at: [5, 20, 2] })], "B");
+  check("a boss whose side just touches a wall: one sound solid of the right size", !w.err && health(w.body!).healthy && near(volume(w.body), V + PI * 9 * 10 - PI * 1.25 * 1.25 * 8, 0.02), `${volume(w.body) - V} ${w.errors} ${JSON.stringify(health(w.body!))}`);
   const made = a.r.bodies[0].faces.filter((f: any) => f.step === "K");
   check("... its faces are the step's own", made.length >= 3, made.length);
 }

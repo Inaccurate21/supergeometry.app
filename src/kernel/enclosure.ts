@@ -5,6 +5,7 @@ import { basicFaceExtrusion, cast, getOC, makeCylinder, makeFace, makePolygon, m
 import type { BossFeature, LipFeature, RibFeature, SnapFeature, Vec3 } from "../doc/types";
 import { add, cross, dist, dot, norm, scale, sub, xDirFor } from "../geom";
 import { subShapes } from "./health";
+import { healthOf, isHealthy } from "./repair";
 
 /** Which of the points are inside the solid (or any of its solids). */
 function inside(s: Shape3D, at: Vec3[]): boolean[] {
@@ -128,6 +129,13 @@ export function bossOn(body: Shape3D, f: BossFeature, at: Vec3, out: Vec3): Shap
     }
   }
   let made = body.fuse(post) as Shape3D;
+  // A post whose side just touches a wall (6 across, 3 from it) came out of the join unsound: made a hair wider,
+  // 0.0001 mm, it runs into the wall and is one piece with it.
+  if (!isHealthy(healthOf(made))) {
+    const wider = post.fuse(makeCylinder(R + Math.max(1e-4, R * 1e-5), h, at, out) as Shape3D) as Shape3D;
+    const again = body.fuse(wider) as Shape3D;
+    if (isHealthy(healthOf(again))) [post, made] = [wider, again];
+  }
   // A post standing wholly in solid material (put on the middle of a floor a pillar stands on) added nothing: the body
   // stayed as it was, or got only the hole, with no word.
   if (!(measureVolume(made) - measureVolume(body) > Math.abs(measureVolume(post)) * 1e-6)) throw new Error("The boss would stand inside solid material there (something is in its way over that spot): move it onto open space on the face.");
