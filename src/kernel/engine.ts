@@ -8173,7 +8173,7 @@ function fuseAll(parts: Shape3D[]): Shape3D {
  * far side of a hole right through): a hair past it, so the cut comes out clean; an end with the body past it (a
  * blind hole's bottom): exactly there.
  */
-function holePlug(body: Shape3D, face: Face, c: Vec3, a: Vec3, r0: number): Shape3D {
+function holePlug(body: Shape3D, face: Face, c: Vec3, a: Vec3, r0: number, hairs = true): Shape3D {
   const at = (p: Vec3) => {
     const rel = sub(p, c);
     const t = dot(rel, a);
@@ -8220,7 +8220,7 @@ function holePlug(body: Shape3D, face: Face, c: Vec3, a: Vec3, r0: number): Shap
   const [past0, past1] = insideOf(body, [add(c, scale(a, tMin - probe)), add(c, scale(a, tMax + probe))]);
   // (A short round piece past a free end, its radius the end's: the slice itself moved out, a countersink's cone
   // came out less steep, and its copy took less.)
-  for (const x of [...slices]) {
+  for (const x of hairs ? [...slices] : []) {
     if (!past0 && Math.abs(x.t0 - tMin) < 1e-9) slices.push({ t0: x.t0 - hair, r0: x.r0, t1: x.t0, r1: x.r0 });
     if (!past1 && Math.abs(x.t1 - tMax) < 1e-9) slices.push({ t0: x.t1, r0: x.r1, t1: x.t1 + hair, r1: x.r1 });
   }
@@ -8281,7 +8281,9 @@ function holePattern(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void
   const thread = genOf(f) < 1 ? undefined : [...threadsCut.values()].find((t) => t.body === id && t.inside && Math.abs(t.r - cy.r) < Math.max(1e-6, cy.r * 1e-4) && along(t));
   const plain = thread?.step ? ctx.made.get(thread.step)?.find((x) => x.body === id)?.before : undefined;
   const plainFace = plain && thread ? plain.faces.find((g) => g.geomType === "CYLINDRE" && ((q) => !!q && q.s < 0 && Math.abs(q.r - thread.r) < Math.max(1e-6, q.r * 1e-4) && len(cross(norm(q.a), a)) < 1e-6 && len(cross(sub(q.c, thread.c), a)) < Math.max(1e-6, q.r * 1e-5))(cylinderOf(g))) : undefined;
-  const plug = plain && plainFace ? holePlug(plain, plainFace, cy.c, a, cy.r) : holePlug(body, face, cy.c, a, cy.r);
+  const plugOf = (hairs: boolean) => (plain && plainFace ? holePlug(plain, plainFace, cy.c, a, cy.r, hairs) : holePlug(body, face, cy.c, a, cy.r, hairs));
+  const plug = plugOf(true);
+  let core: Shape3D | null = null;
   let step: (k: number) => Affine;
   if (op.kind === "linear") {
     if (Math.abs(op.spacing) < 1e-9 || len(op.dir) < 1e-12) throw new Error("The spacing is zero: the holes would all be in one place");
@@ -8316,7 +8318,18 @@ function holePattern(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void
       let next = out.cut(shapeThrough(plug, step(k))) as Shape3D;
       if (isEmpty(next)) throw new Error("That pattern would cut the whole body away");
       // (A place off the body: nothing to cut there - said, and the others made.)
-      const off = Math.abs(quickVolume(next) - quickVolume(out)) <= Math.abs(quickVolume(out)) * 1e-9;
+      let off = Math.abs(quickVolume(next) - quickVolume(out)) <= Math.abs(quickVolume(out)) * 1e-9;
+      // (Only the short piece past an open end of the hole cut: the copy is off the body, beside its face. A sliver
+      // was cut there - a copy turned over onto the air above the plate dug a dent 0.06 deep in its top - and it was
+      // not counted as off.)
+      if (!off && quickVolume(out) - quickVolume(next) < quickVolume(plug) * 0.05) {
+        core ??= plugOf(false);
+        const bare = out.cut(shapeThrough(core, step(k))) as Shape3D;
+        if (Math.abs(quickVolume(bare) - quickVolume(out)) <= Math.abs(quickVolume(out)) * 1e-9) {
+          off = true;
+          next = out;
+        }
+      }
       if (off) missed++;
       else hits.push(k);
       if (threadEach && thread && plainFace && !off) {

@@ -176,4 +176,14 @@ const pattern = (hole: unknown, op: unknown, extra: Record<string, unknown> = {}
   const r = await after([...fs, pattern({ body: "E", center: w.center, normal: w.normal, area: w.area, step: w.step, curve: w.curve }, { kind: "linear", dir: [1, 0, 0], spacing: 10, count: 2 }, { bodies: ["E"] })]);
   check("All bodies, a copy over a pin that fits inside the hole: refused, saying the pin would be drilled away", r.errors.some((e) => /fits inside the hole/.test(e)), r.errors);
 }
+{
+  // Turned over about a line along the plate's top edge (or its bottom), the copy lands in the air beside the plate:
+  // nothing is cut, so the step says none of the holes is on the body. (A dent 0.06 deep was cut where the copy's end
+  // met the face, and the copy was counted as made.)
+  const w = await wall(through);
+  for (const z of [10, 0]) {
+    const r = await after([...through, pattern(w, { kind: "circular", axis: { origin: [0, 20, z], dir: [1, 0, 0] }, count: 2, angle: 360 })]);
+    check(`the hole turned over about a line along the plate's ${z ? "top" : "bottom"}: off the plate, refused in plain words, nothing dug`, r.errors.length === 1 && /None of those holes is on the body/.test(r.errors[0]), r.errors);
+  }
+}
 done();
