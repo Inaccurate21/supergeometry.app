@@ -7799,10 +7799,26 @@ function combine(id: string, mode: string, target: string | undefined, solid: Sh
  */
 function checkedBoolean(op: "fuse" | "cut", t: Shape3D, solid: Shape3D): Shape3D {
   const result = fuzzyBoolean(op, t, solid);
-  if (booleanVolumeOk(op, t, solid, result)) return result;
+  // (Since generation 3: an older step keeps being repaired or refused as it was.)
+  if (booleanVolumeOk(op, t, solid, result)) return genNow >= 3 && madeWith.set(result, solid), result;
   const plain = op === "fuse" ? t.fuse(solid) : t.cut(solid);
   if (!booleanVolumeOk(op, t, solid, plain)) throw new Error(op === "fuse" ? "Joining these didn't work out - the shapes only just overlap here: let them overlap more" : "This cut didn't work out - the shapes only just overlap here: let them overlap more, or less");
+  if (genNow >= 3) madeWith.set(plain, solid);
   return plain;
+}
+
+/**
+ * The solid a body was joined with or cut by (see checkedBoolean), and how many of that solid's own faces are next
+ * to nothing beside the body it went into: those are the shape's, not leftovers of the cut. (A short straight piece
+ * of a letter's outline makes a narrow wall: 3 mm text engraved 0.4 mm into a 400 x 100 plate was refused as
+ * leaving hair-thin faces.)
+ */
+const madeWith = new WeakMap<Shape3D, Shape3D>();
+function thinOfTool(after: Shape3D): number {
+  const tool = madeWith.get(after);
+  if (!tool) return 0;
+  const total = after.faces.reduce((a, f) => a + measureArea(f), 0);
+  return tool.faces.filter((f) => measureArea(f) < total * 1e-7).length;
 }
 
 /**
@@ -10733,7 +10749,14 @@ function guardEditHeld(held: { delete(): void }[], before: Shape3D | undefined, 
       merged = null;
     }
     if (merged && hairThin(merged) <= thinBefore && (!validBefore || shapeValid(merged))) return merged;
-    return fixOr("That edit would leave hair-thin faces - try a slightly different value");
+    const r = repairShape(after, { maxSolids: mayPart ? undefined : Math.max(1, was) });
+    if (r) {
+      editNotes.push(`Repaired automatically: ${r.fixes.join(", ")}.`);
+      return r.shape;
+    }
+    // (Not mended, but the faces next to nothing are the joined or cut shape's own: kept as they are.)
+    if (hairThin(after) <= thinBefore + thinOfTool(after)) return after;
+    throw new Error("That edit would leave hair-thin faces - try a slightly different value");
   }
   return after;
 }
