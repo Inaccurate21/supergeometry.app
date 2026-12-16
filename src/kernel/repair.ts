@@ -279,6 +279,13 @@ const FIXES: Fix[] = [
       const tol = Math.min(size * 1e-3, Math.max(size * 1e-6, width * 2));
       const closed = sewToSolid(kept, tol);
       if (!closed) return null;
+      // Closing a sliver's slot moves next to no material. One that moved more took a real part with it (a 0.01 mm
+      // cube joined at a corner of a 1000 mm one: 1875 mm3 went, too little beside the big body for the volume check after it to see).
+      // (Only measured on a sound body: a broken one's measure can't be trusted.)
+      const v0 = shapeValid(s) ? measureVolume(s) : NaN;
+      const thinArea = areas.reduce((a, b, i) => a + (thin[i] ? b : 0), 0);
+      const fair = (x: Shape3D) => !Number.isFinite(v0) || Math.abs(measureVolume(x) - v0) <= Math.max(thinArea * tol * 100, size ** 3 * 1e-8);
+      if (!fair(closed)) return null;
       // The sliver's ends are still there, as edges next to nothing in length on the faces it ended at.
       try {
         const clean = withoutSpecks(closed, tol);
@@ -289,8 +296,8 @@ const FIXES: Fix[] = [
           const one = joined && FIXES[0].run(joined, size);
           const v = measureVolume(closed);
           const good = (x: Shape3D) => shapeValid(x) && !openEdges(x).length && Math.abs(measureVolume(x) - v) < Math.abs(v) * 1e-4;
-          if (one && one.faces.length < clean.faces.length && good(one)) return one;
-          if (good(clean)) return clean;
+          if (one && one.faces.length < clean.faces.length && good(one) && fair(one)) return one;
+          if (good(clean) && fair(clean)) return clean;
         }
       } catch {
         // as it is, then

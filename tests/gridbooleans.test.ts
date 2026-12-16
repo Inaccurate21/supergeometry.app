@@ -138,4 +138,12 @@ for (const [name, B, known, left = 1] of tools) {
   say(old.errors.length === 1 && /inside out/.test(old.errors[0]), "...a step saved before says what it said", old.errors.join(" | "));
 }
 
+{
+  // A 0.01 mm cube joined at a corner of a 1000 mm cube: its faces are taken for hair-thin ones and the repair that
+  // drops them took 1875 mm3 of the big cube with it, said only as "Repaired automatically". The repair is not used
+  // when it moves real material: the join is refused in words.
+  const g = await build([...block("A", 1000, 1000, 1000), ...block("B", 0.01, 0.01, 0.01, [999.995, 999.995, 999.995]), { id: "op", name: "op", type: "boolean", op: "union", target: "A", tools: ["B"] } as Feature]);
+  say(g.errors.length === 1 && /hair-thin/.test(g.errors[0]) && near(g.vol.A, 1e9, 1e-12), "a 0.01 mm cube joined at a 1000 mm cube's corner: refused, nothing taken from the big cube", `${g.errors.join(" | ")} ${g.vol.A}`);
+}
+
 done();
