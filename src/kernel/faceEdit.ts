@@ -664,7 +664,19 @@ export function replaceFacePlane(body: Shape3D, F: Face, to: PlaneDef): Shape3D 
       // fall back below
     }
   }
-  const out = replacePlaneDirect(body, F, to);
+  let out: Shape3D;
+  try {
+    out = replacePlaneDirect(body, F, to);
+  } catch (err) {
+    // Pushed straight out or in, the kernel failing to join on the space its neighbours enclose (a block with every
+    // edge rounded, its bottom pulled down): edge by edge instead.
+    if (!(Math.abs(dot(nn, old.normal)) > 1 - 1e-9) || (typeof WebAssembly !== "undefined" && err instanceof WebAssembly.RuntimeError)) throw err;
+    try {
+      return offsetByContinuation(body, F, dot(sub(to.origin, old.origin), old.normal));
+    } catch {
+      throw err;
+    }
+  }
   // A hole in the face whose wall the moved face can't carry on (a ball-shaped dimple) closed over: a hollow sealed
   // inside the body, said nowhere. Moved straight out, its wall carried on as Offset Face does; else refused.
   if (subShapes(out, "SHELL").length - subShapes(out, "SOLID").length > subShapes(body, "SHELL").length - subShapes(body, "SOLID").length) {

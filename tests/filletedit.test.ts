@@ -122,4 +122,22 @@ await check("edge next to it (front top) up 3", [{ id: "me", name: "me", type: "
   console.log(ok ? "ok  " : "FAIL", `corner moved through the body: ${err || "no error"}`);
 }
 
+// A block with its upright edges rounded 5 and then its top edges rounded 2, its bottom pushed down 2 (made taller
+// from below): the kernel failed to join on the space under it ("could not compute this"). Pulled up it worked.
+{
+  const ups = [[-20, -15], [20, -15], [20, 15], [-20, 15]].map(([x, y]) => ({ body: "b", mid: [x, y, 10], dir: [0, 0, 1], length: 20 }));
+  const tops = [[0, -15, 40], [0, 15, 40], [-20, 0, 30], [20, 0, 30]].map(([x, y, l]) => ({ body: "b", mid: [x, y, 20], dir: l === 40 ? [1, 0, 0] : [0, 1, 0], length: l }));
+  const round: Feature[] = [...base.slice(0, 2), { id: "u", name: "u", type: "fillet", edges: ups, radius: 5 } as Feature, { id: "t", name: "t", type: "fillet", edges: tops, radius: 2 } as Feature];
+  const r0 = await regenerate(round);
+  const bot = r0.bodies[0].faces.find((f) => f.normal[2] < -0.99)!;
+  const v0 = volume(r0.bodies[0]);
+  for (const d of [2, -2]) {
+    const r = await regenerate([...round, { id: "p", name: "p", type: "moveFace", face: { body: "b", center: bot.center, normal: bot.normal, area: bot.area, step: bot.step, curve: bot.curve }, translate: [0, 0, -d] } as Feature]);
+    const v = r.bodies[0] ? volume(r.bodies[0]) - v0 : NaN;
+    const ok = !r.errors.length && Math.abs(v - bot.area * d) < bot.area * Math.abs(d) * 0.005 && r.bodies[0].openEdges.length === 0;
+    if (!ok) failed++;
+    console.log(ok ? "ok  " : "FAIL", `every edge rounded, its bottom moved ${d} down: ${v.toFixed(1)} (want ${(bot.area * d).toFixed(1)})`, r.errors.map((e) => e.message).join("; "));
+  }
+}
+
 process.exit(failed ? 1 : 0);
