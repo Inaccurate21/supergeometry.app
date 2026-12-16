@@ -11,7 +11,7 @@ Razem: **382** pozycji, **8** partii.
 | Partia | Zakres | Stan | Commit |
 |---|---|---|---|
 | 1 | 1–50 | działa 43, poprawione 7, nie działa 0 (`tests/browser/tools-01.real.mjs`: 50/50) | 81e260d |
-| 2 | 51–100 | — | |
+| 2 | 51–100 | działa 44, poprawione 6, nie działa 0 (`tests/browser/tools-02.real.mjs`: 50/50) | a41da69 |
 | 3 | 101–150 | — | |
 | 4 | 151–200 | — | |
 | 5 | 201–250 | — | |
@@ -73,56 +73,56 @@ Razem: **382** pozycji, **8** partii.
 | 48 | 3D | Utwórz › Forma | `mold` | 1 | działa | Test: Forma 01: a step made, Undo/Redo work |
 | 49 | 3D | Utwórz › Podział do druku | `printSplit` | 1 | działa | Test: Podział do druku 01: a step made, Undo/Redo work |
 | 50 | 3D | Utwórz › Frezowanie 2.5D | `mill` | 1 | działa | Test: its card (tool Ø, steps, feeds, spindle) in Polish; Esc leaves nothing; the G-code file not saved here |
-| 51 | 3D | Utwórz › Laser / rozkrój | `cutLayout` | 2 | — | |
-| 52 | 3D | Utwórz › Połączenie na wczepy / jaskółczy ogon | `boxJoint` | 2 | — | |
-| 53 | 3D | Utwórz › Zawias giętki | `livingHinge` | 2 | — | |
-| 54 | 3D | Utwórz › Chropowatość | `texture` | 2 | — | |
-| 55 | 3D | Utwórz › Wypełnienie (gyroid, plaster miodu) | `infill` | 2 | — | |
-| 56 | 3D | Utwórz › Orientacja druku | `printOrient` | 2 | — | |
-| 57 | 3D | Modyfikuj › Zaokrąglenie | `fillet` | 2 | — | |
-| 58 | 3D | Modyfikuj › Fazowanie | `chamfer` | 2 | — | |
-| 59 | 3D | Modyfikuj › Skorupa | `shell` | 2 | — | |
-| 60 | 3D | Modyfikuj › Odsuń ścianę | `offsetFace` | 2 | — | |
-| 61 | 3D | Modyfikuj › Pochylenie | `draft` | 2 | — | |
-| 62 | 3D | Modyfikuj › Pogrub | `thick` | 2 | — | |
-| 63 | 3D | Modyfikuj › Odsuń krawędź | `offsetEdge` | 2 | — | |
-| 64 | 3D | Modyfikuj › Gwint | `thread` | 2 | — | |
-| 65 | 3D | Modyfikuj › Owiń i wytłocz | `wrap` | 2 | — | |
-| 66 | 3D | Modyfikuj › Napraw › Wypełnienie | `fillNetwork` | 2 | — | |
-| 67 | 3D | Modyfikuj › Napraw › Wypełnij do płaszczyzny | `fillToPlane` | 2 | — | |
-| 68 | 3D | Modyfikuj › Napraw › Napraw bryłę | `repair` | 2 | — | |
-| 69 | 3D | Modyfikuj › Napraw › Siatka na bryłę | `meshSolid` | 2 | — | |
-| 70 | 3D | Modyfikuj › Zastąp ścianę | `replace` | 2 | — | |
-| 71 | 3D | Połącz › Suma | `union` | 2 | — | |
-| 72 | 3D | Połącz › Odejmij | `subtract` | 2 | — | |
-| 73 | 3D | Połącz › Część wspólna | `intersect` | 2 | — | |
-| 74 | 3D | Połącz › Podziel bryłę | `split` | 2 | — | |
-| 75 | 3D | Przekształć › Przesuń › Przesuń/obróć | `move (M)` | 2 | — | |
-| 76 | 3D | Przekształć › Przesuń › Przesuń o wektor | `translate` | 2 | — | |
-| 77 | 3D | Przekształć › Przesuń › Obróć wokół osi | `rotate` | 2 | — | |
-| 78 | 3D | Przekształć › Skaluj | `scale` | 2 | — | |
-| 79 | 3D | Przekształć › Skaluj krawędź | `scaleEdge` | 2 | — | |
-| 80 | 3D | Przekształć › Lustro | `mirror` | 2 | — | |
-| 81 | 3D | Przekształć › Szyk › Liniowy | `linear` | 2 | — | |
-| 82 | 3D | Przekształć › Szyk › Kołowy | `circular` | 2 | — | |
-| 83 | 3D | Przekształć › Szyk › Z listy (CSV) | `listPattern` | 2 | — | |
-| 84 | 3D | Konstrukcja › Płaszczyzna › Płaszczyzna odsunięta | `offset` | 2 | — | |
-| 85 | 3D | Konstrukcja › Płaszczyzna › Płaszczyzna środkowa | `mid` | 2 | — | |
-| 86 | 3D | Konstrukcja › Płaszczyzna › Przez 3 punkty | `3pt` | 2 | — | |
-| 87 | 3D | Konstrukcja › Płaszczyzna › Na krzywej w punkcie | `curve` | 2 | — | |
-| 88 | 3D | Konstrukcja › Płaszczyzna › Prostopadła do krawędzi w punkcie | `perp` | 2 | — | |
-| 89 | 3D | Konstrukcja › Płaszczyzna › Przez krawędź pod kątem | `angle` | 2 | — | |
-| 90 | 3D | Konstrukcja › Płaszczyzna › Równoległa do ściany w punkcie | `parallel` | 2 | — | |
-| 91 | 3D | Konstrukcja › Oś › Prostopadła do ściany | `axisFace` | 2 | — | |
-| 92 | 3D | Konstrukcja › Oś › Wzdłuż krawędzi | `axisEdge` | 2 | — | |
-| 93 | 3D | Konstrukcja › Oś › Walec / stożek | `axisRound` | 2 | — | |
-| 94 | 3D | Konstrukcja › Oś › Od punktu do punktu | `axis2pt` | 2 | — | |
-| 95 | 3D | Konstrukcja › Oś › Przecięcie 2 płaszczyzn | `axisPlanes` | 2 | — | |
-| 96 | 3D | Konstrukcja › Punkt | `cpoint` | 2 | — | |
-| 97 | 3D | Swobodna forma › Prostopadłościan | `ff-box` | 2 | — | |
-| 98 | 3D | Swobodna forma › Kula | `ff-sphere` | 2 | — | |
-| 99 | 3D | Swobodna forma › Walec | `ff-cylinder` | 2 | — | |
-| 100 | 3D | Swobodna forma › Torus | `ff-torus` | 2 | — | |
+| 51 | 3D | Utwórz › Laser / rozkrój | `cutLayout` | 2 | poprawione | poprawione: „Laser” (to samo słowo po polsku) nie jest już zgłaszany jako brak tłumaczenia. Test: opens (Laser / rozkrój BETA | KOPII KAŻDEJ 1 SZEROKOŚĆ ARKUSZA 600 mm WYSOKOŚ…), Esc leaves nothing; its card (copies, sheet, gap); the file (DXF/SVG) not saved here |
+| 52 | 3D | Utwórz › Połączenie na wczepy / jaskółczy ogon | `boxJoint` | 2 | działa | Test: opens (Złącze 01 | PIERWSZA PŁYTA (ZACHOWUJE KOŃCE) DRUGA PŁYTA RODZAJ Wczepy…), Esc leaves nothing; two plates meeting at a corner: to check deeper |
+| 53 | 3D | Utwórz › Zawias giętki | `livingHinge` | 2 | działa | Test: Zawias giętki 01: a step made, Undo/Redo work |
+| 54 | 3D | Utwórz › Chropowatość | `texture` | 2 | poprawione | poprawione: podpowiedź „Chropowatość: kliknij model” (było „Powierzchnia Texture…”), opis w oknie po polsku. Test: window "Chropowatość × Chropowata powierzchnia Z obrazu Głębokość (mm) Odstęp punktów (mm) Spód zo…"; Zastosuj keeps it on the body (doc.textures), Undo/Redo |
+| 55 | 3D | Utwórz › Wypełnienie (gyroid, plaster miodu) | `infill` | 2 | poprawione | poprawione: opis w oknie Wypełnienie po polsku („Zostaje materiału”, „bryły”, „Trafia do plików STL i 3MF…”). Test: window "Wypełnienie (gyroid, plaster miodu) × Gyroid Plaster miodu Siatka Komórka (mm) Ścianka (mm…"; Zastosuj keeps it on the body (doc.infills), Undo/Redo |
+| 56 | 3D | Utwórz › Orientacja druku | `printOrient` | 2 | działa | Test: card (Orientacja druku BETA | POŁÓŻ 1. −Z na dół · podpory 0 cm² · wysokość 20 mm ▾ ST…); the 2nd way picked, turned: a Move step, Undo/Redo |
+| 57 | 3D | Modyfikuj › Zaokrąglenie | `fillet` | 2 | działa | Test: Zaokrąglenie 01: a step made, Undo/Redo work |
+| 58 | 3D | Modyfikuj › Fazowanie | `chamfer` | 2 | działa | Test: Fazowanie 01: a step made, Undo/Redo work |
+| 59 | 3D | Modyfikuj › Skorupa | `shell` | 2 | działa | Test: Skorupa 01: a step made, Undo/Redo work |
+| 60 | 3D | Modyfikuj › Odsuń ścianę | `offsetFace` | 2 | działa | Test: Odsuń ścianę 01: a step made, Undo/Redo work |
+| 61 | 3D | Modyfikuj › Pochylenie | `draft` | 2 | działa | Test: Pochylenie 01: a step made, Undo/Redo work |
+| 62 | 3D | Modyfikuj › Pogrub | `thick` | 2 | działa | Test: Pogrub 01: a step made, Undo/Redo work |
+| 63 | 3D | Modyfikuj › Odsuń krawędź | `offsetEdge` | 2 | poprawione | poprawione: komunikat „Najpierw dokończ wybieranie: Na ścianie” po polsku. Test: Odsuń krawędź 01: a step made, Undo/Redo work |
+| 64 | 3D | Modyfikuj › Gwint | `thread` | 2 | działa | Test: Gwint 01: a step made, Undo/Redo work |
+| 65 | 3D | Modyfikuj › Owiń i wytłocz | `wrap` | 2 | działa | Test: opens (Owiń i wytłocz: kliknij model × | Szkic S Swobodna forma ▾ Przekształć…), Esc leaves nothing; a sketch wrapped onto a round face: to check deeper |
+| 66 | 3D | Modyfikuj › Napraw › Wypełnienie | `fillNetwork` | 2 | działa | Test: opens (Wypełnienie 01 | OBRYS PROWADNICE Brak…), Esc leaves nothing; a hole of an open surface: to check deeper |
+| 67 | 3D | Modyfikuj › Napraw › Wypełnij do płaszczyzny | `fillToPlane` | 2 | działa | Test: opens (Wypełnij do płaszczyzny 01 | WYPEŁNIJ DO XY · XZ · YZ ▾…), Esc leaves nothing; on an open surface: to check deeper |
+| 68 | 3D | Modyfikuj › Napraw › Napraw bryłę | `repair` | 2 | działa | Test: a tap on the body: a Repair step (Repair added to History - it notes what it fixed); Undo/Redo |
+| 69 | 3D | Modyfikuj › Napraw › Siatka na bryłę | `meshSolid` | 2 | działa | Test: opens (Siatka na bryłę: kliknij model × | Szkic S Swobodna forma ▾ Przekształ…), Esc leaves nothing; on a mesh: meshsolid/meshthread.real.mjs |
+| 70 | 3D | Modyfikuj › Zastąp ścianę | `replace` | 2 | działa | Test: opens (Zastąp ścianę 01 | ZASTĄP XY · XZ · YZ ▾…), Esc leaves nothing; with a surface to put in its place: to check deeper |
+| 71 | 3D | Połącz › Suma | `union` | 2 | działa | Test: two bodies picked (2 bryły×), Union: one body; Undo/Redo |
+| 72 | 3D | Połącz › Odejmij | `subtract` | 2 | działa | Test: Odejmij 01: two overlapping boxes, 1 body left; Undo/Redo |
+| 73 | 3D | Połącz › Część wspólna | `intersect` | 2 | działa | Test: Część wspólna 01: two overlapping boxes, 1 body left; Undo/Redo |
+| 74 | 3D | Połącz › Podziel bryłę | `split` | 2 | działa | Test: split by XZ: two bodies; Undo/Redo |
+| 75 | 3D | Przekształć › Przesuń › Przesuń/obróć | `move (M)` | 2 | działa | Test: the body tapped, Move / Copy window: Distance X 10, OK: a Move step; Undo/Redo |
+| 76 | 3D | Przekształć › Przesuń › Przesuń o wektor | `translate` | 2 | działa | Test: Przesuń o wektor 01: a step made, Undo/Redo work |
+| 77 | 3D | Przekształć › Przesuń › Obróć wokół osi | `rotate` | 2 | poprawione | poprawione: podpowiedź „Obróć wokół osi: kliknij model” (było „Obrót Around Axis…”). Test: Obrót 01: a step made, Undo/Redo work |
+| 78 | 3D | Przekształć › Skaluj | `scale` | 2 | działa | Test: Skaluj 01: a step made, Undo/Redo work |
+| 79 | 3D | Przekształć › Skaluj krawędź | `scaleEdge` | 2 | poprawione | poprawione: nazwa narzędzia w podpowiedzi cała po polsku (wzorzec z pełną nazwą ma pierwszeństwo). Test: Skaluj Krawędź 01: a step made, Undo/Redo work |
+| 80 | 3D | Przekształć › Lustro | `mirror` | 2 | działa | Test: Lustro 01: a step made, Undo/Redo work |
+| 81 | 3D | Przekształć › Szyk › Liniowy | `linear` | 2 | działa | Test: Szyk 01: a step made, Undo/Redo work |
+| 82 | 3D | Przekształć › Szyk › Kołowy | `circular` | 2 | działa | Test: Szyk 01: a step made, Undo/Redo work |
+| 83 | 3D | Przekształć › Szyk › Z listy (CSV) | `listPattern` | 2 | działa | Test: opens (Szyk z listy 01 | BRYŁY Bryła 1 Lista z pliku… Lista ze schowka…), Esc leaves nothing; a CSV of positions: to check deeper |
+| 84 | 3D | Konstrukcja › Płaszczyzna › Płaszczyzna odsunięta | `offset` | 2 | działa | Test: Płaszczyzna 01: a step made, Undo/Redo work |
+| 85 | 3D | Konstrukcja › Płaszczyzna › Płaszczyzna środkowa | `mid` | 2 | działa | Test: Płaszczyzna środkowa 01: a step made, Undo/Redo work |
+| 86 | 3D | Konstrukcja › Płaszczyzna › Przez 3 punkty | `3pt` | 2 | działa | Test: Płaszczyzna przez 3 punkty 01: a step made, Undo/Redo work |
+| 87 | 3D | Konstrukcja › Płaszczyzna › Na krzywej w punkcie | `curve` | 2 | działa | Test: Na krzywej: a step made, Undo/Redo work |
+| 88 | 3D | Konstrukcja › Płaszczyzna › Prostopadła do krawędzi w punkcie | `perp` | 2 | działa | Test: Prostopadłe: a step made, Undo/Redo work |
+| 89 | 3D | Konstrukcja › Płaszczyzna › Przez krawędź pod kątem | `angle` | 2 | działa | Test: Płaszczyzna pod kątem 01: a step made, Undo/Redo work |
+| 90 | 3D | Konstrukcja › Płaszczyzna › Równoległa do ściany w punkcie | `parallel` | 2 | działa | Test: Równoległe: a step made, Undo/Redo work |
+| 91 | 3D | Konstrukcja › Oś › Prostopadła do ściany | `axisFace` | 2 | działa | Test: Oś 01: a step made, Undo/Redo work |
+| 92 | 3D | Konstrukcja › Oś › Wzdłuż krawędzi | `axisEdge` | 2 | działa | Test: Oś 01: a step made, Undo/Redo work |
+| 93 | 3D | Konstrukcja › Oś › Walec / stożek | `axisRound` | 2 | działa | Test: Oś 01: a step made, Undo/Redo work |
+| 94 | 3D | Konstrukcja › Oś › Od punktu do punktu | `axis2pt` | 2 | działa | Test: Od punktu do punktu: a step made, Undo/Redo work |
+| 95 | 3D | Konstrukcja › Oś › Przecięcie 2 płaszczyzn | `axisPlanes` | 2 | działa | Test: 2 płaszczyzny: a step made, Undo/Redo work |
+| 96 | 3D | Konstrukcja › Punkt | `cpoint` | 2 | działa | Test: Punkt 01: a step made, Undo/Redo work |
+| 97 | 3D | Swobodna forma › Prostopadłościan | `ff-box` | 2 | działa | Test: Swobodna forma · Nowy kształt: made (Enter, or the tick), Undo/Redo, Esc leaves nothing |
+| 98 | 3D | Swobodna forma › Kula | `ff-sphere` | 2 | działa | Test: Swobodna forma · Nowy kształt: made (Enter, or the tick), Undo/Redo, Esc leaves nothing |
+| 99 | 3D | Swobodna forma › Walec | `ff-cylinder` | 2 | działa | Test: Swobodna forma · Nowy kształt: made (Enter, or the tick), Undo/Redo, Esc leaves nothing |
+| 100 | 3D | Swobodna forma › Torus | `ff-torus` | 2 | działa | Test: Swobodna forma · Nowy kształt: made (Enter, or the tick), Undo/Redo, Esc leaves nothing |
 | 101 | 3D | Swobodna forma › Powierzchnia | `ff-plane` | 3 | — | |
 | 102 | 3D | Swobodna forma › Swobodna ściana | `faceFreeform` | 3 | — | |
 | 103 | 3D | Swobodna forma › Połącz | `connect` | 3 | — | |
