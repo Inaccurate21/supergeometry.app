@@ -1147,10 +1147,14 @@ function printMesh(s: Shape3D): FaceMesh {
     const coarse = meshFaces(copy, 0.04, 0.12);
     meshOff(copy);
     const n = coarse.triangles.length / 3;
-    if (n * 7 <= PRINT_MOST) m = meshFaces(copy, PRINT_TOLERANCE, PRINT_ANGLE);
-    else if (n * 2.8 <= PRINT_MOST) m = meshFaces(copy, 0.02, 0.08);
-    else m = coarse;
-    meshOff(copy);
+    // (Told wrong now and then: a ball 2 m across came out at 251 048 triangles, and the app refused its own file.
+    // A mesh over the most is made again a step coarser, down to the view's own setting.)
+    const steps: [number, number][] = [[PRINT_TOLERANCE, PRINT_ANGLE], [0.02, 0.08], [0.04, 0.12], [0.1, 0.25]];
+    for (let k = n * 7 <= PRINT_MOST ? 0 : n * 2.8 <= PRINT_MOST ? 1 : 2; ; k++) {
+      m = k === 2 ? coarse : meshFaces(copy, ...steps[k]);
+      meshOff(copy);
+      if (m.triangles.length / 3 <= PRINT_MOST || k === steps.length - 1) break;
+    }
     printMeshes.set(s, m!);
   }
   return m!;
