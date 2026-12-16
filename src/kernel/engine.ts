@@ -6582,7 +6582,9 @@ function offsetSolid(off: any, shape: Shape3D, by: number): Shape3D | null {
       // shape itself - class names are renamed in the app's build, so a
       // constructor.name test never matched there and the cut came out null.)
       if (got.wrapped.ShapeType() === oc.TopAbs_ShapeEnum.TopAbs_SHELL) got = makeSolid([got as never]);
-      if (Math.abs(quickVolume(got as Shape3D)) > 0) return tightenEdges(got as Shape3D);
+      // (Nor a solid of next to nothing, 1e-21 mm3: the sharp-cornered way gave that or nothing at all, by turns, for a
+      // loft from a square to a circle, and a shell of it came out one way or another depending on what ran before.)
+      if (Math.abs(quickVolume(got as Shape3D)) > 1e-9 * Math.abs(quickVolume(shape))) return tightenEdges(got as Shape3D);
     } catch (err) {
       if (isFault(err)) throw err;
     } finally {
