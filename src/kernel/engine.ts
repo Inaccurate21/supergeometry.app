@@ -1214,6 +1214,9 @@ export function debugBodies(): Map<string, Shape3D> {
   return lastBodies;
 }
 
+/** Whether a result can be the join ("fuse"), the cut or what is in both ("common") of two solids, by its volume (for tests). */
+export const debugVolumeFits = (op: "fuse" | "cut" | "common", a: Shape3D, b: Shape3D, r: Shape3D): boolean => booleanVolumeOk(op, a, b, r, true);
+
 /** The steps being built (what a step's message may look back on). */
 let runFeatures: Feature[] = [];
 
@@ -1576,8 +1579,12 @@ async function run(features: Feature[], saved = false) {
   return { ctx, errors, numbers, notes, whole };
 }
 
+/** The generation of the step being built (see ENGINE_GEN), for the helpers that are not handed the step. */
+let genNow = ENGINE_GEN;
+
 async function apply(f: Feature, ctx: Ctx): Promise<void> {
   const { bodies } = ctx;
+  genNow = genOf(f);
   // A step made before the engine's generation 1 is built the way it was then (see ENGINE_GEN).
   const NEW1 = genOf(f) >= 1;
   outlinesAsBefore(!NEW1);
@@ -3499,6 +3506,15 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         now.forEach((s, k) => bodies.set(ids[k], s));
         return;
       }
+      // The result held to a volume it can have (see booleanVolumeOk): the kernel can hand back a sound solid that
+      // is not the union, or not what is in both (a fan's hub joined to a pin came back as the pin alone). The
+      // whole result first, by measures taken anyway; only when that is off, each join on its own, the tolerant
+      // way tried where the plain one is wrong. (Each join measured every time cost a jet engine's build a second.)
+      const first = target;
+      const shapes = new Map(toolIds.map((t) => [t, bodies.get(t)] as const));
+      let each = false;
+      for (;;) {
+      try {
       let open: number | undefined;
       // Union: a body that only touches one picked after it is joined once that one is in (picked in another
       // order, a row of three was refused as not touching).
@@ -3506,7 +3522,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       let waited = 0;
       while (queue.length) {
         const t = queue.shift()!;
-        const tool = need(bodies, t);
+        const tool = shapes.get(t) ?? need(bodies, t);
         const openWas = open;
         const solids = (x: Shape3D) => distinctCount(x.wrapped, "SOLID");
         // An open freeform (a surface with a hole) isn't a solid: nothing to join into.
@@ -3518,6 +3534,32 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // (Intersect with several bodies: nothing left in common after one of them is the empty result. The next one
         // found no solid in it and said one of them was an open surface.)
         if (f.op === "intersect" && (isEmpty(target) || !solids(target))) throw new Error("The result is empty: no space is inside all of these bodies at once - move them so they overlap");
+        if (each) {
+          const op = f.op === "union" ? "fuse" : f.op === "subtract" ? "cut" : "common";
+          if (!booleanVolumeOk(op, prev, tool, target, true)) {
+            let other: Shape3D | null = null;
+            try {
+              other = fuzzyBoolean(op, prev, tool);
+            } catch (err) {
+              if (isFault(err)) throw err;
+              letGo(err);
+            }
+            // (Two that only touch have nothing to join by: said as that, as it is below.)
+            if (f.op === "union" && (!other || !solids(other) || !booleanVolumeOk(op, prev, tool, other, true))) {
+              let shared = 0;
+              try {
+                const c = prev.intersect(tool) as Shape3D;
+                shared = isEmpty(c) ? 0 : Math.abs(volumeOf(c));
+              } catch (err) {
+                if (isFault(err)) throw err;
+                letGo(err);
+              }
+              if (!(shared > 1e-9 * Math.min(Math.abs(volumeOf(prev)), Math.abs(volumeOf(tool))))) throw new Error(UNION_TOUCH);
+            }
+            if (!other || !solids(other) || !booleanVolumeOk(op, prev, tool, other, true)) throw new Error(f.op === "union" ? UNION_LOST : f.op === "subtract" ? "Subtracting these didn't work out - the geometry engine lost the shape. Try the tools one or two at a time" : COMMON_LOST);
+            target = other;
+          }
+        }
         // A join that leaves a gap (a coil wound round a hollowed cowl: one
         // edge left open where the two met): the tolerant join closes it.
         if (f.op === "union") {
@@ -3554,6 +3596,29 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         }
         waited = 0;
         if (!(f.op === "intersect" && f.keepTools)) bodies.delete(t);
+      }
+      } catch (err) {
+        // (A join gone wrong can stop the step further on, with words for something else: each join on its own first.)
+        if (each || genOf(f) < 3 || isFault(err)) throw err;
+        letGo(err);
+        each = true;
+        target = first;
+        continue;
+      }
+      if (genOf(f) >= 3 && !each && !isEmpty(target)) {
+        const near = (x: Shape3D) => Math.abs(volumes.get(x) ?? quickVolume(x));
+        const [v0, v] = [near(first), near(target)];
+        const vt = [...shapes.values()].filter((x): x is Shape3D => !!x).map(near);
+        const sum = v0 + vt.reduce((a, b) => a + b, 0);
+        const m = sum * 0.01;
+        const fits = f.op === "union" ? v >= Math.max(v0, ...vt) - m && v <= sum + m : f.op === "subtract" ? v <= v0 + m && v >= 2 * v0 - sum - m : v <= Math.min(v0, ...vt) + m;
+        if (!fits) {
+          each = true;
+          target = first;
+          continue;
+        }
+      }
+      break;
       }
       // (Intersect of bodies that only touch or are apart: said why, not only that nothing came out.)
       if (isEmpty(target)) throw new Error(f.op === "intersect" ? "The result is empty: no space is inside all of these bodies at once - move them so they overlap" : "The result is empty");
@@ -3861,8 +3926,21 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // Its mouth is open: nothing of the body over it. (Put on the plate under a boss - the boss's foot is a round
       // edge to catch on - it was drilled from the plate's face down, a hollow under the boss that nothing showed.)
       if (insideOf(body, [add(at, scale(out, Math.max(2e-3, f.diameter * 0.05)))])[0]) throw new Error("The body covers the hole there: tap the face the screw goes in from.");
-      const made = body.cut(holeCutter(f, at, into, depth, Math.max(1e-3, f.diameter * 0.01))) as Shape3D;
+      const cutter = holeCutter(f, at, into, depth, Math.max(1e-3, f.diameter * 0.01));
+      let made = body.cut(cutter) as Shape3D;
       if (!(volumeOf(body) - volumeOf(made) > 1e-9)) throw new Error("The hole is off the body there: nothing to drill into. Drag it onto the face.");
+      // It takes no more than the drill itself (see booleanVolumeOk): the tolerant cut is tried, then said.
+      if (genOf(f) >= 3 && !booleanVolumeOk("cut", body, cutter, made)) {
+        let other: Shape3D | null = null;
+        try {
+          other = fuzzyBoolean("cut", body, cutter);
+        } catch (err) {
+          if (isFault(err)) throw err;
+          letGo(err);
+        }
+        if (!other || isEmpty(other) || !booleanVolumeOk("cut", body, cutter, other)) throw new Error(HOLE_LOST);
+        made = other;
+      }
       if (pinchedEdges(made) > pinchedEdges(body)) editNotes.push(PINCHED_CUT);
       bodies.set(f.face.body, made);
       // The other bodies in its way are drilled too (three parts stacked, one screw through them all: the hole stopped
@@ -3870,7 +3948,8 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       if (f.all) {
         for (const [id, other] of [...bodies]) {
           if (id === f.face.body || holeMeets(other, at, into, f.diameter / 2) === null) continue;
-          const cut = other.cut(holeCutter(f, at, into, depth, Math.max(1e-3, f.diameter * 0.01))) as Shape3D;
+          const cut = other.cut(cutter) as Shape3D;
+          if (genOf(f) >= 3 && !isEmpty(cut) && !booleanVolumeOk("cut", other, cutter, cut)) throw new Error(HOLE_LOST);
           // (A body the hole takes in whole - a pin under it, narrower than the hole: the step was refused with "That
           // edit would leave nothing solid", of a body with its hole drilled.)
           if (volumeOf(other) > 1e-9 && (isEmpty(cut) || !(Math.abs(volumeOf(cut)) > Math.abs(volumeOf(other)) * 1e-6))) throw new Error(HOLE_TAKES_BODY);
@@ -7578,6 +7657,9 @@ const MISSED_CUT = "This cut doesn't reach the body, so nothing was cut - check 
 /** A Union of bodies that touch but have no space in common. */
 const UNION_TOUCH = "These bodies only touch (along a line or at a point), so they can't be joined into one - move one a little so they overlap";
 /** A Subtract that would take all of a body away. */
+const UNION_LOST = "Joining these didn't work out - the geometry engine lost the shape. Move one of them a little, or join them one or two at a time";
+const COMMON_LOST = "Intersect didn't work out - the geometry engine lost the shape. Move one of them a little and try again";
+const HOLE_LOST = "The hole didn't work out there - the geometry engine lost the shape. Move it a little, or change its size a little";
 const CUT_WHOLE = "The result is empty: the bodies cut away take in all of the body, so nothing of it is left - move them, or make them smaller";
 const WHOLE_CUT = "This cut takes in the whole body, so nothing of it is left - make the cut smaller, or check what it goes through.";
 const TARGET_GONE = "The body it was made for is gone (a later step used it up), so it went on the body it meets instead.";
@@ -7631,7 +7713,13 @@ function combine(id: string, mode: string, target: string | undefined, solid: Sh
     const hits = target ? [target] : overlapping(solid, ctx);
     if (!hits.length) throw new Error("It overlaps no body - Intersect keeps only what's in both");
     for (const hit of hits) {
-      const out = fuzzyBoolean("common", need(ctx.bodies, hit), solid);
+      let out = fuzzyBoolean("common", need(ctx.bodies, hit), solid);
+      // (Held to a volume it can have: no more than the smaller of the two.)
+      if (genNow >= 3 && !booleanVolumeOk("common", need(ctx.bodies, hit), solid, out, true, true)) {
+        const plain = need(ctx.bodies, hit).intersect(solid) as Shape3D;
+        if (!booleanVolumeOk("common", need(ctx.bodies, hit), solid, plain, true, true)) throw new Error(COMMON_LOST);
+        out = plain;
+      }
       // (The body named and nothing in both: the body was taken away, and nothing said why.)
       if (isEmpty(out) && target) throw new Error("It overlaps no body - Intersect keeps only what's in both");
       if (isEmpty(out)) ctx.bodies.delete(hit);
@@ -7726,15 +7814,19 @@ function volumeOf(s: Shape3D): number {
  * Can this be the volume of a ∪ b (or a − b)? A union is at least the bigger
  * of the two and at most both together; a cut is at most a and at least a − b.
  */
-function booleanVolumeOk(op: "fuse" | "cut", a: Shape3D, b: Shape3D, r: Shape3D): boolean {
+function booleanVolumeOk(op: "fuse" | "cut" | "common", a: Shape3D, b: Shape3D, r: Shape3D, counted = false, quickOnly = false): boolean {
   try {
     // Measured to a thousandth first: clear of the limits by more than that can be out, it fits - and the measure
     // to a millionth (seconds, on curved bodies) is not asked for.
     {
       const near = (s: Shape3D) => volumes.get(s) ?? quickVolume(s);
-      const [qa, qb, q] = [Math.abs(near(a)), Math.abs(near(b)), isEmpty(r) ? 0 : near(r)];
+      const [qa, qb] = [Math.abs(near(a)), Math.abs(near(b))];
+      const q = isEmpty(r) ? 0 : near(r);
       const tol = Math.min(qa, qb) * 0.6 - (qa + qb + Math.abs(q)) * 0.005;
-      if (tol > 0 && Number.isFinite(q) && q >= -tol && (op === "fuse" ? q >= Math.max(qa, qb) - tol && q <= qa + qb + tol : q <= qa + tol && q >= qa - qb - tol)) return true;
+      // (Where the smaller of the two is too small for this measure to tell, it can be left at that: the exact
+      // measure of a big curved body is seconds.)
+      if (quickOnly && !(tol > 0)) return true;
+      if (tol > 0 && Number.isFinite(q) && q >= -tol && (op === "fuse" ? q >= Math.max(qa, qb) - tol && q <= qa + qb + tol : op === "cut" ? q <= qa + tol && q >= qa - qb - tol : q <= Math.min(qa, qb) + tol)) return true;
     }
     const va = Math.abs(volumeOf(a));
     const vb = Math.abs(volumeOf(b));
@@ -7746,7 +7838,8 @@ function booleanVolumeOk(op: "fuse" | "cut", a: Shape3D, b: Shape3D, r: Shape3D)
     const fits = (va: number, vb: number, v: number) => {
       const tol = (va + vb) * 1e-5 + Math.min(va, vb) * 0.6 + 1e-9;
       if (!Number.isFinite(v) || v < -tol) return false;
-      return op === "fuse" ? v >= Math.max(va, vb) - tol && v <= va + vb + tol : v <= va + tol && v >= va - vb - tol;
+      // (What is in both is no more than the smaller of the two.)
+      return op === "fuse" ? v >= Math.max(va, vb) - tol && v <= va + vb + tol : op === "cut" ? v <= va + tol && v >= va - vb - tol : v <= Math.min(va, vb) + tol;
     };
     if (fits(va, vb, v)) return true;
     // The measured volume can be off by far more than a small tool on some
@@ -7754,7 +7847,7 @@ function booleanVolumeOk(op: "fuse" | "cut", a: Shape3D, b: Shape3D, r: Shape3D)
     // and differently once a cut splits a face near them - two terminal slots
     // (120 mm³) "took" 920. Counted from meshes, it's the true change - asked
     // only of a sound cut (a thread's failed joins, meshed, took 10 s each).
-    if (op !== "cut" || isEmpty(r) || !shapeValid(r)) return false;
+    if ((op !== "cut" && !counted) || isEmpty(r) || !shapeValid(r)) return false;
     const size = Math.max(sizeOf(a), sizeOf(b));
     return fits(Math.abs(meshVolume(a, size)), Math.abs(meshVolume(b, size)), meshVolume(r, size));
   } catch {
