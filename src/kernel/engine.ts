@@ -3909,6 +3909,8 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const face = resolveFace(body, f.face, (g) => g.geomType === "PLANE");
       const out = norm(face.normalAt().toTuple() as Vec3);
       const on = planeOf(face).origin;
+      // (Spots round the face's edges, taken before finding its middle: that leaves the face unusable.)
+      const rim = genOf(f) >= 3 ? face.edges.flatMap((e) => [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1].map((k) => e.pointAt(k).toTuple() as Vec3)) : [];
       // Where: the centre of the round edge it was put on, the face's middle, or the place itself - on the face's
       // plane as it is now (the face moved out or in since: the hole starts at it still).
       let at = f.at;
@@ -3945,6 +3947,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       }
       const fault = holeFault(f, depth);
       if (fault) throw new Error(fault);
+      if (genOf(f) >= 3) {
+        const wide = holeTooWide(body, rim, f, at, into);
+        if (wide) throw new Error(wide);
+      }
       // Its mouth is open: nothing of the body over it. (Put on the plate under a boss - the boss's foot is a round
       // edge to catch on - it was drilled from the plate's face down, a hollow under the boss that nothing showed.)
       if (insideOf(body, [add(at, scale(out, Math.max(2e-3, f.diameter * 0.05)))])[0]) throw new Error("The body covers the hole there: tap the face the screw goes in from.");
@@ -12983,6 +12989,30 @@ function roughBox(shape: AnyShape): [Vec3, Vec3] | null {
   } finally {
     box.delete();
   }
+}
+
+/**
+ * Why a hole can't go where it is put because it is too wide, or null (`rim`: spots round the face's edges). A hole (or its head) as wide as the whole face
+ * it is drilled into took the end off a rod, or the rod away whole; one that swallows the core of a thread cut round
+ * the rod left only the thread's coil standing (an M8 screw's 9 mm hole down a 10 mm threaded rod), and the kernel
+ * often failed at it with words about the body being damaged or the hole being off the body.
+ */
+function holeTooWide(body: Shape3D, rim: Vec3[], f: Extract<Feature, { type: "hole" }>, at: Vec3, into: Vec3): string | null {
+  const size = sizeOf(body);
+  const off = (p: Vec3) => len(sub(sub(p, at), scale(into, dot(sub(p, at), into))));
+  let far = 0;
+  for (const p of rim) far = Math.max(far, off(p));
+  const head = f.head !== "none" && f.headDiameter > f.diameter ? f.headDiameter / 2 : 0;
+  if (f.diameter / 2 >= far - size * 1e-6) return "The hole is as wide as the face it is drilled into - use a smaller hole";
+  if (head >= far - size * 1e-6) return "The hole's head is as wide as the face it is drilled into, so it would cut that end away - use a smaller head, or none";
+  for (const t of threadsCut.values()) {
+    if (t.body !== f.face.body || t.inside || Math.abs(dot(t.a, into)) < 1 - 1e-6) continue;
+    const core = t.r - threadDepth(t.pitch, false);
+    const d = len(sub(sub(at, t.c), scale(t.a, dot(sub(at, t.c), t.a))));
+    if (d >= t.r) continue;
+    if (f.diameter / 2 >= d + core) return "The hole is wider than the rod's core under its thread, so it would cut the thread loose - use a smaller hole";
+  }
+  return null;
 }
 
 const PAST_FAR_SIDE = "The face would pass the other side of the body - use a smaller distance, or delete the body instead";

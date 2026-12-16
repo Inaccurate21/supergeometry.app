@@ -258,4 +258,24 @@ for (const [name, more, say] of [
   check("All bodies, a pin under the hole that fits inside it: refused, saying the pin would be drilled away", /fits inside the hole/.test(say), say);
 }
 
+{
+  // Into the flat end of a 10 mm threaded rod: a 12 deep M4 hole fits and is drilled; an M8 screw's 9 mm hole is
+  // wider than the end (it was refused with words about the body being damaged or the hole being off the body), and
+  // so is a countersink wider than the rod.
+  const rs = sketch("rs", XY(), [circle("rc", 0, 0, 5)]);
+  const rod: Feature[] = [rs, extrude("R", rs, 20)];
+  const wall = (await after(rod)).r.bodies[0].faces.find((f: any) => f.type === "CYLINDRE");
+  const thr: Feature[] = [...rod, { id: "T", name: "Thread", type: "thread", face: { body: "R", center: wall.center, normal: wall.normal, area: wall.area }, pitch: 1.5 } as Feature];
+  const x: any = await after(thr, "R");
+  const v0 = volume(x.body);
+  const end = faceRef("R", facing(x.r, [0, 0, 1])[0]);
+  const sized = (size: string, head: HoleFeature["head"] = "none") => hole("H", end, [0, 0, 20], { ...holeFor(screwSize(size)!, head), head, through: false, depth: 12 });
+  let a = await after([...thr, sized("M4")], "R");
+  check("an M4 hole 12 deep into a threaded rod's end: drilled", !a.err && near(v0 - volume(a.body), PI * 2.25 * 2.25 * 12, 0.5) && health(a.body!).healthy, `${a.err ?? ""} ${v0 - volume(a.body)}`);
+  a = await after([...thr, sized("M8")], "R");
+  check("an M8 hole into a 10 mm threaded rod's end: refused, saying it is as wide as the end", !!a.err && /as wide as the face/.test(a.err), a.err);
+  a = await after([...thr, sized("M4", "countersink")], "R");
+  check("...an M4 countersink wider than the rod: refused, saying the head is as wide as the end", !!a.err && /head is as wide as the face/.test(a.err), a.err);
+}
+
 done();
