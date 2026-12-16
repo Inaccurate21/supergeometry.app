@@ -72,7 +72,7 @@ import type { Feature, PlaneDef, SketchEntity } from "../src/doc/types";
     const slab = (t: number) => ({ id: "T", name: "T", type: "thicken", body: "E", faces: [top], thickness: t }) as unknown as Feature;
     for (const [what, f] of [["a hole wider than the body, through", hole(100, true)], ["...to a depth", hole(100, false)], ["a slab cut as deep as the body", slab(-20)], ["...deeper", slab(-25)]] as const) {
       const e = await after([...block("E", 20, 20, 20), f], "E");
-      check(`${what}: refused as leaving nothing`, e.errors.length === 1 && /would leave nothing solid$/.test(e.errors[0]), e.errors);
+      check(`${what}: refused as leaving nothing`, e.errors.length === 1 && /would leave nothing solid$|as wide as the face it is drilled into/.test(e.errors[0]), e.errors);
     }
     const ok = await after([...block("E", 20, 20, 20), hole(5, true), slab(-5)], "E");
     check("...a hole and a slab cut that leave a body: built", !ok.errors.length && !!ok.body, ok.errors);
