@@ -8342,13 +8342,14 @@ function holePattern(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void
   let step: (k: number) => Affine;
   if (op.kind === "linear") {
     if (Math.abs(op.spacing) < 1e-9 || len(op.dir) < 1e-12) throw new Error("The spacing is zero: the holes would all be in one place");
+    spacedApart(f, op.spacing, "holes");
     step = (k) => affineFrom((p) => add(p, scale(norm(op.dir), op.spacing * k)));
   } else {
     if (Math.abs(op.angle) < 1e-9) throw new Error("The angle is zero: the holes would all be in one place");
     const ax = resolveAxis(op.axis, ctx);
     const full = Math.abs(Math.abs(op.angle) - 360) < 1e-6;
     const turn = op.angle / (full ? op.count : Math.max(1, op.count - 1));
-    turnsApart(turn, op.count, "holes");
+    turnsApart(turn, op.count, "holes", genOf(f) >= 3);
     step = (k) => affineFrom((p) => rotateAbout(p, ax.origin, ax.dir, turn * k));
   }
   // A copy's threaded wall: where its thread's axis runs, and its round wall in `s` (the biggest such face).
@@ -8574,6 +8575,7 @@ function featureRepeat(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): vo
   } else if (op.kind === "linear") {
     patternCount(op.count);
     if (Math.abs(op.spacing) < 1e-9 || len(op.dir) < 1e-12) throw new Error("The spacing is zero: the copies would all sit in one place");
+    spacedApart(f, op.spacing, "copies");
     for (let k = 1; k < op.count; k++) maps.push(affineFrom((p) => add(p, scale(norm(op.dir), op.spacing * k))));
   } else {
     patternCount(op.count);
@@ -8581,7 +8583,7 @@ function featureRepeat(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): vo
     const ax = resolveAxis(op.axis, ctx);
     const full = Math.abs(Math.abs(op.angle) - 360) < 1e-6;
     const turn = op.angle / (full ? op.count : Math.max(1, op.count - 1));
-    turnsApart(turn, op.count, "copies");
+    turnsApart(turn, op.count, "copies", genOf(f) >= 3);
     for (let k = 1; k < op.count; k++) maps.push(affineFrom((p) => rotateAbout(p, ax.origin, ax.dir, turn * k)));
   }
   const places = maps.map((m) => (s: Shape3D) => shapeThrough(s, m));
@@ -8721,6 +8723,7 @@ function transform(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void {
       case "linear":
         patternCount(op.count);
         if (Math.abs(op.spacing) < 1e-9 || len(op.dir) < 1e-12) throw new Error("The spacing is zero: the copies would all sit in one place");
+        spacedApart(f, op.spacing, "copies");
         for (let k = 1; k < op.count; k++) results.push(body.clone().translate(scale(norm(op.dir), op.spacing * k)));
         break;
       case "circular": {
@@ -8729,7 +8732,7 @@ function transform(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void {
         const ax = resolveAxis(op.axis, ctx);
         const full = Math.abs(Math.abs(op.angle) - 360) < 1e-6;
         const step = op.angle / (full ? op.count : Math.max(1, op.count - 1));
-        turnsApart(step, op.count, "copies");
+        turnsApart(step, op.count, "copies", genOf(f) >= 3);
         for (let k = 1; k < op.count; k++) results.push(body.clone().rotate(step * k, ax.origin, ax.dir));
         break;
       }
@@ -10448,11 +10451,21 @@ function patternCount(n: number): void {
  * A circular pattern turned `turn` degrees a step: refused where a copy comes round onto the first or onto another.
  * (Over more than a full turn, 3 copies over 720 degrees were three bodies in one place, with no word.)
  */
-function turnsApart(turn: number, count: number, what: "copies" | "holes"): void {
+function turnsApart(turn: number, count: number, what: "copies" | "holes", tiny = false): void {
+  // (A turn of a millionth of a degree between them: the copies were piled on each other without a word.)
+  if (tiny && count > 1 && Math.abs(turn) < 1e-6) throw new Error(`An angle of ${+Math.abs(turn).toPrecision(3)}° between the ${what} puts them on top of each other - make it at least 0.000001°`);
   for (let k = 1; k < count; k++) {
     const off = (((turn * k) % 360) + 360) % 360;
     if (Math.min(off, 360 - off) < 1e-6) throw new Error(`The ${what} would sit on each other: that angle comes round past a full turn - keep it to 360 or less`);
   }
+}
+
+/**
+ * A pattern's spacing too small to tell its copies apart: refused in steps made from now on. (A spacing of 1e-6 mm
+ * piled the body copies on each other without a word, and a hole pattern said none of its holes was on the body.)
+ */
+function spacedApart(f: Feature, spacing: number, what: "copies" | "holes"): void {
+  if (genOf(f) >= 3 && Math.abs(spacing) < 1e-4) throw new Error(`A spacing of ${+Math.abs(spacing).toPrecision(3)} mm puts the ${what} on top of each other - make it at least 0.0001 mm`);
 }
 
 /**

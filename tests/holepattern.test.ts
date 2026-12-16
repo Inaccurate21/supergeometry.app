@@ -67,6 +67,8 @@ const pattern = (hole: unknown, op: unknown, extra: Record<string, unknown> = {}
   check("every new hole off the body: refused in plain words", off.errors.length === 1 && /None of those holes is on the body/.test(off.errors[0]), off.errors.join("; "));
   const zero = await after([...through, pattern(w, { kind: "linear", dir: [1, 0, 0], spacing: 0, count: 3 })]);
   check("a spacing of 0: refused in plain words", zero.errors.length === 1 && /spacing is zero/.test(zero.errors[0]));
+  const tiny = await after([...through, pattern(w, { kind: "linear", dir: [1, 0, 0], spacing: 1e-6, count: 3 })]);
+  check("a spacing of 0.000001: refused in words that name it", tiny.errors.length === 1 && /spacing of 0.000001 mm puts the holes on top of each other/.test(tiny.errors[0]), tiny.errors.join("; "));
   const flat = (await regenerate(structuredClone(through))).bodies[0].faces.find((f) => f.plane)!;
   const notHole = await after([...through, pattern({ body: "A", center: flat.center, normal: flat.normal, area: flat.area }, { kind: "linear", dir: [1, 0, 0], spacing: 20, count: 3 })]);
   check("not a hole's wall: refused in plain words", notHole.errors.length === 1 && /round wall of a hole/.test(notHole.errors[0]), notHole.errors.join("; "));
