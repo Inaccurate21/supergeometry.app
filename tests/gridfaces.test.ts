@@ -257,4 +257,34 @@ for (const [name, base, vol, ds] of holed)
     say(sound(g) && near(g.vol.A, W * D * h, 1e-6), `a block's top tilted 10 about its middle, the block then ${h} tall`, `${told(g)} want ${W * D * h}`);
   }
 }
+// ------------------------------------------------------------ a face pushed past the body's other side
+{
+  // The plate under a round boss: its front pushed in 40 (the plate is 30 deep) took the whole plate away and left
+  // only the boss, with nothing said. Refused now; a push that only thins the plate, or goes through a hole, builds.
+  const bossed = [...A, ...standOn("b", [circle("c", 20, 15, 5)], 10)];
+  await build(bossed);
+  const front = faceRef("A", (n) => n[1] < -0.99);
+  const top = topAt(H + 10);
+  const mv = (face: any, t: Vec3, gen?: number) => ({ id: "M", name: "M", type: "moveFace", face, translate: t, ...(gen === undefined ? {} : { gen }) }) as unknown as Feature;
+  const past = /pass the other side of the body/;
+  let g = await build([...bossed, mv(front, [0, 40, 0])]);
+  say(g.errors.length === 1 && past.test(g.errors[0]), "a plate's front pushed in past its back is refused in words", told(g));
+  g = await build([...bossed, mv(top, [0, 0, -35])]);
+  say(g.errors.length === 1 && past.test(g.errors[0]), "a boss's top pushed down past the plate's bottom is refused in words", told(g));
+  g = await build([...bossed, { id: "R", name: "R", type: "replaceFace", face: front, plane: { origin: [0, 45, 0], normal: [0, -1, 0], xDir: [1, 0, 0] } } as unknown as Feature]);
+  say(g.errors.length === 1 && past.test(g.errors[0]), "a plate's front put on a plane behind the plate is refused in words", told(g));
+  g = await build([...bossed, mv(front, [0, 40, 0], 2)]);
+  say(!g.errors.length && near(g.vol.A, 25 * Math.PI * 10, 1e-6), "...a step made before keeps what it built", told(g));
+  g = await build([...bossed, mv(front, [0, 8, 0])]);
+  const thin = W * (D - 8) * H + 25 * Math.PI * 10;
+  say(sound(g) && near(g.vol.A, thin, 1e-6), "a plate's front pushed in 8 makes it thinner", `${told(g)} want ${thin.toFixed(2)}`);
+  const holed = [...A, ...cutIn("h", [circle("c", 20, 15, 3)], H)];
+  await build(holed);
+  const front2 = faceRef("A", (n) => n[1] < -0.99);
+  for (const d of [15, 20]) {
+    g = await build([...holed, mv(front2, [0, d, 0])]);
+    const want = W * (D - d) * H - (d === 15 ? (9 * Math.PI) / 2 : 0) * H;
+    say(sound(g) && near(g.vol.A, want, 1e-6), `a front pushed in ${d}, through a hole`, `${told(g)} want ${want.toFixed(2)}`);
+  }
+}
 done();
