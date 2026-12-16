@@ -169,4 +169,38 @@ for (const [name, make, k] of cases) {
   const m = debugBodies().get("m");
   check("a mesh ball of 9,360 triangles stretched 1 x 2 x 3: six times the volume, in seconds", !r0.errors.length && !r1.errors.length && !!m && isHealthy(healthOf(m)) && Math.abs(vol(m) - 6 * v0) < 6 * v0 * 1e-6 && ms < 20000, `${tris.length} ${m ? vol(m) / v0 : ""} ${ms.toFixed(0)} ms ${r1.errors.map((e: any) => e.message)}`);
 }
+{
+  // Text extruded (three letters, Roboto bold), stretched 2 along X and 1, 0.5, 3: each letter twice (1.5 times) its
+  // volume, sound. (Every letter was refused: the side of an extruded spline was measured 2 to 10% out, so a letter
+  // stretched right did not match it; and two letters' sides did not meet their stretched outlines.) Something that
+  // cannot be stretched is refused in plain words, not with the figures of what went wrong inside.
+  const { readFileSync } = await import("node:fs");
+  const opentype: any = await import("opentype.js");
+  const { textOutlines } = await import("../src/sketch/textLayout");
+  const { measureVolume } = await import("../src/kernel/ocFree");
+  const b = readFileSync(new URL("../node_modules/@fontsource/roboto/files/roboto-latin-700-normal.woff", import.meta.url));
+  const font = (opentype.default ?? opentype).parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
+  const letters = textOutlines(font, "SG8", [0, 0], 20, 0, "center").map((e: any, i: number) => ({ ...e, id: `t${i}` }));
+  const text = [
+    { id: "s", name: "s", type: "sketch", plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, entities: letters },
+    { id: "b", name: "b", type: "extrude", source: { kind: "profile", sketch: "s", regions: arrangement(letters as any).regions.map(regionRef) }, distance: 5, mode: "new" },
+  ];
+  await regenerate(text as any);
+  const v0 = measureVolume(debugBodies().get("b")!);
+  for (const factors of [[2, 1, 1], [1, 0.5, 3]]) {
+    const r: any = await regenerate([...text, { id: "x", name: "Scale XYZ", type: "transform", bodies: ["b"], copy: false, op: { kind: "scaleXYZ", center: [0, 0, 0], factors } }] as any);
+    const s = debugBodies().get("b");
+    const want = v0 * factors[0] * factors[1] * factors[2];
+    const h = s && healthOf(s);
+    check(`text stretched ${factors.join(" x ")}: every letter there, sound, its volume times ${want / v0}`, !r.errors.length && !!h && isHealthy(h) && h.solids === 3 && Math.abs(measureVolume(s!) - want) < want * 1e-3, `${s ? measureVolume(s) : ""} want ${want} ${r.errors.map((e: any) => e.message)}`);
+  }
+  const shaft = makeCylinder(5, 10).fuse(makeCylinder(8, 4, [0, 0, 10]));
+  let say = "";
+  try {
+    stretchShape(shaft, [0, 0, 0], [1e9, 1, 1e-9]);
+  } catch (e: any) {
+    say = e.message;
+  }
+  check("a stretch that cannot be made says so in plain words, no figures", !say || (/scale it evenly/.test(say) && !/\d/.test(say)), say);
+}
 process.exit(failed ? 1 : 0);

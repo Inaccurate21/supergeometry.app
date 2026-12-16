@@ -11,21 +11,21 @@ import { cast, getOC, makeCompound, measureArea, type Shape3D } from "replicad";
 import type { Vec3 } from "../doc/types";
 import { healthOf, isHealthy, repairShape } from "./repair";
 import { hasCurveOn } from "./health";
+import { measureVolume } from "./ocFree";
 import { cubicKnots, interpolateGrid } from "../freeform/bspline";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-/** Volume to a relative accuracy of 1e-6 (the default estimate can be several % out on fitted surfaces). */
+/**
+ * Volume to a relative accuracy of 1e-6 (the default estimate can be several % out on fitted surfaces), measured as
+ * everywhere else in the app. (OpenCascade's own measure put the side of an extruded spline - a text letter's - 2 to 10%
+ * out, and a letter stretched right was refused for not matching it.)
+ */
 function exactVolume(s: Shape3D): number {
-  const oc = getOC();
-  const props = new oc.GProp_GProps();
-  try {
-    oc.BRepGProp.VolumeProperties(s.wrapped, props, 1e-6, true, false);
-    return props.Mass();
-  } finally {
-    props.delete();
-  }
+  return measureVolume(s);
 }
+
+const STRETCH_FAILED = "This body couldn't be stretched by different amounts along X, Y and Z - scale it evenly, or change the sketch or step it was made from";
 
 export function stretchShape(shape: Shape3D, center: Vec3, k: Vec3): Shape3D {
   const oc = getOC();
@@ -34,6 +34,8 @@ export function stretchShape(shape: Shape3D, center: Vec3, k: Vec3): Shape3D {
   const fitTol = size * 1e-6;
   const gc: { delete(): void }[] = [];
   const keep = <T extends { delete(): void }>(o: T): T => (gc.push(o), o);
+  // Second try (see below): splines stretched exactly, by their control points.
+  let exact = false;
   const map = (p: any): any => keep(new oc.gp_Pnt(center[0] + (p.X() - center[0]) * k[0], center[1] + (p.Y() - center[1]) * k[1], center[2] + (p.Z() - center[2]) * k[2]));
 
   // Each edge once (shared by two faces): the same new edge on both sides. (Looked up by the edge's hash: gone
@@ -50,6 +52,11 @@ export function stretchShape(shape: Shape3D, center: Vec3, k: Vec3): Shape3D {
     let made: any;
     if (c.GetType() === oc.GeomAbs_CurveType.GeomAbs_Line) {
       made = keep(new oc.BRepBuilderAPI_MakeEdge(map(c.Value(u0)), map(c.Value(u1)))).Edge();
+    } else if (exact && c.GetType() === oc.GeomAbs_CurveType.GeomAbs_BSplineCurve) {
+      // A spline stretched is the same spline with its control points stretched: exact.
+      const bs = keep(new oc.Geom_BSplineCurve(c.BSpline()));
+      for (let i = 1; i <= bs.NbPoles(); i++) bs.SetPole(i, map(bs.Pole(i)));
+      made = keep(new oc.BRepBuilderAPI_MakeEdge(bs, u0, u1)).Edge();
     } else {
       const n = c.GetType() === oc.GeomAbs_CurveType.GeomAbs_Circle || c.GetType() === oc.GeomAbs_CurveType.GeomAbs_Ellipse ? 33 : 65;
       const pts = keep(new oc.NCollection_Array1_gp_Pnt(1, n));
@@ -146,6 +153,56 @@ export function stretchShape(shape: Shape3D, center: Vec3, k: Vec3): Shape3D {
     return new oc.Geom_BSplineSurface(arr, ku, kv, mu, mv, 3, 3, false, false);
   };
 
+  /**
+   * The stretched surface exactly, where it can be had so: a spline surface with its control points stretched, or a
+   * spline pulled straight (the side of an extruded text letter) as such a spline surface. The same (u, v) as the
+   * original, checked at a grid of points; null otherwise. (Fitted through points, a letter's side came out a little
+   * off its stretched outline, and the letter was refused.)
+   */
+  const exactSurface = (s: any, uv: { UMin: number; UMax: number; VMin: number; VMax: number }): any | null => {
+    try {
+      let surf: any = null;
+      const t = s.GetType();
+      if (t === oc.GeomAbs_SurfaceType.GeomAbs_BSplineSurface) {
+        surf = keep(new oc.Geom_BSplineSurface(s.BSpline()));
+        for (let i = 1; i <= surf.NbUPoles(); i++) for (let j = 1; j <= surf.NbVPoles(); j++) surf.SetPole(i, j, map(surf.Pole(i, j)));
+      } else if (t === oc.GeomAbs_SurfaceType.GeomAbs_SurfaceOfExtrusion) {
+        const bc = s.BasisCurve();
+        if (bc.GetType() !== oc.GeomAbs_CurveType.GeomAbs_BSplineCurve) return null;
+        const cv = keep(new oc.Geom_BSplineCurve(bc.BSpline()));
+        const d = s.Direction();
+        const dir = [d.X(), d.Y(), d.Z()];
+        const n = cv.NbPoles();
+        const poles = keep(new oc.NCollection_Array2_gp_Pnt(1, n, 1, 2));
+        const weights = keep(new oc.NCollection_Array2_double(1, n, 1, 2));
+        for (let i = 1; i <= n; i++) {
+          const p = cv.Pole(i);
+          for (const [j, v] of [[1, uv.VMin], [2, uv.VMax]]) {
+            poles.SetValue(i, j, map(keep(new oc.gp_Pnt(p.X() + dir[0] * v, p.Y() + dir[1] * v, p.Z() + dir[2] * v))));
+            weights.SetValue(i, j, cv.Weight(i));
+          }
+        }
+        const vk = keep(new oc.NCollection_Array1_double(1, 2));
+        vk.SetValue(1, uv.VMin);
+        vk.SetValue(2, uv.VMax);
+        const vm = keep(new oc.NCollection_Array1_int(1, 2));
+        vm.SetValue(1, 2);
+        vm.SetValue(2, 2);
+        surf = keep(new oc.Geom_BSplineSurface(poles, weights, cv.Knots(), vk, cv.Multiplicities(), vm, cv.Degree(), 1, cv.IsPeriodic(), false));
+      }
+      if (!surf) return null;
+      for (let i = 0; i <= 6; i++)
+        for (let j = 0; j <= 6; j++) {
+          const u = uv.UMin + ((uv.UMax - uv.UMin) * i) / 6;
+          const v = uv.VMin + ((uv.VMax - uv.VMin) * j) / 6;
+          if (map(s.Value(u, v)).Distance(keep(surf.Value(u, v))) > fitTol * 10) return null;
+        }
+      return surf;
+    } catch {
+      return null;
+    }
+  };
+
   /** Every face of `of` stretched and sewn together: its closed skins (or null). */
   const build = (of: any, split: boolean): any[] | null => {
     const sewing = keep(new oc.BRepBuilderAPI_Sewing(size * 1e-5, true, true, true, false));
@@ -206,7 +263,7 @@ export function stretchShape(shape: Shape3D, center: Vec3, k: Vec3): Shape3D {
           // (interpolated through the stretched points at the same u, v), so
           // the face's own outline in (u, v) still fits it - a round side's
           // seam too, which an outline projected onto it got wrong.
-          const surf = sameParams(s, uv);
+          const surf = (exact && exactSurface(s, uv)) || sameParams(s, uv);
           // A face on the new surface for the outline fixer to work on.
           const host = keep(new oc.BRepBuilderAPI_MakeFace(surf, 1e-7)).Face();
           const outline = (w: any) => {
@@ -242,7 +299,7 @@ export function stretchShape(shape: Shape3D, center: Vec3, k: Vec3): Shape3D {
           made = fix.Face();
         }
       }
-      sewing.Add(made.Oriented(orient));
+    sewing.Add(made.Oriented(orient));
     }
     sewing.Perform(keep(new oc.Message_ProgressRange()));
     const sewed = sewing.SewedShape();
@@ -264,39 +321,55 @@ export function stretchShape(shape: Shape3D, center: Vec3, k: Vec3): Shape3D {
   for (; sx.More(); sx.Next()) solids.push(sx.Current());
   try {
     if (solids.length > 1) return makeCompound(solids.map((s) => stretchShape(cast(s) as Shape3D, center, k))) as unknown as Shape3D;
-    const shells = build(shape.wrapped, false) ?? build(shape.wrapped, true);
-    if (!shells) throw new Error("its faces didn't close up");
-    const fixSolid = keep(new oc.ShapeFix_Solid());
-    let solid: Shape3D;
-    if (shells.length === 1) solid = cast(fixSolid.SolidFromShell(oc.TopoDS.Shell(shells[0]))) as Shape3D;
-    else {
-      const ms = keep(new oc.BRepBuilderAPI_MakeSolid());
-      for (const sh of shells) ms.Add(oc.TopoDS.Shell(sh));
-      const made = ms.Solid();
-      oc.BRepLib.OrientClosedSolid(made);
-      fixSolid.Init(made);
-      fixSolid.Perform(keep(new oc.Message_ProgressRange()));
-      solid = cast(fixSolid.Solid()) as Shape3D;
+    // Fitted through points first, as before; where that does not come out right, with the splines stretched exactly.
+    // (Only then: a body that stretched before stays as it was.)
+    const attempt = (): Shape3D => {
+      const shells = build(shape.wrapped, false) ?? build(shape.wrapped, true);
+      if (!shells) throw new Error("its faces didn't close up");
+      const fixSolid = keep(new oc.ShapeFix_Solid());
+      let solid: Shape3D;
+      if (shells.length === 1) solid = cast(fixSolid.SolidFromShell(oc.TopoDS.Shell(shells[0]))) as Shape3D;
+      else {
+        const ms = keep(new oc.BRepBuilderAPI_MakeSolid());
+        for (const sh of shells) ms.Add(oc.TopoDS.Shell(sh));
+        const made = ms.Solid();
+        oc.BRepLib.OrientClosedSolid(made);
+        fixSolid.Init(made);
+        fixSolid.Perform(keep(new oc.Message_ProgressRange()));
+        solid = cast(fixSolid.Solid()) as Shape3D;
+      }
+      let v = exactVolume(solid);
+      if (v < 0) {
+        solid = cast(solid.wrapped.Reversed()) as Shape3D;
+        v = -v;
+      }
+      // A stretch multiplies the volume by kx·ky·kz: anything else went wrong.
+      // (Measured closely: the quick estimate was 7% out on a fitted elliptic side.)
+      const want = Math.abs(exactVolume(shape)) * k[0] * k[1] * k[2];
+      if (Math.abs(v - want) > want * 2e-3) throw new Error(`volume ${v} vs ${want}`);
+      // A face cut to its stretched edges can come out a little off (a sliver
+      // where it meets its neighbour): the repair tidies it, same shape.
+      if (!isHealthy(healthOf(solid))) {
+        const fixed = repairShape(solid, { maxSolids: 1, volume: want });
+        if (!fixed || !isHealthy(healthOf(fixed.shape))) throw new Error("the stretched faces don't join cleanly");
+        solid = fixed.shape;
+      }
+      return solid;
+    };
+    try {
+      return attempt();
+    } catch (first) {
+      exact = true;
+      done.clear();
+      try {
+        return attempt();
+      } catch {
+        throw first;
+      }
     }
-    let v = exactVolume(solid);
-    if (v < 0) {
-      solid = cast(solid.wrapped.Reversed()) as Shape3D;
-      v = -v;
-    }
-    // A stretch multiplies the volume by kx·ky·kz: anything else went wrong.
-    // (Measured closely: the quick estimate was 7% out on a fitted elliptic side.)
-    const want = Math.abs(exactVolume(shape)) * k[0] * k[1] * k[2];
-    if (Math.abs(v - want) > want * 2e-3) throw new Error(`volume ${v} vs ${want}`);
-    // A face cut to its stretched edges can come out a little off (a sliver
-    // where it meets its neighbour): the repair tidies it, same shape.
-    if (!isHealthy(healthOf(solid))) {
-      const fixed = repairShape(solid, { maxSolids: 1, volume: want });
-      if (!fixed || !isHealthy(healthOf(fixed.shape))) throw new Error("the stretched faces don't join cleanly");
-      solid = fixed.shape;
-    }
-    return solid;
-  } catch (e) {
-    throw new Error(`This body couldn't be stretched along one direction (${(e as Error).message ?? e})`);
+  } catch {
+    // (In plain words: it gave what went wrong inside, with its figures.)
+    throw new Error(STRETCH_FAILED);
   } finally {
     for (const o of gc.reverse()) {
       try {
