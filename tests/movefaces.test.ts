@@ -216,5 +216,25 @@ const move = (faces: any[], translate: Vec3, rotate?: object) => run({ id: "mv",
   check("a counterbore moved with its hole: the same size", !r2.errors.length && Math.abs(Math.abs(measureVolume(debugBodies().get(id)!)) - v) < 1e-3, r2.errors.map((e: any) => e.message));
 }
 
+// A post with a hole down it, on a round plate: Delete with the post's side and top picked takes the hole too (its
+// wall and floor are joined to the body only through them). The plate is left as it was; a plug stood where the hole
+// had been. A step saved before builds as it did.
+{
+  const at = (z: number): PlaneDef => ({ origin: [0, 0, z], xDir: [1, 0, 0], normal: [0, 0, 1] });
+  const plate: SketchEntity[] = [{ id: "c", kind: "circle", center: [0, 0], radius: 30 } as SketchEntity];
+  const post: SketchEntity[] = [{ id: "d", kind: "circle", center: [0, 0], radius: 10 } as SketchEntity];
+  const hole: SketchEntity[] = [{ id: "h", kind: "circle", center: [0, 0], radius: 5 } as SketchEntity];
+  const fs = [sk("s", XY, plate), ex("A", "s", plate, 5, "new"), sk("t", at(5), post), ex("T", "t", post, 35, "join"), sk("u", at(40), hole), ex("H", "u", hole, -30, "cut")];
+  const r: any = await regenerate(structuredClone(fs));
+  const picked = r.bodies[0].faces.filter((g: any) => g.step === "T").map((g: any) => ({ body: "A", center: g.center, normal: g.normal, area: g.area, step: g.step }));
+  const del = (gen?: number) => regenerate([...structuredClone(fs), { id: "del", name: "Delete", type: "deleteGeom", body: "A", faces: picked, edges: [], vertices: [], ...(gen ? { gen } : {}) } as Feature]);
+  const d: any = await del();
+  const v = Math.abs(measureVolume(debugBodies().get("A")!));
+  check("a post with a hole down it deleted: the plate is left, no plug where the hole was", picked.length === 2 && !d.errors.length && Math.abs(v - Math.PI * 900 * 5) < 1e-6, `${v} want ${Math.PI * 900 * 5} ${d.errors.map((e: any) => e.message)}`);
+  const d2: any = await del(2);
+  const v2 = Math.abs(measureVolume(debugBodies().get("A")!));
+  check("... the step saved before builds as it did", !d2.errors.length && Math.abs(v2 - Math.PI * 900 * 5 - Math.PI * 25 * 5) < 1e-6, `${v2}`);
+}
+
 console.log(failed ? `${failed} FAILED` : "all ok");
 process.exit(failed ? 1 : 0);

@@ -1697,6 +1697,39 @@ function sphereOf(f: Face): { c: Vec3; r: number; s: number } | null {
 }
 
 /**
+ * The faces that only the picked faces S join to the rest of the body: a hole down a post whose side and top are
+ * picked (its wall and floor). Everything kept falls into groups of faces joined edge to edge; a group other than the
+ * biggest (by area) that lies wholly within S's box is shut in by S. (Left in, the post went and a plug stood where its
+ * hole had been. Not one that reaches out past S: a post whose rounded foot is deleted stands on.)
+ */
+export function enclosedFaces(body: Shape3D, S: Face[]): Face[] {
+  const oc = getOC();
+  const kept = body.faces.filter((g) => !S.some((f) => f.isSame(g)));
+  const up = kept.map((_, i) => i);
+  const root = (i: number): number => (up[i] === i ? i : (up[i] = root(up[i])));
+  const byEdge = new Map<number, { e: Edge; i: number }[]>();
+  kept.forEach((g, i) => {
+    for (const e of g.edges) {
+      const h = oc.ReplicadShapeHasher.HashCode(e.wrapped, 2147483647);
+      const list = byEdge.get(h) ?? [];
+      if (!list.length) byEdge.set(h, list);
+      for (const x of list) if (x.e.isSame(e)) up[root(i)] = root(x.i);
+      list.push({ e, i });
+    }
+  });
+  const groups = new Map<number, number[]>();
+  kept.forEach((_, i) => groups.set(root(i), [...(groups.get(root(i)) ?? []), i]));
+  if (groups.size < 2) return [];
+  const area = (g: number[]) => g.reduce((s, i) => s + measureArea(kept[i]), 0);
+  const main = [...groups.values()].reduce((a, b) => (area(b) > area(a) ? b : a));
+  const tol = sizeOf(body) * 1e-6;
+  const lo = [0, 1, 2].map((k) => Math.min(...S.map((f) => f.boundingBox.bounds[0][k])) - tol);
+  const hi = [0, 1, 2].map((k) => Math.max(...S.map((f) => f.boundingBox.bounds[1][k])) + tol);
+  const within = (g: Face) => [0, 1, 2].every((k) => g.boundingBox.bounds[0][k] >= lo[k] && g.boundingBox.bounds[1][k] <= hi[k]);
+  return [...groups.values()].filter((g) => g !== main && g.every((i) => within(kept[i]))).flatMap((g) => g.map((i) => kept[i]));
+}
+
+/**
  * Delete faces S together, as if they'd never been there: the gap they leave
  * is closed by their neighbours carried on along their own surfaces. Several
  * ways are tried - fill the space behind every neighbour (an outside fillet,

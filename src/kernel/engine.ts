@@ -83,7 +83,7 @@ import { isLoop, LOOP, loopKeyLines, loopParent, loopPlanes } from "../sketch/lo
 import { isKernelError, kernelRefusal, kernelWords, letGo, seen } from "./kernelErrors";
 
 import { coneOf, cylinderOf, deleteFace,
- deleteFaces as deleteBodyFaces, editNotes, freeformFace, sameSizesAgain, sheetFace, sheetFaces, hasBlends, inFlatFace, looseBox, offsetFace, onFace as pointOnFace, planeOf, replaceFacePlane, CLOSES, SIDES_MEET, sizeOf, unify } from "./faceEdit";
+ deleteFaces as deleteBodyFaces, editNotes, enclosedFaces, freeformFace, sameSizesAgain, sheetFace, sheetFaces, hasBlends, inFlatFace, looseBox, offsetFace, onFace as pointOnFace, planeOf, replaceFacePlane, CLOSES, SIDES_MEET, sizeOf, unify } from "./faceEdit";
 import { threadDepth } from "./threads";
 import { faceMiddle, holeCutter, holeFault, roundCentre } from "./hole";
 import { bossFault, bossOn, bossOverhangs, lipFault, lipOn, offsetFlat, outlinesAsBefore, ribFault, ribOn, snapFault, snapOn } from "./enclosure";
@@ -4447,9 +4447,12 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // up as one gap (one wall alone has nothing to close it).
       let together: Shape3D | null = null;
       let why: unknown = null;
-      if (f.faces.length > 1) {
+      // (In steps made from now on, with the faces that only the picked ones join to the body: a hole in a post.)
+      const shut = genOf(f) >= 3 && f.faces.length ? enclosedFaces(body, f.faces.map((r) => resolveFace(body, r))) : [];
+      if (shut.length) editNotes.push(`${shut.length === 1 ? "A face" : `${shut.length} faces`} shut in by the picked ones (a hole in them) went too.`);
+      if (f.faces.length + shut.length > 1) {
         try {
-          together = deleteBodyFaces(body, f.faces.map((r) => resolveFace(body, r)));
+          together = deleteBodyFaces(body, [...f.faces.map((r) => resolveFace(body, r)), ...shut]);
         } catch (err) {
           if (isFault(err)) throw err;
           together = null;
