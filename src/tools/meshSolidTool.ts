@@ -45,6 +45,12 @@ export function reportLines(r: MeshSolidReport, t: (s: string) => string = (s) =
   lines.push(t(`Largest deviation from the mesh: ${shortLength(r.maxDeviation)} mm (tolerance ${shortLength(r.tol)} mm)`));
   const off = r.meshVolume > 0 ? (Math.abs(r.volume - r.meshVolume) / r.meshVolume) * 100 : 0;
   const v = (x: number) => x.toFixed(x < 100 ? 2 : 0);
+  if (r.threads?.length) {
+    const names = r.threads.map((x) => `${x.spec && !/^M[\d.]+$/.test(x.spec) ? x.spec : `${x.spec ?? `Ø${shortLength(x.diameter)}`} × ${shortLength(x.pitch)}`}${x.left ? " LH" : ""}`).join(", ");
+    lines.push(`${t(`${r.threads.length} ${r.threads.length === 1 ? "thread" : "threads"} found, cut again by Thread steps`)}: ${names}`);
+  }
+  if (r.threadsLeft?.length) lines.push(`${t(`${r.threadsLeft.length} ${r.threadsLeft.length === 1 ? "thread" : "threads"} left as it was in the mesh`)}: ${r.threadsLeft.map((w) => t(w)).join("; ")}`);
+  if (r.threads?.length) lines.push(t("(The volume below is with the shanks plain, before the threads are cut.)"));
   lines.push(t(off < 0.01 ? `Volume: ${v(r.volume)} mm³ (the mesh's: ${v(r.meshVolume)} mm³, the same)` : `Volume: ${v(r.volume)} mm³ (the mesh's: ${v(r.meshVolume)} mm³, ${off.toFixed(2)} % apart)`));
   return lines;
 }
@@ -119,7 +125,26 @@ export class MeshSolidTool implements Tool {
         if (this.gone) return;
         this.report = report;
         // The solid takes the mesh's place in its step (as the kernel's own text: what an import of that kind holds).
-        this.app.store.update(step.id, { format: "brep", data: btoa(brep), apart: true, round: undefined } as Partial<Feature>);
+        // The threads taken out of the mesh (their shanks left plain round) are cut again by Thread steps after
+        // it - in the same undo step: one undo brings the mesh back as it was.
+        const store = this.app.store;
+        const threads: Feature[] = (report.threads ?? []).map((t) => ({
+          ...store.newIdentity("thread"),
+          type: "thread",
+          face: { body: step.id, center: t.face.center, normal: t.face.normal, area: t.face.area },
+          pitch: t.pitch,
+          ...(t.left ? { left: true } : {}),
+          round: { r: t.diameter / 2, hole: false },
+          ...(t.spec ? { spec: t.spec } : {}),
+        }) as Feature);
+        // (newIdentity counts what is in the document: each next one numbered on from the one before.)
+        threads.forEach((f, i) => (f.name = i ? threads[0].name.replace(/\d+$/, (n) => String(Number(n) + i).padStart(2, "0")) : f.name));
+        store.commit((d) => {
+          const i = d.features.findIndex((f) => f.id === step.id);
+          if (i < 0) return;
+          d.features[i] = { ...d.features[i], format: "brep", data: btoa(brep), apart: true, round: undefined } as Feature;
+          d.features.splice(i + 1, 0, ...threads);
+        });
         this.app.ui.toast(report.closed ? "The mesh is a solid of true faces now" : "Made, but it did not close into a solid: see what is said of it", report.closed ? undefined : "error");
         this.show();
       },

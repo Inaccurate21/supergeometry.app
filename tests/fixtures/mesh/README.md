@@ -8,3 +8,7 @@ Mesh to Solid (`tests/browser/meshsolid.real.mjs`); `tests/meshtosolid.test.ts` 
 + 0.03·x mm), a grid of 24 × 24 squares (2496 triangles); the same mesh as `bumpBox(24)` in
 `tests/meshfreeform.test.ts`. No plane, cylinder, cone, sphere or torus fits its top: used by the real test of the smooth
 (B-spline) faces of Mesh to Solid (`tests/browser/meshfreeform.real.mjs`).
+
+`screw-m10.stl` - an M10 × 1.5 screw: a hex head 17 across flats, 6.4 high, and a shank 30 mm long threaded its whole
+length by this app's Thread step, written by its own STL export (44888 triangles). Used by the real test of thread
+recovery in Mesh to Solid (`tests/browser/meshthread.real.mjs`); `tests/meshthread.test.ts` makes the same screw afresh.

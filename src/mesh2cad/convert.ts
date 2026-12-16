@@ -6,6 +6,8 @@ import { buildMesh } from "./mesh";
 import { Cancelled, Segmenter, flagUnresolved } from "./segment";
 import { Builder } from "./brep";
 import { makeFreeform } from "./freeform";
+import { cutThread, findThreads, type ThreadCut } from "./thread";
+import type { Mesh } from "./mesh";
 import type { Region } from "./segment";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -25,6 +27,21 @@ export interface MeshSolidOptions {
   cancelled?: () => boolean;
   /** Smooth B-spline faces for regions no plane, cylinder, cone, sphere or torus fits (default on); off, they stay flat facets. */
   freeform?: boolean;
+  /** Threads found on shanks made plain round faces, to be cut again by the app's Thread step (default on). */
+  threads?: boolean;
+}
+
+/** A thread found and taken out of the mesh: the round face put in its place, for a Thread step to cut it again. */
+export interface MeshThread {
+  pitch: number;
+  left: boolean;
+  /** The standard size it matches ("M10"), if any. */
+  spec?: string;
+  /** The round face's diameter and length. */
+  diameter: number;
+  length: number;
+  /** The face, as the app refers to a face: its middle, the normal there, its area. */
+  face: { center: [number, number, number]; normal: [number, number, number]; area: number };
 }
 
 export interface MeshSolidReport {
@@ -46,10 +63,13 @@ export interface MeshSolidReport {
   volume: number;
   meshVolume: number;
   ms: number;
+  /** Threads made plain round faces (cut again by Thread steps), and those found but left as they were (why). */
+  threads?: MeshThread[];
+  threadsLeft?: string[];
 }
 
 /** Where each stage starts on the way from 0 to 1 (the split takes most of the time). */
-const AT: Record<string, number> = { mesh: 0, segment_axes: 0.03, segment_pass1: 0.06, segment_pass2: 0.45, segment_cleanup: 0.62, freeform: 0.66, build_boundaries: 0.7, build_edges: 0.72, build_faces: 0.76, build_sew: 0.9, check: 0.97 };
+const AT: Record<string, number> = { mesh: 0, threads: 0.02, segment_axes: 0.03, segment_pass1: 0.06, segment_pass2: 0.45, segment_cleanup: 0.62, freeform: 0.66, build_boundaries: 0.7, build_edges: 0.72, build_faces: 0.76, build_sew: 0.9, check: 0.97 };
 
 /** The widest tolerance taken when none is given: 1e-4 of the mesh's size. */
 export const widestTolerance = (size: number): number => 1e-4 * size;
@@ -68,9 +88,27 @@ export function meshToSolid(oc: OC, tris: ArrayLike<number>, o: MeshSolidOptions
     o.progress?.(stage, message, reached);
   };
   say("mesh", "Reading the mesh");
-  const m = buildMesh(tris);
-  if (m.F.length < 4) throw new Error("This mesh has too few triangles to make a solid of");
-  if (!m.watertight) throw new Error("This mesh is not closed (it has holes or loose edges): repair it first");
+  const m0 = buildMesh(tris);
+  if (m0.F.length < 4) throw new Error("This mesh has too few triangles to make a solid of");
+  if (!m0.watertight) throw new Error("This mesh is not closed (it has holes or loose edges): repair it first");
+  // Threads taken out first: a plain round shank in their place (put in below), cut again by the app.
+  let m: Mesh = m0;
+  const cuts: ThreadCut[] = [];
+  const threadsLeft: string[] = [];
+  if (o.threads !== false) {
+    say("threads", "Looking for threads");
+    for (const t of findThreads(m0, o.cancelled)) {
+      if (o.cancelled?.()) throw new Cancelled();
+      const r = cutThread(m, t);
+      const next = "why" in r ? null : buildMesh(r.tris);
+      if ("why" in r || !next || !next.watertight) {
+        threadsLeft.push("why" in r ? r.why : "the cut is not clean");
+        continue;
+      }
+      m = next;
+      cuts.push(r.cut);
+    }
+  }
   const seg = new Segmenter(m, { ...(o.tol && o.tol > 0 ? { tol: o.tol } : {}), progress: say, cancelled: o.cancelled });
   let regions = flagUnresolved(seg, seg.run());
   const ff = o.freeform !== false;
@@ -137,6 +175,17 @@ export function meshToSolid(oc: OC, tris: ArrayLike<number>, o: MeshSolidOptions
       }
     }
   }
+  const threads: MeshThread[] = [];
+  if (cuts.length) {
+    const made = putShanks(oc, shape, cuts);
+    if (!made) {
+      // (Could not be put back: made without taking the threads out, then - slower, but a whole solid.)
+      b.dispose();
+      return meshToSolid(oc, tris, { ...o, threads: false });
+    }
+    shape = made.shape;
+    threads.push(...made.threads);
+  }
   try {
     say("check", "Checking the solid");
     if (!shape || shape.IsNull()) throw new Error("No solid could be made of this mesh");
@@ -181,16 +230,91 @@ export function meshToSolid(oc: OC, tris: ArrayLike<number>, o: MeshSolidOptions
     const volume = props.Mass();
     props.delete();
     let meshVolume = 0;
-    for (const [a, bb, c] of m.F) {
-      const [p, q, r] = [m.V[a], m.V[bb], m.V[c]];
+    for (const [a, bb, c] of m0.F) {
+      const [p, q, r] = [m0.V[a], m0.V[bb], m0.V[c]];
       meshVolume += (p[0] * (q[1] * r[2] - q[2] * r[1]) - p[1] * (q[0] * r[2] - q[2] * r[0]) + p[2] * (q[0] * r[1] - q[1] * r[0])) / 6;
     }
     const brep: string = oc.BRepToolsWrapper.Write(shape);
     return {
       brep,
-      report: { triangles: m.F.length, tol: seg.tol, size: m.diag, faces, facetRegions: failed.size, facetTriangles, closed: b.report.solid, bodies: b.report.bodies, maxDeviation, volume, meshVolume: Math.abs(meshVolume), ms: Date.now() - t0 },
+      report: { triangles: m0.F.length, tol: seg.tol, size: m.diag, faces, facetRegions: failed.size, facetTriangles, closed: b.report.solid, bodies: b.report.bodies, maxDeviation, volume, meshVolume: Math.abs(meshVolume), ms: Date.now() - t0, ...(threads.length ? { threads } : {}), ...(threadsLeft.length ? { threadsLeft } : {}) },
     };
   } finally {
     b.dispose();
+  }
+}
+
+/**
+ * The plain round shanks put in the threads' places: each cylinder joined to the solid, and its face found and
+ * measured as the app measures faces (to name it in a Thread step). Null if the solid that comes out is not one
+ * sound solid.
+ */
+function putShanks(oc: OC, shape0: Shape, cuts: ThreadCut[]): { shape: Shape; threads: MeshThread[] } | null {
+  let shape = shape0;
+  try {
+    for (const c of cuts) {
+      const ax = new oc.gp_Ax2(new oc.gp_Pnt(c.base[0], c.base[1], c.base[2]), new oc.gp_Dir(c.dir[0], c.dir[1], c.dir[2]));
+      const cyl = new oc.BRepPrimAPI_MakeCylinder(ax, c.r, c.length).Shape();
+      const fuse = new oc.BRepAlgoAPI_Fuse(shape, cyl, new oc.Message_ProgressRange());
+      if (!fuse.IsDone()) return null;
+      shape = fuse.Shape();
+      ax.delete();
+    }
+    const E = oc.TopAbs_ShapeEnum;
+    let solids = 0;
+    const ex = new oc.TopExp_Explorer(shape, E.TopAbs_SOLID, E.TopAbs_SHAPE);
+    for (; ex.More(); ex.Next()) solids++;
+    ex.delete();
+    const check = new oc.BRepCheck_Analyzer(shape, true, false, false);
+    const ok = check.IsValid();
+    check.delete();
+    if (!ok || solids !== 1) return null;
+    // Each shank's face: round, of its radius, its axis the thread's, its middle within the shank.
+    const threads: MeshThread[] = [];
+    for (const c of cuts) {
+      let best: MeshThread["face"] | null = null;
+      const fx = new oc.TopExp_Explorer(shape, E.TopAbs_FACE, E.TopAbs_SHAPE);
+      for (; fx.More(); fx.Next()) {
+        const f = oc.TopoDS.Face(fx.Current());
+        const ad = new oc.BRepAdaptor_Surface(f, false);
+        let match = false;
+        if (ad.GetType() === oc.GeomAbs_SurfaceType.GeomAbs_Cylinder) {
+          const cy = ad.Cylinder();
+          const pos = cy.Position();
+          const d = pos.Direction();
+          const l = pos.Location();
+          const al = Math.abs(d.X() * c.dir[0] + d.Y() * c.dir[1] + d.Z() * c.dir[2]);
+          const w = [l.X() - c.base[0], l.Y() - c.base[1], l.Z() - c.base[2]];
+          const along = w[0] * c.dir[0] + w[1] * c.dir[1] + w[2] * c.dir[2];
+          const off = Math.hypot(w[0] - along * c.dir[0], w[1] - along * c.dir[1], w[2] - along * c.dir[2]);
+          match = al > 0.9999 && off < 1e-4 * c.r + 1e-6 && Math.abs(cy.Radius() - c.r) < 1e-6 * c.r + 1e-7;
+          for (const x of [cy, pos, d, l]) x.delete();
+        }
+        ad.delete();
+        if (!match) continue;
+        // (As replicad measures a face: its middle by area, its normal at the middle of its (u, v).)
+        const props = new oc.GProp_GProps();
+        oc.BRepGProp.SurfaceProperties(f, props, 1e-7, true);
+        const cm = props.CentreOfMass();
+        const area = props.Mass();
+        const along = (cm.X() - c.base[0]) * c.dir[0] + (cm.Y() - c.base[1]) * c.dir[1] + (cm.Z() - c.base[2]) * c.dir[2];
+        const uv = oc.BRepTools.UVBounds(f, 0, 0, 0, 0);
+        const p = new oc.gp_Pnt();
+        const n = new oc.gp_Vec();
+        new oc.BRepGProp_Face(f, false).Normal((uv.UMin + uv.UMax) / 2, (uv.VMin + uv.VMax) / 2, p, n);
+        const nl = Math.hypot(n.X(), n.Y(), n.Z()) || 1;
+        const face = { center: [cm.X(), cm.Y(), cm.Z()] as [number, number, number], normal: [n.X() / nl, n.Y() / nl, n.Z() / nl] as [number, number, number], area };
+        for (const x of [props, cm, p, n]) x.delete();
+        // (The longest such face within the shank: the shank's own.)
+        if (along > -1e-6 && along < c.length + 1e-6 && (!best || area > best.area)) best = face;
+      }
+      fx.delete();
+      if (!best) return null;
+      const t = c.thread;
+      threads.push({ pitch: t.pitch, left: t.left, ...(t.spec ? { spec: t.spec } : {}), diameter: 2 * c.r, length: c.length, face: best });
+    }
+    return { shape, threads };
+  } catch {
+    return null;
   }
 }

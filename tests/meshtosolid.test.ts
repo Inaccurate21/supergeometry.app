@@ -54,7 +54,7 @@ check("written as an STL: some hundreds of triangles, no round face among them",
   check("its volume is the part's own within 0.5 % (as is the mesh's own, near enough)", Math.abs(report.volume - V) / V < 5e-3 && Math.abs(report.meshVolume - V) / V < 0.01, [report.volume, report.meshVolume, V]);
   check("... in fact to a few millionths: the surfaces found are the part's own", Math.abs(report.volume - V) / V < 1e-5, Math.abs(report.volume - V) / V);
   check("the tolerance unset is found from the mesh, 1e-4 of its size at most; no point of the mesh is farther than that from its surface", report.tol > 0 && report.tol <= widestTolerance(report.size) + 1e-12 && near(report.size, Math.hypot(60, 40, 12), 1e-3) && report.maxDeviation <= report.tol, [report.tol, report.size, report.maxDeviation]);
-  check("it said where it was, stage by stage, and never went back", rising && stages.join(" ") === "mesh segment_axes segment_pass1 segment_pass2 segment_cleanup freeform build_boundaries build_edges build_faces build_sew check", stages.join(" "));
+  check("it said where it was, stage by stage, and never went back", rising && stages.join(" ") === "mesh threads segment_axes segment_pass1 segment_pass2 segment_cleanup freeform build_boundaries build_edges build_faces build_sew check", stages.join(" "));
   const back = read(brep);
   check("the solid as text reads back whole: valid, the same volume", back.valid && near(back.volume, report.volume, 1e-6), [back.valid, back.volume]);
   // ... and as a step of the project: an import of the kernel's own form.
