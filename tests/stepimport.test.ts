@@ -115,4 +115,18 @@ for (const [name, t] of [["cut short", mm.slice(0, Math.floor(mm.length * 0.6))]
   const r = await after([put(t)]);
   check(`a file ${name}: said in plain words, or what could be read is sound`, r.errors.length ? r.errors.every((e) => /STEP|solid|file/i.test(e) && !/null|undefined|memory|exception|\bat \w+\./i.test(e)) : sound(), `${bodies().size} bodies ${r.errors.join("; ")}`);
 }
+// ---- an old project's import of two overlapping solids as one body (from before files were taken apart): Combine
+// with it counted one solid in Intersect and the overlap twice in Union. Now it says the body's pieces run into each
+// other; a step made before builds as it did.
+{
+  const two = await text([...block("P", 10, 10, 10), ...block("Q", 10, 10, 10, [5, 5, 5])]);
+  const one = { ...put(two, "I"), apart: false } as Feature;
+  const op = (o: string, gen?: number) => ({ id: "bo", name: "bo", type: "boolean", op: o, target: "B", tools: ["I"], ...(gen === undefined ? {} : { gen }) }) as unknown as Feature;
+  for (const o of ["intersect", "union", "subtract"]) {
+    const r = await after([one, ...block("B", 5, 5, 5, [12, 12, 12]), op(o)]);
+    check(`one body of two overlapping solids, ${o}: refused, saying its pieces run into each other`, r.errors.length === 1 && /pieces that run into each other/.test(r.errors[0]), r.errors.join("; "));
+  }
+  const r = await after([one, ...block("B", 5, 5, 5, [12, 12, 12]), op("intersect", 2)]);
+  check("...a step made before builds as it did", !r.errors.length && bodies().has("B"), r.errors.join("; "));
+}
 done();

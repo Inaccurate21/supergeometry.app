@@ -3412,6 +3412,8 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const toolIds = bodyList([f.target, ...f.tools], bodies, "tools", f.whole).filter((t) => t !== f.target);
       if (!toolIds.length) throw bodyGone(f.tools);
       const solidsIn = (x: Shape3D) => distinctCount(x.wrapped, "SOLID");
+      if (genOf(f) >= 3 && [f.target, ...toolIds].some((t) => piecesOverlap(need(bodies, t))))
+        throw new Error("One of these bodies is made of pieces that run into each other (a file's solids brought in as one body), so what is inside it can't be told - bring the file in again: each solid then comes in as a body of its own");
       // Subtract: every tool at once (see cutAway), each kept the clearance
       // away if one is set, cut from the body, the tools or all of them.
       if (f.op === "subtract" && toolIds.length) {
@@ -13013,6 +13015,29 @@ function holeTooWide(body: Shape3D, rim: Vec3[], f: Extract<Feature, { type: "ho
     if (f.diameter / 2 >= d + core) return "The hole is wider than the rod's core under its thread, so it would cut the thread loose - use a smaller hole";
   }
   return null;
+}
+
+/**
+ * Whether a body of several solids has two that run into each other. (A STEP file of two overlapping solids brought in
+ * as one body, before files were taken apart: Intersect counted only one of them, Union the overlap twice.)
+ */
+function piecesOverlap(body: Shape3D): boolean {
+  const solids = subShapes(body, "SOLID").map((x: any) => cast(x) as Shape3D);
+  if (solids.length < 2 || solids.length > 50) return false;
+  const boxes = solids.map((x) => looseBox(x));
+  const size = sizeOf(body);
+  for (let i = 0; i < solids.length; i++)
+    for (let j = i + 1; j < solids.length; j++) {
+      const [a, b] = [boxes[i], boxes[j]];
+      if ([0, 1, 2].some((k) => a[1][k] < b[0][k] + size * 1e-6 || b[1][k] < a[0][k] + size * 1e-6)) continue;
+      try {
+        const common = solids[i].clone().intersect(solids[j].clone()) as Shape3D;
+        if (!isEmpty(common) && Math.abs(volumeOf(common)) > size ** 3 * 1e-9) return true;
+      } catch (err) {
+        if (isFault(err)) throw err;
+      }
+    }
+  return false;
 }
 
 const PAST_FAR_SIDE = "The face would pass the other side of the body - use a smaller distance, or delete the body instead";
