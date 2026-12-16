@@ -54,5 +54,22 @@ for (const hole of [false, true]) {
   const r = await after([...steps, push()], "E");
   check("a block's top pushed down beside a ball standing in it: the ball stays whole", !r.err && near(v0 - measureVolume(r.body!), want, 1e-3) && health(r.body!).healthy, `${r.err} ${v0 - measureVolume(r.body!)} want ${want}`);
 }
+// A cup turned from a profile with a rounded foot: its bottom pushed in 1, then that face pushed back out 1. The round
+// foot was carried on straight, and the cup came out 57 mm3 bigger than it began. Now it is back as it was, or refused.
+{
+  const arc = { id: "a", kind: "arc", a: [30, 0], m: [33.5355, 1.4645], b: [35, 5] } as any;
+  const es = [{ id: "p", kind: "polyline", points: [[0, 0], [30, 0]], closed: false } as any, arc, { id: "q", kind: "polyline", points: [[35, 5], [40, 70], [0, 70], [0, 0]], closed: false } as any];
+  const cupXZ = { origin: [0, 0, 0] as Vec3, xDir: [1, 0, 0] as Vec3, normal: [0, -1, 0] as Vec3 };
+  const steps: Feature[] = [sketch("cs", cupXZ, es), { id: "C", name: "C", type: "revolve", source: profile("cs", es), axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, angle: 360, mode: "new" } as Feature];
+  const a = await after(steps, "C");
+  const v0 = measureVolume(a.body!);
+  const bot = a.r.bodies[0].faces.find((f: any) => f.type === "PLANE" && f.normal[2] < -0.99)!;
+  const m1 = { id: "M1", name: "M1", type: "moveFace", face: { body: "C", center: bot.center, normal: bot.normal, area: bot.area, step: bot.step, curve: bot.curve }, translate: [0, 0, 1] } as Feature;
+  const b = await after([...steps, m1], "C");
+  const bot2 = b.r.bodies[0].faces.find((f: any) => f.type === "PLANE" && f.normal[2] < -0.99)!;
+  const m2 = { id: "M2", name: "M2", type: "moveFace", face: { body: "C", center: bot2.center, normal: bot2.normal, area: bot2.area, step: bot2.step, curve: bot2.curve }, translate: [0, 0, -1] } as Feature;
+  const r = await after([...steps, m1, m2], "C");
+  check("a cup's bottom pushed in and back out: as it was, or refused", !b.err && (!!r.err || near(measureVolume(r.body!), v0, v0 * 1e-6)), `${b.err} ${r.err} ${r.body ? measureVolume(r.body) - v0 : ""}`);
+}
 
 done();

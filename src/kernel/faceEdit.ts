@@ -677,6 +677,14 @@ export function replaceFacePlane(body: Shape3D, F: Face, to: PlaneDef): Shape3D 
     // Pushed straight out or in, the kernel failing to join on the space its neighbours enclose (a block with every
     // edge rounded, its bottom pulled down): edge by edge instead.
     if (!(Math.abs(dot(nn, old.normal)) > 1 - 1e-9) || (typeof WebAssembly !== "undefined" && err instanceof WebAssembly.RuntimeError)) throw err;
+    // Only where carrying each edge straight on is exact: flat sides, and round or tapered ones standing on F. A
+    // round foot (a cup's bottom pushed in, then out again) carried on straight came out bigger than it was.
+    const exact = neighbours(body, F).every((g) => {
+      if (g.geomType === "PLANE") return true;
+      const ax = g.geomType === "CYLINDRE" ? cylinderOf(g)?.a : g.geomType === "CONE" ? coneOf(g)?.a : undefined;
+      return !!ax && Math.abs(Math.abs(dot(norm(ax), old.normal)) - 1) <= 1e-9;
+    });
+    if (!exact) throw err;
     try {
       return offsetByContinuation(body, F, dot(sub(to.origin, old.origin), old.normal));
     } catch {
