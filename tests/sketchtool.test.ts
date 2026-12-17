@@ -655,4 +655,35 @@ for (const how of ["trim", "trim rectangle", "fillet rectangle"]) {
   }
 }
 
+// A circle sized by its diameter, then trimmed to an arc: a radius typed into the arc's box takes the place of that
+// diameter (it was refused as contradicting the sketch, and in the first seconds after opening nothing was said). A
+// radius the sketch cannot take is still refused, and said.
+{
+  const arc = { id: "A", kind: "arc", a: [20, 0], m: [0, 20], b: [-20, 0] };
+  const A = makeApp([{ id: "SK", name: "Sketch 1", type: "sketch", plane: XY, entities: [arc], constraints: [{ id: "d", type: "dim", curves: ["A"], prop: "diameter", value: 40 }, { id: "f", type: "fix", pts: [{ e: "A", p: "c" }], at: [0, 0] }] }]);
+  A.open(new SketchTool(A.app, { sketchId: "SK" } as any));
+  await A.settle();
+  A.toolItem("select").run();
+  A.click(-400, -400);
+  A.click(14.142, 14.142);
+  A.type("Radius", 25);
+  await A.settle();
+  const a = sketchOf(A).entities.find((e: any) => e.id === "A");
+  const dims = sketchOf(A).constraints.filter((c: any) => c.type === "dim");
+  check("an arc that was a circle of diameter 40: radius 25 typed is taken", Math.abs(Math.hypot(a.m[0], a.m[1]) - 25) < 1e-6 && dims.length === 1 && dims[0].prop === "radius" && dims[0].value === 25 && !A.log.toasts.length, { a, dims, toasts: A.log.toasts });
+  const B = makeApp([{ id: "SK", name: "Sketch 1", type: "sketch", plane: XY, entities: [arc], constraints: ["a", "b", "c"].map((p) => ({ id: `f${p}`, type: "fix", pts: [{ e: "A", p }], at: p === "a" ? [20, 0] : p === "b" ? [-20, 0] : [0, 0] })) }]);
+  B.open(new SketchTool(B.app, { sketchId: "SK" } as any));
+  await B.settle();
+  B.toolItem("select").run();
+  B.click(-400, -400);
+  B.click(14.142, 14.142);
+  // (Half a second after the page opened.)
+  const now0 = performance.now;
+  performance.now = () => 500;
+  B.type("Radius", 25);
+  performance.now = now0;
+  await B.settle();
+  check("an arc held at both ends and its centre: radius 25 refused, and said", B.log.toasts.some((t: string) => /contradicts/.test(t)), B.log.toasts);
+}
+
 done();

@@ -878,7 +878,7 @@ export class SketchTool implements Tool {
     this.commit(res.result.entities, res.constraints);
   }
 
-  private refusedAt = 0;
+  private refusedAt = -Infinity;
 
   /** A new constraint (or size) that the ones already there don't allow: nothing changes. */
   private refused(): void {
@@ -7942,8 +7942,10 @@ export class SketchTool implements Tool {
         onInput: (v) => {
           const expr = pending && isExpression(pending) ? pending : null;
           pending = null;
-          // A diameter replaces a radius dimension (and axis lengths the half-axes), never both.
-          const replaced: Record<string, string> = { diameter: "radius", dx: "rx", dy: "ry" };
+          // A diameter replaces a radius dimension (and axis lengths the half-axes), never both. (A radius replaces a
+          // diameter too: a circle sized by its diameter and then trimmed to an arc kept that size, and a radius typed
+          // into the arc's box was refused as a contradiction.)
+          const replaced: Record<string, string> = { diameter: "radius", radius: "diameter", dx: "rx", dy: "ry" };
           const base = this.constraints.filter((c) => !(c.type === "dim" && c.curves?.[0] === id && c.curves.length === 1 && c.prop === replaced[prop]));
           // Strict: a size the other constraints don't allow isn't taken.
           const next = setDim(base, id, prop, v, expr);
