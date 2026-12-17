@@ -179,13 +179,11 @@ export function fullStep(step: Loose, was?: Loose): Loose {
   const op = s.op as Loose | undefined;
   if (s.type === "transform" && op && typeof op === "object" && op.kind === "mirror" && typeof op.plane === "string") s.op = { ...op, plane: planeOf(op.plane) };
   const src = s.source as Loose | undefined;
-  if (src && Array.isArray(src.regions)) {
-    s.source = {
-      kind: "profile",
-      ...src,
-      regions: src.regions.map((r) => (typeof r === "string" ? { c: [0, 0], a: 0, k: [r] } : Array.isArray(r) ? { c: [0, 0], a: 0, k: [...(r as string[])].sort() } : r)),
-    };
-  }
+  const shapes = (list: unknown[]) => list.map((r) => (typeof r === "string" ? { c: [0, 0], a: 0, k: [r] } : Array.isArray(r) ? { c: [0, 0], a: 0, k: [...(r as string[])].sort() } : r));
+  if (src && Array.isArray(src.regions)) s.source = { kind: "profile", ...src, regions: shapes(src.regions) };
+  // (The same short way in a change reaching inside, sg.change("e", { "source.regions": [["l", "a"]] }): it was
+  // refused as not "a list of them" though it was one.)
+  if (Array.isArray(s["source.regions"])) s["source.regions"] = shapes(s["source.regions"] as unknown[]);
   if (s.type === "sketch" && Array.isArray(s.entities)) {
     // (An ellipse too: without its rotation it was taken in, drew nothing, and the extrude of it then said a profile
     // "no longer exists in its sketch".)

@@ -323,6 +323,10 @@ const build = async (features: unknown[], body: string) => after(features as Fea
   check("sg.change through __proto__: refused, nothing set on every object", links.length === 3 && links.every((m) => /Nothing at/.test(m)) && ({} as any).sgLeak === undefined && (app.store.doc.features[1] as any).distance === 6, links);
   r = await sg.change("plate", { distance: 8 });
   check("sg.change of the distance to 8: a plate 8 thick", r.ok && near(r.bodies[0].volume, 19200, 1e-6), r);
+  // The shapes given the short way in a change reaching inside, as in sg.make (refused as not a list of curves).
+  said = "";
+  r = await sg.change("plate", { "source.regions": [["r"]] }).catch((e: Error) => ((said = e.message), null));
+  check("sg.change of \"source.regions\" the short way: taken, the same plate", !said && r?.ok && near(r.bodies[0].volume, 19200, 1e-6), said || r);
   // A change leaves what it does not give as the step has it. A cut made deeper became a body of its own (the short
   // form's "no mode: new"); a hole moved was refused for want of a size, and one given another size lost its
   // counterbore and its depth.
