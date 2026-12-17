@@ -5067,7 +5067,35 @@ function freeformShape(f: Extract<Feature, { type: "freeform" }>, m: Affine): Sh
   }
   const thicken = f.thickness ? { thickness: f.thickness * grow, side: f.thickSide ?? "up", round: !!f.thickRound } : undefined;
   if (thicken && !thicken.round && sharpBend(cage) > 12) throw new Error(SHARP_THICKNESS);
+  if (genOf(f) >= 4 && insideOut(cage)) throw new Error("This freeform has turned inside out (a side pulled through the opposite side) - pull it back");
   return checkedFreeform(cage, thicken);
+}
+
+/**
+ * A closed piece of the cage whose smooth surface faces inward all over: a side moved through the opposite one (a
+ * box's top typed down past its bottom). Nothing crosses itself then, and the body was made the other way out without
+ * a word: the box upside down, as tall as the top went past.
+ */
+function insideOut(cage: Cage): boolean {
+  for (const part of cageParts(cage)) {
+    if (!isClosed(part)) continue;
+    // (Faces wound every which way: no telling which way it faces.)
+    const seen = new Set<string>();
+    if (part.faces.some((q) => q.some((a, k) => {
+      const key = `${a}>${q[(k + 1) % 4]}`;
+      return seen.has(key) || !seen.add(key);
+    }))) continue;
+    const s = subdivide(part, 2);
+    let vol = 0;
+    for (const g of s.grids)
+      for (let i = 0; i < s.n; i++)
+        for (let j = 0; j < s.n; j++) {
+          const [a, b, c, d] = [g[i][j], g[i + 1][j], g[i + 1][j + 1], g[i][j + 1]].map((k) => s.points[k]);
+          vol += dot(a, cross(b, c)) + dot(a, cross(c, d));
+        }
+    if (vol < 0) return true;
+  }
+  return false;
 }
 
 const SHARP_THICKNESS = "Thickness can't follow this freeform's sharp (creased) edges where the surface bends: its walls would run into each other there. Make those edges smooth, or turn on Round edge";

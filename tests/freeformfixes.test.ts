@@ -12,8 +12,10 @@
 //   each other at the sharp edges and the body came out about half as heavy, though it looked sound).
 // - Thickness on an open freeform bent sharply at a creased edge: refused, saying why (the same walls ran into each
 //   other there); bent a little, it builds as before, and with Round edge it builds.
+// - A box's top moved down past its bottom: refused as inside out (it was made the other way out without a word,
+//   the box upside down); a step made before keeps the way it had.
 import { after, bodies, check, done, health } from "./kit";
-import { boxCage, cageEdges, withCreases, deleteFaces, extrudeFaces, fillLoop, isClosed, planeCage, removeEdgeLoop, torusCage, type Cage } from "../src/freeform/cage";
+import { boxCage, cageEdges, withCreases, cylinderCage, sphereCage, deleteFaces, extrudeFaces, fillLoop, isClosed, planeCage, removeEdgeLoop, torusCage, type Cage } from "../src/freeform/cage";
 import { applyFreeformEdits } from "../src/doc/freeformEdits";
 import type { FaceRef, Feature } from "../src/doc/types";
 import type { Shape3D } from "replicad";
@@ -136,5 +138,19 @@ const mid = (c: Cage, f: number[]) => [0, 1, 2].map((k) => f.reduce((s, v) => s 
   check("  folded 10 degrees: builds, about its area times its thickness", !little.errors.length && Math.abs(v / 3200 - 1) < 0.003, { v, errors: little.errors });
   const round = await sheet(45, { thickRound: true });
   check("  folded 45 degrees with Round edge: builds, sound", !round.errors.length && !!round.body && health(round.body).healthy, round.errors);
+}
+{
+  const c = boxCage([30, 30, 30], 2);
+  const lower = (d: number): Cage => ({ ...c, verts: c.verts.map((p) => (p[2] > 29.9 ? [p[0], p[1], p[2] - d] : p) as [number, number, number]) });
+  const through = await after([ff("T", lower(40), { gen: 4 })], "T");
+  check("a box's top moved 40 down, past its bottom: refused as inside out", /inside out/.test(through.errors.join(" ")), through.errors);
+  const old = await after([ff("T", lower(40), { gen: 3 })], "T");
+  check("  made before: built as it was", !old.errors.length && !!old.body, old.errors);
+  const most = await after([ff("T", lower(25), { gen: 4 })], "T");
+  check("  moved 25 down, still above the bottom: builds", !most.errors.length && !!most.body && health(most.body).healthy, most.errors);
+  for (const kind of ["box", "cylinder", "sphere", "torus"] as const) {
+    const r = await after([ff("P", kind === "box" ? boxCage() : kind === "torus" ? torusCage() : kind === "cylinder" ? cylinderCage() : sphereCage(), { gen: 4 })], "P");
+    check(`  a new ${kind} builds`, !r.errors.length, r.errors);
+  }
 }
 done();
