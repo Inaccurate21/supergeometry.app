@@ -135,5 +135,16 @@ const ROUNDED = (100 - 4 * (4 - PI)) * 3;
   }
   const m = await after([...leaf, ks, knuckle, hinge({ kind: "mirror", plane: { origin: [0, -12.1, 0], xDir: [1, 0, 0], normal: [0, 1, 0] } })], "L");
   check("the knuckle mirrored across a plane 0.1 inside its end: one rod 15.8 long", !m.err && near(volume(m.body), LEAF + area * 15.8, 1e-6) && sound(m.body), `${m.errors} ${volume(m.body) - LEAF}`);
+  // A second knuckle drawn on its own, from its far end back over the first (its round side runs the other way):
+  // one rod, not a body short by most of a knuckle and torn open.
+  // (Here the rod stands beside the leaf's end, 1 mm into it.)
+  const ks0 = sketch("ks0", { origin: [0, -20, 0], xDir: [1, 0, 0], normal: [0, -1, 0] }, [circle("kc0", 0, 3, 3)]);
+  const knuckle0 = extrude("K0", ks0, -8, "join", { target: "L" });
+  const area0 = (volume((await after([...leaf, ks0, knuckle0], "L")).body) - LEAF) / 8;
+  for (const [far, long] of [[-4.1, 15.9], [-5, 15], [-4, 16]] as const) {
+    const s2 = sketch("k2s", { origin: [0, far, 0], xDir: [1, 0, 0], normal: [0, -1, 0] }, [circle("k2c", 0, 3, 3)]);
+    const a = await after([...leaf, ks0, knuckle0, s2, extrude("K2", s2, 8, "join", { target: "L" })], "L");
+    check(`a second knuckle from y ${far} back 8: one rod ${long} long`, !a.err && near(volume(a.body), LEAF + area0 * long, 1e-6) && sound(a.body), `${a.errors} ${volume(a.body) - LEAF} ${area0 * long}`);
+  }
 }
 done();

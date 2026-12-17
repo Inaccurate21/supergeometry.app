@@ -2046,10 +2046,43 @@ function takeOffBlend(body: Shape3D, F: Face): Shape3D {
  * `size`: how big the body is, when known (the result of a join is about as
  * big as what was joined) - boxing every result again was slow on big bodies.
  */
+/**
+ * The edges between two round faces of one cylinder whose surfaces run opposite ways along the axis (a rod joined
+ * onto a rod of its own size drawn from the far end, back over it). The kernel's merge of two such faces made a face
+ * that was too small and spoiled the body it came from as well: the join came out short by most of a rod and torn
+ * open. They are left as two faces.
+ */
+function opposedRounds(body: Shape3D): Edge["wrapped"][] {
+  const oc = getOC();
+  const rounds: { f: Face; c: Vec3; a: Vec3; r: number }[] = [];
+  for (const f of body.faces) {
+    if (f.geomType !== "CYLINDRE") continue;
+    const ad = new oc.BRepAdaptor_Surface(f.wrapped, true);
+    const cy = ad.Cylinder();
+    const pos = cy.Position();
+    const loc = pos.Location(), d = pos.Direction();
+    rounds.push({ f, c: [loc.X(), loc.Y(), loc.Z()], a: [d.X(), d.Y(), d.Z()], r: cy.Radius() });
+    for (const h of [d, loc, pos, cy, ad]) h.delete();
+  }
+  const out: Edge["wrapped"][] = [];
+  if (rounds.length < 2) return out;
+  const size = sizeOf(body);
+  for (let i = 0; i < rounds.length; i++)
+    for (let j = i + 1; j < rounds.length; j++) {
+      const p = rounds[i], q = rounds[j];
+      if (Math.abs(p.r - q.r) > size * 1e-7 || dot(p.a, q.a) > -1 + 1e-9) continue;
+      const off = sub(q.c, p.c);
+      if (len(sub(off, scale(p.a, dot(off, p.a)))) > size * 1e-7) continue;
+      for (const e of p.f.edges) if (q.f.edges.some((g) => g.isSame(e))) out.push(e.wrapped);
+    }
+  return out;
+}
+
 export function unify(body: Shape3D, size?: number, loose?: { linear: number; angular: number }): Shape3D {
   const oc = getOC();
   const u = new oc.ShapeUpgrade_UnifySameDomain(body.wrapped, true, true, false);
   try {
+    for (const e of opposedRounds(body)) u.KeepShape(e);
     // Surfaces rebuilt from samples match the originals only to ~1e-9 relative. (`loose`: a mesh's flat faces, their
     // corners as far off their plane as a file's seven digits leave them.)
     u.SetLinearTolerance(loose?.linear ?? (size ?? sizeOf(body)) * 1e-6);
