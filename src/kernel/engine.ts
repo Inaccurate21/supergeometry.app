@@ -4171,6 +4171,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const out = norm(face.normalAt().toTuple() as Vec3);
       const fault = f.type === "boss" ? bossFault(f) : snapFault(f);
       if (fault) throw new Error(fault);
+      // A number of ribs that is not whole was rounded, one past 8 made 8 and one below 0 none, with no word.
+      if (f.type === "boss" && typeof f.ribs === "number" && f.ribs !== Math.round(f.ribs) && genOf(f) >= 4) throw new Error(`The number of ribs must be a whole number (it is ${f.ribs})`);
+      if (f.type === "boss" && f.ribs > 8) editNotes.push(`A boss has at most 8 ribs, so 8 were made (${f.ribs} were asked for).`);
+      if (f.type === "boss" && f.ribs < 0) editNotes.push(`A number of ribs below 0 (${f.ribs}) was taken as none.`);
       const at = placedAt(body, face, out, f);
       if (f.type === "boss" && genOf(f) >= 3 && bossOverhangs(body, f, at, out)) throw new Error("The boss is wider than the face all round it, so it would hang out over every edge - make its diameter smaller");
       bodies.set(f.face.body, f.type === "boss" ? bossOn(body, f, at, out) : snapOn(body, f, at, out));
@@ -4223,6 +4227,12 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
     }
 
     case "thread": {
+      // A number of starts that is not whole was rounded, one past 8 made 8 and one below 1 made 1, with no word.
+      if (typeof f.starts === "number" && Number.isFinite(f.starts)) {
+        if (f.starts !== Math.round(f.starts) && genOf(f) >= 4) throw new Error(`The number of starts must be a whole number (it is ${f.starts})`);
+        if (f.starts > 8) editNotes.push(`A thread has at most 8 starts, so 8 were used (${f.starts} were asked for).`);
+        if (f.starts < 1) editNotes.push(`A thread needs at least 1 start, so 1 was used (${f.starts} was asked for).`);
+      }
       const body = need(bodies, f.face.body);
       const face = threadTarget(body, f);
       const cy = cylinderOf(face);

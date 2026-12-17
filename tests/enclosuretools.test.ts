@@ -51,6 +51,15 @@ const boss = (more: Record<string, unknown> = {}): Feature =>
   const a = await after([...tray, boss({ ribs: 4 })], "B");
   const plain = V + PI * 9 * 10 - PI * 1.25 * 1.25 * 8;
   check("four ribs round its foot: more material, one sound solid", !a.err && volume(a.body) > plain + 20 && health(a.body!).healthy, `${volume(a.body) - plain} ${a.errors}`);
+  // A count that is not whole is refused in words (it was rounded); one past 8 makes 8 and says so (no word).
+  const half = await after([...tray, boss({ ribs: 2.5, gen: 4 })], "B");
+  check("2.5 ribs: refused, a whole number asked for", /number of ribs must be a whole number \(it is 2\.5\)/.test(half.err ?? ""), half.errors);
+  const old = await after([...tray, boss({ ribs: 2.5, gen: 3 })], "B");
+  check("...a step saved before still builds", !old.err, old.errors);
+  const many = await after([...tray, boss({ ribs: 12 })], "B");
+  const eight = await after([...tray, boss({ ribs: 8 })], "B");
+  const said = (many.r.notes ?? []).map((n) => n.message).join();
+  check("12 ribs: 8 made, and said", !many.err && near(volume(many.body), volume(eight.body), 1e-9) && /at most 8 ribs, so 8 were made \(12 were asked for\)/.test(said) && !(eight.r.notes ?? []).length, `${said} ${many.errors}`);
 }
 {
   // Near a corner: two of its ribs point at walls 6 away - they stop in the wall, none comes out the far side.
