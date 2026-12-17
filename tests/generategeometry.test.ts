@@ -124,7 +124,7 @@ const tetra = (d: Vec3) => {
 }
 {
   // Faces meeting inside: three faces at each edge of a face between two parts. A cube of 10 with a pyramid 5 high
-  // drawn on it (the cube's top square inside): 1000 + 500 / 3, nine faces, the square left as a surface. A diamond
+  // drawn on it (the cube's top square inside): 1000 + 500 / 3, nine faces, the square inside it left out. A diamond
   // (two pyramids on one square, 10 up and 10 down): 2000 / 3, eight faces. A box 20 x 10 x 5 with a 10 x 10 x 5 box
   // on its left half: 1500. Each came out an open surface. A step saved before builds as it did.
   const wire = (pts: Vec3[], pairs: [number, number][]) => pairs.map(([i, j]) => straight(pts[i], pts[j]));
@@ -141,18 +141,18 @@ const tetra = (d: Vec3) => {
     const { errors } = await after([...block("b", 40, 30, 20), sk([...es]), gen], "g");
     const g = bodies().get("g");
     const h = g && health(g);
-    check(`${name}: one solid of ${+v.toFixed(3)}, ${faces} faces, sound, the face inside a surface`, !errors.length && !!h && h.healthy && Math.abs(h.volume - v) < 1e-6 && g!.faces.length === faces && bodies().has("g:surface"), { errors, v: h?.volume, faces: g?.faces.length });
+    check(`${name}: one solid of ${+v.toFixed(3)}, ${faces} faces, sound, the face inside left out`, !errors.length && !!h && h.healthy && Math.abs(h.volume - v) < 1e-6 && g!.faces.length === faces && !bodies().has("g:surface"), { errors, v: h?.volume, faces: g?.faces.length });
   }
-  // The face inside is all that is left over: the same roofed cube a hundred times smaller (its square of 0.01 mm2,
-  // every face of the skin was taken as inside too), and a box 20 x 10 x 5 with a roof 5 high on its right half (the
-  // box's top one face, half under the roof: all of it was left over, 200).
+  // The same roofed cube a hundred times smaller (every face of the skin was taken as inside), and a box 20 x 10 x 5
+  // with a roof 5 high on its right half (the box's top one face, half under the roof: all of it was left over): the
+  // solid right, and the face inside left out.
   const small = roof.map((e) => ({ ...e, points: e.points.map(([x, y]) => [10 + (x - 10) / 100, 10 + (y - 10) / 100]), z: (e as { z: number[] }).z.map((v) => v / 100) }) as SketchEntity);
   const half = [...box(5, 5, 20, 20, 10, 5), straight([15, 5, 25], [20, 5, 30]), straight([20, 5, 30], [25, 5, 25]), straight([15, 15, 25], [20, 15, 30]), straight([20, 15, 30], [25, 15, 25]), straight([20, 5, 30], [20, 15, 30]), straight([15, 5, 25], [15, 15, 25])];
   for (const [name, es, v, a] of [["the roofed cube at a hundredth", small, (1000 + 500 / 3) / 1e6, 0.01], ["a box with a roof on its right half", half, 1250, 100]] as const) {
     const { errors } = await after([...block("b", 40, 30, 20), sk([...es]), gen], "g");
     const h = bodies().get("g") && health(bodies().get("g")!);
     const left = bodies().get("g:surface");
-    check(`${name}: ${v.toPrecision(6)}, the face inside left over (${a})`, !errors.length && !!h && h.healthy && Math.abs(h.volume - v) < v * 1e-6 && !!left && Math.abs(measureArea(left) - a) < a * 1e-6, { errors, v: h?.volume, left: left && measureArea(left) });
+    check(`${name}: ${v.toPrecision(6)}, the face inside (${a}) left out`, !errors.length && !!h && h.healthy && Math.abs(h.volume - v) < v * 1e-6 && !left, { errors, v: h?.volume, left: left && measureArea(left) });
   }
   // A diamond on a 100-sided middle (250 faces, 50 of them cuts through the middle all meeting along one line): left
   // as it was built before, quickly. Looking for its rooms took 8 s and could break the engine down.
@@ -178,5 +178,60 @@ const tetra = (d: Vec3) => {
 {
   const { errors } = await after([...block("b", 40, 30, 20), sk([straight([0, 0, 20], [40, 0, 20]), straight([40, 0, 20], [40, 30, 20])]), gen], "b");
   check("lines that close nothing: the step says so", errors.some((e) => /no closed shape/.test(e)), { errors });
+}
+// Walls inside the one solid made: two cubes drawn sharing a face, a box with a wall across, a box with two walls
+// crossing - one solid each (2000, 3000, 4000) and nothing more (the walls were left over as a loose surface beside
+// it). A fin standing on a cube's top (30), one through its side (100, half of it outside) and a triangle apart (50)
+// stay as a surface. A step saved before keeps its walls.
+{
+  type P = [Vec3, Vec3];
+  const box = (x1: number, y1: number, z1: number, xs: number[] = [], ys: number[] = []): P[] => {
+    const out: P[] = [];
+    const seg = (a: Vec3, b: Vec3, cuts: number[], ax: number) => {
+      const at = [a[ax], ...cuts, b[ax]];
+      for (let i = 0; i < at.length - 1; i++) {
+        const p = [...a] as Vec3;
+        const q = [...a] as Vec3;
+        p[ax] = at[i];
+        q[ax] = at[i + 1];
+        out.push([p, q]);
+      }
+    };
+    for (const z of [20, 20 + z1]) for (const y of [0, y1]) seg([0, y, z], [x1, y, z], xs, 0);
+    for (const z of [20, 20 + z1]) for (const x of [0, x1]) seg([x, 0, z], [x, y1, z], ys, 1);
+    for (const x of [0, x1]) for (const y of [0, y1]) out.push([[x, y, 20], [x, y, 20 + z1]]);
+    return out;
+  };
+  // A wall across at x (or y), its lines split where another wall crosses it.
+  const wall = (ax: 0 | 1, at: number, w: number, h: number, cuts: number[] = []): P[] => {
+    const pt = (u: number, z: number): Vec3 => (ax === 0 ? [at, u, z] : [u, at, z]);
+    const us = [0, ...cuts, w];
+    const out: P[] = [];
+    for (const z of [20, 20 + h]) for (let i = 0; i < us.length - 1; i++) out.push([pt(us[i], z), pt(us[i + 1], z)]);
+    for (const u of [0, w]) out.push([pt(u, 20), pt(u, 20 + h)]);
+    return out;
+  };
+  const fin: P[] = [[[0, 5, 30], [10, 5, 30]], [[0, 5, 30], [5, 5, 36]], [[10, 5, 30], [5, 5, 36]]];
+  const through: P[] = [[[-5, 5, 20], [5, 5, 20]], [[5, 5, 20], [5, 5, 30]], [[5, 5, 30], [-5, 5, 30]], [[-5, 5, 30], [-5, 5, 20]]];
+  const apart: P[] = [[[30, 0, 20], [40, 0, 20]], [[40, 0, 20], [30, 10, 20]], [[30, 10, 20], [30, 0, 20]]];
+  for (const [name, ps, v, left] of [
+    ["two cubes sharing a face", [...box(20, 10, 10, [10]), ...wall(0, 10, 10, 10)], 2000, 0],
+    ["a box with a wall across", [...box(30, 10, 10, [12]), ...wall(0, 12, 10, 10)], 3000, 0],
+    ["a box with two walls crossing", [...box(20, 20, 10, [10], [10]), ...wall(0, 10, 20, 10, [10]), ...wall(1, 10, 20, 10, [10]), [[10, 10, 20], [10, 10, 30]]], 4000, 0],
+    ["a cube with a fin on its top", [...box(10, 10, 10, [], [5]), ...fin], 1000, 30],
+    ["a cube with a fin through its side", [...box(10, 10, 10), ...through], 1000, 100],
+    ["a cube and a triangle apart", [...box(10, 10, 10), ...apart], 1000, 50],
+  ] as [string, P[], number, number][]) {
+    for (const g of [3, 4]) {
+      const { errors } = await after([...block("b", 40, 30, 20), sk(ps.map(([a, b]) => straight(a, b))), { ...gen, gen: g } as Feature], "g");
+      const s = bodies().get("g");
+      const h = s && health(s);
+      const loose = bodies().get("g:surface");
+      const a = loose ? measureArea(loose) : 0;
+      // (Before: the walls inside left over too.)
+      const want = g === 3 && !left ? (name.startsWith("a box with two") ? 400 : 100) : left;
+      check(`gen ${g}: ${name}: a solid of ${v}, ${want ? `a surface of ${want} beside it` : "nothing beside it"}`, !errors.length && !!h && h.healthy && Math.abs(h.volume - v) < 1e-6 && Math.abs(a - want) < 1e-6, { errors, v: h?.volume, left: a });
+    }
+  }
 }
 done();

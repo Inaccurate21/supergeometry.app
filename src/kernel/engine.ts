@@ -5731,16 +5731,34 @@ function generateGeometry(sketchId: string, ctx: Ctx): { solids: Shape3D[]; surf
           solids.length = 0;
           solids.push(...rooms.solids);
           open.length = 0;
-          open.push(...(rooms.rest as unknown as Shape3D[]));
+          // (Not a wall that lies wholly inside the solid - the face two cubes share, a box's wall across: nothing of it
+          // shows, and it was left over as a loose surface beside the solid. One that sticks out of it, or stands
+          // apart, stays.)
+          open.push(...(rooms.rest.filter((fc) => !wholeInside(fc, rooms.solids)) as unknown as Shape3D[]));
           hanging.length = 0;
         }
       }
     }
-    open.push(...(hanging as unknown as Shape3D[]));
+    // (Steps of generation 4 on: and not a wall left out of the sewing that lies wholly inside the solid.)
+    open.push(...((genNow >= 4 && solids.length ? hanging.filter((fc) => !wholeInside(fc, solids)) : hanging) as unknown as Shape3D[]));
     return { solids, surface: open.length ? (makeCompound(open as never) as unknown as Shape3D) : null, ...(tooMany ? { tooMany } : {}) };
   } finally {
     for (const x of gc.reverse()) x.delete();
   }
+}
+
+/** Whether a face lies wholly inside one of the solids (all of its area within it). */
+function wholeInside(fc: Face, solids: Shape3D[]): boolean {
+  const area = trueArea(fc);
+  return solids.some((s) => {
+    try {
+      const inside = fuzzyBoolean("common", fc.clone() as unknown as Shape3D, s);
+      return !isEmpty(inside) && trueArea(inside) >= area * (1 - 1e-6);
+    } catch (err) {
+      if (isFault(err)) throw err;
+      return false;
+    }
+  });
 }
 
 /**
