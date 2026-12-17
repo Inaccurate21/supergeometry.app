@@ -3477,6 +3477,8 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // 2 mm corners) has inside corners that shrink to nothing, and that
       // exact case defeats both: a hair thicker gives the sharp inside corner
       // it should have.
+      let plainMade = false;
+      let plainOpened = false;
       const ways: (() => Shape3D | null)[] = [
         () => {
           if (!faces.length) return null;
@@ -3490,11 +3492,18 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // first way fails, and the next one carried the hollow straight out through the last wall's depth - a lip
         // inside the opening where the walls widen, a thin rim where they narrow.
         () => (faces.length ? thickSolid(body, faces, t) : null),
-        () => shellByOffset(body, faces, t),
+        () => {
+          const made = shellByOffset(body, faces, t);
+          plainMade = !!made;
+          plainOpened = !!made && faces.length > 0 && openedHollow(body, made, kept, t);
+          return made;
+        },
         // (Sealed too: a closed box with 2 mm rounds hollowed 2 thick.)
         // (And two thousandths of a mm more: a thousandth of 1 mm walls round 1 mm rounds was still too close, and
         // the box was refused - it took the walls more than a thousandth of a mm past the rounds.)
-        ...[t * (1 + 1e-4), t * (1 + 1e-3), t + 2e-3].map((w) => () => shellByOffset(body, faces, w)),
+        // (Only where the hollow could not be made at all at the wall asked: made but not sound, a hair thicker makes
+        // the same again, and each try took over 10 s on a block with letters cut in it before the refusal.)
+        ...[t * (1 + 1e-4), t * (1 + 1e-3), t + 2e-3].map((w) => () => (plainMade && genOf(f) >= 4 ? null : shellByOffset(body, faces, w))),
         // ...and the hollow put together from what is cut out of the body, each
         // cut-out grown on its own: where two of them are closer than two walls
         // (a pocket 1.7 mm from a hole, 1 mm walls) offsetting the whole body fails.
@@ -3502,7 +3511,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // ...and the body first carried on out through each opened face (two walls), so the hollow made by offsetting
         // it reaches out through the opening: where the body behind an opened face is thinner than two walls, the
         // hollow of the body offset as it is was empty there.
-        () => (NEW1 ? shellByOffset(body, faces, t, false, true) : null),
+        // (Not where the hollow made at the wall asked already reaches out through every opening: what failed there is
+        // not this, and the try took over 10 s before the refusal.)
+        () => (NEW1 && !(plainOpened && genOf(f) >= 4) ? shellByOffset(body, faces, t, false, true) : null),
       ];
       let out: Shape3D | null = null;
       // (Hollow, but torn or broken: put right below, if nothing better comes -

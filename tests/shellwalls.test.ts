@@ -122,4 +122,30 @@ for (const t of [1.6, 1.2]) {
   }
 }
 
+// A block with "Q@" cut 3 deep into its top, hollowed from below 0.8 thick: the letters' walls are too close for
+// that, and it says so. The hollow was tried again a hair thicker three times, and once more grown out through the
+// opening, each try over 10 s, though what failed was neither: the refusal took 80 s.
+{
+  const { readFileSync } = await import("node:fs");
+  const opentype = (await import("opentype.js")).default as unknown as { parse(b: ArrayBuffer): unknown };
+  const { textOutlines } = await import("../src/sketch/textLayout");
+  const { arrangement, materialRegions, regionRef } = await import("../src/sketch/regions");
+  const file = readFileSync("node_modules/@fontsource/roboto-slab/files/roboto-slab-latin-400-normal.woff");
+  const font = opentype.parse(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer);
+  const es = (textOutlines(font as never, "Q@", [0, 0], 12, 0, "center") as SketchEntity[]).map((e, i) => ({ ...e, id: `t${i}` }));
+  const regions = materialRegions(arrangement(es)).map(regionRef);
+  const base: Feature[] = [
+    sketch("bs", XY(), [{ id: "br", kind: "polyline", points: [[-30, -15], [30, -15], [30, 15], [-30, 15]], closed: true } as never]),
+    { id: "B", name: "B", type: "extrude", source: profile("bs", [{ id: "br", kind: "polyline", points: [[-30, -15], [30, -15], [30, 15], [-30, 15]], closed: true } as never]), distance: 10, mode: "new", gen: 4 } as never,
+    sketch("t", XY(10), es),
+    { id: "C", name: "C", type: "extrude", source: { kind: "profile", sketch: "t", regions }, distance: -3, mode: "cut", target: "B", gen: 4 } as never,
+  ];
+  await after(base, "B");
+  const bottom = faceRef("B", (n, c) => n[2] < -0.99 && Math.abs(c[2]) < 1e-6);
+  const t0 = performance.now();
+  const r = await after([...base, { id: "F", name: "F", type: "shell", body: "B", faces: [bottom], thickness: 0.8, gen: 4 } as never], "B");
+  const ms = performance.now() - t0;
+  check("letters cut in a block, hollowed from below: refused, in well under a minute", /don't fit everywhere/.test(r.errors.join()) && ms < 50000, { errors: r.errors, ms });
+}
+
 done();
