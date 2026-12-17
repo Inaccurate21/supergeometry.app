@@ -448,4 +448,29 @@ const build = async (features: unknown[], body: string) => after(features as Fea
   check("the start page says: to teach, sg.teach() - and is still short", start.includes("sg.teach()") && start.includes("offerLessons") && start.length < 6000, start.length);
 }
 
+// ---- An extrude written naming only some of a shape's curves: refused saying the shapes the sketch has
+{
+  const { fullStep, checkStep, noteSketch } = await import("../src/assist");
+  const steps = new Map<string, string>();
+  const curves = new Map<string, Set<string>>();
+  const sk = fullStep({ id: "s", type: "sketch", plane: "XY", entities: [
+    { id: "l1", kind: "line", a: [0, 0], b: [20, 0] }, { id: "l2", kind: "line", a: [20, 0], b: [20, 10] },
+    { id: "l3", kind: "line", a: [20, 10], b: [0, 10] }, { id: "l4", kind: "line", a: [0, 10], b: [0, 0] },
+    { id: "c", kind: "circle", center: [40, 5], radius: 3 } ] });
+  checkStep(sk, 1, steps, new Set(), new Set(["sketch", "extrude"]), curves);
+  steps.set("s", "sketch");
+  noteSketch(curves, "s", sk.entities);
+  const said = (regions: unknown[]) => {
+    try {
+      checkStep(fullStep({ type: "extrude", source: { sketch: "s", regions }, distance: 5 }), 2, steps, new Set(), new Set(["sketch", "extrude"]), curves);
+      return "";
+    } catch (e) {
+      return (e as Error).message;
+    }
+  };
+  const part = said([["l1", "l2"]]);
+  check("an extrude of two lines of a four-line outline: refused with the sketch's shapes", /not a whole shape/.test(part) && part.includes('"c"') && /l1.*l2.*l3.*l4/.test(part), part);
+  check("... all four, or the circle: taken", said([["l1", "l2", "l3", "l4"]]) === "" && said(["c"]) === "", [said([["l1", "l2", "l3", "l4"]]), said(["c"])]);
+}
+
 done();
