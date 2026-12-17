@@ -47,9 +47,11 @@ export function regionFaces(entities: SketchEntity[], plane: PlaneDef, refs: Reg
   // (A shape now in pieces - a new outline across it - is all its pieces: see resolveRegions.)
   let changed = false;
   const regions = refs.flatMap((ref) => {
-    const r = resolveRegions(arr, ref, goneWhenDeleted);
+    // (A shape deleted and another used in its place is said as that, not as a shape cut into pieces as well.)
+    let replaced = false;
+    const r = resolveRegions(arr, ref, goneWhenDeleted && (() => ((replaced = true), goneWhenDeleted!())));
     if (!r.length) throw new Error("A profile it used no longer exists in its sketch");
-    if (r.length === 1 && ref.k?.length && [...r[0].curves].sort().join(",") !== [...ref.k].sort().join(",")) changed = true;
+    if (!replaced && r.length === 1 && ref.k?.length && [...r[0].curves].sort().join(",") !== [...ref.k].sort().join(",")) changed = true;
     return r;
   });
   // Outlined by other curves now, and less than it was: two picks now found as one piece, or the pieces taken

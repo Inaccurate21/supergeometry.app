@@ -251,6 +251,8 @@ async function faceRef(fs: Feature[], bodyId: string, pick: (c: Vec3, n: Vec3) =
 // before and says the shape it was made from was deleted (it did so with no word). Steps saved before keep the old
 // way, with no word. A rectangle picked, then a corner rounded (the rectangle taken apart into lines): still found.
 const replaced = (o: { r: { notes?: { featureId: string; message: string }[] } }) => (o.r.notes ?? []).filter((n) => n.featureId === "E" && /deleted from its sketch/.test(n.message)).length;
+// (Said as replaced only: not as a shape cut into pieces as well.)
+const partly = (o: { r: { notes?: { featureId: string; message: string }[] } }) => (o.r.notes ?? []).filter((n) => /cut into pieces/.test(n.message)).length;
 {
   const both = [circle("c4", 0, 0, 4), circle("c3", 16, 0, 3)];
   const pick = profile("P", both, (rs) => rs.filter((r) => r.k?.includes("c4")));
@@ -260,7 +262,7 @@ const replaced = (o: { r: { notes?: { featureId: string; message: string }[] } }
     const E = { id: "E", name: "E", type: "extrude", source: pick, distance: d, mode, target: "B" } as unknown as Feature;
     const want = mode === "new" ? Math.PI * 9 * 5 : 8000 + Math.sign(d) * Math.PI * 9 * 5;
     const now = await after([...base, left, { ...E, gen: 4 } as Feature], mode === "new" ? "E" : "B");
-    check(`${mode}: the picked circle deleted: the smaller circle, with a note`, !now.err && near(volume(now.body), want, want * 1e-6) && replaced(now) === 1, { errors: now.errors, v: volume(now.body), want, notes: now.r.notes });
+    check(`${mode}: the picked circle deleted: the smaller circle, with a note`, !now.err && near(volume(now.body), want, want * 1e-6) && replaced(now) === 1 && !partly(now), { errors: now.errors, v: volume(now.body), want, notes: now.r.notes });
     const old = await after([...base, left, { ...E, gen: 3 } as Feature], mode === "new" ? "E" : "B");
     check(`${mode}: a step saved before builds the smaller circle as it did, no note`, !old.err && near(volume(old.body), want, want * 1e-6) && replaced(old) === 0, { err: old.err, v: volume(old.body), want });
   }
@@ -281,7 +283,7 @@ const replaced = (o: { r: { notes?: { featureId: string; message: string }[] } }
   const redrawn = await run(pick, [circle("c3", 16, 0, 3), circle("n4", 0, 0, 4)]);
   check("the picked circle deleted and drawn again in place: builds, no note", !redrawn.err && near(volume(redrawn.body), disc, disc * 1e-6) && replaced(redrawn) === 0, { err: redrawn.err, v: volume(redrawn.body) });
   const square = await run(pick, [rect("q", -3, -3, 3, 3), circle("c3", 16, 0, 3)]);
-  check("a square drawn where the picked circle was: the square, with a note", !square.err && near(volume(square.body), 72, 1e-6) && replaced(square) === 1, { err: square.err, v: volume(square.body) });
+  check("a square drawn where the picked circle was: the square, with a note", !square.err && near(volume(square.body), 72, 1e-6) && replaced(square) === 1 && !partly(square), { err: square.err, v: volume(square.body) });
   const holed = [rect("h", -10, -10, 10, 10), circle("hc", 0, 0, 4)];
   const hdisc = profile("P", holed, (rs) => rs.filter((r) => r.k?.length === 1 && r.k[0] === "hc"));
   const plain = await run(hdisc, [rect("h", -10, -10, 10, 10)]);
