@@ -26,10 +26,10 @@ import { arrangement, resolveRegion, resolveRegions, type Arrangement, type Loop
  * it were not in the body. Joined here, flat, by which
  * stretches of curve two picked regions share, there is nothing for the kernel to join.
  */
-/** Whether a picked shape whose curves are all deleted is gone (steps of generation 4 on), not the nearest other. */
-let goneWhenDeleted = false;
-export function picksGoneWhenDeleted(on: boolean): void {
-  goneWhenDeleted = on;
+/** What to do when a picked shape whose curves are all deleted is found as another one (steps of generation 4 on). */
+let goneWhenDeleted: (() => void) | undefined;
+export function picksGoneWhenDeleted(note: (() => void) | undefined): void {
+  goneWhenDeleted = note;
 }
 
 export function regionFaces(entities: SketchEntity[], plane: PlaneDef, refs: RegionRef[]): Face[] {

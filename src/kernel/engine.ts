@@ -1682,6 +1682,8 @@ async function run(features: Feature[], saved = false) {
 
 /** The generation of the step being built (see ENGINE_GEN), for the helpers that are not handed the step. */
 let genNow = ENGINE_GEN;
+/** A step whose picked shape was deleted from its sketch, using the nearest other shape there. */
+const SHAPE_REPLACED = "The shape this step was made from was deleted from its sketch, so it now uses the nearest other shape there. Check that it is the one you want.";
 
 async function apply(f: Feature, ctx: Ctx): Promise<void> {
   const { bodies } = ctx;
@@ -1692,7 +1694,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
   // (Only a plain extrude makes its holes' closed curves open ones: lofted, tapered, drafted or swept, an open curve
   // was refused or came out wrong.)
   closedSplinesAsBefore(genOf(f) < 4 || f.type !== "extrude" || (f.taper !== undefined && Math.abs(f.taper - 1) > 1e-9) || !!f.draft);
-  picksGoneWhenDeleted(genNow >= 4);
+  picksGoneWhenDeleted(genNow >= 4 ? () => editNotes.push(SHAPE_REPLACED) : undefined);
   switch (f.type) {
     case "sketch": {
       const plane = f.attachedTo ? followFace(f, bodies) : f.onPlane ? followPlane(f, ctx) : f.plane;

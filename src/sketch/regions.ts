@@ -89,11 +89,12 @@ export function regionRef(r: Region): RegionRef {
  * moved - a sketch driven by variables can move a piece a long way (an arm's
  * round end, 40 mm up when the arm was made longer, was "no longer there").
  *
- * `gone`: a shape none of whose curves the sketch still has was deleted, and is found as nothing. (It was found as
- * whatever shape lay nearest: a circle picked and deleted, the step quietly took the smaller circle beside it.)
- * Steps saved before this keep the old way.
+ * `gone`: a shape none of whose curves the sketch still has was deleted. It is still found as the shape lying nearest
+ * (a rectangle deleted and a bigger one drawn for it: the step follows to the new one), and `gone` is called so the
+ * step can say so. (It was quiet: a circle picked and deleted, the step took the smaller circle beside it unseen.)
+ * Steps saved before this keep the old way, with no word.
  */
-export function resolveRegion(arr: Arrangement, ref: RegionRef, gone = false): Region | null {
+export function resolveRegion(arr: Arrangement, ref: RegionRef, gone?: () => void): Region | null {
   const scale = Math.sqrt(Math.max(ref.a, 1e-9));
   if (gone && ref.k?.length && arr.have && !ref.k.some((id) => arr.have!.has(id))) {
     // Unless a shape of the same size lies just where it was: the same circle drawn again in place, a sketch copied or
@@ -103,7 +104,10 @@ export function resolveRegion(arr: Arrangement, ref: RegionRef, gone = false): R
       const d = Math.hypot(r.centroid[0] - ref.c[0], r.centroid[1] - ref.c[1]);
       if (Math.abs(r.area - ref.a) <= 1e-6 * Math.max(ref.a, 1e-12) && d <= 1e-6 * scale && (!best || d < best.d)) best = { r, d };
     }
-    return best?.r ?? null;
+    if (best) return best.r;
+    const near = resolveRegion(arr, ref);
+    if (near) gone();
+    return near;
   }
   const score = (r: Region) => Math.hypot(r.centroid[0] - ref.c[0], r.centroid[1] - ref.c[1]) / scale + Math.abs(Math.log((r.area + 1e-12) / (ref.a + 1e-12)));
   if (ref.k?.length) {
@@ -186,7 +190,7 @@ const sizeScore = (r: Region, ref: RegionRef) => Math.abs(Math.log((r.area + 1e-
  * it: the face's new outline cuts the boss's circle in a ring and a disc) - all the pieces of the shape it was,
  * when together they make it up. (Only the ring was kept: the boss came out a tube, with no word.)
  */
-export function resolveRegions(arr: Arrangement, ref: RegionRef, gone = false): Region[] {
+export function resolveRegions(arr: Arrangement, ref: RegionRef, gone?: () => void): Region[] {
   const one = resolveRegion(arr, ref, gone);
   const key = ref.k?.join(",");
   if (!key || (one && one.curves.join(",") === key)) return one ? [one] : [];

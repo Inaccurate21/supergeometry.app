@@ -2,7 +2,7 @@
 // Run: npx tsx tests/extrudeext.test.ts
 import { measureArea } from "replicad";
 import type { Feature, FaceRef, Vec3 } from "../src/doc/types";
-import { after, block, check, circle, cylinder, done, extrude, near, profile, rect, sketch, volume, XY, YZ } from "./kit";
+import { after, block, bodies, check, circle, cylinder, done, extrude, near, profile, rect, sketch, volume, XY, YZ } from "./kit";
 
 const sq = sketch("s", XY(), [rect("r", 0, 0, 20, 20)]);
 const box = (s: { boundingBox: { bounds: [Vec3, Vec3] } } | undefined) => s?.boundingBox.bounds;
@@ -247,9 +247,10 @@ async function faceRef(fs: Feature[], bodyId: string, pick: (c: Vec3, n: Vec3) =
 }
 
 
-// A circle picked and then deleted from its sketch, a smaller circle beside it: the step says its shape is gone (it
-// quietly took the smaller circle). Steps saved before keep the old way. A rectangle picked, then a corner rounded
-// (the rectangle taken apart into lines): still found.
+// A circle picked and then deleted from its sketch, a smaller circle beside it: the step takes the smaller circle as
+// before and says the shape it was made from was deleted (it did so with no word). Steps saved before keep the old
+// way, with no word. A rectangle picked, then a corner rounded (the rectangle taken apart into lines): still found.
+const replaced = (o: { r: { notes?: { featureId: string; message: string }[] } }) => (o.r.notes ?? []).filter((n) => n.featureId === "E" && /deleted from its sketch/.test(n.message)).length;
 {
   const both = [circle("c4", 0, 0, 4), circle("c3", 16, 0, 3)];
   const pick = profile("P", both, (rs) => rs.filter((r) => r.k?.includes("c4")));
@@ -257,11 +258,11 @@ async function faceRef(fs: Feature[], bodyId: string, pick: (c: Vec3, n: Vec3) =
   const base = block("B", 40, 20, 10, [-10, -10, 0]);
   for (const [mode, d] of [["new", 5], ["join", 5], ["cut", -5]] as const) {
     const E = { id: "E", name: "E", type: "extrude", source: pick, distance: d, mode, target: "B" } as unknown as Feature;
-    const now = await after([...base, left, { ...E, gen: 4 } as Feature]);
-    check(`${mode}: the picked circle deleted, the step says its shape is gone`, /no longer exists in its sketch/.test(now.err ?? ""), now.errors);
-    const old = await after([...base, left, { ...E, gen: 3 } as Feature], mode === "new" ? "E" : "B");
     const want = mode === "new" ? Math.PI * 9 * 5 : 8000 + Math.sign(d) * Math.PI * 9 * 5;
-    check(`${mode}: a step saved before builds the smaller circle as it did`, !old.err && near(volume(old.body), want, want * 1e-6), { err: old.err, v: volume(old.body), want });
+    const now = await after([...base, left, { ...E, gen: 4 } as Feature], mode === "new" ? "E" : "B");
+    check(`${mode}: the picked circle deleted: the smaller circle, with a note`, !now.err && near(volume(now.body), want, want * 1e-6) && replaced(now) === 1, { errors: now.errors, v: volume(now.body), want, notes: now.r.notes });
+    const old = await after([...base, left, { ...E, gen: 3 } as Feature], mode === "new" ? "E" : "B");
+    check(`${mode}: a step saved before builds the smaller circle as it did, no note`, !old.err && near(volume(old.body), want, want * 1e-6) && replaced(old) === 0, { err: old.err, v: volume(old.body), want });
   }
   const r = { id: "r", kind: "rect", center: [0, 0], w: 20, h: 10, rotation: 0 } as never;
   const rp = profile("R", [r]);
@@ -271,22 +272,46 @@ async function faceRef(fs: Feature[], bodyId: string, pick: (c: Vec3, n: Vec3) =
   check("a rectangle taken apart into lines: still its shape", !got.err && near(volume(got.body), 400, 1e-6), { err: got.err, v: volume(got.body) });
 
   // The same shape under other curves - drawn again in place, a sketch copied or written again by a script - is the
-  // shape the step used (it was refused as deleted). A shape of another size, or in another place, is not.
-  const run = async (src: unknown, ents: unknown[]) =>
-    after([sketch("P", XY(), ents as never), { id: "E", name: "E", type: "extrude", source: src, distance: 2, mode: "new", gen: 4 } as unknown as Feature], "E");
+  // shape the step used, with no note. A shape of another size, or in another place, is used as before, with the note.
+  const run = async (src: unknown, ents: unknown[], gen = 4) =>
+    after([sketch("P", XY(), ents as never), { id: "E", name: "E", type: "extrude", source: src, distance: 2, mode: "new", gen } as unknown as Feature], "E");
   const disc = Math.PI * 16 * 2;
   const same = await run(pick, [circle("x4", 0, 0, 4), circle("x3", 16, 0, 3)]);
-  check("the same circles under other ids: the picked one builds", !same.err && near(volume(same.body), disc, disc * 1e-6), { err: same.err, v: volume(same.body) });
+  check("the same circles under other ids: the picked one builds, no note", !same.err && near(volume(same.body), disc, disc * 1e-6) && replaced(same) === 0, { err: same.err, v: volume(same.body) });
   const redrawn = await run(pick, [circle("c3", 16, 0, 3), circle("n4", 0, 0, 4)]);
-  check("the picked circle deleted and drawn again in place: builds", !redrawn.err && near(volume(redrawn.body), disc, disc * 1e-6), { err: redrawn.err, v: volume(redrawn.body) });
+  check("the picked circle deleted and drawn again in place: builds, no note", !redrawn.err && near(volume(redrawn.body), disc, disc * 1e-6) && replaced(redrawn) === 0, { err: redrawn.err, v: volume(redrawn.body) });
   const square = await run(pick, [rect("q", -3, -3, 3, 3), circle("c3", 16, 0, 3)]);
-  check("a square drawn where the picked circle was: the shape is gone", /no longer exists in its sketch/.test(square.err ?? ""), square.err);
+  check("a square drawn where the picked circle was: the square, with a note", !square.err && near(volume(square.body), 72, 1e-6) && replaced(square) === 1, { err: square.err, v: volume(square.body) });
   const holed = [rect("h", -10, -10, 10, 10), circle("hc", 0, 0, 4)];
   const hdisc = profile("P", holed, (rs) => rs.filter((r) => r.k?.length === 1 && r.k[0] === "hc"));
   const plain = await run(hdisc, [rect("h", -10, -10, 10, 10)]);
-  check("a hole's disc picked, its circle deleted: not taken as the whole rectangle", /no longer exists in its sketch/.test(plain.err ?? ""), plain.err);
+  const plain3 = await run(hdisc, [rect("h", -10, -10, 10, 10)], 3);
+  check("a hole's disc picked, its circle deleted: as a step saved before builds, with a note", !plain.err && !plain3.err && near(volume(plain.body), volume(plain3.body), 1e-6) && replaced(plain) === 1 && replaced(plain3) === 0, { err: plain.err, v: volume(plain.body), v3: volume(plain3.body) });
   const moved = await run(pick, [circle("m4", 0.01, 0, 4), circle("c3", 16, 0, 3)]);
-  check("the picked circle deleted and drawn again 0.01 mm off: the shape is gone", /no longer exists in its sketch/.test(moved.err ?? ""), moved.err);
+  check("the picked circle deleted and drawn again 0.01 mm off: builds it, with a note", !moved.err && near(volume(moved.body), disc, disc * 1e-6) && replaced(moved) === 1, { err: moved.err, v: volume(moved.body) });
+  // Nothing near enough to take: still refused.
+  const far = await run(pick, [circle("f", 200, 0, 1)]);
+  check("nothing like the deleted shape left: the shape is gone", /no longer exists in its sketch/.test(far.err ?? ""), far.err);
+}
+
+// The hand-built lid: its 80 x 50 rectangle deleted and a 100 x 60 one drawn at another centre, the extrude meant to
+// follow. A step of generation 4 builds what one of generation 3 builds, and says the shape was replaced.
+{
+  const { readFileSync } = await import("node:fs");
+  const { resolveDoc } = await import("../src/doc/params");
+  const build = async (gen: number) => {
+    const doc = JSON.parse(readFileSync(new URL("./fixtures/lid-hand.json", import.meta.url), "utf8"));
+    for (const f of doc.features) f.gen = gen;
+    resolveDoc(doc);
+    const { r } = await after(doc.features as Feature[]);
+    const vols = [...bodies()].map(([id, s]) => `${id}:${volume(s).toFixed(3)}`).sort();
+    return { r, vols };
+  };
+  const g3 = await build(3);
+  const g4 = await build(4);
+  const notes = (g4.r.notes ?? []).filter((n) => /deleted from its sketch/.test(n.message));
+  check("the hand-built lid at generation 4: builds as at generation 3", !g4.r.errors.length && !g3.r.errors.length && g4.vols.join() === g3.vols.join(), { e3: g3.r.errors, e4: g4.r.errors, v3: g3.vols, v4: g4.vols });
+  check("…with the note on its extrude, once", notes.length === 1 && (g3.r.notes ?? []).every((n) => !/deleted from its sketch/.test(n.message)), g4.r.notes);
 }
 
 done();
