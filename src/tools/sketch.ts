@@ -1510,6 +1510,7 @@ export class SketchTool implements Tool {
     this.bdClosed = false;
     // The video guide for the tool picked up (none for Select, which every tool goes back to).
     if (kind !== this.kind) showGuide(kind === "select" ? null : kind, GUIDE_NAMES[kind] ?? kind[0].toUpperCase() + kind.slice(1));
+    if (kind !== this.kind) this.filletTyped = false;
     // Phones: once a tool is picked the column shows just icons (names are back on the next sketch).
     document.body.classList.add("sketch-compact");
     // A shape tapped (its extrude arrow up) and then Project: its outline is what gets projected.
@@ -2101,6 +2102,7 @@ export class SketchTool implements Tool {
           min: 0.0001,
           onInput: (v) => {
             memory.fillet = v;
+            this.filletTyped = true;
             if (!this.filletEdit) return;
             this.filletEdit.widget.setValue(v);
             this.applyFillet(v);
@@ -7575,7 +7577,10 @@ export class SketchTool implements Tool {
       if (corner) {
         const tol = this.app.view.cam.worldPerPixel(this.app.view.height) * 0.5 + 1e-6;
         const make = (r: number) => (memory.corner === "chamfer" ? chamferCorner(base, corner.at, r, tol) : filletCorner(base, corner.at, r, tol));
-        const r0 = corner.side > 0 ? roundSig(corner.side * 0.1) : memory.fillet;
+        // (A radius typed in the box: every corner tapped after takes it. Each took a tenth of its own side, the radius
+        // typed before the first corner was dropped without a word.)
+        const r0 = this.filletTyped ? memory.fillet : corner.side > 0 ? roundSig(corner.side * 0.1) : memory.fillet;
+        if (this.filletTyped && !make(r0)) return this.app.ui.toast(memory.corner === "chamfer" ? "That corner's sides are too short for this distance" : "That corner's sides are too short for this radius");
         if (make(r0)) {
           memory.fillet = r0;
           this.updatePanel();
@@ -7588,7 +7593,7 @@ export class SketchTool implements Tool {
       if (!sideNear(base.find((x) => x.id === c.id), c.uv)) return this.app.ui.toast("Pick a line (or a side of a rectangle / polygon)");
       this.edit.filletFrom = { id: c.id, at: c.uv };
       const L = firstLen(c.id, c.uv);
-      if (L > 0) memory.fillet = roundSig(L * 0.1);
+      if (L > 0 && !this.filletTyped) memory.fillet = roundSig(L * 0.1);
       this.updatePanel();
       this.app.setSelection([{ kind: "curve", sketch: this.sketchId ?? "", entity: c.id }]);
       return this.setHint("Now tap the other line.");
@@ -7665,6 +7670,8 @@ export class SketchTool implements Tool {
     return sides >= 2 ? { at, side: Number.isFinite(side) ? side : 0 } : null;
   }
 
+  /** A radius (or bevel distance) typed in the box since the tool was picked: the corners tapped take it. */
+  private filletTyped = false;
   private filletEdit: { make: (r: number) => SketchEntity[] | null; widget: DimWidget; base: SketchEntity[]; baseIds: Set<string> } | null = null;
 
   /** Show the fillet with the last radius and a focused radius box to type into. */

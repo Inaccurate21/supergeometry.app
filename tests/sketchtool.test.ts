@@ -686,6 +686,25 @@ for (const how of ["trim", "trim rectangle", "fillet rectangle"]) {
   check("an arc held at both ends and its centre: radius 25 refused, and said", B.log.toasts.some((t: string) => /contradicts/.test(t)), B.log.toasts);
 }
 
+// A corner round's radius typed before the corners are tapped: each corner takes it. (Each took a tenth of its own
+// side, 1 and 2 here, and the 3 typed was dropped without a word.) Too big for a corner: refused, and said.
+{
+  const A = await outline();
+  A.toolItem("fillet-round").run();
+  A.type("Radius", 3);
+  for (const [u, v] of [[20, 10], [0, 0]]) (A.click(u, v), await A.settle());
+  A.click(60, 60);
+  A.toolItem("select").run();
+  await A.settle();
+  const radii = sketchOf(A).entities.filter((e: any) => e.kind === "arc").map((e: any) => Math.round(curves.arcFrom3(e.a, e.m, e.b)!.r * 1e9) / 1e9);
+  check("corner round 3 typed, then two corners tapped: both rounded 3", radii.length === 2 && radii.every((r: number) => r === 3), radii);
+  A.toolItem("fillet-round").run();
+  A.type("Radius", 8);
+  A.click(20, 0);
+  await A.settle();
+  check("... 8 typed, a corner of the 10 high side tapped: refused, and said", sketchOf(A).entities.filter((e: any) => e.kind === "arc").length === 2 && A.log.toasts.some((t: string) => /too short/.test(t)), A.log.toasts);
+}
+
 // A heart's face offset out by 4 round its whole outline: what the tool shows before Apply is what the sketch then
 // builds, in a sketch from an older version (its curves' offsets joined halfway at the notch) and in a new one (cut
 // where they cross). The picture showed the new way on an older sketch.
