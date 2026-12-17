@@ -59,12 +59,16 @@ const vs = Math.abs(measureVolume(screw));
 check("screw volume adds up (head + shank + thread ridge)", vs > 3300 && vs < 3450, vs.toFixed(1));
 const vn = Math.abs(measureVolume(nut));
 check("nut: thread cut into its hole", isHealthy(healthOf(nut)) && vn < 1579 && vn > 1400 && nut.faces.length > 9, `${vn.toFixed(1)} mm³, ${nut.faces.length} faces`);
-// The thread only just overlapping the core: a clear message, quickly.
+// The thread only just overlapping the core, made before: a clear message, quickly. (Made now, the thread is carried
+// round more closely and joins the core as one sound solid.)
 const shallow = tri(0, -27.6, 0.1);
-const bad = feats.map((f) => (f.id === "s3" ? { ...f, entities: shallow } : f.id === "thread" ? { ...f, source: { ...f.source, regions: regs(shallow) } } : f)).slice(0, 6);
+const bad = feats.map((f) => (f.id === "s3" ? { ...f, entities: shallow } : f.id === "thread" ? { ...f, gen: 3, source: { ...f.source, regions: regs(shallow) } } : f)).slice(0, 6);
 const t0 = Date.now();
 const rb: any = await regenerate(bad);
 const ms = Date.now() - t0;
 check("a thread only just overlapping the core: refused with a clear message", rb.errors.some((e: any) => /overlap more/.test(e.message)), rb.errors.map((e: any) => e.message).join("; "));
 check("…without a long repair attempt", ms < 15000, `${ms} ms`);
+const rn: any = await regenerate(bad.map((f: any) => (f.id === "thread" ? { ...f, gen: undefined } : f)));
+const sh = debugBodies().get("head")!;
+check("... made now: one sound solid", !rn.errors.length && isHealthy(healthOf(sh)), rn.errors.map((e: any) => e.message).join("; "));
 process.exit(failed ? 1 : 0);

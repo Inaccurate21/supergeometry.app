@@ -2027,7 +2027,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       for (const { face } of sourceFaces(f.source, ctx)) if (crossesAxis(face, axis.origin, norm(axis.dir))) throw new Error("The shape crosses the axis - it has to stay on one side of it (touching it is fine)");
       if (f.travel && Math.abs(f.travel) > 1e-9) {
         // Moving along the axis while turning: a helical sweep (threads, springs).
-        const parts = withHoles(f.source, ctx, (w) => helicalSweep(w, axis.origin, norm(axis.dir), f.angle, f.travel!));
+        const parts = withHoles(f.source, ctx, (w) => helicalSweep(w, axis.origin, norm(axis.dir), f.angle, f.travel!, genOf(f) >= 4));
         // A turn or more whose travel per turn is less than the shape is tall along the axis: each turn runs into the
         // next. The body came out looking whole, its volume counted twice where they cross, and nothing said so.
         if (Math.abs(f.angle) >= 360 - 1e-6) {
@@ -5481,7 +5481,7 @@ function hasEdge(body: Shape3D, ref: EdgeRef): boolean {
  * it: swept along a helix through the profile's centre, keeping its
  * orientation to the axis (binormal mode), as threads are made.
  */
-function helicalSweep(wire: Wire, origin: Vec3, dir: Vec3, angle: number, travel: number): Shape3D {
+function helicalSweep(wire: Wire, origin: Vec3, dir: Vec3, angle: number, travel: number, scaled = false): Shape3D {
   const bb = wire.boundingBox;
   const c = bb.center as Vec3;
   // The helix runs through the profile's centre (or, on the axis, its far side).
@@ -5505,13 +5505,20 @@ function helicalSweep(wire: Wire, origin: Vec3, dir: Vec3, angle: number, travel
     const v = add(add(scale(rel, Math.cos(th)), scale(cross(dir, rel), Math.sin(th))), scale(dir, dot(dir, rel) * (1 - Math.cos(th))));
     pts.push(add(add(origin, v), scale(dir, travel * t)));
   }
-  const spine = assembleWire([makeBSplineApproximation(pts, { tolerance: 1e-5 * (1 + len(rel)), degMax: 5, degMin: 3 })]);
+  // (`scaled`, in steps made from now on: the helix is fitted, and the profile carried along it, to three millionths
+  // of the shape's own size. The fit was to 0.00001 mm plus a share of the radius and the carrying to 0.0001 mm: the
+  // same spring drawn ten times bigger came out 0.3 % too big with a thin wire, or was refused at twenty turns, and a
+  // small one came out a little bigger for its size than at full size. Much finer than this, long springs came out
+  // wrong too.)
+  const own = len(rel) + Math.hypot(bb.width, bb.height, bb.depth);
+  const spine = assembleWire([makeBSplineApproximation(pts, { tolerance: scaled ? 3e-6 * own : 1e-5 * (1 + len(rel)), degMax: 5, degMin: 3 })]);
   const oc = getOC();
   const sweep = (segments?: number): Shape3D | null => {
     const builder = new oc.BRepOffsetAPI_MakePipeShell(spine.wrapped);
     const bi = new oc.gp_Dir(dir[0], dir[1], dir[2]);
     try {
       builder.SetMode(bi);
+      if (scaled) builder.SetTolerance(3e-6 * own, 3e-6 * own, 1e-2);
       if (segments) builder.SetMaxSegments(segments);
       builder.Add(wire.wrapped, false, false);
       builder.Build();

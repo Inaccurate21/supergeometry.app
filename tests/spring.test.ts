@@ -83,5 +83,40 @@ for (const [name, es, area, rc, turns, pitch] of [
   check(`${name}: built, volume ${want.toFixed(1)}`, !r.errors.length && !!b && near(vol(b), want, want * 1e-5) && health(b).healthy, [r.errors, b && vol(b)]);
 }
 
+// A ramp: a bar 4 x 3, 8 to 12 out, three quarters round while it climbs 6, drawn at a tenth, at full and at ten times
+// the size. Its volume is the bar's area times its middle's path, 12 · 1.5π · 10, the same share of that at every
+// size. (The helix was fitted to 0.00001 mm and the bar carried along it to 0.0001 mm: at a tenth of the size the ramp
+// came out 0.001 % bigger for its size than at full size.)
+{
+  const rampAt = async (u: number, gen?: number) => {
+    const es = [{ id: "b", kind: "polyline", points: [[8 * u, 0], [12 * u, 0], [12 * u, 3 * u], [8 * u, 3 * u]], closed: true } as SketchEntity];
+    const r = await after([sketch("Bar", XZ(), es), { id: "Ramp", name: "Revolve", type: "revolve", source: profileOf("Bar", es), axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, angle: 270, travel: 6 * u, mode: "new", ...(gen ? { gen } : {}) } as Feature]);
+    const b = bodies().get("Ramp");
+    return { err: r.errors.length, v: b ? vol(b) / u ** 3 : NaN };
+  };
+  const want = 12 * 1.5 * PI * 10;
+  const one = await rampAt(1);
+  check("a ramp three quarters round: the bar's area along its middle's path", !one.err && near(one.v, want, want * 1e-6), [one, want]);
+  for (const u of [0.1, 10]) {
+    const s = await rampAt(u);
+    check(`... the same at ${u} times the size`, !s.err && near(s.v, one.v, one.v * 1e-9), [s, one.v]);
+  }
+  const old = await rampAt(1, 3);
+  check("... a ramp made before is fitted as it was", !old.err && near(old.v, 565.48720899, 1e-6), old);
+}
+// Springs drawn ten times bigger: a wire 0.6 across, 5 out, 10 turns 1 apart, and the long wire above (2 across, 15
+// out, 20 turns 3 apart), each at ten times. The first came out 0.3 % too big, the second was refused as "can't be
+// swept round this axis".
+for (const [name, r, rc, turns, pitch] of [
+  ["a thin spring", 0.3, 5, 10, 1],
+  ["the long spring", 1, 15, 20, 3],
+] as [string, number, number, number, number][]) {
+  const es = [circle("w", rc * 10, 0, r * 10)];
+  const res = await after([sketch("Big", XZ(), es), { id: "BigTurn", name: "Revolve", type: "revolve", source: profileOf("Big", es), axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, angle: 360 * turns, travel: pitch * turns * 10, mode: "new" } as Feature]);
+  const b = bodies().get("BigTurn");
+  const want = PI * r * r * 2 * PI * rc * turns * 1000;
+  check(`${name} at ten times the size: built, the wire's area along its middle's path`, !res.errors.length && !!b && near(vol(b), want, want * 1e-4) && health(b).healthy, [res.errors, b && vol(b), want]);
+}
+
 if (process.argv[2]) writeFileSync(process.argv[2], JSON.stringify({ format: "super", version: 2, name: "Spring", features: steps }));
 done();
