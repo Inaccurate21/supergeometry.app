@@ -31,6 +31,7 @@ const cases: [string, any[], string][] = [
   ["revolve by a hair more than a whole turn (360.0000001, from a formula) works as a whole turn", rev(5).map((f: any) => (f.type === "revolve" ? { ...f, angle: 360.0000001 } : f)), ""],
   ["the same step saved before is built as it was then (refused)", rev(5).map((f: any) => (f.type === "revolve" ? { ...f, angle: 360.0000001, gen: 2 } : f)), "hair-thin"],
   ["revolve round an axis square to the shape (drawn on the floor, axis up Z)", [sk("f", [{ id: "r", kind: "rect", center: [20, 0], w: 10, h: 10, rotation: 0 }]), { id: "v", name: "R", type: "revolve", source: { kind: "profile", sketch: "f", regions: [{ c: [20, 0], a: 100 }] }, axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, angle: 90, mode: "new" }], "square to the shape's plane"],
+  ["revolve with no shape picked: said so (not that the axis stands square)", [sk("f", [{ id: "r", kind: "rect", center: [20, 0], w: 10, h: 10, rotation: 0 }]), { id: "v", name: "R", type: "revolve", source: { kind: "profile", sketch: "f", regions: [] }, axis: { origin: [0, 0, 0], dir: [0, 1, 0] }, angle: 90, mode: "new" }], "no shape is picked"],
   ["thread pitch 0.05", [...cyl, { id: "th", name: "Th", type: "thread", face: side, pitch: 0.05 }], "too fine"],
   ["thread pitch 0", [...cyl, { id: "th", name: "Th", type: "thread", face: side, pitch: 0 }], "more than 0"],
   // Numbers that cannot be built, from a formula, a typo or a file: said in words naming the number, at once. (They
