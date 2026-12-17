@@ -476,6 +476,16 @@ export function chainThrough(entities: Ent[], id: string): string[] {
   return [...back.reverse(), id, ...ahead];
 }
 
+/**
+ * The axis an edge gives: along a straight one, through the centre of a round one, square to it. None for any other
+ * curve (an ellipse, a spline): it has no line to lie along. (An axis was made from such an edge's start, pointing the
+ * way the curve goes at its middle, off the curve.)
+ */
+export function edgeAxis(e: { type: string; start: Vec3; mid: Vec3; end: Vec3; dir: Vec3 }): AxisRef | null {
+  if (e.type === "CIRCLE") return circleAxis(e.start, e.mid, e.end, e.dir);
+  return e.type === "LINE" ? { origin: e.start, dir: e.dir } : null;
+}
+
 /** The axis of a circle or arc through three of its points (`tangent` at `mid`, for a full circle). */
 export function circleAxis(start: Vec3, mid: Vec3, end: Vec3, tangent: Vec3): AxisRef | null {
   const full = len(sub(start, end)) < 1e-6;

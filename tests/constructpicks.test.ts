@@ -101,4 +101,20 @@ for (const r of [1, 5, 100]) {
   check("a midplane of faces 0, 0.5 and 2 degrees apart: halfway between them in place and direction; 3.4 degrees: refused", worst < 1e-12 && !crossing, { worst, crossing });
 }
 
+// ---- Axis Along Edge: along a straight edge, through a round one's centre; none for an ellipse's edge, which has no
+// line to lie along. (An axis was made from its start, pointing the way the curve goes at its middle, off the curve.)
+{
+  const { edgeAxis } = await import("../src/tools/slots");
+  const el = sketch("e", { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, [{ id: "el", kind: "ellipse", center: [0, 0], rx: 10, ry: 4, rotation: 0 } as never]);
+  await build([el, extrude("E", el, 5)]);
+  const b = result.bodies.find((x: any) => x.id === "E");
+  const oval = b.edges.find((e: any) => e.type === "ELLIPSE");
+  const side = b.edges.find((e: any) => e.type === "LINE");
+  await build(cylinder("C", 5, 10, 3, 4));
+  const rim = result.bodies[0].edges.find((e: any) => e.type === "CIRCLE");
+  const ra = edgeAxis(rim) as any;
+  const sa = edgeAxis(side) as any;
+  check("Axis Along Edge: none for an ellipse's edge; along a straight one; through a rim's centre", !!oval && edgeAxis(oval) === null && !!sa && L(cross(unit(sa.dir), [0, 0, 1])) < 1e-12 && !!ra && L(sub(ra.origin, [3, 4, ra.origin[2]])) < 1e-9 && L(cross(unit(ra.dir), [0, 0, 1])) < 1e-12, { oval: oval && edgeAxis(oval), sa, ra });
+}
+
 done();
