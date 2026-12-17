@@ -48,6 +48,8 @@ export interface Arrangement {
   regions: Region[];
   /** Every piece, those that bound no shape too (a line that ends in the open): `pieces` holds only the others. */
   drawn?: Piece[];
+  /** The curves a shape was made of that the sketch still has: its curves' ids and those they were taken apart from. */
+  have?: Set<string>;
 }
 
 export type { RegionRef } from "../doc/types";
@@ -63,7 +65,10 @@ export function arrangement(entities: SketchEntity[]): Arrangement {
   // (Not a line drawn on a body (3D Sketch) off the sketch's plane: its shadow on the plane is no shape to extrude - its
   // own step cuts the body's faces along it. One lying on the plane - on a flat face - is a curve of the sketch like
   // any: with the face's outline, a line from one of its corners to another makes a shape of the face.)
-  const result = compute(entities.filter((e) => !e.construction && !(e.kind === "spline" && e.on && !onPlane(e))));
+  const used = entities.filter((e) => !e.construction && !(e.kind === "spline" && e.on && !onPlane(e)));
+  const result = compute(used);
+  // (A rectangle taken apart into lines - a corner rounded, a side split - is still there in its lines.)
+  result.have = new Set(used.flatMap((e) => (e.was ? [e.id, e.was.replace(/:\d+$/, "")] : [e.id])));
   cache.set(key, result);
   if (cache.size > 64) cache.delete(cache.keys().next().value!);
   return result;
@@ -83,8 +88,13 @@ export function regionRef(r: Region): RegionRef {
  * bit). Outlined by the same curves: the closest of those, however far it
  * moved - a sketch driven by variables can move a piece a long way (an arm's
  * round end, 40 mm up when the arm was made longer, was "no longer there").
+ *
+ * `gone`: a shape none of whose curves the sketch still has was deleted, and is found as nothing. (It was found as
+ * whatever shape lay nearest: a circle picked and deleted, the step quietly took the smaller circle beside it.)
+ * Steps saved before this keep the old way.
  */
-export function resolveRegion(arr: Arrangement, ref: RegionRef): Region | null {
+export function resolveRegion(arr: Arrangement, ref: RegionRef, gone = false): Region | null {
+  if (gone && ref.k?.length && arr.have && !ref.k.some((id) => arr.have!.has(id))) return null;
   const scale = Math.sqrt(Math.max(ref.a, 1e-9));
   const score = (r: Region) => Math.hypot(r.centroid[0] - ref.c[0], r.centroid[1] - ref.c[1]) / scale + Math.abs(Math.log((r.area + 1e-12) / (ref.a + 1e-12)));
   if (ref.k?.length) {
@@ -167,8 +177,8 @@ const sizeScore = (r: Region, ref: RegionRef) => Math.abs(Math.log((r.area + 1e-
  * it: the face's new outline cuts the boss's circle in a ring and a disc) - all the pieces of the shape it was,
  * when together they make it up. (Only the ring was kept: the boss came out a tube, with no word.)
  */
-export function resolveRegions(arr: Arrangement, ref: RegionRef): Region[] {
-  const one = resolveRegion(arr, ref);
+export function resolveRegions(arr: Arrangement, ref: RegionRef, gone = false): Region[] {
+  const one = resolveRegion(arr, ref, gone);
   const key = ref.k?.join(",");
   if (!key || (one && one.curves.join(",") === key)) return one ? [one] : [];
   // The shape it was: its own curves alone.

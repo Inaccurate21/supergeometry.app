@@ -26,11 +26,17 @@ import { arrangement, resolveRegion, resolveRegions, type Arrangement, type Loop
  * it were not in the body. Joined here, flat, by which
  * stretches of curve two picked regions share, there is nothing for the kernel to join.
  */
+/** Whether a picked shape whose curves are all deleted is gone (steps of generation 4 on), not the nearest other. */
+let goneWhenDeleted = false;
+export function picksGoneWhenDeleted(on: boolean): void {
+  goneWhenDeleted = on;
+}
+
 export function regionFaces(entities: SketchEntity[], plane: PlaneDef, refs: RegionRef[]): Face[] {
   const arr = arrangement(entities);
   // (A shape now in pieces - a new outline across it - is all its pieces: see resolveRegions.)
   const regions = refs.flatMap((ref) => {
-    const r = resolveRegions(arr, ref);
+    const r = resolveRegions(arr, ref, goneWhenDeleted);
     if (!r.length) throw new Error("A profile it used no longer exists in its sketch");
     return r;
   });
@@ -142,7 +148,7 @@ function outlinesOf(arr: Arrangement, regions: Region[]): { outer: Loop; holes: 
 /** Outer wire of a region (for sweeps/lofts that need a wire). */
 export function regionWire(entities: SketchEntity[], plane: PlaneDef, ref: RegionRef): Wire {
   const arr = arrangement(entities);
-  const r = resolveRegion(arr, ref);
+  const r = resolveRegion(arr, ref, goneWhenDeleted);
   if (!r) throw new Error("A profile it used no longer exists in its sketch");
   return loopWire(arr, r.outer, plane);
 }
@@ -150,7 +156,7 @@ export function regionWire(entities: SketchEntity[], plane: PlaneDef, ref: Regio
 /** The outlines of a region's holes (for sweeps that make the outer wire's body and cut these out). */
 export function regionHoleWires(entities: SketchEntity[], plane: PlaneDef, ref: RegionRef): Wire[] {
   const arr = arrangement(entities);
-  const r = resolveRegion(arr, ref);
+  const r = resolveRegion(arr, ref, goneWhenDeleted);
   if (!r) throw new Error("A profile it used no longer exists in its sketch");
   return r.holes.map((h) => loopWire(arr, h, plane));
 }

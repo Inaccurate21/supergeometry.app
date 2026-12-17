@@ -229,4 +229,28 @@ async function faceRef(fs: Feature[], bodyId: string, pick: (c: Vec3, n: Vec3) =
 }
 
 
+// A circle picked and then deleted from its sketch, a smaller circle beside it: the step says its shape is gone (it
+// quietly took the smaller circle). Steps saved before keep the old way. A rectangle picked, then a corner rounded
+// (the rectangle taken apart into lines): still found.
+{
+  const both = [circle("c4", 0, 0, 4), circle("c3", 16, 0, 3)];
+  const pick = profile("P", both, (rs) => rs.filter((r) => r.k?.includes("c4")));
+  const left = sketch("P", XY(10), [circle("c3", 16, 0, 3)]);
+  const base = block("B", 40, 20, 10, [-10, -10, 0]);
+  for (const [mode, d] of [["new", 5], ["join", 5], ["cut", -5]] as const) {
+    const E = { id: "E", name: "E", type: "extrude", source: pick, distance: d, mode, target: "B" } as unknown as Feature;
+    const now = await after([...base, left, { ...E, gen: 4 } as Feature]);
+    check(`${mode}: the picked circle deleted, the step says its shape is gone`, /no longer exists in its sketch/.test(now.err ?? ""), now.errors);
+    const old = await after([...base, left, { ...E, gen: 3 } as Feature], mode === "new" ? "E" : "B");
+    const want = mode === "new" ? Math.PI * 9 * 5 : 8000 + Math.sign(d) * Math.PI * 9 * 5;
+    check(`${mode}: a step saved before builds the smaller circle as it did`, !old.err && near(volume(old.body), want, want * 1e-6), { err: old.err, v: volume(old.body), want });
+  }
+  const r = { id: "r", kind: "rect", center: [0, 0], w: 20, h: 10, rotation: 0 } as never;
+  const rp = profile("R", [r]);
+  const lines = [[-10, -5], [10, -5], [10, 5], [-10, 5]].map((a, i, all) => ({ id: `l${i}`, kind: "line", a, b: all[(i + 1) % 4], was: `r:${i}` }));
+  const rs = sketch("R", XY(), lines as never);
+  const got = await after([rs, { id: "E", name: "E", type: "extrude", source: rp, distance: 2, mode: "new", gen: 4 } as unknown as Feature], "E");
+  check("a rectangle taken apart into lines: still its shape", !got.err && near(volume(got.body), 400, 1e-6), { err: got.err, v: volume(got.body) });
+}
+
 done();

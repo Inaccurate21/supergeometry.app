@@ -90,7 +90,7 @@ import { bossFault, bossOn, bossOverhangs, lipFault, lipOn, offsetFlat, outlines
 import { meshFlatFaces, meshModel, meshParts, stlBadPoint, stlTriangles, type MeshModel, type MeshCylinder, type MeshFace, type MeshStandIn } from "./meshRound";
 import { holeFromLines } from "../doc/holeSizes";
 import { anchorOf, freeformFaces, meshViews, mergeRuns, straightRun as flatRun, viewEdge } from "./viewLines";
-import { closedSplinesAsBefore, endToEnd, entitiesWire, pathOf, regionFaces, regionHoleWires, regionWire, withFittedSplines } from "./sketchGeom";
+import { closedSplinesAsBefore, endToEnd, entitiesWire, pathOf, picksGoneWhenDeleted, regionFaces, regionHoleWires, regionWire, withFittedSplines } from "./sketchGeom";
 import { stretchShape } from "./stretch";
 import { clearOf, facesNear, farFrom, meshMade } from "./nearFaces";
 import { imprint, onFace as linesOnFace, seenFrom, wrapOnto } from "./wrap";
@@ -1681,6 +1681,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
   outlinesAsBefore(!NEW1);
   // (A loft keeps them periodic: made open curves, a spline profile lofted to a circle was refused.)
   closedSplinesAsBefore(genOf(f) < 4 || f.type === "loft");
+  picksGoneWhenDeleted(genNow >= 4);
   switch (f.type) {
     case "sketch": {
       const plane = f.attachedTo ? followFace(f, bodies) : f.onPlane ? followPlane(f, ctx) : f.plane;
