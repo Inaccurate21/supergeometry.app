@@ -1516,8 +1516,11 @@ async function run(features: Feature[], saved = false) {
                 if (before && stretchedUnevenly(f.id, id, before)) throw new Error(STRETCHED_SHELL);
                 throw new Error(/break the body into pieces/.test(errorText(err)) ? SHELL_LOOSE : WALLS_CLASH);
               }
-              // Cut away to dust: the body is gone.
+              // Cut away to dust: the body is gone. (Split a hundred-thousandth of a mm above its floor, or its top put
+              // that near the floor, the body went without a word and the steps after it lost it: said, from version 4.)
               if (kept) out.bodies.set(id, kept);
+              else if (before && genOf(f) >= 4 && (f.type === "split" || f.type === "replaceFace" || f.type === "moveFace" || f.type === "scaleFace"))
+                throw new Error(f.type === "split" ? "The plane cuts off only a sliver too thin to keep - move it further into the body" : "That leaves only a sliver of the body, too thin to keep - try another value");
               else out.bodies.delete(id);
             }
           }
