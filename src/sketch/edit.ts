@@ -1105,7 +1105,10 @@ export function offsetChain(entities: SketchEntity[], id: string, d: number, cro
         const q = endOf(out[j], "a");
         const x = cross ? splinesCross(out[i], out[j], corner) : null;
         if (x) [out[i], out[j]] = [x[0] as Piece, x[1] as Piece];
-        meet = x ? endOf(out[i], "b") : [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+        // (Apart, with a gap between their ends - a heart's offset in at its notch: each carried on the way it goes to
+        // where they meet, as lines are. Joined halfway, each end was pulled 0.7 mm aside, a hook the wall made from it
+        // could not be rounded on at any size.)
+        meet = x ? endOf(out[i], "b") : (cross && splinesCarriedOn(out[i], out[j], Math.abs(d))) || [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
       }
       // Neighbours that no longer meet (parallel after a piece between them went): no outline.
       if (!meet && alive[j] !== (alive[i] + 1) % pieces.length) return null;
@@ -1162,6 +1165,31 @@ export function offsetChain(entities: SketchEntity[], id: string, d: number, cro
 }
 
 /**
+ * Two offset splines with a gap between the end of `first` and the start of `second`: where they meet when each is
+ * carried on straight the way it goes at that end. Null: they do not meet ahead of both, or only further on than four
+ * times the distance `d`.
+ */
+function splinesCarriedOn(first: SketchEntity, second: SketchEntity, d: number): Vec2 | null {
+  const p1 = entityPrims(first)[0];
+  const p2 = entityPrims(second)[0];
+  if (!p1 || !p2) return null;
+  const [p, p0] = [evalPrim(p1, 1), evalPrim(p1, 1 - 1e-4)];
+  const [q, q1] = [evalPrim(p2, 0), evalPrim(p2, 1e-4)];
+  const u = [p[0] - p0[0], p[1] - p0[1]];
+  const v = [q1[0] - q[0], q1[1] - q[1]];
+  const den = u[0] * v[1] - u[1] * v[0];
+  if (!(Math.abs(den) > 1e-12 * Math.hypot(...u) * Math.hypot(...v))) return null;
+  // p + s u = q + r v, s ahead of the first's end, r behind the second's start.
+  const w = [q[0] - p[0], q[1] - p[1]];
+  const s = (w[0] * v[1] - w[1] * v[0]) / den;
+  const r = (w[0] * u[1] - w[1] * u[0]) / den;
+  const at: Vec2 = [p[0] + s * u[0], p[1] + s * u[1]];
+  if (!(s > 0 && r < 0)) return null;
+  if (Math.hypot(at[0] - p[0], at[1] - p[1]) > 4 * d || Math.hypot(at[0] - q[0], at[1] - q[1]) > 4 * d) return null;
+  return at;
+}
+
+/**
  * Two offset splines that cross, `first` running into the corner and `second` out of it: the first up to their crossing
  * nearest the corner, the second from it. Null: they do not cross.
  */
@@ -1178,7 +1206,21 @@ function splinesCross(first: SketchEntity, second: SketchEntity, corner: Vec2): 
   const t1 = ts.reduce((a, b) => (far(b) < far(a) ? b : a));
   const t2 = closestOnPrim(p2, evalPrim(p1, t1)).t;
   if (!(t2 > 1e-6 && t2 < 1 - 1e-6)) return null;
-  return [{ ...pieceEntity(p1, 0, t1, first.construction), id: first.id }, { ...pieceEntity(p2, t2, 1, second.construction), id: second.id }];
+  // Each cut at the crossing by its own fit points: those past it left out, the end put on it. (Made again through
+  // samples of the part kept, four to a span, they were curves of hundreds of points, a little off the offset, and the
+  // wall made from them could not be rounded at any size.)
+  const x = evalPrim(p1, t1);
+  const cut = (e: SketchEntity, t: number, end: "a" | "b"): SketchEntity => {
+    if (e.kind !== "spline" || e.closed || e.mode !== "fit") return pieceEntity(end === "b" ? p1 : p2, end === "b" ? 0 : t, end === "b" ? t : 1, e.construction);
+    const n = e.points.length;
+    const span = 1 / (n - 1);
+    const keep = e.points.filter((_, k) => (end === "b" ? k * span < t - span * 0.25 : k * span > t + span * 0.25));
+    return { ...e, points: end === "b" ? [...keep, x] : [x, ...keep] };
+  };
+  const a = cut(first, t1, "b");
+  const b = cut(second, t2, "a");
+  if ((a.kind === "spline" && a.points.length < 2) || (b.kind === "spline" && b.points.length < 2)) return null;
+  return [{ ...a, id: first.id }, { ...b, id: second.id }];
 }
 
 /**

@@ -103,7 +103,9 @@ const checks: [string, () => void][] = [
     const heart = parseSVG('<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="54mm" viewBox="0 0 60 54"><path d="M30 52 C 12 38 2 28 2 16 C 2 7 9 2 16 2 C 22 2 27 5 30 10 C 33 5 38 2 44 2 C 51 2 58 7 58 16 C 58 28 48 38 30 52 Z"/></svg>').entities;
     const crossesItself = (es: SketchEntity[]) => {
       const poly = es.flatMap((e) => samplePrim(entityPrims(e)[0], 0, 1));
-      for (let i = 0; i < poly.length - 1; i++) for (let j = i + 2; j < poly.length - 1; j++) if (segsCross(poly[i], poly[i + 1], poly[j], poly[j + 1])) return true;
+      // (Two curves' ends on one point, read off each a hair apart, are a join, not a crossing.)
+      const join = (i: number, j: number) => Math.hypot(poly[i + 1][0] - poly[j][0], poly[i + 1][1] - poly[j][1]) < 1e-9;
+      for (let i = 0; i < poly.length - 1; i++) for (let j = i + 2; j < poly.length - 1; j++) if (!join(i, j) && segsCross(poly[i], poly[i + 1], poly[j], poly[j + 1])) return true;
       return false;
     };
     const now = outlineOffsetCurves(heart, [{ id: "o", distance: 4, at: [0, 30] }]);

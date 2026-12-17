@@ -9,6 +9,8 @@ import type { Shape3D } from "replicad";
 import { after, bodies, check, done, health, near, sketch, XY } from "./kit";
 import { measureVolume } from "../src/kernel/ocFree";
 import { arrangement, regionRef } from "../src/sketch/regions";
+import { outlineOffsetCurves } from "../src/sketch/edit";
+import { parseSVG } from "../src/io/svg";
 import type { EdgeRef, Feature, SketchEntity, Vec3 } from "../src/doc/types";
 
 const vol = (s: Shape3D) => Math.abs(measureVolume(s));
@@ -102,6 +104,24 @@ console.log("base", vBase.toFixed(1), "wall", vWall.toFixed(1), "final", codeVol
   check("by hand: one body, sound", Bs.length === 1 && health(Bs[0], "hand").healthy, Bs.length);
   check("by hand: the same cutter (to 0.1 %)", Bs.length === 1 && Math.abs(vol(Bs[0]) - codeVol) < codeVol * 1e-3, `${Bs[0] ? vol(Bs[0]).toFixed(1) : "-"} / ${codeVol.toFixed(1)}`);
   check("by hand: as many faces, the same box", Bs[0]?.faces.length === codeFaces && Bs[0].boundingBox.bounds.flat().every((x, i) => near(x, codeBox.flat()[i], 1e-3)), [Bs[0]?.faces.length, codeFaces, Bs[0]?.boundingBox.bounds]);
+}
+
+// A heart drawn as curves, its outline offset in by a 0.8 wall: where two curves' offsets cross they are cut there
+// by their own points. (Made again through samples of each part, four to a span, they were curves of hundreds of
+// points, and the shape made from them could not be rounded at any size.) The inside's bottom edges round by 0.3.
+{
+  const heart = parseSVG('<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="54mm" viewBox="0 0 60 54"><path d="M30 52 C 12 38 2 28 2 16 C 2 7 9 2 16 2 C 22 2 27 5 30 10 C 33 5 38 2 44 2 C 51 2 58 7 58 16 C 58 28 48 38 30 52 Z"/></svg>').entities;
+  const wall = outlineOffsetCurves(heart, [{ id: "w", distance: -0.8, at: [26.5, 13.5] }]).map((e, i) => ({ ...e, id: `w${i}` }));
+  const most = Math.max(...wall.map((e) => (e.kind === "spline" ? e.points.length : 0)));
+  check("a heart's wall offset in: one curve to each of the heart's, none of hundreds of points", wall.length === heart.length && most < 60, `${wall.length} curves, up to ${most} points`);
+  const inside: Feature[] = [sketch("Hw", XY(), wall), { id: "P", name: "P", type: "extrude", source: { kind: "profile", sketch: "Hw", regions: arrangement(wall).regions.map(regionRef) }, distance: 15, mode: "new" } as Feature];
+  const plain = await after(inside, "P");
+  const v0 = plain.body ? vol(plain.body) : NaN;
+  const bottom = edgesOf("P", (m) => Math.abs(m[2]) < 1e-6);
+  const loop = bottom.reduce((s, e) => s + e.length, 0);
+  const rounded = await after([...inside, { id: "F", name: "F", type: "fillet", edges: bottom, radius: 0.3 } as Feature], "P");
+  const taken = v0 - (rounded.body ? vol(rounded.body) : NaN);
+  check("... the inside's bottom edges rounded 0.3: built, taking what a 0.3 round along them takes", !plain.err && !rounded.err && near(taken, (1 - PI / 4) * 0.09 * loop, 0.05 * (1 - PI / 4) * 0.09 * loop), rounded.err ?? `${taken.toFixed(3)} for ${loop.toFixed(1)} mm of edge`);
 }
 
 if (process.argv[2]) writeFileSync(process.argv[2], JSON.stringify({ format: "super", version: 2, name: "Cookie cutter", features: steps }));
