@@ -195,7 +195,7 @@ export function entitiesWire(entities: SketchEntity[], ids: string[], plane: Pla
   const edges: Edge[] = [];
   for (const id of ids) {
     const e = entities.find((x) => x.id === id);
-    if (!e) throw new Error("A path curve was deleted");
+    if (!e) throw new Error("A curve of its path was deleted - open this step and pick its path again, or Undo");
     // A spline with points off the plane: through space, as it is drawn.
     const high = splineHeightSamples(e);
     if (high) {

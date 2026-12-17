@@ -416,4 +416,14 @@ const errorOf = (r: any, id: string) => r.errors.find((e: any) => e.featureId ==
     console.error = quiet;
   }
 }
+
+// ---- A sweep whose path curve was deleted from its sketch: says what to do
+{
+  const P = sketch("P", XY(0), [circle("c", 0, 0, 2)]);
+  const Q = sketch("Q", { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, -1, 0] }, [{ id: "l", kind: "line", a: [0, 0], b: [0, 30] } as SketchEntity]);
+  const W = { id: "W", name: "Sweep 01", type: "sweep", source: profile("P", P.entities), path: { kind: "sketch", sketch: "Q", entities: ["l", "gone"] }, mode: "new" } as unknown as Feature;
+  const r = await regenerate([P, Q, W]);
+  const said = r.errors.map((e: { message?: string }) => e.message ?? String(e)).join(" ");
+  check("a sweep whose path curve was deleted: open the step and pick its path again, or Undo", /pick its path again, or Undo/.test(said), r.errors);
+}
 done();
