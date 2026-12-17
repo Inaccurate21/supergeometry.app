@@ -2050,19 +2050,19 @@ function takeOffBlend(body: Shape3D, F: Face): Shape3D {
  * The edges between two round faces of one cylinder whose surfaces run opposite ways along the axis (a rod joined
  * onto a rod of its own size drawn from the far end, back over it). The kernel's merge of two such faces made a face
  * that was too small and spoiled the body it came from as well: the join came out short by most of a rod and torn
- * open. Then they are left as two faces. (Merged rightly, as they mostly are, they stay merged: saved parts keep
+ * open. The same with one of them mirrored (its surface turned the other way round the axis). Then they are left as two faces. (Merged rightly, as they mostly are, they stay merged: saved parts keep
  * their faces.)
  */
 function opposedRounds(body: Shape3D): Edge["wrapped"][] {
   const oc = getOC();
-  const rounds: { f: Face; c: Vec3; a: Vec3; r: number }[] = [];
+  const rounds: { f: Face; c: Vec3; a: Vec3; r: number; direct: boolean }[] = [];
   for (const f of body.faces) {
     if (f.geomType !== "CYLINDRE") continue;
     const ad = new oc.BRepAdaptor_Surface(f.wrapped, true);
     const cy = ad.Cylinder();
     const pos = cy.Position();
     const loc = pos.Location(), d = pos.Direction();
-    rounds.push({ f, c: [loc.X(), loc.Y(), loc.Z()], a: [d.X(), d.Y(), d.Z()], r: cy.Radius() });
+    rounds.push({ f, c: [loc.X(), loc.Y(), loc.Z()], a: [d.X(), d.Y(), d.Z()], r: cy.Radius(), direct: pos.Direct() });
     for (const h of [d, loc, pos, cy, ad]) h.delete();
   }
   const out: Edge["wrapped"][] = [];
@@ -2071,7 +2071,9 @@ function opposedRounds(body: Shape3D): Edge["wrapped"][] {
   for (let i = 0; i < rounds.length; i++)
     for (let j = i + 1; j < rounds.length; j++) {
       const p = rounds[i], q = rounds[j];
-      if (Math.abs(p.r - q.r) > size * 1e-7 || dot(p.a, q.a) > -1 + 1e-9) continue;
+      // (Or turned the other way round the axis: a half rod joined to its mirror image came out a third of the rod.)
+      const k = dot(p.a, q.a);
+      if (Math.abs(p.r - q.r) > size * 1e-7 || Math.abs(k) < 1 - 1e-9 || (k > 0 && p.direct === q.direct)) continue;
       const off = sub(q.c, p.c);
       if (len(sub(off, scale(p.a, dot(off, p.a)))) > size * 1e-7) continue;
       for (const e of p.f.edges) if (q.f.edges.some((g) => g.isSame(e))) out.push(e.wrapped);
@@ -2085,7 +2087,9 @@ export function unify(body: Shape3D, size?: number, loose?: { linear: number; an
   const spare = deepCopy(body);
   const v0 = quickVolume(body);
   const out = unifyOnce(body, size, loose, false);
-  if (Math.abs(quickVolume(out) - v0) <= Math.abs(v0) * 1e-3 && openEdges(out).length <= openEdges(spare).length && (shapeValid(out) || !shapeValid(spare))) return out;
+  // (Given back unmerged, the merge refused as broken: the shape may be spoiled all the same, its volume as measured
+  // before. A half rod joined to its mirror image came out a third of the rod, said to be sound.)
+  if (out !== body && Math.abs(quickVolume(out) - v0) <= Math.abs(v0) * 1e-3 && openEdges(out).length <= openEdges(spare).length && (shapeValid(out) || !shapeValid(spare))) return out;
   return unifyOnce(spare, size, loose, true);
 }
 

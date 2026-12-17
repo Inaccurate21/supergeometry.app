@@ -147,4 +147,16 @@ const ROUNDED = (100 - 4 * (4 - PI)) * 3;
     check(`a second knuckle from y ${far} back 8: one rod ${long} long`, !a.err && near(volume(a.body), LEAF + area0 * long, 1e-6) && sound(a.body), `${a.errors} ${volume(a.body) - LEAF} ${area0 * long}`);
   }
 }
+{
+  // A half rod (radius 5, 12 long) and its other half drawn as a mirror image (the arc the other way round), joined:
+  // one whole rod. (Tidying the joined faces merged the two round halves wrongly: a third of the rod, refused.)
+  const arc = (id: string, a: [number, number], m: [number, number], b: [number, number]) => ({ id, kind: "arc", a, m, b }) as never;
+  const line = (id: string, a: [number, number], b: [number, number]) => ({ id, kind: "polyline", points: [a, b], closed: false }) as never;
+  const top = sketch("ht", XY(), [arc("hta", [5, 0], [0, 5], [-5, 0]), line("htl", [-5, 0], [5, 0])]);
+  for (const [name, a] of [["the arc from the same end", arc("hba", [5, 0], [0, -5], [-5, 0])], ["the arc from the other end", arc("hba", [-5, 0], [0, -5], [5, 0])]] as const) {
+    const bottom = sketch("hb", XY(), [a, line("hbl", [-5, 0], [5, 0])]);
+    const r = await after([top, extrude("H", top, 12), bottom, extrude("H2", bottom, 12, "join", { target: "H" })], "H");
+    check(`a half rod joined to the other half, ${name}: one whole rod`, !r.err && near(volume(r.body), PI * 25 * 12, 1e-6) && sound(r.body), `${r.errors} ${volume(r.body)}`);
+  }
+}
 done();
