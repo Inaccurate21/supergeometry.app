@@ -107,5 +107,24 @@ console.log("plate", vPlate.toFixed(1), "hole", vHole.toFixed(1), "letters", vTe
   check("  ...the same step saved before is built as it was then", /hair-thin/.test(old.errors.join()), old.errors);
 }
 
+// ---- "G8" in Oswald at 1 mm cut right through a 10 mm block: the 8's holes (closed curves) are kept open curves whose
+// ends meet, and the cut goes through. (Kept periodic, the kernel's cut broke the engine down.)
+{
+  const osw = readFileSync("node_modules/@fontsource/oswald/files/oswald-latin-400-normal.woff");
+  const f = parse(osw.buffer.slice(osw.byteOffset, osw.byteOffset + osw.byteLength));
+  const es = textOutlines(f, "G8", [0, 0], 1, 0, "center").map((e, i) => ({ ...e, id: `o${i}` })) as SketchEntity[];
+  const regs = materialRegions(arrangement(es));
+  const ink = regs.reduce((a, r) => a + r.area, 0);
+  const steps = [sketch("bs", XY(), [rect("br", -10, -5, 10, 5)]), { id: "B", name: "B", type: "extrude", source: { kind: "profile", sketch: "bs", regions: [{ c: [0, 0], a: 200 }] }, distance: 10, mode: "new" }, sketch("os", XY(10), es), { id: "C", name: "C", type: "extrude", source: { kind: "profile", sketch: "os", regions: regs.map(regionRef) }, distance: -15, mode: "cut", target: "B" }] as Feature[];
+  let r: Awaited<ReturnType<typeof after>> | undefined;
+  let err = "";
+  try {
+    r = await after(steps, "B");
+  } catch (e) {
+    err = String(e);
+  }
+  check('"G8" in Oswald 1 mm cut through a 10 mm block: the block less the letters, its two holes left as islands', !!r && !r.errors.length && near(measureVolume(r.body!), 2000 - ink * 10, 1e-4) && health(r.body!).solids === 3, err || r?.errors.join("; ") || `${measureVolume(r!.body!)} want ${2000 - ink * 10}`);
+}
+
 if (process.argv[2]) writeFileSync(process.argv[2], JSON.stringify({ format: "super", version: 2, name: "Key tag", features: steps }));
 done();

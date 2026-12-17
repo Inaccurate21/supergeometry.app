@@ -463,6 +463,9 @@ function exactSpline(p: Prim, t0: number, t1: number, plane: PlaneDef, a?: Vec2,
         curve.RemoveKnot(curve.FirstUKnotIndex(), 2, tol);
         const k0 = curve.FirstUKnotIndex();
         curve.SetOrigin((curve.Knot(k0) + curve.Knot(k0 + 1)) / 2, 1e-9);
+        // Then an open curve again, its ends meeting there: kept periodic, the kernel's cut through a letter's holes
+        // broke the engine down now and then (an 8 in Oswald at 1 mm beside a G). From version 4.
+        if (!periodicSeams) curve.SetNotPeriodic();
       } catch {
         // (stays as it was)
       }
@@ -481,6 +484,12 @@ function exactSpline(p: Prim, t0: number, t1: number, plane: PlaneDef, a?: Vec2,
     knots.delete();
     mults.delete();
   }
+}
+
+/** Whole closed splines kept periodic, as steps made before version 4 had them (see exactSpline). */
+let periodicSeams = false;
+export function closedSplinesAsBefore(on: boolean): void {
+  periodicSeams = on;
 }
 
 /** Splines as close fits instead of their exact curves (a fallback when an exact one won't build). */
