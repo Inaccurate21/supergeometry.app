@@ -162,6 +162,12 @@ const tetra = (d: Vec3) => {
   const { errors: eb } = await after([...block("b", 40, 30, 20), sk(big), gen], "g");
   const ms = Date.now() - t0;
   check("a diamond on a 100-sided middle: built with no error, in under 3 s", !eb.length && ms < 3000 && bodies().has("g"), { errors: eb, ms });
+  // A box of 200 standing on the sketch's plane, one corner of its bottom 0.001 off it (as taps on a big body's face
+  // land; the same on its top is taken as flat): a solid of 8,000,000. Its bottom was no shape anywhere, and no solid.
+  const lift = box(-100, -100, 20, 200, 200, 200).map((e) => ({ ...e, z: (e as { z: number[] }).z.map((v, k) => (v === 0 && e.kind === "spline" && e.points[k][0] === 100 && e.points[k][1] === 100 ? 1e-3 : v)) }) as SketchEntity);
+  const { errors: el } = await after([...block("b", 40, 30, 20), sk(lift), gen], "g");
+  const hl = bodies().get("g") && health(bodies().get("g")!);
+  check("a box of 200 with a bottom corner 0.001 off the sketch's plane: a solid of 8,000,000", !el.length && !!hl && hl.healthy && Math.abs(hl.volume - 8e6) < 8e6 * 1e-6, { errors: el, v: hl?.volume });
   const { errors: e3 } = await after([...block("b", 40, 30, 20), sk(roof), { ...gen, gen: 3 } as Feature], "g");
   const g3 = bodies().get("g");
   check("the cube with a pyramid from a step saved before: an open surface as it was", !e3.length && !!g3 && Math.abs(health(g3).volume) < 1e-6 && !bodies().has("g:surface"), { errors: e3 });

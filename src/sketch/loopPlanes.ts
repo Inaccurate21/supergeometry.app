@@ -6,7 +6,7 @@
 
 import type { PlaneDef, SketchEntity, Vec3 } from "../doc/types";
 import { cross, dot, len, norm, scale, sub, toPlane, toWorld } from "../geom";
-import { arrangement, pointInRegion } from "./regions";
+import { arrangement, onPlane, pointInRegion } from "./regions";
 
 /** Between a sketch's id and the key of one of its loop planes. */
 export const LOOP = "~";
@@ -59,11 +59,13 @@ export function loopPlanes(sketchId: string, own: PlaneDef, entities: readonly S
       const lead = n.find((c) => Math.abs(c) > 1e-9) ?? 1;
       if (lead < 0) n = scale(n, -1);
       const d = dot(n, p.a);
-      // (The sketch's own plane: its lines there are its own curves, their shapes its own.)
-      if (Math.abs(dot(n, ownN)) > 1 - 1e-9 && Math.abs(d - dot(n, own.origin)) < tol) continue;
       if (found.some((g) => dot(g.n, n) > 1 - 1e-9 && Math.abs(g.d - d) < tol)) continue;
       found.push({ n, d });
       const onIt = lines.filter((l) => Math.abs(dot(n, l.a) - d) < tol && Math.abs(dot(n, l.b) - d) < tol);
+      // (The sketch's own plane: its lines there are its own curves, their shapes its own. Not where one of them is
+      // a hair off it, as taps on a big body's face land: that one is no curve of the sketch, and the bottom of a
+      // 200 mm box drawn on the face was no shape anywhere.)
+      if (Math.abs(dot(n, ownN)) > 1 - 1e-9 && Math.abs(d - dot(n, own.origin)) < tol && onIt.every((l) => onPlane(l.e))) continue;
       if (onIt.length < 3) continue;
       const first = onIt[0];
       const second = onIt.find((l) => !along(dir(first), dir(l)))!;
