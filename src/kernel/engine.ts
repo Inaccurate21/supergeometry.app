@@ -2470,16 +2470,26 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // smooth run it was part of. A whole edge gone still says so.
         const picked = real.length ? real : refs;
         const longest = Math.max(...picked.map((r) => r.length));
-        const findOn = (on: Shape3D) =>
+        // Some of the picked edges gone after an earlier change (an arm made wider, two of its four rounded corners
+        // no longer there): the others are still rounded, and a note says how many were not found. (The whole step
+        // was refused, the edges still there too.) None of them found: refused as before.
+        let lost = 0;
+        const findOn = (on: Shape3D, count = false) =>
           picked.map((r) => {
             try {
               return resolveEdge(on, r, true);
             } catch (err) {
               if (err instanceof Error && (err.message === EDGE_GONE || err.message === EDGE_OFF) && r.length < longest * 0.05) return null;
+              // (Only an edge picked with the faces it lay between: one found by its place alone may be another edge
+              // there now, as a circle's seam where a rectangle's corner was.)
+              if (genOf(f) >= 4 && r.curves?.length && err instanceof Error && err.message === EDGE_GONE) {
+                if (count) lost++;
+                return null;
+              }
               throw err;
             }
           });
-        let found = findOn(given);
+        let found = findOn(given, true);
         let body = given;
         // Faces that are flat but kept as freeform patches (a freeform's creased flat bottom) made flat first, and
         // flat pieces of one plane side by side made one face: the kernel's round along such a rim never came back
@@ -2506,6 +2516,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         }
         let edges = found.filter((e): e is Edge => !!e);
         if (!edges.length) throw new Error(EDGE_GONE);
+        if (lost) {
+          const left = picked.length - lost;
+          editNotes.push(`${lost} of the ${picked.length} edges this was made on ${lost > 1 ? "are" : "is"} no longer there; the other ${left > 1 ? `${left} are` : "one is"} ${f.type === "fillet" ? "rounded" : "bevelled"}. Tap this step to pick edges again.`);
+        }
         // An edge picked whole and since cut in pieces by a step put in before it (a notch across it): every piece,
         // not just the one by its old middle (the round went on that one alone, and nothing said so).
         edges = withPieces(body, picked, found, edges);
