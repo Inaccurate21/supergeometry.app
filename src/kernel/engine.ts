@@ -3411,11 +3411,15 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const ff = ctx.freeforms.get(f.body);
       // (Not an open one given a Thickness: its body is the thickened sheet - shelled as any body is. It was
       // taken for its bare sheet, and a thin sheet with a patch missing came out beside it.)
-      if (ff && faces.length && !ff.feature.thickness) {
+      // (Nor one with sharp edges: its walls, thickened face by face, ran into each other at those edges and the
+      // body came out about half as heavy as it should, though it looked sound. Shelled as any body is.)
+      if (ff && faces.length && !ff.feature.thickness && !(ff.feature.cage.creases ?? []).length) {
         bodies.set(f.body, shellFreeform(ff, faces, Math.abs(f.thickness)));
         ctx.freeforms.delete(f.body);
         return;
       }
+      // (Shelled as any body: no longer its cage's shape, for the steps after it.)
+      if (ff && faces.length && !ff.feature.thickness) ctx.freeforms.delete(f.body);
       // A body of several solids apart (two shapes pulled up as one body, a block a slot cut in two): each shelled on
       // its own, with the faces picked on it (one with none picked hollowed sealed, as a body shelled whole had them).
       // Two round pieces were refused, "try a smaller thickness", whatever the thickness.

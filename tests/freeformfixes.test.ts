@@ -8,8 +8,10 @@
 // - Shell on an open freeform that has a Thickness shells the thick body (it shelled the bare sheet beside it).
 // - A freeform with a Thickness mirrored and then stretched (so built again from its cage) keeps its thickness on
 //   the side the mirror put it.
+// - Shell on a freeform with sharp (creased) edges: walls the thickness asked, the right weight (its walls ran into
+//   each other at the sharp edges and the body came out about half as heavy, though it looked sound).
 import { after, bodies, check, done, health } from "./kit";
-import { boxCage, cageEdges, deleteFaces, extrudeFaces, fillLoop, isClosed, planeCage, removeEdgeLoop, torusCage, type Cage } from "../src/freeform/cage";
+import { boxCage, cageEdges, withCreases, deleteFaces, extrudeFaces, fillLoop, isClosed, planeCage, removeEdgeLoop, torusCage, type Cage } from "../src/freeform/cage";
 import { applyFreeformEdits } from "../src/doc/freeformEdits";
 import type { FaceRef, Feature } from "../src/doc/types";
 import type { Shape3D } from "replicad";
@@ -101,5 +103,18 @@ const mid = (c: Cage, f: number[]) => [0, 1, 2].map((k) => f.reduce((s, v) => s 
   const stretched = z();
   check("a thick sheet mirrored: its wall the other side of the mirror (z 16 to 20)", !a.errors.length && mirrored[0] === 16 && mirrored[1] === 20, mirrored);
   check("then stretched in x (built again from its cage): the wall still from z 16, twice as long", !b.errors.length && stretched[0] === 16 && stretched[2] === 80, stretched);
+}
+{
+  // A 30 mm box of sharp edges (every cage edge creased), its whole top opened, 2 mm walls: 30^3 - 26 x 26 x 28.
+  const c = withCreases(boxCage([30, 30, 30], 2), cageEdges(boxCage([30, 30, 30], 2)));
+  const base = await after([ff("B", c)], "B");
+  const tops = (base.r.bodies.find((b: { id: string }) => b.id === "B")!.faces as { center: [number, number, number]; normal: [number, number, number]; area: number }[]).filter((f) => f.normal[2] > 0.999 && f.center[2] > 29);
+  const faces: FaceRef[] = tops.map((f) => ({ body: "B", center: f.center, normal: f.normal, area: f.area }));
+  const r = await after([ff("B", c), { id: "Sh", name: "Sh", type: "shell", body: "B", faces, thickness: 2 } as Feature], "B");
+  const v = r.body ? Math.abs(health(r.body).volume) : 0;
+  check("a sharp-edged freeform box opened at the top, 2 mm walls: 8072 mm3", !r.errors.length && tops.length === 4 && Math.abs(v - 8072) < 0.5 && health(r.body!).healthy, { v, errors: r.errors });
+  // And shelled again: the second shell works on the shelled body, not on the cage's solid.
+  const r2 = await after([ff("B", c), { id: "Sh", name: "Sh", type: "shell", body: "B", faces, thickness: 2 } as Feature, { id: "Sh2", name: "Sh2", type: "shell", body: "B", faces: [{ body: "B", center: [0, -15, 15], normal: [0, -1, 0], area: 0 }], thickness: 0.5 } as Feature], "B");
+  check("  a second shell after it does not bring back the solid box", !r2.body || Math.abs(health(r2.body).volume) < 8072 + 0.5, { v: r2.body && health(r2.body).volume, errors: r2.errors });
 }
 done();
