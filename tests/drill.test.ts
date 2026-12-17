@@ -15,6 +15,7 @@
 //     "48V Lithium-ion" panel on its side.
 // x runs from the back of the motor to the chuck, y across, z up; the motor's
 // axis is at z = 202.
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { measureArea, measureVolume, setOC } from "replicad";
 import { readFileSync, writeFileSync } from "node:fs";

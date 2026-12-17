@@ -10,6 +10,7 @@
 //   - oil drillings at a slant from each main journal through the web into the
 //     next pin (sketched on planes tilted along the hole, cut through).
 // x runs along the shaft, z is up; the crank pins sit 45 off the axis.
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { measureArea, measureShapeVolumeProperties, measureVolume, setOC } from "replicad";
 import { writeFileSync } from "node:fs";

@@ -1,4 +1,5 @@
 // Run: npx tsx tests/regions.test.ts
+import "./clock";
 import assert from "node:assert/strict";
 import type { SketchEntity } from "../src/doc/types";
 import { arrangement, regionRef, resolveRegion } from "../src/sketch/regions";

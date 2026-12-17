@@ -1,6 +1,7 @@
 // Run: npx tsx tests/contact.test.ts
 // Assemblies: do two bodies run into each other where they are shown? A corner of one more than a little inside
 // the other. Bodies that touch, or overlap by less than the tolerance, do not.
+import "./clock";
 import type { Vec3 } from "../src/doc/types";
 import { inverse, penetrates, Solid } from "../src/assembly/contact";
 import { about, apply, mul, translation } from "../src/assembly/joints";

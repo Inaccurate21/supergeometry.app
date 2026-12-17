@@ -10,6 +10,7 @@
 //
 // Lying on its back: x runs from the tail (0) to the headstock, y across
 // (bass side +y), z up (the top faces up).
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { measureArea, measureVolume, setOC } from "replicad";
 import { readFileSync, writeFileSync } from "node:fs";

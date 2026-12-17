@@ -3,6 +3,7 @@
 // broken (a damaged file), sizes with six noughts too many, and the engine
 // itself breaking down (out of memory) - refused in words, quickly, with the
 // project still there afterwards.
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { setOC } from "replicad";
 import { isFault, KernelFault, regenerate, withFreshKernel } from "../src/kernel/engine";

@@ -5,6 +5,7 @@ import { basicFaceExtrusion, cast, getOC, makeCylinder, makeFace, makePolygon, m
 import type { BossFeature, LipFeature, RibFeature, SnapFeature, Vec3 } from "../doc/types";
 import { add, cross, dist, dot, norm, scale, sub, xDirFor } from "../geom";
 import { subShapes } from "./health";
+import { healthOf, isHealthy } from "./repair";
 
 /** Which of the points are inside the solid (or any of its solids). */
 function inside(s: Shape3D, at: Vec3[]): boolean[] {
@@ -50,6 +51,25 @@ export function bossFault(f: BossFeature): string | null {
   if (f.hole > 0 && !(f.holeDepth > 0)) return "The hole's depth must be more than 0";
   if (f.ribs > 0 && !(f.ribThickness > 0 && f.ribReach > 0)) return "The ribs' thickness and length must be more than 0";
   return null;
+}
+
+/**
+ * Whether a boss's foot hangs off the body all the way round: not one spot of its rim has the body under it. (A
+ * diameter far bigger than the face was taken, the post standing out over every edge of it. Half on and half off is
+ * how a corner post is placed, so that is let be.)
+ */
+export function bossOverhangs(body: Shape3D, f: BossFeature, at: Vec3, out: Vec3): boolean {
+  const R = f.diameter / 2;
+  const u = norm(xDirFor(out));
+  const v = cross(out, u);
+  const eps = Math.max(1e-3, R * 0.02);
+  // (Its middle off the body: said by the boss itself.)
+  if (!inside(body, [sub(at, scale(out, eps))])[0]) return false;
+  const rim = Array.from({ length: 36 }, (_, k) => {
+    const a = (2 * Math.PI * k) / 36;
+    return sub(add(at, add(scale(u, R * 0.98 * Math.cos(a)), scale(v, R * 0.98 * Math.sin(a)))), scale(out, eps));
+  });
+  return !inside(body, rim).some((x) => x);
 }
 
 /**
@@ -109,6 +129,16 @@ export function bossOn(body: Shape3D, f: BossFeature, at: Vec3, out: Vec3): Shap
     }
   }
   let made = body.fuse(post) as Shape3D;
+  // A post whose side just touches a wall (6 across, 3 from it) came out of the join unsound: made a hair wider,
+  // 0.0001 mm, it runs into the wall and is one piece with it.
+  if (!isHealthy(healthOf(made))) {
+    const wider = post.fuse(makeCylinder(R + Math.max(1e-4, R * 1e-5), h, at, out) as Shape3D) as Shape3D;
+    const again = body.fuse(wider) as Shape3D;
+    if (isHealthy(healthOf(again))) [post, made] = [wider, again];
+  }
+  // A post standing wholly in solid material (put on the middle of a floor a pillar stands on) added nothing: the body
+  // stayed as it was, or got only the hole, with no word.
+  if (!(measureVolume(made) - measureVolume(body) > Math.abs(measureVolume(post)) * 1e-6)) throw new Error("The boss would stand inside solid material there (something is in its way over that spot): move it onto open space on the face.");
   if (r > 0) {
     const over = Math.max(1e-3, r * 0.02);
     // A hole deeper than the post goes on into the face under it: it must end in material there. (A post made
@@ -198,7 +228,10 @@ export function snapOn(body: Shape3D, f: SnapFeature, at: Vec3, out: Vec3): Shap
   if (!inside(body, [sub(at, scale(out, Math.max(1e-3, t * 0.02)))])[0]) throw new Error("The hook is off the body there: drag it onto the face.");
   const p = (a: number, z: number): Vec3 => add(add(add(at, scale(u, a)), scale(out, z)), scale(v, -f.width / 2));
   const arm = prism([p(-t / 2, 0), p(t / 2, 0), p(t / 2, L), p(t / 2 + o, L), p(t / 2 + o, L + hh * 0.25), p(0, L + hh), p(-t / 2, L + hh)], scale(v, f.width));
-  return body.fuse(arm) as Shape3D;
+  const made = body.fuse(arm) as Shape3D;
+  // (Standing wholly in solid material it added nothing, with no word.)
+  if (!(measureVolume(made) - measureVolume(body) > Math.abs(measureVolume(arm)) * 1e-6)) throw new Error("The hook would stand inside solid material there (something is in its way over that spot): move it onto open space on the face.");
+  return made;
 }
 
 // ------------------------------------------------------------------ lip

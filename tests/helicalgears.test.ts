@@ -11,6 +11,7 @@
 //     run) they still don't - at the bottom face and at the top, where the
 //     twist has carried the teeth round.
 // The gears' axes are vertical (z), the pinion at the origin, the gear at x = 48.
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { measureArea, measureVolume, setOC } from "replicad";
 import { writeFileSync } from "node:fs";

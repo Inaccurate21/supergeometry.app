@@ -2,6 +2,7 @@
 // Every constraint on every kind of curve it is offered for: once it is taken, it has to be TRUE - measured here
 // from the curves themselves, not by the solver's own residuals (a constraint whose residual is always 0 "solves"
 // and does nothing). And one constraint on free curves can always be met: none may be refused.
+import "./clock";
 import type { ConstraintType, PointRef, SketchConstraint, SketchEntity, Vec2 } from "../src/doc/types";
 import { addForUser, applicable, pointOf, pointsOf, sizeOf, solve } from "../src/sketch/constraints";
 import { arcFrom3, entityPolylines } from "../src/sketch/curves";

@@ -267,6 +267,11 @@ check("Cut: the bridge's ends are cut out of both cubes", !r.errors && !r.bad &&
   check("...joined: one body, the plates and what's between", !r.errors && !r.bad && r.ids.length === 1 && Math.abs(vol("A") - 400000) < 400, `${r.errors}${r.bad} ${r.ids} ${r.ids[0] && vol(r.ids[0]).toFixed(0)}`);
   r = await build([...fs, connect(ends[0], ends[1], "cut", { size: 0.5 })]);
   check("...cut at half size: a pocket in each plate", !r.errors && !r.bad && r.ids.length === 2 && vol("A") < 100000 - 1000 && vol("B") < 100000 - 1000, `${r.errors}${r.bad} ${r.ids}`);
+  // A Size of 0 or less makes no bridge: said so, not "try a smaller Size".
+  for (const size of [0, -0.5]) {
+    r = await build([...fs, connect(ends[0], ends[1], "new", { size })]);
+    check(`...Size ${size}: refused, saying Size must be more than 0`, /Size must be more than 0/.test(String(r.errors)), String(r.errors));
+  }
   // Further to the side, and the upper plate leaning 10 degrees: still joined.
   const lean = (10 * Math.PI) / 180;
   const n: Vec3 = [Math.sin(lean), 0, Math.cos(lean)];

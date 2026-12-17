@@ -351,6 +351,12 @@ function regionAround(body: Shape3D, F: Face, nb: Face[], q: Vec3, L: number, pa
           if (pts.every((p) => dot(off(p), dn) > -cy.r * 1e-6)) keep.push(halfSpace({ origin: cy.c, normal: dn, xDir: xDirFor(dn) }, L));
         }
       }
+    } else if (g.geomType === "SPHERE" && (sphereOf(g)?.s ?? 0) > 0) {
+      // A ball standing in F (half sunk into a block): it carries on as the whole ball, kept or taken away as a
+      // cylinder is. (Treated as any other surface it bounded nothing: the block's top pushed down cut through the
+      // ball, and was refused as breaking the body in two. A ball-shaped dimple is carried on as Offset Face does.)
+      const sp = sphereOf(g)!;
+      (dist(q, sp.c) < sp.r ? keep : remove).push(makeSphere(sp.r).translate(sp.c) as Shape3D);
     } else if (coneOf(g)) {
       // A tapered side (a foot stepping in under a cup): it carries on as the
       // cone it is - the inside of it kept or taken away as for a cylinder.
@@ -664,7 +670,27 @@ export function replaceFacePlane(body: Shape3D, F: Face, to: PlaneDef): Shape3D 
       // fall back below
     }
   }
-  const out = replacePlaneDirect(body, F, to);
+  let out: Shape3D;
+  try {
+    out = replacePlaneDirect(body, F, to);
+  } catch (err) {
+    // Pushed straight out or in, the kernel failing to join on the space its neighbours enclose (a block with every
+    // edge rounded, its bottom pulled down): edge by edge instead.
+    if (!(Math.abs(dot(nn, old.normal)) > 1 - 1e-9) || (typeof WebAssembly !== "undefined" && err instanceof WebAssembly.RuntimeError)) throw err;
+    // Only where carrying each edge straight on is exact: flat sides, and round or tapered ones standing on F. A
+    // round foot (a cup's bottom pushed in, then out again) carried on straight came out bigger than it was.
+    const exact = neighbours(body, F).every((g) => {
+      if (g.geomType === "PLANE") return true;
+      const ax = g.geomType === "CYLINDRE" ? cylinderOf(g)?.a : g.geomType === "CONE" ? coneOf(g)?.a : undefined;
+      return !!ax && Math.abs(Math.abs(dot(norm(ax), old.normal)) - 1) <= 1e-9;
+    });
+    if (!exact) throw err;
+    try {
+      return offsetByContinuation(body, F, dot(sub(to.origin, old.origin), old.normal));
+    } catch {
+      throw err;
+    }
+  }
   // A hole in the face whose wall the moved face can't carry on (a ball-shaped dimple) closed over: a hollow sealed
   // inside the body, said nowhere. Moved straight out, its wall carried on as Offset Face does; else refused.
   if (subShapes(out, "SHELL").length - subShapes(out, "SOLID").length > subShapes(body, "SHELL").length - subShapes(body, "SOLID").length) {
@@ -1668,6 +1694,60 @@ function sphereOf(f: Face): { c: Vec3; r: number; s: number } | null {
   const cIn = add(a.p, scale(a.n, r));
   const s = dist(cOut, sub(b.p, scale(b.n, r))) < dist(cIn, add(b.p, scale(b.n, r))) ? 1 : -1;
   return { c: s > 0 ? cOut : cIn, r, s };
+}
+
+/**
+ * The faces that only the picked faces S join to the rest of the body: a hole down a post whose side and top are
+ * picked (its wall and floor). Everything kept falls into groups of faces joined edge to edge; a group other than the
+ * biggest (by area) that lies wholly within S's box is shut in by S. (Left in, the post went and a plug stood where its
+ * hole had been. Not one that reaches out past S: a post whose rounded foot is deleted stands on.) Only groups that
+ * the picked faces join to that biggest one: a hollow sealed inside the body, or another solid of it, has its own
+ * biggest group and stays. (Taken too, a block's sealed hollow was filled in when its upright rounds were deleted.)
+ */
+export function enclosedFaces(body: Shape3D, S: Face[]): Face[] {
+  const oc = getOC();
+  const all = body.faces;
+  const picked = all.map((g) => S.some((f) => f.isSame(g)));
+  const kept = all.filter((_, i) => !picked[i]);
+  const keptAt = all.map((_, i) => i).filter((i) => !picked[i]);
+  const keptOf = new Map(keptAt.map((a, i) => [a, i]));
+  // Faces joined edge to edge: through kept faces only (up), and through any (whole).
+  const up = kept.map((_, i) => i);
+  const root = (i: number): number => (up[i] === i ? i : (up[i] = root(up[i])));
+  const whole = all.map((_, i) => i);
+  const top = (i: number): number => (whole[i] === i ? i : (whole[i] = top(whole[i])));
+  const byEdge = new Map<number, { e: Edge; i: number }[]>();
+  all.forEach((g, i) => {
+    for (const e of g.edges) {
+      const h = oc.ReplicadShapeHasher.HashCode(e.wrapped, 2147483647);
+      const list = byEdge.get(h) ?? [];
+      if (!list.length) byEdge.set(h, list);
+      for (const x of list) if (x.e.isSame(e)) whole[top(i)] = top(x.i);
+      list.push({ e, i });
+    }
+  });
+  kept.forEach((g, i) => {
+    for (const e of g.edges) {
+      const h = oc.ReplicadShapeHasher.HashCode(e.wrapped, 2147483647);
+      for (const x of byEdge.get(h) ?? []) if (!picked[x.i] && x.e.isSame(e)) up[root(i)] = root(keptOf.get(x.i)!);
+    }
+  });
+  const groups = new Map<number, number[]>();
+  kept.forEach((_, i) => groups.set(root(i), [...(groups.get(root(i)) ?? []), i]));
+  if (groups.size < 2) return [];
+  const area = (g: number[]) => g.reduce((s, i) => s + measureArea(kept[i]), 0);
+  // The biggest group of each separate piece of the body's skin (its outside, a sealed hollow, another solid).
+  const piece = (g: number[]) => top(keptAt[g[0]]);
+  const main = new Map<number, number[]>();
+  for (const g of groups.values()) {
+    const m = main.get(piece(g));
+    if (!m || area(g) > area(m)) main.set(piece(g), g);
+  }
+  const tol = sizeOf(body) * 1e-6;
+  const lo = [0, 1, 2].map((k) => Math.min(...S.map((f) => f.boundingBox.bounds[0][k])) - tol);
+  const hi = [0, 1, 2].map((k) => Math.max(...S.map((f) => f.boundingBox.bounds[1][k])) + tol);
+  const within = (g: Face) => [0, 1, 2].every((k) => g.boundingBox.bounds[0][k] >= lo[k] && g.boundingBox.bounds[1][k] <= hi[k]);
+  return [...groups.values()].filter((g) => main.get(piece(g)) !== g && g.every((i) => within(kept[i]))).flatMap((g) => g.map((i) => kept[i]));
 }
 
 /**

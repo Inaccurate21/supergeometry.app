@@ -195,5 +195,61 @@ const move = (faces: any[], translate: Vec3, rotate?: object) => run({ id: "mv",
   check("the pocket's sketch moved, then the pocket turned 90: turned where it is now, the same size", !r.errors.length && Math.abs(vol() - v0) < 1e-3 && !!floor && Math.abs(floor.center[0] - 25) < 1e-6 && Math.abs(floor.center[1] - 10) < 1e-6 && Math.abs(floor.area - 160) < 1e-6, { errors: r.errors.map((e: any) => e.message ?? e), dv: vol() - v0, floor: floor?.center });
 }
 
+// ---- a counterbore moved without the hole through it: a sliver of the plate was left standing in the moved
+// counterbore where the hole had been. Refused in words now; moved with the hole's faces too, it moves whole.
+{
+  const plate: SketchEntity[] = [{ id: "b", kind: "rect", center: [35, 20], w: 70, h: 40, rotation: 0 }];
+  const cb: SketchEntity[] = [{ id: "cb", kind: "circle", center: [56, 20], radius: 7 }];
+  const th: SketchEntity[] = [{ id: "th", kind: "circle", center: [56, 20], radius: 3.5 }];
+  const T10: PlaneDef = { origin: [0, 0, 10], xDir: [1, 0, 0], normal: [0, 0, 1] };
+  const fs: Feature[] = [sk("s0", XY, plate), ex("A", "s0", plate, 10, "new"), sk("s1", T10, cb), ex("CB", "s1", cb, -4, "cut"), sk("s2", T10, th), ex("TH", "s2", th, -10, "cut")];
+  const r: any = await regenerate(fs);
+  const id = r.bodies[0].id;
+  const v = Math.abs(measureVolume(debugBodies().get(id)!));
+  const refs = (steps: string[]) => r.bodies[0].faces.filter((f: any) => steps.includes(f.step)).map((f: any) => ({ body: id, center: f.center, normal: f.normal, area: f.area }));
+  const mv = (faces: any[], gen?: number) => ({ id: "mv", name: "Move Faces", type: "moveFace", faces, axis: [0, 0, 1], translate: [0, 5, 0], ...(gen === undefined ? {} : { gen }) }) as unknown as Feature;
+  let r2: any = await regenerate([...fs, mv(refs(["CB"]))]);
+  check("a counterbore moved without its hole is refused in words", r2.errors.length === 1 && /leave a sliver behind/.test(r2.errors[0].message), r2.errors.map((e: any) => e.message));
+  r2 = await regenerate([...fs, mv(refs(["CB"]), 2)]);
+  check("...a step made before keeps what it built", !r2.errors.length && Math.abs(measureVolume(debugBodies().get(id)!)) - v > 20, r2.errors.map((e: any) => e.message));
+  r2 = await regenerate([...fs, mv(refs(["CB", "TH"]))]);
+  check("a counterbore moved with its hole: the same size", !r2.errors.length && Math.abs(Math.abs(measureVolume(debugBodies().get(id)!)) - v) < 1e-3, r2.errors.map((e: any) => e.message));
+}
+
+// A post with a hole down it, on a round plate: Delete with the post's side and top picked takes the hole too (its
+// wall and floor are joined to the body only through them). The plate is left as it was; a plug stood where the hole
+// had been. A step saved before builds as it did.
+{
+  const at = (z: number): PlaneDef => ({ origin: [0, 0, z], xDir: [1, 0, 0], normal: [0, 0, 1] });
+  const plate: SketchEntity[] = [{ id: "c", kind: "circle", center: [0, 0], radius: 30 } as SketchEntity];
+  const post: SketchEntity[] = [{ id: "d", kind: "circle", center: [0, 0], radius: 10 } as SketchEntity];
+  const hole: SketchEntity[] = [{ id: "h", kind: "circle", center: [0, 0], radius: 5 } as SketchEntity];
+  const fs = [sk("s", XY, plate), ex("A", "s", plate, 5, "new"), sk("t", at(5), post), ex("T", "t", post, 35, "join"), sk("u", at(40), hole), ex("H", "u", hole, -30, "cut")];
+  const r: any = await regenerate(structuredClone(fs));
+  const picked = r.bodies[0].faces.filter((g: any) => g.step === "T").map((g: any) => ({ body: "A", center: g.center, normal: g.normal, area: g.area, step: g.step }));
+  const del = (gen?: number) => regenerate([...structuredClone(fs), { id: "del", name: "Delete", type: "deleteGeom", body: "A", faces: picked, edges: [], vertices: [], ...(gen ? { gen } : {}) } as Feature]);
+  const d: any = await del();
+  const v = Math.abs(measureVolume(debugBodies().get("A")!));
+  check("a post with a hole down it deleted: the plate is left, no plug where the hole was", picked.length === 2 && !d.errors.length && Math.abs(v - Math.PI * 900 * 5) < 1e-6, `${v} want ${Math.PI * 900 * 5} ${d.errors.map((e: any) => e.message)}`);
+  const d2: any = await del(2);
+  const v2 = Math.abs(measureVolume(debugBodies().get("A")!));
+  check("... the step saved before builds as it did", !d2.errors.length && Math.abs(v2 - Math.PI * 900 * 5 - Math.PI * 25 * 5) < 1e-6, `${v2}`);
+}
+
+// A block with a hollow sealed inside it, its upright edges rounded: Delete on the four rounds leaves the hollow. (It
+// lies within the rounds' box and joins none of the other faces, and was filled in with them.)
+{
+  const at = (z: number): PlaneDef => ({ origin: [0, 0, z], xDir: [1, 0, 0], normal: [0, 0, 1] });
+  const sq: SketchEntity[] = [{ id: "r", kind: "polyline", points: [[0, 0], [40, 0], [40, 40], [0, 40]], closed: true } as SketchEntity];
+  const hollow: SketchEntity[] = [{ id: "h", kind: "circle", center: [20, 20], radius: 6 } as SketchEntity];
+  const rounds = [0, 40].flatMap((x) => [0, 40].map((y) => ({ body: "A", mid: [x, y, 20], dir: [0, 0, 1], length: 40 })));
+  const fs = [sk("s", XY, sq), ex("A", "s", sq, 40, "new"), sk("u", at(15), hollow), ex("H", "u", hollow, 10, "cut"), { id: "F", name: "F", type: "fillet", edges: rounds, radius: 3 } as Feature];
+  const r: any = await regenerate(structuredClone(fs));
+  const picked = r.bodies[0].faces.filter((g: any) => g.step === "F").map((g: any) => ({ body: "A", center: g.center, normal: g.normal, area: g.area, step: g.step }));
+  const d: any = await regenerate([...structuredClone(fs), { id: "del", name: "Delete", type: "deleteGeom", body: "A", faces: picked, edges: [], vertices: [] } as Feature]);
+  const v = Math.abs(measureVolume(debugBodies().get("A")!));
+  check("a block's upright rounds deleted: its sealed hollow stays", picked.length === 4 && !d.errors.length && Math.abs(v - (64000 - Math.PI * 36 * 10)) < 1e-6, `${v} want ${64000 - Math.PI * 36 * 10} ${d.errors.map((e: any) => e.message)}`);
+}
+
 console.log(failed ? `${failed} FAILED` : "all ok");
 process.exit(failed ? 1 : 0);

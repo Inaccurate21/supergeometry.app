@@ -17,7 +17,7 @@
 //     print-in-place ball bearing (revolved races with grooves, ten balls)
 //     pressed into the lid: 0.05 into it all round, the balls 0.2 clear.
 // Module 1.5, 20° pressure angle; the box's axis is z, the floor at z = 0.
-import { check, done, sketch, profile, XY, after, bodies, health, circle, rect } from "./kit";
+import { check, done, mine, sketch, profile, XY, after, bodies, health, circle, rect } from "./kit";
 import { faceRef, edgeRefs } from "./grid";
 import { getOC, type Shape3D } from "replicad";
 import { measureVolume } from "../src/kernel/ocFree";
@@ -258,7 +258,13 @@ function fitsNow(label: string, gearsOnly: boolean) {
   const gears = new Set(["sun", "housing", ...P]);
   const pairs = gearsOnly ? all.filter(([a, b]) => gears.has(a) && gears.has(b)) : all;
   const seen = new Map<string, number>();
+  // (Run as several at once, each pair is measured by one of them.)
+  const left = new Set<string>();
   for (const [a, b, least] of pairs) {
+    if (!mine()) {
+      left.add(`${a}|${b}`);
+      continue;
+    }
     const g = gap(B(a), B(b));
     seen.set(`${a}|${b}`, g);
     check(`${label}: ${a} and ${b} clear by ${least}`, g >= least - 1e-6, g.toFixed(4));
@@ -266,6 +272,7 @@ function fitsNow(label: string, gearsOnly: boolean) {
   // The meshes no looser than their backlash allows.
   for (const q of P) {
     for (const other of ["sun", "housing"]) {
+      if (left.has(`${q}|${other}`)) continue;
       const g = seen.get(`${q}|${other}`) ?? gap(B(q), B(other));
       check(`${label}: ${q} meshes with ${other} (gap under 0.15)`, g < 0.15, g.toFixed(4));
     }

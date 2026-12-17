@@ -1,4 +1,5 @@
 // Run: npx tsx tests/freehand.test.ts - freehand strokes become a few clean curves.
+import "./clock";
 import assert from "node:assert/strict";
 import type { Vec2 } from "../src/doc/types";
 import { simplifyStroke, type FreehandPiece } from "../src/sketch/freehand";

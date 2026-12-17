@@ -1,4 +1,5 @@
 // Run: npx tsx tests/constraints.test.ts
+import "./clock";
 import assert from "node:assert/strict";
 import type { SketchConstraint, SketchEntity } from "../src/doc/types";
 import { setValueStrict, solve, sizeOf } from "../src/sketch/constraints";

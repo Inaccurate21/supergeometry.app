@@ -5,6 +5,7 @@
 // rebuild that follows - most steps put back as they were - must give exactly
 // what building the whole project from nothing gives: the same bodies, the
 // same volumes and faces, the same steps failing with the same words.
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { measureVolume, setOC, type Shape3D } from "replicad";
 import { readFileSync } from "node:fs";
@@ -72,6 +73,10 @@ function told(r: any): string {
 
 const fixtures = process.argv[2] ? [process.argv[2]] : ["lamp-hand", "desklamp-hand", "valve", "fan-hand"];
 const EVERY = Number(process.argv[3] ?? 7);
+// Run as several at once (TEST_PART=2/4): every fourth of the changed steps, from the second.
+const PART = /^(\d+)\/(\d+)$/.exec(process.env.TEST_PART ?? "");
+let piece = 0;
+const mine = (): boolean => !PART || piece++ % Number(PART[2]) === Number(PART[1]) - 1;
 for (const fixture of fixtures) {
   const features: Feature[] = JSON.parse(readFileSync(new URL(`./fixtures/${fixture}.json`, import.meta.url), "utf8")).features;
   resetKernel();
@@ -91,7 +96,7 @@ for (const fixture of fixtures) {
       path = size(features[k], []);
       if (path) break;
     }
-    if (!path) continue;
+    if (!path || !mine()) continue;
     const changed = features.map((f, j) => (j === k ? nudged(f, path!, 1.03) : f));
     // As the app does it: the project as saved is in the engine, one step of it changes.
     if (tried % 3 === 0) await fresh();

@@ -1,7 +1,7 @@
 // Split Body with several planes, and with other bodies, at once.
 // Run: npx tsx tests/splitmulti.test.ts
 import type { Feature } from "../src/doc/types";
-import { after, block, bodies, check, cylinder, done, extrude, near, plane, poly, sketch, volume, XY, YZ } from "./kit";
+import { after, block, bodies, check, circle, cylinder, done, extrude, near, plane, poly, profile, rect, sketch, volume, XY, YZ } from "./kit";
 
 // A 100 × 20 × 20 bar.
 const bar = block("bar", 100, 20, 20);
@@ -83,6 +83,37 @@ for (const arm of [80, 110]) {
     // n slabs: n + 1 pieces between them and n inside them.
     check(`...the row made ${n} long: ${2 * n + 1} pieces, adding up to the bar`, !r.err && pieces.length === 2 * n + 1 && near(total, 40000, 1e-3), { err: r.err, n: pieces.length, total });
   }
+}
+
+
+// An open surface (a freeform sheet, the middle raised): it has no inside to cut. Across its bump the top came back
+// closed up into a solid and the rest still reached above the plane; across it the other way it was refused as torn
+// open, and with two planes as cut by nothing. Refused alike, in words.
+{
+  const verts: number[][] = [];
+  for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) verts.push([i * 10, j * 10, i > 0 && i < 3 && j > 0 && j < 3 ? 5 : 0]);
+  const faces: number[][] = [];
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) faces.push([j * 4 + i, j * 4 + i + 1, (j + 1) * 4 + i + 1, (j + 1) * 4 + i]);
+  const sheet = { id: "bar", name: "Sheet", type: "freeform", cage: { verts, faces }, surface: true } as unknown as Feature;
+  for (const [what, extra] of [["across its bump", { plane: XY(2.3) }], ["the other way", { plane: YZ(15) }], ["with two planes", { plane: YZ(15), planes: [YZ(20)] }]] as const) {
+    const r = await after([sheet, split(extra)], "bar");
+    check(`a sheet split ${what}: refused, in words`, !!r.err && /open surface/.test(r.err) && !bodies().has("S"), r.err);
+  }
+}
+
+// A plate 30 square with a hole 10 across in its middle, split by a plane along the very edge of the hole: one piece
+// is joined to itself along a line there (a slit no thicker than nothing). Built, but said; a plane through the hole
+// says nothing.
+{
+  const hs = sketch("hs", XY(), [rect("hr", -15, -15, 15, 15), circle("hc", 0, 0, 5)]);
+  const plate = [hs, { ...extrude("bar", hs, 10), source: profile("hs", (hs as any).entities, (rs: any[]) => rs.filter((r: any) => Math.abs(r.a) > 500)) } as Feature];
+  const said = (r: any) => (r.r.notes ?? []).map((n: any) => n.message).join(" ");
+  for (const [what, extra] of [["one plane", { plane: YZ(-5) }], ["two planes", { plane: YZ(-5), planes: [YZ(10)] }]] as const) {
+    const r = await after([...plate, split(extra)], "bar");
+    check(`a split along the edge of a hole (${what}): made, with a note`, !r.err && /very edge of a hole/.test(said(r)), { err: r.err, said: said(r) });
+  }
+  const t = await after([...plate, split({ plane: YZ(-4) })], "bar");
+  check("...through the hole: no note", !t.err && !/very edge/.test(said(t)), { err: t.err, said: said(t) });
 }
 
 done();

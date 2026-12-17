@@ -1,4 +1,5 @@
 // Run: npx tsx tests/units.test.ts - what a size field accepts.
+import "./clock";
 import { evaluate, isValue, setUnits, setVariables, UNIT_MM, withUnitOf } from "../src/units";
 
 let failed = 0;

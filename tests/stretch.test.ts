@@ -1,6 +1,7 @@
 // Run: npx tsx tests/stretch.test.ts - Scale X / Y / Z on ordinary bodies
 // (not just freeforms): a box, a cylinder, a filleted box, a box with a hole
 // through it, a sphere - each one clean solid, its size and volume stretched.
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { getOC, makeBaseBox, makeCylinder, makeSphere, setOC } from "replicad";
 import { stretchShape } from "../src/kernel/stretch";
@@ -167,5 +168,69 @@ for (const [name, make, k] of cases) {
   const ms = performance.now() - t;
   const m = debugBodies().get("m");
   check("a mesh ball of 9,360 triangles stretched 1 x 2 x 3: six times the volume, in seconds", !r0.errors.length && !r1.errors.length && !!m && isHealthy(healthOf(m)) && Math.abs(vol(m) - 6 * v0) < 6 * v0 * 1e-6 && ms < 20000, `${tris.length} ${m ? vol(m) / v0 : ""} ${ms.toFixed(0)} ms ${r1.errors.map((e: any) => e.message)}`);
+}
+{
+  // Text extruded (three letters, Roboto bold), stretched 2 along X and 1, 0.5, 3: each letter twice (1.5 times) its
+  // volume, sound. (Every letter was refused: the side of an extruded spline was measured 2 to 10% out, so a letter
+  // stretched right did not match it; and two letters' sides did not meet their stretched outlines.) Something that
+  // cannot be stretched is refused in plain words, not with the figures of what went wrong inside.
+  const { readFileSync } = await import("node:fs");
+  const opentype: any = await import("opentype.js");
+  const { textOutlines } = await import("../src/sketch/textLayout");
+  const { measureVolume } = await import("../src/kernel/ocFree");
+  const b = readFileSync(new URL("../node_modules/@fontsource/roboto/files/roboto-latin-700-normal.woff", import.meta.url));
+  const font = (opentype.default ?? opentype).parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
+  const letters = textOutlines(font, "SG8", [0, 0], 20, 0, "center").map((e: any, i: number) => ({ ...e, id: `t${i}` }));
+  const text = [
+    { id: "s", name: "s", type: "sketch", plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, entities: letters },
+    { id: "b", name: "b", type: "extrude", source: { kind: "profile", sketch: "s", regions: arrangement(letters as any).regions.map(regionRef) }, distance: 5, mode: "new" },
+  ];
+  await regenerate(text as any);
+  const v0 = measureVolume(debugBodies().get("b")!);
+  for (const factors of [[2, 1, 1], [1, 0.5, 3]]) {
+    const r: any = await regenerate([...text, { id: "x", name: "Scale XYZ", type: "transform", bodies: ["b"], copy: false, op: { kind: "scaleXYZ", center: [0, 0, 0], factors } }] as any);
+    const s = debugBodies().get("b");
+    const want = v0 * factors[0] * factors[1] * factors[2];
+    const h = s && healthOf(s);
+    check(`text stretched ${factors.join(" x ")}: every letter there, sound, its volume times ${want / v0}`, !r.errors.length && !!h && isHealthy(h) && h.solids === 3 && Math.abs(measureVolume(s!) - want) < want * 1e-3, `${s ? measureVolume(s) : ""} want ${want} ${r.errors.map((e: any) => e.message)}`);
+  }
+  // The letters' flat tops stretched exactly: each one's area twice what it was. (Fitted through points first, they
+  // came out 6e-4 too big; the splines' control points stretched give them to the last digit. Steps saved before
+  // stretch as they did.)
+  const { measureArea } = await import("replicad");
+  const tops = (s: any) => s.faces.filter((g: any) => g.geomType === "PLANE" && g.normalAt().z > 0.999).map((g: any) => measureArea(g)).sort((a: number, b: number) => a - b);
+  await regenerate(text as any);
+  const t0 = tops(debugBodies().get("b")!);
+  for (const gen of [3, 2]) {
+    await regenerate([...text, { id: "x", name: "Scale XYZ", type: "transform", gen, bodies: ["b"], copy: false, op: { kind: "scaleXYZ", center: [0, 0, 0], factors: [2, 1, 1] } }] as any);
+    const t1 = tops(debugBodies().get("b")!);
+    const off = Math.max(...t0.map((a: number, i: number) => Math.abs(t1[i] / (2 * a) - 1)));
+    check(gen === 3 ? "text stretched 2 x 1 x 1: each letter's top exactly twice its area" : "... a step saved before: fitted as it was", t1.length === 3 && (gen === 3 ? off < 1e-12 : off > 1e-5), `${off}`);
+  }
+  const shaft = makeCylinder(5, 10).fuse(makeCylinder(8, 4, [0, 0, 10]));
+  let say = "";
+  try {
+    stretchShape(shaft, [0, 0, 0], [1e9, 1, 1e-9]);
+  } catch (e: any) {
+    say = e.message;
+  }
+  check("a stretch that cannot be made says so in plain words, no figures", !say || (/scale it evenly/.test(say) && !/\d/.test(say)), say);
+}
+{
+  // A revolved shaft with steps (radius 12, a waist of 8, 6 at the top) and a flat, stretched 2 along X and 1, 0.5, 3:
+  // sound, its volume times 2 and 1.5. (A step's underside came out a disc with its hole added on, not taken out, and
+  // the stretch was refused.)
+  const { PARTS } = await import("./blendparts");
+  const { measureVolume } = await import("../src/kernel/ocFree");
+  const shaft = PARTS.shaft();
+  await regenerate(structuredClone(shaft) as any);
+  const v0 = measureVolume(debugBodies().get("E")!);
+  for (const factors of [[2, 1, 1], [1, 0.5, 3]]) {
+    const r: any = await regenerate([...structuredClone(shaft), { id: "x", name: "Scale XYZ", type: "transform", bodies: ["E"], copy: false, op: { kind: "scaleXYZ", center: [0, 0, 0], factors } }] as any);
+    const s = debugBodies().get("E");
+    const want = v0 * factors[0] * factors[1] * factors[2];
+    const h = s && healthOf(s);
+    check(`a stepped shaft stretched ${factors.join(" x ")}: sound, its volume times ${want / v0}`, !r.errors.length && !!h && isHealthy(h) && Math.abs(measureVolume(s!) - want) < want * 1e-4, `${s ? measureVolume(s) : ""} want ${want} ${r.errors.map((e: any) => e.message)}`);
+  }
 }
 process.exit(failed ? 1 : 0);

@@ -5,6 +5,7 @@
 // the results combined with boxes, cylinders and other freeforms. A step may
 // be refused with a message; one that's accepted must leave valid, closed,
 // single solids (or a clean sheet for an open surface).
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { getOC, measureArea, measureVolume, setOC, type Shape3D } from "replicad";
 import { debugBodies, regenerate, shapeValid } from "../src/kernel/engine";

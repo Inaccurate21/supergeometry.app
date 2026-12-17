@@ -94,6 +94,21 @@ const bytesOf = async (b: Blob) => new Uint8Array(await b.arrayBuffer());
   check("STL of a ball: no triangle with two corners on one point, closed, its volume", flat === 0 && x.open === 0 && sameVolume(x.vol, (4 / 3) * Math.PI * 1000), `${flat} such triangles, ${x.open} sides unmatched, ${x.vol.toFixed(2)}`);
 }
 
+// ---- STL of a ball 2 m across: meshed a little coarser so it stays under what the app reads back in (it came out
+// at 251,048 triangles, and the app refused its own file).
+{
+  const half = sketch("half", XZ(), [line("hl", [0, -1000], [0, 1000]), { id: "ha", kind: "arc", a: [0, 1000], m: [1000, 0], b: [0, -1000] } as SketchEntity]);
+  const ball: Feature[] = [half, { id: "Ball", name: "Ball", type: "revolve", source: profile("half", (half as any).entities), axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, angle: 360, mode: "new" } as Feature];
+  await after(ball);
+  const bytes = await bytesOf(await exportBodies(ball, "stl"));
+  const x = measure(readSTL(bytes));
+  const V = (4 / 3) * Math.PI * 1e9;
+  // (Meshed to about 0.05 mm off the ball: the volume short by at most its area times 0.06 mm.)
+  check("STL of a 2 m ball: at most 240,000 triangles, closed, its volume", x.tris <= 240000 && x.open === 0 && x.vol <= V && x.vol > V - 4 * Math.PI * 1e6 * 0.06, `${x.tris} triangles, ${x.open} sides unmatched, ${x.vol.toFixed(0)} / ${V.toFixed(0)}`);
+  const back = await after([{ id: "In", name: "Imported", type: "import", format: "stl", fileName: "ball.stl", data: Buffer.from(bytes).toString("base64") } as Feature]);
+  check("  and the app reads its own file back in", !back.errors.length && bodies().size === 1, back.errors.join("; "));
+}
+
 // ---- STEP: read back in as a model, it is the same solids
 {
   const blob = await exportBodies(features, "step");

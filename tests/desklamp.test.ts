@@ -9,6 +9,7 @@
 // elbow, and between the head's yoke at the top - so the parts can turn
 // without running into each other. Changing a variable is one change: the
 // lamp re-poses or resizes and stays whole.
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { measureShapeVolumeProperties, measureVolume, setOC } from "replicad";
 import { readFileSync, writeFileSync } from "node:fs";

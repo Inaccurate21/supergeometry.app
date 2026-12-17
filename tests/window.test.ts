@@ -13,6 +13,7 @@
 //
 // Changing a variable is one change: the window resizes and stays whole, no
 // two parts running into each other, the glass held in its groove all round.
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { measureDistanceBetween, measureVolume, setOC } from "replicad";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";

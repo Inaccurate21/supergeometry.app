@@ -3,6 +3,7 @@
 // linked by constraints, ~100 unknowns) must keep up with the finger: each
 // frame's solve stays a few milliseconds, lands on the pointer and keeps every
 // constraint met.
+import "./clock";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { PointRef, SketchConstraint, SketchEntity, Vec2 } from "../src/doc/types";

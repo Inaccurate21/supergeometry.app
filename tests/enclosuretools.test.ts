@@ -21,6 +21,15 @@ const rim = faceRef("B", up.find((f: any) => near(f.center[2], 20, 1e-6)));
 const wall = faceRef("B", facing(r0, [1, 0, 0]).find((f: any) => near(f.center[0], 2, 1e-6)));
 const box = (s: any) => s.boundingBox.bounds as [Vec3, Vec3];
 
+// A 40 x 40 plate 5 thick with a pillar 12 across and 20 tall standing on its middle.
+async function pillar() {
+  const pil = sketch("ps", XY(5), [circle("pc", 20, 20, 6)]);
+  const plate: Feature[] = [...block("P", 40, 40, 5), pil, extrude("PL", pil, 20, "join", { target: "P" })];
+  const pr: any = await regenerate(plate);
+  const ptop = faceRef("P", facing(pr, [0, 0, 1]).find((f: any) => near(f.center[2], 5, 1e-6)));
+  return { plate, ptop, pv: volume((await after(plate, "P")).body) };
+}
+
 // ---------------------------------------------------------------- boss
 const boss = (more: Record<string, unknown> = {}): Feature =>
   ({ id: "K", name: "K", type: "boss", face: floor, at: [30, 20, 2], size: "M3", fit: "screw", diameter: 6, height: 10, hole: 2.5, holeDepth: 8, ribs: 0, ribThickness: 1.2, ribReach: 5, ...more }) as Feature;
@@ -28,6 +37,9 @@ const boss = (more: Record<string, unknown> = {}): Feature =>
   const a = await after([...tray, boss()], "B");
   check("a boss on the floor: a post 6 across and 10 tall, a 2.5 hole 8 deep", !a.err && near(volume(a.body), V + PI * 9 * 10 - PI * 1.25 * 1.25 * 8, 1e-5), `${volume(a.body) - V} ${a.errors}`);
   check("... one sound solid", health(a.body!).healthy, health(a.body!));
+  // (Its side just touching a wall, 3 from it: one sound solid, the post a hair wider so it joins the wall. It was unsound.)
+  const w = await after([...tray, boss({ at: [5, 20, 2] })], "B");
+  check("a boss whose side just touches a wall: one sound solid of the right size", !w.err && health(w.body!).healthy && near(volume(w.body), V + PI * 9 * 10 - PI * 1.25 * 1.25 * 8, 0.02), `${volume(w.body) - V} ${w.errors} ${JSON.stringify(health(w.body!))}`);
   const made = a.r.bodies[0].faces.filter((f: any) => f.step === "K");
   check("... its faces are the step's own", made.length >= 3, made.length);
 }
@@ -59,8 +71,30 @@ const boss = (more: Record<string, unknown> = {}): Feature =>
 {
   const a = await after([...tray, boss({ at: [200, 20, 2] })], "B");
   check("off the body: refused, in words", !!a.err && /off the body/.test(a.err), a.err);
+  // Wider than its face all round (a post 30 across on the top of a pillar 12 across): it stood out over every edge
+  // with no word. Refused now; half off at a plate's corner, as a corner post is put, it still builds.
+  const { plate: pp } = await pillar();
+  const pr: any = await regenerate(pp);
+  const pilTop = faceRef("P", facing(pr, [0, 0, 1]).find((f: any) => near(f.center[2], 25, 1e-6)));
+  const w = await after([...pp, boss({ face: pilTop, at: [20, 20, 25], diameter: 30, hole: 0 })], "P");
+  check("a boss wider than its face all round: refused, in words", !!w.err && /wider than the face all round/.test(w.err), w.err);
+  const w2 = await after([...pp, boss({ face: pilTop, at: [20, 20, 25], diameter: 30, hole: 0, gen: 2 })], "P");
+  check("...a step made before keeps what it built", !w2.err, w2.err);
+  const plate3 = block("P", 40, 40, 3);
+  const top3 = faceRef("P", facing((await after(plate3, "P")).r, [0, 0, 1])[0]);
+  const corner = await after([...plate3, boss({ face: top3, at: [1, 1, 3], hole: 0 })], "P");
+  check("a boss half off a plate's corner still builds", !corner.err && health(corner.body!).healthy, corner.err);
   const b = await after([...tray, boss({ hole: 7 })], "B");
   check("a hole wider than the post: refused, in words", !!b.err && /narrower/.test(b.err), b.err);
+  // Put on the middle of a plate a pillar stands on: the post would be wholly inside the pillar. It was made with no
+  // word - nothing added, or only its hole drilled into the pillar.
+  const { plate, ptop, pv } = await pillar();
+  for (const hole of [0, 2.5]) {
+    const q = await after([...plate, boss({ face: ptop, centered: true, at: [5, 5, 5], hole })], "P");
+    check(`a boss wholly inside a pillar (hole ${hole}): refused, in words`, !!q.err && /inside solid material/.test(q.err), q.err ?? volume(q.body) - pv);
+  }
+  const ok = await after([...plate, boss({ face: ptop, at: [6, 6, 5], hole: 0 })], "P");
+  check("...beside the pillar: made", !ok.err && near(volume(ok.body), pv + PI * 9 * 10, 1e-5), `${ok.err} ${volume(ok.body) - pv}`);
   // A post made 5 tall, its hole left 8 deep: 3 into a floor 2 thick (it drilled out through the bottom).
   const c = await after([...tray, boss({ height: 5 })], "B");
   check("a hole deeper than the post and the floor: refused, in words", !!c.err && /out through the face under the post/.test(c.err), c.err ?? volume(c.body) - V);
@@ -114,6 +148,12 @@ const snap = (more: Record<string, unknown> = {}): Feature =>
   check("... clear of it: through that wall only", !k.err && near(volume(k.body), V - 5.4 * 2.4 * 2, 1e-5), `${V - volume(k.body)} ${k.errors}`);
   const c = await after([...tray, snap({ kind: "slot", face: wall, at: [2, 200, 12] })], "B");
   check("a slot off the face: refused, in words", !!c.err && /off the body/.test(c.err), c.err);
+}
+
+{
+  const { plate, ptop, pv } = await pillar();
+  const hk = await after([...plate, snap({ face: ptop, centered: true, at: [5, 5, 5] })], "P");
+  check("a hook wholly inside a pillar: refused, in words", !!hk.err && /inside solid material/.test(hk.err), hk.err ?? volume(hk.body) - pv);
 }
 
 // ---------------------------------------------------------------- lip

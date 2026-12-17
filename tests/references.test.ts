@@ -3,6 +3,7 @@
 // them), then earlier steps resized, edited and switched off: a step follows
 // its face or edge when it's still there, and says it's gone when it isn't -
 // it never quietly takes another one.
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { setOC, measureVolume } from "replicad";
 import { debugBodies, regenerate } from "../src/kernel/engine";

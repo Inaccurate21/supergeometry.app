@@ -10,6 +10,7 @@
 // memory on some shapes even with every object freed: a fillet on a cone's
 // rim ~45 MB, a thread ~75 MB a rebuild). The app lives with it by swapping
 // in a fresh engine (kernel/client.ts) - this keeps an eye on it getting worse.
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { getOC, setOC } from "replicad";
 import { readFileSync } from "node:fs";

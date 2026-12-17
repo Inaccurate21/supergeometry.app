@@ -90,5 +90,22 @@ console.log("plate", vPlate.toFixed(1), "hole", vHole.toFixed(1), "letters", vTe
   check("by hand: as many faces, the same box", H[0]?.faces.length === codeFaces && H[0].boundingBox.bounds.flat().every((x, i) => near(x, codeBox.flat()[i], 1e-3)), [H[0]?.faces.length, codeFaces, H[0]?.boundingBox.bounds]);
 }
 
+// Small letters engraved into a big plate: an "&" or a "g" has a straight piece of its outline far shorter than the
+// letter, so its wall is narrow beside the plate's size. It is the letter's shape, not a leftover of the cut: built,
+// not refused as leaving hair-thin faces.
+{
+  const es = textOutlines(font, "Hello 2026 &@%", [0, 0], 3, 0, "center").map((e, i) => ({ ...e, id: `g${i}` })) as SketchEntity[];
+  const ink = materialRegions(arrangement(es));
+  const area = ink.reduce((a, r) => a + r.area, 0);
+  const plate = [rect("b", -200, -50, 200, 50)];
+  const fs: Feature[] = [sketch("Big", XY(), plate), { id: "Big", name: "Extrude", type: "extrude", source: profileOf("Big", plate), distance: 10, mode: "new" } as Feature, sketch("Small", XY(10), es), { id: "Cut", name: "Extrude", type: "extrude", source: { kind: "profile", sketch: "Small", regions: ink.map(regionRef) }, distance: -0.4, mode: "cut", target: "Big" } as Feature];
+  const { errors } = await after(fs);
+  const v = body("Big") ? vol(body("Big")) : 0;
+  check("3 mm letters engraved 0.4 mm into a 400 x 100 plate: built, their area x 0.4 taken", errors.length === 0 && Math.abs(400000 - v - area * 0.4) < area * 0.4 * 1e-3, [errors, (400000 - v).toFixed(4), (area * 0.4).toFixed(4)]);
+  // (A step saved before is built as it was: refused.)
+  const old = await after(fs.map((f) => (f.id === "Cut" ? ({ ...f, gen: 2 } as Feature) : f)));
+  check("  ...the same step saved before is built as it was then", /hair-thin/.test(old.errors.join()), old.errors);
+}
+
 if (process.argv[2]) writeFileSync(process.argv[2], JSON.stringify({ format: "super", version: 2, name: "Key tag", features: steps }));
 done();

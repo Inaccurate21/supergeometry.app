@@ -3,6 +3,7 @@
 // over it, its edges kept - raised, pushed in, on a round face, on an
 // L-shaped face, after fillets, followed when an earlier step moves the face,
 // joined to another body after, and refused on a face with a hole.
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { getOC, measureVolume, setOC, type Shape3D } from "replicad";
 import { debugBodies, regenerate, shapeValid } from "../src/kernel/engine";

@@ -6,6 +6,7 @@
 //   const { body, err } = await after(fs, "E");
 //   check("a 10 x 10 x 5 block", !err && Math.abs(volume(body) - 500) < 1e-6);
 //   done();
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { measureVolume, setOC, type Shape3D } from "replicad";
 import { debugBodies, healthReport, regenerate } from "../src/kernel/engine";
@@ -32,6 +33,15 @@ export function check(name: string, ok: boolean, info: unknown = ""): boolean {
 export const near = (a: number, b: number, tol = 1e-6) => Math.abs(a - b) <= tol;
 
 /** The end of a test file: the count, and the exit code. */
+/**
+ * A long test run as several at once: TEST_PART=2/4 in the environment does every fourth of its separate pieces,
+ * from the second. Asked once at the start of each piece that needs nothing of the pieces before it; with no
+ * TEST_PART, every piece is this run's.
+ */
+const PART = /^(\d+)\/(\d+)$/.exec((globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.TEST_PART ?? "");
+let piece = 0;
+export const mine = (): boolean => !PART || piece++ % Number(PART[2]) === Number(PART[1]) - 1;
+
 export function done(): never {
   console.log(failed ? `${failed} failed, ${passed} passed` : `all ${passed} passed`);
   process.exit(failed ? 1 : 0);

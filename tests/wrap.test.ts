@@ -82,6 +82,19 @@ const far = await bodyAfter(wrapOf(lbl, 2, { origin: [50, 0, 0], xDir: [0, 1, 0]
 check("a sketch on a plane further off wraps the same (from where it is nearest)", !far.err && Math.abs(measureVolume(far.s) - vc - 420) < 1, far.err);
 const long = await bodyAfter(wrapOf([rect("l", -70, 20, 70, 30)], 2), "C");
 check("longer than the way round: said so", /longer than the way round/.test(long.err ?? ""), long.err);
+// Exactly the way round long (to a millionth of a mm): a band all round, raised 2 or sunk 1, one sound body. It was
+// refused as longer than the way round. A step saved before is refused as it was.
+for (const [h, want] of [[2, Math.PI * (22 * 22 - 400) * 10], [-1, -Math.PI * (400 - 19 * 19) * 10]]) {
+  const c = Math.PI * 20;
+  // (A hair short too, its ends 0.00001 or 0.0003 apart: it made an unsound body, or nothing at all.)
+  for (const d of [0, 4e-7, -1e-5, -3e-4]) {
+    const band = await bodyAfter(wrapOf([rect("l", -c, 20, c + d, 30)], h), "C");
+    const bv = band.s ? measureVolume(band.s) - vc : 0;
+    check(`a sketch exactly the way round long${d > 0 ? " (and a hair more)" : d < 0 ? ` (and ${-d} less)` : ""}, height ${h}: a band all round, sound`, !band.err && Math.abs(bv - want) < 1e-3 && isHealthy(healthOf(band.s)), band.err ?? `${bv} want ${want}`);
+  }
+}
+const old = await bodyAfter(wrapOf([rect("l", -Math.PI * 20, 20, Math.PI * 20, 30)], 2).map((f: any) => (f.type === "wrap" ? { ...f, gen: 2 } : f)), "C");
+check("... the step saved before: refused as it was", /longer than the way round/.test(old.err ?? ""), old.err);
 const tilted = await bodyAfter(wrapOf(lbl, 2, { origin: [20, 0, 0], xDir: [0, 1, 0], normal: [Math.SQRT1_2, 0, Math.SQRT1_2] }), "C");
 check("a plane across the axis: asked for one along it", /along the round face's axis/.test(tilted.err ?? ""), tilted.err);
 // A plane through the axis: wrapped from where its normal points out, every shape on it, not only one across the
@@ -141,6 +154,13 @@ for (const R of [20, 100]) {
   const two = arrangement([rect("a", 0, 0, 10, 10), rect("b", 10, 0, 20, 10)] as any);
   const both = projectRegions(two, two.regions, XY(0), XY(5));
   check("two shapes side by side: the side they share drawn once (7 lines)", both.length === 7 && both.every((e) => e.kind === "line"), String(both.length));
+}
+
+// The cylinder given a draft after the wrap was made: its side is a cone now, which Wrap cannot take. Said so (it was
+// called gone, to be picked again).
+{
+  const drafted = await bodyAfter([{ ...cyl[0] }, { ...cyl[1], draft: 5 } as Feature, ...wrapOf(lbl, 2).slice(2)], "C");
+  check("the cylinder drafted after the wrap: told the face is no longer a straight round one", !!drafted.err && /not one any more/.test(drafted.err), drafted.err);
 }
 
 done();

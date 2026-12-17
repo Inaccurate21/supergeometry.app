@@ -22,7 +22,7 @@ import { getOC, setOC } from "replicad";
 import { arrangement, materialRegions, regionRef } from "../src/sketch/regions";
 import { textOutlines } from "../src/sketch/textLayout";
 import type { EdgeRef, FaceRef, Feature, PlaneDef, SketchEntity, Vec3 } from "../src/doc/types";
-import { bodies, check, circle, done, health, line, near, profile, rect, sketch, XY } from "./kit";
+import { mine, bodies, check, circle, done, health, line, near, profile, rect, sketch, XY } from "./kit";
 import { forgetFaceSums, measureVolume } from "../src/kernel/ocFree";
 
 // The volume to a millionth, as the app measures it (the quick one is a few tenths off on letters).
@@ -507,6 +507,7 @@ const singles: [keyof Params, number][] = [
 // The thread's share is not worked out by hand: sizes that change it are checked on the other bodies only.
 const threadSizes = new Set<keyof Params>(["GR", "GL", "PITCH", "GZ"]);
 for (const [k, v] of singles) {
+  if (!mine()) continue;
   const P = { ...P0, [k]: v };
   const x = await run(P);
   const { exp } = await build(P, refs);
@@ -521,6 +522,7 @@ check("every size back as it was: every body's volume exactly as before", again.
 
 // Several at once.
 for (const combo of [{ W: 100, D: 70, T: 3 }, { R: 8, T: 3, LH: 12 }, { W: 120, VN: 6, IN: 15, KR: 10 }, { H: 50, DZ: 2, TT: 4 }] as Partial<Params>[]) {
+  if (!mine()) continue;
   const P = { ...P0, ...combo };
   const x = await run(P);
   const { exp } = await build(P, refs);
@@ -531,6 +533,7 @@ for (const combo of [{ W: 100, D: 70, T: 3 }, { R: 8, T: 3, LH: 12 }, { W: 120, 
 // Sizes at their ends: refused in words, or a sound model.
 const ends: (keyof Params)[] = ["W", "T", "R", "H", "BD", "BHD", "VN", "LW", "C", "CH", "KR", "PITCH", "DZ", "TR", "LH", "RT"];
 for (const k of ends) {
+  if (!mine()) continue;
   for (const v of [0, 0.01, -1, 1000]) {
     const x = await run({ ...P0, [k]: v });
     check(`${k} set to ${v}: refused in words, or sound`, sane(x), says(x));
@@ -549,14 +552,15 @@ for (const [what, change] of [
   ["the groove switched off", off("Groove")],
   ["the base's bottom move switched off", off("Drop")],
 ] as [string, (fs: Feature[]) => Feature[]][]) {
+  if (!mine()) continue;
   const x = await run(P0, change);
   check(`${what}: refused in words, or sound`, sane(x), says(x));
 }
-{
+if (mine()) {
   const x = await run(P0, off("GlandThread"));
   check("the thread switched off: the base as it was before the thread, the lid untouched", x.ok && near(x.vols.Base, V0.Base + threadTook, 1e-4) && near(x.vols.Lid, V0.Lid, 1e-9), `${x.vols.Base} want ${V0.Base + threadTook} ${says(x)}`);
 }
-{
+if (mine()) {
   // The rib moved before the posts: the same model.
   const x = await run(P0, (fs) => {
     const out = fs.filter((f) => f.id !== "sRib" && f.id !== "Rib");
@@ -568,7 +572,7 @@ for (const [what, change] of [
 }
 
 // ---------------------------------------------------------------- out and back in
-{
+if (mine()) {
   const bytesOf = async (b: Blob) => new Uint8Array(await b.arrayBuffer());
   await rebuild(structuredClone(FS));
   const step = new TextDecoder().decode(await bytesOf(await withFreshKernel(async () => { restarts++; setOC(await (opencascade as unknown as () => Promise<any>)()); }, () => exportBodies(FS, "step"))));
@@ -594,13 +598,16 @@ for (const [what, change] of [
   const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648), seed / 2147483648);
   const keys = Object.keys(P0) as (keyof Params)[];
   let P = { ...P0 };
+  let on = true;
   const found: string[] = [];
   for (let i = 0; i < 50; i++) {
     if (i % 10 === 0) P = { ...P0 };
+    if (i % 10 === 0) on = mine();
     const k = keys[Math.floor(rnd() * keys.length)];
     const u = rnd();
     const v = u < 0.08 ? 0 : u < 0.14 ? -P0[k] : u < 0.2 ? P0[k] * 10 : +(P0[k] * (0.5 + rnd())).toFixed(3);
     P = { ...P, [k]: k === "VN" ? Math.round(v) : v };
+    if (!on) continue;
     const x = await run(P);
     if (!sane(x)) found.push(`#${i} ${JSON.stringify(Object.fromEntries(keys.filter((q) => P[q] !== P0[q]).map((q) => [q, P[q]])))}: ${says(x)}`);
   }

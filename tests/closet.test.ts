@@ -3,6 +3,7 @@
 // three shelves, a hardboard back, two doors), 18 mm boards, 800 × 500 × 1800.
 // Checked: each board is a clean solid of the right size, and no two boards
 // overlap (they may touch, like boards screwed together).
+import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { measureVolume, setOC } from "replicad";
 import { writeFileSync } from "node:fs";
