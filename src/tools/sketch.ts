@@ -37,6 +37,7 @@ import {
   splitAny,
   followSplit,
   carryConstraints,
+  joinCutEnds,
   centreArc,
   chamferConstraints,
   chamferCorner,
@@ -2741,7 +2742,11 @@ export class SketchTool implements Tool {
       this.swipe = null;
       this.app.setHover(null);
       // One step for the whole swipe; constraints follow what's left.
-      if (sw.cut && sw.now) this.commit(sw.now, carryConstraints(sw.base, sw.now, this.constraints));
+      if (sw.cut && sw.now) {
+        // (The ends the cuts made, joined to the ends that meet them.)
+        const j = joinCutEnds(sw.base, sw.now, carryConstraints(sw.base, sw.now, this.constraints));
+        this.commit(j.entities, j.constraints);
+      }
       return;
     }
     if (this.stroke) return this.endStroke(p);
@@ -6018,8 +6023,9 @@ export class SketchTool implements Tool {
 
   /** Trim: the piece tapped goes; a pattern made of the curve is made of what is left of it. */
   private tapTrim(id: string, uv: Vec2): void {
-    const next = this.trimHere(this.entities, id, uv);
-    const cs = carryConstraints(this.entities, next, this.constraints);
+    // (The ends the cut made, joined to the ends that meet them: a size typed afterwards keeps the outline closed.)
+    const cut = this.trimHere(this.entities, id, uv);
+    const { entities: next, constraints: cs } = joinCutEnds(this.entities, cut, carryConstraints(this.entities, cut, this.constraints));
     const had = new Set(this.entities.map((e) => e.id));
     const made = next.filter((e) => !had.has(e.id)).map((e) => e.id);
     const kept = next.some((e) => e.id === id) ? [id] : [];

@@ -2256,6 +2256,69 @@ export function carryConstraints(before: SketchEntity[], after: SketchEntity[], 
   return out;
 }
 
+/**
+ * After a trim: each end the trim made (of a piece cut from a curve) joined to the end of another curve that meets it
+ * there, as an end drawn onto an end is joined. A line that touches the trimmed circle there (a tangent) and the arc
+ * left both end exactly at the touching point, worked out from the line and the centre. (The arc's ends were only on
+ * the lines, about a ten-thousandth of a mm off the touching points, and not tied to them: a radius typed afterwards
+ * pulled the outline open, and its extrude failed.)
+ */
+export function joinCutEnds(before: SketchEntity[], after: SketchEntity[], cs: SketchConstraint[]): { entities: SketchEntity[]; constraints: SketchConstraint[] } {
+  const old = new Map(before.map((e) => [e.id, e]));
+  let size = 1;
+  for (const e of after) for (const p of pointsOf(e)) size = Math.max(size, Math.abs(p.at[0]), Math.abs(p.at[1]));
+  const tol = size * 1e-7;
+  const ends = (e: SketchEntity): ("a" | "b")[] => (!e.construction && (e.kind === "line" || e.kind === "arc") ? ["a", "b"] : []);
+  const list = after.slice();
+  const out = cs.slice();
+  const joined = (x: { e: string; p: string }, y: { e: string; p: string }) =>
+    out.some((c) => c.type === "coincident" && !c.curves?.length && c.pts?.length === 2 && c.pts.some((r) => r.e === x.e && r.p === x.p) && c.pts.some((r) => r.e === y.e && r.p === y.p));
+  for (let i = 0; i < list.length; i++) {
+    for (const pe of ends(list[i])) {
+      const e = list[i] as Extract<SketchEntity, { kind: "line" | "arc" }>;
+      const was = old.get(e.id);
+      // (An end the trim did not make: as it was.)
+      if (was && was.kind === e.kind && was === after[i]) continue;
+      if (was && was.kind === e.kind && (was as typeof e)[pe] && Math.hypot(e[pe][0] - (was as typeof e)[pe][0], e[pe][1] - (was as typeof e)[pe][1]) < tol) continue;
+      for (let j = 0; j < list.length; j++) {
+        if (j === i) continue;
+        for (const qe of ends(list[j])) {
+          const q = list[j] as Extract<SketchEntity, { kind: "line" | "arc" }>;
+          const at = e[pe];
+          if (Math.hypot(q[qe][0] - at[0], q[qe][1] - at[1]) >= tol) continue;
+          // A line touching the arc's circle there: both ends on the touching point.
+          const [ln, lnEnd, arc, arcEnd, li, ai] = e.kind === "arc" && q.kind === "line" ? [q, qe, e, pe, j, i] : e.kind === "line" && q.kind === "arc" ? [e, pe, q, qe, i, j] : [null, null, null, null, -1, -1];
+          if (ln && arc && lnEnd && arcEnd) {
+            const c = arcFrom3(arc.a, arc.m, arc.b);
+            const dx = ln.b[0] - ln.a[0];
+            const dy = ln.b[1] - ln.a[1];
+            const L = Math.hypot(dx, dy);
+            if (c && L > 0) {
+              const t = ((c.c[0] - ln.a[0]) * dx + (c.c[1] - ln.a[1]) * dy) / (L * L);
+              const foot: Vec2 = [ln.a[0] + dx * t, ln.a[1] + dy * t];
+              const d = Math.hypot(foot[0] - c.c[0], foot[1] - c.c[1]);
+              if (Math.abs(d - c.r) < Math.max(tol, c.r * 1e-6) && Math.hypot(foot[0] - at[0], foot[1] - at[1]) < Math.max(tol, c.r * 1e-3)) {
+                list[li] = { ...ln, [lnEnd]: foot };
+                list[ai] = { ...arc, [arcEnd]: foot };
+              }
+            }
+          }
+          const x = { e: e.id, p: pe };
+          const y = { e: q.id, p: qe };
+          if (joined(x, y)) continue;
+          // (The end held on the other curve is now held to its end.)
+          for (let k = out.length - 1; k >= 0; k--) {
+            const c = out[k];
+            if (c.type === "coincident" && c.curves?.length === 1 && c.pts?.length === 1 && ((c.curves[0] === e.id && c.pts[0].e === y.e && c.pts[0].p === y.p) || (c.curves[0] === q.id && c.pts[0].e === x.e && c.pts[0].p === x.p))) out.splice(k, 1);
+          }
+          out.push({ id: uid(), type: "coincident", pts: [x, y] });
+        }
+      }
+    }
+  }
+  return { entities: list, constraints: out };
+}
+
 // ------------------------------------------------------ more shapes
 
 /**

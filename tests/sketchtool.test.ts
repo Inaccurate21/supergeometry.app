@@ -609,4 +609,50 @@ for (const how of ["trim", "trim rectangle", "fillet rectangle"]) {
   }
 }
 
+// Trim between tangent lines: the arc left ends exactly where each line touches it and is joined to the line's end,
+// so a radius typed afterwards keeps the outline closed. (Its ends were about a ten-thousandth of a mm off the
+// touching points and not tied to the lines: a new radius pulled the outline open and its extrude failed.) The same
+// for a rectangle's side cut by a circle, its sides then sized.
+{
+  const outer = (c1: number[], r1: number, c2: number[], r2: number, side: number) => {
+    const d = Math.hypot(c2[0] - c1[0], c2[1] - c1[1]);
+    const u = [(c2[0] - c1[0]) / d, (c2[1] - c1[1]) / d];
+    const cos = (r1 - r2) / d, sin = Math.sqrt(1 - cos * cos) * side;
+    const n = [u[0] * cos - u[1] * sin, u[0] * sin + u[1] * cos];
+    return [[c1[0] + r1 * n[0], c1[1] + r1 * n[1]], [c2[0] + r2 * n[0], c2[1] + r2 * n[1]]];
+  };
+  const [a1, b1] = outer([0, 0], 20, [0, -80], 8, 1);
+  const [a2, b2] = outer([0, 0], 20, [0, -80], 8, -1);
+  const tan = (l: string, c: string) => ({ id: `t${l}${c}`, type: "tangent", curves: [l, c] });
+  const on = (c: string, l: string, p: string) => ({ id: `o${l}${p}`, type: "coincident", curves: [c], pts: [{ e: l, p }] });
+  const ends = (es: any[]) => es.filter((e: any) => e.kind === "line" || e.kind === "arc").flatMap((e: any) => [[e.id + "a", e.a], [e.id + "b", e.b]]);
+  const gap = (es: any[]) => Math.max(...ends(es).map(([k, q]: any) => Math.min(...ends(es).filter(([k2]: any) => k2 !== k).map(([, q2]: any) => Math.hypot(q[0] - q2[0], q[1] - q2[1])))));
+  const cases: [string, any[], any[], number[][], number[], Record<string, number>][] = [
+    ["two circles with tangent lines, the inner arcs trimmed, the head's radius typed 25",
+      [{ id: "C1", kind: "circle", center: [0, 0], radius: 20 }, { id: "C2", kind: "circle", center: [0, -80], radius: 8 }, { id: "L1", kind: "line", a: a1, b: b1 }, { id: "L2", kind: "line", a: a2, b: b2 }],
+      [tan("L1", "C1"), tan("L1", "C2"), tan("L2", "C1"), tan("L2", "C2"), on("C1", "L1", "a"), on("C2", "L1", "b"), on("C1", "L2", "a"), on("C2", "L2", "b"), { id: "fx", type: "fix", pts: [{ e: "C1", p: "c" }] }],
+      [[0, -20], [0, -72]], [0, 20], { Radius: 25 }],
+    ["a rectangle's top cut by a circle, the piece inside and the circle's top trimmed, its bottom made 50 long",
+      [{ id: "R1", kind: "polyline", points: [[0, 0], [40, 0], [40, 20], [0, 20]], closed: true }, { id: "C1", kind: "circle", center: [20, 20], radius: 6 }], [],
+      [[17, 20], [23, 25.196]], [20, 0], { Length: 50 }],
+  ];
+  for (const [what, entities, constraints, taps, at, sizes] of cases) {
+    const A = makeApp([{ id: "SK", name: "Sketch 1", type: "sketch", plane: XY, entities, constraints }]);
+    A.open(new SketchTool(A.app, { sketchId: "SK" } as any));
+    await A.settle();
+    A.toolItem("trim-cut").run();
+    for (const [u, v] of taps) (A.click(u, v), await A.settle());
+    const cut = sketchOf(A).entities;
+    const exact = what.startsWith("two") ? cut.filter((e: any) => e.kind === "line").every((l: any) => cut.some((c: any) => c.kind === "arc" && (near(c.a, l.a) || near(c.b, l.a)) && Math.abs(Math.hypot(l.a[0], l.a[1]) - 20) < 1e-9 && Math.abs((l.b[0] - l.a[0]) * l.a[0] + (l.b[1] - l.a[1]) * l.a[1]) < 1e-9 * Math.hypot(l.b[0] - l.a[0], l.b[1] - l.a[1]) * 20)) : true;
+    A.toolItem("select").run();
+    A.click(-400, -400);
+    A.click(at[0], at[1]);
+    for (const [k, v] of Object.entries(sizes)) A.type(k, v);
+    await A.settle();
+    const after = sketchOf(A).entities;
+    check(`${what}: the outline closed after the trim and after the size`, gap(cut) < 1e-9 && gap(after) < 1e-7, [gap(cut), gap(after)]);
+    if (what.startsWith("two")) check(`${what}: the arc's ends exactly on the head's touching points`, exact, cut);
+  }
+}
+
 done();
