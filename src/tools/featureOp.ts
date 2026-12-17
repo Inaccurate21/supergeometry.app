@@ -558,7 +558,7 @@ export abstract class FeatureOp<F extends Feature> implements Tool {
     this.app.ui.showPanel({
       title: this.feature.name,
       beta: BETA_TYPES.has(this.feature.type),
-      items: [...slotItems, ...this.items()],
+      items: [...slotItems, ...this.items().map((i) => this.numberReplaces(i))],
       actions: this.actions(),
       onDone: () => this.done(),
       // (Something still to pick - a Mirror's plane, started from a body: the tick is off and says what. It looked
@@ -569,6 +569,24 @@ export abstract class FeatureOp<F extends Feature> implements Tool {
     this.showSlotHighlights();
     this.setHint();
     this.app.view.setOriginPlanesVisible(!!this.slots[this.active]?.originPlanes);
+  }
+
+  /**
+   * A box that takes a number only: the number typed replaces a formula on the value it sets (one an assistant put on
+   * it). Left on, the formula put its own value back at the tick and at every change of its variables.
+   */
+  private numberReplaces(i: PanelItem): PanelItem {
+    if (i.type !== "number" || i.onExpr || !i.onInput) return i;
+    const input = i.onInput;
+    return {
+      ...i,
+      onInput: (v: number) => {
+        const was = Object.keys((this.feature as Feature).exprs ?? {}).map((p) => [p, JSON.stringify(getPath(this.feature, p))]);
+        input(v);
+        const f = this.feature as Feature;
+        for (const [p, before] of was) if (f.exprs?.[p] !== undefined && JSON.stringify(getPath(f, p)) !== before) this.setExpr(p, null);
+      },
+    };
   }
 
   private advance(): void {

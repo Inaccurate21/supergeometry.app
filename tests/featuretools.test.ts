@@ -310,6 +310,22 @@ function appWith(features: any[]) {
   check("an image 40 x 30, its width set to w, w made 200: 200 x 150", near(a.width, 200) && near(a.height, 150), a);
 }
 
+// ---- A box that takes a number only, on a value an assistant set to follow a formula: the number typed replaces the
+// formula (kept, it put its own value back at the tick and at every change of the variable)
+{
+  const I = { id: "I", name: "Image 01", type: "image", plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, src: "data:image/png;base64,AAAA", width: 40, height: 30, opacity: 0.5, exprs: { opacity: "f" } };
+  const s = appWith([I]);
+  s.store.commit((d: any) => (d.variables = [{ name: "f", expr: "0.5" }]));
+  s.open(new ImageOp(s.app, s.store.find<any>("I")));
+  s.item("Fade %").onInput(20);
+  s.tick();
+  await s.settle();
+  const a = () => s.store.find<any>("I");
+  const ticked = a().opacity;
+  s.store.commit((d: any) => (d.variables = [{ name: "f", expr: "0.3" }]));
+  check("an image's see-through following f, Fade 20 typed: 80% solid at the tick and after f changes", near(ticked, 0.8) && near(a().opacity, 0.8) && !a().exprs?.opacity, { ticked, a: a() });
+}
+
 // ---- A reference image dragged, then a value typed: it stays where it was dragged, turned as it was
 {
   const I = { id: "I", name: "Image 01", type: "image", plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, src: "data:image/png;base64,AAAA", width: 40, height: 30, opacity: 1 };
