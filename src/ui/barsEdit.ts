@@ -128,6 +128,21 @@ export interface BarsHost {
   apply(): void;
 }
 
+// (Esc closes the topmost of the bar windows - customising the bars, workspaces, the ribbon's tools - as it closes the
+// app's other windows. Their Done does no more than close them: what they change is set at once.)
+if (typeof window !== "undefined")
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      const all = document.querySelectorAll(".bar-cfg-back");
+      if (e.key !== "Escape" || !all.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      all[all.length - 1].remove();
+    },
+    true,
+  );
+
 /** The window: a tab for each bar (and each of your own), its buttons with a switch and ↑ ↓ to move each, how it looks and where it stands. */
 export function editBars(host: BarsHost, first: string = "left"): void {
   document.querySelector(".bars-cfg-back")?.remove();

@@ -8234,5 +8234,11 @@
  "Esc closes the Scripts window (also right after Run), Versions, Configurations and an open File or More menu.": "Esc zamyka okno Skryptów (także zaraz po Uruchom), Wersje, Konfiguracje oraz otwarte menu Plik lub Więcej.",
  "More Polish on the screen: the Technical Sheet's warning and part count, body names in Collisions and Materials, Rename 2 bodies, the search box's hint and many tool messages; what is typed into a box is never translated.": "Więcej po polsku: ostrzeżenie i liczba części w Arkuszu technicznym, nazwy brył w Kolizjach i Materiałach, Zmień nazwy 2 brył, podpowiedź pola wyszukiwania i wiele komunikatów narzędzi; to, co wpisujesz w pole, nigdy nie jest tłumaczone.",
  "Scale to fit?": "Dopasować skalę?",
- "By how much, or to what length": "O ile albo do jakiej długości"
+ "By how much, or to what length": "O ile albo do jakiej długości",
+ "drawing": "rysunek",
+ "timelapse": "film poklatkowy",
+ "parts list": "lista części",
+ "in AR": "w AR",
+ "Polski": "Polski",
+ "A button taken off a bar is still in the menus, on the wheel and in Search. Hold a button of a bar to arrange it there: drag buttons, + adds, × takes off; unlocked, the grip moves the bar to any edge or anywhere.": "Przycisk zdjęty z paska nadal jest w menu, na kole i w Szukaj. Przytrzymaj przycisk paska, aby go tam ułożyć: przeciągaj przyciski, + dodaje, × zdejmuje; po odblokowaniu uchwyt przenosi pasek do dowolnej krawędzi albo w dowolne miejsce."
 }

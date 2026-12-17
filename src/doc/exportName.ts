@@ -1,4 +1,8 @@
 // What an exported file is called.
+import { tr } from "../i18n";
+
+/** A project with no name yet ("Untitled", or nothing) is "Untitled" in the user's language in a file's name. */
+const named = (p: string) => (!p || /^untitled$/i.test(p) ? tr("Untitled") : p);
 
 /**
  * The bodies an export takes: those chosen (picked, or isolated), hidden or not; with none chosen, those on show.
@@ -24,7 +28,7 @@ export function fileNameOf(text: string, fallback = "Untitled"): string {
  * "- timelapse.mp4".) `what` must be a file name already.
  */
 export function projectFileName(project: string, what: string, join = " - "): string {
-  return `${fileNameOf(project)}${join}${what}`;
+  return `${named(fileNameOf(project))}${join}${tr(what)}`;
 }
 
 /** A project opened from a file: named after the file, without its ending (a file called just ".super": Untitled). */
@@ -45,7 +49,7 @@ export function exportName(project: string, bodies: { id: string; name: string }
   const safe = (t: string) => fileNameOf(t, "");
   const p = safe(project);
   const untitled = !p || /^untitled$/i.test(p);
-  if (out.length !== 1) return p || "Untitled";
+  if (out.length !== 1) return named(p);
   const own = given[out[0].id];
   const body = safe(own ?? out[0].name) || "Body";
   if (untitled) return body;

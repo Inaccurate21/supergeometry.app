@@ -4418,7 +4418,7 @@ export class App implements AppContext {
   private async saveProjectAs(): Promise<void> {
     if (!this.projectId) return this.save();
     const blob = new Blob([JSON.stringify(this.store.doc)], { type: "application/json" });
-    const name = await saveAsTarget(this.projectId, blob, `${this.store.doc.name}.super`);
+    const name = await saveAsTarget(this.projectId, blob, `${exportName(this.store.doc.name, [], {})}.super`);
     if (name) this.ui.toast(tr("Saved to {0}").replace("{0}", name));
   }
 

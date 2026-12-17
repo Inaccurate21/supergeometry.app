@@ -256,6 +256,8 @@ export function openDraft2D(app: AppContext): void {
       (pd as { draft2d?: Draft2D }).draft2d = d;
     });
   const layerOf = (name: string) => doc().layers.find((l) => l.name === name);
+  /** The name the drawing's files and print get: the project's, or "Untitled" in the user's language. */
+  const fileName = () => (store.doc.name && store.doc.name !== "Untitled" ? store.doc.name : tr("Untitled"));
   /** A layer's name as shown: the ready-made layers (Outlines, Hidden, Centre...) in the app's language, as in the lists; one's own as typed. */
   const lname = (name: string) => tr(name);
 
@@ -3787,7 +3789,7 @@ export function openDraft2D(app: AppContext): void {
       return renderAll();
     }
     if (what === "dxfout") {
-      download(new Blob([draftToDXF(doc())], { type: "application/dxf" }), `${store.doc.name || "drawing"}.dxf`);
+      download(new Blob([draftToDXF(doc())], { type: "application/dxf" }), `${fileName()}.dxf`);
       return;
     }
     if (what === "svgout") {
@@ -3796,7 +3798,7 @@ export function openDraft2D(app: AppContext): void {
       const [w, h] = [ex[1][0] - ex[0][0] + 2 * m, ex[1][1] - ex[0][1] + 2 * m];
       const body = drawingBody(doc(), { paper: true, style: "color", lineweights: true, lwScale: 1, plotOnly: true });
       const s = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="#fff"/><g transform="matrix(1 0 0 -1 ${m - ex[0][0]} ${h - m + ex[0][1]})">${body}</g></svg>`;
-      download(new Blob([s], { type: "image/svg+xml" }), `${store.doc.name || "drawing"}.svg`);
+      download(new Blob([s], { type: "image/svg+xml" }), `${fileName()}.svg`);
       return;
     }
     if (what === "dxfin") return void dxfIn();
@@ -3912,7 +3914,7 @@ export function openDraft2D(app: AppContext): void {
   const plot = () => {
     const d = doc();
     const src: PlotSource = {
-      title: store.doc.name || "Drawing",
+      title: fileName(),
       yUp: true,
       units: d.units,
       extents: () => extents(doc(), true),

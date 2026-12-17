@@ -17,7 +17,7 @@ Razem: **382** pozycji, **8** partii.
 | 5 | 201–250 | działa 43, poprawione 7, nie działa 0 (`tests/browser/tools-05.real.mjs`: 50/50) | 9693891 |
 | 6 | 251–300 | działa 45, poprawione 5, nie działa 0 (`tests/browser/tools-06.real.mjs`: 50/50) | 20ca7b7 |
 | 7 | 301–350 | działa 47, poprawione 3, nie działa 0 (`tests/browser/tools-07.real.mjs`: 50/50) | d757d0a |
-| 8 | 351–382 | — | |
+| 8 | 351–382 | działa 21, poprawione 9, nie działa 1, nie dotyczy 1 (`tests/browser/tools-08.real.mjs`: 32/32) | — |
 
 ## Spis
 
@@ -373,35 +373,35 @@ Razem: **382** pozycji, **8** partii.
 | 348 | 2D | Zapytania › Informacje › Lista | `LIST` | 7 | działa | Test: Lista: Wybierz obiekty - the line, Enter: what it is, 40 long; the drawing as it was, said "40" |
 | 349 | 2D | Widok › Powiększanie › Powiększanie | `ZOOM` | 7 | działa | Test: Powiększanie: Pierwszy narożnik okna - All: the whole drawing in view; the drawing as it was, said "X" |
 | 350 | 2D | Widok › Zaznacz › Zaznacz wszystko | `SELECTALL` | 7 | działa | Test: SELECTALL: (od razu) - everything picked; the drawing as it was, said "2" |
-| 351 | 2D | Widok › Zaznacz › Zaznacz podobne | `SELECTSIMILAR` | 8 | — | |
-| 352 | 2D | Widok › Rysunek › Jednostki i style | `UNITS` | 8 | — | |
-| 353 | 2D | Widok › Rysunek › Cofnij | `UNDO` | 8 | — | |
-| 354 | 2D | Widok › Rysunek › Ponów | `REDO` | 8 | — | |
-| 355 | 2D | Widok › Pliki › Drukuj | `PLOT` | 8 | — | |
-| 356 | 2D | Widok › Pliki › Zapisz DXF | `DXFOUT` | 8 | — | |
-| 357 | 2D | Inne (wiersz poleceń) › Powiększenie na skok kółka | `ZOOMFACTOR` | 8 | — | |
-| 358 | okno | Ustawienia (każda sekcja) | `settings` | 8 | — | |
-| 359 | okno | Przeglądarka | `browserTree` | 8 | — | |
-| 360 | okno | Historia | `history` | 8 | — | |
-| 361 | okno | Zmienne (okno listy) | `varList` | 8 | — | |
-| 362 | okno | Kalkulator | `calculator` | 8 | — | |
-| 363 | okno | Koło skrótów (S) | `radial` | 8 | — | |
-| 364 | okno | Edycja pasków bocznych i górnego | `barsEdit` | 8 | — | |
-| 365 | okno | Edycja wstążki | `ribbonEdit` | 8 | — | |
-| 366 | okno | Karty projektów | `tabs` | 8 | — | |
-| 367 | okno | Okno projektów | `projects` | 8 | — | |
-| 368 | okno | Zapisz | `save` | 8 | — | |
-| 369 | okno | Zapisz jako | `saveAs` | 8 | — | |
-| 370 | okno | Otwórz | `open` | 8 | — | |
-| 371 | okno | Importuj plik | `import` | 8 | — | |
-| 372 | okno | Eksport STEP | `export-step` | 8 | — | |
-| 373 | okno | Eksport STL | `export-stl` | 8 | — | |
-| 374 | okno | Eksport 3MF | `export-3mf` | 8 | — | |
-| 375 | okno | Eksport DXF | `export-dxf` | 8 | — | |
-| 376 | okno | Eksport DWG | `export-dwg` | 8 | — | |
-| 377 | okno | Eksport SVG | `export-svg` | 8 | — | |
-| 378 | okno | Eksport PDF | `export-pdf` | 8 | — | |
-| 379 | okno | Wydruk | `print` | 8 | — | |
-| 380 | okno | Synchronizacja (tylko otwarcie okna) | `sync` | 8 | — | |
-| 381 | okno | Aktualizacje (tylko okno) | `updates` | 8 | — | |
-| 382 | okno | O programie | `about` | 8 | — | |
+| 351 | 2D | Widok › Zaznacz › Zaznacz podobne | `SELECTSIMILAR` | 8 | działa | Test: SELECTSIMILAR: (od razu) - a line picked first, the button: both lines picked, the circle not; the drawing as it was, said "2 zaznaczono" |
+| 352 | 2D | Widok › Rysunek › Jednostki i style | `UNITS` | 8 | działa | Test: UNITS: (od razu) - the drawing's settings shown: text height, linetype scale, the dimension style; the drawing as it was, said "STYL WYMIAROWANIA Styl (niezapisany) Wysokość tekstu Wielkość strzałek Miejsca po przecinku (dokładność) Skala ogólna Odsunięcie linii pomocniczej Wysunięcie za linię wymiarową Groty strzałek Zamknięte wypełnione Przecinek dziesiętny Po wartości Obiekty 0 2 zaznaczono Właściwości Nic nie zaznaczono. Dotknij obiektów (lub przeciągnij okno: od lewej do prawej bierze to, co w całości w środku; od prawej do lewej - to, czego dotyka). Tu pokażą się ich właściwości. RYSUNEK Wysokość tekstu Skala rodzaju linii STYL WYMIAROWANIA Styl (niezapisany) Wysokość tekstu" |
+| 353 | 2D | Widok › Rysunek › Cofnij | `UNDO` | 8 | działa | Test: UNDO: (od razu) - after a line: the button takes it away; objects 1 → 0; Ctrl+Y brings it back |
+| 354 | 2D | Widok › Rysunek › Ponów | `REDO` | 8 | działa | Test: REDO: (od razu) - a line drawn and taken back (Ctrl+Z): the button brings it again; objects 0 → 1 |
+| 355 | 2D | Widok › Pliki › Drukuj | `PLOT` | 8 | działa | Test: PLOT: (od razu) - its window (paper, what to print, scale, preview), Anuluj; the drawing as it was, said "Rozmiar" |
+| 356 | 2D | Widok › Pliki › Zapisz DXF | `DXFOUT` | 8 | poprawione | poprawione: plik nazywał się „Untitled.dxf" – teraz „Bez nazwy.dxf" (tak samo Zapisz SVG i tytuł wydruku 2D). Test: DXFOUT: (od razu) - a line, the button; the drawing as it was, said "" |
+| 357 | 2D | Inne (wiersz poleceń) › Powiększenie na skok kółka | `ZOOMFACTOR` | 8 | działa | Test: ZOOMFACTOR: Powiększenie na skok kółka (od 3 do 100) <50> › Powiększenie na skok kółka (od 3 do 100) <30> - typed ZOOMFACTOR, 30; asked again it offers <30>; 50 put back; the drawing as it was, said "Powiększenie na skok kółka" |
+| 358 | okno | Ustawienia (każda sekcja) | `settings` | 8 | poprawione | poprawione: „Polski" przy wyborze języka liczyło się jako tekst bez tłumaczenia. Test: Więcej › Ustawienia aplikacji: Ekran, Sterowanie, Projekt, Aplikacja - each opened, its own settings shown, no English; Esc closes it |
+| 359 | okno | Przeglądarka | `browserTree` | 8 | działa | Test: Przeglądarka on the top bar: hides it and shows it again; after a box it lists "Bryły (1)" |
+| 360 | okno | Historia | `history` | 8 | działa | Test: Historia on the top bar: after a box it lists "Prostopadłościan 01"; the button again closes it |
+| 361 | okno | Zmienne (okno listy) | `varList` | 8 | działa | Test: Więcej › Zmienne, Nowa zmienna, grubosc = 5, OK; then Zmienne at the left opens the list (🗑 = 5 mm · nieużywana / / / = 5 mm · nieużywana / · nieużyw…), again closes it |
+| 362 | okno | Kalkulator | `calculator` | 8 | działa | Test: Kalkulator at the left: 2+3*4 typed, Enter: 14; × closes it |
+| 363 | okno | Koło skrótów (S) | `radial` | 8 | działa | Test: S over the model: the wheel (Szkic Utwórz › Modyfikuj › Połącz › Przekształć › Konstrukcja › Swobod…); Esc closes it |
+| 364 | okno | Edycja pasków bocznych i górnego | `barsEdit` | 8 | poprawione | poprawione: Esc nie zamykał okna (ani Obszarów roboczych, ani narzędzi wstążki) – teraz zamyka, jak inne okna; objaśnienie na dole okna było po angielsku – teraz po polsku. Test: Więcej › Dostosuj paski: the left, right and top bars, a bar of your own, how they move and look; Esc and Gotowe close it |
+| 365 | okno | Edycja wstążki | `ribbonEdit` | 8 | działa | Test: the ribbon's ✎: "Rozmieszczanie narzędzi: przeciągnij narzędzie w inne miejsc…" - the tools can be dragged, × takes one off, + adds; Gotowe ends it |
+| 366 | okno | Karty projektów | `tabs` | 8 | działa | Test: a box, + by the 3D/2D switch: a new empty project, the first one's tab beside it; its tab brings the box back; the other tab's × closes it |
+| 367 | okno | Okno projektów | `projects` | 8 | działa | Test: Plik › Otwórz…: the Projekty window (Projekty Pełny ekran Nowy projekt Otwórz plik… Importuj model Bęben Ot…); × closes it |
+| 368 | okno | Zapisz | `save` | 8 | poprawione | poprawione: plik nazywał się „Untitled.super" – teraz „Bez nazwy.super" (projekt bez nazwy, także Zapisz jako). Test: Ctrl+S: the project saved, Bez nazwy.super (2356 B) |
+| 369 | okno | Zapisz jako | `saveAs` | 8 | poprawione | poprawione: jak 368. Test: Plik › Zapisz jako…: Bez nazwy.super (1885 B) |
+| 370 | okno | Otwórz | `open` | 8 | działa | Test: Plik › Otwórz…, Otwórz plik…: the project saved by Ctrl+S picked - its box is back (1 body) |
+| 371 | okno | Importuj plik | `import` | 8 | działa | Test: Plik › Importuj plik…: an STL (a tetrahedron) picked - bodies 1 → 2 |
+| 372 | okno | Eksport STEP | `export-step` | 8 | poprawione | poprawione: plik nazywał się „Untitled.step" – teraz „Bez nazwy.step" (gdy w pliku jest więcej niż jedna bryła albo żadna). Test: Plik › Eksportuj › STEP: Bez nazwy.step (25818 B, ISO-10303-21) |
+| 373 | okno | Eksport STL | `export-stl` | 8 | poprawione | poprawione: jak 372 („Untitled.stl"). Test: Plik › Eksportuj › STL: Bez nazwy.stl (884 B) |
+| 374 | okno | Eksport 3MF | `export-3mf` | 8 | poprawione | poprawione: jak 372 („Untitled.3mf"). Test: Plik › Eksportuj › 3MF: Bez nazwy.3mf (6773 B, a zip) |
+| 375 | okno | Eksport DXF | `export-dxf` | 8 | działa | Test: the drawing (Więcej › BIM › Rysunki), DXF on its bar: Bez nazwy.dxf (13308 B) |
+| 376 | okno | Eksport DWG | `export-dwg` | 8 | nie dotyczy | nie dotyczy: program nie zapisuje DWG – DWG tylko się otwiera (otwartym czytnikiem LibreDWG), rysunki zapisuje się jako DXF. Test: nie dotyczy: DWG is read only (opened through the open LibreDWG reader); drawings are saved as DXF - Eksportuj has STL / STEP / 3MF / GLB / USDZ / Każda bryła osobno…, no DWG |
+| 377 | okno | Eksport SVG | `export-svg` | 8 | poprawione | poprawione: plik nazywał się „Bez nazwy - drawing.svg" – teraz „Bez nazwy - rysunek.svg" (tak samo inne pobierane pliki z dopiskiem: film poklatkowy, lista części, w AR). Test: the drawing, SVG on its bar: Bez nazwy - rysunek.svg (13466 B) |
+| 378 | okno | Eksport PDF | `export-pdf` | 8 | działa | Test: the drawing, Drukuj / PDF: its window (Drukuj × PAPIER Rozmiar ISO A3 - 297 × 420 mm ▾ Or…), Drukuj / PDF hands it to the system's print (Save as PDF there) |
+| 379 | okno | Wydruk | `print` | 8 | działa | Test: Więcej › Drukuj / Udostępnij: Drukuj / Udostępnij Gotowe do druku: wszystkie bryły (2) są zamknięte i pełne. Rozmiar: 20…; × closes it |
+| 380 | okno | Synchronizacja (tylko otwarcie okna) | `sync` | 8 | działa | Test: Plik › Synchronizacja i wysyłanie…: Synchronizacja i wysyłanie Synchronizacja między moimi urządzeniami Sparuj to ur…; closed, nothing sent |
+| 381 | okno | Aktualizacje (tylko okno) | `updates` | 8 | działa | Test: Więcej › Aktualizuj: Aktualizuj Aktualizacje z GitHuba Masz najnowszą wersję (1.10.40.0). Sprawdź akt…; closed, nothing installed |
+| 382 | okno | O programie | `about` | 8 | nie działa | nie działa (częściowo): okno, tytuł i przyciski działają i są po polsku, Esc zamyka; ale treść to README po angielsku – zapisane w DO-ZROBIENIA.md (propozycja: polski README w tym oknie). Test: Więcej › O aplikacji: O aplikacji superGeometry.app Free 3D CAD in your browser. S…; Esc closes it; its text (the README) is English: 122 passages |

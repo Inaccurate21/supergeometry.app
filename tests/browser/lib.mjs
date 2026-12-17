@@ -29,6 +29,8 @@ export async function open(o = {}) {
   page.on("console", (m) => {
     if (m.type() === "error") errors.push(`console.error: ${m.text()}`);
   });
+  // (A script before the app's own: the browser made like another one - say, one with no system "Save as" window.)
+  if (o.init) await context.addInitScript(o.init);
   if (o.storage) await context.addInitScript((s) => { for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); }, o.storage);
   await page.goto(o.url ?? URL, { waitUntil: "load" });
   return { browser, context, page, errors };

@@ -2,12 +2,13 @@
 // An exported file is named after the body in it, where there is one.
 import { exportBodies, exportName } from "../src/doc/exportName";
 import { check, done } from "./kit";
+import { tr } from "../src/i18n";
 
 const B = [{ id: "a", name: "Body 1" }, { id: "b", name: "Body 2" }];
 check("no project name, one body picked of two, named Lid: Lid", exportName("Untitled", B, { a: "Lid" }, ["a"]) === "Lid");
 check("...not named: Body 2", exportName("Untitled", B, {}, ["b"]) === "Body 2");
 check("no project name, the only body: its name", exportName("Untitled", [B[0]], { a: "Bracket" }) === "Bracket");
-check("no project name, both bodies in one file: Untitled", exportName("Untitled", B, { a: "Lid" }) === "Untitled");
+check("no project name, both bodies in one file: Untitled (in the user's language)", exportName("Untitled", B, { a: "Lid" }) === tr("Untitled"));
 check("a project called Box, one body picked of two: Box - Lid", exportName("Box", B, { a: "Lid" }, ["a"]) === "Box - Lid");
 check("...its only body, never named: Box", exportName("Box", [B[0]], {}) === "Box");
 check("...its only body, named: Box - Lid", exportName("Box", [B[0]], { a: "Lid" }) === "Box - Lid");
@@ -18,7 +19,7 @@ check("a backslash in a body's name: a dash", exportName("", [B[0]], { a: "A\\B"
 check("a project called Lid 1/2, both bodies: Lid 1-2", exportName("Lid 1/2", B, {}) === "Lid 1-2", exportName("Lid 1/2", B, {}));
 check("...one body of it: Lid 1-2 - Top", exportName("Lid 1/2", B, { a: "Top" }, ["a"]) === "Lid 1-2 - Top");
 check("the project's own file (no bodies given): Part A-B", exportName("Part A:B", [], {}) === "Part A-B");
-check("no bodies at all: the project's name", exportName("Box", [], {}) === "Box" && exportName("", [], {}) === "Untitled");
+check("no bodies at all: the project's name", exportName("Box", [], {}) === "Box" && exportName("", [], {}) === tr("Untitled"));
 
 // The bodies an export takes (STL and STEP took hidden bodies when none were picked; the other formats did not).
 const hid = (id: string) => id === "b";
@@ -47,7 +48,7 @@ check("every body hidden, nothing picked: nothing to export", exportBodies(B, []
   // A download named after the project and what it is: the name cleaned first (joined first, "???" gave "- timelapse").
   const { projectFileName } = await import("../src/doc/exportName");
   const got = [projectFileName("???", "timelapse"), projectFileName("Lid 1/2", "parts list"), projectFileName("...", "in AR", " "), projectFileName("Box", "3 bodies")];
-  check("downloads of a project called ???: Untitled - timelapse; Lid 1/2: Lid 1-2 - parts list", JSON.stringify(got) === JSON.stringify(["Untitled - timelapse", "Lid 1-2 - parts list", "Untitled in AR", "Box - 3 bodies"]), got);
+  check("downloads of a project called ???: Untitled - timelapse; Lid 1/2: Lid 1-2 - parts list", JSON.stringify(got) === JSON.stringify([`${tr("Untitled")} - ${tr("timelapse")}`, `Lid 1-2 - ${tr("parts list")}`, `${tr("Untitled")} ${tr("in AR")}`, `Box - ${tr("3 bodies")}`]), got);
   check("a project opened from \".super\": Untitled; from \"Box.super\": Box", projectNameOf(".super") === "Untitled" && projectNameOf("Box.super") === "Box" && projectNameOf("Old.TESSEL") === "Old");
 }
 
