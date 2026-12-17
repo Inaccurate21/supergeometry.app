@@ -1856,11 +1856,11 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // Draft: the sides lean from the shape's own plane - both ways, each half in towards its own end (leaned as
         // one piece, the half behind the shape widened as the one in front narrowed).
         if (f.symmetric && f.draft) {
-          const half = (k: number) => drafted(basicFaceExtrusion(face.clone(), new Vector(normal).multiply(k * distance)) as Shape3D, scale(normal, k * (Math.sign(distance) || 1)), face.center.toTuple() as Vec3, f.draft!);
+          const half = (k: number) => draftedSides(face, normal, k * distance, f.draft!, () => drafted(basicFaceExtrusion(face.clone(), new Vector(normal).multiply(k * distance)) as Shape3D, scale(normal, k * (Math.sign(distance) || 1)), face.center.toTuple() as Vec3, f.draft!));
           return half(1).fuse(half(-1)) as Shape3D;
         }
         const straight = f.symmetric ? basicFaceExtrusion(face.clone().translate(scale(normal, -distance)), new Vector(normal).multiply(2 * distance)) : basicFaceExtrusion(face, new Vector(normal).multiply(distance));
-        return f.draft ? drafted(straight, scale(normal, Math.sign(distance) || 1), face.center.toTuple() as Vec3, f.draft) : straight;
+        return f.draft ? draftedSides(face, normal, distance, f.draft, () => drafted(straight, scale(normal, Math.sign(distance) || 1), face.center.toTuple() as Vec3, f.draft!)) : straight;
       });
       let solid = fuseAll(parts);
       // Up to: what goes past the face or plane is cut off.
@@ -9058,6 +9058,49 @@ function drafted(solid: Shape3D, dir: Vec3, origin: Vec3, deg: number): Shape3D 
     progress.delete();
   }
 }
+/**
+ * A shape pulled `len` along `n` with its sides leaning `deg` (as drafted() does): the kernel's draft, or, where it
+ * cannot lean a side at all (an ellipse's or a spline's: every draft of them was refused as leaning too far), the
+ * outline and its copy at the far end moved in by how far the sides lean, joined by straight lines - what the
+ * leaning sides are. A hole's outline is moved the other way and cut out.
+ */
+function draftedSides(face: Face, n: Vec3, len: number, deg: number, kernel: () => Shape3D): Shape3D {
+  try {
+    return kernel();
+  } catch (err) {
+    const plain = (e: Edge) => e.geomType === "LINE" || e.geomType === "CIRCLE";
+    if (face.edges.every(plain)) throw err;
+    const t = Math.abs(len * Math.tan((deg * Math.PI) / 180));
+    const up = scale(n, len);
+    // The outline at the far end: moved in (`shrink`) or out by t, in its plane.
+    const end = (w: Wire, shrink: boolean): Wire => {
+      if (t < 1e-9) return w.clone().translate(up) as Wire;
+      const a0 = measureArea(makeFace(w.clone()));
+      for (const s of [t, -t]) {
+        try {
+          const o = offsetFlat(w, s, "intersection", n);
+          const a = measureArea(makeFace(o.clone()));
+          if (a > 0 && (shrink ? a < a0 : a > a0)) return o.translate(up) as Wire;
+        } catch {
+          // (Moved in past its middle: nothing left that way.)
+        }
+      }
+      throw err;
+    };
+    try {
+      const outer = face.clone().outerWire();
+      let solid = loft([outer, end(outer, deg > 0)], { ruled: true }) as Shape3D;
+      for (const w of face.clone().innerWires()) solid = solid.cut(loft([w, end(w, deg < 0)], { ruled: true }) as Shape3D) as Shape3D;
+      const v = measureVolume(solid);
+      const straight = measureArea(face) * Math.abs(len);
+      if (!shapeValid(solid) || !(v > 0) || (deg > 0 ? v > straight * (1 + 1e-6) : v < straight * (1 - 1e-6))) throw err;
+      return solid;
+    } catch {
+      throw err;
+    }
+  }
+}
+
 /** Which way OpenCascade's draft angle leans (checked in tests: a positive draft narrows the far end). */
 const DRAFT_SIGN = 1;
 

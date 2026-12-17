@@ -158,5 +158,31 @@ async function faceRef(fs: Feature[], bodyId: string, pick: (c: Vec3, n: Vec3) =
   const r = await after([...block("B", 20, 20, 10), small, extrude("E", small, -1, "cut", { target: "B", extent: "through" })], "B");
   check("a smaller one: a square hole, nothing said", !r.err && near(volume(r.body), 3000, 1e-6) && !(r.r.notes ?? []).length, r.r.notes);
 }
+// A draft on an ellipse or a spline outline: its sides lean like any other (every draft of them was refused as leaning
+// too far). An ellipse 20 x 10 pulled 10 with 5 degrees: each level is the ellipse moved in by z tan 5, of area
+// A - P s + pi s^2, so the volume is h (A - P t / 2 + pi t^2 / 3); leaning out, + P t / 2.
+{
+  const el = sketch("el", XY(), [{ id: "e", kind: "ellipse", center: [0, 0], rx: 10, ry: 5, rotation: 0.3 } as never]);
+  const A = 50 * Math.PI;
+  const P = Math.PI * (45 - Math.sqrt(35 * 25));
+  const t = 10 * Math.tan((5 * Math.PI) / 180);
+  for (const [deg, sgn] of [[5, -1], [-5, 1]]) {
+    const want = 10 * (A + (sgn * P * t) / 2 + (Math.PI * t * t) / 3);
+    const r = await after([el, extrude("E", el, 10, "new", { draft: deg })], "E");
+    check(`an ellipse with a ${deg} degree draft`, !r.err && near(volume(r.body), want, want * 1e-4), { err: r.err, v: volume(r.body), want });
+  }
+  const sp = sketch("sp", XY(), [{ id: "s", kind: "spline", points: [[-10, 0], [-5, 7], [3, 9], [10, 2], [6, -8], [-4, -7]], closed: true, mode: "fit" } as never]);
+  const plain = await after([sp, extrude("E", sp, 10, "new")], "E");
+  const r = await after([sp, extrude("E", sp, 10, "new", { draft: 5 })], "E");
+  check("a spline outline with a 5 degree draft: smaller than straight", !r.err && volume(r.body) < volume(plain.body) && volume(r.body) > volume(plain.body) * 0.85, { err: r.err, v: volume(r.body), plain: volume(plain.body) });
+  // A slot of an ellipse in a block, cut with a draft: the hole narrows as it goes down.
+  const hole = sketch("eh", XY(10), [{ id: "e", kind: "ellipse", center: [10, 10], rx: 6, ry: 3, rotation: 0 } as never]);
+  const cut = await after([...block("B", 20, 20, 10), hole, extrude("C", hole, -5, "cut", { target: "B", draft: 5 })], "B");
+  const t5 = 5 * Math.tan((5 * Math.PI) / 180);
+  const P5 = Math.PI * (27 - Math.sqrt(21 * 15));
+  const want5 = 4000 - 5 * (18 * Math.PI - (P5 * t5) / 2 + (Math.PI * t5 * t5) / 3);
+  check("an ellipse pocket with a draft", !cut.err && near(volume(cut.body), want5, 0.05), { err: cut.err, v: volume(cut.body), want: want5 });
+}
+
 
 done();
