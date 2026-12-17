@@ -11,6 +11,7 @@ import { regionAt } from "./region";
 import { CONSTRUCTION_LAYER, DEFAULT_LAYER, emptyDraft, entId, type Draft2D, type Ent2D, type HatchPattern, type V2 } from "./types";
 import { Cancel, change, editable, isPoint, number, objects, point } from "./askers";
 import { MORE_COMMANDS } from "./more";
+import { tr } from "../i18n";
 
 export { Cancel };
 
@@ -2259,9 +2260,12 @@ const LAYMCH: CommandDef = {
     if (o === "Name") name = (await c.ask.text("Layer name"))?.trim() ?? "";
     else if (o && typeof o !== "string") name = o.e.layer;
     else throw new Cancel();
-    if (!c.d().layers.some((l) => l.name === name)) return c.say(`No layer named ${name}`);
+    // (By the name the layer is shown by, too: Środek is Centre.)
+    const lay = c.d().layers.find((l) => l.name === name) ?? c.d().layers.find((l) => [l.name, tr(l.name)].some((n) => n.toLowerCase() === name.toLowerCase()));
+    if (!lay) return c.say(`No layer named ${name}`);
+    name = lay.name;
     change(c, [], [], os.map((e) => ({ ...e, layer: name })));
-    c.say(`${os.length} moved to layer ${name}`);
+    c.say(`${os.length} moved to layer ${tr(name)}`);
   },
 };
 const layerAct = (name: string, label: string, hint: string, act: (d: Draft2D, layer: string) => void): CommandDef => ({

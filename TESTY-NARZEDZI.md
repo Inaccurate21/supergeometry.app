@@ -16,7 +16,7 @@ Razem: **382** pozycji, **8** partii.
 | 4 | 151–200 | działa 44, poprawione 6, nie działa 0 (`tests/browser/tools-04.real.mjs`: 50/50) | c170ffe |
 | 5 | 201–250 | działa 43, poprawione 7, nie działa 0 (`tests/browser/tools-05.real.mjs`: 50/50) | 9693891 |
 | 6 | 251–300 | działa 45, poprawione 5, nie działa 0 (`tests/browser/tools-06.real.mjs`: 50/50) | 20ca7b7 |
-| 7 | 301–350 | — | |
+| 7 | 301–350 | działa 47, poprawione 3, nie działa 0 (`tests/browser/tools-07.real.mjs`: 50/50) | — |
 | 8 | 351–382 | — | |
 
 ## Spis
@@ -323,56 +323,56 @@ Razem: **382** pozycji, **8** partii.
 | 298 | 2D | Modyfikuj › Zmień › Przerwij w punkcie | `BREAKATPOINT` | 6 | działa | Test: Przerwij w punkcie: Wybierz obiekt › Punkt przerwania - the line, where to split it; objects 1 → 2; Ctrl+Z takes it back |
 | 299 | 2D | Modyfikuj › Zmień › Połącz | `JOIN` | 6 | działa | Test: Połącz: Wybierz obiekty - two lines end to end, Enter; objects 2 → 1; Ctrl+Z takes it back |
 | 300 | 2D | Modyfikuj › Zmień › Zamknij szczeliny | `CLOSEGAPS` | 6 | działa | Test: Zamknij szczeliny: Wybierz obiekty › Szczeliny do <0.5> - two lines missing by 1, Enter, gaps up to 2 typed; the objects changed; Ctrl+Z takes it back |
-| 301 | 2D | Modyfikuj › Zmień › Rozbij | `EXPLODE` | 7 | — | |
-| 302 | 2D | Modyfikuj › Więcej › Szyk | `ARRAY` | 7 | — | |
-| 303 | 2D | Modyfikuj › Więcej › Podziel | `DIVIDE` | 7 | — | |
-| 304 | 2D | Modyfikuj › Więcej › Odmierz | `MEASURE` | 7 | — | |
-| 305 | 2D | Modyfikuj › Więcej › Usuń duplikaty | `OVERKILL` | 7 | — | |
-| 306 | 2D | Modyfikuj › Kolejność rysowania › Kolejność rysowania | `DRAWORDER` | 7 | — | |
-| 307 | 2D | Modyfikuj › Kolejność rysowania › Teksty i wymiary na wierzch | `TEXTTOFRONT` | 7 | — | |
-| 308 | 2D | Modyfikuj › Kolejność rysowania › Kreskowania pod spód | `HATCHTOBACK` | 7 | — | |
-| 309 | 2D | Modyfikuj › Grupy › Grupa | `GROUP` | 7 | — | |
-| 310 | 2D | Modyfikuj › Grupy › Rozgrupuj | `UNGROUP` | 7 | — | |
-| 311 | 2D | Modyfikuj › Grupy › Edycja grupy | `GROUPEDIT` | 7 | — | |
-| 312 | 2D | Wstaw › Odniesienie › Obraz | `IMAGEATTACH` | 7 | — | |
-| 313 | 2D | Wstaw › Odniesienie › Otwórz DXF / DWG | `DXFIN` | 7 | — | |
-| 314 | 2D | Wstaw › Zawartość › Tabela | `TABLE` | 7 | — | |
-| 315 | 2D | Opisy › Wymiary › Wymiar wyrównany | `DIMALIGNED` | 7 | — | |
-| 316 | 2D | Opisy › Wymiary › Wymiar kątowy | `DIMANGULAR` | 7 | — | |
-| 317 | 2D | Opisy › Wymiary › Wymiar promienia | `DIMRADIUS` | 7 | — | |
-| 318 | 2D | Opisy › Wymiary › Wymiar średnicy | `DIMDIAMETER` | 7 | — | |
-| 319 | 2D | Opisy › Wymiary › Wymiar długości łuku | `DIMARC` | 7 | — | |
-| 320 | 2D | Opisy › Wymiary › Wymiar współrzędnych | `DIMORDINATE` | 7 | — | |
-| 321 | 2D | Opisy › Wymiary › Wymiar łańcuchowy | `DIMCONTINUE` | 7 | — | |
-| 322 | 2D | Opisy › Wymiary › Wymiar od bazy | `DIMBASELINE` | 7 | — | |
-| 323 | 2D | Opisy › Tekst › Tekst | `TEXT` | 7 | — | |
-| 324 | 2D | Opisy › Tekst › Chmurka rewizji | `REVCLOUD` | 7 | — | |
-| 325 | 2D | Opisy › Tekst › Znajdź i zamień | `FIND` | 7 | — | |
-| 326 | 2D | Opisy › Odnośniki › Dodaj linię odniesienia | `LEADERADD` | 7 | — | |
-| 327 | 2D | Opisy › Odnośniki › Usuń linię odniesienia | `LEADERREMOVE` | 7 | — | |
-| 328 | 2D | Opisy › Środki › Znacznik środka | `CENTERMARK` | 7 | — | |
-| 329 | 2D | Opisy › Środki › Linia środkowa | `CENTERLINE` | 7 | — | |
-| 330 | 2D | Warstwy › Warstwy › Warstwy | `LAYER` | 7 | — | |
-| 331 | 2D | Warstwy › Warstwy › Ustaw warstwę obiektu jako bieżącą | `LAYMCUR` | 7 | — | |
-| 332 | 2D | Warstwy › Warstwy › Przenieś na warstwę | `LAYMCH` | 7 | — | |
-| 333 | 2D | Warstwy › Warstwy › Izoluj warstwy | `LAYISO` | 7 | — | |
-| 334 | 2D | Warstwy › Warstwy › Cofnij izolację warstw | `LAYUNISO` | 7 | — | |
-| 335 | 2D | Warstwy › Warstwy › Wyłącz warstwę | `LAYOFF` | 7 | — | |
-| 336 | 2D | Warstwy › Warstwy › Wszystkie warstwy włączone | `LAYON` | 7 | — | |
-| 337 | 2D | Warstwy › Warstwy › Zamroź warstwę | `LAYFRZ` | 7 | — | |
-| 338 | 2D | Warstwy › Warstwy › Zablokuj warstwę | `LAYLCK` | 7 | — | |
-| 339 | 2D | Warstwy › Warstwy › Odblokuj warstwę | `LAYULK` | 7 | — | |
-| 340 | 2D | Warstwy › Wygląd › Właściwości | `PROPERTIES` | 7 | — | |
-| 341 | 2D | Zapytania › Pomiar › Szybki pomiar | `QMEASURE` | 7 | — | |
-| 342 | 2D | Zapytania › Pomiar › Odległość | `DIST` | 7 | — | |
-| 343 | 2D | Zapytania › Pomiar › Zmierz promień | `MEASURERADIUS` | 7 | — | |
-| 344 | 2D | Zapytania › Pomiar › Zmierz kąt | `MEASUREANGLE` | 7 | — | |
-| 345 | 2D | Zapytania › Pomiar › Długość razem | `MEASURELENGTH` | 7 | — | |
-| 346 | 2D | Zapytania › Informacje › Pole | `AREA` | 7 | — | |
-| 347 | 2D | Zapytania › Informacje › Współrzędne punktu | `ID` | 7 | — | |
-| 348 | 2D | Zapytania › Informacje › Lista | `LIST` | 7 | — | |
-| 349 | 2D | Widok › Powiększanie › Powiększanie | `ZOOM` | 7 | — | |
-| 350 | 2D | Widok › Zaznacz › Zaznacz wszystko | `SELECTALL` | 7 | — | |
+| 301 | 2D | Modyfikuj › Zmień › Rozbij | `EXPLODE` | 7 | działa | Test: Rozbij: Wybierz obiekty - a rectangle, Enter: four lines; objects 1 → 4; Ctrl+Z takes it back |
+| 302 | 2D | Modyfikuj › Więcej › Szyk | `ARRAY` | 7 | działa | Test: Szyk: Wybierz obiekty › Rodzaj szyku › Rzędy <3> › Kolumny <4> › Odstęp wierszy <9> › Odstęp kolumn <9> › Wybierz obiekty - a circle, Enter, rectangular, the counts and spacing as they come; objects 1 → 12; Ctrl+Z takes it back |
+| 303 | 2D | Modyfikuj › Więcej › Podziel | `DIVIDE` | 7 | działa | Test: Podziel: Wybierz obiekt › Liczba odcinków <4> - the line, 4 parts typed: three points; objects 1 → 4; Ctrl+Z takes it back |
+| 304 | 2D | Modyfikuj › Więcej › Odmierz | `MEASURE` | 7 | działa | Test: Odmierz: Wybierz obiekt › Długość odcinka <10> - the line (40 long), every 10 typed: three points; objects 1 → 4; Ctrl+Z takes it back |
+| 305 | 2D | Modyfikuj › Więcej › Usuń duplikaty | `OVERKILL` | 7 | działa | Test: Usuń duplikaty: Wybierz obiekty (Enter: wszystko) - two same lines, Enter (everything); objects 2 → 1; Ctrl+Z takes it back |
+| 306 | 2D | Modyfikuj › Kolejność rysowania › Kolejność rysowania | `DRAWORDER` | 7 | działa | Test: Kolejność rysowania: Wybierz obiekty › Jak ułożyć <Przód> - the line, Enter, to the front; the objects changed; Ctrl+Z takes it back |
+| 307 | 2D | Modyfikuj › Kolejność rysowania › Teksty i wymiary na wierzch | `TEXTTOFRONT` | 7 | działa | Test: TEXTTOFRONT: (od razu) - a rectangle put over a text (draw order): the text to the front; the objects changed; Ctrl+Z takes it back |
+| 308 | 2D | Modyfikuj › Kolejność rysowania › Kreskowania pod spód | `HATCHTOBACK` | 7 | działa | Test: HATCHTOBACK: (od razu) - a hatch drawn over a line: under it; the objects changed; Ctrl+Z takes it back |
+| 309 | 2D | Modyfikuj › Grupy › Grupa | `GROUP` | 7 | działa | Test: Grupa: Zaznacz obiekty do zgrupowania › Nazwa grupy - a line and a circle, Enter, the name Para; the objects changed; Ctrl+Z takes it back |
+| 310 | 2D | Modyfikuj › Grupy › Rozgrupuj | `UNGROUP` | 7 | poprawione | poprawione: przy oknie 1600 px grupa „Grupy” na karcie Modyfikuj wychodziła poza ekran (Rozgrupuj i Edycja grupy nieosiągalne) – wstążka dopasowywała się do angielskich, krótszych nazw, zanim przyszło tłumaczenie; teraz dopasowuje się jeszcze raz po nim. Test: Rozgrupuj: Zaznacz grupy do rozbicia - the group, Enter; the objects changed; Ctrl+Z takes it back |
+| 311 | 2D | Modyfikuj › Grupy › Edycja grupy | `GROUPEDIT` | 7 | poprawione | poprawione: jak 310 – przycisk był poza ekranem. Test: Edycja grupy: Wskaż obiekt grupy › "ara" (Enter: koniec) › Nowa nazwa › "Dwa" (Enter: koniec) - the group, rename to Dwa, Enter; the objects changed; Ctrl+Z takes it back |
+| 312 | 2D | Wstaw › Odniesienie › Obraz | `IMAGEATTACH` | 7 | działa | Test: Obraz: Lewy dolny narożnik › Szerokość (drugi narożnik albo wpisz) - a picture picked in the file window, where it goes, how wide; objects 0 → 1; Ctrl+Z takes it back |
+| 313 | 2D | Wstaw › Odniesienie › Otwórz DXF / DWG | `DXFIN` | 7 | działa | Test: DXFIN: (od razu) - a DXF file (a line) picked in the file window; objects 0 → 1; Ctrl+Z takes it back |
+| 314 | 2D | Wstaw › Zawartość › Tabela | `TABLE` | 7 | działa | Test: Tabela: Kolumny <3> › Lewy górny narożnik - 3 columns, 4 rows as they come, where it goes; objects 0 → 1; Ctrl+Z takes it back |
+| 315 | 2D | Opisy › Wymiary › Wymiar wyrównany | `DIMALIGNED` | 7 | działa | Test: Wymiar wyrównany: Początek pierwszej linii pomocniczej albo kliknij obiekt (Enter: wskaż obiekt) › Początek drugiej linii pomocniczej › Położenie linii wymiarowej › Początek pierwszej linii pomocniczej albo kliknij obiekt (Enter: wskaż obiekt) - a slanted line's ends, where the dimension goes; objects 1 → 2; Ctrl+Z takes it back |
+| 316 | 2D | Opisy › Wymiary › Wymiar kątowy | `DIMANGULAR` | 7 | działa | Test: Wymiar kątowy: Wybierz linię lub łuk › Wybierz drugą linię › Położenie łuku › Wybierz linię lub łuk - two lines from a corner, where the arc goes; objects 2 → 3; Ctrl+Z takes it back |
+| 317 | 2D | Opisy › Wymiary › Wymiar promienia | `DIMRADIUS` | 7 | działa | Test: Wymiar promienia: Wybierz łuk lub okrąg › Położenie linii wymiarowej › Wybierz łuk lub okrąg - the circle, where the text goes; objects 1 → 2; Ctrl+Z takes it back |
+| 318 | 2D | Opisy › Wymiary › Wymiar średnicy | `DIMDIAMETER` | 7 | działa | Test: Wymiar średnicy: Wybierz łuk lub okrąg › Położenie linii wymiarowej › Wybierz łuk lub okrąg - the circle, where the text goes; objects 1 → 2; Ctrl+Z takes it back |
+| 319 | 2D | Opisy › Wymiary › Wymiar długości łuku | `DIMARC` | 7 | działa | Test: Wymiar długości łuku: Wybierz łuk › Położenie łuku › Wybierz łuk - an arc, where the dimension goes; objects 1 → 2; Ctrl+Z takes it back |
+| 320 | 2D | Opisy › Wymiary › Wymiar współrzędnych | `DIMORDINATE` | 7 | działa | Test: Wymiar współrzędnych: Początek (0,0) › Punkt elementu (Enter: koniec) › Koniec odnośnika › Punkt elementu (Enter: koniec) - the origin, the line's end, where the leader goes, Enter; objects 1 → 2; Ctrl+Z takes it back |
+| 321 | 2D | Opisy › Wymiary › Wymiar łańcuchowy | `DIMCONTINUE` | 7 | działa | Test: Wymiar łańcuchowy: Początek drugiej linii pomocniczej (Enter: koniec) - after a dimension: the next point, Enter; objects 2 → 3; Ctrl+Z takes it back |
+| 322 | 2D | Opisy › Wymiary › Wymiar od bazy | `DIMBASELINE` | 7 | działa | Test: Wymiar od bazy: Początek drugiej linii pomocniczej (Enter: koniec) - after a dimension: the next point, Enter; objects 2 → 3; Ctrl+Z takes it back |
+| 323 | 2D | Opisy › Tekst › Tekst | `TEXT` | 7 | działa | Test: Tekst: Punkt początkowy (left, 2.5) › Tekst (Enter w pustej linii: koniec) › Punkt początkowy (left, 2.5) - where, AB, Enter on an empty line; objects 0 → 1; Ctrl+Z takes it back |
+| 324 | 2D | Opisy › Tekst › Chmurka rewizji | `REVCLOUD` | 7 | działa | Test: Chmurka rewizji: Pierwszy narożnik › Przeciwległy narożnik › Pierwszy narożnik - two corners; objects 0 → 1; Ctrl+Z takes it back |
+| 325 | 2D | Opisy › Tekst › Znajdź i zamień | `FIND` | 7 | działa | Test: Znajdź i zamień: Znajdź › Zastąp - AB found, CD typed for it; the objects changed; Ctrl+Z takes it back |
+| 326 | 2D | Opisy › Odnośniki › Dodaj linię odniesienia | `LEADERADD` | 7 | działa | Test: Dodaj linię odniesienia: Wskaż odnośnik › Grot strzałki (Enter: koniec) - the leader, another arrow point, Enter; the objects changed; Ctrl+Z takes it back |
+| 327 | 2D | Opisy › Odnośniki › Usuń linię odniesienia | `LEADERREMOVE` | 7 | działa | Test: Usuń linię odniesienia: Wskaż odnośnik › Strzałka do usunięcia (Enter: koniec) › Wskaż odnośnik - the leader, the second arrow, Enter; the objects changed; Ctrl+Z takes it back |
+| 328 | 2D | Opisy › Środki › Znacznik środka | `CENTERMARK` | 7 | działa | Test: Znacznik środka: Okręgi i łuki - the circle, Enter; objects 1 → 3; Ctrl+Z takes it back |
+| 329 | 2D | Opisy › Środki › Linia środkowa | `CENTERLINE` | 7 | działa | Test: Linia środkowa: Pierwsza linia › Druga linia › Pierwsza linia - two lines side by side; objects 2 → 3; Ctrl+Z takes it back |
+| 330 | 2D | Warstwy › Warstwy › Warstwy | `LAYER` | 7 | działa | Test: LAYER: (od razu) - the layers' list opened; the drawing as it was, said "Kontury" |
+| 331 | 2D | Warstwy › Warstwy › Ustaw warstwę obiektu jako bieżącą | `LAYMCUR` | 7 | działa | Test: Ustaw warstwę obiektu jako bieżącą: Wybierz obiekt, którego warstwa stanie się bieżącą - the line on Środek: Środek is current; the objects changed; Ctrl+Z takes it back |
+| 332 | 2D | Warstwy › Warstwy › Przenieś na warstwę | `LAYMCH` | 7 | poprawione | poprawione: wpisana nazwa warstwy tak, jak ją widać (np. „Środek”) dawała „Brak warstwy o nazwie Środek” – teraz przyjmowana jest też nazwa pokazywana po polsku, bez względu na wielkość liter. Test: Przenieś na warstwę: Wybierz obiekty › Obiekt na warstwie docelowej - the line on 0, Enter, the one on Środek; the objects changed; Ctrl+Z takes it back |
+| 333 | 2D | Warstwy › Warstwy › Izoluj warstwy | `LAYISO` | 7 | działa | Test: Izoluj warstwy: Wybierz obiekty - the line on Środek, Enter: only Środek shown; objects 2 → 1; Ctrl+Z takes it back |
+| 334 | 2D | Warstwy › Warstwy › Cofnij izolację warstw | `LAYUNISO` | 7 | działa | Test: LAYUNISO: (od razu) - after Środek was isolated: all back; objects 1 → 2; Ctrl+Z takes it back |
+| 335 | 2D | Warstwy › Warstwy › Wyłącz warstwę | `LAYOFF` | 7 | działa | Test: Wyłącz warstwę: Wybierz obiekt na warstwie (Enter: koniec) - the line on Środek: Środek off; objects 2 → 1; Ctrl+Z takes it back |
+| 336 | 2D | Warstwy › Warstwy › Wszystkie warstwy włączone | `LAYON` | 7 | działa | Test: LAYON: (od razu) - after Środek was turned off: all on; objects 1 → 2; Ctrl+Z takes it back |
+| 337 | 2D | Warstwy › Warstwy › Zamroź warstwę | `LAYFRZ` | 7 | działa | Test: Zamroź warstwę: Wybierz obiekt na warstwie (Enter: koniec) - the line on Środek: Środek frozen; objects 2 → 1; Ctrl+Z takes it back |
+| 338 | 2D | Warstwy › Warstwy › Zablokuj warstwę | `LAYLCK` | 7 | działa | Test: Zablokuj warstwę: Wybierz obiekt na warstwie (Enter: koniec) - the line on Środek: Środek locked; the objects changed; Ctrl+Z takes it back |
+| 339 | 2D | Warstwy › Warstwy › Odblokuj warstwę | `LAYULK` | 7 | działa | Test: Odblokuj warstwę: Wybierz obiekt na warstwie (Enter: koniec) - after Środek was locked: its line, Enter; the objects changed; Ctrl+Z takes it back |
+| 340 | 2D | Warstwy › Wygląd › Właściwości | `PROPERTIES` | 7 | działa | Test: PROPERTIES: (od razu) - its panel, the line clicked: its properties shown; the drawing as it was, said "Linia Warstwa 0 Kolor JakWarstwa Rodzaj linii JakWarstwa Grubość linii JakWarstwa" |
+| 341 | 2D | Zapytania › Pomiar › Szybki pomiar | `QMEASURE` | 7 | działa | Test: Szybki pomiar: Prowadź nad obiektami (klik: zapisz, Enter lub Esc: koniec) - the line clicked: its length 40; the drawing as it was, said "40" |
+| 342 | 2D | Zapytania › Pomiar › Odległość | `DIST` | 7 | działa | Test: Odległość: Pierwszy punkt › Drugi punkt - two points 30 and 40 apart: 50; the drawing as it was, said "50" |
+| 343 | 2D | Zapytania › Pomiar › Zmierz promień | `MEASURERADIUS` | 7 | działa | Test: Zmierz promień: Wybierz łuk lub okrąg - a circle of radius 10; the drawing as it was, said "10" |
+| 344 | 2D | Zapytania › Pomiar › Zmierz kąt | `MEASUREANGLE` | 7 | działa | Test: Zmierz kąt: Wskaż linię (Enter: trzy punkty) › Wybierz drugą linię - two lines at a right angle: 90; the drawing as it was, said "90" |
+| 345 | 2D | Zapytania › Pomiar › Długość razem | `MEASURELENGTH` | 7 | działa | Test: Długość razem: Zaznacz obiekty do zsumowania - lines 40 and 20 long: 60; the drawing as it was, said "60" |
+| 346 | 2D | Zapytania › Informacje › Pole | `AREA` | 7 | działa | Test: Pole: Pierwszy narożnik › Wybierz zamknięty obiekt - a 40×30 rectangle: 1200; the drawing as it was, said "1200" |
+| 347 | 2D | Zapytania › Informacje › Współrzędne punktu | `ID` | 7 | działa | Test: Współrzędne punktu: Punkt - a click at (20, 30); the drawing as it was, said "20, Y = 30" |
+| 348 | 2D | Zapytania › Informacje › Lista | `LIST` | 7 | działa | Test: Lista: Wybierz obiekty - the line, Enter: what it is, 40 long; the drawing as it was, said "40" |
+| 349 | 2D | Widok › Powiększanie › Powiększanie | `ZOOM` | 7 | działa | Test: Powiększanie: Pierwszy narożnik okna - All: the whole drawing in view; the drawing as it was, said "X" |
+| 350 | 2D | Widok › Zaznacz › Zaznacz wszystko | `SELECTALL` | 7 | działa | Test: SELECTALL: (od razu) - everything picked; the drawing as it was, said "2" |
 | 351 | 2D | Widok › Zaznacz › Zaznacz podobne | `SELECTSIMILAR` | 8 | — | |
 | 352 | 2D | Widok › Rysunek › Jednostki i style | `UNITS` | 8 | — | |
 | 353 | 2D | Widok › Rysunek › Cofnij | `UNDO` | 8 | — | |

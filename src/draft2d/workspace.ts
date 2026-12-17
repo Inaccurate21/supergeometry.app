@@ -2785,6 +2785,8 @@ export function openDraft2D(app: AppContext): void {
     });
     ribbon.append(tabs, body);
     fitRibbon();
+    // (Again once the names are in the user's language - put in after this, and often longer.)
+    setTimeout(() => back.isConnected && fitRibbon(), 0);
   };
   const renderTools = () => {
     toolBtns.clear();
