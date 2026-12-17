@@ -146,4 +146,16 @@ for (const [name, B, known, left = 1] of tools) {
   say(g.errors.length === 1 && /hair-thin/.test(g.errors[0]) && near(g.vol.A, 1e9, 1e-12), "a 0.01 mm cube joined at a 1000 mm cube's corner: refused, nothing taken from the big cube", `${g.errors.join(" | ")} ${g.vol.A}`);
 }
 
+{
+  // A half rod (radius 5, 12 long) mirrored to a copy across its flat side, then the half joined with the copy:
+  // one whole rod, whichever is picked first. (The first way was refused as damaging the body.)
+  const arc = { id: "ha", kind: "arc", a: [5, 0], m: [0, 5], b: [-5, 0] } as never;
+  const half = sketch("hs", XY(), [arc, poly("hl", [[-5, 0], [5, 0]], false)]);
+  const mirrored = [half, extrude("H", half, 12), { id: "M", name: "M", type: "transform", bodies: ["H"], copy: true, op: { kind: "mirror", plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 1, 0] } } } as Feature];
+  for (const [target, tool] of [["H", "M:H:0"], ["M:H:0", "H"]]) {
+    const g = await build([...mirrored, { id: "op", name: "op", type: "boolean", op: "union", target, tools: [tool] } as Feature]);
+    say(!g.errors.length && !g.unsound.length && near(g.vol[target], Math.PI * 25 * 12, 1e-9), `a half rod joined with its mirror image, ${target} first: one whole rod`, `${g.errors.join(" | ")} ${g.unsound} ${g.vol[target]}`);
+  }
+}
+
 done();

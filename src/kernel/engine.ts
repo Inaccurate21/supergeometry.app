@@ -83,7 +83,7 @@ import { isLoop, LOOP, loopKeyLines, loopParent, loopPlanes } from "../sketch/lo
 import { isKernelError, kernelRefusal, kernelWords, letGo, seen } from "./kernelErrors";
 
 import { coneOf, cylinderOf, deleteFace,
- deleteFaces as deleteBodyFaces, editNotes, enclosedFaces, freeformFace, sameSizesAgain, sheetFace, sheetFaces, hasBlends, inFlatFace, looseBox, offsetFace, onFace as pointOnFace, planeOf, replaceFacePlane, CLOSES, SIDES_MEET, sizeOf, unify } from "./faceEdit";
+ deleteFaces as deleteBodyFaces, editNotes, enclosedFaces, freeformFace, sameSizesAgain, sheetFace, sheetFaces, hasBlends, inFlatFace, looseBox, offsetFace, onFace as pointOnFace, planeOf, replaceFacePlane, CLOSES, SIDES_MEET, roundsMeet, sizeOf, unify } from "./faceEdit";
 import { threadDepth } from "./threads";
 import { faceMiddle, holeCutter, holeFault, roundCentre } from "./hole";
 import { bossFault, bossOn, bossOverhangs, lipFault, lipOn, offsetFlat, outlinesAsBefore, ribFault, ribOn, snapFault, snapOn } from "./enclosure";
@@ -3758,7 +3758,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           throw new Error("One of these is an open surface (e.g. a freeform with a hole), not a solid. Close it first: tap an edge of the hole → Fill hole, or give it a Thickness - then Union.");
         const before = f.op === "union" ? solids(target) + solids(tool) : 0;
         const prev = target;
-        target = f.op === "union" ? target.fuse(tool) : f.op === "subtract" ? target.cut(tool) : target.intersect(tool);
+        target = f.op === "union" ? tidiedAgain("fuse", target, tool, target.fuse(tool)) : f.op === "subtract" ? tidiedAgain("cut", target, tool, target.cut(tool)) : target.intersect(tool);
         if (!each) {
           tried.push([prev, tool, target]);
           looked = false;
@@ -9062,13 +9062,26 @@ function holeCopiesThroughAll(body: Shape3D, face: Face, c: Vec3, a: Vec3, place
  * the faces apart where it cannot merge them.)
  */
 function addOrCut(op: "fuse" | "cut", a: Shape3D, b: Shape3D): Shape3D {
+  let made: Shape3D;
   try {
-    return (op === "fuse" ? a.fuse(b) : a.cut(b)) as Shape3D;
+    made = (op === "fuse" ? a.fuse(b) : a.cut(b)) as Shape3D;
   } catch (err) {
     if (isFault(err)) throw err;
     const raw = (op === "fuse" ? a.fuse(b, { simplify: false } as never) : a.cut(b, { simplify: false } as never)) as Shape3D;
     return unify(raw);
   }
+  return tidiedAgain(op, a, b, made);
+}
+
+/**
+ * `made`, the kernel's join or cut of `a` and `b`, or the same made again and merged the careful way where the
+ * kernel's merge made a broken body without a word (a half rod joined to its mirror image: a third of the rod, its
+ * faces not meeting up). Looked at only where round faces of the two lie on one cylinder.
+ */
+function tidiedAgain(op: "fuse" | "cut", a: Shape3D, b: Shape3D, made: Shape3D): Shape3D {
+  if (!roundsMeet(a, b) || shapeValid(made) || !shapeValid(a) || !shapeValid(b)) return made;
+  const again = unify((op === "fuse" ? a.fuse(b, { simplify: false } as never) : a.cut(b, { simplify: false } as never)) as Shape3D);
+  return shapeValid(again) ? again : made;
 }
 
 /**

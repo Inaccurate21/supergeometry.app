@@ -2081,6 +2081,32 @@ function opposedRounds(body: Shape3D): Edge["wrapped"][] {
   return out;
 }
 
+/**
+ * Whether a round face of `b` lies on the same cylinder as one of `a` (same axis line, same radius): a join or cut of
+ * the two may merge them, the way that can go wrong (see opposedRounds).
+ */
+export function roundsMeet(a: Shape3D, b: Shape3D): boolean {
+  const oc = getOC();
+  const rounds = (s: Shape3D) => {
+    const out: { c: Vec3; a: Vec3; r: number }[] = [];
+    for (const f of s.faces) {
+      if (f.geomType !== "CYLINDRE") continue;
+      const ad = new oc.BRepAdaptor_Surface(f.wrapped, true);
+      const cy = ad.Cylinder();
+      const pos = cy.Position();
+      const loc = pos.Location(), d = pos.Direction();
+      out.push({ c: [loc.X(), loc.Y(), loc.Z()], a: [d.X(), d.Y(), d.Z()], r: cy.Radius() });
+      for (const h of [d, loc, pos, cy, ad]) h.delete();
+    }
+    return out;
+  };
+  const rb = rounds(b);
+  if (!rb.length) return false;
+  const ra = rounds(a);
+  const size = Math.max(sizeOf(a), sizeOf(b));
+  return ra.some((p) => rb.some((q) => Math.abs(p.r - q.r) <= size * 1e-7 && Math.abs(dot(p.a, q.a)) >= 1 - 1e-9 && len(sub(sub(q.c, p.c), scale(p.a, dot(sub(q.c, p.c), p.a)))) <= size * 1e-7));
+}
+
 export function unify(body: Shape3D, size?: number, loose?: { linear: number; angular: number }): Shape3D {
   if (!opposedRounds(body).length) return unifyOnce(body, size, loose, false);
   // (The merge spoils the shape it is given: a copy kept to start again from.)
