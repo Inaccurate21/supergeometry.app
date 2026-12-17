@@ -33,6 +33,21 @@ const cases: [string, any[], string][] = [
   ["revolve round an axis square to the shape (drawn on the floor, axis up Z)", [sk("f", [{ id: "r", kind: "rect", center: [20, 0], w: 10, h: 10, rotation: 0 }]), { id: "v", name: "R", type: "revolve", source: { kind: "profile", sketch: "f", regions: [{ c: [20, 0], a: 100 }] }, axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, angle: 90, mode: "new" }], "square to the shape's plane"],
   ["thread pitch 0.05", [...cyl, { id: "th", name: "Th", type: "thread", face: side, pitch: 0.05 }], "too fine"],
   ["thread pitch 0", [...cyl, { id: "th", name: "Th", type: "thread", face: side, pitch: 0 }], "more than 0"],
+  // Numbers that cannot be built, from a formula, a typo or a file: said in words naming the number, at once. (They
+  // broke the engine down, never finished, or got the kernel's own "could not compute".)
+  ["a round 0.000000000000001 on a block's edge", [...box, { id: "f", name: "F", type: "fillet", edges: [{ body: "b", mid: [0, -15, 20], dir: [1, 0, 0], length: 40 }], radius: 1e-15 }], "radius is too small to build"],
+  ["a round 0.000002 on a block's edge works", [...box, { id: "f", name: "F", type: "fillet", edges: [{ body: "b", mid: [0, -15, 20], dir: [1, 0, 0], length: 40 }], radius: 2e-6 }], ""],
+  ["shell of infinite thickness", [...box, { id: "h", name: "H", type: "shell", body: "b", faces: [{ body: "b", center: [0, 0, 20], normal: [0, 0, 1], area: 1200 }], thickness: Infinity }], "thickness is not a number"],
+  ["a hollow box shelled again 1e15 thick", [...box, { id: "h", name: "H", type: "shell", body: "b", faces: [{ body: "b", center: [0, 0, 20], normal: [0, 0, 1], area: 1200 }], thickness: 2 }, { id: "h2", name: "H2", type: "shell", body: "b", faces: [], thickness: 1e15 }], "thickness of 10 km or more"],
+  ["thicken a cylinder's top 1e15", [...cyl, { id: "k", name: "K", type: "thicken", body: "y", faces: [{ body: "y", center: [0, 0, 30], normal: [0, 0, 1], area: 314.159 }], thickness: 1e15 }], "thickness of 10 km or more"],
+  ["subtract with a clearance of 1e15", [...box, ...cyl.map((f: any) => (f.type === "sketch" ? { ...f, plane: { ...XY, origin: [0, 0, 10] } } : f)), { id: "c", name: "C", type: "boolean", op: "subtract", target: "b", tools: ["y"], clearance: 1e15 }], "clearance of 10 km or more"],
+  ["revolve by an angle that is not a number", rev(5).map((f: any) => (f.type === "revolve" ? { ...f, angle: NaN } : f)), "angle is not a number"],
+  ["scale by a factor that is not a number", [...box, T({ kind: "scale", center: [0, 0, 0], factor: NaN })], "scale is not a number"],
+  ["turn by an infinite angle", [...box, T({ kind: "move", translate: [0, 0, 0], rotate: { origin: [-10, 0, 0], axis: [0, 0, 1], angle: Infinity } })], "angle is not a number"],
+  ["move a face 1e9 mm", [...box, { id: "m", name: "M", type: "moveFace", face: { body: "b", center: [0, 0, 20], normal: [0, 0, 1], area: 1200 }, translate: [0, 0, 1e9] }], "move of 10 km or more"],
+  ["a hole 0.000000001 across", [...box, { id: "o", name: "O", type: "hole", face: { body: "b", center: [0, 0, 20], normal: [0, 0, 1], area: 1200 }, at: [0, 0, 20], diameter: 1e-9, through: true, depth: 0, head: "none", headDiameter: 0, headDepth: 0 }], "diameter is too small to build"],
+  ["a snap hook's arm 0.000000001 long", [...box, { id: "n", name: "N", type: "snap", face: { body: "b", center: [0, 0, 20], normal: [0, 0, 1], area: 1200 }, at: [0, 0, 20], kind: "hook", length: 1e-9, width: 5, thickness: 1.6, overhang: 1.2, hookHeight: 2, angle: 0, clearance: 0.2 }], "arm's length is too small to build"],
+  ["wrap sunk an infinite depth", [...cyl, sk("w", [{ id: "q", kind: "rect", center: [0, 15], w: 6, h: 6, rotation: 0 }], { origin: [0, -10, 0], xDir: [1, 0, 0], normal: [0, -1, 0] }), { id: "w", name: "W", type: "wrap", source: { kind: "profile", sketch: "w", regions: [{ c: [0, 15], a: 36 }] }, face: side, height: -Infinity }], "height is not a number"],
 ];
 
 let failed = 0;

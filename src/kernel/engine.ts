@@ -510,6 +510,72 @@ function damaged(v: unknown, key = "", depth = 0): boolean {
 }
 const DAMAGED_TEXT = "This step's saved values are damaged or incomplete - open it and set them again, or delete it";
 
+/** What a step's numbers are called in its panel (by the step's type and where the number is in it). */
+const NUMBER_NAMES: Record<string, string> = {
+  "fillet.radius": "radius", "fillet.radius2": "end radius", "fillet.setback": "setback",
+  "chamfer.radius": "distance", "chamfer.distance2": "second distance",
+  "shell.thickness": "thickness", "thicken.thickness": "thickness", "freeform.thickness": "thickness",
+  "hole.diameter": "diameter", "hole.depth": "depth", "hole.headDiameter": "head's diameter", "hole.headDepth": "head's depth",
+  "boss.diameter": "diameter", "boss.height": "height", "boss.hole": "hole's diameter", "boss.holeDepth": "hole's depth",
+  "boss.ribs": "number of ribs", "boss.ribThickness": "ribs' thickness", "boss.ribReach": "ribs' length", "boss.ribAngle": "ribs' angle",
+  "snap.length": "arm's length", "snap.width": "width", "snap.thickness": "arm's thickness", "snap.overhang": "overhang",
+  "snap.hookHeight": "hook's height", "snap.angle": "angle", "snap.clearance": "clearance",
+  "lip.width": "width", "lip.height": "height", "lip.clearance": "clearance",
+  "rib.thickness": "thickness", "rib.height": "height",
+  "connect.bulge": "bulge", "connect.size": "size",
+  "thread.pitch": "pitch", "thread.starts": "number of starts",
+  "wrap.height": "height",
+  "revolve.angle": "angle", "revolve.travel": "travel",
+  "sweep.scale": "end size", "sweep.twist": "twist",
+  "loft.startWeight": "start's pull", "loft.endWeight": "end's pull",
+  "boolean.clearance": "clearance",
+  "plane.offset": "offset",
+  "moveFace.scale": "scale", "moveFace.rotate.angle": "angle",
+  "transform.op.angle": "angle", "transform.op.rotate.angle": "angle", "transform.op.factor": "scale",
+  "transform.op.spacing": "spacing", "transform.op.count": "count",
+};
+/** Sizes that must be more than nothing: under a millionth of a mm the kernel cannot tell them from none. */
+const SIZE_NUMBERS = new Set(["fillet.radius", "chamfer.radius", "hole.diameter", "boss.diameter", "boss.height", "rib.thickness", "rib.height", "lip.width", "lip.height", "wrap.height", "shell.thickness", "thicken.thickness", "thread.pitch"]);
+const HOOK_SIZES = new Set(["snap.length", "snap.width", "snap.thickness", "snap.overhang", "snap.hookHeight"]);
+
+/**
+ * A step's numbers that cannot be built, said in words that name the number before the kernel is given them: one
+ * that is not a number at all (infinite, or "not a number" from a formula or a file), a size too small to tell from
+ * none, or a move or a wall more than 10 km. (They broke the engine down, never finished, or came back as the
+ * kernel's own "could not compute".) Extrude steps check their own.
+ */
+function numbersWrong(f: Feature): string | undefined {
+  if (f.type === "extrude") return undefined;
+  const name = (path: string) => NUMBER_NAMES[`${f.type}.${path}`];
+  const notNumber = (v: unknown, path: string, depth: number): string | undefined => {
+    if (typeof v === "number") return Number.isFinite(v) ? undefined : path;
+    if (!v || typeof v !== "object" || Array.isArray(v) || depth > 2) return undefined;
+    for (const [k, x] of Object.entries(v)) {
+      if (depth === 0 && (k === "gen" || k === "data" || k === "log" || k === "cage")) continue;
+      const p = notNumber(x, path ? `${path}.${k}` : k, depth + 1);
+      if (p) return p;
+    }
+    return undefined;
+  };
+  const bad = notNumber(f, "", 0);
+  if (bad !== undefined) {
+    const n = name(bad);
+    return n ? `The ${n} is not a number that can be built - set it again` : "One of this step's values is not a number that can be built - open it and set it again";
+  }
+  for (const [k, v] of Object.entries(f)) {
+    if (typeof v !== "number") continue;
+    const key = `${f.type}.${k}`;
+    if ((SIZE_NUMBERS.has(key) || (f.type === "snap" && f.kind === "hook" && HOOK_SIZES.has(key))) && v !== 0 && Math.abs(v) < 1e-6)
+      return `The ${name(k)} is too small to build (under a millionth of a mm) - make it bigger`;
+  }
+  const far = (what: string) => `A ${what} of 10 km or more can't be built - check its value (a typo?)`;
+  if ((f.type === "shell" || f.type === "thicken") && Math.abs(f.thickness) >= MAX_REACH) return far("thickness");
+  if (f.type === "boolean" && (f.clearance ?? 0) >= MAX_REACH) return far("clearance");
+  if (f.type === "moveFace" && Array.isArray(f.translate) && len(f.translate) >= MAX_REACH) return far("move");
+  if (f.type === "replaceFace" && f.face?.center && f.plane?.origin && f.plane.normal && Math.abs(dot(sub(f.plane.origin, f.face.center), norm(f.plane.normal))) >= MAX_REACH) return far("move");
+  return undefined;
+}
+
 /** A face pushed out past where its sides end (see the extrude of a face). */
 const PAST_SIDES = "past its sides";
 /** A face moved on its own that broke the body (said so if no straight push can be made instead). */
@@ -1327,6 +1393,8 @@ async function run(features: Feature[], saved = false) {
           if (crashed.has(key)) throw new Error(crashed.get(key));
           if (refusedIds.has(f.id)) throw new Error(stuckIds.has(f.id) ? stuckText(f) : faultText(f, ctx));
           if (damaged(f)) throw new Error(DAMAGED_TEXT);
+          const wrong = numbersWrong(f);
+          if (wrong) throw new Error(wrong);
           reading = reads;
           const touched = touchedBodies(f, ctx);
           // An edit works on copies of the bodies it may touch: OpenCascade is
