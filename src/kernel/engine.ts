@@ -1341,6 +1341,7 @@ async function run(features: Feature[], saved = false) {
   const sides = featureLinks(features);
   linkedSides = sides;
   switchedOff = new Set(features.filter((f) => f.suppressed).map((f) => f.id));
+  failedNow = new Map();
   const off = [...switchedOff].sort().join();
   // The steps as last rebuilt (by step, wherever in the list they are now).
   const before = new Map<string, CacheEntry>();
@@ -1637,6 +1638,7 @@ async function run(features: Feature[], saved = false) {
     else threadsScaled.delete(f.id);
     if (entry.origin) origins.set(f.id, entry.origin);
     if (entry.error) errors.push({ featureId: f.id, message: entry.error, ...(entry.edges ? { edges: entry.edges } : {}) });
+    if (entry.error) failedNow.set(f.id, f.name || f.id);
     if (entry.note && !entry.error) notes.push({ featureId: f.id, message: entry.note, ...(entry.edges ? { edges: entry.edges } : {}) });
     ctx = entry.ctx;
     next.push(entry);
@@ -7915,6 +7917,8 @@ function deleteVertex(body: Shape3D, at: Vec3): Shape3D {
 
 /** Steps switched off in this rebuild (a step made from one says so, not "deleted"). */
 let switchedOff = new Set<string>();
+/** The steps of this build so far that could not be built: id to name. */
+let failedNow = new Map<string, string>();
 const noSketch = (id: string) => new Error(switchedOff.has(id) ? "Its sketch is switched off - turn it back on in History" : "Its sketch was deleted");
 
 /** Faces (with their outward normal) for a profile or a body face. */
@@ -8264,6 +8268,10 @@ function combine(id: string, mode: string, target: string | undefined, solid: Sh
   // made: it acts on what it runs into, as when none is named, and says so. (It was refused - "A body it uses no
   // longer exists" - with the body it stands on right there: an Add of rings onto a bracelet's bar.)
   if (target && !ctx.bodies.has(target) && m !== "new") {
+    // (Never made, its step failed in this build: it waits on that step. It said a later step had used the body up,
+    // and was built as a body of its own.)
+    const failed = madeOff(target) ? undefined : madeByFailed([target]);
+    if (failed) throw new Error(waitsOn("The body it goes on is", failed));
     editNotes.push(madeOff(target) ? TARGET_OFF : TARGET_GONE);
     target = undefined;
   }
@@ -9830,7 +9838,10 @@ function followFace(f: SketchFeature, bodies: Bodies): PlaneDef {
   const body = bodies.get(ref.body);
   if (!body) {
     // (Its whole body switched off or gone: said as a face that is gone is - it stayed where it was quietly.)
+    const failed = madeByFailed([ref.body, ref.step]);
     if (switchedOff.has(ref.body) || (ref.step && switchedOff.has(ref.step))) editNotes.push("The face this sketch was drawn on was made by a step that is switched off: it stays where it was until that step is back on.");
+    // (Its body's step failed in this build: picking another face was asked for, which would leave it there.)
+    else if (failed) editNotes.push(`The face this sketch was drawn on is made by "${failed}", which could not be built: it stays where it was until that step builds.`);
     else editNotes.push("The face this sketch was drawn on is gone: it stays where it was. Tap it and pick a face to move it onto one.");
     return f.plane;
   }
@@ -10506,7 +10517,7 @@ function resolveFace(body: Shape3D, ref: FaceRef, only?: (f: Face) => boolean): 
     if (near) return near.face;
     const twin = pushedTwin(faces, ref, size, only);
     if (twin) return twin;
-    throw new Error(switchedOff.has(ref.step!) ? FACE_OFF : FACE_GONE);
+    throw new Error(switchedOff.has(ref.step!) ? FACE_OFF : madeByFailed([ref.step]) ? waitsOn("The face it was built on is", madeByFailed([ref.step])!) : FACE_GONE);
   }
   // The one made from the same sketch curve, if that can be told: wherever it
   // is now. (Cut in two since: the nearer piece, below.)
@@ -10778,7 +10789,7 @@ function resolveEdge(body: Shape3D, ref: EdgeRef, rounding = false): Edge {
     // pieces). Still there if an edge runs through where it was, the same way.
     const there = edgeByPlace(table, ref, refDir, seams);
     if (there) return there;
-    throw new Error(ref.steps!.some((st) => switchedOff.has(st)) ? EDGE_OFF : EDGE_GONE);
+    throw new Error(ref.steps!.some((st) => switchedOff.has(st)) ? EDGE_OFF : madeByFailed(ref.steps!) ? waitsOn("An edge it was built on is", madeByFailed(ref.steps!)!) : EDGE_GONE);
   }
   // The one between the same two faces (by the sketch curves they came from), wherever it is now.
   const origins = steps && ref.curves ? edgeOrigins(body) : undefined;
@@ -10815,7 +10826,7 @@ function resolveEdge(body: Shape3D, ref: EdgeRef, rounding = false): Edge {
     const fo = faceOrigins(body)!;
     const loose = (c: string) => c.replace(CAP_NAME, "$1");
     const there = new Set(fo.map((o, i) => (o === undefined ? "" : loose(`${fs[i]}|${o}`))));
-    if (curves!.every((c) => there.has(loose(c)))) throw new Error(ref.steps!.some((st) => switchedOff.has(st)) ? EDGE_OFF : EDGE_GONE);
+    if (curves!.every((c) => there.has(loose(c)))) throw new Error(ref.steps!.some((st) => switchedOff.has(st)) ? EDGE_OFF : madeByFailed(ref.steps!) ? waitsOn("An edge it was built on is", madeByFailed(ref.steps!)!) : EDGE_GONE);
   }
   if (same.length === 1) return same[0];
   // Nor, looked for by place, an edge of the other end of the same step: the near end's for the far end's.
@@ -12090,7 +12101,19 @@ function bodyList(ids: string[], bodies: Bodies, what: "tools" | "bodies", given
 
 /** A body is not there: said as switched off when a step it comes from is (it said "no longer exists", as if deleted). */
 const madeOff = (id: string) => id.split(":").some((s) => switchedOff.has(s));
+/**
+ * The name of a step of this build that could not be built and that makes one of these bodies (or faces, edges), if
+ * any. (With an early step failed - a width of 0 - the steps on its body said the body no longer existed, or had been
+ * used up by a later step, and an Add on it was built as a body of its own.)
+ */
+function madeByFailed(ids: (string | undefined)[]): string | undefined {
+  for (const id of ids) for (const s of id?.split(":") ?? []) if (failedNow.has(s)) return failedNow.get(s);
+  return undefined;
+}
+const waitsOn = (what: string, name: string) => `${what} made by "${name}", which could not be built - fix that step first`;
 function bodyGone(ids: string[]): Error {
+  const failed = ids.some(madeOff) ? undefined : madeByFailed(ids);
+  if (failed) return new Error(waitsOn("A body it uses is", failed));
   return new Error(ids.some(madeOff) ? "A body it uses is switched off (the step that made it) - turn it back on in History" : "A body it uses no longer exists");
 }
 
