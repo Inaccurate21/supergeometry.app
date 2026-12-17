@@ -3995,7 +3995,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         const Fs = [face, ...f.more.map((r) => resolveFace(body, r))];
         const n = facesNormal(Fs.map((F) => F.normalAt().toTuple() as Vec3));
         try {
-          bodies.set(f.face.body, staysClosed(body, sheetFaces(body, Fs, cage, n)));
+          bodies.set(f.face.body, staysClosed(body, sheetFaces(body, Fs, cage, n, genOf(f) >= 4)));
         } catch (err) {
           if (isFault(err) || (err instanceof Error && /holes in them/.test(err.message))) throw err;
           throw new Error("These faces can't be made one smooth surface like that - move the points less, or pick fewer faces");
@@ -4011,7 +4011,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // whose border doesn't follow the edges - laid before it did - or a
       // body that won't close round it: fitted through its points instead.)
       try {
-        bodies.set(f.face.body, staysClosed(body, sheetFace(body, face, cage)));
+        bodies.set(f.face.body, staysClosed(body, sheetFace(body, face, cage, genOf(f) >= 4)));
         return;
       } catch (err) {
         if (isFault(err) || (err instanceof Error && /holes in them/.test(err.message))) throw err;
@@ -4021,7 +4021,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         const pts = faceCagePoints(cage, n, fine);
         if (!pts) return;
         try {
-          bodies.set(f.face.body, staysClosed(body, freeformFace(body, face, onFace(face, pts))));
+          bodies.set(f.face.body, staysClosed(body, freeformFace(body, face, onFace(face, pts), genOf(f) >= 4)));
           return;
         } catch (err) {
           if (isFault(err)) throw err;

@@ -406,7 +406,7 @@ function regionAround(body: Shape3D, F: Face, nb: Face[], q: Vec3, L: number, pa
  * The face made a smooth surface through `points` (absolute), its own edges
  * kept: the rest of the body is untouched and closes round it again.
  */
-export function freeformFace(body: Shape3D, F: Face, points: Vec3[]): Shape3D {
+export function freeformFace(body: Shape3D, F: Face, points: Vec3[], rel = false): Shape3D {
   const oc = getOC();
   const ex = new oc.TopExp_Explorer(F.wrapped, oc.TopAbs_ShapeEnum.TopAbs_WIRE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
   let wires = 0;
@@ -417,7 +417,7 @@ export function freeformFace(body: Shape3D, F: Face, points: Vec3[]): Shape3D {
   // always follow an outline with inward corners (an L): then 3.
   for (const degree of [2, 3]) {
     try {
-      const solid = filledFace(body, F, points, degree);
+      const solid = filledFace(body, F, points, degree, rel);
       if (validNow(solid.wrapped)) return solid;
     } catch {
       // the next degree
@@ -434,8 +434,8 @@ export function freeformFace(body: Shape3D, F: Face, points: Vec3[]): Shape3D {
  * from before its border followed the face's corners) or the body doesn't
  * close round the new surface - the fitted way is tried then.
  */
-export function sheetFace(body: Shape3D, F: Face, cage: Cage): Shape3D {
-  return sheetFaces(body, [F], cage, norm(F.normalAt().toTuple() as Vec3));
+export function sheetFace(body: Shape3D, F: Face, cage: Cage, rel = false): Shape3D {
+  return sheetFaces(body, [F], cage, norm(F.normalAt().toTuple() as Vec3), rel);
 }
 
 /**
@@ -443,7 +443,7 @@ export function sheetFace(body: Shape3D, F: Face, cage: Cage): Shape3D {
  * border on their outer edges, the edges between them gone. `n`: the way they
  * face together (the middle of their normals).
  */
-export function sheetFaces(body: Shape3D, Fs: Face[], cage: Cage, n: Vec3): Shape3D {
+export function sheetFaces(body: Shape3D, Fs: Face[], cage: Cage, n: Vec3, rel = false): Shape3D {
   const oc = getOC();
   for (const F of Fs) {
     const ex = new oc.TopExp_Explorer(F.wrapped, oc.TopAbs_ShapeEnum.TopAbs_WIRE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
@@ -453,8 +453,12 @@ export function sheetFaces(body: Shape3D, Fs: Face[], cage: Cage, n: Vec3): Shap
     if (wires !== 1) throw new Error("Faces with holes in them can't be made freeform yet");
   }
   const size = Math.sqrt(Fs.reduce((a, F) => a + measureArea(F), 0));
+  // (`rel`, in steps made from now on: every distance below goes by the face's size alone. Each had a least size in
+  // mm too, which on a face a few mm across was far bigger than the rest: the surface was drawn 0.05 mm in from the
+  // edge by an inward corner, and a 3 mm part's face came out wavy, unlike the same part at 30 mm.)
+  const least = (mm: number) => (rel ? 0 : mm);
   // (Over several faces the border bends round their corners: it follows the edge a hair less closely.)
-  const tol = Math.max(5e-3, size * (Fs.length > 1 ? 3e-3 : 1e-3));
+  const tol = Math.max(least(5e-3), size * (Fs.length > 1 ? 3e-3 : 1e-3));
   // The faces' outer edge, finely (a round edge as short straight pieces) - not the edges between them.
   const between = (e: Face["edges"][number]) => Fs.filter((F) => F.edges.some((x) => x.isSame(e))).length > 1;
   const outer = Fs.flatMap((F) => F.edges).filter((e) => !between(e));
@@ -483,7 +487,7 @@ export function sheetFaces(body: Shape3D, Fs: Face[], cage: Cage, n: Vec3): Shap
   const verts = cage.verts.map((v, i) => {
     if (!borderVerts.has(i)) return v;
     const hit = nearest(v, edge);
-    if (hit.d > Math.max(0.2, size * 0.02)) throw new Error("border off the edge");
+    if (hit.d > Math.max(least(0.2), size * 0.02)) throw new Error("border off the edge");
     return hit.at;
   });
   const through = borderThrough({ verts, faces: cage.faces });
@@ -516,9 +520,9 @@ export function sheetFaces(body: Shape3D, Fs: Face[], cage: Cage, n: Vec3): Shap
     if (also) continue;
     const h = dot(sub(q, edge[0][0]), n);
     const hit = nearest(sub(q, scale(n, h)), edge);
-    if (hit.d > Math.max(0.5, size * 0.04)) throw new Error("spills over the edge");
+    if (hit.d > Math.max(least(0.5), size * 0.04)) throw new Error("spills over the edge");
     // (A little inside the edge, not on it: the surface between the points mustn't touch the wall below.)
-    if (hit.d > tol / 4) s.points[k] = add(add(hit.at, scale(norm(sub(hit.at, sub(q, scale(n, h)))), Math.max(0.05, size * 0.004))), scale(n, h));
+    if (hit.d > tol / 4) s.points[k] = add(add(hit.at, scale(norm(sub(hit.at, sub(q, scale(n, h)))), Math.max(least(0.05), size * 0.004))), scale(n, h));
   }
   const rim = edge;
   const sheet = cageToShape(through.cage, 3, undefined, s);
@@ -526,7 +530,7 @@ export function sheetFaces(body: Shape3D, Fs: Face[], cage: Cage, n: Vec3): Shap
   const sew = new oc.BRepBuilderAPI_Sewing(tol, true, true, true, false);
   try {
     const others = body.faces.filter((f) => !Fs.some((F) => f.isSame(F)));
-    meetsOnlyAt(sheet.wrapped, others, rim, size);
+    meetsOnlyAt(sheet.wrapped, others, rim, size, rel);
     for (const f of others) sew.Add(f.wrapped);
     for (const f of sheet.faces) sew.Add(f.wrapped);
     sew.Perform(progress);
@@ -551,7 +555,7 @@ export function sheetFaces(body: Shape3D, Fs: Face[], cage: Cage, n: Vec3): Shap
  * edges (`rim`): a point pushed through the far side passes the body's
  * checks, but crosses itself. Throws when it meets it anywhere else.
  */
-function meetsOnlyAt(surface: unknown, others: Face[], rim: [Vec3, Vec3][], size: number): void {
+function meetsOnlyAt(surface: unknown, others: Face[], rim: [Vec3, Vec3][], size: number, rel = false): void {
   const away = (p: Vec3) => {
     let d = Infinity;
     for (const [a, b] of rim) {
@@ -574,7 +578,7 @@ function meetsOnlyAt(surface: unknown, others: Face[], rim: [Vec3, Vec3][], size
         for (const e of "edges" in cut ? cut.edges : [])
           for (const t of [0.25, 0.5, 0.75]) {
             const p = e.pointAt(t).toTuple() as Vec3;
-            if (away(p) > Math.max(0.05, size * 0.01)) throw new Error("crosses");
+            if (away(p) > Math.max(rel ? 0 : 0.05, size * 0.01)) throw new Error("crosses");
           }
       } finally {
         sec.delete();
@@ -585,11 +589,13 @@ function meetsOnlyAt(surface: unknown, others: Face[], rim: [Vec3, Vec3][], size
   }
 }
 
-function filledFace(body: Shape3D, F: Face, points: Vec3[], degree: number): Shape3D {
+function filledFace(body: Shape3D, F: Face, points: Vec3[], degree: number, rel = false): Shape3D {
   const oc = getOC();
-  const fill = new oc.BRepOffsetAPI_MakeFilling(degree, 15, 2, false, 1e-5, 1e-4, 0.01, 0.1, 8, 9);
+  // (`rel`: how closely the surface keeps to the edges goes by the face's size, as on a face about 30 mm across.)
+  const close = rel ? Math.sqrt(measureArea(F)) * 3e-6 : 1e-4;
+  const fill = new oc.BRepOffsetAPI_MakeFilling(degree, 15, 2, false, 1e-5, close, 0.01, 0.1, 8, 9);
   const progress = new oc.Message_ProgressRange();
-  const sew = new oc.BRepBuilderAPI_Sewing(1e-4, true, true, true, false);
+  const sew = new oc.BRepBuilderAPI_Sewing(close, true, true, true, false);
   try {
     for (const e of F.edges) fill.Add(e.wrapped, oc.GeomAbs_Shape.GeomAbs_C0, true);
     for (const p of points) {
@@ -616,7 +622,7 @@ function filledFace(body: Shape3D, F: Face, points: Vec3[], degree: number): Sha
         for (const e of "edges" in cut ? cut.edges : [])
           for (const t of [0.25, 0.5, 0.75]) {
             const p = e.pointAt(t).toTuple() as Vec3;
-            if (Math.min(...rim.map((q) => dist(p, q))) > Math.max(0.05, size * 0.01)) throw new Error("crosses");
+            if (Math.min(...rim.map((q) => dist(p, q))) > Math.max(rel ? 0 : 0.05, size * 0.01)) throw new Error("crosses");
           }
       } finally {
         sec.delete();
