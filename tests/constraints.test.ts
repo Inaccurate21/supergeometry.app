@@ -349,6 +349,18 @@ for (const [name, fn] of checks) {
   const ok = r.ok && Math.hypot(end[0] - 8, end[1] + 8) < 1e-9 && Math.hypot(tip[0] - 61, tip[1]) < 1e-9 && JSON.stringify(again.entities) === JSON.stringify(r.entities) && once.ok && moved < 2e-3 && JSON.stringify(kept.entities) === JSON.stringify(once.entities);
   if (!ok) failed++;
   console.log(ok ? "ok  " : "FAIL", "a hook's tangent bends met exactly, solved again unchanged, an old saved one made exact once then kept", { end, tip, moved });
+  // That old one in a saved project: opening it, and building it again, keep it exactly as saved (made exact, the
+  // part changed a little on opening). A size typed on it then gives exact bends.
+  const { resolveDoc } = await import("../src/doc/params");
+  const doc = { features: [{ id: "s", name: "Sketch 1", type: "sketch", plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, entities: structuredClone(old), constraints: structuredClone(cs) }], variables: [] } as any;
+  resolveDoc(doc);
+  const open1 = JSON.stringify(doc.features[0].entities);
+  resolveDoc(doc);
+  const typed = setValueStrict(doc.features[0].entities, cs, "dl2", 50);
+  const tip2 = typed && (typed.result.entities[4] as Extract<SketchEntity, { kind: "line" }>).a;
+  const ok2 = open1 === JSON.stringify(old) && JSON.stringify(doc.features[0].entities) === JSON.stringify(old) && !!typed && JSON.stringify(solve(typed.result.entities, typed.constraints).entities) === JSON.stringify(typed.result.entities) && !!tip2 && Math.hypot(tip2[0] - 66, tip2[1]) < 1e-9;
+  if (!ok2) failed++;
+  console.log(ok2 ? "ok  " : "FAIL", "that old hook in a saved project: opened and built again unchanged, a size typed on it exact", { open1: open1 === JSON.stringify(old), tip2 });
 }
 // How far a line or arc turns from the next at each join of a path that is Tangent there (0: smooth; a fold back
 // counts as a turn of 180 degrees).

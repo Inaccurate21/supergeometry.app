@@ -581,6 +581,12 @@ export interface SolveOptions {
   fixed?: Set<string>;
   /** Time it may take (ms); past it, what it has is the answer (and likely not met). */
   budget?: number;
+  /**
+   * A saved sketch opened or built again, not edited: met as the solver of earlier versions measured it counts as met,
+   * so it is kept exactly as saved. (A path whose tangent joins an earlier version left a hair off was made exact on
+   * opening, moving points by up to 0.001 mm and changing the part a little. Edited, it is made exact.)
+   */
+  kept?: boolean;
 }
 
 export interface SolveResult {
@@ -700,7 +706,7 @@ function solveGroup(entities: SketchEntity[], live: SketchConstraint[], opts: So
   // its tangent counted as met in a sketch some 60 mm across, and the kink stayed.)
   if (!opts.drag?.length) {
     const e0 = constraintError(entities, live);
-    if (e0 < 1e-6 * scale && exact(entities, joins(entities)) < 1e-6 * scale) return { entities, error: e0, ok: true };
+    if (e0 < 1e-6 * scale && (opts.kept || exact(entities, joins(entities)) < 1e-6 * scale)) return { entities, error: e0, ok: true };
   }
   const r = solveGroupNow(entities, live, opts);
   if (!r.ok) return r;
