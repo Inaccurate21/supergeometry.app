@@ -891,6 +891,19 @@ function appWith(features: any[]) {
   again.store.commit(() => {});
   const wr2 = again.store.features.find((f: any) => f.type === "wrap") as any;
   check("... saved and opened: still -(w * 2), sunk 3", wr2.exprs?.height === "-(w * 2)" && near(wr2.height, -3), wr2);
+  // A height whose own formula starts with a minus round brackets, -(p - q) (2 with p = 1, q = 3), not sunk: shown as
+  // typed, and Sink in sinks it. (Read as the minus of sinking in, it showed p - q and Sink in left it raised.)
+  s.store.commit((d: any) => {
+    d.variables = [...d.variables, { name: "p", expr: "1mm" }, { name: "q", expr: "3mm" }];
+    const w = d.features.find((f: any) => f.type === "wrap");
+    w.exprs = { height: "-(p - q)" };
+  });
+  s.open(new WrapOp(s.app, wr().source, wr()));
+  const shownH = s.item("Height").expr;
+  s.item("Sink in").onChange(true);
+  s.tick();
+  await s.settle();
+  check("a wrap's height -(p - q), not sunk: shown as typed, Sink in sinks it 2 deep", shownH === "-(p - q)" && wr().exprs?.height === "-(-(p - q))" && near(wr().height, -2), { shownH, w: wr() });
   const old = appWith([P, Q, { ...W, scale: 0.6, twist: 45 }]);
   old.store.commit(() => {});
   const o = old.store.find<any>("W");
