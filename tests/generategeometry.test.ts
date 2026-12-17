@@ -122,6 +122,31 @@ const tetra = (d: Vec3) => {
   check("the same cube from a step saved before: 1000, sound", !e3.length && !!h3 && h3.healthy && Math.abs(h3.volume - 1000) < 1e-6, { errors: e3, v: h3?.volume });
 }
 {
+  // Faces meeting inside: three faces at each edge of a face between two parts. A cube of 10 with a pyramid 5 high
+  // drawn on it (the cube's top square inside): 1000 + 500 / 3, nine faces, the square left as a surface. A diamond
+  // (two pyramids on one square, 10 up and 10 down): 2000 / 3, eight faces. A box 20 x 10 x 5 with a 10 x 10 x 5 box
+  // on its left half: 1500. Each came out an open surface. A step saved before builds as it did.
+  const wire = (pts: Vec3[], pairs: [number, number][]) => pairs.map(([i, j]) => straight(pts[i], pts[j]));
+  const box = (x: number, y: number, z: number, w: number, d: number, h: number) => {
+    const p: Vec3[] = [[x, y, z], [x + w, y, z], [x + w, y + d, z], [x, y + d, z]];
+    const pts = [...p, ...p.map(([a, b, c]) => [a, b, c + h] as Vec3)];
+    return wire(pts, [0, 1, 2, 3].flatMap((i) => [[i, (i + 1) % 4], [4 + i, 4 + ((i + 1) % 4)], [i, 4 + i]] as [number, number][]));
+  };
+  const roof = [...box(10, 10, 20, 10, 10, 10), ...([[10, 10], [20, 10], [20, 20], [10, 20]] as const).map(([x, y]) => straight([x, y, 30], [15, 15, 35]))];
+  const sq: Vec3[] = [[10, 10, 30], [20, 10, 30], [20, 20, 30], [10, 20, 30]];
+  const diamond = [...wire(sq, [[0, 1], [1, 2], [2, 3], [3, 0]]), ...sq.map((p) => straight(p, [15, 15, 40])), ...sq.map((p) => straight(p, [15, 15, 20]))];
+  const stepped = [...box(5, 5, 20, 20, 10, 5), ...box(5, 5, 25, 10, 10, 5)];
+  for (const [name, es, v, faces] of [["a cube with a pyramid on it", roof, 1000 + 500 / 3, 9], ["a diamond", diamond, 2000 / 3, 8], ["a box on half of another", stepped, 1500, 8]] as const) {
+    const { errors } = await after([...block("b", 40, 30, 20), sk([...es]), gen], "g");
+    const g = bodies().get("g");
+    const h = g && health(g);
+    check(`${name}: one solid of ${+v.toFixed(3)}, ${faces} faces, sound, the face inside a surface`, !errors.length && !!h && h.healthy && Math.abs(h.volume - v) < 1e-6 && g!.faces.length === faces && bodies().has("g:surface"), { errors, v: h?.volume, faces: g?.faces.length });
+  }
+  const { errors: e3 } = await after([...block("b", 40, 30, 20), sk(roof), { ...gen, gen: 3 } as Feature], "g");
+  const g3 = bodies().get("g");
+  check("the cube with a pyramid from a step saved before: an open surface as it was", !e3.length && !!g3 && Math.abs(health(g3).volume) < 1e-6 && !bodies().has("g:surface"), { errors: e3 });
+}
+{
   const { errors } = await after([...block("b", 40, 30, 20), sk([straight([0, 0, 20], [40, 0, 20]), straight([40, 0, 20], [40, 30, 20])]), gen], "b");
   check("lines that close nothing: the step says so", errors.some((e) => /no closed shape/.test(e)), { errors });
 }

@@ -5639,10 +5639,99 @@ function generateGeometry(sketchId: string, ctx: Ctx): { solids: Shape3D[]; surf
     // (Faces sewn to nothing: in no shell.)
     const shellFaces = shells.flatMap((sh) => (cast(sh) as Shape3D).faces.map((x) => x.wrapped));
     for (const fc of sewn.faces) if (!shellFaces.some((g) => g.IsSame(fc.wrapped))) open.push(fc as unknown as Shape3D);
+    // Faces left open that still close rooms all round: a face inside, with three faces at each of its edges (a cube
+    // with a pyramid drawn on it - the square between them -, a diamond's middle, two boxes stacked off centre). The
+    // sewing gave up there and the whole wireframe came out an open surface. Now the rooms they close, joined, are
+    // the solid; the faces inside it or off it, the surface.
+    if (genNow >= 4 && open.length) {
+      // (The faces left out of the sewing as walls inside too: one standing on a face where it is a step, not a wall
+      // inside - a box on half of another's top - was one of them.)
+      const rooms = roomsOf([...faces, ...hanging], size);
+      if (rooms) {
+        const skin = rooms.solids.reduce((n, s) => n + Math.abs(measureVolume(s)), 0);
+        const had = solids.reduce((n, s) => n + Math.abs(measureVolume(s)), 0);
+        if (rooms.solids.length && skin > had * (1 + 1e-9)) {
+          solids.length = 0;
+          solids.push(...rooms.solids);
+          open.length = 0;
+          open.push(...(rooms.rest as unknown as Shape3D[]));
+          hanging.length = 0;
+        }
+      }
+    }
     open.push(...(hanging as unknown as Shape3D[]));
     return { solids, surface: open.length ? (makeCompound(open as never) as unknown as Shape3D) : null };
   } finally {
     for (const x of gc.reverse()) x.delete();
+  }
+}
+
+/**
+ * The rooms flat faces close all round, wherever faces meet inside (see generateGeometry): a box round them all cut
+ * by the faces, the pieces that reach nowhere near the box's sides are rooms; rooms that share a face are joined into
+ * one solid (rooms meeting only at an edge or a corner stay apart). `rest`: the faces with a room on both sides of them
+ * or on neither. Null when nothing could be worked out.
+ */
+function roomsOf(faces: Face[], size: number): { solids: Shape3D[]; rest: Face[] } | null {
+  const oc = getOC();
+  const lo: Vec3 = [Infinity, Infinity, Infinity];
+  const hi: Vec3 = [-Infinity, -Infinity, -Infinity];
+  for (const fc of faces) {
+    const [a, b] = fc.boundingBox.bounds;
+    for (const k of [0, 1, 2]) (lo[k] = Math.min(lo[k], a[k])), (hi[k] = Math.max(hi[k], b[k]));
+  }
+  const pad = size * 0.1 + 1;
+  const box = makeBox(lo.map((v) => v - pad) as Vec3, hi.map((v) => v + pad) as Vec3);
+  const sp = new oc.BRepAlgoAPI_Splitter();
+  const args = new oc.NCollection_List_TopoDS_Shape();
+  const list = new oc.NCollection_List_TopoDS_Shape();
+  const progress = new oc.Message_ProgressRange();
+  try {
+    args.Append(box.wrapped);
+    for (const fc of faces) list.Append(fc.wrapped);
+    sp.SetArguments(args);
+    sp.SetTools(list);
+    sp.SetFuzzyValue(Math.max(size * 1e-6, 1e-7));
+    sp.Build(progress);
+    if (!sp.IsDone()) return null;
+    const cells = subShapes(cast(sp.Shape()) as Shape3D, "SOLID").map((x) => cast(x) as Shape3D);
+    const reach = pad * 0.5;
+    const inner = cells.filter((c) => {
+      const [a, b] = c.boundingBox.bounds;
+      return [0, 1, 2].every((k) => a[k] > lo[k] - reach && b[k] < hi[k] + reach) && Math.abs(measureVolume(c)) > size ** 3 * 1e-12;
+    });
+    if (!inner.length) return null;
+    // Rooms sharing a face: one group.
+    const group = inner.map((_, i) => i);
+    const root = (i: number): number => (group[i] === i ? i : (group[i] = root(group[i])));
+    const facesOf = inner.map((c) => c.faces.map((x) => x.wrapped));
+    for (let i = 0; i < inner.length; i++)
+      for (let j = i + 1; j < inner.length; j++) if (facesOf[i].some((x) => facesOf[j].some((y) => x.IsSame(y)))) group[root(i)] = root(j);
+    const solids: Shape3D[] = [];
+    for (const r of new Set(inner.map((_, i) => root(i)))) {
+      const members = inner.filter((_, i) => root(i) === r);
+      const joined = members.length > 1 ? unify(fuseAll(members), size) : unify(members[0], size);
+      solids.push(...subShapes(joined, "SOLID").map((x) => cast(x) as Shape3D));
+    }
+    if (!solids.every((s) => shapeValid(s) && measureVolume(s) > 0)) return null;
+    // A face on the skin has a room on one side of it only.
+    // (A compound takes its parts for its own: copies.)
+    const all = makeCompound(solids.map((x) => x.clone()) as never) as unknown as Shape3D;
+    const step = Math.max(size * 1e-4, 1e-4);
+    const rest = faces.filter((fc) => {
+      const { p, n } = pointOnFace(fc as unknown as Shape3D, fc);
+      const [a, b] = insideOf(all, [add(p, scale(n, step)), add(p, scale(n, -step))]);
+      return a === b;
+    });
+    return { solids, rest };
+  } catch (err) {
+    if (isFault(err)) throw err;
+    return null;
+  } finally {
+    sp.delete();
+    args.delete();
+    list.delete();
+    progress.delete();
   }
 }
 
