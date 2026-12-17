@@ -163,4 +163,24 @@ for (const R of [20, 100]) {
   check("the cylinder drafted after the wrap: told the face is no longer a straight round one", !!drafted.err && /not one any more/.test(drafted.err), drafted.err);
 }
 
+// A big drum, 2 m across: a sketch the way round long but for a hundredth of a mm (as near as a thousandth of a mm is
+// round a face 20 mm across) closes into a band all round, as it does on the small one. It left a slit down the band.
+// A step saved before keeps the way it had.
+{
+  const R = 1000;
+  const es = [{ id: "d", kind: "circle", center: [0, 0], radius: R }];
+  const drum: Feature[] = [sketch("dy", XY(0), es), { id: "D", name: "Drum", type: "extrude", source: profile("dy", es), distance: 60, mode: "new" } as Feature];
+  await regenerate(drum);
+  const side = debugBodies().get("D")!.faces.find((f: any) => f.geomType === "CYLINDRE")!;
+  const face = { body: "D", center: [0, 0, 30], normal: side.normalAt().toTuple(), area: 2 * Math.PI * R * 60 } as any;
+  const c = Math.PI * R;
+  const strip = [rect("l", -c * (1 - 1e-5), 20, c, 30)];
+  const step = (gen?: number) => [...drum, sketch("ws", { origin: [R, 0, 0], xDir: [0, 1, 0], normal: [1, 0, 0] }, strip), { id: "W", name: "W", type: "wrap", source: profile("ws", strip), face, height: 2, ...(gen === undefined ? {} : { gen }) } as Feature];
+  const band = await bodyAfter(step(), "D");
+  const faces = band.s?.faces.length;
+  check("a big drum, a sketch the way round but for a hundredth of a mm: a band all round, sound", !band.err && faces === 7 && isHealthy(healthOf(band.s)), band.err ?? `${faces} faces`);
+  const old = await bodyAfter(step(3), "D");
+  check("... the step saved before: a slit left, as it was", !old.err && (old.s?.faces.length ?? 0) > 7, old.err ?? `${old.s?.faces.length} faces`);
+}
+
 done();

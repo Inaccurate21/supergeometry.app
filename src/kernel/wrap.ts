@@ -157,7 +157,7 @@ function splitFaces(body: Shape3D, edges: Edge[]): Shape3D {
  * on a plane along the face's axis (touching it, or anywhere beside it): where
  * the plane is nearest the axis is where the wrap starts from.
  */
-export function wrapOnto(body: Shape3D, round: Face, src: Src, height: number, band = false): Shape3D {
+export function wrapOnto(body: Shape3D, round: Face, src: Src, height: number, band = false, rel = false): Shape3D {
   if (Math.abs(height) < 1e-6) throw new Error("Height is zero");
   const cy = cylinderOf(round);
   if (!cy) throw new Error("Wrap goes on a round face (a cylinder)");
@@ -211,8 +211,10 @@ export function wrapOnto(body: Shape3D, round: Face, src: Src, height: number, b
     // (`band`, in steps made from now on: a sketch the way round long, to a thousandth of a mm, closes into a band.
     // It was refused as longer than the way round; a hair shorter, its ends a hair apart, it made an unsound body,
     // or nothing at all with no word.)
+    // (`rel`, in steps made from now on: to a hair that goes by the way round too, as a thousandth of a mm does round a
+    // face 20 mm across. On a big drum, 2 m across, a sketch short by a hundredth of a mm left a slit down the band.)
     const C = 2 * Math.PI * r;
-    const whole = band && Math.abs(hi - lo - C) <= 1e-3;
+    const whole = band && Math.abs(hi - lo - C) <= (rel ? Math.max(1e-3, C * 1.6e-5) : 1e-3);
     if (hi - lo > C - 1e-6 && !whole) throw new Error("The sketch is longer than the way round the face");
     const shift = lo < 0 ? C : 0;
     // (A whole band: its length made the way round exactly, so its two ends meet.)

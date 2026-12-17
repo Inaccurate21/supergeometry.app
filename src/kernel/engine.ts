@@ -4275,7 +4275,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         if (now && now.geomType !== "CYLINDRE") throw new Error("Wrap goes on a straight round face (a cylinder), and the face it was built on is not one any more - it is tapered or curved now");
         throw err;
       }
-      bodies.set(f.face.body, wrapOnto(body, round, sourceFaces(f.source, ctx), f.height, genOf(f) >= 3));
+      bodies.set(f.face.body, wrapOnto(body, round, sourceFaces(f.source, ctx), f.height, genOf(f) >= 3, genOf(f) >= 4));
       return;
     }
 
