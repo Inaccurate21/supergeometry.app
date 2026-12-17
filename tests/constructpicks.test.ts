@@ -170,6 +170,19 @@ for (const r of [1, 5, 100]) {
   op.pts = [[0, 0, 0], [0, 0, 0], [0, 10, 0]];
   const same = op.make();
   check("three points 0.00001 apart make a plane; three in a line, or two the same, do not", !!tiny && Math.abs(tiny.normal[2]) > 1 - 1e-12 && inLine === null && same === null, { tiny, inLine, same });
+  // Three in a line 0.0001 mm apart, 100 mm and 10 m out, in many directions: no plane (a plane turned by rounding
+  // alone came out). Three 0.0001 mm apart there, not in a line: a plane.
+  let planes = 0;
+  for (const out of [100, 1e4])
+    for (let k = 0; k < 200; k++) {
+      const d: V = [Math.cos(k), Math.sin(k * 1.7), Math.cos(k * 2.3)];
+      const o: V = [out * Math.sin(k * 0.3), out * Math.cos(k * 0.7), out];
+      op.pts = [o, o.map((x, i) => x + 1e-4 * d[i]), o.map((x, i) => x + 2.7e-4 * d[i])];
+      if (op.make()) planes++;
+    }
+  op.pts = [[100, 100, 100], [100 + 1e-4, 100, 100], [100, 100 + 1e-4, 100]];
+  const off = op.make();
+  check("three points in a line 0.0001 apart far from the middle: no plane; not in a line: a plane", planes === 0 && !!off && Math.abs(off.normal[2]) > 1 - 1e-9, { planes, off });
 }
 
 done();
