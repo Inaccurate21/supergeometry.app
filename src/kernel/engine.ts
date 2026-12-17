@@ -9111,10 +9111,10 @@ function draftedSides(face: Face, n: Vec3, len: number, deg: number, kernel: () 
     const t = Math.abs(len * Math.tan((deg * Math.PI) / 180));
     const up = scale(n, len);
     // The outline at the far end: moved in (`shrink`) or out by t, in its plane.
-    const end = (w: Wire, shrink: boolean): Wire => {
-      if (t < 1e-9) return w.clone().translate(up) as Wire;
+    const end = (w: Wire, shrink: boolean, by = t): Wire => {
+      if (by < 1e-9) return w.clone().translate(up) as Wire;
       const a0 = measureArea(makeFace(w.clone()));
-      for (const s of [t, -t]) {
+      for (const s of [by, -by]) {
         try {
           const o = offsetFlat(w, s, "intersection", n);
           const a = measureArea(makeFace(o.clone()));
@@ -9132,6 +9132,12 @@ function draftedSides(face: Face, n: Vec3, len: number, deg: number, kernel: () 
       const v = measureVolume(solid);
       const straight = measureArea(face) * Math.abs(len);
       if (!shapeValid(solid) || !(v > 0) || (deg > 0 ? v > straight * (1 + 1e-6) : v < straight * (1 - 1e-6))) throw err;
+      // Held to the volume its levels give (the far end, and halfway): moved in further than its tightest bend, an
+      // ellipse's moved copy is put together anew, and the straight lines to it no longer run square across - the
+      // sides came out twisted, 5% short of what was asked.
+      const area = (by: number) => measureArea(makeFace(end(outer, deg > 0, by))) - face.clone().innerWires().reduce((a, w) => a + measureArea(makeFace(end(w, deg < 0, by))), 0);
+      const levels = (Math.abs(len) / 6) * (measureArea(face) + 4 * area(t / 2) + area(t));
+      if (!(Math.abs(v - levels) <= levels * 2e-3)) throw err;
       return solid;
     } catch {
       throw err;

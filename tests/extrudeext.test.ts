@@ -216,5 +216,17 @@ async function faceRef(fs: Feature[], bodyId: string, pick: (c: Vec3, n: Vec3) =
   check("a ring leaning out 20 degrees: the hole narrows, still open", !open.err && near(volume(open.body), fr(8, 8 + t) - fr(4, 4 - t), 1e-3), { err: open.err, v: volume(open.body) });
 }
 
+// An ellipse leaning in further than its tightest bend (20 x 10, 20 degrees over 10): its sides would come out
+// twisted, short of the volume asked - refused in words. 10 degrees is still right.
+{
+  const el = sketch("el", XY(), [{ id: "e", kind: "ellipse", center: [0, 0], rx: 10, ry: 5, rotation: 0.3 } as never]);
+  const steep = await after([el, extrude("E", el, 10, "new", { draft: 20 })], "E");
+  check("an ellipse with a 20 degree draft over 10: refused", /lean that far/.test(steep.err ?? ""), { err: steep.err, v: volume(steep.body) });
+  const t = 10 * Math.tan((10 * Math.PI) / 180);
+  const want = 10 * (50 * Math.PI - (Math.PI * (45 - Math.sqrt(35 * 25)) * t) / 2 + (Math.PI * t * t) / 3);
+  const ten = await after([el, extrude("E", el, 10, "new", { draft: 10 })], "E");
+  check("an ellipse with a 10 degree draft", !ten.err && near(volume(ten.body), want, want * 1e-4), { err: ten.err, v: volume(ten.body), want });
+}
+
 
 done();
