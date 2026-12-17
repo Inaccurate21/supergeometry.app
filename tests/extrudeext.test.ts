@@ -2,7 +2,7 @@
 // Run: npx tsx tests/extrudeext.test.ts
 import { measureArea } from "replicad";
 import type { Feature, FaceRef, Vec3 } from "../src/doc/types";
-import { after, block, check, circle, cylinder, done, extrude, near, rect, sketch, volume, XY, YZ } from "./kit";
+import { after, block, check, circle, cylinder, done, extrude, near, profile, rect, sketch, volume, XY, YZ } from "./kit";
 
 const sq = sketch("s", XY(), [rect("r", 0, 0, 20, 20)]);
 const box = (s: { boundingBox: { bounds: [Vec3, Vec3] } } | undefined) => s?.boundingBox.bounds;
@@ -198,6 +198,22 @@ async function faceRef(fs: Feature[], bodyId: string, pick: (c: Vec3, n: Vec3) =
   const old = await after([c, { ...extrude("E", c, 10, "new", { taper: 0 }), gen: 3 } as Feature], "E");
   const k = 0.002;
   check("a cone made before keeps its small flat tip", !old.err && near(volume(old.body), ((36 * Math.PI * 10) / 3) * (1 + k + k * k), 1e-6), { err: old.err, v: volume(old.body) });
+}
+
+// A circle whose side leans in further than its radius closes up before the far end: refused in words (it came out an
+// hourglass, the cone run on through its tip). So is a round hole leaning out too far; one that stays open is right.
+{
+  const c4 = sketch("c4", XY(), [circle("cc", 0, 0, 4)]);
+  const hg = await after([c4, extrude("E", c4, 10, "new", { draft: 45 })], "E");
+  check("a 4 mm circle pulled 10 with a 45 degree draft: refused", /lean that far/.test(hg.err ?? "") && !hg.body, { err: hg.err, v: volume(hg.body) });
+  const ringS = sketch("rg", XY(), [circle("ro", 0, 0, 8), circle("ri", 0, 0, 4)]);
+  const ring = (deg: number) => ({ ...extrude("E", ringS, 10, "new", { draft: deg }), source: profile("rg", (ringS as { entities: never[] }).entities, (rs) => rs.filter((r) => r.a > 100)) }) as Feature;
+  const shut = await after([ringS, ring(-45)], "E");
+  check("a ring leaning out 45 degrees, its hole closing up: refused", /lean that far/.test(shut.err ?? ""), { err: shut.err, v: volume(shut.body) });
+  const t = 10 * Math.tan((20 * Math.PI) / 180);
+  const fr = (a: number, b: number) => ((Math.PI * 10) / 3) * (a * a + a * b + b * b);
+  const open = await after([ringS, ring(-20)], "E");
+  check("a ring leaning out 20 degrees: the hole narrows, still open", !open.err && near(volume(open.body), fr(8, 8 + t) - fr(4, 4 - t), 1e-3), { err: open.err, v: volume(open.body) });
 }
 
 

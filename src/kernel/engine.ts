@@ -9094,6 +9094,15 @@ function drafted(solid: Shape3D, dir: Vec3, origin: Vec3, deg: number): Shape3D 
  * leaning sides are. A hole's outline is moved the other way and cut out.
  */
 function draftedSides(face: Face, n: Vec3, len: number, deg: number, kernel: () => Shape3D): Shape3D {
+  // A circle closing up further than its radius (the outline leaning in, a round hole leaning out): its side meets
+  // itself before the far end. The kernel then ran the cone on through its tip and out again, an hourglass (a 4 mm
+  // circle pulled 10 with a 45 degree draft), and said nothing.
+  const lean = Math.abs(len * Math.tan((deg * Math.PI) / 180));
+  const closes = (w: Wire) => {
+    const es = w.edges;
+    return es.length === 1 && es[0].geomType === "CIRCLE" && lean > (es[0].length / (2 * Math.PI)) * (1 + 1e-9);
+  };
+  if ((deg > 0 && closes(face.clone().outerWire())) || (deg < 0 && face.clone().innerWires().some(closes))) throw new Error("These sides can't lean that far - try a smaller draft angle");
   try {
     return kernel();
   } catch (err) {
