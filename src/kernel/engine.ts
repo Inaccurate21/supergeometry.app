@@ -1167,8 +1167,9 @@ export async function exportBodies(features: Feature[], format: ExportFormat, on
   const names = bodyNames(features, [...ctx.bodies.keys()], numbers);
   if (format === "mesh") {
     // As fine as the STL (the view's own mesh is coarser, for speed).
-    const out = shapes.map(([id, s]) => {
-      const m = printMesh(s);
+    const ms = printMeshesOf(shapes.map(([, s]) => s));
+    const out = shapes.map(([id], k) => {
+      const m = ms[k];
       return { id, positions: Array.from(m.vertices), indices: Array.from(m.triangles) };
     });
     return new Blob([JSON.stringify(out)], { type: "application/json" });
@@ -1191,7 +1192,7 @@ export async function exportBodies(features: Feature[], format: ExportFormat, on
   }
   // (Written here from the bodies' own meshes: OpenCascade's writer meshes them
   // all as one shape first - gigabytes for a body of thousands of faces.)
-  return new Blob([binarySTL(shapes.map(([, s]) => printMesh(s))) as BlobPart], { type: "application/sla" });
+  return new Blob([binarySTL(printMeshesOf(shapes.map(([, s]) => s))) as BlobPart], { type: "application/sla" });
 }
 
 /**
@@ -1201,8 +1202,8 @@ export async function exportBodies(features: Feature[], format: ExportFormat, on
  * Kept here with the body instead, for the next file made of it.
  */
 const printMeshes = new WeakMap<Shape3D, FaceMesh>();
-function printMesh(s: Shape3D): FaceMesh {
-  let m = printMeshes.get(s);
+function printMesh(s: Shape3D, most = PRINT_MOST): FaceMesh {
+  let m = most === PRINT_MOST ? printMeshes.get(s) : undefined;
   if (!m) {
     // (A thin wire wound many times - a spring - came out at 700 000 triangles, 35 MB, more than the app itself
     // takes back in: meshed again a little coarser until it is under that, still well within what a printer draws.)
@@ -1216,12 +1217,12 @@ function printMesh(s: Shape3D): FaceMesh {
     // (Told wrong now and then: a ball 2 m across came out at 251 048 triangles, and the app refused its own file.
     // A mesh over the most is made again a step coarser, down to the view's own setting.)
     const steps: [number, number][] = [[PRINT_TOLERANCE, PRINT_ANGLE], [0.02, 0.08], [0.04, 0.12], [0.1, 0.25]];
-    for (let k = n * 7 <= PRINT_MOST ? 0 : n * 2.8 <= PRINT_MOST ? 1 : 2; ; k++) {
+    for (let k = n * 7 <= most ? 0 : n * 2.8 <= most ? 1 : 2; ; k++) {
       m = k === 2 ? coarse : meshFaces(copy, ...steps[k]);
       meshOff(copy);
-      if (m.triangles.length / 3 <= PRINT_MOST || k === steps.length - 1) break;
+      if (m.triangles.length / 3 <= most || k === steps.length - 1) break;
     }
-    printMeshes.set(s, m!);
+    if (most === PRINT_MOST) printMeshes.set(s, m!);
   }
   return m!;
 }
@@ -1235,6 +1236,20 @@ const PRINT_TOLERANCE = 0.01;
 const PRINT_ANGLE = 0.05;
 /** The most triangles a body's print mesh has, where a coarser one will do (what the app takes back in: 250 000). */
 const PRINT_MOST = 240000;
+
+/**
+ * The print meshes of the bodies of one file: no more than PRINT_MOST triangles in all, where coarser ones will do,
+ * each body given its share. (Each body was held to it alone: three big round bodies made a file of 700 000
+ * triangles, which the app itself refused to take back in. It cannot take more: a mesh of 240 000 already took two
+ * minutes and 5 GB to bring in.)
+ */
+function printMeshesOf(list: Shape3D[]): FaceMesh[] {
+  const ms = list.map((s) => printMesh(s));
+  const count = (m: FaceMesh) => m.triangles.length / 3;
+  const total = ms.reduce((a, m) => a + count(m), 0);
+  if (total <= PRINT_MOST) return ms;
+  return list.map((s, k) => printMesh(s, Math.max(1000, Math.floor((PRINT_MOST * count(ms[k])) / total))));
+}
 
 export async function regenerate(features: Feature[], saved = false, refuse: string[] = [], stuck: string[] = []): Promise<RegenResult> {
   const t0 = performance.now();
