@@ -1702,8 +1702,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // outline of the body's flat faces its lines lie on - a line from one of a face's corners to another makes,
       // with the face's edges, shapes of it to extrude.)
       const outline = f.attachedTo ? faceBoundary(f.attachedTo, plane, bodies) : drawnOnOutline(f.entities, plane, bodies);
-      // Offsets of the outline, made from it as it is now (they follow the face).
-      const boundary = [...outline, ...outlineOffsetCurves(outline, f.outlineOffsets)];
+      // Offsets of the outline, made from it as it is now (they follow the face). (Two curved edges whose offsets
+      // cross at a corner are cut where they cross from version 4 on; before, they were joined halfway between their
+      // ends, as saved parts had them.)
+      const boundary = [...outline, ...outlineOffsetCurves(outline, f.outlineOffsets, genOf(f) >= 4)];
       // Curves that follow a body's edge go where it is now, the rest by its dimensions to them.
       const entities = f.links?.length ? followEdges(f, plane, bodies) : f.entities;
       const state: SketchState = { ...f, entities, plane, boundary };
