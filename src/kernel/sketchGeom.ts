@@ -48,6 +48,22 @@ function stillMade(entities: SketchEntity[], ref: RegionRef): boolean {
   return !!own && [...own.curves].sort().join(",") === [...ref.k!].sort().join(",");
 }
 
+/** Words for a curve among `ids` whose size has come out at 0 or below (a value worked out from variables), or null. */
+function noSize(entities: SketchEntity[], ids: Iterable<string>): string | null {
+  const want = new Set(ids);
+  for (const e of entities) {
+    if (!want.has(e.id)) continue;
+    const bad: [string, string, number] | null =
+      e.kind === "circle" ? ["circle", "radius", e.radius]
+      : e.kind === "polygon" ? ["polygon", "size", e.radius]
+      : e.kind === "rect" ? (!(e.w > 0) ? ["rectangle", "width", e.w] : ["rectangle", "height", e.h])
+      : e.kind === "ellipse" ? (!(e.rx > 0) ? ["ellipse", "width", e.rx] : ["ellipse", "height", e.ry])
+      : null;
+    if (bad && !(bad[2] > 0)) return `${bad[0] === "ellipse" ? "An" : "A"} ${bad[0]}'s ${bad[1]} in its sketch has come out at ${Math.round(bad[2] * 1000) / 1000} mm: a size must be more than 0 - check that value, or the variables it is worked out from`;
+  }
+  return null;
+}
+
 export function regionFaces(entities: SketchEntity[], plane: PlaneDef, refs: RegionRef[]): Face[] {
   const arr = arrangement(entities);
   // (A shape now in pieces - a new outline across it - is all its pieces: see resolveRegions.)
@@ -56,6 +72,10 @@ export function regionFaces(entities: SketchEntity[], plane: PlaneDef, refs: Reg
     // (A shape deleted and another used in its place is said as that, not as a shape cut into pieces as well.)
     let replaced = false;
     const r = resolveRegions(arr, ref, goneWhenDeleted && (() => ((replaced = true), goneWhenDeleted!())));
+    // (A circle or ellipse whose size a variable took below 0, or a shape gone because its size came to 0 or below: said as
+    // that, not as a shape gone, or as the engine given something of no size by the step that uses it.)
+    const bad = r.length ? noSize(entities.filter((e) => e.kind === "circle" || e.kind === "ellipse"), r.flatMap((x) => [...x.curves])) : noSize(entities, ref.k ?? []);
+    if (bad) throw new Error(bad);
     if (!r.length) throw new Error("A profile it used no longer exists in its sketch");
     // (Only where the picked curves on their own still make the shape picked: a corner rounded, bevelled or notched
     // into the outline afterwards changes its curves and makes it a little smaller, and is not a shape cut in pieces.)
