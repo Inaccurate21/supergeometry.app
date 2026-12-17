@@ -6,7 +6,7 @@
 // they said the wall was there - the second time asked, once the triangles were made, or the first, on a machine
 // where cutting them was judged the quicker way.
 import { getOC } from "replicad";
-import { check, done, sketch, profile, after, bodies, volume, health, XY, YZ } from "./kit";
+import { check, done, sketch, profile, after, bodies, volume, health, rect, circle, extrude, XY, YZ } from "./kit";
 import { edgeRefs, faceRef } from "./grid";
 import type { Feature, SketchEntity, Vec3 } from "../src/doc/types";
 import { deepCopy } from "../src/kernel/health";
@@ -139,6 +139,24 @@ for (const t of [1.6, 1.2]) {
     if (gen === 3) check("gen 3: a flat ellipse's tube 0.241 thick: built as before, 387.8", !r.errors.length && !!h && h.healthy && Math.abs(h.volume - 387.8) < 387.8 * 3e-3, { errors: r.errors, v: h?.volume });
     else check("gen 4: ...refused, the bend named", /bends tighter \(a radius of about 0\.2 mm\)/.test(r.errors.join()), r.errors);
   }
+}
+
+// An open box 60 x 40 x 25 (floor 3 thick) with two ribs and a boss standing on its floor, hollowed from below 1.2
+// thick: the plain hollow comes out unsound, and a hair thicker makes it. A step made from now on skipped that try and
+// was refused; it builds as one saved before does.
+{
+  const s = sketch("s", XY(), [rect("r", 0, 0, 60, 40)]);
+  const p = sketch("p", XY(25), [rect("p", 3, 3, 57, 37)]);
+  const r = sketch("r", XY(3), [rect("a", 20, 3, 22, 37), rect("b", 38, 3, 40, 37), circle("c", 10, 20, 4)]);
+  const base = [s, extrude("E", s, 25), p, extrude("P", p, -22, "cut", { target: "E" }), r, extrude("R", r, 12, "join", { target: "E" })];
+  await after(base, "E");
+  const bottom = faceRef("E", (n) => n[2] < -0.99);
+  const got: Record<number, { errors: string[]; v: number }> = {};
+  for (const gen of [3, 4]) {
+    const g = await after([...base, { id: "F", name: "F", type: "shell", body: "E", faces: [bottom], thickness: 1.2, gen } as never], "E");
+    got[gen] = { errors: g.errors, v: g.body ? health(g.body).volume : 0 };
+  }
+  check("a ribbed box hollowed from below 1.2 thick: built, as a step saved before builds it", !got[3].errors.length && !got[4].errors.length && Math.abs(got[4].v - got[3].v) < 1e-6 * got[3].v && got[3].v < 0.8 * 33856, got);
 }
 
 // A block with "Q@" cut 3 deep into its top, hollowed from below 0.8 thick: the letters' walls are too close for
