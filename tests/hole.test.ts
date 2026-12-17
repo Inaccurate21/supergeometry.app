@@ -294,4 +294,18 @@ for (const [name, more, say] of [
   check("...8 deep, into the thread: refused, saying it would cut the thread loose", !!a.err && /cut the thread loose/.test(a.err), a.err);
 }
 
+// ---------------------------------------------------------------- a head wider than the face round it
+// An M5 cap screw's recess (10 wide) on a strip 4 wide cut into the strip's sides with no word; now a note says so.
+// The same recess in the middle of the plate says nothing.
+{
+  const ss = sketch("ss", XY(), [rect("r", 0, 0, 30, 4)]);
+  const r1: any = await regenerate([ss, extrude("L", ss, 10)]);
+  const ltop = faceRef("L", facing(r1, [0, 0, 1])[0]);
+  const m5 = (face: any, at: Vec3, id: string) => ({ ...hole(id, face, at, { head: "counterbore" }), ...holeFor(screwSize("M5")!, "counterbore") }) as Feature;
+  const a = await after([ss, extrude("L", ss, 10), m5(ltop, [15, 2, 10], "H")], "L");
+  check("an M5 counterbore on a strip 4 wide: made, with a note that the head is wider than the face", !a.err && a.r.notes.some((n) => n.featureId === "H" && /head is wider than the face/.test(n.message)), { err: a.err, notes: a.r.notes });
+  const b = await after([...plate(), m5(top, [20, 15, 10], "H")], "E");
+  check("...the same in the middle of a 40 x 30 plate: no note", !b.err && !b.r.notes.length, { err: b.err, notes: b.r.notes });
+}
+
 done();

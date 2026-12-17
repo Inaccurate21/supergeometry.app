@@ -4135,6 +4135,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const on = planeOf(face).origin;
       // (Spots round the face's edges, taken before finding its middle: that leaves the face unusable.)
       const rim = genOf(f) >= 3 ? face.edges.flatMap((e) => [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1].map((k) => e.pointAt(k).toTuple() as Vec3)) : [];
+      const spots = f.head !== "none" && f.headDiameter > f.diameter ? face.edges.flatMap((e) => Array.from({ length: 65 }, (_, k) => e.pointAt(k / 64).toTuple() as Vec3)) : [];
       // Where: the centre of the round edge it was put on, the face's middle, or the place itself - on the face's
       // plane as it is now (the face moved out or in since: the hole starts at it still).
       let at = f.at;
@@ -4182,6 +4183,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         const wide = holeTooWide(body, rim, f, at, into, depth);
         if (wide) throw new Error(wide);
       }
+      // A counterbore or countersink wider than the face round the hole (a cap screw's recess on a narrow strip) cut
+      // into the sides of the body with no word.
+      if (spots.length && headPastFace(spots, sizeOf(body), at, into, f.headDiameter / 2)) editNotes.push(HEAD_PAST_FACE);
       // Its mouth is open: nothing of the body over it. (Put on the plate under a boss - the boss's foot is a round
       // edge to catch on - it was drilled from the plate's face down, a hollow under the boss that nothing showed.)
       if (insideOf(body, [add(at, scale(out, Math.max(2e-3, f.diameter * 0.05)))])[0]) throw new Error("The body covers the hole there: tap the face the screw goes in from.");
@@ -13683,6 +13687,14 @@ function roughBox(shape: AnyShape): [Vec3, Vec3] | null {
   } finally {
     box.delete();
   }
+}
+
+const HEAD_PAST_FACE = "The hole's head is wider than the face there, so its recess cuts into the side of the body - use a smaller head, or none, if that is not meant";
+
+/** Whether a hole's head of radius `r` at `at` reaches past an edge of the face it starts on (`spots` along its edges). */
+function headPastFace(spots: Vec3[], size: number, at: Vec3, into: Vec3, r: number): boolean {
+  const off = (p: Vec3) => len(sub(sub(p, at), scale(into, dot(sub(p, at), into))));
+  return spots.some((p) => off(p) < r - size * 1e-6);
 }
 
 /**
