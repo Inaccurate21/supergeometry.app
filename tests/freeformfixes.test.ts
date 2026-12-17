@@ -10,6 +10,8 @@
 //   the side the mirror put it.
 // - Shell on a freeform with sharp (creased) edges: walls the thickness asked, the right weight (its walls ran into
 //   each other at the sharp edges and the body came out about half as heavy, though it looked sound).
+// - Thickness on an open freeform bent sharply at a creased edge: refused, saying why (the same walls ran into each
+//   other there); bent a little, it builds as before, and with Round edge it builds.
 import { after, bodies, check, done, health } from "./kit";
 import { boxCage, cageEdges, withCreases, deleteFaces, extrudeFaces, fillLoop, isClosed, planeCage, removeEdgeLoop, torusCage, type Cage } from "../src/freeform/cage";
 import { applyFreeformEdits } from "../src/doc/freeformEdits";
@@ -116,5 +118,23 @@ const mid = (c: Cage, f: number[]) => [0, 1, 2].map((k) => f.reduce((s, v) => s 
   // And shelled again: the second shell works on the shelled body, not on the cage's solid.
   const r2 = await after([ff("B", c), { id: "Sh", name: "Sh", type: "shell", body: "B", faces, thickness: 2 } as Feature, { id: "Sh2", name: "Sh2", type: "shell", body: "B", faces: [{ body: "B", center: [0, -15, 15], normal: [0, -1, 0], area: 0 }], thickness: 0.5 } as Feature], "B");
   check("  a second shell after it does not bring back the solid box", !r2.body || Math.abs(health(r2.body).volume) < 8072 + 0.5, { v: r2.body && health(r2.body).volume, errors: r2.errors });
+}
+{
+  // A 40 mm sheet folded along a creased middle line, 2 mm thick.
+  const folded = (deg: number): Cage => {
+    const c = planeCage([40, 40], 4);
+    const a = (deg * Math.PI) / 180;
+    const verts = c.verts.map((p) => (p[0] > 1e-9 ? [p[0] * Math.cos(a), p[1], p[0] * Math.sin(a)] : p) as [number, number, number]);
+    const creases = c.faces.flatMap((f) => [[f[0], f[1]], [f[1], f[2]], [f[2], f[3]], [f[3], f[0]]] as [number, number][]).filter(([i, j]) => Math.abs(c.verts[i][0]) < 1e-9 && Math.abs(c.verts[j][0]) < 1e-9);
+    return { ...c, verts, creases };
+  };
+  const sheet = (deg: number, extra: object = {}) => after([ff("S", folded(deg), { surface: true, thickness: 2, thickSide: "down", ...extra })], "S");
+  const bent = await sheet(45);
+  check("a sheet folded 45 degrees at a crease, given a Thickness: refused, saying why", /sharp \(creased\) edges/.test(bent.errors.join(" ")), bent.errors);
+  const little = await sheet(10);
+  const v = little.body ? Math.abs(health(little.body).volume) : 0;
+  check("  folded 10 degrees: builds, about its area times its thickness", !little.errors.length && Math.abs(v / 3200 - 1) < 0.003, { v, errors: little.errors });
+  const round = await sheet(45, { thickRound: true });
+  check("  folded 45 degrees with Round edge: builds, sound", !round.errors.length && !!round.body && health(round.body).healthy, round.errors);
 }
 done();

@@ -5060,7 +5060,37 @@ function freeformShape(f: Extract<Feature, { type: "freeform" }>, m: Affine): Sh
     }
   }
   const thicken = f.thickness ? { thickness: f.thickness * grow, side: f.thickSide ?? "up", round: !!f.thickRound } : undefined;
+  if (thicken && !thicken.round && sharpBend(cage) > 12) throw new Error(SHARP_THICKNESS);
   return checkedFreeform(cage, thicken);
+}
+
+const SHARP_THICKNESS = "Thickness can't follow this freeform's sharp (creased) edges where the surface bends: its walls would run into each other there. Make those edges smooth, or turn on Round edge";
+
+/**
+ * How sharply an open freeform bends at its creased edges, in degrees: the most between the two cage faces either
+ * side of one. (Thickened face by face, walls that meet at a bend of more than a few degrees run past each other or
+ * leave a gap: a sharp-edged box opened at the top came out about half as heavy as its walls, though it looked sound.)
+ */
+function sharpBend(cage: { verts: Vec3[]; faces: [number, number, number, number][]; creases?: [number, number][] }): number {
+  if (!cage.creases?.length || isClosed(cage)) return 0;
+  // (Of the open pieces only: a closed one beside them is not thickened.)
+  const parts = cageParts(cage);
+  if (parts.length > 1) return Math.max(0, ...parts.map((p) => sharpBend(p)));
+  const sharp = new Set(cage.creases.map(([a, b]) => (a < b ? `${a},${b}` : `${b},${a}`)));
+  const sides = new Map<string, Vec3[]>();
+  for (const q of cage.faces) {
+    const [p0, p1, p2, p3] = q.map((i) => cage.verts[i]);
+    const n = cross(sub(p2, p0), sub(p3, p1));
+    if (!(len(n) > 0)) continue;
+    for (let k = 0; k < 4; k++) {
+      const a = q[k], b = q[(k + 1) % 4];
+      const key = a < b ? `${a},${b}` : `${b},${a}`;
+      if (sharp.has(key)) sides.set(key, [...(sides.get(key) ?? []), norm(n)]);
+    }
+  }
+  let most = 0;
+  for (const ns of sides.values()) if (ns.length === 2) most = Math.max(most, (Math.acos(Math.max(-1, Math.min(1, dot(ns[0], ns[1])))) * 180) / Math.PI);
+  return most;
 }
 
 /**
