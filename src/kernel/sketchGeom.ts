@@ -32,14 +32,33 @@ export function picksGoneWhenDeleted(note: (() => void) | undefined): void {
   goneWhenDeleted = note;
 }
 
+/**
+ * What to do when a picked shape is now cut into pieces by other curves and the step uses only some of them (steps of
+ * generation 4 on). (A lid drawn exactly over a box's rim: the box made longer, the rim's outline crossed the lid's
+ * rectangle, and the lid came out 5 mm narrower with no word.)
+ */
+let partlyUsed: (() => void) | undefined;
+export function picksPartlyUsed(note: (() => void) | undefined): void {
+  partlyUsed = note;
+}
+
 export function regionFaces(entities: SketchEntity[], plane: PlaneDef, refs: RegionRef[]): Face[] {
   const arr = arrangement(entities);
   // (A shape now in pieces - a new outline across it - is all its pieces: see resolveRegions.)
+  let changed = false;
   const regions = refs.flatMap((ref) => {
     const r = resolveRegions(arr, ref, goneWhenDeleted);
     if (!r.length) throw new Error("A profile it used no longer exists in its sketch");
+    if (r.length === 1 && ref.k?.length && [...r[0].curves].sort().join(",") !== [...ref.k].sort().join(",")) changed = true;
     return r;
   });
+  // Outlined by other curves now, and less than it was: two picks now found as one piece, or the pieces taken
+  // together smaller than the shapes picked.
+  if (partlyUsed && changed) {
+    const taken = [...new Set(regions)];
+    const was = refs.reduce((t, ref) => t + ref.a, 0);
+    if (taken.length < refs.length || taken.reduce((t, r) => t + r.area, 0) < was * (1 - 1e-3)) partlyUsed();
+  }
   return outlinesOf(arr, [...new Set(regions)]).map(({ outer, holes }) => {
     const face = makeFace(loopWire(arr, outer, plane));
     // addHolesInFace orients hole wires correctly (makeFace's holes arg does not).

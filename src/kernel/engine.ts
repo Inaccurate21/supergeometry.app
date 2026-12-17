@@ -90,7 +90,7 @@ import { bossFault, bossOn, bossOverhangs, lipFault, lipOn, offsetFlat, outlines
 import { meshFlatFaces, meshModel, meshParts, stlBadPoint, stlTriangles, type MeshModel, type MeshCylinder, type MeshFace, type MeshStandIn } from "./meshRound";
 import { holeFromLines } from "../doc/holeSizes";
 import { anchorOf, freeformFaces, meshViews, mergeRuns, straightRun as flatRun, viewEdge } from "./viewLines";
-import { closedSplinesAsBefore, endToEnd, entitiesWire, pathOf, picksGoneWhenDeleted, regionFaces, regionHoleWires, regionWire, withFittedSplines } from "./sketchGeom";
+import { closedSplinesAsBefore, endToEnd, entitiesWire, pathOf, picksGoneWhenDeleted, picksPartlyUsed, regionFaces, regionHoleWires, regionWire, withFittedSplines } from "./sketchGeom";
 import { stretchShape } from "./stretch";
 import { clearOf, facesNear, farFrom, meshMade } from "./nearFaces";
 import { imprint, onFace as linesOnFace, seenFrom, wrapOnto } from "./wrap";
@@ -1683,6 +1683,7 @@ async function run(features: Feature[], saved = false) {
 /** The generation of the step being built (see ENGINE_GEN), for the helpers that are not handed the step. */
 let genNow = ENGINE_GEN;
 /** A step whose picked shape was deleted from its sketch, using the nearest other shape there. */
+const SHAPE_PARTLY_USED = "The shape this step was made from is now cut into pieces by other lines of its sketch, and only some of them are used. Check that it still covers what you want.";
 const SHAPE_REPLACED = "The shape this step was made from was deleted from its sketch, so it now uses the nearest other shape there. Check that it is the one you want.";
 
 async function apply(f: Feature, ctx: Ctx): Promise<void> {
@@ -1695,6 +1696,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
   // was refused or came out wrong.)
   closedSplinesAsBefore(genOf(f) < 4 || f.type !== "extrude" || (f.taper !== undefined && Math.abs(f.taper - 1) > 1e-9) || !!f.draft);
   picksGoneWhenDeleted(genNow >= 4 ? () => editNotes.push(SHAPE_REPLACED) : undefined);
+  picksPartlyUsed(genNow >= 4 ? () => editNotes.push(SHAPE_PARTLY_USED) : undefined);
   switch (f.type) {
     case "sketch": {
       const plane = f.attachedTo ? followFace(f, bodies) : f.onPlane ? followPlane(f, ctx) : f.plane;
