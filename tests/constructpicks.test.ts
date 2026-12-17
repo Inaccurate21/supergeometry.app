@@ -117,4 +117,32 @@ for (const r of [1, 5, 100]) {
   check("Axis Along Edge: none for an ellipse's edge; along a straight one; through a rim's centre", !!oval && edgeAxis(oval) === null && !!sa && L(cross(unit(sa.dir), [0, 0, 1])) < 1e-12 && !!ra && L(sub(ra.origin, [3, 4, ra.origin[2]])) < 1e-9 && L(cross(unit(ra.dir), [0, 0, 1])) < 1e-12, { oval: oval && edgeAxis(oval), sa, ra });
 }
 
+// ---- Axis of a round face: a dome, a vase, the round on a cylinder's rim - their middle line, whatever the mesh. (A dome's
+// came out 0.6 degrees off, a vase's 1.3, and a whole ring's (torus) was a line across it.) A whole ball and a whole
+// ring have no one axis to give: refused, as any face that is not round.
+{
+  const { surfaceAxis } = await import("../src/tools/axisOps");
+  const dome = revolve("D", [{ id: "a", kind: "arc", a: [5, 0], m: [5 * Math.SQRT1_2, 5 * Math.SQRT1_2], b: [0, 5] }, { id: "l", kind: "line", a: [0, 5], b: [0, 0] }, { id: "l2", kind: "line", a: [0, 0], b: [5, 0] }]);
+  const vase = revolve("V", [{ id: "sp", kind: "spline", points: [[4, 0], [6, 4], [3, 9], [5, 14]], closed: false, mode: "fit" }, { id: "l1", kind: "line", a: [5, 14], b: [0, 14] }, { id: "l2", kind: "line", a: [0, 14], b: [0, 0] }, { id: "l3", kind: "line", a: [0, 0], b: [4, 0] }]);
+  const ring = revolve("T", [{ id: "tc", kind: "circle", center: [10, 0], radius: 2 }]);
+  const ball = revolve("S", [{ id: "a", kind: "arc", a: [0, -5], m: [5, 0], b: [0, 5] }, { id: "l", kind: "line", a: [0, 5], b: [0, -5] }]);
+  const off = (fs: any[], id: string, type: string) => {
+    const b = result.bodies.find((x: any) => x.id === id);
+    const f = b.faces.findIndex((x: any) => x.type === type);
+    const ax = f >= 0 ? surfaceAxis(app, id, f) : undefined;
+    return ax === undefined ? "no face" : ax && L(cross(unit(ax.dir as V), [0, 0, 1])) + Math.hypot(ax.origin[0], ax.origin[1]);
+  };
+  const got: Record<string, unknown> = {};
+  for (const [name, fs, id, type] of [["dome", dome, "D", "SPHERE"], ["vase", vase, "V", "REVOLUTION_SURFACE"], ["ring", ring, "T", "TORUS"], ["ball", ball, "S", "SPHERE"]] as const) {
+    await build(fs as any[]);
+    got[name] = off(fs as any[], id, type);
+  }
+  await build(cylinder("C", 5, 10));
+  const top = result.bodies[0].edges.filter((e: any) => e.type === "CIRCLE" && e.mid[2] > 5).map((e: any) => ({ body: "C", mid: e.mid, dir: e.dir, length: e.length, steps: e.steps, curves: e.curves }));
+  await build([...cylinder("C", 5, 10), { id: "F", name: "F", type: "fillet", edges: top, radius: 1 }]);
+  got.round = off([], "C", "TORUS");
+  const right = (v: unknown) => typeof v === "number" && v < 1e-6;
+  check("the axis of a dome, a vase and a rounded rim: their middle line; a whole ring and a whole ball: none", right(got.dome) && right(got.vase) && right(got.round) && got.ring === null && got.ball === null, got);
+}
+
 done();
