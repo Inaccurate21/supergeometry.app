@@ -4843,6 +4843,9 @@ export class SketchTool implements Tool {
     if (!this.pts.length) this.startSnap = locked ? null : this.cursor;
     if (!this.pts.length) this.firstSnap = this.cursor;
     if (k === "line") {
+      // (The first line's end tapped on its start: no line of no length - the tool still waits for the end. It let go
+      // of the start with no word.)
+      if (count < 2 && this.pts.length === 1 && samePt(pt, this.pts[0])) return;
       if (count >= 2 || (this.pts.length && samePt(pt, this.pts[this.pts.length - 1]))) return this.resetDrawing();
       if (this.pts.length) {
         // The first line of a chain: if its start was pulled onto a line it runs
@@ -4930,12 +4933,21 @@ export class SketchTool implements Tool {
     } else {
       // Arc, third point: through where it was tapped (or the bend dragged to).
       // (An arc's second tap is its other end: what it snapped to is kept.)
+      // A tap that would give the shape no size - on its centre or its first point again (a snap can pull a tap 1 mm
+      // away back onto it), a rectangle with no width: left out, and the tool still waits for that point. (The shape
+      // was dropped with no word.) (A centre arc's end on its start is the whole way round.)
+      const fullTurn = k === "arc" && memory.arc === "center" && this.pts.length === 2;
+      if (this.pts.some((q, i) => samePt(q, pt) && !(fullTurn && i === 1))) return;
       if (this.pts.length === 1) this.secondRef = snapRef ?? null;
       this.pts.push(pt);
       // (Centre arcs have no bend: their third tap is where they end.)
       if (k === "arc" && memory.arc === "3pt" && this.pts.length === 2) this.arcM = this.defaultArcMid(this.pts[0], this.pts[1]);
       if (k === "arc" && (memory.arc !== "3pt" || this.pts.length !== 2)) this.arcM = null;
       const need = k === "arc" || k === "ellipse" || (k === "rect" && memory.rect === "3pt") || (k === "circle" && memory.circle === "3pt") ? 3 : 2;
+      if (this.pts.length >= need && !this.buildShape(this.pts)) {
+        this.pts.pop();
+        return;
+      }
       if (this.pts.length >= need) {
         const e = this.buildShape(this.pts);
         const cs: SketchConstraint[] = [];

@@ -573,4 +573,40 @@ for (const how of ["trim", "trim rectangle", "fillet rectangle"]) {
   check("an arrow of the sketch gimbal dragged 3.3 mm: by the zoom 3.5, with a 2 mm grid locked 4", Math.abs(free - 3.5) < 1e-9 && Math.abs(locked - 4) < 1e-9, { free, locked });
 }
 
+// A tap that would give a shape no size (its second tap on its centre or first point again, as a snap pulls a tap
+// 1 mm away back onto it; a rectangle with no width): left out, the tool still waits for that point, and the next
+// tap makes the shape. (The shape was dropped with no word.)
+{
+  const cases: [string, number[][], number[], (e: any) => boolean][] = [
+    ["circle-center", [[10, 10], [10, 10]], [13, 10], (e) => e.kind === "circle" && Math.abs(e.radius - 3) < 1e-9],
+    ["circle-2pt", [[10, 10], [10, 10]], [16, 10], (e) => e.kind === "circle" && Math.abs(e.radius - 3) < 1e-9],
+    ["circle-3pt", [[10, 10], [16, 10], [13, 10]], [13, 13], (e) => e.kind === "circle" && Math.abs(e.radius - 3) < 1e-9],
+    ["rect-diagonal", [[10, 10], [10, 10]], [14, 13], (e) => e.kind === "rect" && Math.abs(e.w - 4) < 1e-9 && Math.abs(e.h - 3) < 1e-9],
+    ["rect-diagonal", [[10, 10], [10, 15]], [14, 15], (e) => e.kind === "rect" && Math.abs(e.w - 4) < 1e-9 && Math.abs(e.h - 5) < 1e-9],
+    ["rect-center", [[10, 10], [12, 10]], [12, 11], (e) => e.kind === "rect" && Math.abs(e.w - 4) < 1e-9 && Math.abs(e.h - 2) < 1e-9],
+    ["rect-3pt", [[10, 10], [14, 10], [12, 10]], [12, 13], (e) => e.kind === "rect" && Math.abs(e.w - 4) < 1e-9 && Math.abs(e.h - 3) < 1e-9],
+    ["polygon-6", [[10, 10], [10, 10]], [13, 10], (e) => e.kind === "polygon" && Math.abs(e.radius - 3) < 1e-9],
+    ["ellipse", [[10, 10], [10, 10]], [14, 10], (e) => e.kind === "ellipse" && Math.abs(e.rx - 4) < 1e-9],
+    ["arc-3pt", [[10, 10], [10, 10]], [16, 10], (e) => e.kind === "line" || e.kind === "arc"],
+    ["arc-center", [[10, 10], [10, 10]], [13, 10], () => true],
+    ["line", [[10, 10], [10, 10]], [14, 10], (e) => e.kind === "line" && Math.abs(e.b[0] - e.a[0] - 4) < 1e-9],
+  ];
+  for (const [id, taps, last, good] of cases) {
+    const A = makeApp();
+    A.open(new SketchTool(A.app, { plane: XY as any }));
+    await A.settle();
+    A.toolItem(id).run();
+    for (const [u, v] of taps) A.click(u, v);
+    await A.settle();
+    const none = (sketchOf(A)?.entities ?? []).length === 0;
+    A.click(last[0], last[1]);
+    if (id === "ellipse") A.click(10, 12);
+    if (id === "arc-3pt") A.click(13, 13);
+    if (id === "arc-center") A.click(10, 13);
+    await A.settle();
+    const es = sketchOf(A)?.entities ?? [];
+    check(`${id}: taps ${JSON.stringify(taps)} make nothing yet, the next tap makes the shape`, none && es.length >= 1 && es.every((e: any) => e.kind !== "circle" || e.radius > 1e-9) && good(es[0]), JSON.stringify(es));
+  }
+}
+
 done();
