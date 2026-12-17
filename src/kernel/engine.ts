@@ -3445,6 +3445,14 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // walls (a pocket 1.7 mm from a hole, 1 mm walls) it dropped the
       // pocket's walls without a word, the pocket a window into the hollow.
       const kept = body.faces.filter((g) => !faces.some((h) => h.isSame(g)));
+      // A closed outline pulled straight (an extruded closed spline, its side one face) that bends round outwards
+      // tighter than the wall is thick: the inside wall cannot follow it there, and the kernel, asked to, broke the
+      // engine down or worked at it for minutes before saying the walls do not fit.
+      const bend = Math.min(...kept.filter(closedSweptSide).map(outerBend));
+      if (bend < t) {
+        const r = +bend.toPrecision(2);
+        throw new Error(`The outline bends tighter (a radius of about ${r} mm) than the wall is thick (${+t.toFixed(4)} mm), so the inside wall can't follow it there. A wall thinner than ${r} mm can be hollowed.`);
+      }
       const gaps = openEdges(body).length;
       // (No hair-thin faces either, as every edit is held to: the exact case
       // above comes out "fine" with its inside rounds shrunk to slivers.)
@@ -7424,6 +7432,44 @@ function innerByCutouts(off: any, body: Shape3D, t: number): Shape3D | null {
   // didn't grow all the way round - one ending in a knife edge - would leave the wall thin there).
   const clear = Math.min(...subShapes(body, "SHELL").map((skin) => measureDistanceBetween(inner, cast(skin) as AnyShape)));
   return clear >= t * (1 - 1e-3) ? inner : null;
+}
+
+/**
+ * A face that is the whole side of a closed curve pulled straight (an extruded closed spline: one face all round).
+ * Hollowing with sharp inside corners broke the engine down on such a face.
+ */
+function closedSweptSide(g: Face): boolean {
+  if (g.geomType !== "EXTRUSION_SURFACE") return false;
+  const ad = new (getOC().BRepAdaptor_Surface)(g.wrapped, true);
+  try {
+    return ad.IsUPeriodic() || ad.IsUClosed();
+  } finally {
+    ad.delete();
+  }
+}
+
+/** The smallest radius a closed swept side bends round with where it bulges out (Infinity where it never does). */
+function outerBend(g: Face): number {
+  let least = Infinity;
+  for (const e of g.edges) {
+    if (e.geomType === "LINE") continue;
+    const n = 480;
+    const p: Vec3[] = [];
+    for (let i = 0; i <= n; i++) p.push(e.pointAt(i / n).toTuple() as Vec3);
+    for (let i = 1; i < n; i++) {
+      const ab = dist(p[i - 1], p[i]);
+      const bc = dist(p[i], p[i + 1]);
+      const ac = dist(p[i - 1], p[i + 1]);
+      const s = (ab + bc + ac) / 2;
+      const area = Math.sqrt(Math.max(0, s * (s - ab) * (s - bc) * (s - ac)));
+      if (!(area > 1e-14 * ab * bc)) continue;
+      // Bulging out: the bend's middle lies behind the face (inside the body).
+      const toMiddle = sub(scale(add(p[i - 1], p[i + 1]), 0.5), p[i]);
+      if (dot(toMiddle, g.normalAt(p[i]).toTuple() as Vec3) < 0) least = Math.min(least, (ab * bc * ac) / (4 * area));
+    }
+    break;
+  }
+  return least;
 }
 
 /** The body hollowed in one step, the faces removed, the walls' inside corners met sharp (not rounded). */

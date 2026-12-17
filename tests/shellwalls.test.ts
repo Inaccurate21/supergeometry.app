@@ -6,8 +6,8 @@
 // they said the wall was there - the second time asked, once the triangles were made, or the first, on a machine
 // where cutting them was judged the quicker way.
 import { getOC } from "replicad";
-import { check, done, sketch, profile, after, bodies, XY, YZ } from "./kit";
-import { edgeRefs } from "./grid";
+import { check, done, sketch, profile, after, bodies, volume, XY, YZ } from "./kit";
+import { edgeRefs, faceRef } from "./grid";
 import type { Feature, SketchEntity, Vec3 } from "../src/doc/types";
 import { deepCopy } from "../src/kernel/health";
 import { shellChecks } from "../src/kernel/engine";
@@ -95,6 +95,31 @@ for (const t of [1.6, 1.2]) {
   const bottom = r0.bodies[0].faces.find((f: any) => f.type === "PLANE" && f.normal[2] < -0.99);
   const r: any = await regenerate(structuredClone([...P, { id: "S", name: "S", type: "shell", body: r0.bodies[0].id, thickness: 1.2, faces: [{ body: r0.bodies[0].id, center: bottom.center, normal: bottom.normal, area: bottom.area, step: bottom.step }] } as Feature]));
   check("a block with a slanted round bar, hollowed from below 1.2 thick: built", !r.errors.length, r.errors.map((e: any) => e.message));
+}
+
+// A five-pointed star drawn as one closed spline and pulled up, opened at the top with walls thicker than its points
+// bend: refused at once, saying so (it broke the engine down, or worked for minutes before saying the walls do not
+// fit). Walls thinner than the bend are made.
+{
+  const star = Array.from({ length: 10 }, (_, k) => [(k % 2 ? 4 : 10) * Math.cos((k * Math.PI) / 5), (k % 2 ? 4 : 10) * Math.sin((k * Math.PI) / 5)]);
+  const es = [{ id: "s0", kind: "spline", points: star, closed: true, mode: "fit" }] as never as SketchEntity[];
+  for (const gen of [3, 4]) {
+    const base: Feature[] = [sketch("s", XY(), es), { id: "E", name: "E", type: "extrude", source: profile("s", es), distance: 10, mode: "new", gen } as never];
+    await after(base, "E");
+    const top = faceRef("E", (n) => n[2] > 0.99);
+    const t0 = performance.now();
+    let said = "";
+    try {
+      const r = await after([...base, { id: "F", name: "F", type: "shell", body: "E", faces: [top], thickness: 0.4, gen } as never], "E");
+      said = r.errors.join();
+    } catch (err) {
+      said = String(err);
+    }
+    const ms = performance.now() - t0;
+    check(`gen ${gen}: a spline star shelled 0.4 thick: refused at once, the bend named`, /bends tighter \(a radius of about 0\.16 mm\)/.test(said) && ms < 5000, { said, ms });
+    const thin = await after([...base, { id: "F", name: "F", type: "shell", body: "E", faces: [top], thickness: 0.15, gen } as never], "E");
+    check(`gen ${gen}: ...0.15 thick: built`, !thin.errors.length && Math.abs(volume(thin.body)) < 0.5 * 1087.66, { errors: thin.errors, v: volume(thin.body) });
+  }
 }
 
 done();
