@@ -43,7 +43,7 @@ export function regionFaces(entities: SketchEntity[], plane: PlaneDef, refs: Reg
   return outlinesOf(arr, [...new Set(regions)]).map(({ outer, holes }) => {
     const face = makeFace(loopWire(arr, outer, plane));
     // addHolesInFace orients hole wires correctly (makeFace's holes arg does not).
-    return holes.length ? addHolesInFace(face, holes.map((h) => loopWire(arr, h, plane))) : face;
+    return holes.length ? addHolesInFace(face, holes.map((h) => holeWire(arr, h, plane))) : face;
   });
 }
 
@@ -469,9 +469,10 @@ function exactSpline(p: Prim, t0: number, t1: number, plane: PlaneDef, a?: Vec2,
         curve.RemoveKnot(curve.FirstUKnotIndex(), 2, tol);
         const k0 = curve.FirstUKnotIndex();
         curve.SetOrigin((curve.Knot(k0) + curve.Knot(k0 + 1)) / 2, 1e-9);
-        // Then an open curve again, its ends meeting there: kept periodic, the kernel's cut through a letter's holes
-        // broke the engine down now and then (an 8 in Oswald at 1 mm beside a G). From version 4.
-        if (!periodicSeams) curve.SetNotPeriodic();
+        // Then an open curve again, its ends meeting there, for the outline of a hole: kept periodic, the kernel's cut
+        // through a letter's holes broke the engine down now and then (an 8 in Oswald at 1 mm beside a G). From
+        // version 4. (Only holes: an outline made an open curve could not be tapered, drafted or swept as before.)
+        if (!periodicSeams && inHole) curve.SetNotPeriodic();
       } catch {
         // (stays as it was)
       }
@@ -496,6 +497,16 @@ function exactSpline(p: Prim, t0: number, t1: number, plane: PlaneDef, a?: Vec2,
 let periodicSeams = false;
 export function closedSplinesAsBefore(on: boolean): void {
   periodicSeams = on;
+}
+/** While the outline of a shape's hole is made (see regionFaces). */
+let inHole = false;
+function holeWire(arr: Arrangement, loop: Loop, plane: PlaneDef): Wire {
+  inHole = true;
+  try {
+    return loopWire(arr, loop, plane);
+  } finally {
+    inHole = false;
+  }
 }
 
 /** Splines as close fits instead of their exact curves (a fallback when an exact one won't build). */

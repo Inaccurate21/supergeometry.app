@@ -1679,8 +1679,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
   // A step made before the engine's generation 1 is built the way it was then (see ENGINE_GEN).
   const NEW1 = genOf(f) >= 1;
   outlinesAsBefore(!NEW1);
-  // (A loft keeps them periodic: made open curves, a spline profile lofted to a circle was refused.)
-  closedSplinesAsBefore(genOf(f) < 4 || f.type === "loft");
+  // (Only a plain extrude makes its holes' closed curves open ones: lofted, tapered, drafted or swept, an open curve
+  // was refused or came out wrong.)
+  closedSplinesAsBefore(genOf(f) < 4 || f.type !== "extrude" || (f.taper !== undefined && Math.abs(f.taper - 1) > 1e-9) || !!f.draft);
   picksGoneWhenDeleted(genNow >= 4);
   switch (f.type) {
     case "sketch": {

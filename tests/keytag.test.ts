@@ -126,5 +126,33 @@ console.log("plate", vPlate.toFixed(1), "hole", vHole.toFixed(1), "letters", vTe
   check('"G8" in Oswald 1 mm cut through a 10 mm block: the block less the letters, its two holes left as islands', !!r && !r.errors.length && near(measureVolume(r.body!), 2000 - ink * 10, 1e-4) && health(r.body!).solids === 3, err || r?.errors.join("; ") || `${measureVolume(r!.body!)} want ${2000 - ink * 10}`);
 }
 
+// ---- Only a plain extrude's holes are made open curves: a closed spline outline tapered, drafted or swept, and letters
+// with holes swept, build at version 4 as they did at 3. (Made open curves, a taper and a draft were refused, a sweep
+// round a bend was refused or lost the inside of a letter.)
+{
+  const blob: [number, number][] = [[10, 0], [7, 8], [-2, 9], [-9, 4], [-8, -5], [0, -9], [8, -6]];
+  const spl = (pts: [number, number][]) => [{ id: "s0", kind: "spline", points: pts, closed: true, mode: "fit" }] as SketchEntity[];
+  const rob = readFileSync("node_modules/@fontsource/roboto/files/roboto-latin-400-normal.woff");
+  const rf = parse(rob.buffer.slice(rob.byteOffset, rob.byteOffset + rob.byteLength));
+  const ag8 = textOutlines(rf, "Ag8", [0, 0], 10, 0, "center").map((e, i) => ({ ...e, id: `a${i}` })) as SketchEntity[];
+  const arc = sketch("q", { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, -1, 0] }, [{ id: "pa", kind: "arc", a: [0, 0], m: [-30 * (1 - Math.SQRT1_2), 30 * Math.SQRT1_2], b: [-30, 30] } as SketchEntity]);
+  const src = (es: SketchEntity[]) => ({ kind: "profile", sketch: "s", regions: materialRegions(arrangement(es)).map(regionRef) });
+  const cases: [string, SketchEntity[], (es: SketchEntity[]) => Feature[]][] = [
+    ["a closed spline tapered to 60%", spl(blob), (es) => [{ id: "E", name: "E", type: "extrude", source: src(es), distance: 10, mode: "new", taper: 0.6 } as unknown as Feature]],
+    ["a closed spline through its first point again, drafted 3 degrees", spl([...blob, blob[0]]), (es) => [{ id: "E", name: "E", type: "extrude", source: src(es), distance: 10, mode: "new", draft: 3 } as unknown as Feature]],
+    ["a closed spline through three points, swept round a bend", spl([[-5, 0], [5, 0], [0, 6]]), (es) => [arc, { id: "E", name: "E", type: "sweep", source: src(es), path: { kind: "sketch", sketch: "q", entities: ["pa"] }, mode: "new" } as unknown as Feature]],
+    ['"Ag8" swept round a bend', ag8, (es) => [arc, { id: "E", name: "E", type: "sweep", source: src(es), path: { kind: "sketch", sketch: "q", entities: ["pa"] }, mode: "new" } as unknown as Feature]],
+  ];
+  for (const [what, es, more] of cases) {
+    const got = [];
+    for (const gen of [3, 4]) {
+      const r = await after([sketch("s", XY(), es), ...more(es).map((f) => ({ ...f, gen }))], "E");
+      got.push(r.errors.length || !r.body ? r.errors.join("; ") || "no body" : { v: measureVolume(r.body), solids: health(r.body).solids });
+    }
+    const [a, b] = got as { v: number; solids: number }[];
+    check(`${what}: built at version 4 as at version 3`, typeof a === "object" && typeof b === "object" && near(a.v, b.v, 1e-9 * a.v) && a.solids === b.solids, got);
+  }
+}
+
 if (process.argv[2]) writeFileSync(process.argv[2], JSON.stringify({ format: "super", version: 2, name: "Key tag", features: steps }));
 done();
