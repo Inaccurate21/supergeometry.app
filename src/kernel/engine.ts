@@ -2086,7 +2086,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
     }
 
     case "sweep": {
-      const spine = pathWire(f.path, ctx);
+      let spine = pathWire(f.path, ctx);
       // The profile keeps its turn round the path as it goes (OpenCascade's
       // corrected Frenet), not the path's own Frenet frame: that one flips
       // half a turn where a bend changes side (an S curve) and is undefined
@@ -2100,6 +2100,16 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const corner = f.corner === "mitre" ? "right" : "round";
       // Moved onto the path: its centre to the path's nearer end, turned square to the path there.
       const place = f.position === "start" ? onPathStart(sourceFaces(f.source, ctx), spine) : null;
+      // Drawn off the path's ends, its plane meeting the path nowhere: the profile is swept from where it is drawn,
+      // the path's bends carried along beside it. A hook drawn on a plate made thinner hung off its path with no word.
+      const away = place ? null : offPathBy(sourceFaces(f.source, ctx), spine);
+      if (away !== null) {
+        editNotes.push(`The shape is drawn ${Math.round(away * 100) / 100} mm away from the end of its path, so it is swept from where it is drawn, not from the path. To sweep it from the path, set Profile position to "On the path's start", or draw the shape where the path starts.`);
+        // (A round profile, or one with round corners, carried round an arc of the path that way came out as a ring
+        // set on the arc's middle, tilted: its start stood out of the straight part before it, and the body was mended
+        // into the wrong size or would not join. The arcs taken as the same curves written another way sweep right.)
+        if (genOf(f) >= 4 && sourceFaces(f.source, ctx).some(({ face }) => face.edges.some((e) => e.geomType === "CIRCLE"))) spine = arcsAsSplines(spine);
+      }
       // Along a straight line square to the profiles, from one of its ends,
       // unturned and the same size all the way: an extrusion, made as one (the
       // sweep's faces looked the same but wouldn't take a chamfer round a
@@ -6020,6 +6030,38 @@ function onPathStart(faces: { face: Face; normal: Vec3 }[], spine: Wire): (w: Wi
     if (s > 1e-9 && Math.abs(angle) > 1e-9) out = out.rotate(angle, c, scale(axis, 1 / s));
     return out.translate(sub(p, c));
   };
+}
+
+/**
+ * How far a sweep's profile is from the nearer end of its path when the profile's plane meets the path nowhere (the
+ * whole path on one side of it, more than a hair away). Null where the plane passes through the path.
+ */
+function offPathBy(faces: { face: Face; normal: Vec3 }[], spine: Wire): number | null {
+  if (!faces.length) return null;
+  const c = faces[0].face.center.toTuple() as Vec3;
+  const n = norm(faces[0].normal);
+  const side = wirePoints(spine).map((p) => dot(sub(p, c), n));
+  const hair = 1e-4;
+  if (!side.every((s) => s > hair) && !side.every((s) => s < -hair)) return null;
+  return Math.min(dist(c, spine.startPoint.toTuple() as Vec3), dist(c, spine.endPoint.toTuple() as Vec3));
+}
+
+/** The wire with each arc of a circle written as the same curve in spline form (exact); other curves as they are. */
+function arcsAsSplines(w: Wire): Wire {
+  if (!w.edges.some((e) => e.geomType === "CIRCLE")) return w;
+  const oc = getOC();
+  return assembleWire(
+    w.edges.map((e) => {
+      if (e.geomType !== "CIRCLE") return e;
+      const r = oc.BRep_Tool.Curve(e.wrapped, 0, 0);
+      const trimmed = new oc.Geom_TrimmedCurve(r.returnValue, r.First, r.Last, true, true);
+      const bs = oc.GeomConvert.CurveToBSplineCurve(trimmed, oc.Convert_ParameterisationType.Convert_TgtThetaOver2);
+      const mk = new oc.BRepBuilderAPI_MakeEdge(bs);
+      const out = cast(mk.Edge()) as Edge;
+      mk.delete();
+      return out;
+    }),
+  );
 }
 
 /**

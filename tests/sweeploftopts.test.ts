@@ -487,5 +487,30 @@ const sq = sketch("q", YZ(), [poly("r", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
   check("...a step saved before builds as it did (the folded surface)", !old.err && jump(old.body!) > 30, { err: old.err, jump: old.body && jump(old.body) });
 }
 
+// A hook: a path up 25 from the plate's top then a quarter bend of radius 12, its round profile drawn on the top of a
+// plate 3 thick while the path starts at 5 (the plate made thinner after the path was drawn).
+{
+  const hookPath = sketch("hp", YZ(40), [line("l", [55, 5], [55, 30]), { id: "a", kind: "arc", a: [55, 30], b: [67, 42], m: [67 - 12 * Math.SQRT1_2, 30 + 12 * Math.SQRT1_2] } as never]);
+  const ring = (z: number) => sketch("hq", XY(z), [circle("c", 40, 55, 3)]);
+  const hook = (z: number, extra: Record<string, unknown> = {}): Feature =>
+    ({ id: "H", name: "H", type: "sweep", source: { kind: "profile", sketch: "hq", regions: regions(ring(z)) }, path: { kind: "sketch", sketch: "hp", entities: ["l", "a"] }, mode: "new", ...extra }) as Feature;
+  const want = Math.PI * 9 * (25 + 6 * Math.PI);
+  const on = await after([hookPath, ring(5), hook(5)], "H");
+  check("a round profile on the path's start: its area times the path's length, no note", !on.err && near(volume(on.body), want, want * 1e-7) && !on.r.notes.length, { err: on.err, v: volume(on.body), want, notes: on.r.notes });
+  const off = await after([hookPath, ring(3), hook(3)], "H");
+  const note = off.r.notes.map((n) => n.message).join(" ");
+  check("drawn 2 below the path's start: said, with how far", /drawn 2 mm away from the end of its path/.test(note), note);
+  check("...swept from where it is drawn: one sound body of the same volume", !off.err && health(off.body!).healthy && near(volume(off.body), want, want * 1e-5), { err: off.err, v: volume(off.body), want });
+  // The bend is the start's disc (at z 28 after the straight part) turned a quarter round the bend's axis (y 67, z 30): its
+  // end disc stands at y 65, from z 39 to 45, and nothing of the bend dips below the straight part's end.
+  const b = bounds(off.body)!;
+  check("...its end square at y 65, z 39 to 45; it starts at z 3", near(b[1][1], 65, 1e-3) && near(b[1][2], 45, 1e-3) && near(b[0][2], 3, 1e-3), b);
+  const plate = block("P", 80, 120, 3);
+  const joined = await after([...plate, hookPath, ring(3), hook(3, { mode: "join", target: "P" })], "P");
+  check("...and it joins the plate it stands on", !joined.err && health(joined.body!).healthy && near(volume(joined.body), 80 * 120 * 3 + want, 1e-2), { err: joined.err, v: volume(joined.body) });
+  const old = await after([hookPath, ring(3), hook(3, { gen: 3 })], "H");
+  check("...a step saved before builds as it did (the bend tilted, the volume 0.9% over)", !old.err && volume(old.body) > want * 1.005, { err: old.err, v: volume(old.body), want });
+}
+
 void XZ;
 done();
