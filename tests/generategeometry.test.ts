@@ -96,6 +96,22 @@ const tetra = (d: Vec3) => {
   check("a house drawn as a box with a roof on it, its corners a hair off: a solid of 5000, seven faces", !errors.length && !!h && h.healthy && Math.abs(h.volume - 5000) < 1e-2 && g!.faces.length === 7, { errors, v: h?.volume, faces: g?.faces.length });
 }
 {
+  // A wireframe cube of 10 standing on the top, its top front edge rounded 1: 1000 - (1 - pi/4) x 10. The solid came
+  // out turned inside out with its faces turned back, so the kernel's round came out broken and the app's own was
+  // built, with a note saying so. Now the kernel's round, no note. A step saved before that is built as it was.
+  const c = (x: number, y: number, z: number): Vec3 => [10 + x * 10, 10 + y * 10, 20 + z * 10];
+  const sq = (z: number) => [c(0, 0, z), c(1, 0, z), c(1, 1, z), c(0, 1, z)];
+  const es = [...[0, 1].flatMap((z) => sq(z).map((p, i, all) => straight(p, all[(i + 1) % 4]))), ...sq(0).map((p, i) => straight(p, sq(1)[i]))];
+  const round = { id: "r", name: "Fillet 01", type: "fillet", edges: [{ body: "g", mid: [15, 10, 30], dir: [1, 0, 0], length: 10 }], radius: 1 } as Feature;
+  const { r, errors } = await after([...block("b", 40, 30, 20), sk(es), gen, round], "g");
+  const h = bodies().get("g") && health(bodies().get("g")!);
+  const notes = (r.notes ?? []).map((x) => x.message);
+  check("a wireframe cube's top edge rounded 1: the kernel's round, sound, no note", !errors.length && !notes.length && !!h && h.healthy && Math.abs(h.volume - (1000 - (1 - Math.PI / 4) * 10)) < 1e-6, { errors, notes, v: h?.volume });
+  const { errors: e3 } = await after([...block("b", 40, 30, 20), sk(es), { ...gen, gen: 3 } as Feature], "g");
+  const h3 = bodies().get("g") && health(bodies().get("g")!);
+  check("the same cube from a step saved before: 1000, sound", !e3.length && !!h3 && h3.healthy && Math.abs(h3.volume - 1000) < 1e-6, { errors: e3, v: h3?.volume });
+}
+{
   const { errors } = await after([...block("b", 40, 30, 20), sk([straight([0, 0, 20], [40, 0, 20]), straight([40, 0, 20], [40, 30, 20])]), gen], "b");
   check("lines that close nothing: the step says so", errors.some((e) => /no closed shape/.test(e)), { errors });
 }

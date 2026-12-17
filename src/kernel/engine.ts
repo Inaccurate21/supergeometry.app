@@ -5609,7 +5609,20 @@ function generateGeometry(sketchId: string, ctx: Ctx): { solids: Shape3D[]; surf
           const fix = keep(new oc.ShapeFix_Solid());
           fix.Init(solid);
           fix.Perform(keep(new oc.Message_ProgressRange()));
-          const out = cast(fix.Solid()) as Shape3D;
+          let out = cast(fix.Solid()) as Shape3D;
+          // It can come out as a solid turned inside out with each face turned back again: it measured right, but a
+          // round on one of its edges came out broken (the app's own was built instead) and the steps after it could
+          // go wrong. Made again from the faces as they face, a plain solid.
+          if (genNow >= 4 && out.wrapped.Orientation() === oc.TopAbs_Orientation.TopAbs_REVERSED) {
+            const builder = keep(new oc.TopoDS_Builder());
+            const plain = new oc.TopoDS_Shell();
+            builder.MakeShell(plain);
+            for (const fc of out.faces) builder.Add(plain, fc.wrapped);
+            const whole = new oc.TopoDS_Solid();
+            builder.MakeSolid(whole);
+            builder.Add(whole, plain);
+            out = cast(whole) as Shape3D;
+          }
           if (shapeValid(out) && Math.abs(measureVolume(out)) > size ** 3 * 1e-12) {
             solids.push(out);
             continue;
