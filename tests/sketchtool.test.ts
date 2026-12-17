@@ -686,4 +686,37 @@ for (const how of ["trim", "trim rectangle", "fillet rectangle"]) {
   check("an arc held at both ends and its centre: radius 25 refused, and said", B.log.toasts.some((t: string) => /contradicts/.test(t)), B.log.toasts);
 }
 
+// A heart's face offset out by 4 round its whole outline: what the tool shows before Apply is what the sketch then
+// builds, in a sketch from an older version (its curves' offsets joined halfway at the notch) and in a new one (cut
+// where they cross). The picture showed the new way on an older sketch.
+{
+  const { parseSVG } = await import("../src/io/svg");
+  const heart = parseSVG('<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="54mm" viewBox="0 0 60 54"><path d="M30 52 C 12 38 2 28 2 16 C 2 7 9 2 16 2 C 22 2 27 5 30 10 C 33 5 38 2 44 2 C 51 2 58 7 58 16 C 58 28 48 38 30 52 Z"/></svg>').entities;
+  const top = { origin: [0, 0, 10], xDir: [1, 0, 0], normal: [0, 0, 1] };
+  const round = (es: any[]) => JSON.stringify(es.map((e) => ({ ...e, id: "" })), (_k, v) => (typeof v === "number" ? Math.round(v * 1e6) / 1e6 : v));
+  const shown: Record<number, string> = {};
+  for (const gen of [3, 4]) {
+    const A = makeApp([
+      { ...kit.sketch("s", XY as any, heart), gen },
+      { ...kit.extrude("b", { id: "s", entities: heart } as any, 10), gen },
+      { id: "k", name: "Sketch 2", type: "sketch", plane: top, attachedTo: { body: "b", center: [0, 0, 10], normal: [0, 0, 1], area: 1000, step: "b" }, entities: [], constraints: [], gen },
+    ]);
+    await A.build();
+    A.open(new SketchTool(A.app, { sketchId: "k" } as any));
+    await A.settle();
+    A.toolItem("offset").run();
+    A.click(-14, 25);
+    await A.settle();
+    A.type("Distance", 4);
+    if ((A.tool as any).offsetResult().some((e: any) => e.kind !== "line" && Math.hypot(...(e.points?.[0] ?? e.a ?? [0, 0])) < 20)) A.type("Distance", -4);
+    const preview = (A.tool as any).offsetResult();
+    shown[gen] = round(preview);
+    A.item("Apply").onClick();
+    await A.settle();
+    const built = (A.app.result.sketchBoundaries?.k ?? []).filter((e: any) => e.id.startsWith("lnk-"));
+    check(`a heart's face offset out round its notch, sketch of version ${gen}: the picture is what is built`, preview.length === 6 && round(built) === round(preview), { preview: preview.length, built: built.length, toasts: A.log.toasts });
+  }
+  check("the two versions do differ there", shown[3] !== shown[4]);
+}
+
 done();

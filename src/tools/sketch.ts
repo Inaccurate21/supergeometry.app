@@ -4,6 +4,7 @@ import { isTouchDevice } from "../device";
 import { simplifyStroke } from "../sketch/freehand";
 import { Box3, BufferGeometry, DoubleSide, Line, LineBasicMaterial, LineDashedMaterial, Mesh, MeshBasicMaterial, Points, PointsMaterial, ShapeUtils, Vector2, Vector3 } from "three";
 import type { EdgeLink, EdgeRef, ExtrudeSource, FaceRef, Feature, OutlineOffset, PlaneDef, PointRef, SketchConstraint, SketchEntity, SketchFeature, SketchFill, SketchRedo, SketchRef, SketchRepeat, Vec2, Vec3 } from "../doc/types";
+import { genOf } from "../doc/types";
 import { add as add3, dot, GROUND, niceStep as niceStepOf, originOnPlane, patternSpacing, planeY, roundSig, scale as scale3, startSize, sub as sub3, toPlane, toWorld } from "../geom";
 import { addForUser, addStrict, constraintError, constraintName, copiedConstraints, cornersRenamed, LINKED, lockedCentres, pointOf, pointsOf, refsOf, lengthFromHeldEnd, setValueStrict, sizeStrict, sizeOf as sizeOfFn, solve, swapLineEnds, touchingEnds } from "../sketch/constraints";
 import { isExpression } from "../ui/ui";
@@ -7157,15 +7158,18 @@ export class SketchTool implements Tool {
 
   private offsetResult(): SketchEntity[] {
     const id = this.edit.offsetOf;
+    // (Offsets of the face's edges are joined as this sketch's version builds them: two curved edges' offsets cut where
+    // they cross from version 4 on, joined halfway before. The picture showed the new way on an older sketch.)
+    const cross = genOf(this.sketch) >= 4;
     // (Of the face's own outline: Edge is just the edge tapped, Chain the whole loop it is part of.)
     if (id?.startsWith("bnd-") && this.edit.offsetAt) {
       const also = this.offsetExtras().map((m) => m.at);
-      return outlineOffsetCurves(this.outline, [{ id: "new", distance: memory.offset, at: this.edit.offsetAt, ...(memory.offsetMode === "edge" ? { single: true, ...(also.length ? { also, ownWay: true } : {}) } : {}) }]);
+      return outlineOffsetCurves(this.outline, [{ id: "new", distance: memory.offset, at: this.edit.offsetAt, ...(memory.offsetMode === "edge" ? { single: true, ...(also.length ? { also, ownWay: true } : {}) } : {}) }], cross);
     }
     // (Of an offset of the face's edge: that edge offset again, this much further than the first.)
     if (id?.startsWith("lnk-") && this.edit.offsetLink) {
       const first = this.edit.offsetLink;
-      return outlineOffsetCurves(this.outline, [{ ...first, id: "new", distance: first.distance + memory.offset }]);
+      return outlineOffsetCurves(this.outline, [{ ...first, id: "new", distance: first.distance + memory.offset }], cross);
     }
     const src = this.entities.find((e) => e.id === id);
     if (!id || !src) return [];
