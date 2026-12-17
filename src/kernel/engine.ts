@@ -1248,7 +1248,17 @@ function printMeshesOf(list: Shape3D[]): FaceMesh[] {
   const count = (m: FaceMesh) => m.triangles.length / 3;
   const total = ms.reduce((a, m) => a + count(m), 0);
   if (total <= PRINT_MOST) return ms;
-  return list.map((s, k) => printMesh(s, Math.max(1000, Math.floor((PRINT_MOST * count(ms[k])) / total))));
+  // Bodies whose fine mesh is under an even share of what is left keep it: small pins beside a big ball were made
+  // coarse for nothing. The others share the rest by their size.
+  const keep = new Set<number>();
+  let left = PRINT_MOST;
+  for (const k of ms.map((_, k) => k).sort((a, b) => count(ms[a]) - count(ms[b]))) {
+    if (count(ms[k]) > left / (ms.length - keep.size)) break;
+    keep.add(k);
+    left -= count(ms[k]);
+  }
+  const rest = ms.reduce((a, m, k) => a + (keep.has(k) ? 0 : count(m)), 0);
+  return list.map((s, k) => (keep.has(k) ? ms[k] : printMesh(s, Math.max(1000, Math.floor((left * count(ms[k])) / rest)))));
 }
 
 export async function regenerate(features: Feature[], saved = false, refuse: string[] = [], stuck: string[] = []): Promise<RegenResult> {
