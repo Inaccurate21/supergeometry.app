@@ -4593,6 +4593,8 @@ export class SketchTool implements Tool {
   fingerTap(p: ToolPointer, count: number): void {
     if (this.phase !== "draw" || this.kind === "select" || this.kind === "bodyDraw" || this.isSelectionTool() || this.edit.picking) return this.tap(p, count);
     if (this.pts.length) return;
+    // Empty space: only what is picked is let go - the drawing tool stays (tapSelect put it away for Select).
+    if (!this.curveAt(p)) return void ((this.selected.size || this.selPts.length) && this.clearSelection());
     this.tapSelect(p, count);
   }
 

@@ -41,7 +41,16 @@ async function item(nr, name, fn) {
   if (ONLY.length && !ONLY.includes(nr)) return;
   let note = "";
   const ok = await t.step(`${nr}`, name, async () => {
-    note = (await fn()) ?? "";
+    try {
+      if (process.env.SG_SHOT == nr) await page().screenshot({ path: `${process.env.SG_SHOT_DIR ?? "/tmp"}/before-${nr}.png` });
+      note = (await fn()) ?? "";
+    } catch (e) {
+      if (process.env.SG_SHOT_DIR) await page().screenshot({ path: `${process.env.SG_SHOT_DIR}/fail-${nr}.png` }).catch(() => {});
+      // A failed item must not leave App settings open over the next ones.
+      const x = page().locator(".app-settings .library-close:visible").first();
+      if (await x.count()) await T.penTap(x).catch(() => {});
+      throw e;
+    }
     const errs = T.errors.slice(seenErrors);
     check(!errs.length, `page errors: ${errs.join("; ")}`);
     return note;
@@ -150,17 +159,36 @@ async function closeSettings() {
   await T.penTap(".app-settings .library-close");
   await sleep(400);
 }
+/** Scrolls the settings window with a finger until the thing is wholly on the screen. */
+async function reach(loc) {
+  for (let i = 0; i < 10; i++) {
+    // Where the thing is against what its scrolling box shows (else the window's own edge, then the screen).
+    const r = await loc.evaluate((el) => {
+      let s = el.parentElement;
+      while (s && !(s.scrollHeight > s.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(s).overflowY))) s = s.parentElement;
+      const b = el.getBoundingClientRect();
+      const v = (s ?? el.closest(".app-settings") ?? document.body).getBoundingClientRect();
+      return { top: b.top, bottom: b.bottom, vt: Math.max(0, v.top), vb: Math.min(innerHeight, v.bottom), x: v.left + v.width / 2 };
+    });
+    if (r.top >= r.vt && r.bottom <= r.vb - 2) return;
+    const up = r.bottom > r.vb - 2;
+    const a = r.vt + (r.vb - r.vt) * 0.75, b = r.vt + (r.vb - r.vt) * 0.25;
+    await T.swipe(r.x, up ? a : b, r.x, up ? b : a, { steps: 10, wait: 30 });
+    await sleep(500);
+  }
+}
+const tapIn = async (loc) => { await reach(loc); await T.penTap(loc); };
 const nav = (label) => page().locator(".app-settings .pop-nav:visible", { hasText: label }).first();
 /** One of the S Pen button's gestures set to a choice: S Pen › At the screen / From afar › the gesture › the choice. */
 async function penSet(group, gesture, choice) {
   await appSettings();
-  await T.penTap(nav(/^S Pen/));
+  await tapIn(nav(/^S Pen/));
   await sleep(300);
-  await T.penTap(nav(group));
+  await tapIn(nav(group));
   await sleep(300);
-  await T.penTap(nav(gesture));
+  await tapIn(nav(gesture));
   await sleep(300);
-  await T.penTap(page().locator(".app-settings .choice-row:visible", { hasText: new RegExp(`^\\s*${choice.replace(/[()]/g, "\\$&")}\\s*$`) }).first());
+  await tapIn(page().locator(".app-settings .choice-row:visible", { hasText: new RegExp(`^\\s*${choice.replace(/[()]/g, "\\$&")}\\s*$`) }).first());
   await sleep(300);
   await closeSettings();
   return page().evaluate(() => localStorage.getItem("supergeometry.penButton"));
@@ -169,6 +197,7 @@ async function penSet(group, gesture, choice) {
 async function segSet(label, choice) {
   await appSettings();
   const row = page().locator(".app-settings .seg-setting:visible", { hasText: label }).first();
+  await reach(row);
   await T.penTap(row.locator(".seg-btn", { hasText: new RegExp(`^\\s*${choice}\\s*$`) }).first());
   await sleep(300);
   await closeSettings();
@@ -178,19 +207,41 @@ const NEAR = "Przy ekranie";
 const AFAR = "Z daleka";
 
 /** Into a new XY sketch with the rectangle tool, all by pen. */
+let opened = null;
 async function sketchRect() {
+  opened = (await st()).steps;
   await T.penTap(word("Szkic"));
   await sleep(600);
-  await T.penTap(page().locator("button.sn-verb:visible", { hasText: /^XY$/ }).first());
+  // (Seen from the top with the solid in front, Szkic goes straight onto its face - no planes to choose from.)
+  const xy = page().locator("button.sn-verb:visible", { hasText: /^XY$/ }).first();
+  if (await xy.count()) await T.penTap(xy);
   await sleep(1500);
+  check((await st()).tool === "sketch", "Szkic did not open a sketch");
   await T.penTap(word("Rysuj"));
   await sleep(400);
   await T.penTap(page().locator(".sn-sheet button.sn-word:visible", { hasText: /^\s*Prostokąt/ }).first());
   await sleep(400);
 }
 const leave = async () => {
-  await T.penTap(page().locator("button.sn-word:visible, button.sn-end-btn:visible", { hasText: /^\s*Wyjdź\s*$/ }).first());
-  await sleep(1200);
+  // Wyjdź on the bottom line - the one on the screen (a copy may sit off it, in a sheet that is shut). With a drawing
+  // tool on and nothing drawn the line has only its ✓ in Wyjdź's place: that first.
+  for (let k = 0; k < 3 && (await st()).tool === "sketch"; k++) {
+    const all = page().locator("button.sn-word:visible, button.sn-end-btn:visible", { hasText: /^\s*Wyjdź\s*$/ });
+    let exit = null;
+    for (let i = 0; i < (await all.count()); i++) {
+      const b = await all.nth(i).boundingBox();
+      if (b && b.x >= 0 && b.y >= 0 && b.x + b.width <= W && b.y + b.height <= TABLET.height) { exit = all.nth(i); break; }
+    }
+    await T.penTap(exit ?? page().locator("button.sn-done:visible").first());
+    await sleep(exit ? 1200 : 500);
+  }
+  // A sketch only for trying the pen out is taken back by Undo (a pen tap): its shapes would lie on the solid's top face
+  // and be picked in its place later on.
+  if (opened !== null && (await st()).steps > opened) {
+    await T.penTap("#undo-btn");
+    await sleep(600);
+  }
+  opened = null;
 };
 
 // ============================================================================ the pen itself (the Android app's page)
@@ -199,8 +250,11 @@ await device();
 await item(51, "Rysik › dotknięcie przycisków paska (Szkic › XY)", async () => {
   await T.penTap(word("Szkic"));
   await sleep(600);
-  await T.penTap(page().locator("button.sn-verb:visible", { hasText: /^XY$/ }).first());
+  // (Seen from the top with the solid in front, Szkic goes straight onto its face - no planes to choose from.)
+  const xy = page().locator("button.sn-verb:visible", { hasText: /^XY$/ }).first();
+  if (await xy.count()) await T.penTap(xy);
   await sleep(1500);
+  check((await st()).tool === "sketch", "Szkic did not open a sketch");
   const a = await st();
   check(a.tool === "sketch", `no sketch (tool ${a.tool})`);
   return "the pen's taps on Szkic and XY: a sketch on XY";
@@ -507,18 +561,21 @@ await item(69, "Tylko rysik: Gdy użyjesz rysika – po dotknięciu rysikiem pal
 });
 
 await item(70, "Lupa: Podczas rysowania – widać ją, gdy rysik dotyka, nie przy unoszeniu", async () => {
+  // (While drawing: a rectangle dragged out by the pen in a sketch - a box drawn over nothing in the model is no drawing.)
   await segSet("Lupa", "Podczas rysowania");
-  const e = await EMPTY();
-  await T.penHover(e.x, e.y);
+  await sketchRect();
+  const m = await mid();
+  await T.penHover(m.x - 80, m.y + 120);
   await sleep(300);
   const hov = await loupeShown();
   let down = false;
-  await T.penDrag(e.x, e.y, e.x - 60, e.y - 30, { steps: 8, during: async () => (down = await loupeShown()) });
+  await T.penDrag(m.x - 80, m.y + 120, m.x + 40, m.y + 180, { steps: 10, during: async () => (down = await loupeShown()) });
   await sleep(300);
   const after = await loupeShown();
-  check(down, "no loupe while the pen touched");
+  await leave();
+  check(down, "no loupe while the pen drew");
   check(!hov && !after, `the loupe showed while hovering (${hov}) or after (${after})`);
-  return "Lupa: Podczas rysowania - shown while the pen touches and drags, gone while it hovers and after";
+  return "Lupa: Podczas rysowania - shown while the pen draws a rectangle, gone while it hovers and after";
 });
 
 await item(71, "Lupa: Też nad ekranem – widać ją przy unoszeniu rysika", async () => {
@@ -561,9 +618,10 @@ await item(73, "Przycisk S Pen › dotknięcie z przyciskiem (domyślnie): menu 
 
 await item(74, "Przycisk S Pen › Menu radialne wyłączone: zamiast niego menu jak prawy klik", async () => {
   await appSettings();
-  await T.penTap(nav(/^S Pen/));
+  await tapIn(nav(/^S Pen/));
   await sleep(300);
   const sw = page().locator(".app-settings .toggle-row:visible", { hasText: /^\s*Menu radialne/ }).first();
+  await reach(sw);
   await T.penTap(sw);
   await sleep(300);
   await closeSettings();
@@ -576,9 +634,9 @@ await item(74, "Przycisk S Pen › Menu radialne wyłączone: zamiast niego menu
   await closeCtx();
   // Back on.
   await appSettings();
-  await T.penTap(nav(/^S Pen/));
+  await tapIn(nav(/^S Pen/));
   await sleep(300);
-  await T.penTap(page().locator(".app-settings .toggle-row:visible", { hasText: /^\s*Menu radialne/ }).first());
+  await tapIn(page().locator(".app-settings .toggle-row:visible", { hasText: /^\s*Menu radialne/ }).first());
   await sleep(300);
   await closeSettings();
   check(!r && c, `radial ${r}, menu ${c} (penRadial kept as ${off})`);
@@ -627,14 +685,29 @@ await item(80, "Przycisk S Pen › dotknięcie z przyciskiem: Krok wstecz (Esc) 
   return `in a sketch with Prostokąt on, the button's touch = Esc: the rectangle tool put away (the line says "${banner1}")`;
 });
 
-await item(81, "Przycisk S Pen › dotknięcie z przyciskiem: Gotowe (Enter) kończy szkic", async () => {
+await item(81, "Przycisk S Pen › dotknięcie z przyciskiem: Gotowe (Enter) kończy rysowaną linię", async () => {
+  // (Still in the sketch of 80.) Enter in a sketch ends what is being drawn - the sketch itself is left by Wyjdź.
   await penSet(NEAR, KEYS.tap, "Gotowe (Enter)");
+  if ((await st()).tool !== "sketch") await sketchRect();
+  await T.penTap(word("Rysuj"));
+  await sleep(400);
+  await T.penTap(page().locator(".sn-sheet button.sn-word:visible", { hasText: /^\s*Linia/ }).first());
+  await sleep(400);
+  const m = await mid();
+  await T.penTapAt(m.x - 150, m.y + 150);
+  await sleep(300);
+  await T.penTapAt(m.x - 20, m.y + 170);
+  await sleep(400);
+  const a = await page().evaluate(() => window.sg.app.tool.pts?.length ?? -1);
   const e = await EMPTY();
   await buttonTap(e.x, e.y);
-  await sleep(1200);
-  const a = await st();
-  check(a.tool !== "sketch", `still in the sketch (${a.tool})`);
-  return `in the sketch (nothing drawn), the button's touch = Enter: the sketch closed (tool ${a.tool})`;
+  await sleep(600);
+  const b = await page().evaluate(() => window.sg.app.tool.pts?.length ?? -1);
+  const tool = (await st()).tool;
+  await leave();
+  check(a > 0, `the line was not being drawn (${a} points)`);
+  check(b === 0 && tool === "sketch", `the line went on (${a} → ${b} points, tool ${tool})`);
+  return `a line being drawn (${a} point held), the button's touch = Enter: the line ended, the sketch still open`;
 });
 
 await item(82, "Przycisk S Pen › Zależnie od miejsca: nic nie zaznaczone – menu radialne", async () => {
@@ -654,8 +727,10 @@ await item(83, "Przycisk S Pen › Zależnie od miejsca: ściana zaznaczona – 
   await buttonTap(f.x + 10, f.y + 10);
   await sleep(1000);
   const a = await st();
-  // Put away by the line's ✕.
-  await T.penTap(page().locator('button.sn-end-btn:visible:not(.sn-done):not(.sn-exit):not(.sn-all):not(.sn-cfg)').last()).catch(() => {});
+  // Put away by Esc on the keyboard (twice: the tool, then the pick).
+  await page().keyboard.press("Escape");
+  await sleep(400);
+  await page().keyboard.press("Escape");
   await sleep(600);
   check(/extrude|pushpull|press/i.test(a.tool), `not Extrude (tool ${a.tool})`);
   return `the top face picked, the button's touch: ${a.tool}`;
@@ -666,10 +741,11 @@ await item(84, "Przycisk S Pen › Zależnie od miejsca: w szkicu – Wymiar", a
   const e = await EMPTY();
   await buttonTap(e.x, e.y);
   await sleep(600);
-  const what = await page().evaluate(() => document.querySelector(".sn-word.sn-subject")?.innerText?.trim() ?? "");
+  // (The line at the bottom names the sketch; the tool on is read from the sketch tool.)
+  const what = await page().evaluate(() => window.sg.app.tool?.kind ?? "");
   await leave();
-  check(/Wymiar/i.test(what), `not Dimension (the line says "${what}")`);
-  return `in a sketch, the button's touch: "${what}"`;
+  check(what === "dimension", `not Dimension (the sketch's tool: "${what}")`);
+  return `in a sketch, the button's touch: the Dimension tool on (${what})`;
 });
 
 await item(85, "Przycisk S Pen › Zależnie od miejsca: otwarte narzędzie – Gotowe", async () => {
@@ -805,14 +881,16 @@ await item(94, "S Pen z daleka › przytrzymaj i machnij: obraca widok; szybkoś
   await wave(0.1, 0);
   const c1 = await cam();
   await appSettings();
-  await T.penTap(nav(/^S Pen/));
+  await tapIn(nav(/^S Pen/));
   await sleep(300);
-  await T.penTap(nav(AFAR));
+  await tapIn(nav(AFAR));
   await sleep(300);
-  // Wave speed by the slider: dragged by the pen to the right end (3×), then back to 2× is hard by hand - its value read.
+  // Wave speed by the slider: a pen tap on its track at about 2× (the value jumps there). (The pen's drag along the
+  // track sent by the test tool moved nothing past the press - see TESTY-2, 94.)
   const slider = page().locator(".app-settings .slider-row:visible input[type=range]").first();
+  await reach(slider);
   const box = await slider.boundingBox();
-  await T.penDrag(box.x + box.width * 0.24, box.y + box.height / 2, box.x + box.width * 0.6, box.y + box.height / 2, { steps: 10 });
+  await T.penTapAt(box.x + box.width * ((2 - 0.3) / 2.7), box.y + box.height / 2);
   await sleep(300);
   await closeSettings();
   const speed = await page().evaluate(() => JSON.parse(localStorage.getItem("supergeometry.penButton") ?? "{}").waveSpeed);
@@ -822,7 +900,7 @@ await item(94, "S Pen z daleka › przytrzymaj i machnij: obraca widok; szybkoś
   const a1 = Math.abs(c1.az - c0.az), a2 = Math.abs(c3.az - c2.az);
   check(a1 > 0.01, "the wave did not turn the view");
   check(speed > 1.2 && Math.abs(a2 / a1 - speed) < 0.35 * speed, `speed ${speed}: turned ${(a1 * 57.3).toFixed(1)}° then ${(a2 * 57.3).toFixed(1)}°`);
-  return `a wave turns the view ${(a1 * 57.3).toFixed(1)}°; Szybkość machnięcia dragged by the pen to ${speed.toFixed(1)}×: the same wave ${(a2 * 57.3).toFixed(1)}°`;
+  return `a wave turns the view ${(a1 * 57.3).toFixed(1)}°; Szybkość machnięcia set by a pen tap on its track to ${speed.toFixed(1)}×: the same wave ${(a2 * 57.3).toFixed(1)}°`;
 });
 
 await item(95, "S Pen z daleka › machnięcie ustawione na Przesuwaj widok, potem Nic", async () => {
@@ -852,7 +930,14 @@ await item(96, "S Pen z daleka › jedno naciśnięcie ustawione na Menu radialn
 
 // ---------------------------------------------------------------- the app's hover (sgNativeHover)
 await item(97, "Unoszenie przekazane przez aplikację (sgNativeHover) podświetla ścianę", async () => {
+  // (Nothing picked first: a picked face has its little window over it, and the hover would land on that.)
+  await page().keyboard.press("Escape");
+  await sleep(300);
+  await page().keyboard.press("Escape");
+  await sleep(400);
   const f = await TOP();
+  const free = await page().evaluate(([x, y]) => document.elementFromPoint(x, y)?.id === "view", [f.x, f.y]);
+  check(free, "the top face's middle is covered");
   await page().evaluate(([x, y, w]) => window.sgNativeHover(x, y, w), [f.x * 2, f.y * 2, W * 2]);
   await sleep(500);
   const h = await hovered();
@@ -864,20 +949,21 @@ await item(97, "Unoszenie przekazane przez aplikację (sgNativeHover) podświetl
 
 await item(98, "Ustawienia S Pen › strony mieszczą się i mają opis po polsku", async () => {
   await appSettings();
-  await T.penTap(nav(/^S Pen/));
+  await tapIn(nav(/^S Pen/));
   await sleep(300);
   const txt1 = await page().evaluate(() => document.querySelector(".app-settings .aps-body").innerText.replace(/\s+/g, " "));
-  await T.penTap(nav(NEAR));
+  await tapIn(nav(NEAR));
   await sleep(300);
   const txt2 = await page().evaluate(() => document.querySelector(".app-settings .aps-body").innerText.replace(/\s+/g, " "));
   const out = await outside(page(), ".app-settings .pop-row");
-  await T.penTap(page().locator(".app-settings .pop-back:visible").first());
+  // (‹ S Pen: one page up. The ‹ above it goes back to all of Sterowanie.)
+  await tapIn(page().locator(".app-settings .pop-back:visible", { hasText: /S Pen/ }).first());
   await sleep(300);
-  await T.penTap(nav(AFAR));
+  await tapIn(nav(AFAR));
   await sleep(300);
   const txt3 = await page().evaluate(() => document.querySelector(".app-settings .aps-body").innerText.replace(/\s+/g, " "));
   await closeSettings();
-  const english = [txt1, txt2, txt3].join(" ").match(/\b(the|button|pen|screen|press|while)\b/gi) ?? [];
+  const english = [txt1, txt2, txt3].join(" ").replace(/S Pen/g, "").match(/\b(the|button|pen|screen|press|while)\b/gi) ?? [];
   check(!out.length, `off the screen: ${out.join(", ")}`);
   check(!english.length, `English words: ${[...new Set(english)].join(", ")}`);
   check(!/nie przekazuje/.test(txt1), "the browser's note shows in the Android app");
@@ -890,7 +976,7 @@ if (need(99, 100)) await device({ browser: true });
 await item(99, "Przeglądarka bez aplikacji: przycisk boczny niedostępny, strona S Pen to mówi", async () => {
   const fns = await page().evaluate(() => [typeof window.sgPenButton, typeof window.sgPenRemote, typeof window.sgNativeHover]);
   await appSettings();
-  await T.penTap(nav(/^S Pen/));
+  await tapIn(nav(/^S Pen/));
   await sleep(300);
   const txt = await page().evaluate(() => document.querySelector(".app-settings .aps-body").innerText.replace(/\s+/g, " "));
   await closeSettings();

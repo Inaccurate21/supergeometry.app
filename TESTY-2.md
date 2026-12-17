@@ -6,8 +6,8 @@ Zadanie: `ZADANIE-TESTY-2.md`. Wynik: `—` (jeszcze nie), `działa`, `poprawion
 
 | Partia | Zakres | Temat | Stan | Commit |
 |---|---|---|---|---|
-| 1 | 1–50 | Telefon i dotyk (`tests/browser/touch-01.real.mjs`) | zrobiona: działa 43, poprawione 4, nie działa 3 (do decyzji) | (ten commit) |
-| 2 | 51– | S Pen (+ `ANALIZA-SPEN.md`) | — | |
+| 1 | 1–50 | Telefon i dotyk (`tests/browser/touch-01.real.mjs`) | zrobiona: działa 43, poprawione 4, nie działa 3 (do decyzji; zależy od szerokości ekranu) | partia 1 |
+| 2 | 51–100 | S Pen (`tests/browser/pen-02.real.mjs`, `ANALIZA-SPEN.md`) | zrobiona: działa 48, poprawione 2; 2 ryzyka do sprawdzenia na telefonie (ANALIZA-SPEN) | (ten commit) |
 | 3 | | Ustawienia aplikacji (spis: `tests/browser/settings-inventory.mjs`) | — | |
 | 4… | | Opcje narzędzi, dogłębnie (spis robiony na początku partii 4) | — | |
 
@@ -67,3 +67,60 @@ Zadanie: `ZADANIE-TESTY-2.md`. Wynik: `—` (jeszcze nie), `działa`, `poprawion
 | 48 | Tablet pionowo | paski na ekranie, podpisy całe | nie działa | nie działa: Więcej poza ekranem przy 800 px (z Roboto o 1 px); do decyzji (DO-ZROBIENIA). |
 | 49 | Tablet pionowo | szkic: klawiatura numeryczna nie zasłania pola | działa | Test: the pad (203,590,444,818) and its box (292,557,356,582) both on the screen, apart |
 | 50 | Tablet pionowo | wymiar wpisany, Wyjdź, bryła strzałką | działa | Test: 30 on the pad: "Brakuje 3 wymiarów lub wiązań"; Wyjdź; the arrow dragged by a finger, ✓: a solid (steps 1 → 2) |
+
+### Partia 2 – S Pen (tablet 1280×800; rysik jako zdarzenia „pen”; przycisk boczny, unoszenie i S Pen z daleka tak jak podaje je aplikacja Android)
+
+Analiza kodu: `ANALIZA-SPEN.md`. Test: `tests/browser/pen-02.real.mjs`.
+
+| Nr | Co sprawdzone | Wynik | Uwagi |
+|---|---|---|---|
+| 51 | Rysik › dotknięcie przycisków paska (Szkic › XY) | działa | Test: the pen's taps on Szkic and XY: a sketch on XY |
+| 52 | Rysik › prostokąt dwoma dotknięciami rysika | działa | Test: Rysuj › Prostokąt, two pen taps: a rectangle ("Brakuje 4 wymiarów lub wiązań") |
+| 53 | Rysik › wymiar wpisany rysikiem na klawiaturze ekranowej | działa | Test: ⌫ ×4, 6, 0, ↵ by pen taps: "Brakuje 3 wymiarów lub wiązań" |
+| 54 | Rysik › linia: dotknięcie z poślizgiem końcówki (10 px) to wciąż dotknięcie | działa | Test: Linia: a tap slid 10 px, then a tap: a line ("Brakuje 4 wymiarów lub wiązań"), the view still |
+| 55 | Rysik › szybkie krótkie pociągnięcie (30 px w 0,2 s) liczy się jako dotknięcie | działa | Test: a 30 px slip of the tip, quick: taken as a tap - the line went on (Brakuje 4 wymiarów lub wiązań → Brakuje 5 wymiarów lub wiązań) |
+| 56 | Rysik › Wyjdź, strzałka kształtu pociągnięta rysikiem: bryła | działa | Test: Wyjdź; the arrow's head dragged 100 px up by the pen; ✓: a solid (steps 1 → 2) |
+| 57 | Rysik › unoszenie nad ścianą podświetla ją (bez dotknięcia) | działa | Test: the pen hovering over the top face lights it ({"kind":"face","body":"extrude-mxruifjz-ig72","face":5}), nothing picked |
+| 58 | Rysik › dotknięcie ściany zaznacza ją, pustego miejsca odznacza | działa | Test: a pen tap on the top face picks it; on nothing: nothing picked |
+| 59 | Rysik › przeciągnięcie po pustym miejscu: zaznaczenie ramką (nie obrót) | działa | Test: the pen dragged over nothing: a box (not seen while dragging), 1 picked (body); the view still |
+| 60 | Rysik › odrzucanie dłoni: palec przesuwany w czasie pociągnięcia rysikiem nic nie robi | działa | Test: pen down, a palm landing and sliding 120 px meanwhile: the view did not move, the pen's box went on |
+| 61 | Rysik › dłoń oparta przed rysikiem: rysik działa, dłoń puszczona | działa | Test: a palm resting, then the pen taps the face: the face picked; the palm sliding and lifting did nothing |
+| 62 | Rysik › dłoń oparta, rysik unosi się nad ekranem: dłoń nie obraca widoku | działa | Test: a palm on the screen while the pen hovers: let go of, its sliding turns nothing |
+| 63 | Rysik › przytrzymanie rysika na ścianie: jej menu | działa | Test: the pen held still 0.9 s on the face: it is picked, the radial menu opens |
+| 64 | Tylko rysik: Wł. – palec nie rysuje w szkicu, przeciągnięcie palcem obraca | poprawione | Błąd: stuknięcie palcem w pusty szkic wyłączało Prostokąt (włączało Zaznaczanie). Poprawione w `src/tools/sketch.ts`. Test: Rysuje tylko rysik: Wł. - two finger taps with Prostokąt on: nothing drawn ("no shape"); a finger's drag turns the view |
+| 65 | Tylko rysik: Wł. – rysik nadal rysuje | poprawione | (Przed poprawką rysik po stuknięciu palcem nic nie rysował.) Test: the pen's two taps: a rectangle ("Brakuje 4 wymiarów lub wiązań") |
+| 66 | Tylko rysik: przeciągnięcie palcem – Przesuwa widok | działa | Test: a finger's drag moves the view 12.1 mm, not turning it (back to Obraca widok) |
+| 67 | Tylko rysik: stuknięcie palcem – Nic | działa | Test: Stuknięcie palcem: Nic - a finger's tap on the face picks nothing; Zaznacza - it picks the face |
+| 68 | Tylko rysik: Wył. – palec znów rysuje | działa | Test: Rysuje tylko rysik: Wył. - two finger taps draw a rectangle ("Brakuje 4 wymiarów lub wiązań") |
+| 69 | Tylko rysik: Gdy użyjesz rysika – po dotknięciu rysikiem palec przestaje rysować | działa | Test: Gdy użyjesz rysika: the pen touched earlier, so fingers don't draw (nothing drawn) |
+| 70 | Lupa: Podczas rysowania – widać ją, gdy rysik dotyka, nie przy unoszeniu | działa | Test: Lupa: Podczas rysowania - shown while the pen draws a rectangle, gone while it hovers and after |
+| 71 | Lupa: Też nad ekranem – widać ją przy unoszeniu rysika | działa | Test: Lupa: Też nad ekranem - shown by the hovering pen, above its tip (939,395,128) |
+| 72 | Lupa: Wył. – nie ma jej wcale | działa | Test: Lupa: Wył. - none while touching or hovering (back to Podczas rysowania) |
+| 73 | Przycisk S Pen › dotknięcie z przyciskiem (domyślnie): menu radialne w miejscu rysika | działa | Test: touch with the button held, at (998, 560): the radial menu centred there |
+| 74 | Przycisk S Pen › Menu radialne wyłączone: zamiast niego menu jak prawy klik | działa | Test: S Pen › Menu radialne off: the button's touch opens the right-click menu instead; switched on again |
+| 75 | Przycisk S Pen › dotknięcie z przyciskiem: Menu (jak prawy klik) | działa | Test: set by pen taps (kept: {"tap":"context","drag":"orbit","hover":"undo","click1":"undo","click2":"redo","click3":"fit","hold":"escape","wave":"orbit","waveSpeed":1,"smart":{"sketch":"cmd:sketch:Dimension","picked":"cmd:@Extrude","model":"radial","tool":"done"}}); the button's touch: the right-click menu |
+| 76 | Przycisk S Pen › dotknięcie z przyciskiem: Cofnij | działa | Test: set by pen taps (kept: {"tap":"undo","drag":"orbit","hover":"undo","click1":"undo","click2":"redo","click3":"fit","hold":"escape","wave":"orbit","waveSpeed":1,"smart":{"sketch":"cmd:sketch:Dimension","picked":"cmd:@Extrude","model":"radial","tool":"done"}}); the button's touch: Undo (steps 3 → 2) |
+| 77 | Przycisk S Pen › dotknięcie z przyciskiem: Ponów | działa | Test: set by pen taps (kept: {"tap":"redo","drag":"orbit","hover":"undo","click1":"undo","click2":"redo","click3":"fit","hold":"escape","wave":"orbit","waveSpeed":1,"smart":{"sketch":"cmd:sketch:Dimension","picked":"cmd:@Extrude","model":"radial","tool":"done"}}); the button's touch: Redo (steps 2 → 3) |
+| 78 | Przycisk S Pen › dotknięcie z przyciskiem: Dopasuj widok | działa | Test: set by pen taps (kept: {"tap":"fit","drag":"orbit","hover":"undo","click1":"undo","click2":"redo","click3":"fit","hold":"escape","wave":"orbit","waveSpeed":1,"smart":{"sketch":"cmd:sketch:Dimension","picked":"cmd:@Extrude","model":"radial","tool":"done"}}); the button's touch: Fit (61 → 104 mm away) |
+| 79 | Przycisk S Pen › dotknięcie z przyciskiem: Nic | działa | Test: set by pen taps (kept: {"tap":"none","drag":"orbit","hover":"undo","click1":"undo","click2":"redo","click3":"fit","hold":"escape","wave":"orbit","waveSpeed":1,"smart":{"sketch":"cmd:sketch:Dimension","picked":"cmd:@Extrude","model":"radial","tool":"done"}}); the button's touch: nothing at all |
+| 80 | Przycisk S Pen › dotknięcie z przyciskiem: Krok wstecz (Esc) zamyka narzędzie | działa | Test: in a sketch with Prostokąt on, the button's touch = Esc: the rectangle tool put away (the line says "") |
+| 81 | Przycisk S Pen › dotknięcie z przyciskiem: Gotowe (Enter) kończy rysowaną linię | działa | Enter w szkicu kończy rysowany kształt (szkic zamyka Wyjdź). Test: a line being drawn (2 point held), the button's touch = Enter: the line ended, the sketch still open |
+| 82 | Przycisk S Pen › Zależnie od miejsca: nic nie zaznaczone – menu radialne | działa | Test: Depends on where, nothing picked: the radial menu |
+| 83 | Przycisk S Pen › Zależnie od miejsca: ściana zaznaczona – Wyciągnij | działa | Test: the top face picked, the button's touch: extrude |
+| 84 | Przycisk S Pen › Zależnie od miejsca: w szkicu – Wymiar | działa | Test: in a sketch, the button's touch: the Dimension tool on (dimension) |
+| 85 | Przycisk S Pen › Zależnie od miejsca: otwarte narzędzie – Gotowe | działa | Test: Przesuń open (moveFace), the button's touch: Done - back to picking (steps 3 → 3) |
+| 86 | Przycisk S Pen › przeciąganie z przyciskiem: Obracaj widok (domyślnie) | działa | Test: dragged with the button: the view turned (azimuth -90° → -53°), no menu after |
+| 87 | Przycisk S Pen › przeciąganie z przyciskiem: Przesuwaj widok | działa | Test: dragged with the button: the view moved 14.5 mm, not turned |
+| 88 | Przycisk S Pen › przeciąganie z przyciskiem: Nic | działa | Test: dragged with the button set to Nic: the view still (the radial menu opened at its end, as a touch) |
+| 89 | Przycisk S Pen › naciśnięcie nad ekranem (domyślnie Cofnij) | działa | Test: pressed while hovering: Undo (steps 3 → 2); set to Ponów: Redo (→ 3) |
+| 90 | Przycisk S Pen › współrzędne aplikacji w pikselach ekranu (gęstość 2×) trafiają w miejsce rysika | działa | Gęstość ekranu 2×: aplikacja podaje piksele ekranu. Test: (1997, 1120) of a 2560 px wide view: the wheel at the pen (998, 560) |
+| 91 | S Pen z daleka › jedno naciśnięcie (Cofnij), dwa (Ponów) | działa | Test: one press: Undo (3 → 2); two: Redo (→ 3) |
+| 92 | S Pen z daleka › trzy naciśnięcia: Dopasuj widok | działa | Test: three presses: Fit (42 → 134 mm) |
+| 93 | S Pen z daleka › przytrzymanie: Krok wstecz (Esc) zamyka narzędzie | działa | Test: Przesuń open, the button held from afar: Esc - the tool put away, nothing made |
+| 94 | S Pen z daleka › przytrzymaj i machnij: obraca widok; szybkość 2× obraca dwa razy dalej | działa | Szybkość ustawiona stuknięciem rysikiem w suwak; przeciąganie suwaka rysikiem nie działa w narzędziu testowym (Chromium nie przesuwa suwaka zdarzeniami „pen” także na pustej stronie) - do sprawdzenia na telefonie. Test: a wave turns the view 30.9°; Szybkość machnięcia set by a pen tap on its track to 2.0×: the same wave 61.9° |
+| 95 | S Pen z daleka › machnięcie ustawione na Przesuwaj widok, potem Nic | działa | Test: Przesuwaj widok: moved 27.2 mm; Nic: still |
+| 96 | S Pen z daleka › jedno naciśnięcie ustawione na Menu radialne: koło na środku | działa | Test: one press from afar set to the radial menu: the wheel opens in the middle of the view |
+| 97 | Unoszenie przekazane przez aplikację (sgNativeHover) podświetla ścianę | działa | Unoszenie podane tak jak przez aplikację Android. Test: the app's hover at the top face (in screen pixels, 2×): the face lit ({"kind":"face","body":"extrude-mxruifjz-ig72","fac) |
+| 98 | Ustawienia S Pen › strony mieszczą się i mają opis po polsku | działa | Test: S Pen: "‹ Sterowanie S Pen Przy ekranie Menu radialne (narzędzia wokół rysika) › Z daleka (Air act…"; Przy ekranie and Z daleka open, all in Polish |
+| 99 | Przeglądarka bez aplikacji: przycisk boczny niedostępny, strona S Pen to mówi | działa | Zwykła przeglądarka, bez aplikacji Android. Test: no sgPenButton / sgPenRemote / sgNativeHover; the page says: "‹ Sterowanie S Pen Przycisk boczny działa w aplikacji Android (Więcej → Aktualizuj → Aplikacja Android): przeglądarka go nie przekazuje." |
+| 100 | Przeglądarka bez aplikacji: rysik rysuje i zaznacza tak samo | działa | Zwykła przeglądarka, bez aplikacji Android. Test: in a plain browser: two pen taps draw a rectangle ("Brakuje 4 wymiarów lub wiązań"); a finger's drag turns the view |
