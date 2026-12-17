@@ -3448,7 +3448,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // A closed outline pulled straight (an extruded closed spline, its side one face) that bends round outwards
       // tighter than the wall is thick: the inside wall cannot follow it there, and the kernel, asked to, broke the
       // engine down or worked at it for minutes before saying the walls do not fit.
-      const bend = Math.min(...kept.filter(closedSweptSide).map(outerBend));
+      // (Steps of generation 4 on: older ones are left to the kernel as they were. Walls a little thicker than the bend
+      // could still come out right there - a flat ellipse's tube, a blob opened at the top - and a project saved with
+      // one kept its shell.)
+      const bend = genOf(f) >= 4 ? Math.min(...kept.filter(closedSweptSide).map(outerBend)) : Infinity;
       if (bend < t) {
         const r = +bend.toPrecision(2);
         throw new Error(`The outline bends tighter (a radius of about ${r} mm) than the wall is thick (${+t.toFixed(4)} mm), so the inside wall can't follow it there. A wall thinner than ${r} mm can be hollowed.`);

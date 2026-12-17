@@ -6,7 +6,7 @@
 // they said the wall was there - the second time asked, once the triangles were made, or the first, on a machine
 // where cutting them was judged the quicker way.
 import { getOC } from "replicad";
-import { check, done, sketch, profile, after, bodies, volume, XY, YZ } from "./kit";
+import { check, done, sketch, profile, after, bodies, volume, health, XY, YZ } from "./kit";
 import { edgeRefs, faceRef } from "./grid";
 import type { Feature, SketchEntity, Vec3 } from "../src/doc/types";
 import { deepCopy } from "../src/kernel/health";
@@ -107,18 +107,37 @@ for (const t of [1.6, 1.2]) {
     const base: Feature[] = [sketch("s", XY(), es), { id: "E", name: "E", type: "extrude", source: profile("s", es), distance: 10, mode: "new", gen } as never];
     await after(base, "E");
     const top = faceRef("E", (n) => n[2] > 0.99);
-    const t0 = performance.now();
-    let said = "";
-    try {
-      const r = await after([...base, { id: "F", name: "F", type: "shell", body: "E", faces: [top], thickness: 0.4, gen } as never], "E");
-      said = r.errors.join();
-    } catch (err) {
-      said = String(err);
+    // (A step saved before is left to the kernel as it was: not asked here, it can break the engine down.)
+    if (gen === 4) {
+      const t0 = performance.now();
+      let said = "";
+      try {
+        const r = await after([...base, { id: "F", name: "F", type: "shell", body: "E", faces: [top], thickness: 0.4, gen } as never], "E");
+        said = r.errors.join();
+      } catch (err) {
+        said = String(err);
     }
     const ms = performance.now() - t0;
     check(`gen ${gen}: a spline star shelled 0.4 thick: refused at once, the bend named`, /bends tighter \(a radius of about 0\.16 mm\)/.test(said) && ms < 5000, { said, ms });
+    }
     const thin = await after([...base, { id: "F", name: "F", type: "shell", body: "E", faces: [top], thickness: 0.15, gen } as never], "E");
     check(`gen ${gen}: ...0.15 thick: built`, !thin.errors.length && Math.abs(volume(thin.body)) < 0.5 * 1087.66, { errors: thin.errors, v: volume(thin.body) });
+  }
+}
+
+// A flat ellipse 40 x 4 pulled up 20 and opened at both ends, walls 0.241 thick: its ends bend round 0.2 mm. A project
+// saved with it built a sound tube of 81.21 x 0.241 - pi x 0.241^2 = 19.389 mm2 times 20 (387.8), and still does. A step
+// made from now on is refused, the bend named.
+{
+  const es = [{ id: "e", kind: "ellipse", center: [0, 0], rx: 20, ry: 2, rotation: 0 }] as never as SketchEntity[];
+  for (const gen of [3, 4]) {
+    const base: Feature[] = [sketch("s", XY(), es), { id: "E", name: "E", type: "extrude", source: profile("s", es), distance: 20, mode: "new", gen } as never];
+    await after(base, "E");
+    const ends = [faceRef("E", (n) => n[2] > 0.99), faceRef("E", (n) => n[2] < -0.99)];
+    const r = await after([...base, { id: "F", name: "F", type: "shell", body: "E", faces: ends, thickness: 0.241, gen } as never], "E");
+    const h = r.body && health(r.body);
+    if (gen === 3) check("gen 3: a flat ellipse's tube 0.241 thick: built as before, 387.8", !r.errors.length && !!h && h.healthy && Math.abs(h.volume - 387.8) < 387.8 * 3e-3, { errors: r.errors, v: h?.volume });
+    else check("gen 4: ...refused, the bend named", /bends tighter \(a radius of about 0\.2 mm\)/.test(r.errors.join()), r.errors);
   }
 }
 
