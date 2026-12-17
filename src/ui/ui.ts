@@ -2201,8 +2201,9 @@ const LEFT = ["isolate", "section", "measure"];
 
 /** Does the text use a variable (a name that isn't a unit suffix)? */
 export function isExpression(text: string): boolean {
-  // A variable name in it; units, pi and sqrt(...)-style functions alone are just a number.
-  return /[a-z_]/i.test(text.replace(/(\d|\))\s*(mm|cm|m|in|ft|deg)\b/gi, "$1").replace(/\b(sqrt|abs|sin|cos|tan|asin|acos|atan|floor|ceil|round|min|max)\s*\(|\bpi\b/gi, "("));
+  // A variable name in it; units, pi and sqrt(...)-style functions alone are just a number, and so is one written with
+  // an exponent (1e3, 2.5E-1: a box that takes a number only refused them).
+  return /[a-z_]/i.test(text.replace(/(\d|\d\.)e[+-]?\d/gi, "$1*1").replace(/(\d|\))\s*(mm|cm|m|in|ft|deg)\b/gi, "$1").replace(/\b(sqrt|abs|sin|cos|tan|asin|acos|atan|floor|ceil|round|min|max)\s*\(|\bpi\b/gi, "("));
 }
 
 function unitScale(): number {

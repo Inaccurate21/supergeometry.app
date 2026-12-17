@@ -856,6 +856,19 @@ function appWith(features: any[]) {
   check("a wrap's height typed w * 2, then sunk in: kept as -(w * 2)", wr()?.exprs?.height === "-(w * 2)" && near(wr().height, -2), wr());
   s.store.commit((d: any) => (d.variables = [{ name: "k", expr: "3" }, { name: "a", expr: "10deg" }, { name: "w", expr: "1.5mm" }]));
   check("... w made 1.5: sunk 3", near(wr().height, -3), wr());
+  {
+    // Sink in taken off and put on again three times: the formula keeps one pair of brackets.
+    const t2: any = new WrapOp(s.app, wr().source, wr());
+    s.open(t2);
+    const seen: string[] = [];
+    for (const v of [false, true, false, true, false, true]) {
+      s.item("Sink in").onChange(v);
+      seen.push(t2.feature.exprs?.height);
+    }
+    s.tick();
+    await s.settle();
+    check("... Sink in off and on three times: w * 2 and -(w * 2) each time, sunk 3", seen.join("|") === "w * 2|-(w * 2)|w * 2|-(w * 2)|w * 2|-(w * 2)" && wr().exprs?.height === "-(w * 2)" && near(wr().height, -3), seen);
+  }
   const saved = JSON.parse(JSON.stringify(s.store.doc));
   const again = appWith(saved.features);
   again.store.doc.variables = saved.variables;
