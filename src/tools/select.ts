@@ -911,8 +911,11 @@ export class SelectTool implements Tool {
     // pattern started from its bottom made copies of the whole body.)
     const holeRef = ((): NonNullable<typeof ref> | undefined => {
       if (!one || !info || !ref) return undefined;
-      if (info.round?.hole) return ref;
       const made = info.step ? app.store.features.find((f) => f.id === info.step) : undefined;
+      // (A copy made by a pattern or a mirror: the pattern is repeated whole, as a feature - a row of holes patterned
+      // again makes a grid. It repeated that one copy alone.)
+      if (made?.type === "transform" && (made.hole || made.steps?.length)) return undefined;
+      if (info.round?.hole) return ref;
       if (made?.type !== "hole") return undefined;
       const wall = app.view.body(s.body)?.faces.findIndex((g) => g.step === info.step && !!g.round?.hole) ?? -1;
       return wall >= 0 ? (faceRefOf(app, { body: s.body, face: wall }) ?? undefined) : undefined;

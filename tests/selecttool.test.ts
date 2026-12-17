@@ -431,4 +431,31 @@ for (const kind of ["mirror", "split"]) {
   check(`...the YZ plane chosen: the tick is on and the ${kind} is put in`, on === null && s.store.doc.features.some((f: any) => f.type === (kind === "mirror" ? "transform" : "split")) && !s.app.result.errors.length, { on, last: s.store.doc.features.at(-1), errors: s.app.result.errors });
 }
 
+// ---- A copy of a pattern of holes picked, then a pattern: the whole row is repeated (a grid), not that one copy
+{
+  const fs: any[] = block("B", 100, 80, 10);
+  const r0: any = await regenerate(structuredClone(fs));
+  const tf = r0.bodies[0].faces.find((f: any) => f.normal[2] > 0.99);
+  const ref = (f: any) => ({ body: "B", center: f.center, normal: f.normal, area: f.area, step: f.step, curve: f.curve });
+  fs.push({ id: "H", name: "Hole", type: "hole", face: ref(tf), at: [10, 10, 10], size: "M4", diameter: 4, through: true, depth: 10, head: "none", headDiameter: 8, headDepth: 1 });
+  const r1: any = await regenerate(structuredClone(fs));
+  fs.push({ id: "X", name: "Hole Pattern", type: "transform", bodies: ["B"], copy: true, hole: ref(r1.bodies[0].faces.find((f: any) => f.round?.hole)), op: { kind: "linear", dir: [1, 0, 0], spacing: 20, count: 3 } });
+  const s = appWith(fs);
+  await s.build();
+  const wallOf = (step: string) => s.view.body("B").faces.findIndex((f: any) => f.round?.hole && f.step === step);
+  s.app.setSelection([{ kind: "face", body: "B", face: wallOf("X") }]);
+  await s.settle();
+  s.act("patl").run();
+  await s.settle();
+  const t: any = s.app.tool.feature;
+  check("a copy's wall in a row of holes picked, Pattern: the row is repeated (the pattern step), not the one hole", JSON.stringify(t?.steps) === JSON.stringify(["X"]) && !t?.hole, { steps: t?.steps, hole: !!t?.hole });
+  s.app.setTool(null);
+  s.app.setSelection([{ kind: "face", body: "B", face: wallOf("H") }]);
+  await s.settle();
+  s.act("patl").run();
+  await s.settle();
+  const u: any = s.app.tool.feature;
+  check("...the first hole's own wall picked: that hole is repeated, as before", !!u?.hole && !u?.steps, { steps: u?.steps, hole: !!u?.hole });
+}
+
 done();

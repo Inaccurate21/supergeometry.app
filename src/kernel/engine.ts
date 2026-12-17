@@ -9110,10 +9110,14 @@ function featureRepeat(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): vo
   // (Every step it repeats switched off: said so. It said the step was gone, or that it changed nothing.)
   const many = (f.steps?.length ?? 0) > 1;
   if (f.steps?.length && f.steps.every((s) => switchedOff.has(s))) throw new Error(`The step${many ? "s" : ""} it repeats ${many ? "are" : "is"} switched off - turn ${many ? "them" : "it"} back on in History`);
-  for (const step of f.steps ?? []) {
+  // A pattern or mirror among the steps repeated: the feature it repeats comes too, so a row of holes patterned
+  // again makes a grid. (Only the row's copies were repeated: a row of three along X, patterned along Y, left the
+  // first hole's column out.) A pattern of a hole brings that hole.
+  const steps = genOf(f) >= 4 ? repeatedWhole(f.steps ?? [], ctx, id, parts) : (f.steps ?? []);
+  for (const step of steps) {
     const did = ctx.made.get(step)?.find((x) => x.body === id);
     // (One of several that did nothing to this body - switched off, or on another body: the others are repeated.)
-    if (!did && (f.steps?.length ?? 0) > 1) continue;
+    if (!did && (steps.length > 1 || parts.length)) continue;
     if (!did) throw new Error("The step that made that feature is gone, or it did not change this body");
     const add = did.after.cut(did.before) as Shape3D;
     const cut = did.before.cut(did.after) as Shape3D;
@@ -9165,6 +9169,41 @@ function featureRepeat(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): vo
   ctx.bodies.set(id, kept);
   ctx.freeforms.delete(id);
   ctx.repeats.set(f.id, { body: id, maps, at: middleOf(parts[0].add ?? parts[0].cut!) });
+}
+
+/**
+ * The steps a mirror or a pattern of features repeats, each pattern or mirror among them with the steps it repeats
+ * put in before it (and theirs before them), in the order they were made. The hole a pattern of a hole repeats is
+ * not a step of its own (it may be one of many a cut made): its shape goes into `parts` as a cut.
+ */
+function repeatedWhole(seeds: string[], ctx: Ctx, id: string, parts: { add?: Shape3D; cut?: Shape3D }[]): string[] {
+  const out = new Set<string>();
+  const seen = new Set<string>();
+  const visit = (s: string) => {
+    if (seen.has(s)) return;
+    seen.add(s);
+    const g = runFeatures.find((x) => x.id === s);
+    if (g?.type === "transform" && !switchedOff.has(s) && g.bodies[0] === id) {
+      if (g.steps?.length) for (const t of g.steps) visit(t);
+      else if (g.hole) {
+        const before = ctx.made.get(s)?.find((x) => x.body === id)?.before;
+        if (before) {
+          const face = resolveFace(before, g.hole);
+          const cy = cylinderOf(face);
+          if (cy && cy.s < 0) {
+            const a = norm(cy.a);
+            const plug = holePlug(before, face, cy.c, a, cy.r, true);
+            const hole = plug.cut(before) as Shape3D;
+            if (!isEmpty(hole) && quickVolume(hole) > 0) parts.push({ cut: hole });
+          }
+        }
+      }
+    }
+    out.add(s);
+  };
+  for (const s of seeds) visit(s);
+  const at = (s: string) => runFeatures.findIndex((x) => x.id === s);
+  return [...out].sort((p, q) => at(p) - at(q));
 }
 
 const middleOf = (s: Shape3D): Vec3 => {

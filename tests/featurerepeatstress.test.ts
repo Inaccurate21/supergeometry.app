@@ -44,8 +44,10 @@ const ROUNDED = (100 - 4 * (4 - PI)) * 3;
   check("a row of three, the row repeated in a column of two: six pockets", !a.err && near(volume(a.body), V - 6 * POCKET, 1e-4) && sound(a.body), `${(V - volume(a.body)) / POCKET} ${a.errors}`);
   const b = await after([...plate, ps, pocket, row(["P"], 3, 20, "M"), rep(["P", "M"], { kind: "mirror", plane: midY }, "N")], "B");
   check("a row of three mirrored across the plate: six pockets", !b.err && near(volume(b.body), V - 6 * POCKET, 1e-4) && sound(b.body), `${(V - volume(b.body)) / POCKET} ${b.errors}`);
-  const c = await after([...plate, ps, pocket, row(["P"], 3, 20, "M"), rep(["M"], { kind: "mirror", plane: midY }, "N")], "B");
-  check("the row's copies alone mirrored (not the first): five pockets, or refused in words", (!c.err && near(volume(c.body), V - 5 * POCKET, 1e-4) && sound(c.body)) || (!!c.err && c.err.length > 5), `${(V - volume(c.body)) / POCKET} ${c.errors}`);
+  const c = await after([...plate, ps, pocket, row(["P"], 3, 20, "M"), { ...rep(["M"], { kind: "mirror", plane: midY }, "N"), gen: 3 } as Feature], "B");
+  check("the row's pattern step alone mirrored, made before: its copies alone (five pockets), or refused in words", (!c.err && near(volume(c.body), V - 5 * POCKET, 1e-4) && sound(c.body)) || (!!c.err && c.err.length > 5), `${(V - volume(c.body)) / POCKET} ${c.errors}`);
+  const c4 = await after([...plate, ps, pocket, row(["P"], 3, 20, "M"), rep(["M"], { kind: "mirror", plane: midY }, "N")], "B");
+  check("the row's pattern step alone mirrored: the whole row with it, six pockets", !c4.err && near(volume(c4.body), V - 6 * POCKET, 1e-4) && sound(c4.body), `${(V - volume(c4.body)) / POCKET} ${c4.errors}`);
 }
 {
   // Copies that lap one another: 10 wide, 6 apart.
