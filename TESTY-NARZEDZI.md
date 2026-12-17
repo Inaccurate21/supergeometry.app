@@ -17,7 +17,7 @@ Razem: **382** pozycji, **8** partii.
 | 5 | 201–250 | działa 43, poprawione 7, nie działa 0 (`tests/browser/tools-05.real.mjs`: 50/50) | 9693891 |
 | 6 | 251–300 | działa 45, poprawione 5, nie działa 0 (`tests/browser/tools-06.real.mjs`: 50/50) | 20ca7b7 |
 | 7 | 301–350 | działa 47, poprawione 3, nie działa 0 (`tests/browser/tools-07.real.mjs`: 50/50) | d757d0a |
-| 8 | 351–382 | działa 21, poprawione 9, nie działa 1, nie dotyczy 1 (`tests/browser/tools-08.real.mjs`: 32/32) | ca7af72 |
+| 8 | 351–382 | działa 21, poprawione 10, nie działa 0, nie dotyczy 1 (`tests/browser/tools-08.real.mjs`: 32/32) | ca7af72 |
 
 ## Spis
 
@@ -404,4 +404,4 @@ Razem: **382** pozycji, **8** partii.
 | 379 | okno | Wydruk | `print` | 8 | działa | Test: Więcej › Drukuj / Udostępnij: Drukuj / Udostępnij Gotowe do druku: wszystkie bryły (2) są zamknięte i pełne. Rozmiar: 20…; × closes it |
 | 380 | okno | Synchronizacja (tylko otwarcie okna) | `sync` | 8 | działa | Test: Plik › Synchronizacja i wysyłanie…: Synchronizacja i wysyłanie Synchronizacja między moimi urządzeniami Sparuj to ur…; closed, nothing sent |
 | 381 | okno | Aktualizacje (tylko okno) | `updates` | 8 | działa | Test: Więcej › Aktualizuj: Aktualizuj Aktualizacje z GitHuba Masz najnowszą wersję (1.10.40.0). Sprawdź akt…; closed, nothing installed |
-| 382 | okno | O programie | `about` | 8 | nie działa | nie działa (częściowo): okno, tytuł i przyciski działają i są po polsku, Esc zamyka; ale treść to README po angielsku – zapisane w DO-ZROBIENIA.md (propozycja: polski README w tym oknie). Test: Więcej › O aplikacji: O aplikacji superGeometry.app Free 3D CAD in your browser. S…; Esc closes it; its text (the README) is English: 122 passages |
+| 382 | okno | O programie | `about` | 8 | poprawione | poprawione (po partii 8, na prośbę właściciela): treść okna była README po angielsku – teraz polska kopia `README.pl.md` i `THIRD-PARTY-NOTICES.pl.md` (teksty licencji zostają w oryginale); po angielsku w aplikacji nadal angielskie README. Test: Więcej › O aplikacji: polski tekst („Darmowy program CAD 3D…", „Informacje prawne", „Kod innych autorów"), bez angielskiego; Esc zamyka |

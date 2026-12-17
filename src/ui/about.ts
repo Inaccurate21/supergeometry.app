@@ -1,18 +1,23 @@
 // More → About: the README (the one on GitHub), shown in the app. Built into
 // the app (it's the same file), less the lines that only make sense on GitHub.
 
-import readme from "../../README.md?raw";
-import notices from "../../THIRD-PARTY-NOTICES.md?raw";
+import readmeEn from "../../README.md?raw";
+import noticesEn from "../../THIRD-PARTY-NOTICES.md?raw";
+import readmePl from "../../README.pl.md?raw";
+import noticesPl from "../../THIRD-PARTY-NOTICES.pl.md?raw";
+import { lang } from "../i18n";
 import { icons } from "./icons";
 import { el } from "./ui";
 
 const REPO = "https://github.com/superGeometry/supergeometry.app";
 
 /** Not shown: the link to open the app (you're in it) and the developer docs. */
-function aboutText(): string {
+export function aboutText(language: string = lang): string {
+  // In Polish, the README's and the notices' Polish copies (the English ones stay as they are, on GitHub too).
+  const [readme, notices] = language === "en" ? [readmeEn, noticesEn] : [readmePl, noticesPl];
   return readme
     .split(/\r?\n/)
-    .filter((l) => !/^👉\s*\*\*Open it/.test(l) && !/docs\/(ARCHITECTURE|FEATURES)\.md/.test(l))
+    .filter((l) => !/^👉\s*\*\*(Open it|Otwórz)/.test(l) && !/docs\/(ARCHITECTURE|FEATURES)\.md/.test(l))
     .join("\n")
     // Other authors' code and its licenses, after the README (its own file: the README stays as it is upstream).
     .concat("\n\n---\n\n", notices.replace(/^# /m, "## "));
@@ -119,7 +124,8 @@ export function showAbout(): void {
   closeBtn.title = "Close";
   closeBtn.innerHTML = icons.close;
   head.append(closeBtn);
-  const body = el("div", "about-body");
+  // (Already in the app's language - its own Polish copy - so the page's translator leaves it alone.)
+  const body = el("div", "about-body no-tr");
   body.innerHTML = render(aboutText());
   // The name at the top opens the project's page on GitHub.
   const name = body.querySelector("h1");

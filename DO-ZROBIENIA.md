@@ -119,6 +119,9 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 
 - **Pełny zestaw testów 16.12 (po punktach 23, 26–28 i 37):** 390 z 392 skryptów przechodzi. Dwa zgłaszają tylko przekroczony limit czasu na tym obciążonym komputerze (`enclosuretools`, `mouse`: „w 30 s” - zajęło 43–53 s); na kodzie bez dzisiejszych zmian wynik jest ten sam. Testy realne nowych funkcji: meshsolid 6/6, meshfreeform 2/2, meshthread 3/3, cmdline 15/15, dwg 10/10, leftrail 2/2, partia 1 testów narzędzi 50/50. `tsc` bez błędów.
 
+## Wykonane 2026-12-17 (po wydaniu 1.10.41.0) - NIE wydane
+- **Okno „O aplikacji" po polsku** (testy narzędzi, pozycja 382): przy języku polskim pokazuje `README.pl.md` i `THIRD-PARTY-NOTICES.pl.md` (tłumaczenia; teksty licencji MIT i Apache zostają w oryginale). README na GitHubie i angielska wersja aplikacji bez zmian. Test: `tests/browser/tools-08.real.mjs` (382).
+
 ## Propozycje (nie robione - do decyzji właściciela)
 - **DWG na Androidzie**: skojarzenie plików `.dwg` z aplikacją wymaga zmiany w `android/` (manifest) i przebudowy APK - nie robione. W aplikacji plik DWG można otworzyć przez Plik → Importuj plik.
 - **DWG: multiodnośniki, multilinie, tolerancje geometryczne, obrazy rastrowe** nie są wczytywane (są liczone w komunikacie). Multiodnośnik dałoby się zamienić na nasz odnośnik z tekstem.
@@ -131,7 +134,6 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 - **Okienko Przesuń w szkicu po Cofnij**: liczniki przesunięcia liczą od nowa (od zera), bo nie wiadomo, ile z dotychczasowej drogi cofnięto.
 - **Koło skrótów w trybie 2D** (S) pokazuje ulubione albo stały zestaw - nie ma edycji na kole jak w 3D i w szkicu.
 - **Etykiety po polsku**: „Scale" i „Pattern" tłumaczą się jako „Skaluj" i „Szyk" wszędzie, gdzie są rzeczownikiem; poprawione tylko przy kreskowaniu - warto przejrzeć pozostałe miejsca.
-- **Okno „O aplikacji" po angielsku** (z testów narzędzi, partia 8, pozycja 382): okno i jego przyciski są po polsku, ale treść to README projektu, w całości po angielsku (opis, lista narzędzi, informacje prawne - z polskim akapitem prawnym na końcu). Propozycja: osobny `README.pl.md` (tłumaczenie) pokazywany w tym oknie przy języku polskim; README na GitHubie zostaje, jak jest.
 - **Testy realne 3D w drugiej przeglądarce**: testy 2D przechodzą w Chromium i w Firefoksie (`SG_BROWSER=firefox`); test 3D czyta kolory z obrazu i jest dostrojony tylko do Chromium. Nie sprawdzano Safari ani ekranów dotykowych.
 - **Testy automatyczne zgłaszające błąd na tym komputerze - żaden nie pochodzi z tych zmian** (pełny zestaw 14.12: 377 z 381 skryptów przechodzi; silnik geometrii nie był ruszany):
   - `ribbontabs` („the ribbon is flush with the top and both sides") - test szuka w `style.css` tekstu z końcem linii `\n`; kopia robocza w Windows ma `\r\n` (git `autocrlf`). Z końcami linii jak w repozytorium przechodzi (216/0), na kodzie sprzed zmian zachowuje się tak samo. Propozycja: czytać plik z `.replace(/\r\n/g, "\n")`.

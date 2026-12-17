@@ -595,14 +595,14 @@ await win(382, "Okno › O programie", async () => {
   await top("Więcej", /^O aplikacji/);
   const d = (await dialogNow().innerText()).replace(/\s+/g, " ");
   check(/O aplikacji/.test(d) && /superGeometry/.test(d), `not About: ${d.slice(0, 80)}`);
+  // Its text: the README's Polish copy, and the other authors' code in Polish too (the licence texts stay as written).
+  check(/Darmowy program CAD 3D/.test(d) && /Informacje prawne/.test(d) && /Kod innych autorów/.test(d), `About not in Polish: ${d.slice(0, 120)}`);
+  check(!/Free 3D CAD in your browser|Why try it|Legal notices|Other authors' code/.test(d), "English README in About");
   await look();
-  // (Its text is the project's README, in English: a known gap, in DO-ZROBIENIA.md - not counted here.)
-  const readme = seen.length;
-  seen = [];
   await page.keyboard.press("Escape");
   await sleep(300);
   check(!(await dialogNow().count()), "Esc did not close it");
-  return `Więcej › O aplikacji: ${d.slice(0, 60)}…; Esc closes it; its text (the README) is English: ${readme} passages`;
+  return `Więcej › O aplikacji: ${d.slice(0, 60)}…; its text (README, other authors' code) in Polish; Esc closes it`;
 });
 
 // ============================================================================ the report
