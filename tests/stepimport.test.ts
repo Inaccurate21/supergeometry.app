@@ -129,4 +129,23 @@ for (const [name, t] of [["cut short", mm.slice(0, Math.floor(mm.length * 0.6))]
   const r = await after([one, ...block("B", 5, 5, 5, [12, 12, 12]), op("intersect", 2)]);
   check("...a step made before builds as it did", !r.errors.length && bodies().has("B"), r.errors.join("; "));
 }
+// ---- a body of many pieces the app made itself (rings side by side in one sketch), subtracted: its pieces are not
+// tried against each other for overlaps, which only a file's solids can have. (Each pair was intersected: 49 rings
+// took four times as long as before that check, rubber over three grip shapes 5 s more.)
+{
+  const { arrangement, materialRegions, regionRef } = await import("../src/sketch/regions");
+  const es = Array.from({ length: 98 }, (_, k) => ({ id: `c${k}`, kind: "circle", center: [0, 0], radius: 3 + k }));
+  const rings = [{ id: "s", name: "s", type: "sketch", plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, entities: es }, { id: "E", name: "E", type: "extrude", source: { kind: "profile", sketch: "s", regions: materialRegions(arrangement(es as never)).map(regionRef) }, distance: 10, mode: "new" }, ...cylinder("C", 4, 30, 60, 0, -5)] as Feature[];
+  const cut = (gen: number) => ({ id: "BO", name: "BO", type: "boolean", op: "subtract", target: "E", tools: ["C"], gen }) as unknown as Feature;
+  const ms: number[] = [];
+  const vols: number[] = [];
+  for (const gen of [2, 4]) {
+    await after(rings);
+    const t0 = performance.now();
+    const r = await after([...rings, cut(gen)], "E");
+    ms.push(performance.now() - t0);
+    vols.push(r.errors.length ? NaN : volume(r.body));
+  }
+  check("49 rings side by side, a pin cut through them: as quick as before and the same body", ms[1] < 2 * ms[0] + 200 && near(vols[0], vols[1], 1e-6), `${ms.map(Math.round).join(" / ")} ms, ${vols.join(" / ")}`);
+}
 done();

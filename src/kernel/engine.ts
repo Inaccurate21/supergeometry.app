@@ -1227,6 +1227,7 @@ let runFeatures: Feature[] = [];
 async function run(features: Feature[], saved = false) {
   runFeatures = features;
   stepsNow = new Set(features.map((f) => f.id));
+  fileSteps = new Set(features.filter((f) => f.type === "import").map((f) => f.id));
   // The threads of this build only: filled in step by step, below.
   threadsCut.clear();
   threadsScaled.clear();
@@ -13230,9 +13231,17 @@ function holeTooWide(body: Shape3D, rim: Vec3[], f: Extract<Feature, { type: "ho
  * Whether a body of several solids has two that run into each other. (A STEP file of two overlapping solids brought in
  * as one body, before files were taken apart: Intersect counted only one of them, Union the overlap twice.)
  */
+/** The steps of this build that bring a file in (only their solids can run into each other: see piecesOverlap). */
+let fileSteps = new Set<string>();
+
 function piecesOverlap(body: Shape3D): boolean {
   const solids = subShapes(body, "SOLID").map((x: any) => cast(x) as Shape3D);
   if (solids.length < 2 || solids.length > 50) return false;
+  // Pieces the app made itself never run into each other (shapes side by side in a sketch, a body cut in two): only a
+  // body with faces from a file is looked at. (Rubber over three grip shapes, each piece tried against the others,
+  // took 5 s on every build.)
+  const steps = faceSteps(body);
+  if (steps && !steps.some((s) => fileSteps.has(s))) return false;
   const boxes = solids.map((x) => looseBox(x));
   const size = sizeOf(body);
   for (let i = 0; i < solids.length; i++)
