@@ -56,4 +56,34 @@ for (const r of [1, 5, 100]) {
   check(`a plane square to the rim of a cylinder of radius ${r}, tapped at five places: square to the rim, on it`, worst < 1e-9 && off < 1e-9 * r, { worst, off });
 }
 
+// ---- A plane turned about an upright edge of a block, measured from its top face: the edge stands square to that face,
+// so there is nothing to turn from - said so. (Nothing was made and the hint only repeated what to tap.) About a top
+// edge from the top: 0, 90, 180, 360, -45 degrees and a hair, each where the figure says.
+{
+  const { EdgeAnglePlaneOp } = await import("../src/tools/planeOps");
+  const { block } = await import("./kit");
+  await build(block("B", 20, 10, 5));
+  const b = result.bodies.find((x: any) => x.id === "B");
+  const top = b.faces.find((f: any) => f.normal[2] > 0.99);
+  const up = b.edges.findIndex((e: any) => Math.abs(e.dir[2]) > 0.99 && Math.abs(e.mid[0]) < 1e-9 && Math.abs(e.mid[1]) < 1e-9);
+  const op: any = new EdgeAnglePlaneOp(app);
+  op.slots[0].accept({ kind: "edge", body: "B", edge: up, point: [0, 0, 2] });
+  op.ref = top.plane;
+  check("a plane turned about an upright edge from the top face: not made, and the hint says why", !op.make() && /square to that face/.test(op.hint()), op.hint());
+  const front = b.edges.findIndex((e: any) => Math.abs(e.mid[2] - 5) < 1e-9 && Math.abs(e.mid[1]) < 1e-9);
+  const d = unit(sub(b.edges[front].end, b.edges[front].start));
+  let worst = 0;
+  for (const deg of [0, 90, 180, 360, -45, 1e-7, 30]) {
+    const t = (deg * Math.PI) / 180;
+    const want: V = [0, 1, 2].map((i) => [0, 0, 1][i] * Math.cos(t) + cross(d, [0, 0, 1])[i] * Math.sin(t)) as V;
+    const at: any = new EdgeAnglePlaneOp(app);
+    at.slots[0].accept({ kind: "edge", body: "B", edge: front, point: [10, 0, 5] });
+    at.ref = top.plane;
+    at.angle = deg;
+    const p = at.make();
+    worst = Math.max(worst, p ? L(sub(unit(p.normal), want)) + Math.abs(p.origin[2] - 5) + Math.abs(p.origin[1]) : 1);
+  }
+  check("a plane turned about a top edge from the top face, 0 to 360 degrees: where the figure says", worst < 1e-12, worst);
+}
+
 done();

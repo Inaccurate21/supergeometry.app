@@ -250,6 +250,8 @@ export class EdgeAnglePlaneOp extends PlaneFromPicks {
     return [{ type: "number", label: "Angle", value: this.angle, kind: "angle", onInput: (v) => ((this.angle = v), this.sync(), this.update()) }];
   }
   protected hint(): string {
+    // (An edge standing square to the face: no way to turn about it from that face, and nothing said why.)
+    if (this.c?.line && this.ref && !this.make()) return "⚠ The edge stands square to that face, so there is no angle to turn from it - pick another face or plane";
     return "Tap a straight edge, then the face to measure the angle from, then type the angle.";
   }
 }
