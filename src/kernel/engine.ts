@@ -10657,7 +10657,7 @@ function patternCount(n: number): void {
  */
 function turnsApart(turn: number, count: number, what: "copies" | "holes", tiny = false): void {
   // (A turn of a millionth of a degree between them: the copies were piled on each other without a word.)
-  if (tiny && count > 1 && Math.abs(turn) < 1e-6) throw new Error(`An angle of ${+Math.abs(turn).toPrecision(3)}° between the ${what} puts them on top of each other - make it at least 0.000001°`);
+  if (tiny && count > 1 && Math.abs(turn) < 1e-6) throw new Error(`An angle of less than 0.000001° between the ${what} puts them on top of each other - make it at least 0.000001°`);
   for (let k = 1; k < count; k++) {
     const off = (((turn * k) % 360) + 360) % 360;
     if (Math.min(off, 360 - off) < 1e-6) throw new Error(`The ${what} would sit on each other: that angle comes round past a full turn - keep it to 360 or less`);
@@ -10671,7 +10671,7 @@ function turnsApart(turn: number, count: number, what: "copies" | "holes", tiny 
  */
 function spacedApart(f: Feature, spacing: number, what: "copies" | "holes"): void {
   const count = f.type === "transform" && f.op.kind === "linear" ? f.op.count : 2;
-  if (genOf(f) >= 3 && count > 1 && Math.abs(spacing) < 1e-4) throw new Error(`A spacing of ${+Math.abs(spacing).toPrecision(3)} mm puts the ${what} on top of each other - make it at least 0.0001 mm`);
+  if (genOf(f) >= 3 && count > 1 && Math.abs(spacing) < 1e-4) throw new Error(`A spacing of ${Math.abs(spacing) < 1e-6 ? "less than 0.000001" : +Math.abs(spacing).toPrecision(3)} mm puts the ${what} on top of each other - make it at least 0.0001 mm`);
 }
 
 /**

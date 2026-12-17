@@ -49,6 +49,7 @@ const cases: [string, any[], string][] = [
   ["a hole 1e15 deep goes right through", [...box, { id: "o", name: "O", type: "hole", face: { body: "b", center: [0, 0, 20], normal: [0, 0, 1], area: 1200 }, at: [0, 0, 20], diameter: 5, through: false, depth: 1e15, head: "none", headDiameter: 0, headDepth: 0 }], ""],
   ["a snap hook's arm 0.000000001 long", [...box, { id: "n", name: "N", type: "snap", face: { body: "b", center: [0, 0, 20], normal: [0, 0, 1], area: 1200 }, at: [0, 0, 20], kind: "hook", length: 1e-9, width: 5, thickness: 1.6, overhang: 1.2, hookHeight: 2, angle: 0, clearance: 0.2 }], "arm's length is too small to build"],
   ["wrap sunk an infinite depth", [...cyl, sk("w", [{ id: "q", kind: "rect", center: [0, 15], w: 6, h: 6, rotation: 0 }], { origin: [0, -10, 0], xDir: [1, 0, 0], normal: [0, -1, 0] }), { id: "w", name: "W", type: "wrap", source: { kind: "profile", sketch: "w", regions: [{ c: [0, 15], a: 36 }] }, face: side, height: -Infinity }], "height is not a number"],
+  ["circular pattern over 0.000001 degrees: said without exponents", [...box, T({ kind: "circular", axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, count: 3, angle: 1e-6 })], "an angle of less than 0.000001°"],
 ];
 
 let failed = 0;
