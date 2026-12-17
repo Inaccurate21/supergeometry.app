@@ -158,6 +158,28 @@ const snap = (more: Record<string, unknown> = {}): Feature =>
   const c = await after([...tray, snap({ kind: "slot", face: wall, at: [2, 200, 12] })], "B");
   check("a slot off the face: refused, in words", !!c.err && /off the body/.test(c.err), c.err);
 }
+// A through slot 3 x 1 from the outside, its lower part beside the floor: past the wall it cuts a hundredth of its
+// size (0.01) into the floor, the same share at every size. (Counted from where the inside test found the wall's far
+// face, 0.001 short of it, the same slot at a tenth of the size ended at that face.)
+{
+  const cutAt = async (u: number, gen?: number) => {
+    const hs = sketch("hs", XY(20 * u), [rect("hr", 2 * u, 2 * u, 58 * u, 38 * u)]);
+    const T: Feature[] = [...block("B", 60 * u, 40 * u, 20 * u), hs, extrude("H", hs, -18 * u, "cut", { target: "B" })];
+    const out = faceRef("B", facing((await after(T, "B")).r, [-1, 0, 0]).find((f: any) => near(f.center[0], 0, 1e-9)));
+    const a = await after([...T, snap({ kind: "slot", face: out, at: [0, 20 * u, 2.6 * u], width: 3 * u, hookHeight: 1 * u, overhang: 1 * u, clearance: 0, through: true, ...(gen ? { gen } : {}) })], "B");
+    return { err: a.err, cut: (60 * 40 * 20 - 56 * 36 * 18) - volume(a.body) / u ** 3 };
+  };
+  const one = await cutAt(1);
+  // Through the wall 3 x 1 x 2; the floor beside it is notched 0.01 deep under the 0.9 of the slot below z = 2.
+  const notch = (one.cut - 6) / 0.01;
+  check("a through slot beside a floor: through the wall and 0.01 into the floor", !one.err && near(notch, 0.9, 1e-3), `${one.err} ${one.cut} ${notch}`);
+  for (const u of [0.1, 10]) {
+    const s = await cutAt(u);
+    check(`... the same at ${u} times the size`, !s.err && near(s.cut, one.cut, 2e-5), `${s.err} ${s.cut} ${one.cut}`);
+  }
+  const old = await cutAt(1, 3);
+  check("... a slot made before stops 0.009 past the wall as it did", !old.err && near(old.cut, 6 + notch * 0.009, 1e-5), `${old.cut} ${6 + notch * 0.009}`);
+}
 
 {
   const { plate, ptop, pv } = await pillar();
