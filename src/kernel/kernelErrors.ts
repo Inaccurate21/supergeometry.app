@@ -100,22 +100,22 @@ export function kernelRefusal(type: string, err: unknown): string | null {
   if (said.kind === "StdFail_NotDone") {
     switch (type) {
       case "fillet":
-        return "The kernel could not finish this round here - try a smaller radius, or fewer edges at once";
+        return "The geometry engine could not finish this round here - try a smaller radius, or fewer edges at once";
       case "chamfer":
-        return "The kernel could not finish this bevel here - try a smaller distance, or fewer edges at once";
+        return "The geometry engine could not finish this bevel here - try a smaller distance, or fewer edges at once";
       case "shell":
-        return "The kernel could not make the walls here - try a thinner wall";
+        return "The geometry engine could not make the walls here - try a thinner wall";
       case "thicken":
-        return "The kernel could not thicken this by that much - try a smaller thickness";
+        return "The geometry engine could not thicken this by that much - try a smaller thickness";
       case "boolean":
-        return "The kernel could not work out where these bodies meet - try moving one a little";
+        return "The geometry engine could not work out where these bodies meet - try moving one a little";
       case "sweep":
-        return "The kernel could not sweep the shape along this path - try a smaller shape, or gentler bends in the path";
+        return "The geometry engine could not sweep the shape along this path - try a smaller shape, or gentler bends in the path";
     }
     return null;
   }
   // (A box asked of a shape with nothing in it: the step left nothing, no length was zero.)
   if (/Bnd_Box is void/.test(said.words)) return "That edit would leave nothing solid";
-  if (said.kind === "Standard_ConstructionError" || said.kind === "gp_VectorWithNullMagnitude") return "The kernel was given something of no size here (a length of zero, or two points in one place?) - check its values";
+  if (said.kind === "Standard_ConstructionError" || said.kind === "gp_VectorWithNullMagnitude") return "The geometry engine was given something of no size here (a length of zero, or two points in one place?) - check its values";
   return null;
 }

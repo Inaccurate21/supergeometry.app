@@ -27,7 +27,7 @@ import type { Feature, PlaneDef, SketchEntity } from "../src/doc/types";
   letGo(caught);
   check("asked of twice and let go twice: counted once, the 32 bytes of stack such an error takes", Math.abs((kernelStackTakenKB() - before) * 1024 - 32) < 1e-9, (kernelStackTakenKB() - before) * 1024);
   check("...its kind still known after", kernelWords(caught)?.kind === "StdFail_NotDone");
-  check("the words for a round: what to try", /^The kernel could not finish this round here - try a smaller radius/.test(kernelRefusal("fillet", caught) ?? ""), kernelRefusal("fillet", caught));
+  check("the words for a round: what to try", /^The geometry engine could not finish this round here - try a smaller radius/.test(kernelRefusal("fillet", caught) ?? ""), kernelRefusal("fillet", caught));
   check("...none of the engine's own words in them", !/StdFail|BRep|Standard_|exception|memory|stack|—/.test(kernelRefusal("fillet", caught)!));
   check("a kind of step with no words of its own: the general ones (null here)", kernelRefusal("revolve", caught) === null);
   check("not the kernel's error: no words", kernelWords(new Error("x")) === null && kernelRefusal("fillet", new Error("x")) === null);
@@ -81,7 +81,7 @@ import type { Feature, PlaneDef, SketchEntity } from "../src/doc/types";
   const back = sketch("p", XY(), [poly("e", [[0, 0], [30, 0], [0, 0.5]], false)] as SketchEntity[]);
   const W = { id: "W", name: "W", type: "sweep", source: profile("d", (disc as any).entities), path: { kind: "sketch", sketch: "p", entities: ["e"] }, mode: "new" } as Feature;
   const a = await after([disc, back, W], "W");
-  check("a sweep along a path that turns straight back: refused, saying what to try", a.err === "The kernel could not sweep the shape along this path - try a smaller shape, or gentler bends in the path", a.err);
+  check("a sweep along a path that turns straight back: refused, saying what to try", a.err === "The geometry engine could not sweep the shape along this path - try a smaller shape, or gentler bends in the path", a.err);
 }
 
 // ---------------------------------------------------------------- the engine breaking down

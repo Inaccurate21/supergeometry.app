@@ -2834,7 +2834,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
               
               if (sane(exact) && looseness(exact) < tight(looseness(result))) {
                 result = exact;
-                editNotes.push("The round was built exactly by the app: the kernel's own came out with gaps here (it is big for a face beside it).");
+                editNotes.push("The round was built exactly by the app: the engine's own came out with gaps here (it is big for a face beside it).");
               }
             } catch (err) {
                if (isFault(err)) throw err;
@@ -2855,7 +2855,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
                 const asWedge = wedge > 0 && v0 - v2 > 0.6 * wedge && v0 - v2 < 1.5 * wedge;
                 if (shapeValid(exact) && subShapes(exact, "SOLID").length === 1 && looseness(exact) < tight(looseness(result)) && (asKernel || asWedge)) {
                   result = exact;
-                  editNotes.push("The bevel was cut exactly by the app: the kernel's own came out with gaps here.");
+                  editNotes.push("The bevel was cut exactly by the app: the engine's own came out with gaps here.");
                   break;
                 }
               } catch (err) {
@@ -2894,7 +2894,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
                 result = exact;
                 // (Said as too big only where it is: an outline with inside and outside corners, rounded 0.4 with
                 // 5 of room on every face, was said to be too big for a face beside it.)
-                editNotes.push(wrong ? "The round was built exactly by the app: the kernel's own came out broken here." : overrun(body, edges, f.radius, false) > 0 ? "The round was too big for a face beside it, so it cuts on through that face's far edge (still exactly round)." : "The round was built exactly by the app: the kernel could not make it here.");
+                editNotes.push(wrong ? "The round was built exactly by the app: the engine's own came out broken here." : overrun(body, edges, f.radius, false) > 0 ? "The round was too big for a face beside it, so it cuts on through that face's far edge (still exactly round)." : "The round was built exactly by the app: the engine could not make it here.");
               }
             } catch (err) {
               if (isFault(err)) throw err;
@@ -2911,7 +2911,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
                 const wedge = wedgeTaken();
                 if (sane(exact) && looseness(exact) <= Math.max(sizeOf(body) * 5e-4, looseness(body) * 1.05) && wedge > 0 && v0 - v2 > 0.6 * wedge && v0 - v2 < 1.5 * wedge) {
                   result = exact;
-                  editNotes.push(overrun(body, edges, f.radius, true) > 0 ? "The bevel was too big for a face beside it, so it cuts on through that face's far edge." : "The bevel was cut exactly by the app: the kernel could not make it here.");
+                  editNotes.push(overrun(body, edges, f.radius, true) > 0 ? "The bevel was too big for a face beside it, so it cuts on through that face's far edge." : "The bevel was cut exactly by the app: the engine could not make it here.");
                   break;
                 }
               } catch (err) {
@@ -2948,7 +2948,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
               // (Each took from its own side: the whole is held to being sound and in one piece.)
               if (shapeValid(both) && subShapes(both, "SOLID").length === lumps) {
                 result = both;
-                editNotes.push(`The inside corners and the outside ones were ${f.type === "fillet" ? "rounded" : "bevelled"} one after the other: together, the kernel builds no corner where they meet.`);
+                editNotes.push(`The inside corners and the outside ones were ${f.type === "fillet" ? "rounded" : "bevelled"} one after the other: together, the engine builds no corner where they meet.`);
                 break;
               }
             } catch (err) {
@@ -2978,7 +2978,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
               }
               if (did > 1 && sane(now)) {
                 result = now;
-                editNotes.push(`The edges were ${f.type === "fillet" ? "rounded" : "bevelled"} one after another: all at once, the kernel could not build where they meet.`);
+                editNotes.push(`The edges were ${f.type === "fillet" ? "rounded" : "bevelled"} one after another: all at once, the engine could not build where they meet.`);
                 break;
               }
             } catch (err) {
@@ -3012,7 +3012,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             if (sane(exact) && wedge > 0 && taken > 0 && taken < most * wedge && (past || taken > 0.5 * wedge) && pinchedEdges(exact) <= pinchedEdges(body) && hairThin(exact) <= hairThin(body) && looseness(exact) <= Math.max(sizeOf(body) * 5e-4, looseness(body) * 1.05)) {
               result = exact;
               lastResort = false;
-              editNotes.push(past ? "The bevel was too big for a face beside it, so it cuts on through that face's far edge." : "The bevel was cut exactly by the app: the kernel could not make it here.");
+              editNotes.push(past ? "The bevel was too big for a face beside it, so it cuts on through that face's far edge." : "The bevel was cut exactly by the app: the engine could not make it here.");
             }
           } catch (err) {
             if (isFault(err)) throw err;
@@ -3148,7 +3148,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
               if (own && shapeValid(own) && isHealthy(healthOf(own)) && subShapes(own, "SOLID").length === subShapes(body, "SOLID").length && pinchedEdges(own) <= pinchedEdges(body)) {
                 result = own;
                 why = null;
-                editNotes.push(`The ${f.type === "fillet" ? "round was built" : "bevel was cut"} exactly by the app: the kernel could not make it here.`);
+                editNotes.push(`The ${f.type === "fillet" ? "round was built" : "bevel was cut"} exactly by the app: the engine could not make it here.`);
               }
             } catch (err) {
               if (isFault(err)) throw err;

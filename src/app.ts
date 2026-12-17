@@ -371,7 +371,7 @@ export class App implements AppContext {
     this.wireTopbar();
     this.tool.enter?.();
 
-    this.ui.setStatus("Loading geometry kernel…");
+    this.ui.setStatus("Loading the geometry engine…");
     const loaded = this.store
       .load()
       .then(() => this.afterCrash())
@@ -402,7 +402,7 @@ export class App implements AppContext {
           }
         }
       })
-      .catch((err) => this.ui.setStatus(`Could not start the geometry kernel: ${err.message ?? err}`));
+      .catch((err) => this.ui.setStatus(`Could not start the geometry engine: ${err.message ?? err}`));
   }
 
   // ------------------------------------------------------------ state
