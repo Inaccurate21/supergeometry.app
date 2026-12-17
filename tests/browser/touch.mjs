@@ -26,10 +26,26 @@ export async function openTouch(o = {}) {
   page.on("console", (m) => {
     if (m.type() === "error") errors.push(`console.error: ${m.text()}`);
   });
+  // The phone's own letters: system-ui is Roboto on Android; here it would be the test machine's (Inter, much wider),
+  // and labels that fit on the phone were found cut (o.font: false keeps the machine's).
+  if (o.font !== false)
+    await context.addInitScript(() => {
+      const put = () => {
+        const l = document.createElement("link");
+        l.rel = "stylesheet";
+        l.href = "https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=block";
+        const st = document.createElement("style");
+        st.textContent = "body { font-family: Roboto, sans-serif !important; }";
+        document.head.append(l, st);
+      };
+      if (document.head) put();
+      else document.addEventListener("DOMContentLoaded", put);
+    });
   if (o.init) await context.addInitScript(o.init);
   if (o.storage) await context.addInitScript((s) => { for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); }, o.storage);
   const cdp = await context.newCDPSession(page);
   await page.goto(o.url ?? URL, { waitUntil: "load" });
+  await page.evaluate(() => document.fonts.ready).catch(() => {});
   const t = makeTouch(page, cdp);
   return { browser, context, page, cdp, errors, view, ...t };
 }

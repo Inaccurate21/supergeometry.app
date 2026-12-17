@@ -18,8 +18,8 @@ Zadanie: `ZADANIE-TESTY-2.md`. Wynik: `—` (jeszcze nie), `działa`, `poprawion
 | Nr | Urządzenie | Co sprawdzone | Wynik | Uwagi |
 |---|---|---|---|---|
 | 1 | Telefon | start aplikacji, okno startowe mieści się | działa | Test: the start window fits the screen and closes by a tap |
-| 2 | Telefon | górny pasek: wszystkie przyciski na ekranie | nie działa | nie działa: Historia i Więcej poza ekranem - menu Więcej nieosiągalne; do decyzji (DO-ZROBIENIA). |
-| 3 | Telefon | dolny pasek: podpisy całe | nie działa | nie działa: podpisy ucięte; do decyzji (DO-ZROBIENIA). |
+| 2 | Telefon | górny pasek: wszystkie przyciski na ekranie | nie działa | nie działa przy 390 px szerokości strony (u właściciela, ok. 550 px, mieści się; z Roboto mieści się od 540 px): Historia i Więcej poza ekranem - menu Więcej nieosiągalne; do decyzji (DO-ZROBIENIA). |
+| 3 | Telefon | dolny pasek: podpisy całe | nie działa | nie działa przy 390 px (z Roboto całe od 412 px; u właściciela w porządku): podpisy ucięte; do decyzji (DO-ZROBIENIA). |
 | 4 | Telefon | menu dolnego paska otwierają się dotknięciem i mieszczą się | działa | Test: each opened by a tap, its list on the screen (scrolls inside): Swobodna forma (7: Prostopadłościan…), Przekształć (7: Przesuń/obróć…), Konstrukcja (3: Płaszczyzna ▾…), Modyfikuj (11: Zaokrąglenie…), Połącz (4: Odejmij…), Utwórz (44: Wyciągnij…), Więcej (10: Sprawdź ▾…) |
 | 5 | Telefon | szkic: prostokąt dwoma dotknięciami | działa | Test: Szkic › XY › Rysuj › Prostokąt, two taps: a rectangle (the sketch says "Brakuje 4 wymiarów lub wiązań") |
 | 6 | Telefon | klawiatura numeryczna na ekranie: wymiar dotknięciami | działa | Test: ⌫ ×4, 4, 0 on the pad: the box reads 40; ↵ sets it (the sketch says "Brakuje 3 wymiarów lub wiązań") |
@@ -64,6 +64,6 @@ Zadanie: `ZADANIE-TESTY-2.md`. Wynik: `—` (jeszcze nie), `działa`, `poprawion
 | 45 | Tablet | Historia otwiera się dotknięciem i mieści się | działa | Test: Historia opens and closes by taps, on the screen |
 | 46 | Tablet | tryb 2D: linia dwoma dotknięciami | działa | Test: 2D › Linia, two taps on the drawing: a line (objects 0 → 1); the question said "Następny punkt" |
 | 47 | Tablet | tryb 2D: palce przybliżają i przesuwają rysunek | działa | Test: spread: scale ×3.00; two fingers: moved 100, 50 px; nothing drawn; back to 3D |
-| 48 | Tablet pionowo | paski na ekranie, podpisy całe | nie działa | nie działa: Więcej poza ekranem przy 800 px; do decyzji (DO-ZROBIENIA). |
+| 48 | Tablet pionowo | paski na ekranie, podpisy całe | nie działa | nie działa: Więcej poza ekranem przy 800 px (z Roboto o 1 px); do decyzji (DO-ZROBIENIA). |
 | 49 | Tablet pionowo | szkic: klawiatura numeryczna nie zasłania pola | działa | Test: the pad (203,590,444,818) and its box (292,557,356,582) both on the screen, apart |
 | 50 | Tablet pionowo | wymiar wpisany, Wyjdź, bryła strzałką | działa | Test: 30 on the pad: "Brakuje 3 wymiarów lub wiązań"; Wyjdź; the arrow dragged by a finger, ✓: a solid (steps 1 → 2) |

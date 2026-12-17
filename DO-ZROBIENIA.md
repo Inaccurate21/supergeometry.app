@@ -128,13 +128,8 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 - Testy: `tests/browser/touch-01.real.mjs` (partia 1 drugiej kolejki, `TESTY-2.md`).
 
 ## Propozycje 2026-12-17 z testów dotyku i telefonu (partia 1 drugiej kolejki) - do decyzji właściciela
-- **Górny pasek nie mieści się na telefonie i na tablecie trzymanym pionowo** (poz. 2 i 48). Na telefonie 390 px szerokości „Historia” i „Więcej” są poza ekranem (pasek ma 469 px: logo 34, nazwa 40, 3D/2D 70, karty 38, Plik 35, Przeglądarka 96, Historia 61, Więcej 55); na tablecie 800 px poza ekranem jest „Więcej”. Przez to **menu Więcej (Ustawienia aplikacji, O aplikacji, Aktualizacja) jest nieosiągalne** na takim ekranie. Bokiem i na tablecie poziomo wszystko się mieści. Do wyboru:
-  1. na wąskim ekranie Plik / Przeglądarka / Historia / Więcej jako same ikony (podpis w dymku) - **polecane**, najmniej zmienia układ;
-  2. krótsze podpisy (np. „Drzewo” zamiast „Przeglądarka”);
-  3. to, co się nie mieści, chowane do „Więcej” (Więcej zawsze widoczne na końcu).
-  (Przewijany poziomo pasek odpada: rozwijane menu są w nim zagnieżdżone i zostałyby ucięte.)
-- **Ucięte podpisy dolnego paska na telefonie pionowo** (poz. 3): Szkic, Przekształć, Konstrukcja, Modyfikuj, Połącz, Utwórz nie mieszczą się w przyciskach (22–46 px). Do wyboru: mniejsza czcionka dopasowana do miejsca (jak przy dwóch rzędach), krótsze nazwy (np. „Konstr.”), albo same ikony z podpisem po przytrzymaniu.
-- **Przeglądarka otwarta na starcie na telefonie** zasłania górną połowę rysunku. Propozycja: na telefonie domyślnie zamknięta.
+- **Górny pasek na wąskich ekranach** (poz. 2 i 48) - *zależy od szerokości ekranu*. Na telefonie właściciela (strona ma tam ok. 550 px szerokości) mieści się cały - zrzut z 17.12. Sprawdzone z czcionką Roboto (jak na Androidzie): pasek mieści się od ok. 540 px szerokości strony; przy 360–520 px „Więcej” (a poniżej 412 px także „Historia”) jest poza ekranem, a wtedy menu Więcej (Ustawienia aplikacji, O aplikacji, Aktualizacja) jest nieosiągalne. Dotyczy telefonów, które pokazują stronę na 360–430 px (wiele telefonów przy domyślnym powiększeniu ekranu, iPhone 390–430 px), i tabletu pionowo 800 px (o 1 px). Do decyzji, czy w ogóle robić; jeśli tak: na wąskim ekranie same ikony zamiast napisów (polecane) albo chowanie nadmiaru do „Więcej”.
+- **Podpisy dolnego paska na telefonie pionowo** (poz. 3): z Roboto całe od 412 px szerokości strony (u właściciela w porządku); ucięte przy 360–390 px (Przekształć, Konstrukcja, Modyfikuj, Połącz, Utwórz). Do decyzji jak wyżej.
 - **Drobne napisy**: szybki przycisk „Wyciągnij” ma ucięty podpis; na liście Utwórz „Przeciągnięcie” łamie się w środku słowa („Przeciągnięci e”); podpowiedź po wyjściu ze szkicu każe dotknąć kształtu, choć jest już zaznaczony.
 - **Okna z prawego paska (Cieniowanie, koło zębate)** zamykają się tylko ich własnym przyciskiem, nie dotknięciem obok (tak zrobione celowo). Na telefonie okno koła zębatego zasłania prawie cały rysunek - warto rozważyć zamykanie dotknięciem obok na telefonie.
 
