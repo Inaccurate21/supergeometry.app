@@ -42,6 +42,12 @@ export function picksPartlyUsed(note: (() => void) | undefined): void {
   partlyUsed = note;
 }
 
+/** Whether the curves a pick was outlined by, on their own, still close round a shape outlined by them all. */
+function stillMade(entities: SketchEntity[], ref: RegionRef): boolean {
+  const own = resolveRegion(arrangement(entities.filter((e) => ref.k!.includes(e.id))), ref);
+  return !!own && [...own.curves].sort().join(",") === [...ref.k!].sort().join(",");
+}
+
 export function regionFaces(entities: SketchEntity[], plane: PlaneDef, refs: RegionRef[]): Face[] {
   const arr = arrangement(entities);
   // (A shape now in pieces - a new outline across it - is all its pieces: see resolveRegions.)
@@ -51,7 +57,9 @@ export function regionFaces(entities: SketchEntity[], plane: PlaneDef, refs: Reg
     let replaced = false;
     const r = resolveRegions(arr, ref, goneWhenDeleted && (() => ((replaced = true), goneWhenDeleted!())));
     if (!r.length) throw new Error("A profile it used no longer exists in its sketch");
-    if (!replaced && r.length === 1 && ref.k?.length && [...r[0].curves].sort().join(",") !== [...ref.k].sort().join(",")) changed = true;
+    // (Only where the picked curves on their own still make the shape picked: a corner rounded, bevelled or notched
+    // into the outline afterwards changes its curves and makes it a little smaller, and is not a shape cut in pieces.)
+    if (!replaced && r.length === 1 && ref.k?.length && [...r[0].curves].sort().join(",") !== [...ref.k].sort().join(",") && stillMade(entities, ref)) changed = true;
     return r;
   });
   // Outlined by other curves now, and less than it was: two picks now found as one piece, or the pieces taken

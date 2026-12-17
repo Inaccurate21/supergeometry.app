@@ -5,7 +5,7 @@
 import { regenerate } from "../src/kernel/engine";
 import type { Feature } from "../src/doc/types";
 import { arrangement, regionRef } from "../src/sketch/regions";
-import { check, done, near, rect, sketch, extrude, XY } from "./kit";
+import { after, check, done, near, rect, sketch, extrude, volume, XY } from "./kit";
 
 // A hollow box W x 60 x 40, walls 2.5: its top is a ring.
 const box = (W: number): Feature[] => {
@@ -38,5 +38,23 @@ const lidBox = (r: any) => {
   check("...a step of an older version: the same lid, no note", !c.errors.length && near(lidBox(c), 55, 1e-4) && !notes(c), notes(c));
   const d: any = await regenerate([...box(80), lidSketch, lid()]);
   check("the box back at 80: no note", !notes(d) && near(lidBox(d), 60, 1e-4), notes(d));
+}
+{
+  // A plate 20 x 10 drawn as four lines and extruded 5; then a corner rounded (radius 2), bevelled or a notch cut into
+  // its top side in the sketch: the plate a little smaller, and no note (it is not a shape cut into pieces).
+  const ln = (id: string, a: [number, number], b: [number, number]) => ({ id, kind: "line", a, b }) as never;
+  const plain = [ln("l1", [0, 0], [20, 0]), ln("l2", [20, 0], [20, 10]), ln("l3", [20, 10], [0, 10]), ln("l4", [0, 10], [0, 0])];
+  const picked = arrangement(plain).regions.map(regionRef);
+  const c = Math.SQRT1_2 * 2;
+  const edits: [string, unknown[], number][] = [
+    ["a corner rounded", [ln("l1", [0, 0], [20, 0]), ln("l2", [20, 0], [20, 8]), { id: "f1", kind: "arc", a: [20, 8], m: [18 + c, 8 + c], b: [18, 10] }, ln("l3", [18, 10], [0, 10]), ln("l4", [0, 10], [0, 0])], (200 - (4 - Math.PI)) * 5],
+    ["a corner bevelled", [ln("l1", [0, 0], [20, 0]), ln("l2", [20, 0], [20, 7]), ln("ch", [20, 7], [17, 10]), ln("l3", [17, 10], [0, 10]), ln("l4", [0, 10], [0, 0])], (200 - 4.5) * 5],
+    ["a notch cut into a side", [ln("l1", [0, 0], [20, 0]), ln("l2", [20, 0], [20, 10]), ln("l3", [20, 10], [12, 10]), ln("n1", [12, 10], [12, 7]), ln("n2", [12, 7], [8, 7]), ln("n3", [8, 7], [8, 10]), ln("l5", [8, 10], [0, 10]), ln("l4", [0, 10], [0, 0])], (200 - 12) * 5],
+  ];
+  for (const [what, es, v] of edits) {
+    const a = await after([sketch("ps", XY(), es as never), { id: "E", name: "E", type: "extrude", source: { kind: "profile", sketch: "ps", regions: picked }, distance: 5, mode: "new" } as unknown as Feature], "E");
+    const said = ((a.r as any).notes ?? []).map((n: any) => n.message).join(" ");
+    check(`a plate with ${what} after it was extruded: built, no note`, !a.err && near(volume(a.body), v, 1e-6) && !said, `${a.errors} ${volume(a.body)} ${v} ${said}`);
+  }
 }
 done();
