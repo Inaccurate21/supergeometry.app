@@ -46,7 +46,7 @@ const T = await import("three");
 function appWith(features: any[]) {
   const store = new DocStore();
   store.doc = { ...store.doc, features: structuredClone(features) };
-  const log = { toasts: [] as string[], tools: [] as any[] };
+  const log = { toasts: [] as string[], tools: [] as any[], panel: null as any };
   const view: any = new Proxy(
     {
       get bodyList() { return app.result?.bodies ?? []; },
@@ -69,7 +69,7 @@ function appWith(features: any[]) {
     },
     { get: (t, k) => (k in t ? (t as any)[k] : any) },
   );
-  const ui: any = new Proxy({ toast: (s: string) => log.toasts.push(s), setTools: (t: any) => (log.tools = t) }, { get: (t, k) => (k in t ? (t as any)[k] : any) });
+  const ui: any = new Proxy({ toast: (s: string) => log.toasts.push(s), setTools: (t: any) => (log.tools = t), showPanel: (p: any) => (log.panel = p) }, { get: (t, k) => (k in t ? (t as any)[k] : any) });
   let pending: Promise<any> = Promise.resolve();
   // The app's own code for these; any other method of the app does nothing here, and its other fields are unset.
   const own = new Set(["apply", "setSelection", "sketchCurves", "sketchFeature", "sketchPlane", "startHole", "startThread", "startOnFace"]);
@@ -408,6 +408,27 @@ function appWith(features: any[]) {
   check("a copy's lit colour tapped: grey; Fade None: solid; material taken off: none; the block and the other copy as they were", lit && c === DEFAULT_BODY_COLOR && opacityOf(s.store.doc, "row:L:0") === 1 && !materialOf(s.store.doc, "row:L:0") && colorOf(s.store.doc, "row:L:1") === BODY_COLORS[1].hex && opacityOf(s.store.doc, "row:L:1") === 0.5 && materialOf(s.store.doc, "row:L:1")?.id === "pla" && materialOf(s.store.doc, "L")?.id === "pla", { lit, c, o: opacityOf(s.store.doc, "row:L:0"), m: materialOf(s.store.doc, "row:L:0")?.id });
   s.app.setSelection([{ kind: "body", body: "row:L:0" }]);
   check("...and its colour then reads Grey, not Custom", s.act("color")?.sub === "Grey" && !s.act("color-custom")?.active, s.act("color")?.sub);
+}
+
+// ---- A body picked, then Mirror or Split Body: no plane yet, so the tick is off and says what is still to pick (it
+// looked ready to take); a plane chosen, the tick is on and puts the step in
+for (const kind of ["mirror", "split"]) {
+  const s = appWith([...block("B", 40, 30, 20, [-20, -15, 0])]);
+  await s.build();
+  s.app.setSelection([{ kind: "body", body: "B" }]);
+  s.act(kind).run();
+  await s.settle();
+  const t: any = s.tool;
+  const off = s.log.panel?.doneOff?.() ?? null;
+  check(`a body picked, ${kind}: the tick is off until a plane is picked`, /^Finish picking first: (Mirror plane|Split with)$/.test(off ?? ""), off);
+  t.slots[0].presets.find((p: any) => p.label === "YZ").apply();
+  t.render();
+  t.update();
+  await s.settle();
+  const on = s.log.panel.doneOff();
+  s.log.panel.onDone();
+  await s.settle();
+  check(`...the YZ plane chosen: the tick is on and the ${kind} is put in`, on === null && s.store.doc.features.some((f: any) => f.type === (kind === "mirror" ? "transform" : "split")) && !s.app.result.errors.length, { on, last: s.store.doc.features.at(-1), errors: s.app.result.errors });
 }
 
 done();

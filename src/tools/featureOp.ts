@@ -561,7 +561,9 @@ export abstract class FeatureOp<F extends Feature> implements Tool {
       items: [...slotItems, ...this.items()],
       actions: this.actions(),
       onDone: () => this.done(),
-      doneOff: () => (this.ready() ? this.error : null),
+      // (Something still to pick - a Mirror's plane, started from a body: the tick is off and says what. It looked
+      // ready to take, with the origin planes shown, and a tap said to finish picking.)
+      doneOff: () => (this.ready() ? this.error : this.slots.find((s) => !s.filled()) ? "Finish picking first: " + this.slots.find((s) => !s.filled())!.label : null),
       onCancel: () => this.cancel(),
     });
     this.showSlotHighlights();
