@@ -48,6 +48,8 @@ export interface Arrangement {
   regions: Region[];
   /** Every piece, those that bound no shape too (a line that ends in the open): `pieces` holds only the others. */
   drawn?: Piece[];
+  /** The curves a shape was made of that the sketch still has: its curves' ids and those they were taken apart from. */
+  have?: Set<string>;
 }
 
 export type { RegionRef } from "../doc/types";
@@ -63,7 +65,10 @@ export function arrangement(entities: SketchEntity[]): Arrangement {
   // (Not a line drawn on a body (3D Sketch) off the sketch's plane: its shadow on the plane is no shape to extrude - its
   // own step cuts the body's faces along it. One lying on the plane - on a flat face - is a curve of the sketch like
   // any: with the face's outline, a line from one of its corners to another makes a shape of the face.)
-  const result = compute(entities.filter((e) => !e.construction && !(e.kind === "spline" && e.on && !onPlane(e))));
+  const used = entities.filter((e) => !e.construction && !(e.kind === "spline" && e.on && !onPlane(e)));
+  const result = compute(used);
+  // (A rectangle taken apart into lines - a corner rounded, a side split - is still there in its lines.)
+  result.have = new Set(used.flatMap((e) => (e.was ? [e.id, e.was.replace(/:\d+$/, "")] : [e.id])));
   cache.set(key, result);
   if (cache.size > 64) cache.delete(cache.keys().next().value!);
   return result;
@@ -83,16 +88,52 @@ export function regionRef(r: Region): RegionRef {
  * bit). Outlined by the same curves: the closest of those, however far it
  * moved - a sketch driven by variables can move a piece a long way (an arm's
  * round end, 40 mm up when the arm was made longer, was "no longer there").
+ *
+ * `gone`: a shape none of whose curves the sketch still has was deleted. It is still found as the shape lying nearest
+ * (a rectangle deleted and a bigger one drawn for it: the step follows to the new one), and `gone` is called so the
+ * step can say so. (It was quiet: a circle picked and deleted, the step took the smaller circle beside it unseen.)
+ * Steps saved before this keep the old way, with no word.
  */
-export function resolveRegion(arr: Arrangement, ref: RegionRef): Region | null {
+export function resolveRegion(arr: Arrangement, ref: RegionRef, gone?: () => void): Region | null {
   const scale = Math.sqrt(Math.max(ref.a, 1e-9));
+  if (gone && ref.k?.length && arr.have && !ref.k.some((id) => arr.have!.has(id))) {
+    // Unless a shape of the same size lies just where it was: the same circle drawn again in place, a sketch copied or
+    // written again by a script, are the same shape under new curves. (These were refused as deleted.)
+    let best: { r: Region; d: number } | null = null;
+    for (const r of arr.regions) {
+      const d = Math.hypot(r.centroid[0] - ref.c[0], r.centroid[1] - ref.c[1]);
+      if (Math.abs(r.area - ref.a) <= 1e-6 * Math.max(ref.a, 1e-12) && d <= 1e-6 * scale && (!best || d < best.d)) best = { r, d };
+    }
+    if (best) return best.r;
+    const near = resolveRegion(arr, ref);
+    if (near) gone();
+    return near;
+  }
   const score = (r: Region) => Math.hypot(r.centroid[0] - ref.c[0], r.centroid[1] - ref.c[1]) / scale + Math.abs(Math.log((r.area + 1e-12) / (ref.a + 1e-12)));
+  // Not one outside a curve the picked one was inside, or inside one it was outside: a crescent of two circles, the
+  // other circle deleted, was "found" as the whole of the circle it lay outside of.
+  // (A curve that no longer closes on itself says nothing: a closed outline opened was no longer inside anything, and
+  // the piece in it, still outlined by it and the curves crossing it, was thrown out.)
+  const turns = new Map<string, number>();
+  const closes = (id: string) => {
+    if (!turns.has(id)) turns.set(id, curveTurn(arr.prims, id));
+    return turns.get(id) !== 0;
+  };
+  const against = (r: Region) =>
+    !!ref.i && ref.k?.length === ref.i.length && r.curves.some((id, j) => {
+      const k = ref.k!.indexOf(id);
+      return k >= 0 && r.inside?.[j] !== undefined && r.inside[j] !== ref.i![k] && closes(id);
+    });
   if (ref.k?.length) {
     const key = ref.k.join(",");
     const same = arr.regions.filter((r) => r.curves.join(",") === key);
     // Several outlined by the same curves (a circle's half inside a strip and
     // the half outside it): which stretch of those curves, then size, then place.
-    if (same.length === 1) return same[0];
+    // (One alone, but on the other side of a curve that closes: a circle across a round face's edge, the face then
+    // made bigger so the circle lay inside it - the half circle's cut was taken for the face round the circle, and
+    // the whole knob was cut away.)
+    if (same.length === 1 && !against(same[0])) return same[0];
+    if (same.length === 1) same.length = 0;
     // Inside the same ones of those curves: the half turn of a whole sketch put the lens's stretch of each circle
     // where a crescent's had been, and the crescent was taken for it.
     if (same.length > 1 && ref.i?.length === ref.k.length) {
@@ -120,20 +161,6 @@ export function resolveRegion(arr: Arrangement, ref: RegionRef): Region | null {
       return same.reduce((a, b) => (along(b) * 10 + sizeScore(b, ref) + score(b) * 0.1 < along(a) * 10 + sizeScore(a, ref) + score(a) * 0.1 ? b : a));
     }
   }
-  // Not one outside a curve the picked one was inside, or inside one it was outside: a crescent of two circles, the
-  // other circle deleted, was "found" as the whole of the circle it lay outside of.
-  // (A curve that no longer closes on itself says nothing: a closed outline opened was no longer inside anything, and
-  // the piece in it, still outlined by it and the curves crossing it, was thrown out.)
-  const turns = new Map<string, number>();
-  const closes = (id: string) => {
-    if (!turns.has(id)) turns.set(id, curveTurn(arr.prims, id));
-    return turns.get(id) !== 0;
-  };
-  const against = (r: Region) =>
-    !!ref.i && ref.k?.length === ref.i.length && r.curves.some((id, j) => {
-      const k = ref.k!.indexOf(id);
-      return k >= 0 && r.inside?.[j] !== undefined && r.inside[j] !== ref.i![k] && closes(id);
-    });
   let best: { r: Region; s: number } | null = null;
   for (const r of arr.regions) {
     if (against(r)) continue;
@@ -167,8 +194,8 @@ const sizeScore = (r: Region, ref: RegionRef) => Math.abs(Math.log((r.area + 1e-
  * it: the face's new outline cuts the boss's circle in a ring and a disc) - all the pieces of the shape it was,
  * when together they make it up. (Only the ring was kept: the boss came out a tube, with no word.)
  */
-export function resolveRegions(arr: Arrangement, ref: RegionRef): Region[] {
-  const one = resolveRegion(arr, ref);
+export function resolveRegions(arr: Arrangement, ref: RegionRef, gone?: () => void): Region[] {
+  const one = resolveRegion(arr, ref, gone);
   const key = ref.k?.join(",");
   if (!key || (one && one.curves.join(",") === key)) return one ? [one] : [];
   // The shape it was: its own curves alone.

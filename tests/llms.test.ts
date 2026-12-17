@@ -323,6 +323,10 @@ const build = async (features: unknown[], body: string) => after(features as Fea
   check("sg.change through __proto__: refused, nothing set on every object", links.length === 3 && links.every((m) => /Nothing at/.test(m)) && ({} as any).sgLeak === undefined && (app.store.doc.features[1] as any).distance === 6, links);
   r = await sg.change("plate", { distance: 8 });
   check("sg.change of the distance to 8: a plate 8 thick", r.ok && near(r.bodies[0].volume, 19200, 1e-6), r);
+  // The shapes given the short way in a change reaching inside, as in sg.make (refused as not a list of curves).
+  said = "";
+  r = await sg.change("plate", { "source.regions": [["r"]] }).catch((e: Error) => ((said = e.message), null));
+  check("sg.change of \"source.regions\" the short way: taken, the same plate", !said && r?.ok && near(r.bodies[0].volume, 19200, 1e-6), said || r);
   // A change leaves what it does not give as the step has it. A cut made deeper became a body of its own (the short
   // form's "no mode: new"); a hole moved was refused for want of a size, and one given another size lost its
   // counterbore and its depth.
@@ -442,6 +446,53 @@ const build = async (features: unknown[], body: string) => after(features as Fea
   const pageText = read("../index.html");
   check("the page's own text tells an assistant about teaching: sg.teach(), and that More > Tutorial is another thing", /learn or be\s+taught/.test(pageText) && pageText.includes("await sg.teach()") && /More &gt; Tutorial/.test(pageText), "");
   check("the start page says: to teach, sg.teach() - and is still short", start.includes("sg.teach()") && start.includes("offerLessons") && start.length < 6000, start.length);
+}
+
+// ---- An extrude written naming only some of a shape's curves: refused saying the shapes the sketch has
+{
+  const { fullStep, checkStep, noteSketch } = await import("../src/assist");
+  const steps = new Map<string, string>();
+  const curves = new Map<string, Set<string>>();
+  const sk = fullStep({ id: "s", type: "sketch", plane: "XY", entities: [
+    { id: "l1", kind: "line", a: [0, 0], b: [20, 0] }, { id: "l2", kind: "line", a: [20, 0], b: [20, 10] },
+    { id: "l3", kind: "line", a: [20, 10], b: [0, 10] }, { id: "l4", kind: "line", a: [0, 10], b: [0, 0] },
+    { id: "c", kind: "circle", center: [40, 5], radius: 3 } ] });
+  checkStep(sk, 1, steps, new Set(), new Set(["sketch", "extrude"]), curves);
+  steps.set("s", "sketch");
+  noteSketch(curves, "s", sk.entities);
+  const said = (regions: unknown[]) => {
+    try {
+      checkStep(fullStep({ type: "extrude", source: { sketch: "s", regions }, distance: 5 }), 2, steps, new Set(), new Set(["sketch", "extrude"]), curves);
+      return "";
+    } catch (e) {
+      return (e as Error).message;
+    }
+  };
+  const part = said([["l1", "l2"]]);
+  check("an extrude of two lines of a four-line outline: refused with the sketch's shapes", /not a whole shape/.test(part) && part.includes('"c"') && /l1.*l2.*l3.*l4/.test(part), part);
+  check("... all four, or the circle: taken", said([["l1", "l2", "l3", "l4"]]) === "" && said(["c"]) === "", [said([["l1", "l2", "l3", "l4"]]), said(["c"])]);
+}
+{
+  // A shape written as { k: [...] } without its place, two of its curves only: refused in words. A sketch of 300
+  // circles and one of a 300-line outline: the shapes listed cut short.
+  const { checkStep, noteSketch } = await import("../src/assist");
+  const curves = new Map<string, Set<string>>();
+  const steps = new Map([["c", "sketch"], ["p", "sketch"]]);
+  noteSketch(curves, "c", Array.from({ length: 300 }, (_, i) => ({ id: `c${i}`, kind: "circle", center: [(i % 20) * 10, Math.floor(i / 20) * 10], radius: 3 })) as SketchEntity[]);
+  const turn = (i: number): [number, number] => [50 * Math.cos((i / 300) * 2 * Math.PI), 50 * Math.sin((i / 300) * 2 * Math.PI)];
+  noteSketch(curves, "p", Array.from({ length: 300 }, (_, i) => ({ id: `l${i}`, kind: "line", a: turn(i), b: turn(i + 1) })) as SketchEntity[]);
+  const said = (sketch: string, r: unknown) => {
+    try {
+      checkStep({ type: "extrude", source: { kind: "profile", sketch, regions: [r] }, distance: 5, mode: "new" }, 2, steps, new Set(), new Set(["sketch", "extrude"]), curves);
+      return "";
+    } catch (e) {
+      return (e as Error).message;
+    }
+  };
+  const [a, b, c] = [said("c", { k: ["c1", "c2"] }), said("c", { c: [0, 0], a: 0, k: ["c1", "c2"] }), said("p", { c: [0, 0], a: 0, k: ["l0", "l1"] })];
+  check("a shape written without its place, two circles: refused in words", /not a whole shape/.test(a), a);
+  check("... 300 circles: eight listed and 292 more said", /and 292 more/.test(b) && b.length < 400, b);
+  check("... an outline of 300 lines: its curves cut short", /288 more/.test(c) && c.length < 400, c.length);
 }
 
 done();

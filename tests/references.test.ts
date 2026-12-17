@@ -90,12 +90,13 @@ o = await run("corners off", (d) => (d.features.find((f: any) => f.id === "f1").
 check("corner fillet off: everything after it still builds", !o.msg && !o.notes, o.msg + o.notes);
 
 // A step put in before: a notch cut away one of the four corners the first fillet rounds. That corner is gone and
-// the fillet says so (it went to another corner, already rounded: three rounded, nothing said).
+// the fillet says so (it went to another corner, already rounded: three rounded, nothing said). The other three are
+// rounded, with a note (the whole step was refused).
 o = await run("notch before", (d) => {
   const nk = [{ id: "nk", kind: "rect", center: [40, 25], w: 10, h: 10, rotation: 0 }];
   d.features.splice(2, 0, { id: "s0", name: "Sketch 00", type: "sketch", plane: XY, entities: nk, constraints: [] }, { id: "e0", name: "Extrude 00", type: "extrude", source: { kind: "profile", sketch: "s0", regions: regs(nk) }, distance: 40, mode: "cut", target: "box" });
 });
-check("a corner notched away before the fillet: the fillet says its edge is gone", /f1: An edge it was built on is gone/.test(o.msg), o.msg + o.notes);
+check("a corner notched away before the fillet: the fillet says its edge is gone, the other three rounded", !/f1/.test(o.msg) && /f1: 1 of the 4 edges this was made on is no longer there; the other 3 are rounded/.test(o.notes), o.msg + o.notes);
 
 // Old projects (taps stored before steps were remembered) work as they did.
 o = await run("old taps", (d) => {

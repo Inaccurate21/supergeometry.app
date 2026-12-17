@@ -157,6 +157,19 @@ for (const [typed, min, want, ends] of [
     [value, finished, said.slice(before)],
   );
 }
+// ---- Boxes whose step keeps no formula: plain sums and a number written with an exponent are worked out and taken (a
+// sum is no formula); a variable's name is refused.
+for (const [typed, want] of [["10/2", 5], ["2*3", 6], ["1e3", 1000], ["2.5E-1", 0.25], ["width*2", null]] as [string, number | null][]) {
+  let value: number | null = null;
+  let finished = false;
+  const w = new DimWidget(view, { value: 5, numberOnly: true, onInput: (v) => (value = v), onCommit: () => (finished = true) });
+  typeThenEnter((w as any).input, typed);
+  let card: number | null = null;
+  const label = ui.numberField({ type: "number", label: "Distance", value: 2, onInput: (v: number) => (card = v) }, 0, { onDone() {} });
+  typeThenEnter(label.children.find((c: any) => c.tag === "input"), typed);
+  const ok = want === null ? !finished && value === null && card === null : finished && Math.abs((value ?? NaN) - want) < 1e-9 && Math.abs((card ?? NaN) - want) < 1e-9;
+  check(`a box that takes a number only, "${typed}": ${want === null ? "refused" : `taken as ${want}`}`, ok, [value, card, finished]);
+}
 // ---- A sketch pattern's count box by the model: a count that cannot be read, then Enter: said why, nothing applied
 // (it took the last values it could read, without a word).
 {

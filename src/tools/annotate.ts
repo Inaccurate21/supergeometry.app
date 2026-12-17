@@ -6,7 +6,7 @@ import { typedInto, typesOver } from "../ui/valueBoxes";
 import { BufferGeometry, ConeGeometry, Group, Line, LineBasicMaterial, LineDashedMaterial, LineSegments, Mesh, MeshBasicMaterial, Plane, Raycaster, Vector2, Vector3 } from "three";
 import { mergingCommits } from "../doc/store";
 import type { PinDef, Vec3 } from "../doc/types";
-import { el } from "../ui/ui";
+import { el, isExpression } from "../ui/ui";
 import { numpadInput, openNumpad, typingInto } from "../ui/numpad";
 import { settings } from "../settings";
 import { evaluate, toDisplay, trim, UNIT_LABEL, units } from "../units";
@@ -111,6 +111,8 @@ export interface DimWidgetOptions {
   onMode?(id: string): void;
   /** The value typed (and the text, for a formula with variables). */
   onInput?(v: number, text: string): void;
+  /** What is typed is made a number, never kept as a formula: one with a variable is refused (it would be left behind). */
+  numberOnly?: boolean;
   onCommit?(): void;
   onPin?(): void;
   /** Text to restore into the input (when another tool takes over while typing). */
@@ -207,7 +209,7 @@ export class DimWidget {
     // A box you type into (the tool's other values attach under it as a list).
     this.box.classList.toggle("editable", !!opts.onInput);
     this.input.addEventListener("input", () => {
-      const v = evaluate(this.input.value, this.angle ? "angle" : "length");
+      const v = opts.numberOnly && isExpression(this.input.value) ? null : evaluate(this.input.value, this.angle ? "angle" : "length");
       this.input.classList.toggle("invalid", v === null);
       // Key by key into this box: one undo step for the value typed.
       if (v !== null) mergingCommits(this, () => opts.onInput?.(v, this.input.value));
@@ -218,6 +220,10 @@ export class DimWidget {
         // A box left red (a typo, or emptied) is not finished with: the step kept the last value the box could read on
         // the way, and "25 mn" made a 25 m step (from "25 m"). Said, and the tool stays open.
         const text = this.input.value.trim();
+        if (opts.onInput && opts.numberOnly && isExpression(text) && evaluate(text, this.angle ? "angle" : "length") !== null) {
+          this.input.classList.add("invalid");
+          return refused?.("This box takes a number only");
+        }
         if (opts.onInput && evaluate(text, this.angle ? "angle" : "length") === null) {
           this.input.classList.add("invalid");
           return refused?.(text ? `"${text}" is not ${this.angle ? "an angle" : "a size"}: type a number, a formula or a variable` : `Type ${this.angle ? "an angle" : "a size"} first`);

@@ -6,7 +6,7 @@ import { attachLoupe } from "./ui/loupe";
 import { eachFileName, exportBodies, exportName, fileNameOf, projectFileName, projectNameOf } from "./doc/exportName";
 import { nameProblem, renameVariable } from "./doc/renameVariable";
 import { isTouchDevice } from "./device";
-import { circleAxis } from "./tools/slots";
+import { circleAxis, edgeAxis } from "./tools/slots";
 import { CurvePointPlaneOp, EdgeAnglePlaneOp, FacePointPlaneOp, ThreePointPlaneOp } from "./tools/planeOps";
 import { PlanesAxisOp, TwoPointAxisOp, surfaceAxis } from "./tools/axisOps";
 import { ImprintOp, WrapOp } from "./tools/wrapOps";
@@ -500,7 +500,7 @@ export class App implements AppContext {
     this.wireTopbar();
     this.tool.enter?.();
 
-    this.ui.setStatus("Loading geometry kernel…");
+    this.ui.setStatus("Loading the geometry engine…");
     const loaded = this.store
       .load()
       .then(() => this.afterCrash())
@@ -531,7 +531,7 @@ export class App implements AppContext {
           }
         }
       })
-      .catch((err) => this.ui.setStatus(`Could not start the geometry kernel: ${err.message ?? err}`));
+      .catch((err) => this.ui.setStatus(`Could not start the geometry engine: ${err.message ?? err}`));
   }
 
   // ------------------------------------------------------------ state
@@ -2669,7 +2669,8 @@ export class App implements AppContext {
                 const s = this.selection[0];
                 const e = s?.kind === "edge" ? this.view.body(s.body)?.edges[s.edge] : undefined;
                 // A round edge: through its centre, square to it.
-                const ax = e && (e.type === "CIRCLE" ? circleAxis(e.start, e.mid, e.end, e.dir) : { origin: e.start, dir: e.dir });
+                const ax = e && edgeAxis(e);
+                if (e && !ax) this.ui.toast("Tap a straight or round edge for the axis", "error");
                 if (ax) this.setTool(new AxisOp(this, ax.origin, ax.dir, undefined, e.type === "CIRCLE" ? "round" : "edge"));
               }) },
               { id: "axisRound", label: "Cylinder / Cone", icon: "axisRound" as const, run: wait("Axis of Cylinder / Cone", ["face"], () => {

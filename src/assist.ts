@@ -15,6 +15,8 @@ import { newProjectId } from "./doc/library";
 import { headFor, holeFor, screwSize } from "./doc/holeSizes";
 import { nameProblem } from "./doc/renameVariable";
 import { isValue, setVariables } from "./units";
+import { arrangement, resolveRegions } from "./sketch/regions";
+import type { RegionRef, SketchEntity } from "./doc/types";
 
 type V3 = [number, number, number];
 type Loose = Record<string, unknown>;
@@ -179,13 +181,11 @@ export function fullStep(step: Loose, was?: Loose): Loose {
   const op = s.op as Loose | undefined;
   if (s.type === "transform" && op && typeof op === "object" && op.kind === "mirror" && typeof op.plane === "string") s.op = { ...op, plane: planeOf(op.plane) };
   const src = s.source as Loose | undefined;
-  if (src && Array.isArray(src.regions)) {
-    s.source = {
-      kind: "profile",
-      ...src,
-      regions: src.regions.map((r) => (typeof r === "string" ? { c: [0, 0], a: 0, k: [r] } : Array.isArray(r) ? { c: [0, 0], a: 0, k: [...(r as string[])].sort() } : r)),
-    };
-  }
+  const shapes = (list: unknown[]) => list.map((r) => (typeof r === "string" ? { c: [0, 0], a: 0, k: [r] } : Array.isArray(r) ? { c: [0, 0], a: 0, k: [...(r as string[])].sort() } : r));
+  if (src && Array.isArray(src.regions)) s.source = { kind: "profile", ...src, regions: shapes(src.regions) };
+  // (The same short way in a change reaching inside, sg.change("e", { "source.regions": [["l", "a"]] }): it was
+  // refused as not "a list of them" though it was one.)
+  if (Array.isArray(s["source.regions"])) s["source.regions"] = shapes(s["source.regions"] as unknown[]);
   if (s.type === "sketch" && Array.isArray(s.entities)) {
     // (An ellipse too: without its rotation it was taken in, drew nothing, and the extrude of it then said a profile
     // "no longer exists in its sketch".)
@@ -246,6 +246,15 @@ const DESCRIBED = ["sketch", "extrude", "revolve", "fillet", "chamfer", "hole", 
  * `steps`: the step ids before this one; `bodies`: the bodies there are before the list began; `curves`: the curve
  * ids of the plain sketches of the list (no patterns, offsets or face outlines: their shapes are their curves alone).
  */
+/** A plain sketch's curves as written, by the set of their ids (for saying which shapes it has). */
+const sketchCurves = new WeakMap<Set<string>, SketchEntity[]>();
+/** A plain sketch written in the same go: its curves, for the steps after it to be checked against. */
+export function noteSketch(curves: Map<string, Set<string>>, id: string, entities: SketchEntity[]): void {
+  const set = new Set(entities.map((e) => e.id));
+  curves.set(id, set);
+  sketchCurves.set(set, entities);
+}
+
 export function checkStep(s: Loose, at: number, steps: Map<string, string>, bodies: Set<string>, types: Set<string>, curves: Map<string, Set<string>>): void {
   const who = `Step ${at} (${typeof s.id === "string" && s.id ? `"${s.id}", ` : ""}${String(s.type)})`;
   const no = (field: string, what: string, got?: unknown): never => {
@@ -306,6 +315,22 @@ export function checkStep(s: Loose, at: number, steps: Map<string, string>, bodi
     // (A curve the sketch does not have: "A profile it used no longer exists in its sketch", of a sketch just made.)
     const has = curves.get(o.sketch as string);
     if (has) (o.regions as Loose[]).forEach((r, i) => (r.k as string[]).forEach((k) => has.has(k) || no(`source.regions.${i}`, `names a curve sketch "${o.sketch}" does not have (it has ${[...has].slice(0, 12).join(", ")})`, k)));
+    // Curves it has, but not the whole of one shape (two lines of a four-line outline): said with the shapes it has.
+    // (It was "A profile it used no longer exists in its sketch", of a sketch just made.)
+    const drawn = has && sketchCurves.get(has);
+    if (drawn) {
+      let arr: ReturnType<typeof arrangement> | null = null;
+      (o.regions as Loose[]).forEach((r, i) => {
+        arr ??= arrangement(drawn);
+        // (Written without its place, { k: [...] }: read as at the origin, as the short ways are. It broke off with
+        // "Cannot read properties of undefined".)
+        if (resolveRegions(arr, { c: [0, 0], a: 0, ...r } as unknown as RegionRef).length) return;
+        // (Cut short: a sketch of 300 shapes, or one outline of 300 lines, filled the message with ids.)
+        const ids = (k: string[]) => (k.length === 1 ? JSON.stringify(k[0]) : k.length <= 12 ? JSON.stringify(k) : `${JSON.stringify(k.slice(0, 12)).slice(0, -1)}, ... ${k.length - 12} more]`);
+        const list = arr.regions.slice(0, 8).map((x) => ids(x.curves)).join(", ") + (arr.regions.length > 8 ? ` and ${arr.regions.length - 8} more` : "");
+        no(`source.regions.${i}`, `is not a whole shape of sketch "${o.sketch}" - name all the curves round one: ${arr.regions.length ? `its shapes are ${list}` : "it has no closed shape"}`, r.k);
+      });
+    }
   };
   const mode = () => {
     oneOf(s, "mode", ["new", "join", "cut", "intersect", "auto"], "mode", true);
@@ -436,7 +461,7 @@ export function assistMethods(app: App, idle: () => Promise<boolean>) {
       const id = typeof s.id === "string" && s.id ? s.id : `${s.type}${free}`;
       if (taken.some((f) => f.id === id)) throw new Error(`Step ${i + 1}: there is already a step with the id "${id}". Use sg.change("${id}", {...}) to change it, or another id.`);
       ids.set(id, s.type);
-      if (s.type === "sketch" && Object.keys(s).every((k) => PLAIN_SKETCH.has(k) || (k === "boundary" && !(s.boundary as unknown[] | undefined)?.length))) curves.set(id, new Set((s.entities as Loose[]).map((e) => e.id as string)));
+      if (s.type === "sketch" && Object.keys(s).every((k) => PLAIN_SKETCH.has(k) || (k === "boundary" && !(s.boundary as unknown[] | undefined)?.length))) noteSketch(curves, id, s.entities as unknown as SketchEntity[]);
       while (taken.some((f) => f.name === `${label} ${String(n).padStart(2, "0")}`)) n++;
       // (A step written here is made now, so it builds the current way: read in without this, it counted as a step
       // of a project saved long ago and was built the way the engine built then. One that names its own stays.)

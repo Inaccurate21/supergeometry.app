@@ -119,4 +119,37 @@ const mirror = (steps: string[], plane = mid) => rep(steps, { kind: "mirror", pl
   const gone = await after([...block("R", 100, 20, 10), pat(["RH"])], "R");
   check("a pattern of a hole deleted: still said gone", /is gone/.test(gone.err ?? ""), gone.errors);
 }
+// A pattern patterned again: the row comes whole, so a row of holes along X patterned along Y is a grid.
+{
+  const plate = block("G", 100, 80, 10);
+  const r0: any = await regenerate(plate);
+  const top = faceRef("G", r0.bodies[0].faces.find((f: any) => f.normal[2] > 0.99));
+  const hole = { id: "GH", name: "GH", type: "hole", face: top, at: [10, 10, 10], size: "M4", diameter: 4, through: true, depth: 10, head: "none", headDiameter: 8, headDepth: 1 } as Feature;
+  const r1: any = await regenerate([...plate, hole]);
+  const wall = faceRef("G", r1.bodies[0].faces.find((f: any) => f.round?.hole));
+  const HV = PI * 4 * 10;
+  const t = (id: string, op: Record<string, unknown>, more: Record<string, unknown>) => ({ id, name: id, type: "transform", bodies: ["G"], copy: true, op, ...more }) as unknown as Feature;
+  const lin = (id: string, dir: Vec3, spacing: number, count: number, more: Record<string, unknown>) => t(id, { kind: "linear", dir, spacing, count }, more);
+  const at = (r: any) => r.bodies[0].faces.filter((f: any) => f.round?.hole).map((f: any) => f.center.slice(0, 2).map((x: number) => Math.round(x)).join(",")).sort().join(" ");
+  const grid = (xs: number[], ys: number[]) => xs.flatMap((x) => ys.map((y) => `${x},${y}`)).sort().join(" ");
+  const cut = (a: Awaited<ReturnType<typeof after>>) => (100 * 80 * 10 - volume(a.body)) / HV;
+  const rowX = (count = 3, more: Record<string, unknown> = { hole: wall }) => lin("GX", [1, 0, 0], 20, count, more);
+  const a = await after([...plate, hole, rowX(), lin("GY", [0, 1, 0], 15, 4, { steps: ["GX"] })], "G");
+  check("a row of 3 holes patterned 4 along Y: a 3 x 4 grid", !a.err && at(a.r) === grid([10, 30, 50], [10, 25, 40, 55]) && near(cut(a), 12, 1e-6) && health(a.body!).healthy, `${at(a.r)} ${cut(a)} ${a.errors}`);
+  // The same grid as twelve holes made one by one is the hand figure; and as a row of features (the hole as a step).
+  const b = await after([...plate, hole, rowX(3, { steps: ["GH"] }), lin("GY", [0, 1, 0], 15, 4, { steps: ["GX"] })], "G");
+  check("... the same when the row is a pattern of the hole as a feature", !b.err && at(b.r) === at(a.r) && near(volume(b.body), volume(a.body), 1e-6), `${at(b.r)} ${b.errors}`);
+  const c = await after([...plate, hole, rowX(5), lin("GY", [0, 1, 0], 15, 2, { steps: ["GX"] })], "G");
+  check("... the row's count changed to 5, the column's to 2: 5 x 2", !c.err && at(c.r) === grid([10, 30, 50, 70, 90], [10, 25]) && near(cut(c), 10, 1e-6), `${at(c.r)} ${c.errors}`);
+  const d = await after([...plate, hole, rowX(), t("GM", { kind: "mirror", plane: { origin: [0, 40, 0], xDir: [1, 0, 0], normal: [0, 1, 0] } }, { steps: ["GX"] })], "G");
+  check("a row mirrored: the whole row on the other side", !d.err && at(d.r) === grid([10, 30, 50], [10, 70]) && near(cut(d), 6, 1e-6), `${at(d.r)} ${d.errors}`);
+  const m = t("GM", { kind: "mirror", plane: { origin: [50, 0, 0], xDir: [0, 1, 0], normal: [1, 0, 0] } }, { steps: ["GH"] });
+  const e = await after([...plate, hole, m, lin("GY", [0, 1, 0], 20, 3, { steps: ["GM"] })], "G");
+  check("a hole mirrored, then the mirror patterned: both holes in each place", !e.err && at(e.r) === grid([10, 90], [10, 30, 50]) && near(cut(e), 6, 1e-6), `${at(e.r)} ${e.errors}`);
+  const f = await after([...plate, hole, rowX(), t("GC", { kind: "circular", axis: { origin: [50, 40, 0], dir: [0, 0, 1] }, count: 2, angle: 360 }, { steps: ["GX"] })], "G");
+  check("a row turned half way round the plate's middle: the row twice", !f.err && at(f.r) === "10,10 30,10 50,10 50,70 70,70 90,70" && near(cut(f), 6, 1e-6), `${at(f.r)} ${f.errors}`);
+  // Made before (gen 3): as it was, the row's copies alone repeated.
+  const g = await after([...plate, hole, rowX(), { ...lin("GY", [0, 1, 0], 15, 4, { steps: ["GX"] }), gen: 3 } as Feature], "G");
+  check("a pattern of a row made before: as before, the first hole's column left out", !g.err && near(cut(g), 9, 1e-6), `${at(g.r)} ${g.errors}`);
+}
 done();

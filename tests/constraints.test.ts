@@ -321,5 +321,123 @@ for (const [name, fn] of checks) {
   if (!ok) failed++;
   console.log(ok ? "ok  " : "FAIL", "a stepped outline's bottom typed narrower than its top: taken, the step turned the other way", c && [c.a, c.b]);
 }
+{
+  // A hook's path: lines and arcs joined end to end and tangent, with sizes. Its middle line made 45 long is met
+  // exactly (it was left 0.0006 mm off at each bend), a second solve changes nothing, and a sketch saved as the old
+  // solver left it is kept as it is.
+  const s45 = 8 * Math.SQRT1_2;
+  const A = (id: string, a: [number, number], m: [number, number], b: [number, number]): SketchEntity => ({ id, kind: "arc", a, m, b });
+  const es = [L("l1", [0, 30], [0, 0]), A("a1", [0, 0], [8 - s45, -s45], [8, -8]), L("l2", [8, -8], [40, -8]), A("a2", [40, -8], [40 + s45, -s45], [48, 0]), L("l3", [48, 0], [48, 12])];
+  const cs: SketchConstraint[] = [
+    coin("l1", "b", "a1", "a"), coin("a1", "b", "l2", "a"), coin("l2", "b", "a2", "a"), coin("a2", "b", "l3", "a"),
+    ...[["l1", "a1"], ["a1", "l2"], ["l2", "a2"], ["a2", "l3"]].map(([p, q]): SketchConstraint => ({ id: "t" + p + q, type: "tangent", curves: [p, q] })),
+    { id: "v1", type: "vertical", curves: ["l1"] }, { id: "h2", type: "horizontal", curves: ["l2"] }, { id: "v3", type: "vertical", curves: ["l3"] },
+    { id: "fx", type: "fix", pts: [{ e: "l1", p: "a" }], at: [0, 30] },
+    ...([["l1", 30], ["l2", 45], ["l3", 12]] as [string, number][]).map(([id, v]): SketchConstraint => ({ id: "d" + id, type: "dim", curves: [id], prop: "length", value: v })),
+    ...["a1", "a2"].map((id): SketchConstraint => ({ id: "r" + id, type: "dim", curves: [id], prop: "radius", value: 8 })),
+  ];
+  const r = solve(es, cs);
+  const end = (r.entities[1] as Extract<SketchEntity, { kind: "arc" }>).b;
+  const tip = (r.entities[4] as Extract<SketchEntity, { kind: "line" }>).a;
+  const again = solve(r.entities, cs);
+  const old: SketchEntity[] = [L("l1", [0, 30], [0, 0]), A("a1", [1.3189380254630123e-8, 3.3028657933642513e-13], [2.3431619036220406, -5.656210848456399], [7.999386145335599, -7.99934040834578]), L("l2", [7.999386146, -7.99934042], [52.999386146, -7.99934042]), A("a2", [52.999386146157214, -7.999340406023044], [58.65561045855235, -5.656152971342416], [60.99871447784065, 0.0001058965816877859]), L("l3", [60.998714487, 0.00010589669815495794], [60.998714487, 12.000105897])];
+  // (The old one's bends are kinked by 0.004 degrees: made exact once, moving less than 0.002 mm, then kept.)
+  const once = solve(old, cs);
+  const flat = (es: SketchEntity[]) => es.flatMap((e) => (e.kind === "line" ? [...e.a, ...e.b] : e.kind === "arc" ? [...e.a, ...e.m, ...e.b] : []));
+  const moved = Math.max(...flat(once.entities).map((v, i) => Math.abs(v - flat(old)[i])));
+  const kept = solve(once.entities, cs);
+  const ok = r.ok && Math.hypot(end[0] - 8, end[1] + 8) < 1e-9 && Math.hypot(tip[0] - 61, tip[1]) < 1e-9 && JSON.stringify(again.entities) === JSON.stringify(r.entities) && once.ok && moved < 2e-3 && JSON.stringify(kept.entities) === JSON.stringify(once.entities);
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", "a hook's tangent bends met exactly, solved again unchanged, an old saved one made exact once then kept", { end, tip, moved });
+  // That old one in a saved project: opening it, and building it again, keep it exactly as saved (made exact, the
+  // part changed a little on opening). A size typed on it then gives exact bends.
+  const { resolveDoc } = await import("../src/doc/params");
+  const doc = { features: [{ id: "s", name: "Sketch 1", type: "sketch", plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, entities: structuredClone(old), constraints: structuredClone(cs) }], variables: [] } as any;
+  resolveDoc(doc);
+  const open1 = JSON.stringify(doc.features[0].entities);
+  resolveDoc(doc);
+  const typed = setValueStrict(doc.features[0].entities, cs, "dl2", 50);
+  const tip2 = typed && (typed.result.entities[4] as Extract<SketchEntity, { kind: "line" }>).a;
+  const ok2 = open1 === JSON.stringify(old) && JSON.stringify(doc.features[0].entities) === JSON.stringify(old) && !!typed && JSON.stringify(solve(typed.result.entities, typed.constraints).entities) === JSON.stringify(typed.result.entities) && !!tip2 && Math.hypot(tip2[0] - 66, tip2[1]) < 1e-9;
+  if (!ok2) failed++;
+  console.log(ok2 ? "ok  " : "FAIL", "that old hook in a saved project: opened and built again unchanged, a size typed on it exact", { open1: open1 === JSON.stringify(old), tip2 });
+}
+// How far a line or arc turns from the next at each join of a path that is Tangent there (0: smooth; a fold back
+// counts as a turn of 180 degrees).
+const kinks = (es: SketchEntity[], cs: SketchConstraint[]) => {
+  const by = new Map(es.map((e) => [e.id, e]));
+  const away = (e: SketchEntity | undefined, p: string): [number, number] => {
+    if (e?.kind === "line") {
+      const d = p === "a" ? [e.b[0] - e.a[0], e.b[1] - e.a[1]] : [e.a[0] - e.b[0], e.a[1] - e.b[1]];
+      const l = Math.hypot(d[0], d[1]);
+      return [d[0] / l, d[1] / l];
+    }
+    const g = e?.kind === "arc" ? arcFrom3(e.a, e.m, e.b) : null;
+    if (!g || e?.kind !== "arc") return [NaN, NaN];
+    const q = p === "a" ? e.a : e.b;
+    const s = Math.sign(g.sweep) * (p === "a" ? 1 : -1);
+    return [(-(q[1] - g.c[1]) / g.r) * s, ((q[0] - g.c[0]) / g.r) * s];
+  };
+  let worst = 0;
+  for (const c of cs) {
+    if (c.type !== "coincident" || c.pts?.length !== 2 || c.pts[0].e === c.pts[1].e) continue;
+    if (!cs.some((t) => t.type === "tangent" && t.curves?.includes(c.pts![0].e) && t.curves.includes(c.pts![1].e))) continue;
+    const [u, v] = c.pts.map((p) => away(by.get(p.e), p.p));
+    worst = Math.max(worst, Math.acos(Math.max(-1, Math.min(1, -(u[0] * v[0] + u[1] * v[1])))));
+  }
+  return worst;
+};
+{
+  // A line drawn on from an arc's end a fifth of a degree off its tangent, then given Tangent: made tangent. (By the
+  // gap between the line and the circle alone it counted as met already, and the kink stayed.)
+  const { addForUser } = await import("../src/sketch/constraints");
+  const t = 0.2 * (Math.PI / 180);
+  const es: SketchEntity[] = [{ id: "a", kind: "arc", a: [8, 0], m: [8 * Math.SQRT1_2, 8 * Math.SQRT1_2], b: [0, 8] }, L("l", [0, 8], [-60 * Math.cos(t), 8 - 60 * Math.sin(t)])];
+  const cs = [coin("a", "b", "l", "a")];
+  const r = addForUser(es, cs, [{ id: "t", type: "tangent", curves: ["a", "l"] }]);
+  const k = kinks(r.result.entities, r.constraints);
+  const ok = r.ok && k < 1e-6;
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", "a line a fifth of a degree off an arc's tangent, given Tangent, made tangent", { ok: r.ok, kink: k });
+}
+// A slot: two lines and two half rounds joined tangent, its bottom level, 30 long, the right round R5 typed.
+const slot = (x: number, y: number, L0: number, r0: number) => {
+  const P = (cx: number, cy: number, t: number): [number, number] => [cx + r0 * Math.cos(t), cy + r0 * Math.sin(t)];
+  const es: SketchEntity[] = [
+    L("l1", [x, y], [x + L0, y]),
+    { id: "a1", kind: "arc", a: P(x + L0, y + r0, -Math.PI / 2), m: P(x + L0, y + r0, 0), b: P(x + L0, y + r0, Math.PI / 2) },
+    L("l2", [x + L0, y + 2 * r0], [x, y + 2 * r0]),
+    { id: "a2", kind: "arc", a: P(x, y + r0, Math.PI / 2), m: P(x, y + r0, Math.PI), b: P(x, y + r0, 1.5 * Math.PI) },
+  ];
+  const cs: SketchConstraint[] = [
+    coin("l1", "b", "a1", "a"), coin("a1", "b", "l2", "a"), coin("l2", "b", "a2", "a"), coin("a2", "b", "l1", "a"),
+    ...[["l1", "a1"], ["a1", "l2"], ["l2", "a2"], ["a2", "l1"]].map(([p, q]): SketchConstraint => ({ id: "t" + p + q, type: "tangent", curves: [p, q] })),
+    { id: "len", type: "dim", curves: ["l1"], prop: "length", value: L0 }, { id: "rad", type: "dim", curves: ["a1"], prop: "radius", value: r0 },
+    { id: "fx", type: "fix", pts: [{ e: "l1", p: "a" }], at: [x, y] }, { id: "h", type: "horizontal", curves: ["l1"] },
+  ];
+  return { es, cs };
+};
+{
+  // Its right round typed 1% bigger: every join stays smooth. (With the far round held, the top line was left a fifth
+  // of a degree crooked and its join kinked.)
+  const { es, cs } = slot(0, 0, 30, 5);
+  const r = setValueStrict(es, cs, "rad", 5.05);
+  const k = r ? kinks(r.result.entities, r.constraints) : NaN;
+  const ok = !!r && k < 1e-6;
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", "a slot's round typed 1% bigger: every join smooth", { kink: k });
+}
+{
+  // A slot 12 long with R2 rounds, the right round typed R8 and then R2 again: refused or a slot again, never a speck
+  // of an arc with the line folded back on it.
+  const s = slot(100, 50, 12, 2);
+  const base = solve(s.es, s.cs);
+  const big = setValueStrict(base.entities, s.cs, "rad", 8);
+  const back = big && setValueStrict(big.result.entities, big.constraints, "rad", 2);
+  const sizes = back ? back.result.entities.map((e) => (e.kind === "arc" ? arcFrom3(e.a, e.m, e.b)?.r ?? 0 : 1)) : [];
+  const ok = !!big && (!back || (Math.min(...sizes) > 0.5 && kinks(back.result.entities, back.constraints) < 1e-6));
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", "a slot's round typed R8 then R2 again: no speck of an arc", { back: !!back, sizes });
+}
 
 process.exit(failed ? 1 : 0);

@@ -2,7 +2,7 @@
 // Run: npx tsx tests/extrudeext.test.ts
 import { measureArea } from "replicad";
 import type { Feature, FaceRef, Vec3 } from "../src/doc/types";
-import { after, block, check, circle, cylinder, done, extrude, near, rect, sketch, volume, XY, YZ } from "./kit";
+import { after, block, bodies, check, circle, cylinder, done, extrude, near, profile, rect, sketch, volume, XY, YZ } from "./kit";
 
 const sq = sketch("s", XY(), [rect("r", 0, 0, 20, 20)]);
 const box = (s: { boundingBox: { bounds: [Vec3, Vec3] } } | undefined) => s?.boundingBox.bounds;
@@ -157,6 +157,163 @@ async function faceRef(fs: Feature[], bodyId: string, pick: (c: Vec3, n: Vec3) =
   const small = sketch("g", XY(20), [rect("gr", 5, 5, 15, 15)]);
   const r = await after([...block("B", 20, 20, 10), small, extrude("E", small, -1, "cut", { target: "B", extent: "through" })], "B");
   check("a smaller one: a square hole, nothing said", !r.err && near(volume(r.body), 3000, 1e-6) && !(r.r.notes ?? []).length, r.r.notes);
+}
+// A draft on an ellipse or a spline outline: its sides lean like any other (every draft of them was refused as leaning
+// too far). An ellipse 20 x 10 pulled 10 with 5 degrees: each level is the ellipse moved in by z tan 5, of area
+// A - P s + pi s^2, so the volume is h (A - P t / 2 + pi t^2 / 3); leaning out, + P t / 2.
+{
+  const el = sketch("el", XY(), [{ id: "e", kind: "ellipse", center: [0, 0], rx: 10, ry: 5, rotation: 0.3 } as never]);
+  const A = 50 * Math.PI;
+  const P = Math.PI * (45 - Math.sqrt(35 * 25));
+  const t = 10 * Math.tan((5 * Math.PI) / 180);
+  for (const [deg, sgn] of [[5, -1], [-5, 1]]) {
+    const want = 10 * (A + (sgn * P * t) / 2 + (Math.PI * t * t) / 3);
+    const r = await after([el, extrude("E", el, 10, "new", { draft: deg })], "E");
+    check(`an ellipse with a ${deg} degree draft`, !r.err && near(volume(r.body), want, want * 1e-4), { err: r.err, v: volume(r.body), want });
+  }
+  const sp = sketch("sp", XY(), [{ id: "s", kind: "spline", points: [[-10, 0], [-5, 7], [3, 9], [10, 2], [6, -8], [-4, -7]], closed: true, mode: "fit" } as never]);
+  const plain = await after([sp, extrude("E", sp, 10, "new")], "E");
+  const r = await after([sp, extrude("E", sp, 10, "new", { draft: 5 })], "E");
+  check("a spline outline with a 5 degree draft: smaller than straight", !r.err && volume(r.body) < volume(plain.body) && volume(r.body) > volume(plain.body) * 0.85, { err: r.err, v: volume(r.body), plain: volume(plain.body) });
+  // A slot of an ellipse in a block, cut with a draft: the hole narrows as it goes down.
+  const hole = sketch("eh", XY(10), [{ id: "e", kind: "ellipse", center: [10, 10], rx: 6, ry: 3, rotation: 0 } as never]);
+  const cut = await after([...block("B", 20, 20, 10), hole, extrude("C", hole, -5, "cut", { target: "B", draft: 5 })], "B");
+  const t5 = 5 * Math.tan((5 * Math.PI) / 180);
+  const P5 = Math.PI * (27 - Math.sqrt(21 * 15));
+  const want5 = 4000 - 5 * (18 * Math.PI - (P5 * t5) / 2 + (Math.PI * t5 * t5) / 3);
+  check("an ellipse pocket with a draft", !cut.err && near(volume(cut.body), want5, 0.05), { err: cut.err, v: volume(cut.body), want: want5 });
+}
+
+// Taper end 0%: to a point. A cone is a third of its cylinder, a pyramid has flat sides meeting at the tip, and a
+// tall spire is not refused (its tip, a 500th of the shape, was called hair-thin). Steps made before keep the old tip.
+{
+  const c = sketch("c", XY(), [circle("cc", 0, 0, 6)]);
+  for (const h of [10, 500]) {
+    const r = await after([c, extrude("E", c, h, "new", { taper: 0 })], "E");
+    check(`a circle tapered to a point, ${h} tall: a cone`, !r.err && near(volume(r.body), (36 * Math.PI * h) / 3, 1e-6 * h), { err: r.err, v: volume(r.body) });
+  }
+  const sqr = sketch("q", XY(), [rect("qr", 0, 0, 10, 10)]);
+  const pyr = await after([sqr, extrude("E", sqr, 20, "new", { taper: 0 })], "E");
+  check("a square tapered to a point: a pyramid of five flat faces", !pyr.err && near(volume(pyr.body), 2000 / 3, 1e-6) && pyr.body!.faces.length === 5 && pyr.body!.faces.every((f) => f.geomType === "PLANE"), { err: pyr.err, v: volume(pyr.body), faces: pyr.body?.faces.length });
+  const old = await after([c, { ...extrude("E", c, 10, "new", { taper: 0 }), gen: 3 } as Feature], "E");
+  const k = 0.002;
+  check("a cone made before keeps its small flat tip", !old.err && near(volume(old.body), ((36 * Math.PI * 10) / 3) * (1 + k + k * k), 1e-6), { err: old.err, v: volume(old.body) });
+  // A slot (straight sides and round ends) tapered to nothing keeps the small flat tip: brought to a point, the edges
+  // round its foot could no longer be rounded or bevelled.
+  const slot = sketch("sl", XY(), [
+    { id: "l1", kind: "line", a: [-10, -4], b: [10, -4] },
+    { id: "a1", kind: "arc", a: [10, -4], m: [14, 0], b: [10, 4] },
+    { id: "l2", kind: "line", a: [10, 4], b: [-10, 4] },
+    { id: "a2", kind: "arc", a: [-10, 4], m: [-14, 0], b: [-10, -4] },
+  ] as never[]);
+  const foot = [
+    { body: "E", mid: [0, -4, 0] as Vec3, dir: [1, 0, 0] as Vec3, length: 20 },
+    { body: "E", mid: [14, 0, 0] as Vec3, dir: [0, 1, 0] as Vec3, length: 4 * Math.PI },
+    { body: "E", mid: [0, 4, 0] as Vec3, dir: [-1, 0, 0] as Vec3, length: 20 },
+    { body: "E", mid: [-14, 0, 0] as Vec3, dir: [0, -1, 0] as Vec3, length: 4 * Math.PI },
+  ];
+  for (const type of ["fillet", "chamfer"]) {
+    const r = await after([slot, extrude("E", slot, 10, "new", { taper: 0 }), { id: "F", name: "F", type, edges: foot, radius: 0.5 } as unknown as Feature], "E");
+    check(`a slot tapered to nothing, the edges round its foot: the ${type} is made`, !r.err && volume(r.body) > 0, { err: r.err, v: volume(r.body) });
+  }
+}
+
+// A circle whose side leans in further than its radius closes up before the far end: refused in words (it came out an
+// hourglass, the cone run on through its tip). So is a round hole leaning out too far; one that stays open is right.
+{
+  const c4 = sketch("c4", XY(), [circle("cc", 0, 0, 4)]);
+  const hg = await after([c4, extrude("E", c4, 10, "new", { draft: 45 })], "E");
+  check("a 4 mm circle pulled 10 with a 45 degree draft: refused", /lean that far/.test(hg.err ?? "") && !hg.body, { err: hg.err, v: volume(hg.body) });
+  const ringS = sketch("rg", XY(), [circle("ro", 0, 0, 8), circle("ri", 0, 0, 4)]);
+  const ring = (deg: number) => ({ ...extrude("E", ringS, 10, "new", { draft: deg }), source: profile("rg", (ringS as { entities: never[] }).entities, (rs) => rs.filter((r) => r.a > 100)) }) as Feature;
+  const shut = await after([ringS, ring(-45)], "E");
+  check("a ring leaning out 45 degrees, its hole closing up: refused", /lean that far/.test(shut.err ?? ""), { err: shut.err, v: volume(shut.body) });
+  const t = 10 * Math.tan((20 * Math.PI) / 180);
+  const fr = (a: number, b: number) => ((Math.PI * 10) / 3) * (a * a + a * b + b * b);
+  const open = await after([ringS, ring(-20)], "E");
+  check("a ring leaning out 20 degrees: the hole narrows, still open", !open.err && near(volume(open.body), fr(8, 8 + t) - fr(4, 4 - t), 1e-3), { err: open.err, v: volume(open.body) });
+}
+
+// An ellipse leaning in further than its tightest bend (20 x 10, 20 degrees over 10): its sides would come out
+// twisted, short of the volume asked - refused in words. 10 degrees is still right.
+{
+  const el = sketch("el", XY(), [{ id: "e", kind: "ellipse", center: [0, 0], rx: 10, ry: 5, rotation: 0.3 } as never]);
+  const steep = await after([el, extrude("E", el, 10, "new", { draft: 20 })], "E");
+  check("an ellipse with a 20 degree draft over 10: refused", /lean that far/.test(steep.err ?? ""), { err: steep.err, v: volume(steep.body) });
+  const t = 10 * Math.tan((10 * Math.PI) / 180);
+  const want = 10 * (50 * Math.PI - (Math.PI * (45 - Math.sqrt(35 * 25)) * t) / 2 + (Math.PI * t * t) / 3);
+  const ten = await after([el, extrude("E", el, 10, "new", { draft: 10 })], "E");
+  check("an ellipse with a 10 degree draft", !ten.err && near(volume(ten.body), want, want * 1e-4), { err: ten.err, v: volume(ten.body), want });
+}
+
+
+// A circle picked and then deleted from its sketch, a smaller circle beside it: the step takes the smaller circle as
+// before and says the shape it was made from was deleted (it did so with no word). Steps saved before keep the old
+// way, with no word. A rectangle picked, then a corner rounded (the rectangle taken apart into lines): still found.
+const replaced = (o: { r: { notes?: { featureId: string; message: string }[] } }) => (o.r.notes ?? []).filter((n) => n.featureId === "E" && /deleted from its sketch/.test(n.message)).length;
+// (Said as replaced only: not as a shape cut into pieces as well.)
+const partly = (o: { r: { notes?: { featureId: string; message: string }[] } }) => (o.r.notes ?? []).filter((n) => /cut into pieces/.test(n.message)).length;
+{
+  const both = [circle("c4", 0, 0, 4), circle("c3", 16, 0, 3)];
+  const pick = profile("P", both, (rs) => rs.filter((r) => r.k?.includes("c4")));
+  const left = sketch("P", XY(10), [circle("c3", 16, 0, 3)]);
+  const base = block("B", 40, 20, 10, [-10, -10, 0]);
+  for (const [mode, d] of [["new", 5], ["join", 5], ["cut", -5]] as const) {
+    const E = { id: "E", name: "E", type: "extrude", source: pick, distance: d, mode, target: "B" } as unknown as Feature;
+    const want = mode === "new" ? Math.PI * 9 * 5 : 8000 + Math.sign(d) * Math.PI * 9 * 5;
+    const now = await after([...base, left, { ...E, gen: 4 } as Feature], mode === "new" ? "E" : "B");
+    check(`${mode}: the picked circle deleted: the smaller circle, with a note`, !now.err && near(volume(now.body), want, want * 1e-6) && replaced(now) === 1 && !partly(now), { errors: now.errors, v: volume(now.body), want, notes: now.r.notes });
+    const old = await after([...base, left, { ...E, gen: 3 } as Feature], mode === "new" ? "E" : "B");
+    check(`${mode}: a step saved before builds the smaller circle as it did, no note`, !old.err && near(volume(old.body), want, want * 1e-6) && replaced(old) === 0, { err: old.err, v: volume(old.body), want });
+  }
+  const r = { id: "r", kind: "rect", center: [0, 0], w: 20, h: 10, rotation: 0 } as never;
+  const rp = profile("R", [r]);
+  const lines = [[-10, -5], [10, -5], [10, 5], [-10, 5]].map((a, i, all) => ({ id: `l${i}`, kind: "line", a, b: all[(i + 1) % 4], was: `r:${i}` }));
+  const rs = sketch("R", XY(), lines as never);
+  const got = await after([rs, { id: "E", name: "E", type: "extrude", source: rp, distance: 2, mode: "new", gen: 4 } as unknown as Feature], "E");
+  check("a rectangle taken apart into lines: still its shape", !got.err && near(volume(got.body), 400, 1e-6), { err: got.err, v: volume(got.body) });
+
+  // The same shape under other curves - drawn again in place, a sketch copied or written again by a script - is the
+  // shape the step used, with no note. A shape of another size, or in another place, is used as before, with the note.
+  const run = async (src: unknown, ents: unknown[], gen = 4) =>
+    after([sketch("P", XY(), ents as never), { id: "E", name: "E", type: "extrude", source: src, distance: 2, mode: "new", gen } as unknown as Feature], "E");
+  const disc = Math.PI * 16 * 2;
+  const same = await run(pick, [circle("x4", 0, 0, 4), circle("x3", 16, 0, 3)]);
+  check("the same circles under other ids: the picked one builds, no note", !same.err && near(volume(same.body), disc, disc * 1e-6) && replaced(same) === 0, { err: same.err, v: volume(same.body) });
+  const redrawn = await run(pick, [circle("c3", 16, 0, 3), circle("n4", 0, 0, 4)]);
+  check("the picked circle deleted and drawn again in place: builds, no note", !redrawn.err && near(volume(redrawn.body), disc, disc * 1e-6) && replaced(redrawn) === 0, { err: redrawn.err, v: volume(redrawn.body) });
+  const square = await run(pick, [rect("q", -3, -3, 3, 3), circle("c3", 16, 0, 3)]);
+  check("a square drawn where the picked circle was: the square, with a note", !square.err && near(volume(square.body), 72, 1e-6) && replaced(square) === 1 && !partly(square), { err: square.err, v: volume(square.body) });
+  const holed = [rect("h", -10, -10, 10, 10), circle("hc", 0, 0, 4)];
+  const hdisc = profile("P", holed, (rs) => rs.filter((r) => r.k?.length === 1 && r.k[0] === "hc"));
+  const plain = await run(hdisc, [rect("h", -10, -10, 10, 10)]);
+  const plain3 = await run(hdisc, [rect("h", -10, -10, 10, 10)], 3);
+  check("a hole's disc picked, its circle deleted: as a step saved before builds, with a note", !plain.err && !plain3.err && near(volume(plain.body), volume(plain3.body), 1e-6) && replaced(plain) === 1 && replaced(plain3) === 0, { err: plain.err, v: volume(plain.body), v3: volume(plain3.body) });
+  const moved = await run(pick, [circle("m4", 0.01, 0, 4), circle("c3", 16, 0, 3)]);
+  check("the picked circle deleted and drawn again 0.01 mm off: builds it, with a note", !moved.err && near(volume(moved.body), disc, disc * 1e-6) && replaced(moved) === 1, { err: moved.err, v: volume(moved.body) });
+  // Nothing near enough to take: still refused.
+  const far = await run(pick, [circle("f", 200, 0, 1)]);
+  check("nothing like the deleted shape left: the shape is gone", /no longer exists in its sketch/.test(far.err ?? ""), far.err);
+}
+
+// The hand-built lid: its 80 x 50 rectangle deleted and a 100 x 60 one drawn at another centre, the extrude meant to
+// follow. A step of generation 4 builds what one of generation 3 builds, and says the shape was replaced.
+{
+  const { readFileSync } = await import("node:fs");
+  const { resolveDoc } = await import("../src/doc/params");
+  const build = async (gen: number) => {
+    const doc = JSON.parse(readFileSync(new URL("./fixtures/lid-hand.json", import.meta.url), "utf8"));
+    for (const f of doc.features) f.gen = gen;
+    resolveDoc(doc);
+    const { r } = await after(doc.features as Feature[]);
+    const vols = [...bodies()].map(([id, s]) => `${id}:${volume(s).toFixed(3)}`).sort();
+    return { r, vols };
+  };
+  const g3 = await build(3);
+  const g4 = await build(4);
+  const notes = (g4.r.notes ?? []).filter((n) => /deleted from its sketch/.test(n.message));
+  check("the hand-built lid at generation 4: builds as at generation 3", !g4.r.errors.length && !g3.r.errors.length && g4.vols.join() === g3.vols.join(), { e3: g3.r.errors, e4: g4.r.errors, v3: g3.vols, v4: g4.vols });
+  check("…with the note on its extrude, once", notes.length === 1 && (g3.r.notes ?? []).every((n) => !/deleted from its sketch/.test(n.message)), g4.r.notes);
 }
 
 done();

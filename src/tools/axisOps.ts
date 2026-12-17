@@ -115,32 +115,120 @@ export function surfaceAxis(app: AppContext, body: string, face: number): { orig
   const tr = C[0] + C[4] + C[8];
   if (tr < 1e-6 * ns.length) return null; // all the normals one way: a sliver, nothing to go by
   // Power steps on (tr·I − C): its biggest is C's least.
-  let d: Vec3 = norm(cross(ns[0], ns[ns.length >> 1]));
-  if (len(d) < 0.5) d = [0.577, 0.577, 0.577];
-  for (let k = 0; k < 60; k++) {
-    const nd: Vec3 = [0, 1, 2].map((r) => tr * d[r] - (C[r * 3] * d[0] + C[r * 3 + 1] * d[1] + C[r * 3 + 2] * d[2])) as Vec3;
-    if (len(nd) < 1e-12) return null;
-    d = norm(nd);
+  let spread: Vec3 | null = norm(cross(ns[0], ns[ns.length >> 1]));
+  if (len(spread) < 0.5) spread = [0.577, 0.577, 0.577];
+  for (let k = 0; k < 60 && spread; k++) {
+    const nd: Vec3 = [0, 1, 2].map((r) => tr * spread![r] - (C[r * 3] * spread![0] + C[r * 3 + 1] * spread![1] + C[r * 3 + 2] * spread![2])) as Vec3;
+    spread = len(nd) < 1e-12 ? null : norm(nd);
   }
+  // A whole ball's normals go every way alike: no one way is its axis.
+  if (spread && info.type === "SPHERE") {
+    const d = spread;
+    const least = [0, 1, 2].reduce((t, r) => t + d[r] * (C[r * 3] * d[0] + C[r * 3 + 1] * d[1] + C[r * 3 + 2] * d[2]), 0);
+    if (least > 0.5 * ((tr - least) / 2)) spread = null;
+  }
+  // The other way to it: the face's mesh summed as a flat area (each triangle's area along its normal) points along
+  // the axis of a face that goes round it with flat round rims - a dome, a vase, a ring's round - whatever the mesh.
+  // (The normals' spread is thrown off where the mesh is uneven: a dome's axis came out 0.6 degrees off, a vase's
+  // 1.3, and a ring's (torus) normals go every way, so a line across it was given as its axis.)
+  let sum: Vec3 = [0, 0, 0];
+  let area = 0;
+  for (let k = g.start; k + 2 < g.start + g.count; k += 3) {
+    const [p0, p1, p2] = [0, 1, 2].map((j) => at(b.positions, b.indices[k + j]));
+    const c = cross(sub(p1, p0), sub(p2, p0));
+    sum = add(sum, c);
+    area += len(c);
+  }
+  const flat: Vec3 | null = len(sum) > 1e-3 * area ? norm(sum) : null;
   // The point on the axis: nearest every normal line, across the axis.
-  const A = [0, 0, 0, 0, 0, 0, 0, 0, 0];
-  const rhs: Vec3 = [0, 0, 0];
+  const through = (d: Vec3): Vec3 | null => {
+    const A = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    const rhs: Vec3 = [0, 0, 0];
+    for (let i = 0; i < ns.length; i++) {
+      const u0 = sub(ns[i], scale(d, dot(ns[i], d)));
+      if (len(u0) < 1e-6) continue;
+      const u = norm(u0);
+      for (let r = 0; r < 3; r++)
+        for (let c = 0; c < 3; c++) {
+          const M = (r === c ? 1 : 0) - u[r] * u[c] - d[r] * d[c];
+          A[r * 3 + c] += M;
+          rhs[r] += M * ps[i][c];
+        }
+    }
+    // (Along the axis it is free: held at the face's middle.)
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) A[r * 3 + c] += d[r] * d[c] * ns.length;
+    for (let r = 0; r < 3; r++) rhs[r] += d[r] * dot(d, info.center) * ns.length;
+    return solve3(A, rhs);
+  };
+  // Every normal line of a round face crosses its axis: how far the worst one misses the line found, by the face's
+  // size. Of the two ways, the one they miss least - and none at all if they miss both.
+  let best: { origin: Vec3; dir: Vec3; miss: number } | null = null;
+  const tryWay = (d: Vec3 | null) => {
+    const o = d && through(d);
+    if (!d || !o) return;
+    const size = Math.max(...ps.map((p) => len(sub(p, o))), 1e-9);
+    let miss = 0;
+    for (let i = 0; i < ns.length; i++) {
+      const w = cross(ns[i], d);
+      if (len(w) >= 1e-3) miss = Math.max(miss, Math.abs(dot(sub(ps[i], o), w)) / len(w) / size);
+    }
+    // (A ball's normal lines all cross at its middle, whichever way: the flat area says which way a dome faces.)
+    if (info.type === "SPHERE" && d === spread && flat) miss = Infinity;
+    if (miss <= 1e-3 && (!best || miss < best.miss)) best = { origin: o, dir: d, miss };
+  };
+  for (const d of [spread, flat]) tryWay(d);
+  // Neither way: the one line every normal line crosses. (A bent pipe's elbow - part of a ring - was refused: its
+  // normals go every way round the tube, and its open ends tip the flat area off the axis. Not for a ball: every line
+  // through its middle would do.)
+  if (!best && info.type !== "SPHERE") tryWay(meetsAll(ns, ps, info.center));
+  return best && { origin: (best as { origin: Vec3 }).origin, dir: (best as { dir: Vec3 }).dir };
+}
+
+/**
+ * The way of the line that crosses every one of the lines through `ps` along `ns`: two lines cross when
+ * d1 . (p2 x d2) + d2 . (p1 x d1) = 0, which is linear in the line sought, so it is the least way of a 6 x 6 sum
+ * (found by turning it to diagonal). Null when no one line does it.
+ */
+function meetsAll(ns: Vec3[], ps: Vec3[], mid: Vec3): Vec3 | null {
+  const M = Array.from({ length: 6 }, () => [0, 0, 0, 0, 0, 0]);
   for (let i = 0; i < ns.length; i++) {
-    const u0 = sub(ns[i], scale(d, dot(ns[i], d)));
-    if (len(u0) < 1e-6) continue;
-    const u = norm(u0);
-    for (let r = 0; r < 3; r++)
-      for (let c = 0; c < 3; c++) {
-        const M = (r === c ? 1 : 0) - u[r] * u[c] - d[r] * d[c];
-        A[r * 3 + c] += M;
-        rhs[r] += M * ps[i][c];
+    const a = [...cross(sub(ps[i], mid), ns[i]), ...ns[i]];
+    for (let r = 0; r < 6; r++) for (let c = 0; c < 6; c++) M[r][c] += a[r] * a[c];
+  }
+  const V = Array.from({ length: 6 }, (_, r): number[] => [0, 1, 2, 3, 4, 5].map((c) => (r === c ? 1 : 0)));
+  for (let sweep = 0; sweep < 50; sweep++) {
+    let offd = 0;
+    for (let p = 0; p < 6; p++) for (let q = p + 1; q < 6; q++) offd += M[p][q] ** 2;
+    if (offd < 1e-30) break;
+    for (let p = 0; p < 6; p++)
+      for (let q = p + 1; q < 6; q++) {
+        if (Math.abs(M[p][q]) < 1e-300) continue;
+        const th = (M[q][q] - M[p][p]) / (2 * M[p][q]);
+        const t = Math.sign(th || 1) / (Math.abs(th) + Math.sqrt(th * th + 1));
+        const c = 1 / Math.sqrt(t * t + 1);
+        const s = t * c;
+        for (let k = 0; k < 6; k++) {
+          const [mkp, mkq] = [M[k][p], M[k][q]];
+          M[k][p] = c * mkp - s * mkq;
+          M[k][q] = s * mkp + c * mkq;
+        }
+        for (let k = 0; k < 6; k++) {
+          const [mpk, mqk] = [M[p][k], M[q][k]];
+          M[p][k] = c * mpk - s * mqk;
+          M[q][k] = s * mpk + c * mqk;
+        }
+        for (let k = 0; k < 6; k++) {
+          const [vkp, vkq] = [V[k][p], V[k][q]];
+          V[k][p] = c * vkp - s * vkq;
+          V[k][q] = s * vkp + c * vkq;
+        }
       }
   }
-  // (Along the axis it is free: held at the face's middle.)
-  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) A[r * 3 + c] += d[r] * d[c] * ns.length;
-  for (let r = 0; r < 3; r++) rhs[r] += d[r] * dot(d, info.center) * ns.length;
-  const o = solve3(A, rhs);
-  return o && { origin: o, dir: d };
+  const order = [0, 1, 2, 3, 4, 5].sort((x, y) => M[x][x] - M[y][y]);
+  // (Two ways nearly as good: no one line - a ball, a flat sheet.)
+  if (M[order[1]][order[1]] <= 1e-6 * Math.max(M[order[5]][order[5]], 1e-300)) return null;
+  const d: Vec3 = [V[0][order[0]], V[1][order[0]], V[2][order[0]]];
+  return len(d) > 1e-6 ? norm(d) : null;
 }
 
 function solve3(A: number[], b: Vec3): Vec3 | null {

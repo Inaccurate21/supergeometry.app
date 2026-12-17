@@ -178,9 +178,29 @@ export class WrapOp extends FeatureOp<WrapFeature> {
 
   protected items(): PanelItem[] {
     const f = this.feature;
+    // A height that follows a formula: kept as typed, the minus of sinking in put round it ("-(w * 2)"). Taken off only
+    // when sunk and when it is that wrapper: a formula of its own that starts so, "-(a - b)", was read as sunk.
+    const whole = (x: string) => {
+      let depth = 0;
+      for (const c of x) if (c === "(") depth++;
+      else if (c === ")" && --depth < 0) return false;
+      return depth === 0;
+    };
+    const own = (t: string, down: boolean) => {
+      const m = down ? /^-\((.*)\)$/.exec(t) : null;
+      return m && whole(m[1]) ? m[1] : t;
+    };
+    const typed = f.exprs?.height && own(f.exprs.height, f.height < 0);
+    const sunk = (e: string, down: boolean) => (down ? `-(${e})` : e);
     return [
-      { type: "number", label: "Height", value: Math.abs(f.height), kind: "length", min: 0.01, onInput: (v) => ((this.ownHeight = false), (f.height = Math.sign(f.height || 1) * Math.max(0.01, Math.abs(v))), this.update()) },
-      { type: "toggle", label: "Sink in", value: f.height < 0, onChange: (v) => ((f.height = (v ? -1 : 1) * Math.abs(f.height)), this.render(), this.update()) },
+      { type: "number", label: "Height", value: Math.abs(f.height), kind: "length", min: 0.01, expr: typed || undefined, onExpr: (e) => this.setExpr("height", e && sunk(e, f.height < 0)), onInput: (v) => ((this.ownHeight = false), (f.height = Math.sign(f.height || 1) * Math.max(0.01, Math.abs(v))), this.update()) },
+      { type: "toggle", label: "Sink in", value: f.height < 0, onChange: (v) => {
+          const was = f.height < 0;
+          f.height = (v ? -1 : 1) * Math.abs(f.height);
+          if (f.exprs?.height) this.setExpr("height", sunk(own(f.exprs.height, was), v));
+          this.render();
+          this.update();
+        } },
     ];
   }
 }

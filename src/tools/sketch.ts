@@ -4,6 +4,7 @@ import { isTouchDevice } from "../device";
 import { simplifyStroke } from "../sketch/freehand";
 import { Box3, BufferGeometry, DoubleSide, Line, LineBasicMaterial, LineDashedMaterial, Mesh, MeshBasicMaterial, Points, PointsMaterial, ShapeUtils, Vector2, Vector3 } from "three";
 import type { EdgeLink, EdgeRef, ExtrudeSource, FaceRef, Feature, OutlineOffset, PlaneDef, PointRef, SketchConstraint, SketchEntity, SketchFeature, SketchFill, SketchRedo, SketchRef, SketchRepeat, Vec2, Vec3 } from "../doc/types";
+import { genOf } from "../doc/types";
 import { add as add3, dot, GROUND, niceStep as niceStepOf, originOnPlane, patternSpacing, planeY, roundSig, scale as scale3, startSize, sub as sub3, toPlane, toWorld } from "../geom";
 import { addForUser, addStrict, constraintError, constraintName, copiedConstraints, cornersRenamed, definedCurves, LINKED, lockedCentres, measureConstraint, pointOf, pointsOf, refsOf, lengthFromHeldEnd, setValueStrict, sizeStrict, sizeOf as sizeOfFn, solve, swapLineEnds, touchingEnds, withLeads } from "../sketch/constraints";
 import { el, isExpression } from "../ui/ui";
@@ -45,6 +46,7 @@ import {
   breakAt,
   followSplit,
   carryConstraints,
+  joinCutEnds,
   centreArc,
   chamferConstraints,
   chamferCorner,
@@ -975,7 +977,7 @@ export class SketchTool implements Tool {
     this.commit(res.result.entities, res.constraints);
   }
 
-  private refusedAt = 0;
+  private refusedAt = -Infinity;
 
   /** A new constraint (or size) that the ones already there don't allow: nothing changes. */
   private refused(): void {
@@ -1933,6 +1935,7 @@ export class SketchTool implements Tool {
     this.bdClosed = false;
     // The video guide for the tool picked up (none for Select, which every tool goes back to).
     if (kind !== this.kind) showGuide(kind === "select" ? null : kind, GUIDE_NAMES[kind] ?? kind[0].toUpperCase() + kind.slice(1));
+    if (kind !== this.kind) this.filletTyped = false;
     // Phones: once a tool is picked the column shows just icons (names are back on the next sketch).
     document.body.classList.add("sketch-compact");
     // A shape tapped (its extrude arrow up) and then Project: its outline is what gets projected.
@@ -2628,6 +2631,7 @@ export class SketchTool implements Tool {
           min: 0.0001,
           onInput: (v) => {
             memory.fillet = v;
+            this.filletTyped = true;
             if (!this.filletEdit) return;
             this.filletEdit.widget.setValue(v);
             this.applyFillet(v);
@@ -3286,7 +3290,11 @@ export class SketchTool implements Tool {
       this.swipe = null;
       this.app.setHover(null);
       // One step for the whole swipe; constraints follow what's left.
-      if (sw.cut && sw.now) this.commit(sw.now, carryConstraints(sw.base, sw.now, this.constraints));
+      if (sw.cut && sw.now) {
+        // (The ends the cuts made, joined to the ends that meet them.)
+        const j = joinCutEnds(sw.base, sw.now, carryConstraints(sw.base, sw.now, this.constraints));
+        this.commit(j.entities, j.constraints);
+      }
       return;
     }
     if (this.stroke) return this.endStroke(p);
@@ -5706,6 +5714,9 @@ export class SketchTool implements Tool {
       return;
     }
     if (k === "line") {
+      // (The first line's end tapped on its start: no line of no length - the tool still waits for the end. It let go
+      // of the start with no word.)
+      if (count < 2 && this.pts.length === 1 && samePt(pt, this.pts[0])) return;
       if (count >= 2 || (this.pts.length && samePt(pt, this.pts[this.pts.length - 1]))) return this.resetDrawing();
       if (this.pts.length) {
         // The first line of a chain: if its start was pulled onto a line it runs
@@ -5793,12 +5804,21 @@ export class SketchTool implements Tool {
     } else {
       // Arc, third point: through where it was tapped (or the bend dragged to).
       // (An arc's second tap is its other end: what it snapped to is kept.)
+      // A tap that would give the shape no size - on its centre or its first point again (a snap can pull a tap 1 mm
+      // away back onto it), a rectangle with no width: left out, and the tool still waits for that point. (The shape
+      // was dropped with no word.) (A centre arc's end on its start is the whole way round.)
+      const fullTurn = k === "arc" && memory.arc === "center" && this.pts.length === 2;
+      if (this.pts.some((q, i) => samePt(q, pt) && !(fullTurn && i === 1))) return;
       if (this.pts.length === 1) this.secondRef = snapRef ?? null;
       this.pts.push(pt);
       // (Centre arcs have no bend: their third tap is where they end.)
       if (k === "arc" && memory.arc === "3pt" && this.pts.length === 2) this.arcM = this.defaultArcMid(this.pts[0], this.pts[1]);
       if (k === "arc" && (memory.arc !== "3pt" || this.pts.length !== 2)) this.arcM = null;
       const need = k === "arc" || (k === "ellipse" && memory.ellipse !== "box") || (k === "rect" && memory.rect === "3pt") || (k === "circle" && memory.circle === "3pt") ? 3 : 2;
+      if (this.pts.length >= need && !this.buildShape(this.pts)) {
+        this.pts.pop();
+        return;
+      }
       if (this.pts.length >= need) {
         const e = this.buildShape(this.pts);
         const cs: SketchConstraint[] = [];
@@ -6959,8 +6979,9 @@ export class SketchTool implements Tool {
 
   /** Trim: the piece tapped goes; a pattern made of the curve is made of what is left of it. */
   private tapTrim(id: string, uv: Vec2): void {
-    const next = this.trimHere(this.entities, id, uv);
-    const cs = carryConstraints(this.entities, next, this.constraints);
+    // (The ends the cut made, joined to the ends that meet them: a size typed afterwards keeps the outline closed.)
+    const cut = this.trimHere(this.entities, id, uv);
+    const { entities: next, constraints: cs } = joinCutEnds(this.entities, cut, carryConstraints(this.entities, cut, this.constraints));
     const had = new Set(this.entities.map((e) => e.id));
     const made = next.filter((e) => !had.has(e.id)).map((e) => e.id);
     const kept = next.some((e) => e.id === id) ? [id] : [];
@@ -8065,6 +8086,7 @@ export class SketchTool implements Tool {
     }
     const k = this.edit.factor;
     this.refDim ??= new DimWidget(this.app.view, {
+      numberOnly: true,
       value: d0 * k,
       focus: true,
       onInput: (v) => this.setRefDistance(v),
@@ -8646,15 +8668,18 @@ export class SketchTool implements Tool {
 
   private offsetResult(): SketchEntity[] {
     const id = this.edit.offsetOf;
+    // (Offsets of the face's edges are joined as this sketch's version builds them: two curved edges' offsets cut where
+    // they cross from version 4 on, joined halfway before. The picture showed the new way on an older sketch.)
+    const cross = genOf(this.sketch) >= 4;
     // (Of the face's own outline: Edge is just the edge tapped, Chain the whole loop it is part of.)
     if (id?.startsWith("bnd-") && this.edit.offsetAt) {
       const also = this.offsetExtras().map((m) => m.at);
-      return outlineOffsetCurves(this.outline, [{ id: "new", distance: memory.offset, at: this.edit.offsetAt, ...(memory.offsetMode === "edge" ? { single: true, ...(also.length ? { also, ownWay: true } : {}) } : {}) }]);
+      return outlineOffsetCurves(this.outline, [{ id: "new", distance: memory.offset, at: this.edit.offsetAt, ...(memory.offsetMode === "edge" ? { single: true, ...(also.length ? { also, ownWay: true } : {}) } : {}) }], cross);
     }
     // (Of an offset of the face's edge: that edge offset again, this much further than the first.)
     if (id?.startsWith("lnk-") && this.edit.offsetLink) {
       const first = this.edit.offsetLink;
-      return outlineOffsetCurves(this.outline, [{ ...first, id: "new", distance: first.distance + memory.offset }]);
+      return outlineOffsetCurves(this.outline, [{ ...first, id: "new", distance: first.distance + memory.offset }], cross);
     }
     const src = this.entities.find((e) => e.id === id);
     if (!id || !src) return [];
@@ -8777,6 +8802,7 @@ export class SketchTool implements Tool {
       if (!best) return this.dropOffsetGrip();
       if (!g) {
         const box = new DimWidget(this.app.view, {
+          numberOnly: true,
           value: Math.abs(memory.offset),
           boxAt: "beyond",
           boxGap: 34,
@@ -9059,7 +9085,10 @@ export class SketchTool implements Tool {
       if (corner) {
         const tol = this.app.view.cam.worldPerPixel(this.app.view.height) * 0.5 + 1e-6;
         const make = (r: number) => (memory.corner === "chamfer" ? chamferCorner(base, corner.at, r, tol) : filletCorner(base, corner.at, r, tol));
-        const r0 = corner.side > 0 ? roundSig(corner.side * 0.1) : memory.fillet;
+        // (A radius typed in the box: every corner tapped after takes it. Each took a tenth of its own side, the radius
+        // typed before the first corner was dropped without a word.)
+        const r0 = this.filletTyped ? memory.fillet : corner.side > 0 ? roundSig(corner.side * 0.1) : memory.fillet;
+        if (this.filletTyped && !make(r0)) return this.app.ui.toast(memory.corner === "chamfer" ? "That corner's sides are too short for this distance" : "That corner's sides are too short for this radius");
         if (make(r0)) {
           memory.fillet = r0;
           this.updatePanel();
@@ -9072,7 +9101,7 @@ export class SketchTool implements Tool {
       if (!sideNear(base.find((x) => x.id === c.id), c.uv)) return this.app.ui.toast("Pick a line (or a side of a rectangle / polygon)");
       this.edit.filletFrom = { id: c.id, at: c.uv };
       const L = firstLen(c.id, c.uv);
-      if (L > 0) memory.fillet = roundSig(L * 0.1);
+      if (L > 0 && !this.filletTyped) memory.fillet = roundSig(L * 0.1);
       this.updatePanel();
       this.app.setSelection([{ kind: "curve", sketch: this.sketchId ?? "", entity: c.id }]);
       return this.setHint("Now tap the other line.");
@@ -9149,12 +9178,15 @@ export class SketchTool implements Tool {
     return sides >= 2 ? { at, side: Number.isFinite(side) ? side : 0 } : null;
   }
 
+  /** A radius (or bevel distance) typed in the box since the tool was picked: the corners tapped take it. */
+  private filletTyped = false;
   private filletEdit: { make: (r: number) => SketchEntity[] | null; widget: DimWidget; base: SketchEntity[]; baseIds: Set<string> } | null = null;
 
   /** Show the fillet with the last radius and a focused radius box to type into. */
   private startFillet(make: (r: number) => SketchEntity[] | null): void {
     if (!make(memory.fillet)) return this.app.ui.toast(memory.corner === "chamfer" ? "Can't chamfer these (distance too big, parallel, or not two lines)" : "Can't fillet these (radius too big, parallel, or not curves meeting at a corner)");
     const widget = new DimWidget(this.app.view, {
+      numberOnly: true,
       value: memory.fillet,
       boxAt: "beyond",
       focus: true,
@@ -9441,8 +9473,10 @@ export class SketchTool implements Tool {
         onInput: (v) => {
           const expr = pending && isExpression(pending) ? pending : null;
           pending = null;
-          // A diameter replaces a radius dimension (and axis lengths the half-axes), never both.
-          const replaced: Record<string, string> = { diameter: "radius", dx: "rx", dy: "ry" };
+          // A diameter replaces a radius dimension (and axis lengths the half-axes), never both. (A radius replaces a
+          // diameter too: a circle sized by its diameter and then trimmed to an arc kept that size, and a radius typed
+          // into the arc's box was refused as a contradiction.)
+          const replaced: Record<string, string> = { diameter: "radius", radius: "diameter", dx: "rx", dy: "ry" };
           const base = this.constraints.filter((c) => !(c.type === "dim" && c.curves?.[0] === id && c.curves.length === 1 && c.prop === replaced[prop]));
           // Strict: a size the other constraints don't allow isn't taken.
           const next = setDim(base, id, prop, v, expr);

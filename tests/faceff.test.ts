@@ -5,7 +5,7 @@
 // joined to another body after, and refused on a face with a hole.
 import "./clock";
 import opencascade from "replicad-opencascadejs";
-import { getOC, measureVolume, setOC, type Shape3D } from "replicad";
+import { getOC, measureArea, measureVolume, setOC, type Shape3D } from "replicad";
 import { debugBodies, regenerate, shapeValid } from "../src/kernel/engine";
 import { arrangement, regionRef } from "../src/sketch/regions";
 import { faceCage } from "../src/freeform/faceGrid";
@@ -210,6 +210,26 @@ check("points moved sideways as well as up", !r.errors && !r.bad, `${r.errors}${
   const corner = l.cage.verts.some((p) => Math.abs(p[0] + l.ref.center[0] - 15) < 1e-6 && Math.abs(p[1] + l.ref.center[1] - 15) < 1e-6);
   r = await build([...L, ff(l.ref, l.cage, () => [0, 0, 3])]);
   check("an L's cage has a point on its inward corner; raised, the surface keeps to the L", corner && !r.errors && !r.bad && patches("L") === l.cage.faces.length, `${r.errors}${r.bad} corner ${corner}, ${patches("L")} patches`);
+}
+
+// The same L-shaped part at 30 mm and at 3 mm, its top raised the same: the same shape, a tenth the size. At 3 mm the
+// surface was drawn 0.05 mm in from the edge by the inward corner (a least distance in mm), and came out wavy, half a
+// percent more area. A step saved before keeps the way it had.
+{
+  const area = (id: string) => measureArea(debugBodies().get(id) as Shape3D);
+  const at = async (k: number, gen?: number) => {
+    const L = body("L", [{ id: "p", kind: "polyline", points: [[0, 0], [20, 0], [20, 5], [7, 5], [7, 15], [0, 15]].map((p) => p.map((x) => x * k)), closed: true }], 6 * k);
+    const l = faceOf((await build(L)).r, "L", [0, 0, 1], 5);
+    const bump = (v: Vec3): Vec3 => [0, 0, 5 * k * Math.max(0, 1 - Math.hypot(v[0] - 4 * k, v[1] - 4 * k) / (6 * k))];
+    const step = { ...ff(l.ref, l.cage, bump), ...(gen === undefined ? {} : { gen }) } as Feature;
+    const got = await build([...L, step]);
+    return { ...got, v: vol("L"), a: area("L") };
+  };
+  const big = await at(1);
+  const small = await at(0.1);
+  check("an L top raised at 30 mm and at 3 mm: the same shape, a tenth the size", !big.errors && !small.errors && !small.bad && Math.abs(small.a / (big.a * 0.01) - 1) < 1e-4 && Math.abs(small.v / (big.v * 0.001) - 1) < 1e-4, `${small.errors}${small.bad} area ratio ${small.a / (big.a * 0.01)}, volume ratio ${small.v / (big.v * 0.001)}`);
+  const old = await at(0.1, 3);
+  check("... the step saved before: built as it was", !old.errors && old.a / (big.a * 0.01) > 1.003, `${old.errors} area ratio ${old.a / (big.a * 0.01)}`);
 }
 
 process.exit(failed ? 1 : 0);

@@ -310,6 +310,22 @@ function appWith(features: any[]) {
   check("an image 40 x 30, its width set to w, w made 200: 200 x 150", near(a.width, 200) && near(a.height, 150), a);
 }
 
+// ---- A box that takes a number only, on a value an assistant set to follow a formula: the number typed replaces the
+// formula (kept, it put its own value back at the tick and at every change of the variable)
+{
+  const I = { id: "I", name: "Image 01", type: "image", plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, src: "data:image/png;base64,AAAA", width: 40, height: 30, opacity: 0.5, exprs: { opacity: "f" } };
+  const s = appWith([I]);
+  s.store.commit((d: any) => (d.variables = [{ name: "f", expr: "0.5" }]));
+  s.open(new ImageOp(s.app, s.store.find<any>("I")));
+  s.item("Fade %").onInput(20);
+  s.tick();
+  await s.settle();
+  const a = () => s.store.find<any>("I");
+  const ticked = a().opacity;
+  s.store.commit((d: any) => (d.variables = [{ name: "f", expr: "0.3" }]));
+  check("an image's see-through following f, Fade 20 typed: 80% solid at the tick and after f changes", near(ticked, 0.8) && near(a().opacity, 0.8) && !a().exprs?.opacity, { ticked, a: a() });
+}
+
 // ---- A reference image dragged, then a value typed: it stays where it was dragged, turned as it was
 {
   const I = { id: "I", name: "Image 01", type: "image", plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, src: "data:image/png;base64,AAAA", width: 40, height: 30, opacity: 1 };
@@ -848,6 +864,81 @@ function appWith(features: any[]) {
   s.tick();
   await s.settle();
   check("2 typed and the tick tapped at once: the round is put in", fillets() === 1 && s.store.doc.features.some((x: any) => x.type === "fillet" && x.radius === 2), s.store.doc.features.at(-1));
+}
+
+// ---- A sweep's end size and twist and a wrap's height typed with a variable: the box keeps the formula, the step
+// follows the variable, Undo takes it back, and a saved step with a plain number is left as it was
+{
+  const P = sketch("P", XY(0), [circle("c", 0, 0, 3)]);
+  const Q = sketch("Q", XZ(0), [line("l", [0, 0], [0, 40])]);
+  const W = { id: "W", name: "Sweep 01", type: "sweep", source: profile("P", P.entities), path: { kind: "sketch", sketch: "Q", entities: ["l"] }, mode: "auto", scale: 1, twist: 0 };
+  const S = sketch("S", YZ(0), [rect("r", -3, 5, 3, 10)]);
+  const s = appWith([P, Q, W, ...cylinder("C", 10, 20), S]);
+  const b = (await s.build()).bodies.find((x: any) => x.id === "C");
+  s.store.commit((d: any) => (d.variables = [{ name: "k", expr: "2" }, { name: "a", expr: "30deg" }, { name: "w", expr: "1mm" }]));
+  s.open(new SweepOp(s.app, s.store.find<any>("W").source, s.store.find<any>("W")));
+  for (const [box, e, v] of [["End size", "k / 4", 0.5], ["Twist", "a * 2", 60]] as const) {
+    s.item(box).onExpr(e);
+    s.item(box).onInput(v);
+  }
+  s.tick();
+  await s.settle();
+  const sw = () => s.store.find<any>("W");
+  check("a sweep's end size and twist typed k / 4 and a * 2: kept", sw().exprs?.scale === "k / 4" && sw().exprs?.twist === "a * 2", sw());
+  s.store.commit((d: any) => (d.variables = [{ name: "k", expr: "3" }, { name: "a", expr: "10deg" }, { name: "w", expr: "1mm" }]));
+  check("... k made 3, a 10: end size 0.75, twist 20", near(sw().scale, 0.75) && near(sw().twist, 20), sw());
+  s.store.undo();
+  check("... Undo: end size 0.5, twist 60 again", near(sw().scale, 0.5) && near(sw().twist, 60), sw());
+  const fi = b.faces.findIndex((f: any) => f.round && !f.round.hole);
+  const t: any = new WrapOp(s.app, profile("S", S.entities));
+  s.open(t);
+  t.slots[1].accept({ kind: "face", body: "C", face: fi, point: b.faces[fi].center });
+  t.update();
+  s.item("Height").onExpr("w * 2");
+  s.item("Height").onInput(2);
+  s.item("Sink in").onChange(true);
+  s.tick();
+  await s.settle();
+  const wr = () => s.store.features.find((f: any) => f.type === "wrap") as any;
+  check("a wrap's height typed w * 2, then sunk in: kept as -(w * 2)", wr()?.exprs?.height === "-(w * 2)" && near(wr().height, -2), wr());
+  s.store.commit((d: any) => (d.variables = [{ name: "k", expr: "3" }, { name: "a", expr: "10deg" }, { name: "w", expr: "1.5mm" }]));
+  check("... w made 1.5: sunk 3", near(wr().height, -3), wr());
+  {
+    // Sink in taken off and put on again three times: the formula keeps one pair of brackets.
+    const t2: any = new WrapOp(s.app, wr().source, wr());
+    s.open(t2);
+    const seen: string[] = [];
+    for (const v of [false, true, false, true, false, true]) {
+      s.item("Sink in").onChange(v);
+      seen.push(t2.feature.exprs?.height);
+    }
+    s.tick();
+    await s.settle();
+    check("... Sink in off and on three times: w * 2 and -(w * 2) each time, sunk 3", seen.join("|") === "w * 2|-(w * 2)|w * 2|-(w * 2)|w * 2|-(w * 2)" && wr().exprs?.height === "-(w * 2)" && near(wr().height, -3), seen);
+  }
+  const saved = JSON.parse(JSON.stringify(s.store.doc));
+  const again = appWith(saved.features);
+  again.store.doc.variables = saved.variables;
+  again.store.commit(() => {});
+  const wr2 = again.store.features.find((f: any) => f.type === "wrap") as any;
+  check("... saved and opened: still -(w * 2), sunk 3", wr2.exprs?.height === "-(w * 2)" && near(wr2.height, -3), wr2);
+  // A height whose own formula starts with a minus round brackets, -(p - q) (2 with p = 1, q = 3), not sunk: shown as
+  // typed, and Sink in sinks it. (Read as the minus of sinking in, it showed p - q and Sink in left it raised.)
+  s.store.commit((d: any) => {
+    d.variables = [...d.variables, { name: "p", expr: "1mm" }, { name: "q", expr: "3mm" }];
+    const w = d.features.find((f: any) => f.type === "wrap");
+    w.exprs = { height: "-(p - q)" };
+  });
+  s.open(new WrapOp(s.app, wr().source, wr()));
+  const shownH = s.item("Height").expr;
+  s.item("Sink in").onChange(true);
+  s.tick();
+  await s.settle();
+  check("a wrap's height -(p - q), not sunk: shown as typed, Sink in sinks it 2 deep", shownH === "-(p - q)" && wr().exprs?.height === "-(-(p - q))" && near(wr().height, -2), { shownH, w: wr() });
+  const old = appWith([P, Q, { ...W, scale: 0.6, twist: 45 }]);
+  old.store.commit(() => {});
+  const o = old.store.find<any>("W");
+  check("a sweep saved with a plain end size and twist: left as it was", o.scale === 0.6 && o.twist === 45 && !o.exprs, o);
 }
 
 done();

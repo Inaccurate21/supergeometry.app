@@ -8,12 +8,12 @@
 
 import { Vector3 } from "three";
 import type { FaceRef, PlaneDef, PlaneFeature, PlaneKind, Vec3 } from "../doc/types";
-import { add, cross, dot, len, norm, scale, sub, xDirFor } from "../geom";
+import { add, cross, dot, len, norm, scale, sub, toWorld, xDirFor } from "../geom";
 import { entityWorldPolylines } from "../sketch/curves";
 import type { PanelItem } from "../ui/ui";
 import type { PickHit } from "../view/viewport";
 import { FeatureOp, type Slot } from "./featureOp";
-import { planeSlot, pointSlot } from "./slots";
+import { circleAxis, planeSlot, pointSlot } from "./slots";
 import type { AppContext, Sel } from "./tool";
 
 /** A curve picked at a point: the point on it and its direction there. */
@@ -45,6 +45,21 @@ function nearestOnPolyline(pts: Vec3[], q: Vec3): { at: Vec3; tangent: Vec3 } | 
   return best && { at: best.at, tangent: best.tangent };
 }
 
+/**
+ * The point tapped on a round curve put on the circle itself, with the circle's own direction there. (The
+ * drawn lines are short straight pieces: a plane square to a cylinder's rim leaned up to 3 degrees off and stood a
+ * little inside the rim.)
+ */
+function onCircle(c: Vec3, axis: Vec3, r: number, near: { at: Vec3; tangent: Vec3 }, q: Vec3): { at: Vec3; tangent: Vec3 } {
+  const n = norm(axis);
+  const off = sub(q, c);
+  const flat = sub(off, scale(n, dot(off, n)));
+  if (!(len(flat) > 1e-12) || !(r > 0)) return near;
+  const out = norm(flat);
+  const t = norm(cross(n, out));
+  return { at: add(c, scale(out, r)), tangent: dot(t, near.tangent) < 0 ? scale(t, -1) : t };
+}
+
 /** A body edge or a sketch curve under a tap, as a curve picked at that point. */
 function curvePick(app: AppContext, hit: PickHit): CurvePick | null {
   if (hit.kind === "face") {
@@ -73,8 +88,12 @@ function curvePick(app: AppContext, hit: PickHit): CurvePick | null {
     if (!b || !g || !info) return null;
     const pts: Vec3[] = [];
     for (let i = g.start; i < g.start + g.count; i++) pts.push([b.edgePositions[i * 3], b.edgePositions[i * 3 + 1], b.edgePositions[i * 3 + 2]]);
-    const near = nearestOnPolyline(pts, hit.point);
+    let near = nearestOnPolyline(pts, hit.point);
     if (!near) return null;
+    if (info.type === "CIRCLE") {
+      const ax = circleAxis(info.start, info.mid, info.end, info.dir);
+      if (ax) near = onCircle(ax.origin, ax.dir, len(sub(info.start, ax.origin)), near, hit.point);
+    }
     // Straight when the middle lies on the line between the ends.
     const straight = len(sub(info.start, info.end)) > 1e-9 && Math.abs(len(sub(info.start, info.end)) - info.length) < info.length * 1e-4;
     return { ...near, line: straight ? [info.start, info.end] : undefined, length: info.length, sel: { kind: "edge", body: hit.body, edge: hit.edge } };
@@ -86,7 +105,12 @@ function curvePick(app: AppContext, hit: PickHit): CurvePick | null {
     // (Where the curve is in space: a spline with points off its plane is picked up there, and the plane put on it
     // is square to it there - it was put on the curve's shadow, off the curve and askew to it.)
     for (const pts of entityWorldPolylines(e, plane)) {
-      const near = nearestOnPolyline(pts, hit.point);
+      let near = nearestOnPolyline(pts, hit.point);
+      if (near && e.kind === "circle") near = onCircle(toWorld(plane, e.center), plane.normal, e.radius, near, hit.point);
+      else if (near && e.kind === "arc") {
+        const ax = circleAxis(toWorld(plane, e.a), toWorld(plane, e.m), toWorld(plane, e.b), plane.normal);
+        if (ax) near = onCircle(ax.origin, ax.dir, len(sub(toWorld(plane, e.a), ax.origin)), near, near.at);
+      }
       if (near) return { ...near, line: e.kind === "line" ? [pts[0], pts[pts.length - 1]] : undefined, length: lengthOf(pts), sel: { kind: "curve", sketch: hit.sketch, entity: hit.entity } };
     }
   }
@@ -149,7 +173,12 @@ export class ThreePointPlaneOp extends PlaneFromPicks {
     const [a, b, c] = this.pts;
     if (!a || !b || !c) return null;
     const n = cross(sub(b, a), sub(c, a));
-    if (len(n) < 1e-9 * Math.max(1, len(sub(b, a)) * len(sub(c, a)))) return null;
+    // (Held to how far apart the points are: three points a hundred-thousandth of a mm apart, not in a line, were
+    // refused as on one line.)
+    // (And past what rounding leaves of points far from the middle: three points in a line 0.0001 mm apart, 100 mm out,
+    // came out a plane turned any way.)
+    const far = Math.max(...[a, b, c].flatMap((p) => p.map(Math.abs)));
+    if (len(n) <= 1e-9 * len(sub(b, a)) * len(sub(c, a)) + 1e-14 * far * (len(sub(b, a)) + len(sub(c, a)))) return null;
     return { origin: a, normal: norm(n), xDir: norm(sub(b, a)) };
   }
   /** Round the three points: over their middle, half as big again as they are apart. */
@@ -226,6 +255,8 @@ export class EdgeAnglePlaneOp extends PlaneFromPicks {
     return [{ type: "number", label: "Angle", value: this.angle, kind: "angle", onInput: (v) => ((this.angle = v), this.sync(), this.update()) }];
   }
   protected hint(): string {
+    // (An edge standing square to the face: no way to turn about it from that face, and nothing said why.)
+    if (this.c?.line && this.ref && !this.make()) return "⚠ The edge stands square to that face, so there is no angle to turn from it - pick another face or plane";
     return "Tap a straight edge, then the face to measure the angle from, then type the angle.";
   }
 }

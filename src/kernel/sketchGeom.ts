@@ -26,18 +26,73 @@ import { arrangement, resolveRegion, resolveRegions, type Arrangement, type Loop
  * it were not in the body. Joined here, flat, by which
  * stretches of curve two picked regions share, there is nothing for the kernel to join.
  */
+/** What to do when a picked shape whose curves are all deleted is found as another one (steps of generation 4 on). */
+let goneWhenDeleted: (() => void) | undefined;
+export function picksGoneWhenDeleted(note: (() => void) | undefined): void {
+  goneWhenDeleted = note;
+}
+
+/**
+ * What to do when a picked shape is now cut into pieces by other curves and the step uses only some of them (steps of
+ * generation 4 on). (A lid drawn exactly over a box's rim: the box made longer, the rim's outline crossed the lid's
+ * rectangle, and the lid came out 5 mm narrower with no word.)
+ */
+let partlyUsed: (() => void) | undefined;
+export function picksPartlyUsed(note: (() => void) | undefined): void {
+  partlyUsed = note;
+}
+
+/** Whether the curves a pick was outlined by, on their own, still close round a shape outlined by them all. */
+function stillMade(entities: SketchEntity[], ref: RegionRef): boolean {
+  const own = resolveRegion(arrangement(entities.filter((e) => ref.k!.includes(e.id))), ref);
+  return !!own && [...own.curves].sort().join(",") === [...ref.k!].sort().join(",");
+}
+
+/** Words for a curve among `ids` whose size has come out at 0 or below (a value worked out from variables), or null. */
+function noSize(entities: SketchEntity[], ids: Iterable<string>): string | null {
+  const want = new Set(ids);
+  for (const e of entities) {
+    if (!want.has(e.id)) continue;
+    const bad: [string, string, number] | null =
+      e.kind === "circle" ? ["circle", "radius", e.radius]
+      : e.kind === "polygon" ? ["polygon", "size", e.radius]
+      : e.kind === "rect" ? (!(e.w > 0) ? ["rectangle", "width", e.w] : ["rectangle", "height", e.h])
+      : e.kind === "ellipse" ? (!(e.rx > 0) ? ["ellipse", "width", e.rx] : ["ellipse", "height", e.ry])
+      : null;
+    if (bad && !(bad[2] > 0)) return `${bad[0] === "ellipse" ? "An" : "A"} ${bad[0]}'s ${bad[1]} in its sketch has come out at ${Math.round(bad[2] * 1000) / 1000} mm: a size must be more than 0 - check that value, or the variables it is worked out from`;
+  }
+  return null;
+}
+
 export function regionFaces(entities: SketchEntity[], plane: PlaneDef, refs: RegionRef[]): Face[] {
   const arr = arrangement(entities);
   // (A shape now in pieces - a new outline across it - is all its pieces: see resolveRegions.)
+  let changed = false;
   const regions = refs.flatMap((ref) => {
-    const r = resolveRegions(arr, ref);
+    // (A shape deleted and another used in its place is said as that, not as a shape cut into pieces as well.)
+    let replaced = false;
+    const r = resolveRegions(arr, ref, goneWhenDeleted && (() => ((replaced = true), goneWhenDeleted!())));
+    // (A circle or ellipse whose size a variable took below 0, or a shape gone because its size came to 0 or below: said as
+    // that, not as a shape gone, or as the engine given something of no size by the step that uses it.)
+    const bad = r.length ? noSize(entities.filter((e) => e.kind === "circle" || e.kind === "ellipse"), r.flatMap((x) => [...x.curves])) : noSize(entities, ref.k ?? []);
+    if (bad) throw new Error(bad);
     if (!r.length) throw new Error("A profile it used no longer exists in its sketch");
+    // (Only where the picked curves on their own still make the shape picked: a corner rounded, bevelled or notched
+    // into the outline afterwards changes its curves and makes it a little smaller, and is not a shape cut in pieces.)
+    if (!replaced && r.length === 1 && ref.k?.length && [...r[0].curves].sort().join(",") !== [...ref.k].sort().join(",") && stillMade(entities, ref)) changed = true;
     return r;
   });
+  // Outlined by other curves now, and less than it was: two picks now found as one piece, or the pieces taken
+  // together smaller than the shapes picked.
+  if (partlyUsed && changed) {
+    const taken = [...new Set(regions)];
+    const was = refs.reduce((t, ref) => t + ref.a, 0);
+    if (taken.length < refs.length || taken.reduce((t, r) => t + r.area, 0) < was * (1 - 1e-3)) partlyUsed();
+  }
   return outlinesOf(arr, [...new Set(regions)]).map(({ outer, holes }) => {
     const face = makeFace(loopWire(arr, outer, plane));
     // addHolesInFace orients hole wires correctly (makeFace's holes arg does not).
-    return holes.length ? addHolesInFace(face, holes.map((h) => loopWire(arr, h, plane))) : face;
+    return holes.length ? addHolesInFace(face, holes.map((h) => holeWire(arr, h, plane))) : face;
   });
 }
 
@@ -142,7 +197,7 @@ function outlinesOf(arr: Arrangement, regions: Region[]): { outer: Loop; holes: 
 /** Outer wire of a region (for sweeps/lofts that need a wire). */
 export function regionWire(entities: SketchEntity[], plane: PlaneDef, ref: RegionRef): Wire {
   const arr = arrangement(entities);
-  const r = resolveRegion(arr, ref);
+  const r = resolveRegion(arr, ref, goneWhenDeleted);
   if (!r) throw new Error("A profile it used no longer exists in its sketch");
   return loopWire(arr, r.outer, plane);
 }
@@ -150,7 +205,7 @@ export function regionWire(entities: SketchEntity[], plane: PlaneDef, ref: Regio
 /** The outlines of a region's holes (for sweeps that make the outer wire's body and cut these out). */
 export function regionHoleWires(entities: SketchEntity[], plane: PlaneDef, ref: RegionRef): Wire[] {
   const arr = arrangement(entities);
-  const r = resolveRegion(arr, ref);
+  const r = resolveRegion(arr, ref, goneWhenDeleted);
   if (!r) throw new Error("A profile it used no longer exists in its sketch");
   return r.holes.map((h) => loopWire(arr, h, plane));
 }
@@ -160,7 +215,7 @@ export function entitiesWire(entities: SketchEntity[], ids: string[], plane: Pla
   const edges: Edge[] = [];
   for (const id of ids) {
     const e = entities.find((x) => x.id === id);
-    if (!e) throw new Error("A path curve was deleted");
+    if (!e) throw new Error("A curve of its path was deleted - open this step and pick its path again, or Undo");
     // A spline with points off the plane: through space, as it is drawn.
     const high = splineHeightSamples(e);
     if (high) {
@@ -463,6 +518,10 @@ function exactSpline(p: Prim, t0: number, t1: number, plane: PlaneDef, a?: Vec2,
         curve.RemoveKnot(curve.FirstUKnotIndex(), 2, tol);
         const k0 = curve.FirstUKnotIndex();
         curve.SetOrigin((curve.Knot(k0) + curve.Knot(k0 + 1)) / 2, 1e-9);
+        // Then an open curve again, its ends meeting there, for the outline of a hole: kept periodic, the kernel's cut
+        // through a letter's holes broke the engine down now and then (an 8 in Oswald at 1 mm beside a G). From
+        // version 4. (Only holes: an outline made an open curve could not be tapered, drafted or swept as before.)
+        if (!periodicSeams && inHole) curve.SetNotPeriodic();
       } catch {
         // (stays as it was)
       }
@@ -480,6 +539,22 @@ function exactSpline(p: Prim, t0: number, t1: number, plane: PlaneDef, a?: Vec2,
     arr.delete();
     knots.delete();
     mults.delete();
+  }
+}
+
+/** Whole closed splines kept periodic, as steps made before version 4 had them (see exactSpline). */
+let periodicSeams = false;
+export function closedSplinesAsBefore(on: boolean): void {
+  periodicSeams = on;
+}
+/** While the outline of a shape's hole is made (see regionFaces). */
+let inHole = false;
+function holeWire(arr: Arrangement, loop: Loop, plane: PlaneDef): Wire {
+  inHole = true;
+  try {
+    return loopWire(arr, loop, plane);
+  } finally {
+    inHole = false;
   }
 }
 

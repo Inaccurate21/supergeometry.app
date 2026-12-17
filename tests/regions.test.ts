@@ -177,5 +177,15 @@ for (const [name, es, expected] of cases) {
   ok = !!old && Math.abs(old.area - 72.0554) < 1e-3 && old.centroid[1] < 0;
   if (!ok) failed++;
   console.log(ok ? "ok  " : "FAIL", "a pick saved before, the middle of three circles, one moved: found as before", old?.area, old?.centroid);
+  // A small circle across a round face's edge, the half inside picked; the face then made bigger, so the circle lies
+  // inside it. The circle is found, not the face round it (the knob's whole bottom was cut away).
+  {
+    const was = arrangement([C("bnd", 0, 0, 15), C("c", 15, 0, 1.2)]);
+    const lens = regionRef(was.regions.find((r) => r.area < 3 && r.centroid[0] < 15)!);
+    const got2 = resolveRegion(arrangement([C("bnd", 0, 0, 17), C("c", 15, 0, 1.2)]), lens);
+    ok = !!got2 && Math.abs(got2.area - Math.PI * 1.44) < 0.05;
+    if (!ok) failed++;
+    console.log(ok ? "ok  " : "FAIL", "half a circle across a round edge, the edge moved out past it: the circle, not the face round it", got2?.area);
+  }
 }
 process.exit(failed ? 1 : 0);

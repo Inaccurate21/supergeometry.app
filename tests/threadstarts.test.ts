@@ -62,5 +62,10 @@ for (const [n, same] of [[1, false], [2, false], [4, true]] as const) {
 {
   const r = await after([...neck, thread(99)]);
   check("a silly count of starts is taken as 8, or said in plain words", !r.errors.length ? health(B("neck")).healthy : !/null|undefined|memory|exception/i.test(r.errors.join()), r.errors.join("; "));
+  // Taken as 8 with a word (there was none); a count that is not whole refused in words (it was rounded).
+  const said = (r.r.notes ?? []).map((n) => n.message).join();
+  check("99 starts: 8 used, and said", /at most 8 starts, so 8 were used \(99 were asked for\)/.test(said), said || r.errors.join());
+  const half = await after([...neck, thread(2.5, { gen: 4 })]);
+  check("2.5 starts: refused, a whole number asked for", /number of starts must be a whole number \(it is 2\.5\)/.test(half.errors.join()), half.errors.join());
 }
 done();

@@ -1623,11 +1623,12 @@ export class UI {
     if (f.expr) input.classList.add("has-expr");
     const apply = () => {
       const v = evaluate(input.value, kind === "length" ? "length" : kind === "angle" ? "angle" : "number");
-      const ok = v !== null && (f.min === undefined || v >= f.min);
+      // Text with a variable name stays an expression (parametric); plain numbers don't. A box whose step cannot keep
+      // a formula takes none: it was made the number it came to, and changing the variable left it behind.
+      const isExpr = isExpression(input.value);
+      const ok = v !== null && (f.min === undefined || v >= f.min) && (!isExpr || !!f.onExpr);
       input.classList.toggle("invalid", !ok);
       if (!ok) return;
-      // Text with a variable name stays an expression (parametric); plain numbers don't.
-      const isExpr = isExpression(input.value);
       input.classList.toggle("has-expr", isExpr);
       // Key by key into this box: one undo step for the value typed.
       mergingCommits(input, () => {
@@ -1650,6 +1651,7 @@ export class UI {
         if (typed && input.classList.contains("invalid")) {
           const text = input.value.trim();
           const v = evaluate(text, kind === "length" ? "length" : kind === "angle" ? "angle" : "number");
+          if (v !== null && isExpression(text) && !f.onExpr) return this.toast(`${f.label}: this box takes a number only`);
           return this.toast(v !== null && f.min !== undefined && v < f.min ? `${f.label}: at least ${shown(f.min, kind)}` : text ? `${f.label}: "${text}" is not a value - type a number, a formula or a variable` : `${f.label}: type a value first`);
         }
         if (spec.enterApplies) selectAll(input);
@@ -2378,8 +2380,9 @@ const LEFT = ["isolate", "measure", "autoSizes", "section", "selFilter", "varLis
 
 /** Does the text use a variable (a name that isn't a unit suffix)? */
 export function isExpression(text: string): boolean {
-  // A variable name in it; units, pi and sqrt(...)-style functions alone are just a number.
-  return /[a-z_]/i.test(text.replace(/(\d|\))\s*(mm|cm|m|in|ft|deg)\b/gi, "$1").replace(/\b(sqrt|abs|sin|cos|tan|asin|acos|atan|floor|ceil|round|min|max)\s*\(|\bpi\b/gi, "("));
+  // A variable name in it; units, pi and sqrt(...)-style functions alone are just a number, and so is one written with
+  // an exponent (1e3, 2.5E-1: a box that takes a number only refused them).
+  return /[a-z_]/i.test(text.replace(/(\d|\d\.)e[+-]?\d/gi, "$1*1").replace(/(\d|\))\s*(mm|cm|m|in|ft|deg)\b/gi, "$1").replace(/\b(sqrt|abs|sin|cos|tan|asin|acos|atan|floor|ceil|round|min|max)\s*\(|\bpi\b/gi, "("));
 }
 
 function unitScale(): number {

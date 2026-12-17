@@ -423,6 +423,18 @@ function residuals(c: SketchConstraint, get: Lookup): number[] {
       const r2 = roundOf(e2);
       const line = e1.kind === "line" ? e1 : e2.kind === "line" ? e2 : null;
       const round = r1 ?? r2;
+      // Joined end to end (see tangentAt): the arc's radius at that end square to the line, or the two centres in
+      // line with it.
+      const at = tangentAt.get(c);
+      const p = at && P(at);
+      if (p && line && round) {
+        const u = unit([line.b[0] - line.a[0], line.b[1] - line.a[1]]);
+        return [(p[0] - round.c[0]) * u[0] + (p[1] - round.c[1]) * u[1]];
+      }
+      if (p && r1 && r2) {
+        const u = unit([p[0] - r1.c[0], p[1] - r1.c[1]]);
+        return [u[0] * (p[1] - r2.c[1]) - u[1] * (p[0] - r2.c[0])];
+      }
       if (line && round) return [distPointLine(round.c, line.a, line.b) - round.r];
       if (r1 && r2) {
         const d = Math.hypot(r1.c[0] - r2.c[0], r1.c[1] - r2.c[1]);
@@ -718,6 +730,12 @@ export interface SolveOptions {
   fixed?: Set<string>;
   /** Time it may take (ms); past it, what it has is the answer (and likely not met). */
   budget?: number;
+  /**
+   * A saved sketch opened or built again, not edited: met as the solver of earlier versions measured it counts as met,
+   * so it is kept exactly as saved. (A path whose tangent joins an earlier version left a hair off was made exact on
+   * opening, moving points by up to 0.001 mm and changing the part a little. Edited, it is made exact.)
+   */
+  kept?: boolean;
 }
 
 export interface SolveResult {
@@ -789,8 +807,87 @@ export function solve(entities: SketchEntity[], constraints: SketchConstraint[],
   return { entities: entities.map((e) => byId.get(e.id) ?? e), error, ok };
 }
 
+/**
+ * Tangent constraints whose two curves are also joined end to end (a Coincident on an end of each), while a group is
+ * being solved: the end each is measured at (see residuals).
+ */
+const tangentAt = new Map<SketchConstraint, PointRef>();
+
 function solveGroup(entities: SketchEntity[], live: SketchConstraint[], opts: SolveOptions): SolveResult {
   if (!live.length && !opts.drag?.length) return { entities, error: 0, ok: true };
+  const moves = (id: string) => !opts.fixed?.has(id) && (live.some((c) => refsOf(c).includes(id)) || !!opts.drag?.some((d) => d.ref.e === id));
+  const scale = Math.max(1, ...entities.filter((e) => moves(e.id)).flatMap((e) => params(e).map(Math.abs)));
+  // A line or arc tangent to an arc it is joined to end to end: measured at that end, as the turn between the two
+  // there. As the gap between the line and the circle, it grows only with the square of that turn, so the solver
+  // stopped short: a hook's bend was left 0.0006 mm off its line and every later solve moved it again.
+  const joins = (ents: SketchEntity[]) => {
+    const byId = new Map(ents.map((e) => [e.id, e]));
+    const out = new Map<SketchConstraint, PointRef>();
+    for (const c of live) {
+      if (c.type !== "tangent" || c.curves?.length !== 2) continue;
+      const [e1, e2] = c.curves.map((id) => byId.get(id));
+      if (!e1 || !e2 || !((e1.kind === "line" || e1.kind === "arc") && e2.kind === "arc") && !(e1.kind === "arc" && e2.kind === "line")) continue;
+      const end = (p: PointRef | undefined, e: SketchEntity) => !!p && p.e === e.id && (p.p === "a" || p.p === "b");
+      const k = live.find((k) => k.type === "coincident" && k.pts?.length === 2 && ((end(k.pts[0], e1) && end(k.pts[1], e2)) || (end(k.pts[0], e2) && end(k.pts[1], e1))));
+      if (!k) continue;
+      const at = k.pts!.find((p) => byId.get(p.e)?.kind === "arc")!;
+      if (e1.kind === "arc" && e2.kind === "arc" && c.inner !== undefined) {
+        // (Two arcs: only kept the way round they were put on, one inside the other or not.)
+        const p = pointOf(byId.get(at.e)!, at.p);
+        const [r1, r2] = [roundOf(e1), roundOf(e2)];
+        if (!p || !r1 || !r2 || (p[0] - r1.c[0]) * (p[0] - r2.c[0]) + (p[1] - r1.c[1]) * (p[1] - r2.c[1]) > 0 !== c.inner) continue;
+      }
+      out.set(c, at);
+    }
+    return out;
+  };
+  const exact = (ents: SketchEntity[], j: Map<SketchConstraint, PointRef>) => {
+    for (const [c, at] of j) tangentAt.set(c, at);
+    try {
+      return constraintError(ents, live);
+    } finally {
+      tangentAt.clear();
+    }
+  };
+  // Met already: left exactly as it is. Solved again, the numbers moved in their last digits every time (a tangent
+  // line and arc crept a millionth of a mm per solve), so Undo, Redo and opening the project changed the sketch.
+  // (Joined tangents measured by their turn: by the gap alone, a line meeting an arc a quarter of a degree off
+  // its tangent counted as met in a sketch some 60 mm across, and the kink stayed.)
+  if (!opts.drag?.length) {
+    const e0 = constraintError(entities, live);
+    if (e0 < 1e-6 * scale && (opts.kept || exact(entities, joins(entities)) < 1e-6 * scale)) return { entities, error: e0, ok: true };
+  }
+  const r = solveGroupNow(entities, live, opts);
+  if (!r.ok) return r;
+  // Then the joined tangents made exact, from that answer. (Measured so from the start, the solver found its way
+  // to joins folded back on themselves: a slot given a bigger end round came out with two spikes, or was refused.)
+  const j = joins(r.entities);
+  if (!j.size || exact(r.entities, j) < 1e-10 * scale) return r;
+  // (Not from an arc squeezed to a point: Tangent says nothing about one, and made round again it slipped past the
+  // check that no curve vanishes. A slot's end round made small again came out a speck with a spike.)
+  const round = new Map(r.entities.map((e) => [e.id, e]));
+  if ([...j.keys()].some((c) => c.curves!.some((id) => round.get(id)?.kind === "arc" && !roundOf(round.get(id)!)))) return r;
+  for (const [c, at] of j) tangentAt.set(c, at);
+  let p: SolveResult;
+  try {
+    p = solveGroupNow(r.entities, live, { ...opts, drag: undefined });
+  } finally {
+    tangentAt.clear();
+  }
+  const error = constraintError(p.entities, live);
+  // (Nor one that makes a curve much bigger or smaller: an arc squeezed to a speck, blown up to a speck a little
+  // bigger, slipped past the check that no curve vanishes.)
+  const near = p.entities.every((e) => {
+    const [a, b] = [curveSize(round.get(e.id) ?? e), curveSize(e)];
+    return b <= 2 * a && a <= 2 * b;
+  });
+  if (error < 1e-6 * scale && exact(p.entities, j) < 1e-6 * scale && near && sameTurns(turnsOf(round, live), turnsOf(new Map(p.entities.map((e) => [e.id, e])), live))) return { ...p, error, ok: true };
+  // (Not to be had: met only by the gap, a join kinked by a fifth of a degree. A slot's end round typed 1% bigger
+  // while the far end was held was taken so, the other side of the slot left crooked.)
+  return exact(r.entities, j) < 1e-6 * scale ? r : { ...r, ok: false };
+}
+
+function solveGroupNow(entities: SketchEntity[], live: SketchConstraint[], opts: SolveOptions): SolveResult {
   // Only entities that take part move; everything else is left as is.
   const involved = new Set<string>(live.flatMap(refsOf));
   for (const d of opts.drag ?? []) involved.add(d.ref.e);

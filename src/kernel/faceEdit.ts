@@ -10,7 +10,7 @@ import { assembleWire, basicFaceExtrusion, getOC, loft, makeFace, makeBSplineApp
 import { measureVolume, quickVolume } from "./ocFree";
 import type { PlaneDef, Vec3 } from "../doc/types";
 import { add, cross, dist, dot, len, norm, scale, sub, xDirFor } from "../geom";
-import { shapeValid, subShapes, validNow } from "./health";
+import { deepCopy, openEdges, shapeValid, subShapes, validNow } from "./health";
 import { faceTriangles } from "./meshing";
 import { borderPieces, borderThrough, boundaryEdges, limitPoints, subdivide, type Cage } from "../freeform/cage";
 import { cageToShape } from "./freeform";
@@ -406,7 +406,7 @@ function regionAround(body: Shape3D, F: Face, nb: Face[], q: Vec3, L: number, pa
  * The face made a smooth surface through `points` (absolute), its own edges
  * kept: the rest of the body is untouched and closes round it again.
  */
-export function freeformFace(body: Shape3D, F: Face, points: Vec3[]): Shape3D {
+export function freeformFace(body: Shape3D, F: Face, points: Vec3[], rel = false): Shape3D {
   const oc = getOC();
   const ex = new oc.TopExp_Explorer(F.wrapped, oc.TopAbs_ShapeEnum.TopAbs_WIRE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
   let wires = 0;
@@ -417,7 +417,7 @@ export function freeformFace(body: Shape3D, F: Face, points: Vec3[]): Shape3D {
   // always follow an outline with inward corners (an L): then 3.
   for (const degree of [2, 3]) {
     try {
-      const solid = filledFace(body, F, points, degree);
+      const solid = filledFace(body, F, points, degree, rel);
       if (validNow(solid.wrapped)) return solid;
     } catch {
       // the next degree
@@ -434,8 +434,8 @@ export function freeformFace(body: Shape3D, F: Face, points: Vec3[]): Shape3D {
  * from before its border followed the face's corners) or the body doesn't
  * close round the new surface - the fitted way is tried then.
  */
-export function sheetFace(body: Shape3D, F: Face, cage: Cage): Shape3D {
-  return sheetFaces(body, [F], cage, norm(F.normalAt().toTuple() as Vec3));
+export function sheetFace(body: Shape3D, F: Face, cage: Cage, rel = false): Shape3D {
+  return sheetFaces(body, [F], cage, norm(F.normalAt().toTuple() as Vec3), rel);
 }
 
 /**
@@ -443,7 +443,7 @@ export function sheetFace(body: Shape3D, F: Face, cage: Cage): Shape3D {
  * border on their outer edges, the edges between them gone. `n`: the way they
  * face together (the middle of their normals).
  */
-export function sheetFaces(body: Shape3D, Fs: Face[], cage: Cage, n: Vec3): Shape3D {
+export function sheetFaces(body: Shape3D, Fs: Face[], cage: Cage, n: Vec3, rel = false): Shape3D {
   const oc = getOC();
   for (const F of Fs) {
     const ex = new oc.TopExp_Explorer(F.wrapped, oc.TopAbs_ShapeEnum.TopAbs_WIRE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
@@ -453,8 +453,12 @@ export function sheetFaces(body: Shape3D, Fs: Face[], cage: Cage, n: Vec3): Shap
     if (wires !== 1) throw new Error("Faces with holes in them can't be made freeform yet");
   }
   const size = Math.sqrt(Fs.reduce((a, F) => a + measureArea(F), 0));
+  // (`rel`, in steps made from now on: every distance below goes by the face's size alone. Each had a least size in
+  // mm too, which on a face a few mm across was far bigger than the rest: the surface was drawn 0.05 mm in from the
+  // edge by an inward corner, and a 3 mm part's face came out wavy, unlike the same part at 30 mm.)
+  const least = (mm: number) => (rel ? 0 : mm);
   // (Over several faces the border bends round their corners: it follows the edge a hair less closely.)
-  const tol = Math.max(5e-3, size * (Fs.length > 1 ? 3e-3 : 1e-3));
+  const tol = Math.max(least(5e-3), size * (Fs.length > 1 ? 3e-3 : 1e-3));
   // The faces' outer edge, finely (a round edge as short straight pieces) - not the edges between them.
   const between = (e: Face["edges"][number]) => Fs.filter((F) => F.edges.some((x) => x.isSame(e))).length > 1;
   const outer = Fs.flatMap((F) => F.edges).filter((e) => !between(e));
@@ -483,7 +487,7 @@ export function sheetFaces(body: Shape3D, Fs: Face[], cage: Cage, n: Vec3): Shap
   const verts = cage.verts.map((v, i) => {
     if (!borderVerts.has(i)) return v;
     const hit = nearest(v, edge);
-    if (hit.d > Math.max(0.2, size * 0.02)) throw new Error("border off the edge");
+    if (hit.d > Math.max(least(0.2), size * 0.02)) throw new Error("border off the edge");
     return hit.at;
   });
   const through = borderThrough({ verts, faces: cage.faces });
@@ -516,9 +520,9 @@ export function sheetFaces(body: Shape3D, Fs: Face[], cage: Cage, n: Vec3): Shap
     if (also) continue;
     const h = dot(sub(q, edge[0][0]), n);
     const hit = nearest(sub(q, scale(n, h)), edge);
-    if (hit.d > Math.max(0.5, size * 0.04)) throw new Error("spills over the edge");
+    if (hit.d > Math.max(least(0.5), size * 0.04)) throw new Error("spills over the edge");
     // (A little inside the edge, not on it: the surface between the points mustn't touch the wall below.)
-    if (hit.d > tol / 4) s.points[k] = add(add(hit.at, scale(norm(sub(hit.at, sub(q, scale(n, h)))), Math.max(0.05, size * 0.004))), scale(n, h));
+    if (hit.d > tol / 4) s.points[k] = add(add(hit.at, scale(norm(sub(hit.at, sub(q, scale(n, h)))), Math.max(least(0.05), size * 0.004))), scale(n, h));
   }
   const rim = edge;
   const sheet = cageToShape(through.cage, 3, undefined, s);
@@ -526,7 +530,7 @@ export function sheetFaces(body: Shape3D, Fs: Face[], cage: Cage, n: Vec3): Shap
   const sew = new oc.BRepBuilderAPI_Sewing(tol, true, true, true, false);
   try {
     const others = body.faces.filter((f) => !Fs.some((F) => f.isSame(F)));
-    meetsOnlyAt(sheet.wrapped, others, rim, size);
+    meetsOnlyAt(sheet.wrapped, others, rim, size, rel);
     for (const f of others) sew.Add(f.wrapped);
     for (const f of sheet.faces) sew.Add(f.wrapped);
     sew.Perform(progress);
@@ -551,7 +555,7 @@ export function sheetFaces(body: Shape3D, Fs: Face[], cage: Cage, n: Vec3): Shap
  * edges (`rim`): a point pushed through the far side passes the body's
  * checks, but crosses itself. Throws when it meets it anywhere else.
  */
-function meetsOnlyAt(surface: unknown, others: Face[], rim: [Vec3, Vec3][], size: number): void {
+function meetsOnlyAt(surface: unknown, others: Face[], rim: [Vec3, Vec3][], size: number, rel = false): void {
   const away = (p: Vec3) => {
     let d = Infinity;
     for (const [a, b] of rim) {
@@ -574,7 +578,7 @@ function meetsOnlyAt(surface: unknown, others: Face[], rim: [Vec3, Vec3][], size
         for (const e of "edges" in cut ? cut.edges : [])
           for (const t of [0.25, 0.5, 0.75]) {
             const p = e.pointAt(t).toTuple() as Vec3;
-            if (away(p) > Math.max(0.05, size * 0.01)) throw new Error("crosses");
+            if (away(p) > Math.max(rel ? 0 : 0.05, size * 0.01)) throw new Error("crosses");
           }
       } finally {
         sec.delete();
@@ -585,11 +589,13 @@ function meetsOnlyAt(surface: unknown, others: Face[], rim: [Vec3, Vec3][], size
   }
 }
 
-function filledFace(body: Shape3D, F: Face, points: Vec3[], degree: number): Shape3D {
+function filledFace(body: Shape3D, F: Face, points: Vec3[], degree: number, rel = false): Shape3D {
   const oc = getOC();
-  const fill = new oc.BRepOffsetAPI_MakeFilling(degree, 15, 2, false, 1e-5, 1e-4, 0.01, 0.1, 8, 9);
+  // (`rel`: how closely the surface keeps to the edges goes by the face's size, as on a face about 30 mm across.)
+  const close = rel ? Math.sqrt(measureArea(F)) * 3e-6 : 1e-4;
+  const fill = new oc.BRepOffsetAPI_MakeFilling(degree, 15, 2, false, 1e-5, close, 0.01, 0.1, 8, 9);
   const progress = new oc.Message_ProgressRange();
-  const sew = new oc.BRepBuilderAPI_Sewing(1e-4, true, true, true, false);
+  const sew = new oc.BRepBuilderAPI_Sewing(close, true, true, true, false);
   try {
     for (const e of F.edges) fill.Add(e.wrapped, oc.GeomAbs_Shape.GeomAbs_C0, true);
     for (const p of points) {
@@ -616,7 +622,7 @@ function filledFace(body: Shape3D, F: Face, points: Vec3[], degree: number): Sha
         for (const e of "edges" in cut ? cut.edges : [])
           for (const t of [0.25, 0.5, 0.75]) {
             const p = e.pointAt(t).toTuple() as Vec3;
-            if (Math.min(...rim.map((q) => dist(p, q))) > Math.max(0.05, size * 0.01)) throw new Error("crosses");
+            if (Math.min(...rim.map((q) => dist(p, q))) > Math.max(rel ? 0 : 0.05, size * 0.01)) throw new Error("crosses");
           }
       } finally {
         sec.delete();
@@ -2040,10 +2046,84 @@ function takeOffBlend(body: Shape3D, F: Face): Shape3D {
  * `size`: how big the body is, when known (the result of a join is about as
  * big as what was joined) - boxing every result again was slow on big bodies.
  */
+/**
+ * The edges between two round faces of one cylinder whose surfaces run opposite ways along the axis (a rod joined
+ * onto a rod of its own size drawn from the far end, back over it). The kernel's merge of two such faces made a face
+ * that was too small and spoiled the body it came from as well: the join came out short by most of a rod and torn
+ * open. The same with one of them mirrored (its surface turned the other way round the axis). Then they are left as two faces. (Merged rightly, as they mostly are, they stay merged: saved parts keep
+ * their faces.)
+ */
+function opposedRounds(body: Shape3D): Edge["wrapped"][] {
+  const oc = getOC();
+  const rounds: { f: Face; c: Vec3; a: Vec3; r: number; direct: boolean }[] = [];
+  for (const f of body.faces) {
+    if (f.geomType !== "CYLINDRE") continue;
+    const ad = new oc.BRepAdaptor_Surface(f.wrapped, true);
+    const cy = ad.Cylinder();
+    const pos = cy.Position();
+    const loc = pos.Location(), d = pos.Direction();
+    rounds.push({ f, c: [loc.X(), loc.Y(), loc.Z()], a: [d.X(), d.Y(), d.Z()], r: cy.Radius(), direct: pos.Direct() });
+    for (const h of [d, loc, pos, cy, ad]) h.delete();
+  }
+  const out: Edge["wrapped"][] = [];
+  if (rounds.length < 2) return out;
+  const size = sizeOf(body);
+  for (let i = 0; i < rounds.length; i++)
+    for (let j = i + 1; j < rounds.length; j++) {
+      const p = rounds[i], q = rounds[j];
+      // (Or turned the other way round the axis: a half rod joined to its mirror image came out a third of the rod.)
+      const k = dot(p.a, q.a);
+      if (Math.abs(p.r - q.r) > size * 1e-7 || Math.abs(k) < 1 - 1e-9 || (k > 0 && p.direct === q.direct)) continue;
+      const off = sub(q.c, p.c);
+      if (len(sub(off, scale(p.a, dot(off, p.a)))) > size * 1e-7) continue;
+      for (const e of p.f.edges) if (q.f.edges.some((g) => g.isSame(e))) out.push(e.wrapped);
+    }
+  return out;
+}
+
+/**
+ * Whether a round face of `b` lies on the same cylinder as one of `a` (same axis line, same radius): a join or cut of
+ * the two may merge them, the way that can go wrong (see opposedRounds).
+ */
+export function roundsMeet(a: Shape3D, b: Shape3D): boolean {
+  const oc = getOC();
+  const rounds = (s: Shape3D) => {
+    const out: { c: Vec3; a: Vec3; r: number }[] = [];
+    for (const f of s.faces) {
+      if (f.geomType !== "CYLINDRE") continue;
+      const ad = new oc.BRepAdaptor_Surface(f.wrapped, true);
+      const cy = ad.Cylinder();
+      const pos = cy.Position();
+      const loc = pos.Location(), d = pos.Direction();
+      out.push({ c: [loc.X(), loc.Y(), loc.Z()], a: [d.X(), d.Y(), d.Z()], r: cy.Radius() });
+      for (const h of [d, loc, pos, cy, ad]) h.delete();
+    }
+    return out;
+  };
+  const rb = rounds(b);
+  if (!rb.length) return false;
+  const ra = rounds(a);
+  const size = Math.max(sizeOf(a), sizeOf(b));
+  return ra.some((p) => rb.some((q) => Math.abs(p.r - q.r) <= size * 1e-7 && Math.abs(dot(p.a, q.a)) >= 1 - 1e-9 && len(sub(sub(q.c, p.c), scale(p.a, dot(sub(q.c, p.c), p.a)))) <= size * 1e-7));
+}
+
 export function unify(body: Shape3D, size?: number, loose?: { linear: number; angular: number }): Shape3D {
+  if (!opposedRounds(body).length) return unifyOnce(body, size, loose, false);
+  // (The merge spoils the shape it is given: a copy kept to start again from.)
+  const spare = deepCopy(body);
+  const v0 = quickVolume(body);
+  const out = unifyOnce(body, size, loose, false);
+  // (Given back unmerged, the merge refused as broken: the shape may be spoiled all the same, its volume as measured
+  // before. A half rod joined to its mirror image came out a third of the rod, said to be sound.)
+  if (out !== body && Math.abs(quickVolume(out) - v0) <= Math.abs(v0) * 1e-3 && openEdges(out).length <= openEdges(spare).length && (shapeValid(out) || !shapeValid(spare))) return out;
+  return unifyOnce(spare, size, loose, true);
+}
+
+function unifyOnce(body: Shape3D, size: number | undefined, loose: { linear: number; angular: number } | undefined, keepRounds: boolean): Shape3D {
   const oc = getOC();
   const u = new oc.ShapeUpgrade_UnifySameDomain(body.wrapped, true, true, false);
   try {
+    if (keepRounds) for (const e of opposedRounds(body)) u.KeepShape(e);
     // Surfaces rebuilt from samples match the originals only to ~1e-9 relative. (`loose`: a mesh's flat faces, their
     // corners as far off their plane as a file's seven digits leave them.)
     u.SetLinearTolerance(loose?.linear ?? (size ?? sizeOf(body)) * 1e-6);

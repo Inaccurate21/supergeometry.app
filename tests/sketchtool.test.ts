@@ -575,4 +575,174 @@ for (const how of ["trim", "trim rectangle", "fillet rectangle"]) {
   check("an arrow of the sketch gimbal dragged 3.3 mm: by the zoom 3.5, with a 2 mm grid locked 4", Math.abs(free - 3.5) < 1e-9 && Math.abs(locked - 4) < 1e-9, { free, locked });
 }
 
+// A tap that would give a shape no size (its second tap on its centre or first point again, as a snap pulls a tap
+// 1 mm away back onto it; a rectangle with no width): left out, the tool still waits for that point, and the next
+// tap makes the shape. (The shape was dropped with no word.)
+{
+  const cases: [string, number[][], number[], (e: any) => boolean][] = [
+    ["circle-center", [[10, 10], [10, 10]], [13, 10], (e) => e.kind === "circle" && Math.abs(e.radius - 3) < 1e-9],
+    ["circle-2pt", [[10, 10], [10, 10]], [16, 10], (e) => e.kind === "circle" && Math.abs(e.radius - 3) < 1e-9],
+    ["circle-3pt", [[10, 10], [16, 10], [13, 10]], [13, 13], (e) => e.kind === "circle" && Math.abs(e.radius - 3) < 1e-9],
+    ["rect-diagonal", [[10, 10], [10, 10]], [14, 13], (e) => e.kind === "rect" && Math.abs(e.w - 4) < 1e-9 && Math.abs(e.h - 3) < 1e-9],
+    ["rect-diagonal", [[10, 10], [10, 15]], [14, 15], (e) => e.kind === "rect" && Math.abs(e.w - 4) < 1e-9 && Math.abs(e.h - 5) < 1e-9],
+    ["rect-center", [[10, 10], [12, 10]], [12, 11], (e) => e.kind === "rect" && Math.abs(e.w - 4) < 1e-9 && Math.abs(e.h - 2) < 1e-9],
+    ["rect-3pt", [[10, 10], [14, 10], [12, 10]], [12, 13], (e) => e.kind === "rect" && Math.abs(e.w - 4) < 1e-9 && Math.abs(e.h - 3) < 1e-9],
+    ["polygon-6", [[10, 10], [10, 10]], [13, 10], (e) => e.kind === "polygon" && Math.abs(e.radius - 3) < 1e-9],
+    ["ellipse", [[10, 10], [10, 10]], [14, 10], (e) => e.kind === "ellipse" && Math.abs(e.rx - 4) < 1e-9],
+    ["arc-3pt", [[10, 10], [10, 10]], [16, 10], (e) => e.kind === "line" || e.kind === "arc"],
+    ["arc-center", [[10, 10], [10, 10]], [13, 10], () => true],
+    ["line", [[10, 10], [10, 10]], [14, 10], (e) => e.kind === "line" && Math.abs(e.b[0] - e.a[0] - 4) < 1e-9],
+  ];
+  for (const [id, taps, last, good] of cases) {
+    const A = makeApp();
+    A.open(new SketchTool(A.app, { plane: XY as any }));
+    await A.settle();
+    A.toolItem(id).run();
+    for (const [u, v] of taps) A.click(u, v);
+    await A.settle();
+    const none = (sketchOf(A)?.entities ?? []).length === 0;
+    A.click(last[0], last[1]);
+    if (id === "ellipse") A.click(10, 12);
+    if (id === "arc-3pt") A.click(13, 13);
+    if (id === "arc-center") A.click(10, 13);
+    await A.settle();
+    const es = sketchOf(A)?.entities ?? [];
+    // (Here a rectangle or a polygon is drawn as its joined sides - Settings → "Rectangles and polygons as lines": its
+    // size read from them.)
+    const sides = es.length > 1 && es.every((e: any) => e.kind === "line");
+    const xs = es.flatMap((e: any) => [e.a?.[0], e.b?.[0]]), ys = es.flatMap((e: any) => [e.a?.[1], e.b?.[1]]);
+    const asShape = sides && /^rect/.test(id) ? { kind: "rect", w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) } : sides && /^polygon/.test(id) ? { kind: "polygon", radius: (Math.max(...xs) - Math.min(...xs)) / 2 } : es[0];
+    check(`${id}: taps ${JSON.stringify(taps)} make nothing yet, the next tap makes the shape`, none && es.length >= 1 && es.every((e: any) => e.kind !== "circle" || e.radius > 1e-9) && good(asShape), JSON.stringify(es));
+  }
+}
+
+// Trim between tangent lines: the arc left ends exactly where each line touches it and is joined to the line's end,
+// so a radius typed afterwards keeps the outline closed. (Its ends were about a ten-thousandth of a mm off the
+// touching points and not tied to the lines: a new radius pulled the outline open and its extrude failed.) The same
+// for a rectangle's side cut by a circle, its sides then sized.
+{
+  const outer = (c1: number[], r1: number, c2: number[], r2: number, side: number) => {
+    const d = Math.hypot(c2[0] - c1[0], c2[1] - c1[1]);
+    const u = [(c2[0] - c1[0]) / d, (c2[1] - c1[1]) / d];
+    const cos = (r1 - r2) / d, sin = Math.sqrt(1 - cos * cos) * side;
+    const n = [u[0] * cos - u[1] * sin, u[0] * sin + u[1] * cos];
+    return [[c1[0] + r1 * n[0], c1[1] + r1 * n[1]], [c2[0] + r2 * n[0], c2[1] + r2 * n[1]]];
+  };
+  const [a1, b1] = outer([0, 0], 20, [0, -80], 8, 1);
+  const [a2, b2] = outer([0, 0], 20, [0, -80], 8, -1);
+  const tan = (l: string, c: string) => ({ id: `t${l}${c}`, type: "tangent", curves: [l, c] });
+  const on = (c: string, l: string, p: string) => ({ id: `o${l}${p}`, type: "coincident", curves: [c], pts: [{ e: l, p }] });
+  const ends = (es: any[]) => es.filter((e: any) => e.kind === "line" || e.kind === "arc").flatMap((e: any) => [[e.id + "a", e.a], [e.id + "b", e.b]]);
+  const gap = (es: any[]) => Math.max(...ends(es).map(([k, q]: any) => Math.min(...ends(es).filter(([k2]: any) => k2 !== k).map(([, q2]: any) => Math.hypot(q[0] - q2[0], q[1] - q2[1])))));
+  const cases: [string, any[], any[], number[][], number[], Record<string, number>][] = [
+    ["two circles with tangent lines, the inner arcs trimmed, the head's radius typed 25",
+      [{ id: "C1", kind: "circle", center: [0, 0], radius: 20 }, { id: "C2", kind: "circle", center: [0, -80], radius: 8 }, { id: "L1", kind: "line", a: a1, b: b1 }, { id: "L2", kind: "line", a: a2, b: b2 }],
+      [tan("L1", "C1"), tan("L1", "C2"), tan("L2", "C1"), tan("L2", "C2"), on("C1", "L1", "a"), on("C2", "L1", "b"), on("C1", "L2", "a"), on("C2", "L2", "b"), { id: "fx", type: "fix", pts: [{ e: "C1", p: "c" }] }],
+      [[0, -20], [0, -72]], [0, 20], { Radius: 25 }],
+    ["a rectangle's top cut by a circle, the piece inside and the circle's top trimmed, its bottom made 50 long",
+      [{ id: "R1", kind: "polyline", points: [[0, 0], [40, 0], [40, 20], [0, 20]], closed: true }, { id: "C1", kind: "circle", center: [20, 20], radius: 6 }], [],
+      [[17, 20], [23, 25.196]], [20, 0], { Length: 50 }],
+  ];
+  for (const [what, entities, constraints, taps, at, sizes] of cases) {
+    const A = makeApp([{ id: "SK", name: "Sketch 1", type: "sketch", plane: XY, entities, constraints }]);
+    A.open(new SketchTool(A.app, { sketchId: "SK" } as any));
+    await A.settle();
+    A.toolItem("trim-cut").run();
+    for (const [u, v] of taps) (A.click(u, v), await A.settle());
+    const cut = sketchOf(A).entities;
+    const exact = what.startsWith("two") ? cut.filter((e: any) => e.kind === "line").every((l: any) => cut.some((c: any) => c.kind === "arc" && (near(c.a, l.a) || near(c.b, l.a)) && Math.abs(Math.hypot(l.a[0], l.a[1]) - 20) < 1e-9 && Math.abs((l.b[0] - l.a[0]) * l.a[0] + (l.b[1] - l.a[1]) * l.a[1]) < 1e-9 * Math.hypot(l.b[0] - l.a[0], l.b[1] - l.a[1]) * 20)) : true;
+    A.toolItem("select").run();
+    A.click(-400, -400);
+    A.click(at[0], at[1]);
+    for (const [k, v] of Object.entries(sizes)) A.type(k, v);
+    await A.settle();
+    const after = sketchOf(A).entities;
+    check(`${what}: the outline closed after the trim and after the size`, gap(cut) < 1e-9 && gap(after) < 1e-7, [gap(cut), gap(after)]);
+    if (what.startsWith("two")) check(`${what}: the arc's ends exactly on the head's touching points`, exact, cut);
+  }
+}
+
+// A circle sized by its diameter, then trimmed to an arc: a radius typed into the arc's box takes the place of that
+// diameter (it was refused as contradicting the sketch, and in the first seconds after opening nothing was said). A
+// radius the sketch cannot take is still refused, and said.
+{
+  const arc = { id: "A", kind: "arc", a: [20, 0], m: [0, 20], b: [-20, 0] };
+  const A = makeApp([{ id: "SK", name: "Sketch 1", type: "sketch", plane: XY, entities: [arc], constraints: [{ id: "d", type: "dim", curves: ["A"], prop: "diameter", value: 40 }, { id: "f", type: "fix", pts: [{ e: "A", p: "c" }], at: [0, 0] }] }]);
+  A.open(new SketchTool(A.app, { sketchId: "SK" } as any));
+  await A.settle();
+  A.toolItem("select").run();
+  A.click(-400, -400);
+  A.click(14.142, 14.142);
+  A.type("Radius", 25);
+  await A.settle();
+  const a = sketchOf(A).entities.find((e: any) => e.id === "A");
+  const dims = sketchOf(A).constraints.filter((c: any) => c.type === "dim");
+  check("an arc that was a circle of diameter 40: radius 25 typed is taken", Math.abs(Math.hypot(a.m[0], a.m[1]) - 25) < 1e-6 && dims.length === 1 && dims[0].prop === "radius" && dims[0].value === 25 && !A.log.toasts.length, { a, dims, toasts: A.log.toasts });
+  const B = makeApp([{ id: "SK", name: "Sketch 1", type: "sketch", plane: XY, entities: [arc], constraints: ["a", "b", "c"].map((p) => ({ id: `f${p}`, type: "fix", pts: [{ e: "A", p }], at: p === "a" ? [20, 0] : p === "b" ? [-20, 0] : [0, 0] })) }]);
+  B.open(new SketchTool(B.app, { sketchId: "SK" } as any));
+  await B.settle();
+  B.toolItem("select").run();
+  B.click(-400, -400);
+  B.click(14.142, 14.142);
+  // (Half a second after the page opened.)
+  const now0 = performance.now;
+  performance.now = () => 500;
+  B.type("Radius", 25);
+  performance.now = now0;
+  await B.settle();
+  check("an arc held at both ends and its centre: radius 25 refused, and said", B.log.toasts.some((t: string) => /contradicts/.test(t)), B.log.toasts);
+}
+
+// A corner round's radius typed before the corners are tapped: each corner takes it. (Each took a tenth of its own
+// side, 1 and 2 here, and the 3 typed was dropped without a word.) Too big for a corner: refused, and said.
+{
+  const A = await outline();
+  A.toolItem("fillet-round").run();
+  A.type("Radius", 3);
+  for (const [u, v] of [[20, 10], [0, 0]]) (A.click(u, v), await A.settle());
+  A.click(60, 60);
+  A.toolItem("select").run();
+  await A.settle();
+  const radii = sketchOf(A).entities.filter((e: any) => e.kind === "arc").map((e: any) => Math.round(curves.arcFrom3(e.a, e.m, e.b)!.r * 1e9) / 1e9);
+  check("corner round 3 typed, then two corners tapped: both rounded 3", radii.length === 2 && radii.every((r: number) => r === 3), radii);
+  A.toolItem("fillet-round").run();
+  A.type("Radius", 8);
+  A.click(20, 0);
+  await A.settle();
+  check("... 8 typed, a corner of the 10 high side tapped: refused, and said", sketchOf(A).entities.filter((e: any) => e.kind === "arc").length === 2 && A.log.toasts.some((t: string) => /too short/.test(t)), A.log.toasts);
+}
+
+// A heart's face offset out by 4 round its whole outline: what the tool shows before Apply is what the sketch then
+// builds, in a sketch from an older version (its curves' offsets joined halfway at the notch) and in a new one (cut
+// where they cross). The picture showed the new way on an older sketch.
+{
+  const { parseSVG } = await import("../src/io/svg");
+  const heart = parseSVG('<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="54mm" viewBox="0 0 60 54"><path d="M30 52 C 12 38 2 28 2 16 C 2 7 9 2 16 2 C 22 2 27 5 30 10 C 33 5 38 2 44 2 C 51 2 58 7 58 16 C 58 28 48 38 30 52 Z"/></svg>').entities;
+  const top = { origin: [0, 0, 10], xDir: [1, 0, 0], normal: [0, 0, 1] };
+  const round = (es: any[]) => JSON.stringify(es.map((e) => ({ ...e, id: "" })), (_k, v) => (typeof v === "number" ? Math.round(v * 1e6) / 1e6 : v));
+  const shown: Record<number, string> = {};
+  for (const gen of [3, 4]) {
+    const A = makeApp([
+      { ...kit.sketch("s", XY as any, heart), gen },
+      { ...kit.extrude("b", { id: "s", entities: heart } as any, 10), gen },
+      { id: "k", name: "Sketch 2", type: "sketch", plane: top, attachedTo: { body: "b", center: [0, 0, 10], normal: [0, 0, 1], area: 1000, step: "b" }, entities: [], constraints: [], gen },
+    ]);
+    await A.build();
+    A.open(new SketchTool(A.app, { sketchId: "k" } as any));
+    await A.settle();
+    A.toolItem("offset").run();
+    A.click(-14, 25);
+    await A.settle();
+    A.type("Distance", 4);
+    if ((A.tool as any).offsetResult().some((e: any) => e.kind !== "line" && Math.hypot(...(e.points?.[0] ?? e.a ?? [0, 0])) < 20)) A.type("Distance", -4);
+    const preview = (A.tool as any).offsetResult();
+    shown[gen] = round(preview);
+    A.item("Apply").onClick();
+    await A.settle();
+    const built = (A.app.result.sketchBoundaries?.k ?? []).filter((e: any) => e.id.startsWith("lnk-"));
+    check(`a heart's face offset out round its notch, sketch of version ${gen}: the picture is what is built`, preview.length === 6 && round(built) === round(preview), { preview: preview.length, built: built.length, toasts: A.log.toasts });
+  }
+  check("the two versions do differ there", shown[3] !== shown[4]);
+}
+
 done();

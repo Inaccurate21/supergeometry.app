@@ -2,7 +2,7 @@
 // on it used it up): it goes on the body it meets, with a note, not refused. (Rings drawn on a bracelet's end block,
 // added to the bar after the block had been subtracted from it and made again: "A body it uses no longer exists".)
 import type { Feature } from "../src/doc/types";
-import { after, block, check, circle, done, extrude, near, sketch, volume, XY } from "./kit";
+import { after, block, bodies, check, circle, done, extrude, near, sketch, volume, XY } from "./kit";
 
 // The bar B, 100 x 20 x 10; a block A over its end, subtracted from it - A is gone.
 const base: Feature[] = [
@@ -67,5 +67,28 @@ for (const [mode, d, want, what] of [["join", 6, v0 + area * 6, "added to the ba
   const no = await noteOf(off([...boss, on]));
   const nd = await noteOf(del([...boss, on]));
   check("a sketch on the boss: switched off said so, deleted still asks for a face", /drawn on was made by a step that is switched off/.test(no) && /drawn on is gone: .* pick a face/.test(nd), [no, nd]);
+}
+// The step that makes a body failed (its width set to 0): the steps on that body wait on it and say so, naming it.
+// (An Add on it said "a later step used it up" and was built as a body of its own; a round said the body no longer
+// existed.) Set back, every note goes and the bodies are as before.
+{
+  const ring2 = sketch("s3", XY(10), [circle("c3", 50, 10, 5)]);
+  const fil = { id: "F", name: "Fillet 01", type: "fillet", edges: [{ body: "B", mid: [50, 0, 10], dir: [1, 0, 0], length: 100 }], radius: 2 } as unknown as Feature;
+  const on = { ...sketch("TS", XY(10), [circle("tc", 20, 10, 2)]), attachedTo: { body: "B", center: [50, 10, 10], normal: [0, 0, 1], area: 2000 } } as Feature;
+  const job = (h: number) => {
+    const [s, e] = block("B", 100, 20, h);
+    return [s, { ...e, name: "Extrude 1" }, ring2, extrude("E", ring2, 6, "join", { target: "B" }), on, fil] as Feature[];
+  };
+  const good = await after(job(10));
+  const sum = (x: Awaited<ReturnType<typeof after>>) => JSON.stringify({ e: x.errors, n: ((x.r as any).notes ?? []).map((n: any) => n.message), b: x.r.bodies.map((b) => [b.id, Math.round(volume(bodies().get(b.id)) * 1e6)]) });
+  check("the block with a peg and a round builds", !good.errors.length && good.r.bodies.length === 1, sum(good));
+  const zero = await after(job(0));
+  const errs = Object.fromEntries(zero.r.errors.map((e) => [e.featureId, e.message]));
+  const notes = ((zero.r as any).notes ?? []).map((n: any) => n.message).join(" ");
+  check("its height 0: the peg waits on the block's step, naming it, and makes no body", /made by "Extrude 1", which could not be built - fix that step first/.test(errs.E ?? "") && !zero.r.bodies.length && !/used it up/.test(notes), sum(zero));
+  check("its height 0: the round says the same", /made by "Extrude 1", which could not be built/.test(errs.F ?? ""), errs.F);
+  check("its height 0: the sketch on it says its face waits on that step", /made by "Extrude 1", which could not be built/.test(notes) && !/pick a face/.test(notes), notes);
+  const back = await after(job(10));
+  check("its height back: no note or error, the bodies as before", sum(back) === sum(good), [sum(back), sum(good)]);
 }
 done();

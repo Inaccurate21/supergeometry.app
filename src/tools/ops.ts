@@ -1478,8 +1478,8 @@ export class SweepOp extends FeatureOp<SweepFeature> {
     const p = this.path;
     if (!p || (p.kind === "sketch" ? !p.entities.length : !p.edges.length)) return [];
     return [
-      { type: "number", label: "End size", value: this.feature.scale ?? 1, kind: "number", min: 0.01, onInput: (v) => ((this.feature.scale = v > 0 ? v : 1), this.update()) },
-      { type: "number", label: "Twist", value: this.feature.twist ?? 0, kind: "angle", onInput: (v) => ((this.feature.twist = v || undefined), this.update()) },
+      { type: "number", label: "End size", value: this.feature.scale ?? 1, kind: "number", min: 0.01, expr: this.feature.exprs?.scale, onExpr: (e) => this.setExpr("scale", e), onInput: (v) => ((this.feature.scale = v > 0 ? v : 1), this.update()) },
+      { type: "number", label: "Twist", value: this.feature.twist ?? 0, kind: "angle", expr: this.feature.exprs?.twist, onExpr: (e) => this.setExpr("twist", e), onInput: (v) => ((this.feature.twist = v || undefined), this.update()) },
       {
         type: "choice",
         label: "Profile position",
@@ -3505,6 +3505,7 @@ export class ScaleRefOp extends FeatureOp<TransformFeature> {
     }
     const fresh = !this.dim;
     this.dim ??= new DimWidget(this.app.view, {
+      numberOnly: true,
       value: this.d0 * o.factor,
       focus: true,
       onInput: (v) => (this.setLength(v), this.app.ui.updatePanelValues([v, (this.feature.op as { factor: number }).factor])),
@@ -5324,7 +5325,16 @@ export class PlaneOp extends FeatureOp<PlaneFeature> {
 /** Midplane between two parallel planes/faces. */
 export function midplane(a: PlaneDef, b: PlaneDef): PlaneDef | null {
   if (Math.abs(dot(a.normal, b.normal)) < 0.999) return null;
-  return { ...a, origin: scale(add(a.origin, b.origin), 0.5) };
+  // Faces a little apart (the walls of a drafted box): halfway between their directions too. (It took the first
+  // face's direction, so the plane leaned off the middle of the part by half the angle between them.)
+  const na = norm(a.normal);
+  const nb = norm(b.normal);
+  // (Faces that face each other exactly: the first face's own directions, as always. Worked out again, they came out a
+  // hair different on a tilted part.)
+  if (Math.abs(dot(na, nb)) >= 1 - 1e-12) return { ...a, origin: scale(add(a.origin, b.origin), 0.5) };
+  const normal = norm(add(na, dot(na, nb) < 0 ? scale(nb, -1) : nb));
+  const x = sub(a.xDir, scale(normal, dot(a.xDir, normal)));
+  return { origin: scale(add(a.origin, b.origin), 0.5), normal, xDir: len(x) > 1e-9 ? norm(x) : a.xDir };
 }
 
 export class MidplaneOp extends FeatureOp<PlaneFeature> {

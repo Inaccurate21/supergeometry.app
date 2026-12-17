@@ -1080,7 +1080,7 @@ export function connectedChain(entities: SketchEntity[], id: string): { links: C
  * each piece moves sideways and neighbours are trimmed/extended to meet again,
  * so a closed shape stays closed. Positive `d` grows a closed shape outward.
  */
-export function offsetChain(entities: SketchEntity[], id: string, d: number): SketchEntity[] | null {
+export function offsetChain(entities: SketchEntity[], id: string, d: number, cross = true): SketchEntity[] | null {
   const chain = connectedChain(entities, id);
   if (!chain) return null;
   const byId = new Map(entities.map((e) => [e.id, e]));
@@ -1156,10 +1156,17 @@ export function offsetChain(entities: SketchEntity[], id: string, d: number): Sk
           meet = [w.p[0] + w.n[0] * by, w.p[1] + w.n[1] * by];
         } else meet = k.kind === "line" ? projectOnLine(q, k.p, [k.p[0] + k.d[0], k.p[1] + k.d[1]]) : towards(k.c, q, k.r);
       } else {
-        // Two splines: halfway between their offset ends.
+        // Two splines: where their offsets cross, nearest the corner - else halfway between their offset ends. (Joined
+        // halfway when they crossed - a heart's outline offset out at its notch - the two ran past each other and
+        // back, a small loop of their own, and a rim made from it would not build.)
         const p = endOf(out[i], "b");
         const q = endOf(out[j], "a");
-        meet = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+        const x = cross ? splinesCross(out[i], out[j], corner) : null;
+        if (x) [out[i], out[j]] = [x[0] as Piece, x[1] as Piece];
+        // (Apart, with a gap between their ends - a heart's offset in at its notch: each carried on the way it goes to
+        // where they meet, as lines are. Joined halfway, each end was pulled 0.7 mm aside, a hook the wall made from it
+        // could not be rounded on at any size.)
+        meet = x ? endOf(out[i], "b") : (cross && splinesCarriedOn(out[i], out[j], Math.abs(d))) || [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
       }
       // Neighbours that no longer meet (parallel after a piece between them went): no outline.
       if (!meet && alive[j] !== (alive[i] + 1) % pieces.length) return null;
@@ -1216,13 +1223,72 @@ export function offsetChain(entities: SketchEntity[], id: string, d: number): Sk
 }
 
 /**
+ * Two offset splines with a gap between the end of `first` and the start of `second`: where they meet when each is
+ * carried on straight the way it goes at that end. Null: they do not meet ahead of both, or only further on than four
+ * times the distance `d`.
+ */
+function splinesCarriedOn(first: SketchEntity, second: SketchEntity, d: number): Vec2 | null {
+  const p1 = entityPrims(first)[0];
+  const p2 = entityPrims(second)[0];
+  if (!p1 || !p2) return null;
+  const [p, p0] = [evalPrim(p1, 1), evalPrim(p1, 1 - 1e-4)];
+  const [q, q1] = [evalPrim(p2, 0), evalPrim(p2, 1e-4)];
+  const u = [p[0] - p0[0], p[1] - p0[1]];
+  const v = [q1[0] - q[0], q1[1] - q[1]];
+  const den = u[0] * v[1] - u[1] * v[0];
+  if (!(Math.abs(den) > 1e-12 * Math.hypot(...u) * Math.hypot(...v))) return null;
+  // p + s u = q + r v, s ahead of the first's end, r behind the second's start.
+  const w = [q[0] - p[0], q[1] - p[1]];
+  const s = (w[0] * v[1] - w[1] * v[0]) / den;
+  const r = (w[0] * u[1] - w[1] * u[0]) / den;
+  const at: Vec2 = [p[0] + s * u[0], p[1] + s * u[1]];
+  if (!(s > 0 && r < 0)) return null;
+  if (Math.hypot(at[0] - p[0], at[1] - p[1]) > 4 * d || Math.hypot(at[0] - q[0], at[1] - q[1]) > 4 * d) return null;
+  return at;
+}
+
+/**
+ * Two offset splines that cross, `first` running into the corner and `second` out of it: the first up to their crossing
+ * nearest the corner, the second from it. Null: they do not cross.
+ */
+function splinesCross(first: SketchEntity, second: SketchEntity, corner: Vec2): [SketchEntity, SketchEntity] | null {
+  const p1 = entityPrims(first)[0];
+  const p2 = entityPrims(second)[0];
+  if (!p1 || !p2) return null;
+  const ts = crossings(p1, [p2]).filter((t) => t > 1e-6 && t < 1 - 1e-6);
+  if (!ts.length) return null;
+  const far = (t: number) => {
+    const q = evalPrim(p1, t);
+    return Math.hypot(q[0] - corner[0], q[1] - corner[1]);
+  };
+  const t1 = ts.reduce((a, b) => (far(b) < far(a) ? b : a));
+  const t2 = closestOnPrim(p2, evalPrim(p1, t1)).t;
+  if (!(t2 > 1e-6 && t2 < 1 - 1e-6)) return null;
+  // Each cut at the crossing by its own fit points: those past it left out, the end put on it. (Made again through
+  // samples of the part kept, four to a span, they were curves of hundreds of points, a little off the offset, and the
+  // wall made from them could not be rounded at any size.)
+  const x = evalPrim(p1, t1);
+  const cut = (e: SketchEntity, t: number, end: "a" | "b"): SketchEntity => {
+    if (e.kind !== "spline" || e.closed || e.mode !== "fit") return pieceEntity(end === "b" ? p1 : p2, end === "b" ? 0 : t, end === "b" ? t : 1, e.construction);
+    const n = e.points.length;
+    const span = 1 / (n - 1);
+    const keep = e.points.filter((_, k) => (end === "b" ? k * span < t - span * 0.25 : k * span > t + span * 0.25));
+    return { ...e, points: end === "b" ? [...keep, x] : [x, ...keep] };
+  };
+  const a = cut(first, t1, "b");
+  const b = cut(second, t2, "a");
+  if ((a.kind === "spline" && a.points.length < 2) || (b.kind === "spline" && b.points.length < 2)) return null;
+  return [{ ...a, id: first.id }, { ...b, id: second.id }];
+}
+
+/**
  * Several curves offset together by `d`, the first the way it would go alone. Those that join end to end go as one
  * run - trimmed or carried on to meet again at their corners, as a whole outline's are (offsetChain) - and a run
  * apart from the first goes to the same side of the lot as the first did (towards the middle of them all, or away
  * from it). What would collapse is left out. `ownWay`: a closed shape apart from a first closed one grows or shrinks
  * as the first did (false: by the middle of them all, as outline offsets saved before this did).
  */
-export function offsetSeveral(picked: SketchEntity[], d: number, ownWay = true): SketchEntity[] {
+export function offsetSeveral(picked: SketchEntity[], d: number, ownWay = true, cross = true): SketchEntity[] {
   const list = picked.filter((e, i) => picked.findIndex((x) => x.id === e.id) === i);
   if (!list.length) return [];
   // (Dashed ones join runs like the others: whether what comes out is dashed is the caller's to say.)
@@ -1245,7 +1311,7 @@ export function offsetSeveral(picked: SketchEntity[], d: number, ownWay = true):
       const o = offsetEntity(run[0], by);
       return o ? [o] : [];
     }
-    return offsetChain(run, seed, by)?.slice(run.length) ?? [];
+    return offsetChain(run, seed, by, cross)?.slice(run.length) ?? [];
   };
   const gap = (es: SketchEntity[], q: Vec2) => Math.min(Infinity, ...es.flatMap((e) => entityPrims(e).map((p) => closestOnPrim(p, q).d)));
   // The first run: the way that puts its first curve where it would go alone.
@@ -2298,6 +2364,69 @@ export function carryConstraints(before: SketchEntity[], after: SketchEntity[], 
   return out;
 }
 
+/**
+ * After a trim: each end the trim made (of a piece cut from a curve) joined to the end of another curve that meets it
+ * there, as an end drawn onto an end is joined. A line that touches the trimmed circle there (a tangent) and the arc
+ * left both end exactly at the touching point, worked out from the line and the centre. (The arc's ends were only on
+ * the lines, about a ten-thousandth of a mm off the touching points, and not tied to them: a radius typed afterwards
+ * pulled the outline open, and its extrude failed.)
+ */
+export function joinCutEnds(before: SketchEntity[], after: SketchEntity[], cs: SketchConstraint[]): { entities: SketchEntity[]; constraints: SketchConstraint[] } {
+  const old = new Map(before.map((e) => [e.id, e]));
+  let size = 1;
+  for (const e of after) for (const p of pointsOf(e)) size = Math.max(size, Math.abs(p.at[0]), Math.abs(p.at[1]));
+  const tol = size * 1e-7;
+  const ends = (e: SketchEntity): ("a" | "b")[] => (!e.construction && (e.kind === "line" || e.kind === "arc") ? ["a", "b"] : []);
+  const list = after.slice();
+  const out = cs.slice();
+  const joined = (x: { e: string; p: string }, y: { e: string; p: string }) =>
+    out.some((c) => c.type === "coincident" && !c.curves?.length && c.pts?.length === 2 && c.pts.some((r) => r.e === x.e && r.p === x.p) && c.pts.some((r) => r.e === y.e && r.p === y.p));
+  for (let i = 0; i < list.length; i++) {
+    for (const pe of ends(list[i])) {
+      const e = list[i] as Extract<SketchEntity, { kind: "line" | "arc" }>;
+      const was = old.get(e.id);
+      // (An end the trim did not make: as it was.)
+      if (was && was.kind === e.kind && was === after[i]) continue;
+      if (was && was.kind === e.kind && (was as typeof e)[pe] && Math.hypot(e[pe][0] - (was as typeof e)[pe][0], e[pe][1] - (was as typeof e)[pe][1]) < tol) continue;
+      for (let j = 0; j < list.length; j++) {
+        if (j === i) continue;
+        for (const qe of ends(list[j])) {
+          const q = list[j] as Extract<SketchEntity, { kind: "line" | "arc" }>;
+          const at = e[pe];
+          if (Math.hypot(q[qe][0] - at[0], q[qe][1] - at[1]) >= tol) continue;
+          // A line touching the arc's circle there: both ends on the touching point.
+          const [ln, lnEnd, arc, arcEnd, li, ai] = e.kind === "arc" && q.kind === "line" ? [q, qe, e, pe, j, i] : e.kind === "line" && q.kind === "arc" ? [e, pe, q, qe, i, j] : [null, null, null, null, -1, -1];
+          if (ln && arc && lnEnd && arcEnd) {
+            const c = arcFrom3(arc.a, arc.m, arc.b);
+            const dx = ln.b[0] - ln.a[0];
+            const dy = ln.b[1] - ln.a[1];
+            const L = Math.hypot(dx, dy);
+            if (c && L > 0) {
+              const t = ((c.c[0] - ln.a[0]) * dx + (c.c[1] - ln.a[1]) * dy) / (L * L);
+              const foot: Vec2 = [ln.a[0] + dx * t, ln.a[1] + dy * t];
+              const d = Math.hypot(foot[0] - c.c[0], foot[1] - c.c[1]);
+              if (Math.abs(d - c.r) < Math.max(tol, c.r * 1e-6) && Math.hypot(foot[0] - at[0], foot[1] - at[1]) < Math.max(tol, c.r * 1e-3)) {
+                list[li] = { ...ln, [lnEnd]: foot };
+                list[ai] = { ...arc, [arcEnd]: foot };
+              }
+            }
+          }
+          const x = { e: e.id, p: pe };
+          const y = { e: q.id, p: qe };
+          if (joined(x, y)) continue;
+          // (The end held on the other curve is now held to its end.)
+          for (let k = out.length - 1; k >= 0; k--) {
+            const c = out[k];
+            if (c.type === "coincident" && c.curves?.length === 1 && c.pts?.length === 1 && ((c.curves[0] === e.id && c.pts[0].e === y.e && c.pts[0].p === y.p) || (c.curves[0] === q.id && c.pts[0].e === x.e && c.pts[0].p === x.p))) out.splice(k, 1);
+          }
+          out.push({ id: uid(), type: "coincident", pts: [x, y] });
+        }
+      }
+    }
+  }
+  return { entities: list, constraints: out };
+}
+
 // ------------------------------------------------------ more shapes
 
 /**
@@ -2397,7 +2526,7 @@ export function lineMeet(p: LineE, q: LineE): Vec2 | null {
  * SketchFeature.outlineOffsets), made from the outline as it is now. Each
  * offsets the loop of the outline nearest where it was tapped.
  */
-export function outlineOffsetCurves(boundary: SketchEntity[], links: OutlineOffset[] | undefined): SketchEntity[] {
+export function outlineOffsetCurves(boundary: SketchEntity[], links: OutlineOffset[] | undefined, cross = true): SketchEntity[] {
   const out: SketchEntity[] = [];
   const nearest = (at: Vec2): SketchEntity | null => {
     let seed: SketchEntity | null = null;
@@ -2415,8 +2544,8 @@ export function outlineOffsetCurves(boundary: SketchEntity[], links: OutlineOffs
     if (!seed) continue;
     let made: SketchEntity[] = [];
     // (Several edges picked one by one: together, the ones that join as one run.)
-    if (o.single && o.also?.length) made = offsetSeveral([seed, ...o.also.map(nearest).filter((e): e is SketchEntity => !!e)], o.distance, !!o.ownWay);
-    else if (!o.single && (seed.kind === "line" || seed.kind === "arc" || (seed.kind === "spline" && !seed.closed) || (seed.kind === "ellipse" && seed.sweep !== undefined))) made = offsetChain(boundary, seed.id, o.distance)?.slice(boundary.length) ?? [];
+    if (o.single && o.also?.length) made = offsetSeveral([seed, ...o.also.map(nearest).filter((e): e is SketchEntity => !!e)], o.distance, !!o.ownWay, cross);
+    else if (!o.single && (seed.kind === "line" || seed.kind === "arc" || (seed.kind === "spline" && !seed.closed) || (seed.kind === "ellipse" && seed.sweep !== undefined))) made = offsetChain(boundary, seed.id, o.distance, cross)?.slice(boundary.length) ?? [];
     else {
       const one = offsetEntity(seed, o.distance);
       if (one) made = [one];

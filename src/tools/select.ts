@@ -7,7 +7,7 @@ import { shownKey } from "../ui/keymap";
 import { keyOf, showKey } from "../keys";
 import { AssemblyTool } from "../assembly/assemblyTool";
 import { QuickActions, type QuickKind, type QuickPlace } from "./quickActions";
-import { circleAxis } from "./slots";
+import { circleAxis, edgeLine } from "./slots";
 import { hoverReach, isTouchDevice } from "../device";
 import { peekSegs } from "./ghost";
 import { settings } from "../settings";
@@ -1090,8 +1090,11 @@ export class SelectTool implements Tool {
     // pattern started from its bottom made copies of the whole body.)
     const holeRef = ((): NonNullable<typeof ref> | undefined => {
       if (!one || !info || !ref) return undefined;
-      if (info.round?.hole) return ref;
       const made = info.step ? app.store.features.find((f) => f.id === info.step) : undefined;
+      // (A copy made by a pattern or a mirror: the pattern is repeated whole, as a feature - a row of holes patterned
+      // again makes a grid. It repeated that one copy alone.)
+      if (made?.type === "transform" && (made.hole || made.steps?.length)) return undefined;
+      if (info.round?.hole) return ref;
       if (made?.type !== "hole") return undefined;
       const wall = app.view.body(s.body)?.faces.findIndex((g) => g.step === info.step && !!g.round?.hole) ?? -1;
       return wall >= 0 ? (faceRefOf(app, { body: s.body, face: wall }) ?? undefined) : undefined;
@@ -1292,11 +1295,11 @@ export class SelectTool implements Tool {
         id: "axis",
         label: info?.type === "CIRCLE" ? "Axis – Through Centre" : "Axis – Along Edge",
         icon: info?.type === "CIRCLE" ? "axisRound" : "axisEdge",
-        disabled: !straight && info?.type !== "CIRCLE",
+        disabled: !(info && edgeLine(info)) && info?.type !== "CIRCLE",
         why: "Needs a straight or round edge",
         run: () => {
           if (!info) return;
-          const ax = info.type === "CIRCLE" ? circleAxis(info.start, info.mid, info.end, info.dir) : { origin: info.start, dir: info.dir };
+          const ax = info.type === "CIRCLE" ? circleAxis(info.start, info.mid, info.end, info.dir) : edgeLine(info);
           if (ax) app.setTool(new AxisOp(app, ax.origin, ax.dir, undefined, info.type === "CIRCLE" ? "round" : "edge"));
         },
       },

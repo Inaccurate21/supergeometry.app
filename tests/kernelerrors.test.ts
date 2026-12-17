@@ -27,7 +27,7 @@ import type { Feature, PlaneDef, SketchEntity } from "../src/doc/types";
   letGo(caught);
   check("asked of twice and let go twice: counted once, the 32 bytes of stack such an error takes", Math.abs((kernelStackTakenKB() - before) * 1024 - 32) < 1e-9, (kernelStackTakenKB() - before) * 1024);
   check("...its kind still known after", kernelWords(caught)?.kind === "StdFail_NotDone");
-  check("the words for a round: what to try", /^The kernel could not finish this round here - try a smaller radius/.test(kernelRefusal("fillet", caught) ?? ""), kernelRefusal("fillet", caught));
+  check("the words for a round: what to try", /^The geometry engine could not finish this round here - try a smaller radius/.test(kernelRefusal("fillet", caught) ?? ""), kernelRefusal("fillet", caught));
   check("...none of the engine's own words in them", !/StdFail|BRep|Standard_|exception|memory|stack|—/.test(kernelRefusal("fillet", caught)!));
   check("a kind of step with no words of its own: the general ones (null here)", kernelRefusal("revolve", caught) === null);
   check("not the kernel's error: no words", kernelWords(new Error("x")) === null && kernelRefusal("fillet", new Error("x")) === null);
@@ -81,7 +81,7 @@ import type { Feature, PlaneDef, SketchEntity } from "../src/doc/types";
   const back = sketch("p", XY(), [poly("e", [[0, 0], [30, 0], [0, 0.5]], false)] as SketchEntity[]);
   const W = { id: "W", name: "W", type: "sweep", source: profile("d", (disc as any).entities), path: { kind: "sketch", sketch: "p", entities: ["e"] }, mode: "new" } as Feature;
   const a = await after([disc, back, W], "W");
-  check("a sweep along a path that turns straight back: refused, saying what to try", a.err === "The kernel could not sweep the shape along this path - try a smaller shape, or gentler bends in the path", a.err);
+  check("a sweep along a path that turns straight back: refused, saying what to try", a.err === "The geometry engine could not sweep the shape along this path - try a smaller shape, or gentler bends in the path", a.err);
 }
 
 // ---------------------------------------------------------------- the engine breaking down
@@ -415,5 +415,21 @@ const errorOf = (r: any, id: string) => r.errors.find((e: any) => e.featureId ==
     Date.now = clock;
     console.error = quiet;
   }
+}
+
+// ---- A sweep whose path curve was deleted from its sketch: says what to do
+{
+  const P = sketch("P", XY(0), [circle("c", 0, 0, 2)]);
+  const Q = sketch("Q", { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, -1, 0] }, [{ id: "l", kind: "line", a: [0, 0], b: [0, 30] } as SketchEntity]);
+  const W = { id: "W", name: "Sweep 01", type: "sweep", source: profile("P", P.entities), path: { kind: "sketch", sketch: "Q", entities: ["l", "gone"] }, mode: "new" } as unknown as Feature;
+  const r = await regenerate([P, Q, W]);
+  const said = r.errors.map((e: { message?: string }) => e.message ?? String(e)).join(" ");
+  check("a sweep whose path curve was deleted: open the step and pick its path again, or Undo", /pick its path again, or Undo/.test(said), r.errors);
+}
+{
+  // The general words when a step could not be made say "geometry engine" too, as the rest of the app does.
+  const { errorText } = await import("../src/kernel/engine");
+  const said = [errorText(new Error("")), errorText(new Error("This shape has not type, it is null")), errorText(7)];
+  check("the general words: the geometry engine could not ...", said.every((w) => /^The geometry engine could not /.test(w)), said);
 }
 done();

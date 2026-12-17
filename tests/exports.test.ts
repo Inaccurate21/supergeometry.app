@@ -109,6 +109,33 @@ const bytesOf = async (b: Blob) => new Uint8Array(await b.arrayBuffer());
   check("  and the app reads its own file back in", !back.errors.length && bodies().size === 1, back.errors.join("; "));
 }
 
+// ---- Three balls 1.6 m across in one STL: each under the most by itself, together more than the app reads back in.
+// The file as a whole is held to it: each ball coarser (down to the view's own setting).
+{
+  const balls: Feature[] = [];
+  for (const k of [0, 1, 2]) {
+    const x = k * 3000;
+    const half = sketch(`h${k}`, XZ(), [line(`l${k}`, [x, -800], [x, 800]), { id: `a${k}`, kind: "arc", a: [x, 800], m: [x + 800, 0], b: [x, -800] } as SketchEntity]);
+    balls.push(half, { id: `Ball${k}`, name: `Ball${k}`, type: "revolve", source: profile(`h${k}`, (half as any).entities), axis: { origin: [x, 0, 0], dir: [0, 0, 1] }, angle: 360, mode: "new" } as Feature);
+  }
+  await after(balls);
+  const x = measure(readSTL(await bytesOf(await exportBodies(balls, "stl"))));
+  const V = 3 * (4 / 3) * Math.PI * 800 ** 3;
+  check("STL of three 1.6 m balls: no more triangles in all than the app reads back in (250,000), closed, their volume", x.tris <= 250000 && x.open === 0 && x.vol <= V && x.vol > V - 3 * 4 * Math.PI * 640000 * 0.1, `${x.tris} triangles, ${x.open} sides unmatched, ${x.vol.toFixed(0)} / ${V.toFixed(0)}`);
+  // A small pin in the same file keeps its fine mesh: only the big bodies need to be coarser.
+  const pinS = sketch("pin", { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, [{ id: "pc", kind: "circle", center: [2000, 0], radius: 1.5 } as SketchEntity]);
+  const pin = [pinS, { id: "Pin", name: "Pin", type: "extrude", source: profile("pin", (pinS as any).entities), distance: 5, mode: "new" } as Feature];
+  const tris = async (fs: Feature[]) => {
+    await after(fs);
+    const ms = JSON.parse(await (await exportBodies(fs, "mesh")).text()) as { id: string; indices: number[] }[];
+    return Object.fromEntries(ms.map((m) => [m.id, m.indices.length / 3]));
+  };
+  const alone = (await tris(pin)).Pin;
+  const inFile = await tris([...balls, ...pin]);
+  const sum = Object.values(inFile).reduce((a, n) => a + n, 0);
+  check("  a small pin in that file keeps the mesh it has alone, and the file stays under the most", inFile.Pin === alone && sum <= 250000, `pin ${inFile.Pin} / ${alone} alone, ${sum} in all`);
+}
+
 // ---- STEP: read back in as a model, it is the same solids
 {
   const blob = await exportBodies(features, "step");

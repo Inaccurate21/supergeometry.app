@@ -61,6 +61,16 @@ put("bore", "400 mm");
 put("n", "6");
 r = await built();
 check("a bore bigger than the flange: still a sound body, no crash", r.count >= 1 && r.sound, `${r.count} bodies, ${r.errors.join("; ")}`);
+// A circle whose radius a variable takes below 0: the step that uses it says so, not that the engine was given
+// something of no size.
+{
+  const ring = { id: "rs", name: "Sketch 09", type: "sketch", plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, entities: [{ id: "c", kind: "circle", center: [0, 0], radius: 5 }], exprs: { "entities.0.radius": "rr" } };
+  const disc = { id: "rd", name: "Extrude 09", type: "extrude", source: { kind: "profile", sketch: "rs", regions: [{ c: [0, 0], a: 25 * Math.PI, k: ["c"] }] }, distance: 2, mode: "new" };
+  const d = { variables: [{ name: "rr", expr: "-5 mm" }], features: [ring, disc] } as unknown as ProjectDoc;
+  resolveDoc(d);
+  const got = await after(d.features as Feature[]);
+  check("a radius of -5 from a variable: said as that at the step using it", got.errors.length === 1 && /circle's radius in its sketch has come out at -5 mm/.test(got.errors[0]), got.errors);
+}
 await expect("and back: as the formula says again", { bore: "110 mm", n: "16", thick: "24 mm", boltD: "18 mm" }, { bore: 110, n: 16, thick: 24, boltD: 18 });
 
 // The project's unit changed: nothing changes size, in any unit and back.

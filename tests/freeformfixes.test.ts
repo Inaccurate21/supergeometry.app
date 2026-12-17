@@ -8,8 +8,16 @@
 // - Shell on an open freeform that has a Thickness shells the thick body (it shelled the bare sheet beside it).
 // - A freeform with a Thickness mirrored and then stretched (so built again from its cage) keeps its thickness on
 //   the side the mirror put it.
+// - Shell on a freeform with sharp (creased) edges: walls the thickness asked, the right weight (its walls ran into
+//   each other at the sharp edges and the body came out about half as heavy, though it looked sound).
+// - Thickness on an open freeform bent sharply at a creased edge: refused, saying why (the same walls ran into each
+//   other there); bent a little, it builds as before, and with Round edge it builds.
+// - A box's top moved down past its bottom: refused as inside out (it was made the other way out without a word,
+//   the box upside down); a step made before keeps the way it had.
+// - A box's top moved down onto its bottom: says it has collapsed and what to do (it said only that its surfaces
+//   would not close).
 import { after, bodies, check, done, health } from "./kit";
-import { boxCage, cageEdges, deleteFaces, extrudeFaces, fillLoop, isClosed, planeCage, removeEdgeLoop, torusCage, type Cage } from "../src/freeform/cage";
+import { boxCage, cageEdges, withCreases, cylinderCage, sphereCage, deleteFaces, extrudeFaces, fillLoop, isClosed, planeCage, removeEdgeLoop, torusCage, type Cage } from "../src/freeform/cage";
 import { applyFreeformEdits } from "../src/doc/freeformEdits";
 import type { FaceRef, Feature } from "../src/doc/types";
 import type { Shape3D } from "replicad";
@@ -101,5 +109,52 @@ const mid = (c: Cage, f: number[]) => [0, 1, 2].map((k) => f.reduce((s, v) => s 
   const stretched = z();
   check("a thick sheet mirrored: its wall the other side of the mirror (z 16 to 20)", !a.errors.length && mirrored[0] === 16 && mirrored[1] === 20, mirrored);
   check("then stretched in x (built again from its cage): the wall still from z 16, twice as long", !b.errors.length && stretched[0] === 16 && stretched[2] === 80, stretched);
+}
+{
+  // A 30 mm box of sharp edges (every cage edge creased), its whole top opened, 2 mm walls: 30^3 - 26 x 26 x 28.
+  const c = withCreases(boxCage([30, 30, 30], 2), cageEdges(boxCage([30, 30, 30], 2)));
+  const base = await after([ff("B", c)], "B");
+  const tops = (base.r.bodies.find((b: { id: string }) => b.id === "B")!.faces as { center: [number, number, number]; normal: [number, number, number]; area: number }[]).filter((f) => f.normal[2] > 0.999 && f.center[2] > 29);
+  const faces: FaceRef[] = tops.map((f) => ({ body: "B", center: f.center, normal: f.normal, area: f.area }));
+  const r = await after([ff("B", c), { id: "Sh", name: "Sh", type: "shell", body: "B", faces, thickness: 2 } as Feature], "B");
+  const v = r.body ? Math.abs(health(r.body).volume) : 0;
+  check("a sharp-edged freeform box opened at the top, 2 mm walls: 8072 mm3", !r.errors.length && tops.length === 4 && Math.abs(v - 8072) < 0.5 && health(r.body!).healthy, { v, errors: r.errors });
+  // And shelled again: the second shell works on the shelled body, not on the cage's solid.
+  const r2 = await after([ff("B", c), { id: "Sh", name: "Sh", type: "shell", body: "B", faces, thickness: 2 } as Feature, { id: "Sh2", name: "Sh2", type: "shell", body: "B", faces: [{ body: "B", center: [0, -15, 15], normal: [0, -1, 0], area: 0 }], thickness: 0.5 } as Feature], "B");
+  check("  a second shell after it does not bring back the solid box", !r2.body || Math.abs(health(r2.body).volume) < 8072 + 0.5, { v: r2.body && health(r2.body).volume, errors: r2.errors });
+}
+{
+  // A 40 mm sheet folded along a creased middle line, 2 mm thick.
+  const folded = (deg: number): Cage => {
+    const c = planeCage([40, 40], 4);
+    const a = (deg * Math.PI) / 180;
+    const verts = c.verts.map((p) => (p[0] > 1e-9 ? [p[0] * Math.cos(a), p[1], p[0] * Math.sin(a)] : p) as [number, number, number]);
+    const creases = c.faces.flatMap((f) => [[f[0], f[1]], [f[1], f[2]], [f[2], f[3]], [f[3], f[0]]] as [number, number][]).filter(([i, j]) => Math.abs(c.verts[i][0]) < 1e-9 && Math.abs(c.verts[j][0]) < 1e-9);
+    return { ...c, verts, creases };
+  };
+  const sheet = (deg: number, extra: object = {}) => after([ff("S", folded(deg), { surface: true, thickness: 2, thickSide: "down", ...extra })], "S");
+  const bent = await sheet(45);
+  check("a sheet folded 45 degrees at a crease, given a Thickness: refused, saying why", /sharp \(creased\) edges/.test(bent.errors.join(" ")), bent.errors);
+  const little = await sheet(10);
+  const v = little.body ? Math.abs(health(little.body).volume) : 0;
+  check("  folded 10 degrees: builds, about its area times its thickness", !little.errors.length && Math.abs(v / 3200 - 1) < 0.003, { v, errors: little.errors });
+  const round = await sheet(45, { thickRound: true });
+  check("  folded 45 degrees with Round edge: builds, sound", !round.errors.length && !!round.body && health(round.body).healthy, round.errors);
+}
+{
+  const c = boxCage([30, 30, 30], 2);
+  const lower = (d: number): Cage => ({ ...c, verts: c.verts.map((p) => (p[2] > 29.9 ? [p[0], p[1], p[2] - d] : p) as [number, number, number]) });
+  const through = await after([ff("T", lower(40), { gen: 4 })], "T");
+  check("a box's top moved 40 down, past its bottom: refused as inside out", /inside out/.test(through.errors.join(" ")), through.errors);
+  const old = await after([ff("T", lower(40), { gen: 3 })], "T");
+  check("  made before: built as it was", !old.errors.length && !!old.body, old.errors);
+  const flat = await after([ff("T", lower(30), { gen: 4 })], "T");
+  check("  moved 30 down, onto its bottom: says it has collapsed, and what to do", /collapsed somewhere/.test(flat.errors.join(" ")), flat.errors);
+  const most = await after([ff("T", lower(25), { gen: 4 })], "T");
+  check("  moved 25 down, still above the bottom: builds", !most.errors.length && !!most.body && health(most.body).healthy, most.errors);
+  for (const kind of ["box", "cylinder", "sphere", "torus"] as const) {
+    const r = await after([ff("P", kind === "box" ? boxCage() : kind === "torus" ? torusCage() : kind === "cylinder" ? cylinderCage() : sphereCage(), { gen: 4 })], "P");
+    check(`  a new ${kind} builds`, !r.errors.length, r.errors);
+  }
 }
 done();

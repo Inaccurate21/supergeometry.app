@@ -2,10 +2,13 @@
 // Each takes the body as it is and gives it back with the detail added (or cut): the engine says where.
 
 import { basicFaceExtrusion, cast, getOC, makeCylinder, makeFace, makePolygon, makeVertex, measureArea, measureVolume, Vector, type Face, type Shape3D, type Wire } from "replicad";
-import type { BossFeature, LipFeature, RibFeature, SnapFeature, Vec3 } from "../doc/types";
+import { since, type BossFeature, type LipFeature, type RibFeature, type SnapFeature, type Vec3 } from "../doc/types";
 import { add, cross, dist, dot, norm, scale, sub, xDirFor } from "../geom";
 import { subShapes } from "./health";
 import { healthOf, isHealthy } from "./repair";
+
+/** How near a face the inside test calls a point outside: points less deep than this read as not inside. */
+const ON = 1e-3;
 
 /** Which of the points are inside the solid (or any of its solids). */
 function inside(s: Shape3D, at: Vec3[]): boolean[] {
@@ -213,7 +216,11 @@ export function snapOn(body: Shape3D, f: SnapFeature, at: Vec3, out: Vec3): Shap
       if (shallow <= reach && mid > 2 * shallow + tol) throw new Error("The slot's middle is inside a wall that meets this one, so it would cut along that wall: move the slot clear of it.");
       const flatSide = mid <= reach && Math.abs(c1 + c3 - 2 * mid) <= tol && Math.abs(c2 + c4 - 2 * mid) <= tol;
       const deepest = flatSide ? Math.max(mid, c1, c2, c3, c4) : mid;
-      depth = deepest > reach ? deepest : deepest + Math.max(1e-3, Math.min(W, H) * 0.01);
+      // The inside test calls a point within 0.001 of a face outside, so where it comes out is found that much short:
+      // that is added back, and then a hundredth of the slot's size past. (Counted from the point found, a slot under
+      // a tenth of a mm across ended right at the far face of its wall, and a slot of any size cut into a floor beside
+      // it by a different share of its size.)
+      depth = deepest > reach ? deepest : deepest + (since(f, 4) ? ON + Math.min(W, H) * 0.01 : Math.max(1e-3, Math.min(W, H) * 0.01));
     }
     const over = Math.max(1e-3, Math.min(W, H) * 0.01);
     const p = (a: number, b: number): Vec3 => add(add(add(at, scale(u, a)), scale(v, b)), scale(out, over));

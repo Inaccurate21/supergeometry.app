@@ -3,8 +3,9 @@
 // 9-line outline with a narrow spike) must never cross over the original.
 import assert from "node:assert/strict";
 import type { SketchEntity, Vec2 } from "../src/doc/types";
-import { defaultOffset, offsetChain } from "../src/sketch/edit";
-import { closestOnPrim, entityPrims } from "../src/sketch/curves";
+import { defaultOffset, offsetChain, outlineOffsetCurves } from "../src/sketch/edit";
+import { parseSVG } from "../src/io/svg";
+import { closestOnPrim, entityPrims, samplePrim } from "../src/sketch/curves";
 import { patternSpacing, roundSig } from "../src/geom";
 
 const L = (id: string, a: Vec2, b: Vec2): SketchEntity => ({ id, kind: "line", a, b });
@@ -94,6 +95,24 @@ const checks: [string, () => void][] = [
         checkOffset(loop(pts), -d, `case ${t} in ${d}`);
       }
     }
+  }],
+  // A heart drawn as curves (a cookie cutter's outline) offset out by 4 for a rim: at the notch on top the two curves'
+  // offsets cross. They are cut where they cross; joined halfway between their ends (as saved parts had it), they ran
+  // past each other and back, a small loop of their own, and the rim would not build.
+  ["a heart's outline offset out at its notch: cut where the two curves cross, no loop", () => {
+    const heart = parseSVG('<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="54mm" viewBox="0 0 60 54"><path d="M30 52 C 12 38 2 28 2 16 C 2 7 9 2 16 2 C 22 2 27 5 30 10 C 33 5 38 2 44 2 C 51 2 58 7 58 16 C 58 28 48 38 30 52 Z"/></svg>').entities;
+    const crossesItself = (es: SketchEntity[]) => {
+      const poly = es.flatMap((e) => samplePrim(entityPrims(e)[0], 0, 1));
+      // (Two curves' ends on one point, read off each a hair apart, are a join, not a crossing.)
+      const join = (i: number, j: number) => Math.hypot(poly[i + 1][0] - poly[j][0], poly[i + 1][1] - poly[j][1]) < 1e-9;
+      for (let i = 0; i < poly.length - 1; i++) for (let j = i + 2; j < poly.length - 1; j++) if (!join(i, j) && segsCross(poly[i], poly[i + 1], poly[j], poly[j + 1])) return true;
+      return false;
+    };
+    const now = outlineOffsetCurves(heart, [{ id: "o", distance: 4, at: [0, 30] }]);
+    const before = outlineOffsetCurves(heart, [{ id: "o", distance: 4, at: [0, 30] }], false);
+    assert.equal(now.length, heart.length, "one offset curve for each curve of the heart");
+    assert.ok(!crossesItself(now), "the rim's outline does not cross itself");
+    assert.ok(crossesItself(before), "steps saved before keep the outline they had");
   }],
 ];
 

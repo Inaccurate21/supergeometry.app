@@ -16,7 +16,7 @@ export function kindOfPath(path: string): "length" | "angle" | "number" {
   const last = [...keys].reverse().find((k) => !/^\d+$/.test(k)) ?? "";
   // A turn's pivot point is a length (only its angle is an angle): a pivot
   // driven by a variable ("p1") was refused as "can't be evaluated".
-  if (/angle|rot|draft/i.test(last) && !/origin|translate|center/i.test(last)) return "angle";
+  if (/angle|rot|draft|twist/i.test(last) && !/origin|translate|center/i.test(last)) return "angle";
   // (A scale is a multiple: Scale Edge's, a sweep's size at its end.)
   if (/count|factor|sides|opacity|taper|starts|scale/i.test(last)) return "number";
   // A boss's ribs are how many (its ribThickness and ribReach are lengths): "n" = 4 in an inch project was 101.6 ribs.
@@ -88,7 +88,9 @@ export function resolveDoc(doc: ProjectDoc): string[] {
       }
       // (Curves that are another sketch's stay where that sketch has them: the rest is solved round them.)
       const held = new Set((f.refs ?? []).map((x) => x.id));
-      const r = solveFine(f.entities, f.constraints, held.size ? { fixed: held } : {});
+      // (Kept as saved when its constraints are met as earlier versions measured them: opening a project or building it
+      // again does not change it. Edited in the sketch tool, it is solved exactly there.)
+      const r = solveFine(f.entities, f.constraints, held.size ? { fixed: held, kept: true } : { kept: true });
       // Can't all be met: the sketch stays as it was rather than being bent out of shape.
       // Met already (only rounding noise in the 14th digit): kept exactly as it
       // was - the noise changed the step, and every change anywhere (a colour,
