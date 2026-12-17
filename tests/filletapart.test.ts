@@ -75,6 +75,14 @@ for (const slope of [15, 30, 5]) {
       const a = await after([...pb, { id: "F", name: "F", type, edges: [ref("E", e)], radius } as Feature], "E");
       check(`${type} of size ${radius}: refused, must be more than 0`, /must be more than 0/.test(a.errors.join()) && near(volume(a.body), 24000, 1e-6), `${a.errors} ${volume(a.body)}`);
     }
+  // Under a hundred-thousandth of a mm: refused in words naming the size (the body came back unchanged, no word).
+  for (const type of ["fillet", "chamfer"])
+    for (const radius of [1e-6, 5e-6]) {
+      const a = await after([...pb, { id: "F", name: "F", type, edges: [ref("E", e)], radius } as Feature], "E");
+      check(`${type} of size ${radius}: refused as too small to make`, new RegExp(`of ${radius} mm is too small to make`).test(a.errors.join()), `${a.errors} ${JSON.stringify(a.r.notes)}`);
+    }
+  const ok = await after([...pb, { id: "F", name: "F", type: "fillet", edges: [ref("E", e)], radius: 0.01 } as Feature], "E");
+  check("a round of 0.01 still builds", !ok.err && ok.body!.faces.length === 7, `${ok.errors} ${ok.body?.faces.length}`);
 }
 
 done();

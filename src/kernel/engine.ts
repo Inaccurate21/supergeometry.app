@@ -2447,6 +2447,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // (A size of 0 - typed, or a variable set to 0 - gave a round or bevel of 1 mm; one below 0 did nothing, and
       // nothing was said either way.)
       if (!(f.radius > 0)) throw new Error(`The ${f.type === "fillet" ? (f.chord ? "width" : "radius") : "distance"} must be more than 0`);
+      // (Under a hundred-thousandth of a mm the round or bevel came out as nothing: the body unchanged, no word, or a
+      // message about hair-thin faces that did not say why.)
+      if (f.radius < 1e-5)
+        throw new Error(`A ${f.type === "fillet" ? (f.chord ? "width" : "radius") : "distance"} of ${+f.radius.toPrecision(3)} mm is too small to make (the least is 0.00001 mm) - make it bigger`);
       const byBody = new Map<string, EdgeRef[]>();
       for (const e of f.edges) byBody.set(e.body, [...(byBody.get(e.body) ?? []), e]);
       const rounded: { name: string; pts: Vec3[] }[] = [];
