@@ -5127,6 +5127,8 @@ function sharpBend(cage: { verts: Vec3[]; faces: [number, number, number, number
   return most;
 }
 
+const DEGENERATE_FREEFORM = "This freeform has collapsed somewhere (cage points on top of each other, or a face squashed flat) - move those points apart";
+
 /**
  * A freeform's body, only if it's a clean one: a surface that passes through
  * itself (a cage point pulled through the body) or collapses (points on top
@@ -5151,12 +5153,15 @@ function checkedFreeform(cage: { verts: Vec3[]; faces: [number, number, number, 
     shape = cageToShape(cage, 3, thicken, undefined, editNotes);
   } catch (e) {
     if (thicken) throw new Error("That thickness doesn't fit this surface (it folds into itself) - try a thinner one, or the other side");
+    // (A box's top moved down onto its bottom: its sides squashed flat, and the surfaces would not close. It said
+    // only that, where a cylinder's said what to do.)
+    if (e instanceof Error && /didn't close up into one piece/.test(e.message)) throw new Error(DEGENERATE_FREEFORM);
     throw e;
   }
   // (Several pieces: all closed, or the open ones given a wall - solids, as many at most as there are pieces.)
   const parts = cageParts(cage);
   const closed = !!thicken || parts.every((p) => isClosed(p));
-  const degenerate = "This freeform has collapsed somewhere (cage points on top of each other, or a face squashed flat) - move those points apart";
+  const degenerate = DEGENERATE_FREEFORM;
   if (!shapeValid(shape)) {
     const r = repairShape(shape, { maxSolids: parts.length });
     if (!r) throw new Error(thicken ? "That thickness doesn't fit this surface (it folds into itself) - try a thinner one, or the other side" : degenerate);

@@ -14,6 +14,8 @@
 //   other there); bent a little, it builds as before, and with Round edge it builds.
 // - A box's top moved down past its bottom: refused as inside out (it was made the other way out without a word,
 //   the box upside down); a step made before keeps the way it had.
+// - A box's top moved down onto its bottom: says it has collapsed and what to do (it said only that its surfaces
+//   would not close).
 import { after, bodies, check, done, health } from "./kit";
 import { boxCage, cageEdges, withCreases, cylinderCage, sphereCage, deleteFaces, extrudeFaces, fillLoop, isClosed, planeCage, removeEdgeLoop, torusCage, type Cage } from "../src/freeform/cage";
 import { applyFreeformEdits } from "../src/doc/freeformEdits";
@@ -146,6 +148,8 @@ const mid = (c: Cage, f: number[]) => [0, 1, 2].map((k) => f.reduce((s, v) => s 
   check("a box's top moved 40 down, past its bottom: refused as inside out", /inside out/.test(through.errors.join(" ")), through.errors);
   const old = await after([ff("T", lower(40), { gen: 3 })], "T");
   check("  made before: built as it was", !old.errors.length && !!old.body, old.errors);
+  const flat = await after([ff("T", lower(30), { gen: 4 })], "T");
+  check("  moved 30 down, onto its bottom: says it has collapsed, and what to do", /collapsed somewhere/.test(flat.errors.join(" ")), flat.errors);
   const most = await after([ff("T", lower(25), { gen: 4 })], "T");
   check("  moved 25 down, still above the bottom: builds", !most.errors.length && !!most.body && health(most.body).healthy, most.errors);
   for (const kind of ["box", "cylinder", "sphere", "torus"] as const) {
