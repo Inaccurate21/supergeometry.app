@@ -4580,7 +4580,13 @@ export class PlaneOp extends FeatureOp<PlaneFeature> {
 /** Midplane between two parallel planes/faces. */
 export function midplane(a: PlaneDef, b: PlaneDef): PlaneDef | null {
   if (Math.abs(dot(a.normal, b.normal)) < 0.999) return null;
-  return { ...a, origin: scale(add(a.origin, b.origin), 0.5) };
+  // Faces a little apart (the walls of a drafted box): halfway between their directions too. (It took the first
+  // face's direction, so the plane leaned off the middle of the part by half the angle between them.)
+  const na = norm(a.normal);
+  const nb = norm(b.normal);
+  const normal = norm(add(na, dot(na, nb) < 0 ? scale(nb, -1) : nb));
+  const x = sub(a.xDir, scale(normal, dot(a.xDir, normal)));
+  return { origin: scale(add(a.origin, b.origin), 0.5), normal, xDir: len(x) > 1e-9 ? norm(x) : a.xDir };
 }
 
 export class MidplaneOp extends FeatureOp<PlaneFeature> {

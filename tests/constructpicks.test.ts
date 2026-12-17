@@ -86,4 +86,19 @@ for (const r of [1, 5, 100]) {
   check("a plane turned about a top edge from the top face, 0 to 360 degrees: where the figure says", worst < 1e-12, worst);
 }
 
+// ---- A midplane between two faces a little apart (the walls of a drafted box, 0.5 and 2 degrees): halfway between
+// their directions too. (It took the first face's direction and leaned off the middle by half the angle.) Faces
+// that cross (3 degrees and more apart) are refused; exactly facing faces give the plane between them.
+{
+  const { midplane } = await import("../src/tools/ops");
+  let worst = 0;
+  for (const deg of [0, 0.5, 2]) {
+    const t = (deg * Math.PI) / 180;
+    const m = midplane({ origin: [0, 0, 0], normal: [0, 0, 1], xDir: [1, 0, 0] }, { origin: [0, 0, 10], normal: [0, -Math.sin(t), -Math.cos(t)], xDir: [1, 0, 0] });
+    worst = Math.max(worst, m ? L(cross(unit(m.normal), [0, Math.sin(t / 2), Math.cos(t / 2)])) + Math.abs(m.origin[2] - 5) + Math.abs(m.normal[0] * m.xDir[0] + m.normal[1] * m.xDir[1] + m.normal[2] * m.xDir[2]) : 1);
+  }
+  const crossing = midplane({ origin: [0, 0, 0], normal: [0, 0, 1], xDir: [1, 0, 0] }, { origin: [0, 0, 10], normal: [0, Math.sin(0.06), Math.cos(0.06)], xDir: [1, 0, 0] });
+  check("a midplane of faces 0, 0.5 and 2 degrees apart: halfway between them in place and direction; 3.4 degrees: refused", worst < 1e-12 && !crossing, { worst, crossing });
+}
+
 done();
