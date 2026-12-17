@@ -184,5 +184,21 @@ async function faceRef(fs: Feature[], bodyId: string, pick: (c: Vec3, n: Vec3) =
   check("an ellipse pocket with a draft", !cut.err && near(volume(cut.body), want5, 0.05), { err: cut.err, v: volume(cut.body), want: want5 });
 }
 
+// Taper end 0%: to a point. A cone is a third of its cylinder, a pyramid has flat sides meeting at the tip, and a
+// tall spire is not refused (its tip, a 500th of the shape, was called hair-thin). Steps made before keep the old tip.
+{
+  const c = sketch("c", XY(), [circle("cc", 0, 0, 6)]);
+  for (const h of [10, 500]) {
+    const r = await after([c, extrude("E", c, h, "new", { taper: 0 })], "E");
+    check(`a circle tapered to a point, ${h} tall: a cone`, !r.err && near(volume(r.body), (36 * Math.PI * h) / 3, 1e-6 * h), { err: r.err, v: volume(r.body) });
+  }
+  const sqr = sketch("q", XY(), [rect("qr", 0, 0, 10, 10)]);
+  const pyr = await after([sqr, extrude("E", sqr, 20, "new", { taper: 0 })], "E");
+  check("a square tapered to a point: a pyramid of five flat faces", !pyr.err && near(volume(pyr.body), 2000 / 3, 1e-6) && pyr.body!.faces.length === 5 && pyr.body!.faces.every((f) => f.geomType === "PLANE"), { err: pyr.err, v: volume(pyr.body), faces: pyr.body?.faces.length });
+  const old = await after([c, { ...extrude("E", c, 10, "new", { taper: 0 }), gen: 3 } as Feature], "E");
+  const k = 0.002;
+  check("a cone made before keeps its small flat tip", !old.err && near(volume(old.body), ((36 * Math.PI * 10) / 3) * (1 + k + k * k), 1e-6), { err: old.err, v: volume(old.body) });
+}
+
 
 done();

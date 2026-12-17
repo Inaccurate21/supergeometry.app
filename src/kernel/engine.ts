@@ -1733,6 +1733,12 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           if (face.clone().innerWires().length) throw new Error("Taper works on shapes without holes");
           const w0 = face.clone().outerWire();
           const k = Math.max(0.002, f.taper!);
+          // Taper end 0%: to a point above the shape's middle. (It went to a copy a 500th of the size: a tall spire's
+          // tip was refused as hair-thin, and a cone came out 0.2% too big.)
+          if (k <= 0.002 && genOf(f) >= 4) {
+            const tip = pointed(face, c, normal, distance);
+            if (tip) return tip;
+          }
           // Straight-edged shapes: flat sides (a loft makes them curved surfaces,
           // and then nothing that needs a flat face - sketch on it, move it - works).
           const flat = taperedPrism(face, c, normal, k, distance);
@@ -5108,6 +5114,29 @@ function taperedPrism(face: Face, c: Vec3, normal: Vec3, k: number, d: number): 
     const v = measureVolume(solid);
     if (!Number.isFinite(v) || v <= 0 || !shapeValid(solid)) return null;
     return solid;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A shape pulled `d` along `normal` to a point above `c`: a pyramid with flat sides when its outline is all straight
+ * lines, else a cone of straight lines from the outline to the point. Null when it doesn't come out solid.
+ */
+function pointed(face: Face, c: Vec3, normal: Vec3, d: number): Shape3D | null {
+  const tip = add(c, scale(normal, d));
+  const bb = face.boundingBox;
+  const loop = faceLoop(face, (Math.hypot(bb.width, bb.height, bb.depth) || 1) * 1e-6);
+  try {
+    let solid: Shape3D;
+    if (loop && loop.length >= 3) {
+      const polys: Vec3[][] = [[...loop].reverse(), ...loop.map((p, i) => [p, loop[(i + 1) % loop.length], tip])];
+      const build = (list: Vec3[][]) => makeSolid(list.map((pl) => makePolygon(pl))) as unknown as Shape3D;
+      solid = build(polys);
+      if (measureVolume(solid) < 0) solid = build(polys.map((pl) => [...pl].reverse()));
+    } else solid = loft([face.clone().outerWire()], { ruled: true, endPoint: tip }) as Shape3D;
+    const v = measureVolume(solid);
+    return Number.isFinite(v) && v > 0 && shapeValid(solid) ? solid : null;
   } catch {
     return null;
   }
