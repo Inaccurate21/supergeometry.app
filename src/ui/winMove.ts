@@ -83,11 +83,13 @@ export function installWindowMove(): void {
   });
 
   const headOf = (t: HTMLElement): { win: HTMLElement; head: HTMLElement } | null => {
-    const head = t.closest<HTMLElement>(HEAD);
-    const win = head?.closest<HTMLElement>(".wm-on");
-    // (Only a window's own title bar - the first row of it -, not a heading further down.)
-    if (!head || !win || head.parentElement !== win) return null;
-    return { win, head };
+    // (Only a window's own title bar - the first row of it -, not a heading further down. The title's text is a
+    // .panel-title inside that bar: from it, up to the bar.)
+    for (let head = t.closest<HTMLElement>(HEAD); head; head = head.parentElement?.closest<HTMLElement>(HEAD) ?? null) {
+      const win = head.parentElement;
+      if (win?.classList.contains("wm-on")) return { win, head };
+    }
+    return null;
   };
   document.addEventListener(
     "pointerdown",

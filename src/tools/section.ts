@@ -115,7 +115,9 @@ export class SectionTool implements Tool {
     const d = Math.min(dx, dy);
     if (d > Math.max(16, p.tol * 1.2)) return null;
     const tip = this.handle?.grabPoint();
-    if (tip && Math.hypot(tip[0] - p.x, tip[1] - p.y) < d) return null;
+    // (A press on the straight arrow's head is for it: zoomed out on a phone the turning arrows pass a pixel or two
+    // from the head, and a finger set right on it turned the cut instead of moving it.)
+    if (tip && Math.hypot(tip[0] - p.x, tip[1] - p.y) < Math.max(d, 8)) return null;
     return dx <= dy ? "x" : "y";
   }
 

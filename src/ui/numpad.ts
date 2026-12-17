@@ -367,6 +367,9 @@ class Numpad {
     const w = this.el.offsetWidth;
     const h = this.el.offsetHeight;
     const below = r.bottom + 8 + h < window.innerHeight;
+    // A screen too short for it under or over the box (a phone held sideways): beside the box, where there is more
+    // room - it was put at the top, over the box it types into.
+    if (!below && r.top - h - 8 < 8) return this.moveTo(window.innerWidth - r.right >= r.left ? r.right + 8 : r.left - w - 8, r.top + r.height / 2 - h / 2);
     const left = Math.min(window.innerWidth - w - 8, Math.max(8, r.left + r.width / 2 - w / 2));
     this.el.style.left = `${left}px`;
     this.el.style.top = `${below ? r.bottom + 8 : Math.max(8, r.top - h - 8)}px`;

@@ -131,6 +131,19 @@ export function installWindowResize(): void {
     true,
   );
 
+  // A finger on a lower corner: the page is not panned by it (the browser took the touch over after a few pixels and
+  // cancelled the pull - the window grew by a little only).
+  document.addEventListener(
+    "touchstart",
+    (e) => {
+      if (!settings.value.winResize || e.touches.length !== 1) return;
+      const el = windowAt(e.target);
+      if (!el || (e.target as HTMLElement).closest("button, input, textarea, select, a, [contenteditable]")) return;
+      if (edgeAt(el, e.touches[0].clientX, e.touches[0].clientY, true)) e.preventDefault();
+    },
+    { capture: true, passive: false },
+  );
+
   let lastTap = { t: 0, key: "" };
   document.addEventListener(
     "pointerdown",

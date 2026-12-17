@@ -121,6 +121,22 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 
 ## Wykonane 2026-12-17 (po wydaniu 1.10.41.0) - NIE wydane
 - **Okno „O aplikacji" po polsku** (testy narzędzi, pozycja 382): przy języku polskim pokazuje `README.pl.md` i `THIRD-PARTY-NOTICES.pl.md` (tłumaczenia; teksty licencji MIT i Apache zostają w oryginale). README na GitHubie i angielska wersja aplikacji bez zmian. Test: `tests/browser/tools-08.real.mjs` (382).
+- **Okno przesuwane za sam napis tytułu** (testy 2, poz. 43): chwycenie okna (np. Ustawienia aplikacji) za tekst tytułu nie ruszało go - ani myszą, ani palcem; działało tylko za pusty kawałek paska. Poprawione w `src/ui/winMove.ts`.
+- **Powiększanie okna palcem za dolny róg** (poz. 44): przeglądarka przejmowała dotyk po kilku pikselach i okno rosło o ok. 10 px. Poprawione w `src/ui/winResize.ts` (dotyk w dolnym rogu nie przesuwa strony).
+- **Klawiatura numeryczna na telefonie trzymanym bokiem** (poz. 38): była stawiana u góry ekranu, na polu, do którego się pisze. Teraz staje obok pola, gdy nad i pod nim nie ma miejsca. `src/ui/numpad.ts`.
+- **Przekrój na telefonie: palec na grocie strzałki obracał przekrój zamiast go przesuwać** (poz. 29): przy oddalonym widoku łukowe strzałki obrotu przechodzą piksel–dwa od grotu i wygrywały. Teraz dotknięcie w promieniu 8 px od grotu bierze prostą strzałkę. `src/tools/section.ts`.
+- Testy: `tests/browser/touch-01.real.mjs` (partia 1 drugiej kolejki, `TESTY-2.md`).
+
+## Propozycje 2026-12-17 z testów dotyku i telefonu (partia 1 drugiej kolejki) - do decyzji właściciela
+- **Górny pasek nie mieści się na telefonie i na tablecie trzymanym pionowo** (poz. 2 i 48). Na telefonie 390 px szerokości „Historia” i „Więcej” są poza ekranem (pasek ma 469 px: logo 34, nazwa 40, 3D/2D 70, karty 38, Plik 35, Przeglądarka 96, Historia 61, Więcej 55); na tablecie 800 px poza ekranem jest „Więcej”. Przez to **menu Więcej (Ustawienia aplikacji, O aplikacji, Aktualizacja) jest nieosiągalne** na takim ekranie. Bokiem i na tablecie poziomo wszystko się mieści. Do wyboru:
+  1. na wąskim ekranie Plik / Przeglądarka / Historia / Więcej jako same ikony (podpis w dymku) - **polecane**, najmniej zmienia układ;
+  2. krótsze podpisy (np. „Drzewo” zamiast „Przeglądarka”);
+  3. to, co się nie mieści, chowane do „Więcej” (Więcej zawsze widoczne na końcu).
+  (Przewijany poziomo pasek odpada: rozwijane menu są w nim zagnieżdżone i zostałyby ucięte.)
+- **Ucięte podpisy dolnego paska na telefonie pionowo** (poz. 3): Szkic, Przekształć, Konstrukcja, Modyfikuj, Połącz, Utwórz nie mieszczą się w przyciskach (22–46 px). Do wyboru: mniejsza czcionka dopasowana do miejsca (jak przy dwóch rzędach), krótsze nazwy (np. „Konstr.”), albo same ikony z podpisem po przytrzymaniu.
+- **Przeglądarka otwarta na starcie na telefonie** zasłania górną połowę rysunku. Propozycja: na telefonie domyślnie zamknięta.
+- **Drobne napisy**: szybki przycisk „Wyciągnij” ma ucięty podpis; na liście Utwórz „Przeciągnięcie” łamie się w środku słowa („Przeciągnięci e”); podpowiedź po wyjściu ze szkicu każe dotknąć kształtu, choć jest już zaznaczony.
+- **Okna z prawego paska (Cieniowanie, koło zębate)** zamykają się tylko ich własnym przyciskiem, nie dotknięciem obok (tak zrobione celowo). Na telefonie okno koła zębatego zasłania prawie cały rysunek - warto rozważyć zamykanie dotknięciem obok na telefonie.
 
 ## Propozycje (nie robione - do decyzji właściciela)
 - **DWG na Androidzie**: skojarzenie plików `.dwg` z aplikacją wymaga zmiany w `android/` (manifest) i przebudowy APK - nie robione. W aplikacji plik DWG można otworzyć przez Plik → Importuj plik.
