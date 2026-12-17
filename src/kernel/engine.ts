@@ -4140,7 +4140,8 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const on = planeOf(face).origin;
       // (Spots round the face's edges, taken before finding its middle: that leaves the face unusable.)
       const rim = genOf(f) >= 3 ? face.edges.flatMap((e) => [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1].map((k) => e.pointAt(k).toTuple() as Vec3)) : [];
-      const spots = f.head !== "none" && f.headDiameter > f.diameter ? face.edges.flatMap((e) => Array.from({ length: 65 }, (_, k) => e.pointAt(k / 64).toTuple() as Vec3)) : [];
+      // (The face's outer edges only: a head put on a smaller hole already there is not wider than its face.)
+      const spots = f.head !== "none" && f.headDiameter > f.diameter ? face.clone().outerWire().edges.flatMap((e) => Array.from({ length: 65 }, (_, k) => e.pointAt(k / 64).toTuple() as Vec3)) : [];
       // Where: the centre of the round edge it was put on, the face's middle, or the place itself - on the face's
       // plane as it is now (the face moved out or in since: the hole starts at it still).
       let at = f.at;

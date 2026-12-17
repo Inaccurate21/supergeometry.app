@@ -306,6 +306,10 @@ for (const [name, more, say] of [
   check("an M5 counterbore on a strip 4 wide: made, with a note that the head is wider than the face", !a.err && a.r.notes.some((n) => n.featureId === "H" && /head is wider than the face/.test(n.message)), { err: a.err, notes: a.r.notes });
   const b = await after([...plate(), m5(top, [20, 15, 10], "H")], "E");
   check("...the same in the middle of a 40 x 30 plate: no note", !b.err && !b.r.notes.length, { err: b.err, notes: b.r.notes });
+  // A head sunk round a plain hole already there (3 wide, the M5 put on its middle): the face is wide, no note.
+  const plain = { ...hole("P", top, [20, 15, 10], {}), diameter: 3 } as Feature;
+  const c = await after([...plate(), plain, m5(top, [20, 15, 10], "H")], "E");
+  check("...and on a smaller hole already there in that plate: no note about the head", !c.err && !c.r.notes.some((n: any) => /head is wider/.test(n.message)), { err: c.err, notes: c.r.notes });
 }
 
 done();
