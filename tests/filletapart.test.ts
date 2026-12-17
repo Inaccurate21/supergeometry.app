@@ -81,6 +81,11 @@ for (const slope of [15, 30, 5]) {
       const a = await after([...pb, { id: "F", name: "F", type, edges: [ref("E", e)], radius } as Feature], "E");
       check(`${type} of size ${radius}: refused as too small to make`, new RegExp(`of ${radius} mm is too small to make`).test(a.errors.join()), `${a.errors} ${JSON.stringify(a.r.notes)}`);
     }
+  // ...but not a round growing from a millionth of a mm to 2 along its edge, or a bevel a millionth by 2: made as before.
+  for (const [type, more] of [["fillet", { radius2: 2 }], ["chamfer", { distance2: 2 }]] as const) {
+    const a = await after([...pb, { id: "F", name: "F", type, edges: [ref("E", e)], radius: 1e-6, ...more } as Feature], "E");
+    check(`${type} from 0.000001 to 2: built`, !a.err && volume(a.body) < 24000 - 1e-6, `${a.errors} ${volume(a.body)}`);
+  }
   const ok = await after([...pb, { id: "F", name: "F", type: "fillet", edges: [ref("E", e)], radius: 0.01 } as Feature], "E");
   check("a round of 0.01 still builds", !ok.err && ok.body!.faces.length === 7, `${ok.errors} ${ok.body?.faces.length}`);
 }

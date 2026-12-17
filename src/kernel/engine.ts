@@ -2449,7 +2449,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       if (!(f.radius > 0)) throw new Error(`The ${f.type === "fillet" ? (f.chord ? "width" : "radius") : "distance"} must be more than 0`);
       // (Under a hundred-thousandth of a mm the round or bevel came out as nothing: the body unchanged, no word, or a
       // message about hair-thin faces that did not say why.)
-      if (f.radius < 1e-5)
+      // (Not a round that grows to a size along its edge, or a bevel with a second distance: from a hair to 2 mm, made
+      // as asked before, and still.)
+      const other = f.type === "fillet" ? f.radius2 : f.distance2;
+      if (f.radius < 1e-5 && !(other !== undefined && other >= 1e-5))
         throw new Error(`A ${f.type === "fillet" ? (f.chord ? "width" : "radius") : "distance"} of ${+f.radius.toPrecision(3)} mm is too small to make (the least is 0.00001 mm) - make it bigger`);
       const byBody = new Map<string, EdgeRef[]>();
       for (const e of f.edges) byBody.set(e.body, [...(byBody.get(e.body) ?? []), e]);
