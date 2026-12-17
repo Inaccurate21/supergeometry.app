@@ -19,20 +19,16 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
-    date: "2026-12-16",
-    version: "1.10.39.0",
+    date: "2026-12-17",
+    version: "1.10.40.0",
     added: [
-      "Mesh to Solid: a body put in from a mesh file (STL, OBJ, 3MF, glTF) made a solid of true faces - its flat parts flat faces, its holes, pins and rounded edges true cylinders, its cones, balls and rings what they are. Pick the body, then Modify → Fix → Mesh to Solid. It says how far along it is and can be called off; after, it says what faces it made, whether the solid is closed and how far it is from the mesh. Undo brings the mesh back. Areas of no simple shape - a smooth bump, the blend at a rounded corner - become smooth faces fitted to the mesh. A screw's thread is found, its shank made plain and a Thread step put after it that cuts the thread again: seconds where its many triangles took minutes.",
-      "DWG drawings open in 2D design: Insert → Open DXF / DWG (or DWGIN), and File → Import file or a .dwg dropped on the window go there too. Lines, polylines with arcs, circles, ellipses, splines, texts, dimensions, hatches and blocks come in on the file's layers with their colours and linetypes, sized in mm; what could not be read is said by kind. Read only - drawings are saved as DXF. The reader is free software (GNU LibreDWG), fetched the first time a drawing is opened.",
-      "2D design: a DXF file opens with its layers, colours, texts, dimensions, hatches and blocks too - not only its curves on one layer.",
-      "2D design: the command line suggests as you type - a list of the commands that fit, by name and short name, with each one's picture and its name in your language. The arrows move in it, Tab or Enter takes one, so does a click; Esc puts the list away. While a tool asks, its options are in the list too, and what you used lately comes first.",
-      "2D design: on an empty command line the arrow up brings back what was typed before.",
-      "2D design: ZOOMFACTOR (or ZF) on the command line sets how far one notch of the mouse wheel zooms, 3 to 100 - the same setting as the slider in Settings, for 2D and 3D alike.",
+      "Sketch: Auto Dimension (in Draw) and Join (in Modify) are on the bottom line's menus - before, they could not be reached from there.",
+      "Command search puts the best match by name first: Sketch finds Sketch, Drawings finds Drawings, and only close matches follow it.",
     ],
     fixed: [
-      "2D design: a drawing saved as DXF keeps letters outside the basic alphabet (ś, °, ⌀) and each layer's and object's exact colour - opened again, here or elsewhere, it is the same drawing.",
-      "With the Browser open, the left bar (Isolate, Measure, Dimensions, Section, Filter, Calculator) stands under its list at the left edge instead of beside it over the model, and goes back to its place when the Browser is shut.",
-      "The tools' messages (Lip, Flange, Boss, Slot, Rib, Thread, files that cannot be opened and many more), the warnings, the Fits window's note and the standard parts' names are in your language.",
+      "Sketch: a corner tapped with Fillet or Chamfer takes the radius typed on the keyboard straight away. Before, with the on-screen keypad shown, the keys went nowhere and Enter started the tool again, the round lost.",
+      "Esc closes the Scripts window (also right after Run), Versions, Configurations and an open File or More menu.",
+      "More Polish on the screen: the Technical Sheet's warning and part count, body names in Collisions and Materials, Rename 2 bodies, the search box's hint and many tool messages; what is typed into a box is never translated.",
     ],
   },
   {
@@ -61,6 +57,23 @@ export const UPDATES: Update[] = [
       "Joining a tiny part to a huge one no longer loses material in a hidden repair.",
       "An old project whose imported body is made of pieces that run into each other: Combine says so and asks you to bring the file in again.",
       "Wrap says plainly when its round face has since been tapered. Connect with a Size of 0 says the Size must be more than 0.",
+    ],
+  },
+  {
+    date: "2026-12-16",
+    version: "1.10.39.0",
+    added: [
+      "Mesh to Solid: a body put in from a mesh file (STL, OBJ, 3MF, glTF) made a solid of true faces - its flat parts flat faces, its holes, pins and rounded edges true cylinders, its cones, balls and rings what they are. Pick the body, then Modify → Fix → Mesh to Solid. It says how far along it is and can be called off; after, it says what faces it made, whether the solid is closed and how far it is from the mesh. Undo brings the mesh back. Areas of no simple shape - a smooth bump, the blend at a rounded corner - become smooth faces fitted to the mesh. A screw's thread is found, its shank made plain and a Thread step put after it that cuts the thread again: seconds where its many triangles took minutes.",
+      "DWG drawings open in 2D design: Insert → Open DXF / DWG (or DWGIN), and File → Import file or a .dwg dropped on the window go there too. Lines, polylines with arcs, circles, ellipses, splines, texts, dimensions, hatches and blocks come in on the file's layers with their colours and linetypes, sized in mm; what could not be read is said by kind. Read only - drawings are saved as DXF. The reader is free software (GNU LibreDWG), fetched the first time a drawing is opened.",
+      "2D design: a DXF file opens with its layers, colours, texts, dimensions, hatches and blocks too - not only its curves on one layer.",
+      "2D design: the command line suggests as you type - a list of the commands that fit, by name and short name, with each one's picture and its name in your language. The arrows move in it, Tab or Enter takes one, so does a click; Esc puts the list away. While a tool asks, its options are in the list too, and what you used lately comes first.",
+      "2D design: on an empty command line the arrow up brings back what was typed before.",
+      "2D design: ZOOMFACTOR (or ZF) on the command line sets how far one notch of the mouse wheel zooms, 3 to 100 - the same setting as the slider in Settings, for 2D and 3D alike.",
+    ],
+    fixed: [
+      "2D design: a drawing saved as DXF keeps letters outside the basic alphabet (ś, °, ⌀) and each layer's and object's exact colour - opened again, here or elsewhere, it is the same drawing.",
+      "With the Browser open, the left bar (Isolate, Measure, Dimensions, Section, Filter, Calculator) stands under its list at the left edge instead of beside it over the model, and goes back to its place when the Browser is shut.",
+      "The tools' messages (Lip, Flange, Boss, Slot, Rib, Thread, files that cannot be opened and many more), the warnings, the Fits window's note and the standard parts' names are in your language.",
     ],
   },
   {
