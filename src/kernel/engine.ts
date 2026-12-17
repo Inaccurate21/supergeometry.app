@@ -4066,6 +4066,13 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // (Through every body in its way: past the far side of the farthest one the hole's line runs by.)
         if (f.all) for (const [id, other] of bodies) if (id !== f.face.body && holeMeets(other, at, into, f.diameter / 2)) depth = Math.max(depth, holeMeets(other, at, into, f.diameter / 2)!);
         depth += Math.max(1, f.diameter);
+      } else if (!f.all && depth >= MAX_REACH) {
+        // Ten km deep or more (a typo): the kernel could not make so long a drill and said only that it could not
+        // compute it. Past the body's far side the hole is the same as one right through.
+        const [lo, hi] = body.boundingBox.bounds as [Vec3, Vec3];
+        let far = 0;
+        for (const x of [lo[0], hi[0]]) for (const y of [lo[1], hi[1]]) for (const z of [lo[2], hi[2]]) far = Math.max(far, dot(sub([x, y, z], at), into));
+        depth = far + Math.max(1, f.diameter);
       }
       const fault = holeFault(f, depth);
       if (fault) throw new Error(fault);
