@@ -14,7 +14,7 @@ Razem: **382** pozycji, **8** partii.
 | 2 | 51–100 | działa 44, poprawione 6, nie działa 0 (`tests/browser/tools-02.real.mjs`: 50/50) | a41da69 |
 | 3 | 101–150 | działa 35, poprawione 13, nie działa 0, nie dotyczy 2 (`tests/browser/tools-03.real.mjs`: 50/50) | e83f8f1 |
 | 4 | 151–200 | działa 44, poprawione 6, nie działa 0 (`tests/browser/tools-04.real.mjs`: 50/50) | c170ffe |
-| 5 | 201–250 | działa 43, poprawione 7, nie działa 0 (`tests/browser/tools-05.real.mjs`: 50/50) | |
+| 5 | 201–250 | działa 43, poprawione 7, nie działa 0 (`tests/browser/tools-05.real.mjs`: 50/50) | 9693891 |
 | 6 | 251–300 | — | |
 | 7 | 301–350 | — | |
 | 8 | 351–382 | — | |
