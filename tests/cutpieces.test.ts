@@ -32,6 +32,9 @@ const cutAt = (id: string, x0: number, y0: number, x1: number, y1: number) => {
 {
   const a = await after([...bar, ...cutAt("C", 18, -1, 22, 11)], "B");
   check("a slot cut right across the bar: said to leave 2 pieces", !a.err && pieces(a.r, "C") === 2, [notesOf(a.r, "C"), a.errors]);
+  const free = sketch("F-s", XY(5), [rect("F-r", 18, -1, 22, 11)]);
+  const f = await after([...bar, free, extrude("F", free, -5, "cut")], "B");
+  check("the same slot drawn on its own (no body named): said too", !f.err && pieces(f.r, "F") === 2, [notesOf(f.r, "F"), f.errors]);
   const b = await after([...bar, ...cutAt("C", 30, -1, 41, 11)], "B");
   check("a cut taking the bar's end away whole: nothing said", !b.err && pieces(b.r, "C") === 0, notesOf(b.r, "C"));
   const c = await after([...bar, ...cutAt("C", 18, -1, 22, 11), ...cutAt("D", 35, -1, 41, 11)], "B");

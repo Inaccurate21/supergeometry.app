@@ -8298,6 +8298,7 @@ function combine(id: string, mode: string, target: string | undefined, solid: Sh
       const t = ctx.bodies.get(hit)!;
       const out = checkedBoolean("cut", t, solid);
       if (isEmpty(out)) editNotes.push(WHOLE_CUT);
+      else piecesLeft(t, out);
       if (isEmpty(out)) ctx.bodies.delete(hit);
       else ctx.bodies.set(hit, out);
       ctx.freeforms.delete(hit);
