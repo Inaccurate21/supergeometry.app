@@ -10,7 +10,7 @@ import { assembleWire, basicFaceExtrusion, getOC, loft, makeFace, makeBSplineApp
 import { measureVolume, quickVolume } from "./ocFree";
 import type { PlaneDef, Vec3 } from "../doc/types";
 import { add, cross, dist, dot, len, norm, scale, sub, xDirFor } from "../geom";
-import { shapeValid, subShapes, validNow } from "./health";
+import { deepCopy, openEdges, shapeValid, subShapes, validNow } from "./health";
 import { faceTriangles } from "./meshing";
 import { borderPieces, borderThrough, boundaryEdges, limitPoints, subdivide, type Cage } from "../freeform/cage";
 import { cageToShape } from "./freeform";
@@ -2050,7 +2050,8 @@ function takeOffBlend(body: Shape3D, F: Face): Shape3D {
  * The edges between two round faces of one cylinder whose surfaces run opposite ways along the axis (a rod joined
  * onto a rod of its own size drawn from the far end, back over it). The kernel's merge of two such faces made a face
  * that was too small and spoiled the body it came from as well: the join came out short by most of a rod and torn
- * open. They are left as two faces.
+ * open. Then they are left as two faces. (Merged rightly, as they mostly are, they stay merged: saved parts keep
+ * their faces.)
  */
 function opposedRounds(body: Shape3D): Edge["wrapped"][] {
   const oc = getOC();
@@ -2079,10 +2080,20 @@ function opposedRounds(body: Shape3D): Edge["wrapped"][] {
 }
 
 export function unify(body: Shape3D, size?: number, loose?: { linear: number; angular: number }): Shape3D {
+  if (!opposedRounds(body).length) return unifyOnce(body, size, loose, false);
+  // (The merge spoils the shape it is given: a copy kept to start again from.)
+  const spare = deepCopy(body);
+  const v0 = quickVolume(body);
+  const out = unifyOnce(body, size, loose, false);
+  if (Math.abs(quickVolume(out) - v0) <= Math.abs(v0) * 1e-3 && openEdges(out).length <= openEdges(spare).length && (shapeValid(out) || !shapeValid(spare))) return out;
+  return unifyOnce(spare, size, loose, true);
+}
+
+function unifyOnce(body: Shape3D, size: number | undefined, loose: { linear: number; angular: number } | undefined, keepRounds: boolean): Shape3D {
   const oc = getOC();
   const u = new oc.ShapeUpgrade_UnifySameDomain(body.wrapped, true, true, false);
   try {
-    for (const e of opposedRounds(body)) u.KeepShape(e);
+    if (keepRounds) for (const e of opposedRounds(body)) u.KeepShape(e);
     // Surfaces rebuilt from samples match the originals only to ~1e-9 relative. (`loose`: a mesh's flat faces, their
     // corners as far off their plane as a file's seven digits leave them.)
     u.SetLinearTolerance(loose?.linear ?? (size ?? sizeOf(body)) * 1e-6);
