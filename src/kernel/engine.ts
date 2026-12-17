@@ -1717,7 +1717,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           const planes = loopPlanes(f.id, plane, now.entities, (pl, at, id) => {
             const body = bodies.get(id);
             if (!body) return false;
-            const step = Math.max(sizeOf(body) * 1e-4, 1e-4);
+            // (The kernel says a point is inside a solid only from about a thousandth of a millimetre in: on a body
+            // 5 mm across or less, neither point was, and a triangle on its front made a plane facing into it.)
+            const step = Math.max(sizeOf(body) * 1e-4, genNow >= 4 ? 2e-3 : 1e-4);
             const [ahead, behind] = insideOf(body, [add(at, scale(pl.normal, step)), add(at, scale(pl.normal, -step))]);
             return ahead && !behind;
           });

@@ -47,6 +47,25 @@ const planesOf = async (es: SketchEntity[]) => {
   check("a slanted rectangle through the block: a shape of 20 x 14.14", !r.errors.length && loops.length === 1 && Math.abs(loops[0].regions[0].area - 20 * Math.SQRT2 * 10) < 1e-6, { errors: r.errors, loops: loops.map((l) => ({ n: l.normal, a: l.regions.map((g) => g.area) })) });
 }
 {
+  // The same triangle down the front of small blocks (5, 2 and 0.5 wide): its plane faces out of the block too. On a
+  // block 5 across or less it faced into it, and a shape extruded from it went into the block. A sketch saved before
+  // keeps the way it had.
+  for (const k of [5, 2, 0.5]) {
+    const [W, D, H] = [k, k * 0.75, k * 0.5];
+    const st = (a: Vec3, b: Vec3): SketchEntity => ({ id: `l${n++}`, kind: "spline", points: [[a[0], a[1]], [b[0], b[1]]], z: [a[2] - H, b[2] - H], closed: false, mode: "fit", on: "b" }) as SketchEntity;
+    const tri: Vec3[] = [[0, 0, H], [W, 0, H], [W, 0, 0]];
+    const small = (gen?: number) => ({ id: "k", name: "Sketch 02", type: "sketch", plane: XY(H), entities: tri.map((p, i) => st(p, tri[(i + 1) % 3])), ...(gen === undefined ? {} : { gen }) }) as Feature;
+    const r = await regenerate([...block("b", W, D, H), small()]);
+    const ns = Object.keys(r.loops ?? {}).map((id) => r.sketchPlanes[id].normal[1]);
+    check(`a triangle down the front of a block ${k} wide: its plane faces out of the block (-y)`, !r.errors.length && ns.length === 1 && ns[0] < -0.99, { errors: r.errors, ns });
+    if (k === 5) {
+      const r3 = await regenerate([...block("b", W, D, H), small(3)]);
+      const n3 = Object.keys(r3.loops ?? {}).map((id) => r3.sketchPlanes[id].normal[1]);
+      check("the same on the 5 wide block from a sketch saved before: the way it had (+y)", !r3.errors.length && n3.length === 1 && n3[0] > 0.99, { n3 });
+    }
+  }
+}
+{
   const { r, loops } = await planesOf(loop([[10, 10, 20], [30, 10, 20], [30, 0, 10], [10, 0, 5]]));
   check("a loop round two faces, not flat: no loop plane", !r.errors.length && loops.length === 0, { errors: r.errors, loops: loops.length });
 }
