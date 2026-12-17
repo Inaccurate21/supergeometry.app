@@ -7,7 +7,7 @@ import type { Vec3 } from "../doc/types";
 import { add, cross, dist, dot, norm, scale, sub } from "../geom";
 import { cylinderOf } from "./faceEdit";
 import { measureVolume, quickVolume } from "./ocFree";
-import { subShapes } from "./health";
+import { subShapes, validNow } from "./health";
 
 const tup = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
 
@@ -238,7 +238,17 @@ export function wrapOnto(body: Shape3D, round: Face, src: Src, height: number, b
     solids.push(made.length > 1 ? (made[0].fuse(made[1]) as Shape3D) : made[0]);
   }
   let out = body;
-  for (const s of solids) out = (height > 0 ? out.fuse(s) : out.cut(s)) as Shape3D;
+  for (const s of solids) {
+    const join = (o?: { simplify: false }) => (height > 0 ? out.fuse(s, o) : out.cut(s, o)) as Shape3D;
+    let next = join();
+    // Tidied, the joined body can come out unsound: two edges on a round face made one across its seam (a band
+    // round a hollowed vase). Drawing it then never finished. Left untidied, it is sound.
+    if (!validNow(next.wrapped)) {
+      const plain = join({ simplify: false });
+      if (validNow(plain.wrapped)) next = plain;
+    }
+    out = next;
+  }
   return out;
 }
 

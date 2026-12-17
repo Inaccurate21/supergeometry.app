@@ -2,9 +2,12 @@
 // faces seen from it, or edges onto a face: the faces split along them) and
 // Wrap & Emboss (a sketch wrapped round a round face, raised or sunk).
 import { after, check, done, profile, rect, sketch, XY } from "./kit";
-import { measureVolume } from "replicad";
+import { makePolygon, measureVolume } from "replicad";
 import { debugBodies, regenerate } from "../src/kernel/engine";
 import { healthOf, isHealthy } from "../src/kernel/repair";
+import { wrapOnto } from "../src/kernel/wrap";
+import { validNow } from "../src/kernel/health";
+import { measureVolume as exactVolume } from "../src/kernel/ocFree";
 import { arrangement, regionRef } from "../src/sketch/regions";
 import { projectRegions } from "../src/sketch/edit";
 import type { Feature, PlaneDef } from "../src/doc/types";
@@ -181,6 +184,37 @@ for (const R of [20, 100]) {
   check("a big drum, a sketch the way round but for a hundredth of a mm: a band all round, sound", !band.err && faces === 7 && isHealthy(healthOf(band.s)), band.err ?? `${faces} faces`);
   const old = await bodyAfter(step(3), "D");
   check("... the step saved before: a slit left, as it was", !old.err && (old.s?.faces.length ?? 0) > 7, old.err ?? `${old.s?.faces.length} faces`);
+}
+
+// A vase lofted round, wavy, round, hollowed with its top open, a band round its foot joined on, and a diamond wrapped
+// onto the band, raised and sunk. The joined body came out unsound (two edges of the band's inner wall made one
+// across its seam) and drawing it never finished.
+{
+  const foot = [{ id: "c", kind: "circle", center: [0, 0], radius: 30 }] as any[];
+  const wavy = [{ id: "w", kind: "spline", closed: true, mode: "fit", points: Array.from({ length: 24 }, (_, i) => { const t = (i * Math.PI) / 12; const r = 34 + 4 * Math.cos(6 * t); return [r * Math.cos(t), r * Math.sin(t)]; }) }] as any[];
+  const lip = [{ id: "c", kind: "circle", center: [0, 0], radius: 24 }] as any[];
+  const ring = [{ id: "o", kind: "circle", center: [0, 0], radius: 31.5 }, { id: "i", kind: "circle", center: [0, 0], radius: 29.5 }] as any[];
+  const vase: Feature[] = [
+    sketch("v1", XY(0), foot), sketch("v2", XY(60), wavy), sketch("v3", XY(120), lip),
+    { id: "V", name: "Vase", type: "loft", sections: [profile("v1", foot), profile("v2", wavy), profile("v3", lip)], ruled: false, mode: "new" } as Feature,
+    { id: "S", name: "S", type: "shell", body: "V", faces: [{ body: "V", center: [0, 0, 120], normal: [0, 0, 1], area: Math.PI * 576 }], thickness: 1.6 } as Feature,
+    sketch("b", XY(0), ring),
+    { id: "E", name: "E", type: "extrude", source: profile("b", ring, (rs) => rs.filter((r) => r.a > 300 && r.a < 400)), distance: 10, mode: "join" } as Feature,
+  ];
+  const r0 = await regenerate(vase);
+  const body = debugBodies().get("V");
+  const band = body?.faces.find((f: any) => f.geomType === "CYLINDRE" && Math.abs(f.center.z - 5) < 1 && f.boundingBox.bounds[1][0] > 31.4);
+  const diamond = makePolygon([[-45.5, 0, 5], [-42, 0, 8.5], [-38.5, 0, 5], [-42, 0, 1.5]]);
+  check("the vase with its band builds", !r0.errors.length && !!body && !!band, JSON.stringify(r0.errors));
+  if (body && band) {
+    for (const h of [0.6, -0.6]) {
+      const t0 = performance.now();
+      const out = wrapOnto(body, band as any, [{ face: diamond, normal: [0, -1, 0] }], h);
+      const dv = exactVolume(out) - exactVolume(body);
+      const want = 24.5 * Math.abs(h) * (1 + h / 2 / 31.5);
+      check(`a diamond wrapped onto the band ${h > 0 ? "raised" : "sunk"}: a sound body, its volume ${h > 0 ? "up" : "down"} by the diamond's`, validNow(out.wrapped) && Math.abs(Math.abs(dv) - want) < 0.02 * want && Math.sign(dv) === Math.sign(h) && performance.now() - t0 < 20000, { dv, want });
+    }
+  }
 }
 
 done();
