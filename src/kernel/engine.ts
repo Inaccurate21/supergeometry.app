@@ -5644,9 +5644,11 @@ function generateGeometry(sketchId: string, ctx: Ctx): { solids: Shape3D[]; surf
     // sewing gave up there and the whole wireframe came out an open surface. Now the rooms they close, joined, are
     // the solid; the faces inside it or off it, the surface.
     if (genNow >= 4 && open.length) {
-      // (The faces left out of the sewing as walls inside too: one standing on a face where it is a step, not a wall
-      // inside - a box on half of another's top - was one of them.)
-      const rooms = roomsOf([...faces, ...hanging], size);
+      // (Each shape a face of its own, and those left out of the sewing as walls inside too: one standing on a face
+      // where it is a step, not a wall inside - a box on half of another's top - was one of them. One face of a plane's
+      // shapes would be all inside, or all on the skin, by where one point of it is.)
+      const pieces = planes.flatMap(({ s, kept }) => kept.flatMap((g) => regionFaces(s.entities, s.plane, [regionRef(g)])));
+      const rooms = roomsOf(pieces, size);
       if (rooms) {
         const skin = rooms.solids.reduce((n, s) => n + Math.abs(measureVolume(s)), 0);
         const had = solids.reduce((n, s) => n + Math.abs(measureVolume(s)), 0);
@@ -5714,14 +5716,24 @@ function roomsOf(faces: Face[], size: number): { solids: Shape3D[]; rest: Face[]
       solids.push(...subShapes(joined, "SOLID").map((x) => cast(x) as Shape3D));
     }
     if (!solids.every((s) => shapeValid(s) && measureVolume(s) > 0)) return null;
-    // A face on the skin has a room on one side of it only.
-    // (A compound takes its parts for its own: copies.)
-    const all = makeCompound(solids.map((x) => x.clone()) as never) as unknown as Shape3D;
-    const step = Math.max(size * 1e-4, 1e-4);
+    // A face on the skin lies on the solid's faces (one inside it, or off it, does not). (Not asked which side of it is
+    // inside: the kernel says a point is inside a solid only from about a thousandth of a millimetre in, and on a
+    // small wireframe every face came out inside or off it.)
+    const skin = solids.flatMap((x) => subShapes(x, "SHELL"));
+    const near = Math.max(size * 1e-6, 1e-7) * 10;
     const rest = faces.filter((fc) => {
-      const { p, n } = pointOnFace(fc as unknown as Shape3D, fc);
-      const [a, b] = insideOf(all, [add(p, scale(n, step)), add(p, scale(n, -step))]);
-      return a === b;
+      const at = makeVertex(pointOnFace(fc as unknown as Shape3D, fc).p);
+      return !skin.some((sh) => {
+        const d = new oc.BRepExtrema_DistShapeShape();
+        try {
+          d.LoadS1(sh);
+          d.LoadS2(at.wrapped);
+          d.Perform();
+          return d.IsDone() && d.Value() <= near;
+        } finally {
+          d.delete();
+        }
+      });
     });
     return { solids, rest };
   } catch (err) {

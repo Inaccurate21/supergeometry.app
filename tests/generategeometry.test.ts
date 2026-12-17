@@ -5,6 +5,7 @@
 // 10 lower, the step follows: 6000. Two of its triangles only: a surface of two faces, no solid. No closed shape: said.
 import { after, block, check, done, health } from "./kit";
 import { bodies } from "./kit";
+import { measureArea } from "replicad";
 import type { Feature, SketchEntity, Vec3 } from "../src/doc/types";
 
 let n = 0;
@@ -141,6 +142,17 @@ const tetra = (d: Vec3) => {
     const g = bodies().get("g");
     const h = g && health(g);
     check(`${name}: one solid of ${+v.toFixed(3)}, ${faces} faces, sound, the face inside a surface`, !errors.length && !!h && h.healthy && Math.abs(h.volume - v) < 1e-6 && g!.faces.length === faces && bodies().has("g:surface"), { errors, v: h?.volume, faces: g?.faces.length });
+  }
+  // The face inside is all that is left over: the same roofed cube a hundred times smaller (its square of 0.01 mm2,
+  // every face of the skin was taken as inside too), and a box 20 x 10 x 5 with a roof 5 high on its right half (the
+  // box's top one face, half under the roof: all of it was left over, 200).
+  const small = roof.map((e) => ({ ...e, points: e.points.map(([x, y]) => [10 + (x - 10) / 100, 10 + (y - 10) / 100]), z: (e as { z: number[] }).z.map((v) => v / 100) }) as SketchEntity);
+  const half = [...box(5, 5, 20, 20, 10, 5), straight([15, 5, 25], [20, 5, 30]), straight([20, 5, 30], [25, 5, 25]), straight([15, 15, 25], [20, 15, 30]), straight([20, 15, 30], [25, 15, 25]), straight([20, 5, 30], [20, 15, 30]), straight([15, 5, 25], [15, 15, 25])];
+  for (const [name, es, v, a] of [["the roofed cube at a hundredth", small, (1000 + 500 / 3) / 1e6, 0.01], ["a box with a roof on its right half", half, 1250, 100]] as const) {
+    const { errors } = await after([...block("b", 40, 30, 20), sk([...es]), gen], "g");
+    const h = bodies().get("g") && health(bodies().get("g")!);
+    const left = bodies().get("g:surface");
+    check(`${name}: ${v.toPrecision(6)}, the face inside left over (${a})`, !errors.length && !!h && h.healthy && Math.abs(h.volume - v) < v * 1e-6 && !!left && Math.abs(measureArea(left) - a) < a * 1e-6, { errors, v: h?.volume, left: left && measureArea(left) });
   }
   const { errors: e3 } = await after([...block("b", 40, 30, 20), sk(roof), { ...gen, gen: 3 } as Feature], "g");
   const g3 = bodies().get("g");
