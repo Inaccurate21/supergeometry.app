@@ -15,6 +15,7 @@ import { editViews } from "./viewEdits";
 import type { ArrowStyle, DrawingShape, GdtKind, LineType, TextLook, DrawingDetail, DrawingDim, DrawingImage, DrawingMark, DrawingNote, DrawingOptions, DrawingSection, DrawingView, ProjectDoc, ProjectInfo, ViewOrient } from "../doc/types";
 import type { ProjectedView, ViewSpec } from "../kernel/protocol";
 import { trim, UNIT_MM, units } from "../units";
+import { tr } from "../i18n";
 import { fmtMass } from "./materials";
 import type { PartRow } from "./sheet";
 
@@ -61,7 +62,7 @@ export function drawingOptions(doc: ProjectDoc) {
   const o: DrawingOptions = doc.drawing ?? {};
   const appUnits = units();
   return {
-    title: o.title ?? (doc.name || "Untitled"),
+    title: o.title ?? (doc.name && doc.name !== "Untitled" ? doc.name : tr("Untitled")),
     size: (o.size ?? "A3") as SheetSize,
     portrait: o.portrait ?? false,
     angle: o.angle ?? "first",

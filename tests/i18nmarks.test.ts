@@ -5,6 +5,7 @@
 import { check, done } from "./kit";
 import { tr } from "../src/i18n";
 import { FITS } from "../src/doc/iso286";
+import { drawingOptions } from "../src/bim/drawingSheet";
 
 check("a warning with its number, after the ⚠ mark: translated, the mark kept", tr("⚠ Nothing on it overhangs more than 45°: it needs no supports") === "⚠ Nic na niej nie wisi bardziej niż 45°: nie potrzebuje podpór", tr("⚠ Nothing on it overhangs more than 45°: it needs no supports"));
 check("...one kept whole in the list still the list's own", tr("⚠ The two points are the same - pick another") === "⚠ Te dwa punkty są takie same - wybierz inny");
@@ -29,4 +30,7 @@ check("rename: 1 body", tr("Rename 1 body") === "Zmień nazwę 1 bryły");
 check("search: what 2D drafting is for", tr("2D drafting with layers") !== "2D drafting with layers");
 // The sketch's Project kinds (tool tests, batch 4): its words are what each kind takes.
 check("sketch: Project edges' words", tr("edges and curves tapped") === "krawędzie i krzywe wskazane kliknięciem", tr("edges and curves tapped"));
+// A drawing of a project with no name of its own (tool tests, batch 5): its title in Polish, as the project's tab has it.
+check("drawing: a project not named - its title Bez nazwy", drawingOptions({ name: "Untitled" } as never).title === "Bez nazwy", drawingOptions({ name: "Untitled" } as never).title);
+check("drawing: a named project keeps its name", drawingOptions({ name: "Wspornik" } as never).title === "Wspornik");
 done();

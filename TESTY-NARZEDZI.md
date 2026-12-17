@@ -14,7 +14,7 @@ Razem: **382** pozycji, **8** partii.
 | 2 | 51–100 | działa 44, poprawione 6, nie działa 0 (`tests/browser/tools-02.real.mjs`: 50/50) | a41da69 |
 | 3 | 101–150 | działa 35, poprawione 13, nie działa 0, nie dotyczy 2 (`tests/browser/tools-03.real.mjs`: 50/50) | e83f8f1 |
 | 4 | 151–200 | działa 44, poprawione 6, nie działa 0 (`tests/browser/tools-04.real.mjs`: 50/50) | c170ffe |
-| 5 | 201–250 | — | |
+| 5 | 201–250 | działa 43, poprawione 7, nie działa 0 (`tests/browser/tools-05.real.mjs`: 50/50) | |
 | 6 | 251–300 | — | |
 | 7 | 301–350 | — | |
 | 8 | 351–382 | — | |
@@ -223,56 +223,56 @@ Razem: **382** pozycji, **8** partii.
 | 198 | szkic | Obróć wokół | `rotate` | 4 | działa | Test: Szkic › Obróć wokół: Szkic Obróć wokół: a line, the point to turn it about, 30 typed - sizes 1 → 0; Undo takes it back |
 | 199 | szkic | Skaluj | `scale` | 4 | działa | Test: Szkic › Skaluj: Szkic Skaluj: a line tapped, factor 2 - the curves changed; Undo takes it back |
 | 200 | szkic | Szyk › Liniowy | `patternLinear` | 4 | działa | Test: Szkic › Szyk › Liniowy: Szkic Szyk – liniowy: a line tapped, Enter - curves 1 → 3; Undo takes it back |
-| 201 | szkic | Szyk › Kołowy | `patternCircular` | 5 | — | |
-| 202 | szkic | Szyk wzdłuż ścieżki | `patternPath` | 5 | — | |
-| 203 | szkic | Usuń | `delete` | 5 | — | |
-| 204 | szkic | Przyciąganie (OSNAP): 11 trybów + Wszystkie wł./wył. | `osnap-*` | 5 | — | |
-| 205 | szkic | Widok szkicu: bryły normalnie/przezroczyste/ukryte, zaznaczanie modelu i obszarów, wymiary, wiązania, grzebień, siatka biegunowa, siatka | `skv-*` | 5 | — | |
-| 206 | rysunek | Widok bazowy | `base` | 5 | — | |
-| 207 | rysunek | Widok rzutowany | `projection` | 5 | — | |
-| 208 | rysunek | Widok przekroju | `section` | 5 | — | |
-| 209 | rysunek | Widok szczegółu | `detail` | 5 | — | |
-| 210 | rysunek | Widok pomocniczy | `aux` | 5 | — | |
-| 211 | rysunek | Przytnij widok | `crop` | 5 | — | |
-| 212 | rysunek | Przerwij widok | `breakView` | 5 | — | |
-| 213 | rysunek | Przekrój wyrwany | `brokenOut` | 5 | — | |
-| 214 | rysunek | Długość linii | `length` | 5 | — | |
-| 215 | rysunek | Punkt-punkt | `distance` | 5 | — | |
-| 216 | rysunek | Punkt-linia | `pointLine` | 5 | — | |
-| 217 | rysunek | Linia-linia | `lineLine` | 5 | — | |
-| 218 | rysunek | Odległość min-maks | `minmax` | 5 | — | |
-| 219 | rysunek | Kąt między liniami | `angle` | 5 | — | |
-| 220 | rysunek | Kąt z 3 punktów | `angle3` | 5 | — | |
-| 221 | rysunek | Kąt łuku | `arcAngle` | 5 | — | |
-| 222 | rysunek | Promień | `radius` | 5 | — | |
-| 223 | rysunek | Średnica | `diameter` | 5 | — | |
-| 224 | rysunek | Długość łuku | `arcLength` | 5 | — | |
-| 225 | rysunek | Od bazy | `baseline` | 5 | — | |
-| 226 | rysunek | Łańcuch | `chain` | 5 | — | |
-| 227 | rysunek | Rzędne | `ordinate` | 5 | — | |
-| 228 | rysunek | Opis otworu i gwintu | `holeNote` | 5 | — | |
-| 229 | rysunek | Tabela otworów | `holeTable` | 5 | — | |
-| 230 | rysunek | Znacznik środka | `center` | 5 | — | |
-| 231 | rysunek | Oś przez 2 punkty | `cline` | 5 | — | |
-| 232 | rysunek | Oś między 2 liniami | `clineLines` | 5 | — | |
-| 233 | rysunek | Znacznik przecięcia | `cross` | 5 | — | |
-| 234 | rysunek | Notatka | `note` | 5 | — | |
-| 235 | rysunek | Odnośnik | `leader` | 5 | — | |
-| 236 | rysunek | Linia | `polyline` | 5 | — | |
-| 237 | rysunek | Splajn | `spline` | 5 | — | |
-| 238 | rysunek | Chmurka rewizji | `cloud` | 5 | — | |
-| 239 | rysunek | Chropowatość | `surface` | 5 | — | |
-| 240 | rysunek | Baza | `datum` | 5 | — | |
-| 241 | rysunek | Ramka tolerancji | `fcf` | 5 | — | |
-| 242 | rysunek | Symbol spoiny | `weld` | 5 | — | |
-| 243 | 2D | Start › Rysuj › Linia | `LINE` | 5 | — | |
-| 244 | 2D | Start › Rysuj › Polilinia | `PLINE` | 5 | — | |
-| 245 | 2D | Start › Rysuj › Okrąg | `CIRCLE` | 5 | — | |
-| 246 | 2D | Start › Rysuj › Łuk | `ARC` | 5 | — | |
-| 247 | 2D | Start › Rysuj › Prostokąt | `RECTANG` | 5 | — | |
-| 248 | 2D | Start › Rysuj › Wielokąt | `POLYGON` | 5 | — | |
-| 249 | 2D | Start › Rysuj › Elipsa | `ELLIPSE` | 5 | — | |
-| 250 | 2D | Start › Rysuj › Splajn | `SPLINE` | 5 | — | |
+| 201 | szkic | Szyk › Kołowy | `patternCircular` | 5 | działa | Test: Szkic › Szyk › Kołowy: Szkic Szyk – kołowy: a line tapped, Środek, the centre tapped, Zastosuj - curves 1 → 3; Undo takes it back |
+| 202 | szkic | Szyk wzdłuż ścieżki | `patternPath` | 5 | działa | Test: Szkic › Szyk wzdłuż ścieżki: Szkic 2 krzywe: a short line and then the path picked (Shift), the tool, OK - curves 2 → 6; Undo takes it back |
+| 203 | szkic | Usuń | `delete` | 5 | działa | Test: Szkic › Usuń: a line tapped, Usuń: curves 1 → 0; Undo brings it back |
+| 204 | szkic | Przyciąganie (OSNAP): 11 trybów + Wszystkie wł./wył. | `osnap-*` | 5 | działa | Test: Szkic › Przyciąganie (OSNAP): 11 trybów + Wszystkie wł./wył.: 11 modes, each on/off by its word (the setting changes, and back); Wszystkie wł. - all on, Wszystkie wył. - all off; back as they came |
+| 205 | szkic | Widok szkicu: bryły normalnie/przezroczyste/ukryte, zaznaczanie modelu i obszarów, wymiary, wiązania, grzebień, siatka biegunowa, siatka | `skv-*` | 5 | działa | Test: Szkic › Widok szkicu: bryły, zaznaczanie, wymiary, wiązania, grzebień, siatka biegunowa, siatka: the bodies normal/see-through/hidden, picking the model and closed areas, sizes, constraints, the grid - each changes its setting; polar snap false → true (its dialog, OK); the comb on and off; all back as they came |
+| 206 | rysunek | Widok bazowy | `base` | 5 | poprawione | poprawione: tytuł nowego rysunku projektu bez nazwy to „Bez nazwy” (było angielskie „Untitled” w oknie ustawień, w nagłówku i we Właściwościach). Test: Rysunek › Widok bazowy: Widok bazowy: "Widok bazowy" OK, a tap on the empty paper - extra 0 → 1; Ctrl+Z takes it back |
+| 207 | rysunek | Widok rzutowany | `projection` | 5 | działa | Test: Rysunek › Widok rzutowany: Widok rzutowany: the front view, then where - extra 0 → 1; Ctrl+Z takes it back |
+| 208 | rysunek | Widok przekroju | `section` | 5 | działa | Test: Rysunek › Widok przekroju: Widok przekroju: the cut line's ends, then where - sections 0 → 1; Ctrl+Z takes it back |
+| 209 | rysunek | Widok szczegółu | `detail` | 5 | działa | Test: Rysunek › Widok szczegółu: Widok szczegółu: the middle, the size, then where - details 0 → 1; Ctrl+Z takes it back |
+| 210 | rysunek | Widok pomocniczy | `aux` | 5 | działa | Test: Rysunek › Widok pomocniczy: Widok pomocniczy: a wedge's slanted edge, then where - extra 0 → 1; Ctrl+Z takes it back |
+| 211 | rysunek | Przytnij widok | `crop` | 5 | działa | Test: Rysunek › Przytnij widok: Przytnij widok: two corners - viewEdits 0 → 1; Ctrl+Z takes it back |
+| 212 | rysunek | Przerwij widok | `breakView` | 5 | działa | Test: Rysunek › Przerwij widok: Przerwij widok: where the stretch starts and ends - viewEdits 0 → 1; Ctrl+Z takes it back |
+| 213 | rysunek | Przekrój wyrwany | `brokenOut` | 5 | działa | Test: Rysunek › Przekrój wyrwany: Przekrój wyrwany: four corners round, the first again, dialog OK - viewEdits 0 → 1; Ctrl+Z takes it back |
+| 214 | rysunek | Długość linii | `length` | 5 | poprawione | poprawione: koniec walca widziany z boku (linia u góry i u dołu widoku z przodu) jest teraz prostą krawędzią widoku – wcześniej kliknięcie w nią nie dawało nic, bo okrąg widziany krawędzią nie był krawędzią wcale. Test: Rysunek › Długość linii: Długość linii: the bottom edge - dims 0 → 1; Ctrl+Z takes it back |
+| 215 | rysunek | Punkt-punkt | `distance` | 5 | działa | Test: Rysunek › Punkt-punkt: Punkt-punkt: two corners - dims 0 → 1; Ctrl+Z takes it back |
+| 216 | rysunek | Punkt-linia | `pointLine` | 5 | działa | Test: Rysunek › Punkt-linia: Punkt-linia: a corner, then the opposite edge - dims 0 → 1; Ctrl+Z takes it back |
+| 217 | rysunek | Linia-linia | `lineLine` | 5 | działa | Test: Rysunek › Linia-linia: Linia-linia: two opposite edges - dims 0 → 1; Ctrl+Z takes it back |
+| 218 | rysunek | Odległość min-maks | `minmax` | 5 | działa | Test: Rysunek › Odległość min-maks: Odległość min-maks: two opposite edges - dims 0 → 1; Ctrl+Z takes it back |
+| 219 | rysunek | Kąt między liniami | `angle` | 5 | poprawione | poprawione: jak 214 – kąt między krawędzią boczną a dolną (koniec walca) da się zwymiarować. Test: Rysunek › Kąt między liniami: Kąt między liniami: two edges at a corner - dims 0 → 1; Ctrl+Z takes it back |
+| 220 | rysunek | Kąt z 3 punktów | `angle3` | 5 | działa | Test: Rysunek › Kąt z 3 punktów: Kąt z 3 punktów: a corner, the corner, a corner - dims 0 → 1; Ctrl+Z takes it back |
+| 221 | rysunek | Kąt łuku | `arcAngle` | 5 | działa | Test: Rysunek › Kąt łuku: Kąt łuku: a capsule's round end (an arc) - dims 0 → 1; Ctrl+Z takes it back |
+| 222 | rysunek | Promień | `radius` | 5 | działa | Test: Rysunek › Promień: Promień: the circle - dims 0 → 1; Ctrl+Z takes it back |
+| 223 | rysunek | Średnica | `diameter` | 5 | działa | Test: Rysunek › Średnica: Średnica: the circle - dims 0 → 1; Ctrl+Z takes it back |
+| 224 | rysunek | Długość łuku | `arcLength` | 5 | działa | Test: Rysunek › Długość łuku: Długość łuku: a capsule's round end (an arc) - dims 0 → 1; Ctrl+Z takes it back |
+| 225 | rysunek | Od bazy | `baseline` | 5 | działa | Test: Rysunek › Od bazy: Od bazy: the overall size, then a point - dims 0 → 1; Ctrl+Z takes it back |
+| 226 | rysunek | Łańcuch | `chain` | 5 | działa | Test: Rysunek › Łańcuch: Łańcuch: the overall size, then a point - dims 0 → 1; Ctrl+Z takes it back |
+| 227 | rysunek | Rzędne | `ordinate` | 5 | działa | Test: Rysunek › Rzędne: Rzędne: the origin, then two points - dims 0 → 6; Ctrl+Z ×3 takes it back |
+| 228 | rysunek | Opis otworu i gwintu | `holeNote` | 5 | działa | Test: Rysunek › Opis otworu i gwintu: Opis otworu i gwintu: the circle, then where, "AB" written - shapes 0 → 1; Ctrl+Z ×2 takes it back |
+| 229 | rysunek | Tabela otworów | `holeTable` | 5 | działa | Test: Rysunek › Tabela otworów: Tabela otworów: the origin, then where - holeTables 0 → 1; Ctrl+Z takes it back |
+| 230 | rysunek | Znacznik środka | `center` | 5 | działa | Test: Rysunek › Znacznik środka: Znacznik środka: the circle - marks 0 → 1; Ctrl+Z takes it back |
+| 231 | rysunek | Oś przez 2 punkty | `cline` | 5 | poprawione | poprawione: jak 214 – środki górnej i dolnej krawędzi walca (jego końce) są punktami do wskazania. Test: Rysunek › Oś przez 2 punkty: Oś przez 2 punkty: two points - marks 0 → 1; Ctrl+Z takes it back |
+| 232 | rysunek | Oś między 2 liniami | `clineLines` | 5 | działa | Test: Rysunek › Oś między 2 liniami: Oś między 2 liniami: two opposite edges - marks 0 → 1; Ctrl+Z takes it back |
+| 233 | rysunek | Znacznik przecięcia | `cross` | 5 | poprawione | poprawione: jak 214 – znacznik przecięcia krawędzi bocznej i dolnej walca. Test: Rysunek › Znacznik przecięcia: Znacznik przecięcia: two edges - marks 0 → 1; Ctrl+Z takes it back |
+| 234 | rysunek | Notatka | `note` | 5 | działa | Test: Rysunek › Notatka: Notatka: a tap on the paper, "AB" written - notes 0 → 1; Ctrl+Z takes it back |
+| 235 | rysunek | Odnośnik | `leader` | 5 | działa | Test: Rysunek › Odnośnik: Odnośnik: where it points, where it ends, Enter, "AB" written - shapes 0 → 1; Ctrl+Z ×2 takes it back |
+| 236 | rysunek | Linia | `polyline` | 5 | działa | Test: Rysunek › Linia: Linia: three points, Enter - shapes 0 → 1; Ctrl+Z takes it back |
+| 237 | rysunek | Splajn | `spline` | 5 | działa | Test: Rysunek › Splajn: Splajn: three points, Enter - shapes 0 → 1; Ctrl+Z takes it back |
+| 238 | rysunek | Chmurka rewizji | `cloud` | 5 | działa | Test: Rysunek › Chmurka rewizji: Chmurka rewizji: two corners - shapes 0 → 1; Ctrl+Z takes it back |
+| 239 | rysunek | Chropowatość | `surface` | 5 | działa | Test: Rysunek › Chropowatość: Chropowatość: the edge, then where, dialog OK - shapes 0 → 1; Ctrl+Z takes it back |
+| 240 | rysunek | Baza | `datum` | 5 | działa | Test: Rysunek › Baza: Baza: the edge, then where, dialog OK - shapes 0 → 1; Ctrl+Z takes it back |
+| 241 | rysunek | Ramka tolerancji | `fcf` | 5 | działa | Test: Rysunek › Ramka tolerancji: Ramka tolerancji: the edge, then where, dialog OK - shapes 0 → 1; Ctrl+Z takes it back |
+| 242 | rysunek | Symbol spoiny | `weld` | 5 | działa | Test: Rysunek › Symbol spoiny: Symbol spoiny: the joint, then where, dialog OK - shapes 0 → 1; Ctrl+Z takes it back |
+| 243 | 2D | Start › Rysuj › Linia | `LINE` | 5 | działa | Test: 2D › Start › Rysuj › Linia: Linia: Pierwszy punkt › Następny punkt - two points, Esc; one path drawn; Ctrl+Z takes it back |
+| 244 | 2D | Start › Rysuj › Polilinia | `PLINE` | 5 | poprawione | poprawione: Enter po kliknięciu punktów kończy polilinię (jak przycisk Gotowe) – wcześniej pierwszy Enter przechodził do pola kąta, drugi dopiero kładł punkt, a Esc potem kasował całą polilinię. Test: 2D › Start › Rysuj › Polilinia: Polilinia: Punkt początkowy › Następny punkt - three points, Enter; one path drawn; Ctrl+Z takes it back |
+| 245 | 2D | Start › Rysuj › Okrąg | `CIRCLE` | 5 | działa | Test: 2D › Start › Rysuj › Okrąg: Okrąg: Punkt środkowy › Promień - the centre, a point on it; one circle drawn; Ctrl+Z takes it back |
+| 246 | 2D | Start › Rysuj › Łuk | `ARC` | 5 | działa | Test: 2D › Start › Rysuj › Łuk: Łuk: Punkt początkowy › Drugi punkt › Punkt końcowy - three points on it; one path drawn; Ctrl+Z takes it back |
+| 247 | 2D | Start › Rysuj › Prostokąt | `RECTANG` | 5 | działa | Test: 2D › Start › Rysuj › Prostokąt: Prostokąt: Pierwszy narożnik › Drugi narożnik - two corners; one path drawn; Ctrl+Z takes it back |
+| 248 | 2D | Start › Rysuj › Wielokąt | `POLYGON` | 5 | działa | Test: 2D › Start › Rysuj › Wielokąt: Wielokąt: Liczba boków <6> › Środek › Narożnik (wpisany) - Enter (6 sides), the centre, a corner; one path drawn; Ctrl+Z takes it back |
+| 249 | 2D | Start › Rysuj › Elipsa | `ELLIPSE` | 5 | działa | Test: 2D › Start › Rysuj › Elipsa: Elipsa: Środek › Koniec pierwszej osi › Połowa długości drugiej osi - the centre, an axis' end, the other's reach; one ellipse drawn; Ctrl+Z takes it back |
+| 250 | 2D | Start › Rysuj › Splajn | `SPLINE` | 5 | poprawione | poprawione: jak 244 – Enter kończy splajn. Test: 2D › Start › Rysuj › Splajn: Splajn: Pierwszy punkt › Następny punkt - four points, Enter; one path drawn; Ctrl+Z takes it back |
 | 251 | 2D | Start › Rysuj › Kreskowanie | `HATCH` | 6 | — | |
 | 252 | 2D | Start › Modyfikuj › Przesuń | `MOVE` | 6 | — | |
 | 253 | 2D | Start › Modyfikuj › Kopiuj | `COPY` | 6 | — | |

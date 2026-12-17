@@ -1309,6 +1309,11 @@ export function openDraft2D(app: AppContext): void {
         const v = dynNumber(b.i.value);
         if (v === null) return void b.w.classList.add("bad");
         dynLocks[w] = v;
+      } else if (doneWord()) {
+        // Nothing typed where the tool can end (a polyline's, a spline's next point): Enter is its Done - the point
+        // put down as clicked, then the tool finished. (It went on to the angle's box, then put the point down, and
+        // only a third Enter finished: a polyline clicked and Entered was not drawn.)
+        return enter("");
       }
       // (A length's angle only by Tab - Enter puts the point down at the angle clicked. A rectangle's height is
       // asked after its width all the same: both are its size.)

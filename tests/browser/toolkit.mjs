@@ -180,8 +180,9 @@ const PL_WORDS = new Set(
 );
 // (Most of its words the app's Polish - "1 para nachodzi na siebie..." put together from Polish pieces - is not English
 // left in; "Obrót Around Axis: kliknij model" is.)
+// (Words of one or two letters - Polish "i", "w", "z" - are left out of the count: the list's words are longer.)
 const polish = (w) => {
-  const ws = w.split(/[^\p{L}]+/u).filter(Boolean);
+  const ws = w.split(/[^\p{L}]+/u).filter((x) => x.length > 2);
   const pl = ws.filter((x) => PL_WORDS.has(x) && !/^(the|and|of|to|with|from)$/i.test(x)).length;
   return ws.length > 0 && (pl === ws.length || (ws.length >= 5 && pl / ws.length >= 0.8));
 };

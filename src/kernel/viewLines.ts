@@ -14,26 +14,32 @@ type P2 = [number, number];
 const r3 = (n: number) => String(Math.round(n * 1000) / 1000);
 const rr = (p: P2): P2 => [Math.round(p[0] * 1000) / 1000, Math.round(p[1] * 1000) / 1000];
 
-/** A line, or a circle seen face on (its centre found from three of its points), as a view edge. */
+/** A line, a circle seen face on (its centre found from three of its points), or a curve seen edge on, as a view edge. */
 export function viewEdge(kind: "line" | "circle" | "other", pts: P2[]): ViewEdge | undefined {
   if (kind === "line") return { a: rr(pts[0]), b: rr(pts[pts.length - 1]) };
-  if (kind !== "circle" || pts.length < 3) return undefined;
-  const a = pts[0];
-  const b = pts[pts.length - 1];
-  const closed = Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6;
-  const p1 = pts[Math.round(pts.length / 3)];
-  const p2 = pts[Math.min(pts.length - 1, Math.round((2 * pts.length) / 3))];
-  const m = pts[Math.round(pts.length / 2)];
-  // The circle through a, p1, p2.
-  const [ax, ay] = a;
-  const [bx, by] = p1;
-  const [cx, cy] = p2;
-  const d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
-  if (Math.abs(d) < 1e-12) return undefined;
-  const ux = ((ax * ax + ay * ay) * (by - cy) + (bx * bx + by * by) * (cy - ay) + (cx * cx + cy * cy) * (ay - by)) / d;
-  const uy = ((ax * ax + ay * ay) * (cx - bx) + (bx * bx + by * by) * (ax - cx) + (cx * cx + cy * cy) * (bx - ax)) / d;
-  const r = Math.hypot(ax - ux, ay - uy);
-  return { a: rr(a), m: rr(m), b: closed ? rr(a) : rr(b), c: rr([ux, uy]), r: Math.round(r * 1000) / 1000 };
+  if (kind === "circle" && pts.length >= 3) {
+    const a = pts[0];
+    const b = pts[pts.length - 1];
+    const closed = Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6;
+    const p1 = pts[Math.round(pts.length / 3)];
+    const p2 = pts[Math.min(pts.length - 1, Math.round((2 * pts.length) / 3))];
+    const m = pts[Math.round(pts.length / 2)];
+    // The circle through a, p1, p2.
+    const [ax, ay] = a;
+    const [bx, by] = p1;
+    const [cx, cy] = p2;
+    const d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
+    if (Math.abs(d) >= 1e-12) {
+      const ux = ((ax * ax + ay * ay) * (by - cy) + (bx * bx + by * by) * (cy - ay) + (cx * cx + cy * cy) * (ay - by)) / d;
+      const uy = ((ax * ax + ay * ay) * (cx - bx) + (bx * bx + by * by) * (ax - cx) + (cx * cx + cy * cy) * (bx - ax)) / d;
+      const r = Math.hypot(ax - ux, ay - uy);
+      return { a: rr(a), m: rr(m), b: closed ? rr(a) : rr(b), c: rr([ux, uy]), r: Math.round(r * 1000) / 1000 };
+    }
+  }
+  // A curve seen edge on (a cylinder's end from the front): drawn as a straight line, so a straight edge - tapped for
+  // a length, an angle, a centreline, as the other straight edges are. (It was no edge at all: those tools took no notice.)
+  const flat = pts.length >= 2 ? straightRun(pts) : null;
+  return flat ? { a: rr(flat[0]), b: rr(flat[1]) } : undefined;
 }
 
 /**

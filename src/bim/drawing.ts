@@ -218,7 +218,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   // A new drawing: its preferences asked first (and nothing kept if they're cancelled).
   const fresh = !curDrawing();
   /** A new drawing: its own title to start with (the picked bodies', or the project's and its number). */
-  const startTitle = fresh ? pickedTitle || (existing.length ? `${store.doc.name || "Untitled"} ${existing.length + 1}` : undefined) : undefined;
+  const startTitle = fresh ? pickedTitle || (existing.length ? `${store.doc.name && store.doc.name !== "Untitled" ? store.doc.name : tr("Untitled")} ${existing.length + 1}` : undefined) : undefined;
 
   // ---- The workspace
   const back = el("div", "bim-sheet bim-drawing");
