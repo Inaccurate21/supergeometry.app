@@ -3411,12 +3411,16 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const ff = ctx.freeforms.get(f.body);
       // (Not an open one given a Thickness: its body is the thickened sheet - shelled as any body is. It was
       // taken for its bare sheet, and a thin sheet with a patch missing came out beside it.)
-      // (Nor one with sharp edges: its walls, thickened face by face, ran into each other at those edges and the
-      // body came out about half as heavy as it should, though it looked sound. Shelled as any body is.)
-      if (ff && faces.length && !ff.feature.thickness && !(ff.feature.cage.creases ?? []).length) {
-        bodies.set(f.body, shellFreeform(ff, faces, Math.abs(f.thickness)));
-        ctx.freeforms.delete(f.body);
-        return;
+      // (Nor where what is left bends sharply at creased edges: its walls, thickened face by face, ran into each
+      // other there and the body came out about half as heavy as it should, though it looked sound. Shelled as any
+      // body is then.)
+      if (ff && faces.length && !ff.feature.thickness) {
+        const made = shellFreeform(ff, faces, Math.abs(f.thickness));
+        if (made) {
+          bodies.set(f.body, made);
+          ctx.freeforms.delete(f.body);
+          return;
+        }
       }
       // (Shelled as any body: no longer its cage's shape, for the steps after it.)
       if (ff && faces.length && !ff.feature.thickness) ctx.freeforms.delete(f.body);
@@ -4912,7 +4916,7 @@ function placedCage<C extends Extract<Feature, { type: "freeform" }>["cage"]>(ca
   return det < 0 ? { ...cage, verts, faces: cage.faces.map((f) => [f[0], f[3], f[2], f[1]] as typeof f) } : { ...cage, verts };
 }
 
-function shellFreeform(ff: { feature: Extract<Feature, { type: "freeform" }>; m: Affine }, faces: Face[], t: number): Shape3D {
+function shellFreeform(ff: { feature: Extract<Feature, { type: "freeform" }>; m: Affine }, faces: Face[], t: number): Shape3D | null {
   const cage = placedCage(ff.feature.cage, ff.m);
   // Each body face is one cage quad's patch: match by the patch's middle point.
   const sub3 = subdivide(cage, 3);
@@ -4931,6 +4935,8 @@ function shellFreeform(ff: { feature: Extract<Feature, { type: "freeform" }>; m:
   const pieces = facePieces(cage);
   if (pieces) return shellPieces(cage, pieces, drop, t);
   const open = deleteFaces(cage, [...drop]);
+  // (Bent sharply at a crease: not this way, see the Shell step.)
+  if (sharpBend(open) > 12) return null;
   // Closed cages face outward, so "down" (against the normals) is inward.
   return cageToShape(open, 3, { thickness: t, side: "down" });
 }
