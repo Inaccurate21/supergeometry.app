@@ -152,4 +152,24 @@ for (const r of [1, 5, 100]) {
   check("the axis of a dome, a vase, a rounded rim, a ring and a quarter ring: their middle line; a whole ball: none", right(got.dome) && right(got.vase) && right(got.round) && right(got.ring) && right(got.elbow) && got.ball === null, got);
 }
 
+// A straight edge stored as a spline (from a STEP file): Axis Along Edge lies along it (it said to tap a straight
+// edge). One bowed by a thousandth of a mm is no line. Three points a hundred-thousandth of a mm apart and not in a
+// line make a plane (they were refused as on one line); three in a line still do not.
+{
+  const { edgeAxis } = await import("../src/tools/slots");
+  const straight = edgeAxis({ type: "BSPLINE_CURVE", start: [1, 2, 3], mid: [6, 2, 3], end: [11, 2, 3], length: 10, dir: [1, 0, 0] });
+  const bowed = edgeAxis({ type: "BSPLINE_CURVE", start: [1, 2, 3], mid: [6, 2.001, 3], end: [11, 2, 3], length: 10 + 3e-7, dir: [1, 0, 0] });
+  check("a straight spline edge gives an axis along it; a bowed one none", !!straight && L(sub(straight.origin as V, [1, 2, 3])) < 1e-12 && Math.abs((straight.dir as V)[0] - 1) < 1e-12 && bowed === null, { straight, bowed });
+  const { ThreePointPlaneOp } = await import("../src/tools/planeOps");
+  const op: any = new ThreePointPlaneOp(any);
+  const e = 1e-5;
+  op.pts = [[0, 0, 0], [e, 0, 0], [0, e, 0]];
+  const tiny = op.make();
+  op.pts = [[0, 0, 0], [e, 0, 0], [2 * e, 0, 0]];
+  const inLine = op.make();
+  op.pts = [[0, 0, 0], [0, 0, 0], [0, 10, 0]];
+  const same = op.make();
+  check("three points 0.00001 apart make a plane; three in a line, or two the same, do not", !!tiny && Math.abs(tiny.normal[2]) > 1 - 1e-12 && inLine === null && same === null, { tiny, inLine, same });
+}
+
 done();

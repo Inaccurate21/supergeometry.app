@@ -481,9 +481,23 @@ export function chainThrough(entities: Ent[], id: string): string[] {
  * curve (an ellipse, a spline): it has no line to lie along. (An axis was made from such an edge's start, pointing the
  * way the curve goes at its middle, off the curve.)
  */
-export function edgeAxis(e: { type: string; start: Vec3; mid: Vec3; end: Vec3; dir: Vec3 }): AxisRef | null {
+export function edgeAxis(e: { type: string; start: Vec3; mid: Vec3; end: Vec3; dir: Vec3; length?: number }): AxisRef | null {
   if (e.type === "CIRCLE") return circleAxis(e.start, e.mid, e.end, e.dir);
-  return e.type === "LINE" ? { origin: e.start, dir: e.dir } : null;
+  return edgeLine(e);
+}
+
+/**
+ * The line along an edge that is straight: a line, or a curve straight to a billionth of its length (a straight edge
+ * of an imported STEP file can be stored as a spline, and Axis Along Edge was not offered on it). Null otherwise.
+ */
+export function edgeLine(e: { type: string; start: Vec3; mid: Vec3; end: Vec3; length?: number; dir: Vec3 }): AxisRef | null {
+  if (e.type === "LINE") return { origin: e.start, dir: e.dir };
+  const chord = sub(e.end, e.start);
+  const l = len(chord);
+  if (!(l > 0) || !(e.length! > 0) || l < e.length! * (1 - 1e-9)) return null;
+  const d = norm(chord);
+  const off = sub(e.mid, e.start);
+  return len(sub(off, scale(d, dot(off, d)))) <= 1e-9 * e.length! ? { origin: e.start, dir: d } : null;
 }
 
 /** The axis of a circle or arc through three of its points (`tangent` at `mid`, for a full circle). */

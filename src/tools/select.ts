@@ -1,7 +1,7 @@
 import { shownKey } from "../ui/keymap";
 import { AssemblyTool } from "../assembly/assemblyTool";
 import { QuickActions, type QuickKind, type QuickPlace } from "./quickActions";
-import { circleAxis } from "./slots";
+import { circleAxis, edgeLine } from "./slots";
 import { hoverReach, isTouchDevice } from "../device";
 import { peekSegs } from "./ghost";
 import { settings } from "../settings";
@@ -1055,11 +1055,11 @@ export class SelectTool implements Tool {
         id: "axis",
         label: info?.type === "CIRCLE" ? "Axis – Through Centre" : "Axis – Along Edge",
         icon: info?.type === "CIRCLE" ? "axisRound" : "axisEdge",
-        disabled: !straight && info?.type !== "CIRCLE",
+        disabled: !(info && edgeLine(info)) && info?.type !== "CIRCLE",
         why: "Needs a straight or round edge",
         run: () => {
           if (!info) return;
-          const ax = info.type === "CIRCLE" ? circleAxis(info.start, info.mid, info.end, info.dir) : { origin: info.start, dir: info.dir };
+          const ax = info.type === "CIRCLE" ? circleAxis(info.start, info.mid, info.end, info.dir) : edgeLine(info);
           if (ax) app.setTool(new AxisOp(app, ax.origin, ax.dir, undefined, info.type === "CIRCLE" ? "round" : "edge"));
         },
       },

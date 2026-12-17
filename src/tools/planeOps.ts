@@ -173,7 +173,9 @@ export class ThreePointPlaneOp extends PlaneFromPicks {
     const [a, b, c] = this.pts;
     if (!a || !b || !c) return null;
     const n = cross(sub(b, a), sub(c, a));
-    if (len(n) < 1e-9 * Math.max(1, len(sub(b, a)) * len(sub(c, a)))) return null;
+    // (Held to how far apart the points are: three points a hundred-thousandth of a mm apart, not in a line, were
+    // refused as on one line.)
+    if (len(n) <= 1e-9 * len(sub(b, a)) * len(sub(c, a))) return null;
     return { origin: a, normal: norm(n), xDir: norm(sub(b, a)) };
   }
   /** Round the three points: over their middle, half as big again as they are apart. */
