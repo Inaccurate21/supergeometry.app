@@ -4273,7 +4273,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       if (made.surface) bodies.set(made.solids.length ? `${f.id}:surface` : f.id, made.surface);
       // No solid at all: said. (A point of a box moved off its face's plane, or a line deleted, turned the box into an
       // open surface with no word, and a round or a shell on it then blamed its own size.)
-      if (!made.solids.length && made.surface) editNotes.push("These lines close no solid, so this is an open surface: its faces don't close all round. A face is made only where a loop of lines lies flat on one plane - a point moved off that plane, or a line taken out, leaves the face out.");
+      // (Too many faces to work out the walls inside: said so. It was told a point was off its plane or a line gone.)
+      if (!made.solids.length && made.surface && made.tooMany)
+        editNotes.push(`This wireframe has too many faces (${made.tooMany}; the most is 128) for the walls inside it to be worked out, so it is left an open surface. Fewer faces, or the shape built in parts, closes it.`);
+      else if (!made.solids.length && made.surface) editNotes.push("These lines close no solid, so this is an open surface: its faces don't close all round. A face is made only where a loop of lines lies flat on one plane - a point moved off that plane, or a line taken out, leaves the face out.");
       return;
     }
 
@@ -5595,7 +5598,7 @@ function fillNetwork(f: Extract<Feature, { type: "fill" }>, ctx: Ctx): Shape3D {
  * they meet - and sewn along the lines they share: what they close all round is a solid; what is left, a surface.
  * The solids, then the surface (all of it one body).
  */
-function generateGeometry(sketchId: string, ctx: Ctx): { solids: Shape3D[]; surface: Shape3D | null } {
+function generateGeometry(sketchId: string, ctx: Ctx): { solids: Shape3D[]; surface: Shape3D | null; tooMany?: number } {
   const oc = getOC();
   const faces: Face[] = [];
   const planes = [...ctx.sketches].filter(([id]) => id === sketchId || id.startsWith(sketchId + LOOP)).map(([id, s]) => ({ id, s, shapes: arrangement(s.entities).regions, kept: [] as Region[] }));
@@ -5649,6 +5652,7 @@ function generateGeometry(sketchId: string, ctx: Ctx): { solids: Shape3D[]; surf
     const sewn = cast(sew.SewedShape()) as Shape3D;
     const solids: Shape3D[] = [];
     const open: Shape3D[] = [];
+    let tooMany = 0;
     const shells = subShapes(sewn, "SHELL");
     for (const sh of shells) {
       const shell = oc.TopoDS.Shell(sh);
@@ -5699,7 +5703,9 @@ function generateGeometry(sketchId: string, ctx: Ctx): { solids: Shape3D[]; surf
       // shapes would be all inside, or all on the skin, by where one point of it is.)
       // (Not past a hundred and twenty-eight shapes: a diamond on a 100-sided middle, its cuts through the middle
       // all meeting along one line, took the kernel seconds and could break it down.)
-      const few = planes.reduce((n, p) => n + p.kept.length, 0) <= 128;
+      const count = planes.reduce((n, p) => n + p.kept.length, 0);
+      const few = count <= 128;
+      if (!few) tooMany = count;
       const rooms = few ? roomsOf(planes.flatMap(({ s, kept }) => kept.flatMap((g) => regionFaces(s.entities, s.plane, [regionRef(g)]))), size) : null;
       if (rooms) {
         const skin = rooms.solids.reduce((n, s) => n + Math.abs(measureVolume(s)), 0);
@@ -5714,7 +5720,7 @@ function generateGeometry(sketchId: string, ctx: Ctx): { solids: Shape3D[]; surf
       }
     }
     open.push(...(hanging as unknown as Shape3D[]));
-    return { solids, surface: open.length ? (makeCompound(open as never) as unknown as Shape3D) : null };
+    return { solids, surface: open.length ? (makeCompound(open as never) as unknown as Shape3D) : null, ...(tooMany ? { tooMany } : {}) };
   } finally {
     for (const x of gc.reverse()) x.delete();
   }

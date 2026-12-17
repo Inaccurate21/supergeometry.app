@@ -159,9 +159,12 @@ const tetra = (d: Vec3) => {
   const ring: Vec3[] = Array.from({ length: 100 }, (_, i) => [20 + 10 * Math.cos((Math.PI * i) / 50), 15 + 10 * Math.sin((Math.PI * i) / 50), 30]);
   const big = [...ring.map((p, i) => straight(p, ring[(i + 1) % 100])), ...ring.map((p) => straight(p, [20, 15, 40])), ...ring.map((p) => straight(p, [20, 15, 20]))];
   const t0 = Date.now();
-  const { errors: eb } = await after([...block("b", 40, 30, 20), sk(big), gen], "g");
+  const { errors: eb, r: rb } = await after([...block("b", 40, 30, 20), sk(big), gen], "g");
   const ms = Date.now() - t0;
   check("a diamond on a 100-sided middle: built with no error, in under 3 s", !eb.length && ms < 3000 && bodies().has("g"), { errors: eb, ms });
+  // ...and its note says why it is an open surface (it said a point may be off its plane or a line gone).
+  const why = (rb.notes ?? []).map((n) => n.message).join();
+  check("...its note: too many faces for the walls inside to be worked out", /too many faces \(\d+; the most is 128\)/.test(why) && !/a line taken out/.test(why), why);
   // A box of 200 standing on the sketch's plane, one corner of its bottom 0.001 off it (as taps on a big body's face
   // land; the same on its top is taken as flat): a solid of 8,000,000. Its bottom was no shape anywhere, and no solid.
   const lift = box(-100, -100, 20, 200, 200, 200).map((e) => ({ ...e, z: (e as { z: number[] }).z.map((v, k) => (v === 0 && e.kind === "spline" && e.points[k][0] === 100 && e.points[k][1] === 100 ? 1e-3 : v)) }) as SketchEntity);
