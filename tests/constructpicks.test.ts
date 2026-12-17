@@ -125,6 +125,8 @@ for (const r of [1, 5, 100]) {
   const dome = revolve("D", [{ id: "a", kind: "arc", a: [5, 0], m: [5 * Math.SQRT1_2, 5 * Math.SQRT1_2], b: [0, 5] }, { id: "l", kind: "line", a: [0, 5], b: [0, 0] }, { id: "l2", kind: "line", a: [0, 0], b: [5, 0] }]);
   const vase = revolve("V", [{ id: "sp", kind: "spline", points: [[4, 0], [6, 4], [3, 9], [5, 14]], closed: false, mode: "fit" }, { id: "l1", kind: "line", a: [5, 14], b: [0, 14] }, { id: "l2", kind: "line", a: [0, 14], b: [0, 0] }, { id: "l3", kind: "line", a: [0, 0], b: [4, 0] }]);
   const ring = revolve("T", [{ id: "tc", kind: "circle", center: [10, 0], radius: 2 }]);
+  // A bent pipe's elbow: a quarter of a ring. (Refused: its normals go every way round the tube.)
+  const elbow = [ring[0], { ...(ring[1] as object), angle: 90 }];
   const ball = revolve("S", [{ id: "a", kind: "arc", a: [0, -5], m: [5, 0], b: [0, 5] }, { id: "l", kind: "line", a: [0, 5], b: [0, -5] }]);
   const off = (fs: any[], id: string, type: string) => {
     const b = result.bodies.find((x: any) => x.id === id);
@@ -133,7 +135,7 @@ for (const r of [1, 5, 100]) {
     return ax === undefined ? "no face" : ax && L(cross(unit(ax.dir as V), [0, 0, 1])) + Math.hypot(ax.origin[0], ax.origin[1]);
   };
   const got: Record<string, unknown> = {};
-  for (const [name, fs, id, type] of [["dome", dome, "D", "SPHERE"], ["vase", vase, "V", "REVOLUTION_SURFACE"], ["ring", ring, "T", "TORUS"], ["ball", ball, "S", "SPHERE"]] as const) {
+  for (const [name, fs, id, type] of [["dome", dome, "D", "SPHERE"], ["vase", vase, "V", "REVOLUTION_SURFACE"], ["ring", ring, "T", "TORUS"], ["elbow", elbow, "T", "TORUS"], ["ball", ball, "S", "SPHERE"]] as const) {
     await build(fs as any[]);
     got[name] = off(fs as any[], id, type);
   }
@@ -142,7 +144,7 @@ for (const r of [1, 5, 100]) {
   await build([...cylinder("C", 5, 10), { id: "F", name: "F", type: "fillet", edges: top, radius: 1 }]);
   got.round = off([], "C", "TORUS");
   const right = (v: unknown) => typeof v === "number" && v < 1e-6;
-  check("the axis of a dome, a vase and a rounded rim: their middle line; a whole ring and a whole ball: none", right(got.dome) && right(got.vase) && right(got.round) && got.ring === null && got.ball === null, got);
+  check("the axis of a dome, a vase, a rounded rim, a ring and a quarter ring: their middle line; a whole ball: none", right(got.dome) && right(got.vase) && right(got.round) && right(got.ring) && right(got.elbow) && got.ball === null, got);
 }
 
 done();
