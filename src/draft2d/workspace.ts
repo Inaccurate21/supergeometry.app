@@ -13,6 +13,7 @@ import { settings } from "../settings";
 import { wheelRate } from "../view/input";
 import { icons, type IconName } from "../ui/icons";
 import { tr } from "../i18n";
+import { trPrompt } from "./prompt";
 import { add, angleOf, apply, boxOf, crossings, dist, distTo, ellipseAt, entCrossings, insertMap, mul, norm, perp, pieceNearest, piecesOf, polar, rotateAbout, snapsOf, sub, unit, type Snap, type SnapKind, type Piece } from "./geom";
 import { arc3, areaOf, pathLength } from "./ops";
 import { Cancel, COMMANDS, describe, findCommand, parsePoint, suggest, type Ask, type CommandDef, type Ctx, type Fenced, type Picked } from "./commands";
@@ -911,6 +912,9 @@ export function openDraft2D(app: AppContext): void {
         if (e.key === "Enter" && !(e.target instanceof HTMLTextAreaElement)) done(true);
       });
       fill(inner, done);
+      // (Its keys its own even with no box to type in - Insert's tiles: Esc went past it, and the window stayed.)
+      box.tabIndex = -1;
+      setTimeout(() => !box.contains(document.activeElement) && box.focus({ preventScroll: true }), 0);
     });
   const blockForm: NonNullable<Ctx["blockForm"]> = async (o) => {
     let after: "block" | "keep" | "delete" = (mem.blockAfter as typeof after) ?? "block";
@@ -4009,7 +4013,8 @@ export function openDraft2D(app: AppContext): void {
     if (!document.body.contains(back)) return;
     const t = e.target as HTMLElement;
     if (t.closest?.("input, textarea, select, [contenteditable]")) return;
-    if ([...document.querySelectorAll<HTMLElement>(".ctx-menu, .dialog-back, .plot-back")].some((n) => !n.hidden && n.getClientRects().length > 0)) return;
+    // (2D design's own windows - Insert's blocks - take their keys themselves: Esc closes them.)
+    if ([...document.querySelectorAll<HTMLElement>(".ctx-menu, .dialog-back, .plot-back, .d2-modal-back")].some((n) => !n.hidden && n.getClientRects().length > 0)) return;
     const k = e.key;
     const mod = e.ctrlKey || e.metaKey;
     // (2D design's keys are its own: the 3D model's - S's wheel of 3D tools, its shortcuts - do not run as well.)
@@ -4183,18 +4188,6 @@ export function openDraft2D(app: AppContext): void {
   });
 }
 
-/**
- * A prompt in the app's language, without its [keywords] (they're buttons): whole, or its words and the default or
- * hint in brackets after them each on their own ("Radius <5>", "Point (Enter: done)").
- */
-export function trPrompt(prompt: string): string {
-  const q = prompt.replace(/\s*\[[^\]]*\]/, "").trim();
-  const whole = tr(q);
-  if (whole !== q) return whole;
-  const m = /^(.*?)(\s*[<(].*)$/.exec(q);
-  if (!m || !m[1]) return whole;
-  return tr(m[1]) + m[2].replace(/\(([^)]*)\)/g, (_a, x: string) => `(${tr(x)})`);
-}
 /** The letters that choose an option when typed (Close: C, pAth: A, First point: F) - none when another option has the same. */
 const kwKey = (k: string, kws: string[]): string => {
   const caps = (x: string) => x.replace(/[^A-Z0-9]/g, "");

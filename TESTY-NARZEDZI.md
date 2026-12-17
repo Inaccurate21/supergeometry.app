@@ -15,7 +15,7 @@ Razem: **382** pozycji, **8** partii.
 | 3 | 101–150 | działa 35, poprawione 13, nie działa 0, nie dotyczy 2 (`tests/browser/tools-03.real.mjs`: 50/50) | e83f8f1 |
 | 4 | 151–200 | działa 44, poprawione 6, nie działa 0 (`tests/browser/tools-04.real.mjs`: 50/50) | c170ffe |
 | 5 | 201–250 | działa 43, poprawione 7, nie działa 0 (`tests/browser/tools-05.real.mjs`: 50/50) | 9693891 |
-| 6 | 251–300 | — | |
+| 6 | 251–300 | działa 45, poprawione 5, nie działa 0 (`tests/browser/tools-06.real.mjs`: 50/50) | — |
 | 7 | 301–350 | — | |
 | 8 | 351–382 | — | |
 
@@ -273,56 +273,56 @@ Razem: **382** pozycji, **8** partii.
 | 248 | 2D | Start › Rysuj › Wielokąt | `POLYGON` | 5 | działa | Test: 2D › Start › Rysuj › Wielokąt: Wielokąt: Liczba boków <6> › Środek › Narożnik (wpisany) - Enter (6 sides), the centre, a corner; one path drawn; Ctrl+Z takes it back |
 | 249 | 2D | Start › Rysuj › Elipsa | `ELLIPSE` | 5 | działa | Test: 2D › Start › Rysuj › Elipsa: Elipsa: Środek › Koniec pierwszej osi › Połowa długości drugiej osi - the centre, an axis' end, the other's reach; one ellipse drawn; Ctrl+Z takes it back |
 | 250 | 2D | Start › Rysuj › Splajn | `SPLINE` | 5 | poprawione | poprawione: jak 244 – Enter kończy splajn. Test: 2D › Start › Rysuj › Splajn: Splajn: Pierwszy punkt › Następny punkt - four points, Enter; one path drawn; Ctrl+Z takes it back |
-| 251 | 2D | Start › Rysuj › Kreskowanie | `HATCH` | 6 | — | |
-| 252 | 2D | Start › Modyfikuj › Przesuń | `MOVE` | 6 | — | |
-| 253 | 2D | Start › Modyfikuj › Kopiuj | `COPY` | 6 | — | |
-| 254 | 2D | Start › Modyfikuj › Skaluj | `SCALE` | 6 | — | |
-| 255 | 2D | Start › Modyfikuj › Obróć | `ROTATE` | 6 | — | |
-| 256 | 2D | Start › Modyfikuj › Lustro | `MIRROR` | 6 | — | |
-| 257 | 2D | Start › Modyfikuj › Odsunięcie | `OFFSET` | 6 | — | |
-| 258 | 2D | Start › Modyfikuj › Przytnij | `TRIM` | 6 | — | |
-| 259 | 2D | Start › Modyfikuj › Zaokrąglenie | `FILLET` | 6 | — | |
-| 260 | 2D | Start › Modyfikuj › Wymaż | `ERASE` | 6 | — | |
-| 261 | 2D | Start › Opisy › Tekst wielowierszowy | `MTEXT` | 6 | — | |
-| 262 | 2D | Start › Opisy › Wymiar liniowy | `DIMLINEAR` | 6 | — | |
-| 263 | 2D | Start › Opisy › Odnośnik | `MLEADER` | 6 | — | |
-| 264 | 2D | Start › props › Dopasuj właściwości | `MATCHPROP` | 6 | — | |
-| 265 | 2D | Start › Blok › Utwórz blok | `BLOCK` | 6 | — | |
-| 266 | 2D | Start › Blok › Wstaw blok | `INSERT` | 6 | — | |
-| 267 | 2D | Rysuj › Linie › Przełącz linie konstrukcyjne | `CONSTRUCTION` | 6 | — | |
-| 268 | 2D | Rysuj › Linie › Linia konstrukcyjna | `XLINE` | 6 | — | |
-| 269 | 2D | Rysuj › Linie › Półprosta | `RAY` | 6 | — | |
-| 270 | 2D | Rysuj › Linie › Linia styczna | `TANLINE` | 6 | — | |
-| 271 | 2D | Rysuj › Linie › Punkt | `POINT` | 6 | — | |
-| 272 | 2D | Rysuj › Linie › Punkty z listy | `PTLIST` | 6 | — | |
-| 273 | 2D | Rysuj › Prostokąty i okręgi › Prostokąt ze środka | `RECTCEN` | 6 | — | |
-| 274 | 2D | Rysuj › Prostokąty i okręgi › Prostokąt z 3 punktów | `RECT3P` | 6 | — | |
-| 275 | 2D | Rysuj › Prostokąty i okręgi › Okrąg z 2 punktów | `CIRCLE2P` | 6 | — | |
-| 276 | 2D | Rysuj › Prostokąty i okręgi › Okrąg z 3 punktów | `CIRCLE3P` | 6 | — | |
-| 277 | 2D | Rysuj › Prostokąty i okręgi › Okrąg styczny | `CIRCLETTR` | 6 | — | |
-| 278 | 2D | Rysuj › Prostokąty i okręgi › Pierścień | `DONUT` | 6 | — | |
-| 279 | 2D | Rysuj › Łuki › Łuk ze środka | `ARCCEN` | 6 | — | |
-| 280 | 2D | Rysuj › Łuki › Łuk styczny | `ARCTAN` | 6 | — | |
-| 281 | 2D | Rysuj › Łuki › Łuk: początek, koniec, promień | `ARCSER` | 6 | — | |
-| 282 | 2D | Rysuj › Łuki › Łuk: początek, koniec, kąt | `ARCSEA` | 6 | — | |
-| 283 | 2D | Rysuj › Krzywe › Krzywa przejściowa | `BLEND` | 6 | — | |
-| 284 | 2D | Rysuj › Krzywe › Krzywa stożkowa | `CONIC` | 6 | — | |
-| 285 | 2D | Rysuj › Krzywe › Spirala | `SPIRAL` | 6 | — | |
-| 286 | 2D | Rysuj › Krzywe › Krzywa z równania | `EQUATION` | 6 | — | |
-| 287 | 2D | Rysuj › Kształty › Szczelina | `SLOT` | 6 | — | |
-| 288 | 2D | Rysuj › Kształty › Rowek całkowity | `SLOTOVERALL` | 6 | — | |
-| 289 | 2D | Rysuj › Kształty › Rowek ze środka | `SLOTCEN` | 6 | — | |
-| 290 | 2D | Rysuj › Kształty › Rowek łukowy | `ARCSLOT` | 6 | — | |
-| 291 | 2D | Modyfikuj › Przesuń › Wyrównaj | `ALIGN` | 6 | — | |
-| 292 | 2D | Modyfikuj › Przesuń › Rozciągnij | `STRETCH` | 6 | — | |
-| 293 | 2D | Modyfikuj › Zmień › Przedłuż | `EXTEND` | 6 | — | |
-| 294 | 2D | Modyfikuj › Zmień › Odsuń na obie strony | `OFFSETBOTH` | 6 | — | |
-| 295 | 2D | Modyfikuj › Zmień › Fazowanie | `CHAMFER` | 6 | — | |
-| 296 | 2D | Modyfikuj › Zmień › Wydłuż | `LENGTHEN` | 6 | — | |
-| 297 | 2D | Modyfikuj › Zmień › Przerwij | `BREAK` | 6 | — | |
-| 298 | 2D | Modyfikuj › Zmień › Przerwij w punkcie | `BREAKATPOINT` | 6 | — | |
-| 299 | 2D | Modyfikuj › Zmień › Połącz | `JOIN` | 6 | — | |
-| 300 | 2D | Modyfikuj › Zmień › Zamknij szczeliny | `CLOSEGAPS` | 6 | — | |
+| 251 | 2D | Start › Rysuj › Kreskowanie | `HATCH` | 6 | działa | Test: Kreskowanie: Wskaż wnętrze obszaru (Enter: koniec) - a click inside a rectangle, Enter; objects 1 → 2; Ctrl+Z takes it back |
+| 252 | 2D | Start › Modyfikuj › Przesuń | `MOVE` | 6 | działa | Test: Przesuń: Wybierz obiekty › Punkt bazowy › Drugi punkt - the line, Enter, the base point, where to; the objects changed; Ctrl+Z takes it back |
+| 253 | 2D | Start › Modyfikuj › Kopiuj | `COPY` | 6 | działa | Test: Kopiuj: Wybierz obiekty › Punkt bazowy › Drugi punkt (Enter: koniec) - the line, Enter, the base point, where to; objects 1 → 2; Ctrl+Z takes it back |
+| 254 | 2D | Start › Modyfikuj › Skaluj | `SCALE` | 6 | działa | Test: Skaluj: Wybierz obiekty › Punkt bazowy › Współczynnik skali - the line, Enter, the base point, 2 typed; the objects changed; Ctrl+Z takes it back |
+| 255 | 2D | Start › Modyfikuj › Obróć | `ROTATE` | 6 | działa | Test: Obróć: Wybierz obiekty › Punkt bazowy › Kąt obrotu - the line, Enter, the point it turns round, 90 typed; the objects changed; Ctrl+Z takes it back |
+| 256 | 2D | Start › Modyfikuj › Lustro | `MIRROR` | 6 | działa | Test: Lustro: Wybierz obiekty › Pierwszy punkt osi odbicia › Drugi punkt osi odbicia - the line, Enter, two points of the mirror line; objects 1 → 2; Ctrl+Z takes it back |
+| 257 | 2D | Start › Modyfikuj › Odsunięcie | `OFFSET` | 6 | działa | Test: Odsunięcie: Obiekty do odsunięcia (Enter: koniec) › Strona odsunięcia › Obiekty do odsunięcia (Enter: koniec) - the line, Enter, the side clicked; objects 1 → 2; Ctrl+Z takes it back |
+| 258 | 2D | Start › Modyfikuj › Przytnij | `TRIM` | 6 | działa | Test: Przytnij: Przytnij: kliknij fragment albo przeciągnij przez kilka - the part between two uprights clicked; objects 3 → 4; Ctrl+Z takes it back |
+| 259 | 2D | Start › Modyfikuj › Zaokrąglenie | `FILLET` | 6 | działa | Test: Zaokrąglenie: Pierwszy obiekt (promień 0) › Promień zaokrąglenia <0> › Pierwszy obiekt (promień 5) › Drugi obiekt - R 5, two lines that miss each other's end; objects 2 → 3; Ctrl+Z takes it back |
+| 260 | 2D | Start › Modyfikuj › Wymaż | `ERASE` | 6 | działa | Test: Wymaż: Wybierz obiekty - the line, Enter; objects 1 → 0; Ctrl+Z takes it back |
+| 261 | 2D | Start › Opisy › Tekst wielowierszowy | `MTEXT` | 6 | działa | Test: Tekst wielowierszowy: Pierwszy narożnik › Przeciwległy narożnik (szerokość) › Tekst › Pierwszy narożnik - two corners, Enter (the width as clicked), AB typed, Ctrl+Enter; objects 0 → 1; Ctrl+Z takes it back |
+| 262 | 2D | Start › Opisy › Wymiar liniowy | `DIMLINEAR` | 6 | działa | Test: Wymiar liniowy: Początek pierwszej linii pomocniczej albo kliknij obiekt (Enter: wskaż obiekt) › Początek drugiej linii pomocniczej › Położenie linii wymiarowej › Początek pierwszej linii pomocniczej albo kliknij obiekt (Enter: wskaż obiekt) - two ends, where the line goes; objects 1 → 2; Ctrl+Z takes it back |
+| 263 | 2D | Start › Opisy › Odnośnik | `MLEADER` | 6 | działa | Test: Odnośnik: Grot strzałki › Miejsce tekstu › Następny punkt (Enter: wpisz tekst) › Tekst › Grot strzałki - the end it points at, where its text goes, Enter (the point as clicked), Enter (no more bends), AB typed, Ctrl+Enter; objects 1 → 2; Ctrl+Z takes it back |
+| 264 | 2D | Start › props › Dopasuj właściwości | `MATCHPROP` | 6 | działa | Test: Dopasuj właściwości: Obiekt źródłowy › Obiekt docelowy (Enter: koniec) - a construction line, then a plain one, Enter: it takes its line; the objects changed; Ctrl+Z takes it back |
+| 265 | 2D | Start › Blok › Utwórz blok | `BLOCK` | 6 | działa | Test: Utwórz blok: Zaznacz obiekty do bloku › Punkt bazowy (za który blok jest trzymany przy wstawianiu) - the line, Enter, the base point, its name, OK; the objects changed; Ctrl+Z takes it back |
+| 266 | 2D | Start › Blok › Wstaw blok | `INSERT` | 6 | poprawione | poprawione: okno wstawiania bloku nie reagowało na Esc i nie miało fokusu – teraz Esc je zamyka. Test: Wstaw blok: (okno) › Punkt wstawienia (Enter: koniec) - the block's tile in its window, where it goes; objects 1 → 2; Ctrl+Z takes it back |
+| 267 | 2D | Rysuj › Linie › Przełącz linie konstrukcyjne | `CONSTRUCTION` | 6 | działa | Test: Przełącz linie konstrukcyjne: Obiekty do zamiany na konstrukcyjne lub z powrotem (Enter: rysuj linie konstrukcyjne) - the line, Enter: a construction line; the objects changed; Ctrl+Z takes it back |
+| 268 | 2D | Rysuj › Linie › Linia konstrukcyjna | `XLINE` | 6 | działa | Test: Linia konstrukcyjna: Punkt › Punkt przejścia (Enter: koniec) - a point and one it goes through; objects 0 → 1; Ctrl+Z takes it back |
+| 269 | 2D | Rysuj › Linie › Półprosta | `RAY` | 6 | działa | Test: Półprosta: Punkt początkowy › Punkt przejścia (Enter: koniec) - where it starts, the way it goes; objects 0 → 1; Ctrl+Z takes it back |
+| 270 | 2D | Rysuj › Linie › Linia styczna | `TANLINE` | 6 | działa | Test: Linia styczna: Pierwszy okrąg lub łuk › Drugi okrąg lub łuk › Pierwszy okrąg lub łuk - two circles near their tops; objects 2 → 3; Ctrl+Z takes it back |
+| 271 | 2D | Rysuj › Linie › Punkt | `POINT` | 6 | działa | Test: Punkt: Punkt (Enter: koniec) - a click, Enter; objects 0 → 1; Ctrl+Z takes it back |
+| 272 | 2D | Rysuj › Linie › Punkty z listy | `PTLIST` | 6 | działa | Test: Punkty z listy: Punkty, jedno x,y w linii › Jako - four points typed in its window, OK, as a polyline; objects 0 → 1; Ctrl+Z takes it back |
+| 273 | 2D | Rysuj › Prostokąty i okręgi › Prostokąt ze środka | `RECTCEN` | 6 | działa | Test: Prostokąt ze środka: Środek › Narożnik - the centre, a corner; objects 0 → 1; Ctrl+Z takes it back |
+| 274 | 2D | Rysuj › Prostokąty i okręgi › Prostokąt z 3 punktów | `RECT3P` | 6 | działa | Test: Prostokąt z 3 punktów: Pierwszy narożnik › Drugi narożnik (jeden bok) › Wysokość (punkt po drugiej stronie) - a side's ends, how high; objects 0 → 1; Ctrl+Z takes it back |
+| 275 | 2D | Rysuj › Prostokąty i okręgi › Okrąg z 2 punktów | `CIRCLE2P` | 6 | działa | Test: Okrąg z 2 punktów: Pierwszy koniec średnicy › Drugi koniec - a diameter's ends; objects 0 → 1; Ctrl+Z takes it back |
+| 276 | 2D | Rysuj › Prostokąty i okręgi › Okrąg z 3 punktów | `CIRCLE3P` | 6 | działa | Test: Okrąg z 3 punktów: Pierwszy punkt na okręgu › Drugi punkt › Trzeci punkt - three points; objects 0 → 1; Ctrl+Z takes it back |
+| 277 | 2D | Rysuj › Prostokąty i okręgi › Okrąg styczny | `CIRCLETTR` | 6 | działa | Test: Okrąg styczny: Pierwszy obiekt do styczności › Drugi obiekt do styczności › Promień <10> › Pierwszy obiekt do styczności - two lines, radius 8 typed; objects 2 → 3; Ctrl+Z takes it back |
+| 278 | 2D | Rysuj › Prostokąty i okręgi › Pierścień | `DONUT` | 6 | działa | Test: Pierścień: Średnica wewnętrzna <5> › Średnica zewnętrzna <10> › Środek (Enter: koniec) - the diameters as they come (Enter, Enter), where it goes; objects 0 → 1; Ctrl+Z takes it back |
+| 279 | 2D | Rysuj › Łuki › Łuk ze środka | `ARCCEN` | 6 | działa | Test: Łuk ze środka: Środek › Punkt początkowy › Punkt końcowy (przeciwnie do wskazówek zegara) - the centre, the start, the end; objects 0 → 1; Ctrl+Z takes it back |
+| 280 | 2D | Rysuj › Łuki › Łuk styczny | `ARCTAN` | 6 | działa | Test: Łuk styczny: Koniec linii, łuku lub polilinii, od którego kontynuować › Koniec łuku - near the line's end, where the arc goes; objects 1 → 2; Ctrl+Z takes it back |
+| 281 | 2D | Rysuj › Łuki › Łuk: początek, koniec, promień | `ARCSER` | 6 | poprawione | poprawione: pytanie o promień było po angielsku (tekst z domyślną wartością w <…>) – teraz po polsku. Test: Łuk: początek, koniec, promień: Punkt początkowy › Punkt końcowy › Promień (minus: dłuższy łuk) <30> › Punkt początkowy - two ends, radius 30 typed; objects 0 → 1; Ctrl+Z takes it back |
+| 282 | 2D | Rysuj › Łuki › Łuk: początek, koniec, kąt | `ARCSEA` | 6 | poprawione | poprawione: pytanie o kąt rozwarcia było po angielsku – teraz po polsku (jak 281). Test: Łuk: początek, koniec, kąt: Punkt początkowy › Punkt końcowy › Kąt rozwarcia (stopnie) <90> › Punkt początkowy - two ends, 90° typed; objects 0 → 1; Ctrl+Z takes it back |
+| 283 | 2D | Rysuj › Krzywe › Krzywa przejściowa | `BLEND` | 6 | działa | Test: Krzywa przejściowa: Koniec pierwszej linii, łuku lub krzywej › Koniec drugiej - near two lines' ends; objects 2 → 3; Ctrl+Z takes it back |
+| 284 | 2D | Rysuj › Krzywe › Krzywa stożkowa | `CONIC` | 6 | działa | Test: Krzywa stożkowa: Początek › Koniec › Narożnik, do którego zmierzają końce › Rho (od 0 do 1) <0.5> › Początek - start, end, the corner, rho as it comes; objects 0 → 1; Ctrl+Z takes it back |
+| 285 | 2D | Rysuj › Krzywe › Spirala | `SPIRAL` | 6 | działa | Test: Spirala: Środek › Promień początkowy <0> › Odstęp między zwojami <5> › Liczba zwojów <3> › Środek - the centre, its sizes as they come; objects 0 → 1; Ctrl+Z takes it back |
+| 286 | 2D | Rysuj › Krzywe › Krzywa z równania | `EQUATION` | 6 | działa | Test: Krzywa z równania: x(t) = › y(t) = › t od <0> › t do <6.2832> › Gdzie trafia jej punkt 0,0 - x(t), y(t) and t's range as they come, where 0,0 goes; objects 0 → 1; Ctrl+Z takes it back |
+| 287 | 2D | Rysuj › Kształty › Szczelina | `SLOT` | 6 | działa | Test: Szczelina: Pierwszy środek › Drugi środek › Szerokość <10> › Pierwszy środek - the ends' centres, width 10 typed; objects 0 → 1; Ctrl+Z takes it back |
+| 288 | 2D | Rysuj › Kształty › Rowek całkowity | `SLOTOVERALL` | 6 | działa | Test: Rowek całkowity: Pierwszy koniec › Drugi koniec › Szerokość <10> › Pierwszy koniec - the far ends, width 10 typed; objects 0 → 1; Ctrl+Z takes it back |
+| 289 | 2D | Rysuj › Kształty › Rowek ze środka | `SLOTCEN` | 6 | działa | Test: Rowek ze środka: Środek rowka › Środek jednego końca › Szerokość <10> › Środek rowka - the middle, an end's centre, width 10 typed; objects 0 → 1; Ctrl+Z takes it back |
+| 290 | 2D | Rysuj › Kształty › Rowek łukowy | `ARCSLOT` | 6 | działa | Test: Rowek łukowy: Środek łuku › Środek pierwszego końca › Środek drugiego końca (przeciwnie do wskazówek zegara) › Szerokość <10> › Środek łuku - the arc's centre, the two ends, width 6 typed; objects 0 → 1; Ctrl+Z takes it back |
+| 291 | 2D | Modyfikuj › Przesuń › Wyrównaj | `ALIGN` | 6 | poprawione | poprawione: pytanie „Dopasować skalę?” było po angielsku – teraz po polsku. Test: Wyrównaj: Wybierz obiekty › Pierwszy punkt źródłowy › Pierwszy punkt docelowy › Drugi punkt źródłowy (Enter: tylko przesuń) › Drugi punkt docelowy › Dopasować skalę? <Nie> - the line, Enter, two pairs of points, Enter; the objects changed; Ctrl+Z takes it back |
+| 292 | 2D | Modyfikuj › Przesuń › Rozciągnij | `STRETCH` | 6 | działa | Test: Rozciągnij: Pierwszy narożnik okna › Przeciwległy narożnik › Drugi punkt - a window round the right side, base point, where to; the objects changed; Ctrl+Z takes it back |
+| 293 | 2D | Modyfikuj › Zmień › Przedłuż | `EXTEND` | 6 | działa | Test: Przedłuż: Przedłuż: kliknij koniec linii albo przeciągnij przez kilka - near the line's end (the upright ahead); the objects changed; Ctrl+Z takes it back |
+| 294 | 2D | Modyfikuj › Zmień › Odsuń na obie strony | `OFFSETBOTH` | 6 | działa | Test: Odsuń na obie strony: Odległość odsunięcia <5> › Wybierz obiekty - 5 typed, the line, Enter; objects 1 → 3; Ctrl+Z takes it back |
+| 295 | 2D | Modyfikuj › Zmień › Fazowanie | `CHAMFER` | 6 | działa | Test: Fazowanie: Pierwsza linia (1, 1) › Pierwsza długość <1> › Druga długość <5> › Pierwsza linia (5, 5) › Druga linia - D 5 and 5, two lines at a corner; objects 2 → 3; Ctrl+Z takes it back |
+| 296 | 2D | Modyfikuj › Zmień › Wydłuż | `LENGTHEN` | 6 | poprawione | poprawione: pierwsze pytanie było puste (same słowa O ile/Razem) – teraz „O ile albo do jakiej długości”. Test: Wydłuż: O ile albo do jakiej długości › Długość do dodania (- skraca) <10> › Wskaż blisko zmienianego końca (Enter: koniec) - by 10, the line's end; the objects changed; Ctrl+Z takes it back |
+| 297 | 2D | Modyfikuj › Zmień › Przerwij | `BREAK` | 6 | działa | Test: Przerwij: Wybierz obiekt (w miejscu początku przerwy) › Drugi punkt przerwania (@: ten sam punkt) - where the gap starts and ends; objects 1 → 2; Ctrl+Z takes it back |
+| 298 | 2D | Modyfikuj › Zmień › Przerwij w punkcie | `BREAKATPOINT` | 6 | działa | Test: Przerwij w punkcie: Wybierz obiekt › Punkt przerwania - the line, where to split it; objects 1 → 2; Ctrl+Z takes it back |
+| 299 | 2D | Modyfikuj › Zmień › Połącz | `JOIN` | 6 | działa | Test: Połącz: Wybierz obiekty - two lines end to end, Enter; objects 2 → 1; Ctrl+Z takes it back |
+| 300 | 2D | Modyfikuj › Zmień › Zamknij szczeliny | `CLOSEGAPS` | 6 | działa | Test: Zamknij szczeliny: Wybierz obiekty › Szczeliny do <0.5> - two lines missing by 1, Enter, gaps up to 2 typed; the objects changed; Ctrl+Z takes it back |
 | 301 | 2D | Modyfikuj › Zmień › Rozbij | `EXPLODE` | 7 | — | |
 | 302 | 2D | Modyfikuj › Więcej › Szyk | `ARRAY` | 7 | — | |
 | 303 | 2D | Modyfikuj › Więcej › Podziel | `DIVIDE` | 7 | — | |

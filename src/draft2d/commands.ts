@@ -1713,7 +1713,7 @@ const LENGTHEN: CommandDef = {
   icon: "extend",
   hint: "DE: by how much, T: to what total; then pick the ends to change",
   run: async (c) => {
-    const k = await c.ask.point("[DElta/Total]", { keywords: ["DElta", "Total"] });
+    const k = await c.ask.point("By how much, or to what length [DElta/Total]", { keywords: ["DElta", "Total"] });
     const total = k === "Total";
     if (k !== "Total" && k !== "DElta") throw new Cancel();
     const v = await number(c, total ? "Total length" : "Length to add (- to shorten)", (c.mem.lenV as number) ?? 10);
