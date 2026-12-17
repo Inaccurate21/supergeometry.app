@@ -68,4 +68,32 @@ const notes = (a: Awaited<ReturnType<typeof after>>) => ((a.r as any).notes ?? [
   const d = await after([...off, { ...rd(), edges: picked.filter((e) => near(e.mid[2], 28, 1e-6)) } as Feature], "B");
   check("only the boss's top picked, the boss off: refused, saying so", /switched off/.test(d.err ?? ""), d.errors);
 }
+{
+  // A block 60 x 40 x 20, its front top edge rounded (radius 2); then a slot 6 wide and 3 deep cut across the top,
+  // put in before the round, splits that edge in two (0 to 40 and 46 to 60): both pieces rounded, 54 in all.
+  const blk = sketch("bs", XY(), [rect("br", 0, 0, 60, 40)]);
+  const r = await after([blk, extrude("B", blk, 20)]);
+  const front = r.r.bodies[0].edges.filter((e) => Math.abs(e.dir[0]) > 0.999 && near(e.mid[1], 0, 1e-6) && near(e.mid[2], 20, 1e-6));
+  const ref = front.map((e) => ({ body: "B", mid: e.mid, dir: e.dir, length: e.length, steps: e.steps, curves: e.curves }));
+  const ss = sketch("ss", XY(20), [rect("sr", 40, -5, 46, 45)]);
+  const slotted = [blk, extrude("B", blk, 20), ss, extrude("S", ss, -3, "cut", { target: "B" })];
+  const V = 60 * 40 * 20 - 6 * 40 * 3;
+  const EDGE = (1 - PI / 4) * 4;
+  const rd = (gen?: number): Feature => ({ id: "F", name: "F", type: "fillet", edges: ref, radius: 2, ...(gen !== undefined ? { gen } : {}) }) as Feature;
+  const a = await after([...slotted, rd()], "B");
+  check("a slot across the rounded edge: both pieces rounded", front.length === 1 && !a.err && near(volume(a.body), V - EDGE * 54, 1e-6), `${a.errors} ${V - volume(a.body)} ${EDGE * 54}`);
+  const b = await after([...slotted, rd(3)], "B");
+  check("a round of an older version: the piece by the edge's old middle, as before", !b.err && near(volume(b.body), V - EDGE * 40, 1e-6), `${b.errors} ${V - volume(b.body)}`);
+  // The block's four top edges and a boss's top rounded, the boss then moved out over the left edge: the piece of
+  // that edge under the boss's overhang faces down and is not rounded (as with an older version).
+  const at = (x: number) => sketch("ks", XY(20), [circle("kc", x, 20, 6)]);
+  const bossed = (x: number) => [blk, extrude("B", blk, 20), at(x), extrude("K", at(x), 8, "join", { target: "B" })];
+  const r2 = await after(bossed(15));
+  const tops = r2.r.bodies[0].edges
+    .filter((e) => Math.abs(e.dir[2]) < 1e-6 && (near(e.mid[2], 28, 1e-6) || (near(e.mid[2], 20, 1e-6) && (near(e.mid[0], 0, 1e-6) || near(e.mid[0], 60, 1e-6) || near(e.mid[1], 0, 1e-6) || near(e.mid[1], 40, 1e-6)))))
+    .map((e) => ({ body: "B", mid: e.mid, dir: e.dir, length: e.length, steps: e.steps, curves: e.curves }));
+  const c = await after([...bossed(3), { ...rd(), edges: tops, radius: 1.5 } as Feature], "B");
+  const d = await after([...bossed(3), { ...rd(3), edges: tops, radius: 1.5 } as Feature], "B");
+  check("a boss moved over a rounded edge: rounded as with an older version", tops.length === 5 && !c.err && near(volume(c.body), volume(d.body), 1e-9), `${tops.length} ${c.errors} ${volume(c.body)} ${volume(d.body)}`);
+}
 done();

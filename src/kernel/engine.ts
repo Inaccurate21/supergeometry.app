@@ -2531,7 +2531,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         if (lostOff) editNotes.push(`${lostOff} of the ${picked.length} edges this was made on ${lostOff > 1 ? "were" : "was"} made by a step that is switched off; the other ${left > 1 ? `${left} are` : "one is"} ${doneWord}. Turn that step back on in History to ${f.type === "fillet" ? "round" : "bevel"} them all.`);
         // An edge picked whole and since cut in pieces by a step put in before it (a notch across it): every piece,
         // not just the one by its old middle (the round went on that one alone, and nothing said so).
-        edges = withPieces(body, picked, found, edges);
+        edges = withPieces(body, picked, found, edges, genOf(f) >= 4);
         // Where each picked edge was, with the faces it lay between: to name the faces this step makes by them.
         found.forEach((e, i) => {
           const cs = picked[i].curves;
@@ -10696,13 +10696,19 @@ function endsOf(cs: string[]): Map<string, "near" | "far"> {
  * when it was picked: edges between the same two faces lying along where the picked edge ran (on its line, for a
  * straight one; within half its length of its middle, for a curved one).
  */
-function withPieces(body: Shape3D, refs: EdgeRef[], found: (Edge | null)[], edges: Edge[]): Edge[] {
+function withPieces(body: Shape3D, refs: EdgeRef[], found: (Edge | null)[], edges: Edge[], named = false): Edge[] {
   const out = [...edges];
+  // `named`: a piece between faces of the same names counts too. (A slot cut across a block's top split the top in
+  // two: the round of its front edge stayed on one side of the slot.)
+  const all = named ? edgeTable(body).edges : [];
+  const origins = named ? edgeOrigins(body) : undefined;
   refs.forEach((r, i) => {
     const e = found[i];
     if (!e || !(e.length < r.length * (1 - 1e-6))) return;
     const two = facesBeside(body, e);
     if (two.length !== 2) return;
+    const k = origins ? all.findIndex((x) => x.isSame(e)) : -1;
+    const names = k >= 0 ? origins![k] : undefined;
     const dir = norm(r.dir);
     const tol = 1e-6 * Math.max(1, r.length);
     const straight = e.geomType === "LINE";
@@ -10713,7 +10719,16 @@ function withPieces(body: Shape3D, refs: EdgeRef[], found: (Edge | null)[], edge
       const along = dot(off, dir);
       if (straight ? x.geomType !== "LINE" || len(sub(off, scale(dir, along))) > tol || Math.abs(along) > r.length / 2 + tol : dist(m, r.mid) > r.length / 2 + tol) continue;
       const f = facesBeside(body, x);
-      if (f.length !== 2 || !f.every((a) => two.some((b) => b.isSame(a)))) continue;
+      if (f.length !== 2) continue;
+      if (!f.every((a) => two.some((b) => b.isSame(a)))) {
+        const xn = names ? origins![all.findIndex((y) => y.isSame(x))] : undefined;
+        if (!names || !xn || !sameSteps(capsLoose(xn), capsLoose(names))) continue;
+        // (Facing the same ways as the picked edge's faces: not the underside of a boss run out over that edge, named
+        // as the top it stands on.)
+        const em = e.pointAt(0.5);
+        const facing = (a: Face, b: Face) => dot(norm(a.normalAt(m).toTuple() as Vec3), norm(b.normalAt(em).toTuple() as Vec3)) > 1 - 1e-6;
+        if (!f.every((a) => two.some((b) => facing(a, b)))) continue;
+      }
       out.push(x);
     }
   });
