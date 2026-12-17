@@ -4584,6 +4584,9 @@ export function midplane(a: PlaneDef, b: PlaneDef): PlaneDef | null {
   // face's direction, so the plane leaned off the middle of the part by half the angle between them.)
   const na = norm(a.normal);
   const nb = norm(b.normal);
+  // (Faces that face each other exactly: the first face's own directions, as always. Worked out again, they came out a
+  // hair different on a tilted part.)
+  if (Math.abs(dot(na, nb)) >= 1 - 1e-12) return { ...a, origin: scale(add(a.origin, b.origin), 0.5) };
   const normal = norm(add(na, dot(na, nb) < 0 ? scale(nb, -1) : nb));
   const x = sub(a.xDir, scale(normal, dot(a.xDir, normal)));
   return { origin: scale(add(a.origin, b.origin), 0.5), normal, xDir: len(x) > 1e-9 ? norm(x) : a.xDir };

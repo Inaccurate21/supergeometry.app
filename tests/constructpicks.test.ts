@@ -99,6 +99,11 @@ for (const r of [1, 5, 100]) {
   }
   const crossing = midplane({ origin: [0, 0, 0], normal: [0, 0, 1], xDir: [1, 0, 0] }, { origin: [0, 0, 10], normal: [0, Math.sin(0.06), Math.cos(0.06)], xDir: [1, 0, 0] });
   check("a midplane of faces 0, 0.5 and 2 degrees apart: halfway between them in place and direction; 3.4 degrees: refused", worst < 1e-12 && !crossing, { worst, crossing });
+  // Faces of a tilted part facing each other exactly: the first face's own directions, to the last digit.
+  const n0: V = unit([0.963, -0.71, 0.859]);
+  const x0: V = unit(cross(n0, [1, 0, 0]));
+  const tilted = midplane({ origin: [1, 2, 3], normal: n0, xDir: x0 }, { origin: [1 + 8 * n0[0], 2 + 8 * n0[1], 3 + 8 * n0[2]], normal: [-n0[0], -n0[1], -n0[2]], xDir: x0 });
+  check("a midplane of a tilted part's facing sides: the first side's directions exactly", !!tilted && tilted.normal.every((v, i) => v === n0[i]) && tilted.xDir.every((v, i) => v === x0[i]), tilted);
 }
 
 // ---- Axis Along Edge: along a straight edge, through a round one's centre; none for an ellipse's edge, which has no
