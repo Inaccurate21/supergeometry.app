@@ -5234,12 +5234,14 @@ function taperedPrism(face: Face, c: Vec3, normal: Vec3, k: number, d: number): 
 
 /**
  * A shape pulled `d` along `normal` to a point above `c`: a pyramid with flat sides when its outline is all straight
- * lines, else a cone of straight lines from the outline to the point. Null when it doesn't come out solid.
+ * lines, else a cone of straight lines from the outline to the point. Null when it doesn't come out solid, and for an
+ * outline of straight lines and curves together (a slot: its base edges could no longer be rounded or bevelled).
  */
 function pointed(face: Face, c: Vec3, normal: Vec3, d: number): Shape3D | null {
   const tip = add(c, scale(normal, d));
   const bb = face.boundingBox;
   const loop = faceLoop(face, (Math.hypot(bb.width, bb.height, bb.depth) || 1) * 1e-6);
+  if (!(loop && loop.length >= 3) && face.clone().outerWire().edges.length > 1) return null;
   try {
     let solid: Shape3D;
     if (loop && loop.length >= 3) {

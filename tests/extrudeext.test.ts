@@ -198,6 +198,24 @@ async function faceRef(fs: Feature[], bodyId: string, pick: (c: Vec3, n: Vec3) =
   const old = await after([c, { ...extrude("E", c, 10, "new", { taper: 0 }), gen: 3 } as Feature], "E");
   const k = 0.002;
   check("a cone made before keeps its small flat tip", !old.err && near(volume(old.body), ((36 * Math.PI * 10) / 3) * (1 + k + k * k), 1e-6), { err: old.err, v: volume(old.body) });
+  // A slot (straight sides and round ends) tapered to nothing keeps the small flat tip: brought to a point, the edges
+  // round its foot could no longer be rounded or bevelled.
+  const slot = sketch("sl", XY(), [
+    { id: "l1", kind: "line", a: [-10, -4], b: [10, -4] },
+    { id: "a1", kind: "arc", a: [10, -4], m: [14, 0], b: [10, 4] },
+    { id: "l2", kind: "line", a: [10, 4], b: [-10, 4] },
+    { id: "a2", kind: "arc", a: [-10, 4], m: [-14, 0], b: [-10, -4] },
+  ] as never[]);
+  const foot = [
+    { body: "E", mid: [0, -4, 0] as Vec3, dir: [1, 0, 0] as Vec3, length: 20 },
+    { body: "E", mid: [14, 0, 0] as Vec3, dir: [0, 1, 0] as Vec3, length: 4 * Math.PI },
+    { body: "E", mid: [0, 4, 0] as Vec3, dir: [-1, 0, 0] as Vec3, length: 20 },
+    { body: "E", mid: [-14, 0, 0] as Vec3, dir: [0, -1, 0] as Vec3, length: 4 * Math.PI },
+  ];
+  for (const type of ["fillet", "chamfer"]) {
+    const r = await after([slot, extrude("E", slot, 10, "new", { taper: 0 }), { id: "F", name: "F", type, edges: foot, radius: 0.5 } as unknown as Feature], "E");
+    check(`a slot tapered to nothing, the edges round its foot: the ${type} is made`, !r.err && volume(r.body) > 0, { err: r.err, v: volume(r.body) });
+  }
 }
 
 // A circle whose side leans in further than its radius closes up before the far end: refused in words (it came out an
