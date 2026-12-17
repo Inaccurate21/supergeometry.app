@@ -36,7 +36,8 @@ const cases: [string, any[], string][] = [
   // Numbers that cannot be built, from a formula, a typo or a file: said in words naming the number, at once. (They
   // broke the engine down, never finished, or got the kernel's own "could not compute".)
   ["a round 0.000000000000001 on a block's edge", [...box, { id: "f", name: "F", type: "fillet", edges: [{ body: "b", mid: [0, -15, 20], dir: [1, 0, 0], length: 40 }], radius: 1e-15 }], "radius is too small to build"],
-  ["a round 0.000002 on a block's edge works", [...box, { id: "f", name: "F", type: "fillet", edges: [{ body: "b", mid: [0, -15, 20], dir: [1, 0, 0], length: 40 }], radius: 2e-6 }], ""],
+  ["a round 0.000002 on a block's edge in an older project builds as it did", [...box, { id: "f", name: "F", type: "fillet", edges: [{ body: "b", mid: [0, -15, 20], dir: [1, 0, 0], length: 40 }], radius: 2e-6, gen: 3 }], ""],
+  ["a round 0.000002 on a block's edge says it is too small", [...box, { id: "f", name: "F", type: "fillet", edges: [{ body: "b", mid: [0, -15, 20], dir: [1, 0, 0], length: 40 }], radius: 2e-6 }], "too small to make"],
   ["shell of infinite thickness", [...box, { id: "h", name: "H", type: "shell", body: "b", faces: [{ body: "b", center: [0, 0, 20], normal: [0, 0, 1], area: 1200 }], thickness: Infinity }], "thickness is not a number"],
   ["a hollow box shelled again 1e15 thick", [...box, { id: "h", name: "H", type: "shell", body: "b", faces: [{ body: "b", center: [0, 0, 20], normal: [0, 0, 1], area: 1200 }], thickness: 2 }, { id: "h2", name: "H2", type: "shell", body: "b", faces: [], thickness: 1e15 }], "thickness of 10 km or more"],
   ["thicken a cylinder's top 1e15", [...cyl, { id: "k", name: "K", type: "thicken", body: "y", faces: [{ body: "y", center: [0, 0, 30], normal: [0, 0, 1], area: 314.159 }], thickness: 1e15 }], "thickness of 10 km or more"],
