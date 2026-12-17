@@ -154,6 +154,14 @@ const tetra = (d: Vec3) => {
     const left = bodies().get("g:surface");
     check(`${name}: ${v.toPrecision(6)}, the face inside left over (${a})`, !errors.length && !!h && h.healthy && Math.abs(h.volume - v) < v * 1e-6 && !!left && Math.abs(measureArea(left) - a) < a * 1e-6, { errors, v: h?.volume, left: left && measureArea(left) });
   }
+  // A diamond on a 100-sided middle (250 faces, 50 of them cuts through the middle all meeting along one line): left
+  // as it was built before, quickly. Looking for its rooms took 8 s and could break the engine down.
+  const ring: Vec3[] = Array.from({ length: 100 }, (_, i) => [20 + 10 * Math.cos((Math.PI * i) / 50), 15 + 10 * Math.sin((Math.PI * i) / 50), 30]);
+  const big = [...ring.map((p, i) => straight(p, ring[(i + 1) % 100])), ...ring.map((p) => straight(p, [20, 15, 40])), ...ring.map((p) => straight(p, [20, 15, 20]))];
+  const t0 = Date.now();
+  const { errors: eb } = await after([...block("b", 40, 30, 20), sk(big), gen], "g");
+  const ms = Date.now() - t0;
+  check("a diamond on a 100-sided middle: built with no error, in under 3 s", !eb.length && ms < 3000 && bodies().has("g"), { errors: eb, ms });
   const { errors: e3 } = await after([...block("b", 40, 30, 20), sk(roof), { ...gen, gen: 3 } as Feature], "g");
   const g3 = bodies().get("g");
   check("the cube with a pyramid from a step saved before: an open surface as it was", !e3.length && !!g3 && Math.abs(health(g3).volume) < 1e-6 && !bodies().has("g:surface"), { errors: e3 });

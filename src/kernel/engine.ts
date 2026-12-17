@@ -5649,8 +5649,10 @@ function generateGeometry(sketchId: string, ctx: Ctx): { solids: Shape3D[]; surf
       // (Each shape a face of its own, and those left out of the sewing as walls inside too: one standing on a face
       // where it is a step, not a wall inside - a box on half of another's top - was one of them. One face of a plane's
       // shapes would be all inside, or all on the skin, by where one point of it is.)
-      const pieces = planes.flatMap(({ s, kept }) => kept.flatMap((g) => regionFaces(s.entities, s.plane, [regionRef(g)])));
-      const rooms = roomsOf(pieces, size);
+      // (Not past a hundred and twenty-eight shapes: a diamond on a 100-sided middle, its cuts through the middle
+      // all meeting along one line, took the kernel seconds and could break it down.)
+      const few = planes.reduce((n, p) => n + p.kept.length, 0) <= 128;
+      const rooms = few ? roomsOf(planes.flatMap(({ s, kept }) => kept.flatMap((g) => regionFaces(s.entities, s.plane, [regionRef(g)]))), size) : null;
       if (rooms) {
         const skin = rooms.solids.reduce((n, s) => n + Math.abs(measureVolume(s)), 0);
         const had = solids.reduce((n, s) => n + Math.abs(measureVolume(s)), 0);
