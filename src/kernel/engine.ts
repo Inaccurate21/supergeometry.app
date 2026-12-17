@@ -9033,6 +9033,22 @@ function holeCopiesThroughAll(body: Shape3D, face: Face, c: Vec3, a: Vec3, place
 }
 
 /**
+ * `a` with `b` added to it or cut from it, its faces merged where they can be. (The kernel's own merge after the
+ * boolean can fail where the boolean itself is sound: copies of a hinge knuckle placed end to end, their round sides
+ * meeting along one seam, were refused as "could not compute". Then the merge is tried the forgiving way, which keeps
+ * the faces apart where it cannot merge them.)
+ */
+function addOrCut(op: "fuse" | "cut", a: Shape3D, b: Shape3D): Shape3D {
+  try {
+    return (op === "fuse" ? a.fuse(b) : a.cut(b)) as Shape3D;
+  } catch (err) {
+    if (isFault(err)) throw err;
+    const raw = (op === "fuse" ? a.fuse(b, { simplify: false } as never) : a.cut(b, { simplify: false } as never)) as Shape3D;
+    return unify(raw);
+  }
+}
+
+/**
  * A mirror or a pattern of features: what each of the steps named added to the body is added again at each place,
  * and what it cut away is cut again - in the order the steps were made (a boss, then the hole in it).
  */
@@ -9082,8 +9098,8 @@ function featureRepeat(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): vo
   for (const place of places) {
     const was = out;
     for (const part of parts) {
-      if (part.add) out = out.fuse(place(part.add)) as Shape3D;
-      if (part.cut) out = out.cut(place(part.cut)) as Shape3D;
+      if (part.add) out = addOrCut("fuse", out, place(part.add));
+      if (part.cut) out = addOrCut("cut", out, place(part.cut));
     }
     if (isEmpty(out)) throw new Error("That would cut the whole body away");
     if (Math.abs(quickVolume(out) - quickVolume(was)) <= Math.abs(quickVolume(was)) * 1e-9) missed++;
@@ -9144,8 +9160,8 @@ function matchSides(ctx: Ctx, out: Ctx, linked: { repeat: string; side: "origina
       let done = 0;
       for (const m of maps) {
         const was = body;
-        if (add) body = body.fuse(shapeThrough(add, m)) as Shape3D;
-        if (cut) body = body.cut(shapeThrough(cut, m)) as Shape3D;
+        if (add) body = addOrCut("fuse", body, shapeThrough(add, m));
+        if (cut) body = addOrCut("cut", body, shapeThrough(cut, m));
         if (Math.abs(quickVolume(body) - quickVolume(was)) > Math.abs(quickVolume(was)) * 1e-9) done++;
       }
       // (Alike already: a change made right across the mirror plane is its own mirror image.)

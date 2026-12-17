@@ -119,4 +119,21 @@ const ROUNDED = (100 - 4 * (4 - PI)) * 3;
   const notesB = ((b.r as any).notes ?? []).map((n: any) => n.message).join(" ");
   check("a hole pattern with a count of 1: one hole, a note, no error", !b.err && near(volume(b.body), V - PI * 4 * 10, 1e-6) && /count is 1/.test(notesB), `${b.errors} ${notesB}`);
 }
+{
+  // A hinge: a knuckle (a round rod 6 across, 8 long) centred on a leaf's top edge, in a row along its axis. Copies end to end,
+  // or a hair closer, are one rod: the kernel's tidying after the join failed there and the step was refused.
+  const leaf = block("L", 24, 40, 3, [-25, -20, 0]);
+  const LEAF = 24 * 40 * 3;
+  const ks = sketch("ks", { origin: [0, -20, 0], xDir: [1, 0, 0], normal: [0, -1, 0] }, [circle("kc", -1, 3, 3)]);
+  const knuckle = extrude("K", ks, -8, "join", { target: "L" });
+  const one = await after([...leaf, ks, knuckle], "L");
+  const area = (volume(one.body) - LEAF) / 8;
+  const hinge = (op: Record<string, unknown>) => ({ id: "M", name: "M", type: "transform", bodies: ["L"], copy: true, steps: ["K"], op }) as Feature;
+  for (const [spacing, long] of [[8, 24], [7.9, 23.8], [16, 24]] as const) {
+    const a = await after([...leaf, ks, knuckle, hinge({ kind: "linear", dir: [0, 1, 0], spacing, count: 3 })], "L");
+    check(`three knuckles ${spacing} apart: the rod ${long} long in all, one sound body`, !a.err && near(volume(a.body), LEAF + area * long, 1e-6) && sound(a.body), `${a.errors} ${volume(a.body) - LEAF} ${area * long}`);
+  }
+  const m = await after([...leaf, ks, knuckle, hinge({ kind: "mirror", plane: { origin: [0, -12.1, 0], xDir: [1, 0, 0], normal: [0, 1, 0] } })], "L");
+  check("the knuckle mirrored across a plane 0.1 inside its end: one rod 15.8 long", !m.err && near(volume(m.body), LEAF + area * 15.8, 1e-6) && sound(m.body), `${m.errors} ${volume(m.body) - LEAF}`);
+}
 done();
