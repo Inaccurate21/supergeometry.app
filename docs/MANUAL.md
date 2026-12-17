@@ -399,7 +399,7 @@ sketch. A sketch stays in view until every region of it is used.
   side by itself from then on); tap it again to link them. Pattern - Linear and Pattern - Circular repeat a feature the
   same way. With the whole body picked (double-tap), Mirror and the patterns
   work on the body, as before.
-  A pattern of a threaded hole (its wall picked) makes threaded holes.
+  A pattern of a threaded hole (its wall picked) makes threaded holes. A pattern of a pattern repeats the whole row: tap a face of any copy, then Pattern again along the other way, and a row of holes becomes a grid.
 - A body that stands at an angle: in Move/Rotate, drag the gimbal's middle
   dot onto a straight edge, a corner or a flat face of it and the gimbal turns
   to point that part's way - its arrows then move the body along that edge or
