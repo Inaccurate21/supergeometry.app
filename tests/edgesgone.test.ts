@@ -3,7 +3,7 @@
 // a note says how many were not found (the whole step was refused). None left: refused as before. Steps of an older
 // version build as they did.
 import type { Feature } from "../src/doc/types";
-import { after, check, done, extrude, near, rect, sketch, volume, XY } from "./kit";
+import { after, check, circle, done, extrude, near, rect, sketch, volume, XY } from "./kit";
 
 const PI = Math.PI;
 const R = 4;
@@ -42,5 +42,30 @@ const notes = (a: Awaited<ReturnType<typeof after>>) => ((a.r as any).notes ?? [
   check("only the wall's ends picked, both gone: refused as before", /edge it was built on is gone/.test(f.err ?? ""), f.errors);
   const g = await after([...bracket(0, 60), round("fillet")], "A");
   check("the arm back as it was: four rounds again, no note", !g.err && near(volume(g.body), solid(0, 60) - 4 * CORNER, 1e-6) && !notes(g), `${g.errors} ${notes(g)}`);
+}
+{
+  // A block 60 x 40 x 20 with a boss (radius 6, 8 high) on its top: its four top edges and the boss's top rounded.
+  const blk = sketch("bs", XY(), [rect("br", 0, 0, 60, 40)]);
+  const ks = sketch("ks", XY(20), [circle("kc", 15, 20, 6)]);
+  const boss = extrude("K", ks, 8, "join", { target: "B" });
+  const steps = [blk, extrude("B", blk, 20), ks, boss];
+  const r = await after(steps);
+  const picked = r.r.bodies[0].edges
+    .filter((e) => Math.abs(e.dir[2]) < 1e-6 && (near(e.mid[2], 28, 1e-6) || (near(e.mid[2], 20, 1e-6) && (near(e.mid[0], 0, 1e-6) || near(e.mid[0], 60, 1e-6) || near(e.mid[1], 0, 1e-6) || near(e.mid[1], 40, 1e-6)))))
+    .map((e) => ({ body: "B", mid: e.mid, dir: e.dir, length: e.length, steps: e.steps, curves: e.curves }));
+  check("the block's four top edges and the boss's top found", picked.length === 5, picked.length);
+  const rd = (gen?: number): Feature => ({ id: "F", name: "F", type: "fillet", edges: picked, radius: 1.5, ...(gen !== undefined ? { gen } : {}) }) as Feature;
+  const off = steps.map((f) => (f.id === "K" ? { ...f, suppressed: true } : f));
+  // The block alone with its top's four edges rounded (radius 1.5, round the corners as well).
+  const plain = await after([blk, extrude("B", blk, 20), { id: "F", name: "F", type: "fillet", edges: picked.slice(0, 5).filter((e) => near(e.mid[2], 20, 1e-6)), radius: 1.5 } as Feature], "B");
+  const a = await after([...off, rd()], "B");
+  check("the boss switched off: the block's four edges rounded as on the block alone", !a.err && near(volume(a.body), volume(plain.body), 1e-6), `${a.errors} ${volume(a.body)} ${volume(plain.body)}`);
+  check("...and a note says 1 of the 5 was made by a step that is switched off", /1 of the 5 edges this was made on was made by a step that is switched off; the other 4 are rounded. Turn that step back on in History to round them all/.test(notes(a)), notes(a));
+  const b = await after([...off, rd(3)], "B");
+  check("a round of an older version: refused as before", /switched off/.test(b.err ?? ""), b.errors);
+  const c = await after([...steps, rd()], "B");
+  check("the boss back on: all five rounded, no note", !c.err && !notes(c) && volume(c.body) < volume(a.body) + PI * 36 * 8 - 1, `${c.errors} ${notes(c)}`);
+  const d = await after([...off, { ...rd(), edges: picked.filter((e) => near(e.mid[2], 28, 1e-6)) } as Feature], "B");
+  check("only the boss's top picked, the boss off: refused, saying so", /switched off/.test(d.err ?? ""), d.errors);
 }
 done();

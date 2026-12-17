@@ -2476,6 +2476,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // no longer there): the others are still rounded, and a note says how many were not found. (The whole step
         // was refused, the edges still there too.) None of them found: refused as before.
         let lost = 0;
+        let lostOff = 0;
         const findOn = (on: Shape3D, count = false) =>
           picked.map((r) => {
             try {
@@ -2486,6 +2487,12 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
               // there now, as a circle's seam where a rectangle's corner was.)
               if (genOf(f) >= 4 && r.curves?.length && err instanceof Error && err.message === EDGE_GONE) {
                 if (count) lost++;
+                return null;
+              }
+              // Made by a step that is switched off: the others are rounded the same way, with a note; that step back
+              // on brings them all back. (The whole round was refused.)
+              if (genOf(f) >= 4 && err instanceof Error && err.message === EDGE_OFF) {
+                if (count) lostOff++;
                 return null;
               }
               throw err;
@@ -2517,11 +2524,11 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           }
         }
         let edges = found.filter((e): e is Edge => !!e);
-        if (!edges.length) throw new Error(EDGE_GONE);
-        if (lost) {
-          const left = picked.length - lost;
-          editNotes.push(`${lost} of the ${picked.length} edges this was made on ${lost > 1 ? "are" : "is"} no longer there; the other ${left > 1 ? `${left} are` : "one is"} ${f.type === "fillet" ? "rounded" : "bevelled"}. Tap this step to pick edges again.`);
-        }
+        if (!edges.length) throw new Error(lostOff && !lost ? EDGE_OFF : EDGE_GONE);
+        const left = picked.length - lost - lostOff;
+        const doneWord = f.type === "fillet" ? "rounded" : "bevelled";
+        if (lost) editNotes.push(`${lost} of the ${picked.length} edges this was made on ${lost > 1 ? "are" : "is"} no longer there; the other ${left > 1 ? `${left} are` : "one is"} ${doneWord}. Tap this step to pick edges again.`);
+        if (lostOff) editNotes.push(`${lostOff} of the ${picked.length} edges this was made on ${lostOff > 1 ? "were" : "was"} made by a step that is switched off; the other ${left > 1 ? `${left} are` : "one is"} ${doneWord}. Turn that step back on in History to ${f.type === "fillet" ? "round" : "bevel"} them all.`);
         // An edge picked whole and since cut in pieces by a step put in before it (a notch across it): every piece,
         // not just the one by its old middle (the round went on that one alone, and nothing said so).
         edges = withPieces(body, picked, found, edges);
