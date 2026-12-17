@@ -472,5 +472,27 @@ const build = async (features: unknown[], body: string) => after(features as Fea
   check("an extrude of two lines of a four-line outline: refused with the sketch's shapes", /not a whole shape/.test(part) && part.includes('"c"') && /l1.*l2.*l3.*l4/.test(part), part);
   check("... all four, or the circle: taken", said([["l1", "l2", "l3", "l4"]]) === "" && said(["c"]) === "", [said([["l1", "l2", "l3", "l4"]]), said(["c"])]);
 }
+{
+  // A shape written as { k: [...] } without its place, two of its curves only: refused in words. A sketch of 300
+  // circles and one of a 300-line outline: the shapes listed cut short.
+  const { checkStep, noteSketch } = await import("../src/assist");
+  const curves = new Map<string, Set<string>>();
+  const steps = new Map([["c", "sketch"], ["p", "sketch"]]);
+  noteSketch(curves, "c", Array.from({ length: 300 }, (_, i) => ({ id: `c${i}`, kind: "circle", center: [(i % 20) * 10, Math.floor(i / 20) * 10], radius: 3 })) as SketchEntity[]);
+  const turn = (i: number): [number, number] => [50 * Math.cos((i / 300) * 2 * Math.PI), 50 * Math.sin((i / 300) * 2 * Math.PI)];
+  noteSketch(curves, "p", Array.from({ length: 300 }, (_, i) => ({ id: `l${i}`, kind: "line", a: turn(i), b: turn(i + 1) })) as SketchEntity[]);
+  const said = (sketch: string, r: unknown) => {
+    try {
+      checkStep({ type: "extrude", source: { kind: "profile", sketch, regions: [r] }, distance: 5, mode: "new" }, 2, steps, new Set(), new Set(["sketch", "extrude"]), curves);
+      return "";
+    } catch (e) {
+      return (e as Error).message;
+    }
+  };
+  const [a, b, c] = [said("c", { k: ["c1", "c2"] }), said("c", { c: [0, 0], a: 0, k: ["c1", "c2"] }), said("p", { c: [0, 0], a: 0, k: ["l0", "l1"] })];
+  check("a shape written without its place, two circles: refused in words", /not a whole shape/.test(a), a);
+  check("... 300 circles: eight listed and 292 more said", /and 292 more/.test(b) && b.length < 400, b);
+  check("... an outline of 300 lines: its curves cut short", /288 more/.test(c) && c.length < 400, c.length);
+}
 
 done();

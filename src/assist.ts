@@ -322,8 +322,12 @@ export function checkStep(s: Loose, at: number, steps: Map<string, string>, bodi
       let arr: ReturnType<typeof arrangement> | null = null;
       (o.regions as Loose[]).forEach((r, i) => {
         arr ??= arrangement(drawn);
-        if (resolveRegions(arr, r as unknown as RegionRef).length) return;
-        const list = arr.regions.slice(0, 8).map((x) => JSON.stringify(x.curves.length === 1 ? x.curves[0] : x.curves)).join(", ");
+        // (Written without its place, { k: [...] }: read as at the origin, as the short ways are. It broke off with
+        // "Cannot read properties of undefined".)
+        if (resolveRegions(arr, { c: [0, 0], a: 0, ...r } as unknown as RegionRef).length) return;
+        // (Cut short: a sketch of 300 shapes, or one outline of 300 lines, filled the message with ids.)
+        const ids = (k: string[]) => (k.length === 1 ? JSON.stringify(k[0]) : k.length <= 12 ? JSON.stringify(k) : `${JSON.stringify(k.slice(0, 12)).slice(0, -1)}, ... ${k.length - 12} more]`);
+        const list = arr.regions.slice(0, 8).map((x) => ids(x.curves)).join(", ") + (arr.regions.length > 8 ? ` and ${arr.regions.length - 8} more` : "");
         no(`source.regions.${i}`, `is not a whole shape of sketch "${o.sketch}" - name all the curves round one: ${arr.regions.length ? `its shapes are ${list}` : "it has no closed shape"}`, r.k);
       });
     }
