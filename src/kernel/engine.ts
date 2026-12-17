@@ -4223,6 +4223,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const made = generateGeometry(f.sketch, ctx);
       made.solids.forEach((p, i) => bodies.set(i ? `${f.id}:${i}` : f.id, p));
       if (made.surface) bodies.set(made.solids.length ? `${f.id}:surface` : f.id, made.surface);
+      // No solid at all: said. (A point of a box moved off its face's plane, or a line deleted, turned the box into an
+      // open surface with no word, and a round or a shell on it then blamed its own size.)
+      if (!made.solids.length && made.surface) editNotes.push("These lines close no solid, so this is an open surface: its faces don't close all round. A face is made only where a loop of lines lies flat on one plane - a point moved off that plane, or a line taken out, leaves the face out.");
       return;
     }
 

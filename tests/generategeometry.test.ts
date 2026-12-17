@@ -107,6 +107,16 @@ const tetra = (d: Vec3) => {
   const h = bodies().get("g") && health(bodies().get("g")!);
   const notes = (r.notes ?? []).map((x) => x.message);
   check("a wireframe cube's top edge rounded 1: the kernel's round, sound, no note", !errors.length && !notes.length && !!h && h.healthy && Math.abs(h.volume - (1000 - (1 - Math.PI / 4) * 10)) < 1e-6, { errors, notes, v: h?.volume });
+  // One top corner moved 3 up: the top and two sides no longer flat, no solid - an open surface, and the step says so.
+  const moved = es.map((e) => {
+    const z = (e as { z: number[] }).z.map((v, k) => (v === 10 && e.kind === "spline" && e.points[k][0] === 20 && e.points[k][1] === 20 ? 13 : v));
+    return { ...e, z } as SketchEntity;
+  });
+  const { r: rm, errors: em } = await after([...block("b", 40, 30, 20), sk(moved), gen], "g");
+  const gm = bodies().get("g");
+  const said = (rm.notes ?? []).map((x) => x.message);
+  check("a corner moved off the top's plane: an open surface, and a note says no solid closes", !em.length && !!gm && Math.abs(health(gm).volume) < 1e-6 && said.some((m) => /close no solid/.test(m)), { errors: em, notes: said });
+  check("the whole cube has no such note", !notes.some((m) => /close no solid/.test(m)), { notes });
   const { errors: e3 } = await after([...block("b", 40, 30, 20), sk(es), { ...gen, gen: 3 } as Feature], "g");
   const h3 = bodies().get("g") && health(bodies().get("g")!);
   check("the same cube from a step saved before: 1000, sound", !e3.length && !!h3 && h3.healthy && Math.abs(h3.volume - 1000) < 1e-6, { errors: e3, v: h3?.volume });
