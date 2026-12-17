@@ -178,9 +178,13 @@ export class WrapOp extends FeatureOp<WrapFeature> {
 
   protected items(): PanelItem[] {
     const f = this.feature;
+    // A height that follows a formula: kept as typed, the minus of sinking in put round it ("-(w * 2)").
+    const own = (t: string) => /^-\((.*)\)$/.exec(t)?.[1] ?? t;
+    const typed = f.exprs?.height && own(f.exprs.height);
+    const sunk = (e: string, down: boolean) => (down ? `-(${e})` : e);
     return [
-      { type: "number", label: "Height", value: Math.abs(f.height), kind: "length", min: 0.01, onInput: (v) => ((this.ownHeight = false), (f.height = Math.sign(f.height || 1) * Math.max(0.01, Math.abs(v))), this.update()) },
-      { type: "toggle", label: "Sink in", value: f.height < 0, onChange: (v) => ((f.height = (v ? -1 : 1) * Math.abs(f.height)), this.render(), this.update()) },
+      { type: "number", label: "Height", value: Math.abs(f.height), kind: "length", min: 0.01, expr: typed || undefined, onExpr: (e) => this.setExpr("height", e && sunk(e, f.height < 0)), onInput: (v) => ((this.ownHeight = false), (f.height = Math.sign(f.height || 1) * Math.max(0.01, Math.abs(v))), this.update()) },
+      { type: "toggle", label: "Sink in", value: f.height < 0, onChange: (v) => ((f.height = (v ? -1 : 1) * Math.abs(f.height)), f.exprs?.height && this.setExpr("height", sunk(own(f.exprs.height), v)), this.render(), this.update()) },
     ];
   }
 }

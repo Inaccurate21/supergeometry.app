@@ -1359,8 +1359,8 @@ export class SweepOp extends FeatureOp<SweepFeature> {
     const p = this.path;
     if (!p || (p.kind === "sketch" ? !p.entities.length : !p.edges.length)) return [];
     return [
-      { type: "number", label: "End size", value: this.feature.scale ?? 1, kind: "number", min: 0.01, onInput: (v) => ((this.feature.scale = v > 0 ? v : 1), this.update()) },
-      { type: "number", label: "Twist", value: this.feature.twist ?? 0, kind: "angle", onInput: (v) => ((this.feature.twist = v || undefined), this.update()) },
+      { type: "number", label: "End size", value: this.feature.scale ?? 1, kind: "number", min: 0.01, expr: this.feature.exprs?.scale, onExpr: (e) => this.setExpr("scale", e), onInput: (v) => ((this.feature.scale = v > 0 ? v : 1), this.update()) },
+      { type: "number", label: "Twist", value: this.feature.twist ?? 0, kind: "angle", expr: this.feature.exprs?.twist, onExpr: (e) => this.setExpr("twist", e), onInput: (v) => ((this.feature.twist = v || undefined), this.update()) },
       {
         type: "choice",
         label: "Profile position",
@@ -3162,6 +3162,7 @@ export class ScaleRefOp extends FeatureOp<TransformFeature> {
     }
     const fresh = !this.dim;
     this.dim ??= new DimWidget(this.app.view, {
+      numberOnly: true,
       value: this.d0 * o.factor,
       focus: true,
       onInput: (v) => (this.setLength(v), this.app.ui.updatePanelValues([v, (this.feature.op as { factor: number }).factor])),

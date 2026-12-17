@@ -819,4 +819,53 @@ function appWith(features: any[]) {
   check("2 typed and the tick tapped at once: the round is put in", fillets() === 1 && s.store.doc.features.some((x: any) => x.type === "fillet" && x.radius === 2), s.store.doc.features.at(-1));
 }
 
+// ---- A sweep's end size and twist and a wrap's height typed with a variable: the box keeps the formula, the step
+// follows the variable, Undo takes it back, and a saved step with a plain number is left as it was
+{
+  const P = sketch("P", XY(0), [circle("c", 0, 0, 3)]);
+  const Q = sketch("Q", XZ(0), [line("l", [0, 0], [0, 40])]);
+  const W = { id: "W", name: "Sweep 01", type: "sweep", source: profile("P", P.entities), path: { kind: "sketch", sketch: "Q", entities: ["l"] }, mode: "auto", scale: 1, twist: 0 };
+  const S = sketch("S", YZ(0), [rect("r", -3, 5, 3, 10)]);
+  const s = appWith([P, Q, W, ...cylinder("C", 10, 20), S]);
+  const b = (await s.build()).bodies.find((x: any) => x.id === "C");
+  s.store.commit((d: any) => (d.variables = [{ name: "k", expr: "2" }, { name: "a", expr: "30deg" }, { name: "w", expr: "1mm" }]));
+  s.open(new SweepOp(s.app, s.store.find<any>("W").source, s.store.find<any>("W")));
+  for (const [box, e, v] of [["End size", "k / 4", 0.5], ["Twist", "a * 2", 60]] as const) {
+    s.item(box).onExpr(e);
+    s.item(box).onInput(v);
+  }
+  s.tick();
+  await s.settle();
+  const sw = () => s.store.find<any>("W");
+  check("a sweep's end size and twist typed k / 4 and a * 2: kept", sw().exprs?.scale === "k / 4" && sw().exprs?.twist === "a * 2", sw());
+  s.store.commit((d: any) => (d.variables = [{ name: "k", expr: "3" }, { name: "a", expr: "10deg" }, { name: "w", expr: "1mm" }]));
+  check("... k made 3, a 10: end size 0.75, twist 20", near(sw().scale, 0.75) && near(sw().twist, 20), sw());
+  s.store.undo();
+  check("... Undo: end size 0.5, twist 60 again", near(sw().scale, 0.5) && near(sw().twist, 60), sw());
+  const fi = b.faces.findIndex((f: any) => f.round && !f.round.hole);
+  const t: any = new WrapOp(s.app, profile("S", S.entities));
+  s.open(t);
+  t.slots[1].accept({ kind: "face", body: "C", face: fi, point: b.faces[fi].center });
+  t.update();
+  s.item("Height").onExpr("w * 2");
+  s.item("Height").onInput(2);
+  s.item("Sink in").onChange(true);
+  s.tick();
+  await s.settle();
+  const wr = () => s.store.features.find((f: any) => f.type === "wrap") as any;
+  check("a wrap's height typed w * 2, then sunk in: kept as -(w * 2)", wr()?.exprs?.height === "-(w * 2)" && near(wr().height, -2), wr());
+  s.store.commit((d: any) => (d.variables = [{ name: "k", expr: "3" }, { name: "a", expr: "10deg" }, { name: "w", expr: "1.5mm" }]));
+  check("... w made 1.5: sunk 3", near(wr().height, -3), wr());
+  const saved = JSON.parse(JSON.stringify(s.store.doc));
+  const again = appWith(saved.features);
+  again.store.doc.variables = saved.variables;
+  again.store.commit(() => {});
+  const wr2 = again.store.features.find((f: any) => f.type === "wrap") as any;
+  check("... saved and opened: still -(w * 2), sunk 3", wr2.exprs?.height === "-(w * 2)" && near(wr2.height, -3), wr2);
+  const old = appWith([P, Q, { ...W, scale: 0.6, twist: 45 }]);
+  old.store.commit(() => {});
+  const o = old.store.find<any>("W");
+  check("a sweep saved with a plain end size and twist: left as it was", o.scale === 0.6 && o.twist === 45 && !o.exprs, o);
+}
+
 done();

@@ -253,7 +253,7 @@ export class OffsetEdgeOp extends FeatureOp<SketchFeature> {
     }
     if (!this.arrows) {
       this.arrows = [new Handle(this.app.view, "arrow", 34), new Handle(this.app.view, "arrow", 34)];
-      this.dim = new DimWidget(this.app.view, { boxAt: "beyond", boxGap: 96, dir: fr.out, value: this.distance, onInput: (v) => this.setDistance(v), onCommit: () => this.done() });
+      this.dim = new DimWidget(this.app.view, { numberOnly: true, boxAt: "beyond", boxGap: 96, dir: fr.out, value: this.distance, onInput: (v) => this.setDistance(v), onCommit: () => this.done() });
     }
     this.arrows[0].set(mid, fr.out);
     this.arrows[1].set(mid, scale(fr.out, -1));

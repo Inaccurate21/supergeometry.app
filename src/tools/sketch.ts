@@ -6761,6 +6761,7 @@ export class SketchTool implements Tool {
     }
     const k = this.edit.factor;
     this.refDim ??= new DimWidget(this.app.view, {
+      numberOnly: true,
       value: d0 * k,
       focus: true,
       onInput: (v) => this.setRefDistance(v),
@@ -7281,6 +7282,7 @@ export class SketchTool implements Tool {
       if (!best) return this.dropOffsetGrip();
       if (!g) {
         const box = new DimWidget(this.app.view, {
+          numberOnly: true,
           value: Math.abs(memory.offset),
           boxAt: "beyond",
           boxGap: 34,
@@ -7659,6 +7661,7 @@ export class SketchTool implements Tool {
   private startFillet(make: (r: number) => SketchEntity[] | null): void {
     if (!make(memory.fillet)) return this.app.ui.toast(memory.corner === "chamfer" ? "Can't chamfer these (distance too big, parallel, or not two lines)" : "Can't fillet these (radius too big, parallel, or not curves meeting at a corner)");
     const widget = new DimWidget(this.app.view, {
+      numberOnly: true,
       value: memory.fillet,
       boxAt: "beyond",
       focus: true,

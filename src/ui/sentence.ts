@@ -1525,7 +1525,9 @@ export class Sentence {
       if (keep && (text !== was || entered)) {
         // (Entered as it was shown: the size itself, not the 4 decimals it was shown to - 10.123456 stays, not 10.1235.)
         const n = text === was && !v.expr ? v.now : evaluate(text, v.kind === "int" ? "number" : v.kind);
-        if (n === null) {
+        // (A box whose step cannot keep a formula: it would be the number it came to, left behind by the variable.)
+        if (n !== null && isExpression(text) && !v.putExpr) this.host.ui.toast(`${w.cap ?? w.label}: this box takes a number only`, "error");
+        else if (n === null) {
           // Said as it is: a name no variable has, else what was typed.
           const names = new Set(this.host.ui.variableNames());
           const unknown = [...text.matchAll(/[a-z_][a-z0-9_]*/gi)].map((m) => m[0]).filter((x) => !names.has(x) && !RESERVED.test(x));
