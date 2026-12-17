@@ -293,6 +293,18 @@ function residuals(c: SketchConstraint, get: Lookup): number[] {
       const r2 = roundOf(e2);
       const line = e1.kind === "line" ? e1 : e2.kind === "line" ? e2 : null;
       const round = r1 ?? r2;
+      // Joined end to end (see tangentAt): the arc's radius at that end square to the line, or the two centres in
+      // line with it.
+      const at = tangentAt.get(c);
+      const p = at && P(at);
+      if (p && line && round) {
+        const u = unit([line.b[0] - line.a[0], line.b[1] - line.a[1]]);
+        return [(p[0] - round.c[0]) * u[0] + (p[1] - round.c[1]) * u[1]];
+      }
+      if (p && r1 && r2) {
+        const u = unit([p[0] - r1.c[0], p[1] - r1.c[1]]);
+        return [u[0] * (p[1] - r2.c[1]) - u[1] * (p[0] - r2.c[0])];
+      }
       if (line && round) return [distPointLine(round.c, line.a, line.b) - round.r];
       if (r1 && r2) {
         const d = Math.hypot(r1.c[0] - r2.c[0], r1.c[1] - r2.c[1]);
@@ -640,8 +652,53 @@ export function solve(entities: SketchEntity[], constraints: SketchConstraint[],
   return { entities: entities.map((e) => byId.get(e.id) ?? e), error, ok };
 }
 
+/**
+ * Tangent constraints whose two curves are also joined end to end (a Coincident on an end of each), while a group is
+ * being solved: the end each is measured at (see residuals).
+ */
+const tangentAt = new Map<SketchConstraint, PointRef>();
+
 function solveGroup(entities: SketchEntity[], live: SketchConstraint[], opts: SolveOptions): SolveResult {
   if (!live.length && !opts.drag?.length) return { entities, error: 0, ok: true };
+  const byId = new Map(entities.map((e) => [e.id, e]));
+  const moves = (id: string) => !opts.fixed?.has(id) && (live.some((c) => refsOf(c).includes(id)) || !!opts.drag?.some((d) => d.ref.e === id));
+  const scale = Math.max(1, ...entities.filter((e) => moves(e.id)).flatMap((e) => params(e).map(Math.abs)));
+  // Met already: left exactly as it is. Solved again, the numbers moved in their last digits every time (a tangent
+  // line and arc crept a millionth of a mm per solve), so Undo, Redo and opening the project changed the sketch.
+  if (!opts.drag?.length) {
+    const e0 = constraintError(entities, live);
+    if (e0 < 1e-6 * scale) return { entities, error: e0, ok: true };
+  }
+  // A line or arc tangent to an arc it is joined to end to end: measured at that end, as the turn between the two
+  // there. As the gap between the line and the circle, it grows only with the square of that turn, so the solver
+  // stopped short: a hook's bend was left 0.0006 mm off its line and every later solve moved it again.
+  for (const c of live) {
+    if (c.type !== "tangent" || c.curves?.length !== 2) continue;
+    const [e1, e2] = c.curves.map((id) => byId.get(id));
+    if (!e1 || !e2 || !((e1.kind === "line" || e1.kind === "arc") && e2.kind === "arc") && !(e1.kind === "arc" && e2.kind === "line")) continue;
+    const end = (p: PointRef | undefined, e: SketchEntity) => !!p && p.e === e.id && (p.p === "a" || p.p === "b");
+    const k = live.find((k) => k.type === "coincident" && k.pts?.length === 2 && ((end(k.pts[0], e1) && end(k.pts[1], e2)) || (end(k.pts[0], e2) && end(k.pts[1], e1))));
+    if (!k) continue;
+    const at = k.pts!.find((p) => byId.get(p.e)?.kind === "arc")!;
+    if (e1.kind === "arc" && e2.kind === "arc" && c.inner !== undefined) {
+      // (Two arcs: only kept the way round they were put on, one inside the other or not.)
+      const p = pointOf(byId.get(at.e)!, at.p);
+      const [r1, r2] = [roundOf(e1), roundOf(e2)];
+      if (!p || !r1 || !r2 || (p[0] - r1.c[0]) * (p[0] - r2.c[0]) + (p[1] - r1.c[1]) * (p[1] - r2.c[1]) > 0 !== c.inner) continue;
+    }
+    tangentAt.set(c, at);
+  }
+  try {
+    const r = solveGroupNow(entities, live, opts);
+    tangentAt.clear();
+    const error = constraintError(r.entities, live);
+    return { ...r, error, ok: error < 1e-6 * scale };
+  } finally {
+    tangentAt.clear();
+  }
+}
+
+function solveGroupNow(entities: SketchEntity[], live: SketchConstraint[], opts: SolveOptions): SolveResult {
   // Only entities that take part move; everything else is left as is.
   const involved = new Set<string>(live.flatMap(refsOf));
   for (const d of opts.drag ?? []) involved.add(d.ref.e);

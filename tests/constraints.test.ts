@@ -321,5 +321,30 @@ for (const [name, fn] of checks) {
   if (!ok) failed++;
   console.log(ok ? "ok  " : "FAIL", "a stepped outline's bottom typed narrower than its top: taken, the step turned the other way", c && [c.a, c.b]);
 }
+{
+  // A hook's path: lines and arcs joined end to end and tangent, with sizes. Its middle line made 45 long is met
+  // exactly (it was left 0.0006 mm off at each bend), a second solve changes nothing, and a sketch saved as the old
+  // solver left it is kept as it is.
+  const s45 = 8 * Math.SQRT1_2;
+  const A = (id: string, a: [number, number], m: [number, number], b: [number, number]): SketchEntity => ({ id, kind: "arc", a, m, b });
+  const es = [L("l1", [0, 30], [0, 0]), A("a1", [0, 0], [8 - s45, -s45], [8, -8]), L("l2", [8, -8], [40, -8]), A("a2", [40, -8], [40 + s45, -s45], [48, 0]), L("l3", [48, 0], [48, 12])];
+  const cs: SketchConstraint[] = [
+    coin("l1", "b", "a1", "a"), coin("a1", "b", "l2", "a"), coin("l2", "b", "a2", "a"), coin("a2", "b", "l3", "a"),
+    ...[["l1", "a1"], ["a1", "l2"], ["l2", "a2"], ["a2", "l3"]].map(([p, q]): SketchConstraint => ({ id: "t" + p + q, type: "tangent", curves: [p, q] })),
+    { id: "v1", type: "vertical", curves: ["l1"] }, { id: "h2", type: "horizontal", curves: ["l2"] }, { id: "v3", type: "vertical", curves: ["l3"] },
+    { id: "fx", type: "fix", pts: [{ e: "l1", p: "a" }], at: [0, 30] },
+    ...([["l1", 30], ["l2", 45], ["l3", 12]] as [string, number][]).map(([id, v]): SketchConstraint => ({ id: "d" + id, type: "dim", curves: [id], prop: "length", value: v })),
+    ...["a1", "a2"].map((id): SketchConstraint => ({ id: "r" + id, type: "dim", curves: [id], prop: "radius", value: 8 })),
+  ];
+  const r = solve(es, cs);
+  const end = (r.entities[1] as Extract<SketchEntity, { kind: "arc" }>).b;
+  const tip = (r.entities[4] as Extract<SketchEntity, { kind: "line" }>).a;
+  const again = solve(r.entities, cs);
+  const old: SketchEntity[] = [L("l1", [0, 30], [0, 0]), A("a1", [1.3189380254630123e-8, 3.3028657933642513e-13], [2.3431619036220406, -5.656210848456399], [7.999386145335599, -7.99934040834578]), L("l2", [7.999386146, -7.99934042], [52.999386146, -7.99934042]), A("a2", [52.999386146157214, -7.999340406023044], [58.65561045855235, -5.656152971342416], [60.99871447784065, 0.0001058965816877859]), L("l3", [60.998714487, 0.00010589669815495794], [60.998714487, 12.000105897])];
+  const kept = solve(old, cs);
+  const ok = r.ok && Math.hypot(end[0] - 8, end[1] + 8) < 1e-9 && Math.hypot(tip[0] - 61, tip[1]) < 1e-9 && JSON.stringify(again.entities) === JSON.stringify(r.entities) && JSON.stringify(kept.entities) === JSON.stringify(old);
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", "a hook's tangent bends met exactly, solved again unchanged, an old saved one kept", { end, tip });
+}
 
 process.exit(failed ? 1 : 0);
