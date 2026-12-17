@@ -426,4 +426,10 @@ const errorOf = (r: any, id: string) => r.errors.find((e: any) => e.featureId ==
   const said = r.errors.map((e: { message?: string }) => e.message ?? String(e)).join(" ");
   check("a sweep whose path curve was deleted: open the step and pick its path again, or Undo", /pick its path again, or Undo/.test(said), r.errors);
 }
+{
+  // The general words when a step could not be made say "geometry engine" too, as the rest of the app does.
+  const { errorText } = await import("../src/kernel/engine");
+  const said = [errorText(new Error("")), errorText(new Error("This shape has not type, it is null")), errorText(7)];
+  check("the general words: the geometry engine could not ...", said.every((w) => /^The geometry engine could not /.test(w)), said);
+}
 done();

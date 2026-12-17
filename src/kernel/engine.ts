@@ -12174,10 +12174,10 @@ export function errorText(err: unknown): string {
   }
   // (The kernel's own words for a result that is nothing - "This shape has not type, it is null" - were shown as
   // they are, on a step whose face could no longer be offset after an earlier size was changed.)
-  if (err instanceof Error && /has not type, it is null/i.test(err.message)) return "The geometry kernel could not make this shape (try other values)";
-  if (err instanceof Error) return err.message.trim() || "The geometry kernel could not compute this (try other values)";
+  if (err instanceof Error && /has not type, it is null/i.test(err.message)) return "The geometry engine could not make this shape (try other values)";
+  if (err instanceof Error) return err.message.trim() || "The geometry engine could not compute this (try other values)";
   // OpenCascade gave up (a raw exception from the kernel): say so in words.
-  if (typeof err === "number" || String(err).includes("WebAssembly.Exception") || String(err) === "[object Object]") return "The geometry kernel could not compute this (try other values)";
+  if (typeof err === "number" || String(err).includes("WebAssembly.Exception") || String(err) === "[object Object]") return "The geometry engine could not compute this (try other values)";
   return String(err);
 }
 
