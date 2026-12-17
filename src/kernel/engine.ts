@@ -3689,6 +3689,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           // Nothing cut (the bodies only touch it, or are apart from it): said - they were taken away and the body
           // stayed as it was, without a word.
           if (Math.abs(volumeOf(out) - volumeOf(target)) <= Math.abs(volumeOf(target)) * 1e-9) editNotes.push(SUBTRACT_MISSED);
+          piecesLeft(target, out);
           if (!f.keepTools) for (const t of toolIds) bodies.delete(t);
           // Kept as it was: the result is a body of its own.
           bodies.set(f.keepTarget ? f.id : f.target, out);
@@ -4207,6 +4208,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         made = other;
       }
       if (pinchedEdges(made) > pinchedEdges(body)) editNotes.push(PINCHED_CUT);
+      piecesLeft(body, made);
       bodies.set(f.face.body, made);
       // The other bodies in its way are drilled too (three parts stacked, one screw through them all: the hole stopped
       // at the first part's far side, and each of the others wanted a hole of its own, lined up by hand).
@@ -8226,6 +8228,14 @@ const APART_JOIN = "This doesn't touch the body, so it was added as a piece stan
 const PINCHED = "This only touches the body along an edge, so the two hang together by nothing - let them overlap a little (start it inside the body).";
 /** A cut whose side just touches the body's side: the body is left joined along a line, by nothing. */
 const PINCHED_CUT = "This cut only just reaches the body's side: the body is left joined along a line there, held by nothing - make the cut go past that side, or stop short of it.";
+/**
+ * A cut that leaves its body in more separate pieces than it had: said. (A hole through a thin part of a bracket cut
+ * it in two, and the two pieces stayed one body without a word.)
+ */
+function piecesLeft(before: Shape3D, after: Shape3D): void {
+  const n = distinctCount(after.wrapped, "SOLID");
+  if (n > 1 && n > distinctCount(before.wrapped, "SOLID")) editNotes.push(`This cut leaves the body in ${n} separate pieces, still one body - if that isn't meant, make the cut smaller or move it.`);
+}
 /** A split along the very edge of a hole or a round face. */
 const SPLIT_PINCHED = "The split runs along the very edge of a hole or a round face: a piece is left joined to itself along a line there, held by nothing - move the plane a little to one side.";
 
@@ -8328,6 +8338,7 @@ function combine(id: string, mode: string, target: string | undefined, solid: Sh
   // Joined, but apart from the body (drawn beside its face, not on it): one body by name, a piece standing on its own.
   else if (m === "join" && subShapes(result, "SOLID").length > subShapes(t, "SOLID").length) editNotes.push(APART_JOIN);
   if (m === "cut" && !isEmpty(result) && pinchedEdges(result) > pinchedEdges(t)) editNotes.push(PINCHED_CUT);
+  if (m === "cut" && !isEmpty(result)) piecesLeft(t, result);
   // (Measured to a thousandth first: further apart than that, something was cut - and the exact measure isn't asked for.)
   if (m === "cut" && !isEmpty(result) && Math.abs(quickVolume(result) - quickVolume(t)) <= Math.abs(quickVolume(t)) * 0.01 && Math.abs(volumeOf(result) - volumeOf(t)) <= Math.abs(volumeOf(t)) * 1e-9) editNotes.push(MISSED_CUT);
   if (m === "cut" && isEmpty(result)) editNotes.push(WHOLE_CUT);
