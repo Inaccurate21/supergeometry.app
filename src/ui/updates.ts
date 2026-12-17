@@ -20,6 +20,21 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-17",
+    version: "1.10.41.0",
+    fixed: [
+      "Drawings: a cylinder's end seen edge-on is drawn as a straight edge, as it should be.",
+      "A drawing of a project with no name is titled \"Untitled\" in the language of the app.",
+      "2D design: Enter ends a polyline or a spline, as the hint says.",
+      "2D design: Esc closes the Insert block window.",
+      "2D design: the questions of the arc by start, end and radius or angle, Align's \"Scale to fit?\" and Lengthen's first question are in Polish.",
+      "2D design: the ribbon fits the window again once its labels are translated - the Groups panel can be reached on a narrower screen.",
+      "2D design: Move to layer takes a layer's name as the list shows it.",
+      "Files saved and exported from a project with no name are named in the language of the app (Untitled, drawing, parts list...).",
+      "Esc closes the Customise bars, Workspaces and ribbon tools windows; the note at the foot of the bars window is translated.",
+    ],
+  },
+  {
+    date: "2026-12-17",
     version: "1.10.40.0",
     added: [
       "Sketch: Auto Dimension (in Draw) and Join (in Modify) are on the bottom line's menus - before, they could not be reached from there.",

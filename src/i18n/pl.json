@@ -8240,5 +8240,14 @@
  "parts list": "lista części",
  "in AR": "w AR",
  "Polski": "Polski",
- "A button taken off a bar is still in the menus, on the wheel and in Search. Hold a button of a bar to arrange it there: drag buttons, + adds, × takes off; unlocked, the grip moves the bar to any edge or anywhere.": "Przycisk zdjęty z paska nadal jest w menu, na kole i w Szukaj. Przytrzymaj przycisk paska, aby go tam ułożyć: przeciągaj przyciski, + dodaje, × zdejmuje; po odblokowaniu uchwyt przenosi pasek do dowolnej krawędzi albo w dowolne miejsce."
+ "A button taken off a bar is still in the menus, on the wheel and in Search. Hold a button of a bar to arrange it there: drag buttons, + adds, × takes off; unlocked, the grip moves the bar to any edge or anywhere.": "Przycisk zdjęty z paska nadal jest w menu, na kole i w Szukaj. Przytrzymaj przycisk paska, aby go tam ułożyć: przeciągaj przyciski, + dodaje, × zdejmuje; po odblokowaniu uchwyt przenosi pasek do dowolnej krawędzi albo w dowolne miejsce.",
+ "Drawings: a cylinder's end seen edge-on is drawn as a straight edge, as it should be.": "Rysunki: koniec walca widziany z boku jest rysowany jako prosta krawędź, tak jak powinien.",
+ "A drawing of a project with no name is titled \"Untitled\" in the language of the app.": "Rysunek projektu bez nazwy ma tytuł „Bez nazwy\" w języku aplikacji.",
+ "2D design: Enter ends a polyline or a spline, as the hint says.": "Projekt 2D: Enter kończy polilinię albo splajn, tak jak mówi podpowiedź.",
+ "2D design: Esc closes the Insert block window.": "Projekt 2D: Esc zamyka okno Wstaw blok.",
+ "2D design: the questions of the arc by start, end and radius or angle, Align's \"Scale to fit?\" and Lengthen's first question are in Polish.": "Projekt 2D: pytania łuku przez początek, koniec i promień albo kąt, pytanie Wyrównaj „Dopasować skalę?\" i pierwsze pytanie Wydłuż są po polsku.",
+ "2D design: the ribbon fits the window again once its labels are translated - the Groups panel can be reached on a narrower screen.": "Projekt 2D: wstążka znów mieści się w oknie po przetłumaczeniu etykiet – panel Grupy jest osiągalny na węższym ekranie.",
+ "2D design: Move to layer takes a layer's name as the list shows it.": "Projekt 2D: Przenieś na warstwę przyjmuje nazwę warstwy taką, jak pokazuje lista.",
+ "Files saved and exported from a project with no name are named in the language of the app (Untitled, drawing, parts list...).": "Pliki zapisane i wyeksportowane z projektu bez nazwy mają nazwy w języku aplikacji („Bez nazwy\", „rysunek\", „lista części\"…).",
+ "Esc closes the Customise bars, Workspaces and ribbon tools windows; the note at the foot of the bars window is translated.": "Esc zamyka okna Dostosuj paski, Obszary robocze i narzędzia wstążki; objaśnienie na dole okna pasków jest przetłumaczone."
 }
