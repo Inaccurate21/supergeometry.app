@@ -469,7 +469,7 @@ if (process.env.SIM_STAGES_ONLY) done();
 }
 
 // ---------------------------------------------------------------- edits after the fact
-type Run = { ok: boolean; errs: string[]; vols: Record<string, number>; unsound: string[]; ms: number; crash?: string };
+type Run = { ok: boolean; errs: string[]; vols: Record<string, number>; unsound: string[]; ms: number; crash?: string; said?: string };
 async function run(P: Params, change?: (fs: Feature[]) => Feature[]): Promise<Run> {
   const t = Date.now();
   try {
@@ -485,15 +485,18 @@ async function run(P: Params, change?: (fs: Feature[]) => Feature[]): Promise<Ru
       if (!health(b as Shape3D).healthy) unsound.push(id);
     }
     const errs = r.errors.map((e: any) => `${e.featureId}: ${e.message}`);
-    return { ok: !errs.length && !unsound.length, errs, vols, unsound, ms: Date.now() - t };
+    return { ok: !errs.length && !unsound.length, errs, vols, unsound, ms: Date.now() - t, said: (r.notes ?? []).map((n: any) => n.message).join(" ") };
   } catch (e: any) {
     return { ok: false, errs: [], vols: {}, unsound: [], ms: Date.now() - t, crash: String(e?.stack ?? e).slice(0, 300) };
   }
 }
 const sameAs = (a: Record<string, number>, b: Record<string, number>, tol = 1e-6) =>
   Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => k in b && Math.abs(a[k] - b[k]) <= tol * Math.max(1, Math.abs(b[k])));
-/** Refused in plain words, or sound: never a crash, a raw message, an unsound body, or a long wait. */
-const sane = (x: Run) => !x.crash && !x.unsound.length && x.errs.every((e) => !bad(e) && e.length > 10) && x.ms < 30000;
+/**
+ * Refused in plain words, or sound: never a crash, a raw message, an unsound body, or a long wait. (A body joined to a
+ * piece that only touches it, or stands apart, is kept with a note saying so: said in words too.)
+ */
+const sane = (x: Run) => !x.crash && (!x.unsound.length || /hang together by nothing|piece standing apart/.test(x.said ?? "")) && x.errs.every((e) => !bad(e) && e.length > 10) && x.ms < 30000;
 const says = (x: Run) => (x.crash ? `CRASH ${x.crash}` : `${x.errs.join(" | ")}${x.unsound.length ? ` UNSOUND ${x.unsound}` : ""} ${(x.ms / 1000).toFixed(1)} s`);
 const E0 = (await build(P0, refs)).exp;
 const want = (exp: Record<string, number>, id: string) => (exp[id] ?? exp.Lid) - (E0[id] ?? E0.Lid);
