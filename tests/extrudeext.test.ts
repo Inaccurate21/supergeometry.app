@@ -269,6 +269,24 @@ async function faceRef(fs: Feature[], bodyId: string, pick: (c: Vec3, n: Vec3) =
   const rs = sketch("R", XY(), lines as never);
   const got = await after([rs, { id: "E", name: "E", type: "extrude", source: rp, distance: 2, mode: "new", gen: 4 } as unknown as Feature], "E");
   check("a rectangle taken apart into lines: still its shape", !got.err && near(volume(got.body), 400, 1e-6), { err: got.err, v: volume(got.body) });
+
+  // The same shape under other curves - drawn again in place, a sketch copied or written again by a script - is the
+  // shape the step used (it was refused as deleted). A shape of another size, or in another place, is not.
+  const run = async (src: unknown, ents: unknown[]) =>
+    after([sketch("P", XY(), ents as never), { id: "E", name: "E", type: "extrude", source: src, distance: 2, mode: "new", gen: 4 } as unknown as Feature], "E");
+  const disc = Math.PI * 16 * 2;
+  const same = await run(pick, [circle("x4", 0, 0, 4), circle("x3", 16, 0, 3)]);
+  check("the same circles under other ids: the picked one builds", !same.err && near(volume(same.body), disc, disc * 1e-6), { err: same.err, v: volume(same.body) });
+  const redrawn = await run(pick, [circle("c3", 16, 0, 3), circle("n4", 0, 0, 4)]);
+  check("the picked circle deleted and drawn again in place: builds", !redrawn.err && near(volume(redrawn.body), disc, disc * 1e-6), { err: redrawn.err, v: volume(redrawn.body) });
+  const square = await run(pick, [rect("q", -3, -3, 3, 3), circle("c3", 16, 0, 3)]);
+  check("a square drawn where the picked circle was: the shape is gone", /no longer exists in its sketch/.test(square.err ?? ""), square.err);
+  const holed = [rect("h", -10, -10, 10, 10), circle("hc", 0, 0, 4)];
+  const hdisc = profile("P", holed, (rs) => rs.filter((r) => r.k?.length === 1 && r.k[0] === "hc"));
+  const plain = await run(hdisc, [rect("h", -10, -10, 10, 10)]);
+  check("a hole's disc picked, its circle deleted: not taken as the whole rectangle", /no longer exists in its sketch/.test(plain.err ?? ""), plain.err);
+  const moved = await run(pick, [circle("m4", 0.01, 0, 4), circle("c3", 16, 0, 3)]);
+  check("the picked circle deleted and drawn again 0.01 mm off: the shape is gone", /no longer exists in its sketch/.test(moved.err ?? ""), moved.err);
 }
 
 done();

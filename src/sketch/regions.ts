@@ -94,8 +94,17 @@ export function regionRef(r: Region): RegionRef {
  * Steps saved before this keep the old way.
  */
 export function resolveRegion(arr: Arrangement, ref: RegionRef, gone = false): Region | null {
-  if (gone && ref.k?.length && arr.have && !ref.k.some((id) => arr.have!.has(id))) return null;
   const scale = Math.sqrt(Math.max(ref.a, 1e-9));
+  if (gone && ref.k?.length && arr.have && !ref.k.some((id) => arr.have!.has(id))) {
+    // Unless a shape of the same size lies just where it was: the same circle drawn again in place, a sketch copied or
+    // written again by a script, are the same shape under new curves. (These were refused as deleted.)
+    let best: { r: Region; d: number } | null = null;
+    for (const r of arr.regions) {
+      const d = Math.hypot(r.centroid[0] - ref.c[0], r.centroid[1] - ref.c[1]);
+      if (Math.abs(r.area - ref.a) <= 1e-6 * Math.max(ref.a, 1e-12) && d <= 1e-6 * scale && (!best || d < best.d)) best = { r, d };
+    }
+    return best?.r ?? null;
+  }
   const score = (r: Region) => Math.hypot(r.centroid[0] - ref.c[0], r.centroid[1] - ref.c[1]) / scale + Math.abs(Math.log((r.area + 1e-12) / (ref.a + 1e-12)));
   if (ref.k?.length) {
     const key = ref.k.join(",");
