@@ -705,6 +705,27 @@ for (const how of ["trim", "trim rectangle", "fillet rectangle"]) {
   check("... 8 typed, a corner of the 10 high side tapped: refused, and said", sketchOf(A).entities.filter((e: any) => e.kind === "arc").length === 2 && A.log.toasts.some((t: string) => /too short/.test(t)), A.log.toasts);
 }
 
+// A constraint chip tapped a second time takes the constraint off, and says which. (It went with no word.)
+{
+  const A = await outline();
+  A.toolItem("select").run();
+  A.click(-40, -40);
+  A.click(10, 0);
+  A.click(10, 10, 1, { shift: true });
+  await A.settle();
+  const chip = (name: string) => (A.item("Constraints").chips as any[]).find((c) => c.label === name);
+  const before = (sketchOf(A).constraints ?? []).length;
+  const on = chip("Parallel");
+  check("two lines picked: a Parallel chip", !!on, (A.item("Constraints").chips as any[]).map((c) => [c.label, c.on]));
+  if (!on.on) (on.onClick(), await A.settle());
+  check("... tapped: parallel is on", (sketchOf(A).constraints ?? []).some((c: any) => c.type === "parallel") && chip("Parallel")?.on);
+  A.log.toasts.length = 0;
+  chip("Parallel").onClick();
+  await A.settle();
+  check("... tapped again: it is off, and said", !(sketchOf(A).constraints ?? []).some((c: any) => c.type === "parallel") && A.log.toasts.some((t: string) => /^Parallel removed/.test(t)), A.log.toasts);
+  void before;
+}
+
 // A rectangle drawn 40 x 20 with its width typed as a variable, then two corners rounded: the sizes stay (as how far
 // its opposite sides are apart) and still drive it, and it stays a rectangle. (They went with the rectangle.)
 {

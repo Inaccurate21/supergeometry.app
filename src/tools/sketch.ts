@@ -940,7 +940,7 @@ export class SketchTool implements Tool {
         glyph,
         on: have.length > 0,
         title: have.length ? `Remove ${label.toLowerCase()} (Shift+${b.key})` : `${label} (Shift+${b.key})`,
-        onClick: () => (have.length ? this.removeConstraints(have) : this.addConstraint(b.type)),
+        onClick: () => (have.length ? this.removeConstraints(have, true) : this.addConstraint(b.type)),
       });
     }
     // In use on the pick, with something not picked: a line's Tangent to an arc, with the line alone picked. (Only
@@ -956,7 +956,7 @@ export class SketchTool implements Tool {
       const b = CONSTRAINT_BUTTONS.find((x) => x.type === type || (x.type === "hv" && (type === "horizontal" || type === "vertical")));
       const name = type === "horizontal" ? "Horizontal" : type === "vertical" ? "Vertical" : type === "fix" ? "Lock" : (b?.label ?? type);
       const glyph = type === "horizontal" ? "H" : type === "vertical" ? "V" : b?.glyph;
-      chips.push({ label: list.length > 1 ? `${name} (${list.length})` : name, glyph, on: true, title: `Remove ${name.toLowerCase()}`, onClick: () => this.removeConstraints(list) });
+      chips.push({ label: list.length > 1 ? `${name} (${list.length})` : name, glyph, on: true, title: `Remove ${name.toLowerCase()}`, onClick: () => this.removeConstraints(list, true) });
     }
     // The whole list of those on the pick (each with its bin, sizes to type over), with the ones in use.
     const n = this.selectionConstraints().length;
@@ -1053,9 +1053,15 @@ export class SketchTool implements Tool {
     };
   }
 
-  private removeConstraints(list: SketchConstraint[]): void {
+  private removeConstraints(list: SketchConstraint[], say = false): void {
     // (A lock on a centre takes the sizes it held with it: see takenOff.)
     this.commit(this.entities, takenOff(this.constraints, new Set(list.map((c) => c.id))));
+    // A chip or its key tapped again: said which went. (It went with no word, and a second tap meant to put it on
+    // took it off.)
+    if (say && list.length) {
+      const names = [...new Set(list.map(constraintName))].join(", ");
+      this.app.ui.toast(`${names[0].toUpperCase()}${names.slice(1)}${list.length > 1 ? ` (${list.length})` : ""} removed - tap it again to put it back`);
+    }
     this.refreshConstraintUI();
     this.updatePanel();
   }
@@ -4114,7 +4120,7 @@ export class SketchTool implements Tool {
       const b = CONSTRAINT_BUTTONS.find((x) => x.key.toLowerCase() === k);
       if (b) {
         const have = existingConstraints(b.type, this.constraints, this.selPts, this.pickedCurves());
-        if (have.length) this.removeConstraints(have);
+        if (have.length) this.removeConstraints(have, true);
         else this.addConstraint(b.type);
         return true;
       }
