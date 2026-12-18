@@ -185,6 +185,36 @@ const vol = async (es: SketchEntity[], f: Feature): Promise<{ v: number; err?: s
   const p = await vol(now, fs2[1]);
   const l = await vol(now, fs2[2]);
   check("plate and letters as two steps: each follows", !p.err && !l.err && near(p.v, plateArea(now), plateArea(now) * 2e-3) && near(l.v, ink(now.slice(1)) * 3, ink(now.slice(1)) * 3 * 1.5e-2), [p, l, plateArea(now), ink(now.slice(1)) * 3]);
+  // Every shape picked (a name tag's plate under its letters): the new words' islands are in too, no hole through.
+  const every = (es: SketchEntity[]) => refsOf(es, () => true);
+  const full = 65 * 20 * H;
+  for (const [a, b] of [["Al", "Bob8"], ["AB", "Abo8e"], ["Bob", "Al"]]) {
+    const w0 = [plate, ...made(item(a, { at: [2, 0] }))];
+    const w1 = [plate, ...made(item(b, { at: [2, 0] }))];
+    const fsE = [sketch("s", XY(), w0), withRefs("E", every(w0))];
+    followText(fsE, "s", w0, w1, "t1");
+    const vE = await vol(w1, fsE[1]);
+    check(`every shape picked, ${a} to ${b}: the whole plate`, !vE.err && near(vE.v, full, full * 1e-6), [vE, full]);
+    // The letters alone, or a stencil (the plate with the letters out): no island is added.
+    const fsL = [sketch("s", XY(), w0), withRefs("L", letters(w0.slice(1)))];
+    followText(fsL, "s", w0, w1, "t1");
+    const vL = await vol(w1, fsL[1]);
+    check(`letters alone, ${a} to ${b}: the new letters, no islands`, !vL.err && near(vL.v, ink(w1.slice(1)) * H, ink(w1.slice(1)) * H * 1.5e-2), [vL, ink(w1.slice(1)) * H]);
+    const fsS = [sketch("s", XY(), w0), withRefs("S", outer(w0))];
+    followText(fsS, "s", w0, w1, "t1");
+    const vS = await vol(w1, fsS[1]);
+    check(`stencil, ${a} to ${b}: the plate with the new letters out`, !vS.err && near(vS.v, plateArea(w1) * H, plateArea(w1) * H * 2e-3), [vS, plateArea(w1) * H]);
+  }
+  // Letters that run off the plate's edge: their pieces on and off it are still the letters.
+  {
+    const w0 = [plate, ...made(item("Bob", { at: [2, 0] }))];
+    const w1 = [plate, ...made(item("Bob8", { at: [2, 0], angle: 90 }))];
+    const fsE = [sketch("s", XY(), w0), withRefs("E", every(w0))];
+    followText(fsE, "s", w0, w1, "t1");
+    const vE = await vol(w1, fsE[1]);
+    const area = arrangement(w1).regions.reduce((t, r) => t + r.area, 0);
+    check("turned off the plate's edge, every shape picked: every shape built", !vE.err && near(vE.v, area * H, area * H * 2e-3), [vE, area * H]);
+  }
   check("a step on another sketch is left alone", !followText([sketch("s", XY(), was), { ...withRefs("E", outer(was)), source: { kind: "profile", sketch: "other", regions: outer(was) } } as Feature], "s", was, now, "t1"));
 }
 

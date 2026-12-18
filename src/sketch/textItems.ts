@@ -169,17 +169,26 @@ export function textsAfter(texts: SketchText[] | undefined, was: SketchEntity[],
 
 const inRegion = (r: Region, q: Vec2): boolean => pointInPoly(q, r.outer.poly) && !r.holes.some((h) => pointInPoly(q, h.poly));
 
-/** What a text's shapes are in a sketch: its letters (the ink) and the islands inside them, each with its letter. */
-function textShapes(arr: Arrangement, curves: SketchEntity[], textId: string): { ink: Map<Region, number>; island: Map<Region, number> } {
+/**
+ * What a text's shapes are in a sketch: its letters (the ink) and the islands inside them, each with its letter and
+ * the shape of the sketch's other curves it lies in ("<letter>|<those curves>"). A letter that runs across another
+ * curve (off the edge of a plate) is its pieces, each still that letter's.
+ */
+function textShapes(arr: Arrangement, curves: SketchEntity[], textId: string): { ink: Map<Region, string>; island: Map<Region, string> } {
   const mine = (id: string) => textIdOf(id) === textId;
-  const own = materialRegions(arrangement(curves.filter((e) => mine(e.id))));
-  const ink = new Map<Region, number>();
-  const island = new Map<Region, number>();
+  const own = arrangement(curves.filter((e) => mine(e.id)));
+  const solid = new Set(materialRegions(own));
+  const others = arrangement(curves.filter((e) => !mine(e.id))).regions;
+  const ink = new Map<Region, string>();
+  const island = new Map<Region, string>();
   for (const r of arr.regions) {
-    if (!r.curves.length || !r.curves.every(mine)) continue;
-    const letter = Math.min(...r.curves.map(letterOf));
+    if (!r.curves.some(mine)) continue;
     const q = pointInRegion(r);
-    (own.some((m) => inRegion(m, q)) ? ink : island).set(r, letter);
+    const o = own.regions.find((m) => inRegion(m, q));
+    if (!o) continue;
+    const around = others.filter((m) => inRegion(m, q)).sort((a, b) => a.area - b.area)[0];
+    const key = `${Math.min(...o.curves.map(letterOf))}|${around ? around.curves.join(",") : ""}`;
+    (solid.has(o) ? ink : island).set(r, key);
   }
   return { ink, island };
 }
@@ -203,6 +212,12 @@ export function picksAfterText(refs: RegionRef[], was: SketchEntity[], now: Sket
   const got = refs.map((ref) => resolveRegion(a0, ref));
   if (!got.some((r) => r && r.curves.some(mine))) return null;
   const all = s0.ink.size > 0 && [...s0.ink.keys()].every((r) => got.includes(r));
+  // The islands inside the letters (the hole of an o, a B, an 8) go the same way: every one picked, every one of the
+  // new words is. A text that had none: the new ones are picked when the letters and what lies round them are (the
+  // whole plate picked), not for the letters alone or for a stencil. (A plate built from every shape got a hole
+  // through it for each new o.)
+  const outside = got.some((r) => r && r.curves.some(mine) && !s0.ink.has(r) && !s0.island.has(r));
+  const allIslands = s0.island.size > 0 ? [...s0.island.keys()].every((r) => got.includes(r)) : all && outside;
   const out: RegionRef[] = [];
   const taken = new Set<Region>();
   const take = (r: Region) => {
@@ -210,7 +225,7 @@ export function picksAfterText(refs: RegionRef[], was: SketchEntity[], now: Sket
     taken.add(r);
     out.push(regionRef(r));
   };
-  const ofLetter = (m: Map<Region, number>, letter: number) => [...m].filter(([, l]) => l === letter).map(([r]) => r);
+  const ofLetter = (m: Map<Region, string>, letter: string) => [...m].filter(([, l]) => l === letter).map(([r]) => r);
   refs.forEach((ref, i) => {
     const r = got[i];
     if (!r || !r.curves.some(mine)) return void out.push(ref);
@@ -219,6 +234,7 @@ export function picksAfterText(refs: RegionRef[], was: SketchEntity[], now: Sket
       return;
     }
     if (s0.island.has(r)) {
+      if (allIslands) return;
       // (The same island of the same letter, by its place among that letter's.)
       const letter = s0.island.get(r)!;
       const at = ofLetter(s0.island, letter).indexOf(r);
@@ -231,7 +247,7 @@ export function picksAfterText(refs: RegionRef[], was: SketchEntity[], now: Sket
     const scale = Math.sqrt(Math.max(r.area, 1e-9));
     let best: { r: Region; s: number } | null = null;
     for (const n of a1.regions) {
-      if (n.curves.filter((id) => !mine(id)).sort().join(",") !== others) continue;
+      if (s1.ink.has(n) || s1.island.has(n) || n.curves.filter((id) => !mine(id)).sort().join(",") !== others) continue;
       const s = Math.hypot(n.centroid[0] - r.centroid[0], n.centroid[1] - r.centroid[1]) / scale + Math.abs(Math.log((n.area + 1e-12) / (r.area + 1e-12)));
       if (!best || s < best.s) best = { r: n, s };
     }
@@ -239,6 +255,7 @@ export function picksAfterText(refs: RegionRef[], was: SketchEntity[], now: Sket
     else out.push(ref);
   });
   if (all) for (const r of s1.ink.keys()) take(r);
+  if (allIslands) for (const r of s1.island.keys()) take(r);
   // (Nothing left to build from - every letter it used is gone: left as it was, and the step says what it lacks.)
   if (!out.length) return null;
   return JSON.stringify(out) === JSON.stringify(refs) ? null : out;
