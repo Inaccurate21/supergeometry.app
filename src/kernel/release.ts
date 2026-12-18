@@ -194,6 +194,29 @@ function pointsKeepNothing(): void {
       }
     },
   });
+  // Where a point lies on a face (its u and v), the kernel's surface, point and projection deleted as soon as it is
+  // read. replicad's left them to be deleted whenever JS collected its scope: with many asked in a row (a cookie
+  // cutter's two curved rims rounded in one step, each piece held to every piece of the other rim), the engine
+  // later broke down reading the body's faces ("memory access out of bounds"). Deleted at once, it never did.
+  F.uvCoordinates = function (this: any, location: unknown) {
+    const oc = getOC() as any;
+    // (Any point replicad takes: a Vector, three numbers or two.)
+    const at = new Vector(location as never);
+    const [x, y, z] = at.toTuple();
+    at.delete();
+    const surface = oc.BRep_Tool.Surface(this.wrapped);
+    const point = new oc.gp_Pnt(x, y, z);
+    let projector: any = null;
+    try {
+      projector = new oc.GeomAPI_ProjectPointOnSurf(point, surface, oc.Extrema_ExtAlgo.Extrema_ExtAlgo_Grad);
+      const { U, V } = projector.LowerDistanceParameters(0, 0);
+      return [U, V];
+    } finally {
+      projector?.delete();
+      point.delete();
+      surface.delete();
+    }
+  };
   F.normalAt = function (this: any, location?: unknown) {
     const oc = getOC() as any;
     let u: number, v: number;

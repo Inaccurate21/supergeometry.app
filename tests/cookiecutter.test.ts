@@ -124,5 +124,39 @@ console.log("base", vBase.toFixed(1), "wall", vWall.toFixed(1), "final", codeVol
   check("... the inside's bottom edges rounded 0.3: built, taking what a 0.3 round along them takes", !plain.err && !rounded.err && near(taken, (1 - PI / 4) * 0.09 * loop, 0.05 * (1 - PI / 4) * 0.09 * loop), rounded.err ?? `${taken.toFixed(3)} for ${loop.toFixed(1)} mm of edge`);
 }
 
+// Where a point lies on a face (its u and v), asked of a round face and a flat one: the numbers of the kernel's own
+// projection, and nothing of the kernel's left waiting for JS to collect it. (replicad's left the surface, the point and
+// the projection for later: asked thousands of times in a row - a cookie cutter's two curved rims rounded in one step -
+// the engine later broke down reading the body's faces.)
+{
+  const ring = await after([sketch("u", XY(), [{ id: "c", kind: "circle", center: [0, 0], radius: 5 } as SketchEntity]), { id: "U", name: "U", type: "extrude", source: { kind: "profile", sketch: "u", regions: arrangement([{ id: "c", kind: "circle", center: [0, 0], radius: 5 } as SketchEntity]).regions.map(regionRef) }, distance: 4, mode: "new" } as Feature], "U");
+  const side = ring.body!.faces.find((fc) => fc.geomType === "CYLINDRE")!;
+  const flat = ring.body!.faces.find((fc) => fc.geomType === "PLANE")!;
+  const fz = flat.center.z;
+  const proto = FinalizationRegistry.prototype as unknown as { register: (...a: unknown[]) => void; unregister: (...a: unknown[]) => boolean };
+  const [reg, unreg] = [proto.register, proto.unregister];
+  let waiting = 0;
+  proto.register = function (this: unknown, ...a: unknown[]) {
+    waiting++;
+    return reg.apply(this, a);
+  };
+  proto.unregister = function (this: unknown, ...a: unknown[]) {
+    const gone = unreg.apply(this, a);
+    if (gone) waiting--;
+    return gone;
+  };
+  let uv: number[][] = [];
+  try {
+    uv = [side.uvCoordinates([0, 5, 3]), side.uvCoordinates([-5, 0, 1]), flat.uvCoordinates([1, 2, fz])];
+  } finally {
+    proto.register = reg;
+    proto.unregister = unreg;
+  }
+  // (Round the cylinder: u the angle from +X, v the height. On a flat face: where the point is, in the face's plane.)
+  const angles = [uv[0][0], uv[1][0]].map((u) => ((u % (2 * PI)) + 2 * PI) % (2 * PI));
+  check("a point's place on a face: as the kernel's projection has it", near(angles[0], PI / 2, 1e-9) && near(angles[1], PI, 1e-9) && near(Math.abs(uv[0][1] - uv[1][1]), 2, 1e-9) && near(Math.hypot(uv[2][0], uv[2][1]), Math.hypot(1, 2), 1e-9), uv);
+  check("... and nothing of the kernel's left waiting for JS to collect it", waiting === 0, waiting);
+}
+
 if (process.argv[2]) writeFileSync(process.argv[2], JSON.stringify({ format: "super", version: 2, name: "Cookie cutter", features: steps }));
 done();
