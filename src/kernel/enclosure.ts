@@ -5,6 +5,7 @@ import { basicFaceExtrusion, cast, getOC, makeCylinder, makeFace, makePolygon, m
 import { since, type BossFeature, type LipFeature, type RibFeature, type SnapFeature, type Vec3 } from "../doc/types";
 import { add, cross, dist, dot, norm, scale, sub, xDirFor } from "../geom";
 import { subShapes } from "./health";
+import { measureArea as trueArea } from "./ocFree";
 import { healthOf, isHealthy } from "./repair";
 
 /** How near a face the inside test calls a point outside: points less deep than this read as not inside. */
@@ -488,11 +489,15 @@ export function ribOn(body: Shape3D, wire: Wire, normal: Vec3, f: RibFeature): S
     if (!a) throw new Error("The rib could not follow the lines");
     // (The inner outline goes round the other way to be a hole in the band: as it comes, the face is broken.)
     const ring = (inner: Wire) => makeFace(a.clone().outerWire(), [inner]);
-    const want = b ? measureArea(a) - measureArea(b) : 0;
+    // (From version 5 the areas are measured exactly: the kernel's plain measure of a face with a spline in its
+    // outline is a few tenths of a percent off, so a band along a closed spline never matched, the broken face was
+    // taken, and every such rib was refused as damaging the body.)
+    const area = since(f, 5) ? trueArea : measureArea;
+    const want = b ? area(a) - area(b) : 0;
     let band: Face = a;
     if (b) {
       band = ring(cast(b.clone().outerWire().wrapped.Reversed()) as Wire);
-      if (!(Math.abs(measureArea(band) - want) <= 1e-6 * Math.max(1, want))) band = ring(b.clone().outerWire());
+      if (!(Math.abs(area(band) - want) <= 1e-6 * Math.max(1, want))) band = ring(b.clone().outerWire());
     }
     regions = [band];
   }

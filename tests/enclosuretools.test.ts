@@ -4,6 +4,7 @@
 import { regenerate } from "../src/kernel/engine";
 import type { Feature, Vec3 } from "../src/doc/types";
 import { after, block, check, circle, done, extrude, health, line, near, poly, rect, sketch, volume, XY } from "./kit";
+import { measureArea } from "replicad";
 
 const PI = Math.PI;
 const faceRef = (body: string, f: any) => ({ body, center: f.center, normal: f.normal, area: f.area, step: f.step, curve: f.curve });
@@ -288,6 +289,19 @@ const rib = (sk: Feature, ids: string[], more: Record<string, unknown> = {}): Fe
   check("... one sound solid", health(a.body!).healthy, health(a.body!));
   const b = await after([...tray, s, rib(s, ["l"], { extend: false })], "B");
   check("not run on: as long as the line", !b.err && near(volume(b.body), V + 2 * 20 * 8, 1e-5), `${volume(b.body) - V} ${b.errors}`);
+}
+{
+  // Round a closed spline on the floor, bending gently: a band 2 wide, its area the curve's length times 2. (The kernel's plain area
+  // of a face with a spline in its outline is a few tenths of a percent off: the band never matched what it should
+  // be, a broken face was taken, and every such rib was refused as damaging the body. Version 4 steps as before.)
+  const blob = { id: "c", kind: "spline", closed: true, mode: "fit", points: [[10, 20], [22, 9], [40, 8], [50, 20], [38, 31], [22, 30]] } as any;
+  const s = sketch("rs", XY(2), [blob]);
+  const q = await after([s, extrude("Q", s, 1)], "Q");
+  const L = q.body!.faces.filter((f) => f.geomType !== "PLANE").reduce((n, f) => n + measureArea(f), 0);
+  const a = await after([...tray, s, rib(s, ["c"])], "B");
+  check("a rib round a closed spline: built, its band about the curve's length times its thickness", !a.err && near((volume(a.body) - V) / (L * 2 * 8), 1, 2e-2) && health(a.body!).healthy, `${a.err} ${volume(a.body) - V} want ${L * 16}`);
+  const b = await after([...tray, s, rib(s, ["c"], { gen: 4 })], "B");
+  check("... a version 4 rib as it was (refused)", !!b.err, `${b.err} ${volume(b.body) - V}`);
 }
 {
   // Drawn above the floor: it goes down to the floor, its top where it was drawn.
