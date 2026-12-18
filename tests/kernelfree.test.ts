@@ -4,7 +4,7 @@
 // a step leaves inside a loop piles up in the engine's memory until the step ends (a cookie cutter's two rims rounded
 // at once took the engine from 100 to 358 MB in one rebuild, and broke it down in a long run). Each check here asks
 // a body for something the engine asks thousands of times a rebuild, and counts what was left waiting.
-import { drawRectangle, makeBox, makeCylinder, measureArea, measureVolume, type Shape3D } from "replicad";
+import { drawRectangle, EdgeFinder, FaceFinder, makeBox, makeCylinder, measureArea, measureVolume, type Shape3D } from "replicad";
 import { hairThin } from "../src/kernel/health";
 import { plainArea, plainVolume } from "../src/kernel/ocFree";
 import { after, block, check, cylinder, done, extrude, near, rect, sketch, XY } from "./kit";
@@ -117,6 +117,17 @@ await (await import("../src/kernel/engine")).regenerate([]);
   const across = sides[0].firstPoint[0] === sides[0].lastPoint[0] ? 10 : 5;
   check("a 10 x 5 rectangle drawn flat: a point 7.5 above it, a side touching its neighbours and the far side across", near(d[0], 7.5, 1e-9) && near(d[1], 0, 1e-9) && near(d[2], across, 1e-9), d);
   check("... and nothing of the kernel's left waiting for JS to delete it", left === 0, left);
+}
+
+// ---------------------------------------------------------------- which edges or faces a round or a shell is for
+{
+  const cube = makeBox([0, 0, 0], [10, 10, 10]) as Shape3D;
+  const top = cube.edges.filter((e) => near(e.pointAt(0.5).z, 10));
+  // (Each finder keeps the direction or plane it was given: made before.)
+  const finders = [new EdgeFinder().inList(top), new EdgeFinder().inDirection("Z"), new FaceFinder().inList(cube.faces.slice(0, 3)), new FaceFinder().parallelTo("XZ")];
+  const [kept, left] = waiting(() => finders.map((f) => f.find(cube).length), ["gp_Vec"]);
+  check("a cube's edges and faces picked: its 4 top edges, 4 upright ones, 3 faces named, its front and back", kept.join() === "4,4,3,2", kept);
+  check("... and no direction or normal left waiting for JS to delete it", left === 0, left);
 }
 
 done();

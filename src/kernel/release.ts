@@ -5,7 +5,7 @@
 // before they were deleted, when the kernel's build left them whole on delete.
 // The kernel now frees what is deleted itself.)
 
-import { _1DShape, _3DShape, BoundingBox, Curve, Curve2D, Face, getOC, Solid, Transformation, Vector } from "replicad";
+import { _1DShape, _3DShape, BoundingBox, Curve, Curve2D, EdgeFinder, Face, FaceFinder, getOC, Solid, Transformation, Vector } from "replicad";
 import { mendFlatFaces } from "./health";
 import { boxByFaces } from "./ocFree";
 
@@ -52,7 +52,7 @@ export function useReleases(): void {
   useBoxes();
   // (Each of these frees sooner what would otherwise stay, or mends what the kernel's copier leaves out: one that
   // cannot be put in place, on some other kernel build, leaves the engine working as it did without it.)
-  for (const use of [listsKeepNothing, forgottenShapesFreed, pointsKeepNothing, flatDistancesKeepNothing, copiesMended]) {
+  for (const use of [listsKeepNothing, forgottenShapesFreed, pointsKeepNothing, flatDistancesKeepNothing, findersKeepNothing, copiesMended]) {
     try {
       use();
     } catch {
@@ -310,6 +310,42 @@ function flatDistancesKeepNothing(): void {
       projector.delete();
     }
     return Math.min(d, this.distanceFromPoint(curve.firstPoint), this.distanceFromPoint(curve.lastPoint), curve.distanceFromPoint(this.firstPoint), curve.distanceFromPoint(this.lastPoint));
+  };
+}
+
+/**
+ * Which edges or faces of a body a round, a bevel or a shell is for: replicad asked each edge of the body its
+ * direction (each face its normal) whether the pick needed it or not, and left two kernel vectors an edge, one a face,
+ * for JS to delete whenever it got round to it - every edge of the body, for every round. The same answers, the
+ * vectors deleted as soon as the edge or face is judged (no filter keeps them).
+ */
+let findersDone = false;
+function findersKeepNothing(): void {
+  if (findersDone) return;
+  findersDone = true;
+  const judged = (finder: any, element: unknown, normal: any) => {
+    try {
+      return finder.filters.every((filter: (e: unknown) => boolean) => filter({ normal, element }));
+    } finally {
+      normal?.delete();
+    }
+  };
+  (EdgeFinder.prototype as any).shouldKeep = function (this: any, element: any) {
+    let normal: any = null;
+    try {
+      const tangent = element.tangentAt();
+      try {
+        normal = tangent.normalized();
+      } finally {
+        tangent.delete();
+      }
+    } catch (error) {
+      console.error("failed to compute a normal", error);
+    }
+    return judged(this, element, normal);
+  };
+  (FaceFinder.prototype as any).shouldKeep = function (this: any, element: any) {
+    return judged(this, element, element.normalAt());
   };
 }
 
