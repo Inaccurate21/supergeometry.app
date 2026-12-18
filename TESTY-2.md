@@ -14,7 +14,8 @@ Zadanie: `ZADANIE-TESTY-2.md`. Wynik: `—` (jeszcze nie), `działa`, `poprawion
 | 5 | 219–268 | Opcje narzędzi 2: Utwórz – od Zatrzasku do Zawiasu giętkiego, Modyfikuj › Skorupa i Odsuń ścianę | zrobiona: działa 46, poprawione 2 (251 – przy partii 8), nie działa 2 (do decyzji) | 3d6179a8 |
 | 6 | 269–326 | Opcje narzędzi 3: Modyfikuj, Połącz, Przekształć, Konstrukcja, Swobodna forma, Rysunki | zrobiona: działa 58 | b00dddff |
 | 7 | 327–378 | Szkic 1: każdy wariant narzędzi rysowania i wartości ich kart, Tekst, Spirala, Punkty z listy, Projekt, wymiary (`tests/browser/sketch-07.real.mjs`, spis: `sketch-options-inventory.mjs`) | zrobiona: działa 44, poprawione 8 | b00dddff |
-| 8 | 379–425 | Szkic 2: narzędzia edycji (Odsuń krawędź, Wypełnij wzorem, Zaokrąglenie, Lustro, Przytnij…, Przesuń/obróć, Skaluj, szyki) i karty zaznaczenia (`tests/browser/sketch-08.real.mjs`) | zrobiona: działa 46, poprawione 1 | (ten commit) |
+| 8 | 379–425 | Szkic 2: narzędzia edycji (Odsuń krawędź, Wypełnij wzorem, Zaokrąglenie, Lustro, Przytnij…, Przesuń/obróć, Skaluj, szyki) i karty zaznaczenia (`tests/browser/sketch-08.real.mjs`) | zrobiona: działa 46, poprawione 1 | f493f660 |
+| 9 | 426–446 | Szkic 3: tryby przyciągania OSNAP (każdy z 11 osobno, Wszystkie wł./wył.) i Widok szkicu (`tests/browser/sketch-09.real.mjs`) | zrobiona: działa 21 | (ten commit) |
 
 ## Spis
 
@@ -515,3 +516,31 @@ Pełny przebieg 18.12: 47/47. Każda pozycja na świeżej stronie; to, co narzę
 | 423 | Szkic › Punkt splajnu – Wysokość | działa | Test: the spline's end point picked, Wysokość 6: heights [0,0,6]; 0 again: flat |
 | 424 | Szkic › Zaznaczenie – Wiązania (poziomo) | działa | Test: a slanting line picked, Wiązania › Poziomo: it lies flat ((0, 0)-(20, 0)); the list: 🔓 Odblokuj, Pokaż wszystkie (1), H Pozioma, Wiązania ▾, Rysuj ▾, Modyfikuj ▾, Przekształć ▾, Widok ▾ |
 | 425 | Szkic › Zaznaczenie – Konstrukcyjne | działa | Test: a line picked, Konstrukcyjne: a construction line; again: an ordinary one |
+
+#### Partia 9 (426–446)
+
+Pełny przebieg 18.12: 21/21. Przyciąganie odczytane z narzędzia szkicu (punkt i nazwa) przy kursorze kilka pikseli obok punktu; punkty poza siatką 5 mm (linia 7,3 mm wpisana z klawiatury, okrąg przez trzy punkty), więc przy wyłączonym trybie kursor trafia w węzeł siatki. Ustawienia odczytane z `localStorage`.
+
+| Nr | Co sprawdzone | Wynik | Uwagi |
+|---|---|---|---|
+| 426 | Szkic › OSNAP – Wszystkie wył., Wszystkie wł. | działa | Test: the list: □ Punkt końcowy, △ Punkt środkowy, ○ Środek, ◇ Kwadrant, ✕ Przecięcie, ⧖ Najbliższy (na krzywej), ⋯ Przedłużenie, ⟂ Prostopadle, ∥ Równolegle, ◯ Stycznie, ┼ Śledzenie (w linii z punktami), Wszystkie wł., Wszystkie wył.; Wszystkie wył.: all 11 off (unlit); Wszystkie wł.: all 11 on (lit) |
+| 427 | Szkic › OSNAP › □ – Punkt końcowy | działa | Test: only it on: (7.3, 0) "Punkt końcowy"; its word again (off): (10, 0) |
+| 428 | Szkic › OSNAP › △ – Punkt środkowy | działa | Test: only it on: (3.65, 0) "Punkt środkowy"; its word again (off): (5, 0) |
+| 429 | Szkic › OSNAP › ○ – Środek | działa | Test: only it on: (7.5, -2.5) "Środek"; its word again (off): (10, 0) |
+| 430 | Szkic › OSNAP › ◇ – Kwadrant | działa | Test: only it on: (7.5, 5.41) "Kwadrant"; its word again (off): (10, 5) |
+| 431 | Szkic › OSNAP › ✕ – Przecięcie | działa | Test: only it on: (7.5, 2.5) "Przecięcie"; its word again (off): (10, 5) |
+| 432 | Szkic › OSNAP › ⧖ – Najbliższy (na krzywej) | działa | Test: only it on: (6.44, 2.15) "Na linii"; its word again (off): (5, 0) |
+| 433 | Szkic › OSNAP › ⋯ – Przedłużenie | działa | Test: only it on: (21.44, 7.15) "Przedłużenie"; its word again (off): (20, 5) |
+| 434 | Szkic › OSNAP › ⟂ – Prostopadle | działa | Test: only it on: (7.5, 2.5) "Prostopadle do linii"; its word again (off): (10, 5) |
+| 435 | Szkic › OSNAP › ∥ – Równolegle | działa | Test: only it on: (12.44, 14.15) "Równoległe"; its word again (off): (15, 5) |
+| 436 | Szkic › OSNAP › ◯ – Stycznie | działa | Test: only it on: (0.86, -6.79) "Stycznie"; its word again (off): (0, -5) |
+| 437 | Szkic › OSNAP › ┼ – Śledzenie (w linii z punktami) | działa | Śledzenie prowadzi linie na wprost od punktów, które łapią inne tryby – samo (bez Punktu końcowego itp.) nie ma od czego prowadzić; test włącza z nim Punkt końcowy. Test: only it on: (7.3, 10) "Pionowa"; its word again (off): (10, 10) |
+| 438 | Szkic › Widok – Bryły: normalnie, przezroczyste, ukryte | działa | Test: the box under the sketch: przezroczyste - shown at 0.3; ukryte - not shown; normalnie - shown, solid (each kept) |
+| 439 | Szkic › Widok – Zaznaczaj i przyciągaj do modelu | działa | Narożnik kostki leży też na węźle siatki – rozróżnione po nazwie przyciągnięcia („Punkt 3D”). Test: the box's corner (10, 10): on - (10, 10) "Punkt 3D"; off - (10, 10), only the grid |
+| 440 | Szkic › Widok – Zaznaczaj zamknięte obszary | działa | Test: a tap inside a rectangle: on - its closed shape picked (to extrude); off - nothing picked |
+| 441 | Szkic › Widok – Pokaż wymiary | działa | Test: a dimensioned rectangle: 12 marks and sizes shown; off - 8 (the sizes hidden); on again - 12 |
+| 442 | Szkic › Widok – Pokaż wiązania | działa | Test: a rectangle's marks (horizontal, vertical…): 8 shown; off - 0; on again - 8 |
+| 443 | Szkic › Widok – Pokaż siatkę | działa | Test: the grid shown → hidden (kept) → shown again |
+| 444 | Szkic › Widok – Przyciąganie do siatki biegunowej | działa | Test: rings 10 mm apart, spokes every 30°: near (-8.66, 5) - (-8.66, 5) "Siatka biegunowa"; near (0, 19.6) - (0, 20) "Siatka biegunowa"; off again - (-10, 5) |
+| 445 | Szkic › Grzebień krzywizny | działa | Uwaga: przycisk „Grzebień krzywizny” nie podświetla się, gdy grzebień jest włączony (widać tylko sam grzebień) – DO-ZROBIENIA. Test: a spline: the curvature comb drawn (194 more points of lines in the view) → gone again; the button not lit while on (only the comb shows it is on) |
+| 446 | Szkic › Widok szkicu | działa | Test: the view turned by a right-button drag (elevation 67.65°), Widok szkicu: square to the sketch again (89.99°) |
