@@ -7,7 +7,7 @@
 import { makeBox, makeCylinder, measureArea, measureVolume, type Shape3D } from "replicad";
 import { hairThin } from "../src/kernel/health";
 import { plainArea, plainVolume } from "../src/kernel/ocFree";
-import { after, block, check, cylinder, done, near } from "./kit";
+import { after, block, check, cylinder, done, extrude, near, rect, sketch, XY } from "./kit";
 import type { Feature } from "../src/doc/types";
 
 /** What `work` returns, and how many of the kernel's objects it left for JS to delete (of these kinds, if given). */
@@ -30,32 +30,26 @@ async function waitingFor<T>(work: () => Promise<T>, kinds?: string[]): Promise<
   }
 }
 
-/** From now on, the count of the kernel's objects left for JS to delete (of these kinds, if given); and its end. */
+/**
+ * From now on: how many of the kernel's objects (of these kinds, if given) were handed to JS's collector to delete
+ * and are not deleted yet; and its end.
+ */
 function counting(kinds?: string[]): [() => number, () => void] {
-  const proto = FinalizationRegistry.prototype as unknown as { register: (...a: unknown[]) => void; unregister: (t: object) => boolean };
-  const [reg, unreg] = [proto.register, proto.unregister];
-  const mine = new Map<object, number>();
-  let left = 0;
+  const proto = FinalizationRegistry.prototype as unknown as { register: (...a: unknown[]) => void };
+  const reg = proto.register;
+  type Kernel = { isDeleted(): boolean; constructor: { name: string } };
+  const isKernel = (o: unknown): o is Kernel => !!o && typeof (o as Kernel).isDeleted === "function";
+  const handed = new Set<Kernel>();
   proto.register = function (this: unknown, ...a: unknown[]) {
-    const held = a[1] as { constructor?: { name?: string } } | undefined;
-    const kind = held?.constructor?.name === "Object" ? (a[0] as { constructor?: { name?: string } }).constructor?.name : held?.constructor?.name;
-    if (kinds && !kinds.includes(kind ?? "")) return reg.apply(this, a);
-    left++;
-    const token = a[2] as object | undefined;
-    if (token) mine.set(token, (mine.get(token) ?? 0) + 1);
+    // (Handed over itself, or - by the kernel's own bindings - the JS object that holds it.)
+    const o = isKernel(a[1]) ? a[1] : isKernel(a[0]) ? a[0] : null;
+    if (o && (!kinds || kinds.includes(o.constructor.name))) handed.add(o);
     return reg.apply(this, a);
   };
-  proto.unregister = function (this: unknown, token: object) {
-    const gone = unreg.call(this, token);
-    if (gone) left -= mine.get(token) ?? 0;
-    mine.delete(token);
-    return gone;
-  };
   return [
-    () => left,
+    () => [...handed].filter((o) => !o.isDeleted()).length,
     () => {
       proto.register = reg;
-      proto.unregister = unreg;
     },
   ];
 }
@@ -92,6 +86,26 @@ await (await import("../src/kernel/engine")).regenerate([]);
 {
   const [{ errors }, left] = await waitingFor(() => after([...block("plate", 40, 30, 10), ...cylinder("peg", 5, 20, 20, 15, -5), { id: "cut", name: "Subtract", type: "boolean", op: "subtract", target: "plate", tools: ["peg"], clearance: 0.2, keepTools: true, gen: 5 } as Feature]), ["BRepExtrema_DistShapeShape"]);
   check("a peg cut from a plate with a clearance of 0.2: built, and no measure between bodies left waiting", errors.length === 0 && left === 0, [errors, left]);
+}
+
+// ---------------------------------------------------------------- rounds, bevels, shells and solids of faces
+// (The kernel's builders, each holding all it worked out; a step that tries several sizes made one a try.)
+{
+  const BUILDERS = ["BRepFilletAPI_MakeFillet", "BRepFilletAPI_MakeChamfer", "BRepOffsetAPI_MakeThickSolid", "BRepBuilderAPI_Sewing", "ShapeFix_Solid"];
+  const cube = makeBox([0, 0, 0], [10, 10, 10]) as Shape3D;
+  const top = (finder: { inList(l: unknown[]): unknown }) => finder.inList(cube.edges.filter((e) => near(e.pointAt(0.5).z, 10)));
+  const [made, left] = waiting(() => [cube.fillet(1, top as never), cube.chamfer(1, top as never), cube.shell(1, (f) => f.inPlane("XY", 10))] as Shape3D[], BUILDERS);
+  const lost = [10 * 10 * 10 - measureVolume(made[0]), 10 * 10 * 10 - measureVolume(made[1]), measureVolume(made[2])];
+  // (Along the 32 mm of straight edge between the corners: (1 - pi/4) r^2 a mm rounded, r^2 / 2 bevelled; at each
+  // corner, where two meet, 1/3 r^3 rounded and 2/3 r^3 bevelled. The shell: the 8 x 8 x 9 hollow.)
+  const want = [32 * (1 - Math.PI / 4) + 4 / 3, 16 + 8 / 3, 1000 - 8 * 8 * 9];
+  check("a cube's top edges rounded 1, bevelled 1, the cube shelled 1 open at the top: each its size", lost.every((v, i) => near(v, want[i], 1e-6 * 1000)), [lost, want]);
+  check("... and none of the kernel's builders left waiting for JS to delete it", left === 0, left);
+  const square = sketch("t", XY(), [rect("r", -5, -5, 5, 5)]);
+  const squareTaper = [square, extrude("T", square, 10, "new", { taper: 0.5 })];
+  const [built, leftT] = await waitingFor(() => after(squareTaper, "T"), BUILDERS);
+  // (A square frustum: h/3 (A + a + sqrt(A a)), 10 x 10 to 5 x 5.)
+  check("a square extruded 10 with its far end half the size: the frustum, and no builder left waiting", !built.err && near(measureVolume(built.body!), (10 / 3) * (100 + 25 + 50), 1e-6) && leftT === 0, [built.err, built.body && measureVolume(built.body), leftT]);
 }
 
 done();

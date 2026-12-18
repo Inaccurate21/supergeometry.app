@@ -68,7 +68,7 @@ import { healthOf, isHealthy, repairShape } from "./repair";
 export { shapeValid } from "./health";
 import { applyPlan, boundaryEdges, cachedPlan, cageParts, deleteFaces, facePieces, isClosed, selfCrossings, subdivide, type Cage } from "../freeform/cage";
 import { useSafeBooleans, withoutInternals } from "./safeBooleans";
-import { useReleases } from "./release";
+import { buildersFreed, useReleases } from "./release";
 import { keepVersions } from "./pastVersions";
 import { areaProperties, boxByFaces, measureArea as trueArea, measureVolume, normalOnEdge, plainArea as measureArea, quickVolume, quickVolumeSummed, roughVolume, surfaceAt, volumeProperties } from "./ocFree";
 import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceMesh } from "./meshing";
@@ -103,7 +103,8 @@ import type { BodyHealth, BodyMesh, BodyProps, ProjectedView, ViewBody, ViewEdge
  */
 function makeSolid(faces: Parameters<typeof weldSolid>[0]): ReturnType<typeof weldSolid> {
   try {
-    return weldSolid(faces);
+    // (The kernel's sewing and fixing, deleted as soon as the solid is made: see release.ts.)
+    return buildersFreed(() => weldSolid(faces));
   } catch (err) {
     if (err instanceof Error && /BindingError/.test(`${err.name} ${err.message}`) && /SolidFromShell/.test(err.message)) throw new Error("Could not make a solid of faces and shells");
     throw err;

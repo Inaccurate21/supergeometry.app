@@ -331,7 +331,7 @@ function forgottenShapesFreed(): void {
       const mine: { isDeleted(): boolean; delete(): void }[] = [];
       explored = mine;
       try {
-        return f.apply(this, args);
+        return buildersFreed(() => f.apply(this, args));
       } finally {
         explored = outer;
         for (const h of mine) if (!h.isDeleted()) h.delete();
@@ -339,6 +339,45 @@ function forgottenShapesFreed(): void {
     };
     Object.assign(w, { scoped: true });
     p[m] = w;
+  }
+}
+
+/**
+ * The kernel's builders replicad makes for a round, a bevel, a shell or a solid of faces: each kept everything it
+ * worked out (for a round along many edges, a great deal) until JS deleted it whenever it got round to it - and a
+ * step that tries several sizes, one after another, made one a try. Deleted as `work` ends; what they made is the
+ * shape's own and stays. (replicad's own delete of one, later, then finds nothing to do.)
+ */
+const BUILDERS = ["BRepFilletAPI_MakeFillet", "BRepFilletAPI_MakeChamfer", "BRepOffsetAPI_MakeThickSolid", "BRepBuilderAPI_Sewing", "ShapeFix_Solid"];
+export function buildersFreed<T>(work: () => T): T {
+  const oc = getOC() as any;
+  const made: { isDeleted(): boolean; delete(): void }[] = [];
+  const was: [string, any][] = [];
+  for (const k of BUILDERS) {
+    const C = own(oc, k);
+    if (typeof C !== "function") continue;
+    const kept = function (...args: unknown[]) {
+      const b = new C(...args);
+      made.push(b);
+      return b;
+    };
+    Object.setPrototypeOf(kept, C);
+    kept.prototype = C.prototype;
+    was.push([k, C]);
+    oc[k] = kept;
+  }
+  try {
+    return work();
+  } finally {
+    for (const [k, C] of was) oc[k] = C;
+    for (const b of made) {
+      try {
+        if (!b.isDeleted()) b.delete();
+      } catch {
+        // gone already
+      }
+      b.delete = () => {};
+    }
   }
 }
 
