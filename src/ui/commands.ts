@@ -366,7 +366,8 @@ export function showShortcuts(): void {
     body.append(el("div", "shortcuts-group", group));
     for (const [key, what] of rows) {
       const row = el("div", "shortcuts-row");
-      row.append(el("kbd", "cmd-key", key), el("span", "", what));
+      // (A key is never put into Polish - the app leaves <kbd> alone - but words beside the keys are: "Ctrl (or Alt) + 1".)
+      row.append(el("kbd", "cmd-key", /\b[a-z]{2,}\b/.test(key) ? tr(key) : key), el("span", "", what));
       body.append(row);
     }
   }

@@ -19,6 +19,15 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-18",
+    fixed: [
+      "Settings › Mouse: the way picked is lit at once in App settings, with its note. It stayed on the one before until the window was opened again.",
+      "Keyboard shortcuts: the words beside the keys are in your language too (Ctrl (or Alt) + 1).",
+      "Custom shortcuts: a command is found by its name in your language, and where it is in the menus is said in it too.",
+      "Settings: a few words left in English are translated now (the wheel's tools, the gear's Appearance, the note on STL triangles, shortcuts changed).",
+    ],
+  },
+  {
     date: "2026-12-17",
     version: "1.10.42.0",
     added: [

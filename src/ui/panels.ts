@@ -187,7 +187,8 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
       const now = mousePreset(s.mouse);
       host.append(heading("Mouse like in"));
       for (const m of MOUSE_PRESETS) {
-        const row = choiceRow(m.apps, now.id === m.id, () => (settings.set("mouse", m.id), ui.refreshPopover()));
+        // (Drawn again where it is shown: the gear's list, or the App settings window - there it stayed lit on the old one.)
+        const row = choiceRow(m.apps, now.id === m.id, () => (settings.set("mouse", m.id), refresh()));
         row.title = m.text;
         host.append(row);
       }
@@ -582,7 +583,8 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
         heading("Drawing settings"),
         nav("Units & grid", `${UNIT_LABEL[units()]}${s.gridLocked ? ` · grid ${s.gridStep} mm` : ""}`, "units"),
         nav("Snapping", snaps ? `${snaps} of ${Object.keys(s.snap).length} on` : "Off", "snap"),
-        nav("Appearance", `${s.ortho ? "Orthographic" : "Perspective"}${s.showGrid ? "" : " · no grid"}`, "appearance"),
+        // (Put into the app's language a piece at a time: "Orthographic · no grid" is not one text of the dictionary.)
+        nav("Appearance", `${tr(s.ortho ? "Orthographic" : "Perspective")}${s.showGrid ? "" : ` · ${tr("no grid")}`}`, "appearance"),
       );
     },
     () => UNIT_LABEL[units()],

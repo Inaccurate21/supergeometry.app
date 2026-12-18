@@ -8351,5 +8351,13 @@
  "A window grows when its lower corner is dragged by a finger. The page took the touch after a few pixels.": "Okno powiększa się, gdy przeciąga się palcem jego dolny róg. Wcześniej strona przejmowała dotyk po kilku pikselach.",
  "On a phone held sideways the number pad stands beside the box it types into, not over it.": "Na telefonie trzymanym bokiem klawiatura numeryczna staje obok pola, do którego się pisze, a nie na nim.",
  "Section: a finger on the tip of the straight arrow moves the section, not one of the turning arrows beside it.": "Przekrój: palec na grocie prostej strzałki przesuwa przekrój, a nie jedną z łukowych strzałek obok.",
- "Pen only: a finger's tap on empty space in a sketch keeps the drawing tool on. It switched to Select, and the pen drew nothing after.": "Tylko rysik: stuknięcie palcem w puste miejsce szkicu zostawia narzędzie rysowania włączone. Wcześniej przełączało na Zaznaczanie i rysik potem nic nie rysował."
+ "Pen only: a finger's tap on empty space in a sketch keeps the drawing tool on. It switched to Select, and the pen drew nothing after.": "Tylko rysik: stuknięcie palcem w puste miejsce szkicu zostawia narzędzie rysowania włączone. Wcześniej przełączało na Zaznaczanie i rysik potem nic nie rysował.",
+ "{0} changed": "{0} {#0:zmieniony|zmienione|zmienionych}",
+ "groups": "grupy",
+ "Fewer triangles where the surface is flat or gently curved; edges, corners and small details stay. A smaller file for a slicer or for sending.": "Mniej trójkątów tam, gdzie powierzchnia jest płaska albo łagodnie wygięta; krawędzie, narożniki i drobne szczegóły zostają. Mniejszy plik dla slicera albo do wysłania.",
+ "no grid": "bez siatki",
+ "Settings › Mouse: the way picked is lit at once in App settings, with its note. It stayed on the one before until the window was opened again.": "Ustawienia › Mysz: wybrany układ od razu świeci się w Ustawieniach aplikacji, z jego opisem. Wcześniej do ponownego otwarcia okna świecił poprzedni.",
+ "Keyboard shortcuts: the words beside the keys are in your language too (Ctrl (or Alt) + 1).": "Skróty klawiszowe: słowa przy klawiszach są też w Twoim języku (Ctrl (lub Alt) + 1).",
+ "Custom shortcuts: a command is found by its name in your language, and where it is in the menus is said in it too.": "Własne skróty: polecenie znajdziesz po jego nazwie w Twoim języku, a miejsce w menu też jest w nim podane.",
+ "Settings: a few words left in English are translated now (the wheel's tools, the gear's Appearance, the note on STL triangles, shortcuts changed).": "Ustawienia: kilka napisów, które zostały po angielsku, jest teraz przetłumaczonych (narzędzia na kole, Wygląd w kole zębatym, opis trójkątów STL, zmienione skróty)."
 }

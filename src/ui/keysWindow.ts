@@ -7,6 +7,7 @@
 import { icons } from "./icons";
 import { clash, customKeys, keyOf, named, refused, sharesDefault, startsNote, strokeOf, takenFrom, type KeyCommand } from "./keymap";
 import { el } from "./ui";
+import { tr } from "../i18n";
 
 let source: (() => KeyCommand[]) | null = null;
 
@@ -73,12 +74,14 @@ export function showKeys(): void {
     body.replaceChildren();
     let group = "";
     for (const c of cmds) {
-      if (q && !`${c.label} ${c.where ?? ""} ${c.group}`.toLowerCase().includes(q)) continue;
+      // (Found by its name as shown - Polish too - or as written in English.)
+      if (q && !`${c.label} ${c.where ?? ""} ${c.group} ${tr(c.label)} ${(c.where ?? "").split(" › ").map((x) => tr(x)).join(" ")} ${tr(c.group)}`.toLowerCase().includes(q)) continue;
       if (c.group !== group) body.append(el("div", "shortcuts-group", (group = c.group)));
       const row = el("div", "keys-row");
       const name = el("div", "keys-name");
       name.append(el("span", "", c.label));
-      if (c.where && c.where !== c.label) name.append(el("small", "", c.where));
+      // (Where it is, in the app's language a piece at a time: "Create › Press Pull" is not one text of the dictionary.)
+      if (c.where && c.where !== c.label) name.append(el("small", "", c.where.split(" › ").map((x) => tr(x)).join(" › ")));
       const key = el("button", "keys-key");
       key.type = "button";
       const on = rec?.id === c.id;
