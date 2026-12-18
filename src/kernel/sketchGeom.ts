@@ -223,13 +223,44 @@ function withTrueEdges<T>(entities: SketchEntity[], arr: Arrangement, plane: Pla
       }
       return u;
     };
+    // Where a line or a circle drawn across the edge crosses the edge itself: the place along the edge, found from
+    // the copy's crossing. (Moved to the nearest point of the edge instead, the line's piece no longer ran along the
+    // line: half a face cut off by a line and turned about that line was refused as crossing its axis.) Null for
+    // other curves, or where it can't be found close by.
+    const onOther = (c: TrueEdge, n: number, prim: number): number | null => {
+      const other = arr.pieces.find((q) => q.prim !== prim && (q.n0 === n || q.n1 === n));
+      const o = other ? arr.prims[other.prim] : null;
+      if (!o || (o.t !== "line" && o.t !== "circle")) return null;
+      const side = (u: number): number => {
+        const q = toPlane(plane, xyz(u, c));
+        if (o.t === "line") {
+          const [dx, dy] = [o.b[0] - o.a[0], o.b[1] - o.a[1]];
+          return (dx * (q[1] - o.a[1]) - dy * (q[0] - o.a[0])) / Math.hypot(dx, dy);
+        }
+        return Math.hypot(q[0] - o.c[0], q[1] - o.c[1]) - o.r;
+      };
+      const q0 = toWorld(plane, arr.nodes[n]);
+      let u0 = nearest(c, q0);
+      let u1 = Math.min(c.last, u0 + (c.last - c.first) * 1e-4);
+      if (u1 === u0) u1 = u0 - (c.last - c.first) * 1e-4;
+      let [f0, f1] = [side(u0), side(u1)];
+      for (let k = 0; k < 60 && Math.abs(f1) > 1e-12 && f1 !== f0; k++) {
+        const u2 = u1 - (f1 * (u1 - u0)) / (f1 - f0);
+        if (!Number.isFinite(u2) || u2 < c.first || u2 > c.last) return null;
+        [u0, f0, u1, f1] = [u1, f1, u2, side(u2)];
+      }
+      if (!(Math.abs(f1) <= 1e-9)) return null;
+      // (Close to the copy's crossing: the copy is less than a millimetre off the edge.)
+      const p = xyz(u1, c);
+      return Math.hypot(p[0] - q0[0], p[1] - q0[1], p[2] - q0[2]) < 2 ? u1 : null;
+    };
     for (const pc of arr.pieces) {
       const c = own(pc.prim);
       if (!c) continue;
       for (const [n, t] of [[pc.n0, pc.t0], [pc.n1, pc.t1]]) {
         // (The edge's own ends are where the copy's are.)
         if (Math.abs(t - Math.round(t)) < 1e-12) continue;
-        const u = nearest(c, toWorld(plane, arr.nodes[n]));
+        const u = onOther(c, n, pc.prim) ?? nearest(c, toWorld(plane, arr.nodes[n]));
         at.set(`${n}:${pc.prim}`, u);
         nodes.set(n, toPlane(plane, xyz(u, c)));
       }

@@ -119,4 +119,23 @@ for (const d of [0.3, 1]) {
   check("a face of lines and arcs: the same body at version 5 as at 4", Math.abs(vs[0] - vs[1]) < 1e-9 * vs[1], `${vs}`);
 }
 
+// A line across the face, and one piece turned about that line: the piece's side along the line stays on it (where
+// the line crosses the edge is found on the edge itself). Its ends were moved to the edge's nearest points, off the
+// line, and the turn was refused as crossing its axis.
+{
+  const cut = { id: "l", kind: "line", a: [-20, 10], b: [60, 25] } as SketchEntity;
+  const s2 = on("s2", [cut], 5);
+  const r = await after([s0, body, s2]);
+  const parts = arrangement([...(r.r.sketchBoundaries["s2"] ?? []), cut]).regions;
+  for (const p of parts) {
+    const rv = await after([s0, body, s2, { id: "V", name: "V", type: "revolve", source: { kind: "profile", sketch: "s2", regions: [regionRef(p)] }, axis: { origin: [-20, 10, 6], dir: [80, 15, 0] }, angle: 120, mode: "new", gen: 5 } as Feature]);
+    // Pappus: the piece's area times the way its middle goes round.
+    const [dx, dy] = [80 / Math.hypot(80, 15), 15 / Math.hypot(80, 15)];
+    const d = Math.abs(dx * (p.centroid[1] - 10) - dy * (p.centroid[0] + 20));
+    const want = p.area * d * ((2 * Math.PI) / 3);
+    const h = B("V") && health(B("V"));
+    check(`a piece of ${p.area.toFixed(0)} mm2 cut off by a line, turned 120 degrees about it: built, sound, its size`, !rv.errors.length && !!h?.healthy && rel(vol("V"), want) < 2e-3, `${rv.errors.map((e) => e.message)} ${vol("V")} want ${want}`);
+  }
+}
+
 done();
