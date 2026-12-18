@@ -7,6 +7,18 @@ import { closestOnPrim, entityPrims, evalPrim, splinePoints } from "../src/sketc
 
 const kinds = (es: SketchEntity[]) => es.map((e) => e.kind).sort().join(",");
 const checks: [string, () => void][] = [
+  ["trim a circle between two lines that end a hair off it → the far arc stays", () => {
+    for (const off of [0, 7e-5, 5e-4, -7e-5]) {
+      const es: SketchEntity[] = [{ id: "c", kind: "circle", center: [70, 0], radius: 12 }, { id: "l1", kind: "line", a: [0, 12], b: [70, 12 + off] }, { id: "l2", kind: "line", a: [0, -12], b: [70, -12 - off] }];
+      const out = trim(es, "c", [58, 0]);
+      const arc = out.find((e) => e.id === "c");
+      assert.ok(arc && arc.kind === "arc", `off ${off}: ${JSON.stringify(out)}`);
+      assert.ok(Math.abs(arc.m[0] - 82) < 1e-9 && Math.abs(arc.m[1]) < 1e-9, JSON.stringify(arc));
+    }
+    // A line that stops well short of the circle (a tenth) is no cut: the lone circle tapped goes.
+    const far: SketchEntity[] = [{ id: "c", kind: "circle", center: [70, 0], radius: 12 }, { id: "l1", kind: "line", a: [0, 12], b: [70, 12.1] }];
+    assert.equal(trim(far, "c", [58, 0]).filter((e) => e.id === "c").length, 0);
+  }],
   ["trim circle crossed by a line → arc remains", () => {
     const es: SketchEntity[] = [{ id: "c", kind: "circle", center: [0, 0], radius: 10 }, { id: "l", kind: "line", a: [-20, 0], b: [20, 0] }];
     const out = trim(es, "c", [0, 10]);

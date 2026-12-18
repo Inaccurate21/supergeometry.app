@@ -189,12 +189,14 @@ export function crossings(p: Prim, others: Prim[]): number[] {
       }
     }
     // A curve that ends right on p (e.g. an arc left by an earlier trim) counts
-    // as a crossing there: its samples may stop just short of p's.
+    // as a crossing there: its samples may stop just short of p's. (Within a thousandth of a millimetre: a line drawn
+    // to touch a circle and made tangent ends a few hundred-thousandths off it, and a tap meant for the circle's piece
+    // between two such lines deleted the whole circle.)
     if (!isClosedPrim(q)) {
       const size = Math.max(1, ...A.map((v) => Math.max(Math.abs(v[0]), Math.abs(v[1]))));
       for (const E of [evalPrim(q, 0), evalPrim(q, 1)]) {
         const c = closestOnPrim(p, E);
-        if (c.d < size * 1e-7) ts.push(c.t);
+        if (c.d < Math.max(size * 1e-7, 1e-3)) ts.push(c.t);
       }
     }
   }
