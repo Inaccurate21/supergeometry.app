@@ -705,6 +705,42 @@ for (const how of ["trim", "trim rectangle", "fillet rectangle"]) {
   check("... 8 typed, a corner of the 10 high side tapped: refused, and said", sketchOf(A).entities.filter((e: any) => e.kind === "arc").length === 2 && A.log.toasts.some((t: string) => /too short/.test(t)), A.log.toasts);
 }
 
+// A rectangle drawn 40 x 20 with its width typed as a variable, then two corners rounded: the sizes stay (as how far
+// its opposite sides are apart) and still drive it, and it stays a rectangle. (They went with the rectangle.)
+{
+  const A = makeApp();
+  A.store.commit((d: any) => (d.variables = [{ name: "W", expr: "40" }]));
+  A.open(new SketchTool(A.app, { plane: XY as any }));
+  await A.settle();
+  A.toolItem("rect-diagonal").run();
+  A.click(0, 0);
+  if (A.items().some((i: any) => i.label === "Values")) A.item("Values").onClick();
+  A.type("Width", 40, "W");
+  A.type("Height", 20);
+  (A.tool as any).doneTool();
+  await A.settle();
+  A.toolItem("fillet-round").run();
+  A.type("Radius", 3);
+  for (const [u, v] of [[40, 20], [0, 0]]) (A.click(u, v), await A.settle());
+  A.click(60, 60);
+  A.toolItem("select").run();
+  await A.settle();
+  const box = () => {
+    const ps = sketchOf(A).entities.flatMap((e: any) => [e.a, e.b, e.m].filter(Boolean));
+    return [Math.min(...ps.map((p: any) => p[0])), Math.max(...ps.map((p: any) => p[0])), Math.min(...ps.map((p: any) => p[1])), Math.max(...ps.map((p: any) => p[1]))];
+  };
+  const sizes = (sketchOf(A).constraints ?? []).filter((c: any) => c.type === "distance");
+  check("a sized rectangle rounded at two corners keeps its two sizes", sizes.length === 2 && sizes.some((c: any) => c.expr === "W" && c.value === 40) && sizes.some((c: any) => c.value === 20), sketchOf(A).constraints);
+  A.app.setTool(null);
+  A.store.commit((d: any) => (d.variables = [{ name: "W", expr: "55" }]));
+  await A.settle();
+  const b = box();
+  check("... W made 55: 55 wide, still 20 high", Math.abs(b[1] - b[0] - 55) < 1e-6 && Math.abs(b[3] - b[2] - 20) < 1e-6, b);
+  const lines = sketchOf(A).entities.filter((e: any) => e.kind === "line");
+  check("... its sides still level and upright", lines.length === 4 && lines.every((l: any) => Math.abs(l.a[0] - l.b[0]) < 1e-6 || Math.abs(l.a[1] - l.b[1]) < 1e-6), lines);
+  check("... and its sketch is sound", !integrity(sketchOf(A)).length, integrity(sketchOf(A)));
+}
+
 // A heart's face offset out by 4 round its whole outline: what the tool shows before Apply is what the sketch then
 // builds, in a sketch from an older version (its curves' offsets joined halfway at the notch) and in a new one (cut
 // where they cross). The picture showed the new way on an older sketch.

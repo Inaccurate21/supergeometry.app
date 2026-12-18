@@ -7910,6 +7910,27 @@ export class SketchTool implements Tool {
     const now = new Set(this.entities.map((e) => e.id));
     const gone = new Set([...fe.baseIds].filter((id) => !now.has(id)));
     let cs = this.constraints.filter((c) => !(c.curves?.some((id) => gone.has(id)) || c.pts?.some((r) => gone.has(r.e))));
+    // A rectangle stays one: its sides square to each other (as when a corner of it is dragged), and its width and
+    // height typed are kept as how far its opposite sides are apart (they still run to the corners it had). (Its
+    // sizes went with it, and a variable behind them no longer sized it.)
+    for (const r of fe.base) {
+      if (r.kind !== "rect" || !gone.has(r.id)) continue;
+      const side = (i: number) => this.entities.find((e) => e.kind === "line" && e.was === `${r.id}:${i}`)?.id;
+      const s = [0, 1, 2, 3].map(side);
+      if (s.some((id) => !id)) continue;
+      const [s0, s1, s2, s3] = s as string[];
+      const turn = ((r.rotation % (Math.PI / 2)) + Math.PI / 2) % (Math.PI / 2);
+      if (Math.min(turn, Math.PI / 2 - turn) < 1e-9) {
+        const flat = Math.abs(Math.cos(r.rotation)) > 0.5;
+        const [along, across] = flat ? (["horizontal", "vertical"] as const) : (["vertical", "horizontal"] as const);
+        cs = [...cs, { id: uid(), type: along, curves: [s0] }, { id: uid(), type: along, curves: [s2] }, { id: uid(), type: across, curves: [s1] }, { id: uid(), type: across, curves: [s3] }];
+      } else cs = [...cs, { id: uid(), type: "perpendicular", curves: [s0, s1] }, { id: uid(), type: "parallel", curves: [s0, s2] }, { id: uid(), type: "parallel", curves: [s1, s3] }];
+      for (const c of this.constraints) {
+        if (c.type !== "dim" || (c.prop !== "w" && c.prop !== "h") || c.curves?.length !== 1 || c.curves[0] !== r.id) continue;
+        const [p, q] = c.prop === "w" ? [s1, s3] : [s0, s2];
+        cs = [...cs, { ...c, type: "distance", curves: [p], pts: [{ e: q, p: "a" }], prop: undefined }];
+      }
+    }
     if (gone.size) {
       const sides = this.entities.filter((e): e is Extract<SketchEntity, { kind: "line" }> => e.kind === "line" && !fe.baseIds.has(e.id));
       for (const x of sides)
