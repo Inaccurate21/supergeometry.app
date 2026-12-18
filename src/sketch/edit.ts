@@ -179,6 +179,7 @@ export function crossings(p: Prim, others: Prim[]): number[] {
   for (const q of others) {
     const m = Math.max(primSegments(q), 1) * 4;
     const B = Array.from({ length: m + 1 }, (_, i) => evalPrim(q, i / m));
+    const crossed = ts.length;
     for (let i = 0; i < n; i++) {
       for (let j = 0; j < m; j++) {
         const h = segHit2(A[i], A[i + 1], B[j], B[j + 1]);
@@ -196,7 +197,10 @@ export function crossings(p: Prim, others: Prim[]): number[] {
       const size = Math.max(1, ...A.map((v) => Math.max(Math.abs(v[0]), Math.abs(v[1]))));
       for (const E of [evalPrim(q, 0), evalPrim(q, 1)]) {
         const c = closestOnPrim(p, E);
-        if (c.d < Math.max(size * 1e-7, 1e-3)) ts.push(c.t);
+        // (Past the old hair's breadth, only where q does not cross p by that end: a line crossing at a slant and
+        // ending a little past was cut twice, and Trim left a stub a few ten-thousandths long, the line's name on it.)
+        const near = (t: number) => { const P = evalPrim(p, t); return Math.hypot(P[0] - E[0], P[1] - E[1]) < 2e-3; };
+        if (c.d < size * 1e-7 || (c.d < 1e-3 && !ts.slice(crossed).some(near))) ts.push(c.t);
       }
     }
   }

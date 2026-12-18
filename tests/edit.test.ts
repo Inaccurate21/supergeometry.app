@@ -19,6 +19,20 @@ const checks: [string, () => void][] = [
     const far: SketchEntity[] = [{ id: "c", kind: "circle", center: [70, 0], radius: 12 }, { id: "l1", kind: "line", a: [0, 12], b: [70, 12.1] }];
     assert.equal(trim(far, "c", [58, 0]).filter((e) => e.id === "c").length, 0);
   }],
+  ["trim a line crossed at a slant by one that ends a hair past it → no stub left", () => {
+    for (const end of [[10.0005, 0.0005], [10.00003, 0.00003]] as [number, number][]) {
+      for (const [at, keepLen] of [[[15, 0], 10], [[3, 0], 10]] as [[number, number], number][]) {
+        const es: SketchEntity[] = [{ id: "h", kind: "line", a: [0, 0], b: [20, 0] }, { id: "d", kind: "line", a: [5, -5], b: end }];
+        const hs = trim(es, "h", at).filter((e) => e.id !== "d");
+        assert.equal(hs.length, 1, `end ${end} tap ${at}: ${JSON.stringify(hs)}`);
+        const l = hs[0] as Extract<SketchEntity, { kind: "line" }>;
+        assert.ok(l.id === "h" && Math.abs(Math.hypot(l.b[0] - l.a[0], l.b[1] - l.a[1]) - keepLen) < 1e-6, JSON.stringify(l));
+      }
+    }
+    // A line ending a hair short of the other, at a slant, still cuts it there.
+    const short: SketchEntity[] = [{ id: "h", kind: "line", a: [0, 0], b: [20, 0] }, { id: "d", kind: "line", a: [5, -5], b: [9.9995, -0.0005] }];
+    assert.equal(trim(short, "h", [15, 0]).filter((e) => e.id !== "d").length, 1);
+  }],
   ["trim circle crossed by a line → arc remains", () => {
     const es: SketchEntity[] = [{ id: "c", kind: "circle", center: [0, 0], radius: 10 }, { id: "l", kind: "line", a: [-20, 0], b: [20, 0] }];
     const out = trim(es, "c", [0, 10]);
