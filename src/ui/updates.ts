@@ -34,6 +34,9 @@ export const UPDATES: Update[] = [
       "Equation curve: what can't be read in a formula is said in your language.",
       "Text along a curve: its side of the curve is named so - it read as a polygon's side.",
       "Sketch › Fill Pattern and Create › Knurl: their pattern is called Pattern (Wzór) - it read as the copies' pattern (Szyk).",
+      "2D › Text: its alignment in the question (left, centre, right) is said in your language.",
+      "2D › Undo right after a point clicked (its size boxes still open): only that point is taken back - the point before it went too.",
+      "2D › Array: its questions whether to turn the items (round the centre, along the path) are in your language.",
     ],
   },
   {

@@ -125,7 +125,7 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 
 - **Pełny zestaw testów 16.12 (po punktach 23, 26–28 i 37):** 390 z 392 skryptów przechodzi. Dwa zgłaszają tylko przekroczony limit czasu na tym obciążonym komputerze (`enclosuretools`, `mouse`: „w 30 s” - zajęło 43–53 s); na kodzie bez dzisiejszych zmian wynik jest ten sam. Testy realne nowych funkcji: meshsolid 6/6, meshfreeform 2/2, meshthread 3/3, cmdline 15/15, dwg 10/10, leftrail 2/2, partia 1 testów narzędzi 50/50. `tsc` bez błędów.
 
-## Wykonane 2026-12-18 (testy 2, partie 3–7 - ustawienia, opcje narzędzi, szkic) - NIE wydane
+## Wykonane 2026-12-18 (testy 2, partie 3–11 - ustawienia, opcje narzędzi, szkic, tryb 2D) - NIE wydane
 - **Mysz w Ustawieniach aplikacji** (testy 2, poz. 110): wybrany układ myszy („Mysz jak w…”) zapisywał się, ale w oknie Ustawień aplikacji dalej świecił poprzedni (z jego opisem) - lista odświeżała tylko okienko koła zębatego. `src/ui/panels.ts`.
 - **Lista skrótów klawiszowych** (poz. 120): „Ctrl (or Alt) + 1” i „Ctrl (or Alt) + 2 … 7” zostawały po angielsku (tekst klawiszy nie jest tłumaczony). Słowa przy klawiszach są teraz po polsku: „Ctrl (lub Alt) + 1”. `src/ui/commands.ts`.
 - **Własne skróty** (poz. 121): miejsca poleceń w menu były po angielsku („Create › Press Pull”), a wyszukiwanie szukało tylko po angielskich nazwach (wpisanie „Skrypt” nie znajdowało Skryptów); wiersz w Mysz mówił „1 changed”. `src/ui/keysWindow.ts`, `pl.json`.
@@ -143,6 +143,12 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 - Testy: `tests/browser/options-04.real.mjs` (partia 6, poz. 269–326), `tests/browser/sketch-07.real.mjs` (partia 7, poz. 327–378), spis `tests/browser/sketch-options-inventory.mjs`.
 - **„Szyk” zamiast „Wzór”** (poz. 382 i 251): wybór wzoru w Szkic › Wypełnij wzorem i w Utwórz › Radełkowanie miał angielską nazwę „Pattern”, którą tłumaczenie oddaje jako szyk kopii; teraz każdy ma własną nazwę – „Wzór”. `src/tools/sketch.ts`, `src/tools/generatorOps.ts`, `pl.json`.
 - Testy: `tests/browser/sketch-08.real.mjs` (partia 8, poz. 379–425).
+- Testy: `tests/browser/sketch-09.real.mjs` (partia 9, poz. 426–446: OSNAP i Widok szkicu – bez usterek).
+- **2D › Tekst: wyrównanie w pytaniu po angielsku** (poz. 474): „Punkt początkowy (left, 2.5)” – teraz „(do lewej, 2.5)” itd. `pl.json`.
+- **2D › Cofnij zaraz po kliknięciu punktu zabierało dwa punkty** (poz. 484, 486): kliknięty punkt, który niczego nie łapie, zostaje „próbny” (z polami Długość/Kąt); Cofnij w tej chwili odrzucało go i jeszcze cofało punkt poprzedni. Teraz cofa tylko kliknięty. `src/draft2d/workspace.ts`.
+- Testy: `tests/browser/2d-10.real.mjs` (partia 10, poz. 447–487).
+- **2D › Szyk: pytania o obracanie elementów po angielsku** (poz. 505–506): „Rotate the items as they go round? <Yes>” i „Turn the items with the path? <Yes>” – teraz po polsku. `pl.json`.
+- Testy: `tests/browser/2d-11.real.mjs` (partia 11, poz. 488–518).
 
 ## Wykonane 2026-12-17 (po wydaniu 1.10.41.0) - WYDANE w 1.10.42.0
 - **Okno „O aplikacji" po polsku** (testy narzędzi, pozycja 382): przy języku polskim pokazuje `README.pl.md` i `THIRD-PARTY-NOTICES.pl.md` (tłumaczenia; teksty licencji MIT i Apache zostają w oryginale). README na GitHubie i angielska wersja aplikacji bez zmian. Test: `tests/browser/tools-08.real.mjs` (382).
@@ -165,11 +171,13 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 - **Podsumowania Frezowania 2.5D i Lasera / rozkroju są niewidoczne** (poz. 258–261): liczba kieszeni i przejść, długość cięcia, czas, ile części na ilu arkuszach – narzędzia wpisują je w tekst podpowiedzi, który program domyślnie ukrywa (podpowiedzi pokazuje teraz przewodnik wideo). Na ekranie widać tylko podgląd ścieżek i pola. Propozycja: pokazywać to podsumowanie na stałe (jak wynik w Siatka na bryłę) albo w oknie podglądu.
 - **Ramka › Profil: „Kąt”** (poz. 223): angielskie „Angle” (kątownik) tłumaczy się jak kąt; potrzebna osobna nazwa po angielsku dla profilu (np. „Angle (L)”), żeby po polsku było „Kątownik”.
 
-## Propozycje 2026-12-18 z testów opcji (partia 6) i szkicu (partie 7–8) - do decyzji właściciela
+## Propozycje 2026-12-18 z testów opcji (partia 6), szkicu (partie 7–9) i trybu 2D (partia 10) - do decyzji właściciela
 - **Kierunek kształtu po wpisaniu wymiarów na karcie dolnego paska** (poz. 341): prostokąt z przekątnej, okrąg z 2 punktów, oś elipsy idą w stronę ostatniego położenia kursora na widoku – a w drodze do karty kursor przechodzi pod punkt początkowy, więc kształt odwraca się w dół, w stronę karty. Z klawiatury (liczba, Tab, liczba, Enter przy kursorze) jest dobrze. Propozycja: przy przejściu na kartę zachować kierunek sprzed zjazdu kursora (albo dać na karcie wybór kierunku).
 - **Okno Tekstu zasłania dolny pasek** (poz. 366): po „Wzdłuż krzywej…” okno rośnie o trzy wiersze i zachodzi na dolny pasek, zakrywając jego słowa (Odstęp od krzywej, Przesunięcie wzdłuż). Można je wpisać w oknie, ale pasek jest wtedy nieczytelny. Propozycja: okno nie schodzi niżej niż górna krawędź paska.
 - **Punkty z listy: pole „Jako”** (poz. 371): zwykłe pole tekstowe z angielskim „curve” na start; przyjmuje curve / lines / points (oraz „linie”, „punkty”, a wszystko inne jako krzywą). Propozycja: wybór z listy (Krzywa, Linie, Punkty).
 - **Przesuń/obróć w szkicu: „Z punktu”, potem „Do punktu”** (poz. 406): gdy okno Przesuń / kopiuj jest w trybie „Swobodnie”, punkt stuknięty po „Z punktu” staje się tylko punktem chwytu i narzędzie nie przechodzi samo do „Do punktu” (trzeba stuknąć to słowo). Na dolnym pasku oba pola stoją obok siebie jak kolejne kroki. Propozycja: po „Z punktu” od razu czekać na „Do punktu” (jak w trybie „Z punktu do punktu”).
+- **2D › Linia i Polilinia: „Zamknij” zaraz po trzecim kliknięciu** (poz. 484): trzeci kliknięty punkt jest jeszcze „próbny”, więc odcinki liczą się dwa dopiero po następnym kliknięciu albo Enterze – a Enter kończy linię. Zamknięcie trójkąta wymaga kliknięcia w pierwszy punkt. Propozycja: liczyć punkt próbny przy pokazywaniu „Zamknij” (wybór go zatwierdza i zamyka).
+- **Szkic › „Grzebień krzywizny” nie świeci, gdy jest włączony** (poz. 445): przycisk na końcu dolnego paska wygląda tak samo przy włączonym i wyłączonym grzebieniu – stan widać tylko po samym grzebieniu (przy kilku krzywych łatwo go przeoczyć). Propozycja: podświetlenie jak przy innych przełącznikach.
 - **Swobodna forma › Połącz: „Rozmiar 100%”** (poz. 325): słowo pokazuje procent, a pole wpisu przyjmuje ułamek (0,5 = połowa); wpisane „50” nic nie zmienia. Propozycja: pole suwaka z procentami pokazuje i przyjmuje procenty (dotyczy też innych suwaków z „%”).
 
 ## Propozycje 2026-12-17 z testów S Pen (partia 2 drugiej kolejki) - do decyzji właściciela

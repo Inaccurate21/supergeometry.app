@@ -758,8 +758,9 @@ export function openDraft2D(app: AppContext): void {
   };
   const answerKeyword = (k: string): void => {
     if (tent) {
-      // Undo: the point asked about isn't put down; anything else (Close, Arc…) comes after it.
-      if (/^undo$/i.test(k)) resetDyn();
+      // Undo: the point asked about isn't put down - only it (Undo went on to take the point before it away too, two
+      // points for one Undo); anything else (Close, Arc…) comes after it.
+      if (/^undo$/i.test(k)) return void (resetDyn(), renderOverlay());
       else {
         settleTent();
         return void window.setTimeout(() => {
