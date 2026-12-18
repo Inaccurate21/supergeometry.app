@@ -761,6 +761,44 @@ for (const how of ["trim", "trim rectangle", "fillet rectangle"]) {
   check("... its sides still level and upright", lines.length === 4 && lines.every((l: any) => Math.abs(l.a[0] - l.b[0]) < 1e-6 || Math.abs(l.a[1] - l.b[1]) < 1e-6), lines);
   check("... and its sketch is sound", !integrity(sketchOf(A)).length, integrity(sketchOf(A)));
 }
+// That rectangle rounded at all four corners, turned 30 degrees with Move, then W changed: it stays a rectangle, turned.
+// (Its level and upright ties were let go at the turn and nothing kept its sides square: it came out skewed.)
+{
+  const A = makeApp();
+  A.store.commit((d: any) => (d.variables = [{ name: "W", expr: "40" }]));
+  A.open(new SketchTool(A.app, { plane: XY as any }));
+  await A.settle();
+  A.toolItem("rect-diagonal").run();
+  A.click(0, 0);
+  if (A.items().some((i: any) => i.label === "Values")) A.item("Values").onClick();
+  A.type("Width", 40, "W");
+  A.type("Height", 20);
+  (A.tool as any).doneTool();
+  await A.settle();
+  A.toolItem("fillet-round").run();
+  A.type("Radius", 3);
+  for (const [u, v] of [[0, 0], [40, 0], [40, 20], [0, 20]]) (A.click(u, v), await A.settle());
+  A.click(60, 60);
+  A.toolItem("select").run();
+  A.click(-50, -50);
+  A.click(20, 0, 2);
+  await A.settle();
+  A.toolItem("move").run();
+  A.type("Rotate", 30);
+  A.item("Apply").onClick();
+  await A.settle();
+  A.toolItem("select").run();
+  await A.settle();
+  A.app.setTool(null);
+  A.store.commit((d: any) => (d.variables = [{ name: "W", expr: "50" }]));
+  await A.settle();
+  const ls = sketchOf(A).entities.filter((e: any) => e.kind === "line");
+  const ang = (l: any) => Math.atan2(l.b[1] - l.a[1], l.b[0] - l.a[0]);
+  const gapOf = (p: any, q: any) => Math.abs((q.a[0] - p.a[0]) * Math.sin(ang(p)) - (q.a[1] - p.a[1]) * Math.cos(ang(p)));
+  const turned = ls.length === 4 && ls.every((l: any) => [0, 1, 2, 3].some((k) => Math.abs(Math.sin(ang(l) - Math.PI / 6 - (k * Math.PI) / 2)) < 1e-4));
+  const gaps = ls.length === 4 ? [gapOf(ls[0], ls[2]), gapOf(ls[1], ls[3])].sort((a, b) => a - b) : [];
+  check("a sized rounded rectangle turned 30, then W 50: 50 x 20, its sides still square and turned", turned && Math.abs(gaps[0] - 20) < 1e-6 && Math.abs(gaps[1] - 50) < 1e-6, [gaps, ls]);
+}
 
 // A heart's face offset out by 4 round its whole outline: what the tool shows before Apply is what the sketch then
 // builds, in a sketch from an older version (its curves' offsets joined halfway at the notch) and in a new one (cut

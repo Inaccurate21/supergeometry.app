@@ -7240,13 +7240,20 @@ export class SketchTool implements Tool {
       const moved = new Set(results.map((e) => e.id));
       const now = [...base, ...results];
       const tol = 1e-7 * Math.max(1, ...now.flatMap((e) => pointsOf(e).map((q) => Math.max(Math.abs(q.at[0]), Math.abs(q.at[1])))));
+      const level: Record<"horizontal" | "vertical", string[]> = { horizontal: [], vertical: [] };
       cons = cons.flatMap((c): SketchConstraint[] => {
         const on = refsOf(c);
         if (!on.length || !on.every((id) => moved.has(id)) || constraintError(now, [c]) <= constraintError(this.entities, [c]) + tol) return [c];
+        if ((c.type === "horizontal" || c.type === "vertical") && c.curves?.length === 1 && !c.pts?.length) level[c.type].push(c.curves[0]);
         const e = c.type === "dim" && c.prop && c.curves?.length === 1 ? now.find((x) => x.id === c.curves![0]) : undefined;
         const v = e ? sizeOfFn(e, c.prop!) : null;
         return v !== null ? [{ ...c, value: v, expr: undefined }] : [];
       });
+      // Lines that were level and upright stay square to each other, turned (a rounded rectangle turned, then a size
+      // of it changed, came out skewed: nothing kept its sides square any more).
+      const [h, v] = [level.horizontal, level.vertical];
+      for (const xs of [h, v]) for (const x of xs.slice(1)) cons = [...cons, { id: uid(), type: "parallel", curves: [xs[0], x] }];
+      if (h.length && v.length) cons = [...cons, { id: uid(), type: "perpendicular", curves: [h[0], v[0]] }];
     }
     this.commit([...base, ...results], [...cons, ...links]);
     if (this.kind === "scale") {
