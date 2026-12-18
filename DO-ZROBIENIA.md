@@ -2,6 +2,12 @@
 
 Lista zmian zgłoszonych przez właściciela. Zmieniamy dopiero po jego zgodzie.
 
+## Zmiany autora czekające na scalenie (scalenie zatwierdzone: poniedziałek 21.12 po 20:00)
+
+Właściciel chce wszystko, jak zaproponowano (nasze zostaje, autora dokładamy). Codzienne sprawdzenie dopisuje tu każdy nowy dzień. Przed wydaniem 1.10.43.0 – krótkie potwierdzenie.
+
+- **18.12 – 0.7.22** (53 commity, `0dd1bc45..7c91693b` autora): silnik na maks. 4 wątkach; sprzątanie pamięci silnika (zaokrąglenia, pomiar, krzywe); szybkie zaokrąglenia na krzywych bryłach; tekst w szkicu obracany i edytowalny; luz gwintu (pole „Clearance”); pomiar: nachodzenie brył, promień kuli/stożka/torusa; żebro i przeciągnięcie po zamkniętym splajnie; poprawki loftu, Owinięcia, Wypełnij do płaszczyzny; szkic: Przytnij bez resztek, zaokrąglony prostokąt trzyma wymiary, cofanie zaokrąglenia stuknięciem; menu Więcej nie zamyka się po przełączniku; offline pobiera tylko potrzebny plik silnika; kroki w wersji 5. Konflikty (14 plików): sketch.ts (11), textLayout.ts (4), engine.ts (3), client.ts (2), protocol.ts (2), text.ts (2), measure.ts (2), worker.ts, ops.ts, help.ts, offline.ts, updates.ts, vite.config.ts, package.json.
+
 ## Zgłoszone 2026-12-12 - ZROBIONE w 1.10.37.0 (wszystkie 22)
 > Sprawdzone ponownie 14.12 w prawdziwej przeglądarce (`tests/browser/recheck-1-22.real.mjs`). W 1.10.37.0 naprawdę nie działały punkty 1, 2, 4, 8, 11, 12, 13, 17 i 22 - poprawione w 1.10.38.0, czekają na sprawdzenie (szczegóły niżej, w sekcji „Ponowne sprawdzenie 1–22").
 1. 2D: po zaznaczeniu obiektów i wybraniu Przesuń trzeba zaznaczać jeszcze raz - ma od razu brać zaznaczone.
