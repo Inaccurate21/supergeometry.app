@@ -726,6 +726,25 @@ for (const how of ["trim", "trim rectangle", "fillet rectangle"]) {
   void before;
 }
 
+// A line dragged away and let go where it began: nothing to undo and no line in History. (It added an "Edit" that
+// did nothing, and Undo took that back first.) A real drag still is one step.
+{
+  const A = await outline();
+  A.click(-40, -40);
+  const was = JSON.stringify(sketchOf(A));
+  const steps = (A.store as any).undoStack.length;
+  A.press(10, 0);
+  for (const [u, v] of [[11, 1], [13, 3], [16, 0], [10, 0]]) A.move(u, v);
+  A.release(10, 0);
+  await A.settle();
+  check("a line dragged and let go where it began: the sketch as it was, nothing to undo", JSON.stringify(sketchOf(A)) === was && (A.store as any).undoStack.length === steps, [(A.store as any).undoStack.length - steps, sketchOf(A).log.at(-1)]);
+  A.press(10, 0);
+  for (const [u, v] of [[11, 1], [13, 3], [14, 3]]) A.move(u, v);
+  A.release(14, 3);
+  await A.settle();
+  check("... dragged to another place: one step, said in its list", (A.store as any).undoStack.length === steps + 1 && sketchOf(A).log.at(-1)?.op === "Edit", [(A.store as any).undoStack.length - steps, sketchOf(A).log.at(-1)]);
+}
+
 // A rectangle drawn 40 x 20 with its width typed as a variable, then two corners rounded: the sizes stay (as how far
 // its opposite sides are apart) and still drive it, and it stays a rectangle. (They went with the rectangle.)
 {

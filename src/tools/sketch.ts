@@ -6142,7 +6142,14 @@ export class SketchTool implements Tool {
     // (A step that can be opened again is a line of its own, with what it takes to take it back: see SketchRedo.)
     const redoing = this.pendingRedo;
     this.pendingRedo = null;
-    if (redoing) {
+    // Nothing changed (a curve dragged away and let go where it began): no line in History, and no step to undo. (It
+    // added an "Edit" that did nothing, and Undo took that back first.)
+    // (Against the sketch as it was before a drag: during one, the sketch on screen is already the dragged one.)
+    const base = store.beforeLive?.features.find((x): x is SketchFeature => x.id === this.sketchId && x.type === "sketch");
+    const unchanged = !redoing && !also && JSON.stringify(entities) === JSON.stringify(base?.entities ?? this.entities) && JSON.stringify(cs) === JSON.stringify(base ? (base.constraints ?? []) : this.constraints);
+    if (unchanged) {
+      // (The log as it is; Select last still picks what the last real step made.)
+    } else if (redoing) {
       const now = new Map(entities.map((e) => [e.id, e]));
       const nowCons = new Set(cs.map((c) => c.id));
       const hadRepeats = new Set((this.sketch?.repeats ?? []).map((r) => r.id));
