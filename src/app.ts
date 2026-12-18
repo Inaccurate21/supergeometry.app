@@ -2592,7 +2592,8 @@ export class App implements AppContext {
       paintHints();
       this.ui.toast("Video guide is off. More \u2192 Video guide turns it on again.");
     });
-    moreItem("m-hints", () => {
+    // (A switch leaves More open: closed at once, it did not show which way it now stood.)
+    on("m-hints", () => {
       settings.set("showHints", !settings.value.showHints);
       paintHints();
       this.ui.refreshHint();
@@ -2602,7 +2603,7 @@ export class App implements AppContext {
     // (Its switch; beside it only how far the download is while it runs.)
     const offline = new Offline((t, k) => this.ui.toast(t, k), (state) => ((offlineState.textContent = state === "On" || state === "Off" ? "" : state), switchOf("m-offline", settings.value.offline)));
     this.updates.offline = { get on() { return settings.value.offline; }, download: (fresh) => offline.download(fresh) };
-    moreItem("m-offline", () => void offline.toggle());
+    on("m-offline", () => void offline.toggle());
     // The tutorial: a first part, built one lit tap at a time (see ui/tutorial.ts).
     const tutorial = new Tutorial({
       tool: () => this.tool as unknown as ReturnType<TutorialHost["tool"]>,

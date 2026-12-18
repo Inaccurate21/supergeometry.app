@@ -63,6 +63,7 @@ export class Offline {
     }
     if (settings.value.offline) {
       settings.set("offline", false);
+      this.repaint();
       await this.remove();
       this.repaint();
       this.toast("Offline mode off: the app loads from the site again.");
@@ -73,6 +74,7 @@ export class Offline {
       return;
     }
     settings.set("offline", true);
+    this.repaint();
     // Ask the browser not to clear the stored files when space runs low.
     void navigator.storage?.persist?.().catch(() => false);
     this.toast("Downloading the app for offline use (about 25 MB)...");
