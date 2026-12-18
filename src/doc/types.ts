@@ -252,6 +252,26 @@ export interface SketchFeature extends FeatureBase {
    * again whenever that sketch changes (the two planes parallel).
    */
   refs?: SketchRef[];
+  /**
+   * Texts that can be opened again: each one's curves are among `entities`, named "tx-<text id>-<letter>-<n>", and
+   * are made again from its words when they are changed.
+   */
+  texts?: SketchText[];
+}
+
+/** A text placed in a sketch, as it was typed (see SketchFeature.texts). */
+export interface SketchText {
+  id: string;
+  text: string;
+  /** The font's id (see sketch/text.ts). */
+  font: string;
+  /** The height of its capitals (mm). */
+  size: number;
+  align: "left" | "center" | "right";
+  /** Where its baseline starts (or its middle, or its end: see `align`). */
+  at: Vec2;
+  /** Turned by this much (degrees, anticlockwise). */
+  angle: number;
 }
 
 /** A curve of a sketch that is a curve of an earlier sketch, projected (see SketchFeature.refs). */

@@ -114,6 +114,8 @@ export function textOutlines(
   size: number,
   angle = 0,
   align: TextAlign = "left",
+  /** The name of each curve, from the letter it belongs to (its place in the text) and its number among that letter's. */
+  name: (letter: number, n: number) => string = () => uid(),
 ): SketchEntity[] {
   // opentype sizes are em: scale so capitals are `size` tall (the font says how tall its caps are).
   const os2 = (f.tables as { os2?: { sCapHeight?: number } }).os2;
@@ -124,20 +126,28 @@ export function textOutlines(
   const scale = fontSize / f.unitsPerEm;
   type Cmd = { type: string; x: number; y: number; x1: number; y1: number; x2: number; y2: number };
   const commands: Cmd[] = [];
+  /** Which letter each command draws. */
+  const letterOf: number[] = [];
   let x = 0;
   let prev: ReturnType<Font["charToGlyph"]> | null = null;
+  let letter = 0;
   for (const ch of text) {
     const g = f.charToGlyph(ch);
     if (prev) x += f.getKerningValue(prev, g) * scale;
-    commands.push(...(g.getPath(x, 0, fontSize).commands as Cmd[]));
+    const cmds = g.getPath(x, 0, fontSize).commands as Cmd[];
+    commands.push(...cmds);
+    for (let i = 0; i < cmds.length; i++) letterOf.push(letter);
     x += (g.advanceWidth ?? 0) * scale;
     prev = g;
+    letter++;
   }
   // Points closer than this are one point: fonts repeat a point where a curve
   // meets a line (an "8" in Roboto), and a zero-length edge can't be made into
   // a face - the text then fails to extrude or cut.
   const tiny = size * 1e-3;
   const contours: Seg[][] = [];
+  const contourLetter: number[] = [];
+  let curLetter = 0;
   let cur: Seg[] = [];
   let from: Vec2 = [0, 0];
   let begin: Vec2 = [0, 0];
@@ -155,12 +165,14 @@ export function textOutlines(
       // A last piece shrunk to nothing by that goes.
       if (cur.length > 1 && last.p.every((q) => dist(q, start(cur[0])) <= tiny)) cur.pop();
     }
-    if (cur.length >= 2 || (cur.length === 1 && !cur[0].line)) contours.push(cur);
+    if (cur.length >= 2 || (cur.length === 1 && !cur[0].line)) (contours.push(cur), contourLetter.push(curLetter));
     cur = [];
   };
-  for (const c of commands) {
+  for (let ci = 0; ci < commands.length; ci++) {
+    const c = commands[ci];
     if (c.type === "M") {
       close();
+      curLetter = letterOf[ci];
       from = begin = [c.x, -c.y];
     } else if (c.type === "L") add({ line: true, p: [from, [c.x, -c.y]] });
     else if (c.type === "Q") add({ line: false, p: [from, [c.x1, -c.y1], [c.x, -c.y]] });
@@ -190,17 +202,24 @@ export function textOutlines(
   // Within a few thousandths of the letter height: nothing to see, on screen or printed.
   const tol = size * 3e-3;
   const out: SketchEntity[] = [];
-  for (const segs of contours) {
+  const counts = new Map<number, number>();
+  const next = (l: number) => {
+    const n = counts.get(l) ?? 0;
+    counts.set(l, n + 1);
+    return name(l, n);
+  };
+  contours.forEach((segs, k) => {
+    const l = contourLetter[k];
     const r = simplifyContour(segs, tol, tiny);
-    if (!r.length) continue;
+    if (!r.length) return;
     if (Array.isArray(r[0])) {
-      if (r.length >= 3) out.push({ id: uid(), kind: "polyline", closed: true, points: r as Vec2[] });
-      continue;
+      if (r.length >= 3) out.push({ id: next(l), kind: "polyline", closed: true, points: r as Vec2[] });
+      return;
     }
     for (const pc of r as FreehandPiece[]) {
-      if (pc.kind === "spline") out.push({ id: uid(), kind: "spline", points: pc.points, closed: pc.closed, mode: "fit" });
-      else out.push({ id: uid(), ...pc } as SketchEntity);
+      if (pc.kind === "spline") out.push({ id: next(l), kind: "spline", points: pc.points, closed: pc.closed, mode: "fit" });
+      else out.push({ id: next(l), ...pc } as SketchEntity);
     }
-  }
+  });
   return out;
 }

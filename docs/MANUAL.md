@@ -211,7 +211,10 @@ turns all the shapes into faces, and makes a solid where they close all round; i
 Rectangle (diagonal / centre / 3 points), Circle
 (centre, 2 points or 3 points), Ellipse (with an Angle), Polygon, Text (pick a font - Sans, Serif, Mono, Narrow, Bold caps,
 Script - or **Import font…** a .ttf / .otf / .woff of your own; each letter keeps the font's curves as
-a few lines, arcs and smooth curves, so extruded text has a face per side, not hundreds), Project
+a few lines, arcs and smooth curves, so extruded text has a face per side, not hundreds; **Angle** turns it about
+the tapped point; tap the text again, or its line under the sketch in History, and its window opens filled in, to change
+the words, size, font, angle or its X and Y - what was extruded or cut from it follows; press and drag moves it whole;
+trimming a letter makes it plain curves, which no longer open), Project
 (copies body edges or other sketches' curves here).
 
 **Exact sizes on touch screens:** after the first tap of a line, rectangle,
