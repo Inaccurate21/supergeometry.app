@@ -90,7 +90,7 @@ import { bossFault, bossOn, bossOverhangs, lipFault, lipOn, offsetFlat, outlines
 import { meshFlatFaces, meshModel, meshParts, stlBadPoint, stlTriangles, type MeshModel, type MeshCylinder, type MeshFace, type MeshStandIn } from "./meshRound";
 import { holeFromLines } from "../doc/holeSizes";
 import { anchorOf, freeformFaces, meshViews, mergeRuns, straightRun as flatRun, viewEdge } from "./viewLines";
-import { closedSplinesAsBefore, endToEnd, entitiesWire, pathOf, picksGoneWhenDeleted, picksPartlyUsed, regionFaces, regionHoleWires, regionWire, withFittedSplines } from "./sketchGeom";
+import { closedSplinesAsBefore, edgeOfCopy, endToEnd, entitiesWire, pathOf, picksGoneWhenDeleted, picksPartlyUsed, regionFaces, regionHoleWires, regionWire, withFittedSplines } from "./sketchGeom";
 import { stretchShape } from "./stretch";
 import { clearOf, facesNear, farFrom, meshMade } from "./nearFaces";
 import { imprint, onFace as linesOnFace, seenFrom, wrapOnto } from "./wrap";
@@ -9969,7 +9969,11 @@ function outlineCurves(face: Face, bodyId: string, body: Shape3D, plane: PlaneDe
     const ent = projectPolyline(pts, plane, e.geomType, false, false);
     if (!ent) return [];
     const edge = ent.kind === "line" && e.geomType === "LINE" ? refOf(e) : undefined;
-    return [{ ...ent, id: `${prefix}${i}`, ...(edge ? { edge } : {}) } as SketchEntity];
+    const out = { ...ent, id: `${prefix}${i}`, ...(edge ? { edge } : {}) } as SketchEntity;
+    // A curved edge (copied as a spline through its points): shapes made of it are made from the edge itself, from
+    // version 5 on (see edgeOfCopy).
+    if (genNow >= 5 && out.kind === "spline") edgeOfCopy(out, e);
+    return [out];
   });
 }
 

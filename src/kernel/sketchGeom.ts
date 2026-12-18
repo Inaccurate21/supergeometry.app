@@ -3,6 +3,7 @@
 import {
   addHolesInFace,
   assembleWire,
+  deserializeShape,
   Edge,
   getOC,
   makeBSplineApproximation,
@@ -13,7 +14,7 @@ import {
   type Wire,
 } from "replicad";
 import type { PlaneDef, SketchEntity, Vec2, Vec3 } from "../doc/types";
-import { toWorld } from "../geom";
+import { toPlane, toWorld } from "../geom";
 import { entityPolylines, entityPrims, evalPrim, isClosedPrim, SPLINE_PER_SPAN, splineHeightSamples, splineSpanAt, splineSpans, type Prim } from "../sketch/curves";
 import { arrangement, resolveRegion, resolveRegions, type Arrangement, type Loop, type LoopRef, type Piece, type Region, type RegionRef } from "../sketch/regions";
 
@@ -89,11 +90,177 @@ export function regionFaces(entities: SketchEntity[], plane: PlaneDef, refs: Reg
     const was = refs.reduce((t, ref) => t + ref.a, 0);
     if (taken.length < refs.length || taken.reduce((t, r) => t + r.area, 0) < was * (1 - 1e-3)) partlyUsed();
   }
-  return outlinesOf(arr, [...new Set(regions)]).map(({ outer, holes }) => {
-    const face = makeFace(loopWire(arr, outer, plane));
-    // addHolesInFace orients hole wires correctly (makeFace's holes arg does not).
-    return holes.length ? addHolesInFace(face, holes.map((h) => holeWire(arr, h, plane))) : face;
-  });
+  const rings = outlinesOf(arr, [...new Set(regions)]);
+  return withTrueEdges(entities, arr, plane, (own) =>
+    rings.map(({ outer, holes }) => {
+      const face = makeFace(loopWire(own, outer, plane));
+      // addHolesInFace orients hole wires correctly (makeFace's holes arg does not).
+      return holes.length ? addHolesInFace(face, holes.map((h) => holeWire(own, h, plane))) : face;
+    }),
+  );
+}
+
+/**
+ * The body's own edge each curve of a face's outline was copied from (in the kernel's text form, so nothing of the
+ * kernel is kept), for sketches of version 5 on: see withTrueEdges.
+ */
+const fromEdges = new WeakMap<SketchEntity, string>();
+export function edgeOfCopy(e: SketchEntity, edge: Edge): void {
+  try {
+    fromEdges.set(e, edge.serialize());
+  } catch {
+    // (the copy alone, as before)
+  }
+}
+
+interface TrueEdge {
+  edge: Edge;
+  curve: { delete(): void; IsPeriodic(): boolean; Period(): number; D0(u: number, p: unknown): void; D2(u: number, p: unknown, v1: unknown, v2: unknown): void };
+  first: number;
+  last: number;
+  closed: boolean;
+}
+
+/** While loops are made into wires: the outline curves' own edges, by the arrangement's curve, and the place along it of each split point moved onto it. */
+let trueEdges: { prims: Map<number, TrueEdge>; at: Map<string, number> } | null = null;
+
+/**
+ * Builds with the outline curves of a face (a sketch on it, version 5 on) made from the body's own edges. A curved edge
+ * is copied into the sketch as a spline through 25 of its points, and between them the copy is off the edge (0.7 mm on
+ * a wide blob): a band along the rim pulled up as Join only just overlapped the wall it stood on, and the join was
+ * refused or took a minute. The copy is still what is drawn, picked and made into shapes; the face is made from the
+ * edge itself (the part of it between two points where a drawn curve cuts it, each moved onto the edge, the curves
+ * ending there with it).
+ */
+function withTrueEdges<T>(entities: SketchEntity[], arr: Arrangement, plane: PlaneDef, fn: (arr: Arrangement) => T): T {
+  if (approxOnly) return fn(arr);
+  const byId = new Map<string, SketchEntity>();
+  for (const e of entities) if (e.kind === "spline" && fromEdges.has(e)) byId.set(e.id, e);
+  if (!byId.size) return fn(arr);
+  const oc = getOC();
+  const prims = new Map<number, TrueEdge>();
+  const at = new Map<string, number>();
+  const nodes = new Map<number, Vec2>();
+  const p = new oc.gp_Pnt();
+  const v1 = new oc.gp_Vec();
+  const v2 = new oc.gp_Vec();
+  try {
+    const own = (i: number): TrueEdge | null => {
+      if (prims.has(i)) return prims.get(i)!;
+      const e = byId.get(arr.prims[i].src);
+      if (arr.prims[i].t !== "spline" || !e) return null;
+      let edge: Edge | null = null;
+      try {
+        edge = deserializeShape(fromEdges.get(e)!) as unknown as Edge;
+        const c = oc.BRep_Tool.Curve(edge.wrapped, 0, 0);
+        const curve = c.returnValue as unknown as TrueEdge["curve"];
+        if (!curve) throw new Error("no curve");
+        const q0 = edge.startPoint.toTuple();
+        const q1 = edge.endPoint.toTuple();
+        const made: TrueEdge = { edge, curve, first: c.First, last: c.Last, closed: Math.hypot(q0[0] - q1[0], q0[1] - q1[1], q0[2] - q1[2]) < 1e-7 };
+        prims.set(i, made);
+        return made;
+      } catch {
+        edge?.delete();
+        return null;
+      }
+    };
+    const xyz = (u: number, c: TrueEdge): Vec3 => {
+      c.curve.D0(u, p);
+      return [p.X(), p.Y(), p.Z()];
+    };
+    // The place on the edge nearest a point: the nearest of points along it, then Newton's steps from there.
+    const nearest = (c: TrueEdge, q: Vec3): number => {
+      const n = 128;
+      let best = c.first;
+      let d = Infinity;
+      for (let k = 0; k <= n; k++) {
+        const u = c.first + ((c.last - c.first) * k) / n;
+        const r = xyz(u, c);
+        const dd = Math.hypot(r[0] - q[0], r[1] - q[1], r[2] - q[2]);
+        if (dd < d) (d = dd), (best = u);
+      }
+      const step = (c.last - c.first) / n;
+      let lo = Math.max(c.first, best - step);
+      let hi = Math.min(c.last, best + step);
+      let u = best;
+      for (let k = 0; k < 30; k++) {
+        c.curve.D2(u, p, v1, v2);
+        const r: Vec3 = [p.X() - q[0], p.Y() - q[1], p.Z() - q[2]];
+        const f = r[0] * v1.X() + r[1] * v1.Y() + r[2] * v1.Z();
+        const df = v1.X() ** 2 + v1.Y() ** 2 + v1.Z() ** 2 + r[0] * v2.X() + r[1] * v2.Y() + r[2] * v2.Z();
+        if (f > 0) hi = u;
+        else lo = u;
+        let next = df > 0 ? u - f / df : (lo + hi) / 2;
+        if (!(next > lo && next < hi)) next = (lo + hi) / 2;
+        if (Math.abs(next - u) < 1e-15 * Math.max(1, Math.abs(u))) break;
+        u = next;
+      }
+      return u;
+    };
+    for (const pc of arr.pieces) {
+      const c = own(pc.prim);
+      if (!c) continue;
+      for (const [n, t] of [[pc.n0, pc.t0], [pc.n1, pc.t1]]) {
+        // (The edge's own ends are where the copy's are.)
+        if (Math.abs(t - Math.round(t)) < 1e-12) continue;
+        const u = nearest(c, toWorld(plane, arr.nodes[n]));
+        at.set(`${n}:${pc.prim}`, u);
+        nodes.set(n, toPlane(plane, xyz(u, c)));
+      }
+    }
+    if (!prims.size) return fn(arr);
+    const moved = (pc: Piece): Piece => {
+      const a = nodes.get(pc.n0);
+      const b = nodes.get(pc.n1);
+      return a || b ? { ...pc, poly: [a ?? pc.poly[0], ...pc.poly.slice(1, -1), b ?? pc.poly[pc.poly.length - 1]] } : pc;
+    };
+    trueEdges = { prims, at };
+    return fn({ ...arr, nodes: arr.nodes.map((q, i) => nodes.get(i) ?? q), pieces: arr.pieces.map(moved) });
+  } finally {
+    trueEdges = null;
+    for (const c of prims.values()) {
+      c.curve.delete();
+      c.edge.delete();
+    }
+    p.delete();
+    v1.delete();
+    v2.delete();
+  }
+}
+
+/** A run of pieces of one outline curve made from the body's own edge (see withTrueEdges), or null for the copy. */
+function trueRun(arr: Arrangement, run: LoopRef[], c: TrueEdge): Edge[] | null {
+  const fwd = run[0].reversed ? [...run].reverse() : run;
+  const first = arr.pieces[fwd[0].piece];
+  const last = arr.pieces[fwd[fwd.length - 1].piece];
+  const along = fwd.reduce((s, r) => s + arr.pieces[r.piece].t1 - arr.pieces[r.piece].t0, 0);
+  const whole = c.closed ? along > 1 - 1e-9 : first.t0 < 1e-12 && last.t1 > 1 - 1e-12;
+  if (whole) return [c.edge];
+  // Where along the edge: its own ends where the copy's are, else the split point as moved onto it.
+  const place = (n: number, t: number, start: boolean, prim: number): number | undefined => {
+    if (Math.abs(t - Math.round(t)) < 1e-12) return c.closed ? (start ? c.first : c.last) : Math.round(t) <= 0 ? c.first : c.last;
+    return trueEdges?.at.get(`${n}:${prim}`);
+  };
+  const a = place(first.n0, first.t0, true, first.prim);
+  const b = place(last.n1, last.t1, false, last.prim);
+  if (a === undefined || b === undefined) return null;
+  const tiny = 1e-12 * Math.max(1, Math.abs(c.first), Math.abs(c.last));
+  if (b > a + tiny) return [edgeOn(c, a, b)];
+  if (!c.closed) return null;
+  // Over the closed edge's start.
+  if (c.curve.IsPeriodic()) return [edgeOn(c, a, b + c.curve.Period())];
+  return [...(c.last - a > tiny ? [edgeOn(c, a, c.last)] : []), ...(b - c.first > tiny ? [edgeOn(c, c.first, b)] : [])];
+}
+
+function edgeOn(c: TrueEdge, a: number, b: number): Edge {
+  const oc = getOC();
+  const mk = new oc.BRepBuilderAPI_MakeEdge(c.curve as never, a, b);
+  try {
+    return new Edge(mk.Edge());
+  } finally {
+    mk.delete();
+  }
 }
 
 /**
@@ -199,7 +366,7 @@ export function regionWire(entities: SketchEntity[], plane: PlaneDef, ref: Regio
   const arr = arrangement(entities);
   const r = resolveRegion(arr, ref, goneWhenDeleted);
   if (!r) throw new Error("A profile it used no longer exists in its sketch");
-  return loopWire(arr, r.outer, plane);
+  return withTrueEdges(entities, arr, plane, (own) => loopWire(own, r.outer, plane));
 }
 
 /** The outlines of a region's holes (for sweeps that make the outer wire's body and cut these out). */
@@ -207,7 +374,7 @@ export function regionHoleWires(entities: SketchEntity[], plane: PlaneDef, ref: 
   const arr = arrangement(entities);
   const r = resolveRegion(arr, ref, goneWhenDeleted);
   if (!r) throw new Error("A profile it used no longer exists in its sketch");
-  return r.holes.map((h) => loopWire(arr, h, plane));
+  return withTrueEdges(entities, arr, plane, (own) => r.holes.map((h) => loopWire(own, h, plane)));
 }
 
 /** A wire along sketch entities (open or closed), used as a sweep path. */
@@ -308,15 +475,21 @@ function loopWire(arr: Arrangement, loop: Loop, plane: PlaneDef): Wire {
     }
   }
   return assembleWire(
-    roundRuns(arr, loop).map((run) =>
-      run.length === 1
-        ? pieceEdge(arr, arr.pieces[run[0].piece], plane)
-        : arr.prims[arr.pieces[run[0].piece].prim].t === "line"
-          ? lineEdge(w(plane, ends(arr, run[0])[0]), w(plane, ends(arr, run[run.length - 1])[1]))
-          : circleOf(arr, run[0])
-            ? arcThrough(arr, run, plane)
-            : splineThrough(arr, run, plane),
-    ),
+    roundRuns(arr, loop).flatMap((run) => {
+      // (An outline curve of the face the sketch is on: the body's own edge, see withTrueEdges.)
+      const own = trueEdges?.prims.get(arr.pieces[run[0].piece].prim);
+      const edges = own ? trueRun(arr, run, own) : null;
+      if (edges) return edges;
+      return [
+        run.length === 1
+          ? pieceEdge(arr, arr.pieces[run[0].piece], plane)
+          : arr.prims[arr.pieces[run[0].piece].prim].t === "line"
+            ? lineEdge(w(plane, ends(arr, run[0])[0]), w(plane, ends(arr, run[run.length - 1])[1]))
+            : circleOf(arr, run[0])
+              ? arcThrough(arr, run, plane)
+              : splineThrough(arr, run, plane),
+      ];
+    }),
   );
 }
 

@@ -1,0 +1,101 @@
+// Run: npx tsx tests/faceoutline.test.ts
+// The outline of the face a sketch sits on, where the face has curved edges: the sketch shows each curved edge as a
+// spline through 25 of its points, and shapes made of it are made from the edge itself (from version 5 on). Made from
+// the copy, a band along the rim was up to 0.7 mm off the wall it stood on between the points, and pulled up as Join
+// it only just overlapped the body: the join was refused.
+import { arrangement, regionRef } from "../src/sketch/regions";
+import { after, bodies, check, done, health, sketch, XY } from "./kit";
+import { measureArea, measureVolume } from "../src/kernel/ocFree";
+import type { Shape3D } from "replicad";
+import type { Feature, SketchEntity } from "../src/doc/types";
+
+const B = (id: string) => bodies().get(id) as Shape3D;
+const vol = (id: string) => (B(id) ? measureVolume(B(id)) : NaN);
+const rel = (a: number, b: number) => Math.abs(a - b) / Math.abs(b);
+
+// A blob with tight and wide bends, 60 or so across, 6 thick.
+const blob = { id: "sp", kind: "spline", closed: true, mode: "fit", points: [[0, 0], [22, -9], [40, 4], [31, 20], [42, 38], [18, 30], [4, 41], [-8, 18]] } as SketchEntity;
+const s0 = sketch("s0", XY(0), [blob]);
+const body = { id: "B", name: "B", type: "extrude", source: { kind: "profile", sketch: "s0", regions: arrangement([blob]).regions.map(regionRef) }, distance: 6, mode: "new" } as Feature;
+const r0 = await after([s0, body]);
+const v0 = vol("B");
+const topFace = B("B").faces.find((f) => f.geomType === "PLANE" && f.center.z > 5)!;
+const area = measureArea(topFace);
+const top = r0.r.bodies.find((b) => b.id === "B")!.faces.find((f) => f.type === "PLANE" && f.normal[2] > 0.9)!;
+const on = (id: string, entities: SketchEntity[], gen: number) => ({ ...sketch(id, XY(6), entities), attachedTo: { body: "B", center: top.center, normal: top.normal, area: top.area }, gen }) as Feature;
+const hole = { id: "c", kind: "circle", center: [16, 14], radius: 6 } as SketchEntity;
+
+const outlines: string[] = [];
+const newVol: number[] = [];
+for (const gen of [5, 4]) {
+  // A sketch on the top face with a circle in it: the face's outline less the circle is a shape to pull up.
+  const s1 = on("s1", [hole], gen);
+  const r1 = await after([s0, body, s1]);
+  const outline = r1.r.sketchBoundaries["s1"] ?? [];
+  outlines.push(JSON.stringify(outline));
+  const ring = arrangement([...outline, hole]).regions.map(regionRef).filter((x) => x.a > 200);
+  const up = { id: "U", name: "U", type: "extrude", source: { kind: "profile", sketch: "s1", regions: ring }, distance: 3, mode: "join", target: "B", gen } as Feature;
+  const r2 = await after([s0, body, s1, up]);
+  const want = v0 + (area - Math.PI * 36) * 3;
+  const h = health(B("B"));
+  const joined = vol("B");
+  const faces = B("B").faces;
+  await after([s0, body, s1, { ...up, id: "N", mode: "new", target: undefined } as Feature]);
+  newVol.push(vol("N"));
+  if (gen >= 5) {
+    check("the rim pulled up joins the body as one sound solid", !r2.errors.length && h.healthy && h.solids === 1, `${r2.errors.map((e) => e.message).join("; ")}`);
+    check("and adds the face's own size (less the circle) times 3", rel(joined, want) < 1e-6, `${joined.toFixed(6)} want ${want.toFixed(6)}`);
+    // The wall goes straight on up: no ledge where the new part starts (the only flat face at 6 is the circle's floor).
+    const at6 = faces.filter((f) => f.geomType === "PLANE" && Math.abs(f.center.z - 6) < 1e-6);
+    check("no ledge on the wall: 6 faces, the one at the old top the circle's floor", faces.length === 6 && at6.length === 1 && rel(measureArea(at6[0]), Math.PI * 36) < 1e-6, `${faces.length} faces, ${at6.map((f) => measureArea(f).toFixed(4))}`);
+    check("as a new body: the face's own size less the circle, times 3", rel(vol("N"), (area - Math.PI * 36) * 3) < 1e-6, `${vol("N")}`);
+  } else {
+    // A sketch saved before builds from the copy as it did: the same as the copy's curves drawn in a sketch of their own.
+    const drawn = outline.map((e) => ({ ...e, id: "d" + e.id }));
+    const s9 = sketch("s9", XY(6), [...drawn, hole]);
+    const ring9 = arrangement([...drawn, hole]).regions.map(regionRef).filter((x) => x.a > 200);
+    await after([s0, body, s9, { id: "N", name: "N", type: "extrude", source: { kind: "profile", sketch: "s9", regions: ring9 }, distance: 3, mode: "new" } as Feature]);
+    check("a version 4 sketch builds from the copy, as before", rel(newVol[1], vol("N")) < 1e-9 && rel(newVol[1], newVol[0]) > 1e-5, `${newVol[1]} copy ${vol("N")} edge ${newVol[0]}`);
+  }
+}
+check("the outline the sketch shows is the same either way (ids and points)", outlines[0] === outlines[1]);
+
+// A line drawn across the face, from outside it to outside it: two shapes, each made from its part of the edge.
+{
+  const cut = { id: "l", kind: "line", a: [-20, 10], b: [60, 25] } as SketchEntity;
+  const s2 = on("s2", [cut], 5);
+  const r = await after([s0, body, s2]);
+  const outline = r.r.sketchBoundaries["s2"] ?? [];
+  const parts = arrangement([...outline, cut]).regions.map(regionRef);
+  const vs: number[] = [];
+  for (const p of parts) {
+    const rr = await after([s0, body, s2, { id: "N", name: "N", type: "extrude", source: { kind: "profile", sketch: "s2", regions: [p] }, distance: 3, mode: "new", gen: 5 } as Feature]);
+    vs.push(rr.errors.length ? NaN : vol("N"));
+  }
+  check("a line across the face: two pieces that add up to the whole face", parts.length === 2 && rel(vs[0] + vs[1], area * 3) < 1e-9, `${parts.length} ${vs.map((v) => v.toFixed(6))} want ${(area * 3).toFixed(6)}`);
+  // Each pulled up as Join: one sound solid, its wall straight on.
+  const up = await after([s0, body, s2, { id: "U", name: "U", type: "extrude", source: { kind: "profile", sketch: "s2", regions: [parts[0]] }, distance: 3, mode: "join", target: "B", gen: 5 } as Feature]);
+  const h = health(B("B"));
+  check("one piece pulled up joins, sound, its size added", !up.errors.length && h.healthy && h.solids === 1 && rel(vol("B"), v0 + vs[0]) < 1e-6, `${up.errors.map((e) => e.message)} ${vol("B")} want ${v0 + vs[0]}`);
+}
+
+// A face with only straight and round edges builds as it did.
+{
+  const slot = [{ id: "r", kind: "rect", center: [0, 0], w: 40, h: 16, rotation: 0 }, { id: "a", kind: "circle", center: [20, 0], radius: 8 }, { id: "b", kind: "circle", center: [-20, 0], radius: 8 }] as SketchEntity[];
+  const t0 = sketch("t0", XY(0), slot);
+  const tb = { id: "T", name: "T", type: "extrude", source: { kind: "profile", sketch: "t0", regions: arrangement(slot).regions.map(regionRef) }, distance: 4, mode: "new" } as Feature;
+  const rt = await after([t0, tb]);
+  const tt = rt.r.bodies.find((b) => b.id === "T")!.faces.find((f) => f.type === "PLANE" && f.normal[2] > 0.9)!;
+  const vs: number[] = [];
+  for (const gen of [5, 4]) {
+    const c = { id: "c", kind: "circle", center: [3, 1], radius: 4 } as SketchEntity;
+    const t1 = { ...sketch("t1", XY(4), [c]), attachedTo: { body: "T", center: tt.center, normal: tt.normal, area: tt.area }, gen } as Feature;
+    const r1 = await after([t0, tb, t1]);
+    const ring = arrangement([...(r1.r.sketchBoundaries["t1"] ?? []), c]).regions.map(regionRef).filter((x) => x.a > 100);
+    const r2 = await after([t0, tb, t1, { id: "U", name: "U", type: "extrude", source: { kind: "profile", sketch: "t1", regions: ring }, distance: 2, mode: "join", target: "T", gen } as Feature]);
+    vs.push(r2.errors.length ? NaN : vol("T"));
+  }
+  check("a face of lines and arcs: the same body at version 5 as at 4", Math.abs(vs[0] - vs[1]) < 1e-9 * vs[1], `${vs}`);
+}
+
+done();
