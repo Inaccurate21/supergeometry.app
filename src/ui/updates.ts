@@ -17,6 +17,37 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-18",
+    added: [
+      "Sketch text can be turned and opened again. The Text window has an Angle box; tap a text's outline, or its line in History, and the window opens filled in, to change the words, font, size, angle or place. What was extruded or cut from the text follows.",
+      "A text is moved as one piece: press and drag a letter, or use Move, Rotate, Scale and the sketch patterns. A plate round the letters stays whole when the words change, and a row of text made by a pattern changes with it. Changing raised words keeps the bevels of the letters that stay.",
+      "Thread has a Clearance box, so a printed bolt turns in a printed nut. The round face is turned down by it first (a hole is bored out), and the next thread starts with the clearance typed last. 0.1 to 0.2 mm on each part suits most printers.",
+      "A shape drawn on a face with curved edges is made from those edges themselves, so a ring along a rim joins its body cleanly, a cookie cutter's rim included. Half of such a face, cut off by a line, can be revolved about that line.",
+      "Both rims of a thin curved wall can be rounded in one step. The round is made as large as the wall allows.",
+      "A bevel round an outline with rounded corners is made where it was refused.",
+      "Measure shows the radius of a ball, cone or ring face, the true area of a flat face with curved edges, and says when two bodies overlap and by how much.",
+      "A sized rectangle keeps its width and height when its corners are rounded, and they still drive it.",
+      "A loft held by guide curves ends exactly at its end profiles and follows its profiles and guides exactly. It could bulge a little past the end.",
+      "Fill to Plane fills a surface whose straight sides stand on the plane, in a second or two. It was refused after half a minute.",
+      "A rib can follow a closed curvy line. A shape swept round a closed curvy path has a flat top and bottom.",
+      "The More menu stays open when Offline mode or Video guide is switched, so the switch is seen in its new place.",
+    ],
+    fixed: [
+      "Rounding many curved edges one after another no longer makes the app break down later.",
+      "Rounds and bevels on curved parts check that they do not run through the part, and the engine frees its working memory sooner in long sessions.",
+      "A corner round that breaks into a groove behind a thin wall makes a body later steps can use. A bevel that would cut a thin box's walls off its floor bevels the edges it can and names the rest.",
+      "A loft from a circle through a rounded square to another circle builds.",
+      "Trim keeps a circle's piece between lines that end a hair off it, and leaves no hair-thin stub.",
+      "A thin band along a curved outline can be made a body of its own. A curved shape swept round a bend that is too tight warns that it folds.",
+      "Sketch: a curve dragged and put back leaves nothing to undo; corners rounded or bevelled by a tap are named Fillet and Chamfer in History, and Undo takes them back one at a time; a rounded rectangle that was turned stays square.",
+      "A variable named like a unit (M, mm, in) says why it cannot be used. A constraint taken off by tapping its chip again says which one went.",
+      "Lowering the count of a sketch pattern no longer says the holes cut from it were deleted.",
+      "A hinge on a hole whose circle is deleted stays where it was. A section view on the drawing sheet is placed clear of the other views.",
+      "A shell whose walls cannot fit says so sooner.",
+      "Wrap on a cone says plainly that it needs a straight round face.",
+    ],
+  },
+  {
     date: "2026-12-17",
     added: [
       "A row of holes patterned again makes a grid: patterning a pattern (or a mirror) repeats the whole row. Tap a face of any copy, then Pattern. Before, only one hole was repeated.",

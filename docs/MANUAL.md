@@ -581,7 +581,7 @@ sketch. A sketch stays in view until every region of it is used.
 - **Section View** - cut the view (not the part) to look inside; the cut
   shows as a solid face with a thick outline. **Place Plane** on the line
   puts a construction plane where the cut is (to sketch on or split with).
-- **Measure** - distances and angles; pin a measurement to keep it.
+- **Measure** - distances and angles; pin a measurement to keep it. A round face shows its radius (a cone: both ends and its half angle), and two bodies that overlap show by how much.
 - **BIM** (under More) - **Materials**: a real material for each body, which
   gives it its mass. **Technical Sheet**: the parts list with masses and the
   materials' data. **Drawings**: sheets with views, dimensions, item numbers
