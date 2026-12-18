@@ -4,9 +4,10 @@
 // a step leaves inside a loop piles up in the engine's memory until the step ends (a cookie cutter's two rims rounded
 // at once took the engine from 100 to 358 MB in one rebuild, and broke it down in a long run). Each check here asks
 // a body for something the engine asks thousands of times a rebuild, and counts what was left waiting.
-import { drawRectangle, EdgeFinder, FaceFinder, makeBox, makeCylinder, measureArea, measureVolume, type Shape3D } from "replicad";
+import { drawRectangle, EdgeFinder, FaceFinder, getOC, makeBox, makeCylinder, measureArea, measureVolume, type Shape3D } from "replicad";
 import { hairThin } from "../src/kernel/health";
 import { plainArea, plainVolume } from "../src/kernel/ocFree";
+import { makeBSplineApproximation } from "../src/kernel/release";
 import { after, block, check, cylinder, done, extrude, near, rect, sketch, XY } from "./kit";
 import type { Feature } from "../src/doc/types";
 
@@ -128,6 +129,31 @@ await (await import("../src/kernel/engine")).regenerate([]);
   const [kept, left] = waiting(() => finders.map((f) => f.find(cube).length), ["gp_Vec"]);
   check("a cube's edges and faces picked: its 4 top edges, 4 upright ones, 3 faces named, its front and back", kept.join() === "4,4,3,2", kept);
   check("... and no direction or normal left waiting for JS to delete it", left === 0, left);
+}
+
+// ---------------------------------------------------------------- a curve fitted through points
+// (The kernel's edge maker is not handed to JS's collector at all: watched as it is made.)
+{
+  const oc = getOC() as unknown as Record<string, unknown>;
+  const Maker = oc.BRepBuilderAPI_MakeEdge as new (...a: unknown[]) => { isDeleted(): boolean };
+  const makers: { isDeleted(): boolean }[] = [];
+  const watched = function (...a: unknown[]) {
+    const m = new Maker(...a);
+    makers.push(m);
+    return m;
+  };
+  Object.setPrototypeOf(watched, Maker);
+  watched.prototype = Maker.prototype;
+  oc.BRepBuilderAPI_MakeEdge = watched;
+  let edge;
+  try {
+    edge = makeBSplineApproximation(Array.from({ length: 9 }, (_, i) => [10 * Math.cos(i / 4), 10 * Math.sin(i / 4), i]));
+  } finally {
+    oc.BRepBuilderAPI_MakeEdge = Maker;
+  }
+  const [a, b] = [edge.startPoint.toTuple(), edge.endPoint.toTuple()];
+  check("a curve fitted through nine points: from the first to the last", near(a[0], 10, 1e-6) && near(a[2], 0, 1e-6) && near(b[0], 10 * Math.cos(2), 1e-6) && near(b[2], 8, 1e-6), [a, b]);
+  check("... and the kernel's edge maker deleted once it has made it", makers.length === 1 && makers.every((m) => m.isDeleted()), makers.map((m) => m.isDeleted()));
 }
 
 done();

@@ -15,7 +15,6 @@ import {
   loft,
   makeCompound,
   makeBox,
-  makeBSplineApproximation,
   makeBezierCurve,
   makeThreePointArc,
   makeVertex,
@@ -68,7 +67,7 @@ import { healthOf, isHealthy, repairShape } from "./repair";
 export { shapeValid } from "./health";
 import { applyPlan, boundaryEdges, cachedPlan, cageParts, deleteFaces, facePieces, isClosed, selfCrossings, subdivide, type Cage } from "../freeform/cage";
 import { useSafeBooleans, withoutInternals } from "./safeBooleans";
-import { buildersFreed, useReleases } from "./release";
+import { buildersFreed, makeBSplineApproximation, useReleases } from "./release";
 import { keepVersions } from "./pastVersions";
 import { areaProperties, boxByFaces, measureArea as trueArea, measureVolume, normalOnEdge, plainArea as measureArea, quickVolume, quickVolumeSummed, roughVolume, surfaceAt, volumeProperties } from "./ocFree";
 import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceMesh } from "./meshing";

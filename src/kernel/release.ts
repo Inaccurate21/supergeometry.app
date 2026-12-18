@@ -5,7 +5,7 @@
 // before they were deleted, when the kernel's build left them whole on delete.
 // The kernel now frees what is deleted itself.)
 
-import { _1DShape, _3DShape, BoundingBox, Curve, Curve2D, EdgeFinder, Face, FaceFinder, getOC, Solid, Transformation, Vector } from "replicad";
+import { _1DShape, _3DShape, BoundingBox, Curve, Curve2D, EdgeFinder, Face, FaceFinder, getOC, makeBSplineApproximation as fitted, Solid, Transformation, Vector } from "replicad";
 import { mendFlatFaces } from "./health";
 import { boxByFaces } from "./ocFree";
 
@@ -430,11 +430,11 @@ function forgottenShapesFreed(): void {
  * shape's own and stays. (replicad's own delete of one, later, then finds nothing to do.)
  */
 const BUILDERS = ["BRepFilletAPI_MakeFillet", "BRepFilletAPI_MakeChamfer", "BRepOffsetAPI_MakeThickSolid", "BRepBuilderAPI_Sewing", "ShapeFix_Solid"];
-export function buildersFreed<T>(work: () => T): T {
+export function buildersFreed<T>(work: () => T, kinds = BUILDERS): T {
   const oc = getOC() as any;
   const made: { isDeleted(): boolean; delete(): void }[] = [];
   const was: [string, any][] = [];
-  for (const k of BUILDERS) {
+  for (const k of kinds) {
     const C = own(oc, k);
     if (typeof C !== "function") continue;
     const kept = function (...args: unknown[]) {
@@ -461,6 +461,13 @@ export function buildersFreed<T>(work: () => T): T {
     }
   }
 }
+
+/**
+ * replicad's curve fitted through points (a spline in a sketch, a path through space, a round's rim): the same edge,
+ * the kernel's edge maker deleted once it has made it. replicad's was never deleted - not even by JS's collector -
+ * and kept its curve and edge for as long as the engine ran: one more each time a sketch with a spline was rebuilt.
+ */
+export const makeBSplineApproximation: typeof fitted = (...args) => buildersFreed(() => fitted(...args), ["BRepBuilderAPI_MakeEdge"]);
 
 /**
  * A list of shapes (a boolean's inputs, a shell's open faces...) hands back, from each Append, a handle of its own to

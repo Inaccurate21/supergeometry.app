@@ -6,7 +6,6 @@ import {
   deserializeShape,
   Edge,
   getOC,
-  makeBSplineApproximation,
   makeCircle,
   makeEllipse,
   makeFace,
@@ -14,6 +13,7 @@ import {
   type Wire,
 } from "replicad";
 import type { PlaneDef, SketchEntity, Vec2, Vec3 } from "../doc/types";
+import { makeBSplineApproximation } from "./release";
 import { toPlane, toWorld } from "../geom";
 import { entityPolylines, entityPrims, evalPrim, isClosedPrim, SPLINE_PER_SPAN, splineHeightSamples, splineSpanAt, splineSpans, type Prim } from "../sketch/curves";
 import { arrangement, resolveRegion, resolveRegions, type Arrangement, type Loop, type LoopRef, type Piece, type Region, type RegionRef } from "../sketch/regions";
