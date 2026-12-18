@@ -99,6 +99,11 @@ export interface EdgeRef {
   steps?: string[];
   /** Which faces of those steps it lies between (their curves, see FaceRef; sorted). */
   curves?: string[];
+  /**
+   * Gone for good: an edge of a letter whose text was changed to another letter there. (The new letter's faces have
+   * the old one's names, and its edges were taken for the old ones: some rounded twice, some not at all, no word.)
+   */
+  gone?: boolean;
 }
 
 

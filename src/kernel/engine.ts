@@ -10988,6 +10988,8 @@ function withPieces(body: Shape3D, refs: EdgeRef[], found: (Edge | null)[], edge
 }
 
 function resolveEdge(body: Shape3D, ref: EdgeRef, rounding = false): Edge {
+  // (An edge of a letter changed to another: see EdgeRef.gone.)
+  if (ref.gone) throw new Error(EDGE_GONE);
   const size = ref.length || 1;
   // (Saved directions are of unit length; one that isn't - written by hand, or by a
   // script from a curve's raw tangent - made the likeness below go negative: any edge fitted.)

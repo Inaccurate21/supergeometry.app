@@ -61,7 +61,7 @@ import {
   uid,
 } from "../sketch/edit";
 import { FONTS, hasFont, importFont, textEntities, textItemEntities } from "../sketch/text";
-import { curvesOfText, followText, similarOf, textMoved, textOfCurve, textsAfter } from "../sketch/textItems";
+import { curvesOfText, followText, similarOf, textCurveId, textMoved, textOfCurve, textsAfter } from "../sketch/textItems";
 import type { TextAlign } from "../sketch/textLayout";
 import { DragTyping } from "./dragTyping";
 import { DimWidget } from "./annotate";
@@ -6259,7 +6259,10 @@ export class SketchTool implements Tool {
     this.clearSelection();
     this.setKind("text");
     const steps = new Map<string, string>();
-    for (const f of this.app.store.features) if (f.id !== this.sketchId && JSON.stringify(f).includes(this.sketchId)) steps.set(f.id, JSON.stringify(f));
+    // (With the rounds and bevels on its letters' edges: each change of the words marks those of letters no longer
+    // there from them as they were, not from the last change.)
+    const letters = textCurveId(item.id, "");
+    for (const f of this.app.store.features) if (f.id !== this.sketchId && (JSON.stringify(f).includes(this.sketchId) || ((f.type === "fillet" || f.type === "chamfer") && JSON.stringify(f).includes(letters)))) steps.set(f.id, JSON.stringify(f));
     this.textEdit = { item, curves: this.app.sketchCurves(this.sketchId), steps, seq: 0 };
     this.text = item.text;
     this.textAngle = item.angle;

@@ -306,5 +306,35 @@ export function followText(features: Feature[], sketch: string, was: SketchEntit
       if (next) ((p.regions = next), (any = true));
     });
   }
+  // Rounds and bevels on edges of a letter that is now another letter (AB made XB: the X where the A was), or no
+  // longer there: those edges are gone, and the step says how many. The new letter's faces are named as the old
+  // one's were, and its edges were taken for the old ones without a word: some rounded, some twice, some not at all.
+  // (A letter that is still the same shape, moved or made bigger with the rest, keeps its edges.)
+  const mine = (es: SketchEntity[], l: number) => es.filter((e) => textIdOf(e.id) === textId && letterOf(e.id) === l);
+  const changed = new Map<number, boolean>();
+  const isChanged = (l: number): boolean => {
+    if (!changed.has(l)) {
+      const a = mine(was, l);
+      const b = mine(now, l);
+      changed.set(l, !!a.length && (!b.length || similarOf(a, b) === null));
+    }
+    return changed.get(l)!;
+  };
+  const prefix = textCurveId(textId, "");
+  for (const f of features) {
+    if ((f.type !== "fillet" && f.type !== "chamfer") || !Array.isArray(f.edges)) continue;
+    for (const r of f.edges) {
+      if (r.gone || !r.curves?.length) continue;
+      // (A face's own curve, "<step>|tx-<text>-<letter>-<n>:<k>"; an extrusion's end, named by a curve near its
+      // middle, is not the letter's.)
+      const hit = r.curves.some((c) => {
+        const name = c.slice(c.indexOf("|") + 1);
+        if (!name.startsWith(prefix)) return false;
+        const l = letterOf(name.split(":")[0]);
+        return Number.isInteger(l) && isChanged(l);
+      });
+      if (hit) ((r.gone = true), (any = true));
+    }
+  }
   return any;
 }

@@ -248,4 +248,52 @@ const vol = async (es: SketchEntity[], f: Feature): Promise<{ v: number; err?: s
   check("the first copy's letters picked: the same letters of the first copy", !v1.err && near(v1.v, want1 * H, want1 * H * 1.5e-2), [v1, want1 * H]);
 }
 
+{
+  // Raised letters with their top edges bevelled, then the words changed: the letters that stay keep their bevel,
+  // a letter that is now another one is not bevelled by guess, and a note says how many edges are gone.
+  const H3 = 3;
+  const D = 0.15;
+  const build = (es: SketchEntity[], words: string) => [{ ...sketch("s", XY(), es), texts: [item(words)] } as Feature, withRefs("E", letters(es), H3)];
+  type Built = Awaited<ReturnType<typeof after>>;
+  // (The top edges of the letters `keep` says, by their place among the characters.)
+  const tops = (r: Built["r"], keep: (l: number) => boolean = () => true) =>
+    r.bodies.flatMap((b) =>
+      b.edges
+        .filter((e) => Math.abs(e.mid[2] - H3) < 1e-6 && e.curves?.some((c) => /\|tx-t1-\d+-/.test(c) && keep(Number(/\|tx-t1-(\d+)-/.exec(c)![1]))))
+        .map((e) => ({ body: b.id, mid: e.mid, dir: e.dir, length: e.length, curves: e.curves, steps: e.steps })),
+    );
+  const bevelled = async (words: string, keep?: (l: number) => boolean) => {
+    const es = made(item(words));
+    const fs = build(es, words);
+    const plain = await after(fs, "E");
+    const C = { id: "C", name: "C", type: "chamfer", radius: D, edges: tops(plain.r, keep) } as unknown as Feature;
+    const done = await after([...fs, C], "E");
+    return { es, fs: [...fs, C], plain: volume(plain.body), done: volume(done.body), r: done.r, edges: (C as unknown as { edges: unknown[] }).edges.length };
+  };
+  const ab = await bevelled("AB");
+  check("AB bevelled, every top edge", ab.r.errors.length === 0 && ab.edges === 24 && ab.done < ab.plain - 0.5, [ab.r.errors, ab.edges, ab.plain, ab.done]);
+  const marked = (fs: Feature[]) => (fs[2] as unknown as { edges: { gone?: boolean; curves?: string[] }[] }).edges.filter((e) => e.gone);
+  for (const [w, kept] of [["XB", [1]], ["ABC", [0, 1]], ["A", [0]]] as const) {
+    const now = made(item(w));
+    const fs = structuredClone(ab.fs);
+    followText(fs, "s", ab.es, now, "t1");
+    (fs[0] as { entities: SketchEntity[] }).entities = now;
+    const got = await after(fs, "E");
+    // The same words made afresh, the letters that stayed bevelled.
+    const fresh = await bevelled(w, (l) => (kept as readonly number[]).includes(l));
+    const gone = marked(fs);
+    const same = got.errors.length === 0 && near(volume(got.body), fresh.done, fresh.done * 1e-6);
+    if (w === "XB") {
+      check("AB made XB: the B keeps its bevel, the X is not bevelled by guess", same && fresh.done < fresh.plain - 0.2, [volume(got.body), fresh.done, fresh.plain, got.errors]);
+      check("AB made XB: a note says how many edges are gone", gone.length === 11 && (got.r.notes ?? []).some((n) => n.message.startsWith(`11 of the 24 edges`)), [gone.length, got.r.notes]);
+    } else if (w === "ABC") check("AB made ABC: both letters keep their bevel, nothing gone", same && gone.length === 0, [volume(got.body), fresh.done, gone.length]);
+    else check("AB made A: the A keeps its bevel, only the B's edges are gone", same && gone.length === 13 && gone.every((e) => e.curves!.some((c) => c.includes("|tx-t1-1-"))), [volume(got.body), fresh.done, gone.length]);
+  }
+  // The words moved and made bigger: the same letters, every edge kept.
+  const big = made(item("AB", { size: 12, at: [5, 3] }));
+  const fsB = structuredClone(ab.fs);
+  followText(fsB, "s", ab.es, big, "t1");
+  check("the words moved and made bigger: no edge marked gone", marked(fsB).length === 0);
+}
+
 done();
