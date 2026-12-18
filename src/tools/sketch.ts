@@ -5268,6 +5268,9 @@ export class SketchTool implements Tool {
       this.updatePanel();
       return false;
     }
+    // (A corner just rounded, its radius still showing: that round is what the undo takes back. The one before it went
+    // too, and Redo brought back only that one.)
+    if (this.filletEdit) return this.cancelFillet(), true;
     if (!this.pts.length || this.kind === "line") return false;
     // (A text open again: the undo closes its window, everything as it was.)
     if (this.textEdit) return this.setKind("select"), true;

@@ -758,6 +758,32 @@ for (const [variant, name] of [["fillet-round", "Fillet"], ["fillet-chamfer", "C
   A.toolItem("select").run();
 }
 
+// Two corners rounded by taps, the second's radius still showing, then Undo: only the second round goes; Undo again
+// takes the first. (Both went at once, and Redo brought back only the first.)
+{
+  const A = await outline();
+  A.toolItem("fillet-round").run();
+  A.type("Radius", 2);
+  A.click(20, 0);
+  await A.settle();
+  A.click(20, 10);
+  await A.settle();
+  const arcs = () => sketchOf(A).entities.filter((e: any) => e.kind === "arc").length;
+  check("two corners tapped: two rounds", arcs() === 2, arcs());
+  A.undo();
+  await A.settle();
+  check("... Undo: the second round goes, the first stays", arcs() === 1 && (A.store as any).redoStack.length === 0, [arcs(), (A.store as any).redoStack.length]);
+  A.click(-40, -40);
+  await A.settle();
+  check("... a tap on empty space then: still the one round, nothing to undo added", arcs() === 1 && sketchOf(A).log.at(-1)?.op === "Fillet" && sketchOf(A).log.at(-1)?.n === 1, sketchOf(A).log.at(-1));
+  A.undo();
+  await A.settle();
+  check("... Undo again: no round left", arcs() === 0, arcs());
+  A.redo();
+  await A.settle();
+  check("... Redo: the first round back", arcs() === 1, arcs());
+}
+
 // A rectangle drawn 40 x 20 with its width typed as a variable, then two corners rounded: the sizes stay (as how far
 // its opposite sides are apart) and still drive it, and it stays a rectangle. (They went with the rectangle.)
 {
