@@ -14084,7 +14084,15 @@ function blendFlaw(body: Shape3D, made: Shape3D, most: number | null = null, sho
  * every boolean on that body then failed, saying the bodies did not overlap. Only faces near the picked edges are
  * looked at, each new face against those beside it.
  */
+const crossingsSeen = new WeakMap<Shape3D, boolean>();
 function crossesItself(result: Shape3D, body: Shape3D, edges: Edge[], r: number): boolean {
+  // (A result is asked about more than once - each check of it, and again when it is turned down: looked at once.)
+  let known = crossingsSeen.get(result);
+  if (known === undefined) crossingsSeen.set(result, (known = crossesItselfNow(result, body, edges, r)));
+  return known;
+}
+
+function crossesItselfNow(result: Shape3D, body: Shape3D, edges: Edge[], r: number): boolean {
   if (edges.length > 64) return false;
   const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
   const reach = 2 * r + sizeOf(body) * 1e-6;
