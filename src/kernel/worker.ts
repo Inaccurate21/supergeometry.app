@@ -5,6 +5,7 @@
 import oneUrl from "replicad-opencascadejs/wasm?url";
 import manyUrl from "replicad-opencascadejs/multi/wasm?url";
 import { setOC } from "replicad";
+import { threadsToUse } from "./cores";
 import { askStop, bodyHealth, bodyProperties, bodySizes, commonVolume, projectViews, errorText, exportBodies, KernelFault, rebuildBegins, rebuildEnds, regenerate, resetKernel, setOnStep, Stopped, withFreshKernel } from "./engine";
 import { keepVersionsWithin } from "./pastVersions";
 import type { BodyMesh, Envelope, Request, Response } from "./protocol";
@@ -23,21 +24,6 @@ const FRESH_ENGINE_MB = 1200;
 let builds = 0;
 
 /** OpenCascade loaded afresh (at the start, and after it broke down: its memory can't be trusted then). */
-/**
- * How many threads the engine may use: up to four where the page may share memory between threads (the site says so
- * with its headers, and not every browser takes them) and the device has the cores and, where it says, the memory.
- * One: the engine that runs on a single thread, as before. (Four is all the engine's own parallel work makes use
- * of: more threads cost memory and gained no time.)
- */
-const MOST_THREADS = 4;
-function threadsToUse(): number {
-  const scope = self as unknown as { crossOriginIsolated?: boolean };
-  if (!scope.crossOriginIsolated || typeof SharedArrayBuffer === "undefined") return 1;
-  const cores = navigator.hardwareConcurrency || 1;
-  const memoryGB = (navigator as { deviceMemory?: number }).deviceMemory;
-  if (cores < 4 || (memoryGB !== undefined && memoryGB < 4)) return 1;
-  return Math.min(MOST_THREADS, cores);
-}
 let threads = threadsToUse();
 /** The threads the loaded engine started (it starts as many as it is told the device has cores): stopped when another engine is loaded. */
 let helpers: Worker[] = [];
@@ -113,6 +99,7 @@ async function handle(e: MessageEvent<Envelope<Request>>): Promise<void> {
   try {
     switch (msg.type) {
       case "init":
+        if (msg.threads !== undefined) threads = threadsToUse(msg.threads);
         await load();
         reply({ type: "ready" });
         break;

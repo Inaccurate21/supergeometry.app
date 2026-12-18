@@ -1,4 +1,5 @@
 import type { Feature, Vec3 } from "../doc/types";
+import { threadsAsked } from "./cores";
 import type { BodyHealth, BodyMesh, BodyProps, ProjectedView, ViewSpec, Envelope, ExportFormat, RegenResult, Request, Response } from "./protocol";
 import { isTouchDevice } from "../device";
 
@@ -172,7 +173,7 @@ export class KernelClient {
     this.worker.onmessage = this.handler;
     this.watchDeath(this.worker);
     const worker = this.worker;
-    this.ready = this.call({ type: "init" }).then((r) => {
+    this.ready = this.call({ type: "init", threads: threadsAsked() }).then((r) => {
       if (r.type === "error") throw new Error(r.message);
       this.up.add(worker);
       this.deadStarts = 0;
@@ -237,7 +238,7 @@ export class KernelClient {
       });
     const { features, saved } = this.last;
     (async () => {
-      if ((await ask({ type: "init" })).type !== "ready") throw new Error("init");
+      if ((await ask({ type: "init", threads: threadsAsked() })).type !== "ready") throw new Error("init");
       const got = new Map<number, BodyMesh>();
       const regen = async (fs: Feature[], asSaved: boolean) => {
         const refuse = this.refuseFor(fs);

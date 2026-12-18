@@ -19,6 +19,7 @@ export const UPDATES: Update[] = [
   {
     date: "2026-12-18",
     added: [
+      "Big models rebuild about a third faster: the geometry engine now shares its work between up to four processor cores where the browser and the device allow it. Results are the same as before. On a browser that does not allow it, or a device with few cores or little memory, the engine runs as it always did.",
       "Sketch text can be turned and opened again. The Text window has an Angle box; tap a text's outline, or its line in History, and the window opens filled in, to change the words, font, size, angle or place. What was extruded or cut from the text follows.",
       "A text is moved as one piece: press and drag a letter, or use Move, Rotate, Scale and the sketch patterns. A plate round the letters stays whole when the words change, and a row of text made by a pattern changes with it. Changing raised words keeps the bevels of the letters that stay.",
       "Thread has a Clearance box, so a printed bolt turns in a printed nut. The round face is turned down by it first (a hole is bored out), and the next thread starts with the clearance typed last. 0.1 to 0.2 mm on each part suits most printers.",

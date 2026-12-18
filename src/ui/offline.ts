@@ -6,6 +6,7 @@
 
 import { settings } from "../settings";
 import { loadedBuild } from "./update";
+import { threadsAsked, threadsToUse } from "../kernel/cores";
 
 type Paint = (state: string) => void;
 
@@ -95,7 +96,8 @@ export class Offline {
       const done = new Promise<boolean>((r) => this.waiters.push(r));
       this.progress = "0%";
       this.repaint();
-      worker.postMessage({ type: "download", fresh, keep: loadedBuild() });
+      // (Only the engine file this device runs is kept: each is some 23 MB.)
+      worker.postMessage({ type: "download", fresh, keep: loadedBuild(), skip: threadsToUse(threadsAsked()) > 1 ? "replicad_single" : "replicad_multi" });
       return await done;
     } catch {
       this.progress = "";

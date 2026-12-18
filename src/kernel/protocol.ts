@@ -188,7 +188,7 @@ export interface ProjectedView {
 export type ExportFormat = "stl" | "step" | "mesh";
 
 export type Request =
-  | { type: "init" }
+  | { type: "init"; threads?: number }
   // (`refuse`: steps that broke an engine down before, as they are now - refused with words, not tried again.)
   // (`stuck`: those of them refused for never coming back - see the engine's STUCK_TEXT.)
   // (`keep`: the room the engine's kept versions have - see the engine's pastVersions.ts: where the page puts a
