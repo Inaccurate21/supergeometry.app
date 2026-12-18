@@ -4,7 +4,7 @@
 // a step leaves inside a loop piles up in the engine's memory until the step ends (a cookie cutter's two rims rounded
 // at once took the engine from 100 to 358 MB in one rebuild, and broke it down in a long run). Each check here asks
 // a body for something the engine asks thousands of times a rebuild, and counts what was left waiting.
-import { makeBox, makeCylinder, measureArea, measureVolume, type Shape3D } from "replicad";
+import { drawRectangle, makeBox, makeCylinder, measureArea, measureVolume, type Shape3D } from "replicad";
 import { hairThin } from "../src/kernel/health";
 import { plainArea, plainVolume } from "../src/kernel/ocFree";
 import { after, block, check, cylinder, done, extrude, near, rect, sketch, XY } from "./kit";
@@ -106,6 +106,17 @@ await (await import("../src/kernel/engine")).regenerate([]);
   const [built, leftT] = await waitingFor(() => after(squareTaper, "T"), BUILDERS);
   // (A square frustum: h/3 (A + a + sqrt(A a)), 10 x 10 to 5 x 5.)
   check("a square extruded 10 with its far end half the size: the frustum, and no builder left waiting", !built.err && near(measureVolume(built.body!), (10 / 3) * (100 + 25 + 50), 1e-6) && leftT === 0, [built.err, built.body && measureVolume(built.body), leftT]);
+}
+
+// ---------------------------------------------------------------- distances between curves in a flat drawing
+// (A wrap's outline is cut from others as flat curves; the cut measures between each pair.)
+{
+  const sides = (drawRectangle(10, 5) as unknown as { blueprint: { curves: { distanceFromPoint(p: number[]): number; distanceFromCurve(c: unknown): number; firstPoint: number[]; lastPoint: number[] }[] } }).blueprint.curves;
+  const [d, left] = waiting(() => [Math.min(...sides.map((c) => c.distanceFromPoint([0, 10]))), Math.min(...sides.slice(1).map((c) => sides[0].distanceFromCurve(c))), Math.max(...sides.slice(1).map((c) => sides[0].distanceFromCurve(c)))], ["gp_Pnt2d", "Geom2dAPI_ProjectPointOnCurve", "Geom2dAPI_ExtremaCurveCurve"]);
+  // (The point 7.5 above the top side; a side touches the two beside it and is 5 or 10 from the one across.)
+  const across = sides[0].firstPoint[0] === sides[0].lastPoint[0] ? 10 : 5;
+  check("a 10 x 5 rectangle drawn flat: a point 7.5 above it, a side touching its neighbours and the far side across", near(d[0], 7.5, 1e-9) && near(d[1], 0, 1e-9) && near(d[2], across, 1e-9), d);
+  check("... and nothing of the kernel's left waiting for JS to delete it", left === 0, left);
 }
 
 done();

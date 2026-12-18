@@ -5,7 +5,7 @@
 // before they were deleted, when the kernel's build left them whole on delete.
 // The kernel now frees what is deleted itself.)
 
-import { _1DShape, _3DShape, BoundingBox, Curve, Face, getOC, Solid, Transformation, Vector } from "replicad";
+import { _1DShape, _3DShape, BoundingBox, Curve, Curve2D, Face, getOC, Solid, Transformation, Vector } from "replicad";
 import { mendFlatFaces } from "./health";
 import { boxByFaces } from "./ocFree";
 
@@ -52,7 +52,7 @@ export function useReleases(): void {
   useBoxes();
   // (Each of these frees sooner what would otherwise stay, or mends what the kernel's copier leaves out: one that
   // cannot be put in place, on some other kernel build, leaves the engine working as it did without it.)
-  for (const use of [listsKeepNothing, forgottenShapesFreed, pointsKeepNothing, copiesMended]) {
+  for (const use of [listsKeepNothing, forgottenShapesFreed, pointsKeepNothing, flatDistancesKeepNothing, copiesMended]) {
     try {
       use();
     } catch {
@@ -265,6 +265,51 @@ function pointsKeepNothing(): void {
       surface.delete();
       point.delete();
     }
+  };
+}
+
+/**
+ * How far a point or another curve is from a curve in a drawing (replicad's flat shapes, cut from one another where
+ * a wrap lays its outline round a face): the same numbers, the kernel's point and projection deleted as soon as they
+ * are read. replicad's left them for JS to delete whenever it got round to it, a few for every pair of curves the
+ * cut compared.
+ */
+let flatDone = false;
+function flatDistancesKeepNothing(): void {
+  if (flatDone) return;
+  flatDone = true;
+  const C = Curve2D.prototype as any;
+  const apart = ([x0, y0]: number[], [x1, y1]: number[]) => Math.sqrt((x0 - x1) ** 2 + (y0 - y1) ** 2);
+  C.distanceFromPoint = function (this: any, point: number[]) {
+    const oc = getOC() as any;
+    const p = new oc.gp_Pnt2d(point[0], point[1]);
+    let projector: any = null;
+    try {
+      projector = new oc.Geom2dAPI_ProjectPointOnCurve(p, this.wrapped);
+      let d = Infinity;
+      try {
+        d = projector.LowerDistance();
+      } catch {
+        d = Infinity;
+      }
+      return Math.min(d, apart(point, this.firstPoint), apart(point, this.lastPoint));
+    } finally {
+      projector?.delete();
+      p.delete();
+    }
+  };
+  C.distanceFromCurve = function (this: any, curve: any) {
+    const oc = getOC() as any;
+    const projector = new oc.Geom2dAPI_ExtremaCurveCurve(this.wrapped, curve.wrapped, this.firstParameter, this.lastParameter, curve.firstParameter, curve.lastParameter);
+    let d = Infinity;
+    try {
+      d = projector.LowerDistance();
+    } catch {
+      d = Infinity;
+    } finally {
+      projector.delete();
+    }
+    return Math.min(d, this.distanceFromPoint(curve.firstPoint), this.distanceFromPoint(curve.lastPoint), curve.distanceFromPoint(this.firstPoint), curve.distanceFromPoint(this.lastPoint));
   };
 }
 
