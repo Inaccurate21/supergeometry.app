@@ -14368,16 +14368,18 @@ function crossesItselfNow(result: Shape3D, body: Shape3D, edges: Edge[], r: numb
   const lo: Vec3 = [Infinity, Infinity, Infinity];
   const hi: Vec3 = [-Infinity, -Infinity, -Infinity];
   for (const e of edges) {
-    const [a, b] = e.boundingBox.bounds as [Vec3, Vec3];
+    const [a, b] = boxOf(e);
     for (let k = 0; k < 3; k++) {
       lo[k] = Math.min(lo[k], a[k] - reach);
       hi[k] = Math.max(hi[k], b[k] + reach);
     }
   }
   const tol = Math.max(1e-7, sizeOf(body) * 1e-8);
-  const near = result.faces
-    .map((fc) => ({ fc, box: fc.boundingBox.bounds as [Vec3, Vec3] }))
-    .filter(({ box: [a, b] }) => [0, 1, 2].every((k) => a[k] <= hi[k] && b[k] >= lo[k]));
+  const inside = ([a, b]: [Vec3, Vec3]) => [0, 1, 2].every((k) => a[k] <= hi[k] && b[k] >= lo[k]);
+  // (Each face's quick box first, which holds it; its exact box only where that one is near - the exact box of a
+  // spline face took milliseconds.)
+  let near = result.faces.map((fc) => ({ fc, box: quickBoxOf(fc) })).filter(({ box }) => inside(box));
+  if (near.length > 400) near = near.filter(({ fc }) => inside(boxOf(fc)));
   if (near.length > 400) return false;
   const old = new Map<number, Face[]>();
   for (const o of body.faces) old.set(o.hashCode, [...(old.get(o.hashCode) ?? []), o]);
@@ -14391,21 +14393,550 @@ function crossesItselfNow(result: Shape3D, body: Shape3D, edges: Edge[], r: numb
   };
   const shareCorner = (a: Face, b: Face) => cornersOf(a).some((p) => cornersOf(b).some((q) => dist(p, q) < Math.max(tol * 10, 1e-6)));
   const overlap = (a: [Vec3, Vec3], b: [Vec3, Vec3]) => [0, 1, 2].every((k) => a[0][k] <= b[1][k] + tol && a[1][k] >= b[0][k] - tol);
+  // (The new faces on a face of the body - told by their surface, still that face's - and the face each is on.)
+  const under = new Map<Face, Face>();
+  for (const m of made) {
+    const o = oldFaceUnder(m.fc, body, tol);
+    if (o) under.set(m.fc, o);
+  }
+  // (A round lies within its reach of the run of picked edges it follows: a face of the body farther than that from
+  // each of those edges - as it was, or cut back - can't be touched by it, nor a round along another run that far
+  // away. Not measured: rounding one edge of a square tube swept along a curve measured the round against the
+  // tube's inside faces, 2 mm away, at a tenth of a second a pair.)
+  const reach2 = reachesOf(body, edges, r);
+  const runOf = edgeRuns(edges, Math.max(tol * 10, 1e-6));
+  // (A face the round only cut back keeps the rest of its outline: each new edge of it within reach of a picked edge,
+  // or a piece of an edge it had. It lies where the face lay, which touched no face it shares no corner with. One
+  // whose outline changed farther away - a result that ran wild - is measured as any face the round made.)
+  const oldEdges = new Map<number, Edge[]>();
+  const oldList = body.edges;
+  for (const x of oldList) oldEdges.set(x.hashCode, [...(oldEdges.get(x.hashCode) ?? []), x]);
+  const cutBack = new Set<Face>();
+  for (const [fc] of under) {
+    const fresh = fc.edges.filter((x) => !oldEdges.get(x.hashCode)?.some((y) => y.isSame(x)));
+    if (fresh.every((x) => {
+      const [a, b] = boxOf(x);
+      if (edges.some((e, k) => {
+        const [c, d] = boxOf(e);
+        return [0, 1, 2].every((i) => a[i] >= c[i] - reach2[k] && b[i] <= d[i] + reach2[k]);
+      })) return true;
+      // (Or a piece of an edge it had: every point along it on that edge.)
+      const pts = [0, 0.25, 0.5, 0.75, 1].map((t) => P(x.pointAt(t)));
+      return oldList.some((y) => {
+        const [c, d] = boxOf(y);
+        return [0, 1, 2].every((i) => a[i] >= c[i] - tol * 10 && b[i] <= d[i] + tol * 10) && pts.every((q) => pointToEdge(q, y) < tol * 10);
+      });
+    })) cutBack.add(fc);
+  }
+  const runsSeen = new Map<Face, number[]>();
+  const runsOf = (m: Face): number[] => {
+    let list = runsSeen.get(m);
+    if (!list) {
+      const set = new Set<number>();
+      for (const v of cornersOf(m))
+        edges.forEach((e, k) => {
+          if (set.has(runOf[k])) return;
+          const [a, b] = boxOf(e);
+          const D = reach2[k] * 1.01;
+          if ([0, 1, 2].every((i) => v[i] >= a[i] - D && v[i] <= b[i] + D) && pointToEdge(v, e) <= D) set.add(runOf[k]);
+        });
+      list = set.size ? [...set] : [...new Set(runOf)];
+      runsSeen.set(m, list);
+    }
+    return list;
+  };
+  const edgesIn = (runs: number[]) => edges.flatMap((_, k) => (runs.includes(runOf[k]) ? [k] : []));
+  const beyond = new Map<Face, boolean[]>();
+  const edgeBeyond = (k: number, o: Face) => {
+    let row = beyond.get(o);
+    if (!row) beyond.set(o, (row = []));
+    return (row[k] ??= beyondReach(o, edges[k], reach2[k]));
+  };
+  const apart = (m: Face, o: Face): boolean => {
+    const mine = runsOf(m);
+    const oldO = cutBack.has(o) ? under.get(o)! : made.some((x) => x.fc === o) ? null : o;
+    if (oldO) return edgesIn(mine).every((k) => edgeBeyond(k, oldO));
+    if (under.has(o)) return false;
+    const theirs = runsOf(o);
+    if (theirs.some((x) => mine.includes(x))) return false;
+    return edgesIn(mine).every((k) => edgesIn(theirs).every((j) => edgesApartBy(edges[k], edges[j]) > reach2[k] + reach2[j] || beyondReach(edges[j], edges[k], reach2[k] + reach2[j])));
+  };
+  const spline = (f: Face) => f.geomType === "BSPLINE_SURFACE" || f.geomType === "BEZIER_SURFACE";
   for (const m of made)
     for (const o of near) {
       if (o.fc === m.fc || (made.includes(o) && made.indexOf(o) < made.indexOf(m))) continue;
       if (!overlap(m.box, o.box) || shareCorner(m.fc, o.fc)) continue;
-      // (Two plain faces - flat, round, coned, a ball's or a ring's - whose section is empty don't meet: not measured.
-      // The kernel's distance between two such faces took 10 to 25 ms, and a bevel round a cable reel's rims asked it
-      // for 50 pairs of round faces 7 mm apart whose boxes overlap - 0.6 s for a bevel that had taken 0.03. Their
-      // section takes half a millisecond. Between spline faces the section is the slower: they are measured.)
-      if (analyticFace(m.fc) && analyticFace(o.fc) && !facesMeet(m.fc, o.fc)) continue;
+      // (Two faces each as it was or only cut back near the edges: parts of faces of the body, which did not meet.)
+      if (cutBack.has(m.fc) && (cutBack.has(o.fc) || !made.includes(o))) continue;
+      if ((!under.has(m.fc) || cutBack.has(m.fc)) && apart(m.fc, o.fc)) continue;
+      // (A spline face lies inside the hulls of its control points, span by span: wholly to one side of a flat face's
+      // plane, or its hulls clear of the other face's box or hulls, it doesn't meet it. Measured, a round on a tube
+      // swept along a curve against the tube's other faces took a tenth to a quarter of a second a pair.)
+      if (spline(m.fc) && o.fc.geomType === "PLANE" && besidePlane(m.fc, o.fc, tol)) continue;
+      if (spline(m.fc) && !spline(o.fc) && hullsApart(m.fc, o.fc, tol)) continue;
+      // (Two faces not both splines whose section is empty don't meet: not measured. The kernel's distance between
+      // two such faces took 10 to 25 ms, and a bevel round a cable reel's rims asked it for 50 pairs of round faces 7
+      // mm apart whose boxes overlap - 0.6 s for a bevel that had taken 0.03. Their section takes a millisecond or
+      // two. Between spline faces the section is the slower: they are measured.)
+      if (!(spline(m.fc) && spline(o.fc)) && !facesMeet(m.fc, o.fc)) continue;
+      if (spline(m.fc) && spline(o.fc) && hullsApart(m.fc, o.fc, tol)) continue;
       if (distanceBetween(m.fc, o.fc) < tol) return true;
     }
   return false;
 }
 
-const analyticFace = (f: Face): boolean => ["PLANE", "CYLINDRE", "CONE", "SPHERE", "TORUS"].includes(f.geomType);
+/** A face's or edge's exact box, found once for it. */
+const boxesSeen = new WeakMap<object, [Vec3, Vec3]>();
+function boxOf(s: Face | Edge): [Vec3, Vec3] {
+  let box = boxesSeen.get(s);
+  if (!box) {
+    const bb = s.boundingBox;
+    box = bb.bounds as [Vec3, Vec3];
+    (bb as unknown as { delete?(): void }).delete?.();
+    boxesSeen.set(s, box);
+  }
+  return box;
+}
+
+/** A box that holds a face, quickly found (from its surface's control points where it has them): no tighter than that. */
+function quickBoxOf(fc: Face): [Vec3, Vec3] {
+  const oc = getOC();
+  const box = new oc.Bnd_Box();
+  try {
+    oc.BRepBndLib.Add(fc.wrapped, box, false);
+    if (box.IsVoid()) return boxOf(fc);
+    const [a, b] = [box.CornerMin(), box.CornerMax()];
+    const got: [Vec3, Vec3] = [
+      [a.X(), a.Y(), a.Z()],
+      [b.X(), b.Y(), b.Z()],
+    ];
+    a.delete();
+    b.delete();
+    return got;
+  } finally {
+    box.delete();
+  }
+}
+
+/** How far a point is from a face's whole (untrimmed) surface; NaN where it can't be told. */
+function offOwnSurface(f: Face, q: Vec3): number {
+  const oc = getOC();
+  const pt = new oc.gp_Pnt(q[0], q[1], q[2]);
+  try {
+    const proj = new oc.GeomAPI_ProjectPointOnSurf(pt, oc.BRep_Tool.Surface(f.wrapped), oc.Extrema_ExtAlgo.Extrema_ExtAlgo_Grad);
+    try {
+      return proj.NbPoints() ? proj.LowerDistance() : NaN;
+    } finally {
+      proj.delete();
+    }
+  } catch {
+    return NaN;
+  } finally {
+    pt.delete();
+  }
+}
+
+/**
+ * The face of the body a face of a round's result lies on (one the round cut back, not one it made): three points
+ * spread over it all on that face's surface. Null where there is none or it can't be told.
+ */
+function oldFaceUnder(fc: Face, body: Shape3D, tol: number): Face | null {
+  try {
+    const [a, b] = quickBoxOf(fc);
+    const pts = [surfaceAt(fc, 0.5, 0.5).p, surfaceAt(fc, 0.2, 0.7).p, surfaceAt(fc, 0.8, 0.3).p] as Vec3[];
+    const on = Math.max(tol, 1e-7);
+    for (const o of besideTable(body).faces) {
+      if (o.geomType !== fc.geomType) continue;
+      const [c, d] = boxOf(o);
+      if (![0, 1, 2].every((k) => a[k] <= d[k] + on && b[k] >= c[k] - on)) continue;
+      // (Two spline surfaces: the same control points, or not the same surface - no need to measure.)
+      if (fc.geomType === "BSPLINE_SURFACE") {
+        if (samePoles(fc, o, on)) return o;
+        continue;
+      }
+      if (pts.every((p) => offOwnSurface(o, p) < on)) return o;
+    }
+  } catch (err) {
+    if (isFault(err)) throw err;
+  }
+  return null;
+}
+
+/** Whether two spline faces' surfaces have the same control points (their count, and a grid of them spread over all). */
+function samePoles(a: Face, b: Face, tol: number): boolean {
+  const oc = getOC();
+  const [s, t]: any[] = [oc.BRep_Tool.Surface(a.wrapped), oc.BRep_Tool.Surface(b.wrapped)];
+  const [nu, nv] = [s.NbUPoles(), s.NbVPoles()];
+  if (nu !== t.NbUPoles() || nv !== t.NbVPoles() || s.UDegree() !== t.UDegree() || s.VDegree() !== t.VDegree()) return false;
+  const spread = (n: number) => [...new Set(Array.from({ length: Math.min(n, 9) }, (_, k) => 1 + Math.round(((n - 1) * k) / Math.max(1, Math.min(n, 9) - 1))))];
+  for (const i of spread(nu))
+    for (const j of spread(nv)) {
+      const [g, h] = [s.Pole(i, j), t.Pole(i, j)];
+      const d = Math.hypot(g.X() - h.X(), g.Y() - h.Y(), g.Z() - h.Z());
+      g.delete();
+      h.delete();
+      if (!(d < tol)) return false;
+    }
+  return true;
+}
+
+/** Which run of edges joined end to end each picked edge belongs to (a number per edge). */
+function edgeRuns(edges: Edge[], tol: number): number[] {
+  const run = edges.map((_, k) => k);
+  const top = (k: number): number => (run[k] === k ? k : (run[k] = top(run[k])));
+  const ends = edges.map((e) => [e.startPoint.toTuple() as Vec3, e.endPoint.toTuple() as Vec3]);
+  for (let a = 0; a < edges.length; a++)
+    for (let b = a + 1; b < edges.length; b++)
+      if (ends[a].some((p) => ends[b].some((q) => dist(p, q) < tol))) run[top(a)] = top(b);
+  return run.map((_, k) => top(k));
+}
+
+/**
+ * How far from each picked edge a round (or bevel) of radius r can reach, doubled to be sure: where the contact
+ * lines run, r on a square corner, more where the faces meet at a sharper corner (r times the tangent of half the
+ * turn between them). Read at a few points along the edge, the largest.
+ */
+function reachesOf(body: Shape3D, edges: Edge[], r: number): number[] {
+  const sharpest = Math.tan((Math.PI * 0.9) / 2);
+  return edges.map((e) => {
+    try {
+      const two = facesBeside(body, e);
+      if (two.length !== 2) return 2 * r * sharpest;
+      let most = 1;
+      for (const t of [0.1, 0.5, 0.9]) {
+        const [n1, n2] = two.map((fc) => (normalOnEdge(fc, e, t) as Vec3 | null) ?? norm(fc.normalAt(e.pointAt(t)).toTuple() as Vec3));
+        const turn = Math.acos(Math.max(-1, Math.min(1, dot(n1, n2))));
+        most = Math.max(most, Math.tan(Math.min(turn, Math.PI * 0.9) / 2));
+      }
+      return 2 * r * most;
+    } catch (err) {
+      if (isFault(err)) throw err;
+      return 2 * r * sharpest;
+    }
+  });
+}
+
+/**
+ * Whether a face (or another edge) lies farther than D from an edge. Boxes first; then points along the edge against the face's
+ * outline of control points a span at a time for a spline face (the surface lies inside each), or its box for any
+ * other; then the face's distance from points along the edge, each point clearing the stretch of edge around it by
+ * what it is farther than D; only where none of those can tell, the face's true distance from the edge.
+ */
+function beyondReach(o: Face | Edge, e: Edge, D: number): boolean {
+  try {
+    const [c, d] = boxOf(o);
+    const [a, b] = boxOf(e);
+    if (![0, 1, 2].every((k) => a[k] - D <= d[k] && b[k] + D >= c[k])) return true;
+    const along = pointsAlong(e, D);
+    let byEdge = hullsNear.get(o);
+    if (!byEdge) hullsNear.set(o, (byEdge = new Map()));
+    let hulls = byEdge.get(e);
+    if (!hulls) {
+      const grow = D + along.step + 1e-9;
+      const within: [Vec3, Vec3] = [a.map((x) => x - grow) as Vec3, b.map((x) => x + grow) as Vec3];
+      byEdge.set(e, (hulls = splineHulls(o as Face, within) ?? grouped([boxHull(c, d)])));
+    }
+    if (clearOfHulls(along, D, hulls)) return true;
+    const walked = walkClear(along, D, o);
+    if (walked !== null) return walked;
+    return distanceBetween(e, o) > D;
+  } catch (err) {
+    if (isFault(err)) throw err;
+    return false;
+  }
+}
+
+/** Points along an edge, about an eighth of D apart (at most 401), and the largest step between two. */
+type Along = { pts: Vec3[]; at: number[]; step: number };
+const alongSeen = new WeakMap<Edge, Map<number, Along>>();
+function pointsAlong(e: Edge, D: number): Along {
+  let byD = alongSeen.get(e);
+  if (!byD) alongSeen.set(e, (byD = new Map()));
+  let got = byD.get(D);
+  if (!got) {
+    const n = Math.min(400, Math.max(8, Math.ceil((8 * e.length) / D)));
+    const pts: Vec3[] = [];
+    for (let k = 0; k <= n; k++) pts.push(e.pointAt(k / n).toTuple() as Vec3);
+    const at = [0];
+    let step = 0;
+    for (let k = 1; k <= n; k++) {
+      const s = dist(pts[k - 1], pts[k]);
+      step = Math.max(step, s);
+      at.push(at[k - 1] + s);
+    }
+    byD.set(D, (got = { pts, at, step }));
+  }
+  return got;
+}
+
+/** A set of points whose hull holds part of a face, with their box and middle. */
+type Hull = { lo: Vec3; hi: Vec3; mid: Vec3; pts: Vec3[] };
+const hullsSeen = new WeakMap<Face | Edge, Hulls>();
+const hullsNear = new WeakMap<Face | Edge, Map<Edge, Hulls>>();
+function hullOf(pts: Vec3[]): Hull {
+  const lo: Vec3 = [Infinity, Infinity, Infinity];
+  const hi: Vec3 = [-Infinity, -Infinity, -Infinity];
+  const mid: Vec3 = [0, 0, 0];
+  for (const g of pts)
+    for (let k = 0; k < 3; k++) {
+      lo[k] = Math.min(lo[k], g[k]);
+      hi[k] = Math.max(hi[k], g[k]);
+      mid[k] += g[k] / pts.length;
+    }
+  return { lo, hi, mid, pts };
+}
+const boxHull = (c: Vec3, d: Vec3): Hull => hullOf([0, 1, 2, 3, 4, 5, 6, 7].map((i) => [i & 1 ? d[0] : c[0], i & 2 ? d[1] : c[1], i & 4 ? d[2] : c[2]] as Vec3));
+
+/**
+ * A spline face's surface as the control points of each span (p + 1 running ones by q + 1; on a closed surface
+ * they run on past the last to the first): the surface lies inside their hull, a rational one too, its weights all
+ * above nothing. Where a few spans make the whole of one way round (a circle swept along a path: one span all
+ * round), the surface is first cut in eight that way (knots added to a copy of it: the same surface), or its hull is
+ * the whole ring's. In groups of 32 spans with a box round each group. Null for any other face.
+ */
+type Hulls = { groups: { lo: Vec3; hi: Vec3; list: Hull[] }[] };
+function splineHulls(o: Face, within?: [Vec3, Vec3]): Hulls | null {
+  if (o.geomType !== "BSPLINE_SURFACE" && o.geomType !== "BEZIER_SURFACE") return null;
+  let s0: any = getOC().BRep_Tool.Surface(o.wrapped);
+  let copy: any = null;
+  let cut: any = null;
+  const read = (s: any, cols?: Set<number>): Vec3[][] => {
+    const P: Vec3[][] = [];
+    for (let i = 1; i <= s.NbUPoles(); i++) {
+      const row: Vec3[] = [];
+      for (let j = 1; j <= s.NbVPoles(); j++) {
+        if (cols && !cols.has(j - 1)) {
+          row.push([NaN, NaN, NaN]);
+          continue;
+        }
+        const g = s.Pole(i, j);
+        row.push([g.X(), g.Y(), g.Z()]);
+        g.delete();
+      }
+      P.push(row);
+    }
+    return P;
+  };
+  // (Each span's points, p + 1 running ones by q + 1, as index lists; on a closed surface they run on past the last.)
+  const spans = (n: number, p: number, wrap: boolean) => Array.from({ length: wrap ? n : Math.max(1, n - p) }, (_, i) => Array.from({ length: Math.min(p, n - 1) + 1 }, (_, a) => (i + a) % n));
+  const meets = (h: Hull) => !within || [0, 1, 2].every((k) => h.lo[k] <= within[1][k] && h.hi[k] >= within[0][k]);
+  try {
+    // (A face can be a small part of its surface - a round's often is: the surface cut down to the face first.)
+    if (o.geomType === "BSPLINE_SURFACE" && s0.NbUPoles() * s0.NbVPoles() <= 40000) {
+      const { uMin, uMax, vMin, vMax } = o.UVBounds;
+      const [u0, u1, v0, v1] = [s0.UKnot(1), s0.UKnot(s0.NbUKnots()), s0.VKnot(1), s0.VKnot(s0.NbVKnots())];
+      const inside = (a: number, b: number, lo: number, hi: number, wrap: boolean) => !wrap && (a > lo + 1e-9 * (hi - lo) || b < hi - 1e-9 * (hi - lo)) && a < b;
+      const [cu, cv] = [inside(uMin, uMax, u0, u1, !!s0.IsUPeriodic?.()), inside(vMin, vMax, v0, v1, !!s0.IsVPeriodic?.())];
+      if (cu || cv) {
+        cut = s0.Copy();
+        cut.Segment(cu ? Math.max(uMin, u0) : u0, cu ? Math.min(uMax, u1) : u1, cv ? Math.max(vMin, v0) : v0, cv ? Math.min(vMax, v1) : v1);
+        s0 = cut;
+      }
+    }
+    const [nu0, nv0] = [s0.NbUPoles(), s0.NbVPoles()];
+    if (!(nu0 > 0 && nv0 > 0) || nu0 * nv0 > 40000) return null;
+    const few = (n: number, p: number) => o.geomType === "BSPLINE_SURFACE" && p >= 2 && n - p < 4;
+    const [inU, inV] = [few(nu0, s0.UDegree()), few(nv0, s0.VDegree())];
+    let s = s0;
+    let cols: Set<number> | undefined;
+    if (inU || inV) {
+      // (Only the spans the other way that come near what is asked about are read again once cut: the surface of a
+      // span lies inside its points before the cut as after.)
+      if (inU !== inV && within) {
+        const P0 = read(s0);
+        const across = inU ? spans(nv0, s0.VDegree(), !!s0.IsVPeriodic?.()) : spans(nu0, s0.UDegree(), !!s0.IsUPeriodic?.());
+        const keep = new Set<number>();
+        for (const list of across) {
+          const pts = inU ? P0.flatMap((row) => list.map((j) => row[j])) : list.flatMap((i) => P0[i]);
+          if (meets(hullOf(pts))) for (const k of list) keep.add(k);
+        }
+        if (!keep.size) return { groups: [] };
+        if (inU) cols = keep;
+        else {
+          // (Rows kept: read as columns of the surface turned, below.)
+          cols = undefined;
+        }
+      }
+      copy = s0.Copy();
+      if (inU) {
+        const [a, b] = [copy.UKnot(1), copy.UKnot(copy.NbUKnots())];
+        for (let k = 1; k < 8; k++) copy.InsertUKnot(a + ((b - a) * k) / 8, copy.UDegree(), 1e-9, false);
+      }
+      if (inV) {
+        const [a, b] = [copy.VKnot(1), copy.VKnot(copy.NbVKnots())];
+        for (let k = 1; k < 8; k++) copy.InsertVKnot(a + ((b - a) * k) / 8, copy.VDegree(), 1e-9, false);
+      }
+      s = copy;
+    }
+    const [nu, nv] = [s.NbUPoles(), s.NbVPoles()];
+    if (nu * nv > 40000) return null;
+    const P = read(s, cols);
+    const all: Hull[] = [];
+    for (const is of spans(nu, s.UDegree(), !!s.IsUPeriodic?.()))
+      for (const js of spans(nv, s.VDegree(), !!s.IsVPeriodic?.())) {
+        if (cols && !js.every((j) => cols!.has(j))) continue;
+        const h = hullOf(is.flatMap((i) => js.map((j) => P[i][j])));
+        if (meets(h)) all.push(h);
+      }
+    return grouped(all);
+  } finally {
+    copy?.delete?.();
+    cut?.delete?.();
+  }
+}
+
+/** Whether all of a spline face lies farther than gap to one side of a flat face's plane: its control points do. */
+function besidePlane(a: Face, plane: Face, gap: number): boolean {
+  let A = hullsSeen.get(a);
+  if (!A) hullsSeen.set(a, (A = splineHulls(a) ?? grouped([boxHull(...boxOf(a))])));
+  const { p, n } = surfaceAt(plane, 0.5, 0.5);
+  const l = len(n as Vec3);
+  if (!(l > 0)) return false;
+  let [least, most] = [Infinity, -Infinity];
+  for (const g of A.groups)
+    for (const h of g.list)
+      for (const x of h.pts) {
+        const s = dot(sub(x, p as Vec3), n as Vec3) / l;
+        least = Math.min(least, s);
+        most = Math.max(most, s);
+      }
+  return least > gap || most < -gap;
+}
+
+/**
+ * Whether two hulls are farther apart than gap: some plane between them, square to the line between their middles
+ * or between their nearest points.
+ */
+function hullsClear(x: Hull, y: Hull, gap: number): boolean {
+  let [a, b, best] = [x.pts[0], y.pts[0], Infinity];
+  for (const p of x.pts)
+    for (const q of y.pts) {
+      const d = dist(p, q);
+      if (d < best) [a, b, best] = [p, q, d];
+    }
+  for (const n of [sub(y.mid, x.mid), sub(b, a)]) {
+    const l = len(n);
+    if (!(l > 0)) continue;
+    let most = -Infinity;
+    let least = Infinity;
+    for (const p of x.pts) most = Math.max(most, dot(n, p) / l);
+    for (const p of y.pts) least = Math.min(least, dot(n, p) / l);
+    if (least - most > gap) return true;
+  }
+  return false;
+}
+
+/** Whether two spline faces are farther apart than gap: every hull of one clear of every hull of the other. */
+function hullsApart(a: Face, b: Face, gap: number): boolean {
+  let [A, B] = [hullsSeen.get(a), hullsSeen.get(b)];
+  if (!A) hullsSeen.set(a, (A = splineHulls(a) ?? grouped([boxHull(...boxOf(a))])));
+  if (!B) hullsSeen.set(b, (B = splineHulls(b) ?? grouped([boxHull(...boxOf(b))])));
+  let tried = 0;
+  const boxesApart = (p: Vec3, q: Vec3, r: Vec3, s: Vec3) => [0, 1, 2].some((k) => p[k] > s[k] + gap || r[k] > q[k] + gap);
+  for (const g of A.groups)
+    for (const h of B.groups) {
+      if (boxesApart(g.lo, g.hi, h.lo, h.hi)) continue;
+      for (const x of g.list)
+        for (const y of h.list) {
+          if (boxesApart(x.lo, x.hi, y.lo, y.hi)) continue;
+          // (Too many to tell apart quickly: left to be measured.)
+          if (++tried > 2000 || !hullsClear(x, y, gap)) return false;
+        }
+    }
+  return true;
+}
+
+function grouped(all: Hull[]): Hulls {
+  const groups: Hulls["groups"] = [];
+  for (let k = 0; k < all.length; k += 32) {
+    const list = all.slice(k, k + 32);
+    const lo: Vec3 = [Infinity, Infinity, Infinity];
+    const hi: Vec3 = [-Infinity, -Infinity, -Infinity];
+    for (const h of list)
+      for (let i = 0; i < 3; i++) {
+        lo[i] = Math.min(lo[i], h.lo[i]);
+        hi[i] = Math.max(hi[i], h.hi[i]);
+      }
+    groups.push({ lo, hi, list });
+  }
+  return { groups };
+}
+
+/**
+ * Whether no point of the edge comes within D of any hull: each point along it with the stretch to its neighbours
+ * (the edge between two points a little longer than the straight line: a quarter more allowed for). A hull is
+ * cleared by its box, or by the plane square to the line from its middle to the point.
+ */
+function clearOfHulls(along: Along, D: number, hulls: Hulls): boolean {
+  const need = D + 0.625 * along.step;
+  const gap2 = (p: Vec3, lo: Vec3, hi: Vec3) => {
+    let s = 0;
+    for (let k = 0; k < 3; k++) {
+      const g = Math.max(lo[k] - p[k], 0, p[k] - hi[k]);
+      s += g * g;
+    }
+    return s;
+  };
+  for (const p of along.pts)
+    for (const g of hulls.groups) {
+      if (gap2(p, g.lo, g.hi) > need * need) continue;
+      for (const h of g.list) {
+        if (gap2(p, h.lo, h.hi) > need * need) continue;
+        if (!clearOfHull(p, h, need)) return false;
+      }
+    }
+  return true;
+}
+
+/**
+ * Whether a point is farther than need from a hull: some plane, square to the line from the hull's middle or from
+ * its nearest point to the point, with every point of the hull on the far side of it.
+ */
+function clearOfHull(p: Vec3, h: Hull, need: number): boolean {
+  let nearest = h.pts[0];
+  for (const x of h.pts) if (dist(x, p) < dist(nearest, p)) nearest = x;
+  for (const from of [h.mid, nearest]) {
+    const n = sub(p, from);
+    const l = len(n);
+    if (!(l > need)) continue;
+    let most = -Infinity;
+    for (const x of h.pts) most = Math.max(most, dot(n, x) / l);
+    if (dot(n, p) / l - most > need) return true;
+  }
+  return false;
+}
+
+/**
+ * The face's distance from points along the edge: a point d from the face has no point of the edge nearer than
+ * d - D to it within d - D of it (along the edge, a quarter more allowed for the bends). True where the points cover
+ * the whole edge so, false where one is within D, null where that would take too many.
+ */
+function walkClear(along: Along, D: number, o: Face | Edge): boolean | null {
+  const { pts, at } = along;
+  const last = pts.length - 1;
+  const away = (k: number) => {
+    const v = makeVertex(pts[k]);
+    try {
+      return distanceBetween(o, v);
+    } finally {
+      v.delete();
+    }
+  };
+  let k = 0;
+  let cover = (away(0) - D) / 1.25;
+  if (!(cover > 0)) return false;
+  for (let asked = 1; k < last; asked++) {
+    if (asked > 40) return null;
+    let j = k + 1;
+    while (j < last && at[j + 1] - at[k] <= cover) j++;
+    const dj = away(j);
+    if (!(dj > D)) return false;
+    const cj = (dj - D) / 1.25;
+    if (at[j] - at[k] > cover + cj) return null;
+    [k, cover] = [j, cj];
+  }
+  return true;
+}
 
 /** Whether two faces have anything in common (their section has a point or a curve); true where it can't be told. */
 function facesMeet(a: Face, b: Face): boolean {
