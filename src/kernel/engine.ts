@@ -11560,7 +11560,9 @@ function guardEditHeld(held: { delete(): void }[], before: Shape3D | undefined, 
     after = deepCopy(after);
     solids = hold(subShapes(after, "SOLID"));
     for (const x of solids) oc.BRepLib.OrientClosedSolid(x);
-    if (quickVolume(after) < 0) throw new Error("That edit would turn the body inside out");
+    // (Measured exactly before it is said: the quick measure of a thin band along a curved outline, 1 mm wide, came
+    // out at -69 mm3 for 349, and the band was refused as inside out. From version 5.)
+    if (quickVolume(after) < 0 && (genNow < 5 || measureVolume(after) < 0)) throw new Error("That edit would turn the body inside out");
   }
   // Something wrong with it: repaired if that can be done without changing
   // the shape (noted in History); else the step stops with the message.

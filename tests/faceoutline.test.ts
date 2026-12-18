@@ -91,6 +91,13 @@ for (const d of [0.3, 1]) {
   const h = health(B("B"));
   if (d < 0.5) check("a band 0.3 wide cut down: refused, not a cut that takes nothing", rc.errors.length > 0 || taken > 1, `${rc.errors.map((e) => e.message)} ${taken}`);
   else check("a band 1 wide cut down 1: sound, its area taken away", !rc.errors.length && h.healthy && h.solids === 1 && taken > 100 && taken < band[0].a * 1.01, `${rc.errors.map((e) => e.message)} ${taken} band ${band[0]?.a}`);
+  // The band as a body of its own, 2 high: it was refused as inside out (the quick measure of so thin a band is far out).
+  for (const gen of [5, 4]) {
+    const rn = await after([s0, body, s3, { id: "N", name: "N", type: "extrude", source: { kind: "profile", sketch: "s3", regions: band }, distance: 2, mode: "new", gen } as Feature]);
+    const hn = B("N") && health(B("N"));
+    if (gen >= 5) check(`a band ${d} wide as a new body: built, sound, twice its area`, !rn.errors.length && !!hn?.healthy && rel(vol("N"), 2 * (d < 0.5 ? band[0].a : taken)) < 2e-3, `${rn.errors.map((e) => e.message)} ${vol("N")} ${band[0].a}`);
+    else check(`a version 4 band ${d} wide as a new body: refused as before`, rn.errors.length > 0, `${vol("N")}`);
+  }
 }
 
 // A face with only straight and round edges builds as it did.
