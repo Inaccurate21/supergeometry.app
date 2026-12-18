@@ -2494,7 +2494,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           if (f.guide || f.closed) throw new Error("Guide curves and connections can't be used with a centre line or a closed loop");
           const rails = (f.rails ?? []).map((r) => pathWire(r, ctx));
           const conns = (f.connections ?? []).map((c) => order.map((i) => c[i]));
-          return railLoft(wires, rails, conns);
+          return railLoft(wires, rails, conns, genOf(f) >= 5);
         }
         if (f.guide || f.closed) {
           if (f.closed && wires.length < 3 && !f.guide) throw new Error("A closed loop needs at least three profiles");
