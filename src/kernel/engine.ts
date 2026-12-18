@@ -4802,7 +4802,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
 
     case "fillToPlane": {
       const sheet = need(bodies, f.body);
-      bodies.set(f.body, fillToPlane(sheet, f.plane));
+      bodies.set(f.body, fillToPlane(sheet, f.plane, genOf(f) >= 5));
       ctx.freeforms.delete(f.body);
       return;
     }
@@ -12593,7 +12593,7 @@ function hash53(str: string, seed: number): string {
  * cut away - sides straight down, the bottom its outline projected onto the
  * plane. Parts of the surface beyond the plane are left out.
  */
-function fillToPlane(sheet: Shape3D, plane: PlaneDef): Shape3D {
+function fillToPlane(sheet: Shape3D, plane: PlaneDef, sideOnLeft = false): Shape3D {
   const oc = getOC();
   if (subShapes(sheet, "SOLID").length) throw new Error("Fill to Plane fills an open surface - this body is already a solid");
   if (!sheet.faces.length) throw new Error("This body has no surface to fill from");
@@ -12609,8 +12609,10 @@ function fillToPlane(sheet: Shape3D, plane: PlaneDef): Shape3D {
   // over itself as seen from the plane (the blocks under it overlap).
   let up = 0;
   let down = 0;
+  const sideOn: Face[] = [];
   for (const f of sheet.faces) {
     const a = measureArea(f);
+    let most = 0;
     for (const [u, w] of [[0.5, 0.5], [0.15, 0.15], [0.85, 0.15], [0.15, 0.85], [0.85, 0.85]]) {
       let fn: Vec3;
       try {
@@ -12619,18 +12621,32 @@ function fillToPlane(sheet: Shape3D, plane: PlaneDef): Shape3D {
         continue;
       }
       const c = dot(fn, n);
+      most = Math.max(most, Math.abs(c));
       facing += (Math.abs(c) * a) / 5;
       total += a / 5;
       if (c > 0.02) up += a;
       else if (c < -0.02) down += a;
     }
+    if (most < 1e-6) sideOn.push(f);
   }
   const folds = Math.min(up, down) > Math.max(up, down) * 1e-3;
   if (facing < total * 0.3) throw new Error("The plane is side-on to the surface (facing its edge) - pick a plane the surface lies over, like the ground under it");
   const bb = sheet.boundingBox;
   const reach = (Math.hypot(bb.width, bb.height, bb.depth) + Math.abs(dot(sub(bb.center as Vec3, plane.origin), n))) * 2 + 1;
   const v = new oc.gp_Vec(-side * n[0] * reach, -side * n[1] * reach, -side * n[2] * reach);
-  const mk = new oc.BRepPrimAPI_MakePrism(sheet.wrapped, v, true, true);
+  // (Since generation 5: faces square to the plane all over - a wall standing on it - are not swept: their sweep has
+  // nothing in it, and a mouse's top with straight sides down to the ground was refused after 30 s as side-on. The
+  // swept faces above reach the plane along those walls.)
+  let from = sheet.wrapped;
+  if (sideOnLeft && sideOn.length && sideOn.length < sheet.faces.length) {
+    const builder = new oc.TopoDS_Builder();
+    const shell = new oc.TopoDS_Shell();
+    builder.MakeShell(shell);
+    for (const f of sheet.faces) if (!sideOn.some((g) => g.isSame(f))) builder.Add(shell, f.wrapped);
+    builder.delete();
+    from = shell;
+  }
+  const mk = new oc.BRepPrimAPI_MakePrism(from, v, true, true);
   let swept: Shape3D;
   try {
     swept = cast(mk.Shape()) as Shape3D;
