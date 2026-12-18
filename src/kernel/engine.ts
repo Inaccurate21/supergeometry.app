@@ -3609,6 +3609,11 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // hair thicker or by carrying the body out first, and was refused when every such hollow skipped them.)
       let plainBroken = false;
       let plainOpened = false;
+      // (Steps of generation 5 on: the plain hollow and the first two a hair thicker all made but unsound - a grip
+      // part with rounds, a ribbed box with 1.2 walls - skips the last of those and carrying the body out, which never
+      // made a sound one after that across some 400 shells tried; each took 4 s on the grip before the refusal.)
+      const unsound: boolean[] = [];
+      const stillTrying = () => genOf(f) < 5 || unsound.length < 3 || !unsound.every(Boolean);
       const ways: (() => Shape3D | null)[] = [
         () => {
           if (!faces.length) return null;
@@ -3626,6 +3631,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           const made = shellByOffset(body, faces, t);
           plainBroken = !!made && genOf(f) >= 4 && !shapeValid(made) && !wallsStand(body, made, kept, t);
           plainOpened = plainBroken && faces.length > 0 && openedHollow(body, made!, kept, t);
+          unsound.push(!!made && !shapeValid(made));
           return made;
         },
         // (Sealed too: a closed box with 2 mm rounds hollowed 2 thick.)
@@ -3633,7 +3639,12 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // the box was refused - it took the walls more than a thousandth of a mm past the rounds.)
         // (Not where the hollow made at the wall asked is broken with its walls through each other: a hair thicker
         // makes the same again, and each try took over 10 s on a block with letters cut in it before the refusal.)
-        ...[t * (1 + 1e-4), t * (1 + 1e-3), t + 2e-3].map((w) => () => (plainBroken ? null : shellByOffset(body, faces, w))),
+        ...[t * (1 + 1e-4), t * (1 + 1e-3), t + 2e-3].map((w) => () => {
+          if (plainBroken || !stillTrying()) return null;
+          const made = shellByOffset(body, faces, w);
+          unsound.push(!!made && !shapeValid(made));
+          return made;
+        }),
         // ...and the hollow put together from what is cut out of the body, each
         // cut-out grown on its own: where two of them are closer than two walls
         // (a pocket 1.7 mm from a hole, 1 mm walls) offsetting the whole body fails.
@@ -3643,7 +3654,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // hollow of the body offset as it is was empty there.
         // (Not where the hollow made at the wall asked already reaches out through every opening: what failed there is
         // not this, and the try took over 10 s before the refusal.)
-        () => (NEW1 && !plainOpened ? shellByOffset(body, faces, t, false, true) : null),
+        () => (NEW1 && !plainOpened && stillTrying() ? shellByOffset(body, faces, t, false, true) : null),
       ];
       let out: Shape3D | null = null;
       // (Hollow, but torn or broken: put right below, if nothing better comes -
