@@ -166,6 +166,17 @@ for (const R of [20, 100]) {
   check("the cylinder drafted after the wrap: told the face is no longer a straight round one", !!drafted.err && /not one any more/.test(drafted.err), drafted.err);
 }
 
+// A face that was a cone from the start, picked for Wrap: told plainly it is a cone (it was told the face was not a
+// cylinder any more, as if it had been one).
+{
+  const cone: Feature[] = [{ ...cyl[0] }, { ...cyl[1], draft: 5 } as Feature];
+  const made = await after(cone, "C");
+  const side = made.r.bodies.find((b) => b.id === "C")?.faces.find((g) => Math.abs(g.normal[2]) > 0.01 && Math.abs(g.normal[2]) < 0.99);
+  const ref = side && ({ body: "C", center: side.center, normal: side.normal, area: side.area } as any);
+  const got = ref ? await bodyAfter([...cone, sketch("ws", tangent, lbl), { id: "W", name: "W", type: "wrap", source: profile("ws", lbl), face: ref, height: 2 } as Feature], "C") : { err: "no cone face" };
+  check("Wrap on a face that was always a cone: says it is a cone", !!got.err && /this face is a cone/.test(got.err) && !/any more/.test(got.err), got.err);
+}
+
 // A big drum, 2 m across: a sketch the way round long but for a hundredth of a mm (as near as a thousandth of a mm is
 // round a face 20 mm across) closes into a band all round, as it does on the small one. It left a slit down the band.
 // A step saved before keeps the way it had.

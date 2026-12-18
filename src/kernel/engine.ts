@@ -4494,7 +4494,15 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         } catch {
           now = null;
         }
-        if (now && now.geomType !== "CYLINDRE") throw new Error("Wrap goes on a straight round face (a cylinder), and the face it was built on is not one any more - it is tapered or curved now");
+        if (now && now.geomType !== "CYLINDRE") {
+          // The face is where and as big as when it was picked: it was never a cylinder (a cone picked), and to say
+          // it is not one any more misled.
+          const was = faceInfoKept(now);
+          const kind = now.geomType === "CONE" ? "a cone (it tapers)" : now.geomType === "SPHERE" ? "part of a ball" : now.geomType === "PLANE" ? "flat" : "curved, not a straight round face";
+          if (Math.abs(was.area - f.face.area) <= 1e-4 * f.face.area && dist(was.center, f.face.center) <= 1e-4 * Math.sqrt(f.face.area))
+            throw new Error(`Wrap goes on a straight round face (a cylinder), and this face is ${kind}`);
+          throw new Error("Wrap goes on a straight round face (a cylinder), and the face it was built on is not one any more - it is tapered or curved now");
+        }
         throw err;
       }
       bodies.set(f.face.body, wrapOnto(body, round, sourceFaces(f.source, ctx), f.height, genOf(f) >= 3, genOf(f) >= 4));
