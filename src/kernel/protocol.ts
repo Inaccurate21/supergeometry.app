@@ -13,6 +13,8 @@ export interface FaceInfo {
   plane?: PlaneDef;
   /** Set for round (cylindrical) faces: the radius, and whether it's a hole (material outside it). */
   round?: { r: number; hole: boolean };
+  /** Set for a ball, a cone or a ring face: its radius (a cone: the smaller end's, `r2` the bigger's, and its half angle in radians; a ring: the round's own radius). */
+  bend?: { kind: "sphere" | "cone" | "torus"; r: number; r2?: number; half?: number };
   /** The step that made it (see provenance.ts). */
   step?: string;
   /** Which of that step's faces it is (the sketch curve it came from; see FaceRef.curve). */

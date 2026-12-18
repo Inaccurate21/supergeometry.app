@@ -10465,7 +10465,58 @@ function faceInfo(face: Face): FaceInfo {
     const cy = cylinderOf(face);
     if (cy) info.round = { r: cy.r, hole: cy.s < 0 };
   }
+  if (face.geomType === "CONE" || face.geomType === "SPHERE" || face.geomType === "TORUS") {
+    const bend = bendOf(face);
+    if (bend) info.bend = bend;
+  }
   return info;
+}
+
+/**
+ * A ball's, a cone's or a ring's radii (a cone: at the face's two ends, and its half angle), for Measure. (This kernel
+ * build cannot hand over a cone or a ring as such: those are read from points on the face, three round each circle.)
+ */
+function bendOf(face: Face): FaceInfo["bend"] | undefined {
+  // The circle through three points: its centre and radius (none: they lie on a line, or are one point).
+  const circle = (a: Vec3, b: Vec3, c: Vec3): { c: Vec3; r: number } | null => {
+    const [ab, ac] = [sub(b, a), sub(c, a)];
+    const n = cross(ab, ac);
+    const nn = dot(n, n);
+    if (!(nn > 1e-18 * dot(ab, ab) * dot(ac, ac))) return null;
+    const o = scale(add(scale(cross(n, ab), dot(ac, ac)), scale(cross(ac, n), dot(ab, ab))), 1 / (2 * nn));
+    return { c: add(a, o), r: len(o) };
+  };
+  const at = (u: number, v: number): Vec3 => face.pointOnSurface(u, v).toTuple() as Vec3;
+  try {
+    if (face.geomType === "SPHERE") {
+      const s = new (getOC().BRepAdaptor_Surface)(face.wrapped, true);
+      try {
+        const sp = s.Sphere();
+        const r = sp.Radius();
+        sp.delete();
+        return { kind: "sphere", r };
+      } finally {
+        s.delete();
+      }
+    }
+    if (face.geomType === "TORUS") {
+      // Round the tube (the second way across the face), part way along the ring.
+      const t = circle(at(0.5, 0.1), at(0.5, 0.5), at(0.5, 0.9));
+      return t ? { kind: "torus", r: t.r } : undefined;
+    }
+    // A cone: round it at each end (a point at its tip: radius 0).
+    const ends = [0, 1].map((v) => {
+      const p = [at(0.1, v), at(0.5, v), at(0.9, v)];
+      return circle(p[0], p[1], p[2]) ?? (dist(p[0], p[1]) < 1e-9 && dist(p[1], p[2]) < 1e-9 ? { c: p[0], r: 0 } : null);
+    });
+    if (!ends[0] || !ends[1]) return undefined;
+    const [lo, hi] = ends[0].r <= ends[1].r ? [ends[0], ends[1]] : [ends[1], ends[0]];
+    const h = dist(lo.c, hi.c);
+    if (!(h > 1e-9)) return undefined;
+    return { kind: "cone", r: lo.r, r2: hi.r, half: Math.atan2(hi.r - lo.r, h) };
+  } catch {
+    return undefined;
+  }
 }
 
 /**

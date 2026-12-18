@@ -18,7 +18,7 @@ const viewOf = async (fs: any[]) => {
   const by = new Map<string, any>(r.bodies.map((b: any) => [b.id, b]));
   return { by, view: { body: (id: string) => by.get(id), vertexOf: () => null } as any };
 };
-const value = (rows: { name: string; value: string }[], name: RegExp) => parseFloat(rows.find((x) => name.test(x.name))?.value ?? "NaN");
+const value = (rows: { name: string; value: string }[], name: RegExp) => parseFloat((rows.find((x) => name.test(x.name))?.value ?? "NaN").replace(/^(R|Ø) /, ""));
 const near = (a: number, b: number, tol = 1e-3) => Math.abs(a - b) < tol;
 
 {
@@ -314,5 +314,32 @@ const near = (a: number, b: number, tol = 1e-3) => Math.abs(a - b) < tol;
   check("a 0.3 mm gap: 0.0003 m, 0.000984 ft, 0.0118 in, 0.3 mm (it said 0 m and 0.001 ft)", JSON.stringify(got) === JSON.stringify(["0.0003 m", "0.000984 ft", "0.0118 in", "0.3 mm"]), got);
   const { view: v2 } = await viewOf([...block("A", 10, 10, 10), ...block("B", 10, 10, 10, [10, 0, 0])]);
   check("... two blocks that touch: 0 mm", measureRows(v2, [{ kind: "body", body: "A" }, { kind: "body", body: "B" }] as any, false).find((x) => x.name === "Minimum distance")?.value === "0 mm");
+}
+// A ball's, a cone's or a ring's face tapped showed only its area. Now its radius as well (a cone: both ends' radii and
+// its half angle), in the project's units.
+{
+  const { setUnits } = await import("../src/units");
+  const { XZ, poly, profile } = await import("./kit");
+  const rev = (id: string, es: any[]) => [sketch(`${id}-s`, XZ(0), es), { id, name: id, type: "revolve", source: profile(`${id}-s`, es), axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, angle: 360, mode: "new" } as any];
+  const ballEs = [{ id: "bl", kind: "line", a: [0, -7], b: [0, 7] }, { id: "ba", kind: "arc", a: [0, 7], m: [7, 0], b: [0, -7] }];
+  const { by, view } = await viewOf([
+    ...rev("cone", [poly("cp", [[0, 0], [10, 0], [4, 6], [0, 6]])]),
+    ...rev("ring", [circle("rc", 20, 10, 3)]),
+    ...rev("ball", ballEs),
+  ]);
+  const rowsOf = (id: string, type: string) => {
+    const i = by.get(id).faces.findIndex((f: any) => f.type === type);
+    return i < 0 ? [] : measureRows(view, [{ kind: "face", body: id, face: i }] as any, false);
+  };
+  const cone = rowsOf("cone", "CONE");
+  check("a cone's face: radius 4 at the small end, 10 at the big end, half angle 45 degrees", near(value(cone, /^Radius · small/), 4) && near(value(cone, /^Radius · big/), 10) && near(value(cone, /^Half angle/), 45), cone.map((r) => `${r.name} ${r.value}`));
+  const ring = rowsOf("ring", "TORUS");
+  check("a ring's face: the round's radius 3", near(value(ring, /^Radius/), 3) && /^R /.test(ring.find((r) => /^Radius/.test(r.name))?.value ?? ""), ring.map((r) => `${r.name} ${r.value}`));
+  const ball = rowsOf("ball", "SPHERE");
+  check("a ball's face: radius 7", near(value(ball, /^Radius/), 7), ball.map((r) => `${r.name} ${r.value}`));
+  setUnits("in");
+  const inch = rowsOf("cone", "CONE");
+  setUnits("mm");
+  check("... in an inch project: the cone's big end 0.394 in", /R 0\.394 in/.test(inch.find((r) => /^Radius · big/.test(r.name))?.value ?? ""), inch.map((r) => `${r.name} ${r.value}`));
 }
 done();
