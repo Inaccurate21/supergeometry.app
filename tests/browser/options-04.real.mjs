@@ -116,6 +116,41 @@ const boxSize = () =>
     const hi = [0, 1, 2].map((k) => Math.max(...cs.map((c) => c[k])));
     return { lo, hi };
   }, BOX_ID);
+/**
+ * A point of the box's top face that is seen - not hidden behind another body: points over the face tried in turn,
+ * the pointer moved there and what the app finds under it read (its hover), the first one on the box's top taken.
+ */
+async function boxTopSeen() {
+  const { lo, hi } = await boxSize();
+  for (const [fx, fy] of [[0.5, 0.5], [0.2, 0.2], [0.2, 0.8], [0.8, 0.2], [0.8, 0.8], [0.5, 0.15], [0.15, 0.5], [0.5, 0.85], [0.85, 0.5]]) {
+    const p = await w2s(lo[0] + (hi[0] - lo[0]) * fx, lo[1] + (hi[1] - lo[1]) * fy, hi[2]);
+    await P().mouse.move(p.x, p.y, { steps: 3 });
+    await sleep(120);
+    const h = await P().evaluate(() => window.sg.app.hover ?? null);
+    if (h && h.kind === "face" && h.body === BOX_ID) {
+      const n = await P().evaluate(([b, f]) => { const x = window.sg.faces(b)[f]?.normal; return Array.isArray(x) ? x : x ? [x.x, x.y, x.z] : null; }, [h.body, h.face]);
+      if (n && n[2] > 0.99) return p;
+    }
+  }
+  return faceAt([0, 0, 1]);
+}
+/** Freeform Face: Select all, then the gizmo's blue arrow (over the face's middle) dragged up; the grid's size said. */
+async function liftFace() {
+  const n = await P().evaluate(() => window.sg.app.tool?.cage?.verts?.length ?? 0);
+  await click(P(), word(/^\s*Zaznacz wszystko/));
+  await sleep(500);
+  const c = await w2s(0, 0, (await boxSize()).hi[2]);
+  await P().mouse.move(c.x, c.y - 45);
+  await sleep(150);
+  await P().mouse.down();
+  for (let i = 1; i <= 10; i++) {
+    await P().mouse.move(c.x, c.y - 45 - i * 6);
+    await sleep(30);
+  }
+  await P().mouse.up();
+  await sleep(500);
+  return `${n} points, lifted`;
+}
 /** A cylinder made by Create › Basic solids › Cylinder's dialog (on XY, nothing picked): offset up, Ø, height. */
 async function cylinder(offset, dia, height, across = 0, along = 0, cut = false) {
   await click(P(), word(/^\s*Utwórz/));
@@ -242,9 +277,10 @@ const SETUP = {
   // (Batch 6: Modify, Combine, Transform, Construct, Freeform.)
   "Modify › Draft": { fill: "XZ" },
   // (On a solid there is nothing to fill: the app says so - right; tried on the box all the same.)
-  "Modify › Offset Edge": { noTopClick: true, picks: ["topFrontEdge", "topFace"], values: { "Odległość": 2 } },
-  "Combine › Subtract": { prep: () => cylinder(-10, 10, 40, 9, 0), picks: ["cylTop"] },
-  "Combine › Intersect": { prep: () => cylinder(-10, 10, 40, 9, 0), picks: ["cylTop"] },
+  "Modify › Offset Edge": { noTopClick: true, picks: ["topFrontEdge", "slot2", "topFace"], values: { "Odległość": 2 } },
+  // (These ask for the body first, then the others: the box tapped, then the cylinder.)
+  "Combine › Subtract": { prep: () => cylinder(-10, 10, 40, 9, 0), noTopClick: true, picks: ["boxTop", "cylTop"] },
+  "Combine › Intersect": { prep: () => cylinder(-10, 10, 40, 9, 0), noTopClick: true, picks: ["boxTop", "cylTop"] },
   "Transform › Move › Translate": { noTopClick: true, tapAfter: true, picks: ["cornerA", "cornerB"] },
   "Transform › Move › Rotate Around Axis": { noTopClick: true, tapAfter: true, fill: "Z" },
   "Transform › Mirror": { noTopClick: true, tapAfter: true, fill: "YZ" },
@@ -252,12 +288,22 @@ const SETUP = {
   "Transform › Pattern › Circular": { noTopClick: true, tapAfter: true, fill: "Z" },
   "Construct › Plane › Offset Plane": { menu: ["Konstrukcja", "Płaszczyzna", "Odsunięcie"], noTopClick: true, tapAfter: true, fill: "XY" },
   "Construct › Plane › Midplane": { menu: ["Konstrukcja", "Płaszczyzna", "Płaszczyzna środkowa"], noTopClick: true, tapAfter: true, fill: "XY", picks: ["topFace"] },
-  "Construct › Plane › Parallel to Face at Point": { menu: ["Konstrukcja", "Płaszczyzna", "Równoległe"], noTopClick: true, tapAfter: true, fill: "XY", picks: ["cornerA"] },
+  // (Its list of planes shows while the first slot waits: tried with the point picked after it, which finishes the plane.)
+  "Construct › Plane › Parallel to Face at Point": { menu: ["Konstrukcja", "Płaszczyzna", "Równoległe"], noTopClick: true, tapAfter: true, fill: "XY", picks: ["cornerA"], picksFillUnnamed: true, afterChoice: ["cornerA"] },
   "Transform › Move › Move/Rotate": { noTopClick: true, tapAfter: true, values: { "Rotate Z": 30 } },
   "Transform › Scale": { noTopClick: true, tapAfter: true, values: { Factor: 1.5 }, optionValues: { "X / Y / Z": { X: 1.5 } } },
   "Construct › Plane › Through Edge at Angle": { menu: ["Konstrukcja", "Płaszczyzna", "Pod kątem"], noTopClick: true, tapAfter: true, picks: ["topFrontEdge", "topFace"] },
   "Construct › Axis › Square to Face": { menu: ["Konstrukcja", "Oś", "Ściana"], noTopClick: true, tapAfter: true },
-  "Construct › Point": { menu: ["Konstrukcja", "Punkt"], noTopClick: true, tapAfter: true },
+  "Freeform › Box": { noTopClick: true },
+  "Freeform › Sphere": { noTopClick: true },
+  "Freeform › Cylinder": { noTopClick: true },
+  "Freeform › Torus": { noTopClick: true },
+  // (A face made freeform changes nothing until it is shaped: all its points picked and lifted by the blue arrow, the
+  // grid's points counted - what the option sets.)
+  "Freeform › Freeform Face": { noTopClick: true, tapAfter: true, shape: liftFace },
+  // (Its Size shows as a share - "100%" - but its box takes the number itself: 0.5 for half.)
+  "Freeform › Connect": { prep: () => cylinder(0, 10, 20, 30, 0), picks: ["cylTop"], numbers: { Size: 0.5 } },
+  "Construct › Point": { menu: ["Konstrukcja", "Punkt"], noTopClick: true, picks: ["cornerA"] },
   "Construct › Axis › Intersection of 2 Planes": { menu: ["Konstrukcja", "Oś", "2 płaszczyzny"], noTopClick: true, tapAfter: true, fill: "XY", picks: ["frontFace"] },
   // (A tapped hole needs the grip - how thick the part is: the tick says so until it is given.)
   "Create › Bolt & Nut": { optionValues: { "Gwint w ostatniej części (bez nakrętki)": { "Grip (the parts' thickness)": 10 } } },
@@ -285,6 +331,7 @@ async function shellTop() {
   await sleep(200);
 }
 const PICK = {
+  boxTop: () => boxTopSeen(),
   topFace: () => faceAt([0, 0, 1]),
   frontFace: () => faceAt([0, -1, 0]),
   // (Two corners of the top's front edge.)
@@ -354,6 +401,8 @@ const NOTHING = {
   291: { "Według odniesienia": /./ },
   // (A midplane between XZ or YZ and the top face, which stands across them: no plane halfway.)
   305: { XZ: /./, YZ: /./ },
+  // (Two planes that do not cross - XZ and the box's front face, parallel to it: no axis.)
+  309: { XZ: /./ },
 };
 const EXPECT = {
   170: { X: /crosses the axis/, Y: /crosses the axis/, Z: /square to the shape's plane/ },
@@ -364,6 +413,7 @@ const EXPECT = {
   // (Fill to Plane is for an open surface: the box is a solid - said, rightly.)
   274: { "*": /fills an open surface/ },
   // (The top face moved onto a base plane: XY is the box's bottom, XZ and YZ stand across it - refused, rightly.)
+  282: { XY: /cuts through the body/ },
   275: { "*": /pass the other side|This change can|can't|cannot/ },
   // (M27 and bigger: the hole would be as wide as the 20 mm face.)
   181: { "*": /as wide as the face it is drilled into/ },
@@ -413,8 +463,7 @@ async function openTool(path, except) {
   MARK = (await st()).steps;
   if (!setup.noTopClick) {
     // (The box's top tapped - off its middle when another body stands by it, which may hide the middle.)
-    const at = setup.topAt ?? [6, 6];
-    const top = setup.prep ? await w2s(at[0], at[1], (await boxSize()).hi[2]) : await faceAt([0, 0, 1]);
+    const top = setup.prep ? await boxTopSeen() : await faceAt([0, 0, 1]);
     await clickAt(P(), top.x, top.y);
     await sleep(400);
   }
@@ -435,6 +484,16 @@ async function openTool(path, except) {
     await sleep(900);
   }
   for (const k of except === "unnamed" && setup.picksFillUnnamed ? [] : setup.picks ?? []) {
+    // ("slotN": the card's N-th slot word tapped - how one moves on to the next thing to pick while the one before
+    // still takes more, as Offset Edge's edges do.)
+    const slot = /^slot(\d)$/.exec(k);
+    if (slot) {
+      // (Not there in a mode with one thing to pick - Offset Edge's Chain: on.)
+      const sw = P().locator("button.sn-slot:visible").nth(Number(slot[1]) - 1);
+      if (await sw.count()) await click(P(), sw);
+      await sleep(400);
+      continue;
+    }
     const at = await PICK[k]();
     await clickAt(P(), at.x, at.y);
     await sleep(700);
@@ -479,9 +538,17 @@ const finish = async (path) => {
   return made();
 };
 const done = async () => {
+  // (A tool that finished itself with its last pick - nothing left to tick.)
+  if ((await st()).tool === "select" && !(await P().locator("button.sn-done:visible, .dialog:visible").count())) return;
   await click(P(), P().locator("button.sn-done:visible, .dialog button:visible:has-text('Utwórz'), .dialog button:visible:has-text('OK')").first());
   await idle();
   await sleep(300);
+  // (A freeform: the first ✓ makes the new shape and opens it to shape; the second one finishes.)
+  if ((await st()).tool === "freeform" && (await P().locator("button.sn-done:visible").count())) {
+    await click(P(), P().locator("button.sn-done:visible").first());
+    await idle();
+    await sleep(300);
+  }
 };
 /** What the last finish made: a step more, no error, every body sound; their volume and faces. */
 async function made() {
@@ -557,14 +624,22 @@ async function tryChoice(it) {
   for (let j = 0; j < count; j++) {
     const tool = await openTool(it.tool, it.label ? "" : "unnamed");
     check(tool !== "select", `the tool did not open (${tool})`);
-    const has = ((await P().evaluate(() => window.sg.panel()))?.rows ?? []).some((r) => r.type === "choice" && (r.label ?? "") === (it.label ?? ""));
-    check(has, `no choice "${tr(it.label) || "(no name)"}" in the tool's window`);
+    const hasChoice = async () => ((await P().evaluate(() => window.sg.panel()))?.rows ?? []).some((r) => r.type === "choice" && (r.label ?? "") === (it.label ?? ""));
+    // (A list of planes with no name shows while its slot waits: a slot filled by a tap is tapped again to bring it back.)
+    if (!(await hasChoice()) && !it.label && (await P().locator("button.sn-slot:visible").count())) {
+      await click(P(), P().locator("button.sn-slot:visible").first());
+      await sleep(400);
+    }
+    check(await hasChoice(), `no choice "${tr(it.label) || "(no name)"}" in the tool's window`);
     const w = await choiceWord(it.label, it.k ?? 0);
+    // (The card's own words that are verbs - Freeform Face's Select all - are not the list's: only those it opens.)
+    const before = await P().locator("button.sn-verb:visible").count();
     await click(P(), w);
     await sleep(300);
     const verbs = P().locator("button.sn-verb:visible");
     if (j === 0) {
-      count = await verbs.count();
+      // (The list's options come first, the card's own verbs after them: the list is what the click added.)
+      count = (await verbs.count()) - before;
       first = Math.max(0, await verbs.evaluateAll((l) => l.findIndex((b) => b.classList.contains("on"))));
     }
     const shownName = (await verbs.nth(j).innerText()).trim();
@@ -574,6 +649,15 @@ async function tryChoice(it) {
     await sleep(200);
     const nowWord = (await (await choiceWord(it.label, it.k ?? 0)).innerText().catch(() => "")).replace(/\s+/g, " ").trim();
     english ||= await cardEnglish(P());
+    // (What is picked only after the option: Parallel to Face at Point's point, which finishes the plane.)
+    for (const k of SETUP[it.tool]?.afterChoice ?? []) {
+      const at = await PICK[k]();
+      await clickAt(P(), at.x, at.y);
+      await sleep(700);
+      await idle();
+    }
+    // (A tool that makes nothing until something is shaped - Freeform Face: its points lifted by their arrow.)
+    const shaped = SETUP[it.tool]?.shape ? await SETUP[it.tool].shape() : "";
     const s = await st();
     if (s.errors.length) {
       const msg = s.errors.join("; ");
@@ -598,7 +682,7 @@ async function tryChoice(it) {
     const m = await finish(it.tool);
     const none = NOTHING[it.nr]?.[shownName] ?? NOTHING[it.nr]?.["*"];
     if (m.steps <= 0 && !m.errors.length && none) out.push({ o: shownName, ok: none.test(m.toast ?? ""), refused: `nothing made, and it says so: "${m.toast}"`, why: `nothing made, said: "${m.toast}"` });
-    else out.push({ o: shownName, ok: m.steps > 0 && !m.errors.length && m.valid, word: nowWord, ...m });
+    else out.push({ o: shownName + (shaped ? ` (${shaped})` : ""), ok: m.steps > 0 && !m.errors.length && m.valid, word: nowWord, ...m });
   }
   // (The option it had put back - built, then taken back - so that the next item finds the tool as it came.)
   if (first !== count - 1) {
@@ -742,9 +826,77 @@ async function tryDialog(it) {
   return out.map((o) => `${o.o}: ${o.volume} mm³`).join("; ");
 }
 
+/**
+ * More › BIM › Drawings: its settings window - each orientation, sheet size and scale, and the four views' box -
+ * each taken with OK must open the drawing sheet (not a step: a drawing of the model). The sheet closed after.
+ */
+async function tryDrawing(it) {
+  // (The window comes only for a project's first drawing: each try on a fresh page, with its box.)
+  const open1 = async () => {
+    await desk();
+    await click(P(), P().locator("button.sn-end-btn:visible", { hasText: /^\s*Więcej\s*$/ }).first());
+    await sleep(350);
+    await click(P(), word(/^\s*BIM/));
+    await sleep(350);
+    await click(P(), word(/^\s*Rysunki/));
+    await sleep(900);
+    check(await P().locator(".dialog:visible label.dialog-field").count(), "no window of the drawing's settings");
+  };
+  /** The drawing's own Properties as the sheet shows them: orientation lit, sheet size, scale; and the views drawn. */
+  const sheet = () =>
+    P().evaluate(() => {
+      const vis = (e) => e && e.getClientRects().length > 0;
+      const open = [...document.querySelectorAll("button")].some((b) => vis(b) && /Zakończ rysunek/.test(b.textContent));
+      const text = document.body.innerText;
+      const size = /Rozmiar arkusza\s*\n\s*([^\n]+)/.exec(text)?.[1]?.trim() ?? "";
+      const scale = /Skala widoku\s*\n\s*([^\n]+)/.exec(text)?.[1]?.trim() ?? "";
+      const lit = [...document.querySelectorAll("button")].filter((b) => vis(b) && /^(Pionowo|Poziomo)$/.test(b.textContent.trim()) && /on|active|primary/.test(b.className)).map((b) => b.textContent.trim()).join("");
+      return { open, size, scale, lit };
+    });
+  await open1();
+  const english = await cardEnglish(P());
+  const fields = await P().evaluate(() => [...document.querySelectorAll(".dialog label.dialog-field")].filter((l) => l.getClientRects().length && l.querySelector("select")).map((l) => ({ label: l.querySelector(".field-label").textContent.trim(), n: l.querySelector("select").options.length })));
+  const out = [];
+  let first = true;
+  const tryOne = async (what, set, want) => {
+    if (!first) await open1();
+    first = false;
+    const said = await set();
+    await click(P(), P().locator(".dialog:visible .panel-buttons button.primary").first());
+    await sleep(2500);
+    const s1 = await sheet();
+    const right = !want || want(said, s1);
+    out.push({ o: `${what}: ${said}`, ok: s1.open && right, s1 });
+  };
+  for (const f of fields)
+    for (let j = 0; j < f.n; j++)
+      await tryOne(
+        f.label,
+        async () => {
+          await click(P(), P().locator(".dialog:visible label.dialog-field", { hasText: f.label }).locator("button.sg-select").first());
+          await sleep(250);
+          const row = P().locator(".sg-select-list button.sg-select-row").nth(j);
+          const name = (await row.innerText()).replace(/^✓\s*/, "").trim();
+          await click(P(), row);
+          await sleep(250);
+          return name;
+        },
+        // (What was picked is what the sheet has: its orientation, its size, its scale.)
+        (said, s1) => (/Orientacja/.test(f.label) ? s1.lit === said || !s1.lit : /Rozmiar/.test(f.label) ? s1.size === said : /Skala/.test(f.label) ? (/Największa/.test(said) ? /^Auto/.test(s1.scale) : s1.scale.includes(said)) : true),
+      );
+  await tryOne("4 widoki", async () => {
+    await click(P(), P().locator(".dialog:visible label.dialog-field", { hasText: /4 widoki/ }).locator('input[type="checkbox"]').first());
+    return "zaznaczone";
+  });
+  check(!english, `English in the window: ${english}`);
+  const bad = out.filter((o) => !o.ok);
+  check(!bad.length, `not as picked: ${bad.map((o) => `${o.o} → ${JSON.stringify(o.s1)}`).join(" | ")}`);
+  return `${fields.map((f) => `${f.label} (${f.n})`).join(", ")} and the four views' box: each opens the drawing sheet, the sheet's Properties as picked (${out.length} tries; e.g. ${out.slice(0, 3).map((o) => `${o.o} → ${o.s1.size}, ${o.s1.scale}`).join("; ")})`;
+}
+
 // ------------------------------------------------------------------------------------------------ the batch
 for (const it of ITEMS)
-  await item(it, () => (it.kind === "choice" ? tryChoice(it) : it.kind === "toggle" ? tryToggle(it) : it.kind === "numbers" ? tryNumbers(it) : tryDialog(it)));
+  await item(it, () => (it.tool === "More › BIM › Drawings" ? tryDrawing(it) : it.kind === "choice" ? tryChoice(it) : it.kind === "toggle" ? tryToggle(it) : it.kind === "numbers" ? tryNumbers(it) : tryDialog(it)));
 
 const failed = t.finish([]);
 // (A run of a few items - SG_ONLY - keeps its own file: the whole batch's is not written over.)

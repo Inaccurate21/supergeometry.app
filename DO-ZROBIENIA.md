@@ -119,7 +119,7 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 
 - **Pełny zestaw testów 16.12 (po punktach 23, 26–28 i 37):** 390 z 392 skryptów przechodzi. Dwa zgłaszają tylko przekroczony limit czasu na tym obciążonym komputerze (`enclosuretools`, `mouse`: „w 30 s” - zajęło 43–53 s); na kodzie bez dzisiejszych zmian wynik jest ten sam. Testy realne nowych funkcji: meshsolid 6/6, meshfreeform 2/2, meshthread 3/3, cmdline 15/15, dwg 10/10, leftrail 2/2, partia 1 testów narzędzi 50/50. `tsc` bez błędów.
 
-## Wykonane 2026-12-18 (testy 2, partie 3 i 3b - ustawienia) - NIE wydane
+## Wykonane 2026-12-18 (testy 2, partie 3–7 - ustawienia, opcje narzędzi, szkic) - NIE wydane
 - **Mysz w Ustawieniach aplikacji** (testy 2, poz. 110): wybrany układ myszy („Mysz jak w…”) zapisywał się, ale w oknie Ustawień aplikacji dalej świecił poprzedni (z jego opisem) - lista odświeżała tylko okienko koła zębatego. `src/ui/panels.ts`.
 - **Lista skrótów klawiszowych** (poz. 120): „Ctrl (or Alt) + 1” i „Ctrl (or Alt) + 2 … 7” zostawały po angielsku (tekst klawiszy nie jest tłumaczony). Słowa przy klawiszach są teraz po polsku: „Ctrl (lub Alt) + 1”. `src/ui/commands.ts`.
 - **Własne skróty** (poz. 121): miejsca poleceń w menu były po angielsku („Create › Press Pull”), a wyszukiwanie szukało tylko po angielskich nazwach (wpisanie „Skrypt” nie znajdowało Skryptów); wiersz w Mysz mówił „1 changed”. `src/ui/keysWindow.ts`, `pl.json`.
@@ -129,6 +129,12 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 - **Zaokrąglenie zmienne: „Koniec radius”** (poz. 205) – pół po angielsku; teraz „Promień końcowy” (i szerokości). **Ramka: profil „I-beam”** (poz. 223) – teraz „Dwuteownik”. `pl.json`.
 - **Ramka: stuknięta krawędź bryły była po cichu pomijana** (poz. 223), choć podpowiedź pola mówi „krzywe lub krawędzie”; teraz komunikat, że ramka powstaje z linii szkicu (jak przy Żebrze). `src/tools/sheetOps.ts`.
 - Testy: `tests/browser/options-04.real.mjs` (partie 4–5, poz. 169–268), spis `tests/browser/tool-options-inventory.mjs`.
+- **Elipsa przez końce osi albo w prostokącie zaczęta w początku układu przeskakiwała środkiem do (0, 0)** (testy 2, poz. 347–348): pierwszy punkt (koniec osi, narożnik) był przypinany jak środek. Teraz tylko elipsa rysowana od środka ma przypięty środek. `src/tools/sketch.ts`.
+- **Nazwy wariantów Łuku i Projektu na dolnym pasku** (poz. 335, 373–374): w miejscu krótkiej nazwy stał opis – „początek, koniec, potem narożnik, do którego zmierzają” zamiast „Krzywa stożkowa”, „krawędzie i krzywe, które dotkniesz” zamiast „Rzutuj krawędzie”, podobnie Sylwetka. `src/tools/sketch.ts`.
+- **Liczba wpisana na karcie dolnego paska zostawiała minus wartości, która tylko pokazywała położenie kursora** (poz. 342): Kąt 30 wpisany przy pokazanym −131° dawał −30° (prostokąt z 3 punktów szedł w dół). Pole paska działa teraz jak pole w oknie narzędzia. `src/ui/sentence.ts`.
+- **Krzywa z równania: komunikaty o złym wzorze po angielsku** (poz. 339): „t to can't be read”, „… at 5: …” – teraz po polsku („t do: nie da się tego odczytać”, „…, znak 5: …”). `src/tools/sketch.ts`, `src/sketch/equation.ts`, `pl.json`.
+- **Tekst wzdłuż krzywej: wybór strony nazywał się „Bok”** (poz. 366) – jak bok wielokąta; teraz „Strona krzywej”. `src/tools/sketch.ts`, `pl.json`.
+- Testy: `tests/browser/options-04.real.mjs` (partia 6, poz. 269–326), `tests/browser/sketch-07.real.mjs` (partia 7, poz. 327–378), spis `tests/browser/sketch-options-inventory.mjs`.
 
 ## Wykonane 2026-12-17 (po wydaniu 1.10.41.0) - WYDANE w 1.10.42.0
 - **Okno „O aplikacji" po polsku** (testy narzędzi, pozycja 382): przy języku polskim pokazuje `README.pl.md` i `THIRD-PARTY-NOTICES.pl.md` (tłumaczenia; teksty licencji MIT i Apache zostają w oryginale). README na GitHubie i angielska wersja aplikacji bez zmian. Test: `tests/browser/tools-08.real.mjs` (382).
@@ -150,6 +156,12 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 - **Radełkowanie krzyżowe Ø 30 przy skoku 1,2 mm wywraca silnik geometrii** (poz. 252): BindingError wewnątrz jądra („Expected null or instance of Geom2d_Curve, got an instance of gp_Pnt”), silnik trzeba uruchomić od nowa, a komunikat mówi „zmień wartości (za duże albo za małe?)”, choć wartości są zwykłe. Ø 20, 25, 40 i skok 1,5 przy Ø 30 działają. Odtworzone poza przeglądarką, tak samo na oryginalnym jądrze z npm – to nie skutek własnego builda jądra.
 - **Podsumowania Frezowania 2.5D i Lasera / rozkroju są niewidoczne** (poz. 258–261): liczba kieszeni i przejść, długość cięcia, czas, ile części na ilu arkuszach – narzędzia wpisują je w tekst podpowiedzi, który program domyślnie ukrywa (podpowiedzi pokazuje teraz przewodnik wideo). Na ekranie widać tylko podgląd ścieżek i pola. Propozycja: pokazywać to podsumowanie na stałe (jak wynik w Siatka na bryłę) albo w oknie podglądu.
 - **Ramka › Profil: „Kąt”** (poz. 223): angielskie „Angle” (kątownik) tłumaczy się jak kąt; potrzebna osobna nazwa po angielsku dla profilu (np. „Angle (L)”), żeby po polsku było „Kątownik”.
+
+## Propozycje 2026-12-18 z testów opcji (partia 6) i szkicu (partia 7) - do decyzji właściciela
+- **Kierunek kształtu po wpisaniu wymiarów na karcie dolnego paska** (poz. 341): prostokąt z przekątnej, okrąg z 2 punktów, oś elipsy idą w stronę ostatniego położenia kursora na widoku – a w drodze do karty kursor przechodzi pod punkt początkowy, więc kształt odwraca się w dół, w stronę karty. Z klawiatury (liczba, Tab, liczba, Enter przy kursorze) jest dobrze. Propozycja: przy przejściu na kartę zachować kierunek sprzed zjazdu kursora (albo dać na karcie wybór kierunku).
+- **Okno Tekstu zasłania dolny pasek** (poz. 366): po „Wzdłuż krzywej…” okno rośnie o trzy wiersze i zachodzi na dolny pasek, zakrywając jego słowa (Odstęp od krzywej, Przesunięcie wzdłuż). Można je wpisać w oknie, ale pasek jest wtedy nieczytelny. Propozycja: okno nie schodzi niżej niż górna krawędź paska.
+- **Punkty z listy: pole „Jako”** (poz. 371): zwykłe pole tekstowe z angielskim „curve” na start; przyjmuje curve / lines / points (oraz „linie”, „punkty”, a wszystko inne jako krzywą). Propozycja: wybór z listy (Krzywa, Linie, Punkty).
+- **Swobodna forma › Połącz: „Rozmiar 100%”** (poz. 325): słowo pokazuje procent, a pole wpisu przyjmuje ułamek (0,5 = połowa); wpisane „50” nic nie zmienia. Propozycja: pole suwaka z procentami pokazuje i przyjmuje procenty (dotyczy też innych suwaków z „%”).
 
 ## Propozycje 2026-12-17 z testów S Pen (partia 2 drugiej kolejki) - do decyzji właściciela
 - **Przycisk boczny, gdy dłoń leży już na ekranie** (`ANALIZA-SPEN.md`, ryzyko 1): aplikacja Android sprawdza przycisk tylko przy pierwszym dotyku (`ACTION_DOWN`, wskaźnik 0). Gdy najpierw leży dłoń, dotknięcie rysikiem z przyciskiem trafia na stronę jak zwykłe dotknięcie. Poprawka w `MainActivity.java` (sprawdzać też `ACTION_POINTER_DOWN`); wymaga nowego APK. Najpierw warto sprawdzić na telefonie.

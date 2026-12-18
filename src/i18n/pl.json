@@ -8367,5 +8367,13 @@
  "I-beam": "Dwuteownik",
  "A diamond knurl that comes out with next to no volume at some pitches is made straight, with a note - it was kept as a sliver without a word.": "Radełkowanie krzyżowe, które przy niektórych skokach wychodziło niemal bez objętości, robi się proste i program to mówi – wcześniej zostawał ledwie widoczny kawałek bez słowa.",
  "Frame: an edge of a body tapped for its lines says that a frame is made from lines of a sketch - it was passed over without a word.": "Ramka: dotknięta krawędź bryły w polu linii – program mówi, że ramka powstaje z linii szkicu; wcześniej była po cichu pomijana.",
- "A variable fillet's end radius, and the I-beam profile of Frame, are translated.": "Promień końcowy zaokrąglenia zmiennego i profil dwuteownika w Ramce są przetłumaczone."
+ "A variable fillet's end radius, and the I-beam profile of Frame, are translated.": "Promień końcowy zaokrąglenia zmiennego i profil dwuteownika w Ramce są przetłumaczone.",
+ "{0}, at character {1}: \"{2}\"": "{0}, znak {1}: \"{2}\"",
+ "Empty": "Puste",
+ "Side of the curve": "Strona krzywej",
+ "Sketch › Ellipse by its axis' ends or in a box, started on the origin: it stays where it is drawn - its centre jumped to the origin.": "Szkic › Elipsa przez końce osi albo w prostokącie, zaczęta w początku układu: zostaje tam, gdzie ją narysowano - jej środek przeskakiwał do początku układu.",
+ "Sketch › Arc and Project: the bottom line names their ways (Conic; Project edges, Silhouette) - a long description stood in their place.": "Szkic › Łuk i Projekt: dolny pasek nazywa ich warianty (Krzywa stożkowa; Rzutuj krawędzie, Sylwetka) - w ich miejscu stał długi opis.",
+ "A value typed on the bottom line while a shape is drawn (an angle, a size) is the number typed: 30 typed where -131° showed came out -30.": "Wartość wpisana na dolnym pasku podczas rysowania kształtu (kąt, wymiar) jest tą wpisaną liczbą: 30 wpisane tam, gdzie było -131°, dawało -30.",
+ "Equation curve: what can't be read in a formula is said in your language.": "Krzywa z równania: to, czego nie da się odczytać we wzorze, jest podane po polsku.",
+ "Text along a curve: its side of the curve is named so - it read as a polygon's side.": "Tekst wzdłuż krzywej: strona krzywej jest tak nazwana - brzmiała jak bok wielokąta."
 }

@@ -120,6 +120,8 @@ interface Word {
     step?: number;
     /** The formula it follows ("od / 2"), if it follows one. */
     expr?: string;
+    /** It only shows where the pointer is (a shape's size as it is drawn): a number typed over it keeps no minus of it. */
+    follows?: boolean;
     /** It may follow a formula: called with the one typed, or null for a plain number, before `put`. */
     putExpr?(expr: string | null): void;
   };
@@ -815,7 +817,7 @@ export class Sentence {
         // (Kept on the part too: a tool that does not draw its window again still shows what the size follows now.)
         const putExpr = it.type === "number" && it.onExpr ? (e: string | null) => (it.onExpr!(e), (it.expr = e ?? undefined)) : undefined;
         const says = expr ? `${expr.length > 16 ? `${expr.slice(0, 15)}…` : expr} = ${text}` : text;
-        out.push({ key, kind: "value", cap: it.label, label: says, value: { now: it.value, text, kind, put, min: it.type === "slider" ? it.min : it.min, max: it.type === "slider" ? it.max : undefined, step: it.type === "slider" ? it.step : undefined, expr, putExpr } });
+        out.push({ key, kind: "value", cap: it.label, label: says, value: { now: it.value, text, kind, put, min: it.type === "slider" ? it.min : it.min, max: it.type === "slider" ? it.max : undefined, step: it.type === "slider" ? it.step : undefined, expr, putExpr, ...(it.type === "number" && it.follows ? { follows: true } : {}) } });
       } else if (it.type === "button") out.push({ key, kind: "button", label: it.label, icon: it.icon ?? iconNameFor(it.label), pulse: it.primary, run: () => it.onClick(), hover: it.hover && ((on) => it.hover!(on)) });
       else if (it.type === "chips") {
         if (!it.chips.length) continue;
@@ -1744,6 +1746,8 @@ export class Sentence {
     const was = v.expr ?? (v.kind === "length" ? String(+toDisplay(v.now).toFixed(4)) : String(+v.now.toFixed(4)));
     input.value = was;
     input.dataset.kind = v.kind;
+    // (As the window's own box: an angle showing -131° where the pointer was, 30 typed was -30.)
+    if (v.follows) input.dataset.follows = "1";
     if (v.min !== undefined) input.dataset.min = String(v.min);
     if (v.max !== undefined) input.dataset.max = String(v.max);
     numpadInput(input);

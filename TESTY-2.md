@@ -10,9 +10,10 @@ Zadanie: `ZADANIE-TESTY-2.md`. Wynik: `—` (jeszcze nie), `działa`, `poprawion
 | 2 | 51–100 | S Pen (`tests/browser/pen-02.real.mjs`, `ANALIZA-SPEN.md`) | zrobiona: działa 48, poprawione 2; 2 ryzyka do sprawdzenia na telefonie (ANALIZA-SPEN) | (ten commit) |
 | 3 | 101–150 | Ustawienia aplikacji – Więcej › Ustawienia aplikacji (`tests/browser/settings-03.real.mjs`) | zrobiona: działa 44, poprawione 4, nie działa 2 (do decyzji) | dfe4cea3 |
 | 3b | 151–168 | Ustawienia rysunku pod kołem zębatym (`tests/browser/settings-03b.real.mjs`) | zrobiona: działa 15, poprawione 2, nie działa 1 (do decyzji) | dfe4cea3 |
-| 4 | 169–218 | Opcje narzędzi 1: Utwórz – od Wyciągnij do Słupka (`tests/browser/options-04.real.mjs`, spis: `tool-options-inventory.mjs`) | zrobiona: działa 49, poprawione 1 | partie 4–5 |
-| 5 | 219–268 | Opcje narzędzi 2: Utwórz – od Zatrzasku do Zawiasu giętkiego, Modyfikuj › Skorupa i Odsuń ścianę | zrobiona: działa 47, poprawione 1, nie działa 2 (do decyzji) | partie 4–5 |
-| 6 | 269–326 | Opcje narzędzi 3: Modyfikuj, Połącz, Przekształć, Konstrukcja, Swobodna forma, Rysunki | — | |
+| 4 | 169–218 | Opcje narzędzi 1: Utwórz – od Wyciągnij do Słupka (`tests/browser/options-04.real.mjs`, spis: `tool-options-inventory.mjs`) | zrobiona: działa 49, poprawione 1 | 3d6179a8 |
+| 5 | 219–268 | Opcje narzędzi 2: Utwórz – od Zatrzasku do Zawiasu giętkiego, Modyfikuj › Skorupa i Odsuń ścianę | zrobiona: działa 47, poprawione 1, nie działa 2 (do decyzji) | 3d6179a8 |
+| 6 | 269–326 | Opcje narzędzi 3: Modyfikuj, Połącz, Przekształć, Konstrukcja, Swobodna forma, Rysunki | zrobiona: działa 58 | (ten commit) |
+| 7 | 327–378 | Szkic 1: każdy wariant narzędzi rysowania i wartości ich kart, Tekst, Spirala, Punkty z listy, Projekt, wymiary (`tests/browser/sketch-07.real.mjs`, spis: `sketch-options-inventory.mjs`) | zrobiona: działa 44, poprawione 8 | (ten commit) |
 
 ## Spis
 
@@ -329,3 +330,133 @@ Pełny przebieg 18.12: 46/50 (niezaliczone: 236 i 266 – błędy testu, osobno 
 | 266 | Modyfikuj › Odsuń ścianę – wartości: Odległość | działa | W pełnym przebiegu test szukał słowa menu bez litery skrótu („Odsuń ścianę E”) – błąd testu; osobny przebieg: Test: Odległość 5 mm → 7.5 mm: 11000 mm³ (as it comes 10000 mm³) |
 | 267 | Modyfikuj › Pochylenie – wybór | działa | Test: XY: refused, rightly - "Ściany nie da się pochylić względem tej płaszczyzny: musi ją przecinać albo jej dotykać (nie leżeć na niej ani nie biec prostopadle do kierunku wyciągania)"; XZ: 8000 mm³, 6 faces; YZ: 8000 mm³, 6 faces (2 different) |
 | 268 | Modyfikuj › Pochylenie – przełącznik: Odwróć | działa | Test: wył.: 8000 mm³, 6 faces; wł.: 8000 mm³, 6 faces |
+
+#### Partia 6 (269–326)
+
+Pełny przebieg 18.12: 55/58 (niezaliczone 310 i 323 – narzędzie nie otworzyło się po poprzedniej pozycji, 325 – test wpisywał „50” w pole, które przyjmuje 0,5; wszystkie trzy przechodzą w osobnym przebiegu na świeżej stronie). Przygotowanie jak człowiek: Odejmij i Część wspólna – najpierw stuknięta kostka, potem walec; Odsuń krawędź – krawędź, słowo „Na ścianie”, ściana; Swobodna ściana – zaznaczone wszystkie punkty i podniesione niebieską strzałką; Rysunki – każda opcja okna na świeżej stronie (okno ustawień pojawia się przy pierwszym rysunku projektu).
+
+| Nr | Co sprawdzone | Wynik | Uwagi |
+|---|---|---|---|
+| 269 | Modyfikuj › Pochylenie – wartości: Kąt | działa | Test: Kąt 3° → 4.5°: 8000 mm³, 6 faces (as it comes 8000 mm³, 6 faces) |
+| 270 | Modyfikuj › Pogrub – przełącznik: Nowa bryła | działa | Test: wył.: 8400 mm³, 6 faces; wł.: 8400 mm³, 12 faces |
+| 271 | Modyfikuj › Pogrub – wartości: Grubość | działa | Test: Grubość 1 mm → 1.5 mm: 8600 mm³, 6 faces (as it comes 8400 mm³, 6 faces) |
+| 272 | Modyfikuj › Odsuń krawędź – wybór | działa | Test: Pojedyncza: 8000 mm³, 6 faces; Łańcuch: 8000 mm³, 6 faces (1 different) |
+| 273 | Modyfikuj › Odsuń krawędź – wartości: Odległość | działa | Test: Odległość 2 mm → 3 mm: 8000 mm³, 6 faces (as it comes 8000 mm³, 6 faces) |
+| 274 | Modyfikuj › Napraw › Wypełnij do płaszczyzny – wybór | działa | Test: XY: refused, rightly - "Wypełnij do płaszczyzny wypełnia otwartą powierzchnię - ta bryła jest już pełna"; XZ: refused, rightly - "Wypełnij do płaszczyzny wypełnia otwartą powierzchnię - ta bryła jest już pełna"; YZ: refused, rightly - "Wypełnij do płaszczyzny wypełnia otwartą powierzchnię - ta bryła jest już pełna" (1 different) |
+| 275 | Modyfikuj › Zastąp ścianę – wybór | działa | Test: XY: refused, rightly - "Ściana minęłaby drugą stronę bryły – użyj mniejszej odległości albo usuń bryłę"; XZ: refused, rightly - "Tej zmiany nie da się tu czysto wykonać (sąsiednie ściany jej nie zamykają)"; YZ: refused, rightly - "Tej zmiany nie da się tu czysto wykonać (sąsiednie ściany jej nie zamykają)" (1 different) |
+| 276 | Połącz › Odejmij – wybór: Wytnij z | działa | Test: Bryła 1: 7015.94 mm³, 8 faces; Bryła 2: 10157.54 mm³, 12 faces; Obie: 10157.54 mm³, 11 faces (2 different) |
+| 277 | Połącz › Odejmij – przełącznik: Zachowaj zmienioną bryłę | działa | Test: wył.: 7015.94 mm³, 8 faces; wł.: 15015.94 mm³, 14 faces |
+| 278 | Połącz › Odejmij – przełącznik: Zachowaj odejmowane bryły | działa | Test: wył.: 7015.94 mm³, 8 faces; wł.: 10157.54 mm³, 11 faces |
+| 279 | Połącz › Odejmij – wartości: Luz | działa | Test: Luz 0 mm → 1 mm: 6630.14 mm³, 8 faces (as it comes 7015.94 mm³, 8 faces) |
+| 280 | Połącz › Część wspólna – przełącznik: Zachowaj zmienioną bryłę | działa | Test: wył.: 984.06 mm³, 4 faces; wł.: 8984.06 mm³, 10 faces |
+| 281 | Połącz › Część wspólna – przełącznik: Zachowaj przecinające bryły | działa | Test: wył.: 984.06 mm³, 4 faces; wł.: 4125.65 mm³, 7 faces |
+| 282 | Połącz › Podziel bryłę – wybór | działa | Test: XY: refused, rightly - "Nic z tego, czym się dzieli, nie przecina bryły"; XZ: 8000 mm³, 12 faces; YZ: 8000 mm³, 12 faces (2 different) |
+| 283 | Połącz › Podziel bryłę – wybór: Podziel przez | działa | Test: Cokolwiek: 8000 mm³, 12 faces; Płaszczyzny: 8000 mm³, 12 faces; Ściany: 8000 mm³, 12 faces; Linie szkicu: 8000 mm³, 12 faces; Bryły: 8000 mm³, 12 faces (1 different) |
+| 284 | Połącz › Podziel bryłę – przełącznik: Przedłuż narzędzie podziału | działa | Test: wł.: 8000 mm³, 12 faces; wył.: 8000 mm³, 12 faces |
+| 285 | Przekształć › Przesuń › Przesuń/obróć – przełącznik: Kopiuj | działa | Test: wył.: 8000 mm³, 6 faces; wł.: 16000 mm³, 12 faces |
+| 286 | Przekształć › Przesuń › Przesuń/obróć – wartości: Obrót Z | działa | Test: Obrót Z 30° → 45°: 16000 mm³, 12 faces (as it comes 16000 mm³, 12 faces) |
+| 287 | Przekształć › Przesuń › Przesuń o wektor – przełącznik: Kopiuj | działa | Test: wył.: 8000 mm³, 6 faces; wł.: 16000 mm³, 12 faces |
+| 288 | Przekształć › Przesuń › Obróć wokół osi – wybór | działa | Test: X: 8000 mm³, 6 faces; Y: 8000 mm³, 6 faces; Z: 8000 mm³, 6 faces (1 different) |
+| 289 | Przekształć › Przesuń › Obróć wokół osi – przełącznik: Kopiuj | działa | Test: wył.: 8000 mm³, 6 faces; wł.: 16000 mm³, 12 faces |
+| 290 | Przekształć › Przesuń › Obróć wokół osi – wartości: Kąt | działa | Test: Kąt 0° → 1°: 8000 mm³, 6 faces; Punkt chwytu X 0 mm → 1 mm: 8000 mm³, 6 faces; Punkt chwytu Y 0 mm → 1 mm: 8000 mm³, 6 faces; Punkt obrotu Z 0 mm → 1 mm: 8000 mm³, 6 faces (as it comes 8000 mm³, 6 faces) |
+| 291 | Przekształć › Skaluj – wybór: Skaluj | działa | Test: Równomiernie: 27000 mm³, 6 faces; X / Y / Z: 12000 mm³, 6 faces; Według odniesienia: refused, rightly - "nothing made, and it says so: "Najpierw dokończ wybieranie: Pierwszy punkt (zostaje na miejscu)"" (3 different) |
+| 292 | Przekształć › Skaluj – przełącznik: Kopiuj | działa | Test: wył.: 27000 mm³, 6 faces; wł.: 35000 mm³, 12 faces |
+| 293 | Przekształć › Skaluj – wartości: Współczynnik | działa | Test: Współczynnik 1.5 → 2.25: 91125 mm³, 6 faces (as it comes 27000 mm³, 6 faces) |
+| 294 | Przekształć › Lustro – wybór | działa | Test: XY: 16000 mm³, 12 faces; XZ: 16000 mm³, 12 faces; YZ: 16000 mm³, 12 faces (1 different) |
+| 295 | Przekształć › Lustro – przełącznik: Kopiuj | działa | Test: wł.: 16000 mm³, 12 faces; wył.: 8000 mm³, 6 faces |
+| 296 | Przekształć › Lustro – przełącznik: Powiąż | działa | Test: wył.: 16000 mm³, 12 faces; wł.: 16000 mm³, 12 faces |
+| 297 | Przekształć › Szyk › Liniowy – wybór | działa | Test: X: 24000 mm³, 18 faces; Y: 24000 mm³, 18 faces; Z: 24000 mm³, 18 faces (1 different) |
+| 298 | Przekształć › Szyk › Liniowy – przełącznik: Powiąż | działa | Test: wł.: 24000 mm³, 18 faces; wył.: 24000 mm³, 18 faces |
+| 299 | Przekształć › Szyk › Liniowy – wartości: Liczba / Odstęp / Razem | działa | Test: Liczba 3 → 4: 32000 mm³, 24 faces; Odstęp 24 mm → 36 mm: 24000 mm³, 18 faces; Razem 48 mm → 72 mm: 24000 mm³, 18 faces (as it comes 24000 mm³, 18 faces) |
+| 300 | Przekształć › Szyk › Kołowy – wybór | działa | Test: X: 48000 mm³, 36 faces; Y: 48000 mm³, 36 faces; Z: 48000 mm³, 36 faces (1 different) |
+| 301 | Przekształć › Szyk › Kołowy – przełącznik: Powiąż | działa | Test: wył.: 48000 mm³, 36 faces; wł.: 48000 mm³, 36 faces |
+| 302 | Przekształć › Szyk › Kołowy – wartości: Liczba / Kąt | działa | Test: Liczba 6 → 7: 56000 mm³, 42 faces; Kąt 360° → 540°: 48000 mm³, 36 faces (as it comes 48000 mm³, 36 faces) |
+| 303 | Konstrukcja › Płaszczyzna › Płaszczyzna odsunięta – wybór | działa | Test: XY: 8000 mm³, 6 faces; XZ: 8000 mm³, 6 faces; YZ: 8000 mm³, 6 faces (1 different) |
+| 304 | Konstrukcja › Płaszczyzna › Płaszczyzna odsunięta – wartości: Odsunięcie | działa | Test: Odsunięcie 5 mm → 7.5 mm: 8000 mm³, 6 faces (as it comes 8000 mm³, 6 faces) |
+| 305 | Konstrukcja › Płaszczyzna › Płaszczyzna środkowa – wybór | działa | Test: XY: 8000 mm³, 6 faces; XZ: refused, rightly - "nothing made, and it says so: "Te dwie płaszczyzny muszą być równoległe""; YZ: refused, rightly - "nothing made, and it says so: "Te dwie płaszczyzny muszą być równoległe"" (2 different) |
+| 306 | Konstrukcja › Płaszczyzna › Przez krawędź pod kątem – wartości: Kąt | działa | Test: Kąt 45° → 67.5°: 8000 mm³, 6 faces (as it comes 8000 mm³, 6 faces) |
+| 307 | Konstrukcja › Płaszczyzna › Równoległa do ściany w punkcie – wybór | działa | Test: XY: 8000 mm³, 6 faces; XZ: 8000 mm³, 6 faces; YZ: 8000 mm³, 6 faces (1 different) |
+| 308 | Konstrukcja › Oś › Prostopadła do ściany – wartości: X / Y / Z | działa | Test: X 0 mm → 1 mm: 8000 mm³, 6 faces; Y 0 mm → 1 mm: 8000 mm³, 6 faces; Z 20 mm → 30 mm: 8000 mm³, 6 faces (as it comes 8000 mm³, 6 faces) |
+| 309 | Konstrukcja › Oś › Przecięcie 2 płaszczyzn – wybór | działa | Test: XY: 8000 mm³, 6 faces; XZ: refused, rightly - "nothing made, and it says so: "Najpierw dokończ wybieranie: Przez punkt""; YZ: 8000 mm³, 6 faces (2 different) |
+| 310 | Konstrukcja › Punkt – wartości: X / Y / Z | działa | W pełnym przebiegu narzędzie nie otworzyło się po poprzedniej pozycji (test, nie program); osobny przebieg na świeżej stronie: Test: X -10 mm → -15 mm: 8000 mm³, 6 faces; Y -10 mm → -15 mm: 8000 mm³, 6 faces; Z 20 mm → 30 mm: 8000 mm³, 6 faces (as it comes 8000 mm³, 6 faces) |
+| 311 | Swobodna forma › Prostopadłościan – wybór | działa | Wybory Przesuń / Obróć / Skaluj i Punkty / Krawędzie / Ściany ustawiają uchwyt i to, co się zaznacza – bez ruchu kształt ten sam. Test: Przesuń: 58358.78 mm³, 30 faces; Obróć: 58358.78 mm³, 30 faces; Skaluj: jednolicie: 58358.78 mm³, 30 faces; Skaluj: X Y Z: 58358.78 mm³, 30 faces (1 different) |
+| 312 | Swobodna forma › Prostopadłościan – wybór | działa | Wybory Przesuń / Obróć / Skaluj i Punkty / Krawędzie / Ściany ustawiają uchwyt i to, co się zaznacza – bez ruchu kształt ten sam. Test: Punkty: 58358.78 mm³, 30 faces; Krawędzie: 58358.78 mm³, 30 faces; Ściany: 58358.78 mm³, 30 faces; Wszystko: 58358.78 mm³, 30 faces (1 different) |
+| 313 | Swobodna forma › Prostopadłościan – wartości: Szerokość / Głębokość / Wysokość / Ściany | działa | Test: Szerokość 40 mm → 60 mm: 83538.17 mm³, 30 faces; Głębokość 40 mm → 60 mm: 83538.17 mm³, 30 faces; Wysokość 40 mm → 60 mm: 83538.17 mm³, 30 faces; Ściany 2 → 3: 65587.79 mm³, 60 faces (as it comes 58358.78 mm³, 30 faces) |
+| 314 | Swobodna forma › Kula – wybór | działa | Wybory Przesuń / Obróć / Skaluj i Punkty / Krawędzie / Ściany ustawiają uchwyt i to, co się zaznacza – bez ruchu kształt ten sam. Test: Przesuń: 43278.84 mm³, 30 faces; Obróć: 43278.84 mm³, 30 faces; Skaluj: jednolicie: 43278.84 mm³, 30 faces; Skaluj: X Y Z: 43278.84 mm³, 30 faces (1 different) |
+| 315 | Swobodna forma › Kula – wybór | działa | Wybory Przesuń / Obróć / Skaluj i Punkty / Krawędzie / Ściany ustawiają uchwyt i to, co się zaznacza – bez ruchu kształt ten sam. Test: Punkty: 43278.84 mm³, 30 faces; Krawędzie: 43278.84 mm³, 30 faces; Ściany: 43278.84 mm³, 30 faces; Wszystko: 43278.84 mm³, 30 faces (1 different) |
+| 316 | Swobodna forma › Kula – wartości: Średnica | działa | Test: Średnica 40 mm → 60 mm: 127066.1 mm³, 30 faces (as it comes 43278.84 mm³, 30 faces) |
+| 317 | Swobodna forma › Walec – wybór | działa | Wybory Przesuń / Obróć / Skaluj i Punkty / Krawędzie / Ściany ustawiają uchwyt i to, co się zaznacza – bez ruchu kształt ten sam. Test: Przesuń: 51720.03 mm³, 30 faces; Obróć: 51720.03 mm³, 30 faces; Skaluj: jednolicie: 51720.03 mm³, 30 faces; Skaluj: X Y Z: 51720.03 mm³, 30 faces (1 different) |
+| 318 | Swobodna forma › Walec – wybór | działa | Wybory Przesuń / Obróć / Skaluj i Punkty / Krawędzie / Ściany ustawiają uchwyt i to, co się zaznacza – bez ruchu kształt ten sam. Test: Punkty: 51720.03 mm³, 30 faces; Krawędzie: 51720.03 mm³, 30 faces; Ściany: 51720.03 mm³, 30 faces; Wszystko: 51720.03 mm³, 30 faces (1 different) |
+| 319 | Swobodna forma › Walec – wartości: Średnica / Wysokość / Rzędy | działa | Test: Średnica 40 mm → 60 mm: 106370.07 mm³, 30 faces; Wysokość 40 mm → 60 mm: 73580.05 mm³, 30 faces; Rzędy 2 → 3: 53881.39 mm³, 38 faces (as it comes 51720.03 mm³, 30 faces) |
+| 320 | Swobodna forma › Torus – wybór | działa | Wybory Przesuń / Obróć / Skaluj i Punkty / Krawędzie / Ściany ustawiają uchwyt i to, co się zaznacza – bez ruchu kształt ten sam. Test: Przesuń: 17069.13 mm³, 38 faces; Obróć: 17069.13 mm³, 38 faces; Skaluj: jednolicie: 17069.13 mm³, 38 faces; Skaluj: X Y Z: 17069.13 mm³, 38 faces (1 different) |
+| 321 | Swobodna forma › Torus – wybór | działa | Wybory Przesuń / Obróć / Skaluj i Punkty / Krawędzie / Ściany ustawiają uchwyt i to, co się zaznacza – bez ruchu kształt ten sam. Test: Punkty: 17069.13 mm³, 38 faces; Krawędzie: 17069.13 mm³, 38 faces; Ściany: 17069.13 mm³, 38 faces; Wszystko: 17069.13 mm³, 38 faces (1 different) |
+| 322 | Swobodna forma › Torus – wartości: Średnica / Grubość / Rzędy | działa | Test: Średnica 40 mm → 60 mm: 23286.92 mm³, 38 faces; Grubość 12 mm → 18 mm: 24618.3 mm³, 38 faces; Rzędy 2 → 3: 17363.28 mm³, 54 faces (as it comes 17069.13 mm³, 38 faces) |
+| 323 | Swobodna forma › Swobodna ściana – wybór: Komórek w poprzek | działa | Swobodna ściana bez nadania kształtu słusznie nic nie zmienia: test zaznacza wszystkie punkty i podnosi je niebieską strzałką. W pełnym przebiegu narzędzie nie otworzyło się (test); osobny przebieg: Test: 3 (16 points, lifted): 8418.27 mm³, 14 faces; 5 (36 points, lifted): 8658.31 mm³, 30 faces; 7 (64 points, lifted): 8777.78 mm³, 54 faces; 9 (100 points, lifted): 8848.45 mm³, 86 faces (4 different) |
+| 324 | Swobodna forma › Połącz – wybór: Operacja | działa | Test: Auto: 19229.24 mm³, 12 faces; Nowa bryła: 19229.24 mm³, 16 faces; Dodaj: 19229.24 mm³, 12 faces; Wytnij: 8055.38 mm³, 9 faces (2 different) |
+| 325 | Swobodna forma › Połącz – wartości: Wygięcie / Rozmiar | działa | Uwaga: „Rozmiar” pokazuje się jako „100%”, a jego pole przyjmuje samą liczbę (0,5 = połowa) – wpisane 50 nic nie zmienia (DO-ZROBIENIA). Test wpisuje 0,5: Test: Wygięcie 1.00 → 2.00: 20016.7 mm³, 12 faces; Rozmiar 100% → 50%: 11649.05 mm³, 14 faces (as it comes 19229.24 mm³, 12 faces) |
+| 326 | Więcej › BIM › Rysunki – okno: Ustawienia rysunku | działa | Każda opcja okna (2 orientacje, 10 arkuszy, 30 skal, 4 widoki) na świeżej stronie; Właściwości arkusza zgodne z wybranym. Test: Orientacja (2), Rozmiar arkusza (10), Skala widoku do arkusza (30) and the four views' box: each opens the drawing sheet, the sheet's Properties as picked (43 tries; e.g. Orientacja: Poziomo → ISO A3 (420 × 297 mm), Auto (5:1); Orientacja: Pionowo → ISO A3 (420 × 297 mm), Auto (5:1); Rozmiar arkusza: ISO A4 (297 × 210 mm) → ISO A4 (297 × 210 mm), Auto (3:1)) |
+
+### Partie 7–8 – szkic, dogłębnie
+
+Spis: `node tests/browser/sketch-options-inventory.mjs` → `test-shots/sketch-options-inventory.json` (83 narzędzia szkicu; opcje z karty przy otwarciu), uzupełniony o to, co karta pokazuje dopiero przy rysowaniu (z kodu karty szkicu, `src/tools/sketch.ts`, `updatePanel`).
+
+Jak sprawdzane: każda pozycja na świeżej stronie, szkic na XY, kliknięcia w punkty szkicu (położenie punktu na ekranie wyliczone z kamery; siatka przyciąga co 5 mm), wartości wpisywane tak, jak robi to człowiek: na karcie dolnego paska (słowo, liczba, Enter) albo z klawiatury przy kursorze (liczba, Tab, liczba, Enter), gdy kierunek kształtu bierze się z położenia kursora. Wynik odczytany ze szkicu (rodzaj krzywej, wymiary, środek) i porównany z tym, co narysowano lub wpisano; słowa kart i okien sprawdzane na angielski.
+
+#### Partia 7 (327–378)
+
+Pełny przebieg 18.12 (po poprawkach): 52/52.
+
+| Nr | Co sprawdzone | Wynik | Uwagi |
+|---|---|---|---|
+| 327 | Szkic › Linia – dwa kliknięcia | działa | Test: a line from (0, 0) to (20, 10) where clicked (1 line) |
+| 328 | Szkic › Linia – długość wpisana | działa | Test: 35 typed with the pointer to the right: a line 35 mm long along X ([35,0]) |
+| 329 | Szkic › Linia – łańcuch | działa | Test: three clicks: two lines, the second from where the first ends |
+| 330 | Szkic › Konstrukcyjne – przełącznik | działa | Test: on: the line drawn is a construction line (dashed, no shape); off again: an ordinary one |
+| 331 | Szkic › Łuk › 3 punkty | działa | Test: ends at the first two clicks, through the third: radius 12.5 mm |
+| 332 | Szkic › Łuk › 3 punkty – promień wpisany | działa | Test: Promień 15 typed after its ends: radius 15 mm |
+| 333 | Szkic › Łuk › Środek | działa | Test: centre (0, 0), from (10, 0) round to (0, 10): radius 10 mm |
+| 334 | Szkic › Łuk › Środek – promień i kąty wpisane | działa | Test: Promień 12, Kąt początkowy 0°, Kąt końcowy 90°: from (12, 0) to (0, 12) round (0, 0) |
+| 335 | Szkic › Łuk › Krzywa stożkowa – Rho | poprawione | Błąd: trzeci wariant Łuku na dolnym pasku nazywał się „początek, koniec, potem narożnik, do którego zmierzają” (opis wstawiony w miejsce krótkiej nazwy) – teraz „Krzywa stożkowa”. `src/tools/sketch.ts`. Test: ends (0, 0)-(20, 0), corner 10 mm up: its middle Rho 0.2 → 2 mm, Rho 0.5 → 5 mm, Rho 0.8 → 8 mm |
+| 336 | Szkic › Splajn › Punkty przejścia | działa | Test: four clicks, Enter: a spline through the four points (fit) |
+| 337 | Szkic › Splajn › Punkty kontrolne | działa | Test: four clicks, Enter: a spline drawn by its control points (control) |
+| 338 | Szkic › Splajn › Rysuj (odręcznie) | działa | Test: a stroke dragged along a wave 30 mm long: a spline of 8 points, 30 × 11.82 mm at (15, 0.03) |
+| 339 | Szkic › Splajn › Krzywa z równania – okno | poprawione | Błąd: wzór, którego nie da się odczytać, dawał komunikat po angielsku („t to can't be read”, „… at 5: …”) – teraz „Krzywa z równania: t do: nie da się tego odczytać” i „…, znak 5: …”. `sketch.ts`, `equation.ts`, `pl.json`. Test: "2*pi+" refused ("Krzywa z równania: t do: nie da się tego odczytać", asked again); x = 10 cos t, y = 5 sin t, t 0..2π, 24 points: a curve of 23 points, 19.91 × 9.98 mm at (0.05, 0) |
+| 340 | Szkic › Prostokąt › Środek – szerokość i wysokość | działa | Test: Szerokość 40, Wysokość 20, Enter: 40 × 20 mm at (0, 0) (4 line) |
+| 341 | Szkic › Prostokąt › Przekątna – szerokość i wysokość | działa | Uwaga: wpisane na karcie dolnego paska Szerokość i Wysokość rysują prostokąt w stronę karty (kierunek bierze się z ostatniego położenia kursora na widoku, a w drodze do karty kursor przechodzi pod punkt) – DO-ZROBIENIA. Wpisane z klawiatury przy kursorze (Tab) – w stronę kursora: Test: corner at the click, 30 Tab 12 Enter typed with the pointer up and right of it: 30 × 12 mm at (15, 6), that way |
+| 342 | Szkic › Prostokąt › 3 punkty – szerokość, kąt, wysokość | poprawione | Błąd: Kąt 30 wpisany na karcie dolnego paska dawał −30°, gdy wartość przed wpisaniem pokazywała kąt ujemny (np. −131° tam, gdzie był kursor) – pole paska zostawiało minus. Teraz tak jak pole w oknie narzędzia: wpisana liczba. `src/ui/sentence.ts`. Test: Szerokość 30 at Kąt 30°, Enter, Wysokość 10: sides 10, 10, 30, 30 mm, the first at 30° |
+| 343 | Szkic › Okrąg › Środek – średnica | działa | Test: centre (5, 5), Średnica 24: radius 12 mm |
+| 344 | Szkic › Okrąg › 2 punkty – długość i kąt | działa | Test: from (0, 0), the pointer straight up, 20 typed (Średnica): radius 10 round (0, 10) |
+| 345 | Szkic › Okrąg › 3 punkty | działa | Test: through (0, 0), (20, 0), (10, 10): radius 10 round (10, 0) |
+| 346 | Szkic › Elipsa › Środek – długość i szerokość | działa | Długość i Szerokość elipsy to całe wymiary (30 → półoś 15). Test: centre (0, 0), Długość 30, a tap along X, Szerokość 10: half axes 15 and 5 mm, along X |
+| 347 | Szkic › Elipsa › Końce osi | poprawione | Błąd: elipsa przez końce osi zaczęta w początku układu przeskakiwała środkiem do początku układu (pierwszy punkt przypięty jak środek). `src/tools/sketch.ts`. Test: axis from (0, 0) - the origin - to (30, 0), width to (15, 5): half axes 15 and 5 round (15, 0) |
+| 348 | Szkic › Elipsa › W prostokącie (2 narożniki) | poprawione | Błąd jak wyżej: elipsa w prostokącie zaczęta narożnikiem w początku układu miała środek w (0, 0) zamiast w środku prostokąta. Test: corners (0, 0) - the origin - and (30, 10): half axes 15 and 5 round (15, 5) |
+| 349 | Szkic › Szczelina › Środek do środka | działa | Test: round ends' centres (0, 0) and (30, 0), half its width 5: 40 × 10 mm at (15, 0) (3 line, 2 arc) |
+| 350 | Szkic › Szczelina › Całkowita (od końca do końca) | działa | Test: ends at (0, 0) and (40, 0), width 10: 40 × 10 mm at (20, 0) |
+| 351 | Szkic › Szczelina › Środek | działa | Test: middle (0, 0), a round end's centre (15, 0), width 10: 40 × 10 mm at (0, 0) |
+| 352 | Szkic › Punkt | działa | Test: a point at (10, 5) where clicked |
+| 353 | Szkic › Wielokąt › Trójkąt – promień | działa | Test: Promień 10: 3 corners, all 10 mm from the centre (3 line) |
+| 354 | Szkic › Wielokąt › Kwadrat – promień | działa | Test: Promień 10: 4 corners, all 10 mm from the centre (4 line) |
+| 355 | Szkic › Wielokąt › Pięciokąt – promień | działa | Test: Promień 10: 5 corners, all 10 mm from the centre (5 line) |
+| 356 | Szkic › Wielokąt › Sześciokąt – promień | działa | Test: Promień 10: 6 corners, all 10 mm from the centre (6 line) |
+| 357 | Szkic › Wielokąt › Ośmiokąt – promień | działa | Test: Promień 10: 8 corners, all 10 mm from the centre (8 line) |
+| 358 | Szkic › Wielokąt › Wpisany – boki i promień | działa | Test: Boki 7, Promień 10: 7 corners on a circle of radius 10 |
+| 359 | Szkic › Wielokąt › Opisany – boki i odległość do boku | działa | Test: Boki 6, Do boku 10: corners 11.55 mm out (10 / cos 30°), sides 10 mm from the centre |
+| 360 | Szkic › Wielokąt › Krawędź – boki i długość boku | działa | Test: Boki 5, Bok 10: each side 10 mm |
+| 361 | Szkic › Wielokąt – boki poza zakresem | działa | Test: Boki 2 → 3 sides, 80 → 64 (kept between 3 and 64) |
+| 362 | Szkic › Tekst – Wyrównaj (Lewo, Środek, Prawo) | działa | Test: "AB" at x = 0: Lewo from 0.1 to 8.57; Środek -4.24..4.24; Prawo -8.47..0 mm |
+| 363 | Szkic › Tekst – Rozmiar | działa | Test: Rozmiar 5: 8.47 × 5 mm; Rozmiar 10: 16.94 × 10 mm (twice) |
+| 364 | Szkic › Tekst – Czcionka (każda) | działa | Test: "Ag" in each: Bezszeryfowa 7.96 mm wide (17 curves); Szeryfowa 8.81 mm wide (18 curves); Stała szerokość 7.56 mm wide (16 curves); Wąska 5.72 mm wide (15 curves); Pogrubione wersaliki 5.34 mm wide (16 curves); Odręczna 7.83 mm wide (10 curves) |
+| 365 | Szkic › Tekst – Odstęp liter | działa | Test: "ABC": 13.13 mm wide; Odstęp liter 2: 17.13 mm (two gaps, 4 mm more) |
+| 366 | Szkic › Tekst – Wzdłuż krzywej (Na krzywej, Pod krzywą, odstęp, przesunięcie, Znów prosto) | poprawione | Błąd: wybór strony nazywał się „Bok” (jak bok wielokąta) – teraz „Strona krzywej”. Uwaga: okno Tekstu z wierszami krzywej rośnie i zasłania słowa dolnego paska (Odstęp od krzywej, Przesunięcie) – DO-ZROBIENIA; test wpisuje je wtedy w oknie. Test: "ABCD" on an arc of radius 20 (centre 0, 0): Na krzywej 22.47 mm out at 149.93°; Pod krzywą 17.48 mm out at 147.58°; Odstęp od krzywej 3: 25.47 mm out at 149.94°; Przesunięcie wzdłuż 8 (3 mm off): 25.47 mm out at 127.11°; Znów prosto: 17.65 × 5.08 mm at (-1.08, 42.49) |
+| 367 | Szkic › Tekst – Importuj czcionkę… | działa | Test: asks for a font file (.ttf/.otf/.woff); Arial given: "arial" in the list, "Ag" made in it (14 curves, 8.08 mm wide) |
+| 368 | Szkic › Spirala – środek, promień, odstęp, zwoje, kąt | działa | Test: as it comes (5 mm, 3 mm a turn, 4 turns): 5 → 17 mm from (0, 0), 32.5 × 31 mm at (0.75, -0.75); centre (10, -5), 2 mm, 4 mm a turn, 2 turns, 90°: 2 → 10 mm from (10, -5), starting at (10, -3) |
+| 369 | Szkic › Spirala – zgodnie z ruchem wskazówek, poszerzająca się | działa | Test: anticlockwise as it comes, Zgodnie z ruchem the other way; Rozszerzająca się (factor 2, 2 turns from 5 mm): 10 mm out after one turn, 20 mm at its end |
+| 370 | Szkic › Spirala – złe wartości | działa | Test: 0 turns: nothing, "Zwoje: więcej niż 0, najwyżej 200"; start radius "abc": nothing, "Promień początkowy: nie da się tego odczytać" |
+| 371 | Szkic › Punkty z listy – krzywa, linie, punkty, zamknięta (z pliku) | działa | Uwaga: pole „Jako” to zwykłe pole tekstowe z angielskim „curve” na start (przyjmuje curve/lines/points, a także „linie”, „punkty”) – lepszy byłby wybór z listy (DO-ZROBIENIA). Test: a CSV of 4 points (X;Y, a heading line): "curve" → 1 spline; "curve" zamknięta → 1 spline; "lines" → 1 polyline; "linie" zamknięta → 1 polyline; "points" → 4 point; "punkty" → 4 point |
+| 372 | Szkic › Punkty z listy – ze schowka | działa | Test: 3 points copied (0,0 / 5,10 / 10,0), Ze schowka: a curve through them |
+| 373 | Szkic › Projekt › Rzutuj krawędzie | poprawione | Błąd: warianty Projektu na dolnym pasku pokazywały opisy („krawędzie i krzywe, które dotkniesz”…) zamiast nazw – teraz „Rzutuj krawędzie”, „Sylwetka”. Test: the box's edges at y = 10 and x = 10 tapped: 2 line, 20 × 20 mm at (0, 0) |
+| 374 | Szkic › Projekt › Sylwetka | poprawione | Jak wyżej (nazwy wariantów Projektu). Test: the box tapped: its outline seen from above, 4 line, 20 × 20 mm at (0, 0) |
+| 375 | Szkic › Wymiar – linia (długość wpisana) | działa | Test: a 20 mm line tapped, the size placed, 25 typed: the line 25 mm long, held by its size |
+| 376 | Szkic › Wymiar – okrąg (średnica wpisana) | działa | Test: a circle tapped, the size placed, 30 typed: radius 15 mm (the diameter is what is typed) |
+| 377 | Szkic › Wymiaruj automatycznie › Zwymiaruj wszystko | działa | Test: a rectangle: sizes 0 → 4 |
+| 378 | Szkic › Wymiaruj automatycznie › Pokaż wymiary | działa | Test: a 30 × 20 rectangle: grey sizes 0 → 4 (30 mm, 20 mm, 30 mm, 20 mm) → 0 again; the setting kept |

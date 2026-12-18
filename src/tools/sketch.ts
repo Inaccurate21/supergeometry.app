@@ -1779,7 +1779,7 @@ export class SketchTool implements Tool {
       t("select", "Select", "pointer", "V"),
       // An empty sketch with no drawing tool on: Line is the next step (it, and Draw round it, pulse).
       t("line", "Line", "line", "L", { pulse: !this.entities.length && this.kind === "select" }),
-      t("arc", "Arc", "arc", "A", { sub: memory.arc === "center" ? "Center" : memory.arc === "conic" ? "Conic" : "3 Points", children: variant("arc", "arc", [["3pt", "3 Points"], ["center", "Center"], ["conic", "Conic", "start, end, then the corner they head to"]]) }),
+      t("arc", "Arc", "arc", "A", { sub: memory.arc === "center" ? "Center" : memory.arc === "conic" ? "Conic" : "3 Points", children: variant("arc", "arc", [["3pt", "3 Points"], ["center", "Center"], ["conic", "Conic"]]) }),
       t("spline", "Spline", "spline", "I", {
         sub: memory.spline === "fit" ? "Fit" : memory.spline === "draw" ? "Draw" : "Control",
         children: [
@@ -1815,7 +1815,7 @@ export class SketchTool implements Tool {
       t("text", "Text", "text"),
       { id: "spiral", label: "Spiral", icon: "spline", sub: "flat, even or widening", run: () => void this.spiralAsk() } as ToolItem,
       { id: "pointsList", label: "Points from a List", icon: "sketchPoint", sub: "a CSV of X, Y: a curve or a line through them", run: () => void this.pointsListAsk() } as ToolItem,
-      t("project", memory.project === "silhouette" ? "Silhouette" : "Project", "project", "P", { sub: memory.project === "silhouette" ? "a body's outline" : "Edges", children: variant("project", "project", [["edges", "Project edges", "edges and curves tapped"], ["silhouette", "Silhouette", "the outline of a body, seen square to the sketch"]]) }),
+      t("project", memory.project === "silhouette" ? "Silhouette" : "Project", "project", "P", { sub: memory.project === "silhouette" ? "a body's outline" : "Edges", children: variant("project", "project", [["edges", "Project edges"], ["silhouette", "Silhouette"]]) }),
       t("offset", "Offset Edge", "offset", "O"),
       t("fill", "Fill Pattern", "hatch", undefined, { sub: "lines or shapes in a closed shape" }),
       // Lines between points on a body, not on the sketch's plane: straight from each to the next, through space - a
@@ -2602,7 +2602,7 @@ export class SketchTool implements Tool {
               { type: "number", label: "Letter spacing", value: memory.textSpacing, kind: "length", onInput: (v) => ((memory.textSpacing = v), this.refreshPreview()) },
               ...(this.textPath
                 ? ([
-                    { type: "choice", label: "Side", options: [{ id: "on", label: "On the curve" }, { id: "under", label: "Under the curve" }], value: memory.textUnder ? "under" : "on", onChange: (id: string) => ((memory.textUnder = id === "under"), this.refreshPreview()) },
+                    { type: "choice", label: "Side of the curve", options: [{ id: "on", label: "On the curve" }, { id: "under", label: "Under the curve" }], value: memory.textUnder ? "under" : "on", onChange: (id: string) => ((memory.textUnder = id === "under"), this.refreshPreview()) },
                     { type: "number", label: "Gap from the curve", value: memory.textGap, kind: "length", onInput: (v: number) => ((memory.textGap = v), this.refreshPreview()) },
                     { type: "number", label: "Moved along it", value: memory.textShift, kind: "length", onInput: (v: number) => ((memory.textShift = v), this.refreshPreview()) },
                   ] as PanelItem[])
@@ -5862,7 +5862,9 @@ export class SketchTool implements Tool {
           if (e.kind === "ellipse") (dim("dx", "rx"), dim("dy", "ry"));
           this.lockExprs = {};
           // A centre placed on an existing point stays on it.
-          const centred = (e.kind === "circle" && memory.circle === "center") || (e.kind === "polygon" && memory.polygon !== "edge") || e.kind === "ellipse" || (e.kind === "rect" && memory.rect === "center") || (k === "arc" && memory.arc === "center");
+          // (An ellipse only when drawn from its centre: by its axis' ends or in a box the first tap is an end or a corner -
+          // held as its centre, one started on the origin jumped there.)
+          const centred = (e.kind === "circle" && memory.circle === "center") || (e.kind === "polygon" && memory.polygon !== "edge") || (e.kind === "ellipse" && memory.ellipse === "center") || (e.kind === "rect" && memory.rect === "center") || (k === "arc" && memory.arc === "center");
           if (settings.value.autoConstrain && centred && this.startRef) {
             cs.push({ id: uid(), type: "coincident", pts: [{ e: e.id, p: "c" }, this.startRef] });
           } else if (centred && e.kind !== "rect") cs.push(...this.snapKeeps(this.startSnap, { e: e.id, p: "c" }));
@@ -5960,7 +5962,7 @@ export class SketchTool implements Tool {
       try {
         const num = (text: string, what: string) => {
           const r = evaluate(text, "number");
-          if (r === null) throw new Error(`${what} can't be read`);
+          if (r === null) throw new Error(`${what}: that can't be read`);
           return r;
         };
         const mm = 1 / toDisplay(1);

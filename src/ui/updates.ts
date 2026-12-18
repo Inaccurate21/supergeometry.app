@@ -28,6 +28,11 @@ export const UPDATES: Update[] = [
       "A diamond knurl that comes out with next to no volume at some pitches is made straight, with a note - it was kept as a sliver without a word.",
       "Frame: an edge of a body tapped for its lines says that a frame is made from lines of a sketch - it was passed over without a word.",
       "A variable fillet's end radius, and the I-beam profile of Frame, are translated.",
+      "Sketch › Ellipse by its axis' ends or in a box, started on the origin: it stays where it is drawn - its centre jumped to the origin.",
+      "Sketch › Arc and Project: the bottom line names their ways (Conic; Project edges, Silhouette) - a long description stood in their place.",
+      "A value typed on the bottom line while a shape is drawn (an angle, a size) is the number typed: 30 typed where -131° showed came out -30.",
+      "Equation curve: what can't be read in a formula is said in your language.",
+      "Text along a curve: its side of the curve is named so - it read as a polygon's side.",
     ],
   },
   {

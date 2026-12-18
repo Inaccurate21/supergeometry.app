@@ -73,7 +73,7 @@ export function formula(text: string): (t: number) => number {
   };
   const F2: Record<string, (x: number, y: number) => number> = { min: Math.min, max: Math.max, pow: Math.pow, atan2: Math.atan2 };
   const fail = (what: string): never => {
-    throw new Error(`${what} at ${i + 1}: "${src.slice(Math.max(0, i - 6), i + 6)}"`);
+    throw new Error(`${what}, at character ${i + 1}: "${src.slice(Math.max(0, i - 6), i + 6)}"`);
   };
   const eat = (c: string) => (src[i] === c ? (i++, true) : false);
   const sum = (): Node => {

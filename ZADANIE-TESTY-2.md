@@ -15,11 +15,11 @@ Zlecone 17.12.2026 po zakończeniu pierwszej kolejki (382 narzędzia, `TESTY-NAR
 - Wynik: `działa`, `poprawione`, `nie działa`, `nie dotyczy`. Małe poprawki (≤ ~30 linii, jedno miejsce) od razu, z testem; większe i zmiany wyglądu do `DO-ZROBIENIA.md` (do decyzji właściciela).
 - Zasady z `ZADANIE-TESTY-NARZEDZI.md` obowiązują: nic nie wysyłamy na zewnątrz, nie scalamy zmian autora oryginału, nie zmieniamy wyglądu „przy okazji”, nie przerabiamy istniejących testów, żeby przeszły. Bez wydania bez zgody właściciela.
 
-## Przekazanie – na czym skończono i jak kontynuować (stan 18.12.2026, po partii 3)
+## Przekazanie – na czym skończono i jak kontynuować (stan 18.12.2026, po partii 7)
 
-**Zrobione:** partia 1 (1–50, `touch-01.real.mjs`), partia 2 (51–100, `pen-02.real.mjs` + `ANALIZA-SPEN.md`), partia 3 (101–150, ustawienia aplikacji, `settings-03.real.mjs`) i 3b (151–168, ustawienia pod kołem zębatym, `settings-03b.real.mjs`) – wyniki w `TESTY-2.md`. Ostatnie wydanie: 1.10.42.0; poprawki z partii 3 czekają na wydanie (DO-ZROBIENIA, „Wykonane 2026-12-18”).
+**Zrobione:** partia 1 (1–50, `touch-01.real.mjs`), 2 (51–100, `pen-02.real.mjs` + `ANALIZA-SPEN.md`), 3 i 3b (101–168, ustawienia, `settings-03.real.mjs`, `settings-03b.real.mjs`), 4–6 (169–326, opcje narzędzi menu 3D, `options-04.real.mjs` z listą `option-items.json`; `SG_FROM`/`SG_TO`/`SG_ONLY`), 7 (327–378, szkic: warianty rysowania i wartości ich kart, tekst, spirala, punkty z listy, projekt, wymiary, `sketch-07.real.mjs`) – wyniki w `TESTY-2.md`. Ostatnie wydanie: 1.10.42.0; poprawki z partii 3–7 czekają na wydanie (DO-ZROBIENIA, „Wykonane 2026-12-18”).
 
-**Następna: partia 4 – opcje narzędzi, dogłębnie, pozycje od 169.** Spis: `node tests/browser/tool-options-inventory.mjs` → `test-shots/tool-options-inventory.json` (każde narzędzie menu 3D otwarte na prostopadłościanie: wybory z opcjami, przełączniki, liczby, okna dialogowe).
+**Następna: partia 8 – szkic: narzędzia edycji i ustawienia szkicu, pozycje od 379.** Spis: `node tests/browser/sketch-options-inventory.mjs` → `test-shots/sketch-options-inventory.json` oraz karta szkicu w kodzie (`src/tools/sketch.ts`, `updatePanel`): Odsuń krawędź (Krawędź/Łańcuch, Odległość, Odwróć), Wypełnij wzorem (8 wzorów, Odstęp %, Rozmiar %, Kąt, Usuń wzór), Zaokrąglenie/Fazowanie, Lustro (linia, rysowana linia lustra, Kopia), Przytnij, Wyrównaj, Przedłuż, Podziel, Przerwij, Połącz, Zamknij przerwy, Odsuń boki, Przesuń/Obróć (punkty Z/Do, ΔX, ΔY, Obrót, Kopia), Obróć wokół, Skaluj (Współczynnik, odniesienie, Kopia), Szyk liniowy (Liczba, Odstęp, Razem, Kierunek) i kołowy (Liczba, Kąt), Szyk po ścieżce, karta zaznaczenia (punkt X/Y, Wysokość punktu splajnu, kąt dwóch linii, Konstrukcyjne, Rozbij), tryby OSNAP (11) i przełączniki Widoku szkicu (12). Wzór: `sketch-07.real.mjs` (szkic na świeżej stronie, `s2s` z kamery, `ents()` z `window.sg.app.tool.entities`). Potem: tryb 2D (przycisk 2D na górnym pasku) – jego narzędzia i opcje.
 
 ### Partia 3 – jak była robiona (wzór dla następnych)
 
@@ -45,4 +45,9 @@ Zlecone 17.12.2026 po zakończeniu pierwszej kolejki (382 narzędzia, `TESTY-NAR
 - Rysik przez CDP nie przesuwa `<input type=range>` (ograniczenie narzędzia, nie aplikacji) – suwaki ustawiać myszą/palcem albo dotknięciem w miejsce na suwaku.
 - `touch.mjs` `openTouch` wstrzykuje czcionkę Roboto (jak na telefonie właściciela); `o.font === false` wyłącza.
 - Testy szybkości `mouse` (próg 30 s) i `dragspeed` (ok. 24 ms przy progu 20 ms, regresja u autora od 0.7.21) nie przechodzą na tej maszynie – znane, nie naprawiać.
+- Nie zmieniać plików `src/` (ani `pl.json`) w czasie testu w przeglądarce: serwer Vite przeładowuje stronę i test pada („Execution context was destroyed”). Poprawki wprowadzać między przebiegami.
+- Szkic: przy domyślnym przybliżeniu siatka przyciąga co 5 mm – klikać w wielokrotności 5. Stan szkicu czytać z `window.sg.app.tool` (`entities`, `plane`, `pts`, `locks`); `sg.step(editing)` jest puste, dopóki szkic nie ma kroku w historii.
+- Wartości, które „podążają” za kursorem (Długość, Kąt przy rysowaniu): przed kliknięciem słowa karty najpierw przesunąć kursor na dolny pasek – w drodze przez widok wartość zmienia szerokość i słowa się przesuwają (kliknięcie trafia w sąsiada). Kierunek kształtu bierze się z położenia kursora: gdy ma znaczenie, wpisywać z klawiatury przy kursorze (liczba, Tab, liczba, Enter).
+- Okno narzędzia (np. Tekstu) może zasłonić słowa dolnego paska – wpisać w polu okna (Enter w oknie = Gotowe).
+- Silnik opcji (`options-04.real.mjs`): `SETUP[narzędzie]` – `picks` (także `slotN`: N-te słowo-pole karty), `afterChoice` (wskazania po wyborze opcji), `shape` (nadanie kształtu przed ✓), `numbers` (wartości do wpisania, klucz po angielsku), `optionValues`; `EXPECT`/`EXPECTN`/`NOTHING` – słuszne odmowy.
 - `/t2b.log` w katalogu głównym kontenera – zostawić.
