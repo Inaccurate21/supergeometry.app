@@ -2669,6 +2669,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             return sum + 0.5 * f.radius * f.radius * len(cross(n1, n2)) * e.length;
           }, 0);
         let wrong = false;
+        // (The kernel's own ran through faces of its own body: see crossesItself.)
+        let crossed = false;
+        // (How many pieces the app's own exact one left the body in, where that is more than it was.)
+        let apart = 0;
         let asGiven: Shape3D | null = null;
         // (Two rounds side by side on a face too narrow for both: refused before the kernel is asked - it went
         // round for ever on one.)
@@ -2718,6 +2722,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           // (No corner along the edge at all: said as that.)
           if (edges.every((e) => smoothEdge(body, e))) throw new Error(`${edges.length > 1 ? "Those edges are" : "That edge is"} smooth already: the faces either side run into each other with no corner to ${f.type === "fillet" ? "round" : "cut"}. Pick an edge with a corner.`);
           wrong = true;
+          crossed = crossesItself(result, body, edges, f.radius);
           asGiven = result;
           result = null;
         }
@@ -2903,6 +2908,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           if (!result && f.type === "fillet")
             try {
               const exact = flatSplinesPlain(blendFillet(body, edges, f.radius, false));
+              if (crossed && shapeValid(exact) && subShapes(exact, "SOLID").length > lumps) apart = subShapes(exact, "SOLID").length;
               if (!sane(exact) || pinchedEdges(exact) > pinchedEdges(body)) broken = true;
               else {
                 result = exact;
@@ -2917,10 +2923,13 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           // A bevel the kernel would not make at all, on straight edges between flat faces: the plain wedge cut
           // off (see above), where it is sound and takes what such a bevel takes. (An edge ending at a round
           // made before: refused at any distance on one side of a part, made with a gap on the other.)
-          if (!result && f.type === "chamfer" && !wrong)
+          // (Also where the kernel's own ran through the body's other faces - a bevel on a thin floor's rim that breaks
+          // into the hollow: bevelled one edge after another instead, two corners were left standing square.)
+          if (!result && f.type === "chamfer" && (!wrong || crossed))
             for (const past of [1, 0]) {
               try {
                 const exact = flatSplinesPlain(planeChamfer(body, edges, f.radius, past));
+                if (crossed && shapeValid(exact) && subShapes(exact, "SOLID").length > lumps) apart = subShapes(exact, "SOLID").length;
                 const [v0, v2] = [volumeOf(body), volumeOf(exact)].map(Math.abs);
                 const wedge = wedgeTaken();
                 if (sane(exact) && looseness(exact) <= Math.max(sizeOf(body) * 5e-4, looseness(body) * 1.05) && wedge > 0 && v0 - v2 > 0.6 * wedge && v0 - v2 < 1.5 * wedge) {
@@ -2932,6 +2941,13 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
                 if (isFault(err)) throw err;
               }
             }
+          // Made exactly, it cuts right through a thin wall or floor into the hollow behind and leaves the body in pieces:
+          // said so. (One edge after another, corners were left standing square that held the pieces together, and the
+          // kernel's own all at once ran through the hollow's faces.)
+          if (!result && apart) {
+            const what = f.type === "fillet" ? "radius" : "distance";
+            throw new Error(`That ${f.type === "fillet" ? "round" : "bevel"} cuts right through the wall into the hollow behind it, and the body would come apart in ${apart} pieces - try a smaller ${what}.`);
+          }
           if (!result && broken && (edges.length > 1 || f.type === "chamfer"))
             try {
               const each = oneAfterAnother(body, edges.map((e) => [e]), one);

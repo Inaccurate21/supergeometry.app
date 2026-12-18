@@ -384,4 +384,28 @@ async function part(name: string) {
   check("... a block across that corner at the groove's height, kept where both are: what is there", Math.abs(vi - wantI) < 0.01, `${r2.errors.map((e: any) => e.message)} ${vi} want ${wantI}`);
 }
 
+// (A box 50 x 30 x 20 hollowed with a floor and walls of 1.2, its four bottom edges bevelled 3: the bevels cut right
+// through into the hollow, and all four together would leave the walls loose from the floor. The kernel's own ran
+// through the hollow's faces; one edge after another left two corners standing square. Now two of the edges are
+// bevelled, exactly, and a note says the other two were left out: what a bevel of one long and one short edge
+// takes there, less the part that was hollow already.)
+{
+  const s = sketch("s", XY(), [rect("r", 0, 0, 50, 30)]);
+  const p = sketch("p", XY(1.2), [rect("q", 1.2, 1.2, 48.8, 28.8)]);
+  const base = [s, extrude("E", s, 20), p, cut("P", p, 18.8)];
+  const r0: any = await regenerate(base);
+  const bottom = r0.bodies[0].edges.filter((e: E) => Math.abs(e.mid[2]) < 1e-6).map((e: E) => ({ body: "E", mid: e.mid, dir: e.dir, length: e.length, curves: e.curves, steps: e.steps }));
+  const r: any = await regenerate([...base, { id: "X", name: "X", type: "chamfer", radius: 3, gen: 5, edges: bottom } as unknown as Feature]);
+  let taken = 0;
+  for (let i = 0; i < 3000; i++) {
+    const z = (3 * (i + 0.5)) / 3000;
+    const w = 3 - z;
+    taken += ((80 * w - w * w - (z >= 1.2 && w > 1.2 ? (w - 1.2) * 75.2 - (w - 1.2) ** 2 : 0)) * 3) / 3000;
+  }
+  const want = 50 * 30 * 20 - 47.6 * 27.6 * 18.8 - taken;
+  const h = health(bodies().get("E") as Shape3D);
+  const said = (r.notes ?? []).map((n: any) => n.message).join(" ");
+  check("a hollow box with a 1.2 floor, its bottom edges bevelled 3: two bevelled exactly, the others left out with a note", bottom.length === 4 && !r.errors.length && h.valid && h.solids === 1 && Math.abs(h.volume - want) < 0.01 && /left out/.test(said), `${r.errors.map((e: any) => e.message)} ${h.volume} want ${want} ${said}`);
+}
+
 done();
