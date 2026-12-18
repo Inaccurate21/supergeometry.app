@@ -79,6 +79,20 @@ check("the outline the sketch shows is the same either way (ids and points)", ou
   check("one piece pulled up joins, sound, its size added", !up.errors.length && h.healthy && h.solids === 1 && rel(vol("B"), v0 + vs[0]) < 1e-6, `${up.errors.map((e) => e.message)} ${vol("B")} want ${v0 + vs[0]}`);
 }
 
+// A band along the rim between the outline and its offset 0.3 mm in: the blob's edge itself is up to 0.7 mm from the
+// copy, so it crosses the offset. Cut down from that, nothing was taken away and nothing said: now made from the copy,
+// as before (and refused as before). Offset 1 mm in, the band is made from the edge and cut to its size.
+for (const d of [0.3, 1]) {
+  const s3 = { ...on("s3", [], 5), outlineOffsets: [{ id: "o", distance: -d, at: [0, 0] }] } as Feature;
+  const r = await after([s0, body, s3]);
+  const band = arrangement(r.r.sketchBoundaries["s3"] ?? []).regions.filter((x) => x.holes.length).map(regionRef);
+  const rc = await after([s0, body, s3, { id: "C", name: "C", type: "extrude", source: { kind: "profile", sketch: "s3", regions: band }, distance: -1, mode: "cut", target: "B", gen: 5 } as Feature]);
+  const taken = v0 - vol("B");
+  const h = health(B("B"));
+  if (d < 0.5) check("a band 0.3 wide cut down: refused, not a cut that takes nothing", rc.errors.length > 0 || taken > 1, `${rc.errors.map((e) => e.message)} ${taken}`);
+  else check("a band 1 wide cut down 1: sound, its area taken away", !rc.errors.length && h.healthy && h.solids === 1 && taken > 100 && taken < band[0].a * 1.01, `${rc.errors.map((e) => e.message)} ${taken} band ${band[0]?.a}`);
+}
+
 // A face with only straight and round edges builds as it did.
 {
   const slot = [{ id: "r", kind: "rect", center: [0, 0], w: 40, h: 16, rotation: 0 }, { id: "a", kind: "circle", center: [20, 0], radius: 8 }, { id: "b", kind: "circle", center: [-20, 0], radius: 8 }] as SketchEntity[];

@@ -91,13 +91,38 @@ export function regionFaces(entities: SketchEntity[], plane: PlaneDef, refs: Reg
     if (taken.length < refs.length || taken.reduce((t, r) => t + r.area, 0) < was * (1 - 1e-3)) partlyUsed();
   }
   const rings = outlinesOf(arr, [...new Set(regions)]);
+  const faceOf = (own: Arrangement, { outer, holes }: { outer: Loop; holes: Loop[] }): Face => {
+    const face = makeFace(loopWire(own, outer, plane));
+    // addHolesInFace orients hole wires correctly (makeFace's holes arg does not).
+    return holes.length ? addHolesInFace(face, holes.map((h) => holeWire(own, h, plane))) : face;
+  };
   return withTrueEdges(entities, arr, plane, (own) =>
-    rings.map(({ outer, holes }) => {
-      const face = makeFace(loopWire(own, outer, plane));
-      // addHolesInFace orients hole wires correctly (makeFace's holes arg does not).
-      return holes.length ? addHolesInFace(face, holes.map((h) => holeWire(own, h, plane))) : face;
+    rings.map((ring) => {
+      const face = faceOf(own, ring);
+      if (own === arr || faceSound(face)) return face;
+      // Made from a face's own edges, the shape crosses itself: a curve drawn closer to the edge than the copy is off
+      // it (an outline offset 0.3 mm in, on a wide blob whose copy is 0.7 mm off) runs across the edge itself. The
+      // cut made from it took nothing away, with no word. Made from the copy, as before.
+      const keep = trueEdges;
+      trueEdges = null;
+      try {
+        return faceOf(arr, ring);
+      } finally {
+        trueEdges = keep;
+      }
     }),
   );
+}
+
+/** Whether the kernel finds a face sound (its outline and holes not crossing). */
+function faceSound(face: Face): boolean {
+  const oc = getOC();
+  const check = new oc.BRepCheck_Analyzer(face.wrapped, true, false);
+  try {
+    return check.IsValid();
+  } finally {
+    check.delete();
+  }
 }
 
 /**
