@@ -4,6 +4,7 @@
 import type { Feature, ProjectDoc, Variable } from "../doc/types";
 import { EXAMPLES, type ScriptContext, type ScriptResult } from "../scripting/script";
 import { settings } from "../settings";
+import { tr } from "../i18n";
 import { icons } from "./icons";
 import type { UI } from "./ui";
 
@@ -130,7 +131,7 @@ export function openScripts(host: ScriptsHost): void {
     return b;
   };
   btn("Save", false, async () => {
-    const r = await ui.dialog("Keep the script", [{ key: "name", label: "Name", value: name || "My script" }]);
+    const r = await ui.dialog("Keep the script", [{ key: "name", label: "Name", value: name || tr("My script") }]);
     if (!r?.name.trim()) return;
     name = r.name.trim();
     const list = settings.value.scripts.filter((s) => s.name !== name);

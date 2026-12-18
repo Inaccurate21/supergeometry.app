@@ -15,6 +15,7 @@ import { caretToEnd, textField } from "../ui/textField";
 import { icons } from "../ui/icons";
 import type { ToolPointer } from "../view/input";
 import { hitToSel, type AppContext, type Sel, type Tool } from "../tools/tool";
+import { refreshProperties } from "../ui/inspectWindow";
 import { allMaterials, assignMaterial, fmtMass, fmtVolume, massOf, MATERIAL_CLASSES, materialOf, materialRows, printable, printCost, printEstimate } from "./materials";
 import { settings } from "../settings";
 
@@ -149,6 +150,7 @@ export class BimTool implements Tool {
     this.app.store.commit((d) => assignMaterial(d, bodies, m));
     this.app.ui.toast(m ? `${bodies.length === 1 ? "It is" : `${bodies.length} bodies are`} ${m.name} now` : "Material taken off");
     this.render();
+    refreshProperties(this.app);
   }
 
   // ---- The card's top: a grip to drag it anywhere (it opens there again), its name, X to leave BIM.

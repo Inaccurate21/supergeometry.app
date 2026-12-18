@@ -8,6 +8,7 @@ import { applyConfig, isAsConfig, saveConfig } from "../doc/configurations";
 import { bareExpr, evaluate, fmtLen, withUnitOf } from "../units";
 import { besideButton } from "./calculator";
 import { el } from "./ui";
+import { tr } from "../i18n";
 
 export interface VariablesHost {
   readonly store: { readonly doc: ProjectDoc; commit(fn: (d: ProjectDoc) => void): void; onChange?(fn: () => void): void };
@@ -189,7 +190,7 @@ function configRow(app: VariablesHost): HTMLElement {
   const save = el("button", "sel-filter-btn", "Save as…");
   save.title = "The part as it is now (its variables, the steps switched off) saved as a configuration";
   save.addEventListener("click", async () => {
-    const got = await app.ui.dialog("Save configuration", [{ key: "name", label: "Name", value: doc.activeConfig ?? `Configuration ${list.length + 1}` }], "Its variables' values and the steps switched off now.");
+    const got = await app.ui.dialog("Save configuration", [{ key: "name", label: "Name", value: doc.activeConfig ?? tr(`Configuration ${list.length + 1}`) }], "Its variables' values and the steps switched off now.");
     const name = got?.name.trim();
     if (!name) return;
     app.store.commit((d) => saveConfig(d, name));

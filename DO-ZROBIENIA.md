@@ -125,7 +125,7 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 
 - **Pełny zestaw testów 16.12 (po punktach 23, 26–28 i 37):** 390 z 392 skryptów przechodzi. Dwa zgłaszają tylko przekroczony limit czasu na tym obciążonym komputerze (`enclosuretools`, `mouse`: „w 30 s” - zajęło 43–53 s); na kodzie bez dzisiejszych zmian wynik jest ten sam. Testy realne nowych funkcji: meshsolid 6/6, meshfreeform 2/2, meshthread 3/3, cmdline 15/15, dwg 10/10, leftrail 2/2, partia 1 testów narzędzi 50/50. `tsc` bez błędów.
 
-## Wykonane 2026-12-18 (testy 2, partie 3–12 - ustawienia, opcje narzędzi, szkic, tryb 2D) - NIE wydane
+## Wykonane 2026-12-18 (testy 2, partie 3–13 - ustawienia, opcje narzędzi, szkic, tryb 2D, okna „Więcej”) - NIE wydane
 - **Mysz w Ustawieniach aplikacji** (testy 2, poz. 110): wybrany układ myszy („Mysz jak w…”) zapisywał się, ale w oknie Ustawień aplikacji dalej świecił poprzedni (z jego opisem) - lista odświeżała tylko okienko koła zębatego. `src/ui/panels.ts`.
 - **Lista skrótów klawiszowych** (poz. 120): „Ctrl (or Alt) + 1” i „Ctrl (or Alt) + 2 … 7” zostawały po angielsku (tekst klawiszy nie jest tłumaczony). Słowa przy klawiszach są teraz po polsku: „Ctrl (lub Alt) + 1”. `src/ui/commands.ts`.
 - **Własne skróty** (poz. 121): miejsca poleceń w menu były po angielsku („Create › Press Pull”), a wyszukiwanie szukało tylko po angielskich nazwach (wpisanie „Skrypt” nie znajdowało Skryptów); wiersz w Mysz mówił „1 changed”. `src/ui/keysWindow.ts`, `pl.json`.
@@ -152,6 +152,10 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 - **Okno z wartością do wpisania otwierało się z kursorem przed wartością** (poz. 526): np. 2D › ⚙ › Odstęp siatki: wpisane 5 przy 10 dawało 510 (bez słowa). Dotyczy każdego okna aplikacji z polem – teraz wartość pierwszego pola jest zaznaczona i wpisana ją zastępuje (jak w polach wymiarów). `src/ui/ui.ts`.
 - **2D: liczba obiektów zawsze „obiekty”** (poz. 532): „Kontury - 0 obiekty”, „1 obiekty” w podpowiedzi warstwy, oknie bloku i nagłówku zaznaczenia; teraz „0 obiektów”, „1 obiekt”, „2 obiekty”. `src/draft2d/workspace.ts`, `pl.json`.
 - Testy: `tests/browser/2d-12.real.mjs` (partia 12, poz. 519–539).
+- **Właściwości fizyczne nie widziały nadanego materiału** (poz. 540): okno liczyło się raz przy otwarciu; materiał nadany przy otwartym oknie nie pojawiał się (dalej „brak”). Teraz okno odświeża się po nadaniu (i zdjęciu) materiału. `src/ui/inspectWindow.ts`, `src/bim/bimTool.ts`.
+- **Render po angielsku** (poz. 546): jakości („Good (48 passes)”; „Draft” brzmiało jak narzędzie Pochylenie), „A4 landscape”, „Off” przy głębi ostrości, nazwy brył na karcie Wygląd („Body 1”), nazwy nowych ujęć („Shot 1”) i ujęć standardowych („Back”, „Isometric from behind”). `src/tools/renderTool.ts`, `pl.json`.
+- **Nazwy domyślne po angielsku** (poz. 549): nowa konfiguracja „Configuration 1”, wersja „Version 1”, skrypt „My script” – teraz „Konfiguracja 1”, „Wersja 1”, „Mój skrypt”. `src/ui/configWindow.ts`, `variablesWindow.ts`, `versionsWindow.ts`, `scriptsWindow.ts`.
+- Testy: `tests/browser/more-13.real.mjs` (partia 13, poz. 540–559).
 
 ## Wykonane 2026-12-17 (po wydaniu 1.10.41.0) - WYDANE w 1.10.42.0
 - **Okno „O aplikacji" po polsku** (testy narzędzi, pozycja 382): przy języku polskim pokazuje `README.pl.md` i `THIRD-PARTY-NOTICES.pl.md` (tłumaczenia; teksty licencji MIT i Apache zostają w oryginale). README na GitHubie i angielska wersja aplikacji bez zmian. Test: `tests/browser/tools-08.real.mjs` (382).

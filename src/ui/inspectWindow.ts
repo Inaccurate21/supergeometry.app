@@ -63,10 +63,17 @@ const row = (label: string, value: string) => {
   return r;
 };
 
+/** Physical Properties open again with what is there now, if its window is up (a material given while it shows: it
+ * still said "none" and asked for one). */
+export function refreshProperties(app: AppContext): void {
+  if (win?.dataset.kind === "props") void showProperties(app);
+}
+
 /** Physical Properties: of the bodies picked (all of them, none picked), each and together. */
 export async function showProperties(app: AppContext): Promise<void> {
   const picked = bodiesOf(app.selection);
   const w = frame(tr("Physical Properties"));
+  w.dataset.kind = "props";
   w.append(el("div", "var-empty", tr("Measuring…")));
   let all: BodyProps[];
   try {

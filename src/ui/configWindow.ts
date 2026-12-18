@@ -11,6 +11,7 @@ import { saveFile } from "../io/save";
 import type { BodyProps } from "../kernel/protocol";
 import type { KernelClient } from "../kernel/client";
 import { setUnits, setVariables } from "../units";
+import { tr } from "../i18n";
 import { icons } from "./icons";
 import type { UI } from "./ui";
 
@@ -91,7 +92,7 @@ export function openConfigurations(host: ConfigHost): void {
     const vars = doc.variables;
     bar.replaceChildren(
       btn("New from the part as it is", async () => {
-        const got = await host.ui.dialog("New configuration", [{ key: "name", label: "Name", value: freeConfigName(doc, `Configuration ${list.length + 1}`) }], "Its variables' values and the steps switched off now.");
+        const got = await host.ui.dialog("New configuration", [{ key: "name", label: "Name", value: freeConfigName(doc, tr(`Configuration ${list.length + 1}`)) }], "Its variables' values and the steps switched off now.");
         const name = got?.name.trim();
         if (name) commit((d) => saveConfig(d, freeConfigName(d, name)));
       }, "text-btn primary"),

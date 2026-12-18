@@ -39,6 +39,9 @@ export const UPDATES: Update[] = [
       "2D › Array: its questions whether to turn the items (round the centre, along the path) are in your language.",
       "2D: a count of objects (a layer's, a block's, what is picked) has the right form of the word: 1 obiekt, 2 obiekty, 5 obiektów.",
       "A window with a value to type (2D's grid spacing, snap step…) opens with the value picked: what is typed replaces it - it went in front of it (5 in 10 gave 510).",
+      "A new configuration, version or script gets a name in your language (Konfiguracja 1, Wersja 1, Mój skrypt) - it was English.",
+      "Physical Properties shows a material given while it is open (its mass, its moments) - it still said none.",
+      "Render: its qualities, the A4 size, depth of field's Off, the bodies' names on Look and new shots' names are in your language (Draft read as the Draft tool, Body 1 for Bryła 1, Back for the back view).",
     ],
   },
   {

@@ -4,6 +4,7 @@
 import type { ProjectDoc } from "../doc/types";
 import { parseProject } from "../doc/store";
 import { deleteVersion, listVersions, renameVersion, saveVersion, versionChanges, versionText, type VersionEntry } from "../doc/versions";
+import { tr } from "../i18n";
 import { icons } from "./icons";
 import type { UI } from "./ui";
 
@@ -162,7 +163,8 @@ export async function openVersions(host: VersionsHost): Promise<void> {
   keep.addEventListener("click", async () => {
     const n = (await listVersions(project)).length + 1;
     const r = await ui.dialog("Keep this version", [
-      { key: "name", label: "Name", value: `Version ${n}` },
+      // (A name in the window's language: it is kept as it is typed, and shown so in the list.)
+      { key: "name", label: "Name", value: tr(`Version ${n}`) },
       { key: "note", label: "Note (what it is)", value: "" },
     ]);
     if (!r) return;

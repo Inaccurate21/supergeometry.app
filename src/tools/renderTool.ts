@@ -26,7 +26,6 @@ import {
   lightingOf,
   looksOf,
   mimeOf,
-  newShotName,
   pictureSize,
   readPrefs,
   samplesOf,
@@ -39,6 +38,7 @@ import {
   withRender,
   type RenderPrefs,
 } from "../render/setup";
+import { tr } from "../i18n";
 import { settings } from "../settings";
 import { icons } from "../ui/icons";
 import { CameraController } from "../view/camera";
@@ -310,7 +310,7 @@ export class RenderTool implements Tool {
         this.row("Framing", this.select(p.framing, [["exact", "As in the frame on the view"], ["fit", "The model fitted in"]], (v) => this.set("framing", v as RenderPrefs["framing"], true))),
       );
       if (p.framing === "fit") b.append(this.row("Margin", this.range(p.margin, 0, 0.6, 0.02, (v) => this.set("margin", v), (v) => `${Math.round(v * 100)} %`)));
-      b.append(this.row("Depth of field", this.range(p.aperture, 0, 1, 0.05, (v) => this.set("aperture", v, true), (v) => (v ? `${Math.round(v * 100)} %` : "Off"))));
+      b.append(this.row("Depth of field", this.range(p.aperture, 0, 1, 0.05, (v) => this.set("aperture", v, true), (v) => (v ? `${Math.round(v * 100)} %` : tr("Off")))));
       if (p.aperture > 0) b.append(this.row("Sharp at", this.range(p.focus, -1, 1, 0.05, (v) => this.set("focus", v), (v) => (Math.abs(v) < 0.03 ? "the middle" : v < 0 ? `nearer ${Math.round(-v * 100)} %` : `farther ${Math.round(v * 100)} %`))));
       b.append(this.row("Frame on the view", this.check(p.frame, (v) => this.set("frame", v))));
       b.append(this.row("Picture over the view", this.select(p.preview, [["large", "Big"], ["small", "Small"], ["off", "Not shown"]], (v) => (this.set("preview", v as RenderPrefs["preview"]), this.placeBig()))));
@@ -338,7 +338,8 @@ export class RenderTool implements Tool {
     const b = this.body;
     const doc = this.app.store.doc;
     const looks = looksOf(doc);
-    const names = new Map((this.app.result?.bodies ?? []).map((x) => [x.id, x.name]));
+    // (A body's own name as given, else its name as the app shows it: "Bryła 1", not "Body 1".)
+    const names = new Map((this.app.result?.bodies ?? []).map((x) => [x.id, this.app.store.doc.names?.[x.id] ?? tr(x.name)]));
     const shown = this.app.view.renderables();
     b.append(this.note("How each body looks in pictures (by its material, unless another look is chosen here). Kept in the project."));
     if (!shown.length) b.append(this.note("No body is shown."));
@@ -390,11 +391,19 @@ export class RenderTool implements Tool {
       const bb = bounds();
       if (!bb) return this.app.ui.toast("Nothing to render: no body is shown", "error");
       const taken = new Set(shotsOf(this.app.store.doc).map((s) => s.name));
-      add(ids.map((id) => standardShot(id, bb.centre, bb.radius, nid())).filter((s): s is RenderShot => !!s && !taken.has(s.name)));
+      // (Named in the app's language - a shot keeps the name it is made with: "Widok z tyłu", not "Back".)
+      const VIEW: Record<string, string> = { Front: "Front view", Back: "Back view", Left: "Left view", Right: "Right view", Top: "Top view", Bottom: "Bottom view" };
+      const named = ids.map((id) => standardShot(id, bb.centre, bb.radius, nid())).filter((s): s is RenderShot => !!s).map((s) => ({ ...s, name: tr(VIEW[s.name] ?? s.name) }));
+      add(named.filter((s) => !taken.has(s.name)));
+    };
+    /** A new shot's name, in the app's language: "Ujęcie 3". */
+    const shotName = () => {
+      const taken = new Set(shotsOf(this.app.store.doc).map((s) => s.name));
+      for (let i = 1; ; i++) if (!taken.has(tr(`Shot ${i}`))) return tr(`Shot ${i}`);
     };
     const tools = el("div", "rs-buttons");
     tools.append(
-      button("Add this view", () => add([shotOfView(this.app.view.cam.savedView(""), nid(), newShotName(shotsOf(this.app.store.doc)))]), "text-btn primary"),
+      button("Add this view", () => add([shotOfView(this.app.view.cam.savedView(""), nid(), shotName())]), "text-btn primary"),
       button("Add the usual four", () => standard(["iso", "front", "top", "right"])),
       button("From saved views", () => {
         const taken = new Set(shotsOf(this.app.store.doc).map((s) => s.name));

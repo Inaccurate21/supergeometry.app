@@ -8392,5 +8392,15 @@
  "2D › Array: its questions whether to turn the items (round the centre, along the path) are in your language.": "2D › Szyk: pytania, czy obracać elementy (wokół środka, wzdłuż ścieżki), są po polsku.",
  "{0} objects": "{0} {#0:obiekt|obiekty|obiektów}",
  "2D: a count of objects (a layer's, a block's, what is picked) has the right form of the word: 1 obiekt, 2 obiekty, 5 obiektów.": "2D: liczba obiektów (warstwy, bloku, zaznaczenia) ma właściwą formę słowa: 1 obiekt, 2 obiekty, 5 obiektów.",
- "A window with a value to type (2D's grid spacing, snap step…) opens with the value picked: what is typed replaces it - it went in front of it (5 in 10 gave 510).": "Okno z wartością do wpisania (odstęp siatki w 2D, krok skoku…) otwiera się z zaznaczoną wartością: wpisana ją zastępuje - trafiała przed nią (5 przy 10 dawało 510)."
+ "A window with a value to type (2D's grid spacing, snap step…) opens with the value picked: what is typed replaces it - it went in front of it (5 in 10 gave 510).": "Okno z wartością do wpisania (odstęp siatki w 2D, krok skoku…) otwiera się z zaznaczoną wartością: wpisana ją zastępuje - trafiała przed nią (5 przy 10 dawało 510).",
+ "A new configuration, version or script gets a name in your language (Konfiguracja 1, Wersja 1, Mój skrypt) - it was English.": "Nowa konfiguracja, wersja i skrypt dostają nazwę po polsku (Konfiguracja 1, Wersja 1, Mój skrypt) - była po angielsku.",
+ "Quick look (6 passes)": "Szybki podgląd (6 przejść)",
+ "Draft (16 passes)": "Robocza (16 przejść)",
+ "Good (48 passes)": "Dobra (48 przejść)",
+ "Best (128 passes)": "Najlepsza (128 przejść)",
+ "Highest (256 passes)": "Najwyższa (256 przejść)",
+ "Physical Properties shows a material given while it is open (its mass, its moments) - it still said none.": "Właściwości fizyczne pokazują materiał nadany przy otwartym oknie (masę, momenty) - dalej było „brak”.",
+ "A4 landscape 3508 × 2480": "A4 poziomo 3508 × 2480",
+ "Shot {0}": "Ujęcie {0}",
+ "Render: its qualities, the A4 size, depth of field's Off, the bodies' names on Look and new shots' names are in your language (Draft read as the Draft tool, Body 1 for Bryła 1, Back for the back view).": "Render: jakości, rozmiar A4, „wył.” głębi ostrości, nazwy brył na karcie Wygląd i nazwy nowych ujęć są po polsku („Draft” czytało się jak narzędzie Pochylenie, „Body 1” zamiast „Bryła 1”, „Back” zamiast „Widok z tyłu”)."
 }
