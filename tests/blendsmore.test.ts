@@ -357,4 +357,31 @@ async function part(name: string) {
   check("... the same step made before: refused as it was", /all but a hair/.test(old.errors.map((e: any) => e.message).join()), old.errors.map((e: any) => e.message));
 }
 
+// (A box 20 x 20 x 10 hollowed to a 1.2 wall, a groove cut 1 into its two long walls from inside at 6 to 8 high -
+// 0.2 of wall left there - and its four upright corners rounded 3: each round breaks into the groove. The kernel's
+// round ran on through the groove's faces, a body every check called sound, and every boolean on it then failed,
+// saying the bodies did not overlap. Now the round is made exactly: what four rounds take, less the bit of each
+// that was groove already; and a block across a corner at the groove's height takes what is there.)
+{
+  const s = sketch("s", XY(), [rect("r", 0, 0, 20, 20)]);
+  const p = sketch("p", XY(2), [rect("q", 1.2, 1.2, 18.8, 18.8)]);
+  const g = sketch("g", XY(6), [rect("q", 1.2, 0.2, 18.8, 19.8)]);
+  const base = [s, extrude("E", s, 10), p, cut("P", p, 8), g, cut("G", g, 2)];
+  const corners = [[0, 0], [20, 0], [20, 20], [0, 20]].map(([x, y]) => ({ body: "E", mid: [x, y, 5], dir: [0, 0, 1], length: 10 }));
+  const r: any = await regenerate([...base, { id: "X", name: "X", type: "fillet", radius: 3, gen: 5, edges: corners } as unknown as Feature]);
+  const b = bodies().get("E") as Shape3D;
+  // In the groove, where a corner's round takes what is groove already: x 1.2 to 3, y 0.2 to 1.2, outside the round.
+  let inGroove = 0;
+  for (let i = 0; i < 600; i++) for (let j = 0; j < 300; j++) if (Math.hypot(1.2 + (1.8 * (i + 0.5)) / 600 - 3, 0.2 + (j + 0.5) / 300 - 3) > 3) inGroove += (1.8 / 600) * (1 / 300);
+  const want = 4000 - 17.6 * 17.6 * 8 - 2 * 17.6 * 2 - 4 * (1 - Math.PI / 4) * 9 * 10 + 4 * 2 * inGroove;
+  const v = health(b).volume;
+  check("a hollow box's corners rounded 3 into a groove 0.2 inside the wall: built, what the rounds take", !r.errors.length && Math.abs(v - want) < 0.01, `${r.errors.map((e: any) => e.message)} ${v} want ${want}`);
+  // The corner at the groove's height, x and y up to 10: the 0.2 strip and the 1.2 wall, less the round's bit.
+  const slab = sketch("k", XY(6), [rect("k", -1, -1, 10, 10)]);
+  const r2: any = await regenerate([...base, { id: "X", name: "X", type: "fillet", radius: 3, gen: 5, edges: corners } as unknown as Feature, slab, extrude("K", slab, 2), { id: "I", name: "I", type: "boolean", op: "intersect", target: "E", tools: ["K"] } as unknown as Feature]);
+  const vi = r2.errors.length ? 0 : health(bodies().get("E") as Shape3D).volume;
+  const wantI = 2 * (2 + 11.76 - ((1 - Math.PI / 4) * 9 - inGroove));
+  check("... a block across that corner at the groove's height, kept where both are: what is there", Math.abs(vi - wantI) < 0.01, `${r2.errors.map((e: any) => e.message)} ${vi} want ${wantI}`);
+}
+
 done();

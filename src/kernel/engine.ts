@@ -2622,7 +2622,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         const sane = (s: Shape3D | null, on: Shape3D = body): s is Shape3D => {
           if (!s) return false;
           try {
-            return shapeValid(s) && subShapes(s, "SOLID").length === lumps && rightWay(s, on);
+            return shapeValid(s) && subShapes(s, "SOLID").length === lumps && rightWay(s, on) && !(plainKind && crossesItself(s, on, edges, f.radius));
           } catch (err) {
             if (isFault(err)) throw err;
             return false;
@@ -14059,6 +14059,52 @@ function blendFlaw(body: Shape3D, made: Shape3D, most: number | null = null, sho
     if (isFault(err)) throw err;
   }
   return null;
+}
+
+/**
+ * Whether a round's (or bevel's) result runs through faces of its own body: a face it made touching a face near it
+ * that it shares no corner with. A round on a thin wall that breaks into a groove behind it (a box's corner rounded
+ * 3, a lid's slot 0.2 inside its wall) came back from the kernel through the groove's faces, passing every check:
+ * every boolean on that body then failed, saying the bodies did not overlap. Only faces near the picked edges are
+ * looked at, each new face against those beside it.
+ */
+function crossesItself(result: Shape3D, body: Shape3D, edges: Edge[], r: number): boolean {
+  if (edges.length > 64) return false;
+  const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
+  const reach = 2 * r + sizeOf(body) * 1e-6;
+  const lo: Vec3 = [Infinity, Infinity, Infinity];
+  const hi: Vec3 = [-Infinity, -Infinity, -Infinity];
+  for (const e of edges) {
+    const [a, b] = e.boundingBox.bounds as [Vec3, Vec3];
+    for (let k = 0; k < 3; k++) {
+      lo[k] = Math.min(lo[k], a[k] - reach);
+      hi[k] = Math.max(hi[k], b[k] + reach);
+    }
+  }
+  const tol = Math.max(1e-7, sizeOf(body) * 1e-8);
+  const near = result.faces
+    .map((fc) => ({ fc, box: fc.boundingBox.bounds as [Vec3, Vec3] }))
+    .filter(({ box: [a, b] }) => [0, 1, 2].every((k) => a[k] <= hi[k] && b[k] >= lo[k]));
+  if (near.length > 400) return false;
+  const old = new Map<number, Face[]>();
+  for (const o of body.faces) old.set(o.hashCode, [...(old.get(o.hashCode) ?? []), o]);
+  const made = near.filter(({ fc }) => !old.get(fc.hashCode)?.some((o) => o.isSame(fc)));
+  if (!made.length) return false;
+  const corners = new Map<Face, Vec3[]>();
+  const cornersOf = (fc: Face) => {
+    let list = corners.get(fc);
+    if (!list) corners.set(fc, (list = fc.edges.flatMap((e) => [P(e.startPoint), P(e.endPoint)])));
+    return list;
+  };
+  const shareCorner = (a: Face, b: Face) => cornersOf(a).some((p) => cornersOf(b).some((q) => dist(p, q) < Math.max(tol * 10, 1e-6)));
+  const overlap = (a: [Vec3, Vec3], b: [Vec3, Vec3]) => [0, 1, 2].every((k) => a[0][k] <= b[1][k] + tol && a[1][k] >= b[0][k] - tol);
+  for (const m of made)
+    for (const o of near) {
+      if (o.fc === m.fc || (made.includes(o) && made.indexOf(o) < made.indexOf(m))) continue;
+      if (!overlap(m.box, o.box) || shareCorner(m.fc, o.fc)) continue;
+      if (distanceBetween(m.fc, o.fc) < tol) return true;
+    }
+  return false;
 }
 
 /**
