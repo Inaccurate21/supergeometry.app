@@ -6276,17 +6276,26 @@ export class SketchTool implements Tool {
       const f = doc.features.find((x): x is SketchFeature => x.id === sid && x.type === "sketch");
       if (!f) return;
       const base = this.app.store.beforeLive?.features.find((x): x is SketchFeature => x.id === sid && x.type === "sketch") ?? f;
-      f.entities = refill(swap(base.entities), f.fills);
+      let entities = swap(base.entities);
+      // (Sizes and ties put on its curves went with the curves as they were.)
+      let cs = (base.constraints ?? []).filter((c) => !refsOf(c).some((id) => mine.has(id) || made.has(id)));
+      // A pattern of the text whose count follows a variable: its copies are of the new words. (They kept the old
+      // words, and the next change of the count made them of the old curves that were still named: half letters.)
+      const reps = base.repeats?.map((r) => (r.src.some((id) => mine.has(id)) ? { ...r, src: [...r.src.filter((id) => !mine.has(id)), ...es.map((e) => e.id)] } : r));
+      if (reps && base.repeats && reps.some((r, i) => r !== base.repeats![i])) {
+        const again = applyRepeats(entities, cs, reps, true);
+        if (again) ((entities = again.entities), (cs = again.constraints));
+        f.repeats = reps;
+      }
+      f.entities = refill(entities, f.fills);
       // (All the curves its shapes are made of now: its own, and the outline of the face it is on.)
       const own = new Set(base.entities.map((e) => e.id));
       const now = [...f.entities, ...open.curves.filter((e) => !own.has(e.id))];
       f.texts = (base.texts ?? []).map((x) => (x.id === item.id ? item : x));
-      // (Sizes and ties put on its curves went with the curves as they were.)
-      const cs = (base.constraints ?? []).filter((c) => !refsOf(c).some((id) => mine.has(id) || made.has(id)));
       f.constraints = cs.length ? cs : undefined;
       // The steps built on the sketch, from as they were: each picks the letters the text has now.
       doc.features = doc.features.map((x) => (open.steps.has(x.id) ? (JSON.parse(open.steps.get(x.id)!) as Feature) : x));
-      followText(doc.features, sid, open.curves, now, item.id);
+      followText(doc.features, sid, open.curves, now, item.id, { was: base.repeats, now: f.repeats });
     });
     return true;
   }

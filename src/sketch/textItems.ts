@@ -5,7 +5,8 @@
 //
 // Nothing here loads a font: the curves are made in sketch/text.ts, and this file only keeps the two in step.
 
-import type { Feature, RegionRef, SketchEntity, SketchText, Vec2 } from "../doc/types";
+import type { Feature, RegionRef, SketchEntity, SketchRepeat, SketchText, Vec2 } from "../doc/types";
+import { REPEAT_PREFIX } from "./repeat";
 import { pointInPoly } from "./curves";
 import { arrangement, materialRegions, pointInRegion, regionRef, resolveRegion, type Arrangement, type Region } from "./regions";
 
@@ -170,12 +171,30 @@ export function textsAfter(texts: SketchText[] | undefined, was: SketchEntity[],
 const inRegion = (r: Region, q: Vec2): boolean => pointInPoly(q, r.outer.poly) && !r.holes.some((h) => pointInPoly(q, h.poly));
 
 /**
+ * Which letter of the text each curve draws: "<copy>:<letter>", the copy "" for the text itself and "<pattern>.<k>"
+ * for the k-th copy of a sketch pattern of it whose count follows a variable (its copies are made again with the
+ * text). Curves that are neither are not in it.
+ */
+function letterKeys(curves: SketchEntity[], textId: string, repeats: SketchRepeat[] | undefined): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const e of curves) {
+    if (textIdOf(e.id) === textId) out.set(e.id, `:${letterOf(e.id)}`);
+    else if (repeats?.length && e.id.startsWith(REPEAT_PREFIX)) {
+      const [, rid, k, i] = e.id.split("-");
+      const src = repeats.find((r) => r.id === rid)?.src[Number(i)];
+      if (src && textIdOf(src) === textId) out.set(e.id, `${rid}.${k}:${letterOf(src)}`);
+    }
+  }
+  return out;
+}
+
+/**
  * What a text's shapes are in a sketch: its letters (the ink) and the islands inside them, each with its letter and
  * the shape of the sketch's other curves it lies in ("<letter>|<those curves>"). A letter that runs across another
  * curve (off the edge of a plate) is its pieces, each still that letter's.
  */
-function textShapes(arr: Arrangement, curves: SketchEntity[], textId: string): { ink: Map<Region, string>; island: Map<Region, string> } {
-  const mine = (id: string) => textIdOf(id) === textId;
+function textShapes(arr: Arrangement, curves: SketchEntity[], keys: Map<string, string>): { ink: Map<Region, string>; island: Map<Region, string> } {
+  const mine = (id: string) => keys.has(id);
   const own = arrangement(curves.filter((e) => mine(e.id)));
   const solid = new Set(materialRegions(own));
   const others = arrangement(curves.filter((e) => !mine(e.id))).regions;
@@ -187,7 +206,7 @@ function textShapes(arr: Arrangement, curves: SketchEntity[], textId: string): {
     const o = own.regions.find((m) => inRegion(m, q));
     if (!o) continue;
     const around = others.filter((m) => inRegion(m, q)).sort((a, b) => a.area - b.area)[0];
-    const key = `${Math.min(...o.curves.map(letterOf))}|${around ? around.curves.join(",") : ""}`;
+    const key = `${o.curves.map((id) => keys.get(id)!).sort()[0]}|${around ? around.curves.join(",") : ""}`;
     (solid.has(o) ? ink : island).set(r, key);
   }
   return { ink, island };
@@ -199,16 +218,19 @@ function textShapes(arr: Arrangement, curves: SketchEntity[], textId: string): {
  *
  * Every letter of the text was picked: every letter of the new text is (letters added are in, letters removed are
  * out). Some letters: those same letters, by their place in the text. A shape outlined by the text and by other
- * curves (a plate round the letters): the shape those other curves still outline.
+ * curves (a plate round the letters): the shape those other curves still outline. The copies of a pattern of the text
+ * that follows a variable count (`repeats`, the sketch's patterns before and after) go with it, each copy its own.
  */
-export function picksAfterText(refs: RegionRef[], was: SketchEntity[], now: SketchEntity[], textId: string): RegionRef[] | null {
+export function picksAfterText(refs: RegionRef[], was: SketchEntity[], now: SketchEntity[], textId: string, repeats: { was?: SketchRepeat[]; now?: SketchRepeat[] } = {}): RegionRef[] | null {
   if (!refs.length) return null;
-  const mine = (id: string) => textIdOf(id) === textId;
+  const k0 = letterKeys(was, textId, repeats.was);
+  const k1 = letterKeys(now, textId, repeats.now);
+  const mine = (id: string) => k0.has(id);
   if (!was.some((e) => mine(e.id))) return null;
   const a0 = arrangement(was);
   const a1 = arrangement(now);
-  const s0 = textShapes(a0, was, textId);
-  const s1 = textShapes(a1, now, textId);
+  const s0 = textShapes(a0, was, k0);
+  const s1 = textShapes(a1, now, k1);
   const got = refs.map((ref) => resolveRegion(a0, ref));
   if (!got.some((r) => r && r.curves.some(mine))) return null;
   const all = s0.ink.size > 0 && [...s0.ink.keys()].every((r) => got.includes(r));
@@ -247,7 +269,7 @@ export function picksAfterText(refs: RegionRef[], was: SketchEntity[], now: Sket
     const scale = Math.sqrt(Math.max(r.area, 1e-9));
     let best: { r: Region; s: number } | null = null;
     for (const n of a1.regions) {
-      if (s1.ink.has(n) || s1.island.has(n) || n.curves.filter((id) => !mine(id)).sort().join(",") !== others) continue;
+      if (s1.ink.has(n) || s1.island.has(n) || n.curves.filter((id) => !k1.has(id)).sort().join(",") !== others) continue;
       const s = Math.hypot(n.centroid[0] - r.centroid[0], n.centroid[1] - r.centroid[1]) / scale + Math.abs(Math.log((n.area + 1e-12) / (r.area + 1e-12)));
       if (!best || s < best.s) best = { r: n, s };
     }
@@ -275,12 +297,12 @@ function profilesIn(v: unknown, sketch: string, hit: (p: { regions: RegionRef[] 
  * shapes the text now has (see picksAfterText). `was` / `now`: all the curves its shapes are made of, before and
  * after (with the outline of the face it is on). The steps are changed in place; true when any was.
  */
-export function followText(features: Feature[], sketch: string, was: SketchEntity[], now: SketchEntity[], textId: string): boolean {
+export function followText(features: Feature[], sketch: string, was: SketchEntity[], now: SketchEntity[], textId: string, repeats: { was?: SketchRepeat[]; now?: SketchRepeat[] } = {}): boolean {
   let any = false;
   for (const f of features) {
     if (f.id === sketch) continue;
     profilesIn(f, sketch, (p) => {
-      const next = picksAfterText(p.regions, was, now, textId);
+      const next = picksAfterText(p.regions, was, now, textId, repeats);
       if (next) ((p.regions = next), (any = true));
     });
   }

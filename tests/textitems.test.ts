@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import opentype, { type Font } from "opentype.js";
 const { parse } = opentype as any;
 import { after, check, done, extrude, near, rect, sketch, volume, XY } from "./kit";
-import type { Feature, RegionRef, SketchEntity, SketchText, Vec2 } from "../src/doc/types";
+import type { Feature, RegionRef, SketchEntity, SketchRepeat, SketchText, Vec2 } from "../src/doc/types";
+import { applyRepeats } from "../src/sketch/repeat";
 import { textOutlines } from "../src/sketch/textLayout";
 import { arrangement, materialRegions, regionRef } from "../src/sketch/regions";
 import { applySimilar, curvesOfText, followText, picksAfterText, similarOf, textCurveId, textIdOf, textMoved, textOfCurve, textsAfter } from "../src/sketch/textItems";
@@ -216,6 +217,35 @@ const vol = async (es: SketchEntity[], f: Feature): Promise<{ v: number; err?: s
     check("turned off the plate's edge, every shape picked: every shape built", !vE.err && near(vE.v, area * H, area * H * 2e-3), [vE, area * H]);
   }
   check("a step on another sketch is left alone", !followText([sketch("s", XY(), was), { ...withRefs("E", outer(was)), source: { kind: "profile", sketch: "other", regions: outer(was) } } as Feature], "s", was, now, "t1"));
+}
+
+{
+  // A row of the name on a strip, its count from a variable: the copies are made again with the new words, and the
+  // steps built on them follow, each copy its own.
+  const strip = rect("r", -5, -5, 75, 15);
+  const withRow = (t: SketchText): { es: SketchEntity[]; rep: SketchRepeat } => {
+    const own = made(t);
+    const rep: SketchRepeat = { id: "q1", src: own.map((e) => e.id), kind: "linear", count: 3, countExpr: "N", step: [25, 0] };
+    return { es: applyRepeats([strip, ...own], [], [rep], true)!.entities, rep };
+  };
+  const a = withRow(item("Al"));
+  const b = withRow(item("Bob"));
+  const inkRow = (es: SketchEntity[]) => materialRegions(arrangement(es.filter((e) => e.id !== "r"))).reduce((t, r) => t + r.area, 0);
+  const fsE = [sketch("s", XY(), a.es), withRefs("E", refsOf(a.es, () => true))];
+  check("the strip's step follows the copies", followText(fsE, "s", a.es, b.es, "t1", { was: [a.rep], now: [b.rep] }));
+  const vE = await vol(b.es, fsE[1]);
+  check("every shape picked, the name in a row changed: the whole strip", !vE.err && near(vE.v, 80 * 20 * H, 80 * 20 * H * 1e-6), vE);
+  const fsL = [sketch("s", XY(), a.es), withRefs("L", letters(a.es.filter((e) => e.id !== "r")))];
+  followText(fsL, "s", a.es, b.es, "t1", { was: [a.rep], now: [b.rep] });
+  const vL = await vol(b.es, fsL[1]);
+  check("the letters of the row picked: every new letter, copies too", !vL.err && near(vL.v, inkRow(b.es) * H, inkRow(b.es) * H * 1.5e-2), [vL, inkRow(b.es) * H]);
+  // The first copy's two letters alone: the first copy's first two letters, by place.
+  const first = (es: SketchEntity[]) => refsOf(es, (r) => r.curves.every((id) => id.startsWith("rp-q1-1-"))).filter((r) => materialRegions(arrangement(es.filter((e) => e.id.startsWith("rp-q1-1-")))).some((m) => near(m.area, r.a, 1e-6)));
+  const fs1 = [sketch("s", XY(), a.es), withRefs("F", first(a.es))];
+  followText(fs1, "s", a.es, b.es, "t1", { was: [a.rep], now: [b.rep] });
+  const v1 = await vol(b.es, fs1[1]);
+  const want1 = ink(made(item("Bob")).filter((e) => !/^tx-t1-2-/.test(e.id)));
+  check("the first copy's letters picked: the same letters of the first copy", !v1.err && near(v1.v, want1 * H, want1 * H * 1.5e-2), [v1, want1 * H]);
 }
 
 done();
