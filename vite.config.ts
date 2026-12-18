@@ -114,11 +114,16 @@ function engineId(): string {
   return h.digest("hex").slice(0, 12);
 }
 
+const ISOLATED = { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "credentialless" };
+
 export default defineConfig({
   // Relative base so the build works from any static host sub-path (GitHub Pages etc.).
   base: "./",
   define: { __APP_VERSION__: JSON.stringify(pkg.version), __ENGINE_ID__: JSON.stringify(engineId()) },
   worker: { format: "es" },
+  // The engine runs on several threads only where the page is isolated from other sites (public/_headers says the same to the live site).
+  server: { headers: ISOLATED },
+  preview: { headers: ISOLATED },
   optimizeDeps: { exclude: ["replicad-opencascadejs"] },
   build: { target: "es2022", chunkSizeWarningLimit: 4000 },
   plugins: [offlineFiles(), versionFile()],

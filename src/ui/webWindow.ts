@@ -176,6 +176,8 @@ export class WebWindow {
     // (Video players need these to play and to go full screen; the page can't take this one's place.)
     frame.allow = "fullscreen; autoplay; encrypted-media; picture-in-picture; clipboard-write; web-share";
     frame.allowFullscreen = true;
+    // (The page is isolated from other sites, for the engine's threads: a frame of another site loads only as one that brings no sign-in of its own.)
+    frame.setAttribute("credentialless", "");
     frame.referrerPolicy = "strict-origin-when-cross-origin";
     frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-presentation");
     const note = document.createElement("div");

@@ -1,8 +1,9 @@
 /// <reference lib="webworker" />
 // Web Worker entry: loads OpenCascade and serves engine.ts over postMessage.
 
-import opencascade from "replicad-opencascadejs";
-import wasmUrl from "replicad-opencascadejs/wasm?url";
+// (Only the files' addresses: the engine that is used is the one that is fetched.)
+import oneUrl from "replicad-opencascadejs/wasm?url";
+import manyUrl from "replicad-opencascadejs/multi/wasm?url";
 import { setOC } from "replicad";
 import { askStop, bodyHealth, bodyProperties, bodySizes, commonVolume, projectViews, errorText, exportBodies, KernelFault, rebuildBegins, rebuildEnds, regenerate, resetKernel, setOnStep, Stopped, withFreshKernel } from "./engine";
 import { keepVersionsWithin } from "./pastVersions";
@@ -22,9 +23,72 @@ const FRESH_ENGINE_MB = 1200;
 let builds = 0;
 
 /** OpenCascade loaded afresh (at the start, and after it broke down: its memory can't be trusted then). */
+/**
+ * How many threads the engine may use: up to four where the page may share memory between threads (the site says so
+ * with its headers, and not every browser takes them) and the device has the cores and, where it says, the memory.
+ * One: the engine that runs on a single thread, as before. (Four is all the engine's own parallel work makes use
+ * of: more threads cost memory and gained no time.)
+ */
+const MOST_THREADS = 4;
+function threadsToUse(): number {
+  const scope = self as unknown as { crossOriginIsolated?: boolean };
+  if (!scope.crossOriginIsolated || typeof SharedArrayBuffer === "undefined") return 1;
+  const cores = navigator.hardwareConcurrency || 1;
+  const memoryGB = (navigator as { deviceMemory?: number }).deviceMemory;
+  if (cores < 4 || (memoryGB !== undefined && memoryGB < 4)) return 1;
+  return Math.min(MOST_THREADS, cores);
+}
+let threads = threadsToUse();
+/** The threads the loaded engine started (it starts as many as it is told the device has cores): stopped when another engine is loaded. */
+let helpers: Worker[] = [];
+const PlainWorker = self.Worker;
+
+async function loadOne(): Promise<void> {
+  const { default: opencascade } = await import("replicad-opencascadejs");
+  oc = await opencascade({ locateFile: () => oneUrl });
+}
+
+async function loadMany(): Promise<void> {
+  for (const w of helpers) w.terminate();
+  helpers = [];
+  const mine: Worker[] = [];
+  const told = Object.getOwnPropertyDescriptor(navigator, "hardwareConcurrency");
+  try {
+    Object.defineProperty(navigator, "hardwareConcurrency", { value: threads, configurable: true });
+    (self as { Worker: unknown }).Worker = class extends PlainWorker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        mine.push(this);
+      }
+    };
+    const { default: opencascade } = await import("replicad-opencascadejs/multi");
+    const many = (await opencascade({ locateFile: () => manyUrl })) as { BOPAlgo_Options: { SetParallelMode(on: boolean): void } };
+    many.BOPAlgo_Options.SetParallelMode(true);
+    oc = many as never;
+    helpers = mine;
+  } catch (e) {
+    for (const w of mine) w.terminate();
+    throw e;
+  } finally {
+    (self as { Worker: unknown }).Worker = PlainWorker;
+    // (The engine goes on asking how many cores there are, to share its work out: it is told the same number.)
+    if (!helpers.length && told) Object.defineProperty(navigator, "hardwareConcurrency", told);
+    else if (!helpers.length) delete (navigator as { hardwareConcurrency?: number }).hardwareConcurrency;
+  }
+}
+
 async function load(): Promise<void> {
-  oc = await opencascade({ locateFile: () => wasmUrl });
+  if (threads > 1) {
+    try {
+      await loadMany();
+    } catch (e) {
+      console.warn("The engine on several threads did not start; using one thread.", e);
+      threads = 1;
+    }
+  }
+  if (threads <= 1) await loadOne();
   setOC(oc as never);
+  console.info(`Geometry engine: ${threads > 1 ? threads + " threads" : "one thread"}`);
   // Everything is new to the page again.
   sent = new Set();
   builds = 0;
