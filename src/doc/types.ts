@@ -1964,6 +1964,8 @@ export interface DrawingMark {
 export interface OverallEdit extends DimText {
   offset?: number;
   slide?: number;
+  /** Its text's height (mm on the paper; missing: the drawing's own). */
+  size?: number;
   /** Taken off (Overall sizes, switched off and on, brings it back). */
   hidden?: boolean;
 }

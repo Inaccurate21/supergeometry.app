@@ -8402,5 +8402,17 @@
  "Physical Properties shows a material given while it is open (its mass, its moments) - it still said none.": "Właściwości fizyczne pokazują materiał nadany przy otwartym oknie (masę, momenty) - dalej było „brak”.",
  "A4 landscape 3508 × 2480": "A4 poziomo 3508 × 2480",
  "Shot {0}": "Ujęcie {0}",
- "Render: its qualities, the A4 size, depth of field's Off, the bodies' names on Look and new shots' names are in your language (Draft read as the Draft tool, Body 1 for Bryła 1, Back for the back view).": "Render: jakości, rozmiar A4, „wył.” głębi ostrości, nazwy brył na karcie Wygląd i nazwy nowych ujęć są po polsku („Draft” czytało się jak narzędzie Pochylenie, „Body 1” zamiast „Bryła 1”, „Back” zamiast „Widok z tyłu”)."
+ "Render: its qualities, the A4 size, depth of field's Off, the bodies' names on Look and new shots' names are in your language (Draft read as the Draft tool, Body 1 for Bryła 1, Back for the back view).": "Render: jakości, rozmiar A4, „wył.” głębi ostrości, nazwy brył na karcie Wygląd i nazwy nowych ujęć są po polsku („Draft” czytało się jak narzędzie Pochylenie, „Body 1” zamiast „Bryła 1”, „Back” zamiast „Widok z tyłu”).",
+ "drawings": "rysunki",
+ "Drawings: All sheets as DXF are saved in one .zip named in your language (Bez nazwy - rysunki.zip), as one sheet's SVG is.": "Rysunki: „DXF wszystkich” zapisuje plik .zip z polską nazwą („Bez nazwy - rysunki.zip”), tak jak SVG jednego arkusza.",
+ "A list's choice that asks for its own value (Other height…) leaves the typing in its window: the number typed goes in, Enter is its OK - the list did not open again.": "Wybór z listy, który pyta o własną wartość („Inna wysokość…”), zostawia pisanie w swoim okienku: wpisana liczba trafia do pola, a Enter je zatwierdza – lista nie otwiera się ponownie.",
+ "YYYY-MM-DD": "RRRR-MM-DD",
+ "DD/MM/YY": "DD/MM/RR",
+ "MM/DD/YY": "MM/DD/RR",
+ "Drawings: a double-click on a dimension, note, leader, symbol or revision cloud opens it for editing, as the sheet's hint says - it did nothing.": "Rysunki: dwuklik na wymiarze, notatce, odnośniku, symbolu lub chmurce rewizji otwiera ich edycję, jak mówi podpowiedź arkusza – wcześniej nic się nie działo.",
+ "Drawings: the windows of symbols (Datum, Tolerance frame, Weld symbol, Surface texture) open ready to type in - a letter typed, Enter and Esc went nowhere until the box was clicked.": "Rysunki: okna symboli (Baza, Ramka tolerancji, Symbol spoiny, Chropowatość) otwierają się gotowe do pisania – wpisana litera, Enter i Esc nie działały, dopóki nie kliknięto w pole.",
+ "Drawings: Esc with a list open closes the list (in Properties and in the symbols' windows) - it went to the sheet, the list staying open over the window's buttons.": "Rysunki: Esc przy otwartej liście zamyka listę (we Właściwościach i w oknach symboli) – trafiał do arkusza, a lista zostawała otwarta nad przyciskami okna.",
+ "Typing boxes take their value on Enter, as ordinary boxes do: a dimension's Distance typed and Enter moved it only once the box was left.": "Pola tekstowe przyjmują wartość po Enterze, jak zwykłe pola: wpisana „Odległość” wymiaru z Enterem przesuwała go dopiero po wyjściu z pola.",
+ "Drawings: an overall size's text height (from its list or its Text and tolerance window) is kept - it was dropped.": "Rysunki: wysokość tekstu wymiaru gabarytowego (z listy lub z okna „Tekst i tolerancja”) zapisuje się – wcześniej ginęła.",
+ "Drawings: a leader's Add leader or Align leaders, left waiting, ends when a tool is picked - the next tap afterwards still added an arrow to that leader.": "Rysunki: „Dodaj strzałkę” lub „Wyrównaj odnośniki” pozostawione w oczekiwaniu kończą się po wybraniu narzędzia – późniejsze kliknięcie wciąż dodawało strzałkę do tamtego odnośnika."
 }

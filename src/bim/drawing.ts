@@ -726,6 +726,8 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     const [x, y] = local(e);
     pan = { id: e.pointerId, x, y, moved: false, deselect };
   };
+  let lastPress: { ann: string; t: number; x: number; y: number } | null = null;
+  let pressEdited = -1e9;
   paper.addEventListener("pointerdown", (e) => {
     // The scale chip opens its own list.
     if ((e.target as Element).closest?.(".bim-dhandle-scale")) return;
@@ -813,6 +815,15 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       return void useTool(q, e);
     }
     const t = e.target as Element;
+    // (A second press on the same note, dimension or symbol, quick and in place - on it or on a grip it shows once
+    // picked: its editing, as a double-click. The first press redraws the sheet under the pointer and the browser
+    // makes no click of it, so no double-click either - "Double-click a text to edit it" did nothing.)
+    const pressed = t.closest?.("[data-ann]")?.getAttribute("data-ann");
+    if (pressed && lastPress?.ann === pressed && performance.now() - lastPress.t < 500 && Math.hypot(e.clientX - lastPress.x, e.clientY - lastPress.y) < 6) {
+      lastPress = null;
+      if (editAnn(pressed, e.clientX, e.clientY)) return void (e.preventDefault(), (pressEdited = performance.now()));
+    }
+    lastPress = pressed ? { ann: pressed, t: performance.now(), x: e.clientX, y: e.clientY } : null;
     // A grip of the picked line (its points, its middles): that point dragged alone, or a new bend made there.
     const grip = t.closest?.("[data-vertex],[data-mid],[data-more]");
     const gripOf = t.closest?.("[data-ann]")?.getAttribute("data-ann");
@@ -903,6 +914,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       const i = Number(n);
       if (!drag.moved && Math.hypot(q[0] - drag.x, q[1] - drag.y) < tolerance() / 4) return;
       drag.moved = true;
+      lastPress = null;
       const snap = pointAt(onSheet, layout, q, tolerance());
       const at: P2 = snap ? toPaper(placedOf(snap.view), snap.p) : q;
       const o = drawingOptions({ ...store.doc, drawing: drag.start });
@@ -941,6 +953,8 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     if (!drag.moved && Math.hypot(dx, dy) < tolerance() / 4) return;
     if (!drag.moved) balloonFrom = null;
     drag.moved = true;
+    // (A drag is no first half of a double-click: dragged again from where it was let go, it moves again.)
+    lastPress = null;
     const next: DrawingOptions = structuredClone(drag.start);
     const o = drawingOptions({ ...store.doc, drawing: drag.start });
     if (drag.target.startsWith("view:")) {
@@ -1061,6 +1075,18 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   paper.addEventListener("pointerup", endDrag);
   paper.addEventListener("pointercancel", endDrag);
   // A double tap: on a note, write it again; on a dimension, its text and tolerance; on the empty paper, see it closer (or all of it again).
+  /** A note's, dimension's, leader's, symbol's or cloud's editing (a double-click on it); false: none of those. */
+  const editAnn = (id: string | null | undefined, x: number, y: number): boolean => {
+    const sh = opts().shapes.find((v) => v.id === id);
+    if (sh?.kind === "leader") return (wordsInput(sh.id, x, y), true);
+    if (sh && SYMBOL_TOOLS.includes(sh.kind as ToolId)) return (void symbolForm(sh.id), true);
+    if (sh?.kind === "cloud") return (void cloudTag(sh.id), true);
+    const n = opts().notes.find((v) => v.id === id);
+    if (n) return (noteInput([n.x, n.y], x, y, n), true);
+    const d = dimsOf(opts()).find((v) => v.id === id);
+    if (d) return (void editDim(d), true);
+    return false;
+  };
   paper.addEventListener("dblclick", (e) => {
     if (tool && SHAPE_TOOLS.includes(tool) && (tool !== "cloud" || cloudMode === "poly")) {
       // (The double tap put the same point on twice: once.)
@@ -1070,14 +1096,9 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     }
     if (tool) return;
     const id = (e.target as Element).closest("[data-ann]")?.getAttribute("data-ann");
-    const sh = opts().shapes.find((x) => x.id === id);
-    if (sh?.kind === "leader") return wordsInput(sh.id, e.clientX, e.clientY);
-    if (sh && SYMBOL_TOOLS.includes(sh.kind as ToolId)) return void symbolForm(sh.id);
-    if (sh?.kind === "cloud") return void cloudTag(sh.id);
-    const n = opts().notes.find((x) => x.id === id);
-    if (n) return noteInput([n.x, n.y], e.clientX, e.clientY, n);
-    const d = dimsOf(opts()).find((x) => x.id === id);
-    if (d) return void editDim(d);
+    // (Opened by the second press already - where the browser does make a double-click of it as well.)
+    if (performance.now() - pressEdited < 700) return;
+    if (editAnn(id, e.clientX, e.clientY)) return;
     if ((e.target as Element).closest("[data-ann],[data-view],.bim-dhandle")) return;
     if (camera.ratio() < 1.5) zoomBy(2.5, local(e));
     else fitAll();
@@ -1127,6 +1148,10 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     picks = [];
     shapePts = [];
     series = null;
+    // (A leader's Add leader or Align leaders left waiting: ended - the tool's hint took its place, and the next tap
+    // with the tool done still added an arrow to that leader, or moved the leader tapped.)
+    addingLeader = null;
+    aligning = null;
     // A narrow screen: the tools fold away while one is used, and come back when it is done.
     if (narrowScreen()) setToolsShown(!t);
     selected = null;
@@ -2391,7 +2416,8 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   /** A dimension changed: one put on by hand in its list; an overall size, as what was changed on it. */
   const withDim = (o: ReturnType<typeof opts>, d: DrawingDim): Partial<DrawingOptions> => {
     if (!isOverall(d.id)) return { dims: o.dims.map((x) => (x.id === d.id ? d : x)) };
-    const edit: NonNullable<DrawingOptions["overallDims"]>[string] = { offset: d.offset, slide: d.slide, prefix: d.prefix, suffix: d.suffix, tol: d.tol };
+    // (Its text's height too: an overall size's Text height, from its list or its window, was dropped.)
+    const edit: NonNullable<DrawingOptions["overallDims"]>[string] = { offset: d.offset, slide: d.slide, prefix: d.prefix, suffix: d.suffix, tol: d.tol, size: d.size };
     for (const k of Object.keys(edit) as (keyof typeof edit)[]) if (edit[k] === undefined) delete edit[k];
     return { overallDims: { ...o.overallDims, [d.id]: edit } };
   };
@@ -2698,7 +2724,15 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       back.append(box);
       back.addEventListener("pointerdown", (e) => e.target === back && done(false));
       document.body.append(back);
-      (list.querySelector("input, select, .text-field") as HTMLElement | null)?.focus();
+      // (Focused when the press that opened it is over - opened by a tap on the sheet, that tap's own focus went to
+      // the page after it, and "B" typed for a datum's letter, Enter and Esc all went nowhere. Its first box on
+      // show - a list's stand-in, not the list it hides -, its value picked to be typed over; none: the window.)
+      setTimeout(() => {
+        const first = [...list.querySelectorAll<HTMLElement>("input, select, .text-field, button.sg-select")].find((c) => c.getClientRects().length);
+        if (!first) return box.focus();
+        first.focus();
+        (first as unknown as { select?: () => void }).select?.();
+      });
     });
   const select = (value: string, options: [string, string][]) => {
     const s = el("select", "bim-select");
@@ -2810,7 +2844,9 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     // (Typing boxes are editable text, not inputs: an F, a 0, a minus or a plus typed into a note, the title or a
     // dimension's Distance zoomed the sheet instead, and Backspace there deleted what was picked on the sheet.)
     const into = e.target as HTMLElement;
-    if (into.closest?.("input, textarea, .dialog") || into.isContentEditable) return;
+    // (An open list's keys are its own - Esc closes it, the arrows walk it: its rows sit outside any window, and Esc
+    // there went to the sheet instead, the list staying open over the window's buttons.)
+    if (into.closest?.("input, textarea, .dialog, .sg-select-list") || into.isContentEditable) return;
     // The rest is the workspace's: the model's own keys behind it are not run from here (a letter opened a modelling
     // tool behind the sheet, Delete with nothing picked on it deleted the bodies picked in the model). Undo, redo and
     // save still are.
@@ -3498,7 +3534,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     const sheets = await allSheets("Print");
     if (sheets?.length) printSheets(sheets);
   };
-  const fileName = (t: string) => fileNameOf(t, "Drawing");
+  const fileName = (t: string) => fileNameOf(t, tr("Drawing"));
   const download = (blob: Blob, file: string) => {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -3517,7 +3553,8 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       used.set(base.toLowerCase(), k);
       return { name: `${k > 1 ? `${base} (${k})` : base}.dxf`, data: enc.encode(sheetToDXF(s.svg)) };
     });
-    download(await zip(files), `${fileName(store.doc.name || "Project")} - drawings.zip`);
+    // (Named in the app's language, as the single sheet's SVG is: "Bez nazwy - rysunki.zip", not "Untitled - drawings".)
+    download(await zip(files), `${projectFileName(store.doc.name, "drawings")}.zip`);
     app.ui.toast(`${files.length} drawing${files.length === 1 ? "" : "s"} saved as DXF (in one .zip)`);
   };
   dxfBtn.addEventListener("click", () => download(new Blob([sheetToDXF(sheetOut())], { type: "application/dxf" }), `${fileName(opts().title)}.dxf`));

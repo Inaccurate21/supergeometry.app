@@ -110,7 +110,10 @@ function showList(sel: HTMLSelectElement, btn: HTMLButtonElement): void {
       e.stopPropagation();
       close();
       pick(sel, i);
-      btn.focus();
+      // (Back to the button - unless the pick opened a window that took the focus: "Other height…" asks for a value,
+      // and its box is typed in, Enter its OK - not the list opened again.)
+      const f = document.activeElement;
+      if (!f || f === document.body || f === r) btn.focus();
     });
     rows.push(r);
     list.append(r);

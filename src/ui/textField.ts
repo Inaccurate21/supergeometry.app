@@ -107,8 +107,16 @@ export function textField(className = "", opts: { multiline?: boolean } = {}): T
     },
     select: { value: () => selectAll(f) },
   });
+  // "change" on leaving it changed, as an input does - and on Enter, as an input's does too ("15" and Enter in a
+  // dimension's Distance did nothing till the box was left).
+  let before = "";
+  const changed = () => {
+    if (read() === before) return;
+    before = read();
+    f.dispatchEvent(new Event("change", { bubbles: true }));
+  };
   f.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !multi) e.preventDefault();
+    if (e.key === "Enter" && !multi) (e.preventDefault(), changed());
   });
   f.addEventListener("paste", (e) => {
     e.preventDefault();
@@ -124,11 +132,7 @@ export function textField(className = "", opts: { multiline?: boolean } = {}): T
       caretToEnd(f);
     }
   });
-  // "change" on leaving it changed, as an input does.
-  let before = "";
   f.addEventListener("focus", () => (before = read()));
-  f.addEventListener("blur", () => {
-    if (read() !== before) f.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  f.addEventListener("blur", changed);
   return f;
 }

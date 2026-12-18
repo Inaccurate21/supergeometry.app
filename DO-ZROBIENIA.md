@@ -125,7 +125,7 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 
 - **Pełny zestaw testów 16.12 (po punktach 23, 26–28 i 37):** 390 z 392 skryptów przechodzi. Dwa zgłaszają tylko przekroczony limit czasu na tym obciążonym komputerze (`enclosuretools`, `mouse`: „w 30 s” - zajęło 43–53 s); na kodzie bez dzisiejszych zmian wynik jest ten sam. Testy realne nowych funkcji: meshsolid 6/6, meshfreeform 2/2, meshthread 3/3, cmdline 15/15, dwg 10/10, leftrail 2/2, partia 1 testów narzędzi 50/50. `tsc` bez błędów.
 
-## Wykonane 2026-12-18 (testy 2, partie 3–13 - ustawienia, opcje narzędzi, szkic, tryb 2D, okna „Więcej”) - NIE wydane
+## Wykonane 2026-12-18 (testy 2, partie 3–14 - ustawienia, opcje narzędzi, szkic, tryb 2D, okna „Więcej”, Rysunki) - NIE wydane
 - **Mysz w Ustawieniach aplikacji** (testy 2, poz. 110): wybrany układ myszy („Mysz jak w…”) zapisywał się, ale w oknie Ustawień aplikacji dalej świecił poprzedni (z jego opisem) - lista odświeżała tylko okienko koła zębatego. `src/ui/panels.ts`.
 - **Lista skrótów klawiszowych** (poz. 120): „Ctrl (or Alt) + 1” i „Ctrl (or Alt) + 2 … 7” zostawały po angielsku (tekst klawiszy nie jest tłumaczony). Słowa przy klawiszach są teraz po polsku: „Ctrl (lub Alt) + 1”. `src/ui/commands.ts`.
 - **Własne skróty** (poz. 121): miejsca poleceń w menu były po angielsku („Create › Press Pull”), a wyszukiwanie szukało tylko po angielskich nazwach (wpisanie „Skrypt” nie znajdowało Skryptów); wiersz w Mysz mówił „1 changed”. `src/ui/keysWindow.ts`, `pl.json`.
@@ -156,6 +156,15 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 - **Render po angielsku** (poz. 546): jakości („Good (48 passes)”; „Draft” brzmiało jak narzędzie Pochylenie), „A4 landscape”, „Off” przy głębi ostrości, nazwy brył na karcie Wygląd („Body 1”), nazwy nowych ujęć („Shot 1”) i ujęć standardowych („Back”, „Isometric from behind”). `src/tools/renderTool.ts`, `pl.json`.
 - **Nazwy domyślne po angielsku** (poz. 549): nowa konfiguracja „Configuration 1”, wersja „Version 1”, skrypt „My script” – teraz „Konfiguracja 1”, „Wersja 1”, „Mój skrypt”. `src/ui/configWindow.ts`, `variablesWindow.ts`, `versionsWindow.ts`, `scriptsWindow.ts`.
 - Testy: `tests/browser/more-13.real.mjs` (partia 13, poz. 540–559).
+- **Rysunki: dwuklik nic nie otwierał** (poz. 569–570): podpowiedź arkusza mówi „Kliknij dwukrotnie tekst, aby go edytować”, ale dwuklik na wymiarze, notatce, odnośniku, symbolu i chmurce nic nie robił – pierwsze naciśnięcie przerysowywało arkusz i przeglądarka nie składała dwukliku. Teraz drugie szybkie naciśnięcie w tym samym miejscu (po zwykłym kliknięciu, nie po przeciągnięciu) otwiera edycję. `src/bim/drawing.ts`.
+- **Rysunki: okna symboli bez fokusu** (poz. 575): Baza, Ramka tolerancji, Symbol spoiny, Chropowatość – wpisana litera, Enter i Esc nie działały, dopóki nie kliknięto w pole. `src/bim/drawing.ts`.
+- **Escape przy otwartej liście** (poz. 561, 572): we Właściwościach rysunku i w oknach symboli Esc nie zamykał listy (trafiał do arkusza; lista zasłaniała przyciski okna). `src/bim/drawing.ts`.
+- **„Inna wysokość…” z listy** (poz. 561): fokus wracał na przycisk listy – wpisana liczba przepadała, Enter otwierał listę ponownie. `src/ui/selectMenu.ts`.
+- **Enter w polach tekstowych** (poz. 568): pola tekstowe aplikacji przyjmowały wartość dopiero po wyjściu z pola (np. „Odległość” wymiaru: 15 i Enter nic nie robiły); teraz Enter zatwierdza, jak w zwykłym polu. `src/ui/textField.ts`.
+- **Wysokość tekstu wymiaru gabarytowego** (poz. 568) ginęła (z listy i z okna „Tekst i tolerancja”). `src/bim/drawing.ts`, `src/doc/types.ts`.
+- **„Dodaj strzałkę” / „Wyrównaj odnośniki” zostawały uzbrojone** po wybraniu innego narzędzia (poz. 571) – późniejsze kliknięcie dodawało strzałkę do tamtego odnośnika. `src/bim/drawing.ts`.
+- **„DXF wszystkich” po angielsku** (poz. 565): „Untitled - drawings.zip” → „Bez nazwy - rysunki.zip”; format daty po polsku (RRRR-MM-DD). `src/bim/drawing.ts`, `pl.json`.
+- Testy: `tests/browser/drawing-14.real.mjs` (partia 14, poz. 560–581).
 
 ## Wykonane 2026-12-17 (po wydaniu 1.10.41.0) - WYDANE w 1.10.42.0
 - **Okno „O aplikacji" po polsku** (testy narzędzi, pozycja 382): przy języku polskim pokazuje `README.pl.md` i `THIRD-PARTY-NOTICES.pl.md` (tłumaczenia; teksty licencji MIT i Apache zostają w oryginale). README na GitHubie i angielska wersja aplikacji bez zmian. Test: `tests/browser/tools-08.real.mjs` (382).
