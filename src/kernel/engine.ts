@@ -50,6 +50,7 @@ import type {
   Feature,
   PathRef,
   PlaneDef,
+  RegionRef,
   SketchEntity,
   SketchFeature,
   Vec3,
@@ -1687,6 +1688,47 @@ let genNow = ENGINE_GEN;
 /** A step whose picked shape was deleted from its sketch, using the nearest other shape there. */
 const SHAPE_PARTLY_USED = "The shape this step was made from is now cut into pieces by other lines of its sketch, and only some of them are used. Check that it still covers what you want.";
 const SHAPE_REPLACED = "The shape this step was made from was deleted from its sketch, so it now uses the nearest other shape there. Check that it is the one you want.";
+/** What the step being built does when a picked shape was deleted (see picksGoneWhenDeleted). */
+let goneNoteNow: (() => void) | undefined;
+
+/**
+ * Whether every picked shape whose curves are all gone was a copy of a sketch pattern whose count has come down (a
+ * variable lowered from 5 to 4), and the step still uses the originals and every copy left. Those shapes went because
+ * the count was lowered on purpose: the step said they were deleted and that it used the nearest other shape, though
+ * what it built was right.
+ */
+function fewerCopiesOnly(entities: SketchEntity[], repeats: SketchFeature["repeats"], refs: RegionRef[]): boolean {
+  if (!repeats?.length) return false;
+  const have = new Set(entities.map((e) => e.id));
+  const left = refs.filter((ref) => !ref.k?.length || ref.k.some((id) => have.has(id)));
+  const lowered = new Set<string>();
+  for (const ref of refs) {
+    if (left.includes(ref)) continue;
+    // (Each curve a copy, "rp-<pattern>-<copy>-<curve>", of a pattern that still has its originals.)
+    const r = repeats.find((r) => ref.k!.every((id) => id.startsWith(`rp-${r.id}-`)) && r.src.some((id) => have.has(id)));
+    if (!r) return false;
+    lowered.add(r.id);
+  }
+  if (!lowered.size) return false;
+  const uses = (id: string) => left.some((ref) => ref.k!.includes(id));
+  for (const r of repeats) {
+    if (!lowered.has(r.id)) continue;
+    for (const id of have) if ((r.src.includes(id) || id.startsWith(`rp-${r.id}-`)) && !uses(id)) return false;
+  }
+  return true;
+}
+
+/** `make`, with no word of a deleted shape when the only ones gone are copies of a pattern whose count came down. */
+function quietForFewerCopies<T>(sketch: SketchState, refs: RegionRef[], make: () => T): T {
+  if (!goneNoteNow || !fewerCopiesOnly(allCurves(sketch), sketch.repeats, refs)) return make();
+  // (Found the same way as before: only the note is left out.)
+  picksGoneWhenDeleted(() => {});
+  try {
+    return make();
+  } finally {
+    picksGoneWhenDeleted(goneNoteNow);
+  }
+}
 
 async function apply(f: Feature, ctx: Ctx): Promise<void> {
   const { bodies } = ctx;
@@ -1697,7 +1739,8 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
   // (Only a plain extrude makes its holes' closed curves open ones: lofted, tapered, drafted or swept, an open curve
   // was refused or came out wrong.)
   closedSplinesAsBefore(genOf(f) < 4 || f.type !== "extrude" || (f.taper !== undefined && Math.abs(f.taper - 1) > 1e-9) || !!f.draft);
-  picksGoneWhenDeleted(genNow >= 4 ? () => editNotes.push(SHAPE_REPLACED) : undefined);
+  goneNoteNow = genNow >= 4 ? () => editNotes.push(SHAPE_REPLACED) : undefined;
+  picksGoneWhenDeleted(goneNoteNow);
   picksPartlyUsed(genNow >= 4 ? () => editNotes.push(SHAPE_PARTLY_USED) : undefined);
   // (A body with faces swept from a spline: its quick volume summed by the app, from version 5 on - the kernel's was
   // up to 24 % out on such a prism.)
@@ -8054,7 +8097,7 @@ function sourceFaces(src: ExtrudeSource, ctx: Ctx): { face: Face; normal: Vec3 }
   if (src.kind === "profile") {
     const sketch = profileSketch(ctx, src.sketch);
     if (!sketch) throw noSketch(src.sketch);
-    return regionFaces(allCurves(sketch), sketch.plane, src.regions).map((face) => ({ face, normal: sketch.plane.normal }));
+    return quietForFewerCopies(sketch, src.regions, () => regionFaces(allCurves(sketch), sketch.plane, src.regions)).map((face) => ({ face, normal: sketch.plane.normal }));
   }
   const face = resolveFace(need(ctx.bodies, src.face.body), src.face);
   if (face.geomType !== "PLANE") throw new Error("Only flat faces can be used here");
@@ -8076,7 +8119,7 @@ function sourceWires(src: ExtrudeSource, ctx: Ctx): Wire[] {
   if (src.kind === "profile") {
     const sketch = profileSketch(ctx, src.sketch);
     if (!sketch) throw noSketch(src.sketch);
-    return src.regions.map((r) => regionWire(allCurves(sketch), sketch.plane, r));
+    return quietForFewerCopies(sketch, src.regions, () => src.regions.map((r) => regionWire(allCurves(sketch), sketch.plane, r)));
   }
   return [resolveFace(need(ctx.bodies, src.face.body), src.face).outerWire()];
 }
