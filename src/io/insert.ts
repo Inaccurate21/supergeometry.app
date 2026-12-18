@@ -6,7 +6,7 @@ import type { ImageFeature, PlaneDef, ProjectDoc, SketchEntity, SketchFeature } 
 import { GROUND } from "../geom";
 import { uid } from "../sketch/edit";
 import type { AppContext } from "../tools/tool";
-import { bareExpr, evaluate, fmtLen, loopOf, RESERVED, setVariables, withUnitOf } from "../units";
+import { bareExpr, evaluate, fmtLen, loopOf, nameRefusal, RESERVED, setVariables, withUnitOf } from "../units";
 import { namesIn } from "../doc/varAnchors";
 import { nameProblem, renameVariable } from "../doc/renameVariable";
 import { DIALOG_ACTION } from "../ui/dialogAction";
@@ -319,8 +319,9 @@ async function createOne(app: AppContext, name: string, value: string): Promise<
 function makeVariable(app: AppContext, list: AppContext["store"]["doc"]["variables"], v: Record<string, string>): string | null {
   const name = v.name.trim();
   // (A variable called sin or pi hid the function: sin(30) stopped working.)
-  if (!/^[a-z_][a-z0-9_]*$/i.test(name) || RESERVED.test(name)) {
-    app.ui.toast("Names use letters, digits and _ (not starting with a digit, and not a unit or a function like sin or pi)", "error");
+  const refused = nameRefusal(name);
+  if (refused) {
+    app.ui.toast(refused, "error");
     return null;
   }
   // (od and Od would be two variables, and one typed for the other is a wrong size with nothing said.)

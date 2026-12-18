@@ -38,6 +38,12 @@ check("and still follows its variables under their new names (the outer size mad
 check("no such variable: nothing done", renameVariable(doc, "nothere", "x") === -1);
 check("a name taken is refused", /already/.test(nameProblem(doc, "count", "outer") ?? "") && /capitals/.test(nameProblem(doc, "count", "Outer") ?? ""));
 check("a unit, a function or a bad name is refused", !!nameProblem(doc, "count", "mm") && !!nameProblem(doc, "count", "sin") && !!nameProblem(doc, "count", "2x") && !!nameProblem(doc, "count", "a b"));
+// A name that is a unit says so (M, mm, cm, in), and a function's name says that: the words about letters and digits
+// were all it said.
+for (const [name, unit] of [["M", "metres"], ["m", "metres"], ["mm", "millimetres"], ["CM", "centimetres"], ["in", "inches"], ["ft", "feet"], ["deg", "degrees"]]) check(`${name} is refused as a unit`, (nameProblem(doc, "count", name) ?? "").includes(`${name} reads as a unit (${unit}): pick another name`), nameProblem(doc, "count", name));
+check("sin is refused as a function", (nameProblem(doc, "count", "sin") ?? "").includes("sin reads as the function sin"));
+check("2x is refused for its letters", /^Names use letters/.test(nameProblem(doc, "count", "2x") ?? ""));
+check("Mm2 and m_ are fine", nameProblem(doc, "count", "Mm2") === null && nameProblem(doc, "count", "m_") === null);
 check("its own name in other capitals is allowed", nameProblem(doc, "count", "Count") === null && nameProblem(doc, "count", "holes") === null);
 {
   // A freeform point moved by a variable: its History line and its retype box say the formula from the step's own

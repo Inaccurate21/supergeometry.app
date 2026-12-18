@@ -372,7 +372,7 @@ const build = async (features: unknown[], body: string) => after(features as Fea
   check("... a plane at 45 degrees written [1, 1, 0]: 6 thick too", r.ok && near(r.bodies[0].volume, 14400, 1e-3), r);
   // Variables held to what the Variables window takes: a name like "2x", "my var" or "pi", a value like "abc", was
   // set and answered ok - a variable no formula could use.
-  for (const [v, says] of [[{ "2x": 5 }, "Names use letters"], [{ "my var": 5 }, "Names use letters"], [{ pi: 3 }, "Names use letters"], [{ t: "abc" }, `"t" cannot be "abc"`], [{ a: "b", b: "a" }, "cannot be"]] as const) {
+  for (const [v, says] of [[{ "2x": 5 }, "Names use letters"], [{ "my var": 5 }, "Names use letters"], [{ pi: 3 }, "pi reads as the number pi"], [{ M: 3 }, "M reads as a unit (metres)"], [{ t: "abc" }, `"t" cannot be "abc"`], [{ a: "b", b: "a" }, "cannot be"]] as const) {
     const before = JSON.stringify(app.store.doc.variables);
     let said = "";
     try { await sg.vars(v); } catch (e) { said = (e as Error).message; }
