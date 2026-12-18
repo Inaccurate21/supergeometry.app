@@ -2617,6 +2617,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // (Plain rounds and bevels only: the others are built on whole edges, each in its own way.)
         const NEW = genOf(f) >= 1;
         blendNow = NEW;
+        arcsNow = genOf(f) >= 5;
         const plainAsked = (f.type === "fillet" && !f.g2 && !f.chord && !(f.radius2 !== undefined && f.radius2 > 0 && Math.abs(f.radius2 - f.radius) > 1e-9)) || (f.type === "chamfer" && !(f.distance2 !== undefined && f.distance2 > 0));
         // A plain round on a closed edge - a bore's rim - wider than the flat ring round it nearly all the way round:
         // not asked of the kernel. It has no face there to run the round out on, and asked all the same it broke
@@ -13159,6 +13160,11 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean, b
     let t: Vec3;
     let length = 0;
     let axis: { c: Vec3; dir: Vec3 } | null = null;
+    // (How far round its axis a round edge goes, in degrees: all the way, but for part of a circle - see below.)
+    let sweep = 360;
+    // (And how far past its start and its end, in degrees: see below.)
+    let pre = 0;
+    let post = 0;
     if (e.geomType === "LINE" && kinds.every((k) => k === "PLANE")) {
       const a = P(e.startPoint);
       const b = P(e.endPoint);
@@ -13193,11 +13199,39 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean, b
         const fs = facesBeside(body, x);
         return fs.length === 2 && fs.every((g) => two.some((h) => h.isSame(g)));
       });
-      if (Math.abs(pieces.reduce((sum, x) => sum + x.length, 0) - 2 * Math.PI * R) > 1e-5 * R) throw new Error("unsupported edge");
-      for (const x of pieces) taken.add(x);
-      axis = { c, dir: n };
-      at = p0;
-      t = norm(cross(n, sub(p0, c)));
+      if (Math.abs(pieces.reduce((sum, x) => sum + x.length, 0) - 2 * Math.PI * R) <= 1e-5 * R) {
+        for (const x of pieces) taken.add(x);
+        axis = { c, dir: n };
+        at = p0;
+        t = norm(cross(n, sub(p0, c)));
+      } else if (bevel && arcsNow) {
+        // Part of a circle only (a plate's corner round, a hole that breaks out through it): its bevel is a band of a
+        // cone, the bevel's section turned round the circle's axis from the arc's one end to the other. Past an end
+        // where the next edge meets it at a corner, a little further, as a straight edge's runs past its ends; not
+        // where a straight side runs on from it smoothly - turned on round, the band would cut into the side's own
+        // bevel. (Every bevel of an outline with corner rounds that the kernel would not make was refused: only
+        // straight edges and whole circles were made here.)
+        axis = { c, dir: n };
+        at = P(e.startPoint);
+        t = norm(cross(n, sub(at, c)));
+        // (Which way round the arc runs about the axis, from its start: by its middle.)
+        const mid = sub(P(e.pointAt(0.5)), c);
+        sweep = ((dot(cross(sub(at, c), mid), n) >= 0 ? 1 : -1) * (e.length / R) * 180) / Math.PI;
+        if (!(Math.abs(sweep) > 1e-6 && Math.abs(sweep) < 360 - 1e-6)) throw new Error("unsupported edge");
+        const flat = kinds[0] === "PLANE" ? fa : fb;
+        const tolE = Math.max(1e-7, R * 1e-6);
+        const cornerAt = (p: Vec3, tan: Vec3): boolean =>
+          flat.edges.some((o) => {
+            if (o.isSame(e)) return false;
+            const [a, b] = [P(o.startPoint), P(o.endPoint)];
+            const k = dist(a, p) < tolE ? 0 : dist(b, p) < tolE ? 1 : -1;
+            return k >= 0 && Math.abs(dot(norm(P(o.tangentAt(k))), tan)) < 0.9999;
+          });
+        const room = (Math.min(2 * r, R) / R) * (180 / Math.PI);
+        const spare = Math.max(0, (360 - Math.abs(sweep)) / 2 - 1e-3);
+        pre = cornerAt(at, norm(P(e.tangentAt(0)))) ? Math.min(room, spare) : 0;
+        post = cornerAt(P(e.endPoint), norm(P(e.tangentAt(1)))) ? Math.min(room, spare) : 0;
+      } else throw new Error("unsupported edge");
     } else throw new Error(smooth ? "Smooth (G2) works on straight edges between flat faces and on the round edges of cylinders - set Blend to Round for this edge" : "unsupported edge");
     const probe = Math.max(1e-4, r * 1e-3);
     // (Asked at the edge's middle: at an end that is a wall's corner, a step either way is still on the face's rim.)
@@ -13249,7 +13283,8 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean, b
     const outA = add(A, scale(n1, back * d1));
     const wire = assembleWire([curve, makeLine(B, outB), makeLine(outB, outO), makeLine(outO, outA), makeLine(outA, A)]);
     const section = makeFace(wire);
-    const tool = (axis ? revolution(section, axis.c, axis.dir, 360) : basicFaceExtrusion(section, new Vector(scale(t, length + 2 * ext)))) as Shape3D;
+    const turnWay = sweep < 0 ? scale(axis?.dir ?? [0, 0, 1], -1) : (axis?.dir ?? [0, 0, 1]);
+    const tool = (axis ? (pre ? (revolution(section, axis.c, turnWay, Math.abs(sweep) + pre + post) as Shape3D).rotate(-pre, axis.c, turnWay) : revolution(section, axis.c, turnWay, Math.abs(sweep) + post)) : basicFaceExtrusion(section, new Vector(scale(t, length + 2 * ext)))) as Shape3D;
     // An inside edge's fill with its own section only, nothing of the block behind the two faces. (With that block,
     // a round bigger than a wall is thick stood out through the wall's far side: a hollow tray's inner edges
     // rounded 2.5 on walls 2 thick came out half a millimetre bigger all round, a rib's foot rounded 5 on a rib
@@ -13733,6 +13768,8 @@ const stepEdges: Vec3[][] = [];
  * added then, earlier ones as they always were.
  */
 let blendNow = true;
+/** Whether a bevel being built is of generation 5 on: part of a circle is bevelled by the app's own (see blendFillet). */
+let arcsNow = false;
 /** Set while a round or bevel is tried on fewer of its edges (see the step's leaving out): not done twice over. */
 let leavingOut = false;
 

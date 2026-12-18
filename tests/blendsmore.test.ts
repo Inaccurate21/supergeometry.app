@@ -408,4 +408,67 @@ async function part(name: string) {
   check("a hollow box with a 1.2 floor, its bottom edges bevelled 3: two bevelled exactly, the others left out with a note", bottom.length === 4 && !r.errors.length && h.valid && h.solids === 1 && Math.abs(h.volume - want) < 0.01 && /left out/.test(said), `${r.errors.map((e: any) => e.message)} ${h.volume} want ${want} ${said}`);
 }
 
+// A plate 60 x 40 with corner rounds of 8, two holes of 3.4 near its ends: at x 28 they break 0.02 through the corner
+// rounds (at 27.9 they leave a wall of 0.08). Its bottom outline bevelled 0.6 all round: the kernel's own bevel will not
+// make it, and the app's own did straight edges and whole circles only, so it was refused. A bevel along part of a
+// circle is a band of a cone: made, taking what the bevel takes - every point of the plate nearer its outline (or a
+// hole's) than the bevel, height by height. Built before: refused as it was.
+{
+  const T = 6;
+  const bev = 0.6;
+  type V2 = [number, number];
+  const L = (id: string, a: V2, b: V2) => ({ id, kind: "line", a, b }) as SketchEntity;
+  const A = (id: string, a: V2, m: V2, b: V2) => ({ id, kind: "arc", a, m, b }) as SketchEntity;
+  const [x, y, R] = [30, 20, 8];
+  const k = R * (1 - Math.SQRT1_2);
+  const outline = [
+    L("l1", [-x + R, -y], [x - R, -y]), A("a1", [x - R, -y], [x - k, -y + k], [x, -y + R]),
+    L("l2", [x, -y + R], [x, y - R]), A("a2", [x, y - R], [x - k, y - k], [x - R, y]),
+    L("l3", [x - R, y], [-x + R, y]), A("a3", [-x + R, y], [-x + k, y - k], [-x, y - R]),
+    L("l4", [-x, y - R], [-x, -y + R]), A("a4", [-x, -y + R], [-x + k, -y + k], [-x + R, -y]),
+  ];
+  // (Away from the holes, by the formula: a wedge of half the bevel squared along each straight edge, a cone's band
+  // round each round one by Pappus. Near each hole, counted on a fine grid, height by height.)
+  const hand = (hx: number) => {
+    const sd = (px: number, py: number) => {
+      const qx = Math.abs(px) - (x - R);
+      const qy = Math.abs(py) - (y - R);
+      return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - R;
+    };
+    const formula = 0.5 * bev * bev * (2 * (2 * x - 2 * R) + 2 * (2 * y - 2 * R)) + 0.5 * bev * bev * 2 * Math.PI * (R - bev / 3) + 2 * 0.5 * bev * bev * 2 * Math.PI * (1.7 + bev / 3);
+    const step = 0.005;
+    const nz = 24;
+    let over = 0;
+    for (let i = 0; i < nz; i++) {
+      const s = bev - (bev * (i + 0.5)) / nz;
+      let n = 0;
+      for (let px = hx - 2.5; px < hx + 2.5; px += step)
+        for (let py = 10 - 2.5; py < 10 + 2.5; py += step) {
+          const so = sd(px, py);
+          const dh = Math.hypot(px - hx, py - 10) - 1.7;
+          const counted = (so < 0 && so > -s ? 1 : 0) + (dh > 0 && dh < s ? 1 : 0);
+          const real = so < 0 && dh > 0 && (-so < s || dh < s) ? 1 : 0;
+          n += counted - real;
+        }
+      over += n * step * step * (bev / nz);
+    }
+    return formula - 2 * over;
+  };
+  for (const hx of [28, 27.9]) {
+    const es = [...outline, circle("h1", -hx, 10, 1.7), circle("h2", hx, 10, 1.7)];
+    const base = [sketch("s", XY(), es), { ...extrude("E", "s", T), source: profile("s", es, (rs) => rs.filter((g) => g.a > 100)) } as Feature];
+    const r0: any = await regenerate(base);
+    const v0 = health(bodies().get("E") as Shape3D).volume;
+    const bottom = r0.bodies[0].edges.filter((e: E) => Math.abs(e.mid[2]) < 1e-6).map((e: E) => ({ body: "E", mid: e.mid, dir: e.dir, length: e.length, curves: e.curves, steps: e.steps }));
+    const B = (gen: number) => ({ id: "B", name: "B", type: "chamfer", radius: bev, gen, edges: bottom }) as unknown as Feature;
+    const r: any = await regenerate([...base, B(5)]);
+    const h = health(bodies().get("E") as Shape3D);
+    const want = hand(hx);
+    check(`a plate's outline with corner rounds and two holes ${hx === 28 ? "breaking through them" : "0.08 from them"}, bevelled 0.6: made, what the bevel takes`, bottom.length === 10 && !r.errors.length && h.valid && h.solids === 1 && Math.abs(v0 - h.volume - want) < want * 1e-3, `${r.errors.map((e: any) => e.message)} took ${(v0 - h.volume).toFixed(4)} want ${want.toFixed(4)}`);
+    const old: any = await regenerate([...base, B(4)]);
+    check("... the step made before: refused as it was", old.errors.length === 1, old.errors.map((e: any) => e.message));
+  }
+}
+
+
 done();
