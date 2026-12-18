@@ -158,7 +158,7 @@ function quickSums(s: Measurable): number | null {
       const { R, size } = sumsFrame(s.boundingBox);
       let sum = 0;
       for (const f of faces) {
-        const r = faceSums(f, R, size, true);
+        const r = faceSumsKept(f, R, size, true);
         sum += r.vol;
       }
       v = Number.isFinite(sum) ? sum : null;
@@ -697,8 +697,11 @@ export function boxByFaces(s: { wrapped: unknown; faces: Face[] }): BoundingBox 
     return null;
   }
 }
-function faceSumsKept(f: Face, R: Vec3, size: number): Sums {
-  const key = faceKey(f, R, size);
+function faceSumsKept(f: Face, R: Vec3, size: number, roughOnly = false): Sums {
+  const shape = faceKey(f, R, size);
+  // (The sums at the first fineness only are other numbers, kept apart: a quick volume summed every face of the
+  // body again for each new body a cut or a join made, where all but the faces the step touched were as before.)
+  const key = shape === null ? null : roughOnly ? shape + "|rough" : shape;
   if (key !== null) {
     const hit = sumsNow.get(key) ?? sumsWas.get(key);
     if (hit) {
@@ -706,7 +709,7 @@ function faceSumsKept(f: Face, R: Vec3, size: number): Sums {
       return hit;
     }
   }
-  const sums = faceSums(f, R, size);
+  const sums = faceSums(f, R, size, roughOnly);
   if (key !== null) {
     // (Not for ever: the faces of bodies long gone are let go, two lots back.)
     if (sumsNow.size >= 12000) {
