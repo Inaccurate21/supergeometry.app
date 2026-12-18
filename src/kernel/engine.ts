@@ -71,7 +71,7 @@ import { applyPlan, boundaryEdges, cachedPlan, cageParts, deleteFaces, facePiece
 import { useSafeBooleans, withoutInternals } from "./safeBooleans";
 import { useReleases } from "./release";
 import { keepVersions } from "./pastVersions";
-import { areaProperties, boxByFaces, measureArea as trueArea, measureVolume, normalOnEdge, quickVolume, roughVolume, surfaceAt, volumeProperties } from "./ocFree";
+import { areaProperties, boxByFaces, measureArea as trueArea, measureVolume, normalOnEdge, quickVolume, quickVolumeSummed, roughVolume, surfaceAt, volumeProperties } from "./ocFree";
 import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceMesh } from "./meshing";
 import { loftInLine } from "./loftAlign";
 import { hasCurveOn, hasPointEdgeIn, mendFlatFaces, plainCopies, shapesMended } from "./health";
@@ -1699,6 +1699,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
   closedSplinesAsBefore(genOf(f) < 4 || f.type !== "extrude" || (f.taper !== undefined && Math.abs(f.taper - 1) > 1e-9) || !!f.draft);
   picksGoneWhenDeleted(genNow >= 4 ? () => editNotes.push(SHAPE_REPLACED) : undefined);
   picksPartlyUsed(genNow >= 4 ? () => editNotes.push(SHAPE_PARTLY_USED) : undefined);
+  // (A body with faces swept from a spline: its quick volume summed by the app, from version 5 on - the kernel's was
+  // up to 24 % out on such a prism.)
+  quickVolumeSummed(genNow >= 5);
   switch (f.type) {
     case "sketch": {
       const plane = f.attachedTo ? followFace(f, bodies) : f.onPlane ? followPlane(f, ctx) : f.plane;

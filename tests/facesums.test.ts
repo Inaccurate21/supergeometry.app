@@ -63,4 +63,29 @@ for (const name of names) {
     check(`a spline ${which}'s flat face measures its true area (${want.toFixed(4)} mm2) both ways`, Math.abs(a1 - want) < want * 1e-7 && Math.abs(a2 - want) < want * 1e-7, `${a1.toFixed(5)}, ${a2.toFixed(5)}`);
   }
 }
+
+// The quick volume (for checks: not empty, which way out, about the size it should be) of a prism on a closed spline:
+// the kernel's was 9 % under on a small blob, 24 % under on a wider one, 1.2 % over on a plate with a spline hole.
+// Steps of version 5 on sum it as the exact one is summed, at the first fineness; older steps keep the kernel's.
+{
+  const { quickVolume, quickVolumeSummed } = await import("../src/kernel/ocFree");
+  const { sketch, XY } = await import("./kit");
+  const { arrangement, regionRef } = await import("../src/sketch/regions");
+  const blobs = [
+    [[5, -10], [20, -12], [24, 2], [14, 12], [8, 4]],
+    [[0, 0], [22, -9], [40, 4], [31, 20], [42, 38], [18, 30], [4, 41], [-8, 18]],
+  ];
+  for (const [i, pts] of blobs.entries()) {
+    const es = [{ id: "sp", kind: "spline", closed: true, mode: "fit", points: pts }];
+    for (const h of [0.5, 20]) {
+      await after([sketch("s0", XY(0), es as never), { id: "B", name: "B", type: "extrude", source: { kind: "profile", sketch: "s0", regions: arrangement(es as never).regions.map(regionRef) }, distance: h, mode: "new" } as never]);
+      const exact = measureVolume(deepCopy(bodies().get("B")!));
+      quickVolumeSummed(true);
+      const q5 = quickVolume(deepCopy(bodies().get("B")!));
+      quickVolumeSummed(false);
+      const q4 = quickVolume(deepCopy(bodies().get("B")!));
+      check(`blob ${i + 1} ${h} high: the quick volume of version 5 is its true volume to a hundred-thousandth (${exact.toFixed(3)})`, Math.abs(q5 - exact) < exact * 1e-5, `${q5} (version 4: ${q4})`);
+    }
+  }
+}
 done();

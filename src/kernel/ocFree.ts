@@ -112,9 +112,13 @@ export function measureVolume(s: Measurable): number {
  * (The exact one where it is known already.)
  */
 const quick = new WeakMap<object, number>();
+const quickSummed = new WeakMap<object, number>();
 export function quickVolume(s: Measurable): number {
   const exact = measured.get(s);
   if (exact) return exact.vol;
+  // (A body with a face swept from a curve, from version 5 on: summed here at the first fineness, see quickSums.)
+  const own = sweptQuick ? quickSums(s) : null;
+  if (own !== null) return own;
   const had = quick.get(s);
   if (had !== undefined) return had;
   const oc = getOC();
@@ -130,6 +134,39 @@ export function quickVolume(s: Measurable): number {
   }
   if (!Number.isFinite(v)) v = roughVolume(s);
   quick.set(s, v);
+  return v;
+}
+
+/**
+ * OpenCascade's quick measure is far out on a face swept from a spline: a prism on a closed spline 1836.6 mm3 came out
+ * at 1675.9 (9 % under), a wider one 24 % under, a plate with a spline hole 1.2 % over. Checks that a shape is not
+ * empty, which way out it is, or about the size it should be went by that. Such a body is summed here instead, face by
+ * face as for its exact volume, but at the first fineness only (five points a piece, cut at every joint of the curve
+ * and the surface): to a millionth or so on such faces, and quick. Steps of version 5 on (see quickVolumeSummed).
+ */
+let sweptQuick = false;
+export function quickVolumeSummed(on: boolean): void {
+  sweptQuick = on;
+}
+function quickSums(s: Measurable): number | null {
+  const had = quickSummed.get(s);
+  if (had !== undefined) return Number.isNaN(had) ? null : had;
+  let v: number | null = null;
+  try {
+    const faces = s.faces;
+    if (faces.some(sweptFace)) {
+      const { R, size } = sumsFrame(s.boundingBox);
+      let sum = 0;
+      for (const f of faces) {
+        const r = faceSums(f, R, size, true);
+        sum += r.vol;
+      }
+      v = Number.isFinite(sum) ? sum : null;
+    }
+  } catch {
+    v = null;
+  }
+  quickSummed.set(s, v ?? NaN);
   return v;
 }
 
@@ -247,8 +284,11 @@ const NO_CURVE = "An edge of this body has no shape the engine can read, so the 
 /** A face's sums: area, ∫ X dA, its share of the volume (taken from R) and of ∫ (X - R) dV. */
 type Sums = { area: number; m: Vec3; vol: number; mv: Vec3 };
 
-/** A face's sums, integrated piece by piece, the pieces halved until two finenesses agree to a millionth. */
-function faceSums(f: Face, R: Vec3, size: number): Sums {
+/**
+ * A face's sums, integrated piece by piece, the pieces halved until two finenesses agree to a millionth. (`rough`:
+ * the first pass only, five points a piece both ways: see quickVolume.)
+ */
+function faceSums(f: Face, R: Vec3, size: number, roughOnly = false): Sums {
   const oc = getOC();
   const S = oc.GeomAbs_Shape.GeomAbs_C2;
   const surf = new oc.BRepAdaptor_Surface(f.wrapped, true);
@@ -489,7 +529,7 @@ function faceSums(f: Face, R: Vec3, size: number): Sums {
     // to a tenth of a millionth of its own no area, it never settled, 3 s each
     // in a split box's shell.)
     const first = sums();
-    if (Math.abs(first.area) < size * size * 1e-12) return first;
+    if (roughOnly || Math.abs(first.area) < size * size * 1e-12) return first;
     tolArea = Math.max(Math.abs(first.area), size * size * 1e-6) * EPS * 0.1;
     rough = false;
     return sums();
