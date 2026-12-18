@@ -33,6 +33,15 @@ const gen = (extra: Record<string, unknown>) => ({ id: "G", name: "G", type: "ge
   check("diamond knurl with a bore builds", !r.err && volume(r.body) > 1000, [r.err, volume(r.body)]);
 }
 {
+  // At pitches where the two twisted knurls meet only along a seam, the knurl is made straight and the step says so -
+  // not a body of next to no volume.
+  for (const pitch of [2.25, 2.5]) {
+    const r = await after([gen({ kind: "knurl", diameter: 20, length: 15, pitch, depth: 0.5, pattern: "diamond" })], "G");
+    const notes = (r.r.notes ?? []).map((n) => n.message).join(" ");
+    check(`diamond knurl at pitch ${pitch}: a real part (straight), and said`, !r.err && volume(r.body) > Math.PI * 9.5 ** 2 * 15 * 0.9 && /could not be made/.test(notes), [r.err, volume(r.body), notes]);
+  }
+}
+{
   const r = await after([gen({ kind: "pulley", teeth: 20, width: 6, flanges: true, bore: 5, teeth2: 40, centres: 60, belt: true })], "G");
   const all = bodies();
   check("pulley, second pulley and belt", !r.err && volume(all.get("G")) > 0 && volume(all.get("G:2")) > volume(all.get("G")) && volume(all.get("G:3")) > 0, [r.err, [...all.keys()]]);

@@ -208,6 +208,8 @@ export class FrameOp extends FeatureOp<FrameFeature> {
         (paths) => {
           // (Lines of one sketch: the last one tapped.)
           const p = [...paths].reverse().find((x) => x.kind === "sketch") as Extract<PathRef, { kind: "sketch" }> | undefined;
+          // (An edge of a body tapped: said, as Rib says it - it was taken without a word and nothing came of it.)
+          if (!p && paths.length) app.ui.toast("A frame is made from lines of a sketch: draw them first, then tap them");
           f.sketch = p?.sketch ?? "";
           f.lines = p?.entities ?? [];
         },

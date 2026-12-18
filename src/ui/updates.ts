@@ -25,6 +25,9 @@ export const UPDATES: Update[] = [
       "Keyboard shortcuts: the words beside the keys are in your language too (Ctrl (or Alt) + 1).",
       "Custom shortcuts: a command is found by its name in your language, and where it is in the menus is said in it too.",
       "Settings: a few words left in English are translated now (the wheel's tools, the gear's Appearance, the note on STL triangles, shortcuts changed).",
+      "A diamond knurl that comes out with next to no volume at some pitches is made straight, with a note - it was kept as a sliver without a word.",
+      "Frame: an edge of a body tapped for its lines says that a frame is made from lines of a sketch - it was passed over without a word.",
+      "A variable fillet's end radius, and the I-beam profile of Frame, are translated.",
     ],
   },
   {

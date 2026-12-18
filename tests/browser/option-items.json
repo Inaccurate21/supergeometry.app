@@ -1,0 +1,1384 @@
+[
+ {
+  "tool": "Create › Extrude",
+  "kind": "numbers",
+  "label": "Distance",
+  "nr": 169
+ },
+ {
+  "tool": "Create › Revolve",
+  "kind": "choice",
+  "label": "",
+  "options": [
+   "X",
+   "Y",
+   "Z"
+  ],
+  "nr": 170,
+  "k": 0
+ },
+ {
+  "tool": "Create › Revolve",
+  "kind": "choice",
+  "label": "Operation",
+  "options": [
+   "Auto: Add",
+   "New body",
+   "Add",
+   "Cut",
+   "Intersect"
+  ],
+  "nr": 171
+ },
+ {
+  "tool": "Create › Revolve",
+  "kind": "numbers",
+  "label": "Angle / Travel / Thin wall",
+  "nr": 172
+ },
+ {
+  "tool": "Create › Pipe",
+  "kind": "toggle",
+  "label": "Hollow",
+  "nr": 173
+ },
+ {
+  "tool": "Create › Pipe",
+  "kind": "choice",
+  "label": "Operation",
+  "options": [
+   "New body",
+   "Add",
+   "Cut"
+  ],
+  "nr": 174
+ },
+ {
+  "tool": "Create › Pipe",
+  "kind": "numbers",
+  "label": "Diameter",
+  "nr": 175
+ },
+ {
+  "tool": "Create › Loft",
+  "kind": "toggle",
+  "label": "Straight sides",
+  "nr": 176
+ },
+ {
+  "tool": "Create › Loft",
+  "kind": "choice",
+  "label": "Start",
+  "options": [
+   "Free",
+   "Tangent (G1)",
+   "Smooth (G2)"
+  ],
+  "nr": 177
+ },
+ {
+  "tool": "Create › Loft",
+  "kind": "choice",
+  "label": "End",
+  "options": [
+   "Free",
+   "Tangent (G1)",
+   "Smooth (G2)"
+  ],
+  "nr": 178
+ },
+ {
+  "tool": "Create › Loft",
+  "kind": "choice",
+  "label": "Operation",
+  "options": [
+   "Auto: New body",
+   "New body",
+   "Add",
+   "Cut",
+   "Intersect"
+  ],
+  "nr": 179
+ },
+ {
+  "tool": "Create › Hole",
+  "kind": "choice",
+  "label": "Hole for",
+  "options": [
+   "Screw through",
+   "Tapped thread",
+   "Dowel pin"
+  ],
+  "nr": 180
+ },
+ {
+  "tool": "Create › Hole",
+  "kind": "choice",
+  "label": "Screw",
+  "options": [
+   "M2",
+   "M2.5",
+   "M3",
+   "M4",
+   "M5",
+   "M6",
+   "M8",
+   "M10",
+   "M12",
+   "M14",
+   "M16",
+   "M18",
+   "M20",
+   "M22",
+   "M24",
+   "M27",
+   "M30",
+   "M33",
+   "M36",
+   "Other"
+  ],
+  "nr": 181
+ },
+ {
+  "tool": "Create › Hole",
+  "kind": "choice",
+  "label": "Head",
+  "options": [
+   "None",
+   "Counterbore",
+   "Countersink"
+  ],
+  "nr": 182
+ },
+ {
+  "tool": "Create › Hole",
+  "kind": "toggle",
+  "label": "Through",
+  "nr": 183
+ },
+ {
+  "tool": "Create › Hole",
+  "kind": "numbers",
+  "label": "Diameter / Mouth chamfer",
+  "nr": 184
+ },
+ {
+  "tool": "Create › Primitives › Box",
+  "kind": "dialog",
+  "label": "Prostopadłościan",
+  "nr": 185
+ },
+ {
+  "tool": "Create › Primitives › Cylinder",
+  "kind": "dialog",
+  "label": "Walec",
+  "nr": 186
+ },
+ {
+  "tool": "Create › Primitives › Cone",
+  "kind": "dialog",
+  "label": "Stożek",
+  "nr": 187
+ },
+ {
+  "tool": "Create › Primitives › Sphere",
+  "kind": "dialog",
+  "label": "Kula",
+  "nr": 188
+ },
+ {
+  "tool": "Create › Primitives › Torus",
+  "kind": "dialog",
+  "label": "Torus",
+  "nr": 189
+ },
+ {
+  "tool": "Create › Primitives › Coil",
+  "kind": "dialog",
+  "label": "Zwój",
+  "nr": 190
+ },
+ {
+  "tool": "Create › Primitives › Tube",
+  "kind": "dialog",
+  "label": "Tuleja",
+  "nr": 191
+ },
+ {
+  "tool": "Create › Primitives › Prism",
+  "kind": "dialog",
+  "label": "Graniastosłup",
+  "nr": 192
+ },
+ {
+  "tool": "Create › Primitives › Pyramid",
+  "kind": "dialog",
+  "label": "Ostrosłup",
+  "nr": 193
+ },
+ {
+  "tool": "Create › Primitives › Wedge",
+  "kind": "dialog",
+  "label": "Klin",
+  "nr": 194
+ },
+ {
+  "tool": "Create › Primitives › Capsule",
+  "kind": "dialog",
+  "label": "Kapsuła",
+  "nr": 195
+ },
+ {
+  "tool": "Create › Primitives › Ellipsoid",
+  "kind": "dialog",
+  "label": "Elipsoida",
+  "nr": 196
+ },
+ {
+  "tool": "Create › Press Pull",
+  "kind": "numbers",
+  "label": "Distance",
+  "nr": 197
+ },
+ {
+  "tool": "Create › Combine",
+  "kind": "choice",
+  "label": "Operation",
+  "options": [
+   "Join",
+   "Cut",
+   "Intersect"
+  ],
+  "nr": 198
+ },
+ {
+  "tool": "Create › Combine",
+  "kind": "toggle",
+  "label": "New body (the target stays as it was)",
+  "nr": 199
+ },
+ {
+  "tool": "Create › Combine",
+  "kind": "toggle",
+  "label": "Keep tools",
+  "nr": 200
+ },
+ {
+  "tool": "Create › Split Body",
+  "kind": "choice",
+  "label": "",
+  "options": [
+   "XY",
+   "XZ",
+   "YZ"
+  ],
+  "nr": 201,
+  "k": 0
+ },
+ {
+  "tool": "Create › Split Body",
+  "kind": "choice",
+  "label": "Split with",
+  "options": [
+   "Anything",
+   "Planes",
+   "Faces",
+   "Sketch lines",
+   "Bodies"
+  ],
+  "nr": 202
+ },
+ {
+  "tool": "Create › Split Body",
+  "kind": "toggle",
+  "label": "Extend splitting tool",
+  "nr": 203
+ },
+ {
+  "tool": "Create › Shell",
+  "kind": "numbers",
+  "label": "Thickness",
+  "nr": 204
+ },
+ {
+  "tool": "Create › Fillet",
+  "kind": "choice",
+  "label": "Type",
+  "options": [
+   "Constant",
+   "Variable"
+  ],
+  "nr": 205
+ },
+ {
+  "tool": "Create › Fillet",
+  "kind": "choice",
+  "label": "Blend",
+  "options": [
+   "Round",
+   "Smooth (G2)",
+   "Full round"
+  ],
+  "nr": 206
+ },
+ {
+  "tool": "Create › Fillet",
+  "kind": "choice",
+  "label": "Size",
+  "options": [
+   "Radius",
+   "Chord width"
+  ],
+  "nr": 207
+ },
+ {
+  "tool": "Create › Fillet",
+  "kind": "choice",
+  "label": "Face tap",
+  "options": [
+   "Nearest edge",
+   "All edges"
+  ],
+  "nr": 208
+ },
+ {
+  "tool": "Create › Fillet",
+  "kind": "numbers",
+  "label": "Radius",
+  "nr": 209
+ },
+ {
+  "tool": "Create › Chamfer",
+  "kind": "choice",
+  "label": "Type",
+  "options": [
+   "Equal distance",
+   "Two distances",
+   "Distance and angle"
+  ],
+  "nr": 210
+ },
+ {
+  "tool": "Create › Chamfer",
+  "kind": "choice",
+  "label": "Face tap",
+  "options": [
+   "Nearest edge",
+   "All edges"
+  ],
+  "nr": 211
+ },
+ {
+  "tool": "Create › Chamfer",
+  "kind": "numbers",
+  "label": "Distance",
+  "nr": 212
+ },
+ {
+  "tool": "Create › Lip",
+  "kind": "choice",
+  "label": "Make",
+  "options": [
+   "Lip",
+   "Groove"
+  ],
+  "nr": 213
+ },
+ {
+  "tool": "Create › Lip",
+  "kind": "choice",
+  "label": "Side",
+  "options": [
+   "Inside",
+   "Outside"
+  ],
+  "nr": 214
+ },
+ {
+  "tool": "Create › Lip",
+  "kind": "numbers",
+  "label": "Width / Height",
+  "nr": 215
+ },
+ {
+  "tool": "Create › Boss",
+  "kind": "choice",
+  "label": "Screw",
+  "options": [
+   "M2",
+   "M2.5",
+   "M3",
+   "M4",
+   "M5",
+   "M6",
+   "M8",
+   "Other"
+  ],
+  "nr": 216
+ },
+ {
+  "tool": "Create › Boss",
+  "kind": "choice",
+  "label": "For",
+  "options": [
+   "Screw",
+   "Heat-set insert"
+  ],
+  "nr": 217
+ },
+ {
+  "tool": "Create › Boss",
+  "kind": "numbers",
+  "label": "Height / Diameter / Hole / Hole depth / Ribs",
+  "nr": 218
+ },
+ {
+  "tool": "Create › Snap Fit",
+  "kind": "choice",
+  "label": "Make",
+  "options": [
+   "Hook",
+   "Slot"
+  ],
+  "nr": 219
+ },
+ {
+  "tool": "Create › Snap Fit",
+  "kind": "numbers",
+  "label": "Length / Thickness / Width / Hook height / Overhang / Turn",
+  "nr": 220
+ },
+ {
+  "tool": "Create › Rib",
+  "kind": "toggle",
+  "label": "Run on to walls",
+  "nr": 221
+ },
+ {
+  "tool": "Create › Rib",
+  "kind": "numbers",
+  "label": "Thickness / Height",
+  "nr": 222
+ },
+ {
+  "tool": "Create › Frame",
+  "kind": "choice",
+  "label": "Profile",
+  "options": [
+   "Square tube",
+   "Rectangular tube",
+   "Round tube",
+   "Flat bar",
+   "Angle",
+   "Channel",
+   "I-beam"
+  ],
+  "nr": 223
+ },
+ {
+  "tool": "Create › Frame",
+  "kind": "choice",
+  "label": "Corners",
+  "options": [
+   "Mitre",
+   "Butt",
+   "None"
+  ],
+  "nr": 224
+ },
+ {
+  "tool": "Create › Frame",
+  "kind": "numbers",
+  "label": "Width / Wall (0: solid)",
+  "nr": 225
+ },
+ {
+  "tool": "Create › Standard Part",
+  "kind": "choice",
+  "label": "Part",
+  "options": [
+   "Hex bolt",
+   "Socket head screw",
+   "Hex nut",
+   "Washer",
+   "Ball bearing",
+   "Dowel pin"
+  ],
+  "nr": 226
+ },
+ {
+  "tool": "Create › Standard Part",
+  "kind": "choice",
+  "label": "Size",
+  "options": [
+   "M3",
+   "M4",
+   "M5",
+   "M6",
+   "M8",
+   "M10",
+   "M12",
+   "M16",
+   "M20",
+   "M24"
+  ],
+  "nr": 227
+ },
+ {
+  "tool": "Create › Standard Part",
+  "kind": "numbers",
+  "label": "Length",
+  "nr": 228
+ },
+ {
+  "tool": "Create › Bolt & Nut",
+  "kind": "choice",
+  "label": "Thread",
+  "options": [
+   "Metric coarse (M)",
+   "Metric fine (M×pitch)",
+   "Unified coarse (UNC)",
+   "Unified fine (UNF)"
+  ],
+  "nr": 229
+ },
+ {
+  "tool": "Create › Bolt & Nut",
+  "kind": "choice",
+  "label": "Size",
+  "options": [
+   "M1.6  ·  0.35",
+   "M2  ·  0.4",
+   "M2.5  ·  0.45",
+   "M3  ·  0.5",
+   "M3.5  ·  0.6",
+   "M4  ·  0.7",
+   "M5  ·  0.8",
+   "M6  ·  1",
+   "M7  ·  1",
+   "M8  ·  1.25",
+   "M10  ·  1.5",
+   "M12  ·  1.75",
+   "M14  ·  2",
+   "M16  ·  2",
+   "M18  ·  2.5",
+   "M20  ·  2.5",
+   "M22  ·  2.5",
+   "M24  ·  3",
+   "M27  ·  3",
+   "M30  ·  3.5",
+   "M33  ·  3.5",
+   "M36  ·  4"
+  ],
+  "nr": 230
+ },
+ {
+  "tool": "Create › Bolt & Nut",
+  "kind": "choice",
+  "label": "Head",
+  "options": [
+   "Hex head",
+   "Socket head (Allen)",
+   "Button head",
+   "Countersunk (flat)",
+   "Hex flange",
+   "Set screw (no head)",
+   "Threaded rod"
+  ],
+  "nr": 231
+ },
+ {
+  "tool": "Create › Bolt & Nut",
+  "kind": "toggle",
+  "label": "Thread modelled (slower; plain: a smooth round)",
+  "nr": 232
+ },
+ {
+  "tool": "Create › Bolt & Nut",
+  "kind": "toggle",
+  "label": "Left-hand thread",
+  "nr": 233
+ },
+ {
+  "tool": "Create › Bolt & Nut",
+  "kind": "choice",
+  "label": "Nut",
+  "options": [
+   "None",
+   "Hex nut",
+   "Thin (jam) nut",
+   "Lock nut (with a collar)",
+   "Square nut"
+  ],
+  "nr": 234
+ },
+ {
+  "tool": "Create › Bolt & Nut",
+  "kind": "toggle",
+  "label": "Washers",
+  "nr": 235
+ },
+ {
+  "tool": "Create › Bolt & Nut",
+  "kind": "choice",
+  "label": "Holes in the parts",
+  "options": [
+   "No holes",
+   "Close fit (fine)",
+   "Normal fit (medium)",
+   "Loose fit (coarse)",
+   "Tapped in the last part (no nut)"
+  ],
+  "nr": 236
+ },
+ {
+  "tool": "Create › Bolt & Nut",
+  "kind": "toggle",
+  "label": "In every hole like this one (a pattern's)",
+  "nr": 237
+ },
+ {
+  "tool": "Create › Bolt & Nut",
+  "kind": "numbers",
+  "label": "Length (under the head) / Threaded (0: all of it) / Grip (the parts' thickness) / Print play (on the diameter)",
+  "nr": 238
+ },
+ {
+  "tool": "Create › Gear",
+  "kind": "choice",
+  "label": "Kind",
+  "options": [
+   "Outside teeth",
+   "Ring (teeth inside)",
+   "Rack (straight)",
+   "Bevel (shafts at 90°)",
+   "Worm and wheel"
+  ],
+  "nr": 239
+ },
+ {
+  "tool": "Create › Gear",
+  "kind": "numbers",
+  "label": "Module / Teeth / Pressure angle / Width / Helix angle (0: straight) / Bore (0: none) / Backlash / Turn / Mating gear teeth (0: none)",
+  "nr": 240
+ },
+ {
+  "tool": "Create › Pipe Fitting",
+  "kind": "choice",
+  "label": "Kind",
+  "options": [
+   "Elbow",
+   "Tee",
+   "Reducer"
+  ],
+  "nr": 241
+ },
+ {
+  "tool": "Create › Pipe Fitting",
+  "kind": "toggle",
+  "label": "Sockets (the pipe slides in)",
+  "nr": 242
+ },
+ {
+  "tool": "Create › Pipe Fitting",
+  "kind": "numbers",
+  "label": "Pipe's outside Ø / Wall / Angle / Bend radius (to the axis) / Straight past the bend",
+  "nr": 243
+ },
+ {
+  "tool": "Create › Spring",
+  "kind": "choice",
+  "label": "Kind",
+  "options": [
+   "Compression",
+   "Extension (loops)",
+   "Torsion (legs)"
+  ],
+  "nr": 244
+ },
+ {
+  "tool": "Create › Spring",
+  "kind": "choice",
+  "label": "Ends",
+  "options": [
+   "Open ends",
+   "Closed ends",
+   "Closed and ground"
+  ],
+  "nr": 245
+ },
+ {
+  "tool": "Create › Spring",
+  "kind": "numbers",
+  "label": "Coil Ø (to the wire's middle) / Wire Ø / Active turns / Pitch (one turn's rise)",
+  "nr": 246
+ },
+ {
+  "tool": "Create › Sprocket & Chain",
+  "kind": "choice",
+  "label": "Chain",
+  "options": [
+   "04B (6 mm)",
+   "05B (8 mm)",
+   "06B (9.525 mm)",
+   "08B (12.7 mm)",
+   "10B (15.875 mm)",
+   "12B (19.05 mm)",
+   "16B (25.4 mm)",
+   "ANSI 25 (6.35 mm)",
+   "ANSI 35 (9.525 mm)",
+   "ANSI 40 (12.7 mm)",
+   "ANSI 50 (15.875 mm)",
+   "ANSI 60 (19.05 mm)"
+  ],
+  "nr": 247
+ },
+ {
+  "tool": "Create › Sprocket & Chain",
+  "kind": "numbers",
+  "label": "Teeth / Hub Ø / Hub length (0: none) / Bore (0: none) / Second sprocket: teeth (0: none)",
+  "nr": 248
+ },
+ {
+  "tool": "Create › Pulley & Belt",
+  "kind": "toggle",
+  "label": "Flanges",
+  "nr": 249
+ },
+ {
+  "tool": "Create › Pulley & Belt",
+  "kind": "numbers",
+  "label": "Teeth / Belt width + play / Hub Ø / Hub length (0: none) / Bore (0: none) / Second pulley: teeth (0: none)",
+  "nr": 250
+ },
+ {
+  "tool": "Create › Knurl",
+  "kind": "choice",
+  "label": "Pattern",
+  "options": [
+   "Diamond",
+   "Straight"
+  ],
+  "nr": 251
+ },
+ {
+  "tool": "Create › Knurl",
+  "kind": "numbers",
+  "label": "Diameter / Length / Pitch / Depth / Bore (0: none)",
+  "nr": 252
+ },
+ {
+  "tool": "Create › Print-in-place Hinge",
+  "kind": "numbers",
+  "label": "Length / Leaf width / Thickness / Knuckles (odd) / Pin Ø / Clearance",
+  "nr": 253
+ },
+ {
+  "tool": "Create › Print Supports",
+  "kind": "numbers",
+  "label": "Overhang from / Apart / Column Ø / Tip Ø",
+  "nr": 254
+ },
+ {
+  "tool": "Create › Mould",
+  "kind": "numbers",
+  "label": "Wall round the part / Shrinkage % / Sprue (0: none) / Pins (0: none)",
+  "nr": 255
+ },
+ {
+  "tool": "Create › Split for Printing",
+  "kind": "toggle",
+  "label": "Make the pins",
+  "nr": 256
+ },
+ {
+  "tool": "Create › Split for Printing",
+  "kind": "numbers",
+  "label": "Pins (0: none) / Pin diameter / Pin depth (each side) / Clearance",
+  "nr": 257
+ },
+ {
+  "tool": "Create › Mill 2.5D",
+  "kind": "toggle",
+  "label": "Cut the outline",
+  "nr": 258
+ },
+ {
+  "tool": "Create › Mill 2.5D",
+  "kind": "numbers",
+  "label": "Tool Ø / Step down / Step over % / Feed (mm/min) / Plunge (mm/min) / Spindle (rpm) / Clear height",
+  "nr": 259
+ },
+ {
+  "tool": "Create › Laser / Cut Layout",
+  "kind": "choice",
+  "label": "Machine",
+  "options": [
+   "Laser",
+   "Plotter / knife"
+  ],
+  "nr": 260
+ },
+ {
+  "tool": "Create › Laser / Cut Layout",
+  "kind": "numbers",
+  "label": "Copies of each / Sheet width / Sheet height / Gap between parts / Kerf (cut width) / Power (S) / Feed (mm/min) / Passes",
+  "nr": 261
+ },
+ {
+  "tool": "Create › Finger / Dovetail Joint",
+  "kind": "choice",
+  "label": "Kind",
+  "options": [
+   "Fingers (box joint)",
+   "Dovetails"
+  ],
+  "nr": 262
+ },
+ {
+  "tool": "Create › Finger / Dovetail Joint",
+  "kind": "numbers",
+  "label": "Fingers / Clearance",
+  "nr": 263
+ },
+ {
+  "tool": "Create › Living Hinge",
+  "kind": "numbers",
+  "label": "Band width / Slot length / Bridge / Row spacing / Cut width / Band length",
+  "nr": 264
+ },
+ {
+  "tool": "Modify › Shell",
+  "kind": "numbers",
+  "label": "Thickness",
+  "nr": 265
+ },
+ {
+  "tool": "Modify › Offset Face",
+  "kind": "numbers",
+  "label": "Distance",
+  "nr": 266
+ },
+ {
+  "tool": "Modify › Draft",
+  "kind": "choice",
+  "label": "",
+  "options": [
+   "XY",
+   "XZ",
+   "YZ"
+  ],
+  "nr": 267,
+  "k": 0
+ },
+ {
+  "tool": "Modify › Draft",
+  "kind": "toggle",
+  "label": "Flip",
+  "nr": 268
+ },
+ {
+  "tool": "Modify › Draft",
+  "kind": "numbers",
+  "label": "Angle",
+  "nr": 269
+ },
+ {
+  "tool": "Modify › Thicken",
+  "kind": "toggle",
+  "label": "New body",
+  "nr": 270
+ },
+ {
+  "tool": "Modify › Thicken",
+  "kind": "numbers",
+  "label": "Thickness",
+  "nr": 271
+ },
+ {
+  "tool": "Modify › Offset Edge",
+  "kind": "choice",
+  "label": "",
+  "options": [
+   "Single",
+   "Chain"
+  ],
+  "nr": 272,
+  "k": 0
+ },
+ {
+  "tool": "Modify › Offset Edge",
+  "kind": "numbers",
+  "label": "Distance",
+  "nr": 273
+ },
+ {
+  "tool": "Modify › Fix › Fill to Plane",
+  "kind": "choice",
+  "label": "",
+  "options": [
+   "XY",
+   "XZ",
+   "YZ"
+  ],
+  "nr": 274,
+  "k": 0
+ },
+ {
+  "tool": "Modify › Replace Face",
+  "kind": "choice",
+  "label": "",
+  "options": [
+   "XY",
+   "XZ",
+   "YZ"
+  ],
+  "nr": 275,
+  "k": 0
+ },
+ {
+  "tool": "Combine › Subtract",
+  "kind": "choice",
+  "label": "Cut from",
+  "options": [
+   "Body",
+   "The others",
+   "Both"
+  ],
+  "nr": 276
+ },
+ {
+  "tool": "Combine › Subtract",
+  "kind": "toggle",
+  "label": "Keep modified body",
+  "nr": 277
+ },
+ {
+  "tool": "Combine › Subtract",
+  "kind": "toggle",
+  "label": "Keep subtracted bodies",
+  "nr": 278
+ },
+ {
+  "tool": "Combine › Subtract",
+  "kind": "numbers",
+  "label": "Clearance",
+  "nr": 279
+ },
+ {
+  "tool": "Combine › Intersect",
+  "kind": "toggle",
+  "label": "Keep modified body",
+  "nr": 280
+ },
+ {
+  "tool": "Combine › Intersect",
+  "kind": "toggle",
+  "label": "Keep intersecting bodies",
+  "nr": 281
+ },
+ {
+  "tool": "Combine › Split Body",
+  "kind": "choice",
+  "label": "",
+  "options": [
+   "XY",
+   "XZ",
+   "YZ"
+  ],
+  "nr": 282,
+  "k": 0
+ },
+ {
+  "tool": "Combine › Split Body",
+  "kind": "choice",
+  "label": "Split with",
+  "options": [
+   "Anything",
+   "Planes",
+   "Faces",
+   "Sketch lines",
+   "Bodies"
+  ],
+  "nr": 283
+ },
+ {
+  "tool": "Combine › Split Body",
+  "kind": "toggle",
+  "label": "Extend splitting tool",
+  "nr": 284
+ },
+ {
+  "tool": "Transform › Move › Move/Rotate",
+  "kind": "toggle",
+  "label": "Copy",
+  "nr": 285
+ },
+ {
+  "tool": "Transform › Move › Move/Rotate",
+  "kind": "numbers",
+  "label": "Rotate Z",
+  "nr": 286
+ },
+ {
+  "tool": "Transform › Move › Translate",
+  "kind": "toggle",
+  "label": "Copy",
+  "nr": 287
+ },
+ {
+  "tool": "Transform › Move › Rotate Around Axis",
+  "kind": "choice",
+  "label": "",
+  "options": [
+   "X",
+   "Y",
+   "Z"
+  ],
+  "nr": 288,
+  "k": 0
+ },
+ {
+  "tool": "Transform › Move › Rotate Around Axis",
+  "kind": "toggle",
+  "label": "Copy",
+  "nr": 289
+ },
+ {
+  "tool": "Transform › Move › Rotate Around Axis",
+  "kind": "numbers",
+  "label": "Angle",
+  "nr": 290
+ },
+ {
+  "tool": "Transform › Scale",
+  "kind": "choice",
+  "label": "Scale",
+  "options": [
+   "Uniform",
+   "X / Y / Z",
+   "By reference"
+  ],
+  "nr": 291
+ },
+ {
+  "tool": "Transform › Scale",
+  "kind": "toggle",
+  "label": "Copy",
+  "nr": 292
+ },
+ {
+  "tool": "Transform › Scale",
+  "kind": "numbers",
+  "label": "Factor",
+  "nr": 293
+ },
+ {
+  "tool": "Transform › Mirror",
+  "kind": "choice",
+  "label": "",
+  "options": [
+   "XY",
+   "XZ",
+   "YZ"
+  ],
+  "nr": 294,
+  "k": 0
+ },
+ {
+  "tool": "Transform › Mirror",
+  "kind": "toggle",
+  "label": "Copy",
+  "nr": 295
+ },
+ {
+  "tool": "Transform › Mirror",
+  "kind": "toggle",
+  "label": "Link",
+  "nr": 296
+ },
+ {
+  "tool": "Transform › Pattern › Linear",
+  "kind": "choice",
+  "label": "",
+  "options": [
+   "X",
+   "Y",
+   "Z"
+  ],
+  "nr": 297,
+  "k": 0
+ },
+ {
+  "tool": "Transform › Pattern › Linear",
+  "kind": "toggle",
+  "label": "Link",
+  "nr": 298
+ },
+ {
+  "tool": "Transform › Pattern › Linear",
+  "kind": "numbers",
+  "label": "Count / Spacing / Total",
+  "nr": 299
+ },
+ {
+  "tool": "Transform › Pattern › Circular",
+  "kind": "choice",
+  "label": "",
+  "options": [
+   "X",
+   "Y",
+   "Z"
+  ],
+  "nr": 300,
+  "k": 0
+ },
+ {
+  "tool": "Transform › Pattern › Circular",
+  "kind": "toggle",
+  "label": "Link",
+  "nr": 301
+ },
+ {
+  "tool": "Transform › Pattern › Circular",
+  "kind": "numbers",
+  "label": "Count / Angle",
+  "nr": 302
+ },
+ {
+  "tool": "Construct › Plane › Offset Plane",
+  "kind": "choice",
+  "label": "",
+  "options": [
+   "XY",
+   "XZ",
+   "YZ"
+  ],
+  "nr": 303,
+  "k": 0
+ },
+ {
+  "tool": "Construct › Plane › Offset Plane",
+  "kind": "numbers",
+  "label": "Offset",
+  "nr": 304
+ },
+ {
+  "tool": "Construct › Plane › Midplane",
+  "kind": "choice",
+  "label": "",
+  "options": [
+   "XY",
+   "XZ",
+   "YZ"
+  ],
+  "nr": 305,
+  "k": 0
+ },
+ {
+  "tool": "Construct › Plane › Through Edge at Angle",
+  "kind": "numbers",
+  "label": "Angle",
+  "nr": 306
+ },
+ {
+  "tool": "Construct › Plane › Parallel to Face at Point",
+  "kind": "choice",
+  "label": "",
+  "options": [
+   "XY",
+   "XZ",
+   "YZ"
+  ],
+  "nr": 307,
+  "k": 0
+ },
+ {
+  "tool": "Construct › Axis › Square to Face",
+  "kind": "numbers",
+  "label": "X / Y / Z",
+  "nr": 308
+ },
+ {
+  "tool": "Construct › Axis › Intersection of 2 Planes",
+  "kind": "choice",
+  "label": "",
+  "options": [
+   "XY",
+   "XZ",
+   "YZ"
+  ],
+  "nr": 309,
+  "k": 0
+ },
+ {
+  "tool": "Construct › Point",
+  "kind": "numbers",
+  "label": "X / Y / Z",
+  "nr": 310
+ },
+ {
+  "tool": "Freeform › Box",
+  "kind": "choice",
+  "label": "",
+  "options": [
+   "Move",
+   "Turn",
+   "Scale: Uniform",
+   "Scale: X Y Z"
+  ],
+  "nr": 311,
+  "k": 0
+ },
+ {
+  "tool": "Freeform › Box",
+  "kind": "choice",
+  "label": "",
+  "options": [
+   "Points",
+   "Edges",
+   "Faces",
+   "All"
+  ],
+  "nr": 312,
+  "k": 1
+ },
+ {
+  "tool": "Freeform › Box",
+  "kind": "numbers",
+  "label": "Width / Depth / Height / Faces",
+  "nr": 313
+ },
+ {
+  "tool": "Freeform › Sphere",
+  "kind": "choice",
+  "label": "",
+  "options": [
+   "Move",
+   "Turn",
+   "Scale: Uniform",
+   "Scale: X Y Z"
+  ],
+  "nr": 314,
+  "k": 0
+ },
+ {
+  "tool": "Freeform › Sphere",
+  "kind": "choice",
+  "label": "",
+  "options": [
+   "Points",
+   "Edges",
+   "Faces",
+   "All"
+  ],
+  "nr": 315,
+  "k": 1
+ },
+ {
+  "tool": "Freeform › Sphere",
+  "kind": "numbers",
+  "label": "Diameter",
+  "nr": 316
+ },
+ {
+  "tool": "Freeform › Cylinder",
+  "kind": "choice",
+  "label": "",
+  "options": [
+   "Move",
+   "Turn",
+   "Scale: Uniform",
+   "Scale: X Y Z"
+  ],
+  "nr": 317,
+  "k": 0
+ },
+ {
+  "tool": "Freeform › Cylinder",
+  "kind": "choice",
+  "label": "",
+  "options": [
+   "Points",
+   "Edges",
+   "Faces",
+   "All"
+  ],
+  "nr": 318,
+  "k": 1
+ },
+ {
+  "tool": "Freeform › Cylinder",
+  "kind": "numbers",
+  "label": "Diameter / Height / Rows",
+  "nr": 319
+ },
+ {
+  "tool": "Freeform › Torus",
+  "kind": "choice",
+  "label": "",
+  "options": [
+   "Move",
+   "Turn",
+   "Scale: Uniform",
+   "Scale: X Y Z"
+  ],
+  "nr": 320,
+  "k": 0
+ },
+ {
+  "tool": "Freeform › Torus",
+  "kind": "choice",
+  "label": "",
+  "options": [
+   "Points",
+   "Edges",
+   "Faces",
+   "All"
+  ],
+  "nr": 321,
+  "k": 1
+ },
+ {
+  "tool": "Freeform › Torus",
+  "kind": "numbers",
+  "label": "Diameter / Thickness / Rows",
+  "nr": 322
+ },
+ {
+  "tool": "Freeform › Freeform Face",
+  "kind": "choice",
+  "label": "Cells across",
+  "options": [
+   "3",
+   "5",
+   "7",
+   "9"
+  ],
+  "nr": 323
+ },
+ {
+  "tool": "Freeform › Connect",
+  "kind": "choice",
+  "label": "Operation",
+  "options": [
+   "Auto",
+   "New body",
+   "Add",
+   "Cut"
+  ],
+  "nr": 324
+ },
+ {
+  "tool": "Freeform › Connect",
+  "kind": "numbers",
+  "label": "Bend / Size",
+  "nr": 325
+ },
+ {
+  "tool": "More › BIM › Drawings",
+  "kind": "dialog",
+  "label": "Ustawienia rysunku",
+  "nr": 326
+ }
+]

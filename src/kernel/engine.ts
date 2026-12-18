@@ -5148,7 +5148,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           };
           try {
             part = fuzzyBoolean("common", twist(1), twist(-1)) as Shape3D;
-            if (!part || !part.faces.length) throw new Error("empty");
+            // (A sliver is no knurl either: at some pitches - 2.25 and 2.5 mm on Ø 20 - the two twisted knurls came
+            // out meeting only along a seam, a body of next to no volume, and it was kept without a word.)
+            if (!part || !part.faces.length || Math.abs(measureVolume(part)) < 0.5 * Math.PI * (D / 2 - depth) ** 2 * L) throw new Error("empty");
           } catch {
             part = prism(outline, 0, L);
             editNotes.push("The diamond knurl could not be made at these sizes: it is straight.");

@@ -68,6 +68,21 @@ for (const [i, t] of tools.entries()) {
   await sleep(150);
   const said = await page.evaluate((p) => window.sg.run(p), t.path);
   await sleep(900);
+  // (A tool that waits for a tap - "Extrude (tap a face)": the top face tapped, as a person would.)
+  if ((await page.evaluate(() => window.sg.state().tool)) === "select" && !(await page.locator(".dialog:visible").count())) {
+    const at = await page.evaluate(([id, f]) => {
+      const v = (p) => (Array.isArray(p) ? p : [p.x, p.y, p.z]);
+      const c = v(window.sg.faces(id)[f].center);
+      const cm = window.sg.app.view.cam;
+      const cam = cm.ortho ? cm.orthoCam : cm.persp;
+      cam.updateMatrixWorld();
+      const p = cam.position.clone().set(c[0], c[1], c[2]).project(cam);
+      const r = document.querySelector("canvas#view").getBoundingClientRect();
+      return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
+    }, [body, topFace]);
+    await page.mouse.click(at.x, at.y);
+    await sleep(1000);
+  }
   let w = null;
   try {
     w = await what();
