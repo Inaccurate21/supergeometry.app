@@ -16,7 +16,8 @@ Zadanie: `ZADANIE-TESTY-2.md`. Wynik: `—` (jeszcze nie), `działa`, `poprawion
 | 7 | 327–378 | Szkic 1: każdy wariant narzędzi rysowania i wartości ich kart, Tekst, Spirala, Punkty z listy, Projekt, wymiary (`tests/browser/sketch-07.real.mjs`, spis: `sketch-options-inventory.mjs`) | zrobiona: działa 44, poprawione 8 | b00dddff |
 | 8 | 379–425 | Szkic 2: narzędzia edycji (Odsuń krawędź, Wypełnij wzorem, Zaokrąglenie, Lustro, Przytnij…, Przesuń/obróć, Skaluj, szyki) i karty zaznaczenia (`tests/browser/sketch-08.real.mjs`) | zrobiona: działa 46, poprawione 1 | f493f660 |
 | 9 | 426–446 | Szkic 3: tryby przyciągania OSNAP (każdy z 11 osobno, Wszystkie wł./wył.) i Widok szkicu (`tests/browser/sketch-09.real.mjs`) | zrobiona: działa 21 | dd4ed2e9 |
-| 10 | 447–487 | Tryb 2D 1: polecenia rysowania i ich opcje z linii poleceń (okrąg, łuk, prostokąt, wielokąt, splajn, linia konstrukcyjna, chmurka, tekst, kreskowanie, blok/wstaw, pierścień, rowki, spirala, równanie, stożkowa, lista punktów, linia, polilinia, wymiar rzędnych) (`tests/browser/2d-10.real.mjs`) | zrobiona: działa 39, poprawione 2 | (ten commit) |
+| 10 | 447–487 | Tryb 2D 1: polecenia rysowania i ich opcje z linii poleceń (okrąg, łuk, prostokąt, wielokąt, splajn, linia konstrukcyjna, chmurka, tekst, kreskowanie, blok/wstaw, pierścień, rowki, spirala, równanie, stożkowa, lista punktów, linia, polilinia, wymiar rzędnych) (`tests/browser/2d-10.real.mjs`) | zrobiona: działa 39, poprawione 2 | 60570b4e |
+| 11 | 488–518 | Tryb 2D 2: polecenia zmian i zapytań i ich opcje (przesuń, kopiuj, obróć, skaluj, lustro, odsuń, zaokrąglenie, fazowanie, szyk, przerwij, wydłuż, wyrównaj, rozciągnij, dopasuj właściwości, grupy, pole, warstwa obiektu, powiększenie, kolejność rysowania, duplikaty, rozbij/połącz) (`tests/browser/2d-11.real.mjs`) | zrobiona: działa 29, poprawione 2 | (ten commit) |
 
 ## Spis
 
@@ -597,3 +598,41 @@ Pełny przebieg 18.12 (po poprawkach): 41/41; test 2D z pierwszej kolejki (`2d-t
 | 480 | 2D › Rowek – środki i szerokość, całkowity, od środka, łukowy | działa | Test: centres 30 apart, 10 wide: 40 × 10 at (15, 0); overall 40: 40 × 10 at (20, 20); from the middle: 40 × 10 at (0, 40); along an arc of radius 20, 6 wide: 26 × 26 at (10, -30) |
 | 481 | 2D › Spirala, Równanie, Stożkowa | działa | Test: spiral from 2 mm, 3 mm a turn, 3 turns: 20.51 × 19.02 at (0.74, -0.75); x = 10 cos t, y = 5 sin t, its 0,0 put at (40, 0): 20 × 10 at (40, 0); conic, Rho 0.5: 20 × 5 at (10, -37.5) |
 | 482 | 2D › Punkty z listy – Punkty, Polilinia, Splajn | działa | Test: Punkty: path (4 points); path (4 points); path (4 points); Polilinia: path (3 points); Splajn: path (7 points) |
+
+#### Partia 11 (488–518)
+
+Pełny przebieg 18.12: 31/31. Obiekty zaznaczane kliknięciem przed poleceniem (jak w AutoCAD), dokładne punkty wpisywane w linii poleceń.
+
+| Nr | Co sprawdzone | Wynik | Uwagi |
+|---|---|---|---|
+| 488 | 2D › Przesuń – punkt bazowy, drugi punkt | działa | Test: a line (0, 0)-(20, 0) picked, Przesuń, base (0, 0), second point 10,5 typed: (10, 5)-(30, 5) |
+| 489 | 2D › Przesuń – Przemieszczenie | działa | Test: its option: "Przesunięcie"; Przesunięcie 5,-5 (x,y): (5, -5)-(25, -5) |
+| 490 | 2D › Kopiuj – kilka kopii, Szyk | działa | Test: copies at 0,10 and 0,20; Szyk 4 with the next at 30,0: 6 lines, starting at 0,0 / 0,10 / 0,20 / 30,0 / 60,0 / 90,0 |
+| 491 | 2D › Obróć – kąt | działa | Test: about (0, 0), 90 typed: (0, 0)-(0, 20) |
+| 492 | 2D › Obróć – Kopiuj | działa | Test: Kopiuj, 90: the line stays, a turned copy - (0, 0)-(20, 0) (0, 0)-(0, 20) |
+| 493 | 2D › Obróć – Odniesienie | działa | Test: Odniesienie: from 0° to 45°: (0, 0)-(14.14, 14.14) |
+| 494 | 2D › Skaluj – współczynnik | działa | Test: about (0, 0), 1.5: (0, 0)-(30, 0) |
+| 495 | 2D › Skaluj – Kopiuj | działa | Test: Kopiuj, 0.5: the line stays, a half copy - (0, 0)-(20, 0) (0, 0)-(10, 0) |
+| 496 | 2D › Skaluj – Odniesienie | działa | Test: Odniesienie: the length from (0, 0) to 20,0 made 50: (0, 0)-(50, 0) |
+| 497 | 2D › Lustro – zostaw oryginały, usuń oryginały | działa | Test: over x = 30: as it comes the original kept (2 lines); Usuń oryginały: only the mirrored (60, 0)-(40, 10) |
+| 498 | 2D › Odsuń – odległość | działa | Test: 5 typed, the side above clicked: (0, 0)-(40, 0) (0, 5)-(40, 5) |
+| 499 | 2D › Odsuń – Na wylot (przez punkt) | działa | Test: its options: Przez punkt, Obie strony, OK, Anuluj; Przez punkt 20,7: (0, 0)-(40, 0) (0, 7)-(40, 7) |
+| 500 | 2D › Odsuń – Obie strony | działa | Test: Obie strony, 5: (0, 0)-(40, 0) (0, 5)-(40, 5) (0, -5)-(40, -5) |
+| 501 | 2D › Zaokrąglenie – Promień | działa | Test: Promień 5, the two lines picked: a round of radius 5 between them |
+| 502 | 2D › Zaokrąglenie – Polilinia | działa | Test: Promień 4, Polilinia, the rectangle picked: its 4 corners rounded |
+| 503 | 2D › Fazowanie – Odległość | działa | Test: Odległość 5 and 8: the cut (5, 0)-(0, 8) |
+| 504 | 2D › Szyk – prostokątny | działa | Test: the kinds: Prostokątny, Biegunowy, Ścieżka, Anuluj; 2 rows 10 apart, 3 columns 15 apart: circles at 0,0 / 0,10 / 15,0 / 15,10 / 30,0 / 30,10 |
+| 505 | 2D › Szyk – biegunowy, obracane i nie | poprawione | Błąd: pytanie „Rotate the items as they go round? <Yes>” było po angielsku – teraz „Obracać elementy razem z obrotem wokół środka? <Tak>” (`pl.json`). Test: round (0, 0), 4 over 360°: Tak - each turned with it (2 upright); Nie - all kept level ((10, 0)-(15, 0) (-2.5, 12.5)-(2.5, 12.5) (-15, 0)-(-10, 0) (-2.5, -12.5)-(2.5, -12.5)) |
+| 506 | 2D › Szyk – po ścieżce | poprawione | Błąd: „Turn the items with the path? <Yes>” po angielsku – teraz „Obracać elementy zgodnie z kierunkiem ścieżki? <Tak>” (`pl.json`). Test: the kind's word: "Ścieżka"; along the line, 4 items: 4 circles |
+| 507 | 2D › Przerwij – dwa punkty, Pierwszy punkt | działa | Test: picked at 10, then 20: (0, 0)-(10, 0) (20, 0)-(40, 0); picked at 30, Pierwszy punkt 5, then 15: (0, 0)-(5, 0) (15, 0)-(40, 0) |
+| 508 | 2D › Wydłuż – O ile, Razem | działa | Test: its options: O ile, Razem, Anuluj; O ile 5: 25 mm; Razem 40: 40 mm |
+| 509 | 2D › Wyrównaj – bez skali i ze skalą | działa | Test: (0, 0)→50,50 and (10, 0)→50,70: Nie - turned upright, 10 long; Tak - stretched to 20 |
+| 510 | 2D › Rozciągnij – okno | działa | Drugi narożnik okna zostaje punktem próbnym – zatwierdzony Enterem (jak w partii 10). Test: a window round the right side, moved 10 to the right: the rectangle 30 × 10 at (15, 5) |
+| 511 | 2D › Dopasuj właściwości | działa | Test: the second line takes the first's properties (stroke #ffffff / #ffffff) |
+| 512 | 2D › Grupa i Edytuj grupę – Dodaj, Usuń, Zmień nazwę, Wybieralna | działa | Test: its options: Dodaj, Usuń, Zmień nazwę, Wybieralna, Gotowe, Anuluj; a click on one picks: the group of 2 → Dodaj: 3 → Usuń: 2 → Wybieralna off: only the one clicked (1) |
+| 513 | 2D › Pole – narożniki, Obiekt, Wewnątrz | działa | Test: four corners: "Pole = 200,  Obwód = 60"; Obiekt: "Pole = 200,  Obwód = 60 Pole = 200,  Obwód = 60"; Wewnątrz: "Pole = 200,  Obwód = 60 Pole = 200 (bez wysp),  Obwód = 60" |
+| 514 | 2D › Przenieś na warstwę obiektu – Nazwa | działa | Test: its options: Nazwa, Gotowe, Anuluj; Nazwa 0: "1 obiekt przeniesiony na warstwę 0" |
+| 515 | 2D › Powiększenie – Wszystko, Zakres, Okno, Poprzedni | działa | Test: Okno round the first rectangle: 4.62 → 34.94 px a mm; Poprzedni: back to 4.62; Zakres: 13.58 (both rectangles in view); Wszystko: 13.58 |
+| 516 | 2D › Kolejność rysowania – każda opcja | działa | Test: its options: Na wierzch, Pod spód, Nad obiektami, Pod obiektami, Gotowe, Anuluj; the first circle brought to the front (5,0), then sent back (0,5) |
+| 517 | 2D › Usuń duplikaty (Overkill) | działa | Test: two lines one on the other, Enter (everything): 2 → 1 |
+| 518 | 2D › Rozbij i Połącz | działa | Test: a rectangle exploded: 4 lines; all picked, Połącz: 1 again |

@@ -36,6 +36,7 @@ export const UPDATES: Update[] = [
       "Sketch › Fill Pattern and Create › Knurl: their pattern is called Pattern (Wzór) - it read as the copies' pattern (Szyk).",
       "2D › Text: its alignment in the question (left, centre, right) is said in your language.",
       "2D › Undo right after a point clicked (its size boxes still open): only that point is taken back - the point before it went too.",
+      "2D › Array: its questions whether to turn the items (round the centre, along the path) are in your language.",
     ],
   },
   {

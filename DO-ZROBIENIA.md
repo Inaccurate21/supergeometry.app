@@ -119,7 +119,7 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 
 - **Pełny zestaw testów 16.12 (po punktach 23, 26–28 i 37):** 390 z 392 skryptów przechodzi. Dwa zgłaszają tylko przekroczony limit czasu na tym obciążonym komputerze (`enclosuretools`, `mouse`: „w 30 s” - zajęło 43–53 s); na kodzie bez dzisiejszych zmian wynik jest ten sam. Testy realne nowych funkcji: meshsolid 6/6, meshfreeform 2/2, meshthread 3/3, cmdline 15/15, dwg 10/10, leftrail 2/2, partia 1 testów narzędzi 50/50. `tsc` bez błędów.
 
-## Wykonane 2026-12-18 (testy 2, partie 3–10 - ustawienia, opcje narzędzi, szkic, tryb 2D) - NIE wydane
+## Wykonane 2026-12-18 (testy 2, partie 3–11 - ustawienia, opcje narzędzi, szkic, tryb 2D) - NIE wydane
 - **Mysz w Ustawieniach aplikacji** (testy 2, poz. 110): wybrany układ myszy („Mysz jak w…”) zapisywał się, ale w oknie Ustawień aplikacji dalej świecił poprzedni (z jego opisem) - lista odświeżała tylko okienko koła zębatego. `src/ui/panels.ts`.
 - **Lista skrótów klawiszowych** (poz. 120): „Ctrl (or Alt) + 1” i „Ctrl (or Alt) + 2 … 7” zostawały po angielsku (tekst klawiszy nie jest tłumaczony). Słowa przy klawiszach są teraz po polsku: „Ctrl (lub Alt) + 1”. `src/ui/commands.ts`.
 - **Własne skróty** (poz. 121): miejsca poleceń w menu były po angielsku („Create › Press Pull”), a wyszukiwanie szukało tylko po angielskich nazwach (wpisanie „Skrypt” nie znajdowało Skryptów); wiersz w Mysz mówił „1 changed”. `src/ui/keysWindow.ts`, `pl.json`.
@@ -141,6 +141,8 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 - **2D › Tekst: wyrównanie w pytaniu po angielsku** (poz. 474): „Punkt początkowy (left, 2.5)” – teraz „(do lewej, 2.5)” itd. `pl.json`.
 - **2D › Cofnij zaraz po kliknięciu punktu zabierało dwa punkty** (poz. 484, 486): kliknięty punkt, który niczego nie łapie, zostaje „próbny” (z polami Długość/Kąt); Cofnij w tej chwili odrzucało go i jeszcze cofało punkt poprzedni. Teraz cofa tylko kliknięty. `src/draft2d/workspace.ts`.
 - Testy: `tests/browser/2d-10.real.mjs` (partia 10, poz. 447–487).
+- **2D › Szyk: pytania o obracanie elementów po angielsku** (poz. 505–506): „Rotate the items as they go round? <Yes>” i „Turn the items with the path? <Yes>” – teraz po polsku. `pl.json`.
+- Testy: `tests/browser/2d-11.real.mjs` (partia 11, poz. 488–518).
 
 ## Wykonane 2026-12-17 (po wydaniu 1.10.41.0) - WYDANE w 1.10.42.0
 - **Okno „O aplikacji" po polsku** (testy narzędzi, pozycja 382): przy języku polskim pokazuje `README.pl.md` i `THIRD-PARTY-NOTICES.pl.md` (tłumaczenia; teksty licencji MIT i Apache zostają w oryginale). README na GitHubie i angielska wersja aplikacji bez zmian. Test: `tests/browser/tools-08.real.mjs` (382).
