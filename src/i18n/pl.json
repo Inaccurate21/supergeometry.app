@@ -8389,5 +8389,8 @@
  "2D › Undo right after a point clicked (its size boxes still open): only that point is taken back - the point before it went too.": "2D › Cofnij zaraz po kliknięciu punktu (gdy przy nim są jeszcze pola wymiaru): cofa tylko ten punkt - znikał też punkt przed nim.",
  "Rotate the items as they go round?": "Obracać elementy razem z obrotem wokół środka?",
  "Turn the items with the path?": "Obracać elementy zgodnie z kierunkiem ścieżki?",
- "2D › Array: its questions whether to turn the items (round the centre, along the path) are in your language.": "2D › Szyk: pytania, czy obracać elementy (wokół środka, wzdłuż ścieżki), są po polsku."
+ "2D › Array: its questions whether to turn the items (round the centre, along the path) are in your language.": "2D › Szyk: pytania, czy obracać elementy (wokół środka, wzdłuż ścieżki), są po polsku.",
+ "{0} objects": "{0} {#0:obiekt|obiekty|obiektów}",
+ "2D: a count of objects (a layer's, a block's, what is picked) has the right form of the word: 1 obiekt, 2 obiekty, 5 obiektów.": "2D: liczba obiektów (warstwy, bloku, zaznaczenia) ma właściwą formę słowa: 1 obiekt, 2 obiekty, 5 obiektów.",
+ "A window with a value to type (2D's grid spacing, snap step…) opens with the value picked: what is typed replaces it - it went in front of it (5 in 10 gave 510).": "Okno z wartością do wpisania (odstęp siatki w 2D, krok skoku…) otwiera się z zaznaczoną wartością: wpisana ją zastępuje - trafiała przed nią (5 przy 10 dawało 510)."
 }

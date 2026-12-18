@@ -935,7 +935,7 @@ export function openDraft2D(app: AppContext): void {
       const check = () => (warn.hidden = !o.names.includes(name.value.trim()));
       name.addEventListener("input", check);
       check();
-      right.append(nl, warn, el("div", "d2-modal-note no-tr", `${o.ents.length} ${tr("objects")} · ${tr("Base point")}: ${dynFormat(Math.round(o.base[0] * 100) / 100)}, ${dynFormat(Math.round(o.base[1] * 100) / 100)}`));
+      right.append(nl, warn, el("div", "d2-modal-note no-tr", `${tr(`${o.ents.length} objects`)} · ${tr("Base point")}: ${dynFormat(Math.round(o.base[0] * 100) / 100)}, ${dynFormat(Math.round(o.base[1] * 100) / 100)}`));
       top.append(pv, right);
       const opts = el("div", "d2-block-after");
       opts.append(el("div", "d2-modal-sub", "The objects picked:"));
@@ -971,7 +971,7 @@ export function openDraft2D(app: AppContext): void {
         const t = el("button", `d2-block-tile${n === now ? " on" : ""}`);
         t.innerHTML = thumb(d.blocks[n].ents, 88);
         t.append(el("span", "no-tr", n));
-        t.title = `${n} (${d.blocks[n].ents.length} ${tr("objects")})`;
+        t.title = `${n} (${tr(`${d.blocks[n].ents.length} objects`)})`;
         t.addEventListener("click", () => ((got = n), done(true)));
         grid.append(t);
       }
@@ -3312,7 +3312,8 @@ export function openDraft2D(app: AppContext): void {
       cur.title = tr("Make current");
       cur.addEventListener("click", () => commit((dd) => void (dd.current = l.name)));
       const nm = el("span", "d2-lname no-tr", lname(l.name));
-      nm.title = `${lname(l.name)} - ${counts.get(l.name) ?? 0} ${tr("objects")} (${tr("double click to rename")})`;
+      // (The count's own word: 1 obiekt, 2 obiekty, 5 obiektów - "objects" alone gave "0 obiekty".)
+      nm.title = `${lname(l.name)} - ${tr(`${counts.get(l.name) ?? 0} objects`)} (${tr("double click to rename")})`;
       // Renamed in its place: double click (or right click → Rename, or F2 on the current one), Enter keeps it, Esc not.
       const rename = () => {
         if (l.name === DEFAULT_LAYER) return app.ui.toast("Layer 0 can't be renamed");
@@ -3440,7 +3441,7 @@ export function openDraft2D(app: AppContext): void {
     const sel = d.ents.filter((e) => selection.has(e.id));
     const head = el("div", "d2-side-head");
     // (What is picked, as its heading; nothing picked: the palette's own title says it.)
-    head.append(el("span", "d2-side-title", sel.length ? `${sel.length === 1 ? tr(KIND[sel[0].t] ?? sel[0].t) : `${sel.length} ${tr("objects")}`}` : ""));
+    head.append(el("span", "d2-side-title", sel.length ? `${sel.length === 1 ? tr(KIND[sel[0].t] ?? sel[0].t) : tr(`${sel.length} objects`)}` : ""));
     if (sel.length) pBody.append(head);
     if (!sel.length) {
       // (A drawing tool: how drawing goes; any other tool: its own few words - not "click or drag to draw".)

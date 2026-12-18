@@ -17,7 +17,8 @@ Zadanie: `ZADANIE-TESTY-2.md`. Wynik: `—` (jeszcze nie), `działa`, `poprawion
 | 8 | 379–425 | Szkic 2: narzędzia edycji (Odsuń krawędź, Wypełnij wzorem, Zaokrąglenie, Lustro, Przytnij…, Przesuń/obróć, Skaluj, szyki) i karty zaznaczenia (`tests/browser/sketch-08.real.mjs`) | zrobiona: działa 46, poprawione 1 | f493f660 |
 | 9 | 426–446 | Szkic 3: tryby przyciągania OSNAP (każdy z 11 osobno, Wszystkie wł./wył.) i Widok szkicu (`tests/browser/sketch-09.real.mjs`) | zrobiona: działa 21 | dd4ed2e9 |
 | 10 | 447–487 | Tryb 2D 1: polecenia rysowania i ich opcje z linii poleceń (okrąg, łuk, prostokąt, wielokąt, splajn, linia konstrukcyjna, chmurka, tekst, kreskowanie, blok/wstaw, pierścień, rowki, spirala, równanie, stożkowa, lista punktów, linia, polilinia, wymiar rzędnych) (`tests/browser/2d-10.real.mjs`) | zrobiona: działa 39, poprawione 2 | 60570b4e |
-| 11 | 488–518 | Tryb 2D 2: polecenia zmian i zapytań i ich opcje (przesuń, kopiuj, obróć, skaluj, lustro, odsuń, zaokrąglenie, fazowanie, szyk, przerwij, wydłuż, wyrównaj, rozciągnij, dopasuj właściwości, grupy, pole, warstwa obiektu, powiększenie, kolejność rysowania, duplikaty, rozbij/połącz) (`tests/browser/2d-11.real.mjs`) | zrobiona: działa 29, poprawione 2 | (ten commit) |
+| 11 | 488–518 | Tryb 2D 2: polecenia zmian i zapytań i ich opcje (przesuń, kopiuj, obróć, skaluj, lustro, odsuń, zaokrąglenie, fazowanie, szyk, przerwij, wydłuż, wyrównaj, rozciągnij, dopasuj właściwości, grupy, pole, warstwa obiektu, powiększenie, kolejność rysowania, duplikaty, rozbij/połącz) (`tests/browser/2d-11.real.mjs`) | zrobiona: działa 29, poprawione 2 | 6bcfc2dc |
+| 12 | 519–539 | Tryb 2D 3: pomoce i okna (przełączniki paska stanu i ich klawisze, menu ⚙, warstwy i polecenia warstw, właściwości obiektu i rysunku, okno Drukuj) (`tests/browser/2d-12.real.mjs`) | zrobiona: działa 19, poprawione 2 | (ten commit) |
 
 ## Spis
 
@@ -636,3 +637,31 @@ Pełny przebieg 18.12: 31/31. Obiekty zaznaczane kliknięciem przed poleceniem (
 | 516 | 2D › Kolejność rysowania – każda opcja | działa | Test: its options: Na wierzch, Pod spód, Nad obiektami, Pod obiektami, Gotowe, Anuluj; the first circle brought to the front (5,0), then sent back (0,5) |
 | 517 | 2D › Usuń duplikaty (Overkill) | działa | Test: two lines one on the other, Enter (everything): 2 → 1 |
 | 518 | 2D › Rozbij i Połącz | działa | Test: a rectangle exploded: 4 lines; all picked, Połącz: 1 again |
+
+#### Partia 12 (519–539)
+
+Pełny przebieg 18.12 (po poprawkach): 21/21. Ustawienia trybu 2D odczytane z `localStorage` („sg.draft2d.aids”).
+
+| Nr | Co sprawdzone | Wynik | Uwagi |
+|---|---|---|---|
+| 519 | 2D › GRID (F7) – siatka | działa | Test: lit as it comes → off by a click (kept) → on again by F7 |
+| 520 | 2D › SNAP (F9) – skok po siatce | działa | Test: a click near (13.4, 7.7): SNAP off - the end where clicked (0, 0)-(13.4, 7.7); F9 (SNAP on, step 1) - on whole millimetres (0, 0)-(13, 8) |
+| 521 | 2D › ORTHO (F8) – tylko poziomo i pionowo | działa | Test: a click at (30, 8) from (0, 0): ORTHO off - (0, 0)-(30, 8); F8 (on) - level (0, 0)-(30, 0) |
+| 522 | 2D › POLAR (F10) – śledzenie biegunowe | działa | Test: a click at about 16° from (0, 0): POLAR on - caught at 15°; F10 (off) - 15.82° |
+| 523 | 2D › OSNAP – przyciąganie do obiektów | działa | Test: a line begun by a click by another's end (20, 7.3): OSNAP on - from that end; off - from where clicked (20.4, 7.6)-(40, 0) |
+| 524 | 2D › LWT – grubości linii | działa | Test: a line on Kontury (0.50 mm): drawn 2 wide; LWT off - 1 |
+| 525 | 2D › DYN – długości i kąty przy kursorze | działa | Test: DYN on: a click not caught on anything opens Długość / Kąt by it; off: the point is taken at once, no boxes |
+| 526 | 2D › ⚙ – Odstęp siatki, Krok skoku | poprawione | Błąd: okno z wartością (Odstęp siatki, Krok skoku – i każde okno aplikacji z polem) otwierało się z kursorem przed wartością: wpisane 5 przy 10 dawało 510. Teraz wartość jest zaznaczona i wpisana ją zastępuje. `src/ui/ui.ts`. Test: Odstęp siatki 5, Krok skoku 2 (kept); with SNAP on a click near (13.4, 7.7) lands on (0, 0)-(14, 8) |
+| 527 | 2D › ⚙ – Krok kąta biegunowego (każdy) | działa | Test: the list: 5°, 10°, 15°, 22.5°, 30°, 45°, 90°; each kept as picked |
+| 528 | 2D › ⚙ – Przyciąganie do obiektów… (okno trybów) | działa | Test: Punkt końcowy clicked: off (8 kinds kept, without it); Wyczyść wszystko: 0; Zaznacz wszystko: 12 |
+| 529 | 2D › ⚙ – Narzędzia po lewej, na wstążce | działa | Test: the ribbon (9 tabs) → the tools at the left (no ribbon; kept) → the ribbon again |
+| 530 | 2D › ⚙ – Celownik kreślarski | działa | Test: on (kept): the pointer is the crosshair - the plain cursor hidden ("none") |
+| 531 | 2D › ⚙ – Wiersz poleceń na dolnym pasku | działa | Test: the command line on the bar → gone (kept) → back |
+| 532 | 2D › Warstwy – nowa, nazwa, bieżąca, liczba obiektów | poprawione | Błąd: liczba obiektów w podpowiedzi warstwy (i bloku, zaznaczenia) miała zawsze formę „obiekty” – „0 obiekty”, „1 obiekty”; teraz „0 obiektów”, „1 obiekt”, „2 obiekty”. `src/draft2d/workspace.ts`, `pl.json`. Test: Nowe, named Rury: 8 → 9 layers; made current, a line drawn on it - "Rury - 1 obiekt (dwuklik, by zmienić nazwę)"; an empty layer: "Kontury - 0 obiektów (dwuklik, by zmienić nazwę)" |
+| 533 | 2D › Warstwy – wł./wył., zamroź, zablokuj, drukuj | działa | Test: a line on Kontury: 💡 off - not shown; ☀ frozen - not shown; 🔓 locked - shown, Erase takes nothing; 🖨 - unlit (not printed) |
+| 534 | 2D › Warstwy – kolor, rodzaj linii, grubość | działa | Uwaga: grubości 0,50 i 1,00 rysują się na ekranie tą samą kreską (2 px) – pokaz grubości jest stopniowany. Test: the line on Kontury follows its layer: colour #ffffff → #00ff00, Ciągła → Kreskowa (dashes 55.4443 27.7221), weight 0.50 → 1.00 |
+| 535 | 2D › Warstwy – polecenia: wyłącz/włącz, zamroź, zablokuj/odblokuj, izoluj, bieżąca | działa | Uwaga: po wpisaniu polecenia w linii poleceń otwarta lista historii zasłania lewą część paska pytania z przyciskami opcji (tu „Nazwa N”) – DO-ZROBIENIA; test wybiera opcję jej klawiszem. Test: two lines on two layers: LAYOFF on one - 1 shown; LAYON - 2; LAYFRZ - 1; LAYISO on the other - only its layer shown (1); LAYUNISO - 2; LAYMCUR - Ukryte made current |
+| 536 | 2D › Właściwości obiektu – kolor, rodzaj linii, grubość (wstążka) | działa | Test: a line picked, its Kolor / Rodzaj linii / Grubość linii set on the ribbon: {"stroke":"#ffffff","dash":"","w":"1"} → {"stroke":"#ff0000","dash":"55.4443 27.7221","w":"2"} |
+| 537 | 2D › Właściwości rysunku – wysokość tekstu, skala rodzaju linii, styl wymiarowania | działa | Test: the drawing's Wysokość tekstu 5: a new text 5 high; Skala rodzaju linii 2 taken |
+| 538 | 2D › Drukuj – papier, orientacja, pole, skala, styl (każda opcja) | działa | Test: 4 lists - Rozmiar: 14 (ISO A4 - 210 × 297 mm |
+| 539 | 2D › Drukuj – Wskaż okno, Podgląd, Zapisz SVG, Zachowaj ustawienia | działa | Test: Zapisz SVG: Bez nazwy - print.svg downloaded; Zachowaj ustawienia; Wskaż okno: the window closes, "Pierwszy narożnik obszaru wydruku" asked on the drawing |

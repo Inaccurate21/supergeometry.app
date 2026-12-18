@@ -37,6 +37,8 @@ export const UPDATES: Update[] = [
       "2D › Text: its alignment in the question (left, centre, right) is said in your language.",
       "2D › Undo right after a point clicked (its size boxes still open): only that point is taken back - the point before it went too.",
       "2D › Array: its questions whether to turn the items (round the centre, along the path) are in your language.",
+      "2D: a count of objects (a layer's, a block's, what is picked) has the right form of the word: 1 obiekt, 2 obiekty, 5 obiektów.",
+      "A window with a value to type (2D's grid spacing, snap step…) opens with the value picked: what is typed replaces it - it went in front of it (5 in 10 gave 510).",
     ],
   },
   {
