@@ -368,6 +368,24 @@ check("views switched off are not drawn", layoutSheet(dv, drawingOptions(ddoc), 
   const tL = layoutSheet(new Map([...dv, ["sec-1", (await holed(disc, [sectionSpec(so.sections[0], so)!]))[0]]]), so, 1);
   const [ttop, tsec] = [tL.views.find((v) => v.id === "top")!, tL.views.find((v) => v.id === "sec-1")!];
   check("third angle: placed against its arrows (above the top view)", !!tsec && tsec.y + 10 * tsec.s < ttop.y);
+  // Looking back towards the front view, in first angle: its arrows point up the paper, where the front view is. It
+  // was drawn on top of the front view; it goes on past it, still lined up with the top view.
+  {
+    const bdoc = emptyDoc();
+    bdoc.drawing = { sections: [{ id: "sec-1", letter: "A", view: "top", a: [-5, -20], b: [65, -20], look: [0, -1], gap: 15 }] };
+    const bo = drawingOptions(bdoc);
+    const bL = layoutSheet(new Map([...dv, ["sec-1", (await holed(disc, [sectionSpec(bo.sections[0], bo)!]))[0]]]), bo, 1);
+    const [btop, bsec, bfront] = ["top", "sec-1", "front"].map((id) => bL.views.find((v) => v.id === id)!);
+    const clash = bL.views.filter((v) => v !== bsec && (() => { const [a, b] = [extent(v), extent(bsec)]; return a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1; })());
+    check("first angle, a section looking back towards the front view: clear of every other view, above the front view, lined up with the top view", !clash.length && extent(bsec).y1 < extent(bfront).y0 && Math.abs(bsec.x - btop.x) < 1e-9, JSON.stringify([clash.map((v) => v.id), bsec, bfront]));
+    // Third angle, a section of the front view looking down the paper: placed against its arrows, where the top view is.
+    bdoc.drawing = { angle: "third", sections: [{ id: "sec-1", letter: "A", view: "front", a: [-5, -5], b: [65, -5], look: [0, 1], gap: 15 }] };
+    const to = drawingOptions(bdoc);
+    const tL2 = layoutSheet(new Map([...dv, ["sec-1", (await holed(disc, [sectionSpec(to.sections[0], to)!]))[0]]]), to, 1);
+    const [t2sec, t2top] = ["sec-1", "top"].map((id) => tL2.views.find((v) => v.id === id)!);
+    const clash2 = tL2.views.filter((v) => v !== t2sec && (() => { const [a, b] = [extent(v), extent(t2sec)]; return a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1; })());
+    check("third angle, a section of the front view looking down: clear of every other view, above the top view", !clash2.length && extent(t2sec).y1 < extent(t2top).y0, JSON.stringify([clash2.map((v) => v.id), t2sec, t2top]));
+  }
   // A cut down the front view, looking right: in first angle that is the view from the left.
   const fdoc = emptyDoc();
   fdoc.drawing = { sections: [{ id: "s2", letter: "B", view: "front", a: [30, -20], b: [30, 5], look: [1, 0], gap: 20 }] };

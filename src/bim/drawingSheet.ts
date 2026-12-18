@@ -443,9 +443,23 @@ export function layoutSheet(views: Map<string, ProjectedView>, o: Opts, parts: n
     const g = Math.max(gap, w / 2 + least);
     return [pl[0] > 0 ? pr.x1 + g - w / 2 : pr.x0 - g - w / 2, p.y + (box[0][1] - p.box[0][1]) * p.s];
   };
+  // A section where another view already is goes on along its line, past that view (one from the top view looking
+  // back towards the front view, in first angle, was drawn on top of the front view). Room is left for its label below.
+  const clear = (p: Placed, box: Box, pl: [number, number], q: [number, number]): [number, number] => {
+    const w = bw(box) * p.s;
+    const h = bh(box) * p.s;
+    const vert = Math.abs(pl[1]) >= Math.abs(pl[0]);
+    for (let n = 0; n <= placed.length; n++) {
+      const hit = placed.find((x) => x !== p && overlaps({ x0: q[0] - DIM, y0: q[1] - DIM, x1: q[0] + w + DIM, y1: q[1] + h + 10 + DIM }, extent(x)));
+      if (!hit) break;
+      const e = extent(hit);
+      q = vert ? [q[0], pl[1] > 0 ? e.y1 + DIM : e.y0 - DIM - 10 - h] : [pl[0] > 0 ? e.x1 + DIM : e.x0 - DIM - w, q[1]];
+    }
+    return q;
+  };
   type Waiting = { id: string; view: string; place: (p: Placed, box: Box) => Placed };
   const waiting: Waiting[] = [
-    ...o.sections.map((sec) => ({ id: sec.id, view: sec.view, place: (p: Placed, box: Box) => ({ id: sec.id, ...xy(aligned(p, box, placeDir(sec, o), sec.gap, 16)), s: p.s, box }) })),
+    ...o.sections.map((sec) => ({ id: sec.id, view: sec.view, place: (p: Placed, box: Box) => ({ id: sec.id, ...xy(clear(p, box, placeDir(sec, o), aligned(p, box, placeDir(sec, o), sec.gap, 16))), s: p.s, box }) })),
     ...o.extra
       .filter((v) => !v.orient && v.view && v.dir)
       .map((v) => ({
