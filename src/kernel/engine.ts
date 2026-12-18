@@ -2505,6 +2505,18 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           const inLine = loftInLine(wires, f.ruled);
           return inLine && shapeValid(inLine) && quickVolume(inLine) > 0 ? inLine : loft(wires, { ruled: f.ruled });
         } catch {
+          // A circle (one closed edge) on either side of a shape of several sides (a circle, a rounded square, a
+          // circle) was refused: the kernel could not match their edges. Tried again with each one-edge outline cut
+          // in two halves, the way it lofts such outlines.
+          try {
+            const halved = wires.map(inHalves);
+            if (halved.some((h, i) => h !== wires[i])) {
+              const again = loft(halved, { ruled: f.ruled });
+              if (shapeValid(again) && quickVolume(again) > 0) return again;
+            }
+          } catch {
+            // As refused below.
+          }
           throw new Error("These profiles can't be lofted together");
         }
       };
@@ -6152,6 +6164,27 @@ function offPathBy(faces: { face: Face; normal: Vec3 }[], spine: Wire): number |
   const hair = 1e-4;
   if (!side.every((s) => s > hair) && !side.every((s) => s < -hair)) return null;
   return Math.min(dist(c, spine.startPoint.toTuple() as Vec3), dist(c, spine.endPoint.toTuple() as Vec3));
+}
+
+/** A closed outline of one edge (a circle, an ellipse, a closed spline) as two edges, each half of it, the same way round; any other wire as it is. */
+function inHalves(w: Wire): Wire {
+  if (w.edges.length !== 1 || !w.isClosed) return w;
+  const oc = getOC();
+  const e = w.edges[0];
+  const r = oc.BRep_Tool.Curve(e.wrapped, 0, 0);
+  const m = (r.First + r.Last) / 2;
+  const half = (a: number, b: number): Edge => {
+    const mk = new oc.BRepBuilderAPI_MakeEdge(r.returnValue as never, a, b);
+    const out = cast(mk.Edge()) as Edge;
+    mk.delete();
+    return out;
+  };
+  const [h1, h2] = [half(r.First, m), half(m, r.Last)];
+  // (The edge run the other way round in its wire: the halves too, so the outline keeps its direction.)
+  const forward = dist(e.pointAt(0.25).toTuple() as Vec3, h1.pointAt(0.5).toTuple() as Vec3) < 1e-6 * (1 + e.length);
+  if (forward) return assembleWire([h1, h2]);
+  const back = (x: Edge): Edge => cast(x.wrapped.Reversed()) as Edge;
+  return assembleWire([back(h2), back(h1)]);
 }
 
 /** The wire with each arc of a circle written as the same curve in spline form (exact); other curves as they are. */
