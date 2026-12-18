@@ -3196,30 +3196,35 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           // Refused as both rims of a wall thinner than two rounds, and no other way made it: made as big as the wall
           // allows - the wall's top rounded right over, half its thickness - which is what such a pick is after.
           // Said in a note, with the size.
-          const fit = NEW && why instanceof Error && /too narrow for both/.test(why.message) && plainAsked && f.type === "fillet" && !widestOnWall ? rimsFit(body, edges, f.radius) : null;
+          const fit = NEW && why instanceof Error && /too narrow for both/.test(why.message) && plainAsked && f.type === "fillet" && !widestOnWall ? rimsFit(body, edges, f.radius, genOf(f) >= 5) : null;
           // (Not where the wall allows less than an eighth of what was asked: 5 asked on a plate 1 thick is not a
           // round of 0.5 meant - the size, or the thickness, is what is off, and the refusal says so.)
-          if (fit !== null && fit > 1e-3 && fit < f.radius && fit >= f.radius / 8) {
-            const notesAt = editNotes.length;
-            widestOnWall = true;
-            try {
-              const one = new Map(bodies);
-              one.set(bodyId, given);
-              await apply({ ...f, edges: refs, radius: fit }, { ...ctx, bodies: one });
-              blendNow = NEW;
-              const got = one.get(bodyId)!;
-              if (!shapeValid(got) || !isHealthy(healthOf(got)) || blendFlaw(body, got, null, true)) throw new Error("not a body to keep");
-              bodies.set(bodyId, got);
-              editNotes.push(`The round was made as large as the wall allows (${+fit.toFixed(3)}): both rims of a wall were picked, and it is too thin for two rounds of ${+f.radius.toFixed(3)}.`);
-              continue;
-            } catch (err) {
-              if (isFault(err)) throw err;
-              editNotes.length = notesAt;
-            } finally {
-              widestOnWall = false;
-              roundedEdges.set(f.id, rounded);
+          // (Where the two rounds would just touch the kernel can refuse what a thousandth less makes: tried too.)
+          let madeAt = 0;
+          if (fit !== null && fit > 1e-3 && fit < f.radius && fit >= f.radius / 8)
+            for (const size of genOf(f) >= 5 ? [fit, fit * (1 - 1e-3)] : [fit]) {
+              const notesAt = editNotes.length;
+              widestOnWall = true;
+              try {
+                const one = new Map(bodies);
+                one.set(bodyId, given);
+                await apply({ ...f, edges: refs, radius: size }, { ...ctx, bodies: one });
+                blendNow = NEW;
+                const got = one.get(bodyId)!;
+                if (!shapeValid(got) || !isHealthy(healthOf(got)) || blendFlaw(body, got, null, true)) throw new Error("not a body to keep");
+                bodies.set(bodyId, got);
+                editNotes.push(`The round was made as large as the wall allows (${+size.toFixed(3)}): both rims of a wall were picked, and it is too thin for two rounds of ${+f.radius.toFixed(3)}.`);
+                madeAt = size;
+                break;
+              } catch (err) {
+                if (isFault(err)) throw err;
+                editNotes.length = notesAt;
+              } finally {
+                widestOnWall = false;
+                roundedEdges.set(f.id, rounded);
+              }
             }
-          }
+          if (madeAt) continue;
           // Refused, and it is one straight edge between a flat face and a cylinder that runs along it (a flat
           // milled on a shaft, a bar lying in a block): the round or bevel has one cross-section all along, so
           // it is built from that - see sectionBlend. It gets the last look below like any other.
@@ -3322,7 +3327,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
               // Those left out all both rims of thin walls: they are rounded right over too, as they are when picked
               // alone, on the body the others were rounded on. (They were left out, the rest rounded, and the note
               // said there was no room - a wall's two rims and a channel's bottom edge picked together.)
-              const wall = genOf(f) >= 2 && byMeasure && f.type === "fillet" ? rimsFit(body, out.map((i) => found[i]!), f.radius) : null;
+              const wall = genOf(f) >= 2 && byMeasure && f.type === "fillet" ? rimsFit(body, out.map((i) => found[i]!), f.radius, genOf(f) >= 5) : null;
               if (wall !== null && wall > 1e-3 && wall < f.radius && wall >= f.radius / 8) {
                 const notesAt2 = editNotes.length;
                 widestOnWall = true;
@@ -13779,8 +13784,12 @@ function rimsPaired(body: Shape3D, edges: Edge[], r: number, bevel: boolean): Se
  * square corners. The least over all such pairs; null where none collide or it cannot be told. Null too where
  * some picked edge is not one of such a pair, nor the short end of a wall between two: a plate's whole outline with one narrow land in it is not a wall's
  * two rims, and its rounds are not all to be made as small as that land.
+ * `loops`: each edge is held to the nearest of the others along it, not to one other edge alone. A wall drawn with
+ * curves (a cookie cutter's heart) has its two rims cut in pieces at different places: no piece of one rim runs
+ * beside one piece of the other all along, so none was paired, and both rims rounded at once were refused while
+ * each alone was rounded.
  */
-function rimsFit(body: Shape3D, edges: Edge[], r: number): number | null {
+function rimsFit(body: Shape3D, edges: Edge[], r: number, loops = false): number | null {
   if (edges.length < 2 || edges.length > 64) return null;
   let fit: number | null = null;
   const paired = new Set<Edge>();
@@ -13801,6 +13810,33 @@ function rimsFit(body: Shape3D, edges: Edge[], r: number): number | null {
     for (const [k, fc] of table.faces.entries()) {
       if (fc.geomType !== "PLANE") continue;
       const on = edges.filter((e) => table.edges[k].some((x) => x.isSame(e)));
+      if (loops) {
+        // (What each takes, asked once: it is asked of each against every other.)
+        const per = new Map<Edge, number>();
+        const takesOf = (e: Edge) => {
+          let k = per.get(e);
+          if (k === undefined) per.set(e, (k = takes(e)));
+          return k;
+        };
+        for (const a of on) {
+          const others = on.filter((b) => b !== a && !meet(a, b) && takesOf(a) + takesOf(b) > 0);
+          if (!others.length) continue;
+          // (At each of nine points along it: how far the nearest other edge is, for what the two rounds take.)
+          const N = 9;
+          const room: number[] = [];
+          for (let q = 0; q < N; q++) {
+            const p = P(a.pointAt((q + 0.5) / N));
+            room.push(Math.min(...others.map((b) => pointToEdge(p, b) / (takesOf(a) + takesOf(b)))));
+          }
+          room.sort((x, y) => x - y);
+          if (!(room[(N - 1) / 2] < r * (1 - 1e-4))) continue;
+          // (The nearest it comes to any of them anywhere, not at those nine points only: the round fits all along.)
+          const least = Math.min(...others.map((b) => distanceBetween(a, b) / (takesOf(a) + takesOf(b))));
+          if (fit === null || least < fit) fit = least;
+          paired.add(a);
+        }
+        continue;
+      }
       for (let i = 0; i < on.length; i++)
         for (let j = i + 1; j < on.length; j++) {
           const [a, b] = [on[i], on[j]];
