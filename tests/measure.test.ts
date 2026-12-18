@@ -342,4 +342,25 @@ const near = (a: number, b: number, tol = 1e-3) => Math.abs(a - b) < tol;
   setUnits("mm");
   check("... in an inch project: the cone's big end 0.394 in", /R 0\.394 in/.test(inch.find((r) => /^Radius · big/.test(r.name))?.value ?? ""), inch.map((r) => `${r.name} ${r.value}`));
 }
+// Two bodies that run into each other showed 0 mm apart and nothing else. Now the engine is asked how much they have
+// in common (only when their boxes overlap, once for the two meshes), and Measure says they overlap and by how much.
+{
+  const { commonVolume } = await import("../src/kernel/engine");
+  const { wantCommon, setCommon } = await import("../src/tools/measure");
+  const fs = [...block("A", 10, 10, 10), ...block("B", 10, 10, 10, [5, 5, 0]), ...block("C", 10, 10, 10, [10, 0, 0]), ...block("D", 10, 10, 10, [40, 0, 0])];
+  const { by, view } = await viewOf(fs);
+  const pair = (x: string, y: string) => [{ kind: "body", body: x }, { kind: "body", body: y }] as any;
+  const v = await commonVolume(fs as any, "A", "B");
+  check("two 10 mm cubes, one moved 5 and 5 along: 250 mm³ in common", v !== null && near(v, 250, 1e-6), v);
+  check("... two that only touch: 0 in common", near((await commonVolume(fs as any, "A", "C")) ?? NaN, 0, 1e-9));
+  check("... asked once for the two meshes, and not for two whose boxes are apart", wantCommon(by.get("A"), by.get("B")) && !wantCommon(by.get("A"), by.get("B")) && !wantCommon(by.get("B"), by.get("A")) && !wantCommon(by.get("A"), by.get("D")));
+  const before = measureRows(view, pair("A", "B"), false);
+  setCommon(by.get("A"), by.get("B"), v);
+  const rows = measureRows(view, pair("B", "A"), false);
+  const ov = rows.find((r) => /^Overlap/.test(r.name));
+  check("... said once the engine has answered (either way round): they overlap by 250 mm³", !before.some((r) => /^Overlap/.test(r.name)) && !!ov && /^250 mm³$/.test(ov.value), rows.map((r) => `${r.name} ${r.value}`));
+  wantCommon(by.get("A"), by.get("C"));
+  setCommon(by.get("A"), by.get("C"), 0);
+  check("... two that only touch: no overlap said", !measureRows(view, pair("A", "C"), false).some((r) => /^Overlap/.test(r.name)));
+}
 done();

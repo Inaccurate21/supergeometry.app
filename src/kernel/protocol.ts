@@ -197,6 +197,7 @@ export type Request =
   | { type: "export"; features: Feature[]; format: ExportFormat; bodies?: string[]; colors?: Record<string, string>; names?: Record<string, string> }
   | { type: "properties"; features: Feature[] }
   | { type: "sizes"; features: Feature[]; body: string }
+  | { type: "common"; features: Feature[]; a: string; b: string }
   | { type: "health"; features: Feature[] }
   | { type: "drawing"; features: Feature[]; views: ViewSpec[]; bodies?: string[] }
   // Taken at once, not in turn: the rebuild `of` (its request's id) ends before its next step. That one only: not
@@ -210,6 +211,8 @@ export type Response =
   | { type: "properties"; bodies: BodyProps[] }
   // (Null: no such body. `volume` null: an open surface.)
   | { type: "sizes"; sizes: { volume: number | null; box: [Vec3, Vec3] } | null }
+  // (Null: a body not there, or it could not be worked out.)
+  | { type: "common"; volume: number | null }
   | { type: "health"; bodies: BodyHealth[] }
   | { type: "drawing"; views: ProjectedView[] }
   // (`fault`: the step the engine broke down on, when that is what ended it.)

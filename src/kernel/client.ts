@@ -527,6 +527,14 @@ export class KernelClient {
     throw new Error(r.type === "error" ? r.message : "Could not measure the body");
   }
 
+  /** How much two bodies have in common, measured on the solids (for Measure). Null: a body not there, or not worked out. */
+  async common(features: Feature[], a: string, b: string): Promise<number | null> {
+    await this.ready;
+    const r = await this.call({ type: "common", features: lean(features), a, b });
+    if (r.type === "common") return r.volume;
+    throw new Error(r.type === "error" ? r.message : "Could not measure the bodies");
+  }
+
   /** Each body's health: valid, closed, solids, faces, volume (the console's sg.health()). */
   async health(features: Feature[]): Promise<BodyHealth[]> {
     await this.ready;

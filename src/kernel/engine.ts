@@ -735,6 +735,24 @@ export async function bodySizes(features: Feature[], id: string): Promise<{ volu
   return { volume, box };
 }
 
+/**
+ * How much two bodies have in common, measured on the solids (Measure asks when two picked bodies' boxes overlap:
+ * two that run into each other showed 0 mm apart and nothing else). Null: either is not there, or it can't be worked out.
+ */
+export async function commonVolume(features: Feature[], a: string, b: string): Promise<number | null> {
+  const { ctx } = await run(features);
+  const [s, t] = [ctx.bodies.get(a), ctx.bodies.get(b)];
+  if (!s || !t || a === b) return null;
+  try {
+    const c = s.intersect(t) as Shape3D;
+    const v = isEmpty(c) ? 0 : Math.abs(measureVolume(c));
+    return Number.isFinite(v) ? v : null;
+  } catch (err) {
+    if (isFault(err)) throw err;
+    return null;
+  }
+}
+
 /** Each body's health: valid, closed, solids, faces, volume (for checking a model from the console or the command line). */
 export async function bodyHealth(features: Feature[]): Promise<BodyHealth[]> {
   const { ctx, numbers } = await run(features);
