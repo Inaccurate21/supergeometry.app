@@ -2282,7 +2282,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         const mid = scale(add(lo, hi), 0.5);
         const atEnd = dist(mid, spine.endPoint.toTuple() as Vec3) < dist(mid, spine.startPoint.toTuple() as Vec3) - 1e-6;
         const law = scaled ? scaleLaw(spine, k, atEnd) : null;
-        if (parallel) return whole(flatFaces(fixedSweep(w, spine, corner, law)));
+        if (parallel) return whole(flatFaces(fixedSweep(w, spine, corner, law), genOf(f) >= 5));
         // A circle round the path's start, square to it, is the same twisted or not (a gear's bore): swept
         // plainly it stays a true cylinder (twisted, a spline with a winding seam that threads couldn't use).
         if (!twisted || roundAboutPath(w, spine)) {
@@ -2292,7 +2292,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             try {
               // (Laid well inside the path's tightest bend: further out than that the curve folds over itself there.)
               const reach = Math.min(Math.max(1, len(sub(...(outer.boundingBox.bounds as [Vec3, Vec3])))), by.bend / 4);
-              const got = flatFaces(genericSweep(w, spine, { auxiliarySpine: twistGuide(spine, 0, reach, by.n), transitionMode: corner, law }) as Shape3D);
+              const got = flatFaces(genericSweep(w, spine, { auxiliarySpine: twistGuide(spine, 0, reach, by.n), transitionMode: corner, law }) as Shape3D, genOf(f) >= 5);
               const props = areaProperties(makeFace(w.clone()));
               const off = Math.min(...by.pts.map((p) => dist(p, props.center)));
               const about = props.area * by.length * (scaled ? (1 + k + k * k) / 3 : 1);
@@ -2303,7 +2303,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             }
           }
           try {
-            const got = whole(flatFaces(genericSweep(w, spine, { frenet: false, transitionMode: corner, law }) as Shape3D));
+            const got = whole(flatFaces(genericSweep(w, spine, { frenet: false, transitionMode: corner, law }) as Shape3D, genOf(f) >= 5));
             // (An ellipse carried round a sharp corner of the path came out with the round corner's faces not meeting
             // its sides - a body open along the corner, refused - where a circle or a near-round ellipse built. The
             // same ellipse as a smooth curve laid through its points, within a ten-thousandth of a millimetre, goes
@@ -2311,7 +2311,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             if (genOf(f) >= 2 && corner === "round" && !shapeValid(got) && w.edges.some((e) => e.geomType === "ELLIPSE") && sharpCorners(spine)) {
               try {
                 const smooth = assembleWire(w.edges.map((e) => (e.geomType === "ELLIPSE" ? ellipseAsSpline(e) : e)));
-                const again = flatFaces(genericSweep(smooth, spine, { frenet: false, transitionMode: corner, law }) as Shape3D);
+                const again = flatFaces(genericSweep(smooth, spine, { frenet: false, transitionMode: corner, law }) as Shape3D, genOf(f) >= 5);
                 if (shapeValid(again) && subShapes(again, "SOLID").length === 1) return again;
               } catch (again) {
                 if (isFault(again)) throw again;
@@ -2322,7 +2322,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             // (Along some curves through space - a spline climbing as it winds - the kernel cannot work out the
             // corrected frame at all: the path's own frame, where it gives one sound solid, is the sweep.)
             if (isFault(err) || (err instanceof Error && /sharp corner|came apart|twist/.test(err.message))) throw err;
-            const again = whole(flatFaces(genericSweep(w, spine, { frenet: true, transitionMode: corner, law }) as Shape3D));
+            const again = whole(flatFaces(genericSweep(w, spine, { frenet: true, transitionMode: corner, law }) as Shape3D, genOf(f) >= 5));
             if (!shapeValid(again)) throw err;
             return again;
           }
@@ -2335,7 +2335,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         if (dist(spine.startPoint.toTuple() as Vec3, spine.endPoint.toTuple() as Vec3) < 1e-6 * Math.max(1, len(sub(...(spine.boundingBox.bounds as [Vec3, Vec3])))) && !twistClosesUp(w, outer, spine, twist))
           throw new Error(`Round a closed path the profile's end meets its start: a twist of ${Math.round(twist * 1000) / 1000}° leaves it turned against itself there - use a twist that turns it onto itself (a square: a multiple of 90; any shape: 360)`);
         const reach = Math.max(1, len(sub(...(outer.boundingBox.bounds as [Vec3, Vec3]))));
-        const wound = ([r, n]: [number, number]) => whole(flatFaces(genericSweep(w, spine, { auxiliarySpine: twistGuide(spine, twist, r, n), transitionMode: "right", law }) as Shape3D));
+        const wound = ([r, n]: [number, number]) => whole(flatFaces(genericSweep(w, spine, { auxiliarySpine: twistGuide(spine, twist, r, n), transitionMode: "right", law }) as Shape3D, genOf(f) >= 5));
         // (The kernel's sweep along the curve wound round the path failed for some distances out and some numbers of
         // points on it and not others - a square twisted 90 degrees along a wavy path was refused - or, worse, gave a
         // body a hundred times too big, said nothing of. Each gives the same turn of the profile: a few are tried, the
@@ -8862,7 +8862,7 @@ function asCylinder(face: Face, cyl: { c: Vec3; a: Vec3; r: number }, size: numb
 }
 
 /** A flat face rebuilt without its seam (see flatFaces): its other edges in loops, the biggest one outside. Null if they don't close up or it isn't the same face. */
-function seamlessFace(f: Face, seam: Edge[], tol: number): Face | null {
+function seamlessFace(f: Face, seam: Edge[], tol: number, exact = false): Face | null {
   const left = f.edges.filter((e) => !seam.some((x) => x.isSame(e)));
   const pt = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
   const loops: Wire[] = [];
@@ -8883,7 +8883,11 @@ function seamlessFace(f: Face, seam: Edge[], tol: number): Face | null {
   const across = (w: Wire) => len(sub(...(w.boundingBox.bounds as [Vec3, Vec3])));
   loops.sort((a, b) => across(b) - across(a));
   const out = makeFace(loops[0], loops.slice(1));
-  return Math.abs(measureArea(out) - measureArea(f)) <= Math.max(1e-9, measureArea(f) * 1e-6) ? out : null;
+  // (Measured exactly from version 5: the kernel's plain area of a flat face with spline edges is a few tenths of a
+  // percent off, so the top of a square swept round a closed spline never matched and stayed a curved surface, which
+  // the tools for flat faces refused as not flat.)
+  const area = exact ? trueArea : measureArea;
+  return Math.abs(area(out) - area(f)) <= Math.max(1e-9, area(f) * 1e-6) ? out : null;
 }
 
 /**
@@ -8894,7 +8898,7 @@ function seamlessFace(f: Face, seam: Edge[], tol: number): Face | null {
  * "the neighbouring faces don't enclose it"). The shape stays as it was if
  * anything doesn't come out exactly the same.
  */
-function flatFaces(s: Shape3D): Shape3D {
+function flatFaces(s: Shape3D, exact = false): Shape3D {
   const size = sizeOf(s);
   const tol = size * 1e-7 + 1e-9;
   let changed = false;
@@ -8908,7 +8912,7 @@ function flatFaces(s: Shape3D): Shape3D {
         const oc = getOC();
         const seam = f.edges.filter((e) => oc.BRep_Tool.IsClosed(e.wrapped, f.wrapped));
         // (outerWire uses up the face it is asked of.)
-        const flat = seam.length ? seamlessFace(f, seam, tol) : makeFace(f.clone().outerWire(), f.clone().innerWires());
+        const flat = seam.length ? seamlessFace(f, seam, tol, exact) : makeFace(f.clone().outerWire(), f.clone().innerWires());
         if (!flat || flat.geomType !== "PLANE") return f;
         changed = true;
         return flat;

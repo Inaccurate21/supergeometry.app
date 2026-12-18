@@ -6,6 +6,7 @@ import { after, block, check, circle, done, health, line, near, poly, rect, sket
 import { arrangement, regionRef } from "../src/sketch/regions";
 import { followSplit, splitAny } from "../src/sketch/edit";
 import { entitiesWire } from "../src/kernel/sketchGeom";
+import { measureVolume as exactVolume } from "../src/kernel/ocFree";
 
 const regions = (sk: Feature) => arrangement((sk as { entities: never }).entities).regions.map(regionRef);
 const bounds = (s: { boundingBox: { bounds: [Vec3, Vec3] } } | undefined) => s?.boundingBox.bounds;
@@ -233,7 +234,14 @@ const sq = sketch("q", YZ(), [poly("r", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
   check("a hexagon round it: 13.5 root 3 x 2 pi 20", !h.err && near(volume(h.body), 13.5 * Math.sqrt(3) * 2 * Math.PI * 20, 1e-3) && health(h.body!).healthy, { err: h.err, v: volume(h.body) });
   const a = await after([spl, sq, round(sq, spl)], "R");
   const b = await after([spl, dot, round(dot, spl)], "R");
-  check("a square round a closed spline: as long as a circle's (area times length)", !a.err && !b.err && near(volume(a.body) / 36, volume(b.body) / (9 * Math.PI), 1e-3) && health(a.body!).healthy, { err: a.err, a: volume(a.body), b: volume(b.body) });
+  // (Measured exactly, to a ten-thousandth: the kernel's plain volume of a body with flat faces edged by splines is
+  // a little off, and the two sweeps themselves differ by about a hundred-thousandth.)
+  check("a square round a closed spline: as long as a circle's (area times length)", !a.err && !b.err && near((exactVolume(a.body!) / 36) / (exactVolume(b.body!) / (9 * Math.PI)), 1, 1e-4) && health(a.body!).healthy, { err: a.err, a: exactVolume(a.body!) / 36, b: exactVolume(b.body!) / (9 * Math.PI) });
+  // Its flat top and bottom made planes too. (Their area, which must come out the same, was measured plainly: a few
+  // tenths of a percent off for a flat face with spline edges, so they stayed curved surfaces. Version 4 as before.)
+  const planes = (s: typeof a) => s.body!.faces.filter((f) => f.geomType === "PLANE").length;
+  const a4 = await after([spl, sq, { ...round(sq, spl), gen: 4 } as Feature], "R");
+  check("... its flat top and bottom planes, the volume as before", planes(a) === 2 && planes(a4) === 0 && near(exactVolume(a.body!), exactVolume(a4.body!), 1e-6 * exactVolume(a4.body!)), { now: planes(a), was: planes(a4), v: exactVolume(a.body!), v4: exactVolume(a4.body!) });
 }
 
 // A path of a block's top edges tapped out of order (back, front, left, right): the sweep runs round all four. Refused
