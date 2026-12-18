@@ -179,6 +179,21 @@ function pointsKeepNothing(): void {
   E.tangentAt = function (this: any, position = 0) {
     return withCurve(this, (c) => tangentOf(c, along(c, position)));
   };
+  // An edge's kind (line, circle...), and whether it is closed or periodic: replicad's left the curve reader behind
+  // each time, for JS to delete whenever it got round to it - thousands a rebuild (every edge's kind is read when its
+  // body is shown). Deleted at once.
+  const withReader = <T>(shape: any, f: (c: any) => T): T => {
+    const curve = shape.curve;
+    try {
+      return f(curve);
+    } finally {
+      curve.delete();
+    }
+  };
+  Object.defineProperty(E, "geomType", { configurable: true, get(this: any) { return withReader(this, (c) => c.curveType); } });
+  Object.defineProperty(E, "isClosed", { configurable: true, get(this: any) { return withReader(this, (c) => c.wrapped.IsClosed()); } });
+  Object.defineProperty(E, "isPeriodic", { configurable: true, get(this: any) { return withReader(this, (c) => c.wrapped.IsPeriodic()); } });
+  Object.defineProperty(E, "period", { configurable: true, get(this: any) { return withReader(this, (c) => c.wrapped.Period()); } });
   // A face's centre, normal and a point on it.
   const F = Face.prototype as any;
   Object.defineProperty(F, "center", {
