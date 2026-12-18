@@ -7,10 +7,31 @@
 import { makeBox, makeCylinder, measureArea, measureVolume, type Shape3D } from "replicad";
 import { hairThin } from "../src/kernel/health";
 import { plainArea, plainVolume } from "../src/kernel/ocFree";
-import { check, done, near } from "./kit";
+import { after, block, check, cylinder, done, near } from "./kit";
+import type { Feature } from "../src/doc/types";
 
 /** What `work` returns, and how many of the kernel's objects it left for JS to delete (of these kinds, if given). */
 function waiting<T>(work: () => T, kinds?: string[]): [T, number] {
+  const [count, end] = counting(kinds);
+  try {
+    return [work(), count()];
+  } finally {
+    end();
+  }
+}
+
+/** The same, for work that takes its time (a rebuild). */
+async function waitingFor<T>(work: () => Promise<T>, kinds?: string[]): Promise<[T, number]> {
+  const [count, end] = counting(kinds);
+  try {
+    return [await work(), count()];
+  } finally {
+    end();
+  }
+}
+
+/** From now on, the count of the kernel's objects left for JS to delete (of these kinds, if given); and its end. */
+function counting(kinds?: string[]): [() => number, () => void] {
   const proto = FinalizationRegistry.prototype as unknown as { register: (...a: unknown[]) => void; unregister: (t: object) => boolean };
   const [reg, unreg] = [proto.register, proto.unregister];
   const mine = new Map<object, number>();
@@ -30,12 +51,13 @@ function waiting<T>(work: () => T, kinds?: string[]): [T, number] {
     mine.delete(token);
     return gone;
   };
-  try {
-    return [work(), left];
-  } finally {
-    proto.register = reg;
-    proto.unregister = unreg;
-  }
+  return [
+    () => left,
+    () => {
+      proto.register = reg;
+      proto.unregister = unreg;
+    },
+  ];
 }
 
 // (The engine puts its own ways in place as it starts a rebuild.)
@@ -63,6 +85,13 @@ await (await import("../src/kernel/engine")).regenerate([]);
   const block = makeBox([0, 0, 0], [3, 4, 5]) as Shape3D;
   const [thin, leftThin] = waiting(() => hairThin(block), ["GProp_GProps"]);
   check("a body's slivers counted: none on a block, and nothing of the kernel's left waiting", thin === 0 && leftThin === 0, [thin, leftThin]);
+}
+
+// ---------------------------------------------------------------- how far apart two bodies are
+// (A cut with a clearance holds what is left to its gap, measured between the bodies.)
+{
+  const [{ errors }, left] = await waitingFor(() => after([...block("plate", 40, 30, 10), ...cylinder("peg", 5, 20, 20, 15, -5), { id: "cut", name: "Subtract", type: "boolean", op: "subtract", target: "plate", tools: ["peg"], clearance: 0.2, keepTools: true, gen: 5 } as Feature]), ["BRepExtrema_DistShapeShape"]);
+  check("a peg cut from a plate with a clearance of 0.2: built, and no measure between bodies left waiting", errors.length === 0 && left === 0, [errors, left]);
 }
 
 done();

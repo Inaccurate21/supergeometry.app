@@ -29,7 +29,6 @@ import {
   cast,
   makePolygon,
   makeSolid as weldSolid,
-  measureDistanceBetween,
   ProjectionCamera,
   revolution,
   Solid,
@@ -3806,7 +3805,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // other body was left touching the letters, or half the clearance off them, with no word.)
         const apart = (a: Shape3D, b: Shape3D) => {
           if (genOf(f) < 2 || !(gap > 0) || isEmpty(a) || isEmpty(b)) return;
-          if (measureDistanceBetween(a, b) < gap * 0.99) throw new Error(NOT_GROWN.replace("@", String(+gap.toFixed(4))));
+          if (distanceBetween(a, b) < gap * 0.99) throw new Error(NOT_GROWN.replace("@", String(+gap.toFixed(4))));
         };
         if (from === "body") {
           const out = cut(target, tools.flatMap((t) => grow(t, gap)));
@@ -7842,7 +7841,7 @@ function innerByCutouts(off: any, body: Shape3D, t: number): Shape3D | null {
   if (isEmpty(inner) || !(Math.abs(quickVolume(inner)) > 0)) return null;
   // Held to what it is for: nowhere nearer the body's skin than t (a lump that
   // didn't grow all the way round - one ending in a knife edge - would leave the wall thin there).
-  const clear = Math.min(...subShapes(body, "SHELL").map((skin) => measureDistanceBetween(inner, cast(skin) as AnyShape)));
+  const clear = Math.min(...subShapes(body, "SHELL").map((skin) => distanceBetween(inner, cast(skin) as AnyShape)));
   return clear >= t * (1 - 1e-3) ? inner : null;
 }
 
@@ -8129,7 +8128,7 @@ function shellByOffset(body: Shape3D, faces: Face[], t: number, cutouts = false,
         const { p } = pointOnFace(inner!, g);
         if (Math.abs(dot(sub(p, at), n) + t) > tol * 10) return false;
         // (Another face of the body on the same plane, not opened: its floor stays.)
-        return measureDistanceBetween(makeVertex(add(p, scale(n, t))), face) < tol * 10;
+        return distanceBetween(makeVertex(add(p, scale(n, t))), face) < tol * 10;
       });
       if (!floors.length) byOutline.push({ face, n });
       for (const g of floors) hollow = hollow.fuse(basicFaceExtrusion(g.clone(), new Vector(scale(n, t * 1.5))) as Shape3D);
@@ -10931,7 +10930,8 @@ const EDGE_OFF = "An edge it was built on was made by a step that is switched of
  * How far apart two shapes are, as replicad's measureDistanceBetween has it - the same tool of the kernel's, asked the
  * same way - but the tool deleted as soon as it has answered. replicad's was left for JS to delete when it got round to
  * it, each holding both shapes till then: thousands of them on a gear's bevel (each of its 180 edges looked at from
- * both sides, and found again on the body).
+ * both sides, and found again on the body). (Every measure between shapes the engine makes is this one: a clearance
+ * cut's gap, a shell's wall, a thicken's reach used replicad's too.)
  */
 function distanceBetween(a: AnyShape, b: AnyShape): number {
   const tool = new (getOC() as any).BRepExtrema_DistShapeShape();
