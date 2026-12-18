@@ -691,9 +691,35 @@ function sumsFrame(b: { center: readonly number[]; width: number; height: number
   return { R: b.center.slice(0, 3).map((x) => Math.round(x / grid) * grid) as Vec3, size };
 }
 
+/**
+ * A flat face with a spline (or other free) curve among its edges. OpenCascade measures such a face's area off: a
+ * plate with a closed spline hole, 2032.67 mm2, came out at 2033.46 asked to a millionth (and said to be within
+ * 3e-16) and 2031.96 plainly; the spline blob itself 367.90 for 367.33. Measured alone, it is integrated here.
+ */
+function splineFlat(f: Face): boolean {
+  const oc = getOC();
+  const a = new oc.BRepAdaptor_Surface(f.wrapped, true);
+  try {
+    if (a.GetType() !== oc.GeomAbs_SurfaceType.GeomAbs_Plane) return false;
+  } finally {
+    a.delete();
+  }
+  const C = oc.GeomAbs_CurveType;
+  return f.edges.some((e) => {
+    const c = new oc.BRepAdaptor_Curve(e.wrapped);
+    try {
+      const t = c.GetType();
+      return t !== C.GeomAbs_Line && t !== C.GeomAbs_Circle && t !== C.GeomAbs_Ellipse;
+    } finally {
+      c.delete();
+    }
+  });
+}
+
 function ownSumsNow(s: Measurable): (Sums & { R: Vec3 }) | null {
   const faces = s.faces;
-  if (!faces.some(sweptFace)) return null;
+  const lone = s.wrapped.ShapeType() === getOC().TopAbs_ShapeEnum.TopAbs_FACE;
+  if (!faces.some(sweptFace) && !(lone && splineFlat(s as Face))) return null;
   const { R, size } = sumsFrame(s.boundingBox);
   const out: Sums = { area: 0, m: [0, 0, 0], vol: 0, mv: [0, 0, 0] };
   for (const f of faces) {
@@ -720,7 +746,10 @@ export function measureArea(s: Measurable): number {
   }
 }
 
-/** A face's area and its middle (centre of area), measured once - at the plain fineness (for showing, not for checks). */
+/**
+ * A face's area and its middle (centre of area), measured once - at the plain fineness (for showing, not for checks).
+ * (A flat face with spline edges integrated here: OpenCascade's plain measure of one is up to 0.2 % off, see splineFlat.)
+ */
 export function areaProperties(f: Face): { area: number; center: Vec3 } {
   const own = ownSums(f);
   if (own) return { area: own.area, center: own.m.map((x) => x / own.area) as Vec3 };
