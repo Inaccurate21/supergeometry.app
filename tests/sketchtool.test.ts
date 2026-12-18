@@ -745,6 +745,19 @@ for (const how of ["trim", "trim rectangle", "fillet rectangle"]) {
   check("... dragged to another place: one step, said in its list", (A.store as any).undoStack.length === steps + 1 && sketchOf(A).log.at(-1)?.op === "Edit", [(A.store as any).undoStack.length - steps, sketchOf(A).log.at(-1)]);
 }
 
+// A corner rounded or bevelled by a tap is named so in History's list of the sketch. (It said Constraint.)
+for (const [variant, name] of [["fillet-round", "Fillet"], ["fillet-chamfer", "Chamfer"]]) {
+  const A = await outline();
+  A.toolItem(variant).run();
+  A.click(20, 0);
+  await A.settle();
+  A.click(-40, -40);
+  await A.settle();
+  const last = sketchOf(A).log.at(-1);
+  check(`a corner tapped with ${name}, then empty space: the step is "${name}"`, last?.op === name && sketchOf(A).entities.length === 6, last);
+  A.toolItem("select").run();
+}
+
 // A rectangle drawn 40 x 20 with its width typed as a variable, then two corners rounded: the sizes stay (as how far
 // its opposite sides are apart) and still drive it, and it stays a rectangle. (They went with the rectangle.)
 {

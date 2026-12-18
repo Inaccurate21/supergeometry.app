@@ -6009,14 +6009,16 @@ export class SketchTool implements Tool {
   private opLabel: string | null = null;
 
   /** The step a commit records in the sketch's log. */
-  private stepName(entities: SketchEntity[], constraints: SketchConstraint[]): string {
+  private stepName(entities: SketchEntity[], constraints: SketchConstraint[], was = this.entities, wasCons = this.constraints): string {
     if (this.opLabel) return this.opLabel;
-    if (JSON.stringify(entities) === JSON.stringify(this.entities)) return JSON.stringify(constraints) === JSON.stringify(this.constraints) ? "Edit" : "Constraint";
+    // (Against the sketch before a live change - a corner rounded, then its radius typed: it was named Constraint.)
+    if (JSON.stringify(entities) === JSON.stringify(was)) return JSON.stringify(constraints) === JSON.stringify(wasCons) ? "Edit" : "Constraint";
     const k = this.kind;
     if (k === "trim") return memory.trim === "join" ? "Join lines" : "Trim";
-    if (k === "select") return entities.length < this.entities.length ? "Delete" : "Edit";
+    if (k === "select") return entities.length < was.length ? "Delete" : "Edit";
     if (k === "text") return "Text";
     if (k === "fill") return "Fill Pattern";
+    if (k === "fillet" && memory.corner === "chamfer") return "Chamfer";
     return titleOf(k);
   }
 
@@ -6123,8 +6125,10 @@ export class SketchTool implements Tool {
     const links = [...follows.values()].filter((l) => entities.some((e) => e.id === l.id));
     const ids = new Set(entities.map((e) => e.id));
     const cs = constraints.filter((c) => refsOf(c).every((id) => ids.has(id)));
+    // The sketch as it was before a drag or a live change: during one, the sketch on screen is already the changed one.
+    const base = store.beforeLive?.features.find((x): x is SketchFeature => x.id === this.sketchId && x.type === "sketch");
     // One line per step in History (repeats of the same step are counted).
-    const op = this.stepName(entities, constraints);
+    const op = this.stepName(entities, constraints, base?.entities ?? this.entities, base ? (base.constraints ?? []) : this.constraints);
     this.opLabel = null;
     const log = [...(this.sketch?.log ?? [])];
     const last = log[log.length - 1];
@@ -6144,8 +6148,6 @@ export class SketchTool implements Tool {
     this.pendingRedo = null;
     // Nothing changed (a curve dragged away and let go where it began): no line in History, and no step to undo. (It
     // added an "Edit" that did nothing, and Undo took that back first.)
-    // (Against the sketch as it was before a drag: during one, the sketch on screen is already the dragged one.)
-    const base = store.beforeLive?.features.find((x): x is SketchFeature => x.id === this.sketchId && x.type === "sketch");
     const unchanged = !redoing && !also && JSON.stringify(entities) === JSON.stringify(base?.entities ?? this.entities) && JSON.stringify(cs) === JSON.stringify(base ? (base.constraints ?? []) : this.constraints);
     if (unchanged) {
       // (The log as it is; Select last still picks what the last real step made.)
