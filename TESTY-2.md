@@ -15,7 +15,8 @@ Zadanie: `ZADANIE-TESTY-2.md`. Wynik: `—` (jeszcze nie), `działa`, `poprawion
 | 6 | 269–326 | Opcje narzędzi 3: Modyfikuj, Połącz, Przekształć, Konstrukcja, Swobodna forma, Rysunki | zrobiona: działa 58 | b00dddff |
 | 7 | 327–378 | Szkic 1: każdy wariant narzędzi rysowania i wartości ich kart, Tekst, Spirala, Punkty z listy, Projekt, wymiary (`tests/browser/sketch-07.real.mjs`, spis: `sketch-options-inventory.mjs`) | zrobiona: działa 44, poprawione 8 | b00dddff |
 | 8 | 379–425 | Szkic 2: narzędzia edycji (Odsuń krawędź, Wypełnij wzorem, Zaokrąglenie, Lustro, Przytnij…, Przesuń/obróć, Skaluj, szyki) i karty zaznaczenia (`tests/browser/sketch-08.real.mjs`) | zrobiona: działa 46, poprawione 1 | f493f660 |
-| 9 | 426–446 | Szkic 3: tryby przyciągania OSNAP (każdy z 11 osobno, Wszystkie wł./wył.) i Widok szkicu (`tests/browser/sketch-09.real.mjs`) | zrobiona: działa 21 | (ten commit) |
+| 9 | 426–446 | Szkic 3: tryby przyciągania OSNAP (każdy z 11 osobno, Wszystkie wł./wył.) i Widok szkicu (`tests/browser/sketch-09.real.mjs`) | zrobiona: działa 21 | dd4ed2e9 |
+| 10 | 447–487 | Tryb 2D 1: polecenia rysowania i ich opcje z linii poleceń (okrąg, łuk, prostokąt, wielokąt, splajn, linia konstrukcyjna, chmurka, tekst, kreskowanie, blok/wstaw, pierścień, rowki, spirala, równanie, stożkowa, lista punktów, linia, polilinia, wymiar rzędnych) (`tests/browser/2d-10.real.mjs`) | zrobiona: działa 39, poprawione 2 | (ten commit) |
 
 ## Spis
 
@@ -544,3 +545,55 @@ Pełny przebieg 18.12: 21/21. Przyciąganie odczytane z narzędzia szkicu (punkt
 | 444 | Szkic › Widok – Przyciąganie do siatki biegunowej | działa | Test: rings 10 mm apart, spokes every 30°: near (-8.66, 5) - (-8.66, 5) "Siatka biegunowa"; near (0, 19.6) - (0, 20) "Siatka biegunowa"; off again - (-10, 5) |
 | 445 | Szkic › Grzebień krzywizny | działa | Uwaga: przycisk „Grzebień krzywizny” nie podświetla się, gdy grzebień jest włączony (widać tylko sam grzebień) – DO-ZROBIENIA. Test: a spline: the curvature comb drawn (194 more points of lines in the view) → gone again; the button not lit while on (only the comb shows it is on) |
 | 446 | Szkic › Widok szkicu | działa | Test: the view turned by a right-button drag (elevation 67.65°), Widok szkicu: square to the sketch again (89.99°) |
+
+### Partie 10– – tryb 2D, dogłębnie
+
+Spis: polecenia z `src/draft2d/commands.ts` i `more.ts` i ich opcje (słowa kluczowe pytań, ok. 85 w ok. 30 poleceniach). Jak sprawdzane: każda pozycja na świeżej stronie w trybie 2D; polecenie z wstążki (albo wpisane w linii poleceń), opcja wybrana przyciskiem na pasku pytania, punkty klikane na rysunku, wartości wpisywane z klawiatury; wynik odczytany z rysunku na stronie (SVG: ścieżki, okręgi, `getBBox`), słowa paska pytania sprawdzane na angielski. Kliknięcie w miejscu, które niczego nie łapie, zostawia punkt „próbny” z polami Długość/Kąt – zatwierdza go Enter albo następne kliknięcie (tak też robi test).
+
+#### Partia 10 (447–487)
+
+Pełny przebieg 18.12 (po poprawkach): 41/41; test 2D z pierwszej kolejki (`2d-tools.real.mjs`) 47/47.
+
+| Nr | Co sprawdzone | Wynik | Uwagi |
+|---|---|---|---|
+| 447 | 2D › Okrąg – środek i promień | działa | Test: centre clicked at (0, 0), 25 typed: a circle of radius 25 |
+| 448 | 2D › Okrąg – Średnica | działa | Test: centre, Średnica, 30: radius 15 |
+| 449 | 2D › Okrąg – 2P | działa | Test: 2P, (0, 0) and (20, 0): radius 10 round (10, 0) |
+| 450 | 2D › Okrąg – 3P | działa | Test: 3P through (0, 0), (20, 0), (10, 10): radius 10 round (10, 0) |
+| 451 | 2D › Okrąg – styczny do dwóch obiektów i promień (TTR) | działa | Test: touching the lines y = 0 and x = 0, radius 5: round (5, 5) |
+| 452 | 2D › Łuk – 3 punkty | działa | Test: start (0, 0), through (10, 10), end (20, 0): an arc of radius 10 between them |
+| 453 | 2D › Łuk – Środek | działa | Test: Środek (0, 0), from (10, 0) round to (0, 10): a quarter, 10 × 10 at (5, 5) |
+| 454 | 2D › Łuk – Kąt | działa | Test: Środek (0, 0), from (10, 0), Kąt 180: half round, 20 × 10 at (0, 5) |
+| 455 | 2D › Łuk – od końca linii (styczny) | działa | Test: the line's end at (0, 0) picked, then (10, 10): path (2 points, 1 arcs), 10 × 10 at (5, 5) |
+| 456 | 2D › Prostokąt – dwa narożniki | działa | Test: (0, 0) and (30, 20): 30 × 20 at (15, 10) |
+| 457 | 2D › Prostokąt – Zaokrąglij | działa | Test: Zaokrąglenie 3, then the corners: 4 round corners of radius 3 |
+| 458 | 2D › Prostokąt – Fazuj | działa | Test: Fazowanie 3 × 3: 8 corners' points, the cut at (3, 0)-(0, 3) |
+| 459 | 2D › Prostokąt – Obrót | działa | Test: Obrót 30, then the corners (0, 0) and (30, 20): sides turned 30° (35.98 mm) |
+| 460 | 2D › Prostokąt – od środka | działa | Kliknięty narożnik łapie śledzenie biegunowe (30°) – test wpisuje go w linii poleceń. Test: centre (0, 0) clicked, corner 15,10 typed on the command line: 30 × 20 at (0, 0) |
+| 461 | 2D › Prostokąt – 3 punkty | działa | Test: (0, 0), (20, 0) one side, (20, 10) the far side: 20 × 10 at (10, 5) |
+| 462 | 2D › Wielokąt – Wpisany | działa | Test: 6 sides, centre (0, 0), 10 to a corner (wpisany, as it asks first): corners 10 from the centre |
+| 463 | 2D › Wielokąt – Opisany | działa | Test: 6 sides, Opisany, 10: sides 10 from the centre, corners 11.55 out |
+| 464 | 2D › Splajn – Zamknij | działa | Test: four points, Zamknij: a closed spline - back to its start (path (13 points)) |
+| 465 | 2D › Splajn – Cofnij | działa | Test: (0, 0), (0, 40), (40, 40), (40, 0), Cofnij - (40, 0) taken back -, (80, 40), (80, 0), Enter: on through (80, 40) to (80, 0), not (40, 0) |
+| 466 | 2D › Linia konstrukcyjna – Poziomo, Pionowo, Kąt, przez punkty | działa | Test: Poziomo through (0, 5): 0°; Pionowo through (5, 0): 90°; Kąt 30: 30°; through (0, 0) and (10, 10): 45° |
+| 467 | 2D › Chmurka – prostokątna (jak przychodzi) | działa | Test: two corners: a cloud of 20 arcs, 30 × 20 at (15, 10) |
+| 468 | 2D › Chmurka – Wielokątna | działa | Test: Wielobok, three corners, Enter: a cloud of 16 arcs, 30 × 20 at (15, 10) |
+| 469 | 2D › Chmurka – Odręczna | działa | Test: Odręcznie, the pointer moved round: a cloud of 14 arcs, 25 × 25 at (12.5, 12.5) |
+| 470 | 2D › Chmurka – Okrąg | działa | Test: Okrąg, centre (0, 0), 15 out: a round cloud, 29.8 × 29.9 at (0.1, 0) |
+| 471 | 2D › Chmurka – Obiekt (zachowaj: Tak, Nie) | działa | Test: a rectangle picked, Obiekt: Tak - the cloud beside it (1 → 2 objects); Nie - the rectangle made a cloud (3 → 3) |
+| 472 | 2D › Chmurka – Długość łuku | działa | Test: the same 30 × 20 cloud: 20 arcs as it comes, 14 with Długość łuku 8 |
+| 473 | 2D › Chmurka – Odwrócona | działa | Test: the same corners: as it comes 30 × 20 at (15, 10) (the arcs inside); Odwrócona 32 × 22 at (55, 10) (the arcs out past the corners) |
+| 474 | 2D › Tekst – Wyrównaj, Wysokość, Obrót | poprawione | Błąd: pytanie Tekstu pokazywało wyrównanie po angielsku – „Punkt początkowy (left, 2.5)”; teraz „(do lewej, 2.5)”, „(do środka…)”, „(do prawej…)” (`pl.json`). Test: Wyrównaj Do lewej / Środek / Do prawej: anchored start / middle / end; Wysokość 7: font 7; Obrót 90: translate(0 40) scale(1 -1) rotate(-90) |
+| 475 | 2D › Kreskowanie – Wzór (każdy) | działa | Test: inside a 30 × 20 rectangle: Pełne (21 chars of path, filled); Ansi31 (212 chars of path); Ansi32 (151 chars of path); Ansi37 (442 chars of path); Krzyżowe (133 chars of path); Kropki (792 chars of path); Cegła (191 chars of path); Plaster miodu (918 chars of path); Ziemia (198 chars of path); Stal (230 chars of path) |
+| 476 | 2D › Kreskowanie – Skala, Kąt | działa | Test: Ansi31 in a 30 × 20 rectangle: 11 lines; Skala 2: 6; Kąt 45: 5 at another slope |
+| 477 | 2D › Kreskowanie – Obiekty | działa | Test: Obiekty, the circle picked: hatched inside it, 19.9 × 19.9 at (0, 0) |
+| 478 | 2D › Blok i Wstaw – Skala, Obrót | działa | Test: a 10 × 5 rectangle made block B1; Wstaw B1, Skala 2, Obrót 90, at (50, 50): 10 × 20 at (45, 60) |
+| 483 | 2D › Blok – co z wybranymi obiektami (zamień w blok, zostaw, usuń) | działa | Test: Zamień je w blok: 1 → 1 objects; Zostaw je: 1 → 1 objects; Usuń je: 1 → 0 objects |
+| 484 | 2D › Linia – Zamknij, Cofnij | działa | Uwaga: „Zamknij” pojawia się dopiero, gdy dwa odcinki są zatwierdzone – zaraz po trzecim kliknięciu (punkt próbny) go nie ma; trójkąt zamyka się kliknięciem w pierwszy punkt (DO-ZROBIENIA). Cofnij – jak w 486. Test: four points, Zamknij: 4 lines, the last back to (0, 0) (right after the third point it is not offered yet - see DO-ZROBIENIA); (60, 0), (100, 0), (100, 40), Cofnij: only (100, 40) taken back - (60, 0)-(100, 0) kept -, on to (60, 40) instead |
+| 485 | 2D › Polilinia – Łuk, Linia, Szerokość, Zamknij | działa | Test: (0, 0), (40, 0), Łuk to (40, 40) - a half round out to x 60 -, Linia to (0, 40), Szerokość 2, Zamknij: one closed polyline, 1 arc, drawn 2 wide |
+| 486 | 2D › Polilinia – Cofnij | poprawione | Błąd: Cofnij zaraz po kliknięciu punktu (który zostaje próbny, z polami Długość/Kąt) zabierało dwa punkty – ten kliknięty i poprzedni; teraz tylko kliknięty. `src/draft2d/workspace.ts`. Test: (0, 0), (40, 0), (40, 40), Cofnij, (0, 40): only (40, 40) taken back - (0, 0), (40, 0), (0, 40) |
+| 487 | 2D › Wymiar rzędnych – Początek układu | działa | Test: the point (30, 20): as it comes "20"; Początek układu moved to (10, 10): "10" |
+| 479 | 2D › Pierścień – średnice | działa | Test: inside 10, outside 20, at (0, 0): a ring through radius 7.5 (its wall 5 wide; stroke 5) |
+| 480 | 2D › Rowek – środki i szerokość, całkowity, od środka, łukowy | działa | Test: centres 30 apart, 10 wide: 40 × 10 at (15, 0); overall 40: 40 × 10 at (20, 20); from the middle: 40 × 10 at (0, 40); along an arc of radius 20, 6 wide: 26 × 26 at (10, -30) |
+| 481 | 2D › Spirala, Równanie, Stożkowa | działa | Test: spiral from 2 mm, 3 mm a turn, 3 turns: 20.51 × 19.02 at (0.74, -0.75); x = 10 cos t, y = 5 sin t, its 0,0 put at (40, 0): 20 × 10 at (40, 0); conic, Rho 0.5: 20 × 5 at (10, -37.5) |
+| 482 | 2D › Punkty z listy – Punkty, Polilinia, Splajn | działa | Test: Punkty: path (4 points); path (4 points); path (4 points); Polilinia: path (3 points); Splajn: path (7 points) |

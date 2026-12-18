@@ -8378,5 +8378,13 @@
  "Text along a curve: its side of the curve is named so - it read as a polygon's side.": "Tekst wzdłuż krzywej: strona krzywej jest tak nazwana - brzmiała jak bok wielokąta.",
  "Fill pattern": "Wzór",
  "Knurl pattern": "Wzór",
- "Sketch › Fill Pattern and Create › Knurl: their pattern is called Pattern (Wzór) - it read as the copies' pattern (Szyk).": "Szkic › Wypełnij wzorem i Utwórz › Radełkowanie: ich wybór nazywa się Wzór - brzmiał jak szyk kopii (Szyk)."
+ "Sketch › Fill Pattern and Create › Knurl: their pattern is called Pattern (Wzór) - it read as the copies' pattern (Szyk).": "Szkic › Wypełnij wzorem i Utwórz › Radełkowanie: ich wybór nazywa się Wzór - brzmiał jak szyk kopii (Szyk).",
+ "left, {0}": "do lewej, {0}",
+ "center, {0}": "do środka, {0}",
+ "right, {0}": "do prawej, {0}",
+ "left, {0}, {1}°": "do lewej, {0}, {1}°",
+ "center, {0}, {1}°": "do środka, {0}, {1}°",
+ "right, {0}, {1}°": "do prawej, {0}, {1}°",
+ "2D › Text: its alignment in the question (left, centre, right) is said in your language.": "2D › Tekst: wyrównanie w pytaniu (do lewej, do środka, do prawej) jest podane po polsku.",
+ "2D › Undo right after a point clicked (its size boxes still open): only that point is taken back - the point before it went too.": "2D › Cofnij zaraz po kliknięciu punktu (gdy przy nim są jeszcze pola wymiaru): cofa tylko ten punkt - znikał też punkt przed nim."
 }
