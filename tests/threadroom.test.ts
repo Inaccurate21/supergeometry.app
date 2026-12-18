@@ -1,0 +1,118 @@
+// Run: npx tsx tests/threadroom.test.ts
+// The Thread tool's Clearance: the round face is turned down (a hole bored out) by it first, so a printed bolt
+// turns in a printed nut. (A bolt and a nut threaded here at the same size touched all along their threads.)
+import { after, bodies, block, check, cylinder, done, health, near, volume } from "./kit";
+import { getOC, type Shape3D } from "replicad";
+import type { Feature } from "../src/doc/types";
+
+const oc = getOC();
+const gap = (a: Shape3D, b: Shape3D) => {
+  const d = new oc.BRepExtrema_DistShapeShape(a.wrapped, b.wrapped);
+  try {
+    return d.IsDone() ? d.Value() : -1;
+  } finally {
+    d.delete();
+  }
+};
+const B = (id: string) => bodies().get(id) as Shape3D;
+const overlap = (a: Shape3D, b: Shape3D) => {
+  try {
+    return Math.abs(volume(a.clone().intersect(b.clone()) as Shape3D));
+  } catch {
+    return -1;
+  }
+};
+
+// An M10 bolt (r 5, 24 long) and a nut: a block 24 x 24 x 8 with a tap-size hole (r 4.25) round the bolt's middle.
+// (The nut starts five and a half turns up the bolt: its ridges lie in the bolt's grooves, as a nut screwed on.)
+const Z = Number(process.env.NUTZ ?? 2.25);
+const bolt = cylinder("bolt", 5, 24, 15, 15, -6);
+const nut = block("nut", 24, 24, 8, [3, 3, Z]);
+const pin = cylinder("pin", 4.25, 8, 15, 15, Z);
+const bore: Feature = { id: "bore", name: "Subtract", type: "boolean", op: "subtract", target: "nut", tools: ["pin"] } as Feature;
+const base = [...bolt, ...nut, ...pin, bore];
+const r0 = await after(base);
+const round = (body: string) => r0.r.bodies.find((b) => b.id === body)!.faces.find((f) => f.type === "CYLINDRE")!;
+const thread = (id: string, body: string, extra: object = {}): Feature => {
+  const f = round(body);
+  return { id, name: "Thread", type: "thread", face: { body, center: f.center, normal: f.normal, area: f.area }, pitch: 1.5, ...extra } as Feature;
+};
+
+let r = await after([...base, thread("tb", "bolt"), thread("tn", "nut")]);
+const vBolt = volume(B("bolt"));
+const vNut = volume(B("nut"));
+const g0 = gap(B("bolt"), B("nut"));
+check("no clearance: the bolt and the nut touch along their threads", !r.errors.length && g0 < 1e-3, `gap ${g0.toFixed(5)} ${r.errors.join("; ")}`);
+
+r = await after([...base, thread("tb", "bolt", { clearance: 0 }), thread("tn", "nut", { clearance: 0 })]);
+check("a clearance of 0 is no clearance", !r.errors.length && near(volume(B("bolt")), vBolt, 1e-9) && near(volume(B("nut")), vNut, 1e-9));
+
+for (const c of [0.1, 0.2, 0.4]) {
+  r = await after([...base, thread("tb", "bolt", { clearance: c }), thread("tn", "nut")]);
+  let ok = !r.errors.length && health(B("bolt")).healthy;
+  let g = ok ? gap(B("bolt"), B("nut")) : -1;
+  // Turned down by c: crests and roots stand c off, the sloping sides half of it (they lie at 30 degrees).
+  check(`the bolt with clearance ${c}: sound, smaller, and ${c / 2} off the nut at its nearest`, ok && volume(B("bolt")) < vBolt && near(g, c / 2, c * 0.06) && near(overlap(B("bolt"), B("nut")), 0, 1e-6), `gap ${g.toFixed(4)} vol ${ok ? volume(B("bolt")).toFixed(2) : "-"} ${r.errors.join("; ")}`);
+  r = await after([...base, thread("tb", "bolt"), thread("tn", "nut", { clearance: c })]);
+  ok = !r.errors.length && health(B("nut")).healthy;
+  g = ok ? gap(B("bolt"), B("nut")) : -1;
+  check(`the nut with clearance ${c}: sound, its hole bigger, and ${c / 2} off the bolt at its nearest`, ok && volume(B("nut")) < vNut && near(g, c / 2, c * 0.06), `gap ${g.toFixed(4)} ${r.errors.join("; ")}`);
+}
+r = await after([...base, thread("tb", "bolt", { clearance: 0.2 }), thread("tn", "nut", { clearance: 0.2 })]);
+{
+  const ok = !r.errors.length && health(B("bolt")).healthy && health(B("nut")).healthy;
+  const g = ok ? gap(B("bolt"), B("nut")) : -1;
+  check("both with clearance 0.2: 0.2 apart at their nearest", ok && near(g, 0.2, 0.012), `gap ${g.toFixed(4)} ${r.errors.join("; ")}`);
+}
+// The turned-down size is what the bolt measures: across its crests 10 less twice the clearance.
+{
+  r = await after([...base, thread("tb", "bolt", { clearance: 0.25 })]);
+  const bb = B("bolt").boundingBox.bounds;
+  check("the bolt measures 9.5 across with clearance 0.25", !r.errors.length && near(bb[1][0] - bb[0][0], 9.5, 2e-3), `${(bb[1][0] - bb[0][0]).toFixed(4)}`);
+}
+// A bolt with a head: only the shank under the head is turned down.
+{
+  const head = cylinder("head", 9, 6, 15, 15, 18);
+  const join: Feature = { id: "j", name: "Union", type: "boolean", op: "union", target: "bolt", tools: ["head"] } as Feature;
+  const hb = [...bolt, ...head, join];
+  const rr0 = await after(hb);
+  const shank = rr0.r.bodies.find((b) => b.id === "bolt")!.faces.find((f) => f.type === "CYLINDRE" && Math.abs((f.round?.r ?? 0) - 5) < 1e-6)!;
+  const plain: Feature = { id: "thr", name: "Thread", type: "thread", face: { body: "bolt", center: shank.center, normal: shank.normal, area: shank.area }, pitch: 1.5 } as Feature;
+  await after([...hb, plain]);
+  const v = volume(B("bolt"));
+  const rr = await after([...hb, { ...plain, clearance: 0.2 } as Feature]);
+  const ok = !rr.errors.length && health(B("bolt")).healthy;
+  const bb = ok ? B("bolt").boundingBox.bounds : null;
+  // The ring taken: pi (25 - 4.8^2) x 24 = 147.8, less what the thread's grooves no longer hold.
+  check("a headed bolt, clearance 0.2: sound, the head as it was, about a ring's worth smaller", ok && near(bb![1][0] - bb![0][0], 18, 1e-3) && v - volume(B("bolt")) > 100 && v - volume(B("bolt")) < 160, `${rr.errors.join("; ")} took ${ok ? (v - volume(B("bolt"))).toFixed(1) : "-"}`);
+  // A block cut round it with a clearance of its own: the hole stands that off the bolt as it is now.
+  const tall = block("blk", 30, 30, 22);
+  const cut: Feature = { id: "cut", name: "Subtract", type: "boolean", op: "subtract", target: "blk", tools: ["bolt"], keepTools: true, clearance: 0.2 } as Feature;
+  const r2 = await after([...tall, ...hb, { ...plain, clearance: 0.2 } as Feature, cut]);
+  const ok2 = !r2.errors.length && !!B("blk");
+  check("a block subtracted round that bolt with clearance 0.2: cut 0.2 off it, or said why in plain words", ok2 ? health(B("blk")).healthy && near(gap(B("blk"), B("bolt")), 0.2, 0.012) : /clear|smaller|thread/i.test(r2.errors.join()), `${r2.errors.join("; ")} gap ${ok2 ? gap(B("blk"), B("bolt")).toFixed(4) : "-"}`);
+}
+// A blind hole: bored out along its wall only, its bottom where it was.
+{
+  const blk = block("blk", 30, 30, 20);
+  const p2 = cylinder("p2", 4.25, 12, 15, 15, 8);
+  const b2: Feature = { id: "b2", name: "Subtract", type: "boolean", op: "subtract", target: "blk", tools: ["p2"] } as Feature;
+  const q0 = await after([...blk, ...p2, b2]);
+  const wall = q0.r.bodies.find((b) => b.id === "blk")!.faces.find((f) => f.type === "CYLINDRE")!;
+  const th: Feature = { id: "t", name: "Thread", type: "thread", face: { body: "blk", center: wall.center, normal: wall.normal, area: wall.area }, pitch: 1.5 } as Feature;
+  await after([...blk, ...p2, b2, th]);
+  const v = volume(B("blk"));
+  const q = await after([...blk, ...p2, b2, { ...th, clearance: 0.2 } as Feature]);
+  const ok = !q.errors.length && health(B("blk")).healthy;
+  // The ring bored: pi (4.45^2 - 4.25^2) x 12 = 65.6.
+  check("a blind hole, clearance 0.2: sound, about a ring's worth bigger", ok && v - volume(B("blk")) > 45 && v - volume(B("blk")) < 72, `${q.errors.join("; ")} took ${ok ? (v - volume(B("blk"))).toFixed(1) : "-"}`);
+}
+// Wrong values say so.
+r = await after([...base, thread("tb", "bolt", { clearance: -0.1 })]);
+check("a clearance below 0 is refused in plain words", /clearance cannot be less than 0/.test(r.errors.join()), r.errors.join("; "));
+r = await after([...base, thread("tb", "bolt", { clearance: 5 })]);
+check("a clearance as big as the rod is refused in plain words", /clearance is more than the rod is thick/.test(r.errors.join()), r.errors.join("; "));
+r = await after([...base, thread("tb", "bolt", { clearance: 0.2, starts: 2, left: true })]);
+check("two starts, left-hand, clearance 0.2: sound", !r.errors.length && health(B("bolt")).healthy, r.errors.join("; "));
+
+done();

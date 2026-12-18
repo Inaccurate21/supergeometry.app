@@ -454,6 +454,11 @@ sketch. A sketch stays in view until every region of it is used.
   gets an outside thread, a hole at the tap-drill size an inside one. The
   pitch starts at the ISO coarse pitch (the line says what it makes, e.g.
   M10 × 1.5); left-hand as an option; free ends get a 45° lead-in.
+  **Clearance** makes room for a printed fit: the round face is turned down
+  by it first (a hole bored out), so the thread is that much smaller all
+  round and a bolt and a nut both threaded here turn on each other. 0.1 to
+  0.2 mm on each suits most printers; the next thread starts with the
+  clearance typed last.
 - **Repair Body** - fixes an imported or broken body (gaps, bad faces,
   slivers, inside-out) without changing its shape or size.
 - **Thicken** (Modify, or a face or an open surface picked) - a surface given a

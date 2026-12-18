@@ -843,6 +843,11 @@ export interface ThreadFeature extends FeatureBase {
    * then moves a nut `starts` pitches along - a jar's lid, on in a quarter turn.
    */
   starts?: number;
+  /**
+   * Room for a printed fit (missing: 0): the round face is first turned down by this much (a hole: bored out), and
+   * the thread cut on that. The thread is that much smaller all round, a hole's that much bigger.
+   */
+  clearance?: number;
   /** The face as it was picked (for the panel when editing: the face itself is threaded by then). */
   round?: { r: number; hole: boolean };
 }

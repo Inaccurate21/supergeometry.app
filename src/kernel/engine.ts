@@ -523,7 +523,7 @@ const NUMBER_NAMES: Record<string, string> = {
   "lip.width": "width", "lip.height": "height", "lip.clearance": "clearance",
   "rib.thickness": "thickness", "rib.height": "height",
   "connect.bulge": "bulge", "connect.size": "size",
-  "thread.pitch": "pitch", "thread.starts": "number of starts",
+  "thread.pitch": "pitch", "thread.starts": "number of starts", "thread.clearance": "clearance",
   "wrap.height": "height",
   "revolve.angle": "angle", "revolve.travel": "travel",
   "sweep.scale": "end size", "sweep.twist": "twist",
@@ -4308,8 +4308,12 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         if (f.starts > 8) editNotes.push(`A thread has at most 8 starts, so 8 were used (${f.starts} were asked for).`);
         if (f.starts < 1) editNotes.push(`A thread needs at least 1 start, so 1 was used (${f.starts} was asked for).`);
       }
-      const body = need(bodies, f.face.body);
-      const face = threadTarget(body, f);
+      let body = need(bodies, f.face.body);
+      let face = threadTarget(body, f);
+      // Room for a printed fit: the face turned down (a hole bored out) first, the thread cut on that.
+      const room = typeof f.clearance === "number" ? f.clearance : 0;
+      if (!(room >= 0) || !Number.isFinite(room)) throw new Error("The clearance cannot be less than 0");
+      if (room > 0) ({ body, face } = threadRoom(body, face, room));
       const cy = cylinderOf(face);
       // (How it was cut is kept by its step: a clearance round the body is the same thread cut on the body grown -
       // see grownThreaded.)
@@ -4319,7 +4323,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         for (const e of face.edges) for (const k of [0, 0.25, 0.5, 0.75, 1]) ts.push(dot(sub(e.pointAt(k).toTuple() as Vec3, cy.c), a));
         const used: { phase?: number } = {};
         // (`whole`: the face goes all the way round, all along - see beforeThreads.)
-        const whole = trueArea(face) > 2 * Math.PI * cy.r * (Math.max(...ts) - Math.min(...ts)) * (1 - 1e-4);
+        // (With room made first, the body the step was given is not the one the thread was cut on: its grooves are
+        // filled in the long way when a Subtract grows it.)
+        const whole = !room && trueArea(face) > 2 * Math.PI * cy.r * (Math.max(...ts) - Math.min(...ts)) * (1 - 1e-4);
         const made = threadFace(body, face, f.pitch, !!f.left, undefined, used, threadStarts(f.starts));
         threadsCut.set(f.id, { body: f.face.body, c: cy.c, a, r: cy.r, inside: cy.s < 0, pitch: f.pitch, left: !!f.left, t0: Math.min(...ts), t1: Math.max(...ts), phase: used.phase, starts: threadStarts(f.starts), step: f.id, whole });
         bodies.set(f.face.body, made);
@@ -6142,6 +6148,57 @@ function threadTarget(body: Shape3D, f: Extract<Feature, { type: "thread" }>): F
  * a ridge) is the reliable way: a ridge only just overlapping its core can
  * come out of OpenCascade wrong without a word.
  */
+/**
+ * A round face made ready for a thread with room round it: a shank turned down by `by` along the face's length, a
+ * hole bored out by it. Gives the body and its new round face.
+ */
+function threadRoom(body: Shape3D, face: Face, by: number): { body: Shape3D; face: Face } {
+  const cy = face.geomType === "CYLINDRE" ? cylinderOf(face) : null;
+  if (!cy) throw new Error("Threads go on round faces (a shank or a hole)");
+  const inside = cy.s < 0;
+  const a = norm(cy.a);
+  const ts: number[] = [];
+  for (const e of face.edges) for (const k of [0, 0.25, 0.5, 0.75, 1]) ts.push(dot(sub(e.pointAt(k).toTuple() as Vec3, cy.c), a));
+  const t0 = Math.min(...ts);
+  const t1 = Math.max(...ts);
+  const h = t1 - t0;
+  const want = cy.r + (inside ? by : -by);
+  if (!(h > 0)) throw new Error("Threads go on round faces (a shank or a hole)");
+  if (!inside && !(want > cy.r * 0.05)) throw new Error("That clearance is more than the rod is thick");
+  const from = add(cy.c, scale(a, t0));
+  const rod = (r: number) => makeCylinder(r, h, from, a) as Shape3D;
+  const whole = trueArea(face) > 2 * Math.PI * cy.r * h * (1 - 1e-4);
+  // A shank: a ring from the new size out past the face (the face's own size, where the body may stand over it).
+  const tools: (() => Shape3D)[] = inside
+    ? [() => rod(want)]
+    : [...(whole ? [() => rod(cy.r + Math.max(by, 0.05)).cut(rod(want)) as Shape3D] : []), () => rod(cy.r).cut(rod(want)) as Shape3D];
+  const v0 = Math.abs(volumeOf(body));
+  const most = Math.PI * Math.abs(want * want - cy.r * cy.r) * h;
+  for (const tool of tools) {
+    try {
+      const res = body.cut(tool()) as Shape3D;
+      const took = v0 - Math.abs(volumeOf(res));
+      // It takes the ring and no more (more: the body stood over the face there).
+      if (!(took > 0) || took > most * (1 + 1e-6) + v0 * 1e-9) continue;
+      const got = res.faces.find((g) => {
+        if (g.geomType !== "CYLINDRE") return false;
+        const c2 = cylinderOf(g);
+        if (!c2 || c2.s < 0 !== inside || Math.abs(c2.r - want) > 1e-6 * Math.max(1, want)) return false;
+        if (Math.abs(dot(norm(c2.a), a)) < 1 - 1e-9) return false;
+        const d = sub(c2.c, cy.c);
+        if (len(sub(d, scale(a, dot(d, a)))) > 1e-6 * Math.max(1, want)) return false;
+        const along: number[] = [];
+        for (const e of g.edges) for (const k of [0, 0.5, 1]) along.push(dot(sub(e.pointAt(k).toTuple() as Vec3, cy.c), a));
+        return Math.min(...along) < t1 - h * 1e-6 && Math.max(...along) > t0 + h * 1e-6;
+      });
+      if (got) return { body: res, face: got };
+    } catch (err) {
+      if (isFault(err)) throw err;
+    }
+  }
+  throw new Error("Room for the thread couldn't be made on this face - try a smaller clearance, or none");
+}
+
 /** A thread's starts as a whole number from 1 to 8 (missing, or nonsense: 1). */
 const threadStarts = (n: number | undefined): number => (Number.isFinite(n) ? Math.max(1, Math.min(8, Math.round(n!))) : 1);
 
