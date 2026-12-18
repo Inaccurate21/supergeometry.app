@@ -4,6 +4,7 @@
 // the copy, a band along the rim was up to 0.7 mm off the wall it stood on between the points, and pulled up as Join
 // it only just overlapped the body: the join was refused.
 import { arrangement, regionRef } from "../src/sketch/regions";
+import { entityPolylines } from "../src/sketch/curves";
 import { after, bodies, check, done, health, sketch, XY } from "./kit";
 import { measureArea, measureVolume } from "../src/kernel/ocFree";
 import type { Shape3D } from "replicad";
@@ -136,6 +137,25 @@ for (const d of [0.3, 1]) {
     const h = B("V") && health(B("V"));
     check(`a piece of ${p.area.toFixed(0)} mm2 cut off by a line, turned 120 degrees about it: built, sound, its size`, !rv.errors.length && !!h?.healthy && rel(vol("V"), want) < 2e-3, `${rv.errors.map((e) => e.message)} ${vol("V")} want ${want}`);
   }
+}
+
+// The whole face swept round a bend tighter than it reaches from its middle: said, as for a shape drawn whole. (Made
+// from the face's one curved edge, nine points along it missed its far end, and nothing was said.)
+{
+  const s4 = on("s4", [], 5);
+  const r = await after([s0, body, s4]);
+  const whole = arrangement(r.r.sketchBoundaries["s4"] ?? []).regions.map(regionRef);
+  const [cx, cy] = [top.center[0], top.center[1]];
+  const path = sketch("pp", { origin: [0, cy, 0], xDir: [1, 0, 0], normal: [0, -1, 0] }, [{ id: "pl", kind: "arc", a: [cx, 6], m: [cx + 30 - 30 * Math.SQRT1_2, 6 + 30 * Math.SQRT1_2], b: [cx + 30, 36] } as SketchEntity]);
+  const said: boolean[] = [];
+  for (const gen of [5, 4]) {
+    const rw = await after([s0, body, s4, path, { id: "W", name: "W", type: "sweep", source: { kind: "profile", sketch: "s4", regions: whole }, path: { kind: "sketch", sketch: "pp", entities: ["pl"] }, mode: "new", gen } as Feature]);
+    said.push((rw.r.notes ?? []).some((n) => /folds over itself inside that bend/.test(n.message)));
+  }
+  // (How far the face reaches from its middle, from the sketch's copy of its outline: past the bend's 30.)
+  const pts = (r.r.sketchBoundaries["s4"] ?? []).flatMap((e) => entityPolylines(e).flat());
+  const reach = Math.max(...pts.map((q) => Math.hypot(q[0] - cx, q[1] - cy)));
+  check("the face swept round a bend tighter than it reaches: the fold is said", reach > 30.6 && said[0], `reach ${reach}, said at 5 and 4: ${said}`);
 }
 
 done();

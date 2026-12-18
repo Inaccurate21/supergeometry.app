@@ -2347,7 +2347,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         const reach = Math.max(0, ...sourceFaces(f.source, ctx).map(({ face }) => {
           const c = face.center.toTuple() as Vec3;
           let far = 0;
-          for (const e of face.edges) for (let i = 0; i <= 8; i++) far = Math.max(far, dist(e.pointAt(i / 8).toTuple() as Vec3, c));
+          // (A shape on a face made from one curved edge of the face, from version 5 on, is a single edge all round:
+          // nine points along it missed its far end, and the fold went unsaid. Sixty-five from version 5.)
+          const n = genOf(f) >= 5 ? 64 : 8;
+          for (const e of face.edges) for (let i = 0; i <= n; i++) far = Math.max(far, dist(e.pointAt(i / n).toTuple() as Vec3, c));
           return far;
         })) * Math.max(1, k);
         const mm = (v: number) => String(Math.round(v * 10) / 10);
@@ -2364,9 +2367,11 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         const sideReach = !flat ? reach : Math.max(0, ...sourceFaces(f.source, ctx).map(({ face }) => {
           const c = face.center.toTuple() as Vec3;
           let far = 0;
+          // (As above: more points along a single edge all round, from version 5.)
+          const n = genOf(f) >= 5 ? 64 : 8;
           for (const e of face.edges)
-            for (let i = 0; i <= 8; i++) {
-              const v = sub(e.pointAt(i / 8).toTuple() as Vec3, c);
+            for (let i = 0; i <= n; i++) {
+              const v = sub(e.pointAt(i / n).toTuple() as Vec3, c);
               far = Math.max(far, len(sub(v, scale(flat, dot(v, flat)))));
             }
           return far;
