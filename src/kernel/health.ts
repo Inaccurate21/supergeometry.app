@@ -1,6 +1,7 @@
 // Health checks for solids, shared by the engine's edit guard and the repair tool.
 
-import { HASH_CODE_MAX, cast, getOC, measureArea, type AnyShape, type Edge, type Shape3D } from "replicad";
+import { HASH_CODE_MAX, cast, getOC, type AnyShape, type Edge, type Shape3D } from "replicad";
+import { plainArea as measureArea } from "./ocFree";
 import { meshFaces, meshOff } from "./meshing";
 
 /** OpenCascade's own check (self-crossing faces, bad edges…). */

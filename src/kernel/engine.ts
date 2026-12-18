@@ -29,7 +29,6 @@ import {
   cast,
   makePolygon,
   makeSolid as weldSolid,
-  measureArea,
   measureDistanceBetween,
   ProjectionCamera,
   revolution,
@@ -72,7 +71,7 @@ import { applyPlan, boundaryEdges, cachedPlan, cageParts, deleteFaces, facePiece
 import { useSafeBooleans, withoutInternals } from "./safeBooleans";
 import { useReleases } from "./release";
 import { keepVersions } from "./pastVersions";
-import { areaProperties, boxByFaces, measureArea as trueArea, measureVolume, normalOnEdge, quickVolume, quickVolumeSummed, roughVolume, surfaceAt, volumeProperties } from "./ocFree";
+import { areaProperties, boxByFaces, measureArea as trueArea, measureVolume, normalOnEdge, plainArea as measureArea, quickVolume, quickVolumeSummed, roughVolume, surfaceAt, volumeProperties } from "./ocFree";
 import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceMesh } from "./meshing";
 import { loftInLine } from "./loftAlign";
 import { hasCurveOn, hasPointEdgeIn, mendFlatFaces, plainCopies, shapesMended } from "./health";

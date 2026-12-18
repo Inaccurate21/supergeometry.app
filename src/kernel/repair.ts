@@ -6,8 +6,8 @@
 // open edges, hair-thin faces dropped and their slot closed, faces split on
 // one surface merged, skins made solid, inside-out solids turned round.
 
-import { assembleWire, cast, getOC, makeCompound, makeFace, makeLine, makeThreePointArc, measureArea, type Shape3D, type Wire } from "replicad";
-import { measureVolume, quickVolume } from "./ocFree";
+import { assembleWire, cast, getOC, makeCompound, makeFace, makeLine, makeThreePointArc, type Shape3D, type Wire } from "replicad";
+import { measureVolume, plainArea as measureArea, quickVolume } from "./ocFree";
 import { unify } from "./faceEdit";
 import { deepCopy, hairThin, meshVolume, openEdges, pinchedEdges, shapeValid, subShapes } from "./health";
 

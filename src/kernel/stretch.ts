@@ -7,11 +7,11 @@
 // (a circle becomes an ellipse, a cylinder an elliptic one). Then the faces
 // are sewn back into a solid.
 
-import { cast, getOC, makeCompound, measureArea, type Shape3D } from "replicad";
+import { cast, getOC, makeCompound, type Shape3D } from "replicad";
 import type { Vec3 } from "../doc/types";
 import { healthOf, isHealthy, repairShape } from "./repair";
 import { hasCurveOn } from "./health";
-import { measureVolume } from "./ocFree";
+import { measureVolume, plainArea as measureArea } from "./ocFree";
 import { cubicKnots, interpolateGrid } from "../freeform/bspline";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */

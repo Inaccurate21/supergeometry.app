@@ -1,7 +1,8 @@
 // The shapes of the enclosure tools: a screw boss, a rib, a lip and its groove, a snap hook and its slot.
 // Each takes the body as it is and gives it back with the detail added (or cut): the engine says where.
 
-import { basicFaceExtrusion, cast, getOC, makeCylinder, makeFace, makePolygon, makeVertex, measureArea, measureVolume, Vector, type Face, type Shape3D, type Wire } from "replicad";
+import { plainArea as measureArea, plainVolume as measureVolume } from "./ocFree";
+import { basicFaceExtrusion, cast, getOC, makeCylinder, makeFace, makePolygon, makeVertex, Vector, type Face, type Shape3D, type Wire } from "replicad";
 import { since, type BossFeature, type LipFeature, type RibFeature, type SnapFeature, type Vec3 } from "../doc/types";
 import { add, cross, dist, dot, norm, scale, sub, xDirFor } from "../geom";
 import { subShapes } from "./health";

@@ -12,7 +12,8 @@
 // corner of that face, and put together again with the face left in its two halves. Neither half goes all the way
 // round, so neither has a seam: the line where the seam was is plain face. Every other face cut on the way is made
 // whole again. The same shape, to the kernel's own measure; taken only if it comes out sound and the same volume.
-import { basicFaceExtrusion, cast, getOC, makePolygon, makeSolid, makeVertex, measureVolume, Vector, type Edge, type Face, type Shape3D } from "replicad";
+import { plainVolume as measureVolume } from "./ocFree";
+import { basicFaceExtrusion, cast, getOC, makePolygon, makeSolid, makeVertex, Vector, type Edge, type Face, type Shape3D } from "replicad";
 import { openEdges, shapeValid, subShapes } from "./health";
 import { sizeOf } from "./faceEdit";
 import type { Vec3 } from "../doc/types";

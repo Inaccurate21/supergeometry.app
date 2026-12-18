@@ -787,6 +787,32 @@ export function measureArea(s: Measurable): number {
 }
 
 /**
+ * replicad's area and volume, the very same numbers (each face at the kernel's plain fineness), the kernel's measure
+ * deleted as soon as it is read. replicad's left it for JS to delete whenever it got round to it: one a face, where a
+ * body's faces are measured one by one (looking for slivers), thousands in a step.
+ */
+export function plainArea(s: Measurable): number {
+  const oc = getOC();
+  const p = new oc.GProp_GProps();
+  try {
+    oc.BRepGProp.SurfaceProperties(s.wrapped, p, false, false);
+    return p.Mass();
+  } finally {
+    p.delete();
+  }
+}
+export function plainVolume(s: Measurable): number {
+  const oc = getOC();
+  const p = new oc.GProp_GProps();
+  try {
+    oc.BRepGProp.VolumeProperties(s.wrapped, p, false, false, false);
+    return p.Mass();
+  } finally {
+    p.delete();
+  }
+}
+
+/**
  * A face's area and its middle (centre of area), measured once - at the plain fineness (for showing, not for checks).
  * (A flat face with spline edges integrated here: OpenCascade's plain measure of one is up to 0.2 % off, see splineFlat.)
  */
