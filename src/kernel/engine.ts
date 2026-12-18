@@ -14140,9 +14140,40 @@ function crossesItselfNow(result: Shape3D, body: Shape3D, edges: Edge[], r: numb
     for (const o of near) {
       if (o.fc === m.fc || (made.includes(o) && made.indexOf(o) < made.indexOf(m))) continue;
       if (!overlap(m.box, o.box) || shareCorner(m.fc, o.fc)) continue;
+      // (Two plain faces - flat, round, coned, a ball's or a ring's - whose section is empty don't meet: not measured.
+      // The kernel's distance between two such faces took 10 to 25 ms, and a bevel round a cable reel's rims asked it
+      // for 50 pairs of round faces 7 mm apart whose boxes overlap - 0.6 s for a bevel that had taken 0.03. Their
+      // section takes half a millisecond. Between spline faces the section is the slower: they are measured.)
+      if (analyticFace(m.fc) && analyticFace(o.fc) && !facesMeet(m.fc, o.fc)) continue;
       if (distanceBetween(m.fc, o.fc) < tol) return true;
     }
   return false;
+}
+
+const analyticFace = (f: Face): boolean => ["PLANE", "CYLINDRE", "CONE", "SPHERE", "TORUS"].includes(f.geomType);
+
+/** Whether two faces have anything in common (their section has a point or a curve); true where it can't be told. */
+function facesMeet(a: Face, b: Face): boolean {
+  const oc = getOC();
+  const progress = new oc.Message_ProgressRange();
+  let sec: InstanceType<typeof oc.BRepAlgoAPI_Section> | null = null;
+  try {
+    sec = new oc.BRepAlgoAPI_Section(a.wrapped, b.wrapped, false);
+    sec.Build(progress);
+    if (!sec.IsDone()) return true;
+    const out = sec.Shape();
+    const ex = new oc.TopExp_Explorer(out, oc.TopAbs_ShapeEnum.TopAbs_VERTEX, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
+    try {
+      return ex.More();
+    } finally {
+      ex.delete();
+    }
+  } catch {
+    return true;
+  } finally {
+    sec?.delete();
+    progress.delete();
+  }
 }
 
 /**
