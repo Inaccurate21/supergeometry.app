@@ -78,7 +78,7 @@ export class GeneratorOp extends FeatureOp<GeneratorFeature> {
     if (f.kind === "knurl") {
       const teeth = knurlTeeth(f.diameter ?? 20, f.pitch ?? 1);
       return [
-        { type: "choice", label: "Pattern", value: f.pattern ?? "diamond", options: [{ id: "diamond", label: "Diamond" }, { id: "straight", label: "Straight" }], onChange: (v) => ((f.pattern = v as GeneratorFeature["pattern"]), again()) },
+        { type: "choice", label: "Knurl pattern", value: f.pattern ?? "diamond", options: [{ id: "diamond", label: "Diamond" }, { id: "straight", label: "Straight" }], onChange: (v) => ((f.pattern = v as GeneratorFeature["pattern"]), again()) },
         this.num("Diameter", "diameter", "length", { min: 1, onInput: on }),
         this.num("Length", "length", "length", { min: 0.5, onInput: on }),
         this.num("Pitch", "pitch", "length", { min: 0.3, onInput: on }),

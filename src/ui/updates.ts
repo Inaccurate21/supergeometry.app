@@ -33,6 +33,7 @@ export const UPDATES: Update[] = [
       "A value typed on the bottom line while a shape is drawn (an angle, a size) is the number typed: 30 typed where -131° showed came out -30.",
       "Equation curve: what can't be read in a formula is said in your language.",
       "Text along a curve: its side of the curve is named so - it read as a polygon's side.",
+      "Sketch › Fill Pattern and Create › Knurl: their pattern is called Pattern (Wzór) - it read as the copies' pattern (Szyk).",
     ],
   },
   {

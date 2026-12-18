@@ -8375,5 +8375,8 @@
  "Sketch › Arc and Project: the bottom line names their ways (Conic; Project edges, Silhouette) - a long description stood in their place.": "Szkic › Łuk i Projekt: dolny pasek nazywa ich warianty (Krzywa stożkowa; Rzutuj krawędzie, Sylwetka) - w ich miejscu stał długi opis.",
  "A value typed on the bottom line while a shape is drawn (an angle, a size) is the number typed: 30 typed where -131° showed came out -30.": "Wartość wpisana na dolnym pasku podczas rysowania kształtu (kąt, wymiar) jest tą wpisaną liczbą: 30 wpisane tam, gdzie było -131°, dawało -30.",
  "Equation curve: what can't be read in a formula is said in your language.": "Krzywa z równania: to, czego nie da się odczytać we wzorze, jest podane po polsku.",
- "Text along a curve: its side of the curve is named so - it read as a polygon's side.": "Tekst wzdłuż krzywej: strona krzywej jest tak nazwana - brzmiała jak bok wielokąta."
+ "Text along a curve: its side of the curve is named so - it read as a polygon's side.": "Tekst wzdłuż krzywej: strona krzywej jest tak nazwana - brzmiała jak bok wielokąta.",
+ "Fill pattern": "Wzór",
+ "Knurl pattern": "Wzór",
+ "Sketch › Fill Pattern and Create › Knurl: their pattern is called Pattern (Wzór) - it read as the copies' pattern (Szyk).": "Szkic › Wypełnij wzorem i Utwórz › Radełkowanie: ich wybór nazywa się Wzór - brzmiał jak szyk kopii (Szyk)."
 }

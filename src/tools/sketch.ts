@@ -2642,7 +2642,8 @@ export class SketchTool implements Tool {
         // The pattern, then its sizes: shares of the shape filled, in hundredths (see SketchFill.rel). Each change is
         // put in at once on the shape tapped - nothing to apply.
         const kind = FILL_KINDS.find((k) => k.id === fillMemory.kind) ?? FILL_KINDS[0];
-        items.push({ type: "choice", label: "Pattern", options: FILL_KINDS.map((k) => ({ id: k.id, label: k.label })), value: fillMemory.kind, onChange: (k) => ((fillMemory.kind = k as SketchFill["kind"]), this.fillChanged()) });
+        // (Its own name: "Pattern" is the copies' pattern - Szyk - in Polish, not the fill's - Wzór.)
+        items.push({ type: "choice", label: "Fill pattern", options: FILL_KINDS.map((k) => ({ id: k.id, label: k.label })), value: fillMemory.kind, onChange: (k) => ((fillMemory.kind = k as SketchFill["kind"]), this.fillChanged()) });
         items.push({ type: "number", label: kind.lines ? "Spacing %" : "Gap %", value: fillMemory.spacing, kind: "number", min: 0.01, onInput: (v) => ((fillMemory.spacing = v), this.fillChanged()) });
         if (kind.sized) items.push({ type: "number", label: kind.lines ? (kind.id === "zigzag" ? "Tooth %" : "Wave %") : "Size %", value: fillMemory.size, kind: "number", min: 0.01, onInput: (v) => ((fillMemory.size = v), this.fillChanged()) });
         items.push({ type: "number", label: "Angle", value: fillMemory.angle, kind: "angle", onInput: (v) => ((fillMemory.angle = v), this.fillChanged()) });

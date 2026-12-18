@@ -11,9 +11,10 @@ Zadanie: `ZADANIE-TESTY-2.md`. Wynik: `—` (jeszcze nie), `działa`, `poprawion
 | 3 | 101–150 | Ustawienia aplikacji – Więcej › Ustawienia aplikacji (`tests/browser/settings-03.real.mjs`) | zrobiona: działa 44, poprawione 4, nie działa 2 (do decyzji) | dfe4cea3 |
 | 3b | 151–168 | Ustawienia rysunku pod kołem zębatym (`tests/browser/settings-03b.real.mjs`) | zrobiona: działa 15, poprawione 2, nie działa 1 (do decyzji) | dfe4cea3 |
 | 4 | 169–218 | Opcje narzędzi 1: Utwórz – od Wyciągnij do Słupka (`tests/browser/options-04.real.mjs`, spis: `tool-options-inventory.mjs`) | zrobiona: działa 49, poprawione 1 | 3d6179a8 |
-| 5 | 219–268 | Opcje narzędzi 2: Utwórz – od Zatrzasku do Zawiasu giętkiego, Modyfikuj › Skorupa i Odsuń ścianę | zrobiona: działa 47, poprawione 1, nie działa 2 (do decyzji) | 3d6179a8 |
-| 6 | 269–326 | Opcje narzędzi 3: Modyfikuj, Połącz, Przekształć, Konstrukcja, Swobodna forma, Rysunki | zrobiona: działa 58 | (ten commit) |
-| 7 | 327–378 | Szkic 1: każdy wariant narzędzi rysowania i wartości ich kart, Tekst, Spirala, Punkty z listy, Projekt, wymiary (`tests/browser/sketch-07.real.mjs`, spis: `sketch-options-inventory.mjs`) | zrobiona: działa 44, poprawione 8 | (ten commit) |
+| 5 | 219–268 | Opcje narzędzi 2: Utwórz – od Zatrzasku do Zawiasu giętkiego, Modyfikuj › Skorupa i Odsuń ścianę | zrobiona: działa 46, poprawione 2 (251 – przy partii 8), nie działa 2 (do decyzji) | 3d6179a8 |
+| 6 | 269–326 | Opcje narzędzi 3: Modyfikuj, Połącz, Przekształć, Konstrukcja, Swobodna forma, Rysunki | zrobiona: działa 58 | b00dddff |
+| 7 | 327–378 | Szkic 1: każdy wariant narzędzi rysowania i wartości ich kart, Tekst, Spirala, Punkty z listy, Projekt, wymiary (`tests/browser/sketch-07.real.mjs`, spis: `sketch-options-inventory.mjs`) | zrobiona: działa 44, poprawione 8 | b00dddff |
+| 8 | 379–425 | Szkic 2: narzędzia edycji (Odsuń krawędź, Wypełnij wzorem, Zaokrąglenie, Lustro, Przytnij…, Przesuń/obróć, Skaluj, szyki) i karty zaznaczenia (`tests/browser/sketch-08.real.mjs`) | zrobiona: działa 46, poprawione 1 | (ten commit) |
 
 ## Spis
 
@@ -312,7 +313,7 @@ Pełny przebieg 18.12: 46/50 (niezaliczone: 236 i 266 – błędy testu, osobno 
 | 248 | Utwórz › Koło łańcuchowe i łańcuch – wartości: Zęby / Ø piasty / Długość piasty (0: brak) / Otwór (0: brak) / Drugie koło: zęby (0: brak) | działa | Test: Zęby 17 → 18: 45453.96 mm³, 281 faces; Ø piasty 40 mm → 60 mm: 61161.93 mm³, 281 faces; Długość piasty (0 10 mm → 15 mm: 74733.61 mm³, 281 faces; Otwór (0 12 mm → 18 mm: 71608.23 mm³, 281 faces; Drugie koło 0 → 1: 71608.23 mm³, 281 faces (as it comes 42442.39 mm³, 266 faces) |
 | 249 | Utwórz › Koła pasowe i pasek – przełącznik: Kołnierze | działa | Test: wł.: 10010.4 mm³, 335 faces; wył.: 9686.36 mm³, 331 faces |
 | 250 | Utwórz › Koła pasowe i pasek – wartości: Zęby / Szerokość paska + luz / Ø piasty / Długość piasty (0: brak) / Otwór (0: brak) / Drugie koło: zęby (0: brak) | działa | Test: Zęby 20 → 21: 9769.38 mm³, 347 faces; Szerokość paska + luz 7 mm → 10.5 mm: 10109.36 mm³, 347 faces; Ø piasty 16 mm → 24 mm: 11619.84 mm³, 347 faces; Długość piasty (0 6 mm → 9 mm: 12918.1 mm³, 347 faces; Otwór (0 5 mm → 7.5 mm: 12439.5 mm³, 347 faces; Drugie koło 0 → 1: 12439.5 mm³, 347 faces (as it comes 9686.36 mm³, 331 faces) |
-| 251 | Utwórz › Radełkowanie – wybór: Szyk | działa | Test: Krzyżowe: 11969.94 mm³, 1881 faces; Prosto: 12049.93 mm³, 113 faces (2 different) |
+| 251 | Utwórz › Radełkowanie – wybór: Szyk | poprawione | Błąd znaleziony przy partii 8: wybór nazywał się „Szyk” (jak szyk kopii) – teraz „Wzór”; powtórzone 18.12: Krzyżowe 11969.94 mm³, Prosto 12049.93 mm³. Test: Krzyżowe: 11969.94 mm³, 1881 faces; Prosto: 12049.93 mm³, 113 faces (2 different) |
 | 252 | Utwórz › Radełkowanie – wartości: Średnica / Długość / Skok / Głębokość / Otwór (0: brak) | nie działa | Radełkowanie krzyżowe Ø 30 przy skoku 1,2 mm wywraca silnik geometrii (BindingError w jądrze) – odtworzone poza przeglądarką, tak samo na oryginalnym jądrze z npm (to nie skutek własnego builda); program uruchamia silnik od nowa i mówi „zmień wartości”. Przy okazji znalezione i poprawione: przy skoku 2,25 i 2,5 mm (Ø 20) radełkowanie krzyżowe wychodziło bryłą o zerowej objętości bez słowa – teraz robi się proste z uwagą, jak przy innych nieudanych rozmiarach (`src/kernel/engine.ts`, test w `tests/generators.test.ts`). Do decyzji (DO-ZROBIENIA). |
 | 253 | Utwórz › Zawias drukowany w całości – wartości: Długość / Szerokość skrzydła / Grubość / Ogniwa (nieparzyście) / Ø sworznia / Luz | działa | Test: Długość 40 mm → 60 mm: 12907.19 mm³, 54 faces; Szerokość skrzydła 15 mm → 22.5 mm: 15067.19 mm³, 54 faces; Grubość 2.4 mm → 3.6 mm: 17896.88 mm³, 54 faces; Ogniwa (nieparzyście) 5 → 6: 17882.08 mm³, 72 faces; Ø sworznia 3 mm → 4.5 mm: 18475.03 mm³, 72 faces; Luz 0.4 mm → 0.6 mm: 18524.5 mm³, 72 faces (as it comes 11265.82 mm³, 54 faces) |
 | 254 | Utwórz › Podpory do druku – wartości: Nawis od / Osobno / Ø słupka / Ø końcówki | działa | Test: Nawis od 45° → 67.5°: 11427.72 mm³, 105 faces; Osobno 4 mm → 6 mm: 11405.97 mm³, 45 faces; Ø słupka 1.6 mm → 2.4 mm: 11421.13 mm³, 45 faces; Ø końcówki 0.6 mm → 0.9 mm: 11422.28 mm³, 45 faces (as it comes 11427.72 mm³, 105 faces) |
@@ -460,3 +461,57 @@ Pełny przebieg 18.12 (po poprawkach): 52/52.
 | 376 | Szkic › Wymiar – okrąg (średnica wpisana) | działa | Test: a circle tapped, the size placed, 30 typed: radius 15 mm (the diameter is what is typed) |
 | 377 | Szkic › Wymiaruj automatycznie › Zwymiaruj wszystko | działa | Test: a rectangle: sizes 0 → 4 |
 | 378 | Szkic › Wymiaruj automatycznie › Pokaż wymiary | działa | Test: a 30 × 20 rectangle: grey sizes 0 → 4 (30 mm, 20 mm, 30 mm, 20 mm) → 0 again; the setting kept |
+
+#### Partia 8 (379–425)
+
+Pełny przebieg 18.12: 47/47. Każda pozycja na świeżej stronie; to, co narzędzie zmienia, odczytane ze szkicu (końce linii, promienie, kąty, wypełnienia).
+
+| Nr | Co sprawdzone | Wynik | Uwagi |
+|---|---|---|---|
+| 379 | Szkic › Odsuń krawędź – Krawędź, odległość, Zastosuj | działa | Test: the rectangle's bottom side tapped, Odległość 3, Zastosuj: one line (0, 3)-(30, 3), 3 mm off it |
+| 380 | Szkic › Odsuń krawędź – Łańcuch | działa | Test: one side tapped, Łańcuch, Odległość 3: the whole outline offset - 4 line, 36 × 26 mm at (15, 10) |
+| 381 | Szkic › Odsuń krawędź – Odwróć | działa | Test: Odległość 3: at y = 3; with Odwróć: y = -3 (the other side) |
+| 382 | Szkic › Wypełnij wzorem – wzór (każdy) | poprawione | Błąd: wybór wzoru nazywał się „Szyk” (jak szyk kopii) – teraz „Wzór” (to samo przy Radełkowaniu, poz. 251). `src/tools/sketch.ts`, `generatorOps.ts`, `pl.json`. Test: the choice is "Wzór"; inside a 30 × 20 rectangle: Linie (lines) 29 curves; Linie skrzyżowane (cross) 58 curves; Zygzak (zigzag) 276 curves; Fale (waves) 280 curves; Kropki (dots) 59 curves; Plaster miodu (hex) 57 curves; Kwadraty (squares) 45 curves; Romby (diamonds) 117 curves |
+| 383 | Szkic › Wypełnij wzorem – Odstęp % | działa | Test: Linie: Odstęp % 5 → 10: 29 → 15 lines |
+| 384 | Szkic › Wypełnij wzorem – Rozmiar % (Kropki) | działa | Test: Kropki: Rozmiar % → 16: each dot 0.98 → 1.96 mm across its radius (19 dots) |
+| 385 | Szkic › Wypełnij wzorem – Kąt | działa | Test: Linie at 45° → Kąt 0: all 17 lines run along X |
+| 386 | Szkic › Wypełnij wzorem – Usuń wzór | działa | Test: a fill of 29 lines, Usuń wzór: no fill, the rectangle's 4 sides left |
+| 387 | Szkic › Zaokrąglenie › Zaokrąglenie (okrągłe) – promień | działa | Test: the corner at (0, 0) tapped, 3 typed: a round of radius 3 from (3, 0)-(0, 3) |
+| 388 | Szkic › Zaokrąglenie › Fazowanie (proste) – odległość | działa | Test: the corner at (0, 0), 3 typed: a straight cut from (3, 0) to (0, 3) |
+| 389 | Szkic › Zaokrąglenie – promień na karcie | działa | Test: the corner at (30, 20), Promień 5 on the card: a round of radius 5 |
+| 390 | Szkic › Lustro – linia lustra, Kopia | działa | Test: a line picked, Lustro, the line x = 20 tapped as its mirror, Kopia on: a copy (40, 5)-(30, 15), the line kept |
+| 391 | Szkic › Lustro – bez kopii | działa | Test: Kopia off: the line itself flipped over x = 20 (no copy) |
+| 392 | Szkic › Lustro – Rysuj linię lustra | działa | Test: no line to mirror over: Rysuj linię lustra, two taps on x = 20: the copy at (40, 5)-(30, 15), no line left for the mirror |
+| 393 | Szkic › Przytnij › Wytnij | działa | Test: two crossing lines, the left end tapped: cut back to the crossing - (0, 0)-(20, 0) left |
+| 394 | Szkic › Przytnij › Połącz linie | działa | Test: two lines end to end, one tapped: one line (-20, 0)-(20, 0) |
+| 395 | Szkic › Wyrównaj | działa | Test: the line at y = 10, then the one at y = -10: the first moved in line with it - (-20, -10)-(-5, -10) |
+| 396 | Szkic › Przedłuż | działa | Test: a line's end near (-5, 0), then the line x = 10: it reaches it - (-20, 0)-(10, 0) |
+| 397 | Szkic › Podziel › Podziel (w połowie) | działa | Test: a 40 mm line tapped: two halves meeting at (0, 0) |
+| 398 | Szkic › Podziel › Przerwij w punkcie | działa | Test: tapped at (-10, 0): two lines meeting there |
+| 399 | Szkic › Przerwij | działa | Test: two crossing lines, the flat one tapped: broken where they cross, (-20, 0)-(0, 0) and (0, 0)-(20, 0) |
+| 400 | Szkic › Połącz | działa | Test: two lines end to end, one tapped: one curve (1 line) |
+| 401 | Szkic › Zamknij szczeliny | działa | Test: two lines whose ends miss by 7.1 mm, gaps up to 8 mm: joined ((-20, 0)-(0, 0), (0, 0)-(20, 10)); "Zamknięto 1 szczelinę (najszerszą 7.071 mm); 2 otwarte końce zostało" |
+| 402 | Szkic › Odsuń boki | działa | Uwaga: tuż po narysowaniu przy kształcie zostaje pole jego wymiaru i pierwsze stuknięcie tylko je zamyka (dopiero drugie zaznacza bok) – tak działa włączona klawiatura numeryczna. Test: the rectangle picked, each side as it comes, OK: 4 line, 34 × 24 mm at (15, 10) |
+| 403 | Szkic › Przesuń/obróć – ΔX, ΔY | działa | Test: a line (0, 0)-(10, 0), ΔX 10, ΔY 5, Zastosuj: (10, 5)-(20, 5) |
+| 404 | Szkic › Przesuń/obróć – Obrót | działa | Test: Obrót 90°: the line upright, (5, -5)-(5, 5) |
+| 405 | Szkic › Przesuń/obróć – Kopia | działa | Test: ΔX 15 with Kopia: the line stays, a copy at (15, 0)-(25, 0) |
+| 406 | Szkic › Przesuń/obróć – Z punktu, Do punktu | działa | Uwaga: po „Z punktu” narzędzie nie przechodzi samo do „Do punktu”, gdy okno Przesuń / kopiuj jest w trybie „Swobodnie” (pierwszy punkt jest wtedy punktem chwytu) – trzeba stuknąć „Do punktu” (DO-ZROBIENIA). Test: Z punktu: its end (0, 0); Do punktu: (5, 10): (5, 10)-(15, 10) |
+| 407 | Szkic › Obróć wokół – punkt i kąt | działa | Test: turned about (0, 0) by 90°: (0, 0)-(0, 10) |
+| 408 | Szkic › Obróć wokół – Kopia | działa | Test: 90° with Kopia: the line stays, a turned copy (0, 0)-(0, 10) |
+| 409 | Szkic › Skaluj – Współczynnik | działa | Test: Współczynnik 2: the line 20 mm long, (-5, 0)-(15, 0) |
+| 410 | Szkic › Skaluj – Kopia | działa | Test: Współczynnik 0.5 with Kopia: the line stays, a copy half as long |
+| 411 | Szkic › Skaluj – według odniesienia | działa | Test: reference (0, 0) staying put and (10, 0), Odległość 25: (0, 0)-(25, 0) |
+| 412 | Szkic › Szyk › Liniowy – liczba, odstęp, kierunek | działa | Test: Liczba 4, Odstęp 12, Kierunek 90°: lines at y = 0, 12, 24, 36 |
+| 413 | Szkic › Szyk › Liniowy – razem | działa | Test: Liczba 3, Razem 30 along 90°: lines at y = 0, 15, 30 |
+| 414 | Szkic › Szyk › Kołowy – środek, liczba, kąt | działa | Test: round (0, 0), Liczba 4, Kąt 360°: lines pointing to -90°, 0°, 90°, 180° |
+| 415 | Szkic › Szyk › Kołowy – część obrotu | działa | Test: Liczba 3 over Kąt 90°: lines pointing to 0°, 45°, 90° |
+| 416 | Szkic › Szyk wzdłuż ścieżki | działa | Najpierw zaznaczone krzywe do skopiowania, na końcu ścieżka (Shift), potem narzędzie – tak mówi jego komunikat. Test: a circle picked, then the line below as its path (Shift): 4 copies along it, at x = -15, 0, 15, 30 (its window: OK as it comes) |
+| 417 | Szkic › Usuń | działa | Test: one of two lines picked, Usuń: the other left |
+| 418 | Szkic › Zaznaczony punkt – X, Y | działa | Test: a point picked, X 12, Y -3: it is at (12, -3) |
+| 419 | Szkic › Dwie zaznaczone linie – kąt | działa | Test: two lines picked, Kąt 60: 60° between them |
+| 420 | Szkic › Zaznaczona linia – długość | działa | Test: a line picked, Długość 25: (0, 0)-(25, 0) |
+| 421 | Szkic › Zaznaczony okrąg – średnica | działa | Test: a circle picked, Średnica 30: radius 15 |
+| 422 | Szkic › Zaznaczona elipsa – kąt | działa | Test: an ellipse picked, Kąt 30: turned 30° |
+| 423 | Szkic › Punkt splajnu – Wysokość | działa | Test: the spline's end point picked, Wysokość 6: heights [0,0,6]; 0 again: flat |
+| 424 | Szkic › Zaznaczenie – Wiązania (poziomo) | działa | Test: a slanting line picked, Wiązania › Poziomo: it lies flat ((0, 0)-(20, 0)); the list: 🔓 Odblokuj, Pokaż wszystkie (1), H Pozioma, Wiązania ▾, Rysuj ▾, Modyfikuj ▾, Przekształć ▾, Widok ▾ |
+| 425 | Szkic › Zaznaczenie – Konstrukcyjne | działa | Test: a line picked, Konstrukcyjne: a construction line; again: an ordinary one |

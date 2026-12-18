@@ -754,7 +754,7 @@
  {
   "tool": "Create › Knurl",
   "kind": "choice",
-  "label": "Pattern",
+  "label": "Knurl pattern",
   "options": [
    "Diamond",
    "Straight"
