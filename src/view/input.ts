@@ -94,6 +94,24 @@ interface Tracked {
   far: number;
 }
 
+/** The length of the string a headset's ray pulls the view by (px): a hand's tremble stays inside it. */
+const STRING = 7;
+/**
+ * A move of a headset's ray, less what stays inside the string: `slack` is where the ray is from the point it last
+ * pulled from, and is kept up here. Nothing comes out while the ray stays within the string's length of that point.
+ */
+export function steadied(slack: { x: number; y: number }, dx: number, dy: number): [number, number] {
+  slack.x += dx;
+  slack.y += dy;
+  const d = Math.hypot(slack.x, slack.y);
+  if (d <= STRING) return [0, 0];
+  const k = 1 - STRING / d;
+  const out: [number, number] = [slack.x * k, slack.y * k];
+  slack.x -= out[0];
+  slack.y -= out[1];
+  return out;
+}
+
 export class InputRouter {
   handler: PointerHandler = {};
   private pointers = new Map<number, Tracked>();
@@ -336,6 +354,7 @@ export class InputRouter {
         // (The view as it is now: a tap that slipped puts it back - see SLIP_MS.)
         this.slipFrom = this.mode === "orbit" ? this.view.cam.mark() : null;
         this.owed = { x: 0, y: 0 };
+        this.slack = { x: 0, y: 0 };
         return;
       }
       case "box": {
@@ -359,11 +378,14 @@ export class InputRouter {
         this.handler.drag?.(this.tp(t));
         return;
       case "orbit": {
-        // A headset's controller ray trembles in the hand: the view follows it a third of the way at each move, so
-        // the tremble evens out and a steady sweep still arrives in full a moment later.
+        // A headset's controller ray trembles in the hand. A trigger held still must hold the view still: the ray
+        // pulls the view as on a short string, so nothing moves until it has gone further than the string is long,
+        // and a tremble inside that does nothing. What it does pull is followed a third of the way at each move, so
+        // a sweep is smooth and still arrives in full a moment later.
         if (isHeadset) {
-          this.owed.x += dx;
-          this.owed.y += dy;
+          const [sx, sy] = steadied(this.slack, dx, dy);
+          this.owed.x += sx;
+          this.owed.y += sy;
           const ax = this.owed.x * 0.3;
           const ay = this.owed.y * 0.3;
           this.owed.x -= ax;
@@ -531,6 +553,8 @@ export class InputRouter {
   private slipFrom: ReturnType<Viewport["cam"]["mark"]> | null = null;
   /** Turning not yet given to the view (a headset's steadied turn). */
   private owed = { x: 0, y: 0 };
+  /** How far the ray is from where it last pulled the view (a headset's steadied turn). */
+  private slack = { x: 0, y: 0 };
 
   private emitTap(t: Tracked): void {
     // By when the finger came down, not when the tap is handled: the first tap

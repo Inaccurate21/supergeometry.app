@@ -1,4 +1,5 @@
 import { isHeadset } from "../device";
+import { steadied } from "./input";
 import { icons } from "../ui/icons";
 import {
   AmbientLight,
@@ -120,10 +121,12 @@ export class ViewCube {
     let from: { x: number; y: number; zone: Vec3 | null } | null = null;
     const slop = isHeadset ? 16 : 1;
     const owed = { x: 0, y: 0 };
+    const slack = { x: 0, y: 0 };
     this.canvas.addEventListener("pointerdown", (e) => {
       last = { x: e.clientX, y: e.clientY };
       from = { x: e.clientX, y: e.clientY, zone: this.zoneAt(e) };
       owed.x = owed.y = 0;
+      slack.x = slack.y = 0;
       this.dragged = false;
       this.canvas.setPointerCapture(e.pointerId);
     });
@@ -135,8 +138,9 @@ export class ViewCube {
         if (this.dragged) {
           // (A headset: steadied as the main view's turn is, see input.ts.)
           if (isHeadset) {
-            owed.x += dx * 2;
-            owed.y += dy * 2;
+            const [sx, sy] = steadied(slack, dx, dy);
+            owed.x += sx * 2;
+            owed.y += sy * 2;
             const ax = owed.x * 0.3;
             const ay = owed.y * 0.3;
             owed.x -= ax;
