@@ -51,7 +51,8 @@ export function exportName(project: string, bodies: { id: string; name: string }
   const untitled = !p || /^untitled$/i.test(p);
   if (out.length !== 1) return named(p);
   const own = given[out[0].id];
-  const body = safe(own ?? out[0].name) || "Body";
+  // (A body never named is called as the app shows it: "Bryła 1", not "Body 1".)
+  const body = safe(own ?? tr(out[0].name)) || tr("Body");
   if (untitled) return body;
   return bodies.length === 1 && !own ? p : `${p} - ${body}`;
 }

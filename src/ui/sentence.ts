@@ -324,7 +324,9 @@ export class Sentence {
     document.addEventListener(
       "pointerdown",
       (e) => {
-        if (!this.open || this.root.contains(e.target as Node) || (e.target as HTMLElement).closest?.(".numpad")) return;
+        // (The calculator's keys leave a value being typed open: its Insert puts the result there - the box closed
+        // at the first key, and Insert had nowhere to put it.)
+        if (!this.open || this.root.contains(e.target as Node) || (e.target as HTMLElement).closest?.(".numpad, .calc")) return;
         if (e.target === this.host.view.canvas && this.open.kind !== "type") {
           // (A second finger down: a pinch - never a tap.)
           viewPress = viewPress ? { ...viewPress, moved: true } : { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
@@ -1817,7 +1819,7 @@ export class Sentence {
       else if (e.key === "Escape") (e.preventDefault(), end(false));
       e.stopPropagation();
     });
-    input.addEventListener("blur", () => setTimeout(() => document.activeElement !== input && !picking && end(true), 150));
+    input.addEventListener("blur", () => setTimeout(() => document.activeElement !== input && !document.activeElement?.closest(".calc") && !picking && end(true), 150));
     input.focus();
     selectAll(input);
     openNumpad(input);

@@ -50,6 +50,10 @@ export const UPDATES: Update[] = [
       "Typing boxes take their value on Enter, as ordinary boxes do: a dimension's Distance typed and Enter moved it only once the box was left.",
       "Drawings: an overall size's text height (from its list or its Text and tolerance window) is kept - it was dropped.",
       "Drawings: a leader's Add leader or Align leaders, left waiting, ends when a tool is picked - the next tap afterwards still added an arrow to that leader.",
+      "Exported files of one body are named as the app shows it (Bryła 1.stl, not Body 1.stl), each body's file in the .zip too.",
+      "Calculator: opening its history keeps it on the screen - its buttons went below the screen's edge, and History could not be closed again.",
+      "Calculator: Insert puts the result into a value being typed in the bottom line - the box closed at the calculator's first key, and Insert had nowhere to put it.",
+      "Views list (by the view cube): the back view is called as on the cube (Tył), not as the way back (Wstecz).",
     ],
   },
   {

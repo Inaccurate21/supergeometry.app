@@ -6,7 +6,7 @@ import { tr } from "../src/i18n";
 
 const B = [{ id: "a", name: "Body 1" }, { id: "b", name: "Body 2" }];
 check("no project name, one body picked of two, named Lid: Lid", exportName("Untitled", B, { a: "Lid" }, ["a"]) === "Lid");
-check("...not named: Body 2", exportName("Untitled", B, {}, ["b"]) === "Body 2");
+check("...not named: Body 2 (in the user's language, as the app shows it)", exportName("Untitled", B, {}, ["b"]) === tr("Body 2"));
 check("no project name, the only body: its name", exportName("Untitled", [B[0]], { a: "Bracket" }) === "Bracket");
 check("no project name, both bodies in one file: Untitled (in the user's language)", exportName("Untitled", B, { a: "Lid" }) === tr("Untitled"));
 check("a project called Box, one body picked of two: Box - Lid", exportName("Box", B, { a: "Lid" }, ["a"]) === "Box - Lid");

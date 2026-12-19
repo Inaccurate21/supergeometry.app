@@ -4696,7 +4696,7 @@ export class App implements AppContext {
           const [m] = await this.fineMeshes([b.id]);
           blob = await exportThreeMF([m], m.name, await this.kernel.export(this.store.doc.features, "step", [b.id], this.shownColors(), this.shownNames()));
         } else blob = await this.kernel.export(this.store.doc.features, format, [b.id], this.shownColors(), this.shownNames());
-        files.push({ name: fileName(b.id, b.name), data: new Uint8Array(await blob.arrayBuffer()) });
+        files.push({ name: fileName(b.id, tr(b.name)), data: new Uint8Array(await blob.arrayBuffer()) });
       }
       const out = await zip(files);
       await this.deliver(new Blob([out], { type: "application/zip" }), `${projectFileName(this.store.doc.name, `${bodies.length} ${bodies.length === 1 ? "body" : "bodies"}`)}.zip`, "download");

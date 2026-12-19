@@ -178,6 +178,10 @@ function renderHistory(): void {
     rows.append(b);
   }
   histBox.append(rows);
+  // (Grown by its history: moved up as far as it takes to stay on the screen - its buttons went below the screen's
+  // edge, and History could not be closed again.)
+  const r = win?.getBoundingClientRect();
+  if (win && r && r.bottom > innerHeight - 8) Object.assign(win.style, { top: `${Math.max(8, r.top - (r.bottom - (innerHeight - 8)))}px`, bottom: "auto" });
 }
 
 function insertText(s: string): void {
