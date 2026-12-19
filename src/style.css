@@ -8445,7 +8445,6 @@ html[data-screen="phone"] .bim-dtools:has(.bim-dtool.sub) .bim-dtool.sub {
   display: none;
 }
 /* (Its buttons are the right column's own: the same width and height at every size of screen.) */
-body.headset #left-col,
 body.drawing-open #left-col {
   display: none;
 }
