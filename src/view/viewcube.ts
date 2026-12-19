@@ -1,3 +1,4 @@
+import { isHeadset } from "../device";
 import { icons } from "../ui/icons";
 import {
   AmbientLight,
@@ -113,8 +114,14 @@ export class ViewCube {
 
   private wire(): void {
     let last: { x: number; y: number } | null = null;
+    // Where the press began, and what was under it. A headset's controller ray never holds still while its trigger
+    // is squeezed: there the press turns the view only once it has moved well away from where it began, and a tap
+    // takes the face that was pressed, not the one the ray has wandered to by the release.
+    let from: { x: number; y: number; zone: Vec3 | null } | null = null;
+    const slop = isHeadset ? 16 : 1;
     this.canvas.addEventListener("pointerdown", (e) => {
       last = { x: e.clientX, y: e.clientY };
+      from = { x: e.clientX, y: e.clientY, zone: this.zoneAt(e) };
       this.dragged = false;
       this.canvas.setPointerCapture(e.pointerId);
     });
@@ -122,7 +129,7 @@ export class ViewCube {
       if (last) {
         const dx = e.clientX - last.x;
         const dy = e.clientY - last.y;
-        if (Math.abs(dx) + Math.abs(dy) > 1) this.dragged = true;
+        if (isHeadset ? !!from && Math.hypot(e.clientX - from.x, e.clientY - from.y) > slop : Math.abs(dx) + Math.abs(dy) > slop) this.dragged = true;
         if (this.dragged) {
           this.view.cam.orbit(dx * 2, dy * 2);
           this.view.requestRender();
@@ -148,7 +155,7 @@ export class ViewCube {
         return;
       }
       tapped = { at: e.timeStamp, x: e.clientX, y: e.clientY, before: this.view.cam.mark() };
-      const zone = this.zoneAt(e);
+      const zone = (isHeadset ? from?.zone : null) ?? this.zoneAt(e);
       if (!zone) return;
       const face = FACES.find((f) => f.n.every((v, i) => v === zone[i]));
       const n = new Vector3(...zone).normalize().toArray() as Vec3;
