@@ -17,6 +17,14 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-19",
+    fixed: [
+      "In a VR headset's browser, Isolate, Section and Measure are at the middle of the left edge, as on every other device. They were missing there.",
+      "In a VR headset's browser, a tap on a face of the view cube looks from that face. The controller's pointing line never holds quite still, and the tap only turned the view a little. Pressing and moving away still turns the view.",
+      "Cuts and joins on bodies with curvy faces are a little quicker: faces a step did not touch are not measured again.",
+    ],
+  },
+  {
     date: "2026-12-18",
     added: [
       "Big models rebuild about a third faster: the geometry engine now shares its work between up to four processor cores where the browser and the device allow it. Results are the same as before. On a browser that does not allow it, or a device with few cores or little memory, the engine runs as it always did.",
