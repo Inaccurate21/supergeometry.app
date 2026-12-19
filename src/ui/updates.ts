@@ -21,6 +21,7 @@ export const UPDATES: Update[] = [
     fixed: [
       "In a VR headset's browser, Isolate, Section and Measure are at the middle of the left edge, as on every other device. They were missing there.",
       "In a VR headset's browser, a tap on a face of the view cube looks from that face. The controller's pointing line never holds quite still, and the tap only turned the view a little. Pressing and moving away still turns the view.",
+      "In a VR headset's browser, the view turns steadily: a trigger held still keeps the view still, where a hand's small tremble kept shaking it.",
       "Cuts and joins on bodies with curvy faces are a little quicker: faces a step did not touch are not measured again.",
     ],
   },
