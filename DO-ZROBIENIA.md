@@ -125,7 +125,7 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 
 - **Pełny zestaw testów 16.12 (po punktach 23, 26–28 i 37):** 390 z 392 skryptów przechodzi. Dwa zgłaszają tylko przekroczony limit czasu na tym obciążonym komputerze (`enclosuretools`, `mouse`: „w 30 s” - zajęło 43–53 s); na kodzie bez dzisiejszych zmian wynik jest ten sam. Testy realne nowych funkcji: meshsolid 6/6, meshfreeform 2/2, meshthread 3/3, cmdline 15/15, dwg 10/10, leftrail 2/2, partia 1 testów narzędzi 50/50. `tsc` bez błędów.
 
-## Wykonane 2026-12-18/19 (testy 2, partie 3–15 - ustawienia, opcje narzędzi, szkic, tryb 2D, okna „Więcej”, Rysunki, paski boczne) - NIE wydane
+## Wykonane 2026-12-18/19 (testy 2, partie 3–16 - ustawienia, opcje narzędzi, szkic, tryb 2D, okna „Więcej”, Rysunki, paski boczne, Złożenia i Render) - NIE wydane
 - **Mysz w Ustawieniach aplikacji** (testy 2, poz. 110): wybrany układ myszy („Mysz jak w…”) zapisywał się, ale w oknie Ustawień aplikacji dalej świecił poprzedni (z jego opisem) - lista odświeżała tylko okienko koła zębatego. `src/ui/panels.ts`.
 - **Lista skrótów klawiszowych** (poz. 120): „Ctrl (or Alt) + 1” i „Ctrl (or Alt) + 2 … 7” zostawały po angielsku (tekst klawiszy nie jest tłumaczony). Słowa przy klawiszach są teraz po polsku: „Ctrl (lub Alt) + 1”. `src/ui/commands.ts`.
 - **Własne skróty** (poz. 121): miejsca poleceń w menu były po angielsku („Create › Press Pull”), a wyszukiwanie szukało tylko po angielskich nazwach (wpisanie „Skrypt” nie znajdowało Skryptów); wiersz w Mysz mówił „1 changed”. `src/ui/keysWindow.ts`, `pl.json`.
@@ -169,6 +169,10 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 - **Kalkulator** (poz. 584): po otwarciu Historii okno schodziło pod dolną krawędź ekranu (Historii nie dało się zamknąć) – teraz podsuwa się w górę (`src/ui/calculator.ts`); „Wstaw” nie działał z wartością wpisywaną w dolnym pasku (pole zamykało się przy pierwszym klawiszu kalkulatora) – teraz pole zostaje otwarte (`src/ui/sentence.ts`).
 - **Lista „Widoki” przy kostce** (poz. 590): widok z tyłu nazywał się „Wstecz” (jak przycisk powrotu) – teraz „Tył”, jak na kostce. `src/ui/panels.ts`.
 - Testy: `tests/browser/rails-15.real.mjs` (partia 15, poz. 582–590).
+- **Złożenia po angielsku** (poz. 591): karta złącza „Joint 1: Body 1 and Body 2”, lista „Złącze 1 · Ball” → „Złącze 1: Bryła 1 i Bryła 2”, „Złącze 1 · Kuliste”, komunikat „Złącze „Suwak”: Bryła 1 i Bryła 2”. `src/assembly/assemblyTool.ts`.
+- **Zapisane widoki w Przeglądarce** (poz. 594): „Zapisz bieżący widok” numerował po liczbie widoków – po usunięciu jednego następny dostawał nazwę istniejącego (a kosz usuwa wszystkie widoki o tej nazwie); teraz pierwsza wolna nazwa. `src/app.ts`.
+- **Render** (poz. 594–597): ujęcie „Z zapisanych widoków” nazwane „View 1” → „Widok 1”; lista „Widok standardowy” wraca do „Dodaj widok standardowy…” (ponowny wybór tego samego widoku nic nie dawał); pliki „Untitled - View.png”, „Untitled - renders.zip”, „Untitled - turntable.zip” z „frame 001.png” → „Bez nazwy - Widok.png”, „Bez nazwy - rendery.zip”, „Bez nazwy - obrotnica.zip” z „klatka 001.png”; „4 obrazy co 90°” (było „4 obrazów”). `src/tools/renderTool.ts`, `pl.json`.
+- Testy: `tests/browser/asm-render-16.real.mjs` (partia 16, poz. 591–597).
 
 ## Wykonane 2026-12-17 (po wydaniu 1.10.41.0) - WYDANE w 1.10.42.0
 - **Okno „O aplikacji" po polsku** (testy narzędzi, pozycja 382): przy języku polskim pokazuje `README.pl.md` i `THIRD-PARTY-NOTICES.pl.md` (tłumaczenia; teksty licencji MIT i Apache zostają w oryginale). README na GitHubie i angielska wersja aplikacji bez zmian. Test: `tests/browser/tools-08.real.mjs` (382).

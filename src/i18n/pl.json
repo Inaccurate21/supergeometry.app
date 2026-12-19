@@ -5502,7 +5502,7 @@
  "Video ({0})": "Film ({0})",
  "Video (this browser can't make one)": "Film (ta przeglądarka go nie utworzy)",
  "Pictures in a ZIP": "Obrazy w ZIP",
- "{0} pictures, {1}° apart: {2} s of video.": "{0} obrazów co {1}°: {2} s filmu.",
+ "{0} pictures, {1}° apart: {2} s of video.": "{0} {#0:obraz|obrazy|obrazów} co {1}°: {2} s filmu.",
  "Render the turntable": "Renderuj obrotnicę",
  "Render this view ({0} × {1})": "Renderuj ten widok ({0} × {1})",
  "Render this view": "Renderuj ten widok",
@@ -8418,5 +8418,15 @@
  "Exported files of one body are named as the app shows it (Bryła 1.stl, not Body 1.stl), each body's file in the .zip too.": "Pliki eksportu jednej bryły mają nazwę taką, jak w aplikacji („Bryła 1.stl”, a nie „Body 1.stl”), także pliki w .zip „Każda bryła osobno”.",
  "Calculator: opening its history keeps it on the screen - its buttons went below the screen's edge, and History could not be closed again.": "Kalkulator: po otwarciu historii zostaje na ekranie – jego przyciski schodziły pod dolną krawędź i nie dało się zamknąć historii.",
  "Calculator: Insert puts the result into a value being typed in the bottom line - the box closed at the calculator's first key, and Insert had nowhere to put it.": "Kalkulator: „Wstaw” wstawia wynik do wartości wpisywanej w dolnym pasku – pole zamykało się przy pierwszym klawiszu kalkulatora i „Wstaw” nie miało dokąd wstawić.",
- "Views list (by the view cube): the back view is called as on the cube (Tył), not as the way back (Wstecz).": "Lista widoków (przy kostce widoku): widok z tyłu nazywa się jak na kostce („Tył”), a nie jak przycisk powrotu („Wstecz”)."
+ "Views list (by the view cube): the back view is called as on the cube (Tył), not as the way back (Wstecz).": "Lista widoków (przy kostce widoku): widok z tyłu nazywa się jak na kostce („Tył”), a nie jak przycisk powrotu („Wstecz”).",
+ "{0} joint: {1} and {2}": "Złącze „{0}”: {1} i {2}",
+ "and": "i",
+ "Assemblies: a joint's card, its list and its message name it and its parts in your language (Złącze 1: Bryła 1 i Bryła 2) - they read Joint 1: Body 1 and Body 2.": "Złożenia: karta złącza, lista złączy i komunikat nazywają złącze i jego części po polsku („Złącze 1: Bryła 1 i Bryła 2”) – było „Joint 1: Body 1 and Body 2”.",
+ "Render: a shot added From saved views is named as the app shows the view (Widok 1, not View 1).": "Render: ujęcie dodane „Z zapisanych widoków” ma nazwę taką, jak widok w aplikacji („Widok 1”, a nie „View 1”).",
+ "Browser: Save current view gives the first name no saved view has - after one was deleted, the next took the name of one still there, and deleting either deleted both.": "Przeglądarka: „Zapisz bieżący widok” daje pierwszą wolną nazwę – po usunięciu jednego widoku następny dostawał nazwę istniejącego, a usunięcie jednego usuwało oba.",
+ "turntable": "obrotnica",
+ "renders": "rendery",
+ "frame": "klatka",
+ "Render: its files are named in your language - Bez nazwy - Widok.png, Bez nazwy - obrotnica.zip with klatka 001.png…, Bez nazwy - rendery.zip (they read Untitled - View, turntable, frame, renders).": "Render: pliki mają polskie nazwy – „Bez nazwy - Widok.png”, „Bez nazwy - obrotnica.zip” z „klatka 001.png”…, „Bez nazwy - rendery.zip” (było „Untitled - View”, „turntable”, „frame”, „renders”).",
+ "Render: the Standard view list goes back to Add a standard view… after each pick - a view already among the shots stayed shown there, and picking it again later did nothing.": "Render: lista „Widok standardowy” wraca do „Dodaj widok standardowy…” po każdym wyborze – widok już obecny w ujęciach zostawał na liście, a ponowny wybór tego samego widoku nic nie robił."
 }

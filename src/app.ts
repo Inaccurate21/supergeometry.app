@@ -26,7 +26,7 @@ import { favs, findAction, flatten, openCommandSearch, showShortcuts } from "./u
 import { appKey, customKeys, KeyRunner, strokeOf, type KeyCommand } from "./ui/keymap";
 import { setKeySource, showKeys } from "./ui/keysWindow";
 import type { EdgeFeature, EdgeRef, ExtrudeFeature, FaceRef, ExtrudeSource, Feature, FillToPlaneFeature, ThickenFeature, FreeformEditFeature, FreeformFeature, ImageFeature, LoftFeature, PathRef, PinDef, PinOf, PlaneDef, PlaneFeature, ProjectDoc, SelectionSet, RevolveFeature, ShellFeature, SketchEntity, SketchFeature, SplitFeature, SweepFeature, TransformFeature, Units, Vec2, Vec3 } from "./doc/types";
-import { bodyColor, emptyDoc } from "./doc/types";
+import { bodyColor, emptyDoc, newViewName } from "./doc/types";
 import { editedStep, reopenWhyNot, retypeMove } from "./doc/freeformEdits";
 import { DragTyping } from "./tools/dragTyping";
 import { createVariable, importAsProject, insertFile, insertImage, acceptFor, MESH_MAX } from "./io/insert";
@@ -425,7 +425,9 @@ export class App implements AppContext {
       setUnits: (u) => this.setUnits(u),
       restoreView: (v) => this.view.cam.restore(v),
       saveView: () => {
-        const sv = this.view.cam.savedView(`View ${this.store.doc.views.length + 1}`);
+        // (The first name no saved view has, as the view cube's menu does: counted, a view saved after one was deleted
+        // took the name of one still there, and deleting either deleted both.)
+        const sv = this.view.cam.savedView(newViewName(this.store.doc.views));
         this.store.commit((d) => d.views.push(sv));
       },
       openJoints: () => this.setTool(new AssemblyTool(this)),

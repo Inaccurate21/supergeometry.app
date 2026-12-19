@@ -54,6 +54,11 @@ export const UPDATES: Update[] = [
       "Calculator: opening its history keeps it on the screen - its buttons went below the screen's edge, and History could not be closed again.",
       "Calculator: Insert puts the result into a value being typed in the bottom line - the box closed at the calculator's first key, and Insert had nowhere to put it.",
       "Views list (by the view cube): the back view is called as on the cube (Tył), not as the way back (Wstecz).",
+      "Assemblies: a joint's card, its list and its message name it and its parts in your language (Złącze 1: Bryła 1 i Bryła 2) - they read Joint 1: Body 1 and Body 2.",
+      "Render: a shot added From saved views is named as the app shows the view (Widok 1, not View 1).",
+      "Render: the Standard view list goes back to Add a standard view… after each pick - a view already among the shots stayed shown there, and picking it again later did nothing.",
+      "Render: its files are named in your language - Bez nazwy - Widok.png, Bez nazwy - obrotnica.zip with klatka 001.png…, Bez nazwy - rendery.zip (they read Untitled - View, turntable, frame, renders).",
+      "Browser: Save current view gives the first name no saved view has - after one was deleted, the next took the name of one still there, and deleting either deleted both.",
     ],
   },
   {

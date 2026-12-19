@@ -44,6 +44,7 @@ import { icons } from "../ui/icons";
 import { CameraController } from "../view/camera";
 import { LIGHTS, LOOKS, frameIn, lensFov, lookOf, namedLook, renderPicture, type Backdrop, type Finish, type RenderPart, type RenderStyle } from "../view/render";
 import type { AppContext, Tool } from "./tool";
+import { projectFileName } from "../doc/exportName";
 
 type Cam = PerspectiveCamera | OrthographicCamera;
 interface Job {
@@ -407,12 +408,15 @@ export class RenderTool implements Tool {
       button("Add the usual four", () => standard(["iso", "front", "top", "right"])),
       button("From saved views", () => {
         const taken = new Set(shotsOf(this.app.store.doc).map((s) => s.name));
-        const views = this.app.store.doc.views.filter((v) => !taken.has(v.name));
+        // (Named as the app shows the view: "Widok 1", not "View 1".)
+        const views = this.app.store.doc.views.filter((v) => !taken.has(tr(v.name)));
         if (!views.length) return this.app.ui.toast("No saved view to add (save views with the view cube's menu)");
-        add(views.map((v) => shotOfView(v, nid(), v.name)));
+        add(views.map((v) => shotOfView(v, nid(), tr(v.name))));
       }),
     );
-    const std = this.select("", [["", "Add a standard view…"], ...STANDARD_VIEWS.map((s): [string, string] => [s.id, s.name])], (v) => v && standard([v]));
+    // (Back to "Add a standard view…" after each pick: a view already among the shots left it showing that view, and
+    // the same view picked again - once its shot was deleted - did nothing.)
+    const std = this.select("", [["", "Add a standard view…"], ...STANDARD_VIEWS.map((s): [string, string] => [s.id, s.name])], (v) => (v && standard([v]), (std.value = "")));
     b.append(tools, this.row("Standard view", std));
     if (!shots.length) {
       b.append(this.note("No shots yet. A shot keeps a place for the camera in the project: render it again any time, or all the ticked shots at once."));
@@ -783,9 +787,10 @@ export class RenderTool implements Tool {
     await this.run(jobs);
     this.p = { ...this.p, keep };
     if (this.gone || !this.made.length) return;
-    const name = `${(this.app.store.doc.name || "render").replace(/[\\/:*?"<>|]+/g, "_")} - turntable`;
+    // (Named in the app's language, as exported files are: "Bez nazwy - obrotnica", not "Untitled - turntable".)
+    const name = projectFileName(this.app.store.doc.name, "turntable");
     if (p.turnZip) {
-      const files = await Promise.all(this.made.map(async (m, i) => ({ name: `frame ${String(i + 1).padStart(3, "0")}.${p.format === "jpeg" ? "jpg" : p.format}`, blob: await canvasBlob(m.canvas, mimeOf(p.format), p.jpegQuality) })));
+      const files = await Promise.all(this.made.map(async (m, i) => ({ name: `${tr("frame")} ${String(i + 1).padStart(3, "0")}.${p.format === "jpeg" ? "jpg" : p.format}`, blob: await canvasBlob(m.canvas, mimeOf(p.format), p.jpegQuality) })));
       saveFile(await zipFiles(files), `${name}.zip`);
     }
     if (p.turnVideo && this.made.length > 1) {
@@ -806,8 +811,10 @@ export class RenderTool implements Tool {
   // ------------------------------------------------------------------ files
 
   private names(): string[] {
-    const proj = this.app.store.doc.name || "Render";
-    return uniqueNames(this.made.map((m, i) => fileName(this.p, proj, m.shot, i + 1)));
+    // (The project and the shot as the app shows them: "Bez nazwy - Widok.png", not "Untitled - View.png".)
+    const doc = this.app.store.doc.name;
+    const proj = !doc || /^untitled$/i.test(doc) ? tr("Untitled") : doc;
+    return uniqueNames(this.made.map((m, i) => fileName(this.p, proj, tr(m.shot), i + 1)));
   }
 
   private async saveMade(i: number): Promise<void> {
@@ -819,7 +826,7 @@ export class RenderTool implements Tool {
   private async saveAll(): Promise<void> {
     const names = this.names();
     const files = await Promise.all(this.made.map(async (m, i) => ({ name: names[i], blob: await canvasBlob(m.canvas, mimeOf(this.p.format), this.p.jpegQuality) })));
-    saveFile(await zipFiles(files), `${(this.app.store.doc.name || "render").replace(/[\\/:*?"<>|]+/g, "_")} - renders.zip`);
+    saveFile(await zipFiles(files), `${projectFileName(this.app.store.doc.name, "renders")}.zip`);
   }
 
   private async copy(src: HTMLCanvasElement | Blob): Promise<void> {
@@ -1090,7 +1097,7 @@ export async function openGallery(host: GalleryHost): Promise<void> {
         const b = await blobOf(chosen[i]);
         if (b) files.push({ name: names[i], blob: b });
       }
-      if (files.length) saveFile(await zipFiles(files), `${host.projectName.replace(/[\\/:*?"<>|]+/g, "_")} - renders.zip`);
+      if (files.length) saveFile(await zipFiles(files), `${projectFileName(host.projectName, "renders")}.zip`);
     }, "text-btn primary");
     zip.disabled = !n;
     const del = button("Delete the ticked", () => void remove([...picked]));

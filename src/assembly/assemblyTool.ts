@@ -18,6 +18,7 @@ import { inverse, penetrates, Solid } from "./contact";
 import { duration, firstContact, motionCsv, nextAt, playTime, sorted, valuesAt, type MotionKey } from "./motion";
 import { saveFile } from "../io/save";
 import { across, apply, camTable, driverOf, effective, EXTRA, faceOfRef, turnsFirst, JOINT_NAMES, mirroredSince, mirrorsOf, newJointName, poseWithout, present, propose, solve, threadFor, tree, mul, turn, turnAxis, type Joint, type JointType, type Mat4, type PickLine } from "./joints";
+import { tr } from "../i18n";
 
 interface Pick {
   body: string;
@@ -81,8 +82,9 @@ export class AssemblyTool implements Tool {
   private get bodies(): string[] {
     return this.app.view.bodyList.map((b) => b.id);
   }
+  /** A part's name as the app shows it: its own, else "Bryła 1" (not "Body 1"). */
   private nameOf(body: string): string {
-    return this.app.store.doc.names?.[body] ?? this.app.view.body(body)?.name ?? "a part";
+    return this.app.store.doc.names?.[body] ?? tr(this.app.view.body(body)?.name ?? "a part");
   }
 
   enter(): void {
@@ -825,7 +827,9 @@ export class AssemblyTool implements Tool {
       else if (!held) ui.setHint(`${this.nameOf(j.a)} and ${this.nameOf(j.b)} are held together already through another joint: ${j.name} does not move them.`);
       else ui.setHint(j.type === "fixed" ? `${this.nameOf(j.a)} and ${this.nameOf(j.b)} are held together. Change its Type to let them move.` : `Drag ${this.nameOf(j.b)} to move it. Home puts every part back where it was modelled.`);
       ui.showPanel({
-        title: `${j.name}: ${this.nameOf(j.a)} and ${this.nameOf(j.b)}`,
+        // (The joint's name in the app's language: "Złącze 1: Bryła 1 i Bryła 2" - it read "Joint 1: Body 1 and Body 2".
+        // Put together here: a part's own name, "Klocek", left the whole line untranslated.)
+        title: `${tr(j.name)}: ${this.nameOf(j.a)} ${tr("and")} ${this.nameOf(j.b)}`,
         beta: true,
         items,
         actions: [
@@ -860,7 +864,7 @@ export class AssemblyTool implements Tool {
     const moved = this.exploded > 0 || Object.values(this.values).some((v) => Math.abs(v) > 1e-9);
     const items: PanelItem[] = [
       { type: "button", label: "Add joint", icon: "assembly", primary: !joints.length, onClick: () => (this.home(), (this.mode = "add"), (this.first = null), this.render()) },
-      { type: "chips", label: "Joints", empty: "None yet", chips: joints.map((x) => ({ label: `${x.name} · ${JOINT_NAMES[x.type]}`, title: `${this.nameOf(x.a)} and ${this.nameOf(x.b)}`, onClick: () => this.open(x.id) })) },
+      { type: "chips", label: "Joints", empty: "None yet", chips: joints.map((x) => ({ label: `${tr(x.name)} · ${tr(JOINT_NAMES[x.type])}`, title: `${this.nameOf(x.a)} ${tr("and")} ${this.nameOf(x.b)}`, onClick: () => this.open(x.id) })) },
     ];
     if (joints.length) {
       items.push({ type: "slider", label: "Explode", value: Math.round(this.exploded * 100), min: 0, max: 100, step: 1, show: (v) => `${v}%`, onInput: (v) => ((this.exploded = v / 100), this.show()) });
