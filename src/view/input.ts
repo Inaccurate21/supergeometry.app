@@ -335,6 +335,7 @@ export class InputRouter {
         this.mode = (t.type !== "touch" || this.handler.boxByFinger) && this.handler.box ? "box" : "orbit";
         // (The view as it is now: a tap that slipped puts it back - see SLIP_MS.)
         this.slipFrom = this.mode === "orbit" ? this.view.cam.mark() : null;
+        this.owed = { x: 0, y: 0 };
         return;
       }
       case "box": {
@@ -357,10 +358,21 @@ export class InputRouter {
         this.moved = true;
         this.handler.drag?.(this.tp(t));
         return;
-      case "orbit":
-        this.view.cam.orbit(dx, dy);
+      case "orbit": {
+        // A headset's controller ray trembles in the hand: the view follows it a third of the way at each move, so
+        // the tremble evens out and a steady sweep still arrives in full a moment later.
+        if (isHeadset) {
+          this.owed.x += dx;
+          this.owed.y += dy;
+          const ax = this.owed.x * 0.3;
+          const ay = this.owed.y * 0.3;
+          this.owed.x -= ax;
+          this.owed.y -= ay;
+          this.view.cam.orbit(ax, ay);
+        } else this.view.cam.orbit(dx, dy);
         this.view.requestRender();
         return;
+      }
       case "pan":
         this.view.cam.pan(dx, dy, this.view.height);
         this.view.requestRender();
@@ -517,6 +529,8 @@ export class InputRouter {
 
   /** The view when a drag began to turn it (for a tap that slipped). */
   private slipFrom: ReturnType<Viewport["cam"]["mark"]> | null = null;
+  /** Turning not yet given to the view (a headset's steadied turn). */
+  private owed = { x: 0, y: 0 };
 
   private emitTap(t: Tracked): void {
     // By when the finger came down, not when the tap is handled: the first tap

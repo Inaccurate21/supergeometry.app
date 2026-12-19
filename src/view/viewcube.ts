@@ -119,9 +119,11 @@ export class ViewCube {
     // takes the face that was pressed, not the one the ray has wandered to by the release.
     let from: { x: number; y: number; zone: Vec3 | null } | null = null;
     const slop = isHeadset ? 16 : 1;
+    const owed = { x: 0, y: 0 };
     this.canvas.addEventListener("pointerdown", (e) => {
       last = { x: e.clientX, y: e.clientY };
       from = { x: e.clientX, y: e.clientY, zone: this.zoneAt(e) };
+      owed.x = owed.y = 0;
       this.dragged = false;
       this.canvas.setPointerCapture(e.pointerId);
     });
@@ -131,7 +133,16 @@ export class ViewCube {
         const dy = e.clientY - last.y;
         if (isHeadset ? !!from && Math.hypot(e.clientX - from.x, e.clientY - from.y) > slop : Math.abs(dx) + Math.abs(dy) > slop) this.dragged = true;
         if (this.dragged) {
-          this.view.cam.orbit(dx * 2, dy * 2);
+          // (A headset: steadied as the main view's turn is, see input.ts.)
+          if (isHeadset) {
+            owed.x += dx * 2;
+            owed.y += dy * 2;
+            const ax = owed.x * 0.3;
+            const ay = owed.y * 0.3;
+            owed.x -= ax;
+            owed.y -= ay;
+            this.view.cam.orbit(ax, ay);
+          } else this.view.cam.orbit(dx * 2, dy * 2);
           this.view.requestRender();
         }
         last = { x: e.clientX, y: e.clientY };
