@@ -12,6 +12,7 @@ import type { DocStore } from "../doc/store";
 import { MOUSE_PRESETS, mousePreset, settings, type Settings } from "../settings";
 import { fmtLen as lenText, UNIT_LABEL, units } from "../units";
 import type { Viewport } from "../view/viewport";
+import { canFly, flyOf } from "../view/fly";
 import type { UI } from "./ui";
 import { el } from "./ui";
 import { textField } from "./textField";
@@ -144,6 +145,9 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
       const go = (label: string, n: Vec3, x?: Vec3) => choiceRow(label, false, () => (view.cam.flatUntilTurned(), view.cam.lookAlong(n, x), ui.closePopover()));
       body.append(choiceRow("⌂ Default view", false, () => (view.cam.iso(), view.fitAll(), ui.closePopover())));
       body.append(go("Top", [0, 0, 1]), go("Bottom", [0, 0, -1]), go("Front", [0, -1, 0]), go("Back", [0, 1, 0], [-1, 0, 0]), go("Right", [1, 0, 0], [0, 1, 0]), go("Left", [-1, 0, 0], [0, -1, 0]));
+      // Fly: through the model as a spectator in a game. (Where there are keys to fly with.)
+      const fly = flyOf(view);
+      if (canFly() || fly.on) body.append(choiceRow(fly.on ? "Fly: on (Esc leaves)" : "Fly: W A S D, right button looks", fly.on, () => (fly.toggle(), ui.closePopover())));
       body.append(heading("Saved views"));
       store.doc.views.forEach((v, k) => {
         const row = choiceRow(v.name, false, () => (view.cam.restore(v), ui.closePopover()));

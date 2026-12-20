@@ -8868,3 +8868,24 @@ body.tut-on .numpad {
 .icon-btn.off {
   opacity: 0.5;
 }
+
+/* Fly: what the keys do while it is on, at the top under the bar. A tap on it leaves the mode. */
+#fly-chip {
+  position: fixed;
+  top: calc(58px + var(--safe-t, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 340px);
+  z-index: 11;
+  padding: 6px 12px;
+  border: 1px solid var(--accent, #3b8cff);
+  border-radius: 999px;
+  background: var(--chrome);
+  color: var(--text, #e8eaee);
+  font: inherit;
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}

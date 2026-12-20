@@ -41,7 +41,9 @@ export class CameraController {
   }
 
   setOrtho(on: boolean): void {
-    this.ortho = on;
+    this.wantOrtho = on;
+    // (Flying is in perspective, whatever is set: moving forward shows nothing without it.)
+    this.ortho = on && !this.flying;
     if (!on) this.flatForNow = false;
     this.update();
   }
@@ -63,7 +65,43 @@ export class CameraController {
     this.ortho = false;
   }
 
+  /** What was last asked for, flat or in perspective: kept while flying, which is in perspective. */
+  private wantOrtho = false;
+  /** Flying: the eye moves freely and a turn looks about from where it is, not round the model. */
+  flying = false;
+  fly(on: boolean): void {
+    this.animation = null;
+    this.flying = on;
+    if (on) this.flatForNow = false;
+    this.ortho = this.wantOrtho && !on;
+    this.update();
+  }
+
+  /** Flying: the eye moved by `by` (mm, in the world), looking the same way. */
+  move(by: Vector3): void {
+    this.animation = null;
+    this.target.add(by);
+    this.update();
+  }
+
+  /** Flying: look about from where the eye is (the pointer moved right looks right, moved down looks down). */
+  look(dxPx: number, dyPx: number): void {
+    this.animation = null;
+    this.endFlat();
+    if (this.roll) {
+      const r = Math.atan2(Math.sin(this.roll), Math.cos(this.roll));
+      this.roll = Math.abs(r) < 0.02 ? 0 : r * 0.7;
+    }
+    const eye = this.camera.position.clone();
+    this.azimuth -= dxPx * 0.004;
+    this.elevation = MathUtils.clamp(this.elevation + dyPx * 0.004, -Math.PI / 2 + 1e-3, Math.PI / 2 - 1e-3);
+    const ce = Math.cos(this.elevation);
+    this.target.copy(eye).addScaledVector(new Vector3(ce * Math.cos(this.azimuth), ce * Math.sin(this.azimuth), Math.sin(this.elevation)), -this.distance);
+    this.update();
+  }
+
   orbit(dxPx: number, dyPx: number): void {
+    if (this.flying) return this.look(dxPx, dyPx);
     this.animation = null;
     // (Where the turning centre is on screen, to keep it there.)
     const at = this.pivot ? this.pivot.clone().applyMatrix4(this.camera.matrixWorldInverse) : null;
