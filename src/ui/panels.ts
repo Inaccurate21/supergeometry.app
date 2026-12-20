@@ -154,9 +154,6 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
     host.append(heading("Views"), body);
     const showViews = () => {
       body.innerHTML = "";
-      // Fly, first and apart from the views: through the model as a spectator in a game. (Where there are keys to fly with.)
-      const fly = flyOf(view);
-      if (canFly() || fly.on) body.append(choiceRow(fly.on ? "Fly: on (Esc leaves)" : "Fly: W A S D, right button looks", fly.on, () => (fly.toggle(), ui.closePopover())), el("div", "pop-rule"));
       // Picking a view closes the list (it would only cover the view picked).
       const go = (label: string, n: Vec3, x?: Vec3) => choiceRow(label, false, () => (view.cam.flatUntilTurned(), view.cam.lookAlong(n, x), ui.closePopover()));
       body.append(choiceRow("⌂ Default view", false, () => (view.cam.iso(), view.fitAll(), ui.closePopover())));
