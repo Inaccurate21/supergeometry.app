@@ -3321,6 +3321,8 @@ export class SketchTool implements Tool {
 
   /** What an arc's second tap (its other end) snapped to. */
   private secondRef: PointRef | null = null;
+  /** What a shape's second tap snapped to (the origin, the model, a curve), when no size was typed for it. */
+  private secondSnap: Snap | null = null;
 
   /** Where the finger / pointer went down for the shape being started. */
   private downAt: { x: number; y: number } | null = null;
@@ -4987,6 +4989,7 @@ export class SketchTool implements Tool {
       const fullTurn = k === "arc" && memory.arc === "center" && this.pts.length === 2;
       if (this.pts.some((q, i) => samePt(q, pt) && !(fullTurn && i === 1))) return;
       if (this.pts.length === 1) this.secondRef = snapRef ?? null;
+      if (this.pts.length === 1) this.secondSnap = locked ? null : this.cursor;
       this.pts.push(pt);
       // (Centre arcs have no bend: their third tap is where they end.)
       if (k === "arc" && memory.arc === "3pt" && this.pts.length === 2) this.arcM = this.defaultArcMid(this.pts[0], this.pts[1]);
@@ -5082,11 +5085,31 @@ export class SketchTool implements Tool {
           if (e.kind === "arc" && memory.arc === "3pt" && settings.value.autoConstrain) {
             if (this.startRef) cs.push({ id: uid(), type: "coincident", pts: [{ e: e.id, p: "a" }, this.startRef] });
             if (this.secondRef) cs.push({ id: uid(), type: "coincident", pts: [{ e: e.id, p: "b" }, this.secondRef] });
+            // (An end on the origin, the model or a curve stays there too, as a line's end does. Nothing held it: the
+            // radius changed later moved the end off the origin.)
+            if (!this.startRef) cs.push(...this.snapKeeps(this.startSnap, { e: e.id, p: "a" }));
+            if (!this.secondRef) cs.push(...this.snapKeeps(this.secondSnap, { e: e.id, p: "b" }));
             // Bent to run smoothly on from a line (the Tangent snap): it stays that way. (Not with a radius typed: the
             // bend is then the radius's, wherever the pointer was - kept tangent as well, the sketch could not be solved.)
             for (const curve of new Set(L.r === undefined ? (this.cursor?.tan ?? []) : [])) cs.push({ id: uid(), type: "tangent", curves: [curve, e.id] });
           }
+          // A rectangle's corners where they were tapped (on another shape's point, the origin, the model, a curve):
+          // held there, as a line's end is. (Nothing held them: a side's length changed later grew the rectangle
+          // both ways and the corner tapped on the origin left it.) A centre rectangle's centre the same.
+          if (e.kind === "rect") {
+            const last = locked ? null : this.cursor;
+            const taps: [Snap | null | undefined, Vec2][] =
+              memory.rect === "3pt" ? [[this.startSnap, this.pts[0]], [this.secondSnap, this.pts[1]]] : memory.rect === "center" ? [[last, this.pts[1]]] : [[this.startSnap, this.pts[0]], [last, this.pts[1]]];
+            if (memory.rect === "center" && !(settings.value.autoConstrain && this.startRef)) cs.push(...this.snapKeeps(this.startSnap, { e: e.id, p: "c" }));
+            for (const [s, at] of taps) {
+              const k = s && pointsOf(e).find((q) => q.p !== "c" && Math.hypot(q.at[0] - at[0], q.at[1] - at[1]) < 1e-6);
+              if (!s || !k) continue;
+              if (s.ref && settings.value.autoConstrain) cs.push({ id: uid(), type: "coincident", pts: [{ e: e.id, p: k.p }, s.ref] });
+              else cs.push(...this.snapKeeps(s, { e: e.id, p: k.p }));
+            }
+          }
           this.secondRef = null;
+          this.secondSnap = null;
         }
         this.pts = [];
         this.locks = {};
@@ -5136,7 +5159,12 @@ export class SketchTool implements Tool {
 
   private finishSpline(closed: boolean): void {
     const shut = closed && this.pts.length >= 3;
-    if (this.pts.length >= 2) this.commitAdd([{ id: uid(), kind: "spline", points: this.pts, closed: shut, mode: splineMode() }]);
+    // Its first point tapped on another shape's point, the origin, the model or a curve: held there, as a line's end
+    // is. (Nothing held it: a curve joined to it and changed later pulled it off the origin.)
+    const id = uid();
+    const s = this.startSnap;
+    const cs: SketchConstraint[] = s?.ref && settings.value.autoConstrain ? [{ id: uid(), type: "coincident", pts: [{ e: id, p: "k0" }, s.ref] }] : this.snapKeeps(s, { e: id, p: "k0" });
+    if (this.pts.length >= 2) this.commitAdd([{ id, kind: "spline", points: this.pts, closed: shut, mode: splineMode() }], cs);
     if (shut) return this.shapeClosed();
     this.resetDrawing();
   }

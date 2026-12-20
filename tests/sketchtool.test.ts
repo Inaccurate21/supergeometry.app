@@ -1116,4 +1116,58 @@ for (const [variant, name] of [["fillet-round", "Fillet"], ["fillet-chamfer", "C
   check("a line's two ends: no Coincident; another line's end, ends of two lines and a spline's two ends: Coincident", !ends.includes("Coincident") && other.includes("Coincident") && two.includes("Coincident") && spline.includes("Coincident"), { ends, other, two, spline });
 }
 
+// A shape's corner, end or centre tapped on the origin or on another shape's point stays there when a size is changed
+// later, as a line's end does. (A 60 x 40 rectangle drawn from a corner on the origin, its side made 70, grew 5 each
+// way and the corner left the origin; a three-point arc's end and a spline's first point were not held either.)
+{
+  const near = (p: number[], q: number[]) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1e-4;
+  const cases: [string, number[][], number[], (es: any[]) => boolean][] = [
+    ["rect-diagonal", [[0, 0], [60, 40]], [30, 0], (es) => es.some((e) => e.kind === "line" && (near(e.a, [0, 0]) || near(e.b, [0, 0]))) && es.some((e) => e.kind === "line" && (near(e.a, [70, 0]) || near(e.b, [70, 0])))],
+    ["rect-diagonal", [[60, 40], [0, 0]], [30, 0], (es) => es.some((e) => e.kind === "line" && (near(e.a, [0, 0]) || near(e.b, [0, 0])))],
+    ["rect-3pt", [[0, 0], [60, 0], [60, 40]], [30, 0], (es) => es.some((e) => e.kind === "line" && (near(e.a, [0, 0]) || near(e.b, [0, 0])))],
+    ["rect-center", [[0, 0], [30, 20]], [0, -20], (es) => es.some((e) => e.kind === "line" && (near(e.a, [-35, -20]) || near(e.b, [-35, -20])))],
+    ["arc-3pt", [[0, 0], [40, 0], [20, 10]], [20, 10], (es) => near(es[0].a, [0, 0])],
+  ];
+  for (const [id, taps, side, good] of cases) {
+    const A = makeApp();
+    A.open(new SketchTool(A.app, { plane: XY as any }));
+    await A.settle();
+    A.toolItem(id).run();
+    for (const [u, v] of taps) A.click(u, v);
+    await A.settle();
+    A.toolItem("select").run();
+    A.click(side[0], side[1]);
+    await A.settle();
+    const box = A.items().find((i: any) => i.type === "number" && /Length|Radius/.test(i.label));
+    box?.onExpr?.(null);
+    box?.onInput(Number(box.value) + 10);
+    await A.settle();
+    const es = sketchOf(A)?.entities ?? [];
+    check(`${id} from ${JSON.stringify(taps[0])}: a size changed keeps the point tapped on the origin there`, !!box && good(es), JSON.stringify(es));
+  }
+  // A spline's first point on the origin, a rectangle's corner on a line's end: held there.
+  const A = makeApp();
+  A.open(new SketchTool(A.app, { plane: XY as any }));
+  await A.settle();
+  A.toolItem("spline").run();
+  A.click(0, 0);
+  A.click(20, 10);
+  A.click(40, 0, 2);
+  await A.settle();
+  A.toolItem("line").run();
+  A.click(-20, 30);
+  A.click(10, 30);
+  A.key("Escape");
+  await A.settle();
+  A.toolItem("rect-diagonal").run();
+  A.click(10, 30);
+  A.click(40, 50);
+  await A.settle();
+  const sk = sketchOf(A);
+  const [sp, ln, rc] = sk.entities;
+  const cs = sk.constraints ?? [];
+  check("a spline's first point on the origin is held there; a rectangle's corner on a line's end is joined to it",
+    cs.some((c: any) => c.type === "fix" && c.pts?.[0]?.e === sp.id && c.pts[0].p === "k0") && cs.some((c: any) => c.type === "coincident" && c.pts?.some((q: any) => q.e === rc.id) && c.pts?.some((q: any) => q.e === ln.id && q.p === "b")), cs);
+}
+
 done();
