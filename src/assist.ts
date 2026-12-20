@@ -472,7 +472,9 @@ export function assistMethods(app: App, idle: () => Promise<boolean>) {
       // (Named by its kind - "Boolean 01", "Transform 01", "Snap 01" - History read otherwise than for the same part
       // made by hand.)
       const label = stepLabel(s);
-      let n = taken.filter((f) => f.name.startsWith(label + " ") && /^\d+$/.test(f.name.slice(label.length + 1))).length + 1;
+      // (One past the highest number in use, as the tools count: after "Subtract 05" alone it was "Subtract 02".)
+      const mine = taken.filter((f) => f.name.startsWith(label + " ") && /^\d+$/.test(f.name.slice(label.length + 1)));
+      let n = Math.max(0, mine.length, ...mine.map((f) => Number(f.name.slice(label.length + 1)))) + 1;
       // (One made up for a step written without one: past those taken. A step removed from the middle left its number
       // to the next, and the next such step was refused as "already a step with the id" it had not given.)
       let free = taken.filter((f) => f.type === s.type).length + 1;
