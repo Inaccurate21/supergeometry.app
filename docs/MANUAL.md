@@ -117,7 +117,10 @@ There's no wrong order. Undo (bottom left) is always one tap away.
   level or near a quarter turn and it goes there. A rolled view comes level
   again as you turn it.
 - **Orbit centre** (the cube's bottom-left button): tap it, then tap a point -
-  the view now turns around that point. Fit resets it.
+  the view now turns around that point. The tap snaps to the origin, corners,
+  edges and sketch lines; a red dot marks the origin, through the model too.
+  Tapped once, the button shows a reset arrow: tap it again and the centre
+  goes back to the origin. Fit resets it.
 - **Views** (the cube's bottom-right button): standard and saved views; tap
   again to close.
 - **Fly** (the cube's bottom-middle button, Settings > Controls, or Shift+F):

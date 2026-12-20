@@ -23,6 +23,7 @@ export const UPDATES: Update[] = [
       "Fly takes a game controller too: the left stick moves, the right stick looks about, the triggers go down and up, its up and down arrows set the speed.",
       "Line has a second way, Midpoint: tap the middle of the line, then one end, and the other end goes as far the other way. A typed length is the whole line, and a middle tapped on a point already drawn stays on it. Tap Line again while it is on to choose.",
       "More has a Reddit entry under GitHub: it opens r/supergeometry, the place for questions and news about the app.",
+      "Orbit centre: the tap snaps to the origin (a red dot shows it, through the model too), and tapping the button a second time puts the centre back on the origin. The centre's dot goes after a second.",
     ],
   },
   {

@@ -8,6 +8,8 @@ import { dotMaterial } from "../view/viewport";
 import { GROUND } from "../geom";
 import { icons } from "./icons";
 
+const PIVOT_TITLE = "Orbit centre: tap here, then tap where the view should turn around (tap here again for the origin)";
+
 export class PivotButton {
   readonly el = document.createElement("button");
   private cursor = document.createElement("div");
@@ -23,9 +25,10 @@ export class PivotButton {
 
   constructor(private view: Viewport, private toast: (text: string) => void) {
     this.el.className = "vc-roll bottom left pivot-btn";
-    this.el.title = "Orbit centre: tap here, then tap where the view should turn around";
+    this.el.title = PIVOT_TITLE;
     this.el.innerHTML = icons.pivot;
-    this.el.addEventListener("click", () => this.setChoosing(!this.choosing));
+    // A tap starts choosing; a second tap, with no point chosen in between, puts the centre back on the origin.
+    this.el.addEventListener("click", () => (this.choosing ? this.place(new Vector3()) : this.setChoosing(true)));
     this.cursor.className = "pivot-cursor";
     this.cursor.innerHTML = icons.pivot;
     this.cursor.hidden = true;
@@ -85,6 +88,9 @@ export class PivotButton {
     this.choosing = on;
     this.el.classList.toggle("on", on || !!this.view.cam.pivot);
     this.cursor.hidden = !on;
+    // (While choosing the button is the way back to the origin, and looks it.)
+    this.el.innerHTML = on ? icons.reset : icons.pivot;
+    this.el.title = on ? "Tap again to put the orbit centre back on the origin" : PIVOT_TITLE;
     if (!on) this.hover = null;
     this.view.requestRender();
     this.view.canvas.style.cursor = on ? "crosshair" : "";
@@ -105,7 +111,12 @@ export class PivotButton {
 
   private pick(x: number, y: number): void {
     const at = this.at(x, y);
-    this.view.cam.pivot = at ? at.point : null;
+    this.place(at ? at.point : null);
+  }
+
+  /** The centre is there from now on (null: the view's own), and choosing is over. */
+  private place(at: Vector3 | null): void {
+    this.view.cam.pivot = at;
     this.hover = null;
     // The dot shows where the centre went, for a second.
     this.shownUntil = performance.now() + 1000;
