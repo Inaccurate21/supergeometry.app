@@ -17,6 +17,13 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-20",
+    added: [
+      "Fly: move through the model as a spectator does in a game. Switch it on in Settings > Controls, or with Shift+F. W A S D move, Q and E go down and up, the right mouse button held looks about, Shift goes faster and the wheel sets the speed. A click still picks. The other one-key shortcuts wait until Esc or Shift+F turns it off.",
+      "Fly takes a game controller too: the left stick moves, the right stick looks about, the triggers go down and up. In a VR headset's browser the Fly switch is in Settings > Controls and the thumbsticks fly.",
+    ],
+  },
+  {
     date: "2026-12-19",
     fixed: [
       "In a VR headset's browser, Isolate, Section and Measure are at the middle of the left edge, as on every other device. They were missing there.",

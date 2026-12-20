@@ -17,6 +17,7 @@ const SECTIONS: { title: string; intro?: string; items: Entry[] }[] = [
     items: [
       { icon: "fit", name: "Fit", text: "Double-tap (or double-click) the view cube: zooms so everything fits on screen (F)." },
       { icon: "views", name: "View cube", text: "Tap a face of the cube for a straight-on view; ⟲ ⟳ at its top corners turn the view by 90°. Double-tap it to fit everything on screen." },
+      { icon: "move", name: "Fly", text: "Move through the model as a spectator does in a game: switch it on in Settings > Controls, or with Shift+F. W A S D move, Q and E go down and up, the right mouse button held looks about, Shift goes faster, the wheel sets the speed. A game controller works too: left stick moves, right stick looks. A click still picks; the other one-key shortcuts wait until Esc or Shift+F turns it off." },
       { icon: "pivot", name: "Orbit centre", text: "The cube's bottom-left button: tap it, then tap a point - the view turns around that point. Fit resets it." },
       { icon: "views", name: "Views", text: "The cube's bottom-right button opens (and closes) standard and saved views. How the view looks is under Display and Settings at the right edge." },
     ],

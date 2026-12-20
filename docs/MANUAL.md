@@ -120,6 +120,14 @@ There's no wrong order. Undo (bottom left) is always one tap away.
   the view now turns around that point. Fit resets it.
 - **Views** (the cube's bottom-right button): standard and saved views; tap
   again to close.
+- **Fly** (Settings > Controls, or Shift+F): move through the model as a
+  spectator does in a game, inside a hollow part or along a pipe. W A S D
+  move, Q and E go down and up, the right mouse button held looks about,
+  Shift goes faster and the wheel sets the speed. A game controller works
+  too: the left stick moves, the right stick looks about, the triggers go
+  down and up. A click still picks. The app's other one-key shortcuts wait
+  until Esc or Shift+F turns Fly off. It starts in perspective; Orthographic
+  switched on in Settings while flying is kept.
 
 ---
 
