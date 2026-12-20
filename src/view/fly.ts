@@ -3,7 +3,7 @@
 // keys are its own: the app's one-key shortcuts wait until it is off. A click still picks, as ever.
 
 import { Vector3 } from "three";
-import { isCoarse } from "../device";
+import { isCoarse, isHeadset } from "../device";
 import { settings } from "../settings";
 import type { Viewport } from "./viewport";
 
@@ -34,6 +34,10 @@ export class Fly {
   private last = 0;
   /** The turn the mouse has asked for and the view has not made yet (px). */
   private owed = { x: 0, y: 0 };
+  /** What the sticks ask for now: forward, right, up, and turning to the right and down (each -1 to 1). */
+  private stick = { f: 0, r: 0, u: 0, turn: 0, pitch: 0 };
+  /** A headset's thumbstick, as its browser gives it to a page: scrolling (when it last came, and which way). */
+  private scroll = { f: 0, turn: 0, at: 0 };
   /** How fast the eye is going: forward, to the right, up (mm a second). */
   private vel = new Vector3();
   /** The model's size (mm), measured as the mode goes on and now and then after: the speed follows it. */
@@ -88,7 +92,10 @@ export class Fly {
     this.wasOrtho = this.wasOrtho && on;
     this.orthoTouched = false;
     document.body.classList.toggle("flying", on);
-    if (on) this.measure();
+    if (on) {
+      this.measure();
+      requestAnimationFrame(this.watch);
+    }
     this.view.requestRender();
     this.changed?.();
   }
@@ -148,8 +155,52 @@ export class Fly {
     e.preventDefault();
     e.stopImmediatePropagation();
     const px = e.deltaY * (e.deltaMode === 1 ? 100 / 3 : e.deltaMode === 2 ? 800 : 1);
+    // A headset's browser gives a page its thumbstick as scrolling: there the stick flies - pushed up it goes
+    // forward, to a side it turns - for as long as it is held (it scrolls on and on meanwhile).
+    if (isHeadset) {
+      const side = e.deltaX * (e.deltaMode === 1 ? 100 / 3 : 1);
+      this.scroll = { f: Math.max(-1, Math.min(1, -px / 60)), turn: Math.max(-1, Math.min(1, side / 60)), at: performance.now() };
+      this.view.requestRender();
+      return;
+    }
     this.pace = Math.min(20, Math.max(0.05, this.pace * Math.exp(-px * 0.0015)));
   }
+
+  /**
+   * The sticks of a game controller, or of a headset's two controllers where its browser hands them to a page: the
+   * left one moves, the right one looks about; a game controller's triggers go down and up. Whether any is pushed.
+   */
+  private sticks(): boolean {
+    const st = this.stick;
+    st.f = st.r = st.u = st.turn = st.pitch = 0;
+    const dead = (v: number | undefined) => (!v || Math.abs(v) < 0.18 ? 0 : (v - Math.sign(v) * 0.18) / 0.82);
+    let n = 0;
+    for (const pad of navigator.getGamepads?.() ?? []) {
+      if (!pad || !pad.connected) continue;
+      if (pad.mapping === "xr-standard" || (pad as Gamepad & { hand?: string }).hand) {
+        // One hand's controller: its stick is the second pair of axes (the first is a touchpad it may not have).
+        const x = dead(pad.axes[2] ?? pad.axes[0]);
+        const y = dead(pad.axes[3] ?? pad.axes[1]);
+        const hand = (pad as Gamepad & { hand?: string }).hand || (n ? "right" : "left");
+        if (hand === "left") (st.r += x), (st.f -= y);
+        else (st.turn += x), (st.pitch += y);
+      } else {
+        (st.r += dead(pad.axes[0])), (st.f -= dead(pad.axes[1]));
+        (st.turn += dead(pad.axes[2])), (st.pitch += dead(pad.axes[3]));
+        st.u += (pad.buttons[7]?.value ?? 0) - (pad.buttons[6]?.value ?? 0);
+      }
+      n++;
+    }
+    if (performance.now() - this.scroll.at < 180) (st.f += this.scroll.f), (st.turn += this.scroll.turn);
+    return !!(st.f || st.r || st.u || st.turn || st.pitch);
+  }
+
+  /** While Fly is on: the sticks are looked at each frame (they send no event), and a frame is drawn when one is pushed. */
+  private watch = (): void => {
+    if (!this.on) return;
+    if (this.sticks()) this.view.requestRender();
+    requestAnimationFrame(this.watch);
+  };
 
   /**
    * Each frame while the eye is moving or turning. Both are eased: the look follows the mouse over a few frames
@@ -159,9 +210,10 @@ export class Fly {
    */
   private step(): void {
     if (!this.on) return;
+    const pushed = this.sticks();
     const turning = Math.abs(this.owed.x) + Math.abs(this.owed.y) > 0;
     const moving = this.vel.lengthSq() > 0;
-    if (!this.held.size && !turning && !moving) {
+    if (!this.held.size && !turning && !moving && !pushed) {
       this.last = 0;
       return;
     }
@@ -170,7 +222,9 @@ export class Fly {
     this.last = now;
     if (now - this.sizedAt > 3000) this.measure();
     const cam = this.view.cam;
-    if (turning) {
+    // (A stick held to a side turns at a steady rate: a quarter turn in about a second.)
+    if (pushed) (this.owed.x += this.stick.turn * 400 * dt), (this.owed.y += this.stick.pitch * 300 * dt);
+    if (turning || pushed) {
       const k = 1 - Math.exp(-dt / 0.045);
       let ax = this.owed.x * k;
       let ay = this.owed.y * k;
@@ -185,8 +239,12 @@ export class Fly {
       const m = MOVES[key];
       if (m) (f += m[0]), (r += m[1]), (u += m[2]);
     }
+    // (The keys go at full speed whichever are held; a stick goes by how far it is pushed.)
     const want = new Vector3(f, r, u);
-    if (want.lengthSq() > 0) want.normalize().multiplyScalar(this.size * 0.35 * this.pace * (this.fast ? 4 : 1));
+    if (want.lengthSq() > 0) want.normalize();
+    want.add(new Vector3(this.stick.f, this.stick.r, this.stick.u));
+    if (want.length() > 1) want.normalize();
+    if (want.lengthSq() > 0) want.multiplyScalar(this.size * 0.35 * this.pace * (this.fast ? 4 : 1));
     this.vel.lerp(want, 1 - Math.exp(-dt / 0.09));
     if (want.lengthSq() === 0 && this.vel.length() < this.size * 0.002) this.vel.set(0, 0, 0);
     if (this.vel.lengthSq() > 0) {
@@ -201,9 +259,9 @@ export class Fly {
   }
 }
 
-// Whether this device has keys to fly with: a computer has; a phone or tablet has once a key was pressed on a
-// keyboard joined to it.
-let keysSeen = !isCoarse;
+// Whether this device has keys or sticks to fly with: a computer has, and a headset; a phone or tablet has once a
+// key was pressed on a keyboard joined to it.
+let keysSeen = !isCoarse || isHeadset;
 if (typeof window !== "undefined") window.addEventListener("keydown", (e) => e.isTrusted && e.key.length === 1 && (keysSeen = true), true);
 export const canFly = (): boolean => keysSeen;
 

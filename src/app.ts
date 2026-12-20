@@ -16,6 +16,7 @@ import { findAction, flatten, openCommandSearch, showShortcuts } from "./ui/comm
 import { appKey, customKeys, KeyRunner, strokeOf, type KeyCommand } from "./ui/keymap";
 import { setKeySource, showKeys } from "./ui/keysWindow";
 import { flyOf } from "./view/fly";
+import { showInputsIfAsked } from "./ui/inputsReadout";
 import type { EdgeFeature, EdgeRef, ExtrudeFeature, FaceRef, ExtrudeSource, Feature, FillToPlaneFeature, ThickenFeature, FreeformEditFeature, FreeformFeature, ImageFeature, LoftFeature, PathRef, PinDef, PinOf, PlaneDef, PlaneFeature, ProjectDoc, RevolveFeature, ShellFeature, SketchEntity, SketchFeature, SplitFeature, SweepFeature, TransformFeature, Units, Vec2, Vec3 } from "./doc/types";
 import { bodyColor, emptyDoc } from "./doc/types";
 import { editedStep, reopenWhyNot, retypeMove } from "./doc/freeformEdits";
@@ -183,6 +184,7 @@ export class App implements AppContext {
     );
     // Headsets: bigger targets everywhere (CSS) - aiming a controller is less precise than a mouse.
     if (isHeadset) document.body.classList.add("headset");
+    showInputsIfAsked();
     // A spinner while the geometry engine works on something that takes a moment.
     const busy = document.createElement("div");
     busy.id = "busy";
