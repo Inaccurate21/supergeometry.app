@@ -7,7 +7,7 @@ import type { Vec3 } from "../doc/types";
 import { add, cross, dist, dot, norm, scale, sub } from "../geom";
 import { cylinderOf } from "./faceEdit";
 import { measureVolume, quickVolume } from "./ocFree";
-import { subShapes, validNow } from "./health";
+import { pinchedEdges, subShapes, validNow } from "./health";
 
 const tup = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
 
@@ -264,11 +264,18 @@ export function wrapOnto(body: Shape3D, round: Face, src: Src, height: number, b
     const tol = Math.min(vb, vs) * 0.6 + (vb + vs) * 0.005;
     return Number.isFinite(v) && (height > 0 ? v >= vb - tol && v <= vb + vs + tol : v <= vb + tol && v >= vb - vs - tol);
   };
-  if (solids.length < 2 || fits(out)) return out;
-  const whole = solids.slice(1).reduce((u, s) => u.fuse(s) as Shape3D, solids[0]);
-  const again = onto(body, [whole]);
-  if (fits(again)) return again;
-  throw new Error(`The shapes could not be ${height > 0 ? "raised from" : "sunk into"} the round face: they run round onto each other - make them smaller, or fewer`);
+  // (A sound body is kept sound: letters of one size, running past the face's rim, made a body of two
+  // shells pinched together, or edges where three faces meet, with no word.)
+  const pinched0 = pinchedEdges(body);
+  const sound = (r: Shape3D) => !validNow(body.wrapped) || (validNow(r.wrapped) && pinchedEdges(r) <= pinched0);
+  if (fits(out) && sound(out)) return out;
+  if (solids.length > 1) {
+    const whole = solids.slice(1).reduce((u, s) => u.fuse(s) as Shape3D, solids[0]);
+    const again = onto(body, [whole]);
+    if (fits(again) && sound(again)) return again;
+  }
+  if (!fits(out)) throw new Error(`The shapes could not be ${height > 0 ? "raised from" : "sunk into"} the round face: they run round onto each other - make them smaller, or fewer`);
+  throw new Error(`The shapes could not be ${height > 0 ? "raised from" : "sunk into"} the round face cleanly - move them a little, or change their size`);
 }
 
 type Run = { at: (t: number) => Vec3; kind: string };

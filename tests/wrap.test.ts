@@ -254,13 +254,19 @@ for (const R of [20, 100]) {
   const v0 = measureVolume([...debugBodies()].find(([k]) => k === "P")![1]);
   const side = [...debugBodies()].find(([k]) => k === "P")![1].faces.find((f: any) => f.geomType === "CYLINDRE");
   const face = { body: "P", center: [-15.85, 0, 17], normal: side.normalAt().toTuple(), area: 2 * Math.PI * 8 * 10 } as any;
-  const words = (size: number) => textOutlines(font as never, "GO", [-21, 15], size, 0, "left").map((e, i) => ({ ...e, id: `g${i}` }));
-  const at = (size: number) => after([...steps, sketch("ts", { origin: [0, -30, 0], xDir: [1, 0, 0], normal: [0, -1, 0] }, words(size) as any), { id: "W", name: "W", type: "wrap", source: profile("ts", words(size) as any), face, height: 0.6 } as Feature], "P");
+  const words = (size: number, text = "GO") => textOutlines(font as never, text, [-21, 15], size, 0, "left").map((e, i) => ({ ...e, id: `g${i}` }));
+  const at = (size: number, text = "GO") => after([...steps, sketch("ts", { origin: [0, -30, 0], xDir: [1, 0, 0], normal: [0, -1, 0] }, words(size, text) as any), { id: "W", name: "W", type: "wrap", source: profile("ts", words(size, text) as any), face, height: 0.6 } as Feature], "P");
   const grew = (a: Awaited<ReturnType<typeof at>>) => (a.body ? measureVolume(a.body) - v0 : NaN);
   const small = await at(5);
   check("letters 5 tall raised round the post: the body grows a little", !small.err && grew(small) > 0 && grew(small) < 50, `${small.err} ${grew(small)}`);
   const big = await at(50);
   check("letters 50 tall, running round onto each other: the post and plate stay, the letters on them", !big.err && grew(big) > 300 && grew(big) < 2000 && isHealthy(healthOf(big.body!)), `${big.err} ${grew(big)}`);
+  // Sizes where the letters run a little past the top of the post: a sound body, or a word saying why not (some
+  // made a body of two shells pinched together, with no word).
+  for (const [text, size] of [["STOP", 8], ["STOP", 9], ["GO GO GO", 12]] as [string, number][]) {
+    const w = await at(size, text);
+    check(`"${text}" ${size} tall round the post: sound, or refused in words`, (!w.err && isHealthy(healthOf(w.body!))) || /could not be raised from the round face cleanly/.test(w.err ?? ""), `${w.err} ${w.body ? JSON.stringify(healthOf(w.body)) : ""}`);
+  }
 }
 
 done();
