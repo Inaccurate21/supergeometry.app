@@ -4500,7 +4500,8 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           const kind = now.geomType === "CONE" ? "a cone (it tapers)" : now.geomType === "SPHERE" ? "part of a ball" : now.geomType === "PLANE" ? "flat" : "curved, not a straight round face";
           if (Math.abs(was.area - f.face.area) <= 1e-4 * f.face.area && dist(was.center, f.face.center) <= 1e-4 * Math.sqrt(f.face.area))
             throw new Error(`Wrap goes on a straight round face (a cylinder), and this face is ${kind}`);
-          throw new Error("Wrap goes on a straight round face (a cylinder), and the face it was built on is not one any more - it is tapered or curved now");
+          // (Said as it is now: the round side of a post drawn as a hexagon instead was said to be "tapered or curved".)
+          throw new Error(`Wrap goes on a straight round face (a cylinder), and the face it was built on is not one any more - it is ${now.geomType === "PLANE" ? "flat" : now.geomType === "CONE" ? "tapered" : "curved"} now`);
         }
         throw err;
       }

@@ -228,6 +228,14 @@ for (const R of [20, 100]) {
   }
 }
 
+// The post's circle drawn again as a hexagon: Wrap says its face is flat now (it said "tapered or curved").
+{
+  const hex = [{ id: "h6", kind: "polygon", center: [0, 0], radius: 20, sides: 6, angle: 0 }];
+  const steps = wrapOf(lbl, 2).map((f) => (f.id === "cy" ? sketch("cy", XY(0), hex as any) : f));
+  const r: any = await regenerate(steps);
+  const said = r.errors.find((e: any) => e.featureId === "W")?.message ?? "";
+  check("the round post drawn again as a hexagon: Wrap says the face is flat now", /is not one any more - it is flat now/.test(said), said);
+}
 // Big letters wrapped round a small post, longer together than the way round, so they run round onto each other: the
 // post and the letters as one body. (Joined one by one, the body came out as the last letter alone, with no word.)
 {
