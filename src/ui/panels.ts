@@ -13,7 +13,7 @@ import type { DocStore } from "../doc/store";
 import { MOUSE_PRESETS, mousePreset, settings, type Settings } from "../settings";
 import { fmtLen as lenText, UNIT_LABEL, units } from "../units";
 import type { Viewport } from "../view/viewport";
-import { canFly, flyOf } from "../view/fly";
+import { canFly, flyOf, hasKeyboard } from "../view/fly";
 import type { UI } from "./ui";
 import { el } from "./ui";
 import { icons } from "./icons";
@@ -151,15 +151,16 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
 
   // Views (standard and saved): the button at the view cube's bottom right.
   const cube = document.getElementById("viewcube")!;
-  // Fly: a switch under the cube, between the orbit centre and Views - lit while it is on. (Where there are keys or
-  // sticks to fly with: on a tablet it comes with the first key pressed on a keyboard joined to it.)
+  // Fly: a switch under the cube, between the orbit centre and Views - lit while it is on. (Only where there is a
+  // keyboard: on a tablet it comes with the first key pressed on one joined to it. A headset has the switch in
+  // Settings.)
   {
     const fly = flyOf(view);
     const b = el("button", "vc-roll bottom mid fly-btn");
     b.innerHTML = icons.fly;
     const show = () => {
       const key = appKey("app:fly", "Shift+F");
-      b.hidden = !canFly() && !fly.on;
+      b.hidden = !hasKeyboard();
       b.classList.toggle("on", fly.on);
       b.setAttribute("aria-pressed", String(fly.on));
       b.title = `Fly${key ? ` (${key})` : ""}: move through the model. W A S D move, Q and E go down and up, the right mouse button held looks about, Shift goes faster, the wheel sets the speed. The other one-key shortcuts wait until Esc turns it off.`;

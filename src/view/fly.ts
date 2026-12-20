@@ -261,9 +261,11 @@ export class Fly {
 
 // Whether this device has keys or sticks to fly with: a computer has, and a headset; a phone or tablet has once a
 // key was pressed on a keyboard joined to it.
-let keysSeen = !isCoarse || isHeadset;
+let keysSeen = !isCoarse;
 if (typeof window !== "undefined") window.addEventListener("keydown", (e) => e.isTrusted && e.key.length === 1 && (keysSeen = true), true);
-export const canFly = (): boolean => keysSeen;
+export const canFly = (): boolean => keysSeen || isHeadset;
+/** Whether this device has a keyboard (the button under the view cube is for those only). */
+export const hasKeyboard = (): boolean => keysSeen;
 
 const flies = new WeakMap<Viewport, Fly>();
 /** The view's Fly mode (one per view, made when first asked for). */
