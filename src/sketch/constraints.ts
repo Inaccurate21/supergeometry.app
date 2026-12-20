@@ -1392,6 +1392,36 @@ export function lengthFromHeldEnd(entities: SketchEntity[], constraints: SketchC
   return entities.map((x) => (x.id === id ? ({ ...x, ...(ha ? { b: moved } : { a: moved }) } as SketchEntity) : x));
 }
 
+/**
+ * A rectangle given a new width or height, one corner tied to something (the origin, another shape's point) and its
+ * centre free: that corner stays where it is, the rectangle keeps its turn and grows away from it. Left to the solver,
+ * it turned to keep the corner, and a rectangle drawn level from the origin came out leaning. The entities to solve
+ * from, the rectangle already at its new size. (No corner tied, or more than one: as they are.)
+ */
+export function sizeFromHeldCorner(entities: SketchEntity[], constraints: SketchConstraint[], id: string, prop: string, v: number): SketchEntity[] {
+  const e = entities.find((x) => x.id === id);
+  if (!e || e.kind !== "rect" || (prop !== "w" && prop !== "h") || !(v > 0)) return entities;
+  const tied = new Set<string>();
+  for (const c of constraints) if (c.type !== "dim") for (const q of c.pts ?? []) if (q.e === id) tied.add(q.p);
+  const ks = [...tied].filter((p) => /^k\d+$/.test(p));
+  if (ks.length !== 1 || tied.has("c")) return entities;
+  const at = pointOf(e, ks[0]);
+  if (!at) return entities;
+  const cs = Math.cos(e.rotation);
+  const sn = Math.sin(e.rotation);
+  // The corner's side of the centre, along the rectangle's own width and height.
+  const dx = at[0] - e.center[0];
+  const dy = at[1] - e.center[1];
+  const sx = Math.sign(dx * cs + dy * sn) || 1;
+  const sy = Math.sign(-dx * sn + dy * cs) || 1;
+  const w = prop === "w" ? v : e.w;
+  const h = prop === "h" ? v : e.h;
+  const lx = (sx * w) / 2;
+  const ly = (sy * h) / 2;
+  const center: Vec2 = [at[0] - (lx * cs - ly * sn), at[1] - (lx * sn + ly * cs)];
+  return entities.map((x) => (x.id === id ? ({ ...e, center, w, h } as SketchEntity) : x));
+}
+
 export function addStrict(
   entities: SketchEntity[],
   existing: SketchConstraint[],

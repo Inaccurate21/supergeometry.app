@@ -1223,4 +1223,26 @@ for (const [variant, name] of [["fillet-round", "Fillet"], ["fillet-chamfer", "C
   }
 }
 
+// A whole rectangle given a new width in its box, its corner held on the origin: it grows away from that corner and
+// stays as it was turned. (The solver turned it to keep the corner: one drawn level came out leaning.)
+for (const [id, taps, at, want] of [
+  ["rect-diagonal", [[0, 0], [20, 10]], [10, 0], { center: [25, 5], h: 10, rotation: 0 }],
+  ["rect-3pt", [[0, 0], [30, 30], [10, 50]], [15, 15], { center: [7.67766952966369, 27.67766952966369], h: Math.hypot(20, 20), rotation: Math.PI / 4 }],
+] as [string, number[][], number[], any][]) {
+  const A = makeApp();
+  A.open(new SketchTool(A.app, { plane: XY as any }));
+  await A.settle();
+  A.toolItem(id).run();
+  for (const [u, v] of taps) A.click(u, v);
+  await A.settle();
+  A.toolItem("select").run();
+  A.click(-400, -400);
+  A.click(at[0], at[1], 2);
+  await A.settle();
+  A.type("Width", 50);
+  await A.settle();
+  const r = sketchOf(A).entities.find((e: any) => e.kind === "rect");
+  check(`${id} from the origin, Width 50 in its box: grows from the corner on the origin, not turned`, !!r && Math.hypot(r.center[0] - want.center[0], r.center[1] - want.center[1]) < 1e-6 && Math.abs(r.w - 50) < 1e-9 && Math.abs(r.h - want.h) < 1e-6 && Math.abs(r.rotation - want.rotation) < 1e-9, r);
+}
+
 done();

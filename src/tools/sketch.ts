@@ -6,7 +6,7 @@ import { Box3, BufferGeometry, DoubleSide, Line, LineBasicMaterial, LineDashedMa
 import type { EdgeLink, EdgeRef, ExtrudeSource, FaceRef, Feature, OutlineOffset, PlaneDef, PointRef, SketchConstraint, SketchEntity, SketchFeature, SketchFill, SketchRedo, SketchRef, SketchRepeat, SketchText, Vec2, Vec3 } from "../doc/types";
 import { genOf } from "../doc/types";
 import { add as add3, dot, GROUND, niceStep as niceStepOf, originOnPlane, patternSpacing, planeY, roundSig, scale as scale3, startSize, sub as sub3, toPlane, toWorld } from "../geom";
-import { addForUser, addStrict, constraintError, constraintName, copiedConstraints, cornersRenamed, LINKED, lockedCentres, pointOf, pointsOf, refsOf, lengthFromHeldEnd, setValueStrict, sizeStrict, sizeOf as sizeOfFn, solve, swapLineEnds, touchingEnds } from "../sketch/constraints";
+import { addForUser, addStrict, constraintError, constraintName, copiedConstraints, cornersRenamed, LINKED, lockedCentres, pointOf, pointsOf, refsOf, lengthFromHeldEnd, setValueStrict, sizeFromHeldCorner, sizeStrict, sizeOf as sizeOfFn, solve, swapLineEnds, touchingEnds } from "../sketch/constraints";
 import { isExpression } from "../ui/ui";
 import { caretToEnd, selectAll, textField, type TextField } from "../ui/textField";
 import { nearestSnap } from "../sketch/snapPick";
@@ -1258,7 +1258,12 @@ export class SketchTool implements Tool {
     const expr = this.pendingExpr;
     this.pendingExpr = null;
     const c = this.constraints.find((x) => x.id === id);
-    const from = c?.type === "dim" && c.prop === "length" && c.curves?.length === 1 ? this.lengthFromHeldEnd(c.curves[0], v) : this.entities;
+    const from =
+      c?.type === "dim" && c.prop === "length" && c.curves?.length === 1
+        ? this.lengthFromHeldEnd(c.curves[0], v)
+        : c?.type === "dim" && c.curves?.length === 1 && c.prop
+          ? sizeFromHeldCorner(this.entities, this.constraints, c.curves[0], c.prop, v)
+          : this.entities;
     // Strict, like a new constraint: a value the sketch can't take isn't taken.
     const res = setValueStrict(from, this.constraints, id, v, expr ?? undefined);
     if (!res) return this.refused();
@@ -8319,7 +8324,7 @@ export class SketchTool implements Tool {
             if (ra.removed.length) this.app.ui.toast(`Replaced ${[...new Set(ra.removed.map(constraintName))].join(", ")}`);
             return;
           }
-          const from = prop === "length" ? this.lengthFromHeldEnd(id, v) : this.entities;
+          const from = prop === "length" ? this.lengthFromHeldEnd(id, v) : sizeFromHeldCorner(this.entities, this.constraints, id, prop, v);
           // (What the size has nothing to do with stays where it is, if the sketch can take it that way.)
           const res = sizeStrict(from, next.filter((c) => base.includes(c)), added, [id]);
           if (!res.ok) return this.refused();
