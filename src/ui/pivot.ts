@@ -12,6 +12,12 @@ export class PivotButton {
   readonly el = document.createElement("button");
   private cursor = document.createElement("div");
   private choosing = false;
+  /** While choosing: the point the pointer would snap to (none over a bare face or the ground). */
+  private hover: Vector3 | null = null;
+  private hoverAsked = false;
+  /** The dot is shown until then (a second after the centre is placed). */
+  private shownUntil = 0;
+  private hideTimer = 0;
   private marker: Points;
 
   constructor(private view: Viewport, private toast: (text: string) => void) {
@@ -43,6 +49,21 @@ export class PivotButton {
     window.addEventListener("pointermove", (e) => {
       if (!this.choosing) return;
       this.cursor.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 14}px)`;
+      // (Once a frame at most: the snap point under the pointer.)
+      if (this.hoverAsked || e.target !== view.canvas) return;
+      this.hoverAsked = true;
+      const r = view.canvas.getBoundingClientRect();
+      const x = e.clientX - r.left;
+      const y = e.clientY - r.top;
+      requestAnimationFrame(() => {
+        this.hoverAsked = false;
+        if (!this.choosing) return;
+        const at = this.at(x, y);
+        const next = at?.snapped ? at.point : null;
+        if (next === this.hover || (next && this.hover && next.equals(this.hover))) return;
+        this.hover = next;
+        view.requestRender();
+      });
     });
     // Escape while choosing: stops choosing, and that is all it does (it let go of the pick or closed the tool too).
     window.addEventListener("keydown", (e) => {
@@ -57,26 +78,42 @@ export class PivotButton {
     this.choosing = on;
     this.el.classList.toggle("on", on || !!this.view.cam.pivot);
     this.cursor.hidden = !on;
+    if (!on) this.hover = null;
     this.view.canvas.style.cursor = on ? "crosshair" : "";
     if (on) this.toast("Tap a point on the model to turn the view around it");
   }
 
-  private pick(x: number, y: number): void {
-    const hit = this.view.pick(x, y, { edgeTolPx: 10, curves: true, planes: false, axes: false });
+  /**
+   * Where a tap at x, y puts the centre: on a corner of a body or the origin when one is within reach (it snaps to
+   * them), else on the edge, sketch line or face under it, else on the ground. `snapped`: it is on a corner, the
+   * origin, an edge or a sketch line.
+   */
+  private at(x: number, y: number): { point: Vector3; snapped: boolean } | null {
+    const hit = this.view.pick(x, y, { edgeTolPx: 12, curves: true, vertices: true, origin: true, planes: false, axes: false });
     const at = hit?.point ?? this.view.rayToPlane(x, y, GROUND);
-    if (hit?.point || at) {
-      this.view.cam.pivot = new Vector3(...(at as [number, number, number]));
-    } else {
-      this.view.cam.pivot = null;
-    }
+    if (!at) return null;
+    return { point: new Vector3(...(at as [number, number, number])), snapped: !!hit?.point && ["vertex", "origin", "edge", "curve", "point"].includes(hit.kind) };
+  }
+
+  private pick(x: number, y: number): void {
+    const at = this.at(x, y);
+    this.view.cam.pivot = at ? at.point : null;
+    this.hover = null;
+    // The dot shows where the centre went, for a second.
+    this.shownUntil = performance.now() + 1000;
+    clearTimeout(this.hideTimer);
+    this.hideTimer = window.setTimeout(() => this.view.requestRender(), 1020);
     this.setChoosing(false);
     this.view.requestRender();
   }
 
   private layout(): void {
-    const p = this.view.cam.pivot;
+    const pivot = this.view.cam.pivot;
+    // The dot: while choosing, on the corner, edge or line the pointer would snap to; after the tap, on the new
+    // centre for a second. (The button stays lit for as long as there is a centre.)
+    const p = this.choosing ? this.hover : pivot && performance.now() < this.shownUntil ? pivot : null;
     this.marker.visible = !!p;
-    this.el.classList.toggle("on", this.choosing || !!p);
+    this.el.classList.toggle("on", this.choosing || !!pivot);
     if (p) {
       this.marker.position.copy(p);
       this.marker.updateMatrixWorld();
