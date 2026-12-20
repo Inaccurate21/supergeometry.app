@@ -2686,6 +2686,8 @@ export class App implements AppContext {
     moreItem("m-about", () => showAbout());
     // GitHub: the project's page (code, issues, README), in a new tab.
     moreItem("m-github", () => openSupport("https://github.com/superGeometry/supergeometry.app"));
+    // The app's own community: questions, what is new, what people made.
+    moreItem("m-reddit", () => openSupport("https://www.reddit.com/r/supergeometry/"));
     // Feedback: a bug report, suggestion or discussion, posted on GitHub's issues or r/supergeometry (the site's page,
     // in a new tab) - with the project, zipped, to drag into GitHub's page if they tick it. (Loaded on the first tap:
     // most visits never open it.)
