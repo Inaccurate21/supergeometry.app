@@ -5322,6 +5322,10 @@ export class SketchTool implements Tool {
     this.arcM = null;
     this.arcBend = null;
     this.locks = {};
+    // (Formulas typed for a shape given up go with it: kept, the next shape given the same number plainly followed
+    // the variable.)
+    this.lenExpr = null;
+    this.lockExprs = {};
     this.lastLineId = null;
     this.chainFirstId = null;
     this.startRef = null;

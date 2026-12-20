@@ -402,6 +402,33 @@ for (const on of ["origin", "line"]) {
   check(`on the ${on}:   the far end dragged, the split point stays at the middle`, !!at && Math.hypot(at[0], at[1]) < 1e-6, { at, ents: g.entities });
 }
 
+// A variable typed in the box by a line, the line given up with Escape, then the next line given the same number
+// plainly: its length is that number, not the variable. (The variable was kept from the line given up.)
+for (const way of ["mid", "2pt"]) {
+  const A = makeApp();
+  A.store.commit((d: any) => void (d.variables = [{ name: "w", expr: "30 mm" }]));
+  A.open(new SketchTool(A.app, { plane: XY as any }));
+  await A.settle();
+  A.toolItem(`line-${way}`).run();
+  A.click(5, 5);
+  A.tool.hover?.(A.P(15, 5));
+  await A.settle();
+  const box = (A.tool as any).lineDim;
+  box.input.value = "w";
+  for (const f of box.input.L.input ?? []) f({});
+  A.key("Escape");
+  await A.settle();
+  A.click(0, -10);
+  A.tool.hover?.(A.P(10, -10));
+  await A.settle();
+  A.type("Length", 30);
+  A.click(10, -10);
+  if (way === "2pt") A.key("Escape");
+  await A.settle();
+  const dim = sketchOf(A)?.constraints?.find((c: any) => c.type === "dim" && c.prop === "length");
+  check(`${way}: "w" typed for a line given up, then 30 typed for the next: its length is 30, not w`, dim?.value === 30 && dim.expr === undefined, dim);
+}
+
 // On a phone, an angle typed with no length, then Done: it says a length is wanted too, and the line still waits for
 // it (Done did nothing and said nothing). A length then typed makes the line at that angle.
 for (const way of ["mid", "2pt"]) {
