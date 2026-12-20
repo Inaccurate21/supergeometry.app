@@ -5014,6 +5014,9 @@ export class SketchTool implements Tool {
           // A line from its middle: its typed length is the whole line's; its middle stays on the point it was
           // tapped on, its end on what that snapped to, and it stays level or upright if it was drawn so.
           if (e.kind === "line" && k === "line") {
+            // (A variable typed in the box by the line: kept, so the line follows it. It kept only the number.)
+            if (this.lenExpr && L.len !== undefined && this.lenExpr.v === L.len && L.len > 0) this.lockExprs.len ??= this.lenExpr;
+            this.lenExpr = null;
             dim("length", "len");
             if (settings.value.autoConstrain) {
               if (this.startRef) cs.push({ id: uid(), type: "midpoint", pts: [this.startRef], curves: [e.id] });

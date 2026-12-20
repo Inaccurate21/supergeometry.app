@@ -909,6 +909,25 @@ for (const [variant, name] of [["fillet-round", "Fillet"], ["fillet-chamfer", "C
     check("a line from its middle: the Length shown while drawing is the whole line", Math.abs(shown - 20) < 1e-9, shown);
     A.key("Escape");
   }
+  // A length typed in the box by the line as a variable: the line follows the variable (it kept only the number).
+  {
+    const A = makeApp();
+    A.open(new SketchTool(A.app, { plane: XY as any }));
+    await A.settle();
+    A.store.commit((d: any) => (d.variables = [{ name: "L", expr: "50" }]));
+    A.toolItem("line-mid").run();
+    A.click(0, 0);
+    A.tool.hover(A.P(5, 0));
+    // (As the box by the line takes "L": its length and its text.)
+    Object.assign(A.tool, { lenExpr: { v: 50, text: "L" }, typedThisShape: true });
+    A.tool.locks.len = 50;
+    A.tool.placeTyped();
+    await A.settle();
+    const dim = sketchOf(A).constraints.find((c: any) => c.type === "dim" && c.prop === "length");
+    A.store.commit((d: any) => (d.variables = [{ name: "L", expr: "70" }]));
+    await A.settle();
+    check("a line from its middle typed L long: it follows L", dim?.expr === "L" && Math.abs(lenOf(lineOf(A)) - 70) < 1e-6, { dim, line: lineOf(A) });
+  }
 }
 
 done();
