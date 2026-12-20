@@ -228,4 +228,31 @@ for (const R of [20, 100]) {
   }
 }
 
+// Big letters wrapped round a small post, longer together than the way round, so they run round onto each other: the
+// post and the letters as one body. (Joined one by one, the body came out as the last letter alone, with no word.)
+{
+  const { readFileSync } = await import("node:fs");
+  const opentype = (await import("opentype.js")).default as unknown as { parse(b: ArrayBuffer): unknown };
+  const { textOutlines } = await import("../src/sketch/textLayout");
+  const file = readFileSync("node_modules/@fontsource/roboto/files/roboto-latin-400-normal.woff");
+  const font = opentype.parse(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer);
+  const plate = [rect("p", -30, -20, 38, 20)];
+  const postEs = [{ id: "pc", kind: "circle", center: [-15.85, 0], radius: 8 }];
+  const steps: Feature[] = [
+    sketch("ps", XY(0), plate), { id: "P", name: "Plate", type: "extrude", source: profile("ps", plate), distance: 12, mode: "new" } as Feature,
+    sketch("cs", XY(12), postEs as any), { id: "Q", name: "Post", type: "extrude", source: profile("cs", postEs as any), distance: 10, mode: "join", target: "P" } as Feature,
+  ];
+  await regenerate(steps);
+  const v0 = measureVolume([...debugBodies()].find(([k]) => k === "P")![1]);
+  const side = [...debugBodies()].find(([k]) => k === "P")![1].faces.find((f: any) => f.geomType === "CYLINDRE");
+  const face = { body: "P", center: [-15.85, 0, 17], normal: side.normalAt().toTuple(), area: 2 * Math.PI * 8 * 10 } as any;
+  const words = (size: number) => textOutlines(font as never, "GO", [-21, 15], size, 0, "left").map((e, i) => ({ ...e, id: `g${i}` }));
+  const at = (size: number) => after([...steps, sketch("ts", { origin: [0, -30, 0], xDir: [1, 0, 0], normal: [0, -1, 0] }, words(size) as any), { id: "W", name: "W", type: "wrap", source: profile("ts", words(size) as any), face, height: 0.6 } as Feature], "P");
+  const grew = (a: Awaited<ReturnType<typeof at>>) => (a.body ? measureVolume(a.body) - v0 : NaN);
+  const small = await at(5);
+  check("letters 5 tall raised round the post: the body grows a little", !small.err && grew(small) > 0 && grew(small) < 50, `${small.err} ${grew(small)}`);
+  const big = await at(50);
+  check("letters 50 tall, running round onto each other: the post and plate stay, the letters on them", !big.err && grew(big) > 300 && grew(big) < 2000 && isHealthy(healthOf(big.body!)), `${big.err} ${grew(big)}`);
+}
+
 done();

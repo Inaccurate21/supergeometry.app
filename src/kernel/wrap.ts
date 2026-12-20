@@ -237,19 +237,38 @@ export function wrapOnto(body: Shape3D, round: Face, src: Src, height: number, b
     });
     solids.push(made.length > 1 ? (made[0].fuse(made[1]) as Shape3D) : made[0]);
   }
-  let out = body;
-  for (const s of solids) {
-    const join = (o?: { simplify: false }) => (height > 0 ? out.fuse(s, o) : out.cut(s, o)) as Shape3D;
-    let next = join();
-    // Tidied, the joined body can come out unsound: two edges on a round face made one across its seam (a band
-    // round a hollowed vase). Drawing it then never finished. Left untidied, it is sound.
-    if (!validNow(next.wrapped)) {
-      const plain = join({ simplify: false });
-      if (validNow(plain.wrapped)) next = plain;
+  const onto = (from: Shape3D, list: Shape3D[]) => {
+    let out = from;
+    for (const s of list) {
+      const join = (o?: { simplify: false }) => (height > 0 ? out.fuse(s, o) : out.cut(s, o)) as Shape3D;
+      let next = join();
+      // Tidied, the joined body can come out unsound: two edges on a round face made one across its seam (a band
+      // round a hollowed vase). Drawing it then never finished. Left untidied, it is sound.
+      if (!validNow(next.wrapped)) {
+        const plain = join({ simplify: false });
+        if (validNow(plain.wrapped)) next = plain;
+      }
+      out = next;
     }
-    out = next;
-  }
-  return out;
+    return out;
+  };
+  const out = onto(body, solids);
+  // Raised, the body only grows, by no more than the shapes; sunk, it only shrinks. Shapes that run round onto each
+  // other (big letters, longer together than the way round) were joined one by one, and the body came out as the
+  // last letter alone, with no word: joined to each other first, then to the body.
+  const vb = Math.abs(quickVolume(body));
+  const vs = solids.reduce((t, s) => t + Math.abs(quickVolume(s)), 0);
+  const fits = (r: Shape3D) => {
+    const v = quickVolume(r);
+    // (As loose as the quick measure needs: what this catches is off by about the shapes, or the whole body.)
+    const tol = Math.min(vb, vs) * 0.6 + (vb + vs) * 0.005;
+    return Number.isFinite(v) && (height > 0 ? v >= vb - tol && v <= vb + vs + tol : v <= vb + tol && v >= vb - vs - tol);
+  };
+  if (solids.length < 2 || fits(out)) return out;
+  const whole = solids.slice(1).reduce((u, s) => u.fuse(s) as Shape3D, solids[0]);
+  const again = onto(body, [whole]);
+  if (fits(again)) return again;
+  throw new Error(`The shapes could not be ${height > 0 ? "raised from" : "sunk into"} the round face: they run round onto each other - make them smaller, or fewer`);
 }
 
 type Run = { at: (t: number) => Vec3; kind: string };
