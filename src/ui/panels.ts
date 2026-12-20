@@ -16,6 +16,7 @@ import type { Viewport } from "../view/viewport";
 import { canFly, flyOf } from "../view/fly";
 import type { UI } from "./ui";
 import { el } from "./ui";
+import { icons } from "./icons";
 import { textField } from "./textField";
 
 export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnits: (u: Units) => void, isolatedNames: () => string[] = () => [], vars?: { on: () => boolean; set: (on: boolean) => void }): void {
@@ -150,6 +151,26 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
 
   // Views (standard and saved): the button at the view cube's bottom right.
   const cube = document.getElementById("viewcube")!;
+  // Fly: a switch under the cube, between the orbit centre and Views - lit while it is on. (Where there are keys or
+  // sticks to fly with: on a tablet it comes with the first key pressed on a keyboard joined to it.)
+  {
+    const fly = flyOf(view);
+    const b = el("button", "vc-roll bottom mid fly-btn");
+    b.innerHTML = icons.fly;
+    const show = () => {
+      const key = appKey("app:fly", "Shift+F");
+      b.hidden = !canFly() && !fly.on;
+      b.classList.toggle("on", fly.on);
+      b.setAttribute("aria-pressed", String(fly.on));
+      b.title = `Fly${key ? ` (${key})` : ""}: move through the model. W A S D move, Q and E go down and up, the right mouse button held looks about, Shift goes faster, the wheel sets the speed. The other one-key shortcuts wait until Esc turns it off.`;
+    };
+    b.addEventListener("click", () => fly.toggle());
+    b.addEventListener("pointerenter", show);
+    fly.changed = show;
+    window.addEventListener("keydown", () => b.hidden && show());
+    show();
+    cube.append(b);
+  }
   ui.addRight("views", "views", "Views (tap to open / close)", (host) => {
     const body = el("div", "");
     host.append(heading("Views"), body);

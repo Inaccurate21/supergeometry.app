@@ -4258,6 +4258,38 @@ body:has(#flyout:not([hidden])) #warn {
   background: transparent;
   color: var(--muted);
 }
+.vc-roll[hidden] {
+  display: none;
+}
+/* (Fly: in the middle, between the two at the corners.) */
+.vc-roll.mid {
+  left: 50%;
+  margin-left: -14.5px;
+}
+body.headset .vc-roll.mid {
+  margin-left: -19.5px;
+}
+/* Fly on: lit, with the ring that grows and fades round Isolate, Section and Measure while they are on. */
+.vc-roll.fly-btn.on {
+  color: #fff;
+  background: var(--accent-soft);
+}
+.vc-roll.fly-btn.on::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 2px solid var(--accent);
+  pointer-events: none;
+  opacity: 0;
+  animation: tool-pulse 1.4s ease-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .vc-roll.fly-btn.on::before {
+    animation: none;
+    opacity: 1;
+  }
+}
 .vc-roll.pivot-btn.on,
 .vc-roll.pop-open {
   color: var(--accent);
