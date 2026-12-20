@@ -949,6 +949,27 @@ for (const [variant, name] of [["fillet-round", "Fillet"], ["fillet-chamfer", "C
     const l = lineOf(A);
     check("a line from its middle ending on a circle: the circle made bigger, the end still on it", Math.abs(Math.hypot(l.b[0] - c.center[0], l.b[1] - c.center[1]) - c.radius) < 1e-6 && Math.abs(c.radius - 10) < 1e-9, { l, c });
   }
+  // A length and an angle typed on a phone are both kept as sizes (the angle was dropped).
+  {
+    const A = makeApp();
+    A.open(new SketchTool(A.app, { plane: XY as any }));
+    await A.settle();
+    A.toolItem("line-mid").run();
+    A.click(0, 0);
+    A.tool.hover(A.P(5, 5));
+    // (As the card on a phone takes a Length and an Angle.)
+    A.tool.locks.len = 40;
+    A.tool.locks.ang = 30;
+    A.tool.placeTyped();
+    A.toolItem("select").run();
+    await A.settle();
+    const l0 = lineOf(A);
+    A.drag(l0.b[0], l0.b[1], l0.b[0] + 4, l0.b[1] - 6);
+    await A.settle();
+    const l = lineOf(A);
+    const ang = (Math.atan2(l.b[1] - l.a[1], l.b[0] - l.a[0]) * 180) / Math.PI;
+    check("a line from its middle typed 40 long at 30 degrees: an end dragged, it stays 40 long at 30 degrees", Math.abs(lenOf(l) - 40) < 1e-6 && Math.abs(ang - 30) < 1e-6, { l0, l });
+  }
 }
 
 done();

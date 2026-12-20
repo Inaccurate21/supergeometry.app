@@ -5027,6 +5027,12 @@ export class SketchTool implements Tool {
               else if (Math.abs(e.a[0] - e.b[0]) < 1e-9) cs.push({ id: uid(), type: "vertical", curves: [e.id] });
               else if (!locked && this.cursor?.dir) cs.push({ id: uid(), type: this.cursor.dir.type, curves: [e.id, this.cursor.dir.curve] });
             }
+            // A typed angle is kept as a size too (a phone's card takes it with the length). It was dropped, and the
+            // line turned when an end was dragged.
+            if (L.ang !== undefined && !cs.some((x) => x.type === "horizontal" || x.type === "vertical")) {
+              const value = L.len !== undefined && L.len < 0 ? (Math.atan2(e.b[1] - e.a[1], e.b[0] - e.a[0]) * 180) / Math.PI : L.ang;
+              cs.push({ id: uid(), type: "dim", curves: [e.id], prop: "angle", value });
+            }
           }
           if (e.kind === "rect") {
             // The typed Width and Height are the whole rectangle's, in every mode
