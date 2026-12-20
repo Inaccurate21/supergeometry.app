@@ -949,6 +949,88 @@ for (const [variant, name] of [["fillet-round", "Fillet"], ["fillet-chamfer", "C
     const l = lineOf(A);
     check("a line from its middle ending on a circle: the circle made bigger, the end still on it", Math.abs(Math.hypot(l.b[0] - c.center[0], l.b[1] - c.center[1]) - c.radius) < 1e-6 && Math.abs(c.radius - 10) < 1e-9, { l, c });
   }
+  // A middle tapped on another line's middle, a line's side or a circle's edge stays there when that shape changes
+  // (it came loose); the other shape deleted, the line stays as it was.
+  {
+    const mid = (l: any) => [(l.a[0] + l.b[0]) / 2, (l.a[1] + l.b[1]) / 2];
+    const byId = (A: any, id: string) => sketchOf(A).entities.find((e: any) => e.id === id);
+    const draw = async (other: (A: any) => void, m: number[]) => {
+      const A = makeApp();
+      A.open(new SketchTool(A.app, { plane: XY as any }));
+      await A.settle();
+      other(A);
+      A.toolItem("select").run();
+      A.toolItem("line-mid").run();
+      A.click(m[0], m[1]);
+      A.tool.hover(A.P(m[0] + 4, m[1] + 7));
+      A.click(m[0] + 4, m[1] + 7);
+      A.toolItem("select").run();
+      await A.settle();
+      const [o, n] = sketchOf(A).entities;
+      return { A, o: o.id, n: n.id };
+    };
+    const level = (A: any) => (A.toolItem("line-2pt").run(), A.click(5, 5), A.click(25, 5), A.click(25, 5));
+    {
+      const { A, o, n } = await draw(level, [15, 5]);
+      A.click(-400, -400);
+      A.click(8, 5);
+      A.type("Length", 40);
+      await A.settle();
+      const l = byId(A, o);
+      check("a line from its middle on another line's middle: that line made 40 long, the middles still meet", Math.hypot(mid(byId(A, n))[0] - mid(l)[0], mid(byId(A, n))[1] - mid(l)[1]) < 1e-6 && Math.abs(lenOf(l) - 40) < 1e-6, { l, n: byId(A, n) });
+      // Saved and opened again: nothing moves, and it still holds.
+      const B = makeApp(JSON.parse(JSON.stringify(A.store.doc.features)));
+      await B.build();
+      B.open(new SketchTool(B.app, { sketchId: sketchOf(B).id } as any));
+      await B.settle();
+      const l1 = byId(B, o);
+      B.drag(l1.b[0], l1.b[1], l1.b[0] + 10, l1.b[1]);
+      await B.settle();
+      check("opened again, that line (40 long) dragged by its end: the middles still meet", Math.hypot(mid(byId(B, n))[0] - mid(byId(B, o))[0], mid(byId(B, n))[1] - mid(byId(B, o))[1]) < 1e-6 && Math.abs(byId(B, o).a[0] - l1.a[0] - 10) < 1e-6, { o: byId(B, o), n: byId(B, n) });
+      const n0 = byId(A, n);
+      A.click(-400, -400);
+      A.click(mid(byId(A, o))[0] - 10, 5);
+      A.item("Delete").onClick();
+      await A.settle();
+      check("that line deleted: the line from its middle stays as it was", !byId(A, o) && JSON.stringify(byId(A, n)) === JSON.stringify(n0), { n: byId(A, n), n0 });
+    }
+    {
+      const { A, o, n } = await draw(level, [10, 5]);
+      A.drag(5, 5, 5, 15);
+      await A.settle();
+      const l = byId(A, o);
+      const m = mid(byId(A, n));
+      check("a line from its middle on a line's side: that line turned, the middle still on it", Math.abs((l.b[0] - l.a[0]) * (m[1] - l.a[1]) - (l.b[1] - l.a[1]) * (m[0] - l.a[0])) < 1e-6 && Math.abs(l.a[1] - 15) < 1e-6, { l, m });
+    }
+    {
+      const { A, o, n } = await draw((A) => (A.toolItem("circle-center").run(), A.click(30, 0), A.click(40, 0)), [30, 10]);
+      A.click(-400, -400);
+      A.click(20, 0);
+      A.type("Diameter", 30);
+      await A.settle();
+      const c = byId(A, o);
+      const m = mid(byId(A, n));
+      check("a line from its middle on a circle's edge: the circle made bigger, the middle still on it", Math.abs(Math.hypot(m[0] - c.center[0], m[1] - c.center[1]) - c.radius) < 1e-6 && Math.abs(c.radius - 15) < 1e-9, { c, m });
+    }
+    // Held level and 20 long from the origin, a line from its middle on its middle typed 10 long at 60 degrees: the
+    // whole sketch is fully defined.
+    {
+      const { A, n } = await draw(level, [15, 5]);
+      A.store.commit((d: any) => {
+        const s = d.features.find((f: any) => f.type === "sketch");
+        const o = s.entities[0].id;
+        s.constraints.push({ id: "f1", type: "fix", pts: [{ e: o, p: "a" }], at: [5, 5] }, { id: "f2", type: "dim", curves: [o], prop: "length", value: 20 });
+        s.constraints.push({ id: "f3", type: "dim", curves: [n], prop: "length", value: 10 });
+      });
+      await A.settle();
+      const { definedCurves } = await import("../src/sketch/constraints");
+      const before = definedCurves(sketchOf(A).entities, sketchOf(A).constraints);
+      A.store.commit((d: any) => d.features.find((f: any) => f.type === "sketch").constraints.push({ id: "f4", type: "dim", curves: [n], prop: "angle", value: 60 }));
+      await A.settle();
+      const after = definedCurves(sketchOf(A).entities, sketchOf(A).constraints);
+      check("a line from its middle on another's middle: free to turn until its angle is held, then fully defined", before?.defined.size === 1 && !before.all && after?.all === true, { before, after });
+    }
+  }
   // A length and an angle typed on a phone are both kept as sizes (the angle was dropped).
   {
     const A = makeApp();

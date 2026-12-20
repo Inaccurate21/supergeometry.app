@@ -5020,6 +5020,8 @@ export class SketchTool implements Tool {
             dim("length", "len");
             if (settings.value.autoConstrain) {
               if (this.startRef) cs.push({ id: uid(), type: "midpoint", pts: [this.startRef], curves: [e.id] });
+              // (A middle on another line's middle, a curve's edge or the model stays there too. It came loose.)
+              else cs.push(...this.snapKeeps(this.startSnap, { e: e.id, p: "mid" }));
               if (snapRef) cs.push({ id: uid(), type: "coincident", pts: [{ e: e.id, p: "b" }, snapRef] });
               // (An end on a curve's edge or a line's middle stays there, as a line drawn end to end does.)
               else if (!locked) cs.push(...this.snapKeeps(this.cursor, { e: e.id, p: "b" }));

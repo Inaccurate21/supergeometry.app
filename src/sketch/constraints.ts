@@ -127,6 +127,8 @@ export function pointsOf(e: SketchEntity): { p: string; at: Vec2 }[] {
 }
 
 export function pointOf(e: SketchEntity, p: string): Vec2 | null {
+  // A line's middle ("mid"): not a point to pick or drag, but a line drawn from its middle is held there by it.
+  if (p === "mid" && e.kind === "line") return [(e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2];
   return pointsOf(e).find((q) => q.p === p)?.at ?? null;
 }
 
