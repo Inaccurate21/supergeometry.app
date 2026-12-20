@@ -114,4 +114,19 @@ for (const roll of [0, Math.PI / 2]) {
   }
   check(`the orbit centre stays put on screen${roll ? ", the view rotated 90 degrees" : ""}`, worst < 1e-9 && Math.abs(c.roll) < Math.abs(roll) * 0.5 + 1e-9, `${worst}`);
 }
+
+// Fly switched on in a side view (seen flat until turned, the setting in perspective): it flies in perspective, so
+// moving forward brings the model nearer. (It stayed flat, and W and S seemed to do nothing until the view was turned.)
+{
+  const c = new CameraController(1.5);
+  c.animate = false;
+  c.flatUntilTurned();
+  c.lookAlong([0, -1, 0]);
+  c.fly(true);
+  const p = new Vector3(30, 0, 20);
+  const at = () => (c.update(), p.clone().project(c.camera).x);
+  const x0 = at();
+  c.move(c.viewDir().multiplyScalar(100));
+  check("Fly from a side view: in perspective, and a point off the middle moves out as the eye goes forward", !c.ortho && at() > x0 * 1.2, `${c.ortho} ${x0} ${at()}`);
+}
 process.exit(failed ? 1 : 0);

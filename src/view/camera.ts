@@ -75,6 +75,8 @@ export class CameraController {
   fly(on: boolean): void {
     this.animation = null;
     if (on && !this.flying) this.home = this.home ?? this.target.clone();
+    // (A side view seen flat for now: flown in perspective. Flat, the eye went forward and nothing on screen changed.)
+    if (on) this.endFlat();
     this.flying = on;
     this.update();
   }
