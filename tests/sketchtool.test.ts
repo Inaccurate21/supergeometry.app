@@ -1084,4 +1084,36 @@ for (const [variant, name] of [["fillet-round", "Fillet"], ["fillet-chamfer", "C
   check("a line and both its ends: no Symmetry; another line's end: Midpoint; one end and a centre: Symmetry", !ends.includes("Symmetry") && other.includes("Midpoint") && endAndCentre.includes("Symmetry"), { ends, other, endAndCentre });
 }
 
+// Nor is a line's own end offered as on that line (it always is) or at a distance from it (always 0), nor its two
+// ends as one point (no line has no length). Another line's end, and two ends of two lines, still are; and a spline's
+// two ends can still be joined to close it.
+{
+  const A = makeApp([{ id: "k", name: "Sketch 1", type: "sketch", plane: XY, entities: [{ id: "L", kind: "line", a: [0, -20], b: [0, 20] }, { id: "K", kind: "line", a: [5, 3], b: [-8, 6] }, { id: "S", kind: "spline", points: [[20, 0], [30, 10], [40, 0]] }], constraints: [] }]);
+  await A.build();
+  A.open(new SketchTool(A.app, { sketchId: "k" } as any));
+  await A.settle();
+  A.toolItem("select").run();
+  const pick = async (...at: number[][]) => {
+    A.click(-400, -400);
+    at.forEach((p, i) => A.click(p[0], p[1], 1, i ? { shift: true } : {}));
+    await A.settle();
+  };
+  const labels = () => (A.item("Constraints").chips as any[]).map((c) => c.label);
+  await pick([0, 10], [0, 20]);
+  const own = labels();
+  A.log.toasts.length = 0;
+  A.key("N", { shiftKey: true });
+  await A.settle();
+  check("a line and its own end: no Coincident or Distance, and Shift+N says it doesn't fit", !own.includes("Coincident") && !own.includes("Distance") && A.log.toasts.some((t: string) => /doesn't fit/.test(t)) && !sketchOf(A).constraints?.length, { own, toasts: A.log.toasts });
+  await pick([0, -20], [0, 20]);
+  const ends = labels();
+  await pick([0, 10], [5, 3]);
+  const other = labels();
+  await pick([0, 20], [5, 3]);
+  const two = labels();
+  await pick([20, 0], [40, 0]);
+  const spline = labels();
+  check("a line's two ends: no Coincident; another line's end, ends of two lines and a spline's two ends: Coincident", !ends.includes("Coincident") && other.includes("Coincident") && two.includes("Coincident") && spline.includes("Coincident"), { ends, other, two, spline });
+}
+
 done();

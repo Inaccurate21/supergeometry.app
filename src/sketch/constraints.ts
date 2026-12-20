@@ -1332,8 +1332,11 @@ export function applicable(type: ConstraintType, pts: PointRef[], curves: Sketch
   const lines = curves.filter((e) => e.kind === "line");
   const rounds = curves.filter((e) => e.kind === "circle" || e.kind === "arc");
   switch (type) {
+    // (Not a curve's own point on that curve - a line's end is always on its line, a circle's centre never on its
+    // circle - nor a line's or an arc's two ends as one point. They were offered: one did nothing, the other was
+    // refused.)
     case "coincident":
-      return pts.length === 2 || (pts.length === 1 && curves.length === 1);
+      return pts.length === 2 ? !(pts[0].e === pts[1].e && pts.every((p) => p.p === "a" || p.p === "b")) : pts.length === 1 && curves.length === 1 && pts[0].e !== curves[0].id;
     case "horizontal":
     case "vertical":
       return (lines.length === 1 && curves.length === 1 && !pts.length) || (pts.length === 2 && !curves.length);
@@ -1355,7 +1358,8 @@ export function applicable(type: ConstraintType, pts: PointRef[], curves: Sketch
     case "symmetric":
       return pts.length === 2 && lines.length === 1 && curves.length === 1 && !pts.every((p) => p.e === curves[0].id);
     case "distance":
-      return (pts.length === 2 && !curves.length) || (pts.length === 1 && lines.length === 1 && curves.length === 1) || (!pts.length && lines.length === 2 && curves.length === 2);
+      // (Not a line's own end from that line: always 0.)
+      return (pts.length === 2 && !curves.length) || (pts.length === 1 && lines.length === 1 && curves.length === 1 && pts[0].e !== curves[0].id) || (!pts.length && lines.length === 2 && curves.length === 2);
     case "fix":
       // Points, or whole curves (all their points).
       return pts.length >= 1 || curves.length >= 1;
