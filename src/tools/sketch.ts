@@ -760,8 +760,11 @@ export class SketchTool implements Tool {
   refresh(): void {
 
     if (this.sketchId) this.plane = this.app.sketchPlane(this.sketchId) ?? this.plane;
+    const picked = this.selected.size + this.selPts.length;
     for (const id of [...this.selected]) if (!this.entities.some((e) => e.id === id)) this.selected.delete(id);
     this.selPts = this.selPts.filter((r) => this.entities.some((e) => e.id === r.e));
+    // (What was picked went, with an Undo: the hint no longer speaks of it. It still said to type the point's X and Y.)
+    if (picked !== this.selected.size + this.selPts.length && this.kind === "select" && this.phase === "draw") this.setHint();
     if (this.selConstraint && !this.constraints.some((c) => c.id === this.selConstraint)) this.selConstraint = null;
     this.showSelection();
     this.refreshConstraintUI();

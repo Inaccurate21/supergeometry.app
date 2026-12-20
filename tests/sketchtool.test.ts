@@ -1286,4 +1286,25 @@ for (const id of ["rect-diagonal", "rect-3pt"]) {
   check("a whole rectangle picked: its width and height; a whole polygon: its radius or sides; neither told to double-tap", /width and height/.test(rect) && /radius/.test(poly) && !/length|Double-tap/.test(rect + poly), { rect, poly });
 }
 
+// An arc's end picked, then the arc undone: the hint no longer asks for that point's X and Y.
+{
+  const A = makeApp();
+  A.open(new SketchTool(A.app, { plane: XY as any }));
+  await A.settle();
+  A.toolItem("arc-3pt").run();
+  A.click(60, 0);
+  A.click(80, 0);
+  A.click(70, 5);
+  await A.settle();
+  A.toolItem("select").run();
+  A.click(-30, -30);
+  A.click(80, 0);
+  await A.settle();
+  const picked = A.log.hints.at(-1) ?? "";
+  A.undo();
+  await A.settle();
+  const after = A.log.hints.at(-1) ?? "";
+  check("a point picked, its arc undone: the hint is the plain one again", /X and Y/.test(picked) && !/X and Y/.test(after), { picked, after });
+}
+
 done();
