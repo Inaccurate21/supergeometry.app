@@ -1348,10 +1348,12 @@ export function applicable(type: ConstraintType, pts: PointRef[], curves: Sketch
       return curves.length === 2 && (rounds.length === 2 || (rounds.length === 1 && lines.length === 1) || (lines.length === 1 && curves.some((e) => e.kind === "ellipse")));
     case "concentric":
       return curves.length === 2 && curves.every((e) => e.kind !== "line" && e.kind !== "spline" && e.kind !== "polyline");
+    // (Not a line's own end at its middle, nor both ends of the line mirrored across itself: no line of any length
+    // can do that. They were offered, and refused with words about constraints to take off, where there were none.)
     case "midpoint":
-      return pts.length === 1 && lines.length === 1 && curves.length === 1;
+      return pts.length === 1 && lines.length === 1 && curves.length === 1 && pts[0].e !== curves[0].id;
     case "symmetric":
-      return pts.length === 2 && lines.length === 1 && curves.length === 1;
+      return pts.length === 2 && lines.length === 1 && curves.length === 1 && !pts.every((p) => p.e === curves[0].id);
     case "distance":
       return (pts.length === 2 && !curves.length) || (pts.length === 1 && lines.length === 1 && curves.length === 1) || (!pts.length && lines.length === 2 && curves.length === 2);
     case "fix":
