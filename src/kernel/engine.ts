@@ -1827,7 +1827,8 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const upTo = ext === "to" ? extrudeTarget(f.to!, ctx) : null;
       // How far: the distance, or far enough to come out of everything (the way the distance's sign says, or towards the target).
       let distance = f.distance;
-      if (ext === "through" && !ctx.bodies.size) throw new Error("Through all goes through the bodies there are - there are none yet: set a Distance");
+      // (Its body switched off or not built: said so. It said there were no bodies yet, and to set a Distance.)
+      if (ext === "through" && !ctx.bodies.size) throw f.target ? bodyGone([f.target]) : new Error("Through all goes through the bodies there are - there are none yet: set a Distance");
       if (ext !== "distance") {
         const src = startFaces();
         const reach = reachOf(ctx, src.map((s) => s.face as unknown as Shape3D), upTo?.shape);
@@ -4384,7 +4385,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       if (fault) throw new Error(fault);
       if (f.path.kind !== "sketch") throw new Error("A rib is made from lines of a sketch");
       const sketch = ctx.sketches.get(f.path.sketch);
-      if (!sketch) throw new Error("The rib's sketch was deleted");
+      if (!sketch) throw new Error(switchedOff.has(f.path.sketch) ? "The rib's sketch is switched off - turn it back on in History" : "The rib's sketch was deleted");
       // Lines that do not run end to end (a cross, two apart): a rib along each by itself.
       let wires: Wire[];
       try {
@@ -8312,7 +8313,7 @@ function voided(body: Shape3D, tubes: Shape3D[]): Shape3D | null {
 function pathWire(path: PathRef, ctx: Ctx): Wire {
   if (path.kind === "sketch") {
     const sketch = ctx.sketches.get(path.sketch);
-    if (!sketch) throw new Error("The path sketch was deleted");
+    if (!sketch) throw new Error(switchedOff.has(path.sketch) ? "The path sketch is switched off - turn it back on in History" : "The path sketch was deleted");
     return entitiesWire(sketch.entities, path.entities, sketch.plane);
   }
   const edges: Edge[] = path.edges.map((r) => resolveEdge(need(ctx.bodies, r.body), r));
