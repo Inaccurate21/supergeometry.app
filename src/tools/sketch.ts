@@ -5164,8 +5164,10 @@ export class SketchTool implements Tool {
             for (const [s, at] of taps) {
               const k = s && pointsOf(e).find((q) => q.p !== "c" && Math.hypot(q.at[0] - at[0], q.at[1] - at[1]) < 1e-6);
               if (!s || !k) continue;
-              if (s.ref && settings.value.autoConstrain) cs.push({ id: uid(), type: "coincident", pts: [{ e: e.id, p: k.p }, s.ref] });
-              else cs.push(...this.snapKeeps(s, { e: e.id, p: k.p }));
+              // (Not onto another shape's point: a rectangle is free to turn, and joined there it turned a few
+              // degrees and went off its round sizes when that shape changed.)
+              if (s.ref) continue;
+              cs.push(...this.snapKeeps(s, { e: e.id, p: k.p }));
             }
           }
           this.secondRef = null;

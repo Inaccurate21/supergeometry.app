@@ -1166,8 +1166,8 @@ for (const [variant, name] of [["fillet-round", "Fillet"], ["fillet-chamfer", "C
   const sk = sketchOf(A);
   const [sp, ln, rc] = sk.entities;
   const cs = sk.constraints ?? [];
-  check("a spline's first point on the origin is held there; a rectangle's corner on a line's end is joined to it",
-    cs.some((c: any) => c.type === "fix" && c.pts?.[0]?.e === sp.id && c.pts[0].p === "k0") && cs.some((c: any) => c.type === "coincident" && c.pts?.some((q: any) => q.e === rc.id) && c.pts?.some((q: any) => q.e === ln.id && q.p === "b")), cs);
+  check("a spline's first point on the origin is held there; a rectangle's corner on a line's end is left free",
+    cs.some((c: any) => c.type === "fix" && c.pts?.[0]?.e === sp.id && c.pts[0].p === "k0") && !cs.some((c: any) => c.pts?.some((q: any) => q.e === rc.id)), cs);
 }
 
 // The hint in Select names what is picked: a circle's diameter, an arc's radius, a point's X and Y, two picks to tie.
@@ -1199,7 +1199,8 @@ for (const [variant, name] of [["fillet-round", "Fillet"], ["fillet-chamfer", "C
 }
 
 // A rectangle dragged by its side moves whole: one drawn from the origin stays where it is, one drawn from a line's end
-// takes that end along. (Held by its corner, it turned and grew to follow the pointer.)
+// goes alone and leaves the line where it is (a rectangle is not joined to another shape's point). (Held by its
+// corner, it turned and grew to follow the pointer.)
 {
   const runs: [string, (A: any) => void, number[]][] = [
     ["from the origin", (A) => (A.toolItem("rect-diagonal").run(), A.click(0, 0), A.click(30, 20)), [15, 20, 20, 30]],
@@ -1218,7 +1219,7 @@ for (const [variant, name] of [["fillet-round", "Fillet"], ["fillet-chamfer", "C
     const es = sketchOf(A).entities;
     const r = es.find((e: any) => e.kind === "rect");
     const l = es.find((e: any) => e.kind === "line");
-    const moved = what === "from the origin" ? near(r?.center ?? [], [15, 10]) : near(r?.center ?? [], [30, 50]) && near(l.b, [15, 40]);
+    const moved = what === "from the origin" ? near(r?.center ?? [], [15, 10]) : near(r?.center ?? [], [30, 50]) && near(l.b, [10, 30]);
     check(`a rectangle drawn ${what} dragged by its side: moved whole or not at all, still 30 x 20 and level`, !!r && moved && Math.abs(r.w - 30) < 1e-9 && Math.abs(r.h - 20) < 1e-9 && Math.abs(r.rotation) < 1e-9, es);
   }
 }
