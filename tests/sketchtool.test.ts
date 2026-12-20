@@ -1245,4 +1245,26 @@ for (const [id, taps, at, want] of [
   check(`${id} from the origin, Width 50 in its box: grows from the corner on the origin, not turned`, !!r && Math.hypot(r.center[0] - want.center[0], r.center[1] - want.center[1]) < 1e-6 && Math.abs(r.w - 50) < 1e-9 && Math.abs(r.h - want.h) < 1e-6 && Math.abs(r.rotation - want.rotation) < 1e-9, r);
 }
 
+// A rectangle drawn from the origin, its width typed as a variable: the variable changed, it grows away from the origin
+// and stays level. (It turned to keep its corner on the origin, and the part built from it leaned.)
+for (const id of ["rect-diagonal", "rect-3pt"]) {
+  const A = makeApp();
+  A.store.commit((d: any) => (d.variables = [{ name: "W", expr: "40" }]));
+  A.open(new SketchTool(A.app, { plane: XY as any }));
+  await A.settle();
+  A.toolItem(id).run();
+  A.click(0, 0);
+  if (A.items().some((i: any) => i.label === "Values")) A.item("Values").onClick();
+  A.type("Width", 40, "W");
+  if (id === "rect-3pt") A.click(40, 0);
+  A.type("Height", 20);
+  (A.tool as any).doneTool();
+  await A.settle();
+  A.app.setTool(null);
+  A.store.commit((d: any) => (d.variables = [{ name: "W", expr: "55" }]));
+  await A.settle();
+  const r = sketchOf(A).entities.find((e: any) => e.kind === "rect");
+  check(`${id} from the origin, W 40 made 55: 55 x 20 from the origin, level`, !!r && near(r.center, [27.5, 10]) && Math.abs(r.w - 55) < 1e-9 && Math.abs(r.h - 20) < 1e-9 && Math.abs(r.rotation) < 1e-12, r);
+}
+
 done();

@@ -5,7 +5,7 @@ import { transformEntity } from "../sketch/edit";
 import { dot, toPlane, toWorld } from "../geom";
 import { applyRepeats } from "../sketch/repeat";
 import { refill } from "../sketch/fill";
-import { solveFine } from "../sketch/constraints";
+import { sizeFromHeldCorner, solveFine } from "../sketch/constraints";
 import { evaluate, setUnits, setVariables } from "../units";
 import type { Feature, ProjectDoc, SketchEntity } from "./types";
 
@@ -70,6 +70,7 @@ export function resolveDoc(doc: ProjectDoc): string[] {
       if (again) ((f.entities = again.entities), (f.constraints = again.constraints));
     }
     if (f.type === "sketch" && f.constraints?.length) {
+      let from = f.entities;
       for (const c of f.constraints) {
         // A point held where X / Y were typed with a variable.
         if (c.type === "fix" && c.at && c.atExpr)
@@ -84,13 +85,18 @@ export function resolveDoc(doc: ProjectDoc): string[] {
         // (An ellipse's turn is an angle too: read as a length, 30 was 762 degrees in an inch project.)
         const v = evaluate(c.expr, c.prop === "angle" || c.prop === "turn" ? "angle" : "length");
         if (v === null) problems.push(`${f.name}: "${c.expr}" can't be evaluated`);
-        else c.value = v;
+        else {
+          // A rectangle's width or height changed by a variable, a corner of it held (drawn from the origin): it grows
+          // away from that corner and keeps its turn. (Left to the solver it turned to keep the corner.)
+          if (c.type === "dim" && c.value !== v && c.prop && c.curves?.length === 1) from = sizeFromHeldCorner(from, f.constraints, c.curves[0], c.prop, v);
+          c.value = v;
+        }
       }
       // (Curves that are another sketch's stay where that sketch has them: the rest is solved round them.)
       const held = new Set((f.refs ?? []).map((x) => x.id));
       // (Kept as saved when its constraints are met as earlier versions measured them: opening a project or building it
       // again does not change it. Edited in the sketch tool, it is solved exactly there.)
-      const r = solveFine(f.entities, f.constraints, held.size ? { fixed: held, kept: true } : { kept: true });
+      const r = solveFine(from, f.constraints, held.size ? { fixed: held, kept: true } : { kept: true });
       // Can't all be met: the sketch stays as it was rather than being bent out of shape.
       // Met already (only rounding noise in the 14th digit): kept exactly as it
       // was - the noise changed the step, and every change anywhere (a colour,
