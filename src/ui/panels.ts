@@ -111,6 +111,17 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
   // to it. Only where there is a mouse.
   lists.mouse = (host) => {
     const s = settings.value;
+    // Fly, in a part of its own, above the wheel's. (Where there are keys to fly with: with no mouse, it stands
+    // before the keyboard shortcuts.)
+    let flyShown = false;
+    const flyPart = () => {
+      flyShown = true;
+      const fly = flyOf(view);
+      if (!canFly() && !fly.on) return;
+      host.append(heading("Fly"));
+      host.append(toggleRow("Fly through the model", fly.on, (v) => fly.set(v)));
+      host.append(el("div", "pop-note", "W A S D move, Q and E go down and up, the right mouse button held looks about, Shift goes faster, the wheel sets the speed. The other one-key shortcuts wait until Esc turns it off."));
+    };
     // (The mouse's part only where there is a mouse; the keyboard's everywhere - a tablet may have one.)
     if (matchMedia("(any-pointer: fine)").matches) {
       const now = mousePreset(s.mouse);
@@ -121,17 +132,12 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
         host.append(row);
       }
       host.append(el("div", "pop-note", now.text));
+      flyPart();
       host.append(heading("Wheel"));
       host.append(toggleRow("Forward zooms out", s.wheelReverse, (v) => settings.set("wheelReverse", v)));
       host.append(el("div", "pop-note", "Always: the wheel zooms where the pointer is, a plain right drag turns the view, Alt + left drag turns it too (a trackpad), and a left drag on empty space draws a box to select with."));
     }
-    // Fly, in a part of its own. (Where there are keys to fly with.)
-    const fly = flyOf(view);
-    if (canFly() || fly.on) {
-      host.append(heading("Fly"));
-      host.append(toggleRow("Fly through the model", fly.on, (v) => fly.set(v)));
-      host.append(el("div", "pop-note", "W A S D move, Q and E go down and up, the right mouse button held looks about, Shift goes faster, the wheel sets the speed. The other one-key shortcuts wait until Esc turns it off."));
-    }
+    if (!flyShown) flyPart();
     // Shortcuts of one's own: a window with every command and its keys.
     host.append(heading("Keyboard shortcuts"));
     const custom = el("button", "pop-row pop-nav");
