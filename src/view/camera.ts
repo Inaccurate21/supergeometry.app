@@ -193,6 +193,8 @@ export class CameraController {
    * that should point right on screen, e.g. a sketch plane's x axis.
    */
   lookAlong(normal: Vec3, xDir?: Vec3, target?: Vec3): void {
+    // (A standard view turns about its own middle: the centre from before Fly is let go.)
+    this.home = null;
     const n = new Vector3(...normal).normalize();
     const to = this.aim();
     if (target) to.target = new Vector3(...target);
@@ -246,6 +248,7 @@ export class CameraController {
 
   iso(): void {
     this.endFlat();
+    this.home = null;
     this.go({ ...this.aim(), azimuth: MathUtils.degToRad(-60), elevation: MathUtils.degToRad(30), roll: 0 });
   }
 
