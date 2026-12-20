@@ -19,6 +19,7 @@ export class PivotButton {
   private shownUntil = 0;
   private hideTimer = 0;
   private marker: Points;
+  private origin: Points;
 
   constructor(private view: Viewport, private toast: (text: string) => void) {
     this.el.className = "vc-roll bottom left pivot-btn";
@@ -34,6 +35,12 @@ export class PivotButton {
     (this.marker.material as { depthTest: boolean }).depthTest = false;
     this.marker.visible = false;
     view.overlay.add(this.marker);
+    // The origin, while choosing: a ringed dot drawn over the model, so it is found (and snapped to) behind it.
+    this.origin = new Points(new BufferGeometry().setFromPoints([new Vector3()]), dotMaterial({ color: 0xffffff, size: 8 }));
+    this.origin.renderOrder = 59;
+    (this.origin.material as { depthTest: boolean }).depthTest = false;
+    this.origin.visible = false;
+    view.overlay.add(this.origin);
     // While choosing, the next press on the model picks the point (and goes nowhere else).
     view.canvas.addEventListener(
       "pointerdown",
@@ -79,6 +86,7 @@ export class PivotButton {
     this.el.classList.toggle("on", on || !!this.view.cam.pivot);
     this.cursor.hidden = !on;
     if (!on) this.hover = null;
+    this.view.requestRender();
     this.view.canvas.style.cursor = on ? "crosshair" : "";
     if (on) this.toast("Tap a point on the model to turn the view around it");
   }
@@ -113,6 +121,7 @@ export class PivotButton {
     // centre for a second. (The button stays lit for as long as there is a centre.)
     const p = this.choosing ? this.hover : pivot && performance.now() < this.shownUntil ? pivot : null;
     this.marker.visible = !!p;
+    this.origin.visible = this.choosing;
     this.el.classList.toggle("on", this.choosing || !!pivot);
     if (p) {
       this.marker.position.copy(p);
