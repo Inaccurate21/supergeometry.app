@@ -38,6 +38,8 @@ export class Fly {
   private stick = { f: 0, r: 0, u: 0, turn: 0, pitch: 0 };
   /** A headset's thumbstick, as its browser gives it to a page: scrolling (when it last came, and which way). */
   private scroll = { f: 0, turn: 0, at: 0 };
+  /** When a controller's arrow, held, next changes the speed (0: none is held). */
+  private paced = 0;
   /** How fast the eye is going: forward, to the right, up (mm a second). */
   private vel = new Vector3();
   /** The model's size (mm), measured as the mode goes on and now and then after: the speed follows it. */
@@ -192,6 +194,14 @@ export class Fly {
         (st.r += dead(pad.axes[0])), (st.f -= dead(pad.axes[1]));
         (st.turn += dead(pad.axes[2])), (st.pitch += dead(pad.axes[3]));
         st.u += (pad.buttons[7]?.value ?? 0) - (pad.buttons[6]?.value ?? 0);
+        // Its up and down arrows set the speed, as the wheel does: a step at each press, and on while one is held.
+        const way = (pad.buttons[12]?.pressed ? 1 : 0) - (pad.buttons[13]?.pressed ? 1 : 0);
+        const now = performance.now();
+        if (!way) this.paced = 0;
+        else if (now >= this.paced) {
+          this.pace = Math.min(20, Math.max(0.05, this.pace * (way > 0 ? 1.25 : 0.8)));
+          this.paced = now + (this.paced ? 130 : 350);
+        }
       }
       n++;
     }

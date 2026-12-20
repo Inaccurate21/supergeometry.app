@@ -126,7 +126,7 @@ There's no wrong order. Undo (bottom left) is always one tap away.
   move, Q and E go down and up, the right mouse button held looks about,
   Shift goes faster and the wheel sets the speed. A game controller works
   too: the left stick moves, the right stick looks about, the triggers go
-  down and up. A click still picks. The app's other one-key shortcuts wait
+  down and up, its up and down arrows set the speed. A click still picks. The app's other one-key shortcuts wait
   until Esc or Shift+F turns Fly off. It starts in perspective; Orthographic
   switched on in Settings while flying is kept.
 
