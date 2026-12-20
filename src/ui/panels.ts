@@ -125,6 +125,13 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
       host.append(toggleRow("Forward zooms out", s.wheelReverse, (v) => settings.set("wheelReverse", v)));
       host.append(el("div", "pop-note", "Always: the wheel zooms where the pointer is, a plain right drag turns the view, Alt + left drag turns it too (a trackpad), and a left drag on empty space draws a box to select with."));
     }
+    // Fly, in a part of its own. (Where there are keys to fly with.)
+    const fly = flyOf(view);
+    if (canFly() || fly.on) {
+      host.append(heading("Fly"));
+      host.append(toggleRow("Fly through the model", fly.on, (v) => fly.set(v)));
+      host.append(el("div", "pop-note", "W A S D move, Q and E go down and up, the right mouse button held looks about, Shift goes faster, the wheel sets the speed. The other one-key shortcuts wait until Esc turns it off."));
+    }
     // Shortcuts of one's own: a window with every command and its keys.
     host.append(heading("Keyboard shortcuts"));
     const custom = el("button", "pop-row pop-nav");
@@ -141,13 +148,13 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
     host.append(heading("Views"), body);
     const showViews = () => {
       body.innerHTML = "";
+      // Fly, first and apart from the views: through the model as a spectator in a game. (Where there are keys to fly with.)
+      const fly = flyOf(view);
+      if (canFly() || fly.on) body.append(choiceRow(fly.on ? "Fly: on (Esc leaves)" : "Fly: W A S D, right button looks", fly.on, () => (fly.toggle(), ui.closePopover())), el("div", "pop-rule"));
       // Picking a view closes the list (it would only cover the view picked).
       const go = (label: string, n: Vec3, x?: Vec3) => choiceRow(label, false, () => (view.cam.flatUntilTurned(), view.cam.lookAlong(n, x), ui.closePopover()));
       body.append(choiceRow("⌂ Default view", false, () => (view.cam.iso(), view.fitAll(), ui.closePopover())));
       body.append(go("Top", [0, 0, 1]), go("Bottom", [0, 0, -1]), go("Front", [0, -1, 0]), go("Back", [0, 1, 0], [-1, 0, 0]), go("Right", [1, 0, 0], [0, 1, 0]), go("Left", [-1, 0, 0], [0, -1, 0]));
-      // Fly: through the model as a spectator in a game. (Where there are keys to fly with.)
-      const fly = flyOf(view);
-      if (canFly() || fly.on) body.append(choiceRow(fly.on ? "Fly: on (Esc leaves)" : "Fly: W A S D, right button looks", fly.on, () => (fly.toggle(), ui.closePopover())));
       body.append(heading("Saved views"));
       store.doc.views.forEach((v, k) => {
         const row = choiceRow(v.name, false, () => (view.cam.restore(v), ui.closePopover()));

@@ -4,6 +4,7 @@
 
 import { Vector3 } from "three";
 import { isCoarse } from "../device";
+import { settings } from "../settings";
 import type { Viewport } from "./viewport";
 
 /** The keys that move, by where they are on the keyboard (so they are the same four on every layout). */
@@ -33,6 +34,9 @@ export class Fly {
   private size = 200;
   private sizedAt = 0;
   private chip: HTMLButtonElement | null = null;
+  /** The view was flat when Fly went on (it was put in perspective), and whether the setting was changed by hand since. */
+  private wasOrtho = false;
+  private orthoTouched = false;
 
   constructor(private view: Viewport) {
     window.addEventListener("keydown", (e) => this.key(e, true), true);
@@ -40,6 +44,12 @@ export class Fly {
     window.addEventListener("blur", () => this.held.clear());
     window.addEventListener("wheel", (e) => this.wheel(e), { capture: true, passive: false });
     view.frameHooks.add(() => this.step());
+    let ortho = settings.value.ortho;
+    settings.onChange((s) => {
+      if (s.ortho === ortho) return;
+      ortho = s.ortho;
+      if (this.on && !this.setting) this.orthoTouched = true;
+    });
   }
 
   toggle(): void {
@@ -53,6 +63,15 @@ export class Fly {
     this.fast = false;
     this.last = 0;
     this.view.cam.fly(on);
+    // Flying starts in perspective: flat, moving forward shows nothing. The setting itself is switched, so Settings
+    // shows what the view is, and Orthographic switched on there while flying is taken as asked. Left untouched, the
+    // setting goes back to what it was as Fly goes off.
+    if (on) {
+      this.wasOrtho = settings.value.ortho;
+      if (this.wasOrtho) this.own(false);
+    } else if (this.wasOrtho && !this.orthoTouched) this.own(true);
+    this.wasOrtho = this.wasOrtho && on;
+    this.orthoTouched = false;
     document.body.classList.toggle("flying", on);
     if (on) {
       this.measure();
@@ -69,6 +88,17 @@ export class Fly {
     }
     this.view.requestRender();
     this.changed?.();
+  }
+
+  /** The setting switched by Fly itself (not by hand). */
+  private setting = false;
+  private own(ortho: boolean): void {
+    this.setting = true;
+    try {
+      settings.set("ortho", ortho);
+    } finally {
+      this.setting = false;
+    }
   }
 
   private label(): void {

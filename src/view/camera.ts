@@ -41,9 +41,7 @@ export class CameraController {
   }
 
   setOrtho(on: boolean): void {
-    this.wantOrtho = on;
-    // (Flying is in perspective, whatever is set: moving forward shows nothing without it.)
-    this.ortho = on && !this.flying;
+    this.ortho = on;
     if (!on) this.flatForNow = false;
     this.update();
   }
@@ -65,15 +63,11 @@ export class CameraController {
     this.ortho = false;
   }
 
-  /** What was last asked for, flat or in perspective: kept while flying, which is in perspective. */
-  private wantOrtho = false;
   /** Flying: the eye moves freely and a turn looks about from where it is, not round the model. */
   flying = false;
   fly(on: boolean): void {
     this.animation = null;
     this.flying = on;
-    if (on) this.flatForNow = false;
-    this.ortho = this.wantOrtho && !on;
     this.update();
   }
 
