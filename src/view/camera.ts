@@ -65,6 +65,8 @@ export class CameraController {
 
   /** Flying: the eye moves freely and a turn looks about from where it is, not round the model. */
   flying = false;
+  /** Flying: where a turn asked for by hand goes, to be made smoothly over the next frames (else it is made at once). */
+  lookSink: ((dxPx: number, dyPx: number) => void) | null = null;
   fly(on: boolean): void {
     this.animation = null;
     this.flying = on;
@@ -95,7 +97,7 @@ export class CameraController {
   }
 
   orbit(dxPx: number, dyPx: number): void {
-    if (this.flying) return this.look(dxPx, dyPx);
+    if (this.flying) return this.lookSink ? this.lookSink(dxPx, dyPx) : this.look(dxPx, dyPx);
     this.animation = null;
     // (Where the turning centre is on screen, to keep it there.)
     const at = this.pivot ? this.pivot.clone().applyMatrix4(this.camera.matrixWorldInverse) : null;

@@ -32,6 +32,10 @@ export class Fly {
   /** The speed set with the wheel, as a multiple of the usual. */
   private pace = 1;
   private last = 0;
+  /** The turn the mouse has asked for and the view has not made yet (px). */
+  private owed = { x: 0, y: 0 };
+  /** How fast the eye is going: forward, to the right, up (mm a second). */
+  private vel = new Vector3();
   /** The model's size (mm), measured as the mode goes on and now and then after: the speed follows it. */
   private size = 200;
   private sizedAt = 0;
@@ -63,7 +67,17 @@ export class Fly {
     this.held.clear();
     this.fast = false;
     this.last = 0;
+    this.owed = { x: 0, y: 0 };
+    this.vel.set(0, 0, 0);
     this.view.cam.fly(on);
+    // (A turn made while flying comes here, to be eased over the next frames.)
+    this.view.cam.lookSink = on
+      ? (dx, dy) => {
+          this.owed.x += dx;
+          this.owed.y += dy;
+          this.view.requestRender();
+        }
+      : null;
     // Flying starts in perspective: flat, moving forward shows nothing. The setting itself is switched, so Settings
     // shows what the view is, and Orthographic switched on there while flying is taken as asked. Left untouched, the
     // setting goes back to what it was as Fly goes off.
@@ -137,27 +151,51 @@ export class Fly {
     this.pace = Math.min(20, Math.max(0.05, this.pace * Math.exp(-px * 0.0015)));
   }
 
-  /** Each frame while a key is held: on by the time since the last frame, so the speed is the same on any screen. */
+  /**
+   * Each frame while the eye is moving or turning. Both are eased: the look follows the mouse over a few frames
+   * (a mouse reports in steps, and each step taken at once made the view jump), and the eye gathers speed and
+   * comes to rest instead of starting and stopping dead. By the time since the last frame, so it feels the same
+   * at any frame rate.
+   */
   private step(): void {
-    if (!this.on || !this.held.size) return;
+    if (!this.on) return;
+    const turning = Math.abs(this.owed.x) + Math.abs(this.owed.y) > 0;
+    const moving = this.vel.lengthSq() > 0;
+    if (!this.held.size && !turning && !moving) {
+      this.last = 0;
+      return;
+    }
     const now = performance.now();
     const dt = this.last ? Math.min(0.05, (now - this.last) / 1000) : 1 / 60;
     this.last = now;
     if (now - this.sizedAt > 3000) this.measure();
+    const cam = this.view.cam;
+    if (turning) {
+      const k = 1 - Math.exp(-dt / 0.045);
+      let ax = this.owed.x * k;
+      let ay = this.owed.y * k;
+      // (What is left is under a tenth of a pixel: given whole, and the turn is over.)
+      if (Math.abs(this.owed.x - ax) + Math.abs(this.owed.y - ay) < 0.1) (ax = this.owed.x), (ay = this.owed.y);
+      this.owed.x -= ax;
+      this.owed.y -= ay;
+      cam.look(ax, ay);
+    }
     let f = 0, r = 0, u = 0;
-    for (const k of this.held) {
-      const m = MOVES[k];
+    for (const key of this.held) {
+      const m = MOVES[key];
       if (m) (f += m[0]), (r += m[1]), (u += m[2]);
     }
-    if (f || r || u) {
-      const cam = this.view.cam;
-      const m = cam.camera.matrixWorld;
+    const want = new Vector3(f, r, u);
+    if (want.lengthSq() > 0) want.normalize().multiplyScalar(this.size * 0.35 * this.pace * (this.fast ? 4 : 1));
+    this.vel.lerp(want, 1 - Math.exp(-dt / 0.09));
+    if (want.lengthSq() === 0 && this.vel.length() < this.size * 0.002) this.vel.set(0, 0, 0);
+    if (this.vel.lengthSq() > 0) {
       // Forward is where the eye looks, sideways is the screen's right, up and down are the world's.
-      const v = new Vector3()
-        .addScaledVector(cam.viewDir(), f)
-        .addScaledVector(new Vector3().setFromMatrixColumn(m, 0), r)
-        .addScaledVector(new Vector3(0, 0, 1), u);
-      if (v.lengthSq() > 1e-12) cam.move(v.normalize().multiplyScalar(this.size * 0.35 * this.pace * (this.fast ? 4 : 1) * dt));
+      const by = new Vector3()
+        .addScaledVector(cam.viewDir(), this.vel.x)
+        .addScaledVector(new Vector3().setFromMatrixColumn(cam.camera.matrixWorld, 0), this.vel.y)
+        .addScaledVector(new Vector3(0, 0, 1), this.vel.z);
+      cam.move(by.multiplyScalar(dt));
     }
     this.view.requestRender();
   }
