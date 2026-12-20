@@ -374,33 +374,40 @@ for (const way of ["mid", "2pt"]) {
   check(`${way}: 20 long at 30 degrees typed: the line is so, and its angle is kept as 30`, Math.abs(Math.hypot(l.b[0] - l.a[0], l.b[1] - l.a[1]) - 20) < 1e-9 && Math.abs(dir - 30) < 1e-9 && ang?.value === 30, { l, ang });
 }
 
-// A line drawn from its middle on the origin, or on another line's middle, then split in half: the point where it is
-// split stays where the middle was held. (The tie was let go, and the pieces could be dragged off the origin.)
-for (const on of ["origin", "line"]) {
+// A line drawn from its middle on the origin, on another line's middle or on another line's end, then split in half:
+// the point where it is split stays where the middle was held. (The tie was let go, and the pieces came off it.)
+for (const on of ["origin", "line", "end"]) {
   const A = makeApp();
   A.open(new SketchTool(A.app, { plane: XY as any }));
   await A.settle();
-  if (on === "line") (A.toolItem("line-2pt").run(), A.click(-10, 0), A.click(10, 0), A.click(10, 0, 2), A.key("Escape"));
+  // (Away from the origin, so the middle is tapped on the other line and not on the origin.)
+  const o = on === "origin" ? [0, 0] : [2, -5];
+  if (on !== "origin") (A.toolItem("line-2pt").run(), A.click(-8, -5), A.click(on === "line" ? 12 : 2, -5), A.click(on === "line" ? 12 : 2, -5, 2), A.key("Escape"));
   A.toolItem("line-mid").run();
-  A.tool.hover?.(A.P(0, 0));
-  A.click(0, 0);
-  A.tool.hover?.(A.P(6, 8));
-  A.click(6, 8);
+  A.tool.hover?.(A.P(o[0], o[1]));
+  A.click(o[0], o[1]);
+  A.tool.hover?.(A.P(o[0] + 6, o[1] + 8));
+  A.click(o[0] + 6, o[1] + 8);
   A.toolItem("split").run();
-  A.click(3, 4);
+  A.click(o[0] + 3, o[1] + 4);
   A.toolItem("select").run();
   await A.settle();
   const f = sketchOf(A);
-  const tie = f.constraints.find((c: any) => (c.type === "fix" || c.type === "midpoint") && c.pts?.length === 1 && f.entities.some((e: any) => e.id === c.pts[0].e && e.kind === "line" && Math.abs(e.b[0] - 6) > 1e-6));
-  const pieces = f.entities.filter((e: any) => e.kind === "line" && (Math.abs(e.a[1]) > 1e-9 || Math.abs(e.b[1]) > 1e-9));
-  check(`on the ${on}: split in half, the split point is still held there`, pieces.length === 2 && !!tie && tie.pts[0].p !== "mid", { cons: f.constraints, pieces });
-  // Its far end dragged: the split point stays on the origin.
-  A.drag(6, 8, 9, 2);
+  const L = on === "origin" ? null : f.entities[0];
+  const pieces = f.entities.filter((e: any) => e !== L);
+  const meet = (s: any) => s.entities.find((e: any) => e.id === pieces[0].id).b;
+  // The other line dragged by its middle (or, on the origin, a piece dragged by its middle): the split point goes with
+  // what held the middle.
+  if (L) A.drag(-3, -5, -3, -1);
+  else A.drag(4.5, 6, 7.5, 6);
   await A.settle();
   const g = sketchOf(A);
-  const at = tie && g.entities.find((e: any) => e.id === tie.pts[0].e)?.[tie.pts[0].p];
-  check(`on the ${on}:   the far end dragged, the split point stays at the middle`, !!at && Math.hypot(at[0], at[1]) < 1e-6, { at, ents: g.entities });
+  const l = L && g.entities.find((e: any) => e.id === L.id);
+  const want = !l ? [0, 0] : on === "line" ? [(l.a[0] + l.b[0]) / 2, (l.a[1] + l.b[1]) / 2] : l.b;
+  const m = meet(g);
+  check(`on the ${on}: split in half, then ${L ? "the other line" : "a piece"} dragged: the split point is still held there`, pieces.length === 2 && Math.hypot(m[0] - want[0], m[1] - want[1]) < 1e-6 && (!l || Math.abs(want[1] + 5) > 1), { m, want, cons: g.constraints, ents: g.entities });
 }
+
 
 // A variable typed in the box by a line, the line given up with Escape, then the next line given the same number
 // plainly: its length is that number, not the variable. (The variable was kept from the line given up.)

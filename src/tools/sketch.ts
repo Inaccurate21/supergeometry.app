@@ -6674,6 +6674,9 @@ export class SketchTool implements Tool {
       if (c.type === "dim" && c.curves?.[0] === id && c.prop === "length") return [];
       // The far end now belongs to the second piece.
       const pts = c.pts?.map((r) => (r.e === id && r.p === "b" && second !== id ? { e: second, p: "b" } : r.e === id && r.p === "mid" && atMid ? { e: atMid.id, p: "b" } : r));
+      // (Another point held at its middle - the line drawn from its middle on another line's end: held at the pieces'
+      // meeting point too.)
+      if (atMid && c.type === "midpoint" && c.curves?.[0] === id && c.pts?.length === 1) return [{ id: c.id, type: "coincident", pts: [c.pts[0], { e: atMid.id, p: "b" }] }];
       const next = { ...c, ...(pts ? { pts } : {}) };
       // A tie that held the whole curve and no longer holds its piece goes: an Equal to another line, a pattern or
       // mirror copy of it, a point at its middle. (They were kept, and the next drag pulled the copy or the other
