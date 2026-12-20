@@ -1618,7 +1618,7 @@ export class SketchTool implements Tool {
   }
 
   private setHint(extra?: string): void {
-    const hint = this.phase === "plane" ? "Where to draw: tap a plane or a flat face, pick XY, XZ, YZ or one of your planes below - or 3D Sketch, to draw lines between points on bodies." : extra ?? this.stepHint() ?? this.journeyHint() ?? hintOf(this.kind);
+    const hint = this.phase === "plane" ? "Where to draw: tap a plane or a flat face, pick XY, XZ, YZ or one of your planes below - or 3D Sketch, to draw lines between points on bodies." : extra ?? this.stepHint() ?? this.pickHint() ?? this.journeyHint() ?? hintOf(this.kind);
     this.app.ui.setHint(hint);
   }
 
@@ -1640,13 +1640,56 @@ export class SketchTool implements Tool {
   }
 
   /**
+   * Select with something picked: what can be done with that. (A circle or an arc picked was told to tap a line to set
+   * its size; a point, or two curves to tie, the same.)
+   */
+  private pickHint(): string | undefined {
+    if (this.kind !== "select" || this.phase !== "draw") return undefined;
+    const n = this.selected.size + this.selPts.length;
+    if (!n) return undefined;
+    if (n > 1) return "Pick how to tie them together in Constraints, or tap more to add them. Double-tap picks a whole shape.";
+    const tie = "Tap a second to tie them together.";
+    if (this.selPts.length) return `Type where the point goes (X and Y), or drag it. ${tie}`;
+    const e = this.entities.find((x) => this.selected.has(x.id));
+    switch (e?.kind) {
+      case "line":
+      case "rect":
+      case "polygon":
+        return `Type its length in the box beside it. ${tie} Double-tap picks a whole shape.`;
+      case "circle":
+        return `Type its diameter in the box beside it. ${tie}`;
+      case "arc":
+        return `Type its radius. ${tie}`;
+      case "ellipse":
+        return `Type its length and width. ${tie}`;
+      case "spline":
+        return `Tap one of its points to move it or type where it goes. ${tie}`;
+      default:
+        return tie;
+    }
+  }
+
+  /**
    * What's next once a shape's first point is down ("Tap the centre, then a
    * corner" stayed up after the centre was tapped: had it taken?).
    */
   private stepHint(): string | undefined {
-    if (this.pts.length !== 1) return undefined;
     const typed = isTouchDevice ? "or type it in Values" : "or type it";
     const k = this.kind;
+    // (The second point down: what the third is. The whole way was said again, from the first tap.)
+    if (this.pts.length === 2) {
+      if (k === "arc" && memory.arc === "center") return `Start placed. Now tap where the arc ends, ${typed}.`;
+      if (k === "arc") return "Both ends placed. Now tap or drag to bend it.";
+      if (k === "ellipse" || (k === "rect" && memory.rect === "3pt")) return `Now tap to set the width, ${typed}.`;
+      if (k === "circle" && memory.circle === "3pt") return "Now tap a third point on the edge.";
+      return undefined;
+    }
+    if (this.pts.length !== 1) return undefined;
+    if (k === "arc" && memory.arc === "center") return `Centre placed. Now tap where the arc starts, ${typed}.`;
+    if (k === "arc") return "First end placed. Now tap the other end.";
+    if (k === "rect" && memory.rect === "3pt") return `First corner placed. Now tap the next corner along the side, ${typed}.`;
+    if (k === "circle" && memory.circle === "2pt") return "First point placed. Now tap the opposite side of the circle.";
+    if (k === "circle" && memory.circle === "3pt") return "First point placed. Now tap a second point on the edge.";
     if (midLine(k)) return `Middle placed. Now tap one end, ${typed}.`;
     if (k === "rect" && memory.rect === "center") return `Centre placed. Now tap a corner, ${typed}.`;
     if (k === "rect" && memory.rect === "diagonal") return `First corner placed. Now tap the opposite corner, ${typed}.`;
@@ -5128,7 +5171,7 @@ export class SketchTool implements Tool {
         }
       }
     }
-    if (k === "rect" || k === "circle" || k === "polygon" || k === "ellipse") this.setHint();
+    if (k === "rect" || k === "circle" || k === "polygon" || k === "ellipse" || k === "arc") this.setHint();
     this.updatePanel();
     this.refreshPreview();
   }
@@ -5340,6 +5383,7 @@ export class SketchTool implements Tool {
     if (this.textEdit) return this.setKind("select"), true;
     this.pts.pop();
     if (!this.pts.length) this.resetDrawing();
+    this.setHint();
     this.updatePanel();
     this.refreshPreview();
     return true;
@@ -6953,6 +6997,8 @@ export class SketchTool implements Tool {
     this.refreshPreview();
     this.refreshConstraintUI();
     if (this.wantsCentre) this.setHint(CENTRE_HINT[this.kind as "rotate" | "patternCircular"]);
+    // (What is picked says what to do with it.)
+    else if (this.kind === "select" && this.phase === "draw") this.setHint();
   }
 
   private clearSelection(): void {

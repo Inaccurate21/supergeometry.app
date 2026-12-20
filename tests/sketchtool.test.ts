@@ -1170,4 +1170,32 @@ for (const [variant, name] of [["fillet-round", "Fillet"], ["fillet-chamfer", "C
     cs.some((c: any) => c.type === "fix" && c.pts?.[0]?.e === sp.id && c.pts[0].p === "k0") && cs.some((c: any) => c.type === "coincident" && c.pts?.some((q: any) => q.e === rc.id) && c.pts?.some((q: any) => q.e === ln.id && q.p === "b")), cs);
 }
 
+// The hint in Select names what is picked: a circle's diameter, an arc's radius, a point's X and Y, two picks to tie.
+// (Each was told to tap a line to set its size.) And a shape's second point says what the third is.
+{
+  const A = makeApp([{ id: "k", name: "Sketch 1", type: "sketch", plane: XY, entities: [{ id: "L", kind: "line", a: [0, 0], b: [30, 0] }, { id: "C", kind: "circle", center: [60, 0], radius: 10 }, { id: "A", kind: "arc", a: [80, 0], m: [90, 10], b: [100, 0] }], constraints: [] }]);
+  await A.build();
+  A.open(new SketchTool(A.app, { sketchId: "k" } as any));
+  await A.settle();
+  A.toolItem("select").run();
+  const hintFor = async (...at: number[][]) => {
+    A.click(-400, -400);
+    at.forEach((p, i) => A.click(p[0], p[1], 1, i ? { shift: true } : {}));
+    await A.settle();
+    return A.log.hints.at(-1) ?? "";
+  };
+  const h = { line: await hintFor([15, 0]), circle: await hintFor([70, 0]), arc: await hintFor([90, 10]), point: await hintFor([0, 0]), two: await hintFor([15, 0], [70, 0]), none: await hintFor() };
+  check("Select's hint: a line's length, a circle's diameter, an arc's radius, a point's X and Y, two picks tied in Constraints",
+    /length/.test(h.line) && /diameter/.test(h.circle) && /radius/.test(h.arc) && /X and Y/.test(h.point) && /Constraints/.test(h.two) && !/Tap a line/.test(h.circle + h.arc + h.point + h.two) && /Tap a line/.test(h.none), h);
+  A.toolItem("arc-3pt").run();
+  A.click(0, 40);
+  A.click(20, 40);
+  await A.settle();
+  const bend = A.log.hints.at(-1) ?? "";
+  A.tool.undoPoint();
+  await A.settle();
+  const back = A.log.hints.at(-1) ?? "";
+  check("an arc's two ends placed: the hint asks for its bend; Undo of the second end asks for it again", /bend/.test(bend) && /other end/.test(back), { bend, back });
+}
+
 done();
