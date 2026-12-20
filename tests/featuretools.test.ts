@@ -26,7 +26,7 @@ const { ConnectOp, EdgeOp, ExtrudeOp, ImageOp, LoftOp, PlaneOp, RevolveOp, Split
 const { HoleOp } = await import("../src/tools/holeOp");
 const { OffsetEdgeOp } = await import("../src/tools/offsetEdge");
 const { WrapOp } = await import("../src/tools/wrapOps");
-const { LipOp, SnapOp } = await import("../src/tools/enclosureOps");
+const { BossOp, LipOp, SnapOp } = await import("../src/tools/enclosureOps");
 
 /** A stand-in app on these steps: the store is the app's own, previews are built by the engine. */
 function appWith(features: any[]) {
@@ -908,6 +908,48 @@ function appWith(features: any[]) {
   old.store.commit(() => {});
   const o = old.store.find<any>("W");
   check("a sweep saved with a plain end size and twist: left as it was", o.scale === 0.6 && o.twist === 45 && !o.exprs, o);
+}
+
+// ---- A face too small for the hole's screw: the largest screw that fits it, not the warning that the hole is as
+// wide as the face before anything is typed. The first boss follows the face's size: an M3 post 10 tall on a 40 mm
+// face, an M8 on a 500 mm one, a post of most of the face's width on a 5 mm one (it was an M3 on all of them and hung
+// over every edge of the small one).
+{
+  const topOf = async (s: any, id: string) => {
+    const f = (await s.build()).bodies.find((b: any) => b.id === id).faces.find((g: any) => g.normal[2] > 0.99);
+    return { body: id, center: f.center, normal: f.normal, area: f.area };
+  };
+  const big = appWith(block("B", 40, 30, 20));
+  const bigTop = await topOf(big, "B");
+  const h0: any = new HoleOp(big.app, bigTop as any, bigTop.center, 12);
+  big.open(h0);
+  await big.settle();
+  big.item("Head").onChange("none");
+  big.item("Screw").onChange("M3");
+  big.app.setTool(null);
+  const rod = appWith(cylinder("R", 1.6, 10));
+  const rodTop = await topOf(rod, "R");
+  const h1: any = new HoleOp(rod.app, rodTop as any, rodTop.center, 12);
+  rod.open(h1);
+  await rod.settle();
+  const err1 = h1.error;
+  check("an M3 hole started on a 3.2 mm rod's end: an M2.5 (the largest that fits), no warning", h1.feature.size === "M2.5" && Math.abs(h1.feature.diameter - 2.9) < 1e-9 && !err1, { size: h1.feature.size, err1 });
+  rod.app.setTool(null);
+  const h2: any = new HoleOp(big.app, bigTop as any, bigTop.center, 12);
+  check("on a 30 mm face the same hole stays an M3", h2.feature.size === "M3", h2.feature.size);
+  const sizes: any[] = [];
+  for (const [w, id] of [[40, "B4"], [500, "B5"], [5, "B6"]] as [number, string][]) {
+    const s = appWith(block(id, w, w, w));
+    const top = await topOf(s, id);
+    const b: any = new BossOp(s.app, top as any, top.center, 12);
+    s.open(b);
+    await s.settle();
+    sizes.push({ w, size: b.feature.size, d: b.feature.diameter, h: b.feature.height, err: b.error ?? null });
+    s.app.setTool(null);
+  }
+  const [b40, b500, b5] = sizes;
+  check("a first boss: M3 6 x 10 on a 40 mm face, M8 on a 500 mm one, under 5 across and 5 tall on a 5 mm one, no warning",
+    b40.size === "M3" && b40.d === 6 && b40.h === 10 && b500.size === "M8" && b5.d < 5 && b5.h <= 5 && sizes.every((x) => !x.err), sizes);
 }
 
 done();

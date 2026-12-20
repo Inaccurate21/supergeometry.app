@@ -29,6 +29,15 @@ export class HoleOp extends PlacedOp<HoleFeature> {
     const size = screwSize("M3")!;
     // (10 mm deep to start, 0.4 in in an inch project: it was 10 mm there too, 0.394 in.)
     super(app, { ...app.store.newIdentity("hole"), type: "hole", face, at, ...(lastHole ?? { ...holeFor(size, "none"), head: "none", through: true, depth: roundSig(10, 1) }) }, tolPx, existing);
+    // A face too small for that screw (the end of a thin rod): the largest screw that fits it, to start with. (It
+    // opened on the warning that the hole is as wide as the face, before anything was typed or picked.)
+    const f = this.feature;
+    const width = existing || !screwSize(f.size) ? 0 : this.faceWidth();
+    const across = (s: { diameter: number; headDiameter: number }) => (f.head === "none" ? s.diameter : Math.max(s.diameter, s.headDiameter));
+    if (width > 0 && across(f) >= width) {
+      const fits = SCREW_SIZES.filter((s) => across(holeFor(s, f.head)) < width);
+      Object.assign(f, holeFor(fits[fits.length - 1] ?? SCREW_SIZES[0], f.head));
+    }
   }
 
   /** The hole's own wall is round about where it is. */
