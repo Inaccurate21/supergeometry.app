@@ -411,6 +411,22 @@ export function checkStep(s: Loose, at: number, steps: Map<string, string>, bodi
   }
 }
 
+/** The name the app's own tool gives a step of this kind, without its number. */
+export function stepLabel(s: Loose): string {
+  const type = String(s.type);
+  const op = s.op as Loose | string | undefined;
+  if (type === "boolean" && typeof op === "string" && op) return op[0].toUpperCase() + op.slice(1);
+  if (type === "transform" && op && typeof op === "object") {
+    const repeats = Array.isArray(s.steps) && s.steps.length > 0;
+    if (op.kind === "linear" || op.kind === "circular") return s.hole ? "Hole Pattern" : repeats ? "Feature Pattern" : "Pattern";
+    if (op.kind === "mirror") return repeats ? "Feature Mirror" : "Mirror";
+    if (op.kind === "scaleXYZ") return "Scale XYZ";
+    if (op.kind === "scale") return "Scale";
+    if (op.kind === "move") return s.copy ? "Copy" : "Move";
+  }
+  return (LABELS as Record<string, string>)[type] ?? type[0].toUpperCase() + type.slice(1);
+}
+
 /** A value set at a path ("entities.0.w") in a step. */
 function setAt(obj: Loose, path: string, value: unknown): void {
   const keys = path.split(".");
@@ -452,11 +468,14 @@ export function assistMethods(app: App, idle: () => Promise<boolean>) {
       const s = fullStep(raw);
       if (typeof s.type !== "string") throw new Error(`A step needs a "type": ${JSON.stringify(raw).slice(0, 80)}`);
       checkStep(s, i + 1, ids, shown, types, curves);
-      const label = s.type[0].toUpperCase() + s.type.slice(1);
-      let n = taken.filter((f) => f.type === s.type).length + 1;
+      // Named as the app's own tool names it: a subtract "Subtract 01", a pattern "Pattern 01", a snap "Snap Fit 01".
+      // (Named by its kind - "Boolean 01", "Transform 01", "Snap 01" - History read otherwise than for the same part
+      // made by hand.)
+      const label = stepLabel(s);
+      let n = taken.filter((f) => f.name.startsWith(label + " ") && /^\d+$/.test(f.name.slice(label.length + 1))).length + 1;
       // (One made up for a step written without one: past those taken. A step removed from the middle left its number
       // to the next, and the next such step was refused as "already a step with the id" it had not given.)
-      let free = n;
+      let free = taken.filter((f) => f.type === s.type).length + 1;
       while (taken.some((f) => f.id === `${s.type}${free}`)) free++;
       const id = typeof s.id === "string" && s.id ? s.id : `${s.type}${free}`;
       if (taken.some((f) => f.id === id)) throw new Error(`Step ${i + 1}: there is already a step with the id "${id}". Use sg.change("${id}", {...}) to change it, or another id.`);
