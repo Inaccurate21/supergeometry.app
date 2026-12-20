@@ -6655,13 +6655,18 @@ export class SketchTool implements Tool {
     if (!out) return this.app.ui.toast("Tap a curve to split it");
     const second = out.parts[out.parts.length - 1];
     const tol = 1e-7 * Math.max(1, ...out.entities.flatMap((e) => pointsOf(e).map((p) => Math.max(Math.abs(p.at[0]), Math.abs(p.at[1])))));
+    // A line's middle held (drawn from its middle), split right there: held at the pieces' meeting point. (The tie
+    // went with the whole line, and the pieces came off the point.)
+    const was = this.entities.find((e) => e.id === id);
+    const m0 = was?.kind === "line" ? ([(was.a[0] + was.b[0]) / 2, (was.a[1] + was.b[1]) / 2] as Vec2) : null;
+    const atMid = m0 ? out.entities.find((e) => e.kind === "line" && out.parts.includes(e.id) && samePt(e.b, m0)) : undefined;
     const cs = this.constraints.flatMap((c): SketchConstraint[] => {
       // A shape taken apart (or a curve turned into another kind): its old sizes and point refs no longer fit.
       if (out.exploded && (c.curves?.includes(id) || c.pts?.some((r) => r.e === id))) return [];
       // A length dimension no longer fits half a line.
       if (c.type === "dim" && c.curves?.[0] === id && c.prop === "length") return [];
       // The far end now belongs to the second piece.
-      const pts = c.pts?.map((r) => (r.e === id && r.p === "b" && second !== id ? { e: second, p: "b" } : r));
+      const pts = c.pts?.map((r) => (r.e === id && r.p === "b" && second !== id ? { e: second, p: "b" } : r.e === id && r.p === "mid" && atMid ? { e: atMid.id, p: "b" } : r));
       const next = { ...c, ...(pts ? { pts } : {}) };
       // A tie that held the whole curve and no longer holds its piece goes: an Equal to another line, a pattern or
       // mirror copy of it, a point at its middle. (They were kept, and the next drag pulled the copy or the other
