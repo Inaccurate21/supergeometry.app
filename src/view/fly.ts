@@ -38,6 +38,33 @@ export class Fly {
   private stick = { f: 0, r: 0, u: 0, turn: 0, pitch: 0 };
   /** A headset's thumbstick, as its browser gives it to a page: scrolling (when it last came, and which way). */
   private scroll = { f: 0, turn: 0, at: 0 };
+  /** The speed, said at the top for a second when it is changed. */
+  private paceEl: HTMLElement | null = null;
+  private paceTimer = 0;
+  private showPace(): void {
+    const el = (this.paceEl ??= document.body.appendChild(Object.assign(document.createElement("div"), { id: "fly-speed" })));
+    el.setAttribute("role", "status");
+    el.textContent = `Speed ${Math.round(this.pace * 100)}%`;
+    if (!el.classList.contains("show")) {
+      // Over the model only, at the top of it and in its middle: moved down past whatever else is there (a panel,
+      // a window, the buttons at the top).
+      const c = this.view.canvas;
+      const r = c.getBoundingClientRect();
+      const w = 130, h = 34;
+      const x = r.left + r.width / 2;
+      let y = r.top + 8;
+      const free = (yy: number) =>
+        [x - w / 2, x, x + w / 2].every((px) => [yy, yy + h].every((py) => document.elementFromPoint(px, py) === c));
+      let moved = false;
+      for (let i = 0; i < 30 && !free(y); i++) (y += 12), (moved = true);
+      if (moved) y += 8;
+      el.style.left = `${x}px`;
+      el.style.top = `${y}px`;
+    }
+    el.classList.add("show");
+    clearTimeout(this.paceTimer);
+    this.paceTimer = window.setTimeout(() => el.classList.remove("show"), 1000);
+  }
   /** When a controller's arrow, held, next changes the speed (0: none is held). */
   private paced = 0;
   /** How fast the eye is going: forward, to the right, up (mm a second). */
@@ -170,6 +197,7 @@ export class Fly {
       return;
     }
     this.pace = Math.min(20, Math.max(0.05, this.pace * Math.exp(-px * 0.0015)));
+    this.showPace();
   }
 
   /**
@@ -200,6 +228,7 @@ export class Fly {
         if (!way) this.paced = 0;
         else if (now >= this.paced) {
           this.pace = Math.min(20, Math.max(0.05, this.pace * (way > 0 ? 1.25 : 0.8)));
+          this.showPace();
           this.paced = now + (this.paced ? 130 : 350);
         }
       }

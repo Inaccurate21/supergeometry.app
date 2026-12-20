@@ -1380,6 +1380,25 @@ body.tut-on #hint .hint-x {
   bottom: auto;
   top: calc(100px + var(--safe-t));
 }
+/* Fly's speed, said for a second when the wheel or a controller's arrows change it. */
+#fly-speed {
+  position: fixed;
+  transform: translateX(-50%);
+  opacity: 0;
+  transition: opacity 0.35s;
+  background: var(--chrome-solid);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 6px 14px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  z-index: 45;
+}
+#fly-speed.show {
+  opacity: 1;
+  transition: opacity 0.1s;
+}
 #toast.error {
   border-color: rgba(255, 107, 94, 0.5);
 }
