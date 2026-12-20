@@ -19,7 +19,7 @@ export const UPDATES: Update[] = [
   {
     date: "2026-12-20",
     added: [
-      "Fly: move through the model as a spectator does in a game. Switch it on with the new button under the view cube, in Settings > Controls, or with Shift+F. W A S D move, Q and E go down and up, the right mouse button held looks about, Shift goes faster and the wheel sets the speed. A click still picks. The other one-key shortcuts wait until Esc or Shift+F turns it off.",
+      "Fly: move through the model as a spectator does in a game. Switch it on with the new button under the view cube, in Settings > Controls, or with Shift+F. W A S D move, Q and E go down and up, the right mouse button held looks about, Shift goes faster and the wheel sets the speed. A click still picks. The other one-key shortcuts wait until the button or Shift+F turns it off.",
       "Fly takes a game controller too: the left stick moves, the right stick looks about, the triggers go down and up, its up and down arrows set the speed.",
       "Line has a second way, Midpoint: tap the middle of the line, then one end, and the other end goes as far the other way. A typed length is the whole line, and a middle tapped on a point already drawn stays on it. Tap Line again while it is on to choose.",
     ],

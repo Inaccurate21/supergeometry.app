@@ -1,5 +1,5 @@
 // Fly: moving through the model freely, as a spectator does in a game. W A S D move, Q and E go down and up, the
-// right mouse button held looks about, Shift goes faster, the wheel sets the speed, Escape or its own shortcut leaves. While it is on the
+// right mouse button held looks about, Shift goes faster, the wheel sets the speed; its own shortcut or its button leaves (not Escape: that is the open tool's). While it is on the
 // keys are its own: the app's one-key shortcuts wait until it is off. A click still picks, as ever.
 
 import { Vector3 } from "three";
@@ -165,12 +165,6 @@ export class Fly {
     if (this.typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
     this.fast = e.shiftKey;
     if (this.ownKey?.(e)) return;
-    if (e.key === "Escape") {
-      this.set(false);
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      return;
-    }
     if (MOVES[e.code]) {
       if (!this.held.size) this.last = 0;
       this.held.add(e.code);

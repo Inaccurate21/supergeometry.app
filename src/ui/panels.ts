@@ -123,7 +123,7 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
       if (!canFly() && !fly.on) return;
       host.append(heading("Fly"));
       host.append(toggleRow("Fly through the model", fly.on, (v) => fly.set(v)));
-      host.append(el("div", "pop-note", "W A S D move, Q and E go down and up, the right mouse button held looks about, Shift goes faster, the wheel sets the speed. The other one-key shortcuts wait until Esc turns it off." + (appKey("app:fly", "Shift+F") ? ` ${appKey("app:fly", "Shift+F")} switches it on and off.` : "")));
+      host.append(el("div", "pop-note", "W A S D move, Q and E go down and up, the right mouse button held looks about, Shift goes faster, the wheel sets the speed. The other one-key shortcuts wait until it is switched off." + (appKey("app:fly", "Shift+F") ? ` ${appKey("app:fly", "Shift+F")} switches it on and off.` : "")));
     };
     // (The mouse's part only where there is a mouse; the keyboard's everywhere - a tablet may have one.)
     if (matchMedia("(any-pointer: fine)").matches) {
@@ -164,7 +164,7 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
       b.hidden = !hasKeyboard() && !isHeadset;
       b.classList.toggle("on", fly.on);
       b.setAttribute("aria-pressed", String(fly.on));
-      b.title = `Fly${key ? ` (${key})` : ""}: move through the model. W A S D move, Q and E go down and up, the right mouse button held looks about, Shift goes faster, the wheel sets the speed. The other one-key shortcuts wait until Esc turns it off.`;
+      b.title = `Fly${key ? ` (${key})` : ""}: move through the model. W A S D move, Q and E go down and up, the right mouse button held looks about, Shift goes faster, the wheel sets the speed. The other one-key shortcuts wait until it is switched off.`;
     };
     b.addEventListener("click", () => fly.toggle());
     b.addEventListener("pointerenter", show);
