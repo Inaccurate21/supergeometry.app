@@ -159,7 +159,11 @@ export class Fly {
     // forward, to a side it turns - for as long as it is held (it scrolls on and on meanwhile).
     if (isHeadset) {
       const side = e.deltaX * (e.deltaMode === 1 ? 100 / 3 : 1);
-      this.scroll = { f: Math.max(-1, Math.min(1, -px / 60)), turn: Math.max(-1, Math.min(1, side / 60)), at: performance.now() };
+      // (How far it scrolls says little - a headset sends small steps, and few of them: any scrolling is the stick
+      // pushed all the way, toward whichever way it scrolls most; the other way counts once it is half as much.)
+      const big = Math.max(Math.abs(px), Math.abs(side));
+      const full = (v: number) => (big > 0 && Math.abs(v) >= big * 0.5 ? Math.sign(v) : 0);
+      this.scroll = { f: full(-px), turn: full(side), at: performance.now() };
       this.view.requestRender();
       return;
     }
@@ -191,7 +195,7 @@ export class Fly {
       }
       n++;
     }
-    if (performance.now() - this.scroll.at < 180) (st.f += this.scroll.f), (st.turn += this.scroll.turn);
+    if (performance.now() - this.scroll.at < 300) (st.f += this.scroll.f), (st.turn += this.scroll.turn);
     return !!(st.f || st.r || st.u || st.turn || st.pitch);
   }
 
