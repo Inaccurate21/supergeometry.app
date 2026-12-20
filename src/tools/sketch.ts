@@ -5021,8 +5021,11 @@ export class SketchTool implements Tool {
             if (settings.value.autoConstrain) {
               if (this.startRef) cs.push({ id: uid(), type: "midpoint", pts: [this.startRef], curves: [e.id] });
               if (snapRef) cs.push({ id: uid(), type: "coincident", pts: [{ e: e.id, p: "b" }, snapRef] });
+              // (An end on a curve's edge or a line's middle stays there, as a line drawn end to end does.)
+              else if (!locked) cs.push(...this.snapKeeps(this.cursor, { e: e.id, p: "b" }));
               if (Math.abs(e.a[1] - e.b[1]) < 1e-9) cs.push({ id: uid(), type: "horizontal", curves: [e.id] });
               else if (Math.abs(e.a[0] - e.b[0]) < 1e-9) cs.push({ id: uid(), type: "vertical", curves: [e.id] });
+              else if (!locked && this.cursor?.dir) cs.push({ id: uid(), type: this.cursor.dir.type, curves: [e.id, this.cursor.dir.curve] });
             }
           }
           if (e.kind === "rect") {

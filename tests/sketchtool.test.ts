@@ -928,6 +928,27 @@ for (const [variant, name] of [["fillet-round", "Fillet"], ["fillet-chamfer", "C
     await A.settle();
     check("a line from its middle typed L long: it follows L", dim?.expr === "L" && Math.abs(lenOf(lineOf(A)) - 70) < 1e-6, { dim, line: lineOf(A) });
   }
+  // An end tapped on a circle's edge stays on it (it came off when the circle changed).
+  {
+    const A = makeApp();
+    A.open(new SketchTool(A.app, { plane: XY as any }));
+    await A.settle();
+    A.toolItem("circle-center").run();
+    A.click(40, 0);
+    A.click(45, 0);
+    A.toolItem("line-mid").run();
+    A.click(40, 20);
+    A.click(40, 5);
+    A.toolItem("select").run();
+    await A.settle();
+    A.click(-400, -400);
+    A.click(40 + 5 * Math.SQRT1_2, -5 * Math.SQRT1_2);
+    A.type("Diameter", 20);
+    await A.settle();
+    const c = sketchOf(A).entities.find((e: any) => e.kind === "circle");
+    const l = lineOf(A);
+    check("a line from its middle ending on a circle: the circle made bigger, the end still on it", Math.abs(Math.hypot(l.b[0] - c.center[0], l.b[1] - c.center[1]) - c.radius) < 1e-6 && Math.abs(c.radius - 10) < 1e-9, { l, c });
+  }
 }
 
 done();
