@@ -576,6 +576,10 @@ export class App implements AppContext {
       if (document.body.classList.contains("history-open")) this.ui.toggleHistory(false);
       if (document.getElementById("items")?.classList.contains("open")) this.items.toggle(false);
     }
+    // Leaving an operation for another tool (a sketch opened from History, a new sketch): its preview goes at once,
+    // the project shown as it was last built. (The unfinished extrude's body stayed on screen all through the sketch,
+    // and points could be snapped to it.) Before the new tool starts: a sketch on a face asks for its own outline.
+    if (leavingOp && next !== this.selectTool && this.made && this.result !== this.made && !this.regenerating) this.apply(this.made, this.store.doc.features);
     next.enter?.();
     // The video guide: the tool just started, acted out at the top of the screen (More > Video guide), until the
     // workspace is pressed. None for the tool that only picks.

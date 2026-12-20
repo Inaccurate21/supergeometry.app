@@ -458,4 +458,32 @@ for (const kind of ["mirror", "split"]) {
   check("...the first hole's own wall picked: that hole is repeated, as before", !!u?.hole && !u?.steps, { steps: u?.steps, hole: !!u?.hole });
 }
 
+// ---- An unfinished Extrude's preview, then a sketch opened from History or a new one started (the app's own
+// setTool): the preview body goes at once (it stayed on screen through the sketch, to be snapped to). A new sketch on
+// a face still gets its own outline.
+{
+  const { SketchTool } = await import("../src/tools/sketch");
+  for (const how of ["history", "plane", "face"]) {
+    const s = appWith([...block("B", 40, 30, 20), sketch("S", XY(20), [circle("c", 20, 15, 5)]), sketch("T", XY(0), [circle("t", 60, 0, 5)])]);
+    await s.build();
+    const app = s.app;
+    Object.assign(app, { timelapse: { exit() {} }, input: {}, showPose() {}, updateUndo() {}, renderHistory() {}, refreshSketches() {}, regenerate: async () => {} });
+    app.setTool = (t: any) => App.prototype.setTool.call(app, t);
+    app.setSelection([{ kind: "profile", sketch: "S", region: 0 }]);
+    await s.settle();
+    s.act("extrude").run();
+    await s.settle();
+    (s.log.panel.items as any[]).find((i) => i.label === "Distance").onInput(25);
+    await s.settle();
+    const during = app.result.bodies.length;
+    const top = app.made.bodies[0].faces.find((g: any) => g.normal[2] > 0.999 && g.center[2] > 19);
+    app.setTool(how === "history" ? new SketchTool(app, { sketchId: "T" }) : how === "plane" ? new SketchTool(app, { plane: XY(0) as any }) : new SketchTool(app, { plane: top.plane, attachedTo: { body: "B", center: top.center, normal: top.normal, area: top.area } } as any));
+    await s.settle();
+    const ids = app.result.bodies.map((b: any) => b.id);
+    const outline = Object.keys(app.result.sketchBoundaries ?? {}).length;
+    check(`extrude preview, then a sketch (${how}): only the project's body is shown${how === "face" ? ", the face's outline under the sketch" : ""}`, during === 2 && ids.join() === "B" && (how !== "face" || outline === 1), { during, ids, outline });
+    app.tool.exit();
+  }
+}
+
 done();
