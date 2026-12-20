@@ -57,7 +57,8 @@ export class CameraController {
    */
   flatForNow = false;
   flatUntilTurned(): void {
-    if (this.ortho && !this.flatForNow) return;
+    // (Flying: kept in perspective. Flat, the eye went forward and nothing on screen changed.)
+    if (this.flying || (this.ortho && !this.flatForNow)) return;
     this.flatForNow = true;
     this.setOrtho(true);
   }
