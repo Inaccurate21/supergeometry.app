@@ -3527,7 +3527,7 @@ export class SketchTool implements Tool {
       const uv = this.uvAt(p);
       if (!uv) return;
       const d = this.snapDrop(dr.refs, [uv[0] - dr.from[0], uv[1] - dr.from[1]], p);
-      this.moveRefs(dr.refs, (q) => [q[0] + d[0], q[1] + d[1]]);
+      this.moveRefs(dr.refs, (q) => [q[0] + d[0], q[1] + d[1]], true);
       this.app.ui.setLabel(p.x, p.y, this.dropOn ? "Joins here" : `${fmtLen(Math.hypot(...d))}`);
       return;
     }
@@ -3592,14 +3592,20 @@ export class SketchTool implements Tool {
   }
 
   /** Live: pull the given points to new places; constraints keep the rest consistent. */
-  private moveRefs(refs: DragRef[], to: (q: Vec2) => Vec2): void {
+  private moveRefs(refs: DragRef[], to: (q: Vec2) => Vec2, whole = false): void {
     if (!this.sketchId) return;
     const base = this.dragBase ?? this.entities;
     this.dragBase ??= base;
-    const r = solve(base, this.constraints, { drag: refs.map((d) => ({ ref: d.ref, to: to(d.at) })) });
+    // (A rectangle or polygon dragged whole: its corners pulled along with its centre, so what is joined to a corner
+    // follows it.)
+    const pulled = whole ? refs.flatMap((d) => [d, ...cornersOf(base, d)]) : refs;
+    const r = solve(base, this.constraints, { drag: pulled.map((d) => ({ ref: d.ref, to: to(d.at) })) });
     // Somewhere the constraints can't follow: stay at the last good place
     // (unless the sketch was already off before the drag - then just follow).
     if (!r.ok && constraintError(base, this.constraints) < r.error) return;
+    // A rectangle or polygon dragged by its side or centre moves whole: held by a corner (one drawn from the origin),
+    // it stays where it is. (It turned and grew to keep that corner while its centre followed the pointer.)
+    if (whole && refs.some((d) => d.ref.p === "c" && reshaped(base, r.entities, d.ref.e))) return;
     const id = this.sketchId;
     this.app.store.transient((doc) => {
       const f = doc.features.find((x) => x.id === id);
@@ -8571,4 +8577,19 @@ function nearestLine(es: SketchEntity[], q: Vec2): string | null {
     if (d < bd) (bd = d), (best = e.id);
   }
   return best;
+}
+/** A rectangle's or polygon's corners, when it is dragged by its centre. */
+function cornersOf(es: SketchEntity[], d: DragRef): DragRef[] {
+  const e = d.ref.p === "c" ? es.find((x) => x.id === d.ref.e) : undefined;
+  return e?.kind === "rect" || e?.kind === "polygon" ? pointsOf(e).filter((q) => q.p !== "c").map((q) => ({ ref: { e: e.id, p: q.p }, at: q.at })) : [];
+}
+
+/** A rectangle's or polygon's size or turn changed between two versions of the sketch's curves. */
+function reshaped(was: SketchEntity[], now: SketchEntity[], id: string): boolean {
+  const a = was.find((e) => e.id === id);
+  const b = now.find((e) => e.id === id);
+  const off = (x: number, y: number) => Math.abs(x - y) > 1e-6 * Math.max(1, Math.abs(x));
+  if (a?.kind === "rect" && b?.kind === "rect") return off(a.w, b.w) || off(a.h, b.h) || Math.abs(a.rotation - b.rotation) > 1e-6;
+  if (a?.kind === "polygon" && b?.kind === "polygon") return off(a.radius, b.radius) || Math.abs(a.angle - b.angle) > 1e-6;
+  return false;
 }

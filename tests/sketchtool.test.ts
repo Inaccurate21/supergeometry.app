@@ -1198,4 +1198,29 @@ for (const [variant, name] of [["fillet-round", "Fillet"], ["fillet-chamfer", "C
   check("an arc's two ends placed: the hint asks for its bend; Undo of the second end asks for it again", /bend/.test(bend) && /other end/.test(back), { bend, back });
 }
 
+// A rectangle dragged by its side moves whole: one drawn from the origin stays where it is, one drawn from a line's end
+// takes that end along. (Held by its corner, it turned and grew to follow the pointer.)
+{
+  const runs: [string, (A: any) => void, number[]][] = [
+    ["from the origin", (A) => (A.toolItem("rect-diagonal").run(), A.click(0, 0), A.click(30, 20)), [15, 20, 20, 30]],
+    ["from a line's end", (A) => (A.toolItem("line").run(), A.click(-20, 20), A.click(10, 30), A.key("Escape"), A.toolItem("rect-diagonal").run(), A.click(10, 30), A.click(40, 50)), [25, 50, 30, 60]],
+  ];
+  for (const [what, draw, d] of runs) {
+    const A = makeApp();
+    A.open(new SketchTool(A.app, { plane: XY as any }));
+    await A.settle();
+    draw(A);
+    await A.settle();
+    A.toolItem("select").run();
+    A.click(-400, -400);
+    A.drag(d[0], d[1], d[2], d[3]);
+    await A.settle();
+    const es = sketchOf(A).entities;
+    const r = es.find((e: any) => e.kind === "rect");
+    const l = es.find((e: any) => e.kind === "line");
+    const moved = what === "from the origin" ? near(r?.center ?? [], [15, 10]) : near(r?.center ?? [], [30, 50]) && near(l.b, [15, 40]);
+    check(`a rectangle drawn ${what} dragged by its side: moved whole or not at all, still 30 x 20 and level`, !!r && moved && Math.abs(r.w - 30) < 1e-9 && Math.abs(r.h - 20) < 1e-9 && Math.abs(r.rotation) < 1e-9, es);
+  }
+}
+
 done();
