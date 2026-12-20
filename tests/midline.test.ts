@@ -402,4 +402,28 @@ for (const on of ["origin", "line"]) {
   check(`on the ${on}:   the far end dragged, the split point stays at the middle`, !!at && Math.hypot(at[0], at[1]) < 1e-6, { at, ents: g.entities });
 }
 
+// On a phone, an angle typed with no length, then Done: it says a length is wanted too, and the line still waits for
+// it (Done did nothing and said nothing). A length then typed makes the line at that angle.
+for (const way of ["mid", "2pt"]) {
+  const A = makeApp();
+  A.open(new SketchTool(A.app, { plane: XY as any }));
+  await A.settle();
+  A.toolItem(`line-${way}`).run();
+  A.click(0, 0);
+  await A.settle();
+  A.type("Angle", 30);
+  A.log.toasts.length = 0;
+  (A.tool as any).doneTool();
+  await A.settle();
+  const said = [...A.log.toasts];
+  const none = !sketchOf(A)?.entities?.length;
+  check(`${way}: only an angle typed, Done: a length is asked for, no line yet`, none && said.some((t: string) => /length/i.test(t)) && A.tool.kind === "line", { said, ents: sketchOf(A)?.entities, kind: A.tool.kind });
+  A.type("Length", 20);
+  (A.tool as any).doneTool();
+  await A.settle();
+  const l = sketchOf(A)?.entities?.[0];
+  const dir = l && (Math.atan2(l.b[1] - l.a[1], l.b[0] - l.a[0]) * 180) / Math.PI;
+  check(`${way}:   then 20 typed and Done: the line is 20 long at 30 degrees`, !!l && Math.abs(Math.hypot(l.b[0] - l.a[0], l.b[1] - l.a[1]) - 20) < 1e-9 && Math.abs(dir - 30) < 1e-9, l);
+}
+
 done();

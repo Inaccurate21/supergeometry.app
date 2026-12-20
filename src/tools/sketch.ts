@@ -5116,6 +5116,9 @@ export class SketchTool implements Tool {
     if (!Object.keys(this.locks).length) return this.app.ui.toast(document.querySelector("input.invalid") ? "That size can't be read - try a number like 20.8, or 36/sqrt(3)" : "Type a size first (or tap where it should end)");
     // No pointer to go by (a phone): the typed size from the first point, up and to the right.
     if (!this.cursor) this.cursor = { uv: [...this.pts[0]] as Vec2 };
+    // A line's angle typed and no length, with no pointer away from its start to measure one: said. (Done did nothing.)
+    const to = this.kind === "line" && this.locks.len === undefined ? this.lockedCursor() : null;
+    if (to && samePt(to, this.pts[this.pts.length - 1])) return this.app.ui.toast("Type a length too (or tap where the line should end)");
     this.addPoint(this.cursor!.uv, 1);
   }
 
