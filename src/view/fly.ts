@@ -46,13 +46,15 @@ export class Fly {
     el.setAttribute("role", "status");
     el.textContent = `Speed ${Math.round(this.pace * 100)}%`;
     if (!el.classList.contains("show")) {
-      // Over the model only, at the top of it and in its middle: moved down past whatever else is there (a panel,
-      // a window, the buttons at the top).
+      // Under the Fly button at the view cube; where that is not shown, at the top of the model in its middle. Either
+      // way over the model only: moved down past whatever else is there (a panel, a window, the buttons at the top).
       const c = this.view.canvas;
       const r = c.getBoundingClientRect();
+      const btn = document.querySelector<HTMLElement>(".fly-btn")?.getBoundingClientRect();
       const w = 130, h = 34;
-      const x = r.left + r.width / 2;
-      let y = r.top + 8;
+      // (Kept whole on the screen: the cube is near its right edge.)
+      const x = Math.min(window.innerWidth - w / 2 - 6, btn?.width ? btn.left + btn.width / 2 : r.left + r.width / 2);
+      let y = btn?.width ? btn.bottom + 6 : r.top + 8;
       const free = (yy: number) =>
         [x - w / 2, x, x + w / 2].every((px) => [yy, yy + h].every((py) => document.elementFromPoint(px, py) === c));
       let moved = false;
