@@ -1,5 +1,5 @@
 // Fly: moving through the model freely, as a spectator does in a game. W A S D move, Q and E go down and up, the
-// right mouse button held looks about, Shift goes faster, the wheel sets the speed, Escape leaves. While it is on the
+// right mouse button held looks about, Shift goes faster, the wheel sets the speed, Escape or its own shortcut leaves. While it is on the
 // keys are its own: the app's one-key shortcuts wait until it is off. A click still picks, as ever.
 
 import { Vector3 } from "three";
@@ -23,6 +23,8 @@ const MOVES: Record<string, [number, number, number]> = {
 
 export class Fly {
   on = false;
+  /** Whether a press is the shortcut that switches Fly on and off (the app's, or one set by hand): it is let through. */
+  ownKey: ((e: KeyboardEvent) => boolean) | null = null;
   /** Called when it goes on or off (a list showing it). */
   changed: (() => void) | null = null;
   private held = new Set<string>();
@@ -33,7 +35,6 @@ export class Fly {
   /** The model's size (mm), measured as the mode goes on and now and then after: the speed follows it. */
   private size = 200;
   private sizedAt = 0;
-  private chip: HTMLButtonElement | null = null;
   /** The view was flat when Fly went on (it was put in perspective), and whether the setting was changed by hand since. */
   private wasOrtho = false;
   private orthoTouched = false;
@@ -73,19 +74,7 @@ export class Fly {
     this.wasOrtho = this.wasOrtho && on;
     this.orthoTouched = false;
     document.body.classList.toggle("flying", on);
-    if (on) {
-      this.measure();
-      this.chip = document.createElement("button");
-      this.chip.id = "fly-chip";
-      this.chip.type = "button";
-      this.chip.title = "Leave Fly (Esc)";
-      this.chip.addEventListener("click", () => this.set(false));
-      document.body.append(this.chip);
-      this.label();
-    } else {
-      this.chip?.remove();
-      this.chip = null;
-    }
+    if (on) this.measure();
     this.view.requestRender();
     this.changed?.();
   }
@@ -99,12 +88,6 @@ export class Fly {
     } finally {
       this.setting = false;
     }
-  }
-
-  private label(): void {
-    if (!this.chip) return;
-    const pace = Math.abs(this.pace - 1) < 0.05 ? "" : `  ·  speed × ${this.pace < 1 ? this.pace.toFixed(2) : this.pace.toFixed(1)}`;
-    this.chip.textContent = `Fly  ·  W A S D move  ·  Q E down, up  ·  hold right button to look  ·  Shift faster  ·  wheel sets speed${pace}  ·  Esc leaves`;
   }
 
   private measure(): void {
@@ -129,6 +112,7 @@ export class Fly {
     }
     if (this.typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
     this.fast = e.shiftKey;
+    if (this.ownKey?.(e)) return;
     if (e.key === "Escape") {
       this.set(false);
       e.preventDefault();
@@ -151,7 +135,6 @@ export class Fly {
     e.stopImmediatePropagation();
     const px = e.deltaY * (e.deltaMode === 1 ? 100 / 3 : e.deltaMode === 2 ? 800 : 1);
     this.pace = Math.min(20, Math.max(0.05, this.pace * Math.exp(-px * 0.0015)));
-    this.label();
   }
 
   /** Each frame while a key is held: on by the time since the last frame, so the speed is the same on any screen. */

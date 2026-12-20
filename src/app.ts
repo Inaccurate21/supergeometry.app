@@ -15,6 +15,7 @@ import { initAssistant } from "./ui/assistant";
 import { findAction, flatten, openCommandSearch, showShortcuts } from "./ui/commands";
 import { appKey, customKeys, KeyRunner, strokeOf, type KeyCommand } from "./ui/keymap";
 import { setKeySource, showKeys } from "./ui/keysWindow";
+import { flyOf } from "./view/fly";
 import type { EdgeFeature, EdgeRef, ExtrudeFeature, FaceRef, ExtrudeSource, Feature, FillToPlaneFeature, ThickenFeature, FreeformEditFeature, FreeformFeature, ImageFeature, LoftFeature, PathRef, PinDef, PinOf, PlaneDef, PlaneFeature, ProjectDoc, RevolveFeature, ShellFeature, SketchEntity, SketchFeature, SplitFeature, SweepFeature, TransformFeature, Units, Vec2, Vec3 } from "./doc/types";
 import { bodyColor, emptyDoc } from "./doc/types";
 import { editedStep, reopenWhyNot, retypeMove } from "./doc/freeformEdits";
@@ -2323,6 +2324,7 @@ export class App implements AppContext {
     if (e.key === "?") return void showShortcuts();
     const none = !this.selection.length;
     if (k === "s" && none && !this.reboundTool("Sketch")) return void this.setTool(new SketchTool(this));
+    if (k === "f" && e.shiftKey && !("app:fly" in customKeys.all)) return void (e.preventDefault(), flyOf(this.view).toggle());
     if (k === "f" && none && !("app:fit" in customKeys.all)) return void this.fit();
     // A drawing tool's letter with nothing picked: a sketch, with that tool (once its plane is picked).
     const draw: Record<string, "line" | "arc" | "circle" | "rect" | "polygon" | "spline" | "offset" | "trim"> = { l: "line", a: "arc", c: "circle", r: "rect", g: "polygon", i: "spline", o: "offset", t: "trim" };
@@ -2374,6 +2376,7 @@ export class App implements AppContext {
     app("all", "Select all", "Ctrl+A", () => this.tool.selectAll?.());
     app("through", "Select Through", "Ctrl+Shift+S", () => this.view.setSelectThrough(!this.view.selectThrough));
     app("fit", "Fit the view", "F", () => this.fit());
+    app("fly", "Fly through the model", "Shift+F", () => flyOf(this.view).toggle());
     app("list", "Keyboard shortcuts (the list)", "?", () => showShortcuts());
     app("custom", "Custom shortcuts (this window)", undefined, () => showKeys());
     ["Default view", "Front view", "Back view", "Top view", "Bottom view", "Right view", "Left view"].forEach((label, i) => app(`view${i + 1}`, label, `Ctrl+${i + 1}`, () => this.viewByNumber(i + 1)));
@@ -2535,6 +2538,8 @@ export class App implements AppContext {
     // Shortcuts set by hand: the window that sets them reads the commands from here, and the buttons that show
     // a key beside their name are drawn again when one changes.
     setKeySource(() => this.keyCommands());
+    // (Fly keeps the keys to itself while it is on: the one that switches it is let through.)
+    flyOf(this.view).ownKey = (e) => strokeOf(e) === appKey("app:fly", "Shift+F");
     this.ui.menuTools = () => [...this.ui.offered(), ...this.mainTools()];
     customKeys.onChange(() => this.ui.setBottom(this.bottomTools()));
     moreItem("m-update", () => void this.confirmReset());

@@ -6,6 +6,7 @@
 // app open them.)
 
 import { customCount, showKeys } from "./keysWindow";
+import { appKey } from "./keymap";
 import { projectFileName } from "../doc/exportName";
 import { newViewName, type SavedView, type Units, type Vec3 } from "../doc/types";
 import type { DocStore } from "../doc/store";
@@ -120,7 +121,7 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
       if (!canFly() && !fly.on) return;
       host.append(heading("Fly"));
       host.append(toggleRow("Fly through the model", fly.on, (v) => fly.set(v)));
-      host.append(el("div", "pop-note", "W A S D move, Q and E go down and up, the right mouse button held looks about, Shift goes faster, the wheel sets the speed. The other one-key shortcuts wait until Esc turns it off."));
+      host.append(el("div", "pop-note", "W A S D move, Q and E go down and up, the right mouse button held looks about, Shift goes faster, the wheel sets the speed. The other one-key shortcuts wait until Esc turns it off." + (appKey("app:fly", "Shift+F") ? ` ${appKey("app:fly", "Shift+F")} switches it on and off.` : "")));
     };
     // (The mouse's part only where there is a mouse; the keyboard's everywhere - a tablet may have one.)
     if (matchMedia("(any-pointer: fine)").matches) {
