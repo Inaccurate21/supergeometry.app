@@ -9369,6 +9369,10 @@ function featureRepeat(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): vo
   // (Every step it repeats switched off: said so. It said the step was gone, or that it changed nothing.)
   const many = (f.steps?.length ?? 0) > 1;
   if (f.steps?.length && f.steps.every((s) => switchedOff.has(s))) throw new Error(`The step${many ? "s" : ""} it repeats ${many ? "are" : "is"} switched off - turn ${many ? "them" : "it"} back on in History`);
+  // (Every step it repeats could not be built, its sketch switched off or a size too big: said which. It said the
+  // step was gone, or that it changed nothing in the body.)
+  const failed = f.steps?.length && f.steps.every((s) => switchedOff.has(s) || failedNow.has(s)) ? f.steps.map((s) => failedNow.get(s)).find((n) => n) : undefined;
+  if (failed) throw new Error(`The step it repeats, "${failed}", could not be built - fix that step first`);
   // A pattern or mirror among the steps repeated: the feature it repeats comes too, so a row of holes patterned
   // again makes a grid. (Only the row's copies were repeated: a row of three along X, patterned along Y, left the
   // first hole's column out.) A pattern of a hole brings that hole.

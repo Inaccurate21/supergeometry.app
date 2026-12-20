@@ -118,6 +118,10 @@ const mirror = (steps: string[], plane = mid) => rep(steps, { kind: "mirror", pl
   check("a pattern of a hole switched off: said switched off", /is switched off - turn it back on in History/.test(one.err ?? ""), one.errors);
   const gone = await after([...block("R", 100, 20, 10), pat(["RH"])], "R");
   check("a pattern of a hole deleted: still said gone", /is gone/.test(gone.err ?? ""), gone.errors);
+  // The hole's sketch switched off: the hole fails, and the pattern names it (it said the step was gone).
+  const noSk = await regenerate([...block("R", 100, 20, 10), { ...hs, suppressed: true } as Feature, extrude("RH", hs, -10, "cut", { target: "R" }), pat(["RH"])]);
+  const said = noSk.errors.find((e) => e.featureId === "RP")?.message ?? "";
+  check("a pattern of a hole that could not be built: names the hole", /The step it repeats, "RH", could not be built/.test(said), noSk.errors);
 }
 // A pattern patterned again: the row comes whole, so a row of holes along X patterned along Y is a grid.
 {
