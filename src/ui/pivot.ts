@@ -35,8 +35,8 @@ export class PivotButton {
     (this.marker.material as { depthTest: boolean }).depthTest = false;
     this.marker.visible = false;
     view.overlay.add(this.marker);
-    // The origin, while choosing: a ringed dot drawn over the model, so it is found (and snapped to) behind it.
-    this.origin = new Points(new BufferGeometry().setFromPoints([new Vector3()]), dotMaterial({ color: 0xffffff, size: 8 }));
+    // The origin, while choosing: a red dot drawn over the model, so it is found (and snapped to) behind it.
+    this.origin = new Points(new BufferGeometry().setFromPoints([new Vector3()]), dotMaterial({ color: 0xff3b30, size: 14 }));
     this.origin.renderOrder = 59;
     (this.origin.material as { depthTest: boolean }).depthTest = false;
     this.origin.visible = false;
