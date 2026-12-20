@@ -4259,9 +4259,10 @@ body:has(#flyout:not([hidden])) #warn {
   cursor: pointer;
   z-index: 1;
 }
+/* (A little below the cube's own square: its lowest corner, turned to point down, reached under the middle one.) */
 .vc-roll.bottom {
   top: auto;
-  bottom: 0;
+  bottom: -14px;
 }
 .vc-roll svg {
   width: 20px;
