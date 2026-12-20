@@ -2625,8 +2625,9 @@ export class App implements AppContext {
       newProject: () => this.newProject(),
       setUp: () => {
         const circle = sketchVariant("circle", "center");
+        const line = sketchVariant("line", "2pt");
         const sides = sketchSides(6);
-        return () => (circle && sketchVariant("circle", circle), sketchSides(sides));
+        return () => (circle && sketchVariant("circle", circle), line && sketchVariant("line", line), sketchSides(sides));
       },
       closePanels: () => (this.ui.toggleHistory(false), this.items.toggle(false)),
       zoomTo: (mm, px) => {

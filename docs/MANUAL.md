@@ -297,8 +297,15 @@ regions. **Construction**, right after **Draw** on the bottom line, is a switch:
 lines drawn next are construction lines; tapped again, regular lines. With lines picked, their own
 **Construction** switches them.
 
+**Line** has two ways, shown on the line the moment it is on: **2 Points**
+draws from end to end and carries on from each end; **Midpoint** draws from
+the line's middle - tap the middle, then one end, and the other end goes as
+far the other way. A length typed there is the whole line's, and a middle
+tapped on a point already drawn stays on it.
+
 **Constraints** keep a drawing in shape: horizontal, vertical, parallel,
-perpendicular, tangent, equal, coincident, lock, distance, angle and size
+perpendicular, tangent, equal, coincident, midpoint (a point held at the
+middle of a line), concentric, symmetry, lock, distance, angle and size
 dimensions. Select one or two things, then tap a constraint (the first thing
 picked stays put, the others adapt to it). A point can be picked on its own: a line's end,
 or the centre of a circle, a rectangle, a polygon or an ellipse - tap it (on a line that is

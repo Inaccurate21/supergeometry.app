@@ -171,7 +171,11 @@ function runsAlongside(a: Vec2, b: Vec2, from: Vec2, to: Vec2, minOff: number): 
 /** A tool's name over its video guide, where it is not its id. */
 const GUIDE_NAMES: Partial<Record<Kind, string>> = { bodyDraw: "3D Sketch", patternLinear: "Linear pattern", patternCircular: "Circular pattern" };
 
+/** A line drawn from its middle: the first tap is the middle, the second one end, the other end opposite it. */
+const midLine = (kind: Kind): boolean => kind === "line" && memory.line === "mid";
+
 function hintOf(kind: Kind): string {
+  if (midLine(kind)) return "Tap the middle of the line, then one of its ends.";
   if (kind === "arc" && memory.arc === "center") return "Tap the centre, then where the arc starts, then where it ends.";
   if (kind === "rect" && memory.rect === "center") return "Tap the centre, then a corner.";
   if (kind === "rect" && memory.rect === "3pt") return "Tap two corners along one side, then tap to set the width.";
@@ -194,7 +198,7 @@ function describePieces(es: SketchEntity[]): string {
   return [part(n("line"), "line", "lines"), part(n("arc"), "arc", "arcs"), part(n("circle"), "circle", "circles"), part(n("spline"), "curve", "curves")].filter(Boolean).join(", ");
 }
 
-const memory = { arc: "3pt" as "3pt" | "center", circle: "center" as "center" | "2pt" | "3pt", corner: "round" as "round" | "chamfer", textFont: "roboto", trim: "cut" as "cut" | "join", offsetMode: "chain" as "edge" | "chain", pattern: "patternLinear" as "patternLinear" | "patternCircular", rect: "diagonal" as "diagonal" | "center" | "3pt", spline: "fit" as "fit" | "control" | "draw", sides: 6, fillet: 2, offset: 2, textSize: storedTextSize(), textAlign: "left" as TextAlign };
+const memory = { line: "2pt" as "2pt" | "mid", arc: "3pt" as "3pt" | "center", circle: "center" as "center" | "2pt" | "3pt", corner: "round" as "round" | "chamfer", textFont: "roboto", trim: "cut" as "cut" | "join", offsetMode: "chain" as "edge" | "chain", pattern: "patternLinear" as "patternLinear" | "patternCircular", rect: "diagonal" as "diagonal" | "center" | "3pt", spline: "fit" as "fit" | "control" | "draw", sides: 6, fillet: 2, offset: 2, textSize: storedTextSize(), textAlign: "left" as TextAlign };
 
 /** Fill Pattern as it was last used: the next shape filled starts the same. */
 // (Its sizes are shares of the shape filled, in hundredths: 5 is about twenty rows across a shape of any size.)
@@ -204,7 +208,7 @@ const fillMemory: Omit<SketchFill, "id" | "at"> = { kind: "lines", spacing: 5, a
  * The way each tool draws (Rectangle: Center, Diagonal...) survives a reload:
  * a window drawn all by centre rectangles came back to Diagonal halfway through.
  */
-const VARIANTS: Record<string, readonly string[]> = { rect: ["diagonal", "center", "3pt"], circle: ["center", "2pt", "3pt"], arc: ["3pt", "center"], spline: ["fit", "control", "draw"], corner: ["round", "chamfer"], trim: ["cut", "join"] };
+const VARIANTS: Record<string, readonly string[]> = { line: ["2pt", "mid"], rect: ["diagonal", "center", "3pt"], circle: ["center", "2pt", "3pt"], arc: ["3pt", "center"], spline: ["fit", "control", "draw"], corner: ["round", "chamfer"], trim: ["cut", "join"] };
 try {
   const saved = JSON.parse(localStorage.getItem("sg.sketchVariants") ?? "{}") as Record<string, string>;
   for (const [k, v] of Object.entries(saved)) if (VARIANTS[k]?.includes(v)) (memory as unknown as Record<string, string>)[k] = v;
@@ -1418,7 +1422,7 @@ export class SketchTool implements Tool {
       ...extra,
     });
     const icons: Partial<Record<Kind, string>> = { rect: "rect", trim: "trim", arc: "arc", circle: "circle", fillet: "sketchFillet", bodyDraw: "bodyDraw" };
-    const variant = <T extends string>(kind: Kind, key: "rect" | "spline" | "trim" | "arc" | "circle" | "corner", options: [T, string, string?][]): ToolItem[] =>
+    const variant = <T extends string>(kind: Kind, key: "line" | "rect" | "spline" | "trim" | "arc" | "circle" | "corner", options: [T, string, string?][]): ToolItem[] =>
       options.map(([v, l, s]) => ({ id: `${kind}-${v}`, label: l, ...(s ? { brief: s } : {}), icon: icons[kind] ?? "spline", active: memory[key] === v, run: () => (((memory as unknown as Record<string, string>)[key] = v), storeVariants(), this.setKind(kind)) }) as ToolItem);
     app.ui.setTools([
       exit,
@@ -1426,7 +1430,7 @@ export class SketchTool implements Tool {
       { id: "---1", label: "", icon: "line" },
       t("select", "Select", "pointer", "V"),
       // An empty sketch with no drawing tool on: Line is the next step (it, and Draw round it, pulse).
-      t("line", "Line", "line", "L", { pulse: !this.entities.length && this.kind === "select" }),
+      t("line", "Line", "line", "L", { pulse: !this.entities.length && this.kind === "select", sub: memory.line === "mid" ? "Midpoint" : "2 Points", children: variant("line", "line", [["2pt", "2 Points"], ["mid", "Midpoint"]]) }),
       t("arc", "Arc", "arc", "A", { sub: memory.arc === "center" ? "Center" : "3 Points", children: variant("arc", "arc", [["3pt", "3 Points"], ["center", "Center"]]) }),
       t("spline", "Spline", "spline", "I", { sub: memory.spline === "fit" ? "Fit" : memory.spline === "draw" ? "Draw" : "Control", children: variant("spline", "spline", [["fit", "Fit points", "Fit"], ["control", "Control points", "Control"], ["draw", "Draw (freehand)", "Freehand"]]) }),
       t("rect", "Rectangle", "rect", "R", { sub: { diagonal: "Diagonal", center: "Center", "3pt": "3 Points" }[memory.rect], children: variant("rect", "rect", [["center", "Center"], ["diagonal", "Diagonal"], ["3pt", "3 Points"]]) }),
@@ -1631,7 +1635,7 @@ export class SketchTool implements Tool {
     if (this.exitPulse && this.kind === "select") return "Shape closed. Tap Exit Sketch (pulsing) - then pull the shape into 3D.";
     if (this.entities.length) return undefined;
     if (this.kind === "select") return "Tap Line (pulsing), then tap points - end on the first one to close the shape.";
-    if (this.kind === "line" && !this.pts.length) return "Line is on: tap points on the grid, and end on the first one to close the shape.";
+    if (this.kind === "line" && !this.pts.length && !midLine(this.kind)) return "Line is on: tap points on the grid, and end on the first one to close the shape.";
     return undefined;
   }
 
@@ -1643,6 +1647,7 @@ export class SketchTool implements Tool {
     if (this.pts.length !== 1) return undefined;
     const typed = isTouchDevice ? "or type it in Values" : "or type it";
     const k = this.kind;
+    if (midLine(k)) return `Middle placed. Now tap one end, ${typed}.`;
     if (k === "rect" && memory.rect === "center") return `Centre placed. Now tap a corner, ${typed}.`;
     if (k === "rect" && memory.rect === "diagonal") return `First corner placed. Now tap the opposite corner, ${typed}.`;
     if (k === "circle" && memory.circle === "center") return `Centre placed. Now tap a point on the edge, ${typed}.`;
@@ -4734,7 +4739,8 @@ export class SketchTool implements Tool {
         if (L.dx !== undefined || L.dy !== undefined) return [last[0] + (L.dx ?? 0), last[1] + (L.dy ?? 0)];
         let ang = Math.atan2(c[1] - last[1], c[0] - last[0]);
         let len = Math.hypot(c[0] - last[0], c[1] - last[1]);
-        if (L.len !== undefined) len = L.len;
+        // (From its middle: the typed length is the whole line's, half of it each way.)
+        if (L.len !== undefined) len = midLine("line") ? L.len / 2 : L.len;
         if (L.ang !== undefined) return along(last, L.ang, len);
         return [last[0] + Math.cos(ang) * len, last[1] + Math.sin(ang) * len];
       }
@@ -4883,7 +4889,7 @@ export class SketchTool implements Tool {
     if (!this.pts.length) this.startRef = snapRef ?? null;
     if (!this.pts.length) this.startSnap = locked ? null : this.cursor;
     if (!this.pts.length) this.firstSnap = this.cursor;
-    if (k === "line") {
+    if (k === "line" && !midLine(k)) {
       // (The first line's end tapped on its start: no line of no length - the tool still waits for the end. It let go
       // of the start with no word.)
       if (count < 2 && this.pts.length === 1 && samePt(pt, this.pts[0])) return;
@@ -5005,6 +5011,17 @@ export class SketchTool implements Tool {
             const x = this.lockExprs[key];
             cs.push({ id: uid(), type: "dim", curves: [e.id], prop, value, ...(x && Math.abs(x.v - value) < 1e-9 ? { expr: x.text } : {}) });
           };
+          // A line from its middle: its typed length is the whole line's; its middle stays on the point it was
+          // tapped on, its end on what that snapped to, and it stays level or upright if it was drawn so.
+          if (e.kind === "line" && k === "line") {
+            dim("length", "len");
+            if (settings.value.autoConstrain) {
+              if (this.startRef) cs.push({ id: uid(), type: "midpoint", pts: [this.startRef], curves: [e.id] });
+              if (snapRef) cs.push({ id: uid(), type: "coincident", pts: [{ e: e.id, p: "b" }, snapRef] });
+              if (Math.abs(e.a[1] - e.b[1]) < 1e-9) cs.push({ id: uid(), type: "horizontal", curves: [e.id] });
+              else if (Math.abs(e.a[0] - e.b[0]) < 1e-9) cs.push({ id: uid(), type: "vertical", curves: [e.id] });
+            }
+          }
           if (e.kind === "rect") {
             // The typed Width and Height are the whole rectangle's, in every mode
             // (a centre rectangle typed 100 × 150 used to come out 200 × 300).
@@ -5062,8 +5079,8 @@ export class SketchTool implements Tool {
         this.typedThisShape = false;
         this.app.ui.setLabel(0, 0, null);
         if (e) this.commitAdd([e], cs);
-        // A closed shape: back to Select (an arc is open - keep drawing them).
-        if (e && e.kind !== "arc") {
+        // A closed shape: back to Select (an arc is open - keep drawing them; so is a line from its middle).
+        if (e && e.kind !== "arc" && k !== "line") {
           this.shapeClosed();
           // (A circle with no size typed: its diameter box beside it, to type now.)
           if (e.kind === "circle" && !cs.some((c) => c.type === "dim")) {
@@ -5191,7 +5208,9 @@ export class SketchTool implements Tool {
     const id = uid();
     switch (this.kind) {
       case "line":
-        return b ? { id, kind: "line", a, b } : null;
+        if (!b) return null;
+        // (From its middle: the other end is as far the other way.)
+        return midLine("line") ? { id, kind: "line", a: [2 * a[0] - b[0], 2 * a[1] - b[1]], b } : { id, kind: "line", a, b };
       case "arc":
         if (!b) return null;
         if (!c) return { id, kind: "line", a, b };
@@ -5271,7 +5290,7 @@ export class SketchTool implements Tool {
     // (A corner just rounded, its radius still showing: that round is what the undo takes back. The one before it went
     // too, and Redo brought back only that one.)
     if (this.filletEdit) return this.cancelFillet(), true;
-    if (!this.pts.length || this.kind === "line") return false;
+    if (!this.pts.length || (this.kind === "line" && !midLine("line"))) return false;
     // (A text open again: the undo closes its window, everything as it was.)
     if (this.textEdit) return this.setKind("select"), true;
     this.pts.pop();
@@ -5509,7 +5528,7 @@ export class SketchTool implements Tool {
         if (tangents.length) this.drawGhosts(tangents, yellow, true);
       }
       // Arc by its centre: the centre shows from the first tap on.
-      if (this.kind === "arc" && memory.arc === "center") this.drawCentreMark(this.pts[0]);
+      if ((this.kind === "arc" && memory.arc === "center") || midLine(this.kind)) this.drawCentreMark(this.pts[0]);
       // Arc, both ends placed and nothing to aim with (touch, or being bent): the bend so far.
       if (this.kind === "arc" && this.pts.length === 2 && this.arcM && (isCoarse || this.arcBend)) {
         const [a, b] = this.pts;
