@@ -3079,6 +3079,9 @@ export class App implements AppContext {
       for (const f of doc.features) if (big.includes(f.id)) f.suppressed = true;
       void this.ui.ask("A file in this project is too big to build", `${names.join(", ")} has far more triangles than can be brought in (up to ${MESH_MAX.toLocaleString("en-US")}). Its step is switched off so that the project opens: it is still in History.`, [{ id: "ok", label: "OK", primary: true }]);
     }
+    // What was picked in this project is not picked in the next. (It stayed picked, its tools on the bottom line,
+    // until the next project was built - and in a copy of the same project, whose parts have the same names, for good.)
+    this.setSelection([]);
     const kept = (await libraryEntries()).some((e) => e.id === id);
     await setCurrentProject(id);
     // The id and the document change together: an autosave due meanwhile went to the old project.

@@ -378,4 +378,16 @@ async function tab() {
   check("an old project's bright colour is written to files as the softer one it is shown as; other colours as they are", shown.a === "#b9726b" && shown.b === "#123456" && none === undefined, shown);
 }
 
+{
+  // A face picked, then another project opened (here a copy of the same one, its parts named the same): nothing is
+  // picked in it. (The pick stayed, with its tools, until the next project was built, and in a copy for good.)
+  kv().clear();
+  const t = await tab();
+  t.store.add(ext("e1"));
+  const doc = JSON.parse(JSON.stringify(t.store.doc));
+  Object.assign(t.app, { selection: [{ kind: "face", body: "e1", face: 0 }], setSelection: (s: unknown[]) => (t.app.selection = s) });
+  await t.call("switchProject", doc, "copy");
+  check("a face picked, a copy of the project opened: nothing picked in it", t.app.selection.length === 0, t.app.selection);
+}
+
 done();
