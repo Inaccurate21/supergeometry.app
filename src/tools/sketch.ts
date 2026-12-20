@@ -5704,7 +5704,8 @@ export class SketchTool implements Tool {
     const e = this.buildShape(still ? this.pts : [...this.pts, c]);
     switch (key) {
       case "len":
-        return Math.hypot(c[0] - last[0], c[1] - last[1]);
+        // (From its middle: the whole line, as the length typed is. It showed half.)
+        return (midLine(this.kind) ? 2 : 1) * Math.hypot(c[0] - last[0], c[1] - last[1]);
       case "ang":
         return deg(Math.atan2(c[1] - last[1], c[0] - last[0]));
       case "dx":

@@ -891,4 +891,24 @@ for (const [variant, name] of [["fillet-round", "Fillet"], ["fillet-chamfer", "C
   check("the two versions do differ there", shown[3] !== shown[4]);
 }
 
+// Lines drawn from their middle.
+{
+  const lineOf = (A: any) => sketchOf(A).entities.find((e: any) => e.kind === "line");
+  const lenOf = (l: any) => Math.hypot(l.b[0] - l.a[0], l.b[1] - l.a[1]);
+  // The Length in a phone's card follows the whole line, as the length typed is the whole line's (it showed half).
+  {
+    const A = makeApp();
+    A.open(new SketchTool(A.app, { plane: XY as any }));
+    await A.settle();
+    A.toolItem("line-mid").run();
+    A.click(10, 10);
+    A.tool.hover(A.P(20, 10));
+    await A.settle();
+    // (What the Length in a phone's card shows as the finger moves.)
+    const shown = A.tool.liveValue("len", [20, 10]);
+    check("a line from its middle: the Length shown while drawing is the whole line", Math.abs(shown - 20) < 1e-9, shown);
+    A.key("Escape");
+  }
+}
+
 done();
