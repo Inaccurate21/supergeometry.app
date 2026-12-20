@@ -171,7 +171,7 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
     fly.changed = show;
     window.addEventListener("keydown", () => b.hidden && show());
     show();
-    cube.append(b);
+    cube?.append(b);
   }
   ui.addRight("views", "views", "Views (tap to open / close)", (host) => {
     const body = el("div", "");
