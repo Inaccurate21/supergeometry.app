@@ -1658,9 +1658,12 @@ export class SketchTool implements Tool {
     const e = this.entities.find((x) => this.selected.has(x.id));
     switch (e?.kind) {
       case "line":
-      case "rect":
-      case "polygon":
         return `Type its length in the box beside it. ${tie} Double-tap picks a whole shape.`;
+      // (A whole rectangle or polygon has its own sizes, not a length; it is the whole shape already.)
+      case "rect":
+        return `Type its width and height. ${tie}`;
+      case "polygon":
+        return `Type its radius or number of sides. ${tie}`;
       case "circle":
         return `Type its diameter in the box beside it. ${tie}`;
       case "arc":

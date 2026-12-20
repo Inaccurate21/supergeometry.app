@@ -1267,4 +1267,23 @@ for (const id of ["rect-diagonal", "rect-3pt"]) {
   check(`${id} from the origin, W 40 made 55: 55 x 20 from the origin, level`, !!r && near(r.center, [27.5, 10]) && Math.abs(r.w - 55) < 1e-9 && Math.abs(r.h - 20) < 1e-9 && Math.abs(r.rotation) < 1e-12, r);
 }
 
+// A whole rectangle or polygon picked: the hint asks for its own sizes, not a length, and does not say to double-tap for
+// the whole shape it already is.
+{
+  const A = makeApp([{ id: "k", name: "Sketch 1", type: "sketch", plane: XY, entities: [{ id: "R", kind: "rect", center: [10, 5], w: 20, h: 10, rotation: 0 }, { id: "P", kind: "polygon", center: [50, 0], radius: 10, sides: 6, angle: 0 }], constraints: [] }]);
+  await A.build();
+  A.open(new SketchTool(A.app, { sketchId: "k" } as any));
+  await A.settle();
+  A.toolItem("select").run();
+  A.click(-400, -400);
+  A.click(10, 0, 2);
+  await A.settle();
+  const rect = A.log.hints.at(-1) ?? "";
+  A.click(-400, -400);
+  A.click(59.33, 2.5, 2);
+  await A.settle();
+  const poly = A.log.hints.at(-1) ?? "";
+  check("a whole rectangle picked: its width and height; a whole polygon: its radius or sides; neither told to double-tap", /width and height/.test(rect) && /radius/.test(poly) && !/length|Double-tap/.test(rect + poly), { rect, poly });
+}
+
 done();
