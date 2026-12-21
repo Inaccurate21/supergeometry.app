@@ -1053,6 +1053,13 @@ export class UI {
     this.toastTimer = window.setTimeout(() => (this.toastEl.className = ""), 3600);
   }
 
+  /** That message put away, if it is the one showing (what it said no longer holds). */
+  untoast(text: string): void {
+    if (this.toastEl.textContent !== text || !this.toastEl.classList.contains("show")) return;
+    clearTimeout(this.toastTimer);
+    this.toastEl.className = "";
+  }
+
   /** Floating label next to the pointer, e.g. live dimensions while drawing. */
   setLabel(x: number, y: number, text: string | null): void {
     if (!text) {
