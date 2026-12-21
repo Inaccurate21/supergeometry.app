@@ -714,29 +714,56 @@ public class MainActivity extends Activity {
             return (e.getButtonState() & (MotionEvent.BUTTON_STYLUS_PRIMARY | MotionEvent.BUTTON_SECONDARY)) != 0;
         }
 
-        private void button(String kind, MotionEvent e) {
-            evaluateJavascript("window.sgPenButton&&sgPenButton('" + kind + "'," + e.getX() + "," + e.getY() + "," + getWidth() + ")", null);
+        private void button(String kind, float x, float y) {
+            evaluateJavascript("window.sgPenButton&&sgPenButton('" + kind + "'," + x + "," + y + "," + getWidth() + ")", null);
         }
+
+        private void button(String kind, MotionEvent e) {
+            button(kind, e.getX(), e.getY());
+        }
+
+        /** Which of the event's pointers is the pen (-1: none) - with the palm already resting on the screen, the
+         *  pen comes as the second pointer, and the first is the palm. */
+        private int penIndex(MotionEvent e) {
+            for (int i = 0; i < e.getPointerCount(); i++) {
+                int t = e.getToolType(i);
+                if (t == MotionEvent.TOOL_TYPE_STYLUS || t == MotionEvent.TOOL_TYPE_ERASER) return i;
+            }
+            return -1;
+        }
+
+        /** The pointer id of the pen whose touch is the side button's (-1: none). */
+        private int penId = -1;
 
         @Override
         public boolean dispatchTouchEvent(MotionEvent e) {
-            if (stylus(e)) lastStylus = System.currentTimeMillis();
-            if (stylus(e)) {
-                int a = e.getActionMasked();
-                if (a == MotionEvent.ACTION_DOWN && sideButton(e)) {
+            int pi = penIndex(e);
+            if (pi >= 0) lastStylus = System.currentTimeMillis();
+            int a = e.getActionMasked();
+            // The pen put down with its side button held: the touch is the button's - also as a second pointer, the
+            // palm already down (it went to the page as an ordinary touch before).
+            if (!touchButton && pi >= 0 && sideButton(e)) {
+                boolean first = a == MotionEvent.ACTION_DOWN;
+                boolean second = a == MotionEvent.ACTION_POINTER_DOWN && e.getActionIndex() == pi;
+                if (first || second) {
                     touchButton = true;
-                    report("info", "pen side button: touch down");
-                    button("touch-down", e);
+                    penId = e.getPointerId(pi);
+                    report("info", "pen side button: touch down" + (second ? " (palm on the screen)" : ""));
+                    button("touch-down", e.getX(pi), e.getY(pi));
                     return true;
                 }
-                if (touchButton) {
-                    if (a == MotionEvent.ACTION_MOVE) button("touch-move", e);
-                    else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
-                        touchButton = false;
-                        button(a == MotionEvent.ACTION_UP ? "touch-up" : "touch-cancel", e);
-                    }
-                    return true;
-                }
+            }
+            if (touchButton) {
+                int at = penId >= 0 ? e.findPointerIndex(penId) : -1;
+                boolean penUp = a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL || (a == MotionEvent.ACTION_POINTER_UP && at >= 0 && e.getActionIndex() == at);
+                if (penUp) {
+                    touchButton = false;
+                    penId = -1;
+                    float x = at >= 0 ? e.getX(at) : e.getX(), y = at >= 0 ? e.getY(at) : e.getY();
+                    button(a == MotionEvent.ACTION_CANCEL ? "touch-cancel" : "touch-up", x, y);
+                } else if (a == MotionEvent.ACTION_MOVE && at >= 0) button("touch-move", e.getX(at), e.getY(at));
+                // (The palm's own moves meanwhile are nothing to the page either.)
+                return true;
             }
             return super.dispatchTouchEvent(e);
         }
