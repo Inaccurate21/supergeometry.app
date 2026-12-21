@@ -537,7 +537,10 @@ function placePath(d: string, p: Placed): string {
   const at = `${p.x} ${p.y} ${p.s} ${p.box[0][0]} ${p.box[0][1]}`;
   const had = placedPaths.get(d);
   if (had?.at === at) return had.d;
-  const out = d.replace(/([ML])(-?[\d.]+) (-?[\d.]+)/g, (_, c: string, x: string, y: string) => `${c}${f(p.x + (Number(x) - p.box[0][0]) * p.s)} ${f(p.y + (Number(y) - p.box[0][1]) * p.s)}`);
+  // (A circle comes as arcs: its radius at the scale, its end moved as the other points.)
+  const out = d
+    .replace(/A(-?[\d.]+) (-?[\d.]+) (\d) (\d) (\d) (-?[\d.]+) (-?[\d.]+)/g, (_, rx: string, ry: string, rot: string, large: string, sweep: string, x: string, y: string) => `A${f(Number(rx) * p.s)} ${f(Number(ry) * p.s)} ${rot} ${large} ${sweep} ${f(p.x + (Number(x) - p.box[0][0]) * p.s)} ${f(p.y + (Number(y) - p.box[0][1]) * p.s)}`)
+    .replace(/([ML])(-?[\d.]+) (-?[\d.]+)/g, (_, c: string, x: string, y: string) => `${c}${f(p.x + (Number(x) - p.box[0][0]) * p.s)} ${f(p.y + (Number(y) - p.box[0][1]) * p.s)}`);
   // (A few hundred paths at most on a sheet: dropped all at once past that.)
   if (placedPaths.size > 2000) placedPaths.clear();
   placedPaths.set(d, { at, d: out });

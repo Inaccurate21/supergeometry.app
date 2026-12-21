@@ -566,6 +566,42 @@ check("they sit on the rectangle around the view", spots.every((s) => s.y === 0 
   check("odd characters in the title block, a note and a part's name: no control characters in the sheet, the rest escaped", !/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(s) && s.includes("R&amp;D &lt;v2&gt; bell \u00e9 \u{1F600}"));
 }
 
+{
+  // A round hole seen face on is a circle on the sheet (arcs) and one CIRCLE in the DXF, at its place and size: it was
+  // its sampled points, a polygon, and dozens of short lines in the DXF. A 2 x 1 x 0.5 in block with a 1/4 in hole.
+  const IN = 25.4;
+  const holeEs = [{ id: "hc", kind: "circle", center: [1 * IN, 0.5 * IN], radius: 0.125 * IN }];
+  const fs: Feature[] = [
+    ...block("A", [[0, 0], [2 * IN, 0], [2 * IN, 1 * IN], [0, 1 * IN]], 0, 0.5 * IN),
+    { id: "hs", name: "hs", type: "sketch", plane: { origin: [0, 0, 0.5 * IN], xDir: [1, 0, 0], normal: [0, 0, 1] }, entities: holeEs } as Feature,
+    { id: "H", name: "H", type: "extrude", source: { kind: "profile", sketch: "hs", regions: arrangement(holeEs as any).regions.map(regionRef) }, distance: -0.5 * IN, mode: "cut", target: "A" } as Feature,
+  ];
+  const vs = new Map((await projectViews(fs, VIEW_SPECS, undefined, "exact")).map((v) => [v.id, v]));
+  const seen = vs.get("top")!.bodies[0].visible;
+  const arcs = [...seen.matchAll(/A([\d.]+) [\d.]+ 0 0 [01] (-?[\d.]+) (-?[\d.]+)/g)].map((m) => m.slice(1).map(Number));
+  const onCircle = arcs.every(([r, x, y]) => Math.abs(r - 0.125 * IN) < 1e-3 && Math.abs(Math.hypot(x - IN, y + 0.5 * IN) - 0.125 * IN) < 2e-3);
+  check("the top view of a block with a round hole: the hole drawn as arcs on its circle, the block's sides as 4 lines", arcs.length === 4 && onCircle && (seen.match(/L/g) ?? []).length === 4, seen);
+  const d = { ...emptyDoc(), name: "x", units: "in" as const, drawing: { size: "ANSI B" as const, scale: 1, views: { front: false, top: true, side: false, iso: false } } };
+  const { svg, layout } = drawingSVG({ doc: d, views: vs, parts: [], date: new Date() });
+  const p = layout.views.find((v) => v.id === "top")!;
+  const H = Number(/viewBox="0 0 [\d.]+ ([\d.]+)"/.exec(svg)![1]);
+  const l = sheetToDXF(svg).split("\n");
+  const ents: Record<string, string>[] = [];
+  for (let i = l.indexOf("ENTITIES") + 1; i < l.length - 1; i += 2) {
+    if (l[i] === "0") ents.push({ type: l[i + 1] });
+    else if (ents.length) ents[ents.length - 1][l[i]] ??= l[i + 1];
+  }
+  const cx = p.x + (IN - p.box[0][0]) * p.s;
+  const cy = H - (p.y + (-0.5 * IN - p.box[0][1]) * p.s);
+  const hole = ents.filter((e) => e.type === "CIRCLE" && e["8"] === "VISIBLE");
+  const short = ents.filter((e) => e.type === "LINE" && e["8"] === "VISIBLE" && Math.hypot(+e["11"] - +e["10"], +e["21"] - +e["20"]) < 5);
+  check(
+    "its DXF: the hole one CIRCLE 1/4 in across at its centre, no short lines round it",
+    hole.length >= 1 && hole.every((e) => Math.abs(+e["40"] - 0.125 * IN) < 0.01 && Math.hypot(+e["10"] - cx, +e["20"] - cy) < 0.02) && short.length === 0,
+    JSON.stringify([hole, short.length, cx, cy]),
+  );
+}
+
 if (failed) {
   console.log(`${failed} failed`);
   process.exit(1);

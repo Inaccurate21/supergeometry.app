@@ -37,6 +37,36 @@ export function viewEdge(kind: "line" | "circle" | "other", pts: P2[]): ViewEdge
 }
 
 /**
+ * A circle seen face on as path arcs (a quarter turn each at most), or null when its points are not on one circle.
+ * (It was written as its sampled points: a round hole was a polygon on the sheet and dozens of short lines in the
+ * drawing's DXF, not a circle.)
+ */
+export function arcPath(pts: P2[]): string | null {
+  const e = viewEdge("circle", pts);
+  if (!e || !("r" in e) || !(e.r > 0)) return null;
+  const c = e.c;
+  if (pts.some((p) => Math.abs(Math.hypot(p[0] - c[0], p[1] - c[1]) - e.r) > 2e-3)) return null;
+  let turn = 0;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const u = [pts[i][0] - c[0], pts[i][1] - c[1]];
+    const v = [pts[i + 1][0] - c[0], pts[i + 1][1] - c[1]];
+    turn += Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]);
+  }
+  // (Sweep 1: the way the angle grows on the paper, y down.)
+  const sweep = turn > 0 ? 1 : 0;
+  const r = r3(e.r);
+  const at = (p: P2) => `${r3(p[0])} ${r3(p[1])}`;
+  // In pieces of a quarter turn at most: a half circle's centre, found again from its ends and its radius each rounded
+  // to the sheet's hundredth of a millimetre, can lie a quarter of a millimetre off on a small hole. (The points are
+  // spaced evenly round the circle.)
+  const n = pts.length - 1;
+  const k = Math.max(1, Math.ceil(Math.abs(turn) / (Math.PI / 2) - 1e-6));
+  let d = `M${at(pts[0])}`;
+  for (let j = 1; j <= k; j++) d += `A${r} ${r} 0 0 ${sweep} ${at(pts[Math.round((j * n) / k)])}`;
+  return d;
+}
+
+/**
  * A drawn run that lies on one straight line (a line, or a circle seen edge on, whose halves fold back on themselves),
  * as its two furthest points; null for a curve. Hidden lines are drawn so, each once (see mergeRuns): drawn twice from opposite
  * ends, or folded back on itself, the dashes of one way filled the other's gaps and a hidden line came out solid (a

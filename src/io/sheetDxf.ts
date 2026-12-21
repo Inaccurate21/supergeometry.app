@@ -168,7 +168,24 @@ export function sheetToDXF(svg: string): string {
     let i = 0;
     let cmd = "";
     const num = () => Number(toks[i++]);
+    // The arcs of a piece of path drawn so far: a piece that is only arcs going once round one circle (how the views
+    // write a round hole) is written as that circle. (It was written in its quarters.)
+    let arcs: { c: P; r: number; a0: number; sw: number }[] = [];
+    let onlyArcs = true;
+    const flush = (ends: boolean) => {
+      const whole = arcs.reduce((t, x) => t + x.sw, 0);
+      const one =
+        ends && onlyArcs && arcs.length > 1 && !s.clip && Math.abs(Math.abs(whole) - Math.PI * 2) < 0.1 && arcs.every((x) => Math.sign(x.sw) === Math.sign(whole) && Math.hypot(x.c[0] - arcs[0].c[0], x.c[1] - arcs[0].c[1]) < 0.05 && Math.abs(x.r - arcs[0].r) < 0.02);
+      if (one) {
+        const c: P = [arcs.reduce((t, x) => t + x.c[0], 0) / arcs.length, arcs.reduce((t, x) => t + x.c[1], 0) / arcs.length];
+        arc(c, arcs.reduce((t, x) => t + x.r, 0) / arcs.length, 0, Math.PI * 2, s, layer!);
+      } else for (const x of arcs) arc(x.c, x.r, x.a0, x.sw, s, layer!);
+      arcs = [];
+      if (!ends) onlyArcs = false;
+    };
     const close = () => {
+      flush(true);
+      onlyArcs = true;
       if (loop.length > 1) loops.push(loop);
       loop = [];
     };
@@ -180,7 +197,7 @@ export function sheetToDXF(svg: string): string {
       const rel = cmd !== C;
       const at = (x: number, y: number): P => (rel ? [cur[0] + x, cur[1] + y] : [x, y]);
       if (C === "Z") {
-        if (stroked && s.hatch === undefined) line(cur, start, s, layer);
+        if (stroked && s.hatch === undefined && Math.hypot(cur[0] - start[0], cur[1] - start[1]) > 1e-6) flush(false), line(cur, start, s, layer);
         cur = start;
         close();
         continue;
@@ -214,7 +231,7 @@ export function sheetToDXF(svg: string): string {
         let sw = Math.atan2(next[1] - c[1], next[0] - c[0]) - a0;
         if (sweepF && sw < 0) sw += Math.PI * 2;
         if (!sweepF && sw > 0) sw -= Math.PI * 2;
-        if (stroked && s.hatch === undefined) arc(c, r, a0, sw, s, layer);
+        if (stroked && s.hatch === undefined) arcs.push({ c, r, a0, sw });
         for (let k = 1; k <= 12; k++) loop.push([c[0] + r * Math.cos(a0 + (sw * k) / 12), c[1] + r * Math.sin(a0 + (sw * k) / 12)]);
         cur = next;
         continue;
@@ -222,7 +239,7 @@ export function sheetToDXF(svg: string): string {
         i++;
         continue;
       }
-      if (stroked && s.hatch === undefined) line(cur, next, s, layer);
+      if (stroked && s.hatch === undefined) flush(false), line(cur, next, s, layer);
       loop.push(next);
       cur = next;
     }
