@@ -695,6 +695,18 @@ export class SelectTool implements Tool {
    * for one takes it - Repair Body sat on "select body" while the pod was
    * picked in the list. False when nothing waits for it.
    */
+  /**
+   * Pattern started with nothing picked, then a face tapped: what the face's own Pattern does (a hole or a feature
+   * on the body repeated in it). False when the face is not one of those: the whole body is patterned.
+   */
+  patternFromFace(kind: "linear" | "circular"): boolean {
+    if (!this.picks.length || this.picks[0].kind !== "face") return false;
+    const it = this.faceActions().find((x) => x.id === (kind === "linear" ? "patl" : "patc"));
+    if (!it?.sub || it.disabled || !it.run) return false;
+    it.run();
+    return true;
+  }
+
   pickFromList(s: Sel): boolean {
     if (!this.pending || !this.pending.accepts.includes(s.kind)) return false;
     const run = this.pending.run;
