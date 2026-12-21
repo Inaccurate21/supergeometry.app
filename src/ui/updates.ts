@@ -47,6 +47,12 @@ export const UPDATES: Update[] = [
       "Split Body along a whole ellipse cuts the oval out exactly; a long thin one cut pieces that overlapped.",
       "Split Body with sketch lines: a line that starts on another one (the stem of a T, or a corner drawn in two sketches) stops there instead of cutting a piece too many.",
       "Project as Edge onto curved faces follows the curve closely: a logo on a curved lid comes out the right size and can be sunk in or raised with Thicken.",
+      "Choosing Pattern or Mirror first and then tapping a hole repeats or mirrors the hole. It copied the whole body, the copies on top of each other.",
+      "Lip, Shell and other tools that wait for a face take a narrow rim's face on a phone, not the edge beside it.",
+      "Renaming on a phone puts the cursor after the old name.",
+      "Extrude's line shows how many shapes it pulls, and All shapes shows its preview and hint at once.",
+      "A warning about a half-typed size goes once the whole size is in.",
+      "A pinch while drawing a circle no longer leaves the hint saying the centre was placed.",
     ],
   },
   {
