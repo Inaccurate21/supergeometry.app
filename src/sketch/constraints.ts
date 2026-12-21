@@ -1962,7 +1962,15 @@ export function collapsedByBend(entities: SketchEntity[], constraints: SketchCon
   return constraints.some((c) => {
     if (c.type !== "follow" || c.how?.offset === undefined || c.how.mirror || !gone.has(c.curves?.[1] ?? "")) return false;
     const o = m.get(c.curves![0]);
-    return o?.kind === "spline" || (o?.kind === "ellipse" && Math.abs(o.rx - o.ry) > 1e-9 * Math.max(o.rx, o.ry));
+    // (Narrower across than twice the distance: too small, not a bend - an ellipse 60 x 4 with a copy 3 in was said
+    // to bend too tightly.)
+    const d = Math.abs(c.how.offset);
+    if (o?.kind === "spline") {
+      const xs = o.points.map((q) => q[0]);
+      const ys = o.points.map((q) => q[1]);
+      return Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) / 2 > d;
+    }
+    return o?.kind === "ellipse" && Math.abs(o.rx - o.ry) > 1e-9 * Math.max(o.rx, o.ry) && Math.min(o.rx, o.ry) > d;
   });
 }
 
