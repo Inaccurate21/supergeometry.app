@@ -250,6 +250,8 @@ interface CacheEntry {
   delta?: [keyof Ctx, string, unknown, boolean][];
   /** The steps switched off when it ran (a failed step's words depend on it). */
   off?: string;
+  /** The steps before it that could not be built, when it ran (the same). */
+  failed?: string;
   error?: string;
   /** Worked, but had to give something up (shown on the step in History). */
   note?: string;
@@ -461,6 +463,9 @@ function unchangedFor(was: CacheEntry, json: string, ctx: Ctx, off: string): boo
   if (was.json !== json || !was.reads || !was.delta || !was.input) return false;
   // (What a failed step says, or a note on one that worked, can depend on which steps are switched off.)
   if ((was.error || was.note) && was.off !== off) return false;
+  // (Nor which steps before it could not be built: a lip that named a failed Shell kept saying so after that Shell was
+  // deleted.)
+  if ((was.error || was.note) && was.failed !== [...failedNow.keys()].sort().join()) return false;
   for (const [key, value] of was.reads.one) {
     const at = key.indexOf("|");
     if (rawGet(ctx[key.slice(0, at) as keyof Ctx] as Map<string, unknown>, key.slice(at + 1)) !== value) return false;
@@ -1424,7 +1429,7 @@ async function run(features: Feature[], saved = false) {
         }
       }
       const out = fork(ctx);
-      entry = { key, ctx: out, id: f.id, json, off, input: ctx };
+      entry = { key, ctx: out, id: f.id, json, off, failed: [...failedNow.keys()].sort().join(), input: ctx };
       rebuildStats.ran++;
       if (!f.suppressed) {
         const reads: Reads = { one: new Map(), all: new Set(), written: new Set() };
@@ -10217,6 +10222,8 @@ function followFace(f: SketchFeature, bodies: Bodies): PlaneDef {
     // sketch stays where it was, and says so - rather than stopping every step after it.
     // (Made by a step switched off: picking another face would leave it there once that step is back on.)
     if (ref.step && switchedOff.has(ref.step)) editNotes.push("The face this sketch was drawn on was made by a step that is switched off: it stays where it was until that step is back on.");
+    // (Made by a step that failed in this build - a Shell too thick: it was said to be gone, to be picked again.)
+    else if (madeByFailed([ref.step])) editNotes.push(`The face this sketch was drawn on is made by "${madeByFailed([ref.step])}", which could not be built: it stays where it was until that step builds.`);
     else editNotes.push("The face this sketch was drawn on is gone: it stays where it was. Tap it and pick a face to move it onto one.");
     return f.plane;
   }

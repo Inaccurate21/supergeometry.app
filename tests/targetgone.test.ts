@@ -91,4 +91,24 @@ for (const [mode, d, want, what] of [["join", 6, v0 + area * 6, "added to the ba
   const back = await after(job(10));
   check("its height back: no note or error, the bodies as before", sum(back) === sum(good), [sum(back), sum(good)]);
 }
+// A boss and a sketch on the floor of a shell too thick to build: each names the shell. The shell then deleted: they
+// ask for a face again. (The sketch said its face was gone while the shell had only failed; and the boss, its words
+// kept from the build before, still named the deleted shell.)
+{
+  const B = block("B", 60, 40, 20);
+  const top = (await after(B, "B")).r.bodies[0].faces.find((x) => Math.abs(x.center[2] - 20) < 1e-6)!;
+  const sh = (t: number) => ({ id: "SH", name: "Shell 01", type: "shell", body: "B", faces: [{ body: "B", center: top.center, normal: top.normal, area: top.area, step: top.step, curve: top.curve }], thickness: t }) as unknown as Feature;
+  const fl = (await after([...B, sh(2)], "B")).r.bodies[0].faces.find((x) => Math.abs(x.center[2] - 2) < 1e-6 && x.normal[2] > 0.99)!;
+  const floor = { body: "B", center: fl.center, normal: fl.normal, area: fl.area, step: fl.step, curve: fl.curve };
+  const boss = { id: "BO", name: "Boss 01", type: "boss", face: floor, at: [30, 20, 2], fit: "screw", diameter: 6, height: 8, hole: 2.5, holeDepth: 6, ribs: 0, ribThickness: 1, ribReach: 3 } as unknown as Feature;
+  const on = { ...sketch("FS", XY(2), [circle("fc", 30, 20, 3)]), attachedTo: floor } as Feature;
+  const failed = await after([...B, sh(30), boss, on], "B");
+  const notes = ((failed.r as any).notes ?? []).map((n: any) => n.message).join(" ");
+  check("a shell too thick: the boss on its floor names it", failed.errors.some((e) => /BO: The face it was built on is made by "Shell 01", which could not be built/.test(e)), failed.errors);
+  check("... and so does the sketch on its floor", /drawn on is made by "Shell 01", which could not be built/.test(notes), notes);
+  const gone = await after([...B, boss, on], "B");
+  const notes2 = ((gone.r as any).notes ?? []).map((n: any) => n.message).join(" ");
+  check("the shell then deleted: the boss asks for its face again", gone.errors.some((e) => /BO: The face it was built on is gone/.test(e)) && !gone.errors.some((e) => /Shell 01/.test(e)), gone.errors);
+  check("... and the sketch says its face is gone", /drawn on is gone: .* pick a face/.test(notes2), notes2);
+}
 done();
