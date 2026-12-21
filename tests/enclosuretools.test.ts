@@ -392,6 +392,18 @@ const rib = (sk: Feature, ids: string[], more: Record<string, unknown> = {}): Fe
   check("... the shell renamed while it could not be built: the new name", /because "Hollow it", which hollows/.test(rn), rn);
   const co = await said([...tray.map((f) => (f.id === "H" ? ({ ...f, suppressed: true } as Feature) : f)), lip()], "L");
   check("a lip on a tray whose hollowing cut is switched off: names the cut", /because "H", which cuts into the body, is switched off/.test(co), co);
+  // A hole through a side wall switched off is not why: not for a lip on the bottom (no opening there, the shell on),
+  // nor on the rim of a shell switched off (the shell is named), nor for a rib inside a solid block.
+  const hs = sketch("hs", { origin: [60, 0, 0], xDir: [0, 1, 0], normal: [1, 0, 0] }, [circle("hc", 20, 10, 3)]);
+  const sideHole = [hs, { ...extrude("HC", hs, -5, "cut", { target: "B" }), name: "Side hole", suppressed: true } as Feature];
+  const bottom = faceRef("B", facing((await after(B, "B")).r, [0, 0, -1])[0]);
+  const sb = await said([...B, shell(), ...sideHole, { ...onRim, faces: [bottom] } as Feature], "L");
+  check("a lip on the bottom of a shelled box, a side hole switched off: the plain message", /does not go round an opening: tap the rim/.test(sb), sb);
+  const ss = await said([...B, shell({ suppressed: true }), ...sideHole, onRim], "L");
+  check("a lip on the rim of a shell switched off, a side hole also off: names the shell", /because "Shell 01", which hollows the body, is switched off/.test(ss), ss);
+  const rs2 = sketch("rs2", XY(10), [line("l", [20, 10], [20, 30])]);
+  const si = await said([...B, ...sideHole, rs2, rib(rs2, ["l"])], "R");
+  check("a rib inside a solid block, a side hole switched off: the plain message", /The lines are inside the body: draw them/.test(si), si);
 }
 
 done();

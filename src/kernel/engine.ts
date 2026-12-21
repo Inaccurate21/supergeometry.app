@@ -4388,7 +4388,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       try {
         bodies.set(id, lipOn(body, f.faces.map((x) => resolveFace(body, x, (g) => g.geomType === "PLANE")), f, editNotes));
       } catch (err) {
-        const why = String((err as Error)?.message).startsWith(NO_OPENING) ? hollowOff(id, f.id) : undefined;
+        const why = String((err as Error)?.message).startsWith(NO_OPENING) ? hollowOff(id, f.id, f.faces[0].normal) : undefined;
         throw why ? new Error(`${NO_OPENING} ${why}.`) : err;
       }
       return;
@@ -4424,7 +4424,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             if (!why) [why, whyOn] = [err as Error, id];
           }
         }
-        const off = why?.message.startsWith(LINES_INSIDE) ? hollowOff(whyOn, f.id) : undefined;
+        const off = why?.message.startsWith(LINES_INSIDE) ? hollowOff(whyOn, f.id, sketch.plane.normal) : undefined;
         if (!made && off) throw new Error(`${LINES_INSIDE} ${off}.`);
         if (!made) throw why ?? new Error("There is no body for the rib to stand on");
       }
@@ -12559,15 +12559,24 @@ const waitsOn = (what: string, name: string) => `${what} made by "${name}", whic
  * the rim of a shell switched off said the face does not go round an opening; a rib on its floor that its lines are
  * inside the body.)
  */
-function hollowOff(body: string, before: string): string | undefined {
+function hollowOff(body: string, before: string, n: Vec3): string | undefined {
   const at = runFeatures.findIndex((g) => g.id === before);
   for (let i = at - 1; i >= 0; i--) {
     const g = runFeatures[i];
     const cuts = (g.type === "shell" && g.body === body) || (g.type === "extrude" && g.mode === "cut" && g.target === body) || (g.type === "boolean" && g.op === "subtract" && g.target === body);
     if (!cuts) continue;
+    // (Not a cut drawn square to another direction - a hole through a side wall: it opens no face of this way. A
+    // lip on the bottom of a hollowed box was told a side hole switched off was why.)
+    if (g.type === "extrude") {
+      const src = g.source;
+      const plane = src.kind === "face" ? src.face.normal : (runFeatures.find((h) => h.id === src.sketch && h.type === "sketch") as SketchFeature | undefined)?.plane.normal;
+      if (plane && Math.abs(dot(norm(plane), norm(n))) < 0.999) continue;
+    }
     const name = g.name || g.id;
     if (switchedOff.has(g.id)) return `because "${name}", which ${g.type === "shell" ? "hollows" : "cuts into"} the body, is switched off - turn it back on in History`;
     if (failedNow.has(g.id)) return `because "${name}", which ${g.type === "shell" ? "hollows" : "cuts into"} the body, could not be built - fix that step first`;
+    // (A Shell on it that is built: the body is hollow, so no step before it is why.)
+    if (g.type === "shell") return undefined;
   }
   return undefined;
 }
