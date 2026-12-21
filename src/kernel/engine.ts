@@ -84,7 +84,7 @@ import { coneOf, cylinderOf, deleteFace,
  deleteFaces as deleteBodyFaces, editNotes, enclosedFaces, freeformFace, sameSizesAgain, sheetFace, sheetFaces, hasBlends, inFlatFace, looseBox, offsetFace, onFace as pointOnFace, planeOf, replaceFacePlane, CLOSES, SIDES_MEET, roundsMeet, sizeOf, unify } from "./faceEdit";
 import { threadDepth } from "./threads";
 import { faceMiddle, holeCutter, holeFault, roundCentre } from "./hole";
-import { bossFault, bossOn, bossOverhangs, lipFault, lipOn, offsetFlat, outlinesAsBefore, ribFault, ribOn, snapFault, snapOn } from "./enclosure";
+import { bossFault, bossOn, bossOverhangs, LINES_INSIDE, lipFault, lipOn, NO_OPENING, offsetFlat, outlinesAsBefore, ribFault, ribOn, snapFault, snapOn } from "./enclosure";
 import { meshFlatFaces, meshModel, meshParts, stlBadPoint, stlTriangles, type MeshModel, type MeshCylinder, type MeshFace, type MeshStandIn } from "./meshRound";
 import { holeFromLines } from "../doc/holeSizes";
 import { anchorOf, freeformFaces, meshViews, mergeRuns, straightRun as flatRun, viewEdge } from "./viewLines";
@@ -4384,7 +4384,12 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const id = f.faces[0].body;
       if (f.faces.some((x) => x.body !== id)) throw new Error("The rim's faces must be of one body");
       const body = need(bodies, id);
-      bodies.set(id, lipOn(body, f.faces.map((x) => resolveFace(body, x, (g) => g.geomType === "PLANE")), f, editNotes));
+      try {
+        bodies.set(id, lipOn(body, f.faces.map((x) => resolveFace(body, x, (g) => g.geomType === "PLANE")), f, editNotes));
+      } catch (err) {
+        const why = String((err as Error)?.message).startsWith(NO_OPENING) ? hollowOff(id, f.id) : undefined;
+        throw why ? new Error(`${NO_OPENING} ${why}.`) : err;
+      }
       return;
     }
 
@@ -4407,6 +4412,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const ids = f.target && bodies.has(f.target) ? [f.target] : [...bodies.keys()];
       for (const wire of wires) {
         let why: Error | null = null;
+        let whyOn = "";
         let made = false;
         for (const id of ids) {
           try {
@@ -4414,9 +4420,11 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             made = true;
             break;
           } catch (err) {
-            why ??= err as Error;
+            if (!why) [why, whyOn] = [err as Error, id];
           }
         }
+        const off = why?.message.startsWith(LINES_INSIDE) ? hollowOff(whyOn, f.id) : undefined;
+        if (!made && off) throw new Error(`${LINES_INSIDE} ${off}.`);
         if (!made) throw why ?? new Error("There is no body for the rib to stand on");
       }
       return;
@@ -12538,6 +12546,24 @@ function madeByFailed(ids: (string | undefined)[]): string | undefined {
   return undefined;
 }
 const waitsOn = (what: string, name: string) => `${what} made by "${name}", which could not be built - fix that step first`;
+/**
+ * The last step before `before` that hollows or cuts into this body (a Shell, a cut, a Subtract) and is switched off
+ * or could not be built, said as why: "because "Shell 01", which hollows the body, is switched off - ...". (A lip on
+ * the rim of a shell switched off said the face does not go round an opening; a rib on its floor that its lines are
+ * inside the body.)
+ */
+function hollowOff(body: string, before: string): string | undefined {
+  const at = runFeatures.findIndex((g) => g.id === before);
+  for (let i = at - 1; i >= 0; i--) {
+    const g = runFeatures[i];
+    const cuts = (g.type === "shell" && g.body === body) || (g.type === "extrude" && g.mode === "cut" && g.target === body) || (g.type === "boolean" && g.op === "subtract" && g.target === body);
+    if (!cuts) continue;
+    const name = g.name || g.id;
+    if (switchedOff.has(g.id)) return `because "${name}", which ${g.type === "shell" ? "hollows" : "cuts into"} the body, is switched off - turn it back on in History`;
+    if (failedNow.has(g.id)) return `because "${name}", which ${g.type === "shell" ? "hollows" : "cuts into"} the body, could not be built - fix that step first`;
+  }
+  return undefined;
+}
 function bodyGone(ids: string[]): Error {
   const failed = ids.some(madeOff) ? undefined : madeByFailed(ids);
   if (failed) return new Error(waitsOn("A body it uses is", failed));
