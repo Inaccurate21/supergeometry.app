@@ -76,10 +76,12 @@ export async function read3mf(bytes: Uint8Array): Promise<{ format: "step" | "st
   // (Slicers - Bambu Studio, Orca, PrusaSlicer - keep each mesh in a model file of its own, 3D/Objects/*.model,
   // which the main one's components name by path: every model file is read, its objects keyed by file and id.)
   const key = (name: string) => name.replace(/^\/+/, "").toLowerCase();
-  const models = [...files.keys()].filter((n) => /^\/?3D\/.*\.model$/i.test(n));
-  if (!models.length) throw new Error("it has no 3D model in it");
   const relsXml = files.get("_rels/.rels") ?? files.get("/_rels/.rels");
   const relTarget = relsXml ? [...new TextDecoder().decode(relsXml).matchAll(/<Relationship\b([^>]*)>/g)].map((m) => attrs(m[1])).find((a) => /3dmodel/i.test(a.Type ?? ""))?.Target : undefined;
+  // (The model is wherever the file's relationships say; most writers keep it in 3D/, but one kept elsewhere was
+  // refused as having no 3D model in it.)
+  const models = [...files.keys()].filter((n) => /^\/?3D\/.*\.model$/i.test(n) || (relTarget !== undefined && key(n) === key(relTarget)));
+  if (!models.length) throw new Error("it has no 3D model in it");
   const mainName =
     (relTarget && models.find((n) => key(n) === key(relTarget))) || models.find((n) => /^\/?3D\/3dmodel\.model$/i.test(n)) || models.find((n) => /<(?:\w+:)?item\b/.test(new TextDecoder().decode(files.get(n)))) || models[0];
   type Obj = { v: number[][]; t: number[][]; unit: number; parts: { id: string; m: M }[] };
