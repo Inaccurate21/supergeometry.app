@@ -19,6 +19,28 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-21",
+    added: [
+      "Settings › Units and grid › Degrees: Fractional shows angles as degrees and minutes everywhere they are shown - Measure, sketch dimensions and constraints, the boxes by the model while dragging, sliders, Section, Variables and the drawing's angle dimensions.",
+      "Interface size bigger than 100% is taken back when the top bar no longer fits the screen, with a note; Show variables is remembered.",
+      "Milling and Laser show their summary all the time. Points from a list: As is a choice (Curve, Lines, Points). Sliders in % take a percentage typed.",
+      "Android app 0.10.18.0: the S Pen's side button works while the palm already rests on the screen.",
+    ],
+    fixed: [
+      "An extension spring's hooks bend into the coil smoothly: the spring is one closed solid that prints and exports cleanly.",
+      "Frame profile Angle is called Kątownik in Polish.",
+      "Picking a side of a rectangle no longer changes the sketch: it is taken apart only when the side is really changed, and nothing is left to undo otherwise.",
+      "A shape being drawn keeps its direction when the pointer moves onto the bottom bar to type a size.",
+      "A tool's window (Text and others) no longer goes under the bottom bar.",
+      "Move in a sketch: after From point it goes straight on to To point.",
+      "Curvature comb is lit while it is on.",
+      "2D Line and Polyline: Close is offered right after the third click. The list of typed commands no longer covers the question's buttons.",
+      "A rectangle whose sides are lines keeps its typed width and height when its corners are rounded.",
+      "Mesh to Solid finds the thread in a nut again.",
+      "A sprocket's chain stays one body.",
+    ],
+  },
+  {
     date: "2026-12-18",
     fixed: [
       "Settings › Mouse: the way picked is lit at once in App settings, with its note. It stayed on the one before until the window was opened again.",

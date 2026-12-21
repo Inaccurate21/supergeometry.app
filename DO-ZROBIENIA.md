@@ -4,29 +4,29 @@ Lista zmian zgłoszonych przez właściciela. Zmieniamy dopiero po jego zgodzie.
 
 ## Decyzje właściciela 2026-12-21 (sprawy z testów drugiej kolejki)
 
-Zgoda na scalenie 0.7.22–0.7.25 (21.12). Wydanie 1.10.43.0 – potwierdzić po scaleniu.
+Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 1.10.43.0 – czeka na potwierdzenie.
 
 - NIE: górny pasek na wąskim ekranie (poz. 2, 48), podpisy dolnego paska (poz. 3), link „Reddit” autora w Więcej (nie dodawać).
 - TAK – do zrobienia:
-  - [ ] poz. 101 – rozmiar interfejsu > 100% na tablecie: przycisk „100%” poza Ustawieniami / ograniczenie do tego, co się mieści
-  - [ ] poz. 109 – „Pokaż zmienne” zapamiętywane
-  - [ ] poz. 158 – format stopni (minuty) WSZĘDZIE, gdzie pokazywane są kąty
-  - [ ] poz. 244 – sprężyna naciągowa: zamknięte zaczepy + test poprawności bryły
+  - [x] poz. 101 – rozmiar interfejsu > 100% na tablecie: przycisk „100%” poza Ustawieniami / ograniczenie do tego, co się mieści
+  - [x] poz. 109 – „Pokaż zmienne” zapamiętywane
+  - [x] poz. 158 – format stopni (minuty) WSZĘDZIE, gdzie pokazywane są kąty
+  - [x] poz. 244 – sprężyna naciągowa: zamknięte zaczepy + test poprawności bryły
   - [ ] poz. 252 – radełkowanie krzyżowe Ø 30 / skok 1,2: obejście błędu jądra + jasny komunikat
-  - [ ] poz. 223 – profil ramy „Angle” po polsku „Kątownik”
-  - [ ] S Pen – przycisk boczny przy dłoni na ekranie (ACTION_POINTER_DOWN) – od razu nowe APK
-  - [ ] poz. 133 – samo zaznaczanie nie zmienia szkicu (bez „Rectangle to lines”)
-  - [ ] poz. 258–261 – podsumowanie Frezowania i Lasera widoczne na stałe
-  - [ ] poz. 341 – kierunek kształtu zachowany przy przejściu na kartę dolnego paska
-  - [ ] poz. 366 – okno Tekstu nie zasłania dolnego paska
-  - [ ] poz. 371 – Punkty z listy: „Jako” jako wybór (Krzywa, Linie, Punkty)
-  - [ ] poz. 406 – Przesuń w szkicu: po „Z punktu” od razu „Do punktu”
-  - [ ] poz. 535 – 2D: historia poleceń nie zasłania przycisków pytania
-  - [ ] poz. 484 – 2D: „Zamknij” w Linii/Polilinii już po trzecim kliknięciu
-  - [ ] poz. 445 – „Grzebień krzywizny” świeci, gdy włączony
-  - [ ] poz. 325 – suwaki z „%” przyjmują procenty
+  - [x] poz. 223 – profil ramy „Angle” po polsku „Kątownik”
+  - [x] S Pen – przycisk boczny przy dłoni na ekranie (ACTION_POINTER_DOWN) – od razu nowe APK
+  - [x] poz. 133 – samo zaznaczanie nie zmienia szkicu (bez „Rectangle to lines”)
+  - [x] poz. 258–261 – podsumowanie Frezowania i Lasera widoczne na stałe
+  - [x] poz. 341 – kierunek kształtu zachowany przy przejściu na kartę dolnego paska
+  - [x] poz. 366 – okno Tekstu nie zasłania dolnego paska
+  - [x] poz. 371 – Punkty z listy: „Jako” jako wybór (Krzywa, Linie, Punkty)
+  - [x] poz. 406 – Przesuń w szkicu: po „Z punktu” od razu „Do punktu”
+  - [x] poz. 535 – 2D: historia poleceń nie zasłania przycisków pytania
+  - [x] poz. 484 – 2D: „Zamknij” w Linii/Polilinii już po trzecim kliknięciu
+  - [x] poz. 445 – „Grzebień krzywizny” świeci, gdy włączony
+  - [x] poz. 325 – suwaki z „%” przyjmują procenty
 
-## Zmiany autora czekające na scalenie (scalenie zatwierdzone: poniedziałek 21.12 po 20:00)
+## Zmiany autora – SCALONE 21.12 (0.7.22–0.7.25, commit b6f3bb1f)
 
 Właściciel chce wszystko, jak zaproponowano (nasze zostaje, autora dokładamy). Codzienne sprawdzenie dopisuje tu każdy nowy dzień. Przed wydaniem 1.10.43.0 – krótkie potwierdzenie.
 

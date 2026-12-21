@@ -8596,5 +8596,20 @@
  "Lowering the count of a sketch pattern no longer says the holes cut from it were deleted.": "Zmniejszenie liczby w szyku szkicu nie mówi już, że wycięte z niego otwory zostały usunięte.",
  "A hinge on a hole whose circle is deleted stays where it was. A section view on the drawing sheet is placed clear of the other views.": "Zawias na otworze, którego okrąg usunięto, zostaje tam, gdzie był. Widok przekroju na arkuszu rysunku jest umieszczany z dala od innych widoków.",
  "A shell whose walls cannot fit says so sooner.": "Skorupa, której ścianki się nie mieszczą, mówi o tym szybciej.",
- "Wrap on a cone says plainly that it needs a straight round face.": "Owiń i wytłocz na stożku mówi wprost, że potrzebuje prostej okrągłej ściany."
+ "Wrap on a cone says plainly that it needs a straight round face.": "Owiń i wytłocz na stożku mówi wprost, że potrzebuje prostej okrągłej ściany.",
+ "Settings › Units and grid › Degrees: Fractional shows angles as degrees and minutes everywhere they are shown - Measure, sketch dimensions and constraints, the boxes by the model while dragging, sliders, Section, Variables and the drawing's angle dimensions.": "Ustawienia › Jednostki i siatka › Format stopni: Minuty pokazują kąty w stopniach i minutach wszędzie, gdzie są widoczne – w Pomiarze, wymiarach i wiązaniach szkicu, polach przy modelu w trakcie przeciągania, suwakach, Przekroju, Zmiennych i wymiarach kątowych na rysunku.",
+ "Interface size bigger than 100% is taken back when the top bar no longer fits the screen, with a note; Show variables is remembered.": "Rozmiar interfejsu powyżej 100% jest cofany, gdy górny pasek przestaje mieścić się na ekranie, z uwagą; Pokaż zmienne jest zapamiętywane.",
+ "Milling and Laser show their summary all the time. Points from a list: As is a choice (Curve, Lines, Points). Sliders in % take a percentage typed.": "Frezowanie i Laser pokazują podsumowanie przez cały czas. Punkty z listy: Jako jest wyborem (Krzywa, Linie, Punkty). Suwaki w % przyjmują wpisane procenty.",
+ "Android app 0.10.18.0: the S Pen's side button works while the palm already rests on the screen.": "Aplikacja na Androida 0.10.18.0: przycisk boczny S Pen działa, gdy dłoń już leży na ekranie.",
+ "An extension spring's hooks bend into the coil smoothly: the spring is one closed solid that prints and exports cleanly.": "Zaczepy sprężyny naciągowej płynnie przechodzą w zwój: sprężyna jest jedną zamkniętą bryłą, która dobrze się drukuje i eksportuje.",
+ "Frame profile Angle is called Kątownik in Polish.": "Profil ramy „Angle” nazywa się po polsku Kątownik.",
+ "Picking a side of a rectangle no longer changes the sketch: it is taken apart only when the side is really changed, and nothing is left to undo otherwise.": "Zaznaczenie boku prostokąta nie zmienia już szkicu: rozbija się on dopiero przy prawdziwej zmianie boku, a w przeciwnym razie nie zostaje nic do cofnięcia.",
+ "A shape being drawn keeps its direction when the pointer moves onto the bottom bar to type a size.": "Rysowany kształt zachowuje kierunek, gdy wskaźnik przechodzi na dolny pasek, by wpisać rozmiar.",
+ "A tool's window (Text and others) no longer goes under the bottom bar.": "Okno narzędzia (Tekst i inne) nie schodzi już pod dolny pasek.",
+ "Move in a sketch: after From point it goes straight on to To point.": "Przesuń w szkicu: po „Z punktu” od razu przechodzi do „Do punktu”.",
+ "Curvature comb is lit while it is on.": "Grzebień krzywizny świeci, gdy jest włączony.",
+ "2D Line and Polyline: Close is offered right after the third click. The list of typed commands no longer covers the question's buttons.": "2D Linia i Polilinia: Zamknij jest dostępne zaraz po trzecim kliknięciu. Lista wpisanych poleceń nie zasłania już przycisków pytania.",
+ "A rectangle whose sides are lines keeps its typed width and height when its corners are rounded.": "Prostokąt z boków-linii zachowuje wpisaną szerokość i wysokość po zaokrągleniu narożników.",
+ "Mesh to Solid finds the thread in a nut again.": "Siatka na bryłę znów znajduje gwint w nakrętce.",
+ "A sprocket's chain stays one body.": "Łańcuch zębatki zostaje jedną bryłą."
 }
