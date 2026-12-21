@@ -20,6 +20,7 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-21",
+    version: "1.10.43.0",
     added: [
       "Settings › Units and grid › Degrees: Fractional shows angles as degrees and minutes everywhere they are shown - Measure, sketch dimensions and constraints, the boxes by the model while dragging, sliders, Section, Variables and the drawing's angle dimensions.",
       "Interface size bigger than 100% is taken back when the top bar no longer fits the screen, with a note; Show variables is remembered.",
