@@ -156,11 +156,13 @@ export function textOutlines(
   size: number,
   angle = 0,
   align: TextAlign = "left",
-  path?: Vec2[],
+  path?: Vec2[] | ((letter: number, n: number) => string),
   opts: TextOpts = {},
   /** The name of each curve, from the letter it belongs to (its place in the text) and its number among that letter's. */
   name: (letter: number, n: number) => string = () => uid(),
 ): SketchEntity[] {
+  // (Called as the upstream text items call it: the names right after the alignment - no path, no options.)
+  if (typeof path === "function") return textOutlines(f, text, at, size, angle, align, undefined, {}, path);
   const spacing = opts.spacing ?? 0;
   // opentype sizes are em: scale so capitals are `size` tall (the font says how tall its caps are).
   const os2 = (f.tables as { os2?: { sCapHeight?: number } }).os2;

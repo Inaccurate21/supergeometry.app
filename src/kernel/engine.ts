@@ -1993,7 +1993,8 @@ async function run(features: Feature[], saved = false) {
           }
           // A body is one piece: what a step leaves standing apart is a body each (steps of generation 9 on). The
           // piece that was the body stays it; the others are bodies of their own.
-          const pieceOf = genOf(f) >= 9 && f.type !== "import" ? apartBodies(f.id, ctx, out) : new Map<string, string>();
+          // (A roller chain is one body of its links: each link a piece of it, not a body each.)
+          const pieceOf = genOf(f) >= 9 && f.type !== "import" && !(f.type === "generator" && f.kind === "sprocket") ? apartBodies(f.id, ctx, out) : new Map<string, string>();
           // Which step made each face: kept from what it was made from, this step's own otherwise.
           // (Bodies the step names; the others were only there - see tagBody.)
           const named = touchedBodies(f, ctx, false);
