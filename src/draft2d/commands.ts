@@ -18,7 +18,7 @@ export { Cancel };
 /** What a command asks for, as the screen (or a test) answers it. */
 export interface Ask {
   /** A point (picked or typed), a keyword (one of `keywords`, typed or chosen), or null (Enter: done). */
-  point(prompt: string, o?: { base?: V2; preview?: (p: V2) => Ent2D[]; keywords?: string[]; none?: boolean; size?: "wh" | "wh2"; turn?: number; /** No length and angle asked: the point is where it is clicked. */ free?: boolean; /** A click puts the point down at once (where something is moved to): the length and the angle can still be typed before it, they are not asked after it. */ now?: boolean; /** A click on such an object (not on a snap point) gives "#id@x,y". */ objects?: (e: Ent2D) => boolean }): Promise<V2 | string | null>;
+  point(prompt: string, o?: { base?: V2; preview?: (p: V2) => Ent2D[]; keywords?: string[]; /** Words offered too while the point just clicked is still tentative (it is put down first, then the word answers the next question). */ tentKeywords?: string[]; none?: boolean; size?: "wh" | "wh2"; turn?: number; /** No length and angle asked: the point is where it is clicked. */ free?: boolean; /** A click puts the point down at once (where something is moved to): the length and the angle can still be typed before it, they are not asked after it. */ now?: boolean; /** A click on such an object (not on a snap point) gives "#id@x,y". */ objects?: (e: Ent2D) => boolean }): Promise<V2 | string | null>;
   /** Objects (picked one by one or in a window; Enter: done). Those picked before the command, if any. */
   select(prompt: string, o?: { one?: boolean; filter?: (e: Ent2D) => boolean; /** Each object picked on its own, one of a group too (what is taken out of a group: picked as a group, all of it went and the group with it). */ apart?: boolean }): Promise<Ent2D[]>;
   /**
@@ -122,7 +122,8 @@ const LINE: CommandDef = {
     for (;;) {
       const at = pts[pts.length - 1];
       const kw = pts.length >= 3 ? ["Close", "Undo"] : ["Undo"];
-      const p = await c.ask.point("Next point [Close/Undo]", { base: at, keywords: kw, none: true, preview: (q) => [{ id: "_", ...c.like(), t: "line", a: at, b: q }] });
+      // (Right after the third click, its point still tentative: Close is offered already - it puts that point down and closes.)
+      const p = await c.ask.point("Next point [Close/Undo]", { base: at, keywords: kw, tentKeywords: pts.length === 2 ? ["Close"] : undefined, none: true, preview: (q) => [{ id: "_", ...c.like(), t: "line", a: at, b: q }] });
       if (p === null) break;
       if (p === "Undo") {
         if (pts.length > 1) {
@@ -133,6 +134,7 @@ const LINE: CommandDef = {
         continue;
       }
       if (p === "Close") {
+        if (pts.length < 3) continue;
         const e: Ent2D = { id: entId(), ...c.like(), t: "line", a: at, b: pts[0] };
         change(c, [], [e]);
         break;

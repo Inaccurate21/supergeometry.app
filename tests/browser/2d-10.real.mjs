@@ -542,16 +542,16 @@ await item(483, "2D › Blok – co z wybranymi obiektami (zamień w blok, zosta
 
 // Line, Polyline, ordinate dimension ------------------------------------------------------------
 await item(484, "2D › Linia – Zamknij, Cofnij", async () => {
-  // (Zamknij is offered once two lines are down - the point last clicked is tentative till the next one: four points.)
-  const m = await drawn("LINE", [() => pt(0, 0), () => pt(40, 0), () => pt(40, 40), () => pt(0, 40), () => opt("Zamknij")]);
+  // (Zamknij right after the third click - that point still tentative: it is put down, and the triangle closed.)
+  const m = await drawn("LINE", [() => pt(0, 0), () => pt(40, 0), () => pt(40, 40), () => opt("Zamknij")]);
   // (Cofnij right after a click: the point just clicked, still tentative, is what it takes back.)
   const u = await drawn("LINE", [() => pt(60, 0), () => pt(100, 0), () => pt(100, 40), () => opt("Cofnij"), () => ptEnd(60, 40), enter]);
   const segs = (list) => list.map((e) => pathPts(e.d)).filter((q) => q.length >= 2).map((q) => [q[0], q.at(-1)]);
-  const closes = segs(m).some(([a, b]) => (dist(a, [0, 40]) < 0.3 && dist(b, [0, 0]) < 0.3) || (dist(b, [0, 40]) < 0.3 && dist(a, [0, 0]) < 0.3));
+  const closes = segs(m).some(([a, b]) => (dist(a, [40, 40]) < 0.3 && dist(b, [0, 0]) < 0.3) || (dist(b, [40, 40]) < 0.3 && dist(a, [0, 0]) < 0.3));
   const undone = !segs(u).some(([a, b]) => dist(b, [100, 40]) < 0.3 || dist(a, [100, 40]) < 0.3) && segs(u).some(([a, b]) => dist(b, [60, 40]) < 0.3 || dist(a, [60, 40]) < 0.3);
-  check(m.length === 4 && closes, `closed: ${m.length} lines ${JSON.stringify(segs(m))}`);
+  check(m.length === 3 && closes, `closed: ${m.length} lines ${JSON.stringify(segs(m))}`);
   check(undone && segs(u).some(([a, b]) => (dist(a, [60, 0]) < 0.3 && dist(b, [100, 0]) < 0.3) || (dist(b, [60, 0]) < 0.3 && dist(a, [100, 0]) < 0.3)), `undo: ${JSON.stringify(segs(u))}`);
-  return `four points, Zamknij: ${m.length} lines, the last back to (0, 0) (right after the third point it is not offered yet - see DO-ZROBIENIA); (60, 0), (100, 0), (100, 40), Cofnij: only (100, 40) taken back - (60, 0)-(100, 0) kept -, on to (60, 40) instead`;
+  return `three points, Zamknij right after the third: ${m.length} lines, the last back to (0, 0); (60, 0), (100, 0), (100, 40), Cofnij: only (100, 40) taken back - (60, 0)-(100, 0) kept -, on to (60, 40) instead`;
 });
 await item(485, "2D › Polilinia – Łuk, Linia, Szerokość, Zamknij", async () => {
   const m = await drawn("PLINE", [() => pt(0, 0), () => pt(40, 0), () => opt("Łuk"), () => pt(40, 40), () => opt("Linia"), () => pt(0, 40), () => opt("Szerokość"), () => type(2), () => opt("Zamknij")]);

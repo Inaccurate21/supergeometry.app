@@ -1217,6 +1217,7 @@ export function openDraft2D(app: AppContext): void {
     dynLocks = {};
     dynFocus = null;
     tent = null;
+    askBtns.querySelectorAll(".d2-kw-tent").forEach((b) => b.remove());
     for (const b of [dynA, dynB]) {
       b.i.value = "";
       b.w.classList.remove("on", "held", "bad", "typing");
@@ -1248,6 +1249,24 @@ export function openDraft2D(app: AppContext): void {
     resetDyn();
     tent = { at, box: "a" };
     openBox("a");
+    tentWords();
+  };
+  /**
+   * The words that come once the point just clicked is down, offered while it is still tentative (Close right after
+   * a line's third point): a click puts the point down, then answers with the word.
+   */
+  const tentWords = () => {
+    askBtns.querySelectorAll(".d2-kw-tent").forEach((b) => b.remove());
+    const p = pending;
+    if (!tent || p?.kind !== "point") return;
+    const have = p.o?.keywords ?? [];
+    const at = askBtns.querySelector(".d2-done, .d2-cancel");
+    for (const k of (p.o?.tentKeywords ?? []).filter((w) => !have.includes(w))) {
+      const b = el("button", "d2-kw no-tr d2-kw-tent");
+      b.append(el("span", "d2-kw-t no-tr", kwLabel(k)));
+      b.addEventListener("click", () => answerKeyword(k));
+      askBtns.insertBefore(b, at);
+    }
   };
   /** The number a click at `at` gives a number prompt (a distance, or an angle in radians, from its base). */
   const numAt = (at: V2): number | null => {
