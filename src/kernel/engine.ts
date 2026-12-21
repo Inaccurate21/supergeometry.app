@@ -5580,14 +5580,36 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // The wire's centre line as one path (helices, straights, the loops' arcs end to end), swept round in one
         // go: pieces swept apart and fused met face to face and the fuse broke.
         const edges: Wire[] = [];
-        for (const q of plan.pieces) {
-          if (q.kind === "helix") {
-            let hx = makeHelix(q.pitch, q.pitch * q.turns, R, add(o, scale(n, q.z0)), n, false);
-            if (q.angle0) hx = hx.rotate((q.angle0 * 180) / Math.PI, o, n) as Wire;
-            edges.push(hx);
-          } else if (q.kind === "line") edges.push(assembleWire([makeLine(W(q.a), W(q.b))]));
-          else edges.push(assembleWire([makeThreePointArc(W(q.a), W(q.m), W(q.b))]));
-        }
+        const helices = new Map<number, Wire>();
+        plan.pieces.forEach((q, i) => {
+          if (q.kind !== "helix") return;
+          let hx = makeHelix(q.pitch, q.pitch * q.turns, R, add(o, scale(n, q.z0)), n, false);
+          if (q.angle0) hx = hx.rotate((q.angle0 * 180) / Math.PI, o, n) as Wire;
+          helices.set(i, hx);
+        });
+        // An extension spring's legs meet the coil at a corner: bent into it over a short way instead (as the wire
+        // is). Swept round a sharp corner, the tube's two sides there did not meet - a body with a gap in it.
+        const bendLen = spec.kind === "extension" ? 2 * spec.d : 0;
+        const blend = (a: Vec3, ta: Vec3, b: Vec3, tb: Vec3, k: number) => assembleWire([makeBezierCurve([a, add(a, scale(ta, k)), sub(b, scale(tb, k)), b])]);
+        plan.pieces.forEach((q, i) => {
+          if (q.kind === "helix") edges.push(helices.get(i)!);
+          else if (q.kind === "line") {
+            let a = W(q.a);
+            let b = W(q.b);
+            const dir = norm(sub(b, a));
+            const d = Math.min(bendLen, dist(a, b) * 0.45);
+            const before = helices.get(i - 1);
+            const after = helices.get(i + 1);
+            if (d > 0 && before) {
+              const a2 = add(a, scale(dir, d));
+              edges.push(blend(a, norm(before.tangentAt(1).toTuple() as Vec3), a2, dir, d / 2));
+              a = a2;
+            }
+            const b2 = d > 0 && after ? sub(b, scale(dir, d)) : b;
+            edges.push(assembleWire([makeLine(a, b2)]));
+            if (b2 !== b) edges.push(blend(b2, dir, b, norm(after!.tangentAt(0).toTuple() as Vec3), d / 2));
+          } else edges.push(assembleWire([makeThreePointArc(W(q.a), W(q.m), W(q.b))]));
+        });
         const path = assembleWire(edges);
         const s0p = path.startPoint.toTuple() as Vec3;
         const t0 = path.tangentAt(0).toTuple() as Vec3;

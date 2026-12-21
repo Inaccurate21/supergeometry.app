@@ -5,7 +5,7 @@
 import opencascade from "replicad-opencascadejs";
 import { setOC } from "replicad";
 import { springFault, springPlan, type SpringSpec } from "../src/kernel/spring";
-import { bodyProperties, regenerate } from "../src/kernel/engine";
+import { bodyHealth, bodyProperties, regenerate } from "../src/kernel/engine";
 import type { Feature } from "../src/doc/types";
 import { check, done } from "./kit";
 
@@ -43,6 +43,11 @@ const wireLen = 6 * Math.hypot(Math.PI * 12, 4);
 check("open: the wire's volume = its section × the coil's length", Math.abs(pg.volume - Math.PI * 0.75 ** 2 * wireLen) / (Math.PI * 0.75 ** 2 * wireLen) < 0.01, `${pg.volume.toFixed(1)} vs ${(Math.PI * 0.75 ** 2 * wireLen).toFixed(1)}`);
 const e = await box(spring({ spring: "extension", turns: 10 }));
 check("extension spring: made, loops and all", !e.errors && Math.abs(e.hi[2] - e.lo[2] - ext.free) < 0.1, `${e.errors} ${(e.hi[2] - e.lo[2]).toFixed(2)} vs ${ext.free.toFixed(2)}`);
+// (A sound body to the engine's own check: valid, closed, one piece - each kind, two sizes.)
+for (const [kind, extra] of [["compression", {}], ["extension", { turns: 6 }], ["extension", { turns: 10 }], ["extension", { diameter: 20, wire: 2, turns: 8 }], ["torsion", { turns: 4.25 }]] as const) {
+  const [h] = await bodyHealth(spring({ spring: kind, ...extra }));
+  check(`${kind} ${JSON.stringify(extra)}: a sound body (valid, closed, one solid)`, !!h && h.valid && h.openEdges === 0 && h.solids === 1, JSON.stringify(h && { valid: h.valid, open: h.openEdges, solids: h.solids }));
+}
 const t = await box(spring({ spring: "torsion", turns: 4.25 }));
 check("torsion spring: made, its legs reaching out past the coil", !t.errors && Math.max(t.hi[0] - t.lo[0], t.hi[1] - t.lo[1]) > 13.5 + 10, `${t.errors} ${(t.hi[0] - t.lo[0]).toFixed(1)} ${(t.hi[1] - t.lo[1]).toFixed(1)}`);
 done();
