@@ -6748,7 +6748,8 @@ function threadCut(
   // (A whole ring must lose all of it: a groove that came out broken - a
   // crankshaft's M24 at one start overlapped the pin by half what it should -
   // took half, and "what the groove overlaps" passed it.)
-  const whole = trueArea(face) > 2 * Math.PI * cy.r * (t1 - t0) * (1 - 1e-4);
+  const share = trueArea(face) / (2 * Math.PI * cy.r * (t1 - t0));
+  const whole = share > 1 - 1e-4;
   const ok = (r: Shape3D, cut: Shape3D) => {
     const v = Math.abs(volumeOf(r));
     if (!Number.isFinite(v)) return false;
@@ -6756,6 +6757,10 @@ function threadCut(
     if (whole) return false;
     try {
       const want = Math.abs(measureVolume(fuzzyBoolean("common", body, cut)));
+      // (Steps of generation 8 on: at least half of what the face's share of a whole ring would lose. The overlap is
+      // worked out by the same kind of cut, which can break the same way: a stem with flats along it kept a third
+      // of its thread's groove, and that passed.)
+      if (genNow >= 8 && want < expect * share * 0.5) return false;
       return want > expect * 0.05 && want < expect * 1.03 && Math.abs(v0 - v - want) < want * 0.03;
     } catch {
       return false;
