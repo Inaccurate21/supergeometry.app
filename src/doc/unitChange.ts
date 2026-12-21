@@ -21,12 +21,17 @@ export function keepSizes(doc: ProjectDoc, from: Units, to: Units): { changed: n
   const old: Variable[] = doc.variables.map((v) => ({ ...v }));
   const vars = doc.variables;
   const same = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
-  /** How a formula's size goes with the unit in use: 0 not at all, 1 in step with it; NaN neither (or it can't be read). */
+  /**
+   * How a formula's size goes with the unit in use: 0 not at all, 1 in step with it; NaN neither (or it can't be read).
+   * (Read in the unit it goes to as well: min(t, 1) with t = 3/8 in stays 3/8 at twice the inch, but in mm the 1 is
+   * the smaller. Taken as not going with the unit, it was left as it was and came to 1 mm.)
+   */
   const degree = (text: string): number => {
     const a = valueAt(text, sFrom, vars);
     const b = valueAt(text, sFrom * 2, vars);
-    if (a === null || b === null) return NaN;
-    return same(a, b) ? 0 : same(b, 2 * a) ? 1 : NaN;
+    const c = valueAt(text, sTo, vars);
+    if (a === null || b === null || c === null) return NaN;
+    return same(a, b) && same(a, c) ? 0 : same(b, 2 * a) && same(c, (a * sTo) / sFrom) ? 1 : NaN;
   };
   /** One part of a sum, its size fixed to the unit it was typed in. */
   const pin = (term: string): string | null => {
