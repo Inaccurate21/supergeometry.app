@@ -72,6 +72,9 @@ export function unreadable(bytes: Uint8Array, format: "step" | "stl"): string | 
     const head = new TextDecoder().decode(bytes.subarray(0, 4096));
     if (!/ISO-10303-21/.test(head)) return "it isn't a STEP file";
     if (!new TextDecoder().decode(bytes).includes("DATA;")) return "the file is damaged (it has no shapes in it)";
+    // A file cut off part way (a download that stopped) has not its last line: the kernel reads no such file, and it
+    // went into History as a step that failed, the broken file kept in the project.
+    if (!/END-ISO-10303-21\s*;/.test(new TextDecoder().decode(bytes.subarray(Math.max(0, bytes.length - 4096))))) return "the file is cut short (it does not end as a STEP file does)";
     return null;
   }
   // (A corner that is not a number: the engine would never have finished reading it.)
