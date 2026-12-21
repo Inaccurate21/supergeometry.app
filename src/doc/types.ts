@@ -135,6 +135,13 @@ interface FeatureBase {
   /** Suppressed features are skipped during regeneration. */
   suppressed?: boolean;
   /**
+   * A step that came in with an inserted project (More, Insert, Project): that insert's mark, the same on all its
+   * steps. Such a step works on the bodies its own project's steps made, and on a body it names - not on what else
+   * is in this project: a hole drawn with no body named went through this project's bodies too, as the inserted
+   * part lands where it was drawn. Steps added later have none, and work on everything.
+   */
+  inserted?: string;
+  /**
    * After the History's breakpoint: off until the breakpoint is removed (the
    * model as it was there). These steps are kept last; new ones go before them.
    */

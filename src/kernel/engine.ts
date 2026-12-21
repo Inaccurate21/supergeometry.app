@@ -250,6 +250,9 @@ interface CacheEntry {
   reads?: Reads;
   input?: Ctx;
   delta?: [keyof Ctx, string, unknown, boolean][];
+  /** A step of an inserted project: the insert's mark, and the bodies the step names (see insertSees). */
+  inserted?: string;
+  named?: string[];
   /** The steps switched off when it ran (a failed step's words depend on it). */
   off?: string;
   /** The steps before it that could not be built, when it ran (the same). */
@@ -486,6 +489,28 @@ function keptBounds(s: Shape3D): number[][] {
 }
 
 /** Is a step as it was last rebuilt, and everything it read of the model then still what is there now? */
+/** The steps of each inserted project in this build, by the insert's mark (see FeatureBase.inserted). */
+let insertedSteps = new Map<string, Set<string>>();
+/** The bodies a step names (its `body`, `bodies`, `target`, `tools`, at any depth). */
+function namedBodies(f: Feature): string[] {
+  const named = new Set<string>();
+  const walk = (v: unknown, key = ""): void => {
+    if (Array.isArray(v)) return v.forEach((x) => walk(x, key));
+    if (v && typeof v === "object") {
+      for (const [k, x] of Object.entries(v as Record<string, unknown>)) walk(x, k);
+      return;
+    }
+    if (typeof v === "string" && (key === "body" || key === "bodies" || key === "target" || key === "tools")) named.add(v);
+  };
+  walk(f);
+  return [...named];
+}
+/**
+ * Whether a step of an inserted project goes by this body: one that project's own steps made (a step's bodies begin
+ * with its id), or one the step names (the body a later change to the step gave it to work on).
+ */
+const insertSees = (mark: string, named: readonly string[], id: string): boolean => !!insertedSteps.get(mark)?.has(id.split(":")[0]) || named.includes(id);
+
 function unchangedFor(was: CacheEntry, json: string, ctx: Ctx, off: string): boolean {
   if (was.json !== json || !was.reads || !was.delta || !was.input) return false;
   // (What a failed step says, or a note on one that worked, can depend on which steps are switched off.)
@@ -502,7 +527,9 @@ function unchangedFor(was: CacheEntry, json: string, ctx: Ctx, off: string): boo
     if (a.length !== rawEntries(b).length || a.some(([k, v]) => rawGet(b, k) !== v || !rawHas(b, k))) return false;
   }
   if (was.reads.box) {
-    const box = bodiesBox(ctx.bodies, keptBounds);
+    // (A step of an inserted project went by its own bodies only.)
+    const seen = was.inserted ? new Map(rawEntries(ctx.bodies).filter(([id]) => insertSees(was.inserted!, was.named ?? [], id))) : ctx.bodies;
+    const box = bodiesBox(seen, keptBounds);
     if (box.some((x, k) => x !== was.reads!.box![k])) return false;
   }
   // (Those names come from the other bodies as they are now.)
@@ -1379,6 +1406,12 @@ let runFeatures: Feature[] = [];
 
 async function run(features: Feature[], saved = false) {
   runFeatures = features;
+  insertedSteps = new Map();
+  for (const f of features) {
+    if (!f.inserted) continue;
+    if (!insertedSteps.has(f.inserted)) insertedSteps.set(f.inserted, new Set());
+    insertedSteps.get(f.inserted)!.add(f.id);
+  }
   stepsNow = new Set(features.map((f) => f.id));
   fileSteps = new Set(features.filter((f) => f.type === "import").map((f) => f.id));
   // The threads of this build only: filled in step by step, below.
@@ -1471,6 +1504,19 @@ async function run(features: Feature[], saved = false) {
       }
       const out = fork(ctx);
       entry = { key, ctx: out, id: f.id, json, off, failed: failedKey(), input: ctx };
+      // A step of an inserted project is given its own project's bodies only (and one it names): the others are
+      // taken out of its sight here and put back, as they were, once it is done. (A hole of an inserted bracket,
+      // drawn with no body named, went through the block that was already here.)
+      const unseen: string[] = [];
+      if (f.inserted && !f.suppressed) {
+        entry.inserted = f.inserted;
+        entry.named = namedBodies(f);
+        for (const [id] of rawEntries(ctx.bodies)) {
+          if (insertSees(f.inserted, entry.named, id)) continue;
+          unseen.push(id);
+          Map.prototype.delete.call(out.bodies, id);
+        }
+      }
       rebuildStats.ran++;
       if (!f.suppressed) {
         const reads: Reads = { one: new Map(), all: new Set(), written: new Set() };
@@ -1682,6 +1728,17 @@ async function run(features: Feature[], saved = false) {
         if (!entry.error) {
           entry.thread = threadsCut.get(f.id);
           entry.scaled = threadsScaled.get(f.id);
+        }
+        // (The bodies kept out of an inserted step's sight: back where they were, in the order they had.)
+        if (unseen.length && entry.ctx === out) {
+          const now = rawEntries(out.bodies);
+          const made = new Map(now);
+          Map.prototype.clear.call(out.bodies);
+          for (const [id, s] of rawEntries(ctx.bodies)) {
+            if (unseen.includes(id)) Map.prototype.set.call(out.bodies, id, s);
+            else if (made.has(id)) Map.prototype.set.call(out.bodies, id, made.get(id));
+          }
+          for (const [id, s] of now) if (!rawHas(ctx.bodies, id)) Map.prototype.set.call(out.bodies, id, s);
         }
         // What it changed in the model (and each of those as it was is something it went by).
         entry.delta = [];
