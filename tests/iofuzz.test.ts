@@ -117,6 +117,10 @@ tryRead("OBJ: NaN coordinates", () => objToStl("v nan 0 0\nv 1 0 0\nv 0 1 0\nf 1
   [NaN, 0, 0, 1, 0, 0, 0, 1, 0].forEach((x, k) => dv.setFloat32(96 + k * 4, x, true));
   const nan = [unreadable(bin, "stl"), unreadable(enc(whole.replace("vertex 1 0 3", "vertex nan 0 3")), "stl"), unreadable(enc(whole.replace("vertex 1 0 3", "vertex 1e999 0 3")), "stl")];
   check("STL: a corner that is not a number is refused as damaged", nan.every((w) => !!w && /not numbers/.test(w)), nan.join(" | "));
+  // An STL with no triangles (a binary one that says none, a text one with nothing between solid and endsolid):
+  // said so, not that it is no STL file.
+  const none = [unreadable(new Uint8Array(84), "stl"), unreadable(enc("solid empty\r\nendsolid empty\r\n"), "stl")];
+  check("STL: a file with no triangles says so", none.every((w) => w === "it has no triangles in it"), none.join(" | "));
   // A STEP file cut off part way: refused before it is put in the project (it went in as a failed step).
   const step = `ISO-10303-21;\r\nHEADER;\r\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\r\nENDSEC;\r\nDATA;\r\n${Array.from({ length: 50 }, (_, i) => `#${i + 1}=CARTESIAN_POINT('',(${i}.,0.,0.));`).join("\r\n")}\r\nENDSEC;\r\nEND-ISO-10303-21;\r\n`;
   const stepCuts = [0.3, 0.6, 0.95, 0.99].map((k) => unreadable(enc(step.slice(0, Math.floor(step.length * k))), "step"));

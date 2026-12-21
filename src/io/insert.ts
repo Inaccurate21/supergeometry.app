@@ -83,8 +83,11 @@ export function unreadable(bytes: Uint8Array, format: "step" | "stl"): string | 
   if (bytes.length >= 84) {
     const n = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(80, true);
     if (n > 0 && 84 + n * 50 === bytes.length) return stlBadPoint(bytes) ? damaged : null;
+    // (A file that says it has none, and has none: said so, not that it is no STL file.)
+    if (n === 0 && bytes.length === 84) return "it has no triangles in it";
   }
   const text = new TextDecoder().decode(bytes);
+  if (/^\s*solid\b[^\n]*\n\s*endsolid\b/i.test(text)) return "it has no triangles in it";
   if (/\bfacet\b/i.test(text) && /\bvertex\b/i.test(text)) {
     // A text file cut off part way (a download or copy that stopped): its last triangle not whole. It came in as the
     // triangles before the cut, an open skin, with no word.
