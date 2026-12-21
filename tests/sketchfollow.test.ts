@@ -4,7 +4,7 @@
 // sketch is put where the earlier sketch has it now. Changed in History, everything after keeps up.
 import type { Feature, ProjectDoc, SketchConstraint, SketchEntity, SketchFeature, Vec2 } from "../src/doc/types";
 import { resolveDoc } from "../src/doc/params";
-import { solve } from "../src/sketch/constraints";
+import { setValueStrict, sizeFromHeldCorner, sizeStrict, solve } from "../src/sketch/constraints";
 import { carryConstraints, mirrorXf, offsetChain, offsetEntity, transformEntity, trim } from "../src/sketch/edit";
 import { arcFrom3 } from "../src/sketch/curves";
 
@@ -181,6 +181,22 @@ const get = <K extends SketchEntity["kind"]>(es: SketchEntity[], id: string) => 
   doc.variables[0].expr = "2 mm";
   problems = resolveDoc(doc);
   check("its ry made 2, the ellipse 4 across: said as a shape smaller than the copy's distance, not as a bend", problems.some((p) => /now smaller than the copy's distance/.test(p)) && !problems.some((p) => /bends tighter/.test(p)), problems.join());
+}
+// ---- the same in the sketch tool: a height typed for the ellipse (its size box, or its dimension's value) leaves its width
+{
+  const e: SketchEntity = { id: "a", kind: "ellipse", center: [0, 0], rx: 30, ry: 10, rotation: 0 };
+  const ents = [structuredClone(e), { ...offsetEntity(e, -3)!, id: "k" }];
+  const cons: SketchConstraint[] = [{ id: "pin", type: "fix", pts: [{ e: "a", p: "c" }], at: [0, 0] } as SketchConstraint, follow("a", "k", { offset: -3 })];
+  const from = sizeFromHeldCorner(ents, cons, "a", "ry", 15);
+  const box = sizeStrict(from, cons, [{ id: "d", type: "dim", curves: ["a"], prop: "ry", value: 15 } as SketchConstraint], ["a"]);
+  const A = get<"ellipse">(box.result.entities, "a");
+  const want = offsetEntity(A, -3) as SketchEntity & { kind: "spline" };
+  const K = get<"spline">(box.result.entities, "k");
+  check("a height of 15 typed in its size box: its width stays 30, the copy 3 in from it", box.ok && near(A.rx, 30) && near(A.ry, 15) && K.points.length === want.points.length && K.points.every((q, i) => pt(q, want.points[i])), `${A.rx} ${A.ry}`);
+  const withDim = [...cons, { id: "d", type: "dim", curves: ["a"], prop: "ry", value: 10 } as SketchConstraint];
+  const typed = setValueStrict(sizeFromHeldCorner(ents, withDim, "a", "ry", 15), withDim, "d", 15);
+  const B = typed && get<"ellipse">(typed.result.entities, "a");
+  check("  and typed as its height dimension's value: the same", !!B && near(B.rx, 30) && near(B.ry, 15), B && `${B.rx} ${B.ry}`);
 }
 console.log(failed ? `${failed} failed` : "all passed");
 process.exit(failed ? 1 : 0);

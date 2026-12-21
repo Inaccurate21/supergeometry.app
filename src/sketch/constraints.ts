@@ -1578,6 +1578,15 @@ export function roundAtCorner(entities: SketchEntity[], constraints: SketchConst
 
 /** addStrict for a size of `ids`: what is far from them held still if that can be (see farFrom), else free to move. */
 export function sizeStrict(entities: SketchEntity[], existing: SketchConstraint[], added: SketchConstraint[], ids: string[], opts: SolveOptions = {}): ReturnType<typeof addStrict> {
+  // An offset copy follows its shape, never the other way: the size is taken without the copies first, then the copies
+  // follow with their shapes held. (Taken all at once, a size the copy did not pull on moved too: an ellipse's height
+  // typed as 15 turned its width of 30 into 30.9.)
+  const offsets = existing.filter((c) => c.type === "follow" && c.how?.offset !== undefined && !c.how.mirror);
+  if (offsets.length) {
+    const first = sizeStrict(entities, existing.filter((c) => !offsets.includes(c)), added, ids, opts);
+    const second = first.ok ? addStrict(first.result.entities, existing, added, { ...opts, fixed: new Set([...(opts.fixed ?? []), ...offsets.map((c) => c.curves![0])]) }) : null;
+    if (second?.ok) return second;
+  }
   const was = entities;
   // A corner's round given a radius: put where that radius has it first, so the lines it joins stay on their lines.
   for (const c of added) if (c.type === "dim" && c.prop === "radius" && c.curves?.length === 1 && typeof c.value === "number") entities = roundAtCorner(entities, [...existing, ...added], c.curves[0], c.value);
