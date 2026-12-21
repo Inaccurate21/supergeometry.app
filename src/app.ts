@@ -2295,10 +2295,13 @@ export class App implements AppContext {
       this.searchCommands();
       return;
     }
-    // The standard views: Ctrl (or Alt, where the browser keeps Ctrl+1… for its tabs) + 1 to 7.
-    if ((mod || e.altKey) && /^[1-7]$/.test(e.key)) {
+    // The standard views: Ctrl (or Alt, where the browser keeps Ctrl+1… for its tabs) + 1 to 7. By the key's place on
+    // the digit row too: on a French keyboard those keys type & é " ' ( - è without Shift, and Ctrl+4 did nothing.
+    // (Not with AltGr, Ctrl and Alt at once: that types a sign.)
+    const digit = /^[1-7]$/.test(e.key) ? e.key : !(mod && e.altKey) && /^Digit[1-7]$/.test(e.code ?? "") && !/^\d$/.test(e.key) ? e.code.slice(5) : null;
+    if ((mod || e.altKey) && digit) {
       e.preventDefault();
-      this.viewByNumber(Number(e.key));
+      this.viewByNumber(Number(digit));
       return;
     }
     if (this.tool.key?.(e)) {
