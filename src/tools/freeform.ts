@@ -22,7 +22,7 @@ import { mirrorGroup, mirrorMove, mirrorPerms, twinsAcross, type Affine, type Mi
 import { applyPlan, archBridge, planeCage, roundWallCage, borderChains, cachedPlan, planIndices, smoothNormals, type SubdivPlan, connectChains, bridgeFaces, shapeCage, sweepFace, type Chain, boundaryEdges, bridgeLoops, cageEdgeKey, extendBorder, addCage, vertPieces, cageEdges, deleteFaces, extrudeFaces, fillHole, holeLoops, windingAgrees, insertEdgeLoop, insetFaces, isClosed, primitiveCage, refineCage, selfCrossings, subdivide, type Cage, type CagePrimitive } from "../freeform/cage";
 import { add, cross, dot, len, niceStep, norm, scale, sub, xDirFor } from "../geom";
 import type { PanelItem } from "../ui/ui";
-import { fmtLen } from "../units";
+import { fmtDeg, fmtLen } from "../units";
 import { TAP_SLOP, type ToolPointer } from "../view/input";
 import { dotMaterial, planeMarkMaterial, PLANE_MARK_SIZE } from "../view/viewport";
 import { isCoarse } from "../device";
@@ -455,7 +455,7 @@ export class FreeformTool implements Tool {
   /** What a drag came to, as its value box shows it. */
   private valueText(dr: Drag): string {
     if (this.xform === "scale" && (dr.part.kind === "axis" || dr.part.kind === "center")) return `×${(dr.part.kind === "axis" && !this.scaleUniform ? dr.k[dr.part.i] : dr.k[0]).toFixed(2)}`;
-    if (dr.part.kind === "ring") return `${+dr.ang.toFixed(2)}°`;
+    if (dr.part.kind === "ring") return fmtDeg(dr.ang);
     const u = this.moveWay(dr);
     return fmtLen(u ? dot(dr.d, u) : len(dr.d));
   }
@@ -1638,7 +1638,7 @@ export class FreeformTool implements Tool {
         // (A length like any other: typed and shown in the unit in use. As a slider it was typed in millimetres
         // whatever the unit, and stopped at ten times the face's size.)
         { type: "number", label: "Length", value: l.length, kind: "length", min: 0.01, onInput: (v) => this.setLive({ length: v }) },
-        { type: "slider", label: "Bend", value: l.bend, min: -150, max: 150, step: 1, show: (v) => `${v}°`, onInput: (v) => this.setLive({ bend: v }) },
+        { type: "slider", label: "Bend", value: l.bend, min: -150, max: 150, step: 1, show: (v) => fmtDeg(v), onInput: (v) => this.setLive({ bend: v }) },
         { type: "slider", label: "Taper", value: l.taper, min: 0.2, max: 2.5, step: 0.05, show: (v) => `${v.toFixed(2)}×`, onInput: (v) => this.setLive({ taper: v }) },
         { type: "slider", label: "Steps", value: l.steps, min: 1, max: 12, step: 1, onInput: (v) => this.setLive({ steps: v }) },
       ];
@@ -2561,7 +2561,7 @@ export class FreeformTool implements Tool {
       const deg = ringTurn(view, dr.center, axis, dr.from, p);
       const total = p.shift ? deg : Math.round(deg);
       this.apply([0, 0, 0], total);
-      this.boxAt(p, `${total}°`);
+      this.boxAt(p, fmtDeg(total));
     }
   }
 

@@ -10,7 +10,7 @@ import { FRONT, GROUND, RIGHT, add, cross, dist, dot, len, norm, niceStep, patte
 import { applyH, homography } from "../sketch/sketchExtras";
 import type { PanelItem, ToolItem } from "../ui/ui";
 import { QuickActions } from "./quickActions";
-import { UNIT_MM, evaluate, fmtLen, units } from "../units";
+import { fmtDeg, UNIT_MM, evaluate, fmtLen, units } from "../units";
 import type { ToolPointer } from "../view/input";
 import { FeatureOp, type Slot } from "./featureOp";
 import { modelSnapAt } from "./modelSnap";
@@ -2655,7 +2655,7 @@ export class TransformOp extends FeatureOp<TransformFeature> {
       if (a > 357 || a < 1) a = 360;
       this.typedInto("op.angle", "");
       this.setSpread(a);
-      this.app.ui.setLabel(p.x, p.y, `${Math.round(a * 10) / 10}°${a === 360 ? " (all the way round)" : ""}  · type a value`);
+      this.app.ui.setLabel(p.x, p.y, `${fmtDeg(a, 1)}${a === 360 ? " (all the way round)" : ""}  · type a value`);
       return;
     }
     if (this.pivotDrag && o.kind === "move") {
@@ -2726,7 +2726,7 @@ export class TransformOp extends FeatureOp<TransformFeature> {
       const deg = ringTurn(view, dr.center, axis, dr.from, p);
       const total = p.shift ? dr.a0 + deg : Math.round((dr.a0 + deg) / 5) * 5;
       o.rotate = { origin: this.center, axis, angle: total };
-      this.boxAt(p, `${Math.round(total * 10) / 10}°`);
+      this.boxAt(p, fmtDeg(total, 1));
     }
     this.unlinkMoved("op.translate", dr.t0, o.translate, "op.rotate.angle", dr.a0, o.rotate?.angle);
     this.app.ui.updatePanelValues(this.panelValues());
@@ -3177,7 +3177,7 @@ export class MoveFaceOp extends FeatureOp<MoveFaceFeature> {
       const deg = ringTurn(view, dr.center, axis, dr.from, p);
       const total = p.shift ? dr.a0 + deg : Math.round(dr.a0 + deg);
       f.rotate = { origin: this.center, axis, angle: total };
-      this.boxAt(p, `${Math.round(total * 10) / 10}°`);
+      this.boxAt(p, fmtDeg(total, 1));
     }
     this.unlinkMoved("translate", dr.t0, f.translate, "rotate.angle", dr.a0, f.rotate?.angle);
     this.app.ui.updatePanelValues([f.translate[0], f.translate[1], f.translate[2], f.rotate?.angle ?? 0]);
@@ -4416,7 +4416,7 @@ export class PlaneMoveOp extends FeatureOp<PlaneFeature> {
       const deg = ringTurn(view, at, axis, dr.from, p);
       const a0 = dr.turned?.angle ?? 0;
       this.turned = { axis, angle: p.shift ? a0 + deg : Math.round((a0 + deg) / 5) * 5 };
-      this.boxAt(p, `${Math.round(this.turned.angle * 10) / 10}°`);
+      this.boxAt(p, fmtDeg(this.turned.angle, 1));
     }
     this.update();
   }

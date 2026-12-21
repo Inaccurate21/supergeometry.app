@@ -14,7 +14,7 @@ import type { VarKind, VarTag } from "../doc/varAnchors";
 import { numpadInput, openNumpad } from "../ui/numpad";
 import { selectAll } from "../ui/textField";
 import { el } from "../ui/ui";
-import { bareExpr, toDisplay, trim, withUnitOf } from "../units";
+import { fmtDeg, bareExpr, toDisplay, trim, withUnitOf } from "../units";
 import type { Viewport } from "../view/viewport";
 
 const MARK: Record<VarKind, string> = { length: "↔", angle: "∠", number: "#" };
@@ -243,7 +243,7 @@ export class VariableTags {
     const v = this.app.check(name, text, kind);
     const formula = /[a-z_]/i.test(text.replace(/(\d)\s*(mm|cm|m|in|ft)\b/gi, "$1"));
     // A length in the unit in use, without it (like the value itself).
-    this.boxValue.textContent = v === null || !formula ? "" : `= ${kind === "length" ? trim(toDisplay(v), 3) : kind === "angle" ? `${trim(v, 2)}°` : trim(v, 3)}`;
+    this.boxValue.textContent = v === null || !formula ? "" : `= ${kind === "length" ? trim(toDisplay(v), 3) : kind === "angle" ? fmtDeg(v) : trim(v, 3)}`;
   }
 
   /** Typed or dragged: checked, shown - not applied yet. */

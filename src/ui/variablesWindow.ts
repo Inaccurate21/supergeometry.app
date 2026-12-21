@@ -5,7 +5,7 @@
 
 import type { ProjectDoc } from "../doc/types";
 import { applyConfig, isAsConfig, saveConfig } from "../doc/configurations";
-import { bareExpr, evaluate, fmtLen, withUnitOf } from "../units";
+import { fmtDeg, bareExpr, evaluate, fmtLen, withUnitOf } from "../units";
 import { besideButton } from "./calculator";
 import { el } from "./ui";
 import { tr } from "../i18n";
@@ -92,7 +92,7 @@ function draw(): void {
     value.title = "Its value or formula (e.g. 40, W*2, wall + 1 mm)";
     value.spellcheck = false;
     const n = evaluate(v.expr) ?? evaluate(v.expr, "angle");
-    const is = /deg|°/.test(v.expr) ? `${n ?? "?"}°` : n === null ? "?" : fmtLen(n);
+    const is = /deg|°/.test(v.expr) ? (n === null ? "?°" : fmtDeg(n)) : n === null ? "?" : fmtLen(n);
     const info = el("div", "var-info", `= ${is}`);
     const used = usesOf(doc, v.name);
     info.append(el("span", "var-used", used ? ` · used ${used}×` : " · not used"));

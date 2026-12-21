@@ -1,6 +1,6 @@
 // Run: npx tsx tests/units.test.ts - what a size field accepts.
 import "./clock";
-import { evaluate, isValue, setUnits, setVariables, UNIT_MM, withUnitOf } from "../src/units";
+import { evaluate, fmtDeg, isValue, setDegreeSource, setUnits, setVariables, UNIT_MM, withUnitOf } from "../src/units";
 
 let failed = 0;
 const near = (a: number | null, b: number) => a !== null && Math.abs(a - b) < 1e-9;
@@ -289,6 +289,21 @@ check("1 1/2", "length", null);
     console.log(ok ? "ok  " : "FAIL", `${u} project, a drag step near ${raw} mm: ${got} mm (want ${want})`);
   }
   setUnits("mm");
+}
+
+// Angles as Settings › Degrees shows them: decimal, or degrees and minutes (and seconds where the minutes are not whole).
+{
+  const want: [number, string, string][] = [[27.25, "27.25°", "27° 15′"], [1.5, "1.5°", "1° 30′"], [90, "90°", "90°"], [12.345, "12.35°", "12° 20′ 42″"], [-45.5, "-45.5°", "−45° 30′"]];
+  for (const [v, dec, frac] of want) {
+    setDegreeSource(() => "decimal");
+    const a = fmtDeg(v);
+    setDegreeSource(() => "fractional");
+    const b = fmtDeg(v);
+    const ok = a === dec && b === frac;
+    if (!ok) failed++;
+    console.log(ok ? "ok  " : "FAIL", `${v}° shown "${a}" / "${b}" (want "${dec}" / "${frac}")`);
+  }
+  setDegreeSource(() => "decimal");
 }
 
 process.exit(failed ? 1 : 0);

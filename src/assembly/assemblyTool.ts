@@ -8,7 +8,7 @@
 import { BufferGeometry, Line, LineBasicMaterial, Vector3 } from "three";
 import type { FaceRef, ThreadFeature, Vec3 } from "../doc/types";
 import { add, cross, dot, len, norm, scale, sub } from "../geom";
-import { fmtLen } from "../units";
+import { fmtDeg, fmtLen } from "../units";
 import type { PanelItem } from "../ui/ui";
 import type { ToolPointer } from "../view/input";
 import { axisDrag } from "../tools/handles";
@@ -619,7 +619,7 @@ export class AssemblyTool implements Tool {
     }
     this.show();
     const now = v[g.joint.id] ?? 0;
-    this.app.ui.setLabel(p.x, p.y, `${g.joint.type === "slide" ? fmtLen(now) : `${+now.toFixed(1)}°`}${stopped ? " · contact" : ""}`);
+    this.app.ui.setLabel(p.x, p.y, `${g.joint.type === "slide" ? fmtLen(now) : fmtDeg(now, 1)}${stopped ? " · contact" : ""}`);
   }
 
   up(): void {

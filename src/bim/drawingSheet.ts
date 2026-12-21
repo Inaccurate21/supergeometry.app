@@ -14,7 +14,7 @@
 import { editViews } from "./viewEdits";
 import type { ArrowStyle, DrawingShape, GdtKind, LineType, TextLook, DrawingDetail, DrawingDim, DrawingImage, DrawingMark, DrawingNote, DrawingOptions, DrawingSection, DrawingView, ProjectDoc, ProjectInfo, ViewOrient } from "../doc/types";
 import type { ProjectedView, ViewSpec } from "../kernel/protocol";
-import { trim, UNIT_MM, units } from "../units";
+import { degreesFractional, fmtDeg, trim, UNIT_MM, units } from "../units";
 import { tr } from "../i18n";
 import { fmtMass } from "./materials";
 import type { PartRow } from "./sheet";
@@ -130,6 +130,8 @@ export function dualText(mm: number, o: Opts): string {
 
 /** An angle (radians) as the drawing writes it: degrees, its decimals, its decimal mark. */
 export function angleText(rad: number, o: Opts): string {
+  // (Degrees and minutes where the settings show angles so.)
+  if (degreesFractional()) return fmtDeg((Math.abs(rad) * 180) / Math.PI, 2);
   let t = ((Math.abs(rad) * 180) / Math.PI).toFixed(o.anglePrecision);
   if (t.includes(".")) t = t.replace(/0+$/, "").replace(/\.$/, "");
   return `${o.comma ? t.replace(".", ",") : t}°`;

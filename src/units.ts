@@ -21,6 +21,28 @@ export function setVariables(v: Variable[]): void {
   known.clear();
 }
 
+// How angles are shown (Settings: Degrees - decimal, or degrees and minutes); the settings hand it over.
+let degreeFormat: () => "decimal" | "fractional" = () => "decimal";
+export function setDegreeSource(f: () => "decimal" | "fractional"): void {
+  degreeFormat = f;
+}
+
+/**
+ * An angle in degrees as the settings show angles: 27.25° or 27° 15′ (seconds too where the minutes are not whole:
+ * 27° 15′ 36″).
+ */
+/** Angles shown in degrees and minutes (Settings). */
+export function degreesFractional(): boolean {
+  return degreeFormat() === "fractional";
+}
+
+export function fmtDeg(v: number, digits = 2): string {
+  if (degreeFormat() !== "fractional" || !Number.isFinite(v)) return `${trim(v, digits)}°`;
+  const all = Math.round(Math.abs(v) * 3600);
+  const [d, m, sec] = [Math.floor(all / 3600), Math.floor((all % 3600) / 60), all % 60];
+  return `${v < 0 && all ? "−" : ""}${d}°${m || sec ? ` ${m}′` : ""}${sec ? ` ${sec}″` : ""}`;
+}
+
 /**
  * What each variable came to, for the unit and kind of field it was asked in: worked out once, however many values
  * use it. (Each use read its whole chain again: a variable used twice in each of twenty that build on one another

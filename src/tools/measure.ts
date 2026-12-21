@@ -9,7 +9,7 @@ import type { BodyMesh } from "../kernel/protocol";
 import { copyText, numberIn, sendToCalculator } from "../ui/calculator";
 import { icons } from "../ui/icons";
 import { el } from "../ui/ui";
-import { trim, UNIT_MM, UNIT_LABEL, units } from "../units";
+import { fmtDeg, trim, UNIT_MM, UNIT_LABEL, units } from "../units";
 import type { ToolPointer } from "../view/input";
 import { filterHit, filterOptions } from "./selFilter";
 import { hitToSel, sameSel, type AppContext, type Sel, type Tool } from "./tool";
@@ -589,7 +589,7 @@ export class Measurer {
       anchor = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
       rows.push({ name: "Length", value: lenText(len(d)), at: anchor, a, b });
       const ang = (Math.atan2(e.b[1] - e.a[1], e.b[0] - e.a[0]) * 180) / Math.PI;
-      rows.push({ name: "Angle to X", value: `${trim(((ang % 180) + 180) % 180, 2)}°`, at: anchor });
+      rows.push({ name: "Angle to X", value: fmtDeg(((ang % 180) + 180) % 180), at: anchor });
     } else if (e.kind === "circle") {
       anchor = w(e.center);
       const a = w([e.center[0] - e.radius, e.center[1]]);
@@ -646,7 +646,7 @@ export class Measurer {
       if (k?.kind === "sphere" || k?.kind === "torus") rows.push({ name: "Radius", value: `R ${lenText(k.r)}`, at: f.center });
       if (k?.kind === "cone" && k.r2 !== undefined && k.half !== undefined) {
         rows.push({ name: "Radius · small end", value: `R ${lenText(k.r)}`, at: f.center }, { name: "Radius · big end", value: `R ${lenText(k.r2)}`, at: f.center });
-        rows.push({ name: "Half angle", value: `${trim((k.half * 180) / Math.PI, 2)}°`, at: f.center });
+        rows.push({ name: "Half angle", value: fmtDeg((k.half * 180) / Math.PI), at: f.center });
       }
       rows.push(...this.placeRows(f.center, "Centre"));
       return { what: `Face picked · ${niceType(f.type)}`, rows, anchor: f.center, points: () => facePoints(b, s.face), pieces: () => trianglesOf(b, g?.start ?? 0, g?.count ?? 0), dir: f.plane ? f.normal : undefined };
@@ -766,7 +766,7 @@ function angleRow(view: Viewport, a: Described, b: Described, sa?: Sel, sb?: Sel
       // upright edge on a top face is at 90 degrees to it.)
       const toNormal = !corner && (sa?.kind === "face") !== (sb?.kind === "face");
       const ang = (toNormal ? 90 : 0) + ((toNormal ? -1 : 1) * Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI;
-      angle = { name: "Angle", value: `${trim(ang, 2)}°`, at: corner?.at ?? mid(a.anchor, b.anchor) };
+      angle = { name: "Angle", value: fmtDeg(ang), at: corner?.at ?? mid(a.anchor, b.anchor) };
       // At a corner: the arc from one edge round to the other, a third of the way along the shorter one, and the
       // angle said at the middle of it.
       const th = (ang * Math.PI) / 180;

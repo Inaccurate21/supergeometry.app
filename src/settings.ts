@@ -2,6 +2,7 @@ import { backupPrefs } from "./prefsBackup";
 // Per-device preferences (not part of the project file).
 
 import { isTouchDevice } from "./device";
+import { setDegreeSource } from "./units";
 
 const KEY = "supergeometry.settings.v1";
 const OLD_KEY = "tessel.settings.v1";
@@ -709,3 +710,4 @@ class SettingsStore {
 }
 
 export const settings = new SettingsStore();
+setDegreeSource(() => settings.value.degrees);

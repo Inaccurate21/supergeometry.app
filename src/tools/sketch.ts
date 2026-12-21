@@ -80,7 +80,7 @@ import { ExtrudeOp, LoftOp, RevolveOp, SweepOp } from "./ops";
 import { splitRegions } from "./select";
 import { CopyToggle, copyMode } from "./copyToggle";
 import type { PanelItem, ToolItem } from "../ui/ui";
-import { bareExpr, evaluate, fmtLen, toDisplay, trim as trimNum, UNIT_LABEL, units, withUnitOf } from "../units";
+import { fmtDeg, bareExpr, evaluate, fmtLen, toDisplay, trim as trimNum, UNIT_LABEL, units, withUnitOf } from "../units";
 import { showConstraintList, type ConstraintRow } from "./constraintList";
 import type { ToolPointer } from "../view/input";
 import { dotMaterial, sketchToWorld, snapGlyphMaterial, type SnapGlyph } from "../view/viewport";
@@ -4196,7 +4196,7 @@ export class SketchTool implements Tool {
       const deg = ringTurn(view, c, plane.normal, dr.from, p);
       const snapped = p.shift ? deg : Math.round(deg / 5) * 5;
       this.applyGimbal([0, 0], (snapped * Math.PI) / 180);
-      this.app.ui.setLabel(p.x, p.y, `${snapped}°  · type a value`);
+      this.app.ui.setLabel(p.x, p.y, `${fmtDeg(snapped)}  · type a value`);
       return;
     }
     const a = this.uvAt(dr.from);
@@ -6887,7 +6887,7 @@ export class SketchTool implements Tool {
       const info = this.liveLabels.get(key) ?? { label: key === "sides" ? "Sides" : key, angle: false };
       const v = key === "sides" ? memory.sides : (this.locks[key] ?? this.liveValue(key, c));
       const typing = key === active && this.typing.active;
-      const text = typing ? `${this.typing.text}▌` : v === undefined ? "" : key === "sides" ? String(v) : info.angle ? `${+v.toFixed(2)}°` : fmtLen(v);
+      const text = typing ? `${this.typing.text}▌` : v === undefined ? "" : key === "sides" ? String(v) : info.angle ? fmtDeg(v) : fmtLen(v);
       return { key, label: info.label, text, on: key === active, held: key in this.locks };
     });
     // Drawn again only when what it says changed (it is asked for on every move of the pointer).
@@ -10107,7 +10107,7 @@ export class SketchTool implements Tool {
         if (!held) this.setLinesAngle(l1.id, l2.id, this.angleBetween(l1.id, l2.id));
         this.clearSelection();
       },
-      onPin: () => this.app.addPin({ text: `${trimNum(this.angleBetween(l1.id, l2.id), 2)}°`, at: w }),
+      onPin: () => this.app.addPin({ text: fmtDeg(this.angleBetween(l1.id, l2.id)), at: w }),
     });
     this.angleDim.set(w, w);
   }

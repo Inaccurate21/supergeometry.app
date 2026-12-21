@@ -12,6 +12,7 @@
 // The picture shows as it is made (it gets finer), beside the view and big over it; the pictures made are kept in
 // the project's gallery on this device: looked at full size, compared, saved one by one or many in one ZIP.
 
+import { fmtDeg } from "../units";
 import type { OrthographicCamera, PerspectiveCamera } from "three";
 import { materialOf } from "../bim/materials";
 import type { RenderShot, SavedView } from "../doc/types";
@@ -318,8 +319,8 @@ export class RenderTool implements Tool {
     } else if (p.tab === "light") {
       b.append(
         this.row("Light preset", this.select(p.light, LIGHTS.map((l) => [l.id, l.name]), (v) => ((this.p = withLightPreset(this.p, v)), this.keepPrefs(), this.fill()))),
-        this.row("Sun around", this.range(p.sunAzimuth, -180, 180, 5, (v) => this.set("sunAzimuth", v), (v) => `${v}°`)),
-        this.row("Sun height", this.range(p.sunElevation, 2, 89, 1, (v) => this.set("sunElevation", v), (v) => `${v}°`)),
+        this.row("Sun around", this.range(p.sunAzimuth, -180, 180, 5, (v) => this.set("sunAzimuth", v), (v) => fmtDeg(v))),
+        this.row("Sun height", this.range(p.sunElevation, 2, 89, 1, (v) => this.set("sunElevation", v), (v) => fmtDeg(v))),
         this.row("Shadow softness", this.range(p.softness, 0.02, 0.6, 0.02, (v) => this.set("softness", v), (v) => `${Math.round(v * 100)}`)),
         this.row("Sun colour", this.colour(p.sunColor, (v) => this.set("sunColor", v))),
         this.row("Sun", this.range(p.sunPower, 0, 5, 0.1, (v) => this.set("sunPower", v), (v) => v.toFixed(1))),

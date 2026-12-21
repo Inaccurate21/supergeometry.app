@@ -1,6 +1,6 @@
 import type { PlaneDef, Vec3 } from "../doc/types";
 import { add, cross, dot, niceStep, norm, scale, stepFrom, sub } from "../geom";
-import { fmtLen } from "../units";
+import { fmtDeg, fmtLen } from "../units";
 import { tr } from "../i18n";
 import type { ToolPointer } from "../view/input";
 import { DragTyping } from "./dragTyping";
@@ -41,10 +41,6 @@ export function sectionPlane(s: SectionState): PlaneDef {
   return { origin: add(s.plane.origin, scale(s.plane.normal, s.offset)), normal: n, xDir: s.plane.xDir };
 }
 
-/** Degrees as they read: to a tenth, no trailing zeros. */
-function trimDeg(d: number): string {
-  return String(Math.round(d * 10) / 10);
-}
 
 /** A direction turned by an angle (radians) about an axis (a unit vector). */
 function turned(v: Vec3, axis: Vec3, angle: number): Vec3 {
@@ -325,7 +321,7 @@ export class SectionTool implements Tool {
       // (A finger covers what is under it: the angle shown well above it; with a mouse, by the pointer.)
       const tilt = this.app.section!.tilt ?? [0, 0];
       const lift = p.type === "touch" ? 72 : 0;
-      this.app.ui.setLabel(p.x, p.y - lift, `${deg >= 0 ? "+" : ""}${deg}° (${tr(t.about === "x" ? "tilt" : "swing")} ${trimDeg(tilt[t.about === "x" ? 0 : 1])}°)`);
+      this.app.ui.setLabel(p.x, p.y - lift, `${deg >= 0 ? "+" : ""}${fmtDeg(deg)} (${tr(t.about === "x" ? "tilt" : "swing")} ${fmtDeg(tilt[t.about === "x" ? 0 : 1])})`);
       this.app.ui.updatePanelValues([this.app.section!.offset, tilt[0], tilt[1]]);
       return;
     }

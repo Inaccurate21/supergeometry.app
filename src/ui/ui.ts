@@ -4,7 +4,7 @@ import { editSummary } from "../doc/freeformEdits";
 import type { Feature, HistoryGroup } from "../doc/types";
 import { screenClass, watchScreenClass } from "../device";
 import type { FeatureError } from "../kernel/protocol";
-import { evaluate, toDisplay, trim, UNIT_LABEL, units } from "../units";
+import { fmtDeg, evaluate, toDisplay, trim, UNIT_LABEL, units } from "../units";
 import { icons, type IconName } from "./icons";
 import { shownKey } from "./keymap";
 import { flatten, score, type Listed } from "./commands";
@@ -2331,7 +2331,7 @@ export class UI {
           const value = s.d !== undefined && s.moves ? ` ${s.expr ? `= ${s.expr}` : `${trim(toDisplay(s.d))} ${UNIT_LABEL[units()]}`}` : "";
           // (A turn: its angle; a scale: its factor - X, Y or Z when it was only that way.)
           const g = s.g;
-          const how = value || !g ? "" : g.kind === "turn" ? ` ${+g.ang.toFixed(2)}°` : g.kind === "scale" ? ` ×${+(g.part.kind === "axis" && !g.uniform ? g.k[g.part.i] : g.k[0]).toFixed(3)}${g.part.kind === "axis" && !g.uniform ? ` ${"XYZ"[g.part.i]}` : ""}` : "";
+          const how = value || !g ? "" : g.kind === "turn" ? ` ${fmtDeg(g.ang)}` : g.kind === "scale" ? ` ×${+(g.part.kind === "axis" && !g.uniform ? g.k[g.part.i] : g.k[0]).toFixed(3)}${g.part.kind === "axis" && !g.uniform ? ` ${"XYZ"[g.part.i]}` : ""}` : "";
           const row = el("button", "history-step", `${s.op}${value}${how}${s.n > 1 ? ` ×${s.n}` : ""}`);
           const index = ffLog.indexOf(s);
           // A gimbal action that kept how it was done: Edit Freeform opened at it, its values to change.

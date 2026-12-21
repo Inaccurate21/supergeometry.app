@@ -29,7 +29,7 @@ import { settings } from "../settings";
 import { tr } from "../i18n";
 import type { Vec3 } from "../doc/types";
 import type { Sel } from "../tools/tool";
-import { evaluate, RESERVED, toDisplay, UNIT_LABEL, units } from "../units";
+import { fmtDeg, evaluate, RESERVED, toDisplay, UNIT_LABEL, units } from "../units";
 import type { Viewport } from "../view/viewport";
 import { iconNameFor, icons, type IconName } from "./icons";
 import { numpadInput, openNumpad } from "./numpad";
@@ -803,7 +803,7 @@ export class Sentence {
       else if (it.type === "number" || it.type === "slider") {
         const kind = it.type === "slider" || it.kind === "number" ? "number" : (it.kind ?? "length");
         const len = kind === "length";
-        const text = it.type === "slider" ? (it.show?.(it.value) ?? String(+it.value.toFixed(2))) : len ? `${+toDisplay(it.value).toFixed(3)} ${UNIT_LABEL[units()]}` : kind === "angle" ? `${+it.value.toFixed(2)}°` : String(+it.value.toFixed(3));
+        const text = it.type === "slider" ? (it.show?.(it.value) ?? String(+it.value.toFixed(2))) : len ? `${+toDisplay(it.value).toFixed(3)} ${UNIT_LABEL[units()]}` : kind === "angle" ? fmtDeg(it.value) : String(+it.value.toFixed(3));
         // A slider shown in per cent (Size 100%): typed in per cent too - 50 is half (it took 0.5, and 50 did nothing).
         const pct = it.type === "slider" && !!it.show && /%\s*$/.test(it.show(it.max)) && it.max <= 10;
         const put = (to: number) => {
@@ -1428,7 +1428,7 @@ export class Sentence {
     }
     v.put(to);
     const t = d.querySelector(".sn-text");
-    if (t) t.textContent = v.kind === "length" ? `${+toDisplay(to).toFixed(3)} ${UNIT_LABEL[units()]}` : v.kind === "angle" ? `${+to.toFixed(2)}°` : String(+to.toFixed(3));
+    if (t) t.textContent = v.kind === "length" ? `${+toDisplay(to).toFixed(3)} ${UNIT_LABEL[units()]}` : v.kind === "angle" ? fmtDeg(to) : String(+to.toFixed(3));
   }
 
   /** The tick: the sentence is said - it lifts away as it is done. */

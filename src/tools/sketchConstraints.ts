@@ -7,7 +7,7 @@ import { applicable, lockedCentres, measureConstraint, pointOf, pointsOf, sizeOf
 import { arcFrom3 } from "../sketch/curves";
 import { uid } from "../sketch/edit";
 import { el } from "../ui/ui";
-import { fmtLen, toDisplay, trim } from "../units";
+import { fmtDeg, fmtLen, toDisplay, trim } from "../units";
 import type { Viewport } from "../view/viewport";
 import { sketchToWorld } from "../view/viewport";
 import { toPlane } from "../geom";
@@ -626,7 +626,7 @@ function label(c: SketchConstraint, get: (id: string) => SketchEntity | undefine
     const e = c.curves?.[0] ? get(c.curves[0]) : undefined;
     const v = c.value ?? (e && c.prop ? sizeOf(e, c.prop) : 0) ?? 0;
     const name = c.expr && /[a-z_]/i.test(c.expr) ? `${c.expr} = ` : "";
-    if (c.prop === "angle" || c.prop === "turn") return `${name}${trim(v, 2)}°`;
+    if (c.prop === "angle" || c.prop === "turn") return `${name}${fmtDeg(v)}`;
     if (c.prop === "radius") return `${name}R ${fmtLen(v)}`;
     if (c.prop === "diameter") return `${name}⌀ ${fmtLen(v)}`;
     return `${name}${fmtLen(v)}`;

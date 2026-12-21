@@ -11,7 +11,7 @@ import { projectFileName } from "../doc/exportName";
 import { newViewName, type SavedView, type Units, type Vec3 } from "../doc/types";
 import type { DocStore } from "../doc/store";
 import { MOUSE_PRESETS, mousePreset, settings, type Settings } from "../settings";
-import { fmtLen as lenText, UNIT_LABEL, units } from "../units";
+import { fmtDeg, fmtLen as lenText, UNIT_LABEL, units } from "../units";
 import type { Viewport } from "../view/viewport";
 import { canFly, flyOf, hasKeyboard } from "../view/fly";
 import type { UI } from "./ui";
@@ -328,7 +328,7 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
     if (s.analysis === "draft") {
       const pulls = ["+z", "-z", "+y", "-y", "+x", "-x"] as const;
       host.append(
-        sliderRow("Least draft", 0, 10, 0.5, s.draftAngle, (v) => settings.set("draftAngle", v), (v) => `${v}°`),
+        sliderRow("Least draft", 0, 10, 0.5, s.draftAngle, (v) => settings.set("draftAngle", v), (v) => fmtDeg(v)),
         el("div", "pop-note", "The mould opens along:"),
         ...pulls.map((p) => choiceRow(p.toUpperCase(), s.draftPull === p, () => (settings.set("draftPull", p), refresh()))),
         el("div", "pop-note", "Green: leans towards the way it opens by enough. Red: away from it by enough (the other half). Yellow: too near upright to come out."),
@@ -345,7 +345,7 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
     host.append(toggleRow("Overhang check", s.analysis === "overhang", (v) => (settings.set("analysis", v ? "overhang" : "none"), ui.refreshPopover())));
     if (s.analysis === "overhang") {
       host.append(
-        sliderRow("Prints without support up to", 20, 80, 1, s.overhangAngle, (v) => settings.set("overhangAngle", v), (v) => `${v}°`),
+        sliderRow("Prints without support up to", 20, 80, 1, s.overhangAngle, (v) => settings.set("overhangAngle", v), (v) => fmtDeg(v)),
         el("div", "pop-note", "Red: needs support, printed upright as it stands. Yellow: close to the limit. The angle is how far a face leans out from upright."),
       );
     }
