@@ -43,6 +43,10 @@ export const UPDATES: Update[] = [
       "A STEP file cut off part way is refused with a plain message, and an empty STL file says it has no triangles.",
       "Ctrl+1 to 7 show the standard views on a French keyboard too.",
       "A long sitting no longer slowly fills the page's memory: picking things and rebuilding the model let go of what they replaced.",
+      "Lines copied from a sketch onto a flat face with Project make shapes with the face's edges: a line across the face splits it in two, where it made no shape at all.",
+      "Split Body along a whole ellipse cuts the oval out exactly; a long thin one cut pieces that overlapped.",
+      "Split Body with sketch lines: a line that starts on another one (the stem of a T, or a corner drawn in two sketches) stops there instead of cutting a piece too many.",
+      "Project as Edge onto curved faces follows the curve closely: a logo on a curved lid comes out the right size and can be sunk in or raised with Thicken.",
     ],
   },
   {
