@@ -115,4 +115,31 @@ check("a clearance as big as the rod is refused in plain words", /clearance is m
 r = await after([...base, thread("tb", "bolt", { clearance: 0.2, starts: 2, left: true })]);
 check("two starts, left-hand, clearance 0.2: sound", !r.errors.length && health(B("bolt")).healthy, r.errors.join("; "));
 
+// A nut that sits a whole number of turns up the bolt (6 here, at z 3): its thread is made to go into the bolt's, its
+// ridges in the bolt's grooves. (Each thread started from its own face's end: the nut's ridges lay on the bolt's and
+// the two ran into each other all along.) A nut cut first and the bolt after go together the same way.
+{
+  const nut6 = block("nut", 24, 24, 8, [3, 3, 3]);
+  const pin6 = cylinder("pin", 4.25, 8, 15, 15, 3);
+  const base6 = [...bolt, ...nut6, ...pin6, bore];
+  const r6 = await after(base6);
+  const round6 = (body: string) => r6.r.bodies.find((b) => b.id === body)!.faces.find((f) => f.type === "CYLINDRE")!;
+  const thread6 = (id: string, body: string, extra: object = {}): Feature => {
+    const f = round6(body);
+    return { id, name: "Thread", type: "thread", face: { body, center: f.center, normal: f.normal, area: f.area }, pitch: 1.5, ...extra } as Feature;
+  };
+  for (const order of [["tb", "tn"], ["tn", "tb"]]) {
+    const ts = order.map((id) => thread6(id, id === "tb" ? "bolt" : "nut"));
+    let q = await after([...base6, ...ts]);
+    let ov = overlap(B("bolt"), B("nut"));
+    check(`nut 6 turns up, ${order[0] === "tb" ? "bolt" : "nut"} threaded first: the threads go together (nothing in common, touching)`, !q.errors.length && ov >= 0 && ov < 1e-3 && gap(B("bolt"), B("nut")) < 1e-3, `common ${ov.toFixed(3)} ${q.errors.join("; ")}`);
+    q = await after([...base6, ...ts.map((t) => ({ ...t, clearance: t.id === "tb" ? 0.2 : undefined }))]);
+    ov = overlap(B("bolt"), B("nut"));
+    const g = gap(B("bolt"), B("nut"));
+    check(`  the bolt with clearance 0.2: 0.1 off the nut at its nearest, nothing in common`, !q.errors.length && ov >= 0 && ov < 1e-3 && near(g, 0.1, 0.006), `gap ${g.toFixed(4)} common ${ov.toFixed(3)} ${q.errors.join("; ")}`);
+  }
+  const q = await after([...base6, { ...thread6("tb", "bolt"), gen: 5 } as Feature, { ...thread6("tn", "nut"), gen: 5 } as Feature]);
+  check("  steps saved before: built as they were (the nut's ridges on the bolt's)", !q.errors.length && overlap(B("bolt"), B("nut")) > 1, `common ${overlap(B("bolt"), B("nut")).toFixed(2)}`);
+}
+
 done();

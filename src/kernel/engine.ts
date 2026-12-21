@@ -4563,6 +4563,25 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // (With room made first, the body the step was given is not the one the thread was cut on: its grooves are
         // filled in the long way when a Subtract grows it.)
         const whole = !room && trueArea(face) > 2 * Math.PI * cy.r * (Math.max(...ts) - Math.min(...ts)) * (1 - 1e-4);
+        // Its turns start from a place fixed by its line alone - the point of the line nearest the origin, the line
+        // pointing the one way - half a pitch further along for a thread inside: a bolt and a nut on one line, of
+        // one pitch, then go together, the bolt's ridges in the nut's grooves. (Each was started from its own face's
+        // end: a bolt modelled in its nut came out with its ridges on the nut's, the two running into each other
+        // all along, and a print-in-place screw was fused to its nut.)
+        if (genOf(f) >= 6) {
+          const k = Math.abs(a[0]) > 1e-9 ? a[0] : Math.abs(a[1]) > 1e-9 ? a[1] : a[2];
+          const ax = k < 0 ? scale(a, -1) : a;
+          const c0 = sub(cy.c, scale(ax, dot(cy.c, ax)));
+          const tm = face.edges.flatMap((e) => [0, 0.25, 0.5, 0.75, 1].map((q) => dot(sub(e.pointAt(q).toTuple() as Vec3, c0), ax)));
+          const [m0, m1] = [Math.min(...tm), Math.max(...tm)];
+          const lead = f.pitch * threadStarts(f.starts);
+          const want = cy.s < 0 ? f.pitch / 2 : 0;
+          const anchor = want - lead * Math.ceil((want - m0) / lead);
+          const made = threadFace(body, face, f.pitch, !!f.left, { t0: m0, t1: m1, anchor, c: c0, a: ax }, used, threadStarts(f.starts));
+          threadsCut.set(f.id, { body: f.face.body, c: c0, a: ax, r: cy.r, inside: cy.s < 0, pitch: f.pitch, left: !!f.left, t0: m0, t1: m1, phase: used.phase, starts: threadStarts(f.starts), shift: anchor - m0, step: f.id, whole });
+          bodies.set(f.face.body, made);
+          return;
+        }
         const made = threadFace(body, face, f.pitch, !!f.left, undefined, used, threadStarts(f.starts));
         threadsCut.set(f.id, { body: f.face.body, c: cy.c, a, r: cy.r, inside: cy.s < 0, pitch: f.pitch, left: !!f.left, t0: Math.min(...ts), t1: Math.max(...ts), phase: used.phase, starts: threadStarts(f.starts), step: f.id, whole });
         bodies.set(f.face.body, made);
@@ -7560,7 +7579,8 @@ function threadMoved(t: ThreadCut, m: Affine): ThreadCut | null {
   const now = helixStart(norm(a), left);
   const angle = Math.atan2(dot(cross(was, now), a), dot(was, now));
   const lead = t.pitch * threadStarts(t.starts);
-  let shift = ((((left ? -1 : 1) * angle) / (2 * Math.PI)) * lead) % lead;
+  // (Plus its own shift: a thread made to go into another's starts its turns where that one's lie.)
+  let shift = ((((left ? -1 : 1) * angle) / (2 * Math.PI)) * lead + (t.shift ?? 0)) % lead;
   // (A lead or less back: the turns then start before the stretch, as they always do.)
   if (shift > 0) shift -= lead;
   return { ...t, c: applyAffine(m, t.c), a, left, shift };
