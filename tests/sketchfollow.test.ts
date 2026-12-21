@@ -155,5 +155,26 @@ const get = <K extends SketchEntity["kind"]>(es: SketchEntity[], id: string) => 
     }
   }
 }
+// ---- an ellipse's offset copy inwards, its ry driven by a variable: its rx stays as it is, and the copy follows it
+{
+  const XY = { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] };
+  const e: SketchEntity = { id: "a", kind: "ellipse", center: [0, 0], rx: 30, ry: 10, rotation: 0 };
+  const k = { ...offsetEntity(e, -3)!, id: "k" };
+  const make = (gen?: number) => ({ format: "super", version: 2, name: "t", units: "mm", variables: [{ name: "H", expr: "10 mm" }], views: [], hidden: [], pins: [], names: {}, features: [{ id: "S1", name: "Sketch 01", type: "sketch", ...(gen ? { gen } : {}), plane: XY, entities: [structuredClone(e), structuredClone(k)], constraints: [{ id: "d", type: "dim", curves: ["a"], prop: "ry", value: 10, expr: "H" }, { id: "pin", type: "fix", pts: [{ e: "a", p: "c" }], at: [0, 0] }, follow("a", "k", { offset: -3 })] }] }) as unknown as ProjectDoc;
+  const doc = make();
+  const ents = () => (doc.features[0] as SketchFeature).entities;
+  check("an ellipse 60 x 20 with a copy 3 in: as made, nothing said", !resolveDoc(doc).length);
+  doc.variables[0].expr = "15 mm";
+  let problems = resolveDoc(doc);
+  const A = get<"ellipse">(ents(), "a");
+  const want = offsetEntity(A, -3) as SketchEntity & { kind: "spline" };
+  const K = get<"spline">(ents(), "k");
+  check("its ry made 15 by a variable: rx stays 30", !problems.length && near(A.rx, 30) && near(A.ry, 15), `${A.rx} ${A.ry} ${problems.join()}`);
+  check("  and the copy is its offset 3 in", K.points.length === want.points.length && K.points.every((q, i) => pt(q, want.points[i])));
+  const old = make(5);
+  old.variables[0].expr = "15 mm";
+  resolveDoc(old);
+  check("a step saved before: solved as it was then (its rx moves)", !near(get<"ellipse">((old.features[0] as SketchFeature).entities, "a").rx, 30));
+}
 console.log(failed ? `${failed} failed` : "all passed");
 process.exit(failed ? 1 : 0);

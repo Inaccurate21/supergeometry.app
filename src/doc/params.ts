@@ -7,6 +7,7 @@ import { applyRepeats } from "../sketch/repeat";
 import { refill } from "../sketch/fill";
 import { collapsedCopies, sizeFromHeldCorner, solveFine } from "../sketch/constraints";
 import { evaluate, setUnits, setVariables } from "../units";
+import { genOf } from "./types";
 import type { Feature, ProjectDoc, SketchEntity } from "./types";
 
 /** Kind of value stored at a path (for units: lengths are mm, angles degrees). */
@@ -96,7 +97,14 @@ export function resolveDoc(doc: ProjectDoc): string[] {
       const held = new Set((f.refs ?? []).map((x) => x.id));
       // (Kept as saved when its constraints are met as earlier versions measured them: opening a project or building it
       // again does not change it. Edited in the sketch tool, it is solved exactly there.)
-      const r = solveFine(from, f.constraints, held.size ? { fixed: held, kept: true } : { kept: true });
+      // An offset copy follows its shape, never the other way: the shape is solved first without its copies, then the
+      // copies with the shapes held. (Solved at once, a size the copy did not pull on moved too: an ellipse's ry made
+      // 15 by a variable turned its rx of 30 into 30.9, as the least change shared out over the copy's many points.)
+      const offsets = genOf(f) >= 6 ? f.constraints.filter((c) => c.type === "follow" && c.how?.offset !== undefined && !c.how.mirror) : [];
+      const first = offsets.length ? solveFine(from, f.constraints.filter((c) => !offsets.includes(c)), held.size ? { fixed: held, kept: true } : { kept: true }) : null;
+      const shapes = new Set([...held, ...offsets.map((c) => c.curves![0])]);
+      const second = first?.ok ? solveFine(first.entities, f.constraints, { fixed: shapes, kept: true }) : null;
+      const r = second?.ok ? second : solveFine(from, f.constraints, held.size ? { fixed: held, kept: true } : { kept: true });
       // Can't all be met: the sketch stays as it was rather than being bent out of shape.
       // Met already (only rounding noise in the 14th digit): kept exactly as it
       // was - the noise changed the step, and every change anywhere (a colour,
