@@ -5,7 +5,7 @@
 // soundness.
 import { readFileSync, writeFileSync } from "node:fs";
 import { measureArea, type Face, type Shape3D } from "replicad";
-import { after, bodies, check, circle, done, health, near, rect, sketch, XY } from "./kit";
+import { after, bodies, check, circle, done, health, near, poly, rect, sketch, XY } from "./kit";
 import { measureVolume } from "../src/kernel/ocFree";
 import { arrangement, regionRef } from "../src/sketch/regions";
 import type { FaceRef, Feature, SketchEntity, Vec3 } from "../src/doc/types";
@@ -115,6 +115,22 @@ for (const h of [150, 320]) {
   check("... 120 tall, a step of version 5 and one of today: the same walls", !a.errors.length && !b.errors.length && Math.abs(a.v - b.v) < 1e-6 * a.v, [a.v, b.v]);
   const c = await shelled(320, 5);
   check("... 320 tall, a step of version 5: refused as it was", c.errors.length === 1, c.errors);
+}
+
+// A triangle lofted up to a circle, one side opened, 2 thick: only the sharp-cornered way makes that hollow, and with
+// it skipped where the corners fade out the body was refused. Today's step: built, the walls those of version 5.
+{
+  const tri = [poly("tt", [0, 1, 2].map((i) => [22 * Math.cos((2 * PI * i) / 3), 22 * Math.sin((2 * PI * i) / 3)] as [number, number]))], tc = [circle("tc", 0, 0, 12)];
+  const up = { origin: [0, 0, 40] as Vec3, xDir: [1, 0, 0] as Vec3, normal: [0, 0, 1] as Vec3 };
+  const lofted = [sketch("TS", XY(), tri), { id: "TP", name: "Plane", type: "plane", plane: up, offset: 40 } as Feature, sketch("TR", up, tc), { id: "T", name: "Loft", type: "loft", sections: [profileOf("TS", tri), profileOf("TR", tc)], ruled: false, mode: "new" } as Feature];
+  await after(lofted);
+  const sideOf = ref("T", body("T").faces.find((f) => f.geomType !== "PLANE")!);
+  const open = async (gen?: number) => {
+    const { errors } = await after([...lofted, { id: "TH", name: "Shell", type: "shell", body: "T", faces: [sideOf], thickness: 2, ...(gen === undefined ? {} : { gen }) } as Feature]);
+    return { errors, v: errors.length ? 0 : vol(body("T")) };
+  };
+  const [a, b] = [await open(5), await open()];
+  check("a triangle lofted to a circle, a side opened, shelled 2: built, the walls as version 5's", !a.errors.length && !b.errors.length && Math.abs(b.v / a.v - 1) < 0.005 && health(body("T"), "T").healthy, [a, b]);
 }
 
 if (process.argv[2]) writeFileSync(process.argv[2], JSON.stringify({ format: "super", version: 2, name: "Duct adapter", features: steps }));

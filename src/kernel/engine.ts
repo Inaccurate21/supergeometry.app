@@ -3648,6 +3648,8 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // part with rounds, a ribbed box with 1.2 walls - skips the last of those and carrying the body out, which never
       // made a sound one after that across some 400 shells tried; each took 4 s on the grip before the refusal.)
       const unsound: boolean[] = [];
+      let fadingNow: boolean | undefined;
+      const fading = () => (fadingNow ??= genOf(f) >= 6 && fadingCorner(body, kept));
       const stillTrying = () => genOf(f) < 5 || unsound.length < 3 || !unsound.every(Boolean);
       const ways: (() => Shape3D | null)[] = [
         () => {
@@ -3664,7 +3666,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // (Steps of generation 6 on: not where two kept faces meet at a corner that fades out along their edge - a
         // square lofted up to a circle, its corners sharp at the foot and smooth at the top. There the kernel never
         // hollowed the body this way and, at some heights, worked at it for minutes.)
-        () => (faces.length && !(genOf(f) >= 6 && fadingCorner(body, kept)) ? thickSolid(body, faces, t) : null),
+        () => (faces.length && !fading() ? thickSolid(body, faces, t) : null),
         () => {
           const made = shellByOffset(body, faces, t);
           plainBroken = !!made && genOf(f) >= 4 && !shapeValid(made) && !wallsStand(body, made, kept, t);
@@ -3693,6 +3695,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // (Not where the hollow made at the wall asked already reaches out through every opening: what failed there is
         // not this, and the try took over 10 s before the refusal.)
         () => (NEW1 && !plainOpened && stillTrying() ? shellByOffset(body, faces, t, false, true) : null),
+        // (...and there, the sharp-cornered way last of all: with a side of a triangle lofted up to a circle opened,
+        // only it made the hollow, and the body was refused once it was skipped.)
+        () => (faces.length && fading() ? thickSolid(body, faces, t) : null),
       ];
       let out: Shape3D | null = null;
       // (Hollow, but torn or broken: put right below, if nothing better comes -
