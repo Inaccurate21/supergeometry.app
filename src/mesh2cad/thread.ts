@@ -204,12 +204,15 @@ export function findThreads(m: Mesh, cancelled?: () => boolean): Thread[] {
       const n = m.normals[t];
       return Math.abs(dot(n, cross(a, c.rad)) + fit.h * dot(n, a)) / Math.max(c.rho, 1e-9);
     };
+    // (Not a face round the axis - a hole's countersink, a chamfer - that the screw's lead is too fine to tell apart
+    // from a flank: those the plain turn round the axis holds better.)
+    const round = (t: number) => Math.abs(dot(m.normals[t], cross(a, cyl(m.centers[t], o, a).rad))) / Math.max(cyl(m.centers[t], o, a).rho, 1e-9);
     const rs = [...all].map(resid).sort((x, y) => x - y);
     const tolE = Math.min(0.05, Math.max(0.004, 3 * rs[Math.floor(0.9 * (rs.length - 1))]));
     const flanks: number[] = [];
     for (let t = 0; t < nT; t++) {
       const na = Math.abs(dot(m.normals[t], a));
-      if (na > 0.2 && na < 0.95 && resid(t) < tolE) flanks.push(t);
+      if (na > 0.2 && na < 0.95 && resid(t) < tolE && resid(t) < round(t)) flanks.push(t);
     }
     if (flanks.length < 50) continue;
     // The flanks round this axis, in one run along it (gaps under a pitch and a half).
