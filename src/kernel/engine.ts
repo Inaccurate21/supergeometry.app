@@ -489,8 +489,8 @@ function keptBounds(s: Shape3D): number[][] {
 }
 
 /** Is a step as it was last rebuilt, and everything it read of the model then still what is there now? */
-/** The steps of each inserted project in this build, by the insert's mark (see FeatureBase.inserted). */
-let insertedSteps = new Map<string, Set<string>>();
+/** The insert's mark of each step of an inserted project in this build (see FeatureBase.inserted). */
+let insertedSteps = new Map<string, string>();
 /** The bodies a step names (its `body`, `bodies`, `target`, `tools`, at any depth). */
 function namedBodies(f: Feature): string[] {
   const named = new Set<string>();
@@ -507,9 +507,14 @@ function namedBodies(f: Feature): string[] {
 }
 /**
  * Whether a step of an inserted project goes by this body: one that project's own steps made (a step's bodies begin
- * with its id), or one the step names (the body a later change to the step gave it to work on).
+ * with its id), or one the step names (the body a later change to the step gave it to work on). (A project inserted
+ * into it before it was inserted here is its own too, marked `mark/...`: its steps cut through those parts' bodies
+ * when it was built alone, and did not once it was inserted.)
  */
-const insertSees = (mark: string, named: readonly string[], id: string): boolean => !!insertedSteps.get(mark)?.has(id.split(":")[0]) || named.includes(id);
+const insertSees = (mark: string, named: readonly string[], id: string): boolean => {
+  const of = insertedSteps.get(id.split(":")[0]);
+  return (of !== undefined && (of === mark || of.startsWith(`${mark}/`))) || named.includes(id);
+};
 
 function unchangedFor(was: CacheEntry, json: string, ctx: Ctx, off: string): boolean {
   if (was.json !== json || !was.reads || !was.delta || !was.input) return false;
@@ -1407,11 +1412,7 @@ let runFeatures: Feature[] = [];
 async function run(features: Feature[], saved = false) {
   runFeatures = features;
   insertedSteps = new Map();
-  for (const f of features) {
-    if (!f.inserted) continue;
-    if (!insertedSteps.has(f.inserted)) insertedSteps.set(f.inserted, new Set());
-    insertedSteps.get(f.inserted)!.add(f.id);
-  }
+  for (const f of features) if (f.inserted) insertedSteps.set(f.id, f.inserted);
   stepsNow = new Set(features.map((f) => f.id));
   fileSteps = new Set(features.filter((f) => f.type === "import").map((f) => f.id));
   // The threads of this build only: filled in step by step, below.

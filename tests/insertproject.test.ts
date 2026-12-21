@@ -149,4 +149,21 @@ check("this project's own body is in no inserted folder", !mine.folders!.slice(1
   r = await after(taller);
   check("this project's body made taller: the inserted parts are as they were, the body is the new size", !r.errors.length && Math.abs(volume(bodies().get("slab")) - 9600) < 1e-6 && Math.abs(volume(bodies().get(plate)) - plateAlone) < 1e-6, { ran: rebuildStats?.ran, slab: volume(bodies().get("slab")) });
 }
+// A project that had another project inserted in it, inserted in turn: its own steps still work on that part's bodies,
+// as they did when it was built alone (its hole went through the inner part's block).
+{
+  const { volume } = await import("./kit");
+  const inner = empty("inner");
+  inner.features = block("ib", 40, 20, 10);
+  const outer = empty("outer");
+  insertProjectInto(outer, inner, "inner.super", newId);
+  const s = sketch("oh-s", XY(10), [circle("c", 10, 10, 3)]);
+  outer.features.push(s, extrude("oh", s, -10, "cut"));
+  await after(outer.features);
+  const alone = volume(bodies().get(outer.features[1].id));
+  const host = empty("host");
+  const o = insertProjectInto(host, outer, "outer.super", newId);
+  const r = await after(host.features);
+  check("a project with a project inserted in it, inserted again: its hole still goes through that part", !r.errors.length && Math.abs(alone - (8000 - Math.PI * 90)) < 0.5 && Math.abs(volume(bodies().get(o.steps[1])) - alone) < 1e-6, { alone, now: volume(bodies().get(o.steps[1])) });
+}
 done();
