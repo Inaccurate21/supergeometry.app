@@ -113,8 +113,11 @@ function assemblyOrder(recs: Map<number, { type: string; args: string }>, solids
   const roots = of("PRODUCT_DEFINITION").map((r) => r.id).filter((id) => !used.has(id));
   const out: number[] = [];
   let mixed = false;
+  // (A part used twice in a part used twice, and so on, doubles at each level: a damaged file that went round so
+  // would not end. Past a great many, the file's order.)
+  let visits = 0;
   const walk = (pd: number, depth: number) => {
-    if (depth > 64) return;
+    if (depth > 64 || ++visits > 100000) return (mixed = true);
     const kids = uses.filter((u) => u.to[0] === pd);
     const own = ownSolids(pd);
     if (kids.length && own.length) mixed = true;

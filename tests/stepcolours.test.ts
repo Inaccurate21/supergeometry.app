@@ -168,5 +168,10 @@ check("colours written with exponents (1.E+000)", ex[0] === "#0000ff" && ex[1] =
     const want = places.map(([k]) => (k ? "125 #0000ff" : "1000 #ff0000"));
     check(`an assembly of a red and a blue part placed ${places.map(([k]) => (k ? "blue" : "red")).join(", ")}: each body its part's colour`, !errors.length && got.sort().join() === want.sort().join(), `${got.join(" | ")} ${errors.join("; ")}`);
   }
+  // A part used twice in a part used twice, forty levels deep (a damaged file): read at once, in the file's order.
+  const deep = Array.from({ length: 41 }, (_, i) => `#${i + 1}=PRODUCT_DEFINITION('design','',#900,#901);`).join("\n") + "\n" + Array.from({ length: 40 }, (_, i) => `#${100 + 2 * i}=NEXT_ASSEMBLY_USAGE_OCCURRENCE('a','','',#${i + 1},#${i + 2},$);\n#${101 + 2 * i}=NEXT_ASSEMBLY_USAGE_OCCURRENCE('b','','',#${i + 1},#${i + 2},$);`).join("\n") + "\n" + realsAs("1.", "0.", "0.").replace(/#10\b/g, "#500");
+  const t0 = performance.now();
+  const one = stepColours(deep);
+  check("a part used twice at each of forty levels: its colours read at once", performance.now() - t0 < 2000 && one.length === 1 && one[0] === "#ff0000", `${Math.round(performance.now() - t0)} ms, ${one.length}`);
 }
 done();
