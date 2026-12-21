@@ -12,7 +12,7 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
   - [x] poz. 109 – „Pokaż zmienne” zapamiętywane
   - [x] poz. 158 – format stopni (minuty) WSZĘDZIE, gdzie pokazywane są kąty
   - [x] poz. 244 – sprężyna naciągowa: zamknięte zaczepy + test poprawności bryły
-  - [ ] poz. 252 – radełkowanie krzyżowe Ø 30 / skok 1,2: obejście błędu jądra + jasny komunikat
+  - [x] poz. 252 – radełkowanie krzyżowe Ø 30 / skok 1,2: obejście błędu jądra + jasny komunikat
   - [x] poz. 223 – profil ramy „Angle” po polsku „Kątownik”
   - [x] S Pen – przycisk boczny przy dłoni na ekranie (ACTION_POINTER_DOWN) – od razu nowe APK
   - [x] poz. 133 – samo zaznaczanie nie zmienia szkicu (bez „Rectangle to lines”)

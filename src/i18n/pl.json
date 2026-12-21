@@ -8611,5 +8611,6 @@
  "2D Line and Polyline: Close is offered right after the third click. The list of typed commands no longer covers the question's buttons.": "2D Linia i Polilinia: Zamknij jest dostępne zaraz po trzecim kliknięciu. Lista wpisanych poleceń nie zasłania już przycisków pytania.",
  "A rectangle whose sides are lines keeps its typed width and height when its corners are rounded.": "Prostokąt z boków-linii zachowuje wpisaną szerokość i wysokość po zaokrągleniu narożników.",
  "Mesh to Solid finds the thread in a nut again.": "Siatka na bryłę znów znajduje gwint w nakrętce.",
- "A sprocket's chain stays one body.": "Łańcuch zębatki zostaje jedną bryłą."
+ "A sprocket's chain stays one body.": "Łańcuch zębatki zostaje jedną bryłą.",
+ "A diamond knurl is made at sizes that broke the geometry engine (Ø 30 at a pitch of 1.2) or came out straight (Ø 20 at 2.25 and 2.5).": "Radełkowanie krzyżowe powstaje przy rozmiarach, które wywracały silnik geometrii (Ø 30 przy skoku 1,2) albo dawały radełko proste (Ø 20 przy 2,25 i 2,5)."
 }

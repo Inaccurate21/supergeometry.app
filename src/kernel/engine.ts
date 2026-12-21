@@ -5435,18 +5435,22 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         if ((f.pattern ?? "diamond") === "straight") part = prism(outline, 0, L);
         else {
           // Diamond: two knurls twisted opposite ways (30° to the axis), where both are.
-          const twist = (sign: number) => {
-            const total = Math.min(Math.PI * 0.9, (L * Math.tan(Math.PI / 6)) / (D / 2)) * sign;
+          // (The second one runs a little past both ends, turning on as it goes: with their ends on the same planes -
+          // and their outlines one on the other at the bottom - some sizes, Ø 30 at a pitch of 1.2, broke the engine,
+          // and at 2.25 and 2.5 on Ø 20 they met only along a seam.)
+          const twist = (sign: number, ext = 0) => {
+            const rate = (Math.min(Math.PI * 0.9, (L * Math.tan(Math.PI / 6)) / (D / 2)) * sign) / L;
+            const total = rate * (L + 2 * ext);
             const steps = Math.max(2, Math.ceil(Math.abs(total) / 0.12));
             const wires = Array.from({ length: steps + 1 }, (_, i) => {
-              const a = (total * i) / steps;
-              const z = (L * i) / steps;
+              const z = -ext + ((L + 2 * ext) * i) / steps;
+              const a = rate * z;
               return makePolygon(outline.map(([u, v]) => P(u * Math.cos(a) - v * Math.sin(a), u * Math.sin(a) + v * Math.cos(a), z))).outerWire();
             });
             return loft(wires, { ruled: true }) as Shape3D;
           };
           try {
-            part = fuzzyBoolean("common", twist(1), twist(-1)) as Shape3D;
+            part = fuzzyBoolean("common", twist(1), twist(-1, Math.min(0.5, L / 10))) as Shape3D;
             // (A sliver is no knurl either: at some pitches - 2.25 and 2.5 mm on Ø 20 - the two twisted knurls came
             // out meeting only along a seam, a body of next to no volume, and it was kept without a word.)
             if (!part || !part.faces.length || Math.abs(measureVolume(part)) < 0.5 * Math.PI * (D / 2 - depth) ** 2 * L) throw new Error("empty");

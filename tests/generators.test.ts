@@ -38,8 +38,16 @@ const gen = (extra: Record<string, unknown>) => ({ id: "G", name: "G", type: "ge
   for (const pitch of [2.25, 2.5]) {
     const r = await after([gen({ kind: "knurl", diameter: 20, length: 15, pitch, depth: 0.5, pattern: "diamond" })], "G");
     const notes = (r.r.notes ?? []).map((n) => n.message).join(" ");
-    check(`diamond knurl at pitch ${pitch}: a real part (straight), and said`, !r.err && volume(r.body) > Math.PI * 9.5 ** 2 * 15 * 0.9 && /could not be made/.test(notes), [r.err, volume(r.body), notes]);
+    check(`diamond knurl at pitch ${pitch}: a real part (straight, and said - or diamond)`, !r.err && volume(r.body) > Math.PI * 9.5 ** 2 * 15 * 0.9 && (/could not be made/.test(notes) || r.body.faces.length > 100), [r.err, volume(r.body), notes]);
   }
+}
+{
+  // Ø 30 at a pitch of 1.2: the diamond knurl is made, a little less than the plain round and more than its roots.
+  // (It broke the geometry engine: the two twisted knurls had their ends on the same planes.)
+  const r = await after([gen({ kind: "knurl", diameter: 30, length: 15, pitch: 1.2, depth: 0.5, pattern: "diamond" })], "G");
+  const notes = (r.r.notes ?? []).map((n) => n.message).join(" ");
+  const v = volume(r.body);
+  check("diamond knurl Ø 30, pitch 1.2: made as a diamond", !r.err && !/could not be made/.test(notes) && v > Math.PI * 14.5 ** 2 * 15 && v < Math.PI * 15 ** 2 * 15 && r.body.faces.length > 100, [r.err, v, notes, r.body?.faces.length]);
 }
 {
   const r = await after([gen({ kind: "pulley", teeth: 20, width: 6, flanges: true, bore: 5, teeth2: 40, centres: 60, belt: true })], "G");

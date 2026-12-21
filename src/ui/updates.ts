@@ -38,6 +38,7 @@ export const UPDATES: Update[] = [
       "A rectangle whose sides are lines keeps its typed width and height when its corners are rounded.",
       "Mesh to Solid finds the thread in a nut again.",
       "A sprocket's chain stays one body.",
+      "A diamond knurl is made at sizes that broke the geometry engine (Ø 30 at a pitch of 1.2) or came out straight (Ø 20 at 2.25 and 2.5).",
     ],
   },
   {
