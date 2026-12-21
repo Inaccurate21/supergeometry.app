@@ -95,4 +95,83 @@ check("colours written with exponents (1.E+000)", ex[0] === "#0000ff" && ex[1] =
     check(`dark colours written and read back exactly (${time} file)`, got.join() === want.join(), got.join(" "));
   }
 }
+{
+  // An assembly as other programs write one: a red 10 mm brick and a blue 5 mm one, each a part of its own, placed
+  // by the assembly (the red one twice). Each body takes its own part's colour, whatever order the parts are listed
+  // in. (The colours went by the order the solids are listed: the second red brick came in blue, and parts placed in
+  // another order swapped colours.)
+  const assembly = (places: [number, number][]) => {
+    const recs: string[] = [];
+    const add = (s: string) => (recs.push(s), `#${recs.length}`);
+    const pt = (p: number[]) => add(`CARTESIAN_POINT('',(${p.map((x) => x.toFixed(1)).join(",")}))`);
+    const dir = (p: number[]) => add(`DIRECTION('',(${p.map((x) => x.toFixed(1)).join(",")}))`);
+    const ax = (o: number[], z = [0, 0, 1], x = [1, 0, 0]) => add(`AXIS2_PLACEMENT_3D('',${pt(o)},${dir(z)},${dir(x)})`);
+    const ac = add("APPLICATION_CONTEXT('automotive_design')");
+    const mm = add("( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) )");
+    const rad = add("( NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.) )");
+    const sr = add("( NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT() )");
+    const unc = add(`UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-07),${mm},'distance_accuracy_value','')`);
+    const ctx = add(`( GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((${unc})) GLOBAL_UNIT_ASSIGNED_CONTEXT((${mm},${rad},${sr})) REPRESENTATION_CONTEXT('','') )`);
+    const product = (name: string) => {
+      const pc = add(`PRODUCT_CONTEXT('',${ac},'mechanical')`);
+      const p = add(`PRODUCT('${name}','${name}','',(${pc}))`);
+      const pd = add(`PRODUCT_DEFINITION('design','',${add(`PRODUCT_DEFINITION_FORMATION('','',${p})`)},${add(`PRODUCT_DEFINITION_CONTEXT('part definition',${ac},'design')`)})`);
+      return { pd, pds: add(`PRODUCT_DEFINITION_SHAPE('','',${pd})`) };
+    };
+    const top = product("Assembly");
+    const parts = ([[10, [1, 0, 0]], [5, [0, 0, 1]]] as [number, number[]][]).map(([s, rgb], k) => {
+      const P = [0, 1].flatMap((z) => [0, 1].flatMap((y) => [0, 1].map((x) => [x * s, y * s, z * s])));
+      const vs = P.map((p) => add(`VERTEX_POINT('',${pt(p)})`));
+      const edges = new Map<string, string>();
+      const edge = (a: number, b: number) => {
+        const [i, j] = [Math.min(a, b), Math.max(a, b)];
+        if (!edges.has(`${i},${j}`)) {
+          const d = P[j].map((x, c) => (x - P[i][c]) / s);
+          edges.set(`${i},${j}`, add(`EDGE_CURVE('',${vs[i]},${vs[j]},${add(`LINE('',${pt(P[i])},${add(`VECTOR('',${dir(d)},${s.toFixed(1)})`)})`)},.T.)`));
+        }
+        return add(`ORIENTED_EDGE('',*,*,${edges.get(`${i},${j}`)},${a < b ? ".T." : ".F."})`);
+      };
+      const sides: [number[], number[], number[]][] = [[[0, 2, 3, 1], [0, 0, -1], [1, 0, 0]], [[4, 5, 7, 6], [0, 0, 1], [1, 0, 0]], [[0, 1, 5, 4], [0, -1, 0], [1, 0, 0]], [[2, 6, 7, 3], [0, 1, 0], [1, 0, 0]], [[0, 4, 6, 2], [-1, 0, 0], [0, 1, 0]], [[1, 3, 7, 5], [1, 0, 0], [0, 1, 0]]];
+      const faces = sides.map(([loop, n, x]) => {
+        const el = add(`EDGE_LOOP('',(${loop.map((v, i) => edge(v, loop[(i + 1) % 4])).join(",")}))`);
+        return add(`ADVANCED_FACE('',(${add(`FACE_OUTER_BOUND('',${el},.T.)`)}),${add(`PLANE('',${ax(P[loop[0]], n, x)})`)},.T.)`);
+      });
+      const solid = add(`MANIFOLD_SOLID_BREP('',${add(`CLOSED_SHELL('',(${faces.join(",")}))`)})`);
+      const { pd, pds } = product(`P${k}`);
+      const o = ax([0, 0, 0]);
+      const rep = add(`ADVANCED_BREP_SHAPE_REPRESENTATION('',(${o},${solid}),${ctx})`);
+      add(`SHAPE_DEFINITION_REPRESENTATION(${pds},${rep})`);
+      const style = add(`PRESENTATION_STYLE_ASSIGNMENT((${add(`SURFACE_STYLE_USAGE(.BOTH.,${add(`SURFACE_SIDE_STYLE('',(${add(`SURFACE_STYLE_FILL_AREA(${add(`FILL_AREA_STYLE('',(${add(`FILL_AREA_STYLE_COLOUR('',${add(`COLOUR_RGB('',${rgb.map((c) => c.toFixed(1)).join(",")})`)})`)}))`)})`)}))`)})`)}))`);
+      add(`MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',(${add(`STYLED_ITEM('',(${style}),${solid})`)}),${ctx})`);
+      return { pd, rep, o };
+    });
+    const axes = places.map(([, x]) => ax([x, 0, 0]));
+    const topRep = add(`SHAPE_REPRESENTATION('',(${ax([0, 0, 0])},${axes.join(",")}),${ctx})`);
+    add(`SHAPE_DEFINITION_REPRESENTATION(${top.pds},${topRep})`);
+    places.forEach(([k], i) => {
+      const use = add(`NEXT_ASSEMBLY_USAGE_OCCURRENCE('${i}','','',${top.pd},${parts[k].pd},$)`);
+      const rr = add(`( REPRESENTATION_RELATIONSHIP('','',${parts[k].rep},${topRep}) REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(${add(`ITEM_DEFINED_TRANSFORMATION('','',${parts[k].o},${axes[i]})`)}) SHAPE_REPRESENTATION_RELATIONSHIP() )`);
+      add(`CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(${rr},${add(`PRODUCT_DEFINITION_SHAPE('','',${use})`)})`);
+    });
+    return `ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('a.stp','',(''),(''),'','','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\nENDSEC;\nDATA;\n${recs.map((r, i) => `#${i + 1}=${r};`).join("\n")}\nENDSEC;\nEND-ISO-10303-21;\n`;
+  };
+  for (const places of [[[0, 0], [0, 50], [1, 100]], [[1, 100], [0, 0]]] as [number, number][][]) {
+    const text = assembly(places);
+    const read = stepColours(text);
+    const step = { id: "asm", name: "a.stp", type: "import", format: "step", fileName: "a.stp", data: Buffer.from(text).toString("base64"), apart: true } as unknown as Feature;
+    const { errors } = await after([step]);
+    // Each body's colour (by the order of the colours read) against its size: 1000 mm³ red, 125 mm³ blue.
+    const got = [...bodies().entries()].map(([id, s]) => {
+      const i = id === "asm" ? 0 : Number(id.split(":")[1]);
+      return `${Math.round(volume(s))} ${read[i]}`;
+    });
+    const want = places.map(([k]) => (k ? "125 #0000ff" : "1000 #ff0000"));
+    check(`an assembly of a red and a blue part placed ${places.map(([k]) => (k ? "blue" : "red")).join(", ")}: each body its part's colour`, !errors.length && got.sort().join() === want.sort().join(), `${got.join(" | ")} ${errors.join("; ")}`);
+  }
+  // A part used twice in a part used twice, forty levels deep (a damaged file): read at once, in the file's order.
+  const deep = Array.from({ length: 41 }, (_, i) => `#${i + 1}=PRODUCT_DEFINITION('design','',#900,#901);`).join("\n") + "\n" + Array.from({ length: 40 }, (_, i) => `#${100 + 2 * i}=NEXT_ASSEMBLY_USAGE_OCCURRENCE('a','','',#${i + 1},#${i + 2},$);\n#${101 + 2 * i}=NEXT_ASSEMBLY_USAGE_OCCURRENCE('b','','',#${i + 1},#${i + 2},$);`).join("\n") + "\n" + realsAs("1.", "0.", "0.").replace(/#10\b/g, "#500");
+  const t0 = performance.now();
+  const one = stepColours(deep);
+  check("a part used twice at each of forty levels: its colours read at once", performance.now() - t0 < 2000 && one.length === 1 && one[0] === "#ff0000", `${Math.round(performance.now() - t0)} ms, ${one.length}`);
+}
 done();

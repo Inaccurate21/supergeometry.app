@@ -7,6 +7,7 @@
 import { settings } from "../settings";
 import { loadedBuild } from "./update";
 import { PACKAGE } from "./package";
+import { threadsAsked, threadsToUse } from "../kernel/cores";
 
 type Paint = (state: string) => void;
 
@@ -64,6 +65,7 @@ export class Offline {
     }
     if (settings.value.offline) {
       settings.set("offline", false);
+      this.repaint();
       await this.remove();
       this.repaint();
       this.toast("Offline mode off: the app loads from the site again.");
@@ -74,6 +76,7 @@ export class Offline {
       return;
     }
     settings.set("offline", true);
+    this.repaint();
     // Ask the browser not to clear the stored files when space runs low.
     void navigator.storage?.persist?.().catch(() => false);
     this.toast("Downloading the app for offline use (about 25 MB)...");
@@ -104,7 +107,8 @@ export class Offline {
       const done = new Promise<boolean>((r) => this.waiters.push(r));
       this.progress = "0%";
       this.repaint();
-      worker.postMessage({ type: "download", fresh, keep: loadedBuild() });
+      // (Only the engine file this device runs is kept: each is some 23 MB.)
+      worker.postMessage({ type: "download", fresh, keep: loadedBuild(), skip: threadsToUse(threadsAsked()) > 1 ? "replicad_single" : "replicad_multi" });
       return await done;
     } catch {
       this.progress = "";

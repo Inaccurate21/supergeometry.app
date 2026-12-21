@@ -487,6 +487,19 @@ const pickB = () => h.pick([{ kind: "body", body: "B" }]);
   check("Top by its number key: flat until turned, then in perspective", top.ortho && top.flat && !turned, { top, turned });
   check("1 after Front: the default view, in perspective", !cam.ortho, cam.ortho);
 }
+// Ctrl + a digit-row key on a French keyboard, where the key types ' without Shift: still the view of that number.
+// AltGr (Ctrl and Alt at once) with it types a sign and changes no view.
+{
+  const views: number[] = [];
+  const was = app.viewByNumber;
+  app.viewByNumber = (n: number) => views.push(n);
+  press("'", { code: "Digit4", ctrlKey: true });
+  press("4", { code: "Digit4", ctrlKey: true, shiftKey: true });
+  press("{", { code: "Digit4", ctrlKey: true, altKey: true });
+  press("é", { code: "Digit2", altKey: true });
+  app.viewByNumber = was;
+  check("Ctrl+4 by the key's place on a French keyboard: Top; AltGr+4 nothing", views.join() === "4,4,2", views);
+}
 // Ctrl+S with the cursor in a size box saves the project (it went to the browser's Save Page window). Ctrl+F there is
 // left to the browser.
 {

@@ -425,6 +425,21 @@ export class MeasureTool implements Tool {
           // (The mesh's figures stay.)
         });
     }
+    // Two bodies picked whose boxes overlap: how much they have in common, asked of the engine once for the two meshes.
+    const two = this.items.map((x) => ("sel" in x ? x.sel : null));
+    const [s0, s1] = two;
+    if (two.length === 2 && s0?.kind === "body" && s1?.kind === "body") {
+      const [b0, b1] = [this.app.view.body(s0.body), this.app.view.body(s1.body)];
+      if (b0 && b1 && wantCommon(b0, b1))
+        void this.app.kernel
+          .common(this.app.store.doc.features, s0.body, s1.body)
+          .then((v) => {
+            if (this.app.view.body(s0.body)?.positions === b0.positions && this.app.view.body(s1.body)?.positions === b1.positions && setCommon(b0, b1, v) && this.card) this.render();
+          })
+          .catch(() => {
+            // (Nothing more is said.)
+          });
+    }
   }
 }
 
@@ -483,6 +498,10 @@ export class Measurer {
     // (A face with no triangles, a curve with no points: no nearest distance, only their centres'.)
     const m = m0 && Number.isFinite(m0.d) && m0.p && m0.q ? m0 : null;
     if (m) out.push({ name: "Distance", value: lenText(m.d), at: mid(m.p, m.q), a: m.p, b: m.q });
+    // Two bodies that run into each other: that they overlap, and by how much (the engine's figure, once it came).
+    const [ba, bb] = [sa, sb].map((s) => (s?.kind === "body" ? this.ctx.view.body(s.body) : undefined));
+    const common = ba && bb ? commonOf(ba, bb) : undefined;
+    if (common !== undefined && common > 0) out.push({ name: "Overlap · volume in common", value: fmtVolume(common), at: m ? mid(m.p, m.q) : mid(a.anchor, b.anchor) });
     if (!m || dist(a.anchor, b.anchor) - m.d > 1e-6) out.push({ name: "Distance (centres)", value: lenText(dist(a.anchor, b.anchor)), at: mid(a.anchor, b.anchor), a: a.anchor, b: b.anchor });
     if (a.dir && b.dir) out.push(angleRow(this.ctx.view, a, b, sa, sb));
     if (this.deltas) {
@@ -947,6 +966,9 @@ interface MeshWork {
   /** The same measured on the solid, once the engine has said (asked: it has been asked). */
   exact?: { min: number[]; max: number[]; volume: number };
   asked?: boolean;
+  /** Kept for two bodies' meshes (the first's positions, the second's): how much they have in common, once the engine has said. */
+  common?: number;
+  commonAsked?: boolean;
 }
 const work = new WeakMap<object, WeakMap<object, MeshWork>>();
 function workOf(a: object, b: object): MeshWork {
@@ -1055,6 +1077,29 @@ export function setExactSizes(b: BodyMesh, got: { volume: number | null; box: [V
   w.exact = { min: [...min], max: [...max], volume };
   return true;
 }
+
+/**
+ * Should the engine be asked how much two picked bodies have in common? Only when their boxes overlap (two apart
+ * are measured as quickly as before), and once for each two meshes: true the first time only.
+ */
+export function wantCommon(a: BodyMesh, b: BodyMesh): boolean {
+  if (a.positions === b.positions) return false;
+  const [p, q] = [bodySizes(a), bodySizes(b)];
+  if ([0, 1, 2].some((i) => p.max[i] <= q.min[i] || q.max[i] <= p.min[i])) return false;
+  const w = workOf(a.positions, b.positions);
+  if (w.commonAsked || workOf(b.positions, a.positions).commonAsked) return false;
+  return (w.commonAsked = true);
+}
+
+/** The engine's figure for how much two bodies have in common: shown from now on. True if it is new. */
+export function setCommon(a: BodyMesh, b: BodyMesh, volume: number | null): boolean {
+  const w = workOf(a.positions, b.positions);
+  if (w.common !== undefined || volume === null || !Number.isFinite(volume)) return false;
+  w.common = volume;
+  return true;
+}
+
+const commonOf = (a: BodyMesh, b: BodyMesh): number | undefined => work.get(a.positions)?.get(b.positions)?.common ?? work.get(b.positions)?.get(a.positions)?.common;
 
 /** A body's box and volume, worked out once for its mesh (or as the engine measured them on the solid). */
 function bodySizes(b: BodyMesh): { min: number[]; max: number[]; volume: number } {

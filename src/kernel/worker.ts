@@ -1,10 +1,11 @@
 /// <reference lib="webworker" />
 // Web Worker entry: loads OpenCascade and serves engine.ts over postMessage.
 
-import opencascade from "replicad-opencascadejs";
-import wasmUrl from "replicad-opencascadejs/wasm?url";
+// (Only the files' addresses: the engine that is used is the one that is fetched.)
+import oneUrl from "replicad-opencascadejs/wasm?url";
 import { setOC } from "replicad";
-import { askStop, bodyHealth, bodyInterference, bodyProperties, bodySizes, projectViews, query, errorText, exportBodies, KernelFault, rebuildBegins, rebuildEnds, regenerate, resetKernel, setOnStep, Stopped, withFreshKernel } from "./engine";
+import { threadsToUse } from "./cores";
+import { askStop, bodyHealth, bodyInterference, bodyProperties, bodySizes, commonVolume, projectViews, query, errorText, exportBodies, KernelFault, rebuildBegins, rebuildEnds, regenerate, resetKernel, setOnStep, Stopped, withFreshKernel } from "./engine";
 import { keepVersionsWithin } from "./pastVersions";
 import type { BodyMesh, Envelope, Request, Response } from "./protocol";
 import { kernelStackTakenKB } from "./kernelErrors";
@@ -22,9 +23,55 @@ const FRESH_ENGINE_MB = 1200;
 let builds = 0;
 
 /** OpenCascade loaded afresh (at the start, and after it broke down: its memory can't be trusted then). */
+let threads = threadsToUse();
+/** The threads the loaded engine started (it starts as many as it is told the device has cores): stopped when another engine is loaded. */
+let helpers: Worker[] = [];
+const PlainWorker = self.Worker;
+
+async function loadOne(): Promise<void> {
+  const { default: opencascade } = await import("replicad-opencascadejs");
+  oc = await opencascade({ locateFile: () => oneUrl });
+}
+
+async function loadMany(): Promise<void> {
+  for (const w of helpers) w.terminate();
+  helpers = [];
+  const mine: Worker[] = [];
+  const told = Object.getOwnPropertyDescriptor(navigator, "hardwareConcurrency");
+  try {
+    Object.defineProperty(navigator, "hardwareConcurrency", { value: threads, configurable: true });
+    (self as { Worker: unknown }).Worker = class extends PlainWorker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        mine.push(this);
+      }
+    };
+    // (This fork's own build of the engine - with the extra classes the mesh tools need - has no build on several
+    // threads: the engine stays on one. The page is not isolated either, so threadsToUse says one anyway.)
+    throw new Error("This build of the engine runs on one thread");
+  } catch (e) {
+    for (const w of mine) w.terminate();
+    throw e;
+  } finally {
+    (self as { Worker: unknown }).Worker = PlainWorker;
+    // (The engine goes on asking how many cores there are, to share its work out: it is told the same number.)
+    if (!helpers.length && told) Object.defineProperty(navigator, "hardwareConcurrency", told);
+    else if (!helpers.length) delete (navigator as { hardwareConcurrency?: number }).hardwareConcurrency;
+  }
+}
+
 async function load(): Promise<void> {
-  oc = await opencascade({ locateFile: () => wasmUrl });
+  if (threads > 1) {
+    try {
+      await loadMany();
+    } catch (e) {
+      console.warn("The engine on several threads did not start; using one thread.", e);
+      threads = 1;
+    }
+  }
+  if (threads <= 1) await loadOne();
   setOC(oc as never);
+  console.info(`Geometry engine: ${threads > 1 ? threads + " threads" : "one thread"}`);
   // Everything is new to the page again.
   sent = new Set();
   builds = 0;
@@ -49,6 +96,7 @@ async function handle(e: MessageEvent<Envelope<Request>>): Promise<void> {
   try {
     switch (msg.type) {
       case "init":
+        if (msg.threads !== undefined) threads = threadsToUse(msg.threads);
         await load();
         reply({ type: "ready" });
         break;
@@ -98,6 +146,9 @@ async function handle(e: MessageEvent<Envelope<Request>>): Promise<void> {
         break;
       case "sizes":
         reply({ type: "sizes", sizes: await withFreshKernel(load, () => bodySizes(msg.features, msg.body)) });
+        break;
+      case "common":
+        reply({ type: "common", volume: await withFreshKernel(load, () => commonVolume(msg.features, msg.a, msg.b)) });
         break;
       case "health":
         reply({ type: "health", bodies: await withFreshKernel(load, () => bodyHealth(msg.features)) });

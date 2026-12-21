@@ -637,7 +637,22 @@ export class FreeformTool implements Tool {
     };
     // (What it did, for History: with the step.)
     const log = this.log.length ? { log: structuredClone(this.log) } : {};
-    if (this.keep.edit) store.update(this.keep.edit, { patch, ...log, ...(exprs ? { exprs: own(store.find(this.keep.edit)?.exprs, "patch.") } : {}) } as Partial<FreeformEditFeature>);
+    if (this.keep.edit) {
+      const id = this.keep.edit;
+      const before = store.find<FreeformEditFeature>(id)?.patch.cage?.verts;
+      // An earlier edit opened again from History: the edits after it were made on its cage as it was, and each keeps
+      // its whole cage - they get the same change (the change was lost without a word: the last edit's cage was the
+      // shape). One whose points are others (faces added or taken away) keeps its own shape: said so.
+      store.commit((d) => {
+        const i = d.features.findIndex((f) => f.id === id);
+        if (i < 0) return;
+        d.features[i] = { ...d.features[i], patch, ...log, ...(exprs ? { exprs: own(store.find(id)?.exprs, "patch.") } : {}) } as FreeformEditFeature;
+        if (before && patch.cage) carryChange(d.features, id, before, patch.cage.verts);
+      });
+      const at = store.features.findIndex((f) => f.id === id);
+      const later = store.features.slice(at + 1).find((l) => l.type === "freeformEdit" && l.target === target && !l.rolledBack && l.patch.cage && l.patch.cage.verts.length !== patch.cage?.verts.length);
+      if (later && before && patch.cage && JSON.stringify(before) !== JSON.stringify(patch.cage.verts)) this.app.ui.toast(`${later.name} after it has other points (faces added or taken away): it keeps the shape it made, so this change shows only up to it`);
+    }
     else if (this.keep.inPlace) store.update(target, { ...patch, ...log, ...(exprs ? { exprs: own(store.find(target)?.exprs, "") } : {}) } as Partial<FreeformFeature>);
     else store.add({ ...store.newIdentity("freeformEdit"), type: "freeformEdit", target, patch, ...log, ...(exprs && Object.keys(exprs).length ? { exprs: own(undefined, "patch.") } : {}) });
   }

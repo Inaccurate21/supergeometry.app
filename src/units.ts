@@ -32,6 +32,18 @@ const known = new Map<string, number>();
 export const RESERVED = /^(mm|cm|m|in|ft|deg|pi|sqrt|abs|sin|cos|tan|asin|acos|atan|floor|ceil|round|min|max)$/i;
 
 /**
+ * Why a variable can't be called `name`, or null: it can. (A name that is a unit, M or mm, was refused with words
+ * about letters and digits, which it had.)
+ */
+export function nameRefusal(name: string): string | null {
+  if (!/^[a-z_][a-z0-9_]*$/i.test(name)) return "Names use letters, digits and _ (not starting with a digit)";
+  if (!RESERVED.test(name)) return null;
+  const unit = ({ mm: "millimetres", cm: "centimetres", m: "metres", in: "inches", ft: "feet", deg: "degrees" } as Record<string, string>)[name.toLowerCase()];
+  if (unit) return `${name} reads as a unit (${unit}): pick another name, like ${name}1 or ${name}_size`;
+  return `${name} reads as ${name.toLowerCase() === "pi" ? "the number pi" : `the function ${name.toLowerCase()}`}: pick another name, like ${name}1`;
+}
+
+/**
  * A variable's value as shown: "220 mm" is just "220" when mm is the unit in
  * use (it goes without saying). Formulas are shown as they are.
  */
@@ -63,7 +75,8 @@ export function toDisplay(mm: number): number {
 
 export function trim(v: number, digits = 3): string {
   const p = Math.pow(10, digits);
-  return String(Math.round(v * p) / p);
+  // (Rounded as written, not as the conversion left it: 3/16 in came out of the mm as 0.18749999 and read 0.187.)
+  return String(Math.round(Number((v * p).toPrecision(15))) / p);
 }
 
 /**

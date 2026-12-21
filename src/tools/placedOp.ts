@@ -123,6 +123,40 @@ export abstract class PlacedOp<F extends Feature & OnFace> extends FeatureOp<F> 
     return sub(p, scale(this.out, dot(sub(p, this.on), this.out)));
   }
 
+  /** How wide the face is at its narrowest, across it (a rod's end: its diameter). 0: not known. */
+  protected faceWidth(): number {
+    const face = this.placed.face;
+    const body = this.app.view.body(face.body);
+    const i = faceIndexOf(this.app, face);
+    if (!body || i === null || !body.positions || !body.faceGroups) return 0;
+    const u = norm(Math.abs(this.out[2]) < 0.9 ? cross(this.out, [0, 0, 1]) : cross(this.out, [1, 0, 0]));
+    const v = cross(this.out, u);
+    const pts: [number, number][] = [];
+    for (const g of body.faceGroups) {
+      if (g.face !== i) continue;
+      for (let k = g.start; k < g.start + g.count; k++) {
+        const j = 3 * body.indices[k];
+        const p: Vec3 = [body.positions[j], body.positions[j + 1], body.positions[j + 2]];
+        pts.push([dot(p, u), dot(p, v)]);
+      }
+    }
+    if (!pts.length) return 0;
+    let least = Infinity;
+    for (let a = 0; a < 180; a += 5) {
+      const c = Math.cos((a * Math.PI) / 180);
+      const s = Math.sin((a * Math.PI) / 180);
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (const [x, y] of pts) {
+        const t = x * c + y * s;
+        if (t < lo) lo = t;
+        if (t > hi) hi = t;
+      }
+      least = Math.min(least, hi - lo);
+    }
+    return least;
+  }
+
   // ------------------------------------------------------------ where it is
 
   /** The two straight edges nearest a point that do not run the same way (the nearest first). */

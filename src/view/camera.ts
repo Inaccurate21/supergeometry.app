@@ -21,6 +21,11 @@ export class CameraController {
   animate = true;
   /** A chosen point to orbit around (else the view turns about its target). Zoom to fit clears it. */
   pivot: Vector3 | null = null;
+  /**
+   * Where the view turned about before flying. Flying carries the view's own centre along with the eye; once it is
+   * over the view turns about this again, until the view is fitted, moved over or set to a standard one.
+   */
+  private home: Vector3 | null = null;
   private aspect = 1;
   private animation: { from: ViewState; to: ViewState; t0: number; ms: number } | null = null;
 
@@ -52,7 +57,8 @@ export class CameraController {
    */
   flatForNow = false;
   flatUntilTurned(): void {
-    if (this.ortho && !this.flatForNow) return;
+    // (Flying: kept in perspective. Flat, the eye went forward and nothing on screen changed.)
+    if (this.flying || (this.ortho && !this.flatForNow)) return;
     this.flatForNow = true;
     this.setOrtho(true);
   }
@@ -63,10 +69,48 @@ export class CameraController {
     this.ortho = false;
   }
 
+  /** Flying: the eye moves freely and a turn looks about from where it is, not round the model. */
+  flying = false;
+  /** Flying: where a turn asked for by hand goes, to be made smoothly over the next frames (else it is made at once). */
+  lookSink: ((dxPx: number, dyPx: number) => void) | null = null;
+  fly(on: boolean): void {
+    this.animation = null;
+    if (on && !this.flying) this.home = this.home ?? this.target.clone();
+    // (A side view seen flat for now: flown in perspective. Flat, the eye went forward and nothing on screen changed.)
+    if (on) this.endFlat();
+    this.flying = on;
+    this.update();
+  }
+
+  /** Flying: the eye moved by `by` (mm, in the world), looking the same way. */
+  move(by: Vector3): void {
+    this.animation = null;
+    this.target.add(by);
+    this.update();
+  }
+
+  /** Flying: look about from where the eye is (the pointer moved right looks right, moved down looks down). */
+  look(dxPx: number, dyPx: number): void {
+    this.animation = null;
+    this.endFlat();
+    if (this.roll) {
+      const r = Math.atan2(Math.sin(this.roll), Math.cos(this.roll));
+      this.roll = Math.abs(r) < 0.02 ? 0 : r * 0.7;
+    }
+    const eye = this.camera.position.clone();
+    this.azimuth -= dxPx * 0.004;
+    this.elevation = MathUtils.clamp(this.elevation + dyPx * 0.004, -Math.PI / 2 + 1e-3, Math.PI / 2 - 1e-3);
+    const ce = Math.cos(this.elevation);
+    this.target.copy(eye).addScaledVector(new Vector3(ce * Math.cos(this.azimuth), ce * Math.sin(this.azimuth), Math.sin(this.elevation)), -this.distance);
+    this.update();
+  }
+
   orbit(dxPx: number, dyPx: number): void {
+    if (this.flying) return this.lookSink ? this.lookSink(dxPx, dyPx) : this.look(dxPx, dyPx);
     this.animation = null;
     // (Where the turning centre is on screen, to keep it there.)
-    const at = this.pivot ? this.pivot.clone().applyMatrix4(this.camera.matrixWorldInverse) : null;
+    const pivot = this.pivot ?? this.home;
+    const at = pivot ? pivot.clone().applyMatrix4(this.camera.matrixWorldInverse) : null;
     this.endFlat();
     // A rolled view (by hand, by the view cube's arrows, to face a tilted plane) comes level again as it is turned:
     // over its first moves, not at a jump.
@@ -78,21 +122,21 @@ export class CameraController {
     const el0 = this.elevation;
     this.azimuth -= dxPx * 0.006;
     this.elevation = MathUtils.clamp(this.elevation + dyPx * 0.006, -Math.PI / 2 + 1e-4, Math.PI / 2 - 1e-4);
-    if (this.pivot) {
+    if (pivot) {
       // Turn the target about the pivot the same way the view turned, so the
       // pivot stays put on screen: first about Z (azimuth), then about the
       // view's sideways axis (elevation).
       const right0 = new Vector3(-Math.sin(az0), Math.cos(az0), 0);
       const qEl = new Quaternion().setFromAxisAngle(right0, -(this.elevation - el0));
       const qAz = new Quaternion().setFromAxisAngle(UP, this.azimuth - az0);
-      const rel = this.target.clone().sub(this.pivot).applyQuaternion(qEl).applyQuaternion(qAz);
-      this.target.copy(this.pivot).add(rel);
+      const rel = this.target.clone().sub(pivot).applyQuaternion(qEl).applyQuaternion(qAz);
+      this.target.copy(pivot).add(rel);
     }
     this.update();
     // A rolled view coming level turns about the middle of the screen: the turning centre went round it, the model
     // swinging away from under the finger. It is moved back sideways to where it was on screen (its depth is the same).
-    if (at && this.pivot) {
-      const now = this.pivot.clone().applyMatrix4(this.camera.matrixWorldInverse);
+    if (at && pivot) {
+      const now = pivot.clone().applyMatrix4(this.camera.matrixWorldInverse);
       const right = new Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0);
       const up = new Vector3().setFromMatrixColumn(this.camera.matrixWorld, 1);
       this.target.addScaledVector(right, now.x - at.x).addScaledVector(up, now.y - at.y);
@@ -103,6 +147,7 @@ export class CameraController {
   /** Pan so the scene follows the pointer. */
   pan(dxPx: number, dyPx: number, viewportHeight: number): void {
     this.animation = null;
+    if (!this.flying) this.home = null;
     const worldPerPx = this.worldPerPixel(viewportHeight);
     const right = new Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0);
     const up = new Vector3().setFromMatrixColumn(this.camera.matrixWorld, 1);
@@ -149,6 +194,8 @@ export class CameraController {
    * that should point right on screen, e.g. a sketch plane's x axis.
    */
   lookAlong(normal: Vec3, xDir?: Vec3, target?: Vec3): void {
+    // (A standard view turns about its own middle: the centre from before Fly is let go.)
+    this.home = null;
     const n = new Vector3(...normal).normalize();
     const to = this.aim();
     if (target) to.target = new Vector3(...target);
@@ -202,6 +249,7 @@ export class CameraController {
 
   iso(): void {
     this.endFlat();
+    this.home = null;
     this.go({ ...this.aim(), azimuth: MathUtils.degToRad(-60), elevation: MathUtils.degToRad(30), roll: 0 });
   }
 
@@ -214,6 +262,7 @@ export class CameraController {
   /** Frame `box` in the free part of the screen; `noZoomIn`: only move over (and out if it must), never closer. */
   fit(box: Box3, animate = true, free: Insets = NO_INSETS, noZoomIn = false): void {
     this.pivot = null;
+    this.home = null;
     const finite = (v: Vector3) => Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
     if (box.isEmpty() || !finite(box.min) || !finite(box.max)) box = new Box3(new Vector3(-50, -50, 0), new Vector3(50, 50, 20));
     const center = box.getCenter(new Vector3());
@@ -341,6 +390,7 @@ export class CameraController {
     // perspective at the next change to the model, turned or not.) Orthographic chosen in Settings stays so.
     if (v.ortho) this.flatUntilTurned();
     else this.endFlat();
+    this.home = null;
     this.go({ target: new Vector3(...v.target), distance: v.distance, azimuth: v.azimuth, elevation: v.elevation, roll: Number.isFinite(v.roll) ? v.roll! : 0 });
   }
 

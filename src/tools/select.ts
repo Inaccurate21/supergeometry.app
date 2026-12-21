@@ -334,6 +334,12 @@ export class SelectTool implements Tool {
     // the bore's seam, which Extrude can't take.
     const wants = this.pending?.accepts;
     if (!forced && hit?.kind === "vertex" && wants && !wants.includes("vertex") && (wants.includes("edge") || wants.includes("face") || wants.includes("profile"))) hit = this.app.view.pick(p.x, p.y, { edgeTolPx: p.tol, vertices: false }) ?? hit;
+    // Waiting for a face and not an edge (Lip's rim, Shell's open faces): the face under the finger, not the edge a
+    // finger's width away. (A box's rim 1.5 wide gave its edge at every tap, and the tool went on waiting.)
+    if (!forced && (hit?.kind === "edge" || hit?.kind === "vertex") && wants && wants.includes("face") && !wants.includes("edge") && !wants.includes(hit.kind)) {
+      const under = this.app.view.pick(p.x, p.y, { edgeTolPx: 0, edges: false, vertices: false });
+      if (under?.kind === "face") hit = under;
+    }
     // Faces of several bodies in the same place (a bolt flush with the flange
     // it cuts): which one, from a list by the pointer.
     if (!forced && hit?.kind === "face" && count < 2 && !this.app.view.selectThrough) {
@@ -816,6 +822,18 @@ export class SelectTool implements Tool {
    * for one takes it - Repair Body sat on "select body" while the pod was
    * picked in the list. False when nothing waits for it.
    */
+  /**
+   * Pattern or Mirror started with nothing picked, then a face tapped: what the face's own Pattern or Mirror does (a
+   * hole or a feature on the body repeated in it). False when the face is not one of those: the whole body is used.
+   */
+  patternFromFace(kind: "linear" | "circular" | "mirror"): boolean {
+    if (!this.picks.length || this.picks[0].kind !== "face") return false;
+    const it = this.faceActions().find((x) => x.id === (kind === "linear" ? "patl" : kind === "circular" ? "patc" : "mirror"));
+    if (!it?.sub || it.disabled || !it.run) return false;
+    it.run();
+    return true;
+  }
+
   pickFromList(s: Sel): boolean {
     if (!this.pending || !this.pending.accepts.includes(s.kind)) return false;
     const run = this.pending.run;

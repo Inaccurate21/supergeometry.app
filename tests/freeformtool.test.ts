@@ -504,4 +504,47 @@ function pullArrow(A: App, i: number, px: number) {
   }
 }
 
+// ------------------------------------------------------------------ an earlier edit opened again from History
+
+{
+  // A freeform box; Edit Freeform 01 lifts the top points 5, Edit Freeform 02 pushes a side face out 3. Edit Freeform
+  // 01 is opened again from History (the whole edit) and its top lifted 5 more, the tick. The shape shows it: Edit
+  // Freeform 02 keeps the cage it was made on, so it gets the same change. (Only Edit Freeform 01 took it, and Edit
+  // Freeform 02's cage, as it was, was the shape: the change was lost without a word.)
+  const A = makeApp([{ id: "F", name: "F", type: "freeform", cage: boxCage([30, 30, 30], 2) }]);
+  await A.build();
+  const edit = async (keep: string | undefined, pickTest: (m: number[]) => boolean, arrow: number, d: number) => {
+    const feature = editedStep(A.store.features, "F", keep) as any;
+    A.open(new FreeformTool(A.app, keep ? { feature, keep: { edit: keep } } : { feature }));
+    const t: any = A.tool;
+    t.picks = t.cage.faces.flatMap((f: number[], i: number) => (pickTest(mid(t.cage, f)) ? [{ kind: "face", f: i }] : []));
+    t.selectionChanged();
+    pullArrow(A, arrow, 30);
+    A.typeBox(d);
+    A.log.panel.onDone();
+    await A.settle();
+  };
+  await edit(undefined, (m) => m[2] > 29.9, 2, 5);
+  const e1 = A.store.features.at(-1)!.id;
+  await edit(undefined, (m) => m[0] > 14.9, 0, 3);
+  const top0 = (await A.build()).bodies[0].faces.length && Math.max(...Array.from((A.result as any).bodies[0].positions as Float32Array).filter((_, i) => i % 3 === 2));
+  await edit(e1, (m) => m[2] > 34.9, 2, 5);
+  const r: any = await A.build();
+  const top1 = Math.max(...Array.from(r.bodies[0].positions as Float32Array).filter((_, i) => i % 3 === 2));
+  const right = Math.max(...Array.from(r.bodies[0].positions as Float32Array).filter((_, i) => i % 3 === 0));
+  check("Edit Freeform 01 opened again and its top lifted 5 more: the shape after Edit Freeform 02 is 5 higher, 02's push kept", Math.abs(top1 - top0 - 5) < 1e-3 && Math.abs(right - 18) < 1e-3 && !r.errors.length, { top0, top1, right, errors: r.errors });
+  // A later edit with other points (an inset adds some): it keeps its own shape, and the tick says so.
+  A.open(new FreeformTool(A.app, { feature: editedStep(A.store.features, "F") as any }));
+  const t: any = A.tool;
+  t.picks = t.cage.faces.flatMap((f: number[], i: number) => (mid(t.cage, f)[0] < -14.9 ? [{ kind: "face", f: i }] : []));
+  t.selectionChanged();
+  A.items().find((i) => i.label === "Inset").onClick();
+  A.click(5, 5);
+  A.log.panel.onDone();
+  await A.settle();
+  const n = A.log.toasts.length;
+  await edit(e1, (m) => m[2] > 39.9, 2, -5);
+  check("... an edit after it with other points (an inset): the tick says the change shows only up to it", A.log.toasts.slice(n).some((x) => /keeps the shape it made/.test(x)), A.log.toasts.slice(n));
+}
+
 done();

@@ -156,6 +156,8 @@ export const icons = {
   measure: svg('<path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/>'),
   magnet: svg('<path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4z"/>'),
   ruler: svg('<path d="M4 20V4"/><path d="M4 7h4M4 11h6M4 15h4M4 19h6"/><path d="M14 4h6M17 4v16M14 20h6"/>'),
+  // Fly: a paper dart, flying up to the right.
+  fly: svg('<path d="M21 3L3 10.5l7 3.5 3.5 7z"/><path d="M21 3L10 14"/>'),
   views: svg('<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/>'),
   display: svg('<path d="M12 3l9 5-9 5-9-5z" fill="currentColor" fill-opacity=".25"/><path d="M3 13l9 5 9-5"/>'),
   // A headset seen from the front: two lenses joined over the nose.

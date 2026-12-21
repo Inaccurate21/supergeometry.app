@@ -496,7 +496,8 @@ export class ExtrudeOp extends FeatureOp<ExtrudeFeature> {
     this.frame = sourceFrame(this.app, this.feature.source);
     this.app.setSelection(regs.map((r) => ({ kind: "profile" as const, sketch: src.sketch, region: r.index })));
     this.app.ui.toast(`${regs.length} shapes`);
-    this.onDraftChanged();
+    this.update();
+    this.setHint();
   }
 
   protected ready(): boolean {
@@ -5095,6 +5096,8 @@ export class ThickenOp extends FeatureOp<ThickenFeature> {
  * typing 0.35 over the standard 0.5.
  */
 let lastThread: { r: number; hole: boolean; pitch: number; left?: boolean } | null = null;
+/** The clearance typed last, for the next thread: a jar and its lid get the same without typing it twice. */
+let lastThreadRoom = 0;
 
 export class ThreadOp extends FeatureOp<ThreadFeature> {
   readonly id = "thread";
@@ -5103,7 +5106,7 @@ export class ThreadOp extends FeatureOp<ThreadFeature> {
 
   constructor(app: AppContext, face: FaceRef, round: { r: number; hole: boolean }, existing?: ThreadFeature) {
     const same = lastThread && Math.abs(lastThread.r - round.r) < 1e-6 && lastThread.hole === round.hole ? lastThread : null;
-    super(app, { ...app.store.newIdentity("thread"), type: "thread", face, pitch: same?.pitch ?? defaultPitch(round.r * 2, round.hole), round, ...(same?.left ? { left: true } : {}) }, existing);
+    super(app, { ...app.store.newIdentity("thread"), type: "thread", face, pitch: same?.pitch ?? defaultPitch(round.r * 2, round.hole), round, ...(same?.left ? { left: true } : {}), ...(lastThreadRoom > 0 ? { clearance: lastThreadRoom } : {}) }, existing);
     this.round = existing?.round ?? round;
   }
 
@@ -5126,6 +5129,8 @@ export class ThreadOp extends FeatureOp<ThreadFeature> {
   }
 
   protected hint(): string {
+    const room = this.feature.clearance ?? 0;
+    if (room > 0) return `${this.label()}, ${this.round.hole ? "bored out" : "turned down"} by ${fmtLen(room)} first so a printed part turns on it.`;
     return this.round.hole
       ? `${this.label()}. The thread is cut into the wall of the hole.`
       : `${this.label()}. A smaller pitch makes a finer thread.`;
@@ -5140,6 +5145,8 @@ export class ThreadOp extends FeatureOp<ThreadFeature> {
       // How many threads side by side: 1 is a bolt's; 2 to 4, a jar lid's - on in half a turn or a quarter, the
       // crests still a pitch apart.
       { type: "number", label: "Starts", value: this.feature.starts ?? 1, kind: "int", min: 1, onInput: (v) => ((this.feature.starts = v > 1 ? Math.min(8, Math.round(v)) : undefined), this.render(), this.update()) },
+      // Room for a printed fit: the thread that much smaller all round (a hole's bigger).
+      this.num("Clearance", "clearance", "length", { min: 0, onInput: (v) => this.setRoom(v) }),
       { type: "toggle", label: "Left-hand", value: !!this.feature.left, onChange: (v) => ((this.feature.left = v || undefined), this.remember(), this.render(), this.update()) },
       // Only drawn: the face left plain (quick to build, light to print), the thread kept for the drawing's note.
       { type: "toggle", label: "Cosmetic (drawn only)", value: !!this.feature.cosmetic, onChange: (v) => ((this.feature.cosmetic = v || undefined), this.render(), this.update()) },
@@ -5158,6 +5165,11 @@ export class ThreadOp extends FeatureOp<ThreadFeature> {
       this.setExpr("pitch", null);
     } else delete this.feature.spec;
     this.remember();
+  }
+
+  private setRoom(v: number): void {
+    this.feature.clearance = v > 0 ? v : undefined;
+    lastThreadRoom = v > 0 ? v : 0;
     this.render();
     this.update();
   }

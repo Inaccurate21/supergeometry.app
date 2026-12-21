@@ -148,4 +148,43 @@ for (const [name, t] of [["cut short", mm.slice(0, Math.floor(mm.length * 0.6))]
   }
   check("49 rings side by side, a pin cut through them: as quick as before and the same body", ms[1] < 2 * ms[0] + 200 && near(vols[0], vols[1], 1e-6), `${ms.map(Math.round).join(" / ")} ms, ${vols.join(" / ")}`);
 }
+
+// ---- a file of triangles only (a tessellated solid, as the newer STEP allows): read as a mesh is, a solid of the
+// box's size. (It came in as one damaged face that could not be drawn.)
+{
+  const P = [0, 1].flatMap((z) => [0, 1].flatMap((y) => [0, 1].map((x) => [x * 10, y * 20, z * 30])));
+  const T = [[0, 2, 3], [0, 3, 1], [4, 5, 7], [4, 7, 6], [0, 1, 5], [0, 5, 4], [1, 3, 7], [1, 7, 5], [3, 2, 6], [3, 6, 7], [2, 0, 4], [2, 4, 6]];
+  const tess = (kind: string) => `ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION((''),'2;1');
+FILE_NAME('mesh.stp','',(''),(''),'','','');
+FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }'));
+ENDSEC;
+DATA;
+#1=APPLICATION_CONTEXT('ap242_managed_model_based_3d_engineering');
+#2=PRODUCT_CONTEXT('',#1,'mechanical');
+#3=PRODUCT('Mesh','Mesh','',(#2));
+#4=PRODUCT_DEFINITION_FORMATION('','',#3);
+#5=PRODUCT_DEFINITION_CONTEXT('part definition',#1,'design');
+#6=PRODUCT_DEFINITION('design','',#4,#5);
+#7=PRODUCT_DEFINITION_SHAPE('','',#6);
+#8=( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) );
+#9=( NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.) );
+#10=( NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT() );
+#11=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-07),#8,'distance_accuracy_value','');
+#12=( GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#11)) GLOBAL_UNIT_ASSIGNED_CONTEXT((#8,#9,#10)) REPRESENTATION_CONTEXT('','') );
+#13=COORDINATES_LIST('',8,(${P.map((p) => `(${p.map((x) => x.toFixed(1)).join(",")})`).join(",")}));
+#14=TRIANGULATED_FACE('',#13,8,(),$,(),(${T.map((t) => `(${t.map((i) => i + 1).join(",")})`).join(",")}));
+#15=${kind}('',(#14),$);
+#16=TESSELLATED_SHAPE_REPRESENTATION('',(#15),#12);
+#17=SHAPE_DEFINITION_REPRESENTATION(#7,#16);
+ENDSEC;
+END-ISO-10303-21;
+`;
+  for (const kind of ["TESSELLATED_SOLID", "TESSELLATED_SHELL"]) {
+    const r = await after([put(tess(kind), "M")], "M");
+    const h = r.body && health(r.body as Shape3D);
+    check(`a STEP file of triangles only (${kind}): one sound solid of 10 x 20 x 30`, !r.errors.length && bodies().size === 1 && !!h?.healthy && near(volume(r.body), 6000, 1e-6), `${volume(r.body)} ${h?.healthy} ${r.errors.join("; ")}`);
+  }
+}
 done();

@@ -353,7 +353,15 @@ export function faceOfRef(faces: readonly { center: Vec3; normal: Vec3; area?: n
       });
       return near ? (near as { i: number }).i : null;
     }
-    const same = ref.curve ? pool.filter((i) => faces[i].curve === ref.curve) : [];
+    let same = ref.curve ? pool.filter((i) => faces[i].curve === ref.curve) : [];
+    // (None from that very piece of curve: one from another piece of the same curve, or the other caps. None of those
+    // either: the curve was deleted, and its face with it. A hinge on a hole drawn in a leaf's sketch, the hole then
+    // deleted, went onto the leaf's side face and swung round that.)
+    if (ref.curve && !same.length) {
+      const base = ref.curve.split(":")[0];
+      same = pool.filter((i) => faces[i].curve?.split(":")[0] === base);
+      if (!same.length && pool.some((i) => faces[i].curve !== undefined)) return null;
+    }
     if (same.length === 1) return same[0];
     if (same.length) pool = same;
   }

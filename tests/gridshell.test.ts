@@ -8,10 +8,14 @@
 // "repaired" a sixth too light. Where it can't be built, it says so.
 import { block, circle, cylinder, done, extrude, poly, rect, sketch, XY, XZ } from "./kit";
 import { arrangement, regionRef } from "../src/sketch/regions";
-import { build, edgeRefs, faceRef, near, say } from "./grid";
-import { after, bodies } from "./kit";
+import { build as buildNow, edgeRefs, faceRef, near, say } from "./grid";
+import { after as afterNow, bodies } from "./kit";
 import { makeBox, measureArea, measureVolume } from "replicad";
 import type { Feature, SketchEntity } from "../src/doc/types";
+// Its steps are built as steps made before a body's separate pieces became bodies of their own: what is measured
+// here is one body, pieces and all (tests/apartbodies.test.ts has the pieces as bodies).
+const build = ((fs: any, ...rest: any[]) => (buildNow as any)(fs.map((f: any) => (typeof f.gen === "number" ? f : { ...f, gen: 8 })), ...rest)) as typeof buildNow;
+const after = ((fs: any, ...rest: any[]) => (afterNow as any)(fs.map((f: any) => (typeof f.gen === "number" ? f : { ...f, gen: 8 })), ...rest)) as typeof afterNow;
 
 const shell = (body: string, faces: any[], thickness: number): Feature => ({ id: "S", name: "S", type: "shell", body, faces, thickness }) as Feature;
 const told = (g: Awaited<ReturnType<typeof build>>, body = "A") => `${g.errors.join(" | ")} ${g.unsound} got ${g.vol[body]?.toFixed(2)}`;

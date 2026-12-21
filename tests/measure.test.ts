@@ -20,7 +20,7 @@ const viewOf = async (fs: any[]) => {
   const by = new Map<string, any>(r.bodies.map((b: any) => [b.id, b]));
   return { by, view: { body: (id: string) => by.get(id), vertexOf: () => null } as any };
 };
-const value = (rows: { name: string; value: string }[], name: RegExp) => parseFloat(rows.find((x) => name.test(x.name))?.value ?? "NaN");
+const value = (rows: { name: string; value: string }[], name: RegExp) => parseFloat((rows.find((x) => name.test(x.name))?.value ?? "NaN").replace(/^(R|Ø) /, ""));
 const near = (a: number, b: number, tol = 1e-3) => Math.abs(a - b) < tol;
 
 {
@@ -316,5 +316,53 @@ const near = (a: number, b: number, tol = 1e-3) => Math.abs(a - b) < tol;
   check("a 0.3 mm gap: 0.0003 m, 0.000984 ft, 0.0118 in, 0.3 mm (it said 0 m and 0.001 ft)", JSON.stringify(got) === JSON.stringify(["0.0003 m", "0.000984 ft", "0.0118 in", "0.3 mm"]), got);
   const { view: v2 } = await viewOf([...block("A", 10, 10, 10), ...block("B", 10, 10, 10, [10, 0, 0])]);
   check("... two blocks that touch: 0 mm", measureRows(v2, [{ kind: "body", body: "A" }, { kind: "body", body: "B" }] as any, false).find((x) => x.name === "Distance")?.value === "0 mm");
+}
+// A ball's, a cone's or a ring's face tapped showed only its area. Now its radius as well (a cone: both ends' radii and
+// its half angle), in the project's units.
+{
+  const { setUnits } = await import("../src/units");
+  const { XZ, poly, profile } = await import("./kit");
+  const rev = (id: string, es: any[]) => [sketch(`${id}-s`, XZ(0), es), { id, name: id, type: "revolve", source: profile(`${id}-s`, es), axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, angle: 360, mode: "new" } as any];
+  const ballEs = [{ id: "bl", kind: "line", a: [0, -7], b: [0, 7] }, { id: "ba", kind: "arc", a: [0, 7], m: [7, 0], b: [0, -7] }];
+  const { by, view } = await viewOf([
+    ...rev("cone", [poly("cp", [[0, 0], [10, 0], [4, 6], [0, 6]])]),
+    ...rev("ring", [circle("rc", 20, 10, 3)]),
+    ...rev("ball", ballEs),
+  ]);
+  const rowsOf = (id: string, type: string) => {
+    const i = by.get(id).faces.findIndex((f: any) => f.type === type);
+    return i < 0 ? [] : measureRows(view, [{ kind: "face", body: id, face: i }] as any, false);
+  };
+  const cone = rowsOf("cone", "CONE");
+  check("a cone's face: radius 4 at the small end, 10 at the big end, half angle 45 degrees", near(value(cone, /^Radius · small/), 4) && near(value(cone, /^Radius · big/), 10) && near(value(cone, /^Half angle/), 45), cone.map((r) => `${r.name} ${r.value}`));
+  const ring = rowsOf("ring", "TORUS");
+  check("a ring's face: the round's radius 3", near(value(ring, /^Radius/), 3) && /^R /.test(ring.find((r) => /^Radius/.test(r.name))?.value ?? ""), ring.map((r) => `${r.name} ${r.value}`));
+  const ball = rowsOf("ball", "SPHERE");
+  check("a ball's face: radius 7", near(value(ball, /^Radius/), 7), ball.map((r) => `${r.name} ${r.value}`));
+  setUnits("in");
+  const inch = rowsOf("cone", "CONE");
+  setUnits("mm");
+  check("... in an inch project: the cone's big end 0.394 in", /R 0\.394 in/.test(inch.find((r) => /^Radius · big/.test(r.name))?.value ?? ""), inch.map((r) => `${r.name} ${r.value}`));
+}
+// Two bodies that run into each other showed 0 mm apart and nothing else. Now the engine is asked how much they have
+// in common (only when their boxes overlap, once for the two meshes), and Measure says they overlap and by how much.
+{
+  const { commonVolume } = await import("../src/kernel/engine");
+  const { wantCommon, setCommon } = await import("../src/tools/measure");
+  const fs = [...block("A", 10, 10, 10), ...block("B", 10, 10, 10, [5, 5, 0]), ...block("C", 10, 10, 10, [10, 0, 0]), ...block("D", 10, 10, 10, [40, 0, 0])];
+  const { by, view } = await viewOf(fs);
+  const pair = (x: string, y: string) => [{ kind: "body", body: x }, { kind: "body", body: y }] as any;
+  const v = await commonVolume(fs as any, "A", "B");
+  check("two 10 mm cubes, one moved 5 and 5 along: 250 mm³ in common", v !== null && near(v, 250, 1e-6), v);
+  check("... two that only touch: 0 in common", near((await commonVolume(fs as any, "A", "C")) ?? NaN, 0, 1e-9));
+  check("... asked once for the two meshes, and not for two whose boxes are apart", wantCommon(by.get("A"), by.get("B")) && !wantCommon(by.get("A"), by.get("B")) && !wantCommon(by.get("B"), by.get("A")) && !wantCommon(by.get("A"), by.get("D")));
+  const before = measureRows(view, pair("A", "B"), false);
+  setCommon(by.get("A"), by.get("B"), v);
+  const rows = measureRows(view, pair("B", "A"), false);
+  const ov = rows.find((r) => /^Overlap/.test(r.name));
+  check("... said once the engine has answered (either way round): they overlap by 250 mm³", !before.some((r) => /^Overlap/.test(r.name)) && !!ov && /^250 mm³$/.test(ov.value), rows.map((r) => `${r.name} ${r.value}`));
+  wantCommon(by.get("A"), by.get("C"));
+  setCommon(by.get("A"), by.get("C"), 0);
+  check("... two that only touch: no overlap said", !measureRows(view, pair("A", "C"), false).some((r) => /^Overlap/.test(r.name)));
 }
 done();

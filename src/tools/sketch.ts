@@ -3,10 +3,10 @@ import { QuickActions } from "./quickActions";
 import { isTouchDevice } from "../device";
 import { simplifyStroke } from "../sketch/freehand";
 import { Box3, BufferGeometry, DoubleSide, Line, LineBasicMaterial, LineDashedMaterial, Mesh, MeshBasicMaterial, Points, PointsMaterial, ShapeUtils, Vector2, Vector3 } from "three";
-import type { EdgeLink, EdgeRef, ExtrudeSource, FaceRef, Feature, OutlineOffset, PlaneDef, PointRef, SketchConstraint, SketchEntity, SketchFeature, SketchFill, SketchRedo, SketchRef, SketchRepeat, Vec2, Vec3 } from "../doc/types";
+import type { EdgeLink, EdgeRef, ExtrudeSource, FaceRef, Feature, OutlineOffset, PlaneDef, PointRef, SketchConstraint, SketchEntity, SketchFeature, SketchFill, SketchRedo, SketchRef, SketchRepeat, SketchText, Vec2, Vec3 } from "../doc/types";
 import { genOf } from "../doc/types";
 import { add as add3, dot, GROUND, niceStep as niceStepOf, originOnPlane, patternSpacing, planeY, roundSig, scale as scale3, startSize, sub as sub3, toPlane, toWorld } from "../geom";
-import { addForUser, addStrict, constraintError, constraintName, copiedConstraints, cornersRenamed, definedCurves, LINKED, lockedCentres, measureConstraint, pointOf, pointsOf, refsOf, lengthFromHeldEnd, setValueStrict, sizeStrict, sizeOf as sizeOfFn, solve, swapLineEnds, touchingEnds, withLeads } from "../sketch/constraints";
+import { addForUser, addStrict, constraintError, constraintName, copiedConstraints, cornersRenamed, definedCurves, LINKED, lockedCentres, measureConstraint, pointOf, pointsOf, refsOf, lengthFromHeldEnd, setValueStrict, sizeStrict, sizeOf as sizeOfFn, solve, swapLineEnds, touchingEnds, withLeads, collapsedByBend, collapsedCopies, sizeFromHeldCorner } from "../sketch/constraints";
 import { el, isExpression } from "../ui/ui";
 import { caretToEnd, selectAll, textField, type TextField } from "../ui/textField";
 import { nearestSnap } from "../sketch/snapPick";
@@ -68,7 +68,8 @@ import {
   trim,
   uid,
 } from "../sketch/edit";
-import { FONTS, importFont, textEntities } from "../sketch/text";
+import { FONTS, hasFont, importFont, textEntities, textItemEntities } from "../sketch/text";
+import { curvesOfText, followText, similarOf, textCurveId, textMoved, textOfCurve, textsAfter } from "../sketch/textItems";
 import type { TextAlign, TextOpts } from "../sketch/textLayout";
 import { DragTyping } from "./dragTyping";
 import { DimWidget } from "./annotate";
@@ -126,6 +127,8 @@ type Kind =
   | "delete";
 
 /** Polygon variants by side count. */
+/** The constraints without the links that hold offset copies to what they were made from. */
+const withoutCopies = (cs: SketchConstraint[]) => cs.filter((c) => !(c.type === "follow" && c.how?.offset !== undefined && !c.how.mirror));
 const POLYGON_NAMES: Record<number, string> = { 3: "Triangle", 4: "Square", 5: "Pentagon", 6: "Hexagon", 8: "Octagon" };
 
 /** Asked once curves are picked and the turn still needs its centre. */
@@ -192,7 +195,11 @@ function runsAlongside(a: Vec2, b: Vec2, from: Vec2, to: Vec2, minOff: number): 
 /** A tool's name over its video guide, where it is not its id. */
 const GUIDE_NAMES: Partial<Record<Kind, string>> = { bodyDraw: "3D Sketch", patternLinear: "Linear pattern", patternCircular: "Circular pattern" };
 
+/** A line drawn from its middle: the first tap is the middle, the second one end, the other end opposite it. */
+const midLine = (kind: Kind): boolean => kind === "line" && memory.line === "mid";
+
 function hintOf(kind: Kind): string {
+  if (midLine(kind)) return "Tap the middle of the line, then one of its ends.";
   if (kind === "arc" && memory.arc === "center") return "Tap the centre, then where the arc starts, then where it ends.";
   if (kind === "arc" && memory.arc === "conic") return "Tap where the conic starts and ends, then the corner both ends head to. Rho sets how full it is (0.5: a parabola).";
   if (kind === "rect" && memory.rect === "center") return "Tap the centre, then a corner.";
@@ -220,7 +227,7 @@ function describePieces(es: SketchEntity[]): string {
   return [part(n("line"), "line", "lines"), part(n("arc"), "arc", "arcs"), part(n("circle"), "circle", "circles"), part(n("spline"), "curve", "curves")].filter(Boolean).join(", ");
 }
 
-const memory = { arc: "3pt" as "3pt" | "center" | "conic", rho: 0.5, circle: "center" as "center" | "2pt" | "3pt", corner: "round" as "round" | "chamfer", textFont: "roboto", trim: "cut" as "cut" | "join", offsetMode: "chain" as "edge" | "chain", pattern: "patternLinear" as "patternLinear" | "patternCircular", rect: "center" as "diagonal" | "center" | "3pt", ellipse: "center" as "center" | "axis" | "box", slot: "cc" as "cc" | "overall" | "center", spline: "fit" as "fit" | "control" | "draw", sides: 6, fillet: 2, offset: 2, textSize: storedTextSize(), textAlign: "left" as TextAlign, textSpacing: 0, textUnder: false, textGap: 0, textShift: 0, split: "middle" as "middle" | "point", project: "edges" as "edges" | "silhouette", polygon: "inscribed" as "inscribed" | "circumscribed" | "edge" };
+const memory = { line: "2pt" as "2pt" | "mid", arc: "3pt" as "3pt" | "center" | "conic", rho: 0.5, circle: "center" as "center" | "2pt" | "3pt", corner: "round" as "round" | "chamfer", textFont: "roboto", trim: "cut" as "cut" | "join", offsetMode: "chain" as "edge" | "chain", pattern: "patternLinear" as "patternLinear" | "patternCircular", rect: "center" as "diagonal" | "center" | "3pt", ellipse: "center" as "center" | "axis" | "box", slot: "cc" as "cc" | "overall" | "center", spline: "fit" as "fit" | "control" | "draw", sides: 6, fillet: 2, offset: 2, textSize: storedTextSize(), textAlign: "left" as TextAlign, textSpacing: 0, textUnder: false, textGap: 0, textShift: 0, split: "middle" as "middle" | "point", project: "edges" as "edges" | "silhouette", polygon: "inscribed" as "inscribed" | "circumscribed" | "edge" };
 
 /** The last equation curve typed: the next starts from it. */
 let equationMemory = { x: "20*cos(t)", y: "10*sin(t)", t0: "0", t1: "2*pi", n: "48" };
@@ -233,7 +240,7 @@ const fillMemory: Omit<SketchFill, "id" | "at"> = { kind: "lines", spacing: 5, a
  * The way each tool draws (Rectangle: Center, Diagonal...) survives a reload:
  * a window drawn all by centre rectangles came back to Diagonal halfway through.
  */
-const VARIANTS: Record<string, readonly string[]> = { ellipse: ["center", "axis", "box"], slot: ["cc", "overall", "center"], rect: ["diagonal", "center", "3pt"], circle: ["center", "2pt", "3pt"], arc: ["3pt", "center", "conic"], spline: ["fit", "control", "draw"], corner: ["round", "chamfer"], trim: ["cut", "join"], split: ["middle", "point"], project: ["edges", "silhouette"], polygon: ["inscribed", "circumscribed", "edge"] };
+const VARIANTS: Record<string, readonly string[]> = { line: ["2pt", "mid"], ellipse: ["center", "axis", "box"], slot: ["cc", "overall", "center"], rect: ["diagonal", "center", "3pt"], circle: ["center", "2pt", "3pt"], arc: ["3pt", "center", "conic"], spline: ["fit", "control", "draw"], corner: ["round", "chamfer"], trim: ["cut", "join"], split: ["middle", "point"], project: ["edges", "silhouette"], polygon: ["inscribed", "circumscribed", "edge"] };
 try {
   const saved = JSON.parse(localStorage.getItem("sg.sketchVariants") ?? "{}") as Record<string, string>;
   for (const [k, v] of Object.entries(saved)) if (VARIANTS[k]?.includes(v)) (memory as unknown as Record<string, string>)[k] = v;
@@ -476,6 +483,15 @@ export class SketchTool implements Tool {
     const runs = entityPolylines(e);
     return runs.length ? runs.flat() : undefined;
   }
+  /** The text being placed: turned by this much (degrees). */
+  private textAngle = 0;
+  /**
+   * A text of the sketch open again in its window: the text as it was, the sketch's curves then (with the outline
+   * of the face it is on), and the steps built on the sketch as they were (what is shown meanwhile is a live edit).
+   */
+  private textEdit: { item: SketchText; curves: SketchEntity[]; steps: Map<string, string>; seq: number } | null = null;
+  /** The sketch's texts as the step about to be kept leaves them (a text just placed). */
+  private pendingTexts: SketchText[] | null = null;
   private overlays: (Line | Points | Mesh)[] = [];
   private prevOrtho = false;
   /** Selected sketch points (curves are in `selected`). */
@@ -749,6 +765,8 @@ export class SketchTool implements Tool {
     this.app.view.setSketchView("normal", false);
     this.gone = true;
     this.app.view.setCombs(null);
+    // (A text open again and not applied: as it was.)
+    this.dropTextEdit();
     this.endBodyLine();
     if (this.bdMat) this.app.view.releaseLineMaterial(this.bdMat);
     this.bdMat = null;
@@ -828,8 +846,11 @@ export class SketchTool implements Tool {
     this.drawCombs();
 
     if (this.sketchId) this.plane = this.app.sketchPlane(this.sketchId) ?? this.plane;
+    const picked = this.selected.size + this.selPts.length;
     for (const id of [...this.selected]) if (!this.entities.some((e) => e.id === id)) this.selected.delete(id);
     this.selPts = this.selPts.filter((r) => this.entities.some((e) => e.id === r.e));
+    // (What was picked went, with an Undo: the hint no longer speaks of it. It still said to type the point's X and Y.)
+    if (picked !== this.selected.size + this.selPts.length && this.kind === "select" && this.phase === "draw") this.setHint();
     if (this.selConstraint && !this.constraints.some((c) => c.id === this.selConstraint)) this.selConstraint = null;
     this.showSelection();
     this.refreshConstraintUI();
@@ -1026,7 +1047,7 @@ export class SketchTool implements Tool {
         glyph,
         on: have.length > 0,
         title: have.length ? `Remove ${label.toLowerCase()} (Shift+${b.key})` : `${label} (Shift+${b.key})`,
-        onClick: () => (have.length ? this.removeConstraints(have) : this.addConstraint(b.type)),
+        onClick: () => (have.length ? this.removeConstraints(have, true) : this.addConstraint(b.type)),
       });
     }
     // In use on the pick, with something not picked: a line's Tangent to an arc, with the line alone picked. (Only
@@ -1042,7 +1063,7 @@ export class SketchTool implements Tool {
       const b = CONSTRAINT_BUTTONS.find((x) => x.type === type || (x.type === "hv" && (type === "horizontal" || type === "vertical")));
       const name = type === "horizontal" ? "Horizontal" : type === "vertical" ? "Vertical" : type === "fix" ? "Lock" : (b?.label ?? type);
       const glyph = type === "horizontal" ? "H" : type === "vertical" ? "V" : b?.glyph;
-      chips.push({ label: list.length > 1 ? `${name} (${list.length})` : name, glyph, on: true, title: `Remove ${name.toLowerCase()}`, onClick: () => this.removeConstraints(list) });
+      chips.push({ label: list.length > 1 ? `${name} (${list.length})` : name, glyph, on: true, title: `Remove ${name.toLowerCase()}`, onClick: () => this.removeConstraints(list, true) });
     }
     // The whole list of those on the pick (each with its bin, sizes to type over), with the ones in use.
     const n = this.selectionConstraints().length;
@@ -1406,9 +1427,15 @@ export class SketchTool implements Tool {
     };
   }
 
-  private removeConstraints(list: SketchConstraint[]): void {
+  private removeConstraints(list: SketchConstraint[], say = false): void {
     // (A lock on a centre takes the sizes it held with it: see takenOff.)
     this.commit(this.entities, takenOff(this.constraints, new Set(list.map((c) => c.id))));
+    // A chip or its key tapped again: said which went. (It went with no word, and a second tap meant to put it on
+    // took it off.)
+    if (say && list.length) {
+      const names = [...new Set(list.map(constraintName))].join(", ");
+      this.app.ui.toast(`${names[0].toUpperCase()}${names.slice(1)}${list.length > 1 ? ` (${list.length})` : ""} removed - tap it again to put it back`);
+    }
     this.refreshConstraintUI();
     this.updatePanel();
   }
@@ -1601,14 +1628,35 @@ export class SketchTool implements Tool {
     const expr = this.pendingExpr;
     this.pendingExpr = null;
     const c = this.constraints.find((x) => x.id === id);
-    const from = c?.type === "dim" && c.prop === "length" && c.curves?.length === 1 ? this.lengthFromHeldEnd(c.curves[0], v) : this.entities;
+    const from =
+      c?.type === "dim" && c.prop === "length" && c.curves?.length === 1
+        ? this.lengthFromHeldEnd(c.curves[0], v)
+        : c?.type === "dim" && c.curves?.length === 1 && c.prop
+          ? sizeFromHeldCorner(this.entities, this.constraints, c.curves[0], c.prop, v)
+          : this.entities;
     // A reference size given a number: it is to drive the drawing from now on - if the other sizes let it.
     const list = c?.ref ? this.constraints.map((x) => (x.id === id ? { ...x, ref: undefined } : x)) : this.constraints;
     // Strict, like a new constraint: a value the sketch can't take isn't taken.
     const res = setValueStrict(from, list, id, v, expr ?? undefined);
     if (!res && c?.ref) return void this.app.ui.toast("The other sizes settle that one: it stays a reference size", "error");
+    if (this.copyCollapses(res?.result.entities ?? null, () => setValueStrict(from, withoutCopies(list), id, v, expr ?? undefined)?.result.entities ?? null)) return;
     if (!res) return this.refused();
     this.commit(res.result.entities, res.constraints);
+  }
+
+  /**
+   * A size that leaves an offset copy nothing to follow (a circle made 10 across, its copy 6 in): refused, and said.
+   * (The copy stayed as it was without a word, and at exactly 12 the size was refused as contradicting a constraint.)
+   * `without`: the sketch as the size makes it with the copies' links left out, when it was not taken with them.
+   */
+  private copyCollapses(made: SketchEntity[] | null, without: () => SketchEntity[] | null): boolean {
+    const was = collapsedCopies(this.entities, this.constraints).length;
+    const after = made ?? without();
+    if (!after || collapsedCopies(after, this.constraints).length <= was) return false;
+    // (An ellipse or a spline bent tighter than the copy's distance: said as that, not as a size too small.)
+    if (collapsedByBend(after, this.constraints)) this.app.ui.toast("That size bends the shape tighter than the offset copy's distance from it, so the copy can't follow - type another size, or delete the copy first", "error");
+    else this.app.ui.toast("That size is too small for the offset copy made from it: there would be nothing left of the copy - type a bigger size, or delete the copy first", "error");
+    return true;
   }
 
   private deleteConstraint(id: string): void {
@@ -1770,7 +1818,7 @@ export class SketchTool implements Tool {
       ...extra,
     });
     const icons: Partial<Record<Kind, string>> = { ellipse: "ellipse", slot: "slot", rect: "rect", trim: "trim", arc: "arc", circle: "circle", fillet: "sketchFillet", bodyDraw: "bodyDraw", split: "splitLine" };
-    const variant = <T extends string>(kind: Kind, key: "rect" | "spline" | "trim" | "arc" | "circle" | "corner" | "ellipse" | "slot" | "split" | "polygon" | "project", options: [T, string, string?][]): ToolItem[] =>
+    const variant = <T extends string>(kind: Kind, key: "line" | "rect" | "spline" | "trim" | "arc" | "circle" | "corner" | "ellipse" | "slot" | "split" | "polygon" | "project", options: [T, string, string?][]): ToolItem[] =>
       options.map(([v, l, s]) => ({ id: `${kind}-${v}`, label: l, ...(s ? { brief: s } : {}), icon: icons[kind] ?? "spline", active: memory[key] === v, run: () => (((memory as unknown as Record<string, string>)[key] = v), storeVariants(), this.setKind(kind)) }) as ToolItem);
     app.ui.setTools(remembering([
       exit,
@@ -1778,7 +1826,7 @@ export class SketchTool implements Tool {
       { id: "---1", label: "", icon: "line" },
       t("select", "Select", "pointer", "V"),
       // An empty sketch with no drawing tool on: Line is the next step (it, and Draw round it, pulse).
-      t("line", "Line", "line", "L", { pulse: !this.entities.length && this.kind === "select" }),
+      t("line", "Line", "line", "L", { pulse: !this.entities.length && this.kind === "select", sub: memory.line === "mid" ? "Midpoint" : "2 Points", children: variant("line", "line", [["2pt", "2 Points"], ["mid", "Midpoint"]]) }),
       t("arc", "Arc", "arc", "A", { sub: memory.arc === "center" ? "Center" : memory.arc === "conic" ? "Conic" : "3 Points", children: variant("arc", "arc", [["3pt", "3 Points"], ["center", "Center"], ["conic", "Conic"]]) }),
       t("spline", "Spline", "spline", "I", {
         sub: memory.spline === "fit" ? "Fit" : memory.spline === "draw" ? "Draw" : "Control",
@@ -1895,8 +1943,11 @@ export class SketchTool implements Tool {
 
   /** Preselect curves (e.g. a profile's boundary when opening Move from a profile). */
   preselect(ids: Iterable<string>, pts: PointRef[] = [], at?: Vec3): void {
-    // (Tapped on the model at a side of a rectangle or polygon: that side alone.)
+    // (A text's line in History: its window, filled in as it was typed.)
     const list = [...ids];
+    const tx = list.length ? textOfCurve(this.sketch?.texts, list[0]) : undefined;
+    if (tx && !pts.length && list.every((id) => textOfCurve(this.sketch?.texts, id) === tx)) return void this.openText(tx);
+    // (Tapped on the model at a side of a rectangle or polygon: that side alone.)
     if (at && list.length === 1 && settings.value.shapesAsLines && this.plane) {
       const side = this.pickSide(list[0], toPlane(this.plane, at));
       if (side) list[0] = side;
@@ -1930,6 +1981,9 @@ export class SketchTool implements Tool {
 
   setKind(kind: Kind): void {
     this.dimFirst = null;
+    // (A text open again and not applied: as it was.)
+    this.dropTextEdit();
+    if (kind === "text") this.textAngle = 0;
     // (3D Sketch put down: its line under way is done - kept as it is.)
     if (this.kind === "bodyDraw" && kind !== "bodyDraw") this.endBodyLine();
     this.bdClosed = false;
@@ -2015,7 +2069,7 @@ export class SketchTool implements Tool {
   }
 
   private setHint(extra?: string): void {
-    const hint = this.phase === "plane" ? "Where to draw: tap a plane or a flat face, pick XY, XZ, YZ or one of your planes below - or 3D Sketch, to draw lines between points on bodies." : extra ?? this.stepHint() ?? this.journeyHint() ?? hintOf(this.kind);
+    const hint = this.phase === "plane" ? "Where to draw: tap a plane or a flat face, pick XY, XZ, YZ or one of your planes below - or 3D Sketch, to draw lines between points on bodies." : extra ?? this.stepHint() ?? this.pickHint() ?? this.journeyHint() ?? hintOf(this.kind);
     this.app.ui.setHint(hint);
   }
 
@@ -2032,8 +2086,41 @@ export class SketchTool implements Tool {
     if (this.exitPulse && this.kind === "select") return "Shape closed. Tap Exit Sketch (pulsing) - then pull the shape into 3D.";
     if (this.entities.length) return undefined;
     if (this.kind === "select") return "Tap Line (pulsing), then tap points - end on the first one to close the shape.";
-    if (this.kind === "line" && !this.pts.length) return "Line is on: tap points on the grid, and end on the first one to close the shape.";
+    if (this.kind === "line" && !this.pts.length && !midLine(this.kind)) return "Line is on: tap points on the grid, and end on the first one to close the shape.";
     return undefined;
+  }
+
+  /**
+   * Select with something picked: what can be done with that. (A circle or an arc picked was told to tap a line to set
+   * its size; a point, or two curves to tie, the same.)
+   */
+  private pickHint(): string | undefined {
+    if (this.kind !== "select" || this.phase !== "draw") return undefined;
+    const n = this.selected.size + this.selPts.length;
+    if (!n) return undefined;
+    if (n > 1) return "Pick how to tie them together in Constraints, or tap more to add them. Double-tap picks a whole shape.";
+    const tie = "Tap a second to tie them together.";
+    if (this.selPts.length) return `Type where the point goes (X and Y), or drag it. ${tie}`;
+    const e = this.entities.find((x) => this.selected.has(x.id));
+    switch (e?.kind) {
+      case "line":
+        return `Type its length in the box beside it. ${tie} Double-tap picks a whole shape.`;
+      // (A whole rectangle or polygon has its own sizes, not a length; it is the whole shape already.)
+      case "rect":
+        return `Type its width and height. ${tie}`;
+      case "polygon":
+        return `Type its radius or number of sides. ${tie}`;
+      case "circle":
+        return `Type its diameter in the box beside it. ${tie}`;
+      case "arc":
+        return `Type its radius. ${tie}`;
+      case "ellipse":
+        return `Type its length and width. ${tie}`;
+      case "spline":
+        return `Tap one of its points to move it or type where it goes. ${tie}`;
+      default:
+        return tie;
+    }
   }
 
   /**
@@ -2041,9 +2128,23 @@ export class SketchTool implements Tool {
    * corner" stayed up after the centre was tapped: had it taken?).
    */
   private stepHint(): string | undefined {
-    if (this.pts.length !== 1) return undefined;
     const typed = isTouchDevice ? "or type it in Values" : "or type it";
     const k = this.kind;
+    // (The second point down: what the third is. The whole way was said again, from the first tap.)
+    if (this.pts.length === 2) {
+      if (k === "arc" && memory.arc === "center") return `Start placed. Now tap where the arc ends, ${typed}.`;
+      if (k === "arc") return "Both ends placed. Now tap or drag to bend it.";
+      if (k === "ellipse" || (k === "rect" && memory.rect === "3pt")) return `Now tap to set the width, ${typed}.`;
+      if (k === "circle" && memory.circle === "3pt") return "Now tap a third point on the edge.";
+      return undefined;
+    }
+    if (this.pts.length !== 1) return undefined;
+    if (k === "arc" && memory.arc === "center") return `Centre placed. Now tap where the arc starts, ${typed}.`;
+    if (k === "arc") return "First end placed. Now tap the other end.";
+    if (k === "rect" && memory.rect === "3pt") return `First corner placed. Now tap the next corner along the side, ${typed}.`;
+    if (k === "circle" && memory.circle === "2pt") return "First point placed. Now tap the opposite side of the circle.";
+    if (k === "circle" && memory.circle === "3pt") return "First point placed. Now tap a second point on the edge.";
+    if (midLine(k)) return `Middle placed. Now tap one end, ${typed}.`;
     if (k === "rect" && memory.rect === "center") return `Centre placed. Now tap a corner, ${typed}.`;
     if (k === "rect" && memory.rect === "diagonal") return `First corner placed. Now tap the opposite corner, ${typed}.`;
     if (k === "circle" && memory.circle === "center") return `Centre placed. Now tap a point on the edge, ${typed}.`;
@@ -2586,8 +2687,9 @@ export class SketchTool implements Tool {
         break;
       case "text":
         if (this.pts.length === 1) {
+          const open = this.textEdit;
           ui.showPanel({
-            title: "Text",
+            title: open ? "Edit text" : "Text",
             items: [
               // Where the tapped point is (typed, it moves the text exactly) and
               // how the text sits on it: numbers along a ruler are centred on their tick.
@@ -2595,7 +2697,9 @@ export class SketchTool implements Tool {
               { type: "number", label: "X", value: Math.round(this.pts[0][0] * 100) / 100, kind: "length", aside: true, onInput: (v) => ((this.pts[0] = [v, this.pts[0][1]]), this.refreshPreview()) },
               { type: "number", label: "Y", value: Math.round(this.pts[0][1] * 100) / 100, kind: "length", aside: true, onInput: (v) => ((this.pts[0] = [this.pts[0][0], v]), this.refreshPreview()) },
               { type: "choice", label: "Align", options: [{ id: "left", label: "Left" }, { id: "center", label: "Centre" }, { id: "right", label: "Right" }], value: memory.textAlign, onChange: (id) => ((memory.textAlign = id as TextAlign), this.refreshPreview()) },
-              { type: "number", label: "Size", value: memory.textSize, kind: "length", min: 0.001, onInput: (v) => ((memory.textSize = v), storeTextSize(v), this.refreshPreview()) },
+              { type: "number", label: "Size", value: memory.textSize, kind: "length", min: 0.001, onInput: (v) => ((memory.textSize = v), open || storeTextSize(v), this.refreshPreview()) },
+              // Turned about the tapped point (anticlockwise).
+              { type: "number", label: "Angle", value: this.textAngle, kind: "angle", onInput: (v) => ((this.textAngle = v), this.refreshPreview()) },
               // The font: the bundled ones and any imported.
               { type: "choice", label: "Font", list: true, options: FONTS.map((f) => ({ id: f.id, label: f.name })), value: memory.textFont, onChange: (id) => ((memory.textFont = id), this.refreshPreview()) },
               { type: "button", label: "Import font…", icon: "insert", onClick: () => void this.importFontFile() },
@@ -2611,12 +2715,13 @@ export class SketchTool implements Tool {
               this.textPath
                 ? { type: "button", label: "Straight again", icon: "text", onClick: () => ((this.textPath = null), this.refreshPreview(), this.updatePanel()) }
                 : { type: "button", label: "Along a curve…", icon: "spline", onClick: () => ((this.textPickPath = true), this.setHint("Tap the curve the text should run along.")) },
+              ...(open ? [{ type: "button" as const, label: "Delete", icon: "trash" as const, onClick: () => this.deleteOpenText() }] : []),
             ],
             onDone: () => this.doneTool(),
-            onCancel: () => this.setKind("text"),
+            onCancel: () => this.setKind(open ? "select" : "text"),
           });
           this.addTextInput();
-          this.setHint("Type the text on the line at the bottom, then tap Done.");
+          this.setHint(open ? "Change the text, its size, font or angle, then tap Done. X and Y place it; closed, it can be dragged." : "Type the text on the line at the bottom, then tap Done.");
           return;
         }
         break;
@@ -2955,20 +3060,22 @@ export class SketchTool implements Tool {
     // A finger: the last text shows as the placeholder (Enter keeps it) and
     // typing starts afresh - selected to type over, it brought up the phone's
     // Cut / Copy bar.
-    if (matchMedia("(pointer: fine)").matches) input.value = this.text;
+    // (A text open again: its words, to change.)
+    if (this.textEdit || matchMedia("(pointer: fine)").matches) input.value = this.text;
     else input.placeholder = this.text;
     input.addEventListener("input", () => ((this.text = input.value), this.refreshPreview()));
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") this.commitText();
-      if (e.key === "Escape") this.setKind("text");
+      if (e.key === "Escape") this.setKind(this.textEdit ? "select" : "text");
       e.stopPropagation();
     });
     panel.querySelector(".panel-fields")?.prepend(input);
     // Focus now, inside the tap: a phone only opens its keyboard for a focus
     // made during the tap, and keys typed straight away must land here.
-    this.textTyped = false;
+    this.textTyped = !!this.textEdit;
     input.focus();
-    selectAll(input);
+    if (this.textEdit) caretToEnd(input);
+    else selectAll(input);
     input.addEventListener("input", () => (this.textTyped = true), { once: true });
   }
   /** Something was typed into the text box since it opened (else the last text is still there, selected). */
@@ -3205,13 +3312,19 @@ export class SketchTool implements Tool {
     }
     if (this.offsetGrip) this.offsetGrip.dragging = false;
     this.arcBend = null;
-    // The first point was being dragged out: it isn't placed either.
-    if (this.dragging && !this.pressPlace && this.pts.length === 1) this.pts = [];
+    // The first point was being dragged out: it isn't placed either. (The line and the hint say so: they kept saying
+    // the centre was placed, with a Values button for a circle that had no centre.)
+    const unplaced = this.dragging && !this.pressPlace && this.pts.length === 1;
+    if (unplaced) this.pts = [];
     this.pressPlace = false;
     this.dragging = false;
     this.typing.reset();
     this.app.ui.setLabel(0, 0, null);
     this.refreshPreview();
+    if (unplaced) {
+      this.updatePanel();
+      this.setHint();
+    }
   }
   /** A value was typed for the shape being drawn (Enter then advances/places it). */
   private typedThisShape = false;
@@ -3831,6 +3944,8 @@ export class SketchTool implements Tool {
 
   /** What an arc's second tap (its other end) snapped to. */
   private secondRef: PointRef | null = null;
+  /** What a shape's second tap snapped to (the origin, the model, a curve), when no size was typed for it. */
+  private secondSnap: Snap | null = null;
 
   /** Where the finger / pointer went down for the shape being started. */
   private downAt: { x: number; y: number } | null = null;
@@ -3926,7 +4041,9 @@ export class SketchTool implements Tool {
     if (!from || !hit || (hit.kind !== "point" && hit.kind !== "curve") || hit.sketch !== this.sketchId) return false;
     // Dragging something unselected drags just that; a selected thing drags the whole selection.
     const isSel = hit.kind === "curve" ? this.selected.has(hit.entity) : this.selPts.some((r) => r.e === hit.entity && r.p === hit.p);
-    const refs = this.joinCorners(isSel ? this.dragRefs(this.selected, this.selPts) : hit.kind === "curve" ? this.dragRefs([hit.entity], []) : this.dragRefs([], [{ e: hit.entity, p: hit.p }]));
+    // (A text that can be opened again is dragged whole, by any of its curves.)
+    const tx = isSel ? undefined : textOfCurve(this.sketch?.texts, hit.entity);
+    const refs = this.joinCorners(isSel ? this.dragRefs(this.selected, this.selPts) : tx ? this.dragRefs(curvesOfText(this.entities, tx.id).map((e) => e.id), []) : hit.kind === "curve" ? this.dragRefs([hit.entity], []) : this.dragRefs([], [{ e: hit.entity, p: hit.p }]));
     if (!refs.length) return false;
     this.sdrag = { kind: "points", from, refs };
     this.startDragSnap(refs);
@@ -4037,7 +4154,7 @@ export class SketchTool implements Tool {
       const uv = this.uvAt(p);
       if (!uv) return;
       const d = this.moveSnap(dr.refs, dr.from, p) ?? this.snapDrop(dr.refs, [uv[0] - dr.from[0], uv[1] - dr.from[1]], p);
-      this.moveRefs(dr.refs, (q) => [q[0] + d[0], q[1] + d[1]]);
+      this.moveRefs(dr.refs, (q) => [q[0] + d[0], q[1] + d[1]], true);
       this.app.ui.setLabel(p.x, p.y, this.dropOn ? "Joins here" : this.cursor?.label ? `${this.cursor.label} · ${fmtLen(Math.hypot(...d))}` : `${fmtLen(Math.hypot(...d))}`);
       return;
     }
@@ -4142,14 +4259,20 @@ export class SketchTool implements Tool {
   }
 
   /** Live: pull the given points to new places; constraints keep the rest consistent. */
-  private moveRefs(refs: DragRef[], to: (q: Vec2) => Vec2): void {
+  private moveRefs(refs: DragRef[], to: (q: Vec2) => Vec2, whole = false): void {
     if (!this.sketchId) return;
     const base = this.dragBase ?? this.entities;
     this.dragBase ??= base;
-    const r = solve(base, this.constraints, { drag: refs.map((d) => ({ ref: d.ref, to: to(d.at) })) });
+    // (A rectangle or polygon dragged whole: its corners pulled along with its centre, so what is joined to a corner
+    // follows it.)
+    const pulled = whole ? refs.flatMap((d) => [d, ...cornersOf(base, d)]) : refs;
+    const r = solve(base, this.constraints, { drag: pulled.map((d) => ({ ref: d.ref, to: to(d.at) })) });
     // Somewhere the constraints can't follow: stay at the last good place
     // (unless the sketch was already off before the drag - then just follow).
     if (!r.ok && constraintError(base, this.constraints) < r.error) return;
+    // A rectangle or polygon dragged by its side or centre moves whole: held by a corner (one drawn from the origin),
+    // it stays where it is. (It turned and grew to keep that corner while its centre followed the pointer.)
+    if (whole && refs.some((d) => d.ref.p === "c" && reshaped(base, r.entities, d.ref.e))) return;
     const id = this.sketchId;
     this.app.store.transient((doc) => {
       const f = doc.features.find((x) => x.id === id);
@@ -4832,7 +4955,7 @@ export class SketchTool implements Tool {
       const b = CONSTRAINT_BUTTONS.find((x) => x.key.toLowerCase() === k);
       if (b) {
         const have = existingConstraints(b.type, this.constraints, this.selPts, this.pickedCurves());
-        if (have.length) this.removeConstraints(have);
+        if (have.length) this.removeConstraints(have, true);
         else this.addConstraint(b.type);
         return true;
       }
@@ -5504,7 +5627,8 @@ export class SketchTool implements Tool {
         if (L.dx !== undefined || L.dy !== undefined) return [last[0] + (L.dx ?? 0), last[1] + (L.dy ?? 0)];
         let ang = Math.atan2(c[1] - last[1], c[0] - last[0]);
         let len = Math.hypot(c[0] - last[0], c[1] - last[1]);
-        if (L.len !== undefined) len = L.len;
+        // (From its middle: the typed length is the whole line's, half of it each way.)
+        if (L.len !== undefined) len = midLine("line") ? L.len / 2 : L.len;
         if (L.ang !== undefined) return along(last, L.ang, len);
         return [last[0] + Math.cos(ang) * len, last[1] + Math.sin(ang) * len];
       }
@@ -5714,7 +5838,7 @@ export class SketchTool implements Tool {
       this.refreshPreview();
       return;
     }
-    if (k === "line") {
+    if (k === "line" && !midLine(k)) {
       // (The first line's end tapped on its start: no line of no length - the tool still waits for the end. It let go
       // of the start with no word.)
       if (count < 2 && this.pts.length === 1 && samePt(pt, this.pts[0])) return;
@@ -5801,7 +5925,8 @@ export class SketchTool implements Tool {
       if (this.pts.length >= 3 && this.screenDist(pt, this.pts[0]) < 14) return this.finishSpline(true);
       this.pts.push(pt);
     } else if (k === "text") {
-      this.pts = [pt];
+      // (A text open again stays where it is: a tap beside its window, meant to put it down, moved it there.)
+      if (!this.textEdit) this.pts = [pt];
     } else {
       // Arc, third point: through where it was tapped (or the bend dragged to).
       // (An arc's second tap is its other end: what it snapped to is kept.)
@@ -5811,6 +5936,7 @@ export class SketchTool implements Tool {
       const fullTurn = k === "arc" && memory.arc === "center" && this.pts.length === 2;
       if (this.pts.some((q, i) => samePt(q, pt) && !(fullTurn && i === 1))) return;
       if (this.pts.length === 1) this.secondRef = snapRef ?? null;
+      if (this.pts.length === 1) this.secondSnap = locked ? null : this.cursor;
       this.pts.push(pt);
       // (Centre arcs have no bend: their third tap is where they end.)
       if (k === "arc" && memory.arc === "3pt" && this.pts.length === 2) this.arcM = this.defaultArcMid(this.pts[0], this.pts[1]);
@@ -5835,6 +5961,31 @@ export class SketchTool implements Tool {
             const x = this.lockExprs[key];
             cs.push({ id: uid(), type: "dim", curves: [e.id], prop, value, ...(x && Math.abs(x.v - value) < 1e-9 ? { expr: x.text } : {}) });
           };
+          // A line from its middle: its typed length is the whole line's; its middle stays on the point it was
+          // tapped on, its end on what that snapped to, and it stays level or upright if it was drawn so.
+          if (e.kind === "line" && k === "line") {
+            // (A variable typed in the box by the line: kept, so the line follows it. It kept only the number.)
+            if (this.lenExpr && L.len !== undefined && this.lenExpr.v === L.len && L.len > 0) this.lockExprs.len ??= this.lenExpr;
+            this.lenExpr = null;
+            dim("length", "len");
+            if (settings.value.autoConstrain) {
+              if (this.startRef) cs.push({ id: uid(), type: "midpoint", pts: [this.startRef], curves: [e.id] });
+              // (A middle on another line's middle, a curve's edge or the model stays there too. It came loose.)
+              else cs.push(...this.snapKeeps(this.startSnap, { e: e.id, p: "mid" }));
+              if (snapRef) cs.push({ id: uid(), type: "coincident", pts: [{ e: e.id, p: "b" }, snapRef] });
+              // (An end on a curve's edge or a line's middle stays there, as a line drawn end to end does.)
+              else if (!locked) cs.push(...this.snapKeeps(this.cursor, { e: e.id, p: "b" }));
+              if (Math.abs(e.a[1] - e.b[1]) < 1e-9) cs.push({ id: uid(), type: "horizontal", curves: [e.id] });
+              else if (Math.abs(e.a[0] - e.b[0]) < 1e-9) cs.push({ id: uid(), type: "vertical", curves: [e.id] });
+              else if (!locked && this.cursor?.dir) cs.push({ id: uid(), type: this.cursor.dir.type, curves: [e.id, this.cursor.dir.curve] });
+            }
+            // A typed angle is kept as a size too (a phone's card takes it with the length). It was dropped, and the
+            // line turned when an end was dragged.
+            if (L.ang !== undefined && !cs.some((x) => x.type === "horizontal" || x.type === "vertical")) {
+              const value = L.len !== undefined && L.len < 0 ? (Math.atan2(e.b[1] - e.a[1], e.b[0] - e.a[0]) * 180) / Math.PI : L.ang;
+              cs.push({ id: uid(), type: "dim", curves: [e.id], prop: "angle", value });
+            }
+          }
           if (e.kind === "rect") {
             // The typed Width and Height are the whole rectangle's, in every mode
             // (a centre rectangle typed 100 × 150 used to come out 200 × 300).
@@ -5883,6 +6034,10 @@ export class SketchTool implements Tool {
           if (e.kind === "arc" && memory.arc === "3pt" && settings.value.autoConstrain) {
             if (this.startRef) cs.push({ id: uid(), type: "coincident", pts: [{ e: e.id, p: "a" }, this.startRef] });
             if (this.secondRef) cs.push({ id: uid(), type: "coincident", pts: [{ e: e.id, p: "b" }, this.secondRef] });
+            // (An end on the origin, the model or a curve stays there too, as a line's end does. Nothing held it: the
+            // radius changed later moved the end off the origin.)
+            if (!this.startRef) cs.push(...this.snapKeeps(this.startSnap, { e: e.id, p: "a" }));
+            if (!this.secondRef) cs.push(...this.snapKeeps(this.secondSnap, { e: e.id, p: "b" }));
             // Bent to run smoothly on from a line (the Tangent snap): it stays that way. (Not with a radius typed: the
             // bend is then the radius's, wherever the pointer was - kept tangent as well, the sketch could not be solved.)
             for (const curve of new Set(L.r === undefined ? (this.cursor?.tan ?? []) : [])) cs.push({ id: uid(), type: "tangent", curves: [curve, e.id] });
@@ -5892,15 +6047,33 @@ export class SketchTool implements Tool {
             if (this.startRef) cs.push({ id: uid(), type: "coincident", pts: [{ e: e.id, p: "k0" }, this.startRef] });
             if (this.secondRef) cs.push({ id: uid(), type: "coincident", pts: [{ e: e.id, p: `k${e.points.length - 1}` }, this.secondRef] });
           }
+          // A rectangle's corners where they were tapped (on another shape's point, the origin, the model, a curve):
+          // held there, as a line's end is. (Nothing held them: a side's length changed later grew the rectangle
+          // both ways and the corner tapped on the origin left it.) A centre rectangle's centre the same.
+          if (e.kind === "rect") {
+            const last = locked ? null : this.cursor;
+            const taps: [Snap | null | undefined, Vec2][] =
+              memory.rect === "3pt" ? [[this.startSnap, this.pts[0]], [this.secondSnap, this.pts[1]]] : memory.rect === "center" ? [[last, this.pts[1]]] : [[this.startSnap, this.pts[0]], [last, this.pts[1]]];
+            if (memory.rect === "center" && !(settings.value.autoConstrain && this.startRef)) cs.push(...this.snapKeeps(this.startSnap, { e: e.id, p: "c" }));
+            for (const [s, at] of taps) {
+              const k = s && pointsOf(e).find((q) => q.p !== "c" && Math.hypot(q.at[0] - at[0], q.at[1] - at[1]) < 1e-6);
+              if (!s || !k) continue;
+              // (Not onto another shape's point: a rectangle is free to turn, and joined there it turned a few
+              // degrees and went off its round sizes when that shape changed.)
+              if (s.ref) continue;
+              cs.push(...this.snapKeeps(s, { e: e.id, p: k.p }));
+            }
+          }
           this.secondRef = null;
+          this.secondSnap = null;
         }
         this.pts = [];
         this.locks = {};
         this.typedThisShape = false;
         this.app.ui.setLabel(0, 0, null);
         if (e) this.commitAdd([e], cs);
-        // A closed shape: back to Select (an arc is open - keep drawing them; a conic too).
-        if (e && e.kind !== "arc" && !(k === "arc" && memory.arc === "conic")) {
+        // A closed shape: back to Select (an arc is open - keep drawing them; a conic too; so is a line from its middle).
+        if (e && e.kind !== "arc" && !(k === "arc" && memory.arc === "conic") && k !== "line") {
           this.shapeClosed();
           // (A circle with no size typed: its diameter box beside it, to type now.)
           if (e.kind === "circle" && !cs.some((c) => c.type === "dim")) {
@@ -5916,7 +6089,7 @@ export class SketchTool implements Tool {
         }
       }
     }
-    if (k === "rect" || k === "circle" || k === "polygon" || k === "ellipse") this.setHint();
+    if (k === "rect" || k === "circle" || k === "polygon" || k === "ellipse" || k === "arc") this.setHint();
     this.updatePanel();
     this.refreshPreview();
   }
@@ -5927,6 +6100,9 @@ export class SketchTool implements Tool {
     if (!Object.keys(this.locks).length) return this.app.ui.toast(document.querySelector("input.invalid") ? "That size can't be read - try a number like 20.8, or 36/sqrt(3)" : "Type a size first (or tap where it should end)");
     // No pointer to go by (a phone): the typed size from the first point, up and to the right.
     if (!this.cursor) this.cursor = { uv: [...this.pts[0]] as Vec2 };
+    // A line's angle typed and no length, with no pointer away from its start to measure one: said. (Done did nothing.)
+    const to = this.kind === "line" && this.locks.len === undefined ? this.lockedCursor() : null;
+    if (to && samePt(to, this.pts[this.pts.length - 1])) return this.app.ui.toast("Type a length too (or tap where the line should end)");
     this.addPoint(this.cursor!.uv, 1);
   }
 
@@ -5979,7 +6155,12 @@ export class SketchTool implements Tool {
 
   private finishSpline(closed: boolean): void {
     const shut = closed && this.pts.length >= 3;
-    if (this.pts.length >= 2) this.commitAdd([{ id: uid(), kind: "spline", points: this.pts, closed: shut, mode: splineMode() }]);
+    // Its first point tapped on another shape's point, the origin, the model or a curve: held there, as a line's end
+    // is. (Nothing held it: a curve joined to it and changed later pulled it off the origin.)
+    const id = uid();
+    const s = this.startSnap;
+    const cs: SketchConstraint[] = s?.ref && settings.value.autoConstrain ? [{ id: uid(), type: "coincident", pts: [{ e: id, p: "k0" }, s.ref] }] : this.snapKeeps(s, { e: id, p: "k0" });
+    if (this.pts.length >= 2) this.commitAdd([{ id, kind: "spline", points: this.pts, closed: shut, mode: splineMode() }], cs);
     if (shut) return this.shapeClosed();
     this.resetDrawing();
   }
@@ -6068,7 +6249,9 @@ export class SketchTool implements Tool {
     const id = uid();
     switch (this.kind) {
       case "line":
-        return b ? { id, kind: "line", a, b } : null;
+        if (!b) return null;
+        // (From its middle: the other end is as far the other way.)
+        return midLine("line") ? { id, kind: "line", a: [2 * a[0] - b[0], 2 * a[1] - b[1]], b } : { id, kind: "line", a, b };
       case "arc":
         if (!b) return null;
         if (!c) return { id, kind: "line", a, b };
@@ -6174,9 +6357,15 @@ export class SketchTool implements Tool {
       this.updatePanel();
       return false;
     }
-    if (!this.pts.length || this.kind === "line") return false;
+    // (A corner just rounded, its radius still showing: that round is what the undo takes back. The one before it went
+    // too, and Redo brought back only that one.)
+    if (this.filletEdit) return this.cancelFillet(), true;
+    if (!this.pts.length || (this.kind === "line" && !midLine("line"))) return false;
+    // (A text open again: the undo closes its window, everything as it was.)
+    if (this.textEdit) return this.setKind("select"), true;
     this.pts.pop();
     if (!this.pts.length) this.resetDrawing();
+    this.setHint();
     this.updatePanel();
     this.refreshPreview();
     return true;
@@ -6187,6 +6376,10 @@ export class SketchTool implements Tool {
     this.arcM = null;
     this.arcBend = null;
     this.locks = {};
+    // (Formulas typed for a shape given up go with it: kept, the next shape given the same number plainly followed
+    // the variable.)
+    this.lenExpr = null;
+    this.lockExprs = {};
     this.lastLineId = null;
     this.chainFirstId = null;
     this.startRef = null;
@@ -6410,7 +6603,7 @@ export class SketchTool implements Tool {
         if (tangents.length) this.drawGhosts(tangents, yellow, true);
       }
       // Arc by its centre: the centre shows from the first tap on.
-      if (this.kind === "arc" && memory.arc === "center") this.drawCentreMark(this.pts[0]);
+      if ((this.kind === "arc" && memory.arc === "center") || midLine(this.kind)) this.drawCentreMark(this.pts[0]);
       // Arc, both ends placed and nothing to aim with (touch, or being bent): the bend so far.
       if (this.kind === "arc" && this.pts.length === 2 && this.arcM && (isCoarse || this.arcBend)) {
         const [a, b] = this.pts;
@@ -6464,9 +6657,10 @@ export class SketchTool implements Tool {
       m.renderOrder = 10;
       this.addOverlay(m);
     }
-    if (this.kind === "text" && this.pts.length) {
-      void textEntities(this.text || " ", this.pts[0], memory.textSize, 0, memory.textFont, memory.textAlign, this.textPathPoints(), this.textOpts()).then((es) => {
-        if (this.kind !== "text" || !this.pts.length) return;
+    if (this.kind === "text" && this.pts.length && this.textEdit) void this.liveText();
+    else if (this.kind === "text" && this.pts.length) {
+      void textEntities(this.text || " ", this.pts[0], memory.textSize, (this.textAngle * Math.PI) / 180, memory.textFont, memory.textAlign, this.textPathPoints(), this.textOpts()).then((es) => {
+        if (this.kind !== "text" || !this.pts.length || this.textEdit) return;
         this.drawGhosts(es);
       });
     }
@@ -6598,7 +6792,8 @@ export class SketchTool implements Tool {
     const e = this.buildShape(still ? this.pts : [...this.pts, c]);
     switch (key) {
       case "len":
-        return Math.hypot(c[0] - last[0], c[1] - last[1]);
+        // (From its middle: the whole line, as the length typed is. It showed half.)
+        return (midLine(this.kind) ? 2 : 1) * Math.hypot(c[0] - last[0], c[1] - last[1]);
       case "ang":
         return deg(Math.atan2(c[1] - last[1], c[0] - last[0]));
       case "dx":
@@ -6928,14 +7123,16 @@ export class SketchTool implements Tool {
   private opLabel: string | null = null;
 
   /** The step a commit records in the sketch's log. */
-  private stepName(entities: SketchEntity[], constraints: SketchConstraint[]): string {
+  private stepName(entities: SketchEntity[], constraints: SketchConstraint[], was = this.entities, wasCons = this.constraints): string {
     if (this.opLabel) return this.opLabel;
-    if (JSON.stringify(entities) === JSON.stringify(this.entities)) return JSON.stringify(constraints) === JSON.stringify(this.constraints) ? "Edit" : "Constraint";
+    // (Against the sketch before a live change - a corner rounded, then its radius typed: it was named Constraint.)
+    if (JSON.stringify(entities) === JSON.stringify(was)) return JSON.stringify(constraints) === JSON.stringify(wasCons) ? "Edit" : "Constraint";
     const k = this.kind;
     if (k === "trim") return memory.trim === "join" ? "Join lines" : "Trim";
-    if (k === "select") return entities.length < this.entities.length ? "Delete" : "Edit";
+    if (k === "select") return entities.length < was.length ? "Delete" : "Edit";
     if (k === "text") return "Text";
     if (k === "fill") return "Fill Pattern";
+    if (k === "fillet" && memory.corner === "chamfer") return "Chamfer";
     return titleOf(k);
   }
 
@@ -7006,6 +7203,11 @@ export class SketchTool implements Tool {
       if (!same) entities = refill(entities, fills);
     }
     const store = this.app.store;
+    // Texts that can be opened again: one moved, turned or scaled as a whole says so in its own numbers; one whose
+    // curves were changed any other way is plain curves from now on. (Against the sketch as it was before a drag.)
+    const texts = textsAfter(this.pendingTexts ?? this.sketch?.texts, store.beforeLive?.features.find((x): x is SketchFeature => x.id === this.sketchId && x.type === "sketch")?.entities ?? this.entities, entities);
+    this.pendingTexts = null;
+    if (texts.plain) this.app.ui.toast("Changed here, the text is plain curves now: its window no longer opens");
     // Curves that follow a body's edge: one moved, cut or copied here is a
     // curve of the sketch like any other from now on (it would jump back to the edge).
     const follows = new Map([...(this.sketch?.links ?? []), ...follow].map((l) => [l.id, l]));
@@ -7037,8 +7239,10 @@ export class SketchTool implements Tool {
     const links = [...follows.values()].filter((l) => entities.some((e) => e.id === l.id));
     const ids = new Set(entities.map((e) => e.id));
     const cs = constraints.filter((c) => refsOf(c).every((id) => ids.has(id)));
+    // The sketch as it was before a drag or a live change: during one, the sketch on screen is already the changed one.
+    const base = store.beforeLive?.features.find((x): x is SketchFeature => x.id === this.sketchId && x.type === "sketch");
     // One line per step in History (repeats of the same step are counted).
-    const op = this.stepName(entities, constraints);
+    const op = this.stepName(entities, constraints, base?.entities ?? this.entities, base ? (base.constraints ?? []) : this.constraints);
     this.opLabel = null;
     const log = [...(this.sketch?.log ?? [])];
     const last = log[log.length - 1];
@@ -7056,7 +7260,12 @@ export class SketchTool implements Tool {
     // (A step that can be opened again is a line of its own, with what it takes to take it back: see SketchRedo.)
     const redoing = this.pendingRedo;
     this.pendingRedo = null;
-    if (redoing) {
+    // Nothing changed (a curve dragged away and let go where it began): no line in History, and no step to undo. (It
+    // added an "Edit" that did nothing, and Undo took that back first.)
+    const unchanged = !redoing && !also && JSON.stringify(entities) === JSON.stringify(base?.entities ?? this.entities) && JSON.stringify(cs) === JSON.stringify(base ? (base.constraints ?? []) : this.constraints);
+    if (unchanged) {
+      // (The log as it is; Select last still picks what the last real step made.)
+    } else if (redoing) {
       const now = new Map(entities.map((e) => [e.id, e]));
       const nowCons = new Set(cs.map((c) => c.id));
       const hadRepeats = new Set((this.sketch?.repeats ?? []).map((r) => r.id));
@@ -7101,7 +7310,7 @@ export class SketchTool implements Tool {
     // (Its plane taken again from the line under way - see planeThrough: saved with the curves now on it, in one step.)
     const replaned = this.replaned && this.plane ? { plane: this.plane } : {};
     this.replaned = false;
-    const patch = { ...replaned, entities, constraints: cs.length ? cs : undefined, log, links: links.length ? links : undefined, fills: fills?.length ? fills : undefined, repeats: repeats?.length ? repeats : undefined, refs: refs.length ? refs : undefined };
+    const patch = { ...replaned, entities, constraints: cs.length ? cs : undefined, log, links: links.length ? links : undefined, fills: fills?.length ? fills : undefined, repeats: repeats?.length ? repeats : undefined, refs: refs.length ? refs : undefined, texts: texts.texts?.length ? texts.texts : undefined };
     if (this.sketchId && this.sketch) {
       const sid = this.sketchId;
       if (also) store.commit((d) => (d.features = also(d.features).map((f) => (f.id === sid ? ({ ...f, ...patch } as typeof f) : f))));
@@ -7138,12 +7347,144 @@ export class SketchTool implements Tool {
     this.commit([...this.entities, ...es.map((e) => (this.construction ? { ...e, construction: true } : e))], all);
   }
 
+  /** The text as the window has it now (a new one: with a new id). */
+  private textNow(id: string = uid()): SketchText {
+    return { id, text: this.text, font: memory.textFont, size: memory.textSize, align: memory.textAlign, at: [...this.pts[0]] as Vec2, angle: this.textAngle };
+  }
+
   private async commitText(): Promise<void> {
     if (!this.pts.length || !this.text.trim()) return;
-    const es = await textEntities(this.text, this.pts[0], memory.textSize, 0, memory.textFont, memory.textAlign, this.textPathPoints(), this.textOpts());
+    if (this.textEdit) return this.applyOpenText();
+    let es: SketchEntity[];
+    // Along a curve, or with its letters spaced out: only its curves (it is not opened again as a text).
+    if (this.textPath || memory.textSpacing) es = await textEntities(this.text, this.pts[0], memory.textSize, (this.textAngle * Math.PI) / 180, memory.textFont, memory.textAlign, this.textPathPoints(), this.textOpts());
+    else {
+      const item = this.textNow();
+      es = await textItemEntities(item);
+      if (this.kind !== "text" || !this.pts.length || !es.length) return;
+      this.pendingTexts = [...(this.sketch?.texts ?? []), item];
+    }
     this.commitAdd(es);
     this.textPath = null;
     this.resetDrawing();
+  }
+
+  /**
+   * A text of the sketch opened again: its window with its words, size, font, angle and place as they are. What is
+   * changed there shows at once, in the sketch and in what was built from it; Done keeps it (one step), Cancel puts
+   * everything back.
+   */
+  private async openText(t: SketchText): Promise<void> {
+    if (!this.sketchId || !this.plane) return;
+    if (!hasFont(t.font)) this.app.ui.toast("This text's font is not on this device: it is shown in another until you pick or import one");
+    // (Its numbers as its curves are now: moved by a size or a variable since, they say where.)
+    const made = hasFont(t.font) ? await textItemEntities(t).catch(() => null) : null;
+    const now = this.sketch?.texts?.find((x) => x.id === t.id);
+    if (!now || !this.sketchId) return;
+    const s = made && similarOf(made, curvesOfText(this.entities, t.id));
+    const item = s ? textMoved(now, s) : now;
+    this.stopDrawing();
+    this.clearSelection();
+    this.setKind("text");
+    const steps = new Map<string, string>();
+    // (With the rounds and bevels on its letters' edges: each change of the words marks those of letters no longer
+    // there from them as they were, not from the last change.)
+    const letters = textCurveId(item.id, "");
+    for (const f of this.app.store.features) if (f.id !== this.sketchId && (JSON.stringify(f).includes(this.sketchId) || ((f.type === "fillet" || f.type === "chamfer") && JSON.stringify(f).includes(letters)))) steps.set(f.id, JSON.stringify(f));
+    this.textEdit = { item, curves: this.app.sketchCurves(this.sketchId), steps, seq: 0 };
+    this.text = item.text;
+    this.textAngle = item.angle;
+    memory.textFont = hasFont(item.font) ? item.font : FONTS[0].id;
+    memory.textSize = item.size;
+    memory.textAlign = item.align;
+    this.pts = [[...item.at] as Vec2];
+    this.updatePanel();
+  }
+
+  /** The open text as its window has it, shown in the sketch and in what is built from it (a live edit: no step yet). */
+  private async liveText(): Promise<boolean> {
+    const open = this.textEdit;
+    const sid = this.sketchId;
+    if (!open || !sid || !this.pts.length) return false;
+    const seq = ++open.seq;
+    const item = this.textNow(open.item.id);
+    if (!item.text.trim()) return false;
+    const es = await textItemEntities(item).catch(() => [] as SketchEntity[]);
+    // (Typed on since, or the window closed: this one is out of date.)
+    if (this.textEdit !== open || open.seq !== seq || !es.length) return false;
+    const mine = new Set(curvesOfText(open.curves, item.id).map((e) => e.id));
+    const made = new Set(es.map((e) => e.id));
+    const asBuilt = open.curves.some((e) => mine.has(e.id) && e.construction) ? es.map((e) => ({ ...e, construction: true })) : es;
+    const swap = (list: SketchEntity[]): SketchEntity[] => {
+      const at = list.findIndex((e) => mine.has(e.id));
+      const rest = list.filter((e) => !mine.has(e.id));
+      const k = at < 0 ? rest.length : list.slice(0, at).filter((e) => !mine.has(e.id)).length;
+      return [...rest.slice(0, k), ...asBuilt, ...rest.slice(k)];
+    };
+    this.app.store.transient((doc) => {
+      const f = doc.features.find((x): x is SketchFeature => x.id === sid && x.type === "sketch");
+      if (!f) return;
+      const base = this.app.store.beforeLive?.features.find((x): x is SketchFeature => x.id === sid && x.type === "sketch") ?? f;
+      let entities = swap(base.entities);
+      // (Sizes and ties put on its curves went with the curves as they were.)
+      let cs = (base.constraints ?? []).filter((c) => !refsOf(c).some((id) => mine.has(id) || made.has(id)));
+      // A pattern of the text whose count follows a variable: its copies are of the new words. (They kept the old
+      // words, and the next change of the count made them of the old curves that were still named: half letters.)
+      const reps = base.repeats?.map((r) => (r.src.some((id) => mine.has(id)) ? { ...r, src: [...r.src.filter((id) => !mine.has(id)), ...es.map((e) => e.id)] } : r));
+      if (reps && base.repeats && reps.some((r, i) => r !== base.repeats![i])) {
+        const again = applyRepeats(entities, cs, reps, true);
+        if (again) ((entities = again.entities), (cs = again.constraints));
+        f.repeats = reps;
+      }
+      f.entities = refill(entities, f.fills);
+      // (All the curves its shapes are made of now: its own, and the outline of the face it is on.)
+      const own = new Set(base.entities.map((e) => e.id));
+      const now = [...f.entities, ...open.curves.filter((e) => !own.has(e.id))];
+      f.texts = (base.texts ?? []).map((x) => (x.id === item.id ? item : x));
+      f.constraints = cs.length ? cs : undefined;
+      // The steps built on the sketch, from as they were: each picks the letters the text has now.
+      doc.features = doc.features.map((x) => (open.steps.has(x.id) ? (JSON.parse(open.steps.get(x.id)!) as Feature) : x));
+      followText(doc.features, sid, open.curves, now, item.id, { was: base.repeats, now: f.repeats });
+    });
+    return true;
+  }
+
+  /** Done on the open text: what its window shows is kept, as one step. */
+  private async applyOpenText(): Promise<void> {
+    const open = this.textEdit;
+    const sid = this.sketchId;
+    if (!open || !sid) return;
+    const same = JSON.stringify(this.textNow(open.item.id)) === JSON.stringify(open.item);
+    if (same || !(await this.liveText())) {
+      // (Nothing changed, or it could not be made: as it was.)
+      if (this.textEdit === open) this.setKind("select");
+      return;
+    }
+    if (this.textEdit !== open) return;
+    this.textEdit = null;
+    const ids = curvesOfText(this.entities, open.item.id).map((e) => e.id);
+    this.app.store.commit((doc) => {
+      const f = doc.features.find((x): x is SketchFeature => x.id === sid && x.type === "sketch");
+      if (f) f.log = [...(f.log ?? []), { op: "Edit text", n: 1, ids: ids.slice(-80) }];
+    });
+    this.setKind("select");
+  }
+
+  /** A text open again and left without Done: the sketch and what is built from it are as they were. */
+  private dropTextEdit(): void {
+    if (!this.textEdit) return;
+    this.textEdit = null;
+    this.app.store.cancelLive();
+  }
+
+  /** Delete in the open text's window: the text goes, curves and all (one step). */
+  private deleteOpenText(): void {
+    const open = this.textEdit;
+    if (!open) return;
+    this.dropTextEdit();
+    this.opLabel = "Delete";
+    this.commit(this.entities.filter((e) => !curvesOfText(this.entities, open.item.id).includes(e)));
+    this.setKind("select");
   }
 
   // --------------------------------------------------------- edit tools
@@ -7642,13 +7983,21 @@ export class SketchTool implements Tool {
     if (!out) return this.app.ui.toast("Tap a curve to split it");
     const second = out.parts[out.parts.length - 1];
     const tol = 1e-7 * Math.max(1, ...out.entities.flatMap((e) => pointsOf(e).map((p) => Math.max(Math.abs(p.at[0]), Math.abs(p.at[1])))));
+    // A line's middle held (drawn from its middle), split right there: held at the pieces' meeting point. (The tie
+    // went with the whole line, and the pieces came off the point.)
+    const was = this.entities.find((e) => e.id === id);
+    const m0 = was?.kind === "line" ? ([(was.a[0] + was.b[0]) / 2, (was.a[1] + was.b[1]) / 2] as Vec2) : null;
+    const atMid = m0 ? out.entities.find((e) => e.kind === "line" && out.parts.includes(e.id) && samePt(e.b, m0)) : undefined;
     const cs = this.constraints.flatMap((c): SketchConstraint[] => {
       // A shape taken apart (or a curve turned into another kind): its old sizes and point refs no longer fit.
       if (out.exploded && (c.curves?.includes(id) || c.pts?.some((r) => r.e === id))) return [];
       // A length dimension no longer fits half a line.
       if (c.type === "dim" && c.curves?.[0] === id && c.prop === "length") return [];
       // The far end now belongs to the second piece.
-      const pts = c.pts?.map((r) => (r.e === id && r.p === "b" && second !== id ? { e: second, p: "b" } : r));
+      const pts = c.pts?.map((r) => (r.e === id && r.p === "b" && second !== id ? { e: second, p: "b" } : r.e === id && r.p === "mid" && atMid ? { e: atMid.id, p: "b" } : r));
+      // (Another point held at its middle - the line drawn from its middle on another line's end: held at the pieces'
+      // meeting point too.)
+      if (atMid && c.type === "midpoint" && c.curves?.[0] === id && c.pts?.length === 1) return [{ id: c.id, type: "coincident", pts: [c.pts[0], { e: atMid.id, p: "b" }] }];
       const next = { ...c, ...(pts ? { pts } : {}) };
       // A tie that held the whole curve and no longer holds its piece goes: an Equal to another line, a pattern or
       // mirror copy of it, a point at its middle. (They were kept, and the next drag pulled the copy or the other
@@ -7700,7 +8049,8 @@ export class SketchTool implements Tool {
         return !sc || Math.hypot(sc[0] - p.x, sc[1] - p.y) < Math.max(10, p.tol * 0.7) || !this.curveAt(p);
       })();
       const ptOk = !flt || (hit?.kind === "point" && (hit.p === "c" ? flt.centres || flt.sketchPoints : flt.sketchPoints));
-      if (hit?.kind === "point" && hit.sketch === this.sketchId && onPoint && ptOk) {
+      // (Not a point of a text that can be opened again: a tap on it is the text.)
+      if (hit?.kind === "point" && hit.sketch === this.sketchId && onPoint && ptOk && !(!p.shift && textOfCurve(this.sketch?.texts, hit.entity))) {
         const r = { e: hit.entity, p: hit.p };
         // (A click with a mouse, no Shift: this point alone, as Fusion's.)
         if (p.type !== "touch" && settings.value.clickReplaces && !p.shift && !p.add && !(this.selPts.length === 1 && refKey(this.selPts[0]) === refKey(r) && !this.selected.size)) ((this.selPts = []), this.selected.clear());
@@ -7719,6 +8069,10 @@ export class SketchTool implements Tool {
     // wide - half of it): the shape itself, with its extrude arrow.
     if (this.kind === "select" && count < 2 && !p.shift && settings.value.sketchRegionPick && (!flt || flt.profiles) && !this.curveAt({ ...p, tol: p.tol * 0.5 }) && this.tapRegion(p)) return;
     const c = flt && !flt.sketchCurves ? null : this.curveAt(p);
+    // A text that can be opened again, tapped on its outline: its window. (Inside a letter: that letter's shape, as
+    // for any closed shape. In Move, Rotate, Mirror and the patterns, and with Shift: the whole text is picked.)
+    const tx = c ? textOfCurve(this.sketch?.texts, c.id) : undefined;
+    if (tx && this.kind === "select" && count < 2 && !p.shift && !this.selected.size && !this.selPts.length) return void this.openText(tx);
     // Mirror: with something selected, the next line tapped (even one of the
     // selection) is the mirror axis - Shift+tap adds to the selection instead.
     // (Anything else tapped joins the selection: on a phone, with no Shift, a
@@ -7761,7 +8115,14 @@ export class SketchTool implements Tool {
     const id = (this.kind === "select" && settings.value.shapesAsLines && !this.selected.has(c.id) && this.pickSide(c.id, c.uv)) || c.id;
     // As Fusion's, with a mouse or a pen: a click picks this alone; Shift or Ctrl adds it (or lets it go).
     const alone = p.type !== "touch" && settings.value.clickReplaces && !p.shift && !p.add && this.kind === "select";
-    if (alone) {
+    if (tx) {
+      // (A text is picked whole: a letter moved on its own would no longer be the text.)
+      const on = this.selected.has(id);
+      for (const e of curvesOfText(this.entities, tx.id)) {
+        if (on) this.selected.delete(e.id);
+        else if (!this.selected.has(e.id)) (this.selected.add(e.id), this.pickSeq.set(e.id, ++this.seq));
+      }
+    } else if (alone) {
       const only = this.selected.size === 1 && this.selected.has(id) && !this.selPts.length;
       this.selected.clear();
       this.selPts = [];
@@ -7999,6 +8360,8 @@ export class SketchTool implements Tool {
     this.refreshPreview();
     this.refreshConstraintUI();
     if (this.wantsCentre) this.setHint(CENTRE_HINT[this.kind as "rotate" | "patternCircular"]);
+    // (What is picked says what to do with it.)
+    else if (this.kind === "select" && this.phase === "draw") this.setHint();
   }
 
   private clearSelection(): void {
@@ -8565,13 +8928,20 @@ export class SketchTool implements Tool {
       const moved = new Set(results.map((e) => e.id));
       const now = [...base, ...results];
       const tol = 1e-7 * Math.max(1, ...now.flatMap((e) => pointsOf(e).map((q) => Math.max(Math.abs(q.at[0]), Math.abs(q.at[1])))));
+      const level: Record<"horizontal" | "vertical", string[]> = { horizontal: [], vertical: [] };
       cons = cons.flatMap((c): SketchConstraint[] => {
         const on = refsOf(c);
         if (!on.length || !on.every((id) => moved.has(id)) || constraintError(now, [c]) <= constraintError(this.entities, [c]) + tol) return [c];
+        if ((c.type === "horizontal" || c.type === "vertical") && c.curves?.length === 1 && !c.pts?.length) level[c.type].push(c.curves[0]);
         const e = c.type === "dim" && c.prop && c.curves?.length === 1 ? now.find((x) => x.id === c.curves![0]) : undefined;
         const v = e ? sizeOfFn(e, c.prop!) : null;
         return v !== null ? [{ ...c, value: v, expr: undefined }] : [];
       });
+      // Lines that were level and upright stay square to each other, turned (a rounded rectangle turned, then a size
+      // of it changed, came out skewed: nothing kept its sides square any more).
+      const [h, v] = [level.horizontal, level.vertical];
+      for (const xs of [h, v]) for (const x of xs.slice(1)) cons = [...cons, { id: uid(), type: "parallel", curves: [xs[0], x] }];
+      if (h.length && v.length) cons = [...cons, { id: uid(), type: "perpendicular", curves: [h[0], v[0]] }];
     }
     this.commit([...base, ...results], [...cons, ...links]);
     // Moved point to point: done with those two points (the next move takes new ones).
@@ -9249,6 +9619,27 @@ export class SketchTool implements Tool {
     const now = new Set(this.entities.map((e) => e.id));
     const gone = new Set([...fe.baseIds].filter((id) => !now.has(id)));
     let cs = this.constraints.filter((c) => !(c.curves?.some((id) => gone.has(id)) || c.pts?.some((r) => gone.has(r.e))));
+    // A rectangle stays one: its sides square to each other (as when a corner of it is dragged), and its width and
+    // height typed are kept as how far its opposite sides are apart (they still run to the corners it had). (Its
+    // sizes went with it, and a variable behind them no longer sized it.)
+    for (const r of fe.base) {
+      if (r.kind !== "rect" || !gone.has(r.id)) continue;
+      const side = (i: number) => this.entities.find((e) => e.kind === "line" && e.was === `${r.id}:${i}`)?.id;
+      const s = [0, 1, 2, 3].map(side);
+      if (s.some((id) => !id)) continue;
+      const [s0, s1, s2, s3] = s as string[];
+      const turn = ((r.rotation % (Math.PI / 2)) + Math.PI / 2) % (Math.PI / 2);
+      if (Math.min(turn, Math.PI / 2 - turn) < 1e-9) {
+        const flat = Math.abs(Math.cos(r.rotation)) > 0.5;
+        const [along, across] = flat ? (["horizontal", "vertical"] as const) : (["vertical", "horizontal"] as const);
+        cs = [...cs, { id: uid(), type: along, curves: [s0] }, { id: uid(), type: along, curves: [s2] }, { id: uid(), type: across, curves: [s1] }, { id: uid(), type: across, curves: [s3] }];
+      } else cs = [...cs, { id: uid(), type: "perpendicular", curves: [s0, s1] }, { id: uid(), type: "parallel", curves: [s0, s2] }, { id: uid(), type: "parallel", curves: [s1, s3] }];
+      for (const c of this.constraints) {
+        if (c.type !== "dim" || (c.prop !== "w" && c.prop !== "h") || c.curves?.length !== 1 || c.curves[0] !== r.id) continue;
+        const [p, q] = c.prop === "w" ? [s1, s3] : [s0, s2];
+        cs = [...cs, { ...c, type: "distance", curves: [p], pts: [{ e: q, p: "a" }], prop: undefined }];
+      }
+    }
     if (gone.size) {
       const sides = this.entities.filter((e): e is Extract<SketchEntity, { kind: "line" }> => e.kind === "line" && !fe.baseIds.has(e.id));
       for (const x of sides)
@@ -9300,7 +9691,7 @@ export class SketchTool implements Tool {
   private projectOut: string[] = [];
 
   /** Where the picked curves of this sketch go: a plane or face parallel to it. */
-  private projectOutTo(target: PlaneDef): void {
+  private projectOutTo(target: PlaneDef, attachedTo?: SketchFeature["attachedTo"]): void {
     const from = this.plane!;
     if (Math.abs(dot(from.normal, target.normal)) < 1 - 1e-6) return this.app.ui.toast("That isn't parallel to this sketch - tap a plane or flat face facing the same way", "error");
     // This sketch's own axes, moved straight across onto the target: the curves keep their coordinates.
@@ -9311,7 +9702,9 @@ export class SketchTool implements Tool {
     const entities = this.entities.filter((e) => ids.has(e.id)).map((e) => ({ ...structuredClone(e), id: uid() }) as SketchEntity);
     if (!entities.length) return;
     const ident = this.app.store.newIdentity("sketch");
-    this.app.store.add({ ...ident, type: "sketch", plane, entities, constraints: [] });
+    // Onto a face: the new sketch is on that face, as one started there is. Its outline takes part in the shapes (a
+    // line across the face splits it in two, where it made no shape at all) and the sketch follows the face.
+    this.app.store.add({ ...ident, type: "sketch", plane, ...(attachedTo ? { attachedTo } : {}), entities, constraints: [] });
     this.projectOut = [];
     this.selected.clear();
     this.showSelection();
@@ -9350,7 +9743,7 @@ export class SketchTool implements Tool {
       if (hit?.kind === "face" || hit?.kind === "edge") {
         const b = this.app.view.body(hit.body);
         const face = hit.kind === "face" ? b?.faces[hit.face] : undefined;
-        if (face?.plane) return this.projectOutTo(face.plane);
+        if (face?.plane) return this.projectOutTo(face.plane, { body: hit.body, center: face.center, normal: face.normal, area: face.area, ...(face.step ? { step: face.step } : {}), ...(face.curve ? { curve: face.curve } : {}) });
       }
       return this.app.ui.toast("Tap a plane or a flat face parallel to this sketch");
     }
@@ -9492,9 +9885,14 @@ export class SketchTool implements Tool {
             if (ra.removed.length) this.app.ui.toast(`Replaced ${[...new Set(ra.removed.map(constraintName))].join(", ")}`);
             return;
           }
-          const from = prop === "length" ? this.lengthFromHeldEnd(id, v) : this.entities;
+          const from = prop === "length" ? this.lengthFromHeldEnd(id, v) : sizeFromHeldCorner(this.entities, this.constraints, id, prop, v);
           // (What the size has nothing to do with stays where it is, if the sketch can take it that way.)
           const res = sizeStrict(from, next.filter((c) => base.includes(c)), added, [id]);
+          if (this.copyCollapses(res.ok ? res.result.entities : null, () => {
+            const r = sizeStrict(from, withoutCopies(next.filter((c) => base.includes(c))), added, [id]);
+            return r.ok ? r.result.entities : null;
+          }))
+            return;
           if (!res.ok) return this.refused();
           this.commit(res.result.entities, res.constraints);
           if (this.app.store.problems.length) this.app.ui.toast(this.app.store.problems[0], "error");
@@ -9765,4 +10163,19 @@ function nearestLine(es: SketchEntity[], q: Vec2): string | null {
     if (d < bd) (bd = d), (best = e.id);
   }
   return best;
+}
+/** A rectangle's or polygon's corners, when it is dragged by its centre. */
+function cornersOf(es: SketchEntity[], d: DragRef): DragRef[] {
+  const e = d.ref.p === "c" ? es.find((x) => x.id === d.ref.e) : undefined;
+  return e?.kind === "rect" || e?.kind === "polygon" ? pointsOf(e).filter((q) => q.p !== "c").map((q) => ({ ref: { e: e.id, p: q.p }, at: q.at })) : [];
+}
+
+/** A rectangle's or polygon's size or turn changed between two versions of the sketch's curves. */
+function reshaped(was: SketchEntity[], now: SketchEntity[], id: string): boolean {
+  const a = was.find((e) => e.id === id);
+  const b = now.find((e) => e.id === id);
+  const off = (x: number, y: number) => Math.abs(x - y) > 1e-6 * Math.max(1, Math.abs(x));
+  if (a?.kind === "rect" && b?.kind === "rect") return off(a.w, b.w) || off(a.h, b.h) || Math.abs(a.rotation - b.rotation) > 1e-6;
+  if (a?.kind === "polygon" && b?.kind === "polygon") return off(a.radius, b.radius) || Math.abs(a.angle - b.angle) > 1e-6;
+  return false;
 }

@@ -5,7 +5,7 @@
 // before they were deleted, when the kernel's build left them whole on delete.
 // The kernel now frees what is deleted itself.)
 
-import { _1DShape, _3DShape, BoundingBox, Curve, Face, getOC, Solid, Transformation, Vector } from "replicad";
+import { _1DShape, _3DShape, BoundingBox, Curve, Curve2D, EdgeFinder, Face, FaceFinder, getOC, makeBSplineApproximation as fitted, Solid, Transformation, Vector } from "replicad";
 import { mendFlatFaces } from "./health";
 import { boxByFaces } from "./ocFree";
 
@@ -52,7 +52,7 @@ export function useReleases(): void {
   useBoxes();
   // (Each of these frees sooner what would otherwise stay, or mends what the kernel's copier leaves out: one that
   // cannot be put in place, on some other kernel build, leaves the engine working as it did without it.)
-  for (const use of [listsKeepNothing, forgottenShapesFreed, pointsKeepNothing, copiesMended]) {
+  for (const use of [listsKeepNothing, forgottenShapesFreed, pointsKeepNothing, flatDistancesKeepNothing, findersKeepNothing, copiesMended]) {
     try {
       use();
     } catch {
@@ -179,6 +179,21 @@ function pointsKeepNothing(): void {
   E.tangentAt = function (this: any, position = 0) {
     return withCurve(this, (c) => tangentOf(c, along(c, position)));
   };
+  // An edge's kind (line, circle...), and whether it is closed or periodic: replicad's left the curve reader behind
+  // each time, for JS to delete whenever it got round to it - thousands a rebuild (every edge's kind is read when its
+  // body is shown). Deleted at once.
+  const withReader = <T>(shape: any, f: (c: any) => T): T => {
+    const curve = shape.curve;
+    try {
+      return f(curve);
+    } finally {
+      curve.delete();
+    }
+  };
+  Object.defineProperty(E, "geomType", { configurable: true, get(this: any) { return withReader(this, (c) => c.curveType); } });
+  Object.defineProperty(E, "isClosed", { configurable: true, get(this: any) { return withReader(this, (c) => c.wrapped.IsClosed()); } });
+  Object.defineProperty(E, "isPeriodic", { configurable: true, get(this: any) { return withReader(this, (c) => c.wrapped.IsPeriodic()); } });
+  Object.defineProperty(E, "period", { configurable: true, get(this: any) { return withReader(this, (c) => c.wrapped.Period()); } });
   // A face's centre, normal and a point on it.
   const F = Face.prototype as any;
   Object.defineProperty(F, "center", {
@@ -194,6 +209,29 @@ function pointsKeepNothing(): void {
       }
     },
   });
+  // Where a point lies on a face (its u and v), the kernel's surface, point and projection deleted as soon as it is
+  // read. replicad's left them to be deleted whenever JS collected its scope: with many asked in a row (a cookie
+  // cutter's two curved rims rounded in one step, each piece held to every piece of the other rim), the engine
+  // later broke down reading the body's faces ("memory access out of bounds"). Deleted at once, it never did.
+  F.uvCoordinates = function (this: any, location: unknown) {
+    const oc = getOC() as any;
+    // (Any point replicad takes: a Vector, three numbers or two.)
+    const at = new Vector(location as never);
+    const [x, y, z] = at.toTuple();
+    at.delete();
+    const surface = oc.BRep_Tool.Surface(this.wrapped);
+    const point = new oc.gp_Pnt(x, y, z);
+    let projector: any = null;
+    try {
+      projector = new oc.GeomAPI_ProjectPointOnSurf(point, surface, oc.Extrema_ExtAlgo.Extrema_ExtAlgo_Grad);
+      const { U, V } = projector.LowerDistanceParameters(0, 0);
+      return [U, V];
+    } finally {
+      projector?.delete();
+      point.delete();
+      surface.delete();
+    }
+  };
   F.normalAt = function (this: any, location?: unknown) {
     const oc = getOC() as any;
     let u: number, v: number;
@@ -227,6 +265,87 @@ function pointsKeepNothing(): void {
       surface.delete();
       point.delete();
     }
+  };
+}
+
+/**
+ * How far a point or another curve is from a curve in a drawing (replicad's flat shapes, cut from one another where
+ * a wrap lays its outline round a face): the same numbers, the kernel's point and projection deleted as soon as they
+ * are read. replicad's left them for JS to delete whenever it got round to it, a few for every pair of curves the
+ * cut compared.
+ */
+let flatDone = false;
+function flatDistancesKeepNothing(): void {
+  if (flatDone) return;
+  flatDone = true;
+  const C = Curve2D.prototype as any;
+  const apart = ([x0, y0]: number[], [x1, y1]: number[]) => Math.sqrt((x0 - x1) ** 2 + (y0 - y1) ** 2);
+  C.distanceFromPoint = function (this: any, point: number[]) {
+    const oc = getOC() as any;
+    const p = new oc.gp_Pnt2d(point[0], point[1]);
+    let projector: any = null;
+    try {
+      projector = new oc.Geom2dAPI_ProjectPointOnCurve(p, this.wrapped);
+      let d = Infinity;
+      try {
+        d = projector.LowerDistance();
+      } catch {
+        d = Infinity;
+      }
+      return Math.min(d, apart(point, this.firstPoint), apart(point, this.lastPoint));
+    } finally {
+      projector?.delete();
+      p.delete();
+    }
+  };
+  C.distanceFromCurve = function (this: any, curve: any) {
+    const oc = getOC() as any;
+    const projector = new oc.Geom2dAPI_ExtremaCurveCurve(this.wrapped, curve.wrapped, this.firstParameter, this.lastParameter, curve.firstParameter, curve.lastParameter);
+    let d = Infinity;
+    try {
+      d = projector.LowerDistance();
+    } catch {
+      d = Infinity;
+    } finally {
+      projector.delete();
+    }
+    return Math.min(d, this.distanceFromPoint(curve.firstPoint), this.distanceFromPoint(curve.lastPoint), curve.distanceFromPoint(this.firstPoint), curve.distanceFromPoint(this.lastPoint));
+  };
+}
+
+/**
+ * Which edges or faces of a body a round, a bevel or a shell is for: replicad asked each edge of the body its
+ * direction (each face its normal) whether the pick needed it or not, and left two kernel vectors an edge, one a face,
+ * for JS to delete whenever it got round to it - every edge of the body, for every round. The same answers, the
+ * vectors deleted as soon as the edge or face is judged (no filter keeps them).
+ */
+let findersDone = false;
+function findersKeepNothing(): void {
+  if (findersDone) return;
+  findersDone = true;
+  const judged = (finder: any, element: unknown, normal: any) => {
+    try {
+      return finder.filters.every((filter: (e: unknown) => boolean) => filter({ normal, element }));
+    } finally {
+      normal?.delete();
+    }
+  };
+  (EdgeFinder.prototype as any).shouldKeep = function (this: any, element: any) {
+    let normal: any = null;
+    try {
+      const tangent = element.tangentAt();
+      try {
+        normal = tangent.normalized();
+      } finally {
+        tangent.delete();
+      }
+    } catch (error) {
+      console.error("failed to compute a normal", error);
+    }
+    return judged(this, element, normal);
+  };
+  (FaceFinder.prototype as any).shouldKeep = function (this: any, element: any) {
+    return judged(this, element, element.normalAt());
   };
 }
 
@@ -293,7 +412,7 @@ function forgottenShapesFreed(): void {
       const mine: { isDeleted(): boolean; delete(): void }[] = [];
       explored = mine;
       try {
-        return f.apply(this, args);
+        return buildersFreed(() => f.apply(this, args));
       } finally {
         explored = outer;
         for (const h of mine) if (!h.isDeleted()) h.delete();
@@ -303,6 +422,52 @@ function forgottenShapesFreed(): void {
     p[m] = w;
   }
 }
+
+/**
+ * The kernel's builders replicad makes for a round, a bevel, a shell or a solid of faces: each kept everything it
+ * worked out (for a round along many edges, a great deal) until JS deleted it whenever it got round to it - and a
+ * step that tries several sizes, one after another, made one a try. Deleted as `work` ends; what they made is the
+ * shape's own and stays. (replicad's own delete of one, later, then finds nothing to do.)
+ */
+const BUILDERS = ["BRepFilletAPI_MakeFillet", "BRepFilletAPI_MakeChamfer", "BRepOffsetAPI_MakeThickSolid", "BRepBuilderAPI_Sewing", "ShapeFix_Solid"];
+export function buildersFreed<T>(work: () => T, kinds = BUILDERS): T {
+  const oc = getOC() as any;
+  const made: { isDeleted(): boolean; delete(): void }[] = [];
+  const was: [string, any][] = [];
+  for (const k of kinds) {
+    const C = own(oc, k);
+    if (typeof C !== "function") continue;
+    const kept = function (...args: unknown[]) {
+      const b = new C(...args);
+      made.push(b);
+      return b;
+    };
+    Object.setPrototypeOf(kept, C);
+    kept.prototype = C.prototype;
+    was.push([k, C]);
+    oc[k] = kept;
+  }
+  try {
+    return work();
+  } finally {
+    for (const [k, C] of was) oc[k] = C;
+    for (const b of made) {
+      try {
+        if (!b.isDeleted()) b.delete();
+      } catch {
+        // gone already
+      }
+      b.delete = () => {};
+    }
+  }
+}
+
+/**
+ * replicad's curve fitted through points (a spline in a sketch, a path through space, a round's rim): the same edge,
+ * the kernel's edge maker deleted once it has made it. replicad's was never deleted - not even by JS's collector -
+ * and kept its curve and edge for as long as the engine ran: one more each time a sketch with a spline was rebuilt.
+ */
+export const makeBSplineApproximation: typeof fitted = (...args) => buildersFreed(() => fitted(...args), ["BRepBuilderAPI_MakeEdge"]);
 
 /**
  * A list of shapes (a boolean's inputs, a shell's open faces...) hands back, from each Append, a handle of its own to

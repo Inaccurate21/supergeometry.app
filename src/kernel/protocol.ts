@@ -13,6 +13,13 @@ export interface FaceInfo {
   plane?: PlaneDef;
   /** Set for round (cylindrical) faces: the radius, and whether it's a hole (material outside it). */
   round?: { r: number; hole: boolean };
+  /**
+   * Set for round (cylindrical) faces: a point on the axis. (The middle is off the axis on a part of a round: the first
+   * turn of a thread in a hole, a hole cut through a side.)
+   */
+  axis?: Vec3;
+  /** Set for a ball, a cone or a ring face: its radius (a cone: the smaller end's, `r2` the bigger's, and its half angle in radians; a ring: the round's own radius). */
+  bend?: { kind: "sphere" | "cone" | "torus"; r: number; r2?: number; half?: number };
   /** The step that made it (see provenance.ts). */
   step?: string;
   /** Which of that step's faces it is (the sketch curve it came from; see FaceRef.curve). */
@@ -211,7 +218,7 @@ export interface ProjectedView {
 export type ExportFormat = "stl" | "step" | "mesh";
 
 export type Request =
-  | { type: "init" }
+  | { type: "init"; threads?: number }
   // (`refuse`: steps that broke an engine down before, as they are now - refused with words, not tried again.)
   // (`stuck`: those of them refused for never coming back - see the engine's STUCK_TEXT.)
   // (`keep`: the room the engine's kept versions have - see the engine's pastVersions.ts: where the page puts a
@@ -223,6 +230,7 @@ export type Request =
   | { type: "sizes"; features: Feature[]; body: string }
   /** A question asked of the bodies as the steps make them (see engine.ts query): its kind, and what it needs. */
   | { type: "query"; features: Feature[]; kind: string; args: unknown }
+  | { type: "common"; features: Feature[]; a: string; b: string }
   | { type: "health"; features: Feature[] }
   | { type: "drawing"; features: Feature[]; views: ViewSpec[]; bodies?: string[] }
   // Taken at once, not in turn: the rebuild `of` (its request's id) ends before its next step. That one only: not
@@ -238,6 +246,8 @@ export type Response =
   // (Null: no such body. `volume` null: an open surface.)
   | { type: "sizes"; sizes: { volume: number | null; box: [Vec3, Vec3] } | null }
   | { type: "query"; result: unknown }
+  // (Null: a body not there, or it could not be worked out.)
+  | { type: "common"; volume: number | null }
   | { type: "health"; bodies: BodyHealth[] }
   | { type: "drawing"; views: ProjectedView[] }
   // (`fault`: the step the engine broke down on, when that is what ended it.)

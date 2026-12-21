@@ -107,7 +107,9 @@ console.log("clamp", vClamp, "arm", vArm.toFixed(1), "lip", vLip.toFixed(1), "ro
   const H = [...bodies().values()].map((s) => s as Shape3D);
   check("by hand: one body, sound", H.length === 1 && health(H[0], "hand").healthy, H.length);
   check("by hand: the same hook (to 0.1 %)", H.length === 1 && Math.abs(vol(H[0]) - codeVol) < codeVol * 1e-3, `${H[0] ? vol(H[0]).toFixed(1) : "-"} / ${codeVol.toFixed(1)}`);
-  check("by hand: as many faces", H[0]?.faces.length === codeFaces, [H[0]?.faces.length, codeFaces]);
+  // (To one face: a thread's turns are now set by where its line is, so that a bolt goes into its nut, and the two
+  // hooks stand in different places - the thread runs out at the hole's end a little differently.)
+  check("by hand: as many faces (to one, at the thread's end)", Math.abs((H[0]?.faces.length ?? 0) - codeFaces) <= 1, [H[0]?.faces.length, codeFaces]);
 }
 
 if (process.argv[2]) writeFileSync(process.argv[2], JSON.stringify({ format: "super", version: 2, name: "Headphone hook", features: steps }));

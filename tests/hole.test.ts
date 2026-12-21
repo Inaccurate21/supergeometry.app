@@ -131,7 +131,9 @@ for (const [name, more, say] of [
   const t = await after([...boss(12), H, T], "E");
   check("a thread cut in the hole", !t.err && volume(t.body) < volume(a.body) - 0.5 && health(t.body!).valid, `${volume(a.body) - volume(t.body)} ${t.errors}`);
   const t2 = await after([...boss(27), H, T], "E");
-  check("... still in it with the boss moved", !t2.err && near(volume(t2.body), volume(t.body), 1e-2), `${volume(t2.body)} / ${volume(t.body)} ${t2.errors}`);
+  // (Within a twentieth of a mm3: a thread's turns are set by its line, so moved, where they cannot be cut as set it
+  // stops a quarter pitch short at one end.)
+  check("... still in it with the boss moved", !t2.err && near(volume(t2.body), volume(t.body), 5e-2) && volume(t2.body) < volume(a.body) - 0.5, `${volume(t2.body)} / ${volume(t.body)} ${t2.errors}`);
   const mouth = a.r.bodies[0].edges.find((e: any) => e.type === "CIRCLE" && near(e.mid[2], 15) && near(e.length, 2 * PI * R, 1e-6));
   const C = { id: "C", name: "C", type: "chamfer", edges: [edgeRef("E", mouth)], radius: 0.5 } as Feature;
   const c = await after([...boss(12), H, C], "E");

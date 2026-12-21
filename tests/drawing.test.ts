@@ -331,6 +331,12 @@ ddoc.drawing = { precision: 2, comma: true, units: "cm" };
 check("lengths in the drawing's units, decimals, comma: 12.345 mm is 1,23 cm", lengthText(12.345, drawingOptions(ddoc)) === "1,23", lengthText(12.345, drawingOptions(ddoc)));
 ddoc.drawing = { precision: 2 };
 check("no trailing zeros: 60 mm is 60", lengthText(60, drawingOptions(ddoc)) === "60");
+// Sizes in inches rounded as written: 3/8 in was 0.37 next to 1/8 at 0.13, and 3/16 at three decimals was 0.187.
+ddoc.drawing = { precision: 2, units: "in" };
+const inchText = [3 / 8, 1 / 8, 5 / 8].map((x) => lengthText(x * 25.4, drawingOptions(ddoc)));
+ddoc.drawing = { precision: 3, units: "in" };
+inchText.push(...[3 / 16, 1 / 16, 5 / 16].map((x) => lengthText(x * 25.4, drawingOptions(ddoc))));
+check("inch sizes at 2 and 3 decimals: 3/8, 1/8, 5/8 are 0.38, 0.13, 0.63; 3/16, 1/16, 5/16 are 0.188, 0.063, 0.313", inchText.join() === "0.38,0.13,0.63,0.188,0.063,0.313", inchText.join());
 ddoc.drawing = { size: "A4", portrait: true };
 check("portrait A4: 210 wide, 297 high", sheetSize(drawingOptions(ddoc)).join() === "210,297");
 ddoc.drawing = { moved: { front: [5, 7] } };
@@ -379,6 +385,24 @@ check("views switched off are not drawn", layoutSheet(dv, drawingOptions(ddoc), 
   const tL = layoutSheet(new Map([...dv, ["sec-1", (await holed(disc, [sectionSpec(so.sections[0], so)!]))[0]]]), so, 1);
   const [ttop, tsec] = [tL.views.find((v) => v.id === "top")!, tL.views.find((v) => v.id === "sec-1")!];
   check("third angle: placed against its arrows (above the top view)", !!tsec && tsec.y + 10 * tsec.s < ttop.y);
+  // Looking back towards the front view, in first angle: its arrows point up the paper, where the front view is. It
+  // was drawn on top of the front view; it goes on past it, still lined up with the top view.
+  {
+    const bdoc = emptyDoc();
+    bdoc.drawing = { sections: [{ id: "sec-1", letter: "A", view: "top", a: [-5, -20], b: [65, -20], look: [0, -1], gap: 15 }] };
+    const bo = drawingOptions(bdoc);
+    const bL = layoutSheet(new Map([...dv, ["sec-1", (await holed(disc, [sectionSpec(bo.sections[0], bo)!]))[0]]]), bo, 1);
+    const [btop, bsec, bfront] = ["top", "sec-1", "front"].map((id) => bL.views.find((v) => v.id === id)!);
+    const clash = bL.views.filter((v) => v !== bsec && (() => { const [a, b] = [extent(v), extent(bsec)]; return a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1; })());
+    check("first angle, a section looking back towards the front view: clear of every other view, above the front view, lined up with the top view", !clash.length && extent(bsec).y1 < extent(bfront).y0 && Math.abs(bsec.x - btop.x) < 1e-9, JSON.stringify([clash.map((v) => v.id), bsec, bfront]));
+    // Third angle, a section of the front view looking down the paper: placed against its arrows, where the top view is.
+    bdoc.drawing = { angle: "third", sections: [{ id: "sec-1", letter: "A", view: "front", a: [-5, -5], b: [65, -5], look: [0, 1], gap: 15 }] };
+    const to = drawingOptions(bdoc);
+    const tL2 = layoutSheet(new Map([...dv, ["sec-1", (await holed(disc, [sectionSpec(to.sections[0], to)!]))[0]]]), to, 1);
+    const [t2sec, t2top] = ["sec-1", "top"].map((id) => tL2.views.find((v) => v.id === id)!);
+    const clash2 = tL2.views.filter((v) => v !== t2sec && (() => { const [a, b] = [extent(v), extent(t2sec)]; return a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1; })());
+    check("third angle, a section of the front view looking down: clear of every other view, above the top view", !clash2.length && extent(t2sec).y1 < extent(t2top).y0, JSON.stringify([clash2.map((v) => v.id), t2sec, t2top]));
+  }
   // A cut down the front view, looking right: in first angle that is the view from the left.
   const fdoc = emptyDoc();
   fdoc.drawing = { sections: [{ id: "s2", letter: "B", view: "front", a: [30, -20], b: [30, 5], look: [1, 0], gap: 20 }] };
@@ -583,6 +607,42 @@ check("they sit on the rectangle around the view", spots.every((s) => s.y === 0 
   const d = { ...emptyDoc(), name: "x", info: { author: odd, number: odd, revision: odd, company: odd }, drawing: { title: odd, titleBlock: "block" as const, notes: [{ id: "n", x: 20, y: 20, text: odd }] } };
   const s = drawingSVG({ doc: d, views, parts: parts.map((p) => ({ ...p, name: odd })), date: new Date() }).svg;
   check("odd characters in the title block, a note and a part's name: no control characters in the sheet, the rest escaped", !/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(s) && s.includes("R&amp;D &lt;v2&gt; bell \u00e9 \u{1F600}"));
+}
+
+{
+  // A round hole seen face on is a circle on the sheet (arcs) and one CIRCLE in the DXF, at its place and size: it was
+  // its sampled points, a polygon, and dozens of short lines in the DXF. A 2 x 1 x 0.5 in block with a 1/4 in hole.
+  const IN = 25.4;
+  const holeEs = [{ id: "hc", kind: "circle", center: [1 * IN, 0.5 * IN], radius: 0.125 * IN }];
+  const fs: Feature[] = [
+    ...block("A", [[0, 0], [2 * IN, 0], [2 * IN, 1 * IN], [0, 1 * IN]], 0, 0.5 * IN),
+    { id: "hs", name: "hs", type: "sketch", plane: { origin: [0, 0, 0.5 * IN], xDir: [1, 0, 0], normal: [0, 0, 1] }, entities: holeEs } as Feature,
+    { id: "H", name: "H", type: "extrude", source: { kind: "profile", sketch: "hs", regions: arrangement(holeEs as any).regions.map(regionRef) }, distance: -0.5 * IN, mode: "cut", target: "A" } as Feature,
+  ];
+  const vs = new Map((await projectViews(fs, VIEW_SPECS, undefined, "exact")).map((v) => [v.id, v]));
+  const seen = vs.get("top")!.bodies[0].visible;
+  const arcs = [...seen.matchAll(/A([\d.]+) [\d.]+ 0 0 [01] (-?[\d.]+) (-?[\d.]+)/g)].map((m) => m.slice(1).map(Number));
+  const onCircle = arcs.every(([r, x, y]) => Math.abs(r - 0.125 * IN) < 1e-3 && Math.abs(Math.hypot(x - IN, y + 0.5 * IN) - 0.125 * IN) < 2e-3);
+  check("the top view of a block with a round hole: the hole drawn as arcs on its circle, the block's sides as 4 lines", arcs.length === 4 && onCircle && (seen.match(/L/g) ?? []).length === 4, seen);
+  const d = { ...emptyDoc(), name: "x", units: "in" as const, drawing: { size: "ANSI B" as const, scale: 1, views: { front: false, top: true, side: false, iso: false } } };
+  const { svg, layout } = drawingSVG({ doc: d, views: vs, parts: [], date: new Date() });
+  const p = layout.views.find((v) => v.id === "top")!;
+  const H = Number(/viewBox="0 0 [\d.]+ ([\d.]+)"/.exec(svg)![1]);
+  const l = sheetToDXF(svg).split("\n");
+  const ents: Record<string, string>[] = [];
+  for (let i = l.indexOf("ENTITIES") + 1; i < l.length - 1; i += 2) {
+    if (l[i] === "0") ents.push({ type: l[i + 1] });
+    else if (ents.length) ents[ents.length - 1][l[i]] ??= l[i + 1];
+  }
+  const cx = p.x + (IN - p.box[0][0]) * p.s;
+  const cy = H - (p.y + (-0.5 * IN - p.box[0][1]) * p.s);
+  const hole = ents.filter((e) => e.type === "CIRCLE" && e["8"] === "VISIBLE");
+  const short = ents.filter((e) => e.type === "LINE" && e["8"] === "VISIBLE" && Math.hypot(+e["11"] - +e["10"], +e["21"] - +e["20"]) < 5);
+  check(
+    "its DXF: the hole one CIRCLE 1/4 in across at its centre, no short lines round it",
+    hole.length >= 1 && hole.every((e) => Math.abs(+e["40"] - 0.125 * IN) < 0.01 && Math.hypot(+e["10"] - cx, +e["20"] - cy) < 0.02) && short.length === 0,
+    JSON.stringify([hole, short.length, cx, cy]),
+  );
 }
 
 if (failed) {

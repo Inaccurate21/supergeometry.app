@@ -140,9 +140,11 @@ function surfaceKey(face: Face): string | null {
  * block as tall as the one beside it) used to be put down to that body's
  * step: change that body and steps on this one lost their faces. It is this
  * step's now; the old answer is kept beside it, for projects saved with it.
+ * Returns the old answer for each of its own new faces' surfaces ("": none), what the tags took from `others`
+ * (see oldAnswers).
  */
-export function tagBody(shape: Shape3D, step: string, from: Shape3D[], others: Shape3D[] = []): void {
-  if (tags.has(shape)) return;
+export function tagBody(shape: Shape3D, step: string, from: Shape3D[], others: Shape3D[] = []): [string, string][] {
+  if (tags.has(shape)) return [];
   const hashes = new Map<number, { face: Face; step: string; key: string | null; alias?: string; move?: Moved }[]>();
   const byKey = new Map<string, { step: string; alias?: string; move?: Moved }>();
   for (const s of from) {
@@ -156,6 +158,7 @@ export function tagBody(shape: Shape3D, step: string, from: Shape3D[], others: S
     t.keys.forEach((k, i) => k && !byKey.has(k) && byKey.set(k, { step: t.steps[i], alias: t.alias?.[i], move: t.moves?.[i] }));
   }
   const oldKey = new Map<string, string>();
+  const used = new Map<string, string>();
   for (const s of others) {
     const t = tags.get(s);
     if (!t || s === shape || from.includes(s)) continue;
@@ -181,11 +184,23 @@ export function tagBody(shape: Shape3D, step: string, from: Shape3D[], others: S
     const kept = key ? byKey.get(key) : undefined;
     out.steps.push(kept?.step ?? step);
     alias.push(kept ? kept.alias : key ? oldKey.get(key) : undefined);
+    if (!kept && key) used.set(key, oldKey.get(key) ?? "");
     moves.push(kept?.move);
   });
   if (alias.some((a) => a !== undefined)) out.alias = alias;
   if (moves.some((m) => m !== undefined)) out.moves = moves;
   tags.set(shape, out);
+  return [...used];
+}
+
+/** The old answers tagBody would take from `others`, by surface. */
+export function oldAnswers(others: Shape3D[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const s of others) {
+    const t = tags.get(s);
+    t?.keys.forEach((k, i) => k && !out.has(k) && out.set(k, t.alias?.[i] ?? t.steps[i]));
+  }
+  return out;
 }
 
 /**

@@ -425,6 +425,8 @@ export abstract class FeatureOp<F extends Feature> implements Tool {
     this.render();
     this.app.setSelection([...next, ...this.slots.flatMap((s) => s.shows?.() ?? [])]);
     this.update();
+    // (At 0 the preview does not say it again: the line kept saying only a part was picked once all of it was.)
+    this.setHint();
     return true;
   }
 
@@ -715,6 +717,9 @@ export abstract class FeatureOp<F extends Feature> implements Tool {
       // its History row, out of sight on a phone. Once per new note.
       const note = r ? (r.notes?.find((n) => n.featureId === this.feature.id)?.message ?? null) : this.noted;
       if (note && note !== this.noted && !this.error) this.app.ui.toast(note);
+      // (Gone again, a size typed on to its end - the 1 of a 10: its note goes too. It stayed up, about a hole
+      // that was fine.)
+      else if (this.noted && note !== this.noted) this.app.ui.untoast(this.noted);
       this.noted = note;
     });
   }

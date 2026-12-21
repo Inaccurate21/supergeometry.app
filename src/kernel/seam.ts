@@ -12,8 +12,10 @@
 // corner of that face, and put together again with the face left in its two halves. Neither half goes all the way
 // round, so neither has a seam: the line where the seam was is plain face. Every other face cut on the way is made
 // whole again. The same shape, to the kernel's own measure; taken only if it comes out sound and the same volume.
-import { basicFaceExtrusion, cast, getOC, makePolygon, makeSolid, makeVertex, measureVolume, Vector, type Edge, type Face, type Shape3D } from "replicad";
+import { plainVolume as measureVolume } from "./ocFree";
+import { basicFaceExtrusion, cast, getOC, makePolygon, makeSolid, makeVertex, Vector, type Edge, type Face, type Shape3D } from "replicad";
 import { openEdges, shapeValid, subShapes } from "./health";
+import { buildersFreed } from "./release";
 import { sizeOf } from "./faceEdit";
 import type { Vec3 } from "../doc/types";
 
@@ -227,7 +229,7 @@ function halved(oc: Any, body: Shape3D, plane: Cut, size: number): Shape3D | nul
       }
     // (Still a seam of one face - the cut did not part it: nothing gained.)
     if (!made.length) return null;
-    whole = makeSolid([...fs.filter((_, i) => !gone.has(i)).map((f) => f.clone()), ...made]) as unknown as Shape3D;
+    whole = buildersFreed(() => makeSolid([...fs.filter((_, i) => !gone.has(i)).map((f) => f.clone()), ...made])) as unknown as Shape3D;
   }
   // Every face the cut went through made one again - but for the round ones: the lines it left on those stay.
   const inPlane = (p: Vec3) => Math.abs(dot(sub(p, plane.origin), plane.normal)) <= size * 1e-6;

@@ -10,9 +10,10 @@ import robotoMono from "@fontsource/roboto-mono/files/roboto-mono-latin-400-norm
 import oswald from "@fontsource/oswald/files/oswald-latin-400-normal.woff?url";
 import bebas from "@fontsource/bebas-neue/files/bebas-neue-latin-400-normal.woff?url";
 import pacifico from "@fontsource/pacifico/files/pacifico-latin-400-normal.woff?url";
-import type { SketchEntity, Vec2 } from "../doc/types";
+import type { SketchEntity, SketchText, Vec2 } from "../doc/types";
 import { textOutlines, type TextAlign, type TextOpts } from "./textLayout";
 import { uid } from "./edit";
+import { textCurveId } from "./textItems";
 
 /** The fonts to choose from (id → name, file). Imported ones are added at runtime. */
 export const FONTS: { id: string; name: string; url?: string }[] = [
@@ -79,11 +80,11 @@ export async function importFont(file: File): Promise<string> {
  */
 const recent = new Map<string, SketchEntity[]>();
 
-/** A copy moved by d, with new ids. */
-function shifted(es: SketchEntity[], d: Vec2): SketchEntity[] {
+/** A copy moved by d, with new ids (or, the curves of a text that can be opened again, named for it). */
+function shifted(es: SketchEntity[], d: Vec2, item?: string): SketchEntity[] {
   const m = (p: Vec2): Vec2 => [p[0] + d[0], p[1] + d[1]];
   return es.map((e) => {
-    const c = { ...e, id: uid() } as SketchEntity & Record<string, unknown>;
+    const c = { ...e, id: item ? textCurveId(item, e.id) : uid() } as SketchEntity & Record<string, unknown>;
     for (const k of ["a", "b", "m", "center"] as const) if (Array.isArray(c[k])) c[k] = m(c[k] as Vec2);
     if (Array.isArray(c.points)) c.points = (c.points as Vec2[]).map(m);
     return c;
@@ -91,15 +92,24 @@ function shifted(es: SketchEntity[], d: Vec2): SketchEntity[] {
 }
 
 /** Outline entities for `text` with its baseline-left at `at`, cap height ≈ size. */
-export async function textEntities(text: string, at: Vec2, size: number, angle = 0, fontId = "roboto", align: TextAlign = "left", path?: Vec2[], opts: TextOpts = {}): Promise<SketchEntity[]> {
+export async function textEntities(text: string, at: Vec2, size: number, angle = 0, fontId = "roboto", align: TextAlign = "left", path?: Vec2[], opts: TextOpts = {}, item?: string): Promise<SketchEntity[]> {
+  const name = (letter: number, n: number) => `${letter}-${n}`;
   // Along a curve: laid out on it where it is.
-  if (path && path.length >= 2) return shifted(textOutlines(await loadFont(fontId), text, [0, 0], size, 0, align, path, opts), [0, 0]);
+  if (path && path.length >= 2) return shifted(textOutlines(await loadFont(fontId), text, [0, 0], size, 0, align, path, opts, name), [0, 0], item);
   const key = [fontId, size, angle, align, opts.spacing ?? 0, text].join("|");
   let es = recent.get(key);
   if (!es) {
-    es = textOutlines(await loadFont(fontId), text, [0, 0], size, angle, align, undefined, { spacing: opts.spacing });
+    es = textOutlines(await loadFont(fontId), text, [0, 0], size, angle, align, undefined, { spacing: opts.spacing }, name);
     recent.set(key, es);
     if (recent.size > 8) recent.delete(recent.keys().next().value!);
   }
-  return shifted(es, at);
+  return shifted(es, at, item);
 }
+
+/** The curves of a text item as its words, font, size and place give them. */
+export function textItemEntities(t: SketchText): Promise<SketchEntity[]> {
+  return textEntities(t.text, t.at, t.size, (t.angle * Math.PI) / 180, t.font, t.align, undefined, {}, t.id);
+}
+
+/** Whether a font is on this device (one imported on another device is not: its text stays as its curves). */
+export const hasFont = (id: string): boolean => FONTS.some((f) => f.id === id);

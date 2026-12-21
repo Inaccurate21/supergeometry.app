@@ -195,5 +195,32 @@ check("taps without steps (older projects) still build", !o.msg && Math.abs(vol(
   const fGone = await regenerate(onFace(steps([]).slice(0, 1)) as any);
   check("a sketch on a face: its body switched off or deleted, a note says so", !saidS(fOn) && /switched off: it stays where it was/.test(saidS(fOff)) && /drawn on is gone: it stays where it was/.test(saidS(fGone)), [saidS(fOn), saidS(fOff), saidS(fGone)].join(" | "));
 }
+// A rib's lines, a sweep's path and a cut's body switched off in History: each step says switched off (they said the
+// sketch was deleted, or that there were no bodies yet and to set a Distance).
+{
+  const sq = [{ id: "q", kind: "polyline", closed: true, points: [[-20, -20], [20, -20], [20, 20], [-20, 20]] }];
+  const ring = [{ id: "c", kind: "circle", center: [0, 0], radius: 2 }];
+  const steps = [
+    { id: "s", name: "S", type: "sketch", plane: XY, entities: sq },
+    { id: "b", name: "Block", type: "extrude", source: { kind: "profile", sketch: "s", regions: regs(sq) }, distance: 10, mode: "new" },
+    { id: "rs", name: "RS", type: "sketch", plane: { ...XY, origin: [0, 0, 10] }, entities: [{ id: "l", kind: "line", a: [-10, 0], b: [10, 0] }] },
+    { id: "r", name: "Rib", type: "rib", path: { kind: "sketch", sketch: "rs", entities: ["l"] }, thickness: 2, height: 5 },
+    { id: "ps", name: "PS", type: "sketch", plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, -1, 0] }, entities: [{ id: "pl", kind: "line", a: [30, 0], b: [30, 40] }] },
+    { id: "gs", name: "GS", type: "sketch", plane: XY, entities: [{ ...ring[0], center: [30, 0] }] },
+    { id: "w", name: "Sweep", type: "sweep", source: { kind: "profile", sketch: "gs", regions: regs([{ ...ring[0], center: [30, 0] }]) }, path: { kind: "sketch", sketch: "ps", entities: ["pl"] }, mode: "new" },
+    { id: "hs", name: "HS", type: "sketch", plane: { ...XY, origin: [0, 0, 10] }, entities: [{ ...ring[0], center: [10, 10] }] },
+    { id: "h", name: "Hole", type: "extrude", source: { kind: "profile", sketch: "hs", regions: regs([{ ...ring[0], center: [10, 10] }]) }, distance: -1, extent: "through", mode: "cut", target: "b" },
+  ];
+  const off = (...ids: string[]) => steps.map((f) => (ids.includes(f.id) ? { ...f, suppressed: true } : f));
+  const msg = (r: any, id: string) => r.errors.find((e: any) => e.featureId === id)?.message ?? "";
+  const on = await regenerate(steps as any);
+  check("rib, sweep and through cut built", on.errors.length === 0, JSON.stringify(on.errors));
+  const a = await regenerate(off("rs", "ps") as any);
+  check("the rib's lines and the sweep's path switched off: said switched off", /rib's sketch is switched off - turn it back on/.test(msg(a, "r")) && /path sketch is switched off - turn it back on/.test(msg(a, "w")), JSON.stringify(a.errors));
+  const b = await regenerate(off("b", "ps") as any);
+  check("the block switched off, no other body: the through cut says its body is switched off", /A body it uses is switched off/.test(msg(b, "h")), JSON.stringify(b.errors));
+  const c = await regenerate(steps.filter((f) => f.id !== "rs" && f.id !== "ps") as any);
+  check("... deleted: still said deleted", /rib's sketch was deleted/.test(msg(c, "r")) && /path sketch was deleted/.test(msg(c, "w")), JSON.stringify(c.errors));
+}
 
 process.exit(failed ? 1 : 0);

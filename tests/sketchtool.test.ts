@@ -712,6 +712,159 @@ for (const how of ["trim", "trim rectangle", "fillet rectangle"]) {
   check("... 8 typed, a corner of the 10 high side tapped: refused, and said", sketchOf(A).entities.filter((e: any) => e.kind === "arc").length === 2 && A.log.toasts.some((t: string) => /too short/.test(t)), A.log.toasts);
 }
 
+// A constraint chip tapped a second time takes the constraint off, and says which. (It went with no word.)
+{
+  const A = await outline();
+  A.toolItem("select").run();
+  A.click(-40, -40);
+  A.click(10, 0);
+  A.click(10, 10, 1, { shift: true });
+  await A.settle();
+  const chip = (name: string) => (A.item("Constraints").chips as any[]).find((c) => c.label === name);
+  const before = (sketchOf(A).constraints ?? []).length;
+  const on = chip("Parallel");
+  check("two lines picked: a Parallel chip", !!on, (A.item("Constraints").chips as any[]).map((c) => [c.label, c.on]));
+  if (!on.on) (on.onClick(), await A.settle());
+  check("... tapped: parallel is on", (sketchOf(A).constraints ?? []).some((c: any) => c.type === "parallel") && chip("Parallel")?.on);
+  A.log.toasts.length = 0;
+  chip("Parallel").onClick();
+  await A.settle();
+  check("... tapped again: it is off, and said", !(sketchOf(A).constraints ?? []).some((c: any) => c.type === "parallel") && A.log.toasts.some((t: string) => /^Parallel removed/.test(t)), A.log.toasts);
+  void before;
+}
+
+// A line dragged away and let go where it began: nothing to undo and no line in History. (It added an "Edit" that
+// did nothing, and Undo took that back first.) A real drag still is one step.
+{
+  const A = await outline();
+  A.click(-40, -40);
+  const was = JSON.stringify(sketchOf(A));
+  const steps = (A.store as any).undoStack.length;
+  A.press(10, 0);
+  for (const [u, v] of [[11, 1], [13, 3], [16, 0], [10, 0]]) A.move(u, v);
+  A.release(10, 0);
+  await A.settle();
+  check("a line dragged and let go where it began: the sketch as it was, nothing to undo", JSON.stringify(sketchOf(A)) === was && (A.store as any).undoStack.length === steps, [(A.store as any).undoStack.length - steps, sketchOf(A).log.at(-1)]);
+  A.press(10, 0);
+  for (const [u, v] of [[11, 1], [13, 3], [14, 3]]) A.move(u, v);
+  A.release(14, 3);
+  await A.settle();
+  check("... dragged to another place: one step, said in its list", (A.store as any).undoStack.length === steps + 1 && sketchOf(A).log.at(-1)?.op === "Edit", [(A.store as any).undoStack.length - steps, sketchOf(A).log.at(-1)]);
+}
+
+// A corner rounded or bevelled by a tap is named so in History's list of the sketch. (It said Constraint.)
+for (const [variant, name] of [["fillet-round", "Fillet"], ["fillet-chamfer", "Chamfer"]]) {
+  const A = await outline();
+  A.toolItem(variant).run();
+  A.click(20, 0);
+  await A.settle();
+  A.click(-40, -40);
+  await A.settle();
+  const last = sketchOf(A).log.at(-1);
+  check(`a corner tapped with ${name}, then empty space: the step is "${name}"`, last?.op === name && sketchOf(A).entities.length === 6, last);
+  A.toolItem("select").run();
+}
+
+// Two corners rounded by taps, the second's radius still showing, then Undo: only the second round goes; Undo again
+// takes the first. (Both went at once, and Redo brought back only the first.)
+{
+  const A = await outline();
+  A.toolItem("fillet-round").run();
+  A.type("Radius", 2);
+  A.click(20, 0);
+  await A.settle();
+  A.click(20, 10);
+  await A.settle();
+  const arcs = () => sketchOf(A).entities.filter((e: any) => e.kind === "arc").length;
+  check("two corners tapped: two rounds", arcs() === 2, arcs());
+  A.undo();
+  await A.settle();
+  check("... Undo: the second round goes, the first stays", arcs() === 1 && (A.store as any).redoStack.length === 0, [arcs(), (A.store as any).redoStack.length]);
+  A.click(-40, -40);
+  await A.settle();
+  check("... a tap on empty space then: still the one round, nothing to undo added", arcs() === 1 && sketchOf(A).log.at(-1)?.op === "Fillet" && sketchOf(A).log.at(-1)?.n === 1, sketchOf(A).log.at(-1));
+  A.undo();
+  await A.settle();
+  check("... Undo again: no round left", arcs() === 0, arcs());
+  A.redo();
+  await A.settle();
+  check("... Redo: the first round back", arcs() === 1, arcs());
+}
+
+// A rectangle drawn 40 x 20 with its width typed as a variable, then two corners rounded: the sizes stay (as how far
+// its opposite sides are apart) and still drive it, and it stays a rectangle. (They went with the rectangle.)
+{
+  const A = makeApp();
+  A.store.commit((d: any) => (d.variables = [{ name: "W", expr: "40" }]));
+  A.open(new SketchTool(A.app, { plane: XY as any }));
+  await A.settle();
+  A.toolItem("rect-diagonal").run();
+  A.click(0, 0);
+  if (A.items().some((i: any) => i.label === "Values")) A.item("Values").onClick();
+  A.type("Width", 40, "W");
+  A.type("Height", 20);
+  (A.tool as any).doneTool();
+  await A.settle();
+  A.toolItem("fillet-round").run();
+  A.type("Radius", 3);
+  for (const [u, v] of [[40, 20], [0, 0]]) (A.click(u, v), await A.settle());
+  A.click(60, 60);
+  A.toolItem("select").run();
+  await A.settle();
+  const box = () => {
+    const ps = sketchOf(A).entities.flatMap((e: any) => [e.a, e.b, e.m].filter(Boolean));
+    return [Math.min(...ps.map((p: any) => p[0])), Math.max(...ps.map((p: any) => p[0])), Math.min(...ps.map((p: any) => p[1])), Math.max(...ps.map((p: any) => p[1]))];
+  };
+  const sizes = (sketchOf(A).constraints ?? []).filter((c: any) => c.type === "distance");
+  check("a sized rectangle rounded at two corners keeps its two sizes", sizes.length === 2 && sizes.some((c: any) => c.expr === "W" && c.value === 40) && sizes.some((c: any) => c.value === 20), sketchOf(A).constraints);
+  A.app.setTool(null);
+  A.store.commit((d: any) => (d.variables = [{ name: "W", expr: "55" }]));
+  await A.settle();
+  const b = box();
+  check("... W made 55: 55 wide, still 20 high", Math.abs(b[1] - b[0] - 55) < 1e-6 && Math.abs(b[3] - b[2] - 20) < 1e-6, b);
+  const lines = sketchOf(A).entities.filter((e: any) => e.kind === "line");
+  check("... its sides still level and upright", lines.length === 4 && lines.every((l: any) => Math.abs(l.a[0] - l.b[0]) < 1e-6 || Math.abs(l.a[1] - l.b[1]) < 1e-6), lines);
+  check("... and its sketch is sound", !integrity(sketchOf(A)).length, integrity(sketchOf(A)));
+}
+// That rectangle rounded at all four corners, turned 30 degrees with Move, then W changed: it stays a rectangle, turned.
+// (Its level and upright ties were let go at the turn and nothing kept its sides square: it came out skewed.)
+{
+  const A = makeApp();
+  A.store.commit((d: any) => (d.variables = [{ name: "W", expr: "40" }]));
+  A.open(new SketchTool(A.app, { plane: XY as any }));
+  await A.settle();
+  A.toolItem("rect-diagonal").run();
+  A.click(0, 0);
+  if (A.items().some((i: any) => i.label === "Values")) A.item("Values").onClick();
+  A.type("Width", 40, "W");
+  A.type("Height", 20);
+  (A.tool as any).doneTool();
+  await A.settle();
+  A.toolItem("fillet-round").run();
+  A.type("Radius", 3);
+  for (const [u, v] of [[0, 0], [40, 0], [40, 20], [0, 20]]) (A.click(u, v), await A.settle());
+  A.click(60, 60);
+  A.toolItem("select").run();
+  A.click(-50, -50);
+  A.click(20, 0, 2);
+  await A.settle();
+  A.toolItem("move").run();
+  A.type("Rotate", 30);
+  A.item("Apply").onClick();
+  await A.settle();
+  A.toolItem("select").run();
+  await A.settle();
+  A.app.setTool(null);
+  A.store.commit((d: any) => (d.variables = [{ name: "W", expr: "50" }]));
+  await A.settle();
+  const ls = sketchOf(A).entities.filter((e: any) => e.kind === "line");
+  const ang = (l: any) => Math.atan2(l.b[1] - l.a[1], l.b[0] - l.a[0]);
+  const gapOf = (p: any, q: any) => Math.abs((q.a[0] - p.a[0]) * Math.sin(ang(p)) - (q.a[1] - p.a[1]) * Math.cos(ang(p)));
+  const turned = ls.length === 4 && ls.every((l: any) => [0, 1, 2, 3].some((k) => Math.abs(Math.sin(ang(l) - Math.PI / 6 - (k * Math.PI) / 2)) < 1e-4));
+  const gaps = ls.length === 4 ? [gapOf(ls[0], ls[2]), gapOf(ls[1], ls[3])].sort((a, b) => a - b) : [];
+  check("a sized rounded rectangle turned 30, then W 50: 50 x 20, its sides still square and turned", turned && Math.abs(gaps[0] - 20) < 1e-6 && Math.abs(gaps[1] - 50) < 1e-6, [gaps, ls]);
+}
+
 // A heart's face offset out by 4 round its whole outline: what the tool shows before Apply is what the sketch then
 // builds, in a sketch from an older version (its curves' offsets joined halfway at the notch) and in a new one (cut
 // where they cross). The picture showed the new way on an older sketch.
@@ -743,6 +896,451 @@ for (const how of ["trim", "trim rectangle", "fillet rectangle"]) {
     check(`a heart's face offset out round its notch, sketch of version ${gen}: the picture is what is built`, preview.length === 6 && round(built) === round(preview), { preview: preview.length, built: built.length, toasts: A.log.toasts });
   }
   check("the two versions do differ there", shown[3] !== shown[4]);
+}
+
+// Lines drawn from their middle.
+{
+  const lineOf = (A: any) => sketchOf(A).entities.find((e: any) => e.kind === "line");
+  const lenOf = (l: any) => Math.hypot(l.b[0] - l.a[0], l.b[1] - l.a[1]);
+  // The Length in a phone's card follows the whole line, as the length typed is the whole line's (it showed half).
+  {
+    const A = makeApp();
+    A.open(new SketchTool(A.app, { plane: XY as any }));
+    await A.settle();
+    A.toolItem("line-mid").run();
+    A.click(10, 10);
+    A.tool.hover(A.P(20, 10));
+    await A.settle();
+    // (What the Length in a phone's card shows as the finger moves.)
+    const shown = A.tool.liveValue("len", [20, 10]);
+    check("a line from its middle: the Length shown while drawing is the whole line", Math.abs(shown - 20) < 1e-9, shown);
+    A.key("Escape");
+  }
+  // A length typed in the box by the line as a variable: the line follows the variable (it kept only the number).
+  {
+    const A = makeApp();
+    A.open(new SketchTool(A.app, { plane: XY as any }));
+    await A.settle();
+    A.store.commit((d: any) => (d.variables = [{ name: "L", expr: "50" }]));
+    A.toolItem("line-mid").run();
+    A.click(0, 0);
+    A.tool.hover(A.P(5, 0));
+    // (As the box by the line takes "L": its length and its text.)
+    Object.assign(A.tool, { lenExpr: { v: 50, text: "L" }, typedThisShape: true });
+    A.tool.locks.len = 50;
+    A.tool.placeTyped();
+    await A.settle();
+    const dim = sketchOf(A).constraints.find((c: any) => c.type === "dim" && c.prop === "length");
+    A.store.commit((d: any) => (d.variables = [{ name: "L", expr: "70" }]));
+    await A.settle();
+    check("a line from its middle typed L long: it follows L", dim?.expr === "L" && Math.abs(lenOf(lineOf(A)) - 70) < 1e-6, { dim, line: lineOf(A) });
+  }
+  // An end tapped on a circle's edge stays on it (it came off when the circle changed).
+  {
+    const A = makeApp();
+    A.open(new SketchTool(A.app, { plane: XY as any }));
+    await A.settle();
+    A.toolItem("circle-center").run();
+    A.click(40, 0);
+    A.click(45, 0);
+    A.toolItem("line-mid").run();
+    A.click(40, 20);
+    A.click(40, 5);
+    A.toolItem("select").run();
+    await A.settle();
+    A.click(-400, -400);
+    A.click(40 + 5 * Math.SQRT1_2, -5 * Math.SQRT1_2);
+    A.type("Diameter", 20);
+    await A.settle();
+    const c = sketchOf(A).entities.find((e: any) => e.kind === "circle");
+    const l = lineOf(A);
+    check("a line from its middle ending on a circle: the circle made bigger, the end still on it", Math.abs(Math.hypot(l.b[0] - c.center[0], l.b[1] - c.center[1]) - c.radius) < 1e-6 && Math.abs(c.radius - 10) < 1e-9, { l, c });
+  }
+  // A middle tapped on another line's middle, a line's side or a circle's edge stays there when that shape changes
+  // (it came loose); the other shape deleted, the line stays as it was.
+  {
+    const mid = (l: any) => [(l.a[0] + l.b[0]) / 2, (l.a[1] + l.b[1]) / 2];
+    const byId = (A: any, id: string) => sketchOf(A).entities.find((e: any) => e.id === id);
+    const draw = async (other: (A: any) => void, m: number[]) => {
+      const A = makeApp();
+      A.open(new SketchTool(A.app, { plane: XY as any }));
+      await A.settle();
+      other(A);
+      A.toolItem("select").run();
+      A.toolItem("line-mid").run();
+      A.click(m[0], m[1]);
+      A.tool.hover(A.P(m[0] + 4, m[1] + 7));
+      A.click(m[0] + 4, m[1] + 7);
+      A.toolItem("select").run();
+      await A.settle();
+      const [o, n] = sketchOf(A).entities;
+      return { A, o: o.id, n: n.id };
+    };
+    const level = (A: any) => (A.toolItem("line-2pt").run(), A.click(5, 5), A.click(25, 5), A.click(25, 5));
+    {
+      const { A, o, n } = await draw(level, [15, 5]);
+      A.click(-400, -400);
+      A.click(8, 5);
+      A.type("Length", 40);
+      await A.settle();
+      const l = byId(A, o);
+      check("a line from its middle on another line's middle: that line made 40 long, the middles still meet", Math.hypot(mid(byId(A, n))[0] - mid(l)[0], mid(byId(A, n))[1] - mid(l)[1]) < 1e-6 && Math.abs(lenOf(l) - 40) < 1e-6, { l, n: byId(A, n) });
+      // Saved and opened again: nothing moves, and it still holds.
+      const B = makeApp(JSON.parse(JSON.stringify(A.store.doc.features)));
+      await B.build();
+      B.open(new SketchTool(B.app, { sketchId: sketchOf(B).id } as any));
+      await B.settle();
+      const l1 = byId(B, o);
+      B.drag(l1.b[0], l1.b[1], l1.b[0] + 10, l1.b[1]);
+      await B.settle();
+      check("opened again, that line (40 long) dragged by its end: the middles still meet", Math.hypot(mid(byId(B, n))[0] - mid(byId(B, o))[0], mid(byId(B, n))[1] - mid(byId(B, o))[1]) < 1e-6 && Math.abs(byId(B, o).a[0] - l1.a[0] - 10) < 1e-6, { o: byId(B, o), n: byId(B, n) });
+      const n0 = byId(A, n);
+      A.click(-400, -400);
+      A.click(mid(byId(A, o))[0] - 10, 5);
+      A.item("Delete").onClick();
+      await A.settle();
+      check("that line deleted: the line from its middle stays as it was", !byId(A, o) && JSON.stringify(byId(A, n)) === JSON.stringify(n0), { n: byId(A, n), n0 });
+    }
+    {
+      const { A, o, n } = await draw(level, [10, 5]);
+      A.drag(5, 5, 5, 15);
+      await A.settle();
+      const l = byId(A, o);
+      const m = mid(byId(A, n));
+      check("a line from its middle on a line's side: that line turned, the middle still on it", Math.abs((l.b[0] - l.a[0]) * (m[1] - l.a[1]) - (l.b[1] - l.a[1]) * (m[0] - l.a[0])) < 1e-6 && Math.abs(l.a[1] - 15) < 1e-6, { l, m });
+    }
+    {
+      const { A, o, n } = await draw((A) => (A.toolItem("circle-center").run(), A.click(30, 0), A.click(40, 0)), [30, 10]);
+      A.click(-400, -400);
+      A.click(20, 0);
+      A.type("Diameter", 30);
+      await A.settle();
+      const c = byId(A, o);
+      const m = mid(byId(A, n));
+      check("a line from its middle on a circle's edge: the circle made bigger, the middle still on it", Math.abs(Math.hypot(m[0] - c.center[0], m[1] - c.center[1]) - c.radius) < 1e-6 && Math.abs(c.radius - 15) < 1e-9, { c, m });
+    }
+    // Held level and 20 long from the origin, a line from its middle on its middle typed 10 long at 60 degrees: the
+    // whole sketch is fully defined.
+    {
+      const { A, n } = await draw(level, [15, 5]);
+      A.store.commit((d: any) => {
+        const s = d.features.find((f: any) => f.type === "sketch");
+        const o = s.entities[0].id;
+        s.constraints.push({ id: "f1", type: "fix", pts: [{ e: o, p: "a" }], at: [5, 5] }, { id: "f2", type: "dim", curves: [o], prop: "length", value: 20 });
+        s.constraints.push({ id: "f3", type: "dim", curves: [n], prop: "length", value: 10 });
+      });
+      await A.settle();
+      const { definedCurves } = await import("../src/sketch/constraints");
+      const before = definedCurves(sketchOf(A).entities, sketchOf(A).constraints);
+      A.store.commit((d: any) => d.features.find((f: any) => f.type === "sketch").constraints.push({ id: "f4", type: "dim", curves: [n], prop: "angle", value: 60 }));
+      await A.settle();
+      const after = definedCurves(sketchOf(A).entities, sketchOf(A).constraints);
+      check("a line from its middle on another's middle: free to turn until its angle is held, then fully defined", before?.defined.size === 1 && !before.all && after?.all === true, { before, after });
+    }
+  }
+  // A length and an angle typed on a phone are both kept as sizes (the angle was dropped).
+  {
+    const A = makeApp();
+    A.open(new SketchTool(A.app, { plane: XY as any }));
+    await A.settle();
+    A.toolItem("line-mid").run();
+    A.click(0, 0);
+    A.tool.hover(A.P(5, 5));
+    // (As the card on a phone takes a Length and an Angle.)
+    A.tool.locks.len = 40;
+    A.tool.locks.ang = 30;
+    A.tool.placeTyped();
+    A.toolItem("select").run();
+    await A.settle();
+    const l0 = lineOf(A);
+    A.drag(l0.b[0], l0.b[1], l0.b[0] + 4, l0.b[1] - 6);
+    await A.settle();
+    const l = lineOf(A);
+    const ang = (Math.atan2(l.b[1] - l.a[1], l.b[0] - l.a[0]) * 180) / Math.PI;
+    check("a line from its middle typed 40 long at 30 degrees: an end dragged, it stays 40 long at 30 degrees", Math.abs(lenOf(l) - 40) < 1e-6 && Math.abs(ang - 30) < 1e-6, { l0, l });
+  }
+}
+
+// A line's own end is not offered as its Midpoint, nor both its ends as mirror images across it (no line can do
+// either: they were refused with words about constraints to take off). Another line's end, and a circle's centre
+// with one end of the line, still are.
+{
+  const A = makeApp([{ id: "k", name: "Sketch 1", type: "sketch", plane: XY, entities: [{ id: "L", kind: "line", a: [0, -20], b: [0, 20] }, { id: "K", kind: "line", a: [5, 3], b: [-8, 6] }, { id: "C", kind: "circle", center: [10, 5], radius: 2 }], constraints: [] }]);
+  await A.build();
+  A.open(new SketchTool(A.app, { sketchId: "k" } as any));
+  await A.settle();
+  A.toolItem("select").run();
+  const pick = async (...at: number[][]) => {
+    A.click(-400, -400);
+    at.forEach((p, i) => A.click(p[0], p[1], 1, i ? { shift: true } : {}));
+    await A.settle();
+  };
+  const labels = () => (A.item("Constraints").chips as any[]).map((c) => c.label);
+  await pick([0, 10], [0, 20]);
+  const own = labels();
+  A.log.toasts.length = 0;
+  A.key("M", { shiftKey: true });
+  await A.settle();
+  check("a line and its own end: no Midpoint, and Shift+M says it doesn't fit", !own.includes("Midpoint") && A.log.toasts.some((t: string) => /doesn't fit/.test(t)) && !sketchOf(A).constraints?.length, { own, toasts: A.log.toasts });
+  await pick([0, 10], [0, -20], [0, 20]);
+  const ends = labels();
+  await pick([0, 10], [5, 3]);
+  const other = labels();
+  await pick([0, 10], [0, 20], [10, 5]);
+  const endAndCentre = labels();
+  check("a line and both its ends: no Symmetry; another line's end: Midpoint; one end and a centre: Symmetry", !ends.includes("Symmetry") && other.includes("Midpoint") && endAndCentre.includes("Symmetry"), { ends, other, endAndCentre });
+}
+
+// Nor is a line's own end offered as on that line (it always is) or at a distance from it (always 0), nor its two
+// ends as one point (no line has no length). Another line's end, and two ends of two lines, still are; and a spline's
+// two ends can still be joined to close it.
+{
+  const A = makeApp([{ id: "k", name: "Sketch 1", type: "sketch", plane: XY, entities: [{ id: "L", kind: "line", a: [0, -20], b: [0, 20] }, { id: "K", kind: "line", a: [5, 3], b: [-8, 6] }, { id: "S", kind: "spline", points: [[20, 0], [30, 10], [40, 0]] }], constraints: [] }]);
+  await A.build();
+  A.open(new SketchTool(A.app, { sketchId: "k" } as any));
+  await A.settle();
+  A.toolItem("select").run();
+  const pick = async (...at: number[][]) => {
+    A.click(-400, -400);
+    at.forEach((p, i) => A.click(p[0], p[1], 1, i ? { shift: true } : {}));
+    await A.settle();
+  };
+  const labels = () => (A.item("Constraints").chips as any[]).map((c) => c.label);
+  await pick([0, 10], [0, 20]);
+  const own = labels();
+  A.log.toasts.length = 0;
+  A.key("N", { shiftKey: true });
+  await A.settle();
+  check("a line and its own end: no Coincident or Distance, and Shift+N says it doesn't fit", !own.includes("Coincident") && !own.includes("Distance") && A.log.toasts.some((t: string) => /doesn't fit/.test(t)) && !sketchOf(A).constraints?.length, { own, toasts: A.log.toasts });
+  await pick([0, -20], [0, 20]);
+  const ends = labels();
+  await pick([0, 10], [5, 3]);
+  const other = labels();
+  await pick([0, 20], [5, 3]);
+  const two = labels();
+  await pick([20, 0], [40, 0]);
+  const spline = labels();
+  check("a line's two ends: no Coincident; another line's end, ends of two lines and a spline's two ends: Coincident", !ends.includes("Coincident") && other.includes("Coincident") && two.includes("Coincident") && spline.includes("Coincident"), { ends, other, two, spline });
+}
+
+// A shape's corner, end or centre tapped on the origin or on another shape's point stays there when a size is changed
+// later, as a line's end does. (A 60 x 40 rectangle drawn from a corner on the origin, its side made 70, grew 5 each
+// way and the corner left the origin; a three-point arc's end and a spline's first point were not held either.)
+{
+  const near = (p: number[], q: number[]) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1e-4;
+  const cases: [string, number[][], number[], (es: any[]) => boolean][] = [
+    ["rect-diagonal", [[0, 0], [60, 40]], [30, 0], (es) => es.some((e) => e.kind === "line" && (near(e.a, [0, 0]) || near(e.b, [0, 0]))) && es.some((e) => e.kind === "line" && (near(e.a, [70, 0]) || near(e.b, [70, 0])))],
+    ["rect-diagonal", [[60, 40], [0, 0]], [30, 0], (es) => es.some((e) => e.kind === "line" && (near(e.a, [0, 0]) || near(e.b, [0, 0])))],
+    ["rect-3pt", [[0, 0], [60, 0], [60, 40]], [30, 0], (es) => es.some((e) => e.kind === "line" && (near(e.a, [0, 0]) || near(e.b, [0, 0])))],
+    ["rect-center", [[0, 0], [30, 20]], [0, -20], (es) => es.some((e) => e.kind === "line" && (near(e.a, [-35, -20]) || near(e.b, [-35, -20])))],
+    ["arc-3pt", [[0, 0], [40, 0], [20, 10]], [20, 10], (es) => near(es[0].a, [0, 0])],
+  ];
+  for (const [id, taps, side, good] of cases) {
+    const A = makeApp();
+    A.open(new SketchTool(A.app, { plane: XY as any }));
+    await A.settle();
+    A.toolItem(id).run();
+    for (const [u, v] of taps) A.click(u, v);
+    await A.settle();
+    A.toolItem("select").run();
+    A.click(side[0], side[1]);
+    await A.settle();
+    const box = A.items().find((i: any) => i.type === "number" && /Length|Radius/.test(i.label));
+    box?.onExpr?.(null);
+    box?.onInput(Number(box.value) + 10);
+    await A.settle();
+    const es = sketchOf(A)?.entities ?? [];
+    check(`${id} from ${JSON.stringify(taps[0])}: a size changed keeps the point tapped on the origin there`, !!box && good(es), JSON.stringify(es));
+  }
+  // A spline's first point on the origin, a rectangle's corner on a line's end: held there.
+  const A = makeApp();
+  A.open(new SketchTool(A.app, { plane: XY as any }));
+  await A.settle();
+  A.toolItem("spline").run();
+  A.click(0, 0);
+  A.click(20, 10);
+  A.click(40, 0, 2);
+  await A.settle();
+  A.toolItem("line").run();
+  A.click(-20, 30);
+  A.click(10, 30);
+  A.key("Escape");
+  await A.settle();
+  A.toolItem("rect-diagonal").run();
+  A.click(10, 30);
+  A.click(40, 50);
+  await A.settle();
+  const sk = sketchOf(A);
+  const [sp, ln, rc] = sk.entities;
+  const cs = sk.constraints ?? [];
+  check("a spline's first point on the origin is held there; a rectangle's corner on a line's end is left free",
+    cs.some((c: any) => c.type === "fix" && c.pts?.[0]?.e === sp.id && c.pts[0].p === "k0") && !cs.some((c: any) => c.pts?.some((q: any) => q.e === rc.id)), cs);
+}
+
+// The hint in Select names what is picked: a circle's diameter, an arc's radius, a point's X and Y, two picks to tie.
+// (Each was told to tap a line to set its size.) And a shape's second point says what the third is.
+{
+  const A = makeApp([{ id: "k", name: "Sketch 1", type: "sketch", plane: XY, entities: [{ id: "L", kind: "line", a: [0, 0], b: [30, 0] }, { id: "C", kind: "circle", center: [60, 0], radius: 10 }, { id: "A", kind: "arc", a: [80, 0], m: [90, 10], b: [100, 0] }], constraints: [] }]);
+  await A.build();
+  A.open(new SketchTool(A.app, { sketchId: "k" } as any));
+  await A.settle();
+  A.toolItem("select").run();
+  const hintFor = async (...at: number[][]) => {
+    A.click(-400, -400);
+    at.forEach((p, i) => A.click(p[0], p[1], 1, i ? { shift: true } : {}));
+    await A.settle();
+    return A.log.hints.at(-1) ?? "";
+  };
+  const h = { line: await hintFor([15, 0]), circle: await hintFor([70, 0]), arc: await hintFor([90, 10]), point: await hintFor([0, 0]), two: await hintFor([15, 0], [70, 0]), none: await hintFor() };
+  check("Select's hint: a line's length, a circle's diameter, an arc's radius, a point's X and Y, two picks tied in Constraints",
+    /length/.test(h.line) && /diameter/.test(h.circle) && /radius/.test(h.arc) && /X and Y/.test(h.point) && /Constraints/.test(h.two) && !/Tap a line/.test(h.circle + h.arc + h.point + h.two) && /Tap a line/.test(h.none), h);
+  A.toolItem("arc-3pt").run();
+  A.click(0, 40);
+  A.click(20, 40);
+  await A.settle();
+  const bend = A.log.hints.at(-1) ?? "";
+  A.tool.undoPoint();
+  await A.settle();
+  const back = A.log.hints.at(-1) ?? "";
+  check("an arc's two ends placed: the hint asks for its bend; Undo of the second end asks for it again", /bend/.test(bend) && /other end/.test(back), { bend, back });
+}
+
+// A rectangle dragged by its side moves whole: one drawn from the origin stays where it is, one drawn from a line's end
+// goes alone and leaves the line where it is (a rectangle is not joined to another shape's point). (Held by its
+// corner, it turned and grew to follow the pointer.)
+{
+  const runs: [string, (A: any) => void, number[]][] = [
+    ["from the origin", (A) => (A.toolItem("rect-diagonal").run(), A.click(0, 0), A.click(30, 20)), [15, 20, 20, 30]],
+    ["from a line's end", (A) => (A.toolItem("line").run(), A.click(-20, 20), A.click(10, 30), A.key("Escape"), A.toolItem("rect-diagonal").run(), A.click(10, 30), A.click(40, 50)), [25, 50, 30, 60]],
+  ];
+  for (const [what, draw, d] of runs) {
+    const A = makeApp();
+    A.open(new SketchTool(A.app, { plane: XY as any }));
+    await A.settle();
+    draw(A);
+    await A.settle();
+    A.toolItem("select").run();
+    A.click(-400, -400);
+    A.drag(d[0], d[1], d[2], d[3]);
+    await A.settle();
+    const es = sketchOf(A).entities;
+    const r = es.find((e: any) => e.kind === "rect");
+    const l = es.find((e: any) => e.kind === "line");
+    const moved = what === "from the origin" ? near(r?.center ?? [], [15, 10]) : near(r?.center ?? [], [30, 50]) && near(l.b, [10, 30]);
+    check(`a rectangle drawn ${what} dragged by its side: moved whole or not at all, still 30 x 20 and level`, !!r && moved && Math.abs(r.w - 30) < 1e-9 && Math.abs(r.h - 20) < 1e-9 && Math.abs(r.rotation) < 1e-9, es);
+  }
+}
+
+// A whole rectangle given a new width in its box, its corner held on the origin: it grows away from that corner and
+// stays as it was turned. (The solver turned it to keep the corner: one drawn level came out leaning.)
+for (const [id, taps, at, want] of [
+  ["rect-diagonal", [[0, 0], [20, 10]], [10, 0], { center: [25, 5], h: 10, rotation: 0 }],
+  ["rect-3pt", [[0, 0], [30, 30], [10, 50]], [15, 15], { center: [7.67766952966369, 27.67766952966369], h: Math.hypot(20, 20), rotation: Math.PI / 4 }],
+] as [string, number[][], number[], any][]) {
+  const A = makeApp();
+  A.open(new SketchTool(A.app, { plane: XY as any }));
+  await A.settle();
+  A.toolItem(id).run();
+  for (const [u, v] of taps) A.click(u, v);
+  await A.settle();
+  A.toolItem("select").run();
+  A.click(-400, -400);
+  A.click(at[0], at[1], 2);
+  await A.settle();
+  A.type("Width", 50);
+  await A.settle();
+  const r = sketchOf(A).entities.find((e: any) => e.kind === "rect");
+  check(`${id} from the origin, Width 50 in its box: grows from the corner on the origin, not turned`, !!r && Math.hypot(r.center[0] - want.center[0], r.center[1] - want.center[1]) < 1e-6 && Math.abs(r.w - 50) < 1e-9 && Math.abs(r.h - want.h) < 1e-6 && Math.abs(r.rotation - want.rotation) < 1e-9, r);
+}
+
+// A rectangle drawn from the origin, its width typed as a variable: the variable changed, it grows away from the origin
+// and stays level. (It turned to keep its corner on the origin, and the part built from it leaned.)
+for (const id of ["rect-diagonal", "rect-3pt"]) {
+  const A = makeApp();
+  A.store.commit((d: any) => (d.variables = [{ name: "W", expr: "40" }]));
+  A.open(new SketchTool(A.app, { plane: XY as any }));
+  await A.settle();
+  A.toolItem(id).run();
+  A.click(0, 0);
+  if (A.items().some((i: any) => i.label === "Values")) A.item("Values").onClick();
+  A.type("Width", 40, "W");
+  if (id === "rect-3pt") A.click(40, 0);
+  A.type("Height", 20);
+  (A.tool as any).doneTool();
+  await A.settle();
+  A.app.setTool(null);
+  A.store.commit((d: any) => (d.variables = [{ name: "W", expr: "55" }]));
+  await A.settle();
+  const r = sketchOf(A).entities.find((e: any) => e.kind === "rect");
+  check(`${id} from the origin, W 40 made 55: 55 x 20 from the origin, level`, !!r && near(r.center, [27.5, 10]) && Math.abs(r.w - 55) < 1e-9 && Math.abs(r.h - 20) < 1e-9 && Math.abs(r.rotation) < 1e-12, r);
+}
+
+// A whole rectangle or polygon picked: the hint asks for its own sizes, not a length, and does not say to double-tap for
+// the whole shape it already is.
+{
+  const A = makeApp([{ id: "k", name: "Sketch 1", type: "sketch", plane: XY, entities: [{ id: "R", kind: "rect", center: [10, 5], w: 20, h: 10, rotation: 0 }, { id: "P", kind: "polygon", center: [50, 0], radius: 10, sides: 6, angle: 0 }], constraints: [] }]);
+  await A.build();
+  A.open(new SketchTool(A.app, { sketchId: "k" } as any));
+  await A.settle();
+  A.toolItem("select").run();
+  A.click(-400, -400);
+  A.click(10, 0, 2);
+  await A.settle();
+  const rect = A.log.hints.at(-1) ?? "";
+  A.click(-400, -400);
+  A.click(59.33, 2.5, 2);
+  await A.settle();
+  const poly = A.log.hints.at(-1) ?? "";
+  check("a whole rectangle picked: its width and height; a whole polygon: its radius or sides; neither told to double-tap", /width and height/.test(rect) && /radius/.test(poly) && !/length|Double-tap/.test(rect + poly), { rect, poly });
+}
+
+// An arc's end picked, then the arc undone: the hint no longer asks for that point's X and Y.
+{
+  const A = makeApp();
+  A.open(new SketchTool(A.app, { plane: XY as any }));
+  await A.settle();
+  A.toolItem("arc-3pt").run();
+  A.click(60, 0);
+  A.click(80, 0);
+  A.click(70, 5);
+  await A.settle();
+  A.toolItem("select").run();
+  A.click(-30, -30);
+  A.click(80, 0);
+  await A.settle();
+  const picked = A.log.hints.at(-1) ?? "";
+  A.undo();
+  await A.settle();
+  const after = A.log.hints.at(-1) ?? "";
+  check("a point picked, its arc undone: the hint is the plain one again", /X and Y/.test(picked) && !/X and Y/.test(after), { picked, after });
+}
+
+// A circle 100 across with an offset copy 6 in: a diameter typed that leaves the copy nothing to follow is refused and
+// said (at 10 the copy stayed 88 across without a word; at exactly 12 it was refused as contradicting a constraint).
+{
+  const ents = [
+    { id: "C", kind: "circle", center: [0, 0], radius: 50 },
+    { id: "K", kind: "circle", center: [0, 0], radius: 44 },
+  ];
+  const cons = [
+    { id: "d", type: "dim", curves: ["C"], prop: "diameter", value: 100 },
+    { id: "f", type: "fix", pts: [{ e: "C", p: "c" }], at: [0, 0] },
+    { id: "o", type: "follow", curves: ["C", "K"], how: { offset: -6 } },
+  ];
+  for (const v of [10, 12, 20]) {
+    const A = makeApp([{ id: "SK", name: "Sketch 1", type: "sketch", plane: XY, entities: structuredClone(ents), constraints: structuredClone(cons) }]);
+    A.open(new SketchTool(A.app, { sketchId: "SK" } as any));
+    await A.settle();
+    A.toolItem("select").run();
+    A.click(-400, -400);
+    A.click(50, 0);
+    A.type("Diameter", v);
+    await A.settle();
+    const es = sketchOf(A).entities;
+    const [c, k] = ["C", "K"].map((id) => es.find((e: any) => e.id === id)?.radius);
+    if (v < 20) check(`a circle with a copy 6 in, ${v} across typed: refused, and said why`, c === 50 && k === 44 && A.log.toasts.some((t: string) => /too small for the offset copy/.test(t)), { c, k, toasts: A.log.toasts });
+    else check("... 20 across typed: taken, the copy 8 across", Math.abs(c - 10) < 1e-6 && Math.abs(k - 4) < 1e-6 && !A.log.toasts.length, { c, k, toasts: A.log.toasts });
+  }
 }
 
 done();

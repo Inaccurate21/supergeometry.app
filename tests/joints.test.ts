@@ -284,6 +284,17 @@ const J = (id: string, type: Joint["type"], a: string, b: string, origin: Vec3, 
   const after = mergedRef(plate(50).map((f) => ({ ...f, area: 94.2 })), ref, "P");
   check("merged with its hole moved to 50: still that hole, not the one at 40 nor none", faceOfRef(merged(plate(50)), after) === 1 && faceOfRef(merged(plate(50)), ref) === null, after);
   check("merged with its hole switched off: still none", faceOfRef(merged(plate(null)), mergedRef(plate(null).map((f) => ({ ...f, area: 1 })), ref, "P")) === null);
+  // A hole drawn in the leaf's own sketch (one step makes the leaf and the hole), the hole then deleted from it: no
+  // face, not the leaf's side facing the same way.
+  const leaf = (hole: boolean) => [
+    { center: [60, 10, 2.5] as Vec3, normal: x, step: "L", curve: "r:1" },
+    { center: [0, 10, 5] as Vec3, normal: [0, 0, 1] as Vec3, step: "L", curve: "cap:1@r:0" },
+    ...(hole ? [{ center: [20, 10, 2.5] as Vec3, normal: x, step: "L", curve: "c1:0" }] : []),
+  ];
+  const onHole = { ...ref, step: "L" };
+  check("a hole in the leaf's own sketch: found", faceOfRef(leaf(true), onHole) === 2, faceOfRef(leaf(true), onHole));
+  check("...deleted from the sketch: no face (its line stays), not the leaf's side", faceOfRef(leaf(false), onHole) === null, faceOfRef(leaf(false), onHole));
+  check("...the top picked, its cap named by another curve now: still the top", faceOfRef(leaf(false), { ...onHole, center: [0, 10, 5], normal: [0, 0, 1], curve: "cap:1@c1:0" }) === 1);
 }
 
 // ---- both parts mirrored in place after the joint was made: the hinge swings as the mirror image of before

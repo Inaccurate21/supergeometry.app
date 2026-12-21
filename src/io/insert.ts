@@ -7,7 +7,7 @@ import { emptyDoc } from "../doc/types";
 import { GROUND } from "../geom";
 import { uid } from "../sketch/edit";
 import type { AppContext } from "../tools/tool";
-import { bareExpr, evaluate, fmtLen, loopOf, RESERVED, setVariables, withUnitOf } from "../units";
+import { bareExpr, evaluate, fmtLen, loopOf, nameRefusal, RESERVED, setVariables, withUnitOf } from "../units";
 import { namesIn } from "../doc/varAnchors";
 import { nameProblem, renameVariable } from "../doc/renameVariable";
 import { DIALOG_ACTION } from "../ui/dialogAction";
@@ -73,6 +73,9 @@ export function unreadable(bytes: Uint8Array, format: "step" | "stl"): string | 
     const head = new TextDecoder().decode(bytes.subarray(0, 4096));
     if (!/ISO-10303-21/.test(head)) return "it isn't a STEP file";
     if (!new TextDecoder().decode(bytes).includes("DATA;")) return "the file is damaged (it has no shapes in it)";
+    // A file cut off part way (a download that stopped) has not its last line: the kernel reads no such file, and it
+    // went into History as a step that failed, the broken file kept in the project.
+    if (!/END-ISO-10303-21\s*;/.test(new TextDecoder().decode(bytes.subarray(Math.max(0, bytes.length - 4096))))) return "the file is cut short (it does not end as a STEP file does)";
     return null;
   }
   // (A corner that is not a number: the engine would never have finished reading it.)
@@ -81,8 +84,11 @@ export function unreadable(bytes: Uint8Array, format: "step" | "stl"): string | 
   if (bytes.length >= 84) {
     const n = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(80, true);
     if (n > 0 && 84 + n * 50 === bytes.length) return stlBadPoint(bytes) ? damaged : null;
+    // (A file that says it has none, and has none: said so, not that it is no STL file.)
+    if (n === 0 && bytes.length === 84) return "it has no triangles in it";
   }
   const text = new TextDecoder().decode(bytes);
+  if (/^\s*solid\b[^\n]*\n\s*endsolid\b/i.test(text)) return "it has no triangles in it";
   if (/\bfacet\b/i.test(text) && /\bvertex\b/i.test(text)) {
     // A text file cut off part way (a download or copy that stopped): its last triangle not whole. It came in as the
     // triangles before the cut, an open skin, with no word.
@@ -332,8 +338,9 @@ async function createOne(app: AppContext, name: string, value: string): Promise<
 function makeVariable(app: AppContext, list: AppContext["store"]["doc"]["variables"], v: Record<string, string>): string | null {
   const name = v.name.trim();
   // (A variable called sin or pi hid the function: sin(30) stopped working.)
-  if (!/^[a-z_][a-z0-9_]*$/i.test(name) || RESERVED.test(name)) {
-    app.ui.toast("Names use letters, digits and _ (not starting with a digit, and not a unit or a function like sin or pi)", "error");
+  const refused = nameRefusal(name);
+  if (refused) {
+    app.ui.toast(refused, "error");
     return null;
   }
   // (od and Od would be two variables, and one typed for the other is a wrong size with nothing said.)

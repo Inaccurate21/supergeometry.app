@@ -5,8 +5,9 @@ import { transformEntity } from "../sketch/edit";
 import { dot, toPlane, toWorld } from "../geom";
 import { applyRepeats } from "../sketch/repeat";
 import { refill } from "../sketch/fill";
-import { solveFine } from "../sketch/constraints";
+import { collapsedByBend, collapsedCopies, sizeFromHeldCorner, solveFine } from "../sketch/constraints";
 import { evaluate, setUnits, setVariables } from "../units";
+import { genOf } from "./types";
 import type { Feature, ProjectDoc, SketchEntity } from "./types";
 
 /** Kind of value stored at a path (for units: lengths are mm, angles degrees). */
@@ -70,6 +71,7 @@ export function resolveDoc(doc: ProjectDoc): string[] {
       if (again) ((f.entities = again.entities), (f.constraints = again.constraints));
     }
     if (f.type === "sketch" && f.constraints?.length) {
+      let from = f.entities;
       for (const c of f.constraints) {
         // A point held where X / Y were typed with a variable.
         if (c.type === "fix" && c.at && c.atExpr)
@@ -84,20 +86,46 @@ export function resolveDoc(doc: ProjectDoc): string[] {
         // (An ellipse's turn is an angle too: read as a length, 30 was 762 degrees in an inch project.)
         const v = evaluate(c.expr, c.prop === "angle" || c.prop === "turn" ? "angle" : "length");
         if (v === null) problems.push(`${f.name}: "${c.expr}" can't be evaluated`);
-        else c.value = v;
+        else {
+          // A rectangle's width or height changed by a variable, a corner of it held (drawn from the origin): it grows
+          // away from that corner and keeps its turn. (Left to the solver it turned to keep the corner.)
+          if (c.type === "dim" && c.value !== v && c.prop && c.curves?.length === 1) from = sizeFromHeldCorner(from, f.constraints, c.curves[0], c.prop, v);
+          c.value = v;
+        }
       }
       // (Curves that are another sketch's stay where that sketch has them: the rest is solved round them.)
       const held = new Set((f.refs ?? []).map((x) => x.id));
       // (Kept as saved when its constraints are met as earlier versions measured them: opening a project or building it
       // again does not change it. Edited in the sketch tool, it is solved exactly there.)
-      const r = solveFine(f.entities, f.constraints, held.size ? { fixed: held, kept: true } : { kept: true });
+      // An offset copy follows its shape, never the other way: the shape is solved first without its copies, then the
+      // copies with the shapes held. (Solved at once, a size the copy did not pull on moved too: an ellipse's ry made
+      // 15 by a variable turned its rx of 30 into 30.9, as the least change shared out over the copy's many points.)
+      const offsets = genOf(f) >= 6 ? f.constraints.filter((c) => c.type === "follow" && c.how?.offset !== undefined && !c.how.mirror) : [];
+      const first = offsets.length ? solveFine(from, f.constraints.filter((c) => !offsets.includes(c)), held.size ? { fixed: held, kept: true } : { kept: true }) : null;
+      const shapes = new Set([...held, ...offsets.map((c) => c.curves![0])]);
+      const second = first?.ok ? solveFine(first.entities, f.constraints, { fixed: shapes, kept: true }) : null;
+      const r = second?.ok ? second : solveFine(from, f.constraints, held.size ? { fixed: held, kept: true } : { kept: true });
       // Can't all be met: the sketch stays as it was rather than being bent out of shape.
       // Met already (only rounding noise in the 14th digit): kept exactly as it
       // was - the noise changed the step, and every change anywhere (a colour,
       // a name, an eye in Items) rebuilt everything after the sketch: 20 s a
       // time on a desk fan.
-      if (!r.ok) problems.push(`${f.name}: constraints can't all be met`);
+      // (Not met because an offset copy would come to nothing - the shape exactly as small as the copy's distance: said
+      // as that, not as constraints that clash.)
+      const copyGone = () => {
+        const r2 = solveFine(from, f.constraints!.filter((c) => !(c.type === "follow" && c.how?.offset !== undefined && !c.how.mirror)), held.size ? { fixed: held, kept: true } : { kept: true });
+        return r2.ok && collapsedCopies(r2.entities, f.constraints!).length > 0;
+      };
+      if (!r.ok) problems.push(`${f.name}: ${copyGone() ? "an offset copy would come to nothing, the shape as small as the copy's distance from it, so the sketch stays as it was - make the shape bigger or delete the copy" : "constraints can't all be met"}`);
       else if (!sameNumbers(f.entities, r.entities, 1e-9)) f.entities = r.entities;
+      // (An offset copy whose shape a variable made smaller than its distance stayed as it was without a word.)
+      // (An ellipse or a spline that bends tighter than the distance somewhere: said as that, not as a shape too small.)
+      if (r.ok && collapsedCopies(r.entities, f.constraints).length)
+        problems.push(
+          collapsedByBend(r.entities, f.constraints)
+            ? `${f.name}: an offset copy can't follow its shape, which now bends tighter than the copy's distance from it, so the copy stays as it was - make the bend wider or the distance smaller, or delete the copy`
+            : `${f.name}: an offset copy can't follow its shape, now smaller than the copy's distance from it, so the copy stays as it was - make the shape bigger or delete the copy`,
+        );
     }
     // Fill patterns follow their shapes, here too: a shape that changed size by a variable or a dimension has its
     // pattern made again (it was only made again when the sketch was changed in the sketch tool).

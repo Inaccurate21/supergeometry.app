@@ -979,7 +979,14 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
         const along = Math.abs(pl[1]) >= Math.abs(pl[0]) ? dy * Math.sign(pl[1]) : dx * Math.sign(pl[0]);
         const placed = layout.views.find((x) => x.id === sec.id);
         const half = placed ? (Math.abs(pl[1]) >= Math.abs(pl[0]) ? placed.box[1][1] - placed.box[0][1] : placed.box[1][0] - placed.box[0][0]) * placed.s * 0.5 + 16 : 0;
-        next.sections = o.sections.map((x) => (x === sec ? { ...x, gap: Math.max(half, sec.gap) + along } : x));
+        // Where it is drawn, which may be past another view in its way: the drag starts from there.
+        const from = layout.views.find((x) => x.id === sec.view);
+        let now = Math.max(half, sec.gap);
+        if (placed && from) {
+          const [a, b] = [extent(from), extent(placed)];
+          now = Math.abs(pl[1]) >= Math.abs(pl[0]) ? (pl[1] > 0 ? (b.y0 + b.y1) / 2 - a.y1 : a.y0 - (b.y0 + b.y1) / 2) : pl[0] > 0 ? (b.x0 + b.x1) / 2 - a.x1 : a.x0 - (b.x0 + b.x1) / 2;
+        }
+        next.sections = o.sections.map((x) => (x === sec ? { ...x, gap: Math.max(half, now) + along } : x));
       } else if (det) next.details = o.details.map((x) => (x === det ? { ...x, at: [det.at[0] + dx, det.at[1] + dy] } : x));
       else {
         const k = moveKey(v);

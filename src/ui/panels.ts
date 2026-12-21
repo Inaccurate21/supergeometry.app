@@ -6,14 +6,18 @@
 // app open them.)
 
 import { customCount, showKeys } from "./keysWindow";
+import { appKey } from "./keymap";
 import { projectFileName } from "../doc/exportName";
 import { newViewName, type SavedView, type Units, type Vec3 } from "../doc/types";
 import type { DocStore } from "../doc/store";
 import { MOUSE_PRESETS, mousePreset, settings, type Settings } from "../settings";
 import { fmtLen as lenText, UNIT_LABEL, units } from "../units";
 import type { Viewport } from "../view/viewport";
+import { canFly, flyOf, hasKeyboard } from "../view/fly";
 import type { UI } from "./ui";
 import { el } from "./ui";
+import { isHeadset } from "../device";
+import { icons } from "./icons";
 import { textField } from "./textField";
 import { penTestOn, setPenTest } from "./penTest";
 import { PEN_DRAGS, PEN_TAPS, penButtonSettings, setPenButton, type PenPlace } from "../penButton";
@@ -182,6 +186,17 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
   // to it. Only where there is a mouse.
   lists.mouse = (host) => {
     const s = settings.value;
+    // Fly, in a part of its own, above the wheel's. (Where there are keys to fly with: with no mouse, it stands
+    // before the keyboard shortcuts.)
+    let flyShown = false;
+    const flyPart = () => {
+      flyShown = true;
+      const fly = flyOf(view);
+      if (!canFly() && !fly.on) return;
+      host.append(heading("Fly"));
+      host.append(toggleRow("Fly through the model", fly.on, (v) => fly.set(v)));
+      host.append(el("div", "pop-note", "W A S D move, Q and E go down and up, the right mouse button held looks about, Shift goes faster, the wheel sets the speed. The other one-key shortcuts wait until it is switched off." + (appKey("app:fly", "Shift+F") ? ` ${appKey("app:fly", "Shift+F")} switches it on and off.` : "")));
+    };
     // (The mouse's part only where there is a mouse; the keyboard's everywhere - a tablet may have one.)
     if (matchMedia("(any-pointer: fine)").matches) {
       const now = mousePreset(s.mouse);
@@ -193,11 +208,13 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
         host.append(row);
       }
       host.append(el("div", "pop-note", now.text));
+      flyPart();
       host.append(heading("Wheel"));
       host.append(toggleRow("Forward zooms out", s.wheelReverse, (v) => settings.set("wheelReverse", v)));
       host.append(sliderRow("Zoom per notch (3D and 2D)", 3, 100, 1, s.zoomFactor ?? 50, (v) => settings.set("zoomFactor", v), (v) => String(v)));
       host.append(el("div", "pop-note", "Always: the wheel zooms where the pointer is, a plain right drag turns the view, Alt + left drag turns it too (a trackpad), and a left drag on empty space draws a box to select with."));
     }
+    if (!flyShown) flyPart();
     // Shortcuts of one's own: a window with every command and its keys.
     host.append(heading("Keyboard shortcuts"));
     const custom = el("button", "pop-row pop-nav");
@@ -209,6 +226,27 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
 
   // Views (standard and saved): the button at the view cube's bottom right.
   const cube = document.getElementById("viewcube")!;
+  // Fly: a switch under the cube, between the orbit centre and Views - lit while it is on. (Only where there is a
+  // keyboard, and in a headset, which flies with its thumbsticks: on a tablet it comes with the first key pressed on
+  // a keyboard joined to it.)
+  {
+    const fly = flyOf(view);
+    const b = el("button", "vc-roll bottom mid fly-btn");
+    b.innerHTML = icons.fly;
+    const show = () => {
+      const key = appKey("app:fly", "Shift+F");
+      b.hidden = !hasKeyboard() && !isHeadset;
+      b.classList.toggle("on", fly.on);
+      b.setAttribute("aria-pressed", String(fly.on));
+      b.title = `Fly${key ? ` (${key})` : ""}: move through the model. W A S D move, Q and E go down and up, the right mouse button held looks about, Shift goes faster, the wheel sets the speed. The other one-key shortcuts wait until it is switched off.`;
+    };
+    b.addEventListener("click", () => fly.toggle());
+    b.addEventListener("pointerenter", show);
+    fly.changed = show;
+    window.addEventListener("keydown", () => b.hidden && show());
+    show();
+    cube?.append(b);
+  }
   ui.addRight("views", "views", "Views (tap to open / close)", (host) => {
     const body = el("div", "");
     host.append(heading("Views"), body);

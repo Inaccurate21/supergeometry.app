@@ -124,5 +124,73 @@ console.log("base", vBase.toFixed(1), "wall", vWall.toFixed(1), "final", codeVol
   check("... the inside's bottom edges rounded 0.3: built, taking what a 0.3 round along them takes", !plain.err && !rounded.err && near(taken, (1 - PI / 4) * 0.09 * loop, 0.05 * (1 - PI / 4) * 0.09 * loop), rounded.err ?? `${taken.toFixed(3)} for ${loop.toFixed(1)} mm of edge`);
 }
 
+// The same heart as a cutter's wall 0.8 thick: both rims of its top (or of its bottom) rounded 0.5 in one step. The
+// two rims are cut in pieces at different places, so no piece of one runs beside one piece of the other all along:
+// each alone was rounded, both at once refused. Now made as large as the wall allows, with a note: each rim's round
+// takes (1 - pi/4) r^2 along its length.
+{
+  const heart = parseSVG('<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="54mm" viewBox="0 0 60 54"><path d="M30 52 C 12 38 2 28 2 16 C 2 7 9 2 16 2 C 22 2 27 5 30 10 C 33 5 38 2 44 2 C 51 2 58 7 58 16 C 58 28 48 38 30 52 Z"/></svg>').entities;
+  const wall = outlineOffsetCurves(heart, [{ id: "w", distance: -0.8, at: [26.5, 13.5] }]).map((e, i) => ({ ...e, id: `w${i}` }));
+  const es = [...heart, ...wall];
+  const arr = arrangement(es);
+  // (The wall: the region whose outline is the heart's and that has the offset as its hole.)
+  const ring = arr.regions.filter((r) => r.holes.length > 0).map(regionRef);
+  const cutter: Feature[] = [sketch("Hc", XY(), es), { id: "C", name: "C", type: "extrude", source: { kind: "profile", sketch: "Hc", regions: ring }, distance: 15, mode: "new" } as Feature];
+  const plain = await after(cutter, "C");
+  const v0 = plain.body ? vol(plain.body) : NaN;
+  const all = plain.r.bodies[0]?.edges ?? [];
+  const at = (z: number, inner: boolean) => all.filter((e) => Math.abs(e.mid[2] - z) < 1e-6 && e.curves!.some((c) => /\|w\d/.test(c)) === inner);
+  const refOf = (e: (typeof all)[number]): EdgeRef => ({ body: "C", mid: e.mid, dir: e.dir, length: e.length, curves: e.curves, steps: e.steps });
+  const len = (list: typeof all) => list.reduce((s, e) => s + e.length, 0);
+  check("a heart cutter's wall: rims top and bottom, outside and in", ring.length === 1 && [15, 0].every((z) => at(z, true).length > 0 && at(z, false).length > 0), [ring.length, at(15, true).length, at(15, false).length]);
+  for (const z of [15, 0]) {
+    const rims = [...at(z, false), ...at(z, true)];
+    const F = (gen: number) => ({ id: "F", name: "F", type: "fillet", edges: rims.map(refOf), radius: 0.5, gen }) as Feature;
+    const got = await after([...cutter, F(5)], "C");
+    const said = (got.r.notes ?? []).map((n) => n.message).join(" ");
+    const size = Number(/as large as the wall allows \(([\d.]+)\)/.exec(said)?.[1]);
+    const want = (1 - PI / 4) * size * size * len(rims);
+    const taken = v0 - (got.body ? vol(got.body) : NaN);
+    check(`both rims of the wall's ${z ? "top" : "bottom"} rounded 0.5 at once: as large as the wall allows, with a note`, !got.err && size > 0.39 && size < 0.4 && near(taken, want, want * 2e-3) && health(got.body!).healthy, [got.err, said, taken, want]);
+    // (Made before: refused, as it was.)
+    const old = await after([...cutter, F(4)], "C");
+    check(`... the step made before: refused as it was`, !!old.err && /too narrow for both/.test(old.err), old.err);
+  }
+}
+
+// Where a point lies on a face (its u and v), asked of a round face and a flat one: the numbers of the kernel's own
+// projection, and nothing of the kernel's left waiting for JS to collect it. (replicad's left the surface, the point and
+// the projection for later: asked thousands of times in a row - a cookie cutter's two curved rims rounded in one step -
+// the engine later broke down reading the body's faces.)
+{
+  const ring = await after([sketch("u", XY(), [{ id: "c", kind: "circle", center: [0, 0], radius: 5 } as SketchEntity]), { id: "U", name: "U", type: "extrude", source: { kind: "profile", sketch: "u", regions: arrangement([{ id: "c", kind: "circle", center: [0, 0], radius: 5 } as SketchEntity]).regions.map(regionRef) }, distance: 4, mode: "new" } as Feature], "U");
+  const side = ring.body!.faces.find((fc) => fc.geomType === "CYLINDRE")!;
+  const flat = ring.body!.faces.find((fc) => fc.geomType === "PLANE")!;
+  const fz = flat.center.z;
+  const proto = FinalizationRegistry.prototype as unknown as { register: (...a: unknown[]) => void; unregister: (...a: unknown[]) => boolean };
+  const [reg, unreg] = [proto.register, proto.unregister];
+  let waiting = 0;
+  proto.register = function (this: unknown, ...a: unknown[]) {
+    waiting++;
+    return reg.apply(this, a);
+  };
+  proto.unregister = function (this: unknown, ...a: unknown[]) {
+    const gone = unreg.apply(this, a);
+    if (gone) waiting--;
+    return gone;
+  };
+  let uv: number[][] = [];
+  try {
+    uv = [side.uvCoordinates([0, 5, 3]), side.uvCoordinates([-5, 0, 1]), flat.uvCoordinates([1, 2, fz])];
+  } finally {
+    proto.register = reg;
+    proto.unregister = unreg;
+  }
+  // (Round the cylinder: u the angle from +X, v the height. On a flat face: where the point is, in the face's plane.)
+  const angles = [uv[0][0], uv[1][0]].map((u) => ((u % (2 * PI)) + 2 * PI) % (2 * PI));
+  check("a point's place on a face: as the kernel's projection has it", near(angles[0], PI / 2, 1e-9) && near(angles[1], PI, 1e-9) && near(Math.abs(uv[0][1] - uv[1][1]), 2, 1e-9) && near(Math.hypot(uv[2][0], uv[2][1]), Math.hypot(1, 2), 1e-9), uv);
+  check("... and nothing of the kernel's left waiting for JS to collect it", waiting === 0, waiting);
+}
+
 if (process.argv[2]) writeFileSync(process.argv[2], JSON.stringify({ format: "super", version: 2, name: "Cookie cutter", features: steps }));
 done();

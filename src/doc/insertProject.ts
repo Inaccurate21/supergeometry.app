@@ -53,6 +53,10 @@ export function insertProjectInto(doc: ProjectDoc, given: ProjectDoc, name: stri
   const steps = re(src.features) as Feature[];
   // (A step's name is its own, even one that reads like an id.)
   steps.forEach((f, i) => (f.name = src.features[i].name));
+  // Marked as one insert: its steps work on its own bodies, not on this project's (see FeatureBase.inserted). (A
+  // project that had projects inserted in it: those stay apart from one another as they were.)
+  const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  for (const f of steps) f.inserted = f.inserted ? `${stamp}/${f.inserted}` : stamp;
   // (`at`: where its steps were - a linked component's, brought up to date, stay before what is built on them.)
   if (opts.at !== undefined && opts.at >= 0 && opts.at <= doc.features.length) doc.features.splice(opts.at, 0, ...steps);
   else doc.features.push(...steps);
@@ -79,7 +83,6 @@ export function insertProjectInto(doc: ProjectDoc, given: ProjectDoc, name: stri
 
   // History: one group of them all - or, where the other project has groups of its own, those as they were (under new
   // ids) and its steps in none of them in groups named after the file. (Groups do not hold groups: its own were lost.)
-  const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   const kept = (src.historyGroups ?? [])
     .map((g, i) => ({ id: `hgroup-${stamp}-${i}`, name: g.name, steps: g.steps.filter((id) => map.has(id)).map((id) => map.get(id)!) }))
     .filter((g) => g.steps.length);

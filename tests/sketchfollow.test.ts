@@ -4,7 +4,7 @@
 // sketch is put where the earlier sketch has it now. Changed in History, everything after keeps up.
 import type { Feature, ProjectDoc, SketchConstraint, SketchEntity, SketchFeature, Vec2 } from "../src/doc/types";
 import { resolveDoc } from "../src/doc/params";
-import { solve } from "../src/sketch/constraints";
+import { setValueStrict, sizeFromHeldCorner, sizeStrict, solve } from "../src/sketch/constraints";
 import { carryConstraints, mirrorXf, offsetChain, offsetEntity, transformEntity, trim } from "../src/sketch/edit";
 import { arcFrom3 } from "../src/sketch/curves";
 
@@ -138,6 +138,65 @@ const get = <K extends SketchEntity["kind"]>(es: SketchEntity[], id: string) => 
   (doc.features[0] as SketchFeature).constraints = [];
   problems = resolveDoc(doc);
   check("its original deleted from the first sketch: it stays as it was", !problems.length && near(get<"rect">(s2(), "pr").w, 100));
+}
+// ---- an offset copy whose shape a variable makes smaller than the copy's distance: it stays as it was, and that is said
+{
+  const XY = { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] };
+  for (const [kind, ents, cons, small] of [
+    ["circle", [{ id: "a", kind: "circle", center: [0, 0], radius: 50 }, { id: "k", kind: "circle", center: [0, 0], radius: 44 }], [{ id: "d", type: "dim", curves: ["a"], prop: "diameter", value: 100, expr: "D" }, { id: "pin", type: "fix", pts: [{ e: "a", p: "c" }], at: [0, 0] }, follow("a", "k", { offset: -6 })], ["12 mm", "10 mm"]],
+    ["rectangle", [{ id: "a", kind: "rect", center: [0, 0], w: 40, h: 100, rotation: 0 }, { id: "k", kind: "rect", center: [0, 0], w: 32, h: 92, rotation: 0 }], [{ id: "d", type: "dim", curves: ["a"], prop: "h", value: 100, expr: "D" }, follow("a", "k", { offset: -4 })], ["8 mm", "6 mm"]],
+  ] as const) {
+    for (const v of small) {
+      const doc = { format: "super", version: 2, name: "t", units: "mm", variables: [{ name: "D", expr: "100 mm" }], views: [], hidden: [], pins: [], names: {}, features: [{ id: "S1", name: "Sketch 01", type: "sketch", plane: XY, entities: structuredClone(ents), constraints: structuredClone(cons) }] } as unknown as ProjectDoc;
+      check(`a ${kind} with its copy: as made, nothing said`, !resolveDoc(doc).length);
+      doc.variables[0].expr = v;
+      const problems = resolveDoc(doc);
+      check(`... made ${v} by its variable: the copy stays and that is said`, problems.some((p) => /Sketch 01: an offset copy (can't follow its shape|would come to nothing)/.test(p)), problems.join());
+    }
+  }
+}
+// ---- an ellipse's offset copy inwards, its ry driven by a variable: its rx stays as it is, and the copy follows it
+{
+  const XY = { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] };
+  const e: SketchEntity = { id: "a", kind: "ellipse", center: [0, 0], rx: 30, ry: 10, rotation: 0 };
+  const k = { ...offsetEntity(e, -3)!, id: "k" };
+  const make = (gen?: number) => ({ format: "super", version: 2, name: "t", units: "mm", variables: [{ name: "H", expr: "10 mm" }], views: [], hidden: [], pins: [], names: {}, features: [{ id: "S1", name: "Sketch 01", type: "sketch", ...(gen ? { gen } : {}), plane: XY, entities: [structuredClone(e), structuredClone(k)], constraints: [{ id: "d", type: "dim", curves: ["a"], prop: "ry", value: 10, expr: "H" }, { id: "pin", type: "fix", pts: [{ e: "a", p: "c" }], at: [0, 0] }, follow("a", "k", { offset: -3 })] }] }) as unknown as ProjectDoc;
+  const doc = make();
+  const ents = () => (doc.features[0] as SketchFeature).entities;
+  check("an ellipse 60 x 20 with a copy 3 in: as made, nothing said", !resolveDoc(doc).length);
+  doc.variables[0].expr = "15 mm";
+  let problems = resolveDoc(doc);
+  const A = get<"ellipse">(ents(), "a");
+  const want = offsetEntity(A, -3) as SketchEntity & { kind: "spline" };
+  const K = get<"spline">(ents(), "k");
+  check("its ry made 15 by a variable: rx stays 30", !problems.length && near(A.rx, 30) && near(A.ry, 15), `${A.rx} ${A.ry} ${problems.join()}`);
+  check("  and the copy is its offset 3 in", K.points.length === want.points.length && K.points.every((q, i) => pt(q, want.points[i])));
+  const old = make(5);
+  old.variables[0].expr = "15 mm";
+  resolveDoc(old);
+  check("a step saved before: solved as it was then (its rx moves)", !near(get<"ellipse">((old.features[0] as SketchFeature).entities, "a").rx, 30));
+  doc.variables[0].expr = "5 mm";
+  problems = resolveDoc(doc);
+  check("its ry made 5: the copy can't follow, said as a bend tighter than its distance (the shape is far bigger than 3)", problems.some((p) => /bends tighter than the copy's distance/.test(p)) && !problems.some((p) => /smaller than/.test(p)), problems.join());
+  doc.variables[0].expr = "2 mm";
+  problems = resolveDoc(doc);
+  check("its ry made 2, the ellipse 4 across: said as a shape smaller than the copy's distance, not as a bend", problems.some((p) => /now smaller than the copy's distance/.test(p)) && !problems.some((p) => /bends tighter/.test(p)), problems.join());
+}
+// ---- the same in the sketch tool: a height typed for the ellipse (its size box, or its dimension's value) leaves its width
+{
+  const e: SketchEntity = { id: "a", kind: "ellipse", center: [0, 0], rx: 30, ry: 10, rotation: 0 };
+  const ents = [structuredClone(e), { ...offsetEntity(e, -3)!, id: "k" }];
+  const cons: SketchConstraint[] = [{ id: "pin", type: "fix", pts: [{ e: "a", p: "c" }], at: [0, 0] } as SketchConstraint, follow("a", "k", { offset: -3 })];
+  const from = sizeFromHeldCorner(ents, cons, "a", "ry", 15);
+  const box = sizeStrict(from, cons, [{ id: "d", type: "dim", curves: ["a"], prop: "ry", value: 15 } as SketchConstraint], ["a"]);
+  const A = get<"ellipse">(box.result.entities, "a");
+  const want = offsetEntity(A, -3) as SketchEntity & { kind: "spline" };
+  const K = get<"spline">(box.result.entities, "k");
+  check("a height of 15 typed in its size box: its width stays 30, the copy 3 in from it", box.ok && near(A.rx, 30) && near(A.ry, 15) && K.points.length === want.points.length && K.points.every((q, i) => pt(q, want.points[i])), `${A.rx} ${A.ry}`);
+  const withDim = [...cons, { id: "d", type: "dim", curves: ["a"], prop: "ry", value: 10 } as SketchConstraint];
+  const typed = setValueStrict(sizeFromHeldCorner(ents, withDim, "a", "ry", 15), withDim, "d", 15);
+  const B = typed && get<"ellipse">(typed.result.entities, "a");
+  check("  and typed as its height dimension's value: the same", !!B && near(B.rx, 30) && near(B.ry, 15), B && `${B.rx} ${B.ry}`);
 }
 console.log(failed ? `${failed} failed` : "all passed");
 process.exit(failed ? 1 : 0);

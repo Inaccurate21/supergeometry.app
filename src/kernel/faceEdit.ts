@@ -6,8 +6,9 @@
 // the body is on (planes → half-spaces, cylinders → infinite cylinders). Changing
 // F then only means adding/removing the right slab of E.
 
-import { assembleWire, basicFaceExtrusion, getOC, loft, makeFace, makeBSplineApproximation, makeCylinder, makeLine, makePolygon, makeSphere, measureArea, cast, revolution, Vector, type Edge, type Face, type Shape3D } from "replicad";
-import { measureVolume, quickVolume } from "./ocFree";
+import { assembleWire, basicFaceExtrusion, getOC, loft, makeFace, makeCylinder, makeLine, makePolygon, makeSphere, cast, revolution, Vector, type Edge, type Face, type Shape3D } from "replicad";
+import { measureVolume, plainArea as measureArea, quickVolume } from "./ocFree";
+import { makeBSplineApproximation } from "./release";
 import type { PlaneDef, Vec3 } from "../doc/types";
 import { add, cross, dist, dot, len, norm, scale, sub, xDirFor } from "../geom";
 import { deepCopy, openEdges, shapeValid, subShapes, validNow } from "./health";
@@ -279,6 +280,11 @@ export function inFlatFace(body: Shape3D, F: Face): boolean {
 }
 
 /** Faces sharing an edge with F. */
+/** Whether a face next to this one is a fitted surface (the twisted side of a loft): one no plane cut bounds. */
+export function fittedNeighbour(body: Shape3D, F: Face): boolean {
+  return neighbours(body, F).some((g) => /BSPLINE|BEZIER/.test(String(g.geomType)));
+}
+
 function neighbours(body: Shape3D, F: Face): Face[] {
   const edges = F.edges;
   return body.faces.filter((g) => !g.isSame(F) && g.edges.some((e) => edges.some((fe) => fe.isSame(e))));

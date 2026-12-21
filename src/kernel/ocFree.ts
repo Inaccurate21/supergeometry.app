@@ -112,9 +112,13 @@ export function measureVolume(s: Measurable): number {
  * (The exact one where it is known already.)
  */
 const quick = new WeakMap<object, number>();
+const quickSummed = new WeakMap<object, number>();
 export function quickVolume(s: Measurable): number {
   const exact = measured.get(s);
   if (exact) return exact.vol;
+  // (A body with a face swept from a curve, from version 5 on: summed here at the first fineness, see quickSums.)
+  const own = sweptQuick ? quickSums(s) : null;
+  if (own !== null) return own;
   const had = quick.get(s);
   if (had !== undefined) return had;
   const oc = getOC();
@@ -130,6 +134,39 @@ export function quickVolume(s: Measurable): number {
   }
   if (!Number.isFinite(v)) v = roughVolume(s);
   quick.set(s, v);
+  return v;
+}
+
+/**
+ * OpenCascade's quick measure is far out on a face swept from a spline: a prism on a closed spline 1836.6 mm3 came out
+ * at 1675.9 (9 % under), a wider one 24 % under, a plate with a spline hole 1.2 % over. Checks that a shape is not
+ * empty, which way out it is, or about the size it should be went by that. Such a body is summed here instead, face by
+ * face as for its exact volume, but at the first fineness only (five points a piece, cut at every joint of the curve
+ * and the surface): to a millionth or so on such faces, and quick. Steps of version 5 on (see quickVolumeSummed).
+ */
+let sweptQuick = false;
+export function quickVolumeSummed(on: boolean): void {
+  sweptQuick = on;
+}
+function quickSums(s: Measurable): number | null {
+  const had = quickSummed.get(s);
+  if (had !== undefined) return Number.isNaN(had) ? null : had;
+  let v: number | null = null;
+  try {
+    const faces = s.faces;
+    if (faces.some(sweptFace)) {
+      const { R, size } = sumsFrame(s.boundingBox);
+      let sum = 0;
+      for (const f of faces) {
+        const r = faceSumsKept(f, R, size, true);
+        sum += r.vol;
+      }
+      v = Number.isFinite(sum) ? sum : null;
+    }
+  } catch {
+    v = null;
+  }
+  quickSummed.set(s, v ?? NaN);
   return v;
 }
 
@@ -247,8 +284,11 @@ const NO_CURVE = "An edge of this body has no shape the engine can read, so the 
 /** A face's sums: area, ∫ X dA, its share of the volume (taken from R) and of ∫ (X - R) dV. */
 type Sums = { area: number; m: Vec3; vol: number; mv: Vec3 };
 
-/** A face's sums, integrated piece by piece, the pieces halved until two finenesses agree to a millionth. */
-function faceSums(f: Face, R: Vec3, size: number): Sums {
+/**
+ * A face's sums, integrated piece by piece, the pieces halved until two finenesses agree to a millionth. (`rough`:
+ * the first pass only, five points a piece both ways: see quickVolume.)
+ */
+function faceSums(f: Face, R: Vec3, size: number, roughOnly = false): Sums {
   const oc = getOC();
   const S = oc.GeomAbs_Shape.GeomAbs_C2;
   const surf = new oc.BRepAdaptor_Surface(f.wrapped, true);
@@ -489,7 +529,7 @@ function faceSums(f: Face, R: Vec3, size: number): Sums {
     // to a tenth of a millionth of its own no area, it never settled, 3 s each
     // in a split box's shell.)
     const first = sums();
-    if (Math.abs(first.area) < size * size * 1e-12) return first;
+    if (roughOnly || Math.abs(first.area) < size * size * 1e-12) return first;
     tolArea = Math.max(Math.abs(first.area), size * size * 1e-6) * EPS * 0.1;
     rough = false;
     return sums();
@@ -657,8 +697,11 @@ export function boxByFaces(s: { wrapped: unknown; faces: Face[] }): BoundingBox 
     return null;
   }
 }
-function faceSumsKept(f: Face, R: Vec3, size: number): Sums {
-  const key = faceKey(f, R, size);
+function faceSumsKept(f: Face, R: Vec3, size: number, roughOnly = false): Sums {
+  const shape = faceKey(f, R, size);
+  // (The sums at the first fineness only are other numbers, kept apart: a quick volume summed every face of the
+  // body again for each new body a cut or a join made, where all but the faces the step touched were as before.)
+  const key = shape === null ? null : roughOnly ? shape + "|rough" : shape;
   if (key !== null) {
     const hit = sumsNow.get(key) ?? sumsWas.get(key);
     if (hit) {
@@ -666,7 +709,7 @@ function faceSumsKept(f: Face, R: Vec3, size: number): Sums {
       return hit;
     }
   }
-  const sums = faceSums(f, R, size);
+  const sums = faceSums(f, R, size, roughOnly);
   if (key !== null) {
     // (Not for ever: the faces of bodies long gone are let go, two lots back.)
     if (sumsNow.size >= 12000) {
@@ -691,9 +734,35 @@ function sumsFrame(b: { center: readonly number[]; width: number; height: number
   return { R: b.center.slice(0, 3).map((x) => Math.round(x / grid) * grid) as Vec3, size };
 }
 
+/**
+ * A flat face with a spline (or other free) curve among its edges. OpenCascade measures such a face's area off: a
+ * plate with a closed spline hole, 2032.67 mm2, came out at 2033.46 asked to a millionth (and said to be within
+ * 3e-16) and 2031.96 plainly; the spline blob itself 367.90 for 367.33. Measured alone, it is integrated here.
+ */
+function splineFlat(f: Face): boolean {
+  const oc = getOC();
+  const a = new oc.BRepAdaptor_Surface(f.wrapped, true);
+  try {
+    if (a.GetType() !== oc.GeomAbs_SurfaceType.GeomAbs_Plane) return false;
+  } finally {
+    a.delete();
+  }
+  const C = oc.GeomAbs_CurveType;
+  return f.edges.some((e) => {
+    const c = new oc.BRepAdaptor_Curve(e.wrapped);
+    try {
+      const t = c.GetType();
+      return t !== C.GeomAbs_Line && t !== C.GeomAbs_Circle && t !== C.GeomAbs_Ellipse;
+    } finally {
+      c.delete();
+    }
+  });
+}
+
 function ownSumsNow(s: Measurable): (Sums & { R: Vec3 }) | null {
   const faces = s.faces;
-  if (!faces.some(sweptFace)) return null;
+  const lone = s.wrapped.ShapeType() === getOC().TopAbs_ShapeEnum.TopAbs_FACE;
+  if (!faces.some(sweptFace) && !(lone && splineFlat(s as Face))) return null;
   const { R, size } = sumsFrame(s.boundingBox);
   const out: Sums = { area: 0, m: [0, 0, 0], vol: 0, mv: [0, 0, 0] };
   for (const f of faces) {
@@ -720,7 +789,36 @@ export function measureArea(s: Measurable): number {
   }
 }
 
-/** A face's area and its middle (centre of area), measured once - at the plain fineness (for showing, not for checks). */
+/**
+ * replicad's area and volume, the very same numbers (each face at the kernel's plain fineness), the kernel's measure
+ * deleted as soon as it is read. replicad's left it for JS to delete whenever it got round to it: one a face, where a
+ * body's faces are measured one by one (looking for slivers), thousands in a step.
+ */
+export function plainArea(s: Measurable): number {
+  const oc = getOC();
+  const p = new oc.GProp_GProps();
+  try {
+    oc.BRepGProp.SurfaceProperties(s.wrapped, p, false, false);
+    return p.Mass();
+  } finally {
+    p.delete();
+  }
+}
+export function plainVolume(s: Measurable): number {
+  const oc = getOC();
+  const p = new oc.GProp_GProps();
+  try {
+    oc.BRepGProp.VolumeProperties(s.wrapped, p, false, false, false);
+    return p.Mass();
+  } finally {
+    p.delete();
+  }
+}
+
+/**
+ * A face's area and its middle (centre of area), measured once - at the plain fineness (for showing, not for checks).
+ * (A flat face with spline edges integrated here: OpenCascade's plain measure of one is up to 0.2 % off, see splineFlat.)
+ */
 export function areaProperties(f: Face): { area: number; center: Vec3 } {
   const own = ownSums(f);
   if (own) return { area: own.area, center: own.m.map((x) => x / own.area) as Vec3 };

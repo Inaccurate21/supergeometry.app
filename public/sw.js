@@ -24,7 +24,7 @@ async function tell(msg) {
 let running = null;
 
 /** Store every file of the site's current version. `keep`: the version the open page runs (not removed). */
-async function download(fresh, keep) {
+async function download(fresh, keep, skip) {
   let list;
   try {
     list = await (await fetch(new URL("offline-files.json", scope).href, { cache: "no-store" })).json();
@@ -37,7 +37,9 @@ async function download(fresh, keep) {
   const store = await caches.open(name);
   let done = 0;
   try {
-    for (const f of list.files) {
+    // (The engine file the device does not run is left out: `skip` is the start of its name.)
+    const files = list.files.filter((f) => !(skip && f.endsWith(".wasm") && f.includes("/" + skip)));
+    for (const f of files) {
       const url = new URL(f, scope).href;
       if (!(await store.match(url))) {
         // A file an older version already has (the same name means the same contents) is copied over.
@@ -47,7 +49,7 @@ async function download(fresh, keep) {
         await store.put(url, res);
       }
       done++;
-      await tell({ type: "offline-progress", done, total: list.files.length });
+      await tell({ type: "offline-progress", done, total: files.length });
     }
   } catch {
     await tell({ type: "offline-failed", reason: "network" });
@@ -59,7 +61,7 @@ async function download(fresh, keep) {
 
 self.addEventListener("message", (e) => {
   if (e.data?.type !== "download") return;
-  running ??= download(!!e.data.fresh, e.data.keep).finally(() => (running = null));
+  running ??= download(!!e.data.fresh, e.data.keep, e.data.skip).finally(() => (running = null));
   e.waitUntil(running);
 });
 

@@ -4,6 +4,7 @@
 import { regenerate } from "../src/kernel/engine";
 import type { Feature, Vec3 } from "../src/doc/types";
 import { after, block, check, circle, done, extrude, health, line, near, poly, rect, sketch, volume, XY } from "./kit";
+import { measureArea } from "replicad";
 
 const PI = Math.PI;
 const faceRef = (body: string, f: any) => ({ body, center: f.center, normal: f.normal, area: f.area, step: f.step, curve: f.curve });
@@ -290,6 +291,19 @@ const rib = (sk: Feature, ids: string[], more: Record<string, unknown> = {}): Fe
   check("not run on: as long as the line", !b.err && near(volume(b.body), V + 2 * 20 * 8, 1e-5), `${volume(b.body) - V} ${b.errors}`);
 }
 {
+  // Round a closed spline on the floor, bending gently: a band 2 wide, its area the curve's length times 2. (The kernel's plain area
+  // of a face with a spline in its outline is a few tenths of a percent off: the band never matched what it should
+  // be, a broken face was taken, and every such rib was refused as damaging the body. Version 4 steps as before.)
+  const blob = { id: "c", kind: "spline", closed: true, mode: "fit", points: [[10, 20], [22, 9], [40, 8], [50, 20], [38, 31], [22, 30]] } as any;
+  const s = sketch("rs", XY(2), [blob]);
+  const q = await after([s, extrude("Q", s, 1)], "Q");
+  const L = q.body!.faces.filter((f) => f.geomType !== "PLANE").reduce((n, f) => n + measureArea(f), 0);
+  const a = await after([...tray, s, rib(s, ["c"])], "B");
+  check("a rib round a closed spline: built, its band about the curve's length times its thickness", !a.err && near((volume(a.body) - V) / (L * 2 * 8), 1, 2e-2) && health(a.body!).healthy, `${a.err} ${volume(a.body) - V} want ${L * 16}`);
+  const b = await after([...tray, s, rib(s, ["c"], { gen: 4 })], "B");
+  check("... a version 4 rib as it was (refused)", !!b.err, `${b.err} ${volume(b.body) - V}`);
+}
+{
   // Drawn above the floor: it goes down to the floor, its top where it was drawn.
   const s = sketch("rs", XY(15), [line("l", [40, 10], [40, 30])]);
   const a = await after([...tray, s, rib(s, ["l"])], "B");
@@ -349,4 +363,47 @@ const rib = (sk: Feature, ids: string[], more: Record<string, unknown> = {}): Fe
   const l = await after([...S, { id: "L", name: "L", type: "lip", faces: ring.map((f: any) => faceRef("E", f)), kind: "lip", side: "outside", width: 1, height: 1.5, clearance: 0.2 } as Feature], "E");
   check("an outside lip on a rim stopped by a post at both ends: refused in words", !!l.err && /all the way round/.test(l.err), `${l.err} ${volume(l.body)}`);
 }
+// A lip on the rim and a rib on the floor when what hollows the body is switched off or could not be built: each names
+// that step. (They said the face does not go round an opening, and that the lines are inside the body.)
+{
+  const B = block("B", 60, 40, 20);
+  const top = faceRef("B", facing((await after(B, "B")).r, [0, 0, 1])[0]);
+  const shell = (more: Record<string, unknown> = {}) => ({ id: "SH", name: "Shell 01", type: "shell", body: "B", faces: [top], thickness: 2, ...more }) as Feature;
+  const s1: any = (await after([...B, shell()], "B")).r;
+  const shellRim = faceRef("B", facing(s1, [0, 0, 1]).find((f: any) => near(f.center[2], 20, 1e-6)));
+  const onRim = { id: "L", name: "Lip 01", type: "lip", faces: [shellRim], kind: "lip", side: "inside", width: 1, height: 1.5, clearance: 0.2 } as Feature;
+  const rs = sketch("rs", XY(2), [line("l", [20, 10], [20, 30])]);
+  const ribbed = [rs, rib(rs, ["l"])];
+  const said = async (steps: Feature[], id: string) => (await after(steps, "B")).errors.find((e) => e.startsWith(`${id}:`)) ?? "";
+  const lo = await said([...B, shell({ suppressed: true }), onRim], "L");
+  check("a lip on the rim of a shell switched off: says the shell is switched off", /does not go round an opening because "Shell 01", which hollows the body, is switched off/.test(lo), lo);
+  // (Renamed while switched off or failed: the new name, not the one it had when last built.)
+  const ln = await said([...B, shell({ suppressed: true, name: "Hollow it" }), onRim], "L");
+  check("... the shell renamed while switched off: the new name", /because "Hollow it", which hollows/.test(ln), ln);
+  const lf = await said([...B, shell({ thickness: 30 }), onRim], "L");
+  check("... of a shell that could not be built: says so, naming it", /because "Shell 01", which hollows the body, could not be built - fix that step first/.test(lf), lf);
+  const ld = await said([...B, onRim], "L");
+  check("... of a shell deleted: the plain message (nothing to name)", /does not go round an opening: tap the rim/.test(ld), ld);
+  const ro = await said([...B, shell({ suppressed: true }), ...ribbed], "R");
+  check("a rib on the floor of a shell switched off: says the shell is switched off", /The lines are inside the body because "Shell 01", which hollows the body, is switched off/.test(ro), ro);
+  const rf = await said([...B, shell({ thickness: 30 }), ...ribbed], "R");
+  check("... of a shell that could not be built: says so, naming it", /because "Shell 01", which hollows the body, could not be built/.test(rf), rf);
+  const rn = await said([...B, shell({ thickness: 30, name: "Hollow it" }), ...ribbed], "R");
+  check("... the shell renamed while it could not be built: the new name", /because "Hollow it", which hollows/.test(rn), rn);
+  const co = await said([...tray.map((f) => (f.id === "H" ? ({ ...f, suppressed: true } as Feature) : f)), lip()], "L");
+  check("a lip on a tray whose hollowing cut is switched off: names the cut", /because "H", which cuts into the body, is switched off/.test(co), co);
+  // A hole through a side wall switched off is not why: not for a lip on the bottom (no opening there, the shell on),
+  // nor on the rim of a shell switched off (the shell is named), nor for a rib inside a solid block.
+  const hs = sketch("hs", { origin: [60, 0, 0], xDir: [0, 1, 0], normal: [1, 0, 0] }, [circle("hc", 20, 10, 3)]);
+  const sideHole = [hs, { ...extrude("HC", hs, -5, "cut", { target: "B" }), name: "Side hole", suppressed: true } as Feature];
+  const bottom = faceRef("B", facing((await after(B, "B")).r, [0, 0, -1])[0]);
+  const sb = await said([...B, shell(), ...sideHole, { ...onRim, faces: [bottom] } as Feature], "L");
+  check("a lip on the bottom of a shelled box, a side hole switched off: the plain message", /does not go round an opening: tap the rim/.test(sb), sb);
+  const ss = await said([...B, shell({ suppressed: true }), ...sideHole, onRim], "L");
+  check("a lip on the rim of a shell switched off, a side hole also off: names the shell", /because "Shell 01", which hollows the body, is switched off/.test(ss), ss);
+  const rs2 = sketch("rs2", XY(10), [line("l", [20, 10], [20, 30])]);
+  const si = await said([...B, ...sideHole, rs2, rib(rs2, ["l"])], "R");
+  check("a rib inside a solid block, a side hole switched off: the plain message", /The lines are inside the body: draw them/.test(si), si);
+}
+
 done();

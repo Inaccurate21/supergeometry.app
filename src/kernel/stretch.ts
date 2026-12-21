@@ -7,11 +7,11 @@
 // (a circle becomes an ellipse, a cylinder an elliptic one). Then the faces
 // are sewn back into a solid.
 
-import { cast, getOC, makeCompound, measureArea, type Shape3D } from "replicad";
+import { cast, getOC, makeCompound, type Shape3D } from "replicad";
 import type { Vec3 } from "../doc/types";
 import { healthOf, isHealthy, repairShape } from "./repair";
 import { hasCurveOn } from "./health";
-import { measureVolume } from "./ocFree";
+import { measureVolume, plainArea as measureArea } from "./ocFree";
 import { cubicKnots, interpolateGrid } from "../freeform/bspline";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -74,18 +74,32 @@ export function stretchShape(shape: Shape3D, center: Vec3, k: Vec3, exactFirst =
     return made;
   };
 
-  const wireOf = (w: any): any | null => {
+  const wireOf = (w: any, host?: any): any | null => {
     const list = keep(new oc.NCollection_List_TopoDS_Shape());
+    const pieces: any[] = [];
     const ex = keep(new oc.TopExp_Explorer(w, oc.TopAbs_ShapeEnum.TopAbs_EDGE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE));
     for (; ex.More(); ex.Next()) {
       const e = oc.TopoDS.Edge(ex.Current());
       if (oc.BRep_Tool.Degenerated(e)) continue;
       const fwd = oc.TopoDS.Edge(e.Oriented(oc.TopAbs_Orientation.TopAbs_FORWARD));
-      list.Append(edgeOf(fwd).Oriented(e.Orientation()));
+      const piece = edgeOf(fwd).Oriented(e.Orientation());
+      list.Append(piece);
+      pieces.push(piece);
     }
     const mk = keep(new oc.BRepBuilderAPI_MakeWire());
     mk.Add(list);
-    return mk.IsDone() ? mk.Wire() : null;
+    if (mk.IsDone() || !host) return mk.IsDone() ? mk.Wire() : null;
+    // Pieces that met only to within the model's own tolerance (the flat top of a hollowed scoop, rounded where its
+    // handle meets it): stretched one by one, they part by a hair and the wire would not close up - the body was
+    // refused. Joined up by the wire fixer on the face's new plane, as a curved face's outline is.
+    const builder = keep(new oc.TopoDS_Builder());
+    const wire = new oc.TopoDS_Wire();
+    builder.MakeWire(wire);
+    for (const piece of pieces) builder.Add(wire, piece);
+    const fw = keep(new oc.ShapeFix_Wire(wire, host, size * 1e-6));
+    fw.FixConnected(size * 1e-4);
+    const fixed = fw.Wire();
+    return fixed.IsNull() ? null : fixed;
   };
 
   /**
@@ -228,11 +242,12 @@ export function stretchShape(shape: Shape3D, center: Vec3, k: Vec3, exactFirst =
         const flip = inner.length && !pl.Position().Direct() ? -1 : 1;
         const nn: Vec3 = [(flip * n.X()) / k[0], (flip * n.Y()) / k[1], (flip * n.Z()) / k[2]];
         const gpl = keep(new oc.gp_Pln(map(pl.Location()), keep(new oc.gp_Dir(nn[0], nn[1], nn[2]))));
-        const ow = wireOf(outer);
+        const plane = keep(new oc.BRepBuilderAPI_MakeFace(gpl)).Face();
+        const ow = wireOf(outer, plane);
         if (!ow) throw new Error("wire");
         const mk = keep(new oc.BRepBuilderAPI_MakeFace(gpl, ow, true));
         for (const w of inner) {
-          const iw = wireOf(w);
+          const iw = wireOf(w, plane);
           if (iw) mk.Add(iw);
         }
         made = mk.Face();

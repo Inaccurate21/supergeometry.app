@@ -91,4 +91,52 @@ for (const [mode, d, want, what] of [["join", 6, v0 + area * 6, "added to the ba
   const back = await after(job(10));
   check("its height back: no note or error, the bodies as before", sum(back) === sum(good), [sum(back), sum(good)]);
 }
+// A boss and a sketch on the floor of a shell too thick to build: each names the shell. The shell then deleted: they
+// ask for a face again. (The sketch said its face was gone while the shell had only failed; and the boss, its words
+// kept from the build before, still named the deleted shell.)
+{
+  const B = block("B", 60, 40, 20);
+  const top = (await after(B, "B")).r.bodies[0].faces.find((x) => Math.abs(x.center[2] - 20) < 1e-6)!;
+  const sh = (t: number) => ({ id: "SH", name: "Shell 01", type: "shell", body: "B", faces: [{ body: "B", center: top.center, normal: top.normal, area: top.area, step: top.step, curve: top.curve }], thickness: t }) as unknown as Feature;
+  const fl = (await after([...B, sh(2)], "B")).r.bodies[0].faces.find((x) => Math.abs(x.center[2] - 2) < 1e-6 && x.normal[2] > 0.99)!;
+  const floor = { body: "B", center: fl.center, normal: fl.normal, area: fl.area, step: fl.step, curve: fl.curve };
+  const boss = { id: "BO", name: "Boss 01", type: "boss", face: floor, at: [30, 20, 2], fit: "screw", diameter: 6, height: 8, hole: 2.5, holeDepth: 6, ribs: 0, ribThickness: 1, ribReach: 3 } as unknown as Feature;
+  const on = { ...sketch("FS", XY(2), [circle("fc", 30, 20, 3)]), attachedTo: floor } as Feature;
+  const failed = await after([...B, sh(30), boss, on], "B");
+  const notes = ((failed.r as any).notes ?? []).map((n: any) => n.message).join(" ");
+  check("a shell too thick: the boss on its floor names it", failed.errors.some((e) => /BO: The face it was built on is made by "Shell 01", which could not be built/.test(e)), failed.errors);
+  check("... and so does the sketch on its floor", /drawn on is made by "Shell 01", which could not be built/.test(notes), notes);
+  const gone = await after([...B, boss, on], "B");
+  const notes2 = ((gone.r as any).notes ?? []).map((n: any) => n.message).join(" ");
+  check("the shell then deleted: the boss asks for its face again", gone.errors.some((e) => /BO: The face it was built on is gone/.test(e)) && !gone.errors.some((e) => /Shell 01/.test(e)), gone.errors);
+  check("... and the sketch says its face is gone", /drawn on is gone: .* pick a face/.test(notes2), notes2);
+}
+// A round on the inside floor edge of a shell: with the shell switched off, failed or deleted it says its edge is gone
+// and why. (It rounded the plain block's bottom edge, 3 mm away, without a word.)
+{
+  const B = block("B", 60, 40, 20);
+  const top = (await after(B, "B")).r.bodies[0].faces.find((x) => Math.abs(x.center[2] - 20) < 1e-6)!;
+  const sh = (more: Record<string, unknown> = {}) => ({ id: "SH", name: "Shell 01", type: "shell", body: "B", faces: [{ body: "B", center: top.center, normal: top.normal, area: top.area, step: top.step, curve: top.curve }], thickness: 2, ...more }) as unknown as Feature;
+  const ie = (await after([...B, sh()], "B")).r.bodies[0].edges.find((x) => x.steps?.includes("SH") && Math.abs(x.mid[2] - 2) < 1e-6 && Math.abs(x.mid[1] - 2) < 1e-6)!;
+  const fil = { id: "FI", name: "Fillet 01", type: "fillet", radius: 1, edges: [{ body: "B", mid: ie.mid, dir: ie.dir, length: ie.length, steps: ie.steps, curves: ie.curves }] } as unknown as Feature;
+  const on = await after([...B, sh(), fil], "B");
+  check("a round on a shell's inside floor edge: built", !on.errors.length, on.errors);
+  const off = await after([...B, sh({ suppressed: true }), fil], "B");
+  check("... the shell switched off: says its edge was made by a step switched off", off.errors.some((e) => /FI: An edge it was built on was made by a step that is switched off/.test(e)), off.errors);
+  const failed = await after([...B, sh({ thickness: 30 }), fil], "B");
+  check("... the shell too thick to build: names it", failed.errors.some((e) => /FI: An edge it was built on is made by "Shell 01", which could not be built/.test(e)), failed.errors);
+  const gone = await after([...B, fil], "B");
+  check("... the shell deleted: asks for the edge again", gone.errors.some((e) => /FI: An edge it was built on is gone/.test(e)), gone.errors);
+  const old = await after([...B, { ...fil, gen: 5 } as Feature], "B");
+  check("... a round of version 5 with the shell deleted: as it was (built)", !old.errors.length, old.errors);
+  // The edge round the opening, made by the shell and the block: with the shell deleted it went to the block's top
+  // edge 2 mm away. (Version 5 as it was.)
+  const re = (await after([...B, sh()], "B")).r.bodies[0].edges.find((x) => x.steps?.includes("SH") && x.steps?.includes("B") && Math.abs(x.mid[2] - 20) < 1e-6 && Math.abs(x.mid[1] - 2) < 1e-6)!;
+  const rim = { ...fil, edges: [{ body: "B", mid: re.mid, dir: re.dir, length: re.length, steps: re.steps, curves: re.curves }] } as unknown as Feature;
+  check("a round on the edge round a shell's opening: built", !(await after([...B, sh(), rim], "B")).errors.length);
+  const rimGone = await after([...B, rim], "B");
+  check("... the shell deleted: asks for the edge again", rimGone.errors.some((e) => /FI: An edge it was built on is gone/.test(e)), [rimGone.errors, volume(rimGone.body)]);
+  const rimOld = await after([...B, { ...rim, gen: 5 } as Feature], "B");
+  check("... a round of version 5: as it was (built)", !rimOld.errors.length, rimOld.errors);
+}
 done();

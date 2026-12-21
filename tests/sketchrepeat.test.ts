@@ -112,4 +112,46 @@ const put = (doc: ProjectDoc, name: string, expr: string) => (doc.variables.find
   const u2 = sk(doc).constraints?.find((c) => c.id === "u2");
   check("one of two originals deleted, count 3 to 4: the line and its three copies; the tie on its copy kept, the circle copy's size gone", !problems.length && lines === 4 && on("u1") === "line" && !u2, `${lines} lines, u1 on ${on("u1")}, u2 ${JSON.stringify(u2)} ${problems.join()}`);
 }
+// ---- holes cut from every copy of a pattern of n, n then lowered 5 to 4: the cut is right and says nothing (the
+// copies were not deleted by hand). A hole really deleted, or copies left out of the cut, still say so.
+{
+  const make = (gen: number, pick: (refs: ReturnType<typeof regionRef>[]) => ReturnType<typeof regionRef>[] = (x) => x) => {
+    const doc = base(
+      [
+        { id: "P", name: "Sketch 01", type: "sketch", plane: XY, entities: [{ id: "plate", kind: "circle", center: [0, 0], radius: 30 }] },
+        { id: "S", name: "Sketch 02", type: "sketch", plane: XY, entities: [{ id: "h", kind: "circle", center: [20, 0], radius: 3 }, { id: "k", kind: "circle", center: [0, 0], radius: 2 }], repeats: [{ id: "r1", src: ["h"], kind: "circular", count: 1, countExpr: "n", at: [0, 0], angle: 360 }] },
+      ],
+      [{ name: "n", expr: "5" }],
+    );
+    resolveDoc(doc);
+    const s = doc.features[1] as SketchFeature;
+    const refs = arrangement(s.entities).regions.map(regionRef);
+    const ext = (id: string, sketch: string, regions: unknown[], mode: string) => ({ id, name: id, type: "extrude", gen, source: { kind: "profile", sketch, regions }, distance: 2, mode, ...(mode === "cut" ? { target: "E1" } : {}) });
+    const plate = arrangement((doc.features[0] as SketchFeature).entities).regions.map(regionRef);
+    doc.features.push(ext("E1", "P", plate, "new") as unknown as Feature, ext("E2", "S", pick(refs), "cut") as unknown as Feature);
+    return doc;
+  };
+  const noteOf = (r: Awaited<ReturnType<typeof after>>) => r.r.notes.filter((n) => n.featureId === "E2").map((n) => n.message).join(" ");
+  const disc = (holes: number, small = true) => (Math.PI * 900 - holes * Math.PI * 9 - (small ? Math.PI * 4 : 0)) * 2;
+  for (const gen of [5, 4]) {
+    const doc = make(gen);
+    let r = await after(doc.features as Feature[]);
+    check(`gen ${gen}: five holes and the middle one cut`, !r.errors.length && near(volume(r.body), disc(5), 1e-3) && !noteOf(r), `${volume(r.body)} ${r.errors.join()} ${noteOf(r)}`);
+    put(doc, "n", "4");
+    resolveDoc(doc);
+    r = await after(doc.features as Feature[]);
+    check(`gen ${gen}: n lowered to 4: four holes cut, and no word of a deleted shape`, !r.errors.length && near(volume(r.body), disc(4), 1e-3) && !/deleted/.test(noteOf(r)), `${volume(r.body)} ${r.errors.join()} ${noteOf(r)}`);
+    // The middle hole deleted as well, a bigger one drawn there: that one is said.
+    const s = doc.features[1] as SketchFeature;
+    s.entities = [...s.entities.filter((e) => e.id !== "k"), { id: "k2", kind: "circle", center: [0, 0], radius: 2.5 }];
+    r = await after(doc.features as Feature[]);
+    check(`gen ${gen}: the middle hole deleted too: said`, /was deleted from its sketch/.test(noteOf(r)), noteOf(r));
+  }
+  // Only the last copy picked (the others left whole): lowering the count still says its shape went.
+  const doc = make(5, (refs) => refs.filter((x) => x.k?.[0] === "rp-r1-4-0"));
+  put(doc, "n", "4");
+  resolveDoc(doc);
+  const r = await after(doc.features as Feature[]);
+  check("only the fifth hole cut, n lowered to 4: said", /was deleted from its sketch/.test(noteOf(r)), noteOf(r));
+}
 done();

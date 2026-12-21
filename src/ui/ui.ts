@@ -1215,6 +1215,13 @@ export class UI {
     this.toastTimer = window.setTimeout(() => (this.toastEl.className = ""), 3600);
   }
 
+  /** That message put away, if it is the one showing (what it said no longer holds). */
+  untoast(text: string): void {
+    if (this.toastEl.textContent !== text || !this.toastEl.classList.contains("show")) return;
+    clearTimeout(this.toastTimer);
+    this.toastEl.className = "";
+  }
+
   /** Floating label next to the pointer, e.g. live dimensions while drawing. */
   setLabel(x: number, y: number, text: string | null): void {
     if (!text) {
@@ -1317,10 +1324,11 @@ export class UI {
       back.append(box);
       back.addEventListener("pointerdown", (e) => e.target === back && close(null));
       document.body.append(back);
-      // (Its value all picked, as a box just opened is: typed over - a 5 typed in Grid spacing's 10 gave 510.)
       const first = inputs.find((i) => !(i instanceof HTMLInputElement));
-      if (first) (first.focus(), (first as unknown as { select?: () => void }).select?.());
-      else ok.focus();
+      (first ?? ok).focus();
+      // (The name ready to type over with a mouse; the caret after it on a phone. It sat before the name: Clip typed
+      // over Body 1 gave ClipBody 1.)
+      if (first) selectAll(first);
     });
   }
 

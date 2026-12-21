@@ -7,7 +7,7 @@ import type { Vec3 } from "../doc/types";
 import { add, cross, dist, dot, norm, scale, sub } from "../geom";
 import { cylinderOf } from "./faceEdit";
 import { measureVolume, quickVolume } from "./ocFree";
-import { subShapes, validNow } from "./health";
+import { pinchedEdges, subShapes, validNow } from "./health";
 
 const tup = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
 
@@ -27,11 +27,12 @@ function sizeOf(body: Shape3D): { d: number; c: Vec3 } {
  * Nothing else changes: the new edges are there to push, pull, fillet or
  * sketch from.
  */
-export function imprint(body: Shape3D, curves: Edge[], dir: Vec3, keep: (e: Edge) => boolean): Shape3D {
+export function imprint(body: Shape3D, curves: Edge[], dir: Vec3, keep: (e: Edge) => boolean, wider: ((e: Edge) => boolean)[] = [], exact = false): Shape3D {
   const oc = getOC();
   const { d: D, c: mid } = sizeOf(body);
   const n = norm(dir);
   const kept: Edge[] = [];
+  const found: Edge[] = [];
   const progress = new oc.Message_ProgressRange();
   const sec = new oc.BRepAlgoAPI_Section();
   try {
@@ -47,23 +48,72 @@ export function imprint(body: Shape3D, curves: Edge[], dir: Vec3, keep: (e: Edge
         v.delete();
       }
     });
+    // (`exact`, in steps made from now on: the lines found fitted closely to the faces. Left rough, a circle drawn onto
+    // a curved lid came out up to 0.2 mm off, its patch the wrong size, and Thicken would not take it.)
+    if (exact) sec.Approximation(true);
     sec.Init1(body.wrapped);
     sec.Init2(makeCompound(walls as never).wrapped);
     sec.Build(progress);
     const cut = cast(sec.Shape());
-    for (const e of "edges" in cut ? (cut.edges as Edge[]) : []) if (keep(e)) kept.push(e);
+    for (const e of "edges" in cut ? (cut.edges as Edge[]) : []) found.push(e);
+    for (const e of found) if (keep(e)) kept.push(e);
   } finally {
     sec.delete();
     progress.delete();
   }
-  if (!kept.length) throw new Error("Nothing lands on the body's faces seen from there");
-  return splitFaces(body, kept);
+  // `wider`: more lines taken, one way after another, where those kept so far close no patch - they end in the middle
+  // of a round face, where the body turns out of sight (a shape drawn wider than a round bar: its lines stop at the
+  // bar's sides with nothing to join them). The first that leaves every line between two faces is the one.
+  let sets = [kept, ...wider.map((w) => found.filter(w))];
+  // (A line seen only in part and left out: those kept are not the whole of what is seen. A round face's own seam
+  // then closed a patch that stopped at it, half of what the shape covers.)
+  if (wider.length && sets[1].length > sets[0].length) sets = sets.slice(1);
+  sets = sets.filter((s) => s.length);
+  if (!sets.length) throw new Error("Nothing lands on the body's faces seen from there");
+  let first: Shape3D | null = null;
+  for (const [i, lines] of sets.entries()) {
+    if (i && lines.length === sets[i - 1].length) continue;
+    let out: Shape3D;
+    try {
+      out = splitFaces(body, lines.map((e) => e.clone()));
+    } catch (err) {
+      if (i === 0 && sets.length === 1) throw err;
+      continue;
+    }
+    first ??= out;
+    if (sets.length === 1 || (validNow(out.wrapped) && lines.every((e) => bordersTwo(out, e)))) return out;
+  }
+  if (!first) throw new Error("The faces couldn't be split along the sketch");
+  return first;
+}
+
+/** Whether a line drawn on the body lies between two of its faces (it closes a patch), not inside one. */
+function bordersTwo(body: Shape3D, e: Edge): boolean {
+  const oc = getOC();
+  const eps = Math.max(1e-4, sizeOf(body).d * 1e-5);
+  const at = makeVertex(tup(e.pointAt(0.5)));
+  let n = 0;
+  try {
+    for (const F of (body as unknown as { faces: Face[] }).faces) {
+      const ds = new oc.BRepExtrema_DistShapeShape(at.wrapped, F.wrapped);
+      try {
+        if (ds.IsDone() && ds.Value() < eps && ++n >= 2) return true;
+      } finally {
+        ds.delete();
+      }
+    }
+    return false;
+  } finally {
+    at.delete();
+  }
 }
 
 /** The lines seen from a sketch's plane (through o, square to n): not on the far side, nor behind other faces. */
-export function seenFrom(body: Shape3D, o: Vec3, n: Vec3): (e: Edge) => boolean {
+export function seenFrom(body: Shape3D, o: Vec3, n: Vec3, anyPart = false): (e: Edge) => boolean {
   const eps = Math.max(1e-4, sizeOf(body).d * 1e-5);
-  return (e) => seen(e, o, norm(n), body, eps);
+  // (`anyPart`: a line seen anywhere along it is kept whole. A shape drawn wider than a round bar lands on it as a
+  // ring all round, one edge whose middle may be on the far side: by its middle alone nothing landed at all.)
+  return (e) => (anyPart ? [0.5, 0.1, 0.3, 0.7, 0.9] : [0.5]).some((t) => seen(e, o, norm(n), body, eps, t));
 }
 
 /** The lines on one face. */
@@ -85,9 +135,9 @@ export function onFace(body: Shape3D, F: Face): (e: Edge) => boolean {
  * them along the normal (a step just off the edge towards the plane is in the
  * open, and so is the way on to the plane).
  */
-function seen(e: Edge, o: Vec3, n: Vec3, body: Shape3D, eps: number): boolean {
+function seen(e: Edge, o: Vec3, n: Vec3, body: Shape3D, eps: number, t = 0.5): boolean {
   const oc = getOC();
-  const pm = tup(e.pointAt(0.5));
+  const pm = tup(e.pointAt(t));
   const h = dot(sub(pm, o), n);
   if (Math.abs(h) < 2 * eps) return true;
   const sg = Math.sign(h);
@@ -237,19 +287,45 @@ export function wrapOnto(body: Shape3D, round: Face, src: Src, height: number, b
     });
     solids.push(made.length > 1 ? (made[0].fuse(made[1]) as Shape3D) : made[0]);
   }
-  let out = body;
-  for (const s of solids) {
-    const join = (o?: { simplify: false }) => (height > 0 ? out.fuse(s, o) : out.cut(s, o)) as Shape3D;
-    let next = join();
-    // Tidied, the joined body can come out unsound: two edges on a round face made one across its seam (a band
-    // round a hollowed vase). Drawing it then never finished. Left untidied, it is sound.
-    if (!validNow(next.wrapped)) {
-      const plain = join({ simplify: false });
-      if (validNow(plain.wrapped)) next = plain;
+  const onto = (from: Shape3D, list: Shape3D[]) => {
+    let out = from;
+    for (const s of list) {
+      const join = (o?: { simplify: false }) => (height > 0 ? out.fuse(s, o) : out.cut(s, o)) as Shape3D;
+      let next = join();
+      // Tidied, the joined body can come out unsound: two edges on a round face made one across its seam (a band
+      // round a hollowed vase). Drawing it then never finished. Left untidied, it is sound.
+      if (!validNow(next.wrapped)) {
+        const plain = join({ simplify: false });
+        if (validNow(plain.wrapped)) next = plain;
+      }
+      out = next;
     }
-    out = next;
+    return out;
+  };
+  const out = onto(body, solids);
+  // Raised, the body only grows, by no more than the shapes; sunk, it only shrinks. Shapes that run round onto each
+  // other (big letters, longer together than the way round) were joined one by one, and the body came out as the
+  // last letter alone, with no word: joined to each other first, then to the body.
+  const vb = Math.abs(quickVolume(body));
+  const vs = solids.reduce((t, s) => t + Math.abs(quickVolume(s)), 0);
+  const fits = (r: Shape3D) => {
+    const v = quickVolume(r);
+    // (As loose as the quick measure needs: what this catches is off by about the shapes, or the whole body.)
+    const tol = Math.min(vb, vs) * 0.6 + (vb + vs) * 0.005;
+    return Number.isFinite(v) && (height > 0 ? v >= vb - tol && v <= vb + vs + tol : v <= vb + tol && v >= vb - vs - tol);
+  };
+  // (A sound body is kept sound: letters of one size, running past the face's rim, made a body of two
+  // shells pinched together, or edges where three faces meet, with no word.)
+  const pinched0 = pinchedEdges(body);
+  const sound = (r: Shape3D) => !validNow(body.wrapped) || (validNow(r.wrapped) && pinchedEdges(r) <= pinched0);
+  if (fits(out) && sound(out)) return out;
+  if (solids.length > 1) {
+    const whole = solids.slice(1).reduce((u, s) => u.fuse(s) as Shape3D, solids[0]);
+    const again = onto(body, [whole]);
+    if (fits(again) && sound(again)) return again;
   }
-  return out;
+  if (!fits(out)) throw new Error(`The shapes could not be ${height > 0 ? "raised from" : "sunk into"} the round face: they run round onto each other - make them smaller, or fewer`);
+  throw new Error(`The shapes could not be ${height > 0 ? "raised from" : "sunk into"} the round face cleanly - move them a little, or change their size`);
 }
 
 type Run = { at: (t: number) => Vec3; kind: string };

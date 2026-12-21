@@ -158,5 +158,36 @@ check("no change of unit: nothing rewritten", keepSizes(same, "mm", "mm").change
   check("a freeform move's record of its formula is the formula it follows after the unit changes", said.every(([a, b]) => a === b), JSON.stringify(said));
 }
 
+// An inch project's min() or max() whose plain number decides it only in the other unit: min(t, 1) with t = 3/8 in is
+// 3/8 in, and stays so in mm and back. (Its value did not change at twice the inch, so it was left as it was, said to
+// be lost, and came to 1 mm.)
+{
+  const d = {
+    format: "super", version: 2, name: "t", units: "in",
+    variables: [{ name: "t", expr: "3/8" }, { name: "g", expr: "min(t, 1)" }, { name: "h", expr: "max(1/2, t) + 1" }],
+    features: [{ id: "e1", name: "Extrude 01", type: "extrude", exprs: { distance: "min(t, 1) * 2" } }],
+  } as unknown as ProjectDoc;
+  const read = (u: Units) => {
+    setUnits(u);
+    setVariables(d.variables);
+    return [evaluate("g"), evaluate("h"), evaluate((d.features[0] as any).exprs.distance)];
+  };
+  const want = [0.375 * 25.4, 1.5 * 25.4, 0.75 * 25.4];
+  const lost: number[] = [];
+  const got: (number | null)[][] = [];
+  let at: Units = "in";
+  for (const u of ["mm", "in", "cm", "in"] as Units[]) {
+    lost.push(keepSizes(d, at, u).lost);
+    at = u;
+    d.units = u;
+    got.push(read(u));
+  }
+  check(
+    "min(t, 1) and max(1/2, t) + 1 in an inch project keep their sizes in mm, cm and back, none said to be lost",
+    lost.every((n) => n === 0) && got.every((g) => g.every((v, i) => v !== null && Math.abs(v - want[i]) < 1e-9)),
+    JSON.stringify([lost, got, d.variables]),
+  );
+}
+
 setUnits("mm");
 process.exit(failed ? 1 : 0);

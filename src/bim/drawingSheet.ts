@@ -114,7 +114,10 @@ export function sheetSize(o: Opts): [number, number] {
 /** A length (mm) as the drawing writes it: its units, its decimals (no trailing zeros), its decimal mark. */
 export function lengthText(mm: number, o: Opts): string {
   const v = mm / UNIT_MM[o.units];
-  let t = v.toFixed(o.precision);
+  // (Rounded as written, not as the division left it: 3/8 in came out of the mm as 0.37499999 and read 0.37 where
+  // 1/8 read 0.13, and 3/16 read 0.187.)
+  const k = 10 ** o.precision;
+  let t = ((Math.sign(v) * Math.round(Number((Math.abs(v) * k).toPrecision(15)))) / k).toFixed(o.precision);
   if (t.includes(".")) t = t.replace(/0+$/, "").replace(/\.$/, "");
   if (t === "-0") t = "0";
   return o.comma ? t.replace(".", ",") : t;
@@ -481,9 +484,23 @@ export function layoutSheet(views: Map<string, ProjectedView>, o: Opts, parts: n
     const g = Math.max(gap, w / 2 + least);
     return [pl[0] > 0 ? pr.x1 + g - w / 2 : pr.x0 - g - w / 2, p.y + (box[0][1] - p.box[0][1]) * p.s];
   };
+  // A section where another view already is goes on along its line, past that view (one from the top view looking
+  // back towards the front view, in first angle, was drawn on top of the front view). Room is left for its label below.
+  const clear = (p: Placed, box: Box, pl: [number, number], q: [number, number]): [number, number] => {
+    const w = bw(box) * p.s;
+    const h = bh(box) * p.s;
+    const vert = Math.abs(pl[1]) >= Math.abs(pl[0]);
+    for (let n = 0; n <= placed.length; n++) {
+      const hit = placed.find((x) => x !== p && overlaps({ x0: q[0] - DIM, y0: q[1] - DIM, x1: q[0] + w + DIM, y1: q[1] + h + 10 + DIM }, extent(x)));
+      if (!hit) break;
+      const e = extent(hit);
+      q = vert ? [q[0], pl[1] > 0 ? e.y1 + DIM : e.y0 - DIM - 10 - h] : [pl[0] > 0 ? e.x1 + DIM : e.x0 - DIM - w, q[1]];
+    }
+    return q;
+  };
   type Waiting = { id: string; view: string; place: (p: Placed, box: Box) => Placed };
   const waiting: Waiting[] = [
-    ...o.sections.map((sec) => ({ id: sec.id, view: sec.view, place: (p: Placed, box: Box) => ({ id: sec.id, ...xy(aligned(p, box, placeDir(sec, o), sec.gap, 16)), s: p.s, box }) })),
+    ...o.sections.map((sec) => ({ id: sec.id, view: sec.view, place: (p: Placed, box: Box) => ({ id: sec.id, ...xy(clear(p, box, placeDir(sec, o), aligned(p, box, placeDir(sec, o), sec.gap, 16))), s: p.s, box }) })),
     ...o.extra
       .filter((v) => !v.orient && v.view && v.dir)
       .map((v) => ({
@@ -581,7 +598,10 @@ function placePath(d: string, p: Placed): string {
   const at = `${p.x} ${p.y} ${p.s} ${p.box[0][0]} ${p.box[0][1]}`;
   const had = placedPaths.get(d);
   if (had?.at === at) return had.d;
-  const out = d.replace(/([ML])(-?[\d.]+) (-?[\d.]+)/g, (_, c: string, x: string, y: string) => `${c}${f(p.x + (Number(x) - p.box[0][0]) * p.s)} ${f(p.y + (Number(y) - p.box[0][1]) * p.s)}`);
+  // (A circle comes as arcs: its radius at the scale, its end moved as the other points.)
+  const out = d
+    .replace(/A(-?[\d.]+) (-?[\d.]+) (\d) (\d) (\d) (-?[\d.]+) (-?[\d.]+)/g, (_, rx: string, ry: string, rot: string, large: string, sweep: string, x: string, y: string) => `A${f(Number(rx) * p.s)} ${f(Number(ry) * p.s)} ${rot} ${large} ${sweep} ${f(p.x + (Number(x) - p.box[0][0]) * p.s)} ${f(p.y + (Number(y) - p.box[0][1]) * p.s)}`)
+    .replace(/([ML])(-?[\d.]+) (-?[\d.]+)/g, (_, c: string, x: string, y: string) => `${c}${f(p.x + (Number(x) - p.box[0][0]) * p.s)} ${f(p.y + (Number(y) - p.box[0][1]) * p.s)}`);
   // (A few hundred paths at most on a sheet: dropped all at once past that.)
   if (placedPaths.size > 2000) placedPaths.clear();
   placedPaths.set(d, { at, d: out });

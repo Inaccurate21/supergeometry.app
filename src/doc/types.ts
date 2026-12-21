@@ -103,6 +103,11 @@ export interface EdgeRef {
   steps?: string[];
   /** Which faces of those steps it lies between (their curves, see FaceRef; sorted). */
   curves?: string[];
+  /**
+   * Gone for good: an edge of a letter whose text was changed to another letter there. (The new letter's faces have
+   * the old one's names, and its edges were taken for the old ones: some rounded twice, some not at all, no word.)
+   */
+  gone?: boolean;
 }
 
 
@@ -115,7 +120,7 @@ export type ExtrudeSource =
  * A step keeps the generation it was made with, so a project saved earlier builds the shapes it always built,
  * and only steps made from then on get the new way.
  */
-export const ENGINE_GEN = 4;
+export const ENGINE_GEN = 9;
 
 /** The generation a step builds with: its own, or today's for one not yet put in a project (a tool's preview). */
 export const genOf = (f: { gen?: number } | null | undefined): number => (typeof f?.gen === "number" ? f.gen : ENGINE_GEN);
@@ -133,6 +138,13 @@ interface FeatureBase {
   gen?: number;
   /** Suppressed features are skipped during regeneration. */
   suppressed?: boolean;
+  /**
+   * A step that came in with an inserted project (More, Insert, Project): that insert's mark, the same on all its
+   * steps. Such a step works on the bodies its own project's steps made, and on a body it names - not on what else
+   * is in this project: a hole drawn with no body named went through this project's bodies too, as the inserted
+   * part lands where it was drawn. Steps added later have none, and work on everything.
+   */
+  inserted?: string;
   /**
    * After the History's breakpoint: off until the breakpoint is removed (the
    * model as it was there). These steps are kept last; new ones go before them.
@@ -267,6 +279,26 @@ export interface SketchFeature extends FeatureBase {
    * again whenever that sketch changes (the two planes parallel).
    */
   refs?: SketchRef[];
+  /**
+   * Texts that can be opened again: each one's curves are among `entities`, named "tx-<text id>-<letter>-<n>", and
+   * are made again from its words when they are changed.
+   */
+  texts?: SketchText[];
+}
+
+/** A text placed in a sketch, as it was typed (see SketchFeature.texts). */
+export interface SketchText {
+  id: string;
+  text: string;
+  /** The font's id (see sketch/text.ts). */
+  font: string;
+  /** The height of its capitals (mm). */
+  size: number;
+  align: "left" | "center" | "right";
+  /** Where its baseline starts (or its middle, or its end: see `align`). */
+  at: Vec2;
+  /** Turned by this much (degrees, anticlockwise). */
+  angle: number;
 }
 
 /** A curve of a sketch that is a curve of an earlier sketch, projected (see SketchFeature.refs). */
@@ -568,6 +600,13 @@ export interface SplitFeature extends FeatureBase {
   extend?: boolean;
   /** What the tool's taps were kept to (the window's choice; nothing for the kernel). */
   by?: "auto" | "planes" | "faces" | "bodies" | "sketch";
+  /**
+   * Sketch lines it is cut along (the sketch-curve kind of path only): each line carried straight through the body,
+   * square to its sketch, as a wall the body is cut by. A straight line's loose end (one not on another line picked) is carried on past the body, so
+   * a line drawn short of the body's edge still cuts across it; arcs and splines cut as far as they are drawn, and a
+   * closed shape cuts its inside from its outside.
+   */
+  lines?: PathRef[];
   /**
    * Patterns it was cut with whole (`<pattern step>:<original body>`): the original and every copy there was when it
    * was made. They stay whole when that pattern's count changes. Worked out by the engine the first time it runs
@@ -905,6 +944,11 @@ export interface ThreadFeature extends FeatureBase {
    * then moves a nut `starts` pitches along - a jar's lid, on in a quarter turn.
    */
   starts?: number;
+  /**
+   * Room for a printed fit (missing: 0): the round face is first turned down by this much (a hole: bored out), and
+   * the thread cut on that. The thread is that much smaller all round, a hole's that much bigger.
+   */
+  clearance?: number;
   /** The face as it was picked (for the panel when editing: the face itself is threaded by then). */
   round?: { r: number; hole: boolean };
   /** Only drawn (a line wound round the face) and kept for drawings: the face is left plain - quick, and light to print. */

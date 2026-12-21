@@ -175,7 +175,14 @@ function walk(el: El, parent: M, out: SketchEntity[], ids: Map<string, El>, usin
   for (const c of el.children) {
     if (SKIP.has(c.name) || /display\s*:\s*none/.test(c.attrs.style ?? "") || c.attrs.display === "none") continue;
     const m = mul(parent, parseTransform(c.attrs.transform));
-    const n = (k: string, d = 0) => (c.attrs[k] !== undefined ? Number(nums(c.attrs[k])[0] ?? d) : d);
+    // (A length may carry a unit, "10mm": as many user units as that is in CSS pixels, as browsers draw it. The unit
+    // was dropped, and a 10 mm square in a drawing in pixels came in 2.6 mm across.)
+    const n = (k: string, d = 0) => {
+      if (c.attrs[k] === undefined) return d;
+      const v = Number(nums(c.attrs[k])[0] ?? d);
+      const unit = /(mm|cm|in|pt|pc)\s*$/i.exec(c.attrs[k])?.[1].toLowerCase();
+      return unit ? (v * UNIT_MM[unit]) / UNIT_MM.px : v;
+    };
     switch (c.name) {
       case "g":
       case "svg":

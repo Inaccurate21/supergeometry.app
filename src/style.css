@@ -1392,6 +1392,25 @@ body.tut-on #hint .hint-x {
   bottom: auto;
   top: calc(100px + var(--safe-t));
 }
+/* Fly's speed, said for a second when the wheel or a controller's arrows change it. */
+#fly-speed {
+  position: fixed;
+  transform: translateX(-50%);
+  opacity: 0;
+  transition: opacity 0.35s;
+  background: var(--chrome-solid);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 6px 14px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  z-index: 45;
+}
+#fly-speed.show {
+  opacity: 1;
+  transition: opacity 0.1s;
+}
 #toast.error {
   border-color: rgba(255, 107, 94, 0.5);
 }
@@ -4346,9 +4365,10 @@ body:has(#flyout:not([hidden])) #warn {
   cursor: pointer;
   z-index: 1;
 }
+/* (A little below the cube's own square: its lowest corner, turned to point down, reached under the middle one.) */
 .vc-roll.bottom {
   top: auto;
-  bottom: 0;
+  bottom: -14px;
 }
 .vc-roll svg {
   width: 20px;
@@ -4363,6 +4383,38 @@ body:has(#flyout:not([hidden])) #warn {
   border-radius: 50%;
   background: transparent;
   color: var(--muted);
+}
+.vc-roll[hidden] {
+  display: none;
+}
+/* (Fly: in the middle, between the two at the corners.) */
+.vc-roll.mid {
+  left: 50%;
+  margin-left: -14.5px;
+}
+body.headset .vc-roll.mid {
+  margin-left: -19.5px;
+}
+/* Fly on: lit, with the ring that grows and fades round Isolate, Section and Measure while they are on. */
+.vc-roll.fly-btn.on {
+  color: #fff;
+  background: var(--accent-soft);
+}
+.vc-roll.fly-btn.on::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 2px solid var(--accent);
+  pointer-events: none;
+  opacity: 0;
+  animation: tool-pulse 1.4s ease-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .vc-roll.fly-btn.on::before {
+    animation: none;
+    opacity: 1;
+  }
 }
 .vc-roll.pivot-btn.on,
 .vc-roll.pop-open {
@@ -8612,7 +8664,6 @@ html[data-screen="phone"] .bim-dtools:has(.bim-dtool.sub) .bim-dtool.sub {
   display: none;
 }
 /* (Its buttons are the right column's own: the same width and height at every size of screen.) */
-body.headset #left-col,
 body.drawing-open #left-col {
   display: none;
 }

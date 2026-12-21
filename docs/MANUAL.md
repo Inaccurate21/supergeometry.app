@@ -117,9 +117,21 @@ There's no wrong order. Undo (bottom left) is always one tap away.
   level or near a quarter turn and it goes there. A rolled view comes level
   again as you turn it.
 - **Orbit centre** (the cube's bottom-left button): tap it, then tap a point -
-  the view now turns around that point. Fit resets it.
+  the view now turns around that point. The tap snaps to the origin, corners,
+  edges and sketch lines; a red dot marks the origin, through the model too.
+  Tapped once, the button shows a reset arrow: tap it again and the centre
+  goes back to the origin. Fit resets it.
 - **Views** (the cube's bottom-right button): standard and saved views; tap
   again to close.
+- **Fly** (the cube's bottom-middle button, Settings > Controls, or Shift+F):
+  move through the model as a
+  spectator does in a game, inside a hollow part or along a pipe. W A S D
+  move, Q and E go down and up, the right mouse button held looks about,
+  Shift goes faster and the wheel sets the speed. A game controller works
+  too: the left stick moves, the right stick looks about, the triggers go
+  down and up, its up and down arrows set the speed. A click still picks. The app's other one-key shortcuts wait
+  until the button or Shift+F turns Fly off. It starts in perspective; Orthographic
+  switched on in Settings while flying is kept.
 
 ---
 
@@ -130,6 +142,12 @@ export), **Items** (a list of everything, with eyes to hide or show and
 folders to group; each kind - Bodies, Sketches, Planes & axes, Images - folds
 away under its heading), **History**, **More** (fullscreen, Help, About,
 support).
+
+A body is always one piece. When a step leaves pieces standing apart (a cut right
+through a body, a shape added beside it, several shapes pulled up at once), each
+piece is a body of its own in Items: the piece that was the body keeps its name and
+colour, the others start with the same look. Use Union to make touching bodies one.
+A freeform and an imported file are left as they are.
 
 **The line at the bottom** is how every tool is reached. Tap part of the
 model: a tag over the line names what is picked, and the line shows the
@@ -211,7 +229,10 @@ turns all the shapes into faces, and makes a solid where they close all round; i
 Rectangle (diagonal / centre / 3 points), Circle
 (centre, 2 points or 3 points), Ellipse (with an Angle), Polygon, Text (pick a font - Sans, Serif, Mono, Narrow, Bold caps,
 Script - or **Import font…** a .ttf / .otf / .woff of your own; each letter keeps the font's curves as
-a few lines, arcs and smooth curves, so extruded text has a face per side, not hundreds), Project
+a few lines, arcs and smooth curves, so extruded text has a face per side, not hundreds; **Angle** turns it about
+the tapped point; tap the text again, or its line under the sketch in History, and its window opens filled in, to change
+the words, size, font, angle or its X and Y - what was extruded or cut from it follows; press and drag moves it whole;
+trimming a letter makes it plain curves, which no longer open), Project
 (copies body edges or other sketches' curves here).
 
 **Exact sizes on touch screens:** after the first tap of a line, rectangle,
@@ -285,8 +306,15 @@ regions. **Construction**, right after **Draw** on the bottom line, is a switch:
 lines drawn next are construction lines; tapped again, regular lines. With lines picked, their own
 **Construction** switches them.
 
+**Line** has two ways, shown on the line the moment it is on: **2 Points**
+draws from end to end and carries on from each end; **Midpoint** draws from
+the line's middle - tap the middle, then one end, and the other end goes as
+far the other way. A length typed there is the whole line's, and a middle
+tapped on a point already drawn stays on it.
+
 **Constraints** keep a drawing in shape: horizontal, vertical, parallel,
-perpendicular, tangent, equal, coincident, lock, distance, angle and size
+perpendicular, tangent, equal, coincident, midpoint (a point held at the
+middle of a line), concentric, symmetry, lock, distance, angle and size
 dimensions. Select one or two things, then tap a constraint (the first thing
 picked stays put, the others adapt to it). A point can be picked on its own: a line's end,
 or the centre of a circle, a rectangle, a polygon or an ellipse - tap it (on a line that is
@@ -399,6 +427,7 @@ sketch. A sketch stays in view until every region of it is used.
   side by itself from then on); tap it again to link them. Pattern - Linear and Pattern - Circular repeat a feature the
   same way. With the whole body picked (double-tap), Mirror and the patterns
   work on the body, as before.
+  Choosing Mirror or Pattern first, with nothing picked, then tapping a face of a hole or a feature does the same: the hole or the feature is repeated, not the body.
   A pattern of a threaded hole (its wall picked) makes threaded holes. A pattern of a pattern repeats the whole row: tap a face of any copy, then Pattern again along the other way, and a row of holes becomes a grid.
 - A body that stands at an angle: in Move/Rotate, drag the gimbal's middle
   dot onto a straight edge, a corner or a flat face of it and the gimbal turns
@@ -417,6 +446,18 @@ sketch. A sketch stays in view until every region of it is used.
   leave copies. Two overlapping bodies picked: all three are in the list.
   Many tools at once are one checked cut.
 - **Split Body** - by a plane (yours, by name) or a face.
+  Or by **lines of a sketch**: tap *Split with sketch lines*, then the lines.
+  Each is carried straight through the body, square to its sketch, so the
+  sketch can be on any plane above or beside the body. A straight line drawn
+  short is carried on to the body's edges, except at an end that starts on
+  another of the lines picked (the stem of a T, or a corner drawn in two
+  sketches, also on planes at other heights); arcs and curves cut as far as they are drawn; a closed shape
+  cuts its inside out.
+- **Project as Edge** (Construct) - a sketch's shapes drawn onto the faces
+  of a body seen from the sketch; the faces are split there, also where the
+  shape hangs past the body (round a bar, for one). The new patch can then
+  be sunk in or raised with Thicken: a groove or a rib that follows the
+  surface.
 - **Hole** - tap a flat face where a screw goes, then Hole: choose the screw
   (M2 to M12) and the head (none, a counterbore for a cap screw, a countersink)
   and the hole has the right sizes, right through or to a depth. **All bodies**
@@ -451,6 +492,11 @@ sketch. A sketch stays in view until every region of it is used.
   gets an outside thread, a hole at the tap-drill size an inside one. The
   pitch starts at the ISO coarse pitch (the line says what it makes, e.g.
   M10 × 1.5); left-hand as an option; free ends get a 45° lead-in.
+  **Clearance** makes room for a printed fit: the round face is turned down
+  by it first (a hole bored out), so the thread is that much smaller all
+  round and a bolt and a nut both threaded here turn on each other. 0.1 to
+  0.2 mm on each suits most printers; the next thread starts with the
+  clearance typed last.
 - **Repair Body** - fixes an imported or broken body (gaps, bad faces,
   slivers, inside-out) without changing its shape or size.
 - **Thicken** (Modify, or a face or an open surface picked) - a surface given a
@@ -573,7 +619,7 @@ sketch. A sketch stays in view until every region of it is used.
 - **Section View** - cut the view (not the part) to look inside; the cut
   shows as a solid face with a thick outline. **Place Plane** on the line
   puts a construction plane where the cut is (to sketch on or split with).
-- **Measure** - distances and angles; pin a measurement to keep it.
+- **Measure** - distances and angles; pin a measurement to keep it. A round face shows its radius (a cone: both ends and its half angle), and two bodies that overlap show by how much.
 - **BIM** (under More) - **Materials**: a real material for each body, which
   gives it its mass. **Technical Sheet**: the parts list with masses and the
   materials' data. **Drawings**: sheets with views, dimensions, item numbers
@@ -729,6 +775,9 @@ records, the guide text says what the buttons do.
   file. Its own folders are inside that folder, and its names, colours, hidden
   sketches and variables come along (a variable this project already has keeps
   this project's value). One Undo takes it all out again.
+  The parts land where they were drawn, and their own steps work on their own
+  bodies only: a hole of an inserted part does not go through a body that was
+  already here. Steps you add afterwards work on everything.
 - A **FreeCAD** document (`.FCStd`) brings in the bodies on show in it as the
   exact solids FreeCAD last built, each a body by its name - without their
   history (save it from FreeCAD with *Save shapes in binary format* off, which

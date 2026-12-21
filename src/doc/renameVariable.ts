@@ -3,7 +3,7 @@
 // and made again under another name, and everything that used it lost its link to it.)
 
 import type { ProjectDoc } from "./types";
-import { RESERVED } from "../units";
+import { nameRefusal } from "../units";
 
 /** A name as it stands in a formula: not part of a longer name or a number ("w" in "w2", in "2.5e3"). */
 const word = (name: string) => new RegExp(`(^|[^A-Za-z0-9_.])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9_])`, "g");
@@ -15,7 +15,8 @@ export function renameIn(expr: string, from: string, to: string): string {
 
 /** Why `to` can't be a variable's name here (null: it can). */
 export function nameProblem(doc: ProjectDoc, from: string, to: string): string | null {
-  if (!/^[a-z_][a-z0-9_]*$/i.test(to) || RESERVED.test(to)) return "Names use letters, digits and _ (not starting with a digit, and not a unit or a function like sin or pi)";
+  const refused = nameRefusal(to);
+  if (refused) return refused;
   const twin = doc.variables.find((v) => v.name !== from && v.name.toLowerCase() === to.toLowerCase());
   if (twin) return twin.name === to ? `There is a variable ${to} already` : `There is a variable ${twin.name} already: ${to} differs only in its capitals`;
   return null;

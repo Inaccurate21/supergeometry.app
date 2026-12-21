@@ -1,10 +1,13 @@
 // Run: npx tsx tests/shell.test.ts - Shell on shapes with many faces.
 import opencascade from "replicad-opencascadejs";
-import { setOC } from "replicad";
+import { getOC, setOC } from "replicad";
 import type { Feature, PlaneDef } from "../src/doc/types";
-import { regenerate } from "../src/kernel/engine";
+import { regenerate as regenerateNow } from "../src/kernel/engine";
 import type { BodyMesh } from "../src/kernel/protocol";
 import { arrangement, regionRef } from "../src/sketch/regions";
+// Its steps are built as steps made before a body's separate pieces became bodies of their own: what is measured
+// here is one body, pieces and all (tests/apartbodies.test.ts has the pieces as bodies).
+const regenerate = ((fs: any, ...rest: any[]) => (regenerateNow as any)(fs.map((f: any) => (typeof f.gen === "number" ? f : { ...f, gen: 8 })), ...rest)) as typeof regenerateNow;
 
 setOC(await (opencascade as unknown as () => Promise<any>)());
 
@@ -173,6 +176,40 @@ await check("10-point star prism", [sketch("s", star), extrude("b", "s", star, 1
     if (!ok1) failed++;
     console.log(ok1 ? "ok  " : "FAIL", `${name}, the same step made before: refused as it was, saying the plates come apart`, said);
   }
+}
+
+// A box 60 x 40 x 25 with walls of 3, two ribs and a boss inside, opened at its rim with walls of 1.2: the walls do not
+// fit by the ribs, and every way of making it comes out unsound. Once the plain hollow and the first two a hair thicker
+// all did, the last of those and carrying the body out first are not tried: they never made a sound one after that.
+// The same refusal, sooner. (Made before: every way tried, as it was.)
+{
+  const rect = (id: string, x0: number, y0: number, x1: number, y1: number) => ({ id, kind: "polyline", closed: true, points: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] });
+  const at = (z: number): PlaneDef => ({ ...XY, origin: [0, 0, z] });
+  const s = [rect("r", 0, 0, 60, 40)];
+  const p = [rect("p", 3, 3, 57, 37)];
+  const ribs = [rect("a", 20, 3, 22, 37), rect("b", 38, 3, 40, 37), { id: "c", kind: "circle", center: [10, 20], radius: 4 }];
+  const box: Feature[] = [
+    sketch("s", s), extrude("E", "s", s, 25),
+    sketch("p", p, at(25)), { ...extrude("P", "p", p, -22), mode: "cut", target: "E" } as Feature,
+    sketch("r", ribs, at(3)), { ...extrude("R", "r", ribs, 12), mode: "join", target: "E" } as Feature,
+  ];
+  const r0 = await regenerate(box);
+  const b0 = r0.bodies.find((b) => b.id === "E")!;
+  const rim = b0.faces.filter((g) => g.normal[2] > 0.99).sort((a, b) => b.center[2] - a.center[2])[0];
+  const oc = getOC() as any;
+  const Offset = oc.BRepOffsetAPI_MakeOffsetShape;
+  let tries = 0;
+  oc.BRepOffsetAPI_MakeOffsetShape = new Proxy(Offset, { construct: (k, a) => (tries++, new k(...a)) });
+  const shell = async (gen: number) => {
+    tries = 0;
+    const r = await regenerate([...box, { id: "sh", name: "Shell", type: "shell", body: "E", faces: [{ body: "E", center: rim.center, normal: rim.normal, area: rim.area }], thickness: 1.2, gen } as Feature]);
+    return { said: r.errors.map((e) => e.message).join("; "), tries };
+  };
+  const [now, before] = [await shell(5), await shell(4)];
+  oc.BRepOffsetAPI_MakeOffsetShape = Offset;
+  const ok = /don't fit everywhere/.test(now.said) && now.said === before.said && now.tries > 0 && now.tries <= before.tries - 2;
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", "a ribbed box shelled 1.2 thick: refused as before, with fewer ways tried", now, before);
 }
 
 process.exit(failed ? 1 : 0);

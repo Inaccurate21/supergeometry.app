@@ -31,13 +31,32 @@ export class BossOp extends PlacedOp<BossFeature> {
   constructor(app: AppContext, face: FaceRef, at: Vec3, tolPx = 12, existing?: BossFeature) {
     const start = { ...bossFor(bossSize("M3")!, "screw"), fit: "screw" as const, height: 10, holeDepth: 8, ribs: 0, ribThickness: 1.2, ribReach: 4 };
     super(app, { ...app.store.newIdentity("boss"), type: "boss", face, at, ...(lastBoss ?? start) }, tolPx, existing);
+    // The first boss follows the face's size, as a round or a shell does: an M3 post 10 tall on a face of a hand's
+    // width, a smaller screw where the face is too narrow for it (it overhung every edge of a small part), a bigger one
+    // on a face many times wider; its height and hole as the M3's are to its post (no taller than the face is wide). (It was an M3 on a 5 mm part and on
+    // a 500 mm one alike.)
+    const width = existing || lastBoss ? 0 : this.faceWidth();
+    if (width > 0) {
+      const posts = BOSS_SIZES.map((s) => bossFor(s, "screw"));
+      const m3 = posts.find((p) => p.size === "M3")!;
+      const big = posts.filter((p) => p.diameter <= width / 12);
+      const small = posts.filter((p) => p.diameter <= width / 2);
+      // (Narrower than the smallest screw's post: a post of no screw size, most of the face wide.)
+      const tiny = { diameter: Number((width * 0.8).toPrecision(2)), hole: Number((width * 0.25).toPrecision(2)) };
+      const pick = big.length && big[big.length - 1].diameter > m3.diameter ? big[big.length - 1] : m3.diameter <= width / 2 ? m3 : (small[small.length - 1] ?? (posts[0].diameter < width ? posts[0] : tiny));
+      const height = Number(Math.min(pick.diameter * (10 / m3.diameter), width).toPrecision(1));
+      if (pick === tiny) delete this.feature.size;
+      Object.assign(this.feature, pick, { height, holeDepth: Math.round(height * 8) / 10 });
+    }
   }
 
   /** Its hole's wall is round about where it is (the post's own wall too, while no rib cuts it in pieces). */
   protected madeAt(): Vec3 | null {
     const f = this.feature;
     const faces = this.app.view.body(f.face.body)?.faces.filter((g) => g.step === f.id && !!g.round && Math.abs(dot(g.normal, this.out)) < 0.01) ?? [];
-    return (faces.find((g) => g.round!.hole) ?? (f.ribs > 0 ? undefined : faces[0]))?.center ?? null;
+    const g = faces.find((g) => g.round!.hole) ?? (f.ribs > 0 ? undefined : faces[0]);
+    // (On its axis, as a hole's: see HoleOp.)
+    return g ? (g.axis ?? g.center) : null;
   }
 
   protected hint(): string {

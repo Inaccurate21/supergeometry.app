@@ -194,6 +194,8 @@ export class WebWindow {
     // (Video players need these to play and to go full screen; the page can't take this one's place.)
     frame.allow = "fullscreen; autoplay; encrypted-media; picture-in-picture; clipboard-write; web-share";
     frame.allowFullscreen = true;
+    // (The page is isolated from other sites, for the engine's threads: a frame of another site loads only as one that brings no sign-in of its own.)
+    frame.setAttribute("credentialless", "");
     frame.referrerPolicy = "strict-origin-when-cross-origin";
     frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-presentation");
     const note = document.createElement("div");
@@ -238,7 +240,11 @@ export class WebWindow {
   /** What was typed, shown: the page, or a note saying why it can't be (and a button to open it in a tab). */
   private go(text: string): void {
     if (!this.el) return;
-    const p = pageFor(text);
+    const asked = pageFor(text);
+    // (On a page isolated from other sites, for the engine's threads, a frame of another site loads only where the
+    // browser has frames that bring no sign-in along: elsewhere the page is offered in a tab.)
+    const framed = !(globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated || "credentialless" in HTMLIFrameElement.prototype;
+    const p = "src" in asked && !framed ? { shown: asked.shown, refuse: "This browser can't show other sites inside the app.", open: asked.shown } : asked;
     this.address.value = p.shown;
     if ("src" in p) {
       this.s.url = p.shown;

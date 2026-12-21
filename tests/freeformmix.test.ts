@@ -14,10 +14,13 @@
 import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { getOC, measureVolume, setOC, type Shape3D } from "replicad";
-import { debugBodies, regenerate, shapeValid } from "../src/kernel/engine";
+import { debugBodies, regenerate as regenerateNow, shapeValid } from "../src/kernel/engine";
 import { arrangement, regionRef } from "../src/sketch/regions";
 import { boxCage, cylinderCage, planeCage, refineCage, sphereCage, type Cage } from "../src/freeform/cage";
 import type { Feature, PlaneDef, Vec3 } from "../src/doc/types";
+// Its steps are built as steps made before a body's separate pieces became bodies of their own: what is measured
+// here is one body, pieces and all (tests/apartbodies.test.ts has the pieces as bodies).
+const regenerate = ((fs: any, ...rest: any[]) => (regenerateNow as any)(fs.map((f: any) => (typeof f.gen === "number" ? f : { ...f, gen: 8 })), ...rest)) as typeof regenerateNow;
 
 setOC(await (opencascade as unknown as () => Promise<any>)());
 const oc = getOC();

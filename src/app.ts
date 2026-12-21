@@ -25,6 +25,8 @@ import { initAssistant } from "./ui/assistant";
 import { favs, findAction, flatten, openCommandSearch, showShortcuts } from "./ui/commands";
 import { appKey, customKeys, KeyRunner, strokeOf, type KeyCommand } from "./ui/keymap";
 import { setKeySource, showKeys } from "./ui/keysWindow";
+import { flyOf } from "./view/fly";
+import { showInputsIfAsked } from "./ui/inputsReadout";
 import type { EdgeFeature, EdgeRef, ExtrudeFeature, FaceRef, ExtrudeSource, Feature, FillToPlaneFeature, ThickenFeature, FreeformEditFeature, FreeformFeature, ImageFeature, LoftFeature, PathRef, PinDef, PinOf, PlaneDef, PlaneFeature, ProjectDoc, SelectionSet, RevolveFeature, ShellFeature, SketchEntity, SketchFeature, SplitFeature, SweepFeature, TransformFeature, Units, Vec2, Vec3 } from "./doc/types";
 import { bodyColor, emptyDoc, newViewName } from "./doc/types";
 import { editedStep, reopenWhyNot, retypeMove } from "./doc/freeformEdits";
@@ -264,6 +266,7 @@ export class App implements AppContext {
     );
     // Headsets: bigger targets everywhere (CSS) - aiming a controller is less precise than a mouse.
     if (isHeadset) document.body.classList.add("headset");
+    showInputsIfAsked();
     // A spinner while the geometry engine works on something that takes a moment.
     const busy = document.createElement("div");
     busy.id = "busy";
@@ -730,6 +733,10 @@ export class App implements AppContext {
       if (document.body.classList.contains("history-open")) this.ui.toggleHistory(false);
       if (document.getElementById("items")?.classList.contains("open")) this.items.toggle(false);
     }
+    // Leaving an operation for another tool (a sketch opened from History, a new sketch): its preview goes at once,
+    // the project shown as it was last built. (The unfinished extrude's body stayed on screen all through the sketch,
+    // and points could be snapped to it.) Before the new tool starts: a sketch on a face asks for its own outline.
+    if (leavingOp && next !== this.selectTool && this.made && this.result !== this.made && !this.regenerating) this.apply(this.made, this.store.doc.features);
     next.enter?.();
     // The video guide: the tool just started, acted out at the top of the screen (More > Video guide), until the
     // workspace is pressed. None for the tool that only picks.
@@ -2425,7 +2432,12 @@ export class App implements AppContext {
       );
     const bodies = () => bodiesOf(this.selection);
     const transform = (kind: ConstructorParameters<typeof TransformOp>[1], label: string) =>
-      wait(label, ["body", "face", "edge"], () => this.setTool(new TransformOp(this, kind, bodies())));
+      wait(label, ["body", "face", "edge"], () => {
+        // (A face of a hole or of a cut tapped for a pattern or a mirror: that is repeated, as when the face is picked
+        // first and Pattern or Mirror is chosen for it. It copied the whole body, a pattern's copies on top of each other.)
+        if ((kind === "linear" || kind === "circular" || kind === "mirror") && this.selectTool.patternFromFace(kind)) return;
+        this.setTool(new TransformOp(this, kind, bodies()));
+      });
     const src = () => sourcesOf(this, this.selection)[0];
     return [
       // An empty project: Sketch pulses - that's where to start.
@@ -2924,10 +2936,13 @@ export class App implements AppContext {
       this.tool.selectAll?.();
       return;
     }
-    // The standard views: Ctrl (or Alt, where the browser keeps Ctrl+1… for its tabs) + 1 to 7.
-    if ((mod || e.altKey) && /^[1-7]$/.test(e.key)) {
+    // The standard views: Ctrl (or Alt, where the browser keeps Ctrl+1… for its tabs) + 1 to 7. By the key's place on
+    // the digit row too: on a French keyboard those keys type & é " ' ( - è without Shift, and Ctrl+4 did nothing.
+    // (Not with AltGr, Ctrl and Alt at once: that types a sign.)
+    const digit = /^[1-7]$/.test(e.key) ? e.key : !(mod && e.altKey) && /^Digit[1-7]$/.test(e.code ?? "") && !/^\d$/.test(e.key) ? e.code.slice(5) : null;
+    if ((mod || e.altKey) && digit) {
       e.preventDefault();
-      this.viewByNumber(Number(e.key));
+      this.viewByNumber(Number(digit));
       return;
     }
     if (this.tool.key?.(e)) {
@@ -2955,6 +2970,7 @@ export class App implements AppContext {
       return;
     }
     const none = !this.selection.length;
+    if (k === "f" && e.shiftKey && !("app:fly" in customKeys.all)) return void (e.preventDefault(), flyOf(this.view).toggle());
     // The model's keys (Settings → Keyboard shortcuts): with nothing picked a drawing tool's starts a sketch with it.
     const draw: Record<string, "line" | "arc" | "circle" | "rect" | "polygon" | "spline" | "trim"> = { "draw-line": "line", "draw-arc": "arc", "draw-circle": "circle", "draw-rect": "rect", "draw-polygon": "polygon", "draw-spline": "spline", "draw-trim": "trim" };
     const tools: Record<string, string[]> = {
@@ -3108,6 +3124,7 @@ export class App implements AppContext {
       this.ui.toast(settings.value.autoSizesModel ? "Automatic sizes on" : "Automatic sizes off");
     });
     app("autosizesSketch", "Automatic sizes in a sketch", undefined, () => settings.set("autoSizesSketch", !settings.value.autoSizesSketch));
+    app("fly", "Fly through the model", "Shift+F", () => flyOf(this.view).toggle());
     app("list", "Keyboard shortcuts (the list)", "?", () => showShortcuts());
     app("custom", "Custom shortcuts (this window)", undefined, () => showKeys());
     ["Default view", "Front view", "Back view", "Top view", "Bottom view", "Right view", "Left view"].forEach((label, i) => app(`view${i + 1}`, label, `Ctrl+${i + 1}`, () => this.viewByNumber(i + 1)));
@@ -3327,6 +3344,8 @@ export class App implements AppContext {
     // Shortcuts set by hand: the window that sets them reads the commands from here, and the buttons that show
     // a key beside their name are drawn again when one changes.
     setKeySource(() => this.keyCommands());
+    // (Fly keeps the keys to itself while it is on: the one that switches it is let through.)
+    flyOf(this.view).ownKey = (e) => strokeOf(e) === appKey("app:fly", "Shift+F");
     this.ui.menuTools = () => [...this.ui.offered(), ...this.mainTools()];
     customKeys.onChange(() => this.ui.setBottom(this.bottomTools()));
     moreItem("m-update", () => void this.confirmReset());
@@ -3406,7 +3425,8 @@ export class App implements AppContext {
       paintHints();
       this.ui.toast("Video guide is off. More \u2192 Video guide turns it on again.");
     });
-    moreItem("m-hints", () => {
+    // (A switch leaves More open: closed at once, it did not show which way it now stood.)
+    on("m-hints", () => {
       settings.set("showHints", !settings.value.showHints);
       paintHints();
       this.ui.refreshHint();
@@ -3416,7 +3436,7 @@ export class App implements AppContext {
     // (Its switch; beside it only how far the download is while it runs.)
     const offline = new Offline((t, k) => this.ui.toast(t, k), (state) => ((offlineState.textContent = state === "On" || state === "Off" ? "" : state), switchOf("m-offline", settings.value.offline)));
     this.updates.offline = { get on() { return settings.value.offline; }, download: (fresh) => offline.download(fresh) };
-    moreItem("m-offline", () => void offline.toggle());
+    on("m-offline", () => void offline.toggle());
     // The tutorial: a first part, built one lit tap at a time (see ui/tutorial.ts).
     const tutorial = new Tutorial({
       tool: () => this.tool as unknown as ReturnType<TutorialHost["tool"]>,
@@ -3431,8 +3451,9 @@ export class App implements AppContext {
       newProject: () => this.newProject(),
       setUp: () => {
         const circle = sketchVariant("circle", "center");
+        const line = sketchVariant("line", "2pt");
         const sides = sketchSides(6);
-        return () => (circle && sketchVariant("circle", circle), sketchSides(sides));
+        return () => (circle && sketchVariant("circle", circle), line && sketchVariant("line", line), sketchSides(sides));
       },
       closePanels: () => (this.ui.toggleHistory(false), this.items.toggle(false)),
       zoomTo: (mm, px) => {
@@ -4124,6 +4145,9 @@ export class App implements AppContext {
       for (const f of doc.features) if (big.includes(f.id)) f.suppressed = true;
       void this.ui.ask("A file in this project is too big to build", `${names.join(", ")} has far more triangles than can be brought in (up to ${MESH_MAX.toLocaleString("en-US")}). Its step is switched off so that the project opens: it is still in History.`, [{ id: "ok", label: "OK", primary: true }]);
     }
+    // What was picked in this project is not picked in the next. (It stayed picked, its tools on the bottom line,
+    // until the next project was built - and in a copy of the same project, whose parts have the same names, for good.)
+    this.setSelection([]);
     const kept = (await libraryEntries()).some((e) => e.id === id);
     await setCurrentProject(id);
     // The id and the document change together: an autosave due meanwhile went to the old project.

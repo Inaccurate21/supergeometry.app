@@ -237,6 +237,8 @@ export function pointsOf(e: SketchEntity): { p: string; at: Vec2 }[] {
 }
 
 export function pointOf(e: SketchEntity, p: string): Vec2 | null {
+  // A line's middle ("mid"): not a point to pick or drag, but a line drawn from its middle is held there by it.
+  if (p === "mid" && e.kind === "line") return [(e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2];
   return pointsOf(e).find((q) => q.p === p)?.at ?? null;
 }
 
@@ -1480,8 +1482,11 @@ export function applicable(type: ConstraintType, pts: PointRef[], curves: Sketch
   const lines = curves.filter((e) => e.kind === "line");
   const rounds = curves.filter((e) => e.kind === "circle" || e.kind === "arc");
   switch (type) {
+    // (Not a curve's own point on that curve - a line's end is always on its line, a circle's centre never on its
+    // circle - nor a line's or an arc's two ends as one point. They were offered: one did nothing, the other was
+    // refused.)
     case "coincident":
-      return pts.length === 2 || (pts.length === 1 && curves.length === 1);
+      return pts.length === 2 ? !(pts[0].e === pts[1].e && pts.every((p) => p.p === "a" || p.p === "b")) : pts.length === 1 && curves.length === 1 && pts[0].e !== curves[0].id;
     case "horizontal":
     case "vertical":
       return (lines.length === 1 && curves.length === 1 && !pts.length) || (pts.length === 2 && !curves.length);
@@ -1503,13 +1508,16 @@ export function applicable(type: ConstraintType, pts: PointRef[], curves: Sketch
       return curves.length === 2 && (rounds.length === 2 || (rounds.length === 1 && lines.length === 1) || (lines.length === 1 && curves.some((e) => e.kind === "ellipse")));
     case "concentric":
       return curves.length === 2 && curves.every((e) => e.kind !== "line" && e.kind !== "spline" && e.kind !== "polyline");
+    // (Not a line's own end at its middle, nor both ends of the line mirrored across itself: no line of any length
+    // can do that. They were offered, and refused with words about constraints to take off, where there were none.)
     case "midpoint":
-      return pts.length === 1 && lines.length === 1 && curves.length === 1;
+      return pts.length === 1 && lines.length === 1 && curves.length === 1 && pts[0].e !== curves[0].id;
     case "symmetric":
       // About a line (two points and the line), or about a point (three points: the last picked is the middle).
-      return (pts.length === 2 && lines.length === 1 && curves.length === 1) || (pts.length === 3 && !curves.length);
+      return (pts.length === 2 && lines.length === 1 && curves.length === 1 && !pts.every((p) => p.e === curves[0].id)) || (pts.length === 3 && !curves.length);
     case "distance":
-      return (pts.length === 2 && !curves.length) || (pts.length === 1 && lines.length === 1 && curves.length === 1) || (!pts.length && lines.length === 2 && curves.length === 2);
+      // (Not a line's own end from that line: always 0.)
+      return (pts.length === 2 && !curves.length) || (pts.length === 1 && lines.length === 1 && curves.length === 1 && pts[0].e !== curves[0].id) || (!pts.length && lines.length === 2 && curves.length === 2);
     case "fix":
       // Points, or whole curves (all their points).
       return pts.length >= 1 || curves.length >= 1;
@@ -1540,6 +1548,36 @@ export function lengthFromHeldEnd(entities: SketchEntity[], constraints: SketchC
   if (l < 1e-12) return entities;
   const moved: [number, number] = [fix[0] + ((free[0] - fix[0]) / l) * v, fix[1] + ((free[1] - fix[1]) / l) * v];
   return entities.map((x) => (x.id === id ? ({ ...x, ...(ha ? { b: moved } : { a: moved }) } as SketchEntity) : x));
+}
+
+/**
+ * A rectangle given a new width or height, one corner tied to something (the origin, another shape's point) and its
+ * centre free: that corner stays where it is, the rectangle keeps its turn and grows away from it. Left to the solver,
+ * it turned to keep the corner, and a rectangle drawn level from the origin came out leaning. The entities to solve
+ * from, the rectangle already at its new size. (No corner tied, or more than one: as they are.)
+ */
+export function sizeFromHeldCorner(entities: SketchEntity[], constraints: SketchConstraint[], id: string, prop: string, v: number): SketchEntity[] {
+  const e = entities.find((x) => x.id === id);
+  if (!e || e.kind !== "rect" || (prop !== "w" && prop !== "h") || !(v > 0)) return entities;
+  const tied = new Set<string>();
+  for (const c of constraints) if (c.type !== "dim") for (const q of c.pts ?? []) if (q.e === id) tied.add(q.p);
+  const ks = [...tied].filter((p) => /^k\d+$/.test(p));
+  if (ks.length !== 1 || tied.has("c")) return entities;
+  const at = pointOf(e, ks[0]);
+  if (!at) return entities;
+  const cs = Math.cos(e.rotation);
+  const sn = Math.sin(e.rotation);
+  // The corner's side of the centre, along the rectangle's own width and height.
+  const dx = at[0] - e.center[0];
+  const dy = at[1] - e.center[1];
+  const sx = Math.sign(dx * cs + dy * sn) || 1;
+  const sy = Math.sign(-dx * sn + dy * cs) || 1;
+  const w = prop === "w" ? v : e.w;
+  const h = prop === "h" ? v : e.h;
+  const lx = (sx * w) / 2;
+  const ly = (sy * h) / 2;
+  const center: Vec2 = [at[0] - (lx * cs - ly * sn), at[1] - (lx * sn + ly * cs)];
+  return entities.map((x) => (x.id === id ? ({ ...e, center, w, h } as SketchEntity) : x));
 }
 
 export function addStrict(
@@ -1698,6 +1736,15 @@ export function roundAtCorner(entities: SketchEntity[], constraints: SketchConst
 
 /** addStrict for a size of `ids`: what is far from them held still if that can be (see farFrom), else free to move. */
 export function sizeStrict(entities: SketchEntity[], existing: SketchConstraint[], added: SketchConstraint[], ids: string[], opts: SolveOptions = {}): ReturnType<typeof addStrict> {
+  // An offset copy follows its shape, never the other way: the size is taken without the copies first, then the copies
+  // follow with their shapes held. (Taken all at once, a size the copy did not pull on moved too: an ellipse's height
+  // typed as 15 turned its width of 30 into 30.9.)
+  const offsets = existing.filter((c) => c.type === "follow" && c.how?.offset !== undefined && !c.how.mirror);
+  if (offsets.length) {
+    const first = sizeStrict(entities, existing.filter((c) => !offsets.includes(c)), added, ids, opts);
+    const second = first.ok ? addStrict(first.result.entities, existing, added, { ...opts, fixed: new Set([...(opts.fixed ?? []), ...offsets.map((c) => c.curves![0])]) }) : null;
+    if (second?.ok) return second;
+  }
   const was = entities;
   // A corner's round given a radius: put where that radius has it first, so the lines it joins stay on their lines.
   for (const c of added) if (c.type === "dim" && c.prop === "radius" && c.curves?.length === 1 && typeof c.value === "number") entities = roundAtCorner(entities, [...existing, ...added], c.curves[0], c.value);
@@ -2056,6 +2103,44 @@ export function copiedConstraints(constraints: SketchConstraint[], ids: Map<stri
 }
 
 /** Largest residual of the constraints on these entities as they are (0 = all met). */
+/**
+ * The offset copies that can no longer follow the shape they were made from: the shape is now smaller than the copy's
+ * distance in (a circle 10 across, its copy 6 in), so there is no such curve and the copy stays as it was.
+ */
+export function collapsedCopies(entities: SketchEntity[], constraints: SketchConstraint[]): string[] {
+  const m = new Map(entities.map((e) => [e.id, e]));
+  const out: string[] = [];
+  for (const c of constraints) {
+    if (c.type !== "follow" || c.how?.offset === undefined || c.how.mirror) continue;
+    const [o, k] = (c.curves ?? []).map((id) => m.get(id));
+    if (o && k && !offsetEntity(o, c.how.offset)) out.push(k.id);
+  }
+  return out;
+}
+
+/**
+ * Whether the offset copies that can't follow (see collapsedCopies) are held back by a bend, not by the shape's size:
+ * an ellipse or a spline that bends somewhere tighter than the copy's distance in has no curve that far inside it,
+ * though it is far bigger than the distance.
+ */
+export function collapsedByBend(entities: SketchEntity[], constraints: SketchConstraint[]): boolean {
+  const m = new Map(entities.map((e) => [e.id, e]));
+  const gone = new Set(collapsedCopies(entities, constraints));
+  return constraints.some((c) => {
+    if (c.type !== "follow" || c.how?.offset === undefined || c.how.mirror || !gone.has(c.curves?.[1] ?? "")) return false;
+    const o = m.get(c.curves![0]);
+    // (Narrower across than twice the distance: too small, not a bend - an ellipse 60 x 4 with a copy 3 in was said
+    // to bend too tightly.)
+    const d = Math.abs(c.how.offset);
+    if (o?.kind === "spline") {
+      const xs = o.points.map((q) => q[0]);
+      const ys = o.points.map((q) => q[1]);
+      return Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) / 2 > d;
+    }
+    return o?.kind === "ellipse" && Math.abs(o.rx - o.ry) > 1e-9 * Math.max(o.rx, o.ry) && Math.min(o.rx, o.ry) > d;
+  });
+}
+
 export function constraintError(entities: SketchEntity[], constraints: SketchConstraint[]): number {
   const m = new Map(entities.map((e) => [e.id, e]));
   const get = (id: string) => m.get(id);

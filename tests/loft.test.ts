@@ -41,6 +41,21 @@ async function check(name: string, feats: Feature[], lo: number, hi: number): Pr
 }
 
 // Prism-like bounds: between the smaller and the larger section × height.
+// A circle, a rounded square, a circle (a vase's foot, belly and neck) was refused: the kernel could not match a
+// one-edge circle on both sides of an eight-edge outline. Each circle is cut in halves and lofted.
+{
+  const h = 25, k = 17, m = 8 * (1 - Math.SQRT1_2);
+  const rsq = [
+    { id: "l1", kind: "line", a: [h, -k], b: [h, k] }, { id: "a1", kind: "arc", a: [h, k], m: [h - m, h - m], b: [k, h] },
+    { id: "l2", kind: "line", a: [k, h], b: [-k, h] }, { id: "a2", kind: "arc", a: [-k, h], m: [-h + m, h - m], b: [-h, k] },
+    { id: "l3", kind: "line", a: [-h, k], b: [-h, -k] }, { id: "a3", kind: "arc", a: [-h, -k], m: [-h + m, -h + m], b: [-k, -h] },
+    { id: "l4", kind: "line", a: [-k, -h], b: [k, -h] }, { id: "a4", kind: "arc", a: [k, -h], m: [h - m, -h + m], b: [h, -k] },
+  ];
+  const aq = 50 * 50 - (4 - Math.PI) * 64;
+  for (const ruled of [false, true])
+    await check(`circle → rounded square → circle${ruled ? ", straight sides" : ""}`, [sketch("a", plane(0), circle(30)), sketch("b", plane(30), rsq), sketch("c", plane(60), circle(22)), loft([prof("a", circle(30)), prof("b", rsq), prof("c", circle(22))], ruled)], Math.PI * 22 * 22 * 60, Math.PI * 30 * 30 * 60);
+  await check("rounded square → circle → rounded square", [sketch("a", plane(0), rsq), sketch("b", plane(30), circle(22)), sketch("c", plane(60), rsq), loft([prof("a", rsq), prof("b", circle(22)), prof("c", rsq)])], Math.PI * 22 * 22 * 60, aq * 60);
+}
 await check("rect → circle", [sketch("a", plane(0), rect(40, 20)), sketch("b", plane(30), circle(8)), loft([prof("a", rect(40, 20)), prof("b", circle(8))])], 200 * 30, 800 * 30);
 await check("circle → circle, shifted sideways", [sketch("a", plane(0), circle(10)), sketch("b", plane(30), circle(5, [15, 0])), loft([prof("a", circle(10)), prof("b", circle(5, [15, 0]))])], 78 * 30, 315 * 30);
 await check("rect → rect turned 45°", [sketch("a", plane(0), rect(20, 20)), sketch("b", plane(30), rect(20, 20, Math.PI / 4)), loft([prof("a", rect(20, 20)), prof("b", rect(20, 20, Math.PI / 4))])], 300 * 30, 400 * 30 + 1);

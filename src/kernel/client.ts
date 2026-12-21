@@ -1,4 +1,5 @@
 import type { Feature, Vec3 } from "../doc/types";
+import { threadsAsked } from "./cores";
 import type { BodyHealth, BodyMesh, BodyProps, Interference, ProjectedView, ViewSpec, Envelope, ExportFormat, RegenResult, Request, Response } from "./protocol";
 import { isTouchDevice } from "../device";
 
@@ -172,7 +173,7 @@ export class KernelClient {
     this.worker.onmessage = this.handler;
     this.watchDeath(this.worker);
     const worker = this.worker;
-    this.ready = this.call({ type: "init" }).then((r) => {
+    this.ready = this.call({ type: "init", threads: threadsAsked() }).then((r) => {
       if (r.type === "error") throw new Error(r.message);
       this.up.add(worker);
       this.deadStarts = 0;
@@ -237,7 +238,7 @@ export class KernelClient {
       });
     const { features, saved } = this.last;
     (async () => {
-      if ((await ask({ type: "init" })).type !== "ready") throw new Error("init");
+      if ((await ask({ type: "init", threads: threadsAsked() })).type !== "ready") throw new Error("init");
       const got = new Map<number, BodyMesh>();
       const regen = async (fs: Feature[], asSaved: boolean) => {
         const refuse = this.refuseFor(fs);
@@ -541,6 +542,14 @@ export class KernelClient {
     const r = await this.call({ type: "query", features: lean(features), kind, args });
     if (r.type === "query") return r.result as T;
     throw new Error(r.type === "error" ? r.message : "Could not work it out");
+  }
+
+  /** How much two bodies have in common, measured on the solids (for Measure). Null: a body not there, or not worked out. */
+  async common(features: Feature[], a: string, b: string): Promise<number | null> {
+    await this.ready;
+    const r = await this.call({ type: "common", features: lean(features), a, b });
+    if (r.type === "common") return r.volume;
+    throw new Error(r.type === "error" ? r.message : "Could not measure the bodies");
   }
 
   /** Each body's health: valid, closed, solids, faces, volume (the console's sg.health()). */

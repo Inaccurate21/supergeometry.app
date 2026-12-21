@@ -114,4 +114,54 @@ for (const roll of [0, Math.PI / 2]) {
   }
   check(`the orbit centre stays put on screen${roll ? ", the view rotated 90 degrees" : ""}`, worst < 1e-9 && Math.abs(c.roll) < Math.abs(roll) * 0.5 + 1e-9, `${worst}`);
 }
+
+// Fly switched on in a side view (seen flat until turned, the setting in perspective): it flies in perspective, so
+// moving forward brings the model nearer. (It stayed flat, and W and S seemed to do nothing until the view was turned.)
+{
+  const c = new CameraController(1.5);
+  c.animate = false;
+  c.flatUntilTurned();
+  c.lookAlong([0, -1, 0]);
+  c.fly(true);
+  const p = new Vector3(30, 0, 20);
+  const at = () => (c.update(), p.clone().project(c.camera).x);
+  const x0 = at();
+  c.move(c.viewDir().multiplyScalar(100));
+  check("Fly from a side view: in perspective, and a point off the middle moves out as the eye goes forward", !c.ortho && at() > x0 * 1.2, `${c.ortho} ${x0} ${at()}`);
+}
+
+// After Fly the view turns about where it did before, until a standard view is asked for: then about the middle of
+// that view, as ever. (It still turned about the centre from before Fly, off to one side, and the model swung away.)
+for (const how of ["top", "default"]) {
+  const c = new CameraController(1.5);
+  c.animate = false;
+  c.fly(true);
+  c.move(c.viewDir().multiplyScalar(300));
+  c.move(new Vector3(200, 0, 0));
+  c.fly(false);
+  if (how === "top") c.lookAlong([0, 0, 1]);
+  else c.iso();
+  const mid = c.target.clone();
+  c.orbit(40, 25);
+  c.update();
+  const q = mid.clone().project(c.camera);
+  check(`after Fly, the ${how} view, then a turn: the middle of the view stays in the middle`, Math.hypot(q.x, q.y) < 1e-6, `${q.x} ${q.y}`);
+}
+
+// While flying, a side of the view cube or a saved flat view: still in perspective, so moving forward still brings the
+// model nearer. (It went flat, and W and S seemed to do nothing until the view was turned.)
+for (const how of ["cube", "saved"]) {
+  const c = new CameraController(1.5);
+  c.animate = false;
+  c.fly(true);
+  if (how === "cube") (c.flatUntilTurned(), c.lookAlong([0, -1, 0]));
+  else c.restore({ name: "v", target: [0, 0, 0], distance: 300, azimuth: -Math.PI / 2, elevation: 0, ortho: true });
+  const p = new Vector3(30, 0, 20);
+  const at = () => (c.update(), p.clone().project(c.camera).x);
+  const x0 = at();
+  c.move(c.viewDir().multiplyScalar(100));
+  check(`flying, then a ${how} side view: in perspective, and a point off the middle moves out as the eye goes forward`, !c.ortho && at() > x0 * 1.2, `${c.ortho} ${x0} ${at()}`);
+  c.fly(false);
+  check(`  Fly off: not left flat for later`, !c.ortho && !c.flatForNow, `${c.ortho} ${c.flatForNow}`);
+}
 process.exit(failed ? 1 : 0);

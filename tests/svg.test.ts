@@ -117,6 +117,19 @@ const checks: [string, () => string][] = [
     }
     return "exact both ways round";
   }],
+  ["lengths with a unit inside shapes (width=\"10mm\") are that long, as a browser draws them", () => {
+    // A drawing in pixels (no viewBox): a 10 x 5 mm rect, a circle of radius 0.5 in, a line 72 pt long.
+    const { entities } = parseSVG(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400">
+      <rect x="0" y="0" width="10mm" height="5mm"/><circle cx="2cm" cy="2cm" r="0.5in"/><line x1="0" y1="300" x2="72pt" y2="300"/></svg>`);
+    const r = entities.find((e) => e.kind === "rect") as any;
+    const c = entities.find((e) => e.kind === "circle") as any;
+    const l = entities.find((e) => e.kind === "line") as any;
+    assert.ok(near(r.w, 10) && near(r.h, 5) && near(c.radius, 12.7) && near(Math.hypot(l.b[0] - l.a[0], l.b[1] - l.a[1]), 25.4), JSON.stringify([r?.w, r?.h, c?.radius, l]));
+    // In a drawing whose user unit is a millimetre, "10mm" is still 10 mm in CSS pixels: 37.8 user units.
+    const mm = parseSVG(`<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><rect width="1in" height="10"/></svg>`).entities[0] as any;
+    assert.ok(near(mm.w, 96) && near(mm.h, 10), JSON.stringify(mm));
+    return "10 x 5 mm, r 12.7, 25.4 long";
+  }],
 ];
 let failed = 0;
 for (const [name, fn] of checks) {

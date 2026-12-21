@@ -21,12 +21,15 @@
 //   that still fits (the kernel failed, or left a wrong body): built from its cross-section, the same all along.
 // - "Too big for the faces around that edge" said nothing of what would fit: it now says how much room the flat face
 //   beside the edge has, where that is less than what was asked.
-import { regenerate } from "../src/kernel/engine";
+import { regenerate as regenerateNow } from "../src/kernel/engine";
 import type { Feature } from "../src/doc/types";
 import { bodies, check, circle, done, extrude, health, poly, profile, rect, sketch, XY, XZ, YZ } from "./kit";
 import type { SketchEntity } from "../src/doc/types";
 import { PARTS } from "./blendparts";
 import type { Shape3D } from "replicad";
+// Its steps are built as steps made before a body's separate pieces became bodies of their own: what is measured
+// here is one body, pieces and all (tests/apartbodies.test.ts has the pieces as bodies).
+const regenerate = ((fs: any, ...rest: any[]) => (regenerateNow as any)(fs.map((f: any) => (typeof f.gen === "number" ? f : { ...f, gen: 8 })), ...rest)) as typeof regenerateNow;
 
 type E = { mid: number[]; dir: number[]; length: number; start: number[]; end: number[]; type: string; seam?: boolean; steps?: string[]; curves?: string[] };
 const d = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
@@ -356,5 +359,119 @@ async function part(name: string) {
   const old: any = await regenerate([...base, step(1)]);
   check("... the same step made before: refused as it was", /all but a hair/.test(old.errors.map((e: any) => e.message).join()), old.errors.map((e: any) => e.message));
 }
+
+// (A box 20 x 20 x 10 hollowed to a 1.2 wall, a groove cut 1 into its two long walls from inside at 6 to 8 high -
+// 0.2 of wall left there - and its four upright corners rounded 3: each round breaks into the groove. The kernel's
+// round ran on through the groove's faces, a body every check called sound, and every boolean on it then failed,
+// saying the bodies did not overlap. Now the round is made exactly: what four rounds take, less the bit of each
+// that was groove already; and a block across a corner at the groove's height takes what is there.)
+{
+  const s = sketch("s", XY(), [rect("r", 0, 0, 20, 20)]);
+  const p = sketch("p", XY(2), [rect("q", 1.2, 1.2, 18.8, 18.8)]);
+  const g = sketch("g", XY(6), [rect("q", 1.2, 0.2, 18.8, 19.8)]);
+  const base = [s, extrude("E", s, 10), p, cut("P", p, 8), g, cut("G", g, 2)];
+  const corners = [[0, 0], [20, 0], [20, 20], [0, 20]].map(([x, y]) => ({ body: "E", mid: [x, y, 5], dir: [0, 0, 1], length: 10 }));
+  const r: any = await regenerate([...base, { id: "X", name: "X", type: "fillet", radius: 3, gen: 5, edges: corners } as unknown as Feature]);
+  const b = bodies().get("E") as Shape3D;
+  // In the groove, where a corner's round takes what is groove already: x 1.2 to 3, y 0.2 to 1.2, outside the round.
+  let inGroove = 0;
+  for (let i = 0; i < 600; i++) for (let j = 0; j < 300; j++) if (Math.hypot(1.2 + (1.8 * (i + 0.5)) / 600 - 3, 0.2 + (j + 0.5) / 300 - 3) > 3) inGroove += (1.8 / 600) * (1 / 300);
+  const want = 4000 - 17.6 * 17.6 * 8 - 2 * 17.6 * 2 - 4 * (1 - Math.PI / 4) * 9 * 10 + 4 * 2 * inGroove;
+  const v = health(b).volume;
+  check("a hollow box's corners rounded 3 into a groove 0.2 inside the wall: built, what the rounds take", !r.errors.length && Math.abs(v - want) < 0.01, `${r.errors.map((e: any) => e.message)} ${v} want ${want}`);
+  // The corner at the groove's height, x and y up to 10: the 0.2 strip and the 1.2 wall, less the round's bit.
+  const slab = sketch("k", XY(6), [rect("k", -1, -1, 10, 10)]);
+  const r2: any = await regenerate([...base, { id: "X", name: "X", type: "fillet", radius: 3, gen: 5, edges: corners } as unknown as Feature, slab, extrude("K", slab, 2), { id: "I", name: "I", type: "boolean", op: "intersect", target: "E", tools: ["K"] } as unknown as Feature]);
+  const vi = r2.errors.length ? 0 : health(bodies().get("E") as Shape3D).volume;
+  const wantI = 2 * (2 + 11.76 - ((1 - Math.PI / 4) * 9 - inGroove));
+  check("... a block across that corner at the groove's height, kept where both are: what is there", Math.abs(vi - wantI) < 0.01, `${r2.errors.map((e: any) => e.message)} ${vi} want ${wantI}`);
+}
+
+// (A box 50 x 30 x 20 hollowed with a floor and walls of 1.2, its four bottom edges bevelled 3: the bevels cut right
+// through into the hollow, and all four together would leave the walls loose from the floor. The kernel's own ran
+// through the hollow's faces; one edge after another left two corners standing square. Now two of the edges are
+// bevelled, exactly, and a note says the other two were left out: what a bevel of one long and one short edge
+// takes there, less the part that was hollow already.)
+{
+  const s = sketch("s", XY(), [rect("r", 0, 0, 50, 30)]);
+  const p = sketch("p", XY(1.2), [rect("q", 1.2, 1.2, 48.8, 28.8)]);
+  const base = [s, extrude("E", s, 20), p, cut("P", p, 18.8)];
+  const r0: any = await regenerate(base);
+  const bottom = r0.bodies[0].edges.filter((e: E) => Math.abs(e.mid[2]) < 1e-6).map((e: E) => ({ body: "E", mid: e.mid, dir: e.dir, length: e.length, curves: e.curves, steps: e.steps }));
+  const r: any = await regenerate([...base, { id: "X", name: "X", type: "chamfer", radius: 3, gen: 5, edges: bottom } as unknown as Feature]);
+  let taken = 0;
+  for (let i = 0; i < 3000; i++) {
+    const z = (3 * (i + 0.5)) / 3000;
+    const w = 3 - z;
+    taken += ((80 * w - w * w - (z >= 1.2 && w > 1.2 ? (w - 1.2) * 75.2 - (w - 1.2) ** 2 : 0)) * 3) / 3000;
+  }
+  const want = 50 * 30 * 20 - 47.6 * 27.6 * 18.8 - taken;
+  const h = health(bodies().get("E") as Shape3D);
+  const said = (r.notes ?? []).map((n: any) => n.message).join(" ");
+  check("a hollow box with a 1.2 floor, its bottom edges bevelled 3: two bevelled exactly, the others left out with a note", bottom.length === 4 && !r.errors.length && h.valid && h.solids === 1 && Math.abs(h.volume - want) < 0.01 && /left out/.test(said), `${r.errors.map((e: any) => e.message)} ${h.volume} want ${want} ${said}`);
+}
+
+// A plate 60 x 40 with corner rounds of 8, two holes of 3.4 near its ends: at x 28 they break 0.02 through the corner
+// rounds (at 27.9 they leave a wall of 0.08). Its bottom outline bevelled 0.6 all round: the kernel's own bevel will not
+// make it, and the app's own did straight edges and whole circles only, so it was refused. A bevel along part of a
+// circle is a band of a cone: made, taking what the bevel takes - every point of the plate nearer its outline (or a
+// hole's) than the bevel, height by height. Built before: refused as it was.
+{
+  const T = 6;
+  const bev = 0.6;
+  type V2 = [number, number];
+  const L = (id: string, a: V2, b: V2) => ({ id, kind: "line", a, b }) as SketchEntity;
+  const A = (id: string, a: V2, m: V2, b: V2) => ({ id, kind: "arc", a, m, b }) as SketchEntity;
+  const [x, y, R] = [30, 20, 8];
+  const k = R * (1 - Math.SQRT1_2);
+  const outline = [
+    L("l1", [-x + R, -y], [x - R, -y]), A("a1", [x - R, -y], [x - k, -y + k], [x, -y + R]),
+    L("l2", [x, -y + R], [x, y - R]), A("a2", [x, y - R], [x - k, y - k], [x - R, y]),
+    L("l3", [x - R, y], [-x + R, y]), A("a3", [-x + R, y], [-x + k, y - k], [-x, y - R]),
+    L("l4", [-x, y - R], [-x, -y + R]), A("a4", [-x, -y + R], [-x + k, -y + k], [-x + R, -y]),
+  ];
+  // (Away from the holes, by the formula: a wedge of half the bevel squared along each straight edge, a cone's band
+  // round each round one by Pappus. Near each hole, counted on a fine grid, height by height.)
+  const hand = (hx: number) => {
+    const sd = (px: number, py: number) => {
+      const qx = Math.abs(px) - (x - R);
+      const qy = Math.abs(py) - (y - R);
+      return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - R;
+    };
+    const formula = 0.5 * bev * bev * (2 * (2 * x - 2 * R) + 2 * (2 * y - 2 * R)) + 0.5 * bev * bev * 2 * Math.PI * (R - bev / 3) + 2 * 0.5 * bev * bev * 2 * Math.PI * (1.7 + bev / 3);
+    const step = 0.005;
+    const nz = 24;
+    let over = 0;
+    for (let i = 0; i < nz; i++) {
+      const s = bev - (bev * (i + 0.5)) / nz;
+      let n = 0;
+      for (let px = hx - 2.5; px < hx + 2.5; px += step)
+        for (let py = 10 - 2.5; py < 10 + 2.5; py += step) {
+          const so = sd(px, py);
+          const dh = Math.hypot(px - hx, py - 10) - 1.7;
+          const counted = (so < 0 && so > -s ? 1 : 0) + (dh > 0 && dh < s ? 1 : 0);
+          const real = so < 0 && dh > 0 && (-so < s || dh < s) ? 1 : 0;
+          n += counted - real;
+        }
+      over += n * step * step * (bev / nz);
+    }
+    return formula - 2 * over;
+  };
+  for (const hx of [28, 27.9]) {
+    const es = [...outline, circle("h1", -hx, 10, 1.7), circle("h2", hx, 10, 1.7)];
+    const base = [sketch("s", XY(), es), { ...extrude("E", "s", T), source: profile("s", es, (rs) => rs.filter((g) => g.a > 100)) } as Feature];
+    const r0: any = await regenerate(base);
+    const v0 = health(bodies().get("E") as Shape3D).volume;
+    const bottom = r0.bodies[0].edges.filter((e: E) => Math.abs(e.mid[2]) < 1e-6).map((e: E) => ({ body: "E", mid: e.mid, dir: e.dir, length: e.length, curves: e.curves, steps: e.steps }));
+    const B = (gen: number) => ({ id: "B", name: "B", type: "chamfer", radius: bev, gen, edges: bottom }) as unknown as Feature;
+    const r: any = await regenerate([...base, B(5)]);
+    const h = health(bodies().get("E") as Shape3D);
+    const want = hand(hx);
+    check(`a plate's outline with corner rounds and two holes ${hx === 28 ? "breaking through them" : "0.08 from them"}, bevelled 0.6: made, what the bevel takes`, bottom.length === 10 && !r.errors.length && h.valid && h.solids === 1 && Math.abs(v0 - h.volume - want) < want * 1e-3, `${r.errors.map((e: any) => e.message)} took ${(v0 - h.volume).toFixed(4)} want ${want.toFixed(4)}`);
+    const old: any = await regenerate([...base, B(4)]);
+    check("... the step made before: refused as it was", old.errors.length === 1, old.errors.map((e: any) => e.message));
+  }
+}
+
 
 done();

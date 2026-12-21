@@ -1,10 +1,12 @@
 // The shapes of the enclosure tools: a screw boss, a rib, a lip and its groove, a snap hook and its slot.
 // Each takes the body as it is and gives it back with the detail added (or cut): the engine says where.
 
-import { basicFaceExtrusion, cast, getOC, makeCylinder, makeFace, makePolygon, makeVertex, measureArea, measureVolume, Vector, type Face, type Shape3D, type Wire } from "replicad";
+import { plainArea as measureArea, plainVolume as measureVolume } from "./ocFree";
+import { basicFaceExtrusion, cast, getOC, makeCylinder, makeFace, makePolygon, makeVertex, Vector, type Face, type Shape3D, type Wire } from "replicad";
 import { since, type BossFeature, type LipFeature, type RibFeature, type SnapFeature, type Vec3 } from "../doc/types";
 import { add, cross, dist, dot, norm, scale, sub, xDirFor } from "../geom";
 import { subShapes } from "./health";
+import { measureArea as trueArea } from "./ocFree";
 import { healthOf, isHealthy } from "./repair";
 
 /** How near a face the inside test calls a point outside: points less deep than this read as not inside. */
@@ -352,6 +354,10 @@ function leanOver(body: Shape3D, w: Wire, n: Vec3): number {
  * the opening or the outside, raised by `height`. A groove: the same band cut into the rim, a clearance wider and
  * deeper - what the other half's lip sits in.
  */
+/** The start of what a lip says on a face with no opening, and a rib whose lines are inside the body. */
+export const NO_OPENING = "That face does not go round an opening";
+export const LINES_INSIDE = "The lines are inside the body";
+
 export function lipOn(body: Shape3D, faces: Face[], f: LipFeature, notes?: string[]): Shape3D {
   const groove = f.kind === "groove";
   const w = f.width + (groove ? f.clearance : 0);
@@ -375,7 +381,7 @@ export function lipOn(body: Shape3D, faces: Face[], f: LipFeature, notes?: strin
     const beyond: Shape3D[] = [];
     if (f.side === "inside") {
       const holes = face.clone().innerWires();
-      if (!holes.length) throw new Error("That face does not go round an opening: tap the rim of a hollow body (or set the side to Outside).");
+      if (!holes.length) throw new Error(`${NO_OPENING}: tap the rim of a hollow body (or set the side to Outside).`);
       for (const hole of holes) {
         const grown = moved(hole, w, true);
         if (!grown) throw new Error("The lip could not follow the rim's shape");
@@ -505,11 +511,15 @@ export function ribOn(body: Shape3D, wire: Wire, normal: Vec3, f: RibFeature): S
     if (!a) throw new Error("The rib could not follow the lines");
     // (The inner outline goes round the other way to be a hole in the band: as it comes, the face is broken.)
     const ring = (inner: Wire) => makeFace(a.clone().outerWire(), [inner]);
-    const want = b ? measureArea(a) - measureArea(b) : 0;
+    // (From version 5 the areas are measured exactly: the kernel's plain measure of a face with a spline in its
+    // outline is a few tenths of a percent off, so a band along a closed spline never matched, the broken face was
+    // taken, and every such rib was refused as damaging the body.)
+    const area = since(f, 5) ? trueArea : measureArea;
+    const want = b ? area(a) - area(b) : 0;
     let band: Face = a;
     if (b) {
       band = ring(cast(b.clone().outerWire().wrapped.Reversed()) as Wire);
-      if (!(Math.abs(measureArea(band) - want) <= 1e-6 * Math.max(1, want))) band = ring(b.clone().outerWire());
+      if (!(Math.abs(area(band) - want) <= 1e-6 * Math.max(1, want))) band = ring(b.clone().outerWire());
     }
     regions = [band];
   }
@@ -535,7 +545,7 @@ export function ribOn(body: Shape3D, wire: Wire, normal: Vec3, f: RibFeature): S
     }
     return out;
   };
-  if (above && below) throw new Error("The lines are inside the body: draw them on a face of it, or above it.");
+  if (above && below) throw new Error(`${LINES_INSIDE}: draw them on a face of it, or above it.`);
   const E = reachOf(body) * 1.5;
   const parts: Shape3D[] = [];
   let dir: Vec3;

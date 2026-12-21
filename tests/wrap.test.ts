@@ -166,6 +166,17 @@ for (const R of [20, 100]) {
   check("the cylinder drafted after the wrap: told the face is no longer a straight round one", !!drafted.err && /not one any more/.test(drafted.err), drafted.err);
 }
 
+// A face that was a cone from the start, picked for Wrap: told plainly it is a cone (it was told the face was not a
+// cylinder any more, as if it had been one).
+{
+  const cone: Feature[] = [{ ...cyl[0] }, { ...cyl[1], draft: 5 } as Feature];
+  const made = await after(cone, "C");
+  const side = made.r.bodies.find((b) => b.id === "C")?.faces.find((g) => Math.abs(g.normal[2]) > 0.01 && Math.abs(g.normal[2]) < 0.99);
+  const ref = side && ({ body: "C", center: side.center, normal: side.normal, area: side.area } as any);
+  const got = ref ? await bodyAfter([...cone, sketch("ws", tangent, lbl), { id: "W", name: "W", type: "wrap", source: profile("ws", lbl), face: ref, height: 2 } as Feature], "C") : { err: "no cone face" };
+  check("Wrap on a face that was always a cone: says it is a cone", !!got.err && /this face is a cone/.test(got.err) && !/any more/.test(got.err), got.err);
+}
+
 // A big drum, 2 m across: a sketch the way round long but for a hundredth of a mm (as near as a thousandth of a mm is
 // round a face 20 mm across) closes into a band all round, as it does on the small one. It left a slit down the band.
 // A step saved before keeps the way it had.
@@ -214,6 +225,47 @@ for (const R of [20, 100]) {
       const want = 24.5 * Math.abs(h) * (1 + h / 2 / 31.5);
       check(`a diamond wrapped onto the band ${h > 0 ? "raised" : "sunk"}: a sound body, its volume ${h > 0 ? "up" : "down"} by the diamond's`, validNow(out.wrapped) && Math.abs(Math.abs(dv) - want) < 0.02 * want && Math.sign(dv) === Math.sign(h) && performance.now() - t0 < 20000, { dv, want });
     }
+  }
+}
+
+// The post's circle drawn again as a hexagon: Wrap says its face is flat now (it said "tapered or curved").
+{
+  const hex = [{ id: "h6", kind: "polygon", center: [0, 0], radius: 20, sides: 6, angle: 0 }];
+  const steps = wrapOf(lbl, 2).map((f) => (f.id === "cy" ? sketch("cy", XY(0), hex as any) : f));
+  const r: any = await regenerate(steps);
+  const said = r.errors.find((e: any) => e.featureId === "W")?.message ?? "";
+  check("the round post drawn again as a hexagon: Wrap says the face is flat now", /is not one any more - it is flat now/.test(said), said);
+}
+// Big letters wrapped round a small post, longer together than the way round, so they run round onto each other: the
+// post and the letters as one body. (Joined one by one, the body came out as the last letter alone, with no word.)
+{
+  const { readFileSync } = await import("node:fs");
+  const opentype = (await import("opentype.js")).default as unknown as { parse(b: ArrayBuffer): unknown };
+  const { textOutlines } = await import("../src/sketch/textLayout");
+  const file = readFileSync("node_modules/@fontsource/roboto/files/roboto-latin-400-normal.woff");
+  const font = opentype.parse(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer);
+  const plate = [rect("p", -30, -20, 38, 20)];
+  const postEs = [{ id: "pc", kind: "circle", center: [-15.85, 0], radius: 8 }];
+  const steps: Feature[] = [
+    sketch("ps", XY(0), plate), { id: "P", name: "Plate", type: "extrude", source: profile("ps", plate), distance: 12, mode: "new" } as Feature,
+    sketch("cs", XY(12), postEs as any), { id: "Q", name: "Post", type: "extrude", source: profile("cs", postEs as any), distance: 10, mode: "join", target: "P" } as Feature,
+  ];
+  await regenerate(steps);
+  const v0 = measureVolume([...debugBodies()].find(([k]) => k === "P")![1]);
+  const side = [...debugBodies()].find(([k]) => k === "P")![1].faces.find((f: any) => f.geomType === "CYLINDRE");
+  const face = { body: "P", center: [-15.85, 0, 17], normal: side.normalAt().toTuple(), area: 2 * Math.PI * 8 * 10 } as any;
+  const words = (size: number, text = "GO") => textOutlines(font as never, text, [-21, 15], size, 0, "left").map((e, i) => ({ ...e, id: `g${i}` }));
+  const at = (size: number, text = "GO") => after([...steps, sketch("ts", { origin: [0, -30, 0], xDir: [1, 0, 0], normal: [0, -1, 0] }, words(size, text) as any), { id: "W", name: "W", type: "wrap", source: profile("ts", words(size, text) as any), face, height: 0.6 } as Feature], "P");
+  const grew = (a: Awaited<ReturnType<typeof at>>) => (a.body ? measureVolume(a.body) - v0 : NaN);
+  const small = await at(5);
+  check("letters 5 tall raised round the post: the body grows a little", !small.err && grew(small) > 0 && grew(small) < 50, `${small.err} ${grew(small)}`);
+  const big = await at(50);
+  check("letters 50 tall, running round onto each other: the post and plate stay, the letters on them", !big.err && grew(big) > 300 && grew(big) < 2000 && isHealthy(healthOf(big.body!)), `${big.err} ${grew(big)}`);
+  // Sizes where the letters run a little past the top of the post: a sound body, or a word saying why not (some
+  // made a body of two shells pinched together, with no word).
+  for (const [text, size] of [["STOP", 8], ["STOP", 9], ["GO GO GO", 12]] as [string, number][]) {
+    const w = await at(size, text);
+    check(`"${text}" ${size} tall round the post: sound, or refused in words`, (!w.err && isHealthy(healthOf(w.body!))) || /could not be raised from the round face cleanly/.test(w.err ?? ""), `${w.err} ${w.body ? JSON.stringify(healthOf(w.body)) : ""}`);
   }
 }
 

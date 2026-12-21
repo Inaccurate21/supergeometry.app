@@ -98,4 +98,89 @@ check("this project's own body is in no inserted folder", !mine.folders!.slice(1
   const slab = Object.keys(into.materials ?? {})[0];
   check("an inserted body made of the other project's own material keeps it (and its density)", !!slab && into.customMaterials?.find((m) => m.id === into.materials![slab])?.density === 1500 && into.customMaterials?.find((m) => m.id === "mine")?.name === "Mine" && into.customMaterials.length === 2, into.customMaterials);
 }
+// The app's own ids, made one after another in the same millisecond (a big project inserted gives each of its steps one
+// at once): never the same id twice. Two steps with one id lost one of them.
+{
+  const { newId: appId } = await import("../src/doc/store");
+  const now = Date.now;
+  Date.now = () => 1766300000000;
+  const ids = Array.from({ length: 20000 }, () => appId("extrude"));
+  Date.now = now;
+  check("ids made in the same millisecond are all different", new Set(ids).size === ids.length, ids.length - new Set(ids).size);
+}
+// An inserted project's steps work on its own bodies: the part lands where it was drawn, on top of what is here, and
+// its hole, drawn with no body named, went through this project's block too.
+{
+  const { volume } = await import("./kit");
+  const host = empty("host");
+  host.features = block("slab", 40, 20, 10);
+  const part = empty("bracket");
+  const hole = sketch("hole-s", XY(10), [circle("c", 10, 10, 3)]);
+  const through = sketch("thru-s", XY(10), [circle("c", 30, 10, 2)]);
+  // (A plate where the block is, a hole 6 across cut down through whatever is there, another Through all.)
+  part.features = [...block("plate", 40, 20, 10), hole, extrude("hole", hole, -10, "cut"), through, extrude("thru", through, -1, "cut", { extent: "through" })];
+  const alone = await after(part.features);
+  const plateAlone = volume(bodies().get("plate"));
+  const o = insertProjectInto(host, part, "bracket.super", newId);
+  let r = await after(host.features);
+  const plate = o.steps[1];
+  const holes = Math.PI * 9 * 10 + Math.PI * 4 * 10;
+  check("an inserted part's cuts go through its own body", !alone.errors.length && !r.errors.length && Math.abs(plateAlone - (8000 - holes)) < 0.5 && Math.abs(volume(bodies().get(plate)) - plateAlone) < 1e-6, { plateAlone, in: volume(bodies().get(plate)), errors: r.errors });
+  check("...and leave this project's body, which is in the same place, whole", Math.abs(volume(bodies().get("slab")) - 8000) < 1e-6, volume(bodies().get("slab")));
+  check("the bodies keep their order: this project's first", [...bodies().keys()].join() === `slab,${plate}`, [...bodies().keys()].join());
+  // The same project a second time: each copy cuts itself only.
+  const o2 = insertProjectInto(host, part, "bracket.super", newId);
+  r = await after(host.features);
+  check("the same project inserted twice: each copy is as it is alone, this project's body whole", !r.errors.length && [o.steps[1], o2.steps[1]].every((id) => Math.abs(volume(bodies().get(id)) - plateAlone) < 1e-6) && Math.abs(volume(bodies().get("slab")) - 8000) < 1e-6 && o.steps.every((id, i) => (host.features.find((f) => f.id === id) as Feature).inserted !== (host.features.find((f) => f.id === o2.steps[i]) as Feature).inserted), r.errors.join("; "));
+  // A step added afterwards has no mark: it works on everything, the inserted bodies too.
+  const later = sketch("later-s", XY(10), [circle("c", 20, 10, 1)]);
+  r = await after([...host.features, later, extrude("later", later, -10, "cut")]);
+  const drilled = Math.PI * 10;
+  check("a cut made after the insert goes through every body in its way", !r.errors.length && Math.abs(volume(bodies().get("slab")) - (8000 - drilled)) < 0.2 && Math.abs(volume(bodies().get(plate)) - (plateAlone - drilled)) < 0.2, { slab: volume(bodies().get("slab")), plate: volume(bodies().get(plate)) });
+  // An inserted step given one of this project's bodies to work on: it works on that body.
+  const named = host.features.map((f) => (f.id === o.steps[3] ? ({ ...f, target: "slab" } as Feature) : f));
+  r = await after(named);
+  check("an inserted cut told to cut this project's body cuts it", !r.errors.length && Math.abs(volume(bodies().get("slab")) - (8000 - Math.PI * 90)) < 0.5, { slab: volume(bodies().get("slab")), errors: r.errors });
+  // A change to this project's body: the inserted steps, which do not go by it, are not built again; one to the
+  // inserted plate builds its cuts again.
+  const { rebuildStats } = await import("../src/kernel/engine");
+  await after(host.features);
+  const taller = host.features.map((f) => (f.id === "slab" ? ({ ...f, distance: 12 } as Feature) : f));
+  r = await after(taller);
+  check("this project's body made taller: the inserted parts are as they were, the body is the new size", !r.errors.length && Math.abs(volume(bodies().get("slab")) - 9600) < 1e-6 && Math.abs(volume(bodies().get(plate)) - plateAlone) < 1e-6, { ran: rebuildStats?.ran, slab: volume(bodies().get("slab")) });
+}
+// A project that had another project inserted in it, inserted in turn: its own steps still work on that part's bodies,
+// as they did when it was built alone (its hole went through the inner part's block).
+{
+  const { volume } = await import("./kit");
+  const inner = empty("inner");
+  inner.features = block("ib", 40, 20, 10);
+  const outer = empty("outer");
+  insertProjectInto(outer, inner, "inner.super", newId);
+  const s = sketch("oh-s", XY(10), [circle("c", 10, 10, 3)]);
+  outer.features.push(s, extrude("oh", s, -10, "cut"));
+  await after(outer.features);
+  const alone = volume(bodies().get(outer.features[1].id));
+  const host = empty("host");
+  const o = insertProjectInto(host, outer, "outer.super", newId);
+  const r = await after(host.features);
+  check("a project with a project inserted in it, inserted again: its hole still goes through that part", !r.errors.length && Math.abs(alone - (8000 - Math.PI * 90)) < 0.5 && Math.abs(volume(bodies().get(o.steps[1])) - alone) < 1e-6, { alone, now: volume(bodies().get(o.steps[1])) });
+}
+// This project's linked copies and freeform bodies, out of an inserted step's sight while it runs: still linked, still
+// freeform after it (a cut in the block made later went into its linked copies; a freeform's point is moved by its cage).
+{
+  const { volume } = await import("./kit");
+  const { primitiveCage } = await import("../src/freeform/cage");
+  const host = empty("host");
+  host.features = [...block("hb", 10, 10, 10), { id: "lp", name: "Pattern", type: "transform", bodies: ["hb"], copy: true, link: true, op: { kind: "linear", dir: [1, 0, 0], spacing: 20, count: 3 } } as Feature, { id: "ff", name: "Freeform", type: "freeform", cage: primitiveCage("sphere") } as Feature];
+  const part = empty("part");
+  part.features = block("pb", 10, 10, 10, [0, 80, 0]);
+  insertProjectInto(host, part, "part.super", newId);
+  const s = sketch("hc-s", XY(10), [circle("c", 5, 5, 2)]);
+  host.features.push(s, extrude("hc", s, -10, "cut", { target: "hb" }));
+  let r = await after(host.features);
+  check("after an insert, a cut in a block of this project goes into its linked copies too", !r.errors.length && ["hb", "lp:hb:0", "lp:hb:1"].every((id) => Math.abs(volume(bodies().get(id)) - (1000 - Math.PI * 40)) < 0.2), ["hb", "lp:hb:0", "lp:hb:1"].map((id) => volume(bodies().get(id))));
+  r = await after([...host.features, { id: "mv", name: "Move point", type: "moveFace", vertex: { body: "ff", at: [0, 0, 20] }, translate: [0, 0, 2] } as unknown as Feature]);
+  check("...and a freeform body of this project is still one (its points move by its cage)", r.errors.some((e) => /comes from its cage/.test(e)), r.errors.join("; "));
+}
 done();

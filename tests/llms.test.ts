@@ -372,7 +372,7 @@ const build = async (features: unknown[], body: string) => after(features as Fea
   check("... a plane at 45 degrees written [1, 1, 0]: 6 thick too", r.ok && near(r.bodies[0].volume, 14400, 1e-3), r);
   // Variables held to what the Variables window takes: a name like "2x", "my var" or "pi", a value like "abc", was
   // set and answered ok - a variable no formula could use.
-  for (const [v, says] of [[{ "2x": 5 }, "Names use letters"], [{ "my var": 5 }, "Names use letters"], [{ pi: 3 }, "Names use letters"], [{ t: "abc" }, `"t" cannot be "abc"`], [{ a: "b", b: "a" }, "cannot be"]] as const) {
+  for (const [v, says] of [[{ "2x": 5 }, "Names use letters"], [{ "my var": 5 }, "Names use letters"], [{ pi: 3 }, "pi reads as the number pi"], [{ M: 3 }, "M reads as a unit (metres)"], [{ t: "abc" }, `"t" cannot be "abc"`], [{ a: "b", b: "a" }, "cannot be"]] as const) {
     const before = JSON.stringify(app.store.doc.variables);
     let said = "";
     try { await sg.vars(v); } catch (e) { said = (e as Error).message; }
@@ -493,6 +493,42 @@ const build = async (features: unknown[], body: string) => after(features as Fea
   check("a shape written without its place, two circles: refused in words", /not a whole shape/.test(a), a);
   check("... 300 circles: eight listed and 292 more said", /and 292 more/.test(b) && b.length < 400, b);
   check("... an outline of 300 lines: its curves cut short", /288 more/.test(c) && c.length < 400, c.length);
+}
+
+// Steps written through sg.make are named in History as the app's own tools name them: "Subtract 01", "Pattern 01",
+// "Mirror 01" (they were "Boolean 01", "Transform 01", "Transform 02").
+{
+  const { assistMethods } = await import("../src/assist");
+  const { emptyDoc } = await import("../src/doc/types");
+  const { bodyHealth } = await import("../src/kernel/engine");
+  (globalThis as any).document ??= { querySelectorAll: () => [] };
+  (globalThis as any).localStorage ??= { getItem: () => "1", setItem: () => {} };
+  const app: any = {
+    store: { doc: emptyDoc(), problems: [], commit(fn: (d: any) => void) { const next = structuredClone(this.doc); fn(next); this.problems = resolveDoc(next); this.doc = next; } },
+    setTool() {},
+    result: null,
+    kernel: { health: (fs: Feature[]) => bodyHealth(fs) },
+    view: { bodyList: [] as any[] },
+  };
+  const sg: any = assistMethods(app, async () => { app.result = await regenerate(app.store.doc.features); app.view.bodyList = app.result.bodies; return true; });
+  const r = await sg.make([
+    { id: "s", type: "sketch", plane: "XY", entities: [{ id: "r", kind: "rect", center: [0, 0], w: 60, h: 40 }] },
+    { id: "plate", type: "extrude", source: { sketch: "s", regions: ["r"] }, distance: 6 },
+    { id: "s2", type: "sketch", plane: "XY@6", entities: [{ id: "c", kind: "circle", center: [0, 0], radius: 5 }] },
+    { id: "peg", type: "extrude", source: { sketch: "s2", regions: ["c"] }, distance: 10 },
+    { type: "boolean", op: "subtract", target: "plate", tools: ["peg"] },
+    { type: "transform", bodies: ["plate"], copy: true, op: { kind: "linear", dir: [1, 0, 0], spacing: 70, count: 2 } },
+    { type: "transform", bodies: ["plate"], copy: true, op: { kind: "mirror", plane: "YZ" } },
+    { type: "boolean", op: "union", target: "plate", tools: ["transform2"] },
+  ]);
+  const names = app.store.doc.features.map((f: any) => f.name).join(", ");
+  check("sg.make: steps named as the tools name them", !!r && names === "Sketch 01, Extrude 01, Sketch 02, Extrude 02, Subtract 01, Pattern 01, Mirror 01, Union 01", names);
+  // A subtract made by hand as "Subtract 05" (the ones before it deleted): the next one written is "Subtract 06", as the
+  // tool would name it, not "Subtract 02".
+  app.store.commit((d: any) => (d.features.find((f: any) => f.name === "Subtract 01").name = "Subtract 05"));
+  await sg.add({ id: "s3", type: "sketch", plane: "XY@6", entities: [{ id: "c3", kind: "circle", center: [20, 0], radius: 3 }] }, { id: "peg3", type: "extrude", source: { sketch: "s3", regions: ["c3"] }, distance: 10 }, { type: "boolean", op: "subtract", target: "plate", tools: ["peg3"] });
+  const last = app.store.doc.features.at(-1)?.name;
+  check("a subtract written after a hand-made \"Subtract 05\": \"Subtract 06\"", last === "Subtract 06", app.store.doc.features.map((f: any) => f.name));
 }
 
 done();

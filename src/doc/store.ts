@@ -402,6 +402,11 @@ export class DocStore {
     this.transientBase = null;
   }
 
+  /** The document as it was before the live edit under way began (null: none is under way). */
+  get beforeLive(): ProjectDoc | null {
+    return this.transientBase === null ? null : unpack(this.transientBase);
+  }
+
   /** A live edit called off (a drag broken off): the document as it was before it began, no step to undo. */
   cancelLive(): void {
     if (this.transientBase === null) return;
@@ -616,8 +621,16 @@ function sketchesOf(f: Feature): string[] {
   return srcs.flatMap((s) => (s.kind === "profile" ? [s.sketch] : []));
 }
 
+/** The ids given so far: never one again. (Made in the same millisecond, a project of 300 steps inserted gave two of
+ * its steps the same id about once in 40 inserts, and one of them was lost.) */
+const givenIds = new Set<string>();
 export function newId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  for (;;) {
+    const id = `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6).padEnd(4, "0")}`;
+    if (givenIds.has(id)) continue;
+    givenIds.add(id);
+    return id;
+  }
 }
 
 /**
@@ -765,6 +778,8 @@ export function migrate(raw: unknown): ProjectDoc {
   // it said Body draw for 3D Sketch then.)
   out.features = out.features.filter((f) => !["bodyDraw", "raise"].includes((f as { type: string }).type));
   for (const f of out.features) if (f.type === "sketch" && Array.isArray(f.log)) for (const e of f.log) if (e?.op === "Body draw") e.op = "3D Sketch";
+  // (A sketch's texts written as something other than a list - a file made by hand: none, its curves stay.)
+  for (const f of out.features) if (f.type === "sketch" && f.texts !== undefined && !Array.isArray(f.texts)) delete f.texts;
   // A sketch's plane written with directions not one long (a file made by hand or by a script): made so. (Its normal
   // [0, 0, 2] - or [1, 1, 0] for a plane at 45 degrees - stretched the sketch and made every extrude of it that many
   // times longer than its distance.)

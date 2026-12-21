@@ -13,6 +13,9 @@ export function madeFrom(features: readonly Feature[], id: string): { from: stri
   if (!f) return null;
   // (The pieces and copies of a step made before this was so look as they did: their own, or plain.)
   if (genOf(f) < 1) return null;
+  // A piece a step left standing apart from its body (`<step>:<body>:p<k>`): made from that body.
+  const piece = parts.length >= 3 ? /^p(\d+)$/.exec(parts[parts.length - 1]) : null;
+  if (piece) return { from: parts.slice(1, -1).join(":"), n: Number(piece[1]) };
   if (f.type === "split") {
     // (The second piece is the step's own id, the third `<step>:2`, and so on.)
     if (parts.length === 1) return { from: f.body, n: 2 };

@@ -9,7 +9,7 @@
 export function stepColours(text: string): (string | null)[] {
   // Only the records that matter are kept: the solids, what holds them, and the chain from style to colour.
   const KEPT =
-    /#(\d+)\s*=\s*(MANIFOLD_SOLID_BREP|BREP_WITH_VOIDS|ADVANCED_BREP_SHAPE_REPRESENTATION|MANIFOLD_SURFACE_SHAPE_REPRESENTATION|SHAPE_REPRESENTATION|STYLED_ITEM|OVER_RIDING_STYLED_ITEM|PRESENTATION_STYLE_ASSIGNMENT|PRESENTATION_STYLE_BY_CONTEXT|SURFACE_STYLE_USAGE|SURFACE_SIDE_STYLE|SURFACE_STYLE_FILL_AREA|FILL_AREA_STYLE|FILL_AREA_STYLE_COLOUR|COLOUR_RGB|DRAUGHTING_PRE_DEFINED_COLOUR)\s*\(([^;]*)\)\s*;/g;
+    /#(\d+)\s*=\s*(MANIFOLD_SOLID_BREP|BREP_WITH_VOIDS|ADVANCED_BREP_SHAPE_REPRESENTATION|MANIFOLD_SURFACE_SHAPE_REPRESENTATION|SHAPE_REPRESENTATION|STYLED_ITEM|OVER_RIDING_STYLED_ITEM|PRESENTATION_STYLE_ASSIGNMENT|PRESENTATION_STYLE_BY_CONTEXT|SURFACE_STYLE_USAGE|SURFACE_SIDE_STYLE|SURFACE_STYLE_FILL_AREA|FILL_AREA_STYLE|FILL_AREA_STYLE_COLOUR|COLOUR_RGB|DRAUGHTING_PRE_DEFINED_COLOUR|PRODUCT_DEFINITION|PRODUCT_DEFINITION_SHAPE|NEXT_ASSEMBLY_USAGE_OCCURRENCE|SHAPE_DEFINITION_REPRESENTATION|SHAPE_REPRESENTATION_RELATIONSHIP)\s*\(([^;]*)\)\s*;/g;
   const recs = new Map<number, { type: string; args: string }>();
   const solids: number[] = [];
   for (const m of text.matchAll(KEPT)) {
@@ -73,5 +73,59 @@ export function stepColours(text: string): (string | null)[] {
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
     return Math.abs(r - 0xb9) <= 3 && Math.abs(g - 0xbe) <= 3 && Math.abs(b - 0xc7) <= 3 ? null : c;
   };
-  return solids.map((id) => plain(coloured.get(id) ?? held.get(id) ?? null));
+  return (assemblyOrder(recs, solids) ?? solids).map((id) => plain(coloured.get(id) ?? held.get(id) ?? null));
+}
+
+/**
+ * The solids of an assembly in the order the reader builds them: each part where the assembly places it, a part
+ * placed twice twice. (Taken in the order the file lists them, the colours of a file with a part used twice went to
+ * the wrong bodies from the second copy on, and parts listed in another order than placed swapped colours.) Null
+ * where the file is no assembly, or not one read so: the order the file lists them.
+ */
+function assemblyOrder(recs: Map<number, { type: string; args: string }>, solids: number[]): number[] | null {
+  const refs = (args: string) => [...args.replace(/'(?:[^']|'')*'/g, "").matchAll(/#(\d+)/g)].map((r) => Number(r[1]));
+  const of = (type: string) => [...recs].filter(([, r]) => r.type === type).map(([id, r]) => ({ id, to: refs(r.args) }));
+  const uses = of("NEXT_ASSEMBLY_USAGE_OCCURRENCE");
+  if (!uses.length) return null;
+  const isSolid = new Set(solids);
+  // A product's shapes: its shape's representations, and those tied to them without a placing.
+  const shapeOf = new Map(of("PRODUCT_DEFINITION_SHAPE").map((r) => [r.id, r.to[0]]));
+  const repsOf = new Map<number, number[]>();
+  for (const r of of("SHAPE_DEFINITION_REPRESENTATION")) {
+    const pd = shapeOf.get(r.to[0]);
+    if (pd !== undefined) repsOf.set(pd, [...(repsOf.get(pd) ?? []), r.to[1]]);
+  }
+  const ties = of("SHAPE_REPRESENTATION_RELATIONSHIP");
+  const ownSolids = (pd: number): number[] => {
+    const seen = new Set<number>();
+    const todo = [...(repsOf.get(pd) ?? [])];
+    const out: number[] = [];
+    while (todo.length) {
+      const rep = todo.shift()!;
+      if (seen.has(rep)) continue;
+      seen.add(rep);
+      out.push(...refs(recs.get(rep)?.args ?? "").filter((k) => isSolid.has(k)));
+      for (const t of ties) if (t.to.includes(rep)) todo.push(...t.to.filter((k) => k !== rep));
+    }
+    return out;
+  };
+  const used = new Set(uses.map((u) => u.to[1]));
+  const roots = of("PRODUCT_DEFINITION").map((r) => r.id).filter((id) => !used.has(id));
+  const out: number[] = [];
+  let mixed = false;
+  // (A part used twice in a part used twice, and so on, doubles at each level: a damaged file that went round so
+  // would not end. Past a great many, the file's order.)
+  let visits = 0;
+  const walk = (pd: number, depth: number) => {
+    if (depth > 64 || ++visits > 100000) return (mixed = true);
+    const kids = uses.filter((u) => u.to[0] === pd);
+    const own = ownSolids(pd);
+    if (kids.length && own.length) mixed = true;
+    out.push(...own);
+    for (const k of kids) walk(k.to[1], depth + 1);
+  };
+  for (const r of roots) walk(r, 0);
+  // (A product with solids of its own beside its parts, or solids no product leads to: not sure of the reader's
+  // order, so the file's.)
+  return !mixed && solids.every((id) => out.includes(id)) ? out : null;
 }
