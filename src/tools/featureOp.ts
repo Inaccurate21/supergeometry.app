@@ -386,6 +386,8 @@ export abstract class FeatureOp<F extends Feature> implements Tool {
     this.render();
     this.app.setSelection([...next, ...this.slots.flatMap((s) => s.shows?.() ?? [])]);
     this.update();
+    // (At 0 the preview does not say it again: the line kept saying only a part was picked once all of it was.)
+    this.setHint();
     return true;
   }
 

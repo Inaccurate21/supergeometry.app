@@ -488,7 +488,8 @@ export class ExtrudeOp extends FeatureOp<ExtrudeFeature> {
     this.frame = sourceFrame(this.app, this.feature.source);
     this.app.setSelection(regs.map((r) => ({ kind: "profile" as const, sketch: src.sketch, region: r.index })));
     this.app.ui.toast(`${regs.length} shapes`);
-    this.onDraftChanged();
+    this.update();
+    this.setHint();
   }
 
   protected ready(): boolean {
