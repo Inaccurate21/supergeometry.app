@@ -187,7 +187,7 @@ const SHAPES: { id: FrameFeature["profile"]["shape"]; label: string }[] = [
   { id: "rect", label: "Rectangular tube" },
   { id: "round", label: "Round tube" },
   { id: "flat", label: "Flat bar" },
-  { id: "angle", label: "Angle" },
+  { id: "angle", label: "Angle iron" },
   { id: "channel", label: "Channel" },
   { id: "ibeam", label: "I-beam" },
 ];

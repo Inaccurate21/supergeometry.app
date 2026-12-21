@@ -8428,5 +8428,7 @@
  "renders": "rendery",
  "frame": "klatka",
  "Render: its files are named in your language - Bez nazwy - Widok.png, Bez nazwy - obrotnica.zip with klatka 001.png…, Bez nazwy - rendery.zip (they read Untitled - View, turntable, frame, renders).": "Render: pliki mają polskie nazwy – „Bez nazwy - Widok.png”, „Bez nazwy - obrotnica.zip” z „klatka 001.png”…, „Bez nazwy - rendery.zip” (było „Untitled - View”, „turntable”, „frame”, „renders”).",
- "Render: the Standard view list goes back to Add a standard view… after each pick - a view already among the shots stayed shown there, and picking it again later did nothing.": "Render: lista „Widok standardowy” wraca do „Dodaj widok standardowy…” po każdym wyborze – widok już obecny w ujęciach zostawał na liście, a ponowny wybór tego samego widoku nic nie robił."
+ "Render: the Standard view list goes back to Add a standard view… after each pick - a view already among the shots stayed shown there, and picking it again later did nothing.": "Render: lista „Widok standardowy” wraca do „Dodaj widok standardowy…” po każdym wyborze – widok już obecny w ujęciach zostawał na liście, a ponowny wybór tego samego widoku nic nie robił.",
+ "Angle iron": "Kątownik",
+ "A bigger size does not fit this screen: the top bar would go off it": "Większy rozmiar nie mieści się na tym ekranie: górny pasek wyszedłby poza ekran"
 }

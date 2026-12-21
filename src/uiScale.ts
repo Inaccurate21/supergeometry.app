@@ -51,4 +51,18 @@ export function setUiScale(s: number): void {
   setTimeout(() => window.dispatchEvent(new Event("resize")), 50);
 }
 
-if (typeof document !== "undefined") apply();
+/** Whether the top bar's last button (More) is on the screen at the size now: a bigger size must leave it reachable. */
+export function topBarFits(): boolean {
+  const more = document.getElementById("more-btn");
+  if (!more || !more.offsetParent) return true;
+  const r = more.getBoundingClientRect();
+  return r.width === 0 || r.right <= window.innerWidth + 1;
+}
+
+if (typeof document !== "undefined") {
+  apply();
+  // Kept bigger than this screen takes (a size set on another device, or before this check): back to 100% once the
+  // page is laid out, so More - and with it Settings - can be reached.
+  if (scale > 1 && typeof window !== "undefined")
+    window.addEventListener("load", () => setTimeout(() => !topBarFits() && setUiScale(1), 800), { once: true });
+}

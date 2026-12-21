@@ -142,6 +142,8 @@ export type PanelItem =
    * arches… The value shows beside it (`show` formats it).
    */
   | { type: "slider"; label: string; value: number; min: number; max: number; step?: number; show?(v: number): string; onInput(v: number): void }
+  /** Lines that only say something (what a tool worked out: parts, sheets, time), kept in sight in its window. */
+  | { type: "note"; text: string }
   | { type: "button"; label: string; icon?: IconName; onClick(): void; /** Blue: the step to take next (Apply). */ primary?: boolean; /** The pointer over it (true) and off it: what it is for lit on the model. */ hover?(on: boolean): void }
   /** A row of one-tap chips (e.g. the constraints that fit a selection); `on` ones are lit. */
   | { type: "chips"; label?: string; chips: { label: string; glyph?: string; on?: boolean; title?: string; /** In the first row with those that are on, though not lit itself (Constraints' list of them all). */ used?: boolean; onClick(): void }[]; empty?: string; /** One word on the line, its list in two rows: those on (and `used`) first, under `split[0]`; the rest under `split[1]`. */ split?: [string, string] };
@@ -1255,7 +1257,7 @@ export class UI {
    * A window of fields; resolves with their values, or null (Cancel / Esc / X).
    * `action`: a button at the top (e.g. New Variable); it resolves with the values too, and ACTION set.
    */
-  dialog(title: string, fields: { key: string; label: string; value: string; placeholder?: string; /** A tick box: value "1" ticked, "" not. */ check?: boolean }[], note?: string, action?: { label: string; icon: IconName }): Promise<Record<string, string> | null> {
+  dialog(title: string, fields: { key: string; label: string; value: string; placeholder?: string; /** A tick box: value "1" ticked, "" not. */ check?: boolean; /** A choice of a few: its value is the id picked. */ options?: { id: string; label: string }[] }[], note?: string, action?: { label: string; icon: IconName }): Promise<Record<string, string> | null> {
     return new Promise((resolve) => {
       const back = el("div", "dialog-back");
       const box = el("form", "dialog");
@@ -1286,6 +1288,27 @@ export class UI {
       const list = el("div", "dialog-list");
       box.append(list);
       const inputs = fields.map((f) => {
+        if (f.options) {
+          // (Buttons in a row, as a tool's card has them; the one picked is lit, its id the value.)
+          const l = el("div", "dialog-field");
+          l.append(el("span", "field-label", f.label));
+          const g = el("div", "choice");
+          const held = document.createElement("input");
+          held.type = "hidden";
+          held.value = f.value;
+          for (const o of f.options) {
+            const b = el("button", o.id === f.value ? "active" : "", o.label);
+            b.type = "button";
+            b.addEventListener("click", () => {
+              held.value = o.id;
+              for (const x of g.querySelectorAll("button")) x.classList.toggle("active", x === b);
+            });
+            g.append(b);
+          }
+          l.append(g, held);
+          list.append(l);
+          return held;
+        }
         if (f.check) {
           const l = el("label", "dialog-check");
           const i = document.createElement("input");
@@ -1544,6 +1567,9 @@ export class UI {
         r.addEventListener("pointerdown", (e) => e.stopPropagation());
         g.append(r, out);
         row.append(g);
+      } else if (it.type === "note") {
+        const n = el("div", "panel-note", it.text);
+        row.append(n);
       } else if (it.type === "chips") {
         const g = el("div", "chips");
         if (it.label) g.append(el("span", "field-label", it.label));

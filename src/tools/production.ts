@@ -141,6 +141,8 @@ export class CutLayoutTool implements Tool {
     const num = (label: string, k: keyof typeof s, kind: "length" | "number", min = 0): PanelItem => ({ type: "number", label, value: Number(s[k]), kind, min, onInput: (v: number) => set(k, v) });
     const save = (ext: string, text: string, type: string) => saveFile(new Blob([text], { type }), `cut-${this.sheet + 1}.${ext}`);
     const items: PanelItem[] = [
+      // (What it comes to, kept in sight: the hint that said it is hidden while the guide shows.)
+      { type: "note", text: lines },
       { type: "number", label: "Copies of each", value: this.copies, kind: "number", min: 1, onInput: (v) => ((this.copies = Math.max(1, Math.round(v))), this.show()) },
       num("Sheet width", "w", "length", 1),
       num("Sheet height", "h", "length", 1),
@@ -249,7 +251,7 @@ export class MillTool implements Tool {
     const moves = plan?.moves ?? [];
     const t = millTime(moves, s);
     const part = this.part;
-    this.app.ui.setHint(
+    const summary =
       this.error ||
         (!part
           ? "Reading the part…"
@@ -261,11 +263,13 @@ export class MillTool implements Tool {
               "Z up, the part's top is Z 0 of the G-code; X, Y as modelled.",
             ]
               .filter(Boolean)
-              .join("\n")),
-    );
+              .join("\n"));
+    this.app.ui.setHint(summary);
     if (this.preview) this.preview.innerHTML = part && moves.length ? this.svg(moves) : "";
     const num = (label: string, k: "tool" | "stepDown" | "feed" | "plunge" | "rpm" | "safe", kind: "length" | "number", min = 0): PanelItem => ({ type: "number", label, value: s[k], kind, min, onInput: (v: number) => v > 0 && set(k, v) });
     const items: PanelItem[] = [
+      // (What it comes to, kept in sight: the hint that said it is hidden while the guide shows.)
+      { type: "note", text: summary },
       num("Tool Ø", "tool", "length", 0.1),
       num("Step down", "stepDown", "length", 0.05),
       { type: "number", label: "Step over %", value: Math.round(s.stepOver * 100), kind: "int", min: 5, onInput: (v) => v >= 5 && v <= 95 && set("stepOver", v / 100) },

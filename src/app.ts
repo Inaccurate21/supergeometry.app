@@ -157,6 +157,9 @@ const engineNames = new WeakMap<object, string>();
 let lastMouse: [number, number] | null = null;
 if (typeof window !== "undefined") window.addEventListener("pointermove", (e) => e.pointerType === "mouse" && (lastMouse = [e.clientX, e.clientY]), true);
 
+/** Settings › Show variables, kept for the next start. */
+const VARS_SHOWN = "sg.varsShown";
+
 export class App implements AppContext {
   readonly store = new DocStore();
   readonly kernel = new KernelClient();
@@ -396,6 +399,12 @@ export class App implements AppContext {
       },
       setVariable: (name, expr) => this.setVar(name, expr),
     });
+    // Show variables as it was left (Settings): its tags come with the model.
+    try {
+      if (localStorage.getItem(VARS_SHOWN) === "1") (this.varsOn = true), this.varTags.setVisible(true);
+    } catch {
+      // (No storage: off, as before.)
+    }
     // ƒx buttons on number fields create named variables.
     this.ui.variableFactory = (current) => createVariable(this, current);
     this.ui.variableNames = () => this.store.doc.variables.map((v) => v.name);
@@ -1528,6 +1537,12 @@ export class App implements AppContext {
 
   showVariables(on: boolean): void {
     this.varsOn = on;
+    // (Settings › Show variables is kept for the next start, as the other settings are.)
+    try {
+      localStorage.setItem(VARS_SHOWN, on ? "1" : "0");
+    } catch {
+      // (Private window: only for now.)
+    }
     if (on) this.showVariableTags();
     this.varTags.setVisible(on);
     this.refreshTools();

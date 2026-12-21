@@ -24,7 +24,7 @@ import { PEN_DRAGS, PEN_TAPS, penButtonSettings, setPenButton, type PenPlace } f
 import { keyCommandList } from "./keysWindow";
 import { tr } from "../i18n";
 import { buildReport, clearLog, logLines, sendReport } from "../diagnostics";
-import { setUiScale, uiScale, uiScaleWorks, UI_SCALE_MAX, UI_SCALE_MIN } from "../uiScale";
+import { setUiScale, topBarFits, uiScale, uiScaleWorks, UI_SCALE_MAX, UI_SCALE_MIN } from "../uiScale";
 import { lang, LANGS, saveLang, type Lang } from "../i18n";
 import { ACCENTS, accent, saveTheme, setAccent, theme, THEMES, type Theme } from "../theme";
 import { prefsSnapshot, restorePrefs } from "../prefsBackup";
@@ -662,7 +662,7 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
         id: "screen",
         label: "Screen",
         rows: () => [
-          scaleRow(() => draw()),
+          scaleRow(() => draw(), (t) => ui.toast(t, "error")),
           go("Theme", `${tr(THEMES.find(([t]) => t === theme)![1])} · ${tr(ACCENTS.find(([c]) => c === accent())?.[1] ?? "Blue")}`, "theme"),
           go("Language", LANGS.find(([l]) => l === lang)![1], "lang"),
           toggleRow("Number pad on screen", settings.value.numpad, (v) => settings.set("numpad", v)),
@@ -809,7 +809,7 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
 }
 
 /** Interface size: − 100% +, a tenth at a time (a computer's browser zooms with Ctrl + / Ctrl −). */
-function scaleRow(refresh: () => void): HTMLElement {
+function scaleRow(refresh: () => void, say: (text: string) => void = () => {}): HTMLElement {
   const row = el("div", "pop-row scale-row");
   row.append(el("span", "", "Interface size"));
   if (!uiScaleWorks()) {
@@ -818,8 +818,19 @@ function scaleRow(refresh: () => void): HTMLElement {
     return row;
   }
   const step = (d: number) => {
-    setUiScale(uiScale() + d);
+    const before = uiScale();
+    const fitted = topBarFits();
+    setUiScale(before + d);
     refresh();
+    // Bigger, but the top bar that fitted no longer does (More, the only way back here, off the screen): back to the
+    // size before.
+    if (d > 0 && fitted)
+      setTimeout(() => {
+        if (topBarFits()) return;
+        setUiScale(before);
+        refresh();
+        say("A bigger size does not fit this screen: the top bar would go off it");
+      }, 400);
   };
   const minus = el("button", "scale-btn", "−");
   minus.title = "Smaller";

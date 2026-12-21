@@ -804,8 +804,10 @@ export class Sentence {
         const kind = it.type === "slider" || it.kind === "number" ? "number" : (it.kind ?? "length");
         const len = kind === "length";
         const text = it.type === "slider" ? (it.show?.(it.value) ?? String(+it.value.toFixed(2))) : len ? `${+toDisplay(it.value).toFixed(3)} ${UNIT_LABEL[units()]}` : kind === "angle" ? `${+it.value.toFixed(2)}°` : String(+it.value.toFixed(3));
+        // A slider shown in per cent (Size 100%): typed in per cent too - 50 is half (it took 0.5, and 50 did nothing).
+        const pct = it.type === "slider" && !!it.show && /%\s*$/.test(it.show(it.max)) && it.max <= 10;
         const put = (to: number) => {
-          let v = to;
+          let v = pct ? to / 100 : to;
           // (A slider's value goes in its own steps - Steps and Faces are whole numbers, typed 3.4 or dragged part way.)
           if (it.type === "slider") v = Math.min(it.max, Math.max(it.min, it.step ? +(Math.round(v / it.step) * it.step).toFixed(6) : v));
           else if (it.min !== undefined) v = Math.max(it.min, v);
@@ -821,7 +823,7 @@ export class Sentence {
         // (Kept on the part too: a tool that does not draw its window again still shows what the size follows now.)
         const putExpr = it.type === "number" && it.onExpr ? (e: string | null) => (it.onExpr!(e), (it.expr = e ?? undefined)) : undefined;
         const says = expr ? `${expr.length > 16 ? `${expr.slice(0, 15)}…` : expr} = ${text}` : text;
-        out.push({ key, kind: "value", cap: it.label, label: says, value: { now: it.value, text, kind, put, min: it.type === "slider" ? it.min : it.min, max: it.type === "slider" ? it.max : undefined, step: it.type === "slider" ? it.step : undefined, expr, putExpr, ...(it.type === "number" && it.follows ? { follows: true } : {}) } });
+        out.push({ key, kind: "value", cap: it.label, label: says, value: { now: pct ? +(it.value * 100).toFixed(4) : it.value, text, kind, put, min: pct ? (it as { min: number }).min * 100 : it.min, max: it.type === "slider" ? (pct ? it.max * 100 : it.max) : undefined, step: it.type === "slider" ? (pct && it.step ? it.step * 100 : it.step) : undefined, expr, putExpr, ...(it.type === "number" && it.follows ? { follows: true } : {}) } });
       } else if (it.type === "button") out.push({ key, kind: "button", label: it.label, icon: it.icon ?? iconNameFor(it.label), pulse: it.primary, run: () => it.onClick(), hover: it.hover && ((on) => it.hover!(on)) });
       else if (it.type === "chips") {
         if (!it.chips.length) continue;

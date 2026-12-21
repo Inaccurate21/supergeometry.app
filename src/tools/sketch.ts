@@ -1215,7 +1215,7 @@ export class SketchTool implements Tool {
     const got = await this.app.ui.dialog(
       "Points from a List",
       [
-        { key: "as", label: "As (curve, lines, points)", value: "curve" },
+        { key: "as", label: "As", value: "curve", options: [{ id: "curve", label: "Curve" }, { id: "lines", label: "Lines" }, { id: "points", label: "Points" }] },
         { key: "close", label: "Closed", value: "", check: true },
         { key: "clip", label: "From the clipboard (else a file)", value: "", check: true },
       ],
