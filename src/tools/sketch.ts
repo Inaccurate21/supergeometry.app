@@ -8625,11 +8625,10 @@ export class SketchTool implements Tool {
         this.edit.moveFrom = s.uv;
         this.edit.moveTo = undefined;
         this.edit.dx = this.edit.dy = 0;
-        // Free move: that is the pivot (the gimbal goes there). Point to point: now where it goes.
-        if (this.moveMode === "free" && this.moveDlg) {
-          // (Setting the pivot stays on till Done: tap again, or slide it by the arrows, or type it.)
-          if (!this.pivotEdit) this.edit.picking = undefined;
-          this.setHint(this.pivotEdit ? "Pivot set. Tap another point, slide it by the arrows, or type it; then Done." : "The gimbal is on that point now: drag it (it holds that point), or type the distances.");
+        // Setting the pivot (the gimbal goes there): it stays on till Done - tap again, or slide it by the arrows,
+        // or type it. Otherwise (From point picked, in either mode): now where it goes.
+        if (this.moveMode === "free" && this.moveDlg && this.pivotEdit) {
+          this.setHint("Pivot set. Tap another point, slide it by the arrows, or type it; then Done.");
           this.updatePanel();
         } else this.pickMovePoint("moveTo");
       } else {

@@ -582,7 +582,7 @@ await item(445, "Szkic › Grzebień krzywizny", async () => {
   await click(P(), P().locator("button.sn-end-btn:visible", { hasText: /Grzebień krzywizny/ }).first());
   await sleep(600);
   const c = await combs();
-  check(!a.on && b.on && b.n > a.n && !c.on && c.n === a.n, `comb ${JSON.stringify(a)} → ${JSON.stringify(b)} (lit ${litB}) → ${JSON.stringify(c)}`);
+  check(!a.on && b.on && litB && b.n > a.n && !c.on && c.n === a.n, `comb ${JSON.stringify(a)} → ${JSON.stringify(b)} (lit ${litB}) → ${JSON.stringify(c)}`);
   return `a spline: the curvature comb drawn (${b.n - a.n} more points of lines in the view) → gone again; the button ${litB ? "lit while on" : "not lit while on (only the comb shows it is on)"}`;
 });
 await item(446, "Szkic › Widok szkicu", async () => {

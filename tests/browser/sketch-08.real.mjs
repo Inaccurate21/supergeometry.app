@@ -706,11 +706,10 @@ await item(405, "Szkic › Przesuń/obróć – Kopia", async () => {
 });
 await item(406, "Szkic › Przesuń/obróć – Z punktu, Do punktu", async () => {
   const { e1 } = await transform(["Przesuń/obróć"], async () => {
-    // (Z punktu, the point; Do punktu, where it goes - in the window's Swobodnie the first point is only where the
-    // gimbal holds it, so Do punktu is tapped too.)
+    // (Z punktu, the point; then straight on to Do punktu, where it goes - also in the window's Swobodnie,
+    // without tapping Do punktu on the bar.)
     await click(P(), P().locator("button.sn-slot:visible").first());
     await at(0, 0, 400);
-    await click(P(), P().locator("button.sn-slot:visible").nth(1));
     await at(5, 10, 500);
   });
   const l = lines(e1)[0];
