@@ -1152,6 +1152,9 @@ for (const [variant, name] of [["fillet-round", "Fillet"], ["fillet-chamfer", "C
     const es = sketchOf(A)?.entities ?? [];
     check(`${id} from ${JSON.stringify(taps[0])}: a size changed keeps the point tapped on the origin there`, !!box && good(es), JSON.stringify(es));
   }
+  // (From here on the rectangle is kept whole, as the author's setting has it: these checks are of the whole shape -
+  // the fork's default, its sides as joined lines, has no rectangle to hold, drag whole or give a width.)
+  settings.value.shapesAsLines = false;
   // A spline's first point on the origin, a rectangle's corner on a line's end: held there.
   const A = makeApp();
   A.open(new SketchTool(A.app, { plane: XY as any }));

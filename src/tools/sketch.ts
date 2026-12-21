@@ -9706,6 +9706,26 @@ export class SketchTool implements Tool {
         cs = [...cs, { ...c, type: "distance", curves: [p], pts: [{ e: q, p: "a" }], prop: undefined }];
       }
     }
+    // A side already a line (Rectangles and polygons as lines) shortened by the round: its length typed is kept as how
+    // far the two sides square to it at its ends are apart, as a rectangle's width is above. (It went: a variable
+    // behind it no longer sized the shape.)
+    cs = cs.map((c) => {
+      if (c.type !== "dim" || c.prop !== "length" || c.curves?.length !== 1) return c;
+      const old = fe.base.find((e) => e.id === c.curves![0]);
+      const cur = this.entities.find((e) => e.id === c.curves![0]);
+      if (old?.kind !== "line" || cur?.kind !== "line" || (samePt(old.a, cur.a) && samePt(old.b, cur.b))) return c;
+      const at = (p: Vec2) => fe.base.find((e): e is Extract<SketchEntity, { kind: "line" }> => e.kind === "line" && e.id !== old.id && (samePt(e.a, p) || samePt(e.b, p)));
+      const [p, q] = [at(old.a), at(old.b)];
+      const dir = (l: { a: Vec2; b: Vec2 }) => {
+        const d = [l.b[0] - l.a[0], l.b[1] - l.a[1]];
+        const n = Math.hypot(d[0], d[1]) || 1;
+        return [d[0] / n, d[1] / n];
+      };
+      if (!p || !q || !this.entities.some((e) => e.id === p.id) || !this.entities.some((e) => e.id === q.id)) return c;
+      const [u, v, w] = [dir(old), dir(p), dir(q)];
+      const square = Math.abs(u[0] * v[0] + u[1] * v[1]) < 1e-6 && Math.abs(v[0] * w[1] - v[1] * w[0]) < 1e-6;
+      return square ? { ...c, type: "distance", curves: [p.id], pts: [{ e: q.id, p: samePt(q.a, old.b) ? "b" : "a" }], prop: undefined } : c;
+    });
     if (gone.size) {
       const sides = this.entities.filter((e): e is Extract<SketchEntity, { kind: "line" }> => e.kind === "line" && !fe.baseIds.has(e.id));
       for (const x of sides)
