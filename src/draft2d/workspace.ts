@@ -401,6 +401,10 @@ export function openDraft2D(app: AppContext): void {
   };
   const cmdHistory = () => {
     cmdLog.replaceChildren(...said.slice(-12).map((m) => el("div", "d2-cmd-row", m)));
+    // (Above the question's bar when one is asked: its option buttons stay in sight - the list went over them.)
+    const all = back.getBoundingClientRect();
+    const ask = !askBar.hidden && askBar.getClientRects().length ? askBar.getBoundingClientRect() : null;
+    cmdLog.style.bottom = ask && ask.height ? `${Math.max(36, all.bottom - ask.top + 6)}px` : "";
     cmdLog.scrollTop = cmdLog.scrollHeight;
   };
   // What is typed brings a list of what fits, over the line: the options of the question being asked, then the

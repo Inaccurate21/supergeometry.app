@@ -249,7 +249,14 @@ async function lineOn(layer, a, b) {
   await sleep(250);
   await cmd(P(), "LAYMCH");
   await sleep(300);
-  // (Typed on the command line, the list of what was typed opens over the question's buttons: its key, N, typed.)
+  // (Typed on the command line, the list of what was typed opens - above the question's buttons, which stay in sight.)
+  const covered = await P().evaluate(() => {
+    const log = document.querySelector(".d2-cmd-log");
+    if (!log || log.hidden) return [];
+    const l = log.getBoundingClientRect();
+    return [...document.querySelectorAll(".d2-ask button")].filter((b) => b.offsetWidth).filter((b) => { const r = b.getBoundingClientRect(); return r.left < l.right && r.right > l.left && r.top < l.bottom && r.bottom > l.top; }).map((b) => b.textContent);
+  });
+  check(!covered.length, `LAYMCH: under the list of what was typed: ${covered.join(", ")}`);
   await cmd(P(), "N");
   await sleep(200);
   await type(layer);
