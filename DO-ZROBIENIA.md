@@ -216,6 +216,22 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 - **„Format stopni” (Dziesiętny / Minuty) nic nie zmienia** (poz. 158): wybór się zapisuje i zostaje, ale żadne miejsce programu go nie czyta - kąty są zawsze dziesiętne (np. Analiza pochylenia pokazuje „1.5°” także przy „Minuty (27° 15′)”). Do zrobienia: formatowanie kątów wszędzie, gdzie są pokazywane (wymiary, pola, suwaki, pomiar) - więcej niż drobna poprawka; albo usunąć tę opcję.
 - **Zauważone przy pisaniu testu (poz. 133), do sprawdzenia**: stuknięcie palcem tuż przy dolnej krawędzi prostopadłościanu zamieniło prostokąt jego szkicu na cztery linie (operacja „Rectangle to lines” w historii cofania). W widoku nic się nie zmienia, a pierwsze Cofnij po tym cofa tylko tę zamianę - wygląda, jakby Cofnij nic nie zrobiło. Do decyzji, czy samo zaznaczanie (bez edycji szkicu) powinno zmieniać szkic.
 
+## Propozycje z porównania (21.12.2026, PORÓWNANIE.md) - do decyzji właściciela
+- [ ] **P1** Otwieranie plików .f3d/.f3z – etap 1: same bryły (czytnik B-rep z otwartego kodu MIT, do WASM lub przepisany w TS).
+- [ ] **P2** .f3d – etap 2: szkice z wiązaniami i wymiarami oraz parametry jako nasze zmienne.
+- [ ] **P3** .f3d – etap 3: oś czasu jako nasze cechy, bryła z pliku jako zapas tam, gdzie krok się nie da odtworzyć.
+- [ ] **P4** Własny dodatek do Fusiona (dla mających Fusiona): masowy eksport biblioteki z chmury i osi czasu do naszego formatu.
+- [ ] **P5** Wiele stołów drukarki zapisanych w projekcie, pakowanie 0/45/90°, kolory → sloty filamentu w 3MF.
+- [ ] **P6** „Wyślij do slicera” (Android: udostępnij plik 3MF do aplikacji slicera; komputer: pobranie z otwarciem).
+- [ ] **P7** Symulacja fizyczna „na próbę” (ciała sztywne, silnik, guma, zderzenia).
+- [ ] **P8** Zaokrąglenie/fazka wierzchołka (narożnika) z uchwytami odsunięcia.
+- [ ] **P9** Okno porównania drugiego pliku obok modelu, z pomiarem.
+- [ ] **P10** Obliczenia ciężkie na komputerze w sieci LAN (telefon/tablet rysuje, komputer liczy).
+- [ ] **P11** Eksport URDF; eksport FBX/VRML.
+- [ ] **P12** Render ze śledzeniem promieni w studiu renderów.
+- [ ] **P13** Serwer MCP / agent AI z własnym kluczem użytkownika (wysyła dane tylko po włączeniu przez użytkownika).
+- [ ] **P14** Wtyczki (polecenia, importery) zamknięte w WASM.
+
 ## Propozycje 2026-12-18 z testów opcji narzędzi (partie 4–5 drugiej kolejki) - do decyzji właściciela
 - **Sprężyna naciągowa daje wadliwą bryłę** (poz. 244): kontrola silnika: niepoprawna, 2 otwarte krawędzie (sprawdzone też wprost w silniku: Ø 12, drut 1,5, 6 i 10 zwojów). Ściskana i skrętna są poprawne. Zaczepy są przeciągane innym sposobem (`sweepRound` w `src/kernel/engine.ts`, z zaokrąglaniem narożników ścieżki) – prawdopodobnie końce drutu nie są zamknięte. Test `tests/springgen.test.ts` sprawdza tylko wymiary – warto dopisać sprawdzenie poprawności.
 - **Radełkowanie krzyżowe Ø 30 przy skoku 1,2 mm wywraca silnik geometrii** (poz. 252): BindingError wewnątrz jądra („Expected null or instance of Geom2d_Curve, got an instance of gp_Pnt”), silnik trzeba uruchomić od nowa, a komunikat mówi „zmień wartości (za duże albo za małe?)”, choć wartości są zwykłe. Ø 20, 25, 40 i skok 1,5 przy Ø 30 działają. Odtworzone poza przeglądarką, tak samo na oryginalnym jądrze z npm – to nie skutek własnego builda jądra.
