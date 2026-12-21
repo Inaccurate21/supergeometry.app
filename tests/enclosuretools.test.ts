@@ -377,6 +377,9 @@ const rib = (sk: Feature, ids: string[], more: Record<string, unknown> = {}): Fe
   const said = async (steps: Feature[], id: string) => (await after(steps, "B")).errors.find((e) => e.startsWith(`${id}:`)) ?? "";
   const lo = await said([...B, shell({ suppressed: true }), onRim], "L");
   check("a lip on the rim of a shell switched off: says the shell is switched off", /does not go round an opening because "Shell 01", which hollows the body, is switched off/.test(lo), lo);
+  // (Renamed while switched off or failed: the new name, not the one it had when last built.)
+  const ln = await said([...B, shell({ suppressed: true, name: "Hollow it" }), onRim], "L");
+  check("... the shell renamed while switched off: the new name", /because "Hollow it", which hollows/.test(ln), ln);
   const lf = await said([...B, shell({ thickness: 30 }), onRim], "L");
   check("... of a shell that could not be built: says so, naming it", /because "Shell 01", which hollows the body, could not be built - fix that step first/.test(lf), lf);
   const ld = await said([...B, onRim], "L");
@@ -385,6 +388,8 @@ const rib = (sk: Feature, ids: string[], more: Record<string, unknown> = {}): Fe
   check("a rib on the floor of a shell switched off: says the shell is switched off", /The lines are inside the body because "Shell 01", which hollows the body, is switched off/.test(ro), ro);
   const rf = await said([...B, shell({ thickness: 30 }), ...ribbed], "R");
   check("... of a shell that could not be built: says so, naming it", /because "Shell 01", which hollows the body, could not be built/.test(rf), rf);
+  const rn = await said([...B, shell({ thickness: 30, name: "Hollow it" }), ...ribbed], "R");
+  check("... the shell renamed while it could not be built: the new name", /because "Hollow it", which hollows/.test(rn), rn);
   const co = await said([...tray.map((f) => (f.id === "H" ? ({ ...f, suppressed: true } as Feature) : f)), lip()], "L");
   check("a lip on a tray whose hollowing cut is switched off: names the cut", /because "H", which cuts into the body, is switched off/.test(co), co);
 }

@@ -465,7 +465,7 @@ function unchangedFor(was: CacheEntry, json: string, ctx: Ctx, off: string): boo
   if ((was.error || was.note) && was.off !== off) return false;
   // (Nor which steps before it could not be built: a lip that named a failed Shell kept saying so after that Shell was
   // deleted.)
-  if ((was.error || was.note) && was.failed !== [...failedNow.keys()].sort().join()) return false;
+  if ((was.error || was.note) && was.failed !== failedKey()) return false;
   for (const [key, value] of was.reads.one) {
     const at = key.indexOf("|");
     if (rawGet(ctx[key.slice(0, at) as keyof Ctx] as Map<string, unknown>, key.slice(at + 1)) !== value) return false;
@@ -1364,7 +1364,8 @@ async function run(features: Feature[], saved = false) {
   linkedSides = sides;
   switchedOff = new Set(features.filter((f) => f.suppressed).map((f) => f.id));
   failedNow = new Map();
-  const off = [...switchedOff].sort().join();
+  // (With their names: what a failed step says can name one, and a step renamed kept its old name there.)
+  const off = features.filter((f) => f.suppressed).map((f) => `${f.id}=${f.name}`).sort().join();
   // The steps as last rebuilt (by step, wherever in the list they are now).
   const before = new Map<string, CacheEntry>();
   for (const e of [...cache, ...savedCache, ...alsoCache, ...partCache]) if (e.id && !before.has(e.id)) before.set(e.id, e);
@@ -1429,7 +1430,7 @@ async function run(features: Feature[], saved = false) {
         }
       }
       const out = fork(ctx);
-      entry = { key, ctx: out, id: f.id, json, off, failed: [...failedNow.keys()].sort().join(), input: ctx };
+      entry = { key, ctx: out, id: f.id, json, off, failed: failedKey(), input: ctx };
       rebuildStats.ran++;
       if (!f.suppressed) {
         const reads: Reads = { one: new Map(), all: new Set(), written: new Set() };
@@ -12549,6 +12550,8 @@ function madeByFailed(ids: (string | undefined)[]): string | undefined {
   for (const id of ids) for (const s of id?.split(":") ?? []) if (failedNow.has(s)) return failedNow.get(s);
   return undefined;
 }
+/** The steps that could not be built so far in this build, with their names (see unchangedFor). */
+const failedKey = () => [...failedNow].map(([id, name]) => `${id}=${name}`).sort().join();
 const waitsOn = (what: string, name: string) => `${what} made by "${name}", which could not be built - fix that step first`;
 /**
  * The last step before `before` that hollows or cuts into this body (a Shell, a cut, a Subtract) and is switched off
