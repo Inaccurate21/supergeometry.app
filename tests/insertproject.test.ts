@@ -98,4 +98,14 @@ check("this project's own body is in no inserted folder", !mine.folders!.slice(1
   const slab = Object.keys(into.materials ?? {})[0];
   check("an inserted body made of the other project's own material keeps it (and its density)", !!slab && into.customMaterials?.find((m) => m.id === into.materials![slab])?.density === 1500 && into.customMaterials?.find((m) => m.id === "mine")?.name === "Mine" && into.customMaterials.length === 2, into.customMaterials);
 }
+// The app's own ids, made one after another in the same millisecond (a big project inserted gives each of its steps one
+// at once): never the same id twice. Two steps with one id lost one of them.
+{
+  const { newId: appId } = await import("../src/doc/store");
+  const now = Date.now;
+  Date.now = () => 1766300000000;
+  const ids = Array.from({ length: 20000 }, () => appId("extrude"));
+  Date.now = now;
+  check("ids made in the same millisecond are all different", new Set(ids).size === ids.length, ids.length - new Set(ids).size);
+}
 done();

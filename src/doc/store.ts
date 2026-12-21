@@ -603,8 +603,16 @@ function sketchesOf(f: Feature): string[] {
   return srcs.flatMap((s) => (s.kind === "profile" ? [s.sketch] : []));
 }
 
+/** The ids given so far: never one again. (Made in the same millisecond, a project of 300 steps inserted gave two of
+ * its steps the same id about once in 40 inserts, and one of them was lost.) */
+const givenIds = new Set<string>();
 export function newId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  for (;;) {
+    const id = `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6).padEnd(4, "0")}`;
+    if (givenIds.has(id)) continue;
+    givenIds.add(id);
+    return id;
+  }
 }
 
 /**
