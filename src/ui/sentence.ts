@@ -236,6 +236,8 @@ export class Sentence {
   private viewAt: { left: number; top: number } | null = null;
   /** What was picked when the tool now running was started: the sentence still starts with it. */
   private lastPick = "";
+  /** The kind of thing that pick was (a shape, an edge): what the tool adds or takes away by taps is counted again. */
+  private lastPickKind = "";
 
   constructor(private readonly host: SentenceHost) {
     this.root.id = "sentence";
@@ -784,8 +786,17 @@ export class Sentence {
     const fresh = b.about !== this.about;
     this.about = b.about;
     // The pick, then its tool: the sentence goes on from the word it started with.
-    if (b.about.startsWith("pick:")) this.lastPick = b.subject.label;
-    else if (!b.about.startsWith("tool:")) this.lastPick = "";
+    if (b.about.startsWith("pick:")) {
+      this.lastPick = b.subject.label;
+      const sel = this.host.selection();
+      this.lastPickKind = sel[sel.length - 1]?.kind ?? "";
+    } else if (!b.about.startsWith("tool:")) this.lastPick = "";
+    else if (this.lastPick && this.lastPickKind) {
+      // Shapes or edges added or taken away in the tool (a tap, All shapes): the count it starts with says so. (It
+      // kept the count the tool was opened with: 2 shapes over an extrude of 3.)
+      const n = this.host.selection().filter((x) => x.kind === this.lastPickKind).length;
+      if (n) this.lastPick = `${n} ${pickNoun(this.lastPickKind, n)}`;
+    }
     // (Not before Edit Freeform: it picks for itself, and says how many points in its own name - "1 edge" there was
     // the pick it was opened from, read as all it had picked.)
     const lead: Word[] = b.about.startsWith("tool:") && this.lastPick && !b.about.startsWith("tool:Freeform") ? [{ key: "s-was", kind: "subject", label: this.lastPick, quiet: true }] : [];
@@ -1641,4 +1652,10 @@ export class Sentence {
       thread: this.thread.classList.contains("on"),
     };
   }
+}
+
+/** What a pick of n things of one kind is called (as the pick's own word says it). */
+function pickNoun(kind: string, n: number): string {
+  const base = ({ face: "face", edge: "edge", vertex: "corner", body: "body", profile: "shape", curve: "line", point: "point", image: "image", plane: "plane", axis: "axis", origin: "origin" } as Record<string, string>)[kind] ?? "item";
+  return n === 1 ? base : base === "body" ? "bodies" : base === "axis" ? "axes" : `${base}s`;
 }
