@@ -1155,7 +1155,11 @@ export class UI {
       back.append(box);
       back.addEventListener("pointerdown", (e) => e.target === back && close(null));
       document.body.append(back);
-      (inputs.find((i) => !(i instanceof HTMLInputElement)) ?? ok).focus();
+      const first = inputs.find((i) => !(i instanceof HTMLInputElement));
+      (first ?? ok).focus();
+      // (The name ready to type over with a mouse; the caret after it on a phone. It sat before the name: Clip typed
+      // over Body 1 gave ClipBody 1.)
+      if (first) selectAll(first);
     });
   }
 
