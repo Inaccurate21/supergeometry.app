@@ -442,8 +442,10 @@ sketch. A sketch stays in view until every region of it is used.
   Or by **lines of a sketch**: tap *Split with sketch lines*, then the lines.
   Each is carried straight through the body, square to its sketch, so the
   sketch can be on any plane above or beside the body. A straight line drawn
-  short is carried on to the body's edges; arcs and curves cut as far as
-  they are drawn; a closed shape cuts its inside out.
+  short is carried on to the body's edges, except at an end that starts on
+  another of the lines picked (the stem of a T, or a corner drawn in two
+  sketches); arcs and curves cut as far as they are drawn; a closed shape
+  cuts its inside out.
 - **Project as Edge** (Construct) - a sketch's shapes drawn onto the faces
   of a body seen from the sketch; the faces are split there, also where the
   shape hangs past the body (round a bar, for one). The new patch can then

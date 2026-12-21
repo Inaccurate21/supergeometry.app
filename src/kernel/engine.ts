@@ -4131,7 +4131,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         const planes = [...(f.noPlane ? [] : [f.plane]), ...(f.planes ?? [])];
         // (A whole pattern of tools stays whole when its count changes: see bodyList.)
         const tools = (f.tools?.length ? bodyList(f.tools, bodies, "tools", f.whole) : []).filter((t) => t !== f.body).map((t) => need(bodies, t));
-        const walls = lineWalls(f.lines ?? [], ctx, body);
+        const walls = lineWalls(f.lines ?? [], ctx, body, genOf(f) >= 7);
         if (!planes.length && !tools.length && !walls.length) throw new Error("Pick a plane, sketch lines or a body to split it with");
         const pieces = splitAll(body, planes, [...tools, ...walls]);
         // (Lines alone: said what they must do. A line that stops inside the body, or an arc that does, cuts nothing off.)
@@ -9984,12 +9984,15 @@ function splitAll(body: Shape3D, planes: PlaneDef[], tools: Shape3D[]): Shape3D[
  * Sketch lines as walls to cut a body with: each carried both ways along its sketch's normal, past the body. A straight
  * line's end that no other of the lines starts from is carried on past the body too.
  */
-function lineWalls(paths: PathRef[], ctx: Ctx, body: Shape3D): Shape3D[] {
+function lineWalls(paths: PathRef[], ctx: Ctx, body: Shape3D, touching = false): Shape3D[] {
   const oc = getOC();
   const bb = body.boundingBox;
   const mid = bb.center as Vec3;
   const D = Math.hypot(bb.width, bb.height, bb.depth);
+  const tol = Math.max(1e-6, D * 1e-7);
   const walls: Shape3D[] = [];
+  // Every line picked, of every sketch, with the way its sketch faces.
+  const sets: { n: Vec3; edges: Edge[] }[] = [];
   for (const p of paths) {
     if (p.kind !== "sketch" || !p.entities.length) continue;
     const sketch = ctx.sketches.get(p.sketch);
@@ -10008,9 +10011,25 @@ function lineWalls(paths: PathRef[], ctx: Ctx, body: Shape3D): Shape3D[] {
       }
       return entitiesWire(sketch.entities, [id], sketch.plane).edges;
     });
+    sets.push({ n, edges });
+  }
+  // `touching`, in steps made from now on: an end is not carried on where it is on another line picked, anywhere
+  // along it, of any of the sketches. (Only where it met another's end in the same sketch: the stem of a T, or the
+  // second leg of a corner drawn in another sketch, ran on through the rest and cut off a piece too many.)
+  const onLine = (q: Vec3, e: Edge) => {
+    const at = makeVertex(q);
+    const ds = new oc.BRepExtrema_DistShapeShape(at.wrapped, e.wrapped);
+    try {
+      return ds.IsDone() && ds.Value() < tol;
+    } finally {
+      ds.delete();
+      at.delete();
+    }
+  };
+  for (const [s, { n, edges }] of sets.entries()) {
     const ends = edges.map((e) => [e.pointAt(0).toTuple() as Vec3, e.pointAt(1).toTuple() as Vec3]);
-    const tol = Math.max(1e-6, D * 1e-7);
-    const joined = (q: Vec3, but: number) => ends.some((pair, k) => k !== but && pair.some((r) => dist(q, r) < tol));
+    const joined = (q: Vec3, but: number) =>
+      touching ? sets.some((o, t) => o.edges.some((g, k) => !(t === s && k === but) && onLine(q, g))) : ends.some((pair, k) => k !== but && pair.some((r) => dist(q, r) < tol));
     edges.forEach((e, i) => {
       let line: Edge = e;
       const [a, b] = ends[i];
