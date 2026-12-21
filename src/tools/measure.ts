@@ -641,6 +641,13 @@ export class Measurer {
         rows.push({ name: f.round.hole ? "Diameter · hole" : "Diameter", value: `Ø ${lenText(2 * r)}`, at: across?.mid ?? f.center, ...(across ? { a: across.a, b: across.b } : {}) });
         rows.push({ name: "Radius", value: `R ${lenText(r)}`, at: across?.b ?? f.center, ...(across ? { a: across.mid, b: across.b } : {}) });
       }
+      // A ball, a cone or a ring face (a round on a round edge): its radius, as its edge shows it. (Only the area showed.)
+      const k = f.bend;
+      if (k?.kind === "sphere" || k?.kind === "torus") rows.push({ name: "Radius", value: `R ${lenText(k.r)}`, at: f.center });
+      if (k?.kind === "cone" && k.r2 !== undefined && k.half !== undefined) {
+        rows.push({ name: "Radius · small end", value: `R ${lenText(k.r)}`, at: f.center }, { name: "Radius · big end", value: `R ${lenText(k.r2)}`, at: f.center });
+        rows.push({ name: "Half angle", value: `${trim((k.half * 180) / Math.PI, 2)}°`, at: f.center });
+      }
       rows.push(...this.placeRows(f.center, "Centre"));
       return { what: `Face picked · ${niceType(f.type)}`, rows, anchor: f.center, points: () => facePoints(b, s.face), pieces: () => trianglesOf(b, g?.start ?? 0, g?.count ?? 0), dir: f.plane ? f.normal : undefined };
     }
