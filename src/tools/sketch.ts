@@ -759,6 +759,10 @@ export class SketchTool implements Tool {
   }
 
   exit(): void {
+    // (A shape taken apart only by a pick: whole again.)
+    this.selected.clear();
+    this.selPts = [];
+    this.settleSides();
     this.moveDlg?.remove();
     this.moveDlg = null;
     // The bodies as they were outside the sketch.
@@ -7526,6 +7530,36 @@ export class SketchTool implements Tool {
 
   /** The rectangle or polygon last taken apart by a tap on its side, and the lines it became. */
   private sidesOf: { from: string; lines: string[] } | null = null;
+  /** The sides of shapes taken apart on screen only (see pickSide), and those shapes' ids. */
+  private liveSides = new Set<string>();
+  private liveSidesFrom = new Set<string>();
+
+  /**
+   * Shapes taken apart by a pick and since let go of with nothing done to them: whole again (no step). Taken apart
+   * for good (a step was made with them), or put back by an undo or a drag broken off: nothing more to watch - the
+   * pick, if its side is gone, is the whole shape.
+   */
+  private settleSides(): void {
+    if (!this.liveSides.size) return;
+    const store = this.app.store;
+    const have = new Set(this.entities.map((e) => e.id));
+    const back = [...this.liveSidesFrom].filter((id) => have.has(id));
+    if (!store.beforeLive || [...this.liveSides].every((id) => !have.has(id))) {
+      // (Put back: the sides picked are the shape again.)
+      if (back.length && [...this.selected].some((id) => this.liveSides.has(id))) {
+        for (const id of [...this.selected]) if (this.liveSides.has(id)) this.selected.delete(id);
+        for (const id of back) this.selected.add(id);
+      }
+      this.liveSides.clear();
+      this.liveSidesFrom.clear();
+      return;
+    }
+    if ([...this.selected].some((id) => this.liveSides.has(id)) || this.selPts.some((r) => this.liveSides.has(r.e))) return;
+    this.liveSides.clear();
+    this.liveSidesFrom.clear();
+    this.sidesOf = null;
+    store.cancelLive();
+  }
 
   /**
    * A tap on one side of a rectangle or polygon (Select): the shape becomes its sides, joined at the corners (a
@@ -7539,9 +7573,18 @@ export class SketchTool implements Tool {
     if (!out) return null;
     const side = nearestLine(out.lines, uv);
     if (!side) return null;
-    this.opLabel = e.kind === "rect" ? "Rectangle to lines" : "Polygon to lines";
-    this.commit(this.entities.flatMap((x) => (x.id === id ? out.lines : [x])), out.constraints);
+    // Picking changes nothing in the sketch: the shape is taken apart only on screen (a live change, no step), and
+    // it is a step only with what is then done to its sides (dragged, deleted, sized: one step from the shape as it
+    // was). Let go of with nothing done, it is the rectangle or polygon again.
+    const next = this.entities.flatMap((x) => (x.id === id ? out.lines : [x]));
+    const sid = this.sketchId;
+    this.app.store.transient((doc) => {
+      const f = doc.features.find((x) => x.id === sid);
+      if (f?.type === "sketch") (f.entities = next), (f.constraints = out.constraints);
+    });
     this.sidesOf = { from: id, lines: out.lines.map((l) => l.id) };
+    for (const l of out.lines) this.liveSides.add(l.id);
+    this.liveSidesFrom.add(id);
     return side;
   }
 
@@ -8376,6 +8419,7 @@ export class SketchTool implements Tool {
   }
 
   private showSelection(): void {
+    this.settleSides();
     // (The body edges an offset is being made from stay lit with whatever is picked: the sketch draws its picks again
     // whenever it is rebuilt, and they went out the moment the edge's guide came in.)
     if (!this.sketchId) return void (this.offsetLit.length && this.app.setSelection(this.offsetLit));

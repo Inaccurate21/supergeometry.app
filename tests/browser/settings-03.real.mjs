@@ -1447,6 +1447,64 @@ await item(140, "Sterowanie › Prostokąty i wielokąty jako linie: wł. – cz
   return `on: a rectangle drawn is ${on.kinds.length} curves (${on.kinds.join(", ")}); off, after a reload still off: one ${off.kinds[0]}; on again`;
 });
 
+await item(151, "Sterowanie › Prostokąty i wielokąty jako linie: zaznaczenie boku nie zmienia szkicu (poz. 133 kolejki 2)", async () => {
+  await desk();
+  // (A rectangle that is one shape: drawn with the setting off; then on again, and one of its sides picked.)
+  await settingsOn("Sterowanie");
+  await click(P(), row("Prostokąty i wielokąty jako linie"));
+  await closeSettings();
+  await calm();
+  const w = (re) => P().locator("button.sn-word:visible", { hasText: re }).first();
+  await click(P(), w(/^\s*Szkic/));
+  await sleep(500);
+  const xy = P().locator("button.sn-word:visible", { hasText: /^\s*XY\s*$/ }).first();
+  if (await xy.count()) await click(P(), xy);
+  await sleep(1300);
+  await click(P(), w(/^\s*Rysuj/));
+  await sleep(300);
+  await click(P(), w(/^\s*Prostokąt/));
+  await sleep(300);
+  for (const [x, y] of [[-30, -20], [30, 20]]) {
+    const q = await w2s(x, y, 0);
+    await clickAt(P(), q.x, q.y);
+    await sleep(300);
+  }
+  await sleep(400);
+  await settingsOn("Sterowanie");
+  await click(P(), row("Prostokąty i wielokąty jako linie"));
+  await closeSettings();
+  const ents = () => P().evaluate(() => (window.sg.app.tool?.sketch?.entities ?? []).map((e) => ({ kind: e.kind, center: e.center, w: e.w, h: e.h })));
+  // (How many steps Undo can take back.)
+  const undos = () => P().evaluate(() => window.sg.app.store.undoStack.length);
+  const kinds = async () => (await ents()).map((e) => e.kind).sort().join(", ");
+  const [r] = await ents();
+  check(r?.kind === "rect", `drawn: ${await kinds()}`);
+  // (A point of its top side, near the middle of the screen.)
+  const side = await w2s(r.center[0] + r.w / 4, r.center[1] + r.h / 2, 0);
+  const s0 = await undos();
+  await clickAt(P(), side.x, side.y);
+  await sleep(500);
+  const picked = await kinds();
+  const s1 = await undos();
+  await P().keyboard.press("Escape");
+  await sleep(500);
+  const after = await kinds();
+  const s2 = await undos();
+  // (Picked again and deleted: now the sketch changes - one step, and Undo gives the rectangle back.)
+  await clickAt(P(), side.x, side.y);
+  await sleep(500);
+  await P().keyboard.press("Delete");
+  await sleep(600);
+  const deleted = await kinds();
+  const s3 = await undos();
+  await P().keyboard.press("Control+z");
+  await sleep(700);
+  const undone = await kinds();
+  check(s1 === s0 && s2 === s0 && after === "rect", `a side picked: ${picked}, steps ${s0} → ${s1}; let go of: ${after}, steps ${s2}`);
+  check(deleted === "line, line, line" && s3 === s0 + 1 && undone === "rect", `deleted: ${deleted}, steps ${s3}; undone: ${undone}`);
+  return `a rectangle; a side picked: no step to undo (${s0} → ${s1}), let go of: still a rectangle; picked and deleted: ${deleted}, one step; Undo: ${undone}`;
+});
+
 // =============================================================================================== Projekt
 /** What File › Open's window lists (its words). */
 async function listed() {
