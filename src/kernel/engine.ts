@@ -75,7 +75,7 @@ import { loftInLine } from "./loftAlign";
 import { hasCurveOn, hasPointEdgeIn, mendFlatFaces, plainCopies, shapesMended } from "./health";
 import { edgesAlong, seamsAway, smoothRun } from "./seam";
 import { railLoft } from "./loftRails";
-import { edgeOrigins, edgeSteps, faceAliases, faceMoves, faceOrigins, faceSteps, inheritTags, movedTags, oldEdgeSteps, sameSteps, seamEdges, setOrigins, tagBody, type OriginOf } from "./provenance";
+import { edgeOrigins, edgeSteps, faceAliases, faceMoves, faceOrigins, faceSteps, inheritTags, movedTags, oldAnswers, oldEdgeSteps, sameSteps, seamEdges, setOrigins, tagBody, type OriginOf } from "./provenance";
 import { arrangement, closestOnEntity, onPlane, regionRef, type Region } from "../sketch/regions";
 import { isLoop, LOOP, loopKeyLines, loopParent, loopPlanes } from "../sketch/loopPlanes";
 import { isKernelError, kernelRefusal, kernelWords, letGo, seen } from "./kernelErrors";
@@ -156,6 +156,8 @@ interface Reads {
   /** Kinds it looked through all of (any change among them is a change for it). */
   all: Set<keyof Ctx>;
   written: Set<string>;
+  /** The box round every body it went by (Through all's length): lowest x, y, z, then highest. */
+  box?: number[];
 }
 let reading: Reads | null = null;
 const KINDS = ["bodies", "sketches", "planes", "axes", "freeforms", "sweeps", "links", "made", "repeats"] as const;
@@ -265,6 +267,11 @@ interface CacheEntry {
    */
   thread?: ThreadCut;
   scaled?: Set<string>;
+  /**
+   * Its bodies' new faces as named after the step of another body there ("": none) for projects saved so (see
+   * tagBody), by its body and the face's surface. `own`: the bodies it names.
+   */
+  oldNames?: { own: string[]; pairs: [string, string, string][] };
 }
 
 const meshCache = new WeakMap<Shape3D, BodyMesh>();
@@ -458,6 +465,26 @@ export async function withFreshKernel<T>(reload: () => Promise<void>, work: () =
   }
 }
 
+/** The box round the bodies (see Reads.box), each body's box by `boundsOf`. */
+function bodiesBox(bodies: Map<string, Shape3D>, boundsOf: (s: Shape3D) => number[][]): number[] {
+  const out = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+  for (const [, s] of rawEntries(bodies)) {
+    const [a, b] = boundsOf(s);
+    for (let k = 0; k < 3; k++) {
+      out[k] = Math.min(out[k], a[k]);
+      out[k + 3] = Math.max(out[k + 3], b[k]);
+    }
+  }
+  return out;
+}
+/** Each body's box as reachOf took it, kept by body (a body's box is asked again whenever a step is put back). */
+const boxKept = new WeakMap<Shape3D, number[][]>();
+function keptBounds(s: Shape3D): number[][] {
+  let b = boxKept.get(s);
+  if (!b) boxKept.set(s, (b = s.boundingBox.bounds));
+  return b;
+}
+
 /** Is a step as it was last rebuilt, and everything it read of the model then still what is there now? */
 function unchangedFor(was: CacheEntry, json: string, ctx: Ctx, off: string): boolean {
   if (was.json !== json || !was.reads || !was.delta || !was.input) return false;
@@ -473,6 +500,19 @@ function unchangedFor(was: CacheEntry, json: string, ctx: Ctx, off: string): boo
   for (const kind of was.reads.all) {
     const [a, b] = [rawEntries(ctx[kind] as Map<string, unknown>), was.input[kind] as Map<string, unknown>];
     if (a.length !== rawEntries(b).length || a.some(([k, v]) => rawGet(b, k) !== v || !rawHas(b, k))) return false;
+  }
+  if (was.reads.box) {
+    const box = bodiesBox(ctx.bodies, keptBounds);
+    if (box.some((x, k) => x !== was.reads!.box![k])) return false;
+  }
+  // (Those names come from the other bodies as they are now.)
+  if (was.oldNames) {
+    const own = new Set(was.oldNames.own);
+    const now = new Map<string, Map<string, string>>();
+    for (const [id, key, name] of was.oldNames.pairs) {
+      if (!now.has(id)) now.set(id, oldAnswers(rawEntries(ctx.bodies).filter(([k]) => !own.has(k) && k !== id).map(([, v]) => v)));
+      if ((now.get(id)!.get(key) ?? "") !== name) return false;
+    }
   }
   return true;
 }
@@ -1446,6 +1486,8 @@ async function run(features: Feature[], saved = false) {
           if (wrong) throw new Error(wrong);
           reading = reads;
           const touched = touchedBodies(f, ctx);
+          // (The bodies it names are read; the others it may run into are only copied here.)
+          const own = new Set(touchedBodies(f, ctx, false));
           // An edit works on copies of the bodies it may touch: OpenCascade is
           // allowed to adjust the shapes it is given, and the earlier steps'
           // results (kept in the cache) must never change - not even when this
@@ -1453,8 +1495,8 @@ async function run(features: Feature[], saved = false) {
           const copies = new Map<string, Shape3D>();
           if (GUARDED.has(f.type)) {
             for (const id of touched) {
-              const b = out.bodies.get(id);
-              if (!b || out.freeforms.has(id)) continue;
+              const b = own.has(id) ? out.bodies.get(id) : rawGet(out.bodies, id);
+              if (!b || (own.has(id) ? out.freeforms.has(id) : rawHas(out.freeforms, id))) continue;
               // (Faces moved as one piece, the body already taken apart for them: it is only read - a drag's every
               // step made a copy of the whole body.)
               if (f.type === "moveFace" && f.faces?.length && groupPartsKept.get(b)?.key === JSON.stringify(f.faces)) continue;
@@ -1592,7 +1634,10 @@ async function run(features: Feature[], saved = false) {
           const others = touched.filter((id) => !named.includes(id)).map((id) => ctx.bodies.get(id)!);
           for (const [id, body] of out.bodies) {
             const was = ctx.bodies.get(id);
-            if (body !== was) tagBody(body, f.id, was ? [was, ...from] : from, was ? others.filter((o) => o !== was) : others);
+            if (body === was) continue;
+            const old = tagBody(body, f.id, was ? [was, ...from] : from, was ? others.filter((o) => o !== was) : others);
+            // (Faces named after other bodies' steps as well, for projects saved so: this step goes by those names too.)
+            if (runsInto(f)) (entry.oldNames ??= { own: [...new Set(named)], pairs: [] }).pairs.push(...old.map(([k, a]): [string, string, string] => [id, k, a]));
           }
           // Linked bodies: the others of a changed one's group follow it. (Any change among the links is a change
           // for this step: it is built again then.)
@@ -1834,7 +1879,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // How far: the distance, or far enough to come out of everything (the way the distance's sign says, or towards the target).
       let distance = f.distance;
       // (Its body switched off or not built: said so. It said there were no bodies yet, and to set a Distance.)
-      if (ext === "through" && !ctx.bodies.size) throw f.target ? bodyGone([f.target]) : new Error("Through all goes through the bodies there are - there are none yet: set a Distance");
+      if (ext === "through" && !rawEntries(ctx.bodies).length && (reading?.all.add("bodies"), true)) throw f.target ? bodyGone([f.target]) : new Error("Through all goes through the bodies there are - there are none yet: set a Distance");
       if (ext !== "distance") {
         const src = startFaces();
         const reach = reachOf(ctx, src.map((s) => s.face as unknown as Shape3D), upTo?.shape);
@@ -9836,9 +9881,14 @@ function extrudeTarget(to: { face?: FaceRef; plane?: PlaneDef }, ctx: Ctx): { sh
 
 /** Far enough to come out of every body, the shapes and the target: twice everything's span. */
 function reachOf(ctx: Ctx, shapes: Shape3D[], extra?: Shape3D): number {
-  const lo: Vec3 = [Infinity, Infinity, Infinity];
-  const hi: Vec3 = [-Infinity, -Infinity, -Infinity];
-  for (const s of [...ctx.bodies.values(), ...shapes, ...(extra ? [extra] : [])]) {
+  // (What it goes by of the bodies is only the box round them all: a step whose length comes from here is not built
+  // again when a body changes inside that box. Read as every body, a change to the first part of a project of many
+  // rebuilt every Through all cut in the parts after it, and all that was built on them.)
+  const all = bodiesBox(ctx.bodies, (s) => s.boundingBox.bounds);
+  if (reading) reading.box = all;
+  const lo: Vec3 = [all[0], all[1], all[2]];
+  const hi: Vec3 = [all[3], all[4], all[5]];
+  for (const s of [...shapes, ...(extra ? [extra] : [])]) {
     const [a, b] = s.boundingBox.bounds;
     for (let k = 0; k < 3; k++) {
       lo[k] = Math.min(lo[k], a[k]);
@@ -11487,9 +11537,17 @@ function touchedBodies(f: Feature, ctx: Ctx, all = true): string[] {
     if (typeof v === "string" && (key === "body" || key === "bodies" || key === "target" || key === "tools")) named.add(v);
   };
   walk(f);
+  const mine = [...named].filter((id) => ctx.bodies.has(id));
+  // (The others only as the bodies it may run into: whether it does is read by what looks for them. Listed through the
+  // noted map, every step of every other part counted as having read every body there was, and was built again when
+  // anything before it changed - in a project of many parts, a change to the first part rebuilt nearly all of them.)
+  if (all && runsInto(f)) for (const [id] of rawEntries(ctx.bodies)) if (!named.has(id)) mine.push(id);
+  return mine;
+}
+/** A solid made from a sketch or face that joins or cuts whatever it runs into (not one made as a new body). */
+function runsInto(f: Feature): boolean {
   const mode = (f as { mode?: string }).mode;
-  if (all && (f.type === "extrude" || f.type === "revolve" || f.type === "sweep" || f.type === "loft") && mode && mode !== "new") for (const id of ctx.bodies.keys()) named.add(id);
-  return [...named].filter((id) => ctx.bodies.has(id));
+  return (f.type === "extrude" || f.type === "revolve" || f.type === "sweep" || f.type === "loft") && !!mode && mode !== "new";
 }
 
 /** Does a flat shape in a plane through the axis reach both sides of it? */
@@ -12512,7 +12570,9 @@ export function wholeOf(ids: string[], there: Set<string>): string[] {
 function bodyList(ids: string[], bodies: Bodies, what: "tools" | "bodies", given?: string[]): string[] {
   const out: string[] = [];
   // (Only patterns whose original it still names: picks changed by hand since are bodies one by one.)
-  const whole = new Set((Array.isArray(given) ? given : wholeOf(ids, new Set(bodies.keys()))).filter((p) => ids.includes(p.slice(p.indexOf(":") + 1))));
+  // (Bodies looked through only when it names a copy: a move of one plain body went by every body there was, and was
+  // built again whenever any of them changed.)
+  const whole = new Set((Array.isArray(given) ? given : ids.some((id) => copyOf(id)) ? wholeOf(ids, new Set(bodies.keys())) : []).filter((p) => ids.includes(p.slice(p.indexOf(":") + 1))));
   // Copies of copies too (a row of holes, then mirrored: the mirror's copies of the row's copies).
   const add = (id: string) => {
     if (out.includes(id)) return;

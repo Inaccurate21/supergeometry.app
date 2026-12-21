@@ -71,6 +71,52 @@ function told(r: any): string {
   return [...bodies.sort(), ...r.errors.map((e: any) => `${e.featureId}: ${e.message}`).sort(), ...(r.notes ?? []).map((e: any) => `note ${e.featureId}: ${e.message}`).sort()].join("\n");
 }
 
+// A project of two parts side by side, the second drawn on the floor in Auto (a body of its own): a change to the
+// first part leaves the second as it was, not built again. Its faces that lie on a face of the first part's surface
+// (its top as high as the first's) are named after that part too, for projects saved so: when the first part's
+// height changes they are not any more, and the second part is built again for that.
+{
+  const { block: kBlock, sketch: kSketch, rect: kRect, extrude: kExtrude, XY: kXY } = await import("./kit");
+  const two = (h: number): Feature[] => {
+    const s = kSketch("b-s", kXY(), [kRect("b-r", 60, 0, 80, 20)]);
+    return [...kBlock("a", 40, 20, h), s, kExtrude("b", s, 10, "auto", { byDirection: true }), { id: "b-round", name: "b-round", type: "fillet", edges: [{ body: "b", mid: [70, 0, 10], dir: [1, 0, 0], length: 20 }], radius: 2 } as unknown as Feature];
+  };
+  const faces = (r: any) => JSON.stringify(r.bodies.map((b: any) => [b.id, b.faces.map((f: any) => [f.step, f.was ?? null])]));
+  for (const [from, to] of [[8, 9], [10, 12], [12, 10]]) {
+    await fresh();
+    await regenerate(two(from), true);
+    const quick: any = await regenerate(two(to), true);
+    const again = rebuildStats.reused;
+    const a = told(quick) + faces(quick);
+    resetKernel();
+    const full: any = await regenerate(two(to), true);
+    const b = told(full) + faces(full);
+    const shared = from === 10 || to === 10;
+    check(`two parts, the first one's height ${from} -> ${to}: the same as from nothing${shared ? "" : ", the second part not built again"}`, a === b && (shared || again === 3), `${again} put back`);
+  }
+}
+
+// The second part a plate with a hole cut Through all and then moved: a change to the first part inside the box round
+// both parts leaves the cut and the move as they were; one that makes that box bigger builds the cut again (its
+// length comes from the box), the same as from nothing.
+{
+  const { block: kBlock, sketch: kSketch, circle: kCircle, extrude: kExtrude, XY: kXY } = await import("./kit");
+  const two = (h: number): Feature[] => {
+    const s = kSketch("h-s", kXY(4), [kCircle("h-c", 70, 10, 3)]);
+    return [...kBlock("a", 40, 20, h), ...kBlock("b", 20, 20, 40, [60, 0, 0]), s, kExtrude("h", s, 1, "cut", { target: "b", extent: "through", symmetric: true }), { id: "mv", name: "mv", type: "transform", bodies: ["b"], copy: false, op: { kind: "move", translate: [0, 30, 0] } } as unknown as Feature];
+  };
+  for (const [from, to, kept] of [[8, 9, 5], [8, 50, 3]]) {
+    await fresh();
+    await regenerate(two(from), true);
+    const quick: any = await regenerate(two(to), true);
+    const again = rebuildStats.reused;
+    const a = told(quick);
+    resetKernel();
+    const b = told(await regenerate(two(to), true));
+    check(`a block cut Through all, the other part's height ${from} -> ${to}: the same as from nothing, ${kept} of its steps put back`, a === b && again === kept && /b \d/.test(a), `${again} put back\n${a}\n${b}`);
+  }
+}
+
 const fixtures = process.argv[2] ? [process.argv[2]] : ["lamp-hand", "desklamp-hand", "valve", "fan-hand"];
 const EVERY = Number(process.argv[3] ?? 7);
 // Run as several at once (TEST_PART=2/4): every fourth of the changed steps, from the second.
