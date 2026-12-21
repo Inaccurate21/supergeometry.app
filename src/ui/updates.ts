@@ -41,6 +41,8 @@ export const UPDATES: Update[] = [
       "3MF files that keep their model outside the usual folder open, and slicer projects carrying extra STEP files bring in their own model.",
       "glTF meshes with corners given in sparse form come in at their true shape.",
       "A STEP file cut off part way is refused with a plain message, and an empty STL file says it has no triangles.",
+      "Ctrl+1 to 7 show the standard views on a French keyboard too.",
+      "A long sitting no longer slowly fills the page's memory: picking things and rebuilding the model let go of what they replaced.",
     ],
   },
   {
