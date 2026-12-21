@@ -175,6 +175,9 @@ const get = <K extends SketchEntity["kind"]>(es: SketchEntity[], id: string) => 
   old.variables[0].expr = "15 mm";
   resolveDoc(old);
   check("a step saved before: solved as it was then (its rx moves)", !near(get<"ellipse">((old.features[0] as SketchFeature).entities, "a").rx, 30));
+  doc.variables[0].expr = "5 mm";
+  problems = resolveDoc(doc);
+  check("its ry made 5: the copy can't follow, said as a bend tighter than its distance (the shape is far bigger than 3)", problems.some((p) => /bends tighter than the copy's distance/.test(p)) && !problems.some((p) => /smaller than/.test(p)), problems.join());
 }
 console.log(failed ? `${failed} failed` : "all passed");
 process.exit(failed ? 1 : 0);

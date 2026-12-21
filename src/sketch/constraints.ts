@@ -1951,6 +1951,21 @@ export function collapsedCopies(entities: SketchEntity[], constraints: SketchCon
   return out;
 }
 
+/**
+ * Whether the offset copies that can't follow (see collapsedCopies) are held back by a bend, not by the shape's size:
+ * an ellipse or a spline that bends somewhere tighter than the copy's distance in has no curve that far inside it,
+ * though it is far bigger than the distance.
+ */
+export function collapsedByBend(entities: SketchEntity[], constraints: SketchConstraint[]): boolean {
+  const m = new Map(entities.map((e) => [e.id, e]));
+  const gone = new Set(collapsedCopies(entities, constraints));
+  return constraints.some((c) => {
+    if (c.type !== "follow" || c.how?.offset === undefined || c.how.mirror || !gone.has(c.curves?.[1] ?? "")) return false;
+    const o = m.get(c.curves![0]);
+    return o?.kind === "spline" || (o?.kind === "ellipse" && Math.abs(o.rx - o.ry) > 1e-9 * Math.max(o.rx, o.ry));
+  });
+}
+
 export function constraintError(entities: SketchEntity[], constraints: SketchConstraint[]): number {
   const m = new Map(entities.map((e) => [e.id, e]));
   const get = (id: string) => m.get(id);

@@ -5,7 +5,7 @@ import { transformEntity } from "../sketch/edit";
 import { dot, toPlane, toWorld } from "../geom";
 import { applyRepeats } from "../sketch/repeat";
 import { refill } from "../sketch/fill";
-import { collapsedCopies, sizeFromHeldCorner, solveFine } from "../sketch/constraints";
+import { collapsedByBend, collapsedCopies, sizeFromHeldCorner, solveFine } from "../sketch/constraints";
 import { evaluate, setUnits, setVariables } from "../units";
 import { genOf } from "./types";
 import type { Feature, ProjectDoc, SketchEntity } from "./types";
@@ -119,7 +119,13 @@ export function resolveDoc(doc: ProjectDoc): string[] {
       if (!r.ok) problems.push(`${f.name}: ${copyGone() ? "an offset copy would come to nothing, the shape as small as the copy's distance from it, so the sketch stays as it was - make the shape bigger or delete the copy" : "constraints can't all be met"}`);
       else if (!sameNumbers(f.entities, r.entities, 1e-9)) f.entities = r.entities;
       // (An offset copy whose shape a variable made smaller than its distance stayed as it was without a word.)
-      if (r.ok && collapsedCopies(r.entities, f.constraints).length) problems.push(`${f.name}: an offset copy can't follow its shape, now smaller than the copy's distance from it, so the copy stays as it was - make the shape bigger or delete the copy`);
+      // (An ellipse or a spline that bends tighter than the distance somewhere: said as that, not as a shape too small.)
+      if (r.ok && collapsedCopies(r.entities, f.constraints).length)
+        problems.push(
+          collapsedByBend(r.entities, f.constraints)
+            ? `${f.name}: an offset copy can't follow its shape, which now bends tighter than the copy's distance from it, so the copy stays as it was - make the bend wider or the distance smaller, or delete the copy`
+            : `${f.name}: an offset copy can't follow its shape, now smaller than the copy's distance from it, so the copy stays as it was - make the shape bigger or delete the copy`,
+        );
     }
     // Fill patterns follow their shapes, here too: a shape that changed size by a variable or a dimension has its
     // pattern made again (it was only made again when the sketch was changed in the sketch tool).

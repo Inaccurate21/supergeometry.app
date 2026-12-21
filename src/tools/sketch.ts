@@ -6,7 +6,7 @@ import { Box3, BufferGeometry, DoubleSide, Line, LineBasicMaterial, LineDashedMa
 import type { EdgeLink, EdgeRef, ExtrudeSource, FaceRef, Feature, OutlineOffset, PlaneDef, PointRef, SketchConstraint, SketchEntity, SketchFeature, SketchFill, SketchRedo, SketchRef, SketchRepeat, SketchText, Vec2, Vec3 } from "../doc/types";
 import { genOf } from "../doc/types";
 import { add as add3, dot, GROUND, niceStep as niceStepOf, originOnPlane, patternSpacing, planeY, roundSig, scale as scale3, startSize, sub as sub3, toPlane, toWorld } from "../geom";
-import { addForUser, addStrict, collapsedCopies, constraintError, constraintName, copiedConstraints, cornersRenamed, LINKED, lockedCentres, pointOf, pointsOf, refsOf, lengthFromHeldEnd, setValueStrict, sizeFromHeldCorner, sizeStrict, sizeOf as sizeOfFn, solve, swapLineEnds, touchingEnds } from "../sketch/constraints";
+import { addForUser, addStrict, collapsedByBend, collapsedCopies, constraintError, constraintName, copiedConstraints, cornersRenamed, LINKED, lockedCentres, pointOf, pointsOf, refsOf, lengthFromHeldEnd, setValueStrict, sizeFromHeldCorner, sizeStrict, sizeOf as sizeOfFn, solve, swapLineEnds, touchingEnds } from "../sketch/constraints";
 import { isExpression } from "../ui/ui";
 import { caretToEnd, selectAll, textField, type TextField } from "../ui/textField";
 import { nearestSnap } from "../sketch/snapPick";
@@ -1285,7 +1285,9 @@ export class SketchTool implements Tool {
     const was = collapsedCopies(this.entities, this.constraints).length;
     const after = made ?? without();
     if (!after || collapsedCopies(after, this.constraints).length <= was) return false;
-    this.app.ui.toast("That size is too small for the offset copy made from it: there would be nothing left of the copy - type a bigger size, or delete the copy first", "error");
+    // (An ellipse or a spline bent tighter than the copy's distance: said as that, not as a size too small.)
+    if (collapsedByBend(after, this.constraints)) this.app.ui.toast("That size bends the shape tighter than the offset copy's distance from it, so the copy can't follow - type another size, or delete the copy first", "error");
+    else this.app.ui.toast("That size is too small for the offset copy made from it: there would be nothing left of the copy - type a bigger size, or delete the copy first", "error");
     return true;
   }
 
