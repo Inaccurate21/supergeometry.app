@@ -581,7 +581,7 @@ export class Viewport {
       const cap = new Mesh(this.capPlaneGeo, mats.cap);
       cap.renderOrder = 11 + 3 * i;
       // Each body's cap clears the marks after it: the next body starts afresh.
-      cap.onAfterRender = (r) => r.clearStencil();
+      cap.onAfterRender = clearStencil;
       const eg = new BufferGeometry();
       eg.setAttribute("position", new BufferAttribute(data.edgePositions, 3));
       // (A body's edges: the plain line again. They were drawn thick for a while - a strip per piece, more work for
@@ -2184,6 +2184,14 @@ export function edgeOnFace(e: EdgeInfo, f: FaceInfo): boolean {
     return false;
   }
   return [e.start, e.end, e.mid].every((p) => Math.abs((p[0] - f.center[0]) * f.normal[0] + (p[1] - f.center[1]) * f.normal[1] + (p[2] - f.center[2]) * f.normal[2]) < 1e-5 * (1 + Math.sqrt(f.area)));
+}
+
+/**
+ * A body's cap clears the stencil marks after it. (Made here, once: made inside setBodies it held that call's map of the
+ * bodies before, and through their caps the ones before those - every rebuild kept all the meshes of the ones before.)
+ */
+function clearStencil(r: WebGLRenderer): void {
+  r.clearStencil();
 }
 
 function overlayMat(color: number, opacity: number): MeshBasicMaterial {
