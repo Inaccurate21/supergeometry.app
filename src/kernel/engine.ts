@@ -9364,6 +9364,18 @@ function holePattern(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void
     const tc = applyAffine(m, thread!.c);
     return { tc, ta: norm(sub(applyAffine(m, add(thread!.c, thread!.a)), tc)) };
   };
+  // A thread whose turns were set by its line (see the Thread step's `shift`), in a row of copies: each copy's set by
+  // its own line the same way, so a bolt modelled in a copy goes into it as into the first. (They started where the
+  // first one's did, moved with the copy: a bolt in the second hole of a row ran into its thread all along.) Copies
+  // turned round a centre are as before: cut each where its own line sets it, they had to be threaded one by one,
+  // three times as slow.
+  const turnsAt = (m: Affine): { anchor?: number; trim?: boolean } => {
+    if (thread?.shift === undefined || [m[0] - 1, m[1], m[2], m[4], m[5] - 1, m[6], m[8], m[9], m[10] - 1].some((x) => Math.abs(x) > 1e-12)) return {};
+    const { tc } = axisOf(m);
+    const lead = thread.pitch * (thread.starts ?? 1);
+    const want = thread.t0 + thread.shift - dot(sub(tc, thread.c), thread.a);
+    return { anchor: want - lead * Math.ceil((want - thread.t0) / lead), trim: true };
+  };
   const wallOf = (s: Shape3D, m: Affine) => {
     const { tc, ta } = axisOf(m);
     const walls = s.faces.filter((g) => g.geomType === "CYLINDRE" && ((q) => !!q && q.s < 0 && Math.abs(q.r - thread!.r) < Math.max(1e-6, q.r * 1e-4) && len(cross(norm(q.a), ta)) < 1e-6 && len(cross(sub(q.c, tc), ta)) < Math.max(1e-6, q.r * 1e-5))(cylinderOf(g)));
@@ -9399,7 +9411,7 @@ function holePattern(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void
         // The copy's wall, threaded along the same stretch of its axis as the first (where its turns start round it is
         // left free: on a copy turned round, the first one's start fell on the wall's seam and the cut failed).
         const wall = wallOf(next, m);
-        if (wall) next = threadFace(next, wall, thread.pitch, thread.left, { t0: thread.t0, t1: thread.t1, c: axisOf(m).tc, a: axisOf(m).ta }, undefined, thread.starts ?? 1);
+        if (wall) next = threadFace(next, wall, thread.pitch, thread.left, { t0: thread.t0, t1: thread.t1, c: axisOf(m).tc, a: axisOf(m).ta, ...turnsAt(m) }, undefined, thread.starts ?? 1);
       }
       out = next;
     }
@@ -9421,13 +9433,19 @@ function holePattern(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void
       const plan: ThreadPlan = { under: [], ends: [], rings: [] };
       const used: { phase?: number; cut?: Shape3D } = {};
       const { tc, ta } = axisOf(step(j));
-      const first = threadFace(s, wallOf(s, step(j))!, thread.pitch, thread.left, { t0: thread.t0, t1: thread.t1, c: tc, a: ta }, used, thread.starts ?? 1, plan);
+      const first = threadFace(s, wallOf(s, step(j))!, thread.pitch, thread.left, { t0: thread.t0, t1: thread.t1, c: tc, a: ta, ...turnsAt(step(j)) }, used, thread.starts ?? 1, plan);
       if (!used.cut || hits.length === 1) return used.cut ? first : null;
       const grooves: Shape3D[] = [];
       const rings: Shape3D[] = [];
       for (const k of hits.slice(1)) {
         // (Copy j moved onto copy k: both kinds of pattern step by the same move each time.)
+        // (A thread set by its line, the row running along its axis by a part of a turn: each copy's turns lie
+        // elsewhere on its line than the first one's moved there - threaded one by one, then.)
         const m = step(k - j);
+        if (turnsAt(step(j)).anchor !== undefined) {
+          const up = dot([m[3], m[7], m[11]], thread.a) / (thread.pitch * (thread.starts ?? 1));
+          if (Math.abs(up - Math.round(up)) > 1e-9) return null;
+        }
         const at = (p: Vec3) => applyAffine(m, p);
         // (Asked of the body round this copy only, a box well past the spots: asked of the whole body, with the first
         // hole's thread in it, each spot took 30 ms.)

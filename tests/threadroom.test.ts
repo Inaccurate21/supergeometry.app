@@ -164,4 +164,26 @@ check("two starts, left-hand, clearance 0.2: sound", !r.errors.length && health(
   check("  steps saved before: built as they were", !q.errors.length && overlap(B("bolt"), B("nut")) > 1, `common ${overlap(B("bolt"), B("nut")).toFixed(2)}`);
 }
 
+// A threaded hole in a plate repeated in a row by a hole pattern: a bolt modelled in a copy goes into the copy's
+// thread as into the first. (The copies' turns started where the first one's did, carried along with the copy: the
+// bolt ran into the thread all along, 50 mm3 in common.)
+for (const kind of ["linear"] as const) {
+  const [bx, by] = kind === "linear" ? [20, 0] : [0, 20];
+  const fs: Feature[] = [...block("plate", 60, 60, 8.3, [-10, -30, 3]), ...cylinder("pin", 4.25, 8.3, 0, 0, 3), { ...bore, target: "plate" } as Feature, ...cylinder("bolt", 5, 16.6, bx, by, 0)];
+  const q0 = await after(fs);
+  const at = (body: string, x: number, y: number) => q0.r.bodies.find((b) => b.id === body)!.faces.find((f) => f.type === "CYLINDRE" && Math.hypot(f.center[0] - x, f.center[1] - y) < 1e-3)!;
+  const th = (id: string, body: string, x: number, y: number, gen?: number): Feature => {
+    const f = at(body, x, y);
+    return { id, name: "Thread", type: "thread", face: { body, center: f.center, normal: f.normal, area: f.area }, pitch: 1.5, ...(gen ? { gen } : {}) } as Feature;
+  };
+  const h = at("plate", 0, 0);
+  const pat = { id: "pat", name: "Pattern", type: "transform", bodies: ["plate"], copy: true, hole: { body: "plate", center: h.center, normal: h.normal, area: h.area }, op: kind === "linear" ? { kind: "linear", dir: [1, 0, 0], spacing: 20, count: 3 } : { kind: "circular", axis: { origin: [0, 10, 0], dir: [0, 0, 1] }, count: 4, angle: 360 } } as Feature;
+  let q = await after([...fs, th("tn", "plate", 0, 0), pat, th("tb", "bolt", bx, by)]);
+  let ov = overlap(B("bolt"), B("plate"));
+  check(`a bolt in a copy of a threaded hole, ${kind} pattern: it goes into the copy's thread`, !q.errors.length && ov >= 0 && ov < 1e-3 && health(B("plate")).healthy, `common ${ov.toFixed(3)} ${q.errors.join("; ")}`);
+  q = await after([...fs, th("tn", "plate", 0, 0, 5), { ...pat, gen: 5 } as Feature, th("tb", "bolt", bx, by, 5)]);
+  ov = overlap(B("bolt"), B("plate"));
+  check("  steps saved before: built as they were", !q.errors.length && ov > 1, `common ${ov.toFixed(3)}`);
+}
+
 done();
