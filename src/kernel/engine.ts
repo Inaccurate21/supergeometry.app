@@ -4628,13 +4628,13 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // (Steps of generation 6 on: where the lines seen from the sketch close no patch - a shape drawn wider than a
         // round bar, which said nothing landed - those seen anywhere along them, then all of them, the far side too.)
         const from = src[0].face.center.toTuple() as Vec3;
-        bodies.set(f.body, imprint(body, src.flatMap((s) => s.face.edges), n, seenFrom(body, from, n), genOf(f) >= 6 ? [seenFrom(body, from, n, true), () => true] : []));
+        bodies.set(f.body, imprint(body, src.flatMap((s) => s.face.edges), n, seenFrom(body, from, n), genOf(f) >= 6 ? [seenFrom(body, from, n, true), () => true] : [], genOf(f) >= 7));
         return;
       }
       if (!f.edges?.length || !f.face) throw new Error("Pick the edges, then the face to project them onto");
       const F = resolveFace(body, f.face);
       const curves = f.edges.map((r) => resolveEdge(need(bodies, r.body), r));
-      bodies.set(f.body, imprint(body, curves, F.normalAt(F.center).toTuple() as Vec3, linesOnFace(body, F)));
+      bodies.set(f.body, imprint(body, curves, F.normalAt(F.center).toTuple() as Vec3, linesOnFace(body, F), [], genOf(f) >= 7));
       return;
     }
 

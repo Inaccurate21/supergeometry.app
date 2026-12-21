@@ -27,7 +27,7 @@ function sizeOf(body: Shape3D): { d: number; c: Vec3 } {
  * Nothing else changes: the new edges are there to push, pull, fillet or
  * sketch from.
  */
-export function imprint(body: Shape3D, curves: Edge[], dir: Vec3, keep: (e: Edge) => boolean, wider: ((e: Edge) => boolean)[] = []): Shape3D {
+export function imprint(body: Shape3D, curves: Edge[], dir: Vec3, keep: (e: Edge) => boolean, wider: ((e: Edge) => boolean)[] = [], exact = false): Shape3D {
   const oc = getOC();
   const { d: D, c: mid } = sizeOf(body);
   const n = norm(dir);
@@ -48,6 +48,9 @@ export function imprint(body: Shape3D, curves: Edge[], dir: Vec3, keep: (e: Edge
         v.delete();
       }
     });
+    // (`exact`, in steps made from now on: the lines found fitted closely to the faces. Left rough, a circle drawn onto
+    // a curved lid came out up to 0.2 mm off, its patch the wrong size, and Thicken would not take it.)
+    if (exact) sec.Approximation(true);
     sec.Init1(body.wrapped);
     sec.Init2(makeCompound(walls as never).wrapped);
     sec.Build(progress);
