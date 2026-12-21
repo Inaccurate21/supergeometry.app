@@ -4027,6 +4027,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
               if (isFault(err)) throw err;
               letGo(err);
             }
+            // (A join is all of both: the tolerant join of a hook and its mirror image, their plates one on the other,
+            // came back as the first hook alone - of a volume a join may have - and was kept with no word.)
+            if (f.op === "union" && other && solids(other) && !(spotsIn(other, prev) && spotsIn(other, tool))) other = null;
             // (Two that only touch have nothing to join by: said as that, as it is below.)
             if (f.op === "union" && (!other || !solids(other) || !booleanVolumeOk(op, prev, tool, other, true))) {
               let shared = 0;
@@ -4037,7 +4040,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
                 if (isFault(err)) throw err;
                 letGo(err);
               }
-              if (!(shared > 1e-9 * Math.min(Math.abs(volumeOf(prev)), Math.abs(volumeOf(tool))))) throw new Error(UNION_TOUCH);
+              // (Nothing in common may only be the engine failing at that too: two bodies that plainly overlap - a hook
+              // and its mirror image, their plates one on the other - were said to only touch along a line.)
+              if (!(shared > 1e-9 * Math.min(Math.abs(volumeOf(prev)), Math.abs(volumeOf(tool)))) && !overlapSeen(prev, tool)) throw new Error(UNION_TOUCH);
             }
             if (!other || !solids(other) || !booleanVolumeOk(op, prev, tool, other, true)) throw new Error(f.op === "union" ? UNION_LOST : f.op === "subtract" ? "Subtracting these didn't work out - the geometry engine lost the shape. Try the tools one or two at a time" : COMMON_LOST);
             target = other;
@@ -4094,7 +4099,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         target = first;
         continue;
       }
-      if (genOf(f) >= 3 && !each && !isEmpty(target)) {
+      // (A join that came back empty is held to the same: two bodies that overlap don't join into nothing. It was said
+      // as the result being empty, with nothing to do about it.)
+      if (genOf(f) >= 3 && !each && (!isEmpty(target) || f.op === "union")) {
         const near = (x: Shape3D) => Math.abs(volumes.get(x) ?? quickVolume(x));
         const [v0, v] = [near(first), near(target)];
         const vt = [...shapes.values()].filter((x): x is Shape3D => !!x).map(near);
@@ -7343,6 +7350,38 @@ function insideOf(s: Shape3D, at: Vec3[], any = false): boolean[] {
     }
   }
   return out;
+}
+
+/**
+ * Do these two overlap, as seen at spots just inside `b` (a hair in from points spread over its faces): is one of them
+ * inside `a` too? For when the engine can't say what they have in common. No: none seen (or it can't tell).
+ */
+function overlapSeen(a: Shape3D, b: Shape3D): boolean {
+  try {
+    const hair = sizeOf(b) * 1e-4;
+    const spots = b.faces.flatMap((g) => spotsOn(b, g, 6)).map(({ p, n }) => sub(p, scale(n, hair)));
+    const inB = insideOf(b, spots);
+    const inside = spots.filter((_, k) => inB[k]);
+    return inside.length > 0 && insideOf(a, inside, true).some(Boolean);
+  } catch (err) {
+    if (isFault(err)) throw err;
+    return false;
+  }
+}
+
+/** Is all of `b` inside `r`, as seen at spots just inside `b` (a hair in from points spread over its faces)? (Can't tell: yes.) */
+function spotsIn(r: Shape3D, b: Shape3D): boolean {
+  try {
+    const hair = sizeOf(b) * 1e-4;
+    const spots = b.faces.flatMap((g) => spotsOn(b, g, 6)).map(({ p, n }) => sub(p, scale(n, hair)));
+    const inB = insideOf(b, spots);
+    const inside = spots.filter((_, k) => inB[k]);
+    const inR = insideOf(r, inside);
+    return inR.every(Boolean);
+  } catch (err) {
+    if (isFault(err)) throw err;
+    return true;
+  }
 }
 
 /** Up to `n` points spread over a face (the middles of triangles of its mesh, taken evenly through them), each with the face's outward normal there. */
