@@ -85,6 +85,10 @@ const bytes = async (b: Blob) => new Uint8Array(await b.arrayBuffer());
     console.log((e as Error).message);
   }
   check("a 3MF whose model is outside 3D/, named by its relationships: its 12 triangles", n === 12, n);
+  // A slicer's project with another STEP file among its extra files (a part's source): the 3MF's own model comes in,
+  // not that file.
+  const extra = await read3mf(await bytes(await zip([{ name: "3D/3dmodel.model", data: new TextEncoder().encode(one) }, { name: "Auxiliaries/Other Files/bracket.step", data: new TextEncoder().encode("ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n") }])));
+  check("a 3MF carrying another program's STEP file among its extras: its own mesh is read", extra.format === "stl" && new DataView(extra.bytes.buffer, extra.bytes.byteOffset).getUint32(80, true) === 12, extra.format);
 }
 
 // GLB: a valid header, the JSON chunk, a mesh per body with its colour.

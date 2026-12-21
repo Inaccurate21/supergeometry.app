@@ -72,7 +72,9 @@ const compose = (a: M, b: M): M => {
  */
 export async function read3mf(bytes: Uint8Array): Promise<{ format: "step" | "stl"; bytes: Uint8Array }> {
   const files = await unzip(bytes);
-  for (const [name, data] of files) if (/\.(step|stp)$/i.test(name)) return { format: "step", bytes: data };
+  // (Only the one this app packs, where it packs it: a slicer's project can carry other STEP files among its extra
+  // files, a part's source or another version, and one was taken in place of the 3MF's own model, its meshes lost.)
+  for (const [name, data] of files) if (/^\/?Attachments\/model\.step$/i.test(name)) return { format: "step", bytes: data };
   // (Slicers - Bambu Studio, Orca, PrusaSlicer - keep each mesh in a model file of its own, 3D/Objects/*.model,
   // which the main one's components name by path: every model file is read, its objects keyed by file and id.)
   const key = (name: string) => name.replace(/^\/+/, "").toLowerCase();
