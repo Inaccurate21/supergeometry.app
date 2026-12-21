@@ -2,7 +2,8 @@
 import opencascade from "replicad-opencascadejs";
 import { setOC } from "replicad";
 import type { Feature, PlaneDef } from "../src/doc/types";
-import { exportBodies, regenerate } from "../src/kernel/engine";
+import { debugBodies, exportBodies, regenerate } from "../src/kernel/engine";
+import { measureVolume } from "../src/kernel/ocFree";
 import { arrangement, regionRef } from "../src/sketch/regions";
 import { primitiveCage } from "../src/freeform/cage";
 
@@ -295,6 +296,28 @@ for (const [name, features, describe] of tests) {
   const ok = !one.errors.length && /count is 1, so there are no copies/.test(said(one)) && !/count is 1/.test(said(two)) && two.bodies.length === one.bodies.length + 1;
   if (!ok) failed++;
   console.log(ok ? "ok  " : "FAIL", "pattern with a count of 1: a note says there are no copies", said(one), one.errors.map((e) => e.message).join());
+}
+
+// The bottom of a loft between two hexagons, the top one turned 20 degrees, pushed 3 down with Move Face: its twisted
+// sides carry on below it (as Offset Face does it). It was refused: "the neighbouring faces don't enclose it".
+{
+  const hex = (R: number, a: number) => [{ id: "p", kind: "polygon", center: [0, 0], radius: R, sides: 6, angle: (a * Math.PI) / 180 }];
+  const lofted: Feature[] = [
+    sketch("h0", XY, hex(30, 0)),
+    sketch("h1", { origin: [0, 0, 40], xDir: [1, 0, 0], normal: [0, 0, 1] }, hex(22, 20)),
+    { id: "lt", name: "Loft", type: "loft", sections: [{ kind: "profile", sketch: "h0", regions: regions(hex(30, 0)) }, { kind: "profile", sketch: "h1", regions: regions(hex(22, 20)) }], ruled: true, mode: "new" } as Feature,
+  ];
+  // Hand figure: the cross-section of a ruled loft between matching corners is quadratic in height (Simpson exact).
+  const pts = (R: number, a: number) => Array.from({ length: 6 }, (_, k) => [R * Math.cos(((a + 60 * k) * Math.PI) / 180), R * Math.sin(((a + 60 * k) * Math.PI) / 180)]);
+  const area = (p: number[][]) => p.reduce((A, x, i) => A + (x[0] * p[(i + 1) % 6][1] - p[(i + 1) % 6][0] * x[1]) / 2, 0);
+  const at = (t: number) => { const p = pts(30, 0), q = pts(22, 20); return area(p.map((x, i) => [x[0] + t * (q[i][0] - x[0]), x[1] + t * (q[i][1] - x[1])])); };
+  const below = (3 / 6) * (at(-3 / 40) + 4 * at(-1.5 / 40) + at(0));
+  const v0 = measureVolume([...(await regenerate(lofted), debugBodies()).values()][0] as any);
+  const r = await regenerate([...lofted, { id: "mf2", name: "Move face", type: "moveFace", face: { body: "lt", center: [0, 0, 0], normal: [0, 0, -1], area: at(0) }, translate: [0, 0, -3] } as Feature]);
+  const v1 = r.errors.length ? 0 : measureVolume([...debugBodies().values()][0] as any);
+  const ok = !r.errors.length && Math.abs(v1 - v0 - below) < below * 1e-5;
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", "move face: a twisted loft's bottom pushed 3 down, its sides carried on", (v1 - v0).toFixed(3), below.toFixed(3), r.errors.map((e) => e.message).join());
 }
 
 const stl = await exportBodies(base, "stl");

@@ -4937,7 +4937,21 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         }
         const n = turn(normal);
         if (genOf(f) >= 3 && pastFarSide(body, move(origin), n, { origin, normal })) throw new Error(PAST_FAR_SIDE);
-        bodies.set(f.face.body, staysClosed(body, replaceFacePlane(body, face, { origin: move(origin), normal: n, xDir: xDirFor(n) })));
+        let moved: Shape3D;
+        try {
+          moved = replaceFacePlane(body, face, { origin: move(origin), normal: n, xDir: xDirFor(n) });
+        } catch (err) {
+          // Pushed straight out or in, not tilted: each neighbour carried on along its own surface, as Offset Face does
+          // it. (The sides of a loft between turned profiles are twisted: no plane cut bounds them, and the bottom of
+          // such a vase pushed down was refused, "the neighbouring faces don't enclose it", where Offset Face made it.)
+          if (r || face.geomType !== "PLANE" || isFault(err)) throw err;
+          try {
+            moved = offsetFace(body, face, dot(translate, nn));
+          } catch {
+            throw err;
+          }
+        }
+        bodies.set(f.face.body, staysClosed(body, moved));
         return;
       }
       if (f.vertex) {
