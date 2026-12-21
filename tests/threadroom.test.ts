@@ -142,4 +142,26 @@ check("two starts, left-hand, clearance 0.2: sound", !r.errors.length && health(
   check("  steps saved before: built as they were (the nut's ridges on the bolt's)", !q.errors.length && overlap(B("bolt"), B("nut")) > 1, `common ${overlap(B("bolt"), B("nut")).toFixed(2)}`);
 }
 
+// A bolt 18.99 long (12.66 turns) in a nut 8.055 high (5.37 turns) 4.935 up it: where its turns could not be cut as set
+// at the first try, the bolt's thread was started 0.37 of a turn on and ran into the nut all along (44 mm3 in common).
+// It is stopped a quarter pitch short at one end instead, its turns where they were.
+{
+  const P = 1.5;
+  const fs = [...cylinder("bolt", 5, 18.99, 0, 0, 0), ...block("nut", 20, 20, 8.055, [-10, -10, 4.935]), ...cylinder("pin", 4.25, 8.055, 0, 0, 4.935), { ...bore }];
+  const q0 = await after(fs);
+  const roundOf = (body: string) => q0.r.bodies.find((b) => b.id === body)!.faces.find((f) => f.type === "CYLINDRE")!;
+  const th = (id: string, body: string, extra: object = {}): Feature => {
+    const f = roundOf(body);
+    return { id, name: "Thread", type: "thread", face: { body, center: f.center, normal: f.normal, area: f.area }, pitch: P, ...extra } as Feature;
+  };
+  let q = await after([...fs, th("tb", "bolt"), th("tn", "nut")]);
+  let ov = overlap(B("bolt"), B("nut"));
+  check("a bolt whose thread could not be cut as set at first: it still goes into the nut's (next to nothing in common)", !q.errors.length && ov >= 0 && ov < 0.05 && health(B("bolt")).healthy, `common ${ov.toFixed(3)} ${q.errors.join("; ")}`);
+  q = await after([...fs, th("tb", "bolt", { clearance: 0.2 }), th("tn", "nut")]);
+  ov = overlap(B("bolt"), B("nut"));
+  check("  with clearance 0.2: nothing in common", !q.errors.length && ov >= 0 && ov < 1e-3 && gap(B("bolt"), B("nut")) > 0.05, `common ${ov.toFixed(3)} gap ${gap(B("bolt"), B("nut")).toFixed(4)}`);
+  q = await after([...fs, { ...th("tb", "bolt"), gen: 5 } as Feature, { ...th("tn", "nut"), gen: 5 } as Feature]);
+  check("  steps saved before: built as they were", !q.errors.length && overlap(B("bolt"), B("nut")) > 1, `common ${overlap(B("bolt"), B("nut")).toFixed(2)}`);
+}
+
 done();

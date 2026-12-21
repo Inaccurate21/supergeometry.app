@@ -4586,7 +4586,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           const lead = f.pitch * threadStarts(f.starts);
           const want = cy.s < 0 ? f.pitch / 2 : 0;
           const anchor = want - lead * Math.ceil((want - m0) / lead);
-          const made = threadFace(body, face, f.pitch, !!f.left, { t0: m0, t1: m1, anchor, c: c0, a: ax }, used, threadStarts(f.starts));
+          const made = threadFace(body, face, f.pitch, !!f.left, { t0: m0, t1: m1, anchor, c: c0, a: ax, trim: true }, used, threadStarts(f.starts));
           threadsCut.set(f.id, { body: f.face.body, c: c0, a: ax, r: cy.r, inside: cy.s < 0, pitch: f.pitch, left: !!f.left, t0: m0, t1: m1, phase: used.phase, starts: threadStarts(f.starts), shift: anchor - m0, step: f.id, whole });
           bodies.set(f.face.body, made);
           return;
@@ -6534,7 +6534,7 @@ function ringUnder(body: Shape3D, ring: Vec3[]): boolean {
   }
 }
 
-export function threadFace(body: Shape3D, face: Face, pitch: number, left = false, like?: { t0: number; t1: number; anchor?: number; phase?: number; shallow?: number; c?: Vec3; a?: Vec3 }, used?: { phase?: number; cut?: Shape3D }, starts = 1, plan?: ThreadPlan): Shape3D {
+export function threadFace(body: Shape3D, face: Face, pitch: number, left = false, like?: { t0: number; t1: number; anchor?: number; phase?: number; shallow?: number; c?: Vec3; a?: Vec3; trim?: boolean }, used?: { phase?: number; cut?: Shape3D }, starts = 1, plan?: ThreadPlan): Shape3D {
   if (face.geomType !== "CYLINDRE") throw new Error("Threads go on round faces (a shank or a hole)");
   if (!(pitch > 0)) throw new Error("The pitch must be more than 0");
   // (Finer than any standard thread: it failed with "try a slightly different pitch".)
@@ -6611,7 +6611,7 @@ export function threadFace(body: Shape3D, face: Face, pitch: number, left = fals
     plan?.ends.push({ at, free });
     return free;
   };
-  const res = threadCut(body, face, cy, a, pitch, left, inside, depth, tip, mouth, hm, t0, t1, like?.phase, used, like?.anchor, starts, flat);
+  const res = threadCut(body, face, cy, a, pitch, left, inside, depth, tip, mouth, hm, t0, t1, like?.phase, used, like?.anchor, starts, flat, !!like?.trim);
   if (res) {
     let r = res;
     // (A chamfer that leaves a sliver of the round face - where it meets a groove's end just so - is tried a little
@@ -6714,14 +6714,16 @@ function threadCut(
   anchor?: number,
   starts = 1,
   flat = 0,
+  trim = false,
 ): Shape3D | null {
   // Several starts: that many grooves side by side, each going `lead` along in one turn, a pitch from the next.
   const lead = pitch * starts;
-  const lo = t0 + 0.05 * pitch;
-  const hi = t1 - 0.05 * pitch;
+  const lo0 = t0 + 0.05 * pitch;
+  let lo = lo0;
+  let hi = t1 - 0.05 * pitch;
   // Only along the face (a shank's thread mustn't run into the head).
   const reach = Math.max(cy.r, tip, mouth) + pitch * 2;
-  const slab = makeCylinder(reach, hi - lo, add(cy.c, scale(a, lo)), a) as Shape3D;
+  let slab = makeCylinder(reach, hi - lo, add(cy.c, scale(a, lo)), a) as Shape3D;
   const v0 = Math.abs(volumeOf(body));
   // What it must take away: the groove inside the face (depth deep, 2·depth·tan30 wider at the face than its flat
   // bottom, 2·flat wide) along the helix through its centroid.
@@ -6731,7 +6733,7 @@ function threadCut(
   const rc = inside ? cy.r + fromFace : cy.r - fromFace;
   // (As many grooves pass any one place along the face as it is pitches long, whatever the starts: each groove is
   // longer in a turn, and there are fewer turns of it.)
-  const expect = section * Math.hypot(2 * Math.PI * rc, lead) * ((hi - lo) / lead) * starts;
+  let expect = section * Math.hypot(2 * Math.PI * rc, lead) * ((hi - lo) / lead) * starts;
   // A face that isn't a whole ring (a shank with flats cut along it, a slot
   // across a hole) loses less: what the groove overlaps, if that's no more.
   // (A whole ring must lose all of it: a groove that came out broken - a
@@ -6753,9 +6755,22 @@ function threadCut(
   // Where the thread starts round the face doesn't matter: if OpenCascade
   // trips on one start (a groove lining up with the face's seams), another
   // is tried.
-  for (const phase of only !== undefined ? [only] : [0, 0.37, 0.71]) {
+  // (`trim`: a thread whose turns must lie where they were set - to go into another's - is not started elsewhere round
+  // the face, which moves its turns along: it is stopped a quarter pitch shorter at one end or both instead, its turns
+  // where they were. Started 0.37 of a turn on, half of all bolts modelled in their nuts came out running into them.
+  // Those tries are kept in `phase` as -1 (shorter at its far end), -2 (at its near end) and -3 (both).)
+  for (const v of only !== undefined ? [only] : trim ? [0, -1, -2, -3, 0.37, 0.71] : [0, 0.37, 0.71]) {
+    const phase = Math.max(0, v);
+    {
+      const [l, h] = [lo0 + (v === -2 || v === -3 ? 0.25 * pitch : 0), t1 - 0.05 * pitch - (v === -1 || v === -3 ? 0.25 * pitch : 0)];
+      if (l !== lo || h !== hi) {
+        [lo, hi] = [l, h];
+        slab = makeCylinder(reach, hi - lo, add(cy.c, scale(a, lo)), a) as Shape3D;
+        expect = section * Math.hypot(2 * Math.PI * rc, lead) * ((hi - lo) / lead) * starts;
+      }
+    }
     // (`anchor`: where another thread's stretch began - the turns start from there, whatever stretch this one has.)
-    const start = (anchor !== undefined ? anchor + 0.05 * pitch : lo) - lead * (1 + phase);
+    const start = (anchor !== undefined ? anchor + 0.05 * pitch : lo0) - lead * (1 + phase);
     const turns = Math.ceil((hi - start) / lead) + 1;
     // An exact helix (a line wound on a cylinder, not a fitted spline: those
     // drift over many turns and the sweep fails), through the groove's middle.
@@ -6814,7 +6829,7 @@ function threadCut(
         const res = fuzzy ? fuzzyBoolean("cut", body, cut) : body.cut(cut);
         if (ok(res, cut)) {
           if (used) {
-            used.phase = phase;
+            used.phase = v;
             used.cut = cut;
           }
           return res;
