@@ -696,12 +696,12 @@ export class SelectTool implements Tool {
    * picked in the list. False when nothing waits for it.
    */
   /**
-   * Pattern started with nothing picked, then a face tapped: what the face's own Pattern does (a hole or a feature
-   * on the body repeated in it). False when the face is not one of those: the whole body is patterned.
+   * Pattern or Mirror started with nothing picked, then a face tapped: what the face's own Pattern or Mirror does (a
+   * hole or a feature on the body repeated in it). False when the face is not one of those: the whole body is used.
    */
-  patternFromFace(kind: "linear" | "circular"): boolean {
+  patternFromFace(kind: "linear" | "circular" | "mirror"): boolean {
     if (!this.picks.length || this.picks[0].kind !== "face") return false;
-    const it = this.faceActions().find((x) => x.id === (kind === "linear" ? "patl" : "patc"));
+    const it = this.faceActions().find((x) => x.id === (kind === "linear" ? "patl" : kind === "circular" ? "patc" : "mirror"));
     if (!it?.sub || it.disabled || !it.run) return false;
     it.run();
     return true;

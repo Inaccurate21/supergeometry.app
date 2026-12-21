@@ -1919,9 +1919,9 @@ export class App implements AppContext {
     const bodies = () => bodiesOf(this.selection);
     const transform = (kind: ConstructorParameters<typeof TransformOp>[1], label: string) =>
       wait(label, ["body", "face", "edge"], () => {
-        // (A face of a hole or of a cut tapped for a pattern: that is repeated, as when the face is picked first and
-        // Pattern is chosen for it. It copied the whole body round, one copy on top of the other.)
-        if ((kind === "linear" || kind === "circular") && this.selectTool.patternFromFace(kind)) return;
+        // (A face of a hole or of a cut tapped for a pattern or a mirror: that is repeated, as when the face is picked
+        // first and Pattern or Mirror is chosen for it. It copied the whole body, a pattern's copies on top of each other.)
+        if ((kind === "linear" || kind === "circular" || kind === "mirror") && this.selectTool.patternFromFace(kind)) return;
         this.setTool(new TransformOp(this, kind, bodies()));
       });
     const src = () => sourcesOf(this, this.selection)[0];
