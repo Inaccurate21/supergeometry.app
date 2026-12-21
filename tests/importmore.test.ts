@@ -154,6 +154,35 @@ const guiXml = `<?xml version='1.0' encoding='utf-8'?><Document SchemaVersion="1
     said = (e as Error).message;
   }
   check("compressed meshes: said", /compressed/.test(said), said);
+
+  // The same triangle with its second corner given in glTF's sparse form (its place and its value kept apart from
+  // the rest): put where the sparse values say. With no data of its own, the rest are zeros.
+  const pts = new Float32Array([0, 0, 0, 0.5, 0, 0, 0, 1, 0, 1, 0, 0]); // the base, then the sparse value
+  const sparse = {
+    ...json,
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: "VEC3", sparse: { count: 1, indices: { bufferView: 1, componentType: 5121 }, values: { bufferView: 2 } } }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 36 }, { buffer: 0, byteOffset: 48, byteLength: 1 }, { buffer: 0, byteOffset: 36, byteLength: 12 }],
+    buffers: [{ byteLength: 52, uri: `data:application/octet-stream;base64,${b64(new Uint8Array([...new Uint8Array(pts.buffer), 1, 0, 0, 0]))}` }],
+  };
+  let t3: number[][][] = [];
+  try {
+    t3 = gltfTriangles(text(JSON.stringify(sparse)));
+  } catch (e) {
+    said = (e as Error).message;
+  }
+  check("a glTF corner given in sparse form: where the sparse value puts it (it stayed at the base place)", t3.length === 1 && t3[0].every((p, k) => p.every((x, j) => Math.abs(x - want2[k][j]) < 1e-6)), JSON.stringify(t3));
+  const noBase = { ...sparse, accessors: [{ ...sparse.accessors[0], bufferView: undefined }] };
+  // (Zeros, then two corners from the sparse values.)
+  const two = { ...noBase, accessors: [{ ...noBase.accessors[0], sparse: { count: 2, indices: { bufferView: 1, componentType: 5121 }, values: { bufferView: 2 } } }], bufferViews: [sparse.bufferViews[0], { buffer: 0, byteOffset: 48, byteLength: 2 }, { buffer: 0, byteOffset: 24, byteLength: 24 }] };
+  const pts2 = new Float32Array([0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0]);
+  two.buffers = [{ byteLength: 52, uri: `data:application/octet-stream;base64,${b64(new Uint8Array([...new Uint8Array(pts2.buffer), 2, 1, 0, 0]))}` }];
+  try {
+    t3 = gltfTriangles(text(JSON.stringify(two)));
+  } catch (e) {
+    said = (e as Error).message;
+    t3 = [];
+  }
+  check("…and with no data but the sparse values: those corners, the others at the origin", t3.length === 1 && t3[0].every((p, k) => p.every((x, j) => Math.abs(x - want2[k][j]) < 1e-6)), `${JSON.stringify(t3)} ${said}`);
 }
 
 // ---------------------------------------------------------- a hollow mesh

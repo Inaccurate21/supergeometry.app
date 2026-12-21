@@ -178,13 +178,10 @@ function gltfRead(bytes: Uint8Array, most: number): number[][][] {
     const view = a.bufferView === undefined ? null : json.bufferViews[a.bufferView];
     // (No data of its own: all zeros, which make no triangle. Made row by row, a count of millions in a small file
     // ran the page out of memory.)
-    if (!view) return out;
-    const buf = buffers[view.buffer];
-    const d = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
-    const stride = view.byteStride || n * size;
-    const start = (view.byteOffset ?? 0) + (a.byteOffset ?? 0);
-    const get = (o: number): number => {
-      switch (a.componentType) {
+    if (!view && !a.sparse) return out;
+    const short = "its data is shorter than it says: the file is damaged";
+    const get = (d: DataView, o: number, type: number): number => {
+      switch (type) {
         case 5120: return a.normalized ? Math.max(d.getInt8(o) / 127, -1) : d.getInt8(o);
         case 5121: return a.normalized ? d.getUint8(o) / 255 : d.getUint8(o);
         case 5122: return a.normalized ? Math.max(d.getInt16(o, true) / 32767, -1) : d.getInt16(o, true);
@@ -193,12 +190,44 @@ function gltfRead(bytes: Uint8Array, most: number): number[][][] {
         default: return d.getFloat32(o, true);
       }
     };
-    // (Said to hold more than its data does: a damaged file - said, not the reader's own words.)
-    if (a.count > 0 && start + (a.count - 1) * stride + n * size > buf.byteLength) throw new Error("its data is shorter than it says: the file is damaged");
-    for (let i = 0; i < a.count; i++) {
-      const row: number[] = [];
-      for (let k = 0; k < n; k++) row.push(get(start + i * stride + k * size));
-      out.push(row);
+    /** Where a buffer view's data is, and how long it is. */
+    const data = (v: { buffer: number; byteOffset?: number; byteLength?: number } | undefined) => {
+      const buf = v && buffers[v.buffer];
+      if (!buf) throw new Error(short);
+      return new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+    };
+    if (view) {
+      const d = data(view);
+      const stride = view.byteStride || n * size;
+      const start = (view.byteOffset ?? 0) + (a.byteOffset ?? 0);
+      // (Said to hold more than its data does: a damaged file - said, not the reader's own words.)
+      if (a.count > 0 && start + (a.count - 1) * stride + n * size > d.byteLength) throw new Error(short);
+      for (let i = 0; i < a.count; i++) {
+        const row: number[] = [];
+        for (let k = 0; k < n; k++) row.push(get(d, start + i * stride + k * size, a.componentType));
+        out.push(row);
+      }
+    } else {
+      if (!(a.count <= 1 << 24)) throw new Error(short);
+      for (let i = 0; i < a.count; i++) out.push(new Array<number>(n).fill(0));
+    }
+    // Some of the values given apart from the others, by their place (glTF's sparse form, often used for a shape's
+    // changed points): put in. (They were left out: a mesh so written came in with those corners at the old place or
+    // at the origin, or with no triangles at all.)
+    const sp = a.sparse;
+    if (sp) {
+      const at = sp.indices ?? {};
+      const di = data(json.bufferViews?.[at.bufferView]);
+      const dv = data(json.bufferViews?.[sp.values?.bufferView]);
+      const i0 = (json.bufferViews[at.bufferView].byteOffset ?? 0) + (at.byteOffset ?? 0);
+      const v0 = (json.bufferViews[sp.values.bufferView].byteOffset ?? 0) + (sp.values.byteOffset ?? 0);
+      const isz = SIZES[at.componentType] ?? 4;
+      if (!(sp.count >= 0) || i0 + sp.count * isz > di.byteLength || v0 + sp.count * n * size > dv.byteLength) throw new Error(short);
+      for (let j = 0; j < sp.count; j++) {
+        const i = at.componentType === 5121 ? di.getUint8(i0 + j) : at.componentType === 5123 ? di.getUint16(i0 + j * 2, true) : di.getUint32(i0 + j * 4, true);
+        if (i >= out.length) throw new Error(short);
+        for (let k = 0; k < n; k++) out[i][k] = get(dv, v0 + (j * n + k) * size, a.componentType);
+      }
     }
     return out;
   };
