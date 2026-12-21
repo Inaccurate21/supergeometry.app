@@ -717,6 +717,9 @@ await item(366, "Szkic › Tekst – Wzdłuż krzywej (Na krzywej, Pod krzywą, 
       await sleep(400);
       // (On the arc, left of where the text's window opens.)
       await at(-14.1421356, 14.1421356, 700);
+      // (The window with the curve's rows stays above the bottom bar: its words readable.)
+      const [pb, st] = await P().evaluate(() => [document.getElementById("panel").getBoundingClientRect().bottom, document.getElementById("sentence").getBoundingClientRect().top]);
+      check(pb <= st + 1, `window top ${Math.round(await P().evaluate(() => document.getElementById("panel").getBoundingClientRect().top))}, bottom ${Math.round(pb)} vs bottom bar's top ${Math.round(st)}`);
       if (set) await set();
     });
   // (Where the letters lie about the arc's centre (0, 0): how far out on average, and round to what angle.)

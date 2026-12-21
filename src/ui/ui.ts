@@ -1774,7 +1774,7 @@ export class UI {
    */
   private placeOnPhone(p: HTMLElement): void {
     const W = window.innerWidth;
-    const H = window.innerHeight;
+    const H = barTop();
     const M = 8;
     const obstacles = ["#items", "#history", "#toolbar", "#undo-dock", "#bottom-left", "#right-col", "#hint"]
       .map((q) => document.querySelector<HTMLElement>(q))
@@ -1908,7 +1908,7 @@ export class UI {
   private putPanel(x: number, y: number): void {
     const p = this.panel;
     p.style.left = `${Math.round(Math.max(4, Math.min(window.innerWidth - p.offsetWidth - 4, x)))}px`;
-    p.style.top = `${Math.round(Math.max(4, Math.min(window.innerHeight - p.offsetHeight - 4, y)))}px`;
+    p.style.top = `${Math.round(Math.max(4, Math.min(barTop() - p.offsetHeight - 4, y)))}px`;
   }
 
   /** Bumped when the card's contents change (it may need placing again). */
@@ -1936,6 +1936,7 @@ export class UI {
       p.offsetHeight,
       r(box ?? null),
       box?.dataset.seg ?? "",
+      r(document.getElementById("sentence")),
       phone ? ["#items", "#history", "#toolbar", "#undo-dock", "#bottom-left", "#right-col", "#hint"].map((s) => r(document.querySelector(s))).join("|") : "",
       phone || !this.lastPointer ? "" : `${q(this.lastPointer.x)},${q(this.lastPointer.y)}`,
       phone || !this.pointerAt ? "" : `${q(this.pointerAt.x)},${q(this.pointerAt.y)}`,
@@ -1967,13 +1968,15 @@ export class UI {
       const cr = p.getBoundingClientRect();
       const q = this.pointerAt;
       const near = q && q.x > cr.left - 60 && q.x < cr.right + 60 && q.y > cr.top - 60 && q.y < cr.bottom + 60;
-      if (near || p.contains(document.activeElement) || p.matches(":hover")) return;
+      // (Unless it has grown over the bottom bar: then it moves up.)
+      if ((near || p.contains(document.activeElement) || p.matches(":hover")) && cr.bottom <= barTop() + 1) return;
     }
     const w = p.offsetWidth;
     const h = p.offsetHeight;
     const M = 8;
     const W = window.innerWidth;
-    const H = window.innerHeight;
+    // The bottom bar's words stay readable: the card never goes below its top edge.
+    const H = barTop();
     // Places to try, in order of preference.
     let spots: [number, number][];
     // What the card must not cover: the dimension (the line being drawn, the
@@ -2599,4 +2602,13 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, t
 
 export function fmt(v: number): string {
   return String(Math.round(v * 1000) / 1000);
+}
+
+/** Where the bottom bar (the sentence) starts, or the screen's bottom when it isn't showing. */
+function barTop(): number {
+  const H = window.innerHeight;
+  const bar = document.getElementById("sentence");
+  if (!bar || bar.hidden || !bar.offsetHeight || !bar.childElementCount) return H;
+  const r = bar.getBoundingClientRect();
+  return r.top > H * 0.5 && r.top < H ? r.top : H;
 }
