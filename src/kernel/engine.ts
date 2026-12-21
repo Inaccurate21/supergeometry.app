@@ -4244,6 +4244,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           // that cannot be done, the kernel's own reading of the file.)
           const whole = rounding ? meshBodyOf(bytes) : null;
           shape = whole?.shape ?? ((f.format === "step" ? await importSTEP(blob) : f.format === "brep" ? readBRep(bytes) : readSTL(bytes)) as Shape3D);
+          // A STEP file of meshes only (triangles with no surfaces under them, as some programs write a scan or a
+          // download): read as a mesh is. (It came in as one damaged face that could not be drawn.)
+          const mesh = f.format === "step" ? meshOfTriangulated(shape) : null;
+          if (mesh) shape = meshBodyOf(mesh)?.shape ?? readSTL(mesh);
         } catch (err) {
           // (The engine itself breaking down is for whoever runs it - it was
           // taken for a file that couldn't be read, and the broken engine kept.
@@ -12360,6 +12364,60 @@ function meshBodyOf(bytes: Uint8Array): { shape: Shape3D; made: number } | null 
   if (made.some((m) => !m)) return null;
   if (made.length === 1) return made[0];
   return { shape: makeCompound(made.map((m) => m!.shape.clone())) as unknown as Shape3D, made: made.reduce((s, m) => s + m!.made, 0) };
+}
+
+/**
+ * A shape whose faces are triangles only, with no surface under any of them (what the kernel makes of a STEP file's
+ * tessellated shapes): its triangles as a binary STL, each facing out as its face does. Null when any face has a
+ * surface, or there are no triangles.
+ */
+function meshOfTriangulated(shape: Shape3D): Uint8Array | null {
+  const oc = getOC();
+  const tris: number[] = [];
+  const each = new oc.TopExp_Explorer(shape.wrapped, oc.TopAbs_ShapeEnum.TopAbs_FACE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
+  try {
+    for (; each.More(); each.Next()) {
+      const face = oc.TopoDS.Face(each.Current());
+      const surface = oc.BRep_Tool.Surface(face);
+      if (surface) {
+        surface.delete();
+        return null;
+      }
+      const where = new oc.TopLoc_Location();
+      const t = oc.BRep_Tool.Triangulation(face, where, 0);
+      if (!t) {
+        where.delete();
+        continue;
+      }
+      if (tris.length / 9 + t.NbTriangles() > MESH_MAX) throw new TooBig(tris.length / 9 + t.NbTriangles());
+      const move = where.Transformation();
+      const back = face.Orientation() === oc.TopAbs_Orientation.TopAbs_REVERSED;
+      for (let k = 1; k <= t.NbTriangles(); k++) {
+        const tri = t.Triangle(k);
+        const ids = [tri.Value(1), tri.Value(2), tri.Value(3)];
+        tri.delete();
+        if (back) ids.reverse();
+        for (const i of ids) {
+          const n = t.Node(i);
+          const p = n.Transformed(move);
+          tris.push(p.X(), p.Y(), p.Z());
+          n.delete();
+          p.delete();
+        }
+      }
+      move.delete();
+      t.delete();
+      where.delete();
+    }
+  } finally {
+    each.delete();
+  }
+  if (!tris.length) return null;
+  const out = new Uint8Array(84 + (tris.length / 9) * 50);
+  const dv = new DataView(out.buffer);
+  dv.setUint32(80, tris.length / 9, true);
+  for (let i = 0; i < tris.length / 9; i++) for (let k = 0; k < 9; k++) dv.setFloat32(84 + i * 50 + 12 + k * 4, tris[i * 9 + k], true);
+  return out;
 }
 
 /** One part of a mesh, read (see meshModel), as a body: round parts stood in for and made round with a ring each. */
