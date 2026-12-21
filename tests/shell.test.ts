@@ -2,9 +2,12 @@
 import opencascade from "replicad-opencascadejs";
 import { getOC, setOC } from "replicad";
 import type { Feature, PlaneDef } from "../src/doc/types";
-import { regenerate } from "../src/kernel/engine";
+import { regenerate as regenerateNow } from "../src/kernel/engine";
 import type { BodyMesh } from "../src/kernel/protocol";
 import { arrangement, regionRef } from "../src/sketch/regions";
+// Its steps are built as steps made before a body's separate pieces became bodies of their own: what is measured
+// here is one body, pieces and all (tests/apartbodies.test.ts has the pieces as bodies).
+const regenerate = ((fs: any, ...rest: any[]) => (regenerateNow as any)(fs.map((f: any) => (typeof f.gen === "number" ? f : { ...f, gen: 8 })), ...rest)) as typeof regenerateNow;
 
 setOC(await (opencascade as unknown as () => Promise<any>)());
 

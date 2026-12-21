@@ -62,7 +62,7 @@ const marked = (f: Feature, more: Record<string, unknown> = {}) => ({ ...f, sepa
 }
 {
   // Not marked (a project made before): one body in four pieces.
-  const { errors } = await after([s, extrude("x", s, 10)]);
+  const { errors } = await after([s, extrude("x", s, 10, "new", { gen: 8 })]);
   check("an extrude made before: one body, of all four solids", !errors.length && ids().join() === "x" && near(vol("x"), (PI * (25 + 64 + 9) + 200) * 10, 1e-2), `${ids()} ${vol("x")}`);
 }
 {

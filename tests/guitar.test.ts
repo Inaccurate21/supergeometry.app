@@ -16,7 +16,7 @@ import { measureArea, measureVolume, setOC } from "replicad";
 import { readFileSync, writeFileSync } from "node:fs";
 import opentype from "opentype.js";
 const { parse } = opentype as any;
-import { debugBodies, regenerate } from "../src/kernel/engine";
+import { debugBodies, regenerate as regenerateNow } from "../src/kernel/engine";
 import { healthOf, isHealthy } from "../src/kernel/repair";
 import { arrangement, regionRef, materialRegions } from "../src/sketch/regions";
 import { textOutlines } from "../src/sketch/textLayout";
@@ -24,6 +24,9 @@ import { filletCorner, offsetChain, offsetEntity } from "../src/sketch/edit";
 import { boxCage, planeCage } from "../src/freeform/cage";
 import { resolveDoc } from "../src/doc/params";
 import type { PlaneDef, Vec3 } from "../src/doc/types";
+// Its steps are built as steps made before a body's separate pieces became bodies of their own: what is measured
+// here is one body, pieces and all (tests/apartbodies.test.ts has the pieces as bodies).
+const regenerate = ((fs: any, ...rest: any[]) => (regenerateNow as any)(fs.map((f: any) => (typeof f.gen === "number" ? f : { ...f, gen: 8 })), ...rest)) as typeof regenerateNow;
 
 setOC(await (opencascade as unknown as () => Promise<any>)());
 let failed = 0;

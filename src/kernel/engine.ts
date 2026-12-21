@@ -1675,13 +1675,16 @@ async function run(features: Feature[], saved = false) {
               reading = null;
             }
           }
+          // A body is one piece: what a step leaves standing apart is a body each (steps of generation 9 on). The
+          // piece that was the body stays it; the others are bodies of their own.
+          const pieceOf = genOf(f) >= 9 && f.type !== "import" ? apartBodies(f.id, ctx, out) : new Map<string, string>();
           // Which step made each face: kept from what it was made from, this step's own otherwise.
           // (Bodies the step names; the others were only there - see tagBody.)
           const named = touchedBodies(f, ctx, false);
           const from = [...named.map((id) => ctx.bodies.get(id)!), ...named.flatMap((id) => (copies.has(id) ? [copies.get(id)!] : []))];
           const others = touched.filter((id) => !named.includes(id)).map((id) => ctx.bodies.get(id)!);
           for (const [id, body] of out.bodies) {
-            const was = ctx.bodies.get(id);
+            const was = ctx.bodies.get(id) ?? (pieceOf.has(id) ? ctx.bodies.get(pieceOf.get(id)!) : undefined);
             if (body === was) continue;
             const old = tagBody(body, f.id, was ? [was, ...from] : from, was ? others.filter((o) => o !== was) : others);
             // (Faces named after other bodies' steps as well, for projects saved so: this step goes by those names too.)
@@ -8800,6 +8803,63 @@ const CUT_WHOLE = "The result is empty: the bodies cut away take in all of the b
 const WHOLE_CUT = "This cut takes in the whole body, so nothing of it is left - make the cut smaller, or check what it goes through.";
 const TARGET_GONE = "The body it was made for is gone (a later step used it up), so it went on the body it meets instead.";
 const TARGET_OFF = "The body it was made for is switched off (the step that made it), so it went on the body it meets instead.";
+
+/**
+ * Bodies a step left in more separate pieces than they had (a cut through a bracket, a block added beside the body,
+ * two shapes pulled up at once): a body each. The piece the body was before keeps its id (else the biggest); the
+ * others are `<step>:<body>:p<k>`, biggest first. Given back: each new body's id, and the body it came off.
+ */
+function apartBodies(step: string, ctx: Ctx, out: Ctx): Map<string, string> {
+  const of = new Map<string, string>();
+  for (const [id, after] of [...out.bodies]) {
+    const before = ctx.bodies.get(id);
+    if (after === before || out.freeforms.has(id)) continue;
+    let pieces: Shape3D[];
+    try {
+      const raw = subShapes(after, "SOLID");
+      if (raw.length < 2 || raw.length !== distinctCount(after.wrapped, "SOLID")) continue;
+      if (before && raw.length <= distinctCount(before.wrapped, "SOLID")) continue;
+      pieces = raw.map((x) => cast(x) as Shape3D);
+      // (Only solids: a body that holds loose faces as well is left as it is.)
+      if (pieces.reduce((n, q) => n + q.faces.length, 0) !== after.faces.length) continue;
+    } catch (err) {
+      if (isFault(err)) throw err;
+      continue;
+    }
+    const size = (q: Shape3D) => Math.abs(volumeOf(q));
+    const wasIt = (q: Shape3D): boolean => {
+      if (!before) return false;
+      try {
+        const [lo, hi] = q.boundingBox.bounds as [Vec3, Vec3];
+        const hair = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) * 1e-3;
+        // (A hair to either side of its faces: which way a piece's face looks is not gone by.)
+        const spots = spotsOn(q, q.faces[0], 3).flatMap(({ p, n }) => [sub(p, scale(n, hair)), add(p, scale(n, hair))]);
+        return insideOf(before, spots, true).some(Boolean);
+      } catch (err) {
+        if (isFault(err)) throw err;
+        return false;
+      }
+    };
+    // (Pieces of one size: the one lowest in x, then y, then z first, so the same build gives the same bodies.)
+    const low = (q: Shape3D) => (q.boundingBox.bounds as [Vec3, Vec3])[0];
+    const ranked = pieces
+      .map((q) => ({ q, v: size(q), was: wasIt(q), lo: low(q) }))
+      .sort((a, b) => Number(b.was) - Number(a.was) || (Math.abs(b.v - a.v) > 1e-9 * Math.max(a.v, b.v) ? b.v - a.v : 0) || a.lo[0] - b.lo[0] || a.lo[1] - b.lo[1] || a.lo[2] - b.lo[2]);
+    out.bodies.set(id, ranked[0].q);
+    ranked.slice(1).forEach(({ q }, k) => {
+      const pid = `${step}:${id}:p${k + 2}`;
+      out.bodies.set(pid, q);
+      of.set(pid, id);
+    });
+    // (What was said of one body in pieces is said of the bodies they are now.)
+    for (let i = 0; i < editNotes.length; i++) {
+      if (/separate pieces, still one body/.test(editNotes[i])) editNotes[i] = `This cut leaves the body in ${pieces.length} separate pieces: each is a body of its own now.`;
+      else if (editNotes[i] === APART_JOIN) editNotes[i] = APART_OWN;
+    }
+  }
+  return of;
+}
+const APART_OWN = "This doesn't touch the body, so it was made a body of its own - start it on or inside the body to join them.";
 
 /**
  * The solids of a new body that stand apart, each by itself, in the order of the shapes they were made from

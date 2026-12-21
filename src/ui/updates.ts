@@ -19,6 +19,7 @@ export const UPDATES: Update[] = [
   {
     date: "2026-12-21",
     added: [
+      "A body is always one piece. A cut right through a body, a shape added beside it, or several shapes pulled up at once now gives a body for each piece, in place of one body in loose pieces. The piece that was the body keeps its name and colour. Projects saved before build as they did.",
       "Split Body cuts along the lines of a sketch: tap Split with sketch lines, then the lines. Each is carried straight through the body, square to its sketch, so the sketch can be on any plane above or beside the body. A straight line drawn short is carried on to the body's edges, and a closed shape cuts its inside out.",
       "Project as Edge takes a shape that hangs past the body: a slot drawn across a round bar lands all round it. The patch can then be sunk in or raised with Thicken, a groove or a rib that follows the surface.",
       "In a project of many parts, a change to one part no longer rebuilds most of the others: on a project of 300 steps a change near the start went from about ten seconds to three.",

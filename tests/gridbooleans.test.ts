@@ -4,10 +4,14 @@
 // it, touching a wall from inside, a corner edge lying on a wall. Each result
 // held to its exact volume - V(A u B) + V(A n B) = V(A) + V(B), V(A - B) =
 // V(A) - V(A n B) - and to being a sound solid.
-import { after, block, cylinder, done, extrude, poly, profile, rect, sketch, XY } from "./kit";
+import { after as afterNow, block, cylinder, done, extrude, poly, profile, rect, sketch, XY } from "./kit";
 import { PARTS } from "./blendparts";
-import { build, near, say } from "./grid";
+import { build as buildNow, near, say } from "./grid";
 import type { Feature } from "../src/doc/types";
+// Its steps are built as steps made before a body's separate pieces became bodies of their own: what is measured
+// here is one body, pieces and all (tests/apartbodies.test.ts has the pieces as bodies).
+const after = ((fs: any, ...rest: any[]) => (afterNow as any)(fs.map((f: any) => (typeof f.gen === "number" ? f : { ...f, gen: 8 })), ...rest)) as typeof afterNow;
+const build = ((fs: any, ...rest: any[]) => (buildNow as any)(fs.map((f: any) => (typeof f.gen === "number" ? f : { ...f, gen: 8 })), ...rest)) as typeof buildNow;
 
 const A = block("A", 40, 30, 20); // 0..40, 0..30, 0..20
 const VA = 40 * 30 * 20;

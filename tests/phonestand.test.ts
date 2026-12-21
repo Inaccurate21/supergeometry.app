@@ -6,12 +6,15 @@
 // edges chamfered and the back's top rounded. Each held to its size and
 // soundness.
 import { readFileSync, writeFileSync } from "node:fs";
-import { after, bodies, check, circle, done, health, line, near, rect, sketch, XY } from "./kit";
+import { after as afterNow, bodies, check, circle, done, health, line, near, rect, sketch, XY } from "./kit";
 import { getOC, makeBox, type Shape3D } from "replicad";
 import { measureVolume } from "../src/kernel/ocFree";
 import { arrangement, regionRef } from "../src/sketch/regions";
 import { solve } from "../src/sketch/constraints";
 import type { EdgeRef, Feature, PlaneDef, SketchEntity, Vec3 } from "../src/doc/types";
+// Its steps are built as steps made before a body's separate pieces became bodies of their own: what is measured
+// here is one body, pieces and all (tests/apartbodies.test.ts has the pieces as bodies).
+const after = ((fs: any, ...rest: any[]) => (afterNow as any)(fs.map((f: any) => (typeof f.gen === "number" ? f : { ...f, gen: 8 })), ...rest)) as typeof afterNow;
 
 const vol = (s: Shape3D) => Math.abs(measureVolume(s));
 const stand0 = () => bodies().get("Stand") as Shape3D;

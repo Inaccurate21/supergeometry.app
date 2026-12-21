@@ -3,10 +3,13 @@
 // from the body (a hole a little bigger than its peg), from the bodies it's
 // subtracted with (the peg gives way), or from all of them (half each). Each
 // held to its exact volume, to the gap between what's left, and to being sound.
-import { after, bodies, block, check, circle, cylinder, done, extrude, health, near, plane, poly, sketch, volume, XY } from "./kit";
+import { after as afterNow, bodies, block, check, circle, cylinder, done, extrude, health, near, plane, poly, sketch, volume, XY } from "./kit";
 import { getOC, type Shape3D } from "replicad";
 import { measureVolume } from "../src/kernel/ocFree";
 import type { BooleanFeature, Feature } from "../src/doc/types";
+// Its steps are built as steps made before a body's separate pieces became bodies of their own: what is measured
+// here is one body, pieces and all (tests/apartbodies.test.ts has the pieces as bodies).
+const after = ((fs: any, ...rest: any[]) => (afterNow as any)(fs.map((f: any) => (typeof f.gen === "number" ? f : { ...f, gen: 8 })), ...rest)) as typeof afterNow;
 
 const oc = getOC();
 const gap = (a: Shape3D, b: Shape3D) => {

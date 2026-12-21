@@ -5,11 +5,14 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import opentype from "opentype.js";
 import type { Shape3D } from "replicad";
-import { after, bodies, check, circle, done, health, near, rect, sketch, XY } from "./kit";
+import { after as afterNow, bodies, check, circle, done, health, near, rect, sketch, XY } from "./kit";
 import { measureVolume } from "../src/kernel/ocFree";
 import { arrangement, materialRegions, regionRef } from "../src/sketch/regions";
 import { textOutlines } from "../src/sketch/textLayout";
 import type { EdgeRef, Feature, SketchEntity, Vec3 } from "../src/doc/types";
+// Its steps are built as steps made before a body's separate pieces became bodies of their own: what is measured
+// here is one body, pieces and all (tests/apartbodies.test.ts has the pieces as bodies).
+const after = ((fs: any, ...rest: any[]) => (afterNow as any)(fs.map((f: any) => (typeof f.gen === "number" ? f : { ...f, gen: 8 })), ...rest)) as typeof afterNow;
 
 const { parse } = opentype as any;
 const vol = (s: Shape3D) => Math.abs(measureVolume(s));

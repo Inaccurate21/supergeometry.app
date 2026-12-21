@@ -21,12 +21,15 @@
 //   that still fits (the kernel failed, or left a wrong body): built from its cross-section, the same all along.
 // - "Too big for the faces around that edge" said nothing of what would fit: it now says how much room the flat face
 //   beside the edge has, where that is less than what was asked.
-import { regenerate } from "../src/kernel/engine";
+import { regenerate as regenerateNow } from "../src/kernel/engine";
 import type { Feature } from "../src/doc/types";
 import { bodies, check, circle, done, extrude, health, poly, profile, rect, sketch, XY, XZ, YZ } from "./kit";
 import type { SketchEntity } from "../src/doc/types";
 import { PARTS } from "./blendparts";
 import type { Shape3D } from "replicad";
+// Its steps are built as steps made before a body's separate pieces became bodies of their own: what is measured
+// here is one body, pieces and all (tests/apartbodies.test.ts has the pieces as bodies).
+const regenerate = ((fs: any, ...rest: any[]) => (regenerateNow as any)(fs.map((f: any) => (typeof f.gen === "number" ? f : { ...f, gen: 8 })), ...rest)) as typeof regenerateNow;
 
 type E = { mid: number[]; dir: number[]; length: number; start: number[]; end: number[]; type: string; seam?: boolean; steps?: string[]; curves?: string[] };
 const d = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);

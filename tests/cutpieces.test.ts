@@ -3,7 +3,7 @@
 // that takes a piece away whole, or one into a body already in pieces that leaves as many, says nothing.
 import { regenerate } from "../src/kernel/engine";
 import type { Feature } from "../src/doc/types";
-import { after, block, check, cylinder, done, extrude, health, rect, sketch, XY } from "./kit";
+import { after, block, bodies, check, cylinder, done, extrude, health, rect, sketch, XY } from "./kit";
 
 const notesOf = (r: any, id: string) => ((r.notes ?? []) as any[]).filter((n) => n.featureId === id).map((n) => n.message).join(" ");
 const PIECES = /leaves the body in (\d+) separate pieces/;
@@ -19,7 +19,7 @@ const cutAt = (id: string, x0: number, y0: number, x1: number, y1: number) => {
   const ref = { body: "B", center: top.center, normal: top.normal, area: top.area, step: top.step };
   const hole = (d: number): Feature => ({ id: "H", name: "H", type: "hole", face: ref, at: [20, 5, 5], size: "", diameter: d, through: true, depth: 5, head: "none", headDiameter: d + 2, headDepth: 1 }) as Feature;
   const a = await after([...bar, hole(12)], "B");
-  check("a hole 12 wide through a bar 10 wide: said to leave 2 pieces", !a.err && pieces(a.r, "H") === 2 && health(a.body!).solids === 2, [notesOf(a.r, "H"), a.errors]);
+  check("a hole 12 wide through a bar 10 wide: said to leave 2 pieces", !a.err && pieces(a.r, "H") === 2 && health(a.body!).solids === 1 && bodies().size === 2, [notesOf(a.r, "H"), a.errors]);
   const b = await after([...bar, hole(6)], "B");
   check("a hole 6 wide in it: nothing said", !b.err && pieces(b.r, "H") === 0, notesOf(b.r, "H"));
 }
@@ -39,7 +39,8 @@ const cutAt = (id: string, x0: number, y0: number, x1: number, y1: number) => {
   check("a cut taking the bar's end away whole: nothing said", !b.err && pieces(b.r, "C") === 0, notesOf(b.r, "C"));
   const c = await after([...bar, ...cutAt("C", 18, -1, 22, 11), ...cutAt("D", 35, -1, 41, 11)], "B");
   check("in 2 pieces already, a cut taking one's end away: nothing said", !c.err && pieces(c.r, "D") === 0, notesOf(c.r, "D"));
-  const d = await after([...bar, ...cutAt("C", 18, -1, 22, 11), ...cutAt("D", 30, -1, 32, 11)], "B");
+  // (Steps made before the pieces of a cut became bodies of their own.)
+  const d = await after([...bar, ...cutAt("C", 18, -1, 22, 11), ...cutAt("D", 30, -1, 32, 11)].map((f) => ({ ...f, gen: 8 }) as Feature), "B");
   check("in 2 pieces already, a cut across one of them: said to leave 3", !d.err && pieces(d.r, "D") === 3, notesOf(d.r, "D"));
 }
 {

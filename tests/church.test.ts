@@ -9,10 +9,13 @@ import "./clock";
 import opencascade from "replicad-opencascadejs";
 import { measureVolume, setOC } from "replicad";
 import { writeFileSync } from "node:fs";
-import { debugBodies, regenerate } from "../src/kernel/engine";
+import { debugBodies, regenerate as regenerateNow } from "../src/kernel/engine";
 import { healthOf, isHealthy } from "../src/kernel/repair";
 import { arrangement, drawnRegions, pointInRegion, regionRef } from "../src/sketch/regions";
 import type { Vec3 } from "../src/doc/types";
+// Its steps are built as steps made before a body's separate pieces became bodies of their own: what is measured
+// here is one body, pieces and all (tests/apartbodies.test.ts has the pieces as bodies).
+const regenerate = ((fs: any, ...rest: any[]) => (regenerateNow as any)(fs.map((f: any) => (typeof f.gen === "number" ? f : { ...f, gen: 8 })), ...rest)) as typeof regenerateNow;
 
 setOC(await (opencascade as unknown as () => Promise<any>)());
 let failed = 0;

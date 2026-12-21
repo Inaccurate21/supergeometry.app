@@ -3,12 +3,15 @@
 import { readFileSync } from "node:fs";
 import opentype, { type Font } from "opentype.js";
 const { parse } = opentype as any;
-import { after, check, done, extrude, near, rect, sketch, volume, XY } from "./kit";
+import { after as afterNow, check, done, extrude, near, rect, sketch, volume, XY } from "./kit";
 import type { Feature, RegionRef, SketchEntity, SketchRepeat, SketchText, Vec2 } from "../src/doc/types";
 import { applyRepeats } from "../src/sketch/repeat";
 import { textOutlines } from "../src/sketch/textLayout";
 import { arrangement, materialRegions, regionRef } from "../src/sketch/regions";
 import { applySimilar, curvesOfText, followText, picksAfterText, similarOf, textCurveId, textIdOf, textMoved, textOfCurve, textsAfter } from "../src/sketch/textItems";
+// Its steps are built as steps made before a body's separate pieces became bodies of their own: what is measured
+// here is one body, pieces and all (tests/apartbodies.test.ts has the pieces as bodies).
+const after = ((fs: any, ...rest: any[]) => (afterNow as any)(fs.map((f: any) => (typeof f.gen === "number" ? f : { ...f, gen: 8 })), ...rest)) as typeof afterNow;
 
 const font = ((): Font => {
   const b = readFileSync(new URL("../node_modules/@fontsource/roboto/files/roboto-latin-400-normal.woff", import.meta.url));

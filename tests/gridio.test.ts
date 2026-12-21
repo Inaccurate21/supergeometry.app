@@ -3,12 +3,16 @@
 // big: said so at once); a body split by another; and bodies of thousands of faces, meshed
 // without the engine's memory growing. Each result held to a volume worked out by hand.
 import { getOC, makeCompound, makeCylinder, type Shape3D } from "replicad";
-import { block, bodies, check, circle, cylinder, done, extrude, health, rect, sketch, volume, XY, after } from "./kit";
-import { build, faceRef, near, say } from "./grid";
+import { block, bodies, check, circle, cylinder, done, extrude, health, rect, sketch, volume, XY, after as afterNow } from "./kit";
+import { build as buildNow, faceRef, near, say } from "./grid";
 import { exportBodies } from "../src/kernel/engine";
 import { deepCopy } from "../src/kernel/health";
 import { meshEdgeLines, meshFaces, meshOff } from "../src/kernel/meshing";
 import type { Feature, PlaneDef } from "../src/doc/types";
+// Its steps are built as steps made before a body's separate pieces became bodies of their own: what is measured
+// here is one body, pieces and all (tests/apartbodies.test.ts has the pieces as bodies).
+const after = ((fs: any, ...rest: any[]) => (afterNow as any)(fs.map((f: any) => (typeof f.gen === "number" ? f : { ...f, gen: 8 })), ...rest)) as typeof afterNow;
+const build = ((fs: any, ...rest: any[]) => (buildNow as any)(fs.map((f: any) => (typeof f.gen === "number" ? f : { ...f, gen: 8 })), ...rest)) as typeof buildNow;
 
 type Got = Awaited<ReturnType<typeof build>>;
 const told = (g: Got, id: string) => `${g.errors.join(" | ")} ${g.unsound} got ${g.vol[id]?.toFixed(2)}`;

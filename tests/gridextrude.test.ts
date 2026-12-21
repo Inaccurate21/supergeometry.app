@@ -5,8 +5,11 @@
 // pushed in, kept where both are, both sides, started above the face, with a
 // draft either way, tapered - each held to its exact volume.
 import { block, circle, done, extrude, poly, rect, sketch, XY } from "./kit";
-import { build, near, say } from "./grid";
+import { build as buildNow, near, say } from "./grid";
 import type { Feature, SketchEntity } from "../src/doc/types";
+// Its steps are built as steps made before a body's separate pieces became bodies of their own: what is measured
+// here is one body, pieces and all (tests/apartbodies.test.ts has the pieces as bodies).
+const build = ((fs: any, ...rest: any[]) => (buildNow as any)(fs.map((f: any) => (typeof f.gen === "number" ? f : { ...f, gen: 8 })), ...rest)) as typeof buildNow;
 
 const A = block("A", 60, 40, 20); // 0..60, 0..40, 0..20
 const VA = 60 * 40 * 20;
