@@ -1334,8 +1334,12 @@ export class Viewport {
       const sk = this.activeSketch ? this.sketches.find((s) => s.id === this.activeSketch) : undefined;
       if (sk?.entities.some((e) => e.kind === "spline" && e.points.length > 2 && changed(e.id))) this.setSketches(this.sketches, this.activeSketch, this.freshSketches);
     }
+    // Their materials too, and the dots' and boxes' shapes: each change of what is picked or pointed at made new ones,
+    // and the renderer kept every one it had drawn (a tool opened and closed a hundred times held 7 MB more).
     this.highlightGroup.traverse((o) => {
-      if (o instanceof Mesh || o instanceof LineSegments2) o.geometry.dispose();
+      if (!(o instanceof Mesh || o instanceof Points || o instanceof LineSegments)) return;
+      o.geometry.dispose();
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.dispose();
     });
     this.highlightGroup.clear();
     const selKey = JSON.stringify(selected);
