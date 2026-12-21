@@ -280,6 +280,11 @@ export function inFlatFace(body: Shape3D, F: Face): boolean {
 }
 
 /** Faces sharing an edge with F. */
+/** Whether a face next to this one is a fitted surface (the twisted side of a loft): one no plane cut bounds. */
+export function fittedNeighbour(body: Shape3D, F: Face): boolean {
+  return neighbours(body, F).some((g) => /BSPLINE|BEZIER/.test(String(g.geomType)));
+}
+
 function neighbours(body: Shape3D, F: Face): Face[] {
   const edges = F.edges;
   return body.faces.filter((g) => !g.isSame(F) && g.edges.some((e) => edges.some((fe) => fe.isSame(e))));

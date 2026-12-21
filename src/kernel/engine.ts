@@ -81,7 +81,7 @@ import { isLoop, LOOP, loopKeyLines, loopParent, loopPlanes } from "../sketch/lo
 import { isKernelError, kernelRefusal, kernelWords, letGo, seen } from "./kernelErrors";
 
 import { coneOf, cylinderOf, deleteFace,
- deleteFaces as deleteBodyFaces, editNotes, enclosedFaces, freeformFace, sameSizesAgain, sheetFace, sheetFaces, hasBlends, inFlatFace, looseBox, offsetFace, onFace as pointOnFace, planeOf, replaceFacePlane, CLOSES, SIDES_MEET, roundsMeet, sizeOf, unify } from "./faceEdit";
+ deleteFaces as deleteBodyFaces, fittedNeighbour, editNotes, enclosedFaces, freeformFace, sameSizesAgain, sheetFace, sheetFaces, hasBlends, inFlatFace, looseBox, offsetFace, onFace as pointOnFace, planeOf, replaceFacePlane, CLOSES, SIDES_MEET, roundsMeet, sizeOf, unify } from "./faceEdit";
 import { threadDepth } from "./threads";
 import { faceMiddle, holeCutter, holeFault, roundCentre } from "./hole";
 import { bossFault, bossOn, bossOverhangs, LINES_INSIDE, lipFault, lipOn, NO_OPENING, offsetFlat, outlinesAsBefore, ribFault, ribOn, snapFault, snapOn } from "./enclosure";
@@ -5102,7 +5102,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           // Pushed straight out or in, not tilted: each neighbour carried on along its own surface, as Offset Face does
           // it. (The sides of a loft between turned profiles are twisted: no plane cut bounds them, and the bottom of
           // such a vase pushed down was refused, "the neighbouring faces don't enclose it", where Offset Face made it.)
-          if (r || face.geomType !== "PLANE" || isFault(err)) throw err;
+          // (Only beside such a twisted side. Beside round ones the plane cut is refused for a reason: a cup's bottom
+          // pushed in and back out had its round foot carried on straight, and came out 57 mm3 bigger than it began.)
+          if (r || face.geomType !== "PLANE" || isFault(err) || !fittedNeighbour(body, face)) throw err;
           try {
             moved = offsetFace(body, face, dot(translate, nn));
           } catch {
