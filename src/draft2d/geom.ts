@@ -4,6 +4,7 @@
  * objects moved, turned, scaled, mirrored.
  */
 import type { Block2D, DimStyle2D, Ent2D, V2 } from "./types";
+import { degreesFractional, fmtDeg } from "../units";
 
 export const TAU = Math.PI * 2;
 export const add = (a: V2, b: V2): V2 => [a[0] + b[0], a[1] + b[1]];
@@ -228,6 +229,12 @@ export function dimDrawn(e: Ent2D & { t: "dim" }, st: DimStyle2D): DimDrawn {
   const arcs: (Piece & { k: "a" })[] = [];
   const arrows: { p: V2; d: V2 }[] = [];
   const say = (v: number, pre = "") => (e.text !== undefined && e.text !== "" ? e.text.replace("<>", pre + fmtNum(v, st.precision, st.comma)) : pre + fmtNum(v, st.precision, st.comma) + st.suffix);
+  /** An angle: in degrees and minutes where the settings ask for them (27° 15′), else to the style's precision. */
+  const sayDeg = (v: number) => {
+    if (!degreesFractional()) return say(v) + "°";
+    const t = fmtDeg(v);
+    return e.text !== undefined && e.text !== "" ? e.text.replace("<>", t) : t;
+  };
   const readable = (a: number) => {
     let r = norm(a);
     if (r > Math.PI / 2 + 1e-6 && r <= (3 * Math.PI) / 2 + 1e-6) r -= Math.PI;
@@ -286,7 +293,7 @@ export function dimDrawn(e: Ent2D & { t: "dim" }, st: DimStyle2D): DimDrawn {
     }
     arrows.push({ p: polar(e.c, r, a0), d: perp(polar([0, 0], 1, a0 + Math.PI)) }, { p: polar(e.c, r, a1), d: perp(polar([0, 0], 1, a1)) });
     const mid = a0 + sw / 2;
-    return { lines, arcs, arrows, text: { p: polar(e.c, r + h * 0.6, mid), rot: readable(mid - Math.PI / 2), s: say((sw * 180) / Math.PI) + "°", h }, value: (sw * 180) / Math.PI };
+    return { lines, arcs, arrows, text: { p: polar(e.c, r + h * 0.6, mid), rot: readable(mid - Math.PI / 2), s: sayDeg((sw * 180) / Math.PI), h }, value: (sw * 180) / Math.PI };
   }
   if ((e.kind === "radius" || e.kind === "diameter") && e.c) {
     const r = dist(e.a, e.c);

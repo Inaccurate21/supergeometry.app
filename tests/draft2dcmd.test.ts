@@ -1,4 +1,5 @@
 // 2D design's commands run as on the command line: each answer typed or picked in turn (scripted here).
+import { setDegreeSource } from "../src/units";
 import { COMMANDS, Cancel, findCommand, parsePoint, suggest, type Ask, type Ctx } from "../src/draft2d/commands";
 import { areaOf, pathLength, trimmedPart } from "../src/draft2d/ops";
 import { draftToDXF, drawingBody, extents, hatchSegments } from "../src/draft2d/render";
@@ -425,6 +426,10 @@ const base = emptyDraft();
   check("MEASUREANGLE: two lines", an.said[0].startsWith("Angle = 53.13"), an.said);
   const an3 = await run(w, "MEASUREANGLE", [null, [10, 0], [0, 0], [0, 10]]);
   check("MEASUREANGLE: three points", an3.said[0].startsWith("Angle = 90°"), an3.said);
+  setDegreeSource(() => "fractional");
+  const an4 = await run(w, "MEASUREANGLE", [{ pick: "a", at: [30, 40] }, { pick: "b", at: [10, 0] }]);
+  check("MEASUREANGLE in degrees and minutes", an4.said[0].startsWith("Angle = 53° 7′"), an4.said);
+  setDegreeSource(() => "decimal");
   const ln = await run(w, "MEASURELENGTH", [["a", "b"]]);
   check("MEASURELENGTH: added up", ln.said[0].startsWith("Total length = 60"), ln.said);
 }

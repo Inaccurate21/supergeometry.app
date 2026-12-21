@@ -12,6 +12,7 @@ import { CONSTRUCTION_LAYER, DEFAULT_LAYER, emptyDraft, entId, type Draft2D, typ
 import { Cancel, change, editable, isPoint, number, objects, point } from "./askers";
 import { MORE_COMMANDS } from "./more";
 import { tr } from "../i18n";
+import { fmtDeg } from "../units";
 
 export { Cancel };
 
@@ -105,6 +106,8 @@ export interface CommandDef {
 
 const R2D = 180 / Math.PI;
 const fmt = (v: number) => (Math.round(v * 10000) / 10000).toString();
+/** An angle as the settings show angles: 27.25° or 27° 15′. */
+const deg = (v: number) => fmtDeg(v, 4);
 
 // ------------------------------------------------------------------ Draw
 
@@ -652,7 +655,7 @@ const TEXT: CommandDef = {
     let rot = (((c.mem.textRot as number) ?? 0) * Math.PI) / 180;
     let p: V2 | null = null;
     while (!p) {
-      const q = await c.ask.point(`Start point [Justify/Height/Rotate] (${align}, ${fmt(h)}${rot ? `, ${fmt((rot * 180) / Math.PI)}°` : ""})`, { keywords: ["Justify", "Height", "Rotate"] });
+      const q = await c.ask.point(`Start point [Justify/Height/Rotate] (${align}, ${fmt(h)}${rot ? `, ${deg((rot * 180) / Math.PI)}` : ""})`, { keywords: ["Justify", "Height", "Rotate"] });
       if (q === "Justify") {
         const j = await c.ask.point("Justify [Left/Center/Right]", { keywords: ["Left", "Center", "Right"] });
         if (j === "Left" || j === "Center" || j === "Right") align = c.mem.textAlign = j.toLowerCase() as typeof align;
@@ -2017,7 +2020,7 @@ const DIST: CommandDef = {
     const a = await point(c, "First point");
     const b = await point(c, "Second point", { base: a, free: true, preview: (q) => [{ id: "_", layer: DEFAULT_LAYER, color: "#2f8cff", t: "line", a, b: q }] });
     const d = sub(b, a);
-    c.say(`Distance = ${fmt(dist(a, b))},  Angle = ${fmt(norm(angleOf(d)) * R2D)}°,  ΔX = ${fmt(d[0])},  ΔY = ${fmt(d[1])}`);
+    c.say(`Distance = ${fmt(dist(a, b))},  Angle = ${deg(norm(angleOf(d)) * R2D)},  ΔX = ${fmt(d[0])},  ΔY = ${fmt(d[1])}`);
   },
 };
 
@@ -2089,14 +2092,14 @@ const measureMarks = (c: Ctx, e: Ent2D, q: V2): { ents: Ent2D[]; words: string }
     const n = mul(perp(unit(sub(e.b, e.a))), off);
     const at = add(mul(add(e.a, e.b), 0.5), n);
     const d = sub(e.b, e.a);
-    return { ents: [{ id: "_", ...look, t: "dim", kind: "aligned", a: e.a, b: e.b, at }], words: `Length = ${fmt(dist(e.a, e.b))},  Angle = ${fmt(norm(angleOf(d)) * R2D)}°,  ΔX = ${fmt(d[0])},  ΔY = ${fmt(d[1])}` };
+    return { ents: [{ id: "_", ...look, t: "dim", kind: "aligned", a: e.a, b: e.b, at }], words: `Length = ${fmt(dist(e.a, e.b))},  Angle = ${deg(norm(angleOf(d)) * R2D)},  ΔX = ${fmt(d[0])},  ΔY = ${fmt(d[1])}` };
   }
   if (e.t === "circle") {
     return { ents: [{ id: "_", ...look, t: "dim", kind: "diameter", c: e.c, a: add(e.c, mul(unit(sub(q, e.c)), e.r)), b: e.c, at: add(e.c, mul(unit(sub(q, e.c)), e.r + off)) }], words: `Radius = ${fmt(e.r)},  Diameter = ${fmt(2 * e.r)},  Perimeter = ${fmt(2 * Math.PI * e.r)},  Area = ${fmt(Math.PI * e.r * e.r)}` };
   }
   if (e.t === "arc") {
     const sw = sweepOf(e.a0, e.a1);
-    return { ents: [{ id: "_", ...look, t: "dim", kind: "radius", c: e.c, a: add(e.c, mul(unit(sub(q, e.c)), e.r)), b: e.c, at: add(e.c, mul(unit(sub(q, e.c)), e.r + off)) }], words: `Radius = ${fmt(e.r)},  Angle = ${fmt(sw * R2D)}°,  Arc length = ${fmt(e.r * sw)}` };
+    return { ents: [{ id: "_", ...look, t: "dim", kind: "radius", c: e.c, a: add(e.c, mul(unit(sub(q, e.c)), e.r)), b: e.c, at: add(e.c, mul(unit(sub(q, e.c)), e.r + off)) }], words: `Radius = ${fmt(e.r)},  Angle = ${deg(sw * R2D)},  Arc length = ${fmt(e.r * sw)}` };
   }
   const len = totalLength([e]);
   const a = areaOf(e);
@@ -2172,7 +2175,7 @@ const MEASUREANGLE: CommandDef = {
     }
     let ang = Math.abs(norm(angleOf(sub(B, C)) - angleOf(sub(A, C))));
     if (ang > Math.PI) ang = 2 * Math.PI - ang;
-    c.say(`Angle = ${fmt(ang * R2D)}°  (the other way ${fmt(360 - ang * R2D)}°)`);
+    c.say(`Angle = ${deg(ang * R2D)}  (the other way ${deg(360 - ang * R2D)})`);
   },
 };
 
@@ -2207,11 +2210,11 @@ export function describe(e: Ent2D): string {
   const head = `${e.t.toUpperCase()}  layer "${e.layer}"`;
   switch (e.t) {
     case "line":
-      return `${head}  from ${fmt(e.a[0])},${fmt(e.a[1])} to ${fmt(e.b[0])},${fmt(e.b[1])}  length ${fmt(dist(e.a, e.b))}  angle ${fmt(norm(angleOf(sub(e.b, e.a))) * R2D)}°`;
+      return `${head}  from ${fmt(e.a[0])},${fmt(e.a[1])} to ${fmt(e.b[0])},${fmt(e.b[1])}  length ${fmt(dist(e.a, e.b))}  angle ${deg(norm(angleOf(sub(e.b, e.a))) * R2D)}`;
     case "circle":
       return `${head}  centre ${fmt(e.c[0])},${fmt(e.c[1])}  radius ${fmt(e.r)}  diameter ${fmt(2 * e.r)}  area ${fmt(Math.PI * e.r * e.r)}`;
     case "arc":
-      return `${head}  centre ${fmt(e.c[0])},${fmt(e.c[1])}  radius ${fmt(e.r)}  angle ${fmt(sweepOf(e.a0, e.a1) * R2D)}°  length ${fmt(e.r * sweepOf(e.a0, e.a1))}`;
+      return `${head}  centre ${fmt(e.c[0])},${fmt(e.c[1])}  radius ${fmt(e.r)}  angle ${deg(sweepOf(e.a0, e.a1) * R2D)}  length ${fmt(e.r * sweepOf(e.a0, e.a1))}`;
     case "pline": {
       const a = areaOf(e);
       return `${head}  ${e.pts.length} points  length ${fmt(pathLength(e))}${a ? `  area ${fmt(a.area)}` : ""}${e.closed ? "  closed" : ""}`;

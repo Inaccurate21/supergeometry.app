@@ -2,6 +2,7 @@
 // chamfer, break, join, explode, stretch, lengthen, arrays, area).
 import { bulgeArc, crossings, dimDrawn, distTo, entCrossings, mapEnt, mirrorIn, piecesOf, rotateAbout, scaleAbout, snapsOf, boxOf, TAU, pieceLen } from "../src/draft2d/geom";
 import { along, arc3, areaOf, arrayPath, arrayPolar, arrayRect, chamfer, cutOut, explode, extend, fillet, filletPolyline, join, lengthen, offset, pathLength, pointsAlong, polygon, rectangle, replaceText, slot, splitAt, stretch, trim } from "../src/draft2d/ops";
+import { setDegreeSource } from "../src/units";
 import { cleanDraft, emptyDraft, type Ent2D, type V2 } from "../src/draft2d/types";
 
 let failed = 0;
@@ -145,6 +146,12 @@ const C = (c: V2, r: number, id = "c" + Math.random()): Ent2D => ({ id, layer: "
   check("a dimension exploded: lines, arrowheads and its text", exd.some((e) => e.t === "text" && e.text === "40") && exd.filter((e) => e.t === "line").length >= 3);
   const ang = dimDrawn({ id: "a", layer: "0", t: "dim", kind: "angular", c: [0, 0], a: [10, 0], b: [0, 10], at: [5, 5] } as any, st);
   check("an angular dimension says 90°", ang.text.s === "90°", ang.text.s);
+  // Settings → angles in degrees and minutes: a 2D angular dimension reads 22° 30′, not 22.5°.
+  setDegreeSource(() => "fractional");
+  const half = dimDrawn({ id: "a2", layer: "0", t: "dim", kind: "angular", c: [0, 0], a: [10, 0], b: [Math.cos(Math.PI / 8) * 10, Math.sin(Math.PI / 8) * 10], at: [9, 2] } as any, st);
+  check("an angular dimension in degrees and minutes says 22° 30′", half.text.s === "22° 30′", half.text.s);
+  setDegreeSource(() => "decimal");
+  check("…and back in decimals 22.5°", dimDrawn({ id: "a3", layer: "0", t: "dim", kind: "angular", c: [0, 0], a: [10, 0], b: [Math.cos(Math.PI / 8) * 10, Math.sin(Math.PI / 8) * 10], at: [9, 2] } as any, st).text.s === "22.5°");
   const dia = dimDrawn({ id: "a", layer: "0", t: "dim", kind: "diameter", c: [0, 0], a: [5, 0], b: [5, 0], at: [8, 8] } as any, st);
   check("a diameter dimension says Ø10", dia.text.s === "Ø10", dia.text.s);
 }
