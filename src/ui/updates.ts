@@ -17,6 +17,33 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-21",
+    added: [
+      "Split Body cuts along the lines of a sketch: tap Split with sketch lines, then the lines. Each is carried straight through the body, square to its sketch, so the sketch can be on any plane above or beside the body. A straight line drawn short is carried on to the body's edges, and a closed shape cuts its inside out.",
+      "Project as Edge takes a shape that hangs past the body: a slot drawn across a round bar lands all round it. The patch can then be sunk in or raised with Thicken, a groove or a rib that follows the surface.",
+      "In a project of many parts, a change to one part no longer rebuilds most of the others: on a project of 300 steps a change near the start went from about ten seconds to three.",
+      "An inserted project's holes and cuts now work on its own bodies only. Before, a part inserted on top of what was already there drilled through it too, and the same project inserted twice spoiled both copies. Steps you add afterwards work on everything.",
+      "A bolt modelled where it sits in its nut now goes into the nut's thread instead of running into it, at any length, and in the copies of a threaded hole patterned in a row.",
+      "STEP files made of triangles only come in as solids, and each part of a STEP assembly keeps its own colour.",
+      "SVG shapes sized in mm, cm, in or pt come in at that size.",
+    ],
+    fixed: [
+      "Shell on a square lofted up to a circle no longer runs for minutes: such lofts are hollowed in under a second.",
+      "Move Face can push the bottom of a twisted loft (a vase through turned shapes) out or in.",
+      "A threaded hole stays put when its step is opened again. It moved sideways a little each time, as did a hole breaking through a side.",
+      "A round or bevel on an edge of a step that is switched off, failed or deleted says why it cannot be made, instead of rounding another edge.",
+      "Lip and Rib on a hollow body name the step that hollows it when that step is off, and no longer blame a step that has nothing to do with them. A renamed step shows its new name in such messages.",
+      "A step on a face of a failed step names that step, and stops naming it once it is deleted.",
+      "Inserting a big project no longer loses one of its steps now and then. Linked copies stay linked and freeform bodies stay freeform when a project is inserted.",
+      "An ellipse with an offset copy keeps its width when a variable or a typed size changes its height. An offset copy that cannot follow says whether its shape is too small or bends too tightly.",
+      "Round holes in drawings are true circles, on the sheet and in the DXF.",
+      "Formulas with min or max keep their size when the project's unit changes, and inch sizes are rounded the way they are written (3/16 in shows as 0.188).",
+      "3MF files that keep their model outside the usual folder open, and slicer projects carrying extra STEP files bring in their own model.",
+      "glTF meshes with corners given in sparse form come in at their true shape.",
+      "A STEP file cut off part way is refused with a plain message, and an empty STL file says it has no triangles.",
+    ],
+  },
+  {
     date: "2026-12-20",
     added: [
       "Fly: move through the model as a spectator does in a game. Switch it on with the new button under the view cube, in Settings > Controls, or with Shift+F. W A S D move, Q and E go down and up, the right mouse button held looks about, Shift goes faster and the wheel sets the speed. A click still picks. The other one-key shortcuts wait until the button or Shift+F turns it off.",
