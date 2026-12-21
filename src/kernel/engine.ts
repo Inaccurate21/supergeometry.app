@@ -10738,7 +10738,7 @@ function faceInfo(face: Face): FaceInfo {
   if (face.geomType === "PLANE") info.plane = { origin: center, normal, xDir: xDirFor(normal) };
   if (face.geomType === "CYLINDRE") {
     const cy = cylinderOf(face);
-    if (cy) info.round = { r: cy.r, hole: cy.s < 0 };
+    if (cy) (info.round = { r: cy.r, hole: cy.s < 0 }), (info.axis = cy.c);
   }
   if (face.geomType === "CONE" || face.geomType === "SPHERE" || face.geomType === "TORUS") {
     const bend = bendOf(face);

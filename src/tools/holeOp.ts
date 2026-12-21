@@ -43,7 +43,10 @@ export class HoleOp extends PlacedOp<HoleFeature> {
   /** The hole's own wall is round about where it is. */
   protected madeAt(): Vec3 | null {
     const f = this.feature;
-    return this.app.view.body(f.face.body)?.faces.find((g) => g.step === f.id && g.round?.hole && Math.abs(dot(g.normal, this.out)) < 0.01)?.center ?? null;
+    // (On its axis: the middle of a part of the wall is off it, and a hole whose wall a thread had cut into rings moved
+    // a twentieth of an inch sideways each time it was opened and closed.)
+    const g = this.app.view.body(f.face.body)?.faces.find((g) => g.step === f.id && g.round?.hole && Math.abs(dot(g.normal, this.out)) < 0.01);
+    return g ? (g.axis ?? g.center) : null;
   }
 
   protected hint(): string {

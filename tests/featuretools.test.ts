@@ -952,4 +952,33 @@ function appWith(features: any[]) {
     b40.size === "M3" && b40.d === 6 && b40.h === 10 && b500.size === "M8" && b5.d < 5 && b5.h <= 5 && sizes.every((x) => !x.err), sizes);
 }
 
+// A hole opened again and closed with nothing changed stays where it is, when a thread has cut its wall into rings and
+// when the side of the block cuts its wall open: it moved 1.3 mm sideways each time (to the middle of a part of its wall).
+{
+  const s0 = appWith(block("B", 40, 30, 20));
+  const top = (await s0.build()).bodies[0].faces.find((f: any) => f.normal[2] > 0.99);
+  const face = { body: "B", center: top.center, normal: top.normal, area: top.area, step: top.step };
+  const H = { id: "H", name: "Hole 01", type: "hole", face, at: [20, 15, 20], size: "", diameter: 5.1, through: false, depth: 12, head: "none", headDiameter: 8, headDepth: 2 };
+  const E = { id: "E", name: "Hole 02", type: "hole", face, at: [38, 15, 20], size: "", diameter: 6, through: true, depth: 20, head: "none", headDiameter: 9, headDepth: 2 };
+  const s1 = appWith([...block("B", 40, 30, 20), H, E]);
+  const wall = (await s1.build()).bodies[0].faces.find((f: any) => f.step === "H" && f.round?.hole);
+  const T = { id: "T", name: "Thread 01", type: "thread", face: { body: "B", center: wall.center, normal: wall.normal, area: wall.area, step: "H" }, pitch: 1.27, round: { r: 2.55, hole: true } };
+  const s = appWith([...block("B", 40, 30, 20), H, E, T]);
+  await s.build();
+  const moved: number[] = [];
+  for (const [id, at] of [["H", [20, 15]], ["E", [38, 15]]] as const) {
+    for (let k = 0; k < 3; k++) {
+      s.open(new HoleOp(s.app, face as any, top.center, 12, s.store.find<any>(id)));
+      await s.settle();
+      s.tick();
+      await s.settle();
+      s.app.setTool(null);
+      await s.build();
+    }
+    const h = s.store.find<any>(id);
+    moved.push(Math.hypot(h.at[0] - at[0], h.at[1] - at[1]));
+  }
+  check("a threaded hole and a hole through the block's side, each opened and closed three times: neither moved", moved.every((d) => d < 1e-6), moved);
+}
+
 done();

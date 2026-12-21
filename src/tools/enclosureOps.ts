@@ -53,7 +53,9 @@ export class BossOp extends PlacedOp<BossFeature> {
   protected madeAt(): Vec3 | null {
     const f = this.feature;
     const faces = this.app.view.body(f.face.body)?.faces.filter((g) => g.step === f.id && !!g.round && Math.abs(dot(g.normal, this.out)) < 0.01) ?? [];
-    return (faces.find((g) => g.round!.hole) ?? (f.ribs > 0 ? undefined : faces[0]))?.center ?? null;
+    const g = faces.find((g) => g.round!.hole) ?? (f.ribs > 0 ? undefined : faces[0]);
+    // (On its axis, as a hole's: see HoleOp.)
+    return g ? (g.axis ?? g.center) : null;
   }
 
   protected hint(): string {
