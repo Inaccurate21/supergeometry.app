@@ -1936,6 +1936,21 @@ export function copiedConstraints(constraints: SketchConstraint[], ids: Map<stri
 }
 
 /** Largest residual of the constraints on these entities as they are (0 = all met). */
+/**
+ * The offset copies that can no longer follow the shape they were made from: the shape is now smaller than the copy's
+ * distance in (a circle 10 across, its copy 6 in), so there is no such curve and the copy stays as it was.
+ */
+export function collapsedCopies(entities: SketchEntity[], constraints: SketchConstraint[]): string[] {
+  const m = new Map(entities.map((e) => [e.id, e]));
+  const out: string[] = [];
+  for (const c of constraints) {
+    if (c.type !== "follow" || c.how?.offset === undefined || c.how.mirror) continue;
+    const [o, k] = (c.curves ?? []).map((id) => m.get(id));
+    if (o && k && !offsetEntity(o, c.how.offset)) out.push(k.id);
+  }
+  return out;
+}
+
 export function constraintError(entities: SketchEntity[], constraints: SketchConstraint[]): number {
   const m = new Map(entities.map((e) => [e.id, e]));
   const get = (id: string) => m.get(id);

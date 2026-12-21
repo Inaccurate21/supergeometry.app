@@ -1308,4 +1308,32 @@ for (const id of ["rect-diagonal", "rect-3pt"]) {
   check("a point picked, its arc undone: the hint is the plain one again", /X and Y/.test(picked) && !/X and Y/.test(after), { picked, after });
 }
 
+// A circle 100 across with an offset copy 6 in: a diameter typed that leaves the copy nothing to follow is refused and
+// said (at 10 the copy stayed 88 across without a word; at exactly 12 it was refused as contradicting a constraint).
+{
+  const ents = [
+    { id: "C", kind: "circle", center: [0, 0], radius: 50 },
+    { id: "K", kind: "circle", center: [0, 0], radius: 44 },
+  ];
+  const cons = [
+    { id: "d", type: "dim", curves: ["C"], prop: "diameter", value: 100 },
+    { id: "f", type: "fix", pts: [{ e: "C", p: "c" }], at: [0, 0] },
+    { id: "o", type: "follow", curves: ["C", "K"], how: { offset: -6 } },
+  ];
+  for (const v of [10, 12, 20]) {
+    const A = makeApp([{ id: "SK", name: "Sketch 1", type: "sketch", plane: XY, entities: structuredClone(ents), constraints: structuredClone(cons) }]);
+    A.open(new SketchTool(A.app, { sketchId: "SK" } as any));
+    await A.settle();
+    A.toolItem("select").run();
+    A.click(-400, -400);
+    A.click(50, 0);
+    A.type("Diameter", v);
+    await A.settle();
+    const es = sketchOf(A).entities;
+    const [c, k] = ["C", "K"].map((id) => es.find((e: any) => e.id === id)?.radius);
+    if (v < 20) check(`a circle with a copy 6 in, ${v} across typed: refused, and said why`, c === 50 && k === 44 && A.log.toasts.some((t: string) => /too small for the offset copy/.test(t)), { c, k, toasts: A.log.toasts });
+    else check("... 20 across typed: taken, the copy 8 across", Math.abs(c - 10) < 1e-6 && Math.abs(k - 4) < 1e-6 && !A.log.toasts.length, { c, k, toasts: A.log.toasts });
+  }
+}
+
 done();

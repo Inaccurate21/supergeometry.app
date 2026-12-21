@@ -6,7 +6,7 @@ import { Box3, BufferGeometry, DoubleSide, Line, LineBasicMaterial, LineDashedMa
 import type { EdgeLink, EdgeRef, ExtrudeSource, FaceRef, Feature, OutlineOffset, PlaneDef, PointRef, SketchConstraint, SketchEntity, SketchFeature, SketchFill, SketchRedo, SketchRef, SketchRepeat, SketchText, Vec2, Vec3 } from "../doc/types";
 import { genOf } from "../doc/types";
 import { add as add3, dot, GROUND, niceStep as niceStepOf, originOnPlane, patternSpacing, planeY, roundSig, scale as scale3, startSize, sub as sub3, toPlane, toWorld } from "../geom";
-import { addForUser, addStrict, constraintError, constraintName, copiedConstraints, cornersRenamed, LINKED, lockedCentres, pointOf, pointsOf, refsOf, lengthFromHeldEnd, setValueStrict, sizeFromHeldCorner, sizeStrict, sizeOf as sizeOfFn, solve, swapLineEnds, touchingEnds } from "../sketch/constraints";
+import { addForUser, addStrict, collapsedCopies, constraintError, constraintName, copiedConstraints, cornersRenamed, LINKED, lockedCentres, pointOf, pointsOf, refsOf, lengthFromHeldEnd, setValueStrict, sizeFromHeldCorner, sizeStrict, sizeOf as sizeOfFn, solve, swapLineEnds, touchingEnds } from "../sketch/constraints";
 import { isExpression } from "../ui/ui";
 import { caretToEnd, selectAll, textField, type TextField } from "../ui/textField";
 import { nearestSnap } from "../sketch/snapPick";
@@ -110,6 +110,8 @@ type Kind =
   | "delete";
 
 /** Polygon variants by side count. */
+/** The constraints without the links that hold offset copies to what they were made from. */
+const withoutCopies = (cs: SketchConstraint[]) => cs.filter((c) => !(c.type === "follow" && c.how?.offset !== undefined && !c.how.mirror));
 const POLYGON_NAMES: Record<number, string> = { 3: "Triangle", 4: "Square", 5: "Pentagon", 6: "Hexagon", 8: "Octagon" };
 
 /** Asked once curves are picked and the turn still needs its centre. */
@@ -1269,8 +1271,22 @@ export class SketchTool implements Tool {
           : this.entities;
     // Strict, like a new constraint: a value the sketch can't take isn't taken.
     const res = setValueStrict(from, this.constraints, id, v, expr ?? undefined);
+    if (this.copyCollapses(res?.result.entities ?? null, () => setValueStrict(from, withoutCopies(this.constraints), id, v, expr ?? undefined)?.result.entities ?? null)) return;
     if (!res) return this.refused();
     this.commit(res.result.entities, res.constraints);
+  }
+
+  /**
+   * A size that leaves an offset copy nothing to follow (a circle made 10 across, its copy 6 in): refused, and said.
+   * (The copy stayed as it was without a word, and at exactly 12 the size was refused as contradicting a constraint.)
+   * `without`: the sketch as the size makes it with the copies' links left out, when it was not taken with them.
+   */
+  private copyCollapses(made: SketchEntity[] | null, without: () => SketchEntity[] | null): boolean {
+    const was = collapsedCopies(this.entities, this.constraints).length;
+    const after = made ?? without();
+    if (!after || collapsedCopies(after, this.constraints).length <= was) return false;
+    this.app.ui.toast("That size is too small for the offset copy made from it: there would be nothing left of the copy - type a bigger size, or delete the copy first", "error");
+    return true;
   }
 
   private deleteConstraint(id: string): void {
@@ -8335,6 +8351,11 @@ export class SketchTool implements Tool {
           const from = prop === "length" ? this.lengthFromHeldEnd(id, v) : sizeFromHeldCorner(this.entities, this.constraints, id, prop, v);
           // (What the size has nothing to do with stays where it is, if the sketch can take it that way.)
           const res = sizeStrict(from, next.filter((c) => base.includes(c)), added, [id]);
+          if (this.copyCollapses(res.ok ? res.result.entities : null, () => {
+            const r = sizeStrict(from, withoutCopies(next.filter((c) => base.includes(c))), added, [id]);
+            return r.ok ? r.result.entities : null;
+          }))
+            return;
           if (!res.ok) return this.refused();
           this.commit(res.result.entities, res.constraints);
           if (this.app.store.problems.length) this.app.ui.toast(this.app.store.problems[0], "error");

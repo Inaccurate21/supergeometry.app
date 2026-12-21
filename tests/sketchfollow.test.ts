@@ -139,5 +139,21 @@ const get = <K extends SketchEntity["kind"]>(es: SketchEntity[], id: string) => 
   problems = resolveDoc(doc);
   check("its original deleted from the first sketch: it stays as it was", !problems.length && near(get<"rect">(s2(), "pr").w, 100));
 }
+// ---- an offset copy whose shape a variable makes smaller than the copy's distance: it stays as it was, and that is said
+{
+  const XY = { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] };
+  for (const [kind, ents, cons, small] of [
+    ["circle", [{ id: "a", kind: "circle", center: [0, 0], radius: 50 }, { id: "k", kind: "circle", center: [0, 0], radius: 44 }], [{ id: "d", type: "dim", curves: ["a"], prop: "diameter", value: 100, expr: "D" }, { id: "pin", type: "fix", pts: [{ e: "a", p: "c" }], at: [0, 0] }, follow("a", "k", { offset: -6 })], ["12 mm", "10 mm"]],
+    ["rectangle", [{ id: "a", kind: "rect", center: [0, 0], w: 40, h: 100, rotation: 0 }, { id: "k", kind: "rect", center: [0, 0], w: 32, h: 92, rotation: 0 }], [{ id: "d", type: "dim", curves: ["a"], prop: "h", value: 100, expr: "D" }, follow("a", "k", { offset: -4 })], ["8 mm", "6 mm"]],
+  ] as const) {
+    for (const v of small) {
+      const doc = { format: "super", version: 2, name: "t", units: "mm", variables: [{ name: "D", expr: "100 mm" }], views: [], hidden: [], pins: [], names: {}, features: [{ id: "S1", name: "Sketch 01", type: "sketch", plane: XY, entities: structuredClone(ents), constraints: structuredClone(cons) }] } as unknown as ProjectDoc;
+      check(`a ${kind} with its copy: as made, nothing said`, !resolveDoc(doc).length);
+      doc.variables[0].expr = v;
+      const problems = resolveDoc(doc);
+      check(`... made ${v} by its variable: the copy stays and that is said`, problems.some((p) => /Sketch 01: an offset copy (can't follow its shape|would come to nothing)/.test(p)), problems.join());
+    }
+  }
+}
 console.log(failed ? `${failed} failed` : "all passed");
 process.exit(failed ? 1 : 0);
