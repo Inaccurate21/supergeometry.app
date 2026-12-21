@@ -166,4 +166,21 @@ check("this project's own body is in no inserted folder", !mine.folders!.slice(1
   const r = await after(host.features);
   check("a project with a project inserted in it, inserted again: its hole still goes through that part", !r.errors.length && Math.abs(alone - (8000 - Math.PI * 90)) < 0.5 && Math.abs(volume(bodies().get(o.steps[1])) - alone) < 1e-6, { alone, now: volume(bodies().get(o.steps[1])) });
 }
+// This project's linked copies and freeform bodies, out of an inserted step's sight while it runs: still linked, still
+// freeform after it (a cut in the block made later went into its linked copies; a freeform's point is moved by its cage).
+{
+  const { volume } = await import("./kit");
+  const { primitiveCage } = await import("../src/freeform/cage");
+  const host = empty("host");
+  host.features = [...block("hb", 10, 10, 10), { id: "lp", name: "Pattern", type: "transform", bodies: ["hb"], copy: true, link: true, op: { kind: "linear", dir: [1, 0, 0], spacing: 20, count: 3 } } as Feature, { id: "ff", name: "Freeform", type: "freeform", cage: primitiveCage("sphere") } as Feature];
+  const part = empty("part");
+  part.features = block("pb", 10, 10, 10, [0, 80, 0]);
+  insertProjectInto(host, part, "part.super", newId);
+  const s = sketch("hc-s", XY(10), [circle("c", 5, 5, 2)]);
+  host.features.push(s, extrude("hc", s, -10, "cut", { target: "hb" }));
+  let r = await after(host.features);
+  check("after an insert, a cut in a block of this project goes into its linked copies too", !r.errors.length && ["hb", "lp:hb:0", "lp:hb:1"].every((id) => Math.abs(volume(bodies().get(id)) - (1000 - Math.PI * 40)) < 0.2), ["hb", "lp:hb:0", "lp:hb:1"].map((id) => volume(bodies().get(id))));
+  r = await after([...host.features, { id: "mv", name: "Move point", type: "moveFace", vertex: { body: "ff", at: [0, 0, 20] }, translate: [0, 0, 2] } as unknown as Feature]);
+  check("...and a freeform body of this project is still one (its points move by its cage)", r.errors.some((e) => /comes from its cage/.test(e)), r.errors.join("; "));
+}
 done();

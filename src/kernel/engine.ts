@@ -1740,6 +1740,10 @@ async function run(features: Feature[], saved = false) {
             else if (made.has(id)) Map.prototype.set.call(out.bodies, id, made.get(id));
           }
           for (const [id, s] of now) if (!rawHas(ctx.bodies, id)) Map.prototype.set.call(out.bodies, id, s);
+          // (And what they were: out of sight they looked gone, so a linked copy lost its link and a freeform body
+          // became a plain one - a later change to the body was not followed by its copies.)
+          for (const kind of ["links", "freeforms"] as const)
+            for (const id of unseen) if (rawHas(ctx[kind], id) && !rawHas(out[kind], id)) Map.prototype.set.call(out[kind], id, rawGet(ctx[kind] as Map<string, unknown>, id));
         }
         // What it changed in the model (and each of those as it was is something it went by).
         entry.delta = [];
