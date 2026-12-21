@@ -320,6 +320,12 @@ ddoc.drawing = { precision: 2, comma: true, units: "cm" };
 check("lengths in the drawing's units, decimals, comma: 12.345 mm is 1,23 cm", lengthText(12.345, drawingOptions(ddoc)) === "1,23", lengthText(12.345, drawingOptions(ddoc)));
 ddoc.drawing = { precision: 2 };
 check("no trailing zeros: 60 mm is 60", lengthText(60, drawingOptions(ddoc)) === "60");
+// Sizes in inches rounded as written: 3/8 in was 0.37 next to 1/8 at 0.13, and 3/16 at three decimals was 0.187.
+ddoc.drawing = { precision: 2, units: "in" };
+const inchText = [3 / 8, 1 / 8, 5 / 8].map((x) => lengthText(x * 25.4, drawingOptions(ddoc)));
+ddoc.drawing = { precision: 3, units: "in" };
+inchText.push(...[3 / 16, 1 / 16, 5 / 16].map((x) => lengthText(x * 25.4, drawingOptions(ddoc))));
+check("inch sizes at 2 and 3 decimals: 3/8, 1/8, 5/8 are 0.38, 0.13, 0.63; 3/16, 1/16, 5/16 are 0.188, 0.063, 0.313", inchText.join() === "0.38,0.13,0.63,0.188,0.063,0.313", inchText.join());
 ddoc.drawing = { size: "A4", portrait: true };
 check("portrait A4: 210 wide, 297 high", sheetSize(drawingOptions(ddoc)).join() === "210,297");
 ddoc.drawing = { moved: { front: [5, 7] } };

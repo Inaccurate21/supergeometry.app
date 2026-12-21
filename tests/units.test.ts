@@ -230,6 +230,15 @@ for (const u of ["in", "mm"] as const) {
   check(`1/2" + 1/4"`, "length", 0.75 * 25.4);
   check(`min(1 in, 2 in)`, "length", 25.4);
 }
+// Sizes shown in inches are rounded as written: 3/16 in came out of the mm as 0.18749999 and showed as 0.187 in.
+{
+  const { fmtLen } = await import("../src/units");
+  setUnits("in");
+  const shown = [3 / 16, 1 / 16, 5 / 16, 1 / 8].map((x) => fmtLen(x * 25.4)).join();
+  const ok = shown === "0.188 in,0.063 in,0.313 in,0.125 in";
+  if (!ok) failed++;
+  console.log(ok ? "ok  " : "FAIL", `3/16, 1/16, 5/16, 1/8 in shown as ${shown}`);
+}
 setUnits("mm");
 check("10 - 1/2", "length", 9.5);
 check("10-1/2", "length", 9.5);

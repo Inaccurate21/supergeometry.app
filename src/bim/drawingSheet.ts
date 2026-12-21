@@ -102,7 +102,10 @@ export function sheetSize(o: Opts): [number, number] {
 /** A length (mm) as the drawing writes it: its units, its decimals (no trailing zeros), its decimal mark. */
 export function lengthText(mm: number, o: Opts): string {
   const v = mm / UNIT_MM[o.units];
-  let t = v.toFixed(o.precision);
+  // (Rounded as written, not as the division left it: 3/8 in came out of the mm as 0.37499999 and read 0.37 where
+  // 1/8 read 0.13, and 3/16 read 0.187.)
+  const k = 10 ** o.precision;
+  let t = ((Math.sign(v) * Math.round(Number((Math.abs(v) * k).toPrecision(15)))) / k).toFixed(o.precision);
   if (t.includes(".")) t = t.replace(/0+$/, "").replace(/\.$/, "");
   if (t === "-0") t = "0";
   return o.comma ? t.replace(".", ",") : t;

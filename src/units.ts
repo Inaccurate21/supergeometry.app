@@ -75,7 +75,8 @@ export function toDisplay(mm: number): number {
 
 export function trim(v: number, digits = 3): string {
   const p = Math.pow(10, digits);
-  return String(Math.round(v * p) / p);
+  // (Rounded as written, not as the conversion left it: 3/16 in came out of the mm as 0.18749999 and read 0.187.)
+  return String(Math.round(Number((v * p).toPrecision(15))) / p);
 }
 
 /**
