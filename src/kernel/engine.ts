@@ -62,7 +62,7 @@ import { carried } from "../sketch/follow";
 
 import { cageToShape, thickenSheet } from "./freeform";
 import { arcSpine, carriedFrames, evenly, gentle, guideCurve, oriented, plainSpine, slideAxis, slidingSpine, smoothed } from "../freeform/connect";
-import { castOwn, deepCopy, distinctCount, hairThin, meshVolume, openEdges, pinchedEdges, shapeValid, solidCount, subShapes } from "./health";
+import { castOwn, deepCopy, distinctCount, edgeFaces, hairThin, meshVolume, openEdges, pinchedEdges, shapeValid, solidCount, subShapes } from "./health";
 import { healthOf, isHealthy, repairShape } from "./repair";
 export { shapeValid } from "./health";
 import { applyPlan, boundaryEdges, cachedPlan, cageParts, deleteFaces, facePieces, isClosed, selfCrossings, subdivide, type Cage } from "../freeform/cage";
@@ -3655,7 +3655,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // ...the same with the walls' inside corners met sharp: on a cone or a tapered extrude opened at an end the
         // first way fails, and the next one carried the hollow straight out through the last wall's depth - a lip
         // inside the opening where the walls widen, a thin rim where they narrow.
-        () => (faces.length ? thickSolid(body, faces, t) : null),
+        // (Steps of generation 6 on: not where two kept faces meet at a corner that fades out along their edge - a
+        // square lofted up to a circle, its corners sharp at the foot and smooth at the top. There the kernel never
+        // hollowed the body this way and, at some heights, worked at it for minutes.)
+        () => (faces.length && !(genOf(f) >= 6 && fadingCorner(body, kept)) ? thickSolid(body, faces, t) : null),
         () => {
           const made = shellByOffset(body, faces, t);
           plainBroken = !!made && genOf(f) >= 4 && !shapeValid(made) && !wallsStand(body, made, kept, t);
@@ -7314,10 +7317,17 @@ export function shellChecks(body: Shape3D, shell: Shape3D, kept: Face[], t: numb
  */
 function offsetSolid(off: any, shape: Shape3D, by: number): Shape3D | null {
   const oc = getOC();
-  for (const join of [oc.GeomAbs_JoinType.GeomAbs_Intersection, oc.GeomAbs_JoinType.GeomAbs_Arc]) {
+  // (Steps of generation 6 on, where a corner fades out along an edge - see fadingCorner: no sharp corners, a way that
+  // never came out there and, at some sizes, took minutes before it failed; and the round way once more with the
+  // faces met to a thousandth of a mm, as a tall square-to-round loft only came out so.)
+  const fading = genNow >= 6 && fadingCorner(shape);
+  const tries: [unknown, number][] = fading
+    ? [[oc.GeomAbs_JoinType.GeomAbs_Arc, 1e-6], [oc.GeomAbs_JoinType.GeomAbs_Arc, 1e-3]]
+    : [[oc.GeomAbs_JoinType.GeomAbs_Intersection, 1e-6], [oc.GeomAbs_JoinType.GeomAbs_Arc, 1e-6]];
+  for (const [join, tol] of tries) {
     const progress = new oc.Message_ProgressRange();
     try {
-      off.PerformByJoin(shape.wrapped, by, 1e-6, oc.BRepOffset_Mode.BRepOffset_Skin, true, false, join, false, progress);
+      off.PerformByJoin(shape.wrapped, by, tol, oc.BRepOffset_Mode.BRepOffset_Skin, true, false, join, false, progress);
       if (!off.IsDone()) continue;
       let got = cast(off.Shape());
       // It can come back as a closed shell: make that a solid. (Asked of the
@@ -7897,6 +7907,38 @@ function outerBend(g: Face): number {
     break;
   }
   return least;
+}
+
+/**
+ * Two of these faces, one of them a fitted surface, meet along an edge that is a sharp corner at one place and smooth
+ * at another (a square lofted up to a circle: each corner of the square fades out up the side).
+ */
+function fadingCorner(body: Shape3D, faces?: Face[]): boolean {
+  const all = body.faces;
+  const mine = faces ? new Set(faces.map((g) => all.findIndex((h) => h.isSame(g)))) : new Set(all.keys());
+  const free = (g: Face) => g.geomType === "BSPLINE_SURFACE" || g.geomType === "BEZIER_SURFACE";
+  const { uses } = edgeFaces(body);
+  const edges = body.edges;
+  for (const [i, u] of uses.entries()) {
+    if (u.length !== 2 || u[0].face === u[1].face || !mine.has(u[0].face) || !mine.has(u[1].face)) continue;
+    const [a, b] = [all[u[0].face], all[u[1].face]];
+    if (!free(a) && !free(b)) continue;
+    let least = 1;
+    let most = -1;
+    try {
+      for (let k = 0; k <= 8; k++) {
+        const p = edges[i].pointAt(k / 8);
+        const c = Math.abs(dot(norm(a.normalAt(p).toTuple() as Vec3), norm(b.normalAt(p).toTuple() as Vec3)));
+        least = Math.min(least, c);
+        most = Math.max(most, c);
+      }
+    } catch {
+      continue;
+    }
+    // (Smooth: within about 2 degrees; a corner: more than 10.)
+    if (most > 0.9994 && least < 0.985) return true;
+  }
+  return false;
 }
 
 /** The body hollowed in one step, the faces removed, the walls' inside corners met sharp (not rounded). */

@@ -81,5 +81,41 @@ console.log("loft", vLoft.toFixed(1), "blend", blend.toFixed(1), "skin", skin.to
   check("by hand: as many faces, the same box", B[0]?.faces.length === codeFaces && B[0].boundingBox.bounds.flat().every((x, i) => near(x, codeBox.flat()[i], 1e-3)), [B[0]?.faces.length, codeFaces, B[0]?.boundingBox.bounds]);
 }
 
+// ------------------------------------- a taller fan duct: 80 square to 76 round
+// Shelled 2 thick, open at both ends, at heights where the hollow with sharp inside corners worked at the loft's
+// fading corners for minutes (150) or every way failed (320). Held to the side's area times the wall, less what the
+// corners take: each level's outline brought in by the wall loses its length times the wall less 4 t² at the square
+// and pi t² at the circle, so (pi + 4) / 2 t² per mm of height to within half a percent.
+const duct = (h: number) => {
+  const [s, d] = [80, 76];
+  const sq = [rect("dq", -s / 2, -s / 2, s / 2, s / 2)], ci = [circle("dc", 0, 0, d / 2)];
+  const up = { origin: [0, 0, h] as Vec3, xDir: [1, 0, 0] as Vec3, normal: [0, 0, 1] as Vec3 };
+  return [sketch("DS", XY(), sq), { id: "DP", name: "Plane", type: "plane", plane: up, offset: h } as Feature, sketch("DR", up, ci), { id: "D", name: "Loft", type: "loft", sections: [profileOf("DS", sq), profileOf("DR", ci)], ruled: false, mode: "new" } as Feature];
+};
+const shelled = async (h: number, gen?: number) => {
+  const steps = duct(h);
+  await after(steps);
+  const ends = body("D").faces.filter((f) => f.geomType === "PLANE").map((f) => ref("D", f));
+  const t0 = Date.now();
+  const { errors } = await after([...steps, { id: "DH", name: "Shell", type: "shell", body: "D", faces: ends, thickness: 2, ...(gen === undefined ? {} : { gen }) } as Feature]);
+  return { errors, ms: Date.now() - t0, v: errors.length ? 0 : vol(body("D")) };
+};
+const handFigure = async (h: number) => {
+  await after(duct(h));
+  const side = body("D").faces.filter((f) => f.geomType !== "PLANE").reduce((n, f) => n + measureArea(f), 0);
+  return side * 2 - ((PI + 4) / 2) * 4 * h;
+};
+for (const h of [150, 320]) {
+  const r = await shelled(h);
+  const want = await handFigure(h);
+  check(`a fan duct ${h} tall shelled 2: built in seconds, its walls as the hand figure`, !r.errors.length && r.ms < 20000 && Math.abs(r.v / want - 1) < 0.005 && health(body("D"), "D").healthy, { ms: r.ms, v: r.v, want, errors: r.errors });
+}
+{
+  const [a, b] = [await shelled(120, 5), await shelled(120)];
+  check("... 120 tall, a step of version 5 and one of today: the same walls", !a.errors.length && !b.errors.length && Math.abs(a.v - b.v) < 1e-6 * a.v, [a.v, b.v]);
+  const c = await shelled(320, 5);
+  check("... 320 tall, a step of version 5: refused as it was", c.errors.length === 1, c.errors);
+}
+
 if (process.argv[2]) writeFileSync(process.argv[2], JSON.stringify({ format: "super", version: 2, name: "Duct adapter", features: steps }));
 done();

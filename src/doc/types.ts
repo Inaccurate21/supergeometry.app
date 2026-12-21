@@ -116,7 +116,7 @@ export type ExtrudeSource =
  * A step keeps the generation it was made with, so a project saved earlier builds the shapes it always built,
  * and only steps made from then on get the new way.
  */
-export const ENGINE_GEN = 5;
+export const ENGINE_GEN = 6;
 
 /** The generation a step builds with: its own, or today's for one not yet put in a project (a tool's preview). */
 export const genOf = (f: { gen?: number } | null | undefined): number => (typeof f?.gen === "number" ? f.gen : ENGINE_GEN);
