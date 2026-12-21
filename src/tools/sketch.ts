@@ -2767,13 +2767,19 @@ export class SketchTool implements Tool {
     }
     if (this.offsetGrip) this.offsetGrip.dragging = false;
     this.arcBend = null;
-    // The first point was being dragged out: it isn't placed either.
-    if (this.dragging && !this.pressPlace && this.pts.length === 1) this.pts = [];
+    // The first point was being dragged out: it isn't placed either. (The line and the hint say so: they kept saying
+    // the centre was placed, with a Values button for a circle that had no centre.)
+    const unplaced = this.dragging && !this.pressPlace && this.pts.length === 1;
+    if (unplaced) this.pts = [];
     this.pressPlace = false;
     this.dragging = false;
     this.typing.reset();
     this.app.ui.setLabel(0, 0, null);
     this.refreshPreview();
+    if (unplaced) {
+      this.updatePanel();
+      this.setHint();
+    }
   }
   /** A value was typed for the shape being drawn (Enter then advances/places it). */
   private typedThisShape = false;
