@@ -2,6 +2,7 @@
 //
 // Words put into the app's language (Polish here: there is no setting kept) when a mark stands before them: a
 // warning on the warning line ("⚠ …", from the tool tests, TESTY-NARZEDZI.md) as well as the marks there were.
+import { readFileSync } from "node:fs";
 import { check, done } from "./kit";
 import { tr } from "../src/i18n";
 import { FITS } from "../src/doc/iso286";
@@ -33,4 +34,18 @@ check("sketch: Project edges' words", tr("edges and curves tapped") === "krawęd
 // A drawing of a project with no name of its own (tool tests, batch 5): its title in Polish, as the project's tab has it.
 check("drawing: a project not named - its title Bez nazwy", drawingOptions({ name: "Untitled" } as never).title === "Bez nazwy", drawingOptions({ name: "Untitled" } as never).title);
 check("drawing: a named project keeps its name", drawingOptions({ name: "Wspornik" } as never).title === "Wspornik");
+// A pattern of three pieces side by side ("{0}{1}{2} removed…") was tried on every long help text at start-up, each
+// try seconds long: the app hung on its first screen. The long texts of the help translate in well under a second.
+{
+  const help = readFileSync(new URL("../src/ui/help.ts", import.meta.url), "utf8");
+  const long = [...help.matchAll(/"((?:[^"\\]|\\.){200,})"/g)].map((m) => JSON.parse(`"${m[1]}"`) as string);
+  const t0 = performance.now();
+  for (const t of long) tr(t);
+  const ms = performance.now() - t0;
+  check(`the ${long.length} long help texts translate quickly`, long.length > 20 && ms < 300, `${Math.round(ms)} ms`);
+  const pl = JSON.parse(readFileSync(new URL("../src/i18n/pl.json", import.meta.url), "utf8")) as Record<string, string>;
+  const piled = Object.keys(pl).filter((k) => /\{\d+\}\{\d+\}\{\d+\}/.test(k));
+  check("no text to translate has three pieces side by side", piled.length === 0, piled);
+  check("a removed sketch item's note in Polish", tr("Line removed - tap it again to put it back") === "Usunięto: Linia – kliknij jeszcze raz, aby przywrócić", tr("Line removed - tap it again to put it back"));
+}
 done();

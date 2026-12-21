@@ -8466,7 +8466,7 @@
  "{0}, {1} by {2} first so a printed part turns on it.": "{0}, najpierw {1} o {2}, żeby drukowana część się na nim obracała.",
  "Section {0}": "Przekrój {0}",
  "Tap the middle of the line, then one of its ends.": "Kliknij środek linii, potem jeden z jej końców.",
- "{0}{1}{2} removed - tap it again to put it back": "Usunięto {0}{1}{2} – kliknij jeszcze raz, aby przywrócić",
+ "{0} removed - tap it again to put it back": "Usunięto: {0} – kliknij jeszcze raz, aby przywrócić",
  "That size bends the shape tighter than the offset copy's distance from it, so the copy can't follow - type another size, or delete the copy first": "Przy tym rozmiarze kształt gnie się ciaśniej niż odległość kopii odsuniętej od niego, więc kopia nie nadąży – wpisz inny rozmiar albo najpierw usuń kopię",
  "That size is too small for the offset copy made from it: there would be nothing left of the copy - type a bigger size, or delete the copy first": "Ten rozmiar jest za mały dla zrobionej z niego kopii odsuniętej: nic by z niej nie zostało – wpisz większy rozmiar albo najpierw usuń kopię",
  "Pick how to tie them together in Constraints, or tap more to add them. Double-tap picks a whole shape.": "Wybierz w Wiązaniach, jak je powiązać, albo kliknij kolejne, by je dodać. Dwuklik wybiera cały kształt.",
