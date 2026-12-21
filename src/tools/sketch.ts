@@ -8169,7 +8169,7 @@ export class SketchTool implements Tool {
   private projectOut: string[] = [];
 
   /** Where the picked curves of this sketch go: a plane or face parallel to it. */
-  private projectOutTo(target: PlaneDef): void {
+  private projectOutTo(target: PlaneDef, attachedTo?: SketchFeature["attachedTo"]): void {
     const from = this.plane!;
     if (Math.abs(dot(from.normal, target.normal)) < 1 - 1e-6) return this.app.ui.toast("That isn't parallel to this sketch - tap a plane or flat face facing the same way", "error");
     // This sketch's own axes, moved straight across onto the target: the curves keep their coordinates.
@@ -8180,7 +8180,9 @@ export class SketchTool implements Tool {
     const entities = this.entities.filter((e) => ids.has(e.id)).map((e) => ({ ...structuredClone(e), id: uid() }) as SketchEntity);
     if (!entities.length) return;
     const ident = this.app.store.newIdentity("sketch");
-    this.app.store.add({ ...ident, type: "sketch", plane, entities, constraints: [] });
+    // Onto a face: the new sketch is on that face, as one started there is. Its outline takes part in the shapes (a
+    // line across the face splits it in two, where it made no shape at all) and the sketch follows the face.
+    this.app.store.add({ ...ident, type: "sketch", plane, ...(attachedTo ? { attachedTo } : {}), entities, constraints: [] });
     this.projectOut = [];
     this.selected.clear();
     this.showSelection();
@@ -8208,7 +8210,7 @@ export class SketchTool implements Tool {
       if (hit?.kind === "face" || hit?.kind === "edge") {
         const b = this.app.view.body(hit.body);
         const face = hit.kind === "face" ? b?.faces[hit.face] : undefined;
-        if (face?.plane) return this.projectOutTo(face.plane);
+        if (face?.plane) return this.projectOutTo(face.plane, { body: hit.body, center: face.center, normal: face.normal, area: face.area, ...(face.step ? { step: face.step } : {}), ...(face.curve ? { curve: face.curve } : {}) });
       }
       return this.app.ui.toast("Tap a plane or a flat face parallel to this sketch");
     }
