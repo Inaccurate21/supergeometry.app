@@ -27,11 +27,12 @@ function sizeOf(body: Shape3D): { d: number; c: Vec3 } {
  * Nothing else changes: the new edges are there to push, pull, fillet or
  * sketch from.
  */
-export function imprint(body: Shape3D, curves: Edge[], dir: Vec3, keep: (e: Edge) => boolean): Shape3D {
+export function imprint(body: Shape3D, curves: Edge[], dir: Vec3, keep: (e: Edge) => boolean, wider: ((e: Edge) => boolean)[] = []): Shape3D {
   const oc = getOC();
   const { d: D, c: mid } = sizeOf(body);
   const n = norm(dir);
   const kept: Edge[] = [];
+  const found: Edge[] = [];
   const progress = new oc.Message_ProgressRange();
   const sec = new oc.BRepAlgoAPI_Section();
   try {
@@ -51,19 +52,65 @@ export function imprint(body: Shape3D, curves: Edge[], dir: Vec3, keep: (e: Edge
     sec.Init2(makeCompound(walls as never).wrapped);
     sec.Build(progress);
     const cut = cast(sec.Shape());
-    for (const e of "edges" in cut ? (cut.edges as Edge[]) : []) if (keep(e)) kept.push(e);
+    for (const e of "edges" in cut ? (cut.edges as Edge[]) : []) found.push(e);
+    for (const e of found) if (keep(e)) kept.push(e);
   } finally {
     sec.delete();
     progress.delete();
   }
-  if (!kept.length) throw new Error("Nothing lands on the body's faces seen from there");
-  return splitFaces(body, kept);
+  // `wider`: more lines taken, one way after another, where those kept so far close no patch - they end in the middle
+  // of a round face, where the body turns out of sight (a shape drawn wider than a round bar: its lines stop at the
+  // bar's sides with nothing to join them). The first that leaves every line between two faces is the one.
+  let sets = [kept, ...wider.map((w) => found.filter(w))];
+  // (A line seen only in part and left out: those kept are not the whole of what is seen. A round face's own seam
+  // then closed a patch that stopped at it, half of what the shape covers.)
+  if (wider.length && sets[1].length > sets[0].length) sets = sets.slice(1);
+  sets = sets.filter((s) => s.length);
+  if (!sets.length) throw new Error("Nothing lands on the body's faces seen from there");
+  let first: Shape3D | null = null;
+  for (const [i, lines] of sets.entries()) {
+    if (i && lines.length === sets[i - 1].length) continue;
+    let out: Shape3D;
+    try {
+      out = splitFaces(body, lines.map((e) => e.clone()));
+    } catch (err) {
+      if (i === 0 && sets.length === 1) throw err;
+      continue;
+    }
+    first ??= out;
+    if (sets.length === 1 || (validNow(out.wrapped) && lines.every((e) => bordersTwo(out, e)))) return out;
+  }
+  if (!first) throw new Error("The faces couldn't be split along the sketch");
+  return first;
+}
+
+/** Whether a line drawn on the body lies between two of its faces (it closes a patch), not inside one. */
+function bordersTwo(body: Shape3D, e: Edge): boolean {
+  const oc = getOC();
+  const eps = Math.max(1e-4, sizeOf(body).d * 1e-5);
+  const at = makeVertex(tup(e.pointAt(0.5)));
+  let n = 0;
+  try {
+    for (const F of (body as unknown as { faces: Face[] }).faces) {
+      const ds = new oc.BRepExtrema_DistShapeShape(at.wrapped, F.wrapped);
+      try {
+        if (ds.IsDone() && ds.Value() < eps && ++n >= 2) return true;
+      } finally {
+        ds.delete();
+      }
+    }
+    return false;
+  } finally {
+    at.delete();
+  }
 }
 
 /** The lines seen from a sketch's plane (through o, square to n): not on the far side, nor behind other faces. */
-export function seenFrom(body: Shape3D, o: Vec3, n: Vec3): (e: Edge) => boolean {
+export function seenFrom(body: Shape3D, o: Vec3, n: Vec3, anyPart = false): (e: Edge) => boolean {
   const eps = Math.max(1e-4, sizeOf(body).d * 1e-5);
-  return (e) => seen(e, o, norm(n), body, eps);
+  // (`anyPart`: a line seen anywhere along it is kept whole. A shape drawn wider than a round bar lands on it as a
+  // ring all round, one edge whose middle may be on the far side: by its middle alone nothing landed at all.)
+  return (e) => (anyPart ? [0.5, 0.1, 0.3, 0.7, 0.9] : [0.5]).some((t) => seen(e, o, norm(n), body, eps, t));
 }
 
 /** The lines on one face. */
@@ -85,9 +132,9 @@ export function onFace(body: Shape3D, F: Face): (e: Edge) => boolean {
  * them along the normal (a step just off the edge towards the plane is in the
  * open, and so is the way on to the plane).
  */
-function seen(e: Edge, o: Vec3, n: Vec3, body: Shape3D, eps: number): boolean {
+function seen(e: Edge, o: Vec3, n: Vec3, body: Shape3D, eps: number, t = 0.5): boolean {
   const oc = getOC();
-  const pm = tup(e.pointAt(0.5));
+  const pm = tup(e.pointAt(t));
   const h = dot(sub(pm, o), n);
   if (Math.abs(h) < 2 * eps) return true;
   const sg = Math.sign(h);

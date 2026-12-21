@@ -3973,20 +3973,37 @@ export class SplitOp extends FeatureOp<SplitFeature> {
     };
     // (Bodies to cut along: only when there is another body to cut along.)
     const others = !!f.tools?.length || app.view.bodyList.some((b) => b.id !== body && !own(b.id));
+    // Sketch lines to cut along: each goes straight through the body, square to its sketch. (Only where there is a
+    // sketch with a line to tap.)
+    const sketchLines = (p: PathRef[]) => p.filter((x) => x.kind === "sketch");
+    const lines: Slot = {
+      ...curvesSlot(app, "Split with sketch lines", () => f.lines ?? [], (p) => {
+        f.lines = sketchLines(p).length ? sketchLines(p) : undefined;
+        f.noPlane = !this.plane || undefined;
+      }, true),
+      describe: () => {
+        const count = (f.lines ?? []).reduce((k, p) => k + (p.kind === "sketch" ? p.entities.length : 0), 0);
+        return count ? `${count} line${count > 1 ? "s" : ""}` : "Optional - tap lines of a sketch to cut along";
+      },
+      pick: { profiles: false, curves: true, edges: false, planes: false, axes: false },
+      rejectHint: "Tap a line, arc or curve of a sketch",
+    };
+    const drawn = !!f.lines?.length || app.store.doc.features.some((g) => g.type === "sketch" && !g.suppressed && g.entities.length > 0);
     this.slots = [
       first,
       { ...more, multi: true, describe: () => (f.planes?.length ? `${f.planes.length} more` : "Optional - tap more planes or flat faces"), filled: () => true },
+      ...(drawn ? [lines] : []),
       ...(others ? [tools] : []),
     ];
   }
 
-  /** A plane, or a body to cut along, is enough. */
+  /** A plane, sketch lines, or a body to cut along, is enough. */
   protected ready(): boolean {
-    return !!this.plane || !!this.feature.tools?.length;
+    return !!this.plane || !!this.feature.tools?.length || !!this.feature.lines?.length;
   }
 
   protected hint(): string {
-    return "The body is cut where the planes and the picked bodies' surfaces cross it. Those bodies stay.";
+    return "The body is cut where the planes, the sketch lines (carried straight through it) and the picked bodies' surfaces cross it. Those bodies stay.";
   }
 
   protected items(): PanelItem[] {

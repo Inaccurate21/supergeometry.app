@@ -439,6 +439,16 @@ sketch. A sketch stays in view until every region of it is used.
   leave copies. Two overlapping bodies picked: all three are in the list.
   Many tools at once are one checked cut.
 - **Split Body** - by a plane (yours, by name) or a face.
+  Or by **lines of a sketch**: tap *Split with sketch lines*, then the lines.
+  Each is carried straight through the body, square to its sketch, so the
+  sketch can be on any plane above or beside the body. A straight line drawn
+  short is carried on to the body's edges; arcs and curves cut as far as
+  they are drawn; a closed shape cuts its inside out.
+- **Project as Edge** (Construct) - a sketch's shapes drawn onto the faces
+  of a body seen from the sketch; the faces are split there, also where the
+  shape hangs past the body (round a bar, for one). The new patch can then
+  be sunk in or raised with Thicken: a groove or a rib that follows the
+  surface.
 - **Hole** - tap a flat face where a screw goes, then Hole: choose the screw
   (M2 to M12) and the head (none, a counterbore for a cap screw, a countersink)
   and the hole has the right sizes, right through or to a depth. **All bodies**

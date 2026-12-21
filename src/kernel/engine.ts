@@ -4126,12 +4126,15 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // Several planes, or bodies, at once: every piece they cut it into. The
       // first stays the body (the biggest, or by place with two planes or
       // more); the others are new ones.
-      if (f.planes?.length || f.tools?.length || f.noPlane) {
+      if (f.planes?.length || f.tools?.length || f.noPlane || f.lines?.length) {
         const planes = [...(f.noPlane ? [] : [f.plane]), ...(f.planes ?? [])];
         // (A whole pattern of tools stays whole when its count changes: see bodyList.)
         const tools = (f.tools?.length ? bodyList(f.tools, bodies, "tools", f.whole) : []).filter((t) => t !== f.body).map((t) => need(bodies, t));
-        if (!planes.length && !tools.length) throw new Error("Pick a plane or a body to split it with");
-        const pieces = splitAll(body, planes, tools);
+        const walls = lineWalls(f.lines ?? [], ctx, body);
+        if (!planes.length && !tools.length && !walls.length) throw new Error("Pick a plane, sketch lines or a body to split it with");
+        const pieces = splitAll(body, planes, [...tools, ...walls]);
+        // (Lines alone: said what they must do. A line that stops inside the body, or an arc that does, cuts nothing off.)
+        if (pieces.length < 2 && walls.length && !planes.length && !tools.length) throw new Error("The sketch lines don't cut the body in two - they have to cross it from side to side, or close a shape");
         if (pieces.length < 2) throw new Error("Nothing it's split with cuts through the body");
         if (pieces.reduce((n, p) => n + pinchedEdges(p), 0) > pinchedEdges(body)) editNotes.push(SPLIT_PINCHED);
         bodies.set(f.body, pieces[0]);
@@ -4621,7 +4624,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         const src = sourceFaces(f.source, ctx);
         if (!src.length) throw new Error("Nothing to project");
         const n = src[0].normal;
-        bodies.set(f.body, imprint(body, src.flatMap((s) => s.face.edges), n, seenFrom(body, src[0].face.center.toTuple() as Vec3, n)));
+        // (Steps of generation 6 on: where the lines seen from the sketch close no patch - a shape drawn wider than a
+        // round bar, which said nothing landed - those seen anywhere along them, then all of them, the far side too.)
+        const from = src[0].face.center.toTuple() as Vec3;
+        bodies.set(f.body, imprint(body, src.flatMap((s) => s.face.edges), n, seenFrom(body, from, n), genOf(f) >= 6 ? [seenFrom(body, from, n, true), () => true] : []));
         return;
       }
       if (!f.edges?.length || !f.face) throw new Error("Pick the edges, then the face to project them onto");
@@ -9969,6 +9975,50 @@ function splitAll(body: Shape3D, planes: PlaneDef[], tools: Shape3D[]): Shape3D[
     list.delete();
     progress.delete();
   }
+}
+
+/**
+ * Sketch lines as walls to cut a body with: each carried both ways along its sketch's normal, past the body. A straight
+ * line's end that no other of the lines starts from is carried on past the body too.
+ */
+function lineWalls(paths: PathRef[], ctx: Ctx, body: Shape3D): Shape3D[] {
+  const oc = getOC();
+  const bb = body.boundingBox;
+  const mid = bb.center as Vec3;
+  const D = Math.hypot(bb.width, bb.height, bb.depth);
+  const walls: Shape3D[] = [];
+  for (const p of paths) {
+    if (p.kind !== "sketch" || !p.entities.length) continue;
+    const sketch = ctx.sketches.get(p.sketch);
+    if (!sketch) throw noSketch(p.sketch);
+    const n = norm(sketch.plane.normal);
+    const edges = p.entities.flatMap((id) => {
+      if (!sketch.entities.some((x) => x.id === id)) throw new Error("A sketch line it was split along was deleted - open this step and pick the lines again, or Undo");
+      return entitiesWire(sketch.entities, [id], sketch.plane).edges;
+    });
+    const ends = edges.map((e) => [e.pointAt(0).toTuple() as Vec3, e.pointAt(1).toTuple() as Vec3]);
+    const tol = Math.max(1e-6, D * 1e-7);
+    const joined = (q: Vec3, but: number) => ends.some((pair, k) => k !== but && pair.some((r) => dist(q, r) < tol));
+    edges.forEach((e, i) => {
+      let line: Edge = e;
+      const [a, b] = ends[i];
+      if (e.geomType === "LINE" && dist(a, b) > tol) {
+        const far = D + Math.max(dist(a, mid), dist(b, mid)) + 10;
+        const dir = norm(sub(b, a));
+        line = makeLine(joined(a, i) ? a : sub(a, scale(dir, far)), joined(b, i) ? b : add(b, scale(dir, far)));
+      }
+      const far = D + dist(line.pointAt(0.5).toTuple() as Vec3, mid) + 10;
+      const v = new oc.gp_Vec(n[0] * 2 * far, n[1] * 2 * far, n[2] * 2 * far);
+      const pr = new oc.BRepPrimAPI_MakePrism(line.clone().translate(scale(n, -far)).wrapped, v, false, true);
+      try {
+        walls.push(cast(pr.Shape()) as Shape3D);
+      } finally {
+        pr.delete();
+        v.delete();
+      }
+    });
+  }
+  return walls;
 }
 
 function halfSpace(plane: PlaneDef, body: Shape3D): Shape3D {

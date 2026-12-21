@@ -556,6 +556,13 @@ export interface SplitFeature extends FeatureBase {
   /** Cut only with the tools: `plane` isn't one. */
   noPlane?: boolean;
   /**
+   * Sketch lines it is cut along (the sketch-curve kind of path only): each line carried straight through the body,
+   * square to its sketch, as a wall the body is cut by. A straight line's loose end is carried on past the body, so
+   * a line drawn short of the body's edge still cuts across it; arcs and splines cut as far as they are drawn, and a
+   * closed shape cuts its inside from its outside.
+   */
+  lines?: PathRef[];
+  /**
    * Patterns it was cut with whole (`<pattern step>:<original body>`): the original and every copy there was when it
    * was made. They stay whole when that pattern's count changes. Worked out by the engine the first time it runs
    * (see bodyList).
