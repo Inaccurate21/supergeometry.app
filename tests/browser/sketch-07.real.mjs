@@ -473,7 +473,13 @@ await item(341, "Szkic › Prostokąt › Przekątna – szerokość i wysokoś�
   const m = await draw(["Rysuj", "Prostokąt", "Przekątna"], [[0, 0], [6, 4, "hover"], () => keys(30, 12)]);
   const b = bounds(m);
   check(near(b.w, 30) && near(b.h, 12) && near(b.x0, 0) && near(b.y0, 0), `rect ${bstr(b)}`);
-  return `corner at the click, 30 Tab 12 Enter typed with the pointer up and right of it: ${bstr(b)}, that way`;
+  await noTool();
+  // (Typed on the bottom bar's card instead: the pointer goes down past the first point on its way there - the shape
+  // keeps the way it pointed where the pointer rested.)
+  const m2 = await draw(["Rysuj", "Prostokąt", "Przekątna"], [[40, 0], [46, 4, "hover"], ["Szerokość", 30], ["Wysokość", 12]], { enter: true });
+  const b2 = bounds(m2);
+  check(near(b2.w, 30) && near(b2.h, 12) && near(b2.x0, 40) && near(b2.y0, 0), `on the card: rect ${bstr(b2)}`);
+  return `corner at the click, 30 Tab 12 Enter typed with the pointer up and right of it: ${bstr(b)}, that way; typed on the card: ${bstr(b2)}, the same way`;
 });
 await item(342, "Szkic › Prostokąt › 3 punkty – szerokość, kąt, wysokość", async () => {
   const m = await draw(["Rysuj", "Prostokąt", "3 punkty"], [[0, 0], [8, 4, "hover"], ["Szerokość", 30], ["Kąt", 30], async () => {

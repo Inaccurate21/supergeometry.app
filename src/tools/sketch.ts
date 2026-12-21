@@ -3087,6 +3087,9 @@ export class SketchTool implements Tool {
 
   // -------------------------------------------------------------- pointer
 
+  /** Where the pointer was lately, a shape under way (see hover: the way it keeps, off to the card). */
+  private wayTrail: { t: number; c: NonNullable<SketchTool["cursor"]> }[] = [];
+
   hover(p: ToolPointer | null): void {
     if (p) (this.pen = p.type === "pen"), (this.lastPointer = p.type);
     // (3D Sketch: on the body's faces, not the plane - no snap dot on the plane.)
@@ -3117,6 +3120,22 @@ export class SketchTool implements Tool {
     // with it - it stayed up, stuck where the pointer last was.
     if (!p && this.phase === "draw") this.app.ui.clearPointerLabel();
     if (!p && this.fillHot) ((this.fillHot = null), this.refreshPreview());
+    // Off to the bottom bar's card, a shape under way: it keeps the way it pointed where the pointer rested - not
+    // the way of the last move on the view, which went down past the first point on the way to the card.
+    if (!p && this.phase === "draw" && !this.dragging && this.pts.length && this.wayTrail.length && ["rect", "circle", "ellipse", "polygon", "line", "slot", "arc"].includes(this.kind)) {
+      const t = this.wayTrail;
+      let k = t.length - 1;
+      // (Stood still at the last place till it left: that place.)
+      if (performance.now() - t[k].t <= 150) for (let i = t.length - 2; i >= 0; i--) {
+        k = i;
+        // (Where it stood still a moment, or as it was a third of a second before it left.)
+        if (t[i + 1].t - t[i].t > 150 || t[t.length - 1].t - t[i].t > 350) break;
+      }
+      this.cursor = t[k].c;
+      this.wayTrail = [];
+      this.refreshPreview();
+    }
+    if (p && !this.pts.length) this.wayTrail = [];
     if (!p || this.phase !== "draw" || this.dragging || this.sdrag) return;
     // Drawing: the plain arrow, whatever Select's arrows left (a hand).
     if (this.kind !== "select" && this.app.view.canvas.style.cursor) this.app.view.canvas.style.cursor = "";
@@ -3175,6 +3194,10 @@ export class SketchTool implements Tool {
       return;
     }
     this.cursor = this.snap(p);
+    if (this.cursor && this.pts.length) {
+      this.wayTrail.push({ t: performance.now(), c: this.cursor });
+      if (this.wayTrail.length > 40) this.wayTrail.shift();
+    }
     // Move point to point, the first point taken: the curves follow the pointer to where that point would go.
     if (this.kind === "move" && this.edit.picking === "moveTo" && this.edit.moveFrom && this.cursor) {
       this.edit.dx = this.cursor.uv[0] - this.edit.moveFrom[0];
