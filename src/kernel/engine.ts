@@ -20,6 +20,7 @@ import {
   makeVertex,
   makeSphere,
   makeCircle,
+  makeEllipse,
   makeLine,
   makeCylinder,
   makeHelix,
@@ -9995,7 +9996,16 @@ function lineWalls(paths: PathRef[], ctx: Ctx, body: Shape3D): Shape3D[] {
     if (!sketch) throw noSketch(p.sketch);
     const n = norm(sketch.plane.normal);
     const edges = p.entities.flatMap((id) => {
-      if (!sketch.entities.some((x) => x.id === id)) throw new Error("A sketch line it was split along was deleted - open this step and pick the lines again, or Undo");
+      const e = sketch.entities.find((x) => x.id === id);
+      if (!e) throw new Error("A sketch line it was split along was deleted - open this step and pick the lines again, or Undo");
+      // A whole ellipse: the true curve. (Fitted through points, a long thin one cut pieces that overlapped, the core
+      // too small and the rest too big, with no word.)
+      if (e.kind === "ellipse" && e.sweep === undefined && e.rx > 0 && e.ry > 0) {
+        const major = e.rx >= e.ry;
+        const rot = e.rotation + (major ? 0 : Math.PI / 2);
+        const xDir = toWorld({ ...sketch.plane, origin: [0, 0, 0] }, [Math.cos(rot), Math.sin(rot)]);
+        return [makeEllipse(Math.max(e.rx, e.ry), Math.min(e.rx, e.ry), toWorld(sketch.plane, e.center), sketch.plane.normal, xDir)];
+      }
       return entitiesWire(sketch.entities, [id], sketch.plane).edges;
     });
     const ends = edges.map((e) => [e.pointAt(0).toTuple() as Vec3, e.pointAt(1).toTuple() as Vec3]);
