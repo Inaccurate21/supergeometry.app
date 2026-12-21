@@ -111,4 +111,23 @@ for (const [mode, d, want, what] of [["join", 6, v0 + area * 6, "added to the ba
   check("the shell then deleted: the boss asks for its face again", gone.errors.some((e) => /BO: The face it was built on is gone/.test(e)) && !gone.errors.some((e) => /Shell 01/.test(e)), gone.errors);
   check("... and the sketch says its face is gone", /drawn on is gone: .* pick a face/.test(notes2), notes2);
 }
+// A round on the inside floor edge of a shell: with the shell switched off, failed or deleted it says its edge is gone
+// and why. (It rounded the plain block's bottom edge, 3 mm away, without a word.)
+{
+  const B = block("B", 60, 40, 20);
+  const top = (await after(B, "B")).r.bodies[0].faces.find((x) => Math.abs(x.center[2] - 20) < 1e-6)!;
+  const sh = (more: Record<string, unknown> = {}) => ({ id: "SH", name: "Shell 01", type: "shell", body: "B", faces: [{ body: "B", center: top.center, normal: top.normal, area: top.area, step: top.step, curve: top.curve }], thickness: 2, ...more }) as unknown as Feature;
+  const ie = (await after([...B, sh()], "B")).r.bodies[0].edges.find((x) => x.steps?.includes("SH") && Math.abs(x.mid[2] - 2) < 1e-6 && Math.abs(x.mid[1] - 2) < 1e-6)!;
+  const fil = { id: "FI", name: "Fillet 01", type: "fillet", radius: 1, edges: [{ body: "B", mid: ie.mid, dir: ie.dir, length: ie.length, steps: ie.steps, curves: ie.curves }] } as unknown as Feature;
+  const on = await after([...B, sh(), fil], "B");
+  check("a round on a shell's inside floor edge: built", !on.errors.length, on.errors);
+  const off = await after([...B, sh({ suppressed: true }), fil], "B");
+  check("... the shell switched off: says its edge was made by a step switched off", off.errors.some((e) => /FI: An edge it was built on was made by a step that is switched off/.test(e)), off.errors);
+  const failed = await after([...B, sh({ thickness: 30 }), fil], "B");
+  check("... the shell too thick to build: names it", failed.errors.some((e) => /FI: An edge it was built on is made by "Shell 01", which could not be built/.test(e)), failed.errors);
+  const gone = await after([...B, fil], "B");
+  check("... the shell deleted: asks for the edge again", gone.errors.some((e) => /FI: An edge it was built on is gone/.test(e)), gone.errors);
+  const old = await after([...B, { ...fil, gen: 5 } as Feature], "B");
+  check("... a round of version 5 with the shell deleted: as it was (built)", !old.errors.length, old.errors);
+}
 done();
