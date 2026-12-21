@@ -53,6 +53,11 @@ export const UPDATES: Update[] = [
       "Extrude's line shows how many shapes it pulls, and All shapes shows its preview and hint at once.",
       "A warning about a half-typed size goes once the whole size is in.",
       "A pinch while drawing a circle no longer leaves the hint saying the centre was placed.",
+      "A thread along a shank with flats cut on it takes its whole groove.",
+      "Split Body: a line stops on a line of another sketch drawn at another height.",
+      "A cap cut round a hollowed bottle with a clearance is made instead of being refused.",
+      "Joining a part to its mirrored copy works, or says to move one a little.",
+      "Scale X Y Z works on a hollowed scoop rounded where its handle meets it.",
     ],
   },
   {
