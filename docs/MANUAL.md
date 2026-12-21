@@ -445,7 +445,7 @@ sketch. A sketch stays in view until every region of it is used.
   sketch can be on any plane above or beside the body. A straight line drawn
   short is carried on to the body's edges, except at an end that starts on
   another of the lines picked (the stem of a T, or a corner drawn in two
-  sketches); arcs and curves cut as far as they are drawn; a closed shape
+  sketches, also on planes at other heights); arcs and curves cut as far as they are drawn; a closed shape
   cuts its inside out.
 - **Project as Edge** (Construct) - a sketch's shapes drawn onto the faces
   of a body seen from the sketch; the faces are split there, also where the

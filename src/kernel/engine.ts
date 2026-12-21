@@ -4131,7 +4131,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         const planes = [...(f.noPlane ? [] : [f.plane]), ...(f.planes ?? [])];
         // (A whole pattern of tools stays whole when its count changes: see bodyList.)
         const tools = (f.tools?.length ? bodyList(f.tools, bodies, "tools", f.whole) : []).filter((t) => t !== f.body).map((t) => need(bodies, t));
-        const walls = lineWalls(f.lines ?? [], ctx, body, genOf(f) >= 7);
+        const walls = lineWalls(f.lines ?? [], ctx, body, genOf(f) >= 7, genOf(f) >= 8);
         if (!planes.length && !tools.length && !walls.length) throw new Error("Pick a plane, sketch lines or a body to split it with");
         const pieces = splitAll(body, planes, [...tools, ...walls]);
         // (Lines alone: said what they must do. A line that stops inside the body, or an arc that does, cuts nothing off.)
@@ -9989,7 +9989,7 @@ function splitAll(body: Shape3D, planes: PlaneDef[], tools: Shape3D[]): Shape3D[
  * Sketch lines as walls to cut a body with: each carried both ways along its sketch's normal, past the body. A straight
  * line's end that no other of the lines starts from is carried on past the body too.
  */
-function lineWalls(paths: PathRef[], ctx: Ctx, body: Shape3D, touching = false): Shape3D[] {
+function lineWalls(paths: PathRef[], ctx: Ctx, body: Shape3D, touching = false, seen = false): Shape3D[] {
   const oc = getOC();
   const bb = body.boundingBox;
   const mid = bb.center as Vec3;
@@ -10031,10 +10031,18 @@ function lineWalls(paths: PathRef[], ctx: Ctx, body: Shape3D, touching = false):
       at.delete();
     }
   };
+  // (`seen`, steps of generation 8 on: on the other line as its sketch sees it - on the wall that line cuts - so a
+  // line of a sketch on the top face stops on one of a sketch on the bottom face, or on a plane above, as it looks.
+  // It went on through, the two sketches being at other heights.)
+  const onWall = (q: Vec3, g: Edge, n: Vec3) => {
+    if (!seen) return onLine(q, g);
+    const p0 = g.pointAt(0).toTuple() as Vec3;
+    return onLine(sub(q, scale(n, dot(sub(q, p0), n))), g);
+  };
   for (const [s, { n, edges }] of sets.entries()) {
     const ends = edges.map((e) => [e.pointAt(0).toTuple() as Vec3, e.pointAt(1).toTuple() as Vec3]);
     const joined = (q: Vec3, but: number) =>
-      touching ? sets.some((o, t) => o.edges.some((g, k) => !(t === s && k === but) && onLine(q, g))) : ends.some((pair, k) => k !== but && pair.some((r) => dist(q, r) < tol));
+      touching ? sets.some((o, t) => o.edges.some((g, k) => !(t === s && k === but) && onWall(q, g, o.n))) : ends.some((pair, k) => k !== but && pair.some((r) => dist(q, r) < tol));
     edges.forEach((e, i) => {
       let line: Edge = e;
       const [a, b] = ends[i];

@@ -1,16 +1,16 @@
 // Run: npx tsx tests/splitjoin.test.ts - Split Body along sketch lines that meet: a line that starts on another one
 // picked (the stem of a T, from its end or from its middle) stops there, and so does one that meets a line of
-// another sketch. A 50 x 30 x 6 plate, the lines drawn on its top. (The stem ran on through the rest, a piece too
-// many.) A step made before this still builds as it did.
+// another sketch, on any plane seen the same way. A 50 x 30 x 6 plate, the lines drawn on its top. (The stem ran
+// on through the rest, a piece too many.) A step made before this still builds as it did.
 import { after, bodies, check, done, near, rect, line, sketch, XY, profile, health } from "./kit";
 import type { Shape3D } from "replicad";
 import type { Feature, SketchEntity } from "../src/doc/types";
 
 const ps = [rect("p", 0, 0, 50, 30)];
 const plate: Feature[] = [sketch("s", XY(), ps), { id: "b", name: "Plate", type: "extrude", source: profile("s", ps), distance: 6, mode: "new" } as Feature];
-const split = (sets: [string, SketchEntity[]][], gen?: number): Feature[] => [
+const split = (sets: [string, SketchEntity[]][], gen?: number, at: number[] = []): Feature[] => [
   ...plate,
-  ...sets.map(([id, es]) => sketch(id, XY(6), es)),
+  ...sets.map(([id, es], i) => sketch(id, XY(at[i] ?? 6), es)),
   { id: "x", name: "Split Body", type: "split", body: "b", plane: XY(), noPlane: true, lines: sets.map(([id, es]) => ({ kind: "sketch", sketch: id, entities: es.map((e) => e.id) })), ...(gen === undefined ? {} : { gen }) } as unknown as Feature,
 ];
 const vols = () => [...bodies().values()].map((s) => Math.abs(health(s as Shape3D).volume)).sort((a, b) => a - b);
@@ -38,6 +38,17 @@ const T = [20 * 30 * 6, 30 * 15 * 6, 30 * 15 * 6];
   // A T across two sketches.
   const r2 = await after(split([["k1", [line("a", [20, -5], [20, 35])]], ["k2", [line("c", [20, 15], [55, 15])]]]));
   check("a T of two sketches' lines: three pieces", !r2.errors.length && same(vols(), T) && sound(), [r2.errors, vols()]);
+}
+{
+  // The two sketches at other heights, seen the same way: one on the plate's top, one on its bottom, or on a plane
+  // above. The stem stops on the bar as it is seen from above.
+  const { errors } = await after(split([["k1", [line("a", [20, -5], [20, 35])]], ["k2", [line("c", [20, 15], [55, 15])]]], undefined, [6, 0]));
+  check("a T, the bar on the top and the stem on the bottom: three pieces", !errors.length && same(vols(), T) && sound(), [errors, vols()]);
+  const r2 = await after(split([["k1", [line("a", [30, -5], [30, 10])]], ["k2", [line("c", [30, 10], [55, 10])]]], undefined, [6, 40]));
+  check("a corner, its second leg drawn on a plane above: the corner piece off", !r2.errors.length && same(vols(), [20 * 10 * 6, 9000 - 20 * 10 * 6]) && sound(), [r2.errors, vols()]);
+  // Made before this: as it was built (the stem carried on through).
+  const r3 = await after(split([["k1", [line("a", [20, -5], [20, 35])]], ["k2", [line("c", [20, 15], [55, 15])]]], 7, [6, 0]));
+  check("... a step of an earlier version: as it was", !r3.errors.length && same(vols(), [20 * 15 * 6, 20 * 15 * 6, 30 * 15 * 6, 30 * 15 * 6]), [r3.errors, vols()]);
 }
 {
   // Lines that cross each other are still carried on past the crossing: a plus, four pieces.
