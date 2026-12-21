@@ -3895,15 +3895,16 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         const from = f.cutFrom ?? "body";
         // Each body grown by the gap it keeps from the others (once each).
         const grown = new Map<Shape3D, Map<number, Shape3D[]>>();
-        const grow = (s: Shape3D, by: number): Shape3D[] => {
+        // `near`: the body it is cut from, when only that one is cut (see grownNear).
+        const grow = (s: Shape3D, by: number, near?: Shape3D): Shape3D[] => {
           if (!(by > 0)) return [s.clone()];
           let g = grown.get(s)?.get(by);
           if (!g) {
             // (A threaded body: the same thread cut on the body grown. The kernel can't grow a thread's own faces.)
             // (One it can't grow: said at once - see grownThreaded.)
-            const t = grownThreaded(s, by, toolIds[tools.indexOf(s)] ?? (s === target ? f.target : ""), ctx.made);
+            const t = grownThreaded(s, by, toolIds[tools.indexOf(s)] ?? (s === target ? f.target : ""), ctx.made, near);
             if (typeof t === "string") throw new Error(t);
-            g = t ?? grownBy(s, by) ?? undefined;
+            g = t ?? grownBy(s, by) ?? (near ? grownNear(s, by, near) : null) ?? undefined;
             if (!g) throw new Error(NOT_CLEAR.replace("@", String(+by.toFixed(4))));
             grown.set(s, (grown.get(s) ?? new Map()).set(by, g));
           }
@@ -3931,7 +3932,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           if (distanceBetween(a, b) < gap * 0.99) throw new Error(NOT_GROWN.replace("@", String(+gap.toFixed(4))));
         };
         if (from === "body") {
-          const out = cut(target, tools.flatMap((t) => grow(t, gap)));
+          const out = cut(target, tools.flatMap((t) => grow(t, gap, target)));
           for (const t of tools) apart(out, t);
           // Nothing cut (the bodies only touch it, or are apart from it): said - they were taken away and the body
           // stayed as it was, without a word.
@@ -6543,7 +6544,7 @@ function ringUnder(body: Shape3D, ring: Vec3[]): boolean {
   }
 }
 
-export function threadFace(body: Shape3D, face: Face, pitch: number, left = false, like?: { t0: number; t1: number; anchor?: number; phase?: number; shallow?: number; c?: Vec3; a?: Vec3; trim?: boolean }, used?: { phase?: number; cut?: Shape3D }, starts = 1, plan?: ThreadPlan): Shape3D {
+export function threadFace(body: Shape3D, face: Face, pitch: number, left = false, like?: { t0: number; t1: number; anchor?: number; phase?: number; shallow?: number; c?: Vec3; a?: Vec3; trim?: boolean; ends?: [boolean, boolean] }, used?: { phase?: number; cut?: Shape3D }, starts = 1, plan?: ThreadPlan): Shape3D {
   if (face.geomType !== "CYLINDRE") throw new Error("Threads go on round faces (a shank or a hole)");
   if (!(pitch > 0)) throw new Error("The pitch must be more than 0");
   // (Finer than any standard thread: it failed with "try a slightly different pitch".)
@@ -6627,7 +6628,9 @@ export function threadFace(body: Shape3D, face: Face, pitch: number, left = fals
     // deeper; failing that, left off.)
     const speck = pitch * pitch * 1e-3;
     const specks = (s: Shape3D) => s.faces.filter((g) => measureArea(g) < speck).length;
-    for (const [t, way] of [[t0, -1], [t1, 1]] as const) {
+    for (const [t, way, k] of [[t0, -1, 0], [t1, 1, 1]] as const) {
+      // (`like.ends`: an end that is not the thread's own end, its body cut short there - left without a chamfer.)
+      if (like?.ends && !like.ends[k]) continue;
       if (!freeAt(t, way)) continue;
       const n = specks(r);
       for (const more of [0, 0.1, 0.25]) {
@@ -7853,7 +7856,7 @@ function beforeThreads(s: Shape3D, cuts: ThreadCut[], made: Ctx["made"]): Shape3
  * sides on it that this can't grow: why, said at once (the kernel's own offset of them took from 15 s to over 15
  * minutes to fail, or broke the engine down).
  */
-function grownThreaded(s: Shape3D, by: number, bodyId: string, made?: Ctx["made"]): Shape3D[] | string | null {
+function grownThreaded(s: Shape3D, by: number, bodyId: string, made?: Ctx["made"], near?: Shape3D): Shape3D[] | string | null {
   const { cuts: cut, flanks, scaled } = threadsOn(s, bodyId);
   // (Its thread's sides told by their shape where no step says so: cut into since - see screwFaces.)
   const threaded = flanks || screwFaces(s);
@@ -7884,7 +7887,11 @@ function grownThreaded(s: Shape3D, by: number, bodyId: string, made?: Ctx["made"
     if (!(Math.abs(measureVolume(plain)) > v0 * (1 + 1e-9))) return no();
     // (A thread's sides still there: one no record is known for - a thread repeated as a feature, say.)
     if (screwFaces(plain)) return no(THREAD_CHANGED);
-    const grown = grownBy(plain, by);
+    let grown = grownBy(plain, by);
+    // (Only the part of it near the body cut from, where the whole can't be grown: its thread is cut again up to where
+    // that part ends, with no chamfer there - the thread goes on past it.)
+    const cropped = !grown && !!near;
+    if (cropped) grown = grownNear(plain, by, near!);
     if (!grown || grown.length !== 1) return no();
     let out = grown[0];
     for (const t of cut) {
@@ -7907,12 +7914,32 @@ function grownThreaded(s: Shape3D, by: number, bodyId: string, made?: Ctx["made"
       for (const e of face.edges) for (const k of [0, 0.25, 0.5, 0.75, 1]) along.push(dot(sub(e.pointAt(k).toTuple() as Vec3, t.c), t.a));
       const g0 = Math.min(...along);
       const g1 = Math.max(...along);
-      out = threadFace(out, face, t.pitch, t.left, { t0: Math.max(t.t0, g0), t1: Math.min(t.t1, g1), anchor: t.t0 + (t.shift ?? 0), phase: t.phase, shallow: by, c: t.c, a: t.a }, undefined, t.starts ?? 1);
+      const ends: [boolean, boolean] = [!(cropped && g0 > t.t0 + 1e-6), !(cropped && g1 < t.t1 - 1e-6)];
+      out = threadFace(out, face, t.pitch, t.left, { t0: Math.max(t.t0, g0), t1: Math.min(t.t1, g1), anchor: t.t0 + (t.shift ?? 0), phase: t.phase, shallow: by, c: t.c, a: t.a, ends }, undefined, t.starts ?? 1);
     }
     return Math.abs(quickVolume(out)) > 0 ? [out] : no();
   } catch (err) {
     if (isFault(err)) throw err;
     return no();
+  }
+}
+
+/**
+ * A body grown by `by` only where that can reach `near` (the body a Subtract cuts from): the part of it within twice
+ * that of `near`'s box, grown. Inside that box it is the same as the whole body grown. Tried where the whole body
+ * can't be grown: a bottle hollowed by Shell, its inside wall following its curved side, could not be, and a cap
+ * cut round its neck with a clearance was refused. Null when there is nothing to leave out, or that fails too.
+ */
+function grownNear(s: Shape3D, by: number, near: Shape3D): Shape3D[] | null {
+  try {
+    const [[x0, y0, z0], [x1, y1, z1]] = near.boundingBox.bounds as [Vec3, Vec3];
+    const m = 2 * by + sizeOf(near) * 1e-3;
+    const part = s.intersect(makeBox([x0 - m, y0 - m, z0 - m], [x1 + m, y1 + m, z1 + m]) as Shape3D) as Shape3D;
+    if (isEmpty(part) || !(Math.abs(volumeOf(part)) < Math.abs(volumeOf(s)) * (1 - 1e-6))) return null;
+    return grownBy(part, by);
+  } catch (err) {
+    if (isFault(err)) throw err;
+    return null;
   }
 }
 
