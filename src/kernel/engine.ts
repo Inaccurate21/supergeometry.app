@@ -11223,8 +11223,9 @@ function resolveEdge(body: Shape3D, ref: EdgeRef, rounding = false): Edge {
     // pieces). Still there if an edge runs through where it was, the same way.
     // (Not where a step that made it is switched off or could not be built: nothing of that step is there to take it
     // over. A round on the inside floor edge of a Shell switched off rounded the plain block's bottom edge instead.)
-    // (Steps of generation 6 on: nor where every step that made it is deleted, as that Shell deleted.)
-    const off = ref.steps!.some((st) => switchedOff.has(st)) || madeByFailed(ref.steps!) || (genNow >= 6 && ref.steps!.every((st) => st.split(":").every((x) => !stepsNow.has(x))));
+    // (Steps of generation 6 on: nor where a step that made it is deleted, as that Shell deleted. The edge round the
+    // Shell's opening, made by it and the block, went to the block's top edge 2 mm away.)
+    const off = ref.steps!.some((st) => switchedOff.has(st)) || madeByFailed(ref.steps!) || (genNow >= 6 && ref.steps!.some((st) => st.split(":").every((x) => !stepsNow.has(x))));
     const there = off ? null : edgeByPlace(table, ref, refDir, seams);
     if (there) return there;
     throw new Error(ref.steps!.some((st) => switchedOff.has(st)) ? EDGE_OFF : madeByFailed(ref.steps!) ? waitsOn("An edge it was built on is", madeByFailed(ref.steps!)!) : EDGE_GONE);

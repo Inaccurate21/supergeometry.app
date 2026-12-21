@@ -129,5 +129,14 @@ for (const [mode, d, want, what] of [["join", 6, v0 + area * 6, "added to the ba
   check("... the shell deleted: asks for the edge again", gone.errors.some((e) => /FI: An edge it was built on is gone/.test(e)), gone.errors);
   const old = await after([...B, { ...fil, gen: 5 } as Feature], "B");
   check("... a round of version 5 with the shell deleted: as it was (built)", !old.errors.length, old.errors);
+  // The edge round the opening, made by the shell and the block: with the shell deleted it went to the block's top
+  // edge 2 mm away. (Version 5 as it was.)
+  const re = (await after([...B, sh()], "B")).r.bodies[0].edges.find((x) => x.steps?.includes("SH") && x.steps?.includes("B") && Math.abs(x.mid[2] - 20) < 1e-6 && Math.abs(x.mid[1] - 2) < 1e-6)!;
+  const rim = { ...fil, edges: [{ body: "B", mid: re.mid, dir: re.dir, length: re.length, steps: re.steps, curves: re.curves }] } as unknown as Feature;
+  check("a round on the edge round a shell's opening: built", !(await after([...B, sh(), rim], "B")).errors.length);
+  const rimGone = await after([...B, rim], "B");
+  check("... the shell deleted: asks for the edge again", rimGone.errors.some((e) => /FI: An edge it was built on is gone/.test(e)), [rimGone.errors, volume(rimGone.body)]);
+  const rimOld = await after([...B, { ...rim, gen: 5 } as Feature], "B");
+  check("... a round of version 5: as it was (built)", !rimOld.errors.length, rimOld.errors);
 }
 done();
