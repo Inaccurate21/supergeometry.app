@@ -2570,6 +2570,10 @@ export class App implements AppContext {
           { id: "pulley", label: "Pulley & Belt", icon: "patternCircular", row: "Mechanical", sub: "timing pulleys (2 mm pitch) and the belt round them", run: () => this.setTool(new GeneratorOp(this, "pulley", this.pickedPlane())) },
           { id: "knurl", label: "Knurl", icon: "thread", row: "Mechanical", sub: "a grip: diamond or straight", run: () => this.setTool(new GeneratorOp(this, "knurl", this.pickedPlane())) },
           { id: "hinge", label: "Print-in-place Hinge", icon: "rotateAxis", row: "Production", sub: "printed in one piece, already together", run: () => this.setTool(new GeneratorOp(this, "hinge", this.pickedPlane())) },
+          // The 42 mm grid storage system: bins (stack, sit in a plate) and the plates; a fit test for the printer.
+          { id: "gridBin", label: "Grid Bin", icon: "ffBox", row: "Production", sub: "a bin on the 42 mm grid: cells, height units, lip, compartments, magnets", run: () => this.setTool(new GeneratorOp(this, "bin", this.pickedPlane())) },
+          { id: "gridPlate", label: "Grid Baseplate", icon: "grid", row: "Production", sub: "a baseplate on the 42 mm grid that bins sit in", run: () => this.setTool(new GeneratorOp(this, "baseplate", this.pickedPlane())) },
+          { id: "fitTest", label: "Fit Test", icon: "hole", row: "Production", sub: "a peg and holes each a little looser: this printer's clearance", run: () => this.setTool(new GeneratorOp(this, "fitTest", this.pickedPlane())) },
           { id: "supports", label: "Print Supports", icon: "pipe", row: "Production", sub: "columns under what overhangs", run: wait("Print Supports (tap the part)", ["face", "body"], () => this.setTool(new SupportsOp(this, bodiesOf(this.selection)[0] ?? ""))) },
           { id: "mold", label: "Mould", icon: "split", row: "Sheet & Frame", sub: "core and cavity round a part", run: wait("Mould (tap the part)", ["face", "body"], () => this.setTool(new MoldOp(this, bodiesOf(this.selection)[0] ?? ""))) },
           // Making it: a printer too small, a laser cutter, which way up to print.

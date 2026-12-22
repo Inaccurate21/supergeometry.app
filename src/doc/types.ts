@@ -1299,7 +1299,23 @@ export interface GearFeature extends FeatureBase {
  */
 export interface GeneratorFeature extends FeatureBase {
   type: "generator";
-  kind: "knurl" | "pulley" | "hinge" | "sprocket" | "spring" | "fitting";
+  kind: "knurl" | "pulley" | "hinge" | "sprocket" | "spring" | "fitting" | "bin" | "baseplate" | "fitTest";
+  /** Bin / baseplate on the 42 mm grid (kernel/printGen.ts): cells each way; a bin's height in 7 mm units, its floor
+   *  (above the feet), stacking lip, magnets under the feet, compartments each way (a plate: its floor under the
+   *  pockets, 0: open, and magnets in it). Wall: `thick`. */
+  cellsX?: number;
+  cellsY?: number;
+  units?: number;
+  floor?: number;
+  lip?: boolean;
+  magnets?: boolean;
+  divX?: number;
+  divY?: number;
+  /** Fit test: the peg's size (`diameter`), how many holes (`count`), the first clearance to each side
+   *  (`clearance`) and the `step` to the next; the bar `thick`, the peg `length` tall; square peg and holes. */
+  count?: number;
+  step?: number;
+  square?: boolean;
   /** Pipe fitting (kernel/fitting.ts; diameter: the pipe's outside Ø, thick: the wall, length: its straights, depth: a
    *  socket's, clearance: the play round the pipe in one). */
   fitting?: "elbow" | "tee" | "reducer";

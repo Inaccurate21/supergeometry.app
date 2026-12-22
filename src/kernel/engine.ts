@@ -86,6 +86,7 @@ import { hingeSlots } from "./livingHinge";
 import { chainLinks, chainOf, chainPath, sprocketOutline, sprocketSizes } from "./sprocket";
 import { springPlan } from "./spring";
 import { fittingEnds, type FittingSpec } from "./fitting";
+import { BIN_R, binFault, binSizes, fitBar, fitFault, fitHoles, FOOT, GRID, LIP, MAGNET, PLATE_R, plateFault, POCKET, POCKET_H, roundedLoft, roundedPrism } from "./printGen";
 import { cutList, frameLayout, frameSegments, halfSpace as slabOff, memberSolid, profileFault, profileName } from "./frame";
 import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceMesh } from "./meshing";
 import { loftInLine } from "./loftAlign";
@@ -5745,6 +5746,111 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             ? `Torsion spring: ${+plan.rate.toFixed(2)} N·mm per degree (spring steel), legs ${+(((spec.turns % 1) * 360) || 360).toFixed(0)}° apart round the coil.`
             : `${kind === "compression" ? "Compression" : "Extension"} spring: free length ${+plan.free.toFixed(2)} mm, rate ${+plan.rate.toFixed(3)} N/mm (spring steel)${plan.solid ? `, ${+plan.solid.toFixed(2)} mm pressed solid` : ""}.`,
         );
+        return;
+      }
+      if (f.kind === "bin") {
+        const spec = { nx: Math.round(f.cellsX ?? 1), ny: Math.round(f.cellsY ?? 1), units: Math.round(f.units ?? 3), wall: Number(f.thick ?? 1.2), floor: Number(f.floor ?? 1), lip: f.lip ?? true, magnets: f.magnets ?? false, divX: Math.round(f.divX ?? 1), divY: Math.round(f.divY ?? 1) };
+        const bad = binFault(spec);
+        if (bad) throw new Error(bad);
+        const { w, h, floorTop, top, height } = binSizes(spec);
+        const cell = GRID - 0.5;
+        const rFoot = (s: number) => Math.max(0.4, BIN_R - s);
+        const feet: Shape3D[] = [];
+        for (let i = 0; i < spec.nx; i++)
+          for (let j = 0; j < spec.ny; j++) {
+            const cu = (i - (spec.nx - 1) / 2) * GRID;
+            const cv = (j - (spec.ny - 1) / 2) * GRID;
+            feet.push(roundedLoft(P, cu, cv, cell, cell, FOOT.map(([a, z]) => [a, z] as [number, number]), rFoot));
+          }
+        let bin = roundedPrism(P, n, 0, 0, w, h, BIN_R, FOOT[FOOT.length - 1][1], height);
+        for (const ft of feet) bin = fuzzyBoolean("fuse", bin, ft) as Shape3D;
+        const wall = spec.wall;
+        const inner: [number, number][] = spec.lip
+          ? [...LIP.map(([a, d]) => [a, height - d] as [number, number]), [wall, top - (LIP[LIP.length - 1][0] - wall)] as [number, number], [wall, floorTop] as [number, number]].reverse()
+          : ([
+              [wall, floorTop],
+              [wall, height + 1],
+            ] as [number, number][]);
+        if (spec.lip) inner.push([LIP[0][0], height + 1]);
+        let cavity = roundedLoft(P, 0, 0, w, h, inner, (s) => Math.max(0.4, BIN_R - s));
+        // Compartments: walls as thick as the bin's, from the floor up to the top (under the lip).
+        const iw = w - 2 * wall;
+        const ih = h - 2 * wall;
+        const t = Math.max(0.8, wall);
+        const walls: Shape3D[] = [];
+        for (let k = 1; k < spec.divX; k++) {
+          const u = -iw / 2 + (k * iw) / spec.divX;
+          walls.push(prism([[u - t / 2, -h / 2], [u + t / 2, -h / 2], [u + t / 2, h / 2], [u - t / 2, h / 2]], floorTop - 0.01, top));
+        }
+        for (let k = 1; k < spec.divY; k++) {
+          const v = -ih / 2 + (k * ih) / spec.divY;
+          walls.push(prism([[-w / 2, v - t / 2], [w / 2, v - t / 2], [w / 2, v + t / 2], [-w / 2, v + t / 2]], floorTop - 0.01, top));
+        }
+        for (const wl of walls) cavity = fuzzyBoolean("cut", cavity, wl) as Shape3D;
+        bin = fuzzyBoolean("cut", bin, cavity) as Shape3D;
+        if (spec.magnets) {
+          const holes: Shape3D[] = [];
+          for (let i = 0; i < spec.nx; i++)
+            for (let j = 0; j < spec.ny; j++)
+              for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]])
+                holes.push(round(MAGNET.d / 2, -1, MAGNET.depth, (i - (spec.nx - 1) / 2) * GRID + a * MAGNET.at, (j - (spec.ny - 1) / 2) * GRID + b * MAGNET.at));
+          bin = fuzzyBoolean("cut", bin, makeCompound(holes) as unknown as Shape3D) as Shape3D;
+        }
+        bodies.set(f.id, bin);
+        editNotes.push(`${spec.nx} × ${spec.ny} cells, ${spec.units} units: ${+w.toFixed(2)} × ${+h.toFixed(2)} mm, ${+top.toFixed(2)} mm tall${spec.lip ? ` (${+height.toFixed(2)} with the lip)` : ""}; inside from ${+floorTop.toFixed(2)} mm.`);
+        return;
+      }
+      if (f.kind === "baseplate") {
+        const spec = { nx: Math.round(f.cellsX ?? 3), ny: Math.round(f.cellsY ?? 3), floor: Number(f.floor ?? 0), magnets: f.magnets ?? false };
+        const bad = plateFault(spec);
+        if (bad) throw new Error(bad);
+        const W = GRID * spec.nx;
+        const H = GRID * spec.ny;
+        const top = spec.floor + POCKET_H;
+        let plate = roundedPrism(P, n, 0, 0, W, H, PLATE_R, 0, top);
+        const pockets: Shape3D[] = [];
+        // (From the top face down: pockets side by side meet only along the ridges' sharp tops - run up past the top,
+        // their sides would lie on each other and the cut went wrong.)
+        const prof: [number, number][] = POCKET.map(([a, d]) => [a, top - d] as [number, number]);
+        if (spec.floor <= 0) prof.push([POCKET[POCKET.length - 1][0], -1]);
+        for (let i = 0; i < spec.nx; i++)
+          for (let j = 0; j < spec.ny; j++) pockets.push(roundedLoft(P, (i - (spec.nx - 1) / 2) * GRID, (j - (spec.ny - 1) / 2) * GRID, GRID, GRID, prof.slice().reverse(), (s) => Math.max(0.4, PLATE_R - s)));
+        plate = fuzzyBoolean("cut", plate, makeCompound(pockets) as unknown as Shape3D) as Shape3D;
+        if (spec.magnets) {
+          const holes: Shape3D[] = [];
+          for (let i = 0; i < spec.nx; i++)
+            for (let j = 0; j < spec.ny; j++)
+              for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]])
+                holes.push(round(MAGNET.d / 2, spec.floor - MAGNET.depth, spec.floor + 1, (i - (spec.nx - 1) / 2) * GRID + a * MAGNET.at, (j - (spec.ny - 1) / 2) * GRID + b * MAGNET.at));
+          plate = fuzzyBoolean("cut", plate, makeCompound(holes) as unknown as Shape3D) as Shape3D;
+        }
+        bodies.set(f.id, plate);
+        editNotes.push(`${spec.nx} × ${spec.ny} cells: ${W} × ${H} mm, ${+top.toFixed(2)} mm tall.`);
+        return;
+      }
+      if (f.kind === "fitTest") {
+        const spec = { d: Number(f.diameter ?? 8), count: Math.round(f.count ?? 6), from: Number(f.clearance ?? 0.05), step: Number(f.step ?? 0.05), thick: Number(f.thick ?? 5), peg: Number(f.length ?? 12), square: f.square ?? false };
+        const bad = fitFault(spec);
+        if (bad) throw new Error(bad);
+        const holes = fitHoles(spec);
+        const { pitch, length, width } = fitBar(spec);
+        let bar = prism([[-length / 2, -width / 2], [length / 2, -width / 2], [length / 2, width / 2], [-length / 2, width / 2]], 0, spec.thick);
+        const cutters = holes.map(({ across }, i) => {
+          const u = (i - (spec.count - 1) / 2) * pitch;
+          const a = across / 2;
+          return spec.square ? prism([[u - a, -a], [u + a, -a], [u + a, a], [u - a, a]], -1, spec.thick + 1) : round(a, -1, spec.thick + 1, u);
+        });
+        // A notch on the edge by the tightest hole: which end is which, once printed.
+        const u0 = -((spec.count - 1) / 2) * pitch;
+        const k = Math.min(1.2, width / 6);
+        cutters.push(prism([[u0 - k, width / 2 + 0.01], [u0 + k, width / 2 + 0.01], [u0, width / 2 - k]], -1, spec.thick + 1));
+        bar = fuzzyBoolean("cut", bar, makeCompound(cutters) as unknown as Shape3D) as Shape3D;
+        const a = spec.d / 2;
+        const pv = width / 2 + a + 3;
+        const peg = spec.square ? prism([[-a, pv - a], [a, pv - a], [a, pv + a], [-a, pv + a]], 0, spec.peg) : round(a, 0, spec.peg, 0, pv);
+        bodies.set(f.id, bar);
+        bodies.set(`${f.id}:2`, peg);
+        editNotes.push(`From the notch: ${holes.map((x) => `${+x.c.toFixed(3)}`).join(", ")} mm to each side (holes ${holes.map((x) => +x.across.toFixed(3)).join(", ")}). The tightest hole the peg goes into freely is this printer's clearance.`);
         return;
       }
       if (f.kind === "sprocket") {

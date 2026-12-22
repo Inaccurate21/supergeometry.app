@@ -10,6 +10,7 @@ import { beltLength, knurlTeeth, pulleySizes } from "../kernel/generators";
 import { CHAINS, chainLinks, chainOf, sprocketSizes } from "../kernel/sprocket";
 import { springFault, springPlan } from "../kernel/spring";
 import { fittingEnds, fittingFault, type FittingSpec } from "../kernel/fitting";
+import { binFault, binSizes, fitBar, fitFault, fitHoles, GRID, plateFault, POCKET_H } from "../kernel/printGen";
 import type { PanelItem } from "../ui/ui";
 import { FeatureOp } from "./featureOp";
 import { planeSlot } from "./slots";
@@ -22,9 +23,12 @@ const FIRST: Record<GeneratorFeature["kind"], Partial<GeneratorFeature>> = {
   spring: { spring: "compression", diameter: 12, wire: 1.5, turns: 6, pitch: 4, ends: "ground", leg: 15 },
   fitting: { fitting: "elbow", diameter: 32, diameter2: 25, thick: 2.4, angle: 90, bend: 48, length: 25, sockets: false, depth: 22, clearance: 0.2 },
   sprocket: { chain: "08B", teeth: 17, hubD: 40, hubL: 10, bore: 12, teeth2: 0, centres: 200, belt: true },
+  bin: { cellsX: 2, cellsY: 1, units: 3, thick: 1.2, floor: 1, lip: true, magnets: false, divX: 1, divY: 1 },
+  baseplate: { cellsX: 3, cellsY: 3, floor: 0, magnets: false },
+  fitTest: { diameter: 8, count: 6, clearance: 0.05, step: 0.05, thick: 5, length: 12, square: false },
 };
 const last: Partial<Record<GeneratorFeature["kind"], Partial<GeneratorFeature>>> = {};
-const NAMES = { knurl: "Knurl", pulley: "Pulley", hinge: "Print-in-place Hinge", sprocket: "Sprocket", spring: "Spring", fitting: "Pipe Fitting" };
+const NAMES = { knurl: "Knurl", pulley: "Pulley", hinge: "Print-in-place Hinge", sprocket: "Sprocket", spring: "Spring", fitting: "Pipe Fitting", bin: "Grid Bin", baseplate: "Grid Baseplate", fitTest: "Fit Test" };
 
 export class GeneratorOp extends FeatureOp<GeneratorFeature> {
   readonly id = "generator";
@@ -58,6 +62,12 @@ export class GeneratorOp extends FeatureOp<GeneratorFeature> {
         ? "A timing pulley for a 2 mm pitch belt (as GT2), its middle at the plane's origin. With a second pulley's teeth: that one along X and the belt round both, and the belt's length to buy."
         : k === "fitting"
           ? "A pipe fitting standing on the plane, its first end at the plane's origin: an elbow (any angle and bend), a tee or a reducer. Butt ends to join end to end, or sockets the pipe slides into with a little play."
+        : k === "bin"
+          ? "A bin for the 42 mm grid, its middle at the plane's origin: its feet sit in a baseplate's pockets, and with the lip bins stack. Width and depth in cells, height in 7 mm units."
+        : k === "baseplate"
+          ? "A baseplate for the 42 mm grid, its middle at the plane's origin: a pocket for each cell that bins' feet sit in. Open underneath, or with a floor (for magnets)."
+        : k === "fitTest"
+          ? "A fit test to print: a peg and a bar of holes, each a little looser (from the notch). The tightest hole the peg goes into freely is this printer's clearance - set it in Settings, Printing."
         : k === "spring"
           ? "A spring of round wire standing on the plane: compression (ends open, closed or ground flat), extension (a loop each end) or torsion (a leg each end). Its free length and rate are worked out (spring steel)."
           : k === "sprocket"
@@ -139,6 +149,48 @@ export class GeneratorOp extends FeatureOp<GeneratorFeature> {
         { type: "toggle", label: "Sockets (the pipe slides in)", value: f.sockets ?? false, onChange: (v: boolean) => ((f.sockets = v), again()) },
         ...(f.sockets ? [this.num("Socket depth", "depth", "length", { min: 0.5, onInput: on }), this.num("Play round the pipe", "clearance", "length", { min: 0, onInput: on })] : []),
         { type: "chips", label: "Sizes", chips: [], empty: bad ?? `Centre to end ${[...new Set(ce.map((v) => +v.toFixed(2)))].join(" / ")} mm` },
+      ];
+    }
+    if (f.kind === "bin") {
+      const spec = { nx: f.cellsX ?? 1, ny: f.cellsY ?? 1, units: f.units ?? 3, wall: f.thick ?? 1.2, floor: f.floor ?? 1, lip: f.lip ?? true, magnets: f.magnets ?? false, divX: f.divX ?? 1, divY: f.divY ?? 1 };
+      const bad = binFault(spec);
+      const z = binSizes(spec);
+      return [
+        this.num("Cells along X", "cellsX", "int", { min: 1, onInput: on }),
+        this.num("Cells along Y", "cellsY", "int", { min: 1, onInput: on }),
+        this.num("Height (7 mm units)", "units", "int", { min: 1, onInput: on }),
+        this.num("Wall", "thick", "length", { min: 0.4, onInput: on }),
+        this.num("Floor", "floor", "length", { min: 0.4, onInput: on }),
+        this.num("Compartments along X", "divX", "int", { min: 1, onInput: on }),
+        this.num("Compartments along Y", "divY", "int", { min: 1, onInput: on }),
+        { type: "toggle", label: "Stacking lip", value: f.lip ?? true, onChange: (v) => ((f.lip = v), again()) },
+        { type: "toggle", label: "Magnets under the feet", value: f.magnets ?? false, onChange: (v) => ((f.magnets = v), again()) },
+        { type: "chips", label: "Sizes", chips: [], empty: bad ?? `${+z.w.toFixed(2)} × ${+z.h.toFixed(2)} × ${+z.height.toFixed(2)} mm` },
+      ];
+    }
+    if (f.kind === "baseplate") {
+      const spec = { nx: f.cellsX ?? 3, ny: f.cellsY ?? 3, floor: f.floor ?? 0, magnets: f.magnets ?? false };
+      const bad = plateFault(spec);
+      return [
+        this.num("Cells along X", "cellsX", "int", { min: 1, onInput: on }),
+        this.num("Cells along Y", "cellsY", "int", { min: 1, onInput: on }),
+        this.num("Floor (0: open)", "floor", "length", { min: 0, onInput: on }),
+        { type: "toggle", label: "Magnets in the floor", value: f.magnets ?? false, onChange: (v) => ((f.magnets = v), again()) },
+        { type: "chips", label: "Sizes", chips: [], empty: bad ?? `${GRID * spec.nx} × ${GRID * spec.ny} × ${+(spec.floor + POCKET_H).toFixed(2)} mm` },
+      ];
+    }
+    if (f.kind === "fitTest") {
+      const spec = { d: f.diameter ?? 8, count: f.count ?? 6, from: f.clearance ?? 0.05, step: f.step ?? 0.05, thick: f.thick ?? 5, peg: f.length ?? 12, square: f.square ?? false };
+      const bad = fitFault(spec);
+      return [
+        { type: "choice", label: "Shape", value: f.square ? "square" : "round", options: [{ id: "round", label: "Round" }, { id: "square", label: "Square" }], onChange: (v) => ((f.square = v === "square" || undefined), again()) },
+        this.num(f.square ? "Peg's side" : "Peg's diameter", "diameter", "length", { min: 0.6, onInput: on }),
+        this.num("Holes", "count", "int", { min: 2, onInput: on }),
+        this.num("First clearance (each side)", "clearance", "length", { min: 0, onInput: on }),
+        this.num("Step", "step", "length", { min: 0.005, onInput: on }),
+        this.num("Bar thickness", "thick", "length", { min: 0.5, onInput: on }),
+        this.num("Peg height", "length", "length", { min: 0.5, onInput: on }),
+        { type: "chips", label: "Sizes", chips: [], empty: bad ?? `${fitHoles(spec).map((x) => +x.c.toFixed(3)).join(" / ")} mm; bar ${+fitBar(spec).length.toFixed(1)} mm` },
       ];
     }
     if (f.kind === "sprocket") {
