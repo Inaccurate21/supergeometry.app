@@ -35,13 +35,15 @@ export class CompareTool implements Tool {
   constructor(
     private app: AppContext,
     private body: string,
+    /** Compared with this body first (one brought in from another file). */
+    private first?: string,
   ) {}
 
   enter(): void {
     this.app.ui.setTools([{ id: "exit", label: "Close Compare", icon: "exit", shortcut: "Esc", run: () => this.app.setTool(null) }]);
     const others = this.others();
     const steps = earlierSteps(this.app.store.features);
-    this.with = others[0]?.id ?? (steps.length ? `@${steps[steps.length - 1].at}` : "");
+    this.with = (this.first && others.some((o) => o.id === this.first) ? this.first : undefined) ?? others[0]?.id ?? (steps.length ? `@${steps[steps.length - 1].at}` : "");
     this.app.view.setGhost(true);
     this.show();
     void this.run();

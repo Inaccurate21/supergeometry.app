@@ -5,6 +5,7 @@ import { AutoSizes } from "./ui/autoSizes";
 import { installScaleBar } from "./view/scaleBar";
 import { attachLoupe } from "./ui/loupe";
 import { eachFileName, exportBodies, exportName, fileNameOf, projectFileName, projectNameOf } from "./doc/exportName";
+import { bodyMass } from "./bim/materials";
 import { nameProblem, renameVariable, withoutVariables } from "./doc/renameVariable";
 import { isTouchDevice } from "./device";
 import { circleAxis, edgeAxis } from "./tools/slots";
@@ -122,6 +123,7 @@ import type { MenuRow, ToolItem } from "./ui/ui";
 import { el, isExpression, UI } from "./ui/ui";
 import { Timelapse } from "./ui/timelapse";
 import { fileFreshBodies } from "./doc/insertProject";
+import { CompareTool } from "./tools/compareTool";
 import { Sentence } from "./ui/sentence";
 import { Ghost } from "./tools/ghost";
 import { onGuideOff, setDemoMode, showGuide } from "./ui/toolDemo";
@@ -2975,6 +2977,7 @@ export class App implements AppContext {
               { id: "image", label: "Image on plane", icon: "image", run: () => void insertImage(this).then((f) => f && this.setTool(new ImageOp(this, f))) },
               { id: "file", label: "File", icon: "file", sub: "STEP, STL, OBJ, 3MF, glTF, FreeCAD, BRep, IFC, DXF, DWG, SVG", run: () => void insertFile(this) },
               { id: "project", label: "Project", icon: "file", sub: ".super", run: () => void insertFile(this) },
+              { id: "pointCloud", label: "Point cloud", icon: "measure", sub: "a scan's points, how far from the bodies", run: () => void this.pointCloud() },
               { id: "refImage", label: "Reference Image", icon: "refImage", sub: "a picture in its own window, over the model", run: () => void this.refImages.open() },
               // A web page or a video in a window over the model (open already: brought up again).
               { id: "browser", label: "Browser", icon: "browser", sub: "a web page or a video, in a window over the model", active: this.web.isOpen, run: () => this.web.open() },
@@ -3812,6 +3815,10 @@ export class App implements AppContext {
     item("m-slicer", () => void this.sendToSlicer());
     item("m-glb", () => void this.exportGLB());
     item("m-usdz", () => void this.exportUSDZ());
+    item("m-urdf", () => void this.exportRobot());
+    item("m-stl2step", () => void this.stlToStep());
+    item("m-comparefile", () => void this.compareWithFile());
+    item("m-vrml", () => void this.exportVRML());
     item("m-each", () => {
       // Which format each body is saved in: a menu where the File menu was.
       const r = document.getElementById("file-btn")!.getBoundingClientRect();
@@ -4955,14 +4962,14 @@ export class App implements AppContext {
   }
 
   /** The bodies to export (chosen, else shown) with their fine meshes - for GLB. */
-  private async fineMeshes(ids: string[]): Promise<{ name: string; positions: Float32Array; indices: Uint32Array; color?: string; opacity?: number }[]> {
+  private async fineMeshes(ids: string[]): Promise<{ id: string; name: string; positions: Float32Array; indices: Uint32Array; color?: string; opacity?: number }[]> {
     const fine = JSON.parse(await (await this.kernel.export(this.store.doc.features, "mesh", ids)).text()) as { id: string; positions: number[]; indices: number[] }[];
     const names = this.store.doc.names ?? {};
     return ids.flatMap((id) => {
       const b = this.result?.bodies.find((x) => x.id === id);
       const m = fine.find((x) => x.id === id);
       if (!b) return [];
-      return [{ name: names[id] ?? b.name, positions: m ? new Float32Array(m.positions) : b.positions, indices: m ? new Uint32Array(m.indices) : b.indices, color: this.shownColors()?.[id], opacity: opacityOf(this.store.doc, id) }];
+      return [{ id, name: names[id] ?? b.name, positions: m ? new Float32Array(m.positions) : b.positions, indices: m ? new Uint32Array(m.indices) : b.indices, color: this.shownColors()?.[id], opacity: opacityOf(this.store.doc, id) }];
     });
   }
 
@@ -4992,6 +4999,112 @@ export class App implements AppContext {
   }
 
   /** USDZ: for AR on an iPhone or iPad (it opens there at a tap), and for 3D viewers. */
+  /**
+   * URDF (robotics): a link for each body to export, a joint for each assembly joint between two of them, masses
+   * from the materials (or given masses). In a ZIP with the meshes (meshes/<link>.stl).
+   */
+  async exportRobot(how: Delivery = "download"): Promise<void> {
+    const ids = this.exportIds();
+    if (!ids.length) return this.ui.toast("Nothing to export");
+    try {
+      this.ui.setStatus("Exporting URDF…");
+      const { urdf, meshInertia, trianglesOf } = await import("./io/robotFormats");
+      const { stlOfTriangles } = await import("./io/moreFormats");
+      const meshes = (await this.fineMeshes(ids)).map((m) => ({ ...m, name: tr(m.name), mass: bodyMass(this.store.doc, m.id, meshInertia(m, 1).volume) }));
+      const name = this.exportName(ids);
+      const r = urdf(name, meshes, this.store.doc.joints ?? [], this.store.doc.ground);
+      const files = [{ name: `${fileNameOf(name)}.urdf`, data: new TextEncoder().encode(r.urdf) }, ...meshes.map((m) => ({ name: `meshes/${r.files.get(m.id)}`, data: stlOfTriangles(trianglesOf(m)) }))];
+      await this.deliver(new Blob([await zip(files)], { type: "application/zip" }), `${name} - URDF.zip`, how);
+      const noMass = meshes.filter((m) => m.mass === null).length;
+      if (r.heldFixed.length) this.ui.toast(tr("URDF has no such joints - held fixed: {0}").replace("{0}", r.heldFixed.join(", ")), "error");
+      else if (noMass) this.ui.toast(tr("{0} of the bodies have no material: weighed as water (Inspect › material or given mass)").replace("{0}", String(noMass)));
+    } catch (err) {
+      this.ui.toast(`Export failed: ${(err as Error).message}`, "error");
+    } finally {
+      this.ui.setStatus(null);
+    }
+  }
+
+  /**
+   * An STL file made a STEP file in one go: its triangles made true faces (as Mesh to Solid does: flat parts flat,
+   * holes and rounds round), and the solid saved as STEP. Nothing is put into the project.
+   */
+  async stlToStep(): Promise<void> {
+    const { pickFile } = await import("./io/insert");
+    const file = await pickFile(".stl");
+    if (!file) return;
+    try {
+      const { stlTriangles } = await import("./kernel/meshRound");
+      const { convertMesh } = await import("./mesh2cad/client");
+      const tris = stlTriangles(new Uint8Array(await file.arrayBuffer()));
+      if (!tris || tris.length < 4) return this.ui.toast("This mesh could not be read", "error");
+      if (tris.length > MESH_MAX) return this.ui.toast(tr("It has {0} triangles, more than can be made a solid (up to {1})").replace("{0}", tris.length.toLocaleString()).replace("{1}", MESH_MAX.toLocaleString()), "error");
+      const job = convertMesh(tris, undefined, (_s, message, done) => this.ui.setStatus(`${tr("STL to STEP")}: ${tr(message)} ${Math.round(done * 100)}%`));
+      const { brep, report } = await job.result;
+      const id = newId("import");
+      const step = { id, name: file.name, type: "import", format: "brep", fileName: file.name, data: btoa(brep), apart: true } as unknown as Feature;
+      const out = await this.kernel.export([step], "step", [id]);
+      await this.deliver(out, `${projectNameOf(file.name.replace(/\.stl$/i, ""))}.step`, "download");
+      this.ui.toast(report.closed ? "Made a STEP of true faces from the STL" : "Made a STEP, but the mesh did not close into a solid", report.closed ? undefined : "error");
+    } catch (err) {
+      this.ui.toast(`${tr("Could not make a solid of the mesh")}: ${(err as Error).message}`, "error");
+    } finally {
+      this.ui.setStatus(null);
+    }
+  }
+
+  /**
+   * The picked body compared with a body of another project (.super): that project's parts brought in (one group in
+   * History, one Undo takes it out) and Compare opened with its first body.
+   */
+  async compareWithFile(): Promise<void> {
+    const body = bodiesOf(this.selection)[0];
+    if (!body) return this.ui.toast("Pick the body to compare first", "error");
+    const { pickFile, insertProject } = await import("./io/insert");
+    const file = await pickFile(".super,.tessel,.json");
+    if (!file) return;
+    let theirs: ProjectDoc;
+    try {
+      theirs = parseProject(await file.text());
+    } catch (err) {
+      return this.ui.toast(`${tr("Can't read the project")}: ${(err as Error).message}`, "error");
+    }
+    const before = new Set((this.result?.bodies ?? []).map((b) => b.id));
+    insertProject(this, theirs, file.name);
+    // (The inserted parts come with the next build.)
+    let fresh: string | undefined;
+    for (let i = 0; i < 600 && !fresh; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      fresh = (this.result?.bodies ?? []).find((b) => !before.has(b.id))?.id;
+    }
+    if (!fresh) return this.ui.toast("The other project brought no body to compare with", "error");
+    this.setTool(new CompareTool(this, body, fresh));
+  }
+
+  /** More › Insert › Point cloud (ui/pointCloudWindow.ts): measured against the bodies on show. */
+  async pointCloud(): Promise<void> {
+    const { openPointCloud } = await import("./ui/pointCloudWindow");
+    const { pickFile } = await import("./io/insert");
+    const shown = (this.result?.bodies ?? []).filter((b) => !this.view.isHidden(b.id)).map((b) => b.id);
+    await openPointCloud({ app: this, meshes: () => (shown.length ? this.fineMeshes(shown) : Promise.resolve([])), pick: pickFile, save: (b, n) => download(b, n) });
+  }
+
+  /** VRML 97 (.wrl): the meshes in their colours, for older viewers and simulators. */
+  async exportVRML(how: Delivery = "download"): Promise<void> {
+    const ids = this.exportIds();
+    if (!ids.length) return this.ui.toast("Nothing to export");
+    try {
+      this.ui.setStatus("Exporting VRML…");
+      const { vrml } = await import("./io/robotFormats");
+      const text = vrml((await this.fineMeshes(ids)).map((m) => ({ ...m, name: tr(m.name) })));
+      await this.deliver(new Blob([text], { type: "model/vrml" }), `${this.exportName(ids)}.wrl`, how);
+    } catch (err) {
+      this.ui.toast(`Export failed: ${(err as Error).message}`, "error");
+    } finally {
+      this.ui.setStatus(null);
+    }
+  }
+
   private async exportUSDZ(how: Delivery = "download"): Promise<void> {
     try {
       this.ui.setStatus("Exporting USDZ…");

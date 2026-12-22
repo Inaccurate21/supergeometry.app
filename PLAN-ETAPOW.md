@@ -80,11 +80,15 @@ Numery L z PORÓWNANIE.md (sekcja 4 i 7), P z DO-ZROBIENIA.md.
   Nie zrobione: L123 kilka widoków naraz, L124 render ze śledzeniem promieni, L129 więcej kursów, L126 zależności
   cechy (DO-ZROBIENIA). Testy: view10 9/9, przeglądarka view10 4/4.
 
-## Etap 11 – pliki
+## Etap 11 – pliki – ZROBIONY 22.12 (częściowo)
 - .f3d część 5 (lampa, szyki w szkicu jako zmienne, tekst po krzywej, komponenty przesunięte, otwory po krawędziach…).
 - L2–L4 Parasolid XT (odczyt, potem zapis) i pliki, które go zawierają; L14 STL → STEP jednym poleceniem.
 - P11 / L10–L11 eksport URDF, FBX, VRML; L6 .3dm, L8 płytki, L9 chmury punktów; L5, L7 – po sprawdzeniu licencji.
 - P9 / L101 okno porównania drugiego pliku.
+- Zakończony 22.12: eksport URDF (ZIP z siatkami, masy z materiałów, złącza ze złożenia) i VRML; chmura punktów
+  (.xyz/.txt/.csv/.pts/.ply) z kolorami odchyłki, dopasowaniem do brył i CSV; Plik › STL na STEP…; Plik › Porównaj
+  z plikiem…. Testy: files11 (29/29), przeglądarka files11 (5/5). Reszta (L2–L8, FBX, MJCF/SDF, .e57, .f3d cz. 5)
+  w DO-ZROBIENIA.
 
 ## Etap 12 – duże i sieciowe
 - P10 obliczenia na komputerze w LAN, P13 serwer MCP / asystent z kluczem użytkownika, P14 wtyczki WASM, L119 paczki części.

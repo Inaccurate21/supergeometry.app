@@ -115,12 +115,12 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 | L6 | `.3dm` z bryłami i blokami | MC, SC | ✗ | |
 | L7 | `.rvt` z kondygnacjami | MC | ✗ | |
 | L8 | `.kicad_pcb` / Gerber jako płytka 3D | MC, SC | ✗ | |
-| L9 | Chmura punktów (`.ply`, `.xyz`, `.e57`): wstaw, wyrównaj, odchyłka od bryły | MC, SC | ✗ | |
-| L10 | Eksport URDF (robotyka), MJCF, SDF | SC, MC | ✗ | = P9 |
-| L11 | Eksport FBX, VRML | SH | ✗ | = P9 |
+| L9 | Chmura punktów (`.ply`, `.xyz`, `.e57`): wstaw, wyrównaj, odchyłka od bryły | MC, SC | ~ | Więcej › Wstaw › Chmura punktów: .xyz/.txt/.csv/.pts/.ply, kolory odchyłki, dopasowanie do brył, CSV; bez .e57 |
+| L10 | Eksport URDF (robotyka), MJCF, SDF | SC, MC | ~ | URDF z masami i złączami (Plik › Eksportuj); MJCF, SDF brak |
+| L11 | Eksport FBX, VRML | SH | ~ | VRML jest; FBX brak |
 | L12 | „Wyślij do slicera” | SC, MC | **✓** | zrobione 22.12 (etap 1) |
 | L13 | Eksport 3MF jako projekt druku (stoły, ustawienia, kolory na sloty) | MC, KE | **✓** | zrobione 22.12 (etap 1): stół jako 3MF, kolory na sloty; ustawień druku nie zapisujemy |
-| L14 | Konwersja STL → STEP jednym poleceniem | SC | ~ | mamy „Siatka na bryłę” |
+| L14 | Konwersja STL → STEP jednym poleceniem | SC | ✓ | Plik › STL na STEP… |
 | L15 | Zapis z podpisem cyfrowym / weryfikacja podpisu | SC | ✗ | niska |
 | L16 | Pakiet rysunków (wszystkie arkusze naraz, PDF + DXF) | MC | **✓** | sprawdzone 22.12: Drukuj / PDF wszystkie i DXF wszystkich w jednym .zip |
 | L17 | Strona przeglądarki do udostępnienia (podgląd modelu w linku) | MC | ✗ | wymaga serwera – raczej nie |
@@ -235,7 +235,7 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 | L98 | Przegląd parametru (seria wariantów i porównanie) | SC | **✓** | zrobione 22.12: do 12 wartości, objętość, masa, wymiary, „Użyj” |
 | L99 | Stosy otworów (otwory w osi przez kilka części) | SC | **✓** | zrobione 22.12: różne średnice zaznaczone |
 | L100 | Sprawdź geometrię (błędy B-rep) | MC | **✓** | zrobione 22.12, z przejściem do „Napraw bryłę” |
-| L101 | Okno porównania z drugim plikiem | KE | ~ | = P7 |
+| L101 | Okno porównania z drugim plikiem | KE | ✓ | Plik › Porównaj z plikiem… |
 
 ### I. Druk 3D i produkcja
 | # | Funkcja | Kto | My | Uwagi |
@@ -305,22 +305,23 @@ Etap 7 planu (blacha i tworzywa): L71–L77, L79; L78 nadal częściowo.
 Etap 8 planu (powierzchnie i konstrukcja): L59–L66, L68, L69; L51 (gięcie bryły) przeniesione do DO-ZROBIENIA.
 Etap 9 planu (złożenia i ruch): L80–L83, L85, L90, L91; częściowo L84, L86 (P7), L87; L88 bez zmian.
 Etap 10 planu (widok, praca): L18, L121, L125, L127; L16 i L128 okazały się już u nas; L123, L124 przeniesione do DO-ZROBIENIA.
+Etap 11 planu (pliki): L14, L101; częściowo L9 (bez .e57), L10 (URDF), L11 (VRML); L2–L8, FBX, MJCF/SDF w DO-ZROBIENIA.
 
 | Grupa | ✓ mamy | ~ częściowo | ✗ brak |
 |---|---|---|---|
-| A. Otwieranie i zapis plików | 4 | 2 | 12 |
+| A. Otwieranie i zapis plików | 5 | 4 | 9 |
 | B. Szkic | 14 | 5 | 2 |
 | C. Bryły | 15 | 3 | 1 |
 | D. Powierzchnie | 8 | 0 | 0 |
 | E. Geometria konstrukcyjna | 4 | 0 | 0 |
 | F. Blacha i tworzywa | 8 | 1 | 0 |
 | G. Złożenia i ruch | 8 | 4 | 0 |
-| H. Analiza | 9 | 1 | 0 |
+| H. Analiza | 10 | 0 | 0 |
 | I. Druk 3D i produkcja | 6 | 3 | 1 |
 | J. Elementy gotowe i generatory | 4 | 4 | 0 |
 | K. Wygląd, widok, render | 4 | 0 | 2 |
 | L. Praca, historia, ustawienia | 2 | 2 | 0 |
-| **Razem** | **86** | **25** | **18** |
+| **Razem** | **88** | **26** | **15** |
 
 ### Pliki .f3d / .f3z (L1) – co już wchodzi
 - Bryły (dokładne, z blobów historii), komponenty na swoich miejscach, pakiety .f3z.
@@ -334,19 +335,18 @@ Etap 10 planu (widok, praca): L18, L121, L125, L127; L16 i L128 okazały się ju
   inaczej niż w pliku; battery.f3d – brak punktu ściany w pliku.
 
 ### Brak (✗) – według grup
-- **A. Otwieranie i zapis plików**: L2 Parasolid XT (`.x_t`, `.x_b`) – odczyt i zapis, L3 `.sldprt` / NX `.prt` / Solid Edge `.par` / JT – bryły z wnętrza pliku, L4 `.shapr` (projekty z tabletowego programu CAD) – odczyt z historią, L5 `.ipt` / `.iam` z historią, L6 `.3dm` z bryłami i blokami, L7 `.rvt` z kondygnacjami, L8 `.kicad_pcb` / Gerber jako płytka 3D, L9 Chmura punktów (`.ply`, `.xyz`, `.e57`): wstaw, wyrównaj, odchyłka od bryły, L10 Eksport URDF (robotyka), MJCF, SDF, L11 Eksport FBX, VRML, L15 Zapis z podpisem cyfrowym / weryfikacja podpisu, L17 Strona przeglądarki do udostępnienia (podgląd modelu w linku)
+- **A. Otwieranie i zapis plików**: L2 Parasolid XT (`.x_t`, `.x_b`) – odczyt i zapis, L3 `.sldprt` / NX `.prt` / Solid Edge `.par` / JT – bryły z wnętrza pliku, L4 `.shapr` (projekty z tabletowego programu CAD) – odczyt z historią, L5 `.ipt` / `.iam` z historią, L6 `.3dm` z bryłami i blokami, L7 `.rvt` z kondygnacjami, L8 `.kicad_pcb` / Gerber jako płytka 3D, L15 Zapis z podpisem cyfrowym / weryfikacja podpisu, L17 Strona przeglądarki do udostępnienia (podgląd modelu w linku)
 - **B. Szkic**: L32 Pociągnięcia „pędzlem 3D” (odręczne notatki na modelu), L37 Szkic główny dla kilku komponentów
 - **C. Bryły**: L51 Gięcie bryły wzdłuż osi (flex)
 - **I. Druk 3D i produkcja**: L108 Filament: warianty na drukarkę i dyszę
 - **K. Wygląd, widok, render**: L123 Kilka widoków naraz, połączone kamery, L124 Render ze śledzeniem promieni
 
 ### Częściowo (~) – według grup
-- **A. Otwieranie i zapis plików**: L1 `.f3d`/`.f3z` z historią, bez programu źródłowego, L14 Konwersja STL → STEP jednym poleceniem
+- **A. Otwieranie i zapis plików**: L1 `.f3d`/`.f3z` z historią, bez programu źródłowego, L9 Chmura punktów (bez .e57), L10 Eksport URDF (MJCF, SDF brak), L11 VRML (FBX brak)
 - **B. Szkic**: L23 Splajn: stopień 5, z węzłami, „w tolerancji” z punktów, L24 Splajn: dodaj / usuń punkt, odwróć kierunek, uchwyty styczności, L28 Profil obrotowy (sylwetka bryły obrotowej), L34 Rzutowanie szkicu na powierzchnię zakrzywioną, L36 Bloki w szkicu (grupa krzywych wstawiana wiele razy)
 - **C. Bryły**: L54 Siatka komórek (cell grid) jako cecha, L56 Klon bryły (powiązana kopia), L57 Wyrównaj (Align) bryłę do bryły
 - **F. Blacha i tworzywa**: L78 Ponowne zagięcie (refold) i odgięcie części
 - **G. Złożenia i ruch**: L84 Wykres ruchu i ślad punktu (ślad jest, wykresu brak), L86 Symulacja fizyczna (tylko grawitacja na próbę), L87 Pozy złożenia (elastycznych podzespołów brak), L88 Edycja komponentu w miejscu, wyodrębnij do pliku
-- **H. Analiza**: L101 Okno porównania z drugim plikiem
 - **I. Druk 3D i produkcja**: L103 Malowanie ścian na kolory filamentów / regiony druku, L106 Analiza druku (nawisy, cienkie ścianki razem), L109 Toczenie na tokarce (CAM)
 - **J. Elementy gotowe i generatory**: L117 Konstrukcje drewniane (meble, szafki, ramy z bali), L116 Siłowniki pneumatyczne, profile aluminiowe, elementy z katalogów, L118 Ramy: zaślepka, blacha montażowa, cięcie rury pod rurę z szablonem DXF, L119 Paczki części do instalacji / biblioteka społeczności
 - **L. Praca, historia, ustawienia**: L126 Zależności cechy (grupy kroków są), L129 Więcej kursów w aplikacji

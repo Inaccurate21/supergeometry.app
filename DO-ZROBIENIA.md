@@ -26,6 +26,17 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
   - [x] poz. 445 – „Grzebień krzywizny” świeci, gdy włączony
   - [x] poz. 325 – suwaki z „%” przyjmują procenty
 
+## Z etapu 11 – większe (przeniesione 22.12)
+- L2–L4 Parasolid XT (.x_t/.x_b) i pliki, które go zawierają (.sldprt, .prt, .par, JT, .shapr): brak otwartego
+  czytnika Parasolid w przeglądarce – trzeba by napisać własny parser formatu tekstowego XT (duża praca).
+- L5 .ipt/.iam, L7 .rvt: formaty zamknięte, bez otwartych bibliotek o zgodnej licencji.
+- L6 .3dm: biblioteka rhino3dm (MIT, WASM ~10 MB) – do dodania jako czytnik ładowany na żądanie.
+- L8 płytki .kicad_pcb / Gerber jako bryła 3D.
+- L9 chmury .e57 (format binarny z XML; potrzebny własny czytnik), duże chmury powyżej 200 tys. punktów (teraz
+  przerzedzane).
+- L10 MJCF i SDF obok URDF; L11 FBX (format binarny Autodesk – tylko z otwartą specyfikacją od społeczności).
+- .f3d część 5 (lampa, szyki w szkicu jako zmienne, tekst po krzywej, otwory po krawędziach).
+
 ## Z etapu 10 – większe (przeniesione 22.12)
 - L123 kilka widoków naraz z połączonymi kamerami (podział okna na 2–4 widoki).
 - L124 / P12 render ze śledzeniem promieni (np. biblioteka do śledzenia ścieżek na GPU w Studiu renderowania).
