@@ -26,6 +26,16 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
   - [x] poz. 445 – „Grzebień krzywizny” świeci, gdy włączony
   - [x] poz. 325 – suwaki z „%” przyjmują procenty
 
+## Z etapu 6 – większe (przeniesione 22.12, do zrobienia w osobnych krokach)
+- Panele: złącza między panelami (puzzle / jaskółczy ogon / łączniki) zamiast samego cięcia.
+- Warstwy: otwory pozycjonujące (na kołki) i numery na każdej warstwie.
+- Frez krawędzi: narożniki wklęsłe i obejście naroża (frez na łożysku po całym obwodzie), krawędzie krzywe inne niż okrąg.
+- Szafka: szuflady, przegrody pionowe, okucia (zawiasy puszkowe, prowadnice), ramy z bali (L117 w pełni).
+- Lista formatek szafki w narzędziu rozkroju (od razu jako arkusze z formatkami).
+- Toczenie: wytaczanie (otwory w środku), toczenie gwintów, rowki, promień płytki (kompensacja), podcięcia.
+- Laser obrotowy: zapis z tym, co narysowano na ścianie (tekst owinięty) – teraz zapis krawędzi ściany i tego,
+  co na niej leży jako krawędzie bryły.
+
 ## Z etapu 5 – większe (przeniesione 22.12, do zrobienia w osobnych krokach)
 
 - [ ] L28 profil obrotowy – połowa przekroju bryły obrotowej na płaszczyźnie przez oś (dziś: Przekrój daje cały).

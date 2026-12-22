@@ -36,9 +36,14 @@ Numery L z PORÓWNANIE.md (sekcja 4 i 7), P z DO-ZROBIENIA.md.
   Większe pozycje przeniesione do DO-ZROBIENIA („Z etapu 5 – większe”): L28, L32, L34, L36, L37, splajn stopnia 5
   z węzłami (L23), uchwyty styczności (L24).
 
-## Etap 6 – drewno, CNC, laser
+## Etap 6 – drewno, CNC, laser – ZROBIONY 22.12 (czeka na zatwierdzenie)
 - L48 czop i gniazdo, L49 nacięcia do gięcia sklejki, L50 frez krawędzi, L52 panelizacja, L117 meble i szafki,
   L111 plasterkowanie na warstwy, L110 laser na walcach i stożkach, L109 toczenie (CAM).
+- **Zakończony 22.12**: zrobione L48 (czop i gniazdo w Złączu), L49 (nacięcia do gięcia w Zawiasie giętkim), L117
+  (szafka z płyt z listą formatek), L52 (panele na arkusze), L111 (warstwy, płaskie do wycięcia, z rozkrojem),
+  L50 (frez krawędzi: 5 profili), L110 (laser z obrotnicą: SVG/DXF), L109 (toczenie: zgrubne, wykańczające, czoło,
+  G-code). Testy: tenon, kerfbend, cabinet, bodycut, routeredge, rotarylaser, turning, przeglądarka wood6 8/8.
+  Większe pozostałości w DO-ZROBIENIA („Z etapu 6 – większe”).
 
 ## Etap 7 – blacha i tworzywa
 - L71 przetłoczenie, L73 wciskane elementy, L74 kołnierz po ścieżce, L75 perforacja, L76 rozpoznaj blachę,
