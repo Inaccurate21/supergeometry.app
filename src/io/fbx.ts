@@ -1,0 +1,268 @@
+// FBX out (binary, version 7.4): each body a mesh model with its own material in its colour, in millimetres, Z up -
+// for animation and game tools and renderers. Written from the published layout of the binary form (node records
+// with typed properties); arrays are stored plain (no compression).
+
+export interface FbxMesh {
+  name: string;
+  positions: ArrayLike<number>;
+  indices: ArrayLike<number>;
+  color?: string;
+}
+
+type Prop = { t: "I"; v: number } | { t: "L"; v: bigint } | { t: "D"; v: number } | { t: "S"; v: string } | { t: "C"; v: boolean } | { t: "d"; v: ArrayLike<number> } | { t: "i"; v: ArrayLike<number> };
+export interface FbxNode {
+  name: string;
+  props: Prop[];
+  kids: FbxNode[];
+}
+
+const I = (v: number): Prop => ({ t: "I", v });
+const L = (v: number | bigint): Prop => ({ t: "L", v: BigInt(v) });
+const D = (v: number): Prop => ({ t: "D", v });
+const S = (v: string): Prop => ({ t: "S", v });
+const node = (name: string, props: Prop[] = [], kids: FbxNode[] = []): FbxNode => ({ name, props, kids });
+/** A Properties70 entry. */
+const P = (name: string, type: string, sub: string, flags: string, ...vals: Prop[]): FbxNode => node("P", [S(name), S(type), S(sub), S(flags), ...vals]);
+
+const enc = new TextEncoder();
+const strBytes = (s: string) => enc.encode(s);
+
+function propSize(p: Prop): number {
+  switch (p.t) {
+    case "I":
+      return 5;
+    case "L":
+    case "D":
+      return 9;
+    case "C":
+      return 2;
+    case "S":
+      return 5 + strBytes(p.v).length;
+    case "d":
+      return 13 + p.v.length * 8;
+    case "i":
+      return 13 + p.v.length * 4;
+  }
+}
+function nodeSize(n: FbxNode): number {
+  const props = n.props.reduce((s, p) => s + propSize(p), 0);
+  const kids = n.kids.reduce((s, k) => s + nodeSize(k), 0);
+  // (A node with children ends with a blank record of 13 bytes.)
+  return 13 + strBytes(n.name).length + props + kids + (n.kids.length ? 13 : 0);
+}
+
+class Out {
+  buf: Uint8Array;
+  dv: DataView;
+  at = 0;
+  constructor(size: number) {
+    this.buf = new Uint8Array(size);
+    this.dv = new DataView(this.buf.buffer);
+  }
+  u8(v: number) {
+    this.dv.setUint8(this.at++, v);
+  }
+  u32(v: number) {
+    this.dv.setUint32(this.at, v, true);
+    this.at += 4;
+  }
+  bytes(b: Uint8Array) {
+    this.buf.set(b, this.at);
+    this.at += b.length;
+  }
+  prop(p: Prop) {
+    this.u8(p.t.charCodeAt(0));
+    switch (p.t) {
+      case "I":
+        this.dv.setInt32(this.at, p.v, true);
+        this.at += 4;
+        break;
+      case "L":
+        this.dv.setBigInt64(this.at, p.v, true);
+        this.at += 8;
+        break;
+      case "D":
+        this.dv.setFloat64(this.at, p.v, true);
+        this.at += 8;
+        break;
+      case "C":
+        this.u8(p.v ? 1 : 0);
+        break;
+      case "S": {
+        const b = strBytes(p.v);
+        this.u32(b.length);
+        this.bytes(b);
+        break;
+      }
+      case "d":
+      case "i": {
+        const w = p.t === "d" ? 8 : 4;
+        this.u32(p.v.length);
+        this.u32(0);
+        this.u32(p.v.length * w);
+        for (let k = 0; k < p.v.length; k++) {
+          if (p.t === "d") this.dv.setFloat64(this.at, p.v[k], true);
+          else this.dv.setInt32(this.at, p.v[k], true);
+          this.at += w;
+        }
+      }
+    }
+  }
+  node(n: FbxNode) {
+    const start = this.at;
+    const end = start + nodeSize(n);
+    const name = strBytes(n.name);
+    this.u32(end);
+    this.u32(n.props.length);
+    this.u32(n.props.reduce((s, p) => s + propSize(p), 0));
+    this.u8(name.length);
+    this.bytes(name);
+    for (const p of n.props) this.prop(p);
+    for (const k of n.kids) this.node(k);
+    if (n.kids.length) this.at += 13;
+  }
+}
+
+const HEAD = "Kaydara FBX Binary  \0";
+const FOOT_ID = [0xfa, 0xbc, 0xab, 0x09, 0xd0, 0xc8, 0xd4, 0x66, 0xb1, 0x76, 0xfb, 0x83, 0x1c, 0xf7, 0x26, 0x7e];
+const FOOT_MAGIC = [0xf8, 0x5a, 0x8c, 0x6a, 0xde, 0xf5, 0xd9, 0x7e, 0xec, 0xe9, 0x0c, 0xe3, 0x75, 0x8f, 0x29, 0x0b];
+
+/** The file's nodes for these meshes (the scene as FBX holds it). */
+export function fbxNodes(meshes: FbxMesh[]): FbxNode[] {
+  const objects: FbxNode[] = [];
+  const links: FbxNode[] = [];
+  let id = 1000;
+  for (const m of meshes) {
+    const g = id++;
+    const mdl = id++;
+    const mat = id++;
+    const poly: number[] = [];
+    for (let k = 0; k < m.indices.length; k += 3) poly.push(m.indices[k], m.indices[k + 1], -m.indices[k + 2] - 1);
+    const c = m.color && /^#[0-9a-f]{6}$/i.test(m.color) ? [1, 3, 5].map((k) => parseInt(m.color!.slice(k, k + 2), 16) / 255) : [0.7, 0.7, 0.7];
+    objects.push(
+      node("Geometry", [L(g), S(`${m.name}\x00\x01Geometry`), S("Mesh")], [
+        node("GeometryVersion", [I(124)]),
+        node("Vertices", [{ t: "d", v: Array.from(m.positions) }]),
+        node("PolygonVertexIndex", [{ t: "i", v: poly }]),
+        // (The whole mesh wears its model's one material.)
+        node("LayerElementMaterial", [I(0)], [node("Version", [I(101)]), node("Name", [S("")]), node("MappingInformationType", [S("AllSame")]), node("ReferenceInformationType", [S("IndexToDirect")]), node("Materials", [{ t: "i", v: [0] }])]),
+        node("Layer", [I(0)], [node("Version", [I(100)]), node("LayerElement", [], [node("Type", [S("LayerElementMaterial")]), node("TypedIndex", [I(0)])])]),
+      ]),
+      node("Model", [L(mdl), S(`${m.name}\x00\x01Model`), S("Mesh")], [
+        node("Version", [I(232)]),
+        node("Properties70", [], [P("DefaultAttributeIndex", "int", "Integer", "", I(0))]),
+        node("Shading", [{ t: "C", v: true }]),
+        node("Culling", [S("CullingOff")]),
+      ]),
+      node("Material", [L(mat), S(`${m.name}\x00\x01Material`), S("")], [
+        node("Version", [I(102)]),
+        node("ShadingModel", [S("phong")]),
+        node("MultiLayer", [I(0)]),
+        node("Properties70", [], [P("DiffuseColor", "Color", "", "A", D(c[0]), D(c[1]), D(c[2])), P("Diffuse", "Vector3D", "Vector", "", D(c[0]), D(c[1]), D(c[2]))]),
+      ]),
+    );
+    links.push(node("C", [S("OO"), L(mdl), L(0)]), node("C", [S("OO"), L(g), L(mdl)]), node("C", [S("OO"), L(mat), L(mdl)]));
+  }
+  const n = meshes.length;
+  return [
+    node("FBXHeaderExtension", [], [node("FBXHeaderVersion", [I(1003)]), node("FBXVersion", [I(7400)]), node("Creator", [S("superGeometry")])]),
+    node("GlobalSettings", [], [
+      node("Version", [I(1000)]),
+      node("Properties70", [], [
+        P("UpAxis", "int", "Integer", "", I(2)),
+        P("UpAxisSign", "int", "Integer", "", I(1)),
+        P("FrontAxis", "int", "Integer", "", I(1)),
+        P("FrontAxisSign", "int", "Integer", "", I(-1)),
+        P("CoordAxis", "int", "Integer", "", I(0)),
+        P("CoordAxisSign", "int", "Integer", "", I(1)),
+        P("UnitScaleFactor", "double", "Number", "", D(0.1)),
+        P("OriginalUnitScaleFactor", "double", "Number", "", D(0.1)),
+      ]),
+    ]),
+    node("Documents", [], [node("Count", [I(1)]), node("Document", [L(1), S(""), S("Scene")], [node("RootNode", [L(0)])])]),
+    node("Definitions", [], [
+      node("Version", [I(100)]),
+      node("Count", [I(1 + 3 * n)]),
+      node("ObjectType", [S("GlobalSettings")], [node("Count", [I(1)])]),
+      node("ObjectType", [S("Geometry")], [node("Count", [I(n)])]),
+      node("ObjectType", [S("Model")], [node("Count", [I(n)])]),
+      node("ObjectType", [S("Material")], [node("Count", [I(n)])]),
+    ]),
+    node("Objects", [], objects),
+    node("Connections", [], links),
+  ];
+}
+
+/** The meshes as a binary FBX 7.4 file. */
+export function fbx(meshes: FbxMesh[]): Uint8Array {
+  const nodes = fbxNodes(meshes);
+  const body = nodes.reduce((s, n) => s + nodeSize(n), 0);
+  const headLen = 27;
+  const afterNodes = headLen + body + 13;
+  const pad = (16 - ((afterNodes + 16) % 16)) % 16 || 16;
+  const total = afterNodes + 16 + pad + 4 + 120 + 16;
+  const o = new Out(total);
+  o.bytes(strBytes(HEAD));
+  o.u8(0x1a);
+  o.u8(0);
+  o.u32(7400);
+  for (const n of nodes) o.node(n);
+  o.at += 13;
+  o.bytes(Uint8Array.from(FOOT_ID));
+  o.at += pad;
+  o.u32(7400);
+  o.at += 120;
+  o.bytes(Uint8Array.from(FOOT_MAGIC));
+  return o.buf;
+}
+
+/** A binary FBX read back into its nodes (to check what was written). */
+export function readFbx(b: Uint8Array): FbxNode[] {
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const dec = new TextDecoder();
+  if (dec.decode(b.subarray(0, 20)) !== HEAD.slice(0, 20)) throw new Error("not a binary FBX");
+  let at = 27;
+  const readNode = (): FbxNode | null => {
+    const end = dv.getUint32(at, true);
+    const count = dv.getUint32(at + 4, true);
+    const nameLen = dv.getUint8(at + 12);
+    if (end === 0) return ((at += 13), null);
+    const name = dec.decode(b.subarray(at + 13, at + 13 + nameLen));
+    at += 13 + nameLen;
+    const props: Prop[] = [];
+    for (let k = 0; k < count; k++) {
+      const t = String.fromCharCode(b[at++]);
+      if (t === "I") props.push(I(dv.getInt32(at, true))), (at += 4);
+      else if (t === "L") props.push({ t: "L", v: dv.getBigInt64(at, true) }), (at += 8);
+      else if (t === "D") props.push(D(dv.getFloat64(at, true))), (at += 8);
+      else if (t === "C") props.push({ t: "C", v: !!b[at++] });
+      else if (t === "S") {
+        const n = dv.getUint32(at, true);
+        props.push(S(dec.decode(b.subarray(at + 4, at + 4 + n))));
+        at += 4 + n;
+      } else if (t === "d" || t === "i") {
+        const n = dv.getUint32(at, true);
+        at += 12;
+        const v: number[] = [];
+        for (let q = 0; q < n; q++) v.push(t === "d" ? dv.getFloat64(at + q * 8, true) : dv.getInt32(at + q * 4, true));
+        at += n * (t === "d" ? 8 : 4);
+        props.push(t === "d" ? { t: "d", v } : { t: "i", v });
+      } else throw new Error(`unknown property ${t}`);
+    }
+    const kids: FbxNode[] = [];
+    while (at < end) {
+      const k = readNode();
+      if (!k) break;
+      kids.push(k);
+    }
+    at = end;
+    return { name, props, kids };
+  };
+  const out: FbxNode[] = [];
+  for (;;) {
+    const n = readNode();
+    if (!n) break;
+    out.push(n);
+  }
+  return out;
+}

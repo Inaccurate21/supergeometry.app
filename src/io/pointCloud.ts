@@ -1,14 +1,16 @@
 // Point clouds (a scan's points): read from .xyz / .txt / .csv / .pts (x y z on each line, more numbers after them
-// left out) and .ply (text or binary), then how far each point is from the bodies' surfaces, and the scan turned
+// left out), .ply (text or binary) and .e57 (laser scans, io/e57.ts: every scan in the file, in millimetres), then how far each point is from the bodies' surfaces, and the scan turned
 // and moved to lie best on them (nearest points, again and again: the best turn and shift each round).
 // Plain functions, nothing of the page: tests/pointcloud.test.ts runs them.
+
+import { readE57 } from "./e57";
 
 export type P3 = [number, number, number];
 
 /** Up to `most` points (evenly thinned out past that), flat x, y, z. */
 export function parsePointCloud(name: string, bytes: Uint8Array, most = 200000): Float64Array {
   const lower = name.toLowerCase();
-  const all = lower.endsWith(".ply") ? readPly(bytes) : readXyz(new TextDecoder().decode(bytes));
+  const all = lower.endsWith(".ply") ? readPly(bytes) : lower.endsWith(".e57") ? joinScans(bytes) : readXyz(new TextDecoder().decode(bytes));
   const n = all.length / 3;
   if (!n) throw new Error("no points in it");
   if (n <= most) return all;
@@ -19,6 +21,14 @@ export function parsePointCloud(name: string, bytes: Uint8Array, most = 200000):
     out[i * 3 + 1] = all[k + 1];
     out[i * 3 + 2] = all[k + 2];
   }
+  return out;
+}
+
+function joinScans(bytes: Uint8Array): Float64Array {
+  const scans = readE57(bytes);
+  const out = new Float64Array(scans.reduce((n, s) => n + s.points.length, 0));
+  let o = 0;
+  for (const s of scans) (out.set(s.points, o), (o += s.points.length));
   return out;
 }
 

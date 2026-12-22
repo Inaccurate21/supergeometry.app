@@ -1,0 +1,150 @@
+// A KiCad board (.kicad_pcb) as a 3D board: its outline (the Edge.Cuts layer: lines, arcs, circles, rectangles,
+// polygons, from the board and from footprints) pushed up the board's thickness, the drilled holes (through-hole
+// pads, mounting holes, vias) through it, and optionally each footprint as a block over its courtyard. The file's Y
+// runs down the page; here it runs up, so the board seen from above is as it is drawn. Plain functions; the app
+// turns the result into a sketch and pushes (tests/files14.test.ts runs these).
+
+import type { SketchEntity, Vec2 } from "../doc/types";
+
+export type SExpr = string | SExpr[];
+
+/** The file's S-expression tree. */
+export function parseSexpr(src: string): SExpr {
+  const stack: SExpr[][] = [[]];
+  const re = /\s*(?:(\()|(\))|"((?:[^"\\]|\\.)*)"|([^\s()"]+))/gy;
+  for (let m; (m = re.exec(src)) && m[0]; ) {
+    if (m[1]) stack.push([]);
+    else if (m[2]) {
+      const done = stack.pop()!;
+      if (!stack.length) throw new Error("a bracket closes that never opened");
+      stack[stack.length - 1].push(done);
+    } else stack[stack.length - 1].push(m[3] !== undefined ? m[3].replace(/\\(.)/g, "$1") : m[4]);
+  }
+  if (stack.length !== 1) throw new Error("the file ends inside a bracket");
+  return stack[0][0] ?? [];
+}
+
+const isList = (e: SExpr): e is SExpr[] => Array.isArray(e);
+const head = (e: SExpr) => (isList(e) ? e[0] : undefined);
+const kids = (e: SExpr, name: string) => (isList(e) ? (e.filter((k) => isList(k) && k[0] === name) as SExpr[][]) : []);
+const kid = (e: SExpr, name: string) => kids(e, name)[0];
+const nums = (e: SExpr[] | undefined, from = 1) => (e ? e.slice(from).map(Number).filter((n) => Number.isFinite(n)) : []);
+const layerOf = (e: SExpr) => {
+  const l = kid(e, "layer");
+  return l ? String(l[1]) : "";
+};
+
+/** Where a footprint puts its own points: turned by its angle (degrees, counter-clockwise on screen) then moved. */
+type Place = (x: number, y: number) => Vec2;
+const place = (at: number[]): Place => {
+  const [ox, oy, deg] = [at[0] ?? 0, at[1] ?? 0, at[2] ?? 0];
+  const a = (-deg * Math.PI) / 180;
+  const c = Math.cos(a), s = Math.sin(a);
+  return (x, y) => [ox + x * c - y * s, oy + x * s + y * c];
+};
+const flip = (p: Vec2): Vec2 => [p[0], -p[1]];
+
+export interface Board {
+  thickness: number;
+  outline: SketchEntity[];
+  holes: { at: Vec2; dia: number }[];
+  parts: { name: string; lo: Vec2; hi: Vec2; side: "top" | "bottom"; height: number }[];
+  /** What was not read, in words. */
+  notes: string[];
+}
+
+/** The board in a .kicad_pcb file (millimetres, Y up). */
+export function readKicad(text: string): Board {
+  const root = parseSexpr(text);
+  if (head(root) !== "kicad_pcb") throw new Error("not a KiCad board file");
+  const thickness = nums(kid(kid(root, "general") ?? [], "thickness"))[0] ?? 1.6;
+  const outline: SketchEntity[] = [];
+  const holes: Board["holes"] = [];
+  const parts: Board["parts"] = [];
+  const notes: string[] = [];
+  let n = 0;
+  const id = (k: string) => `pcb-${k}${n++}`;
+  const pt = (e: SExpr[] | undefined, P: Place) => {
+    const v = nums(e);
+    return flip(P(v[0] ?? 0, v[1] ?? 0));
+  };
+  /** One drawing (gr_* or fp_*) on Edge.Cuts as sketch curves. */
+  const edge = (g: SExpr[], P: Place) => {
+    const kind = String(g[0]).slice(3);
+    if (kind === "line") outline.push({ id: id("l"), kind: "line", a: pt(kid(g, "start"), P), b: pt(kid(g, "end"), P) });
+    else if (kind === "rect") {
+      const a = nums(kid(g, "start")), b = nums(kid(g, "end"));
+      const pts = [P(a[0], a[1]), P(b[0], a[1]), P(b[0], b[1]), P(a[0], b[1])].map(flip);
+      outline.push({ id: id("r"), kind: "polyline", points: pts, closed: true });
+    } else if (kind === "circle") {
+      const c = pt(kid(g, "center"), P), e = pt(kid(g, "end"), P);
+      outline.push({ id: id("c"), kind: "circle", center: c, radius: Math.hypot(e[0] - c[0], e[1] - c[1]) });
+    } else if (kind === "poly") {
+      const pts = kids(kid(g, "pts") ?? [], "xy").map((x) => pt(x, P));
+      if (pts.length >= 3) outline.push({ id: id("p"), kind: "polyline", points: pts, closed: true });
+    } else if (kind === "arc") {
+      const mid = kid(g, "mid");
+      if (mid) outline.push({ id: id("a"), kind: "arc", a: pt(kid(g, "start"), P), m: pt(mid, P), b: pt(kid(g, "end"), P) });
+      else {
+        // Older files: (start) is the centre, (end) where it starts, (angle) how far it turns (clockwise on screen).
+        const c = nums(kid(g, "start")), s = nums(kid(g, "end"));
+        const sweep = ((nums(kid(g, "angle"))[0] ?? 90) * Math.PI) / 180;
+        const r = Math.hypot(s[0] - c[0], s[1] - c[1]);
+        const a0 = Math.atan2(s[1] - c[1], s[0] - c[0]);
+        const at = (t: number) => P(c[0] + r * Math.cos(a0 + t), c[1] + r * Math.sin(a0 + t));
+        outline.push({ id: id("a"), kind: "arc", a: flip(at(0)), m: flip(at(sweep / 2)), b: flip(at(sweep)) });
+      }
+    } else if (kind === "curve") notes.push("a curved (Bézier) edge was drawn as a straight line");
+  };
+  const unit: Place = (x, y) => [x, y];
+  for (const g of isList(root) ? root : []) {
+    if (!isList(g)) continue;
+    const name = String(g[0]);
+    if (name.startsWith("gr_") && layerOf(g) === "Edge.Cuts") edge(g, unit);
+    if (name === "via") {
+      const d = nums(kid(g, "drill"))[0];
+      if (d) holes.push({ at: pt(kid(g, "at"), unit), dia: d });
+    }
+    if (name === "footprint" || name === "module") {
+      const at = nums(kid(g, "at"));
+      const P = place(at);
+      const bottom = layerOf(g) === "B.Cu";
+      let lo: Vec2 = [Infinity, Infinity], hi: Vec2 = [-Infinity, -Infinity];
+      const grow = (p: Vec2) => ((lo = [Math.min(lo[0], p[0]), Math.min(lo[1], p[1])]), (hi = [Math.max(hi[0], p[0]), Math.max(hi[1], p[1])]));
+      for (const f of g) {
+        if (!isList(f)) continue;
+        const fname = String(f[0]);
+        if (fname.startsWith("fp_") && layerOf(f) === "Edge.Cuts") edge(["gr_" + fname.slice(3), ...f.slice(1)], P);
+        if (fname.startsWith("fp_") && /CrtYd$/.test(layerOf(f))) {
+          if (fname === "fp_circle") {
+            // (A round courtyard: its square.)
+            const c = nums(kid(f, "center")), e = nums(kid(f, "end"));
+            const r = Math.hypot(e[0] - c[0], e[1] - c[1]);
+            for (const [dx, dy] of [[-r, -r], [r, -r], [r, r], [-r, r]]) grow(flip(P(c[0] + dx, c[1] + dy)));
+          } else for (const key of ["start", "end", "center", "mid"]) if (kid(f, key)) grow(pt(kid(f, key), P));
+          for (const xy of kids(kid(f, "pts") ?? [], "xy")) grow(pt(xy, P));
+        }
+        if (fname === "pad") {
+          const drill = kid(f, "drill");
+          const pa = nums(kid(f, "at"));
+          const c = pt(["at", String(pa[0] ?? 0), String(pa[1] ?? 0)], P);
+          if (drill) {
+            const dv = nums(drill.filter((x) => x !== "oval"));
+            if (drill.includes("oval") && dv.length >= 2 && dv[1] !== dv[0]) notes.push("an oval drill was made round (its narrow width)");
+            const d = drill.includes("oval") && dv.length >= 2 ? Math.min(dv[0], dv[1]) : dv[0];
+            if (d) holes.push({ at: c, dia: d });
+          }
+        }
+      }
+      const ref = kids(g, "fp_text").find((t) => t[1] === "reference")?.[2] ?? kids(g, "property").find((t) => t[1] === "Reference")?.[2];
+      if (Number.isFinite(lo[0]) && hi[0] - lo[0] > 0.05 && hi[1] - lo[1] > 0.05) parts.push({ name: String(ref ?? g[1] ?? "part"), lo, hi, side: bottom ? "bottom" : "top", height: 2 });
+    }
+  }
+  if (!outline.length) throw new Error("the board has no outline (nothing on Edge.Cuts)");
+  return { thickness, outline, holes, parts, notes: [...new Set(notes)] };
+}
+
+/** The sketch curves of the board with its holes: outline and a circle for each hole. */
+export function boardEntities(b: Board): SketchEntity[] {
+  return [...b.outline, ...b.holes.map((h, i) => ({ id: `pcb-h${i}`, kind: "circle" as const, center: h.at, radius: h.dia / 2 }))];
+}

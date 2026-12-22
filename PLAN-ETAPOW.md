@@ -112,11 +112,16 @@ Zgoda właściciela 22.12: „rozpisz etapy i rób po kolei, nie przestawaj, nie
 - L17 podgląd do udostępnienia: jeden plik HTML z modelem i własną przeglądarką 3D (bez internetu, bez serwera).
 - Zakończony 22.12: wszystkie cztery. Testy: view13 (13/13), przeglądarka view13 (4/4).
 
-## Etap 14 – pliki 2
+## Etap 14 – pliki 2 – ZROBIONY 22.12
 - L6 .3dm (biblioteka rhino3dm, MIT, wczytywana przy imporcie): siatki i bryły.
 - L8 płytka .kicad_pcb jako bryła (obrys, grubość, otwory, pady).
 - L15 podpis cyfrowy projektu (klucz na urządzeniu, sprawdzenie podpisu przy otwarciu).
 - L9 .e57 (punkty z XML + bloki binarne), L10 MJCF i SDF, L11 FBX (wersja tekstowa).
+- Zakończony 22.12: wszystkie sześć; .3dm jako siatki (rhino3dm nie siatkuje brył ani nie zapisuje STEP), FBX binarny
+  (programy do animacji czytają go pewniej niż tekstowy). Sprawdzone także obcymi czytnikami (tylko lokalnie): MJCF w
+  symulatorze fizyki, FBX w czytniku siatek, .e57 na przykładowych skanach biblioteki E57, .kicad_pcb na płytkach
+  demonstracyjnych, .3dm na plikach przykładowych openNURBS (żaden z tych plików nie trafił do repozytorium).
+  Testy: files14 (71/71), przeglądarka files14 (5/5).
 
 ## Etap 15 – szkic 2
 - L37 szkic główny dla kilku komponentów (wiele brył z jednego szkicu, szkic w złożeniu).

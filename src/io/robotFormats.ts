@@ -202,3 +202,117 @@ export function trianglesOf(m: { positions: ArrayLike<number>; indices: ArrayLik
   for (let t = 0; t + 2 < m.indices.length; t += 3) out.push([at(m.indices[t]), at(m.indices[t + 1]), at(m.indices[t + 2])]);
   return out;
 }
+
+// ------------------------------------------------------------------ SDF and MJCF (the same tree as URDF)
+
+interface RobotTree {
+  names: Map<string, string>;
+  files: Map<string, string>;
+  root: string;
+  /** Where each link's frame is (the joint's point that reaches it; the root at 0). */
+  frame: Map<string, V>;
+  edges: { j: Joint; parent: string; child: string }[];
+}
+
+function robotTree(meshes: RobotMesh[], joints: readonly Joint[], ground?: string): RobotTree {
+  const n = urdfNames(meshes.map((m) => m.name));
+  const names = new Map(meshes.map((m, i) => [m.id, n[i]]));
+  const files = new Map(meshes.map((m, i) => [m.id, `${n[i]}.stl`]));
+  const root = meshes.some((m) => m.id === ground) ? ground! : meshes[0]?.id;
+  const frame = new Map<string, V>([[root, [0, 0, 0]]]);
+  const edges: RobotTree["edges"] = [];
+  const usable = joints.filter((j) => names.has(j.a) && names.has(j.b) && j.a !== j.b);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const j of usable) {
+      const [from, to] = frame.has(j.a) && !frame.has(j.b) ? [j.a, j.b] : frame.has(j.b) && !frame.has(j.a) ? [j.b, j.a] : [null, null];
+      if (!from || !to) continue;
+      frame.set(to, [j.origin[0], j.origin[1], j.origin[2]] as V);
+      edges.push({ j, parent: from, child: to });
+      grew = true;
+    }
+  }
+  // Bodies no joint reaches: held to the root where they are.
+  for (const m of meshes) if (!frame.has(m.id)) (frame.set(m.id, [0, 0, 0]), edges.push({ j: { type: "fixed", name: `${names.get(m.id)}_held`, a: root, b: m.id, origin: [0, 0, 0], axis: [0, 0, 1] } as unknown as Joint, parent: root, child: m.id }));
+  return { names, files, root, frame, edges };
+}
+
+const unitAxis = (j: Joint) => {
+  const len = Math.hypot(...j.axis) || 1;
+  return j.axis.map((v) => num(v / len)).join(" ");
+};
+const rgba = (c?: string) => (c ? `${[1, 3, 5].map((k) => num(parseInt(c.slice(k, k + 2), 16) / 255)).join(" ")} 1` : "0.7 0.7 0.7 1");
+
+/** SDF 1.7 (simulators of the Gazebo kind): links posed in the model, joints by parent and child, meshes in metres. */
+export function sdf(robot: string, meshes: RobotMesh[], joints: readonly Joint[], ground?: string): UrdfResult {
+  const t = robotTree(meshes, joints, ground);
+  const out = [`<?xml version="1.0"?>`, `<sdf version="1.7">`, `  <model name="${xml(urdfNames([robot])[0])}">`];
+  for (const m of meshes) {
+    const f = t.frame.get(m.id)!;
+    const inr = meshInertia(m, m.mass);
+    const i = inr.inertia;
+    const geo = `<geometry><mesh><uri>meshes/${t.files.get(m.id)}</uri><scale>0.001 0.001 0.001</scale></mesh></geometry>`;
+    const back = m3([-f[0], -f[1], -f[2]]);
+    out.push(
+      `    <link name="${t.names.get(m.id)}">`,
+      `      <pose>${m3(f)} 0 0 0</pose>`,
+      `      <inertial><pose>${m3([inr.centre[0] - f[0], inr.centre[1] - f[1], inr.centre[2] - f[2]])} 0 0 0</pose><mass>${num(inr.mass)}</mass>` +
+        `<inertia><ixx>${num(i.ixx)}</ixx><ixy>${num(i.ixy)}</ixy><ixz>${num(i.ixz)}</ixz><iyy>${num(i.iyy)}</iyy><iyz>${num(i.iyz)}</iyz><izz>${num(i.izz)}</izz></inertia></inertial>`,
+      `      <visual name="visual"><pose>${back} 0 0 0</pose>${geo}<material><diffuse>${rgba(m.color)}</diffuse></material></visual>`,
+      `      <collision name="collision"><pose>${back} 0 0 0</pose>${geo}</collision>`,
+      `    </link>`,
+    );
+  }
+  if (t.root && ground) out.push(`    <joint name="ground" type="fixed"><parent>world</parent><child>${t.names.get(t.root)}</child></joint>`);
+  const heldFixed: string[] = [];
+  const jn = urdfNames(t.edges.map((e) => e.j.name || e.j.type));
+  t.edges.forEach(({ j, parent, child }, k) => {
+    let kind = "fixed";
+    let limit = "";
+    if (j.type === "hinge") {
+      kind = "revolute";
+      limit = j.min !== undefined && j.max !== undefined ? `<limit><lower>${num((j.min * Math.PI) / 180)}</lower><upper>${num((j.max * Math.PI) / 180)}</upper></limit>` : `<limit><lower>-1e16</lower><upper>1e16</upper></limit>`;
+    } else if (j.type === "slide") {
+      kind = "prismatic";
+      limit = `<limit><lower>${num((j.min ?? -100) / 1000)}</lower><upper>${num((j.max ?? 100) / 1000)}</upper></limit>`;
+    } else if (j.type === "ball") kind = "ball";
+    else if (j.type !== "fixed") heldFixed.push(j.name || j.type);
+    out.push(`    <joint name="${jn[k]}" type="${kind}"><parent>${t.names.get(parent)}</parent><child>${t.names.get(child)}</child>` + (kind === "revolute" || kind === "prismatic" ? `<axis><xyz>${unitAxis(j)}</xyz>${limit}</axis>` : "") + `</joint>`);
+  });
+  out.push(`  </model>`, `</sdf>`, "");
+  return { urdf: out.join("\n"), files: t.files, heldFixed };
+}
+
+/** MJCF (MuJoCo-kind simulators): bodies nested along the joints, each joint inside the body it moves. */
+export function mjcf(robot: string, meshes: RobotMesh[], joints: readonly Joint[], ground?: string): UrdfResult {
+  const t = robotTree(meshes, joints, ground);
+  const byId = new Map(meshes.map((m) => [m.id, m]));
+  const heldFixed: string[] = [];
+  const out = [`<mujoco model="${xml(urdfNames([robot])[0])}">`, `  <compiler angle="radian" meshdir="meshes"/>`, `  <asset>`];
+  for (const m of meshes) out.push(`    <mesh name="${t.names.get(m.id)}" file="${t.files.get(m.id)}" scale="0.001 0.001 0.001"/>`);
+  out.push(`  </asset>`, `  <worldbody>`);
+  const body = (id: string, parentFrame: V, depth: number, j?: Joint) => {
+    const m = byId.get(id)!;
+    const f = t.frame.get(id)!;
+    const pad = "  ".repeat(depth);
+    const inr = meshInertia(m, m.mass);
+    const i = inr.inertia;
+    out.push(`${pad}<body name="${t.names.get(id)}" pos="${m3([f[0] - parentFrame[0], f[1] - parentFrame[1], f[2] - parentFrame[2]])}">`);
+    if (!j && id === t.root && !ground) out.push(`${pad}  <freejoint/>`);
+    if (j) {
+      if (j.type === "hinge") out.push(`${pad}  <joint name="${xml(urdfNames([j.name || "hinge"])[0])}" type="hinge" axis="${unitAxis(j)}"${j.min !== undefined && j.max !== undefined ? ` limited="true" range="${num((j.min * Math.PI) / 180)} ${num((j.max * Math.PI) / 180)}"` : ""}/>`);
+      else if (j.type === "slide") out.push(`${pad}  <joint name="${xml(urdfNames([j.name || "slide"])[0])}" type="slide" axis="${unitAxis(j)}" limited="true" range="${num((j.min ?? -100) / 1000)} ${num((j.max ?? 100) / 1000)}"/>`);
+      else if (j.type === "ball") out.push(`${pad}  <joint name="${xml(urdfNames([j.name || "ball"])[0])}" type="ball"/>`);
+      else if (j.type !== "fixed") heldFixed.push(j.name || j.type);
+    }
+    out.push(
+      `${pad}  <inertial pos="${m3([inr.centre[0] - f[0], inr.centre[1] - f[1], inr.centre[2] - f[2]])}" mass="${num(inr.mass)}" fullinertia="${[i.ixx, i.iyy, i.izz, i.ixy, i.ixz, i.iyz].map(num).join(" ")}"/>`,
+      `${pad}  <geom type="mesh" mesh="${t.names.get(id)}" pos="${m3([-f[0], -f[1], -f[2]])}" rgba="${rgba(m.color)}"/>`,
+    );
+    for (const e of t.edges) if (e.parent === id) body(e.child, f, depth + 1, e.j);
+    out.push(`${pad}</body>`);
+  };
+  if (t.root) body(t.root, [0, 0, 0], 2);
+  out.push(`  </worldbody>`, `</mujoco>`, "");
+  return { urdf: out.join("\n"), files: t.files, heldFixed };
+}

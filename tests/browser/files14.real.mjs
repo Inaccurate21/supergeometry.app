@@ -1,0 +1,227 @@
+/**
+ * Etap 14 (files 2) as a hand does it, each item on a fresh page with a box from Create › Basic solids:
+ * 1. File › Export › SDF (robot) and MJCF (robot): ZIPs with the model file and the box's mesh; FBX: a binary FBX;
+ * 2. File › Sign and save…: a name typed, a signed .super comes; File › Check a signature… with it: "Signature OK";
+ *    the same file with one number changed: "does NOT match";
+ * 3. File › Import file… a KiCad board (tests/fixtures/plytka14.kicad_pcb): the board 45 × 30 × 1.2 mm with its
+ *    holes, and the parts as blocks over and under it;
+ * 4. More › Insert › Point cloud: an .e57 scan of the box (written by io/e57.ts's writer, in metres): read in mm,
+ *    laid on the box: all within;
+ * 5. File › Import file… a .3dm made with rhino3dm (a layer in orange, a block put in twice): three bodies, the
+ *    layer's colour.
+ * The app is read from the page (read only); taps and typing are real. Nothing leaves the machine.
+ *
+ *   npm run build && npx vite preview --port 5179 &   node tests/browser/files14.real.mjs
+ */
+import { open, start, suite, click, clickAt, sleep, check, SHOTS } from "./lib.mjs";
+import { unzipSync, strFromU8 } from "fflate";
+import { readFileSync } from "node:fs";
+import { tsImport } from "tsx/esm/api";
+import rhino3dm from "rhino3dm";
+import { join } from "node:path";
+
+const t = suite("files14");
+let D = null;
+const blocked = [];
+async function desk(o = {}) {
+  if (D) await D.browser.close();
+  // (This test browser offers a share sheet that never opens: none here, as on a computer without one.)
+  D = await open({ url: "about:blank", init: o.init, storage: o.storage });
+  await D.context.addInitScript(() => { delete Navigator.prototype.share; delete Navigator.prototype.canShare; delete window.showSaveFilePicker; delete Window.prototype.showSaveFilePicker; });
+  await D.context.route((u) => !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(u.href) && !/^(data|blob|about):/.test(u.href), (r) => (blocked.push(r.request().url()), r.abort()));
+  await D.page.goto((await import("./lib.mjs")).URL, { waitUntil: "load" });
+  await D.page.waitForFunction(() => !document.getElementById("sg-splash"), null, { timeout: 15000 });
+  await start(D.page);
+  t.use(D.page);
+  await box(D.page);
+  await watchToasts();
+}
+const P = () => D.page;
+const idle = (p) => p.evaluate(() => window.sg.idle(30000)).catch(() => false);
+async function box(page, tap = (l) => click(page, l)) {
+  const word = (re) => page.locator("button.sn-word:visible, button.sn-verb:visible", { hasText: re }).first();
+  await tap(word(/^\s*Utwórz/));
+  await sleep(300);
+  await tap(word(/^\s*Bryły podstawowe/));
+  await sleep(300);
+  await tap(word(/^\s*Prostopadłościan/));
+  await sleep(500);
+  await tap(page.locator(".dialog button:visible", { hasText: /^\s*(Utwórz|OK)\s*$/ }).first());
+  await idle(page);
+  await tap(page.locator("button.right-btn:visible", { hasText: "Dopasuj" }).first());
+  await sleep(700);
+}
+const topBtn = (name) => P().locator("button.text-btn:visible", { hasText: new RegExp(`^\\s*${name}\\s*$`) }).first();
+const fileItem = (re) => P().locator(".menu button:visible", { hasText: re }).first();
+async function fileMenu(...path) {
+  await click(P(), topBtn("Plik"));
+  await sleep(400);
+  for (const p of path) {
+    await click(P(), fileItem(p));
+    await sleep(400);
+  }
+}
+/** A download from what `act` does, as bytes. */
+async function grab(act) {
+  const dl = P().waitForEvent("download", { timeout: 60000 });
+  await act();
+  const d = await dl;
+  return readFileSync(await d.path());
+}
+/** A file handed to the file window `act` opens. */
+async function give(act, name, bytes) {
+  const fc = P().waitForEvent("filechooser", { timeout: 15000 });
+  await act();
+  await (await fc).setFiles({ name, mimeType: "application/octet-stream", buffer: Buffer.from(bytes) });
+}
+const word = (re) => P().locator("button.sn-word:visible, button.sn-verb:visible", { hasText: re }).first();
+async function more(...path) {
+  await click(P(), P().locator("button.sn-end-btn:visible", { hasText: /^\s*Więcej\s*$/ }).first());
+  await sleep(300);
+  for (const p of path) {
+    await click(P(), word(new RegExp(`^\\s*${p}`)));
+    await sleep(400);
+  }
+}
+/** The box's size and place, read from the page (the default box). */
+const boxOf = () => P().evaluate(() => { const b = window.sg.app.result.bodies[0]; const p = b.positions; const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = 0; i < p.length; i += 3) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], p[i + k]); hi[k] = Math.max(hi[k], p[i + k]); } return { lo, hi }; });
+
+// (Every message the app shows, kept as it comes - read only - so a short one is not missed.)
+const watchToasts = () => P().evaluate(() => {
+  window.__said = [];
+  const el = document.getElementById("toast");
+  new MutationObserver(() => el.textContent && window.__said.push(el.textContent)).observe(el, { childList: true, characterData: true, subtree: true });
+});
+const toasts = () => P().evaluate(() => window.__said.join(" | "));
+const waitToast = (re) => P().waitForFunction((s) => window.__said.some((x) => new RegExp(s).test(x)), re.source, { timeout: 30000 });
+const bodies = () => P().evaluate(() => window.sg.app.result.bodies.map((b) => { const p = b.positions; const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = 0; i < p.length; i += 3) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], p[i + k]); hi[k] = Math.max(hi[k], p[i + k]); } return { id: b.id, size: hi.map((v, k) => +(v - lo[k]).toFixed(2)), lo, hi, colour: window.sg.app.store.doc.colors?.[b.id] }; }));
+
+await t.step(1, "Export › SDF, MJCF, FBX", async () => {
+  await desk();
+  const sdfZip = unzipSync(new Uint8Array(await grab(() => fileMenu(/^\s*Eksportuj/, /^\s*SDF/))));
+  const sdfName = Object.keys(sdfZip).find((n) => n.endsWith(".sdf"));
+  const sdf = strFromU8(sdfZip[sdfName]);
+  check(sdfName && /<sdf version="1.7">/.test(sdf) && (sdf.match(/<link /g) ?? []).length === 1 && Object.keys(sdfZip).some((n) => /^meshes\/.+\.stl$/.test(n)), `SDF: ${JSON.stringify(Object.keys(sdfZip))} ${sdf.slice(0, 200)}`);
+  const mjZip = unzipSync(new Uint8Array(await grab(() => fileMenu(/^\s*Eksportuj/, /^\s*MJCF/))));
+  const mjName = Object.keys(mjZip).find((n) => n.endsWith(".xml"));
+  const mj = strFromU8(mjZip[mjName]);
+  check(mjName && /<mujoco model=/.test(mj) && /<freejoint\/>/.test(mj) && /<geom type="mesh"/.test(mj), `MJCF: ${mj.slice(0, 300)}`);
+  const fbx = await grab(() => fileMenu(/^\s*Eksportuj/, /^\s*FBX/));
+  check(fbx.subarray(0, 18).toString("latin1") === "Kaydara FBX Binary" && fbx.readUInt32LE(23) === 7400 && fbx.includes(Buffer.from("PolygonVertexIndex")), `FBX ${fbx.length} bytes`);
+  return `SDF ${sdf.length} letters, MJCF ${mj.length}, FBX ${fbx.length} bytes`;
+});
+
+await t.step(2, "Sign and save; Check a signature: OK, then a changed copy: does NOT match", async () => {
+  await desk();
+  const dl = P().waitForEvent("download", { timeout: 60000 });
+  dl.catch(() => {});
+  await fileMenu(/Podpisz i zapisz/);
+  const field = P().locator(".dialog .dialog-field:visible").first();
+  await field.waitFor({ state: "visible" });
+  await click(P(), field);
+  await P().keyboard.press("Control+A");
+  await P().keyboard.type("Anna Kowalska");
+  await click(P(), P().locator(".dialog .panel-buttons button:visible", { hasText: /^\s*OK/ }).first());
+  const signed = readFileSync(await (await dl).path(), "utf8");
+  const sig = JSON.parse(signed).signature;
+  check(sig && sig.by === "Anna Kowalska" && sig.key?.kty === "EC" && sig.sig.length > 40, JSON.stringify(sig).slice(0, 200));
+  await give(() => fileMenu(/Sprawdź podpis/), "Podpisany.super", signed);
+  await waitToast(/Podpis poprawny/);
+  const ok = await toasts();
+  check(/Podpis poprawny: podpisał\(a\) Anna Kowalska/.test(ok), ok);
+  const doc = JSON.parse(signed);
+  doc.name = doc.name + " x";
+  await give(() => fileMenu(/Sprawdź podpis/), "Zmieniony.super", JSON.stringify(doc));
+  await waitToast(/NIE zgadza/);
+  const bad = await toasts();
+  check(/plik zmieniono po podpisaniu/.test(bad), bad);
+  return "signed by Anna Kowalska; changed copy caught";
+});
+
+await t.step(3, "Import a KiCad board: 45 × 30 × 1.2 with holes, parts as blocks", async () => {
+  await desk();
+  const before = (await bodies()).length;
+  await give(() => fileMenu(/^\s*Importuj plik/), "plytka14.kicad_pcb", readFileSync(new URL("../fixtures/plytka14.kicad_pcb", import.meta.url)));
+  await P().waitForFunction((n) => window.sg.app.result?.bodies.length >= n + 3, before, { timeout: 60000 });
+  await idle(P());
+  const all = await bodies();
+  const board = all.find((b) => Math.abs(b.size[0] - 45) < 0.01 && Math.abs(b.size[1] - 30) < 0.01);
+  check(board && Math.abs(board.size[2] - 1.2) < 1e-6, JSON.stringify(all.map((b) => b.size)));
+  const vol = await P().evaluate((id) => window.sg.app.result.bodies.find((b) => b.id === id).volume ?? null, board.id);
+  const parts = all.filter((b) => b !== board && Math.abs(b.size[2] - 2) < 0.01);
+  check(parts.length === 3 && parts.some((p) => p.hi[2] <= 0.01) && parts.some((p) => p.lo[2] >= 1.19), JSON.stringify(parts.map((p) => [p.size, p.lo[2]])));
+  await click(P(), P().locator("button.right-btn:visible", { hasText: "Dopasuj" }).first());
+  await sleep(800);
+  await P().screenshot({ path: join(SHOTS, "files14-kicad.png") });
+  const said = await toasts();
+  check(/Płytka grubości 1\.2 mm, otworów: 4, elementów jako bloki: 3/.test(said), said);
+  return `board ${board.size.join(" × ")}${vol ? `, ${vol.toFixed(0)} mm³` : ""}; ${parts.length} parts`;
+});
+
+await t.step(4, "Point cloud from an .e57 scan of the box: in mm; laid on the box: all within", async () => {
+  await desk();
+  const { writeE57 } = await tsImport("../../src/io/e57.ts", import.meta.url);
+  const { lo, hi } = await boxOf();
+  const pts = [];
+  for (let i = 0; i <= 10; i++) for (let j = 0; j <= 10; j++) {
+    const x = lo[0] + ((hi[0] - lo[0]) * i) / 10, y = lo[1] + ((hi[1] - lo[1]) * j) / 10, z = lo[2] + ((hi[2] - lo[2]) * j) / 10;
+    pts.push([x + 3, y, hi[2] + 2], [x + 3, y, lo[2] + 2], [x + 3, lo[1], z + 2], [x + 3, hi[1], z + 2], [lo[0] + 3, y, z + 2], [hi[0] + 3, y, z + 2]);
+  }
+  const file = writeE57(pts.map((p) => p.map((v) => v / 1000)), { bits: 24, scale: 1e-6 });
+  await give(() => more("Wstaw", "Chmura punktów"), "skan.e57", file);
+  const win = P().locator(".cloud-win").first();
+  await win.waitFor({ state: "visible", timeout: 20000 });
+  const within = async () => Number((await win.locator(".inspect-row", { hasText: "W tolerancji" }).locator(".inspect-value").innerText()).replace("%", "").replace(",", "."));
+  const count = await win.innerText();
+  const before = await within();
+  await click(P(), win.locator("button", { hasText: "Dopasuj do brył" }));
+  await sleep(1500);
+  const after = await within();
+  await P().screenshot({ path: join(SHOTS, "files14-e57.png") });
+  check(before < 60 && after > 99, `within the tolerance: before ${before}%, after ${after}% (${count.replace(/\s+/g, " ").slice(0, 120)})`);
+  return `${pts.length} points from .e57; within: ${before}% → ${after}%`;
+});
+
+await t.step(5, "Import a .3dm: the layer's colour, the block put in twice", async () => {
+  await desk();
+  const rhino = await rhino3dm();
+  const doc = new rhino.File3dm();
+  const first = new rhino.Layer();
+  first.name = "Domyślna";
+  doc.layers.add(first);
+  const layer = new rhino.Layer();
+  layer.name = "Obudowa";
+  layer.color = { r: 255, g: 128, b: 0, a: 255 };
+  doc.layers.add(layer);
+  const box = (x, s) => {
+    const m = new rhino.Mesh();
+    for (const p of [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]]) m.vertices.add(p[0] * s + x, p[1] * s, p[2] * s);
+    for (const f of [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]) m.faces.addFace(f[0], f[1], f[2], f[3]);
+    return m;
+  };
+  const attrs = new rhino.ObjectAttributes();
+  attrs.layerIndex = 1;
+  doc.objects.addMesh(box(100, 30), attrs);
+  const idef = doc.instanceDefinitions.add("Śruba", "", { X: 0, Y: 0, Z: 0 }, [box(0, 8)], [new rhino.ObjectAttributes()]);
+  doc.objects.addInstanceObject(idef, rhino.Transform.translation(0, 100, 0));
+  doc.objects.addInstanceObject(idef, rhino.Transform.translation(40, 100, 0));
+  const before = (await bodies()).length;
+  await give(() => fileMenu(/^\s*Importuj plik/), "Obudowa.3dm", doc.toByteArray(null));
+  await P().waitForFunction((n) => window.sg.app.result?.bodies.length >= n + 3, before, { timeout: 60000 });
+  await idle(P());
+  const all = (await bodies()).slice(before);
+  const big = all.find((b) => Math.abs(b.size[0] - 30) < 0.01);
+  const small = all.filter((b) => Math.abs(b.size[0] - 8) < 0.01);
+  await click(P(), P().locator("button.right-btn:visible", { hasText: "Dopasuj" }).first());
+  await sleep(800);
+  await P().screenshot({ path: join(SHOTS, "files14-3dm.png") });
+  check(big && big.colour === "#ff8000" && small.length === 2 && small.some((b) => Math.abs(b.lo[0] - 40) < 0.01 && Math.abs(b.lo[1] - 100) < 0.01), JSON.stringify(all.map((b) => [b.size, b.lo, b.colour])));
+  const said = await toasts();
+  check(/warstw: 2, trójkątów: 36/.test(said) && /wstawień bloków: 2/.test(said), said);
+  return `3 bodies: ${all.map((b) => b.size.join("×")).join(", ")}; colour ${big.colour}`;
+});
+
+if (D) await D.browser.close();
+// (The update check asks for latest.json and is turned away like everything else; nothing else may be asked for.)
+check(!blocked.some((u) => !/\/updates\/latest\.json/.test(u)), `asked the internet: ${JSON.stringify(blocked)}`);
+t.finish([]);

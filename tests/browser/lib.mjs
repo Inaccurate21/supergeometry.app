@@ -165,7 +165,7 @@ export function suite(name0) {
         row.ok = true;
         if (typeof note === "string") row.note = note;
       } catch (e) {
-        row.note = String(e?.message ?? e).split("\n")[0];
+        row.note = String(e?.message ?? e).split("\n").find((l) => l.trim()) ?? "";
       }
       if (page) {
         try {

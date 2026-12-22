@@ -126,7 +126,7 @@ export function sayRounds(app: AppContext, id: string, name: string, before = -1
 }
 
 export async function insertFile(app: AppContext, chosen?: File): Promise<void> {
-  const file = chosen ?? await pickFile(".step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.f3d,.f3z,.ifc,.dxf,.svg,.dwg,.super,.tessel");
+  const file = chosen ?? await pickFile(".step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.f3d,.f3z,.ifc,.dxf,.svg,.dwg,.kicad_pcb,.3dm,.super,.tessel");
   if (!file) return;
   const ext = file.name.split(".").pop()!.toLowerCase();
   try {
@@ -157,6 +157,33 @@ export async function insertFile(app: AppContext, chosen?: File): Promise<void> 
       const sk: SketchFeature = { ...app.store.newIdentity("sketch", file.name.replace(/\.dxf$/i, "")), type: "sketch", plane: GROUND, entities };
       app.store.add(sk);
       app.ui.toast(`Inserted ${entities.length} curves as a sketch on the ground plane${notes.units ? ` (drawn in ${notes.units}, sized in mm)` : ""}${left ? `. ${left}` : ""}`);
+      return;
+    }
+    if (ext === "3dm") {
+      app.ui.setStatus(`Reading ${file.name}…`);
+      const [{ loadRhino, readRhino }, { stlOfTriangles }, wasm, { tr }] = await Promise.all([import("./rhino"), import("./moreFormats"), import("rhino3dm/rhino3dm.wasm?url"), import("../i18n")]);
+      const r = readRhino(await loadRhino(wasm.default), new Uint8Array(await file.arrayBuffer()));
+      app.ui.setStatus(null);
+      const total = r.layers.reduce((n, l) => n + l.triangles.length, 0);
+      if (!total) throw new Error(r.noMesh ? tr("its solids were saved without render meshes: save it again with them (or as STEP)") : tr("nothing in it to make a body of (only curves, points or text)"));
+      if (total > MESH_MAX) return app.ui.toast(`Could not insert ${file.name}: it has ${many(total)} triangles, more than can be brought in (up to ${many(MESH_MAX)}).`, "error");
+      const steps = r.layers.map((l) => ({ ...app.store.newIdentity("import", l.name), type: "import" as const, format: "stl" as const, fileName: l.name, data: toBase64(stlOfTriangles(l.triangles)), apart: true, round: true }));
+      app.store.commit((d) => {
+        d.features.push(...steps);
+        d.colors = { ...d.colors };
+        r.layers.forEach((l, i) => l.color && (d.colors![steps[i].id] = l.color));
+      });
+      const parts = [tr("{0} layers, {1} triangles").replace("{0}", String(r.layers.length)).replace("{1}", many(total))];
+      if (r.blocks) parts.push(tr("{0} block insertions put in place").replace("{0}", String(r.blocks)));
+      if (r.noMesh) parts.push(tr("{0} solids saved without render meshes left out").replace("{0}", String(r.noMesh)));
+      if (r.skipped) parts.push(tr("{0} curves, points or texts left out").replace("{0}", String(r.skipped)));
+      app.ui.toast(`${file.name}: ${parts.join(", ")}`);
+      return;
+    }
+    if (ext === "kicad_pcb") {
+      const steps = await kicadSteps(app, file.name.replace(/\.kicad_pcb$/i, ""), await file.text());
+      app.store.commit((d) => d.features.push(...steps.features));
+      app.ui.toast(steps.said);
       return;
     }
     if (ext === "svg") {
@@ -232,7 +259,7 @@ export async function insertFile(app: AppContext, chosen?: File): Promise<void> 
     }
     // (Any file can be picked on an iPad: see acceptFor.)
     if (!["step", "stp", "stl", "obj", "3mf", "glb", "gltf", "ifc"].includes(ext))
-      return app.ui.toast(`Could not insert ${file.name}: it is not a kind of file the app reads (STEP, STL, OBJ, 3MF, glTF, BRep, FreeCAD, IFC, DXF, DWG, SVG or a project)`, "error");
+      return app.ui.toast(`Could not insert ${file.name}: it is not a kind of file the app reads (STEP, STL, OBJ, 3MF, glTF, BRep, FreeCAD, IFC, DXF, DWG, SVG, 3DM, KiCad board or a project)`, "error");
     let bytes: Uint8Array = new Uint8Array(await file.arrayBuffer());
     let format: "step" | "stl" = ext === "stl" ? "stl" : "step";
     if (ext === "obj") {
@@ -873,7 +900,7 @@ function toBase64(bytes: Uint8Array): string {
  * After the Inpw Pro fork's (1npw/supergeometry.app) import into the project library.
  */
 export async function importAsProject(app: AppContext, chosen?: File): Promise<ProjectDoc | null> {
-  const file = chosen ?? (await pickFile(".step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.f3d,.f3z,.ifc,.dxf,.svg,.dwg,.super,.tessel"));
+  const file = chosen ?? (await pickFile(".step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.f3d,.f3z,.ifc,.dxf,.svg,.dwg,.kicad_pcb,.3dm,.super,.tessel"));
   if (!file) return null;
   const name = file.name.replace(/\.[^.]+$/, "");
   const ext = file.name.split(".").pop()?.toLowerCase();
@@ -898,4 +925,36 @@ export async function importAsProject(app: AppContext, chosen?: File): Promise<P
   await insertFile({ store, ui, kernel: app.kernel } as unknown as AppContext, file);
   // (A drawing file leaves no steps: its drawing is what came in.)
   return !failed && (doc.features.length || doc.draft2d?.ents.length) ? doc : null;
+}
+
+/**
+ * A KiCad board (io/kicad.ts) as steps: its outline and holes drawn on the ground and pushed up the board's
+ * thickness, and each footprint's courtyard a block on its side of the board (a body each, to hide or take away).
+ */
+export async function kicadSteps(app: Pick<AppContext, "store">, name: string, text: string): Promise<{ features: Feature[]; said: string }> {
+  const [{ readKicad, boardEntities }, { arrangement, materialRegions, regionRef }, { tr }] = await Promise.all([import("./kicad"), import("../sketch/regions"), import("../i18n")]);
+  const b = readKicad(text);
+  const entities = boardEntities(b);
+  const regions = materialRegions(arrangement(entities)).map(regionRef);
+  if (!regions.length) throw new Error("the board outline does not close");
+  const sk = app.store.newIdentity("sketch", name);
+  const ex = app.store.newIdentity("extrude", tr("Board"));
+  const features: Feature[] = [
+    { ...sk, type: "sketch", plane: GROUND, entities } as Feature,
+    { ...ex, type: "extrude", source: { kind: "profile", sketch: sk.id, regions }, distance: b.thickness, mode: "new" } as Feature,
+  ];
+  for (const side of ["top", "bottom"] as const) {
+    const parts = b.parts.filter((p) => p.side === side);
+    if (!parts.length) continue;
+    const z = side === "top" ? b.thickness : 0;
+    const psk = app.store.newIdentity("sketch", tr(side === "top" ? "Parts on top" : "Parts underneath"));
+    const pents: SketchEntity[] = parts.map((p, i) => ({ id: `${psk.id}-p${i}`, kind: "rect", center: [(p.lo[0] + p.hi[0]) / 2, (p.lo[1] + p.hi[1]) / 2], w: p.hi[0] - p.lo[0], h: p.hi[1] - p.lo[1], rotation: 0 }));
+    const pex = app.store.newIdentity("extrude", tr(side === "top" ? "Parts on top" : "Parts underneath"));
+    features.push(
+      { ...psk, type: "sketch", plane: { ...GROUND, origin: [0, 0, z] }, entities: pents } as Feature,
+      { ...pex, type: "extrude", source: { kind: "profile", sketch: psk.id, regions: materialRegions(arrangement(pents)).map(regionRef) }, distance: side === "top" ? 2 : -2, mode: "new", separate: true } as Feature,
+    );
+  }
+  const said = tr("Board {0} mm thick, {1} holes, {2} parts as blocks").replace("{0}", String(b.thickness)).replace("{1}", String(b.holes.length)).replace("{2}", String(b.parts.length)) + (b.notes.length ? ` (${b.notes.map((n) => tr(n)).join("; ")})` : "");
+  return { features, said };
 }

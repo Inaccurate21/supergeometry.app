@@ -112,16 +112,16 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 | L3 | `.sldprt` / NX `.prt` / Solid Edge `.par` / JT – bryły z wnętrza pliku | SH | ✗ | te pliki trzymają bryły w formacie XT – wystarczy L2 + wyjęcie strumienia |
 | L4 | `.shapr` (projekty z tabletowego programu CAD) – odczyt z historią | SH | ✗ | ZIP + SQLite + bryły XT; wymaga L2 |
 | L5 | `.ipt` / `.iam` z historią | MC, SC | ✗ | MC ma czytnik; licencja MIT – do sprawdzenia głębokości |
-| L6 | `.3dm` z bryłami i blokami | MC, SC | ✗ | |
+| L6 | `.3dm` z bryłami i blokami | MC, SC | ~ | Plik › Importuj: .3dm (rhino3dm, MIT) – siatki, bryły i powierzchnie przez zapisane w pliku siatki renderu, warstwy z kolorami, bloki w każdym miejscu wstawienia, jednostki na mm; bez dokładnych powierzchni NURBS (rhino3dm nie ma siatkowania ani zapisu STEP) |
 | L7 | `.rvt` z kondygnacjami | MC | ✗ | |
-| L8 | `.kicad_pcb` / Gerber jako płytka 3D | MC, SC | ✗ | |
-| L9 | Chmura punktów (`.ply`, `.xyz`, `.e57`): wstaw, wyrównaj, odchyłka od bryły | MC, SC | ~ | Więcej › Wstaw › Chmura punktów: .xyz/.txt/.csv/.pts/.ply, kolory odchyłki, dopasowanie do brył, CSV; bez .e57 |
-| L10 | Eksport URDF (robotyka), MJCF, SDF | SC, MC | ~ | URDF z masami i złączami (Plik › Eksportuj); MJCF, SDF brak |
-| L11 | Eksport FBX, VRML | SH | ~ | VRML jest; FBX brak |
+| L8 | `.kicad_pcb` / Gerber jako płytka 3D | MC, SC | ✓ | Plik › Importuj: .kicad_pcb – obrys (linie, łuki, okręgi, prostokąty, wielokąty), grubość, otwory padów i przelotek, elementy jako bloki z pól zajętości na wierzchu i od spodu; Gerbera nie czytamy |
+| L9 | Chmura punktów (`.ply`, `.xyz`, `.e57`): wstaw, wyrównaj, odchyłka od bryły | MC, SC | ✓ | Więcej › Wstaw › Chmura punktów: .xyz/.txt/.csv/.pts/.ply/.e57 (wszystkie skany z pozycją, liczby zmiennoprzecinkowe i skalowane, punkty błędne pominięte), kolory odchyłki, dopasowanie do brył, CSV |
+| L10 | Eksport URDF (robotyka), MJCF, SDF | SC, MC | ✓ | Plik › Eksportuj: URDF, SDF i MJCF z masami i złączami (ZIP z siatkami); sprawdzone w symulatorze fizyki |
+| L11 | Eksport FBX, VRML | SH | ✓ | Plik › Eksportuj: FBX (binarny 7.4, kolory jako materiały) i VRML |
 | L12 | „Wyślij do slicera” | SC, MC | **✓** | zrobione 22.12 (etap 1) |
 | L13 | Eksport 3MF jako projekt druku (stoły, ustawienia, kolory na sloty) | MC, KE | **✓** | zrobione 22.12 (etap 1): stół jako 3MF, kolory na sloty; ustawień druku nie zapisujemy |
 | L14 | Konwersja STL → STEP jednym poleceniem | SC | ✓ | Plik › STL na STEP… |
-| L15 | Zapis z podpisem cyfrowym / weryfikacja podpisu | SC | ✗ | niska |
+| L15 | Zapis z podpisem cyfrowym / weryfikacja podpisu | SC | ✓ | Plik › Podpisz i zapisz… (ECDSA P-256, klucz zostaje na urządzeniu, podpisane też imię i data), Plik › Sprawdź podpis…, sprawdzenie przy otwarciu |
 | L16 | Pakiet rysunków (wszystkie arkusze naraz, PDF + DXF) | MC | **✓** | sprawdzone 22.12: Drukuj / PDF wszystkie i DXF wszystkich w jednym .zip |
 | L17 | Strona przeglądarki do udostępnienia (podgląd modelu w linku) | MC | ✓ | Plik › Eksportuj › Strona WWW (podgląd 3D): jeden plik .html, bez serwera |
 | L18 | Odzyskiwanie po awarii z listą wersji do wyboru | SC | **✓** | zrobione 22.12: Plik › Przywróć wcześniejszą kopię (8 ostatnich stanów z autozapisu) |
@@ -306,12 +306,13 @@ Etap 8 planu (powierzchnie i konstrukcja): L59–L66, L68, L69; L51 (gięcie bry
 Etap 9 planu (złożenia i ruch): L80–L83, L85, L90, L91; częściowo L84, L86 (P7), L87; L88 bez zmian.
 Etap 10 planu (widok, praca): L18, L121, L125, L127; L16 i L128 okazały się już u nas; L123, L124 przeniesione do DO-ZROBIENIA.
 Etap 11 planu (pliki): L14, L101; częściowo L9 (bez .e57), L10 (URDF), L11 (VRML); L2–L8, FBX, MJCF/SDF w DO-ZROBIENIA.
+Etap 14 planu (pliki 2): L6 (~), L8, L9, L10, L11, L15.
 Etap 13 planu (widok, druk, udostępnianie): L123, L108, L32, L17.
 Etap 12 planu (duże i sieciowe): wtyczki (P14) jako paczki poleceń-skryptów i części (L119) – Więcej › Dodatki; P10, P13, P4 w DO-ZROBIENIA.
 
 | Grupa | ✓ mamy | ~ częściowo | ✗ brak |
 |---|---|---|---|
-| A. Otwieranie i zapis plików | 6 | 4 | 8 |
+| A. Otwieranie i zapis plików | 11 | 2 | 5 |
 | B. Szkic | 15 | 5 | 1 |
 | C. Bryły | 15 | 3 | 1 |
 | D. Powierzchnie | 8 | 0 | 0 |
@@ -323,7 +324,7 @@ Etap 12 planu (duże i sieciowe): wtyczki (P14) jako paczki poleceń-skryptów i
 | J. Elementy gotowe i generatory | 4 | 4 | 0 |
 | K. Wygląd, widok, render | 5 | 0 | 1 |
 | L. Praca, historia, ustawienia | 2 | 2 | 0 |
-| **Razem** | **92** | **26** | **11** |
+| **Razem** | **97** | **24** | **8** |
 
 ### Pliki .f3d / .f3z (L1) – co już wchodzi
 - Bryły (dokładne, z blobów historii), komponenty na swoich miejscach, pakiety .f3z.
@@ -337,13 +338,13 @@ Etap 12 planu (duże i sieciowe): wtyczki (P14) jako paczki poleceń-skryptów i
   inaczej niż w pliku; battery.f3d – brak punktu ściany w pliku.
 
 ### Brak (✗) – według grup
-- **A. Otwieranie i zapis plików**: L2 Parasolid XT (`.x_t`, `.x_b`) – odczyt i zapis, L3 `.sldprt` / NX `.prt` / Solid Edge `.par` / JT – bryły z wnętrza pliku, L4 `.shapr` (projekty z tabletowego programu CAD) – odczyt z historią, L5 `.ipt` / `.iam` z historią, L6 `.3dm` z bryłami i blokami, L7 `.rvt` z kondygnacjami, L8 `.kicad_pcb` / Gerber jako płytka 3D, L15 Zapis z podpisem cyfrowym / weryfikacja podpisu
+- **A. Otwieranie i zapis plików**: L2 Parasolid XT (`.x_t`, `.x_b`) – odczyt i zapis, L3 `.sldprt` / NX `.prt` / Solid Edge `.par` / JT – bryły z wnętrza pliku, L4 `.shapr` (projekty z tabletowego programu CAD) – odczyt z historią, L5 `.ipt` / `.iam` z historią, L7 `.rvt` z kondygnacjami
 - **B. Szkic**: L37 Szkic główny dla kilku komponentów
 - **C. Bryły**: L51 Gięcie bryły wzdłuż osi (flex)
 - **K. Wygląd, widok, render**: L124 Render ze śledzeniem promieni
 
 ### Częściowo (~) – według grup
-- **A. Otwieranie i zapis plików**: L1 `.f3d`/`.f3z` z historią, bez programu źródłowego, L9 Chmura punktów (bez .e57), L10 Eksport URDF (MJCF, SDF brak), L11 VRML (FBX brak)
+- **A. Otwieranie i zapis plików**: L1 `.f3d`/`.f3z` z historią, bez programu źródłowego, L6 `.3dm` (siatki zamiast dokładnych powierzchni)
 - **B. Szkic**: L23 Splajn: stopień 5, z węzłami, „w tolerancji” z punktów, L24 Splajn: dodaj / usuń punkt, odwróć kierunek, uchwyty styczności, L28 Profil obrotowy (sylwetka bryły obrotowej), L34 Rzutowanie szkicu na powierzchnię zakrzywioną, L36 Bloki w szkicu (grupa krzywych wstawiana wiele razy)
 - **C. Bryły**: L54 Siatka komórek (cell grid) jako cecha, L56 Klon bryły (powiązana kopia), L57 Wyrównaj (Align) bryłę do bryły
 - **F. Blacha i tworzywa**: L78 Ponowne zagięcie (refold) i odgięcie części

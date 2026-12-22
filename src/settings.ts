@@ -199,6 +199,8 @@ export interface Settings {
   /** Filament variants for a printer and nozzle (production/printProfiles.ts); the one picked last. */
   printProfiles: import("./production/printProfiles").PrintProfile[];
   printProfile: string;
+  /** The name put on signed project files (File › Sign and save…). */
+  signName?: string;
   /** Scripts kept on this device (More → Scripts): each a name and its code. */
   scripts: { name: string; code: string }[];
   /** Laser / Cut Layout's last settings: sheet, gaps, kerf, machine. */

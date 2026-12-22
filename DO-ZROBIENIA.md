@@ -26,6 +26,14 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
   - [x] poz. 445 – „Grzebień krzywizny” świeci, gdy włączony
   - [x] poz. 325 – suwaki z „%” przyjmują procenty
 
+## Z etapu 14 – większe (przeniesione 22.12)
+- [ ] .3dm z dokładnymi powierzchniami: płaty NURBS i przycięcia z rhino3dm przełożone na ściany OCCT (dziś siatki
+      renderu; plik zapisany bez nich daje komunikat).
+- [ ] Gerber (warstwy miedzi i opisu jako naklejki na płytce) i modele 3D elementów z bibliotek KiCad (.step/.wrl);
+      dziś elementy to bloki z pól zajętości, 2 mm wysokości.
+- [ ] Owalne otwory w .kicad_pcb jako fasolki (dziś okrągłe o węższym wymiarze, z komunikatem).
+- [ ] FBX: normalne i hierarchia komponentów; .e57: obrazy 2D ze skanera.
+
 ## Z etapu 12 – większe (przeniesione 22.12)
 - P10 obliczenia na komputerze w LAN: odbiornik (Go) musiałby mieć własne jądro geometrii (OCCT natywnie) i ten sam
   format zadań co silnik w przeglądarce – osobny duży projekt; najpierw zmierzyć, które zadania są za wolne.

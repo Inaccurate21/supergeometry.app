@@ -3825,7 +3825,12 @@ export class App implements AppContext {
     item("m-stl2step", () => void this.stlToStep());
     item("m-comparefile", () => void this.compareWithFile());
     item("m-vrml", () => void this.exportVRML());
+    item("m-sdf", () => void this.exportRobot("download", "sdf"));
+    item("m-mjcf", () => void this.exportRobot("download", "mjcf"));
+    item("m-fbx", () => void this.exportFBX());
     item("m-webview", () => void this.exportWebView());
+    item("m-sign", () => void this.signAndSave());
+    item("m-checksign", () => void this.checkSignatureFile());
     item("m-each", () => {
       // Which format each body is saved in: a menu where the File menu was.
       const r = document.getElementById("file-btn")!.getBoundingClientRect();
@@ -4895,7 +4900,7 @@ export class App implements AppContext {
     }
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = acceptFor(".super,.tessel,application/json,.step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.f3d,.f3z,.ifc,.dxf,.dwg,.svg");
+    input.accept = acceptFor(".super,.tessel,application/json,.step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.f3d,.f3z,.ifc,.dxf,.dwg,.svg,.3dm,.kicad_pcb");
     input.onchange = () => {
       const file = input.files?.[0];
       if (file) void this.openFileInTab(file);
@@ -4917,8 +4922,12 @@ export class App implements AppContext {
     const name = file.name.replace(/\.[^.]+$/, "");
     try {
       if (/\.(super|tessel|json)$/i.test(file.name)) {
-        const doc = parseProject(await file.text());
+        const text = await file.text();
+        const doc = parseProject(text);
         doc.name = projectNameOf(name);
+        // A signed file: its signature checked against the file as it is (and not carried on into the next save).
+        delete (doc as { signature?: unknown }).signature;
+        void this.saySignature(text);
         const id = newProjectId();
         // (Its file: Save writes over it.)
         const h = fileHandles.get(file);
@@ -5047,20 +5056,24 @@ export class App implements AppContext {
    * URDF (robotics): a link for each body to export, a joint for each assembly joint between two of them, masses
    * from the materials (or given masses). In a ZIP with the meshes (meshes/<link>.stl).
    */
-  async exportRobot(how: Delivery = "download"): Promise<void> {
+  async exportRobot(how: Delivery = "download", kind: "urdf" | "sdf" | "mjcf" = "urdf"): Promise<void> {
     const ids = this.exportIds();
     if (!ids.length) return this.ui.toast("Nothing to export");
+    const label = { urdf: "URDF", sdf: "SDF", mjcf: "MJCF" }[kind];
     try {
-      this.ui.setStatus("Exporting URDF…");
-      const { urdf, meshInertia, trianglesOf } = await import("./io/robotFormats");
+      this.ui.setStatus(tr("Exporting {0}…").replace("{0}", label));
+      const formats = await import("./io/robotFormats");
+      const { meshInertia, trianglesOf } = formats;
+      const write = formats[kind];
       const { stlOfTriangles } = await import("./io/moreFormats");
       const meshes = (await this.fineMeshes(ids)).map((m) => ({ ...m, name: tr(m.name), mass: bodyMass(this.store.doc, m.id, meshInertia(m, 1).volume) }));
       const name = this.exportName(ids);
-      const r = urdf(name, meshes, this.store.doc.joints ?? [], this.store.doc.ground);
-      const files = [{ name: `${fileNameOf(name)}.urdf`, data: new TextEncoder().encode(r.urdf) }, ...meshes.map((m) => ({ name: `meshes/${r.files.get(m.id)}`, data: stlOfTriangles(trianglesOf(m)) }))];
-      await this.deliver(new Blob([await zip(files)], { type: "application/zip" }), `${name} - URDF.zip`, how);
+      const r = write(name, meshes, this.store.doc.joints ?? [], this.store.doc.ground);
+      const ext = { urdf: "urdf", sdf: "sdf", mjcf: "xml" }[kind];
+      const files = [{ name: `${fileNameOf(name)}.${ext}`, data: new TextEncoder().encode(r.urdf) }, ...meshes.map((m) => ({ name: `meshes/${r.files.get(m.id)}`, data: stlOfTriangles(trianglesOf(m)) }))];
+      await this.deliver(new Blob([await zip(files)], { type: "application/zip" }), `${name} - ${label}.zip`, how);
       const noMass = meshes.filter((m) => m.mass === null).length;
-      if (r.heldFixed.length) this.ui.toast(tr("URDF has no such joints - held fixed: {0}").replace("{0}", r.heldFixed.join(", ")), "error");
+      if (r.heldFixed.length) this.ui.toast(tr("{1} has no such joints - held fixed: {0}").replace("{1}", label).replace("{0}", r.heldFixed.join(", ")), "error");
       else if (noMass) this.ui.toast(tr("{0} of the bodies have no material: weighed as water (Inspect › material or given mass)").replace("{0}", String(noMass)));
     } catch (err) {
       this.ui.toast(`Export failed: ${(err as Error).message}`, "error");
@@ -5133,6 +5146,42 @@ export class App implements AppContext {
     await openPointCloud({ app: this, meshes: () => (shown.length ? this.fineMeshes(shown) : Promise.resolve([])), pick: pickFile, save: (b, n) => download(b, n) });
   }
 
+  /** File › Sign and save…: the project written with this device's signature (io/signing.ts). */
+  async signAndSave(): Promise<void> {
+    const { deviceKeys, signProject, fingerprint } = await import("./io/signing");
+    const by = (await this.ui.dialog(tr("Sign and save"), [{ key: "by", label: "Signed by (your name)", value: settings.value.signName ?? "" }]))?.by.trim() ?? null;
+    if (by === null) return;
+    settings.set("signName", by);
+    try {
+      const keys = await deviceKeys();
+      const text = await signProject(JSON.parse(JSON.stringify(this.store.doc)), keys, by);
+      const fp = await fingerprint(JSON.parse(text).signature.key);
+      await this.deliver(new Blob([text], { type: "application/json" }), `${projectFileName(this.store.doc.name, "Untitled")}.super`, "download");
+      this.ui.toast(tr("Signed by {0} · key {1}").replace("{0}", by).replace("{1}", fp));
+    } catch (e) {
+      this.ui.toast(`${tr("Could not sign")}: ${(e as Error).message}`, "error");
+    }
+  }
+
+  /** A file's signature said in words (nothing for a file that has none). */
+  private async saySignature(text: string): Promise<void> {
+    const { checkProject } = await import("./io/signing");
+    const c = await checkProject(text);
+    if (c.state === "good") this.ui.toast(tr("Signature OK: signed by {0} on {1} · key {2}").replace("{0}", c.by).replace("{1}", c.at.slice(0, 10)).replace("{2}", c.fingerprint));
+    else if (c.state === "bad") this.ui.toast(tr("Signature does NOT match ({0}): signed by {1} · key {2}").replace("{0}", tr(c.why)).replace("{1}", c.by).replace("{2}", c.fingerprint), "error");
+  }
+
+  /** File › Check a signature…: a project file picked and its signature checked, without opening it. */
+  async checkSignatureFile(): Promise<void> {
+    const { pickFile } = await import("./io/insert");
+    const f = await pickFile(".super,.json");
+    if (!f) return;
+    const text = await f.text();
+    const { checkProject } = await import("./io/signing");
+    if ((await checkProject(text)).state === "none") return this.ui.toast("This file is not signed");
+    await this.saySignature(text);
+  }
+
   /** A web page to share (io/viewerHtml.ts): the bodies and a 3D viewer of their own in one .html file. */
   async exportWebView(how: Delivery = "download"): Promise<void> {
     const ids = this.exportIds();
@@ -5160,6 +5209,22 @@ export class App implements AppContext {
       const { vrml } = await import("./io/robotFormats");
       const text = vrml((await this.fineMeshes(ids)).map((m) => ({ ...m, name: tr(m.name) })));
       await this.deliver(new Blob([text], { type: "model/vrml" }), `${this.exportName(ids)}.wrl`, how);
+    } catch (err) {
+      this.ui.toast(`Export failed: ${(err as Error).message}`, "error");
+    } finally {
+      this.ui.setStatus(null);
+    }
+  }
+
+  /** FBX (binary 7.4, io/fbx.ts): the bodies as meshes in their colours, for animation and game tools. */
+  async exportFBX(how: Delivery = "download"): Promise<void> {
+    const ids = this.exportIds();
+    if (!ids.length) return this.ui.toast("Nothing to export");
+    try {
+      this.ui.setStatus(tr("Exporting {0}…").replace("{0}", "FBX"));
+      const { fbx } = await import("./io/fbx");
+      const bytes = fbx((await this.fineMeshes(ids)).map((m) => ({ ...m, name: tr(m.name) })));
+      await this.deliver(new Blob([bytes as BlobPart], { type: "application/octet-stream" }), `${this.exportName(ids)}.fbx`, how);
     } catch (err) {
       this.ui.toast(`Export failed: ${(err as Error).message}`, "error");
     } finally {

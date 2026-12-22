@@ -1,4 +1,4 @@
-// More › Insert › Point cloud: a scan's points (.xyz / .txt / .csv / .pts / .ply) shown over the model, each coloured
+// More › Insert › Point cloud: a scan's points (.xyz / .txt / .csv / .pts / .ply / .e57) shown over the model, each coloured
 // by how far it is from the bodies on show (green within the tolerance, yellow within three times it, red further),
 // with the mean, the RMS, the most and the share within. Lay on the bodies turns and moves the scan to lie best on
 // them. The points are not kept in the project (a scan is large): closing the window takes them away.
@@ -42,7 +42,7 @@ export function cloudColour(d: number, tol: number): [number, number, number] {
 
 export async function openPointCloud(h: CloudHost, chosen?: File): Promise<void> {
   const { app } = h;
-  const file = chosen ?? (await h.pick(".xyz,.txt,.csv,.pts,.ply"));
+  const file = chosen ?? (await h.pick(".xyz,.txt,.csv,.pts,.ply,.e57"));
   if (!file) return;
   let pts: Float64Array;
   try {
