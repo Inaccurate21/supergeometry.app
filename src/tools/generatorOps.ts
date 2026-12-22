@@ -10,7 +10,7 @@ import { beltLength, knurlTeeth, pulleySizes } from "../kernel/generators";
 import { CHAINS, chainLinks, chainOf, sprocketSizes } from "../kernel/sprocket";
 import { springFault, springPlan } from "../kernel/spring";
 import { fittingEnds, fittingFault, type FittingSpec } from "../kernel/fitting";
-import { binFault, binSizes, fitBar, fitFault, fitHoles, GRID, plateFault, POCKET_H } from "../kernel/printGen";
+import { bearingFault, bearingPlan, binFault, binSizes, fitBar, fitFault, fitHoles, GRID, plateFault, POCKET_H, splineFault, SPLINES } from "../kernel/printGen";
 import type { PanelItem } from "../ui/ui";
 import { FeatureOp } from "./featureOp";
 import { planeSlot } from "./slots";
@@ -26,9 +26,11 @@ const FIRST: Record<GeneratorFeature["kind"], Partial<GeneratorFeature>> = {
   bin: { cellsX: 2, cellsY: 1, units: 3, thick: 1.2, floor: 1, lip: true, magnets: false, divX: 1, divY: 1 },
   baseplate: { cellsX: 3, cellsY: 3, floor: 0, magnets: false },
   fitTest: { diameter: 8, count: 6, clearance: 0.05, step: 0.05, thick: 5, length: 12, square: false },
+  bearing: { bore: 8, diameter: 30, width: 10, clearance: 0.3, count: 0 },
+  spline: { splineSize: "6×23×26", teeth: 6, minorD: 23, majorD: 26, keyW: 6, clearance: 0.2, length: 40, hubD: 40, hubL: 20 },
 };
 const last: Partial<Record<GeneratorFeature["kind"], Partial<GeneratorFeature>>> = {};
-const NAMES = { knurl: "Knurl", pulley: "Pulley", hinge: "Print-in-place Hinge", sprocket: "Sprocket", spring: "Spring", fitting: "Pipe Fitting", bin: "Grid Bin", baseplate: "Grid Baseplate", fitTest: "Fit Test" };
+const NAMES = { knurl: "Knurl", pulley: "Pulley", hinge: "Print-in-place Hinge", sprocket: "Sprocket", spring: "Spring", fitting: "Pipe Fitting", bin: "Grid Bin", baseplate: "Grid Baseplate", fitTest: "Fit Test", bearing: "Printed Bearing", spline: "Spline Shaft" };
 
 export class GeneratorOp extends FeatureOp<GeneratorFeature> {
   readonly id = "generator";
@@ -66,6 +68,10 @@ export class GeneratorOp extends FeatureOp<GeneratorFeature> {
           ? "A bin for the 42 mm grid, its middle at the plane's origin: its feet sit in a baseplate's pockets, and with the lip bins stack. Width and depth in cells, height in 7 mm units."
         : k === "baseplate"
           ? "A baseplate for the 42 mm grid, its middle at the plane's origin: a pocket for each cell that bins' feet sit in. Open underneath, or with a floor (for magnets)."
+        : k === "bearing"
+          ? "A ball bearing printed in one go, already together: two rings and the balls between them, a little clearance all round. Print it flat; turn it by hand to free the balls."
+        : k === "spline"
+          ? "A spline shaft (straight sides, ISO 14 light series or your own sizes) standing on the plane, and a hub beside it with the hole a little bigger to slide on."
         : k === "fitTest"
           ? "A fit test to print: a peg and a bar of holes, each a little looser (from the notch). The tightest hole the peg goes into freely is this printer's clearance - set it in Settings, Printing."
         : k === "spring"
@@ -177,6 +183,47 @@ export class GeneratorOp extends FeatureOp<GeneratorFeature> {
         this.num("Floor (0: open)", "floor", "length", { min: 0, onInput: on }),
         { type: "toggle", label: "Magnets in the floor", value: f.magnets ?? false, onChange: (v) => ((f.magnets = v), again()) },
         { type: "chips", label: "Sizes", chips: [], empty: bad ?? `${GRID * spec.nx} × ${GRID * spec.ny} × ${+(spec.floor + POCKET_H).toFixed(2)} mm` },
+      ];
+    }
+    if (f.kind === "bearing") {
+      const spec = { d: f.bore ?? 8, D: f.diameter ?? 30, B: f.width ?? 10, c: f.clearance ?? 0.3, balls: f.count ?? 0 };
+      const bad = bearingFault(spec);
+      const pl = bearingPlan(spec);
+      return [
+        this.num("Bore", "bore", "length", { min: 0.5, onInput: on }),
+        this.num("Outside Ø", "diameter", "length", { min: 2, onInput: on }),
+        this.num("Width", "width", "length", { min: 1, onInput: on }),
+        this.num("Clearance", "clearance", "length", { min: 0.05, onInput: on }),
+        this.num("Balls (0: as many as fit)", "count", "int", { min: 0, onInput: on }),
+        { type: "chips", label: "Sizes", chips: [], empty: bad ?? `${pl.n} balls Ø ${+pl.db.toFixed(2)}` },
+      ];
+    }
+    if (f.kind === "spline") {
+      const std = SPLINES.find((x) => x.id === f.splineSize);
+      const spec = { n: std?.n ?? f.teeth ?? 6, d: std?.d ?? f.minorD ?? 23, D: std?.D ?? f.majorD ?? 26, b: std?.b ?? f.keyW ?? 6, c: f.clearance ?? 0.2, length: f.length ?? 40, hubD: f.hubD ?? 0, hubL: f.hubL ?? 0 };
+      const bad = splineFault(spec);
+      return [
+        {
+          type: "choice",
+          label: "Size",
+          list: true,
+          value: std ? std.id : "own",
+          options: [...SPLINES.map((x) => ({ id: x.id, label: `${x.id} (${x.b})` })), { id: "own", label: "Other" }],
+          onChange: (v) => {
+            const z = SPLINES.find((x) => x.id === v);
+            if (z) Object.assign(f, { splineSize: z.id, teeth: z.n, minorD: z.d, majorD: z.D, keyW: z.b });
+            else f.splineSize = undefined;
+            again();
+          },
+        },
+        ...(std
+          ? []
+          : [this.num("Teeth", "teeth", "int", { min: 3, onInput: on }), this.num("Minor Ø", "minorD", "length", { min: 0.5, onInput: on }), this.num("Major Ø", "majorD", "length", { min: 0.6, onInput: on }), this.num("Tooth width", "keyW", "length", { min: 0.2, onInput: on })]),
+        this.num("Shaft length", "length", "length", { min: 0.5, onInput: on }),
+        this.num("Hub Ø", "hubD", "length", { min: 0, onInput: on }),
+        this.num("Hub length (0: none)", "hubL", "length", { min: 0, onInput: on }),
+        this.num("Clearance", "clearance", "length", { min: 0, onInput: on }),
+        { type: "chips", label: "Sizes", chips: [], empty: bad ?? `${spec.n} × ${spec.d} × ${spec.D}, ${spec.b}` },
       ];
     }
     if (f.kind === "fitTest") {

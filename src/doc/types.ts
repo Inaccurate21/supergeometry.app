@@ -1299,7 +1299,14 @@ export interface GearFeature extends FeatureBase {
  */
 export interface GeneratorFeature extends FeatureBase {
   type: "generator";
-  kind: "knurl" | "pulley" | "hinge" | "sprocket" | "spring" | "fitting" | "bin" | "baseplate" | "fitTest";
+  kind: "knurl" | "pulley" | "hinge" | "sprocket" | "spring" | "fitting" | "bin" | "baseplate" | "fitTest" | "bearing" | "spline";
+  /** Printed ball bearing: `bore`, outside `diameter`, `width`, the `clearance` round the balls, balls `count` (0: as
+   *  many as fit). Spline shaft and hub (ISO 14 light series `splineSize`, or own: `teeth`, `minorD`, `majorD`,
+   *  `keyW`): the shaft `length` long, a hub `hubD` across and `hubL` long (0: none) beside it, `clearance` in it. */
+  splineSize?: string;
+  minorD?: number;
+  majorD?: number;
+  keyW?: number;
   /** Bin / baseplate on the 42 mm grid (kernel/printGen.ts): cells each way; a bin's height in 7 mm units, its floor
    *  (above the feet), stacking lip, magnets under the feet, compartments each way (a plate: its floor under the
    *  pockets, 0: open, and magnets in it). Wall: `thick`. */

@@ -2568,6 +2568,8 @@ export class App implements AppContext {
           { id: "spring", label: "Spring", icon: "thread", row: "Mechanical", sub: "compression (ground ends), extension (loops) or torsion (legs), with its rate", run: () => this.setTool(new GeneratorOp(this, "spring", this.pickedPlane())) },
           { id: "sprocket", label: "Sprocket & Chain", icon: "patternCircular", row: "Mechanical", sub: "roller chain sprockets (ISO / ANSI) and the chain round them", run: () => this.setTool(new GeneratorOp(this, "sprocket", this.pickedPlane())) },
           { id: "pulley", label: "Pulley & Belt", icon: "patternCircular", row: "Mechanical", sub: "timing pulleys (2 mm pitch) and the belt round them", run: () => this.setTool(new GeneratorOp(this, "pulley", this.pickedPlane())) },
+          { id: "printBearing", label: "Printed Bearing", icon: "rotateAxis", row: "Mechanical", sub: "a ball bearing printed in one go, already together", run: () => this.setTool(new GeneratorOp(this, "bearing", this.pickedPlane())) },
+          { id: "spline", label: "Spline Shaft", icon: "patternCircular", row: "Mechanical", sub: "a straight-sided spline shaft (ISO 14) and its hub", run: () => this.setTool(new GeneratorOp(this, "spline", this.pickedPlane())) },
           { id: "knurl", label: "Knurl", icon: "thread", row: "Mechanical", sub: "a grip: diamond or straight", run: () => this.setTool(new GeneratorOp(this, "knurl", this.pickedPlane())) },
           { id: "hinge", label: "Print-in-place Hinge", icon: "rotateAxis", row: "Production", sub: "printed in one piece, already together", run: () => this.setTool(new GeneratorOp(this, "hinge", this.pickedPlane())) },
           // The 42 mm grid storage system: bins (stack, sit in a plate) and the plates; a fit test for the printer.

@@ -173,3 +173,83 @@ export function fitBar(s: FitSpec): { pitch: number; length: number; width: numb
   const pitch = big + Math.max(2, 0.3 * s.d);
   return { pitch, length: pitch * s.count + 2, width: big + Math.max(4, 0.6 * s.d) };
 }
+
+export interface BearingSpec {
+  d: number;
+  D: number;
+  B: number;
+  c: number;
+  balls: number;
+}
+
+/** A printed ball bearing's layout: ball size and count, the pitch circle, the gap between the rings (half). */
+export function bearingPlan(s: BearingSpec): { db: number; n: number; rp: number; g: number; groove: number } {
+  const space = (s.D - s.d) / 2;
+  const rp = (s.d + s.D) / 4;
+  const db = +Math.min(0.5 * space, 0.8 * s.B).toFixed(3);
+  const most = Math.floor((2 * Math.PI * rp) / (db + Math.max(1, 0.25 * db)));
+  const n = s.balls > 0 ? Math.min(Math.round(s.balls), most) : most;
+  return { db, n, rp, g: 0.3 * db, groove: db / 2 + s.c };
+}
+
+export function bearingFault(s: BearingSpec): string | null {
+  if (!(s.d > 0) || !(s.D > s.d)) return "The outside must be bigger than the bore";
+  if (!(s.B > 1)) return "The width must be more than 1 mm";
+  if (!(s.c > 0)) return "The clearance must be more than 0";
+  const p = bearingPlan(s);
+  if (p.db < 2) return "Too little room for balls: make the outside bigger or the bore smaller";
+  if (p.groove >= s.B / 2 - 0.4) return "The bearing is too narrow for its balls";
+  if (p.rp - p.groove - s.d / 2 < 0.8 || s.D / 2 - (p.rp + p.groove) < 0.8) return "The rings would be too thin: make the outside bigger";
+  if (p.n < 3) return "Fewer than 3 balls fit";
+  if (s.balls > p.n) return `At most ${p.n} balls fit`;
+  return null;
+}
+
+/** ISO 14 straight-sided splines, light series: teeth × minor Ø × major Ø, and the teeth's width. */
+export const SPLINES: { id: string; n: number; d: number; D: number; b: number }[] = [
+  { id: "6×23×26", n: 6, d: 23, D: 26, b: 6 },
+  { id: "6×26×30", n: 6, d: 26, D: 30, b: 6 },
+  { id: "6×28×32", n: 6, d: 28, D: 32, b: 7 },
+  { id: "8×32×36", n: 8, d: 32, D: 36, b: 6 },
+  { id: "8×36×40", n: 8, d: 36, D: 40, b: 7 },
+  { id: "8×42×46", n: 8, d: 42, D: 46, b: 8 },
+  { id: "8×46×50", n: 8, d: 46, D: 50, b: 9 },
+  { id: "8×52×58", n: 8, d: 52, D: 58, b: 10 },
+  { id: "8×56×62", n: 8, d: 56, D: 62, b: 10 },
+  { id: "8×62×68", n: 8, d: 62, D: 68, b: 12 },
+];
+
+export interface SplineSpec {
+  n: number;
+  d: number;
+  D: number;
+  b: number;
+  c: number;
+  length: number;
+  hubD: number;
+  hubL: number;
+}
+
+export function splineFault(s: SplineSpec): string | null {
+  if (!(s.n >= 3) || s.n > 40) return "From 3 to 40 teeth";
+  if (!(s.d > 0) || !(s.D > s.d)) return "The major Ø must be bigger than the minor";
+  if (!(s.b > 0) || s.b >= s.d * Math.sin(Math.PI / s.n)) return "The teeth are too wide for their number: they run into each other";
+  if (!(s.c >= 0)) return "The clearance can't be less than 0";
+  if (!(s.length > 0)) return "The shaft's length must be more than 0";
+  if (s.hubL > 0 && !(s.hubD > s.D + 2 * s.c + 1.6)) return "The hub must be bigger than the spline (by more than 1.6 mm)";
+  return null;
+}
+
+/** The area of a circle of radius R inside a strip |y| < h, x > 0. */
+export function stripArea(R: number, h: number): number {
+  if (h >= R) return (Math.PI * R * R) / 2;
+  return h * Math.sqrt(R * R - h * h) + R * R * Math.asin(h / R);
+}
+
+/** A spline's cross-section: the minor circle and its teeth out to the major one (grown by c for a hub's hole). */
+export function splineArea(s: SplineSpec, c = 0): number {
+  const r = s.d / 2 + c;
+  const R = s.D / 2 + c;
+  const h = s.b / 2 + c;
+  return Math.PI * r * r + s.n * (stripArea(R, h) - stripArea(r, h));
+}

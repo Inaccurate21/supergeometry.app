@@ -86,7 +86,7 @@ import { hingeSlots } from "./livingHinge";
 import { chainLinks, chainOf, chainPath, sprocketOutline, sprocketSizes } from "./sprocket";
 import { springPlan } from "./spring";
 import { fittingEnds, type FittingSpec } from "./fitting";
-import { BIN_R, binFault, binSizes, fitBar, fitFault, fitHoles, FOOT, GRID, LIP, MAGNET, PLATE_R, plateFault, POCKET, POCKET_H, roundedLoft, roundedPrism } from "./printGen";
+import { bearingFault, bearingPlan, splineFault, SPLINES, BIN_R, binFault, binSizes, fitBar, fitFault, fitHoles, FOOT, GRID, LIP, MAGNET, PLATE_R, plateFault, POCKET, POCKET_H, roundedLoft, roundedPrism } from "./printGen";
 import { cutList, frameLayout, frameSegments, halfSpace as slabOff, memberSolid, profileFault, profileName } from "./frame";
 import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceMesh } from "./meshing";
 import { loftInLine } from "./loftAlign";
@@ -2045,7 +2045,7 @@ async function run(features: Feature[], saved = false) {
           // A body is one piece: what a step leaves standing apart is a body each (steps of generation 9 on). The
           // piece that was the body stays it; the others are bodies of their own.
           // (A roller chain is one body of its links: each link a piece of it, not a body each.)
-          const pieceOf = genOf(f) >= 9 && f.type !== "import" && !(f.type === "generator" && f.kind === "sprocket") ? apartBodies(f.id, ctx, out) : new Map<string, string>();
+          const pieceOf = genOf(f) >= 9 && f.type !== "import" && !(f.type === "generator" && (f.kind === "sprocket" || f.kind === "bearing")) ? apartBodies(f.id, ctx, out) : new Map<string, string>();
           // Which step made each face: kept from what it was made from, this step's own otherwise.
           // (Bodies the step names; the others were only there - see tagBody.)
           const named = touchedBodies(f, ctx, false);
@@ -5746,6 +5746,56 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             ? `Torsion spring: ${+plan.rate.toFixed(2)} N·mm per degree (spring steel), legs ${+(((spec.turns % 1) * 360) || 360).toFixed(0)}° apart round the coil.`
             : `${kind === "compression" ? "Compression" : "Extension"} spring: free length ${+plan.free.toFixed(2)} mm, rate ${+plan.rate.toFixed(3)} N/mm (spring steel)${plan.solid ? `, ${+plan.solid.toFixed(2)} mm pressed solid` : ""}.`,
         );
+        return;
+      }
+      if (f.kind === "bearing") {
+        const spec = { d: Number(f.bore ?? 8), D: Number(f.diameter ?? 30), B: Number(f.width ?? 10), c: Number(f.clearance ?? 0.3), balls: Math.round(f.count ?? 0) };
+        const bad = bearingFault(spec);
+        if (bad) throw new Error(bad);
+        const { db, n: nb, rp, g, groove } = bearingPlan(spec);
+        const mid = spec.B / 2;
+        const torus = () => {
+          const circle = makeFace(assembleWire([makeCircle(groove, P(rp, 0, mid), y0)]));
+          return revolution(circle, o, n, 360) as Shape3D;
+        };
+        const ring = (r0: number, r1: number) => fuzzyBoolean("cut", round(r1, 0, spec.B), round(r0, -1, spec.B + 1)) as Shape3D;
+        const inner = fuzzyBoolean("cut", ring(spec.d / 2, rp - g), torus()) as Shape3D;
+        const outer = fuzzyBoolean("cut", ring(rp + g, spec.D / 2), torus()) as Shape3D;
+        const balls = Array.from({ length: nb }, (_, i) => {
+          const a = (2 * Math.PI * i) / nb;
+          return makeSphere(db / 2).translate(P(rp * Math.cos(a), rp * Math.sin(a), mid)) as Shape3D;
+        });
+        bodies.set(f.id, inner);
+        bodies.set(`${f.id}:2`, outer);
+        bodies.set(`${f.id}:3`, makeCompound(balls) as unknown as Shape3D);
+        editNotes.push(`${nb} balls Ø ${+db.toFixed(2)} on a Ø ${+(2 * rp).toFixed(2)} circle, ${+spec.c.toFixed(2)} mm round each. Print it lying flat, all at once; turn it by hand to free the balls.`);
+        return;
+      }
+      if (f.kind === "spline") {
+        const std = SPLINES.find((x) => x.id === f.splineSize);
+        const spec = { n: Math.round(std?.n ?? f.teeth ?? 6), d: Number(std?.d ?? f.minorD ?? 23), D: Number(std?.D ?? f.majorD ?? 26), b: Number(std?.b ?? f.keyW ?? 6), c: Number(f.clearance ?? 0.2), length: Number(f.length ?? 40), hubD: Number(f.hubD ?? 0), hubL: Number(f.hubL ?? 0) };
+        const bad = splineFault(spec);
+        if (bad) throw new Error(bad);
+        // The teeth: strips across the major circle (one each side of the middle, n/2 strips if n is even).
+        const teeth = (grow: number, cu: number, z0: number, z1: number) => {
+          const R = spec.D / 2 + grow;
+          const h = spec.b / 2 + grow;
+          const strips = Array.from({ length: spec.n }, (_, i) => {
+            const a = (2 * Math.PI * i) / spec.n;
+            const [c, s] = [Math.cos(a), Math.sin(a)];
+            const q = (x: number, y: number): P2 => [cu + x * c - y * s, x * s + y * c];
+            return prism([q(0, -h), q(R + 1, -h), q(R + 1, h), q(0, h)], z0, z1);
+          });
+          let t = strips[0];
+          for (const x of strips.slice(1)) t = t.fuse(x) as Shape3D;
+          return fuzzyBoolean("fuse", round(spec.d / 2 + grow, z0, z1, cu), fuzzyBoolean("common", t, round(R, z0, z1, cu)) as Shape3D) as Shape3D;
+        };
+        bodies.set(f.id, teeth(0, 0, 0, spec.length));
+        if (spec.hubL > 0) {
+          const cu = spec.hubD / 2 + spec.D / 2 + 5;
+          bodies.set(`${f.id}:2`, fuzzyBoolean("cut", round(spec.hubD / 2, 0, spec.hubL, cu), teeth(spec.c, cu, -1, spec.hubL + 1)) as Shape3D);
+        }
+        editNotes.push(`${spec.n} × ${spec.d} × ${spec.D}, teeth ${spec.b} wide${spec.hubL > 0 ? `; the hub's hole ${+spec.c.toFixed(2)} mm bigger all round` : ""}.`);
         return;
       }
       if (f.kind === "bin") {
