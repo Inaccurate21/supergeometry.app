@@ -238,7 +238,7 @@ function describePieces(es: SketchEntity[]): string {
   return [part(n("line"), "line", "lines"), part(n("arc"), "arc", "arcs"), part(n("circle"), "circle", "circles"), part(n("spline"), "curve", "curves")].filter(Boolean).join(", ");
 }
 
-const memory = { line: "2pt" as "2pt" | "mid", arc: "3pt" as "3pt" | "center" | "conic", rho: 0.5, circle: "center" as "center" | "2pt" | "3pt", corner: "round" as "round" | "chamfer" | "dogbone", textFont: "roboto", trim: "cut" as "cut" | "join", offsetMode: "chain" as "edge" | "chain", pattern: "patternLinear" as "patternLinear" | "patternCircular", rect: "center" as "diagonal" | "center" | "3pt" | "mid", ellipse: "center" as "center" | "axis" | "box", slot: "cc" as "cc" | "overall" | "center" | "arc3", spline: "fit" as "fit" | "control" | "draw", sides: 6, fillet: 2, offset: 2, textSize: storedTextSize(), textAlign: "left" as TextAlign, textSpacing: 0, textUnder: false, textGap: 0, textShift: 0, split: "middle" as "middle" | "point", project: "edges" as "edges" | "silhouette" | "section" | "faceCurves", polygon: "inscribed" as "inscribed" | "circumscribed" | "edge" };
+const memory = { line: "2pt" as "2pt" | "mid", arc: "3pt" as "3pt" | "center" | "conic", rho: 0.5, circle: "center" as "center" | "2pt" | "3pt", corner: "round" as "round" | "chamfer" | "dogbone", textFont: "roboto", trim: "cut" as "cut" | "join", offsetMode: "chain" as "edge" | "chain", pattern: "patternLinear" as "patternLinear" | "patternCircular", rect: "center" as "diagonal" | "center" | "3pt" | "mid", ellipse: "center" as "center" | "axis" | "box", slot: "cc" as "cc" | "overall" | "center" | "arc3", spline: "fit" as "fit" | "control" | "draw", sides: 6, fillet: 2, offset: 2, textSize: storedTextSize(), textAlign: "left" as TextAlign, textSpacing: 0, textUnder: false, textGap: 0, textShift: 0, split: "middle" as "middle" | "point", project: "edges" as "edges" | "silhouette" | "section" | "faceCurves", polygon: "inscribed" as "inscribed" | "circumscribed" | "edge", polygonRegular: false };
 
 /** The last equation curve typed: the next starts from it. */
 let equationMemory = { x: "20*cos(t)", y: "10*sin(t)", t0: "0", t1: "2*pi", n: "48" };
@@ -263,6 +263,19 @@ try {
   }
 } catch {
   /* nothing saved, or no storage */
+}
+// Keep regular (Polygon's card) survives a reload too.
+try {
+  memory.polygonRegular = localStorage.getItem("sg.polygonRegular") === "1";
+} catch {
+  /* no storage */
+}
+function keepRegularStore(v: boolean): void {
+  try {
+    localStorage.setItem("sg.polygonRegular", v ? "1" : "0");
+  } catch {
+    /* no storage */
+  }
 }
 /** A tool's way of drawing set from outside (the tutorial's circle is drawn from its centre). Gives the way it had. */
 export function sketchVariant(tool: string, way: string): string | undefined {
@@ -1130,8 +1143,18 @@ export class SketchTool implements Tool {
         this.selectionChanged();
       },
       closeGaps: () => this.closeGaps(),
+      onClose: () => {
+        this.markOpenEnds = false;
+        this.refreshPreview();
+      },
+      refresh: () => this.refreshPreview(),
     });
+    this.markOpenEnds = true;
+    this.refreshPreview();
   }
+
+  /** Check Sketch open: the ends joined to nothing, red dots in the sketch. */
+  private markOpenEnds = false;
 
   /** Close Gaps: ends joined to nothing, closer than a distance asked for, pulled together and joined. */
   private async closeGaps(): Promise<void> {
@@ -2758,6 +2781,9 @@ export class SketchTool implements Tool {
         items.push({ type: "number", label: "Sides", value: memory.sides, kind: "int", min: 3, onInput: (v) => ((memory.sides = Math.max(3, Math.min(64, v))), this.refreshPreview(), this.updateMenu()) });
         // (Its Radius only: Across flats beside it was a second size for the same thing.)
         if (this.pts.length === 1) items.push(lock("r", memory.polygon === "edge" ? "Side" : memory.polygon === "circumscribed" ? "To a side" : "Radius"));
+        // Drawn as lines (Settings: Rectangles and polygons as lines): kept regular - its sides Equal, its corners on a
+        // construction circle - or free, each corner dragged alone (off: as before).
+        if (settings.value.shapesAsLines) items.push({ type: "toggle", label: "Keep regular", icon: "polygon", value: memory.polygonRegular, onChange: (v) => ((memory.polygonRegular = v), keepRegularStore(v), this.updatePanel()) });
         break;
       case "spline":
         // The point just placed, typed exactly (no grid gets every point).
@@ -6709,6 +6735,15 @@ export class SketchTool implements Tool {
     if (this.phase !== "draw" || !this.plane) return;
     this.refreshPatternGimbal();
     this.clearOverlays();
+    if (this.markOpenEnds) {
+      const open = sketchReport(this.entities, this.constraints).open;
+      if (open.length) {
+        const m = new Points(new BufferGeometry().setFromPoints(open.map((q) => sketchToWorld(this.plane!, q.at, 0.02))), dotMaterial({ color: 0xff4040, size: 12 }));
+        m.renderOrder = 11;
+        m.userData.openEnds = open.length;
+        this.addOverlay(m);
+      }
+    }
     const ghosts: SketchEntity[] = [];
     let label: string | null = null;
     const c = this.lockedCursor();
@@ -7466,7 +7501,7 @@ export class SketchTool implements Tool {
     // picked, sized or deleted alone. (Settings: Rectangles and polygons as lines.)
     if (settings.value.shapesAsLines && (this.kind === "rect" || this.kind === "polygon")) {
       es = es.flatMap((e) => {
-        const out = (e.kind === "rect" || e.kind === "polygon") && explodeJoined(e, all, uid);
+        const out = (e.kind === "rect" || e.kind === "polygon") && explodeJoined(e, all, uid, e.kind === "polygon" && memory.polygonRegular);
         if (!out) return [e];
         all = out.constraints;
         return [...out.lines, ...out.extra];

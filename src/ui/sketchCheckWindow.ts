@@ -1,6 +1,6 @@
 // Sketch › Modify › Check Sketch: a window over the sketch saying what it still lets change - free ways (sizes or
 // constraints it still wants), the curves not held completely, the ends joined to nothing - with buttons that pick
-// those curves and close the small gaps.
+// those curves and close the small gaps. While it is open the ends joined to nothing are marked red in the sketch.
 
 import type { PointRef, Vec2 } from "../doc/types";
 import { tr } from "../i18n";
@@ -12,19 +12,28 @@ export interface SketchCheckHost {
   pick(ids: string[]): void;
   /** Close Gaps (its own window). */
   closeGaps(): Promise<void> | void;
+  /** The window closed (the open ends stop being marked). */
+  onClose?(): void;
+  /** Draw the sketch again (the open ends marked anew). */
+  refresh?(): void;
 }
 
 let win: HTMLElement | null = null;
+let closed: (() => void) | undefined;
 
 export function closeSketchCheck(): void {
   win?.remove();
   win = null;
+  const f = closed;
+  closed = undefined;
+  f?.();
 }
 
 export function showSketchCheck(host: SketchCheckHost): void {
   closeSketchCheck();
   const w = el("div", "sel-filter inspect-win sketch-check");
   win = w;
+  closed = host.onClose;
   const head = el("div", "sel-filter-head");
   head.append(el("span", "", tr("Check Sketch")));
   const x = el("button", "sel-filter-btn", "×");
@@ -42,6 +51,7 @@ export function showSketchCheck(host: SketchCheckHost): void {
   const draw = () => {
     if (win !== w) return;
     const r = host.report();
+    host.refresh?.();
     body.replaceChildren();
     w.dataset.free = String(r.free);
     w.dataset.loose = String(r.loose.length);
