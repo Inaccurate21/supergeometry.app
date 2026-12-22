@@ -34,7 +34,7 @@ import { KernelClient } from "./kernel/client";
 import type { ExportFormat, RegenResult } from "./kernel/protocol";
 import { settings } from "./settings";
 import { dimRefusals, dimVariables, PinLayer } from "./tools/annotate";
-import { MeasureTool, gonePin, remeasured } from "./tools/measure";
+import { MeasureTool, asPinned, gonePin, remeasured } from "./tools/measure";
 import { BimTool } from "./bim/bimTool";
 import { openSheet } from "./bim/sheet";
 import { openDrawing } from "./bim/drawing";
@@ -781,7 +781,7 @@ export class App implements AppContext {
   private pinsShown = "";
 
   setPins(p: PinDef[]): void {
-    this.store.commit((d) => (d.pins = p));
+    this.store.commit((d) => (d.pins = p.map(asPinned)));
   }
 
   addPin(pin: PinDef): void {

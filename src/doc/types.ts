@@ -1190,6 +1190,13 @@ export interface PinOf {
   at?: Vec3;
   dir?: Vec3;
   size?: number;
+  /** The step that made the face and which of its faces it is (an edge: of the faces either side), see FaceRef. */
+  step?: string;
+  curve?: string;
+  steps?: string[];
+  curves?: string[];
+  /** The steps that made the body's faces then: a face made since can be this one made anew, one of theirs is not. */
+  known?: string[];
 }
 
 export interface PinDef {

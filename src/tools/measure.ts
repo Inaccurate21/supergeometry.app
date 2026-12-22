@@ -380,7 +380,17 @@ export function remeasured(view: Viewport, pin: PinDef): PinDef | null {
  * so); an older one with nothing to measure from, as it was pinned.
  */
 export function gonePin(pin: PinDef): PinDef {
-  return pin.of?.length && pin.name ? { ...pin, text: `Gone (was ${pin.text})` } : pin;
+  return pin.of?.length && pin.name ? { ...pin, text: `Gone (was ${asPinned(pin).text})` } : pin;
+}
+
+/**
+ * A pin as the project keeps it: one shown as gone, with what it was. (Kept as shown when another was pinned, it said
+ * "Gone (was Gone (was 6 mm))" from then on.)
+ */
+export function asPinned(pin: PinDef): PinDef {
+  let text = pin.text;
+  for (let m; (m = /^Gone \(was (.*)\)$/.exec(text)); ) text = m[1];
+  return text === pin.text ? pin : { ...pin, text };
 }
 
 /**
@@ -409,11 +419,13 @@ export function marked(view: Viewport, s: PinOf): PinOf {
   const { at: _a, dir: _d, size: _s, ...bare } = s;
   if (s.kind === "face" && s.face !== undefined && b?.faces[s.face]) {
     const f = b.faces[s.face];
-    return { ...bare, at: f.center, dir: f.normal, size: f.area };
+    const { step: _f, curve: _c, steps: _e, curves: _g, known: _k, ...own } = bare;
+    return { ...own, at: f.center, dir: f.normal, size: f.area, ...(f.step ? { step: f.step, ...(f.curve ? { curve: f.curve } : {}), known: madeBy(b) } : {}) };
   }
   if (s.kind === "edge" && s.edge !== undefined && b?.edges[s.edge]) {
     const e = b.edges[s.edge];
-    return { ...bare, at: e.mid, dir: e.dir, size: e.length };
+    const { step: _f, curve: _c, steps: _e, curves: _g, known: _k, ...own } = bare;
+    return { ...own, at: e.mid, dir: e.dir, size: e.length, ...(e.steps?.length ? { steps: e.steps, ...(e.curves ? { curves: e.curves } : {}), known: madeBy(b) } : {}) };
   }
   // (A point too, by where it is: points are numbered anew when the body changes anywhere.)
   if (s.kind === "vertex" && s.vertex !== undefined) {
@@ -421,6 +433,34 @@ export function marked(view: Viewport, s: PinOf): PinOf {
     if (v) return { ...bare, at: v };
   }
   return bare;
+}
+
+/** The steps that made a body's faces. */
+const madeBy = (b: BodyMesh): string[] => [...new Set(b.faces.flatMap((f) => (f.step ? [f.step] : [])))].sort();
+
+/**
+ * Which of a body's faces (or edges) a pin's can be, by the step and the sketch curve each was made from: the ones so
+ * made; with none left, only what a step since made anew in its place (a face moved, an edge a new round ends on) -
+ * never a face that was there beside it all along. (A hole pinned and then deleted, the pin showed another hole's
+ * size, and a boss's height the plate's.) Null: made before that was kept, any of them.
+ */
+function sameMade(b: BodyMesh, o: PinOf): Set<number> | null {
+  const base = (c: string | undefined) => (c ?? "").split(":")[0];
+  if (o.kind === "face") {
+    if (!o.step) return null;
+    const by = b.faces.map((f, i) => ({ f, i })).filter(({ f }) => f.step === o.step || f.was === o.step);
+    const exact = by.filter(({ f }) => f.curve === o.curve);
+    const near = exact.length ? exact : by.filter(({ f }) => !f.curve || !o.curve || base(f.curve) === base(o.curve));
+    if (near.length) return new Set(near.map((x) => x.i));
+    return new Set(b.faces.flatMap((f, i) => (f.step && !o.known?.includes(f.step) ? [i] : [])));
+  }
+  if (!o.steps?.length) return null;
+  const all = (l: readonly string[] | undefined, f = (x: string) => x) => (l ?? []).map(f).sort().join();
+  const by = b.edges.map((e, i) => ({ e, i })).filter(({ e }) => all(e.steps) === all(o.steps));
+  const exact = by.filter(({ e }) => all(e.curves) === all(o.curves));
+  const near = exact.length ? exact : by.filter(({ e }) => !e.curves || !o.curves || all(e.curves, base) === all(o.curves, base));
+  if (near.length) return new Set(near.map((x) => x.i));
+  return new Set(b.edges.flatMap((e, i) => (e.steps?.some((s) => !o.known?.includes(s)) ? [i] : [])));
 }
 
 /**
@@ -452,13 +492,16 @@ export function found(view: Viewport, o: PinOf): PinOf | null {
   const L = span(b);
   const cost = (at: Vec3, dir: Vec3, size: number, same: boolean) => dist(at, o.at!) / L + (1 - (same ? dot(dir, o.dir!) : Math.abs(dot(dir, o.dir!)))) + (0.25 * Math.abs(size - o.size!)) / Math.max(size, o.size!, 1e-9);
   let best = { i: -1, c: Infinity };
+  const can = sameMade(b, o);
   if (o.kind === "face")
     b.faces.forEach((f, i) => {
+      if (can && !can.has(i)) return;
       const c = cost(f.center, f.normal, f.area, true);
       if (c < best.c) best = { i, c };
     });
   else
     b.edges.forEach((e, i) => {
+      if (can && !can.has(i)) return;
       const c = cost(e.mid, e.dir, e.length, false);
       if (c < best.c) best = { i, c };
     });
