@@ -32,7 +32,7 @@ export const RANK = [
   "move", "translate", "rotate", "mirror", "pattern", "scale",
   "plane", "axis", "proje",
   "ff-box", "ff-cylinder", "ff-sphere", "ff-torus", "ff-plane", "faceFreeform", "connect",
-  "measure", "section", "variables", "insert", "bim",
+  "measure", "section", "variables", "insert", "strength", "bim",
 ];
 
 /** A picked thing's tool that is one of the main tools under another name. */

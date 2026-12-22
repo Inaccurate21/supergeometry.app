@@ -1,0 +1,227 @@
+// Strength: tap the faces that are held, then the faces that are pushed, say how hard - and the part shows how it
+// bends (many times larger than it would) and where it is loaded most. An estimate, and it says so.
+
+import type { Vec3 } from "../doc/types";
+import type { BodyMesh } from "../kernel/protocol";
+import { settings } from "../settings";
+import { hitToSel, type AppContext, type Sel, type Tool } from "../tools/tool";
+import type { ToolPointer } from "../view/input";
+import { fmtLen } from "../units";
+import { el } from "../ui/ui";
+import { refined, type FineMesh } from "./refine";
+import type { StrengthInput, StrengthResult } from "./solve";
+import { NEWTONS, PLASTICS, strengthColors, strengthWords, wayOf, WAYS, type Way } from "./words";
+
+/** The triangles of some of a body's faces. */
+export function trianglesOf(b: BodyMesh, faces: readonly number[]): number[] {
+  return b.faceGroups.filter((g) => faces.includes(g.face)).flatMap((g) => Array.from({ length: g.count / 3 }, (_, k) => g.start / 3 + k));
+}
+
+/** Under the colours: what they say. */
+function scaleWords(): HTMLElement {
+  const row = el("div", "strength-scale");
+  row.append(el("span", "", "hardly loaded"), el("span", "", "all it takes"));
+  return row;
+}
+
+/** What was set last time, for the next part. */
+const last: { kg: number; way: Way; plastic: string; stays: boolean; solid: boolean } = { kg: 1, way: "down", plastic: "pla", stays: false, solid: false };
+
+export class StrengthTool implements Tool {
+  readonly id = "strength";
+  private body: string | null = null;
+  private held: number[] = [];
+  private pushed: number[] = [];
+  private step: "held" | "pushed" = "held";
+  private worker: Worker | null = null;
+  private timer = 0;
+  private result: StrengthResult | null = null;
+  private says: string[] = [];
+  private level = "";
+  private fine: FineMesh | null = null;
+  private card: HTMLElement | null = null;
+  /** The mesh the faces are numbers of: made again, they are picked again. */
+  private mesh: BodyMesh | null = null;
+
+  constructor(private app: AppContext) {}
+
+  enter(): void {
+    this.app.ui.setTools([{ id: "exit", label: "Exit Strength", icon: "exit", shortcut: "Esc", run: () => this.app.setTool(null) }]);
+    this.app.ui.setBottom(this.app.bottomTools());
+    // Flat or round faces picked before: held.
+    for (const s of this.app.selection) if (s.kind === "face" && (this.body === null || s.body === this.body)) this.take(s.body, s.face);
+    this.show();
+  }
+
+  exit(): void {
+    this.stop();
+    this.app.view.paint(null);
+    this.card?.remove();
+    this.card = null;
+    this.app.ui.showPanel(null);
+    this.app.ui.setHint(null);
+    this.app.setSelection([]);
+    this.app.setHover(null);
+  }
+
+  key(e: KeyboardEvent): boolean {
+    if (e.key !== "Escape") return false;
+    if (this.held.length || this.pushed.length) this.clear();
+    else this.app.setTool(null);
+    return true;
+  }
+
+  /** The model was made again: the faces are other ones. */
+  refresh(): void {
+    if (this.body && this.app.view.body(this.body)?.positions !== this.mesh?.positions) this.clear();
+  }
+
+  private clear(): void {
+    this.body = null;
+    this.mesh = null;
+    this.held = [];
+    this.pushed = [];
+    this.step = "held";
+    this.again();
+  }
+
+  private take(body: string, face: number): void {
+    if (this.body !== body) {
+      this.body = body;
+      this.mesh = this.app.view.body(body) ?? null;
+      this.held = [];
+      this.pushed = [];
+      this.step = "held";
+    }
+    const list = this.step === "held" ? this.held : this.pushed;
+    const other = this.step === "held" ? this.pushed : this.held;
+    if (other.includes(face)) other.splice(other.indexOf(face), 1);
+    if (list.includes(face)) list.splice(list.indexOf(face), 1);
+    else list.push(face);
+  }
+
+  hover(p: ToolPointer | null): void {
+    const h = p && this.app.view.pick(p.x, p.y, { edges: false, vertices: false, profiles: false, planes: false, axes: false, images: false });
+    this.app.setHover(h && h.kind === "face" ? hitToSel(h) : null);
+  }
+
+  tap(p: ToolPointer): void {
+    const h = this.app.view.pick(p.x, p.y, { edges: false, vertices: false, profiles: false, planes: false, axes: false, images: false });
+    if (h?.kind !== "face") return;
+    this.take(h.body, h.face);
+    this.again();
+  }
+
+  private stop(): void {
+    window.clearTimeout(this.timer);
+    this.worker?.terminate();
+    this.worker = null;
+  }
+
+  /** Something changed: what was worked out is let go, and worked out again once both are picked. */
+  private again(): void {
+    this.stop();
+    this.result = null;
+    this.says = [];
+    this.level = "";
+    this.app.view.paint(null);
+    if (this.held.length && this.pushed.length) this.timer = window.setTimeout(() => this.work(), 250);
+    this.show();
+  }
+
+  private work(): void {
+    const b = this.mesh;
+    if (!b || !this.body) return;
+    // The load goes the way of the biggest face pushed.
+    const face = this.pushed.map((i) => b.faces[i]).sort((x, y) => y.area - x.area)[0];
+    const d = wayOf(last.way, face.normal);
+    const n = last.kg * NEWTONS;
+    const m = PLASTICS.find((x) => x.id === last.plastic) ?? PLASTICS[0];
+    const s = settings.value;
+    const fine = (this.fine = refined(b, this.app.view.sizeOf(this.body) / 45));
+    const pieces = (faces: number[]) => {
+      const whole = new Set(trianglesOf(b, faces));
+      return Array.from(fine.of.keys()).filter((t) => whole.has(fine.of[t]));
+    };
+    const input: StrengthInput = {
+      positions: fine.positions,
+      indices: fine.indices,
+      held: pieces(this.held),
+      pushed: pieces(this.pushed),
+      force: d.map((x) => x * n) as Vec3,
+      young: m.young,
+      ...(last.solid ? {} : { shell: { wall: 0.45 * (s.printWalls || 3), infill: (s.printInfill >= 0 ? s.printInfill : 15) / 100 } }),
+      blocks: 24000,
+    };
+    this.says = ["Working it out…"];
+    this.show();
+    const w = (this.worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" }));
+    w.onmessage = (e: MessageEvent<{ ok: true; result: StrengthResult } | { ok: false; message: string }>) => {
+      if (this.worker !== w) return;
+      this.stop();
+      if (e.data.ok) this.result = e.data.result;
+      else this.says = [`${e.data.message}.`];
+      this.draw();
+    };
+    w.onerror = () => {
+      if (this.worker !== w) return;
+      this.stop();
+      this.says = ["This could not be worked out."];
+      this.show();
+    };
+    w.postMessage(input);
+  }
+
+  /** The result shown: said, and the part coloured and bent. */
+  private draw(): void {
+    const r = this.result;
+    if (r && this.body && this.fine) {
+      const said = strengthWords(r, last.plastic, last.stays, (mm) => fmtLen(mm, 2));
+      this.says = said.lines;
+      this.level = said.level;
+      // Bent as far as shows: a tenth of the part's size at most.
+      const e = this.app.view.sizeOf(this.body);
+      const larger = r.most.moved > 0 ? Math.min(2000, (0.08 * e) / r.most.moved) : 1;
+      this.app.view.paint({ body: this.body, mesh: this.fine, values: strengthColors(r, last.plastic, last.stays), moved: r.moved, larger: Math.max(1, larger) });
+    }
+    this.show();
+  }
+
+  private show(): void {
+    const { ui } = this.app;
+    const picked: Sel[] = this.body && !this.result ? [...this.held, ...this.pushed].map((face) => ({ kind: "face" as const, body: this.body!, face })) : [];
+    this.app.setSelection(picked);
+    const pick = (step: "held" | "pushed") => () => ((this.step = step), this.show());
+    const count = (l: number[]) => (l.length ? `${l.length} face${l.length === 1 ? "" : "s"}` : "Tap a face");
+    ui.showPanel({
+      title: "Strength",
+      items: [
+        { type: "slot", label: "Held", value: count(this.held), active: this.step === "held", filled: this.held.length > 0, onClick: pick("held") },
+        { type: "slot", label: "Pushed", value: count(this.pushed), active: this.step === "pushed", filled: this.pushed.length > 0, onClick: pick("pushed") },
+        { type: "number", label: "Load (kg)", value: last.kg, kind: "number", min: 0.001, onInput: (v) => ((last.kg = Math.max(0.001, v)), this.again()) },
+        { type: "choice", label: "Way", list: true, options: WAYS, value: last.way, onChange: (id) => ((last.way = id as Way), this.again()) },
+        { type: "choice", label: "Plastic", list: true, options: PLASTICS.map(({ id, name }) => ({ id, label: name })), value: last.plastic, onChange: (id) => ((last.plastic = id), this.again()) },
+        { type: "toggle", label: "Load stays on", value: last.stays, onChange: (v: boolean) => ((last.stays = v), this.result ? this.draw() : this.show()) },
+        { type: "toggle", label: "Solid (100% infill)", value: last.solid, onChange: (v: boolean) => ((last.solid = v), this.again()) },
+      ],
+      onOk: () => this.app.setTool(null),
+    } as Parameters<typeof ui.showPanel>[0]);
+    // What came of it, in a card over the line: it stays while the part is looked at.
+    if (!this.says.length) ((this.card?.remove()), (this.card = null));
+    else {
+      if (!this.card) document.body.append((this.card = el("div", "strength-card")));
+      this.card.replaceChildren(...(this.result ? [el("div", "strength-bar"), scaleWords()] : []), ...this.says.map((s, i) => el("div", i === this.says.length - 1 && this.result ? "strength-note" : i === 1 ? `strength-${this.level}` : "", s)));
+    }
+    ui.setHint(
+      this.says.length
+        ? null
+        : !this.held.length
+          ? "Tap the faces that are held: the wall side, the screwed side. Then Pushed."
+          : !this.pushed.length
+            ? this.step === "held"
+              ? "More held faces, or tap Pushed and then the face the load is on."
+              : "Tap the face the load is on."
+            : "",
+    );
+  }
+}

@@ -7856,6 +7856,49 @@ body.headset .sn-compact .sn-end-btn.sn-exit {
 .sn-tag::-webkit-scrollbar {
   display: none;
 }
+/* Strength: what came of it, over the line at the bottom. */
+.strength-card {
+  position: fixed;
+  left: 50%;
+  bottom: calc(118px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 30;
+  width: min(430px, calc(100vw - 24px));
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--chrome);
+  font-size: 13.5px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+.strength-bar {
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #386bd9 0%, #33b880 25%, #f5cc40 55%, #e62e24 90%);
+}
+.strength-scale {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.strength-low {
+  color: var(--ok);
+}
+.strength-near {
+  color: #ffd08a;
+}
+.strength-over {
+  color: #ff8f85;
+}
+.strength-note {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
 /* The model from four sides, for an assistant to look at once (sg.look). */
 .four-sides {
   position: fixed;

@@ -133,6 +133,7 @@ export const icons = {
   sheet: svg('<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 15h7M9 18h5"/>'),
   drawing: svg('<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M6 8h5v5H6zM6 16h5M14 8h4M14 11h4M14 16h4"/>'),
   assembly: svg('<rect x="3" y="12" width="8" height="8"/><rect x="13" y="12" width="8" height="8"/><rect x="8" y="4" width="8" height="8"/>'),
+  strength: svg('<path d="M4 3v18"/><path d="M4 8c7 0 12 2 16 7"/><path d="M4 12c6 0 10 1.500 13 5"/><path d="M15 3v6M12.500 6.500L15 9l2.500-2.500"/>'),
   measure: svg('<path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/>'),
   magnet: svg('<path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4z"/>'),
   ruler: svg('<path d="M4 20V4"/><path d="M4 7h4M4 11h6M4 15h4M4 19h6"/><path d="M14 4h6M17 4v16M14 20h6"/>'),

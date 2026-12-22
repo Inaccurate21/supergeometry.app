@@ -36,6 +36,7 @@ import { settings } from "./settings";
 import { dimRefusals, dimVariables, PinLayer } from "./tools/annotate";
 import { MeasureTool, asPinned, gonePin, remeasured } from "./tools/measure";
 import { BimTool } from "./bim/bimTool";
+import { StrengthTool } from "./strength/strengthTool";
 import { openSheet } from "./bim/sheet";
 import { openDrawing } from "./bim/drawing";
 import { ItemsPanel } from "./ui/items";
@@ -2201,6 +2202,8 @@ export class App implements AppContext {
               { id: "browser", label: "Browser", icon: "browser", sub: "a web page or a video, in a window over the model", active: this.web.isOpen, run: () => this.web.open() },
             ],
           },
+          // How a part bends under a load, and where it is loaded most.
+          { id: "strength", label: "Strength", icon: "strength", sub: "how a part bends under a load", beta: true, run: () => this.setTool(new StrengthTool(this)) },
           {
             // The project as a building information model: real materials, and
             // from them the technical sheet and the drawings.

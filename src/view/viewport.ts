@@ -422,6 +422,36 @@ export class Viewport {
   /** Zebra stripes / curvature map (Display modes): every body wears it while on. */
   private anaMat: ReturnType<typeof analysisMaterial> | null = null;
 
+  /** A body coloured by a value at each of its points (0 blue to 1 red) and drawn bent, `larger` times as far (Strength). */
+  private painted: { body: string; own: BufferGeometry } | null = null;
+  paint(p: { body: string; mesh: { positions: Float32Array; normals: Float32Array; indices: Uint32Array }; values: Float32Array; moved: Float32Array; larger: number } | null): void {
+    const was = this.painted && this.bodies.get(this.painted.body);
+    if (was) {
+      was.mesh.geometry.dispose();
+      was.mesh.geometry = this.painted!.own;
+      was.mesh.material = this.matsFor(this.painted!.body).body;
+    }
+    this.painted = null;
+    const b = p && this.bodies.get(p.body);
+    if (p && b) {
+      const g = new BufferGeometry();
+      g.setAttribute("position", new BufferAttribute(Float32Array.from(p.mesh.positions, (x, i) => x + p.moved[i] * p.larger), 3));
+      g.setAttribute("normal", new BufferAttribute(p.mesh.normals, 3));
+      g.setAttribute("curv", new BufferAttribute(p.values, 1));
+      g.setIndex(new BufferAttribute(p.mesh.indices, 1));
+      this.painted = { body: p.body, own: b.mesh.geometry };
+      b.mesh.geometry = g;
+    }
+    this.applyAnalysis();
+    this.dirty = true;
+  }
+
+  /** How big a body is, corner to corner of its box. */
+  sizeOf(id: string): number {
+    const p = this.bodies.get(id)?.data.positions;
+    return p?.length ? new Box3().setFromArray(p as Float32Array).getSize(new Vector3()).length() : 0;
+  }
+
   private applyAnalysis(): void {
     const s = settings.value;
     // A 2D section's lines are light (on the dark background), a 3D model's dark (on its grey faces). Wireframe
@@ -433,6 +463,16 @@ export class Viewport {
       m.clippingPlanes = [this.clip];
       m.needsUpdate = true;
       for (const b of this.bodies.values()) b.mesh.material = m;
+      this.dirty = true;
+      return;
+    }
+    const p = this.painted && this.bodies.get(this.painted.body);
+    if (p) {
+      const m = (this.anaMat ??= analysisMaterial());
+      m.uniforms.uKind.value = 3;
+      m.clippingPlanes = this.clip ? [this.clip] : [];
+      m.needsUpdate = true;
+      for (const [id, b] of this.bodies) b.mesh.material = b === p ? m : this.matsFor(id).body;
       this.dirty = true;
       return;
     }

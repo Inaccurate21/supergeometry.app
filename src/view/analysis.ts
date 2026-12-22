@@ -56,7 +56,7 @@ void main() {
 
 const fragment = /* glsl */ `
 #include <clipping_planes_pars_fragment>
-uniform int uKind;        // 0 zebra, 1 curvature, 2 overhang
+uniform int uKind;        // 0 zebra, 1 curvature, 2 overhang, 3 strength
 uniform float uLean;      // overhang: the sine of the furthest lean from upright that prints without support
 uniform float uBed;       // overhang: the height the model stands on (what lies on it needs no support)
 uniform float uStripes;   // zebra: stripes round the view
@@ -96,6 +96,12 @@ void main() {
     col = mix(fine, warn, smoothstep(near - w, near + w, down));
     col = mix(col, bad, smoothstep(uLean - w, uLean + w, down));
     col = mix(col, fine, onBed * step(0.9, down));
+    col *= light;
+  } else if (uKind == 3) {
+    // Blue where hardly loaded, by green and yellow to red where it is at what the material takes.
+    float t = clamp(vCurv, 0.0, 1.0);
+    vec3 c0 = vec3(0.22, 0.42, 0.85), c1 = vec3(0.2, 0.72, 0.5), c2 = vec3(0.96, 0.8, 0.25), c3 = vec3(0.9, 0.18, 0.14);
+    col = t < 0.25 ? mix(c0, c1, t / 0.25) : t < 0.55 ? mix(c1, c2, (t - 0.25) / 0.3) : mix(c2, c3, clamp((t - 0.55) / 0.35, 0.0, 1.0));
     col *= light;
   } else {
     float t = clamp(vCurv / uScale, -1.0, 1.0);
