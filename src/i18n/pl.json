@@ -8646,5 +8646,8 @@
  "Look of {0} taken: pick bodies, then Paste Look": "Skopiowano wygląd: {0}. Zaznacz bryły i wybierz Wklej wygląd",
  "Look of {0} laid on the bodies picked: {1}": "Wygląd z {0} nadany zaznaczonym bryłom: {1}",
  "Scale bar": "Podziałka",
- "(at the centre)": "(w środku widoku)"
+ "(at the centre)": "(w środku widoku)",
+ "From a side's middle": "Od środka boku",
+ "Tap the middle of one side, then a corner of the side across.": "Kliknij środek jednego boku, potem narożnik boku naprzeciwko.",
+ "Middle of a side placed. Now tap a corner of the side across, {0}.": "Środek boku ustawiony. Teraz kliknij narożnik boku naprzeciwko, {0}."
 }

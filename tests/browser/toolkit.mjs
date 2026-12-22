@@ -16,6 +16,15 @@ export async function menu(page, ...path) {
   for (const n of path) {
     // (Więcej is the button at the line's end, the rest of the tools behind it.)
     const end = page.locator("button.sn-end-btn:visible", { hasText: /^\s*Więcej\s*$/ }).first();
+    // (A tool's ways of drawing, more than three of them or on a narrow line, are behind one word, capped with the
+    // tool's name: opened first, as a person does, and the way picked from its list.)
+    if (n !== "Więcej" && !(await word(page, n).count())) {
+      const ways = page.locator("button.sn-word.sn-choice.capped:visible").first();
+      if (await ways.count()) {
+        await click(page, ways);
+        await sleep(380);
+      }
+    }
     await click(page, n === "Więcej" && !(await word(page, n).count()) ? end : word(page, n));
     await sleep(380);
   }

@@ -206,6 +206,7 @@ function hintOf(kind: Kind): string {
   if (kind === "arc" && memory.arc === "conic") return "Tap where the conic starts and ends, then the corner both ends head to. Rho sets how full it is (0.5: a parabola).";
   if (kind === "rect" && memory.rect === "center") return "Tap the centre, then a corner.";
   if (kind === "rect" && memory.rect === "3pt") return "Tap two corners along one side, then tap to set the width.";
+  if (kind === "rect" && memory.rect === "mid") return "Tap the middle of one side, then a corner of the side across.";
   if (kind === "circle" && memory.circle === "2pt") return "Tap two points on opposite sides of the circle.";
   if (kind === "circle" && memory.circle === "3pt") return "Tap three points on the circle's edge.";
   if (kind === "fillet" && memory.corner === "chamfer") return "Tap a corner where two lines meet to cut it off straight.";
@@ -229,7 +230,7 @@ function describePieces(es: SketchEntity[]): string {
   return [part(n("line"), "line", "lines"), part(n("arc"), "arc", "arcs"), part(n("circle"), "circle", "circles"), part(n("spline"), "curve", "curves")].filter(Boolean).join(", ");
 }
 
-const memory = { line: "2pt" as "2pt" | "mid", arc: "3pt" as "3pt" | "center" | "conic", rho: 0.5, circle: "center" as "center" | "2pt" | "3pt", corner: "round" as "round" | "chamfer", textFont: "roboto", trim: "cut" as "cut" | "join", offsetMode: "chain" as "edge" | "chain", pattern: "patternLinear" as "patternLinear" | "patternCircular", rect: "center" as "diagonal" | "center" | "3pt", ellipse: "center" as "center" | "axis" | "box", slot: "cc" as "cc" | "overall" | "center", spline: "fit" as "fit" | "control" | "draw", sides: 6, fillet: 2, offset: 2, textSize: storedTextSize(), textAlign: "left" as TextAlign, textSpacing: 0, textUnder: false, textGap: 0, textShift: 0, split: "middle" as "middle" | "point", project: "edges" as "edges" | "silhouette", polygon: "inscribed" as "inscribed" | "circumscribed" | "edge" };
+const memory = { line: "2pt" as "2pt" | "mid", arc: "3pt" as "3pt" | "center" | "conic", rho: 0.5, circle: "center" as "center" | "2pt" | "3pt", corner: "round" as "round" | "chamfer", textFont: "roboto", trim: "cut" as "cut" | "join", offsetMode: "chain" as "edge" | "chain", pattern: "patternLinear" as "patternLinear" | "patternCircular", rect: "center" as "diagonal" | "center" | "3pt" | "mid", ellipse: "center" as "center" | "axis" | "box", slot: "cc" as "cc" | "overall" | "center", spline: "fit" as "fit" | "control" | "draw", sides: 6, fillet: 2, offset: 2, textSize: storedTextSize(), textAlign: "left" as TextAlign, textSpacing: 0, textUnder: false, textGap: 0, textShift: 0, split: "middle" as "middle" | "point", project: "edges" as "edges" | "silhouette", polygon: "inscribed" as "inscribed" | "circumscribed" | "edge" };
 
 /** The last equation curve typed: the next starts from it. */
 let equationMemory = { x: "20*cos(t)", y: "10*sin(t)", t0: "0", t1: "2*pi", n: "48" };
@@ -242,7 +243,7 @@ const fillMemory: Omit<SketchFill, "id" | "at"> = { kind: "lines", spacing: 5, a
  * The way each tool draws (Rectangle: Center, Diagonal...) survives a reload:
  * a window drawn all by centre rectangles came back to Diagonal halfway through.
  */
-const VARIANTS: Record<string, readonly string[]> = { line: ["2pt", "mid"], ellipse: ["center", "axis", "box"], slot: ["cc", "overall", "center"], rect: ["diagonal", "center", "3pt"], circle: ["center", "2pt", "3pt"], arc: ["3pt", "center", "conic"], spline: ["fit", "control", "draw"], corner: ["round", "chamfer"], trim: ["cut", "join"], split: ["middle", "point"], project: ["edges", "silhouette"], polygon: ["inscribed", "circumscribed", "edge"] };
+const VARIANTS: Record<string, readonly string[]> = { line: ["2pt", "mid"], ellipse: ["center", "axis", "box"], slot: ["cc", "overall", "center"], rect: ["diagonal", "center", "3pt", "mid"], circle: ["center", "2pt", "3pt"], arc: ["3pt", "center", "conic"], spline: ["fit", "control", "draw"], corner: ["round", "chamfer"], trim: ["cut", "join"], split: ["middle", "point"], project: ["edges", "silhouette"], polygon: ["inscribed", "circumscribed", "edge"] };
 try {
   const saved = JSON.parse(localStorage.getItem("sg.sketchVariants") ?? "{}") as Record<string, string>;
   for (const [k, v] of Object.entries(saved)) if (VARIANTS[k]?.includes(v)) (memory as unknown as Record<string, string>)[k] = v;
@@ -1899,7 +1900,7 @@ export class SketchTool implements Tool {
           { id: "spline-equation", label: "Equation curve", brief: "x(t) and y(t) typed as formulas", icon: "spline", run: () => void this.equationCurve() } as ToolItem,
         ],
       }),
-      t("rect", "Rectangle", "rect", "R", { sub: { diagonal: "Diagonal", center: "Center", "3pt": "3 Points" }[memory.rect], children: variant("rect", "rect", [["center", "Center"], ["diagonal", "Diagonal"], ["3pt", "3 Points"]]) }),
+      t("rect", "Rectangle", "rect", "R", { sub: { diagonal: "Diagonal", center: "Center", "3pt": "3 Points", mid: "From a side's middle" }[memory.rect], children: variant("rect", "rect", [["center", "Center"], ["diagonal", "Diagonal"], ["3pt", "3 Points"], ["mid", "From a side's middle"]]) }),
       t("circle", "Circle", "circle", "C", { sub: { center: "Center", "2pt": "2 Points", "3pt": "3 Points" }[memory.circle], children: variant("circle", "circle", [["center", "Center"], ["2pt", "2 Points"], ["3pt", "3 Points"]]) }),
       t("ellipse", "Ellipse", "ellipse", undefined, { sub: { center: "Center", axis: "Axis ends", box: "In a box" }[memory.ellipse], children: variant("ellipse", "ellipse", [["center", "Center"], ["axis", "Axis ends"], ["box", "In a box (2 corners)"]]) }),
       t("slot", "Slot", "slot", undefined, { sub: { cc: "Centre to centre", overall: "Overall", center: "Center" }[memory.slot], children: variant("slot", "slot", [["cc", "Centre to centre"], ["overall", "Overall (end to end)"], ["center", "Center"]]) }),
@@ -2213,6 +2214,7 @@ export class SketchTool implements Tool {
     if (midLine(k)) return `Middle placed. Now tap one end, ${typed}.`;
     if (k === "rect" && memory.rect === "center") return `Centre placed. Now tap a corner, ${typed}.`;
     if (k === "rect" && memory.rect === "diagonal") return `First corner placed. Now tap the opposite corner, ${typed}.`;
+    if (k === "rect" && memory.rect === "mid") return `Middle of a side placed. Now tap a corner of the side across, ${typed}.`;
     if (k === "circle" && memory.circle === "center") return `Centre placed. Now tap a point on the edge, ${typed}.`;
     if (k === "polygon" && memory.polygon === "edge") return `One end placed. Now tap the other end of the side, ${typed}.`;
     if (k === "polygon" && memory.polygon === "circumscribed") return `Centre placed. Now tap the middle of a side, ${typed}.`;
@@ -5723,10 +5725,12 @@ export class SketchTool implements Tool {
       }
       case "rect": {
         if (this.pts.length !== 1) return c;
-        const k = memory.rect === "center" ? 0.5 : 1;
+        // (From a side's middle: half the width to either side of it, the whole height across.)
+        const kx = memory.rect === "center" || memory.rect === "mid" ? 0.5 : 1;
+        const ky = memory.rect === "center" ? 0.5 : 1;
         const sx = Math.sign(c[0] - a[0]) || 1;
         const sy = Math.sign(c[1] - a[1]) || 1;
-        return [L.w !== undefined ? a[0] + sx * L.w * k : c[0], L.h !== undefined ? a[1] + sy * L.h * k : c[1]];
+        return [L.w !== undefined ? a[0] + sx * L.w * kx : c[0], L.h !== undefined ? a[1] + sy * L.h * ky : c[1]];
       }
       case "circle":
       case "polygon": {
@@ -6357,6 +6361,12 @@ export class SketchTool implements Tool {
           const h = (c[1] - a[1]) * Math.cos(ang) - (c[0] - a[0]) * Math.sin(ang);
           const center: Vec2 = [(a[0] + b[0]) / 2 - (Math.sin(ang) * h) / 2, (a[1] + b[1]) / 2 + (Math.cos(ang) * h) / 2];
           return Math.abs(h) > 1e-9 ? { id, kind: "rect", center, w, h: Math.abs(h), rotation: ang } : null;
+        }
+        if (memory.rect === "mid") {
+          // The first tap the middle of one side (along X), the second a corner of the side across.
+          const w = Math.abs(b[0] - a[0]) * 2;
+          const h = Math.abs(b[1] - a[1]);
+          return w > 1e-9 && h > 1e-9 ? { id, kind: "rect", center: [a[0], (a[1] + b[1]) / 2], w, h, rotation: 0 } : null;
         }
         const center: Vec2 = memory.rect === "center" ? a : [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
         const w = Math.abs(b[0] - a[0]) * (memory.rect === "center" ? 2 : 1);

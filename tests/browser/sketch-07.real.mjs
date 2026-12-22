@@ -496,6 +496,18 @@ await item(342, "Szkic › Prostokąt › 3 punkty – szerokość, kąt, wysoko
   return `Szerokość 30 at Kąt 30°, Enter, Wysokość 10: sides ${sides.join(", ")} mm, the first at ${r2(ang)}°`;
 });
 
+// (Added with the comparison list, L21: a rectangle from the middle of a side.)
+await item(2021, "Szkic › Prostokąt › Od środka boku – kliknięcia, potem szerokość i wysokość wpisane", async () => {
+  const m = await draw(["Rysuj", "Prostokąt", "Od środka boku"], [[10, 0], [25, 10]]);
+  const b = bounds(m);
+  check(near(b.w, 30) && near(b.h, 10) && near(b.cx, 10) && near(b.y0, 0), `clicked: rect ${bstr(b)}`);
+  await noTool();
+  const m2 = await draw(["Rysuj", "Prostokąt", "Od środka boku"], [[60, 0], [66, -4, "hover"], () => keys(40, 16)]);
+  const b2 = bounds(m2);
+  check(near(b2.w, 40) && near(b2.h, 16) && near(b2.cx, 60) && near(b2.y1, 0), `typed: rect ${bstr(b2)}`);
+  return `middle of a side at (10, 0), a corner at (25, 10): ${bstr(b)}; at (60, 0) pointing down, 40 Tab 16 Enter: ${bstr(b2)} (the side's middle stays where clicked)`;
+});
+
 // Circle ----------------------------------------------------------------------------------------
 await item(343, "Szkic › Okrąg › Środek – średnica", async () => {
   const m = await draw(["Rysuj", "Okrąg", "Środek"], [[5, 5], [9, 5, "hover"], ["Średnica", 24]], { enter: true });
