@@ -63,7 +63,8 @@ There's no wrong order. Undo (bottom left) is always one tap away.
    follows. Tap an edge and drag it **outward** for a rounded edge
    (*fillet*) or **inward** for a bevel (*chamfer*). Tap the hole's wall:
    **Thread** is first under **More**, the button beside it.
-7. **More → Print / Share** says whether it is fit to print and saves it as
+7. **More → Print / Share** says whether it is fit to print, how the parts fit
+   together once printed, and which way up is best, and saves it as
    3MF, STL or STEP.
 
 ## Second part: a vase
@@ -654,12 +655,23 @@ sketch. A sketch stays in view until every region of it is used.
   into that box. Enter confirms. **Press on any value box and drag left or
   right** to turn the value down or up like a wheel. Units come from **Units & grid** (mm, cm, m, in, ft);
   you can also type units (`2in`, `5cm`) and maths (`40/3 + 2`).
+- **Strength** (under More; still being tried out) shows how a part bends under
+  a load and where it is loaded most. Tap the faces that are held, tap Pushed,
+  then the face the load is on; set the load in kg, its way and the plastic. The
+  part is coloured from blue (hardly loaded) to red (all the plastic takes) and
+  drawn bent, larger than it would be. Walls and infill are those set in Print /
+  Share (3 walls and 15% if none are); Solid counts it as filled. **Load stays
+  on** is for a shelf or a hook that is never emptied: plastic gives slowly, so
+  about a third is left. It is an estimate. Knocks, heat, screws and a bad print
+  are not in it: do not go by it where someone could get hurt.
 - **Variables** are named sizes like `wall = 3`. The Variables button (under
   Measure) switches them on: a tag shows where each one acts on the model -
   ↔ a length, ∠ an angle, # a number - and follows it as the model moves.
   Tap a tag to type its value or a formula, or drag the value: the model
   follows as you go, and lines show what it's made from and what uses it.
   The line has New Variable and the whole list; tap Variables again to switch off.
+  A variable that is a plain number has a slider there: drag it and the model
+  follows, one step to undo.
   Type them into any field (`wall * 2`) or pick them from the **ƒx** menu
   next to a value. Change the variable later and everything using it updates.
   A size that follows a variable says so on the line (`od / 2 = 60 mm`).
@@ -765,6 +777,18 @@ records, the guide text says what the buttons do.
   with none selected, every body on show is, and hidden bodies are left out. On phones and tablets the
   **share mark** next to each export (and Save) sends the file straight to
   another app - mail, messages, a slicer…
+- **More → Print / Share** checks before it saves. It says which parts run into
+  each other; for a peg in a hole or a lid in a box, the room there is and how
+  that goes together on a well set, a usual and a rough printer (a rule of thumb:
+  print a small test piece); a wall thinner than 0.8 mm; and a part that would
+  need less support another way up. For the 3MF, **Lay the parts out** sets them
+  side by side, each the best way up - in the file only, the model stays as it is.
+  Walls, Infill, Layer and Supports typed there go into the 3MF, where Bambu
+  Studio and OrcaSlicer read them; left empty, the slicer's own are used.
+- **File → Export sketch → Laser cut** is a sketch for a laser cutter, as DXF or
+  SVG. It asks how wide your beam cuts (cut a 20 mm square and measure it: what is
+  missing is the width) and moves outlines out by half of it and holes in, so the
+  part comes out the size it is drawn.
 - **File → Export sketch → DXF** saves a sketch's curves as a 2D drawing for
   laser cutters, CNC and drawing programs: open **Items**, tap the sketch, then
   File → Export sketch → DXF. Construction lines go on their own layer.

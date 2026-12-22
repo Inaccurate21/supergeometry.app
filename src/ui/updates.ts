@@ -19,6 +19,12 @@ export const UPDATES: Update[] = [
   {
     date: "2026-12-22",
     added: [
+      "Strength, under More: tap the faces that are held and the one that is pushed, and see how a part would bend and where it is loaded most. An estimate, for printed plastics.",
+      "Print / Share says how the parts fit once printed, which run into each other, which wall is too thin and which part prints better another way up.",
+      "The 3MF can have the parts laid out side by side, best way up, with your walls, infill, layer height and supports in it for Bambu Studio and OrcaSlicer.",
+      "Variables have sliders: drag one and the model follows.",
+      "Export sketch, Laser cut: the outlines allow for the width of the beam, so parts come out the size they are drawn.",
+      "Claude can check what it built in your tab: how the parts fit, thin walls, and a look at it from four sides.",
       "A dimension you put on a drawing turns red when the model has changed and it no longer fits.",
       "Closing the page with a freeform half shaped asks first.",
       "Inserting a project says what does not come with it: joints, drawings and pinned measurements.",
