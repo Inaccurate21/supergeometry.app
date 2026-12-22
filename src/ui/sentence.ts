@@ -30,6 +30,7 @@ import { evaluate, RESERVED, toDisplay, UNIT_LABEL, units } from "../units";
 import type { Viewport } from "../view/viewport";
 import { iconNameFor, icons, type IconName } from "./icons";
 import { numpadInput, openNumpad } from "./numpad";
+import { variableChoices, withinLimits } from "./choices";
 import { selectAll } from "./textField";
 import { betaTag, el, isExpression, usable, type ToolItem, type UI } from "./ui";
 import { ALIAS, GROUP_OF, RANK } from "./toolGroups";
@@ -1513,7 +1514,7 @@ export class Sentence {
         const names = ui.variableNames();
         let name: string | null = null;
         if (names.length) {
-          const pick = await ui.ask("Variables", "Use a variable for this value, or make a new one from it.", [...names.slice(0, 8).map((n) => ({ id: `v:${n}`, label: n })), { id: "new", label: "New variable", primary: true }]);
+          const pick = await ui.ask("Variables", "Use a variable for this value, or make a new one from it.", variableChoices(names));
           name = !pick ? null : pick === "new" ? await ui.variableFactory!(input.value) : pick.slice(2);
         } else name = await ui.variableFactory!(input.value);
         picking = false;
@@ -1547,8 +1548,11 @@ export class Sentence {
         else {
           // A variable's name in it: the size follows it from now on (it was made the number it came to, and the
           // link never kept); a plain number: it follows none.
-          v.putExpr?.(isExpression(text) ? text : null);
-          v.put(Math.min(v.max ?? Infinity, Math.max(v.min ?? -Infinity, v.kind === "int" ? Math.round(n) : n)));
+          // (Past its limits: the nearest it takes, said, and no formula kept with it - the two would not agree.)
+          const took = withinLimits(v.kind === "int" ? Math.round(n) : n, v, w.cap ?? w.label);
+          if (took.said) this.host.ui.toast(took.said);
+          v.putExpr?.(isExpression(text) && !took.said ? text : null);
+          v.put(took.n);
         }
       }
       if (this.open?.kind === "type") this.open = null;

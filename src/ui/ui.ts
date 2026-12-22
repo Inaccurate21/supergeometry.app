@@ -9,6 +9,7 @@ import { icons, type IconName } from "./icons";
 import { shownKey } from "./keymap";
 import { flatten, score, type Listed } from "./commands";
 import { DIALOG_ACTION } from "./dialogAction";
+import { enterPresses, variableChoices } from "./choices";
 import { numpadInput, typingInto } from "./numpad";
 import { selectAll, textField } from "./textField";
 
@@ -1156,7 +1157,7 @@ export class UI {
       for (const b of row.querySelectorAll("button")) b.type = "button";
       box.addEventListener("keydown", (e) => {
         if (e.key === "Escape") close(null);
-        if (e.key === "Enter") (e.preventDefault(), ok.click());
+        if (e.key === "Enter") (e.preventDefault(), enterPresses(row, ok, document.activeElement).click());
         e.stopPropagation();
       });
       back.append(box);
@@ -1192,10 +1193,12 @@ export class UI {
         if (c.primary) primary = b;
         row.append(b);
       }
+      // (Many to choose from, a project's variables: the list scrolls in the window.)
+      if (choices.length > 9) row.classList.add("many");
       for (const b of row.querySelectorAll("button")) b.type = "button";
       const onKey = (e: KeyboardEvent) => {
         if (e.key === "Escape") (e.preventDefault(), close(null));
-        if (e.key === "Enter" && primary) (e.preventDefault(), primary.click());
+        if (e.key === "Enter" && primary) (e.preventDefault(), enterPresses(row, primary, document.activeElement).click());
         e.stopPropagation();
       };
       window.addEventListener("keydown", onKey, true);
@@ -1514,10 +1517,7 @@ export class UI {
         const names = this.variableNames();
         let name: string | null = null;
         if (names.length) {
-          const pick = await this.ask("Variables", "Use a variable for this value, or make a new one from it.", [
-            ...names.slice(0, 8).map((n) => ({ id: `v:${n}`, label: n })),
-            { id: "new", label: "New variable", primary: true },
-          ]);
+          const pick = await this.ask("Variables", "Use a variable for this value, or make a new one from it.", variableChoices(names));
           if (!pick) return;
           name = pick === "new" ? await this.variableFactory!(input.value) : pick.slice(2);
         } else name = await this.variableFactory!(input.value);

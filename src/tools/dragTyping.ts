@@ -3,6 +3,7 @@
 
 import { mergingCommits } from "../doc/store";
 import { evaluate, UNIT_LABEL, units } from "../units";
+import { variableChoices } from "../ui/choices";
 import { numpadInput } from "../ui/numpad";
 import type { ToolPointer } from "../view/input";
 import type { AppContext } from "./tool";
@@ -75,7 +76,7 @@ export class DragTyping {
         const names = ui.variableNames();
         let name: string | null = null;
         if (names.length) {
-          const pick = await ui.ask("Variables", "Use a variable for this value, or make a new one from it.", [...names.slice(0, 8).map((n) => ({ id: `v:${n}`, label: n })), { id: "new", label: "New variable", primary: true }]);
+          const pick = await ui.ask("Variables", "Use a variable for this value, or make a new one from it.", variableChoices(names));
           if (!pick) return;
           name = pick === "new" ? await ui.variableFactory(now) : pick.slice(2);
         } else name = await ui.variableFactory(now);

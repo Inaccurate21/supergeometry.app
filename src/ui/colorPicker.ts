@@ -4,6 +4,7 @@
 // as you go. Done keeps it; Cancel (or Esc, or a tap outside) puts it back.
 
 import { el, textButton } from "./ui";
+import { enterPresses } from "./choices";
 import { textField } from "./textField";
 
 type HSV = [number, number, number];
@@ -143,7 +144,7 @@ export function pickColor(title: string, start: string, live: (hex: string) => v
     for (const b of buttons.querySelectorAll("button")) b.type = "button";
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") (e.preventDefault(), close(null));
-      else if (e.key === "Enter") (e.preventDefault(), done.click());
+      else if (e.key === "Enter") (e.preventDefault(), enterPresses(buttons, done, document.activeElement).click());
       e.stopPropagation();
     };
     window.addEventListener("keydown", onKey, true);

@@ -9,6 +9,7 @@ import { fileNameOf, projectFileName } from "../doc/exportName";
 import type { DimText, DrawingDim, DrawingMark, DrawingNote, DrawingOptions, ProjectDoc, ProjectInfo, ViewOrient } from "../doc/types";
 import type { ProjectedView, ViewSpec } from "../kernel/protocol";
 import { icons, type IconName } from "../ui/icons";
+import { enterPresses } from "../ui/choices";
 import { el, textButton } from "../ui/ui";
 import { textField as typingBox } from "../ui/textField";
 import { UNIT_MM } from "../units";
@@ -1566,13 +1567,14 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
         resolve(ok);
       };
       const buttons = el("div", "panel-buttons");
-      buttons.append(textButton("Cancel", "Esc", () => done(false)), textButton("OK", "Enter", () => done(true), true));
+      const ok = textButton("OK", "Enter", () => done(true), true);
+      buttons.append(textButton("Cancel", "Esc", () => done(false)), ok);
       for (const b of buttons.querySelectorAll("button")) b.type = "button";
       box.append(buttons);
       box.addEventListener("submit", (e) => (e.preventDefault(), done(true)));
       box.addEventListener("keydown", (e) => {
         if (e.key === "Escape") done(false);
-        if (e.key === "Enter" && !(e.target as HTMLElement).closest("select")) (e.preventDefault(), done(true));
+        if (e.key === "Enter" && !(e.target as HTMLElement).closest("select")) (e.preventDefault(), enterPresses(buttons, ok, document.activeElement).click());
         e.stopPropagation();
       });
       back.append(box);

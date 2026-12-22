@@ -19,6 +19,7 @@ import { el } from "./ui";
 import { isHeadset } from "../device";
 import { icons } from "./icons";
 import { textField } from "./textField";
+import { lockedStep } from "./choices";
 
 export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnits: (u: Units) => void, isolatedNames: () => string[] = () => [], vars?: { on: () => boolean; set: (on: boolean) => void }): void {
   ui.addRight("fit", "fit", "Zoom to fit (F)", () => view.fitAll(), () => "Fit");
@@ -67,9 +68,11 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
       // (Not locked: the squares' size right now - what locking would keep.)
       input.value = String(s.gridLocked ? s.gridStep : +view.grid.step.toPrecision(6));
       input.addEventListener("change", () => {
-        const v = Number(input.value);
+        const v = lockedStep(input.value);
         // (Not a size: "1e999" was kept as no size at all, and every point drawn on the grid went to no place.)
-        if (v > 0 && Number.isFinite(v)) settings.set("gridStep", v);
+        if (v !== null) settings.set("gridStep", v);
+        else ui.toast(`"${input.value.trim()}" is not a size: type a number of mm above 0`);
+        input.value = String(v !== null ? +v.toPrecision(6) : (settings.value.gridLocked ? settings.value.gridStep : +view.grid.step.toPrecision(6)));
       });
       stepRow.append(input);
       host.append(stepRow);
