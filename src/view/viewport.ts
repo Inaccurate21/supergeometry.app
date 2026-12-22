@@ -58,7 +58,7 @@ import { settings } from "../settings";
 import { pointsOf } from "../sketch/constraints";
 import { entityPolylines, splineHeights, splineHeightSamples } from "../sketch/curves";
 import { arrangement } from "../sketch/regions";
-import { CameraController, type Insets } from "./camera";
+import { CameraController, seenPart, type Insets, type SeenPart } from "./camera";
 import { AdaptiveGrid } from "./grid";
 import { analysisMaterial, curvatureOf } from "./analysis";
 
@@ -1815,8 +1815,9 @@ export class Viewport {
         for (let k = 0; k < n; k++) world.push({ id, a: w.a.clone().lerp(w.b, k / n), b: w.a.clone().lerp(w.b, (k + 1) / n) });
       }
       for (const a of [...this.axisLines, ...world]) {
-        const sa = this.toScreen(a.a);
-        const sb = this.toScreen(a.b);
+        const part = seenPart(this.camera, a.a, a.b);
+        const sa = part && this.toScreen(part.a);
+        const sb = part && this.toScreen(part.b);
         if (sa && sb && distToSeg(x, y, sa, sb) < edgeTolPx) return { kind: "axis", id: a.id, point: a.a.toArray() as Vec3 };
       }
     }
@@ -1959,6 +1960,7 @@ export class Viewport {
     const camPos = this.camera.position;
     const viewDir = this.cam.viewDir();
     const proj = this.projector();
+    const look = new Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
     const S = new Float64Array(2);
     const sa: [number, number] = [0, 0];
     const sb: [number, number] = [0, 0];
@@ -1967,10 +1969,19 @@ export class Viewport {
       const p = data.edgePositions;
       for (const g of data.edgeGroups) {
         for (let i = g.start; i < g.start + g.count; i += 2) {
-          if (!proj(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], S)) continue;
+          const seenA = proj(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], S);
           ((sa[0] = S[0]), (sa[1] = S[1]));
-          if (!proj(p[i * 3 + 3], p[i * 3 + 4], p[i * 3 + 5], S)) continue;
+          const seenB = proj(p[i * 3 + 3], p[i * 3 + 4], p[i * 3 + 5], S);
           ((sb[0] = S[0]), (sb[1] = S[1]));
+          // One end behind the eye (a long edge, zoomed in): its part in front.
+          let part: SeenPart | null = null;
+          if (!seenA && !seenB) continue;
+          if (!seenA || !seenB) {
+            part = seenPart(this.camera, a.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]), b.set(p[i * 3 + 3], p[i * 3 + 4], p[i * 3 + 5]), look);
+            const [qa, qb] = [part && this.toScreen(part.a), part && this.toScreen(part.b)];
+            if (!part || !qa || !qb) continue;
+            ((sa[0] = qa[0]), (sa[1] = qa[1]), (sb[0] = qb[0]), (sb[1] = qb[1]));
+          }
           // Nowhere near the pointer: skip before anything else.
           if ((sa[0] < x - tolPx && sb[0] < x - tolPx) || (sa[0] > x + tolPx && sb[0] > x + tolPx) || (sa[1] < y - tolPx && sb[1] < y - tolPx) || (sa[1] > y + tolPx && sb[1] > y + tolPx)) continue;
           a.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]);
@@ -1981,7 +1992,7 @@ export class Viewport {
           const key = `${id} ${g.edge}`;
           const was = per.get(key);
           if (d > tolPx || (was && d >= was.d)) continue;
-          const w = a.clone().lerp(b, t);
+          const w = part ? part.a.clone().lerp(part.b, part.along(t)) : a.clone().lerp(b, t);
           // Hidden edges (behind the face under the pointer) are not pickable.
           const depth = this.cam.ortho ? w.clone().sub(camPos).dot(viewDir) : w.distanceTo(camPos);
           if (depth > faceDist + this.cam.distance * 0.01) continue;
@@ -2041,7 +2052,8 @@ export class Viewport {
   /** Point under the pointer for zooming: model surface, else ground, else target depth. */
   worldUnder(x: number, y: number): Vector3 {
     this.setRay(x, y);
-    const hit = this.raycaster.intersectObjects([...this.bodies.values()].map((b) => b.mesh), false)[0];
+    // (What is on screen: a hidden body, or the half a section view cuts away, drew the zoom to a point nobody sees.)
+    const hit = this.raycaster.intersectObjects(this.visibleBodies().map((b) => b.mesh), false).find((h) => !this.clip || this.clip.distanceToPoint(h.point) >= 0);
     if (hit) return hit.point;
     const g = this.rayToPlane(x, y, GROUND);
     if (g && new Vector3(...g).distanceTo(this.camera.position) < this.cam.distance * 20) return new Vector3(...g);

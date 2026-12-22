@@ -1,4 +1,4 @@
-import { Box3, MathUtils, OrthographicCamera, PerspectiveCamera, Quaternion, Vector3, type Camera } from "three";
+import { Box3, MathUtils, Matrix4, OrthographicCamera, PerspectiveCamera, Quaternion, Vector3, Vector4, type Camera } from "three";
 import type { SavedView, Vec3 } from "../doc/types";
 
 const UP = new Vector3(0, 0, 1);
@@ -478,6 +478,34 @@ export class CameraController {
     this.persp.updateMatrixWorld();
     this.orthoCam.updateMatrixWorld();
   }
+}
+
+/** A segment's part in front of the eye, and how the screen's way along it (0 to 1) reads along the part itself. */
+export interface SeenPart {
+  a: Vector3;
+  b: Vector3;
+  along(t: number): number;
+}
+
+/**
+ * The part of a straight line the camera can see the place of: cut off just before the eye and at the far end. Null:
+ * all of it is behind. (With one end behind the eye a line has no place on the screen: an axis, 20 m long, could not
+ * be tapped in perspective, nor an edge that runs past the viewer.)
+ */
+export function seenPart(cam: Camera, a: Vector3, b: Vector3, m = new Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)): SeenPart | null {
+  const [p, q] = [a, b].map((v) => new Vector4(v.x, v.y, v.z, 1).applyMatrix4(m));
+  let [from, to] = [0, 1];
+  for (const side of [1, -1]) {
+    const [u, v] = [p.w + side * p.z, q.w + side * q.z];
+    if (u <= 0 && v <= 0) return null;
+    const cut = u / (u - v);
+    // (A hair inside: right on the limit it can still fall on the wrong side.)
+    if (u <= 0) from = Math.max(from, cut + (1 - cut) * 1e-9);
+    else if (v <= 0) to = Math.min(to, cut - cut * 1e-9);
+  }
+  if (!(from < to)) return null;
+  const [wa, wb] = [from, to].map((t) => p.w + (q.w - p.w) * t);
+  return { a: a.clone().lerp(b, from), b: a.clone().lerp(b, to), along: (t) => t / wb / ((1 - t) / wa + t / wb) };
 }
 
 /** How much of the screen tool columns and bars cover on each side (0–1 of the width/height). */
