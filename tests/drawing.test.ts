@@ -645,6 +645,28 @@ check("they sit on the rectangle around the view", spots.every((s) => s.y === 0 
     check(`${how}: the hole made wider, its diameter and the nearest distance to it are red`, wider.ids === "hole nearest", wider.ids);
   }
 }
+// Three drawings in the project: each says which sheet it is, in the title block. (Each said 1/1.)
+{
+  const doc = emptyDoc();
+  const all = ["a", "b", "c"].map((id) => ({ id, size: "A3" }));
+  const no = (over: object) => /1\/1|\d\/\d/.exec(drawingSVG({ doc: { ...doc, ...over } as any, views: dv, parts: [], date: new Date() }).svg.replace(/[\s\S]*>Sheet</, ""))?.[0];
+  const got = [no({ drawings: all, drawing: all[0] }), no({ drawings: all, drawing: all[2] }), no({ drawings: all, drawing: { size: "A3" } }), no({ drawing: { size: "A3" } })];
+  check("sheets 1/3 and 3/3; a new one not kept yet 4/4; the only one 1/1", got.join(" ") === "1/3 3/3 4/4 1/1", got);
+}
+// A body a section cannot cut is named with the view (it was left out without a word).
+{
+  const { debugBodies } = await import("../src/kernel/engine");
+  const cutAt: any = { ...VIEW_SPECS[0], id: "sec", cut: [30, 20, 5] };
+  await projectViews(disc, [VIEW_SPECS[0]]);
+  const good = (await projectViews(disc, [cutAt]))[0];
+  const body: any = [...debugBodies().values()][0];
+  body.intersect = () => {
+    throw new Error("no");
+  };
+  const bad = (await projectViews(disc, [cutAt]))[0];
+  delete body.intersect;
+  check("a section with a body that cannot be cut says which", good.bodies.length === 1 && !good.uncut && bad.bodies.length === 0 && bad.uncut?.join() === "D", JSON.stringify({ good: good.uncut, bad: bad.uncut, n: bad.bodies.length }));
+}
 if (failed) {
   console.log(`${failed} failed`);
   process.exit(1);

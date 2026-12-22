@@ -916,11 +916,14 @@ function sectionView(bodies: [string, Shape3D][], v: ViewSpec, method: "auto" | 
   const to2 = (p: Vec3): [number, number] => [dot(p, X), -dot(p, Y)];
   const cut: [string, Shape3D][] = [];
   const faces = new Map<string, string>();
+  // (Said on the drawing: a part missing from a section looked as if it were not there.)
+  const uncut: string[] = [];
   for (const [id, s] of bodies) {
     let part: Shape3D;
     try {
       part = s.intersect(halfSpace({ origin: at, xDir: xDirFor(look), normal: look }, s));
     } catch {
+      uncut.push(id);
       continue;
     }
     if (isEmpty(part)) continue;
@@ -934,8 +937,9 @@ function sectionView(bodies: [string, Shape3D][], v: ViewSpec, method: "auto" | 
     }
     if (path) faces.set(id, path);
   }
-  if (!cut.length) return { id: v.id, bodies: [], box: null };
+  if (!cut.length) return { id: v.id, bodies: [], box: null, ...(uncut.length ? { uncut } : {}) };
   const [pv] = drawViews(cut, [{ ...v, cut: undefined }], method);
+  if (uncut.length) pv.uncut = uncut;
   for (const b of pv.bodies) {
     b.hidden = "";
     delete b.under;

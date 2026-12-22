@@ -82,6 +82,7 @@ export function drawingOptions(doc: ProjectDoc) {
     overallDims: o.overallDims ?? {},
     moved: o.moved ?? {},
     dims: o.dims ?? [],
+    sheet: sheetNo(doc),
     notes: o.notes ?? [],
     sections: o.sections ?? [],
     details: o.details ?? [],
@@ -1089,6 +1090,15 @@ export function drawingsOf(doc: ProjectDoc): (DrawingOptions & { id: string })[]
   return list.map((d, i) => ({ ...d, id: d.id ?? `drawing-${i + 1}` }));
 }
 
+/** Which of the project's sheets the drawing shown is, and of how many ("2/3"); one not in the list yet comes after them. */
+function sheetNo(doc: ProjectDoc): string {
+  const list = doc.drawings ?? [];
+  const id = doc.drawing?.id;
+  const at = list.findIndex((d, i) => (d.id ?? `drawing-${i + 1}`) === id);
+  if (at < 0) return list.length ? `${list.length + 1}/${list.length + 1}` : "1/1";
+  return `${at + 1}/${list.length}`;
+}
+
 /** A drawing put into the project (added if new), or taken out (null); the project then keeps them as a list. */
 export function putDrawing(doc: ProjectDoc, id: string, next: DrawingOptions | null): void {
   const list = drawingsOf(doc);
@@ -1447,7 +1457,7 @@ function titleBlock(o: Opts, info: ProjectInfo, date: Date, L: Layout, parts: Pa
     ["Size", o.size, 15, o.size.length > 3 ? 2.2 : 3],
     ["Drawing number", info.number ?? "", 33],
     ["Rev.", info.revision ?? "", 13],
-    ["Sheet", "1/1", 12, 2.6],
+    ["Sheet", o.sheet, 12, 2.6],
   ];
   for (const [label, value, w, size] of row) {
     cell(x, 18, w, 18, label, value, size);
@@ -1495,7 +1505,7 @@ function blockFields(o: Opts, info: ProjectInfo, date: Date, L: Layout): Record<
     size: ["Size", o.size],
     number: ["Drawing number", info.number ?? ""],
     rev: ["Rev.", info.revision ?? ""],
-    sheet: ["Sheet", "1/1"],
+    sheet: ["Sheet", o.sheet],
   };
 }
 type BlockRow = { h: number; cells: [string, number?][] };

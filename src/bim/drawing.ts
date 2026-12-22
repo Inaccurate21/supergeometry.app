@@ -365,6 +365,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
         if (gen !== loading) return;
       }
       views = new Map(got.map((v) => [v.id, v]));
+      sayUncut(got);
       drawnAs.clear();
       for (const v of list) drawnAs.set(v.id, JSON.stringify(v));
     } catch (err) {
@@ -382,6 +383,11 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   /** What each drawn view was drawn as (a section flipped is drawn again). */
   const drawnAs = new Map<string, string>();
   let fetching = false;
+  /** Bodies a section could not cut are not in it: said, by name. */
+  const sayUncut = (got: ProjectedView[]) => {
+    const names = [...new Set(got.flatMap((v) => v.uncut ?? []))].map((id) => parts.find((p) => p.id === id)?.name ?? id);
+    if (names.length) app.ui.toast(`Not in the section, it could not be cut there: ${names.join(", ")}. Move the cut a little`, "error");
+  };
   const wanted = (): ViewSpec[] => sheetViewSpecs(opts());
   const fetchMissing = async () => {
     const miss = wanted().filter((v) => (!views.has(v.id) || drawnAs.get(v.id) !== JSON.stringify(v)) && !failed.has(JSON.stringify(v)));
@@ -393,6 +399,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       const got = await app.kernel.drawing(store.doc.features as never, miss, parts.map((p) => p.id));
       if (of !== views) return;
       for (const v of got) views.set(v.id, v);
+      sayUncut(got);
       for (const v of miss) drawnAs.set(v.id, JSON.stringify(v));
     } catch {
       for (const v of miss) failed.add(JSON.stringify(v));

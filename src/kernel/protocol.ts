@@ -189,6 +189,8 @@ export interface ProjectedView {
   id: string;
   bodies: ViewBody[];
   box: [[number, number], [number, number]] | null;
+  /** A section: the bodies that could not be cut, so are not in it. */
+  uncut?: string[];
 }
 
 /** "mesh": each body as triangles, as finely as an STL (for a 3MF), JSON: { id, positions, indices }[]. */
