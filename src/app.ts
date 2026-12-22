@@ -3039,6 +3039,8 @@ export class App implements AppContext {
     // A new picture: opening the gallery, leaving the project, or the app going to the background.
     const snap = picture || document.visibilityState === "hidden";
     this.projectKept = true;
+    // (Another window has saved newer work of this project, and nothing was changed here: its copy stays.)
+    if ((await this.store.writtenElsewhere()) === "this") return true;
     if (await keepProject(id, this.store.doc.name, text, snap ? this.viewPicture() : undefined)) return true;
     return (await projectText(id)) === text && (await libraryEntries()).some((e) => e.id === id);
   }
